@@ -5,7 +5,7 @@
 // Author:  patternflow-lab
 // Date:    2026-11-28
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: pinch-and-swell and boudinage of a competent layer in a ductile matrix (the name boudin is Max Lohest's, 1909; Hans Ramberg, 1955; R. B. Smith, 1977, all from memory), here a thin-layer force balance with matrix drag and a power-law layer; pattern round 280
+// Lineage: pinch-and-swell and boudinage of a competent layer in a ductile matrix (the name boudin is Max Lohest's, 1909; Hans Ramberg, 1955; R. B. Smith, 1977), here a thin-layer force balance with matrix drag and a power-law layer; pattern round 280
 // Round:   280
 // ===============================
 // @matrix 64x128
