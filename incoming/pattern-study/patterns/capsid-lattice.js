@@ -96,12 +96,12 @@ let NGX = 0, NGY = 0, NGZ = 0, PBX = 0, PBY = 0, PBZ = 0;
 const DPX = new Float64Array(3), DPY = new Float64Array(3);
 let LX = 0, LY = 0, LZ = 0, HX = 0, HY = 0, HZ = 0, RLX = 0, RLY = 0;
 let RELIEF = 0.53;
-let HP = 0.1, HH = 0.52;
+let HP = 0.1, HH = 0.52, TJ1 = 0, TJ2 = 0, TJ3 = 0;
 const CT = [0, 0, 0], GRV = [0.02, 0.02, 0.06], MEAN = [0.2, 0.6, 0.7], RIMC = [0.6, 0.85, 1.0], WARM = [1, 0.93, 0.8];
 const OUT = [0, 0, 0];
 
 // one lattice looked up at the pixel; fills the colour into OUT. fa is how much structure it may show, 0 to 1
-function shade(L, f, fa, tj) {
+function shade(L, f, fa) {
   const C = L.C, o = f * 8, nx = FN[f * 3], ny = FN[f * 3 + 1], nz = FN[f * 3 + 2];
   const s = PBX * nx + PBY * ny + PBZ * nz, dn = FD[f], kk = dn / s;
   const gx = C[o] * PBX + C[o + 1] * PBY + C[o + 2] * PBZ, gy = C[o + 3] * PBX + C[o + 4] * PBY + C[o + 5] * PBZ;
@@ -140,7 +140,7 @@ function shade(L, f, fa, tj) {
   const tvx = Rv[0] * tx + Rv[1] * ty + Rv[2] * tz, tvy = Rv[3] * tx + Rv[4] * ty + Rv[5] * tz, tvz = Rv[6] * tx + Rv[7] * ty + Rv[8] * tz;
   // structure shown
   const detail = 1 - sm(0.2, 0.46, fw), fe = fa * detail;
-  const sv = (1 - sm(0.1, 0.2, fw)) * fa;
+  const sv = (1 - sm(0.075, 0.125, fw)) * fa;
   const rel = RELIEF;
   const GW = 0.6 + 0.35 * rel;
   const rhoE = cl(0.5 - GW * fw, 0.3, 0.488), aa = 0.55 * fw + 0.008;
@@ -155,8 +155,8 @@ function shade(L, f, fa, tj) {
   const seamD = min(vf, 1 - vf) * 1.0471976 * rc;
   const seam = sv * (1 - sm(0.5 * fw, 1.5 * fw + 0.01, seamD)) * sm(0.05, 0.16, rc) * inside;
   // smooth jitter by place: the capsomers drift through a run of hues, the pentamers hardly
-  const jt = 0.5 * (sin(L.kf * cx + 0.7 + tj) + sin(L.kf * (0.6 * cy - 0.8 * cz) + 2.1) + sin(L.kf * (0.7 * cz + 0.7 * cx - 0.5 * cy) + 4.0)) / 1.5;
-  const jt2 = sin(L.kf * (0.8 * cy + 0.5 * cz) + 1.1 + tj) * 0.5 + 0.5 * sin(L.kf * (cx - 0.6 * cz) + 3.3);
+  const jt = 0.5 * (sin(L.kf * cx + 0.7 + TJ1) + sin(L.kf * (0.6 * cy - 0.8 * cz) + 2.1 + TJ2) + sin(L.kf * (0.7 * cz + 0.7 * cx - 0.5 * cy) + 4.0 + TJ3)) / 1.5;
+  const jt2 = sin(L.kf * (0.8 * cy + 0.5 * cz) + 1.1 + TJ3) * 0.5 + 0.5 * sin(L.kf * (cx - 0.6 * cz) + 3.3 + TJ1);
   if (pent) hsv(HP + 0.02 * jt, 0.68, 1.0 - 0.07 * jt2, CT);
   else hsv(HH + 0.085 * jt + (par ? 0 : 0.07 * sv), 0.82 - 0.1 * jt2, 0.9 + 0.08 * jt2 * jt2 - 0.06 * jt, CT);
   let br = CT[0], bg = CT[1], bb = CT[2];
@@ -176,7 +176,7 @@ function shade(L, f, fa, tj) {
   // groove and lip
   let r = br * lit, g = bg * lit, b = bb * lit;
   const lfa = max(0, (tvx * LX + tvy * LY) / (sqrt(LX * LX + LY * LY) + 1e-3));
-  const lip = exp(-(((rho - (rhoE - 0.04 - 0.3 * fw)) / (0.03 + 0.5 * fw)) ** 2)) * (0.12 + 0.55 * lfa) * (0.3 + 0.7 * rel) * fe;
+  const lip = exp(-(((rho - (rhoE - 0.04 - 0.3 * fw)) / (0.03 + 0.5 * fw)) ** 2)) * (0.16 + 0.7 * lfa) * (0.3 + 0.7 * rel) * fe;
   r += lip * (0.5 + 0.5 * br) * (0.4 + 0.6 * dif + 0.2); g += lip * (0.5 + 0.5 * bg) * (0.4 + 0.6 * dif + 0.2); b += lip * (0.5 + 0.5 * bb) * (0.4 + 0.6 * dif + 0.2);
   const sd = 1 - 0.45 * seam;
   r *= sd; g *= sd; b *= sd;
@@ -338,22 +338,24 @@ export function draw(display, params) {
   // palette
   const hP = 0.10 + k[0], hH1 = hP + 0.42, hB = hP + 0.62;
   HP = hP; HH = hH1;
+  TJ1 = S.tj + 0.17 * t; TJ2 = S.tj * 2 - 0.121 * t; TJ3 = S.tj * 3 + 0.083 * t;
   hsv(hB, 0.75, 0.05, GRV);
   hsv(hH1 + 0.02, 0.55, 0.62, MEAN);
   MEAN[0] = MEAN[0] * 0.82 + GRV[0] * 0.18; MEAN[1] = MEAN[1] * 0.82 + GRV[1] * 0.18; MEAN[2] = MEAN[2] * 0.82 + GRV[2] * 0.18;
   hsv(hH1 + 0.04, 0.4, 1.0, RIMC);
   const bgTop = [0, 0, 0], bgBot = [0, 0, 0], glowC = [0, 0, 0], ringC = [0, 0, 0], dc = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
-  hsv(hB, 0.8, 0.2, bgTop); hsv(hB - 0.1, 0.75, 0.17, bgBot); hsv(hH1, 0.7, 0.5, glowC); hsv(hH1 - 0.03, 0.45, 0.75, ringC);
-  hsv(hP, 0.5, 1, dc[0]); hsv(hH1, 0.5, 1, dc[1]); hsv(hB + 0.08, 0.45, 1, dc[2]);
+  const hD = 0.05 * sin(0.083 * t + S.tj) + 0.035 * sin(0.047 * t + 2 * S.tj);
+  hsv(hB + hD, 0.8, 0.23, bgTop); hsv(hB - 0.1 + hD, 0.75, 0.2, bgBot); hsv(hH1, 0.7, 0.5, glowC); hsv(hH1 - 0.03, 0.45, 0.75, ringC);
+  hsv(hP, 0.72, 1, dc[0]); hsv(hH1, 0.62, 1, dc[1]); hsv(hB + 0.08, 0.6, 1, dc[2]);
   // the lamp and the rim light
-  const la = -2.2 + 0.55 * sin(0.0517 * t + 1.3) + 0.3 * sin(0.0191 * t + 4.0), le = 0.75 + 0.25 * sin(0.0337 * t + 2.0);
+  const la = -2.2 + 0.8 * sin(0.0517 * t + 1.3) + 0.45 * sin(0.0191 * t + 4.0), le = 0.75 + 0.3 * sin(0.0337 * t + 2.0);
   LX = cos(la) * cos(le); LY = sin(la) * cos(le); LZ = sin(le);
   const hx = LX, hy = LY, hz = LZ + 1, hl = sqrt(hx * hx + hy * hy + hz * hz);
   HX = hx / hl; HY = hy / hl; HZ = hz / hl;
   const ra = 0.5 + 0.3 * sin(0.0411 * t + 0.4);
   RLX = cos(ra); RLY = sin(ra);
   // the shell and its drift
-  const cx = 32 + 1.4 * sin(0.043 * t + 1) + 0.8 * sin(0.0171 * t + 4), cy = 64 + 2.5 * sin(0.031 * t + 2) + 1.5 * sin(0.0127 * t);
+  const cx = 32 + 1.8 * sin(0.043 * t + 1) + 1.0 * sin(0.0171 * t + 4), cy = 64 + 3.5 * sin(0.031 * t + 2) + 2 * sin(0.0127 * t);
   const R = 27 + 0.5 * sin(0.057 * t + 0.3);
   // dust
   const { dr, dg, db } = S;
@@ -378,7 +380,7 @@ export function draw(display, params) {
     for (let x = 0; x < W; x++) {
       const xx = x + 0.5 - cx, r2 = xx * xx + yy * yy, rr = sqrt(r2), p = y * W + x;
       // background
-      const cloud = 0.8 + 0.2 * sin(0.09 * x + 0.13 * y + 0.021 * t) * sin(0.07 * y - 0.05 * x + 0.017 * t + 1.0) + 0.1 * sin(0.15 * x - 0.06 * y + 0.011 * t + 2.0);
+      const cloud = 0.78 + 0.34 * sin(0.09 * x + 0.13 * y + 0.047 * t) * sin(0.07 * y - 0.05 * x + 0.037 * t + 1.0) + 0.14 * sin(0.15 * x - 0.06 * y + 0.025 * t + 2.0);
       let br = (bgTop[0] + (bgBot[0] - bgTop[0]) * yf) * cloud, bg = (bgTop[1] + (bgBot[1] - bgTop[1]) * yf) * cloud, bb = (bgTop[2] + (bgBot[2] - bgTop[2]) * yf) * cloud;
       const oo = max(0, rr - R);
       const gl = 0.34 * exp(-oo / 9) + 0.12 * exp(-oo / 26);
@@ -415,17 +417,17 @@ export function draw(display, params) {
         let wm = 0;
         if (tr) wm = sm(0, 1, (fpos - (nx * Fd[0] + ny * Fd[1] + nz * Fd[2])) / 0.8 + 0.5);
         let sr, sg, sb;
-        if (!tr || wm <= 0.001) { shade(LA, f, 1, S.tj); sr = OUT[0]; sg = OUT[1]; sb = OUT[2]; }
-        else if (wm >= 0.999) { shade(LB, f, 1, S.tj); sr = OUT[0]; sg = OUT[1]; sb = OUT[2]; }
+        if (!tr || wm <= 0.001) { shade(LA, f, 1); sr = OUT[0]; sg = OUT[1]; sb = OUT[2]; }
+        else if (wm >= 0.999) { shade(LB, f, 1); sr = OUT[0]; sg = OUT[1]; sb = OUT[2]; }
         else {
-          shade(LA, f, 1 - sm(0, 0.55, wm), S.tj);
+          shade(LA, f, 1 - sm(0, 0.55, wm));
           const ar = OUT[0], ag = OUT[1], ab = OUT[2];
-          shade(LB, f, 1 - sm(0, 0.55, 1 - wm), S.tj);
+          shade(LB, f, 1 - sm(0, 0.55, 1 - wm));
           const mw = sm(0.35, 0.65, wm);
           sr = ar + (OUT[0] - ar) * mw; sg = ag + (OUT[1] - ag) * mw; sb = ab + (OUT[2] - ab) * mw;
         }
         // rim light, from behind and to one side
-        const rim = pow(1 - nz, 2.4) * (0.3 + 0.7 * max(0, (nx * RLX + ny * RLY) / (sqrt(nx * nx + ny * ny) + 1e-4))) * 0.6;
+        const rim = pow(1 - nz, 2.4) * (0.45 + 0.55 * max(0, (nx * RLX + ny * RLY) / (sqrt(nx * nx + ny * ny) + 1e-4))) * 0.6;
         sr += RIMC[0] * rim; sg += RIMC[1] * rim; sb += RIMC[2] * rim;
         r = br * (1 - cov) + sr * cov; g = bg * (1 - cov) + sg * cov; b = bb * (1 - cov) + sb * cov;
       }
