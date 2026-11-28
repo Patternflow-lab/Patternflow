@@ -1,34 +1,36 @@
 // ===== Patternflow pattern =====
 // Title:   Fiber Bundle
 // Family:  fiberbundle
-// Idea:    Twenty-two glowing strands hang under load from the top of the panel to the bottom, teal while slack and white-gold just before they go, and when one snaps the load jumps to its neighbours, which light up and snap in turn as a front of flashes crossing the bundle, while the stubs recoil to their anchors and fresh strands grow in from both ends.
+// Idea:    Eighteen glowing strands hang under load from the top of the panel to the bottom, teal while slack and white-gold just before they snap, and when one parts its load jumps to its neighbours, which flash and may part in turn as a front crossing the bundle, while the stubs recoil and fresh strands grow in from both ends.
 // Author:  patternflow-lab
 // Date:    2026-11-28
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: the fibre bundle model of failure (Peirce's weakest-link chain, 1926; H. E. Daniels, 1945, equal load sharing with random strengths), local load sharing (Harlow and Phoenix, 1978), burst avalanches in bundles (Hemmer and Hansen, 1992; Kloster, Hansen and Hemmer, 1997) and creep rupture of fibres under load (Coleman, 1958); dates and names from memory; pattern round 281
+// Lineage: the fibre bundle model of failure: the weakest-link chain (F. T. Peirce, 1926), fibres of random strength with equal load sharing (H. E. Daniels, 1945), local load sharing (Harlow and Phoenix, 1978), burst avalanches in bundles (Hemmer and Hansen, 1992; Kloster, Hansen and Hemmer, 1997) and creep rupture (B. D. Coleman, 1958); names and years from memory; the renewal of broken fibres, the loading machine and the picture are original, pattern round 281
 // Round:   281
 // ===============================
 // @matrix 64x128
 // @knobs Hue=0..1, Load=0.5..3, Sharing=-1..1, Disorder=-1..1
 //
-// Knob 1: Hue. Turns the whole palette once round the wheel: deep teal, cyan and a white-gold heat at 0, the same ramp a quarter of the way round at 0.25, back at 1.
-// Knob 2: Load. 0.5 to 3, opening at 2. The applied load as a share of the bundle's critical load: 0.30 at 0.5, 0.69 at the opening, 0.96 at 3. Low, the strands stay cool and a fibre goes every few seconds. High, most are gold and white and cascades come back to back.
-// Knob 3: Sharing. -1 to 1, opening at 0. How a break hands its load on: at -1 every survivor takes an equal part, so avalanches are global, flashes scattered all over the bundle at random heights; at 1 only the two nearest neighbours take it, so the damage stays in one crack that runs sideways across the bundle, each neighbour lighting hot at the crack tip.
-// Knob 4: Disorder. -1 to 1, opening at 0.06. The spread of the fibre strengths, a Weibull shape from 14 (all nearly alike) at -1 to 1.4 (very mixed) at 1. Alike, every strand sits at the same colour and a break sets off a long run. Mixed, a few weak ones flash alone all the time and nothing runs far.
+// Knob 1: Hue. Turns the palette once round the wheel: deep teal through cyan to white-gold at 0, violet at 0.25, rust with a pale blue heat at 0.5, lime at 0.75, back at 1.
+// Knob 2: Load. 0.5 to 3, opening at 2. How hard the machine pulls, as the cap its load climbs toward in units of the bundle's critical load: 0.30 at 0.5, 0.72 at the opening, 1.0 at 3. Over 900 s with the other knobs at the opening, a break comes every 6 s at 0.5 with 17 of the 18 strands intact on average and a longest run of 5; every 2.8 s at the opening with 15 intact and a run of 8; every 1.4 s at 3 with 12.6 intact and a run of 12.
+// Knob 3: Sharing. -1 to 1, opening at 0. Where a broken strand's load goes. At -1 every survivor takes an equal part, so the next breaks are scattered over the bundle at random heights (0.31 breaks a second, longest run 5). At 1 only the two nearest neighbours take it, the damage stays in one crack that runs sideways and each neighbour glows hot beside the gap (0.51 a second, runs up to 11). The opening is two thirds local.
+// Knob 4: Disorder. -1 to 1, opening at 0.06. The spread of the strengths, a Weibull shape of 14 at -1 (all nearly alike), 4.1 at the opening and 1.4 at 1 (very mixed). Alike, every strand sits at nearly the same colour and one break pushes the rest over their limit one after another: 15 runs of 10 or more in 900 s, longest 13. Mixed, a few weak strands snap alone and nothing runs far (0.27 a second, longest run 4).
 //
-// The model. Twenty-two fibres sit side by side round a ring (the ends meet, so no fibre is an edge) and share one applied load F, in units of the bundle's critical load. A
-// fibre has a strength s drawn from a Weibull law of shape m, kept as the fibre's own random number so that turning Disorder re-maps every strength at once. An intact
-// fibre carries a stress that is a blend of the two sharing rules: s_eq = F N / n for n intact fibres, and s_loc = F (1 + (kl + kr) / 2) where kl and kr count the
-// broken fibres to its left and right, so a broken run of k hands half of its k to each side. Sharing blends them. A fibre also wears: its damage D grows by (r^6) / T0
-// per second where r = stress / (s (1 - D)), and it snaps when r reaches 1, so a loaded strand creeps from teal to white-gold and goes. Every break recomputes every
-// stress; a fibre pushed past r = 1 snaps 0.04 to 0.13 s later, which is what makes the cascade run as a front. A broken fibre's two stubs recoil to their anchors, and its
-// lane stays empty a moment before a new fibre, with a new strength, grows in from the top and the bottom and joins at a splice. The applied load carries three slow
-// sines of 37, 89 and 157 s and now and then drops to about half and climbs back. Drawn and not modelled: the sway of each strand (a slack one wavers, a taut one is
-// straight), the slow bend of the whole bundle, the pulses that run along a strand after a break, the glow, and the heat concentrating on a strand near the break
-// that loaded it.
+// The model. Eighteen fibres lie side by side round a ring (the ends meet, so no fibre is an edge) and share one applied load F, in units of the load at which an
+// equal-sharing bundle would give way as a whole. A fibre has a strength s = s0 (-ln u)^(1/m), a Weibull law of shape m with its own random number u, so turning
+// Disorder re-maps every strength at once. An intact fibre carries a stress that blends two rules: F / x for a bundle with the share x intact (equal sharing), and
+// F (1 + (kl + kr) / 2), kl and kr counting the broken fibres to its left and right (local sharing: a run of k hands half of k to each side). Sharing sets the blend.
+// The grips are a little soft, F being scaled by (1 + c) x / (x + c) with c = 0.5 and paid out altogether below a tenth intact, so a cascade stops short of the whole
+// bundle. A fibre wears: its damage D grows by r^2.6 / T0 a second and by a slow term for age, r = stress / (s (1 - D)), and it snaps at r = 1, so a loaded strand heats
+// from teal to white-gold as it ages. A fibre past r = 1 snaps 0.04 to 0.14 s later and every stress is recomputed, which is what makes a cascade run as a front.
+// The load comes from a machine that creeps toward the cap Load sets, loses 2 % at every break, flutters on sines of 13 to 157 s and now and then drops by a quarter to two
+// fifths and climbs back; the pull is a little off axis, so one side of the bundle carries more and that side rolls from edge to edge. A broken fibre's stubs recoil to the
+// anchors in 3 to 5.5 s, and a new fibre with a new strength grows in from both ends and joins at a splice, taking up its load over 5 s. Drawn and not modelled: the sway
+// of each strand (a slack one wavers, a taut one is straight), the bend and neck of the bundle, the waves that run along the strands, the pulses a break sends along
+// its stubs and neighbours, the glow, the haze, and the mean brightness, held where it is so that a load that drops dims the colour and not the light.
 
 const W = 64, H = 128, N = 18;
-const { floor, sqrt, exp, log, sin, cos, min, max, abs, pow, PI } = Math;
+const { floor, exp, log, sin, min, max, abs, pow, PI } = Math;
 const TAU = 2 * PI;
 const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sm = (a, b, v) => ((v = cl((v - a) / (b - a), 0, 1)), v * v * (3 - 2 * v));
@@ -52,19 +54,19 @@ function rgb2h(r, g, b) {
 // ---- constants
 const DT = 1 / 30;         // model step
 const PRE = 90;            // seconds of model time run before the first frame
-const RHO = 2.6;             // creep exponent: wear per second goes as r to this power
+const RHO = 2.6;           // creep exponent: wear per second goes as r to this power
 const TR = 5;              // seconds a spliced-in fibre takes to take up its load
-const GB = 0.6;            // the grips pay out over this span of intact share above ga, which Disorder sets
-const TF = 30, KB = 0.02;   // the load's climb time, and the share of it a break takes off
-const GA0 = 0.05, GA1 = 0.05;
-const CC = 0.5;            // compliance of the grips, as a share of the bundle's own stiffness; 0 is a dead weight
-const AGE = 160;          // seconds a fibre would take to wear through on age alone
+const GB = 0.6;            // the load is paid out over this span of intact share above ga
+const TF = 30, KB = 0.02;  // the load's climb time, and the share of it a break takes off
+const GA0 = 0.05, GA1 = 0.05;  // the load is paid out below a share of intact fibres between these, by Disorder
+const CC = 0.5;            // softness of the grips against the bundle; 0 is a dead weight
+const AGE = 160;           // seconds a fibre would take to wear through on age alone
 const WD = 6;              // how much faster strands wear when the strengths are very mixed
-const T0 = 220;           // creep time scale, seconds
+const T0 = 220;            // creep time scale, seconds
 const PITCH = 3.5, XC = 32;
-const CW = 64;             // speed of the pulse a break sends along a strand, LED a second
+const CW = 64;             // speed of a break's pulse along a strand, LED a second
 const LC = 9;              // length over which the extra load sits on a strand beside a break
-const TARGET = 0.30;       // mean level the picture is held to, 0 to 1
+const TARGET = 0.27;       // mean level the picture is held to, 0 to 1
 const NEV = 48;            // events kept
 
 export function setup(params) {
@@ -73,7 +75,7 @@ export function setup(params) {
     t: 0, k: null, first: true,
     st: new Uint8Array(N),                     // 0 intact, 1 broken with stubs, 2 empty lane, 3 growing in
     u: f64(), D: f64(), yw: f64(), yb: f64(), tb: f64(), tw: f64(), doom: f64().fill(-1),
-    ys: f64(), tgd: f64(), g1u: f64(), g1l: f64(), vu: f64(), vl: f64(), yt: f64(), tt: f64(),
+    ys: f64(), tgd: f64(), g1u: f64(), g1l: f64(), vu: f64(), vl: f64(), tt: f64(),
     ag: f64(), fp: f64(), fq: f64(), fr: f64(), sig: f64(), sbase: f64(), om: f64(), dd: f64(), tj: f64().fill(-100), rp: f64(), rb: f64(), cy: f64(), cw: f64(), ten: f64(),
     f1: f64(), p1: f64(), w1: f64(), f2: f64(), p2: f64(), w2: f64(), wid: f64(), sgn: f64(),
     ev: [], bm: [], ecc: 0, gain: 1, ma: 0.3, nA: N, F: 0.8, ga: 0.2, wear: 0.02, sgl: 0.7, a: 0.66, m: 4, s0: 1,
@@ -104,13 +106,13 @@ export function setup(params) {
   params.s = S;
 }
 
-// ---- the model
+// ---- model
 function strengthOf(S, i) {
   return S.s0 * pow(-log(S.u[i]), 1 / S.m);
 }
 
-// stress on every intact fibre: the blend of equal and local sharing. A fibre that has just
-// been spliced in is slack and takes up its share over TR seconds (om runs 0 to 1).
+// stress on every intact fibre, the blend of equal and local sharing; a fibre just spliced
+// in is slack and takes up its share over TR seconds (om runs 0 to 1)
 function stress(S) {
   const a = S.a, T = S.t, om = S.om;
   let n = 0;
@@ -121,8 +123,7 @@ function stress(S) {
   }
   S.nA = 0;
   for (let i = 0; i < N; i++) if (S.st[i] === 0) S.nA++;
-  // the grips pay out when the bundle is mostly gone, so it never fails all at once
-    // the load also flutters faster than the machine can follow
+  // the load also flutters faster than the machine follows
   const flut = 1 + 0.05 * sin(TAU * T / 13 + S.lp[0] * 2) + 0.04 * sin(TAU * T / 19 + S.lp[1] * 2) + 0.03 * sin(TAU * T / 29 + S.lp[2] * 2);
   const x = n / N, F = S.F * flut * (1 + CC) * x / (x + CC) * sm(S.ga, S.ga + GB, x);
   S.sgl = x > 0 ? F / x : 0;
@@ -132,7 +133,7 @@ function stress(S) {
     for (let j = (i + N - 1) % N, c = 0; S.dd[j] > 0.001 && c < N; j = (j + N - 1) % N, c++) kl += S.dd[j];
     for (let j = (i + 1) % N, c = 0; S.dd[j] > 0.001 && c < N; j = (j + 1) % N, c++) kr += S.dd[j];
     const loc = F * (1 + (kl + kr) * 0.5);
-    // the tension is never quite even across a bundle: each fibre carries a share that wanders by about a tenth
+    // tension is never quite even: each fibre's share wanders
     const fl = 1 + 0.2 * sin(TAU * T / S.fp[i] + S.fq[i]) + 0.12 * sin(TAU * T / S.fr[i] + S.fq[i] * 2.3);
     S.sig[i] = om[i] * fl * (1 + S.ecc * (i - (N - 1) / 2) / ((N - 1) / 2)) * ((1 - a) * S.sgl + a * loc);
     S.sbase[i] = min(S.sig[i], om[i] * S.sgl);
@@ -142,7 +143,7 @@ function stress(S) {
 function breakFibre(S, i) {
   const T = S.t;
   S.st[i] = 1; S.tb[i] = T; S.doom[i] = -1;
-  // where it parts: near the crack that loaded it when sharing is local, at its own weak point otherwise
+  // it parts near the crack that loaded it when sharing is local, else at its own weak point
   let y = S.yw[i];
   const a = S.a;
   let best = -1, bt = 1e9;
@@ -183,12 +184,12 @@ function simStep(S) {
   S.s0 = pow(S.m * 2.718281828, 1 / S.m);
   S.wear = (1 + WD * cl(0.5 + 0.5 * K[3], 0, 1)) / T0;
   S.ga = GA0 + GA1 * cl(0.5 + 0.5 * K[3], 0, 1);
-  // the machine: the load creeps up toward the cap the knob sets, and every break knocks it back a little
-  // the pull is never quite along the axis, so one side of the bundle carries more than the other and that side rolls from one edge to the other
+  // the pull is off axis, so one side carries more and that side rolls from edge to edge
   S.ecc = 0.12 * sin(TAU * T / 29 + S.lp[1]) + 0.09 * sin(TAU * T / 47 + S.lp[2]) + 0.05 * sin(TAU * T / 73 + S.lp[0]);
+  // the machine: the load creeps up toward the cap the knob sets, and every break knocks it back a little
   S.F += ((0.3 + 0.7 * uL) * loadNow(S, T) - S.F) * (DT / TF);
   stress(S);
-  // wear, then the ones that have passed r = 1 are marked to snap a moment later
+  // wear, then mark what has passed r = 1 to snap a moment later
   for (let i = 0; i < N; i++) {
     if (S.st[i] !== 0) continue;
     const s = strengthOf(S, i);
@@ -235,7 +236,7 @@ function simStep(S) {
       }
     }
   }
-  // small stress waves that run along the strands that carry load
+  // small stress waves run along the strands that carry load
   for (let i = 0; i < N; i++) {
     if (S.st[i] !== 0 || S.om[i] < 0.9) continue;
     const r = S.sig[i] / (strengthOf(S, i) * (1 - S.D[i]));
@@ -266,8 +267,8 @@ export function update(dt, input, params) {
 
 // ---- the picture
 const STOPS = [
-  [0.00, 0.02, 0.10, 0.14], [0.30, 0.03, 0.27, 0.36], [0.55, 0.05, 0.50, 0.62], [0.75, 0.22, 0.78, 0.86],
-  [0.88, 0.78, 0.95, 0.80], [0.97, 1.00, 0.86, 0.42], [1.20, 1.00, 0.92, 0.66],
+  [0.00, 0.01, 0.05, 0.08], [0.30, 0.02, 0.18, 0.27], [0.55, 0.04, 0.50, 0.66], [0.75, 0.20, 0.80, 0.92],
+  [0.88, 0.80, 0.96, 0.80], [0.97, 1.00, 0.80, 0.30], [1.20, 1.00, 0.90, 0.60],
 ];
 function buildPalette(S, hue) {
   const o = [0, 0, 0], P = S.pal;
@@ -278,7 +279,7 @@ function buildPalette(S, hue) {
     const a = STOPS[k], b = STOPS[k + 1], f = cl((r - a[0]) / (b[0] - a[0]), 0, 1);
     const R = a[1] + (b[1] - a[1]) * f, G = a[2] + (b[2] - a[2]) * f, B = a[3] + (b[3] - a[3]) * f;
     const mx = max(R, G, B), mn = min(R, G, B);
-    const h = rgb2h(R, G, B) + hue + 0.0;
+    const h = rgb2h(R, G, B) + hue;
     const sat = mx > 0 ? (mx - mn) / mx : 0;
     hsv(h, sat, mx, o);
     P[q * 3] = o[0]; P[q * 3 + 1] = o[1]; P[q * 3 + 2] = o[2];
@@ -288,10 +289,10 @@ function buildPalette(S, hue) {
 export function draw(display, params) {
   const S = params.s;
   if (!S || !S.k) return;
-  const T = S.t, hue = S.k[0] + 0.0;
+  const T = S.t, hue = S.k[0];
   buildPalette(S, hue);
   const { GX, GR, GK, Pt, Wb, pal, glow, halo, st, ev, bm } = S;
-  // the bundle's own geometry: pitch breathes with height, the whole bundle bends slowly
+  // the bundle's geometry: pitch breathes, the whole bundle bends
   const bp = S.bp;
   const nd = 0.12 + 0.13 * (0.5 + 0.5 * sin(TAU * T / 67 + bp[1] * 3)), yn = 64 + 34 * sin(TAU * T / 53 + bp[2]) * sin(TAU * T / 131 + bp[0] * 2);
   const wf = 0.96 + 0.06 * sin(TAU * T / 41 + bp[0]) + 0.025 * sin(TAU * T / 97 + bp[1]), sh = 2.4 * sin(TAU * T / 37 + bp[2]);
@@ -301,7 +302,7 @@ export function draw(display, params) {
     Pt[y] = PITCH * wf * (1.04 - nd * exp(-nk * nk) + 0.05 * sin(TAU * (yy * 0.9 - T / 61) + bp[0]));
     Wb[y] = (2.7 * sin(TAU * T / 43 + bp[1]) * sin(PI * yy) + 1.8 * sin(TAU * T / 71 + bp[2]) * sin(TAU * yy) + 1.0 * sin(TAU * (yy * 1.7 - T / 19) + bp[0]) * sin(PI * yy)) + sh * (2 * yy - 1);
   }
-  // peak and base stress as a share of each fibre's present strength, and where the extra load sits
+  // peak and base stress as a share of each fibre's strength, and where the extra load sits
   for (let i = 0; i < N; i++) {
     S.cw[i] = 0;
     if (st[i] !== 0) continue;
@@ -324,7 +325,7 @@ export function draw(display, params) {
     const s = st[i], o = i * H, c0 = i - (N - 1) / 2;
     if (s === 2) { for (let y = 0; y < H; y++) GK[o + y] = 0; continue; }
     const tau = T - S.tb[i];
-    let amp = s === 0 ? 0.12 + 0.95 * pow(1 - S.ten[i], 2) : s === 1 ? 1.1 : 0.8;
+    let amp = s === 0 ? 0.12 + 0.95 * pow(1 - S.ten[i], 2) : s === 1 ? 0.65 : 0.5;
     let yu = -1, yl = H + 1, ytop = -1, ybot = H + 1, ember = 0;
     if (s === 1) {
       yu = S.yb[i] - gapU(S, i, tau); yl = S.yb[i] + gapL(S, i, tau);
@@ -342,9 +343,9 @@ export function draw(display, params) {
       let X = XC + c0 * Pt[y] + Wb[y] + lj + amp * (sin(S.f1[i] * yc + S.p1[i] + S.w1[i] * T) + 0.6 * sin(S.f2[i] * yc + S.p2[i] - S.w2[i] * T));
       let r = 0, K = 1;
       if (s === 0) {
-        const conc = wI > 0.01 ? 1 - wI + wI * exp(-((yc - cI) / LC) * ((yc - cI) / LC)) : 1;
+        const cd = (yc - cI) / LC, conc = wI > 0.01 ? 1 - wI + wI * exp(-cd * cd) : 1;
         r = rB + (rP - rB) * conc;
-        if (dm) { r += 0.25 + 0.2 * sin(T * 90 + i); }
+        if (dm) r += 0.25 + 0.2 * sin(T * 90 + i);
       } else if (s === 1) {
         if (yc <= yu) {
           const dd = (yc - yu) / 2.2;
@@ -456,7 +457,7 @@ export function draw(display, params) {
       display.setPixel(x, y, (R * 255) | 0, (G * 255) | 0, (B * 255) | 0);
     }
   }
-  // the picture holds its mean brightness the way an eye adapts: a load that drops dims the colour, not the light
+  // hold the mean brightness, as an eye adapts
   S.ma += (acc / (W * H * 3) / gain - S.ma) * 0.12;
-  S.gain = cl(TARGET / S.ma, 0.6, 1.7);
+  S.gain = cl(pow(TARGET / S.ma, 0.7), 0.65, 1.5);
 }
