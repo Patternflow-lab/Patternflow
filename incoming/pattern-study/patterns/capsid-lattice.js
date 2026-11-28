@@ -5,23 +5,22 @@
 // Author:  patternflow-lab
 // Date:    2026-11-28
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: quasi-equivalence of icosahedral virus capsids (Donald Caspar and Aaron Klug, 1962), where a closed shell is a hexagonal lattice wrapped on an icosahedron, its lattice vector (h, k) giving the triangulation number T = h^2 + hk + k^2, 12 pentamers and 10(T-1) hexamers; the same lattices are the Goldberg polyhedra (Michael Goldberg, 1937, year from memory); pattern round 281
+// Lineage: quasi-equivalence of icosahedral virus capsids (Donald Caspar and Aaron Klug, 1962): a closed shell is a hexagonal lattice wrapped on an icosahedron, its lattice vector (h, k) giving T = h^2 + hk + k^2, 12 pentamers and 10(T-1) hexamers; the same lattices are the Goldberg polyhedra (Michael Goldberg, 1937, year from memory); pattern round 281
 // Round:   281
 // ===============================
 // @matrix 64x128
 // @knobs Hue=0..1, Tumble=0..4, Lattice=7..28, Relief=-1..1
 //
-// Knob 1: Hue. Turns the whole palette once round the wheel: at 0 the twelve pentamers are gold (hue 0.10) and the hexamers teal and blue-teal (0.52 and 0.585) on a deep indigo (0.72); at 0.25 the pentamers are green and the hexamers violet; at 0.5 the pentamers are blue and the hexamers rose; 1 is 0 again.
-// Knob 2: Tumble. 0 to 4, opening at 2. How fast the shell turns and how fast its axis wanders. At 2 the shell turns about 0.07 rad/s, so the surface at the middle of the disc moves about 1.9 LED a second, and the axis circles every 75 s while it nods between nearly face-on and edge-on; at 4 twice as fast; at 0 the shell stands still and only the lamp, the dust and the lattice changes go on.
-// Knob 3: Lattice. 7 to 28, opening at 7. The triangulation number T the shell heads for. The knob picks the allowed shell nearest to it (7, 9, 12, 13, 16, 19, 21, 25, 27 or 28) and the shell goes there at once, in 3 s, and holds for 35 s; after that it wanders to its neighbours in T, within a factor of about 1.7 either way, now and then to the mirror image of a chiral one, and rarely to T = 1, 3 or 4 when the knob is low. Capsomers are 11 LED across at T = 7, 8 at T = 13 and 6 at T = 28 at the middle of the disc.
-// Knob 4: Relief. -1 to 1, opening at 0.06. How far the capsomers stand out. At -1 they are flat tiles with a thin groove, lit only as a ball; at the opening they are domes with a bright lit lip, a dark groove and a glint each; at 1 they are steep beads with a hard glint, a deep black groove and a strong lip on the lamp side.
+// Knob 1: Hue. Turns the palette once round the wheel. At 0 the twelve pentamers are gold (hue 0.10), the hexamers teal with a blue hub (0.52 and 0.595) on deep indigo (0.72); at 0.25 the pentamers are green and the hexamers violet; at 0.5 the pentamers are blue and the hexamers orange-red; 1 is 0 again.
+// Knob 2: Tumble. 0 to 4, opening at 2. How fast the shell turns and its axis wanders. At 2 the shell turns about 0.07 rad/s, 1.9 LED a second at the middle of the disc, the axis circles every 37 s and nods between nearly face-on and edge-on; at 4 twice as fast; at 0 the shell stands still, and the lamp, the dust and the lattice changes go on.
+// Knob 3: Lattice. 7 to 28, opening at 7. The triangulation number T the shell heads for. When the knob settles the shell goes to the allowed T nearest it (7, 9, 12, 13, 16, 19, 21, 25, 27, 28) in 3 s and holds 35 s; then it wanders among its neighbours in T, mostly within a factor of 1.5 to 2, sometimes to a chiral shell's mirror image, rarely to T = 1, 3 or 4. Capsomers are about 12 LED across at T = 7, 9 at T = 13, 6 at T = 28.
+// Knob 4: Relief. -1 to 1, opening at 0.06. How far the capsomers stand out. At -1 they are flat tiles with a thin groove, lit only as a ball; at the opening domes with a bright lit lip, a dark groove and a glint each; at 1 steep beads with a hard glint and a deep black groove.
 //
-// The model. The shell is the Caspar-Klug construction. The lattice is the plane triangular lattice with axial coordinates (u, w). The 20 faces of the icosahedron are each laid on the lattice triangle with corners (0, 0), (h, k) and (-k, h + k), which has area T/2 cells, so 20 faces hold 10 T + 2 lattice points,
-// the 12 corners being pentamers (five neighbours) and the rest hexamers. Each pixel is a ray along z onto a sphere of radius 27 LED. The hit point is rotated into the icosahedron's frame, the face with the largest dot product is taken, the point is projected from the centre onto that face's plane,
-// its barycentric coordinates b1, b2 give (u, w) = b1 (h, k) + b2 (-k, h + k), and cube rounding finds the nearest lattice point, the capsomer. The distance to its centre is a rounded hexagon metric (the sixth power norm of the three projections on the neighbour directions), 0.5 at the middle of a wall. The six subunits of a hexamer
-// are its sectors, drawn alternately in two tints (the quasi-equivalent B and C of T = 3); a pentamer has five, split along the icosahedron's edges. Capsomer colour jitters smoothly with the capsomer's place on the sphere. Edges are anti-aliased from the analytic Jacobian of (u, w) against the pixel, so the groove stays about 1.2 LED wide and
-// the lattice fades into the mean colour where capsomers are squeezed under 3 LED at the limb. A lattice change is a front: a plane sweeping through the visible hemisphere, and across its 13 LED band both lattices are looked up with their relief fading to zero at the middle, so the shell melts to a smooth glossy ball for an instant and recrystallises as the new lattice. What is drawn and not modelled: the lamp, rim light, dust, rings.
-// The orientation integrates a rotation about an axis that precesses and nods at rates that do not divide each other, so the turning never repeats.
+// The model. The lattice is the plane triangular lattice in axial coordinates (u, w). Each of the 20 faces is laid on the lattice triangle (0, 0), (h, k), (-k, h + k), area T/2 cells, so the faces hold 10 T + 2 points: the 12 icosahedron corners are pentamers (five neighbours), the rest hexamers.
+// A pixel is a ray along z onto a sphere of 27 LED radius. The hit is rotated into the icosahedron's frame, the face with the largest dot product is taken, the point is projected from the centre onto that face's plane, its barycentric coordinates b1, b2 give (u, w) = b1 (h, k) + b2 (-k, h + k), and cube rounding
+// finds the capsomer. The distance to its centre is a rounded hexagon metric. A centre across a face edge is placed by unfolding the neighbour face, so each capsomer has one place on the sphere and its colour and tilt agree on both sides of an edge. The Jacobian of (u, w) against the pixel anti-aliases the edges, the groove stays
+// about 1.2 LED wide, and the lattice fades into the mean colour where capsomers are squeezed under 3 LED at the limb. A lattice change is a front sweeping the visible hemisphere; across its band both lattices are looked up and each loses its relief toward the middle, so the shell melts to a smooth glossy ball and recrystallises.
+// The orientation integrates a rotation about an axis that precesses and nods at rates that do not divide each other. Drawn, not modelled: lamp, rim light, dust, rings, the colour that drifts from capsomer to capsomer.
 
 const W = 64, H = 128;
 const { floor, sqrt, exp, sin, cos, min, max, abs, pow, log, atan2, PI } = Math;
@@ -37,38 +36,43 @@ function hsv(h, s, v, o) {
   o[2] = i === 3 || i === 4 ? v : i === 2 ? t : i === 5 ? q : p;
 }
 
-// ---- the icosahedron, once
+// ---- the icosahedron, once: vertices VS, faces FI (corner indices, outward counter-clockwise), plane normal FN and distance FD,
+// barycentric matrix FB, FNI the vertex across the edge opposite each corner
 const NF = 20;
-const FN = new Float64Array(NF * 3), FD = new Float64Array(NF), FV0 = new Float64Array(NF * 3), FE1 = new Float64Array(NF * 3), FE2 = new Float64Array(NF * 3);
-const FB = new Float64Array(NF * 6), FBV = new Float64Array(NF * 2);
+const VS = [], FI = [], FN = new Float64Array(NF * 3), FD = new Float64Array(NF), FB = new Float64Array(NF * 6), FBV = new Float64Array(NF * 2), FNI = new Int8Array(NF * 3);
+const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const sub3 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const unit3 = (a) => { const l = sqrt(dot3(a, a)); return [a[0] / l, a[1] / l, a[2] / l]; };
 {
-  const P = (1 + sqrt(5)) / 2, vs = [];
-  for (const a of [-1, 1]) for (const b of [-1, 1]) for (const p of [[0, a, b * P], [a, b * P, 0], [b * P, 0, a]]) {
-    const l = sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
-    vs.push([p[0] / l, p[1] / l, p[2] / l]);
-  }
-  const d2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
-  const e2 = 4 / (1 + P * P);
-  let f = 0;
+  const P = (1 + sqrt(5)) / 2;
+  for (const a of [-1, 1]) for (const b of [-1, 1]) for (const p of [[0, a, b * P], [a, b * P, 0], [b * P, 0, a]]) VS.push(...unit3(p));
+  const v = (i) => [VS[i * 3], VS[i * 3 + 1], VS[i * 3 + 2]];
+  const e2 = 4 / (1 + P * P), near = (i, j) => { const d = sub3(v(i), v(j)); return abs(dot3(d, d) - e2) < 1e-6; };
   for (let i = 0; i < 12; i++) for (let j = i + 1; j < 12; j++) for (let k = j + 1; k < 12; k++) {
-    if (abs(d2(vs[i], vs[j]) - e2) > 1e-6 || abs(d2(vs[j], vs[k]) - e2) > 1e-6 || abs(d2(vs[i], vs[k]) - e2) > 1e-6) continue;
-    let a = vs[i], b = vs[j], c = vs[k];
-    const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-    const cr = [ab[1] * ac[2] - ab[2] * ac[1], ab[2] * ac[0] - ab[0] * ac[2], ab[0] * ac[1] - ab[1] * ac[0]];
-    if (cr[0] * (a[0] + b[0] + c[0]) + cr[1] * (a[1] + b[1] + c[1]) + cr[2] * (a[2] + b[2] + c[2]) < 0) { const t = b; b = c; c = t; }
-    const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-    const cen = [a[0] + b[0] + c[0], a[1] + b[1] + c[1], a[2] + b[2] + c[2]], cl3 = sqrt(cen[0] ** 2 + cen[1] ** 2 + cen[2] ** 2);
-    for (let q = 0; q < 3; q++) { FN[f * 3 + q] = cen[q] / cl3; FV0[f * 3 + q] = a[q]; FE1[f * 3 + q] = e1[q]; FE2[f * 3 + q] = e2v[q]; }
-    FD[f] = a[0] * FN[f * 3] + a[1] * FN[f * 3 + 1] + a[2] * FN[f * 3 + 2];
-    const g11 = e1[0] ** 2 + e1[1] ** 2 + e1[2] ** 2, g22 = e2v[0] ** 2 + e2v[1] ** 2 + e2v[2] ** 2, g12 = e1[0] * e2v[0] + e1[1] * e2v[1] + e1[2] * e2v[2];
-    const det = g11 * g22 - g12 * g12;
+    if (!near(i, j) || !near(j, k) || !near(i, k)) continue;
+    const a = v(i), b = v(j), c = v(k), flip = dot3(cross3(sub3(b, a), sub3(c, a)), [a[0] + b[0] + c[0], a[1] + b[1] + c[1], a[2] + b[2] + c[2]]) < 0;
+    FI.push(i, flip ? k : j, flip ? j : k);
+  }
+  for (let f = 0; f < NF; f++) {
+    const a = v(FI[f * 3]), b = v(FI[f * 3 + 1]), c = v(FI[f * 3 + 2]);
+    const n = unit3([a[0] + b[0] + c[0], a[1] + b[1] + c[1], a[2] + b[2] + c[2]]), e1 = sub3(b, a), e2v = sub3(c, a);
+    for (let q = 0; q < 3; q++) FN[f * 3 + q] = n[q];
+    FD[f] = dot3(a, n);
+    const g11 = dot3(e1, e1), g22 = dot3(e2v, e2v), g12 = dot3(e1, e2v), det = g11 * g22 - g12 * g12;
     for (let q = 0; q < 3; q++) {
       FB[f * 6 + q] = (g22 * e1[q] - g12 * e2v[q]) / det;
       FB[f * 6 + 3 + q] = (-g12 * e1[q] + g11 * e2v[q]) / det;
     }
     FBV[f * 2] = FB[f * 6] * a[0] + FB[f * 6 + 1] * a[1] + FB[f * 6 + 2] * a[2];
     FBV[f * 2 + 1] = FB[f * 6 + 3] * a[0] + FB[f * 6 + 4] * a[1] + FB[f * 6 + 5] * a[2];
-    f++;
+    for (let j = 0; j < 3; j++) {
+      const A = FI[f * 3 + ((j + 1) % 3)], B = FI[f * 3 + ((j + 2) % 3)];
+      for (let g = 0; g < NF; g++) {
+        const t = [FI[g * 3], FI[g * 3 + 1], FI[g * 3 + 2]];
+        if (g !== f && t.includes(A) && t.includes(B)) FNI[f * 3 + j] = t[0] + t[1] + t[2] - A - B;
+      }
+    }
   }
 }
 
@@ -90,7 +94,6 @@ function makeLat(h, k) {
   return { h, k, T, C, th, kf: 2.0 * sqrt(T) };
 }
 
-// ---- per-frame state shared by the shading functions
 let Rv = new Float64Array(9), Rb = new Float64Array(9);
 let NGX = 0, NGY = 0, NGZ = 0, PBX = 0, PBY = 0, PBZ = 0;
 const DPX = new Float64Array(3), DPY = new Float64Array(3);
@@ -100,22 +103,38 @@ let HP = 0.1, HH = 0.52, TJ1 = 0, TJ2 = 0, TJ3 = 0;
 const CT = [0, 0, 0], GRV = [0.02, 0.02, 0.06], MEAN = [0.2, 0.6, 0.7], RIMC = [0.6, 0.85, 1.0], WARM = [1, 0.93, 0.8];
 const OUT = [0, 0, 0];
 
+// the capsomer centre (cu, cw) of face f as a point on the unit sphere. A centre across a face edge is
+// taken from the unfolded neighbour face: the corner opposite the edge is reflected over it
+const CEN = [0, 0, 0];
+function centreOf(L, f, cu, cw) {
+  const { h, k, T } = L, o = f * 3, b1 = ((h + k) * cu + k * cw) / T, b2 = (-k * cu + h * cw) / T, b = [1 - b1 - b2, b1, b2];
+  const j = b[0] < b[1] && b[0] < b[2] ? 0 : b[1] < b[2] ? 1 : 2;
+  let ia = FI[o], ib = FI[o + 1], ic = FI[o + 2], wa = b[0], wb = b[1], wc = b[2];
+  if (b[j] < -1e-7) {
+    const i1 = (j + 1) % 3, i2 = (j + 2) % 3;
+    ia = FI[o + i1]; ib = FI[o + i2]; ic = FNI[o + j]; wa = b[i1] + b[j]; wb = b[i2] + b[j]; wc = -b[j];
+  }
+  const x = wa * VS[ia * 3] + wb * VS[ib * 3] + wc * VS[ic * 3], y = wa * VS[ia * 3 + 1] + wb * VS[ib * 3 + 1] + wc * VS[ic * 3 + 1], z = wa * VS[ia * 3 + 2] + wb * VS[ib * 3 + 2] + wc * VS[ic * 3 + 2];
+  const n = 1 / sqrt(x * x + y * y + z * z);
+  CEN[0] = x * n; CEN[1] = y * n; CEN[2] = z * n;
+}
+
 // one lattice looked up at the pixel; fills the colour into OUT. fa is how much structure it may show, 0 to 1
 function shade(L, f, fa) {
   const C = L.C, o = f * 8, nx = FN[f * 3], ny = FN[f * 3 + 1], nz = FN[f * 3 + 2];
   const s = PBX * nx + PBY * ny + PBZ * nz, dn = FD[f], kk = dn / s;
   const gx = C[o] * PBX + C[o + 1] * PBY + C[o + 2] * PBZ, gy = C[o + 3] * PBX + C[o + 4] * PBY + C[o + 5] * PBZ;
   const u = kk * gx - C[o + 6], w = kk * gy - C[o + 7];
-  // lattice units per LED, from the Jacobian
-  let dsx = nx * DPX[0] + ny * DPX[1] + nz * DPX[2], dsy = nx * DPY[0] + ny * DPY[1] + nz * DPY[2];
-  const dgx0 = C[o] * DPX[0] + C[o + 1] * DPX[1] + C[o + 2] * DPX[2], dgy0 = C[o + 3] * DPX[0] + C[o + 4] * DPX[1] + C[o + 5] * DPX[2];
-  const dgx1 = C[o] * DPY[0] + C[o + 1] * DPY[1] + C[o + 2] * DPY[2], dgy1 = C[o + 3] * DPY[0] + C[o + 4] * DPY[1] + C[o + 5] * DPY[2];
-  const is = 1 / s, is2 = gx * is * is, js2 = gy * is * is;
-  const dux = dn * (dgx0 * is - is2 * dsx), dwx = dn * (dgy0 * is - js2 * dsx);
-  const duy = dn * (dgx1 * is - is2 * dsy), dwy = dn * (dgy1 * is - js2 * dsy);
-  const lx0 = dux + dwx * 0.5, ly0 = dwx * 0.8660254, lx1 = duy + dwy * 0.5, ly1 = dwy * 0.8660254;
-  const fw = sqrt(0.5 * (lx0 * lx0 + ly0 * ly0 + lx1 * lx1 + ly1 * ly1));
-  // nearest lattice point
+  // lattice units per LED, from the Jacobian of (u, w) against the pixel
+  const is = 1 / s;
+  let fs = 0;
+  for (let a = 0; a < 2; a++) {
+    const D = a ? DPY : DPX, ds = nx * D[0] + ny * D[1] + nz * D[2];
+    const du = dn * ((C[o] * D[0] + C[o + 1] * D[1] + C[o + 2] * D[2]) * is - gx * is * is * ds), dw = dn * ((C[o + 3] * D[0] + C[o + 4] * D[1] + C[o + 5] * D[2]) * is - gy * is * is * ds);
+    const lx = du + dw * 0.5, ly = dw * 0.8660254;
+    fs += lx * lx + ly * ly;
+  }
+  const fw = sqrt(0.5 * fs);
   const x = u, z = w, y = -x - z;
   let rx = Math.round(x), ry = Math.round(y), rz = Math.round(z);
   const ex = abs(rx - x), ey = abs(ry - y), ez = abs(rz - z);
@@ -126,11 +145,8 @@ function shade(L, f, fa) {
   const rho = pow(q0 * q0 * q0 + q1 * q1 * q1 + q2 * q2 * q2, 1 / 6);
   const h = L.h, k = L.k, T = L.T;
   const pent = (cu === 0 && cw === 0) || (cu === h && cw === k) || (cu === -k && cw === h + k);
-  // centre of the capsomer on the sphere
-  const b1c = ((h + k) * cu + k * cw) / T, b2c = (-k * cu + h * cw) / T;
-  let cx = FV0[f * 3] + b1c * FE1[f * 3] + b2c * FE2[f * 3], cy = FV0[f * 3 + 1] + b1c * FE1[f * 3 + 1] + b2c * FE2[f * 3 + 1], cz = FV0[f * 3 + 2] + b1c * FE1[f * 3 + 2] + b2c * FE2[f * 3 + 2];
-  const cn = 1 / sqrt(cx * cx + cy * cy + cz * cz);
-  cx *= cn; cy *= cn; cz *= cn;
+  centreOf(L, f, cu, cw);
+  const cx = CEN[0], cy = CEN[1], cz = CEN[2];
   // direction from the centre to the pixel, in the tangent plane, into the view frame
   let tx = PBX - cx, ty = PBY - cy, tz = PBZ - cz;
   const td = tx * PBX + ty * PBY + tz * PBZ;
@@ -138,7 +154,6 @@ function shade(L, f, fa) {
   const tl = sqrt(tx * tx + ty * ty + tz * tz) + 1e-9;
   tx /= tl; ty /= tl; tz /= tl;
   const tvx = Rv[0] * tx + Rv[1] * ty + Rv[2] * tz, tvy = Rv[3] * tx + Rv[4] * ty + Rv[5] * tz, tvz = Rv[6] * tx + Rv[7] * ty + Rv[8] * tz;
-  // structure shown
   const detail = 1 - sm(0.2, 0.46, fw), fe = fa * detail;
   const sv = (1 - sm(0.075, 0.125, fw)) * fa;
   const rel = RELIEF;
@@ -146,48 +161,39 @@ function shade(L, f, fa) {
   const rhoE = cl(0.5 - GW * fw, 0.3, 0.488), aa = 0.55 * fw + 0.008;
   const inside = 1 - sm(rhoE - aa, rhoE + aa, rho);
   const q = min(1, rho / rhoE);
-  // base colour: pentamer gold, hexamer sectors in two tints
   const dxc = dU + dW * 0.5, dyc = dW * 0.8660254, rc = sqrt(dxc * dxc + dyc * dyc);
   const ang = atan2(dyc, dxc);
   const ph0 = pent ? L.th : 0.5235988;
   const va = (ang - ph0) * 0.9549297 + 0.5, vf = va - floor(va);
-  const par = (floor(va) & 1) === 0;
   const seamD = min(vf, 1 - vf) * 1.0471976 * rc;
   const seam = sv * (1 - sm(0.5 * fw, 1.5 * fw + 0.01, seamD)) * sm(0.05, 0.16, rc) * inside;
   // smooth jitter by place: the capsomers drift through a run of hues, the pentamers hardly
   const jt = 0.5 * (sin(L.kf * cx + 0.7 + TJ1) + sin(L.kf * (0.6 * cy - 0.8 * cz) + 2.1 + TJ2) + sin(L.kf * (0.7 * cz + 0.7 * cx - 0.5 * cy) + 4.0 + TJ3)) / 1.5;
   const jt2 = sin(L.kf * (0.8 * cy + 0.5 * cz) + 1.1 + TJ3) * 0.5 + 0.5 * sin(L.kf * (cx - 0.6 * cz) + 3.3 + TJ1);
   if (pent) hsv(HP + 0.02 * jt, 0.68, 1.0 - 0.07 * jt2, CT);
-  else hsv(HH + 0.085 * jt + (par ? 0 : 0.07 * sv), 0.82 - 0.1 * jt2, 0.9 + 0.08 * jt2 * jt2 - 0.06 * jt, CT);
+  else hsv(HH + 0.085 * jt + 0.075 * sv * (1 - sm(0.22, 0.62, q)), 0.82 - 0.1 * jt2, 0.9 + 0.08 * jt2 * jt2 - 0.06 * jt, CT);
   let br = CT[0], bg = CT[1], bb = CT[2];
   const sf = sqrt(fe);
   br = MEAN[0] + (br - MEAN[0]) * sf; bg = MEAN[1] + (bg - MEAN[1]) * sf; bb = MEAN[2] + (bb - MEAN[2]) * sf;
-  // dome normal
   const tilt = 1.3 * rel * pow(q, 1.3) * fe;
   let nx2 = NGX + tvx * tilt, ny2 = NGY + tvy * tilt, nz2 = NGZ + tvz * tilt;
   const nl = 1 / sqrt(nx2 * nx2 + ny2 * ny2 + nz2 * nz2);
   nx2 *= nl; ny2 *= nl; nz2 *= nl;
-  let dif = (nx2 * LX + ny2 * LY + nz2 * LZ + 0.3) / 1.3;
-  dif = dif < 0 ? 0 : dif;
+  const dif = max(0, (nx2 * LX + ny2 * LY + nz2 * LZ + 0.3) / 1.3);
   const nh = nx2 * HX + ny2 * HY + nz2 * HZ;
   const spec = nh > 0 ? pow(nh, 36) * (0.2 + 0.8 * rel) * (0.35 + 0.65 * inside) : 0;
   const em = (1 - q * q) * (1 - q * q) * 0.24 * fe;
-  let lit = 0.15 + 0.95 * dif + em;
-  // groove and lip
-  let r = br * lit, g = bg * lit, b = bb * lit;
+  const lit = 0.15 + 0.95 * dif + em;
+  // lip, seams and groove
   const lfa = max(0, (tvx * LX + tvy * LY) / (sqrt(LX * LX + LY * LY) + 1e-3));
   const lip = exp(-(((rho - (rhoE - 0.04 - 0.3 * fw)) / (0.03 + 0.5 * fw)) ** 2)) * (0.16 + 0.7 * lfa) * (0.3 + 0.7 * rel) * fe;
-  r += lip * (0.5 + 0.5 * br) * (0.4 + 0.6 * dif + 0.2); g += lip * (0.5 + 0.5 * bg) * (0.4 + 0.6 * dif + 0.2); b += lip * (0.5 + 0.5 * bb) * (0.4 + 0.6 * dif + 0.2);
-  const sd = 1 - 0.45 * seam;
-  r *= sd; g *= sd; b *= sd;
-  const gd = (0.62 + 0.38 * rel) * fe * (1 - inside);
-  const gl = 0.25 + 0.75 * dif;
-  r += (GRV[0] * gl - r) * gd; g += (GRV[1] * gl - g) * gd; b += (GRV[2] * gl - b) * gd;
-  r += spec * WARM[0]; g += spec * WARM[1]; b += spec * WARM[2];
-  OUT[0] = r; OUT[1] = g; OUT[2] = b;
+  const lp = lip * (0.6 + 0.6 * dif), sd = 1 - 0.45 * seam, gd = (0.62 + 0.38 * rel) * fe * (1 - inside), gl = 0.25 + 0.75 * dif;
+  for (let i = 0; i < 3; i++) {
+    const bc = i === 0 ? br : i === 1 ? bg : bb, v = (bc * lit + lp * (0.5 + 0.5 * bc)) * sd;
+    OUT[i] = v + (GRV[i] * gl - v) * gd + spec * WARM[i];
+  }
 }
 
-// ---- state
 function rodrigues(ax, ay, az, th, M) {
   const c = cos(th), s = sin(th), t = 1 - c;
   M[0] = c + ax * ax * t; M[1] = ax * ay * t - az * s; M[2] = ax * az * t + ay * s;
@@ -198,15 +204,9 @@ function mul3(A, B, Cc) {
   for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) Cc[i * 3 + j] = A[i * 3] * B[j] + A[i * 3 + 1] * B[3 + j] + A[i * 3 + 2] * B[6 + j];
 }
 function ortho(M) {
-  let a = [M[0], M[1], M[2]], b = [M[3], M[4], M[5]];
-  let l = sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
-  a = [a[0] / l, a[1] / l, a[2] / l];
-  const d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-  b = [b[0] - d * a[0], b[1] - d * a[1], b[2] - d * a[2]];
-  l = sqrt(b[0] * b[0] + b[1] * b[1] + b[2] * b[2]);
-  b = [b[0] / l, b[1] / l, b[2] / l];
-  M[0] = a[0]; M[1] = a[1]; M[2] = a[2]; M[3] = b[0]; M[4] = b[1]; M[5] = b[2];
-  M[6] = a[1] * b[2] - a[2] * b[1]; M[7] = a[2] * b[0] - a[0] * b[2]; M[8] = a[0] * b[1] - a[1] * b[0];
+  const a = unit3([M[0], M[1], M[2]]), r = [M[3], M[4], M[5]], d = dot3(a, r);
+  const b = unit3([r[0] - d * a[0], r[1] - d * a[1], r[2] - d * a[2]]), c = cross3(a, b);
+  M[0] = a[0]; M[1] = a[1]; M[2] = a[2]; M[3] = b[0]; M[4] = b[1]; M[5] = b[2]; M[6] = c[0]; M[7] = c[1]; M[8] = c[2];
 }
 
 const NDUST = 30;
@@ -226,7 +226,7 @@ export function setup(params) {
   }
   params.s = {
     t: 0, R: R0, pp: TAU * Math.random(), np: TAU * Math.random(),
-    cur: 3, nxt: -1, mt: 0, dur: 9, dwell: 24, hist: [], front: [0.8, 0.2, 0.3], fdir: 0,
+    cur: 3, nxt: -1, mt: 0, dur: 9, dwell: 24, hist: [], front: [0.8, 0.2, 0.3],
     kLast: null, kApplied: null, kQuiet: 0, first: true,
     dust, dr: new Float32Array(W * H), dg: new Float32Array(W * H), db: new Float32Array(W * H),
     tj: TAU * Math.random(),
@@ -258,7 +258,7 @@ function pickNext(S, tc) {
   for (let i = 0; i < LATS.length; i++) {
     if (i === S.cur || S.hist.includes(i)) { w.push(0); continue; }
     const d = log(LATS[i].T / tc);
-    let wi = exp(-(d * d) / (2 * 0.5 * 0.5)) + 0.025;
+    let wi = exp(-(d * d) / (2 * 0.42 * 0.42)) + 0.025;
     if (LATS[i].T === LATS[S.cur].T) wi *= 0.6;
     w.push(wi);
     tot += wi;
@@ -281,7 +281,6 @@ export function update(dt, input, params) {
     S.first = false;
     S.cur = nearestLat(tc, 3);
     S.kLast = tc; S.kApplied = tc;
-    S.t = 0;
   }
   S.t += d;
   const t = S.t, K = cl(kn[1], 0, 4);
@@ -308,7 +307,6 @@ export function update(dt, input, params) {
       S.hist.push(S.cur);
       if (S.hist.length > 3) S.hist.shift();
       S.cur = S.nxt; S.nxt = -1;
-      S.dwell = Math.max(S.dwell, 0) + 0;
       S.dwell = 26 + 30 * Math.random();
     }
   } else {
@@ -335,7 +333,6 @@ export function draw(display, params) {
   Rv = S.R;
   for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) Rb[i * 3 + j] = Rv[j * 3 + i];
   RELIEF = cl(0.5 + 0.5 * k[3], 0, 1);
-  // palette
   const hP = 0.10 + k[0], hH1 = hP + 0.42, hB = hP + 0.62;
   HP = hP; HH = hH1;
   TJ1 = S.tj + 0.17 * t; TJ2 = S.tj * 2 - 0.121 * t; TJ3 = S.tj * 3 + 0.083 * t;
@@ -346,7 +343,7 @@ export function draw(display, params) {
   const bgTop = [0, 0, 0], bgBot = [0, 0, 0], glowC = [0, 0, 0], ringC = [0, 0, 0], dc = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
   const hD = 0.05 * sin(0.083 * t + S.tj) + 0.035 * sin(0.047 * t + 2 * S.tj);
   hsv(hB + hD, 0.8, 0.23, bgTop); hsv(hB - 0.1 + hD, 0.75, 0.2, bgBot); hsv(hH1, 0.7, 0.5, glowC); hsv(hH1 - 0.03, 0.45, 0.75, ringC);
-  hsv(hP, 0.72, 1, dc[0]); hsv(hH1, 0.62, 1, dc[1]); hsv(hB + 0.08, 0.6, 1, dc[2]);
+  hsv(hH1 + 0.07, 0.7, 1, dc[0]); hsv(hH1, 0.65, 1, dc[1]); hsv(hB + 0.08, 0.6, 1, dc[2]);
   // the lamp and the rim light
   const la = -2.2 + 0.8 * sin(0.0517 * t + 1.3) + 0.45 * sin(0.0191 * t + 4.0), le = 0.75 + 0.3 * sin(0.0337 * t + 2.0);
   LX = cos(la) * cos(le); LY = sin(la) * cos(le); LZ = sin(le);
@@ -357,11 +354,10 @@ export function draw(display, params) {
   // the shell and its drift
   const cx = 32 + 1.8 * sin(0.043 * t + 1) + 1.0 * sin(0.0171 * t + 4), cy = 64 + 3.5 * sin(0.031 * t + 2) + 2 * sin(0.0127 * t);
   const R = 27 + 0.5 * sin(0.057 * t + 0.3);
-  // dust
   const { dr, dg, db } = S;
   dr.fill(0); dg.fill(0); db.fill(0);
   for (const m of S.dust) {
-    const tw = (0.65 + 0.35 * sin(m.om * t + m.ph)) * m.a, col = dc[m.c], rr = ceilR(m.sg * 3);
+    const tw = (0.65 + 0.35 * sin(m.om * t + m.ph)) * m.a, col = dc[m.c], rr = Math.ceil(m.sg * 3);
     const x0 = max(0, floor(m.x - rr)), x1 = min(W - 1, floor(m.x + rr)), y0 = max(0, floor(m.y - rr)), y1 = min(H - 1, floor(m.y + rr));
     const i2 = -0.5 / (m.sg * m.sg);
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
@@ -369,18 +365,15 @@ export function draw(display, params) {
       dr[p] += e * col[0]; dg[p] += e * col[1]; db[p] += e * col[2];
     }
   }
-  // transition front
   const tr = S.nxt >= 0, pr = tr ? sm(0, 1, S.mt / S.dur) : 0, fpos = -1.45 + 2.9 * pr;
   const LA = LATS[S.cur], LB = tr ? LATS[S.nxt] : null, Fd = S.front;
   const R2o = (R + 1.2) * (R + 1.2);
-  // rings
   const rg = [[39 + 1.3 * sin(0.061 * t + 0.5), 3, 0.17, 0.021, 0.0], [49 + 1.6 * sin(0.047 * t + 2.0), 2, 0.12, -0.017, 1.7], [61 + 2 * sin(0.037 * t + 4.0), 5, 0.1, 0.013, 3.1]];
   for (let y = 0; y < H; y++) {
     const yy = y + 0.5 - cy, yf = y / (H - 1);
     for (let x = 0; x < W; x++) {
       const xx = x + 0.5 - cx, r2 = xx * xx + yy * yy, rr = sqrt(r2), p = y * W + x;
-      // background
-      const cloud = 0.78 + 0.34 * sin(0.09 * x + 0.13 * y + 0.047 * t) * sin(0.07 * y - 0.05 * x + 0.037 * t + 1.0) + 0.14 * sin(0.15 * x - 0.06 * y + 0.025 * t + 2.0);
+          const cloud = 0.78 + 0.34 * sin(0.09 * x + 0.13 * y + 0.047 * t) * sin(0.07 * y - 0.05 * x + 0.037 * t + 1.0) + 0.14 * sin(0.15 * x - 0.06 * y + 0.025 * t + 2.0);
       let br = (bgTop[0] + (bgBot[0] - bgTop[0]) * yf) * cloud, bg = (bgTop[1] + (bgBot[1] - bgTop[1]) * yf) * cloud, bb = (bgTop[2] + (bgBot[2] - bgTop[2]) * yf) * cloud;
       const oo = max(0, rr - R);
       const gl = 0.34 * exp(-oo / 9) + 0.12 * exp(-oo / 26);
@@ -408,8 +401,7 @@ export function draw(display, params) {
         const iR = 1 / R, dzx = -nx / nz * iR, dzy = -ny / nz * iR;
         DPX[0] = Rb[0] * iR + Rb[2] * dzx; DPX[1] = Rb[3] * iR + Rb[5] * dzx; DPX[2] = Rb[6] * iR + Rb[8] * dzx;
         DPY[0] = Rb[1] * iR + Rb[2] * dzy; DPY[1] = Rb[4] * iR + Rb[5] * dzy; DPY[2] = Rb[7] * iR + Rb[8] * dzy;
-        // the face
-        let f = 0, bd = -2;
+              let f = 0, bd = -2;
         for (let i = 0; i < NF; i++) {
           const dv = PBX * FN[i * 3] + PBY * FN[i * 3 + 1] + PBZ * FN[i * 3 + 2];
           if (dv > bd) { bd = dv; f = i; }
@@ -436,4 +428,3 @@ export function draw(display, params) {
   }
 }
 
-function ceilR(v) { return Math.ceil(v); }
