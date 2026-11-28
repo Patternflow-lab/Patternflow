@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Repressilator Trench
 // Family:  repressilator
-// Idea:    Eight narrow trenches hold lineages of rod-shaped bacteria that grow, divide and are pushed out of the open end, and in every cell three genes that repress one another in a ring tick round a noisy clock whose three proteins glow gold, magenta and cyan, so each rod cycles through the colour wheel, daughters inherit their mother's phase with a little partition noise, and slanted waves of colour drift down the lineages, tighten when the cells grow slowly and fall apart into a hush of white when they grow too fast for the clock to survive the dilution.
+// Idea:    Eight narrow trenches hold lineages of rod-shaped bacteria that grow, divide and are pushed out of the open end, and in every cell three genes that repress one another in a ring tick round a noisy clock whose three proteins glow gold, magenta and cyan, so each rod cycles through the colour wheel, daughters inherit their mother's phase with a little partition noise, and slanted waves of colour drift down the lineages, tighten when the cells grow slowly and thin out to a muted flicker when they grow too fast for the clock to survive the dilution.
 // Author:  patternflow-lab
 // Date:    2026-11-28
 // SPDX-License-Identifier: CC-BY-SA-4.0
