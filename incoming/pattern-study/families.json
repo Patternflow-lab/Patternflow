@@ -469,5 +469,10 @@
   "smallworld": { "label": "작은 세상 망", "color": "#ff6f91" },
   "auction": { "label": "경매 배정", "color": "#d98c2b" },
   "liquidgas": { "label": "액체-기체 공존", "color": "#46c2d6" },
-  "ldpc": { "label": "검사 부호 복호", "color": "#b6d63c" }
+  "ldpc": { "label": "검사 부호 복호", "color": "#b6d63c" },
+  "boudinage": { "label": "부딘", "color": "#c98f4a" },
+  "bouncediagram": { "label": "반사 격자 도표", "color": "#39e0c4" },
+  "janzenconnell": { "label": "숲의 거리 두기", "color": "#6fae45" },
+  "wormhole": { "label": "웜홀 창", "color": "#ff9d5c" },
+  "repressilator": { "label": "억제 진동 회로", "color": "#4ccf7d" }
 }
