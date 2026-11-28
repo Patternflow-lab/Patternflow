@@ -464,5 +464,10 @@
   "shibori": { "label": "접어 염색", "color": "#3b4fb8" },
   "tempering": { "label": "복제 교환", "color": "#d6498f" },
   "daisyworld": { "label": "항상성 행성", "color": "#8fbf3a" },
-  "efflorescence": { "label": "백화", "color": "#bfa98a" }
+  "efflorescence": { "label": "백화", "color": "#bfa98a" },
+  "bohmian": { "label": "보옴 궤적", "color": "#8e7bff" },
+  "smallworld": { "label": "작은 세상 망", "color": "#ff6f91" },
+  "auction": { "label": "경매 배정", "color": "#d98c2b" },
+  "liquidgas": { "label": "액체-기체 공존", "color": "#46c2d6" },
+  "ldpc": { "label": "검사 부호 복호", "color": "#b6d63c" }
 }
