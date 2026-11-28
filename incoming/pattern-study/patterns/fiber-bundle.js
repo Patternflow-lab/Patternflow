@@ -64,6 +64,7 @@ const T0 = 220;           // creep time scale, seconds
 const PITCH = 3.5, XC = 32;
 const CW = 64;             // speed of the pulse a break sends along a strand, LED a second
 const LC = 9;              // length over which the extra load sits on a strand beside a break
+const TARGET = 0.30;       // mean level the picture is held to, 0 to 1
 const NEV = 48;            // events kept
 
 export function setup(params) {
@@ -75,7 +76,7 @@ export function setup(params) {
     ys: f64(), tgd: f64(), g1u: f64(), g1l: f64(), vu: f64(), vl: f64(), yt: f64(), tt: f64(),
     ag: f64(), fp: f64(), fq: f64(), fr: f64(), sig: f64(), sbase: f64(), om: f64(), dd: f64(), tj: f64().fill(-100), rp: f64(), rb: f64(), cy: f64(), cw: f64(), ten: f64(),
     f1: f64(), p1: f64(), w1: f64(), f2: f64(), p2: f64(), w2: f64(), wid: f64(), sgn: f64(),
-    ev: [], bm: [], ecc: 0, nA: N, F: 0.8, ga: 0.2, wear: 0.02, sgl: 0.7, a: 0.66, m: 4, s0: 1,
+    ev: [], bm: [], ecc: 0, gain: 1, ma: 0.3, nA: N, F: 0.8, ga: 0.2, wear: 0.02, sgl: 0.7, a: 0.66, m: 4, s0: 1,
     dph: 0, dr: 0, dnext: rnd(30, 70), ddep: 0.5, dhold: 0, dend: 0, dtau: 14,
     lp: [TAU * Math.random(), TAU * Math.random(), TAU * Math.random()],
     bp: [TAU * Math.random(), TAU * Math.random(), TAU * Math.random()],
@@ -121,7 +122,9 @@ function stress(S) {
   S.nA = 0;
   for (let i = 0; i < N; i++) if (S.st[i] === 0) S.nA++;
   // the grips pay out when the bundle is mostly gone, so it never fails all at once
-  const x = n / N, F = S.F * (1 + CC) * x / (x + CC) * sm(S.ga, S.ga + GB, x);
+    // the load also flutters faster than the machine can follow
+  const flut = 1 + 0.05 * sin(TAU * T / 13 + S.lp[0] * 2) + 0.04 * sin(TAU * T / 19 + S.lp[1] * 2) + 0.03 * sin(TAU * T / 29 + S.lp[2] * 2);
+  const x = n / N, F = S.F * flut * (1 + CC) * x / (x + CC) * sm(S.ga, S.ga + GB, x);
   S.sgl = x > 0 ? F / x : 0;
   for (let i = 0; i < N; i++) {
     if (S.st[i] !== 0) { S.sig[i] = 0; continue; }
@@ -182,7 +185,7 @@ function simStep(S) {
   S.ga = GA0 + GA1 * cl(0.5 + 0.5 * K[3], 0, 1);
   // the machine: the load creeps up toward the cap the knob sets, and every break knocks it back a little
   // the pull is never quite along the axis, so one side of the bundle carries more than the other and that side rolls from one edge to the other
-  S.ecc = 0.19 * sin(TAU * T / 29 + S.lp[1]) + 0.14 * sin(TAU * T / 47 + S.lp[2]) + 0.07 * sin(TAU * T / 73 + S.lp[0]);
+  S.ecc = 0.12 * sin(TAU * T / 29 + S.lp[1]) + 0.09 * sin(TAU * T / 47 + S.lp[2]) + 0.05 * sin(TAU * T / 73 + S.lp[0]);
   S.F += ((0.3 + 0.7 * uL) * loadNow(S, T) - S.F) * (DT / TF);
   stress(S);
   // wear, then the ones that have passed r = 1 are marked to snap a moment later
@@ -236,7 +239,7 @@ function simStep(S) {
   for (let i = 0; i < N; i++) {
     if (S.st[i] !== 0 || S.om[i] < 0.9) continue;
     const r = S.sig[i] / (strengthOf(S, i) * (1 - S.D[i]));
-    if (Math.random() < DT * (0.42 + 0.6 * min(r, 1)) && S.bm.length < 120) S.bm.push({ i, y: rnd(8, H - 8), v: rnd(14, 38) * (Math.random() < 0.5 ? 1 : -1), t: T, l: rnd(2, 3.6), a: rnd(0.3, 0.5), w: rnd(5, 11) });
+    if (Math.random() < DT * (0.42 + 0.6 * min(r, 1)) && S.bm.length < 120) S.bm.push({ i, y: rnd(8, H - 8), v: rnd(14, 38) * (Math.random() < 0.5 ? 1 : -1), t: T, l: rnd(2, 3.6), a: rnd(0.4, 0.6), w: rnd(5, 10) });
   }
   while (S.bm.length && T - S.bm[0].t > 3.7) S.bm.shift();
   while (S.ev.length && T - S.ev[0].t > 3.2) S.ev.shift();
@@ -384,7 +387,7 @@ export function draw(display, params) {
           if (tb > B.l) continue;
           const dd = (yc - (B.y + B.v * tb)) / B.w;
           const add = B.a * sm(0, 0.4, tb) * sm(B.l, B.l - 0.8, tb) * exp(-dd * dd);
-          r = r + add > 0.64 && r < 0.64 ? 0.64 : r + add;
+          r = r + add > 0.7 && r < 0.7 ? 0.7 : r + add;
         }
       }
       GX[o + y] = X; GR[o + y] = r; GK[o + y] = K;
@@ -400,6 +403,8 @@ export function draw(display, params) {
     evb.push([ex, E.y, exp(-te / 0.2) * E.a * 0.95, 2.2 + 6 * te]);
   }
   // a dim haze behind the strands: five soft clouds that drift on their own slow clocks
+  const gain = S.gain;
+  let acc = 0;
   const bgh = hue + 0.52;
   const bg = [0, 0, 0], cx = S.cx, cyy = S.cy2, ca = S.ca, ex = S.cex, ey = S.cey;
   for (let k = 0; k < 5; k++) {
@@ -443,9 +448,15 @@ export function draw(display, params) {
         const g = b[2] * exp(-d2 / (2 * s2)) * 0.9;
         R += 1.0 * g; G += 0.9 * g; B += 0.62 * g;
       }
-      const sh = (v) => (v < 0.8 ? v : 0.8 + 0.2 * (1 - exp(-(v - 0.8) / 0.2)));
-      R = sh(R); G = sh(G); B = sh(B);
+      R *= gain; G *= gain; B *= gain;
+      R = R < 0.8 ? R : 0.8 + 0.2 * (1 - exp(-(R - 0.8) / 0.2));
+      G = G < 0.8 ? G : 0.8 + 0.2 * (1 - exp(-(G - 0.8) / 0.2));
+      B = B < 0.8 ? B : 0.8 + 0.2 * (1 - exp(-(B - 0.8) / 0.2));
+      acc += R + G + B;
       display.setPixel(x, y, (R * 255) | 0, (G * 255) | 0, (B * 255) | 0);
     }
   }
+  // the picture holds its mean brightness the way an eye adapts: a load that drops dims the colour, not the light
+  S.ma += (acc / (W * H * 3) / gain - S.ma) * 0.12;
+  S.gain = cl(TARGET / S.ma, 0.6, 1.7);
 }
