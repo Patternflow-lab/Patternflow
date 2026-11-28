@@ -32,19 +32,18 @@ function hsv(h, s, v, o) {
 
 // ---- model constants (lattice units: one cell = 2 x 2 LEDs, seconds)
 const STEP = 0.04;       // model step in real seconds
-const PRE = 150;          // seconds run before the first frame
-const PRE_STEP = 0.12;   // coarse step used in the pre-run
+const PRE = 150;          // seconds run before the first frame, at 0.06 s a step, wall time about 0.8 s
 const NB = 2;            // ground rows at the bottom held wet
-const D0 = 2.8;          // conductivity of dry stone
+const D0 = 5.6;          // conductivity of dry stone
 const KD = 5.0;          // D = D0 exp(KD theta)
-const BP = 2.2;          // pore noise on D
-const AB = 2.2;           // pore blocking: phi = 1 / (1 + AB m)
-const DXF = 0.1;         // sideways conductivity relative to up and down
+const BP = 1.6;          // pore noise on D
+const AB = 1.2;           // pore blocking: phi = 1 / (1 + AB m)
+const DXF = 0.25;        // sideways conductivity relative to up and down
 const NS = 1.2;          // supersaturation a new crystal needs, spread by the nucleation field
 const GR = 0.30;         // gravity flux, cells per second at theta = 1
-const EB = 0.2;         // evaporation rate
+const EB = 0.4;         // evaporation rate
 const CS = 0.10;           // saturation concentration
-const CIN = 0.007;         // concentration of ground water at salt 0
+const CIN = 0.009;         // concentration of ground water at salt 0
 const KP = 4;            // precipitation rate
 const BOOST = 6;         // crystal catalyses crystal
 const M0 = 0.025;
@@ -52,12 +51,16 @@ const KDIS = 4.0;        // dissolution rate
 const MREF = 0.11;       // crust mass that reads as mostly covered
 const NTOP = 8;          // rows where crust flakes off
 const KTOP = 0.05;
+const WGAIN = 0.12;      // how fast crystals clog the pores for good
+const WT = 350;          // seconds the clogging takes to heal
 const FRT = 70;          // seconds a new crust takes to look old
-const KFL = 0.010;       // crust that flakes off everywhere
+const KFL = 0.012;       // crust that flakes off everywhere
 // drifting sun and shade: wavelength (cells), direction, drift period (s), weight
-const SUNS = [[34, 0.4, 61, 0.9], [22, 2.1, 47, 0.8], [15, 4.0, 83, 0.6], [44, 5.3, 109, 0.7]];
-const WP = [17, 29, 47, 79];
-const WW = [0.3, 0.45, 0.45, 0.3];
+const SUNS = [[26, 0.4, 37, 0.9], [18, 2.1, 29, 0.8], [12, 4.0, 53, 0.7], [34, 5.3, 71, 0.7]];
+const NA = 9;             // gusts: this many anchors across the wall, each with its own wandering exposure
+const WKX = [TAU / 110, -TAU / 80, TAU / 150, -TAU / 95];  // how the phase of each weather wave runs along the wall, per cell
+const WP = [13, 19, 31, 47];
+const WW = [0.4, 0.45, 0.4, 0.3];
 
 // smooth value noise, a few octaves from wavelength wl1 down to wl0, stretched sideways by asp, scaled to zero mean and unit spread
 function field(out, nx, ny, wl0, wl1, oct, asp) {
@@ -86,51 +89,100 @@ function field(out, nx, ny, wl0, wl1, oct, asp) {
 }
 
 export function setup(params) {
-  const P = new Float64Array(N), Q = new Float64Array(N);
-  field(P, NX, NY, 3, 14, 3, 1.5);
+  // four pore-size fields; the stone's pores are a slowly turning blend of them (salt damage keeps changing the pore network)
+  const PK = [];
+  for (let c = 0; c < 4; c++) { const f = new Float64Array(N); field(f, NX, NY, 3, 14, 3, 1.5); PK.push(f); }
+  const Q = new Float64Array(N);
   field(Q, NX, NY, 1.6, 5, 3, 1.2);
-  const PF = new Float64Array(N), NUC = new Float64Array(N);
-  for (let k = 0; k < N; k++) {
-    PF[k] = exp(BP * cl(P[k], -2.2, 2.2));
-    NUC[k] = 1 + NS * (0.5 + 0.5 * Math.tanh(0.9 * Q[k] + 0.35 * P[k]));
-  }
+  const P = new Float32Array(N), PF = new Float64Array(N), NUC = new Float64Array(N);
   const G1 = new Float32Array(W * H), G2 = new Float32Array(W * H);
-  field(G1, W, H, 3, 14, 3, 1.3);
+  field(G1, W, H, 2.2, 7, 3, 1.3);
   field(G2, W, H, 1.6, 4, 2, 1);
+  const G3 = new Float32Array(W * H);
+  field(G3, W, H, 3.2, 9, 2, 4.5);
   const th = new Float64Array(N), s = new Float64Array(N), m = new Float64Array(N);
   for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
     const z = (NY - 1 - j) / (NY - 1);
     th[j * NX + i] = 0.04 + 0.96 * exp(-z * 4);
     s[j * NX + i] = CIN * th[j * NX + i];
   }
+  // the wall has a few tide marks from weather before the first frame
+  const nb = 3 + floor(Math.random() * 2);
+  for (let b = 0; b < nb; b++) {
+    const jb = 8 + (46 * (b + Math.random() * 0.8)) / nb, sg = 1 + Math.random() * 1.6, am = 0.12 + 0.2 * Math.random();
+    for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+      const d = (j - jb - 2.2 * PK[0][j * NX + i]) / sg;
+      m[j * NX + i] += am * exp(-0.5 * d * d) * (0.6 + 0.4 * Math.random());
+    }
+  }
   const ph = []; for (let i = 0; i < 12; i++) ph.push(TAU * Math.random());
   params.s = {
-    th, s, m, PF, NUC, G1, G2, D: new Float64Array(N), t0: new Float64Array(N), EF: new Float64Array(N).fill(1), U: new Float32Array(N), sw: SUNS.map(() => TAU * Math.random()),
-    ph, wth: ph.slice(0, 12), t: 0, acc: 0, k: null, ks: 1, spells: [], dry: 1, rain: 0,
-    P, fr: new Float32Array(N), RF: new Float64Array(NX).fill(1), dF: new Float32Array(N), dV: new Float32Array(N), sh0: 0, sh1: 0, sh2: 0, dW: new Float32Array(N), dC: new Float32Array(N), dK: new Float32Array(N), dT: new Float32Array(N), dG: new Float32Array(N), dS: new Float32Array(N), dU: new Float32Array(N),
+    th, s, m, PF: PF, NUC: NUC, G1, G2, G3, D: new Float64Array(N), t0: new Float64Array(N), EF: new Float64Array(N).fill(1), U: new Float32Array(N), sw: SUNS.map(() => TAU * Math.random()),
+    ph, wth: ph.slice(0, 12), t: 0, acc: 0, k: null, ks: 1, spells: [], dry: 1, rain: 0, calm: 0, lc: 0, CF: new Float64Array(NX).fill(1), gz: new Float64Array(NA),
+    PK, Q, P, mo: [TAU * Math.random(), TAU * Math.random(), TAU * Math.random()], mt: 1e9, fr: new Float32Array(N), wk: new Float32Array(N), RF: new Float64Array(NX).fill(1), dF: new Float32Array(N), dV: new Float32Array(N), dX: new Float32Array(N), sh0: 0, sh1: 0, sh2: 0, sh3: 0, dW: new Float32Array(N), dC: new Float32Array(N), dK: new Float32Array(N), dT: new Float32Array(N), dG: new Float32Array(N), dS: new Float32Array(N), dU: new Float32Array(N),
   };
+  morph(params.s, 0);
+}
+
+// the pore field at this moment: two planes of rotation at slow, unrelated rates, so it never comes back
+function morph(S, dts) {
+  S.mt += dts;
+  S.mo[0] += TAU * dts / 190; S.mo[1] += TAU * dts / 330; S.mo[2] += TAU * dts / 260;
+  if (S.mt < 0.4) return;
+  S.mt = 0;
+  const [a, b, c] = S.mo, ca = cos(a), sa = sin(a), cb = cos(b), sb = sin(b), cg = cos(c), sg = sin(c);
+  const w0 = ca * cb, w1 = sa * cb, w2 = cg * sb, w3 = sg * sb;
+  const { PK, Q, P, PF, NUC } = S;
+  for (let k = 0; k < N; k++) {
+    const p = w0 * PK[0][k] + w1 * PK[1][k] + w2 * PK[2][k] + w3 * PK[3][k];
+    P[k] = p;
+    PF[k] = exp(BP * cl(p, -2.2, 2.2));
+    NUC[k] = 1 + NS * (0.5 + 0.5 * Math.tanh(0.9 * Q[k] + 0.35 * p));
+  }
 }
 
 function weather(S, dts, s01) {
   S.t += dts;
-  const spd = 0.6 + 0.9 * s01, A = 0.35 + 0.65 * s01;
+  const spd = 0.8 + 0.7 * s01, A = 0.55 + 0.5 * s01;
   for (let i = 0; i < 4; i++) S.wth[i] += TAU * dts * spd / WP[i];
   S.wth[4] += TAU * dts / 113; S.wth[5] += TAU * dts / 197; S.wth[6] += TAU * dts / 311;
   let sw = 0;
   for (let i = 0; i < 4; i++) sw += WW[i] * sin(S.wth[i]);
   const sl = 0.55 * sin(S.wth[4]) + 0.5 * sin(S.wth[5]) + 0.4 * sin(S.wth[6]);
-  const rr = 1 / 90 + (1 / 22 - 1 / 90) * pow(s01, 1.5);
-  if (Math.random() < rr * dts) S.spells.push({ t0: S.t, dur: 2.5 + 4.5 * Math.random(), a: 0.2 + 0.8 * Math.random() * Math.random(), kind: 1 });
-  if (Math.random() < 0.5 * rr * dts) S.spells.push({ t0: S.t, dur: 10 + 12 * Math.random(), a: 0.7 + 0.6 * Math.random(), kind: 0 });
-  let dry = 0.5 * sl + A * sw, rain = 0;
+  const rr = 1 / 45 + (1 / 9 - 1 / 45) * pow(s01, 1.3);
+  if (S.calm === 0 && Math.random() < rr * dts) S.spells.push({ t0: S.t, dur: 2.5 + 4 * Math.random(), a: 0.25 + 0.75 * Math.random() * Math.random(), kind: 1, k1: TAU / (5 + 5 * Math.random()), k2: TAU / (3 + 2.4 * Math.random()), p1: TAU * Math.random(), p2: TAU * Math.random() });
+  if (S.calm === 0 && Math.random() < 0.5 * rr * dts) S.spells.push({ t0: S.t, dur: 10 + 12 * Math.random(), a: 0.7 + 0.6 * Math.random(), kind: 0 });
+  let rain = 0, spd0 = 0;
+  S.RF.fill(0);
   for (let i = S.spells.length - 1; i >= 0; i--) {
     const sp = S.spells[i], u = (S.t - sp.t0) / sp.dur;
     if (u >= 1) { S.spells.splice(i, 1); continue; }
     const b = sin(PI * u) * sin(PI * u);
-    if (sp.kind === 0) dry += 0.9 * sp.a * b; else rain += sp.a * b;
+    if (sp.kind === 0) spd0 += 0.5 * sp.a * b;
+    else {
+      rain += sp.a * b;
+      // every shower runs down the wall in its own rivulets
+      for (let i = 0; i < NX; i++) S.RF[i] += sp.a * b * exp(0.8 * sin(sp.k1 * i + sp.p1) + 0.4 * sin(sp.k2 * i + sp.p2) - 0.4);
+    }
   }
-  S.dry = exp(cl(dry, -1.2, 1.1) * (1.5 + 0.7 * s01));
+  // the weather is a set of slow waves that cross the wall sideways, so the two edges are never at the same point of the cycle
+  const gs = 2.1 + 0.5 * s01, am = 1 - 0.8 * S.calm;
+  // gusts: each anchor's exposure wanders on its own, correlation time about 22 s
+  const gk = sqrt(2 * dts / 22);
+  for (let a = 0; a < NA; a++) {
+    const u1 = Math.random() || 1e-9, u2 = Math.random();
+    S.gz[a] += -S.gz[a] * dts / 22 + gk * sqrt(-2 * log(u1)) * cos(TAU * u2);
+  }
+  for (let i = 0; i < NX; i++) {
+    const fa = (i / (NX - 1)) * (NA - 1), a0 = min(NA - 2, floor(fa)), fq = fa - a0, sq = fq * fq * (3 - 2 * fq);
+    const gust = S.gz[a0] + (S.gz[a0 + 1] - S.gz[a0]) * sq;
+    let w = 0;
+    for (let c = 0; c < 4; c++) w += WW[c] * sin(S.wth[c] - WKX[c] * (i - 16));
+    S.CF[i] = exp(cl((0.2 * sl + A * w + spd0) * am + 0.27 * gust * (0.4 + 0.6 * am), -1.1, 0.7) * gs);
+  }
+  S.dry = exp(cl((0.2 * sl + A * sw + spd0) * am, -1, 0.6) * gs);
   S.rain = rain;
+  if (rain > 0) for (let i = 0; i < NX; i++) S.RF[i] /= rain; else S.RF.fill(1);
 }
 
 const TA = new Float64Array(NY), TB = new Float64Array(NY), TC = new Float64Array(NY), TD = new Float64Array(NY), TX = new Float64Array(NY);
@@ -157,18 +209,19 @@ function moveSalt(s, th0, a, b, f, h) {
 function sub(S, h, rf, cin, E, R) {
   const { th, s, m, PF, NUC, D } = S;
   const dR = D0 * rf;
+  const wk = S.wk;
   // evaporation (implicit) and rain
   for (let j = 0; j < NY; j++) {
     const z = (NY - 1 - j) / (NY - 1);
     const ev0 = E * (0.45 + 1.1 * z), rn0 = R * (0.5 + 0.5 * (1 - z));
     for (let i = 0; i < NX; i++) {
       const k = j * NX + i;
-      const t = th[k] / (1 + h * ev0 * S.EF[k]);
+      const t = th[k] / (1 + h * ev0 * S.EF[k] * S.CF[i]);
       th[k] = t + h * rn0 * S.RF[i] * (1 - t);
     }
   }
   // sideways, implicit
-  for (let k = 0; k < N; k++) D[k] = dR * exp(KD * th[k]) * PF[k] / (1 + AB * m[k]);
+  for (let k = 0; k < N; k++) D[k] = dR * exp(KD * th[k]) * PF[k] / (1 + AB * m[k]) * exp(-0.6 * wk[k]);
   const th0 = S.t0;
   for (let j = 0; j < NY; j++) {
     const r = j * NX;
@@ -186,7 +239,7 @@ function sub(S, h, rf, cin, E, R) {
     }
   }
   // up and down, implicit, gravity explicit
-  for (let k = 0; k < N; k++) D[k] = dR * exp(KD * th[k]) * PF[k] / (1 + AB * m[k]);
+  for (let k = 0; k < N; k++) D[k] = dR * exp(KD * th[k]) * PF[k] / (1 + AB * m[k]) * exp(-0.6 * wk[k]);
   const nf = NY - NB;
   for (let i = 0; i < NX; i++) {
     for (let j = 0; j < NY; j++) th0[j * NX + i] = th[j * NX + i];
@@ -223,6 +276,7 @@ function sub(S, h, rf, cin, E, R) {
       const dm = ex * (1 - exp(-rate * h));
       sk -= dm; mk += dm;
       S.fr[k] += 3 * dm / MREF;
+      S.wk[k] += WGAIN * dm / MREF;
     } else if (mk > 1e-6) {
       const de = CS * t - sk;
       if (de > 0) {
@@ -238,7 +292,8 @@ function sub(S, h, rf, cin, E, R) {
     for (let i = 0; i < NX; i++) { const k = j * NX + i; m[k] *= f; s[k] *= f; }
   }
   const ff = exp(-h / FRT), fr = S.fr;
-  for (let k = 0; k < N; k++) fr[k] = (fr[k] > 1 ? 1 : fr[k]) * ff;
+  const wf = exp(-h / WT);
+  for (let k = 0; k < N; k++) { fr[k] = (fr[k] > 1 ? 1 : fr[k]) * ff; wk[k] = (wk[k] > 1.5 ? 1.5 : wk[k]) * wf; }
   for (let j = NY - NB; j < NY; j++) for (let i = 0; i < NX; i++) { const k = j * NX + i; th[k] = 1; s[k] = cin; m[k] = 0; }
 }
 
@@ -257,7 +312,7 @@ function sunField(S, dts, s01) {
       for (let i = 0; i < NX; i++) U[j * NX + i] += wt * (SS[i] * rc + SC[i] * rs);
     }
   }
-  const g = 0.22 + 0.2 * s01;
+  const g = 0.6 + 0.35 * s01;
   for (let q = 0; q < N; q++) EF[q] = exp(g * U[q]);
 }
 
@@ -265,8 +320,9 @@ function simStep(S, dts) {
   const k = S.k;
   const s01 = (cl(k[3], -1, 1) + 1) / 2;
   weather(S, dts, s01);
+  morph(S, dts);
   const rf = pow(2, (cl(k[1], 0, 4) - 2) * 0.7);
-  const ks = pow(4, 0.8 * cl(k[2], -1, 1));
+  const ks = pow(3.2, 0.75 * cl(k[2], -1, 1));
   if (abs(ks - S.ks) > 1e-6) {
     const r = ks / S.ks;
     for (let q = 0; q < N; q++) { S.s[q] *= r; S.m[q] *= r; }
@@ -274,9 +330,12 @@ function simStep(S, dts) {
   }
   const cin = CIN * ks;
   sunField(S, dts, s01);
-  for (let i = 0; i < NX; i++) S.RF[i] = exp(0.55 * sin(TAU / 7.3 * i + S.wth[8]) + 0.45 * sin(TAU / 3.9 * i + S.wth[9]) - 0.2);
-  S.wth[8] += TAU * dts / 31; S.wth[9] += TAU * dts / 47;
-  let E = EB * S.dry, R = 0.4 * S.rain;
+  // the wall's exposure settles slowly to whatever keeps about the same share of it damp, so no stone opens bone dry or soaked
+  let mw = 0;
+  for (let q = 0; q < N; q++) mw += S.th[q];
+  mw /= N;
+  S.lc = cl(S.lc + dts * 0.15 * (mw - (0.34 + 0.07 * (cl(k[1], 0, 4) - 2))), -1.3, 1.3);
+  let E = EB * exp(S.lc), R = 0.8 * S.rain;
   if (S.rain > 0) E *= 1 - 0.85 * min(1, S.rain);
   sub(S, dts, rf, cin, E, R);
 }
@@ -288,7 +347,7 @@ export function update(dt, input, params) {
   if (!S.k) {
     S.k = [0, 2, 0, 0.06];
     for (let i = 0; i < 4; i++) if (isFinite(kv[i])) S.k[i] = kv[i];
-    S.ks = pow(4, 0.8 * cl(S.k[2], -1, 1));
+    S.ks = pow(3.2, 0.75 * cl(S.k[2], -1, 1));
     for (let q = 0; q < N; q++) { S.s[q] *= S.ks; }
     first = true;
   } else {
@@ -297,7 +356,8 @@ export function update(dt, input, params) {
   }
   if (first) {
     let a = PRE;
-    while (a > 0) { simStep(S, PRE_STEP); a -= PRE_STEP; }
+    while (a > 0) { S.calm = a < 10 ? 1 : 0; simStep(S, 0.06); a -= 0.06; }
+    S.calm = 0;
   }
   S.acc += d;
   while (S.acc >= STEP) { S.acc -= STEP; simStep(S, STEP); }
@@ -309,14 +369,13 @@ export function draw(display, params) {
   const S = params.s;
   if (!S || !S.k) return;
   const th = S.th, m = S.m, s = S.s, U = S.U;
-  const { dW, dC, dK, dT, dG, dS, dU, dF, dV } = S;
-  S.sh0 = S.t * 0.29; S.sh1 = S.t * 0.19; S.sh2 = S.t * 0.23;
+  const { dW, dC, dK, dT, dG, dS, dU, dF, dV, dX } = S;
+  S.sh0 = S.t * 0.29; S.sh1 = S.t * 0.19; S.sh2 = S.t * 0.23; S.sh3 = S.t * 0.13;
   for (let j = 0; j < NY; j++) {
     for (let i = 0; i < NX; i++) {
       const q = j * NX + i, t = th[q];
-      dW[q] = sm(0.03, 0.45, t);
-      dC[q] = sm(0.08, 1.3, m[q] / MREF);
-      dK[q] = 1 - exp(-m[q] / (4 * MREF));
+      dW[q] = sm(0.08, 0.42, t);
+      dC[q] = m[q] > 8 * MREF ? 8 : m[q] / MREF;
       dT[q] = t;
       const gx = th[j * NX + min(NX - 1, i + 1)] - th[j * NX + max(0, i - 1)];
       const gy = th[min(NY - 1, j + 1) * NX + i] - th[max(0, j - 1) * NX + i];
@@ -325,41 +384,49 @@ export function draw(display, params) {
       dS[q] = sm(0.08, 0.95, s[q] / (te * CS));
       dU[q] = U[q];
       dF[q] = S.fr[q] > 1 ? 1 : S.fr[q];
-      dV[q] = 0.5 + 0.5 * sin(0.9 * i + 0.4 * j - 1.7 * S.sh0) * sin(0.5 * i - 0.8 * j + 1.1 * S.sh1) + 0.5 * sin(1.3 * j + 0.7 * i + 0.6 * S.sh2);
+      dX[q] = S.wk[q];
+      dV[q] = 0.5 + 0.28 * (sin(0.36 * i + 0.17 * j - S.sh0) + sin(-0.21 * i + 0.33 * j + S.sh1) + sin(0.12 * i - 0.41 * j - S.sh2) + sin(0.44 * i + 0.05 * j + S.sh3));
     }
   }
   const hue = S.k[0];
   for (let y = 0; y < H; y++) {
     let v = (y + 0.5) / 2 - 0.5; v = cl(v, 0, NY - 1);
-    const j0 = min(NY - 2, floor(v)), fy0 = v - j0, fy = fy0 * fy0 * (3 - 2 * fy0);
+    const j0 = min(NY - 2, floor(v)), fy = v - j0;
     const sky = 1.06 - 0.14 * (y / (H - 1));
     for (let x = 0; x < W; x++) {
       let u = (x + 0.5) / 2 - 0.5; u = cl(u, 0, NX - 1);
-      const i0 = min(NX - 2, floor(u)), fx0 = u - i0, fx = fx0 * fx0 * (3 - 2 * fx0);
+      const i0 = min(NX - 2, floor(u)), fx = u - i0;
       const a = j0 * NX + i0, b = a + 1, c = a + NX, e = c + 1;
       const w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
+      const g2n = S.G2[y * W + x];
       const wet = dW[a] * w00 + dW[b] * w10 + dW[c] * w01 + dW[e] * w11;
-      const cc = dC[a] * w00 + dC[b] * w10 + dC[c] * w01 + dC[e] * w11;
-      const tk = dK[a] * w00 + dK[b] * w10 + dK[c] * w01 + dK[e] * w11;
+      const xm = dC[a] * w00 + dC[b] * w10 + dC[c] * w01 + dC[e] * w11;
+      const cc = sm(0.2, 1.0, xm * (1 + 0.3 * g2n));
+      const tk = 1 - exp(-xm / 4);
       const tt = dT[a] * w00 + dT[b] * w10 + dT[c] * w01 + dT[e] * w11;
       const hl = dG[a] * w00 + dG[b] * w10 + dG[c] * w01 + dG[e] * w11;
       const gl = dS[a] * w00 + dS[b] * w10 + dS[c] * w01 + dS[e] * w11;
       const un = dU[a] * w00 + dU[b] * w10 + dU[c] * w01 + dU[e] * w11;
       const sv = dV[a] * w00 + dV[b] * w10 + dV[c] * w01 + dV[e] * w11;
+      const wx = dX[a] * w00 + dX[b] * w10 + dX[c] * w01 + dX[e] * w11;
       const pn = S.P[a] * w00 + S.P[b] * w10 + S.P[c] * w01 + S.P[e] * w11;
       const fs = dF[a] * w00 + dF[b] * w10 + dF[c] * w01 + dF[e] * w11;
-      const g1 = S.G1[y * W + x], g2 = S.G2[y * W + x];
-      const shade = sky * (1 + 0.07 * un);
+      const g1 = S.G1[y * W + x], g2 = S.G2[y * W + x], g3 = S.G3[y * W + x];
+      const tx = 0.06 * g1 + 0.05 * g3 + 0.04 * g2;
+      const shade = sky * (1 + 0.035 * un);
       const dp = sm(0.45, 1, tt);
-      hsv(0.59 + hue, 0.2, 0.58 * (1 + 0.05 * g1 + 0.06 * pn) * shade, C);
+      hsv(0.59 + hue, 0.2, 0.58 * (1 + tx + 0.035 * pn) * shade, C);
       let r = C[0], g = C[1], bl = C[2];
-      hsv(0.58 + hue, 0.30, 0.42 * (1 + 0.07 * g1 + 0.12 * pn) * shade, C);
+      hsv(0.58 + hue, 0.30, 0.42 * (1 + 1.4 * tx + 0.08 * pn) * shade, C);
       r += (C[0] - r) * wet; g += (C[1] - g) * wet; bl += (C[2] - bl) * wet;
-      hsv(0.56 + hue, 0.38, 0.31 * (1 + 0.08 * g1 + 0.16 * pn) * shade, C);
+      hsv(0.56 + hue, 0.38, 0.31 * (1 + 1.6 * tx + 0.1 * pn) * shade, C);
       r += (C[0] - r) * dp * wet; g += (C[1] - g) * dp * wet; bl += (C[2] - bl) * dp * wet;
+      // salt left in the pores stains the stone paler, a tide mark
+      const st = 0.3 * sm(0.03, 0.9, wx) * (1 - 0.5 * wet);
+      r += (0.86 - r) * st; g += (0.88 - g) * st; bl += (0.9 - bl) * st;
       // a film of water on the damp stone catches the light in drifting patches
       hsv(0.5 + hue, 0.4, 1, C);
-      const sh = 0.2 * wet * (1 - 0.6 * dp) * sm(0.35, 1.1, sv) * (0.6 + 0.4 * pn);
+      const sh = 0.2 * wet * (1 - 0.6 * dp) * sm(0.45, 1.05, sv) * (0.6 + 0.4 * pn);
       r += C[0] * sh * 0.5; g += C[1] * sh * 0.7; bl += C[2] * sh * 0.7;
       // dissolved salt, a cold glow in the water
       hsv(0.5 + hue, 0.35, 1, C);
@@ -370,9 +437,9 @@ export function draw(display, params) {
       const hh = 0.34 * hl * (0.4 + 0.6 * wet);
       r += C[0] * hh; g += C[1] * hh; bl += C[2] * hh;
       // crust, bright and warm where it is new, paler and greyer as it ages
-      const cv = cl(cc * (1 + 0.45 * g2 * (1 - cc)), 0, 1);
+      const cv = cc;
       const lum = 0.86 + 0.14 * tk + 0.05 * g1 + 0.05 * g2;
-      const cr = 0.84 + 0.16 * fs, cg = 0.86 + 0.13 * fs, cb = 0.89 + 0.08 * fs - 0.09 * (1 - tk) * fs;
+      const cr = 0.86 + 0.14 * fs, cg = 0.88 + 0.12 * fs, cb = 0.92 + 0.07 * fs - 0.06 * (1 - tk) * fs;
       r += (cr * lum - r) * cv; g += (cg * lum - g) * cv; bl += (cb * lum - bl) * cv;
       display.setPixel(x, y, r > 1 ? 255 : (r * 255) | 0, g > 1 ? 255 : (g * 255) | 0, bl > 1 ? 255 : (bl * 255) | 0);
     }
