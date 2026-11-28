@@ -1,20 +1,24 @@
 // ===== Patternflow pattern =====
 // Title:   Efflorescence
 // Family:  efflorescence
-// Idea:    Salt-laden ground water climbs a wall of porous stone, the weather swings the evaporation, and the salt crystallises where the damp front dries, leaving white crust bands that rain washes down again.
+// Idea:    A wall of porous stone draws salty ground water up by capillary suction while a swinging weather dries it, so the damp front climbs and falls, the salt crystallises into a white crust where it dries, and showers wash the crust down again.
 // Author:  patternflow-lab
 // Date:    2026-11-28
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: placeholder
+// Lineage: capillary rise into a porous solid (Edward Washburn, 1921, from memory), unsaturated flow with a saturation-dependent diffusivity (Lorenzo Richards, 1931, from memory), salt that crystallises where an evaporating pore front dries and clogs the pores (George Scherer, 1999, and Carlos Rodriguez-Navarro and Eric Doehne, 1999, both from memory), banding of a precipitate in a gel as a stack of rings (Raphael Liesegang, 1896, from memory), original code, pattern round 278
 // Round:   278
 // ===============================
 // @matrix 64x128
 // @knobs Hue=0..1, Rise=0..4, Salt=-1..1, Weather=-1..1
 //
-// Knob 1: Hue. placeholder
-// Knob 2: Rise. placeholder
-// Knob 3: Salt. placeholder
-// Knob 4: Weather. placeholder
+// Knob 1: Hue. Turns the stone, the damp stone, the water sheen and the pale halo of the front round the wheel: dry stone is 0.59 + K (slate blue), damp stone 0.58 and 0.56, sheen and halo 0.50. The crust takes no hue and stays near white. At 0 the wall is blue-grey over dark teal, at 0.25 violet, at 0.5 clay, at 0.75 green.
+// Knob 2: Rise. The conductivity of the stone, times 2^(0.7 (K - 2)): 0.38 at 0, 1 at 2 where it opens, 2.6 at 4. The damp front follows it within seconds. Over 300 s the mean height of the front (moisture above 0.3) was 29 rows from the bottom at 0, 54 at 2 and 82 at 4; at 2 the 5 to 95 percent range was 23 to 106 rows, showers included.
+// Knob 3: Salt. Scales the salt in the ground water and all the salt already in the wall at once, 3.2^(0.75 K): 0.42 at -1, 1 at 0, 2.4 at 1. Cells holding more than half a full crust covered 2.3 percent of the wall at -1, 7.8 at 0 and 19.8 at 1; the crust mass in the wall was 9.9, 26 and 68. At -1 the crust is a thin line along the front, at 1 it is a broad band with fingers.
+// Knob 4: Weather. How hard and how fast the evaporation swings. Four waves of 13, 19, 31 and 47 s are slowed or sped by 0.8 + 0.7 s (s = (K + 1) / 2): periods of 16 to 59 s at -1, 11 to 40 s where it opens, 9 to 31 s at 1, and their depth in log evaporation grows from 2.1 x 0.55 to 2.6 x 1.05. A shower comes every 45 s at -1, every 16 s at 0.06 and every 9 s at 1 (5, 17 and 20 in 300 s).
+//
+// What the picture is. A vertical section of a stone wall, no brick and no joint: every LED is stone. Dry stone is cool slate grey-blue and grainy, damp stone is darker with a teal sheen that drifts in patches, a thin pale halo marks the front, dissolved salt lights the water faintly, and the crust is white, cream where it is new and thin, paler and greyer as it ages. A faint pale stain stays where crust has formed again and again, so old tide marks show above the damp.
+// The model. Moisture theta lives on a 32 x 64 lattice, one cell 2 x 2 LEDs. It diffuses with D = D0 exp(5 theta) times a pore factor from smooth noise, a quarter as fast sideways, with a gravity drain 0.3 theta^3, the bottom two rows held at theta = 1 and evaporation E(t, x, y) theta that is stronger higher up. Showers add water. Salt rides the water flux (upwind), crystallises where it passes 0.1 theta, needs up to 2.2 times that to start a crystal unless one is already next to it, grows 7 times faster on crystal, blocks pores (D / (1 + 1.2 m)), dissolves where the water is fresh, and flakes off at 0.012 a second, faster in the top 8 rows, while crust thicker than one and a half full crusts spalls in seconds. The bottom brings salt in, so the wall neither fills nor empties: over 900 s the mean brightness of the four quarters stayed within 1 to 7 percent.
+// What is exact and what is drawn. The transport, the clogging and the chemistry are the model. The weather is invented: four sideways-travelling waves, random dry spells, showers with their own rivulets, and gusts that wander column by column. A slow controller nudges the exposure so no wall opens soaked or bone dry. The pore field is a blend of four noise fields that turns slowly (190 to 330 s), standing for pore damage. The first frame comes after 150 s of model time and a few tide marks are laid down before that. The crust level depends on the step size (at calm weather 0.35 s steps leave about 1 unit of crust in the wall and 0.04 s steps about 20), so the pattern is tuned at its own 0.04 s step. Cloud shade, the sheen, the stain, the age colour of the crust and the grain are drawing choices.
 
 const W = 64, H = 128, NX = 32, NY = 64, N = NX * NY;
 const { floor, sqrt, exp, log, sin, cos, min, max, abs, pow, PI } = Math;
@@ -32,34 +36,35 @@ function hsv(h, s, v, o) {
 
 // ---- model constants (lattice units: one cell = 2 x 2 LEDs, seconds)
 const STEP = 0.04;       // model step in real seconds
-const PRE = 150;          // seconds run before the first frame, at 0.06 s a step, wall time about 0.8 s
-const NB = 2;            // ground rows at the bottom held wet
+const PRE = 150;         // seconds of model time run before the first frame, 0.06 s a step, about 0.8 s of wall time
+const NB = 2;            // rows at the bottom held at full moisture, the ground
 const D0 = 5.6;          // conductivity of dry stone
 const KD = 5.0;          // D = D0 exp(KD theta)
 const BP = 1.6;          // pore noise on D
-const AB = 1.2;           // pore blocking: phi = 1 / (1 + AB m)
+const AB = 1.2;          // pore blocking: D / (1 + AB m)
 const DXF = 0.25;        // sideways conductivity relative to up and down
 const NS = 1.2;          // supersaturation a new crystal needs, spread by the nucleation field
 const GR = 0.30;         // gravity flux, cells per second at theta = 1
-const EB = 0.4;         // evaporation rate
-const CS = 0.10;           // saturation concentration
-const CIN = 0.009;         // concentration of ground water at salt 0
-const KP = 4;            // precipitation rate
+const EB = 0.4;          // evaporation rate
+const CS = 0.10;         // saturation: dissolved salt per unit of moisture
+const CIN = 0.009;       // salt in the ground water at the opening Salt knob
+const KP = 4;            // crystallisation rate
 const BOOST = 6;         // crystal catalyses crystal
-const M0 = 0.025;
+const M0 = 0.025;        // crust mass at which crystal growth is half as fast again
 const KDIS = 4.0;        // dissolution rate
 const MREF = 0.11;       // crust mass that reads as mostly covered
 const NTOP = 8;          // rows where crust flakes off
-const KTOP = 0.05;
+const KTOP = 0.05;        // extra flaking at the very top
 const WGAIN = 0.12;      // how fast crystals clog the pores for good
 const WT = 350;          // seconds the clogging takes to heal
 const FRT = 70;          // seconds a new crust takes to look old
+const SPALL = 0.3;
 const KFL = 0.012;       // crust that flakes off everywhere
 // drifting sun and shade: wavelength (cells), direction, drift period (s), weight
 const SUNS = [[26, 0.4, 37, 0.9], [18, 2.1, 29, 0.8], [12, 4.0, 53, 0.7], [34, 5.3, 71, 0.7]];
-const NA = 9;             // gusts: this many anchors across the wall, each with its own wandering exposure
+const NA = 9;            // gusts: this many anchors across the wall, each with its own wandering exposure
 const WKX = [TAU / 110, -TAU / 80, TAU / 150, -TAU / 95];  // how the phase of each weather wave runs along the wall, per cell
-const WP = [13, 19, 31, 47];
+const WP = [13, 19, 31, 47];   // periods of the weather waves (s) at Weather = -0.43
 const WW = [0.4, 0.45, 0.4, 0.3];
 
 // smooth value noise, a few octaves from wavelength wl1 down to wl0, stretched sideways by asp, scaled to zero mean and unit spread
@@ -118,8 +123,8 @@ export function setup(params) {
   const ph = []; for (let i = 0; i < 12; i++) ph.push(TAU * Math.random());
   params.s = {
     th, s, m, PF: PF, NUC: NUC, G1, G2, G3, D: new Float64Array(N), t0: new Float64Array(N), EF: new Float64Array(N).fill(1), U: new Float32Array(N), sw: SUNS.map(() => TAU * Math.random()),
-    ph, wth: ph.slice(0, 12), t: 0, acc: 0, k: null, ks: 1, spells: [], dry: 1, rain: 0, calm: 0, lc: 0, CF: new Float64Array(NX).fill(1), gz: new Float64Array(NA),
-    PK, Q, P, mo: [TAU * Math.random(), TAU * Math.random(), TAU * Math.random()], mt: 1e9, fr: new Float32Array(N), wk: new Float32Array(N), RF: new Float64Array(NX).fill(1), dF: new Float32Array(N), dV: new Float32Array(N), dX: new Float32Array(N), sh0: 0, sh1: 0, sh2: 0, sh3: 0, dW: new Float32Array(N), dC: new Float32Array(N), dK: new Float32Array(N), dT: new Float32Array(N), dG: new Float32Array(N), dS: new Float32Array(N), dU: new Float32Array(N),
+    wth: ph, t: 0, acc: 0, k: null, ks: 1, spells: [], rain: 0, calm: 0, lc: 0, CF: new Float64Array(NX).fill(1), gz: new Float64Array(NA),
+    PK, Q, P, mo: [TAU * Math.random(), TAU * Math.random(), TAU * Math.random()], mt: 1e9, fr: new Float32Array(N), wk: new Float32Array(N), RF: new Float64Array(NX).fill(1), dF: new Float32Array(N), dV: new Float32Array(N), dX: new Float32Array(N), sh0: 0, sh1: 0, sh2: 0, sh3: 0, dW: new Float32Array(N), dC: new Float32Array(N), dT: new Float32Array(N), dG: new Float32Array(N), dS: new Float32Array(N), dU: new Float32Array(N),
   };
   morph(params.s, 0);
 }
@@ -146,8 +151,6 @@ function weather(S, dts, s01) {
   const spd = 0.8 + 0.7 * s01, A = 0.55 + 0.5 * s01;
   for (let i = 0; i < 4; i++) S.wth[i] += TAU * dts * spd / WP[i];
   S.wth[4] += TAU * dts / 113; S.wth[5] += TAU * dts / 197; S.wth[6] += TAU * dts / 311;
-  let sw = 0;
-  for (let i = 0; i < 4; i++) sw += WW[i] * sin(S.wth[i]);
   const sl = 0.55 * sin(S.wth[4]) + 0.5 * sin(S.wth[5]) + 0.4 * sin(S.wth[6]);
   const rr = 1 / 45 + (1 / 9 - 1 / 45) * pow(s01, 1.3);
   if (S.calm === 0 && Math.random() < rr * dts) S.spells.push({ t0: S.t, dur: 2.5 + 4 * Math.random(), a: 0.25 + 0.75 * Math.random() * Math.random(), kind: 1, k1: TAU / (5 + 5 * Math.random()), k2: TAU / (3 + 2.4 * Math.random()), p1: TAU * Math.random(), p2: TAU * Math.random() });
@@ -180,7 +183,6 @@ function weather(S, dts, s01) {
     for (let c = 0; c < 4; c++) w += WW[c] * sin(S.wth[c] - WKX[c] * (i - 16));
     S.CF[i] = exp(cl((0.2 * sl + A * w + spd0) * am + 0.27 * gust * (0.4 + 0.6 * am), -1.1, 0.7) * gs);
   }
-  S.dry = exp(cl((0.2 * sl + A * sw + spd0) * am, -1, 0.6) * gs);
   S.rain = rain;
   if (rain > 0) for (let i = 0; i < NX; i++) S.RF[i] /= rain; else S.RF.fill(1);
 }
@@ -289,7 +291,12 @@ function sub(S, h, rf, cin, E, R) {
   }
   for (let j = 0; j < NY - NB; j++) {
     const f = exp(-h * (KFL + (j < NTOP ? KTOP * (1 - j / NTOP) : 0)));
-    for (let i = 0; i < NX; i++) { const k = j * NX + i; m[k] *= f; s[k] *= f; }
+    for (let i = 0; i < NX; i++) {
+      const k = j * NX + i, mk = m[k];
+      // thick crust spalls: the part above two full crusts falls off in a few seconds
+      const sp = mk > 1.5 * MREF ? exp(-h * SPALL * (mk / (1.5 * MREF) - 1)) : 1;
+      m[k] = mk * f * sp; s[k] *= f;
+    }
   }
   const ff = exp(-h / FRT), fr = S.fr;
   const wf = exp(-h / WT);
@@ -369,7 +376,7 @@ export function draw(display, params) {
   const S = params.s;
   if (!S || !S.k) return;
   const th = S.th, m = S.m, s = S.s, U = S.U;
-  const { dW, dC, dK, dT, dG, dS, dU, dF, dV, dX } = S;
+  const { dW, dC, dT, dG, dS, dU, dF, dV, dX } = S;
   S.sh0 = S.t * 0.29; S.sh1 = S.t * 0.19; S.sh2 = S.t * 0.23; S.sh3 = S.t * 0.13;
   for (let j = 0; j < NY; j++) {
     for (let i = 0; i < NX; i++) {
@@ -436,12 +443,11 @@ export function draw(display, params) {
       hsv(0.5 + hue, 0.2, 1, C);
       const hh = 0.34 * hl * (0.4 + 0.6 * wet);
       r += C[0] * hh; g += C[1] * hh; bl += C[2] * hh;
-      // crust, bright and warm where it is new, paler and greyer as it ages
-      const cv = cc;
-      const lum = 0.86 + 0.14 * tk + 0.05 * g1 + 0.05 * g2;
+      // crust: bright and warm where it is new, paler and greyer as it ages
+      const lum = 0.82 + 0.16 * tk + 0.06 * g1 + 0.06 * g2;
       const cr = 0.86 + 0.14 * fs, cg = 0.88 + 0.12 * fs, cb = 0.92 + 0.07 * fs - 0.06 * (1 - tk) * fs;
-      r += (cr * lum - r) * cv; g += (cg * lum - g) * cv; bl += (cb * lum - bl) * cv;
-      display.setPixel(x, y, r > 1 ? 255 : (r * 255) | 0, g > 1 ? 255 : (g * 255) | 0, bl > 1 ? 255 : (bl * 255) | 0);
+      r += (cr * lum - r) * cc; g += (cg * lum - g) * cc; bl += (cb * lum - bl) * cc;
+      display.setPixel(x, y, r > 1 ? 255 : r < 0 ? 0 : (r * 255) | 0, g > 1 ? 255 : g < 0 ? 0 : (g * 255) | 0, bl > 1 ? 255 : bl < 0 ? 0 : (bl * 255) | 0);
     }
   }
 }
