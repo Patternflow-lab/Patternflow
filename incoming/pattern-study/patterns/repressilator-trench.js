@@ -9,15 +9,15 @@
 // Round:   280
 // ===============================
 // @matrix 64x128
-// @knobs Hue=0..1, Pace=0.5..4, Growth=-1..1, Noise=-1..1
+// @knobs Hue=0..1, Pace=1..4, Growth=-1..1, Noise=-1..1
 //
 // Knob 1: Hue. Added to the hue of all three reporters. At 0 the proteins are gold, magenta and cyan, and a cell goes gold, then rose-magenta, then violet to cyan, then green and back to gold; at 0.5 the wheel is half a turn round.
-// Knob 2: Pace. The time-lapse rate. Cells double every 10 s at 2 where it opens, every 20 s at 0.5 and every 5 s at 4, and the clock runs at the same factor, so the ratio of clock to growth does not change.
-// Knob 3: Growth. How fast the cells grow against the clock. The doubling time is 21 s at -1, 10 s at 0 and 4.6 s at 1, the dilution rate grows with it from 0.047 to 0.215 per clock unit, a clean ticking at -1 and nearly no tick at 1 where only noise keeps the colours turning.
-// Knob 4: Noise. How few molecules the cells hold. At -1 the clock is nearly deterministic, the lineages keep step and the colour waves run straight down the trenches; at 0 they drift apart over a few doublings; at 1 every cell scrambles in half a cycle.
+// Knob 2: Pace. The time-lapse rate. Cells double every 10 s at 2 where it opens, every 20 s at 1 and every 5 s at 4, and the clock runs at the same factor, so the ratio of clock to growth does not change.
+// Knob 3: Growth. How fast the cells grow against the clock. The doubling time is 21 s at -1, 10 s at 0 and 4.7 s at 1, the dilution rate grows with it from 0.047 to 0.215 per clock unit, a clean ticking at -1 and nearly no tick at 1 where only noise keeps the colours turning.
+// Knob 4: Noise. How few molecules the cells hold: the size of every noise term is 0.65 at -1, 1.35 where it opens and 3.1 at 1. At -1 the lineages keep in step and the colour waves run nearly straight down the trenches; at 0 they drift apart over a few doublings; at 1 neighbouring cells already disagree.
 //
-// What the picture is. Eight trenches 8 LED apart, each with 6 LED of inner width between 1 LED walls, closed at the top and open at the bottom, as in a mother machine. A lineage of rods, 6 LED wide and 8 to 16 LED long, stacks down from the closed end, grows by about 0.07 of its length a second, splits across the middle into two and pushes everything below it down until the oldest drift out of the bottom edge and fade into the feeding channel. A rod is drawn as a capsule with a dark rim and a bright core, tinted by its three proteins, and a division shows as a pinch, then a short white flash at the new pole.
-// The model. Each cell holds mRNA m and protein p of three genes, gene i repressed by the protein of gene i-1: dm/dt = alpha / (1 + p_prev^n) + alpha0 - (1 + g) m and dp/dt = beta m - (beta + g) p, with alpha 6, n 2.4, beta 0.3, alpha0 0.02, in units of the mRNA lifetime, and g the growth (dilution) rate of that cell. Without noise the ring oscillates with a period of 19 units at g = 0.1 and the oscillation dies at about g = 0.25, the Hopf point. Noise is the chemical Langevin term, sqrt((production + loss) / omega) dW with omega 6 for mRNA and 40 for protein, and at division each molecule goes to either daughter, which is a binomial split, drawn here as the cell's own value plus and minus a Gaussian of size sqrt(value / omega). Every cell has its own growth rate, inherited from its mother with a correlation of 0.6 and wandering a little, and its own division length, so the clocks tick at slightly different speeds.
+// What the picture is. Eight trenches 8 LED apart, each 6 LED wide inside with a 1 LED wall on either side, closed at the top and open at the bottom, as in a mother machine. A lineage of rods, 6 LED wide and 7 to 17 LED long, stacks down from the closed end, grows by about 0.07 of its length a second, splits across the middle into two and pushes everything below it down until the oldest drift out of the bottom edge and fade into the feeding channel. A rod is drawn as a capsule with a dark rim and a bright core, tinted by its three proteins, and a division shows as a pinch, then a short white flash at the new pole.
+// The model. Each cell holds mRNA m and protein p of three genes, gene i repressed by the protein of gene i-1: dm/dt = alpha / (1 + p_prev^n) + alpha0 - (1 + g) m and dp/dt = beta m - (beta + g) p, with alpha 6, n 2.4, beta 0.3, alpha0 0.02, in units of the mRNA lifetime, and g the growth (dilution) rate of that cell. Without noise the ring oscillates with a period of 18 units at g = 0.1 and the oscillation dies at about g = 0.25, the Hopf point. Noise is the chemical Langevin term, nu sqrt((production + loss) / omega) dW with omega 6 for mRNA and 40 for protein and nu the Noise knob's factor, and at division each molecule goes to either daughter, which is a binomial split, drawn here as the cell's own value plus and minus a Gaussian of size sqrt(value / omega). Every cell has its own growth rate, inherited from its mother with a correlation of 0.6 and wandering a little, and its own division length, and that growth rate wanders on its own with a memory of about 30 clock units, so the clocks tick at slightly different speeds even where the noise is least.
 // What is exact and what is drawn. The ring, the dilution, the noise terms and the partition are the model, run in every cell on every frame. The slow drift of the growth rate and the noise, the pinch before a division and the flash after it, and the fading of the cells in the last 12 rows are drawn. The reporters map p to brightness as (p - 0.45) / 2.5, and the colour of a cell is the weighted mean of the three reporter hues, which is why two proteins peaking together make a colour between them and three equal ones make white.
 
 const W = 64, H = 128;
@@ -70,7 +70,7 @@ export function setup(params) {
 function drifts(S) {
   const t = S.clock, k = S.k;
   const g = 0.1 * pow(2, 1.1 * k[2]) * exp(0.16 * sin(0.041 * t + S.ph[0]) + 0.10 * sin(0.0173 * t + S.ph[1]));
-  const nu = 1.0 * pow(4, k[3]) * exp(0.18 * sin(0.029 * t + S.ph[2]));
+  const nu = (0.3 + 0.7 * pow(4, 0.75 * k[3] + 0.25)) * exp(0.18 * sin(0.029 * t + S.ph[2]));
   S.g = g; S.nu = nu;
 }
 
@@ -92,6 +92,7 @@ function step(S, h) {
         p[i] = np < 0 ? 0 : np;
       }
       C.L *= exp(g * h);
+      C.lg += -C.lg * h / 30 + 0.065 * sh * gauss();   // a cell's growth rate wanders, and with it the speed of its clock
     }
     // divisions: the upper daughter keeps the place, the lower is new
     for (let c = 0; c < col.length && col.length < MAXC; c++) {
@@ -142,7 +143,7 @@ export function update(dt, input, params) {
     const al = 1 - exp(-d / 0.25);
     for (let i = 0; i < 4; i++) if (isFinite(kv[i])) S.k[i] += (kv[i] - S.k[i]) * al;
   }
-  const speed = cl(S.k[1], 0.5, 4) / 2;
+  const speed = cl(S.k[1], 1, 4) / 2;
   if (first) {
     // a time lapse that has been running a while: the trenches already full, the clocks already out of step
     for (let i = 0; i < 1600; i++) advance(S, 0.1, 1);
