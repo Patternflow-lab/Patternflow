@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Boudin Chain
 // Family:  boudinage
-// Idea:    A stack of stiff rock layers is pulled out sideways through soft matrix, so each one grows pinches and swells, necks down, snaps, and the broken sausages spread apart with bright quartz fibres growing across every gap, thick beds breaking into big blocks and thin ones into small, while fresh layers keep arriving from the right.
+// Idea:    A stack of stiff rock layers is pulled out sideways through soft matrix, so each one grows pinches and swells, necks down, snaps, and the broken sausages spread apart with bright quartz fibres growing across every gap, while fresh layers keep arriving from the right.
 // Author:  patternflow-lab
 // Date:    2026-11-28
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -13,7 +13,7 @@
 //
 // Knob 1: Hue. Turns the rock palette once round the wheel: cream, ochre, rust, slate and sage beds at 0, the same five stones a quarter of the way round at 0.25, and the start again at 1. The matrix only leans a little warmer or cooler, and the quartz stays pale gold.
 // Knob 2: Stretch. 0.4 to 3, opening at 2. How far the stack has been pulled out by the time a bed reaches the left edge: 1.8 times its length at 0.4, 3.7 times at the opening and 5.8 times at 3. The pull is sped up to match, so the crossing takes about 24 seconds at any setting. Low, the beds only ripple and neck. High, each bed is a sparse chain of small blocks far apart.
-// Knob 3: Contrast. -1 to 1, opening at 0. How much stiffer the beds are than the matrix. Low, they stay soft, neck out into short lenses on close threads and draw down to a third of their thickness before they snap. High, they are rigid, keep their length, and snap at three quarters thickness into broad slabs spaced about two and a half times as far apart.
+// Knob 3: Contrast. -1 to 1, opening at 0. How much stiffer the beds are than the matrix. At -1 they stay soft, neck and draw down to a third of their thickness before they snap, and the thin ones mostly stay in one piece across the panel. At 1 they are rigid, snap at three quarters of their thickness, and every bed ends as a row of short slabs. The wobble a bed arrives with is also spaced up to 1.8 times wider in the stiff beds.
 // Knob 4: Veins. -1 to 1, opening at 0.06. How much of each gap is filled with quartz: none at -1, a pale fringe on each wall a quarter of the gap wide at the opening with a dark median line left between, and the whole gap solid at 1.
 //
 // The model. Each of the eight beds is a row of about a hundred material points that the matrix carries from the right edge to the left. The matrix runs at a pure
@@ -21,8 +21,7 @@
 // element, so its thickness is A over the element's length. Its own speed differs from the matrix's by w, found every step from a force balance: the
 // layer's tension T = Q R f h (strain rate) has d T / d x = w / hb, the drag of the matrix on its two faces, with the bed's resistance
 // R f the stiffness times a power-law factor f = (rate / e) to the 1/n - 1, n = 4, so a neck that strains faster becomes softer and runs away.
-// A tridiagonal solve per bed gives w. Q is the Contrast knob. Where the tension peaks in the middle of a long block, the block necks again, so the
-// beds break in generations. A neck that is straining over twice the pull and thinner than rb times its bed's thickness snaps, and its element becomes
+// A tridiagonal solve per bed gives w. Q is the Contrast knob. A long block carries its peak tension in its middle, where it can neck again, and blocks over 20 to 30 LED are rare. A neck that is straining over twice the pull and thinner than rb times its bed's thickness snaps, and its element becomes
 // a gap that the matrix stretches. Quartz fills a gap from both walls, as tall as the bed beside it. What is drawn and not modelled: the stratigraphy
 // that arrives at the right edge (each bed's thickness, stiffness and tone drift on slow clocks of 60 to 340 seconds, with wobble along its length),
 // the pull's slow pulses (periods 41, 97 and 163 seconds), the matrix streaks, and the shading.
@@ -98,7 +97,7 @@ function makeLayer(hb, yc, c0) {
     X: new Float64Array(CAP), A: new Float64Array(CAP), R: new Float64Array(CAP), C: new Float32Array(CAP),
     Y: new Float32Array(CAP), F: new Float64Array(CAP).fill(1), Wv: new Float64Array(CAP),
     G: new Float64Array(CAP), Dl: new Float64Array(CAP), a: new Float64Array(CAP), cp: new Float64Array(CAP), dp: new Float64Array(CAP),
-    nh: sines(4, 7, 30), nr: sines(3, 8, 40), nc: sines(2, 18, 60), ny: sines(3, 14, 60),
+    nh: sines(4, 0.8 * hb, 2.2 * hb), nr: sines(3, 8, 40), nc: sines(2, 18, 60), ny: sines(3, 14, 60),
     pt: [60 + 140 * Math.random(), TAU * Math.random()], pr: [90 + 160 * Math.random(), TAU * Math.random()], pc: [140 + 200 * Math.random(), TAU * Math.random()],
     amp: 0.16 + 0.1 * Math.random(),
   };
@@ -131,7 +130,7 @@ export function setup(params) {
     pw: [TAU * Math.random(), TAU * Math.random(), TAU * Math.random()],
     ln: new Float32Array(W), row: new Uint8Array(H),
     hbar: new Float32Array(NL * W), tmp: new Float32Array(W), wS: new Float32Array(W),
-    rk: [0, 0, 0, 0], pal: [], first: true, rb: 8,
+    rk: [0, 0, 0, 0], pal: [], first: true, rb: 8, fk: 1,
   };
   for (let y2 = 0; y2 < H; y2++) {
     let b = 0, bd = 1e9;
@@ -144,7 +143,7 @@ export function setup(params) {
 function strat(S, Ly, out) {
   const t = S.t, l = Ly.l;
   const tm = 0.5 + 0.5 * sin(TAU * t / Ly.pt[0] + Ly.pt[1]);
-  out.h = max(0.9, Ly.hb * (0.66 + 0.34 * tm) * (1 + Ly.amp * ns(Ly.nh, l)));
+  out.h = max(0.9, Ly.hb * (0.66 + 0.34 * tm) * (1 + Ly.amp * ns(Ly.nh, l / S.fk)));
   out.R = max(0.35, 1 + 0.32 * ns(Ly.nr, l) + 0.25 * sin(TAU * t / Ly.pr[0] + Ly.pr[1]));
   out.c = Ly.c0 + 0.035 * ns(Ly.nc, l) + 0.09 * sin(TAU * t / Ly.pc[0] + Ly.pc[1]);
   out.y = 1.0 * ns(Ly.ny, l);
@@ -227,6 +226,7 @@ function simStep(S, dt) {
   S.d0 = cl(1.25 / sx, 0.14, 0.7);
   S.E += S.eps * dt;
   const Q = 0.62 * exp(0.95 * K[2]);                       // stiffness length squared, in units of a bed's thickness
+  S.fk = pow(Q / 0.62, 0.3);                               // the wobble a bed arrives with is spaced further apart in stiffer beds
   S.rb = 0.32 + 0.45 * sm(-1, 1, K[2]);                     // how thin a neck is against its bed when it snaps: soft beds draw down to a third first, rigid ones snap at three quarters
   for (let i = 0; i < NL; i++) {
     const Ly = S.L[i];
