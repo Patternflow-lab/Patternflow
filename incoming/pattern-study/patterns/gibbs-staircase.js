@@ -14,7 +14,7 @@
 // Knob 1: Hue. Turns the whole palette once round the wheel: indigo through violet and rose to amber for the landscape, and gold, aqua, pink, lime, sky, orange and green for the seven chains, at 0; the same set a quarter of the way round at 0.25; the start again at 1.
 // Knob 2: Pace. 0.4 to 3, opening at 2. Steps a second for each chain: 0.34 at 0.4, 1.7 at the opening, 2.55 at 3, before the bursts that lift a chain to up to 3.4 times its rate for a second or two. A step is two moves, one horizontal and one vertical, so the opening draws about 3.4 segments a second per chain, each segment drawn in over at most 0.2 s.
 // Knob 3: Tilt. -1 to 1, opening at 0. The largest correlation between x and y that a ridge reaches, which sets how elongated and slanted the ridges are and how small the stairs along them. 0.10 at -1 (nearly round ridges, a step redraws its coordinate with a spread of 3.1 LED across and 5.7 down), 0.80 at the opening (ridges 3.7 times longer than wide at their fullest tilt, spreads of 1.9 across and 3.4 down) and 0.95 at 1 (thin slanted slivers, spreads of 1.0 and 1.8). Every ridge swings between its own two slants and through upright on a clock of 93 to 174 seconds, so the sign of each tilt turns over now and then.
-// Knob 4: Gap. -1 to 1, opening at 0.06. How far apart the four ridges stand. Their spacing is scaled by 0.32 at -1 (they run together into one lump and the chains cross it freely, about 4 leaps of 20 LED or more a second among the seven), 0.96 at the opening and 1 from 0.13 up (the full panel: x slots 17 LED apart, y slots 29), and from 0.1 up the ridges also narrow, to 0.74 of their width at 1, until clear dark gaps stand between them (a chain stays in its ridge for a minute or more). At the opening about 0.7 leaps of 20 LED or more a second happen among the seven chains, 0.3 at 0.5 and 0.16 at 1.
+// Knob 4: Gap. -1 to 1, opening at 0.06. How far apart the four ridges stand. Their spacing is scaled by 0.32 at -1 (they run together into one lump and the chains cross it freely, about 4 leaps of 20 LED or more a second among the seven), 0.96 at the opening and 1 from 0.13 up (the full panel: x slots 17 LED apart, y slots 29), and from 0.1 up the ridges also narrow, to 0.74 of their width at 1, until clear dark gaps stand between them and a chain leaves its ridge about once in 45 seconds. At the opening about 0.7 leaps of 20 LED or more a second happen among the seven chains, 0.3 at 0.5 and 0.16 at 1.
 //
 // The model. The target is a mixture of four bivariate Gaussians with weights w, means m, widths sx and sy and correlations rho, in LED units on the 64 x 128 panel, and each of seven chains
 // is a systematic-scan Gibbs sampler on it. A horizontal move redraws x from p(x | y). For a mixture that is again a mixture of Gaussians: ridge k is chosen with probability proportional to
@@ -54,7 +54,7 @@ const TV = 30;             // visit map decay, seconds
 const SIGB = 1.7;          // visit blob, LED
 const TRAIL = 1.0;         // trail fade, seconds
 const R_LOG = 4.5;         // log-density range shown, e-folds below the peak
-const R_HALO = 5, HALO = 0.16;   // the wider glow: the same log taken with the squared distance scaled by 0.16
+const R_HALO = 5, HALO = 0.11;   // the wider glow: the same log taken with the squared distance scaled by 0.11
 const GAIN = 2.2;          // visit map to glow
 const MARGIN = 1;          // chains stay this far from the edges
 
@@ -254,7 +254,7 @@ export function update(dt, input, params) {
 }
 
 // the landscape ramp: five stops of (t, hue, saturation, value), hue as a turn from the Hue knob
-const STOPS = [[0, 0.66, 0.9, 0.17], [0.3, 0.72, 0.86, 0.25], [0.55, 0.8, 0.8, 0.36], [0.78, 0.93, 0.72, 0.56], [1, 1.09, 0.62, 0.78]];
+const STOPS = [[0, 0.68, 0.82, 0.25], [0.3, 0.73, 0.84, 0.3], [0.6, 0.81, 0.8, 0.4], [0.83, 0.94, 0.72, 0.6], [1, 1.09, 0.62, 0.8]];
 
 // a line of one axis-aligned segment from (xa, ya) to (xb, yb): a 2 LED core laid over what is there, and a faint skirt added
 function line(S, xa, ya, xb, yb, col, al) {
@@ -332,7 +332,7 @@ export function draw(display, params) {
       const l1 = cl(1 + log(f + 1e-9) / R_LOG, 0, 1), lh = cl(1 + log(fh + 1e-9) / R_HALO, 0, 1), l2 = sqrt(f > 1 ? 1 : f);
       const lv = 0.3 * l1 + 0.36 * lh + 0.34 * l2;
       const cr = cos(TAU * 6 * l1), ring = 1 + (cr > 0.8 ? 0.55 * (cr - 0.8) : 0) * l1;
-      const i = py * W + px, idx = floor(sqrt(cl(lv, 0, 1)) * 255);
+      const i = py * W + px, idx = floor(Math.pow(cl(lv, 0, 1), 0.72) * 255);
       const vd = 1 - exp(-V[i] * GAIN);
       bR[i] = rr[idx] * ring + glow[0] * 0.4 * vd;
       bG[i] = rg[idx] * ring + glow[1] * 0.4 * vd;
