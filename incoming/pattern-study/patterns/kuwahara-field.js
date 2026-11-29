@@ -17,7 +17,7 @@
 // Knob 4: Light. -1 to 1, opening at 0.06. The scale and the pace of the light under the paint. At -1 the discs and bands are 1.7 times larger and the light drifts at half speed, so a few huge shapes fill the panel; at 1 they are 0.58 times the size and drift 2.4 times faster, and many small shapes crowd it.
 //
 // The model. The input is a picture on the 64 x 128 grid, the "photograph" the painter works from; it is never shown. The filter is the generalised, anisotropic Kuwahara filter. Sobel gradients of the three colour channels are summed into a structure tensor (Di Zenzo) and smoothed with a Gaussian of sigma 2 LEDs. Its eigenvectors give, at every LED, the direction of the contour (across the strongest gradient) and the anisotropy A = (l1 - l2) / (l1 + l2), 0 where the colour is flat and 1 on a straight edge. Round each LED sits an ellipse of semi-axes r (1 + g A) along the contour and r / (1 + g A) across it, r the brush radius. It is cut into eight sectors of 45 degrees. Each sector is sampled at seven points (the LED itself and six more on three rings), Gaussian-weighted, and gives a weighted mean colour and a variance, the sum of the three channel variances. The output is the mean of the eight sector means, each weighted by (1 + variance / v0)^(-q / 2): a sector that lies in one flat colour wins over a sector that straddles an edge, and the bigger q is the more completely it wins. So an edge is not blurred, the LEDs on each side take the mean of the side they belong to, and the result is flat colour with crisp edges that follow the structure. A straight ramp of colour is a fixed point of the filter, which is why a smooth picture does not become paint by itself; the flatness comes from where the colour curves, from the texture the strokes are made of and from the steepness of the palette.
-// What is in the input. A number s over the panel is the sum of a slow wash of three plane waves (wavelength 60 to 130 LEDs), eight waves of the middle scale (8 to 20 LEDs), a grain of six waves (5 to 10 LEDs), twenty soft discs and three soft bands. Seven discs are large (radius 11 to 25), eight of middle size (6 to 11) and five small (2.5 to 5.5); each orbits on two sines with unrelated periods of 30 to 125 s, breathes in radius and adds or takes away 0.14 to 0.4 of s. The sum is folded into 0..1 like a ball bouncing between two walls and looked up in a palette of four paints, ochre, rose, ultramarine and teal, mixed in RGB, so what lies between two neighbours is a clean mix of the two. The palette holds each paint for 84 percent of its stretch and changes in 16 percent, so the input is made of flat colours with steep edges the way a photograph of a painted wall would be. Three of the middle discs are strokes of cream light, ellipses 3.6 times longer than wide turning slowly, that mix the colour under them half way to off-white.
+// What is in the input. A number s over the panel is the sum of a slow wash of three plane waves (wavelength 60 to 130 LEDs), eight waves of the middle scale (8 to 20 LEDs), a grain of six waves (5 to 10 LEDs), twenty soft discs and three soft bands. Seven discs are large (radius 11 to 25), eight of middle size (6 to 11) and five small (2.5 to 5.5); each orbits on two sines with unrelated periods of 30 to 125 s, breathes in radius and adds or takes away 0.14 to 0.4 of s. The sum is folded into 0..1 like a ball bouncing between two walls and looked up in a palette of four paints, ochre, rose, ultramarine and teal, with the hue running the short way round between neighbours, so what lies between two of them is a clean colour and not a grey. The palette holds each paint for 84 percent of its stretch and changes in 16 percent, so the input is made of flat colours with steep edges the way a photograph of a painted wall would be. Three of the middle discs are strokes of cream light, ellipses 3.6 times longer than wide turning slowly, that mix the colour under them half way to off-white.
 // Not in the model: the whole input, which is made for the eye and not a photograph, with its palette, the fold and the cream strokes; the waves of the middle scale and the grain, put in so the filter has texture to turn into dabs; the weights taken against the best sector (an exponent table) so that a large q cannot underflow; q growing with the square of r / 4.5 past a radius of 4.5, because the same q leaves a wide sector, which sees more of everything, with soft smears at the edges; a copy of the input blurred by 1, 2 or 3 LEDs (radius under 4.5, under 7, over) that the few samples of a wide sector read from, so they stand for the area they sit in; the structure tensor recomputed every second frame; nearest-LED samples and seven of them; the ellipse axes capped by g = 0.2 + 1.0 (K3 + 1) / 2; a last pass that paints over any LED that differs from seven or eight of its eight neighbours with the colour of the neighbour nearest the others, so a dab of one LED does not survive; the hue turn of the paints; the zoom and the pace of Knob 4, which scale the same input.
 
 const W = 64, H = 128;
@@ -38,7 +38,7 @@ const NM = 8;                    // waves of the middle scale
 
 // the paint, as hue in degrees, saturation and value: ochre, teal, ultramarine, rose. The firmware raises saturation
 // 1.62 times on the panel, so these are the paints before that.
-const PAINT = [[44, 0.76, 0.96], [338, 0.58, 1.0], [230, 0.80, 0.92], [178, 0.84, 0.80]];
+const PAINT = [[44, 0.76, 0.96], [338, 0.58, 1.0], [230, 0.80, 0.92], [178, 0.82, 0.86]];
 const PLUT = 512;
 const CREAM = [1.0, 0.95, 0.84];
 
@@ -51,14 +51,17 @@ function hsv(h, s, v, o, i) {
   o[i] = r; o[i + 1] = g; o[i + 2] = b;
 }
 
-// the four paints turned by hueTurn of a circle, then mixed in RGB the way paint mixes: a smooth run from one to the next
-const _a = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+// the four paints turned by hueTurn of a circle, and the run from one to the next: hue by the short way round, saturation
+// and value straight, so what lies between two paints is a clean colour and not a grey (RGB mixing of two paints a third of
+// the wheel apart gives olive and brown at some hue turns)
 function buildPalette(lut, hueTurn) {
   const n = PAINT.length - 1;
-  for (let k = 0; k <= n; k++) hsv(PAINT[k][0] + hueTurn * 360, PAINT[k][1], PAINT[k][2], _a, k * 3);
   for (let i = 0; i < PLUT; i++) {
     const u = cl(i / (PLUT - 1) * (n + 0.84) - 0.42, 0, n - 1e-6), k = floor(u), f = cl((u - k - 0.42) / 0.16, 0, 1), e = f * f * (3 - 2 * f);
-    for (let c = 0; c < 3; c++) lut[i * 3 + c] = mx(_a[k * 3 + c], _a[k * 3 + 3 + c], e);
+    const A = PAINT[k], B = PAINT[k + 1];
+    let dh = B[0] - A[0];
+    if (dh > 180) dh -= 360; else if (dh < -180) dh += 360;
+    hsv(A[0] + dh * e + hueTurn * 360, mx(A[1], B[1], e), mx(A[2], B[2], e), lut, i * 3);
   }
 }
 
