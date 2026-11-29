@@ -50,7 +50,7 @@ const memT = (k) => 6 * pow(20, (cl(k, 0.4, 3.4) - 0.4) / 3);
 const windF = (k) => pow(2.5, cl(k, -1, 1));
 const focusF = (k) => 1.55 * pow(5.16, cl(k, -1, 1));
 
-// ---- static tables: both roses are 64 x 64 and alike, so the polar maps are made once
+// static tables: both roses are 64 x 64 and alike
 const TR = new Float32Array(64 * 64);      // radius
 const TI = new Uint8Array(64 * 64);        // nearest sector
 const TI0 = new Uint8Array(64 * 64), TI1 = new Uint8Array(64 * 64);
@@ -84,10 +84,9 @@ const SHT = new Float32Array(SHN);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const p = y * W + x, dx = x + 0.5 - CXC;
     const dA = sqrt(dx * dx + (y + 0.5 - 32) * (y + 0.5 - 32)), dB = sqrt(dx * dx + (y + 0.5 - 96) * (y + 0.5 - 96));
-    // smooth minimum of the two distances, so the rings of the two roses join like drops
+    // smooth minimum, so the rings of the two roses join like drops
     const rho = -SM * log(exp(-dA / SM) + exp(-dB / SM));
     const v = sm(14, 46, rho);
-    // deep indigo in the roses, violet in the corners and between
     BG[p * 3] = mx(0.040, 0.120, v); BG[p * 3 + 1] = mx(0.030, 0.050, v); BG[p * 3 + 2] = mx(0.160, 0.260, v);
     const q = 0.5 + 0.5 * cos(TAU * rho / RINGP);
     RG[p] = pow(q, 5);
@@ -146,7 +145,7 @@ const mkLobes = () => ({ w: new Float64Array(4), c: new Float64Array(4), kp: new
 export function setup(params) {
   const S = {
     t: 0, tm: 0, acc: 0, first: true, ready: false, k: null,
-    T: 30, foc: 1.7, wind: 1, m: 1, boost: 0, pT: 0, pF: 0,
+    T: 30, foc: 1.7, gain: 1, wind: 1, m: 1, boost: 0, pT: 0, pF: 0,
     cnt: [new Float64Array(NS * NB), new Float64Array(NS * NB)], g: [1, 1],
     next: [0.05, 0.1], pre: true,
     ph: [[], []], lb: [mkLobes(), mkLobes()],
@@ -212,6 +211,7 @@ function stepModel(S) {
 function edges(S, d, jump) {
   const wind = S.wind, pre = S.pre_;
   const ez = jump ? 1 : 1 - exp(-d / 0.14);
+  let area = 0;
   for (let R = 0; R < 2; R++) {
     const c = S.cnt[R], g = S.g[R], E = S.E[R];
     const cum = S.cum;
@@ -253,6 +253,7 @@ function edges(S, d, jump) {
         E[o] += (v - E[o]) * ez;
       }
     }
+    for (let i = 0; i < NS; i++) area += E[i * NCL + 4] * E[i * NCL + 4];
     // the hub takes the mean colour of the histogram
     const H0 = S.hub[R];
     H0[0] = 0.55; H0[1] = 0.62; H0[2] = 0.7;
@@ -262,6 +263,9 @@ function edges(S, d, jump) {
       H0[0] = mx(0.8, hr, 0.55); H0[1] = mx(0.92, hg, 0.55); H0[2] = mx(1, hb, 0.55);
     }
   }
+  // when the roses fill most of the panel the light is turned down, down to 0.62 (a power and eye limit)
+  const gt = cl(2700 / (area * PI / NS), 0.62, 1);
+  S.gain = jump ? gt : S.gain + (gt - S.gain) * (1 - exp(-d / 2));
 }
 
 export function update(dt, input, params) {
@@ -312,7 +316,7 @@ function hueMat(ang, o) {
   o[0] = c + kk; o[1] = kk - hh; o[2] = kk + hh; o[3] = kk + hh; o[4] = kk - hh; o[5] = kk - hh; o[6] = kk + hh;
 }
 const MP = new Float64Array(7), MG = new Float64Array(7);
-// the drifting light on the ground is three plane waves, sin(kx x + ky y + w t); the column halves are tabled
+// the drifting ground light is three plane waves, the column halves tabled
 const XS = new Float32Array(W * 3), XC = new Float32Array(W * 3), RY = new Float64Array(6);
 for (let x = 0; x < W; x++) {
   const k = [0.083, 0.031, 0.052];
@@ -349,7 +353,7 @@ export function draw(display, params) {
   for (let R = 0; R < 2; R++) for (const st of S.strk[R]) splat(sb, R, st);
   for (let q = 0; q < SHN; q++) SHT[q] = 0.8 + 0.3 * sin(0.55 * t - q * 0.0875);
   const w1 = 0.37 * t + S.ph[0][14], w2 = -0.23 * t + S.ph[1][14], w3 = 0.151 * t + S.ph[0][15];
-  const ang = K[0] * TAU;
+  const ga = S.gain, ang = K[0] * TAU;
   hueMat(ang, MP);
   hueMat(0.6 * sin(ang), MG);
   const p00 = MP[0], p01 = MP[1], p02 = MP[2], p10 = MP[3], p12 = MP[4], p20 = MP[5], p21 = MP[6];
@@ -364,7 +368,7 @@ export function draw(display, params) {
       const p8 = y * W + x, p = ly * 64 + x, r = TR[p];
       const ring = RG[p8] * SHT[RQ[p8]] * 0.15;
       const wa = XS[x * 3] * RY[0] + XC[x * 3] * RY[1] + XS[x * 3 + 1] * RY[2] + XC[x * 3 + 1] * RY[3] + XS[x * 3 + 2] * RY[4] + XC[x * 3 + 2] * RY[5];
-      const wsh = 0.11 * wa;     // slow large light drifting across the ground, -0.33 .. 0.33
+      const wsh = 0.11 * wa;
       let Gr = BG[p8 * 3] * (1 + wsh) + ring * 0.55 + 0.05 * max(0, wsh), Gg = BG[p8 * 3 + 1] * (1 + wsh) + ring * 0.42, Gb = BG[p8 * 3 + 2] * (1 + 0.7 * wsh) + ring * 1.0;
       let Pr = 0, Pg = 0, Pb = 0;
       if (r < 34) {
@@ -387,11 +391,11 @@ export function draw(display, params) {
         const ct = CLS[kt];
         if (cov > 0.002) {
           bandCol(r, e0, e1, e2, e3);
-          // a petal is lit from outside: dim toward the hub, full at the tip
+          // dim toward the hub, full at the tip
           const sh = 0.78 + 0.22 * cl((r - R0) / max(e4 - R0, 2), 0, 1);
           Pr = Pr * (1 - cov) + BC[0] * sh * cov; Pg = Pg * (1 - cov) + BC[1] * sh * cov; Pb = Pb * (1 - cov) + BC[2] * sh * cov;
           Gr *= 1 - cov; Gg *= 1 - cov; Gb *= 1 - cov;
-          // a lit edge on the tip, and the flash where a streak has landed
+          // a lit tip, and the flash where a streak landed
           const dn = e4 - r;
           const rim = exp(-dn * dn / 1.3) * 0.28 * cov;
           const fl = (Fl[i0 / NCL] + (Fl[i1 / NCL] - Fl[i0 / NCL]) * fs) * exp(-dn * dn / 5) * cov * 0.55;
@@ -409,7 +413,7 @@ export function draw(display, params) {
           Gr *= 1 - hw; Gg *= 1 - hw; Gb *= 1 - hw;
         }
         const o = ((R * 64 + ly) * 64 + x) * 3;
-        Pr += sb[o]; Pg += sb[o + 1]; Pb += sb[o + 2];
+        Pr = (Pr + sb[o]) * ga; Pg = (Pg + sb[o + 1]) * ga; Pb = (Pb + sb[o + 2]) * ga;
       }
       let rr = p00 * Pr + p01 * Pg + p02 * Pb + g00 * Gr + g01 * Gg + g02 * Gb;
       let gg = p10 * Pr + p00 * Pg + p12 * Pb + g10 * Gr + g00 * Gg + g12 * Gb;
