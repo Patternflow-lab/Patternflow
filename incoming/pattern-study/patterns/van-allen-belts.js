@@ -72,7 +72,7 @@ export function setup(params) {
   const S = {
     t: 0, first: true, k: null, acc: 0,
     hue: 0, A: 1, D0: 1, pp: 0.07,
-    x: 1, kp: 1, ki: 1, kps: 1, storms: [], slow: 0, lpp: 4.7, lmp: 6.4,
+    x: 1, kp: 1, ki: 1, kps: 1, storms: [], nextStorm: 1, slow: 0, lpp: 4.7, lmp: 6.4,
     fe: new Float64Array(NL), fp: new Float64Array(NL),
     lamE: new Float64Array(NL), lamP: new Float64Array(NL), srcE: new Float64Array(NL), srcP: new Float64Array(NL),
     gE: new Float32Array(NL + 1), gP: new Float32Array(NL + 1),
@@ -82,7 +82,7 @@ export function setup(params) {
     buf: new Float32Array(N * 3),
     pKind: new Uint8Array(N), pL: new Float32Array(N), pWE: new Float32Array(N), pWP: new Float32Array(N),
     pK: new Int8Array(N), pD0: new Float32Array(N), pD1: new Float32Array(N), pFade: new Float32Array(N),
-    pR: new Float32Array(N), pBase: new Float32Array(N),
+    pR: new Float32Array(N), pBase: new Float32Array(N), pG: new Float32Array(N),
   };
   // every pixel back into dipole coordinates
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -99,7 +99,7 @@ export function setup(params) {
     const dLr = (3 - 2 / (c * c)) / c, dLz = (3 * abs(z)) / (r * c * c), g = sqrt(dLr * dLr + dLz * dLz) / RE;
     let k = -1;
     while (k + 1 < NK && LK[k + 1] <= L) k++;
-    S.pK[p] = k;
+    S.pK[p] = k; S.pG[p] = g;
     S.pD0[p] = k >= 0 ? (L - LK[k]) / g : 99;
     S.pD1[p] = k + 1 < NK ? (LK[k + 1] - L) / g : 99;
     // shells crowd together toward the poles: fade the lines where they are closer than 3 LEDs
@@ -130,7 +130,7 @@ export function setup(params) {
   // the ground: long plane waves of faint light drifting over the dark
   S.hz = [];
   for (let j = 0; j < NH; j++) {
-    const th = TAU * Math.random(), lam = mx(26, 70, Math.random()), sp = mx(0.7, 1.9, Math.random()) * (Math.random() < 0.5 ? -1 : 1);
+    const th = TAU * Math.random(), lam = mx(24, 60, Math.random()), sp = mx(1.3, 3.0, Math.random()) * (Math.random() < 0.5 ? -1 : 1);
     const kx = (TAU / lam) * cos(th), ky = (TAU / lam) * sin(th), sx = new Float32Array(W), cx = new Float32Array(W);
     for (let x = 0; x < W; x++) { sx[x] = sin(kx * x); cx[x] = cos(kx * x); }
     S.hz.push({ ky, om: (TAU / lam) * sp, ph: TAU * Math.random(), sx, cx, sy: new Float32Array(H), cy: new Float32Array(H) });
@@ -147,7 +147,12 @@ export function setup(params) {
 function kpStep(S, dd) {
   const A = S.A;
   S.x += (0.5 + 0.5 * A - S.x) * (dd / 0.7) + 0.55 * sqrt((2 * dd) / 0.7) * gauss();
-  if (!S.calm && Math.random() < 0.3 * A * dd) S.storms.push({ age: 0, pk: 3 + 1.2 * -log(1 - Math.random() * 0.999) });
+  // the storm clock runs at 0.3 A a day and a storm comes every time it has run out, after a gamma-distributed wait of mean 1 and shape 3
+  S.nextStorm -= 0.3 * A * dd;
+  if (S.nextStorm <= 0) {
+    S.storms.push({ age: 0, pk: 3 + 1.2 * -log(1 - Math.random() * 0.999) });
+    S.nextStorm = (-log(1 - Math.random() * 0.999) - log(1 - Math.random() * 0.999) - log(1 - Math.random() * 0.999)) / 3;
+  }
   let st = 0;
   for (let j = S.storms.length - 1; j >= 0; j--) {
     const s = S.storms[j];
@@ -155,8 +160,8 @@ function kpStep(S, dd) {
     if (s.age > 14) { S.storms.splice(j, 1); continue; }
     st += s.pk * 1.8 * (1 - exp(-s.age / 0.3)) * exp(-s.age / 1.3);
   }
-  const kp = cl(max(0, S.x) + st + 1.3 * (A - 1), 0, 9);
-  S.kp = kp;
+  S.kp += (cl(max(0, S.x) + st + 1.3 * (A - 1), 0, 9) - S.kp) * min(1, dd / 0.1);
+  const kp = S.kp;
   S.ki += (kp - S.ki) * min(1, dd / 0.6);
   S.kps = kp >= S.kps ? kp : S.kps + (kp - S.kps) * min(1, dd / 2);
   S.slow += -S.slow * (dd / 150) + sqrt((2 * dd) / 150) * gauss();
@@ -164,27 +169,27 @@ function kpStep(S, dd) {
 
 function modelStep(S, dd) {
   kpStep(S, dd);
-  const kp = S.kp, c0 = S.D0 * pow(10, 0.506 * kp - 9.325);
+  const kp = S.kp, cb = pow(10, 0.506 * kp - 9.325), c0 = S.D0 * cb;
   const lpp = cl(5.6 - 0.46 * S.kps + S.pp, 1.5, 6.2), lmp = cl(7 - 0.3 * kp, 4, 7);
   S.lpp = lpp; S.lmp = lmp;
   const fb = 0.02 + 0.12 * pow(max(0, S.ki - 2.8), 1.6);
   const big = max(0, S.ki - 6.2);
   for (let i = 0; i < NL; i++) {
     const L = Lc[i];
-    S.lamE[i] = 0.25 + 2 * (1 - sm(lpp - 0.25, lpp + 0.25, L)) + 2 * sm(lmp - 0.2, lmp + 0.2, L);
+    S.lamE[i] = 0.25 + 3 * (1 - sm(lpp - 0.25, lpp + 0.25, L)) + 2 * sm(lmp - 0.2, lmp + 0.2, L);
     S.lamP[i] = 1 / 700 + sm(1.5, 1.2, L) / 25 + sm(2.6, 3.4, L) / 15;
     const g = (L - 1.75) / 0.38, h = (L - 2.7) / 0.25;
     S.srcP[i] = (exp(-g * g) * (1 + 0.3 * cl(S.slow, -1.5, 1.5))) / 700 + 0.05 * big * exp(-h * h);
   }
   diffuse(S.fe, c0, S.lamE, S.srcE, fb, dd);
-  diffuse(S.fp, c0 * 0.05, S.lamP, S.srcP, 0, dd);
+  diffuse(S.fp, cb * 0.05, S.lamP, S.srcP, 0, dd);
 }
 
 function applyKnobs(S, jump, d) {
   const K = S.k, a = jump ? 1 : 1 - exp(-d / 0.4);
   S.hue += (K[0] - S.hue) * (jump ? 1 : 1 - exp(-d / 0.25));
   S.A += (cl(K[1], 0.4, 3) / 2 - S.A) * a;
-  S.D0 += (pow(10, 1.5 * cl(K[2], -1, 1)) - S.D0) * a;
+  S.D0 += (pow(10, 2 * cl(K[2], -1, 1)) - S.D0) * a;
   S.pp += (1.1 * cl(K[3], -1, 1) - S.pp) * a;
 }
 
@@ -199,12 +204,11 @@ export function update(dt, input, params) {
     S.x = 0.5 + 0.5 * S.A; S.kps = S.ki = S.kp = S.x;
     for (let i = 0; i < NL; i++) { S.fe[i] = 0.02 * sm(1.5, 3.5, Lc[i]); S.fp[i] = exp(-(((Lc[i] - 1.75) / 0.38) ** 2)); }
     // one storm is set to arrive 4 model days before the first frame, and no other until the first frame, so the picture opens in the recovery
-    const n0 = floor((PRE - 4) / 0.01);
+    const n0 = floor((PRE - 3) / 0.01);
     for (let n = 0; n < PRE / 0.01; n++) {
-      if (n === n0) { S.storms.length = 0; S.calm = true; S.storms.push({ age: 0, pk: 3.2 + 1.5 * S.A * (0.6 + 0.8 * Math.random()) }); }
+      if (n === n0) { S.storms.length = 0; S.storms.push({ age: 0, pk: 3.2 + 1.5 * S.A * (0.6 + 0.8 * Math.random()) }); S.nextStorm = 0.8 + 0.4 * Math.random(); }
       modelStep(S, 0.01);
     }
-    S.calm = false;
   } else applyKnobs(S, false, d);
   S.t += d;
   modelStep(S, d / DAY);
@@ -219,14 +223,14 @@ function hsv(h, s, v) {
   _c[2] = i === 3 || i === 4 ? v : i === 2 ? t : i === 5 ? q : p;
 }
 
-const lvE = (f, L) => cl((log10(f + 1e-7) + 2.2) / 2.2, 0, 1) * (1 - sm(6.1, 6.95, L)) * sm(1.9, 2.5, L);
+const lvE = (f, L) => cl((log10(f + 1e-7) + 2.6) / 2.6, 0, 1) * (1 - sm(6.1, 6.95, L)) * sm(2.2, 2.9, L);
 const lvP = (f) => cl((log10(f + 1e-7) + 1.1) / 1.1, 0, 1);
 
 export function draw(display, params) {
   const S = params.s;
   if (!S || !S.k) return;
   const t = S.t, hue = S.hue, buf = S.buf;
-  const { gE, gP, ceR, ceG, ceB, pKind, pL, pWE, pWP, pK, pD0, pD1, pFade, pR, pBase, lE, lP, lR, lG, lB, lS, dl } = S;
+  const { gE, gP, ceR, ceG, ceB, pKind, pL, pWE, pWP, pK, pD0, pD1, pFade, pR, pBase, pG, lE, lP, lR, lG, lB, lS, dl } = S;
   // levels and colours per cell
   for (let i = 0; i < NL; i++) {
     gE[i] = lvE(S.fe[i], Lc[i]); gP[i] = lvP(S.fp[i]);
@@ -236,6 +240,8 @@ export function draw(display, params) {
   gE[NL] = gE[NL - 1]; gP[NL] = gP[NL - 1]; ceR[NL] = ceR[NL - 1]; ceG[NL] = ceG[NL - 1]; ceB[NL] = ceB[NL - 1];
   hsv(0.105 + hue, 0.88, 1);
   const pr = _c[0], pg = _c[1], pb = _c[2];
+  hsv(0.55 + hue, 0.3, 1);
+  const ppR = _c[0], ppG = _c[1], ppB = _c[2];
   const me = S.me;
   for (let sd = 0; sd < 2; sd++) {
     for (let i = 0; i <= NL; i++) {
@@ -274,7 +280,7 @@ export function draw(display, params) {
       if (kind === 1) {
         const L = pL[p], u = (L - dsd - LMIN) / DL - 0.5, i = cl(floor(u), 0, NL - 2), f = cl(u - i, 0, 1), j = f > 0.5 ? i + 1 : i;
         const e = mx(gE[i], gE[i + 1], f), q = mx(gP[i], gP[i + 1], f), we = pWE[p], wp = pWP[p];
-        const ge = pow(e, 1.6) * we * 0.3 * mx(me[sd * (NL + 1) + i], me[sd * (NL + 1) + i + 1], f), gq = pow(q, 2.8) * wp * 0.5;
+        const ge = pow(e, 1.5) * we * 0.3 * mx(me[sd * (NL + 1) + i], me[sd * (NL + 1) + i + 1], f), gq = pow(q, 2.8) * wp * 0.5;
         const at = 1 - cl((ge + gq) * 2.5, 0, 1);
         R = R * at + ceR[j] * ge + pr * gq; G = G * at + ceG[j] * ge + pg * gq; B = B * at + ceB[j] * ge + pb * gq;
         // field lines
@@ -290,6 +296,12 @@ export function draw(display, params) {
             G += w * (0.09 * at + lG[ko + kk] * le * 0.9 + pg * lq * 0.9);
             B += w * (0.24 * at + lB[ko + kk] * le * 0.9 + pb * lq * 0.9);
           }
+        }
+        // the plasmapause, a pale shell where the hiss begins
+        const dp = (L - S.lpp) / pG[p];
+        if (dp < 3 && dp > -3) {
+          const w = exp(-dp * dp / 2) * fd * wp * 0.3;
+          R += w * ppR; G += w * ppG; B += w * ppB;
         }
       } else if (kind === 2) {
         R = 0.006; G = 0.01; B = 0.04;
