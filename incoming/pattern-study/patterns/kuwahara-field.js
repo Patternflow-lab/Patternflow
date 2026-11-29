@@ -12,7 +12,7 @@
 // @knobs Hue=0..1, Brush=0.5..4, Edge=-1..1, Light=-1..1
 //
 // Knob 1: Hue. Turns all four paints round the colour wheel together. At 0 the paints are ochre, rose, ultramarine and teal.
-// Knob 2: Brush. 0.5 to 4, opening at 2. The radius of the filter, from 3.8 LEDs at 0.5 to 9 at 4 (6.0 at the opening). Small, the paint breaks into many small dabs; large, a few big flat shapes.
+// Knob 2: Brush. 0.5 to 4, opening at 2. The radius of the filter, from 3.2 LEDs at 0.5 to 9.6 at 4 (6.0 at the opening). Small, the paint breaks into many small dabs; large, a few big flat shapes.
 // Knob 3: Edge. -1 to 1, opening at 0. How hard the filter chooses. At -1 the sectors are blended almost evenly and the edges are soft and the strokes round; at 1 the quietest sector takes everything, the edges are crisp and the sectors stretch into long strokes along the contours.
 // Knob 4: Light. -1 to 1, opening at 0.06. The scale of the light under the paint. Low, a few huge discs fill the panel; high, many smaller ones crowd it, and the drift speeds up with the count.
 
@@ -53,10 +53,14 @@ function buildPalette(lut, hueTurn) {
   const n = PAINT.length - 1;
   for (let k = 0; k <= n; k++) hsv(PAINT[k][0] + hueTurn * 360, PAINT[k][1], PAINT[k][2], _a, k * 3);
   for (let i = 0; i < PLUT; i++) {
-    const u = cl(i / (PLUT - 1) * (n + 0.66) - 0.33, 0, n - 1e-6), k = floor(u), f = cl((u - k - 0.33) / 0.34, 0, 1), e = f * f * (3 - 2 * f);
+    const u = cl(i / (PLUT - 1) * (n + 0.84) - 0.42, 0, n - 1e-6), k = floor(u), f = cl((u - k - 0.42) / 0.16, 0, 1), e = f * f * (3 - 2 * f);
     for (let c = 0; c < 3; c++) lut[i * 3 + c] = mx(_a[k * 3 + c], _a[k * 3 + 3 + c], e);
   }
 }
+
+// exp(-d) in sixteenths, for the weights of the eight sectors relative to the best of them
+const S_EX = new Float32Array(1025);
+for (let i = 0; i <= 1024; i++) S_EX[i] = exp(-i / 16);
 
 function rnd(a, b) { return a + (b - a) * Math.random(); }
 
@@ -110,12 +114,12 @@ export function setup(params) {
   }
   params.s = {
     T: rnd(30, 90), first: true, k: [0, 2, 0, 0.06], hue: 0, brush: 2, edge: 0, light: 0.06, lutHue: -9,
-    discs, bands, wash: mk(NL, 60, 130, 0.03, 0.08), mid: mk(NM, 9, 20, 0.12, 0.4), grain: mk(NG, 5, 11, 0.35, 1.1),
+    discs, bands, wash: mk(NL, 60, 130, 0.03, 0.08), mid: mk(NM, 8, 20, 0.12, 0.4), grain: mk(NG, 5, 10, 0.35, 1.1),
     lut: new Float32Array(PLUT * 3), gk, tx, ty, tw,
     inp: new Float32Array(PW * PH * 3), inb: new Float32Array(PW * PH * 3), tmq: new Float32Array(PW * PH * 3), fld: new Float32Array(W * H), hl: new Float32Array(W * H),
     gxx: new Float32Array(W * H), gxy: new Float32Array(W * H), gyy: new Float32Array(W * H), tmp: new Float32Array(W * H),
     co: new Float32Array(W * H), si: new Float32Array(W * H), an: new Float32Array(W * H),
-    wlut: new Float32Array(2048),
+    wlut: new Float32Array(2048), sec: new Float64Array(NS * 4), ex: S_EX,
   };
 }
 
@@ -130,7 +134,7 @@ export function update(dt, input, params) {
   S.brush += (cl(S.k[1], 0.5, 4) - S.brush) * a;
   S.edge += (cl(S.k[2], -1, 1) - S.edge) * a;
   S.light += (cl(S.k[3], -1, 1) - S.light) * (jump ? 1 : 1 - exp(-d / 0.5));
-  S.T += d * exp(0.8 * S.light) * 0.8;
+  S.T += d * exp(0.8 * S.light) * 1.1;
 }
 
 // ---- the light under the paint: palette coordinate s over the panel, and a cream highlight
@@ -144,7 +148,7 @@ function lightField(S, t, zoom) {
       const u = (x + 0.5 - cxm) * iz, v = (y + 0.5 - cym) * iz;
       let s = 0.5;
       for (let q = 0; q < NL; q++) { const w = ws[q]; s += 0.28 * sin(w.kx * u + w.ky * v - w.om * t + w.ph); }
-      for (let q = 0; q < NM; q++) { const w = md[q]; s += 0.055 * sin(w.kx * u + w.ky * v - w.om * t + w.ph); }
+      for (let q = 0; q < NM; q++) { const w = md[q]; s += 0.075 * sin(w.kx * u + w.ky * v - w.om * t + w.ph); }
       fld[y * W + x] = s;
       hl[y * W + x] = 0;
     }
@@ -163,7 +167,7 @@ function lightField(S, t, zoom) {
       let f = (R + sf - dd) / (2 * sf);
       if (f <= 0) continue;
       if (f > 1) f = 1; else f = f * f * (3 - 2 * f);
-      if (D.cream) { const g = cl((f - 0.3) / 0.35, 0, 1); hl[y * W + x] += 0.58 * g * g * (3 - 2 * g); } else fld[y * W + x] += D.amp * f;
+      if (D.cream) { const g = cl((f - 0.4) / 0.2, 0, 1); hl[y * W + x] += 0.56 * g * g * (3 - 2 * g); } else fld[y * W + x] += D.amp * f;
     }
   }
   // the bands
@@ -182,7 +186,7 @@ function lightField(S, t, zoom) {
     for (let x = 0; x < W; x++) {
       let g = 0;
       for (let q = 0; q < NG; q++) { const w = gr[q]; g += sin(w.kx * x + w.ky * y - w.om * t + w.ph); }
-      fld[y * W + x] += 0.011 * g;
+      fld[y * W + x] += 0.03 * g;
     }
   }
 }
@@ -282,18 +286,19 @@ export function draw(display, params) {
   structure(S);
 
   // the sharpness table: weight of a sector from the spread of its colours
-  const u = (S.edge + 1) / 2, q = 0.1 + 40 * u * u, v0 = 0.004, wl = S.wlut, WN = wl.length;
-  for (let i = 0; i < WN; i++) { const sg = i / 2560, vr = sg * sg; wl[i] = exp(-0.5 * q * log(1 + vr / v0)); }
-  const rad = 3.8 + (S.brush - 0.5) * (5.2 / 3.5), gain = 0.2 + 1.0 * u;
+  const u = (S.edge + 1) / 2, rad = 3.2 + (S.brush - 0.5) * (6.4 / 3.5), gain = 0.2 + 1.0 * u;
+  // a wide sector sees more of everything, so the same q would leave a wide brush soft: q grows with the radius
+  const rr = max(1, rad / 4.5), q = (1 + 40 * u * u) * rr * rr, v0 = 0.004, wl = S.wlut, WN = wl.length;
+  for (let i = 0; i < WN; i++) { const sg = i / 2560, vr = sg * sg; wl[i] = -0.5 * q * log(1 + vr / v0); }
   const rho = rad < 4.5 ? 1 : rad < 7 ? 2 : 3;
-  const inp = blurred(S, rho), tx = S.tx, ty = S.ty, tw = S.tw, co = S.co, si = S.si, an = S.an;
+  const inp = blurred(S, rho), tx = S.tx, ty = S.ty, tw = S.tw, co = S.co, si = S.si, an = S.an, sec = S.sec, ex = S.ex;
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
       const k = gain * an[i], a = rad * (1 + k), b = rad / (1 + k);
       const m00 = co[i] * a, m10 = si[i] * a, m01 = -si[i] * b, m11 = co[i] * b;
       const bx = x + PAD + 0.5, by = y + PAD + 0.5;
-      let wsum = 0, R = 0, G = 0, B = 0;
+      let emax = -1e30;
       for (let s = 0; s < NS; s++) {
         let sw = 0, sr = 0, sg = 0, sb = 0, sq = 0;
         const base = s * NP;
@@ -308,8 +313,15 @@ export function draw(display, params) {
         if (vr < 0) vr = 0;
         let ti = (sqrt(vr) * 2560) | 0;
         if (ti >= WN) ti = WN - 1;
-        const wt = wl[ti];
-        wsum += wt; R += wt * mr; G += wt * mg; B += wt * mb;
+        const e = wl[ti], o = s * 4;
+        sec[o] = mr; sec[o + 1] = mg; sec[o + 2] = mb; sec[o + 3] = e;
+        if (e > emax) emax = e;
+      }
+      let wsum = 0, R = 0, G = 0, B = 0;
+      for (let s = 0; s < NS; s++) {
+        const o = s * 4, dd = (emax - sec[o + 3]) * 16;
+        const wt = dd >= 1024 ? 0 : ex[dd | 0];
+        wsum += wt; R += wt * sec[o]; G += wt * sec[o + 1]; B += wt * sec[o + 2];
       }
       const iw = 1 / wsum;
       R *= iw; G *= iw; B *= iw;
