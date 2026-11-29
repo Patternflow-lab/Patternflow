@@ -23,7 +23,7 @@
 
 const W = 64, H = 128;
 const QS = W / 64;                 // 1 on the panel; the design was also looked at on rasters 2x and 4x as large
-const { exp, sin, cos, sqrt, abs, max, PI } = Math;
+const { exp, sin, cos, sqrt, abs, min, max, PI } = Math;
 const TAU = 2 * PI;
 const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mx = (a, b, t) => a + (b - a) * t;
@@ -32,8 +32,12 @@ const NSTEP = 40;              // ray steps across the widest chord of the cut
 const LUTN = 256;
 // shading ramps: intensity 0..1 to colour, one per face of the sheet. Each stop is [intensity, r, g, b] as a hue; the colour is
 // scaled so its brightest channel is 0.40 + 0.60 I^0.8
-const RAMP_A = [[0, 0.40, 0.05, 0.18], [0.18, 0.80, 0.12, 0.15], [0.38, 1.0, 0.30, 0.10], [0.58, 1.0, 0.56, 0.12], [0.76, 1.0, 0.78, 0.28], [0.9, 1.0, 0.92, 0.58], [1, 1.0, 0.99, 0.88]];
-const RAMP_B = [[0, 0.02, 0.06, 0.34], [0.18, 0.04, 0.18, 0.58], [0.38, 0.05, 0.40, 0.80], [0.58, 0.07, 0.68, 0.92], [0.76, 0.32, 0.88, 0.96], [0.9, 0.68, 0.98, 1.0], [1, 0.95, 1.0, 1.0]];
+const RAMP_A = [[0, 0.30, 0.02, 0.12], [0.18, 0.70, 0.05, 0.16], [0.38, 0.95, 0.26, 0.10], [0.58, 1.0, 0.60, 0.12], [0.76, 1.0, 0.84, 0.30], [0.9, 1.0, 0.95, 0.62], [1, 1.0, 1.0, 0.90]];
+const RAMP_B = [[0, 0.00, 0.09, 0.24], [0.18, 0.00, 0.27, 0.42], [0.38, 0.02, 0.50, 0.60], [0.58, 0.10, 0.76, 0.74], [0.76, 0.45, 0.92, 0.86], [0.9, 0.78, 0.99, 0.95], [1, 0.95, 1.0, 1.0]];
+const ACC_A = [0.55, 0.08, 0.38], ACC_B = [0.14, 0.22, 0.70];   // the colour a second and third light add on each face
+
+const fold = (x, lo, hi) => { const w = hi - lo; let u = (x - lo) / w; u -= 2 * Math.floor(u / 2); if (u > 1) u = 2 - u; return lo + u * w; };
+const smooth = (a, b, v) => { v = cl((v - a) / (b - a), 0, 1); return v * v * (3 - 2 * v); };
 
 function lut(ramp) {
   const out = new Float32Array(LUTN * 3);
@@ -66,8 +70,8 @@ export function setup(params) {
 function applyKnobs(S, jump, d) {
   const K = S.k;
   const a = jump ? 1 : 1 - exp(-d / 0.35);
-  // Wings 0.5..3.5 -> half angle a from 0.31 to 1.22 rad about the square tower at a = pi/4
-  const th = mx(0.314, 1.222, (cl(K[1], 0.5, 3.5) - 0.5) / 3);
+  // Wings 0.5..3.5 -> half angle a from 0.31 to 1.22 rad, the centre the angle wanders about; the square tower is a = pi/4
+  const th = mx(0.50, 1.05, (cl(K[1], 0.5, 3.5) - 0.5) / 3);
   S.th += (th - S.th) * a;
   S.eye += (cl(K[2], -1, 1) - S.eye) * a;
   S.reach += (cl(K[3], -1, 1) - S.reach) * a;
@@ -83,6 +87,7 @@ export function update(dt, input, params) {
   S.t += d;
 }
 
+
 export function draw(display, params) {
   const S = params.s;
   if (!S || !S.k) return;
@@ -92,12 +97,13 @@ export function draw(display, params) {
   // spin: angular speed 0.2 + 0.09 sin + 0.06 sin, its integral in closed form
   const phi = 0.2 * t - (0.09 / 0.173) * cos(0.173 * t + ph[0]) - (0.06 / 0.0877) * cos(0.0877 * t + ph[1]);
   const z0 = 0.045 * t + 3.2 * sin(0.0611 * t + ph[2]) + 2.4 * sin(0.0413 * t + ph[3]) + 1.2 * sin(0.0937 * t + ph[4]);
-  const th = cl(S.th + 0.22 * sin(0.0951 * t + ph[5]) + 0.12 * sin(0.0617 * t + ph[0] * 2), 0.22, 1.35);
-  const eye = mx(-0.12, 1.0, (S.eye + 1) / 2) + 0.16 * sin(0.0523 * t + ph[1] * 2) + 0.10 * sin(0.0337 * t + ph[2] * 2);
-  const R = max(1.2, mx(1.4, 3.0, (S.reach + 1) / 2) + 0.3 * sin(0.0419 * t + ph[3] * 2) + 0.2 * sin(0.0271 * t + ph[4] * 2));
+  // the shape itself wanders: the half angle of the wings over most of its range in two to four minutes, folded back at the ends
+  const th = fold(S.th + 0.24 * sin(0.0617 * t + ph[5]) + 0.17 * sin(0.0431 * t + ph[0] * 2) + 0.11 * sin(0.0293 * t + ph[1] * 2), 0.28, 1.26);
+  const eye = fold(mx(0.28, 0.72, (S.eye + 1) / 2) + 0.26 * sin(0.0541 * t + ph[1] * 2) + 0.16 * sin(0.0337 * t + ph[2] * 2), 0.05, 0.95);
+  const R = fold(mx(2.0, 3.1, (S.reach + 1) / 2) + 0.5 * sin(0.0489 * t + ph[3] * 2) + 0.3 * sin(0.0317 * t + ph[4] * 2), 1.4, 3.8);
   const ZS = 40;                                      // half height of the cut, units
-  const SC = QS * 10.5 * (1 + 0.25 * sin(max(0, eye))) * (1 + 0.12 * sin(0.0293 * t + ph[5] * 2));  // LEDs per unit at the axis
-  const DD = 10 + 3 * sin(0.0367 * t + ph[4] * 3);      // eye distance from the axis
+  const SC = QS * 7.4 * (1 + 0.12 * sin(eye)) * (1 + 0.10 * sin(0.0293 * t + ph[5] * 2));  // LEDs per unit at the axis
+  const DD = 15 + 3 * sin(0.0367 * t + ph[4] * 3);      // eye distance from the axis
   const roll = 0.13 * sin(0.0617 * t + ph[0] * 3) + 0.07 * sin(0.0383 * t + ph[1] * 3);
   const pnx = 0.7 * sin(0.0571 * t + ph[2] * 3), pny = 0.9 * sin(0.0331 * t + ph[3] * 3);   // the eye's look-at point wanders off the axis
   const cr = cos(roll), sr_ = sin(roll);
@@ -109,16 +115,14 @@ export function draw(display, params) {
   const Cx = -fx * DD, Cy = -fy * DD, Cz = -fz * DD;          // eye, z measured from the target
   const iR2 = 1 / (R * R), iZ2 = 1 / (ZS * ZS);
 
-  // light, in camera space: x right, y up, z toward the eye; then in the tower frame
-  const laz = -0.55 + 0.9 * sin(0.0837 * t + ph[2]) + 0.45 * sin(0.0511 * t + ph[4]);
-  const lel = 0.7 + 0.25 * sin(0.0613 * t + ph[0]) + 0.1 * sin(0.0397 * t + ph[3]);
-  const k1x = sin(laz) * cos(lel), k1y = sin(lel), k1z = cos(laz) * cos(lel);
-  const Lx = k1x * rx + k1y * ux - k1z * fx, Ly = k1x * ry + k1y * uy - k1z * fy, Lz = k1y * uz - k1z * fz;
-  const k2x = -k1x * 0.8, k2y = -0.45, k2z = 0.4, k2n = 1 / sqrt(k2x * k2x + k2y * k2y + k2z * k2z);
-  const Mx = (k2x * rx + k2y * ux - k2z * fx) * k2n, My = (k2x * ry + k2y * uy - k2z * fy) * k2n, Mz = (k2y * uz - k2z * fz) * k2n;
+  // three lamps in camera space (x right, y up, z toward the eye, units as the tower): a warm one high on the left, a second low on the
+  // right that adds the cool colour of each face, a third overhead; they drift
+  const l1x = -4.5 + 2.5 * sin(0.0837 * t + ph[2]), l1y = 5.5 + 1.5 * sin(0.0613 * t + ph[0]), l1z = 5.5;
+  const l2x = 5 + 1.5 * sin(0.0511 * t + ph[4]), l2y = -4 + 2 * sin(0.0397 * t + ph[3]), l2z = 3;
+  const l3x = 1.5 * sin(0.0709 * t + ph[1]), l3y = 6, l3z = 1.5;
 
   const col = S.col, dep = S.dep, side = S.side, lutA = S.lutA, lutB = S.lutB, bgc = S.bgc;
-  let tr = 0, tg = 0, tb = 0, td = 0;
+  let tr = 0, tg = 0, tb = 0, td = 0, tf = 0;
 
   // one ray through the panel point (qx_, qy_) in LEDs; returns 0 for a miss, 1 or 2 for the face it meets
   const trace = (qx_, qy_) => {
@@ -141,8 +145,8 @@ export function draw(display, params) {
       if ((F > 0) !== (Fp > 0)) {
         // the sheet crosses the ray between steps k-1 and k
         const tt = t0 + (k - 1 + Fp / (Fp - F)) * dstep;
-        const px_ = Cx + dx * tt, py_ = Cy + dy * tt, pz_ = Cz + dz * tt + z0;
-        const e1 = exp(px_ * ic), e2 = exp(py_ * is), ie1 = 1 / e1, ie2 = 1 / e2;
+        const Px = Cx + dx * tt, Py = Cy + dy * tt, Pz = Cz + dz * tt, pz_ = Pz + z0;
+        const e1 = exp(Px * ic), e2 = exp(Py * is), ie1 = 1 / e1, ie2 = 1 / e2;
         let gx = c * 0.5 * (e1 - ie1), gy = -s * 0.5 * (e2 - ie2), gz = sin(pz_);
         // Gaussian curvature, -K, from the Hessian diag(cosh(x/c), -cosh(y/s), cos z)
         const hxx = 0.5 * (e1 + ie1), hyy = -0.5 * (e2 + ie2), hzz = cos(pz_);
@@ -152,25 +156,49 @@ export function draw(display, params) {
         if (Fp < 0) { gx = -gx; gy = -gy; gz = -gz; }
         const gn = 1 / sqrt(g2);
         gx *= gn; gy *= gn; gz *= gn;
-        const nv = -(gx * dx + gy * dy + gz * dz);
-        const nvv = nv < 0 ? 0 : nv;
-        let lam = gx * Lx + gy * Ly + gz * Lz;
-        lam = (lam + 0.35) / 1.35; lam = lam < 0 ? 0 : lam;
-        let fil = gx * Mx + gy * My + gz * Mz; fil = fil < 0 ? 0 : fil;
-        // half vector of the key light and the view
-        let hx = Lx - dx, hy = Ly - dy, hz = Lz - dz;
+        // the normal and the hit in camera space
+        const nr = gx * rx + gy * ry, nu = gx * ux + gy * uy + gz * uz, nv = -(gx * fx + gy * fy + gz * fz);
+        const pcx = Px * rx + Py * ry, pcy = Px * ux + Py * uy + Pz * uz, pcz = -(Px * fx + Py * fy + Pz * fz);
+        // lamp 1: warm, wrapped, falling off with distance, so a flat wall still has a gradient
+        let vx1 = l1x - pcx, vy1 = l1y - pcy, vz1 = l1z - pcz;
+        const d1 = vx1 * vx1 + vy1 * vy1 + vz1 * vz1, i1 = 1 / sqrt(d1);
+        vx1 *= i1; vy1 *= i1; vz1 *= i1;
+        let lam1 = (nr * vx1 + nu * vy1 + nv * vz1 + 0.35) / 1.35; lam1 = lam1 < 0 ? 0 : lam1;
+        lam1 *= 1.8 / (0.5 + d1 / 40);
+        let vx2 = l2x - pcx, vy2 = l2y - pcy, vz2 = l2z - pcz;
+        const d2 = vx2 * vx2 + vy2 * vy2 + vz2 * vz2, i2 = 1 / sqrt(d2);
+        let lam2 = (nr * vx2 + nu * vy2 + nv * vz2) * i2; lam2 = lam2 < 0 ? 0 : lam2;
+        lam2 *= 1.6 / (0.5 + d2 / 40);
+        let vx3 = l3x - pcx, vy3 = l3y - pcy, vz3 = l3z - pcz;
+        const i3 = 1 / sqrt(vx3 * vx3 + vy3 * vy3 + vz3 * vz3);
+        let lam3 = (nr * vx3 + nu * vy3 + nv * vz3) * i3; lam3 = lam3 < 0 ? 0 : lam3;
+        // the glint of lamp 1: half vector between the lamp and the eye
+        const ex_ = -pcx, ey_ = -pcy, ez_ = DD - pcz, ien = 1 / sqrt(ex_ * ex_ + ey_ * ey_ + ez_ * ez_);
+        let hx = vx1 + ex_ * ien, hy = vy1 + ey_ * ien, hz = vz1 + ez_ * ien;
         const hn = 1 / sqrt(hx * hx + hy * hy + hz * hz);
-        let sp_ = (gx * hx + gy * hy + gz * hz) * hn; sp_ = sp_ < 0 ? 0 : sp_;
+        let sp_ = (nr * hx + nu * hy + nv * hz) * hn; sp_ = sp_ < 0 ? 0 : sp_;
         const s2 = sp_ * sp_, s4 = s2 * s2, s8 = s4 * s4, s16 = s8 * s8, s32 = s16 * s16;
-        const rim = (1 - nvv) * (1 - nvv) * (1 - nvv);
-        const near = cl(1 - (tt - (DD - R)) / (2 * R), 0, 1);
-        const rad = sqrt(px_ * px_ + py_ * py_) / R;
-        let I = 0.10 + 0.48 * lam + 0.14 * fil + 0.38 * s32 + 0.16 * s8 + 0.22 * rim + 0.22 * sqrt(kneg);
-        I *= (1 + 0.24 * cos(2 * pz_)) * (0.62 + 0.38 * near) * (1 - 0.40 * rad * rad);
-        I = I > 1 ? 1 : I < 0 ? 0 : I;
-        const li = ((I * (LUTN - 1)) | 0) * 3, L = Fp > 0 ? lutA : lutB;
-        tr = L[li]; tg = L[li + 1]; tb = L[li + 2]; td = tt;
-        return Fp > 0 ? 1 : 2;
+        const nvv = nv < 0 ? 0 : nv, rim = (1 - nvv) * (1 - nvv) * (1 - nvv);
+        const sky = 0.5 + 0.5 * gz;                       // up in the tower's own frame, so the colour turns along every saddle
+        let I = 0.05 + 0.16 * sky + 0.34 * lam1 + 0.12 * lam3 + 0.30 * s32 + 0.12 * s8 + 0.20 * rim + 0.34 * Math.pow(kneg, 0.7);
+        // iso-height bands, one every quarter period of z, about 2.4 LEDs wide, soft
+        const dzdpx = sqrt(max(0, 1 - gz * gz)) * (tt / DD) / (SC * (nvv < 0.25 ? 0.25 : nvv));
+        const bph = pz_ / (PI / 2), bd = abs(bph - Math.round(bph)), hw = 1.2 * dzdpx / (PI / 2);
+        const bamp = 1 - smooth(0.12, 0.22, hw);
+        const band = bamp * (1 - smooth(hw * 0.4, hw * 1.6 + 1e-3, bd));
+        I *= 1 - 0.38 * band;
+        const near = cl(1 - (tt - (DD - R)) / (2.4 * R), 0, 1);
+        I *= 0.55 + 0.45 * near;
+        I = I < 0 ? 0 : (1 - exp(-1.6 * I)) / 0.875;      // a soft shoulder: white only at the glints
+        I = I > 1 ? 1 : I;
+        const li = ((I * (LUTN - 1)) | 0) * 3, A = Fp > 0, L = A ? lutA : lutB, ac_ = A ? ACC_A : ACC_B, acw = 0.55 * lam2 + 0.25 * lam3;
+        tr = L[li] + ac_[0] * acw; tg = L[li + 1] + ac_[1] * acw; tb = L[li + 2] + ac_[2] * acw;
+        tr = tr > 1 ? 1 : tr; tg = tg > 1 ? 1 : tg; tb = tb > 1 ? 1 : tb;
+        td = tt;
+        // the wings fade into the sky toward the cut, so the cut leaves no edge
+        const rad = sqrt(Px * Px + Py * Py) / R;
+        tf = smooth(0.7, 1.05, rad);
+        return A ? 1 : 2;
       }
       Fp = F;
     }
@@ -192,15 +220,15 @@ export function draw(display, params) {
       const o = y * W + x, o3 = o * 3;
       // sky: aubergine above, navy below, three soft pools
       const g1 = S.bx[x * 3] * S.by[byv], g2 = S.bx[x * 3 + 1] * S.by[byv + 1], g3 = S.bx[x * 3 + 2] * S.by[byv + 2];
-      bgc[o3] = 0.045 + 0.025 * (1 - vy) + 0.10 * g1 + 0.03 * g3;
-      bgc[o3 + 1] = 0.036 + 0.014 * vy + 0.06 * g2 + 0.04 * g3;
-      bgc[o3 + 2] = 0.150 + 0.02 * vy + 0.17 * g2 + 0.17 * g1 + 0.12 * g3;
+      const br = 0.060 + 0.030 * (1 - vy) + 0.11 * g1 + 0.03 * g3, bg = 0.030 + 0.012 * vy + 0.035 * g2 + 0.03 * g3, bb = 0.130 + 0.02 * vy + 0.12 * g2 + 0.14 * g1 + 0.10 * g3;
+      bgc[o3] = br; bgc[o3 + 1] = bg; bgc[o3 + 2] = bb;
       const sd = trace(x + 0.5, y + 0.5);
       side[o] = sd;
-      if (sd) { col[o3] = tr; col[o3 + 1] = tg; col[o3 + 2] = tb; dep[o] = td; } else { col[o3] = bgc[o3]; col[o3 + 1] = bgc[o3 + 1]; col[o3 + 2] = bgc[o3 + 2]; dep[o] = -1e9; }
+      if (sd) { col[o3] = tr + (br - tr) * tf; col[o3 + 1] = tg + (bg - tg) * tf; col[o3 + 2] = tb + (bb - tb) * tf; dep[o] = td; } else { col[o3] = br; col[o3 + 1] = bg; col[o3 + 2] = bb; dep[o] = -1e9; }
     }
   }
-  // pass 2: where the picture changes under a pixel, four more rays
+  // pass 2: where the picture changes under a pixel, four more rays, blended by coverage. Where both faces meet in one pixel the seam
+  // is a pale rim, not a mix of bronze and teal.
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const o = y * W + x;
@@ -211,14 +239,18 @@ export function draw(display, params) {
       if (!edge && y > 0) { const q = o - W; if (side[q] !== sd || (sd && abs(dep[q] - dd) > 0.3)) edge = true; }
       if (!edge && y < H - 1) { const q = o + W; if (side[q] !== sd || (sd && abs(dep[q] - dd) > 0.3)) edge = true; }
       if (!edge) continue;
-      const o3 = o * 3;
-      let sr = col[o3], sg = col[o3 + 1], sb = col[o3 + 2];
+      const o3 = o * 3, br = bgc[o3], bg = bgc[o3 + 1], bb = bgc[o3 + 2];
+      let hr = 0, hg = 0, hb = 0, nA = 0, nB = 0, nBg = 0;
+      if (sd === 1) { nA = 1; hr = col[o3]; hg = col[o3 + 1]; hb = col[o3 + 2]; } else if (sd === 2) { nB = 1; hr = col[o3]; hg = col[o3 + 1]; hb = col[o3 + 2]; } else nBg = 1;
       for (let q = 0; q < 4; q++) {
         const ox = q & 1 ? 0.25 : -0.25, oy = q & 2 ? 0.25 : -0.25;
         const r2 = trace(x + 0.5 + ox, y + 0.5 + oy);
-        if (r2) { sr += tr; sg += tg; sb += tb; } else { sr += bgc[o3]; sg += bgc[o3 + 1]; sb += bgc[o3 + 2]; }
+        if (r2) { hr += tr + (br - tr) * tf; hg += tg + (bg - tg) * tf; hb += tb + (bb - tb) * tf; if (r2 === 1) nA++; else nB++; } else nBg++;
       }
-      col[o3] = sr / 5; col[o3 + 1] = sg / 5; col[o3 + 2] = sb / 5;
+      const n = nA + nB;
+      if (n === 0) continue;
+      let sr = hr / n, sg = hg / n, sb = hb / n;
+      col[o3] = (sr * n + br * nBg) / 5; col[o3 + 1] = (sg * n + bg * nBg) / 5; col[o3 + 2] = (sb * n + bb * nBg) / 5;
     }
   }
   // the glow: the lit sheet blurred over 11 LEDs and added back where there is no sheet, windows included
