@@ -1,28 +1,28 @@
 // ===== Patternflow pattern =====
 // Title:   Rimstone Dams
 // Family:  rimstone
-// Idea:    A hot-spring hillside seen from above, where a thin sheet of carbonate water builds curved cream-white travertine dams across the slope, each holding a turquoise pool behind its lip, and the dams creep, merge, breach and start anew without end.
+// Idea:    A hot-spring hillside seen from above, where a thin sheet of carbonate water builds curved cream-white travertine dams across the slope, each holding a pool behind its lip, and the dams creep, merge, breach and start anew without end.
 // Author:  patternflow-lab
 // Date:    2026-11-28
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: rimstone dams (gours) of travertine terraces, which grow where CO2 leaves a thin fast sheet at a lip and settle at a spacing of pool depth over slope (Hammer, Dysthe and Jamtveit, 2007; Goldenfeld, Chan and Veysey, 2006; both from memory, no formulas taken from them), pools by depression filling in sweeps (after Planchon and Darboux, year left out) and a weir law for the head over a lip; pattern round 281
+// Lineage: rimstone dams (gours) of travertine terraces, which grow where CO2 leaves a thin fast sheet at a lip and settle at a spacing of pool depth over slope (Hammer, Dysthe and Jamtveit, 2007; Goldenfeld, Chan and Veysey, 2006; both from memory, no formulas taken), pools by depression filling in sweeps (after Planchon and Darboux, year left out) and a weir law for the head over a lip; pattern round 281
 // Round:   281
 // ===============================
 // @matrix 64x128
 // @knobs Hue=0..1, Slope=0.4..3, Flow=-1..1, Supersaturation=-1..1
 //
-// Knob 1: Hue. Turns the whole mineral and water palette once round: turquoise and teal pools, cream lips, ochre and rust stains at 0, violet pools at 0.25, red at 0.5, lime green at 0.75.
-// Knob 2: Slope. 0.4 to 3, opening at 2. The ground steepens at once and the dams close up: the spacing between lips aims at 14 rows at 0.4, 10.3 at the opening and 8 at 3, and a pool is as long as its depth over the slope, so at 0.4 there are a few long deep pools (74% of the panel is water, 3.1 deep on average, at 8 s) and at 3 many short ones (47%, 1.9 deep). Pools lengthen or shorten in the first second, then dams merge or start anew to match.
-// Knob 3: Flow. -1 to 1, opening at 0. The water supply is 2 to the power of the knob, 0.5 to 2. The sheet over the lowest point of a lip is 0.45 times supply to the 2/3 deep (weir law), 0.28 at -1, 0.45 at 0 and 0.71 at 1: the higher it is the wider and paler the glowing sheet over lips and ledges and the faster its glints run (11 rows a second at -1, 14 at 1). Growth goes as supply to the 1/2, so pools stand deeper (1.9 on average at -1, 2.8 at 1), and a surge of 1.5 to 2.3 times the supply now and then cuts the lowest notch of a lip and lets the pool above drain.
-// Knob 4: Supersaturation. -1 to 1, opening at 0.06. How much calcite each degassing sheet leaves: growth rate is 2 to the power of the knob, and a rim stops growing once the pool behind it is 2.6 times 2 to the half of the knob deep, 1.8 at -1 and 3.7 at 1. At -1 the pools are shallow (1.2 deep, 37% of the panel) and ledges stand wide and cream with ochre; at 1 rims stand tall over deep pools (3.6 deep, 75% of the panel) and the water goes milky, half mixed to pale aqua.
+// Knob 1: Hue. Turns the whole palette once round: pale aqua shore, teal and navy deep water, cream lips, ochre and rust stains at 0; violet pools at 0.25, red at 0.5, lime green at 0.75.
+// Knob 2: Slope. 0.4 to 3, opening at 2. The ground steepens at once and the dams close up: the spacing between lips aims at 14.5 rows at 0.4, 11 at the opening and 9 at 3, and a pool is as long as its depth over the slope, so at 0.4 there are few long deep pools (68% of the panel is water, 2.9 deep on average, at 8 s) and at 3 many short ones (51%, 2.2 deep). Pools change length at once, then dams merge or start anew to match.
+// Knob 3: Flow. -1 to 1, opening at 0. The water supply is 2 to the power of the knob, 0.5 to 2. The sheet over the lowest point of a lip is 0.45 times supply to the 2/3 deep (weir law), 0.28 at -1, 0.45 at 0 and 0.71 at 1: the higher it is the wider and paler the dim sheet over lips and ledges and the faster its glints run. Growth goes as supply to the 1/2, so pools stand deeper (2.0 on average at -1, 2.5 at 0, 2.7 at 1), and a surge of 1.5 to 2.3 times the supply now and then cuts the lowest notch of a lip and lets the pool above drain.
+// Knob 4: Supersaturation. -1 to 1, opening at 0.06. How much calcite each degassing sheet leaves: growth rate is 2 to the power of the knob, and a rim stops growing once the pool behind it is 2.6 times 2 to the half of the knob deep, 1.8 at -1 and 3.7 at 1. At -1 the pools are shallow (1.4 deep, 46% of the panel) with wide cream and ochre ledges; at 1 rims stand tall over deep dark pools (4.2 deep, 79%) and the water goes milky, a third mixed to pale aqua.
 //
 // The model. A grid of 64 by 174 cells (the panel's 128 rows with 36 rows of hillside above and 18 below) holds the height b of the calcite on ground that falls by a slope S per row. The slope is steeper in some stretches than others and the stretches drift down the hillside. Every 0.6 model seconds, 36 model seconds to each second on the panel (the spring is shown in time-lapse):
-// 1. Pools. Every hollow fills to the lowest point of its rim (sweeps that lower a level estimate until nothing changes; the bottom row drains), so a pool is level, spills where its rim is lowest and is as long as its depth over S.
+// 1. Pools. Every hollow fills to the lowest point of its rim (by sweeps; the bottom row drains), so a pool is level, spills at its lowest rim point and is as long as its depth over S.
 // 2. Sheet. Water enters across the top row and runs down row by row. A cell is wet where the sheet surface above it is higher than its ground; over the lowest point of a rim the sheet is the head h0 deep, thinner over the higher parts of the crest, which stand dry. The flux there goes as (thickness / h0) to the 3/2 and spreads sideways as it falls.
-// 3. Supersaturation is carried down with the sheet, loses a little to the sheet and more to a deep pool, and is renewed 2% a row.
-// 4. Growth. Calcite is laid at the degassing rate: full on a wet rim and its face, 8% on dry cells, a fraction 0.3 / (1 + depth / 3) of it on a pool floor, with deep hollows filling in faster. A rim is throttled as the pool just above it nears a depth D* (set by hand, with Supersaturation). Growth is blurred a cell, and the straight-line and long-wave part of it is taken away so the hillside keeps its shape, with a slow relaxation of the long waves, and the water smooths a dam sideways a little.
-// 5. Weather. The supply breathes on two slow clocks (11 and 19 s), pulses 52 and 83 rows long run down the hillside at 5.5 and 3.4 rows a second and swing the head over the lips by up to 45%, and every 25 s on average a surge comes down; while the head is over 1.35 times its usual the lowest notch of a lip is cut, which drains the pool above. Now and then a seed ledge starts where the water is shallow or the sheet thin. Biofilm growth (the stain) takes to dry and splashed calcite and is buried by new white growth.
-// What is drawn and not modelled: the bow of the contours (the model's dams are straight; each row of the picture is read from the model along a slowly shifting parabola), the light from the top left, pool ripples, the running glints on the sheet, two long waves of sun and shade drifting over the whole panel (31 and 43 s) and the colours.
+// 3. Supersaturation is carried down with the sheet, loses a little to it and more to a deep pool, and is renewed 2% a row.
+// 4. Growth. Calcite is laid at the degassing rate: full on a wet rim and its face, 8% on dry cells, 0.3 / (1 + depth / 3) of it on a pool floor, and deep hollows fill faster. A rim is throttled as the pool just above it nears a depth D* (set by hand, with Supersaturation). Growth is blurred a cell and its long-wave part taken away so the hillside keeps its shape, the long waves of the surface relax slowly, and the water smooths a dam sideways a little.
+// 5. Weather. The supply breathes on two slow clocks (11 and 19 s), pulses 52 and 83 rows long run down the hillside at 5.5 and 3.4 rows a second and swing the head over the lips by up to 55%, and every 25 s on average a surge comes down; while the head is over 1.35 times its usual the lowest notch of a lip is cut, which drains the pool above. Now and then a seed ledge starts where the water is shallow or the sheet thin. Biofilm (the stain) takes to dry and splashed calcite and is buried by new growth.
+// Drawn, not modelled: the bow of the contours (the model's dams are straight; the picture reads each row along a slowly shifting parabola), the light from the top left, ripples, glints on the sheet, three long waves of sun and shade over the whole panel (31, 43 and 20 s), and the colours.
 
 const W = 64, H = 128, TOP = 36, BOT = 18, NY = H + TOP + BOT, N = W * NY;
 const { floor, ceil, sqrt, exp, sin, cos, min, max, pow, PI } = Math;
@@ -180,14 +180,14 @@ function plantDams(S, P) {
 }
 
 function params(k) {
-  const q = pow(2, k[2]), sp = 14 - 6 * (k[1] - 0.4) / 2.6;
+  const q = pow(2, k[2]), sp = 14.5 - 5.5 * (k[1] - 0.4) / 2.6;
   return {
-    slope: 4.0 / sp, spacing: sp, dstar: 2.6 * pow(2, 0.5 * k[3]),
+    slope: 4.8 / sp, spacing: sp, dstar: 2.6 * pow(2, 0.5 * k[3]),
     h0: 0.45 * pow(q, 2 / 3), q,
     A: 0.06 * pow(2, k[3]) * pow(q, 0.5), ds: 3,
-    kf: 0.004, kp: 0.003, rs: 0.02, kst: 0.017, kb: 1.1,
+    kf: 0.004, kp: 0.003, rs: 0.02, kst: 0.024, kb: 1.0,
     thE: 1.35, er: 0.02, relax: 0.05, dx: 0.08,
-    surge: 1, breath: 1, bt: 1, seed: 1 / (8 * MS),
+    surge: 1, breath: 1, bt: 1, seed: 1 / (14 * MS),
   };
 }
 
@@ -207,17 +207,17 @@ function hydro(S, tm, P) {
   const fl = 1 + S.sv + P.breath * (0.16 * sin(TAU * t / (11 * MS) + ph[0]) + 0.1 * sin(TAU * t / (19 * MS) + ph[1]));
   const h0 = P.h0 * pow(fl > 0.3 ? fl : 0.3, 2 / 3);
   S.h0 = h0;
-  for (let y = 0; y < NY; y++) { const f2 = fl * (1 + 0.45 * pulse(y, t / MS, ph)); h0y[y] = P.h0 * pow(f2 > 0.3 ? f2 : 0.3, 2 / 3); }
+  for (let y = 0; y < NY; y++) { const f2 = fl * (1 + 0.55 * pulse(y, t / MS, ph)); h0y[y] = P.h0 * pow(f2 > 0.3 ? f2 : 0.3, 2 / 3); }
   const c1 = P.bt ? cos(TAU * t / (41 * MS) + ph[2]) : 1, c2 = P.bt ? sin(TAU * t / (67 * MS) + ph[3]) : 0;
   // the hillside is steeper in some stretches than in others, and the stretches slowly move
   let zacc = 0;
   for (let y = 0; y < NY; y++) {
     zy[y] = -zacc;
-    zacc += 1 + 0.42 * sin(y / 23 + ph[0] + t / (7 * MS)) + 0.26 * sin(y / 9.7 + ph[1] - t / (4.5 * MS));
+    zacc += 1 + 0.42 * sin(y / 23 + ph[0] + t / (5.4 * MS)) + 0.26 * sin(y / 9.7 + ph[1] - t / (3.4 * MS));
   }
   for (let i = 0; i < N; i++) { const y = (i / W) | 0; dev[i] = b[i] + rock[i]; z[i] = sl * zy[y] + dev[i]; bnt[i] = S.bn1[i] * c1 + S.bn2[i] * c2; }
   fill(S);
-  blur(dev, tmp2, tmp, 1);
+  blur(dev, tmp2, tmp, 2);
   for (let i = 0; i < N; i++) hs[i] = sl * zy[(i / W) | 0] + tmp2[i];
   // the sheet runs down the slope row by row: its surface level, flux, thickness and supersaturation
   for (let x = 0; x < W; x++) { fm[x] = 1; sg[x] = 0.7; dup[x] = 0.8 * Dc; sf[x] = z[x] + h0; te[x] = h0; rim[x] = 0; }
@@ -338,7 +338,7 @@ function hydro(S, tm, P) {
     tmp[i] = dd[i] > 0.03 ? 0 : sm(0.04, 0.35, pa);
   }
   blur(tmp, lp, tmp2, 1);
-  blur(st, S.sts, tmp, 2);
+  blur(st, S.sts, tmp, 3);
 }
 
 export function update(dt, input, params0) {
@@ -388,16 +388,19 @@ export function draw(display, params0) {
   const milk = cl(0.5 + 0.5 * S.k[3], 0, 1);
   const tt = S.pt, wph = S.wph;
   const flow = pow(2, S.k[2]);
-  const cream = [0, 0, 0], ochre = [0, 0, 0], rust = [0, 0, 0], shal = [0, 0, 0], mid = [0, 0, 0], deep = [0, 0, 0], milkc = [0, 0, 0], shc = [0, 0, 0];
-  hsv(0.115 + hu, 0.10, 0.97, cream); hsv(0.11 + hu, 0.52, 0.92, ochre); hsv(0.05 + hu, 0.66, 0.66, rust);
-  hsv(0.49 + hu, 0.30, 1.0, shal); hsv(0.50 + hu, 0.72, 0.86, mid); hsv(0.535 + hu, 0.80, 0.60, deep);
-  hsv(0.47 + hu, 0.30, 1.0, milkc); hsv(0.50 + hu, 0.18, 1.0, shc);
+  const cream = [0, 0, 0], ochre = [0, 0, 0], rust = [0, 0, 0], milkc = [0, 0, 0], shc = [0, 0, 0];
+  const wc = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  hsv(0.115 + hu, 0.10, 0.98, cream); hsv(0.105 + hu, 0.62, 0.90, ochre); hsv(0.045 + hu, 0.74, 0.58, rust);
+  // the water, pale at the shore and darker with depth down to near navy
+  hsv(0.49 + hu, 0.30, 0.95, wc[0]); hsv(0.50 + hu, 0.66, 0.78, wc[1]); hsv(0.52 + hu, 0.86, 0.54, wc[2]);
+  hsv(0.56 + hu, 0.92, 0.36, wc[3]); hsv(0.62 + hu, 0.95, 0.2, wc[4]);
+  hsv(0.48 + hu, 0.34, 0.72, milkc); hsv(0.50 + hu, 0.18, 0.85, shc);
   for (let y = 0; y < H; y++) {
     // the contours of the hillside bow downhill; how much differs from dam to dam and drifts slowly
     const cv = 0.0042 * (1 + 0.45 * sin(y / 9.5 + wph[0] + tt / 41) + 0.3 * sin(y / 17 + wph[1] - tt / 67));
     const tl = 0.035 * sin(y / 13 + wph[2] + tt / 53);
     const pu = pulse(y + TOP, tt, S.ph);
-    const l1 = 0.0805 * y - 0.2 * tt + wph[3], l2 = -0.043 * y + 0.145 * tt + wph[4];
+    const l1 = 0.0805 * y - 0.2 * tt + wph[3], l2 = -0.043 * y + 0.145 * tt + wph[4], l3 = 0.031 * y + 0.319 * tt + wph[5];
     for (let x = 0; x < W; x++) {
       const dx = x - 31.5;
       let yy = y + TOP + cv * dx * dx + tl * dx;
@@ -411,44 +414,47 @@ export function draw(display, params0) {
       const gxd = gxs + (2 * cv * dx + tl) * gys;
       let shade = ((0.42 * gxd + 0.57 * gys + 0.7) / sqrt(1 + gxd * gxd + gys * gys)) / 0.7;
       shade = shade < 0.3 ? 0.3 : shade > 1.3 ? 1.3 : shade;
-      const a1 = sm(0.1, 0.7, a) * 0.85, a2 = sm(0.65, 1.0, a) * 0.55;
+      const a1 = sm(0.08, 0.6, a) * 0.92, a2 = sm(0.55, 1.0, a) * 0.7;
       let r = cream[0] + (ochre[0] - cream[0]) * a1, g = cream[1] + (ochre[1] - cream[1]) * a1, bl = cream[2] + (ochre[2] - cream[2]) * a1;
       r += (rust[0] - r) * a2; g += (rust[1] - g) * a2; bl += (rust[2] - bl) * a2;
       const fresh = sm(0.01, 0.05, gr);
-      r += (1 - r) * fresh * 0.35; g += (1 - g) * fresh * 0.35; bl += (0.97 - bl) * fresh * 0.35;
-      const sc = 0.66 + 0.44 * shade, cool = 1 - (shade < 1 ? shade : 1);
-      dry[0] = r * sc * (1 - 0.1 * cool); dry[1] = g * sc * (1 - 0.03 * cool); dry[2] = bl * sc * (1 + 0.1 * cool);
+      r += (1 - r) * fresh * 0.18; g += (1 - g) * fresh * 0.18; bl += (0.97 - bl) * fresh * 0.18;
+      const sc = 0.45 + 0.5 * shade, cool = 1 - (shade < 1 ? shade : 1);
+      dry[0] = r * sc * (1 - 0.3 * cool); dry[1] = g * sc * (1 - 0.12 * cool); dry[2] = bl * sc;
       if (lps > 0.02) { const lq = lps * 0.9; dry[0] += (1.0 - dry[0]) * lq; dry[1] += (0.99 - dry[1]) * lq; dry[2] += (0.92 - dry[2]) * lq; }
-      if (d > 0.03) {
-        const fl = 0.55 + 0.35 * (shade > 1 ? 1 : shade);
-        const k1 = sm(0.0, 1.4, d), k2 = sm(1.0, 5.5, d);
-        let wr = shal[0] + (mid[0] - shal[0]) * k1, wg = shal[1] + (mid[1] - shal[1]) * k1, wb = shal[2] + (mid[2] - shal[2]) * k1;
-        wr += (deep[0] - wr) * k2; wg += (deep[1] - wg) * k2; wb += (deep[2] - wb) * k2;
-        const tr = exp(-d / 0.6);
+      if (d > 0.004) {
+        const fl = 0.55 + 0.3 * (shade > 1 ? 1 : shade);
+        const k1 = sm(0.0, 0.7, d), k2 = sm(0.45, 1.8, d), k3 = sm(1.4, 3.4, d), k4 = sm(3.0, 5.5, d);
+        let wr = wc[0][0], wg = wc[0][1], wb = wc[0][2];
+        wr += (wc[1][0] - wr) * k1; wg += (wc[1][1] - wg) * k1; wb += (wc[1][2] - wb) * k1;
+        wr += (wc[2][0] - wr) * k2; wg += (wc[2][1] - wg) * k2; wb += (wc[2][2] - wb) * k2;
+        wr += (wc[3][0] - wr) * k3; wg += (wc[3][1] - wg) * k3; wb += (wc[3][2] - wb) * k3;
+        wr += (wc[4][0] - wr) * k4; wg += (wc[4][1] - wg) * k4; wb += (wc[4][2] - wb) * k4;
+        const tr = exp(-d / 0.5);
         r = r * fl * tr + wr * (1 - tr); g = g * fl * tr + wg * (1 - tr); bl = bl * fl * tr + wb * (1 - tr);
-        const mk = milk * 0.5 * (1 - exp(-d / 1.0));
+        const mk = milk * 0.3 * (1 - exp(-d / 1.0));
         r += (milkc[0] - r) * mk; g += (milkc[1] - g) * mk; bl += (milkc[2] - bl) * mk;
         const rip = 0.05 * sin(0.55 * x + 0.9 * sin(0.21 * y + tt * 0.37) + tt * 0.6) * sin(0.31 * y - tt * 0.5 + 0.4 * x) + 0.04 * sin(0.23 * x - 0.35 * y + tt * 0.8) * sin(0.17 * x + 0.29 * y - tt * 0.45);
-        const rb = 1 + rip + 0.1 * pu;
+        const rb = 1 + rip + 0.08 * pu;
         r *= rb; g *= rb; bl *= rb;
-        const sh2 = sm(0.0, 0.06, d);
+        const sh2 = sm(0.0, 0.22, d);
         r = dry[0] + (r - dry[0]) * sh2; g = dry[1] + (g - dry[1]) * sh2; bl = dry[2] + (bl - dry[2]) * sh2;
       } else {
         r = dry[0]; g = dry[1]; bl = dry[2];
         if (f > 0.04) {
-          const u = x * 0.37, v = y * 0.24 - tt * (2.4 + 0.5 * flow);
+          const u = x * 0.2, v = y * 0.13 - tt * (1.3 + 0.27 * flow);
           const uu = u - floor(u / SNW) * SNW, vv = v - floor(v / SNH) * SNH;
           const iu = floor(uu), iv = floor(vv), fu = uu - iu, fv = vv - iv;
           const a0 = SHIM[iv * SNW + iu], a1_ = SHIM[iv * SNW + (iu + 1) % SNW], b0 = SHIM[((iv + 1) % SNH) * SNW + iu], b1 = SHIM[((iv + 1) % SNH) * SNW + (iu + 1) % SNW];
           const sv = (a0 + (a1_ - a0) * fu) * (1 - fv) + (b0 + (b1 - b0) * fu) * fv;
-          const gl = sm(0.52, 0.8, sv);
+          const gl = sm(0.45, 0.85, sv);
           const wv = f > 1 ? 1 : f;
-          const al = wv * (0.38 + 0.1 * flow) * (1 + 0.6 * pu);
+          const al = wv * (0.2 + 0.07 * flow) * (1 + 0.6 * pu);
           r += (shc[0] * (0.85 + 0.3 * gl) - r) * al; g += (shc[1] * (0.85 + 0.3 * gl) - g) * al; bl += (shc[2] * (0.88 + 0.3 * gl) - bl) * al;
         }
       }
       // sun and shade drift over the hillside in two long waves, 78 and 146 LED across
-      const lm = 1 + 0.07 * sin(0.0805 * x * 0.7 + l1) + 0.05 * sin(0.043 * x + l2);
+      const lm = 1 + 0.12 * sin(0.0805 * x * 0.7 + l1) + 0.09 * sin(0.043 * x + l2) + 0.08 * sin(-0.057 * x + l3);
       r *= lm; g *= lm; bl *= lm;
       display.setPixel(x, y, r > 1 ? 255 : r < 0 ? 0 : (r * 255) | 0, g > 1 ? 255 : g < 0 ? 0 : (g * 255) | 0, bl > 1 ? 255 : bl < 0 ? 0 : (bl * 255) | 0);
     }
