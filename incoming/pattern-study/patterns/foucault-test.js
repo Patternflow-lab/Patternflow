@@ -27,8 +27,9 @@
 // Added for the picture, not in the model. The surface error W is made of five analytic terms: a turned-down edge (rho to the tenth, stronger on one side), one ring of zonal ridge or trough
 // of Gaussian width that drifts in radius and changes sign, a trefoil of 120 degrees from a three-point mount, an astigmatism, and four travelling waves of 1 to 2.5 cycles across the mirror
 // that stand for a thermal gradient; their amplitudes and angles wander on sines of 26 to 700 s that do not divide each other. The knife angle wanders by up to 2.1 rad either side, so the
-// shading turns round the mirror and the relief swaps sides. The step width is fixed by eye, the bars' dark share wanders between 0.36 and 0.64, and one lamp gradient of up to 14 % lies across both glasses and swings round. The bars fade to grey where the surface would pack them closer than
-// about 5 LED, so they are never a one-LED line. The lamp spill on the mirror cell follows the mirror's mean light. Nothing is stored: the picture is a function of time.
+// shading turns round the mirror and the relief swaps sides. The step width is fixed by eye, the bars' dark share wanders between 0.36 and 0.64, and one lamp gradient of up to 18 % lies
+// across both glasses and swings round. A glass the knife has darkened keeps 12 % of its light, as scattered light does, and a dark bar keeps 9 %. The bars fade to grey where the surface
+// would pack them closer than about 5 LED, so they are never a one-LED line. The lamp spill on the mirror cell follows the mirror's mean light. Nothing is stored: the picture is a function of time.
 
 const W = 64, H = 128, MR = 29.5, CEN = 31.5, GN = 66, GC = GN * GN;
 const { floor, sqrt, exp, sin, cos, atan2, min, max, abs, pow, PI } = Math;
@@ -48,8 +49,8 @@ function hsv(h, s, v, o) {
 const PRE = 28;             // seconds of stage time run before the first frame
 const SIG = 0.13;           // half width of the knife's soft step, in u
 const PER = 0.50;           // grating period, in u
-const FLOOR_K = 0.06;       // light left on a mirror the knife has darkened
-const BAR_DARK = 0.05, BAR_LIT = 0.92;
+const FLOOR_K = 0.12;       // light left on a mirror the knife has darkened
+const BAR_DARK = 0.09, BAR_LIT = 0.88;
 const SPILL = 0.30, BG0 = 0.115, SPILL_R = 9;   // lamp spill on the cell: base and reach
 const HB = 0.085;           // lamp hue at Hue = 0, amber
 // four travelling waves of the thermal gradient: wavenumber (rad per mirror radius), direction, drift (rad/s), amplitude, wander
@@ -150,7 +151,7 @@ function stage(S) {
   M.sR = 1.3 * M.kn + 0.4 * sin(0.0271 * t + 2.6);
   M.ds = 0.5 + 0.09 * sin(0.0529 * t + 0.3) + 0.05 * sin(0.0197 * t + 2.0);
   const beta = 0.9 + 1.4 * sin(0.0313 * t + 0.8) + 0.9 * sin(0.0127 * t + 4.1);
-  M.lx = 0.14 * cos(beta); M.ly = 0.14 * sin(beta);
+  M.lx = 0.18 * cos(beta); M.ly = 0.18 * sin(beta);
   M.ll = 0.90 + 0.06 * sin(0.0173 * t + 2.9);
 }
 
