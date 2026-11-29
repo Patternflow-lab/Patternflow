@@ -23,14 +23,14 @@
 // derivative of psi to 4e-9, and the Laplacian of psi matches v dB/dy to 6e-8. The current falls off like 1 / r^2 outside the poles, so three poles reach each other across the panel and an infinite sheet needs no edge.
 // Heat. Joule heat per area is J^2 over sigma. The sheet carries it down at its own speed, it spreads by conduction (0.25 LED squared a second) and the sheet sheds it (a 3.8 s time constant), so T obeys dT/dt + v dT/dy = D (laplacian T) + J^2 - T / tau on the 64 by 128 grid, with cold metal coming in at the top.
 // It is stepped at 30 Hz, the shift down being a semi-Lagrangian one with linear interpolation, and the first update runs 14 s of it so the panel opens with the wake in place. The wake e-folds in v tau LED, which is why Speed lengthens it. The field is taken every other step, since the poles move a few hundredths of a LED in one.
-// What is drawn for the eye. The sheet's brushed look: a texture that lives in the sheet, a row at a time, each column a slow random walk blurred sideways, scrolled at v. The heat colour runs through a square-law curve and an exposure that follows the hottest point over a few seconds,
+// What is drawn for the eye. The sheet's look: a texture that lives in the sheet, made a row at a time and scrolled at v. Each column of it is a slow random walk blurred sideways, once for the brushing and once, over 7 columns and a longer memory, for the soft bands of a rolled sheet. The heat colour runs through a square-law curve and an exposure that follows the hottest point over a few seconds,
 // so a sheet at three times the speed is longer and hotter and not simply white, and the metal's streaks show through the wake. The streaks of current: a field of soft noise (1.2 LED cells, a share redrawn every step) is carried along J, each pixel looking back along the current to where its light was a step ago, with fresh noise mixed in
 // in proportion to the speed, so a streak keeps about 12 LED however fast it goes. That field is then smoothed along the streamlines, 7 LED each way, so what is drawn lies on a streamline, and cut into strokes at a threshold taken from its own spread where the current is strong, and shown where the current is not weak against its own peak.
-// The current's direction and relative size are exact; the strokes and their brightness are not. The pole glows (cool for the + poles, warm for the - poles, each with a ring at about 1.5 sigma) are B itself, drawn as a soft disc; a magnet face does not glow. A light band slides over the metal, which is a lamp and not physics.
-// The poles wander on an Ornstein-Uhlenbeck walk of 9 s memory (place, size and strength) plus slow sines of periods that do not divide, and the sheet's speed wanders about the knob in the same way, so the picture does not come round again. Real eddy-current brakes have finite sheets, soft iron poles, a B that varies through the sheet's thickness and a currents' field that pushes back on B; none of that is here.
+// The current's direction and relative size are exact; the strokes and their brightness are not. The pole glows (cool for the + poles, warm for the - poles, each with a ring at about 1.5 sigma) are B itself, drawn as a soft disc; a magnet face does not glow. Two soft bands of light lie across the metal at slopes of their own and wander, which is a lamp and not physics.
+// The poles wander on an Ornstein-Uhlenbeck walk of 9 s memory (place, size and strength, the strength between 0.55 and 1.25 of what the Field knob says, as if a magnet were lifted off the sheet and set down again) plus slow sines of periods that do not divide, and the sheet's speed and the two lamp bands wander in the same way, so the picture does not come round again. Real eddy-current brakes have finite sheets, soft iron poles, a B that varies through the sheet's thickness and a currents' field that pushes back on B; none of that is here.
 
 const W = 64, H = 128, NPX = W * H;
-const { floor, exp, sqrt, sin, cos, tanh, min, max, abs, pow, PI } = Math;
+const { floor, exp, sqrt, sin, cos, tanh, min, max, pow, PI } = Math;
 const TAU = 2 * PI;
 const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sm = (a, b, v) => ((v = cl((v - a) / (b - a), 0, 1)), v * v * (3 - 2 * v));
@@ -63,7 +63,7 @@ for (let i = 0; i < NQ; i++) {
 }
 export function setup(params) {
   const S = {
-    mu: 0.25, sd: 0.05, jpk: 4, t: 0, first: true, k: null, acc: 0, vs: 9, tpk: 30,
+    mu: 0.25, sd: 0.05, jpk: 4, t: 0, first: true, k: null, acc: 0, tpk: 30,
     T: new Float32Array(NPX), T2: new Float32Array(NPX),
     Jm: new Float32Array(NPX), Ux: new Float32Array(NPX), Uy: new Float32Array(NPX), GN: new Float32Array(NPX), GS: new Float32Array(NPX),
     L: new Float32Array(NPX), N: new Float32Array(NPX), N2: new Float32Array(NPX), In: new Float32Array(NPX), Jx: new Float32Array(NPX), Jy: new Float32Array(NPX), cell: new Float32Array(CW * CH), n: 0,
@@ -139,7 +139,6 @@ function stepSim(S, dt) {
   const vp = ks, Bs = pow(2, 0.6 * kf), sg0 = 4.4 + 1.1 * kf;
   const vs = 4.6 * ks;
   const spread = mx(0.3, 1.2, (kp + 1) / 2);
-  S.vs = vs;
   const cx = 32 + 3 * sin(S.cw[2] * t + S.cw[0]), cy = 31 + 3 * sin(S.cw[3] * t + S.cw[1]);
   // a wander that has no period: an Ornstein-Uhlenbeck walk of 9 s memory for each pole's place, strength and size
   const od = exp(-dt / 9), on = sqrt(1 - od * od);
