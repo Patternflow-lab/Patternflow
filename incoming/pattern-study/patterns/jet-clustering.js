@@ -148,7 +148,7 @@ function makeCluster(gy, gp) {
             if (dq < 0) dq = -dq;
             if (dq > PI) dq = TAU - dq;
             const d = dy * dy + dq * dq;
-            if (d < nnd[m]) {
+            if (d < nnd[m] && d <= R2) {
               nn[m] = i; nnd[m] = d;
               const km = k[m], kk = (km < k[i] ? km : k[i]) * d / R2;
               key[m] = kk < km ? kk : km;
@@ -262,7 +262,7 @@ function makeCluster(gy, gp) {
       const h0 = ld >= 0 ? jhue[ld] : -1, hg = h0 >= 0 ? sm(0.1, 0.5, hd) : 0, hard = hg > 0.02;
       h = hard ? h0 : SOFT_H + 0.07 * tA;
       const s = hard ? 0.86 + 0.06 * hg : mx(0.55, 0.7, hd), v = hard ? 0.7 + 0.2 * hg : mx(0.31 + 0.17 * tB, 0.62, hd);
-      hsv(h, s, v, _c);
+      hsv(h, s, v * (1 - 0.2 * sm(0.8, 1.6, R)), _c);
       jhw[r] = hg;
       jr[r] = _c[0]; jg[r] = _c[1]; jb[r] = _c[2];
       jsh[r] = hard ? -0.55 : 0.16 + 0.1 * hd;
