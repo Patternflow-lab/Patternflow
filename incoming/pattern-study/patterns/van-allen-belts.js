@@ -9,7 +9,7 @@
 // Round:   288
 // ===============================
 // @matrix 64x128
-// @knobs Hue=0..1, Storms=0.4..4, Diffusion=-1..1, Plasmapause=-1..1
+// @knobs Hue=0..1, Storms=0.4..3, Diffusion=-1..1, Plasmapause=-1..1
 //
 // Knob 1: Hue. Turns the belt palette once round the wheel. At 0 the protons are amber and the electrons run from cyan at the inner edge of the outer belt to violet at its outer edge.
 // Knob 2: Storms. 0.4 to 4, opening at 2. How active the sun is: the Kp level the sky idles at, how often a storm arrives (every 12 days at 0.4, every 5 at the opening, every 2.5 at 4) and how hard it hits. At 0.4 the outer belt is a thin pale shell far out; at 4 storms keep pressing the plasmapause in toward L = 2 and the belt is thick and pushed against the slot.
@@ -40,7 +40,7 @@ const DAY = 20;                       // seconds of the panel per model day
 const PRE = 45;                       // model days run before the first frame
 const LK = [1.4, 2.0, 2.6, 3.2, 3.8, 4.4, 5.0, 5.6, 6.2];   // the field lines that are drawn
 const NK = LK.length;
-const NG = 34, NS = 30;               // glints and star specks
+const NG = 34, NS = 30, NW = 6, NH = 10;               // glints and star specks
 
 const Lc = new Float64Array(NL), L8 = new Float64Array(NL + 1);
 for (let i = 0; i < NL; i++) Lc[i] = LMIN + (i + 0.5) * DL;
@@ -77,9 +77,10 @@ export function setup(params) {
     lamE: new Float64Array(NL), lamP: new Float64Array(NL), srcE: new Float64Array(NL), srcP: new Float64Array(NL),
     gE: new Float32Array(NL + 1), gP: new Float32Array(NL + 1),
     ceR: new Float32Array(NL + 1), ceG: new Float32Array(NL + 1), ceB: new Float32Array(NL + 1),
-    lE: new Float32Array(NK), lP: new Float32Array(NK), lR: new Float32Array(NK), lG: new Float32Array(NK), lB: new Float32Array(NK), lS: new Float32Array(NK),
+    lE: new Float32Array(2 * NK), lP: new Float32Array(2 * NK), lR: new Float32Array(2 * NK), lG: new Float32Array(2 * NK), lB: new Float32Array(2 * NK), lS: new Float32Array(2 * NK),
+    dl: new Float64Array(2), me: new Float32Array(2 * (NL + 1)),
     buf: new Float32Array(N * 3),
-    pKind: new Uint8Array(N), pI: new Int16Array(N), pT: new Float32Array(N), pWE: new Float32Array(N), pWP: new Float32Array(N),
+    pKind: new Uint8Array(N), pL: new Float32Array(N), pWE: new Float32Array(N), pWP: new Float32Array(N),
     pK: new Int8Array(N), pD0: new Float32Array(N), pD1: new Float32Array(N), pFade: new Float32Array(N),
     pR: new Float32Array(N), pBase: new Float32Array(N),
   };
@@ -92,8 +93,7 @@ export function setup(params) {
     const L = (r * r * r) / max(rho * rho, 1e-6), c = rho / r;
     if (L >= LMAX - 0.02) { S.pKind[p] = 0; continue; }
     S.pKind[p] = 1;
-    const u = (L - LMIN) / DL - 0.5, i0 = cl(floor(u), 0, NL - 2);
-    S.pI[p] = i0; S.pT[p] = cl(u - i0, 0, 1);
+    S.pL[p] = L;
     S.pWE[p] = pow(c, 3.4); S.pWP[p] = pow(c, 2.2);
     // the gradient of L per LED, in the plane: dL/drho and dL/dz
     const dLr = (3 - 2 / (c * c)) / c, dLz = (3 * abs(z)) / (r * c * c), g = sqrt(dLr * dLr + dLz * dLz) / RE;
@@ -124,6 +124,22 @@ export function setup(params) {
       ph: TAU * Math.random(), pd: TAU * Math.random(),
       wb: TAU / (0.9 + 0.55 * L) * mx(0.85, 1.15, Math.random()), wd: TAU / (80 / L) * mx(0.8, 1.2, Math.random()),
     });
+  }
+  // ULF waves: the belts' glow slides in and out along L, the top and the bottom moving together or against each other
+  S.ulf = [{ m: 1, w: TAU / 31, ps: TAU * Math.random(), a: 0.5 }, { m: 1, w: TAU / 53, ps: TAU * Math.random(), a: 0.35 }, { m: 2, w: TAU / 77, ps: TAU * Math.random(), a: 0.3 }, { m: 1, w: TAU / 19, ps: TAU * Math.random(), a: 0.15 }];
+  // the ground: long plane waves of faint light drifting over the dark
+  S.hz = [];
+  for (let j = 0; j < NH; j++) {
+    const th = TAU * Math.random(), lam = mx(26, 70, Math.random()), sp = mx(0.7, 1.9, Math.random()) * (Math.random() < 0.5 ? -1 : 1);
+    const kx = (TAU / lam) * cos(th), ky = (TAU / lam) * sin(th), sx = new Float32Array(W), cx = new Float32Array(W);
+    for (let x = 0; x < W; x++) { sx[x] = sin(kx * x); cx[x] = cos(kx * x); }
+    S.hz.push({ ky, om: (TAU / lam) * sp, ph: TAU * Math.random(), sx, cx, sy: new Float32Array(H), cy: new Float32Array(H) });
+  }
+  S.hrow = new Float32Array(H);
+  // drift echoes: swells of brightness that run along L at their own speeds, different on the two sides
+  S.wv = [];
+  for (let j = 0; j < NW; j++) {
+    S.wv.push({ k: mx(2.6, 6.2, Math.random()), w: TAU / mx(8, 26, Math.random()) * (Math.random() < 0.5 ? -1 : 1), a: mx(0.18, 0.3, Math.random()), p0: TAU * Math.random(), p1: TAU * Math.random() });
   }
   params.s = S;
 }
@@ -167,7 +183,7 @@ function modelStep(S, dd) {
 function applyKnobs(S, jump, d) {
   const K = S.k, a = jump ? 1 : 1 - exp(-d / 0.4);
   S.hue += (K[0] - S.hue) * (jump ? 1 : 1 - exp(-d / 0.25));
-  S.A += (cl(K[1], 0.4, 4) / 2 - S.A) * a;
+  S.A += (cl(K[1], 0.4, 3) / 2 - S.A) * a;
   S.D0 += (pow(10, 1.5 * cl(K[2], -1, 1)) - S.D0) * a;
   S.pp += (1.1 * cl(K[3], -1, 1) - S.pp) * a;
 }
@@ -203,60 +219,83 @@ function hsv(h, s, v) {
   _c[2] = i === 3 || i === 4 ? v : i === 2 ? t : i === 5 ? q : p;
 }
 
-const lvE = (f, L) => cl((log10(f + 1e-7) + 2.2) / 2.2, 0, 1) * (1 - sm(6.1, 6.95, L));
+const lvE = (f, L) => cl((log10(f + 1e-7) + 2.2) / 2.2, 0, 1) * (1 - sm(6.1, 6.95, L)) * sm(1.9, 2.5, L);
 const lvP = (f) => cl((log10(f + 1e-7) + 1.1) / 1.1, 0, 1);
 
 export function draw(display, params) {
   const S = params.s;
   if (!S || !S.k) return;
   const t = S.t, hue = S.hue, buf = S.buf;
-  const { gE, gP, ceR, ceG, ceB, pKind, pI, pT, pWE, pWP, pK, pD0, pD1, pFade, pR, pBase } = S;
+  const { gE, gP, ceR, ceG, ceB, pKind, pL, pWE, pWP, pK, pD0, pD1, pFade, pR, pBase, lE, lP, lR, lG, lB, lS, dl } = S;
   // levels and colours per cell
   for (let i = 0; i < NL; i++) {
     gE[i] = lvE(S.fe[i], Lc[i]); gP[i] = lvP(S.fp[i]);
-    const L = Lc[i], lv = gE[i];
-    hsv(0.5 + 0.25 * sm(3.2, 6.4, L) + hue, 0.95 - 0.22 * lv * lv, 1);
+    hsv(0.5 + 0.25 * sm(3.2, 6.4, Lc[i]) + hue, 0.95 - 0.22 * gE[i] * gE[i], 1);
     ceR[i] = _c[0]; ceG[i] = _c[1]; ceB[i] = _c[2];
   }
   gE[NL] = gE[NL - 1]; gP[NL] = gP[NL - 1]; ceR[NL] = ceR[NL - 1]; ceG[NL] = ceG[NL - 1]; ceB[NL] = ceB[NL - 1];
   hsv(0.105 + hue, 0.88, 1);
   const pr = _c[0], pg = _c[1], pb = _c[2];
-  for (let k = 0; k < NK; k++) {
-    const u = (LK[k] - LMIN) / DL - 0.5, i0 = cl(floor(u), 0, NL - 2), f = cl(u - i0, 0, 1);
-    S.lE[k] = pow(mx(gE[i0], gE[i0 + 1], f), 1.4); S.lP[k] = pow(mx(gP[i0], gP[i0 + 1], f), 2.2);
-    const j = f > 0.5 ? i0 + 1 : i0;
-    S.lR[k] = ceR[j]; S.lG[k] = ceG[j]; S.lB[k] = ceB[j];
-    S.lS[k] = 0.8 + 0.45 * max(S.lE[k], S.lP[k]);
-  }
-  const breath = 0.05 * sin(t * 0.21) + 0.04 * sin(t * 0.137 + 1.3);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const p = y * W + x, o = p * 3, kind = pKind[p];
-    const gnd = pBase[p] * (1 + breath);
-    let R = 0.028 * gnd, G = 0.034 * gnd, B = 0.12 * gnd;
-    if (kind === 1) {
-      const i = pI[p], u = pT[p], j = u > 0.5 ? i + 1 : i;
-      const e = mx(gE[i], gE[i + 1], u), q = mx(gP[i], gP[i + 1], u), we = pWE[p], wp = pWP[p];
-      const ge = pow(e, 2.2) * we * 0.3, gq = pow(q, 2.8) * wp * 0.5;
-      const at = 1 - cl((ge + gq) * 2.5, 0, 1);
-      R = R * at + ceR[j] * ge + pr * gq; G = G * at + ceG[j] * ge + pg * gq; B = B * at + ceB[j] * ge + pb * gq;
-      // field lines
-      const k = pK[p], fd = pFade[p];
-      if (fd > 0) {
-        for (let s = 0; s < 2; s++) {
-          const kk = k + s, d = s ? pD1[p] : pD0[p];
-          if (kk < 0 || kk >= NK) continue;
-          const sg = S.lS[kk];
-          if (d > 3.2 * sg) continue;
-          const w = exp((-d * d) / (2 * sg * sg)) * fd, le = S.lE[kk] * we, lq = S.lP[kk] * wp;
-          R += w * (0.07 * at + S.lR[kk] * le * 0.9 + pr * lq * 0.9);
-          G += w * (0.09 * at + S.lG[kk] * le * 0.9 + pg * lq * 0.9);
-          B += w * (0.24 * at + S.lB[kk] * le * 0.9 + pb * lq * 0.9);
-        }
-      }
-    } else if (kind === 2) {
-      R = 0.006; G = 0.01; B = 0.04;
+  const me = S.me;
+  for (let sd = 0; sd < 2; sd++) {
+    for (let i = 0; i <= NL; i++) {
+      const L = Lc[i < NL ? i : NL - 1];
+      let v = 1;
+      for (let j = 0; j < NW; j++) { const w = S.wv[j]; v += w.a * cos(w.k * L - w.w * t + (sd ? w.p1 : w.p0)); }
+      me[sd * (NL + 1) + i] = cl(v, 0.3, 1.8);
     }
-    buf[o] = R; buf[o + 1] = G; buf[o + 2] = B;
+  }
+  // the radial slide of each half, in L: the waves are stronger while the sun is stormy
+  const amp = 0.3 + 0.3 * sm(0, 5, S.ki);
+  for (let sd = 0; sd < 2; sd++) {
+    let d = 0;
+    for (const u of S.ulf) d += u.a * cos(u.w * t + u.ps + (sd ? u.m * PI : 0));
+    dl[sd] = amp * d;
+    for (let k = 0; k < NK; k++) {
+      const u = (LK[k] - dl[sd] - LMIN) / DL - 0.5, i0 = cl(floor(u), 0, NL - 2), f = cl(u - i0, 0, 1), q = sd * NK + k;
+      lE[q] = pow(mx(gE[i0], gE[i0 + 1], f), 1.0) * mx(me[sd * (NL + 1) + i0], me[sd * (NL + 1) + i0 + 1], f); lP[q] = pow(mx(gP[i0], gP[i0 + 1], f), 2.2);
+      const j = f > 0.5 ? i0 + 1 : i0;
+      lR[q] = ceR[j]; lG[q] = ceG[j]; lB[q] = ceB[j];
+      lS[q] = 0.8 + 0.45 * max(lE[q], lP[q]);
+    }
+  }
+  for (const h of S.hz) {
+    for (let y = 0; y < H; y++) { const a = h.ky * y - h.om * t + h.ph; h.sy[y] = sin(a); h.cy[y] = cos(a); }
+  }
+  for (let y = 0; y < H; y++) {
+    const sd = y < CY ? 0 : 1, dsd = dl[sd], ko = sd * NK;
+    for (let x = 0; x < W; x++) {
+      const p = y * W + x, o = p * 3, kind = pKind[p];
+      let hz = 0;
+      for (let j = 0; j < NH; j++) { const h = S.hz[j]; hz += h.sx[x] * h.cy[y] + h.cx[x] * h.sy[y]; }
+      hz = cl(0.5 + hz * 0.2, 0, 1);
+      const gnd = pBase[p] * (0.78 + 0.85 * hz);
+      let R = 0.026 * gnd, G = 0.032 * gnd, B = 0.11 * gnd + 0.05 * hz * hz;
+      if (kind === 1) {
+        const L = pL[p], u = (L - dsd - LMIN) / DL - 0.5, i = cl(floor(u), 0, NL - 2), f = cl(u - i, 0, 1), j = f > 0.5 ? i + 1 : i;
+        const e = mx(gE[i], gE[i + 1], f), q = mx(gP[i], gP[i + 1], f), we = pWE[p], wp = pWP[p];
+        const ge = pow(e, 1.6) * we * 0.3 * mx(me[sd * (NL + 1) + i], me[sd * (NL + 1) + i + 1], f), gq = pow(q, 2.8) * wp * 0.5;
+        const at = 1 - cl((ge + gq) * 2.5, 0, 1);
+        R = R * at + ceR[j] * ge + pr * gq; G = G * at + ceG[j] * ge + pg * gq; B = B * at + ceB[j] * ge + pb * gq;
+        // field lines
+        const k = pK[p], fd = pFade[p];
+        if (fd > 0) {
+          for (let s = 0; s < 2; s++) {
+            const kk = k + s, d = s ? pD1[p] : pD0[p];
+            if (kk < 0 || kk >= NK) continue;
+            const sg = lS[ko + kk];
+            if (d > 3.2 * sg) continue;
+            const w = exp((-d * d) / (2 * sg * sg)) * fd, le = lE[ko + kk] * we, lq = lP[ko + kk] * wp;
+            R += w * (0.07 * at + lR[ko + kk] * le * 0.9 + pr * lq * 0.9);
+            G += w * (0.09 * at + lG[ko + kk] * le * 0.9 + pg * lq * 0.9);
+            B += w * (0.24 * at + lB[ko + kk] * le * 0.9 + pb * lq * 0.9);
+          }
+        }
+      } else if (kind === 2) {
+        R = 0.006; G = 0.01; B = 0.04;
+      }
+      buf[o] = R; buf[o + 1] = G; buf[o + 2] = B;
+    }
   }
   // Earth: a dark disc, a thin soft limb, a lit top
   for (let y = 40; y < 88; y++) for (let x = 14; x < 50; x++) {
@@ -275,7 +314,7 @@ export function draw(display, params) {
   }
   // glints bouncing along their shells
   for (const g of S.gl) {
-    const L = g.L, u = (L - LMIN) / DL - 0.5, i0 = cl(floor(u), 0, NL - 2), f = cl(u - i0, 0, 1);
+    const L = g.L, u = (L - dl[g.side > 0 ? 1 : 0] - LMIN) / DL - 0.5, i0 = cl(floor(u), 0, NL - 2), f = cl(u - i0, 0, 1);
     const le = mx(gE[i0], gE[i0 + 1], f), lq = mx(gP[i0], gP[i0 + 1], f), lv = max(le, lq);
     const vis = 0.2 + 0.8 * cos(g.pd + t * g.wd) ** 2, a0 = sm(0.12, 0.6, lv) * vis;
     if (a0 < 0.02) continue;
