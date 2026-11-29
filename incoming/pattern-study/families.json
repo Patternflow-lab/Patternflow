@@ -485,9 +485,6 @@
   "hashring": { "label": "해시 고리", "color": "#9a7bd6" },
   "needleice": { "label": "서릿발", "color": "#8fd6ee" },
   "lateralinhibition": { "label": "측방 억제", "color": "#6cc07a" },
-  "franckhertz": { "label": "프랑크-헤르츠 층", "color": "#7a62b8" },
-  "phasedarray": { "label": "위상 배열 빔", "color": "#b0a02a" },
   "selectivesweep": { "label": "선택 쓸림", "color": "#bd6489" },
-  "spicules": { "label": "스피큘", "color": "#b85252" },
-  "stepflow": { "label": "원자 계단 흐름", "color": "#5fb894" }
+  "spicules": { "label": "스피큘", "color": "#b85252" }
 }
