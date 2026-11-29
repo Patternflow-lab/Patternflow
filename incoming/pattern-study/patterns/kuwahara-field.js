@@ -12,7 +12,7 @@
 // @knobs Hue=0..1, Brush=0.5..4, Edge=-1..1, Light=-1..1
 //
 // Knob 1: Hue. Turns all four paints round the colour wheel together. At 0 the paints are ochre, rose, ultramarine and teal.
-// Knob 2: Brush. 0.5 to 4, opening at 2. The radius of the filter, 3.2 LEDs at 0.5, 6.0 at the opening and 9.6 at 4. Small, the paint breaks into many dabs of 4 to 8 LEDs; large, a few big flat shapes and the small discs of light are painted out.
+// Knob 2: Brush. 0.5 to 4, opening at 2. The radius of the filter, 3.8 LEDs at 0.5, 6.3 at the opening and 9.6 at 4. Small, the paint breaks into many dabs of 4 to 8 LEDs; large, a few big flat shapes and the small discs of light are painted out.
 // Knob 3: Edge. -1 to 1, opening at 0. How hard the filter chooses between its eight sectors, and how far it stretches them along the contours. At -1 the sectors are blended almost evenly (q about 0.3) and the edges go soft and watery; at the opening q is 10 (18 at the opening's radius, see below) and the edges are crisp; at 1 q is 40 (or more, see below), the quietest sector takes everything and the sectors are up to 2.2 times the radius long along a contour and 2.2 times thinner across it.
 // Knob 4: Light. -1 to 1, opening at 0.06. The scale and the pace of the light under the paint. At -1 the discs and bands are 1.7 times larger and the light drifts at half speed, so a few huge shapes fill the panel; at 1 they are 0.58 times the size and drift 2.4 times faster, and many small shapes crowd it.
 //
@@ -286,7 +286,7 @@ export function draw(display, params) {
   if ((S.tick++ & 1) === 0) structure(S);  // the contours move slowly: every second frame is enough
 
   // the sharpness table: weight of a sector from the spread of its colours
-  const u = (S.edge + 1) / 2, rad = 3.2 + (S.brush - 0.5) * (6.4 / 3.5), gain = 0.2 + 1.0 * u;
+  const u = (S.edge + 1) / 2, rad = 3.8 + (S.brush - 0.5) * (5.8 / 3.5), gain = 0.2 + 1.0 * u;
   // a wide sector sees more of everything, so the same q would leave a wide brush soft: q grows with the radius
   const rr = max(1, rad / 4.5), q = (0.3 + 40 * u * u) * rr * rr, v0 = 0.004, wl = S.wlut, WN = wl.length;
   for (let i = 0; i < WN; i++) { const sg = i / 2560, vr = sg * sg; wl[i] = -0.5 * q * log(1 + vr / v0); }
