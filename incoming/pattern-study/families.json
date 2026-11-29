@@ -514,5 +514,5 @@
   "liquidcrystal": { "label": "액정 결함", "color": "#ffa5ff" },
   "imagefilter": { "label": "영상 필터", "color": "#96871e" },
   "jets": { "label": "제트 묶기", "color": "#699600" },
-  "protoplanetary": { "label": "원시행성 원반", "color": "#4b965a" }
+  "radiationbelt": { "label": "복사대", "color": "#4b965a" }
 }
