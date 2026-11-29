@@ -1,0 +1,304 @@
+// ===== Patternflow pattern =====
+// Title:   Van Allen Belts
+// Family:  radiationbelt
+// Idea:    A cut through Earth's dipole field turned so its axis runs across the panel, a small dark Earth at the centre and the field-line shells arching above and below it, where an amber inner belt of protons and a cyan-to-violet outer belt of electrons glow thick at the equator and thin toward the poles, with a dark slot between them, while storms fill the shells, push the outer belt in toward the planet and scour the slot clean again.
+// Author:  patternflow-lab
+// Date:    2026-11-29
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: the radiation belts found by Explorer 1 and 3 (James Van Allen and colleagues, 1958, from memory), radial diffusion of phase-space density with the Kp-dependent D_LL (Brautigam and Albert, 2000, from memory), the plasmapause at L = 5.6 - 0.46 Kp (Carpenter and Anderson, 1992, from memory), hiss loss that carves the slot (Lyons, Thorne and Kennel, 1972, from memory), original drawing, pattern round 288
+// Round:   288
+// ===============================
+// @matrix 64x128
+// @knobs Hue=0..1, Storms=0.4..4, Diffusion=-1..1, Plasmapause=-1..1
+//
+// Knob 1: Hue. Turns the belt palette once round the wheel. At 0 the protons are amber and the electrons run from cyan at the inner edge of the outer belt to violet at its outer edge.
+// Knob 2: Storms. 0.4 to 4, opening at 2. How active the sun is: the Kp level the sky idles at, how often a storm arrives (every 12 days at 0.4, every 5 at the opening, every 2.5 at 4) and how hard it hits. At 0.4 the outer belt is a thin pale shell far out; at 4 storms keep pressing the plasmapause in toward L = 2 and the belt is thick and pushed against the slot.
+// Knob 3: Diffusion. -1 to 1, opening at 0. Multiplies D0, the strength of the radial diffusion, from 0.18 to 5.6. Low and the electrons that the storms inject stay out near the boundary; high and they sweep inward through L = 4, 3 and into the slot within a day.
+// Knob 4: Hiss. -1 to 1, opening at 0.06. How hard the plasmaspheric hiss drains electrons inside the plasmapause, a lifetime of 4 days at -1 and a quarter of a day at 1. Low and electrons the storms push in stay and the slot fills in; high and the slot is scoured to black the moment the plasmapause turns back.
+//
+// The model. f(L, t) is the phase-space density of the trapped particles on the drift shell L, and it obeys radial diffusion with loss and a source,
+//   df/dt = L^2 d/dL( D_LL L^-2 df/dL ) - f / tau(L, t) + S,
+// with D_LL = D0 x 10^(0.506 Kp - 9.325) x L^10 per day, the electrostatic and magnetic form of Brautigam and Albert. D_LL grows as L^10 and by a factor of 3.2 with every unit of Kp, so a quiet day moves electrons from L = 6 to L = 5 in months and a Kp 6 day does it in an hour: diffusion is all or nothing, and the belts are shaped by the storms. The equation is solved on 96 cells from L = 1.1 to 7.1, implicitly (backward Euler, a tridiagonal solve), because D_LL L^8 is stiff. f is zero at the atmosphere (L = 1.1) and is set to a boundary value at L = 7.1.
+// Electrons. The boundary value rises with the storm: f_b = 0.02 + 0.12 max(0, Ki - 2.8)^1.6, where Ki is Kp lagged by 0.6 day, so the injection peaks when the storm is already passing. The loss rate is 1/4 day outside the plasmapause, plus a rate K4 x 1 per day inside it from hiss (tau about a day in the textbook), with a plasmapause at L_pp = 5.6 - 0.46 Kp*, where Kp* is the largest recent Kp and leaks back down with a 2 day time constant, so the plasmasphere erodes at once and refills over days. Outside L_mp = 7 - 0.3 Kp the magnetopause is closer than the drift shell and takes electrons in half a day (magnetopause shadowing). The picture follows from those lines: a storm erodes L_pp inward, the diffusion carries the new electrons across the slot, the hiss then scours the slot clean from the inside as L_pp moves back out.
+// Protons. The same equation with D_LL 20 times smaller and a lifetime of two years for L from 1.5 to 2.3, a few weeks where the atmosphere reaches them (L < 1.4) and 15 days beyond L = 3. The source is cosmic-ray albedo neutron decay, a steady Gaussian near L = 1.75 whose strength breathes by a few tens of percent over a few hundred days of model time (the solar cycle, in miniature), and a strong storm adds protons at L = 2.7 that stay a few weeks (the March 1991 slot belt, from memory). So the inner belt is steady and warm and the storm belts come and go outside it.
+// Kp. An Ornstein-Uhlenbeck excursion (time constant 0.7 day, spread 0.55, idling at 0.6 to 1.5) plus storms that arrive as a Poisson process: each rises over 0.3 day to a peak of 3.6 to 8 or more and decays with a time constant of 1.3 days. The random numbers are the pattern's own, so storms never come at a fixed spacing and the picture does not repeat.
+// Clock. One model day is 22 s. The first update runs 45 model days from the knob values before the first frame, so the picture opens with belts already filled by the storms of the weeks before.
+// Geometry. A dipole line is r = L cos^2(lambda) in Earth radii, so a point lambda degrees from the equator of shell L sits at distance L cos^3(lambda) from the axis and L cos^2(lambda) sin(lambda) along it. Every pixel is turned back into (L, lambda) with L = r^3 / rho^2 (rho the distance from the axis), so the shells are exact: the equator is the vertical centre line, Earth radius is 9.4 LEDs, and the L = 6.5 shell reaches 61 LEDs from the centre, 23 LEDs sideways at its widest.
+//
+// Not in the model, drawn for the eye: the belts' brightness is the logarithm of f so that three decades of flux read as one picture; the profile along a line, cos^m(lambda) with m = 3.4 for electrons and 2.2 for protons, which stands for the pitch-angle distribution (a particle mirrors before the pole, so the density thins toward it); the colour of an electron by L; the bright field lines at nine fixed L values, 2 LEDs thick where bright and faded out wherever the shells crowd closer than 3 LEDs; the navy ground and its slow breathing; the star dust of 2x2 specks; Earth's dark disc, limb light and daylit top; the glints, each on its own shell, bouncing between mirror latitudes at a rate that slows with L and showing the longitude drift as a slow swell and fade; the tone curve; the hue turn.
+
+const W = 64, H = 128, N = W * H, CX = 31.5, CY = 63.5;
+const { floor, exp, log, log10, sin, cos, sqrt, min, max, abs, pow, PI } = Math;
+const TAU = 2 * PI;
+const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
+const sm = (a, b, v) => ((v = cl((v - a) / (b - a), 0, 1)), v * v * (3 - 2 * v));
+const mx = (a, b, t) => a + (b - a) * t;
+
+const RE = 9.4;                       // LEDs per Earth radius
+const NL = 96, LMIN = 1.1, LMAX = 7.1, DL = (LMAX - LMIN) / NL;
+const DAY = 20;                       // seconds of the panel per model day
+const PRE = 45;                       // model days run before the first frame
+const LK = [1.4, 2.0, 2.6, 3.2, 3.8, 4.4, 5.0, 5.6, 6.2];   // the field lines that are drawn
+const NK = LK.length;
+const NG = 34, NS = 30;               // glints and star specks
+
+const Lc = new Float64Array(NL), L8 = new Float64Array(NL + 1);
+for (let i = 0; i < NL; i++) Lc[i] = LMIN + (i + 0.5) * DL;
+for (let i = 0; i <= NL; i++) L8[i] = pow(LMIN + i * DL, 8);
+const ta = new Float64Array(NL), tb = new Float64Array(NL), tc = new Float64Array(NL), td = new Float64Array(NL), tp = new Float64Array(NL);
+
+// one backward-Euler step of df/dt = L^2 d/dL(c L^8 df/dL) - lam f + src, f = 0 below, fb above
+function diffuse(f, c0, lam, src, fb, dt) {
+  for (let i = 0; i < NL; i++) {
+    const k = (dt * Lc[i] * Lc[i]) / (DL * DL), qd = c0 * L8[i], qu = c0 * L8[i + 1];
+    ta[i] = -k * qd; tc[i] = -k * qu; tb[i] = 1 + dt * lam[i] + k * (qd + qu);
+    td[i] = f[i] + dt * src[i];
+  }
+  td[NL - 1] -= tc[NL - 1] * fb;
+  tp[0] = tc[0] / tb[0]; td[0] /= tb[0];
+  for (let i = 1; i < NL; i++) {
+    const m = tb[i] - ta[i] * tp[i - 1];
+    tp[i] = tc[i] / m; td[i] = (td[i] - ta[i] * td[i - 1]) / m;
+  }
+  f[NL - 1] = td[NL - 1];
+  for (let i = NL - 2; i >= 0; i--) f[i] = td[i] - tp[i] * f[i + 1];
+}
+
+function gauss() {
+  return sqrt(-2 * log(1 - Math.random() * 0.999999)) * cos(TAU * Math.random());
+}
+
+export function setup(params) {
+  const S = {
+    t: 0, first: true, k: null, acc: 0,
+    hue: 0, A: 1, D0: 1, pp: 0.07,
+    x: 1, kp: 1, ki: 1, kps: 1, storms: [], slow: 0, lpp: 4.7, lmp: 6.4,
+    fe: new Float64Array(NL), fp: new Float64Array(NL),
+    lamE: new Float64Array(NL), lamP: new Float64Array(NL), srcE: new Float64Array(NL), srcP: new Float64Array(NL),
+    gE: new Float32Array(NL + 1), gP: new Float32Array(NL + 1),
+    ceR: new Float32Array(NL + 1), ceG: new Float32Array(NL + 1), ceB: new Float32Array(NL + 1),
+    lE: new Float32Array(NK), lP: new Float32Array(NK), lR: new Float32Array(NK), lG: new Float32Array(NK), lB: new Float32Array(NK), lS: new Float32Array(NK),
+    buf: new Float32Array(N * 3),
+    pKind: new Uint8Array(N), pI: new Int16Array(N), pT: new Float32Array(N), pWE: new Float32Array(N), pWP: new Float32Array(N),
+    pK: new Int8Array(N), pD0: new Float32Array(N), pD1: new Float32Array(N), pFade: new Float32Array(N),
+    pR: new Float32Array(N), pBase: new Float32Array(N),
+  };
+  // every pixel back into dipole coordinates
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const p = y * W + x, z = (x - CX) / RE, rho = abs(y - CY) / RE, r = sqrt(z * z + rho * rho);
+    S.pR[p] = r;
+    S.pBase[p] = 0.85 + 0.3 * exp(-r / 3);
+    if (r < 1) { S.pKind[p] = 2; continue; }
+    const L = (r * r * r) / max(rho * rho, 1e-6), c = rho / r;
+    if (L >= LMAX - 0.02) { S.pKind[p] = 0; continue; }
+    S.pKind[p] = 1;
+    const u = (L - LMIN) / DL - 0.5, i0 = cl(floor(u), 0, NL - 2);
+    S.pI[p] = i0; S.pT[p] = cl(u - i0, 0, 1);
+    S.pWE[p] = pow(c, 3.4); S.pWP[p] = pow(c, 2.2);
+    // the gradient of L per LED, in the plane: dL/drho and dL/dz
+    const dLr = (3 - 2 / (c * c)) / c, dLz = (3 * abs(z)) / (r * c * c), g = sqrt(dLr * dLr + dLz * dLz) / RE;
+    let k = -1;
+    while (k + 1 < NK && LK[k + 1] <= L) k++;
+    S.pK[p] = k;
+    S.pD0[p] = k >= 0 ? (L - LK[k]) / g : 99;
+    S.pD1[p] = k + 1 < NK ? (LK[k + 1] - L) / g : 99;
+    // shells crowd together toward the poles: fade the lines where they are closer than 3 LEDs
+    const sp = 0.6 / g;
+    S.pFade[p] = sm(1.8, 3.4, sp);
+  }
+  // star specks: 2 x 2 LEDs, only where there is no belt
+  S.stars = [];
+  for (let n = 0; n < 400 && S.stars.length < NS; n++) {
+    const sx = 1 + floor(Math.random() * (W - 2)), sy = 1 + floor(Math.random() * (H - 2));
+    if (S.pKind[sy * W + sx] !== 0 || S.pKind[(sy - 1) * W + sx - 1] !== 0) continue;
+    let ok = true;
+    for (const o of S.stars) if (abs(o.x - sx) < 5 && abs(o.y - sy) < 5) ok = false;
+    if (ok) S.stars.push({ x: sx, y: sy, w: 0.05 + 0.1 * Math.random(), ph: TAU * Math.random(), b: 0.5 + 0.5 * Math.random() });
+  }
+  // glints: each rides its own shell
+  S.gl = [];
+  for (let n = 0; n < NG; n++) {
+    const L = mx(1.35, 6.4, (n + Math.random()) / NG), l0 = Math.acos(1 / sqrt(L));
+    S.gl.push({
+      L, lm: l0 * mx(0.35, 0.9, Math.random()), side: Math.random() < 0.5 ? 1 : -1,
+      ph: TAU * Math.random(), pd: TAU * Math.random(),
+      wb: TAU / (0.9 + 0.55 * L) * mx(0.85, 1.15, Math.random()), wd: TAU / (80 / L) * mx(0.8, 1.2, Math.random()),
+    });
+  }
+  params.s = S;
+}
+
+function kpStep(S, dd) {
+  const A = S.A;
+  S.x += (0.5 + 0.5 * A - S.x) * (dd / 0.7) + 0.55 * sqrt((2 * dd) / 0.7) * gauss();
+  if (!S.calm && Math.random() < 0.3 * A * dd) S.storms.push({ age: 0, pk: 3 + 1.2 * -log(1 - Math.random() * 0.999) });
+  let st = 0;
+  for (let j = S.storms.length - 1; j >= 0; j--) {
+    const s = S.storms[j];
+    s.age += dd;
+    if (s.age > 14) { S.storms.splice(j, 1); continue; }
+    st += s.pk * 1.8 * (1 - exp(-s.age / 0.3)) * exp(-s.age / 1.3);
+  }
+  const kp = cl(max(0, S.x) + st + 1.3 * (A - 1), 0, 9);
+  S.kp = kp;
+  S.ki += (kp - S.ki) * min(1, dd / 0.6);
+  S.kps = kp >= S.kps ? kp : S.kps + (kp - S.kps) * min(1, dd / 2);
+  S.slow += -S.slow * (dd / 150) + sqrt((2 * dd) / 150) * gauss();
+}
+
+function modelStep(S, dd) {
+  kpStep(S, dd);
+  const kp = S.kp, c0 = S.D0 * pow(10, 0.506 * kp - 9.325);
+  const lpp = cl(5.6 - 0.46 * S.kps + S.pp, 1.5, 6.2), lmp = cl(7 - 0.3 * kp, 4, 7);
+  S.lpp = lpp; S.lmp = lmp;
+  const fb = 0.02 + 0.12 * pow(max(0, S.ki - 2.8), 1.6);
+  const big = max(0, S.ki - 6.2);
+  for (let i = 0; i < NL; i++) {
+    const L = Lc[i];
+    S.lamE[i] = 0.25 + 2 * (1 - sm(lpp - 0.25, lpp + 0.25, L)) + 2 * sm(lmp - 0.2, lmp + 0.2, L);
+    S.lamP[i] = 1 / 700 + sm(1.5, 1.2, L) / 25 + sm(2.6, 3.4, L) / 15;
+    const g = (L - 1.75) / 0.38, h = (L - 2.7) / 0.25;
+    S.srcP[i] = (exp(-g * g) * (1 + 0.3 * cl(S.slow, -1.5, 1.5))) / 700 + 0.05 * big * exp(-h * h);
+  }
+  diffuse(S.fe, c0, S.lamE, S.srcE, fb, dd);
+  diffuse(S.fp, c0 * 0.05, S.lamP, S.srcP, 0, dd);
+}
+
+function applyKnobs(S, jump, d) {
+  const K = S.k, a = jump ? 1 : 1 - exp(-d / 0.4);
+  S.hue += (K[0] - S.hue) * (jump ? 1 : 1 - exp(-d / 0.25));
+  S.A += (cl(K[1], 0.4, 4) / 2 - S.A) * a;
+  S.D0 += (pow(10, 1.5 * cl(K[2], -1, 1)) - S.D0) * a;
+  S.pp += (1.1 * cl(K[3], -1, 1) - S.pp) * a;
+}
+
+export function update(dt, input, params) {
+  if (!params.s) setup(params);
+  const S = params.s, kv = (input && input.knobValues) || [0, 2, 0, 0.06], d = cl(dt || 0, 0, 0.1);
+  if (!S.k) S.k = [0, 2, 0, 0.06];
+  for (let i = 0; i < 4; i++) if (isFinite(kv[i])) S.k[i] = kv[i];
+  if (S.first) {
+    S.first = false;
+    applyKnobs(S, true, 0);
+    S.x = 0.5 + 0.5 * S.A; S.kps = S.ki = S.kp = S.x;
+    for (let i = 0; i < NL; i++) { S.fe[i] = 0.02 * sm(1.5, 3.5, Lc[i]); S.fp[i] = exp(-(((Lc[i] - 1.75) / 0.38) ** 2)); }
+    // one storm is set to arrive 4 model days before the first frame, and no other until the first frame, so the picture opens in the recovery
+    const n0 = floor((PRE - 4) / 0.01);
+    for (let n = 0; n < PRE / 0.01; n++) {
+      if (n === n0) { S.storms.length = 0; S.calm = true; S.storms.push({ age: 0, pk: 3.2 + 1.5 * S.A * (0.6 + 0.8 * Math.random()) }); }
+      modelStep(S, 0.01);
+    }
+    S.calm = false;
+  } else applyKnobs(S, false, d);
+  S.t += d;
+  modelStep(S, d / DAY);
+}
+
+const _c = [0, 0, 0];
+function hsv(h, s, v) {
+  h = (h - floor(h)) * 6;
+  const i = floor(h) % 6, f = h - floor(h), p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s);
+  _c[0] = i === 0 || i === 5 ? v : i === 1 ? q : i === 4 ? t : p;
+  _c[1] = i === 1 || i === 2 ? v : i === 0 ? t : i === 3 ? q : p;
+  _c[2] = i === 3 || i === 4 ? v : i === 2 ? t : i === 5 ? q : p;
+}
+
+const lvE = (f, L) => cl((log10(f + 1e-7) + 2.2) / 2.2, 0, 1) * (1 - sm(6.1, 6.95, L));
+const lvP = (f) => cl((log10(f + 1e-7) + 1.1) / 1.1, 0, 1);
+
+export function draw(display, params) {
+  const S = params.s;
+  if (!S || !S.k) return;
+  const t = S.t, hue = S.hue, buf = S.buf;
+  const { gE, gP, ceR, ceG, ceB, pKind, pI, pT, pWE, pWP, pK, pD0, pD1, pFade, pR, pBase } = S;
+  // levels and colours per cell
+  for (let i = 0; i < NL; i++) {
+    gE[i] = lvE(S.fe[i], Lc[i]); gP[i] = lvP(S.fp[i]);
+    const L = Lc[i], lv = gE[i];
+    hsv(0.5 + 0.25 * sm(3.2, 6.4, L) + hue, 0.95 - 0.22 * lv * lv, 1);
+    ceR[i] = _c[0]; ceG[i] = _c[1]; ceB[i] = _c[2];
+  }
+  gE[NL] = gE[NL - 1]; gP[NL] = gP[NL - 1]; ceR[NL] = ceR[NL - 1]; ceG[NL] = ceG[NL - 1]; ceB[NL] = ceB[NL - 1];
+  hsv(0.105 + hue, 0.88, 1);
+  const pr = _c[0], pg = _c[1], pb = _c[2];
+  for (let k = 0; k < NK; k++) {
+    const u = (LK[k] - LMIN) / DL - 0.5, i0 = cl(floor(u), 0, NL - 2), f = cl(u - i0, 0, 1);
+    S.lE[k] = pow(mx(gE[i0], gE[i0 + 1], f), 1.4); S.lP[k] = pow(mx(gP[i0], gP[i0 + 1], f), 2.2);
+    const j = f > 0.5 ? i0 + 1 : i0;
+    S.lR[k] = ceR[j]; S.lG[k] = ceG[j]; S.lB[k] = ceB[j];
+    S.lS[k] = 0.8 + 0.45 * max(S.lE[k], S.lP[k]);
+  }
+  const breath = 0.05 * sin(t * 0.21) + 0.04 * sin(t * 0.137 + 1.3);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const p = y * W + x, o = p * 3, kind = pKind[p];
+    const gnd = pBase[p] * (1 + breath);
+    let R = 0.028 * gnd, G = 0.034 * gnd, B = 0.12 * gnd;
+    if (kind === 1) {
+      const i = pI[p], u = pT[p], j = u > 0.5 ? i + 1 : i;
+      const e = mx(gE[i], gE[i + 1], u), q = mx(gP[i], gP[i + 1], u), we = pWE[p], wp = pWP[p];
+      const ge = pow(e, 2.2) * we * 0.3, gq = pow(q, 2.8) * wp * 0.5;
+      const at = 1 - cl((ge + gq) * 2.5, 0, 1);
+      R = R * at + ceR[j] * ge + pr * gq; G = G * at + ceG[j] * ge + pg * gq; B = B * at + ceB[j] * ge + pb * gq;
+      // field lines
+      const k = pK[p], fd = pFade[p];
+      if (fd > 0) {
+        for (let s = 0; s < 2; s++) {
+          const kk = k + s, d = s ? pD1[p] : pD0[p];
+          if (kk < 0 || kk >= NK) continue;
+          const sg = S.lS[kk];
+          if (d > 3.2 * sg) continue;
+          const w = exp((-d * d) / (2 * sg * sg)) * fd, le = S.lE[kk] * we, lq = S.lP[kk] * wp;
+          R += w * (0.07 * at + S.lR[kk] * le * 0.9 + pr * lq * 0.9);
+          G += w * (0.09 * at + S.lG[kk] * le * 0.9 + pg * lq * 0.9);
+          B += w * (0.24 * at + S.lB[kk] * le * 0.9 + pb * lq * 0.9);
+        }
+      }
+    } else if (kind === 2) {
+      R = 0.006; G = 0.01; B = 0.04;
+    }
+    buf[o] = R; buf[o + 1] = G; buf[o + 2] = B;
+  }
+  // Earth: a dark disc, a thin soft limb, a lit top
+  for (let y = 40; y < 88; y++) for (let x = 14; x < 50; x++) {
+    const p = y * W + x, o = p * 3, r = pR[p], dy = (y - CY) / RE;
+    const limb = exp(-(((r - 0.99) / 0.085) ** 2)) * (0.12 + 0.88 * sm(-0.3, 1, -dy));
+    const lit = r < 1 ? 0.07 * sm(-0.2, 0.9, -dy / max(r, 0.2)) * (1 - 0.5 * r * r) : 0;
+    buf[o] += 0.1 * limb + 0.3 * lit; buf[o + 1] += 0.32 * limb + 0.6 * lit; buf[o + 2] += 0.7 * limb + lit;
+  }
+  // star specks
+  for (const s of S.stars) {
+    const v = (0.55 + 0.45 * sin(t * s.w + s.ph)) * s.b * 0.22;
+    for (let dy = -1; dy <= 0; dy++) for (let dx = -1; dx <= 0; dx++) {
+      const o = ((s.y + dy) * W + s.x + dx) * 3;
+      buf[o] += 0.35 * v; buf[o + 1] += 0.5 * v; buf[o + 2] += v;
+    }
+  }
+  // glints bouncing along their shells
+  for (const g of S.gl) {
+    const L = g.L, u = (L - LMIN) / DL - 0.5, i0 = cl(floor(u), 0, NL - 2), f = cl(u - i0, 0, 1);
+    const le = mx(gE[i0], gE[i0 + 1], f), lq = mx(gP[i0], gP[i0 + 1], f), lv = max(le, lq);
+    const vis = 0.2 + 0.8 * cos(g.pd + t * g.wd) ** 2, a0 = sm(0.12, 0.6, lv) * vis;
+    if (a0 < 0.02) continue;
+    const j = f > 0.5 ? i0 + 1 : i0, wr = lq > le ? pr : ceR[j], wg = lq > le ? pg : ceG[j], wb = lq > le ? pb : ceB[j];
+    for (let tr = 0; tr < 4; tr++) {
+      const th = g.ph + t * g.wb - tr * 0.17, lam = g.lm * (0.6 * (2 / PI) * Math.asin(sin(th)) + 0.4 * sin(th)), c = cos(lam), s = sin(lam);
+      const gx = CX + L * c * c * s * RE, gy = CY + g.side * L * c * c * c * RE, a = a0 * (tr === 0 ? 1 : 0.45 / tr);
+      for (let yy = floor(gy - 1.5); yy <= floor(gy + 2.5); yy++) {
+        if (yy < 0 || yy >= H) continue;
+        for (let xx = floor(gx - 1.5); xx <= floor(gx + 2.5); xx++) {
+          if (xx < 0 || xx >= W) continue;
+          const dx = xx - gx, dy = yy - gy, w = exp(-(dx * dx + dy * dy) / 1.1) * a, o = (yy * W + xx) * 3;
+          buf[o] += w * (0.4 + 0.6 * wr); buf[o + 1] += w * (0.4 + 0.6 * wg); buf[o + 2] += w * (0.4 + 0.6 * wb);
+        }
+      }
+    }
+  }
+  // tone map and out
+  for (let p = 0; p < N; p++) {
+    const o = p * 3;
+    let r = buf[o], g = buf[o + 1], b = buf[o + 2];
+    const m = r > g ? (r > b ? r : b) : (g > b ? g : b);
+    if (m > 0.62) { const f = (0.62 + 0.38 * (1 - exp(-(m - 0.62) / 0.38))) / m; r *= f; g *= f; b *= f; }
+    display.setPixel(p % W, (p / W) | 0, cl(r, 0, 1) * 255 | 0, cl(g, 0, 1) * 255 | 0, cl(b, 0, 1) * 255 | 0);
+  }
+}
