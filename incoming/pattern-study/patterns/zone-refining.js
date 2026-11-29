@@ -246,7 +246,7 @@ export function draw(display, params) {
       // the solid: amount of impurity in this row
       const cv = feed ? sample(src, sc - 0.5 + shift, slen) : src[127 - y];
       const a0 = 1 - exp(-cv / CS), hi = 1 - exp(-cv / 8), a = sm(0.03, 0.7, a0);
-      const sr = mx(0.27, R.tint[0] * 0.66, a), sg = mx(0.285, R.tint[1] * 0.66, a), sb = mx(0.31, R.tint[2] * 0.66, a);
+      const sr = mx(0.27, R.tint[0] * 0.74, a), sg = mx(0.285, R.tint[1] * 0.74, a), sb = mx(0.31, R.tint[2] * 0.74, a);
       const bo = 1 + 0.1 * a + 0.35 * hi;
       Sc[o * 3] = mx(sr, 1, 0.6 * hi) * bo; Sc[o * 3 + 1] = mx(sg, 1, 0.6 * hi) * bo; Sc[o * 3 + 2] = mx(sb, 1, 0.6 * hi) * bo;
       Sh[o] = (0.5 + 0.5 * sin(0.047 * y + R.ph + 0.21 * t)) * (0.6 + 0.4 * sin(0.11 * y - 0.13 * t + R.ph2)) * (1 - 0.7 * a);
