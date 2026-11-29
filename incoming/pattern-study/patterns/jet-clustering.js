@@ -70,7 +70,16 @@ function makeCluster(gy, gp) {
   const jr = new Float32Array(NJ), jg = new Float32Array(NJ), jb = new Float32Array(NJ), jsh = new Float32Array(NJ), jhw = new Float32Array(NJ);
   const cores = [];
   let n = 0, na = 0, ncp = 5, nre = 5, csp = 1, cse = 1, R = 1, R2 = 1, pw = 0, tick = 0, ops = 0, stage = 0, cur = 0, evId = 0;
-  const labs = new Int32Array(16), ws = new Float32Array(16);
+  const labs = new Int32Array(16), ws = new Float32Array(16), _s = [0, 0, 0];
+  // the colour of jet l at a point: a soft tile darkens toward its edge like a dome, a hard jet turns toward white at its centre
+  const shade = (l, eta, phi) => {
+    const dy = eta - y[l];
+    let dq = abs(phi - ph[l]);
+    if (dq > PI) dq = TAU - dq;
+    const q = min(sqrt(dy * dy + dq * dq) / R, 1.3), sh = jsh[l];
+    if (sh >= 0) { const f = 1 - sh * q; _s[0] = jr[l] * f; _s[1] = jg[l] * f; _s[2] = jb[l] * f; }
+    else { const w = -sh * (1 - min(q, 1)) * (1 - min(q, 1)); _s[0] = jr[l] + (1 - jr[l]) * w; _s[1] = jg[l] + (1 - jg[l]) * w; _s[2] = jb[l] + (1 - jb[l]) * w; }
+  };
 
   const cellIndex = (yy, pp) => {
     const e = cl(floor((yy - ETA0) / cse), 0, nre - 1);
@@ -250,14 +259,13 @@ function makeCluster(gy, gp) {
         const hh = (floor(ph[r] * 2.5) * 7 + floor((y[r] + 7) * 2.5) * 13) % 17;
         tA = hh / 8.5 - 1; tB = ((hh * 5) % 17) / 17;
       }
-      const h0 = ld >= 0 ? jhue[ld] : -1;
-      h = h0 >= 0 && hd > 0.01 ? h0 : SOFT_H + 0.07 * tA;
-      const hard = h0 >= 0 && hd > 0.01, hg = hard ? sm(0.1, 0.5, hd) : 0;
-      const s = hard ? (hg > 0.02 ? 0.86 + 0.06 * hg : 0.55) : mx(0.55, 0.7, hd), v = hard ? (hg > 0.02 ? 0.64 + 0.24 * hg : 0.34 + 0.11 * tB) : mx(0.31 + 0.17 * tB, 0.62, hd);
+      const h0 = ld >= 0 ? jhue[ld] : -1, hg = h0 >= 0 ? sm(0.1, 0.5, hd) : 0, hard = hg > 0.02;
+      h = hard ? h0 : SOFT_H + 0.07 * tA;
+      const s = hard ? 0.86 + 0.06 * hg : mx(0.55, 0.7, hd), v = hard ? 0.7 + 0.2 * hg : mx(0.31 + 0.17 * tB, 0.62, hd);
       hsv(h, s, v, _c);
       jhw[r] = hg;
       jr[r] = _c[0]; jg[r] = _c[1]; jb[r] = _c[2];
-      jsh[r] = hard && hg > 0.02 ? 0.26 : 0.16 + 0.1 * hd;
+      jsh[r] = hard ? -0.55 : 0.16 + 0.1 * hd;
     },
     // LED rows y0..y1 of the labels, with edges that have sub-LED corners, into out
     label(out, outw, y0, y1) {
@@ -279,17 +287,15 @@ function makeCluster(gy, gp) {
           let A = 0, B = -1;
           for (let s = 1; s < nl; s++) { if (ws[s] > ws[A]) { B = A; A = s; } else if (B < 0 || ws[s] > ws[B]) B = s; }
           const phi = (xx + 0.5) * U, o = (yy * W + xx) * 3;
-          let la = labs[A], dy = eta - y[la], dq = abs(phi - ph[la]);
-          if (dq > PI) dq = TAU - dq;
-          let sh = 1 - jsh[la] * min(sqrt(dy * dy + dq * dq) / R, 1.3);
-          let r = jr[la] * sh, g = jg[la] * sh, bl = jb[la] * sh, hw = jhw[la];
+          let la = labs[A];
+          shade(la, eta, phi);
+          let r = _s[0], g = _s[1], bl = _s[2], hw = jhw[la];
           if (B >= 0) {
             const c = cl((ws[A] / (ws[A] + ws[B]) - 0.45) / 0.1, 0, 1);
             if (c < 1) {
-              la = labs[B]; dy = eta - y[la]; dq = abs(phi - ph[la]);
-              if (dq > PI) dq = TAU - dq;
-              sh = 1 - jsh[la] * min(sqrt(dy * dy + dq * dq) / R, 1.3);
-              r = mx(jr[la] * sh, r, c); g = mx(jg[la] * sh, g, c); bl = mx(jb[la] * sh, bl, c); hw = mx(jhw[la], hw, c);
+              la = labs[B];
+              shade(la, eta, phi);
+              r = mx(_s[0], r, c); g = mx(_s[1], g, c); bl = mx(_s[2], bl, c); hw = mx(jhw[la], hw, c);
             }
           }
           out[o] = r; out[o + 1] = g; out[o + 2] = bl; outw[yy * W + xx] = hw;
