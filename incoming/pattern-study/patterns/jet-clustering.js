@@ -9,10 +9,10 @@
 // Round:   288
 // ===============================
 // @matrix 64x128
-// @knobs Hue=0..1, Radius=1..4, Pileup=0..4, Exponent=0..2
+// @knobs Hue=0..1, Radius=1.25..4, Pileup=0..4, Exponent=0..2
 //
 // Knob 1: Hue. Turns the colours of the jets round the wheel and swings the soft mosaic between teal and blue. At 0 the hard jets of an event are drawn from rose, orange, amber, green, violet and magenta, no two alike.
-// Knob 2: Radius. The jet radius R is 0.4 times this value: 0.4 at 1, 0.8 where it opens at 2, 1.6 at 4, with one LED worth 0.098 in eta and in phi, so a cone of R = 0.8 is 16 LEDs across. Radiation 0.6 from its parent is a jet of its own at R = 0.4 and part of the parent from R = 0.7 up, and at 1.6 neighbouring hard jets merge into one cone.
+// Knob 2: Radius. The jet radius R is 0.4 times this value: 0.5 at 1.25, 0.8 where it opens at 2, 1.6 at 4, with one LED worth 0.098 in eta and in phi, so a cone of R = 0.8 is 16 LEDs across. Radiation 0.6 from its parent is a jet of its own at R = 0.5 and part of the parent from R = 0.7 up, and at 1.6 neighbouring hard jets merge into one cone.
 // Knob 3: Pileup. Extra proton-proton collisions on top of the one that made the hard jets, 0 at the opening and 4 at the end. Each adds about 44 soft particles over the whole plane, 36 in all at 0 and 212 at 4. More towers light, and minijets of 6 to 24 GeV appear as bright blue cones.
 // Knob 4: Exponent. The p in the distance, equal to this value minus 1: -1 at 0 (anti-kt, where it opens at 0.06), 0 at 1 (Cambridge/Aachen), +1 at 2 (kt). Anti-kt makes the hard jets exact discs that soft particles cannot bend. Kt gives them ragged shapes with lobes that move whenever a soft particle is born or dies.
 //
@@ -21,7 +21,7 @@
 // The event. Two hard partons leave back to back (45 to 130 GeV), one to three more are radiated 0.45 to 1.8 away at a third to a half of their parent, and each becomes 5 to 8 particles with exponential momentum fractions inside a cone of 0.1. Every 4.2 to 6.2 s a new event arrives. Its partons rise over 0.7 s, drift about 0.04 a second, live 4 to 7.4 s and fade as the next event grows. Soft particles (pt exponential with mean 1 GeV, 2.5 percent of them minijets) are born and die all the time.
 // A jet's colour comes from its total pt and its hardest particle: under 8 GeV a flat tile of the soft hue, over 42 GeV bright and saturated in the hue of the parton its hardest particle came from.
 //
-// Not in the model: the eta range of 12.6, far past any detector, with soft particles and ghosts covering all of it so that every LED belongs to a jet; the hues and the shading (a soft tile darkens toward its edge, a hard cone turns white toward its core); the hot cores, a glow of 1 to 2 LEDs for each particle above 5 GeV, with the white middle and the flash when a jet is born; the 4 by 4 LED calorimeter towers under it all, a dim hairline at their edges and a tower brightened by the pt in it; the cubic B-spline of the ghost labels that gives the stair steps of the grid sub-LED corners; the colours that chase their targets within 0.07 s, outward from a new jet's core at 40 LEDs a second; the dimming of everything by up to 20 percent as R grows to 1.6; the tone curve.
+// Not in the model: the eta range of 12.6, far past any detector, with soft particles and ghosts covering all of it so that every LED belongs to a jet; the hues and the shading (a soft tile darkens toward its edge, a hard cone turns white toward its core); the hot cores, a glow of 1 to 2 LEDs for each particle above 5 GeV, with the white middle and the flash when a jet is born; the 4 by 4 LED calorimeter towers under it all, a dim hairline at their edges and a tower brightened by the pt in it; the cubic B-spline of the ghost labels that gives the stair steps of the grid sub-LED corners; the colours that chase their targets within 0.07 s, outward from a new jet's core at 40 LEDs a second; the dimming by up to 22 percent as R grows to 1.6; the tone curve.
 
 const W = 64, H = 128, CW = 32, CH = 64, NG = CW * CH;
 const { floor, exp, log, sin, cos, sqrt, min, max, abs, pow, PI } = Math;
@@ -257,11 +257,11 @@ function makeCluster(gy, gp) {
       }
       const h0 = ld >= 0 ? jhue[ld] : -1, hg = h0 >= 0 ? sm(0.1, 0.5, hd) : 0, hard = hg > 0.02;
       h = hard ? h0 : SOFT_H + 0.07 * tA;
-      const s = hard ? 0.86 + 0.06 * hg : mx(0.55, 0.7, hd), v = hard ? 0.7 + 0.2 * hg : mx(0.31 + 0.17 * tB, 0.62, hd);
-      hsv(h, s, v * (1 - 0.2 * sm(0.8, 1.6, R)), _c);
+      const s = hard ? 0.86 + 0.06 * hg : mx(0.55, 0.7, hd), v = hard ? 0.7 + 0.2 * hg : mx(0.31 + 0.2 * tB, 0.62, hd);
+      hsv(h, s, v * (1 - (hard ? 0.22 : 0.2) * sm(0.8, 1.6, R)), _c);
       jhw[r] = hg;
       jr[r] = _c[0]; jg[r] = _c[1]; jb[r] = _c[2];
-      jsh[r] = hard ? -0.55 : 0.16 + 0.1 * hd;
+      jsh[r] = hard ? -0.55 : 0.2 + 0.1 * hd;
     },
     // LED rows y0..y1 of the labels, with edges that have sub-LED corners, into out
     label(out, outw, y0, y1) {
@@ -379,7 +379,7 @@ export function setup(params) {
 
 function applyKnobs(S, jump, d) {
   const K = S.k;
-  const R = 0.4 * cl(K[1], 1, 4), pw = cl(K[3], 0, 2) - 1;
+  const R = 0.4 * cl(K[1], 1.25, 4), pw = cl(K[3], 0, 2) - 1;
   const a = jump ? 1 : 1 - exp(-d / 0.25);
   S.R += (R - S.R) * a;
   S.pw += (pw - S.pw) * a;
