@@ -206,7 +206,7 @@ export function update(dt, input, params) {
     // one storm is set to arrive 4 model days before the first frame, and no other until the first frame, so the picture opens in the recovery
     const n0 = floor((PRE - 2.5) / 0.01);
     for (let n = 0; n < PRE / 0.01; n++) {
-      if (n === n0) { S.storms.length = 0; S.storms.push({ age: 0, pk: 3.2 + 1.5 * S.A * (0.6 + 0.8 * Math.random()) }); S.nextStorm = 0.45 * S.A * (4 + 2 * Math.random()); }
+      if (n === n0) { S.storms.length = 0; S.storms.push({ age: 0, pk: 3.2 + 1.5 * S.A * (0.6 + 0.8 * Math.random()) }); S.nextStorm = 0.45 * S.A * (3 + 0.8 * Math.random()); }
       modelStep(S, 0.01);
     }
   } else applyKnobs(S, false, d);
@@ -274,9 +274,9 @@ export function draw(display, params) {
       const p = y * W + x, o = p * 3, kind = pKind[p];
       let hz = 0;
       for (let j = 0; j < NH; j++) { const h = S.hz[j]; hz += h.sx[x] * h.cy[y] + h.cx[x] * h.sy[y]; }
-      hz = cl(0.5 + hz * 0.2, 0, 1);
-      const gnd = pBase[p] * (0.78 + 0.85 * hz);
-      let R = 0.03 * gnd, G = 0.036 * gnd, B = 0.125 * gnd + 0.05 * hz * hz;
+      hz = 0.5 + 0.5 * Math.tanh(hz * 0.36);
+      const gnd = pBase[p] * (0.88 + 0.85 * hz);
+      let R = 0.03 * gnd, G = 0.036 * gnd, B = 0.135 * gnd + 0.05 * hz * hz;
       if (kind === 1) {
         const L = pL[p], u = (L - dsd - LMIN) / DL - 0.5, i = cl(floor(u), 0, NL - 2), f = cl(u - i, 0, 1), j = f > 0.5 ? i + 1 : i;
         const e = mx(gE[i], gE[i + 1], f), q = mx(gP[i], gP[i + 1], f), we = pWE[p], wp = pWP[p];
