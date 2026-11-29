@@ -67,17 +67,17 @@ export function setup(params) {
     T: new Float32Array(NPX), T2: new Float32Array(NPX),
     Jm: new Float32Array(NPX), Ux: new Float32Array(NPX), Uy: new Float32Array(NPX), GN: new Float32Array(NPX), GS: new Float32Array(NPX),
     L: new Float32Array(NPX), N: new Float32Array(NPX), N2: new Float32Array(NPX), In: new Float32Array(NPX), Jx: new Float32Array(NPX), Jy: new Float32Array(NPX), cell: new Float32Array(CW * CH), n: 0,
-    rows: new Float32Array(NRB * W), rhead: 0, roff: 0, col: new Float32Array(W), tmpr: new Float32Array(W),
+    rows: new Float32Array(NRB * W), rhead: 0, roff: 0, col: new Float32Array(W), col2: new Float32Array(W), tmpr: new Float32Array(W),
     px: new Float32Array(NPOL), py: new Float32Array(NPOL), pa: new Float32Array(NPOL), ps2: new Float32Array(NPOL), psg: new Float32Array(NPOL),
-    ou: new Float32Array(NPOL * 4 + 1), vw: [TAU / rnd(21, 29), rnd(0, TAU), TAU / rnd(33, 47), rnd(0, TAU)], pw: [], cw: [rnd(0, TAU), rnd(0, TAU), TAU / rnd(70, 130), TAU / rnd(50, 90)],
+    ou: new Float32Array(NPOL * 4 + 3), vw: [TAU / rnd(21, 29), rnd(0, TAU), TAU / rnd(33, 47), rnd(0, TAU)], pw: [], cw: [rnd(0, TAU), rnd(0, TAU), TAU / rnd(70, 130), TAU / rnd(50, 90)],
   };
   for (let i = 0; i < NPOL; i++) {
     // sines a coordinate with periods from 19 s to 210 s, drawn at random so none divides another
     S.pw.push({ wx: [TAU / rnd(19, 38), rnd(0, TAU), TAU / rnd(41, 77), rnd(0, TAU)], wy: [TAU / rnd(21, 40), rnd(0, TAU), TAU / rnd(43, 83), rnd(0, TAU)], wb: [TAU / rnd(17, 33), rnd(0, TAU), TAU / rnd(37, 71), rnd(0, TAU)], wz: [TAU / rnd(29, 61), rnd(0, TAU)], wl: [TAU / rnd(110, 210), rnd(0, TAU), TAU / rnd(110, 210), rnd(0, TAU)] });
   }
-  for (let i = 0; i <= NPOL * 4; i++) S.ou[i] = gauss() * 1.73;
+  for (let i = 0; i < NPOL * 4 + 3; i++) S.ou[i] = gauss() * 1.73;
   for (let y = 0; y < NRB; y++) newRow(S, y);
-  for (let x = 0; x < W; x++) S.col[x] = rnd(-1, 1);
+  for (let x = 0; x < W; x++) { S.col[x] = rnd(-1, 1); S.col2[x] = rnd(-1, 1); }
   for (let i = 0; i < CW * CH; i++) S.cell[i] = Math.random();
   for (let i = 0; i < NPX; i++) S.N[i] = 0.2;
   params.s = S;
@@ -87,12 +87,27 @@ function gauss() {
   return Math.random() + Math.random() + Math.random() + Math.random() - 2;
 }
 
-// one row of the brushed texture: each column a random walk with a memory of about 14 rows, then smoothed twice sideways
+// one row of the sheet's texture. Fine: each column a random walk with a memory of about 28 rows, smoothed twice sideways, the brushing.
+// Broad: a walk of about 66 rows smoothed over 7 columns twice, the soft bands of a rolled sheet that are 10 to 15 LED across
 function newRow(S, idx) {
-  const c = S.col, tr = S.tmpr, r = S.rows;
+  const c = S.col, c2 = S.col2, tr = S.tmpr, r = S.rows;
   for (let x = 0; x < W; x++) c[x] = 0.965 * c[x] + 0.32 * gauss();
-  for (let x = 0; x < W; x++) tr[x] = 0.25 * c[(x + W - 1) % W] + 0.5 * c[x] + 0.25 * c[(x + 1) % W];
+  for (let x = 0; x < W; x++) c2[x] = 0.985 * c2[x] + 0.35 * gauss();
+  for (let x = 0; x < W; x++) {
+    const a = c[(x + W - 1) % W], b = c[x], d = c[(x + 1) % W];
+    tr[x] = 0.25 * a + 0.5 * b + 0.25 * d;
+  }
   for (let x = 0; x < W; x++) r[idx * W + x] = 0.25 * tr[(x + W - 1) % W] + 0.5 * tr[x] + 0.25 * tr[(x + 1) % W];
+  for (let x = 0; x < W; x++) {
+    let a = 0;
+    for (let k = -3; k <= 3; k++) a += c2[(x + k + W) % W];
+    tr[x] = a / 7;
+  }
+  for (let x = 0; x < W; x++) {
+    let a = 0;
+    for (let k = -3; k <= 3; k++) a += tr[(x + k + W) % W];
+    r[idx * W + x] += a / 7 * 1.3;
+  }
 }
 
 // ---- the field. Sets the globals: the current (J = dpsi/dy, -dpsi/dx), and the glow of each polarity
@@ -120,7 +135,7 @@ function stepSim(S, dt) {
   S.t += dt;
   const t = S.t, K = S.k;
   // the sheet's speed is not held: it wanders about the knob by a fifth either way, which is what a person pulling the sheet does
-  const kf = K[2], kp = K[3], ks = K[1] * (1 + 0.12 * sin(S.vw[0] * t + S.vw[1]) + 0.08 * sin(S.vw[2] * t + S.vw[3]) + 0.06 * S.ou[NPOL * 4]);
+  const kf = K[2], kp = K[3], ks = K[1] * (1 + 0.12 * sin(S.vw[0] * t + S.vw[1]) + 0.08 * sin(S.vw[2] * t + S.vw[3]) + 0.1 * S.ou[NPOL * 4]);
   const vp = ks, Bs = pow(2, 0.6 * kf), sg0 = 4.4 + 1.1 * kf;
   const vs = 4.6 * ks;
   const spread = mx(0.3, 1.2, (kp + 1) / 2);
@@ -128,14 +143,14 @@ function stepSim(S, dt) {
   const cx = 32 + 3 * sin(S.cw[2] * t + S.cw[0]), cy = 31 + 3 * sin(S.cw[3] * t + S.cw[1]);
   // a wander that has no period: an Ornstein-Uhlenbeck walk of 9 s memory for each pole's place, strength and size
   const od = exp(-dt / 9), on = sqrt(1 - od * od);
-  for (let q = 0; q <= NPOL * 4; q++) S.ou[q] = S.ou[q] * od + on * gauss() * 1.73;
+  for (let q = 0; q < NPOL * 4 + 3; q++) S.ou[q] = S.ou[q] * od + on * gauss() * 1.73;
   for (let i = 0; i < NPOL; i++) {
     const w = S.pw[i], o = i * 4;
     const x = cx + spread * OFFX[i] + 6.5 * S.ou[o] + 2.5 * sin(w.wx[2] * t + w.wx[3]) + 4 * sin(w.wl[0] * t + w.wl[1]);
     const y = cy + spread * OFFY[i] + 6 * S.ou[o + 1] + 2 * sin(w.wy[2] * t + w.wy[3]) + 3 * sin(w.wl[2] * t + w.wl[3]);
     S.px[i] = 32 + 27 * tanh((x - 32) / 27);
     S.py[i] = 33 + 22 * tanh((y - 33) / 22);
-    const sg = sg0 * SIGK[i] * (1 + 0.1 * sin(w.wz[0] * t + w.wz[1]) + 0.1 * S.ou[o + 2]), B = Bs * (1 + 0.14 * sin(w.wb[0] * t + w.wb[1]) + 0.1 * sin(w.wb[2] * t + w.wb[3]) + 0.12 * S.ou[o + 3]);
+    const sg = sg0 * SIGK[i] * (1 + 0.1 * sin(w.wz[0] * t + w.wz[1]) + 0.1 * S.ou[o + 2]), B = Bs * (0.55 + 0.7 * sm(-1.3, 1.3, S.ou[o + 3])) * (1 + 0.14 * sin(w.wb[0] * t + w.wb[1]) + 0.1 * sin(w.wb[2] * t + w.wb[3]));
     S.psg[i] = B;
     S.ps2[i] = 2 * sg * sg;
     S.pa[i] = SGN[i] * JC * vp * B * sg * sg;   // psi = v B sigma^2 dy (1 - e) / r^2, in display units
@@ -273,15 +288,15 @@ export function draw(display, params) {
   const m00 = c + kk, m01 = kk - hh, m02 = kk + hh, m10 = kk + hh, m12 = kk - hh, m20 = kk - hh, m21 = kk + hh;
   // the exposure of the heat follows the hottest point, so a sheet at three times the speed is hotter and longer and not just white
   const T0 = T0B * pow(max(S.tpk, 0.3) / 20, 0.9);
-  const f = S.roff, bandx = 20 * sin(0.047 * S.t + S.cw[0]) + 9 * sin(0.0173 * S.t + S.cw[1]);
+  const f = S.roff, bandx = 17 * S.ou[NPOL * 4 + 1] + 9 * sin(0.0173 * S.t + S.cw[1]), bandy = 20 * S.ou[NPOL * 4 + 2] + 8 * sin(0.0291 * S.t + S.cw[0]);
   for (let y = 0; y < H; y++) {
     const ra = ((S.rhead + y + 1) % NRB) * W, rb = ((S.rhead + y) % NRB) * W;
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
       // the brushed metal, in the sheet's own frame
       const tex = (1 - f) * rows[ra + x] + f * rows[rb + x];
-      const lum = cl(0.9 + 0.42 * tex, 0.4, 1.4);
-      const lq = (x - 32 + 0.3 * (y - 64) - bandx) / 15, sheen = 1 + 0.35 * exp(-lq * lq);
+      const lum = cl(0.92 + 0.4 * tex, 0.55, 1.4);
+      const lq = (x - 32 + 0.3 * (y - 64) - bandx) / 14, lr = (x - 32 - 0.35 * (y - 64) - bandy) / 12, sheen = 1 + 0.3 * exp(-lq * lq) + 0.22 * exp(-lr * lr);
       let r = 0.13 * lum * sheen, g = 0.21 * lum * sheen, b = 0.245 * lum * sheen;
       // the heat
       const tn = 1 - exp(-pow(T[i] / T0 * (1 + 0.28 * tex), 2.1));
@@ -292,7 +307,7 @@ export function draw(display, params) {
       }
       // the currents
       const jw = sm(0, 1, S.Jm[i] / S.jpk) * 0.16;
-      const I = sm(0.4, 1.5, (S.L[i] - S.mu) / S.sd) * sm(0.03 * S.jpk, 0.17 * S.jpk, S.Jm[i]) * jabs, wh = sm(0.7, 1, I);
+      const I = sm(0.4, 1.5, (S.L[i] - S.mu) / S.sd) * sm(0.03 * S.jpk, 0.17 * S.jpk, S.Jm[i]) * jabs * (1 - 0.55 * sm(0.5, 0.95, S.Jm[i] / S.jpk)), wh = sm(0.7, 1, I);
       const sr = 0.32 + 0.5 * wh, sg = 0.9 + 0.1 * wh, sb = 1;
       const ii = 0.8 * I + jw * 0.35;
       r = 1 - (1 - r) * (1 - sr * ii); g = 1 - (1 - g) * (1 - sg * ii); b = 1 - (1 - b) * (1 - sb * ii);
