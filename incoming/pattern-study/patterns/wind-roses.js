@@ -1,25 +1,25 @@
 // ===== Patternflow pattern =====
 // Title:   Wind Roses
 // Family:  windrose
-// Idea:    Two wind roses stand one above the other, each a flower of 32 petals whose stacked colours count how hard the wind blew from that side, and the petals swell and shrink as the lobes of the wind swing round while bright streaks slide in from the rim into the bars they feed.
+// Idea:    Two wind roses stand one above the other, each a flower of 32 petals whose stacked colours count how hard the wind blew from that side, the petals swell on one side and shrink on the other as the lobes of the wind swing round, and bright streaks slide in from the rim into the bars they feed.
 // Author:  patternflow-lab
 // Date:    2026-11-29
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: the wind rose, a polar histogram of the direction the wind blows from at a station with each bar stacked by wind speed, a meteorologists' diagram in use for centuries (the diagram form; no inventor claimed), von Mises lobes for the direction (Richard von Mises, 1918, from memory, sampled with the Best and Fisher rejection method, 1979, from memory), a Weibull draw for the speed (Waloddi Weibull, 1951, from memory), an exponentially forgotten count for the histogram, original drawing, pattern round 284
+// Lineage: the wind rose, the polar histogram of the direction the wind blows from at a station with each bar stacked by wind-speed class (a meteorologists' diagram in use for centuries; the wind rose is the diagram form and no inventor is claimed), von Mises lobes for the direction (Richard von Mises, 1918, from memory) sampled by the Best and Fisher rejection method (1979, from memory), a Weibull law for the speed (Waloddi Weibull, 1951, from memory), an exponentially forgotten count for the histogram, original drawing, pattern round 284
 // Round:   286
 // ===============================
 // @matrix 64x128
 // @knobs Hue=0..1, Memory=0.4..3.4, Wind=-1..1, Focus=-1..1
 //
-// Knob 1: Hue. Turns the palette once round the wheel about the grey axis (the sum of the channels stays put). At 0 the five speed classes run from pale ice-teal through green-teal, gold and orange to hot magenta over a deep indigo ground. The ground only swings 50 degrees either way, so it stays in the blues and violets.
-// Knob 2: Memory. 0.4 to 3.4, opening at 0.4 + 1.5, which is the exponent of the forgetting time, T = 6 x 20 ^ ((K2 - 0.4) / 3) seconds: 6 s at 0.4, 26.8 s at the opening (K2 = 1.9), 120 s at 3.4. Short memory keeps only about 70 samples and the bars jump about nervously, long memory keeps 1,400 and the bars are smooth and heavy and slow to follow the wind. A change reaches the picture quickly because the histogram runs up to 6 times faster for a few seconds after the knob moves.
-// Knob 3: Wind. -1 to 1, opening at 0. Multiplies every wind speed by 2.5 ^ K3, 0.4 at -1, 1 at the opening, 2.5 at 1. The colours are cut from the stored speeds at draw time, so the classes shift at once: a calm day is mostly ice-teal and green-teal, a gale is mostly orange and magenta. The lengths of the bars do not change.
-// Knob 4: Focus. -1 to 1, opening at 0.06. Multiplies the concentration of every von Mises lobe by 1.55 x 5.16 ^ K4, 0.3 at -1, 1.7 at the opening, 8 at 1. At 0.3 the lobes are broad and the rose is a rounded bloom with a petal on every side; at 8 each lobe is one or two sectors wide and the rose is a few spikes. The bars follow over one memory time, sped up as for Memory.
+// Knob 1: Hue. Turns the palette once round the wheel about the grey axis (the sum of the channels stays put). At 0 the five speed classes run from pale ice-teal through green-teal, gold and orange to hot magenta over a deep indigo ground. The ground turns only 0.6 rad (34 degrees) either way, so it stays in the blues and violets.
+// Knob 2: Memory. 0.4 to 3.4, opening at 2. It is an exponent: the histogram forgets with a time constant T = 6 x 20 ^ ((K2 - 0.4) / 3) seconds, 6 s at 0.4, 29.6 s at the opening, 120 s at 3.4. At 6 s a rose holds about 70 samples and the bars jump about; at 120 s it holds about 1,400 and the bars are smooth and heavy and slow to follow the wind. After the knob moves the histogram runs 6 times faster for 0.4 T seconds (40 at most), so a turn shows within a few seconds.
+// Knob 3: Wind. -1 to 1, opening at 0. Multiplies every wind speed by 2.5 ^ K3: 0.4 at -1, 1 at the opening, 2.5 at 1. The colour cuts are made from the stored speeds when the picture is drawn, so the classes move at once: a calm day is mostly ice-teal and green-teal, a gale is mostly orange and magenta. The lengths of the bars do not change.
+// Knob 4: Focus. -1 to 1, opening at 0.06. Multiplies the concentration kappa of every von Mises lobe by 1.55 x 5.16 ^ K4: 0.3 at -1, 1.7 at the opening, 8 at 1. At 0.3 the lobes are broad and each rose is a rounded bloom with a petal on every side; at 8 each lobe is one or two sectors wide and the rose is a few spikes. The bars follow in about one memory time, shortened as for Memory.
 //
-// The model. Two stations, 32 direction sectors each, and a histogram of 48 raw wind speed bins per sector (0.8 wide, 0 to 38.4). A sampler draws about 12 wind samples a second for each rose. A sample picks one lobe with probability proportional to its weight, draws the direction the wind blows from as the lobe centre plus a von Mises angle of concentration kappa = kappa0 x Focus, and draws the speed from a Weibull law of shape 2 whose scale belongs to the lobe and is nudged by a slow gust factor of 0.7 to 1.4 for the station. The sample adds 1 to its (sector, speed) cell and every cell is multiplied by exp(-dt / T) every step, so the histogram is the last T seconds of wind, forgotten exponentially. (The decay runs on one common scale factor, which keeps the cost at the samples and not the cells.)
-// Station A is a sea-breeze pair: two lobes that sit about opposite each other, their centres wandering by 0.3 to 0.6 rad and their weights swinging between 0.12 and 1 on periods of 60 to 330 s that come from sums of sines with no common period, so they split, merge and trade places, and a weak storm lobe whose weight rises now and then to about a quarter of the total and whose speed scale is twice as high. Station B is one strong prevailing lobe that slides round the compass at 0.012 rad a second (a turn in 520 s) with a wobble, and a second lobe that appears for a while and goes again. No time is ever wrapped to a period, and the lobes are the picture's renewal: the histogram always has something new to follow.
-// The five speed classes are cut at 2.3, 4.6, 7.2 and 10.5 in units of the wind speed times Wind, innermost bar first (calm). Each class's count is read from the histogram by interpolating inside the 0.8 bins, so turning Wind moves the edges smoothly. The length of a bar is R0 + (R - R0) x (cumulative count / range) ^ 0.85, with a small floor added to every sector so that no sector falls to nothing, and the range is the longest sector's total, eased up in 0.5 s and down in 5 s so the longest bar always finds its way to the rim. The edges are eased a little more, in 0.14 s, so one new sample is not a one-frame step.
-// What is drawn for the eye and is not meteorology: the bars are drawn per pixel in polar form, each a cosine-tapered petal about 85 percent of its sector wide with a soft gap, and where a sector is less than about 1.3 LED wide (inside radius 7) the lengths blend smoothly from sector to sector so the hub never turns into a noisy pie chart. A faint halo of the class colours fills the gaps, a glow spills past every tip, and a small hub glows in the mean colour of what the histogram holds. About a third of the samples are drawn as a bright streak, 2 LED wide, that slides in from the rim along its own wind direction at 13 to 17 LED a second and dissolves into its bar, and the sector flashes at the tip. The rings every 7.4 LED, the indigo to violet vignette that lights the corners and the slow shimmer along the rings are decoration. The speeds are in no unit; the class cuts, the lobe widths and the times are of my own choosing. The knob 1 hue turn is the only colour logic, and there are no numbers, letters or compass marks.
+// The model. Two stations, each with 32 direction sectors and, in every sector, a histogram of 48 raw wind speed bins 0.8 wide (0 to 38.4). A sampler draws 12 wind samples a second per station on average, as a Poisson stream. A sample picks one lobe with a probability proportional to the lobe's weight, draws the direction the wind blows from as the lobe's centre plus a von Mises angle of concentration kappa0 x Focus, and draws the speed from a Weibull law of shape 1.6 whose scale belongs to the lobe and is nudged by a slow gust factor (0.7 to 1.36) that the station shares. The sample adds 1 to its (sector, speed) cell, and every cell is multiplied by exp(-dt / T) at every step, so the histogram is the last T seconds of wind, forgotten exponentially.
+// Station A is a sea-breeze pair: two lobes about opposite each other, their centres wandering by 0.75 to 1.15 rad and their weights swinging between 0.12 and 1 on periods of 23 to 72 s (sums of sines with no common period, so lobes split and merge), and a weak storm lobe whose weight now and then rises to 0.37 and whose speed scale is about twice as high. Station B is one strong prevailing lobe that slides round the compass at 0.057 rad a second, a turn in 110 s, with a wobble, and a second lobe that comes for a while and goes again. The lobes run on a clock 2.6 times the panel's and no time value is wrapped to a period, so the histogram always has something new to follow.
+// The five speed classes are cut at 2.4, 5, 8.5 and 13 in raw speed times Wind, calm innermost. A class's count is read from the histogram by interpolating inside the 0.8 bins, so Wind moves the edges smoothly. Before the lengths are taken the counts of neighbouring sectors are mixed 0.2, 0.6, 0.2, so a bar is not a tooth of the count noise. A bar's length is R0 + (R - R0) x (total / range) ^ 0.7 with R0 = 3 and R = 29 LED, and the classes share it in proportion to their counts. A floor of 4 percent of the range, a small copy of the station's mean stack, keeps a quiet sector from falling to nothing. The range is the longest sector's total, eased up in 0.5 s and down in 5 s, so the longest bar always finds its way to the rim. The edges are eased in 0.14 s, so one new sample is not a one-frame step. The first update pre-runs 120 s of wind at the given knobs.
+// What is drawn for the eye and is not meteorology: the bars are drawn per pixel in polar form, each a petal about 85 percent of its sector wide with a cosine-soft edge and a dim gap, lit dimmer toward the hub and full at the tip. Inside radius 6.6 the lengths blend from sector to sector and the gaps close, so the hub never turns into a noisy pie chart, and the gaps are fully open from radius 14. A faint halo of the class colours fills the gaps, a glow spills past every tip, and a small hub glows in the mean colour of the histogram. About 4 samples in 10 are drawn as a streak 2 LED wide that slides in from the rim along its wind direction at 13 to 17 LED a second and dissolves into its bar, and the sector flashes at the tip. The rings every 7.4 LED, the indigo to violet vignette that lights the corners, the slow light drifting over the ground (three plane waves 76 to 203 LED long) and the shimmer that runs out along the rings are decoration. The wind speed has no unit; the class cuts, the lobe widths, the rates and the times are my own choices.
 
 const W = 64, H = 128;
 const { floor, round, exp, log, sin, cos, sqrt, min, max, pow, abs, atan2, acos, PI } = Math;
@@ -34,30 +34,29 @@ const NS = 32, NCL = 5, NB = 48, BW = 0.8;
 const DT = 1 / 30;
 const RATE = 12;                 // samples a second for each rose
 const R0 = 3.0, RM = 29.0;       // inner and outer radius of the bars, LED
-const CY = [32, 96], CXC = 32;
-const TH = [2.3, 4.6, 7.2, 10.5];
+const CXC = 32;
+const TH = [2.4, 5, 8.5, 13];
+const WK = 1 / 1.6;              // Weibull shape 1.6
 const GAMMA = 0.7, FLOORF = 0.04;
 const RINGP = 7.4;               // ring spacing, LED
 const NSTRK = 12;
 const LS = 2.6;                  // the lobes run on a clock 2.6 times the panel's
 
 // the five classes, calm to gale: pale ice-teal, green-teal, gold, orange, hot magenta
-const CLS = [[0.62, 0.92, 0.95], [0.10, 0.74, 0.58], [0.98, 0.76, 0.14], [1.0, 0.40, 0.08], [0.96, 0.10, 0.60]];
+const CLS = [[0.56, 0.93, 0.94], [0.10, 0.74, 0.58], [0.98, 0.76, 0.14], [1.0, 0.40, 0.08], [0.96, 0.10, 0.60]];
 
 // ---- the knobs
 const memT = (k) => 6 * pow(20, (cl(k, 0.4, 3.4) - 0.4) / 3);
 const windF = (k) => pow(2.5, cl(k, -1, 1));
 const focusF = (k) => 1.55 * pow(5.16, cl(k, -1, 1));
 
-// ---- static tables: one rose is 64 x 64 and both are the same, so the polar maps are made once
+// ---- static tables: both roses are 64 x 64 and alike, so the polar maps are made once
 const TR = new Float32Array(64 * 64);      // radius
 const TI = new Uint8Array(64 * 64);        // nearest sector
 const TI0 = new Uint8Array(64 * 64), TI1 = new Uint8Array(64 * 64);
 const TFS = new Float32Array(64 * 64);     // smooth weight between the two sectors that bracket the pixel
 const TG = new Float32Array(64 * 64);      // 1 where the sectors are wide enough to keep apart, 0 near the hub
 const TA = new Float32Array(64 * 64);      // the petal's angular profile
-// the ground, for the whole panel
-const RHO = new Float32Array(W * H);
 const BG = new Float32Array(W * H * 3);
 const RG = new Float32Array(W * H);
 const RQ = new Uint16Array(W * H);         // index into the ring shimmer table
@@ -79,7 +78,7 @@ const SHT = new Float32Array(SHN);
     const g = sm(1.3, 2.8, pw);
     const softu = cl(0.75 / max(pw, 0.01), 0.2, 0.5);
     TG[p] = g;
-    TA[p] = mx(1, 0.2 + 0.8 * sm(0, 1, (0.5 - abs(u)) / softu), g);
+    TA[p] = mx(1, 0.28 + 0.72 * sm(0, 1, (0.5 - abs(u)) / softu), g);
   }
   const SM = 4.5;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -87,7 +86,6 @@ const SHT = new Float32Array(SHN);
     const dA = sqrt(dx * dx + (y + 0.5 - 32) * (y + 0.5 - 32)), dB = sqrt(dx * dx + (y + 0.5 - 96) * (y + 0.5 - 96));
     // smooth minimum of the two distances, so the rings of the two roses join like drops
     const rho = -SM * log(exp(-dA / SM) + exp(-dB / SM));
-    RHO[p] = rho;
     const v = sm(14, 46, rho);
     // deep indigo in the roses, violet in the corners and between
     BG[p * 3] = mx(0.040, 0.120, v); BG[p * 3 + 1] = mx(0.030, 0.050, v); BG[p * 3 + 2] = mx(0.160, 0.260, v);
@@ -143,13 +141,15 @@ function vonMises(k) {
   return 0;
 }
 
+const mkLobes = () => ({ w: new Float64Array(4), c: new Float64Array(4), kp: new Float64Array(4), sc: new Float64Array(4), n: 0, gust: 1 });
+
 export function setup(params) {
   const S = {
     t: 0, tm: 0, acc: 0, first: true, ready: false, k: null,
-    T: 26.8, foc: 1.7, wind: 1, m: 1, boost: 0, pT: 0, pF: 0,
+    T: 30, foc: 1.7, wind: 1, m: 1, boost: 0, pT: 0, pF: 0,
     cnt: [new Float64Array(NS * NB), new Float64Array(NS * NB)], g: [1, 1],
     next: [0.05, 0.1], pre: true,
-    ph: [[], []], lb: [{ w: new Float64Array(4), c: new Float64Array(4), kp: new Float64Array(4), sc: new Float64Array(4), n: 0, gust: 1 }, { w: new Float64Array(4), c: new Float64Array(4), kp: new Float64Array(4), sc: new Float64Array(4), n: 0, gust: 1 }],
+    ph: [[], []], lb: [mkLobes(), mkLobes()],
     E: [new Float32Array(NS * NCL), new Float32Array(NS * NCL)],
     Fl: [new Float32Array(NS), new Float32Array(NS)],
     M: [4, 4], hub: [[0.8, 0.95, 1], [0.8, 0.95, 1]],
@@ -171,7 +171,7 @@ function sample(S, R) {
   let th = L.c[j] + vonMises(L.kp[j] * S.foc);
   th -= TAU * floor(th / TAU);
   const sec = floor(th / TAU * NS + 0.5) % NS;
-  const v = L.sc[j] * L.gust * sqrt(-log(1 - Math.random() + 1e-12));
+  const v = L.sc[j] * L.gust * pow(-log(1 - Math.random() + 1e-12), WK);
   const bin = min(NB - 1, floor(v / BW));
   S.cnt[R][sec * NB + bin] += 1 / S.g[R];
   if (!S.pre && S.strk[R].length < NSTRK && Math.random() < 0.42) {
@@ -215,7 +215,6 @@ function edges(S, d, jump) {
   for (let R = 0; R < 2; R++) {
     const c = S.cnt[R], g = S.g[R], E = S.E[R];
     const cum = S.cum;
-    let maxT = 0;
     const cs = [0, 0, 0, 0, 0];
     for (let i = 0; i < NS; i++) {
       const b = i * NB;
@@ -229,27 +228,25 @@ function edges(S, d, jump) {
         cum[i * NCL + k] = v; cs[k] += v - last; last = v;
       }
       cum[i * NCL + 4] = acc; cs[4] += acc - last;
-      if (acc > maxT) maxT = acc;
     }
-    // a light smoothing across neighbouring sectors, 0.2 0.6 0.2, so a bar is not a tooth of the count noise
+    // 0.2 0.6 0.2 across neighbouring sectors
     const sc = S.sc;
     for (let i = 0; i < NS; i++) {
       const a = ((i + NS - 1) % NS) * NCL, b = i * NCL, e = ((i + 1) % NS) * NCL;
       for (let k = 0; k < NCL; k++) sc[b + k] = 0.2 * cum[a + k] + 0.6 * cum[b + k] + 0.2 * cum[e + k];
     }
-    maxT = 0;
+    let maxT = 0;
     for (let i = 0; i < NS; i++) if (sc[i * NCL + 4] > maxT) maxT = sc[i * NCL + 4];
     const tgt = max(3, maxT);
     S.M[R] = jump ? tgt : S.M[R] + (tgt - S.M[R]) * (1 - exp(-d / (tgt > S.M[R] ? 0.5 : 5)));
     const M = max(3, S.M[R]), fl = FLOORF * M, D = M + fl;
-    // the floor is a small copy of the station's mean stack, so a quiet sector is a little rose and not a little ice
+    // the floor is a small copy of the station's mean stack
     let tt = 0;
     for (let k = 0; k < 5; k++) tt += cs[k];
     const ff = S.ff;
     let run = 0;
     for (let k = 0; k < 5; k++) { run += tt > 0 ? cs[k] / tt : 0.2; ff[k] = run; }
     for (let i = 0; i < NS; i++) {
-      // the whole bar takes its length from the total, the classes share it in proportion to their counts
       const tot = sc[i * NCL + 4] + fl, Lt = (RM - R0) * pow(min(1, tot / D), GAMMA);
       for (let k = 0; k < NCL; k++) {
         const o = i * NCL + k, v = R0 + Lt * (sc[o] + fl * ff[k]) / tot;
@@ -269,15 +266,15 @@ function edges(S, d, jump) {
 
 export function update(dt, input, params) {
   if (!params.s) setup(params);
-  const S = params.s, kv = (input && input.knobValues) || [0, 1.9, 0, 0.06], d = cl(dt || 0, 0, 0.1);
-  if (!S.k) S.k = [0, 1.9, 0, 0.06];
+  const S = params.s, kv = (input && input.knobValues) || [0, 2, 0, 0.06], d = cl(dt || 0, 0, 0.1);
+  if (!S.k) S.k = [0, 2, 0, 0.06];
   const al = S.first ? 1 : 1 - exp(-d / 0.4);
   for (let i = 0; i < 4; i++) if (isFinite(kv[i])) S.k[i] += (kv[i] - S.k[i]) * al;
   S.T = memT(S.k[1]); S.foc = focusF(S.k[3]); S.wind = windF(S.k[2]);
   if (S.first) {
     S.first = false;
     S.pre = true; S.pT = S.T; S.pF = S.foc;
-    // 120 s of wind before the first picture, with the histogram sped up when the memory is long
+    // 120 s of wind first, the histogram sped up when the memory is long
     S.m = max(1, S.T / 48);
     for (let n = 0; n < 3600; n++) stepModel(S);
     S.m = 1; S.pre = false;
@@ -285,7 +282,7 @@ export function update(dt, input, params) {
     edges(S, 0, true);
     S.ready = true;
   } else {
-    // a turn of Memory or Focus runs the histogram faster for a while, so the knob reaches the picture
+    // a turn of Memory or Focus runs the histogram faster for a while
     const mv = abs(log(S.T / S.pT)) + 0.5 * abs(log(S.foc / S.pF));
     S.pT = S.T; S.pF = S.foc;
     if (mv > 0.002) S.boost = min(40, 0.4 * S.T);
@@ -323,7 +320,7 @@ for (let x = 0; x < W; x++) {
 }
 
 function splat(sb, R, st) {
-  const sx = sin(st.th), cy = -cos(st.th), nx = cy * -1, ny = sx;   // d = (sx, cy), n = (cos th, sin th)
+  const sx = sin(st.th), cy = -cos(st.th);   // d = (sx, cy), n = (cos th, sin th)
   const cth = cos(st.th), sth = sin(st.th);
   const L = 4.4, h = st.r;
   const p1x = sx * (h - 2), p1y = cy * (h - 2), p2x = sx * (h + 3 * L), p2y = cy * (h + 3 * L);
@@ -341,7 +338,6 @@ function splat(sb, R, st) {
     const o = (base + y * 64 + x) * 3;
     sb[o] += I * cr; sb[o + 1] += I * cg; sb[o + 2] += I * cb;
   }
-  void nx; void ny;
 }
 
 export function draw(display, params) {
@@ -391,7 +387,9 @@ export function draw(display, params) {
         const ct = CLS[kt];
         if (cov > 0.002) {
           bandCol(r, e0, e1, e2, e3);
-          Pr = Pr * (1 - cov) + BC[0] * cov; Pg = Pg * (1 - cov) + BC[1] * cov; Pb = Pb * (1 - cov) + BC[2] * cov;
+          // a petal is lit from outside: dim toward the hub, full at the tip
+          const sh = 0.78 + 0.22 * cl((r - R0) / max(e4 - R0, 2), 0, 1);
+          Pr = Pr * (1 - cov) + BC[0] * sh * cov; Pg = Pg * (1 - cov) + BC[1] * sh * cov; Pb = Pb * (1 - cov) + BC[2] * sh * cov;
           Gr *= 1 - cov; Gg *= 1 - cov; Gb *= 1 - cov;
           // a lit edge on the tip, and the flash where a streak has landed
           const dn = e4 - r;
