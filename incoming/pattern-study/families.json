@@ -484,5 +484,10 @@
   "knifeedge": { "label": "칼날 검사", "color": "#e0905a" },
   "hashring": { "label": "해시 고리", "color": "#9a7bd6" },
   "needleice": { "label": "서릿발", "color": "#8fd6ee" },
-  "lateralinhibition": { "label": "측방 억제", "color": "#6cc07a" }
+  "lateralinhibition": { "label": "측방 억제", "color": "#6cc07a" },
+  "selectivesweep": { "label": "선택 쓸림", "color": "#bd6489" },
+  "spicules": { "label": "스피큘", "color": "#b85252" },
+  "microquasar": { "label": "마이크로퀘이사", "color": "#a04b7d" },
+  "stellarator": { "label": "스텔러레이터", "color": "#0033ee" },
+  "redqueen": { "label": "붉은 여왕", "color": "#9bd200" }
 }
