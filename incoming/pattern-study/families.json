@@ -487,7 +487,6 @@
   "lateralinhibition": { "label": "측방 억제", "color": "#6cc07a" },
   "selectivesweep": { "label": "선택 쓸림", "color": "#bd6489" },
   "spicules": { "label": "스피큘", "color": "#b85252" },
-  "conemosaic": { "label": "원추세포", "color": "#c3c378" },
   "microquasar": { "label": "마이크로퀘이사", "color": "#a04b7d" },
   "stellarator": { "label": "스텔러레이터", "color": "#0033ee" }
 }
