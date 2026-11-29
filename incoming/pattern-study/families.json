@@ -486,5 +486,6 @@
   "needleice": { "label": "서릿발", "color": "#8fd6ee" },
   "lateralinhibition": { "label": "측방 억제", "color": "#6cc07a" },
   "selectivesweep": { "label": "선택 쓸림", "color": "#bd6489" },
-  "spicules": { "label": "스피큘", "color": "#b85252" }
+  "spicules": { "label": "스피큘", "color": "#b85252" },
+  "microquasar": { "label": "마이크로퀘이사", "color": "#a04b7d" }
 }
