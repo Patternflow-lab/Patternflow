@@ -489,5 +489,10 @@
   "spicules": { "label": "스피큘", "color": "#b85252" },
   "microquasar": { "label": "마이크로퀘이사", "color": "#a04b7d" },
   "stellarator": { "label": "스텔러레이터", "color": "#0033ee" },
-  "redqueen": { "label": "붉은 여왕", "color": "#9bd200" }
+  "redqueen": { "label": "붉은 여왕", "color": "#9bd200" },
+  "eddycurrent": { "label": "와전류 제동", "color": "#cd91eb" },
+  "photonstats": { "label": "광자 통계", "color": "#afeb82" },
+  "fermisurface": { "label": "페르미 면", "color": "#91a055" },
+  "zonerefining": { "label": "띠 정제", "color": "#a0a028" },
+  "celldivision": { "label": "세포 분열", "color": "#bebe73" }
 }
