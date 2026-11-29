@@ -479,5 +479,10 @@
   "capsid": { "label": "캡시드 격자", "color": "#d65db1" },
   "smithpurcell": { "label": "스미스-퍼셀 복사", "color": "#ffd23f" },
   "gibbssampler": { "label": "깁스 표집", "color": "#3f88c5" },
-  "fiberbundle": { "label": "섬유 다발", "color": "#c1666b" }
+  "fiberbundle": { "label": "섬유 다발", "color": "#c1666b" },
+  "sonoluminescence": { "label": "소노루미네선스", "color": "#5ab0ff" },
+  "knifeedge": { "label": "칼날 검사", "color": "#e0905a" },
+  "hashring": { "label": "해시 고리", "color": "#9a7bd6" },
+  "needleice": { "label": "서릿발", "color": "#8fd6ee" },
+  "lateralinhibition": { "label": "측방 억제", "color": "#6cc07a" }
 }
