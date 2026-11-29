@@ -479,5 +479,10 @@
   "capsid": { "label": "캡시드 격자", "color": "#d65db1" },
   "smithpurcell": { "label": "스미스-퍼셀 복사", "color": "#ffd23f" },
   "gibbssampler": { "label": "깁스 표집", "color": "#3f88c5" },
-  "fiberbundle": { "label": "섬유 다발", "color": "#c1666b" }
+  "fiberbundle": { "label": "섬유 다발", "color": "#c1666b" },
+  "convexlayers": { "label": "볼록 껍질 겹", "color": "#7ad0c8" },
+  "peeling": { "label": "테이프 떼기", "color": "#e0905a" },
+  "hashring": { "label": "해시 고리", "color": "#9a7bd6" },
+  "needleice": { "label": "서릿발", "color": "#8fd6ee" },
+  "polartroughs": { "label": "극관 나선 골", "color": "#c9a24d" }
 }
