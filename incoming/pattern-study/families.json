@@ -509,5 +509,10 @@
   "osteon": { "label": "뼈 재형성", "color": "#29a542" },
   "stratified": { "label": "성층 혼합", "color": "#0029a5" },
   "queueing": { "label": "대기 행렬", "color": "#95a500" },
-  "linearalgebra": { "label": "선형대수", "color": "#a50042" }
+  "linearalgebra": { "label": "선형대수", "color": "#a50042" },
+  "minimalsurface": { "label": "극소곡면", "color": "#c387c3" },
+  "liquidcrystal": { "label": "액정 결함", "color": "#ffa5ff" },
+  "imagefilter": { "label": "영상 필터", "color": "#96871e" },
+  "jets": { "label": "제트 묶기", "color": "#699600" },
+  "radiationbelt": { "label": "복사대", "color": "#4b965a" }
 }
