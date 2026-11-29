@@ -494,5 +494,10 @@
   "photonstats": { "label": "광자 통계", "color": "#afeb82" },
   "fermisurface": { "label": "페르미 면", "color": "#91a055" },
   "zonerefining": { "label": "띠 정제", "color": "#a0a028" },
-  "celldivision": { "label": "세포 분열", "color": "#bebe73" }
+  "celldivision": { "label": "세포 분열", "color": "#bebe73" },
+  "opticallattice": { "label": "광격자", "color": "#e6b84a" },
+  "aeolian": { "label": "풍식 지형", "color": "#d98a68" },
+  "magneticmirror": { "label": "자기 거울", "color": "#b66be8" },
+  "lamellipodium": { "label": "세포 앞가장자리", "color": "#4fd98a" },
+  "icecore": { "label": "빙하 코어", "color": "#7aa6e6" }
 }
