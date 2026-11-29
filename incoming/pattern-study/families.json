@@ -474,5 +474,10 @@
   "bouncediagram": { "label": "반사 격자 도표", "color": "#39e0c4" },
   "janzenconnell": { "label": "숲의 거리 두기", "color": "#6fae45" },
   "wormhole": { "label": "웜홀 창", "color": "#ff9d5c" },
-  "repressilator": { "label": "억제 진동 회로", "color": "#4ccf7d" }
+  "repressilator": { "label": "억제 진동 회로", "color": "#4ccf7d" },
+  "rimstone": { "label": "림스톤 댐", "color": "#e8c07a" },
+  "capsid": { "label": "캡시드 격자", "color": "#d65db1" },
+  "smithpurcell": { "label": "스미스-퍼셀 복사", "color": "#ffd23f" },
+  "gibbssampler": { "label": "깁스 표집", "color": "#3f88c5" },
+  "fiberbundle": { "label": "섬유 다발", "color": "#c1666b" }
 }
