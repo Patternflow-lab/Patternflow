@@ -12,20 +12,20 @@
 // @knobs Hue=0..1, Storms=0.4..3, Diffusion=-1..1, Plasmapause=-1..1
 //
 // Knob 1: Hue. Turns the belt palette once round the wheel. At 0 the protons are amber and the electrons run from cyan at the inner edge of the outer belt to violet at its outer edge.
-// Knob 2: Storms. 0.4 to 4, opening at 2. How active the sun is: the Kp level the sky idles at, how often a storm arrives (every 12 days at 0.4, every 5 at the opening, every 2.5 at 4) and how hard it hits. At 0.4 the outer belt is a thin pale shell far out; at 4 storms keep pressing the plasmapause in toward L = 2 and the belt is thick and pushed against the slot.
-// Knob 3: Diffusion. -1 to 1, opening at 0. Multiplies D0, the strength of the radial diffusion, from 0.18 to 5.6. Low and the electrons that the storms inject stay out near the boundary; high and they sweep inward through L = 4, 3 and into the slot within a day.
-// Knob 4: Hiss. -1 to 1, opening at 0.06. How hard the plasmaspheric hiss drains electrons inside the plasmapause, a lifetime of 4 days at -1 and a quarter of a day at 1. Low and electrons the storms push in stay and the slot fills in; high and the slot is scoured to black the moment the plasmapause turns back.
+// Knob 2: Storms. 0.4 to 3, opening at 2. How active the sun is: the Kp the sky idles at, how often a storm comes and how hard it hits. A storm comes about every 11 model days at 0.4 (the belts stay thin and dim), every 2.2 at the opening and every 1.5 at 3, when the plasmapause is pressed in toward L = 2.5 more often than not and the outer belt is thick and bright.
+// Knob 3: Diffusion. -1 to 1, opening at 0. D0, the strength of the radial diffusion, from 0.01 at -1 to 1 at 0 to 100 at 1. Low and the electrons a storm injects stay out near the boundary and the outer belt is a pale thin shell; high and they pour inward through L = 4 and 3 within a model day and crowd against the slot.
+// Knob 4: Plasmapause. -1 to 1, opening at 0.06. Moves the plasmapause 1.6 L in or out from where Kp puts it. Low and the cold plasma ends close to the planet, hiss covers little, and the outer belt reaches in over the slot toward the amber; high and hiss scours everything inside L = 6 and only a pale shell is left far out.
 //
-// The model. f(L, t) is the phase-space density of the trapped particles on the drift shell L, and it obeys radial diffusion with loss and a source,
+// The model. f(L, t) is the phase-space density of trapped particles on the drift shell L, and it obeys radial diffusion with loss and a source,
 //   df/dt = L^2 d/dL( D_LL L^-2 df/dL ) - f / tau(L, t) + S,
-// with D_LL = D0 x 10^(0.506 Kp - 9.325) x L^10 per day, the electrostatic and magnetic form of Brautigam and Albert. D_LL grows as L^10 and by a factor of 3.2 with every unit of Kp, so a quiet day moves electrons from L = 6 to L = 5 in months and a Kp 6 day does it in an hour: diffusion is all or nothing, and the belts are shaped by the storms. The equation is solved on 96 cells from L = 1.1 to 7.1, implicitly (backward Euler, a tridiagonal solve), because D_LL L^8 is stiff. f is zero at the atmosphere (L = 1.1) and is set to a boundary value at L = 7.1.
-// Electrons. The boundary value rises with the storm: f_b = 0.02 + 0.12 max(0, Ki - 2.8)^1.6, where Ki is Kp lagged by 0.6 day, so the injection peaks when the storm is already passing. The loss rate is 1/4 day outside the plasmapause, plus a rate K4 x 1 per day inside it from hiss (tau about a day in the textbook), with a plasmapause at L_pp = 5.6 - 0.46 Kp*, where Kp* is the largest recent Kp and leaks back down with a 2 day time constant, so the plasmasphere erodes at once and refills over days. Outside L_mp = 7 - 0.3 Kp the magnetopause is closer than the drift shell and takes electrons in half a day (magnetopause shadowing). The picture follows from those lines: a storm erodes L_pp inward, the diffusion carries the new electrons across the slot, the hiss then scours the slot clean from the inside as L_pp moves back out.
-// Protons. The same equation with D_LL 20 times smaller and a lifetime of two years for L from 1.5 to 2.3, a few weeks where the atmosphere reaches them (L < 1.4) and 15 days beyond L = 3. The source is cosmic-ray albedo neutron decay, a steady Gaussian near L = 1.75 whose strength breathes by a few tens of percent over a few hundred days of model time (the solar cycle, in miniature), and a strong storm adds protons at L = 2.7 that stay a few weeks (the March 1991 slot belt, from memory). So the inner belt is steady and warm and the storm belts come and go outside it.
-// Kp. An Ornstein-Uhlenbeck excursion (time constant 0.7 day, spread 0.55, idling at 0.6 to 1.5) plus storms that arrive as a Poisson process: each rises over 0.3 day to a peak of 3.6 to 8 or more and decays with a time constant of 1.3 days. The random numbers are the pattern's own, so storms never come at a fixed spacing and the picture does not repeat.
-// Clock. One model day is 22 s. The first update runs 45 model days from the knob values before the first frame, so the picture opens with belts already filled by the storms of the weeks before.
-// Geometry. A dipole line is r = L cos^2(lambda) in Earth radii, so a point lambda degrees from the equator of shell L sits at distance L cos^3(lambda) from the axis and L cos^2(lambda) sin(lambda) along it. Every pixel is turned back into (L, lambda) with L = r^3 / rho^2 (rho the distance from the axis), so the shells are exact: the equator is the vertical centre line, Earth radius is 9.4 LEDs, and the L = 6.5 shell reaches 61 LEDs from the centre, 23 LEDs sideways at its widest.
+// with D_LL = D0 x 10^(0.506 Kp - 9.325) x L^10 per day, the form of Brautigam and Albert. D_LL grows as L^10 and by 3.2 with every unit of Kp, so on a quiet day an electron takes months to move from L = 6 to L = 5 and in a Kp 6 storm about an hour: diffusion is all or nothing, and the storms shape the belts. The equation is solved on 96 cells from L = 1.1 to 7.1, implicitly (backward Euler and a tridiagonal solve, because D_LL L^8 is stiff). f is 0 at the atmosphere (L = 1.1) and is set to a boundary value at L = 7.1.
+// Electrons. The boundary value follows the storm: f_b = 0.02 + 0.12 max(0, Ki - 2.8)^1.6, with Ki the Kp lagged by 0.6 day, so the injection peaks as the storm is passing. The loss rate is 1/4 per day everywhere, plus 2 per day inside the plasmapause (hiss), at L_pp = 5.6 - 0.46 Kp* + 1.6 K4, where Kp* is the largest recent Kp and leaks back down with a 2 day time constant, so the plasmasphere erodes at once and refills over days. Outside L_mp = 7 - 0.3 Kp the magnetopause has come in past the drift shell and takes electrons in half a day (shadowing). A storm therefore erodes L_pp inward, diffusion carries the new electrons across the slot, and as L_pp moves back out the hiss scours the slot clean from the inside.
+// Protons. The same equation with a steady D_LL twenty times smaller than the electrons' at Kp 3. The source is the decay of cosmic-ray albedo neutrons, a Gaussian at L = 1.75 (width 0.38) that breathes by a few tens of percent over a few hundred model days. Loss is two years inside L = 2.3, a few weeks at the atmosphere (L < 1.4) and 12 days beyond L = 2.8. A Kp above 6.2 also adds protons at L = 2.7 (a slot belt, as in March 1991, from memory). So the inner belt is steady and warm, and only a long run of strong storms leaves a trace of amber in the slot.
+// Kp. An Ornstein-Uhlenbeck excursion (time constant 0.7 day, spread 0.55, idling at 0.5 + 0.5 K2/2) plus storms. A storm clock runs at 0.45 K2/2 a day and a storm comes each time it runs out, after a gamma-distributed wait of shape 4, so they are irregular and never on a beat. A storm rises over 0.3 day to a peak of 3 to 8 Kp and decays with a time constant of 1.3 days.
+// Clock. One model day is 20 s. The first update runs 45 model days from the knob values before the first frame, with one storm set 2.5 days before the end and no other, so the picture opens in a recovery with the belts filled, the slot opening and the next storm still to come.
+// Geometry. A dipole line is r = L cos^2(lambda) in Earth radii, so a point lambda from the equator of shell L sits L cos^3(lambda) from the axis and L cos^2(lambda) sin(lambda) along it. Every pixel is turned back into (L, lambda) with L = r^3 / rho^2 (rho the distance from the axis), so the shells are exact: the equator is the vertical centre line, an Earth radius is 9.4 LEDs, and the L = 6.5 shell reaches 61 LEDs from the centre and 23 sideways at its widest. The top and the bottom are the two sides of the planet, 180 degrees of longitude apart.
 //
-// Not in the model, drawn for the eye: the belts' brightness is the logarithm of f so that three decades of flux read as one picture; the profile along a line, cos^m(lambda) with m = 3.4 for electrons and 2.2 for protons, which stands for the pitch-angle distribution (a particle mirrors before the pole, so the density thins toward it); the colour of an electron by L; the bright field lines at nine fixed L values, 2 LEDs thick where bright and faded out wherever the shells crowd closer than 3 LEDs; the navy ground and its slow breathing; the star dust of 2x2 specks; Earth's dark disc, limb light and daylit top; the glints, each on its own shell, bouncing between mirror latitudes at a rate that slows with L and showing the longitude drift as a slow swell and fade; the tone curve; the hue turn.
+// Not in the model, drawn for the eye: the belts' brightness is the logarithm of f (2.6 decades for electrons, 1.1 for protons), with electrons taken out of the inner belt's L and faded out toward the boundary; the profile along a line, cos^m(lambda) with m = 3.4 for electrons and 2.2 for protons, standing for the pitch-angle distribution; the colour of an electron by L; the nine bright field lines (L = 1.4 to 6.2 in steps of 0.6), 2 to 3 LEDs thick, faded where shells crowd closer than 3 LEDs, with the glow held to the lines so the gaps stay dark; the pale plasmapause line; the radial slide of the glow on each side (four ULF waves of 19 to 77 s, stronger in a storm); six drift echoes, swells of brightness that run along L at their own speeds and differ between the two sides; ten long plane waves of faint light drifting over the navy ground; the star specks; Earth's dark disc, limb and lit top; the 34 glints, each on its own shell, bouncing between mirror latitudes at a rate that slows with L and swelling and fading as they drift in longitude; the tone curve; the hue turn.
 
 const W = 64, H = 128, N = W * H, CX = 31.5, CY = 63.5;
 const { floor, exp, log, log10, sin, cos, sqrt, min, max, abs, pow, PI } = Math;
@@ -147,11 +147,11 @@ export function setup(params) {
 function kpStep(S, dd) {
   const A = S.A;
   S.x += (0.5 + 0.5 * A - S.x) * (dd / 0.7) + 0.55 * sqrt((2 * dd) / 0.7) * gauss();
-  // the storm clock runs at 0.3 A a day and a storm comes every time it has run out, after a gamma-distributed wait of mean 1 and shape 3
-  S.nextStorm -= 0.3 * A * dd;
+  // the storm clock runs at 0.45 A a day and a storm comes every time it has run out, after a gamma-distributed wait of mean 1 and shape 4
+  S.nextStorm -= 0.45 * A * dd;
   if (S.nextStorm <= 0) {
     S.storms.push({ age: 0, pk: 3 + 1.2 * -log(1 - Math.random() * 0.999) });
-    S.nextStorm = (-log(1 - Math.random() * 0.999) - log(1 - Math.random() * 0.999) - log(1 - Math.random() * 0.999)) / 3;
+    S.nextStorm = (-log(1 - Math.random() * 0.999) - log(1 - Math.random() * 0.999) - log(1 - Math.random() * 0.999) - log(1 - Math.random() * 0.999)) / 4;
   }
   let st = 0;
   for (let j = S.storms.length - 1; j >= 0; j--) {
@@ -170,19 +170,19 @@ function kpStep(S, dd) {
 function modelStep(S, dd) {
   kpStep(S, dd);
   const kp = S.kp, cb = pow(10, 0.506 * kp - 9.325), c0 = S.D0 * cb;
-  const lpp = cl(5.6 - 0.46 * S.kps + S.pp, 1.5, 6.2), lmp = cl(7 - 0.3 * kp, 4, 7);
+  const lpp = cl(5.6 - 0.46 * S.kps + S.pp, 1.5, 6.4), lmp = cl(7 - 0.3 * kp, 4, 7);
   S.lpp = lpp; S.lmp = lmp;
   const fb = 0.02 + 0.12 * pow(max(0, S.ki - 2.8), 1.6);
   const big = max(0, S.ki - 6.2);
   for (let i = 0; i < NL; i++) {
     const L = Lc[i];
-    S.lamE[i] = 0.25 + 3 * (1 - sm(lpp - 0.25, lpp + 0.25, L)) + 2 * sm(lmp - 0.2, lmp + 0.2, L);
-    S.lamP[i] = 1 / 700 + sm(1.5, 1.2, L) / 25 + sm(2.6, 3.4, L) / 15;
+    S.lamE[i] = 0.25 + 2 * (1 - sm(lpp - 0.25, lpp + 0.25, L)) + 2 * sm(lmp - 0.2, lmp + 0.2, L);
+    S.lamP[i] = 1 / 700 + sm(1.5, 1.2, L) / 25 + sm(2.3, 2.8, L) / 12;
     const g = (L - 1.75) / 0.38, h = (L - 2.7) / 0.25;
-    S.srcP[i] = (exp(-g * g) * (1 + 0.3 * cl(S.slow, -1.5, 1.5))) / 700 + 0.05 * big * exp(-h * h);
+    S.srcP[i] = (exp(-g * g) * (1 + 0.3 * cl(S.slow, -1.5, 1.5))) / 700 + 0.012 * big * exp(-h * h);
   }
   diffuse(S.fe, c0, S.lamE, S.srcE, fb, dd);
-  diffuse(S.fp, cb * 0.05, S.lamP, S.srcP, 0, dd);
+  diffuse(S.fp, 0.05 * pow(10, 0.506 * 3 - 9.325), S.lamP, S.srcP, 0, dd);
 }
 
 function applyKnobs(S, jump, d) {
@@ -190,7 +190,7 @@ function applyKnobs(S, jump, d) {
   S.hue += (K[0] - S.hue) * (jump ? 1 : 1 - exp(-d / 0.25));
   S.A += (cl(K[1], 0.4, 3) / 2 - S.A) * a;
   S.D0 += (pow(10, 2 * cl(K[2], -1, 1)) - S.D0) * a;
-  S.pp += (1.1 * cl(K[3], -1, 1) - S.pp) * a;
+  S.pp += (1.6 * cl(K[3], -1, 1) - S.pp) * a;
 }
 
 export function update(dt, input, params) {
@@ -204,9 +204,9 @@ export function update(dt, input, params) {
     S.x = 0.5 + 0.5 * S.A; S.kps = S.ki = S.kp = S.x;
     for (let i = 0; i < NL; i++) { S.fe[i] = 0.02 * sm(1.5, 3.5, Lc[i]); S.fp[i] = exp(-(((Lc[i] - 1.75) / 0.38) ** 2)); }
     // one storm is set to arrive 4 model days before the first frame, and no other until the first frame, so the picture opens in the recovery
-    const n0 = floor((PRE - 3) / 0.01);
+    const n0 = floor((PRE - 2.5) / 0.01);
     for (let n = 0; n < PRE / 0.01; n++) {
-      if (n === n0) { S.storms.length = 0; S.storms.push({ age: 0, pk: 3.2 + 1.5 * S.A * (0.6 + 0.8 * Math.random()) }); S.nextStorm = 0.8 + 0.4 * Math.random(); }
+      if (n === n0) { S.storms.length = 0; S.storms.push({ age: 0, pk: 3.2 + 1.5 * S.A * (0.6 + 0.8 * Math.random()) }); S.nextStorm = 0.45 * S.A * (4 + 2 * Math.random()); }
       modelStep(S, 0.01);
     }
   } else applyKnobs(S, false, d);
@@ -248,7 +248,7 @@ export function draw(display, params) {
       const L = Lc[i < NL ? i : NL - 1];
       let v = 1;
       for (let j = 0; j < NW; j++) { const w = S.wv[j]; v += w.a * cos(w.k * L - w.w * t + (sd ? w.p1 : w.p0)); }
-      me[sd * (NL + 1) + i] = cl(v, 0.3, 1.8);
+      me[sd * (NL + 1) + i] = cl(v, 0.45, 1.35);
     }
   }
   // the radial slide of each half, in L: the waves are stronger while the sun is stormy
@@ -276,15 +276,16 @@ export function draw(display, params) {
       for (let j = 0; j < NH; j++) { const h = S.hz[j]; hz += h.sx[x] * h.cy[y] + h.cx[x] * h.sy[y]; }
       hz = cl(0.5 + hz * 0.2, 0, 1);
       const gnd = pBase[p] * (0.78 + 0.85 * hz);
-      let R = 0.026 * gnd, G = 0.032 * gnd, B = 0.11 * gnd + 0.05 * hz * hz;
+      let R = 0.03 * gnd, G = 0.036 * gnd, B = 0.125 * gnd + 0.05 * hz * hz;
       if (kind === 1) {
         const L = pL[p], u = (L - dsd - LMIN) / DL - 0.5, i = cl(floor(u), 0, NL - 2), f = cl(u - i, 0, 1), j = f > 0.5 ? i + 1 : i;
         const e = mx(gE[i], gE[i + 1], f), q = mx(gP[i], gP[i + 1], f), we = pWE[p], wp = pWP[p];
-        const ge = pow(e, 1.5) * we * 0.3 * mx(me[sd * (NL + 1) + i], me[sd * (NL + 1) + i + 1], f), gq = pow(q, 2.8) * wp * 0.5;
+        const fd = pFade[p], dm = pD0[p] < pD1[p] ? pD0[p] : pD1[p], rg = 1 + fd * (exp(-(dm * dm) / 11.5) - 1);
+        const ge = pow(e, 1.5) * we * 0.5 * (0.35 + 0.65 * rg) * mx(me[sd * (NL + 1) + i], me[sd * (NL + 1) + i + 1], f), gq = pow(q, 2.8) * wp * 0.5 * (0.6 + 0.4 * rg);
         const at = 1 - cl((ge + gq) * 2.5, 0, 1);
         R = R * at + ceR[j] * ge + pr * gq; G = G * at + ceG[j] * ge + pg * gq; B = B * at + ceB[j] * ge + pb * gq;
         // field lines
-        const k = pK[p], fd = pFade[p];
+        const k = pK[p];
         if (fd > 0) {
           for (let s = 0; s < 2; s++) {
             const kk = k + s, d = s ? pD1[p] : pD0[p];
@@ -313,8 +314,8 @@ export function draw(display, params) {
   for (let y = 40; y < 88; y++) for (let x = 14; x < 50; x++) {
     const p = y * W + x, o = p * 3, r = pR[p], dy = (y - CY) / RE;
     const limb = exp(-(((r - 0.99) / 0.085) ** 2)) * (0.12 + 0.88 * sm(-0.3, 1, -dy));
-    const lit = r < 1 ? 0.07 * sm(-0.2, 0.9, -dy / max(r, 0.2)) * (1 - 0.5 * r * r) : 0;
-    buf[o] += 0.1 * limb + 0.3 * lit; buf[o + 1] += 0.32 * limb + 0.6 * lit; buf[o + 2] += 0.7 * limb + lit;
+    const lit = r < 1 ? 0.12 * sm(-0.2, 0.9, -dy / max(r, 0.2)) * (1 - 0.5 * r * r) : 0;
+    buf[o] += 0.1 * limb + 0.2 * lit; buf[o + 1] += 0.32 * limb + 0.5 * lit; buf[o + 2] += 0.7 * limb + lit;
   }
   // star specks
   for (const s of S.stars) {
@@ -339,7 +340,7 @@ export function draw(display, params) {
         for (let xx = floor(gx - 1.5); xx <= floor(gx + 2.5); xx++) {
           if (xx < 0 || xx >= W) continue;
           const dx = xx - gx, dy = yy - gy, w = exp(-(dx * dx + dy * dy) / 1.1) * a, o = (yy * W + xx) * 3;
-          buf[o] += w * (0.4 + 0.6 * wr); buf[o + 1] += w * (0.4 + 0.6 * wg); buf[o + 2] += w * (0.4 + 0.6 * wb);
+          buf[o] += w * (0.55 + 0.45 * wr); buf[o + 1] += w * (0.55 + 0.45 * wg); buf[o + 2] += w * (0.55 + 0.45 * wb);
         }
       }
     }
