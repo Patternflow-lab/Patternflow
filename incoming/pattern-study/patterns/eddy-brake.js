@@ -9,7 +9,7 @@
 // Round:   284
 // ===============================
 // @matrix 64x128
-// @knobs Hue=0..1, Speed=0.5..3, Field=-1..1, Spread=-1..1
+// @knobs Hue=0..1, Speed=0.8..3, Field=-1..1, Spread=-1..1
 //
 // Knob 1: Hue. Turns the whole palette once round the wheel about the grey axis, so the sum of the three channels stays put: slate-teal metal, cyan-white currents, copper to white heat at 0, the same again at 1.
 // Knob 2: Speed. 0.5 to 3, opening at 2. How fast the sheet slides, 4.6 LED a second for each unit. The current, and with it the speed of the streaks, grows with it, and the heat grows with its square, so the wake is longer and hotter; at 0.5 the sheet barely creeps and the heat stays round the poles.
@@ -37,19 +37,21 @@ const mx = (a, b, t) => a + (b - a) * t;
 const rnd = (a, b) => a + (b - a) * Math.random();
 
 const DT = 1 / 30;
-const NPOL = 3, NPART = 240;
+const NPOL = 3;
+const CW = 54, CH = 108, CS = 0.83;                 // the cells of the noise the streaks are made of, 1.2 LED each
+const SLEN = 12, KS = 7;                             // how far a streak runs before fresh noise replaces it, LED; the half length of the smoothing along the current
 const SGN = [1, -1, 1];
-const OFFX = [-17, 16, 0], OFFY = [-5, 2, 17];     // the opening layout of the poles, LED from the centre
+const OFFX = [-20, 19, 0], OFFY = [-8, 3, 17];     // the opening layout of the poles, LED from the centre
 const SIGK = [1, 1.12, 0.92];                       // each pole's size against the Field knob's size
 const JC = 4.4;                                      // current scale: with v = 2 and B = 1 the peak of |J| is about 4
 const SPD = 4;                                       // LED a second of streak speed for each unit of |J|
-const TAU_H = 5.5, DIFF = 0.5;                       // cooling time constant, conduction, LED^2 / s
-const T0B = 9;                                       // the heat that reads as 63 percent of the way up the palette at the opening
+const TAU_H = 3.8, DIFF = 0.25;                       // cooling time constant, conduction, LED^2 / s
+const T0B = 12.5;                                     // the heat that reads as 63 percent of the way up the palette at the opening
 const NRB = H + 1;                                   // rows of the sheet texture, one more than the panel
 const RUN = 14;                                      // seconds of physics before the first frame
 
 // heat palette: the colour of the glow, by how far up it is
-const HP = [[0, 0.0, 0.0, 0.0], [0.12, 0.22, 0.07, 0.03], [0.32, 0.62, 0.21, 0.06], [0.55, 0.95, 0.46, 0.1], [0.75, 1.0, 0.7, 0.24], [0.92, 1.0, 0.88, 0.55], [1.0, 1.0, 0.97, 0.85]];
+const HP = [[0, 0.0, 0.0, 0.0], [0.12, 0.14, 0.05, 0.02], [0.32, 0.4, 0.14, 0.04], [0.55, 0.76, 0.32, 0.07], [0.75, 1.0, 0.58, 0.16], [0.92, 1.0, 0.85, 0.5], [1.0, 1.0, 0.96, 0.85]];
 const NQ = 64, HLUT = new Float32Array(NQ * 3);
 for (let i = 0; i < NQ; i++) {
   const q = i / (NQ - 1);
@@ -58,26 +60,25 @@ for (let i = 0; i < NQ; i++) {
   const f = (q - HP[k - 1][0]) / (HP[k][0] - HP[k - 1][0]);
   for (let j = 0; j < 3; j++) HLUT[i * 3 + j] = mx(HP[k - 1][j + 1], HP[k][j + 1], cl(f, 0, 1));
 }
-// the stamp of a streak: a soft round point, 2 LED across, by squared distance in sixteenths of an LED squared
-const STN = 64, ST = new Float32Array(STN);
-for (let i = 0; i < STN; i++) ST[i] = exp(-(i / 16) / (2 * 0.95 * 0.95));
-
 export function setup(params) {
   const S = {
-    t: 0, first: true, k: null, acc: 0, vs: 9, tpk: 30,
+    mu: 0.25, sd: 0.05, jpk: 4, t: 0, first: true, k: null, acc: 0, vs: 9, tpk: 30,
     T: new Float32Array(NPX), T2: new Float32Array(NPX),
-    Jm: new Float32Array(NPX), GN: new Float32Array(NPX), GS: new Float32Array(NPX), Sa: new Float32Array(NPX),
+    Jm: new Float32Array(NPX), Ux: new Float32Array(NPX), Uy: new Float32Array(NPX), GN: new Float32Array(NPX), GS: new Float32Array(NPX),
+    L: new Float32Array(NPX), N: new Float32Array(NPX), N2: new Float32Array(NPX), In: new Float32Array(NPX), Jx: new Float32Array(NPX), Jy: new Float32Array(NPX), cell: new Float32Array(CW * CH), n: 0,
     rows: new Float32Array(NRB * W), rhead: 0, roff: 0, col: new Float32Array(W), tmpr: new Float32Array(W),
     px: new Float32Array(NPOL), py: new Float32Array(NPOL), pa: new Float32Array(NPOL), ps2: new Float32Array(NPOL), psg: new Float32Array(NPOL),
-    pw: [], cw: [rnd(0, TAU), rnd(0, TAU), TAU / rnd(70, 130), TAU / rnd(50, 90)],
-    x: new Float32Array(NPART), y: new Float32Array(NPART), age: new Float32Array(NPART), life: new Float32Array(NPART), amp: new Float32Array(NPART),
+    ou: new Float32Array(NPOL * 4), pw: [], cw: [rnd(0, TAU), rnd(0, TAU), TAU / rnd(70, 130), TAU / rnd(50, 90)],
   };
   for (let i = 0; i < NPOL; i++) {
-    // two sines a coordinate, periods of 37 to 115 s, none of them chosen to divide another
-    S.pw.push({ wx: [TAU / rnd(37, 115), rnd(0, TAU), TAU / rnd(37, 115), rnd(0, TAU)], wy: [TAU / rnd(37, 115), rnd(0, TAU), TAU / rnd(37, 115), rnd(0, TAU)], wb: [TAU / rnd(30, 70), rnd(0, TAU)] });
+    // sines a coordinate with periods from 19 s to 210 s, drawn at random so none divides another
+    S.pw.push({ wx: [TAU / rnd(19, 38), rnd(0, TAU), TAU / rnd(41, 77), rnd(0, TAU)], wy: [TAU / rnd(21, 40), rnd(0, TAU), TAU / rnd(43, 83), rnd(0, TAU)], wb: [TAU / rnd(17, 33), rnd(0, TAU), TAU / rnd(37, 71), rnd(0, TAU)], wz: [TAU / rnd(29, 61), rnd(0, TAU)], wl: [TAU / rnd(110, 210), rnd(0, TAU), TAU / rnd(110, 210), rnd(0, TAU)] });
   }
+  for (let i = 0; i < NPOL * 4; i++) S.ou[i] = gauss() * 1.73;
   for (let y = 0; y < NRB; y++) newRow(S, y);
   for (let x = 0; x < W; x++) S.col[x] = rnd(-1, 1);
+  for (let i = 0; i < CW * CH; i++) S.cell[i] = Math.random();
+  for (let i = 0; i < NPX; i++) S.N[i] = 0.2;
   params.s = S;
 }
 
@@ -88,7 +89,7 @@ function gauss() {
 // one row of the brushed texture: each column a random walk with a memory of about 14 rows, then smoothed twice sideways
 function newRow(S, idx) {
   const c = S.col, tr = S.tmpr, r = S.rows;
-  for (let x = 0; x < W; x++) c[x] = 0.93 * c[x] + 0.62 * gauss();
+  for (let x = 0; x < W; x++) c[x] = 0.965 * c[x] + 0.32 * gauss();
   for (let x = 0; x < W; x++) tr[x] = 0.25 * c[(x + W - 1) % W] + 0.5 * c[x] + 0.25 * c[(x + 1) % W];
   for (let x = 0; x < W; x++) r[idx * W + x] = 0.25 * tr[(x + W - 1) % W] + 0.5 * tr[x] + 0.25 * tr[(x + 1) % W];
 }
@@ -106,8 +107,8 @@ function fieldAt(S, x, y) {
     jx += a * (g + 2 * dy * dy * gp);
     jy -= a * 2 * dx * dy * gp;
     // the pole's own glow: B itself and a ring at 1.5 sigma
-    const rg = (u - 1.12) / 0.5, ring = rg * rg < 1 ? (1 - rg * rg) * (1 - rg * rg) : 0;
-    const gl = (0.62 * e + 0.85 * ring) * S.psg[i];
+    const rg = (u - 1.12) / 0.8, ring = rg * rg < 1 ? (1 - rg * rg) * (1 - rg * rg) : 0;
+    const gl = (0.62 * e + 0.35 * ring) * S.psg[i];
     if (SGN[i] > 0) bn += gl; else bs += gl;
   }
   gJx = jx; gJy = jy; gN = bn; gS = bs;
@@ -118,31 +119,42 @@ function stepSim(S, dt) {
   S.t += dt;
   const t = S.t, K = S.k;
   const ks = K[1], kf = K[2], kp = K[3];
-  const vp = ks, Bs = pow(2, 0.6 * kf), sg0 = 5.2 + 1.3 * kf;
+  const vp = ks, Bs = pow(2, 0.6 * kf), sg0 = 4.4 + 1.1 * kf;
   const vs = 4.6 * ks;
   const spread = mx(0.3, 1.35, (kp + 1) / 2);
   S.vs = vs;
   const cx = 32 + 3 * sin(S.cw[2] * t + S.cw[0]), cy = 31 + 3 * sin(S.cw[3] * t + S.cw[1]);
+  // a wander that has no period: an Ornstein-Uhlenbeck walk of 9 s memory for each pole's place, strength and size
+  const od = exp(-dt / 9), on = sqrt(1 - od * od);
+  for (let q = 0; q < NPOL * 4; q++) S.ou[q] = S.ou[q] * od + on * gauss() * 1.73;
   for (let i = 0; i < NPOL; i++) {
-    const w = S.pw[i];
-    const x = cx + spread * OFFX[i] + 6 * (0.6 * sin(w.wx[0] * t + w.wx[1]) + 0.4 * sin(w.wx[2] * t + w.wx[3]));
-    const y = cy + spread * OFFY[i] + 5 * (0.6 * sin(w.wy[0] * t + w.wy[1]) + 0.4 * sin(w.wy[2] * t + w.wy[3]));
+    const w = S.pw[i], o = i * 4;
+    const x = cx + spread * OFFX[i] + 6 * S.ou[o] + 2.5 * sin(w.wx[2] * t + w.wx[3]) + 4 * sin(w.wl[0] * t + w.wl[1]);
+    const y = cy + spread * OFFY[i] + 5.5 * S.ou[o + 1] + 2 * sin(w.wy[2] * t + w.wy[3]) + 3 * sin(w.wl[2] * t + w.wl[3]);
     S.px[i] = 32 + 27 * tanh((x - 32) / 27);
     S.py[i] = 33 + 22 * tanh((y - 33) / 22);
-    const sg = sg0 * SIGK[i], B = Bs * (1 + 0.16 * sin(w.wb[0] * t + w.wb[1]));
+    const sg = sg0 * SIGK[i] * (1 + 0.1 * sin(w.wz[0] * t + w.wz[1]) + 0.1 * S.ou[o + 2]), B = Bs * (1 + 0.14 * sin(w.wb[0] * t + w.wb[1]) + 0.1 * sin(w.wb[2] * t + w.wb[3]) + 0.12 * S.ou[o + 3]);
     S.psg[i] = B;
     S.ps2[i] = 2 * sg * sg;
     S.pa[i] = SGN[i] * JC * vp * B * sg * sg;   // psi = v B sigma^2 dy (1 - e) / r^2, in display units
   }
   // the field on the grid, and the heat that goes with it
   const Jm = S.Jm, GN = S.GN, GS = S.GS, T = S.T, T2 = S.T2;
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      fieldAt(S, x + 0.5, y + 0.5);
-      const i = y * W + x;
-      Jm[i] = sqrt(gJx * gJx + gJy * gJy);
-      GN[i] = gN; GS[i] = gS;
+  // the poles move a few hundredths of a LED a step, so the field is taken every other step
+  if ((S.n++ & 1) === 0) {
+    let pkj = 0;
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        fieldAt(S, x + 0.5, y + 0.5);
+        const i = y * W + x, m = sqrt(gJx * gJx + gJy * gJy);
+        Jm[i] = m;
+        S.Ux[i] = m > 1e-6 ? gJx / m : 0; S.Uy[i] = m > 1e-6 ? gJy / m : 0;
+        S.Jx[i] = gJx; S.Jy[i] = gJy;
+        if (m > pkj) pkj = m;
+        GN[i] = gN; GS[i] = gS;
+      }
     }
+    S.jpk = pkj;
   }
   // the heat: shift down by v dt, then conduct, cool and add the Joule term
   const s = vs * dt;
@@ -170,33 +182,38 @@ function stepSim(S, dt) {
     S.rhead = (S.rhead + NRB - 1) % NRB;
     newRow(S, S.rhead);
   }
-  stepParticles(S, dt);
+  stepStreaks(S, dt);
 }
 
-function respawn(S, i, fresh) {
-  let bx = rnd(-2, 66), by = rnd(-2, 130), bq = -1;
-  for (let tr = 0; tr < 10; tr++) {
-    const x = rnd(-2, 66), y = rnd(-2, 130);
-    fieldAt(S, x, y);
-    const q = 0.08 + 0.92 * pow(cl(sqrt(gJx * gJx + gJy * gJy) / 3, 0, 1), 0.9);
-    if (Math.random() < q) { bx = x; by = y; bq = 1; break; }
+// ---- the streaks: noise carried along J. Each step looks back along the current to where the light at a pixel was a step ago
+// and mixes in fresh noise, the more of it the faster the current runs, so the streaks lie along the streamlines and keep about one length
+function stepStreaks(S, dt) {
+  const cell = S.cell, In = S.In, N = S.N, N2 = S.N2, Jx = S.Jx, Jy = S.Jy, Jm = S.Jm;
+  for (let q = 0; q < 330; q++) cell[floor(Math.random() * CW * CH)] = Math.random();
+  for (let y = 0; y < H; y++) {
+    const fy = (y + 0.5) * CS, iy = floor(fy), ty = fy - iy, r0 = iy * CW, r1 = (iy + 1) * CW;
+    for (let x = 0; x < W; x++) {
+      const fx = (x + 0.5) * CS, ix = floor(fx), tx = fx - ix;
+      const c = (cell[r0 + ix] * (1 - tx) + cell[r0 + ix + 1] * tx) * (1 - ty) + (cell[r1 + ix] * (1 - tx) + cell[r1 + ix + 1] * tx) * ty;
+      In[y * W + x] = sm(0.5, 0.8, c);
+    }
   }
-  S.x[i] = bx; S.y[i] = by;
-  S.life[i] = rnd(1.1, 3.2);
-  S.age[i] = fresh ? rnd(0, S.life[i]) : 0;
-  S.amp[i] = rnd(0.6, 1);
-}
-
-function stepParticles(S, dt) {
-  for (let i = 0; i < NPART; i++) {
-    S.age[i] += dt;
-    let x = S.x[i], y = S.y[i];
-    if (S.age[i] >= S.life[i] || x < -4 || x > 68 || y < -4 || y > 132) { respawn(S, i, false); continue; }
-    fieldAt(S, x, y);
-    const mxv = x + 0.5 * dt * SPD * gJx, myv = y + 0.5 * dt * SPD * gJy;
-    fieldAt(S, mxv, myv);
-    S.x[i] = x + dt * SPD * gJx; S.y[i] = y + dt * SPD * gJy;
+  const k = dt * SPD;
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      const bx = x - k * Jx[i], by = y - k * Jy[i];
+      let v;
+      if (bx < 0 || by < 0 || bx > W - 1.001 || by > H - 1.001) v = In[i];
+      else {
+        const x0 = floor(bx), y0 = floor(by), tx = bx - x0, ty = by - y0, j = y0 * W + x0;
+        v = (N[j] * (1 - tx) + N[j + 1] * tx) * (1 - ty) + (N[j + W] * (1 - tx) + N[j + W + 1] * tx) * ty;
+      }
+      const be = cl(k * Jm[i] / SLEN, 0.03, 0.14);
+      N2[i] = v + be * (In[i] - v);
+    }
   }
+  S.N = N2; S.N2 = N;
 }
 
 export function update(dt, input, params) {
@@ -207,7 +224,6 @@ export function update(dt, input, params) {
   for (let i = 0; i < 4; i++) if (isFinite(kv[i])) S.k[i] += (kv[i] - S.k[i]) * al;
   if (S.first) {
     S.first = false;
-    for (let i = 0; i < NPART; i++) respawn(S, i, true);
     // the sheet has been sliding for a while: 14 s of the physics in steps of two frames
     const n = floor(RUN / (2 * DT));
     for (let q = 0; q < n; q++) stepSim(S, 2 * DT);
@@ -221,68 +237,65 @@ export function update(dt, input, params) {
 export function draw(display, params) {
   const S = params.s;
   if (!S || !S.k) return;
-  const K = S.k, Sa = S.Sa, T = S.T, rows = S.rows;
-  Sa.fill(0);
-  // the streaks: each a trail traced back down the streamline from its head
-  for (let p = 0; p < NPART; p++) {
-    const x0 = S.x[p], y0 = S.y[p], u = S.age[p] / S.life[p];
-    const env = sin(PI * u);
-    if (env <= 0.02) continue;
-    fieldAt(S, x0, y0);
-    const jm = sqrt(gJx * gJx + gJy * gJy);
-    if (jm < 0.12) continue;
-    const q = pow(cl(jm / 4.5, 0, 1), 0.6) * env * env * (0.5 + 0.5 * S.amp[p]);
-    const spd = SPD * jm, L = cl(0.3 * spd, 3, 11), n = floor(L) + 1;
-    let x = x0, y = y0;
-    for (let k = 0; k <= n; k++) {
-      if (k > 0) {
-        fieldAt(S, x, y);
-        const m = sqrt(gJx * gJx + gJy * gJy);
-        if (m < 0.05) break;
-        x -= gJx / m; y -= gJy / m;
-      }
-      const w = q * pow(1 - k / (n + 1), 1.4) * 0.5;
-      const ix = floor(x - 1.5), iy = floor(y - 1.5);
-      for (let b = max(0, iy); b <= min(H - 1, iy + 3); b++) {
-        const dy = b + 0.5 - y;
-        for (let a = max(0, ix); a <= min(W - 1, ix + 3); a++) {
-          const dx = a + 0.5 - x, id = ((dx * dx + dy * dy) * 16) | 0;
-          if (id < STN) Sa[b * W + a] += w * ST[id];
+  const K = S.k, T = S.T, rows = S.rows;
+  // the current drawn as light: the carried noise smoothed along the streamlines, KS steps of one LED each way
+  const Nn = S.N, Ux = S.Ux, Uy = S.Uy, Jm = S.Jm, L = S.L, jlo = 0.02 * S.jpk, jst = 0.1 * S.jpk, jabs = 0.55 + 0.45 * sm(0.5, 3.5, S.jpk);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      if (Jm[i] < jlo) { L[i] = 0; continue; }
+      let acc = Nn[i], wsum = 1;
+      for (let dir = -1; dir <= 1; dir += 2) {
+        let px = x + 0.5, py = y + 0.5;
+        for (let k = 1; k <= KS; k++) {
+          const gx = px < 0 ? 0 : px >= W ? W - 1 : px | 0, gy = py < 0 ? 0 : py >= H ? H - 1 : py | 0, j = gy * W + gx;
+          px += dir * Ux[j]; py += dir * Uy[j];
+          const hx = px < 0 ? 0 : px >= W ? W - 1 : px | 0, hy = py < 0 ? 0 : py >= H ? H - 1 : py | 0;
+          const w = 1 - k / (KS + 1);
+          acc += w * Nn[hy * W + hx]; wsum += w;
         }
       }
+      L[i] = acc / wsum;
     }
+  }
+  // the smoothed noise is turned into strokes by a threshold set from its own spread where the current is strong, so a streak is one in four there however the noise came out
+  {
+    let a = 0, b = 0, n = 0;
+    for (let i = 0; i < NPX; i += 3) if (Jm[i] > jst) { a += L[i]; b += L[i] * L[i]; n++; }
+    if (n > 20) { a /= n; b = sqrt(max(b / n - a * a, 1e-6)); S.mu += (a - S.mu) * 0.1; S.sd += (b - S.sd) * 0.1; }
   }
   const ang = K[0] * TAU, c = cos(ang), s = sin(ang), kk = (1 - c) / 3, hh = s / sqrt(3);
   const m00 = c + kk, m01 = kk - hh, m02 = kk + hh, m10 = kk + hh, m12 = kk - hh, m20 = kk - hh, m21 = kk + hh;
   // the exposure of the heat follows the hottest point, so a sheet at three times the speed is hotter and longer and not just white
-  const T0 = T0B * pow(max(S.tpk, 1) / 30, 0.55);
-  const f = S.roff, jref = 1 / 4.5;
+  const T0 = T0B * pow(max(S.tpk, 0.3) / 20, 0.9);
+  const f = S.roff, bandx = 20 * sin(0.047 * S.t + S.cw[0]) + 9 * sin(0.0173 * S.t + S.cw[1]);
   for (let y = 0; y < H; y++) {
     const ra = ((S.rhead + y + 1) % NRB) * W, rb = ((S.rhead + y) % NRB) * W;
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
       // the brushed metal, in the sheet's own frame
       const tex = (1 - f) * rows[ra + x] + f * rows[rb + x];
-      const lum = 0.86 + 0.55 * tex;
-      let r = 0.1 * lum, g = 0.2 * lum, b = 0.23 * lum;
+      const lum = cl(0.9 + 0.42 * tex, 0.4, 1.4);
+      const lq = (x - 32 + 0.3 * (y - 64) - bandx) / 15, sheen = 1 + 0.35 * exp(-lq * lq);
+      let r = 0.13 * lum * sheen, g = 0.21 * lum * sheen, b = 0.245 * lum * sheen;
       // the heat
-      const tn = 1 - exp(-pow(T[i] / T0, 0.62));
+      const tn = 1 - exp(-pow(T[i] / T0 * (1 + 0.28 * tex), 2.1));
       if (tn > 0.01) {
         const qi = ((tn * (NQ - 1)) + 0.5) | 0, al = sm(0.02, 0.3, tn);
         const hr = HLUT[qi * 3], hg = HLUT[qi * 3 + 1], hb = HLUT[qi * 3 + 2];
         r = 1 - (1 - r) * (1 - hr * al); g = 1 - (1 - g) * (1 - hg * al); b = 1 - (1 - b) * (1 - hb * al);
       }
-      // the pole glows
-      const gn = S.GN[i], gs = S.GS[i];
-      r = 1 - (1 - r) * (1 - 0.26 * gn - 0.62 * gs);
-      g = 1 - (1 - g) * (1 - 0.34 * gn - 0.18 * gs);
-      b = 1 - (1 - b) * (1 - 0.92 * gn - 0.32 * gs);
       // the currents
-      const jw = sm(0, 1, S.Jm[i] * jref) * 0.2;
-      const I = min(Sa[i], 1.4), wh = sm(0.55, 1.2, I);
-      const sr = 0.35 + 0.65 * wh, sg = 0.92 + 0.08 * wh, sb = 1;
-      const ii = min(I, 1) * 0.95 + jw * 0.4;
+      const jw = sm(0, 1, S.Jm[i] / S.jpk) * 0.16;
+      const I = sm(0.4, 1.5, (S.L[i] - S.mu) / S.sd) * sm(0.03 * S.jpk, 0.17 * S.jpk, S.Jm[i]) * jabs, wh = sm(0.7, 1, I);
+      const sr = 0.32 + 0.5 * wh, sg = 0.9 + 0.1 * wh, sb = 1;
+      const ii = 0.8 * I + jw * 0.35;
       r = 1 - (1 - r) * (1 - sr * ii); g = 1 - (1 - g) * (1 - sg * ii); b = 1 - (1 - b) * (1 - sb * ii);
+      // the pole glows, over everything
+      const gn = S.GN[i], gs = S.GS[i];
+      r = 1 - (1 - r) * (1 - 0.2 * gn - 0.5 * gs);
+      g = 1 - (1 - g) * (1 - 0.26 * gn - 0.14 * gs);
+      b = 1 - (1 - b) * (1 - 0.7 * gn - 0.28 * gs);
       let R = m00 * r + m01 * g + m02 * b, G = m10 * r + m00 * g + m12 * b, B = m20 * r + m21 * g + m00 * b;
       R = R < 0 ? 0 : R > 1 ? 1 : R; G = G < 0 ? 0 : G > 1 ? 1 : G; B = B < 0 ? 0 : B > 1 ? 1 : B;
       display.setPixel(x, y, (R * 255) | 0, (G * 255) | 0, (B * 255) | 0);
