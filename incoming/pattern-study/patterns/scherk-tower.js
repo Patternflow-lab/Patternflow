@@ -63,7 +63,8 @@ export function setup(params) {
     lutA: lut(RAMP_A), lutB: lut(RAMP_B), blobs,
     bx: new Float32Array(W * 3), by: new Float32Array(H * 3),
     col: new Float32Array(W * H * 3), dep: new Float32Array(W * H), side: new Uint8Array(W * H), bgc: new Float32Array(W * H * 3), hb: new Float32Array(W * H * 3), ht: new Float32Array(W * H * 3), gain: 1, gfirst: true,
-    ph: [TAU * Math.random(), TAU * Math.random(), TAU * Math.random(), TAU * Math.random(), TAU * Math.random(), TAU * Math.random()],
+    // phases of the slow motion, picked so that the tower opens with both faces in view and a saddle crossing
+    ph: [5.198, 5.129, 0.578, 3.4, 5.299, 4.901],
   };
 }
 
@@ -71,7 +72,7 @@ function applyKnobs(S, jump, d) {
   const K = S.k;
   const a = jump ? 1 : 1 - exp(-d / 0.35);
   // Wings 0.5..3.5 -> half angle a from 0.31 to 1.22 rad, the centre the angle wanders about; the square tower is a = pi/4
-  const th = mx(0.50, 1.05, (cl(K[1], 0.5, 3.5) - 0.5) / 3);
+  const th = mx(0.42, 1.12, (cl(K[1], 0.5, 3.5) - 0.5) / 3);
   S.th += (th - S.th) * a;
   S.eye += (cl(K[2], -1, 1) - S.eye) * a;
   S.reach += (cl(K[3], -1, 1) - S.reach) * a;
@@ -99,8 +100,8 @@ export function draw(display, params) {
   const z0 = 0.045 * t + 3.2 * sin(0.0611 * t + ph[2]) + 2.4 * sin(0.0413 * t + ph[3]) + 1.2 * sin(0.0937 * t + ph[4]);
   // the shape itself wanders: the half angle of the wings over most of its range in two to four minutes, folded back at the ends
   const th = fold(S.th + 0.24 * sin(0.0617 * t + ph[5]) + 0.17 * sin(0.0431 * t + ph[0] * 2) + 0.11 * sin(0.0293 * t + ph[1] * 2), 0.28, 1.26);
-  const eye = fold(mx(0.28, 0.72, (S.eye + 1) / 2) + 0.26 * sin(0.0541 * t + ph[1] * 2) + 0.16 * sin(0.0337 * t + ph[2] * 2), 0.05, 0.95);
-  const R = fold(mx(2.0, 3.1, (S.reach + 1) / 2) + 0.5 * sin(0.0489 * t + ph[3] * 2) + 0.3 * sin(0.0317 * t + ph[4] * 2), 1.4, 3.8);
+  const eye = fold(mx(0.22, 0.78, (S.eye + 1) / 2) + 0.26 * sin(0.0541 * t + ph[1] * 2) + 0.16 * sin(0.0337 * t + ph[2] * 2), 0.05, 0.95);
+  const R = fold(mx(1.9, 3.2, (S.reach + 1) / 2) + 0.5 * sin(0.0489 * t + ph[3] * 2) + 0.3 * sin(0.0317 * t + ph[4] * 2), 1.4, 3.8);
   const ZS = 40;                                      // half height of the cut, units
   const SC = QS * 7.4 * (1 + 0.12 * sin(eye)) * (1 + 0.10 * sin(0.0293 * t + ph[5] * 2));  // LEDs per unit at the axis
   const DD = 15 + 3 * sin(0.0367 * t + ph[4] * 3);      // eye distance from the axis
