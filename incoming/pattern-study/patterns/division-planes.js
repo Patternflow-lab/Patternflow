@@ -1,27 +1,28 @@
 // ===== Patternflow pattern =====
 // Title:   Division Planes
 // Family:  celldivision
-// Idea:    A tissue of convex polygon cells is carried outward by a slow growth flow, every cell that reaches its size splits along the shortest wall through its centre, and the new wall flashes white-hot and spreads from the middle to the rim before it cools to a glowing teal line between dim, domed cells.
+// Idea:    A tissue of polygon cells is carried outward by a slow growth flow, each cell that reaches its size splits along the shortest wall through its centre, and the new wall flashes white and spreads from its middle to its ends before it cools to a glowing teal line between dim, domed cells.
 // Author:  patternflow-lab
 // Date:    2026-11-29
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: the plane of a plant cell division lies across its long axis (Julius Hofmeister, 1863, from memory), the new wall takes the shortest path through the cell centre like a soap film (Louis Errera, 1886, from memory), and the choice among near-shortest walls is probabilistic (Besson and Dumais, 2011, from memory), original drawing, pattern round 284
+// Lineage: a plant cell divides across its long axis (Julius Hofmeister, 1863, from memory); the new wall takes the shortest path through the cell centre, as a soap film would (Louis Errera, 1886, from memory); the wall chosen among near-shortest ones is a probabilistic pick (Besson and Dumais, 2011, from memory); original drawing, pattern round 284
 // Round:   284
 // ===============================
 // @matrix 64x128
 // @knobs Hue=0..1, Growth=0.5..3, Size=-1..1, Order=-1..1
 //
-// Knob 1: Hue. Turns the walls and cell bodies once round the wheel. At 0 the walls are teal-green with a few amber lineages, the same again at 1.
-// Knob 2: Growth. 0.5 to 3, opening at 2. The speed of the growth flow and so the rate of division. The flow is u = G (p - c) with G = 0.0115 times K/2 a second plus a strain and a small turn, so at the opening a cell doubles its area in about 30 s, at 0.5 in about 2 minutes and at 3 in 20 s.
-// Knob 3: Size. -1 to 1, opening at 0. The area at which a cell divides, 300 LED squared times 2.1 to the power K: 143 at -1 (cells about 9 LED across), 300 at 0 (about 14), 630 at 1 (about 20). Turn it down and every cell that is now too big splits at once.
-// Knob 4: Order. -1 to 1, opening at 0.06. How strictly the shortest wall is kept. Each of 40 directions through the centre is weighted by exp(-b (L / Lmin - 1)), L the length of the wall it would make, with b = 85 o^2 and o = (K + 1) / 2. At -1 the cut is at a random angle and the tissue turns ragged; at 1 it is the exact Errera cut and the cells stay compact and tile into files.
+// Knob 1: Hue. Turns the walls and the cell bodies once round the wheel. At 0 the walls are teal-green with a few amber lineages; 1 is the same as 0.
+// Knob 2: Growth. 0.5 to 3, opening at 2. The speed of the growth flow and so how often cells divide. The flow is u = M (p - c) with M = 0.016 K/2 a second on both axes, so at the opening a cell doubles its area in about 22 s; at 0.5 in about 87 s, at 3 in about 14 s. The strain, the turn and the two waves below scale with it.
+// Knob 3: Size. -1 to 1, opening at 0. The area at which a cell divides, 300 LED squared times 2.1 to the power K, each cell with its own 0.8 to 1.25 of that: 143 at -1 (cells about 10 LED across), 300 at 0 (about 14), 630 at 1 (about 21). Turn it down and the cells that are now too big split at once, at most six a step, so the change runs through the tissue in a second or two.
+// Knob 4: Order. -1 to 1, opening at 0.06. How strictly the shortest wall is kept. The chord through the centre is measured in 40 directions and each is weighted by exp(-b (L / Lmin - 1)), L the length of the wall it would make, b = 3 + 82 o^2, o = (K + 1) / 2. At -1 the cut is nearly at random and cells turn into long splinters and fans; at the opening b is 26 and cells keep to files of bricks; at 1 it is the exact Errera cut.
 //
-// The model. The tissue is a mesh of convex polygon cells that fills the panel and a margin of 18 LED beyond it. Every vertex moves with the growth flow, u(p) = M (p - c) plus two slow plane waves, where c is a growth centre that wanders off the middle on periods that do not divide, M holds an isotropic part (the growth), a pure strain
-// whose axis turns slowly (the growth is faster along one direction, so cells stretch that way) and a small rotation that changes sign. A vertex shared by two cells is moved by the same function in both, so the mesh stays whole. A cell whose area passes its own size (the Size knob times a random 0.8 to 1.25) divides.
-// The chord through its centroid is measured in 40 directions, one is drawn with the Order weights, and the cell is cut by that line, nudged a little off the centroid so daughters are not twins; each daughter gets a fresh random size and a tint a little off its mother's. The two points where the new wall meets the old ones are added as vertices to the neighbours that own that stretch of wall, so no gap opens.
-// Because the flow carries every point outward from c, cells leave over the edges, the margin is dropped when it is wholly out of sight, and division makes up the area, so the panel is full for ever. The first update cuts one large cell and runs 50 s of tissue life, so the panel opens full and mixed in size. A cell that has no neighbour cut of its own for 60 s is not special: nothing here is on a clock.
-// What is exact: the flow as a map of the plane, the shortest-chord rule with a Boltzmann choice (the form of the Besson and Dumais fit, with my own constants), the centrifugal growth of the new wall. What is drawn for the eye: the compression of time (a plant tissue doubles in days), the colours, a lineage that turns amber at about one cell in eleven, a dark moat inside every wall for the turgor shading,
-// a dome of fluorescence that is brighter in the middle of a cell and in a cell near its division, a slow shimmer in each cell, and the white flash on a new wall that fades in a second. Walls are 2 LED across with a faint halo, since a 1 LED line would read as dirt on the panel.
+// The model. The tissue is a mesh of polygon cells that fills the panel and 18 LED beyond it on every side. Each vertex moves with the growth flow u(p) = M (p - c) + two plane waves. The centre c wanders up to 15 LED to either side and 30 up or down of the middle, on periods that do not divide. M holds the growth, a strain whose axis turns slowly (growth is faster along one direction, so cells stretch that way) and a small turn that changes sign.
+// The waves are one along their own direction (growth uneven by 0.14 K/2 LED a second over 84 LED) and one across (shear, 0.12 K/2 over 61 LED). A vertex that two cells share is moved by the same function in both, so the mesh stays whole. A cell whose area passes its own size divides: the chord through its centroid is tried in 40 directions, one is drawn with the Order weights, and the cell is cut by that line, nudged off the centroid by about 6 percent of its width so the daughters are not twins.
+// Each daughter draws a new size and a tint a little off its mother's. The two points where the new wall meets old ones are added as vertices to the neighbours that own that stretch of wall, so no gap opens. The flow carries every point away from c, cells leave over the edges, a cell wholly beyond the 18 LED margin is dropped, and division makes up the area, so the panel is full for ever.
+// The first update starts with one cell 96 by 164 LED, cut at random offsets for half a second, and then runs 50 s of tissue life, so the panel opens full and mixed in size. Nothing is on a clock, and the strain, the waves and the centre all run on periods that do not divide.
+// What is exact: the flow as a map of the plane, the shortest-chord rule with a Boltzmann pick (the form of the Besson and Dumais fit, with my own constants), the daughters sharing the new wall, and the wall of a real cell plate growing outward from the middle. What is drawn for the eye: the speed (a plant tissue doubles in days), the colours,
+// a lineage that turns amber, about one cell in fifteen, and is dropped again with a probability of 0.55 at each division so no amber clone grows large, a dark moat 2 LED inside every wall for the turgor shading, a dome of fluorescence that is brighter in the middle of a cell and in a cell close to dividing, a slow shimmer of 14 s in each cell,
+// and the white flash on a new wall, which fades with a time constant of 0.75 s while the wall takes 0.7 s to reach its ends. Walls are 2 LED across with a faint halo, since a 1 LED line reads as dirt on the panel.
 
 const W = 64, H = 128;
 const { floor, ceil, exp, sin, cos, sqrt, min, max, abs, pow, PI } = Math;
@@ -242,10 +243,13 @@ function stepSim(S) {
     const c = cells[ci];
     if (c.bx1 < -MG || c.bx0 > W + MG || c.by1 < -MG || c.by0 > H + MG || c.area < 1) { cells[ci] = cells[cells.length - 1]; cells.pop(); }
   }
+  // a few divisions a step at most, so a drop of the Size knob spreads over a second or two
   const jf = t < 0.5 ? 0.3 : 0.06, nc = cells.length;
-  for (let ci = 0; ci < nc; ci++) {
+  let budget = t < 1 ? 9999 : 6;
+  for (let ci = 0; ci < nc && budget > 0; ci++) {
     const c = cells[ci];
     if (c.area > c.thr * S.adiv && cells.length < MAXC - 4) {
+      budget--;
       if (!divide(S, ci, jf)) c.thr *= 1.15;
     }
   }
