@@ -1,28 +1,28 @@
 // ===== Patternflow pattern =====
 // Title:   Photon Lanes
 // Family:  photonstats
-// Idea:    Three lanes of light, thermal, laser and a single emitter, scroll down the panel as haze and clicks on two detectors, a bridge joins every pair of clicks that land together, and under each lane the delay histogram built from those pairs grows a peak, stays flat or digs a hole.
+// Idea:    Three lanes of light scroll down the panel, thermal, laser and a single emitter, each with haze and the clicks of two detectors; a bridge joins every pair of clicks that land together, and under each lane the delay histogram built from those pairs grows a peak, stays flat or digs a hole.
 // Author:  patternflow-lab
 // Date:    2026-11-29
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: intensity interferometry (Robert Hanbury Brown and Richard Twiss, 1956, from memory), the quantum theory of optical coherence and g2 (Roy Glauber, 1963, from memory), photon antibunching in resonance fluorescence (Jeff Kimble, Mario Dagenais and Leonard Mandel, 1977, from memory), a complex Ornstein-Uhlenbeck field for chaotic light and a renewal process for the emitter, original drawing, pattern round 284
+// Lineage: intensity interferometry (Robert Hanbury Brown and Richard Twiss, 1956, from memory), the quantum theory of optical coherence and g2 (Roy Glauber, 1963, from memory), photon antibunching in resonance fluorescence (Jeff Kimble, Mario Dagenais and Leonard Mandel, 1977, from memory), the Ornstein-Uhlenbeck process (1930, from memory) for chaotic light and a renewal process for the emitter, original drawing, pattern round 284
 // Round:   284
 // ===============================
 // @matrix 64x128
-// @knobs Hue=0..1, Rate=0.5..3.5, Coherence=-1..1, Window=0.02..0.12
+// @knobs Hue=0..1, Rate=0.5..3, Coherence=-1..1, Window=0.02..0.1
 //
 // Knob 1: Hue. Turns all three lights once round the wheel about the grey axis, so the sum of the channels stays put: amber, blue-white and green from the left at 0 and again at 1.
-// Knob 2: Rate. 0.5 to 3.5, opening at 2. The photon rate on each detector is 3 K a second, 1.5 to 10.5, 6 at the opening, and the scroll speed is 24 (K / 2)^0.35 rows a second, 17 to 31. The emitter is pumped K / 2 times as hard as it decays, so its rate is the smaller 1 / (life (1 + 2 / K)) and its dip narrows a little as K goes up.
-// Knob 3: Coherence. -1 to 1, opening at 0. Scales every time the physics owns by c = exp(0.8 K): 0.45 to 2.2. The thermal intensity forgets itself in 0.5 c s, so the bunching peak is a spike at -1 and fills the lane at 1. The emitter's lifetime is 0.14 c s, so its hole goes from two LED wide to the whole lane and its flashes lengthen with it.
-// Knob 4: Window. 0.02 to 0.12 s, opening at 0.06. The coincidence window and the width of one histogram bin: the lane's 20 columns are 20 bins of this width, so the delay axis runs 0.2 s a side at 0.02 and 1.2 s a side at 0.12. Two clicks closer than half of it get a bridge. A narrow window zooms in on the peak and the hole, a wide one shows them as thin spikes and bridges every other click.
+// Knob 2: Rate. 0.5 to 3, opening at 2. Each detector counts 3 K photons a second from the thermal and the laser lane, 1.5 to 9, 6 at the opening. The scroll runs 24 (K / 2)^0.35 rows a second, 15 to 28, so the raster holds about 3.6 s at the opening. The emitter is pumped 1.5 K / 2 times as hard as it decays, so it emits 1.9 a second at 0.5, 4.3 at the opening and 5 at 3, and its hole narrows a little as the pump goes up.
+// Knob 3: Coherence. -1 to 1, opening at 0. Scales every time the physics owns by c = exp(0.8 K), 0.45 to 2.2. The thermal intensity forgets itself in 0.5 c s, so the bunching peak is a spike at -1 and fills the lane at 1, and the amber bursts shorten or lengthen with it. The emitter's lifetime is 0.14 c s, so its hole goes from two LED wide to the whole lane and its flashes follow.
+// Knob 4: Window. 0.02 to 0.1 s, opening at 0.06. The coincidence window and the width of one histogram bin: the lane's 20 columns are 20 bins of this width, so the delay axis runs 0.2 s a side at 0.02 and 1 s a side at 0.1. An A and a B click closer than half of it get a bridge, and the bridge is as thick as the window, about 2 to 4 LED. Narrow zooms in on the peak and the hole, wide shows them as spikes and bridges more clicks.
 //
-// The model. A beam falls on a 50/50 splitter and two detectors, A and B, count. Each photon goes to A or B with probability one half. The histogram of tB - tA over all pairs, divided by what two unrelated streams of the same rates would give, is g2(tau). Thermal light is a complex Gaussian field z that wanders as an Ornstein-Uhlenbeck
-// process with memory tc, exact for each step, so the intensity |z|^2 has mean 1 and an exponential spread, and photons arrive at the rate r |z|^2. That is bunching: g2 = 1 + exp(-2 |tau| / tc), 2 at zero delay. Laser light has constant intensity and Poisson clicks, g2 = 1. The emitter is a renewal process: after each emission it waits an exponential time for the pump
-// and an exponential time for the decay, so two photons never leave it together and g2 = 1 - exp(-(p + d) tau), 0 at zero delay: antibunching. The emission times and the thinning are drawn click by click at 240 steps a second, and the picture is the process itself.
-// The histogram is kept in 261 bins of 10 ms, +-1.3 s, and every new click is paired with the earlier clicks of the other detector, once. What the pairs would be for unrelated streams is added in beside them, bin for bin, from the lane's mean rate, so g2 is the ratio of two sums and stays right when a knob moves the rate. Both sums forget with exponential weight, 16 s for thermal and laser and 36 s for the emitter, which has fewer pairs.
-// A knob that changes tc or the emitter's lifetime cuts the old sums by exp(-3 |d ln| ) so the new shape shows in seconds. The Window knob only reads the fine bins in wider or narrower bins, so it answers at once.
-// What is drawn for the eye: the haze behind each lane is 1 - exp(-0.9 I) of the lane's light on a faint wash, the emitter's haze is its photon wave packet, which dies with the lifetime and is scaled up to read; the clicks are 2 LED blobs on two rails, the bridge is a 2 LED bar between the rails for every pair inside the window, the scene fades with age, and the histogram is shown from 0 to 2.7 with its crest lit
-// and a faint bar at g2 = 1. The time scale is a few hundred times the clock of real thermal light, which has a coherence time of picoseconds. Nothing repeats, because every click is a draw.
+// The model. A beam falls on a 50/50 splitter and two detectors, A and B, count. Each photon goes to A or B with probability one half. The histogram of tB - tA over all pairs, divided by what two unrelated streams of the same rates would give, is g2(tau). Thermal light is a complex Gaussian field z that wanders as an Ornstein-Uhlenbeck process with memory tc, stepped exactly, so the intensity |z|^2 has mean 1 and an exponential spread,
+// and photons arrive at the rate r |z|^2. That is bunching: g2 = 1 + exp(-2 |tau| / tc), 2 at zero delay. Laser light has constant intensity and Poisson clicks, g2 = 1. The emitter is a renewal process: after each emission it waits an exponential time for the pump and an exponential time for the decay, so two photons never leave it together and g2 = 1 - exp(-(p + d) tau), 0 at zero delay: antibunching.
+// The clicks are drawn one by one at 240 steps a second (a Bernoulli draw a step, close to Poisson while the chance a step is small; the emitter's times are exact), so the picture is the process itself and nothing in it is a loop.
+// The histogram is kept in 261 bins of 10 ms, +-1.3 s, and every new click is paired once with the earlier clicks of the other detector. What the pairs would be for unrelated streams of the lane's mean rate is added beside them, bin for bin, so g2 is the ratio of two sums and stays right when a knob moves the rate. The model's mean rate is used for it, where a lab would use the counts. Both sums forget with exponential weight, 16 s for thermal and laser, 60 s for the emitter, which has fewer pairs,
+// and longer at a low Rate. A change in tc or in the emitter's lifetime cuts both sums by exp(-3 |d ln|) so the new shape shows in seconds. Window only reads the fine bins in wider or narrower bins (a triangle of half width 1.25 bins, never under 35 ms), so it answers at once. The first update runs 60 s of the process.
+// What is drawn for the eye: the haze behind a lane is 1 - exp(-0.9 I) of the lane's light on a faint wash, the laser's turned down, and the emitter's haze is its wave packet, 1.35 exp(-t / 1.4 life), squared and scaled so it flashes and goes dark between, as a glow round the emitter and not across the lane. Clicks are 2 LED blobs a little off two rails by a fixed hash of their time. A bridge is a 2 to 4 LED bar between the rails with a soft flash round it,
+// thinned where they crowd. The scene fades with age to half at the bottom of the raster. The histogram is shown from 0 to 2.1 with its crest lit, a faint bar at g2 = 1, and a glint on the bin each new pair lands in. The wash under the haze and the histogram zone keeps every corner lit and carries no physics. The time scale is a few hundred times slower than real thermal light, whose coherence time is picoseconds, and the clicks are about a dozen a second where a lab counts millions.
 
 const W = 64, H = 128;
 const { floor, exp, log, sqrt, sin, cos, min, max, abs, round, PI } = Math;
@@ -39,7 +39,7 @@ const HS = 1 / 240, RING = 2048, RMASK = RING - 1;
 const KEEP = 6.6, TF = (JB + 0.49) * DL;
 const TAUF = [16, 16, 60];                     // forgetting time of each lane's sums
 const BASE = [[1.0, 0.5, 0.06], [0.58, 0.72, 0.92], [0.22, 1.0, 0.34]];
-const WASH = [0.14, 0.14, 0.17], WASHH = [0.22, 0.22, 0.27];   // under the haze, and in the histogram zone
+const WASH = [0.14, 0.14, 0.21], WASHH = [0.22, 0.22, 0.34];   // under the haze, and in the histogram zone
 
 let gSp = 0, gHas = false;
 function gauss() {
@@ -172,7 +172,7 @@ function advance(S, d) {
     S.pz[L] = val;
   }
   for (let L = 0; L < NL; L++) {
-    const f = exp(-d / TAUF[L]), Hh = S.Hh[L], Ee = S.Ee[L];
+    const f = exp(-d / (TAUF[L] * cl(2 / S.k[1], 1, 3))), Hh = S.Hh[L], Ee = S.Ee[L];
     for (let j = 0; j < NB; j++) { Hh[j] *= f; Ee[j] *= f; }
   }
   const gd = exp(-d / 0.16);
@@ -273,6 +273,7 @@ export function draw(display, params) {
     }
     // the bridges: an A click and a B click inside the window
     const qa = S.qa[L], qb = S.qb[L], half = 0.5 * dw;
+    let lastY = 999;
     for (let i = 0; i < qa.n; i++) {
       const ta = qget(qa, i);
       if ((T - ta) * v > RH + 3) continue;
@@ -282,14 +283,17 @@ export function draw(display, params) {
         if (d < -half) break;
         const y = (T - 0.5 * (ta + tb)) * v;
         if (y > RH + 3) break;
+        if (abs(lastY - y) < 1.5) continue;   // a crowd of coincidences is drawn as a ladder, not a slab
+        lastY = y;
         const fa = 1 - 0.55 * sm(0, RH, y);
         const xs = round(xA + jit(ta) + 1.5), xe = round(xB + jit(tb) - 1.5);
-        const hw = max(0.9, 0.5 * dw * v), ya = max(0, floor(y - hw - 3)), yb = min(H - 1, floor(y + hw + 3));
-        for (let yy = ya; yy <= yb; yy++) {
-          const dy = abs(yy + 0.5 - y), g1 = 1 - sm(hw - 0.3, hw + 0.9, dy), g2 = 0.25 * exp(-0.5 * dy * dy / 3.0);
-          for (let x = xs; x < xe; x++) {
-            const e = (g1 * 0.95 + g2) * fa, i2 = yy * W + x;
-            const wr = mx(lc[0], 1, 0.7), wg = mx(lc[1], 1, 0.7), wb = mx(lc[2], 1, 0.7);
+        const hw = max(0.9, 0.7 * dw * v);
+        const wr = mx(lc[0], 1, 0.7), wg = mx(lc[1], 1, 0.7), wb = mx(lc[2], 1, 0.7), sy2 = 2 * (1.6 + hw) * (1.6 + hw);
+        for (let yy = max(0, floor(y - 3 * (1.6 + hw))); yy <= min(H - 1, floor(y + 3 * (1.6 + hw))); yy++) {
+          const dy = abs(yy + 0.5 - y), g1 = 1 - sm(hw - 0.3, hw + 0.9, dy), g2 = 0.34 * exp(-dy * dy / sy2);
+          for (let x = x0 + 1; x < x0 + LWD - 1; x++) {
+            const ex = x < xs ? xs - x : x >= xe ? x - xe + 1 : 0;
+            const e = ((ex === 0 ? g1 * 0.8 : 0) + g2 * exp(-ex * ex / 18)) * fa, i2 = yy * W + x;
             R[i2] += wr * e; G[i2] += wg * e; B[i2] += wb * e;
           }
         }
@@ -299,7 +303,7 @@ export function draw(display, params) {
     const Hh = S.Hh[L], Ee = S.Ee[L], gv = S.gv, hp = S.hp;
     for (let c = 0; c < LWD; c++) {
       const tc = (c + 0.5 - LWD / 2) * dw;
-      const kh = 1.25 * dw;
+      const kh = max(1.25 * dw, 0.035);
       const ja = round((tc - kh) / DL) + JB, jb = round((tc + kh) / DL) + JB;
       let nu = 0, de = 0;
       for (let j = max(0, ja); j <= min(NB - 1, jb); j++) {
@@ -319,7 +323,7 @@ export function draw(display, params) {
       const x = x0 + c, ys = HB - hp[L * LWD + c], g = gl[L * LWD + c];
       for (let y = RH + 2; y < H; y++) {
         const yc = y + 0.5, dp = yc - ys;
-        const fill = sm(-0.6, 0.6, dp) * (0.1 + 0.62 * exp(-max(dp, 0) / 7));
+        const fill = sm(-0.6, 0.6, dp) * (0.12 + 0.78 * exp(-max(dp, 0) / 9));
         const crest = exp(-0.5 * dp * dp / 1.4) * (0.9 + 0.9 * g);
         const glow = dp < 0 ? 0.3 * exp(dp / 4) : 0;
         const lvl = 0.3 * exp(-0.5 * (yc - y1) * (yc - y1) / 0.8);
