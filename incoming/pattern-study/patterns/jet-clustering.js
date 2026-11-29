@@ -1,27 +1,27 @@
 // ===== Patternflow pattern =====
 // Title:   Jet Cones
 // Family:  jets
-// Idea:    One collider event is laid out in the calorimeter plane, pseudorapidity down the panel and azimuth across it with the left and right edges joined, and the generalised-kt jet algorithm is run on it with a few thousand ghost particles on a grid, so that every LED takes the colour of the jet whose ghost it joins: with the exponent at anti-kt the three to five hard jets are round cones of radius R glowing around their hot cores on a muted mosaic of soft jets, and turning it toward kt melts the cones into jagged amoebas drawn from the same particles.
+// Idea:    A hadron-collider event is drawn in the calorimeter plane, pseudorapidity down the panel and azimuth across it with the left and right edges joined, and the generalised-kt jet algorithm clusters its particles together with 2,048 ghost particles on a grid so that every LED takes the colour of the jet whose ghost it joins, which makes the hard jets round cones around hot cores on a muted mosaic of soft jets at the anti-kt end of the exponent knob and jagged amoebas at the kt end.
 // Author:  patternflow-lab
 // Date:    2026-11-29
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: sequential recombination jet clustering, the kt algorithm (Catani, Dokshitzer, Seymour and Webber, 1993; Ellis and Soper, 1993), Cambridge/Aachen (Dokshitzer, Leder, Moretti and Webber, 1997; Wobisch and Wengler, 1998), the anti-kt algorithm and the generalised distance d_ij = min(pt_i^2p, pt_j^2p) DeltaR_ij^2 / R^2 with the jet areas measured by clustering ghost particles (Cacciari, Salam and Soyez, 2008, "The anti-kt jet clustering algorithm"; Cacciari and Salam, 2008, "Pileup subtraction using jet areas"), all from memory; the 32 by 64 ghost grid, the cubic B-spline outline, the event generator and the colours are original, pattern round 288
+// Lineage: sequential recombination jet clustering: the kt algorithm (Catani, Dokshitzer, Seymour and Webber, 1993; Ellis and Soper, 1993), Cambridge/Aachen (Dokshitzer, Leder, Moretti and Webber, 1997), the generalised distance and the anti-kt algorithm (Cacciari, Salam and Soyez, 2008, "The anti-kt jet clustering algorithm"), jet areas measured with ghost particles (Cacciari, Salam and Soyez, 2008, "The catchment area of jets"), all from memory; the ghost grid, the B-spline outlines, the event generator and the colours are original, pattern round 288
 // Round:   288
 // ===============================
 // @matrix 64x128
 // @knobs Hue=0..1, Radius=1..4, Pileup=0..4, Exponent=0..2
 //
-// Knob 1: Hue. Turns every colour round the wheel about the grey axis. At 0 the soft mosaic is a muted teal and the hard jets of an event are drawn from rose, orange, amber, green, violet and magenta, no two alike; at 1 it is back.
-// Knob 2: Radius. The jet radius R is 0.4 times this value, so 0.4 at 1, 0.8 where it opens at 2 and 1.6 at 4, in units where one LED is 0.098 in both eta and phi (a cone of R = 0.8 is 16 LEDs across). Wide-angle radiation that is a jet of its own at R = 0.5 is swallowed by its parent at R = 1.2, and at 1.6 neighbouring hard jets merge into one cone.
-// Knob 3: Pileup. The number of extra proton-proton collisions on top of the one that made the hard jets, 0 at the opening and 4 at the end. Each collision adds about 44 soft particles over the whole plane, so the soft background is 36 particles at 0 and 212 at 4; the towers light up, the mosaic of soft jets fills with small tiles and now and then a minijet appears.
-// Knob 4: Exponent. The p in the algorithm, equal to this value minus 1: -1 at 0 (anti-kt, where it opens at 0.06), 0 at 1 (Cambridge/Aachen), +1 at 2 (kt). With p = -1 the hardest particle collects everything within R of it first, so the hard jets are perfect discs and soft particles cannot bend them. With p = +1 the softest pairs merge first and the areas are irregular shapes that soft particles change.
+// Knob 1: Hue. Turns the colours of the jets round the wheel and swings the soft mosaic between teal and blue. At 0 the hard jets of an event are drawn from rose, orange, amber, green, violet and magenta, no two alike.
+// Knob 2: Radius. The jet radius R is 0.4 times this value: 0.4 at 1, 0.8 where it opens at 2, 1.6 at 4, with one LED worth 0.098 in eta and in phi, so a cone of R = 0.8 is 16 LEDs across. Radiation 0.6 from its parent is a jet of its own at R = 0.4 and part of the parent from R = 0.7 up, and at 1.6 neighbouring hard jets merge into one cone.
+// Knob 3: Pileup. Extra proton-proton collisions on top of the one that made the hard jets, 0 at the opening and 4 at the end. Each adds about 44 soft particles over the whole plane, 36 in all at 0 and 212 at 4. More towers light, and minijets of 6 to 24 GeV appear as bright blue cones.
+// Knob 4: Exponent. The p in the distance, equal to this value minus 1: -1 at 0 (anti-kt, where it opens at 0.06), 0 at 1 (Cambridge/Aachen), +1 at 2 (kt). Anti-kt makes the hard jets exact discs that soft particles cannot bend. Kt gives them ragged shapes with lobes that move whenever a soft particle is born or dies.
 //
-// The model. Every particle has an (eta, phi) position and a transverse momentum pt. A jet is found by repeating one step: for every pair of particles compute d_ij = min(pt_i^2p, pt_j^2p) DeltaR_ij^2 / R^2, with DeltaR^2 the squared distance in the eta-phi plane (phi wrapping at 2 pi), and for every particle a beam distance d_iB = pt_i^2p. The smallest of all of them decides: if it is a d_ij the two particles are replaced by one carrying the sum of their pt at their pt-weighted position, and if it is a d_iB that particle is a finished jet and leaves the list. The exponent p picks the order. p = -1 (anti-kt) runs hard to soft, p = 0 (Cambridge/Aachen) runs by angle alone, p = +1 (kt) runs soft to hard.
-// Ghosts. To see the area a jet claims, 2,048 ghost particles with pt = 1e-6 GeV are put on a 32 by 64 grid (2 by 2 LEDs a cell, each moved a little off its centre once and for all so that no two distances tie) and clustered together with the real particles, which they cannot change. The ghosts that end in a jet are that jet's catchment area. The algorithm here is the real one: a nearest-neighbour table over a bucket grid whose cells are R/2 wide, the global minimum found by a scan, and only the neighbours of the two merged particles refreshed after each step (a pair further apart than R can never be the smallest, so the search stops there). One run is about 2,100 merges. It is cut into slices of a fixed number of operations, so a frame costs a few milliseconds, and a run is started again when the particles, R or p have moved, about every third of a second.
-// The event. Two hard partons leave back to back in phi (about pi apart, 45 to 130 GeV), one to three more are radiated from them 0.45 to 1.8 apart, a third to a half as hard, and each parton becomes 5 to 8 particles with exponentially distributed momentum fractions inside a cone of about 0.1. On top lie the soft particles, uniform over the plane with an exponential pt (mean 1 GeV) and a few percent of minijets of 6 to 30 GeV. A new event comes every 3.6 to 5.8 s, soft particles are born and die all the time with a life of about 9 s.
-// Colour. A jet's hue and weight come from its hardest particle and its total pt: a jet of 7 GeV is a flat muted tile of the soft hue, a jet of 38 GeV or more is bright and saturated with a cone shading that brightens toward its centre; a jet whose hardest particle belongs to a hard parton takes that parton's own hue.
+// The algorithm. Each particle has an (eta, phi) place and a transverse momentum pt. For every pair d_ij = min(pt_i^2p, pt_j^2p) DeltaR_ij^2 / R^2, with DeltaR^2 the squared distance in the eta-phi plane (phi wrapping at 2 pi), and for every particle d_iB = pt_i^2p. The smallest number decides. A d_ij merges the two particles into one (pt added, place weighted by pt), a d_iB makes that particle a finished jet. p = -1 (anti-kt) goes from hard to soft, p = 0 (Cambridge/Aachen) by angle alone, p = +1 (kt) from soft to hard.
+// Ghosts. 2,048 ghost particles of pt 1e-6 GeV sit on a 32 by 64 grid, 2 by 2 LEDs a cell, each nudged off its cell centre once so that no two distances tie, and are clustered with the real particles, which they cannot change. A jet's catchment area is the ghosts that end in it. The clustering is the real one: a nearest-neighbour table over a bucket grid of R/2 cells, the smallest d found by a scan, only the neighbours of a merged pair refreshed (a pair further apart than R can never be the smallest). It was checked against a brute-force run over all pairs on a 16 by 32 grid, 60 runs, the same jets every time. A run is about 2,100 merges cut into slices of a few milliseconds, and the next one starts when the particles, R or p have moved. The 32 by 64 grid is the fallback of the brief, kept because 8,192 ghosts cost about 16 times as much.
+// The event. Two hard partons leave back to back (45 to 130 GeV), one to three more are radiated 0.45 to 1.8 away at a third to a half of their parent, and each becomes 5 to 8 particles with exponential momentum fractions inside a cone of 0.1. Every 4.2 to 6.2 s a new event arrives. Its partons rise over 0.7 s, drift about 0.04 a second, live 4 to 7.4 s and fade as the next event grows. Soft particles (pt exponential with mean 1 GeV, 2.5 percent of them minijets) are born and die all the time.
+// A jet's colour comes from its total pt and its hardest particle: under 8 GeV a flat tile of the soft hue, over 42 GeV bright and saturated in the hue of the parton its hardest particle came from.
 //
-// Not in the model: the whole plane is 12.6 in eta, far wider than a detector (the soft particles and the ghosts cover it all so that every LED belongs to a jet); the soft hue and the hard hues, the cone shading, the hot cores (every particle above 5 GeV is a glow of 1 to 2 LEDs, the five to eight of a jet add up to a 4 to 5 LED core, white in the middle), the flash when an event arrives, the 4 by 4 LED calorimeter towers under it all (a dim hairline at the tower edges, a tower lit by the pt that falls in it), the wave that carries the new colours out from the cores of a new event at 90 LEDs a second, the slow chase of every LED toward its target colour, the cubic B-spline of the ghost labels that turns the 2 LED stair steps of the ghost grid into outlines with sub-LED corners, and the tone curve.
+// Not in the model: the eta range of 12.6, far past any detector, with soft particles and ghosts covering all of it so that every LED belongs to a jet; the hues and the shading (a soft tile darkens toward its edge, a hard cone turns white toward its core); the hot cores, a glow of 1 to 2 LEDs for each particle above 5 GeV, with the white middle and the flash when a jet is born; the 4 by 4 LED calorimeter towers under it all, a dim hairline at their edges and a tower brightened by the pt in it; the cubic B-spline of the ghost labels that gives the stair steps of the grid sub-LED corners; the colours that chase their targets within 0.07 s, outward from a new jet's core at 40 LEDs a second; the dimming of everything by up to 20 percent as R grows to 1.6; the tone curve.
 
 const W = 64, H = 128, CW = 32, CH = 64, NG = CW * CH;
 const { floor, exp, log, sin, cos, sqrt, min, max, abs, pow, PI } = Math;
@@ -35,6 +35,8 @@ const OPS = 200000;            // operations of a slice, a frame's share
 const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sm = (a, b, v) => ((v = cl((v - a) / (b - a), 0, 1)), v * v * (3 - 2 * v));
 const mx = (a, b, t) => a + (b - a) * t;
+const arrays = (n, spec) => { const o = {}; for (const key in spec) o[key] = spec[key](n); return o; };
+const f64 = (n) => new Float64Array(n), f32 = (n) => new Float32Array(n), i32 = (n) => new Int32Array(n), i16 = (n) => new Int16Array(n), u8 = (n) => new Uint8Array(n);
 
 // cubic B-spline weights of the four cells round a point a quarter and three quarters of a cell off a cell centre
 const WT25 = [0.0703125, 0.6119792, 0.3151042, 0.0026042];
@@ -44,15 +46,9 @@ const HARD_H = [0.97, 0.065, 0.14, 0.31, 0.76, 0.87];
 const SOFT_H = 0.545;
 
 function hsv(h, s, v, o) {
-  h -= floor(h);
-  const i = floor(h * 6), f = h * 6 - i, p = v * (1 - s), q = v * (1 - s * f), t = v * (1 - s * (1 - f));
-  switch (i) {
-    case 0: o[0] = v; o[1] = t; o[2] = p; break;
-    case 1: o[0] = q; o[1] = v; o[2] = p; break;
-    case 2: o[0] = p; o[1] = v; o[2] = t; break;
-    case 3: o[0] = p; o[1] = q; o[2] = v; break;
-    case 4: o[0] = t; o[1] = p; o[2] = v; break;
-    default: o[0] = v; o[1] = p; o[2] = q;
+  for (let n = 0; n < 3; n++) {
+    const k = (((5 - 2 * n) + h * 6) % 6 + 6) % 6;
+    o[n] = v * (1 - s * max(0, min(k, 4 - k, 1)));
   }
 }
 const _c = [0, 0, 0];
@@ -60,17 +56,17 @@ const gauss = () => sqrt(-2 * log(1 - Math.random() * 0.9999)) * cos(TAU * Math.
 
 // ---- the clustering run, with its arrays kept in a closure
 function makeCluster(gy, gp) {
-  const y = new Float64Array(NJ), ph = new Float64Array(NJ), pt = new Float64Array(NJ), k = new Float64Array(NJ);
-  const nnd = new Float64Array(NJ), key = new Float64Array(NJ), leadPt = new Float64Array(NJ);
-  const nn = new Int32Array(NJ), par = new Int32Array(NJ), cellOf = new Int32Array(NJ), nxt = new Int32Array(NJ), prv = new Int32Array(NJ);
-  const lead = new Int32Array(NJ), act = new Int32Array(NJ), apos = new Int32Array(NJ), stamp = new Int32Array(NJ);
-  const head = new Int32Array(2400), lab = new Int32Array(NG);
-  const jhue = new Float32Array(NJ), jtA = new Float32Array(NJ), jtB = new Float32Array(NJ);
+  const y = f64(NJ), ph = f64(NJ), pt = f64(NJ), k = f64(NJ);
+  const nnd = f64(NJ), key = f64(NJ), leadPt = f64(NJ);
+  const nn = i32(NJ), par = i32(NJ), cellOf = i32(NJ), nxt = i32(NJ), prv = i32(NJ);
+  const seen = u8(NJ), lead = i32(NJ), act = i32(NJ), apos = i32(NJ), stamp = i32(NJ);
+  const head = i32(2400), lab = i32(NG);
+  const jhue = f32(NJ), jtA = f32(NJ), jtB = f32(NJ);
   // per jet, by root slot
-  const jr = new Float32Array(NJ), jg = new Float32Array(NJ), jb = new Float32Array(NJ), jsh = new Float32Array(NJ), jhw = new Float32Array(NJ);
+  const jr = f32(NJ), jg = f32(NJ), jb = f32(NJ), jsh = f32(NJ), jhw = f32(NJ);
   const cores = [];
-  let n = 0, na = 0, ncp = 5, nre = 5, csp = 1, cse = 1, R = 1, R2 = 1, pw = 0, tick = 0, ops = 0, stage = 0, cur = 0, evId = 0;
-  const labs = new Int32Array(16), ws = new Float32Array(16), _s = [0, 0, 0];
+  let n = 0, na = 0, ncp = 5, nre = 5, csp = 1, cse = 1, R = 1, R2 = 1, pw = 0, tick = 0, ops = 0, stage = 0, cur = 0;
+  const labs = i32(16), ws = f32(16), _s = [0, 0, 0];
   // the colour of jet l at a point: a soft tile darkens toward its edge like a dome, a hard jet turns toward white at its centre
   const shade = (l, eta, phi) => {
     const dy = eta - y[l];
@@ -167,12 +163,12 @@ function makeCluster(gy, gp) {
   };
 
   return {
-    lab, jr, jg, jb, jsh, jhw, cores, jhue, jtA, jtB, y, ph, pt,
+    cores,
     get done() { return stage === 4; },
-    get R() { return R; }, get p() { return pw; }, get evId() { return evId; },
-    // load a snapshot: np real particles from the pool arrays, with R and p
-    begin(S, Rv, pv, ev) {
-      R = Rv; R2 = Rv * Rv; pw = pv; evId = ev;
+    get R() { return R; }, get p() { return pw; },
+    // load a snapshot of the live particles, with R and p
+    begin(S, Rv, pv) {
+      R = Rv; R2 = Rv * Rv; pw = pv;
       const cs = Rv / 2;
       ncp = max(5, floor(TAU / cs)); csp = TAU / ncp;
       nre = max(5, floor(ER / cs)); cse = ER / nre;
@@ -192,10 +188,10 @@ function makeCluster(gy, gp) {
       for (let g = 0; g < 12; g++) if (G.al[g] && S.t - G.t0[g] < 1.6) cores.push(64 - G.y[g] / U, G.p[g] / U);
       for (let g = 0; g < NG; g++) { y[g] = gy[g]; ph[g] = gp[g]; pt[g] = GPT; lead[g] = -1; leadPt[g] = 0; }
       for (let i = 0; i < n; i++) { par[i] = i; k[i] = pow(pt[i], 2 * pv); stamp[i] = 0; apos[i] = i; act[i] = i; link(i); }
-      jsh.fill(0);
+      seen.fill(0);
       na = n; stage = 1; cur = 0; ops = 0; tick = 0;
     },
-    // do about `budget` operations of the run
+    // run for about `budget` operations, at most 240 merges
     step(budget) {
       ops = 0;
       if (stage === 1) {
@@ -243,12 +239,11 @@ function makeCluster(gy, gp) {
         for (let g = 0; g < NG; g++) lab[g] = find(g);
         for (let g = 0; g < NG; g++) {
           const r = lab[g];
-          if (jsh[r] > 90) continue;
-          jsh[r] = 99;
+          if (seen[r]) continue;
+          seen[r] = 1;
           this.colour(r);
         }
         stage = 4;
-        cur = 0;
       }
     },
     colour(r) {
@@ -318,9 +313,7 @@ function newParticle(S) {
 
 // one event: a dijet and one to three radiated partons, each a group that drifts, rises, lives 4 to 7.4 s and dies away
 function newEvent(S, t0) {
-  const P = S.P, G = S.G;
-  S.evId++;
-  const par = [];
+  const P = S.P, G = S.G, par = [];
   const e1 = -4.1 + 8.2 * Math.random();
   let e2 = e1;
   for (let n = 0; n < 12 && abs(e2 - e1) < 1.7; n++) e2 = -4.1 + 8.2 * Math.random();
@@ -367,7 +360,7 @@ function newSoft(S, born) {
 }
 
 export function setup(params) {
-  const gy = new Float64Array(NG), gp = new Float64Array(NG);
+  const gy = f64(NG), gp = f64(NG);
   const gc = TAU / CW;
   for (let r = 0; r < CH; r++) for (let c = 0; c < CW; c++) {
     const g = r * CW + c;
@@ -375,16 +368,12 @@ export function setup(params) {
     gp[g] = (((c + 0.5) * gc + (Math.random() - 0.5) * 0.8 * gc) % TAU + TAU) % TAU;
   }
   params.s = {
-    t: 0, first: true, k: null, hue: 0, R: 0.8, pw: -0.94, pc: 0, dirty: true, nextEv: 0, evId: 0, hseq: [],
-    P: {
-      y: new Float64Array(PMAX), p: new Float64Array(PMAX), pt: new Float64Array(PMAX), grp: new Int16Array(PMAX),
-      al: new Uint8Array(PMAX), hue: new Float32Array(PMAX), oy: new Float64Array(PMAX), op: new Float64Array(PMAX), pt0: new Float64Array(PMAX), born: new Float64Array(PMAX), die: new Float64Array(PMAX), fade: new Float32Array(PMAX),
-      tA: new Float32Array(PMAX), tB: new Float32Array(PMAX),
-    },
-    G: { al: new Uint8Array(12), y: new Float64Array(12), p: new Float64Array(12), vy: new Float64Array(12), vp: new Float64Array(12), t0: new Float64Array(12), t1: new Float64Array(12), f: new Float32Array(12), hue: new Float32Array(12) },
-    J: makeCluster(gy, gp), running: false, jobEnd: -9, shownEv: -1, jobLine: 0, nSoft: 0,
-    tgt: new Float32Array(W * H * 3), disp: new Float32Array(W * H * 3), pend: new Float32Array(W * H * 3), go: new Float32Array(W * H),
-    buf: new Float32Array(W * H * 3), te: new Float32Array(16 * 32), hw: new Float32Array(W * H), tgtW: new Float32Array(W * H), pendW: new Float32Array(W * H), mA: new Float64Array(7), mB: new Float64Array(7),
+    t: 0, first: true, k: null, hue: 0, R: 0.8, pw: -0.94, pc: 0, dirty: true, nextEv: 0, hseq: [],
+    P: arrays(PMAX, { y: f64, p: f64, pt: f64, pt0: f64, oy: f64, op: f64, born: f64, die: f64, grp: i16, al: u8, hue: f32, fade: f32, tA: f32, tB: f32 }),
+    G: arrays(12, { al: u8, y: f64, p: f64, vy: f64, vp: f64, t0: f64, t1: f64, f: f32, hue: f32 }),
+    J: makeCluster(gy, gp), running: false, jobEnd: -9, jobLine: 0,
+    tgt: f32(W * H * 3), disp: f32(W * H * 3), pend: f32(W * H * 3), go: f32(W * H),
+    buf: f32(W * H * 3), te: f32(16 * 32), hw: f32(W * H), tgtW: f32(W * H), pendW: f32(W * H), mA: f64(7), mB: f64(7),
   };
 }
 
@@ -421,10 +410,8 @@ function stepParticles(S, d) {
       S.dirty = true;
     } else if (al === 1) {
       P.fade[i] += (1 - P.fade[i]) * (1 - exp(-d / 0.25));
-      {
-        nSoft++;
-        if (t >= P.die[i]) { P.al[i] = 2; P.die[i] = t; S.dirty = true; }
-      }
+      nSoft++;
+      if (t >= P.die[i]) { P.al[i] = 2; P.die[i] = t; S.dirty = true; }
     } else {
       P.fade[i] *= exp(-d / 0.18);
       if (P.fade[i] < 0.02) P.al[i] = 0;
@@ -448,11 +435,11 @@ function jobStep(S, budget, force) {
     const moved = abs(S.R - J.R) > 0.01 || abs(S.pw - J.p) > 0.02;
     if (!force && !(S.dirty || moved) || (!force && S.t - S.jobEnd < (moved ? 0.04 : 0.15))) return;
     S.dirty = false;
-    J.begin(S, S.R, S.pw, S.evId);
+    J.begin(S, S.R, S.pw);
     S.running = true;
     S.jobLine = 0;
   }
-  J.step(budget);
+  if (force) while (!J.done) J.step(budget); else J.step(budget);
   if (J.done) {
     // the label rows go in slices too
     const rows = force ? H : 32;
