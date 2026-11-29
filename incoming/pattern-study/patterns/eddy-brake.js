@@ -25,7 +25,7 @@
 // It is stepped at 30 Hz, the shift down being a semi-Lagrangian one with linear interpolation, and the first update runs 14 s of it so the panel opens with the wake in place. The wake e-folds in v tau LED, which is why Speed lengthens it. The field is taken every other step, since the poles move a few hundredths of a LED in one.
 // What is drawn for the eye. The sheet's look: a texture that lives in the sheet, made a row at a time and scrolled at v. Each column of it is a slow random walk blurred sideways, once for the brushing and once, over 7 columns and a longer memory, for the soft bands of a rolled sheet. The heat colour runs through a square-law curve and an exposure that follows the hottest point over a few seconds,
 // so a sheet at three times the speed is longer and hotter and not simply white, and the metal's streaks show through the wake. The streaks of current: a field of soft noise (1.2 LED cells, a share redrawn every step) is carried along J, each pixel looking back along the current to where its light was a step ago, with fresh noise mixed in
-// in proportion to the speed, so a streak keeps about 12 LED however fast it goes. That field is then smoothed along the streamlines, 7 LED each way, so what is drawn lies on a streamline, and cut into strokes at a threshold taken from its own spread where the current is strong, and shown where the current is not weak against its own peak.
+// in proportion to the speed, so a streak keeps about 12 LED however fast it goes. That field is then smoothed along the current lines, 7 LED each way, so what is drawn lies on one current line, and cut into strokes at a threshold taken from its own spread where the current is strong, and shown where the current is not weak against its own peak.
 // The current's direction and relative size are exact; the strokes and their brightness are not. The pole glows (cool for the + poles, warm for the - poles, each with a ring at about 1.5 sigma) are B itself, drawn as a soft disc; a magnet face does not glow. Two soft bands of light lie across the metal at slopes of their own and wander, which is a lamp and not physics.
 // The poles wander on an Ornstein-Uhlenbeck walk of 9 s memory (place, size and strength, the strength between 0.55 and 1.25 of what the Field knob says, as if a magnet were lifted off the sheet and set down again) plus slow sines of periods that do not divide, and the sheet's speed and the two lamp bands wander in the same way, so the picture does not come round again. Real eddy-current brakes have finite sheets, soft iron poles, a B that varies through the sheet's thickness and a currents' field that pushes back on B; none of that is here.
 
@@ -202,7 +202,7 @@ function stepSim(S, dt) {
 }
 
 // ---- the streaks: noise carried along J. Each step looks back along the current to where the light at a pixel was a step ago
-// and mixes in fresh noise, the more of it the faster the current runs, so the streaks lie along the streamlines and keep about one length
+// and mixes in fresh noise, the more of it the faster the current runs, so the streaks lie along the current lines and keep about one length
 function stepStreaks(S, dt) {
   const cell = S.cell, In = S.In, N = S.N, N2 = S.N2, Jx = S.Jx, Jy = S.Jy, Jm = S.Jm;
   // the cells are redrawn and the noise laid out every other step
@@ -257,7 +257,7 @@ export function draw(display, params) {
   const S = params.s;
   if (!S || !S.k) return;
   const K = S.k, T = S.T, rows = S.rows;
-  // the current drawn as light: the carried noise smoothed along the streamlines, KS steps of one LED each way
+  // the current drawn as light: the carried noise smoothed along the current lines, KS steps of one LED each way
   const Nn = S.N, Ux = S.Ux, Uy = S.Uy, Jm = S.Jm, L = S.L, jlo = 0.02 * S.jpk, jst = 0.1 * S.jpk, jabs = 0.55 + 0.45 * sm(0.5, 3.5, S.jpk);
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
