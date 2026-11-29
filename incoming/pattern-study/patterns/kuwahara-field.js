@@ -18,7 +18,7 @@
 //
 // The model. The input is a picture on the 64 x 128 grid, the "photograph" the painter works from; it is never shown. The filter is the generalised, anisotropic Kuwahara filter. Sobel gradients of the three colour channels are summed into a structure tensor (Di Zenzo) and smoothed with a Gaussian of sigma 2 LEDs. Its eigenvectors give, at every LED, the direction of the contour (across the strongest gradient) and the anisotropy A = (l1 - l2) / (l1 + l2), 0 where the colour is flat and 1 on a straight edge. Round each LED sits an ellipse of semi-axes r (1 + g A) along the contour and r / (1 + g A) across it, r the brush radius. It is cut into eight sectors of 45 degrees. Each sector is sampled at seven points (the LED itself and six more on three rings), Gaussian-weighted, and gives a weighted mean colour and a variance, the sum of the three channel variances. The output is the mean of the eight sector means, each weighted by (1 + variance / v0)^(-q / 2): a sector that lies in one flat colour wins over a sector that straddles an edge, and the bigger q is the more completely it wins. So an edge is not blurred, the LEDs on each side take the mean of the side they belong to, and the result is flat colour with crisp edges that follow the structure. A straight ramp of colour is a fixed point of the filter, which is why a smooth picture does not become paint by itself; the flatness comes from where the colour curves, from the texture the strokes are made of and from the steepness of the palette.
 // What is in the input. A number s over the panel is the sum of a slow wash of three plane waves (wavelength 60 to 130 LEDs), eight waves of the middle scale (8 to 20 LEDs), a grain of six waves (5 to 10 LEDs), twenty soft discs and three soft bands. Seven discs are large (radius 11 to 25), eight of middle size (6 to 11) and five small (2.5 to 5.5); each orbits on two sines with unrelated periods of 30 to 125 s, breathes in radius and adds or takes away 0.14 to 0.4 of s. The sum is folded into 0..1 like a ball bouncing between two walls and looked up in a palette of four paints, ochre, rose, ultramarine and teal, mixed in RGB, so what lies between two neighbours is a clean mix of the two. The palette holds each paint for 84 percent of its stretch and changes in 16 percent, so the input is made of flat colours with steep edges the way a photograph of a painted wall would be. Three of the middle discs are strokes of cream light, ellipses 3.6 times longer than wide turning slowly, that mix the colour under them half way to off-white.
-// Not in the model: the whole input, which is made for the eye and not a photograph, with its palette, the fold and the cream strokes; the waves of the middle scale and the grain, put in so the filter has texture to turn into dabs; the weights taken against the best sector (an exponent table) so that a large q cannot underflow; q growing with the square of r / 4.5 past a radius of 4.5, because the same q leaves a wide sector, which sees more of everything, with soft smears at the edges; a copy of the input blurred by 1, 2 or 3 LEDs (radius under 4.5, under 7, over) that the few samples of a wide sector read from, so they stand for the area they sit in; the structure tensor recomputed every second frame; nearest-LED samples and seven of them; the ellipse axes capped by g = 0.2 + 1.0 (K3 + 1) / 2; the hue turn of the paints; the zoom and the pace of Knob 4, which scale the same input.
+// Not in the model: the whole input, which is made for the eye and not a photograph, with its palette, the fold and the cream strokes; the waves of the middle scale and the grain, put in so the filter has texture to turn into dabs; the weights taken against the best sector (an exponent table) so that a large q cannot underflow; q growing with the square of r / 4.5 past a radius of 4.5, because the same q leaves a wide sector, which sees more of everything, with soft smears at the edges; a copy of the input blurred by 1, 2 or 3 LEDs (radius under 4.5, under 7, over) that the few samples of a wide sector read from, so they stand for the area they sit in; the structure tensor recomputed every second frame; nearest-LED samples and seven of them; the ellipse axes capped by g = 0.2 + 1.0 (K3 + 1) / 2; a last pass that paints over any LED that differs from seven or eight of its eight neighbours with the colour of the neighbour nearest the others, so a dab of one LED does not survive; the hue turn of the paints; the zoom and the pace of Knob 4, which scale the same input.
 
 const W = 64, H = 128;
 const { floor, exp, log, sin, cos, sqrt, min, max, PI } = Math;
@@ -123,7 +123,7 @@ export function setup(params) {
     inp: new Float32Array(PW * PH * 3), inb: new Float32Array(PW * PH * 3), tmq: new Float32Array(PW * PH * 3), fld: new Float32Array(W * H), hl: new Float32Array(W * H),
     gxx: new Float32Array(W * H), gxy: new Float32Array(W * H), gyy: new Float32Array(W * H), tmp: new Float32Array(W * H),
     co: new Float32Array(W * H), si: new Float32Array(W * H), an: new Float32Array(W * H),
-    wlut: new Float32Array(2048), sec: new Float64Array(NS * 4), ex: S_EX,
+    out: new Float32Array(W * H * 3), wlut: new Float32Array(2048), sec: new Float64Array(NS * 4), ex: S_EX,
   };
 }
 
@@ -291,7 +291,7 @@ export function draw(display, params) {
   const rr = max(1, rad / 4.5), q = (0.3 + 40 * u * u) * rr * rr, v0 = 0.004, wl = S.wlut, WN = wl.length;
   for (let i = 0; i < WN; i++) { const sg = i / 2560, vr = sg * sg; wl[i] = -0.5 * q * log(1 + vr / v0); }
   const rho = rad < 4.5 ? 1 : rad < 7 ? 2 : 3;
-  const inp = blurred(S, rho), tx = S.tx, ty = S.ty, tw = S.tw, co = S.co, si = S.si, an = S.an, sec = S.sec, ex = S.ex;
+  const inp = blurred(S, rho), tx = S.tx, ty = S.ty, tw = S.tw, co = S.co, si = S.si, an = S.an, sec = S.sec, ex = S.ex, out = S.out;
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
@@ -325,8 +325,43 @@ export function draw(display, params) {
       }
       const iw = 1 / wsum;
       R *= iw; G *= iw; B *= iw;
-      R = cl(R, 0, 1); G = cl(G, 0, 1); B = cl(B, 0, 1);
-      display.setPixel(x, y, (R * 255) | 0, (G * 255) | 0, (B * 255) | 0);
+      out[i * 3] = R < 0 ? 0 : R > 1 ? 1 : R; out[i * 3 + 1] = G < 0 ? 0 : G > 1 ? 1 : G; out[i * 3 + 2] = B < 0 ? 0 : B > 1 ? 1 : B;
     }
+  }
+  despeckle(out);
+  for (let i = 0; i < W * H; i++) display.setPixel(i % W, (i / W) | 0, (out[i * 3] * 255) | 0, (out[i * 3 + 1] * 255) | 0, (out[i * 3 + 2] * 255) | 0);
+}
+
+// An LED that differs from seven or eight of its eight neighbours is a speck, not paint: it takes the colour of the
+// neighbour that is nearest the others (the medoid), so a lone dab of one LED is painted over and an edge is not touched.
+const NBR = [-1, 1, -W, W, -W - 1, -W + 1, W - 1, W + 1];
+const FIX = new Int32Array(1024);
+function despeckle(o) {
+  let nf = 0;
+  for (let y = 1; y < H - 1; y++) {
+    for (let x = 1; x < W - 1; x++) {
+      const i = y * W + x, r = o[i * 3], g = o[i * 3 + 1], b = o[i * 3 + 2];
+      let same = 0;
+      for (let k = 0; k < 8; k++) {
+        const j = (i + NBR[k]) * 3, dr = o[j] - r, dg = o[j + 1] - g, db = o[j + 2] - b;
+        if (dr * dr + dg * dg + db * db < 0.0625 && ++same > 1) break;
+      }
+      if (same > 1 || nf >= 1024) continue;
+      let best = 0, bd = 1e9;
+      for (let a = 0; a < 8; a++) {
+        const ja = (i + NBR[a]) * 3;
+        let sd = 0;
+        for (let c = 0; c < 8; c++) {
+          const jc = (i + NBR[c]) * 3, dr = o[ja] - o[jc], dg = o[ja + 1] - o[jc + 1], db = o[ja + 2] - o[jc + 2];
+          sd += dr * dr + dg * dg + db * db;
+        }
+        if (sd < bd) { bd = sd; best = a; }
+      }
+      FIX[nf++] = i * 8 + best;
+    }
+  }
+  for (let k = 0; k < nf; k++) {
+    const i = (FIX[k] >> 3), j = (i + NBR[FIX[k] & 7]) * 3;
+    o[i * 3] = o[j]; o[i * 3 + 1] = o[j + 1]; o[i * 3 + 2] = o[j + 2];
   }
 }
