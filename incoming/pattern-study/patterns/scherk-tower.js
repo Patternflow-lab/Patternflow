@@ -26,8 +26,9 @@ const mx = (a, b, t) => a + (b - a) * t;
 
 const NSTEP = 40;              // ray steps across the widest chord of the cut
 const LUTN = 256;
-// shading ramps: intensity 0..1 to colour, one per face of the sheet
-const RAMP_A = [[0, 0.30, 0.05, 0.12], [0.18, 0.62, 0.10, 0.14], [0.38, 0.93, 0.27, 0.10], [0.58, 1.0, 0.52, 0.12], [0.76, 1.0, 0.75, 0.28], [0.9, 1.0, 0.91, 0.58], [1, 1.0, 0.99, 0.88]];
+// shading ramps: intensity 0..1 to colour, one per face of the sheet. Each stop is [intensity, r, g, b] as a hue; the value that
+// goes with the intensity is 0.40 + 0.60 I^0.8
+const RAMP_A = [[0, 0.40, 0.05, 0.18], [0.18, 0.80, 0.12, 0.15], [0.38, 1.0, 0.30, 0.10], [0.58, 1.0, 0.56, 0.12], [0.76, 1.0, 0.78, 0.28], [0.9, 1.0, 0.92, 0.58], [1, 1.0, 0.99, 0.88]];
 const RAMP_B = [[0, 0.02, 0.06, 0.34], [0.18, 0.04, 0.18, 0.58], [0.38, 0.05, 0.40, 0.80], [0.58, 0.07, 0.68, 0.92], [0.76, 0.32, 0.88, 0.96], [0.9, 0.68, 0.98, 1.0], [1, 0.95, 1.0, 1.0]];
 
 function lut(ramp) {
@@ -37,7 +38,9 @@ function lut(ramp) {
     let j = 1;
     while (j < ramp.length - 1 && w > ramp[j][0]) j++;
     const a = ramp[j - 1], b = ramp[j], f = cl((w - a[0]) / (b[0] - a[0]), 0, 1);
-    out[i * 3] = mx(a[1], b[1], f); out[i * 3 + 1] = mx(a[2], b[2], f); out[i * 3 + 2] = mx(a[3], b[3], f);
+    const r = mx(a[1], b[1], f), g = mx(a[2], b[2], f), bl = mx(a[3], b[3], f), m = max(r, g, bl);
+    const v = (0.40 + 0.60 * Math.pow(w, 0.8)) / m;
+    out[i * 3] = r * v; out[i * 3 + 1] = g * v; out[i * 3 + 2] = bl * v;
   }
   return out;
 }
@@ -51,7 +54,7 @@ export function setup(params) {
     t: 0, first: true, k: null, hue: 0, th: 0.78, eye: 0.5, reach: 0.5,
     lutA: lut(RAMP_A), lutB: lut(RAMP_B), blobs,
     px: new Float32Array(W), py: new Float32Array(H), bx: new Float32Array(W * 3), by: new Float32Array(H * 3),
-    col: new Float32Array(W * H * 3), dep: new Float32Array(W * H), side: new Uint8Array(W * H), bgc: new Float32Array(W * H * 3),
+    col: new Float32Array(W * H * 3), dep: new Float32Array(W * H), side: new Uint8Array(W * H), bgc: new Float32Array(W * H * 3), hb: new Float32Array(W * H * 3), ht: new Float32Array(W * H * 3), gain: 1, gfirst: true,
     ph: [TAU * Math.random(), TAU * Math.random(), TAU * Math.random(), TAU * Math.random(), TAU * Math.random(), TAU * Math.random()],
   };
 }
@@ -82,15 +85,18 @@ export function draw(display, params) {
   const t = S.t, ph = S.ph;
 
   // ---- the motion: every rate unrelated to every other
-  // spin: angular speed 0.15 + 0.07 sin + 0.05 sin, its integral in closed form
-  const phi = 0.15 * t - (0.07 / 0.173) * cos(0.173 * t + ph[0]) - (0.05 / 0.0877) * cos(0.0877 * t + ph[1]);
-  const z0 = 2.5 * sin(0.0471 * t + ph[2]) + 1.9 * sin(0.0313 * t + ph[3]) + 0.9 * sin(0.0771 * t + ph[4]);
-  const th = cl(S.th + 0.09 * sin(0.0713 * t + ph[5]) + 0.055 * sin(0.0437 * t + ph[0] * 2), 0.22, 1.35);
-  const eye = mx(-0.12, 1.0, (S.eye + 1) / 2) + 0.07 * sin(0.0523 * t + ph[1] * 2) + 0.05 * sin(0.0337 * t + ph[2] * 2);
-  const R = mx(1.5, 3.5, (S.reach + 1) / 2) + 0.25 * sin(0.0419 * t + ph[3] * 2);
+  // spin: angular speed 0.2 + 0.09 sin + 0.06 sin, its integral in closed form
+  const phi = 0.2 * t - (0.09 / 0.173) * cos(0.173 * t + ph[0]) - (0.06 / 0.0877) * cos(0.0877 * t + ph[1]);
+  const z0 = 3.2 * sin(0.0611 * t + ph[2]) + 2.4 * sin(0.0413 * t + ph[3]) + 1.2 * sin(0.0937 * t + ph[4]);
+  const th = cl(S.th + 0.22 * sin(0.0713 * t + ph[5]) + 0.12 * sin(0.0437 * t + ph[0] * 2), 0.22, 1.35);
+  const eye = mx(-0.12, 1.0, (S.eye + 1) / 2) + 0.16 * sin(0.0523 * t + ph[1] * 2) + 0.10 * sin(0.0337 * t + ph[2] * 2);
+  const R = max(1.2, mx(1.4, 3.0, (S.reach + 1) / 2) + 0.3 * sin(0.0419 * t + ph[3] * 2) + 0.2 * sin(0.0271 * t + ph[4] * 2));
   const ZS = 40;                                      // half height of the cut, units
-  const SC = QS * 12 * (1 + 0.25 * sin(max(0, eye)));  // LEDs per unit at the axis
-  const DD = 10;                                        // eye distance from the axis
+  const SC = QS * 10.5 * (1 + 0.25 * sin(max(0, eye))) * (1 + 0.07 * sin(0.0293 * t + ph[5] * 2));  // LEDs per unit at the axis
+  const DD = 10 + 2 * sin(0.0367 * t + ph[4] * 3);      // eye distance from the axis
+  const roll = 0.09 * sin(0.0617 * t + ph[0] * 3) + 0.05 * sin(0.0383 * t + ph[1] * 3);
+  const pnx = 0.35 * sin(0.0571 * t + ph[2] * 3), pny = 0.5 * sin(0.0331 * t + ph[3] * 3);   // the eye's look-at point wanders off the axis
+  const cr = cos(roll), sr_ = sin(roll);
 
   const c = cos(th), s = sin(th), ac = 0.5 * c * c, as_ = 0.5 * s * s, ic = 1 / c, is = 1 / s;
   const ce = cos(eye), se = sin(eye), cp = cos(phi), sp = sin(phi);
@@ -100,7 +106,7 @@ export function draw(display, params) {
   const iR2 = 1 / (R * R), iZ2 = 1 / (ZS * ZS);
 
   // light, in camera space: x right, y up, z toward the eye; then in the tower frame
-  const laz = -0.55 + 0.6 * sin(0.0837 * t + ph[2]) + 0.3 * sin(0.0511 * t + ph[4]);
+  const laz = -0.55 + 0.9 * sin(0.0837 * t + ph[2]) + 0.45 * sin(0.0511 * t + ph[4]);
   const lel = 0.7 + 0.25 * sin(0.0613 * t + ph[0]) + 0.1 * sin(0.0397 * t + ph[3]);
   const k1x = sin(laz) * cos(lel), k1y = sin(lel), k1z = cos(laz) * cos(lel);
   const Lx = k1x * rx + k1y * ux - k1z * fx, Ly = k1x * ry + k1y * uy - k1z * fy, Lz = k1y * uz - k1z * fz;
@@ -110,8 +116,9 @@ export function draw(display, params) {
   const col = S.col, dep = S.dep, side = S.side, lutA = S.lutA, lutB = S.lutB, bgc = S.bgc;
   let tr = 0, tg = 0, tb = 0, td = 0;
 
-  // one ray through the screen point (sx, sy) in units at the axis; returns 0 for a miss, 1 or 2 for the face it meets
-  const trace = (sx, sy) => {
+  // one ray through the panel point (qx_, qy_) in LEDs; returns 0 for a miss, 1 or 2 for the face it meets
+  const trace = (qx_, qy_) => {
+    const vx = (qx_ - W / 2) / SC, vy_ = (H / 2 - qy_) / SC, sx = vx * cr - vy_ * sr_ + pnx, sy = vx * sr_ + vy_ * cr + pny;
     let dx = rx * sx + ux * sy + fx * DD, dy = ry * sx + uy * sy + fy * DD, dz = uz * sy + fz * DD;
     const dn = 1 / sqrt(dx * dx + dy * dy + dz * dz);
     dx *= dn; dy *= dn; dz *= dn;
@@ -154,7 +161,7 @@ export function draw(display, params) {
         const rim = (1 - nvv) * (1 - nvv) * (1 - nvv);
         const near = cl(1 - (tt - (DD - R)) / (2 * R), 0, 1);
         const rad = sqrt(px_ * px_ + py_ * py_) / R;
-        let I = 0.10 + 0.48 * lam + 0.14 * fil + 0.38 * s32 + 0.16 * s8 + 0.30 * rim + 0.22 * sqrt(kneg);
+        let I = 0.10 + 0.48 * lam + 0.14 * fil + 0.38 * s32 + 0.16 * s8 + 0.22 * rim + 0.22 * sqrt(kneg);
         I *= (1 + 0.24 * cos(2 * pz_)) * (0.62 + 0.38 * near) * (1 - 0.40 * rad * rad);
         I = I > 1 ? 1 : I < 0 ? 0 : I;
         const li = ((I * (LUTN - 1)) | 0) * 3, L = Fp > 0 ? lutA : lutB;
@@ -176,7 +183,7 @@ export function draw(display, params) {
 
   // pass 1: one ray a pixel
   for (let y = 0; y < H; y++) {
-    const sy = (H / 2 - y - 0.5) / SC, byv = y * 3, vy = y / H;
+    const byv = y * 3, vy = y / H;
     for (let x = 0; x < W; x++) {
       const o = y * W + x, o3 = o * 3;
       // sky: aubergine above, navy below, three soft pools
@@ -184,7 +191,7 @@ export function draw(display, params) {
       bgc[o3] = 0.050 + 0.030 * (1 - vy) + 0.10 * g1 + 0.02 * g3;
       bgc[o3 + 1] = 0.030 + 0.012 * vy + 0.04 * g2 + 0.03 * g3;
       bgc[o3 + 2] = 0.130 + 0.02 * vy + 0.14 * g2 + 0.16 * g1 + 0.10 * g3;
-      const sd = trace((x + 0.5 - W / 2) / SC, sy);
+      const sd = trace(x + 0.5, y + 0.5);
       side[o] = sd;
       if (sd) { col[o3] = tr; col[o3 + 1] = tg; col[o3 + 2] = tb; dep[o] = td; } else { col[o3] = bgc[o3]; col[o3 + 1] = bgc[o3 + 1]; col[o3 + 2] = bgc[o3 + 2]; dep[o] = -1e9; }
     }
@@ -204,18 +211,41 @@ export function draw(display, params) {
       let sr = col[o3], sg = col[o3 + 1], sb = col[o3 + 2];
       for (let q = 0; q < 4; q++) {
         const ox = q & 1 ? 0.25 : -0.25, oy = q & 2 ? 0.25 : -0.25;
-        const r2 = trace((x + 0.5 + ox - W / 2) / SC, (H / 2 - y - 0.5 - oy) / SC);
+        const r2 = trace(x + 0.5 + ox, y + 0.5 + oy);
         if (r2) { sr += tr; sg += tg; sb += tb; } else { sr += bgc[o3]; sg += bgc[o3 + 1]; sb += bgc[o3 + 2]; }
       }
       col[o3] = sr / 5; col[o3 + 1] = sg / 5; col[o3 + 2] = sb / 5;
     }
   }
+  // the glow: the lit sheet blurred over 11 LEDs and added back where there is no sheet, windows included
+  const HB = S.hb, HT = S.ht;
+  for (let o = 0; o < W * H; o++) { const k = side[o] ? 1 : 0; HB[o * 3] = col[o * 3] * k; HB[o * 3 + 1] = col[o * 3 + 1] * k; HB[o * 3 + 2] = col[o * 3 + 2] * k; }
+  const HR = 5, HN = 1 / (2 * HR + 1);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    let r = 0, g = 0, b = 0;
+    for (let k = -HR; k <= HR; k++) { const xx = x + k < 0 ? 0 : x + k >= W ? W - 1 : x + k, o = (y * W + xx) * 3; r += HB[o]; g += HB[o + 1]; b += HB[o + 2]; }
+    const o = (y * W + x) * 3; HT[o] = r * HN; HT[o + 1] = g * HN; HT[o + 2] = b * HN;
+  }
+  let mean = 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    let r = 0, g = 0, b = 0;
+    for (let k = -HR; k <= HR; k++) { const yy = y + k < 0 ? 0 : y + k >= H ? H - 1 : y + k, o = (yy * W + x) * 3; r += HT[o]; g += HT[o + 1]; b += HT[o + 2]; }
+    const o = (y * W + x) * 3, w = side[y * W + x] ? 0 : 0.55 * HN;
+    col[o] += r * w; col[o + 1] += g * w; col[o + 2] += b * w;
+    mean += max(col[o], col[o + 1], col[o + 2]);
+  }
+  // exposure: the mean of the brightest channel is held near 0.43, so a wide sheet does not outshine a narrow one
+  mean /= W * H;
+  const want = cl(0.43 / (mean + 1e-6), 0.6, 1.2);
+  S.gain += (want - S.gain) * (S.gfirst ? 1 : 0.04);
+  S.gfirst = false;
+  const gain = S.gain;
   // hue about the grey axis, out
   const ang = S.hue * TAU, cs = cos(ang), sn = sin(ang), kk = (1 - cs) / 3, hh = sn / sqrt(3);
   const m00 = cs + kk, m01 = kk - hh, m02 = kk + hh, m10 = kk + hh, m12 = kk - hh, m20 = kk - hh, m21 = kk + hh;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const o = (y * W + x) * 3;
-    const r = col[o], g = col[o + 1], b = col[o + 2];
+    const r = col[o] * gain, g = col[o + 1] * gain, b = col[o + 2] * gain;
     let R2 = m00 * r + m01 * g + m02 * b, G2 = m10 * r + m00 * g + m12 * b, B2 = m20 * r + m21 * g + m00 * b;
     R2 = R2 < 0 ? 0 : R2 > 1 ? 1 : R2; G2 = G2 < 0 ? 0 : G2 > 1 ? 1 : G2; B2 = B2 < 0 ? 0 : B2 > 1 ? 1 : B2;
     display.setPixel(x, y, (R2 * 255) | 0, (G2 * 255) | 0, (B2 * 255) | 0);
