@@ -499,5 +499,10 @@
   "aeolian": { "label": "풍식 지형", "color": "#d98a68" },
   "magneticmirror": { "label": "자기 거울", "color": "#b66be8" },
   "lamellipodium": { "label": "세포 앞가장자리", "color": "#4fd98a" },
-  "icecore": { "label": "빙하 코어", "color": "#7aa6e6" }
+  "icecore": { "label": "빙하 코어", "color": "#7aa6e6" },
+  "winfree": { "label": "위상 재설정", "color": "#e60bc5" },
+  "thermoacoustic": { "label": "열음향 진동", "color": "#bf4530" },
+  "branching": { "label": "분기 과정", "color": "#5bbf0a" },
+  "cepheid": { "label": "맥동 변광성", "color": "#ff73f8" },
+  "windrose": { "label": "풍배도", "color": "#0dffaa" }
 }
