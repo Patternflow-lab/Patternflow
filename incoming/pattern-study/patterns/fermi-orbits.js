@@ -19,7 +19,7 @@
 // The model. The panel is a window on the k-plane of a square lattice. The band is E(k) = -2 (tx cos kx + ty cos ky) - 4 t' cos kx cos ky with t = 1 and tx = 1 + a, ty = 1 - a. One Brillouin zone, kx and ky from -pi to pi, is 64 LED, and the panel shows two of them stacked, so each tile is 64 x 64 LED. Gamma sits at LED (16, 16) and (16, 80), M at (48, 48) and (48, 112), the saddle (pi, 0) at (48, 16) and (48, 80) and the saddle (0, pi) at (16, 48) and (16, 112). The band is periodic, so the lower tile continues the upper one and no frame or edge is drawn between them or at the sides.
 // The band's bottom is Gamma at -4 - 4t' and its top is M at 4 - 4t'. The saddles are at 4t' + 4a for (pi, 0) and 4t' - 4a for (0, pi). Under a field B a comet moves as dk/dt = B (dE/dky, -dE/dkx), along the line of constant E. Below the lower saddle that line is closed round Gamma (electron-like, it circles one way), above the upper saddle it is closed round M (hole-like, it circles the other way), and between the two saddles it is not closed: it runs the whole way along ky and comes in again at the top, an open orbit. The speed is B times the gradient of E, so a comet that comes near a saddle slows almost to a stop and then leaves along the other branch; comets pile up there. When mu crosses a saddle the contour changes its topology, the Lifshitz transition. Each comet is integrated with two Runge-Kutta steps of fourth order per 1/30 s, and its type is read from its energy against the two saddles at every step, with the colour taken from it over 0.3 s, so a comet changes colour as the saddles and mu move across it. Nothing is reset when the band changes: a comet goes on from where it is, its orbit follows the band as t' and the anisotropy a change, and its energy changes with them, as it would in a slowly changing field.
 // Without a in the model there would be no open orbits: with tx = ty the two saddles share one energy, so the window between them has no width. a = 0.19 + 0.085 sin(2 pi t / 78.1 s + 1) + 0.04 sin(2 pi t / 131.3 s + 2.5), 0.065 to 0.315, so the window between the saddles is 8a wide, 0.5 to 2.5 of the band's 8. It is a hidden part of the picture and has no knob. Since tx is the larger hopping, the open orbits run vertically on the panel.
-// The picture. The colour wash is E(k) through a palette, bottom to top, normalised to the band's actual bottom and top so the full palette is always used. The filled states are those under mu, with the Fermi function at a width of 0.17 t, and they are drawn 40 percent brighter than the empty ones (0.95 against 0.68 of the colour), so the lit sea of the panel is the Fermi sea and its edge is the Fermi contour. The contour is 2 LED wide at half height and bright, with a faint halo; its width is worked out from the gradient, so it stays 2 LED across on the slopes and widens near a saddle, where the band is flat. Thin contour lines, also 2 LED wide but much fainter, lie at every 1.3 of energy in absolute terms, not from the band's bottom, so they slide across the picture as t' and a move the band. 46 comets are drawn as a white-cored head 2.5 LED across with a halo and a tail of the last 30 steps; they wrap at the panel's edges and are drawn on both sides of an edge they straddle, so the wrap is invisible.
+// The picture. The colour wash is E(k) through a palette, bottom to top, normalised to the band's actual bottom and top so the full palette is always used. The filled states are those under mu, with the Fermi function at a width of 0.17 t, and they are drawn 38 percent brighter than the empty ones (0.91 against 0.66 of the colour), so the lit sea of the panel is the Fermi sea and its edge is the Fermi contour. The contour is 2 LED wide at half height and bright, with a faint halo; its width is worked out from the gradient, so it stays 2 LED across on the slopes and widens near a saddle, where the band is flat. Thin contour lines, also 2 LED wide but much fainter, lie at every 1.3 of energy in absolute terms, not from the band's bottom, so they slide across the picture as t' and a move the band. 46 comets are drawn as a white-cored head 2.5 LED across with a halo and a tail of the last 30 steps; they wrap at the panel's edges and are drawn on both sides of an edge they straddle, so the wrap is invisible.
 // What is exact is the band, the saddle energies and the three kinds of orbit, the equation of motion and the slowing at the saddles, the Fermi function, and the rule that the filled region is E < mu. What is drawn for the eye: one zone being 64 LED; the 2.2^K scale of the field and the 1 rad per second per unit of gradient it multiplies; the swells of mu, t' and a, which are slow on purpose (a real Fermi level does not breathe, the chemical potential here stands for doping that drifts); the hidden anisotropy a that opens a window of open orbits; the palette; the brightening of the sea; the comets themselves, which are not a count of states.
 // The comets. Each lives in a cell 64 LED wide and 128 tall, not 64: the band repeats every 64 LED in ky, so a comet that leaves the bottom of the lower tile comes in at the top of the upper tile, and the pocket at (16, 16) and the one at (16, 80) hold different comets. A comet lives 14 to 36 s, fades in and out over 1.2 s, and is replaced at a point drawn at random in the cell. The point is kept if it is at least 0.4 from the band's edges (a comet nearer would circle within about 6 LED of the pocket's centre) and is then accepted with probability 0.7 + 0.3 exp(-0.5 ((E - mu) / 1)^2), so a point near the Fermi level is 1.4 times as likely to be kept as one far from it. The first update starts them part way through their lives.
 
@@ -39,7 +39,7 @@ const NT = 31;                  // trail points, one per model step
 const TAIL = 1.0;               // seconds of trail
 const KT = 0.17;                // thermal width of the Fermi edge, in units of t
 const LEVEL = 1.3;              // the thin contour lines are this far apart in energy
-const WASH = 0.43;              // how bright the colour of the band is, of the palette's full value
+const WASH = 0.41;              // how bright the colour of the band is, of the palette's full value
 const OMEGA = 1.0;              // radians of k per second per unit of gradient, at Field 1
 
 // the Fermi function 1 / (1 + e^x) in steps of 1/32 over x = -8 to 8
@@ -99,7 +99,7 @@ function rk(S, c, h) {
 
 const fe = [0, 0, 0];
 function spawn(S, c, aged) {
-  const tx = 1 + S.a, ty = 1 - S.a, emin = -4 - 4 * S.tp, emax = 4 - 4 * S.tp;
+  const emin = -4 - 4 * S.tp, emax = 4 - 4 * S.tp;
   let kx = 0, ky = 0;
   for (let tr = 0; tr < 40; tr++) {
     kx = rnd(0, TAU); ky = rnd(0, 2 * TAU);
@@ -112,7 +112,6 @@ function spawn(S, c, aged) {
   c.kx = kx; c.ky = ky;
   c.life = rnd(14, 36);
   c.age = aged ? rnd(0, c.life) : 0;
-  c.n = 0;
   for (let i = 0; i < NT; i++) { c.tr[2 * i] = kx; c.tr[2 * i + 1] = ky; }
   c.n = 1;
 }
@@ -225,8 +224,8 @@ function drawComets(S, col) {
       const qx = X0 + tr[2 * i] / KPX, qy = Y0 + tr[2 * i + 1] / KPX;
       const L = sqrt((qx - px) * (qx - px) + (qy - py) * (qy - py));
       const age = i * DT, A = exp(-age / (TAIL * 0.5)) * fade;
-      const n = max(1, ceil(L / 0.8)), amp = 0.33 * A * min(1, L / 0.8 + 0.1);
-      const sg = 0.95 - 0.3 * (i / NT);
+      const n = max(1, ceil(L / 0.8)), amp = 0.28 * A * min(1, L / 0.8 + 0.1);
+      const sg = 1.0 - 0.15 * (i / NT);
       for (let j = 0; j < n; j++) {
         const f = j / n;
         splat(C, mx(px, qx, f), mx(py, qy, f), sg, amp, r, g, b);
@@ -254,7 +253,7 @@ export function draw(display, params) {
   const fr = mx(fl[0], 0.95, 0.55) * 0.9, fg = mx(fl[1], 0.95, 0.55) * 0.9, fb = mx(fl[2], 0.95, 0.55) * 0.9;
   const ikt = 1 / KT;
   for (let y = 0; y < H; y++) {
-    const cy = S.cy[y], sy = S.sy[y], tycy = ty * cy, ay = 2 * ty * 0 + 0;
+    const cy = S.cy[y], sy = S.sy[y], tycy = ty * cy;
     for (let x = 0; x < W; x++) {
       const cx = cxA[x], sx = sxA[x];
       const E = -2 * (tx * cx + tycy) - 4 * tp * cx * cy;
@@ -262,7 +261,7 @@ export function draw(display, params) {
       const g = max(0.05, sqrt(Ex * Ex + Ey * Ey) * KPX);
       const li = cl(floor((E - emin) * inv), 0, 255) * 3;
       const f = FD[((cl((E - mu) * ikt, -7.99, 7.99) + 8) * 32) | 0];
-      const body = 0.68 + 0.27 * f;
+      const body = 0.66 + 0.25 * f;
       let r = lut[li] * body, gg = lut[li + 1] * body, b = lut[li + 2] * body;
       // thin contours at equal steps of energy
       const s = E / LEVEL, dl = abs(s - floor(s + 0.5)) * LEVEL / g;
