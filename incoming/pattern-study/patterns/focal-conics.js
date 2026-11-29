@@ -52,7 +52,7 @@ const LUT = new Float32Array(NG * 3);
     }
     r = max(0, r); gg = max(0, gg); b = max(0, b);
     // lift the chroma a little, then keep the brightest channel from sinking: the panel shows a pale grey as dull
-    const m = (r + gg + b) / 3, ch = 1.25;
+    const m = (r + gg + b) / 3, ch = 1.5;
     r = max(0, m + (r - m) * ch); gg = max(0, m + (gg - m) * ch); b = max(0, m + (b - m) * ch);
     const mx = max(r, gg, b, 1e-6), lum = Math.pow(mx, 0.45);
     LUT[j * 3] = (r / mx) * lum; LUT[j * 3 + 1] = (gg / mx) * lum; LUT[j * 3 + 2] = (b / mx) * lum;
@@ -101,12 +101,12 @@ function spawn(S, aged) {
   }
   S.x[i] = bx; S.y[i] = by; S.kind[i] = 1; S.amp[i] = aged ? 1 : 0; S.age[i] = aged ? rnd(8, 90) : 0;
   S.sf[i] = rnd(0.82, 1.25);
-  S.nu[i] = rnd(0, TAU); S.wnu[i] = (Math.random() < 0.5 ? -1 : 1) * rnd(0.02, 0.07);
-  S.be[i] = rnd(0, TAU); S.wbe[i] = (Math.random() < 0.5 ? -1 : 1) * rnd(0.015, 0.05);
-  S.off[i] = rnd(0.5, 1.15); S.uu[i] = Math.random(); S.fk[i] = rnd(0.8, 1.2);
-  S.g0[i] = rnd(-120, 120); S.gA[i] = rnd(300, 460); S.gp[i] = rnd(0, TAU); S.gw[i] = TAU / rnd(24, 70);
-  S.tw[i] = rnd(-0.4, 0.4); S.ak[i] = rnd(0.75, 1.05); S.bw[i] = TAU / rnd(30, 110); S.bp[i] = rnd(0, TAU);
-  S.d1[i] = rnd(0.1, 0.3); S.d2[i] = rnd(0.05, 0.2); S.dw1[i] = TAU / rnd(30, 90); S.dw2[i] = TAU / rnd(50, 140);
+  S.nu[i] = rnd(0, TAU); S.wnu[i] = (Math.random() < 0.5 ? -1 : 1) * rnd(0.03, 0.1);
+  S.be[i] = rnd(0, TAU); S.wbe[i] = (Math.random() < 0.5 ? -1 : 1) * rnd(0.03, 0.09);
+  S.off[i] = rnd(0.8, 1.3); S.uu[i] = Math.random(); S.fk[i] = rnd(0.8, 1.2);
+  S.g0[i] = rnd(-70, 110); S.gA[i] = rnd(300, 460); S.gp[i] = rnd(0, TAU); S.gw[i] = TAU / rnd(24, 70);
+  S.tw[i] = rnd(-0.4, 0.4); S.ak[i] = rnd(0.85, 1.1); S.bw[i] = TAU / rnd(30, 110); S.bp[i] = rnd(0, TAU);
+  S.d1[i] = rnd(0.15, 0.45); S.d2[i] = rnd(0.08, 0.3); S.dw1[i] = TAU / rnd(30, 90); S.dw2[i] = TAU / rnd(50, 140);
   S.dp1[i] = rnd(0, TAU); S.dp2[i] = rnd(0, TAU); S.dth[i] = rnd(0, TAU);
 }
 
@@ -201,7 +201,9 @@ export function draw(display, params) {
   const S = params.s;
   if (!S.init) update(0, { knobValues: S.k }, params);
   const t = S.t, ks = S.ks;
-  const Goff = 220 + 900 * cl(ks[0], 0, 1);
+  // second-order colours (green, pink) are brighter than first-order ones, so the gain comes down as the tint goes up
+  const GAIN = 0.66 * (1 - 0.2 * cl(ks[0], 0, 1));
+  const Goff = 230 + 900 * cl(ks[0], 0, 1);
   const share = cl((ks[3] + 0.6) / 1.6, 0, 1) * 1.24 - 0.12;
   const alpha = ks[1] + 0.22 * sin(0.043 * t + S.alP[0]) + 0.14 * sin(0.0171 * t + S.alP[1]) + 0.08 * sin(0.0093 * t + S.alP[2]);
   const nl = max(6, nLive(S));
@@ -254,16 +256,16 @@ export function draw(display, params) {
       const cb = cos(tb), sb = sin(tb);
       const cd = CD[i1] * cb - SD[i1] * sb, sd = SD[i1] * cb + CD[i1] * sb;
       const s = (wi * cd + wr * sd) / (mag + 1e-4);
-      const I = sm(0.01, 0.55, s * s) * sm(0.6, 3.2, u);
+      const I = sm(0.01, 0.55, s * s * mag / (mag + 9)) * sm(0.3, 2.2, u);
       const dr = rho - AA[i1];
-      const G = GB[i1] + GA[i1] * u / (u + H2[i1]) + 110 * sm(-1.6, 1.6, dr);
-      const li = min(NG - 1, max(0, (G / GST + 0.5) | 0)) * 3;
-      const rim = 0.8 + 0.2 * sm(0, 4, db);
+      const G = GB[i1] + GA[i1] * u / (u + H2[i1]) + 70 * sm(-1.6, 1.6, dr);
+      const li = min(NG - 1, max(0, ((G < 300 ? 300 - (300 - G) * 0.3 : G) / GST + 0.5) | 0)) * 3;
+      const rim = GAIN * (0.82 + 0.18 * sm(0, 4, db));
       let r = LUT[li] * I * rim, g = LUT[li + 1] * I * rim, b = LUT[li + 2] * I * rim;
-      const ln = 0.38 * exp(-(dr * dr) / 1.3) * sm(0, 2, db);
-      r += (1 - r) * ln * LUT[li]; g += (1 - g) * ln * LUT[li + 1]; b += (1 - b) * ln * LUT[li + 2];
+      const ln = 0.3 * exp(-(dr * dr) / 1.3) * sm(0, 2, db);
+      r += (GAIN - r) * ln * LUT[li]; g += (GAIN - g) * ln * LUT[li + 1]; b += (GAIN - b) * ln * LUT[li + 2];
       const bl = 0.85 * exp(-(db * db) / 0.7);
-      r = r + (0.55 + 0.45 * LUT[li] - r) * bl; g = g + (0.55 + 0.45 * LUT[li + 1] - g) * bl; b = b + (0.55 + 0.45 * LUT[li + 2] - b) * bl;
+      r = r + (GAIN * (0.55 + 0.45 * LUT[li]) - r) * bl; g = g + (GAIN * (0.55 + 0.45 * LUT[li + 1]) - g) * bl; b = b + (GAIN * (0.55 + 0.45 * LUT[li + 2]) - b) * bl;
       display.setPixel(x, y, (cl(r, 0, 1) * 255 + 0.5) | 0, (cl(g, 0, 1) * 255 + 0.5) | 0, (cl(b, 0, 1) * 255 + 0.5) | 0);
     }
   }
