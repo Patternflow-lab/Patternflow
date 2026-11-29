@@ -12,9 +12,13 @@
 // @knobs Hue=0..1, Brush=0.5..4, Edge=-1..1, Light=-1..1
 //
 // Knob 1: Hue. Turns all four paints round the colour wheel together. At 0 the paints are ochre, rose, ultramarine and teal.
-// Knob 2: Brush. 0.5 to 4, opening at 2. The radius of the filter, from 3.2 LEDs at 0.5 to 9.6 at 4 (6.0 at the opening). Small, the paint breaks into many small dabs; large, a few big flat shapes.
-// Knob 3: Edge. -1 to 1, opening at 0. How hard the filter chooses. At -1 the sectors are blended almost evenly and the edges are soft and the strokes round; at 1 the quietest sector takes everything, the edges are crisp and the sectors stretch into long strokes along the contours.
-// Knob 4: Light. -1 to 1, opening at 0.06. The scale of the light under the paint. Low, a few huge discs fill the panel; high, many smaller ones crowd it, and the drift speeds up with the count.
+// Knob 2: Brush. 0.5 to 4, opening at 2. The radius of the filter, 3.2 LEDs at 0.5, 6.0 at the opening and 9.6 at 4. Small, the paint breaks into many dabs of 4 to 8 LEDs; large, a few big flat shapes and the small discs of light are painted out.
+// Knob 3: Edge. -1 to 1, opening at 0. How hard the filter chooses between its eight sectors, and how far it stretches them along the contours. At -1 the sectors are blended almost evenly (q about 0.3) and the edges go soft and watery; at the opening q is 10 (18 at the opening's radius, see below) and the edges are crisp; at 1 q is 40 (or more, see below), the quietest sector takes everything and the sectors are up to 2.2 times the radius long along a contour and 2.2 times thinner across it.
+// Knob 4: Light. -1 to 1, opening at 0.06. The scale and the pace of the light under the paint. At -1 the discs and bands are 1.7 times larger and the light drifts at half speed, so a few huge shapes fill the panel; at 1 they are 0.58 times the size and drift 2.4 times faster, and many small shapes crowd it.
+//
+// The model. The input is a picture on the 64 x 128 grid, the "photograph" the painter works from; it is never shown. The filter is the generalised, anisotropic Kuwahara filter. Sobel gradients of the three colour channels are summed into a structure tensor (Di Zenzo) and smoothed with a Gaussian of sigma 2 LEDs. Its eigenvectors give, at every LED, the direction of the contour (across the strongest gradient) and the anisotropy A = (l1 - l2) / (l1 + l2), 0 where the colour is flat and 1 on a straight edge. Round each LED sits an ellipse of semi-axes r (1 + g A) along the contour and r / (1 + g A) across it, r the brush radius. It is cut into eight sectors of 45 degrees. Each sector is sampled at seven points (the LED itself and six more on three rings), Gaussian-weighted, and gives a weighted mean colour and a variance, the sum of the three channel variances. The output is the mean of the eight sector means, each weighted by (1 + variance / v0)^(-q / 2): a sector that lies in one flat colour wins over a sector that straddles an edge, and the bigger q is the more completely it wins. So an edge is not blurred, the LEDs on each side take the mean of the side they belong to, and the result is flat colour with crisp edges that follow the structure. A straight ramp of colour is a fixed point of the filter, which is why a smooth picture does not become paint by itself; the flatness comes from where the colour curves, from the texture the strokes are made of and from the steepness of the palette.
+// What is in the input. A number s over the panel is the sum of a slow wash of three plane waves (wavelength 60 to 130 LEDs), eight waves of the middle scale (8 to 20 LEDs), a grain of six waves (5 to 10 LEDs), twenty soft discs and three soft bands. Seven discs are large (radius 11 to 25), eight of middle size (6 to 11) and five small (2.5 to 5.5); each orbits on two sines with unrelated periods of 30 to 125 s, breathes in radius and adds or takes away 0.14 to 0.4 of s. The sum is folded into 0..1 like a ball bouncing between two walls and looked up in a palette of four paints, ochre, rose, ultramarine and teal, mixed in RGB, so what lies between two neighbours is a clean mix of the two. The palette holds each paint for 84 percent of its stretch and changes in 16 percent, so the input is made of flat colours with steep edges the way a photograph of a painted wall would be. Three of the middle discs are strokes of cream light, ellipses 3.6 times longer than wide turning slowly, that mix the colour under them half way to off-white.
+// Not in the model: the whole input, which is made for the eye and not a photograph, with its palette, the fold and the cream strokes; the waves of the middle scale and the grain, put in so the filter has texture to turn into dabs; the weights taken against the best sector (an exponent table) so that a large q cannot underflow; q growing with the square of r / 4.5 past a radius of 4.5, because the same q leaves a wide sector, which sees more of everything, with soft smears at the edges; a copy of the input blurred by 1, 2 or 3 LEDs (radius under 4.5, under 7, over) that the few samples of a wide sector read from, so they stand for the area they sit in; the structure tensor recomputed every second frame; nearest-LED samples and seven of them; the ellipse axes capped by g = 0.2 + 1.0 (K3 + 1) / 2; the hue turn of the paints; the zoom and the pace of Knob 4, which scale the same input.
 
 const W = 64, H = 128;
 const { floor, exp, log, sin, cos, sqrt, min, max, PI } = Math;
@@ -26,7 +30,7 @@ const PAD = 22;                  // the filter reaches 2.2 x 9 = 20 LEDs at most
 const PW = W + 2 * PAD, PH = H + 2 * PAD;
 const NS = 8;                    // sectors
 const NP = 7;                    // samples a sector: the centre, then six on three rings
-const ND = 22;                   // discs of light
+const ND = 20;                   // discs of light
 const NB = 3;                    // bands of light
 const NL = 3;                    // waves of the slow wash
 const NG = 6;                    // waves of the grain
@@ -34,7 +38,7 @@ const NM = 8;                    // waves of the middle scale
 
 // the paint, as hue in degrees, saturation and value: ochre, teal, ultramarine, rose. The firmware raises saturation
 // 1.62 times on the panel, so these are the paints before that.
-const PAINT = [[44, 0.76, 0.96], [338, 0.58, 1.0], [230, 0.80, 0.92], [178, 0.78, 0.84]];
+const PAINT = [[44, 0.76, 0.96], [338, 0.58, 1.0], [230, 0.80, 0.92], [178, 0.84, 0.80]];
 const PLUT = 512;
 const CREAM = [1.0, 0.95, 0.84];
 
@@ -76,11 +80,11 @@ export function setup(params) {
       r0: rnd(11, 25), ar: rnd(0.12, 0.25), fr: rnd(0.04, 0.11), pr: rnd(0, TAU),
       soft: rnd(2.5, 5.5), amp: (Math.random() < 0.5 ? -1 : 1) * rnd(0.14, 0.26),
     });
-    // seven large ones, eight of middle size, seven small: the brush decides how many of the small ones the painter keeps
+    // seven large ones, eight of middle size, five small: the brush decides how many of the small ones the painter keeps
     const D = discs[i];
     if (i >= 15) { D.r0 = rnd(2.5, 5.5); D.soft = rnd(1.0, 1.8); D.amp *= 1.5; D.ar = 0.15; D.ax *= 0.5; D.ay *= 0.5; }
     else if (i >= 7) { D.r0 = rnd(6, 11); D.soft = rnd(1.6, 3); D.amp *= 1.2; D.ar = 0.2; }
-    D.cream = i === 8 || i === 11 || i === 14;
+    D.cream = i === 8 || i === 11 || i === 13;
   }
   const bands = [];
   for (let i = 0; i < NB; i++) {
@@ -114,7 +118,7 @@ export function setup(params) {
   }
   params.s = {
     T: rnd(30, 90), first: true, k: [0, 2, 0, 0.06], hue: 0, brush: 2, edge: 0, light: 0.06, lutHue: -9,
-    discs, bands, waves: [...mk(NL, 60, 130, 0.03, 0.08, 0.28, true), ...mk(NM, 8, 20, 0.12, 0.4, 0.075, true), ...mk(NG, 5, 10, 0.35, 1.1, 0.03, false)], cs: new Float32Array(W), cc: new Float32Array(W), tick: 0,
+    discs, bands, waves: [...mk(NL, 60, 130, 0.03, 0.08, 0.28, true), ...mk(NM, 8, 20, 0.12, 0.4, 0.06, true), ...mk(NG, 5, 10, 0.35, 1.1, 0.03, false)], cs: new Float32Array(W), cc: new Float32Array(W), tick: 0,
     lut: new Float32Array(PLUT * 3), gk, tx, ty, tw,
     inp: new Float32Array(PW * PH * 3), inb: new Float32Array(PW * PH * 3), tmq: new Float32Array(PW * PH * 3), fld: new Float32Array(W * H), hl: new Float32Array(W * H),
     gxx: new Float32Array(W * H), gxy: new Float32Array(W * H), gyy: new Float32Array(W * H), tmp: new Float32Array(W * H),
@@ -160,10 +164,14 @@ function lightField(S, t, zoom) {
     const cx = cxm + (D.x0 - cxm + D.ax * sin(D.fx * t + D.px) + D.bx * sin(D.gx * t + D.qx)) * zoom;
     const cy = cym + (D.y0 - cym + D.ay * sin(D.fy * t + D.py) + D.by * sin(D.gy * t + D.qy)) * zoom;
     const R = D.r0 * (1 + D.ar * sin(D.fr * t + D.pr)) * zoom, sf = D.soft;
-    const x0 = max(0, floor(cx - R - sf)), x1 = min(W - 1, floor(cx + R + sf));
-    const y0 = max(0, floor(cy - R - sf)), y1 = min(H - 1, floor(cy + R + sf));
+    // the cream glints are strokes, ellipses turning slowly; the rest are round
+    const el = D.cream ? 1.9 : 1, ext = (R + sf) * el, ca = cos(D.pr + 0.06 * t), sa = sin(D.pr + 0.06 * t);
+    const x0 = max(0, floor(cx - ext)), x1 = min(W - 1, floor(cx + ext));
+    const y0 = max(0, floor(cy - ext)), y1 = min(H - 1, floor(cy + ext));
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-      const dx = x + 0.5 - cx, dy = y + 0.5 - cy, dd = sqrt(dx * dx + dy * dy);
+      let dx = x + 0.5 - cx, dy = y + 0.5 - cy;
+      if (D.cream) { const ux = (dx * ca + dy * sa) / el, uy = (dy * ca - dx * sa) * el; dx = ux; dy = uy; }
+      const dd = sqrt(dx * dx + dy * dy);
       let f = (R + sf - dd) / (2 * sf);
       if (f <= 0) continue;
       if (f > 1) f = 1; else f = f * f * (3 - 2 * f);
@@ -280,7 +288,7 @@ export function draw(display, params) {
   // the sharpness table: weight of a sector from the spread of its colours
   const u = (S.edge + 1) / 2, rad = 3.2 + (S.brush - 0.5) * (6.4 / 3.5), gain = 0.2 + 1.0 * u;
   // a wide sector sees more of everything, so the same q would leave a wide brush soft: q grows with the radius
-  const rr = max(1, rad / 4.5), q = (1 + 40 * u * u) * rr * rr, v0 = 0.004, wl = S.wlut, WN = wl.length;
+  const rr = max(1, rad / 4.5), q = (0.3 + 40 * u * u) * rr * rr, v0 = 0.004, wl = S.wlut, WN = wl.length;
   for (let i = 0; i < WN; i++) { const sg = i / 2560, vr = sg * sg; wl[i] = -0.5 * q * log(1 + vr / v0); }
   const rho = rad < 4.5 ? 1 : rad < 7 ? 2 : 3;
   const inp = blurred(S, rho), tx = S.tx, ty = S.ty, tw = S.tw, co = S.co, si = S.si, an = S.an, sec = S.sec, ex = S.ex;
