@@ -76,7 +76,7 @@ export function setup(params) {
     fe: new Float64Array(NL), fp: new Float64Array(NL),
     lamE: new Float64Array(NL), lamP: new Float64Array(NL), srcE: new Float64Array(NL), srcP: new Float64Array(NL),
     gE: new Float32Array(NL + 1), gP: new Float32Array(NL + 1),
-    ceR: new Float32Array(NL + 1), ceG: new Float32Array(NL + 1), ceB: new Float32Array(NL + 1),
+    ceR: new Float32Array(2 * (NL + 1)), ceG: new Float32Array(2 * (NL + 1)), ceB: new Float32Array(2 * (NL + 1)),
     lE: new Float32Array(2 * NK), lP: new Float32Array(2 * NK), lR: new Float32Array(2 * NK), lG: new Float32Array(2 * NK), lB: new Float32Array(2 * NK), lS: new Float32Array(2 * NK),
     dl: new Float64Array(2), me: new Float32Array(2 * (NL + 1)),
     buf: new Float32Array(N * 3),
@@ -223,7 +223,7 @@ function hsv(h, s, v) {
   _c[2] = i === 3 || i === 4 ? v : i === 2 ? t : i === 5 ? q : p;
 }
 
-const lvE = (f, L) => cl((log10(f + 1e-7) + 2.6) / 2.6, 0, 1) * (1 - sm(6.1, 6.95, L)) * sm(2.2, 2.9, L);
+const lvE = (f, L) => cl((log10(f + 1e-7) + 3.4) / 3.4, 0, 1) * (1 - sm(6.1, 6.95, L)) * sm(2.2, 2.9, L);
 const lvP = (f) => cl((log10(f + 1e-7) + 1.1) / 1.1, 0, 1);
 
 export function draw(display, params) {
@@ -231,26 +231,24 @@ export function draw(display, params) {
   if (!S || !S.k) return;
   const t = S.t, hue = S.hue, buf = S.buf;
   const { gE, gP, ceR, ceG, ceB, pKind, pL, pWE, pWP, pK, pD0, pD1, pFade, pR, pBase, pG, lE, lP, lR, lG, lB, lS, dl } = S;
-  // levels and colours per cell
-  for (let i = 0; i < NL; i++) {
-    gE[i] = lvE(S.fe[i], Lc[i]); gP[i] = lvP(S.fp[i]);
-    hsv(0.5 + 0.25 * sm(3.2, 6.4, Lc[i]) + hue, 0.95 - 0.22 * gE[i] * gE[i], 1);
-    ceR[i] = _c[0]; ceG[i] = _c[1]; ceB[i] = _c[2];
-  }
-  gE[NL] = gE[NL - 1]; gP[NL] = gP[NL - 1]; ceR[NL] = ceR[NL - 1]; ceG[NL] = ceG[NL - 1]; ceB[NL] = ceB[NL - 1];
-  hsv(0.105 + hue, 0.88, 1);
-  const pr = _c[0], pg = _c[1], pb = _c[2];
-  hsv(0.55 + hue, 0.3, 1);
-  const ppR = _c[0], ppG = _c[1], ppB = _c[2];
+  // levels per cell, the drift echoes, and the colour of each cell on each side: a swell of brightness is also a swell of hue
+  for (let i = 0; i < NL; i++) { gE[i] = lvE(S.fe[i], Lc[i]); gP[i] = lvP(S.fp[i]); }
+  gE[NL] = gE[NL - 1]; gP[NL] = gP[NL - 1];
   const me = S.me;
   for (let sd = 0; sd < 2; sd++) {
     for (let i = 0; i <= NL; i++) {
       const L = Lc[i < NL ? i : NL - 1];
       let v = 1;
       for (let j = 0; j < NW; j++) { const w = S.wv[j]; v += w.a * cos(w.k * L - w.w * t + (sd ? w.p1 : w.p0)); }
-      me[sd * (NL + 1) + i] = cl(v, 0.45, 1.35);
+      v = me[sd * (NL + 1) + i] = cl(v, 0.45, 1.35);
+      hsv(0.5 + 0.25 * sm(3.2, 6.4, L) + hue + 0.12 * (v - 1), 0.95 - 0.22 * gE[i] * gE[i], 1);
+      ceR[sd * (NL + 1) + i] = _c[0]; ceG[sd * (NL + 1) + i] = _c[1]; ceB[sd * (NL + 1) + i] = _c[2];
     }
   }
+  hsv(0.105 + hue, 0.88, 1);
+  const pr = _c[0], pg = _c[1], pb = _c[2];
+  hsv(0.55 + hue, 0.3, 1);
+  const ppR = _c[0], ppG = _c[1], ppB = _c[2];
   // the radial slide of each half, in L: the waves are stronger while the sun is stormy
   const amp = 0.3 + 0.3 * sm(0, 5, S.ki);
   for (let sd = 0; sd < 2; sd++) {
@@ -259,9 +257,9 @@ export function draw(display, params) {
     dl[sd] = amp * d;
     for (let k = 0; k < NK; k++) {
       const u = (LK[k] - dl[sd] - LMIN) / DL - 0.5, i0 = cl(floor(u), 0, NL - 2), f = cl(u - i0, 0, 1), q = sd * NK + k;
-      lE[q] = pow(mx(gE[i0], gE[i0 + 1], f), 1.0) * mx(me[sd * (NL + 1) + i0], me[sd * (NL + 1) + i0 + 1], f); lP[q] = pow(mx(gP[i0], gP[i0 + 1], f), 2.2);
+      lE[q] = pow(mx(gE[i0], gE[i0 + 1], f), 0.9) * mx(me[sd * (NL + 1) + i0], me[sd * (NL + 1) + i0 + 1], f); lP[q] = pow(mx(gP[i0], gP[i0 + 1], f), 2.2);
       const j = f > 0.5 ? i0 + 1 : i0;
-      lR[q] = ceR[j]; lG[q] = ceG[j]; lB[q] = ceB[j];
+      lR[q] = ceR[sd * (NL + 1) + j]; lG[q] = ceG[sd * (NL + 1) + j]; lB[q] = ceB[sd * (NL + 1) + j];
       lS[q] = 0.8 + 0.45 * max(lE[q], lP[q]);
     }
   }
@@ -275,15 +273,16 @@ export function draw(display, params) {
       let hz = 0;
       for (let j = 0; j < NH; j++) { const h = S.hz[j]; hz += h.sx[x] * h.cy[y] + h.cx[x] * h.sy[y]; }
       hz = 0.5 + 0.5 * Math.tanh(hz * 0.36);
-      const gnd = pBase[p] * (0.88 + 0.85 * hz);
-      let R = 0.03 * gnd, G = 0.036 * gnd, B = 0.135 * gnd + 0.05 * hz * hz;
+      const gnd = pBase[p] * (0.86 + 1.0 * hz);
+      let R = 0.03 * gnd, G = 0.036 * gnd, B = 0.118 * gnd + 0.05 * hz * hz;
       if (kind === 1) {
         const L = pL[p], u = (L - dsd - LMIN) / DL - 0.5, i = cl(floor(u), 0, NL - 2), f = cl(u - i, 0, 1), j = f > 0.5 ? i + 1 : i;
         const e = mx(gE[i], gE[i + 1], f), q = mx(gP[i], gP[i + 1], f), we = pWE[p], wp = pWP[p];
         const fd = pFade[p], dm = pD0[p] < pD1[p] ? pD0[p] : pD1[p], rg = 1 + fd * (exp(-(dm * dm) / 11.5) - 1);
-        const ge = pow(e, 1.5) * we * 0.5 * (0.35 + 0.65 * rg) * mx(me[sd * (NL + 1) + i], me[sd * (NL + 1) + i + 1], f), gq = pow(q, 2.8) * wp * 0.5 * (0.6 + 0.4 * rg);
-        const at = 1 - cl((ge + gq) * 2.5, 0, 1);
-        R = R * at + ceR[j] * ge + pr * gq; G = G * at + ceG[j] * ge + pg * gq; B = B * at + ceB[j] * ge + pb * gq;
+        const ge = pow(e, 1.2) * we * 0.4 * (0.35 + 0.65 * rg) * mx(me[sd * (NL + 1) + i], me[sd * (NL + 1) + i + 1], f), gq = pow(q, 2.8) * wp * 0.5 * (0.6 + 0.4 * rg);
+        const at = (1 - cl(gq * 4, 0, 1)) * (1 - 0.6 * cl(ge * 3, 0, 1));
+        const cj = sd * (NL + 1) + j;
+        R = R * at + ceR[cj] * ge + pr * gq; G = G * at + ceG[cj] * ge + pg * gq; B = B * at + ceB[cj] * ge + pb * gq;
         // field lines
         const k = pK[p];
         if (fd > 0) {
@@ -331,7 +330,7 @@ export function draw(display, params) {
     const le = mx(gE[i0], gE[i0 + 1], f), lq = mx(gP[i0], gP[i0 + 1], f), lv = max(le, lq);
     const vis = 0.2 + 0.8 * cos(g.pd + t * g.wd) ** 2, a0 = sm(0.12, 0.6, lv) * vis;
     if (a0 < 0.02) continue;
-    const j = f > 0.5 ? i0 + 1 : i0, wr = lq > le ? pr : ceR[j], wg = lq > le ? pg : ceG[j], wb = lq > le ? pb : ceB[j];
+    const j = (g.side > 0 ? NL + 1 : 0) + (f > 0.5 ? i0 + 1 : i0), wr = lq > le ? pr : ceR[j], wg = lq > le ? pg : ceG[j], wb = lq > le ? pb : ceB[j];
     for (let tr = 0; tr < 4; tr++) {
       const th = g.ph + t * g.wb - tr * 0.17, lam = g.lm * (0.6 * (2 / PI) * Math.asin(sin(th)) + 0.4 * sin(th)), c = cos(lam), s = sin(lam);
       const gx = CX + L * c * c * s * RE, gy = CY + g.side * L * c * c * c * RE, a = a0 * (tr === 0 ? 1 : 0.45 / tr);
