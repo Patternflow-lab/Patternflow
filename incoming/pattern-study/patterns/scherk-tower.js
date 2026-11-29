@@ -9,7 +9,7 @@
 // Round:   288
 // ===============================
 // @matrix 64x128
-// @knobs Hue=0..1, Wings=0.5..3.5, Eye=-1..1, Reach=-1..1
+// @knobs Hue=0..1, Wings=0.5..3.5, Eye=-1..1, Lens=-1..1
 //
 // Knob 1: Hue. Turns both faces round the wheel together, about the grey axis. At 0 the sheet is bronze on the narrow side and blue on the wide side; at 0.25 it is magenta and green, at 0.5 teal and gold.
 // Knob 2: Wings. 0.5 to 3.5, opening at 2. The angle between the two wings that close the bronze side, 2a: 36 degrees at 0.5, 88 at the opening, 140 at 3.5. The blue side opens by 180 degrees minus that. Past 2 the bronze side is the wide one.
@@ -59,7 +59,7 @@ export function setup(params) {
     blobs.push({ wx: 0.05 + 0.07 * Math.random(), wy: 0.04 + 0.06 * Math.random(), px: TAU * Math.random(), py: TAU * Math.random(), ax: 12 + 8 * Math.random(), ay: 26 + 14 * Math.random(), sx: 12 + 6 * Math.random(), sy: 26 + 12 * Math.random() });
   }
   params.s = {
-    t: 0, first: true, k: null, hue: 0, th: 0.78, eye: 0.5, reach: 0.5,
+    t: 0, first: true, k: null, hue: 0, th: 0.6, eye: 0.5, reach: 0.5,
     lutA: lut(RAMP_A), lutB: lut(RAMP_B), blobs,
     bx: new Float32Array(W * 3), by: new Float32Array(H * 3),
     col: new Float32Array(W * H * 3), dep: new Float32Array(W * H), side: new Uint8Array(W * H), bgc: new Float32Array(W * H * 3), hb: new Float32Array(W * H * 3), ht: new Float32Array(W * H * 3), gain: 1, gfirst: true,
@@ -71,11 +71,10 @@ export function setup(params) {
 function applyKnobs(S, jump, d) {
   const K = S.k;
   const a = jump ? 1 : 1 - exp(-d / 0.35);
-  // Wings 0.5..3.5 -> half angle a from 0.31 to 1.22 rad, the centre the angle wanders about; the square tower is a = pi/4
-  const th = mx(0.42, 1.12, (cl(K[1], 0.5, 3.5) - 0.5) / 3);
-  S.th += (th - S.th) * a;
-  S.eye += (cl(K[2], -1, 1) - S.eye) * a;
-  S.reach += (cl(K[3], -1, 1) - S.reach) * a;
+  // each of Wings, Eye and Reach slides a window along its range; the shape wanders inside the window (see draw)
+  S.th += (Math.pow(cl((K[1] - 0.5) / 3, 0, 1), 0.75) - S.th) * a;
+  S.eye += (cl((K[2] + 1) / 2, 0, 1) - S.eye) * a;
+  S.reach += (cl((K[3] + 1) / 2, 0, 1) - S.reach) * a;
   S.hue += (K[0] - S.hue) * (jump ? 1 : 1 - exp(-d / 0.3));
 }
 
@@ -98,15 +97,21 @@ export function draw(display, params) {
   // spin: angular speed 0.2 + 0.09 sin + 0.06 sin, its integral in closed form
   const phi = 0.2 * t - (0.09 / 0.173) * cos(0.173 * t + ph[0]) - (0.06 / 0.0877) * cos(0.0877 * t + ph[1]);
   const z0 = 0.045 * t + 3.2 * sin(0.0611 * t + ph[2]) + 2.4 * sin(0.0413 * t + ph[3]) + 1.2 * sin(0.0937 * t + ph[4]);
-  // the shape itself wanders: the half angle of the wings over most of its range in two to four minutes, folded back at the ends
-  const th = fold(S.th + 0.24 * sin(0.0617 * t + ph[5]) + 0.17 * sin(0.0431 * t + ph[0] * 2) + 0.11 * sin(0.0293 * t + ph[1] * 2), 0.28, 1.26);
-  const eye = fold(mx(0.22, 0.78, (S.eye + 1) / 2) + 0.26 * sin(0.0541 * t + ph[1] * 2) + 0.16 * sin(0.0337 * t + ph[2] * 2), 0.05, 0.95);
-  const R = fold(mx(1.9, 3.2, (S.reach + 1) / 2) + 0.5 * sin(0.0489 * t + ph[3] * 2) + 0.3 * sin(0.0317 * t + ph[4] * 2), 1.4, 3.8);
+  // the shape itself wanders. Each knob slides a window along the range of its quantity and the quantity wanders inside the window
+  // (three sines, folded back at the window's ends, so it never comes round again): the half angle of the wings a in a window 0.24 wide
+  // that slides from [0.2, 0.44] to [0.56, 0.8] (a and pi/2 - a are the same surface turned and moved, so the range ends at the square
+  // tower), the height of the eye in one 0.4 wide, and the cut radius over 2.3 to 4.0 with no knob
+  const u1 = fold(0.5 + 0.26 * sin(0.0617 * t + ph[5]) + 0.19 * sin(0.0431 * t + ph[0] * 2) + 0.12 * sin(0.0293 * t + ph[1] * 2), 0, 1);
+  const u2 = fold(0.5 + 0.30 * sin(0.0541 * t + ph[1] * 2) + 0.18 * sin(0.0337 * t + ph[2] * 2) + 0.10 * sin(0.0829 * t + ph[3]), 0, 1);
+  const u3 = fold(0.5 + 0.28 * sin(0.0489 * t + ph[3] * 2) + 0.20 * sin(0.0317 * t + ph[4] * 2) + 0.10 * sin(0.0719 * t + ph[0]), 0, 1);
+  const th = 0.2 + 0.36 * S.th + 0.24 * u1;
+  const eye = 0.12 + 0.50 * S.eye + 0.40 * u2;
+  const R = 2.3 + 1.7 * u3;
   const ZS = 40;                                      // half height of the cut, units
   const SC = QS * 7.4 * (1 + 0.12 * sin(eye)) * (1 + 0.10 * sin(0.0293 * t + ph[5] * 2));  // LEDs per unit at the axis
-  const DD = 15 + 3 * sin(0.0367 * t + ph[4] * 3);      // eye distance from the axis
+  const DD = 8 * Math.pow(4, S.reach) * (1 + 0.12 * sin(0.0367 * t + ph[4] * 3));      // eye distance from the axis, 8 to 32 units
   const roll = 0.13 * sin(0.0617 * t + ph[0] * 3) + 0.07 * sin(0.0383 * t + ph[1] * 3);
-  const pnx = 0.7 * sin(0.0571 * t + ph[2] * 3), pny = 0.9 * sin(0.0331 * t + ph[3] * 3);   // the eye's look-at point wanders off the axis
+  const pnx = 0.4 * sin(0.0571 * t + ph[2] * 3), pny = 0.6 * sin(0.0331 * t + ph[3] * 3);   // the eye's look-at point wanders off the axis
   const cr = cos(roll), sr_ = sin(roll);
 
   const c = cos(th), s = sin(th), ac = 0.5 * c * c, as_ = 0.5 * s * s, ic = 1 / c, is = 1 / s;
@@ -198,7 +203,7 @@ export function draw(display, params) {
         td = tt;
         // the wings fade into the sky toward the cut, so the cut leaves no edge
         const rad = sqrt(Px * Px + Py * Py) / R;
-        tf = smooth(0.7, 1.05, rad);
+        tf = smooth(0.75, 1.1, rad);
         return A ? 1 : 2;
       }
       Fp = F;
