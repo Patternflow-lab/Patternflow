@@ -507,5 +507,6 @@
   "windrose": { "label": "풍배도", "color": "#0dffaa" },
   "filamentation": { "label": "빛 필라멘트", "color": "#6752a5" },
   "osteon": { "label": "뼈 재형성", "color": "#29a542" },
-  "stratified": { "label": "성층 혼합", "color": "#2f9fd6" }
+  "stratified": { "label": "성층 혼합", "color": "#2f9fd6" },
+  "queueing": { "label": "대기 행렬", "color": "#e0a23c" }
 }
