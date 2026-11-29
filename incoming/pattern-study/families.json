@@ -488,5 +488,6 @@
   "selectivesweep": { "label": "선택 쓸림", "color": "#bd6489" },
   "spicules": { "label": "스피큘", "color": "#b85252" },
   "microquasar": { "label": "마이크로퀘이사", "color": "#a04b7d" },
-  "stellarator": { "label": "스텔러레이터", "color": "#0033ee" }
+  "stellarator": { "label": "스텔러레이터", "color": "#0033ee" },
+  "redqueen": { "label": "붉은 여왕", "color": "#9bd200" }
 }
