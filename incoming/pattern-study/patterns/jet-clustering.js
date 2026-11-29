@@ -31,7 +31,7 @@ const PMAX = 640;              // particle pool
 const NJ = NG + PMAX;          // slots of one clustering run
 const GPT = 1e-6;              // ghost pt
 const ETA0 = -6.5, ER = 13;    // the eta range of the bucket grid
-const OPS = 520000;            // operations of a slice, a frame's share
+const OPS = 200000;            // operations of a slice, a frame's share
 const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sm = (a, b, v) => ((v = cl((v - a) / (b - a), 0, 1)), v * v * (3 - 2 * v));
 const mx = (a, b, t) => a + (b - a) * t;
@@ -202,7 +202,8 @@ function makeCluster(gy, gp) {
         while (cur < n && ops < budget) findNN(cur++);
         if (cur >= n) stage = 2;
       }
-      while (stage === 2 && ops < budget) {
+      let merges = 0;
+      while (stage === 2 && ops < budget && merges++ < 240) {
         if (na === 0) { stage = 3; cur = 0; break; }
         let bi = -1, bk = Infinity;
         for (let a = 0; a < na; a++) { const i = act[a], v = key[i]; if (v < bk) { bk = v; bi = i; } }
@@ -445,7 +446,7 @@ function jobStep(S, budget, force) {
   const J = S.J;
   if (!S.running) {
     const moved = abs(S.R - J.R) > 0.01 || abs(S.pw - J.p) > 0.02;
-    if (!force && !(S.dirty || moved) || (!force && S.t - S.jobEnd < (moved ? 0.04 : 0.4))) return;
+    if (!force && !(S.dirty || moved) || (!force && S.t - S.jobEnd < (moved ? 0.04 : 0.15))) return;
     S.dirty = false;
     J.begin(S, S.R, S.pw, S.evId);
     S.running = true;
@@ -454,7 +455,7 @@ function jobStep(S, budget, force) {
   J.step(budget);
   if (J.done) {
     // the label rows go in slices too
-    let rows = force ? H : 24;
+    const rows = force ? H : 32;
     if (S.jobLine < H) {
       const y1 = min(H, S.jobLine + rows);
       J.label(S.pend, S.pendW, S.jobLine, y1);
@@ -475,7 +476,7 @@ function jobStep(S, budget, force) {
             const dy = y + 0.5 - cr[2 * q], dx0 = abs(x + 0.5 - cr[2 * q + 1]), dx = dx0 > 32 ? 64 - dx0 : dx0, dd = dy * dy + dx * dx;
             if (dd < m) m = dd;
           }
-          dl = sqrt(m) / 90;
+          dl = sqrt(m) / 40;
         }
         go[y * W + x] = t + dl;
         tgt[o] = pend[o]; tgt[o + 1] = pend[o + 1]; tgt[o + 2] = pend[o + 2]; S.tgtW[y * W + x] = S.pendW[y * W + x];
@@ -512,7 +513,7 @@ export function update(dt, input, params) {
   stepParticles(S, d);
   jobStep(S, OPS, false);
   // every LED chases its target colour
-  const a = 1 - exp(-d / 0.16), disp = S.disp, tgt = S.tgt, go = S.go, t = S.t;
+  const a = 1 - exp(-d / 0.07), disp = S.disp, tgt = S.tgt, go = S.go, t = S.t;
   for (let p = 0; p < W * H; p++) {
     if (t < go[p]) continue;
     const o = p * 3;
@@ -547,7 +548,7 @@ export function draw(display, params) {
     const pt = P.pt[i];
     if (pt < 3) continue;
     const hard = P.grp[i] >= 0, sx = P.p[i] / U, sy = 64 - P.y[i] / U, rad = 0.9 + 0.55 * log(max(pt, 5) / 5);
-    const amp = min(0.9, 0.22 + 0.32 * log(max(pt, 4) / 4)) * sm(3, 6, pt) * P.fade[i] * (hard ? sm(0.15, 0.7, S.hw[cl(floor(sy), 0, H - 1) * W + (floor(sx) & 63)]) * (1 + 0.9 * exp(-max(0, t - P.born[i] - 0.4) / 0.5)) : 1);
+    const amp = min(0.9, 0.22 + 0.32 * log(max(pt, 4) / 4)) * sm(3, 6, pt) * P.fade[i] * (hard ? sm(0.5, 0.95, S.hw[cl(floor(sy), 0, H - 1) * W + (floor(sx) & 63)]) * (1 + 0.9 * exp(-max(0, t - P.born[i] - 0.4) / 0.5)) : 1);
     hsv(hard ? P.hue[i] : SOFT_H, 0.45, 1, _c);
     const x0 = floor(sx - 4), x1 = floor(sx + 5), y0 = max(0, floor(sy - 4)), y1 = min(H - 1, floor(sy + 4));
     for (let yy = y0; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) {
