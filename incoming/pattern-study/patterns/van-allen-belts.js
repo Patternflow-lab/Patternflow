@@ -273,7 +273,7 @@ export function draw(display, params) {
       let hz = 0;
       for (let j = 0; j < NH; j++) { const h = S.hz[j]; hz += h.sx[x] * h.cy[y] + h.cx[x] * h.sy[y]; }
       hz = 0.5 + 0.5 * Math.tanh(hz * 0.36);
-      const gnd = pBase[p] * (0.86 + 1.0 * hz);
+      const gnd = pBase[p] * (0.84 + 1.2 * hz);
       let R = 0.03 * gnd, G = 0.036 * gnd, B = 0.118 * gnd + 0.05 * hz * hz;
       if (kind === 1) {
         const L = pL[p], u = (L - dsd - LMIN) / DL - 0.5, i = cl(floor(u), 0, NL - 2), f = cl(u - i, 0, 1), j = f > 0.5 ? i + 1 : i;
