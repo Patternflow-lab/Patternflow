@@ -14,7 +14,7 @@
 // Knob 1: Hue. Turns every colour once round the wheel about the grey axis. At 0 the firn is milky blue-white, the winter layers are slate, the dust bands are grey, the tephra lines are pink-rose and the deep ice is cobalt.
 // Knob 2: Snowfall. 0.7 to 4, opening at 2. The accumulation a, 3.4 K2 LED of ice a year: 2.4 at 0.7, 6.8 at the opening, 13.6 at 4. A year lasts 4 s. The top layers of a year are that thick (each year draws its own 0.45 to 1.75 times it) and the surface sinks at a / 4 LED a second: 0.6, 1.7 and 3.4.
 // Knob 3: Depth. -1 to 1, opening at 0. The ice thickness H, 128 x 3 ^ K3 LED: 43 at -1, 128 at the opening, 384 at 1. At 128 the bed is the panel's bottom edge. Thin ice puts the bed high, squeezes the whole record into the top third and leaves bedrock below. Thick ice keeps the layers thick all the way down. The folds are placed for the 128 LED that show, so they sit at the bottom of the panel for any H of 128 or more.
-// Knob 4: Shear. -1 to 1, opening at 0.06. How hard the bed drags the ice. The fold amplitude is 0.6 + 22 s ^ 1.2 LED at its peak, with s = (K4 + 1) / 2: 0.6 at -1 (flat strata), 11 at the opening, 22.6 at 1. The folds start at (0.86 - 0.4 s) of the thickness, so at the opening the bottom 35 percent is bent and at 1 the bottom 54 percent is.
+// Knob 4: Shear. -1 to 1, opening at 0.06. How hard the bed drags the ice. The fold amplitude is 0.6 + 29 s ^ 1.2 LED at its peak, with s = (K4 + 1) / 2: 0.6 at -1 (flat strata), 14 at the opening, 29.6 at 1. The folds start at (0.86 - 0.46 s) of the thickness, so at the opening the bottom 38 percent is bent and at 1 the bottom 60 percent is.
 //
 // The model. Every layer carries an effective age g, the sum of the accumulation weights of the years since it was laid down. At g it sits at depth z = H (1 - exp(-a g / H)). So dz/dt = (a / 4 s) w (1 - z / H): every layer sinks, the speed falls linearly to zero at the bed, and a layer's thickness shrinks like 1 - z / H.
 // With a constant accumulation g is the age in years and this is Nye's formula. The weights w change from year to year, and I use their running sum in place of the age. That is not exact, since the real strain rate follows the accumulation of its own year, but it keeps the layers in order.
@@ -29,7 +29,7 @@
 // A pixel averages the colour over the depth interval its top and bottom edges map to, at least 0.9 LED wide. Where a fold would turn a column back on itself, a slope under 0.15 is lifted to 0.15 and the excess is taken from the rest of that column's fold zone, so the layers pinch instead of looping.
 // Each year's layer is also a little denser in some columns than in others: a value noise along x with a wavelength of 14 to 28 LED, its own for every year, scales the colour by 0.75 to 1.25. It goes where the layer goes, folds included. It fades out where a layer is less than 2.4 LED thick.
 // Bed. The layers end at H. Below that come 10 LED of stagnant basal ice and then slate bedrock with a broad, slow mottle. The bow is 5 LED at most at 128 LED and the lowest layers follow it, which makes the bed wavy.
-// Everything is mine: the 4 s year, the fold zone's 0.86 and 0.4, the colours, the 3 ^ K3 depth law and the proportions of a year.
+// Everything is mine: the 4 s year, the fold zone's 0.86 and 0.46, the colours, the 3 ^ K3 depth law and the proportions of a year.
 
 const PW = 64, PH = 128;
 const { floor, exp, sin, cos, sqrt, min, max, pow, PI } = Math;
