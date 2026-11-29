@@ -130,7 +130,7 @@ export function setup(params) {
   const tx = new Float32Array(NS * NP), ty = new Float32Array(NS * NP), tw = new Float32Array(NS * NP);
   buildSectors(tx, ty, tw, 1);
   params.s = {
-    T: rnd(30, 90), first: true, k: [0, 2, 0, 0.06], hue: 0, brush: 2, edge: 0, light: 0.06, lutHue: -9, spread: 1, tooth: 1, ag: 1, dt: 0.033,
+    T: rnd(30, 90), first: true, k: [0, 2, 0, 0.06], hue: 0, brush: 2, edge: 0, light: 0.06, lutHue: -9, spread: 1, tooth: 1, ag: 1, dt: 0.033, bal: 1, balp: rnd(0, TAU),
     discs, bands, waves: [...mk(NL, 60, 130, 0.03, 0.08, 0.28, true), ...mk(NM, 8, 20, 0.12, 0.4, 0.09, true), ...mk(NG, 5, 10, 0.35, 1.1, 0.04, false)], cs: new Float32Array(W), cc: new Float32Array(W), tick: 0,
     lut: new Float32Array(PLUT * 3), gk, tx, ty, tw,
     inp: new Float32Array(PW * PH * 3), inb: new Float32Array(PW * PH * 3), tmq: new Float32Array(PW * PH * 3), fld: new Float32Array(W * H), hl: new Float32Array(W * H),
@@ -161,7 +161,8 @@ function lightField(S, t, zoom) {
   const fld = S.fld, hl = S.hl;
   const cxm = 32, cym = 64, iz = 1 / zoom;
   // the waves of the three groups, a plane at a time: sin(kx u + ky v - om t + ph) is a column table times a row table
-  fld.fill(0.5);
+  // the balance of the paints drifts too, on two periods of about 6 and 9 minutes, so no stretch of the picture comes back
+  fld.fill(0.5 + S.bal * (0.15 * sin(0.0173 * t + S.balp) + 0.11 * sin(0.0114 * t + 2.1 * S.balp)));
   hl.fill(0);
   const wv = S.waves, cs = S.cs, cc = S.cc;
   for (let q = 0; q < wv.length; q++) {
