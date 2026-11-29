@@ -19,8 +19,8 @@
 // The model. A beam falls on a 50/50 splitter and two detectors, A and B, count. Each photon goes to A or B with probability one half. The histogram of tB - tA over all pairs, divided by what two unrelated streams of the same rates would give, is g2(tau). Thermal light is a complex Gaussian field z that wanders as an Ornstein-Uhlenbeck process with memory tc, stepped exactly, so the intensity |z|^2 has mean 1 and an exponential spread,
 // and photons arrive at the rate r |z|^2. That is bunching: g2 = 1 + exp(-2 |tau| / tc), 2 at zero delay. Laser light has constant intensity and Poisson clicks, g2 = 1. The emitter is a renewal process: after each emission it waits an exponential time for the pump and an exponential time for the decay, so two photons never leave it together and g2 = 1 - exp(-(p + d) tau), 0 at zero delay: antibunching.
 // The clicks are drawn one by one at 240 steps a second (a Bernoulli draw a step, close to Poisson while the chance a step is small; the emitter's times are exact), so the picture is the process itself and nothing in it is a loop.
-// The histogram is kept in 261 bins of 10 ms, +-1.3 s, and every new click is paired once with the earlier clicks of the other detector. What the pairs would be for unrelated streams of the lane's mean rate is added beside them, bin for bin, so g2 is the ratio of two sums and stays right when a knob moves the rate. The model's mean rate is used for it, where a lab would use the counts. Both sums forget with exponential weight, 16 s for thermal and laser, 60 s for the emitter, which has fewer pairs,
-// and longer at a low Rate. A change in tc or in the emitter's lifetime cuts both sums by exp(-3 |d ln|) so the new shape shows in seconds. Window only reads the fine bins in wider or narrower bins (a triangle of half width 1.25 bins, never under 35 ms), so it answers at once. The first update runs 60 s of the process.
+// The histogram is kept in 261 bins of 10 ms, +-1.3 s, and every new click is paired once with the earlier clicks of the other detector. g2 is that histogram over what two unrelated streams with the same counts would give, nA nB dt / T, where nA and nB are the clicks on each detector and T the time they were counted in. The counts are the measured ones, as in a lab, so a thermal lane whose intensity drifted high for ten seconds does not lift the whole curve.
+// All the sums forget with exponential weight, 16 s for thermal and laser and 60 s for the emitter, which has fewer pairs, and longer at a low Rate. A change in tc or in the emitter's lifetime cuts them by exp(-3 |d ln|) so the new shape shows in seconds. Window only reads the fine bins in wider or narrower bins (a triangle of half width 1.25 bins, never under 35 ms), so it answers at once. The first update runs 60 s of the process.
 // What is drawn for the eye: the haze behind a lane is 1 - exp(-0.9 I) of the lane's light on a faint wash, the laser's turned down, and the emitter's haze is its wave packet, 1.35 exp(-t / 1.4 life), squared and scaled so it flashes and goes dark between, as a glow round the emitter and not across the lane. Clicks are 2 LED blobs a little off two rails by a fixed hash of their time. A bridge is a 2 to 4 LED bar between the rails with a soft flash round it,
 // thinned where they crowd. The scene fades with age to half at the bottom of the raster. The histogram is shown from 0 to 2.1 with its crest lit, a faint bar at g2 = 1, and a glint on the bin each new pair lands in. The wash under the haze and the histogram zone keeps every corner lit and carries no physics. The time scale is a few hundred times slower than real thermal light, whose coherence time is picoseconds, and the clicks are about a dozen a second where a lab counts millions.
 
@@ -71,7 +71,7 @@ export function setup(params) {
     ring: [new Float32Array(RING), new Float32Array(RING), new Float32Array(RING)], hs: [0, 1, 0],
     qa: [mkq(), mkq(), mkq()], qb: [mkq(), mkq(), mkq()],
     Hh: [new Float32Array(NB), new Float32Array(NB), new Float32Array(NB)],
-    Ee: [new Float32Array(NB), new Float32Array(NB), new Float32Array(NB)],
+    nA: [0, 0, 0], nB: [0, 0, 0], tw: [0, 0, 0],
     gl: new Float32Array(NL * LWD),
     pz: [0, 0, 0],
     // derived from the knobs
@@ -109,7 +109,7 @@ function derive(S) {
 function photon(S, L, t) {
   const isA = Math.random() < 0.5;
   const mine = isA ? S.qa[L] : S.qb[L], other = isA ? S.qb[L] : S.qa[L];
-  const Hh = S.Hh[L], Ee = S.Ee[L], dw = S.dw, gl = S.gl;
+  const Hh = S.Hh[L], dw = S.dw, gl = S.gl;
   for (let i = other.n - 1; i >= 0; i--) {
     const age = t - qget(other, i);
     if (age > TF) break;
@@ -118,9 +118,7 @@ function photon(S, L, t) {
     const col = floor(tau / dw + 10);
     if (col >= 0 && col < LWD) { const q = L * LWD + col; gl[q] = min(2.2, gl[q] + 1); }
   }
-  const e = S.rd[L] * DL;
-  if (isA) { for (let j = 0; j < JB; j++) Ee[j] += e; Ee[JB] += 0.5 * e; }
-  else { Ee[JB] += 0.5 * e; for (let j = JB + 1; j < NB; j++) Ee[j] += e; }
+  if (isA) S.nA[L] += 1; else S.nB[L] += 1;
   qpush(mine, t);
 }
 
@@ -157,6 +155,7 @@ function step(S) {
     S.ring[2][ix] = S.hs[2];
   }
   S.t = t;
+  for (let L = 0; L < NL; L++) S.tw[L] += HS;
   for (let L = 0; L < NL; L++) { qprune(S.qa[L], t - KEEP); qprune(S.qb[L], t - KEEP); }
 }
 
@@ -167,13 +166,14 @@ function advance(S, d) {
   for (const [L, val] of [[0, tzv], [2, wv]]) {
     if (S.pz[L] > 0) {
       const f = exp(-3 * abs(log(val / S.pz[L])));
-      if (f < 0.9999) { const Hh = S.Hh[L], Ee = S.Ee[L]; for (let j = 0; j < NB; j++) { Hh[j] *= f; Ee[j] *= f; } }
+      if (f < 0.9999) { const Hh = S.Hh[L]; for (let j = 0; j < NB; j++) Hh[j] *= f; S.nA[L] *= f; S.nB[L] *= f; S.tw[L] *= f; }
     }
     S.pz[L] = val;
   }
   for (let L = 0; L < NL; L++) {
-    const f = exp(-d / (TAUF[L] * cl(2 / S.k[1], 1, 3))), Hh = S.Hh[L], Ee = S.Ee[L];
-    for (let j = 0; j < NB; j++) { Hh[j] *= f; Ee[j] *= f; }
+    const f = exp(-d / (TAUF[L] * cl(2 / S.k[1], 1, 3))), Hh = S.Hh[L];
+    for (let j = 0; j < NB; j++) Hh[j] *= f;
+    S.nA[L] *= f; S.nB[L] *= f; S.tw[L] *= f;
   }
   const gd = exp(-d / 0.16);
   for (let i = 0; i < NL * LWD; i++) S.gl[i] *= gd;
@@ -300,7 +300,7 @@ export function draw(display, params) {
       }
     }
     // the histogram under the lane: columns are bins of the window's width
-    const Hh = S.Hh[L], Ee = S.Ee[L], gv = S.gv, hp = S.hp;
+    const Hh = S.Hh[L], gv = S.gv, hp = S.hp, unit = S.tw[L] > 0.5 ? S.nA[L] * S.nB[L] * DL / S.tw[L] : 0;
     for (let c = 0; c < LWD; c++) {
       const tc = (c + 0.5 - LWD / 2) * dw;
       const kh = max(1.25 * dw, 0.035);
@@ -309,7 +309,7 @@ export function draw(display, params) {
       for (let j = max(0, ja); j <= min(NB - 1, jb); j++) {
         const w = 1 - abs((j - JB) * DL - tc) / kh;
         if (w <= 0) continue;
-        nu += w * Hh[j]; de += w * Ee[j];
+        nu += w * Hh[j]; de += w * unit;
       }
       gv[L * LWD + c] = de > 1e-6 ? nu / de : 1;
     }
