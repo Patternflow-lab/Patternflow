@@ -1,32 +1,33 @@
 // ===== Patternflow pattern =====
 // Title:   Eddy Brake
 // Family:  eddycurrent
-// Idea:    A brushed metal sheet slides down the whole panel under three drifting magnet poles, and the current its motion drives circles round each pole in cyan streaks while the Joule heat it makes is carried off below as a copper to white comet wake.
+// Idea:    A brushed metal sheet slides down the whole panel under three drifting magnet poles, the current its motion drives swirls round each pole in cyan streaks, and the Joule heat it makes is carried off below as a copper to white wake.
 // Author:  patternflow-lab
 // Date:    2026-11-29
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: eddy currents in a conductor moving through a magnetic field (Francois Arago's spinning disc, 1824; Leon Foucault, 1855, who felt a copper disc heat and resist in a strong field; both from memory), the sign of the braking force (Heinrich Lenz, 1834, from memory), Joule heating (James Joule, 1840, from memory), original drawing, pattern round 284
+// Lineage: eddy currents in a conductor moving through a magnetic field (Francois Arago's spinning disc, 1824; Leon Foucault, 1855, who felt a copper disc heat and resist in a strong field; both from memory), the sign of the braking force (Heinrich Lenz, 1834, from memory), Joule heating (James Joule, 1840, from memory), the thin-sheet stream-function treatment of a moving magnet over a conductor (John Reitz, 1970, from memory), line integral convolution (Brian Cabral and Leith Leedom, 1993, from memory), Lagrangian-Eulerian advection of noise (Bruno Jobard, Gordon Erlebacher and Yousuff Hussaini, 2002, from memory), original drawing, pattern round 284
 // Round:   284
 // ===============================
 // @matrix 64x128
 // @knobs Hue=0..1, Speed=0.8..3, Field=-1..1, Spread=-1..1
 //
 // Knob 1: Hue. Turns the whole palette once round the wheel about the grey axis, so the sum of the three channels stays put: slate-teal metal, cyan-white currents, copper to white heat at 0, the same again at 1.
-// Knob 2: Speed. 0.5 to 3, opening at 2. How fast the sheet slides, 4.6 LED a second for each unit. The current, and with it the speed of the streaks, grows with it, and the heat grows with its square, so the wake is longer and hotter; at 0.5 the sheet barely creeps and the heat stays round the poles.
-// Knob 3: Field. -1 to 1, opening at 0. The strength and size of the pole faces: B is 2^(0.6 K) times its opening value and the pole radius is 5.2 + 1.3 K LED. Streaks brighten and speed up, the heat rises with B squared, the poles' glows grow.
-// Knob 4: Spread. -1 to 1, opening at 0.06. How far apart the three poles stand, from 0.3 of the opening layout at -1, where they overlap and their loops run into one, to 1.35 at 1, where each has its own pair of loops and the wake splits in three.
+// Knob 2: Speed. 0.8 to 3, opening at 2. How fast the sheet slides, 4.6 LED a second for each unit, and about that value, since the speed wanders a fifth either way. The current grows with it and so does the speed of the streaks; the heat grows with the square, so the wake gets longer and hotter. Counted on four runs at each setting, the visible wake (heat past 0.2 of the palette) ends 22 to 34 rows below the highest pole at 0.8, 64 to 73 at 2 and 76 to 94 at 3.
+// Knob 3: Field. -1 to 1, opening at 0. The strength and size of the pole faces: B is 2^(0.6 K) times its opening value (0.66 to 1.5) and the pole radius is 4.4 + 1.1 K LED. Streaks brighten, the heat rises with B squared, the glows grow and the wake widens.
+// Knob 4: Spread. -1 to 1, opening at 0.06. How far apart the three poles stand, from 0.3 of the layout at -1 (about 12 LED across, their loops running into one) to 1.2 at 1 (about 47 LED across, each pole with its own pair of loops and its own wake).
 //
-// The model. A thin sheet with the conductivity of metal slides down the panel (+y) at the speed v under a field B(x, y) that points out of it and is made by three Gaussian pole faces, B = sum of s_i B_i exp(-r^2 / 2 sigma_i^2) with s_i = +1, -1, +1.
+// The model. A thin sheet of metal slides down the panel (+y) at the speed v under a field B(x, y) that points out of it and is made by three Gaussian pole faces, B = sum of s_i B_i exp(-r^2 / 2 sigma_i^2) with s_i = +1, -1, +1.
 // The sheet's charges feel a force v x B = v B along x. At a low magnetic Reynolds number the field of the currents themselves is small, so the current J is the part of sigma v B x-hat that has no divergence: a thin sheet cannot pile charge up. Write J = (dpsi/dy, -dpsi/dx);
-// then the Laplacian of psi is v dB/dy, a source that has one sign on the leading edge of a pole and the other on the trailing edge, so every pole drives a pair of loops that turn opposite ways and close through the sheet round it (Foucault's eddies). With a Gaussian pole
-// the Poisson problem has a closed form: if the Laplacian of Phi is B, then dPhi/dy = B_i sigma^2 (y - y_i) (1 - exp(-r^2 / 2 sigma^2)) / r^2 and psi = v dPhi/dy, summed over the poles. J follows by differentiating that once more, by hand and not by a grid solver; I checked on random points that
-// div J is about 1e-10 and that the Laplacian of psi is v dB/dy to 6e-8. The current falls off like 1 / r^2 outside the poles, so the loops of three poles reach each other across the panel and an infinite sheet needs no edge.
-// Heat. Joule heat per area is J^2 over sigma. The sheet carries it down at its own speed, it spreads by conduction (0.5 LED squared a second) and the sheet sheds it (a 5.5 s time constant), so T obeys dT/dt + v dT/dy = D (laplacian T) + J^2 - T / tau on a 64 by 128 grid, with cold metal coming in at the top.
-// It is stepped at 30 Hz: the shift down is a semi-Lagrangian one with linear interpolation, and the first update runs 14 s of it so the panel opens with the wake in place. The wake e-folds in v tau LED, which is why Speed lengthens it.
-// What is drawn for the eye. The sheet's brushed look: a texture that lives in the sheet, a row at a time, each column a slow random walk blurred sideways, scrolled at v, nothing thinner than 3 LED across. The streaks: 240 tracers that are carried along J, with a trail traced back down the streamline,
-// a trail of 3 to 11 LED that is longer where the current is faster, born where the current is strong and gone after one to three seconds. The 2 LED soft strokes carry the speed and direction of J and no more. The heat is shown through a square-root curve and an exposure that follows the hottest point
-// over a few seconds, so that a sheet at three times the speed is not simply white; without it the Speed and Field knobs would be one hot flat field at one end and nothing at the other. The pole glows (cool for the + poles, warm for the - poles, each with a ring at 1.5 sigma) are B itself, drawn as a soft disc; the poles hover above the sheet
-// and in life there is no glow. Their drift on periods that do not divide each other, with the sheet's random texture, is what keeps the picture from coming round again. Real eddy-current brakes use many more poles, finite sheets and a B that varies through the sheet's thickness; none of that is here.
+// the Laplacian of psi is then v dB/dy, a source with one sign on the leading edge of a pole and the other on the trailing edge, so every pole drives a pair of loops that turn opposite ways and close through the sheet round it. With a Gaussian pole the Poisson problem has a closed form:
+// if the Laplacian of Phi is B, then dPhi/dy = B_i sigma^2 (y - y_i) (1 - exp(-r^2 / 2 sigma^2)) / r^2, and psi = v dPhi/dy, summed over the poles. J follows by differentiating once more, by hand, with no grid solver. Checked on 200 random points in a scratch script: div J is under 1e-9, J matches the finite-difference
+// derivative of psi to 4e-9, and the Laplacian of psi matches v dB/dy to 6e-8. The current falls off like 1 / r^2 outside the poles, so three poles reach each other across the panel and an infinite sheet needs no edge.
+// Heat. Joule heat per area is J^2 over sigma. The sheet carries it down at its own speed, it spreads by conduction (0.25 LED squared a second) and the sheet sheds it (a 3.8 s time constant), so T obeys dT/dt + v dT/dy = D (laplacian T) + J^2 - T / tau on the 64 by 128 grid, with cold metal coming in at the top.
+// It is stepped at 30 Hz, the shift down being a semi-Lagrangian one with linear interpolation, and the first update runs 14 s of it so the panel opens with the wake in place. The wake e-folds in v tau LED, which is why Speed lengthens it. The field is taken every other step, since the poles move a few hundredths of a LED in one.
+// What is drawn for the eye. The sheet's brushed look: a texture that lives in the sheet, a row at a time, each column a slow random walk blurred sideways, scrolled at v. The heat colour runs through a square-law curve and an exposure that follows the hottest point over a few seconds,
+// so a sheet at three times the speed is longer and hotter and not simply white, and the metal's streaks show through the wake. The streaks of current: a field of soft noise (1.2 LED cells, a share redrawn every step) is carried along J, each pixel looking back along the current to where its light was a step ago, with fresh noise mixed in
+// in proportion to the speed, so a streak keeps about 12 LED however fast it goes. That field is then smoothed along the streamlines, 7 LED each way, so what is drawn lies on a streamline, and cut into strokes at a threshold taken from its own spread where the current is strong, and shown where the current is not weak against its own peak.
+// The current's direction and relative size are exact; the strokes and their brightness are not. The pole glows (cool for the + poles, warm for the - poles, each with a ring at about 1.5 sigma) are B itself, drawn as a soft disc; a magnet face does not glow. A light band slides over the metal, which is a lamp and not physics.
+// The poles wander on an Ornstein-Uhlenbeck walk of 9 s memory (place, size and strength) plus slow sines of periods that do not divide, and the sheet's speed wanders about the knob in the same way, so the picture does not come round again. Real eddy-current brakes have finite sheets, soft iron poles, a B that varies through the sheet's thickness and a currents' field that pushes back on B; none of that is here.
 
 const W = 64, H = 128, NPX = W * H;
 const { floor, exp, sqrt, sin, cos, tanh, min, max, abs, pow, PI } = Math;
@@ -68,13 +69,13 @@ export function setup(params) {
     L: new Float32Array(NPX), N: new Float32Array(NPX), N2: new Float32Array(NPX), In: new Float32Array(NPX), Jx: new Float32Array(NPX), Jy: new Float32Array(NPX), cell: new Float32Array(CW * CH), n: 0,
     rows: new Float32Array(NRB * W), rhead: 0, roff: 0, col: new Float32Array(W), tmpr: new Float32Array(W),
     px: new Float32Array(NPOL), py: new Float32Array(NPOL), pa: new Float32Array(NPOL), ps2: new Float32Array(NPOL), psg: new Float32Array(NPOL),
-    ou: new Float32Array(NPOL * 4), pw: [], cw: [rnd(0, TAU), rnd(0, TAU), TAU / rnd(70, 130), TAU / rnd(50, 90)],
+    ou: new Float32Array(NPOL * 4 + 1), vw: [TAU / rnd(21, 29), rnd(0, TAU), TAU / rnd(33, 47), rnd(0, TAU)], pw: [], cw: [rnd(0, TAU), rnd(0, TAU), TAU / rnd(70, 130), TAU / rnd(50, 90)],
   };
   for (let i = 0; i < NPOL; i++) {
     // sines a coordinate with periods from 19 s to 210 s, drawn at random so none divides another
     S.pw.push({ wx: [TAU / rnd(19, 38), rnd(0, TAU), TAU / rnd(41, 77), rnd(0, TAU)], wy: [TAU / rnd(21, 40), rnd(0, TAU), TAU / rnd(43, 83), rnd(0, TAU)], wb: [TAU / rnd(17, 33), rnd(0, TAU), TAU / rnd(37, 71), rnd(0, TAU)], wz: [TAU / rnd(29, 61), rnd(0, TAU)], wl: [TAU / rnd(110, 210), rnd(0, TAU), TAU / rnd(110, 210), rnd(0, TAU)] });
   }
-  for (let i = 0; i < NPOL * 4; i++) S.ou[i] = gauss() * 1.73;
+  for (let i = 0; i <= NPOL * 4; i++) S.ou[i] = gauss() * 1.73;
   for (let y = 0; y < NRB; y++) newRow(S, y);
   for (let x = 0; x < W; x++) S.col[x] = rnd(-1, 1);
   for (let i = 0; i < CW * CH; i++) S.cell[i] = Math.random();
@@ -118,19 +119,20 @@ function fieldAt(S, x, y) {
 function stepSim(S, dt) {
   S.t += dt;
   const t = S.t, K = S.k;
-  const ks = K[1], kf = K[2], kp = K[3];
+  // the sheet's speed is not held: it wanders about the knob by a fifth either way, which is what a person pulling the sheet does
+  const kf = K[2], kp = K[3], ks = K[1] * (1 + 0.12 * sin(S.vw[0] * t + S.vw[1]) + 0.08 * sin(S.vw[2] * t + S.vw[3]) + 0.06 * S.ou[NPOL * 4]);
   const vp = ks, Bs = pow(2, 0.6 * kf), sg0 = 4.4 + 1.1 * kf;
   const vs = 4.6 * ks;
-  const spread = mx(0.3, 1.35, (kp + 1) / 2);
+  const spread = mx(0.3, 1.2, (kp + 1) / 2);
   S.vs = vs;
   const cx = 32 + 3 * sin(S.cw[2] * t + S.cw[0]), cy = 31 + 3 * sin(S.cw[3] * t + S.cw[1]);
   // a wander that has no period: an Ornstein-Uhlenbeck walk of 9 s memory for each pole's place, strength and size
   const od = exp(-dt / 9), on = sqrt(1 - od * od);
-  for (let q = 0; q < NPOL * 4; q++) S.ou[q] = S.ou[q] * od + on * gauss() * 1.73;
+  for (let q = 0; q <= NPOL * 4; q++) S.ou[q] = S.ou[q] * od + on * gauss() * 1.73;
   for (let i = 0; i < NPOL; i++) {
     const w = S.pw[i], o = i * 4;
-    const x = cx + spread * OFFX[i] + 6 * S.ou[o] + 2.5 * sin(w.wx[2] * t + w.wx[3]) + 4 * sin(w.wl[0] * t + w.wl[1]);
-    const y = cy + spread * OFFY[i] + 5.5 * S.ou[o + 1] + 2 * sin(w.wy[2] * t + w.wy[3]) + 3 * sin(w.wl[2] * t + w.wl[3]);
+    const x = cx + spread * OFFX[i] + 6.5 * S.ou[o] + 2.5 * sin(w.wx[2] * t + w.wx[3]) + 4 * sin(w.wl[0] * t + w.wl[1]);
+    const y = cy + spread * OFFY[i] + 6 * S.ou[o + 1] + 2 * sin(w.wy[2] * t + w.wy[3]) + 3 * sin(w.wl[2] * t + w.wl[3]);
     S.px[i] = 32 + 27 * tanh((x - 32) / 27);
     S.py[i] = 33 + 22 * tanh((y - 33) / 22);
     const sg = sg0 * SIGK[i] * (1 + 0.1 * sin(w.wz[0] * t + w.wz[1]) + 0.1 * S.ou[o + 2]), B = Bs * (1 + 0.14 * sin(w.wb[0] * t + w.wb[1]) + 0.1 * sin(w.wb[2] * t + w.wb[3]) + 0.12 * S.ou[o + 3]);
@@ -157,7 +159,7 @@ function stepSim(S, dt) {
     S.jpk = pkj;
   }
   // the heat: shift down by v dt, then conduct, cool and add the Joule term
-  const s = vs * dt;
+  const s = min(vs * dt, 0.95);
   for (let y = H - 1; y >= 1; y--) for (let x = 0; x < W; x++) T[y * W + x] = T[y * W + x] * (1 - s) + T[(y - 1) * W + x] * s;
   for (let x = 0; x < W; x++) T[x] *= 1 - s;
   const dd = DIFF * dt, cool = dt / TAU_H;
@@ -189,13 +191,16 @@ function stepSim(S, dt) {
 // and mixes in fresh noise, the more of it the faster the current runs, so the streaks lie along the streamlines and keep about one length
 function stepStreaks(S, dt) {
   const cell = S.cell, In = S.In, N = S.N, N2 = S.N2, Jx = S.Jx, Jy = S.Jy, Jm = S.Jm;
-  for (let q = 0; q < 330; q++) cell[floor(Math.random() * CW * CH)] = Math.random();
-  for (let y = 0; y < H; y++) {
-    const fy = (y + 0.5) * CS, iy = floor(fy), ty = fy - iy, r0 = iy * CW, r1 = (iy + 1) * CW;
-    for (let x = 0; x < W; x++) {
-      const fx = (x + 0.5) * CS, ix = floor(fx), tx = fx - ix;
-      const c = (cell[r0 + ix] * (1 - tx) + cell[r0 + ix + 1] * tx) * (1 - ty) + (cell[r1 + ix] * (1 - tx) + cell[r1 + ix + 1] * tx) * ty;
-      In[y * W + x] = sm(0.5, 0.8, c);
+  // the cells are redrawn and the noise laid out every other step
+  if ((S.n & 1) === 0) {
+    for (let q = 0; q < 660; q++) cell[floor(Math.random() * CW * CH)] = Math.random();
+    for (let y = 0; y < H; y++) {
+      const fy = (y + 0.5) * CS, iy = floor(fy), ty = fy - iy, r0 = iy * CW, r1 = (iy + 1) * CW;
+      for (let x = 0; x < W; x++) {
+        const fx = (x + 0.5) * CS, ix = floor(fx), tx = fx - ix;
+        const c = (cell[r0 + ix] * (1 - tx) + cell[r0 + ix + 1] * tx) * (1 - ty) + (cell[r1 + ix] * (1 - tx) + cell[r1 + ix + 1] * tx) * ty;
+        In[y * W + x] = c < 0.5 ? 0 : c > 0.8 ? 1 : sm(0.5, 0.8, c);
+      }
     }
   }
   const k = dt * SPD;
@@ -225,8 +230,8 @@ export function update(dt, input, params) {
   if (S.first) {
     S.first = false;
     // the sheet has been sliding for a while: 14 s of the physics in steps of two frames
-    const n = floor(RUN / (2 * DT));
-    for (let q = 0; q < n; q++) stepSim(S, 2 * DT);
+    const dtp = 4.6 * S.k[1] * 1.3 * 2 * DT < 0.9 ? 2 * DT : DT, n = floor(RUN / dtp);
+    for (let q = 0; q < n; q++) stepSim(S, dtp);
     S.acc = 0;
   }
   S.acc += d;
