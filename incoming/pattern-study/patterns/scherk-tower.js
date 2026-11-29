@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Scherk Tower
 // Family:  minimalsurface
-// Idea:    Scherk's saddle tower stands the whole height of the panel as a ray-cast sheet of lit metal, bronze on one face and blue on the other, turning on its axis while the angle between its wings breathes and the saddles on the axis slide apart and together.
+// Idea:    Scherk's saddle tower stands the whole height of the panel as a ray-cast sheet of lit metal, wine-gold on one face and teal-ice on the other, turning on its axis and coiling away in perspective while the angle between its wings wanders and the saddles on the axis slide apart and together.
 // Author:  patternflow-lab
 // Date:    2026-11-29
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,15 +11,15 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Wings=0.5..3.5, Eye=-1..1, Lens=-1..1
 //
-// Knob 1: Hue. Turns both faces round the wheel together, about the grey axis. At 0 the sheet is bronze on the narrow side and blue on the wide side; at 0.25 it is magenta and green, at 0.5 teal and gold.
-// Knob 2: Wings. 0.5 to 3.5, opening at 2. The angle between the two wings that close the bronze side, 2a: 36 degrees at 0.5, 88 at the opening, 140 at 3.5. The blue side opens by 180 degrees minus that. Past 2 the bronze side is the wide one.
-// Knob 3: Eye. -1 to 1, opening at 0. How high the eye stands above the level of the tower's middle: 7 degrees below at -1, 25 degrees above at 0, 57 above at 1. Looking down, the saddles in the distance crowd together and the tower dives away.
-// Knob 4: Reach. -1 to 1, opening at 0.06. The radius at which the four wings are cut off: 1.4 units at -1, 2.2 at the opening, 3.0 at 1, and it breathes by up to 0.5 either way. At 1.4 only the saddle knot is left and the pieces between the saddles come apart.
+// Knob 1: Hue. Turns both faces and the sky round the wheel together, about the grey axis. At 0 one face runs from wine through red-orange to pale gold and the other from deep teal through cyan to ice; at 0.25 they are green and violet, at 0.5 blue and red-orange.
+// Knob 2: Wings. 0.5 to 3.5, opening at 2. The angle 2a between the two wings that close the bronze side. The angle wanders inside a window 0.24 rad wide in a, and the knob slides the window: 2a between 23 and 50 degrees at 0.5, 47 to 75 at the opening, 64 to 92 at 3.5. a and pi/2 - a are the same surface turned and moved, so 92 degrees (the square tower) is where the shapes end. At the small end the wings are thin blades and the windows slits; at the large end the windows are round.
+// Knob 3: Eye. -1 to 1, opening at 0. How high the eye stands above the level of the tower's middle, again a window that slides and an angle that wanders in it: 7 to 30 degrees at -1, 21 to 44 at the opening, 36 to 58 at 1. Looking down, the saddle layers stack up the panel and the far end of the tower dives to a point.
+// Knob 4: Lens. -1 to 1, opening at 0.06. How far the eye stands from the tower: 8 units at -1, where the tower dives away at once and the saddles at the foot crowd into a coil, 17 at the opening, 32 at 1, nearly a flat view with the sides running straight. It breathes by 12 percent.
 //
 // The model. The surface is Scherk's singly periodic minimal surface, the saddle tower, as the level set F = cos^2 a cosh(x / cos a) - sin^2 a cosh(y / sin a) - cos z = 0. It is exactly minimal: the mean curvature, worked out from F, is zero to rounding at random points of it for every a I tried between 0.3 and 1.2. It repeats every 2 pi along z. Four wings run out to infinity along the planes x / cos a = +-y / sin a, an angle of 2a between the two that close the x axis, and the two saddle points on the axis in each period sit at z = +-2a, where the Gaussian curvature is -1 / sin^2(2a). At a = pi/4 it is sin z = sinh u sinh v, the classic form, with u and v the axes turned 45 degrees and z moved by a quarter period. F is positive in the two wedges that hold the x axis and negative in the two that hold the y axis, and the sheet is the wall between them.
-// One ray a pixel. The eye is 10 units from the axis (7 to 13 as it drifts) and looks at the axis at a height z0, 9 to 14 LEDs to a unit at the axis (about two periods of the tower fill the 128 rows). Each ray is clipped to a cylinder round the axis, split into 40 equal steps, and walked from the eye until F changes sign. A sheet has no inside, so the first change is the hit: one linear interpolation inside the step gives the point, the gradient of F there gives the normal. cosh x, cosh y and cos z along a ray are not called each step: each is carried as a running product (e^x, e^-x, and the cos, sin pair of z turn by the same angle every step), so a step costs about a dozen multiplies. exp, sin and cos are called only to start a ray and to shade a hit. The side the ray meets is the sign of F where it came from: bronze if positive, blue if negative, so the two faces are never mixed up whichever way the tower is turned. A pixel whose neighbour is another face, another depth or the background gets four more rays, and the five are averaged.
-// Shading is a wrapped Lambert key light that swings about, a low fill from the other side, a Blinn-Phong glint (exponent 32 and a broad 8), a rim where the sheet turns edge-on, and a depth cue that dims what is far from the eye. The colour comes from one ramp a face, bronze from wine through red-orange and amber to pale gold, blue from indigo through azure and cyan to white, 256 steps each.
-// Not in the model: the cut. The real wings never end; here a cylinder of radius R round the axis ends them, and its silhouette is the outline of the tower. The perspective, the roll of up to 11 degrees, the look-at point wandering 0.7 to 0.9 of a unit off the axis and the zoom breathing by 12 percent. The two ramps and the value that goes with them. The light, its swing and its fill. The glints at the saddles, which are a term in sqrt(-K) added to the brightness: the Gaussian curvature is real, lighting by it is not. A 24 percent band of cos(2z) on the brightness, one ring of light every half period, and a dimming of the wings with their distance from the axis. The glow, the lit sheet blurred over 11 LEDs and added where there is none, windows included. The sky, aubergine above and navy below with three soft pools drifting through it. The exposure that holds the mean of the brightest channel near 0.43 whatever the reach. The motion: a spin of 0.2 radians a second that swells and slackens by 0.09 and 0.06 at two unrelated rates (never reversing), a climb of 0.045 units a second under three sines that move the tower 6.8 units up and down, the wing angle breathing by up to 0.34 radians, the eye by 0.26, the reach by 0.5, the eye's distance by 3 units, and the hue by 0.08 of a turn, every rate unrelated to every other so no frame comes back.
+// One ray a pixel. The eye is 8 to 32 units from the axis and looks at it at a height z0, 7 to 8.5 LEDs to a unit at the axis, so about three periods of the tower fill the 128 rows. Each ray is clipped to a cylinder round the axis, split into 40 equal steps, and walked from the eye until F changes sign. A sheet has no inside, so the first change is the hit: one linear interpolation inside the step gives the point, the gradient of F there gives the normal. cosh x, cosh y and cos z along a ray are not called each step: each is carried as a running product (e^x, e^-x, and the cos, sin pair of z turn by the same angle every step), so a step costs about a dozen multiplies. exp, sin and cos are called only to start a ray and to shade a hit. The side the ray meets is the sign of F where it came from: wine-gold if positive, teal-ice if negative. A pixel whose neighbour is another face, another depth or the sky gets four more rays and the five are blended by coverage.
+// Shading goes by the normal, so every curve changes colour. Three point lamps in camera space, a warm one high on the left, a second low on the right that adds the cool tint of each face, one overhead, each falling off with distance so that even a flat wall has a gradient; a sky term from the normal's z in the tower's own frame; a Blinn-Phong glint; a rim where the sheet turns edge-on. The Gaussian curvature -K, worked out exactly from the Hessian of F, is added to the brightness, so the saddles shine and the flat wings do not. One ramp a face, 256 steps each, and a soft shoulder so that white appears only at a glint.
+// Not in the model: the cut. The real wings never end; here a cylinder round the axis (radius 2.3 to 4.0, wandering) ends them, and over the outer quarter of it the wings fade into the sky so the cut leaves no edge. The perspective, the roll of up to 11 degrees, the look-at point wandering 0.4 to 0.6 of a unit off the axis and the zoom breathing by 10 percent. The two ramps and the brightness that goes with them, and the tints the second and third lamps add. The lamps, their drift and their fall-off. The sky term. The curvature glints (the curvature is real, lighting by it is not). The iso-height bands, one every quarter period of z, about 2.4 LEDs wide and soft, 38 percent darker, drawn to let the eye follow a saddle round the tower. The glow, the lit sheet blurred over 15 LEDs and added where there is none, windows included. The sky, aubergine above and navy below with three soft pools drifting through it. The exposure that holds the mean of the brightest channel near 0.43. The motion: a spin of 0.2 radians a second that swells and slackens by 0.09 and 0.06 at two unrelated rates and never reverses, a climb of 0.045 units a second under three sines that move the tower 6.8 units up and down, the wings, the eye and the cut radius each wandering by three sines at rates of 100 to 215 seconds a swing and folded back at the ends of their window, and the hue by 0.08 of a turn, every rate unrelated to every other so no frame comes back. The starting phases of those sines are fixed, picked so that the tower opens with both faces in view.
 
 const W = 64, H = 128;
 const QS = W / 64;                 // 1 on the panel; the design was also looked at on rasters 2x and 4x as large
@@ -123,9 +123,10 @@ export function draw(display, params) {
 
   // three lamps in camera space (x right, y up, z toward the eye, units as the tower): a warm one high on the left, a second low on the
   // right that adds the cool colour of each face, a third overhead; they drift
-  const l1x = -4.5 + 2.5 * sin(0.0837 * t + ph[2]), l1y = 5.5 + 1.5 * sin(0.0613 * t + ph[0]), l1z = 5.5;
-  const l2x = 5 + 1.5 * sin(0.0511 * t + ph[4]), l2y = -4 + 2 * sin(0.0397 * t + ph[3]), l2z = 3;
-  const l3x = 1.5 * sin(0.0709 * t + ph[1]), l3y = 6, l3z = 1.5;
+  const l1x = -4.5 + 5 * sin(0.0837 * t + ph[2]), l1y = 5.5 + 3 * sin(0.0613 * t + ph[0]), l1z = 5.5;
+  const l2x = 5 + 3 * sin(0.0511 * t + ph[4]), l2y = -4 + 3.5 * sin(0.0397 * t + ph[3]), l2z = 3;
+  const l3x = 3 * sin(0.0709 * t + ph[1]), l3y = 6, l3z = 1.5;
+  const gk = 1 + 0.3 * sin(0.0467 * t + ph[5]), gf = 1 + 0.5 * sin(0.0353 * t + ph[2] * 3);   // how strong the key and the cool lamp are
 
   const col = S.col, dep = S.dep, side = S.side, lutA = S.lutA, lutB = S.lutB, bgc = S.bgc;
   let tr = 0, tg = 0, tb = 0, td = 0, tf = 0;
@@ -170,11 +171,11 @@ export function draw(display, params) {
         const d1 = vx1 * vx1 + vy1 * vy1 + vz1 * vz1, i1 = 1 / sqrt(d1);
         vx1 *= i1; vy1 *= i1; vz1 *= i1;
         let lam1 = (nr * vx1 + nu * vy1 + nv * vz1 + 0.35) / 1.35; lam1 = lam1 < 0 ? 0 : lam1;
-        lam1 *= 1.8 / (0.5 + d1 / 40);
+        lam1 *= gk * 1.8 / (0.5 + d1 / 40);
         let vx2 = l2x - pcx, vy2 = l2y - pcy, vz2 = l2z - pcz;
         const d2 = vx2 * vx2 + vy2 * vy2 + vz2 * vz2, i2 = 1 / sqrt(d2);
         let lam2 = (nr * vx2 + nu * vy2 + nv * vz2) * i2; lam2 = lam2 < 0 ? 0 : lam2;
-        lam2 *= 1.6 / (0.5 + d2 / 40);
+        lam2 *= gf * 1.6 / (0.5 + d2 / 40);
         let vx3 = l3x - pcx, vy3 = l3y - pcy, vz3 = l3z - pcz;
         const i3 = 1 / sqrt(vx3 * vx3 + vy3 * vy3 + vz3 * vz3);
         let lam3 = (nr * vx3 + nu * vy3 + nv * vz3) * i3; lam3 = lam3 < 0 ? 0 : lam3;
@@ -226,7 +227,7 @@ export function draw(display, params) {
       const o = y * W + x, o3 = o * 3;
       // sky: aubergine above, navy below, three soft pools
       const g1 = S.bx[x * 3] * S.by[byv], g2 = S.bx[x * 3 + 1] * S.by[byv + 1], g3 = S.bx[x * 3 + 2] * S.by[byv + 2];
-      const br = 0.060 + 0.030 * (1 - vy) + 0.11 * g1 + 0.03 * g3, bg = 0.030 + 0.012 * vy + 0.035 * g2 + 0.03 * g3, bb = 0.130 + 0.02 * vy + 0.12 * g2 + 0.14 * g1 + 0.10 * g3;
+      const br = 0.080 + 0.030 * (1 - vy) + 0.11 * g1 + 0.03 * g3, bg = 0.040 + 0.012 * vy + 0.035 * g2 + 0.03 * g3, bb = 0.190 + 0.02 * vy + 0.12 * g2 + 0.14 * g1 + 0.10 * g3;
       bgc[o3] = br; bgc[o3 + 1] = bg; bgc[o3 + 2] = bb;
       const sd = trace(x + 0.5, y + 0.5);
       side[o] = sd;
@@ -259,10 +260,10 @@ export function draw(display, params) {
       col[o3] = (sr * n + br * nBg) / 5; col[o3 + 1] = (sg * n + bg * nBg) / 5; col[o3 + 2] = (sb * n + bb * nBg) / 5;
     }
   }
-  // the glow: the lit sheet blurred over 11 LEDs and added back where there is no sheet, windows included
+  // the glow: the lit sheet blurred over 15 LEDs and added back where there is no sheet, windows included
   const HB = S.hb, HT = S.ht;
   for (let o = 0; o < W * H; o++) { const k = side[o] ? 1 : 0; HB[o * 3] = col[o * 3] * k; HB[o * 3 + 1] = col[o * 3 + 1] * k; HB[o * 3 + 2] = col[o * 3 + 2] * k; }
-  const HR = 5, HN = 1 / (2 * HR + 1);
+  const HR = 7, HN = 1 / (2 * HR + 1);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     let r = 0, g = 0, b = 0;
     for (let k = -HR; k <= HR; k++) { const xx = x + k < 0 ? 0 : x + k >= W ? W - 1 : x + k, o = (y * W + xx) * 3; r += HB[o]; g += HB[o + 1]; b += HB[o + 2]; }
@@ -272,7 +273,7 @@ export function draw(display, params) {
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     let r = 0, g = 0, b = 0;
     for (let k = -HR; k <= HR; k++) { const yy = y + k < 0 ? 0 : y + k >= H ? H - 1 : y + k, o = (yy * W + x) * 3; r += HT[o]; g += HT[o + 1]; b += HT[o + 2]; }
-    const o = (y * W + x) * 3, w = side[y * W + x] ? 0 : 0.55 * HN;
+    const o = (y * W + x) * 3, w = side[y * W + x] ? 0 : 0.85 * HN;
     col[o] += r * w; col[o + 1] += g * w; col[o + 2] += b * w;
     mean += max(col[o], col[o + 1], col[o + 2]);
   }
