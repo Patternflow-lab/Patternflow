@@ -34,7 +34,7 @@ const NM = 8;                    // waves of the middle scale
 
 // the paint, as hue in degrees, saturation and value: ochre, teal, ultramarine, rose. The firmware raises saturation
 // 1.62 times on the panel, so these are the paints before that.
-const PAINT = [[44, 0.76, 0.96], [338, 0.58, 1.0], [230, 0.82, 0.90], [178, 0.80, 0.72]];
+const PAINT = [[44, 0.76, 0.96], [338, 0.58, 1.0], [230, 0.80, 0.92], [178, 0.78, 0.84]];
 const PLUT = 512;
 const CREAM = [1.0, 0.95, 0.84];
 
@@ -87,11 +87,11 @@ export function setup(params) {
     const th = rnd(0, PI);
     bands.push({ nx: cos(th), ny: sin(th), c0: rnd(-20, 20), ac: rnd(18, 42), fc: rnd(0.03, 0.09), pc: rnd(0, TAU), sg: rnd(5, 9), amp: (Math.random() < 0.5 ? -1 : 1) * rnd(0.2, 0.32) });
   }
-  const mk = (n, lo, hi, flo, fhi) => {
+  const mk = (n, lo, hi, flo, fhi, amp, zoomed) => {
     const w = [];
     for (let i = 0; i < n; i++) {
       const th = rnd(0, TAU), lam = rnd(lo, hi);
-      w.push({ kx: TAU / lam * cos(th), ky: TAU / lam * sin(th), om: rnd(flo, fhi) * (Math.random() < 0.5 ? -1 : 1), ph: rnd(0, TAU) });
+      w.push({ kx: TAU / lam * cos(th), ky: TAU / lam * sin(th), om: rnd(flo, fhi) * (Math.random() < 0.5 ? -1 : 1), ph: rnd(0, TAU), amp, zoomed });
     }
     return w;
   };
@@ -114,7 +114,7 @@ export function setup(params) {
   }
   params.s = {
     T: rnd(30, 90), first: true, k: [0, 2, 0, 0.06], hue: 0, brush: 2, edge: 0, light: 0.06, lutHue: -9,
-    discs, bands, wash: mk(NL, 60, 130, 0.03, 0.08), mid: mk(NM, 8, 20, 0.12, 0.4), grain: mk(NG, 5, 10, 0.35, 1.1),
+    discs, bands, waves: [...mk(NL, 60, 130, 0.03, 0.08, 0.28, true), ...mk(NM, 8, 20, 0.12, 0.4, 0.075, true), ...mk(NG, 5, 10, 0.35, 1.1, 0.03, false)], cs: new Float32Array(W), cc: new Float32Array(W), tick: 0,
     lut: new Float32Array(PLUT * 3), gk, tx, ty, tw,
     inp: new Float32Array(PW * PH * 3), inb: new Float32Array(PW * PH * 3), tmq: new Float32Array(PW * PH * 3), fld: new Float32Array(W * H), hl: new Float32Array(W * H),
     gxx: new Float32Array(W * H), gxy: new Float32Array(W * H), gyy: new Float32Array(W * H), tmp: new Float32Array(W * H),
@@ -141,16 +141,16 @@ export function update(dt, input, params) {
 function lightField(S, t, zoom) {
   const fld = S.fld, hl = S.hl;
   const cxm = 32, cym = 64, iz = 1 / zoom;
-  // the slow wash
-  const ws = S.wash, md = S.mid, gr = S.grain;
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      const u = (x + 0.5 - cxm) * iz, v = (y + 0.5 - cym) * iz;
-      let s = 0.5;
-      for (let q = 0; q < NL; q++) { const w = ws[q]; s += 0.28 * sin(w.kx * u + w.ky * v - w.om * t + w.ph); }
-      for (let q = 0; q < NM; q++) { const w = md[q]; s += 0.075 * sin(w.kx * u + w.ky * v - w.om * t + w.ph); }
-      fld[y * W + x] = s;
-      hl[y * W + x] = 0;
+  // the waves of the three groups, a plane at a time: sin(kx u + ky v - om t + ph) is a column table times a row table
+  fld.fill(0.5);
+  hl.fill(0);
+  const wv = S.waves, cs = S.cs, cc = S.cc;
+  for (let q = 0; q < wv.length; q++) {
+    const w = wv[q], z = w.zoomed ? iz : 1, ox = w.zoomed ? cxm : 0, oy = w.zoomed ? cym : 0;
+    for (let x = 0; x < W; x++) { const a = w.kx * (x + 0.5 - ox) * z; cs[x] = sin(a); cc[x] = cos(a); }
+    for (let y = 0; y < H; y++) {
+      const b = w.ky * (y + 0.5 - oy) * z - w.om * t + w.ph, rs = w.amp * sin(b), rc = w.amp * cos(b), o = y * W;
+      for (let x = 0; x < W; x++) fld[o + x] += cs[x] * rc + cc[x] * rs;
     }
   }
   // the discs
@@ -179,14 +179,6 @@ function lightField(S, t, zoom) {
       if (dd > 3 * sg || dd < -3 * sg) continue;
       const e = exp(k * dd * dd);
       fld[y * W + x] += B.amp * e;
-    }
-  }
-  // the grain the strokes will form from
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      let g = 0;
-      for (let q = 0; q < NG; q++) { const w = gr[q]; g += sin(w.kx * x + w.ky * y - w.om * t + w.ph); }
-      fld[y * W + x] += 0.03 * g;
     }
   }
 }
@@ -283,7 +275,7 @@ export function draw(display, params) {
   if (S.lutHue !== S.hue) { buildPalette(S.lut, S.hue); S.lutHue = S.hue; }
   lightField(S, S.T, zoom);
   paintInput(S);
-  structure(S);
+  if ((S.tick++ & 1) === 0) structure(S);  // the contours move slowly: every second frame is enough
 
   // the sharpness table: weight of a sector from the spread of its colours
   const u = (S.edge + 1) / 2, rad = 3.2 + (S.brush - 0.5) * (6.4 / 3.5), gain = 0.2 + 1.0 * u;
