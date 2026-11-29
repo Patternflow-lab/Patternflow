@@ -59,7 +59,7 @@ const LUT = new Float32Array(NG * 3);
   }
 }
 
-function sizeOf(k3) { return 20 * exp((k3 < 0 ? 0.51 : 0.34) * k3); }
+function sizeOf(k3) { return 20 * exp((k3 < 0 ? 0.4 : 0.34) * k3); }
 
 export function setup(params) {
   const f = (n) => new Float32Array(n);
@@ -104,7 +104,7 @@ function spawn(S, aged) {
   S.nu[i] = rnd(0, TAU); S.wnu[i] = (Math.random() < 0.5 ? -1 : 1) * rnd(0.03, 0.1);
   S.be[i] = rnd(0, TAU); S.wbe[i] = (Math.random() < 0.5 ? -1 : 1) * rnd(0.03, 0.09);
   S.off[i] = rnd(0.8, 1.3); S.uu[i] = Math.random(); S.fk[i] = rnd(0.8, 1.2);
-  S.g0[i] = rnd(-70, 110); S.gA[i] = rnd(300, 460); S.gp[i] = rnd(0, TAU); S.gw[i] = TAU / rnd(24, 70);
+  S.g0[i] = rnd(-70, 110); S.gA[i] = rnd(250, 420); S.gp[i] = rnd(0, TAU); S.gw[i] = TAU / rnd(24, 70);
   S.tw[i] = rnd(-0.4, 0.4); S.ak[i] = rnd(0.85, 1.1); S.bw[i] = TAU / rnd(30, 110); S.bp[i] = rnd(0, TAU);
   S.d1[i] = rnd(0.15, 0.45); S.d2[i] = rnd(0.08, 0.3); S.dw1[i] = TAU / rnd(30, 90); S.dw2[i] = TAU / rnd(50, 140);
   S.dp1[i] = rnd(0, TAU); S.dp2[i] = rnd(0, TAU); S.dth[i] = rnd(0, TAU);
@@ -124,7 +124,7 @@ function kill(S) {
 function stepSim(S, dt) {
   const t = (S.t += dt);
   const sd = sizeOf(S.ks[2]);
-  const target = cl(Math.round(8192 / (0.866 * sd * sd)), 8, NS - 12);
+  const target = cl(Math.round(8192 / (0.866 * sd * sd)), 8, NS - 20);
   const nl = nLive(S);
   S.evT -= dt; S.fastT -= dt;
   if (S.fastT <= 0 && nl !== target) {
@@ -137,13 +137,15 @@ function stepSim(S, dt) {
     kill(S); spawn(S, false);
     S.evT = (80 / max(8, target)) * rnd(0.6, 1.4);
   }
+  // a turn of the Size knob makes cells grow and shrink about twice as fast until the count has caught up
+  const quick = abs(target - nl) > 3 ? 2.2 : 1;
   const Seff = sqrt(8192 / (0.866 * max(6, nl)));
   const fx = 0.22 * cos(0.0173 * t + S.flowP), fy = 0.3 * sin(0.0131 * t + S.flowP * 1.7);
   for (let i = 0; i < NS; i++) {
     if (S.kind[i] === 0) continue;
     S.age[i] += dt;
-    if (S.kind[i] === 1) S.amp[i] = min(1, S.amp[i] + dt / 8);
-    else { S.amp[i] -= dt / 7; if (S.amp[i] <= 0) { S.kind[i] = 0; S.amp[i] = 0; continue; } }
+    if (S.kind[i] === 1) S.amp[i] = min(1, S.amp[i] + dt * quick / 8);
+    else { S.amp[i] -= dt * quick / 7; if (S.amp[i] <= 0) { S.kind[i] = 0; S.amp[i] = 0; continue; } }
     S.nu[i] += S.wnu[i] * dt; S.be[i] += S.wbe[i] * dt;
     const a = S.d1[i] * sin(S.dw1[i] * t + S.dp1[i]), b = S.d2[i] * sin(S.dw2[i] * t + S.dp2[i]);
     const c = cos(S.dth[i]), s = sin(S.dth[i]);
@@ -184,7 +186,7 @@ export function update(dt, input, params) {
   if (!S.init) {
     S.init = true;
     smoothKnobs(S, 0, true);
-    const sd = sizeOf(S.ks[2]), n = cl(Math.round(8192 / (0.866 * sd * sd)), 8, NS - 12);
+    const sd = sizeOf(S.ks[2]), n = cl(Math.round(8192 / (0.866 * sd * sd)), 8, NS - 20);
     for (let i = 0; i < n; i++) spawn(S, true);
     S.evT = 2;
     for (let i = 0; i < 900; i++) stepSim(S, 1 / 15);
@@ -203,7 +205,7 @@ export function draw(display, params) {
   const t = S.t, ks = S.ks;
   // second-order colours (green, pink) are brighter than first-order ones, so the gain comes down as the tint goes up
   const GAIN = 0.66 * (1 - 0.2 * cl(ks[0], 0, 1));
-  const Goff = 230 + 900 * cl(ks[0], 0, 1);
+  const Goff = 215 + 800 * cl(ks[0], 0, 1);
   const share = cl((ks[3] + 0.6) / 1.6, 0, 1) * 1.24 - 0.12;
   const alpha = ks[1] + 0.22 * sin(0.043 * t + S.alP[0]) + 0.14 * sin(0.0171 * t + S.alP[1]) + 0.08 * sin(0.0093 * t + S.alP[2]);
   const nl = max(6, nLive(S));
@@ -256,7 +258,7 @@ export function draw(display, params) {
       const cb = cos(tb), sb = sin(tb);
       const cd = CD[i1] * cb - SD[i1] * sb, sd = SD[i1] * cb + CD[i1] * sb;
       const s = (wi * cd + wr * sd) / (mag + 1e-4);
-      const I = sm(0.01, 0.55, s * s * mag / (mag + 9)) * sm(0.3, 2.2, u);
+      const I = sm(0.03, 0.42, s * s * mag / (mag + 3)) * sm(0.3, 2.2, u);
       const dr = rho - AA[i1];
       const G = GB[i1] + GA[i1] * u / (u + H2[i1]) + 70 * sm(-1.6, 1.6, dr);
       const li = min(NG - 1, max(0, ((G < 300 ? 300 - (300 - G) * 0.3 : G) / GST + 0.5) | 0)) * 3;
@@ -265,7 +267,7 @@ export function draw(display, params) {
       const ln = 0.3 * exp(-(dr * dr) / 1.3) * sm(0, 2, db);
       r += (GAIN - r) * ln * LUT[li]; g += (GAIN - g) * ln * LUT[li + 1]; b += (GAIN - b) * ln * LUT[li + 2];
       const bl = 0.85 * exp(-(db * db) / 0.7);
-      r = r + (GAIN * (0.55 + 0.45 * LUT[li]) - r) * bl; g = g + (GAIN * (0.55 + 0.45 * LUT[li + 1]) - g) * bl; b = b + (GAIN * (0.55 + 0.45 * LUT[li + 2]) - b) * bl;
+      r = r + (0.5 + 0.3 * LUT[li] - r) * bl; g = g + (0.5 + 0.3 * LUT[li + 1] - g) * bl; b = b + (0.5 + 0.3 * LUT[li + 2] - b) * bl;
       display.setPixel(x, y, (cl(r, 0, 1) * 255 + 0.5) | 0, (cl(g, 0, 1) * 255 + 0.5) | 0, (cl(b, 0, 1) * 255 + 0.5) | 0);
     }
   }
