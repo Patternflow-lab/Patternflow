@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Kelvin Streams
 // Family:  electrostatic
-// Idea:    Two streams of beads drip down the panel, each through a ring wired to the pool under the other stream, so every bead that lands charges a pool that charges the other ring; the charge builds from nothing, bends the beads aside until they miss, sparks across, and starts again with either sign.
+// Idea:    Two streams of beads drip down the panel, each through a ring wired to the pool under the other stream, so every bead that lands charges a pool that charges the other ring; the charge builds from nothing and bends the beads aside until they miss, then sparks across and starts again with either sign.
 // Author:  patternflow-lab
 // Date:    2026-11-30
 // SPDX-License-Identifier: CC-BY-SA-4.0
