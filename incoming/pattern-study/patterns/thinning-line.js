@@ -11,23 +11,23 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Speed=0.4..3, Asymmetry=-1..1, Storms=-1..1
 //
-// Knob 1: Hue. An offset round the colour wheel for the leaves, so 0 is never red. At 0 seedlings are lime, mid crowns leaf green and big crowns deep green; at 0.1 the greens lean teal, 0.2 aqua, 0.3 blue, 0.5 violet, at 0.8 the crowns are gold (0.7 takes them through red) and at 0.9 yellow-green again. A dying crown is brown at every setting. The line and the comet in the plot follow the leaves.
-// Knob 2: Speed. The clock of the stand, K2 / 2 model seconds a second. A lone crown in full light grows from radius 0.78 to 4 LEDs in 33 model seconds, to 6 in 56 and to 8 in 99: 33 s of watching at 2, 165 s at 0.4, 22 s at 3. A cohort of 700 seedlings is down to 150 plants after 55 model seconds. The stand at the opening has already run 60 + 50 K2 model seconds with storms, and has 80 to 160 plants (mean of six runs 133, 108, 119 and 80 at 0.4, 1, 2 and 3).
-// Knob 3: Asymmetry. How unequally crowns share the light of the ground they cover together, the share going as height^b with b = 0.2 at -1, 2.3 at 0 (opening) and 5.4 at 1. The more it leans on size the sooner a cohort thins: 700 seedlings fall to 150 plants in 74, 55 and 41 model seconds, with a log-log slope between 400 and 60 plants of -1.44, -1.42 and -1.52 (four runs each, spread 0.05). Over 900 s with storms the stand sits 0.15 decades of mass above the line at -1 and on it at 1, with a median of 165, 130 and 115 plants. Crowns are drawn dimmer the less light they get, so it shows at once.
-// Knob 4: Storms. Wind, rate and size together. A storm opens an oval gap with a long half-axis of 7 to 26 LEDs (times 1 + 0.3 K4) and fells the crowns whose edges lie in it, unless fewer than 30 plants stand. The wait is (5 + 17 E) / 3^K4 model seconds, E exponential with mean 1: 66 s on average at -1, 21 s at the opening 0.06, 7 s at 1. Over 900 s at speed 2 that was 15, 47 and 130 storms, with a median of 66, 130 and 282 plants. Seedlings fill the gap and the stand's mark in the plot jumps toward more plants and less mass (0.21 and 0.25 decades on average within 25 s at the opening), then slides back up the line.
+// Knob 1: Hue. An offset round the colour wheel for the leaves, so 0 is never red. At 0 seedlings are lime, mid crowns leaf green and big crowns deep green; at 0.1 the greens lean teal, 0.2 aqua, 0.3 blue, 0.5 violet, at 0.8 the crowns are gold (0.7 passes through red) and at 0.9 yellow-green again. A dying crown is brown at every setting. The plot's line and comet follow the leaves.
+// Knob 2: Speed. The clock of the stand, K2 / 2 model seconds a second. A lone crown in full light grows from radius 0.78 to 4 LEDs in 27 model seconds, to 6 in 46 and to 8 in 82: 27 s of watching at 2, 135 s at 0.4, 18 s at 3. A cohort of 700 seedlings is down to 150 plants after 48 model seconds. The stand at the opening has already run 60 + 50 K2 model seconds with storms and holds about 130 to 165 plants (mean of six runs 129, 165, 164 and 163 at 0.4, 1, 2 and 3; range 68 to 346).
+// Knob 3: Asymmetry. How unequally crowns share the light of the ground they cover together, the share going as height^b with b = 0.2 at -1, 2.3 at 0 (opening) and 5.4 at 1. The more it leans on size the sooner a cohort thins: 700 seedlings fall to 150 plants in 65, 48 and 35 model seconds, with a log-log slope between 400 and 60 plants of -1.45, -1.40 and -1.52 (four runs each, spread under 0.05). Over 900 s with storms the stand sits 0.15 decades of mass above the line at -1, 0.03 at 0 and 0.02 below it at 1, with a median of 186, 131 and 128 plants. Crowns are drawn dimmer the less light they get, so it shows at once.
+// Knob 4: Storms. Wind, rate and size together. A storm opens an oval gap with a long half-axis of 7 to 26 LEDs (times 1 + 0.3 K4) and fells the crowns whose edges lie in it, unless fewer than 30 plants stand. The wait is (4 + 13 E) / 3^K4 model seconds, E exponential with mean 1: 51 s on average at -1, 16 s at the opening 0.06, 6 s at 1. Over 900 s at speed 2 that was 19, 61 and 162 storms, with a median of 64, 131 and 289 plants (range 43 to 148, 54 to 273, 125 to 519). Seedlings fill the gap and the stand's mark in the plot jumps toward more plants and less mass (0.18 and 0.23 decades on average within 25 s at the opening), then slides back up the line.
 //
-// The stand is a torus of 64 by 92 LEDs and N is the real count of living plants on it. A plant has a crown of radius r and mass w = r^3. Every 0.2 model seconds a cell of ground with crown coverage C has light min(C, 1), shared among the crowns over it by height^b, and a plant's light share f is what it caught over its own crown. Radius grows at 0.1 f g (1 - (r/8.5)^4) LEDs a second, g from 0.9 to 1.1. A plant with f under its own threshold (0.43 to 0.61) loses vigour at 0.25 (1 - f/threshold) a second and dies at none, so a crowded stand dies down until crowns cover about 1.5 times the ground, N r^2 stays near constant and the mean of w goes as N^(-3/2). Seedlings of radius 0.78 come up at 0.02 per LED^2 a second where 4 by 4 LED blocks are covered by under 0.9, to 700 plants. The line in the plot is log w = 5.3 - 1.5 log N.
+// The stand is a torus of 64 by 92 LEDs and N is the real count of living plants on it. A plant has a crown of radius r and mass w = r^3. Every 0.2 model seconds a cell of ground with crown coverage C has light min(C, 1), shared among the crowns over it by height^b, and a plant's light share f is what it caught over its own crown. Radius grows at 0.12 f g (1 - (r/8.5)^4) LEDs a second, g from 0.9 to 1.1. A plant with f under its own threshold (0.43 to 0.61) loses vigour at 0.25 (1 - f/threshold) a second and dies at none, so a crowded stand dies down until crowns cover about 1.5 times the ground, N r^2 stays near constant and the mean of w goes as N^(-3/2). Seedlings of radius 0.78 come up at 0.02 per LED^2 a second where 4 by 4 LED blocks are covered by under 0.9, to 700 plants. The line in the plot is log w = 5.3 - 1.5 log N.
 
 const W = 64, H = 128;
 const AW = 64, AH = 92, AREA = AW * AH;      // ground: a torus, 64 by 92 LEDs
 const BS = 4, BW = AW / BS, BH = AH / BS, NB = BW * BH;
 const NCAP = 840, NLIVE = 700;
 const STEP = 0.2;                              // one model step, seconds
-const GR = 0.1, RMAX = 8.5, FC = 0.52, DV = 0.25, RV = 0.05;
+const GR = 0.12, RMAX = 8.5, FC = 0.52, DV = 0.25, RV = 0.05;
 const RHO = 0.02;                              // seeds per LED^2 per second into open blocks
 const R0 = 0.78;                               // seedling radius
 const GHOST = 0.8;                             // a fallen crown lasts this many real seconds
-const HN = 240, HDT = 0.5;                     // history samples and their spacing in model seconds
+const HN = 240, HDT = 0.5;                     // history: samples, and their spacing in model seconds
 // The plot.
 const PT = 92, PL = 7, PR = 62, PTOP = 95, PBOT = 122, PH = H - PT;
 const LN0 = 1.5, LN1 = 2.9, LW0 = 1.1, LW1 = 3.1;
@@ -61,21 +61,22 @@ function gauss() {
 }
 
 const wrap = (v, n) => v - n * floor(v / n);
+const F = (n) => new Float32Array(n);
 
 export function setup(params) {
   spare = null;
   const S = {
     t: 0, acc: 0, clk: 0, warm: false, pre: false, quiet: false, hue: 0, beta: 2.3, speed: 1, stormK: 1,
-    px: new Float32Array(NCAP), py: new Float32Array(NCAP), pr: new Float32Array(NCAP),
-    pq: new Float32Array(NCAP), pg: new Float32Array(NCAP), pv: new Float32Array(NCAP),
-    pf: new Float32Array(NCAP), pfs: new Float32Array(NCAP), pc: new Float32Array(NCAP),
-    ph: new Float32Array(NCAP), pt: new Float32Array(NCAP), pj: new Float32Array(NCAP), pk: new Float32Array(NCAP),
+    px: F(NCAP), py: F(NCAP), pr: F(NCAP),
+    pq: F(NCAP), pg: F(NCAP), pv: F(NCAP),
+    pf: F(NCAP), pfs: F(NCAP), pc: F(NCAP),
+    ph: F(NCAP), pt: F(NCAP), pj: F(NCAP), pk: F(NCAP),
     pst: new Uint8Array(NCAP), free: [],
-    cov: new Float32Array(AREA), qs: new Float32Array(AREA), blk: new Float32Array(NB),
+    cov: F(AREA), qs: F(AREA), blk: F(NB),
     nextStorm: 25, nStorm: 0, nBirth: 0, nDeath: 0, N: 0, mw: 1, lN: 0, lw: 0,
-    hx: new Float32Array(HN), hy: new Float32Array(HN), hn: 0, hhead: 0, hacc: 0,
-    buf: new Float32Array(AREA * 3), soil: new Float32Array(AREA * 3), order: [],
-    tail: new Float32Array(W * PH), pbg: new Float32Array(W * PH * 3), pline: new Float32Array(W * PH),
+    hx: F(HN), hy: F(HN), hn: 0, hhead: 0, hacc: 0,
+    buf: F(AREA * 3), soil: F(AREA * 3), order: [],
+    tail: F(W * PH), pbg: F(W * PH * 3), pline: F(W * PH),
     c1: [0, 0, 0], c2: [0, 0, 0], c3: [0, 0, 0], c4: [0, 0, 0],
   };
   for (let i = NCAP - 1; i >= 0; i--) S.free.push(i);
@@ -85,10 +86,7 @@ export function setup(params) {
     for (let x = 0; x < AW; x++) {
       const n = (sin(x * 0.37 + sin(y * 0.21 + p3) * 2 + p1) + sin(y * 0.29 + sin(x * 0.17 + p1) * 2 + p2) + sin((x + y) * 0.13 + p3)) / 3;
       hsv(0.075 + 0.01 * n, 0.55, 0.205 + 0.04 * n, c);
-      const o = (y * AW + x) * 3;
-      S.soil[o] = c[0];
-      S.soil[o + 1] = c[1];
-      S.soil[o + 2] = c[2];
+      S.soil.set(c, (y * AW + x) * 3);
     }
   buildPlot(S);
   params.s = S;
@@ -104,10 +102,7 @@ function buildPlot(S) {
       const lN = LN0 + (x - XA) / PPX, lw = LW0 + (YB - yy) / PPY;
       const dd = lw - (LK - 1.5 * lN);
       hsv(0.56, 0.42, mix(0.2, 0.15, sm(-0.05, 0.12, dd)) * (x >= PL && yy <= PBOT ? 1 : 0.85), c);
-      const o = (y * W + x) * 3;
-      bg[o] = c[0];
-      bg[o + 1] = c[1];
-      bg[o + 2] = c[2];
+      bg.set(c, (y * W + x) * 3);
       // The line is 2.4 LEDs wide, dashed 6 on and 3 off.
       const dist = abs(yy - (YB - (LK - 1.5 * LN0 - LW0) * PPY + s * (x - XA))) / sqrt(1 + s * s);
       const along = (x - XA) * sqrt(1 + s * s);
@@ -123,26 +118,19 @@ function buildPlot(S) {
     bg[o + 1] = max(bg[o + 1], c[1] * tint);
     bg[o + 2] = max(bg[o + 2], c[2] * tint);
   };
-  // Faint grid at each decade, the axes, and ticks.
-  for (const d of [2]) {
-    const x = Math.round(XA + (d - LN0) * PPX);
-    for (let y = PTOP; y <= PBOT; y += 1) if (y % 2 === 0) put(x, y, 0.3, 1);
-  }
-  for (const d of [1, 2, 3]) {
-    const y = Math.round(YB - (d - LW0) * PPY);
-    for (let x = PL; x <= PR; x += 1) if (x % 2 === 0) put(x, y, 0.3, 1);
-  }
+  // Faint grid at each decade, the axes, and ticks at 1, 2, 3, 5 and 7 of a decade.
+  const gx = Math.round(XA + (2 - LN0) * PPX);
+  for (let y = PTOP; y <= PBOT; y += 2) put(gx, y, 0.3, 1);
+  for (const d of [1, 2, 3]) for (let x = PL; x <= PR; x += 2) put(x, Math.round(YB - (d - LW0) * PPY), 0.3, 1);
   for (let y = PTOP; y <= PBOT; y++) put(PL, y, 0.5, 1);
   for (let x = PL; x <= PR; x++) put(x, PBOT, 0.5, 1);
   for (const n of [15, 20, 30, 50, 70, 100, 150, 200, 300, 500, 700]) {
-    const x = Math.round(XA + (log10(n) - LN0) * PPX), big = n === 100;
-    if (x <= PL || x > PR) continue;
-    for (let k = 1; k <= (big ? 4 : 2); k++) put(x, PBOT + k, big ? 0.55 : 0.4, 1);
+    const x = Math.round(XA + (log10(n) - LN0) * PPX);
+    for (let k = 1; k <= (n === 100 ? 4 : 2); k++) put(x, PBOT + k, n === 100 ? 0.55 : 0.4, 1);
   }
   for (const w of [3, 5, 10, 20, 30, 50, 100, 200, 300, 500, 1000]) {
     const y = Math.round(YB - (log10(w) - LW0) * PPY), big = w === 10 || w === 100 || w === 1000;
-    if (y < PTOP || y >= PBOT) continue;
-    for (let k = 1; k <= (big ? 4 : 2); k++) put(PL - k, y, big ? 0.55 : 0.4, 1);
+    if (y >= PTOP && y < PBOT) for (let k = 1; k <= (big ? 4 : 2); k++) put(PL - k, y, big ? 0.55 : 0.4, 1);
   }
   // A faint rule between the stand and the plot.
   for (let x = 0; x < W; x++) put(x, PT, 0.22, 1);
@@ -316,7 +304,7 @@ function step(S, h) {
     // A storm leaves a stand behind: with fewer than 30 plants standing it passes by.
     if (S.N >= 30 && !S.quiet) storm(S, stormSize(S));
     // The time to the next storm is exponential with a floor, so the gaps never come on a beat.
-    S.nextStorm = S.t + (5 + 17 * -log(random() || 1e-9)) / (S.stormRate * (S.pre ? 1.6 : 1));
+    S.nextStorm = S.t + (4 + 13 * -log(random() || 1e-9)) / (S.stormRate * (S.pre ? 1.6 : 1));
   }
   S.hacc += h;
   stats(S);
@@ -486,10 +474,13 @@ function drawStand(display, S) {
   for (const i of ord) if (S.pst[i] === 1) paint(S, i, buf, hue);
   for (const i of ord) if (S.pst[i] === 2) paint(S, i, buf, hue);
   for (const i of ord) if (S.pst[i] === 1 && S.pt[i] < 1.4) birthFlash(S, i, hue);
+  // Slow gusts of light run over the canopy: three waves on periods of 20, 27 and 37 model seconds that share no factor.
+  const ck = S.clk;
   for (let y = 0; y < AH; y++)
     for (let x = 0; x < AW; x++) {
       const o = (y * AW + x) * 3;
-      display.setPixel(x, y, Math.round(min(1, buf[o]) * 255), Math.round(min(1, buf[o + 1]) * 255), Math.round(min(1, buf[o + 2]) * 255));
+      const g = 1 + 0.03 * (sin(0.09 * x + 0.05 * y - 0.31 * ck + 1.1) + sin(-0.04 * x + 0.11 * y - 0.233 * ck + 2.3) + sin(0.07 * x - 0.08 * y - 0.17 * ck + 4.1));
+      display.setPixel(x, y, Math.round(min(1, buf[o] * g) * 255), Math.round(min(1, buf[o + 1] * g) * 255), Math.round(min(1, buf[o + 2] * g) * 255));
     }
 }
 
