@@ -29,10 +29,13 @@ const sm = (a, b, v) => {
 // panel centre x = 32 at u = 0. The criterion c is on the same scale (Macmillan and
 // Creelman's c), so: hit rate = Phi(d'/2 - c), false-alarm rate = Phi(-d'/2 - c),
 // and the ROC arc is hit = Phi(d' + z(false alarm)).
-const SC = 8, CX = 32, YB = 76, PK = 50;
+const HAZE = 0.07, SHIM = 0.25; // strength of the ground's drifting clouds, of the curtain shimmer
+const SC = 8, CX = 32, YB = 76, PK = 46;
 // ROC plane: a 46 LED square, false-alarm rate across, hit rate up.
 const RX = 9, RY = 81, RS = 46;
+const TOU = 16, SHMIN = 16, SHVAR = 30; // criterion wander time constant, gap between shifts
 const TAU = 18; // forgetting time constant of the tally, seconds
+const BEAD = 9; // seconds a landed trial keeps a bead on the axis
 const FALL = 0.85; // seconds a dot takes to fall to the axis
 const NT = 150, TSTEP = 0.07; // comet: 150 points a 0.07 s apart, about 10 s
 
@@ -45,6 +48,31 @@ function Phi(x) {
   const e = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * exp(-z * z);
   return x >= 0 ? 0.5 + 0.5 * e : 0.5 - 0.5 * e;
 }
+// Slow swells on a lattice, each node on its own beat (6 to 20 s), read back with a smooth bilinear blend.
+// Shimmer lattice: a node every 8 LEDs. Cloud lattice: a node every 12 LEDs.
+const GX = 9, GY = 17, GS = 8, CXN = 7, CYN = 12, CS = 12;
+function swells(T, seed, out, n) {
+  for (let i = 0; i < n; i++) {
+    const h = fmix(i * 7919 + seed);
+    out[i] = sin(6.2832 * ((0.05 + 0.11 * ((h & 255) / 255)) * T + ((h >>> 8) & 255) / 255));
+  }
+}
+function fmix(h) {
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35);
+  h ^= h >>> 16;
+  return h >>> 0;
+}
+function lat(a, cols, cell, x, y) {
+  const gx = x / cell, gy = y / cell, ix = floor(gx), iy = floor(gy);
+  let fx = gx - ix, fy = gy - iy;
+  fx = fx * fx * (3 - 2 * fx);
+  fy = fy * fy * (3 - 2 * fy);
+  const q = iy * cols + ix;
+  return (a[q] * (1 - fx) + a[q + 1] * fx) * (1 - fy) + (a[q + cols] * (1 - fx) + a[q + cols + 1] * fx) * fy;
+}
 function hsv(h, s, v) {
   h = (h - floor(h)) * 6;
   const i = floor(h) % 6, f = h - floor(h), p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s);
@@ -54,15 +82,15 @@ function hsv(h, s, v) {
 export function setup(params) {
   params.s = {
     k: [0, 2, 0, 0.06], t: 0, warm: false,
-    w: 0, dp: 1.8, ou: 0, tgt: 0, tc: 0, sh: 8, c: 0,
+    w: 0, w2: 0, dp: 1.8, ou: 0, tgt: 0, tc: 0, sh: 8, c: 0, pr: 0.5, prT: 0.5, pw: 0, of: 0,
     tn: 0.3, dots: [], flash: [],
-    nH: 0, nM: 0, nF: 0, nC: 0, // forgetting tallies: hit, miss, false alarm, correct rejection
+    acc: new Float32Array(2 * W), nH: 0, nM: 0, nF: 0, nC: 0, // forgetting tallies: hit, miss, false alarm, correct rejection
     pulse: [0, 0, 0, 0], g: [0.5, 0.2, 0.2, 0.5],
     ex: 0.2, ey: 0.8, tr: 0, th: 0, tx: new Float32Array(NT), ty: new Float32Array(NT), tn_: 0,
     buf: new Float32Array(W * H * 3),
     dmin: new Float32Array(RS * RS),
     arcX: new Float32Array(1400), arcY: new Float32Array(1400),
-    col: new Float32Array(W * 12),
+    hz: new Float32Array(W * H), col: new Float32Array(W * 18), sb: new Float32Array(GX * GY), sc: new Float32Array(CXN * CYN),
   };
 }
 
@@ -75,6 +103,12 @@ function land(S, dot) {
   else if (o === 2) S.nF += 1;
   else S.nC += 1;
   S.pulse[o] = min(0.55, S.pulse[o] + 0.22);
+  // The landing also lights its own column of the curtain it came from (a 1.7 LED wide kernel that sums to 1).
+  const a = S.acc, base = dot.cls * W, kx = dot.x;
+  for (let x = max(0, floor(kx - 6)); x <= min(W - 1, floor(kx + 6)); x++) {
+    const dx = x + 0.5 - kx;
+    a[base + x] += exp(-(dx * dx) / 5.78) * 0.2339;
+  }
   S.flash.push({ x: dot.x, o, a: 0 });
 }
 
@@ -85,24 +119,32 @@ function sim(S, d, kn) {
   const dBase = v >= 0 ? 1.8 * exp(log(3.5 / 1.8) * v) : 1.8 * exp(log(0.3 / 1.8) * -v);
   const A = 0.03 + 2.3 * sqrt(cl(kn[3], 0, 1));
   // d' wanders slowly round the knob's value.
-  S.w += (-S.w * d) / 30 + sqrt((2 * d) / 30) * gauss();
-  S.dp = cl(dBase * exp(0.2 * S.w), 0.2, 4.2);
+  S.w += (-S.w * d) / 42 + sqrt((2 * d) / 42) * gauss();
+  S.w2 += (-S.w2 * d) / 55 + sqrt((2 * d) / 55) * gauss();
+  S.dp = cl(dBase * exp(0.3 * S.w) + 0.3 * S.w2, 0.15, 4.2);
   // The criterion: a slow wander, and now and then a quick shift to a new setting that relaxes back.
-  S.ou += (-S.ou * d) / 11 + sqrt((2 * d) / 11) * gauss();
+  S.ou += (-S.ou * d) / TOU + sqrt((2 * d) / TOU) * gauss();
   S.sh -= d;
   if (S.sh <= 0) {
-    S.tgt = (random() < 0.5 ? -1 : 1) * (0.5 + 0.9 * random());
-    S.sh = 12 + 26 * random();
+    // New expectations: signals turn rarer or commoner, and the observer leans the way that pays, conservative when they are rare.
+    const rare = random() < 0.5;
+    S.prT = cl(0.5 + (rare ? -1 : 1) * (0.05 + 0.08 * random()), 0.25, 0.75);
+    S.tgt = (rare ? 1 : -1) * (0.4 + 0.9 * random());
+    S.sh = SHMIN + SHVAR * random();
   }
-  S.tgt *= exp(-d / 17);
+  S.tgt *= exp(-d / 30);
+  S.prT += (0.5 - S.prT) * (1 - exp(-d / 45));
+  S.pw += (-S.pw * d) / 38 + sqrt((2 * d) / 38) * gauss();
+  S.pr += (cl(S.prT + 0.05 * S.pw, 0.25, 0.75) - S.pr) * (1 - exp(-d / 1.3));
   S.tc += (S.tgt - S.tc) * (1 - exp(-d / 0.4));
-  const raw = A * (0.8 * S.ou + S.tc);
+  S.of += (-S.of * d) / 7 + sqrt((2 * d) / 7) * gauss();
+  const raw = A * (0.9 * S.ou + 0.28 * S.of + S.tc);
   S.c = 3.4 * Math.tanh(raw / 3.4);
   // Trials: one sample of evidence from noise or from signal plus noise, even odds.
   S.tn -= d;
   while (S.tn <= 0) {
     S.tn += (0.45 + 0.55 * -log(1 - random())) / rate;
-    const cls = random() < 0.5 ? 1 : 0;
+    const cls = random() < S.pr ? 1 : 0;
     const u = (cls ? S.dp / 2 : -S.dp / 2) + gauss();
     S.dots.push({ u, cls, x: cl(CX + u * SC, 1.5, W - 1.5), a: 0 });
   }
@@ -116,9 +158,10 @@ function sim(S, d, kn) {
   }
   const f = exp(-d / TAU);
   S.nH *= f; S.nM *= f; S.nF *= f; S.nC *= f;
+  for (let i = 0; i < 2 * W; i++) S.acc[i] *= f;
   for (let i = S.flash.length - 1; i >= 0; i--) {
     S.flash[i].a += d;
-    if (S.flash[i].a > 0.8) S.flash.splice(i, 1);
+    if (S.flash[i].a > BEAD) S.flash.splice(i, 1);
   }
   const fp = exp(-d / 0.45);
   for (let i = 0; i < 4; i++) S.pulse[i] *= fp;
@@ -162,6 +205,7 @@ export function draw(display, params) {
   if (!S) return;
   const buf = S.buf, k0 = S.k[0];
   // Palette, rotated by Hue. Each row is a colour at full strength.
+  const T = S.t;
   const pal = (h, s, v) => hsv(h + k0, s, v);
   const GROUND = pal(0.645, 0.9, 1), BLUE = pal(0.585, 0.8, 1), GOLD = pal(0.115, 0.88, 1);
   const AMBER = pal(0.09, 0.92, 1), CORAL = pal(0.012, 0.72, 1), ARC = pal(0.58, 0.16, 1);
@@ -170,10 +214,14 @@ export function draw(display, params) {
   const gl = [S.g[0] + S.pulse[0], S.g[1] + S.pulse[1], S.g[2] + S.pulse[2], S.g[3] + S.pulse[3]];
   const dp = S.dp, c = S.c, xc = CX + c * SC;
 
-  // Ground: navy, a touch lighter toward the axis.
+  // Ground: navy with slow clouds of light drifting over it, the noise floor the evidence sits on.
+  swells(T * 0.9, 977, S.sb, GX * GY);
+  swells(T, 13, S.sc, CXN * CYN);
   for (let y = 0; y < H; y++) {
-    const gv = y < 78 ? 0.085 + 0.03 * (y / 76) : 0.075;
     for (let x = 0; x < W; x++) {
+      const hz = 0.5 + 0.5 * lat(S.sc, CXN, CS, x, y);
+      S.hz[y * W + x] = hz;
+      const gv = (y < 78 ? 0.115 + 0.02 * (y / 76) : 0.1) + HAZE * hz * hz;
       const p = (y * W + x) * 3;
       buf[p] = GROUND[0] * gv;
       buf[p + 1] = GROUND[1] * gv;
@@ -182,59 +230,66 @@ export function draw(display, params) {
   }
 
   // ---- Decision axis: two curtains ----
-  // Per column and curtain: the top edge, the edge slope factor, and the colours of its body and rim.
   // Left of the criterion a curtain shows its "no" outcome (noise: correct rejection, signal: miss),
   // right of it its "yes" outcome (noise: false alarm, signal: hit), each lit by that outcome's tally.
+  // A curtain is its outcome colour at the rim and turns to a deeper tone (gold to rose, azure to indigo)
+  // as it falls away from it, so dim bodies read as clean dark colour and not as brown.
+  const DEEP = [pal(0.955, 0.75, 1), pal(0.99, 0.85, 1), pal(0.915, 0.75, 1), pal(0.665, 0.85, 1)];
   const cc = S.col;
   for (let x = 0; x < W; x++) {
     const u = (x + 0.5 - CX) / SC, wR = sm(xc - 1.5, xc + 1.5, x + 0.5);
     for (let j = 0; j < 2; j++) {
-      const mu = j ? dp / 2 : -dp / 2, hh = PK * exp(-0.5 * (u - mu) * (u - mu));
-      const slope = (hh * abs(u - mu)) / SC, o = x * 12 + j * 6;
+      const mu = j ? dp / 2 : -dp / 2, hh = PK * 2 * (j ? S.pr : 1 - S.pr) * exp(-0.5 * (u - mu) * (u - mu));
+      const slope = (hh * abs(u - mu)) / SC, o = x * 18 + j * 9;
       cc[o] = YB - hh;
       cc[o + 1] = 1 / sqrt(1 + slope * slope);
-      const L = j ? 1 : 3, R = j ? 0 : 2, lc = outCol[L], rc = outCol[R];
-      const gL = gl[L], gR = gl[R];
-      cc[o + 3] = (1 - wR) * lc[0] * gL + wR * rc[0] * gR;
-      cc[o + 4] = (1 - wR) * lc[1] * gL + wR * rc[1] * gR;
-      cc[o + 5] = (1 - wR) * lc[2] * gL + wR * rc[2] * gR;
+      // Where the recent trials of this class landed, against where the curve says they should: the body glows more in columns that were hit.
+      const nj = (j ? S.nH + S.nM : S.nC + S.nF) + 1e-3, fl = 0.006 * nj;
+      const ex = (nj * exp(-0.5 * (u - mu) * (u - mu)) * 0.3989) / SC;
+      cc[o + 2] = 0.4 + 0.6 * min(2.2, (S.acc[j * W + x] + fl) / (ex + fl));
+      const L = j ? 1 : 3, R = j ? 0 : 2, gL = gl[L], gR = gl[R], mL = 0.4 + 0.6 * min(1, gL), mR = 0.4 + 0.6 * min(1, gR);
+      for (let ch = 0; ch < 3; ch++) {
+        cc[o + 3 + ch] = (1 - wR) * outCol[L][ch] * gL + wR * outCol[R][ch] * gR; // body near the rim
+        cc[o + 6 + ch] = (1 - wR) * DEEP[L][ch] * gL + wR * DEEP[R][ch] * gR; // body far from it
+      }
     }
   }
   for (let x = 0; x < W; x++) {
     const wR = sm(xc - 1.5, xc + 1.5, x + 0.5);
-    // rim colours: the outcome colour at full strength, scaled by the rim strength
-    const o0 = x * 12, o1 = o0 + 6;
+    const o0 = x * 18, o1 = o0 + 9;
     const rcol = [0, 0, 0, 0, 0, 0];
     for (let j = 0; j < 2; j++) {
-      const L = j ? 1 : 3, R = j ? 0 : 2, lc = outCol[L], rc = outCol[R];
+      const L = j ? 1 : 3, R = j ? 0 : 2;
       const mL = 0.4 + 0.6 * min(1, gl[L]), mR = 0.4 + 0.6 * min(1, gl[R]);
-      for (let ch = 0; ch < 3; ch++) rcol[j * 3 + ch] = (1 - wR) * lc[ch] * mL + wR * rc[ch] * mR;
+      for (let ch = 0; ch < 3; ch++) rcol[j * 3 + ch] = (1 - wR) * outCol[L][ch] * mL + wR * outCol[R][ch] * mR;
     }
     for (let y = 0; y <= YB + 1; y++) {
       const yc = y + 0.5, p = (y * W + x) * 3;
       let br = 0, bg = 0, bb = 0, ar = 0, ag = 0, ab = 0;
+      const shm = 1 + SHIM * lat(S.sb, GX, GS, x, y);
       for (let j = 0; j < 2; j++) {
         const o = j ? o1 : o0, dy = yc - cc[o], sd = dy * cc[o + 1];
-        let body = 0, halo = 0;
+        let body = 0, halo = 0, tone = 0;
         if (sd >= -0.5) {
           const cov = sd >= 0.5 ? 1 : sd + 0.5;
           body = (0.5 * exp(-dy / 15) + 0.14 + 0.16 * exp(-(YB - yc) / 5)) * cov;
           if (yc > YB + 1) body *= max(0, YB + 2 - yc);
+          tone = 1 - exp(-dy / 11);
         }
         const q = sd < 0 ? sd : sd * 0.8, rim = 0.85 * exp(-q * q * 0.692);
         if (sd < 0) halo = 0.2 * exp(sd / 3.2) + 0.06 * exp(sd / 12);
-        const edge = rim + halo;
         // bodies combine by taking the stronger channel, so where the curtains overlap the colours mix to lilac instead of sinking to grey
-        br = max(br, cc[o + 3] * body);
-        bg = max(bg, cc[o + 4] * body);
-        bb = max(bb, cc[o + 5] * body);
-        ar += rcol[j * 3] * edge;
-        ag += rcol[j * 3 + 1] * edge;
-        ab += rcol[j * 3 + 2] * edge;
+        const bt = body * cc[o + 2];
+        br = max(br, (cc[o + 3] + tone * (cc[o + 6] - cc[o + 3])) * bt);
+        bg = max(bg, (cc[o + 4] + tone * (cc[o + 7] - cc[o + 4])) * bt);
+        bb = max(bb, (cc[o + 5] + tone * (cc[o + 8] - cc[o + 5])) * bt);
+        ar += rcol[j * 3] * rim + (rcol[j * 3] * 0.55 + 0.3 * ARC[0]) * halo;
+        ag += rcol[j * 3 + 1] * rim + (rcol[j * 3 + 1] * 0.55 + 0.3 * ARC[1]) * halo;
+        ab += rcol[j * 3 + 2] * rim + (rcol[j * 3 + 2] * 0.55 + 0.3 * ARC[2]) * halo;
       }
-      buf[p] += br + ar;
-      buf[p + 1] += bg + ag;
-      buf[p + 2] += bb + ab;
+      buf[p] += br * shm + ar;
+      buf[p + 1] += bg * shm + ag;
+      buf[p + 2] += bb * shm + ab;
     }
   }
   // The axis: a soft two-LED line under the curtains.
@@ -248,21 +303,31 @@ export function draw(display, params) {
     }
   }
 
-  // Landing flares, in the outcome's colour.
+  // Landing flares, in the outcome's colour, then a bead that stays on the axis for a few seconds.
   for (const f of S.flash) {
-    const col = outCol[f.o], q = f.a / 0.8, br = (f.o === 1 ? 0.7 : f.o === 3 ? 0.85 : 1.1) * (1 - q) * (1 - q);
+    const col = outCol[f.o], q = min(1, f.a / 0.8), br = (f.o === 1 ? 0.7 : f.o === 3 ? 0.85 : 1.1) * (1 - q) * (1 - q);
     const sx = 1.6 + 3.5 * q, sup = 2 + 7 * (1 - q);
     const x0 = max(0, floor(f.x - 3 * sx)), x1 = min(W - 1, floor(f.x + 3 * sx));
-    for (let y = max(0, floor(YB - 3 * sup)); y <= YB + 3; y++) {
-      const dy = y + 0.5 - (YB + 1), ey = dy < 0 ? dy / sup : dy / 1.3;
-      for (let x = x0; x <= x1; x++) {
-        const ex = (x + 0.5 - f.x) / sx, g = exp(-0.5 * (ex * ex + ey * ey)) * br;
-        const w = f.a < 0.12 ? 0.45 : 0.1, p = (y * W + x) * 3;
-        buf[p] += (col[0] + w) * g;
-        buf[p + 1] += (col[1] + w) * g;
-        buf[p + 2] += (col[2] + w) * g;
+    if (br > 0.004)
+      for (let y = max(0, floor(YB - 3 * sup)); y <= YB + 3; y++) {
+        const dy = y + 0.5 - (YB + 1), ey = dy < 0 ? dy / sup : dy / 1.3;
+        for (let x = x0; x <= x1; x++) {
+          const ex = (x + 0.5 - f.x) / sx, g = exp(-0.5 * (ex * ex + ey * ey)) * br;
+          const w = f.a < 0.12 ? 0.45 : 0.1, p = (y * W + x) * 3;
+          buf[p] += (col[0] + w) * g;
+          buf[p + 1] += (col[1] + w) * g;
+          buf[p + 2] += (col[2] + w) * g;
+        }
       }
-    }
+    const lf = 1 - f.a / BEAD, bb = (f.o === 1 ? 0.7 : 1.0) * lf * lf;
+    const bx0 = max(0, floor(f.x - 4)), bx1 = min(W - 1, floor(f.x + 4));
+    for (let y = YB - 2; y <= YB + 3; y++)
+      for (let x = bx0; x <= bx1; x++) {
+        const dx = x + 0.5 - f.x, dy = y + 0.5 - (YB + 1), g = exp(-(dx * dx) / 2.6 - (dy * dy) / 2.2) * bb, p = (y * W + x) * 3;
+        buf[p] += col[0] * g;
+        buf[p + 1] += col[1] * g;
+        buf[p + 2] += col[2] * g;
+      }
   }
 
   // The criterion line: a bright two-LED core with a soft glow.
@@ -271,7 +336,7 @@ export function draw(display, params) {
     for (let y = 0; y <= YB + 3; y++) {
       const fy = min(1, (y + 1) / 5) * (y > YB ? 0.6 : 1);
       for (let x = x0; x <= x1; x++) {
-        const dx = x + 0.5 - xc, a = (0.95 * exp(-(dx * dx) / 1.55) + 0.3 * exp(-abs(dx) / 3.2)) * fy;
+        const dx = x + 0.5 - xc, a = (0.68 * exp(-(dx * dx) / 1.55) + 0.12 * exp(-abs(dx) / 2.8)) * fy;
         const p = (y * W + x) * 3;
         buf[p] += CREAM[0] * a;
         buf[p + 1] += CREAM[1] * a;
@@ -283,11 +348,11 @@ export function draw(display, params) {
   // Falling dots: white, with a short tail above, a streak long enough to cover one frame's travel.
   for (const dot of S.dots) {
     const q = dot.a / FALL, y = (0.35 * q + 0.65 * q * q) * (YB + 1);
-    const x0 = max(0, floor(dot.x - 4)), x1 = min(W - 1, floor(dot.x + 4));
-    for (let py = max(0, floor(y - 12)); py <= min(YB + 3, floor(y + 4)); py++) {
-      const dy = py + 0.5 - y, w = dy < 0 ? exp(dy / 4.5) * 0.85 : exp(-(dy * dy) / 2.4);
+    const x0 = max(0, floor(dot.x - 6)), x1 = min(W - 1, floor(dot.x + 6));
+    for (let py = max(0, floor(y - 16)); py <= min(YB + 3, floor(y + 5)); py++) {
+      const dy = py + 0.5 - y, w = dy < 0 ? exp(dy / 6) : exp(-(dy * dy) / 2.8);
       for (let px = x0; px <= x1; px++) {
-        const dx = px + 0.5 - dot.x, a = exp(-(dx * dx) / 1.8) * w, p = (py * W + px) * 3;
+        const dx = px + 0.5 - dot.x, a = (1.0 * exp(-(dx * dx) / 1.8) + 0.18 * exp(-(dx * dx) / 9)) * w, p = (py * W + px) * 3;
         buf[p] += WHITE[0] * a;
         buf[p + 1] += WHITE[1] * a;
         buf[p + 2] += WHITE[2] * a;
@@ -366,11 +431,11 @@ export function draw(display, params) {
       const e = min(ix, RS - 1 - ix, iy, RS - 1 - iy);
       let r = 0, g = 0, b = 0;
       // the plane itself: a slightly lighter pane with a soft two-LED rim
-      let pv = 0.05 + 0.1 * exp(-(e * e) / 2.4);
+      let pv = 0.085 + 0.1 * exp(-(e * e) / 2.4) + HAZE * S.hz[y * W + x] * S.hz[y * W + x];
       const dist = sqrt(dmin[q]);
       // area under the arc: a mist that thickens toward the arc
       if (Y > colH[ix]) {
-        pv += 0.05 + 0.2 * (dist < RR ? (1 - dist / RR) * (1 - dist / RR) : 0);
+        pv += 0.04 + 0.2 * (dist < RR ? (1 - dist / RR) * (1 - dist / RR) : 0);
       }
       r += PLANE[0] * pv; g += PLANE[1] * pv; b += PLANE[2] * pv;
       // chance diagonal
