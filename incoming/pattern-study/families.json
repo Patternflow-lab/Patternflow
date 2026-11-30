@@ -534,5 +534,10 @@
   "allostery": { "label": "알로스테릭 결합", "color": "#ff8a65" },
   "boosting": { "label": "부스팅", "color": "#4f9dde" },
   "aquifer": { "label": "대수층 우물", "color": "#2fb5b0" },
-  "centralpattern": { "label": "중심 패턴 발생기", "color": "#c46bd6" }
+  "centralpattern": { "label": "중심 패턴 발생기", "color": "#c46bd6" },
+  "generalization": { "label": "지도 일반화", "color": "#3fb6a8" },
+  "allocator": { "label": "메모리 할당", "color": "#ef6f55" },
+  "options": { "label": "옵션 가격", "color": "#b59bff" },
+  "isovist": { "label": "시야 다각형", "color": "#ffd36b" },
+  "detection": { "label": "신호 검출", "color": "#5aa9ff" }
 }
