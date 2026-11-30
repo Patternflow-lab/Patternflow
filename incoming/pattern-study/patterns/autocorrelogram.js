@@ -11,30 +11,34 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Glide=0.8..3, Interval=-1..1, Breath=0..1
 //
-// Knob 1: Hue. Turns the palette round the wheel. At 0 the first voice is magenta turning to pink at its peaks, the second runs from teal to ice, the third (it sings for a minute or so, then rests) is amber, and the troughs are indigo; at 0.5 the first voice is teal and the second amber. From the first minute on the palette also leans up to a tenth of a turn either way on two slow beats. The troughs lean between indigo and blue and stay dark at every setting.
-// Knob 2: Glide. How fast the pitches move, as a speed factor of exp(0.85 (k - 2)): 0.36 at 0.8 (a note lasts about 15 s and a slide about 2.5 s), 1 at the opening value 2 (a note about 5 s, a slide about a second, up to 3 semitones a second), 2.3 at 3 (a note 2 s, a slide 0.4 s). The formants, the levels and the third voice's comings and goings keep their own clocks.
-// Knob 3: Interval. The mean distance of the second voice above the first, 7 (1 + k) semitones: unison at -1, where the two ridge families lie on each other and only drift apart as the melodies part, a fifth (7) at the opening value 0, an octave at about 0.71, a ninth (14) at 1. The melodies pull the distance 2 to 3 semitones either side of the mean, so a ratio of 2 or 3 to 2 is passed now and then rather than held. The third voice keeps its own melody.
-// Knob 4: Breath. The share of the sound that is noise, 0.9 k^0.8 of the power up to 0.85: 0.1 at the opening value 0.06, 0.45 at 0.5 and 0.85 at 1. Noise has no period, so the ridges lose height as it grows, the zero-lag peak spreads into a lump, and soft aperiodic blotches (the scatter of a real correlation estimate) fill the field between them.
+// Knob 1: Hue. Turns the palette round the wheel. At 0 the first voice is magenta turning to pink at its peaks, the second runs from teal to ice, the third (it sings for a minute or so, then rests) is amber, and the troughs are indigo; at 0.5 the first voice is green, the second coral and the third blue. From the first minute on the palette also leans up to a tenth of a turn either way on two slow beats. The ground stays dark navy and only leans between indigo and blue.
+// Knob 2: Glide. How fast the pitches move, as a speed factor of exp(0.85 (k - 2)): 0.36 at 0.8 (a note lasts about 15 s and a slide about 2.5 s), 1 at the opening value 2 (a note about 5 s, a slide about a second, a leap of 5 to 9 semitones now and then), 2.3 at 3 (a note 2 s, a slide 0.4 s). The formants, the levels and the third voice's comings and goings keep their own clocks.
+// Knob 3: Interval. The mean distance of the second voice above the first, 7 (1 + k) semitones: unison at -1, where the two ridge families lie on each other and only part as the melodies part, a fifth (7) at the opening value 0, an octave at about 0.71, a ninth (14) at 1. The melodies pull the distance about 4 semitones either side of the mean (one standard deviation), so a ratio of 2 or 3 to 2 is passed now and then and not held. The picture opens within a semitone and a half of the mean. The third voice keeps its own melody.
+// Knob 4: Breath. The share of the sound that is noise, 0.9 k^0.8 of the power up to 0.85: 0.1 at the opening value 0.06, 0.52 at 0.5 and 0.85 from 0.93 up. Noise has no period, so the ridges lose height as it grows, the zero-lag peak spreads into a lump, and soft aperiodic blotches (the scatter of a real correlation estimate) fill the field between them.
 
-// What the picture is. Each of 128 rows is one cochlear channel, a 4th-order gammatone filter (Patterson) spaced on the ERB-number scale
-// (ERB = 24.7 (4.37 f / 1000 + 1) Hz, Glasberg and Moore), from 120 Hz at the bottom row to 3.3 kHz at the top, 0.166 ERB a row. Each row shows the autocorrelation of what a
-// hair cell does with that channel: the channel signal is half-wave rectified and low-passed (fc 1.2 kHz, so the fine structure is gone above 2 kHz and only the envelope is left)
-// and its autocovariance is taken over the lags across the panel, 0.2 ms a column, from -0.6 ms to 12.2 ms, normalised so the zero-lag column is 1.
-// The sound is two or three harmonic complexes, each a glottal-like pulse train (all harmonics in cosine phase) under a source spectrum with a 6 dB per octave tilt and
-// three formants that wander. Both are computed from the formula, no audio is made. For a voice of fundamental f0, harmonic h falls in a channel with power
+// What the picture is. Each of 128 rows is one cochlear channel, a 4th-order gammatone filter (Patterson) spaced on the ERB-number scale 21.4 log10(4.37 f / 1000 + 1)
+// (ERB = 24.7 (4.37 f / 1000 + 1) Hz, Glasberg and Moore), from 120 Hz at the bottom row to a top row that wanders between 2.8 and 3.9 kHz (3.3 kHz at the start), a third of an ERB
+// for every second row. A row shows the autocorrelation of what a hair cell does with its channel: the channel signal is half-wave rectified and low-passed (a 2nd-order low-pass
+// at 700 Hz that breathes by a third, so phase locking is gone above about 1.5 kHz and only the envelope is left), and its autocovariance is taken over the lags across the panel,
+// 0.2 ms a column, from -0.6 ms to 12.2 ms, normalised so that the zero-lag column is 1 (the part of the signal that is not noise).
+// The sound is two or three harmonic complexes, each a glottal-like pulse train (all harmonics in cosine phase) under a source spectrum with a 6 dB per octave tilt above 600 Hz
+// and three formants that wander. Nothing is synthesised: the correlation is written down from the formula. For a voice of fundamental f0, harmonic h falls in a channel with power
 // p(h f0) = (1 + ((h f0 - fc) / (1.019 ERB))^2)^-4 (the gammatone's power response), and the covariance of the hair-cell signal is
-//   fine structure   sum_h a_h^2 / 8 G(h f0) cos(2 pi h f0 tau)     the 1/2 x term of a half-wave rectifier, G the low-pass power
-//   envelope         sum_k c_k^2 / (2 pi^2) G(k f0) cos(2 pi k f0 tau)   the 1/pi |E| term, c_k the k-th cosine coefficient of the channel's envelope |E(t)|
-// where E(t) = sum_h a_h exp(i 2 pi h f0 t) is the complex envelope of the channel (one period of it is sampled at 48 points each frame). A channel that holds one harmonic has a
+//   fine structure   sum_h a_h^2 / 8 G(h f0) cos(2 pi h f0 tau)     the x / 2 term of a half-wave rectifier, G the low-pass power
+//   envelope         sum_k c_k^2 / (2 pi^2) G(k f0) cos(2 pi k f0 tau)   the |E| / pi term, c_k the k-th cosine coefficient of the channel's envelope |E(t)|
+// where E(t) = sum_h a_h exp(i 2 pi h f0 t) is the complex envelope of the channel (one period of it is sampled at 48 points a frame). A channel that holds one harmonic has a
 // flat envelope, so only the fine structure shows: a cosine of period 1 / (h f0), the fringes of the low rows. A channel that holds several harmonics has an envelope that
-// pulses once a period, so a ridge stands at tau = n / f0 in it and in every channel above it, and the fine structure there is already filtered away: those are the vertical
-// ridges. Two voices in one channel add their covariances (the beats between their harmonics average out over a correlation window of ten milliseconds, which the real
-// model uses), and each ridge is coloured by the voice whose covariance makes it. Noise in a channel adds the autocovariance of a gammatone's noise, a lump e(x) cos(2 pi fc tau)
-// with e(x) = exp(-x) (1 + x + 0.4 x^2 + x^3 / 15) and x = 2 pi 1.019 ERB |tau|, with an envelope term (1/pi^2) 0.43 N e(x)^2 (Rayleigh envelope). A column
-// is the average of its lag span, cos(2 pi k f0 tau) sinc(k f0 dtau) with the span widened by a quarter, so fringes finer than the LEDs fade out instead of aliasing.
-// What is not first principles: the scatter field, a smooth random field that grows with the noise share of the row (a correlation window of ten milliseconds scatters like that,
-// but this one is held and moved slowly so it can be looked at), and the ridge colour, which says which voice a ridge belongs to when the real model does not.
-// Rows are computed at every second row and blended between, a row apart at 0.33 ERB.
+// pulses once a period, so a ridge stands at tau = n / f0 in it and in every channel above it, where the fine structure is already filtered away: those are the vertical
+// ridges. Voices in one channel add their covariances (the beats between their harmonics average out over a correlation window of ten milliseconds, as in the real
+// model). Noise in a channel adds the autocovariance of a gammatone's noise, a lump e(x) cos(2 pi fc tau) with e(x) = exp(-x) (1 + x + 0.4 x^2 + x^3 / 15), x = 2 pi 1.019 ERB |tau|,
+// and an envelope term (1/pi^2) 0.43 N e(x)^2 (a Rayleigh envelope), and every channel keeps a 1 percent noise floor. A column is the average over its lag span,
+// cos(2 pi k f0 tau) sinc(k f0 dtau) with the span widened by half, so fringes finer than the LEDs fade out instead of aliasing. The ridges of each voice are a coloured light;
+// where two make a ridge at once the lights add.
+// Not first principles: the scatter field (a smooth random field that grows with the noise share of the row; a ten millisecond window scatters like that, but this one is moved
+// slowly enough to look at), the colour of each ridge (the real model does not say which voice made it), the haze in the troughs (spontaneous activity of the fibres, drawn as slow
+// clouds, each on its own beat of 7 to 63 s), the slow swells of the ridges' light and of the tilt between the upper and lower channels, and the filter's own phase (the filter is
+// taken as zero phase; a brute-force row built with the true gammatone phase still correlates with the formula's at 0.93 or better from 175 Hz up). Rows are computed at every
+// second row and a cubic B-spline fills in the rest.
 
 const W = 64, H = 128;
 const { floor, ceil, round, min, max, abs, exp, log, log10, sqrt, sin, cos, tanh, random, PI } = Math;
@@ -187,11 +191,13 @@ function voices(S, d, kn) {
     S.gCn = S.gCt > 0.5 ? 35 + 50 * random() : 12 + 25 * random();
   }
   S.gC += (S.gCt - S.gC) * (1 - exp(-d / 2.2));
-  S.lv[0] = (0.68 + 0.32 * sin(TWO_PI * t / 71 + S.ph[18])) * (0.8 + 0.2 * sin(TWO_PI * t / 23.7 + S.ph[19]));
-  S.lv[1] = (0.62 + 0.38 * sin(TWO_PI * t / 97 + S.ph[20])) * S.gB;
+  // the levels start at their fullest and ease off on their own beats, 71 s and 24 s, 97 s
+  const hp = 1.5708, th = S.th;
+  S.lv[0] = (0.68 + 0.32 * sin(TWO_PI * th / 71 + hp)) * (0.8 + 0.2 * sin(TWO_PI * th / 23.7 + hp));
+  S.lv[1] = (0.62 + 0.38 * sin(TWO_PI * th / 97 + hp)) * S.gB;
   S.lv[2] = (0.55 + 0.35 * sin(TWO_PI * t / 59 + S.ph[21])) * S.gC;
   // the hair cell's phase locking gives out a little earlier or later, 41 s and 17 s: the fringes of the middle channels come and go and the ridges thicken and thin
-  fcNow = FC * (1 + 0.28 * sin(TWO_PI * t / 41.3 + S.ph[28]) + 0.12 * sin(TWO_PI * t / 17.9 + S.ph[29]));
+  fcNow = FC * (1 + 0.28 * sin(TWO_PI * th / 41.3) + 0.12 * sin(TWO_PI * th / 17.9));
   for (let v = 0; v < NV; v++) formants(S, v, t);
 }
 
@@ -345,17 +351,26 @@ export function update(dt, input, params) {
     for (const V of S.vm) V.T = V.x;
     S.gBt = random() < 0.85 ? 1 : 0.12;
     S.gBn = 10 + 20 * random();
-    S.gCt = random() < 0.5 ? 1 : 0;
-    S.gC = S.gCt;
-    S.gCn = 8 + 30 * random();
+    S.gCt = 0;
+    S.gC = 0;
+    S.gCn = 12 + 25 * random();
     S.t = 20 * random();
     for (let i = 0; i < 40 * 30; i++) voices(S, 1 / 30, kn);
     S.th = 0;
+    // open with the first voice in the middle of its range and the second at the interval Interval asks for, give or take a semitone and a half
+    const vm = S.vm;
+    vm[0].x = vm[0].T = -1 + 6 * random();
+    vm[0].dr = 0;
+    vm[1].x = vm[1].T = 0.5 * vm[0].x + (random() * 2 - 1) * 1.5 - vm[1].dr;
+    S.gB = S.gBt = 1;
+    S.gBn = 20 + 30 * random();
+    S.gC = S.gCt = 0;
+    S.gCn = 12 + 25 * random();
     for (let i = 0; i < S.sc.length; i++) S.sc[i] = gauss();
   }
   voices(S, d, kn);
   // the top row's frequency wanders between 2.7 and 4.0 kHz on two beats, 131 s and 47 s
-  const eHi = E_HI + 1.5 * (0.6 * sin(TWO_PI * S.t / 131 + S.ph[31]) + 0.4 * sin(TWO_PI * S.t / 47.3 + S.ph[32]));
+  const eHi = E_HI + 1.5 * (0.6 * sin(TWO_PI * S.th / 131) + 0.4 * sin(TWO_PI * S.th / 47.3));
   if (abs(eHi - S.eHi) > 0.03) channels(S, eHi);
   // scatter nodes: a slow random walk each, 3.5 s correlation time
   const sc = S.sc;
@@ -373,9 +388,9 @@ export function draw(display, params) {
   const hz = S.hz, L0 = S.RL[0], L1 = S.RL[1], L2 = S.RL[2], LN = S.RL[3], GL = S.GL, R0 = S.R[0], R1 = S.R[1], R2 = S.R[2], rN = S.rN, sc = S.sc;
   const SX = 13, CXS = 6, CYS = 9; // scatter lattice: a node every 6 columns and 9 rows
   // the ridges' light swells and ebbs as a whole on three slow beats, 113 s, 71 s and 28 s
-  const gain = 0.72 + 0.14 * sin(TWO_PI * S.t / 113 + S.ph[24]) + 0.09 * sin(TWO_PI * S.t / 71.3 + S.ph[25]) + 0.05 * sin(TWO_PI * S.t / 27.9 + S.ph[26]);
+  const gain = 0.77 + 0.11 * sin(TWO_PI * S.th / 113 + 1.5708) + 0.07 * sin(TWO_PI * S.th / 71.3 + 1.5708) + 0.04 * sin(TWO_PI * S.th / 27.9 + S.ph[26]);
   // the source's tilt (how bright the voices are sung) swings the light between the upper and the lower channels, 44 s and 19 s
-  const tilt = 0.55 * sin(TWO_PI * S.t / 43.7 + S.ph[27]) + 0.35 * sin(TWO_PI * S.t / 19.3 + S.ph[30]);
+  const tilt = 0.55 * sin(TWO_PI * S.th / 43.7) + 0.35 * sin(TWO_PI * S.th / 19.3);
   const kn = (v) => (v < 0.75 ? v : 0.75 + 0.25 * (1 - exp(-(v - 0.75) / 0.25)));
   for (let y = 0; y < H; y++) {
     // rows between the computed ones: a cubic B-spline, which also takes the row-to-row ripple of harmonics sliding through a channel out of the edges
@@ -383,7 +398,7 @@ export function draw(display, params) {
     const w0 = ((1 - t) * (1 - t) * (1 - t)) / 6, w1 = (3 * t * t * t - 6 * t * t + 4) / 6, w2 = (-3 * t * t * t + 3 * t * t + 3 * t + 1) / 6, w3 = (t * t * t) / 6;
     const ja = max(0, j0 - 1), jb = j0, jc = min(NR - 1, j0 + 1), jd = min(NR - 1, j0 + 2);
     const nf = S.nf[ja] * w0 + S.nf[jb] * w1 + S.nf[jc] * w2 + S.nf[jd] * w3, lv = S.lvl[ja] * w0 + S.lvl[jb] * w1 + S.lvl[jc] * w2 + S.lvl[jd] * w3;
-    const amp = 0.52 * Math.pow(max(nf, 0), 0.6), br = gain * (0.3 + 0.7 * sqrt(max(lv, 0))) * (1 + 0.4 * tilt * (1 - y / 63.5));
+    const amp = 0.52 * Math.pow(max(nf, 0), 0.6), br = gain * (0.4 + 0.6 * sqrt(max(lv, 0))) * (1 + 0.4 * tilt * (1 - y / 63.5));
     const gy = y / CYS, iy = floor(gy);
     let fy = gy - iy;
     fy = fy * fy * (3 - 2 * fy);
