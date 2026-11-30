@@ -39,12 +39,12 @@ function hsv(h, s, v, out) {
 export function setup(params) {
   const S = {
     T: 20 + 200 * random(), warm: false, hue: 0, dm: 1, dn: 11.5, prune: 1, wander: 1,
-    phase: 0, cap: 430, capT: 720, accF: 0, accR: 0, nextSid: 1, qm: 0.02, cover: 0, firstField: true, th: 0.1,
+    phase: 0, cap: 430, capT: 900, accF: 0, accR: 0, nextSid: 1, qm: 0.02, cover: 0, firstField: true, th: 0.1,
     o: new Float32Array(CN).fill(0.75), v: new Float32Array(CN), vl: new Float32Array(CN), lgx: new Float32Array(CN), lgy: new Float32Array(CN), tmp3: new Float32Array(CN), gvx: new Float32Array(CN), gvy: new Float32Array(CN),
     cons: new Float32Array(CN), sup: new Float32Array(CN), supPar: new Float32Array(CN), hy: new Float32Array(CN),
     tmp: new Float32Array(CN), tmp2: new Float32Array(CN), dw: new Float32Array(CN),
-    rr: new Float32Array(N), score: new Float32Array(N), hist: new Float32Array(48), born: new Float32Array(N), clock: 0, cxp: new Float32Array(N), cyp: new Float32Array(N), sid: new Uint16Array(N), typ: new Uint8Array(N),
-    P: new Float32Array(N), Q: new Float32Array(N), cond: new Float32Array(N),
+    rr: new Float32Array(N), score: new Float32Array(N), hist: new Float32Array(48), bpath: new Float32Array(N), clock: 0, cxp: new Float32Array(N), cyp: new Float32Array(N), sid: new Uint16Array(N), typ: new Uint8Array(N),
+    P: new Float32Array(N), Q: new Float32Array(N), Qt: new Float32Array(N), cond: new Float32Array(N),
     list: new Int32Array(LISTCAP), nl: 0, inlets: [],
     live: new Uint8Array(65536), parentOf: new Uint16Array(65536),
     tips: [], origins: [], parts: [], surf: [], sv: 0, sgx: 0, sgy: 0,
@@ -245,9 +245,9 @@ function sampleV(S, x, y) {
 
 // ---------- the vessel raster, the tips ----------
 
-function lay(S, c, sidv, p0, fx, fy) {
+function lay(S, c, sidv, p0, fx, fy, bp) {
   if (S.nl >= LISTCAP) return false;
-  S.born[c] = S.clock;
+  S.bpath[c] = bp || 0;
   S.cxp[c] = fx === undefined ? (c & 63) + 0.5 : fx;
   S.cyp[c] = fy === undefined ? (c >> 6) + 0.5 : fy;
   S.rr[c] = R0; S.sid[c] = sidv; S.P[c] = p0; S.Q[c] = 0; S.cond[c] = R0 * R0 * R0;
@@ -298,16 +298,15 @@ function enter(S, t, ci) {
     return true;
   };
   let hit = false;
-  S.hitKind = 0;
   if (rr[ci] === 0 && typ[ci] === 0) {
     const pp = t.cell >= 0 ? S.P[t.cell] : 0.5;
-    if (!lay(S, ci, t.sid, pp, t.x, t.y)) return true;
+    if (!lay(S, ci, t.sid, pp, t.x, t.y, t.path)) return true;
   } else if (rr[ci] > 0 && sid[ci] !== t.sid && far(x, y)) hit = true;
   for (let d = 0; d < 8 && !hit; d++) {
     const m = ci + NB[d];
-    if (typ[m] > 0 || (rr[m] > 0 && sid[m] !== t.sid)) if (far(x + NDX[d], y + NDY[d])) { hit = true; S.hitKind = typ[m] > 0 ? typ[m] : 3; S.hitC = m; }
-    // a tip that comes back to its own old trail closes a ring: it stops there
-    else if (rr[m] > 0 && S.clock - S.born[m] > 3) { hit = true; S.hitKind = 5; S.hitC = m; }
+    if (typ[m] > 0 || (rr[m] > 0 && sid[m] !== t.sid)) {
+      if (far(x + NDX[d], y + NDY[d])) hit = true;
+    } else if (rr[m] > 0 && t.path - S.bpath[m] > 12) hit = true; // back on its own old trail: a ring closes and the tip stops
   }
   t.cell = ci;
   return hit;
@@ -410,7 +409,6 @@ function moveTips(S, dt) {
       tips[bi] = tips[tips.length - 1];
       tips.pop();
       st.fuses++;
-      st.f4 = (st.f4 || 0) + 1;
       killTip(S, t);
       const ai = tips.indexOf(t);
       tips[ai] = tips[tips.length - 1];
@@ -425,8 +423,6 @@ function moveTips(S, dt) {
       if (ci !== t.cell && enter(S, t, ci)) {
         dead = true;
         st.fuses++;
-        (st.log = st.log || []).push([+t.age.toFixed(1), Math.round(Math.hypot(t.x - t.ox0, t.y - t.oy0)), S.hitKind, t.side, t.lat ? 1 : 0, +t.ox0.toFixed(0), +t.oy0.toFixed(0), t.sid, sid2(S, S.hitC), S.hitC & 63, S.hitC >> 6, +S.rr[S.hitC].toFixed(2), +S.Q[S.hitC].toFixed(3)]);
-        st['f' + S.hitKind] = (st['f' + S.hitKind] || 0) + 1;
       }
     }
     if (dead) {
@@ -436,8 +432,8 @@ function moveTips(S, dt) {
       continue;
     }
     // Branching: only where no other tip stands within the Notch distance.
-    if (t.age > 3 && t.nb <= 0 && tips.length < 26 && near > dn && S.cover < 1.1 * S.capT) {
-      if (random() < 0.07 * dt * sm(0.12, 0.45, v)) {
+    if (t.age > 3 && t.nb <= 0 && tips.length < 24 && near > 0.65 * dn && S.cover < 1.1 * S.capT) {
+      if (random() < 0.1 * dt * sm(0.12, 0.45, v)) {
         const sgn = random() < 0.5 ? -1 : 1, off = 0.6 + 0.25 * random();
         const c = newTip(S, t.x, t.y, t.ang + sgn * off, t.sid, t.root, t.side);
         c.cell = t.cell;
@@ -575,6 +571,18 @@ function pressure(S, sweeps) {
     }
     Q[c] = 0.5 * f;
   }
+  // The solver is not fully relaxed, so the flow of neighbouring cells can differ a little; each cell takes the mean of its neighbourhood.
+  const Qt = S.Qt, rr = S.rr;
+  for (let q = 0; q < n; q++) {
+    const c = list[q];
+    let sum = 2 * Q[c], w = 2;
+    for (let d = 0; d < 8; d++) {
+      const m = c + NB[d];
+      if (rr[m] > 0) { sum += Q[m]; w += 1; }
+    }
+    Qt[c] = sum / w;
+  }
+  for (let q = 0; q < n; q++) Q[list[q]] = Qt[list[q]];
 }
 
 function remodel(S, ds) {
@@ -771,7 +779,7 @@ function palette(S) {
     const pr = p / 7;
     for (let i = 0; i < 64; i++) {
       const t = i / 63;
-      hsv(0.975 + 0.075 * t - 0.05 * (1 - pr) + off, 0.92 - 0.3 * pow(t, 1.6), 0.7 + 0.3 * pow(t, 0.7), c);
+      hsv(0.955 + 0.09 * t - 0.04 * (1 - pr) + off, 0.8 - 0.3 * pow(t, 1.6), 0.7 + 0.3 * pow(t, 0.7), c);
       S.lutV.set(c, (p * 64 + i) * 3);
     }
   }
@@ -911,7 +919,7 @@ export function update(dt, input, params) {
   S.wander = pow(1.7, kk);
   if (!S.warm) {
     S.warm = true;
-    for (let n = 0; n < 600; n++) advance(S, 0.1);
+    for (let n = 0; n < 500; n++) advance(S, 0.1);
   }
   advance(S, cl(dt || 0, 0, 0.1));
   const st = S.stats;
@@ -932,4 +940,3 @@ export function draw(display, params) {
   }
 }
 
-function sid2(S, c) { return S.sid[c]; }
