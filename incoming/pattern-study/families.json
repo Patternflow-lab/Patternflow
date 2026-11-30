@@ -519,5 +519,10 @@
   "countercurrent": { "label": "역류 교환", "color": "#305c91" },
   "hotelling": { "label": "입지 경쟁", "color": "#913a30" },
   "embedding": { "label": "차원 축소", "color": "#873bb0" },
-  "reinforcement": { "label": "강화 학습", "color": "#913083" }
+  "reinforcement": { "label": "강화 학습", "color": "#913083" },
+  "germinal": { "label": "배중심", "color": "#b069be" },
+  "calving": { "label": "빙붕 쪼개짐", "color": "#2c714a" },
+  "mylonite": { "label": "밀로나이트", "color": "#7e641e" },
+  "fringeprojection": { "label": "줄무늬 투영", "color": "#5a8f8f" },
+  "pagerank": { "label": "페이지랭크", "color": "#8a7fd0" }
 }
