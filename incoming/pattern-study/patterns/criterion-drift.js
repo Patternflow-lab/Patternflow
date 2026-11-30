@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Criterion Drift
 // Family:  detection
-// Idea:    An observer says yes or no to faint signals in noise, trial after trial: two overlapping glowing bell curtains (noise in blue, signal in gold) stand d-prime apart over a bright criterion line that wanders, a white dot is drawn from one of them every few moments and falls to its evidence value, lands as hit, miss, false alarm or correct rejection, and the four regions under the curves glow with a forgetting tally of those outcomes, while below them a square ROC plane shows the true ROC arc for the d-prime in force and the observer's measured (false-alarm rate, hit rate) as a comet that scatters round that arc.
+// Idea:    An observer answers yes or no to faint signals in noise trial after trial: a white dot is drawn from a noise curtain or a signal curtain (blue and gold bells d-prime apart) and falls to its evidence value, lands as hit, miss, false alarm or correct rejection against a wandering criterion line, the four regions under the curves glow with a forgetting tally of those outcomes, and a square ROC plane below shows the true ROC arc for the d-prime in force with the measured (false-alarm rate, hit rate) as a comet scattering round it.
 // Author:  patternflow-lab
 // Date:    2026-11-30
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,10 +11,10 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Rate=0..2.7, Sensitivity=-1..1, Bias=0..1
 //
-// Knob 1: Hue. Turns the whole palette round the wheel. At 0 the ground is navy, noise is azure, signal is gold, the false-alarm tail is coral and the arc is pale blue-white; at 0.33 the same roles are carried by violet, green and cyan hues, and so on round.
-// Knob 2: Rate. Trials per second on an exponential scale: 0.5 a second at 0, 5.2 at the opening value 2, 12 at 2.7. The forgetting window stays 18 s whatever the rate, so slow means about 9 trials in the window and a measured point that hops 6 to 8 LEDs on each trial, fast means about 200 trials and a point that sits within 1 or 2 LEDs of the arc.
-// Knob 3: Sensitivity. The d-prime, the distance between the two curtain centres in units of their common standard deviation: 0.3 at -1 (the curtains almost coincide and the arc lies on the chance diagonal), 1.8 at 0 (the opening value, curtains 14 LEDs apart), 3.5 at 1 (two separate hills 28 LEDs apart and an arc bowing into the top-left corner). It also drifts by about a fifth either way on a 30 s scale, so the arc breathes.
-// Knob 4: Bias. How far and how fast the criterion line wanders, from nearly fixed at 0 (under 1 LED of movement) to swinging across both curtains at 1 (up to 27 LEDs either side of centre, with quick shifts of 10 LEDs or more). The opening value 0.06 already moves the line 4 to 8 LEDs.
+// Knob 1: Hue. Turns the palette round the wheel. At 0 the noise curtain is azure over an indigo core, the signal curtain gold over a rose one, the false-alarm tail coral, the criterion line cream and the ROC arc pale blue-white; at 0.5 noise is amber and signal is cyan-blue. The ground stays navy at every setting (it only leans between indigo and teal), because a dark yellow ground reads as brown on the LEDs.
+// Knob 2: Rate. Trials per second on an exponential scale: 0.5 a second at 0, 5.2 at the opening value 2, 12 at 2.7. The forgetting window is 18 s at every rate, so the tally holds about 9 trials at 0.5 a second, 95 at 5 and 220 at 12. The measured point scatters round its true place on the arc by about 9 LEDs at the slow end and hops on each trial, 3 to 4 LEDs at the opening value, 2 to 3 at the fast end, and at 12 a second about ten white dots are in the air at once.
+// Knob 3: Sensitivity. The d-prime, the distance between the curtain centres in units of their common standard deviation: 0.3 at -1 (the curtains almost coincide and the arc lies on the chance diagonal), 1.8 at 0 (the opening value, curtains 14 LEDs apart), 3.5 at 1 (two separate hills 28 LEDs apart and an arc bowing into the top-left corner). The value also wanders on a 40 to 60 s scale, between about 1 and 3 over 15 minutes at the opening setting, so the arc breathes.
+// Knob 4: Bias. How far and how fast the criterion line wanders, from nearly fixed at 0 (within 1 LED of the centre) to swinging across both curtains at 1 (9 in 10 seconds within 15 to 18 LEDs of the centre, out to 25, and a shift of up to 19 LEDs in one second). The opening value 0.06 moves the line about 5 LEDs either side. A shift also changes how common signals are, so a curtain grows or shrinks by up to a third.
 
 const W = 64, H = 128;
 const { floor, round, min, max, abs, exp, log, sqrt, sin, cos, random } = Math;
@@ -29,8 +29,9 @@ const sm = (a, b, v) => {
 // panel centre x = 32 at u = 0. The criterion c is on the same scale (Macmillan and
 // Creelman's c), so: hit rate = Phi(d'/2 - c), false-alarm rate = Phi(-d'/2 - c),
 // and the ROC arc is hit = Phi(d' + z(false alarm)).
-const HAZE = 0.13, SHIM = 0.35; // strength of the ground's drifting clouds, of the curtain shimmer
+const HAZE = 0.16, SHIM = 0.4; // strength of the ground's drifting clouds, of the curtain shimmer
 const OUTH = [0.115, 0.09, 0.012, 0.585]; // the hues of the four outcomes at Hue 0
+const DEEPH = [0.965, 0.99, 0.925, 0.665], DEEPS = [0.8, 0.85, 0.8, 0.85]; // and of the deeper tone each turns to inside its curtain
 const SC = 8, CX = 32, YB = 76, PK = 46;
 // ROC plane: a 46 LED square, false-alarm rate across, hit rate up.
 const RX = 9, RY = 81, RS = 46;
@@ -118,11 +119,11 @@ function sim(S, d, kn) {
   const rate = 0.5 * exp((log(24) * cl(kn[1], 0, 2.7)) / 2.7);
   const v = cl(kn[2], -1, 1);
   const dBase = v >= 0 ? 1.8 * exp(log(3.5 / 1.8) * v) : 1.8 * exp(log(0.3 / 1.8) * -v);
-  const A = 0.03 + 1.9 * sqrt(cl(kn[3], 0, 1));
+  const A = 0.03 + 1.4 * sqrt(cl(kn[3], 0, 1));
   // d' wanders slowly round the knob's value.
   S.w += (-S.w * d) / 42 + sqrt((2 * d) / 42) * gauss();
   S.w2 += (-S.w2 * d) / 55 + sqrt((2 * d) / 55) * gauss();
-  S.dp = cl(dBase * exp(0.3 * S.w) + 0.3 * S.w2, 0.15, 4.2);
+  S.dp = cl(dBase * exp(0.18 * S.w) + 0.15 * S.w2, 0.15, 4.2);
   // The criterion: a slow wander, and now and then a quick shift to a new setting that relaxes back.
   S.ou += (-S.ou * d) / TOU + sqrt((2 * d) / TOU) * gauss();
   S.sh -= d;
@@ -191,7 +192,7 @@ export function update(dt, input, params) {
   if (!S.warm) {
     // Run 45 s of trials before the first frame so the tallies and the comet already mean something.
     S.warm = true;
-    const A = 0.03 + 1.9 * sqrt(cl(kn[3], 0, 1));
+    const A = 0.03 + 1.4 * sqrt(cl(kn[3], 0, 1));
     S.ou = gauss() * 0.7;
     S.w = gauss() * 0.6;
     S.tgt = (random() < 0.5 ? -1 : 1) * 0.6 * min(1, A);
@@ -215,10 +216,11 @@ export function draw(display, params) {
   const outCol = [GOLD, AMBER, CORAL, BLUE];
   const gl = [S.g[0] + S.pulse[0], S.g[1] + S.pulse[1], S.g[2] + S.pulse[2], S.g[3] + S.pulse[3]];
   // Dim orange, yellow and olive read as brown on the LEDs, so a body whose hue has turned into that band is lit half as strong again.
-  const gb = gl.map((g, o) => {
-    const hh = (OUTH[o] + k0) % 1;
+  const lift = (h0, g) => {
+    const hh = (h0 + k0) % 1;
     return g * (1 + 0.55 * sm(0.03, 0.09, hh) * (1 - sm(0.22, 0.32, hh)));
-  });
+  };
+  const gb = gl.map((g, o) => lift(OUTH[o], g)), gd = gl.map((g, o) => lift(DEEPH[o], g));
   const dp = S.dp, c = S.c, xc = CX + c * SC;
 
   // Ground: navy with slow clouds of light drifting over it, the noise floor the evidence sits on.
@@ -241,7 +243,7 @@ export function draw(display, params) {
   // right of it its "yes" outcome (noise: false alarm, signal: hit), each lit by that outcome's tally.
   // A curtain is its outcome colour at the rim and turns to a deeper tone (gold to rose, azure to indigo)
   // as it falls away from it, so dim bodies read as clean dark colour and not as brown.
-  const DEEP = [pal(0.955, 0.75, 1), pal(0.99, 0.85, 1), pal(0.915, 0.75, 1), pal(0.665, 0.85, 1)];
+  const DEEP = DEEPH.map((h, o) => pal(h, DEEPS[o], 1));
   const cc = S.col;
   for (let x = 0; x < W; x++) {
     const u = (x + 0.5 - CX) / SC, wR = sm(xc - 1.5, xc + 1.5, x + 0.5);
@@ -253,11 +255,11 @@ export function draw(display, params) {
       // Where the recent trials of this class landed, against where the curve says they should: the body glows more in columns that were hit.
       const nj = (j ? S.nH + S.nM : S.nC + S.nF) + 1e-3, fl = 0.006 * nj;
       const ex = (nj * exp(-0.5 * (u - mu) * (u - mu)) * 0.3989) / SC;
-      cc[o + 2] = 0.4 + 0.6 * min(2.2, (S.acc[j * W + x] + fl) / (ex + fl));
-      const L = j ? 1 : 3, R = j ? 0 : 2, gL = gb[L], gR = gb[R];
+      cc[o + 2] = 0.5 + 0.5 * min(2, (S.acc[j * W + x] + fl) / (ex + fl));
+      const L = j ? 1 : 3, R = j ? 0 : 2, gL = gb[L], gR = gb[R], dL = gd[L], dR = gd[R];
       for (let ch = 0; ch < 3; ch++) {
         cc[o + 3 + ch] = (1 - wR) * outCol[L][ch] * gL + wR * outCol[R][ch] * gR; // body near the rim
-        cc[o + 6 + ch] = (1 - wR) * DEEP[L][ch] * gL + wR * DEEP[R][ch] * gR; // body far from it
+        cc[o + 6 + ch] = (1 - wR) * DEEP[L][ch] * dL + wR * DEEP[R][ch] * dR; // body far from it
       }
     }
   }
@@ -279,7 +281,7 @@ export function draw(display, params) {
         let body = 0, halo = 0, tone = 0;
         if (sd >= -0.5) {
           const cov = sd >= 0.5 ? 1 : sd + 0.5;
-          body = (0.5 * exp(-dy / 15) + 0.14 + 0.16 * exp(-(YB - yc) / 5)) * cov;
+          body = (0.4 * exp(-dy / 15) + 0.11 + 0.13 * exp(-(YB - yc) / 5)) * cov;
           if (yc > YB + 1) body *= max(0, YB + 2 - yc);
           tone = 1 - exp(-dy / 11);
         }
@@ -343,7 +345,7 @@ export function draw(display, params) {
     for (let y = 0; y <= YB + 3; y++) {
       const fy = min(1, (y + 1) / 5) * (y > YB ? 0.6 : 1);
       for (let x = x0; x <= x1; x++) {
-        const dx = x + 0.5 - xc, a = (0.68 * exp(-(dx * dx) / 1.55) + 0.12 * exp(-abs(dx) / 2.8)) * fy;
+        const dx = x + 0.5 - xc, a = (0.58 * exp(-(dx * dx) / 1.55) + 0.12 * exp(-abs(dx) / 2.8)) * fy;
         const p = (y * W + x) * 3;
         buf[p] += CREAM[0] * a;
         buf[p + 1] += CREAM[1] * a;
