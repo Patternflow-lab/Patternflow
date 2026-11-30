@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Half-Center Chain
 // Family:  centralpattern
-// Idea:    A spinal cord of 28 left-right neuron pairs that tire as they fire is drawn as two tall rails of glowing pills, where the pairs take turns in anti-phase and each burst runs down the cord as a wave, speeds up and slows with a wandering tonic drive, goes silent in the tail, stalls, and sometimes turns round and runs backwards.
+// Idea:    A spinal cord of 28 left-right neuron pairs that tire as they fire is drawn as two tall rails of glowing pills, where the pairs take turns in anti-phase and each burst runs down the cord as a wave that speeds up and slows with a wandering tonic drive, and now and then the tail falls silent and the wave stalls, then turns round and runs backwards.
 // Author:  patternflow-lab
 // Date:    2026-11-30
 // SPDX-License-Identifier: CC-BY-SA-4.0
