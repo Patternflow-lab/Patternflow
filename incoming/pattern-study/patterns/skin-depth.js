@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Skin Depth
 // Family:  skineffect
-// Idea:    Two long wires carry alternating current in opposite directions among the stray fields of other cables, drawn in cross-section one above the other: the current crowds into a skin on each disk, lags in phase as it goes in so bands of reversed current run toward the core, the stray fields marble the inside with eddy currents, and the wires' own fields squeeze the flux lines between them.
+// Idea:    Two long wires carry alternating current in opposite directions, the return a little late, drawn in cross-section one above the other: the current crowds into a thin skin on each disk and lags in phase as it goes in, so reversed rings run toward a dark core, the skin bunches onto the facing sides where the wires are close, and the flux lines between them are squeezed.
 // Author:  patternflow-lab
 // Date:    2026-11-30
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,10 +11,10 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Speed=0.2..3, Depth=0..1, Gap=0..1
 //
-// Knob 1: Hue. Turns both signs of the current and the flux lines round the wheel, once. At 0 current out of the page is copper-orange, current into it teal and the flux lines periwinkle; at 0.25 green and violet; at 0.5 rose-red and blue; at 0.75 lime and magenta. The two signs always stay 0.43 of the wheel apart, so they never fall on the same colour.
-// Knob 2: Speed. The clock. The drive is ten tones: at 2 the slowest turns 0.28 times a second and the fastest 1.74, each drifting 12 percent on a slow beat of its own, so the rim of a disk flips sign about once a second and the picture does not come round again. At 0.2 everything runs ten times slower and the rim flips every ten seconds; at 3 half as fast again.
-// Knob 3: Depth. How deep the skin goes, as the skin depth of the main tone, 3 LEDs at 0 and 17 at 1 (0.13 and 0.72 of the 24 LED radius), which then wanders by a third either way over a minute. At 0 the current is a ring about 6 LEDs thick with a reversed ring inside it that runs inward as the phase turns, and the core is dark; near 0.5 the core lights and the bands are wide; at 1 one or two blobs fill the disk. The stray fields get stronger as it rises, so the blobs still change.
-// Knob 4: Gap. How far apart the wires stand, centre to centre 49.5 LEDs at 0, which leaves a 1.5 LED gap between the disks, and 78 at 1, a gap of 30. Near together the current bunches onto the facing sides and the flux lines between the wires crowd into a fan of thin arcs; far apart they open into rings round each disk.
+// Knob 1: Hue. Turns the current, the flux lines and the haze round the wheel, once. At 0 current out of the page is copper-orange, current into it teal, the flux lines periwinkle and the haze violet; at 0.25 green and violet; at 0.5 rose-red and blue; at 0.75 lime and magenta. The two signs always stay 0.43 of the wheel apart, so they never fall on the same colour.
+// Knob 2: Speed. The clock. The drive is ten tones: at 2 the slowest turns 0.28 times a second and the fastest 1.74, each drifting 12 percent on a slow beat of its own and swelling and fading on another, and the lower wire's current trails the upper one's by up to 0.8 s, so the rim flips sign about once a second and the picture does not come round again. At 0.2 everything runs ten times slower and the rim flips every ten seconds; at 3 half as fast again.
+// Knob 3: Depth. How deep the skin goes, as the skin depth of the main tone: 1.9 LEDs at 0 and 16.8 at 1 (0.08 and 0.7 of the 24 LED radius), swinging 40 percent either way on periods of 47 and 83 s. At 0 the current is a bright ring a few LEDs thick at the rim with a reversed ring inside it that runs inward as the phase turns, and the core is black; at 0.25 the rings are about twice as thick; near 0.5 the core lights as one reversed lobe; at 1 the disk is one colour at a time, with a thin crescent of the other sign on the sides that face the other wire. Faint stray eddy currents, a tenth of the rim at 0 and a quarter at 1, keep the rings from being perfect circles.
+// Knob 4: Gap. The space between the disks, 3 LEDs at 0 and 30 at 1 (centres 51 and 78 apart), swinging 40 percent either way on periods of 61 and 109 s and never under 1.2. Close together the current bunches onto the facing sides and the flux lines between the wires crowd into a neck; far apart they close into a loop round each disk. The pair also sways up to 6 LEDs sideways, and which wire carries the larger current drifts by a third.
 
 const W = 64, H = 128, CX = 31.5, CY = 63.5, R = 24, NR = 40, TWO_PI = 2 * Math.PI;
 const { floor, sqrt, sin, cos, exp, abs, round, min, max, log, pow, atan2, PI } = Math;
@@ -29,7 +29,7 @@ const sm = (a, b, v) => {
 // line up again, and each tone has the skin depth its own rate gives it.
 const RATE = [1, 2.236, 0.618, 1.414, 3.317, 1.732, 2.646, 0.828, 3.873, 1.189];
 const AMP = [1, 0.5, 0.6, 0.55, 0.35, 0.5, 0.4, 0.55, 0.3, 0.5];
-const NT = RATE.length, F0 = 0.45, GAIN = 220, DA = 0.14, MM = 6;
+const NT = RATE.length, F0 = 0.45, GAIN = 80, DA = 0.3, MM = 6;
 // Stray fields: each wire also sits in the hum of other cables, 6 multipoles
 // (m = 1 to 6) with 2 tones each. Every tone has its own rate, its own angle
 // and a slow drift of that angle; the rates are spread by the golden-ratio
@@ -37,10 +37,10 @@ const NT = RATE.length, F0 = 0.45, GAIN = 220, DA = 0.14, MM = 6;
 const TPM = 2, PER = MM * TPM, NS = 2 * PER;
 const SRATE = Array.from({ length: NS }, (_, q) => 0.55 + 3 * ((q * 0.7548776662) % 1));
 const SROT = Array.from({ length: NS }, (_, q) => (q % 2 ? -1 : 1) * (0.03 + 0.1 * ((q * 0.5698402909) % 1)));
-const STRAY = 0.5;
+const STRAY = 0.1;
 // The flux of the cables further off is a sum of NW smooth waves across the
 // panel, each with its own direction, wavelength and rate.
-const NW = 16, AW = 0.28;
+const NW = 20, AW = 0.34;
 const WK = Array.from({ length: NW }, (_, i) => {
   const lam = 60 + 140 * ((i * 0.6180339887) % 1), be = TWO_PI * ((i * 0.7548776662) % 1);
   return [(TWO_PI / lam) * cos(be), (TWO_PI / lam) * sin(be)];
@@ -161,14 +161,18 @@ function stray(T, m, delta, amp) {
 }
 
 // Everything that depends only on where the two disks stand.
-function geometry(S, D) {
+function geometry(S, D, xo) {
   const g = S.geo, y1 = CY - D / 2, y2 = CY + D / 2;
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
-      const p = y * W + x, dx = x - CX, dy1 = y - y1, dy2 = y - y2;
+      const p = y * W + x, dx = x - CX - xo, dy1 = y - y1, dy2 = y - y2;
       const r1 = max(0.6, sqrt(dx * dx + dy1 * dy1)), r2 = max(0.6, sqrt(dx * dx + dy2 * dy2));
-      g.L[p] = -log(r1) + log(r2);
-      g.D1[p] = dy1 / (r1 * r1) + dy2 / (r2 * r2);
+      const l1 = log(r1), l2 = log(r2);
+      // Each wire's log potential, zero 60 LEDs away, so that a net current does not push the haze off.
+      g.Na[p] = -l1 + log(60);
+      g.Nb[p] = l2 - log(60);
+      g.Da[p] = dy1 / (r1 * r1);
+      g.Db[p] = dy2 / (r2 * r2);
       let rr = 0, th = 0;
       if (r1 < R + 0.7) {
         g.id[p] = 1;
@@ -192,6 +196,7 @@ function geometry(S, D) {
       g.w[p] = f - i0;
     }
   S.gD = D;
+  S.gX = xo;
 }
 
 export function setup(params) {
@@ -212,16 +217,16 @@ export function setup(params) {
   }
   params.s = {
     hue: 0, speed: 2, depth: 0, gap: 0.06, dq: 0,
-    T: 0, ph, sp, gD: -1, c: [0, 0, 0], c2: [0, 0, 0], ts, ss,
-    geo: { L: new Float32Array(n), D1: new Float32Array(n), id: new Uint8Array(n), rr: new Float32Array(n), ct: new Float32Array(n), i0: new Uint8Array(n), w: new Float32Array(n), cm, sm: sm2 },
+    T: 0, eps: 0, ph, sp, gD: -1, gX: 0, c: [0, 0, 0], c2: [0, 0, 0], ts, ss,
+    geo: { Na: new Float32Array(n), Nb: new Float32Array(n), Da: new Float32Array(n), Db: new Float32Array(n), id: new Uint8Array(n), rr: new Float32Array(n), ct: new Float32Array(n), i0: new Uint8Array(n), w: new Float32Array(n), cm, sm: sm2 },
     A: new Float32Array(n), amb: new Float32Array(n), aph: Array.from({ length: NW }, (_, i) => 2.3 * i),
     colC: WK.map((k) => Float32Array.from({ length: W }, (_, x) => cos(k[0] * (x - CX)))),
     colS: WK.map((k) => Float32Array.from({ length: W }, (_, x) => sin(k[0] * (x - CX)))),
     rowC: WK.map(() => new Float32Array(H)), rowS: WK.map(() => new Float32Array(H)),
-    G0: new Float64Array(NR), G1: new Float64Array(NR),
+    G0: new Float64Array(NR), G1: new Float64Array(NR), G0b: new Float64Array(NR), G1b: new Float64Array(NR),
     // [wire][2 (m - 1) + 0 or 1] the cos and sin parts of each multipole
     GS: [prof(), prof()],
-    u: { l: 0, d: 0, pk: 1 },
+    u: { l: 0, d: 0, l2: 0, d2: 0, pk: 1 },
   };
 }
 
@@ -236,10 +241,17 @@ export function update(dt, input, params) {
   const h = d * S.speed / 2;
   S.T += h;
   const T = S.T;
-  const wander = exp(0.22 * sin((TWO_PI * T) / 67 + 0.5) + 0.12 * sin((TWO_PI * T) / 23.7 + 1.7));
-  const delta = 0.13 * pow(5.5, S.depth) * R * wander;
-  const D = 2 * R + 1.5 + S.gap * (78 - 2 * R - 1.5);
-  if (abs(D - S.gD) > 0.02) geometry(S, D);
+  // The skin depth, the gap and the split of the current between the two wires
+  // each wander on two periods between 40 and 120 seconds, none of which
+  // divides another: skin depth 47 and 83, gap 61 and 109, split 71 and 97.
+  const wd = 0.6 * sin((TWO_PI * T) / 47 + 0.5) + 0.4 * sin((TWO_PI * T) / 83 + 1.7);
+  const wg = 0.6 * sin((TWO_PI * T) / 61 + 2.1) + 0.4 * sin((TWO_PI * T) / 109 + 0.3);
+  S.eps = 0.35 * (0.6 * sin((TWO_PI * T) / 71 + 1.1) + 0.4 * sin((TWO_PI * T) / 97 + 2.9));
+  const delta = 0.08 * pow(8.75, S.depth) * R * (1 + 0.4 * wd);
+  const D = 2 * R + cl((3 + 27 * S.gap) * (1 + 0.4 * wg), 1.2, 30);
+  // The pair also sways sideways by up to 6 LEDs on periods of 53 and 89.
+  const xo = 6 * (0.6 * sin((TWO_PI * T) / 53 + 0.2) + 0.4 * sin((TWO_PI * T) / 89 + 1.4));
+  if (abs(D - S.gD) > 0.08 || abs(xo - S.gX) > 0.08) geometry(S, D, xo);
   for (let i = 0; i < NW; i++) {
     S.aph[i] += TWO_PI * F0 * WR[i] * (1 + 0.15 * sin((TWO_PI * T) / (29 + 3.7 * i) + i)) * h;
     for (let y = 0; y < H; y++) {
@@ -248,12 +260,19 @@ export function update(dt, input, params) {
       S.rowS[i][y] = sin(a);
     }
   }
-  const G0 = S.G0, G1 = S.G1, u = S.u;
+  // The return current is the same current a little late, as on a line with a
+  // length to it: a delay of up to 0.8 seconds that swings on periods of 43 and 79.
+  const tau = 0.8 * (0.6 * sin((TWO_PI * T) / 43 + 0.9) + 0.4 * sin((TWO_PI * T) / 79 + 2.2));
+  const G0 = S.G0, G1 = S.G1, G0b = S.G0b, G1b = S.G1b, u = S.u;
   G0.fill(0);
   G1.fill(0);
+  G0b.fill(0);
+  G1b.fill(0);
   for (const wire of S.GS) for (const a of wire) a.fill(0);
   u.l = 0;
   u.d = 0;
+  u.l2 = 0;
+  u.d2 = 0;
   let pk2 = 0;
   for (let q = 0; q < NT; q++) {
     // Each tone drifts in rate on its own slow beat.
@@ -261,14 +280,21 @@ export function update(dt, input, params) {
     S.ph[q] += TWO_PI * f * h;
     const t = S.ts[q];
     tone(t, delta / sqrt(RATE[q]), D);
-    const a = AMP[q], cp = cos(S.ph[q]), sp = sin(S.ph[q]);
+    // Each tone's strength also swells and fades on a period of its own,
+    // between 37 and 148 seconds, so the mix of skin depths keeps changing.
+    const a = AMP[q] * (1 + 0.6 * sin((TWO_PI * T) / (37 + 11.3 * q) + 2.3 * q)), cp = cos(S.ph[q]), sp = sin(S.ph[q]);
+    const dl = TWO_PI * F0 * RATE[q] * tau, cq = cos(S.ph[q] - dl), sq = sin(S.ph[q] - dl);
     for (let j = 0; j < NR; j++) {
       G0[j] += a * (t.g0r[j] * cp - t.g0i[j] * sp);
       G1[j] += a * (t.g1r[j] * cp - t.g1i[j] * sp);
+      G0b[j] += a * (t.g0r[j] * cq - t.g0i[j] * sq);
+      G1b[j] += a * (t.g1r[j] * cq - t.g1i[j] * sq);
     }
-    // The current in the wire now, and the dipole's share of the flux function.
+    // The current in each wire now, and the dipole's share of the flux function.
     u.l += a * cp;
     u.d += a * (t.br * cp - t.bi * sp);
+    u.l2 += a * cq;
+    u.d2 += a * (t.br * cq - t.bi * sq);
     pk2 += (a * t.peak) * (a * t.peak);
   }
   // The stray tables only follow the skin depth, which drifts slowly, so they
@@ -276,7 +302,7 @@ export function update(dt, input, params) {
   const dq = round(log(delta) / 0.015);
   const rebuild = dq !== S.dq;
   S.dq = dq;
-  const amp = STRAY * (1 + 3 * S.depth) * S.ts[0].peak;
+  const amp = (STRAY + 0.15 * S.depth) * S.ts[0].peak;
   for (let q = 0; q < NS; q++) {
     const wire = q >= PER ? 1 : 0, m = floor((q % PER) / TPM) + 1;
     const f = F0 * SRATE[q] * (1 + 0.1 * sin((TWO_PI * T) / (19 + 2.3 * q) + 0.9 * q));
@@ -299,26 +325,26 @@ export function update(dt, input, params) {
   // current is not blown up to full.
   let top = 0;
   for (let j = 0; j < NR; j++) {
-    let v = abs(G0[j]) + abs(G1[j]);
+    let v = max(abs(G0[j]) + abs(G1[j]), abs(G0b[j]) + abs(G1b[j]));
     for (let w = 0; w < 2; w++) {
       let e = 0;
       for (let a = 0; a < 2 * MM; a++) e += abs(S.GS[w][a][j]);
       top = max(top, v + e);
     }
   }
-  u.pk = max(top, 0.5 * sqrt(pk2 / 2));
+  u.pk = max(top * (1 + abs(S.eps)), 0.5 * sqrt(pk2 / 2));
 }
 
 export function draw(display, params) {
   const S = params.s;
   if (!S || S.gD < 0) return;
-  const g = S.geo, A = S.A, u = S.u, G0 = S.G0, G1 = S.G1, c = S.c, c2 = S.c2;
+  const g = S.geo, A = S.A, u = S.u, G0 = S.G0, G1 = S.G1, G0b = S.G0b, G1b = S.G1b, c = S.c, c2 = S.c2;
   const inv = 1 / u.pk, lg = 1 / log(1 + GAIN);
   const h0 = S.hue + 0.06, hOut = h0, hIn = h0 + 0.43, hLine = h0 + 0.6;
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       const p = y * W + x;
-      A[p] = u.l * g.L[p] + u.d * g.D1[p];
+      A[p] = (1 + S.eps) * (u.l * g.Na[p] + u.d * g.Da[p]) + (1 - S.eps) * (u.l2 * g.Nb[p] + u.d2 * g.Db[p]);
       let a = 0;
       for (let i = 0; i < NW; i++) a += AW * (S.colC[i][x] * S.rowC[i][y] - S.colS[i][x] * S.rowS[i][y]);
       S.amb[p] = a;
@@ -334,18 +360,19 @@ export function draw(display, params) {
       const gr = sqrt(ax * ax + ay * ay) + 1e-4;
       const q = a0 / DA - 0.5, fr = abs(q - round(q)) * DA;
       const dist = fr / gr, pitch = DA / gr;
-      const line = exp(-(dist * dist) / 1.8) * sm(1.8, 4, pitch);
+      const line = exp(-(dist * dist) / 1.8) * sm(2.5, 5, pitch);
       // The cables further off move the haze but not the lines.
       const am = S.amb[p], haze = 0.5 + 0.5 * Math.tanh((0.6 * a0 + am) / 0.45);
-      hsv(hLine + 0.07 * Math.tanh(am / 0.4), 0.62 - 0.25 * line, 0.06 + 0.26 * haze + 0.42 * line, c);
+      hsv(hLine + 0.07 * Math.tanh(am / 0.4), 0.62 - 0.25 * line, 0.1 + 0.24 * haze + 0.4 * line, c);
       let r = c[0], gg = c[1], bb = c[2];
       const id = g.id[p];
       if (id) {
         const rr = g.rr[p], ct = g.ct[p], i0 = g.i0[p], w = g.w[p], i1 = i0 + 1, v = 1 - w;
         const cov = cl(R + 0.5 - rr, 0, 1);
         // The current density here, from the radial profiles the tones add up to.
-        let j = G0[i0] * v + G0[i1] * w + ct * (G1[i0] * v + G1[i1] * w);
-        if (id === 2) j = -j;
+        let j;
+        if (id === 1) j = (1 + S.eps) * (G0[i0] * v + G0[i1] * w + ct * (G1[i0] * v + G1[i1] * w));
+        else j = -(1 - S.eps) * (G0b[i0] * v + G0b[i1] * w + ct * (G1b[i0] * v + G1b[i1] * w));
         const GS = S.GS[id - 1];
         for (let m = 0; m < MM; m++) {
           const a = GS[2 * m], b = GS[2 * m + 1];
