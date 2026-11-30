@@ -526,9 +526,11 @@ export function draw(display, params) {
       }
     }
   }
+  // One last gain: the 900 s mean of the brightest channel sat at 121 of 255 at the opening knobs, a point over the 120 the study keeps.
+  const G = 255 * 0.94;
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       const p = (y * W + x) * 3;
-      display.setPixel(x, y, (cl(buf[p], 0, 1) * 255 + 0.5) | 0, (cl(buf[p + 1], 0, 1) * 255 + 0.5) | 0, (cl(buf[p + 2], 0, 1) * 255 + 0.5) | 0);
+      display.setPixel(x, y, (cl(buf[p], 0, 1) * G + 0.5) | 0, (cl(buf[p + 1], 0, 1) * G + 0.5) | 0, (cl(buf[p + 2], 0, 1) * G + 0.5) | 0);
     }
 }
