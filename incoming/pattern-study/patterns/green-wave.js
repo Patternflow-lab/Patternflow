@@ -58,6 +58,28 @@ function tone(h, s, v) {
   const c = hsv(h, s * (1 - 0.3 * w), v * (1 + 0.55 * w));
   return c;
 }
+// A faint glow in that band would be brown, so where its hue lands there it turns to a cool grey-blue.
+function glow(h, s) {
+  h -= floor(h);
+  const w = sm(0.0, 0.04, h) * (1 - sm(0.22, 0.29, h)), c = hsv(h, s, 1), q = hsv(0.58, 0.3, 1.2);
+  return [c[0] + (q[0] - c[0]) * w, c[1] + (q[1] - c[1]) * w, c[2] + (q[2] - c[2]) * w];
+}
+function fmix(h) {
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35);
+  h ^= h >>> 16;
+  return h >>> 0;
+}
+// Slow clouds over the ground: a lattice of nodes 16 LED apart, each swelling on its own beat of 20 to 150 s.
+const GX = 5, GY = 9, GS = 16;
+function clouds(T, seed, out) {
+  for (let i = 0; i < GX * GY; i++) {
+    const h = fmix(i * 7919 + seed);
+    out[i] = sin(TAU * ((1 / 150 + (1 / 20 - 1 / 150) * ((h & 255) / 255)) * T + ((h >>> 8) & 255) / 255));
+  }
+}
 function knee(v) {
   if (v <= 0) return 0;
   return v < 0.62 ? v : 0.62 + 0.38 * (1 - exp(-(v - 0.62) / 0.38));
@@ -87,7 +109,7 @@ export function setup(params) {
   }
   params.s = {
     k: [0, 2, 0, 0.06], warm: false,
-    t: 0, sacc: 0, sub: 0, head: 0, nrows: 0, nid: 0,
+    t: 0, rt: 0, gain: 1, cl: new Float32Array(GX * GY), hz: new Float32Array(W), mean: 0.4, sacc: 0, sub: 0, head: 0, nrows: 0, nid: 0,
     xs, xm: xs.map((v) => v * CELL), near,
     // control state
     r: 1, kap: 0, g: 0.51, ge: 0.51, rT: 1, kT: 0, gT: 0.51, flow: 7, Phi: random(), C: CNOM, vm: 1,
@@ -95,11 +117,11 @@ export function setup(params) {
     rho0: xs.map(() => random()), jp: xs.map(() => 420 + 730 * random()), jq: xs.map(() => 260 + 440 * random()), jh: xs.map(() => TAU * random()), jr: xs.map(() => 350 + 600 * random()), gi: new Float64Array(NS).fill(0.51), rp: xs.map(() => 700 + 900 * random()), rph: xs.map(() => TAU * random()),
     p: new Float64Array(NS), st: new Uint8Array(NS),
     // traffic
-    veh: [], sp: 3, back: 0,
+    veh: [], sp: 3, back: 0, inc: 90 + 100 * random(),
     // history, newest row at head
     P, D: new Float32Array(NH * W), VW: new Float32Array(NH * W), O: new Float32Array(NH * W),
     Dacc: new Float32Array(W), Vacc: new Float32Array(W), Oacc: new Float32Array(W), Os: new Float32Array(W),
-    BT: new Float32Array(204),
+    BT: new Float32Array(214),
     ry: new Float32Array(H * NS), r0: new Int16Array(H), r1: new Int16Array(H), rf: new Float32Array(H), ra: new Float32Array(H),
   };
 }
@@ -111,23 +133,23 @@ function control(S, d) {
   S.r += (S.rT - S.r) * kk;
   S.kap += (S.kT - S.kap) * kk;
   S.g += (S.gT - S.g) * kk;
-  const dr = ramp * (0.17 * sin(TAU * t / 1370 + S.ph[0]) + 0.13 * sin(TAU * t / 2110 + S.ph[1]) + 0.1 * sin(TAU * t / 897 + S.ph[2]));
-  const gd = (0.07 * sin(TAU * t / 640 + S.ph[0] + 2) + 0.045 * sin(TAU * t / 331 + S.ph[3]));
-  const C = CNOM * (1 + (0.15 * sin(TAU * t / 760 + S.ph[3]) + 0.09 * sin(TAU * t / 413 + S.ph[4])));
+  const dr = ramp * (0.24 * sin(TAU * t / 1370 + S.ph[0]) + 0.18 * sin(TAU * t / 2110 + S.ph[1]) + 0.14 * sin(TAU * t / 897 + S.ph[2]));
+  const gd = (0.07 * sin(TAU * t / 640 + S.ph[0] + 2) + 0.045 * sin(TAU * t / 331 + S.ph[3]) + 0.04 * sin(TAU * t / 113 + S.ph[6]));
+  const C = CNOM * (1 + (0.15 * sin(TAU * t / 760 + S.ph[3]) + 0.09 * sin(TAU * t / 413 + S.ph[4]) + 0.06 * sin(TAU * t / 151 + S.ph[5]) + 0.04 * sin(TAU * t / 97 + S.ph[1])));
   S.C = C;
-  S.vm = 1 + 0.06 * sin((TAU * t) / 530 + S.ph[6]) + 0.04 * sin((TAU * t) / 291 + S.ph[0]);
+  S.vm = 1 + 0.08 * sin((TAU * t) / 530 + S.ph[6]) + 0.05 * sin((TAU * t) / 291 + S.ph[0]);
   S.Phi += d / C;
   const r = S.r + dr, af = AMBER / C, g = cl(S.g + gd, 0.25, 0.75);
   S.ge = g;
   for (let i = 0; i < NS; i++) {
-    const dtau = ((S.xs[i] - S.xs[0]) * CELL) / VLIM;
+    const dtau = ((S.xs[i] - S.xs[0]) * CELL) / (VLIM * S.vm); // the plan follows the speed the road is running at
     const rho = S.rho0[i] + 0.5 * sin((TAU * t) / S.rp[i] + S.rph[i]);
     // each light also wanders on its own beats, a few seconds early or late
-    const jit = ramp * (5 * sin((TAU * t) / S.jp[i] + S.jh[i]) + 3 * sin((TAU * t) / S.jq[i] + S.jh[i] * 1.7));
+    const jit = ramp * (3 * sin((TAU * t) / S.jp[i] + S.jh[i]) + 2 * sin((TAU * t) / S.jq[i] + S.jh[i] * 1.7));
     const off = (1 - S.kap) * (r * dtau + LAG * r) + S.kap * rho * C + jit;
     const p = S.Phi - off / C;
     S.p[i] = p;
-    const f = p - floor(p), gi = cl(g + ramp * 0.05 * sin((TAU * t) / S.jr[i] + S.jh[i] * 2.3), 0.22, 0.78);
+    const f = p - floor(p), gi = cl(g + ramp * 0.03 * sin((TAU * t) / S.jr[i] + S.jh[i] * 2.3), 0.22, 0.78);
     S.gi[i] = gi;
     S.st[i] = f < gi - af ? 0 : f < gi ? 1 : 2;
   }
@@ -135,7 +157,7 @@ function control(S, d) {
 
 function newCar(S) {
   const c = {
-    x: XSPAWN, v: 0, id: S.nid++, ns: 0, dec: 0, rt: 0,
+    x: XSPAWN, v: 0, id: S.nid++, ns: 0, dec: 0, rt: 0, hold: 0,
     v0: VLIM * S.vm * cl(exp(0.045 * gauss()), 0.88, 1.12),
     T: 1.1 * cl(exp(0.12 * gauss()), 0.75, 1.35),
     a0: A0 * cl(exp(0.1 * gauss()), 0.75, 1.3),
@@ -155,7 +177,7 @@ function step(S, d) {
   control(S, d);
   const V = S.veh;
   // arrivals at the left edge: a Poisson stream, a few waiting at most, let in when the road has room
-  const mod = 1 + 0.35 * sin((TAU * S.t) / 610 + S.ph[5]) + 0.22 * sin((TAU * S.t) / 287 + S.ph[6]);
+  const mod = max(0.2, 1 + 0.3 * sin((TAU * S.t) / 610 + S.ph[5]) + 0.2 * sin((TAU * S.t) / 287 + S.ph[6]) + 0.3 * sin((TAU * S.t) / 131 + S.ph[1]) + 0.2 * sin((TAU * S.t) / 79 + S.ph[2]));
   S.sp -= d;
   while (S.sp <= 0) {
     S.sp += -log(1 - random()) / ((S.flow / 60) * mod);
@@ -170,6 +192,12 @@ function step(S, d) {
       V.push(c);
       S.back--;
     }
+  }
+  S.inc -= d;
+  if (S.inc <= 0) {
+    S.inc = 110 + 170 * random();
+    const c = V.length ? V[floor(random() * V.length)] : null;
+    if (c && c.x > 3 * CELL && c.x < 56 * CELL && c.v > 5) c.hold = 8 + 10 * random();
   }
   const n = V.length, accs = S.accs || (S.accs = new Float32Array(512));
   for (let i = 0; i < n; i++) {
@@ -199,7 +227,13 @@ function step(S, d) {
       if (c.dec === 1) z = max(z, inter(c, ds, c.v));
     }
     const r4 = c.v / c.v0, r2 = r4 * r4;
-    accs[i] = cl(c.a0 * (1 - r2 * r2 - z), -9, c.a0);
+    let ac = cl(c.a0 * (1 - r2 * r2 - z), -9, c.a0);
+    if (c.hold > 0) {
+      // a car that stops where it should not (a delivery, a breakdown) holds the lane for a while
+      ac = min(ac, c.v > 0.2 ? -BC : 0);
+      if (c.v <= 0.2) c.hold -= d;
+    }
+    accs[i] = ac;
   }
   for (let i = 0; i < n; i++) {
     const c = V[i], v1 = max(0, c.v + accs[i] * d);
@@ -265,6 +299,9 @@ export function update(dt, input, params) {
     S.r = S.rT; S.kap = S.kT; S.g = S.gT;
     for (let i = 0; i < 330 / DTS; i++) step(S, DTS);
   }
+  // A dense road lights most of the panel, so the exposure eases down until the mean sits near 0.42.
+  S.gain += (cl(0.42 / max(0.05, S.mean / S.gain), 0.5, 1.1) - S.gain) * (1 - exp(-d / 6));
+  S.rt += d;
   S.sacc += d * RPS * SUB;
   let n = 0;
   while (S.sacc >= 1 && n < 40) {
@@ -294,15 +331,15 @@ export function draw(display, params) {
   const lean = 0.05 * sin(TAU * k0);
   const GROUND = hsv(0.65 + lean, 0.9, 1);
   const FAST = tone(hb, 0.3, 1), MID = tone(hb + 0.09, 0.75, 1), SLOW = tone(hb + 0.2, 0.85, 1);
-  const BAND = tone(hb - 0.1, 0.8, 1), RAIL = tone(hb - 0.04, 0.75, 1), RED = tone(hb + 0.41, 0.8, 1);
-  const DENS = tone(hb + 0.07, 0.8, 1);
+  const BAND = glow(hb - 0.1, 0.8), RAIL = glow(hb - 0.04, 0.75), RED = tone(hb + 0.38, 0.8, 1);
+  const DENS = glow(hb + 0.07, 0.8);
   // the band: for each line of slope one column a row, labelled by its age at column 0, the product of
   // the green windows it meets at every stop line
-  const BT = S.BT, J0 = -2, JN = 196;
+  const BT = S.BT, J0 = -2, JN = 208, kv = KAP / S.vm;
   for (let j = J0; j <= JN; j++) {
     let b = 1;
     for (let i = 0; i < NS && b > 0.001; i++) {
-      const p = pAt(S, i, j - S.xs[i] * KAP), f = p - floor(p);
+      const p = pAt(S, i, j - S.xs[i] * kv), f = p - floor(p);
       b *= sm(0, e, f) * (1 - sm(S.gi[i] - e, S.gi[i], f));
     }
     BT[j - J0] = b;
@@ -322,20 +359,29 @@ export function draw(display, params) {
       S.ry[y * NS + i] = red;
     }
   }
-  const D = S.D, VW = S.VW, O = S.O;
+  clouds(S.rt, 977, S.cl);
+  const D = S.D, VW = S.VW, O = S.O, gain = S.gain, CL = S.cl;
+  let tot = 0;
   for (let y = 0; y < H; y++) {
     const o0 = S.r0[y] * W, o1 = S.r1[y] * W, f = S.rf[y], a = S.ra[y];
     for (let x = 0; x < W; x++) {
       const xc = x + 0.5;
-      let R = GROUND[0] * 0.07, G = GROUND[1] * 0.07, B = GROUND[2] * 0.07;
+      const gx = xc / GS, gy = (y + 0.5) / GS, ix = floor(gx), iy = floor(gy);
+      let fx = gx - ix, fy = gy - iy;
+      fx = fx * fx * (3 - 2 * fx);
+      fy = fy * fy * (3 - 2 * fy);
+      const q0 = iy * GX + ix;
+      const cv = 0.5 + 0.5 * ((CL[q0] * (1 - fx) + CL[q0 + 1] * fx) * (1 - fy) + (CL[q0 + GX] * (1 - fx) + CL[q0 + GX + 1] * fx) * fy);
+      const gv = 0.04 + 0.19 * cv * cv;
+      let R = GROUND[0] * gv, G = GROUND[1] * gv, B = GROUND[2] * gv;
       // the progression band
-      const jf = a + xc * KAP - J0, j0 = floor(jf), jj = jf - j0;
+      const jf = a + xc * kv - J0, j0 = floor(jf), jj = jf - j0;
       const bnd = BT[j0] * (1 - jj) + BT[j0 + 1] * jj;
       const bi = 0.12 * bnd;
       R += BAND[0] * bi; G += BAND[1] * bi; B += BAND[2] * bi;
       // occupancy glow
       const ov = O[o0 + x] * (1 - f) + O[o1 + x] * f;
-      const oi = 0.26 * ov;
+      const oi = 0.2 * ov;
       R += DENS[0] * oi; G += DENS[1] * oi; B += DENS[2] * oi;
       // rails and red bars
       const nl = S.near[x];
@@ -356,12 +402,15 @@ export function draw(display, params) {
         const br = 1 - exp(-1.4 * dv);
         let c0, c1, t;
         if (u < 0.55) { c0 = SLOW; c1 = MID; t = u / 0.55; } else { c0 = MID; c1 = FAST; t = cl((u - 0.55) / 0.45, 0, 1); }
-        const vb = br * (0.4 + 0.36 * cl(u, 0, 1));
+        const vb = br * (0.3 + 0.42 * cl(u, 0, 1));
         R += (c0[0] + (c1[0] - c0[0]) * t) * vb;
         G += (c0[1] + (c1[1] - c0[1]) * t) * vb;
         B += (c0[2] + (c1[2] - c0[2]) * t) * vb;
       }
+      R *= gain; G *= gain; B *= gain;
+      tot += max(R, G, B);
       display.setPixel(x, y, round(knee(R) * 255), round(knee(G) * 255), round(knee(B) * 255));
     }
   }
+  S.mean = tot / (W * H);
 }
