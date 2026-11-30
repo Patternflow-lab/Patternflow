@@ -27,27 +27,34 @@ function hsv(h, s, v, out) {
 
 const SIG0 = 0.1;        // the lens's own softness in sensor pixels, always on
 const EDGE = 0.1;        // edge width of the star in sensor pixels
-const CG = 0.42;         // chroma gain
+const CG = 0.36;         // chroma gain
 const WN = 800, WR = 0.1;   // the swirl's radius table: 80 px in steps of 0.1
 const WA = [0.045, 0.032, 0.024], WK = [0.16, 0.27, 0.41], WF = [0.31, -0.23, 0.41], WP = [0.8, 2.9, 4.6];
 // the light: sixteen soft pools that drift across the sensor in straight lines and come back in at the far side, each as
 // [vx, vy] px/s, start [x, y], radius, weight. Ten shift the hue of the light and six change its level. The headings follow the
-// golden angle, the speeds run 0.4 to 0.8 px/s, the radii 8 to 12 px.
+// golden angle, the speeds run 0.6 to 1.2 px/s, the radii 8 to 12 px.
 const LX = 56, LY = 88, NP = 16, NHUE = 10;
 const fr1 = (v) => v - floor(v);
 const LP = [];
 for (let q = 0; q < NP; q++) {
-  const a = 2.399963 * q + 0.7, sp = 0.4 + 0.4 * fr1(q * 0.618034 + 0.3);
+  const a = 2.399963 * q + 0.7, sp = 0.6 + 0.6 * fr1(q * 0.618034 + 0.3);
   const w = (q < NHUE ? 0.2 : 0.14) + (q < NHUE ? 0.14 : 0.1) * fr1(q * 0.414214 + 0.2);
   LP.push([sp * cos(a), sp * sin(a), LX * fr1(q * 0.754878 + 0.1), LY * fr1(q * 0.569840 + 0.4), 8 + 4 * fr1(q * 0.324718 + 0.6), (q & 1 ? -1 : 1) * w]);
 }
-const AP = 0.5;          // weight of the outer sub-samples of a pixel: the aperture is 0.75 px wide
+// five patches of haze, as the pools: veiling glare that pulls the star toward its mean where it lies. Speeds 0.45 to 0.9 px/s.
+const NZ = 4;
+const LZ = [];
+for (let q = 0; q < NZ; q++) {
+  const a = 2.399963 * q + 2.1, sp = 0.45 + 0.45 * fr1(q * 0.618034 + 0.7);
+  LZ.push([sp * cos(a), sp * sin(a), LX * fr1(q * 0.754878 + 0.55), LY * fr1(q * 0.569840 + 0.15), 10 + 4 * fr1(q * 0.324718 + 0.2), 0.55 + 0.25 * fr1(q * 0.414214)]);
+}
+const AP = 0.25;         // weight of the outer sub-samples of a pixel: the aperture is 0.75 px wide
 
 export function setup(params) {
   params.s = {
     t: 0, T: 0, tp: 0, hh: 0, ang: 0, ready: false,
     g: new Float32Array(GW * GH), row: new Float32Array(GH), tmp: new Float32Array(GH + 64), cs: new Float64Array(GH + 64),
-    wob: new Float32Array(WN), lc: new Float32Array(PW * PH), ex: new Float32Array(PW), ey: new Float32Array(PH), gh: new Float32Array(PW * PH), gv: new Float32Array(PW * PH), s: new Float32Array(PW * PH), m: new Float32Array(PW * PH),
+    wob: new Float32Array(WN), lc: new Float32Array(PW * PH), ex: new Float32Array(PW), ey: new Float32Array(PH), gh: new Float32Array(PW * PH), gv: new Float32Array(PW * PH), gz: new Float32Array(PW * PH), s: new Float32Array(PW * PH), m: new Float32Array(PW * PH),
     out: new Uint8Array(PW * PH * 3),
     lt: [0, 0, 0], gr: [0, 0, 0], h0: 0, sat: 0.2, wt: [AP, 1, 1, AP],
     im: new Int16Array(PW), ip: new Int16Array(PW), jm: new Int16Array(PH), jp: new Int16Array(PH),
@@ -98,9 +105,11 @@ function blur(S, sig) {
   }
 }
 
-function star(S, N, ang, cx, cy, m00, m01, m11, T, sw) {
+function star(S, N, ang, cx, cy, m00, m01, m11, T, sw, thr) {
+  // the angle is warped by two harmonics whose phases turn at rates of their own: spokes crowd up on one side and thin out on the other
+  const b1 = 0.05, b2 = 0.03, ps1 = 0.061 * T + 0.4, ps2 = -0.083 * T + 2.2;
   const N0 = floor(N), fr = N - N0;
-  const mix = sm(0.25, 0.75, fr);
+  const mix = sm(0.3, 0.7, fr);
   const w0 = 1 - mix, w1 = mix;
   const k0 = N0 / TP, k1 = (N0 + 1) / TP;
   const gk0 = PI / (N0 * EDGE), gk1 = PI / ((N0 + 1) * EDGE);
@@ -117,7 +126,7 @@ function star(S, N, ang, cx, cy, m00, m01, m11, T, sw) {
     for (let gx = 0; gx < GW; gx++) {
       const dx = (gx + 0.5) / SS - cx;
       const x = m00 * dx + m01 * dy, y = m01 * dx + m11 * dy;
-      const th = atan2(y, x) - ang;
+      const t0 = atan2(y, x), th = t0 - ang + b1 * sin(t0 + ps1) + b2 * sin(2 * t0 + ps2);
       const r = sqrt(x * x + y * y) + 1e-3;
       const wb = wob[min(WN - 1, (r / WR + 0.5) | 0)];
       let v = 0;
@@ -125,7 +134,7 @@ function star(S, N, ang, cx, cy, m00, m01, m11, T, sw) {
         const u = k0 * th + wb, q = u - floor(u);
         let t = q * 2 - 1;
         if (t < 0) t = -t;
-        let e = 0.5 + (t - 0.5) * min(64, r * gk0);
+        let e = 0.5 + (t - thr) * min(64, r * gk0);
         e = e < 0 ? 0 : e > 1 ? 1 : e;
         v += w0 * e;
       }
@@ -133,7 +142,7 @@ function star(S, N, ang, cx, cy, m00, m01, m11, T, sw) {
         const u = k1 * th + wb, q = u - floor(u);
         let t = q * 2 - 1;
         if (t < 0) t = -t;
-        let e = 0.5 + (t - 0.5) * min(64, r * gk1);
+        let e = 0.5 + (t - thr) * min(64, r * gk1);
         e = e < 0 ? 0 : e > 1 ? 1 : e;
         v += w1 * e;
       }
@@ -143,12 +152,13 @@ function star(S, N, ang, cx, cy, m00, m01, m11, T, sw) {
 }
 
 function pools(S, th) {
-  // per pixel: the hue shift and the level of the light, from the pools
-  const { ex, ey, gh, gv } = S;
+  // per pixel: the hue shift and the level of the light, and the haze, from the pools
+  const { ex, ey, gh, gv, gz } = S;
   gh.fill(0);
   gv.fill(0);
-  for (let q = 0; q < LP.length; q++) {
-    const L = LP[q];
+  gz.fill(0);
+  for (let q = 0; q < NP + NZ; q++) {
+    const L = q < NP ? LP[q] : LZ[q - NP];
     const bx = L[2] + L[0] * th, by = L[3] + L[1] * th;
     const is = -0.5 / (L[4] * L[4]);
     for (let i = 0; i < PW; i++) {
@@ -161,7 +171,7 @@ function pools(S, th) {
       d -= LY * Math.round(d / LY);
       ey[j] = Math.exp(d * d * is);
     }
-    const tgt = q < NHUE ? gh : gv, w = L[5];
+    const tgt = q >= NP ? gz : q < NHUE ? gh : gv, w = L[5];
     for (let j = 0; j < PH; j++) for (let i = 0; i < PW; i++) tgt[j * PW + i] += w * ex[i] * ey[j];
   }
 }
@@ -179,7 +189,8 @@ function sensor(S, hueK) {
         const o = (j * SS + b) * GW + i * SS;
         for (let c = 0; c < SS; c++) a += g[o + c] * wt[b] * wt[c];
       }
-      s[j * PW + i] = a * inv;
+      const p = j * PW + i, hz = 0.5 * (1 - Math.exp(-S.gz[p]));
+      s[p] = 0.55 + (a * inv - 0.55) * (1 - hz);
     }
   }
   // Bayer RGGB: the pixel keeps one channel of the scene
@@ -240,7 +251,7 @@ export function update(dt, input, params) {
   const S = params.s, k = input.knobValues || [0, 2, 0, 0.06];
   dt = cl(dt || 0, 0, 0.1);
   const spin = cl(k[3], 0, 0.3);
-  const clock = 0.45 + 5 * spin;
+  const clock = 0.5 + 2.5 * spin;
   S.t += dt;
   S.T += dt * clock;
   S.tp += dt * (0.6 + 0.4 * clock);
@@ -254,7 +265,7 @@ export function update(dt, input, params) {
   const br = 0.1 * sin(0.089 * T + ph[6]) + 0.04 * sin(0.157 * T + ph[7]);
   const aq = 1 + br, phi = 1.2 * sin(0.047 * T + 0.9), cp = cos(phi), sp = sin(phi);
   const m00 = aq * cp * cp + sp * sp / aq, m11 = aq * sp * sp + cp * cp / aq, m01 = (aq - 1 / aq) * sp * cp;
-  const N = 18 * cl(k[1], 1, 4) + 0.8 * sin(0.0757 * S.tp + ph[6]) + 0.5 * sin(0.0319 * S.tp + ph[7]);
+  const N = 18 * cl(k[1], 1, 4);
   const kb = cl(k[2], 0, 1);
   const sig = SIG0 + 0.8 * Math.pow(kb, 1.6);
   // scene colours: a tinted ivory light, an ink-blue ground
@@ -264,7 +275,9 @@ export function update(dt, input, params) {
   S.sat = 0.3 + 0.05 * sin(0.0131 * th + 1.1);
   pools(S, S.tp);
   hsv(0.62, 0.8, 0.2, S.gr);
-  star(S, N, S.ang, cx, cy, m00, m01, m11, T, cl(N / 36, 0.6, 2));
+  // the wedges' share of the circle breathes: 0.5 plus 0.1 and 0.05 on two slow sines
+  const thr = 0.5 - 0.1 * sin(0.103 * S.tp + ph[6]) - 0.05 * sin(0.047 * S.tp + ph[7]);
+  star(S, N, S.ang, cx, cy, m00, m01, m11, T, cl(N / 36, 0.6, 2), thr);
   blur(S, sig * SS);
   sensor(S, k[0]);
   S.ready = true;
