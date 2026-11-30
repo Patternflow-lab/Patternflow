@@ -5,11 +5,22 @@
 // Author:  patternflow-lab
 // Date:    2026-11-30
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: placeholder
+// Lineage: the Bayer colour filter array, one colour per sensor pixel in a red, green, green, blue square (Bryce Bayer, Kodak, patent 1976, year from memory), filled in again by bilinear demosaicing, the plainest interpolation and the one that leaves zipper edges and false colour wherever detail is finer than the sampling; the Siemens star, the test chart that photographers shoot to see exactly that (the name is Siemens and Halske's, its age I do not know); and the optical low-pass filter that sits in front of a sensor to blur away the detail the sampling cannot hold. Simplified: the star is computed on a 4 x 4 sub-grid per pixel and not photographed, there is no gamma, noise or white balance, the demosaic runs on display values, and the lens squeeze, the swirl, the light pools and the haze are mine, added so that the picture does not come back.
 // Round:   298
 // ===============================
 // @matrix 64x128
 // @knobs Hue=0..1, Spokes=1..4, Blur=0..1, Spin=0..0.3
+//
+// Knob 1: Hue. An offset: one turn over the knob turns the chroma of the picture round the grey axis (luma stays, B-Y and R-Y rotate by 360 x K1 degrees), and the light's own tint with it, so greys stay grey. At 0 the fringes run from mint green and lilac to magenta, at 0.25 from teal to rose, at 0.5 from lilac to olive and orange, at 0.75 from pink to green. The ink-blue ground turns with the rest.
+// Knob 2: Spokes. The number of ivory wedges, N = 18 x K2: 18 at 1, 36 at the opening 2 and 72 at 4. The spokes get finer than 2 sensor pixels at N / pi pixels from the centre (5.7, 11.5 and 22.9 pixels, which is 11, 23 and 46 LEDs) and the red and blue planes alias at twice that radius. The flat grey hub inside, where the spokes are too fine to leave anything, is 3 percent of the panel at 1, 8 at the opening and 32 at 4 (share of the panel whose 5 x 5 pixel neighbourhood has a luma spread under 8, averaged over 120 s). LEDs with a chroma above 40 are 3.2, 6.3 and 7.3 percent of the panel. Between two whole numbers the two stars are blended by a smoothstep of the fraction from 0.3 to 0.7, so a knob left near a whole number shows one clean star, and half way the spokes fade out on one side where the two cancel and come back on the other.
+// Knob 3: Blur. The optical low-pass filter in front of the sensor, a Gaussian of 0.1 + 0.8 x K3^1.6 sensor pixels: 0.1 at 0 (the lens's own softness and nothing more), 0.25 at 0.35, 0.55 at 0.7 and 0.9 at 1, that is 0.2 to 1.8 LEDs. LEDs with a chroma above 40 fall from 6.3 percent of the panel at 0 to 3.2 at 0.35, 0.3 at 0.7 and none at 1, where the star is a soft grey fan with the light's tint left in it. Mean brightness does not move (100 of 255 at every stop).
+// Knob 4: Spin. The pace of the turning and of the drift. The star turns by 0.006 + 0.28 x K4 rad/s, wavering by 35 percent: 0.006 at 0, 0.023 at the opening 0.06 and 0.09 at 0.3, so a spoke of the 36 passes a point every 33 s, 7.7 s and 1.9 s. The clock of the centre path, the squeeze, the swirl and the warp runs at 0.5 + 2.5 x K4, and the centre moves 0.92 px/s at 0, 1.20 at the opening and 2.23 at 0.3 (measured). Zero is not a stop: the centre still wanders at 0.92 px/s and the star still turns by one spoke in 33 s.
+//
+// What is drawn. The panel is the sensor: 32 x 64 sensor pixels, each a block of 2 x 2 LEDs, so every false-colour pixel is a clear block of four LEDs. The scene is a star of N ivory wedges on an ink-blue ground (10, 22, 51), worked out exactly: for each of the 4 x 4 sub-samples of a pixel the angle to the star's centre decides the wedge, with an edge 0.1 pixel wide. The sub-grid is blurred by three box passes (K3 and the lens's 0.1 pixel), then each pixel averages its 16 sub-samples with the outer ring at a quarter weight, an aperture 0.625 pixel wide. That is smaller than a pixel on purpose: an aperture of 0.75 pixel already left a flat grey hub about 40 LEDs across at the opening, and this one leaves 8 percent of the panel flat. Each pixel then keeps one colour of the scene (red at an even column and row, blue at an odd column and row, green on the other two) and the other two come from the bilinear rule: green at a red or blue site from its four neighbours, red or blue at a green site from its two, red at a blue site from the four diagonals, with mirrored neighbours at the edge so the filter colours keep their parity. The chroma is then scaled by 0.36, which is where the pastel comes from after the panel's own 1.62 saturation boost, and turned by K1. The fringes are not drawn: spokes finer than 2 pixels (r under N / pi) alias in luma and spokes finer than 4 pixels (r under 2 N / pi) alias in the red and blue planes, which at the opening reaches most of the panel and gives coloured rings, a plaid of single red, green and blue pixels along the first ring and fine crawling stripes outside.
+//
+// How it moves. The centre of the star follows three sines on each axis, 7, 4.5 and 3 pixels across and 12, 8 and 4 pixels down, with periods of 29, 47 and 83 s across and 37, 61 and 101 s down at clock 1, so the hub travels over the whole panel and past its edges. A lens squeeze scales the star by 1 + a along an axis and 1 / (1 + a) across it, a swinging between -0.14 and 0.14 on two sines and the axis swinging by 1.2 rad: this is the scale breathing, since a plain zoom of a star about its centre changes nothing. The angle is warped by two harmonics of 0.05 and 0.03 rad, which crowd the spokes up on one side by 5 and 6 percent, a swirl moves the spokes sideways as a function of radius (three sines 15 to 39 pixels long), by up to 0.1 of a spoke period at the opening and 0.2 at 72 spokes, and the wedges' share of the circle breathes between 35 and 65 percent. None of these bends the spokes into anything but a star. The light is sixteen soft pools, 8 to 12 pixels across, that drift in straight lines at 0.6 to 1.2 px/s (at clock 1) over a torus of 56 x 88 pixels: ten each shift its hue by up to 0.34 of a turn and six dim or brighten it, between 0.55 and 1 of full. Four patches of haze, 10 to 14 pixels across, pull the star toward its mean by up to 50 percent where they lie. Under the pools the base hue of the light runs on at 0.004 turn a second, a turn in about 4 minutes, from cream at the start, at a saturation of 0.3.
+//
+// Why it does not come back. A star with N spokes looks the same after 1 / N of a turn, so the turning cannot carry the difference. The centre path, the squeeze axis, the warp phases, the swirl, the wedge share and the twenty pools and patches all run on clocks that share no period, and the base hue only moves one way, so the same hub never meets the same light, haze, squeeze and fringes twice. Recur over 240 s is 0.42 to 0.49 at the five knob places the measuring script uses.
 
 const W = 64, H = 128, PW = 32, PH = 64, SS = 4, GW = PW * SS, GH = PH * SS;
 const { floor, sqrt, sin, cos, atan2, min, max, PI } = Math;
@@ -41,22 +52,22 @@ for (let q = 0; q < NP; q++) {
   const w = (q < NHUE ? 0.2 : 0.14) + (q < NHUE ? 0.14 : 0.1) * fr1(q * 0.414214 + 0.2);
   LP.push([sp * cos(a), sp * sin(a), LX * fr1(q * 0.754878 + 0.1), LY * fr1(q * 0.569840 + 0.4), 8 + 4 * fr1(q * 0.324718 + 0.6), (q & 1 ? -1 : 1) * w]);
 }
-// five patches of haze, as the pools: veiling glare that pulls the star toward its mean where it lies. Speeds 0.45 to 0.9 px/s.
+// four patches of haze, as the pools: veiling glare that pulls the star toward its mean where it lies. Speeds 0.45 to 0.9 px/s.
 const NZ = 4;
 const LZ = [];
 for (let q = 0; q < NZ; q++) {
   const a = 2.399963 * q + 2.1, sp = 0.45 + 0.45 * fr1(q * 0.618034 + 0.7);
   LZ.push([sp * cos(a), sp * sin(a), LX * fr1(q * 0.754878 + 0.55), LY * fr1(q * 0.569840 + 0.15), 10 + 4 * fr1(q * 0.324718 + 0.2), 0.55 + 0.25 * fr1(q * 0.414214)]);
 }
-const AP = 0.25;         // weight of the outer sub-samples of a pixel: the aperture is 0.75 px wide
+const AP = 0.25;         // weight of the outer sub-samples of a pixel: the aperture is 0.625 px wide
 
 export function setup(params) {
   params.s = {
     t: 0, T: 0, tp: 0, hh: 0, ang: 0, ready: false,
     g: new Float32Array(GW * GH), row: new Float32Array(GH), tmp: new Float32Array(GH + 64), cs: new Float64Array(GH + 64),
-    wob: new Float32Array(WN), lc: new Float32Array(PW * PH), ex: new Float32Array(PW), ey: new Float32Array(PH), gh: new Float32Array(PW * PH), gv: new Float32Array(PW * PH), gz: new Float32Array(PW * PH), s: new Float32Array(PW * PH), m: new Float32Array(PW * PH),
+    wob: new Float32Array(WN), ex: new Float32Array(PW), ey: new Float32Array(PH), gh: new Float32Array(PW * PH), gv: new Float32Array(PW * PH), gz: new Float32Array(PW * PH), s: new Float32Array(PW * PH), m: new Float32Array(PW * PH),
     out: new Uint8Array(PW * PH * 3),
-    lt: [0, 0, 0], gr: [0, 0, 0], h0: 0, sat: 0.2, wt: [AP, 1, 1, AP],
+    gr: [0, 0, 0], h0: 0, sat: 0.2, wt: [AP, 1, 1, AP],
     im: new Int16Array(PW), ip: new Int16Array(PW), jm: new Int16Array(PH), jp: new Int16Array(PH),
     ph: [0.3, 1.9, 4.1, 5.2, 2.2, 0.7, 3.3, 5.9],
   };
