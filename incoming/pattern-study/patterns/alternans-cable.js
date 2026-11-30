@@ -23,7 +23,7 @@ const ROW = 30;          // ms of muscle time per kymograph row
 // Mitchell-Schaeffer cell: dv/dt = h v^2 (1 - v) / TIN - v / TOUT + coupling,
 // dh/dt = (1 - h) / TOPEN while v is under VG, - h / TCLOSE above it.
 const TIN = 0.3, TOUT = 6, VG = 0.13, TOPEN = 100, TCLOSE = 300;
-const { floor, exp, sin, PI, random } = Math;
+const { floor, exp, sin, min, PI, random } = Math;
 const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sm = (a, b, v) => {
   const t = cl((v - a) / (b - a), 0, 1);
@@ -213,7 +213,7 @@ export function draw(display, params) {
       // On the plateau h runs from where the beat started (high after a long
       // rest) down to 0.2, where the cell lets go: rose, crimson, amber.
       const q = cl((0.92 - Hh) / 0.72, 0, 1);
-      hsv(hb + 0.9 + 0.2 * q, 0.86 - 0.5 * E, 0.74 + 0.26 * E + 0.1 * (1 - q), c1);
+      hsv(hb + 0.9 + 0.2 * q, 0.86 - 0.5 * E, min(1, 0.58 + 0.08 * (1 - q) + 0.44 * E), c1);
       hsv(hb + 0.63 - 0.03 * sm(0.2, 0.9, Hh), 0.85, 0.07 + 0.11 * sm(0.2, 0.9, Hh), c2);
       display.setPixel(
         x, y,
