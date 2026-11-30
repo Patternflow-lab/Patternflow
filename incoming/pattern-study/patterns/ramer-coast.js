@@ -57,11 +57,11 @@ function gn(seed, x) {
 
 export function setup(params) {
   const seeds = [];
-  for (let o = 0; o < OCT; o++) seeds.push([fmix(0x1234 + o * 977) | 0, fmix(0x7777 + o * 1319) | 0]);
+  for (let o = 0; o <= OCT; o++) seeds.push([fmix(0x1234 + o * 977) | 0, fmix(0x7777 + o * 1319) | 0]);
   params.s = {
     k: [0, 2, 0, 0.06],
     top: floor(random() * 20000) + 5000, // world row at the top of the panel
-    t: 0, ph1: random() * 6.2832, ph2: random() * 6.2832,
+    t: 0, ph1: random() * 6.2832, ph2: random() * 6.2832, ph3: random() * 6.2832, ph4: random() * 6.2832, ph5: random() * 6.2832,
     seeds,
     vx: new Float32Array(NV), vy: new Float32Array(NV), imp: new Float32Array(NV), w: new Float32Array(NV),
     px: new Float32Array(NV), py: new Float32Array(NV), ax: new Float32Array(NV), ay: new Float32Array(NV),
@@ -92,20 +92,21 @@ function buildCoast(S, rough) {
   const kb0 = floor((S.top - 3 * BL) / BL), i0 = kb0 * BLK;
   const hurst = 1.0 - 0.85 * ((rough + 1) / 2);
   const g = 2 ** -hurst;
+  // The two longest octaves (120 and 60 LEDs) are held level, the rest fall away by g each.
+  const am = [0.75, 1, g, g * g, g * g * g];
   let sg = 0;
-  for (let o = 0; o < OCT; o++) sg += g ** (2 * o);
+  for (let o = 0; o < OCT; o++) sg += am[o] * am[o];
   const A = 46 / sg ** 0.3, B = 0.5 * A;
   const { vx, vy, seeds } = S;
   for (let j = 0; j < NV; j++) {
     const t = (i0 + j) * DU;
-    let sx = 0, sy = 0, amp = 1;
+    let sx = 0, sy = 0;
     for (let o = 0; o < OCT; o++) {
       const tt = t / (LAM0 / (1 << o)) + o * 17.31;
-      sx += amp * gn(seeds[o][0], tt);
-      sy += amp * gn(seeds[o][1], tt);
-      amp *= g;
+      sx += am[o] * gn(seeds[o][0], tt);
+      sy += am[o] * gn(seeds[o][1], tt);
     }
-    vx[j] = 32 + 24 * tanh((A * sx) / 24);
+    vx[j] = 32 + 24 * tanh((A * sx + 20 * gn(seeds[OCT][0], t / 330)) / 24);
     vy[j] = t + B * sy - S.top;
   }
 }
@@ -333,21 +334,25 @@ export function draw(display, params) {
 
   // Palette. Every hue is an offset from the Hue knob.
   const P = S.pal, c = S.c;
-  const seaH = 0.5 + hue, landH = 0.108 + hue;
-  hsv(seaH, 0.78, 0.5, (P.shelf = P.shelf || [0, 0, 0]));
-  hsv(seaH + 0.015, 0.9, 0.19, (P.deep = P.deep || [0, 0, 0]));
-  hsv(landH, 0.42, 0.66, (P.sand = P.sand || [0, 0, 0]));
-  hsv(landH + 0.06, 0.45, 0.42, (P.olive = P.olive || [0, 0, 0]));
-  hsv(landH - 0.01, 0.2, 0.46, (P.grey = P.grey || [0, 0, 0]));
-  hsv(0.018 + hue, 0.66, 1, (P.coral = P.coral || [0, 0, 0]));
-  hsv(0.125 + hue, 0.9, 1, (P.amber = P.amber || [0, 0, 0]));
+  // The light drifts on beats of 71.3, 97.1 and 113.7 s: the shelf of pale water breathes in width,
+  // the sea leans a little in hue and the land trades olive for grey, so no far-apart frames match.
+  const tideA = sin((6.2832 * t) / 71.3 + S.ph3), tideB = sin((6.2832 * t) / 97.1 + S.ph4), tideC = sin((6.2832 * t) / 113.7 + S.ph5);
+  const shelfW = 13 * (1 + 0.45 * tideA), landLean = 0.35 * tideC;
+  const seaH = 0.5 + hue + 0.025 * tideB, landH = 0.108 + hue;
+  hsv(seaH, 0.78, 0.44, (P.shelf = P.shelf || [0, 0, 0]));
+  hsv(seaH + 0.02, 0.85, 0.23, (P.deep = P.deep || [0, 0, 0]));
+  hsv(landH - 0.005, 0.32, 0.7, (P.sand = P.sand || [0, 0, 0]));
+  hsv(landH + 0.04, 0.34, 0.46, (P.olive = P.olive || [0, 0, 0]));
+  hsv(landH + 0.09, 0.3, 0.44, (P.grey = P.grey || [0, 0, 0]));
+  hsv(0.018 + hue, 0.66, 0.92, (P.coral = P.coral || [0, 0, 0]));
+  hsv(0.115 + hue, 0.82, 0.92, (P.amber = P.amber || [0, 0, 0]));
   hsv(0.12 + hue, 0.16, 1, (P.chord = P.chord || [0, 0, 0]));
   hsv(0.11 + hue, 0.25, 1, (P.shore = P.shore || [0, 0, 0]));
 
   const { nz, covR, covS, dist, lineA, haloA } = S;
   const wy = S.top;
   field(S, nz[0], 0x51a3, 15, 26, t * 0.9, wy + t * 0.6);
-  field(S, nz[1], 0x2b7d, 9, 11, 0, wy);
+  field(S, nz[1], 0x2b7d, 17, 21, 0, wy);
   field(S, nz[2], 0x6e21, 5, 6, 0, wy);
 
   // Chords: the simplified polygon as bright straight lines, 2.2 LEDs wide with a soft halo.
@@ -383,8 +388,8 @@ export function draw(display, params) {
       const n0 = nz[0][p], n1 = nz[1][p], n2 = nz[2][p];
       let r = 0, g = 0, b = 0;
       if (cR < 0.999) {
-        const u = 1 - exp(-d / 12);
-        const f = (0.86 + 0.3 * n0) * (0.96 + 0.08 * n2);
+        const u = 1 - exp(-d / shelfW);
+        const f = (0.86 + 0.3 * n0) * (0.96 + 0.08 * n2) * (1 + 0.26 * tideB);
         sea[0] = (P.shelf[0] + (P.deep[0] - P.shelf[0]) * u) * f;
         sea[1] = (P.shelf[1] + (P.deep[1] - P.shelf[1]) * u) * f;
         sea[2] = (P.shelf[2] + (P.deep[2] - P.shelf[2]) * u) * f;
@@ -393,8 +398,8 @@ export function draw(display, params) {
         b = sea[2] * (1 - cR);
       }
       if (cR > 0.001) {
-        const u = 1 - exp(-d / 15), m = sm(0.25, 0.75, n1);
-        const f = (0.84 + 0.3 * n1) * (0.97 + 0.06 * n2);
+        const u = 1 - exp(-d / 15), m = sm(0.25 + landLean, 0.75 + landLean, n1);
+        const f = (0.9 + 0.16 * n1) * (0.97 + 0.06 * n2) * (1 + 0.2 * tideC);
         const fr0 = P.olive[0] + (P.grey[0] - P.olive[0]) * m, fr1 = P.olive[1] + (P.grey[1] - P.olive[1]) * m, fr2 = P.olive[2] + (P.grey[2] - P.olive[2]) * m;
         r += (P.sand[0] + (fr0 - P.sand[0]) * u) * f * cR;
         g += (P.sand[1] + (fr1 - P.sand[1]) * u) * f * cR;
@@ -414,7 +419,7 @@ export function draw(display, params) {
         b += (P.coral[2] * 0.92 - b) * a;
       }
       if (gain > 0.01) {
-        const a = 0.74 * (gain > 1 ? 1 : gain);
+        const a = 0.95 * (gain > 1 ? 1 : gain);
         r += (P.amber[0] * 0.9 - r) * a;
         g += (P.amber[1] * 0.9 - g) * a;
         b += (P.amber[2] * 0.9 - b) * a;
@@ -444,7 +449,7 @@ export function draw(display, params) {
   for (let i = 0; i < n; i++) if (w[ord[i]] > 0.2 && ay[i] > -4 && ay[i] < H + 4) idx.push(i);
   idx.sort((a, b) => imp[ord[b]] - imp[ord[a]]);
   const placed = [];
-  const lnLo = log(1.2), lnSpan = log(36) - lnLo;
+  const lnLo = log(2), lnSpan = log(26) - lnLo;
   for (const i of idx) {
     const j = ord[i], cx = ax[i], cy = ay[i];
     let ok = true;
@@ -457,7 +462,7 @@ export function draw(display, params) {
     }
     if (!ok) continue;
     placed.push([cx, cy]);
-    const tt = cl((log(max(imp[j], 1.2)) - lnLo) / lnSpan, 0, 1);
+    const tt = cl((log(max(imp[j], 2)) - lnLo) / lnSpan, 0, 1);
     hsv(0.58 + hue + tt * 0.5, 0.7 - 0.12 * tt, 1, c);
     const wj = sm(0.2, 1, w[j]);
     const rad = (1.5 + 0.9 * tt) * (0.5 + 0.5 * wj);
