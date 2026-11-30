@@ -5,32 +5,33 @@
 // Author:  patternflow-lab
 // Date:    2026-11-30
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: the Pythagorean comma, twelve pure fifths of 3:2 overshooting seven octaves by 23.46 cents (the Pythagorean tuners; the cent measure of Alexander Ellis, 1885, from memory), the wolf fifth of quarter-comma meantone (Pietro Aron, 1523, years from memory), the well temperaments that put the comma on a few fifths so that each key has a colour of its own (Andreas Werckmeister, 1691, and Johann Kirnberger, 1770s, years from memory), equal temperament as the comma shared out evenly, the roughness of a chord as the sum of the beating of close partials (Reinier Plomp and Willem Levelt, 1965, and the curve fit of William Sethares, 1993 and 1998, constants from memory), pattern round 294
+// Lineage: the Pythagorean comma, twelve pure fifths of 3:2 overshooting seven octaves by 23.46 cents (the cent measure of Alexander Ellis, 1885, from memory), the wolf fifth of quarter-comma meantone (Pietro Aron, 1523, years from memory), the well temperaments that put the comma on a few fifths so that each key has a colour of its own (Andreas Werckmeister, 1691, and Johann Kirnberger, 1770s, years from memory), the roughness of a chord as the sum of the beating of close partials (Reinier Plomp and Willem Levelt, 1965, and the curve fit of William Sethares, 1993 and 1998, constants from memory), pattern round 294
 // Round:   294
 // ===============================
 // @matrix 64x128
 // @knobs Hue=0..1, Speed=0.4..3, Purity=-1..1, Timbre=-1..1
 //
-// Knob 1: Hue. An offset round the colour wheel for every colour, one turn over the range, so 0 is never red. At 0 a sweet key is deep blue-teal and a rough one gold to amber to coral to a pinkish white, flat fifths are blue and wide ones pink; at 0.25 the sweet keys are purple, the rough ones green to lime and the wide fifths yellow, at 0.5 sweet is rust and rough is blue to cyan, at 0.75 sweet is green and rough is violet to magenta.
-// Knob 2: Speed. How fast the music modulates and the tuning follows, the knob over 2. The key centre jumps every 5.9 s on average at 2 (measured over 600 s), 4.0 s at 3 and 30 s at 0.4, by 2.0 keys on average and up to 6, and the tuning closes 63 percent of the way to its goal in 2.4 s at 2, 1.6 s at 3 and 12 s at 0.4, and the widest fifth stays 7.3 keys round the circle from the key centre, give or take one.
-// Knob 3: Purity. How hard the tuner insists that the keys in use be pure, from -1 to 1. At -1 every key weighs the same, the comma is shared out, all fifths are 700 cents within a noise of 2 cents (5.5 at most) and the wheel is one calm colour round a regular star. At 0, where the Lab opens, a key far from the music weighs 1 part in 115 of one on it, the widest fifth is 8 cents wide on average (13.5 at most) and about 4 in 5 of the keys within 1.5 of the centre have a third under 392 cents; at 1 the weight is 1 in 13000, the widest fifth is 13 cents wide (22 at most), 84 percent are that sweet and the thirds on the far side stand 33 cents sharp of pure.
-// Knob 4: Timbre. How many harmonics each note carries, 4.5 plus 3.5 times the knob: 1 at -1, 4.7 at the opening 0.06, 8 at 1. With 1 or 2 harmonics no two partials of the chord meet close enough to beat, the hottest key reads 0.10 to 0.15 on the roughness scale and the outer ring stays blue-teal; at 4.7 it reads 0.7 and goes amber; at 8 it reads 1.27 and 45 percent of the key-time is coral or white. The scale is the roughness above a just triad over 0.05.
+// Knob 1: Hue. An offset round the colour wheel for every colour, one turn over the range, so 0 is never red. At 0 a sweet key is deep blue-teal and a rough one gold to amber to coral to pinkish white, flat fifths are blue and wide ones pink; at 0.25 sweet is purple and rough is green to lime, at 0.5 sweet is rust and rough is blue to cyan, at 0.75 sweet is green and rough is violet to magenta.
+// Knob 2: Speed. How fast the music modulates and the tuning follows, the knob over 2. The main key centre jumps every 5.9 s on average at 2 (measured over 900 s), 3.9 s at 3 and 29 s at 0.4, by 2.1 keys on average and up to 6, and the tuning closes 63 percent of the way to its goal in 2.4 s at 2, 1.6 s at 3 and 12 s at 0.4. The widest fifth stays about 7.3 keys round the circle from the main key centre.
+// Knob 3: Purity. How hard the tuner insists that the keys in use be pure, from -1 to 1. At -1 every key weighs the same, the comma is shared out, all fifths are 700 cents within a noise of 2 cents (5 at most), the thirds are 400 and the wheel is one calm colour round a regular star. At 0, where the Lab opens, the widest fifth is 8.2 cents wide on average (20 at most), 2 in 3 of the keys within 1.5 of the main key centre have a third under 392 cents, the thirds on the far side are 417 and the hottest key reads 0.81 on the roughness scale; at 1 the widest fifth is 10.6 cents wide (24 at most), 3 in 4 are that sweet, the far thirds are 418 and the hottest key reads 0.87, with 10 percent of the key-time at 0.85 or more where at 0 it is 6 percent.
+// Knob 4: Timbre. How many harmonics each note carries, 4.5 plus 3.5 times the knob: 1 at -1, 4.7 at the opening 0.06, 8 at 1. With 1 or 2 harmonics no two partials of the chord meet close enough to beat, the hottest key reads 0.11 to 0.16 on the roughness scale and the outer ring stays blue-teal; at 4.7 it reads 0.81 and goes amber; at 8 it reads 1.52, with 61 percent of the key-time coral or white. The scale is the roughness above a just triad over 0.042.
 //
-// What the picture is. Twelve wedges of 30 degrees, key 0 at the top and the fifths going clockwise, so a key and its dominant sit side by side. Three rings of panes, a dark lead between the panes and dark gaps between the rings. The outer ring is the roughness of the major triad on each key, the middle ring how far the fifth that starts on that key is from 700 cents (blue flat, lilac at 700, pink wide), the inner ring the size of that key's major third against the pure 386.31 cents (pale gold-white pure, to orange and red sharp, icy blue narrow). In the middle, the twelve fifths stacked into a star: note k stands at the angle of its pitch in the octave, 700 k plus 2.5 times the running sum of the errors, mod 1200 cents, and the chords join k to k+1, each in the colour of its fifth. The errors sum to 0 so the star always closes. Outside the wheel the panes cast their hue, a soft arc of light marks the key centre and faint ripples run outward as octaves.
-// The model. d_i is the size of fifth i less 700 cents, i = 0 to 11 going round, with the sum of the d_i fixed at 0. A major third on key i is four fifths less two octaves, 400 + d_i + d_i+1 + d_i+2 + d_i+3 cents, pure at 386.31. A key centre c wanders round the circle: a jump of 1 key about half the time, 2 a quarter, 3 one in seven, a leap of 4 to 6 the rest, mostly in the direction it was going, a wait of 2 to 11 s between jumps, a glide to each new key with a time constant of 1.3 s and a slow jitter of its own. A key at distance x from c weighs w = exp(-12 g (1 - exp(-x^2 / 23.1))), g = (Purity + 1) / 2. The tuner takes the tuning that minimises the sum over keys of w (3 (d - 1.955)^2 + 2 (third - 386.31)^2) plus 0.002 d^2 on every fifth, which is a 13 by 13 linear system solved by elimination every frame; a fifth that would leave -34 to +24 cents is held at the limit and the rest solved again. The tuning relaxes to that goal with a time constant of 2.4 s, and a noise of 1.3 cents on every fifth, with its mean removed, rides on top. The roughness of the triad on key i is the sum over the three pairs of its notes, and over every partial m of one and n of the other, of (m n)^-0.6 (exp(-3.5 s df) - exp(-5.75 s df)), s = 0.24 / (0.021 fmin + 19), df the gap in Hz, the root held at 261.63 Hz on every key so that the register does not colour the ring, less the same sum for a just triad, over 0.05. The middle and inner rings are scaled 14 cents and 20 cents to a step of the colour ramp, and the star's angles are 2.5 times the cents so that 20 cents of drift shows as 15 degrees.
+// What the picture is. Twelve wedges of 30 degrees, key 0 at the top and the fifths going clockwise. Three rings of panes, with dark leads and dark gaps. The outer ring is the roughness of the major triad on each key, the middle ring how far the fifth that starts on that key is from 700 cents (blue flat, lilac at 700, pink wide), the inner ring the size of that key's major third against the pure 386.31 cents (pale gold-white pure, orange to red sharp). In the middle, the twelve fifths stacked into a star: note k stands at the angle of its pitch in the octave, 700 k plus 2.5 times the running sum of the errors, mod 1200 cents, and the chords join k to k+1, each in the colour of its fifth. The errors sum to 0 so the star always closes. Outside the wheel each sector casts its hue, strength and reach, drifting on clocks of its own, with soft arcs for the key centres and faint ripples for the octaves.
+// The model. d_i is the size of fifth i less 700 cents, i = 0 to 11 going round, with the sum of the d_i fixed at 0. A major third on key i is four fifths less two octaves, 400 + d_i + d_i+1 + d_i+2 + d_i+3 cents, pure at 386.31. The music has three voices, each with a key centre that wanders round the circle: a jump of 1 key 46 percent of the time, 2 keys 28, 3 keys 14, a leap of 4 to 6 the rest, mostly in the direction it was going, a wait of 2 to 14 s between jumps (1.4 and 2.1 times longer for the second and third voice) and a glide to each new key with a time constant of 1.3 s. The voices count 1, about 0.45 and about 0.28, the last two wandering by a factor of 1.6 either way. How much a key is used is U = 1 - the product over voices of (1 - a exp(-x^2 / 23.1)) for its distance x from each centre, and its weight is w = exp(-14 g (1 - U)) with g = ((Purity + 1) / 2)^0.7, so a key far from every voice weighs 1 in 900 at Purity 0 and 1 in 63000 at 1; the 14 and the reach 3.4 wander by 28 and 14 percent. The tuner minimises the sum over keys of w (3 (d - 1.955)^2 + 2 (third - 386.31)^2) plus 0.002 d^2 on every fifth, a 13 by 13 linear system solved every frame; a fifth that would leave -34 to +24 cents is held at the limit and the rest solved again. The tuning relaxes to that goal with a time constant of 2.4 s, and a noise of 1.3 cents on every fifth, mean removed, rides on top. The roughness of the triad on key i is the sum over the three pairs of its notes, and over every partial m of one and n of the other, of (m n)^-0.6 (exp(-3.5 s df) - exp(-5.75 s df)), s = 0.24 / (0.021 fmin + 19), df the gap in Hz, the root at 261.63 Hz times a slow wander of the register (up to a third of an octave), the same on every key, less the same sum for a just triad, over 0.042. The star's angles are 2.5 times the cents, so 20 cents of drift shows as 15 degrees.
 
 const W = 64, H = 128, P = W * H, NK = 12;
 const CX = 32, CY = 64;
-// Ring edges. Outer: roughness of the triad. Middle: size of the fifth. Inner: size of the third.
+// Ring edges: outer, roughness of the triad; middle, size of the fifth; inner, size of the third.
 const RO0 = 26.2, RO1 = 31, RM0 = 21.2, RM1 = 24.4, RI0 = 16.4, RI1 = 19.4, RSTAR = 13.2;
 const RING = [[RO0, RO1], [RM0, RM1], [RI0, RI1]];
 const STAR_GAIN = 2.5;
 const PURE_FIFTH = 1.955, PURE_THIRD = -13.686;
-const WF = 3, WT = 2, LAM = 0.002, CMAX = 12, SIG = 3.4, BSIG = 2.2;
+const WF = 3, WT = 2, LAM = 0.002, CMAX = 14, SIG = 3.4, BSIG = 2.2;
 const LO = -34, HI = 24;
-const NORM = 0.05, AMPEXP = 0.6;
-const F0 = 261.63;
+const NORM = 0.042, AMPEXP = 0.6;
+const F0 = 261.63;                       // the root, in Hz, before the register drifts
 const TAU_D = 2.4;
+const NV = 3, WAITK = [1, 1.4, 2.1], AMPK = [1, 0.45, 0.28];
 const { floor, sqrt, sin, cos, exp, abs, min, max, pow, random, PI, log, atan2, ceil } = Math;
 const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sm = (a, b, v) => {
@@ -54,7 +55,7 @@ function gauss() {
 // ------------------------------------------------------------------ tables
 const RHO = new Float32Array(P), PHI = new Float32Array(P), WEDGE = new Uint8Array(P);
 const COV = new Float32Array(3 * P), GLOW = new Float32Array(3 * P), SHADE = new Float32Array(3 * P);
-const HI0 = new Uint8Array(P), HI1 = new Uint8Array(P), HF = new Float32Array(P), HRAD = new Float32Array(P);
+const UU = new Float32Array(P), HRAD = new Float32Array(P), OUT = new Float32Array(P);
 const starPix = [];
 const STAR_R = RI0 - 1.0;
 for (let y = 0; y < H; y++) {
@@ -81,12 +82,10 @@ for (let y = 0; y < H; y++) {
       SHADE[r * P + p] = (1 - 0.24 * a2 * a2) * (0.86 + 0.14 * rp);
     }
     // for the light cast outside the wheel: the two panes whose centres lie either side
-    const un = ((u % NK) + NK) % NK, i0 = floor(un);
-    HI0[p] = i0 % NK;
-    HI1[p] = (i0 + 1) % NK;
-    HF[p] = sm(0, 1, un - i0);
+    UU[p] = u;
     const out = rho - RO1;
-    HRAD[p] = sm(-0.3, 1.5, out) * (0.62 + 0.38 * exp(-max(out, 0) / 10));
+    OUT[p] = max(out, 0);
+    HRAD[p] = sm(-0.3, 1.5, out);
     if (rho < STAR_R) starPix.push(p);
   }
 }
@@ -107,8 +106,8 @@ const RAMP_THIRD = [
   [-1, 70, 150, 232], [-0.4, 126, 214, 226], [0, 236, 244, 196], [0.4, 198, 222, 96], [0.9, 244, 178, 60],
   [1.4, 246, 106, 50], [2.4, 232, 56, 66],
 ];
-// the light cast outside the wheel stays cool so a dim amber does not go brown: cyan, periwinkle, pink
-const RAMP_HALO = [[0, 20, 190, 210], [0.35, 40, 170, 190], [0.6, 100, 140, 255], [0.85, 230, 110, 230], [1, 255, 150, 190]];
+// the light cast outside the wheel stays cool so a dim amber does not go brown: cyan, periwinkle, violet
+const RAMP_HALO = [[0, 20, 190, 210], [0.35, 40, 170, 190], [0.6, 100, 140, 255], [0.85, 205, 105, 245], [1, 245, 150, 225]];
 function ramp(R, v, o) {
   const n = R.length;
   if (v <= R[0][0]) {
@@ -140,10 +139,10 @@ function rotc(o, ca, sa) {
 const AMP = new Float64Array(10);
 for (let n = 1; n < 10; n++) AMP[n] = pow(n, -AMPEXP);
 const fr = new Float64Array(3);
-function tri(third, fifth, nf) {
-  fr[0] = F0;
-  fr[1] = F0 * pow(2, third / 1200);
-  fr[2] = F0 * pow(2, fifth / 1200);
+function tri(third, fifth, nf, f0) {
+  fr[0] = f0;
+  fr[1] = f0 * pow(2, third / 1200);
+  fr[2] = f0 * pow(2, fifth / 1200);
   const N = ceil(nf - 1e-9);
   let R = 0;
   for (let a = 0; a < 3; a++) {
@@ -240,50 +239,80 @@ function tune(w, out) {
 export function setup(params) {
   const S = {
     hue: 0, speed: 2, g: 0.5, glow: 0.8, nf: 4.7,
-    clock: 0, tm: 0,
-    c: random() * NK, cT: 0, cv: 0, wait: 2 + 4 * random(), dir: random() < 0.5 ? -1 : 1,
+    clock: 0,
+    // three voices of the music, each with a key centre c, the place it is going to, its own jitter and wait
+    c: [], cT: [], cv: [0, 0, 0], wait: [], dir: [], amp: [1, 0.45, 0.28], ao: [0, 0, 0],
     d: new Float64Array(NK), tgt: new Float64Array(NK), ou: new Float64Array(NK), dd: new Float64Array(NK),
     w: new Float64Array(NK), bump: new Float64Array(NK), shim: new Float64Array(NK), ph: [],
     col: [new Float64Array(3 * NK), new Float64Array(3 * NK), new Float64Array(3 * NK)],
-    halo: new Float64Array(3 * NK),
-    rough: new Float64Array(NK), warm: false,
+    halo: new Float64Array(3 * NK), beam: new Float64Array(NK),
+    rough: new Float64Array(NK), warm: false, reg: 0, og: 0, os: 0, reach: new Float64Array(NK), pc: [], tc: [], pa: [], pb: [], ta: [], tb: [],
   };
-  S.cT = S.c;
+  for (let i = 0; i < NK; i++) {
+    S.pa.push(random() * 2 * PI);
+    S.pb.push(random() * 2 * PI);
+    S.pc.push(random() * 2 * PI);
+    S.tc.push(11 + 26 * random());
+    S.ta.push(7 + 20 * random());
+    S.tb.push(15 + 35 * random());
+  }
+  for (let v = 0; v < NV; v++) {
+    S.c.push(random() * NK);
+    S.cT.push(S.c[v]);
+    S.wait.push(2 + 4 * random());
+    S.dir.push(random() < 0.5 ? -1 : 1);
+  }
   for (let i = 0; i < 6 * NK; i++) S.ph.push(random() * 2 * PI);
   params.s = S;
 }
 
+// how much each key is used: the voices' bumps put together
 function weights(S) {
-  const gc = S.g * CMAX;
+  // how hard the music insists, and how wide a key centre reaches, both wander a little
+  const gc = S.g * CMAX * exp(0.28 * cl(S.og, -2, 2)), sg = SIG * exp(0.14 * cl(S.os, -2, 2));
   for (let i = 0; i < NK; i++) {
-    let x = (((i - S.c) % NK) + NK) % NK;
-    if (x > NK / 2) x = NK - x;
-    S.bump[i] = exp(-x * x / (2 * BSIG * BSIG));
-    S.w[i] = exp(-gc * (1 - exp(-x * x / (2 * SIG * SIG))));
+    let pw = 1, pb = 1;
+    for (let v = 0; v < NV; v++) {
+      let x = (((i - S.c[v]) % NK) + NK) % NK;
+      if (x > NK / 2) x = NK - x;
+      const a = S.amp[v];
+      pw *= 1 - a * exp(-x * x / (2 * sg * sg));
+      pb *= 1 - a * exp(-x * x / (2 * BSIG * BSIG));
+    }
+    S.bump[i] = 1 - pb;
+    S.w[i] = exp(-gc * pw);
   }
 }
 
 function step(S, dt) {
   const mt = dt * S.speed / 2;
   S.clock += dt;
-  S.tm += mt;
-  // the key centre
-  S.wait -= mt;
-  if (S.wait <= 0) {
-    const r = random();
-    let m = r < 0.46 ? 1 : r < 0.74 ? 2 : r < 0.88 ? 3 : 4 + floor(random() * 3);
-    if (random() < (m > 3 ? 0.5 : 0.24)) S.dir = -S.dir;
-    S.cT += S.dir * m;
-    S.wait = 2 + 8 * random() * (0.4 + random()) * 1.1;
+  // the key centres
+  for (let v = 0; v < NV; v++) {
+    S.wait[v] -= mt;
+    if (S.wait[v] <= 0) {
+      const r = random();
+      const m = r < 0.46 ? 1 : r < 0.74 ? 2 : r < 0.88 ? 3 : 4 + floor(random() * 3);
+      if (random() < (m > 3 ? 0.5 : 0.24)) S.dir[v] = -S.dir[v];
+      S.cT[v] += S.dir[v] * m;
+      S.wait[v] = (2 + 8 * random() * (0.4 + random()) * 1.1) * WAITK[v];
+    }
+    S.cv[v] += -S.cv[v] * mt / 7 + 0.14 * sqrt(2 * mt / 7) * gauss();
+    S.cT[v] += S.cv[v] * mt;
+    S.c[v] += (S.cT[v] - S.c[v]) * (1 - exp(-mt / 1.3));
+    if (S.cT[v] > 3 * NK || S.cT[v] < -3 * NK) {
+      const sh = S.cT[v] > 0 ? 2 * NK : -2 * NK;
+      S.cT[v] -= sh;
+      S.c[v] -= sh;
+    }
+    if (v > 0) {
+      S.ao[v] += -S.ao[v] * mt / 10 + sqrt(2 * mt / 10) * gauss();
+      S.amp[v] = min(0.9, AMPK[v] * exp(0.45 * S.ao[v]));
+    }
   }
-  S.cv += -S.cv * mt / 7 + 0.14 * sqrt(2 * mt / 7) * gauss();
-  S.cT += S.cv * mt;
-  S.c += (S.cT - S.c) * (1 - exp(-mt / 1.3));
-  if (S.cT > 3 * NK || S.cT < -3 * NK) {
-    const s = S.cT > 0 ? NK : -NK;
-    S.cT -= s * 2;
-    S.c -= s * 2;
-  }
+  S.reg += -S.reg * mt / 14 + sqrt(2 * mt / 14) * gauss();
+  S.og += -S.og * mt / 12 + sqrt(2 * mt / 12) * gauss();
+  S.os += -S.os * mt / 15 + sqrt(2 * mt / 15) * gauss();
   weights(S);
   tune(S.w, S.tgt);
   const k = 1 - exp(-mt / TAU_D);
@@ -302,15 +331,16 @@ function step(S, dt) {
 function paint(S) {
   const dd = S.dd, t = S.clock;
   const tmp = [0, 0, 0];
-  const base = tri(386.31, 701.955, S.nf);
+  const f0 = F0 * pow(2, 0.3 * cl(S.reg, -1.6, 1.6));
+  const base = tri(386.31, 701.955, S.nf, f0);
   const ca = cos(2 * PI * S.hue), sa = sin(2 * PI * S.hue);
   const rot = (o) => rotc(o, ca, sa);
   for (let i = 0; i < NK; i++) {
     const s4 = dd[i] + dd[(i + 1) % NK] + dd[(i + 2) % NK] + dd[(i + 3) % NK];
     const third = 400 + s4;
-    const rough = max(0, tri(third, 700 + dd[i], S.nf) - base) / NORM;
+    const rough = max(0, tri(third, 700 + dd[i], S.nf, f0) - base) / NORM;
     S.rough[i] = rough;
-    const sh = 1 + 0.08 * sin(0.7 * t + S.ph[i]) * sin(0.31 * t + S.ph[NK + i]);
+    const sh = 1 + 0.15 * sin(0.7 * t + S.ph[i]) * sin(0.31 * t + S.ph[NK + i]);
     S.shim[i] = sh;
     ramp(RAMP_ROUGH, rough, tmp);
     rot(tmp);
@@ -319,8 +349,13 @@ function paint(S) {
     o[3 * i] = tmp[0] * bm * sh;
     o[3 * i + 1] = tmp[1] * bm * sh;
     o[3 * i + 2] = tmp[2] * bm * sh;
+    // each sector's light drifts a little in hue and strength on clocks of its own
+    const xs = 0.5 * sin(2 * PI * t / S.ta[i] + S.pa[i]) + 0.5 * sin(2 * PI * t / S.tb[i] + S.pb[i]);
+    S.beam[i] = 0.7 + 0.3 * xs;
+    S.reach[i] = 10 * exp(0.55 * sin(2 * PI * t / S.tc[i] + S.pc[i]));
     ramp(RAMP_HALO, rough, tmp);
-    rot(tmp);
+    const hr = 2 * PI * (S.hue + 0.12 * xs);
+    rotc(tmp, cos(hr), sin(hr));
     const mx = max(tmp[0], tmp[1], tmp[2], 1);
     S.halo[3 * i] = tmp[0] / mx;
     S.halo[3 * i + 1] = tmp[1] / mx;
@@ -345,7 +380,7 @@ export function update(dt, input, params) {
   const S = params.s, k = input.knobValues || [0, 2, 0, 0.06];
   S.hue = k[0];
   S.speed = cl(k[1], 0.4, 3);
-  S.g = (cl(k[2], -1, 1) + 1) / 2;
+  S.g = pow((cl(k[2], -1, 1) + 1) / 2, 0.7);
   S.glow = 0.4 + 0.6 * S.g;
   S.nf = 4.5 + 3.5 * cl(k[3], -1, 1);
   if (!S.warm) {
@@ -416,28 +451,40 @@ export function draw(display, params) {
     star[3 * p + 2] = b + bossB * bo;
   }
   // light cast outside the wheel
-  const cA = (-90 + 30 * S.c) % 360;
+  const cA = [], aA = [];
+  for (let v = 0; v < NV; v++) {
+    cA.push((-90 + 30 * S.c[v]) % 360);
+    aA.push(v === 0 ? 0.55 : 0.4 * S.amp[v]);
+  }
   const rip = t * 0.17;
-  const col0 = S.col[0], col1 = S.col[1], col2 = S.col[2], halo = S.halo, bump = S.bump, shim = S.shim;
-  const PANE = 0.82 / 255;
+  // the light cast outside slips a little round the wheel, on two clocks
+  const shift = 0.4 * sin(2 * PI * t / 53 + S.ph[0]) + 0.3 * sin(2 * PI * t / 31 + S.ph[1]);
+  const col0 = S.col[0], col1 = S.col[1], col2 = S.col[2], halo = S.halo, bump = S.bump, shim = S.shim, beam = S.beam, reachA = S.reach;
+  const PANE = 0.78 / 255;
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const p = y * W + x, rho = RHO[p], wi = WEDGE[p];
       let r = 0, g = 0, b = 0;
       if (rho > RO1 - 2) {
-        const i0 = HI0[p], i1 = HI1[p], f = HF[p];
-        const hr = HRAD[p];
-        if (hr > 0.002) {
-          const bi = bump[i0] * (1 - f) + bump[i1] * f, si = shim[i0] * (1 - f) + shim[i1] * f;
+        const un = (((UU[p] + shift) % NK) + NK) % NK, i0 = floor(un), i1 = (i0 + 1) % NK, f = sm(0, 1, un - i0);
+        const hm = HRAD[p];
+        if (hm > 0.002) {
+          const bi = bump[i0] * (1 - f) + bump[i1] * f, si = (shim[i0] * (1 - f) + shim[i1] * f) * (beam[i0] * (1 - f) + beam[i1] * f);
           const ripple = 0.87 + 0.13 * cos(2 * PI * (rho / 9.5 - rip));
-          let v = (0.31 + 0.38 * S.glow * bi) * hr * ripple * si;
-          let dA = PHI[p] - cA;
-          dA -= 360 * floor((dA + 180) / 360);
+          const reach = reachA[i0] * (1 - f) + reachA[i1] * f;
+          let v = (0.4 + 0.34 * S.glow * bi) * hm * (0.74 + 0.26 * exp(-OUT[p] / reach)) * ripple * si;
           const dr = rho - 33.8;
-          const arc = exp(-(dA * dA) / 760 - dr * dr / 5);
-          v += 0.55 * arc;
+          let arc = 0;
+          if (dr * dr < 18) {
+            for (let q = 0; q < NV; q++) {
+              let dA = PHI[p] - cA[q];
+              dA -= 360 * floor((dA + 180) / 360);
+              arc += aA[q] * exp(-(dA * dA) / 760 - dr * dr / 5);
+            }
+          }
+          v += arc;
           const hr0 = halo[3 * i0] * (1 - f) + halo[3 * i1] * f, hg0 = halo[3 * i0 + 1] * (1 - f) + halo[3 * i1 + 1] * f, hb0 = halo[3 * i0 + 2] * (1 - f) + halo[3 * i1 + 2] * f;
-          const wh = 0.5 * arc / (v + 0.001);
+          const wh = 0.5 * min(arc, 0.55) / (v + 0.001);
           r = v * (hr0 + (1 - hr0) * wh);
           g = v * (hg0 + (1 - hg0) * wh);
           b = v * (hb0 + (1 - hb0) * wh);
