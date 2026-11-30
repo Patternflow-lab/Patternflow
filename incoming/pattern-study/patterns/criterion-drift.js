@@ -29,7 +29,8 @@ const sm = (a, b, v) => {
 // panel centre x = 32 at u = 0. The criterion c is on the same scale (Macmillan and
 // Creelman's c), so: hit rate = Phi(d'/2 - c), false-alarm rate = Phi(-d'/2 - c),
 // and the ROC arc is hit = Phi(d' + z(false alarm)).
-const HAZE = 0.07, SHIM = 0.25; // strength of the ground's drifting clouds, of the curtain shimmer
+const HAZE = 0.13, SHIM = 0.35; // strength of the ground's drifting clouds, of the curtain shimmer
+const OUTH = [0.115, 0.09, 0.012, 0.585]; // the hues of the four outcomes at Hue 0
 const SC = 8, CX = 32, YB = 76, PK = 46;
 // ROC plane: a 46 LED square, false-alarm rate across, hit rate up.
 const RX = 9, RY = 81, RS = 46;
@@ -102,7 +103,7 @@ function land(S, dot) {
   else if (o === 1) S.nM += 1;
   else if (o === 2) S.nF += 1;
   else S.nC += 1;
-  S.pulse[o] = min(0.55, S.pulse[o] + 0.22);
+  S.pulse[o] = min(0.45, S.pulse[o] + 0.16);
   // The landing also lights its own column of the curtain it came from (a 1.7 LED wide kernel that sums to 1).
   const a = S.acc, base = dot.cls * W, kx = dot.x;
   for (let x = max(0, floor(kx - 6)); x <= min(W - 1, floor(kx + 6)); x++) {
@@ -117,7 +118,7 @@ function sim(S, d, kn) {
   const rate = 0.5 * exp((log(24) * cl(kn[1], 0, 2.7)) / 2.7);
   const v = cl(kn[2], -1, 1);
   const dBase = v >= 0 ? 1.8 * exp(log(3.5 / 1.8) * v) : 1.8 * exp(log(0.3 / 1.8) * -v);
-  const A = 0.03 + 2.3 * sqrt(cl(kn[3], 0, 1));
+  const A = 0.03 + 1.9 * sqrt(cl(kn[3], 0, 1));
   // d' wanders slowly round the knob's value.
   S.w += (-S.w * d) / 42 + sqrt((2 * d) / 42) * gauss();
   S.w2 += (-S.w2 * d) / 55 + sqrt((2 * d) / 55) * gauss();
@@ -172,7 +173,7 @@ function sim(S, d, kn) {
   S.ey += (hit - S.ey) * ea;
   const tot = S.nH + S.nM + S.nF + S.nC + 1e-6, ga = 1 - exp(-d / 0.3);
   const sh = [S.nH / tot, S.nM / tot, S.nF / tot, S.nC / tot];
-  for (let i = 0; i < 4; i++) S.g[i] += (0.14 + 0.86 * cl(sh[i] / 0.4, 0, 1) - S.g[i]) * ga;
+  for (let i = 0; i < 4; i++) S.g[i] += (0.3 + 0.7 * cl(sh[i] / 0.4, 0, 1) - S.g[i]) * ga;
   S.tr += d;
   while (S.tr >= TSTEP) {
     S.tr -= TSTEP;
@@ -190,7 +191,7 @@ export function update(dt, input, params) {
   if (!S.warm) {
     // Run 45 s of trials before the first frame so the tallies and the comet already mean something.
     S.warm = true;
-    const A = 0.03 + 2.3 * sqrt(cl(kn[3], 0, 1));
+    const A = 0.03 + 1.9 * sqrt(cl(kn[3], 0, 1));
     S.ou = gauss() * 0.7;
     S.w = gauss() * 0.6;
     S.tgt = (random() < 0.5 ? -1 : 1) * 0.6 * min(1, A);
@@ -207,11 +208,17 @@ export function draw(display, params) {
   // Palette, rotated by Hue. Each row is a colour at full strength.
   const T = S.t;
   const pal = (h, s, v) => hsv(h + k0, s, v);
-  const GROUND = pal(0.645, 0.9, 1), BLUE = pal(0.585, 0.8, 1), GOLD = pal(0.115, 0.88, 1);
+  // The ground stays in the blue family at every Hue (a dark yellow ground reads as brown on the LEDs): it only leans between indigo and teal.
+  const lean = 0.09 * sin(6.2832 * k0), GROUND = hsv(0.645 + lean, 0.9, 1), BLUE = pal(0.585, 0.8, 1), GOLD = pal(0.115, 0.88, 1);
   const AMBER = pal(0.09, 0.92, 1), CORAL = pal(0.012, 0.72, 1), ARC = pal(0.58, 0.16, 1);
-  const CREAM = pal(0.12, 0.1, 1), WHITE = pal(0.6, 0.06, 1), PLANE = pal(0.6, 0.55, 1);
+  const CREAM = pal(0.12, 0.1, 1), WHITE = pal(0.6, 0.06, 1), PLANE = hsv(0.6 + lean, 0.7, 1);
   const outCol = [GOLD, AMBER, CORAL, BLUE];
   const gl = [S.g[0] + S.pulse[0], S.g[1] + S.pulse[1], S.g[2] + S.pulse[2], S.g[3] + S.pulse[3]];
+  // Dim orange, yellow and olive read as brown on the LEDs, so a body whose hue has turned into that band is lit half as strong again.
+  const gb = gl.map((g, o) => {
+    const hh = (OUTH[o] + k0) % 1;
+    return g * (1 + 0.55 * sm(0.03, 0.09, hh) * (1 - sm(0.22, 0.32, hh)));
+  });
   const dp = S.dp, c = S.c, xc = CX + c * SC;
 
   // Ground: navy with slow clouds of light drifting over it, the noise floor the evidence sits on.
@@ -247,7 +254,7 @@ export function draw(display, params) {
       const nj = (j ? S.nH + S.nM : S.nC + S.nF) + 1e-3, fl = 0.006 * nj;
       const ex = (nj * exp(-0.5 * (u - mu) * (u - mu)) * 0.3989) / SC;
       cc[o + 2] = 0.4 + 0.6 * min(2.2, (S.acc[j * W + x] + fl) / (ex + fl));
-      const L = j ? 1 : 3, R = j ? 0 : 2, gL = gl[L], gR = gl[R], mL = 0.4 + 0.6 * min(1, gL), mR = 0.4 + 0.6 * min(1, gR);
+      const L = j ? 1 : 3, R = j ? 0 : 2, gL = gb[L], gR = gb[R];
       for (let ch = 0; ch < 3; ch++) {
         cc[o + 3 + ch] = (1 - wR) * outCol[L][ch] * gL + wR * outCol[R][ch] * gR; // body near the rim
         cc[o + 6 + ch] = (1 - wR) * DEEP[L][ch] * gL + wR * DEEP[R][ch] * gR; // body far from it
