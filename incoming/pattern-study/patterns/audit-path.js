@@ -12,7 +12,7 @@
 // @knobs Hue=0..1, Speed=0.2..3, Updates=0..1, Tampering=0..0.8
 //
 // Knob 1: Hue. Moves the window of colours the glass is cut from round the wheel. At 0 it holds azure, indigo and violet with teal sparks, at 0.25 violet, magenta and crimson, at 0.5 amber, lime and red, at 0.75 green and teal. The window also wanders about 0.2 of the wheel either way on beats of 41, 68 and 114 s, so the colours you set are where the quilt starts, not where it stays.
-// Knob 2: Speed. The clock of the tree. At 2 a changed leaf climbs one level every 0.1 s, so the root is recoloured 0.5 s after the leaf and each flash is gone 0.45 s later; at 0.2 a climb takes 5 s and each ancestor jumps in its own time, at 3 it takes a third of a second. The glass's own slow breathing and drifting colour slow to only three quarters of their pace at 0.2, so a quilt held at rest still never stands quite still.
+// Knob 2: Speed. The clock of the tree. At 2 a changed leaf climbs one level every 0.1 s, so the root is recoloured 0.5 s after the leaf and each flash is gone 0.35 s later; at 0.2 a climb takes 5 s and each ancestor jumps in its own time, at 3 it takes a third of a second. The glass's own slow breathing and drifting colour slow to only three quarters of their pace at 0.2, so a quilt held at rest still never stands quite still.
 // Knob 3: Updates. How often a leaf's data changes, from 0.8 leaves a second at 0 to 10 a second at 1 (at Speed 2, in proportion to Speed otherwise). At 0.45, 2.5 a second, a streak is still climbing when the next leaf changes, and the root is recoloured every 0.4 s; past 0.7 it never rests. At 1 about five climbs are in the air at once and the upper blocks flicker through new colours faster than the eye can name them.
 // Knob 4: Tampering. The share of audit paths that start from a leaf altered behind the tree's back, 0 to 0.8. At 0 every proof ends with the root flashing white in agreement. From about 0.1 up a ghost path of unrelated colours climbs inside the real blocks and the root flashes red at the end, one proof in five at 0.2 and four in five at 0.8.
 
@@ -139,7 +139,7 @@ export function update(dt, input, params) {
     }
   }
   S.jobs = S.jobs.filter((j) => j.l >= 0);
-  const fd = d * 2.2 * max(0.45, ts);
+  const fd = d * 2.8 * max(0.45, ts);
   for (const f of S.flash) for (let i = 0; i < f.length; i++) f[i] = max(0, f[i] - fd);
   // The verifier: one proof at a time, a gap between them.
   const V = S.V;
@@ -200,11 +200,11 @@ export function draw(display, params) {
       const hh = h - floor(h);
       // Amber and lime read brown and olive when dim, so lift them.
       const warm = sm(0.03, 0.08, hh) * (1 - sm(0.2, 0.3, hh));
-      let v = (0.58 + 0.075 * (LV - 1 - l) + 0.1 * vv + 0.13 * warm) * (1 + 0.1 * br);
+      let v = (0.34 + 0.045 * (LV - 1 - l) + 0.065 * vv + 0.07 * warm) * (1 + 0.1 * br);
       const s = 0.66 + 0.28 * sv - 0.12 * warm;
       hsv(h, s, cl(v, 0, 1), c);
       const f = S.flash[l][i], k = 3 * i;
-      const fw = f * f * 0.7;
+      const fw = f * f * 0.35;
       S.rgb[l][k] = c[0] + (1 - c[0]) * fw;
       S.rgb[l][k + 1] = c[1] + (1 - c[1]) * fw;
       S.rgb[l][k + 2] = c[2] + (1 - c[2]) * fw;
@@ -255,7 +255,7 @@ export function draw(display, params) {
       for (let y = top; y < y1; y++)
         for (let x = lft; x < x1; x++) {
           if (y !== top && y !== y1 - 1 && x !== lft && x !== x1 - 1) continue;
-          const p = (y * W + x) * 3, a = 0.8 * pulse;
+          const p = (y * W + x) * 3, a = 0.65 * pulse;
           buf[p] += (1 - buf[p]) * a;
           buf[p + 1] += (1 - buf[p + 1]) * a;
           buf[p + 2] += (1 - buf[p + 2]) * a;
@@ -272,7 +272,7 @@ export function draw(display, params) {
       const u = ((dg >>> 7) & 1023) / 1023 - 0.5, sv = ((dg >>> 17) & 255) / 255;
       const h = base + 0.3 * u, hh = h - floor(h);
       const warm = sm(0.03, 0.08, hh) * (1 - sm(0.2, 0.3, hh));
-      hsv(h, 0.62 + 0.3 * sv - 0.12 * warm, cl(0.7 + 0.2 * (j / LV) + 0.12 * warm, 0, 1), c);
+      hsv(h, 0.62 + 0.3 * sv - 0.12 * warm, cl(0.44 + 0.05 * j + 0.06 * warm, 0, 1), c);
       const bad = V.bad[j];
       const cr = c[0], cg = c[1], cb = c[2];
       for (let y = top; y < bot; y++)
@@ -296,7 +296,7 @@ export function draw(display, params) {
   }
   // The verdict on the root slab: white when the digests agree, red when they do not.
   if (S.root > 0) {
-    const a = 0.65 * sm(0, 1, S.root), [x0, x1, y0, y1] = blockRect(0, 0);
+    const a = 0.4 * sm(0, 1, S.root), [x0, x1, y0, y1] = blockRect(0, 0);
     for (let y = y0; y < y1; y++)
       for (let x = x0; x < x1; x++) {
         const p = (y * W + x) * 3;
