@@ -549,5 +549,10 @@
   "pitchperception": { "label": "음높이 지각", "color": "#ff8ab0" },
   "signalprogression": { "label": "신호 연동", "color": "#2ee86a" },
   "acidbase": { "label": "산·염기 평형", "color": "#e0ff2e" },
-  "heatengine": { "label": "열기관 순환", "color": "#ff3d6e" }
+  "heatengine": { "label": "열기관 순환", "color": "#ff3d6e" },
+  "homoclinic": { "label": "호모클리닉 얽힘", "color": "#ed4415" },
+  "xymodel": { "label": "XY 모형 소용돌이", "color": "#4de5ff" },
+  "optimaltransport": { "label": "최적 수송", "color": "#ccb2e3" },
+  "assimilation": { "label": "자료 동화", "color": "#ffd41f" },
+  "phasefieldcrystal": { "label": "상장 결정", "color": "#8eff9c" }
 }
