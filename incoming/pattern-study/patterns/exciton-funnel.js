@@ -49,7 +49,7 @@ const KT = 18;                   // trapping rate at an open centre
 const KB = 20;                   // bounce rate out of a closed centre
 const KQ = 14;                   // loss rate on a fully quenched pigment
 const EQ = 1.6;                  // how far a quenched pigment drops in energy (kT)
-const LAMBDA0 = 0.055;           // photons a second a unit of absorption weight at light 1
+const LAMBDA0 = 0.046;           // photons a second a unit of absorption weight at light 1
 
 export function setup(params) {
   const ux = [], uy = [];
@@ -254,7 +254,7 @@ function runEvents(S, e) {
     if (S.rtrap > 0) {
       e.kind = 2;
       const u = S.U[i];
-      S.rcUntil[u] = t + 0.6 + 0.8 * random();
+      S.rcUntil[u] = t + 0.5 + 0.6 * random();
       S.pulses.push({ u, t0: t });
     } else {
       e.kind = 0;
