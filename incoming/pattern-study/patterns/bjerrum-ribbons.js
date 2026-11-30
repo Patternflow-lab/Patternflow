@@ -1,20 +1,20 @@
 // ===== Patternflow pattern =====
 // Title:   Bjerrum Ribbons
 // Family:  acidbase
-// Idea:    A polyprotic acid is titrated drop by drop with sodium hydroxide: pH runs down the panel from 0 to 14 and every row is a 100 percent stacked bar of the acid's species, so the boundaries between species are S-curves (a Bjerrum plot) that cross the middle at each pKa and glow where the buffer capacity peaks, a white needle at the beaker's pH crawls through those buffer rows and leaps across the equivalence points while its own titration curve scrolls past in a strip at the right, and when it reaches pH 12.5 the acid glides into a different one.
+// Idea:    A polyprotic acid is titrated drop by drop with sodium hydroxide: pH runs down the panel from 0 to 14 and each row is a 100 percent stacked bar of the acid's species, so the boundaries between species are the S-curves of a Bjerrum plot, glowing where the buffer capacity peaks, while a white needle at the beaker's pH crawls through those buffer rows, leaps across the equivalence points and draws its own titration curve in a strip at the right, and at pH 12 to 13 the acid glides into a different one.
 // Author:  patternflow-lab
 // Date:    2026-11-30
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: Bjerrum plot of acid-base speciation (Niels Bjerrum, 1914) with Henderson-Hasselbalch buffering (Lawrence Henderson, 1908; Karl Hasselbalch, 1917) and Debye-Hueckel activity (1923), from memory, pattern round 293
+// Lineage: Bjerrum plot of acid-base speciation (Niels Bjerrum, 1914) with Henderson-Hasselbalch buffering and Debye-Hueckel activity (1923), from memory, pattern round 293
 // Round:   295
 // ===============================
 // @matrix 64x128
 // @knobs Hue=0..1, Drip=1..6, Spacing=-1..1, Strength=-1..1
 //
-// Knob 1: Hue. Turns the universal-indicator colours of the species round the wheel. At 0 the fully protonated species is rose, the next gold, then green, and the fully deprotonated one violet; at 0.5 the same sequence runs through teal, blue and magenta. The needle takes the indicator colour of the pH it sits at.
-// Knob 2: Drip. Drops of 0.1 M sodium hydroxide per second, 0.3 at the minimum, 2 at the opening value, 6 at the maximum. Each drop is 1/34 of an equivalent, so at 2 a second one equivalence takes 17 s and a whole titration about a minute; at 6 the needle runs a third of an equivalent every two seconds and the rings of drops overlap.
-// Knob 3: Spacing. The gap between successive pKa values: about 1.1 pH units at -1 (the stages overlap like citric acid), 2.4 at the opening value 0, 5.2 at 1 (wide apart like phosphoric acid). Each acid draws its own gaps within 30 percent of that, and the ribbons glide when it turns.
-// Knob 4: Strength. The first pKa: near 0 at -1 (a strong acid, the first S-curve sits at the top edge), about 3.5 at the opening value 0.06, about 7 at 1 (a weak acid, the top half of the panel is one colour). Each acid draws its own value within 1.4 units of that.
+// Knob 1: Hue. Turns the universal-indicator colours of the species round the wheel. At 0 the fully protonated species is rose, the next gold, then green and teal, and the fully deprotonated one violet; at 0.5 the same run starts in teal. The colours also turn once round the wheel every 110 s, each acid takes its own twist of up to a third of the wheel, and each species wanders about 40 degrees on its own beat.
+// Knob 2: Drip. Drops of 0.1 M sodium hydroxide per second, 1 at the minimum, 2 at the opening value, 6 at the maximum. A drop is 1/34 of an equivalent, so at 2 a second one equivalence takes 17 s and a whole titration about a minute; at 6 the needle runs through an equivalent in 6 s and the rings of several drops overlap. A titration that has not reached pH 12 to 13 after 120 s is ended anyway.
+// Knob 3: Spacing. The mean gap between successive pKa values, 1.9 pH units at -1 (the stages overlap like citric acid), 3 at the opening value 0, 4.8 at 1 (far apart like phosphoric acid). Each acid draws its own gaps between 0.55 and 1.45 of that. The ribbons glide to a new spacing in about a second.
+// Knob 4: Strength. The first pKa, about 1.1 at -1 (a strong acid, the first S-curve sits near the top), 3.6 at the opening value 0.06, 5.9 at 1 (a weak acid, the top third is one colour). Each acid draws its own value within 2 units of that, and a stage that would fall past pH 14 is out of reach, so a weak acid has only one or two S-curves.
 
 const W = 64, H = 128;
 const { floor, min, max, abs, exp, log, sqrt, sin, cos, random } = Math;
@@ -78,10 +78,10 @@ function solvePH(C, x, al) {
   }
   return 0.5 * (lo + hi);
 }
-// The x at which the beaker starts: pH 1.6, reached by adding strong acid if the acid alone sits higher.
-function startX(C, al) {
-  const a = exp(-LN10 * 1.6);
-  alphas(C, 1.6, al);
+// The x at which the beaker starts, at pH ph0, reached by adding strong acid if the acid alone sits higher.
+function startX(C, al, ph0) {
+  const a = exp(-LN10 * ph0);
+  alphas(C, ph0, al);
   const x = al[1] + 2 * al[2] + 3 * al[3] - (a / C.gam - C.kw / (a * C.gam)) / C.c0;
   return min(0, x);
 }
@@ -137,16 +137,26 @@ function lat(a, x, y) {
 // ---- the acid and the beaker -----------------------------------------------
 const rnd = (a, b) => a + (b - a) * random();
 // How unlike two acids look: layout, number of stages, colour twist and spread, in rough picture units.
+// How far the whole palette has turned round the wheel: a turn every 120 s, with two swings (83 s and 47 s) that hurry it and hold it back.
+function wheel(t) {
+  const u = t - WARM;
+  return u / 120 + 0.12 * sin(6.2832 * (u / 83)) + 0.06 * sin(6.2832 * (u / 47));
+}
+function hueGap(a, b) {
+  const d = abs(a - b) % 1;
+  return min(d, 1 - d);
+}
 function acidGap(a, b) {
-  return abs(a.u0 - b.u0) / 1 + (abs(a.g1 - b.g1) * min(a.w2, b.w2)) / 0.7 + (abs(a.g2 - b.g2) * min(a.w3, b.w3)) / 0.7 + 0.8 * (abs(a.w2 - b.w2) + abs(a.w3 - b.w3)) + abs(a.hue - b.hue) / 0.4 + abs(a.hs - b.hs) / 0.5 + 1.2 * abs(a.mir - b.mir);
+  return abs(a.u0 - b.u0) / 1 + (abs(a.g1 - b.g1) * min(a.w2, b.w2)) / 0.7 + (abs(a.g2 - b.g2) * min(a.w3, b.w3)) / 0.7 + 0.8 * (abs(a.w2 - b.w2) + abs(a.w3 - b.w3)) + hueGap(a.ha, b.ha) / 0.15 + abs(a.hs - b.hs) / 0.5 + 1.2 * abs(a.mir - b.mir) + abs(a.sat - b.sat) / 0.3;
 }
 // A new acid: of 24 random ones, the one least like the last six, so a scene does not come back.
-function newAcid(first, seen) {
-  if (first) return { u0: 0.15, g1: 1, g2: 1, w2: 1, w3: 1, c0: 0.1, hue: 0, hs: 1, mir: 0 };
+function newAcid(first, seen, tMid) {
+  if (first) return { u0: 0.15, g1: 1, g2: 1, w2: 1, w3: 1, c0: 0.1, hue: 0, hs: 1, mir: 0, p0: 1.6, pe: 12.5, ha: wheel(WARM + 35), sat: 0.9 };
   let best = null, bestGap = -1;
   for (let tries = 0; tries < 24; tries++) {
     const r = random(), n = r < 0.05 ? 1 : r < 0.5 ? 2 : 3;
-    const a = { u0: rnd(-1, 1), g1: rnd(0.55, 1.45), g2: rnd(0.55, 1.45), w2: n >= 2 ? 1 : 0, w3: n >= 3 ? 1 : 0, c0: exp(rnd(log(0.04), log(0.22))), hue: rnd(-0.35, 0.35), hs: rnd(0.55, 1.15) * (random() < 0.5 ? -1 : 1), mir: random() < 0.5 ? 0 : 1 };
+    const a = { u0: rnd(-1, 1), g1: rnd(0.55, 1.45), g2: rnd(0.55, 1.45), w2: n >= 2 ? 1 : 0, w3: n >= 3 ? 1 : 0, c0: exp(rnd(log(0.04), log(0.22))), hue: rnd(-0.5, 0.5), sat: rnd(0.62, 0.95), hs: rnd(0.55, 1.15) * (random() < 0.5 ? -1 : 1), mir: random() < 0.5 ? 0 : 1, p0: rnd(1.2, 3.2), pe: rnd(12, 13.1) };
+    a.ha = a.hue + wheel(tMid); // the colour the acid will have at the middle of its run, once the turn of the wheel is counted
     let gap = 99;
     for (const b of seen) gap = min(gap, acidGap(a, b));
     if (gap > bestGap) (best = a), (bestGap = gap);
@@ -154,7 +164,7 @@ function newAcid(first, seen) {
   return best;
 }
 function lerpAcid(a, b, s, o) {
-  for (const k of ["u0", "g1", "g2", "w2", "w3", "hue", "hs", "mir"]) o[k] = a[k] + (b[k] - a[k]) * s;
+  for (const k of ["u0", "g1", "g2", "w2", "w3", "hue", "hs", "mir", "p0", "pe", "sat"]) o[k] = a[k] + (b[k] - a[k]) * s;
   o.c0 = exp(log(a.c0) + (log(b.c0) - log(a.c0)) * s);
 }
 // pK values of the three stages at 25 C for this acid and these knobs.
@@ -272,20 +282,20 @@ function sim(S, d) {
   }
   // the beaker is spent: a different acid
   if (S.phase === 0) S.tt += d;
-  if (S.phase === 0 && (S.pHn > 12.5 || S.xd > 3.7 || S.tt > 120)) {
+  if (S.phase === 0 && (S.pHn > S.A.pe || S.xd > 3.7 || S.tt > 120)) {
     S.phase = 1;
     S.From = { ...S.A };
-    S.To = newAcid(false, S.seen);
+    S.md = (10 + 20 * random()) * (1 + 0.25 * max(0, rate - 2)); // faster drips make the swap slower, so a scene is not over before it is seen
+    S.To = newAcid(false, S.seen, S.t + S.md + 45);
     S.seen.push({ ...S.To });
     if (S.seen.length > 6) S.seen.shift();
-    S.md = 10 + 20 * random();
     S.mt = 0;
     S.xFrom = S.xd;
     S.xt = S.xd;
     const pk = [0, 0, 0], C2 = newChem(), al = new Float64Array(4);
     pkOf(S.To, S.ks3, S.ks4, pk);
     setChem(C2, pk, S.TK, S.I, S.To.c0);
-    S.x0n = startX(C2, al);
+    S.x0n = startX(C2, al, S.To.p0);
     S.drops.length = 0;
   }
 }
@@ -302,7 +312,7 @@ export function update(dt, input, params) {
     environment(S);
     pkOf(S.A, S.ks3, S.ks4, S.pk0);
     setChem(S.C, S.pk0, S.TK, S.I, S.A.c0);
-    S.x0 = startX(S.C, S.al);
+    S.x0 = startX(S.C, S.al, S.A.p0);
     S.x = S.xd = S.xt = S.x0;
     S.pHn = solvePH(S.C, S.xd, S.al);
     for (let i = 0; i < WARM * 30; i++) sim(S, 1 / 30);
@@ -314,8 +324,8 @@ export function draw(display, params) {
   const S = params.s;
   if (!S || !S.warm) return;
   const C = S.C, rows = S.rows, rc = S.rc, T = S.t;
-  // the colours wander about the Hue setting: each acid has its own twist, and a colour spread, a turn of the wheel every 110 s and a 59 s wobble (all still at the first frame)
-  const k0 = S.k[0] + S.A.hue + (T - WARM) / 110 + 0.05 * sin(6.2832 * ((T - WARM) / 59));
+  // the colours wander about the Hue setting: each acid has its own twist, and a colour spread, a turn of the wheel every 120 s that hurries and holds (83 s and 47 s swings) and a 59 s wobble (all still at the first frame)
+  const k0 = S.k[0] + S.A.hue + wheel(T) + 0.05 * sin(6.2832 * ((T - WARM) / 59));
   const Ca = caOf(C, S.xd);
   const tmp = S.tmp, buf = S.buf;
   // Each species takes the universal-indicator colour of the middle of its pH window, and drifts a third of the way
@@ -353,12 +363,12 @@ export function draw(display, params) {
     const a = exp(-LN10 * pH);
     const beta = LN10 * (a / C.gam + C.kw / (a * C.gam) + Ca * va);
     const bn = beta / (LN10 * 0.025);
-    rows[o + 3] = 0.3 + 0.2 * (1 - exp(-1.4 * bn));
+    rows[o + 3] = 0.26 + 0.2 * (1 - exp(-1.4 * bn));
     rows[o + 4] = 0.3 + 0.7 * 4 * a2[0] * a2[1], rows[o + 5] = 0.3 + 0.7 * 4 * a2[1] * a2[2], rows[o + 6] = 0.3 + 0.7 * 4 * a2[2] * a2[3];
     for (let i = 0; i < 4; i++) {
       const h = H0 + hs * (S.hc[i] + 0.35 * (uhue(pH) - S.hc[i]) - H0) + k0 + sho[i], hh = h - floor(h);
       const warm = sm(0.02, 0.09, hh) * (1 - sm(0.17, 0.27, hh));
-      hsv(h, 0.86 - 0.14 * warm, 1, tmp);
+      hsv(h, S.A.sat - 0.04 * warm, 1, tmp);
       rc[o + i * 3] = tmp[0], rc[o + i * 3 + 1] = tmp[1], rc[o + i * 3 + 2] = tmp[2];
     }
   }
@@ -425,7 +435,7 @@ export function draw(display, params) {
     // where a boundary runs nearly level the edge is softened sideways, so it does not show as stairs
     const ya = y > 0 ? y - 1 : y, yb = y < H - 1 ? y + 1 : y, sp = 0.5 / (yb - ya);
     const e1 = 1.3 + cl(abs(rows[yb * 12] - rows[ya * 12]) * sp, 0, 7), e2 = 1.3 + cl(abs(rows[yb * 12 + 1] - rows[ya * 12 + 1]) * sp, 0, 7), e3 = 1.3 + cl(abs(rows[yb * 12 + 2] - rows[ya * 12 + 2]) * sp, 0, 7);
-    const lamp = 1 + 0.42 * exp(-(dyn * dyn) / 300);
+    const lamp = 1 + 0.36 * exp(-(dyn * dyn) / 300);
     const rv = 1 + 0.22 * rip[y];
     const nCore = exp(-(dyn * dyn) / 0.8), nGlow = exp(-(dyn * dyn) / 7);
     const c0r = rc[o], c0g = rc[o + 1], c0b = rc[o + 2], c1r = rc[o + 3], c1g = rc[o + 4], c1b = rc[o + 5];
@@ -457,8 +467,8 @@ export function draw(display, params) {
         r *= v, g *= v, b *= v;
         // gold, orange and olive turn to brown when dim: wherever the colour has red and green but little blue, keep it bright
         const mx = max(r, g, b) + 1e-4, lo = min(r, g);
-        const mud = sm(0.12, 0.4, lo / mx) * (1 - sm(0.35, 0.7, b / mx)) * sm(0.7, 0.95, max(w0, w1, w2, t3));
-        const goal = 0.8 + 0.1 * sm(0.6, 1, lo / mx);
+        const mud = sm(0.12, 0.4, lo / mx) * (1 - sm(0.35, 0.7, b / mx));
+        const goal = 0.76 + 0.1 * sm(0.6, 1, lo / mx);
         if (mud > 0 && mx < goal) {
           const lift = 1 + (mud * (goal - mx)) / mx;
           r *= lift, g *= lift, b *= lift;
@@ -499,17 +509,16 @@ export function draw(display, params) {
       buf[p] = r, buf[p + 1] = g, buf[p + 2] = b;
     }
   }
-  // falling drops: a 2 LED head and a short tail
+  // falling drops: a 2 LED head and a tail that thins over about 9 LEDs
   for (const dr of S.drops) {
-    for (let ty = 0; ty < 8; ty++) {
-      const yy = floor(dr.y - ty * 1.7);
-      if (yy < 0 || yy >= H) continue;
-      const w = (1 - ty / 8) * (1 - ty / 8);
-      for (let dx = -1; dx <= 1; dx++) {
-        const xx = floor(dr.x) + dx;
+    const x0 = floor(dr.x);
+    for (let yy = max(0, floor(dr.y) - 10); yy <= min(H - 1, floor(dr.y)); yy++) {
+      const w = exp(-(dr.y - yy) / 3.2) * 0.92;
+      for (let dx = 0; dx <= 1; dx++) {
+        const xx = x0 + dx;
         if (xx < 0 || xx >= W) continue;
-        const p = (yy * W + xx) * 3, a = w * (dx === 0 ? 1 : 0.5) * 0.9;
-        buf[p] += a * (1 - buf[p]), buf[p + 1] += a * (1 - buf[p + 1]), buf[p + 2] += a * (1 - buf[p + 2]);
+        const p = (yy * W + xx) * 3;
+        buf[p] += w * (1 - buf[p]), buf[p + 1] += w * (1 - buf[p + 1]), buf[p + 2] += w * (1 - buf[p + 2]);
       }
     }
   }
