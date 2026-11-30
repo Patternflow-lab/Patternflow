@@ -166,7 +166,7 @@ function pkOf(A, k3, k4, out) {
   out[2] = max(out[1] + 0.3, p3 + 18 * (1 - A.w3));
 }
 
-const SALT = 0;
+const SALT = 26;
 const WARM = 32; // seconds of titration run before the first frame
 const XR = 49, X0 = 50, HEADX = 60.5, PXEQ = 5.2, PHROW = H / 14; // ribbons fill x < 49, the strip x >= 50
 
