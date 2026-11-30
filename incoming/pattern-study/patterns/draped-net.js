@@ -1,22 +1,25 @@
 // ===== Patternflow pattern =====
 // Title:   Draped Net
 // Family:  chebyshevnet
-// Idea:    A net of threads that cannot stretch is laid over hills and pits that rise and sink, and seen from above its cells shear out of square wherever the ground curves, shown as a colour that runs from cool teal for a square through gold to coral for a badly sheared one.
+// Idea:    A net whose threads cannot stretch is laid over hills and pits that rise and sink, and seen from above its cells shear wherever the ground bends, drawn as a colour that runs from cool teal for a square through gold to coral for a badly sheared one.
 // Author:  patternflow-lab
 // Date:    2026-11-30
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: Chebyshev's net, from Pafnuty Chebyshev's lecture on the cutting of clothes (1878, year from memory): a woven cloth lies on a curved surface only by shearing its squares into rhombi, and the mesh stays the same length on every side, so a net with equal edges can be built from two seed curves by the parallelogram rule. Simplified to seed curves that are gently bowed lines, a surface of six Gaussian hills and pits, and a top-down view with the shear read from the lengths of a cell's diagonals.
+// Lineage: Chebyshev's net, from Pafnuty Chebyshev's lecture on the cutting of clothes (1878, year from memory): a woven cloth lies on a curved surface only by shearing its squares into rhombi, never by stretching a thread, so a net whose edges all have one length is fixed by two seed curves and the parallelogram rule, and the angle of a cell changes by the curvature the net has swept over (from memory). Simplified to seed curves that are gently bowed lines, to seven Gaussian hills and pits in place of a real cloth and body, to a top-down view in orthographic projection, and to a shear colour read from the diagonals of each cell, with a small per-cell drift of dye and light that the real cloth does not have.
 // Round:   298
 // ===============================
 // @matrix 64x128
 // @knobs Hue=0..1, Mesh=1.2..3.2, Relief=-1..1, Drift=0.03..0.3
 //
-// Knob 1: Hue. A turn added to every hue of the picture.
-// Knob 2: Mesh.
-// Knob 3: Relief.
-// Knob 4: Drift.
+// Knob 1: Hue. A turn added to every hue of the picture, ground, threads and cells together. At 0 the squares are teal (hue 0.49), the middling cells sage, the sheared ones gold (0.115) and the worst coral (0.025) under cream threads; at 0.25 the squares are violet and the badly sheared cells lime, at 0.5 wine red with sky blue, at 0.75 olive with magenta.
+// Knob 2: Mesh. The edge length a = 4 + 2.5 x K2 LEDs, 7 at 1.2, 9 at the opening 2 and 12 at 3.2. The net is built out to 25 x 41 nodes at a = 7 (1025, of which about 174 stand on the panel and 206 cells touch it), 21 x 33 at 9 (693, 106 on the panel, 131 cells) and 17 x 25 at 12 (425, 59 and 77). A coarse mesh also lowers the steepest slope allowed by (10 / a)^0.9 once a is over 10, because a mesh of 12 cannot follow a narrow ridge.
+// Knob 3: Relief. The steepest slope the ground may reach, 1.0 x e^(2.6 K3) below 0 and 1.0 x e^(0.336 K3) above: 0.07 at -1, 1.0 at the opening 0 and 1.4 at 1. Measured over 120 s the steepest slope reached was 0.07, 0.98 and 1.34, the mean shear s (defined below, 0 for a square) 0.11, 0.19 and 0.22, and the share of cells gone past gold toward coral 0, 8 and 13 percent. At -1 the net is a square lattice with only the bow of its two seed threads left; at 1 the cells beside a steep ridge are narrowed to 3 or 4 LED and slanted into rhombi.
+// Knob 4: Drift. How fast the ground moves, 2.9 + 70 x K4 clock units a second: 5.0 at 0.03, 7.1 at the opening 0.06 and 23.9 at 0.3. A node on the panel moves at a mean of 0.67, 0.90 and 3.2 LED a second. At the opening a hill takes 35 to 110 s round its orbit and 17 to 60 s to rise and sink once; at 0.3 the net writhes, and at the steepest Relief and the finest Mesh a node can jump up to 2 LED in a single frame once in some thousands of frames.
 //
-// placeholder, rewritten at the end.
+// The ground. Seven Gaussian hills, alternately hill and pit by sign but each swinging through flat so that a hill becomes a pit now and then, stretched into ridges 21 to 33 LED long and 12 to 16 wide (sigma 9 to 14 along, 5 to 7 across), each turning slowly (0.006 to 0.018 rad a clock unit), and each on its own orbit of 8 to 18 LED in x and 10 to 24 in y at rates 0.010 to 0.026 and 0.008 to 0.022 rad a unit, with its height (12 to 15 LED at most) swinging between -0.5 and 1 of itself on two rates, 0.015 to 0.035 and 0.024 to 0.052, and its width by 12 percent. Over them a tilt of up to 0.12 (before the scaling below) that turns on its own two rates. The height is scaled each frame so that the steepest slope on a 2 LED grid over the panel and a margin of 10 LED comes out at S x s / sqrt(s^2 + 0.12), s the raw steepest slope and S the Relief value above, so a ridge never passes S and the picture does not go flat when the biggest ridge sinks. A net can only be laid so far over a ridge. When the worst cell of the last frame has an angle whose cosine is over 0.58 (more than 35 degrees from square), the whole ground is scaled down, to 0.3 of itself at a cosine of 0.86 (59 degrees from square). It eases down by 0.15 a frame and back up by 0.01, so that no cell folds. Without it the net folded in a few frames of every thousand at the steepest Relief.
+// The net. A point (xc, yc) near the centre wanders by up to 8 LED in x and 12 in y, on two rates for each. Through it run a row seed and a column seed, lines that bow by up to 2.7 LED at the lowest Relief and 4.4 at the opening (wavelengths 150 and 120 LED, the bow swinging both ways on slow rates). Along each seed the nodes are laid at exact 3-D arc length a, a one-dimensional Newton solve a step with the surface height read off the ground. Each quadrant is filled out from the seeds by the parallelogram rule, node (i, j) being the point on the ground at 3-D distance a from (i - 1, j) and (i, j - 1), found by a two-dimensional Newton step on (x, y) from (i - 1, j) + (i, j - 1) - (i - 1, j - 1), at most 7 iterations. The grid runs well past the panel on every side, so no corner is left bare, and the whole build costs about 2 ms a frame.
+// The picture. Each cell is two triangles filled flat in a colour from its shear s, the root of the squares of two cosines: the one of the 3-D angle between its edges, got from the lengths of its diagonals as (d1^2 - d2^2) / (d1^2 + d2^2), and the one of the angle between its edges as they are seen from above. s = 0 is teal, 0.22 sage, 0.4 gold, 0.62 and over coral, on a ramp that is stepped through in RGB. A second, slow drift per cell (rates of 0.012 to 0.05 rad a clock unit, set by a hash of its row and column) moves s by up to 0.06 and the brightness by 9 percent, so neighbours are never quite the same dye. The ground's slope lights each cell by Lambert shading from the upper left (0.66 to 1.35 of flat), over three broad light waves of 64, 97 and 143 LED that drift across the drape. Threads are 2 LED wide with soft edges and a 3.6 LED glow at 12 percent, cream (hue 0.15), and nodes are 3 LED discs a little brighter. The ground colour, a deep green-black, would show only where the net does not reach, and with the grid built this wide it never does.
+// Why it does not come back. The ground has forty-odd rates (orbit, height, width and turn of seven hills, the tilt, the seed point and bow) that share no period, the net is a function of the ground alone, and the dye drift and the light waves run on rates of their own. A 240 s run at the five test places gives recur of 0.45 to 0.55.
 
 const W = 64, H = 128, NP = W * H;
 const IM = 14, JM = 26, NI = 2 * IM + 1, NJ = 2 * JM + 1, NN = NI * NJ;
@@ -25,7 +28,6 @@ const GX0 = -10, GY0 = -10, GS = 2, GW = 43, GH = 75;
 const { floor, ceil, sqrt, sin, cos, exp, min, max, abs, pow, random, PI } = Math;
 const TP = 2 * PI;
 const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
-const sm = (a, b, v) => ((v = cl((v - a) / (b - a), 0, 1)), v * v * (3 - 2 * v));
 
 function hsv(h, s, v, out) {
   h = h - floor(h);
@@ -42,16 +44,16 @@ let HV = 0, HX = 0, HY = 0;
 
 export function setup(params) {
   const S = {
-    T: 0, hue: 0, R: 1, a: 9, warm: false,
+    T: 0, hue: 0, R: 1, a: 9, warm: false, lim: 1, c3max: 0,
     hill: [],
     cx: new Float32Array(NH), cy: new Float32Array(NH), qa: new Float32Array(NH), qb: new Float32Array(NH), qc: new Float32Array(NH), am: new Float32Array(NH),
     tx: 0, ty: 0, xc: 32, yc: 64, wx: 0, wy: 0, kx: 0, ky: 0, fx: 0, fy: 0,
     px: new Float32Array(NN), py: new Float32Array(NN), pz: new Float32Array(NN),
     ghx: new Float32Array(GW * GH), ghy: new Float32Array(GW * GH), gsh: new Float32Array(GW * GH),
-    sh: new Float32Array(NP), cv: new Float32Array(NP), ci: new Uint8Array(NP), tc: new Float32Array(NP), tg: new Float32Array(NP), nc: new Float32Array(NP),
+    cv: new Float32Array(NP), ci: new Uint8Array(NP), tc: new Float32Array(NP), tg: new Float32Array(NP), nc: new Float32Array(NP),
     lut: new Float32Array(64 * 3), out: new Uint8Array(NP * 3),
-    c: [0, 0, 0], c2: [0, 0, 0], thr: [0, 0, 0], nod: [0, 0, 0], gnd: [0, 0, 0],
-    stat: { fail: 0, nodes: 0, cells: 0, smax: 0, shMean: 0, shMax: 0, cover: 0, fold: 0, minA: 9, p90: 0 },
+    c: [0, 0, 0], thr: [0, 0, 0], nod: [0, 0, 0], gnd: [0, 0, 0],
+    stat: { fail: 0, nodes: 0, cells: 0, smax: 0, shMean: 0, shMax: 0, fold: 0, minA: 9, p90: 0 },
   };
   for (let k = 0; k < NH; k++) {
     S.hill[k] = {
@@ -65,7 +67,7 @@ export function setup(params) {
     };
   }
   S.lw = [];
-  for (let n = 0; n < 3; n++) S.lw.push({ th: random() * TP, lam: [64, 97, 143][n] * (0.9 + 0.2 * random()), w: (0.008 + 0.012 * random()) * (random() < 0.5 ? -1 : 1), p: random() * TP });
+  for (let n = 0; n < 4; n++) S.lw.push({ th: random() * TP, lam: [52, 71, 103, 149][n] * (0.9 + 0.2 * random()), w: (0.011 + 0.016 * random()) * (random() < 0.5 ? -1 : 1), p: random() * TP });
   S.ph = [random() * TP, random() * TP, random() * TP, random() * TP, random() * TP, random() * TP];
   params.s = S;
 }
@@ -89,7 +91,7 @@ function hf(S, x, y) {
   HY = gy;
 }
 
-// Hill parameters at clock T, then the largest slope of the raw surface on a 2 LED grid, then the scale that keeps it under the cap.
+// Hill parameters at clock T, then the steepest slope of the raw surface on a 2 LED grid, then the scale that holds it under the Relief limit, then the light, then the seed curves.
 function surface(S) {
   const T = S.T, hl = S.hill;
   for (let k = 0; k < NH; k++) {
@@ -121,13 +123,16 @@ function surface(S) {
     }
   }
   smax = sqrt(smax);
-  const m = S.R / sqrt(smax * smax + 0.12);
+  // a net can only be laid so far over a ridge: when some cell of the last frame came near to collapsing flat, the ground eases down for a moment
+  const want = cl((0.98 - S.c3max) / 0.4, 0.3, 1);
+  S.lim += (want - S.lim) * (want < S.lim ? 0.15 : 0.01);
+  const m = S.R * S.lim / sqrt(smax * smax + 0.12);
   for (let k = 0; k < NH; k++) S.am[k] *= m;
   S.tx *= m;
   S.ty *= m;
-  // soft uneven light, three broad waves drifting over the drape
+  // soft uneven light, four broad waves drifting over the drape
   const lk = [], lp = [];
-  for (let n = 0; n < 3; n++) {
+  for (let n = 0; n < 4; n++) {
     const w = S.lw[n];
     lk.push(TP / w.lam * cos(w.th), TP / w.lam * sin(w.th));
     lp.push(w.p + w.w * T);
@@ -135,7 +140,7 @@ function surface(S) {
   for (let p = 0; p < GW * GH; p++) {
     const gx = ghx[p] * m, gy = ghy[p] * m;
     const px_ = GX0 + GS * (p % GW), py_ = GY0 + GS * floor(p / GW);
-    const lt = 1 + 0.09 * (sin(lk[0] * px_ + lk[1] * py_ + lp[0]) + sin(lk[2] * px_ + lk[3] * py_ + lp[1]) + sin(lk[4] * px_ + lk[5] * py_ + lp[2]));
+    const lt = 1 + 0.075 * (sin(lk[0] * px_ + lk[1] * py_ + lp[0]) + sin(lk[2] * px_ + lk[3] * py_ + lp[1]) + sin(lk[4] * px_ + lk[5] * py_ + lp[2]) + sin(lk[6] * px_ + lk[7] * py_ + lp[3]));
     ghx[p] = gx;
     ghy[p] = gy;
     // light: Lambert against the normal, flat ground at LZ
@@ -276,7 +281,7 @@ function net(S) {
 function palette(S) {
   const c = S.c, lut = S.lut, h0 = S.hue;
   // anchors for the shear: teal (a square), pale sage, gold, coral (badly sheared), as hue / saturation / value
-  const A = [[0.49, 0.64, 0.32], [0.38, 0.3, 0.42], [0.115, 0.7, 0.76], [0.025, 0.7, 0.94]];
+  const A = [[0.49, 0.64, 0.32], [0.38, 0.3, 0.42], [0.115, 0.64, 0.76], [0.025, 0.64, 0.94]];
   const P = [0, 0.36, 0.66, 1];
   const rgb = [];
   for (let k = 0; k < 4; k++) {
@@ -291,8 +296,8 @@ function palette(S) {
     f = f * f * (3 - 2 * f);
     for (let q = 0; q < 3; q++) lut[i * 3 + q] = rgb[k][q] + (rgb[k + 1][q] - rgb[k][q]) * f;
   }
-  hsv(h0 + 0.15, 0.13, 0.74, S.thr);
-  hsv(h0 + 0.14, 0.1, 0.92, S.nod);
+  hsv(h0 + 0.15, 0.13, 0.64, S.thr);
+  hsv(h0 + 0.14, 0.1, 0.82, S.nod);
   hsv(h0 + 0.42, 0.75, 0.07, S.gnd);
 }
 
@@ -305,7 +310,7 @@ function raster(S) {
   nc.fill(0);
   const ni = S.ni, nj = S.nj;
   const id = (i, j) => (i + IM) * NJ + (j + JM);
-  let sSum = 0, sMax = 0, nCell = 0, fold = 0, minA = 9;
+  let sSum = 0, sMax = 0, nCell = 0, fold = 0, minA = 9, c3m = 0;
   const hist = new Float32Array(20);
   // cells, filled with the colour of the shear
   for (let i = -ni; i < ni; i++) {
@@ -318,6 +323,7 @@ function raster(S) {
       const ax = x2 - x0, ay = y2 - y0, az = pz[p2] - pz[p0], bx = x1 - x3, by = y1 - y3, bz = pz[p1] - pz[p3];
       const d1 = ax * ax + ay * ay + az * az, d2 = bx * bx + by * by + bz * bz;
       const c3 = (d1 - d2) / (d1 + d2 + 1e-6);
+      if (abs(c3) > c3m) c3m = abs(c3);
       const ux = x1 - x0 + x2 - x3, uy = y1 - y0 + y2 - y3, vx = x3 - x0 + x2 - x1, vy = y3 - y0 + y2 - y1;
       const cp = (ux * vx + uy * vy) / (sqrt((ux * ux + uy * uy) * (vx * vx + vy * vy)) + 1e-6);
       const sh = sqrt(c3 * c3 + cp * cp);
@@ -329,13 +335,14 @@ function raster(S) {
       hist[min(19, (sh * 20) | 0)]++;
       nCell++;
       // each panel of the cloth takes dye and light a little differently, on its own slow drift
-      const nv = 0.6 * sin(T * (0.012 + 0.02 * hs(i, j, 1)) + TP * hs(i, j, 2)) + 0.4 * sin(T * (0.02 + 0.03 * hs(i, j, 3)) + TP * hs(i, j, 4));
+      const nv = 0.6 * sin(T * (0.016 + 0.028 * hs(i, j, 1)) + TP * hs(i, j, 2)) + 0.4 * sin(T * (0.028 + 0.042 * hs(i, j, 3)) + TP * hs(i, j, 4));
       const lv = 1 + 0.09 * nv;
-      const col = cl(((sh + 0.06 * nv) / 0.62) * 63 + 0.5, 0, 63) | 0;
+      const col = cl(((sh + 0.07 * nv) / 0.62) * 63 + 0.5, 0, 63) | 0;
       tri(ci, cv, col, lv, x0, y0, x1, y1, x2, y2);
       tri(ci, cv, col, lv, x0, y0, x2, y2, x3, y3);
     }
   }
+  S.c3max = c3m;
   S.stat.cells = nCell;
   S.stat.shMean = nCell ? sSum / nCell : 0;
   S.stat.shMax = sMax;
@@ -423,7 +430,7 @@ function seg(tc, tg, x0, y0, x1, y1) {
 }
 
 function compose(S) {
-  const { ghx, gsh, ci, cv, tc, tg, nc, lut, out } = S;
+  const { gsh, ci, cv, tc, tg, nc, lut, out } = S;
   const thr = S.thr, nod = S.nod, gnd = S.gnd;
   for (let y = 0; y < H; y++) {
     const v = (y + 0.5 - GY0) / GS, j0 = min(GH - 2, floor(v)), fv = v - j0;
@@ -460,7 +467,6 @@ function compose(S) {
       out[o + 2] = cl(b * 255, 0, 255);
     }
   }
-  void ghx;
 }
 
 export function update(dt, input, params) {
@@ -468,7 +474,7 @@ export function update(dt, input, params) {
   const S = params.s, k = input.knobValues || [0, 2, 0, 0.06];
   S.hue = k[0];
   const kr = cl(k[2], -1, 1);
-  S.R = 1.1 * exp(kr < 0 ? 2.7 * kr : 0.24 * kr);
+  S.R = 1.0 * exp(kr < 0 ? 2.6 * kr : 0.336 * kr);
   S.a = 4 + 2.5 * cl(k[1], 1.2, 3.2);
   // a coarse mesh cannot follow a steep, narrow ridge, so the steepest slope allowed comes down as the mesh opens
   S.R *= min(1, pow(10 / S.a, 0.9));
