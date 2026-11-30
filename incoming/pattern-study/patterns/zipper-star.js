@@ -48,7 +48,7 @@ const LX = 56, LY = 88, NP = 16, NHUE = 10;
 const fr1 = (v) => v - floor(v);
 const LP = [];
 for (let q = 0; q < NP; q++) {
-  const a = 2.399963 * q + 0.7, sp = 0.6 + 0.6 * fr1(q * 0.618034 + 0.3);
+  const a = 2.399963 * q + 0.7, sp = 0.8 + 0.8 * fr1(q * 0.618034 + 0.3);
   const w = (q < NHUE ? 0.2 : 0.14) + (q < NHUE ? 0.14 : 0.1) * fr1(q * 0.414214 + 0.2);
   LP.push([sp * cos(a), sp * sin(a), LX * fr1(q * 0.754878 + 0.1), LY * fr1(q * 0.569840 + 0.4), 8 + 4 * fr1(q * 0.324718 + 0.6), (q & 1 ? -1 : 1) * w]);
 }
@@ -110,7 +110,7 @@ function blur(S, sig) {
   }
 }
 
-function star(S, N, ang, cx, cy, m00, m01, m11, T, sw, thr) {
+function star(S, N, ang, cx, cy, m00, m01, m10, m11, T, sw, thr) {
   // the angle is warped by two harmonics whose phases turn at rates of their own: spokes crowd up on one side and thin out on the other
   const b1 = 0.08, b2 = 0.05, b3 = 0.03, ps1 = 0.061 * T + 0.4, ps2 = -0.083 * T + 2.2, ps3 = 0.049 * T + 4.1;
   const N0 = floor(N), fr = N - N0;
@@ -130,7 +130,7 @@ function star(S, N, ang, cx, cy, m00, m01, m11, T, sw, thr) {
     const dy = (gy + 0.5) / SS - cy;
     for (let gx = 0; gx < GW; gx++) {
       const dx = (gx + 0.5) / SS - cx;
-      const x = m00 * dx + m01 * dy, y = m01 * dx + m11 * dy;
+      const x = m00 * dx + m01 * dy, y = m10 * dx + m11 * dy;
       const t0 = atan2(y, x), th = t0 - ang + b1 * sin(t0 + ps1) + b2 * sin(2 * t0 + ps2) + b3 * sin(3 * t0 + ps3);
       const r = sqrt(x * x + y * y) + 1e-3;
       const wb = wob[min(WN - 1, (r / WR + 0.5) | 0)];
@@ -294,7 +294,11 @@ export function update(dt, input, params) {
   // the lens squeezes the star along an axis that wanders: scale a along it and 1/a across it
   const br = 0.17 * sin(0.089 * T + ph[6]) + 0.07 * sin(0.157 * T + ph[7]);
   const aq = 1 + br, phi = 1.5 * sin(0.047 * T + 0.9), cp = cos(phi), sp = sin(phi);
-  const m00 = aq * cp * cp + sp * sp / aq, m11 = aq * sp * sp + cp * cp / aq, m01 = (aq - 1 / aq) * sp * cp;
+  const a00 = aq * cp * cp + sp * sp / aq, a11 = aq * sp * sp + cp * cp / aq, a01 = (aq - 1 / aq) * sp * cp;
+  // a second, weaker squeeze on its own axis and rates is laid over the first
+  const b2q = 1 + 0.08 * sin(0.121 * T + 3.4) + 0.04 * sin(0.067 * T + 1.2), ph2 = 1.5 * sin(0.031 * T + 5.1), c2 = cos(ph2), s2 = sin(ph2);
+  const c00 = b2q * c2 * c2 + s2 * s2 / b2q, c11 = b2q * s2 * s2 + c2 * c2 / b2q, c01 = (b2q - 1 / b2q) * s2 * c2;
+  const m00 = c00 * a00 + c01 * a01, m01 = c00 * a01 + c01 * a11, m10 = c01 * a00 + c11 * a01, m11 = c01 * a01 + c11 * a11;
   const N = 18 * cl(k[1], 1, 4);
   const kb = cl(k[2], 0, 1);
   const sig = SIG0 + 0.8 * Math.pow(kb, 1.6);
@@ -302,14 +306,14 @@ export function update(dt, input, params) {
   const th = S.t;
   S.hh += dt * 0.004 * (1 + 0.5 * sin(0.0113 * th + 1.7));
   S.h0 = 0.1 + S.hh + 0.07 * sin(0.0187 * th);
-  S.sat = 0.15 + 0.03 * sin(0.0131 * th + 1.1);
+  S.sat = 0.18 + 0.03 * sin(0.0131 * th + 1.1);
   pools(S, S.tp);
   S.gr[0] = 0.016;
   S.gr[1] = 0.031;
   S.gr[2] = 0.11;
   // the wedges' share of the circle breathes: 0.5 plus 0.1 and 0.05 on two slow sines
   const thr = 0.5 - 0.1 * sin(0.103 * S.tp + ph[6]) - 0.05 * sin(0.047 * S.tp + ph[7]);
-  star(S, N, S.ang, cx, cy, m00, m01, m11, T, cl(N / 36, 0.6, 2), thr);
+  star(S, N, S.ang, cx, cy, m00, m01, m10, m11, T, cl(N / 36, 0.6, 2), thr);
   blur(S, sig * SS);
   sensor(S, k[0]);
   S.ready = true;
