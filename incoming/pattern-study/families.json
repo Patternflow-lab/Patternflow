@@ -559,5 +559,10 @@
   "xymodel": { "label": "XY 모형 소용돌이", "color": "#4de5ff" },
   "optimaltransport": { "label": "최적 수송", "color": "#ccb2e3" },
   "assimilation": { "label": "자료 동화", "color": "#ffd41f" },
-  "phasefieldcrystal": { "label": "상장 결정", "color": "#8eff9c" }
+  "phasefieldcrystal": { "label": "상장 결정", "color": "#8eff9c" },
+  "electrostatic": { "label": "정전기 유도", "color": "#ff7a3d" },
+  "olfactorysearch": { "label": "후각 탐색", "color": "#2fd6b4" },
+  "activecontour": { "label": "능동 윤곽", "color": "#e0508f" },
+  "ultracentrifuge": { "label": "초원심분리", "color": "#7a82ff" },
+  "blochsphere": { "label": "블로흐 구면", "color": "#d4f23a" }
 }
