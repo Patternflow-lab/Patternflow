@@ -57,7 +57,7 @@ function gn(seed, x) {
 
 export function setup(params) {
   const seeds = [];
-  for (let o = 0; o <= OCT; o++) seeds.push([fmix(0x1234 + o * 977) | 0, fmix(0x7777 + o * 1319) | 0]);
+  for (let o = 0; o <= OCT; o++) seeds.push([fmix(0x4a34 + o * 977) | 0, fmix(0x4b74 + o * 1319) | 0]);
   params.s = {
     k: [0, 2, 0, 0.06],
     top: floor(random() * 20000) + 5000, // world row at the top of the panel
@@ -90,7 +90,7 @@ export function update(dt, input, params) {
 // Fill the coast vertices of the window, then rank them by the RDP hierarchy.
 function buildCoast(S, rough) {
   const kb0 = floor((S.top - 3 * BL) / BL), i0 = kb0 * BLK;
-  const hurst = 1.0 - 0.85 * ((rough + 1) / 2);
+  const hurst = 0.95 - 0.8 * ((rough + 1) / 2);
   const g = 2 ** -hurst;
   // The two longest octaves (120 and 60 LEDs) are held level, the rest fall away by g each.
   const am = [0.75, 1, g, g * g, g * g * g];
@@ -339,13 +339,13 @@ export function draw(display, params) {
   const tideA = sin((6.2832 * t) / 71.3 + S.ph3), tideB = sin((6.2832 * t) / 97.1 + S.ph4), tideC = sin((6.2832 * t) / 113.7 + S.ph5);
   const shelfW = 13 * (1 + 0.45 * tideA), landLean = 0.35 * tideC;
   const seaH = 0.5 + hue + 0.025 * tideB, landH = 0.108 + hue;
-  hsv(seaH, 0.78, 0.44, (P.shelf = P.shelf || [0, 0, 0]));
-  hsv(seaH + 0.02, 0.85, 0.23, (P.deep = P.deep || [0, 0, 0]));
-  hsv(landH - 0.005, 0.32, 0.7, (P.sand = P.sand || [0, 0, 0]));
-  hsv(landH + 0.04, 0.34, 0.46, (P.olive = P.olive || [0, 0, 0]));
-  hsv(landH + 0.09, 0.3, 0.44, (P.grey = P.grey || [0, 0, 0]));
-  hsv(0.018 + hue, 0.66, 0.92, (P.coral = P.coral || [0, 0, 0]));
-  hsv(0.115 + hue, 0.82, 0.92, (P.amber = P.amber || [0, 0, 0]));
+  hsv(seaH, 0.78, 0.41, (P.shelf = P.shelf || [0, 0, 0]));
+  hsv(seaH + 0.02, 0.85, 0.21, (P.deep = P.deep || [0, 0, 0]));
+  hsv(landH - 0.005, 0.34, 0.57, (P.sand = P.sand || [0, 0, 0]));
+  hsv(landH + 0.04, 0.36, 0.38, (P.olive = P.olive || [0, 0, 0]));
+  hsv(landH + 0.09, 0.32, 0.36, (P.grey = P.grey || [0, 0, 0]));
+  hsv(0.018 + hue, 0.66, 0.8, (P.coral = P.coral || [0, 0, 0]));
+  hsv(0.115 + hue, 0.82, 0.8, (P.amber = P.amber || [0, 0, 0]));
   hsv(0.12 + hue, 0.16, 1, (P.chord = P.chord || [0, 0, 0]));
   hsv(0.11 + hue, 0.25, 1, (P.shore = P.shore || [0, 0, 0]));
 
