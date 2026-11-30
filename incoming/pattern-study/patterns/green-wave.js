@@ -11,10 +11,10 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Flow=0.5..4, Offset=-1..1, Green=-1..1
 //
-// Knob 1: Hue. Turns every colour round the wheel. At 0 fast cars are white-cyan and slow ones violet, the signals are magenta-red over teal rails and the progression band is green; the dark ground stays navy at every setting.
-// Knob 2: Flow. Cars arriving at the left edge, on an exponential scale: 3 a minute at 0.5, 7 at the opening value 2, 25 at 4. A signal passes about 12 a minute, so above that the queue at the first light backs up to the panel edge and the platoons leave it packed shoulder to shoulder.
-// Knob 3: Offset. How the lights are staggered against the travel time between them at the speed limit. At -1 the offsets are reversed (every platoon meets each red head on), at -0.5 all signals change together, at the opening value 0 the offsets are the ideal green wave (platoons ride the band), at 1 each light has an offset of its own that wanders, and the diagram is a staircase of stops.
-// Knob 4: Green. The share of the cycle that is green, 30 percent at -1, 51 percent at the opening value, 70 percent at 1. The band is as wide as the green window, so it narrows to a ribbon at -1 and fills the panel at 1, and at -1 the signals cannot pass what the road brings and queues spill back toward the edge.
+// Knob 1: Hue. Turns every colour round the wheel. At 0 fast cars are white-cyan and slow ones violet, the signals are magenta over teal rails and the progression band is green; the ground stays navy at every setting, and glows that would turn brown go grey-blue. The palette also breathes about 0.06 of a turn by itself over a few minutes.
+// Knob 2: Flow. Cars arriving at the left edge, on an exponential scale: 2 a minute at 0.5, 5.6 at the opening value 2, 22 at 4, with the demand itself swelling and thinning on beats of 15 to 130 s. A signal passes about 13 a minute, so above that the queue at the first light backs up to the panel edge and platoons fill the band shoulder to shoulder.
+// Knob 3: Offset. How the lights are staggered against the travel time between them at the speed limit. At -1 the offsets are reversed (every platoon meets each red head on), at -0.5 all signals change together, at the opening value 0 they are the ideal green wave and platoons ride the band, at 1 each light has an offset of its own and the diagram is a staircase of stops. On top of any setting the plan drifts over minutes: the band is wide, then a ribbon, then gone, then back.
+// Knob 4: Green. The share of the cycle that is green, 30 percent at -1, 51 percent at the opening value, 70 percent at 1. The band is as wide as the green window, so it is a ribbon at -1, where the signals cannot pass what the road brings and queues spill back toward the edge, and fills most of the panel at 1.
 
 const W = 64, H = 128;
 const { floor, round, min, max, abs, exp, log, sqrt, sin, random, PI } = Math;
@@ -109,10 +109,10 @@ export function setup(params) {
   }
   params.s = {
     k: [0, 2, 0, 0.06], warm: false,
-    t: 0, rt: 0, gain: 1, cl: new Float32Array(GX * GY), hz: new Float32Array(W), mean: 0.4, sacc: 0, sub: 0, head: 0, nrows: 0, nid: 0,
+    t: 0, rt: 0, gain: 1, cl: new Float32Array(GX * GY), mean: 0.4, sacc: 0, sub: 0, head: 0, nrows: 0, nid: 0,
     xs, xm: xs.map((v) => v * CELL), near,
     // control state
-    r: 1, kap: 0, g: 0.51, ge: 0.51, rT: 1, kT: 0, gT: 0.51, flow: 7, Phi: random(), C: CNOM, vm: 1,
+    r: 1, kap: 0, g: 0.51, rT: 1, kT: 0, gT: 0.51, flow: 7, Phi: random(), C: CNOM, vm: 1, cp: [760, 413, 151, 97].map((T) => T * (0.92 + 0.16 * random())),
     ph: [0, 1, 2, 3, 4, 5, 6].map(() => TAU * random()),
     rho0: xs.map(() => random()), jp: xs.map(() => 420 + 730 * random()), jq: xs.map(() => 260 + 440 * random()), jh: xs.map(() => TAU * random()), jr: xs.map(() => 350 + 600 * random()), gi: new Float64Array(NS).fill(0.51), rp: xs.map(() => 700 + 900 * random()), rph: xs.map(() => TAU * random()),
     p: new Float64Array(NS), st: new Uint8Array(NS),
@@ -135,12 +135,13 @@ function control(S, d) {
   S.g += (S.gT - S.g) * kk;
   const dr = ramp * (0.24 * sin(TAU * t / 1370 + S.ph[0]) + 0.18 * sin(TAU * t / 2110 + S.ph[1]) + 0.14 * sin(TAU * t / 897 + S.ph[2]));
   const gd = (0.07 * sin(TAU * t / 640 + S.ph[0] + 2) + 0.045 * sin(TAU * t / 331 + S.ph[3]) + 0.04 * sin(TAU * t / 113 + S.ph[6]));
-  const C = CNOM * (1 + (0.15 * sin(TAU * t / 760 + S.ph[3]) + 0.09 * sin(TAU * t / 413 + S.ph[4]) + 0.06 * sin(TAU * t / 151 + S.ph[5]) + 0.04 * sin(TAU * t / 97 + S.ph[1])));
+  // the cycle length breathes between about 45 and 78 s; it opens near 66 s
+  const cp = S.cp, cw = (k) => sin((TAU * (t - 330)) / cp[k] + 0.3);
+  const C = CNOM * (1 + 0.15 * cw(0) + 0.09 * cw(1) + 0.06 * cw(2) + 0.04 * cw(3));
   S.C = C;
   S.vm = 1 + 0.08 * sin((TAU * t) / 530 + S.ph[6]) + 0.05 * sin((TAU * t) / 291 + S.ph[0]);
   S.Phi += d / C;
   const r = S.r + dr, af = AMBER / C, g = cl(S.g + gd, 0.25, 0.75);
-  S.ge = g;
   for (let i = 0; i < NS; i++) {
     const dtau = ((S.xs[i] - S.xs[0]) * CELL) / (VLIM * S.vm); // the plan follows the speed the road is running at
     const rho = S.rho0[i] + 0.5 * sin((TAU * t) / S.rp[i] + S.rph[i]);
