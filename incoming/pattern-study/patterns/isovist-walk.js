@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Isovist Walk
 // Family:  isovist
-// Idea:    Up to four unseen walkers wander a floor plan seen from above, each lighting exactly the polygon of floor it can see, so light fans through doorways and stops dead at corners while the floor already seen glows on as a fading ghost of the plan.
+// Idea:    Up to four unseen walkers wander a floor plan seen from above, each lighting exactly the polygon of floor it can see, so light fans through doorways and stops dead at corners while the floor already seen glows on as a fading ghost.
 // Author:  patternflow-lab
 // Date:    2026-11-30
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,10 +11,10 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Pace=0.2..4, Sight=-1..1, Walkers=-2..1
 //
-// Knob 1: Hue. Turns the four walker colours round the wheel together. At 0 they are amber, cyan, magenta and violet; at 0.5 blue, red, green and chartreuse. Each also wanders about 0.1 of the wheel (amber 0.03) on beats of 61 to 233 s. The plan stays blue grey.
+// Knob 1: Hue. Turns every lit colour, the ghost included, round the wheel. At 0 the walkers are amber, cyan, magenta and violet; at 0.5 blue, red, green and chartreuse. Each also wanders about 0.1 of the wheel (amber 0.03) on beats of 61 to 233 s. The plan stays blue grey.
 // Knob 2: Pace. Walking speed, 3 LED a second per unit: 0.6 LED/s at 0.2, 6 LED/s at the opening value 2, 12 LED/s at 4. Doors, regrowing walls and colour beats keep their own clocks.
-// Knob 3: Sight. At -1 a walker is a dim glow reaching 12 LED, its ghost gone in about 30 s. At the opening value 0 it sees 63 LED, a corridor's length. At 1 sight is unlimited and light only thins with distance. The polygon is always the full 360 degrees, with no narrower field of view. Each reach also breathes by a quarter on beats of 41 to 67 s.
-// Knob 4: Walkers. How many walkers are alive: 1 at -2, 3 at the opening value 0, 4 at 1. One between two counts fades in or out over about a second while it keeps walking.
+// Knob 3: Sight. At -1 a walker is a dim glow reaching 12 LED, its ghost half gone in 28 s. At the opening value 0 it sees 63 LED, a corridor's length, and the ghost lasts 90 s. At 1 sight is unlimited. The polygon is always the full 360 degrees, with no narrower field of view. Each reach also breathes by a quarter on beats of 41 to 67 s.
+// Knob 4: Walkers. How many walkers are alive: 1 at -2, 3 at the opening value 0, 4 at 1. One between two counts fades in or out over about a second as it keeps walking.
 
 const W = 64, H = 128, N = W * H, T = 3, MAXE = 1400, NBK = 512;
 const { floor, abs, min, max, sqrt, exp, sin, cos, random } = Math;
@@ -32,8 +32,8 @@ const hsv = (h, s, v, o) => {
 };
 const HUE0 = [0.1, 0.52, 0.88, 0.72], DS = [0.25, 0.85, 0.9, 0.9];
 const DRIFT = [[83, 197], [127, 61], [71, 149], [101, 233]], BR = [23, 31, 37, 19], BS = [53, 41, 67, 47];
-const WL = [64, 97, 53], WT = [47, 61, 83], WA = [0.5, 2.3, 4.1], WM = [0.22, 0.17, 0.13];
-const FLOOR = [4, 5, 9], CORE = [18, 21, 31], RIM = [30, 35, 50];
+const WL = [64, 97, 53], WT = [47, 61, 83], WA = [0.5, 2.3, 4.1], WM = [0.28, 0.22, 0.17];
+const FLOOR = [6, 7, 13], CORE = [28, 33, 46], RIM = [44, 51, 70];
 const overlap = (a0, a1, b0, b1) => a0 < b1 && b0 < a1;
 const fill = (occ, x0, y0, x1, y1, v) => {
   for (let y = max(0, y0); y < min(H, y1); y++) for (let x = max(0, x0); x < min(W, x1); x++) occ[y * W + x] = v;
@@ -86,7 +86,7 @@ function split(S, nd, anim) {
   nd.kids = hz ? [mk(nd.x0, nd.y0, nd.x1, c, nd.depth + 1), mk(nd.x0, c + T, nd.x1, nd.y1, nd.depth + 1)] : [mk(nd.x0, nd.y0, c, nd.y1, nd.depth + 1), mk(c + T, nd.y0, nd.x1, nd.y1, nd.depth + 1)];
   split(S, nd.kids[0], anim), split(S, nd.kids[1], anim);
 }
-// A slab is a wall that moves: a rect that grows from one end, eased.
+// A slab is a wall that moves: a rect growing from one end, eased.
 function addSlab(S, p, kind, u, tgt, rate, delay) {
   const s = { x0: p.x0, y0: p.y0, x1: p.x1, y1: p.y1, dir: p.dir, anchor: p.anchor, u, tgt, rate, delay, kind, vx0: 0, vy0: 0, vx1: 0, vy1: 0 };
   S.slabs.push(s);
@@ -114,7 +114,7 @@ function rebuildNav(S) {
     if (d.a && d.b) d.a.doors.push(d), d.b.doors.push(d);
   }
 }
-// Lattice corners of the standing walls: where a visibility polygon can bend.
+// Lattice corners of the standing walls, where a visibility polygon can bend.
 function rebuildCorners(S) {
   const o = S.occ, c = S.cor, sd = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? 1 : o[y * W + x]);
   let n = 0;
@@ -130,9 +130,9 @@ export function setup(params) {
   const f32 = (n) => new Float32Array(n), f64 = (n) => new Float64Array(n);
   const S = {
     occ: new Uint8Array(N), cor: f32(4700), cn0: 0, cn: 0, dirty: true, slabs: [], doors: [], rooms: [], root: null, rg: null, pend: null,
-    rgT: 6 + random() * 8, wf: f32(N), edge: new Uint8Array(N), s: [f32(N), f32(N), f32(N)], m: [f32(N), f32(N), f32(N)],
+    rgT: 6 + random() * 8, wph: random() * 6.2832, wf: f32(N), edge: new Uint8Array(N), s: [f32(N), f32(N), f32(N)], m: [f32(N), f32(N), f32(N)],
     out: new Uint8Array(N * 3), walkers: [], t: 0, t0: 0, gm: 1, E: f64(6 * MAXE), F: f64(6 * MAXE), ord: new Uint16Array(MAXE),
-    bk: new Int16Array(NBK + 1), kn: [0, 2, 0, 0.06], col: [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], wv: f32(2 * 3 * (W + H)),
+    bk: new Int16Array(NBK + 1), col: [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], wv: f32(2 * 3 * (W + H)),
   };
   fill(S.occ, 0, 0, W, 2, 1), fill(S.occ, 0, H - 2, W, H, 1), fill(S.occ, 0, 0, 2, H, 1), fill(S.occ, W - 2, 0, W, H, 1);
   S.root = mk(2, 2, W - 2, H - 2, 0);
@@ -160,19 +160,23 @@ function interior(r, m) {
   const mx = min(m, (r.x1 - r.x0) / 2 - 1), my = min(m, (r.y1 - r.y0) / 2 - 1);
   return [r.x0 + mx + random() * (r.x1 - r.x0 - 2 * mx), r.y0 + my + random() * (r.y1 - r.y0 - 2 * my)];
 }
-// The next door leads to the neighbour room that has gone longest unvisited and holds no other walker. A region
-// waiting to be rebuilt is left by the walkers inside it and not entered by the rest.
+// The next door starts the shortest chain of open doors to the room longest without a walker. A region waiting to be
+// rebuilt is left by the walkers inside it and not entered by the rest.
 function nextDoor(S, w, room) {
-  const pr = S.pend ? S.pend.rooms : null;
+  const pr = S.pend ? S.pend.rooms : null, first = new Map([[room, null]]), dist = new Map([[room, 0]]), q = [room];
   let best = null, bs = -1e9;
-  for (const d of room.doors) {
-    const o = d.a === room ? d.b : d.a;
-    if (!doorOpen(d) || (pr && pr.has(o) && !pr.has(room))) continue;
-    let sc = S.t - o.seen + random() * 30 + (pr && pr.has(room) && !pr.has(o) ? 200 : 0);
-    for (const w2 of S.walkers) if (w2 !== w && (w2.room === o || w2.planRoom === o)) sc -= 40;
-    if (sc > bs) bs = sc, best = d;
+  for (let h = 0; h < q.length; h++) {
+    const r = q[h];
+    for (const d of r.doors) {
+      const o = d.a === r ? d.b : d.a;
+      if (!doorOpen(d) || first.has(o) || (pr && pr.has(o) && !pr.has(room))) continue;
+      first.set(o, r === room ? d : first.get(r)), dist.set(o, dist.get(r) + 1), q.push(o);
+      let sc = S.t - o.seen + random() * 55 - 4 * dist.get(o) + (pr && pr.has(room) && !pr.has(o) ? 200 : 0);
+      for (const w2 of S.walkers) if (w2 !== w && (w2.room === o || w2.planRoom === o)) sc -= 40;
+      if (sc > bs) bs = sc, best = o;
+    }
   }
-  return best;
+  return best && first.get(best);
 }
 function appendRoute(S, w) {
   const wp = w.wp, lp = wp[wp.length - 1], pp = wp[wp.length - 2], room = w.planRoom, d = nextDoor(S, w, room);
@@ -276,9 +280,9 @@ function castSlabs(slabs, ox, oy, dx, dy) {
 }
 
 // ---------------------------------------------------------- the light
-// The visibility polygon as wedges: two rays either side of every corner, sorted by angle, each wedge holding the one wall
-// face it sees. A pixel finds its wedge and asks which side of that face it is on; within half an LED of a wedge edge it
-// blends with the neighbour, which keeps shadow edges straight and smooth.
+// The visibility polygon as wedges: two rays either side of every corner, sorted by angle, each holding the one wall face
+// it sees. A pixel finds its wedge and asks which side of that face it is on; within half an LED of a wedge edge it blends
+// with the neighbour, which keeps shadow edges straight and smooth.
 function lightWalker(S, wk, R, A, d0, col, wt) {
   const ox = wk.x, oy = wk.y, cor = S.cor, E = S.E, F = S.F, ord = S.ord, bk = S.bk, lim = (R + 30) * (R + 30);
   let n = 0;
@@ -409,12 +413,12 @@ function stepDoors(S, d) {
 export function update(dt, input, params) {
   if (!params.s) setup(params);
   const S = params.s;
-  tick(S, cl(dt || 0, 0, 0.1), input.knobValues || S.kn);
-  compose(S);
+  const kn = input.knobValues || [0, 2, 0, 0.06];
+  tick(S, cl(dt || 0, 0, 0.1), kn);
+  compose(S, kn[0]);
 }
 
 function tick(S, d, kn) {
-  S.kn = kn;
   S.t += d;
   const pace = cl(kn[1], 0.2, 4), u = cl((kn[2] + 1) / 2, 0, 1), nw = cl(kn[3] + 3, 1, 4);
   stepSlabs(S, d), stepDoors(S, d), stepRegen(S, d);
@@ -441,14 +445,14 @@ function tick(S, d, kn) {
   }
   // Each colour wanders on two beats that never meet.
   const th = S.t - S.t0;
-  for (let i = 0; i < 4; i++) hsv(HUE0[i] + kn[0] + DS[i] * (0.12 * sin((6.2832 * th) / DRIFT[i][0]) + 0.06 * sin((6.2832 * th) / DRIFT[i][1])), 0.88, 1, S.col[i]);
+  for (let i = 0; i < 4; i++) hsv(HUE0[i] + DS[i] * (0.12 * sin((6.2832 * th) / DRIFT[i][0]) + 0.06 * sin((6.2832 * th) / DRIFT[i][1])), 0.88, 1, S.col[i]);
   S.gm = 1 + 0.3 * sin((6.2832 * S.t) / 43 + 1) + 0.2 * sin((6.2832 * S.t) / 71 + 4);
   const [sr, sg, sb] = S.s;
   sr.fill(0), sg.fill(0), sb.fill(0);
-  const R0 = u > 0.985 ? 1e4 : 12 * exp(3.33 * u), A = 1.15 + 0.3 * u;
+  const R0 = u > 0.985 ? 1e4 : 12 * exp(3.33 * u), A = 1.25;
   for (const w of S.walkers) {
     const R = R0 * (1 + 0.25 * sin((6.2832 * S.t) / BS[w.i] + w.i));
-    if (w.wt > 0.004) lightWalker(S, w, R, A * (1 + 0.45 * sin((6.2832 * S.t) / BR[w.i])), cl(0.14 * R, 4, 22), S.col[w.i], w.wt);
+    if (w.wt > 0.004) lightWalker(S, w, R, A * (1 + 0.45 * sin((6.2832 * S.t) / BR[w.i])), cl(0.2 * R, 4, 20) * (1 + 0.25 * sin((6.2832 * S.t) / BR[w.i] + 2 + w.i)), S.col[w.i], w.wt);
   }
   // A wall takes the light of the floor it faces.
   const edge = S.edge;
@@ -468,11 +472,11 @@ function tick(S, d, kn) {
   const dec = exp((-0.6931 * d) / (28 + 62 * sm(0, 0.5, u)));
   for (let i = 0; i < N; i++) {
     const m = max(sr[i], sg[i], sb[i]);
-    for (let c = 0; c < 3; c++) S.m[c][i] = max(S.m[c][i] * dec, 0.25 * (0.3 * S.s[c][i] + [0.504, 0.616, 0.7][c] * m));
+    for (let c = 0; c < 3; c++) S.m[c][i] = max(S.m[c][i] * dec, 0.25 * (0.3 * S.s[c][i] + [0.385, 0.546, 0.7][c] * m));
   }
 }
 
-function compose(S) {
+function compose(S, hue) {
   const [sr, sg, sb] = S.s, [mr, mg, mb] = S.m, wf = S.wf, edge = S.edge, out = S.out, wv = S.wv;
   for (const w of S.walkers) {
     if (w.wt < 0.01) continue;
@@ -485,10 +489,12 @@ function compose(S) {
   }
   // Three slow plane waves, 53 to 97 LED long, drift across the ghost: sin(kx + ky + phase) from column and row tables.
   for (let k = 0; k < 3; k++) {
-    const kk = 6.2832 / WL[k], ph = (6.2832 * S.t) / WT[k], cx = kk * cos(WA[k]), cy = kk * sin(WA[k]), o = 2 * k * (W + H);
+    const kk = 6.2832 / WL[k], ph = (6.2832 * S.t) / WT[k] + S.wph * (k + 1), cx = kk * cos(WA[k]), cy = kk * sin(WA[k]), o = 2 * k * (W + H);
     for (let x = 0; x < W; x++) wv[o + 2 * x] = sin(cx * x + ph), wv[o + 2 * x + 1] = cos(cx * x + ph);
     for (let y = 0; y < H; y++) wv[o + 2 * W + 2 * y] = cos(cy * y), wv[o + 2 * W + 2 * y + 1] = sin(cy * y);
   }
+  // Hue turns every lit colour, the ghost too, about the grey axis of RGB.
+  const th = 6.2832 * hue, cc = cos(th), sn = sin(th) / 1.732, oo = (1 - cc) / 3, h0 = cc + oo, h1 = oo - sn, h2 = oo + sn;
   for (let i = 0; i < N; i++) {
     const a = wf[i], x = i % W, y = (i / W) | 0, la = 1 - 0.55 * a, wc = edge[i] ? RIM : CORE;
     let g2 = S.gm;
@@ -497,10 +503,12 @@ function compose(S) {
       g2 += WM[k] * (wv[o + 2 * x] * wv[o + 2 * W + 2 * y] + wv[o + 2 * x + 1] * wv[o + 2 * W + 2 * y + 1]);
     }
     g2 = max(0.15, g2);
-    const e = [sr[i] + mr[i] * g2, sg[i] + mg[i] * g2, sb[i] + mb[i] * g2], m = max(e[0], e[1], e[2]);
+    const bm = max(0.35, 1 + 1.1 * (g2 - S.gm) + 0.3 * (S.gm - 1));
+    const r0 = sr[i] + mr[i] * g2, r1 = sg[i] + mg[i] * g2, r2 = sb[i] + mb[i] * g2;
+    const e = [max(0, h0 * r0 + h1 * r1 + h2 * r2), max(0, h2 * r0 + h0 * r1 + h1 * r2), max(0, h1 * r0 + h2 * r1 + h0 * r2)], m = max(e[0], e[1], e[2]);
     // Tone map that keeps the hue; the brightest light bleeds to white.
     const tm = 1 - exp(-m), k = m > 0.002 ? tm / m : 0, wh = m > 0.002 ? max(0, tm - 0.65) * 1.2 : 0;
-    for (let c = 0; c < 3; c++) out[3 * i + c] = cl(FLOOR[c] + (wc[c] - FLOOR[c]) * a + (e[c] * k + wh * (1 - e[c] * k)) * la * 255, 0, 255);
+    for (let c = 0; c < 3; c++) out[3 * i + c] = cl(bm * (FLOOR[c] + (wc[c] - FLOOR[c]) * a) + (e[c] * k + wh * (1 - e[c] * k)) * la * 255, 0, 255);
   }
 }
 
