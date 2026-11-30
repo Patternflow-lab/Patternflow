@@ -9,7 +9,7 @@
 // Round:   295
 // ===============================
 // @matrix 64x128
-// @knobs Hue=0..1, Drip=0.3..6, Spacing=-1..1, Strength=-1..1
+// @knobs Hue=0..1, Drip=1..6, Spacing=-1..1, Strength=-1..1
 //
 // Knob 1: Hue. Turns the universal-indicator colours of the species round the wheel. At 0 the fully protonated species is rose, the next gold, then green, and the fully deprotonated one violet; at 0.5 the same sequence runs through teal, blue and magenta. The needle takes the indicator colour of the pH it sits at.
 // Knob 2: Drip. Drops of 0.1 M sodium hydroxide per second, 0.3 at the minimum, 2 at the opening value, 6 at the maximum. Each drop is 1/34 of an equivalent, so at 2 a second one equivalence takes 17 s and a whole titration about a minute; at 6 the needle runs a third of an equivalent every two seconds and the rings of drops overlap.
@@ -94,7 +94,7 @@ function selfI(C, x, pH, al) {
 
 // Universal-indicator hue against pH, opening at rose rather than red.
 const UP = [0, 2.5, 4.5, 5.8, 6.8, 8, 9.5, 11, 12.5, 14];
-const UH = [0.925, 0.955, 1.075, 1.135, 1.33, 1.45, 1.55, 1.65, 1.74, 1.8];
+const UH = [0.925, 0.955, 1.06, 1.12, 1.3, 1.45, 1.55, 1.65, 1.74, 1.8];
 function uhue(ph) {
   ph = cl(ph, 0, 14);
   let i = 0;
@@ -118,11 +118,11 @@ function fmix(h) {
   h ^= h >>> 16;
   return h >>> 0;
 }
-const CXN = 5, CYN = 9, CS = 18; // haze lattice: a node every 18 LEDs
+const CXN = 6, CYN = 10, CS = 15; // haze lattice: a node every 15 LEDs
 function swells(T, seed, out, n) {
   for (let i = 0; i < n; i++) {
     const h = fmix(i * 7919 + seed);
-    out[i] = sin(6.2832 * ((0.007 + 0.08 * ((h & 255) / 255)) * T + ((h >>> 8) & 255) / 255));
+    out[i] = sin(6.2832 * ((0.012 + 0.08 * ((h & 255) / 255)) * T + ((h >>> 8) & 255) / 255));
   }
 }
 function lat(a, x, y) {
@@ -136,30 +136,49 @@ function lat(a, x, y) {
 
 // ---- the acid and the beaker -----------------------------------------------
 const rnd = (a, b) => a + (b - a) * random();
-function newAcid(first, old) {
-  if (first) return { u0: 0.15, g1: 1, g2: 1, w2: 1, w3: 1, c0: 0.1 };
-  for (let tries = 0; tries < 12; tries++) {
-    const r = random(), n = r < 0.14 ? 1 : r < 0.55 ? 2 : 3;
-    const a = { u0: rnd(-1, 1), g1: rnd(0.7, 1.3), g2: rnd(0.7, 1.3), w2: n >= 2 ? 1 : 0, w3: n >= 3 ? 1 : 0, c0: exp(rnd(log(0.05), log(0.2))) };
-    if (!old || abs(a.u0 - old.u0) > 0.5 || a.w2 !== old.w2 || a.w3 !== old.w3) return a;
+// How unlike two acids look: layout, number of stages, colour twist and spread, in rough picture units.
+function acidGap(a, b) {
+  return abs(a.u0 - b.u0) / 1 + (abs(a.g1 - b.g1) * min(a.w2, b.w2)) / 0.7 + (abs(a.g2 - b.g2) * min(a.w3, b.w3)) / 0.7 + 0.8 * (abs(a.w2 - b.w2) + abs(a.w3 - b.w3)) + abs(a.hue - b.hue) / 0.4 + abs(a.hs - b.hs) / 0.5 + 1.2 * abs(a.mir - b.mir);
+}
+// A new acid: of 24 random ones, the one least like the last six, so a scene does not come back.
+function newAcid(first, seen) {
+  if (first) return { u0: 0.15, g1: 1, g2: 1, w2: 1, w3: 1, c0: 0.1, hue: 0, hs: 1, mir: 0 };
+  let best = null, bestGap = -1;
+  for (let tries = 0; tries < 24; tries++) {
+    const r = random(), n = r < 0.05 ? 1 : r < 0.5 ? 2 : 3;
+    const a = { u0: rnd(-1, 1), g1: rnd(0.55, 1.45), g2: rnd(0.55, 1.45), w2: n >= 2 ? 1 : 0, w3: n >= 3 ? 1 : 0, c0: exp(rnd(log(0.04), log(0.22))), hue: rnd(-0.35, 0.35), hs: rnd(0.55, 1.15) * (random() < 0.5 ? -1 : 1), mir: random() < 0.5 ? 0 : 1 };
+    let gap = 99;
+    for (const b of seen) gap = min(gap, acidGap(a, b));
+    if (gap > bestGap) (best = a), (bestGap = gap);
   }
-  return { u0: -old.u0, g1: 1, g2: 1, w2: 1, w3: 1, c0: 0.1 };
+  return best;
 }
 function lerpAcid(a, b, s, o) {
-  for (const k of ["u0", "g1", "g2", "w2", "w3"]) o[k] = a[k] + (b[k] - a[k]) * s;
+  for (const k of ["u0", "g1", "g2", "w2", "w3", "hue", "hs", "mir"]) o[k] = a[k] + (b[k] - a[k]) * s;
   o.c0 = exp(log(a.c0) + (log(b.c0) - log(a.c0)) * s);
 }
 // pK values of the three stages at 25 C for this acid and these knobs.
 function pkOf(A, k3, k4, out) {
-  const G = 3 * exp(0.65 * k3);
-  const p1 = cl(3.5 + 3.5 * k4 + 1.4 * A.u0, -0.8, 10);
+  const G = 3 * exp(0.47 * k3);
+  const p1 = cl(3.5 + 2.4 * k4 + 2 * A.u0, -0.8, 10);
   const p2 = p1 + G * A.g1, p3 = p2 + G * A.g2;
   out[0] = p1;
   out[1] = p2 + 18 * (1 - A.w2);
   out[2] = max(out[1] + 0.3, p3 + 18 * (1 - A.w3));
 }
 
+const WARM = 32; // seconds of titration run before the first frame
 const XR = 49, X0 = 50, HEADX = 60.5, PXEQ = 5.2, PHROW = H / 14; // ribbons fill x < 49, the strip x >= 50
+
+// Share of each species and the S-curve glow at one place across a row. The boundaries b1..b3 are where the
+// stack of fractions ends one species and begins the next; the glow is strongest where the two species meeting
+// there are level (g1..g3 carry the pair's share of the buffer capacity).
+function cover(xc, b1, b2, b3, g1, g2, g3, s1, s2, s3, q) {
+  const t1 = sm(b1 - s1, b1 + s1, xc), t2 = sm(b2 - s2, b2 + s2, xc), t3 = sm(b3 - s3, b3 + s3, xc);
+  const e1 = (xc - b1) / 3, e2 = (xc - b2) / 3, e3 = (xc - b3) / 3;
+  q[0] = 1 - t1, q[1] = t1 - t2, q[2] = t2 - t3, q[3] = t3;
+  q[4] = min(1.2, g1 * exp(-e1 * e1) + g2 * exp(-e2 * e2) + g3 * exp(-e3 * e3));
+}
 
 export function setup(params) {
   const f32 = (n) => new Float32Array(n);
@@ -167,14 +186,15 @@ export function setup(params) {
     k: [0, 2, 0, 0.06], t: 0, warm: false, ks3: 0, ks4: 0.06,
     A: newAcid(true), From: null, To: null, md: 20, mt: 0, phase: 0, xFrom: 0, x0n: 0,
     C: newChem(), al: new Float64Array(4), pk0: [0, 0, 0],
-    x: 0, xd: 0, x0: 0, I: 0.05, Ibg: 0.01, TK: 298.15, pHn: 2, dropT: 1, drops: [], rings: [], ph1: random() * 6.28, ph2: random() * 6.28, ph3: random() * 6.28, ph4: random() * 6.28, ph5: random() * 6.28, ph6: random() * 6.28,
-    hx: [], hy: [], lx: 0, ly: 0,
+    x: 0, xd: 0, x0: 0, I: 0.05, Ibg: 0.01, TK: 298.15, pHn: 2, dropT: 1, drops: [], rings: [], ph1: random() * 6.28, ph2: random() * 6.28, ph3: random() * 6.28, ph4: random() * 6.28, ph5: random() * 6.28, ph6: random() * 6.28, ph11: random(), ph12: random(), ph7: random(), ph8: random(), ph9: random(), ph10: random(), 
+    hx: [], hy: [], tt: 0,
     buf: f32(W * H * 3), rows: f32(H * 12), sb: f32(CXN * CYN), sc: f32(CXN * CYN), rip: f32(H), ringx: f32(W), cur: f32(14 * H),
-    hc: [0, 0, 0, 0], rc: new Float32Array(H * 12), ned: [1, 1, 1], tmp: [0, 0, 0],
+    hc: [0, 0, 0, 0], rc: new Float32Array(H * 12), ned: [1, 1, 1], tmp: [0, 0, 0], q: [0, 0, 0, 0, 0], q2: [0, 0, 0, 0, 0], hw: new Float32Array(H), hw2: new Float32Array(H),
   };
   const S = params.s;
   S.A = newAcid(true);
   S.To = S.A;
+  S.seen = [{ ...S.A }];
 }
 
 function environment(S) {
@@ -190,7 +210,7 @@ function sim(S, d) {
   const kk = 1 - exp(-d / 0.6);
   S.ks3 += (cl(kn[2], -1, 1) - S.ks3) * kk;
   S.ks4 += (cl(kn[3], -1, 1) - S.ks4) * kk;
-  const rate = cl(kn[1], 0.3, 6);
+  const rate = cl(kn[1], 1, 6);
   environment(S);
   // the acid glides while a new one is being made
   if (S.phase === 1) {
@@ -204,6 +224,7 @@ function sim(S, d) {
       S.hx.length = 0;
       S.hy.length = 0;
       S.dropT = 1.2;
+      S.tt = 0;
     }
   }
   pkOf(S.A, S.ks3, S.ks4, S.pk0);
@@ -250,10 +271,13 @@ function sim(S, d) {
     S.hy.shift();
   }
   // the beaker is spent: a different acid
-  if (S.phase === 0 && (S.pHn > 12.5 || S.xd > 3.7)) {
+  if (S.phase === 0) S.tt += d;
+  if (S.phase === 0 && (S.pHn > 12.5 || S.xd > 3.7 || S.tt > 120)) {
     S.phase = 1;
     S.From = { ...S.A };
-    S.To = newAcid(false, S.A);
+    S.To = newAcid(false, S.seen);
+    S.seen.push({ ...S.To });
+    if (S.seen.length > 6) S.seen.shift();
     S.md = 10 + 20 * random();
     S.mt = 0;
     S.xFrom = S.xd;
@@ -281,7 +305,7 @@ export function update(dt, input, params) {
     S.x0 = startX(S.C, S.al);
     S.x = S.xd = S.xt = S.x0;
     S.pHn = solvePH(S.C, S.xd, S.al);
-    for (let i = 0; i < 32 * 30; i++) sim(S, 1 / 30);
+    for (let i = 0; i < WARM * 30; i++) sim(S, 1 / 30);
   }
   if (d > 0) sim(S, d);
 }
@@ -290,7 +314,8 @@ export function draw(display, params) {
   const S = params.s;
   if (!S || !S.warm) return;
   const C = S.C, rows = S.rows, rc = S.rc, T = S.t;
-  const k0 = S.k[0] + 0.045 * sin(6.2832 * (T / 83 + S.ph5)) + 0.03 * sin(6.2832 * (T / 131 + S.ph6)); // the colours breathe about the Hue setting
+  // the colours wander about the Hue setting: each acid has its own twist, and a colour spread, a turn of the wheel every 110 s and a 59 s wobble (all still at the first frame)
+  const k0 = S.k[0] + S.A.hue + (T - WARM) / 110 + 0.05 * sin(6.2832 * ((T - WARM) / 59));
   const Ca = caOf(C, S.xd);
   const tmp = S.tmp, buf = S.buf;
   // Each species takes the universal-indicator colour of the middle of its pH window, and drifts a third of the way
@@ -299,8 +324,13 @@ export function draw(display, params) {
     const lo = i === 0 ? 0 : cl(C.pk[i - 1], 0, 14), hi = i === 3 ? 14 : cl(C.pk[i], 0, 14);
     S.hc[i] = uhue(0.5 * (lo + hi));
   }
+  const env = sm(0, 25, T - WARM); // the sways and drifts grow in over the first 25 s, so the opening picture is the plain plot
+  const hs = S.A.hs * (1 + 0.25 * sin(6.2832 * ((T - WARM) / 53))), H0 = UH[0];
+  // each species' colour also wanders on its own beat, 41, 57, 73 and 97 s
+  const sho = [0.12 * sin(6.2832 * (T / 41 + S.ph7)), 0.12 * sin(6.2832 * (T / 57 + S.ph8)), 0.12 * sin(6.2832 * (T / 73 + S.ph9)), 0.12 * sin(6.2832 * (T / 97 + S.ph10))].map((v) => v * env);
   const yn = S.pHn * PHROW;
   swells(T, 977, S.sc, CXN * CYN);
+  swells(T * 0.8, 5113, S.sb, CXN * CYN);
   const a2 = [0, 0, 0, 0], r4 = [0, 0, 0, 0];
   for (let y = 0; y < H; y++) {
     const pH = ((y + 0.5) * 14) / H;
@@ -311,21 +341,25 @@ export function draw(display, params) {
       tot += r4[i];
     }
     const o = y * 12;
-    const b1 = (XR * r4[0]) / tot, b2 = b1 + (XR * r4[1]) / tot, b3 = b2 + (XR * r4[2]) / tot;
+    // the whole stack sways sideways a little, a flag in a slow wind (two waves down the panel, 23 s and 37 s a cycle)
+    const sw = env * (2.6 * sin(6.2832 * (y / 71 - T / 23 + S.ph11)) + 1.8 * sin(6.2832 * (y / 43 + T / 37 + S.ph12)));
+    const b1 = (XR * r4[0]) / tot + sw, b2 = b1 + (XR * r4[1]) / tot, b3 = b2 + (XR * r4[2]) / tot;
     rows[o] = b1, rows[o + 1] = b2, rows[o + 2] = b3;
+    // a band under about 3 LEDs wide fades into its neighbours instead of showing as a sliver
+    const c1 = cl(b1, 0, XR), c2 = cl(b2, c1, XR), c3 = cl(b3, c2, XR);
+    rows[o + 7] = sm(1.2, 4.5, c1), rows[o + 8] = sm(1.2, 4.5, c2 - c1), rows[o + 9] = sm(1.2, 4.5, c3 - c2), rows[o + 10] = sm(1.2, 4.5, XR - c3);
     // buffer capacity: beta = 2.303 ([H+] + [OH-] + Ca * variance of the charge), in units of the best one acid can do at 0.1 M
     const s1 = a2[1] + 2 * a2[2] + 3 * a2[3], s2 = a2[1] + 4 * a2[2] + 9 * a2[3], va = max(0, s2 - s1 * s1);
     const a = exp(-LN10 * pH);
     const beta = LN10 * (a / C.gam + C.kw / (a * C.gam) + Ca * va);
     const bn = beta / (LN10 * 0.025);
-    rows[o + 3] = 0.29 + 0.33 * (1 - exp(-1.4 * bn));
+    rows[o + 3] = 0.3 + 0.2 * (1 - exp(-1.4 * bn));
     rows[o + 4] = 0.3 + 0.7 * 4 * a2[0] * a2[1], rows[o + 5] = 0.3 + 0.7 * 4 * a2[1] * a2[2], rows[o + 6] = 0.3 + 0.7 * 4 * a2[2] * a2[3];
     for (let i = 0; i < 4; i++) {
-      const h = S.hc[i] + 0.35 * (uhue(pH) - S.hc[i]) + k0, hh = h - floor(h);
+      const h = H0 + hs * (S.hc[i] + 0.35 * (uhue(pH) - S.hc[i]) - H0) + k0 + sho[i], hh = h - floor(h);
       const warm = sm(0.02, 0.09, hh) * (1 - sm(0.17, 0.27, hh));
       hsv(h, 0.86 - 0.14 * warm, 1, tmp);
       rc[o + i * 3] = tmp[0], rc[o + i * 3 + 1] = tmp[1], rc[o + i * 3 + 2] = tmp[2];
-      rows[o + 7 + i] = warm;
     }
   }
   // Rings of the drops: along the needle, and as slow swells out through the ribbons.
@@ -345,7 +379,7 @@ export function draw(display, params) {
     }
   }
   // The needle's colour: the indicator colour at its pH, pale.
-  hsv(uhue(S.pHn) + k0, 0.2, 1, S.ned);
+  hsv(H0 + hs * (uhue(S.pHn) - H0) + k0, 0.2, 1, S.ned);
   const ned = S.ned;
   // The strip's curve: the path of the needle against added base, 2 LEDs thick.
   const cur = S.cur;
@@ -379,11 +413,19 @@ export function draw(display, params) {
   const eqc = [];
   for (let m = max(1, floor(S.xd - (HEADX - X0) / PXEQ) + 1); m <= floor(S.xd) + 1; m++) eqc.push(HEADX - (S.xd - m) * PXEQ);
 
-  const SE = 1.3;
+  // two slow waves of hue run down the panel (31 s and 47 s a cycle), a few tens of degrees either side
+  const hw = S.hw, hw2 = S.hw2, mir = S.A.mir, q = S.q, q2 = S.q2;
+  for (let y = 0; y < H; y++) {
+    hw[y] = env * (0.31 * sin(6.2832 * (y / 84 - T / 31 + S.ph5)) + 0.22 * sin(6.2832 * (y / 57 + T / 47 + S.ph6)));
+    hw2[y] = y / 90 + T / 61;
+  }
   for (let y = 0; y < H; y++) {
     const o = y * 12, b1 = rows[o], b2 = rows[o + 1], b3 = rows[o + 2], vr = rows[o + 3], g1 = rows[o + 4], g2 = rows[o + 5], g3 = rows[o + 6];
     const dyn = y + 0.5 - yn;
-    const lamp = 1 + 0.32 * exp(-(dyn * dyn) / 260);
+    // where a boundary runs nearly level the edge is softened sideways, so it does not show as stairs
+    const ya = y > 0 ? y - 1 : y, yb = y < H - 1 ? y + 1 : y, sp = 0.5 / (yb - ya);
+    const e1 = 1.3 + cl(abs(rows[yb * 12] - rows[ya * 12]) * sp, 0, 7), e2 = 1.3 + cl(abs(rows[yb * 12 + 1] - rows[ya * 12 + 1]) * sp, 0, 7), e3 = 1.3 + cl(abs(rows[yb * 12 + 2] - rows[ya * 12 + 2]) * sp, 0, 7);
+    const lamp = 1 + 0.42 * exp(-(dyn * dyn) / 300);
     const rv = 1 + 0.22 * rip[y];
     const nCore = exp(-(dyn * dyn) / 0.8), nGlow = exp(-(dyn * dyn) / 7);
     const c0r = rc[o], c0g = rc[o + 1], c0b = rc[o + 2], c1r = rc[o + 3], c1g = rc[o + 4], c1b = rc[o + 5];
@@ -392,18 +434,35 @@ export function draw(display, params) {
       const xc = x + 0.5;
       let r, g, b;
       if (x < XR) {
-        const t1 = sm(b1 - SE, b1 + SE, xc), t2 = sm(b2 - SE, b2 + SE, xc), t3 = sm(b3 - SE, b3 + SE, xc);
-        const w0 = 1 - t1, w1 = t1 - t2, w2 = t2 - t3;
+        cover(xc, b1, b2, b3, g1, g2, g3, e1, e2, e3, q);
+        if (mir > 0.999) cover(XR - xc, b1, b2, b3, g1, g2, g3, e1, e2, e3, q);
+        else if (mir > 0.001) {
+          // a turning acid shows both its stackings at once
+          cover(XR - xc, b1, b2, b3, g1, g2, g3, e1, e2, e3, q2);
+          for (let i = 0; i < 5; i++) q[i] += (q2[i] - q[i]) * mir;
+        }
+        let w0 = q[0] * rows[o + 7], w1 = q[1] * rows[o + 8], w2 = q[2] * rows[o + 9], t3 = q[3] * rows[o + 10];
+        const wn = 1 / (w0 + w1 + w2 + t3 + 1e-6);
+        w0 *= wn, w1 *= wn, w2 *= wn, t3 *= wn;
+        const ridge = q[4];
         r = w0 * c0r + w1 * c1r + w2 * c2r + t3 * c3r;
         g = w0 * c0g + w1 * c1g + w2 * c2g + t3 * c3g;
         b = w0 * c0b + w1 * c1b + w2 * c2b + t3 * c3b;
-        // the S-curves glow, most where two species are level and the buffer is strongest
-        const e1 = (xc - b1) / 3, e2 = (xc - b2) / 3, e3 = (xc - b3) / 3;
-        const ridge = min(1.2, g1 * exp(-e1 * e1) + g2 * exp(-e2 * e2) + g3 * exp(-e3 * e3));
-        // gold and orange turn to brown when dim, so they get a floor and a lift
-        const wm = w0 * rows[o + 7] + w1 * rows[o + 8] + w2 * rows[o + 9] + t3 * rows[o + 10];
-        const v = max(vr * (1 + 0.3 * wm) * lamp * rv * (1 + 0.26 * lat(S.sc, x, y)), 0.58 * wm) * (1 + 0.5 * ridge);
+        const th = hw[y] + 0.22 * sin(6.2832 * (x / 150 + hw2[y])), cs = cos(th), sn = sin(th) * 0.57735, k1 = (1 - cs) / 3;
+        const r0 = r, g0 = g, b0 = b;
+        r = r0 * (cs + k1) + g0 * (k1 - sn) + b0 * (k1 + sn);
+        g = r0 * (k1 + sn) + g0 * (cs + k1) + b0 * (k1 - sn);
+        b = r0 * (k1 - sn) + g0 * (k1 + sn) + b0 * (cs + k1);
+        const hz = 0.5 + 0.5 * lat(S.sc, x, y), v = vr * lamp * rv * (0.82 + 0.5 * hz * hz) * (1 + 0.5 * ridge);
         r *= v, g *= v, b *= v;
+        // gold, orange and olive turn to brown when dim: wherever the colour has red and green but little blue, keep it bright
+        const mx = max(r, g, b) + 1e-4, lo = min(r, g);
+        const mud = sm(0.12, 0.4, lo / mx) * (1 - sm(0.35, 0.7, b / mx)) * sm(0.7, 0.95, max(w0, w1, w2, t3));
+        const goal = 0.8 + 0.1 * sm(0.6, 1, lo / mx);
+        if (mud > 0 && mx < goal) {
+          const lift = 1 + (mud * (goal - mx)) / mx;
+          r *= lift, g *= lift, b *= lift;
+        }
         const rl = 0.3 * ridge;
         r += rl * (v - r), g += rl * (v - g), b += rl * (v - b);
       } else if (x === XR) {
