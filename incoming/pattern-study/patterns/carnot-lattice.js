@@ -199,7 +199,8 @@ function buildCycle(S, kn, type) {
       if (tmax < 1.1) rho = 1.18 * 1.1;
       tau = cl(pow(rt, g - 1), 1.1, rho / 1.18);
       if (type === 3) tau = max(tau, 1.12 * pow(1.2, g - 1));
-      if (type === 3 && rho / tau > 0.9 * pow(tau, 1 / (g - 1))) tau = pow(rho / 0.9, 1 / g); // cutoff must stay below the compression ratio
+      // the Diesel cutoff ratio rho / tau must stay below its compression ratio
+      if (type === 3 && rho / tau > 0.9 * pow(tau, 1 / (g - 1))) tau = min(pow(rho / 0.9, (g - 1) / g), rho / 1.05);
     }
     const L = mkLegs(type, g, rho, ex, tau);
     let a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9, th = 0;
@@ -369,8 +370,11 @@ function sim(S, d, kn) {
   // ghost memory
   const f = exp(-d / (GTAU * pow(0.71 / rate, 0.35))), gI = S.gI, gU = S.gU;
   for (let i = 0; i < W * H; i++) {
-    gI[i] *= f;
-    gU[i] *= f;
+    if (gI[i] < 1e-5) gI[i] = gU[i] = 0;
+    else {
+      gI[i] *= f;
+      gU[i] *= f;
+    }
   }
   const amp = 0.24 / pow(rate / 0.71, 0.75);
   let running = false;
@@ -527,13 +531,13 @@ export function draw(display, params) {
     const fade = fin * fout * fout;
     // guide path and the work area
     const ramp = c.run ? 0.15 + 0.85 * sm(0.3, 2.6, c.prog) : 1;
-    const ae = (0.1 + 0.75 * c.eta) * ramp * fade;
+    const ae = (0.08 + 0.65 * c.eta) * ramp * fade;
     const fr = 0.5 + 0.5 * gold[0], fg = 0.5 + 0.3 * gold[1], fb2 = 0.5 + 0.2 * gold[2];
     const pI = c.pI, pU = c.pU, mask = c.mask, pH = c.pH;
     for (let i = 0; i < W * H; i++) {
       const m = mask[i], gi = pI[i];
       if (pH[i] > 0.01) {
-        const li = ((pU[i] * 255 + 0.5) | 0) * 3, a = pH[i] * 0.2 * fade;
+        const li = ((pU[i] * 255 + 0.5) | 0) * 3, a = pH[i] * 0.17 * fade;
         buf[i * 3] += lut[li] * a;
         buf[i * 3 + 1] += lut[li + 1] * a;
         buf[i * 3 + 2] += lut[li + 2] * a;
