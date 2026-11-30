@@ -539,5 +539,10 @@
   "allocator": { "label": "메모리 할당", "color": "#ef6f55" },
   "options": { "label": "옵션 가격", "color": "#b59bff" },
   "isovist": { "label": "시야 다각형", "color": "#ffd36b" },
-  "detection": { "label": "신호 검출", "color": "#5aa9ff" }
+  "detection": { "label": "신호 검출", "color": "#5aa9ff" },
+  "levelrepulsion": { "label": "준위 반발", "color": "#5c4dff" },
+  "pitchperception": { "label": "음높이 지각", "color": "#ff8ab0" },
+  "signalprogression": { "label": "신호 연동", "color": "#2ee86a" },
+  "acidbase": { "label": "산·염기 평형", "color": "#e0ff2e" },
+  "heatengine": { "label": "열기관 순환", "color": "#ff3d6e" }
 }
