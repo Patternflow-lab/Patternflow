@@ -534,5 +534,10 @@
   "allostery": { "label": "알로스테릭 결합", "color": "#ff8a65" },
   "boosting": { "label": "부스팅", "color": "#4f9dde" },
   "aquifer": { "label": "대수층 우물", "color": "#2fb5b0" },
-  "centralpattern": { "label": "중심 패턴 발생기", "color": "#c46bd6" }
+  "centralpattern": { "label": "중심 패턴 발생기", "color": "#c46bd6" },
+  "ichnology": { "label": "흔적 화석", "color": "#c9a05c" },
+  "selfthinning": { "label": "자기 솎음", "color": "#8cc152" },
+  "icealbedo": { "label": "얼음 반사 되먹임", "color": "#8fd3f4" },
+  "temperament": { "label": "음률", "color": "#dca12c" },
+  "channelnet": { "label": "최적 하천망", "color": "#3fb8a6" }
 }
