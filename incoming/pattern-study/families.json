@@ -554,5 +554,10 @@
   "hachure": { "label": "해칭 지형도", "color": "#d8704a" },
   "achromat": { "label": "색수차 렌즈", "color": "#6a8fe0" },
   "watershed": { "label": "분수령 침수", "color": "#3f9fd8" },
-  "neuralgas": { "label": "신경 가스 그물", "color": "#b07cf0" }
+  "neuralgas": { "label": "신경 가스 그물", "color": "#b07cf0" },
+  "demosaic": { "label": "디모자이크 가짜 색", "color": "#d65fa8" },
+  "supercooled": { "label": "과냉각 액체", "color": "#5b7fe0" },
+  "angiogenesis": { "label": "혈관 새싹", "color": "#d9544f" },
+  "chebyshevnet": { "label": "체비쇼프 그물", "color": "#8fb35a" },
+  "lightharvest": { "label": "광합성 안테나", "color": "#4fc98a" }
 }
