@@ -544,5 +544,10 @@
   "selfthinning": { "label": "자기 솎음", "color": "#8cc152" },
   "icealbedo": { "label": "얼음 반사 되먹임", "color": "#8fd3f4" },
   "temperament": { "label": "음률", "color": "#dca12c" },
-  "channelnet": { "label": "최적 하천망", "color": "#3fb8a6" }
+  "channelnet": { "label": "최적 하천망", "color": "#3fb8a6" },
+  "levelrepulsion": { "label": "준위 반발", "color": "#5c4dff" },
+  "pitchperception": { "label": "음높이 지각", "color": "#ff8ab0" },
+  "signalprogression": { "label": "신호 연동", "color": "#2ee86a" },
+  "acidbase": { "label": "산·염기 평형", "color": "#e0ff2e" },
+  "heatengine": { "label": "열기관 순환", "color": "#ff3d6e" }
 }
