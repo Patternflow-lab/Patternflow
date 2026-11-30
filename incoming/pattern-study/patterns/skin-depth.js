@@ -1,0 +1,365 @@
+// ===== Patternflow pattern =====
+// Title:   Skin Depth
+// Family:  skineffect
+// Idea:    Two long wires carry alternating current in opposite directions among the stray fields of other cables, drawn in cross-section one above the other: the current crowds into a skin on each disk, lags in phase as it goes in so bands of reversed current run toward the core, the stray fields marble the inside with eddy currents, and the wires' own fields squeeze the flux lines between them.
+// Author:  patternflow-lab
+// Date:    2026-11-30
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: skin effect (Horace Lamb, 1883), the current in a round wire as Bessel modes of complex argument, the first reflection of the proximity effect, pattern round 291
+// Round:   291
+// ===============================
+// @matrix 64x128
+// @knobs Hue=0..1, Speed=0.2..3, Depth=0..1, Gap=0..1
+//
+// Knob 1: Hue. Turns both signs of the current and the flux lines round the wheel, once. At 0 current out of the page is copper-orange, current into it teal and the flux lines periwinkle; at 0.25 green and violet; at 0.5 rose-red and blue; at 0.75 lime and magenta. The two signs always stay 0.43 of the wheel apart, so they never fall on the same colour.
+// Knob 2: Speed. The clock. The drive is ten tones: at 2 the slowest turns 0.28 times a second and the fastest 1.74, each drifting 12 percent on a slow beat of its own, so the rim of a disk flips sign about once a second and the picture does not come round again. At 0.2 everything runs ten times slower and the rim flips every ten seconds; at 3 half as fast again.
+// Knob 3: Depth. How deep the skin goes, as the skin depth of the main tone, 3 LEDs at 0 and 17 at 1 (0.13 and 0.72 of the 24 LED radius), which then wanders by a third either way over a minute. At 0 the current is a ring about 6 LEDs thick with a reversed ring inside it that runs inward as the phase turns, and the core is dark; near 0.5 the core lights and the bands are wide; at 1 one or two blobs fill the disk. The stray fields get stronger as it rises, so the blobs still change.
+// Knob 4: Gap. How far apart the wires stand, centre to centre 49.5 LEDs at 0, which leaves a 1.5 LED gap between the disks, and 78 at 1, a gap of 30. Near together the current bunches onto the facing sides and the flux lines between the wires crowd into a fan of thin arcs; far apart they open into rings round each disk.
+
+const W = 64, H = 128, CX = 31.5, CY = 63.5, R = 24, NR = 40, TWO_PI = 2 * Math.PI;
+const { floor, sqrt, sin, cos, exp, abs, round, min, max, log, pow, atan2, PI } = Math;
+const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
+const sm = (a, b, v) => {
+  const t = cl((v - a) / (b - a), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+
+// The drive is ten tones, each solved on its own because the wire is linear.
+// Their rates are square roots, not ratios of whole numbers, so they never
+// line up again, and each tone has the skin depth its own rate gives it.
+const RATE = [1, 2.236, 0.618, 1.414, 3.317, 1.732, 2.646, 0.828, 3.873, 1.189];
+const AMP = [1, 0.5, 0.6, 0.55, 0.35, 0.5, 0.4, 0.55, 0.3, 0.5];
+const NT = RATE.length, F0 = 0.45, GAIN = 220, DA = 0.14, MM = 6;
+// Stray fields: each wire also sits in the hum of other cables, 6 multipoles
+// (m = 1 to 6) with 2 tones each. Every tone has its own rate, its own angle
+// and a slow drift of that angle; the rates are spread by the golden-ratio
+// conjugate so that no two are near each other or in a simple ratio.
+const TPM = 2, PER = MM * TPM, NS = 2 * PER;
+const SRATE = Array.from({ length: NS }, (_, q) => 0.55 + 3 * ((q * 0.7548776662) % 1));
+const SROT = Array.from({ length: NS }, (_, q) => (q % 2 ? -1 : 1) * (0.03 + 0.1 * ((q * 0.5698402909) % 1)));
+const STRAY = 0.5;
+// The flux of the cables further off is a sum of NW smooth waves across the
+// panel, each with its own direction, wavelength and rate.
+const NW = 16, AW = 0.28;
+const WK = Array.from({ length: NW }, (_, i) => {
+  const lam = 60 + 140 * ((i * 0.6180339887) % 1), be = TWO_PI * ((i * 0.7548776662) % 1);
+  return [(TWO_PI / lam) * cos(be), (TWO_PI / lam) * sin(be)];
+});
+const WR = Array.from({ length: NW }, (_, i) => 0.35 + 1.4 * ((i * 0.5698402909) % 1));
+
+function hsv(h, s, v, out) {
+  h = (h - floor(h)) * 6;
+  const i = floor(h) % 6, f = h - floor(h), p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s);
+  const rgb = [[v, t, p], [q, v, p], [p, v, t], [p, q, v], [t, p, v], [v, p, q]][i];
+  out[0] = rgb[0];
+  out[1] = rgb[1];
+  out[2] = rgb[2];
+}
+
+// J_m of a complex argument z by its power series,
+//   J_m(z) = (z/2)^m sum_n (-z^2/4)^n / (n! (n+m)!),
+// into o as [re, im]. |z| stays under 15 here, so about 50 terms do it and a
+// digit or two goes to cancelling.
+function bes(zr, zi, m, o) {
+  const qr = -(zr * zr - zi * zi) / 4, qi = -(2 * zr * zi) / 4, hr = zr / 2, hi = zi / 2;
+  let tr = 1, ti = 0;
+  for (let i = 1; i <= m; i++) {
+    const a = tr * hr - ti * hi, b = tr * hi + ti * hr;
+    tr = a / i;
+    ti = b / i;
+  }
+  let sr = tr, si = ti;
+  for (let n = 0; n < 100; n++) {
+    const a = tr * qr - ti * qi, b = tr * qi + ti * qr, d = (n + 1) * (n + 1 + m);
+    tr = a / d;
+    ti = b / d;
+    sr += tr;
+    si += ti;
+    if (abs(tr) + abs(ti) < 1e-14 * (abs(sr) + abs(si))) break;
+  }
+  o[0] = sr;
+  o[1] = si;
+}
+
+const tmp = new Float64Array(2), tmp2 = new Float64Array(2);
+
+function mk() {
+  return { g0r: new Float64Array(NR), g0i: new Float64Array(NR), g1r: new Float64Array(NR), g1i: new Float64Array(NR), br: 0, bi: 0, peak: 1 };
+}
+
+// One tone of the drive. Wire 1 sits at the origin of its own polar frame
+// (r, theta) with theta measured toward wire 2 and carries a unit current;
+// wire 2 is its mirror image with the current reversed. Inside a wire
+//   J(r, theta) = c0 J0(k r) + c1 J1(k r) cos theta,   k = (1 - i) / delta,
+// with the total current fixing c0 = k / (2 pi R J1(kR)). The other wire's
+// field, A = -(r / D) cos theta in units of mu0 I / 2 pi, and the wire's own
+// dipole echo from the other side set c1 = -k / (pi D J0(kR) (1 + (R/D)^2 rho))
+// with rho = 2 J1(x) / (x J0(x)) - 1 and x = kR. What is left out is the next
+// echo, of order (R/D)^4, and the m = 2 mode.
+function tone(T, delta, D) {
+  const kr = 1 / delta, ki = -1 / delta, xr = kr * R, xi = ki * R;
+  bes(xr, xi, 0, tmp);
+  bes(xr, xi, 1, tmp2);
+  const j0r = tmp[0], j0i = tmp[1], j1r = tmp2[0], j1i = tmp2[1];
+  // x J0(x) and 2 J1(x) / (x J0(x))
+  const xj0r = xr * j0r - xi * j0i, xj0i = xr * j0i + xi * j0r;
+  const nr = 2 * j1r, ni = 2 * j1i, dd = xj0r * xj0r + xj0i * xj0i;
+  const rhor = (nr * xj0r + ni * xj0i) / dd - 1, rhoi = (ni * xj0r - nr * xj0i) / dd;
+  const q = (R / D) * (R / D);
+  const er = 1 + q * rhor, ei = q * rhoi;
+  // c0 = k / (2 pi R J1(x))
+  let den = 2 * PI * R * (j1r * j1r + j1i * j1i);
+  const c0r = (kr * j1r + ki * j1i) / den, c0i = (ki * j1r - kr * j1i) / den;
+  // c1 = -k / (pi D J0(x) e)
+  const pr = j0r * er - j0i * ei, pi = j0r * ei + j0i * er;
+  den = PI * D * (pr * pr + pi * pi);
+  const c1r = -(kr * pr + ki * pi) / den, c1i = -(ki * pr - kr * pi) / den;
+  // beta = -R^2 rho / (D e): the dipole that the field outside carries
+  const bd = D * (er * er + ei * ei);
+  T.br = (-R * R * (rhor * er + rhoi * ei)) / bd;
+  T.bi = (-R * R * (rhoi * er - rhor * ei)) / bd;
+  let peak = 0;
+  for (let j = 0; j < NR; j++) {
+    const r = (R * j) / (NR - 1);
+    bes(kr * r, ki * r, 0, tmp);
+    bes(kr * r, ki * r, 1, tmp2);
+    T.g0r[j] = c0r * tmp[0] - c0i * tmp[1];
+    T.g0i[j] = c0r * tmp[1] + c0i * tmp[0];
+    T.g1r[j] = c1r * tmp2[0] - c1i * tmp2[1];
+    T.g1i[j] = c1r * tmp2[1] + c1i * tmp2[0];
+    const m = sqrt(T.g0r[j] * T.g0r[j] + T.g0i[j] * T.g0i[j]) + sqrt(T.g1r[j] * T.g1r[j] + T.g1i[j] * T.g1i[j]);
+    if (m > peak) peak = m;
+  }
+  T.peak = peak;
+}
+
+// A stray field of multipole m that oscillates at this tone. A field
+// A = gamma r^m cos(m theta - alpha) outside drives, in a round wire,
+//   J = c J_m(k r) cos(m theta - alpha),   c = 2 m gamma R^(m-1) k / J_(m-1)(kR),
+// from matching A and dA/dr at r = R. The strength is set so that the
+// largest J is `amp`; what is kept is the phase of c, which is what makes
+// the current lag the field by a different amount at every depth.
+function stray(T, m, delta, amp) {
+  const kr = 1 / delta, ki = -1 / delta;
+  bes(kr * R, ki * R, m - 1, tmp);
+  // c = 2 m R^(m-1) k / J_(m-1)(x)
+  const dd = tmp[0] * tmp[0] + tmp[1] * tmp[1], sc = 2 * m * pow(R, m - 1);
+  const cr = (sc * (kr * tmp[0] + ki * tmp[1])) / dd, ci = (sc * (ki * tmp[0] - kr * tmp[1])) / dd;
+  let peak = 1e-30;
+  for (let j = 0; j < NR; j++) {
+    const r = (R * j) / (NR - 1);
+    bes(kr * r, ki * r, m, tmp2);
+    T.g0r[j] = cr * tmp2[0] - ci * tmp2[1];
+    T.g0i[j] = cr * tmp2[1] + ci * tmp2[0];
+    peak = max(peak, sqrt(T.g0r[j] * T.g0r[j] + T.g0i[j] * T.g0i[j]));
+  }
+  const k = amp / peak;
+  for (let j = 0; j < NR; j++) {
+    T.g0r[j] *= k;
+    T.g0i[j] *= k;
+  }
+}
+
+// Everything that depends only on where the two disks stand.
+function geometry(S, D) {
+  const g = S.geo, y1 = CY - D / 2, y2 = CY + D / 2;
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const p = y * W + x, dx = x - CX, dy1 = y - y1, dy2 = y - y2;
+      const r1 = max(0.6, sqrt(dx * dx + dy1 * dy1)), r2 = max(0.6, sqrt(dx * dx + dy2 * dy2));
+      g.L[p] = -log(r1) + log(r2);
+      g.D1[p] = dy1 / (r1 * r1) + dy2 / (r2 * r2);
+      let rr = 0, th = 0;
+      if (r1 < R + 0.7) {
+        g.id[p] = 1;
+        rr = r1;
+        g.ct[p] = dy1 / r1;
+        th = atan2(dy1, dx);
+      } else if (r2 < R + 0.7) {
+        g.id[p] = 2;
+        rr = r2;
+        g.ct[p] = -dy2 / r2;
+        th = atan2(dy2, dx);
+      } else g.id[p] = 0;
+      g.rr[p] = rr;
+      for (let m = 1; m <= MM; m++) {
+        g.cm[m - 1][p] = cos(m * th);
+        g.sm[m - 1][p] = sin(m * th);
+      }
+      // Where this pixel falls in the radial tables.
+      const f = (cl(rr, 0, R) / R) * (NR - 1), i0 = min(NR - 2, floor(f));
+      g.i0[p] = i0;
+      g.w[p] = f - i0;
+    }
+  S.gD = D;
+}
+
+export function setup(params) {
+  const n = W * H, ts = [], ph = [], ss = [], sp = [];
+  for (let k = 0; k < NT; k++) {
+    ts.push(mk());
+    ph.push(1.3 * k * k + 0.7 * k);
+  }
+  for (let q = 0; q < NS; q++) {
+    ss.push(mk());
+    sp.push(2.1 * q + 0.37 * q * q);
+  }
+  const prof = () => Array.from({ length: 2 * MM }, () => new Float64Array(NR));
+  const cm = [], sm2 = [];
+  for (let m = 0; m < MM; m++) {
+    cm.push(new Float32Array(n));
+    sm2.push(new Float32Array(n));
+  }
+  params.s = {
+    hue: 0, speed: 2, depth: 0, gap: 0.06, dq: 0,
+    T: 0, ph, sp, gD: -1, c: [0, 0, 0], c2: [0, 0, 0], ts, ss,
+    geo: { L: new Float32Array(n), D1: new Float32Array(n), id: new Uint8Array(n), rr: new Float32Array(n), ct: new Float32Array(n), i0: new Uint8Array(n), w: new Float32Array(n), cm, sm: sm2 },
+    A: new Float32Array(n), amb: new Float32Array(n), aph: Array.from({ length: NW }, (_, i) => 2.3 * i),
+    colC: WK.map((k) => Float32Array.from({ length: W }, (_, x) => cos(k[0] * (x - CX)))),
+    colS: WK.map((k) => Float32Array.from({ length: W }, (_, x) => sin(k[0] * (x - CX)))),
+    rowC: WK.map(() => new Float32Array(H)), rowS: WK.map(() => new Float32Array(H)),
+    G0: new Float64Array(NR), G1: new Float64Array(NR),
+    // [wire][2 (m - 1) + 0 or 1] the cos and sin parts of each multipole
+    GS: [prof(), prof()],
+    u: { l: 0, d: 0, pk: 1 },
+  };
+}
+
+export function update(dt, input, params) {
+  if (!params.s) setup(params);
+  const S = params.s, k = input.knobValues || [0, 2, 0, 0.06], d = cl(dt || 0, 0, 0.1);
+  S.hue = k[0];
+  S.speed = cl(k[1], 0.2, 3);
+  S.depth = cl(k[2], 0, 1);
+  S.gap = cl(k[3], 0, 1);
+  // The clock runs at Speed / 2, so a Speed of 2 is one second a second.
+  const h = d * S.speed / 2;
+  S.T += h;
+  const T = S.T;
+  const wander = exp(0.22 * sin((TWO_PI * T) / 67 + 0.5) + 0.12 * sin((TWO_PI * T) / 23.7 + 1.7));
+  const delta = 0.13 * pow(5.5, S.depth) * R * wander;
+  const D = 2 * R + 1.5 + S.gap * (78 - 2 * R - 1.5);
+  if (abs(D - S.gD) > 0.02) geometry(S, D);
+  for (let i = 0; i < NW; i++) {
+    S.aph[i] += TWO_PI * F0 * WR[i] * (1 + 0.15 * sin((TWO_PI * T) / (29 + 3.7 * i) + i)) * h;
+    for (let y = 0; y < H; y++) {
+      const a = WK[i][1] * (y - CY) + S.aph[i];
+      S.rowC[i][y] = cos(a);
+      S.rowS[i][y] = sin(a);
+    }
+  }
+  const G0 = S.G0, G1 = S.G1, u = S.u;
+  G0.fill(0);
+  G1.fill(0);
+  for (const wire of S.GS) for (const a of wire) a.fill(0);
+  u.l = 0;
+  u.d = 0;
+  let pk2 = 0;
+  for (let q = 0; q < NT; q++) {
+    // Each tone drifts in rate on its own slow beat.
+    const f = F0 * RATE[q] * (1 + 0.12 * sin((TWO_PI * T) / (23 + 3.1 * q) + 1.7 * q));
+    S.ph[q] += TWO_PI * f * h;
+    const t = S.ts[q];
+    tone(t, delta / sqrt(RATE[q]), D);
+    const a = AMP[q], cp = cos(S.ph[q]), sp = sin(S.ph[q]);
+    for (let j = 0; j < NR; j++) {
+      G0[j] += a * (t.g0r[j] * cp - t.g0i[j] * sp);
+      G1[j] += a * (t.g1r[j] * cp - t.g1i[j] * sp);
+    }
+    // The current in the wire now, and the dipole's share of the flux function.
+    u.l += a * cp;
+    u.d += a * (t.br * cp - t.bi * sp);
+    pk2 += (a * t.peak) * (a * t.peak);
+  }
+  // The stray tables only follow the skin depth, which drifts slowly, so they
+  // are rebuilt when it has moved by 1.5 percent.
+  const dq = round(log(delta) / 0.015);
+  const rebuild = dq !== S.dq;
+  S.dq = dq;
+  const amp = STRAY * (1 + 3 * S.depth) * S.ts[0].peak;
+  for (let q = 0; q < NS; q++) {
+    const wire = q >= PER ? 1 : 0, m = floor((q % PER) / TPM) + 1;
+    const f = F0 * SRATE[q] * (1 + 0.1 * sin((TWO_PI * T) / (19 + 2.3 * q) + 0.9 * q));
+    S.sp[q] += TWO_PI * f * h;
+    const t = S.ss[q];
+    if (rebuild) stray(t, m, exp(dq * 0.015) / sqrt(SRATE[q]), 1);
+    const ka = amp;
+    // The angle of the stray field turns slowly and wobbles.
+    const al = 0.9 * q + TWO_PI * SROT[q] * T + 0.5 * sin((TWO_PI * T) / (17 + 2.3 * q));
+    const cp = cos(S.sp[q]), sp = sin(S.sp[q]), ca = cos(al), sa = sin(al);
+    const A = S.GS[wire][2 * (m - 1)], B = S.GS[wire][2 * (m - 1) + 1];
+    for (let j = 0; j < NR; j++) {
+      const v = ka * (t.g0r[j] * cp - t.g0i[j] * sp);
+      A[j] += v * ca;
+      B[j] += v * sa;
+    }
+  }
+  // Ten tones rarely peak together, so the picture is scaled to what the
+  // wire carries this frame, with a floor so that a moment of nearly no
+  // current is not blown up to full.
+  let top = 0;
+  for (let j = 0; j < NR; j++) {
+    let v = abs(G0[j]) + abs(G1[j]);
+    for (let w = 0; w < 2; w++) {
+      let e = 0;
+      for (let a = 0; a < 2 * MM; a++) e += abs(S.GS[w][a][j]);
+      top = max(top, v + e);
+    }
+  }
+  u.pk = max(top, 0.5 * sqrt(pk2 / 2));
+}
+
+export function draw(display, params) {
+  const S = params.s;
+  if (!S || S.gD < 0) return;
+  const g = S.geo, A = S.A, u = S.u, G0 = S.G0, G1 = S.G1, c = S.c, c2 = S.c2;
+  const inv = 1 / u.pk, lg = 1 / log(1 + GAIN);
+  const h0 = S.hue + 0.06, hOut = h0, hIn = h0 + 0.43, hLine = h0 + 0.6;
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const p = y * W + x;
+      A[p] = u.l * g.L[p] + u.d * g.D1[p];
+      let a = 0;
+      for (let i = 0; i < NW; i++) a += AW * (S.colC[i][x] * S.rowC[i][y] - S.colS[i][x] * S.rowS[i][y]);
+      S.amb[p] = a;
+    }
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const p = y * W + x;
+      // The flux function outside the wires: a line wherever it crosses a
+      // level, and a cool haze that follows its sign.
+      const a0 = A[p];
+      const ax = (A[y * W + min(W - 1, x + 1)] - A[y * W + max(0, x - 1)]) * 0.5;
+      const ay = (A[min(H - 1, y + 1) * W + x] - A[max(0, y - 1) * W + x]) * 0.5;
+      const gr = sqrt(ax * ax + ay * ay) + 1e-4;
+      const q = a0 / DA - 0.5, fr = abs(q - round(q)) * DA;
+      const dist = fr / gr, pitch = DA / gr;
+      const line = exp(-(dist * dist) / 1.8) * sm(1.8, 4, pitch);
+      // The cables further off move the haze but not the lines.
+      const am = S.amb[p], haze = 0.5 + 0.5 * Math.tanh((0.6 * a0 + am) / 0.45);
+      hsv(hLine + 0.07 * Math.tanh(am / 0.4), 0.62 - 0.25 * line, 0.06 + 0.26 * haze + 0.42 * line, c);
+      let r = c[0], gg = c[1], bb = c[2];
+      const id = g.id[p];
+      if (id) {
+        const rr = g.rr[p], ct = g.ct[p], i0 = g.i0[p], w = g.w[p], i1 = i0 + 1, v = 1 - w;
+        const cov = cl(R + 0.5 - rr, 0, 1);
+        // The current density here, from the radial profiles the tones add up to.
+        let j = G0[i0] * v + G0[i1] * w + ct * (G1[i0] * v + G1[i1] * w);
+        if (id === 2) j = -j;
+        const GS = S.GS[id - 1];
+        for (let m = 0; m < MM; m++) {
+          const a = GS[2 * m], b = GS[2 * m + 1];
+          j += (a[i0] * v + a[i1] * w) * g.cm[m][p] + (b[i0] * v + b[i1] * w) * g.sm[m][p];
+        }
+        const s = j * inv;
+        const lvl = log(1 + GAIN * min(1, abs(s))) * lg;
+        hsv(s >= 0 ? hOut : hIn, 0.92 - 0.55 * lvl * lvl * lvl, 0.04 + 0.96 * lvl, c2);
+        // The rim of the metal shows even where the current crosses zero.
+        const rim = 0.2 * exp(-((rr - R + 0.3) * (rr - R + 0.3)) / 0.5);
+        r = r * (1 - cov) + (c2[0] + rim) * cov;
+        gg = gg * (1 - cov) + (c2[1] + rim * 0.8) * cov;
+        bb = bb * (1 - cov) + (c2[2] + rim * 0.7) * cov;
+      }
+      display.setPixel(x, y, round(cl(r, 0, 1) * 255), round(cl(gg, 0, 1) * 255), round(cl(bb, 0, 1) * 255));
+    }
+}
