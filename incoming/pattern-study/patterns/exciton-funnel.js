@@ -9,7 +9,7 @@
 // Round:   298
 // ===============================
 // @matrix 64x128
-// @knobs Hue=0..1, Light=0.8..3.5, Quench=-1..1, Coupling=-1..1
+// @knobs Hue=0..1, Light=1..4, Quench=-1..1, Coupling=-1..1
 //
 // Knob 1: Hue. placeholder
 // Knob 2: Light. placeholder
@@ -22,6 +22,7 @@ const TAU = 2 * PI;
 const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sm = (a, b, v) => ((v = cl((v - a) / (b - a), 0, 1)), v * v * (3 - 2 * v));
 const expo = (rate) => -log(1 - random()) / rate;
+const gauss = () => (random() + random() + random() + random() - 2) * 1.7320508;
 
 function hsv(h, s, v, out) {
   h = h - floor(h);
@@ -36,13 +37,13 @@ const R1 = 4.7, R2A = 7.8, R2B = 8.7;
 const RP = 1.35;                 // pigment disc radius
 const NPU = 19;                  // nodes a unit: the centre, 6 + 6 + 6 pigments
 // kinetics
-const K0 = 2.2;                  // nearest-neighbour downhill hop rate at coupling 1, per second
+const K0 = 2.8;                  // nearest-neighbour downhill hop rate at coupling 1, per second
 const KD = 0.62;                 // decay (heat or fluorescence) rate, per second
 const KT = 18;                   // trapping rate at an open centre
 const KB = 20;                   // bounce rate out of a closed centre
-const KQ = 22;                   // loss rate on a fully quenched pigment
-const EQ = 2.2;                  // how far a quenched pigment drops in energy (kT)
-const LAMBDA0 = 0.027;           // photons a second a unit of absorption weight at light 1
+const KQ = 14;                   // loss rate on a fully quenched pigment
+const EQ = 1.6;                  // how far a quenched pigment drops in energy (kT)
+const LAMBDA0 = 0.024;           // photons a second a unit of absorption weight at light 1
 
 export function setup(params) {
   const ux = [], uy = [];
@@ -58,6 +59,7 @@ export function setup(params) {
   const NU = ux.length, NN = NU * NPU;
   const X = new Float32Array(NN), Y = new Float32Array(NN), U = new Int16Array(NN), CLS = new Uint8Array(NN);
   const E0 = new Float32Array(NN), THR = new Float32Array(NN), ABS = new Float32Array(NN), HU = new Float32Array(NN);
+  const BW = new Float32Array(NN * 4);
   const rcIdx = new Int16Array(NU), sumw = new Float32Array(NU);
   let n = 0;
   for (let u = 0; u < NU; u++) {
@@ -78,13 +80,17 @@ export function setup(params) {
       X[n] = ux[u] + r * cos(a); Y[n] = uy[u] + r * sin(a); U[n] = u;
       CLS[n] = outer ? 0 : 1;
       E0[n] = (outer ? -0.2 : -1.8) + (random() - 0.5) * 0.5;
-      THR[n] = outer ? 0.12 + 0.5 * random() : 0.35 + 0.5 * random();
+      THR[n] = outer ? 0.1 + 0.75 * random() : 0.35 + 0.6 * random();
       ABS[n] = outer ? 1.5 : 1.2;
       HU[n] = (outer ? 0.71 : 0.5) + (random() - 0.5) * 0.04;
       n++;
     }
   }
-  for (let i = 0; i < NN; i++) sumw[U[i]] += ABS[i];
+  for (let i = 0; i < NN; i++) {
+    sumw[U[i]] += ABS[i];
+    BW[i * 4] = 0.2 + 0.3 * random(); BW[i * 4 + 1] = random() * TAU;
+    BW[i * 4 + 2] = 0.4 + 0.5 * random(); BW[i * 4 + 3] = random() * TAU;
+  }
   // keep pigments apart where the jitter pushed them together
   for (let it = 0; it < 24; it++) {
     for (let i = 0; i < NN; i++) {
@@ -122,11 +128,11 @@ export function setup(params) {
   nbS[NN] = nbI.length;
 
   const S = {
-    NU, NN, X, Y, U, CLS, E0, THR, ABS, HU, rcIdx, sumw, nbS, nbI: Int16Array.from(nbI), nbW: Float32Array.from(nbW),
+    NU, NN, X, Y, U, CLS, E0, THR, ABS, HU, BW, rcIdx, sumw, nbS, nbI: Int16Array.from(nbI), nbW: Float32Array.from(nbW),
     ux: Float32Array.from(ux), uy: Float32Array.from(uy),
-    qs: new Float32Array(NN), exc: new Float32Array(NN), flash: new Float32Array(NN), heat: new Float32Array(NN),
+    qs: new Float32Array(NN), exc: new Float32Array(NN), flash: new Float32Array(NN), heat: new Float32Array(NN), fluo: new Float32Array(NN),
     q: new Float32Array(NU), rate: new Float32Array(NU), rcUntil: new Float32Array(NU).fill(-1), rcVis: new Float32Array(NU),
-    Iu: new Float32Array(NU).fill(1), lv: new Float32Array(NU).fill(0.8),
+    au: Float32Array.from({ length: NU }, () => 0.55 * gauss()), av: new Float32Array(NU), Iu: new Float32Array(NU).fill(1), lv: new Float32Array(NU).fill(0.8),
     ex: [], pulses: [], rb: new Float64Array(64), rtrap: 0, rq: 0, rdec: KD,
     T: 0, m: 1, Lk: 1, Qk: 0.5, h0: 0, warm: false,
     acc: new Float32Array(N * 3), out: new Uint8Array(N * 3), gnd: new Float32Array(9 * 17),
@@ -139,14 +145,14 @@ export function setup(params) {
 }
 
 const CLOUD = [
-  [TAU / 52, 0.9, 0.55], [TAU / 83, 2.3, 0.38], [TAU / 131, 4.0, 0.7],
+  [TAU / 44, 0.9, 1.5], [TAU / 61, 2.3, 1.1], [TAU / 97, 4.0, 1.9],
 ];
 function lightField(S, T) {
   const p = S.ph;
-  S.spx = 32 + 34 * sin(0.052 * T + p[0]) + 10 * sin(0.131 * T + p[1]);
-  S.spy = 64 + 60 * sin(0.037 * T + p[2]) + 14 * sin(0.093 * T + p[3]);
-  S.sps = 24 + 6 * sin(0.061 * T + p[4]);
-  S.G = 0.9 * exp(0.35 * (0.6 * sin(0.134 * T + p[5]) + 0.5 * sin(0.0881 * T + p[6]) + 0.35 * sin(0.2307 * T + p[0] + p[3])));
+  S.spx = 32 + 34 * sin(0.11 * T + p[0]) + 10 * sin(0.23 * T + p[1]);
+  S.spy = 64 + 60 * sin(0.083 * T + p[2]) + 14 * sin(0.17 * T + p[3]);
+  S.sps = 24 + 6 * sin(0.09 * T + p[4]);
+  S.G = 0.9 * exp(0.35 * (0.6 * sin(0.2 * T + p[5]) + 0.5 * sin(0.15 * T + p[6]) + 0.35 * sin(0.33 * T + p[0] + p[3])));
 }
 function lightAt(S, x, y, T) {
   const dx = x - S.spx, dy = y - S.spy;
@@ -162,7 +168,7 @@ function lightAt(S, x, y, T) {
 // how bright the pigments and the membrane show in light I: the spatial pattern of the light always reads,
 // and the whole picture is a little dimmer at dusk and a little brighter in full sun
 function shine(I, Lk) {
-  return (0.8 + 0.3 * tanh(1.1 * log(max(I, 0.05) / 0.75))) * (0.82 + 0.18 * tanh(1.2 * log(Lk))) / 0.82;
+  return (0.8 + 0.35 * tanh(1.1 * log(max(I, 0.05) / 0.75))) * (0.82 + 0.18 * tanh(1.2 * log(Lk))) / 0.82;
 }
 
 function poisson(mean) {
@@ -205,7 +211,7 @@ function rates(S, i) {
 const travel = (m) => 0.055 + 0.03 / sqrt(m);
 
 function spawn(S, i, t) {
-  const e = { cur: i, prev: i, tHop: t, trav: 0, tev: 0, dead: false, kind: 0, tDie: 0, tr: [] };
+  const e = { cur: i, prev: i, tHop: t, trav: 0, tev: 0, dead: false, kind: 0, tDie: 0, tr: [], t0: t, hops: 0 };
   e.tev = t + expo(rates(S, i));
   S.flash[i] = 1;
   S.ex.push(e);
@@ -223,6 +229,7 @@ function runEvents(S, e) {
     }
     if (j >= 0) {
       e.prev = i;
+      e.hops++;
       e.cur = j;
       e.tHop = t;
       e.trav = travel(S.m);
@@ -232,7 +239,7 @@ function runEvents(S, e) {
     r -= S.rdec;
     e.dead = true;
     e.tDie = t;
-    if (r < 0) { e.kind = 0; break; }
+    if (r < 0) { e.kind = 0; S.fluo[i] = 1; break; }
     r -= S.rq;
     if (r < 0) { e.kind = 1; S.heat[i] = 1; break; }
     if (S.rtrap > 0) {
@@ -251,13 +258,16 @@ function advance(S, dt) {
   const T = S.T;
   lightField(S, T);
   const { NU, NN, U, CLS, THR, ABS, X, Y } = S;
-  const aR = 1 - exp(-dt / 6), aQ = 1 - exp(-dt / 3.5), aE = exp(-dt / 0.12), aF = exp(-dt / 0.09), aH = exp(-dt / 0.6);
+  const aR = 1 - exp(-dt / 6), aQ = 1 - exp(-dt / 3.5), aE = exp(-dt / 0.1), aF = exp(-dt / 0.09), aH = exp(-dt / 0.45), aL = exp(-dt / 0.14);
   for (let u = 0; u < NU; u++) {
     const I = lightAt(S, S.ux[u], S.uy[u], T);
     S.Iu[u] = I;
-    const IL = I * S.Lk;
-    S.lv[u] = shine(I, S.Lk);
-    const mean = LAMBDA0 * IL * S.sumw[u] * dt;
+    // the size of the antenna wanders on its own, a random walk of about 7 s
+    S.au[u] += -S.au[u] * dt / 7 + 0.55 * sqrt((2 * dt) / 7) * gauss();
+    const ea = exp(S.au[u]);
+    S.av[u] += (S.au[u] - S.av[u]) * (1 - exp(-dt / 1.5));
+    S.lv[u] = shine(I, S.Lk) * (1 + 0.4 * tanh(S.av[u] * 1.5));
+    const mean = LAMBDA0 * I * S.Lk * ea * S.sumw[u] * dt;
     const cnt = poisson(mean);
     for (let c = 0; c < cnt; c++) {
       // pick the pigment that catches it
@@ -270,7 +280,7 @@ function advance(S, dt) {
     }
     S.rate[u] += (cnt / dt - S.rate[u]) * aR;
     const g = S.rate[u] / (S.rate[u] + 0.45);
-    const tq = cl(S.Qk * 1.0 * g, 0, 1);
+    const tq = cl(S.Qk * g, 0, 1);
     S.q[u] += (tq - S.q[u]) * aQ;
     const closed = T < S.rcUntil[u] ? 1 : 0;
     S.rcVis[u] += (closed - S.rcVis[u]) * (1 - exp(-dt * (closed ? 10 : 3.5)));
@@ -280,6 +290,7 @@ function advance(S, dt) {
     S.exc[i] *= aE;
     S.flash[i] *= aF;
     S.heat[i] *= aH;
+    S.fluo[i] *= aL;
   }
   for (const e of S.ex) {
     runEvents(S, e);
@@ -356,13 +367,13 @@ function posOf(S, e, T) {
 
 function render(S) {
   const acc = S.acc, T = S.T, h0 = S.h0, c = S.c, c2 = S.c2;
-  const { NU, NN, X, Y, U, CLS, E0, HU } = S;
+  const { NU, NN, X, Y, U, CLS, E0, HU, BW } = S;
   // membrane: a deep green-blue ground, brighter where the light is
   hsv(0.49 + h0, 0.5, 1, c);
   const gx = 9, gy = 17;
   for (let j = 0; j < gy; j++) {
     for (let i = 0; i < gx; i++) {
-      S.gnd[j * gx + i] = 0.1 * shine(lightAt(S, i * 8, j * 8, T), S.Lk) / 0.8;
+      S.gnd[j * gx + i] = 0.075 * shine(lightAt(S, i * 8, j * 8, T), S.Lk) / 0.8;
     }
   }
   for (let y = 0; y < H; y++) {
@@ -379,21 +390,23 @@ function render(S) {
     addGlow(acc, S.ux[u], S.uy[u], 7, c[0], c[1], c[2], 0.05 * S.lv[u]);
   }
   // pigments
-  hsv(0.07 + h0, 0.9, 0.8, c2);
+  hsv(0.075 + h0, 0.95, 1, c2);
   for (let i = 0; i < NN; i++) {
     const k = CLS[i];
     if (k === 3) continue;
     const u = U[i];
     hsv(HU[i] + h0, k === 0 ? 0.6 : k === 1 ? 0.8 : 0.9, 1, c);
     const s = S.qs[i], ex = S.exc[i];
-    const base = (k === 0 ? 0.56 : k === 1 ? 0.48 : 0.47) * S.lv[u] / 0.8;
+    const bl = 1 + 0.2 * (sin(BW[i * 4] * T + BW[i * 4 + 1]) + sin(BW[i * 4 + 2] * T + BW[i * 4 + 3]));
+    const base = (k === 0 ? 0.33 : k === 1 ? 0.28 : 0.27) * S.lv[u] * bl / 0.8;
     let r = c[0] * (1 - s) + c2[0] * s, g = c[1] * (1 - s) + c2[1] * s, b = c[2] * (1 - s) + c2[2] * s;
-    const va = base * (1 - 0.35 * s) + 0.3 * ex;
+    const va = base * (1 - 0.05 * s) * (1 + 0.25 * s) + 0.42 * ex;
     // an excited pigment goes toward white
-    r += (1 - r) * ex * 0.4; g += (1 - g) * ex * 0.4; b += (1 - b) * ex * 0.4;
+    r += (1 - r) * ex * 0.32; g += (1 - g) * ex * 0.32; b += (1 - b) * ex * 0.32;
     addDisc(acc, X[i], Y[i], RP, r, g, b, va);
-    addGlow(acc, X[i], Y[i], 1.5, r, g, b, 0.07 + 0.12 * ex);
-    if (S.heat[i] > 0.03) addGlow(acc, X[i], Y[i], 1.8, c2[0], c2[1], c2[2], 0.6 * S.heat[i]);
+    addGlow(acc, X[i], Y[i], 1.5, r, g, b, 0.06 + 0.14 * ex);
+    if (S.heat[i] > 0.03) addGlow(acc, X[i], Y[i], 1.6, c2[0], c2[1], c2[2], 0.55 * S.heat[i]);
+    if (S.fluo[i] > 0.03) addGlow(acc, X[i], Y[i], 2.0, r, g, b, 0.75 * S.fluo[i]);
     if (S.flash[i] > 0.03) {
       hsv(0.6 + h0, 0.2, 1, c);
       addGlow(acc, X[i], Y[i], 1.9, c[0], c[1], c[2], 0.9 * S.flash[i]);
@@ -480,7 +493,7 @@ export function update(dt, input, params) {
   if (!params.s) setup(params);
   const S = params.s, k = input.knobValues || [0, 2, 0, 0.06];
   S.h0 = k[0];
-  S.Lk = cl(k[1], 0.8, 3.5) / 2;
+  S.Lk = cl(k[1], 1, 4) / 2;
   S.Qk = (cl(k[2], -1, 1) + 1) / 2;
   S.m = pow(4, cl(k[3], -1, 1));
   if (!S.warm) {
@@ -490,6 +503,7 @@ export function update(dt, input, params) {
       const I = lightAt(S, S.ux[u], S.uy[u], 0);
       S.rate[u] = LAMBDA0 * I * S.Lk * S.sumw[u];
     }
+    for (let u = 0; u < S.NU; u++) S.av[u] = S.au[u];
     for (let i = 0; i < 280; i++) advance(S, 0.05);
   }
   advance(S, cl(dt || 0, 0, 0.1));
