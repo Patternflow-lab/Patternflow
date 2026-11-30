@@ -27,16 +27,29 @@ function hsv(h, s, v, out) {
 
 const SIG0 = 0.1;        // the lens's own softness in sensor pixels, always on
 const EDGE = 0.1;        // edge width of the star in sensor pixels
-const CG = 0.32;         // chroma gain
+const CG = 0.42;         // chroma gain
+const WN = 800, WR = 0.1;   // the swirl's radius table: 80 px in steps of 0.1
+const WA = [0.045, 0.032, 0.024], WK = [0.16, 0.27, 0.41], WF = [0.31, -0.23, 0.41], WP = [0.8, 2.9, 4.6];
+// the light: sixteen soft pools that drift across the sensor in straight lines and come back in at the far side, each as
+// [vx, vy] px/s, start [x, y], radius, weight. Ten shift the hue of the light and six change its level. The headings follow the
+// golden angle, the speeds run 0.4 to 0.8 px/s, the radii 8 to 12 px.
+const LX = 56, LY = 88, NP = 16, NHUE = 10;
+const fr1 = (v) => v - floor(v);
+const LP = [];
+for (let q = 0; q < NP; q++) {
+  const a = 2.399963 * q + 0.7, sp = 0.4 + 0.4 * fr1(q * 0.618034 + 0.3);
+  const w = (q < NHUE ? 0.2 : 0.14) + (q < NHUE ? 0.14 : 0.1) * fr1(q * 0.414214 + 0.2);
+  LP.push([sp * cos(a), sp * sin(a), LX * fr1(q * 0.754878 + 0.1), LY * fr1(q * 0.569840 + 0.4), 8 + 4 * fr1(q * 0.324718 + 0.6), (q & 1 ? -1 : 1) * w]);
+}
 const AP = 0.5;          // weight of the outer sub-samples of a pixel: the aperture is 0.75 px wide
 
 export function setup(params) {
   params.s = {
-    t: 0, T: 0, ang: 0, ready: false,
+    t: 0, T: 0, tp: 0, hh: 0, ang: 0, ready: false,
     g: new Float32Array(GW * GH), row: new Float32Array(GH), tmp: new Float32Array(GH + 64), cs: new Float64Array(GH + 64),
-    s: new Float32Array(PW * PH), m: new Float32Array(PW * PH),
+    wob: new Float32Array(WN), lc: new Float32Array(PW * PH), ex: new Float32Array(PW), ey: new Float32Array(PH), gh: new Float32Array(PW * PH), gv: new Float32Array(PW * PH), s: new Float32Array(PW * PH), m: new Float32Array(PW * PH),
     out: new Uint8Array(PW * PH * 3),
-    lt: [0, 0, 0], gr: [0, 0, 0], wt: [AP, 1, 1, AP],
+    lt: [0, 0, 0], gr: [0, 0, 0], h0: 0, sat: 0.2, wt: [AP, 1, 1, AP],
     im: new Int16Array(PW), ip: new Int16Array(PW), jm: new Int16Array(PH), jp: new Int16Array(PH),
     ph: [0.3, 1.9, 4.1, 5.2, 2.2, 0.7, 3.3, 5.9],
   };
@@ -85,22 +98,31 @@ function blur(S, sig) {
   }
 }
 
-function star(S, N, ang, cx, cy, ax, ay) {
+function star(S, N, ang, cx, cy, m00, m01, m11, T, sw) {
   const N0 = floor(N), fr = N - N0;
   const mix = sm(0.25, 0.75, fr);
   const w0 = 1 - mix, w1 = mix;
   const k0 = N0 / TP, k1 = (N0 + 1) / TP;
   const gk0 = PI / (N0 * EDGE), gk1 = PI / ((N0 + 1) * EDGE);
-  const g = S.g;
+  const g = S.g, wob = S.wob;
+  // the swirl: a phase, in spoke periods, that depends on the radius alone
+  for (let i = 0; i < WN; i++) {
+    const r = i * WR;
+    let a = 0;
+    for (let q = 0; q < 3; q++) a += sw * WA[q] * sin(WK[q] * r + WF[q] * T + WP[q]);
+    wob[i] = a;
+  }
   for (let gy = 0; gy < GH; gy++) {
-    const y = ((gy + 0.5) / SS - cy) * ay;
+    const dy = (gy + 0.5) / SS - cy;
     for (let gx = 0; gx < GW; gx++) {
-      const x = ((gx + 0.5) / SS - cx) * ax;
+      const dx = (gx + 0.5) / SS - cx;
+      const x = m00 * dx + m01 * dy, y = m01 * dx + m11 * dy;
       const th = atan2(y, x) - ang;
       const r = sqrt(x * x + y * y) + 1e-3;
+      const wb = wob[min(WN - 1, (r / WR + 0.5) | 0)];
       let v = 0;
       if (w0 > 0.002) {
-        const u = k0 * th, q = u - floor(u);
+        const u = k0 * th + wb, q = u - floor(u);
         let t = q * 2 - 1;
         if (t < 0) t = -t;
         let e = 0.5 + (t - 0.5) * min(64, r * gk0);
@@ -108,7 +130,7 @@ function star(S, N, ang, cx, cy, ax, ay) {
         v += w0 * e;
       }
       if (w1 > 0.002) {
-        const u = k1 * th, q = u - floor(u);
+        const u = k1 * th + wb, q = u - floor(u);
         let t = q * 2 - 1;
         if (t < 0) t = -t;
         let e = 0.5 + (t - 0.5) * min(64, r * gk1);
@@ -120,9 +142,33 @@ function star(S, N, ang, cx, cy, ax, ay) {
   }
 }
 
+function pools(S, th) {
+  // per pixel: the hue shift and the level of the light, from the pools
+  const { ex, ey, gh, gv } = S;
+  gh.fill(0);
+  gv.fill(0);
+  for (let q = 0; q < LP.length; q++) {
+    const L = LP[q];
+    const bx = L[2] + L[0] * th, by = L[3] + L[1] * th;
+    const is = -0.5 / (L[4] * L[4]);
+    for (let i = 0; i < PW; i++) {
+      let d = i + 0.5 - bx;
+      d -= LX * Math.round(d / LX);
+      ex[i] = Math.exp(d * d * is);
+    }
+    for (let j = 0; j < PH; j++) {
+      let d = j + 0.5 - by;
+      d -= LY * Math.round(d / LY);
+      ey[j] = Math.exp(d * d * is);
+    }
+    const tgt = q < NHUE ? gh : gv, w = L[5];
+    for (let j = 0; j < PH; j++) for (let i = 0; i < PW; i++) tgt[j * PW + i] += w * ex[i] * ey[j];
+  }
+}
+
 function sensor(S, hueK) {
   // aperture: each sensor pixel averages its sub-samples, the outer ring of them at AP weight
-  const g = S.g, s = S.s, m = S.m, lt = S.lt, gr = S.gr, wt = S.wt;
+  const g = S.g, s = S.s, m = S.m, gr = S.gr, wt = S.wt;
   let wsum = 0;
   for (let b = 0; b < SS; b++) for (let c = 0; c < SS; c++) wsum += wt[b] * wt[c];
   const inv = 1 / wsum;
@@ -137,10 +183,16 @@ function sensor(S, hueK) {
     }
   }
   // Bayer RGGB: the pixel keeps one channel of the scene
+  const h0 = S.h0, sat = S.sat, gh = S.gh, gv = S.gv;
   for (let j = 0; j < PH; j++) {
     for (let i = 0; i < PW; i++) {
       const c = (j & 1) === 0 ? ((i & 1) === 0 ? 0 : 1) : ((i & 1) === 0 ? 1 : 2);
-      m[j * PW + i] = gr[c] + s[j * PW + i] * (lt[c] - gr[c]);
+      const p = j * PW + i;
+      const hh = h0 + gh[p] - floor(h0 + gh[p]);
+      const kk = (5 - 2 * c + hh * 6) % 6;
+      const val = cl(0.84 + gv[p], 0.55, 1);
+      const lc = val - val * sat * max(0, min(kk, 4 - kk, 1));
+      m[p] = gr[c] + s[p] * (lc - gr[c]);
     }
   }
   // bilinear demosaic, mirrored at the edges so the filter colours keep their parity
@@ -188,23 +240,31 @@ export function update(dt, input, params) {
   const S = params.s, k = input.knobValues || [0, 2, 0, 0.06];
   dt = cl(dt || 0, 0, 0.1);
   const spin = cl(k[3], 0, 0.3);
-  const clock = 0.35 + 8 * spin;
+  const clock = 0.45 + 5 * spin;
   S.t += dt;
   S.T += dt * clock;
+  S.tp += dt * (0.6 + 0.4 * clock);
   const T = S.T, ph = S.ph;
-  S.ang -= dt * 0.8 * spin * (1 + 0.35 * sin(0.21 * T + 1.3));
-  const cx = 16 + 7 * sin(0.073 * T + ph[0]) + 4 * sin(0.121 * T + ph[1]) + 2.5 * sin(0.217 * T + ph[2]);
-  const cy = 32 + 13 * sin(0.052 * T + ph[3]) + 7 * sin(0.095 * T + ph[4]) + 3 * sin(0.181 * T + ph[5]);
-  const br = 0.08 * sin(0.089 * T + ph[6]) + 0.03 * sin(0.157 * T + ph[7]);
-  const ax = 1 + br, ay = 1 / (1 + br);
-  const N = 18 * cl(k[1], 1, 4);
+  S.ang -= dt * (0.006 + 0.28 * spin * (1 + 0.35 * sin(0.21 * T + 1.3)));
+  const cx = 16 + 7 * sin(0.217 * T + ph[0]) + 4.5 * sin(0.134 * T + ph[1]) + 3 * sin(0.0757 * T + ph[2]);
+  const cy = 32 + 12 * sin(0.170 * T + ph[3]) + 8 * sin(0.103 * T + ph[4]) + 4 * sin(0.0622 * T + ph[5]);
+  S.cx = cx;
+  S.cy = cy;
+  // the lens squeezes the star along an axis that wanders: scale a along it and 1/a across it
+  const br = 0.1 * sin(0.089 * T + ph[6]) + 0.04 * sin(0.157 * T + ph[7]);
+  const aq = 1 + br, phi = 1.2 * sin(0.047 * T + 0.9), cp = cos(phi), sp = sin(phi);
+  const m00 = aq * cp * cp + sp * sp / aq, m11 = aq * sp * sp + cp * cp / aq, m01 = (aq - 1 / aq) * sp * cp;
+  const N = 18 * cl(k[1], 1, 4) + 0.8 * sin(0.0757 * S.tp + ph[6]) + 0.5 * sin(0.0319 * S.tp + ph[7]);
   const kb = cl(k[2], 0, 1);
-  const sig = SIG0 + 1.5 * kb * kb;
+  const sig = SIG0 + 0.8 * Math.pow(kb, 1.6);
   // scene colours: a tinted ivory light, an ink-blue ground
   const th = S.t;
-  hsv(0.11 + 0.0031 * th + 0.1 * sin(0.0187 * th), 0.14 + 0.05 * sin(0.0131 * th + 1.1), 0.92, S.lt);
-  hsv(0.62, 0.8, 0.17, S.gr);
-  star(S, N, S.ang, cx, cy, ax, ay);
+  S.hh += dt * 0.004 * (1 + 0.5 * sin(0.0113 * th + 1.7));
+  S.h0 = 0.1 + S.hh + 0.07 * sin(0.0187 * th);
+  S.sat = 0.3 + 0.05 * sin(0.0131 * th + 1.1);
+  pools(S, S.tp);
+  hsv(0.62, 0.8, 0.2, S.gr);
+  star(S, N, S.ang, cx, cy, m00, m01, m11, T, cl(N / 36, 0.6, 2));
   blur(S, sig * SS);
   sensor(S, k[0]);
   S.ready = true;
