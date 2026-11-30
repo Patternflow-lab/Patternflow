@@ -1,0 +1,472 @@
+// ===== Patternflow pattern =====
+// Title:   Draped Net
+// Family:  chebyshevnet
+// Idea:    A net of threads that cannot stretch is laid over hills and pits that rise and sink, and seen from above its cells shear out of square wherever the ground curves, shown as a colour that runs from cool teal for a square through gold to coral for a badly sheared one.
+// Author:  patternflow-lab
+// Date:    2026-11-30
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: Chebyshev's net, from Pafnuty Chebyshev's lecture on the cutting of clothes (1878, year from memory): a woven cloth lies on a curved surface only by shearing its squares into rhombi, and the mesh stays the same length on every side, so a net with equal edges can be built from two seed curves by the parallelogram rule. Simplified to seed curves that are gently bowed lines, a surface of six Gaussian hills and pits, and a top-down view with the shear read from the lengths of a cell's diagonals.
+// Round:   298
+// ===============================
+// @matrix 64x128
+// @knobs Hue=0..1, Mesh=1.2..4, Relief=-1..1, Drift=0.03..0.3
+//
+// Knob 1: Hue. A turn added to every hue of the picture.
+// Knob 2: Mesh.
+// Knob 3: Relief.
+// Knob 4: Drift.
+//
+// placeholder, rewritten at the end.
+
+const W = 64, H = 128, NP = W * H;
+const IM = 14, JM = 26, NI = 2 * IM + 1, NJ = 2 * JM + 1, NN = NI * NJ;
+const NH = 7;
+const GX0 = -10, GY0 = -10, GS = 2, GW = 43, GH = 75;
+const { floor, ceil, sqrt, sin, cos, exp, min, max, abs, pow, random, PI } = Math;
+const TP = 2 * PI;
+const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
+const sm = (a, b, v) => ((v = cl((v - a) / (b - a), 0, 1)), v * v * (3 - 2 * v));
+
+function hsv(h, s, v, out) {
+  h = h - floor(h);
+  for (let i = 0; i < 3; i++) {
+    const k = (5 - 2 * i + h * 6) % 6;
+    out[i] = v - v * s * max(0, min(k, 4 - k, 1));
+  }
+}
+
+const CAP = 1.2;              // largest slope the surface may reach
+const LX = -0.55, LY = -0.6, LZ = 0.58; // the light, from the upper left
+
+// hill values at the last call of hf
+let HV = 0, HX = 0, HY = 0;
+
+export function setup(params) {
+  const S = {
+    T: 0, hue: 0, R: 1, a: 9, warm: false,
+    hill: [],
+    cx: new Float32Array(NH), cy: new Float32Array(NH), qa: new Float32Array(NH), qb: new Float32Array(NH), qc: new Float32Array(NH), am: new Float32Array(NH),
+    tx: 0, ty: 0, xc: 32, yc: 64, wx: 0, wy: 0, kx: 0, ky: 0, fx: 0, fy: 0,
+    px: new Float32Array(NN), py: new Float32Array(NN), pz: new Float32Array(NN),
+    ghx: new Float32Array(GW * GH), ghy: new Float32Array(GW * GH), gsh: new Float32Array(GW * GH),
+    sh: new Float32Array(NP), ci: new Uint8Array(NP), tc: new Float32Array(NP), tg: new Float32Array(NP), nc: new Float32Array(NP),
+    lut: new Float32Array(64 * 3), out: new Uint8Array(NP * 3),
+    c: [0, 0, 0], c2: [0, 0, 0], thr: [0, 0, 0], nod: [0, 0, 0], gnd: [0, 0, 0],
+    stat: { fail: 0, nodes: 0, cells: 0, smax: 0, shMean: 0, shMax: 0, cover: 0, fold: 0, minA: 9, p90: 0 },
+  };
+  for (let k = 0; k < NH; k++) {
+    S.hill[k] = {
+      bx: 8 + 48 * random(), by: 8 + 112 * (k + random()) / NH,
+      rx: 8 + 10 * random(), ry: 10 + 14 * random(),
+      wx: 0.010 + 0.016 * random(), wy: 0.008 + 0.014 * random(),
+      fx: random() * TP, fy: random() * TP,
+      a0: 9 + 6 * random(), b1: 0.015 + 0.02 * random(), b2: 0.024 + 0.028 * random(), p1: random() * TP, p2: random() * TP,
+      su: 5.5 + 3.5 * random(), sv: 6 + 4.5 * random(), th: random() * PI, wth: (0.004 + 0.008 * random()) * (random() < 0.5 ? -1 : 1),
+      ws: 0.01 + 0.012 * random(), ps: random() * TP,
+    };
+  }
+  S.ph = [random() * TP, random() * TP, random() * TP, random() * TP, random() * TP, random() * TP];
+  params.s = S;
+}
+
+// The surface: height and its gradient at (x, y), into HV, HX, HY.
+function hf(S, x, y) {
+  const cx = S.cx, cy = S.cy, qa = S.qa, qb = S.qb, qc = S.qc, am = S.am;
+  let h = S.tx * (x - 32) + S.ty * (y - 64), gx = S.tx, gy = S.ty;
+  for (let k = 0; k < NH; k++) {
+    const dx = x - cx[k], dy = y - cy[k];
+    const ax = qa[k] * dx + qb[k] * dy, ay = qb[k] * dx + qc[k] * dy;
+    const q = 0.5 * (ax * dx + ay * dy);
+    if (q > 14) continue;
+    const e = am[k] * exp(-q);
+    h += e;
+    gx -= e * ax;
+    gy -= e * ay;
+  }
+  HV = h;
+  HX = gx;
+  HY = gy;
+}
+
+// Hill parameters at clock T, then the largest slope of the raw surface on a 2 LED grid, then the scale that keeps it under the cap.
+function surface(S) {
+  const T = S.T, hl = S.hill;
+  for (let k = 0; k < NH; k++) {
+    const h = hl[k];
+    S.cx[k] = h.bx + h.rx * sin(h.wx * T + h.fx);
+    S.cy[k] = h.by + h.ry * sin(h.wy * T + h.fy);
+    S.am[k] = h.a0 * (0.8 * sin(h.b1 * T + h.p1) + 0.5 * sin(h.b2 * T + h.p2));
+    const wd = 1 + 0.12 * sin(h.ws * T + h.ps), su = h.su * wd, sv = h.sv * wd;
+    const th = h.th + h.wth * T, c = cos(th), s = sin(th);
+    const iu = 1 / (su * su), iv = 1 / (sv * sv);
+    S.qa[k] = c * c * iu + s * s * iv;
+    S.qb[k] = c * s * (iu - iv);
+    S.qc[k] = s * s * iu + c * c * iv;
+  }
+  const ph = S.ph;
+  const g = 0.12 * (0.65 + 0.35 * sin(0.0071 * T + ph[0])), th = 0.013 * T + ph[1] + 0.8 * sin(0.0049 * T + ph[2]);
+  S.tx = g * cos(th);
+  S.ty = g * sin(th);
+  let smax = 0;
+  const ghx = S.ghx, ghy = S.ghy;
+  for (let j = 0; j < GH; j++) {
+    const y = GY0 + GS * j;
+    for (let i = 0; i < GW; i++) {
+      hf(S, GX0 + GS * i, y);
+      ghx[j * GW + i] = HX;
+      ghy[j * GW + i] = HY;
+      const s = HX * HX + HY * HY;
+      if (s > smax) smax = s;
+    }
+  }
+  smax = sqrt(smax);
+  const u = S.R * smax / CAP;
+  const m = S.R / sqrt(1 + u * u);
+  for (let k = 0; k < NH; k++) S.am[k] *= m;
+  S.tx *= m;
+  S.ty *= m;
+  for (let p = 0; p < GW * GH; p++) {
+    const gx = ghx[p] * m, gy = ghy[p] * m;
+    ghx[p] = gx;
+    ghy[p] = gy;
+    // light: Lambert against the normal, flat ground at LZ
+    const nl = (-gx * LX - gy * LY + LZ) / sqrt(1 + gx * gx + gy * gy);
+    S.gsh[p] = cl(1 + 1.1 * (nl - LZ), 0.58, 1.45);
+  }
+  S.stat.smax = smax * m;
+
+  // the seed curves: a row along y = yc and a column along x = xc, each gently bowed
+  S.xc = 32 + 5 * sin(0.0173 * T + ph[3]) + 3 * sin(0.0311 * T + ph[4]);
+  S.yc = 64 + 8 * sin(0.0137 * T + ph[5]) + 4 * sin(0.0239 * T + ph[3] * 2);
+  const bow = 4.2 + 0.8 * min(S.R, 1);
+  S.wx = bow * sin(0.0097 * T + ph[4] * 3 + 1);
+  S.wy = bow * sin(0.0083 * T + ph[2] * 2 + 2);
+  S.kx = TP / 150 + 0.004 * sin(0.0061 * T);
+  S.ky = TP / 120 + 0.004 * sin(0.0053 * T + 1);
+  S.fx = ph[0] * 2 + 0.31 * sin(0.0113 * T);
+  S.fy = ph[1] * 2 + 0.29 * sin(0.0127 * T + 2);
+}
+
+// Build the nodes. Row seed P(i, 0), column seed P(0, j), then each quadrant by the parallelogram rule.
+function net(S) {
+  const a = S.a, px = S.px, py = S.py, pz = S.pz;
+  const ni = min(IM, ceil(46 / (0.6 * a)) + 1), nj = min(JM, ceil(78 / (0.6 * a)) + 1);
+  S.ni = ni;
+  S.nj = nj;
+  const id = (i, j) => (i + IM) * NJ + (j + JM);
+  let fail = 0;
+  const xc = S.xc, yc = S.yc;
+  hf(S, xc, yc);
+  const o = id(0, 0);
+  px[o] = xc;
+  py[o] = yc;
+  pz[o] = HV;
+  // the row seed
+  const wy = S.wy, ky = S.ky, fy = S.fy, sfy = sin(fy);
+  for (let sg = -1; sg <= 1; sg += 2) {
+    let p0 = xc, y0 = yc, h0 = pz[o];
+    for (let n = 1; n <= ni; n++) {
+      let dp = sg * a * 0.95;
+      for (let it = 0; it < 6; it++) {
+        const q = p0 + dp, arg = ky * (q - xc) + fy;
+        const yq = yc + wy * (sin(arg) - sfy), dyq = wy * ky * cos(arg);
+        hf(S, q, yq);
+        const dy = yq - y0, dh = HV - h0;
+        const f = dp * dp + dy * dy + dh * dh - a * a;
+        let df = 2 * dp + 2 * dy * dyq + 2 * dh * (HX + HY * dyq);
+        if (abs(df) < 0.5) df = df < 0 ? -0.5 : 0.5;
+        const step = cl(f / df, -0.4 * a, 0.4 * a);
+        dp -= step;
+        if (abs(step) < 1e-3) break;
+      }
+      const q = p0 + dp, arg = ky * (q - xc) + fy;
+      const yq = yc + wy * (sin(arg) - sfy);
+      hf(S, q, yq);
+      const t = id(sg * n, 0);
+      px[t] = q;
+      py[t] = yq;
+      pz[t] = HV;
+      p0 = q;
+      y0 = yq;
+      h0 = HV;
+    }
+  }
+  // the column seed
+  const wx = S.wx, kx = S.kx, fx = S.fx, sfx = sin(fx);
+  for (let sg = -1; sg <= 1; sg += 2) {
+    let p0 = yc, x0 = xc, h0 = pz[o];
+    for (let n = 1; n <= nj; n++) {
+      let dp = sg * a * 0.95;
+      for (let it = 0; it < 6; it++) {
+        const q = p0 + dp, arg = kx * (q - yc) + fx;
+        const xq = xc + wx * (sin(arg) - sfx), dxq = wx * kx * cos(arg);
+        hf(S, xq, q);
+        const dx = xq - x0, dh = HV - h0;
+        const f = dp * dp + dx * dx + dh * dh - a * a;
+        let df = 2 * dp + 2 * dx * dxq + 2 * dh * (HY + HX * dxq);
+        if (abs(df) < 0.5) df = df < 0 ? -0.5 : 0.5;
+        const step = cl(f / df, -0.4 * a, 0.4 * a);
+        dp -= step;
+        if (abs(step) < 1e-3) break;
+      }
+      const q = p0 + dp, arg = kx * (q - yc) + fx;
+      const xq = xc + wx * (sin(arg) - sfx);
+      hf(S, xq, q);
+      const t = id(0, sg * n);
+      px[t] = xq;
+      py[t] = q;
+      pz[t] = HV;
+      p0 = q;
+      x0 = xq;
+      h0 = HV;
+    }
+  }
+  // the quadrants
+  const a2 = a * a;
+  for (let si = -1; si <= 1; si += 2) {
+    for (let sj = -1; sj <= 1; sj += 2) {
+      for (let ii = 1; ii <= ni; ii++) {
+        const i = si * ii;
+        for (let jj = 1; jj <= nj; jj++) {
+          const j = sj * jj;
+          const A = id(i - si, j), B = id(i, j - sj), C = id(i - si, j - sj);
+          const ax = px[A], ay = py[A], az = pz[A], bx = px[B], by = py[B], bz = pz[B];
+          let x = ax + bx - px[C], y = ay + by - py[C];
+          for (let it = 0; it < 7; it++) {
+            hf(S, x, y);
+            const ux = x - ax, uy = y - ay, uz = HV - az, vx = x - bx, vy = y - by, vz = HV - bz;
+            const f1 = ux * ux + uy * uy + uz * uz - a2, f2 = vx * vx + vy * vy + vz * vz - a2;
+            const j11 = 2 * (ux + uz * HX), j12 = 2 * (uy + uz * HY), j21 = 2 * (vx + vz * HX), j22 = 2 * (vy + vz * HY);
+            let det = j11 * j22 - j12 * j21;
+            if (abs(det) < 0.05) det = det < 0 ? -0.05 : 0.05;
+            let dx = (-f1 * j22 + f2 * j12) / det, dy = (-f2 * j11 + f1 * j21) / det;
+            const sl = sqrt(dx * dx + dy * dy);
+            if (sl > 0.5 * a) {
+              dx *= 0.5 * a / sl;
+              dy *= 0.5 * a / sl;
+            }
+            x += dx;
+            y += dy;
+            if (sl < 2e-3) break;
+          }
+          hf(S, x, y);
+          const t = id(i, j);
+          px[t] = x;
+          py[t] = y;
+          pz[t] = HV;
+          const r1 = (x - ax) * (x - ax) + (y - ay) * (y - ay) + (HV - az) * (HV - az);
+          if (abs(r1 - a2) > 0.05 * a2) fail++;
+        }
+      }
+    }
+  }
+  S.stat.fail = fail;
+  S.stat.nodes = (2 * ni + 1) * (2 * nj + 1);
+}
+
+function palette(S) {
+  const c = S.c, lut = S.lut, h0 = S.hue;
+  // anchors for the shear: teal (a square), pale sage, gold, coral (badly sheared), as hue / saturation / value
+  const A = [[0.485, 0.55, 0.32], [0.22, 0.34, 0.46], [0.115, 0.7, 0.7], [0.025, 0.74, 0.92]];
+  const P = [0, 0.38, 0.66, 1];
+  const rgb = [];
+  for (let k = 0; k < 4; k++) {
+    hsv(h0 + A[k][0], A[k][1], A[k][2], c);
+    rgb.push([c[0], c[1], c[2]]);
+  }
+  for (let i = 0; i < 64; i++) {
+    const u = i / 63;
+    let k = 0;
+    while (k < 2 && u > P[k + 1]) k++;
+    let f = (u - P[k]) / (P[k + 1] - P[k]);
+    f = f * f * (3 - 2 * f);
+    for (let q = 0; q < 3; q++) lut[i * 3 + q] = rgb[k][q] + (rgb[k + 1][q] - rgb[k][q]) * f;
+  }
+  hsv(h0 + 0.17, 0.2, 0.95, S.thr);
+  hsv(h0 + 0.15, 0.16, 1.0, S.nod);
+  hsv(h0 + 0.42, 0.75, 0.07, S.gnd);
+}
+
+function raster(S) {
+  const { px, py, pz, ci, tc, tg, nc } = S;
+  ci.fill(255);
+  tc.fill(0);
+  tg.fill(0);
+  nc.fill(0);
+  const ni = S.ni, nj = S.nj;
+  const id = (i, j) => (i + IM) * NJ + (j + JM);
+  let sSum = 0, sMax = 0, nCell = 0, fold = 0, minA = 9;
+  const hist = new Float32Array(20);
+  // cells, filled with the colour of the shear
+  for (let i = -ni; i < ni; i++) {
+    for (let j = -nj; j < nj; j++) {
+      const p0 = id(i, j), p1 = id(i + 1, j), p2 = id(i + 1, j + 1), p3 = id(i, j + 1);
+      const x0 = px[p0], y0 = py[p0], x1 = px[p1], y1 = py[p1], x2 = px[p2], y2 = py[p2], x3 = px[p3], y3 = py[p3];
+      const bx0 = min(x0, x1, x2, x3), bx1 = max(x0, x1, x2, x3), by0 = min(y0, y1, y2, y3), by1 = max(y0, y1, y2, y3);
+      if (bx1 < 0 || bx0 > W || by1 < 0 || by0 > H) continue;
+      // the diagonals in three dimensions: cos of the cell's angle = (d1^2 - d2^2) / (d1^2 + d2^2)
+      const ax = x2 - x0, ay = y2 - y0, az = pz[p2] - pz[p0], bx = x1 - x3, by = y1 - y3, bz = pz[p1] - pz[p3];
+      const d1 = ax * ax + ay * ay + az * az, d2 = bx * bx + by * by + bz * bz;
+      const c3 = (d1 - d2) / (d1 + d2 + 1e-6);
+      const ux = x1 - x0 + x2 - x3, uy = y1 - y0 + y2 - y3, vx = x3 - x0 + x2 - x1, vy = y3 - y0 + y2 - y1;
+      const cp = (ux * vx + uy * vy) / (sqrt((ux * ux + uy * uy) * (vx * vx + vy * vy)) + 1e-6);
+      const sh = sqrt(c3 * c3 + cp * cp);
+      sSum += sh;
+      if (sh > sMax) sMax = sh;
+      const sa = 0.5 * ((x2 - x0) * (y3 - y1) - (x3 - x1) * (y2 - y0)) / (S.a * S.a);
+      if (sa < 0.02) fold++;
+      if (sa < minA) minA = sa;
+      hist[min(19, (sh * 20) | 0)]++;
+      nCell++;
+      const col = cl((sh / 0.7) * 63 + 0.5, 0, 63) | 0;
+      tri(ci, col, x0, y0, x1, y1, x2, y2);
+      tri(ci, col, x0, y0, x2, y2, x3, y3);
+    }
+  }
+  S.stat.cells = nCell;
+  S.stat.shMean = nCell ? sSum / nCell : 0;
+  S.stat.shMax = sMax;
+  S.stat.fold = fold;
+  S.stat.minA = minA;
+  let acc = 0, q = 0;
+  for (; q < 20; q++) { acc += hist[q]; if (acc >= 0.9 * nCell) break; }
+  S.stat.p90 = (q + 1) / 20;
+  // threads
+  for (let i = -ni; i <= ni; i++) {
+    for (let j = -nj; j <= nj; j++) {
+      const p = id(i, j);
+      if (i < ni) seg(tc, tg, px[p], py[p], px[id(i + 1, j)], py[id(i + 1, j)]);
+      if (j < nj) seg(tc, tg, px[p], py[p], px[id(i, j + 1)], py[id(i, j + 1)]);
+    }
+  }
+  // nodes
+  for (let i = -ni; i <= ni; i++) {
+    for (let j = -nj; j <= nj; j++) {
+      const p = id(i, j), x = px[p], y = py[p];
+      if (x < -3 || x > W + 3 || y < -3 || y > H + 3) continue;
+      const x0 = max(0, floor(x - 2.2)), x1 = min(W - 1, floor(x + 2.2)), y0 = max(0, floor(y - 2.2)), y1 = min(H - 1, floor(y + 2.2));
+      for (let yy = y0; yy <= y1; yy++) {
+        const dy = yy + 0.5 - y;
+        for (let xx = x0; xx <= x1; xx++) {
+          const dx = xx + 0.5 - x;
+          const c = cl((1.9 - sqrt(dx * dx + dy * dy)) / 0.9, 0, 1);
+          const k = yy * W + xx;
+          if (c > nc[k]) nc[k] = c;
+        }
+      }
+    }
+  }
+}
+
+function tri(ci, col, x0, y0, x1, y1, x2, y2) {
+  const ar = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
+  if (abs(ar) < 1e-4) return;
+  const sg = ar > 0 ? 1 : -1;
+  const xa = max(0, floor(min(x0, x1, x2) - 0.5)), xb = min(W - 1, ceil(max(x0, x1, x2))), ya = max(0, floor(min(y0, y1, y2) - 0.5)), yb = min(H - 1, ceil(max(y0, y1, y2)));
+  const eps = -0.03;
+  for (let y = ya; y <= yb; y++) {
+    const py = y + 0.5;
+    for (let x = xa; x <= xb; x++) {
+      const pxx = x + 0.5;
+      const e0 = ((x1 - x0) * (py - y0) - (y1 - y0) * (pxx - x0)) * sg;
+      if (e0 < eps) continue;
+      const e1 = ((x2 - x1) * (py - y1) - (y2 - y1) * (pxx - x1)) * sg;
+      if (e1 < eps) continue;
+      const e2 = ((x0 - x2) * (py - y2) - (y0 - y2) * (pxx - x2)) * sg;
+      if (e2 < eps) continue;
+      ci[y * W + x] = col;
+    }
+  }
+}
+
+function seg(tc, tg, x0, y0, x1, y1) {
+  const R = 3.6;
+  if (max(x0, x1) < -R || min(x0, x1) > W + R || max(y0, y1) < -R || min(y0, y1) > H + R) return;
+  const xa = max(0, floor(min(x0, x1) - R)), xb = min(W - 1, ceil(max(x0, x1) + R)), ya = max(0, floor(min(y0, y1) - R)), yb = min(H - 1, ceil(max(y0, y1) + R));
+  const dx = x1 - x0, dy = y1 - y0, l2 = dx * dx + dy * dy + 1e-9;
+  for (let y = ya; y <= yb; y++) {
+    const qy = y + 0.5 - y0;
+    for (let x = xa; x <= xb; x++) {
+      const qx = x + 0.5 - x0;
+      let t = (qx * dx + qy * dy) / l2;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const ex = qx - t * dx, ey = qy - t * dy;
+      const d = sqrt(ex * ex + ey * ey);
+      if (d >= R) continue;
+      const k = y * W + x;
+      const c = cl((1.35 - d) / 0.8, 0, 1);
+      if (c > tc[k]) tc[k] = c;
+      const gl = 1 - d / R;
+      const g = gl * gl;
+      if (g > tg[k]) tg[k] = g;
+    }
+  }
+}
+
+function compose(S) {
+  const { ghx, gsh, ci, tc, tg, nc, lut, out } = S;
+  const thr = S.thr, nod = S.nod, gnd = S.gnd;
+  for (let y = 0; y < H; y++) {
+    const v = (y + 0.5 - GY0) / GS, j0 = min(GH - 2, floor(v)), fv = v - j0;
+    for (let x = 0; x < W; x++) {
+      const u = (x + 0.5 - GX0) / GS, i0 = min(GW - 2, floor(u)), fu = u - i0, g = j0 * GW + i0;
+      const sh = (gsh[g] * (1 - fu) + gsh[g + 1] * fu) * (1 - fv) + (gsh[g + GW] * (1 - fu) + gsh[g + GW + 1] * fu) * fv;
+      const p = y * W + x, o = p * 3;
+      const c = ci[p];
+      let r, gg, b;
+      if (c === 255) {
+        r = gnd[0];
+        gg = gnd[1];
+        b = gnd[2];
+      } else {
+        r = lut[c * 3] * sh;
+        gg = lut[c * 3 + 1] * sh;
+        b = lut[c * 3 + 2] * sh;
+      }
+      const t = tc[p], tk = 0.6 + 0.4 * cl(sh, 0, 1.3);
+      r = r * (1 - t) + thr[0] * tk * t;
+      gg = gg * (1 - t) + thr[1] * tk * t;
+      b = b * (1 - t) + thr[2] * tk * t;
+      const gl = tg[p] * 0.12 * (1 - t);
+      r += thr[0] * gl;
+      gg += thr[1] * gl;
+      b += thr[2] * gl;
+      const n = nc[p];
+      r = r * (1 - n) + nod[0] * n;
+      gg = gg * (1 - n) + nod[1] * n;
+      b = b * (1 - n) + nod[2] * n;
+      out[o] = cl(r * 255, 0, 255);
+      out[o + 1] = cl(gg * 255, 0, 255);
+      out[o + 2] = cl(b * 255, 0, 255);
+    }
+  }
+  void ghx;
+}
+
+export function update(dt, input, params) {
+  if (!params.s) setup(params);
+  const S = params.s, k = input.knobValues || [0, 2, 0, 0.06];
+  S.hue = k[0];
+  const kr = cl(k[2], -1, 1);
+  S.R = exp(1.0 * kr - 0.1 * kr * kr + 0.05);
+  S.a = 4 + 2.5 * cl(k[1], 1.2, 4);
+  S.warm = true;
+  S.T += cl(dt || 0, 0, 0.1) * (2.9 + 70 * cl(k[3], 0.03, 0.3));
+  surface(S);
+  net(S);
+  palette(S);
+  raster(S);
+  compose(S);
+}
+
+export function draw(display, params) {
+  const S = params.s;
+  if (!S || !S.warm) return;
+  const out = S.out;
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const o = (y * W + x) * 3;
+      display.setPixel(x, y, out[o] | 0, out[o + 1] | 0, out[o + 2] | 0);
+    }
+  }
+}
