@@ -23,6 +23,8 @@ const NP = 190, NS = 80;
 // 208 rows per unit of h from the two bottom corners.
 const X0 = 2, X1 = 61.5, WT = X1 - X0, YB = 119, SC = 208;
 const { floor, sqrt, exp, abs, min, max, round, random } = Math;
+// Backdrop: floor and gain of the curtains, and the lift inside the triangle.
+const BF = 0.22, BG = 0.19, IN = 1.1;
 const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
 
 function hsv(h, s, v, out) {
@@ -193,7 +195,7 @@ export function draw(display, params) {
   // Backdrop: the allele-frequency curtains, lit where populations stand.
   for (let x = 0; x < W; x++) {
     const q = cl((x + 0.5 - X0) / WT, 0, 1), dn = S.cur[x];
-    const v = 0.22 + 0.3 * (1 - exp(-dn / 3.2));
+    const v = BF + BG * (1 - exp(-dn / 3.2));
     hsv(hq(q), 0.72, v, c);
     for (let y = 0; y < H; y++) {
       const shade = 0.74 + 0.26 * (y / (H - 1)), p = y * W + x;
@@ -209,9 +211,9 @@ export function draw(display, params) {
       if (X < -0.02 || X > 1.02) continue;
       const hh = (YB - (y + 0.5)) / SC, edge = 2 * min(X, 1 - X);
       if (hh > 0 && hh < edge) {
-        R[p] *= 1.3;
-        G[p] *= 1.3;
-        B[p] *= 1.3;
+        R[p] *= IN;
+        G[p] *= IN;
+        B[p] *= IN;
       }
       const Xc = cl(X, 0, 1);
       hsv(hq(Xc), 0.5, 1, c);
