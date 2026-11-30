@@ -36,8 +36,8 @@ function hsv(h, s, v, out) {
   out[2] = rgb[2];
 }
 // Colour stops [position, hue, saturation, value] interpolated into a 256-entry table.
-const COOL = [[0, 0.7, 0.9, 0.19], [0.3, 0.66, 0.88, 0.34], [0.62, 0.55, 0.8, 0.52], [0.85, 0.48, 0.62, 0.7], [1, 0.45, 0.3, 0.88]];
-const EMBER = [[0, -0.015, 0.95, 0.3], [0.3, 0.012, 0.93, 0.44], [0.65, 0.036, 0.9, 0.55], [1, 0.062, 0.84, 0.66]];
+const COOL = [[0, 0.7, 0.9, 0.19], [0.3, 0.66, 0.88, 0.32], [0.62, 0.55, 0.8, 0.48], [0.85, 0.48, 0.62, 0.65], [1, 0.45, 0.3, 0.82]];
+const EMBER = [[0, -0.015, 0.95, 0.27], [0.3, 0.012, 0.93, 0.39], [0.65, 0.036, 0.9, 0.49], [1, 0.062, 0.84, 0.59]];
 function ramp(stops, hs, gain, out) {
   const c = [0, 0, 0];
   for (let i = 0; i < 256; i++) {
@@ -210,7 +210,7 @@ export function update(dt, input, params) {
     S.ud = uF;
     if (uF < NC - 1.5) plume(S, S.sig, S.rate);
     else S.pl.fill(0);
-    if (!run.pts.length || uF - run.pts[run.pts.length - 1][0] >= 0.25) run.pts.push([uF, S.xd]);
+    if (!run.pts.length || uF - run.pts[run.pts.length - 1][0] >= 0.5) run.pts.push([uF, S.xd]);
     const i0 = min(floor(uF), NC - 2), g = uF - i0, yd = S.yk - S.xd / DX;
     const ybd = S.yb[i0] * (1 - g) + S.yb[i0 + 1] * g;
     if (S.u > 0.004 && S.u < 1 && yd > ybd && ybd < H) {
@@ -232,7 +232,7 @@ export function update(dt, input, params) {
   S.plA = S.state === 0 ? min(1, S.plA + d * 4) : max(0, S.plA - d * 2);
   for (const e of S.ev) e.t += d;
   S.ev = S.ev.filter((e) => e.t < 1.6);
-  S.runs = S.runs.filter((r) => r.end < 0 || S.t - r.end < 30);
+  S.runs = S.runs.filter((r) => r.end < 0 || S.t - r.end < 50);
 }
 
 export function draw(display, params) {
@@ -342,7 +342,7 @@ export function draw(display, params) {
   const tr = S.tr;
   for (let ri = 0; ri < S.runs.length; ri++) {
     const R = S.runs[ri], live = R.end < 0, age = live ? 0 : S.t - R.end;
-    const cooling = 1 - exp(-age / 0.7), fade = live ? 1 : 0.75 * exp(-age / 9);
+    const cooling = 1 - exp(-age / 0.7), fade = live ? 1 : 0.8 * exp(-age / 15);
     const pts = R.pts;
     const n = pts.length + (live && S.state === 0 ? 1 : 0);
     const head = live ? S.ud : pts.length ? pts[pts.length - 1][0] : 0;
@@ -353,12 +353,12 @@ export function draw(display, params) {
       if (al < 0.02) continue;
       const ay = YK - A[1] / DX, by = YK - B[1] / DX;
       const vx = B[0] - A[0], vy = by - ay, vv = vx * vx + vy * vy + 1e-9;
-      const xa = floor(min(A[0], B[0]) - 2), xb = ceil(max(A[0], B[0]) + 2), ya = floor(min(ay, by) - 2), yb2 = ceil(max(ay, by) + 2);
+      const xa = floor(min(A[0], B[0]) - 7), xb = ceil(max(A[0], B[0]) + 7), ya = floor(min(ay, by) - 7), yb2 = ceil(max(ay, by) + 7);
       for (let y = max(0, ya); y <= min(H - 1, yb2); y++)
         for (let x = max(0, xa); x <= min(W - 1, xb); x++) {
           const wx = x - A[0], wy = y - ay, tt = cl((wx * vx + wy * vy) / vv, 0, 1);
           const ex = wx - tt * vx, ey = wy - tt * vy, dist = sqrt(ex * ex + ey * ey);
-          const cov = (1 - sm(0.7, 1.6, dist)) * al, p = y * W + x;
+          const cov = max(1 - sm(0.7, 1.6, dist), 0.5 * exp(-(dist * dist) / 11)) * al, p = y * W + x;
           if (cov > tr[p]) tr[p] = cov;
         }
     }
@@ -377,7 +377,7 @@ export function draw(display, params) {
     const t = e.t, ey = YK - e.x / DX, ex = e.c;
     if (e.k === 2) {
       const a = 0.9 * exp(-t / 0.55);
-      for (let y = max(0, floor(min(YK, ey))); y <= min(H - 1, ceil(max(YK, ey))); y++)
+      for (let y = max(0, floor(min(YK, ey))); y <= min(H - 1, ceil(max(YK + 4, ey))); y++)
         for (let x = 60; x < W; x++) {
           const p = (y * W + x) * 3, f = a * (0.35 + 0.65 * ((x - 59) / 4));
           buf[p] += (white[0] - buf[p]) * f;
@@ -385,10 +385,10 @@ export function draw(display, params) {
           buf[p + 2] += (white[2] * 0.8 - buf[p + 2]) * f;
         }
     }
-    const big = e.k === 1;
-    const rr = big ? 1.5 + 16 * (1 - exp(-t / 0.4)) : e.k === 2 ? 1.5 + 9 * (1 - exp(-t / 0.4)) : e.k === 3 ? 1.5 + 7 * (1 - exp(-t / 0.4)) : 1 + 6 * (1 - exp(-t / 0.3));
-    const ra = big ? 1.0 * exp(-t / 0.6) : e.k === 2 ? 0.8 * exp(-t / 0.5) : e.k === 3 ? 0.5 * exp(-t / 0.5) : 0.6 * exp(-t / 0.4);
-    const sh = 2 + 26 * (1 - exp(-t / 0.35)), st = max(0, sh - 9), sa = exp(-t / 0.5);
+    const big = e.k <= 2, sc = e.k === 1 ? 1 : 0.6;
+    const rr = big ? (1.5 + 16 * (1 - exp(-t / 0.4))) * sc : e.k === 3 ? 1.5 + 7 * (1 - exp(-t / 0.4)) : 1 + 6 * (1 - exp(-t / 0.3));
+    const ra = big ? 1.0 * exp(-t / 0.6) : e.k === 3 ? 0.5 * exp(-t / 0.5) : 0.6 * exp(-t / 0.4);
+    const sh = 2 + 26 * sc * (1 - exp(-t / 0.35)), st = max(0, sh - 9 * sc), sa = exp(-t / 0.5);
     const R = ceil(max(rr, sh) + 4), cold = e.k >= 3;
     for (let y = max(0, floor(ey - R)); y <= min(H - 1, ceil(ey + R)); y++)
       for (let x = max(0, floor(ex - R)); x <= min(W - 1, ceil(ex + R)); x++) {
@@ -410,7 +410,7 @@ export function draw(display, params) {
             buf[p + 1] += (0.88 - buf[p + 1]) * sp2;
             buf[p + 2] += (0.5 - buf[p + 2]) * sp2;
           }
-          const fl = min(1, 1.4 * exp(-t / 0.2) * exp(-dd2 / 40));
+          const fl = min(1, 1.4 * exp(-t / 0.2) * exp(-dd2 / (40 * sc)));
           buf[p] += (1 - buf[p]) * fl;
           buf[p + 1] += (0.97 - buf[p + 1]) * fl;
           buf[p + 2] += (0.85 - buf[p + 2]) * fl;
