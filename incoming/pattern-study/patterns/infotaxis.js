@@ -13,7 +13,7 @@
 //
 // Knob 1: Hue. Turns the hot end of the heat map round the wheel while the ground only sways about indigo, so it never goes brown; at 0 the belief runs dark indigo, violet, magenta, orange, near white. The searcher, its trail and the pulses stay pale aqua on any hue, and the hot end drifts a little on its own over half a minute or so.
 // Knob 2: Wind. 0 to 4, opening at 2. How fast the wind carries the puffs, from about 1 cell a second to 3.5 (a cell is 2 LEDs), and how far and how fast it turns. A gust comes and goes on top, so the wedge cut upwind of each hit swings wide and the plume stretches at the high end, and sits nearly still at the low one.
-// Knob 3: Scent. 0 to 1, opening at 0. How often the source lets go of a puff, from 1.6 a second to 4.6. A rich plume gives hits all the time and the belief burns to a core fast; a thin one leaves the searcher mostly in silence, hunting through a wide glow.
+// Knob 3: Scent. 0 to 1, opening at 0. How often the source lets go of a puff, from 1.6 a second to 4.6; the puffs ride the wind to the end of the panel as a teal plume. The nose also smells a puff that is not there about once in twelve seconds, which cuts a false wedge into the belief. A rich plume gives hits all the time and the belief burns to a core fast; a thin one leaves the searcher mostly in silence, hunting through a wide glow.
 // Knob 4: Wander. 0 to 1, opening near the low end. How fast the hidden source drifts, in bursts, from about 1.5 cells a second to 4.5 on average, and never still for long. A slow source is caught and held, a quick one outruns the searcher, and the belief has to stay broad and be found again.
 
 const W = 64, H = 128, NPX = W * H;
@@ -37,7 +37,8 @@ const SUB = 1 / 30;        // one physics step
 const DEC = 0.36;          // a decision about three times a second
 const PRE = 45;            // seconds run before the first frame
 const NT = 44;             // trail samples, one per step
-const MAXP = 96, MAXPU = 6;
+const MAXP = 150, MAXPU = 6;
+const FALSE_RATE = 0.08;   // the nose now and then smells a puff that is not there, per second
 const GLOW = 0.33;         // the top of the afterglow on the colour ramp
 const CORE = 0.4;          // the share of the belief that sighting pulls onto the source
 const TAUQ = 12;           // the time constant of the belief's afterglow, seconds
@@ -118,7 +119,7 @@ export function setup(params) {
     trail: new Float32Array(2 * NT), tn: 0,
     // puffs, pulses, the star
     pn: 0, pgx: new Float32Array(MAXP), pgy: new Float32Array(MAXP), pvx: new Float32Array(MAXP), pvy: new Float32Array(MAXP),
-    pag: new Float32Array(MAXP), pit: new Float32Array(MAXP), pck: new Uint8Array(MAXP),
+    pag: new Float32Array(MAXP), pit: new Float32Array(MAXP), pck: new Uint8Array(MAXP), S: new Float32Array(N),
     un: 0, ux: new Float32Array(MAXPU), uy: new Float32Array(MAXPU), ua: new Float32Array(MAXPU).fill(9),
     found: false, star: 0, lastStar: -99, hits: 0,
     // display
@@ -296,7 +297,7 @@ function simStep(st, d) {
     st.pit[n] = 0.55 + 0.9 * Math.random();
     st.pck[n] = 0;
   }
-  const wx = st.wsp * st.wc, wy = st.wsp * st.wsn, ta = exp(-d / 2.2), tb = 0.7 * sqrt(1 - ta * ta);
+  const wx = st.wsp * st.wc, wy = st.wsp * st.wsn, ta = exp(-d / 3), tb = 0.9 * sqrt(1 - ta * ta);
   let hit = false;
   for (let n = st.pn - 1; n >= 0; n--) {
     st.pvx[n] = st.pvx[n] * ta + tb * gauss();
@@ -305,7 +306,7 @@ function simStep(st, d) {
     st.pgy[n] += (wy + st.pvy[n]) * d;
     const ag = (st.pag[n] += d);
     const x = st.pgx[n], y = st.pgy[n];
-    if (ag > 26 || x < -9 || x > 41 || y < -9 || y > 73) {
+    if (ag > 45 || x < -10 || x > 42 || y < -10 || y > 74) {
       const l = --st.pn;
       if (n !== l) {
         st.pgx[n] = st.pgx[l];
@@ -326,6 +327,9 @@ function simStep(st, d) {
       }
     }
   }
+
+  // Sensor noise: now and then the nose reports a puff that nobody sent, and the belief believes it.
+  if (!hit && Math.random() < FALSE_RATE * d) hit = true;
 
   // The searcher glides to its target cell through two soft stages.
   const gk = 1 - exp(-d / 0.11);
@@ -370,6 +374,26 @@ function simStep(st, d) {
   for (let c = 0; c < N; c++) Q[c] += (P[c] - Q[c]) * qa;
 }
 
+// ---- the scent ------------------------------------------------------------
+// Every puff splatted on the cell grid, so the plume runs from the source down the wind to the end of the panel,
+// swelling and thinning as it goes.
+function scent(st) {
+  const S = st.S;
+  S.fill(0);
+  for (let n = 0; n < st.pn; n++) {
+    const ag = st.pag[n], rc = min(8, 1.8 + 0.6 * ag), cx = st.pgx[n], cy = st.pgy[n];
+    const k = 0.2 * st.pit[n] * exp(-ag / 22) * sstep(0, 0.5, ag + 0.25);
+    const i0 = max(0, floor(cx - rc - 1)), i1 = min(GX - 1, floor(cx + rc + 1)), j0 = max(0, floor(cy - rc - 1)), j1 = min(GY - 1, floor(cy + rc + 1));
+    for (let j = j0; j <= j1; j++) {
+      const dy = j + 0.5 - cy;
+      for (let i = i0; i <= i1; i++) {
+        const dx = i + 0.5 - cx;
+        S[j * GX + i] += k * (1 - sstep(rc * 0.45, rc + 0.3, sqrt(dx * dx + dy * dy)));
+      }
+    }
+  }
+}
+
 // ---- display values -------------------------------------------------------
 // The belief is shown by the logarithm of its height over a reference that follows the plateau of the
 // belief, or a tenth of its top when it is peaked, so a flat glow reads as a middle colour, a sharpened
@@ -398,6 +422,7 @@ function prepare(st, d) {
     if (g > t) t = g;
     vc[c] = t < 0 ? 0 : t > 1 ? 1 : t;
   }
+  scent(st);
 }
 
 // ---- update and draw ------------------------------------------------------
@@ -438,7 +463,8 @@ export function draw(display, params) {
     st.hdb = st.hd;
     buildLut(st, hue);
   }
-  const { R, G, B, vc, lut, xi0, xi1, xf, yi0, yi1, yf, teal } = st;
+  const { R, G, B, vc, S, lut, xi0, xi1, xf, yi0, yi1, yf, teal } = st;
+  const tr = teal[0], tg = teal[1], tb = teal[2];
 
   // the belief, smoothly interpolated from its 32 x 64 cells to the 64 x 128 LEDs
   for (let y = 0, o = 0; y < H; y++) {
@@ -447,25 +473,10 @@ export function draw(display, params) {
       const i0 = xi0[x], i1 = xi1[x], fx = xf[x], gx = 1 - fx;
       const v = (vc[r0 + i0] * gx + vc[r0 + i1] * fx) * gy + (vc[r1 + i0] * gx + vc[r1 + i1] * fx) * fy;
       const q = ((v < 0 ? 0 : v > 1 ? 1 : v) * 255 + 0.5) | 0, l = q * 3;
-      R[o] = lut[l];
-      G[o] = lut[l + 1];
-      B[o] = lut[l + 2];
-    }
-  }
-
-  // the puffs: faint soft teal discs
-  const tr = teal[0], tg = teal[1], tb = teal[2];
-  for (let n = 0; n < st.pn; n++) {
-    const ag = st.pag[n], rc = min(8, 1.8 + 0.6 * ag) * 2, cx = st.pgx[n] * 2, cy = st.pgy[n] * 2;
-    const k = 0.2 * st.pit[n] * exp(-ag / 14) * sstep(0, 0.5, ag + 0.25);
-    const x0 = max(0, floor(cx - rc - 1)), x1 = min(W - 1, floor(cx + rc + 1)), y0 = max(0, floor(cy - rc - 1)), y1 = min(H - 1, floor(cy + rc + 1));
-    for (let y = y0; y <= y1; y++) {
-      const dy = y + 0.5 - cy;
-      for (let x = x0; x <= x1; x++) {
-        const dx = x + 0.5 - cx, dd = sqrt(dx * dx + dy * dy);
-        const a = k * (1 - sstep(rc * 0.45, rc + 0.6, dd));
-        if (a > 0.004) over(R, G, B, y * W + x, tr, tg, tb, a);
-      }
+      const sv = (S[r0 + i0] * gx + S[r0 + i1] * fx) * gy + (S[r1 + i0] * gx + S[r1 + i1] * fx) * fy, al = sv / (1 + sv);
+      R[o] = lut[l] + (tr - lut[l]) * al;
+      G[o] = lut[l + 1] + (tg - lut[l + 1]) * al;
+      B[o] = lut[l + 2] + (tb - lut[l + 2]) * al;
     }
   }
 
