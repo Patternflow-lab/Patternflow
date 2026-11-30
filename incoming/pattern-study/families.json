@@ -514,5 +514,10 @@
   "liquidcrystal": { "label": "액정 결함", "color": "#ffa5ff" },
   "imagefilter": { "label": "영상 필터", "color": "#96871e" },
   "jets": { "label": "제트 묶기", "color": "#699600" },
-  "radiationbelt": { "label": "복사대", "color": "#4b965a" }
+  "radiationbelt": { "label": "복사대", "color": "#4b965a" },
+  "ghostimaging": { "label": "유령 영상", "color": "#b03b6f" },
+  "countercurrent": { "label": "역류 교환", "color": "#305c91" },
+  "hotelling": { "label": "입지 경쟁", "color": "#913a30" },
+  "embedding": { "label": "차원 축소", "color": "#873bb0" },
+  "reinforcement": { "label": "강화 학습", "color": "#913083" }
 }
