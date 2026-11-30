@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Exercise Boundary
 // Family:  options
-// Idea:    The value of an American put option is solved for real on a price lattice, column by column from expiry backwards, and drawn as a map of price against time to expiry, a cool time-value cloud above and an ember field where the holder should exercise below, with the early-exercise boundary as a white-gold curve between them and a glowing underlying price walking across it, cashing in when it falls through the curve.
+// Idea:    An American put option is solved for real on a price lattice and drawn as a map of price against time to expiry, a cool time-value cloud above, an ember field below where the holder should exercise, the early-exercise boundary between them as a white-gold curve, and glowing prices walking across it that cash in when they fall through.
 // Author:  patternflow-lab
 // Date:    2026-11-30
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,14 +11,14 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Speed=0.2..3, Volatility=-1..1, Rate=0..0.15
 //
-// Knob 1: Hue. Turns the whole palette round the wheel. At 0 the field runs indigo to teal over an ember-orange exercise region under a pale gold curve; at 0.25 the ember is green under a plum sky, at 0.5 teal under an olive one, at 0.75 violet under a green one. The palette also drifts on its own by about a tenth of the wheel, the cool and the ember halves on separate beats of 43 to 139 s.
-// Knob 2: Speed. How fast contract time runs. A contract crosses the 64 columns in 50 / Speed seconds: 250 s at 0.2, 25 s at the opening 2, 17 s at 3. The market follows the same clock, so volatility and rate wander on beats of 11 to 26 s at 2, ten times slower at 0.2 and half as fast again at 3.
-// Knob 3: Volatility. The annualised sigma, 0.1 at -1, 0.28 at 0 and 0.8 at 1, on top of a wander of x0.67 to x1.5. At -1 the ember is a wedge 5 LEDs deep at the left edge and the time-value cloud hugs the strike line; at 0 the curve sinks 21 LEDs; at 1 it leaves the bottom of the panel across the left half and the cloud fills most of the upper field. The vertical scale is fixed at 1.4 percent of price per LED, so only the surface changes, not the zoom.
-// Knob 4: Rate. The interest rate, 0 to 0.15, opening at 0.06, with a wander of 0.025 either way. At 0 holding almost never loses to exercising and the curve sinks 42 LEDs at sigma 0.28; at 0.06 it sinks 21; at 0.15 it stays within 13 of the strike and the ember region widens up towards the strike line.
+// Knob 1: Hue. Where the palette starts on the wheel. At 0 the field runs indigo to teal over an ember-orange exercise region under a pale gold curve. The palette then turns by itself, once round the wheel in ten minutes, and the sky and coals lean 0.04 either way on beats of 43 to 139 s. Yellow and lime are paled to butter and sage so nothing reads as mustard; saturation eases by a third halfway round, so 0.25 is plum over sage-green.
+// Knob 2: Speed. How fast contract time runs. A contract crosses the 64 columns in 50 / Speed seconds: 250 s at 0.2, 25 s at the opening 2, 17 s at 3, each at its own pace of 0.67 to 1.5 times that; three run at once, a third apart. Volatility and rate follow the same clock, wandering on beats of 11 to 26 s at 2 and ten times slower at 0.2.
+// Knob 3: Volatility. The annualised sigma: 0.1 at -1, 0.28 at 0, 0.8 at 1, times a wander of x0.5 to x2 (never above 1). Mid-wander, -1 leaves a wedge of ember 5 LEDs deep at the left edge with the cloud hugging the strike; 0 sinks the curve 21 LEDs; 1 sends it off the bottom across the left half under a cloud that fills the upper field. The scale is fixed at 1.4 percent of price per LED, so only the surface changes.
+// Knob 4: Rate. The interest rate, 0 to 0.15, opening at 0.06, wandering 0.04 either way. At 0 early exercise nearly vanishes and the curve sinks 42 LEDs at sigma 0.28; at 0.06 it sinks 21; at 0.15 it stays within 13 of the strike and the ember widens towards the strike line. The strike row (10 either way) and the horizon (x0.6 to x1.6 of 0.8 year) wander too.
 
 const W = 64, H = 128, NC = 64;
-// The lattice: 128 price nodes, one per LED row, 1.4 percent of price apart, and 64 time columns, one per LED column,
-// covering 0.8 of a year. The strike sits near row 51 from the top and wanders about 7 rows either way.
+// The lattice: 128 price nodes, one per LED row, 1.4 percent of price apart, by 64 time columns, one per LED column,
+// over 0.8 of a year. The strike sits near row 51.
 const DX = 0.014;
 const { floor, ceil, round, min, max, abs, exp, log, sqrt, pow, sin, cos, atan2, random } = Math;
 const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -31,14 +31,12 @@ function hsv(h, s, v, out) {
   h = (h - floor(h)) * 6;
   const i = floor(h) % 6, f = h - floor(h), p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s);
   const rgb = [[v, t, p], [q, v, p], [p, v, t], [p, q, v], [t, p, v], [v, p, q]][i];
-  out[0] = rgb[0];
-  out[1] = rgb[1];
-  out[2] = rgb[2];
+  for (let k = 0; k < 3; k++) out[k] = rgb[k];
 }
 // Colour stops [position, hue, saturation, value] interpolated into a 256-entry table.
 const COOL = [[0, 0.7, 0.9, 0.19], [0.3, 0.66, 0.88, 0.32], [0.62, 0.55, 0.8, 0.48], [0.85, 0.48, 0.62, 0.65], [1, 0.45, 0.3, 0.82]];
-const EMBER = [[0, -0.015, 0.95, 0.27], [0.3, 0.012, 0.93, 0.39], [0.65, 0.036, 0.9, 0.49], [1, 0.062, 0.84, 0.59]];
-function ramp(stops, hs, gain, out) {
+const EMBER = [[0, -0.025, 0.95, 0.26], [0.3, 0.01, 0.93, 0.39], [0.65, 0.04, 0.88, 0.5], [1, 0.066, 0.82, 0.6]];
+function ramp(stops, hs, gain, soft, lift, out) {
   const c = [0, 0, 0];
   for (let i = 0; i < 256; i++) {
     const t = i / 255;
@@ -46,30 +44,35 @@ function ramp(stops, hs, gain, out) {
     while (k < stops.length - 2 && t > stops[k + 1][0]) k++;
     const a = stops[k], b = stops[k + 1], f = cl((t - a[0]) / (b[0] - a[0]), 0, 1);
     const h = a[1] + (b[1] - a[1]) * f + hs, hh = h - floor(h);
-    // Orange, amber and lime read brown and olive when dim, so they get a little more light and less colour.
-    const w = sm(0.025, 0.09, hh) * (1 - sm(0.17, 0.3, hh)), v = a[3] + (b[3] - a[3]) * f;
-    hsv(h, a[2] + (b[2] - a[2]) * f - 0.1 * w, cl((v + 0.14 * w * (1 - v)) * gain, 0, 1), c);
-    out[3 * i] = c[0];
-    out[3 * i + 1] = c[1];
-    out[3 * i + 2] = c[2];
+    // Yellow and lime read mustard and olive when dim, so in that arc the colour goes paler and lighter.
+    const w = sm(0.14, 0.19, hh) * (1 - sm(0.24, 0.32, hh)), v = a[3] + (b[3] - a[3]) * f;
+    hsv(h, (a[2] + (b[2] - a[2]) * f) * (1 - 0.34 * soft - 0.42 * w), cl((v + lift * w * (1 - v)) * gain * (1 + 0.06 * soft), 0, 1), c);
+    for (let k = 0; k < 3; k++) out[3 * i + k] = c[k];
   }
 }
 
-export function setup(params) {
-  const kx = [cl(gauss() * 0.07, -0.14, 0.14)];
-  params.s = {
-    k: [0, 2, 0, 0.06], t: 0, tw: 0, ph: Array.from({ length: 18 }, () => random() * 6.2832), dtc: 0.8 / (NC - 1), sig: 0.28, rate: 0.06, yk: 51, hd: 0, hc: 0, he: 0, gc: 1, ge: 1,
-    pay: new Float64Array(H), V: new Float64Array(H), Wv: new Float64Array(H), tv: new Float32Array(NC * H), yb: new Float32Array(NC).fill(51),
-    cool: new Float32Array(768), ember: new Float32Array(768),
-    jb: new Int16Array(NC), flx: new Float32Array(NC), P1: new Float64Array(H), P2: new Float64Array(H), pl: new Float32Array(NC * H), ab: new Float32Array(NC), plA: 0,
-    u: 0, kx, state: 0, hold: 0, runs: [{ pts: [], end: -1 }], ev: [],
-    buf: new Float32Array(W * H * 3), tr: new Float32Array(W * H), xd: kx[0], ud: 0,
-  };
+// The normal distribution function, for the same put without early exercise.
+function ncdf(z) {
+  const t = 1 / (1 + 0.2316419 * abs(z)), d = 0.3989423 * exp(-0.5 * z * z);
+  const p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
+  return z > 0 ? 1 - p : p;
 }
 
-// Backward induction on the lattice. Each column is stepped back from the one to its right with an explicit
-// finite-difference step of the Black-Scholes equation in log price, V = max(exercise now, discounted neighbours),
-// with as many sub-steps per column as keep every weight positive at the current volatility.
+export function setup(params) {
+  params.s = {
+    k: [0, 2, 0, 0.06], t: 0, tw: 0, ph: Array.from({ length: 24 }, () => random() * 6.2832), dtc: 0.8 / (NC - 1), sig: 0.28, rate: 0.06, yk: 51, hr: 0, hd: 0, hc: 0, he: 0, gc: 1, ge: 1, gr: 1, gm: 1, fr: 0,
+    pay: new Float64Array(H), V: new Float64Array(H), Wv: new Float64Array(H), tv: new Float32Array(NC * H), yb: new Float32Array(NC).fill(51),
+    cool: new Float32Array(768), ember: new Float32Array(768),
+    jb: new Int16Array(NC), flx: new Float32Array(NC), pls: [0, 1, 2].map(() => ({ P1: new Float64Array(H), P2: new Float64Array(H), pl: new Float32Array(NC * H), ab: new Float32Array(NC), a: 0 })),
+    runs: [], ev: [], ws: [], bl: Array.from({ length: 22 }, () => ({ p: Array.from({ length: 6 }, () => random() * 6.2832), ag: (random() < 0.5 ? -1 : 1) * (0.5 + 0.35 * random()), r: 14 + 12 * random() })),
+    gx: new Float32Array(64), gy: new Float32Array(128), mg: new Float32Array(W * H),
+    buf: new Float32Array(W * H * 3), tr: new Float32Array(W * H),
+  };
+  for (let k = 0; k < 3; k++) params.s.ws.push({ u: 0, kx: [0], state: 3, hold: 0, xd: 0, ud: 0, run: null });
+}
+
+// Backward induction: each column is stepped back from the one to its right with an explicit finite-difference step of
+// Black-Scholes in log price, V = max(exercise now, discounted neighbours), in as many sub-steps as keep the weights positive.
 function solve(S, sig, rate) {
   const DTC = S.dtc, pay = S.pay, tv = S.tv, yb = S.yb, n0 = H - 1 - S.yk, jtop = floor(n0);
   for (let n = 0; n < H; n++) pay[n] = max(1 - exp((n - n0) * DX), 0);
@@ -108,8 +111,7 @@ function solve(S, sig, rate) {
     S.jb[i] = max(jb, 1);
     if (jb < 2) yb[i] = H + 8;
     else {
-      // Near the boundary the time value grows as the square of the distance from it, so its root is a straight line
-      // and gives the crossing between nodes.
+      // The time value grows as the square of the distance from the boundary, so its root is a line that gives the crossing.
       const s1 = sqrt(max(V[jb + 1] - pay[jb + 1], 0)), s2 = sqrt(max(V[jb + 2] - pay[jb + 2], 0)), sl = s2 - s1;
       const off = sl > 1e-9 ? cl(s1 / sl, 0, 1) : 0;
       yb[i] = H - 1 - (jb + 1 - off);
@@ -120,22 +122,22 @@ function solve(S, sig, rate) {
 }
 
 // The same lattice run forwards from the price now: the share of walkers still holding at each node, with the ones that
-// reach the boundary taken out and counted, which is what the exercise boundary does to a crowd of holders.
-function plume(S, sig, rate) {
-  const DTC = S.dtc, n0 = H - 1 - S.yk, pl = S.pl, ab = S.ab;
+// reach the boundary taken out and counted.
+function plume(S, L, Q, sig, rate) {
+  const DTC = S.dtc, n0 = H - 1 - S.yk, pl = Q.pl, ab = Q.ab;
   const m = ceil(DTC * (sig * sig / (DX * DX) + rate)), ds = DTC / m;
   const q = (0.5 * sig * sig * ds) / (DX * DX), mu = ((rate - 0.5 * sig * sig) * ds) / (2 * DX);
   const a = q - mu, c = q + mu, e = 1 - a - c;
-  let p = S.P1, pn = S.P2;
+  let p = Q.P1, pn = Q.P2;
   p.fill(0);
   pl.fill(0);
   ab.fill(0);
-  const nf = cl(n0 + S.xd / DX, 2, H - 3), j0 = floor(nf);
+  const nf = cl(n0 + L.xd / DX, 2, H - 3), j0 = floor(nf);
   p[j0] = 1 - (nf - j0);
   p[j0 + 1] = nf - j0;
-  const i0 = floor(S.ud) + 1;
+  const i0 = floor(L.ud) + 1;
   for (let i = i0; i < NC; i++) {
-    const steps = i === i0 ? max(1, round(m * (i0 - S.ud))) : m, jb = S.jb[i];
+    const steps = i === i0 ? max(1, round(m * (i0 - L.ud))) : m, jb = S.jb[i];
     for (let s = 0; s < steps; s++) {
       for (let j = 1; j < H - 1; j++) pn[j] = a * p[j + 1] + e * p[j] + c * p[j - 1];
       pn[0] = 0;
@@ -148,31 +150,70 @@ function plume(S, sig, rate) {
       p = pn;
       pn = t;
     }
-    const sf = max(1.2, (sig * sqrt((i - S.ud) * DTC)) / DX), pk = 1 / (2.5066 * sf);
+    const sf = max(1.2, (sig * sqrt((i - L.ud) * DTC)) / DX), pk = 1 / (2.5066 * sf);
     for (let j = 1; j < H - 1; j++) pl[i * H + j] = min(1.2, (0.25 * p[j - 1] + 0.5 * p[j] + 0.25 * p[j + 1]) / pk);
   }
-  S.P1 = p;
-  S.P2 = pn;
+  Q.P1 = p;
+  Q.P2 = pn;
 }
 
-// The underlying's walk: one random step per column, the same step the lattice is built on, reflected at the panel's top and bottom.
-function nextKnot(S, sig, rate) {
+// An underlying's walk: one random step per column, as in the lattice, reflected at the panel's top and bottom.
+function nextKnot(S, w, sig, rate) {
   const DTC = S.dtc, xt = (S.yk - 3) * DX, xb = (S.yk - 124) * DX;
-  let x = S.kx[S.kx.length - 1] + (rate - 0.5 * sig * sig) * DTC + sig * sqrt(DTC) * gauss();
+  let x = w.kx[w.kx.length - 1] + (rate - 0.5 * sig * sig) * DTC + sig * sqrt(DTC) * gauss();
   if (x > xt) x = 2 * xt - x;
   if (x < xb) x = 2 * xb - x;
-  S.kx.push(cl(x, xb, xt));
+  w.kx.push(cl(x, xb, xt));
 }
 
-function startContract(S) {
-  S.u = 0;
-  S.kx = [cl(gauss() * 0.07, -0.14, 0.14)];
-  S.state = 0;
-  S.hold = 0;
-  S.runs.push({ pts: [], end: -1 });
-  S.ud = 0;
-  S.xd = S.kx[0];
-  S.ev.push({ k: 4, c: 0, x: S.xd, t: 0, a: random() });
+// A contract starts at the left edge with the price near the strike.
+function startContract(S, w) {
+  w.u = 0;
+  w.rt = exp(0.4 * cl(gauss(), -1.5, 1.5));
+  w.kx = [cl(gauss() * 0.07, -0.14, 0.14)];
+  w.state = 0;
+  w.hold = 0;
+  w.hl = 1.2 + 1.4 * random();
+  w.run = { pts: [], end: -1, w };
+  S.runs.push(w.run);
+  w.ud = 0;
+  w.xd = w.kx[0];
+  S.ev.push({ k: 4, c: 0, x: w.xd, t: 0, a: random() });
+}
+
+// One step of a contract: the price walks on until it falls through the boundary or reaches expiry.
+function stepWalker(S, w, d, sp) {
+  if (w.state === 3) {
+    w.hold += d;
+    if (w.hold >= 0) startContract(S, w);
+    return;
+  }
+  if (w.state !== 0) {
+    w.hold += d;
+    if (w.hold > w.hl) startContract(S, w);
+    return;
+  }
+  w.u = min(1, w.u + (d * sp * w.rt) / 50);
+  const uF = w.u * (NC - 1), s0 = floor(min(uF, NC - 2)), f = uF - s0, run = w.run;
+  while (w.kx.length < s0 + 3) nextKnot(S, w, S.sig, S.rate);
+  const p0 = w.kx[max(s0 - 1, 0)], p1 = w.kx[s0], p2 = w.kx[s0 + 1], p3 = w.kx[s0 + 2];
+  w.xd = 0.5 * (2 * p1 + (p2 - p0) * f + (2 * p0 - 5 * p1 + 4 * p2 - p3) * f * f + (-p0 + 3 * p1 - 3 * p2 + p3) * f * f * f);
+  w.ud = uF;
+  if (!run.pts.length || uF - run.pts[run.pts.length - 1][0] >= 0.5) run.pts.push([uF, w.xd]);
+  const i0 = min(floor(uF), NC - 2), g = uF - i0, yd = S.yk - w.xd / DX;
+  const ybd = S.yb[i0] * (1 - g) + S.yb[i0 + 1] * g;
+  if (w.u > 0.004 && w.u < 1 && yd > ybd && ybd < H) {
+    // The price has fallen through the boundary: the holder exercises.
+    w.state = 1;
+    w.hold = 0;
+    S.ev.push({ k: 1, c: uF, x: w.xd, t: 0, a: random() });
+    run.end = S.t;
+  } else if (w.u >= 1) {
+    w.state = 2;
+    w.hold = 0;
+    S.ev.push({ k: w.xd < 0 ? 2 : 3, c: NC - 1, x: w.xd, t: 0, a: random() });
+    run.end = S.t;
+  }
 }
 
 export function update(dt, input, params) {
@@ -181,88 +222,106 @@ export function update(dt, input, params) {
   S.k = kn;
   S.t += d;
   const sp = cl(kn[1], 0.2, 3), vol = cl(kn[2], -1, 1), r0 = cl(kn[3], 0, 0.15);
-  // Volatility and rate wander on two beats each that never meet, on a clock that Speed pulls along (0.4 of its pace at
-  // 0.2, 1.25 at 3). The strike's row and the palette wander on two slower beats of their own, in real time.
+  // Everything wanders on two beats of its own that never meet: volatility and rate on the clock Speed pulls along, the
+  // strike's row, horizon, palette and glows in real time.
   S.tw += d * sp * 0.5;
   const T = S.tw * 6.2832, U = S.t * 6.2832, P = S.ph;
-  const w1 = 0.6 * sin(T / 11.3 + P[0]) + 0.4 * sin(T / 19.1 + P[1]);
-  const w2 = 0.6 * sin(T / 14.9 + P[2]) + 0.4 * sin(T / 25.7 + P[3]);
-  const w3 = 0.6 * sin(U / 83.7 + P[4]) + 0.4 * sin(U / 139.3 + P[5]);
-  S.hd = 0.045 * (0.6 * sin(U / 61.1 + P[6]) + 0.4 * sin(U / 127.9 + P[7]));
-  S.hc = 0.03 * (0.6 * sin(U / 53.9 + P[10]) + 0.4 * sin(U / 97.3 + P[11]));
-  S.he = 0.025 * (0.6 * sin(U / 43.1 + P[12]) + 0.4 * sin(U / 89.9 + P[13]));
-  S.gc = 1 + 0.14 * (0.6 * sin(U / 37.7 + P[14]) + 0.4 * sin(U / 71.9 + P[15]));
-  S.ge = 1 + 0.12 * (0.6 * sin(U / 31.3 + P[16]) + 0.4 * sin(U / 61.9 + P[17]));
+  const bt = (X, a, b, i) => 0.6 * sin(X / a + P[i]) + 0.4 * sin(X / b + P[i + 1]);
   const sig0 = 0.1 * exp(1.04 * (vol + 1));
-  S.sig = cl(sig0 * exp(0.4 * w1), 0.06, 1.05);
-  S.rate = cl(r0 + 0.025 * w2, 0.004, 0.2);
-  S.yk = 51 + 8 * w3;
-  S.dtc = (0.8 * exp(0.25 * (0.6 * sin(U / 47.3 + P[8]) + 0.4 * sin(U / 79.1 + P[9])))) / (NC - 1);
+  S.sig = cl(sig0 * exp(0.69 * bt(T, 11.3, 19.1, 0)), 0.06, 1);
+  S.rate = cl(r0 + 0.04 * bt(T, 14.9, 25.7, 2), 0.004, 0.2);
+  S.yk = 51 + 10 * bt(U, 83.7, 139.3, 4);
+  S.dtc = (0.8 * exp(0.49 * bt(U, 47.3, 79.1, 6))) / (NC - 1);
+  // The palette turns once round the wheel in ten minutes; the two halves lean on their own.
+  S.hr = S.t / 600;
+  S.hd = 0.05 * bt(U, 61.1, 127.9, 8);
+  S.hc = 0.04 * bt(U, 53.9, 97.3, 10);
+  S.he = 0.04 * bt(U, 43.1, 89.9, 12);
+  S.gc = 1 + 0.22 * bt(U, 37.7, 71.9, 14);
+  S.ge = 1 + 0.18 * bt(U, 31.3, 61.9, 16);
+  S.gr = exp(0.3 * bt(U, 23.3, 57.1, 18));
+  S.gm = exp(0.35 * bt(U, 29.9, 67.7, 20));
   solve(S, S.sig, S.rate);
 
-  const run = S.runs[S.runs.length - 1];
-  if (S.state === 0) {
-    S.u = min(1, S.u + (d * sp) / 50);
-    const uF = S.u * (NC - 1), s0 = floor(min(uF, NC - 2)), f = uF - s0;
-    while (S.kx.length < s0 + 3) nextKnot(S, S.sig, S.rate);
-    const p0 = S.kx[max(s0 - 1, 0)], p1 = S.kx[s0], p2 = S.kx[s0 + 1], p3 = S.kx[s0 + 2];
-    S.xd = 0.5 * (2 * p1 + (p2 - p0) * f + (2 * p0 - 5 * p1 + 4 * p2 - p3) * f * f + (-p0 + 3 * p1 - 3 * p2 + p3) * f * f * f);
-    S.ud = uF;
-    if (uF < NC - 1.5) plume(S, S.sig, S.rate);
-    else S.pl.fill(0);
-    if (!run.pts.length || uF - run.pts[run.pts.length - 1][0] >= 0.5) run.pts.push([uF, S.xd]);
-    const i0 = min(floor(uF), NC - 2), g = uF - i0, yd = S.yk - S.xd / DX;
-    const ybd = S.yb[i0] * (1 - g) + S.yb[i0 + 1] * g;
-    if (S.u > 0.004 && S.u < 1 && yd > ybd && ybd < H) {
-      // The price has fallen through the boundary: the holder exercises.
-      S.state = 1;
-      S.hold = 0;
-      S.ev.push({ k: 1, c: uF, x: S.xd, t: 0, a: random() });
-      run.end = S.t;
-    } else if (S.u >= 1) {
-      S.state = 2;
-      S.hold = 0;
-      S.ev.push({ k: S.xd < 0 ? 2 : 3, c: NC - 1, x: S.xd, t: 0, a: random() });
-      run.end = S.t;
-    }
-  } else {
-    S.hold += d;
-    if (S.hold > 1.7) startContract(S);
+  if (S.fr === 0) {
+    // Three contracts run at once, a third of a contract apart.
+    S.ws.forEach((w, k) => {
+      startContract(S, w);
+      w.run.pts = [];
+      const uEnd = k / 3.1, uF = uEnd * (NC - 1);
+      for (let u = 0; u <= uF + 1e-6; u += 0.5) {
+        const s0 = floor(min(u, NC - 2)), f = u - s0;
+        while (w.kx.length < s0 + 3) nextKnot(S, w, S.sig, S.rate);
+        const p0 = w.kx[max(s0 - 1, 0)], p1 = w.kx[s0], p2 = w.kx[s0 + 1], p3 = w.kx[s0 + 2];
+        w.xd = 0.5 * (2 * p1 + (p2 - p0) * f + (2 * p0 - 5 * p1 + 4 * p2 - p3) * f * f + (-p0 + 3 * p1 - 3 * p2 + p3) * f * f * f);
+        w.run.pts.push([u, w.xd]);
+        w.ud = u;
+      }
+      w.u = uEnd;
+    });
+    S.ev = [];
   }
-  S.plA = S.state === 0 ? min(1, S.plA + d * 4) : max(0, S.plA - d * 2);
+  for (const w of S.ws) stepWalker(S, w, d, sp);
+  S.fr++;
+  S.ws.forEach((w, k) => {
+    const Q = S.pls[k];
+    if (w.state === 0) {
+      if (w.ud >= NC - 1.5) Q.pl.fill(0);
+      else if ((S.fr + k) % 3 === 0) plume(S, w, Q, S.sig, S.rate);
+    }
+    Q.a = w.state === 0 ? min(1, Q.a + d * 4) : max(0, Q.a - d * 2);
+  });
   for (const e of S.ev) e.t += d;
   S.ev = S.ev.filter((e) => e.t < 1.6);
-  S.runs = S.runs.filter((r) => r.end < 0 || S.t - r.end < 50);
+  S.runs = S.runs.filter((r) => r.end < 0 || S.t - r.end < 30);
 }
 
 export function draw(display, params) {
   const S = params.s;
   if (!S) return;
-  const hs = S.k[0] + S.hd, YK = S.yk;
-  ramp(COOL, hs + S.hc, S.gc, S.cool);
-  ramp(EMBER, hs + S.he, S.ge, S.ember);
+  const hs = S.k[0] + S.hr + S.hd, YK = S.yk, fh = hs - floor(hs), soft = sin(3.1416 * fh) * sin(3.1416 * fh);
+  ramp(COOL, hs + S.hc, S.gc * 0.82, soft, 0.1, S.cool);
+  ramp(EMBER, hs + S.he, S.ge * 0.77, soft, 0.24, S.ember);
   const buf = S.buf, tv = S.tv, yb = S.yb, pay = S.pay, cool = S.cool, ember = S.ember;
-  const REF = 0.12 * pow(S.sig / 0.28, 0.9);
+  const REF = 0.12 * pow(S.sig / 0.28, 0.9) * S.gr;
+  const sg = S.sig, rt = S.rate, dtc = S.dtc, n0 = H - 1 - YK, pnn = 1 / (0.03 + 1 - exp(-rt * dtc * (NC - 1)));
   const gold = [0, 0, 0], cyan = [0, 0, 0], blue = [0, 0, 0], white = [1, 0.97, 0.88];
   hsv(0.11 + hs, 0.42, 1, gold);
   hsv(0.5 + hs, 0.22, 1, cyan);
   hsv(0.7 + hs, 0.5, 0.9, blue);
   const plc = [cool[615], cool[616], cool[617]];
-  // The field: cool where holding beats exercising (time value), ember where exercising now is worth as much.
+  // Twenty-two soft patches drift over the field and push the colour along its own ramp: glows in the sky, hot and cool coals.
+  const mg = S.mg, gx = S.gx, gy = S.gy, UU = S.t * 6.2832;
+  mg.fill(0);
+  S.bl.forEach((b, k) => {
+    const cx = 32 + 38 * sin(UU / (21 + 5 * k) + b.p[0]), cy = 64 + 60 * sin(UU / (27 + 6 * k) + b.p[1]);
+    const rr = b.r * (1 + 0.3 * sin(UU / (23 + 5 * k) + b.p[2])), ag = b.ag * sin(UU / (16 + 4.3 * k) + b.p[3]);
+    for (let x = 0; x < W; x++) gx[x] = exp(-((x - cx) * (x - cx)) / (2 * rr * rr));
+    for (let y = 0; y < H; y++) gy[y] = exp(-((y - cy) * (y - cy)) / (2 * rr * rr));
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        const g = gx[x] * gy[y];
+        mg[y * W + x] += ag * g;
+      }
+  });
+  // The field: cool where holding beats exercising (time value), ember where exercising now is as good.
   for (let i = 0; i < NC; i++) {
     const ybi = yb[i], o = i * H;
     for (let y = 0; y < H; y++) {
       const n = H - 1 - y, p = (y * W + i) * 3;
-      const m = cl(y - ybi + 0.5, 0, 1);
+      const m = cl(y - ybi + 0.5, 0, 1), mq = 0.5 * Math.tanh(mg[y * W + i] / 0.5);
       let r = 0, g = 0, b = 0;
       if (m < 1) {
-        const ci = min(255, floor(pow(tv[o + n] / REF, 0.65) * 255)) * 3;
+        const ci = floor(cl(pow(tv[o + n] / REF, 0.65) + 0.95 * mq, 0, 1) * 255) * 3;
         r = cool[ci];
         g = cool[ci + 1];
         b = cool[ci + 2];
       }
       if (m > 0) {
-        const ei = min(255, floor(pay[n] * 1.5 * 255)) * 3;
+        // Ember by intrinsic depth plus the early-exercise premium (the put's value over the same put held to expiry).
+        const tau = (NC - 1 - i) * dtc, x = (n - n0) * DX, st = sg * sqrt(tau) + 1e-9, d1 = (x + (rt + 0.5 * sg * sg) * tau) / st;
+        const pe = exp(-rt * tau) * ncdf(st - d1) - exp(x) * ncdf(-d1), prem = max(0, pay[n] - pe);
+        const ei = floor(cl(pow(cl(0.52 * (1 - exp(-pay[n] * 3)) / 0.87 + 0.48 * (1 - exp(-prem * pnn * 2)) + 1.75 * (0.3 * mq + 0.35 * (mq + sqrt(mq * mq + 0.01))) - 0.14, 0, 1), S.gm), 0, 1) * 255) * 3;
         let er = ember[ei], eg = ember[ei + 1], eb = ember[ei + 2];
         const heat = 0.4 * exp(-(y - ybi) / 4.5);
         er += (gold[0] * 0.9 - er) * heat;
@@ -277,11 +336,12 @@ export function draw(display, params) {
       buf[p + 2] = b;
     }
   }
-  // The crowd of holders still waiting, from the price now to expiry: a pale beam that the boundary eats.
-  if (S.plA > 0) {
-    const pl = S.pl;
-    for (let i = max(0, floor(S.ud) + 1); i < NC; i++) {
-      const al = 0.3 * sm(0, 5, i - S.ud) * S.plA, o = i * H;
+  // The holders still waiting, from each price to expiry: a pale beam the boundary eats.
+  S.pls.forEach((Q, k) => {
+    if (Q.a <= 0) return;
+    const pl = Q.pl, lu = S.ws[k].ud, al0 = (k === 0 ? 0.3 : 0.17) * Q.a;
+    for (let i = max(0, floor(lu) + 1); i < NC; i++) {
+      const al = al0 * sm(0, 5, i - lu), o = i * H;
       for (let y = 0; y < H; y++) {
         const g = pl[o + H - 1 - y];
         if (g < 0.02) continue;
@@ -291,25 +351,17 @@ export function draw(display, params) {
         buf[p + 2] += (plc[2] - buf[p + 2]) * a;
       }
     }
-  }
-  // The strike: a faint pale line across the whole width.
-  for (let y = max(0, floor(YK) - 3); y <= min(H - 1, floor(YK) + 4); y++) {
-    const a = 0.13 * exp(-((y - YK) * (y - YK)) / 1.4);
-    for (let x = 0; x < W; x++) {
-      const p = (y * W + x) * 3;
-      buf[p] += (0.85 - buf[p]) * a;
-      buf[p + 1] += (0.9 - buf[p + 1]) * a;
-      buf[p + 2] += (1 - buf[p + 2]) * a;
-    }
-  }
-  // The boundary: a polyline through (column, row) with a solid core 1.5 LEDs either side and a soft glow.
+  });
   const py = (k) => (k < 0 ? yb[0] : k > NC - 1 ? YK : min(yb[k], H + 8));
   // The share of holders the boundary takes in each column, smoothed over seven columns.
   const flx = S.flx;
   for (let x = 0; x < NC; x++) {
     let v = 0;
-    for (let k = -3; k <= 3; k++) v += S.ab[cl(x + k, 0, NC - 1)] * (4 - abs(k));
-    flx[x] = (1 - exp(-(v / 16) * 9)) * S.plA;
+    for (let k = -3; k <= 3; k++) {
+      const xx = cl(x + k, 0, NC - 1);
+      v += (S.pls[0].ab[xx] * S.pls[0].a + 0.6 * (S.pls[1].ab[xx] * S.pls[1].a + S.pls[2].ab[xx] * S.pls[2].a)) * (4 - abs(k));
+    }
+    flx[x] = 1 - exp(-(v / 16) * 9);
   }
   for (let x = 0; x < W; x++) {
     let lo = 1e9, hi = -1e9;
@@ -338,18 +390,18 @@ export function draw(display, params) {
       buf[p + 2] += (min(1, gold[2] + 0.12) - buf[p + 2]) * core;
     }
   }
-  // Trails: the walk of the running contract, long and pale, and the walks of the ones just ended, cooling to blue and fading.
+  // Trails: each walk, long and pale, cooling to blue and fading once its contract has ended.
   const tr = S.tr;
   for (let ri = 0; ri < S.runs.length; ri++) {
     const R = S.runs[ri], live = R.end < 0, age = live ? 0 : S.t - R.end;
-    const cooling = 1 - exp(-age / 0.7), fade = live ? 1 : 0.8 * exp(-age / 15);
+    const cooling = 1 - exp(-age / 0.7), fade = live ? 1 : 0.8 * exp(-age / 9);
     const pts = R.pts;
-    const n = pts.length + (live && S.state === 0 ? 1 : 0);
-    const head = live ? S.ud : pts.length ? pts[pts.length - 1][0] : 0;
+    const wk = R.w, hd = live && wk.state === 0 ? [wk.ud, wk.xd] : null, n = pts.length + (hd ? 1 : 0);
+    const head = hd ? wk.ud : pts.length ? pts[pts.length - 1][0] : 0;
     tr.fill(0);
     for (let k = 1; k < n; k++) {
-      const A = k - 1 < pts.length ? pts[k - 1] : [S.ud, S.xd], B = k < pts.length ? pts[k] : [S.ud, S.xd];
-      const al = 0.85 * fade * exp(-(head - (A[0] + B[0]) * 0.5) / 20);
+      const A = k - 1 < pts.length ? pts[k - 1] : hd, B = k < pts.length ? pts[k] : hd;
+      const al = (wk === S.ws[0] ? 0.85 : 0.5) * fade * exp(-(head - (A[0] + B[0]) * 0.5) / 20);
       if (al < 0.02) continue;
       const ay = YK - A[1] / DX, by = YK - B[1] / DX;
       const vx = B[0] - A[0], vy = by - ay, vv = vx * vx + vy * vy + 1e-9;
@@ -358,7 +410,7 @@ export function draw(display, params) {
         for (let x = max(0, xa); x <= min(W - 1, xb); x++) {
           const wx = x - A[0], wy = y - ay, tt = cl((wx * vx + wy * vy) / vv, 0, 1);
           const ex = wx - tt * vx, ey = wy - tt * vy, dist = sqrt(ex * ex + ey * ey);
-          const cov = max(1 - sm(0.7, 1.6, dist), 0.5 * exp(-(dist * dist) / 11)) * al, p = y * W + x;
+          const cov = (wk === S.ws[0] ? max(1 - sm(0.7, 1.6, dist), 0.5 * exp(-(dist * dist) / 11)) : 1 - sm(0.7, 1.6, dist)) * al, p = y * W + x;
           if (cov > tr[p]) tr[p] = cov;
         }
     }
@@ -372,7 +424,7 @@ export function draw(display, params) {
       }
     }
   }
-  // Events: the exercise burst, the payoff bar at expiry, the pale ring of an expiry out of the money, the birth ring of a contract.
+  // Events: the exercise burst, the payoff bar, the ring of an expiry out of the money, the birth ring.
   for (const e of S.ev) {
     const t = e.t, ey = YK - e.x / DX, ex = e.c;
     if (e.k === 2) {
@@ -395,7 +447,7 @@ export function draw(display, params) {
         const dy = y - ey, dx = x - ex, dd2 = dx * dx + dy * dy, dd = sqrt(dd2), p = (y * W + x) * 3;
         const ring = exp(-((dd - rr) * (dd - rr)) / (big ? 1.8 : 1.5)) * ra;
         if (big) {
-          // Ember afterglow, a gold ring that spreads, a white flash, and eight sparks that fly off as short streaks.
+          // Ember afterglow, a spreading gold ring, a white flash and eight sparks.
           const emb = 0.6 * exp(-t / 1.1) * exp(-dd2 / 7);
           buf[p] += (1 - buf[p]) * emb * 0.9;
           buf[p + 1] += (0.5 - buf[p + 1]) * emb * 0.6;
@@ -421,10 +473,11 @@ export function draw(display, params) {
         }
       }
   }
-  // The underlying price: a white core in a warm halo.
-  const da = S.state === 0 ? 1 : S.state === 2 ? max(0, 1 - S.hold / 0.9) : 0;
-  if (da > 0) {
-    const cx = S.ud, cy = YK - S.xd / DX;
+  // The underlying prices: a white core in a warm halo, the lead contract brightest.
+  for (let k = S.ws.length - 1; k >= 0; k--) {
+    const w = S.ws[k], da = (w.state === 0 ? 1 : w.state === 2 ? max(0, 1 - w.hold / 0.9) : 0) * (k === 0 ? 1 : 0.72);
+    if (da <= 0) continue;
+    const cx = w.ud, cy = YK - w.xd / DX;
     for (let y = max(0, floor(cy - 8)); y <= min(H - 1, ceil(cy + 8)); y++)
       for (let x = max(0, floor(cx - 8)); x <= min(W - 1, ceil(cx + 8)); x++) {
         const dd2 = (x - cx) * (x - cx) + (y - cy) * (y - cy), dd = sqrt(dd2), p = (y * W + x) * 3;
