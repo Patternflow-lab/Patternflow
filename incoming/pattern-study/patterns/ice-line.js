@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Ice Line
 // Family:  icealbedo
-// Idea:    A planet drawn as a strip from pole to pole, where drifting weather and ragged floes show the ice cap creeping toward the equator until it runs away to a snowball and later thaws in a rush, while a hysteresis curve beside it carries a glowing dot that rides one branch and jumps across the fold.
+// Idea:    A planet drawn as a strip from pole to pole, with drifting weather and ragged floes, where the ice cap creeps toward the equator, runs away to a snowball and thaws in a rush, while a hysteresis curve beside it carries a glowing dot that rides one branch and jumps across the fold.
 // Author:  patternflow-lab
 // Date:    2026-11-30
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,10 +11,10 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Speed=0.8..3, Sun=-0.08..0.08, Transport=0..1
 //
-// Knob 1: Hue. An offset round the colour wheel for the whole picture, so 0 is never red. At 0 the ice is blue-grey, the cold sea navy, then teal, green, gold and amber as it warms, and the curve beside it is amber over ice blue; at 0.25 the ice is mauve and the curve green, at 0.5 the ice is tan and the curve blue, at 0.75 the ice is green and the curve magenta.
-// Knob 2: Speed. The clock of the whole story, the knob over 2 (the Lab opens at 2), where one panel second is 4 years of model time. At 2 a cap creeps from 75 to 40 degrees in 12 s (median over 40 runaways, 7 to 31 s), a thaw takes 2 s, a snowball 32 s (21 to 40 s) and the whole round about 90 s; at 3 everything runs 1.5 times faster, a snowball 21 s, and at 0.8, the bottom, 2.5 times slower, a snowball about 80 s.
-// Knob 3: Sun. The sun's output against today's, -8 percent to +8 percent, added to the forcing at once, so the dot slides sideways along the curve, 2.1 LEDs for each 8 percent, and the cap grows, shrinks or runs away. It also moves where the slow CO2 thermostat settles: over 900 s a snowball covers 45 percent of the time at -8 percent, about 35 at 0 (the Lab opens here) and 20 at +8 percent, with 12, 10 and 7 runaways.
-// Knob 4: Transport. How fast air and sea carry heat toward the poles, D = 0.3 x 4^K, 0.3 to 1.2 W per m2 per K (the Lab opens at 0.33). At 0 the cap starts at the pole at a forcing of 1.04 and creeps to the fold at 0.90, 0.135 of forcing, with a sharp ragged edge; at 0.5 the cap exists only between 0.93 and 0.91 and the curve is steeper; at 1 there is no cap at all, the planet goes from ice-free straight to white at 0.86, and the curve beside it is a plain S.
+// Knob 1: Hue. An offset round the colour wheel, so 0 is never red. At 0 the ice is blue-grey, the cold sea navy, then teal, green, gold and amber as it warms, and the curve is amber over ice blue; at 0.25 the ice is mauve and the curve green, at 0.5 tan and blue, at 0.75 green and magenta. A slow wander of up to 0.1 rides on top, on periods of 54, 97 and 173 s, so one snowball is not quite the colour of the next.
+// Knob 2: Speed. The clock of the whole story, the knob over 2 (the Lab opens at 2); one panel second is 4 years of model time. At 2 a cap creeps from 75 to 40 degrees in 14 s (median, 8 to 80 s), the last 36 degrees to the equator take 8 s, a thaw 2 s, a snowball 34 s (27 to 46) and a whole round about 90 s; at 3 all of it runs 1.5 times faster, a snowball 22 s, and at 0.8, the bottom, 2.5 times slower, a snowball 89 s and a thaw 6 s.
+// Knob 3: Sun. The sun's output against today's, -8 to +8 percent, added to the forcing at once, so the dot slides 2.1 LEDs sideways for each 8 percent and the cap grows, shrinks or runs away within seconds. It also nudges where the slow CO2 thermostat settles: over 900 s a snowball takes 37 percent of the time at -8, 33 at 0 (the Lab opens here) and 29 at +8 percent, with 9, 9 and 8 runaways.
+// Knob 4: Transport. How fast air and sea carry heat to the poles, D = 0.3 x 4^K, 0.3 to 1.2 W per m2 per K (the Lab opens at 0.33). At 0 the cap starts at the pole at a forcing of 1.04 and creeps to the fold at 0.90 with a sharp ragged edge; at 0.5 it exists only between 0.93 and 0.91; at 1 there is no cap, the planet goes from ice-free straight to white at 0.86, and the curve is a plain S.
 
 const W = 64, H = 128, SW = 46, N = 64;
 const { floor, sqrt, sin, cos, exp, abs, min, max, pow, random, PI, log } = Math;
@@ -41,7 +41,7 @@ for (let i = 0; i < N; i++) {
 for (let i = 0; i <= N; i++) CF[i] = max(0, cos(-PI / 2 + i * DPHI));
 // The slow CO2 variable g adds to the forcing: volcanoes raise it at V0 a second, weathering takes it
 // away faster the warmer and more ice-free the planet is, and a weak pull toward 0 keeps it bounded.
-const V0 = 0.012, WR = 1.35, WTW = 100, KR = 0.014, NZ = 0.12;
+const V0 = 0.012, WR = 1.28, WTW = 600, KR = 0.016, NZ = 0.2;
 // The picture: the strip is SW wide, the curve plate takes the rest.
 const PX0 = 50.5, PX1 = 62.3, ROWT = 2.5, ROWE = 63.5;
 let PLO = 0.84, PHI = 1.31;
@@ -77,7 +77,6 @@ const WATER = [
   [-12, 0.65, 0.85, 0.2], [-4, 0.63, 0.88, 0.29], [3, 0.6, 0.9, 0.37], [9, 0.555, 0.9, 0.42], [15, 0.5, 0.85, 0.42],
   [21, 0.42, 0.8, 0.4], [27, 0.3, 0.8, 0.4], [33, 0.17, 0.9, 0.44], [40, 0.105, 0.95, 0.47], [50, 0.075, 0.95, 0.49], [60, 0.065, 0.95, 0.5],
 ];
-const ICE = [[-10, 0.545, 0.22, 0.52], [-25, 0.585, 0.34, 0.43], [-40, 0.625, 0.46, 0.36], [-55, 0.66, 0.56, 0.3]];
 function stopsAt(st, t, hue, out, k) {
   let i = 0;
   while (i < st.length - 2 && t > st[i + 1][0]) i++;
@@ -87,10 +86,9 @@ function stopsAt(st, t, hue, out, k) {
   out[k + 1] = G * 255;
   out[k + 2] = Bl * 255;
 }
-const WLUT = new Float32Array(256 * 3), ILUT = new Float32Array(64 * 3);
+const WLUT = new Float32Array(256 * 3);
 function palettes(hue) {
   for (let i = 0; i < 256; i++) stopsAt(WATER, -15 + (i / 255) * 75, hue, WLUT, i * 3);
-  for (let i = 0; i < 64; i++) stopsAt(ICE, -9 - (i / 63) * 46, hue, ILUT, i * 3);
 }
 
 // Value noise on a periodic 32 x 32 lattice.
@@ -122,7 +120,7 @@ function newState() {
 }
 function reseed(S) {
   S.T.fill(14);
-  S.g = (random() - 0.5) * 0.1;
+  S.g = random() * 0.07;
   S.e1 = S.e2 = S.sw = S.zv = S.zw = 0;
   S.t = 0;
   S.ph.length = 0;
@@ -136,8 +134,8 @@ function step(S, K, h) {
   S.e1 = ou(S.e1, 40, 0.035, h);
   S.e2 = ou(S.e2, 55, 0.012, h);
   S.sw = ou(S.sw, 35, 0.015, h);
-  S.zv = ou(S.zv, 45, 1, h);
-  S.zw = ou(S.zw, 55, 1, h);
+  S.zv = ou(S.zv, 28, 1, h);
+  S.zw = ou(S.zw, 30, 1, h);
   const sw = S.sw + 0.012 * sin((2 * PI * t) / 47.3 + ph[0]) + 0.01 * sin((2 * PI * t) / 83.1 + ph[1]);
   const e1 = S.e1 + 0.02 * sin((2 * PI * t) / 71.7 + ph[2]);
   S.e1t = e1;
@@ -179,7 +177,7 @@ function step(S, K, h) {
   S.tm = tm / CWS;
   const vol = V0 * exp(NZ * S.zv);
   const wea = ((V0 * WR) / 0.83) * exp(NZ * S.zw) * pow(S.f, 0.4) * exp((S.tf - 5) / WTW);
-  S.g += (vol - wea - KR * S.g) * h;
+  S.g += (vol - wea - KR * (S.g > 0 ? S.g : 0.35 * S.g)) * h;
   edges(S);
 }
 
@@ -205,11 +203,11 @@ function edges(S) {
 
 // A good opening: both caps creeping between 44 and 70 degrees, after some tens of seconds of weather.
 function settle(S, K) {
-  for (let tries = 0; tries < 10; tries++) {
+  for (let tries = 0; tries < 12; tries++) {
     reseed(S);
-    for (let n = 0; n < 40 * 30; n++) {
+    for (let n = 0; n < 60 * 30; n++) {
       step(S, K, 1 / 30);
-      if (n < 15 * 30) continue;
+      if (n < 8 * 30) continue;
       if (S.edN > 44 && S.edN < 70 && S.edS > 44 && S.edS < 70) return;
       // A smooth planet has no creeping cap to open on, so a hot ice-free one will do.
       if (K.D > 0.6 && S.edN > 85 && S.edS > 85) return;
@@ -311,29 +309,23 @@ function rasterBranches(S) {
     }
   }
   // A soft halo round each curve, so the plate is never an empty black slab.
-  const halo = [new Float32Array(16 * H), new Float32Array(16 * H), new Float32Array(16 * H)], tmp = new Float32Array(16 * H);
-  const kw = [1, 2, 3, 4, 3, 2, 1];
+  const halo = [], tmp = new Float32Array(16 * H), kw = [1, 2, 3, 4, 3, 2, 1];
+  const blur = (src, dst, w, h, dx, dy) => {
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        let a = 0;
+        for (let d = -3; d <= 3; d++) {
+          const xx = x + d * dx, yy = y + d * dy;
+          if (xx >= 0 && xx < w && yy >= 0 && yy < h) a += src[yy * w + xx] * kw[d + 3];
+        }
+        dst[y * w + x] = a / 16;
+      }
+    }
+  };
   for (let k = 0; k < 3; k++) {
-    for (let y = 0; y < H; y++) {
-      for (let x = 0; x < 16; x++) {
-        let a = 0;
-        for (let d = -3; d <= 3; d++) {
-          const xx = x + d;
-          if (xx >= 0 && xx < 16) a += cov[k][y * 16 + xx] * kw[d + 3];
-        }
-        tmp[y * 16 + x] = a / 16;
-      }
-    }
-    for (let y = 0; y < H; y++) {
-      for (let x = 0; x < 16; x++) {
-        let a = 0;
-        for (let d = -3; d <= 3; d++) {
-          const yy = y + d;
-          if (yy >= 0 && yy < H) a += tmp[yy * 16 + x] * kw[d + 3];
-        }
-        halo[k][y * 16 + x] = a / 16;
-      }
-    }
+    halo.push(new Float32Array(16 * H));
+    blur(cov[k], tmp, 16, H, 1, 0);
+    blur(tmp, halo[k], 16, H, 0, 1);
   }
   S.cov = cov;
   S.halo = halo;
@@ -355,26 +347,24 @@ export function setup(params) {
   S.warm = false;
   S.hue = 0;
   S.hueDone = -9;
+  S.hk = 0;
+  S.gain = 0.74;
+  S.pw = [random() * 2 * PI, random() * 2 * PI, random() * 2 * PI, random() * 2 * PI];
   S.K = { sun: 0, D: 0.33, speed: 2 };
   S.trail = [];
   S.trT = 0;
   S.dot = [51, 2.5, 51, 125.5];
-  S.shift = 0;
   params.s = S;
 }
 
 export function update(dt, input, params) {
   if (!params.s) setup(params);
   const S = params.s, k = input.knobValues || [0, 2, 0, 0.06];
-  S.hue = k[0];
+  S.hk = k[0];
   const K = S.K;
   K.speed = cl(k[1], 0.8, 3);
   K.sun = cl(k[2], -0.08, 0.08);
   K.D = 0.3 * pow(4, cl(k[3], 0, 1));
-  if (abs(S.hueDone - S.hue) > 0.002) {
-    palettes(S.hue);
-    S.hueDone = S.hue;
-  }
   if (!S.bD || abs(S.bD - K.D) > 0.01 * K.D || !S.cov) {
     branches(S, K.D);
     rasterBranches(S);
@@ -382,11 +372,19 @@ export function update(dt, input, params) {
   if (!S.warm) {
     S.warm = true;
     settle(S, K);
-    S.shift = random() * 40;
   }
   const clock = cl(dt || 0, 0, 0.1) * (K.speed / 2);
   if (clock > 0) step(S, K, clock);
   S.wt += clock;
+  // The palette drifts a few hundredths round the knob's setting and the light dims and brightens a little,
+  // on periods that share no factor, so no two snowballs, and no two thaws, have quite the same colour.
+  const wt = S.wt, pw = S.pw;
+  S.hue = S.hk + 0.045 * sin((2 * PI * wt) / 173.1 + pw[0]) + 0.03 * sin((2 * PI * wt) / 97.3 + pw[1]) + 0.025 * sin((2 * PI * wt) / 53.7 + pw[2]);
+  S.gain = 0.74 * (1 + 0.07 * sin((2 * PI * wt) / 131.9 + pw[3]));
+  if (abs(S.hueDone - S.hue) > 0.002) {
+    palettes(S.hue);
+    S.hueDone = S.hue;
+  }
   // Where the dot sits: the effective forcing at the ice edge, and the edge's row.
   const eff = (lat, sgn) => {
     const x = sin((lat * PI) / 180);
@@ -411,12 +409,12 @@ export function update(dt, input, params) {
 export function draw(display, params) {
   const S = params.s;
   if (!S) return;
-  const T = S.T, o = S.o, trow = S.trow, hue = S.hue, wt = S.wt;
+  const T = S.T, o = S.o, trow = S.trow, hue = S.hue, wt = S.wt, gain = S.gain;
   // Weather: each field drifts east at its own pace, and the rows shear past one another by a few LEDs, a jet stream that waves instead of smearing.
   for (let y = 0; y < H; y++) {
-    o[y * 3] = 1.4 * wt + 3.5 * sin((2 * PI * y) / 57.3 + 0.7 + 0.2 * wt) + 1.8 * sin((2 * PI * y) / 29.1 + 2.1 - 0.3 * wt);
-    o[y * 3 + 1] = 2.4 * wt + 3.2 * sin((2 * PI * y) / 43.7 + 1.9 - 0.25 * wt) + 1.6 * sin((2 * PI * y) / 23.3 + 0.4 + 0.33 * wt);
-    o[y * 3 + 2] = -1.8 * wt + 2.5 * sin((2 * PI * y) / 37.9 + 4.0 + 0.18 * wt);
+    o[y * 3] = 2.2 * wt + 3.5 * sin((2 * PI * y) / 57.3 + 0.7 + 0.2 * wt) + 1.8 * sin((2 * PI * y) / 29.1 + 2.1 - 0.3 * wt);
+    o[y * 3 + 1] = 3.6 * wt + 3.2 * sin((2 * PI * y) / 43.7 + 1.9 - 0.25 * wt) + 1.6 * sin((2 * PI * y) / 23.3 + 0.4 + 0.33 * wt);
+    o[y * 3 + 2] = -2.8 * wt + 2.5 * sin((2 * PI * y) / 37.9 + 4.0 + 0.18 * wt);
   }
   // Temperature on every row, from the cell centres.
   for (let y = 0; y < H; y++) {
@@ -426,7 +424,7 @@ export function draw(display, params) {
   }
   const rN = (90 - S.edN) / 180 * H - 0.5, rS = H - 1 - ((90 - S.edS) / 180 * H - 0.5);
   const gN = sm(3, 12, S.edN) * sm(0, 1, 90 - S.edN), gS = sm(3, 12, S.edS) * sm(0, 1, 90 - S.edS);
-  const g1 = S.g1, g2 = S.g2, g3 = S.g3, g4 = S.g4, g5 = S.g5, g6 = S.g6, sh = S.shift;
+  const g1 = S.g1, g2 = S.g2, g3 = S.g3, g4 = S.g4, g5 = S.g5, g6 = S.g6;
   const polarN = trow[0] < TC ? 1 : 0.35, polarS = trow[H - 1] < TC ? 1 : 0.35;
   const auH = 0.38 + hue;
   for (let y = 0; y < H; y++) {
@@ -434,7 +432,7 @@ export function draw(display, params) {
     const yp = min(y, H - 1 - y), auAmp = y < 64 ? polarN : polarS;
     for (let x = 0; x < SW; x++) {
       // Isotherms meander, so the bands are never straight.
-      const n1 = vn(g1, (x + o0 + sh) / 17, y / 17 + wt * 0.03);
+      const n1 = vn(g1, (x + o0) / 17, y / 17 + wt * 0.03);
       let yy = y + (n1 - 0.5) * 20;
       yy = yy < 0 ? 0 : yy > H - 1.001 ? H - 1.001 : yy;
       const yi = floor(yy), yf = yy - yi;
@@ -482,6 +480,11 @@ export function draw(display, params) {
       r += (150 - r) * cw;
       g += (166 - g) * cw;
       b += (186 - b) * cw;
+      // Broad weather systems, a few tens of LEDs across, that sweep through and never come back the same.
+      const fr = sm(0.42, 0.72, vn(g4, (x + o0 * 0.7 + 50) / 30, y / 34 + wt * 0.012 + 7)) * 0.34;
+      r += (176 - r) * fr;
+      g += (190 - g) * fr;
+      b += (206 - b) * fr;
       // The soft bright line where the ice edge sits, wandering a little along its length.
       const wob = (vn(g3, x / 9 + 4, wt * 0.08 + 9) - 0.5) * 7;
       const dn = (y - rN - wob) / 2.4, ds = (y - rS - wob) / 2.4;
@@ -501,7 +504,7 @@ export function draw(display, params) {
         b += Bl * 255;
       }
       // The limb darkens a little toward the plate.
-      const lm = (x > SW - 5 ? 1 - 0.07 * (x - (SW - 5)) : 1) * 0.85;
+      const lm = (x > SW - 5 ? 1 - 0.07 * (x - (SW - 5)) : 1) * gain;
       r *= lm;
       g *= lm;
       b *= lm;
