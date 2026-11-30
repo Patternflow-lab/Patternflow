@@ -529,5 +529,10 @@
   "skineffect": { "label": "표피 효과", "color": "#e0914a" },
   "lasercooling": { "label": "레이저 냉각", "color": "#f9b43c" },
   "hardyweinberg": { "label": "하디-바인베르크 삼각형", "color": "#58d68d" },
-  "merkle": { "label": "해시 트리", "color": "#9a86ff" }
+  "merkle": { "label": "해시 트리", "color": "#9a86ff" },
+  "generalization": { "label": "지도 일반화", "color": "#3fb6a8" },
+  "allocator": { "label": "메모리 할당", "color": "#ef6f55" },
+  "options": { "label": "옵션 가격", "color": "#b59bff" },
+  "isovist": { "label": "시야 다각형", "color": "#ffd36b" },
+  "detection": { "label": "신호 검출", "color": "#5aa9ff" }
 }
