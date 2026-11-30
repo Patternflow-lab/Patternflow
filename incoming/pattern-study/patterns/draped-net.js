@@ -9,7 +9,7 @@
 // Round:   298
 // ===============================
 // @matrix 64x128
-// @knobs Hue=0..1, Mesh=1.2..4, Relief=-1..1, Drift=0.03..0.3
+// @knobs Hue=0..1, Mesh=1.2..3.2, Relief=-1..1, Drift=0.03..0.3
 //
 // Knob 1: Hue. A turn added to every hue of the picture.
 // Knob 2: Mesh.
@@ -35,7 +35,6 @@ function hsv(h, s, v, out) {
   }
 }
 
-const CAP = 1.2;              // largest slope the surface may reach
 const LX = -0.55, LY = -0.6, LZ = 0.58; // the light, from the upper left
 
 // hill values at the last call of hf
@@ -49,7 +48,7 @@ export function setup(params) {
     tx: 0, ty: 0, xc: 32, yc: 64, wx: 0, wy: 0, kx: 0, ky: 0, fx: 0, fy: 0,
     px: new Float32Array(NN), py: new Float32Array(NN), pz: new Float32Array(NN),
     ghx: new Float32Array(GW * GH), ghy: new Float32Array(GW * GH), gsh: new Float32Array(GW * GH),
-    sh: new Float32Array(NP), ci: new Uint8Array(NP), tc: new Float32Array(NP), tg: new Float32Array(NP), nc: new Float32Array(NP),
+    sh: new Float32Array(NP), cv: new Float32Array(NP), ci: new Uint8Array(NP), tc: new Float32Array(NP), tg: new Float32Array(NP), nc: new Float32Array(NP),
     lut: new Float32Array(64 * 3), out: new Uint8Array(NP * 3),
     c: [0, 0, 0], c2: [0, 0, 0], thr: [0, 0, 0], nod: [0, 0, 0], gnd: [0, 0, 0],
     stat: { fail: 0, nodes: 0, cells: 0, smax: 0, shMean: 0, shMax: 0, cover: 0, fold: 0, minA: 9, p90: 0 },
@@ -60,11 +59,13 @@ export function setup(params) {
       rx: 8 + 10 * random(), ry: 10 + 14 * random(),
       wx: 0.010 + 0.016 * random(), wy: 0.008 + 0.014 * random(),
       fx: random() * TP, fy: random() * TP,
-      a0: 9 + 6 * random(), b1: 0.015 + 0.02 * random(), b2: 0.024 + 0.028 * random(), p1: random() * TP, p2: random() * TP,
-      su: 5.5 + 3.5 * random(), sv: 6 + 4.5 * random(), th: random() * PI, wth: (0.004 + 0.008 * random()) * (random() < 0.5 ? -1 : 1),
+      a0: (k & 1 ? -1 : 1) * (12 + 3 * random()), b1: 0.015 + 0.02 * random(), b2: 0.024 + 0.028 * random(), p1: random() * TP, p2: random() * TP,
+      su: 9 + 5 * random(), sv: 5 + 2 * random(), th: random() * PI, wth: (0.006 + 0.012 * random()) * (random() < 0.5 ? -1 : 1),
       ws: 0.01 + 0.012 * random(), ps: random() * TP,
     };
   }
+  S.lw = [];
+  for (let n = 0; n < 3; n++) S.lw.push({ th: random() * TP, lam: [64, 97, 143][n] * (0.9 + 0.2 * random()), w: (0.008 + 0.012 * random()) * (random() < 0.5 ? -1 : 1), p: random() * TP });
   S.ph = [random() * TP, random() * TP, random() * TP, random() * TP, random() * TP, random() * TP];
   params.s = S;
 }
@@ -95,7 +96,7 @@ function surface(S) {
     const h = hl[k];
     S.cx[k] = h.bx + h.rx * sin(h.wx * T + h.fx);
     S.cy[k] = h.by + h.ry * sin(h.wy * T + h.fy);
-    S.am[k] = h.a0 * (0.8 * sin(h.b1 * T + h.p1) + 0.5 * sin(h.b2 * T + h.p2));
+    S.am[k] = h.a0 * (0.25 + 0.75 * (0.7 * sin(h.b1 * T + h.p1) + 0.3 * sin(h.b2 * T + h.p2)));
     const wd = 1 + 0.12 * sin(h.ws * T + h.ps), su = h.su * wd, sv = h.sv * wd;
     const th = h.th + h.wth * T, c = cos(th), s = sin(th);
     const iu = 1 / (su * su), iv = 1 / (sv * sv);
@@ -120,25 +121,33 @@ function surface(S) {
     }
   }
   smax = sqrt(smax);
-  const u = S.R * smax / CAP;
-  const m = S.R / sqrt(1 + u * u);
+  const m = S.R / sqrt(smax * smax + 0.12);
   for (let k = 0; k < NH; k++) S.am[k] *= m;
   S.tx *= m;
   S.ty *= m;
+  // soft uneven light, three broad waves drifting over the drape
+  const lk = [], lp = [];
+  for (let n = 0; n < 3; n++) {
+    const w = S.lw[n];
+    lk.push(TP / w.lam * cos(w.th), TP / w.lam * sin(w.th));
+    lp.push(w.p + w.w * T);
+  }
   for (let p = 0; p < GW * GH; p++) {
     const gx = ghx[p] * m, gy = ghy[p] * m;
+    const px_ = GX0 + GS * (p % GW), py_ = GY0 + GS * floor(p / GW);
+    const lt = 1 + 0.09 * (sin(lk[0] * px_ + lk[1] * py_ + lp[0]) + sin(lk[2] * px_ + lk[3] * py_ + lp[1]) + sin(lk[4] * px_ + lk[5] * py_ + lp[2]));
     ghx[p] = gx;
     ghy[p] = gy;
     // light: Lambert against the normal, flat ground at LZ
     const nl = (-gx * LX - gy * LY + LZ) / sqrt(1 + gx * gx + gy * gy);
-    S.gsh[p] = cl(1 + 1.1 * (nl - LZ), 0.58, 1.45);
+    S.gsh[p] = cl(1 + 1.0 * (nl - LZ), 0.66, 1.35) * lt;
   }
   S.stat.smax = smax * m;
 
   // the seed curves: a row along y = yc and a column along x = xc, each gently bowed
   S.xc = 32 + 5 * sin(0.0173 * T + ph[3]) + 3 * sin(0.0311 * T + ph[4]);
   S.yc = 64 + 8 * sin(0.0137 * T + ph[5]) + 4 * sin(0.0239 * T + ph[3] * 2);
-  const bow = 4.2 + 0.8 * min(S.R, 1);
+  const bow = 2.6 + 1.8 * min(S.R, 1);
   S.wx = bow * sin(0.0097 * T + ph[4] * 3 + 1);
   S.wy = bow * sin(0.0083 * T + ph[2] * 2 + 2);
   S.kx = TP / 150 + 0.004 * sin(0.0061 * T);
@@ -267,8 +276,8 @@ function net(S) {
 function palette(S) {
   const c = S.c, lut = S.lut, h0 = S.hue;
   // anchors for the shear: teal (a square), pale sage, gold, coral (badly sheared), as hue / saturation / value
-  const A = [[0.485, 0.55, 0.32], [0.22, 0.34, 0.46], [0.115, 0.7, 0.7], [0.025, 0.74, 0.92]];
-  const P = [0, 0.38, 0.66, 1];
+  const A = [[0.49, 0.64, 0.32], [0.38, 0.3, 0.42], [0.115, 0.7, 0.76], [0.025, 0.7, 0.94]];
+  const P = [0, 0.36, 0.66, 1];
   const rgb = [];
   for (let k = 0; k < 4; k++) {
     hsv(h0 + A[k][0], A[k][1], A[k][2], c);
@@ -282,13 +291,14 @@ function palette(S) {
     f = f * f * (3 - 2 * f);
     for (let q = 0; q < 3; q++) lut[i * 3 + q] = rgb[k][q] + (rgb[k + 1][q] - rgb[k][q]) * f;
   }
-  hsv(h0 + 0.17, 0.2, 0.95, S.thr);
-  hsv(h0 + 0.15, 0.16, 1.0, S.nod);
+  hsv(h0 + 0.15, 0.13, 0.74, S.thr);
+  hsv(h0 + 0.14, 0.1, 0.92, S.nod);
   hsv(h0 + 0.42, 0.75, 0.07, S.gnd);
 }
 
 function raster(S) {
-  const { px, py, pz, ci, tc, tg, nc } = S;
+  const { px, py, pz, ci, cv, tc, tg, nc } = S;
+  const T = S.T;
   ci.fill(255);
   tc.fill(0);
   tg.fill(0);
@@ -318,9 +328,12 @@ function raster(S) {
       if (sa < minA) minA = sa;
       hist[min(19, (sh * 20) | 0)]++;
       nCell++;
-      const col = cl((sh / 0.7) * 63 + 0.5, 0, 63) | 0;
-      tri(ci, col, x0, y0, x1, y1, x2, y2);
-      tri(ci, col, x0, y0, x2, y2, x3, y3);
+      // each panel of the cloth takes dye and light a little differently, on its own slow drift
+      const nv = 0.6 * sin(T * (0.012 + 0.02 * hs(i, j, 1)) + TP * hs(i, j, 2)) + 0.4 * sin(T * (0.02 + 0.03 * hs(i, j, 3)) + TP * hs(i, j, 4));
+      const lv = 1 + 0.09 * nv;
+      const col = cl(((sh + 0.06 * nv) / 0.62) * 63 + 0.5, 0, 63) | 0;
+      tri(ci, cv, col, lv, x0, y0, x1, y1, x2, y2);
+      tri(ci, cv, col, lv, x0, y0, x2, y2, x3, y3);
     }
   }
   S.stat.cells = nCell;
@@ -358,7 +371,12 @@ function raster(S) {
   }
 }
 
-function tri(ci, col, x0, y0, x1, y1, x2, y2) {
+const hs = (i, j, k) => {
+  const v = sin(i * 12.9898 + j * 78.233 + k * 37.719) * 43758.5453;
+  return v - floor(v);
+};
+
+function tri(ci, cv, col, lv, x0, y0, x1, y1, x2, y2) {
   const ar = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
   if (abs(ar) < 1e-4) return;
   const sg = ar > 0 ? 1 : -1;
@@ -375,6 +393,7 @@ function tri(ci, col, x0, y0, x1, y1, x2, y2) {
       const e2 = ((x0 - x2) * (py - y2) - (y0 - y2) * (pxx - x2)) * sg;
       if (e2 < eps) continue;
       ci[y * W + x] = col;
+      cv[y * W + x] = lv;
     }
   }
 }
@@ -394,7 +413,7 @@ function seg(tc, tg, x0, y0, x1, y1) {
       const d = sqrt(ex * ex + ey * ey);
       if (d >= R) continue;
       const k = y * W + x;
-      const c = cl((1.35 - d) / 0.8, 0, 1);
+      const c = cl((1.4 - d) / 0.8, 0, 1);
       if (c > tc[k]) tc[k] = c;
       const gl = 1 - d / R;
       const g = gl * gl;
@@ -404,7 +423,7 @@ function seg(tc, tg, x0, y0, x1, y1) {
 }
 
 function compose(S) {
-  const { ghx, gsh, ci, tc, tg, nc, lut, out } = S;
+  const { ghx, gsh, ci, cv, tc, tg, nc, lut, out } = S;
   const thr = S.thr, nod = S.nod, gnd = S.gnd;
   for (let y = 0; y < H; y++) {
     const v = (y + 0.5 - GY0) / GS, j0 = min(GH - 2, floor(v)), fv = v - j0;
@@ -419,9 +438,10 @@ function compose(S) {
         gg = gnd[1];
         b = gnd[2];
       } else {
-        r = lut[c * 3] * sh;
-        gg = lut[c * 3 + 1] * sh;
-        b = lut[c * 3 + 2] * sh;
+        const f = sh * cv[p];
+        r = lut[c * 3] * f;
+        gg = lut[c * 3 + 1] * f;
+        b = lut[c * 3 + 2] * f;
       }
       const t = tc[p], tk = 0.6 + 0.4 * cl(sh, 0, 1.3);
       r = r * (1 - t) + thr[0] * tk * t;
@@ -448,8 +468,10 @@ export function update(dt, input, params) {
   const S = params.s, k = input.knobValues || [0, 2, 0, 0.06];
   S.hue = k[0];
   const kr = cl(k[2], -1, 1);
-  S.R = exp(1.0 * kr - 0.1 * kr * kr + 0.05);
-  S.a = 4 + 2.5 * cl(k[1], 1.2, 4);
+  S.R = 1.1 * exp(kr < 0 ? 2.7 * kr : 0.24 * kr);
+  S.a = 4 + 2.5 * cl(k[1], 1.2, 3.2);
+  // a coarse mesh cannot follow a steep, narrow ridge, so the steepest slope allowed comes down as the mesh opens
+  S.R *= min(1, pow(10 / S.a, 0.9));
   S.warm = true;
   S.T += cl(dt || 0, 0, 0.1) * (2.9 + 70 * cl(k[3], 0.03, 0.3));
   surface(S);
