@@ -524,5 +524,10 @@
   "calving": { "label": "빙붕 쪼개짐", "color": "#2c714a" },
   "mylonite": { "label": "밀로나이트", "color": "#7e641e" },
   "fringeprojection": { "label": "줄무늬 투영", "color": "#5a8f8f" },
-  "pagerank": { "label": "페이지랭크", "color": "#8a7fd0" }
+  "pagerank": { "label": "페이지랭크", "color": "#8a7fd0" },
+  "alternans": { "label": "교대 박동", "color": "#f0556a" },
+  "skineffect": { "label": "표피 효과", "color": "#e0914a" },
+  "lasercooling": { "label": "레이저 냉각", "color": "#f9b43c" },
+  "hardyweinberg": { "label": "하디-바인베르크 삼각형", "color": "#58d68d" },
+  "merkle": { "label": "해시 트리", "color": "#9a86ff" }
 }
