@@ -468,7 +468,7 @@ function tick(S, d, kn) {
       }
       sr[i] = r, sg[i] = g, sb[i] = b;
     }
-  // The ghost keeps each pixel's best light, paler, and lets it go with a half-life of 30 s (low Sight) to 90 s.
+  // The ghost keeps each pixel's best light in a paler tone and lets it go with a half-life of 30 s (low Sight) to 90 s.
   const dec = exp((-0.6931 * d) / (28 + 62 * sm(0, 0.5, u)));
   for (let i = 0; i < N; i++) {
     const m = max(sr[i], sg[i], sb[i]);
