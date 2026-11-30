@@ -829,7 +829,7 @@ export function draw(display, params) {
   for (let b = 0; b < 32; b++) { const d = 0.58 * bm - blk[b]; lift[b] = d > 0 ? (d < 0.25 ? d : 0.25) : 0; bsum[b] = 0; }
   const lcol = [0, 0, 0];
   toRGB(S.rot, 0, [0.3, 0.7, 0.9], lcol);
-  // ground, links, and everything else
+  // the colour of the ground and the links, then the per-pixel loop
   const w1 = 6.283185 / 89, w2 = 6.283185 / 61;
   for (let y = 0; y < H; y++) {
     const gyf = (y + 0.5) / 4 - 0.5, gy0 = gyf < 0 ? 0 : floor(gyf), gy1 = gy0 + 1 > 31 ? 31 : gy0 + 1, fy = gyf < 0 ? 0 : gyf - gy0;
