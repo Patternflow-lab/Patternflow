@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Speed=0.2..3, Cycle=-1..1, Coupling=-1..1
 //
-// Knob 1: Hue. Adds the knob times 360 degrees to every hue, so one turn comes back. At 0 a beat starts rose-magenta, goes crimson on its plateau and ends amber over a navy rest; at 0.25 it is lime over plum, at 0.5 cyan-blue over brown, at 0.75 violet over dark green.
+// Knob 1: Hue. Adds the knob times 360 degrees to every hue, so one turn comes back. At 0 a beat starts rose-magenta, goes deep crimson on its plateau and ends yellow-amber over a navy rest; at 0.25 it is lime over plum, at 0.5 cyan-blue over brown, at 0.75 violet over dark green.
 // Knob 2: Speed. How fast the record scrolls down the panel, 15 rows a second per unit of Speed, one row being 30 ms of muscle time. At 2 that is 30 rows a second, so the 128 rows hold 4.3 s, a paced beat comes every 0.6 s and the newest beat reaches the bottom edge in 4.3 s; at 0.2 it crawls at 3 rows a second and at 3 it runs at 45.
 // Knob 3: Cycle. The pacing period of the left end, 515 ms at the opening position plus 45 ms for each unit of the knob, so 470 ms at -1 and 560 ms at +1. With the rests and the stray beats the paced beats come a median 482 ms apart at -1, 534 ms at 0 and 606 ms at +1. A shorter cycle leaves the next beat less time to recover: a paced beat takes 214 ms to cross the cable at -1 and 103 ms at +1, so the bands lean 7 rows against 3, and the shortest tenth of the beats at the middle of the cable last 177 ms (6 rows) at -1 and 244 ms (8 rows) at +1.
 // Knob 4: Coupling. How strongly neighbouring cells pull each other along, 0.7 times 2 to the power of the knob, so 0.35 at -1 and 1.4 at +1. At the opening Cycle a beat crosses the 64 cells in 180 ms at -1, 133 ms at the opening position and 88 ms at +1, so the bands lean 6 rows, 4 rows and 3 rows. Weak coupling lets stretches of cable keep their own beat and the bands break into narrow columns with a node between each; strong coupling holds the cable to one phase and the bands run across it as long slabs.
@@ -209,11 +209,16 @@ export function draw(display, params) {
       const V = rv[o0 + x] * (1 - w) + rv[o1 + x] * w;
       const Hh = rh[o0 + x] * (1 - w) + rh[o1 + x] * w;
       const E = re[o0 + x] * (1 - w) + re[o1 + x] * w;
-      const ap = sm(0.3, 0.7, V);
+      // Cubed, so the half-and-half pixel where a band ends fades to black
+      // instead of an olive that is half amber and half navy.
+      const ap0 = sm(0.38, 0.62, V), ap = ap0 * ap0 * ap0;
       // On the plateau h runs from where the beat started (high after a long
       // rest) down to 0.2, where the cell lets go: rose, crimson, amber.
       const q = cl((0.92 - Hh) / 0.72, 0, 1);
-      hsv(hb + 0.9 + 0.2 * q, 0.86 - 0.5 * E, min(1, 0.58 + 0.08 * (1 - q) + 0.44 * E), c1);
+      // Rose at the upstroke, a deep crimson body, then a quick turn through
+      // red-orange into a yellow-amber tail (40 degrees) that is brighter than
+      // the body, since a dim orange reads brown on the panel.
+      hsv(hb + 0.91 + 0.08 * sm(0, 0.5, q) + 0.124 * sm(0.5, 0.85, q), 0.86 - 0.5 * E, min(1, 0.38 + 0.05 * (1 - q) + 0.36 * sm(0.55, 0.9, q) + 0.5 * E), c1);
       hsv(hb + 0.63 - 0.03 * sm(0.2, 0.9, Hh), 0.85, 0.07 + 0.11 * sm(0.2, 0.9, Hh), c2);
       display.setPixel(
         x, y,
