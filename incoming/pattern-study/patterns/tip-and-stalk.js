@@ -9,7 +9,7 @@
 // Round:   298
 // ===============================
 // @matrix 64x128
-// @knobs Hue=0..1, Demand=1..4, Notch=-1..1, Pruning=-1..1
+// @knobs Hue=0..1, Demand=1.5..4, Notch=-1..1, Pruning=-1..1
 //
 // Knob 1: Hue. placeholder
 // Knob 2: Demand. placeholder
@@ -26,7 +26,7 @@ const NB = [-65, -64, -63, -1, 1, 63, 64, 65];
 const NWT = [0.7071, 1, 0.7071, 1, 1, 0.7071, 1, 0.7071];
 const NDX = [-1, 0, 1, -1, 1, -1, 0, 1];
 const NDY = [-1, -1, -1, 0, 0, 1, 1, 1];
-const LISTCAP = 5000, PMAX = 110, ND = 5, R0 = 1.15;
+const LISTCAP = 5000, PMAX = 110, ND = 6, R0 = 1.15;
 
 function hsv(h, s, v, out) {
   h = h - floor(h);
@@ -39,11 +39,11 @@ function hsv(h, s, v, out) {
 export function setup(params) {
   const S = {
     T: 20 + 200 * random(), warm: false, hue: 0, dm: 1, dn: 11.5, prune: 1, wander: 1,
-    phase: 0, cap: 700, accF: 0, accR: 0, nextSid: 1, qm: 0.02, cover: 0, firstField: true, th: 0.1,
+    phase: 0, cap: 430, capT: 720, accF: 0, accR: 0, nextSid: 1, qm: 0.02, cover: 0, firstField: true, th: 0.1,
     o: new Float32Array(CN).fill(0.75), v: new Float32Array(CN), vl: new Float32Array(CN), lgx: new Float32Array(CN), lgy: new Float32Array(CN), tmp3: new Float32Array(CN), gvx: new Float32Array(CN), gvy: new Float32Array(CN),
     cons: new Float32Array(CN), sup: new Float32Array(CN), supPar: new Float32Array(CN), hy: new Float32Array(CN),
     tmp: new Float32Array(CN), tmp2: new Float32Array(CN), dw: new Float32Array(CN),
-    rr: new Float32Array(N), cxp: new Float32Array(N), cyp: new Float32Array(N), sid: new Uint16Array(N), typ: new Uint8Array(N),
+    rr: new Float32Array(N), score: new Float32Array(N), hist: new Float32Array(48), born: new Float32Array(N), clock: 0, cxp: new Float32Array(N), cyp: new Float32Array(N), sid: new Uint16Array(N), typ: new Uint8Array(N),
     P: new Float32Array(N), Q: new Float32Array(N), cond: new Float32Array(N),
     list: new Int32Array(LISTCAP), nl: 0, inlets: [],
     live: new Uint8Array(65536), parentOf: new Uint16Array(65536),
@@ -62,9 +62,9 @@ export function setup(params) {
   // The two parent vessels: a wavy band cut off by each edge of the panel.
   for (let y = 0; y < H; y++) {
     const cxL = 0.1 + 0.9 * sin(0.071 * y + 0.6) + 0.6 * sin(0.19 * y + 2.0);
-    const rL = 2.45 + 0.3 * sin(0.11 * y + 1.3);
+    const rL = 2.25 + 0.3 * sin(0.11 * y + 1.3);
     const cxR = 63.9 - (0.9 * sin(0.083 * y + 4.1) + 0.6 * sin(0.21 * y + 0.4));
-    const rR = 2.45 + 0.3 * sin(0.097 * y + 3.3);
+    const rR = 2.25 + 0.3 * sin(0.097 * y + 3.3);
     S.parL[y * 2] = cxL; S.parL[y * 2 + 1] = rL;
     S.parR[y * 2] = cxR; S.parR[y * 2 + 1] = rR;
     for (let x = 0; x < W; x++) {
@@ -86,9 +86,9 @@ export function setup(params) {
   // Demand centres on slow Lissajous paths, each swelling and fading at a rate of its own.
   for (let k = 0; k < ND; k++) {
     S.dmd[k] = {
-      cx: [20, 44, 24, 42, 32][k] + 6 * (random() - 0.5), cy: 14 + (k + 0.2 + 0.6 * random()) * (100 / ND),
-      ax: 5 + 8 * random(), ay: 7 + 9 * random(),
-      wx: 0.011 + 0.017 * random(), wy: 0.009 + 0.015 * random(), ws: 0.016 + 0.026 * random(),
+      cx: [20, 44, 26, 40, 18, 46][k] + 6 * (random() - 0.5), cy: 12 + (k + 0.15 + 0.7 * random()) * (104 / ND),
+      ax: 6 + 7 * random(), ay: 8 + 9 * random(),
+      wx: 0.02 + 0.03 * random(), wy: 0.017 + 0.027 * random(), ws: 0.03 + 0.045 * random(),
       px: random() * TP, py: random() * TP, ps: random() * TP,
       sx: 5.5 + 3 * random(), sy: 6.5 + 3.5 * random(), a: 0,
     };
@@ -226,7 +226,7 @@ function fields(S, ds) {
   // The demand a branch has to answer to, wide: a vessel is kept where tissue within about 15 LED is hungry.
   const dw = S.dw;
   dw.set(cons);
-  blur(S, dw, 5, 3);
+  blur(S, dw, 3, 2);
 }
 
 function sampleV(S, x, y) {
@@ -247,6 +247,7 @@ function sampleV(S, x, y) {
 
 function lay(S, c, sidv, p0, fx, fy) {
   if (S.nl >= LISTCAP) return false;
+  S.born[c] = S.clock;
   S.cxp[c] = fx === undefined ? (c & 63) + 0.5 : fx;
   S.cyp[c] = fy === undefined ? (c >> 6) + 0.5 : fy;
   S.rr[c] = R0; S.sid[c] = sidv; S.P[c] = p0; S.Q[c] = 0; S.cond[c] = R0 * R0 * R0;
@@ -263,7 +264,7 @@ function newTip(S, x, y, ang, par, root, side) {
   S.nextSid = s;
   S.parentOf[s] = par;
   for (let q = s, g = 0; q && g < 60; q = S.parentOf[q], g++) S.live[q]++;
-  const t = { x, y, ang, w: 0, sid: s, root: root || s, side: side || 1, age: 0, low: 0, nb: 3, cell: -1, ox: x, oy: y, ox0: x, oy0: y, host: 0, arr: 0 };
+  const t = { x, y, ang, w: 0, sid: s, root: root || s, side: side || 1, age: 0, low: 0, nb: 3, cell: -1, ox: x, oy: y, ox0: x, oy0: y, host: 0, arr: 0, path: 0, ph: random() * TP };
   S.tips.push(t);
   S.origins.push({ x, y, t: 0 });
   return t;
@@ -305,6 +306,8 @@ function enter(S, t, ci) {
   for (let d = 0; d < 8 && !hit; d++) {
     const m = ci + NB[d];
     if (typ[m] > 0 || (rr[m] > 0 && sid[m] !== t.sid)) if (far(x + NDX[d], y + NDY[d])) { hit = true; S.hitKind = typ[m] > 0 ? typ[m] : 3; S.hitC = m; }
+    // a tip that comes back to its own old trail closes a ring: it stops there
+    else if (rr[m] > 0 && S.clock - S.born[m] > 3) { hit = true; S.hitKind = 5; S.hitC = m; }
   }
   t.cell = ci;
   return hit;
@@ -321,7 +324,7 @@ function moveTips(S, dt) {
     const gl = sqrt(gx * gx + gy * gy) + 1e-9, gm = gl / (v + 0.05);
     const gs = sm(0.004, 0.04, gm);
     let sx = (gx / gl) * gs, sy = (gy / gl) * gs;
-    let near = 1e9, loser = false, joined = null;
+    let near = 1e9, loser = false, joined = null, seek = false;
     for (let b = 0; b < tips.length; b++) {
       const u = tips[b];
       if (u === t) continue;
@@ -337,6 +340,7 @@ function moveTips(S, dt) {
       if (u.side !== t.side && t.arr > 0.8 && u.arr > 0.8 && d2 < 2300 && d2 > 0.01) {
         // two tips waiting at the call from opposite parents seek each other
         const d = sqrt(d2);
+        seek = true;
         sx -= (ddx / d) * 1.8;
         sy -= (ddy / d) * 1.8;
         if (d2 < 7 && t.age > 1.5 && u.age > 1.5) joined = u;
@@ -348,7 +352,7 @@ function moveTips(S, dt) {
         if (d < 0.45 * dn && u.root !== t.root && t.age > 2.5 && u.age > 2.5 && t.age < u.age) loser = true;
       }
     }
-    sx += (t.side === 1 ? 0.25 : -0.25);
+    sx += (t.side === 1 ? 0.15 : -0.15);
     // sight: a perfused vessel just ahead draws the tip in
     {
       const px = t.x | 0, py = t.y | 0, ca = cos(t.ang), sa = sin(t.ang);
@@ -378,13 +382,21 @@ function moveTips(S, dt) {
     sx += cos(t.ang) * 0.35;
     sy += sin(t.ang) * 0.35;
     const mag = sqrt(sx * sx + sy * sy);
+    const inCall = sm(0.2, 0.4, S.sl);
+    let sp = (2.2 + 4.8 * sm(0.04, 0.35, v)) * (1 - inCall + inCall * max(0.03, sm(0.015, 0.1, S.slg)));
+    if (seek && sp < 2.6) sp = 2.6;
+    // Heading: toward the wish, a slow undulation of its own, and noise; the bend per LED is capped so a tip cannot spiral.
+    let dang = t.w * dt;
     if (mag > 1e-4) {
       let da = atan2(sy, sx) - t.ang;
       da = da - TP * floor((da + PI) / TP);
-      t.ang += cl(da * 1.6 * min(1, mag), -1.3 * dt, 1.3 * dt) + t.w * dt;
+      dang += cl(da * 1.2 * min(1, mag), -1.3 * dt, 1.3 * dt);
     }
     t.w += -t.w * dt / 2.0 + (random() - 0.5) * 2.1 * sqrt(dt);
-    const sp = (2.2 + 4.8 * sm(0.04, 0.35, v)) * (0.25 + 0.75 * sm(0.015, 0.1, S.slg));
+    t.path += sp * dt;
+    dang += 0.16 * sin(0.26 * t.path + t.ph) * sp * dt;
+    const cap = 0.2 * sp * dt;
+    t.ang += cl(dang, -cap, cap);
     if (S.slg < 0.03 && S.sl > 0.3) t.arr += dt;
     else t.arr = max(0, t.arr - dt);
     t.x += cos(t.ang) * sp * dt;
@@ -424,7 +436,7 @@ function moveTips(S, dt) {
       continue;
     }
     // Branching: only where no other tip stands within the Notch distance.
-    if (t.age > 3 && t.nb <= 0 && tips.length < 26 && near > dn && S.cover < 1.1 * S.cap) {
+    if (t.age > 3 && t.nb <= 0 && tips.length < 26 && near > dn && S.cover < 1.1 * S.capT) {
       if (random() < 0.07 * dt * sm(0.12, 0.45, v)) {
         const sgn = random() < 0.5 ? -1 : 1, off = 0.6 + 0.25 * random();
         const c = newTip(S, t.x, t.y, t.ang + sgn * off, t.sid, t.root, t.side);
@@ -442,8 +454,8 @@ function moveTips(S, dt) {
 function sprout(S, ds) {
   const tips = S.tips, rr = S.rr, typ = S.typ, dn = S.dn;
   if (tips.length >= 22) return;
-  const gate = cl((1.2 * S.cap - S.cover) / (0.6 * S.cap), 0.05, 1);
-  const rate = 0.07 * ds * gate;
+  const gate = cl((1.15 * S.capT - S.cover) / (0.6 * S.capT), 0.05, 1);
+  const rate = 0.14 * ds * gate;
   const o = S.origins;
   for (let k = o.length - 1; k >= 0; k--) {
     o[k].t += ds;
@@ -566,28 +578,49 @@ function pressure(S, sweeps) {
 }
 
 function remodel(S, ds) {
-  const { list, rr, Q, cond, sid, live, dw } = S;
+  const { list, rr, Q, cond, sid, live, dw, score, hist } = S;
   let sq = 0, nq = 0;
   for (let q = 0; q < S.nl; q++) {
     const c = list[q];
     if (rr[c] > 0 && Q[c] > 5e-4) { sq += Q[c]; nq++; }
   }
   if (nq > 3) S.qm += (max(0.006, sq / nq) - S.qm) * 0.3;
-  const qm = S.qm, over = max(0, S.cover / S.cap - 1);
-  const kg = 0.1 * ds * (1 - min(1, over * 2)), kd = 0.02 * S.prune * ds * (1 + 3 * over);
-  const dnorm = 1 / (0.075 * sqrt(S.dm));
-  // The share of flow a vessel needs to stay rises while the net is over its budget and falls while it is under.
-  S.th = cl(S.th + 0.12 * S.prune * ds * (S.cover / S.cap - 0.95), 0.08, 1.4);
+  const qm = S.qm;
+  const dnorm = 1 / (0.13 * sqrt(S.dm));
+  // The score of a vessel is its share of the flow, weighted by how much the tissue near it is calling.
+  hist.fill(0);
+  let coverP = 0;
+  for (let q = 0; q < S.nl; q++) {
+    const c = list[q];
+    if (rr[c] <= 0) continue;
+    const ci = ((c >> 7) << 5) + ((c & 63) >> 1);
+    const dn = min(1.5, dw[ci] * dnorm);
+    const sc = (Q[c] / qm) * (0.3 + 1.0 * sm(0.12, 0.9, dn));
+    score[c] = sc;
+    if (Q[c] > 5e-4 && live[sid[c]] === 0) {
+      hist[min(47, (sc * 8) | 0)] += 2 * max(rr[c], 1);
+      coverP += 2 * max(rr[c], 1);
+    }
+  }
+  // The perfused net has a budget. When it is over, the lowest scores are the ones that go.
+  let thRaw = 0.08;
+  if (coverP > S.cap) {
+    let acc = 0;
+    for (let b = 47; b >= 0; b--) {
+      acc += hist[b];
+      if (acc >= S.cap) { thRaw = b / 8 + 0.125; break; }
+    }
+  }
+  S.th += (thRaw - S.th) * (1 - exp(-ds / 5));
   const th = S.th;
+  const overP = max(0, coverP / S.cap - 1);
+  const kg = 0.1 * ds * (1 - min(1, overP * 2)), kd = 0.02 * S.prune * ds * (1 + 2 * overP);
   let nl = 0, cover = 0;
   for (let q = 0; q < S.nl; q++) {
     const c = list[q];
     let r = rr[c];
     if (r <= 0) continue;
-    const ci = ((c >> 7) << 5) + ((c & 63) >> 1);
-    const dn = min(1.5, dw[ci] * dnorm);
-    const stim = (Q[c] / qm) * (0.5 + 0.8 * dn);
-    let rt = 0.8 + 1.1 * sm(th, th + 1.4, stim);
+    let rt = 0.8 + 1.1 * sm(th, th + 1.4, score[c]);
     const prot = live[sid[c]] > 0;
     if (prot && rt < R0) rt = R0;
     if (rt > r) r = min(rt, r + kg);
@@ -702,6 +735,7 @@ function spawnParts(S, ds) {
 
 function advance(S, dt) {
   S.T += dt * S.wander;
+  S.clock += dt;
   moveTips(S, dt);
   stepParts(S, dt);
   stepParents(S, dt);
@@ -728,7 +762,7 @@ function palette(S) {
   const c = S.c, off = S.hue;
   for (let i = 0; i < 32; i++) {
     const u = i / 31;
-    hsv(0.575 - 0.05 * u + off, 0.9 - 0.2 * u, 0.15 + 0.26 * u, c);
+    hsv(0.585 - 0.055 * u + off, 0.88 - 0.2 * u, 0.2 + 0.24 * u, c);
     S.lutG.set(c, i * 3);
     hsv(0.83 + off - 0.02 * u, 0.72 - 0.1 * u, 0.28 + 0.42 * u, c);
     S.lutH.set(c, i * 3);
@@ -870,7 +904,7 @@ export function update(dt, input, params) {
   if (!params.s) setup(params);
   const S = params.s, k = input.knobValues || [0, 2, 0, 0.06];
   S.hue = k[0];
-  S.dm = cl(k[1], 1, 4) / 2;
+  S.dm = cl(k[1], 1.5, 4) / 2;
   S.dn = 11.5 * pow(1.9, cl(k[2], -1, 1));
   const kk = cl(k[3], -1, 1);
   S.prune = pow(2.3, kk);
