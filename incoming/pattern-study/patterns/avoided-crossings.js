@@ -11,10 +11,10 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Sweep=0.4..6, Coupling=-1..1, Packets=-1..1
 //
-// Knob 1: Hue. Where the colours start on the wheel. At 0 the first state is cyan, the second magenta, the third gold, the fourth violet and the fifth mint, over a pale blue-white braid on indigo; the whole set turns together once round the wheel as the knob goes to 1.
-// Knob 2: Sweep. How fast the control parameter phi is swept, in model units: 0.013 per unit of time at 0.4 and 0.1 at the opening 2, up to 0.43 at 6. It sets the Landau-Zener balance: at 0.4 almost every near-miss is crossed adiabatically and the light stays on its own strand, bouncing off each gap; at 6 the light goes straight through the gaps onto the neighbouring strand and the colours cut across the braid. The strands themselves do not change, and the film also scrolls a little faster as the sweep rises, from 3 to 8.5 rows a second.
-// Knob 3: Coupling. The size of the off-diagonal elements against the diagonal ones, 0.1 to 2 times the matrix's own scale, opening at 0.45. Small, the strands are nearly the cosine curves of uncoupled levels and cross in sharp X shapes with tiny gaps; large, they are the levels of a full random symmetric (GOE) matrix, spread wide, held apart and wavy, with gaps as wide as the spacing between strands.
-// Knob 4: Packets. How many coloured states are alive, 1 at -1, 3 at the opening, 5 at 1. Each new one is released on a level the others do not hold. A state that has spread over most of the levels, or has lived 200 to 800 rows, fades out and is released again on another level.
+// Knob 1: Hue. Where the colours start on the wheel. At 0 the first state is cyan, the second magenta, the third gold, the fourth violet and the fifth mint, over blue-white strands on an indigo ground; the five turn together round the wheel as the knob goes to 1, and the strands and the ground stay blue.
+// Knob 2: Sweep. How fast the control parameter phi is swept, in model units: 0.012 per unit of time at 0.4, 0.1 at the opening 2 and 0.42 at 6, which sets the Landau-Zener balance. At 0.4 a state keeps to its own strand through the wide gaps and splits only at the narrow ones; at 2 it is split at most near-misses, the light cutting across from one strand to the next; at 6 it hardly follows a strand at all and its colour spreads over several. The strands do not change with it. The film also scrolls a little faster, 2.9 rows a second at 0.4, 5.5 at the opening and 8.5 at 6.
+// Knob 3: Coupling. How large the off-diagonal elements of the matrix are against the diagonal ones, 0.10 at -1, 0.45 at the opening 0 and 2.0 at 1 times the scale at which the matrix is a plain Gaussian orthogonal one (that is at 0.53). Small, the strands are nearly the cosine curves of uncoupled levels and cross in sharp X shapes with tiny gaps; large, they are the levels of a random symmetric matrix, evenly spread, wavy and held apart, with gaps as wide as the spacing between strands.
+// Knob 4: Packets. How many coloured states are alive, 1 at -1, 3 at the opening and 5 at 1. A new one is released on a level the others hold least, and a state that has spread over most of the levels, or has lived 200 to 820 rows, fades out over 48 rows and is released again on another level.
 
 const W = 64, H = 128, N = 11, NP = 5, RB = 256, NM = 4, NE = (N * (N + 1)) / 2, DPHI = 0.05, NU = 1.381, ETA = 0.55, HMAX = 0.4;
 const { floor, ceil, round, min, max, abs, exp, sqrt, sin, cos, tanh, random, log } = Math;
@@ -35,7 +35,7 @@ function clean(h, s, v, out) {
   hsv(h, s * (1 - 0.4 * w), cl(v + 0.1 * w, 0, 1), out);
 }
 
-// -- kernel begin (the tests in /workspace/pfmeasure read this block) --
+// -- kernel begin --
 // Cyclic Jacobi eigenvalues of a real symmetric n x n matrix a (destroyed). d gets the eigenvalues, v the eigenvectors as columns.
 function jacobi(a, n, d, v) {
   for (let i = 0; i < n * n; i++) v[i] = 0;
@@ -128,7 +128,7 @@ for (let i = 0; i < NL; i++) {
   GLOW[i] = exp((-d * d) / 16) * 0.64;
   AMB[i] = 0.06 * exp((-d * d) / 40);
 }
-for (let i = 0; i < 2049; i++) TONE[i] = round(255 * (1 - exp((-1.2 * i) / 512)));
+for (let i = 0; i < 2049; i++) TONE[i] = round(255 * (1 - exp((-1.05 * i) / 512)));
 
 export function setup(params) {
   const ent = new Float64Array(NM * NE * 9);
@@ -144,7 +144,7 @@ export function setup(params) {
   }
   params.s = {
     init: false, n: 0, u: 0, t: 0, k: [0, 2, 0, 0.06],
-    ent, mat: Array.from({ length: NM }, () => new Float64Array(N * N)),
+    ent, mat: Array.from({ length: NM }, () => new Float64Array(N * N)), mat0: Array.from({ length: NM }, () => new Float64Array(N * N)),
     Ha: new Float64Array(N * N), Hb: new Float64Array(N * N), Hc: new Float64Array(N * N), Hw: new Float64Array(N * N),
     ev: new Float64Array(N), V: new Float64Array(N * N), ord: new Int32Array(N), evs: new Float64Array(N), Vs: new Float64Array(N * N),
     g: 0.45, v: 0.1, nc: 3.1, wid: 8, ec: 0, rms: 1.2,
@@ -169,12 +169,14 @@ function rowMatrices(S, n, g) {
     }
 }
 // H(phi) = A cos(phi) + B sin(phi) + 0.55 (C cos(1.381 phi) + D sin(1.381 phi)): at coupling 1 each of them is a random
-// symmetric matrix of the Gaussian orthogonal ensemble, so is the sum, at every phi.
-function buildH(S, phi, out) {
-  const c1 = cos(phi), s1 = sin(phi), c2 = ETA * cos(NU * phi), s2 = ETA * sin(NU * phi), M = S.mat, A = M[0], B = M[1], C = M[2], D = M[3];
+// symmetric matrix of the Gaussian orthogonal ensemble, so is the sum, at every phi. Between one row and the next the four
+// matrices change a little (the drift); lam goes from 0 to 1 across the step so that H has no jump at a row.
+function buildH(S, phi, lam, out) {
+  const c1 = cos(phi), s1 = sin(phi), c2 = ETA * cos(NU * phi), s2 = ETA * sin(NU * phi), l0 = 1 - lam;
+  const A = S.mat[0], B = S.mat[1], C = S.mat[2], D = S.mat[3], A0 = S.mat0[0], B0 = S.mat0[1], C0 = S.mat0[2], D0 = S.mat0[3];
   for (let i = 0; i < N; i++)
     for (let j = i; j < N; j++) {
-      const p = i * N + j, x = A[p] * c1 + B[p] * s1 + C[p] * c2 + D[p] * s2;
+      const p = i * N + j, x = lam * (A[p] * c1 + B[p] * s1 + C[p] * c2 + D[p] * s2) + l0 * (A0[p] * c1 + B0[p] * s1 + C0[p] * c2 + D0[p] * s2);
       out[p] = x;
       out[j * N + i] = x;
     }
@@ -205,6 +207,9 @@ function seed(S, j, fresh) {
 // One more row of the picture: sweep phi on by DPHI, carry every live state across with Runge-Kutta, diagonalise, record.
 function stepRow(S) {
   const n1 = S.n + 1, phi0 = S.n * DPHI, phi1 = n1 * DPHI;
+  const sw = S.mat0;
+  S.mat0 = S.mat;
+  S.mat = sw;
   rowMatrices(S, n1, S.g);
   const v = S.v, tau = DPHI / v;
   let any = 0;
@@ -212,10 +217,10 @@ function stepRow(S) {
   if (any && S.n > 0) {
     const m = cl(ceil((tau * S.wid) / HMAX), 1, 240), h = tau / m, dp = h * v;
     let Ha = S.Ha, Hb = S.Hb, Hc = S.Hc;
-    buildH(S, phi0, Ha);
+    buildH(S, phi0, 0, Ha);
     for (let s = 0; s < m; s++) {
-      buildH(S, phi0 + (s + 0.5) * dp, Hb);
-      buildH(S, phi0 + (s + 1) * dp, Hc);
+      buildH(S, phi0 + (s + 0.5) * dp, (s + 0.5) / m, Hb);
+      buildH(S, phi0 + (s + 1) * dp, (s + 1) / m, Hc);
       for (let j = 0; j < NP; j++) if (S.on[j]) rk4(S.re, S.im, j * N, N, Ha, Hb, Hc, h);
       const t = Ha;
       Ha = Hc;
@@ -233,7 +238,7 @@ function stepRow(S) {
     }
   }
   S.n = n1;
-  buildH(S, phi1, S.Hw);
+  buildH(S, phi1, 1, S.Hw);
   jacobi(S.Hw, N, S.ev, S.V);
   const ord = S.ord, ev = S.ev;
   for (let i = 0; i < N; i++) ord[i] = i;
@@ -293,7 +298,8 @@ function warm(S) {
   S.init = true;
   S.n = 0;
   rowMatrices(S, 0, S.g);
-  buildH(S, 0, S.Hw);
+  for (let t = 0; t < NM; t++) S.mat0[t].set(S.mat[t]);
+  buildH(S, 0, 1, S.Hw);
   jacobi(S.Hw, N, S.ev, S.V);
   for (let i = 0; i < N; i++) S.ord[i] = i;
   S.ord.sort((a, b) => S.ev[a] - S.ev[b]);
@@ -350,9 +356,9 @@ export function draw(display, params) {
     cols[j * 3 + 1] = tmp[1];
     cols[j * 3 + 2] = tmp[2];
   }
-  // The strands are drawn dim and blue-white until a state sits on them; the ground is always indigo.
+  // The strands are drawn dim and blue-white whatever Hue is, until a state sits on them; the ground is always indigo.
   const strand = [0, 0, 0], gnd = [0, 0, 0], gnd2 = [0, 0, 0];
-  hsv(HUES[0] + hb + 0.04, 0.35, 0.62, strand);
+  hsv(0.6, 0.38, 0.7, strand);
   hsv(0.67, 0.85, 0.3, gnd);
   hsv(0.74, 0.8, 0.26, gnd2);
   const u = S.u;
