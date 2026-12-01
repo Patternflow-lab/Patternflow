@@ -28,11 +28,11 @@ const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) * 2;
 
 const SUB = 1 / 30;       // one physics step
 const PRE = 36;           // seconds run before the first frame
-const NR = 190, NF = 120, NB = 600, NS = 80, NW = 7;
+const NR = 190, NF = 130, NB = 700, NS = 96, NW = 8;
 const GX = 32, GY = 64;   // the thrombin grid, 2 LEDs a cell
 const CX0 = 32;           // the vessel's axis
 const AXR = 2.0, AYR = 3.4;   // the room a red cell keeps across and along the flow
-const TH = 0.9;           // thrombin level that starts a fibrin thread
+const TH = 0.6;           // thrombin level that starts a fibrin thread
 const RC = 6, RCX = 11, RCY = 25;   // red cell hash: 6 LED cells
 const BC = 6, BCX = 11, BCY = 23;   // bound platelet hash: 6 LED cells
 
@@ -47,7 +47,7 @@ function hsv(h, s, v, out, o) {
 const TIS = 0, PLA = 3, PLC = 6, WAL = 9, WIN = 12, WOU = 15, COL = 18, RBA = 21, RBB = 24, RBC_ = 27, PLT = 30, ACT = 33, BOD = 36, FIB = 39;
 function palette(st, hue) {
   const P = st.pal, set = (i, h, s, v) => hsv(h + hue, s, v, P, i);
-  set(TIS, 0.8, 0.5, 0.2);
+  set(TIS, 0.8, 0.5, 0.22);
   set(PLA, 0.9, 0.86, 0.28);
   set(PLC, 0.91, 0.82, 0.38);
   set(WAL, 0.975, 0.5, 0.86);
@@ -80,7 +80,7 @@ export function setup(params) {
   params.st = {
     t: -PRE, init: false, acc: 0, k: [0, 2, 0, 0.06], hue: -9, pal: F32(48),
     UF: 19, stick: 1, hmax: 11, nPlt: 44, wf: 1, wsz: 1,
-    bt: 0.3, bp: 0, pe: 0, fp: 1, wt: 0, sched: [-33, -24, -15, -6], ntrap: 0,
+    bt: 0.3, bp: 0, pe: 0, fp: 1, wt: 0, sched: [-34, -26, -18, -10, -3], ntrap: 0,
     hl, hr, tw, tex, wounds,
     xl: F32(H), xr: F32(H), xl0: F32(H), xr0: F32(H), nL: F32(H), nR: F32(H), cwL: F32(H), cwR: F32(H), fl: F32(H),
     eL: F32(H), eR: F32(H), pL: F32(H), pR: F32(H), qL: F32(H), qR: F32(H), tmp: F32(H),
@@ -96,7 +96,7 @@ export function setup(params) {
     bsid: new Int32Array(NB), bpar: new Int32Array(NB), bpi: new Int16Array(NB), bw: new Uint8Array(NB), nc: new Uint8Array(NB), sid: 1,
     bhead: new Int16Array(BCX * BCY), bnext: new Int16Array(NB),
     // thrombin
-    T: F32(GX * GY),
+    T: F32(GX * GY), tn: F32(2 * 153), tm: F32(2 * 153).fill(1),
     // fibrin
     ss: new Uint8Array(NS), sw: new Uint8Array(NS), ssd: new Uint8Array(NS), spi: new Int16Array(NS), spsid: new Int32Array(NS), ssid: new Int32Array(NS),
     sa1: F32(NS), sa2: F32(NS), sl1: F32(NS), sl2: F32(NS), sg: F32(NS), sal: F32(NS), sph: F32(NS), sfd: F32(NS), snr: new Uint8Array(NS),
@@ -153,8 +153,8 @@ function spawnWound(st, tpMin) {
   w.live = true;
   w.sd = bsd;
   w.y = by;
-  w.len = (4 + 8 * Math.random() * Math.random() + 2 * Math.random()) * st.wsz;
-  w.g = 0.6 + 0.8 * Math.random();
+  w.len = (3.5 + 5 * Math.random() * Math.random() + 2.5 * Math.random()) * st.wsz;
+  w.g = 0.65 + 0.6 * Math.random();
   w.t = 0;
   w.tp = max(tpMin, 30 + 22 * Math.random());
   w.lys = false;
@@ -187,9 +187,9 @@ function woundStep(st, d) {
     spawnWound(st, 40);
   }
   st.wt -= d;
-  const cap = pre === 0 ? 3 : pre === 1 ? 7 / st.wf : pre === 2 ? 12 / st.wf : pre === 3 ? 20 / st.wf : 99;
+  const cap = pre === 0 ? 3 : pre === 1 ? 6 / st.wf : pre === 2 ? 9 / st.wf : pre === 3 ? 13 / st.wf : pre === 4 ? 20 / st.wf : 99;
   if (!st.sched.length && st.wt > cap) st.wt = cap;
-  if (st.wt <= 0 && pre < 4 && !st.sched.length) st.wt = spawnWound(st, 0) ? (10 + 16 * Math.random()) / st.wf : 1.5;
+  if (st.wt <= 0 && pre < 5 && !st.sched.length) st.wt = spawnWound(st, 0) ? (10 + 16 * Math.random()) / st.wf : 1.5;
 }
 
 // ---- the lumen: edges, plug extents, the flow's shape -----------------------
@@ -312,7 +312,7 @@ function nucleate(st, w, wi) {
     const j = floor(Math.random() * NB);
     if (st.bs[j] !== 1 || st.bw[j] !== wi || st.ba[j] < 0.55) continue;
     const y = st.by[j], yi = cl(floor(y), 0, H - 1), dep = st.bd[j] + st.brd[j];
-    if ((st.bsd[j] ? st.eR : st.eL)[yi] - dep > 1.3) continue;
+    if ((st.bsd[j] ? st.eR : st.eL)[yi] - dep > 2.2) continue;
     const c = cl(floor(st.bx[j] / 2), 0, GX - 1) + GX * cl(floor(y / 2), 0, GY - 1);
     if (st.T[c] < TH) continue;
     let s = -1;
@@ -647,7 +647,7 @@ function stepPlt(st, d) {
   hashBound(st);
   let n = 0;
   for (let i = 0; i < NF; i++) if (fs[i]) n++;
-  if (n < st.nPlt && Math.random() < 3 * d) {
+  if (n < st.nPlt && Math.random() < 8 * d) {
     const sd = Math.random() < 0.5 ? -1 : 1, h = rowv(phw, 0);
     addFree(st, rowv(pcx, 0) + sd * h * (Math.random() < 0.15 ? 0.45 + 0.4 * Math.random() : 0.8 + 0.15 * Math.random()), -2, 0, 0, 0);
   }
@@ -655,7 +655,7 @@ function stepPlt(st, d) {
     if (!fs[i]) continue;
     let y = fy[i], x = fx[i];
     const h0 = rowv(phw, y), c0 = rowv(pcx, y), s = cl((x - c0) / h0, -1, 1), side = s < 0 ? 0 : 1, sg = s < 0 ? -1 : 1;
-    let u = U * (0.3 + 0.7 * (1 - s * s)) * 0.9 * rowv(cons, y);
+    let u = U * (0.3 + 0.7 * (1 - s * s)) * 0.9 * rowv(cons, y) + 1;
     // contact with a bound platelet or the bare collagen, and the call of a plug that has begun
     let bj = -1, bgap = 9, pullx = 0, pully = 0, roll = false, rate = 0;
     const gap = (1 - abs(s)) * h0;
@@ -679,7 +679,8 @@ function stepPlt(st, d) {
     const w1 = woundAt(st, side, y);
     if (w1 >= 0 && bj < 0) {
       const w = st.wounds[w1], dyw = abs(y - w.y);
-      if (!w.lys && dyw < w.len + 8) pullx -= sg * 3.2 * w.E * w.ramp * (1 - dyw / (w.len + 8));
+      if (!w.lys && dyw < w.len + 8) pullx += sg * 3.2 * w.E * w.ramp * (1 - dyw / (w.len + 8));
+      if (!w.lys && dyw < 36 && abs(s) > 0.5) pully += (w.y > y ? 1 : -1) * 5 * w.E * w.ramp * (1 - dyw / 36);
     }
     if (bj >= 0) {
       pullx = 0;
@@ -702,7 +703,7 @@ function stepPlt(st, d) {
     if (roll) {
       const w = st.wounds[wi];
       if (!w.lys) {
-        const fsp = exp(-max(0, abs(y - w.y) - w.len) / 3);
+        const fsp = exp(-max(0, abs(y - w.y) - w.len) / 2.5);
         const dep = side ? rowv(st.xr, y) - x : x - rowv(st.xl, y);
         if (bj >= 0) rate = 7 * (0.2 + 0.8 * st.ba[bj]) * pow(max(0, 1 - dep / (st.hmax * w.g)), 0.7) * fsp;
         else rate = 3.0 * w.E;
@@ -826,6 +827,11 @@ function simStep(st, d) {
   stepRBC(st, d, t);
   stepPlt(st, d);
   stepBound(st, d);
+  // the tissue outside the vessel shimmers, a patch of it brightening and dimming on its own
+  for (let i = 0; i < 306; i++) {
+    st.tn[i] += -st.tn[i] * d / 14 + 0.378 * sqrt(d) * gauss();
+    st.tm[i] = 1 + (i < 153 ? 0.6 : 0.3) * Math.tanh(st.tn[i]);
+  }
 }
 
 function populate(st) {
@@ -855,7 +861,7 @@ export function update(dt, input, params) {
   st.UF = 9.5 * st.k[1];
   st.stick = exp(0.4 * st.k[2]);
   st.hmax = 11 + 2.5 * st.k[2];
-  st.nPlt = floor(44 + 12 * st.k[2]);
+  st.nPlt = floor(50 + 12 * st.k[2]);
   st.wf = exp(0.6 * st.k[3]);
   st.wsz = exp(0.28 * st.k[3]);
   if (!st.init) {
@@ -918,6 +924,11 @@ function redCell(P, cx, cy, th, sz, shade, alpha) {
   }
 }
 
+function tmul(m, px, py, off) {
+  const u = px / 8, v = py / 8, i = min(7, u | 0), j = min(15, v | 0), fx = u - i, fy = v - j, o = off + j * 9 + i;
+  return (m[o] * (1 - fx) + m[o + 1] * fx) * (1 - fy) + (m[o + 9] * (1 - fx) + m[o + 10] * fx) * fy;
+}
+
 function haze(st, px, py) {
   const T = st.T, u = cl(px / 2 - 0.5, 0, GX - 1.001), v = cl(py / 2 - 0.5, 0, GY - 1.001), i = u | 0, j = v | 0, fx = u - i, fy = v - j, o = j * GX + i;
   const t = (T[o] * (1 - fx) + T[o + 1] * fx) * (1 - fy) + (T[o + GX] * (1 - fx) + T[o + GX + 1] * fx) * fy;
@@ -946,13 +957,13 @@ export function draw(display, params) {
       const lum = sstep(li - 0.6, li + 0.6, px) * sstep(ri + 0.6, ri - 0.6, px);
       const left = px < CX0, cw = left ? cwL[y] : cwR[y];
       const tin = left ? cl((px - lo) / (li - lo), 0, 1) : cl((ro - px) / (ro - ri), 0, 1), ti = tin * tin;
-      const hz = haze(st, px, y + 0.5), pk = 1 - abs(px - CX0) / 26, cell = 0.93 + 0.07 * sin(y * 0.72 + (left ? 0.5 : 2.4) + tx);
+      const tmu = ves < 0.999 ? tmul(st.tm, px, y + 0.5, 0) : 1, pmu = lum > 0.001 ? tmul(st.tm, px, y + 0.5, 153) : 1, hz = haze(st, px, y + 0.5), pk = 1 - abs(px - CX0) / 26, cell = 0.93 + 0.07 * sin(y * 0.72 + (left ? 0.5 : 2.4) + tx);
       for (let c = 0; c < 3; c++) {
-        const tis = P[TIS + c] * (1 + 0.3 * tx);
+        const tis = P[TIS + c] * (1 + 0.3 * tx) * tmu;
         const wall = (P[WOU + c] + (P[WAL + c] + (P[WIN + c] - P[WAL + c]) * ti - P[WOU + c]) * sstep(0, 0.45, tin)) * (0.82 + 0.2 * tin) * cell;
         const col = P[COL + c] * (0.9 + 0.14 * tx) * (1 + 0.55 * fl[y]);
         const wl = wall + (col - wall) * cw;
-        const pla0 = (P[PLA + c] + (P[PLC + c] - P[PLA + c]) * cl(pk, 0, 1)) * (1 + 0.08 * tx), pla = pla0 + (P[BOD + c] - pla0) * hz;
+        const pla0 = (P[PLA + c] + (P[PLC + c] - P[PLA + c]) * cl(pk, 0, 1)) * (1 + 0.08 * tx) * pmu, pla = pla0 + (P[BOD + c] - pla0) * hz;
         const v = tis + (wl - tis) * ves;
         const out = v + (pla - v) * lum;
         (c === 0 ? R : c === 1 ? G : B)[o] = out;
