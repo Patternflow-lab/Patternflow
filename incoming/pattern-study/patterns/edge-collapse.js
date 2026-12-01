@@ -386,7 +386,7 @@ function planBegin(P, L, B) {
   P.hn = 0; P.n = 0; P.tris = M; P.tc[0] = M; P.ei = 0; P.phase = 0; P.seed = floor(Math.random() * 1e9);
 }
 
-// Prices some edges, or folds some, and says whether the order is finished. Called a little each frame.
+// Prices a few edges or folds a few, then reports whether the order is finished. Called a little each frame.
 function planRun(P, L, B, budget) {
   if (P.phase === 0) {
     const stop = min(L.E, P.ei + budget * 2);
