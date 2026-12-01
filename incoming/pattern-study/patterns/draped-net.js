@@ -487,6 +487,8 @@ export function update(dt, input, params) {
   compose(S);
 }
 
+// A last gain of 0.82 on every channel brings the brightest-channel mean from about 140 to about 115 of 255, where the other patterns sit.
+const GAIN = 0.82;
 export function draw(display, params) {
   const S = params.s;
   if (!S || !S.warm) return;
@@ -494,7 +496,7 @@ export function draw(display, params) {
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const o = (y * W + x) * 3;
-      display.setPixel(x, y, out[o] | 0, out[o + 1] | 0, out[o + 2] | 0);
+      display.setPixel(x, y, (out[o] * GAIN) | 0, (out[o + 1] * GAIN) | 0, (out[o + 2] * GAIN) | 0);
     }
   }
 }
