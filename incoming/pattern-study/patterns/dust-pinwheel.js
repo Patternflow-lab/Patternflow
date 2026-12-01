@@ -26,7 +26,7 @@ const R_VIEW = 84; // distance past which a grain is out of the panel at any til
 const S_MAX = 96;
 const ORBIT_A = 7.5; // semi-major axis in LEDs
 const APEX = 0.2; // where the shock apex sits on the line of centres, as a share of the separation
-const RATE_K = 3; // dust formation rate goes as (d_min / d)^RATE_K
+const RATE_K = 4; // dust formation rate goes as (d_min / d)^RATE_K
 
 // Wander: [period s, weight, phase]. Phases are drawn in setup and then fixed.
 const mk = (periods, weights) => periods.map((p, i) => [p, weights[i], random() * TAU]);
@@ -40,13 +40,13 @@ export function setup(params) {
   params.s = {
     k: [0, 2, 0, 0.06], t: 0, ready: false, wk: [0, 0, 0, 0], sinceBuild: 0, carry: 0, head: 0,
     ox: new Float32Array(NG), oy: new Float32Array(NG), vx: new Float32Array(NG), vy: new Float32Array(NG), vz: new Float32Array(NG),
-    tb: new Float32Array(NG).fill(-1e9), sp: new Float32Array(NG).fill(1), sz: new Float32Array(NG).fill(1),
+    tb: new Float32Array(NG).fill(-1e9), sp: new Float32Array(NG).fill(1), sz: new Float32Array(NG).fill(1), hz: new Float32Array(NG).fill(1),
     // wander tables
     wOm: mk([71.3, 127.9, 43.7], [0.14, 0.1, 0.06]),
     wE: mk([83.1, 137.3, 47.9], [1, 0.6, 0.35]),
     wP: mk([59.3, 101.7], [0.22, 0.14]),
     wRate: mk([2.7, 4.1, 6.3, 31.1], [0.16, 0.12, 0.1, 0.18]),
-    wAl: mk([53.9, 29.3], [0.2, 0.1]),
+    wAl: mk([53.9, 29.3], [0.12, 0.06]),
     wW: mk([113.3, 61.9], [0.7, 0.25]),
     wPsi: mk([67.7, 109.1, 151.3], [1.3, 0.8, 0.5]),
     wTilt: mk([79.3, 47.9], [0.5, 0.5]),
@@ -54,7 +54,7 @@ export function setup(params) {
     wHue: mk([139.1, 61.7], [0.04, 0.03]),
     wCx: mk([73.7, 41.3], [3, 1.5]),
     wCy: mk([91.3, 37.7], [4, 1.5]),
-    w0: random() * TAU, buf: new Float32Array(W * H * 3), lut: new Float32Array(256 * 3), orb: { th: 0, d: 0, e: 0, E: 0 },
+    st: new Float32Array(6), out: new Float32Array(W * H * 3), w0: random() * TAU, buf: new Float32Array(W * H * 3), ga: new Float32Array(W * H * 3), gb: new Float32Array(W * H * 3), gl: new Float32Array(W * H * 3), lut: new Float32Array(256 * 3), orb: { th: 0, d: 0, e: 0, E: 0 },
   };
 }
 
@@ -76,7 +76,7 @@ const eccAt = (S, t) => {
   return cl(e + (0.02 + 0.32 * e) * wob(t, S.wE) / 1.6, 0, 0.94);
 };
 const eccK = (k2) => 0.92 * pow(cl(k2, 0, 4) / 4, 1.2);
-const pitchAt = (S, t) => 22 * exp(0.7 * (cl(S.wk[3], -1, 1) - 0.06)) * (1 + wob(t, S.wP));
+const pitchAt = (S, t) => 19 * exp(0.6 * (cl(S.wk[3], -1, 1) - 0.06)) * (1 + wob(t, S.wP));
 const periAt = (S, t) => 0.7 * S.w0 + 0.045 * t + wob(t, S.wW);
 
 // The orbit at time t: direction of the line of centres, separation, eccentricity.
@@ -105,17 +105,19 @@ function meanForm(e) {
   return pow(1 - e, RATE_K) * s / n;
 }
 
+const HAZE_SHARE = 0.2, HAZE_W = 0.7;
 const gauss = () => random() + random() + random() - 1.5;
 
 function birth(S, ts, o, v, alpha) {
   const i = S.head;
   S.head = (S.head + 1) % NG;
   const th = o.th, c = cos(th), s = sin(th);
-  const a = alpha * (0.6 + 0.8 * random());
-  const ph = random() * TAU, sa = sin(a), ca = cos(a);
+  const haze = random() < HAZE_SHARE;
+  const a = haze ? 0.4 + 0.9 * random() : alpha * (0.9 + 0.2 * random());
+  const ph = haze || random() < 0.2 ? random() * TAU : (random() < 0.5 ? 0 : PI) + 0.3 * gauss(), sa = sin(a), ca = cos(a);
   const lat = sa * cos(ph);
   const ap = APEX * o.d;
-  const sg = v * (1 + 0.025 * gauss());
+  const sg = v * (1 + 0.007 * gauss());
   S.ox[i] = ap * c + 0.2 * gauss();
   S.oy[i] = ap * s + 0.2 * gauss();
   S.vx[i] = sg * (ca * c - lat * s);
@@ -123,7 +125,8 @@ function birth(S, ts, o, v, alpha) {
   S.vz[i] = sg * sa * sin(ph);
   S.tb[i] = ts;
   S.sp[i] = sg;
-  S.sz[i] = 0.85 + 0.4 * random();
+  S.sz[i] = (0.85 + 0.4 * random()) * (haze ? 2.3 : 1);
+  S.hz[i] = haze ? HAZE_W : 1;
 }
 
 const RATE_BASE = 0.8;
@@ -138,7 +141,7 @@ function emit(S, t0, t1) {
     const pitch = pitchAt(S, tm);
     const v = (pitch * omegaAt(S, tm)) / TAU;
     const mult = max(0.1, 1 + wob(tm, S.wRate));
-    const alpha = 0.55 * (1 + wob(tm, S.wAl));
+    const alpha = 0.32 * (1 + wob(tm, S.wAl));
     const rate = (RATE_BASE * NG * v * f * mult) / R_VIEW;
     const x = rate * dts + S.carry, k = floor(x);
     S.carry = x - k;
@@ -186,7 +189,7 @@ export function update(dt, input, params) {
 // Colour of dust by distance travelled: [place 0..1, r, g, b]
 const STOPS = [
   [0, 1, 0.97, 0.72], [0.025, 1, 0.82, 0.38], [0.09, 1, 0.62, 0.22], [0.2, 1, 0.38, 0.32], [0.36, 0.96, 0.28, 0.56],
-  [0.55, 0.7, 0.3, 0.95], [0.78, 0.36, 0.3, 0.92], [1, 0.26, 0.3, 0.8],
+  [0.55, 0.78, 0.38, 1], [0.78, 0.58, 0.46, 1], [1, 0.5, 0.5, 1],
 ];
 
 function fillLut(S, hue) {
@@ -224,7 +227,34 @@ function blob(buf, cx, cy, R, wr, wg, wb) {
   }
 }
 
-const WGT = 0.1, SIZE0 = 1.8, GAIN = 1.1;
+// A soft bloom: the buffer blurred by two box passes each way, added back at GLOW_MIX.
+function box(src, dst, horiz, r) {
+  const n = horiz ? W : H, lines = horiz ? H : W, st = horiz ? 1 : W, ls = horiz ? W : 1, inv = 1 / (2 * r + 1);
+  for (let l = 0; l < lines; l++) {
+    for (let c = 0; c < 3; c++) {
+      const base = l * ls * 3 + c;
+      let acc = 0;
+      for (let k = -r; k <= r; k++) acc += src[base + cl(k, 0, n - 1) * st * 3];
+      for (let i = 0; i < n; i++) {
+        dst[base + i * st * 3] = acc * inv;
+        acc += src[base + cl(i + r + 1, 0, n - 1) * st * 3] - src[base + cl(i - r, 0, n - 1) * st * 3];
+      }
+    }
+  }
+}
+const GLOW_MIX = 0.3;
+function glow(S) {
+  const buf = S.buf, a = S.ga, b = S.gb, out = S.gl;
+  box(buf, a, true, 1);
+  box(a, b, false, 1);
+  box(b, a, true, 2);
+  box(a, b, false, 2);
+  for (let i = 0; i < W * H * 3; i++) out[i] = buf[i] + GLOW_MIX * b[i];
+}
+
+const WGT = 0.14, SIZE0 = 1.15, GAIN = 0.9;
+const STAR = [0.82, 0.9, 1];
+const TONE_G = 1;
 
 export function draw(display, params) {
   const S = params.s;
@@ -233,46 +263,61 @@ export function draw(display, params) {
   buf.fill(0);
   fillLut(S, S.k[0] + wob(t, S.wHue));
   const psi = wob(t, S.wPsi), tilt = min(1.38, cl(S.k[2], 0, 1) * 1.34 + 0.32 * (0.5 + 0.5 * wob(t, S.wTilt)));
-  const sc = 1 + wob(t, S.wZoom), cx = 31.5 + wob(t, S.wCx), cy = 52 + wob(t, S.wCy);
+  const sc = 1 + wob(t, S.wZoom), cx = 31.5 + wob(t, S.wCx), cy = 58 + wob(t, S.wCy);
   const cps = cos(psi), sps = sin(psi), ci = cos(tilt), si = sin(tilt);
   const A1 = sc * cps, A2 = sc * sps, B1 = sc * sps * ci, B2 = -sc * cps * ci, B3 = sc * si;
-  const ox = S.ox, oy = S.oy, vx = S.vx, vy = S.vy, vz = S.vz, tb = S.tb, sp = S.sp, sz = S.sz;
+  const ox = S.ox, oy = S.oy, vx = S.vx, vy = S.vy, vz = S.vz, tb = S.tb, sp = S.sp, sz = S.sz, hz = S.hz;
   for (let i = 0; i < NG; i++) {
     const age = t - tb[i], s = age * sp[i];
     if (s > S_MAX || age < 0) continue;
     const X = ox[i] + vx[i] * age, Y = oy[i] + vy[i] * age, Z = vz[i] * age;
     const px = cx + A1 * X + A2 * Y, py = cy + B1 * X + B2 * Y + B3 * Z;
     if (px < -8 || px > W + 8 || py < -8 || py > H + 8) continue;
-    const R = (SIZE0 + 0.04 * s) * sz[i];
-    const hot = 1 + 5 * exp(-s / 5);
-    const w = (WGT * hot * (SIZE0 * SIZE0)) / (R * R);
+    const R = (SIZE0 + 0.015 * s) * sz[i];
+    const hot = 1 + 2.5 * exp(-s / 3.5);
+    const w = (WGT * hz[i] * hot * (1 + s / 10) ** 1.5 * (SIZE0 * SIZE0)) / (R * R);
     const ci2 = ((cl(s / R_VIEW, 0, 1) * 255) | 0) * 3;
     blob(buf, px, py, R, lut[ci2] * w, lut[ci2 + 1] * w, lut[ci2 + 2] * w);
   }
-  // The stars
-  const o = orbitAt(S, t, S.orb), c = cos(o.th), s2 = sin(o.th);
-  const stars = [[-0.4, 1], [0.6, 0.7]];
-  for (const [f, big] of stars) {
+  // The stars: their glare goes into the buffer before the tone map, the stars themselves are laid over the finished picture so that they stay pale blue whatever dust is round them.
+  const o = orbitAt(S, t, S.orb), c = cos(o.th), s2 = sin(o.th), st = S.st;
+  for (let n = 0; n < 2; n++) {
+    const f = n === 0 ? -0.4 : 0.6, big = n === 0 ? 1 : 0.75;
     const X = f * o.d * c, Y = f * o.d * s2;
-    const px = cx + A1 * X + A2 * Y, py = cy + B1 * X + B2 * Y;
-    blob(buf, px, py, 9, 0.06 * big, 0.08 * big, 0.12 * big);
-    blob(buf, px, py, 4.2, 0.5 * big, 0.6 * big, 0.8 * big);
-    blob(buf, px, py, 2.1, 3 * big, 3.2 * big, 3.5 * big);
+    st[n * 3] = cx + A1 * X + A2 * Y;
+    st[n * 3 + 1] = cy + B1 * X + B2 * Y;
+    st[n * 3 + 2] = big;
+    blob(buf, st[n * 3], st[n * 3 + 1], 9, 0.04 * big, 0.06 * big, 0.1 * big);
+    blob(buf, st[n * 3], st[n * 3 + 1], 4.5, 0.3 * big, 0.4 * big, 0.6 * big);
   }
+  glow(S);
+  const gl = S.gl, out = S.out;
   for (let p = 0; p < W * H; p++) {
-    const r = buf[p * 3], g = buf[p * 3 + 1], b = buf[p * 3 + 2];
+    const r = gl[p * 3], g = gl[p * 3 + 1], b = gl[p * 3 + 2];
     let m = max(r, g, b);
     let k = 0;
     if (m > 1e-4) {
       const o2 = 1 - exp(-GAIN * m);
-      k = pow(o2, 0.75) / m;
-      m = pow(o2, 0.75);
+      k = pow(o2, TONE_G) / m;
+      m = pow(o2, TONE_G);
     }
-    let rr = r * k, gg = g * k, bb = b * k;
     const wh = cl((m - 0.75) / 0.6, 0, 1) * 0.5;
-    rr += (1 - rr) * wh;
-    gg += (1 - gg) * wh;
-    bb += (1 - bb) * wh;
-    display.setPixel(p % W, (p / W) | 0, (rr * 255 + 0.5) | 0, (gg * 255 + 0.5) | 0, (bb * 255 + 0.5) | 0);
+    out[p * 3] = r * k + (1 - r * k) * wh;
+    out[p * 3 + 1] = g * k + (1 - g * k) * wh;
+    out[p * 3 + 2] = b * k + (1 - b * k) * wh;
   }
+  for (let n = 0; n < 2; n++) {
+    const sx = st[n * 3], sy = st[n * 3 + 1], R = 2.1 + 0.6 * st[n * 3 + 2], R2 = R * R;
+    for (let y = max(0, floor(sy - R)); y <= min(H - 1, floor(sy + R)); y++) {
+      for (let x = max(0, floor(sx - R)); x <= min(W - 1, floor(sx + R)); x++) {
+        const dx = x + 0.5 - sx, dy = y + 0.5 - sy, d2 = dx * dx + dy * dy;
+        if (d2 >= R2) continue;
+        const q = 1 - d2 / R2, a = min(1, 1.6 * q), p = (y * W + x) * 3;
+        out[p] += (STAR[0] - out[p]) * a;
+        out[p + 1] += (STAR[1] - out[p + 1]) * a;
+        out[p + 2] += (STAR[2] - out[p + 2]) * a;
+      }
+    }
+  }
+  for (let p = 0; p < W * H; p++) display.setPixel(p % W, (p / W) | 0, (out[p * 3] * 255 + 0.5) | 0, (out[p * 3 + 1] * 255 + 0.5) | 0, (out[p * 3 + 2] * 255 + 0.5) | 0);
 }
