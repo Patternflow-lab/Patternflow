@@ -12,7 +12,7 @@
 // @knobs Hue=0..1, Detail=0..4, Swing=0..1, Relief=0..1
 //
 // Knob 1: Hue. Turns every face colour round the wheel except the deepest hollows, which stay blue slate so shadows never go brown. At 0 the land climbs from slate hollows through terracotta and ochre to ivory crests; a quarter turn makes it violet and half a turn blue.
-// Knob 2: Detail. 0 to 4, opening at 2. The middle of how fine the net is. At 0 it stays coarse, between about 14 and 50 triangles; at 4 it stays fine, up to 504 faces of about 17 LEDs that read almost smooth. The opening swings between a few dozen and a couple of hundred.
+// Knob 2: Detail. 0 to 4, opening at 2. The middle of how fine the net is. At 0 it stays coarse, mostly 14 to 40 triangles; at 4 it stays fine, 130 to 504 faces of about 17 LEDs that read almost smooth. The opening swings between a few dozen and a couple of hundred.
 // Knob 3: Swing. 0 to 1, opening at 0. How far the net travels between coarse and fine, and how fast. At 0 it wanders over about a third of its range at a slow walk; at 1 it sweeps more than half the range at three times the pace, and edges close faster than the eye can follow each one.
 // Knob 4: Relief. 0 to 1, opening near 0.06. How tall the hills and hollows stand. Low relief makes a gentle plain where every edge costs about the same, so the facets grow evenly; high relief steepens the slopes and deepens the shadows, and the net keeps small faces on the ridges while it folds big ones on the flats.
 
