@@ -183,7 +183,7 @@ export function update(dt, input, params) {
 // Colour of dust by distance travelled: [place 0..1, r, g, b]
 const STOPS = [
   [0, 1, 0.97, 0.72], [0.025, 1, 0.82, 0.38], [0.09, 1, 0.62, 0.22], [0.2, 1, 0.38, 0.32], [0.36, 0.96, 0.28, 0.56],
-  [0.55, 0.76, 0.34, 1], [0.78, 0.5, 0.34, 1], [1, 0.4, 0.38, 0.95],
+  [0.55, 0.8, 0.34, 1], [0.78, 0.62, 0.34, 1], [1, 0.5, 0.36, 0.95],
 ];
 
 function fillLut(S, hue) {
@@ -276,7 +276,7 @@ export function draw(display, params) {
     if (px < -8 || px > W + 8 || py < -8 || py > H + 8) continue;
     const R = (SIZE0 + 0.045 * s) * sz[i];
     const hot = 1 + 2.5 * exp(-s / 3.5);
-    const w = (WGT * hot * (1 + s / 10) ** 1.7 * (SIZE0 * SIZE0)) / (R * R);
+    const w = (WGT * hot * (1 + s / 10) ** 1.55 * (SIZE0 * SIZE0)) / (R * R);
     const ci2 = ((cl(s / R_VIEW, 0, 1) * 255) | 0) * 3;
     blob(buf, px, py, R, lut[ci2] * w, lut[ci2 + 1] * w, lut[ci2 + 2] * w);
   }
