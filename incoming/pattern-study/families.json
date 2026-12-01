@@ -574,5 +574,10 @@
   "miquel": { "label": "미켈 원사슬", "color": "#6fbcbd" },
   "planetesimal": { "label": "미행성 형성", "color": "#b87b34" },
   "odestability": { "label": "풀이기 안정 영역", "color": "#5925bb" },
-  "slipline": { "label": "미끄럼선 소성", "color": "#d63f23" }
+  "slipline": { "label": "미끄럼선 소성", "color": "#d63f23" },
+  "amphiphile": { "label": "양친매성 자기조립", "color": "#ff7f6e" },
+  "meshlod": { "label": "메시 단순화", "color": "#4fb3d9" },
+  "hemostasis": { "label": "지혈", "color": "#d6314f" },
+  "spanningtree": { "label": "스패닝 트리 프로토콜", "color": "#39d0e0" },
+  "waveshaper": { "label": "파형 접기", "color": "#c2e84a" }
 }
