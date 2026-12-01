@@ -609,5 +609,10 @@
   "meanshift": { "label": "평균 이동", "color": "#d9ff5c" },
   "czochralski": { "label": "단결정 인상", "color": "#ff6a3d" },
   "islandbiogeography": { "label": "섬 생물지리", "color": "#42c6a5" },
-  "acousticblackhole": { "label": "음향 블랙홀", "color": "#8a6bff" }
+  "acousticblackhole": { "label": "음향 블랙홀", "color": "#8a6bff" },
+  "reptation": { "label": "고분자 뱀걸음", "color": "#5ec8e5" },
+  "eulerpole": { "label": "오일러 극", "color": "#e8884a" },
+  "phasefolding": { "label": "위상 접기", "color": "#7f8cff" },
+  "adaptivedynamics": { "label": "적응 역학", "color": "#c4e060" },
+  "localizationmicroscopy": { "label": "위치 결정 현미경", "color": "#ff5c8a" }
 }
