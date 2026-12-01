@@ -37,6 +37,23 @@ const GAP = 3.5;           // spacing of frames queued on one cable
 const MAXAGE = 7, HOPAGE = 0.45;
 const LEV = [0.22, 0.4, 0.62, 1];
 
+// A dim colour on the red-orange-yellow stretch of the wheel reads brown, so it is lifted and paled there.
+function dim(h, s, v, out, o) {
+  const c = h - floor(h), b = c > 0.9 ? sstep(0.9, 0.97, c) : 1 - sstep(0.12, 0.2, c);
+  hsv(h, s * (1 - 0.5 * b), min(1, v * (1 + 1.1 * b * (1 - v))), out, o);
+}
+const dsu = (n) => {
+  const c = new Int32Array(n).map((_, i) => i);
+  const f = (a) => (c[a] === a ? a : (c[a] = f(c[a])));
+  return (a, b) => (b === undefined ? f(a) : (c[f(a)] = f(b)));
+};
+const dist = (x1, y1, x2, y2) => sqrt((x1 - x2) ** 2 + (y1 - y2) ** 2);
+// Drop item i of a pool by moving the last one into its place.
+const FF = ['fp', 'ft'], BF = ['bp', 'bt', 'bR', 'bC', 'bS', 'bP', 'bM'], KF = ['kx', 'ky', 'kvx', 'kvy', 'kl'];
+function drop(st, i, n, f) {
+  for (const a of f) st[a][i] = st[a][n];
+}
+
 function hsv(h, s, v, out, o) {
   h = (h - floor(h)) * 6;
   const i = floor(h) % 6, f = h - floor(h), p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s);
@@ -48,8 +65,7 @@ function hsv(h, s, v, out, o) {
 // ---- layout -----------------------------------------------------------------
 function segDist(px, py, ax, ay, bx, by) {
   const dx = bx - ax, dy = by - ay, t = cl(((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1);
-  const ex = ax + t * dx - px, ey = ay + t * dy - py;
-  return sqrt(ex * ex + ey * ey);
+  return dist(ax + t * dx, ay + t * dy, px, py);
 }
 function crosses(ax, ay, bx, by, cx, cy, dx, dy) {
   const o = (px, py, qx, qy, rx, ry) => (qx - px) * (ry - py) - (qy - py) * (rx - px);
@@ -64,18 +80,14 @@ function layout(st) {
     for (let k = 0; k < (i ? 28 : 1); k++) {
       const x = rnd(8, 56), y = rnd(8, 120);
       let d = 1e9;
-      for (let j = 0; j < i; j++) d = min(d, (x - ax[j]) ** 2 + (y - ay[j]) ** 2);
-      if (d > bd) {
-        bd = d;
-        bx = x;
-        by = y;
-      }
+      for (let j = 0; j < i; j++) d = min(d, dist(x, y, ax[j], ay[j]));
+      if (d > bd) [bd, bx, by] = [d, x, y];
     }
     ax[i] = bx;
     ay[i] = by;
   }
   const pairs = [];
-  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) pairs.push([sqrt((ax[i] - ax[j]) ** 2 + (ay[i] - ay[j]) ** 2), i, j]);
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) pairs.push([dist(ax[i], ay[i], ax[j], ay[j]), i, j]);
   pairs.sort((p, q) => p[0] - q[0]);
   const cap = floor(2.4 * n), deg = new Int32Array(n);
   for (let dm = 29; ; dm += 6) {
@@ -94,34 +106,45 @@ function layout(st) {
       deg[i]++;
       deg[j]++;
     }
-    const comp = new Int32Array(n).map((_, i) => i);
-    const find = (a) => (comp[a] === a ? a : (comp[a] = find(comp[a])));
-    for (let l = 0; l < st.nl; l++) comp[find(st.la[l])] = find(st.lb[l]);
+    const f = dsu(n);
+    for (let l = 0; l < st.nl; l++) f(st.la[l], st.lb[l]);
     let one = true;
-    for (let i = 1; i < n; i++) if (find(i) !== find(0)) one = false;
+    for (let i = 1; i < n; i++) if (f(i) !== f(0)) one = false;
     if (one || dm > 70) break;
   }
 }
 
 // ---- state ------------------------------------------------------------------
 export function setup(params) {
-  const n = 19 + floor(Math.random() * 5);
-  const F32 = (m) => new Float32Array(m), U8 = (m) => new Uint8Array(m), I32 = (m) => new Int32Array(m);
-  const PM = 2 * LMAX;
+  const n = 19 + floor(Math.random() * 5), PM = 2 * LMAX;
   const st = (params.st = {
-    t: -PRE, init: false, acc: 0, k: [0, 2, 2, 0.06], n, nl: 0, fd: 1.2,
-    ax: F32(n), ay: F32(n), ox: F32(n), oy: F32(n), x: F32(n), y: F32(n), vx: F32(n), vy: F32(n),
-    prio: new Float64Array(n), bid: new Float64Array(n), down: U8(n).fill(1), dn: F32(n), rid: new Float64Array(n), rc: I32(n),
-    rp: I32(n).fill(-1), off: F32(n), rage: F32(n), helloT: F32(n), heat: F32(n), flash: F32(n), glow: F32(n), ph: F32(n), sp: [], vis: U8(n),
-    la: I32(LMAX), lb: I32(LMAX), lc: I32(LMAX), pres: U8(LMAX), lu: U8(LMAX), lg: F32(LMAX), len: F32(LMAX), ld: F32(LMAX), fault: F32(LMAX),
-    po: I32(PM), role: U8(PM), pst: U8(PM), ptm: F32(PM), iok: U8(PM), iR: new Float64Array(PM), iC: I32(PM), iS: new Float64Array(PM),
-    iP: I32(PM), iMa: F32(PM), iAge: F32(PM), rcool: F32(PM),
-    fn: 0, fp: new Int16Array(FMAX), ft: F32(FMAX), occ: I32(PM), last: F32(PM).fill(1),
-    bn: 0, bp: new Int16Array(BMAX), bt: F32(BMAX), bR: new Float64Array(BMAX), bC: I32(BMAX), bS: new Float64Array(BMAX), bP: I32(BMAX), bM: F32(BMAX),
-    kn: 0, kx: F32(SPK), ky: F32(SPK), kvx: F32(SPK), kvy: F32(SPK), kl: F32(SPK),
-    evT: 6, ev: [], ctl: 0, sT: 0, trafT: 0, rph: 0, storm: 0, nstorm: 0, events: 0,
-    pal: F32(30), hue: -9, R: F32(NPX), G: F32(NPX), B: F32(NPX),
+    t: -PRE, init: false, acc: 0, k: [0, 2, 2, 0.06], n, nl: 0, fd: 1.2, sp: [], ev: [], evT: 6, ctl: 0, sT: 0, trafT: 0, rph: 0, storm: 0, events: 0,
+    fn: 0, bn: 0, kn: 0,
   });
+  const mk = (T, m, names) => names.split(' ').forEach((k) => (st[k] = new T(m)));
+  mk(Float32Array, n, 'ax ay ox oy x y vx vy dn rage helloT heat flash glow ph off');
+  mk(Float64Array, n, 'prio bid rid');
+  mk(Int32Array, n, 'rc rp');
+  mk(Uint8Array, n, 'vis down');
+  mk(Int32Array, LMAX, 'la lb lc');
+  mk(Uint8Array, LMAX, 'pres lu');
+  mk(Float32Array, LMAX, 'lg len ld fault');
+  mk(Int32Array, PM, 'po iC iP occ');
+  mk(Uint8Array, PM, 'role pst iok');
+  mk(Float32Array, PM, 'ptm iMa iAge rcool last');
+  mk(Float64Array, PM, 'iR iS');
+  mk(Float32Array, FMAX, 'ft');
+  mk(Int16Array, FMAX, 'fp');
+  mk(Int16Array, BMAX, 'bp');
+  mk(Float32Array, BMAX, 'bt bM');
+  mk(Float64Array, BMAX, 'bR bS');
+  mk(Int32Array, BMAX, 'bC bP');
+  mk(Float32Array, SPK, 'kx ky kvx kvy kl');
+  mk(Float32Array, 30, 'pal');
+  mk(Float32Array, NPX, 'R G B');
+  st.down.fill(1);
+  st.rp.fill(-1);
+  st.last.fill(1);
   layout(st);
   for (let i = 0; i < n; i++) {
     st.x[i] = st.ax[i];
@@ -138,21 +161,18 @@ export function setup(params) {
     st.po[2 * l + 1] = st.lb[l];
     st.sp[st.la[l]].push(2 * l);
     st.sp[st.lb[l]].push(2 * l + 1);
-    st.len[l] = sqrt((st.ax[st.la[l]] - st.ax[st.lb[l]]) ** 2 + (st.ay[st.la[l]] - st.ay[st.lb[l]]) ** 2);
+    st.len[l] = dist(st.ax[st.la[l]], st.ay[st.la[l]], st.ax[st.lb[l]], st.ay[st.lb[l]]);
   }
   // a spanning tree of the shorter cables first, so the net starts connected; the loop controller adds the rest
   const order = [];
   for (let l = 0; l < st.nl; l++) order.push([st.len[l] * rnd(0.8, 1.7), l]);
   order.sort((a, b) => a[0] - b[0]);
-  const comp = new Int32Array(n).map((_, i) => i);
-  const find = (a) => (comp[a] === a ? a : (comp[a] = find(comp[a])));
-  for (const [, l] of order) {
-    const a = find(st.la[l]), b = find(st.lb[l]);
-    if (a !== b) {
-      comp[a] = b;
+  const f = dsu(n);
+  for (const [, l] of order)
+    if (f(st.la[l]) !== f(st.lb[l])) {
+      f(st.la[l], st.lb[l]);
       st.pres[l] = 1;
     }
-  }
 }
 
 // ---- the protocol -----------------------------------------------------------
@@ -259,34 +279,15 @@ function rx(st, p, r, c, sd, sP, ma) {
 }
 
 function purge(st, l) {
-  for (let i = st.fn - 1; i >= 0; i--)
-    if (st.fp[i] >> 1 === l) {
-      const e = --st.fn;
-      st.fp[i] = st.fp[e];
-      st.ft[i] = st.ft[e];
-    }
-  for (let i = st.bn - 1; i >= 0; i--)
-    if (st.bp[i] >> 1 === l) {
-      const e = --st.bn;
-      st.bp[i] = st.bp[e];
-      st.bt[i] = st.bt[e];
-      st.bR[i] = st.bR[e];
-      st.bC[i] = st.bC[e];
-      st.bS[i] = st.bS[e];
-      st.bP[i] = st.bP[e];
-      st.bM[i] = st.bM[e];
-    }
+  for (let i = st.fn - 1; i >= 0; i--) if (st.fp[i] >> 1 === l) drop(st, i, --st.fn, FF);
+  for (let i = st.bn - 1; i >= 0; i--) if (st.bp[i] >> 1 === l) drop(st, i, --st.bn, BF);
   st.occ[2 * l] = st.occ[2 * l + 1] = 0;
   st.last[2 * l] = st.last[2 * l + 1] = 1;
 }
 function spark(st, x, y, n, sp) {
   for (let i = 0; i < n && st.kn < SPK; i++) {
     const k = st.kn++, a = Math.random() * TAU, v = sp * rnd(0.3, 1);
-    st.kx[k] = x;
-    st.ky[k] = y;
-    st.kvx[k] = cos(a) * v;
-    st.kvy[k] = sin(a) * v;
-    st.kl[k] = rnd(0.45, 0.95);
+    [st.kx[k], st.ky[k], st.kvx[k], st.kvy[k], st.kl[k]] = [x, y, cos(a) * v, sin(a) * v, rnd(0.45, 0.95)];
   }
 }
 
@@ -304,6 +305,7 @@ function linkDrop(st, l, flash) {
 function linkRaise(st, l) {
   setLu(st, l);
   if (!st.lu[l]) return;
+  spark(st, (st.x[st.la[l]] + st.x[st.lb[l]]) / 2, (st.y[st.la[l]] + st.y[st.lb[l]]) / 2, 6, 14);
   resetPort(st, 2 * l);
   resetPort(st, 2 * l + 1);
   recompute(st, st.la[l]);
@@ -382,12 +384,11 @@ function connected(st, skipL, skipS) {
 // How far a point is from the failures of the last half minute, so that they do not crowd in one place.
 function room(st, x, y) {
   let d = 99;
-  for (const e of st.ev) if (st.t - e[2] < 30) d = min(d, sqrt((x - e[0]) ** 2 + (y - e[1]) ** 2));
+  for (const e of st.ev) if (st.t - e[2] < 30) d = min(d, dist(x, y, e[0], e[1]));
   return d;
 }
 function note(st, x, y, w) {
-  st.ev.push([x, y, st.t]);
-  if (st.dbg) st.dbg.push([st.t, w]);
+  st.ev.push([x, y, st.t, w]);
   if (st.ev.length > 4) st.ev.shift();
   st.events++;
 }
@@ -402,7 +403,7 @@ function pickBest(list, score) {
   }
   return best;
 }
-function cutEvent(st, why) {
+function cutEvent(st) {
   const c = [];
   for (let l = 0; l < st.nl; l++) if (st.pres[l] && st.lu[l] && connected(st, l, -1)) c.push(l);
   if (!c.length) return false;
@@ -416,7 +417,7 @@ function cutEvent(st, why) {
   const m = mid(l);
   note(st, m[0], m[1], 'cut');
   st.pres[l] = 0;
-  st.fault[l] = why === 'storm' ? rnd(4, 7) : rnd(8, 26);
+  st.fault[l] = rnd(8, 26);
   linkDrop(st, l, true);
   return true;
 }
@@ -447,20 +448,8 @@ function rebootEvent(st) {
   swDown(st, s, rnd(1.6, 3.6));
   return true;
 }
-function shiftPrio(st, delta) {
-  const dd = delta * 32;
-  for (let s = 0; s < st.n; s++) {
-    st.prio[s] += delta;
-    st.bid[s] += dd;
-    st.rid[s] += dd;
-  }
-  for (let p = 0; p < 2 * LMAX; p++) st.iR[p] += dd;
-  for (let i = 0; i < st.bn; i++) st.bR[i] += dd;
-  for (let i = 0; i < st.bn; i++) st.bS[i] += dd;
-  for (let p = 0; p < 2 * LMAX; p++) st.iS[p] += dd;
-}
 function prioEvent(st) {
-  let lo = 1e9, hi = 0, root = 0;
+  let lo = 1e9, hi = -1e9, root = 0;
   for (let s = 0; s < st.n; s++) {
     if (st.prio[s] < lo) {
       lo = st.prio[s];
@@ -483,7 +472,6 @@ function prioEvent(st) {
   st.bid[s] = st.prio[s] * 32 + s;
   note(st, st.x[s], st.y[s], 'prio');
   st.flash[s] = 1;
-  if (st.prio[s] < 800) shiftPrio(st, 30000);
   if (!st.down[s]) {
     recompute(st, s);
     sendDes(st, s);
@@ -573,9 +561,8 @@ function step(st, d) {
   }
   for (let l = 0; l < nl; l++) {
     const a = st.la[l], b = st.lb[l];
-    st.len[l] = sqrt((st.x[a] - st.x[b]) ** 2 + (st.y[a] - st.y[b]) ** 2);
-    const up = st.lu[l] ? 1 : 0;
-    st.lg[l] = up ? min(1, st.lg[l] + d * 3) : max(0, st.lg[l] - d * 4);
+    st.len[l] = dist(st.x[a], st.y[a], st.x[b], st.y[b]);
+    st.lg[l] = st.lu[l] ? min(1, st.lg[l] + d * 3) : max(0, st.lg[l] - d * 4);
   }
 
   // reboots end, cut cables come back
@@ -634,14 +621,8 @@ function step(st, d) {
   for (let i = st.bn - 1; i >= 0; i--) {
     const p = st.bp[i];
     if ((st.bt[i] += (d * VB) / max(8, st.len[p >> 1])) < 1) continue;
-    const r = st.bR[i], c = st.bC[i], sd = st.bS[i], sP = st.bP[i], ma = st.bM[i], e = --st.bn;
-    st.bp[i] = st.bp[e];
-    st.bt[i] = st.bt[e];
-    st.bR[i] = st.bR[e];
-    st.bC[i] = st.bC[e];
-    st.bS[i] = st.bS[e];
-    st.bP[i] = st.bP[e];
-    st.bM[i] = st.bM[e];
+    const r = st.bR[i], c = st.bC[i], sd = st.bS[i], sP = st.bP[i], ma = st.bM[i];
+    drop(st, i, --st.bn, BF);
     rx(st, p ^ 1, r, c, sd, sP, ma);
   }
 
@@ -659,9 +640,7 @@ function step(st, d) {
   for (let i = st.fn - 1; i >= 0; i--) {
     const p = st.fp[i];
     if ((st.ft[i] += (d * VF) / max(8, st.len[p >> 1])) < 1) continue;
-    const e = --st.fn;
-    st.fp[i] = st.fp[e];
-    st.ft[i] = st.ft[e];
+    drop(st, i, --st.fn, FF);
     st.occ[p]--;
     if (st.occ[p] <= 0) {
       st.occ[p] = 0;
@@ -686,12 +665,7 @@ function step(st, d) {
   st.rph += d / 2.6;
   for (let i = st.kn - 1; i >= 0; i--) {
     if ((st.kl[i] -= d) <= 0) {
-      const e = --st.kn;
-      st.kx[i] = st.kx[e];
-      st.ky[i] = st.ky[e];
-      st.kvx[i] = st.kvx[e];
-      st.kvy[i] = st.kvy[e];
-      st.kl[i] = st.kl[e];
+      drop(st, i, --st.kn, KF);
       continue;
     }
     st.kx[i] += st.kvx[i] * d;
@@ -720,7 +694,6 @@ function step(st, d) {
       linkDrop(st, bl, true);
     }
   }
-  if (st.storm > 0.3) st.nstorm += d;
 }
 
 // ---- update and draw --------------------------------------------------------
@@ -749,8 +722,8 @@ export function draw(display, params) {
   hsv(0.47 + h, 0.3, 1, pal, 3); // BPDU
   hsv(0.105 + h, 0.95, 1, pal, 6); // frame
   hsv(0.995 + h, 0.9, 1, pal, 9); // hot
-  hsv(0.78 + h, 0.75, 0.62, pal, 12); // blocked
-  hsv(0.46 + h, 0.8, 0.34, pal, 15); // switch body
+  dim(0.78 + h, 0.75, 0.62, pal, 12); // blocked
+  dim(0.46 + h, 0.8, 0.34, pal, 15); // switch body
   hsv(0.12 + h, 0.22, 1, pal, 18); // white hot
   hsv(0.5 + h, 0.12, 1, pal, 21); // root
   hsv(0.8 + h, 0.4, 1, pal, 24); // boot
@@ -806,7 +779,7 @@ export function draw(display, params) {
     out[1] = pal[c1 + 1] + (pal[c2 + 1] - pal[c1 + 1]) * f;
     out[2] = pal[c1 + 2] + (pal[c2 + 2] - pal[c1 + 2]) * f;
   };
-  const col = [0, 0, 0];
+  const col = [0, 0, 0], rim = [0, 0, 0];
 
   // cables
   for (let l = 0; l < nl; l++) {
@@ -872,21 +845,14 @@ export function draw(display, params) {
     disc(x, y, rad + 1.1, 15, 0.9, 1);
     mixc(15, 9, sstep(0.08, 0.4, hv), col);
     for (let o = 0; o < 3; o++) col[o] += (pal[21 + o] - col[o]) * rr * 0.7;
-    {
-      const x0 = max(0, floor(x - rad - 2)), x1 = min(W - 1, floor(x + rad + 2)), y0 = max(0, floor(y - rad - 2)), y1 = min(H - 1, floor(y + rad + 2));
-      for (let yy = y0; yy <= y1; yy++)
-        for (let xx = x0; xx <= x1; xx++) {
-          const dx = xx + 0.5 - x, dy = yy + 0.5 - y, dd = sqrt(dx * dx + dy * dy), c = cl((rad + 0.4 - dd) / 0.9, 0, 1);
-          if (c > 0.004) over(yy * W + xx, col[0], col[1], col[2], c);
-        }
-    }
-    mixc(0, 18, hv, col);
-    for (let o = 0; o < 3; o++) col[o] += (pal[21 + o] - col[o]) * rr;
+    mixc(0, 18, hv, rim);
+    for (let o = 0; o < 3; o++) rim[o] += (pal[21 + o] - rim[o]) * rr;
     const x0 = max(0, floor(x - rad - 2)), x1 = min(W - 1, floor(x + rad + 2)), y0 = max(0, floor(y - rad - 2)), y1 = min(H - 1, floor(y + rad + 2));
     for (let yy = y0; yy <= y1; yy++)
       for (let xx = x0; xx <= x1; xx++) {
-        const dx = xx + 0.5 - x, dy = yy + 0.5 - y, c = cl((1.0 - abs(sqrt(dx * dx + dy * dy) - (rad - 0.8))) / 0.9, 0, 1);
+        const dx = xx + 0.5 - x, dy = yy + 0.5 - y, dd = sqrt(dx * dx + dy * dy), c = cl((rad + 0.4 - dd) / 0.9, 0, 1), e = cl((1 - abs(dd - rad + 0.8)) / 0.9, 0, 1);
         if (c > 0.004) over(yy * W + xx, col[0], col[1], col[2], c);
+        if (e > 0.004) over(yy * W + xx, rim[0], rim[1], rim[2], e);
       }
     if (rr > 0.01)
       for (let q = 0; q < 2; q++) {
