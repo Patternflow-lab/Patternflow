@@ -41,8 +41,8 @@ const FREQ = [0.71, 1.13, 1.87, 0.37, 2.71];    // Hz, with no ratio between the
 const WBASE = [0.55, 0.3, 0.15, 0.25, 0.09];
 const FM = [0.037, 0.053, 0.071, 0.0443, 0.0617];   // how fast each frequency wanders
 const WF = [0.021, 0.034, 0.047, 0.0269, 0.0391];   // how fast each partial's level swells
-const RR = [2.37, 0.61, 3.83];      // the three ripples of the curve, as multiples of its fold frequency
-const RA = [0.32, 0.26, 0.18];      // how deep each can get
+const RR = [7.4, 3.1, 11.3];        // the three ripples of the curve, in radians across half the box
+const RA = [0.24, 0.2, 0.12];      // how deep each can get
 const RF = [0.0391, 0.0287, 0.0523]; // how fast its depth swells
 const RD = [0.0917, 0.0641, 0.1213];    // how fast it slides along the curve, in turns a second
 
@@ -87,11 +87,11 @@ export function setup(params) {
 // shift the fold pattern sideways, tilt its phase, lower its reach and ripple it, so the curve is seldom the same twice.
 function curveParams(st, t) {
   const k3 = st.ks[2], pc = st.pc, c = st.c;
-  c.kfL = max(1.4, k3 + 1.15 * sin(TAU * 0.0887 * t + pc[0]) + 0.75 * sin(TAU * 0.0413 * t + pc[1]));
-  c.kfR = max(1.4, k3 + 1.15 * sin(TAU * 0.0763 * t + pc[14]) + 0.75 * sin(TAU * 0.0359 * t + pc[15]));
-  const c0 = 2.2 + 0.4 * (k3 - 4);
-  const pL = cl(c0 + 1.5 * (0.6 * sin(TAU * 0.0571 * t + pc[2]) + 0.4 * sin(TAU * 0.0217 * t + pc[3])), 0, 4);
-  const pR = cl(c0 + 1.5 * (0.6 * sin(TAU * 0.0489 * t + pc[16]) + 0.4 * sin(TAU * 0.0253 * t + pc[17])), 0, 4);
+  c.kfL = max(2, k3 + 0.7 + 1.15 * sin(TAU * 0.0887 * t + pc[0]) + 0.75 * sin(TAU * 0.0413 * t + pc[1]));
+  c.kfR = max(2, k3 + 0.7 + 1.15 * sin(TAU * 0.0763 * t + pc[14]) + 0.75 * sin(TAU * 0.0359 * t + pc[15]));
+  const c0 = 2.5 + 0.35 * (k3 - 4);
+  const pL = cl(c0 + 1.3 * (0.6 * sin(TAU * 0.0571 * t + pc[2]) + 0.4 * sin(TAU * 0.0217 * t + pc[3])), 0, 4);
+  const pR = cl(c0 + 1.3 * (0.6 * sin(TAU * 0.0489 * t + pc[16]) + 0.4 * sin(TAU * 0.0253 * t + pc[17])), 0, 4);
   for (let i = 0; i < 5; i++) {
     c.wL[i] = max(0, 1 - abs(pL - i));
     c.wR[i] = max(0, 1 - abs(pR - i));
@@ -120,13 +120,13 @@ function side(x, xs, kf, w, c) {
 }
 // The left half and the right half of the curve each have a kind and a fold count of their own, joined round the middle.
 function fc(x, c) {
-  const xs = cl(x + c.sh, -1, 1), m = sstep(-0.3, 0.3, xs), kf = c.kfL + (c.kfR - c.kfL) * m;
+  const xs = cl(x + c.sh, -1, 1), m = sstep(-0.3, 0.3, xs);
   let f = 0;
   if (m < 0.999) f += (1 - m) * side(x, xs, c.kfL, c.wL, c);
   if (m > 0.001) f += m * side(x, xs, c.kfR, c.wR, c);
   let rs = 0, ra = 1;
   for (let j = 0; j < 3; j++) {
-    rs += c.rp[j] * sin(RR[j] * HP * kf * xs + c.rq[j]);
+    rs += c.rp[j] * sin(RR[j] * xs + c.rq[j]);
     ra += c.rp[j];
   }
   return (c.gl * (f + rs)) / ra;
