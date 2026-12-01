@@ -34,7 +34,7 @@ const RS = 3.6;            // switch radius, LEDs
 const CAP = 5;             // frames one cable carries one way at a time
 const VF = 34, VB = 28;    // frame and BPDU speed, LEDs a second
 const GAP = 3.5;           // spacing of frames queued on one cable
-const HELLO = 1.3, MAXAGE = 6.5, HOPAGE = 0.45;
+const MAXAGE = 7, HOPAGE = 0.45;
 const LEV = [0.22, 0.4, 0.62, 1];
 
 function hsv(h, s, v, out, o) {
@@ -129,7 +129,7 @@ export function setup(params) {
     st.prio[i] = floor(rnd(3000, 9000));
     st.bid[i] = st.prio[i] * 32 + i;
     st.dn[i] = rnd(0.1, 1.6);
-    st.helloT[i] = rnd(0, HELLO);
+    st.helloT[i] = rnd(0, 1.3);
     st.ph[i] = Math.random() * TAU;
     st.sp.push([]);
   }
@@ -431,13 +431,18 @@ function restoreEvent(st) {
   note(st, (st.x[st.la[l]] + st.x[st.lb[l]]) / 2, (st.y[st.la[l]] + st.y[st.lb[l]]) / 2, 'restore');
   return true;
 }
+function ports(st, s) {
+  let c = 0;
+  for (const p of st.sp[s]) if (st.lu[p >> 1]) c++;
+  return c;
+}
 function rebootEvent(st) {
   const c = [];
   for (let s = 0; s < st.n; s++) if (!st.down[s] && connected(st, -1, s)) c.push(s);
   if (!c.length) return false;
   const pick = [];
   for (let i = 0; i < 6; i++) pick.push(c[floor(Math.random() * c.length)]);
-  const s = pickBest(pick, (q) => room(st, st.x[q], st.y[q]) * 0.25);
+  const s = pickBest(pick, (q) => room(st, st.x[q], st.y[q]) * 0.25 + 3 * ports(st, q));
   note(st, st.x[s], st.y[s], 'reboot');
   swDown(st, s, rnd(1.6, 3.6));
   return true;
@@ -488,9 +493,9 @@ function prioEvent(st) {
 }
 function fireEvent(st) {
   const r = Math.random();
-  if (r < 0.3) cutEvent(st) || restoreEvent(st);
-  else if (r < 0.58) rebootEvent(st) || cutEvent(st);
-  else if (r < 0.72) prioEvent(st);
+  if (r < 0.27) cutEvent(st) || restoreEvent(st);
+  else if (r < 0.6) rebootEvent(st) || cutEvent(st);
+  else if (r < 0.77) prioEvent(st);
   else restoreEvent(st) || cutEvent(st);
 }
 
@@ -540,6 +545,7 @@ function step(st, d) {
   const t = (st.t += d), k = st.k, n = st.n, nl = st.nl;
   const m = (k[3] + 1) / 2;
   st.fd = 1.9 - 1.35 * m;
+  const hello = 1.9 - 1.2 * m;
 
   // the switches drift a little round slowly wandering homes, on weak springs
   const a1 = exp(-d / 45), s1 = 3.2 * sqrt(1 - a1 * a1);
@@ -604,7 +610,7 @@ function step(st, d) {
     }
     if (st.rp[s] < 0) {
       st.rage[s] += d;
-      if ((st.helloT[s] += d) >= HELLO) {
+      if ((st.helloT[s] += d) >= hello) {
         st.helloT[s] = 0;
         sendDes(st, s);
       }
@@ -642,7 +648,7 @@ function step(st, d) {
   // broadcasts: now and then some switch sends one out of every forwarding port
   st.trafT -= d;
   if (st.trafT <= 0) {
-    st.trafT = -Math.log(1 - Math.random()) / (0.25 * k[2]);
+    st.trafT = -Math.log(1 - Math.random()) / (0.5 * k[2]);
     const s = floor(Math.random() * n);
     if (!st.down[s]) {
       st.heat[s] += 0.1;
@@ -747,6 +753,7 @@ export function draw(display, params) {
   hsv(0.46 + h, 0.8, 0.34, pal, 15); // switch body
   hsv(0.12 + h, 0.22, 1, pal, 18); // white hot
   hsv(0.5 + h, 0.12, 1, pal, 21); // root
+  hsv(0.8 + h, 0.4, 1, pal, 24); // boot
   R.fill(3);
   G.fill(4);
   B.fill(9);
@@ -842,7 +849,7 @@ export function draw(display, params) {
     const u = st.ft[i];
     if (u < 0) continue;
     const p = st.fp[i], s = st.po[p], o = st.po[p ^ 1];
-    disc(st.x[s] + (st.x[o] - st.x[s]) * u, st.y[s] + (st.y[o] - st.y[s]) * u, 1.5, 6, 1, 0.9);
+    disc(st.x[s] + (st.x[o] - st.x[s]) * u, st.y[s] + (st.y[o] - st.y[s]) * u, 1.65, 6, 1, 0.9);
   }
 
   // sparks
@@ -859,11 +866,11 @@ export function draw(display, params) {
       ring(x, y, RS - 0.5, 1.3, 12, 0.5 + 0.4 * sin(st.ph[s]));
       continue;
     }
-    const hv = sstep(0.18, 1.0, st.heat[s]), rr = st.rp[s] < 0 ? sstep(0.6, 2.2, st.rage[s]) : 0;
+    const hv = sstep(0.18, 1.0, st.heat[s]), rr = st.rp[s] < 0 ? sstep(1.4, 3.2, st.rage[s]) : 0;
     const rad = RS * (1 + 0.1 * hv * sin(st.ph[s]));
     if (hv > 0.04) disc(x, y, rad + 6.5, 9, 0.2 * hv, 6);
     disc(x, y, rad + 1.1, 15, 0.9, 1);
-    mixc(15, 9, hv * 0.85, col);
+    mixc(15, 9, sstep(0.08, 0.4, hv), col);
     for (let o = 0; o < 3; o++) col[o] += (pal[21 + o] - col[o]) * rr * 0.7;
     {
       const x0 = max(0, floor(x - rad - 2)), x1 = min(W - 1, floor(x + rad + 2)), y0 = max(0, floor(y - rad - 2)), y1 = min(H - 1, floor(y + rad + 2));
@@ -884,10 +891,10 @@ export function draw(display, params) {
     if (rr > 0.01)
       for (let q = 0; q < 2; q++) {
         const u = frac(st.rph + q * 0.5);
-        ring(x, y, RS + 1 + 11 * u, 1.8, 21, 0.8 * rr * (1 - u) * (1 - u));
+        ring(x, y, RS + 1 + 11 * u, 2, 21, 0.95 * rr * (1 - u));
       }
     if (st.flash[s] > 0.01) ring(x, y, RS + 1 + 8 * (1 - st.flash[s]), 1.6, 3, 0.8 * st.flash[s]);
-    if (st.glow[s] > 0.01) ring(x, y, RS + 1 + 9 * (1 - st.glow[s]), 1.8, 21, 0.9 * st.glow[s]);
+    if (st.glow[s] > 0.01) ring(x, y, RS + 1 + 9 * (1 - st.glow[s]), 1.8, 24, 0.9 * st.glow[s]);
   }
 
   for (let o = 0, y = 0; y < H; y++)
