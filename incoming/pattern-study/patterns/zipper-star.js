@@ -9,7 +9,7 @@
 // Round:   298
 // ===============================
 // @matrix 64x128
-// @knobs Hue=0..1, Spokes=1..4, Blur=0..1, Spin=0..0.3
+// @knobs Hue=0..1, Spokes=1.4..4, Blur=0..1, Spin=0..0.3
 //
 // Knob 1: Hue. An offset: one turn over the knob turns the chroma of the picture round the grey axis (luma stays, B-Y and R-Y rotate by 360 x K1 degrees), and the light's own tint with it, so greys stay grey. At 0 the fringes run from mint green and lilac to magenta, at 0.25 from teal to rose, at 0.5 from lilac to olive and orange, at 0.75 from pink to green. The ink-blue ground turns with the rest.
 // Knob 2: Spokes. The number of ivory wedges, N = 18 x K2: 18 at 1, 36 at the opening 2 and 72 at 4. The spokes get finer than 2 sensor pixels at N / pi pixels from the centre (5.7, 11.5 and 22.9 pixels, which is 11, 23 and 46 LEDs) and the red and blue planes alias at twice that radius. The flat grey hub inside, where the spokes are too fine to leave anything, is 3 percent of the panel at 1, 8 at the opening and 32 at 4 (share of the panel whose 5 x 5 pixel neighbourhood has a luma spread under 8, averaged over 120 s). LEDs with a chroma above 40 are 3.2, 6.3 and 7.3 percent of the panel. Between two whole numbers the two stars are blended by a smoothstep of the fraction from 0.3 to 0.7, so a knob left near a whole number shows one clean star, and half way the spokes fade out on one side where the two cancel and come back on the other.
@@ -40,7 +40,7 @@ const SIG0 = 0.1;        // the lens's own softness in sensor pixels, always on
 const EDGE = 0.1;        // edge width of the star in sensor pixels
 const CG = 0.6, CM = 0.13;   // gain on the colour error, and the length it is bent over at
 const WN = 800, WR = 0.1;   // the swirl's radius table: 80 px in steps of 0.1
-const WA = [0.045, 0.032, 0.024], WK = [0.16, 0.27, 0.41], WF = [0.31, -0.23, 0.41], WP = [0.8, 2.9, 4.6];
+const WA = [0.07, 0.05, 0.036], WK = [0.16, 0.27, 0.41], WF = [0.31, -0.23, 0.41], WP = [0.8, 2.9, 4.6];
 // the light: sixteen soft pools that drift across the sensor in straight lines and come back in at the far side, each as
 // [vx, vy] px/s, start [x, y], radius, weight. Ten shift the hue of the light and six change its level. The headings follow the
 // golden angle, the speeds run 0.6 to 1.2 px/s, the radii 8 to 12 px.
@@ -292,14 +292,14 @@ export function update(dt, input, params) {
   S.cx = cx;
   S.cy = cy;
   // the lens squeezes the star along an axis that wanders: scale a along it and 1/a across it
-  const br = 0.17 * sin(0.089 * T + ph[6]) + 0.07 * sin(0.157 * T + ph[7]);
+  const br = 0.12 * sin(0.089 * T + ph[6]) + 0.05 * sin(0.157 * T + ph[7]);
   const aq = 1 + br, phi = 1.5 * sin(0.047 * T + 0.9), cp = cos(phi), sp = sin(phi);
   const a00 = aq * cp * cp + sp * sp / aq, a11 = aq * sp * sp + cp * cp / aq, a01 = (aq - 1 / aq) * sp * cp;
   // a second, weaker squeeze on its own axis and rates is laid over the first
-  const b2q = 1 + 0.08 * sin(0.121 * T + 3.4) + 0.04 * sin(0.067 * T + 1.2), ph2 = 1.5 * sin(0.031 * T + 5.1), c2 = cos(ph2), s2 = sin(ph2);
+  const b2q = 1 + 0.06 * sin(0.121 * T + 3.4) + 0.03 * sin(0.067 * T + 1.2), ph2 = 1.5 * sin(0.031 * T + 5.1), c2 = cos(ph2), s2 = sin(ph2);
   const c00 = b2q * c2 * c2 + s2 * s2 / b2q, c11 = b2q * s2 * s2 + c2 * c2 / b2q, c01 = (b2q - 1 / b2q) * s2 * c2;
   const m00 = c00 * a00 + c01 * a01, m01 = c00 * a01 + c01 * a11, m10 = c01 * a00 + c11 * a01, m11 = c01 * a01 + c11 * a11;
-  const N = 18 * cl(k[1], 1, 4);
+  const N = 15 * cl(k[1], 1.4, 4);
   const kb = cl(k[2], 0, 1);
   const sig = SIG0 + 0.8 * Math.pow(kb, 1.6);
   // scene colours: a tinted ivory light, an ink-blue ground
@@ -313,7 +313,7 @@ export function update(dt, input, params) {
   S.gr[2] = 0.11;
   // the wedges' share of the circle breathes: 0.5 plus 0.1 and 0.05 on two slow sines
   const thr = 0.5 - 0.1 * sin(0.103 * S.tp + ph[6]) - 0.05 * sin(0.047 * S.tp + ph[7]);
-  star(S, N, S.ang, cx, cy, m00, m01, m10, m11, T, cl(N / 36, 0.6, 2), thr);
+  star(S, N, S.ang, cx, cy, m00, m01, m10, m11, T, cl(N / 30, 0.8, 2), thr);
   blur(S, sig * SS);
   sensor(S, k[0]);
   S.ready = true;
