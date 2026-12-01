@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Bridge Storm
 // Family:  spanningtree
-// Idea:    About twenty Ethernet switches stand on the panel joined by cables that form many loops, and a broadcast frame loops round them and multiplies into a storm until the spanning tree protocol, which every switch runs by trading BPDUs, elects the lowest bridge ID as root, blocks the surplus ports and leaves a clean teal tree that the frames fan out along, until a cable is cut, a switch reboots, a priority changes or a cable returns and the tree is worked out again, sometimes through a short storm.
+// Idea:    About twenty Ethernet switches joined by cables that form many loops run the spanning tree protocol, trading BPDU pulses until the lowest bridge ID is root and the surplus ports are blocked, so broadcast frames fan along a clean teal tree and die at its leaves, and when a cable is cut, a switch reboots before its protocol runs, a priority changes or a cable returns, the tree is worked out again, sometimes through a storm in which frames loop, multiply and turn the switches red.
 // Author:  patternflow-lab
 // Date:    2026-12-01
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,10 +11,10 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Loops=0..4, Traffic=2..8, Mayhem=-1..1
 //
-// Knob 1: Hue. Turns the whole palette round the wheel; at 0 the live tree is teal, the frames are amber, the blocked ports violet, the BPDU pulses pale cyan and a storm runs red and white.
-// Knob 2: Loops. 0 to 4, opening at 2. How many cables the network keeps beyond a bare tree, from about 1.1 cables per switch to 2.2, and the cables come and go one at a time after a turn. Low leaves branches with a few blocked ports and small storms, high leaves a mesh of loops that floods hard whenever the tree is down.
-// Knob 3: Traffic. 2 to 8, opening at 2. How often a switch sends a broadcast, from one every 2 seconds to 2 a second. Each one fans along the live tree and ends at the leaves, and in a loop it splits at every switch and swells until the links are full.
-// Knob 4: Mayhem. -1 to 1, opening near the middle. How often a failure strikes, from one every 15 seconds to one every 4, and how short the forward-delay timers run: a short timer lets a port forward before the news that should block it has arrived, so a high setting storms more.
+// Knob 1: Hue. Turns the whole palette round the wheel; at 0 the live tree is teal, the frames amber, the blocked ports violet, the BPDU pulses pale cyan and a storm red and white.
+// Knob 2: Loops. 0 to 4, opening at 2. How many cables the network keeps beyond a bare tree, from about 1.1 per switch to 2.2, plugged in or pulled out one at a time after a turn. Low gives branches with a few blocked ports and small storms, high a mesh of loops that floods hard whenever a switch comes up without its protocol.
+// Knob 3: Traffic. 2 to 8, opening at 2. How often some switch sends a broadcast, from one a second at the open to 4 a second at the top. Each broadcast fans along the live tree and ends at the leaves, and in a loop it splits at every switch and swells until the cables are full.
+// Knob 4: Mayhem. -1 to 1, opening near the middle. How often something fails, from one event every 15 seconds to one every 4, and how short the timers run: hellos come faster and a port forwards sooner, so a high setting storms more and a low one lets a quiet tree sit for a while.
 
 const W = 64, H = 128, NPX = W * H;
 const { floor, min, max, abs, exp, sqrt, sin, cos, PI } = Math;
