@@ -61,7 +61,7 @@ function palette(st, hue) {
   set(COL, 0.1, 0.3, 1);
   set(RBA, 0.97, 0.9, 0.86);
   set(RBB, 0.025, 0.86, 0.6);
-  dim(RBC_, 0.985, 0.94, 0.3);
+  set(RBC_, 0.985, 0.94, 0.3);
   set(PLT, 0.125, 0.9, 1);
   set(ACT, 0.15, 0.22, 1);
   set(BOD, 0.115, 0.55, 0.66);
