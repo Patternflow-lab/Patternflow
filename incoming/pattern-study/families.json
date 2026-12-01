@@ -609,5 +609,10 @@
   "meanshift": { "label": "평균 이동", "color": "#d9ff5c" },
   "czochralski": { "label": "단결정 인상", "color": "#ff6a3d" },
   "islandbiogeography": { "label": "섬 생물지리", "color": "#42c6a5" },
-  "acousticblackhole": { "label": "음향 블랙홀", "color": "#8a6bff" }
+  "acousticblackhole": { "label": "음향 블랙홀", "color": "#8a6bff" },
+  "meiosis": { "label": "감수분열", "color": "#e6527f" },
+  "cooperpair": { "label": "쿠퍼 쌍", "color": "#6fa8ff" },
+  "celpolarity": { "label": "세포 극성", "color": "#f0a04b" },
+  "masonryarch": { "label": "석조 아치", "color": "#c9a27c" },
+  "neutrinoosc": { "label": "중성미자 진동", "color": "#b48cf2" }
 }
