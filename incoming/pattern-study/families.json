@@ -579,5 +579,10 @@
   "meshlod": { "label": "메시 단순화", "color": "#4fb3d9" },
   "hemostasis": { "label": "지혈", "color": "#d6314f" },
   "spanningtree": { "label": "스패닝 트리 프로토콜", "color": "#39d0e0" },
-  "waveshaper": { "label": "파형 접기", "color": "#c2e84a" }
+  "waveshaper": { "label": "파형 접기", "color": "#c2e84a" },
+  "bvh": { "label": "경계 상자 위계", "color": "#ddbb0b" },
+  "neutral": { "label": "중립 이론", "color": "#4ab32e" },
+  "clairaut": { "label": "클레로 측지선", "color": "#a6300b" },
+  "uarch": { "label": "비순차 실행", "color": "#1863a8" },
+  "wolfrayet": { "label": "볼프-레이에 먼지", "color": "#9211ba" }
 }
