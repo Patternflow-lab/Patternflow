@@ -604,5 +604,10 @@
   "nestedsampling": { "label": "중첩 표집", "color": "#b45cff" },
   "tomography": { "label": "지진 단층촬영", "color": "#2fd6c4" },
   "spinorbit": { "label": "스핀-궤도 공명", "color": "#ff7f9e" },
-  "mixturemodel": { "label": "혼합 모형", "color": "#8fd14f" }
+  "mixturemodel": { "label": "혼합 모형", "color": "#8fd14f" },
+  "meiosis": { "label": "감수분열", "color": "#e6527f" },
+  "cooperpair": { "label": "쿠퍼 쌍", "color": "#6fa8ff" },
+  "celpolarity": { "label": "세포 극성", "color": "#f0a04b" },
+  "masonryarch": { "label": "석조 아치", "color": "#c9a27c" },
+  "tidalphase": { "label": "조석 위상", "color": "#3aa6d9" }
 }
