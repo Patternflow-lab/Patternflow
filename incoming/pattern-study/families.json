@@ -584,5 +584,10 @@
   "ringattractor": { "label": "고리 끌개", "color": "#3d6bff" },
   "idealfree": { "label": "이상적 자유 분포", "color": "#7bd957" },
   "invagination": { "label": "상피 함입", "color": "#e86a9c" },
-  "supercontinuum": { "label": "초연속 스펙트럼", "color": "#a259ff" }
+  "supercontinuum": { "label": "초연속 스펙트럼", "color": "#a259ff" },
+  "minwaves": { "label": "민 단백질 진동", "color": "#3de07a" },
+  "twinning": { "label": "쌍정", "color": "#e0549f" },
+  "turbidite": { "label": "저탁암", "color": "#b59a5a" },
+  "bubblechamber": { "label": "거품 상자", "color": "#7ad7ff" },
+  "conformalmap": { "label": "등각 사상", "color": "#f2a03d" }
 }
