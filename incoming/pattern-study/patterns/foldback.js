@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Foldback
 // Family:  waveshaper
-// Idea:    A wandering sum of unrelated sines is pushed through a transfer curve that slowly turns from clipping into sine, triangle and Chebyshev folds, drawn as a construction in three stacked boxes, so a pale beam climbs from the newest input sample to the curve, runs sideways to the diagonal and climbs on to the output trace, and every fold the signal crosses throws a spark and kinks the output.
+// Idea:    A wandering sum of unrelated sines is pushed through a transfer curve that slowly turns from clipping into sine folds and then into the sharper triangle and Chebyshev kinds, drawn as a construction in three stacked boxes, so a pale beam climbs from the newest input sample to the curve, runs sideways to the diagonal and climbs on to the output trace, and every fold the signal crosses throws a spark and kinks the output.
 // Author:  patternflow-lab
 // Date:    2026-12-01
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,9 +11,9 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Drive=0..4, Folds=4..9, Bias=-0.4..0.4
 //
-// Knob 1: Hue. Turns the whole palette round the wheel while the ground only sways about indigo; at 0 the curve is acid lime, the input trace magenta, the output trace pale cyan and the beam a warm white. Each of the four hues also drifts a little on its own, so the lime leans yellow and then green over a minute or so.
-// Knob 2: Drive. 0 to 4, opening at 2. How hard the input is driven into the curve. At 0 the trace swings about a third of the way out from where the bias sits, so the beam works the middle stretch and the output is a gentle copy of the input; at 4 it is thrown against the walls and reflected back, so the beam sweeps the full width of the panel and crosses every fold. A slow swell rides on top of either, and the beam never stays in one place for long.
-// Knob 3: Folds. 4 to 9, opening at 4 (the minimum). How many times the curve folds, and which kind it leans towards. The left half and the right half of the curve each wander on their own between a saturating line, sine, triangle and Chebyshev folds, and the whole curve ripples and slides sideways, so it breathes about this count and is seldom the same twice. At 9 the folds crowd and the output trace turns into a dense zigzag.
+// Knob 1: Hue. Turns the whole palette round the wheel while the ground only sways about indigo; at 0 the curve is acid lime and the input trace magenta. The output trace is pale cyan and the beam a warm white. Each hue also drifts a little on its own, so the lime leans yellow and then green over a minute or so.
+// Knob 2: Drive. 0 to 4, opening at 2. How hard the input is driven into the curve. At 0 the trace swings only part of the way out from where the bias sits, so the beam works the middle stretch of the curve; at 4 it is thrown against the walls and reflected back, so the beam sweeps the full width of the panel and crosses every fold. A slow swell and a random drift ride on top of either, and the beam never stays in one place for long.
+// Knob 3: Folds. 4 to 9, opening at 4 (the minimum). How many times the curve folds, and which kind it leans towards. The left half and the right half of the curve each wander on their own from a saturating line to sine folds and on to the sharper triangle and Chebyshev kinds, and the whole curve ripples and slides sideways, so it breathes about this count and is seldom the same twice. At 9 the folds crowd and the output trace turns into a dense zigzag.
 // Knob 4: Bias. -0.4 to 0.4, opening near the middle (0.06). A constant offset added to the input, which slides the trace sideways and sends it through the lopsided half of the curve, so the output is squashed towards one wall and the folds on that side come in pairs. A slow random drift moves the offset on top of the knob.
 
 const W = 64, H = 128, NPX = W * H;
@@ -451,10 +451,10 @@ export function draw(display, params) {
       blob(st, sx, sy, 1.9 * e + 0.6, 255, 255, 235, e);
     }
     const k = 1 - a / SLIFE;
-    if (k < 0.3) continue;
+    if (k < 0.4) continue;
     for (let j = 0; j < 4; j++) {
       const v = st.sv[n * 4 + j], an = st.sang[n * 4 + j], rr = (v * (1 - exp(-a * 5))) / 5;
-      blob(st, sx + cos(an) * rr, sy + sin(an) * rr, 1.0 + 0.5 * k, pal[6], pal[7], pal[8], 0.95 * k);
+      blob(st, sx + cos(an) * rr, sy + sin(an) * rr, 1.0 + 0.5 * k, pal[6], pal[7], pal[8], 0.95 * min(1, k * 1.5));
     }
   }
 
