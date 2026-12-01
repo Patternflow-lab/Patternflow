@@ -386,7 +386,7 @@ function shadeBed(st, b, x, hl, rs, ps, kg, dmul, tcr, below) {
     const v = 0.5 + 0.5 * sin((TAU * (hl + b.px[x])) / (b.Pp * ps));
     const gi = b.hi * 192 + (cl((b.gp + 0.06 * (v - 0.5)) * 63, 0, 63) | 0) * 3;
     r = st.lutP[gi]; g = st.lutP[gi + 1]; bl = st.lutP[gi + 2];
-    // the first LEDs of it are dark, rich in carbon, and it clears upward
+    // the first LEDs of it are dark with carbon and it clears upward
     const kc = b.dk * (1 - sstep(1.4, 3.2, hl)), pal = st.pal;
     r += (pal[0] - r) * kc; g += (pal[1] - g) * kc; bl += (pal[2] - bl) * kc;
   } else {

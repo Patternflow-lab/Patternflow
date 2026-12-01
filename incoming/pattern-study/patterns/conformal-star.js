@@ -80,7 +80,7 @@ export function setup(params) {
     rt: new Float32Array(NRG * 3), jt: new Float32Array(NRAY * 4), ct: new Float32Array(NRG * NRAY * 2),
   };
   for (let i = 0; i < NOU; i++) st.ou[i] = gs(st);
-  // the first picture is a sharp, nearly straight star, and drifts from there
+  // the first picture is a sharp, nearly straight star that drifts from there
   st.ou[0] = 0.5 + 0.2 * st.ou[0];
   st.ou[1] = 0.2 * st.ou[1];
   st.sg = st.sg.map(() => (rnd(st) < 0.5 ? -1 : 1));
@@ -119,7 +119,7 @@ export function update(dt, input, params) {
   st.ks[0] = st.k[0];
   // the order changes only once the knob is past the middle of the next step, so a knob resting between two steps does not flip back and forth
   if (abs(st.k[2] - (st.mt - 5)) > 0.62) st.mt = cl(Math.round(5 + st.k[2]), 3, 7);
-  // a change of order dips the picture, swaps the star, and lets it back
+  // a change of order dips the picture and swaps the star, then lets it back
   if (st.mt !== st.m) {
     st.gain -= d / 0.12;
     if (st.gain <= 0) { st.gain = 0; st.m = st.mt; }
