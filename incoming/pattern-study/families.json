@@ -564,5 +564,10 @@
   "supercooled": { "label": "과냉각 액체", "color": "#5b7fe0" },
   "angiogenesis": { "label": "혈관 새싹", "color": "#d9544f" },
   "chebyshevnet": { "label": "체비쇼프 그물", "color": "#8fb35a" },
-  "lightharvest": { "label": "광합성 안테나", "color": "#4fc98a" }
+  "lightharvest": { "label": "광합성 안테나", "color": "#4fc98a" },
+  "electrostatic": { "label": "정전기 유도", "color": "#ff7a3d" },
+  "olfactorysearch": { "label": "후각 탐색", "color": "#2fd6b4" },
+  "activecontour": { "label": "능동 윤곽", "color": "#e0508f" },
+  "ultracentrifuge": { "label": "초원심분리", "color": "#7a82ff" },
+  "blochsphere": { "label": "블로흐 구면", "color": "#d4f23a" }
 }
