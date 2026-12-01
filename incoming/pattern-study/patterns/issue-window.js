@@ -1,22 +1,22 @@
 // ===== Patternflow pattern =====
 // Title:   Issue Window
 // Family:  uarch
-// Idea:    An out-of-order processor core runs a random instruction stream cycle by cycle and the panel is its pipeline timing diagram as a living scroll: every row is one slot of the reorder buffer and time runs left to right ending at the right edge, so each instruction is a bar that waits slate-blue for its operands, executes in the colour of its type (cyan add, violet multiply, gold load that turns amber while it misses the cache, magenta branch), sits teal when it has finished but an older instruction has not, and ends in a white commit tick, while a mispredicted branch sweeps a red wave down the rows younger than it and leaves a dark bite that the front end refills.
+// Idea:    A random instruction stream runs through a toy out-of-order processor core one clock cycle at a time, and the panel is the pipeline timing diagram of that core as a living scroll: each row is one slot of the reorder buffer, time runs left to right and ends at the right edge, and each instruction is a bar that waits slate-blue for its operands, executes in the colour of its type, sits teal when it has finished but an older instruction has not, and ends in a white commit tick, so the ticks climb the rows as a staircase, a cache miss holds a long amber bar at the head while everything behind it piles up, and a mispredicted branch sweeps a red wave over the rows younger than it and leaves a dark bite that the front end refills.
 // Author:  patternflow-lab
 // Date:    2026-12-01
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: Tomasulo's algorithm for out-of-order issue with operands handed over on completion (Robert Tomasulo, 1967), the CDC 6600 scoreboard that first let instructions wait for operands and finish out of order (James Thornton, 1964), the reorder buffer that restores in-order commit and makes a flush precise (James Smith and Andrew Pleszkun, 1985), all from memory, pattern round 303
+// Lineage: Tomasulo's algorithm for out-of-order issue (Robert Tomasulo, 1967), the CDC 6600 scoreboard that first let instructions wait for operands and finish out of order (James Thornton, 1964), the reorder buffer that restores in-order commit and makes a flush precise (James Smith and Andrew Pleszkun, 1985), all from memory, pattern round 303
 // Round:   303
 // ===============================
 // @matrix 64x128
 // @knobs Hue=0..1, Width=0..4, Misses=-1..1, Mispredict=0..0.5
 //
-// Knob 1: Hue. Turns the whole type palette round the colour wheel, 1 is one full turn. The palette is pre-set 0.06 of a turn on from the cyan, violet, gold and magenta of the notes, so the opening value 0 does not open on plain red. The white commit tick and the red flush wave do not turn.
-// Knob 2: Width. The size of the machine, dispatch width and reorder buffer together: 1 instruction a cycle and 10 entries at 0, 2 a cycle and 21 entries at the opening value 2, 3 a cycle and 32 entries at 3.5, 4 a cycle at 4. The entries are the rows of the picture, so the rows change from 10 fat slabs to 32 thin ones, and the narrow machine fills its buffer behind every slow instruction while the wide one runs far ahead of it. The functional units grow with it, one add unit at 0 and three at the top.
-// Knob 3: Misses. How often a load misses the cache and how long the miss takes: no miss at -1, 19 loads in 100 missing for 11 to 20 cycles at the opening value 0, half of the loads missing for 14 to 26 cycles at 1. A long amber bar holds the oldest slot, nothing younger can commit past it, and the teal of finished work piles up behind it until the load returns and the commits run off in a staircase.
-// Knob 4: Mispredict. The chance that a branch was guessed wrong: none at 0, 7 in 100 at the opening value 0.06 (a flush every few seconds), 60 in 100 at 0.5, where the machine flushes after almost every branch. Only the branches generated after the change carry it, so the picture follows within a second or two.
+// Knob 1: Hue. Turns the colours of the instruction types round the wheel, 1 is one full turn. The opening value 0 gives cyan adds, violet multiplies, gold loads that turn amber on a miss, green divides and magenta branches, so it does not open on plain red. The slate and teal of the waiting stages swing only 25 degrees round blue and teal as the knob goes round, and the white commit tick and the red flush do not turn.
+// Knob 2: Width. The size of the machine, the dispatch and commit width and the reorder buffer together: 1 instruction a cycle and 12 entries below 0.9, 2 a cycle and 19 entries at the opening value 2, 3 a cycle and 23 entries at 3, 4 a cycle and 28 entries at 4. The entries are the rows, so they go from 12 fat slabs 10.7 LEDs tall to 28 thin bars 4.6 tall, and the time axis zooms with them. The narrow machine fills its buffer behind every slow instruction. The wide one runs far ahead of it, with up to 3 add units, 2 multipliers and 2 load ports.
+// Knob 3: Misses. How often a load misses the cache and how long the miss takes: none at -1, 8 loads in 100 missing for 10 to 17 cycles at the opening value 0, 36 in 100 missing for 12 to 21 cycles at 1 (the program phase moves each of these up or down by up to 80 per cent). A load that hits takes 3. The amber bar of a miss holds the oldest slot, nothing younger can commit past it, and the teal of finished work piles up behind it until the load returns and the commits run off in a staircase.
+// Knob 4: Mispredict. The chance that a branch was guessed wrong: none at 0, 12 in 100 at the opening value 0.06 (a flush every few seconds), 35 in 100 at 0.5 (a flush every second or two, and the buffer is rarely full). Only the branches generated after a change carry it, so the picture follows within a second or two.
 //
-// Exact: the model is a real cycle-stepped toy core. Instructions are dispatched in order, up to the width a cycle, into a reorder buffer with a free slot; each reads two earlier results (mostly very recent ones, so dependency chains of different depth form) and issues oldest first on the first cycle all its operands have arrived, when a unit of its type is free; a result can be used the cycle after its last execute cycle; commit is in order, up to the width a cycle, from the oldest entry, and only for a finished one; a mispredicted branch flushes every younger entry the cycle after it executes and the front end stays dark for 4 cycles. Adds take 1 cycle (1 in 8 takes 2), multiplies 3, loads 3 on a hit, branches 1. Dressing: the row sits where the slot sits (the buffer is a ring, so a row is reused in turn), the speed of the scroll, the zoom of the time axis with the row height, the slowly wandering program phase that moves the share of loads and the tightness of the dependencies, the red wave and fade of a flush, the shading of the bars and the palette.
+// Exact: the model is a cycle-stepped toy core. Instructions are dispatched in order, up to the width a cycle, into a free reorder buffer slot. Each reads two earlier results, mostly very recent ones, so that dependency chains of different depth form, and issues oldest first on the cycle after its operands arrive, when a unit of its type is free. A result can be used the cycle after its last execute cycle. Commit is in order, up to the width a cycle, from the oldest entry and only for a finished one. A mispredicted branch flushes every younger entry on the cycle after it executes, and the front end stays dark for 4 cycles. Adds take 1 cycle (1 in 8 takes 2), multiplies 3, divides 8 to 13, hits 3, branches 1. A branch tests a recent load half the time, so a miss can hold a branch and a flush can be a big one. The front end also loses 4 to 12 cycles now and then to an instruction cache miss, and the decoder delivers short on 1 try in 7. The wait is drawn in three shades by how many operands are still outstanding (two, one, none and only a unit missing). Dressing: a row sits where its slot sits (the buffer is a ring, so a row is reused in turn), the faint tape that marks a free entry, the speed of the scroll (18 LEDs a second), the zoom of the time axis with the row height, the slowly wandering program phase that moves the share of loads and the tightness of the dependencies, the red wave, white flash and fade of a flush, the shading of the bars and the palette.
 
 const W = 64, H = 128;
 const { floor, ceil, round, min, max, abs, exp, pow, sin, cos, random, PI } = Math;
@@ -29,15 +29,14 @@ const TAU = 2 * PI;
 
 const ALU = 0, MUL = 1, LOAD = 2, BR = 3, DIV = 4;
 const SPEED = 18; // LEDs a second the diagram slides left
-const RESTART = 4; // dark cycles of the front end after a flush
+const RESTART = 2; // dark cycles of the front end after a flush
 const WAVE = 0.25; // cycles a flush takes to reach the next row
 const MAXR = 36;
-const LEVELS = [10, 14, 19, 25, 32]; // the ring sizes the picture can take, in rows
 
 // Colours as 0..1 RGB before the hue turn. Index: 0 wait for two operands, 1 add, 2 multiply, 3 load hit, 4 load miss, 5 branch, 6 finished and waiting, 7 commit tick, 8 flush, 9 a free entry, 10 wait for one operand, 11 all operands in and waiting for a unit, 12 divide.
 const BASE = [
-  [0.1, 0.15, 0.34], [0.1, 0.85, 0.95], [0.6, 0.3, 1.0], [1.0, 0.78, 0.15], [1.0, 0.42, 0.06], [1.0, 0.2, 0.74],
-  [0.05, 0.27, 0.36], [0.96, 1.0, 0.95], [1.0, 0.08, 0.1], [0.07, 0.11, 0.22], [0.14, 0.22, 0.47], [0.2, 0.33, 0.66], [0.4, 0.95, 0.3],
+  [0.1, 0.16, 0.35], [0.1, 0.85, 0.95], [0.6, 0.3, 1.0], [1.0, 0.78, 0.15], [1.0, 0.42, 0.06], [1.0, 0.2, 0.74],
+  [0.05, 0.23, 0.31], [0.93, 0.98, 0.95], [0.5, 0.05, 0.08], [0.09, 0.14, 0.29], [0.12, 0.19, 0.41], [0.15, 0.25, 0.5], [0.36, 0.88, 0.3],
 ];
 // 0 turns with the hue knob, 1 swings only a little round blue and teal, 2 never turns
 const TURNS = [1, 0, 0, 0, 0, 0, 1, 2, 2, 1, 1, 1, 0];
@@ -55,7 +54,7 @@ export function setup(params) {
   params.s = {
     k: [0, 2, 0, 0.06], warm: false, t: 0,
     tc: 0, cyc: 0, seq: 0, rob: [], hist: [], prod: [], used: new Uint8Array(MAXR), tail: 0, feStall: 0,
-    pm: 0, pt: 0, Rshow: 21, cfg: null, M: 14, Md: 14, pk: 0,
+    pm: 0, pt: 0, Rshow: 21, cfg: null, M: 20, Md: 20,
     ar: new Float32Array(W * H), ag: new Float32Array(W * H), ab: new Float32Array(W * H), ac: new Float32Array(W * H),
     pal: BASE.map((c) => c.slice()), hue: -1,
   };
@@ -66,10 +65,10 @@ function decode(kn) {
   const v = cl(kn[1], 0, 4), u = (cl(kn[2], -1, 1) + 1) / 2;
   const w = v < 0.9 ? 1 : v < 2.6 ? 2 : v < 3.5 ? 3 : 4;
   return {
-    w, rt: 12 + 3 * v + 0.5 * v * v,
+    w, rt: 12 + 2.5 * v + 0.375 * v * v,
     alu: [1, 2, 3, 3][w - 1], mul: w === 4 ? 2 : 1, ld: w >= 3 ? 2 : 1, br: 1,
-    pmiss: 0.36 * pow(u, 2.2), l0: 8 + 4 * u, l1: 13 + 8 * u,
-    pmis: 0.5 * Math.sqrt(cl(kn[3], 0, 0.5)),
+    pmiss: 0.3 * pow(u, 2.2), l0: 8 + 3 * u, l1: 13 + 6 * u,
+    pmis: 0.62 * Math.sqrt(cl(kn[3], 0, 0.5)), pbr: 0.17 + 0.04 * cl(kn[3], 0, 0.5),
   };
 }
 
@@ -89,15 +88,18 @@ function pickSrc(S, tight) {
 
 function makeInstr(S, n, slot) {
   const c = S.cfg, mem = S.pm, tight = 0.5 + 0.5 * S.pt;
-  const r = random(), pl = 0.22 + 0.1 * mem, pb = 0.14, pmu = 0.11 - 0.03 * mem;
-  const type = r < pl ? LOAD : r < pl + pb ? BR : r < pl + pb + pmu ? MUL : r < pl + pb + pmu + 0.04 ? DIV : ALU;
+  const r = random(), pl = 0.22 + 0.1 * mem, pb = c.pbr, pmu = 0.11 - 0.03 * mem;
+  const type = r < pl ? LOAD : r < pl + pb ? BR : r < pl + pb + pmu ? MUL : r < pl + pb + pmu + 0.025 ? DIV : ALU;
   let lat = 1, miss = false, mis = false;
   if (type === MUL) lat = 3;
-  else if (type === DIV) lat = 8 + floor(random() * 6);
+  else if (type === DIV) lat = 7 + floor(random() * 5);
   else if (type === LOAD) {
     if (random() < min(0.6, c.pmiss * (1 + 0.8 * mem))) {
       miss = true;
       lat = floor(c.l0 + random() * (c.l1 - c.l0 + 1));
+    } else if (random() < 0.07) {
+      miss = true; // missed the first cache and hit the second
+      lat = 7 + floor(random() * 3);
     } else lat = 3;
   } else if (type === ALU) lat = random() < 0.125 ? 2 : 1;
   else mis = random() < c.pmis;
@@ -134,11 +136,7 @@ function flush(S, i, n) {
 
 function step(S, n) {
   const c = S.cfg, rob = S.rob, cap = max(4, min(MAXR, Math.round(S.Rshow)));
-  // the picture draws the part of the reorder buffer the machine has needed lately: the peak occupancy decays over about 7 s and picks one of a few ring sizes, never more than the buffer has
-  S.pk = S.pk * 0.97 + rob.length * 0.03;
-  let want = LEVELS.find((l) => l >= ceil(S.pk * 1.5) + 2) || 32;
-  want = min(want, cap);
-  S.M = want;
+  S.M = cap;
   // phase of the program: share of loads and tightness of dependencies wander on a scale of 20 s
   S.pm = cl(S.pm * 0.994 + (random() + random() + random() - 1.5) * 0.12, -1, 1);
   S.pt = cl(S.pt * 0.994 + (random() + random() + random() - 1.5) * 0.12, -1, 1);
@@ -169,19 +167,16 @@ function step(S, n) {
   // now and then the front end loses a few cycles on its own (an instruction cache miss), a dark bite with no flush behind it
   if (n >= S.feStall && random() < 0.012) S.feStall = n + 4 + floor(random() * 9);
   if (n >= S.feStall) {
-    for (let j = 0; j < c.w && rob.length < cap; j++) {
+    const wd = random() < 0.5 ? c.w : 1 + floor(random() * c.w); // the decoder hands over a different number each cycle
+    for (let j = 0; j < wd && rob.length < cap; j++) {
       if (random() < 0.14) break; // the decoder delivers short now and then
       let slot = -1;
-      for (;;) {
-        for (let i = 0; i < S.M; i++) {
-          const sl = (S.tail + i) % S.M;
-          if (!S.used[sl]) {
-            slot = sl;
-            break;
-          }
+      for (let i = 0; i < S.M; i++) {
+        const sl = (S.tail + i) % S.M;
+        if (!S.used[sl]) {
+          slot = sl;
+          break;
         }
-        if (slot >= 0 || S.M >= cap) break;
-        S.M = min(cap, LEVELS.find((l) => l > S.M) || cap); // the ring is full of live entries, so it opens to the next size
       }
       if (slot < 0) break;
       const q = makeInstr(S, n, slot);
@@ -224,7 +219,7 @@ export function update(dt, input, params) {
   if (!S.warm) {
     S.warm = true;
     S.Rshow = S.cfg.rt;
-    S.M = S.Md = min(14, round(S.cfg.rt));
+    S.M = S.Md = max(4, round(S.cfg.rt));
     // run 400 cycles at the opening knobs so the diagram is full when it opens
     for (let i = 0; i < 400; i++) {
       S.tc += 1;
@@ -270,7 +265,7 @@ export function draw(display, params) {
       e = min(tc, q.kt);
       fl = sm(0, 0.3, a);
       hot = a > 0 ? exp(-a * 2.2) : 0;
-      fade = 1 - sm(1.6, 3.2, a);
+      fade = 1 - sm(1.0, 2.4, a);
       if (fade <= 0) continue;
     }
     segs.length = 0;
