@@ -574,5 +574,10 @@
   "meshlod": { "label": "메시 단순화", "color": "#4fb3d9" },
   "hemostasis": { "label": "지혈", "color": "#d6314f" },
   "spanningtree": { "label": "스패닝 트리 프로토콜", "color": "#39d0e0" },
-  "waveshaper": { "label": "파형 접기", "color": "#c2e84a" }
+  "waveshaper": { "label": "파형 접기", "color": "#c2e84a" },
+  "pillowlava": { "label": "베개 용암", "color": "#d9480f" },
+  "ringattractor": { "label": "고리 끌개", "color": "#3d6bff" },
+  "cmaes": { "label": "진화 전략", "color": "#00b8a0" },
+  "mincut": { "label": "최소 절단", "color": "#c9b83a" },
+  "supercontinuum": { "label": "초연속 스펙트럼", "color": "#a259ff" }
 }
