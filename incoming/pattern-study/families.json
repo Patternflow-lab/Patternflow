@@ -604,5 +604,10 @@
   "nestedsampling": { "label": "중첩 표집", "color": "#b45cff" },
   "tomography": { "label": "지진 단층촬영", "color": "#2fd6c4" },
   "spinorbit": { "label": "스핀-궤도 공명", "color": "#ff7f9e" },
-  "mixturemodel": { "label": "혼합 모형", "color": "#8fd14f" }
+  "mixturemodel": { "label": "혼합 모형", "color": "#8fd14f" },
+  "pollentube": { "label": "꽃가루관", "color": "#e86fb0" },
+  "meanshift": { "label": "평균 이동", "color": "#d9ff5c" },
+  "czochralski": { "label": "단결정 인상", "color": "#ff6a3d" },
+  "islandbiogeography": { "label": "섬 생물지리", "color": "#42c6a5" },
+  "acousticblackhole": { "label": "음향 블랙홀", "color": "#8a6bff" }
 }
