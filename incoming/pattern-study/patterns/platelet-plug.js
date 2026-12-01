@@ -27,7 +27,7 @@ const sstep = (a, b, x) => {
 const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) * 2;
 
 const SUB = 1 / 30;       // one physics step
-const PRE = 45;           // seconds run before the first frame
+const PRE = 36;           // seconds run before the first frame
 const NR = 190, NF = 120, NB = 480, NS = 64, NW = 6;
 const GX = 32, GY = 64;   // the thrombin grid, 2 LEDs a cell
 const CX0 = 32;           // the vessel's axis
@@ -35,7 +35,7 @@ const HMAX = 11;          // a plug stops growing about this far into the lumen
 const AXR = 2.2, AYR = 3.7;   // the room a red cell keeps across and along the flow
 const TH = 0.9;           // thrombin level that starts a fibrin thread
 const RC = 6, RCX = 11, RCY = 25;   // red cell hash: 6 LED cells
-const BC = 5, BCX = 13, BCY = 27;   // bound platelet hash: 5 LED cells
+const BC = 6, BCX = 11, BCY = 23;   // bound platelet hash: 5 LED cells
 
 // ---- colour ---------------------------------------------------------------
 function hsv(h, s, v, out, o) {
@@ -59,9 +59,9 @@ function palette(st, hue) {
   set(RBB, 0.025, 0.86, 0.6);
   set(RBC_, 0.985, 0.94, 0.3);
   set(PLT, 0.125, 0.9, 1);
-  set(ACT, 0.145, 0.17, 1);
+  set(ACT, 0.15, 0.22, 1);
   set(BOD, 0.115, 0.55, 0.66);
-  set(FIB, 0.1, 0.2, 1);
+  set(FIB, 0.09, 0.28, 1);
 }
 
 // ---- state ----------------------------------------------------------------
@@ -81,7 +81,7 @@ export function setup(params) {
   params.st = {
     t: -PRE, init: false, acc: 0, k: [0, 2, 0, 0.06], hue: -9, pal: F32(48),
     UF: 19, stick: 1, nPlt: 36, wf: 1, wsz: 1,
-    bt: 0.3, bp: 0, pe: 0, fp: 1, wt: 0, sched: [-44, -29, -13], ntrap: 0,
+    bt: 0.3, bp: 0, pe: 0, fp: 1, wt: 0, sched: [-35, -23, -10], ntrap: 0,
     hl, hr, tw, tex, wounds,
     xl: F32(H), xr: F32(H), xl0: F32(H), xr0: F32(H), nL: F32(H), nR: F32(H), cwL: F32(H), cwR: F32(H), fl: F32(H),
     eL: F32(H), eR: F32(H), pL: F32(H), pR: F32(H), qL: F32(H), qR: F32(H), tmp: F32(H),
@@ -136,28 +136,36 @@ function spawnWound(st, tpMin) {
       break;
     }
   if (!w) return false;
-  for (let tries = 0; tries < 14; tries++) {
-    const sd = Math.random() < 0.5 ? 0 : 1, y = 18 + Math.random() * 92;
-    let ok = true;
-    for (const q of st.wounds) if (q.live && abs(q.y - y) < (q.sd === sd ? 40 : 26)) ok = false;
-    if (!ok) continue;
-    w.live = true;
-    w.sd = sd;
-    w.y = y;
-    w.len = (6 + 3 * Math.random()) * st.wsz;
-    w.t = 0;
-    w.tp = max(tpMin, 34 + 30 * Math.random());
-    w.lys = false;
-    w.tl = 0;
-    w.E = 1;
-    w.ramp = 0;
-    w.flash = 1;
-    w.nb = 0;
-    w.ns = 0;
-    w.sa = 1.5;
-    return true;
+  let nl = 0, nr = 0;
+  for (const q of st.wounds) if (q.live && !q.lys) (q.sd ? nr++ : nl++);
+  // the best of a few random places: the one farthest from the tears already there
+  let best = -1, by = 0, bsd = 0;
+  for (let tries = 0; tries < 10; tries++) {
+    const sd = nl === nr || Math.random() < 0.2 ? (Math.random() < 0.5 ? 0 : 1) : nl < nr ? 0 : 1, y = 18 + Math.random() * 92;
+    let sc = 99;
+    for (const q of st.wounds) if (q.live) sc = min(sc, abs(q.y - y) * (q.sd === sd ? 0.75 : 1));
+    if (sc > best) {
+      best = sc;
+      by = y;
+      bsd = sd;
+    }
   }
-  return false;
+  if (best < 22) return false;
+  w.live = true;
+  w.sd = bsd;
+  w.y = by;
+  w.len = (6 + 3 * Math.random()) * st.wsz;
+  w.t = 0;
+  w.tp = max(tpMin, 44 + 30 * Math.random());
+  w.lys = false;
+  w.tl = 0;
+  w.E = 1;
+  w.ramp = 0;
+  w.flash = 1;
+  w.nb = 0;
+  w.ns = 0;
+  w.sa = 1.5;
+  return true;
 }
 
 function woundStep(st, d) {
@@ -179,8 +187,8 @@ function woundStep(st, d) {
     spawnWound(st, 52);
   }
   st.wt -= d;
-  if (!st.sched.length && st.wt > (pre === 0 ? 4 : pre === 1 ? 12 : 99)) st.wt = pre === 0 ? 4 : 12;
-  if (st.wt <= 0 && pre < 3 && !st.sched.length) st.wt = spawnWound(st, 0) ? (25 + 35 * Math.random()) / st.wf : 1.5;
+  if (!st.sched.length && st.wt > (pre === 0 ? 3 : pre === 1 ? 10 : 99)) st.wt = pre === 0 ? 3 : 10;
+  if (st.wt <= 0 && pre < 3 && !st.sched.length) st.wt = spawnWound(st, 0) ? (16 + 26 * Math.random()) / st.wf : 1.5;
 }
 
 // ---- the lumen: edges, plug extents, the flow's shape -----------------------
@@ -630,7 +638,6 @@ function bind(st, side, x, y, par, wi) {
   st.bpar[j] = par >= 0 ? st.bsid[par] : -1;
   st.bpi[j] = par >= 0 ? par : 0;
   st.bw[j] = wi;
-  st.cbind = (st.cbind || 0) + 1;
 }
 
 function stepPlt(st, d) {
@@ -641,7 +648,7 @@ function stepPlt(st, d) {
   for (let i = 0; i < NF; i++) if (fs[i]) n++;
   if (n < st.nPlt && Math.random() < 3 * d) {
     const sd = Math.random() < 0.5 ? -1 : 1, h = rowv(phw, 0);
-    addFree(st, rowv(pcx, 0) + sd * h * (0.5 + 0.45 * Math.random()), -2, 0, 0, 0);
+    addFree(st, rowv(pcx, 0) + sd * h * (Math.random() < 0.15 ? 0.45 + 0.4 * Math.random() : 0.8 + 0.15 * Math.random()), -2, 0, 0, 0);
   }
   for (let i = 0; i < NF; i++) {
     if (!fs[i]) continue;
@@ -656,8 +663,8 @@ function stepPlt(st, d) {
       for (let gx = max(0, cx - 1); gx <= min(BCX - 1, cx + 1); gx++)
         for (let j = st.bhead[gx + BCX * gy]; j >= 0; j = st.bnext[j]) {
           const dx = st.bx[j] - x, dy = st.by[j] - y, dd = sqrt(dx * dx + dy * dy);
-          if (st.ba[j] > 0.3 && dd < 9 && dd > 0.1) {
-            const k = 7 * st.ba[j] * (1 - dd / 9) * cl(1 - (st.bd[j] + st.brd[j]) / (HMAX + 1.5), 0, 1) / dd;
+          if (st.ba[j] > 0.3 && dd < 12 && dd > 0.1) {
+            const k = 10 * st.ba[j] * (1 - dd / 12) * cl(1 - (st.bd[j] + st.brd[j]) / (HMAX + 1.5), 0, 1) / dd;
             pullx += dx * k;
             pully += dy * k;
           }
@@ -690,8 +697,8 @@ function stepPlt(st, d) {
       if (!w.lys) {
         const fsp = exp(-max(0, abs(y - w.y) - w.len) / 3);
         const dep = side ? rowv(st.xr, y) - x : x - rowv(st.xl, y);
-        if (bj >= 0) rate = 3 * (0.2 + 0.8 * st.ba[bj]) * pow(max(0, 1 - dep / HMAX), 0.7) * fsp;
-        else rate = 1.0 * w.E;
+        if (bj >= 0) rate = 5 * (0.2 + 0.8 * st.ba[bj]) * pow(max(0, 1 - dep / HMAX), 0.7) * fsp;
+        else rate = 2.0 * w.E;
         rate *= st.stick;
       }
       u *= 0.35;
@@ -711,7 +718,7 @@ function stepPlt(st, d) {
       continue;
     }
     // lateral: drift to the wall, wander, red cells in the way, the burst of a freshly shed chunk
-    let dxl = sg * (abs(s) < 0.85 ? 1.3 : 0.2) * d + 1.1 * sqrt(d) * gauss() + pullx * d + fvx[i] * d;
+    let dxl = sg * (abs(s) < 0.85 ? 2 : 0.2) * d + 1.1 * sqrt(d) * gauss() + pullx * d + fvx[i] * d;
     const q = cl(floor((y + 8) / RC), 0, RCY - 1), p = cl(floor(x / RC), 0, RCX - 1);
     let dyl = pully * d;
     for (let gy = max(0, q - 1); gy <= min(RCY - 1, q + 1); gy++)
@@ -739,7 +746,6 @@ function stepPlt(st, d) {
 // ---- the plugs: activation, shear, lysis ---------------------------------
 function release(st, j) {
   const inward = st.bsd[j] ? -1 : 1;
-  st.crel = (st.crel || 0) + 1;
   addFree(st, st.bx[j], st.by[j], 1, inward * 6, 9.5);
   st.bs[j] = 0;
 }
@@ -840,8 +846,8 @@ export function update(dt, input, params) {
   const st = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
   st.k = [cl(kv[0], 0, 1), cl(kv[1], 0.5, 3), cl(kv[2], -1, 1), cl(kv[3], -1, 1)];
   st.UF = 9.5 * st.k[1];
-  st.stick = exp(0.7 * st.k[2]);
-  st.nPlt = floor(36 + 16 * st.k[2]);
+  st.stick = exp(0.5 * st.k[2]);
+  st.nPlt = floor(40 + 14 * st.k[2]);
   st.wf = exp(0.6 * st.k[3]);
   st.wsz = exp(0.28 * st.k[3]);
   if (!st.init) {
@@ -953,8 +959,8 @@ export function draw(display, params) {
   for (let s = 0; s < NS; s++) {
     if (!st.ss[s]) continue;
     const o = s * 6, al = min(1, st.sal[s]) * 0.92;
-    line(P, st.g[o], st.g[o + 1], st.g[o + 2], st.g[o + 3], 1.25, al, FIB);
-    if (st.sg[s] > 0.5) line(P, st.g[o + 2], st.g[o + 3], st.g[o + 4], st.g[o + 5], 1.2, al, FIB);
+    line(P, st.g[o], st.g[o + 1], st.g[o + 2], st.g[o + 3], 1.5, al, FIB);
+    if (st.sg[s] > 0.5) line(P, st.g[o + 2], st.g[o + 3], st.g[o + 4], st.g[o + 5], 1.45, al, FIB);
     const q = st.slk[s];
     if (q >= 0 && st.sg[s] > 0.95 && st.sg[q] > 0.95) line(P, st.g[o + 4], st.g[o + 5], st.g[q * 6 + 4], st.g[q * 6 + 5], 1.0, 0.6 * min(al, st.sal[q]), FIB);
   }
