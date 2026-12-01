@@ -12,9 +12,9 @@
 // @knobs Hue=0..1, Breath=0..3, Lines=-1..1, Tilt=-1..1
 //
 // Knob 1: Hue. Turns every colour round the wheel together. At 0 the lines run from copper at the smallest constant through gold and mint to teal and deep blue at the largest, over a slate-blue body; 0.5 swaps the warm end for blue-green and the blue end for orange.
-// Knob 2: Breath. How far and how fast the vase changes shape. The bulges move, widen and swell by 0.18 of their full swing at 0 and 0.78 at the opening value 2, 1.08 at 3, and the clocks run at 0.4 times the base rate at 0, 1.3 at 2 and 1.75 at 3. At 2 the neck swings between about 9 and 17 LEDs of radius over 47 s, so lines with a constant in that range change from passing to turning and back.
-// Knob 3: Lines. How many geodesics: 12 at -1, 32 at the opening value 0, 52 at 1. The constants are laid out so any count spans the whole range from 5.5 to 21.5 LEDs, and a line added or taken away leaves the others where they are.
-// Knob 4: Tilt. The angle at which you look down on the axis: 3 degrees at -1, almost side-on and the beads of one turning latitude lie flat in a row, about 27 degrees at the opening value 0.06, 58 degrees at 1, where each turning latitude is a wide ellipse and the front and the back of the surface separate.
+// Knob 2: Breath. How far and how fast the vase changes shape. The bulges move, widen and swell by 0.18 of their full swing at 0, 0.78 at the opening value 2 and 1.08 at 3, and the clocks run at 0.4 times the base rate at 0, 1.3 at 2 and 1.75 at 3. At 2 the neck's radius wanders between about 8 and 17 LEDs (its depth clock turns in 36 s, its place and width on clocks of 44 and 61 s), so every line with a constant in that range changes from passing to turning and back. At 0 the neck radius moves about 2 LEDs.
+// Knob 3: Lines. How many geodesics: 8 at -1, 18 at the opening value 0, 52 at 1. The constants are laid out so any count spans the whole range from 5.5 to 21.5 LEDs, and a line added or taken away leaves the others where they are.
+// Knob 4: Tilt. The angle at which you look down on the axis: 3 degrees at -1, almost side-on, where a turning latitude is a flat row of beads, 28 degrees at the opening value 0.06, and 58 degrees at 1, where each turning latitude is a wide ellipse, the top of the vase turns to face you and the far side of the surface shows through the near side.
 //
 // Exact: the surface of revolution r(z) is real and every curve is a true geodesic of it, integrated along arclength from ds^2 = (1 + r'^2) dz^2 + r^2 dtheta^2 with dtheta/ds = c / r^2 and z'' = F'(z) / 2 where z'^2 = F = (1 - c^2 / r^2) / (1 + r'^2), so the line turns smoothly where r = c, and the beads sit at those turns. Dressing: the profile itself (three raised-Gaussian parts on unrelated clocks and the rounded caps), the slow drift of each constant by a LED or so, the spin of each line round the axis at a rate proportional to its constant, the light and the dark body, the glass look of the far side, the glow, and the vertical stretch that keeps the vase filling the panel as it tips.
 
@@ -63,7 +63,7 @@ function buildLUT(S, hue) {
     paletteAt(k / (LUT_N - 1), p);
     for (let c = 0; c < 3; c++) lut[k * 3 + c] = max(0, m[c * 3] * p[0] + m[c * 3 + 1] * p[1] + m[c * 3 + 2] * p[2]);
   }
-  const b = [0.55, 0.6, 0.9];
+  const b = [0.6, 0.63, 0.82];
   for (let c = 0; c < 3; c++) S.body[c] = max(0, m[c * 3] * b[0] + m[c * 3 + 1] * b[1] + m[c * 3 + 2] * b[2]);
 }
 
@@ -90,7 +90,7 @@ export function setup(params) {
     P: new Float32Array(12), lc: new Float32Array(NL),
     VZ: new Float32Array(NL * MV), VT: new Float32Array(NL * MV), VR: new Float32Array(NL * MV),
     nb: new Int32Array(NL), nf: new Int32Array(NL), cs: new Float32Array(NL),
-    BZ: new Float32Array(NL * 8), BT: new Float32Array(NL * 8), nbd: new Int32Array(NL),
+    BZ: new Float32Array(NL * 8), BT: new Float32Array(NL * 8), BD: new Float32Array(NL * 8), nbd: new Int32Array(NL),
     lut: new Float32Array(LUT_N * 3), hm: new Float32Array(9), body: new Float32Array(3), hk: -1,
     zb: new Float32Array(W * H), bv: new Float32Array(W * H), bt: new Float32Array(W * H),
     aR: new Float32Array(W * H), aG: new Float32Array(W * H), aB: new Float32Array(W * H),
@@ -151,7 +151,7 @@ function walk(S, li, c, z0, th0, dir, n, base, step) {
   look(S, z0);
   const F0 = (1 - c2 / (lr * lr)) / (1 + lrp * lrp);
   let z = z0, u = dir * sqrt(max(0, F0)), th = th0, k = base;
-  const BZ = S.BZ, BT = S.BT;
+  const BZ = S.BZ, BT = S.BT, BD = S.BD;
   for (let s = 0; s < n; s++) {
     const h = DS;
     const a1 = acc(S, z, c2), t1 = dir * c / (lr * lr);
@@ -168,6 +168,7 @@ function walk(S, li, c, z0, th0, dir, n, base, step) {
       const f = abs(u) / (abs(u) + abs(un)), j = li * 8 + S.nbd[li]++;
       BZ[j] = z + (zn - z) * f;
       BT[j] = th + (tn - th) * f;
+      BD[j] = (s + f) * h;
     }
     z = zn;
     u = un;
@@ -183,14 +184,16 @@ function walk(S, li, c, z0, th0, dir, n, base, step) {
 function trace(S, amp) {
   const lines = S.lines, tb = S.tb;
   for (let i = 0; i < NL; i++) {
-    const L = lines[i], c = cl(L.c0 + L.dca * sin(TAU * tb / L.dcp + L.dcf), CLO - 0.5, CHI + 0.3);
-    S.lc[i] = c;
+    const L = lines[i];
     S.nbd[i] = 0;
     const zc = L.up ? S.P[4] * HV : S.P[1] * HV;
     const z0 = cl(zc + L.off, 6, HV - 6);
     const th0 = L.th0 + L.om * S.tr;
     const n = floor(L.len / 2 / DS), base = i * MV + CE;
     look(S, z0);
+    // the constant drifts a little, and may not pass the radius where the line is launched
+    const c = min(cl(L.c0 + L.dca * sin(TAU * tb / L.dcp + L.dcf), CLO - 0.5, CHI + 0.3), 0.97 * lr);
+    S.lc[i] = c;
     S.VZ[base] = z0;
     S.VT[base] = th0;
     S.VR[base] = lr;
@@ -220,7 +223,7 @@ export function draw(display, params) {
   const S = params.s;
   if (!S) return;
   const kn = S.k, k3 = cl(kn[2], -1, 1), k4 = cl(kn[3], -1, 1);
-  const nLines = Math.round(18 + (k3 < 0 ? 10 : 30) * k3);
+  const nLines = Math.round(18 + (k3 < 0 ? 8 : 34) * k3);
   const tau = (3 + 55 * pow2((k4 + 1) / 2)) * PI / 180, ct = cos(tau), st = sin(tau), tt = tan(tau);
   const hue = cl(kn[0], 0, 1);
   if (S.hk !== hue) {
@@ -237,30 +240,32 @@ export function draw(display, params) {
 
   // The body: every front-facing patch of the surface, nearest one kept, lit from the side.
   const ba = LX, bb = -LY * st + LZ * ct;
-  for (let i = 1; i < NT - 1; i++) {
-    const z = i * TH, r = R[i];
-    if (r < 0.8) continue;
-    const rp = RP[i] / sz, N = sqrt(1 + rp * rp), sid = rp * tt;
-    if (sid >= 1) continue;
-    const a0 = asin(max(-1, sid)), a1 = PI - a0, n = ceil((a1 - a0) * r / 0.5), dth = (a1 - a0) / n;
-    const cd = cos(dth), sd = sin(dth), Y = (z - hv2) * sz;
-    const c0 = (-LY * rp * ct - LZ * rp * st) / N;
-    let cs = cos(a0), sn = sin(a0);
-    for (let k = 0; k <= n; k++) {
-      const zd = r * sn, py = CY - (Y * ct - zd * st), px = CX + r * cs;
-      const ix = floor(px + 0.5), iy = floor(py + 0.5);
-      if (ix >= 0 && ix < W && iy >= 0 && iy < H) {
-        const p = iy * W + ix, depth = zd * ct + Y * st;
-        if (depth > zb[p]) {
-          zb[p] = depth;
-          const dl = (ba * cs + bb * sn) / N + c0;
-          const rim = (0.8 * cs + 0.1 * sn - 0.2 * rp * ct) / N;
-          bv[p] = 0.13 + 0.3 * max(0, dl) + 0.16 * max(0, rim) * max(0, rim);
+  for (let i = 0; i < NT - 1; i++) {
+    const dR = R[i + 1] - R[i], ns = max(1, ceil(sqrt((TH * sz) * (TH * sz) + dR * dR) / 0.5));
+    for (let sub = 0; sub < ns; sub++) {
+      const f = sub / ns, z = (i + f) * TH, r = R[i] + dR * f;
+      const rp = (RP[i] + (RP[i + 1] - RP[i]) * f) / sz, N = sqrt(1 + rp * rp), sid = rp * tt;
+      if (sid >= 1 || r < 0.05) continue;
+      const a0 = asin(max(-1, sid)), a1 = PI - a0, n = max(1, ceil((a1 - a0) * r / 0.5)), dth = (a1 - a0) / n;
+      const cd = cos(dth), sd = sin(dth), Y = (z - hv2) * sz;
+      const c0 = (-LY * rp * ct - LZ * rp * st) / N;
+      let cs = cos(a0), sn = sin(a0);
+      for (let k = 0; k <= n; k++) {
+        const zd = r * sn, py = CY - (Y * ct - zd * st), px = CX + r * cs;
+        const ix = floor(px + 0.5), iy = floor(py + 0.5);
+        if (ix >= 0 && ix < W && iy >= 0 && iy < H) {
+          const p = iy * W + ix, depth = zd * ct + Y * st;
+          if (depth > zb[p]) {
+            zb[p] = depth;
+            const dl = (ba * cs + bb * sn) / N + c0;
+            const rim = (0.8 * cs + 0.1 * sn - 0.2 * rp * ct) / N;
+            bv[p] = 0.13 + 0.3 * max(0, dl) + 0.16 * max(0, rim) * max(0, rim);
+          }
         }
+        const t = cs * cd - sn * sd;
+        sn = sn * cd + cs * sd;
+        cs = t;
       }
-      const t = cs * cd - sn * sd;
-      sn = sn * cd + cs * sd;
-      cs = t;
     }
   }
   // Soft silhouette: the body layer through a small blur.
@@ -268,7 +273,6 @@ export function draw(display, params) {
 
   // The lines.
   const lut = S.lut, VZ = S.VZ, VT = S.VT, VR = S.VR, RPt = RP;
-  const one = [0, 0, 0];
   for (let i = 0; i < nLines; i++) {
     const c = S.lc[i], pu = cl((c - CLO) / (CHI - CLO), 0, 1) * (LUT_N - 1), pi = floor(pu), pf = pu - pi;
     const pj = min(LUT_N - 1, pi + 1);
@@ -321,7 +325,7 @@ export function draw(display, params) {
         const zz = S.zb[iy * W + ix], tol = 0.8 + min(6, 0.7 * sqrt(max(0, 1 - q * q)) / max(q, 0.12));
         if (depth < zz - tol) fq *= 0.15;
       }
-      const rad = 1.6 + 0.8 * fq, w = 0.4 + 1.6 * fq;
+      const mid = sm(8, 24, min(z, HV - z)), rad = 1.5 + 0.9 * fq * mid, w = (0.4 + 1.6 * fq) * (0.35 + 0.65 * mid) * sm(0, 26, 0.5 * total - S.BD[i * 8 + b]);
       splat(aR, aG, aB, px, py, rad, w * (0.7 + 0.3 * cr), w * (0.7 + 0.3 * cg), w * (0.7 + 0.3 * cb));
     }
   }
