@@ -53,7 +53,7 @@ for (let q = 0; q < NP; q++) {
   LP.push([sp * cos(a), sp * sin(a), LX * fr1(q * 0.754878 + 0.1), LY * fr1(q * 0.569840 + 0.4), 8 + 4 * fr1(q * 0.324718 + 0.6), (q & 1 ? -1 : 1) * w]);
 }
 const LV = 0.88, LVMIN = 0.7;   // level of the light, and the lowest the pools bring it
-const AP = 0.25;         // weight of the outer sub-samples of a pixel: the aperture is 0.625 px wide
+const AP = 0;            // weight of the outer sub-samples of a pixel: 0, so the aperture is the middle 2 x 2, 0.5 px wide
 
 export function setup(params) {
   params.s = {
@@ -299,7 +299,7 @@ export function update(dt, input, params) {
   const b2q = 1 + 0.06 * sin(0.121 * T + 3.4) + 0.03 * sin(0.067 * T + 1.2), ph2 = 1.5 * sin(0.031 * T + 5.1), c2 = cos(ph2), s2 = sin(ph2);
   const c00 = b2q * c2 * c2 + s2 * s2 / b2q, c11 = b2q * s2 * s2 + c2 * c2 / b2q, c01 = (b2q - 1 / b2q) * s2 * c2;
   const m00 = c00 * a00 + c01 * a01, m01 = c00 * a01 + c01 * a11, m10 = c01 * a00 + c11 * a01, m11 = c01 * a01 + c11 * a11;
-  const N = 15 * cl(k[1], 1.4, 4);
+  const N = 12 * cl(k[1], 1.4, 4);
   const kb = cl(k[2], 0, 1);
   const sig = SIG0 + 0.8 * Math.pow(kb, 1.6);
   // scene colours: a tinted ivory light, an ink-blue ground
@@ -313,7 +313,7 @@ export function update(dt, input, params) {
   S.gr[2] = 0.11;
   // the wedges' share of the circle breathes: 0.5 plus 0.1 and 0.05 on two slow sines
   const thr = 0.5 - 0.1 * sin(0.103 * S.tp + ph[6]) - 0.05 * sin(0.047 * S.tp + ph[7]);
-  star(S, N, S.ang, cx, cy, m00, m01, m10, m11, T, cl(N / 30, 0.8, 2), thr);
+  star(S, N, S.ang, cx, cy, m00, m01, m10, m11, T, cl(N / 24, 0.8, 2), thr);
   blur(S, sig * SS);
   sensor(S, k[0]);
   S.ready = true;
