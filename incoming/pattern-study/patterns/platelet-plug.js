@@ -11,10 +11,10 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Flow=0.5..3, Platelets=-1..1, Wound=-1..1
 //
-// Knob 1: Hue. Turns the whole palette round the wheel; at 0 the plasma is deep red-violet, the wall pink, the red cells crimson and brown-red, the platelets gold and the fibrin cream.
-// Knob 2: Flow. 0.5 to 3, opening at 2. How fast the blood runs, from a crawl to a rush, on top of a slow pulse that beats at uneven intervals. Slow blood lets a plug sit still and grow thick; fast blood shears the outer platelets off in chunks and keeps the plugs small.
-// Knob 3: Platelets. -1 to 1, opening at 0. How many platelets ride the stream, from about 20 to 52, and how readily they stick. Few of them leave a tear with a thin crust; many build a plug that fills a third of the vessel and sheds more.
-// Knob 4: Wound. -1 to 1, opening at 0. How often the wall tears, from about once a minute and a half to once every 20 seconds, and how long each tear is. At the low end one or two small plugs stand at a time; at the high end three long ones.
+// Knob 1: Hue. Turns the whole palette round the wheel. At 0 the plasma is a deep red-violet and the wall pink, the red cells are crimson and brown-red, the platelets gold and the fibrin cream; dark tones are lifted where the wheel passes through orange so they do not go brown.
+// Knob 2: Flow. 0.5 to 3, opening at 2. How fast the blood runs, from a crawl to a rush, under a slow pulse that beats at uneven intervals. Slow blood lets platelets creep along the wall and a plug grow thick and still; fast blood shears the outer platelets off in chunks and keeps the plugs low.
+// Knob 3: Platelets. -1 to 1, opening at 0. How many platelets ride the stream, from 38 to 62, how readily they stick and how far a plug may reach into the vessel. Few leave a tear with a thin crust; many build a plug that fills a third of the width.
+// Knob 4: Wound. -1 to 1, opening at 0. How often the wall tears and how long each tear is. At the low end a tear comes every 15 to 40 seconds and one or two small plugs stand at a time; at the high end every 5 to 12 seconds, with long tears and four or five plugs crowding the vessel.
 
 const W = 64, H = 128, NPX = W * H;
 const { floor, min, max, abs, exp, sqrt, sin, cos, atan2, pow, PI } = Math;
@@ -45,18 +45,23 @@ function hsv(h, s, v, out, o) {
   out[o + 2] = (i === 3 || i === 4 ? v : i === 2 ? t : i === 5 ? q : p) * 255;
 }
 const TIS = 0, PLA = 3, PLC = 6, WAL = 9, WIN = 12, WOU = 15, COL = 18, RBA = 21, RBB = 24, RBC_ = 27, PLT = 30, ACT = 33, BOD = 36, FIB = 39;
+// A dim colour on the orange-yellow stretch of the wheel reads brown, so it is lifted and paled there.
 function palette(st, hue) {
   const P = st.pal, set = (i, h, s, v) => hsv(h + hue, s, v, P, i);
-  set(TIS, 0.8, 0.5, 0.22);
-  set(PLA, 0.9, 0.86, 0.28);
-  set(PLC, 0.91, 0.82, 0.38);
+  const dim = (i, h, s, v) => {
+    const c = (h + hue) % 1, w = c > 0.5 ? sstep(0.96, 1, c) : 1 - sstep(0.12, 0.22, c);
+    set(i, h, s * (1 - 0.4 * w), min(1, v * (1 + 0.8 * w * (1 - v))));
+  };
+  dim(TIS, 0.8, 0.5, 0.22);
+  dim(PLA, 0.9, 0.86, 0.28);
+  dim(PLC, 0.91, 0.82, 0.38);
   set(WAL, 0.975, 0.5, 0.86);
   set(WIN, 0.99, 0.32, 1);
   set(WOU, 0.96, 0.62, 0.66);
   set(COL, 0.1, 0.3, 1);
   set(RBA, 0.97, 0.9, 0.86);
   set(RBB, 0.025, 0.86, 0.6);
-  set(RBC_, 0.985, 0.94, 0.3);
+  dim(RBC_, 0.985, 0.94, 0.3);
   set(PLT, 0.125, 0.9, 1);
   set(ACT, 0.15, 0.22, 1);
   set(BOD, 0.115, 0.55, 0.66);
