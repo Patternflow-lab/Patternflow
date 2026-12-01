@@ -609,5 +609,5 @@
   "cooperpair": { "label": "쿠퍼 쌍", "color": "#6fa8ff" },
   "celpolarity": { "label": "세포 극성", "color": "#f0a04b" },
   "masonryarch": { "label": "석조 아치", "color": "#c9a27c" },
-  "tidalphase": { "label": "조석 위상", "color": "#3aa6d9" }
+  "neutrinoosc": { "label": "중성미자 진동", "color": "#b48cf2" }
 }
