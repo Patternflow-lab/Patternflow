@@ -564,5 +564,10 @@
   "supercooled": { "label": "과냉각 액체", "color": "#5b7fe0" },
   "angiogenesis": { "label": "혈관 새싹", "color": "#d9544f" },
   "chebyshevnet": { "label": "체비쇼프 그물", "color": "#8fb35a" },
-  "lightharvest": { "label": "광합성 안테나", "color": "#4fc98a" }
+  "lightharvest": { "label": "광합성 안테나", "color": "#4fc98a" },
+  "splinebasis": { "label": "스플라인 기저", "color": "#e7b825" },
+  "miquel": { "label": "미켈 원사슬", "color": "#6fbcbd" },
+  "planetesimal": { "label": "미행성 형성", "color": "#b87b34" },
+  "odestability": { "label": "풀이기 안정 영역", "color": "#5925bb" },
+  "slipline": { "label": "미끄럼선 소성", "color": "#d63f23" }
 }
