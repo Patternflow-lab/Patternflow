@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Zero-Sum Drift
 // Family:  neutral
-// Idea:    A forest of 1600 identical individuals fills the top square of the panel, each one coloured by its species, and every death is answered at once by the offspring of a neighbour or now and then by a brand-new species of nearly the same colour, so that territories creep, merge and vanish by pure luck while the square below counts the species into bars, the most common at the left, on a log scale that shows the hollow curve and the log-series line.
+// Idea:    A forest of 2304 identical individuals fills the top square of the panel, each one coloured by its species, and every death is answered at once by the offspring of a neighbour or now and then by a brand-new species of nearly the same colour, so that territories creep, merge and vanish by pure luck while the square below counts the species into bars, the most common at the left, on a log scale that shows the hollow curve and the log-series line.
 // Author:  patternflow-lab
 // Date:    2026-12-01
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -9,14 +9,14 @@
 // Round:   303
 // ===============================
 // @matrix 64x128
-// @knobs Hue=0..1, Speciation=0..4, Dispersal=-1..1, Disturbance=-1..1
+// @knobs Hue=0..1, Speciation=0..5, Dispersal=-1..1, Disturbance=-1..1
 //
 // Knob 1: Hue. Adds to the place of every species on the colour wheel, so the whole community turns round together: 1 is one full turn. The wheel is pre-set 0.05 of a turn on from coral, so the opening value 0 does not open on plain red.
-// Knob 2: Speciation. The chance nu that a death is answered by a new species instead of a copy of a neighbour: 0.002 at 0, 0.0059 at the opening value 2 and 0.016 at 4 (nu is multiplied by 1600 individuals for the diversity number theta, 3.2 to 26). At 0 about a dozen species hold ground, at 2 about two dozen and at 4 over a hundred crowd the square into a fine mosaic.
-// Knob 3: Dispersal. How far an offspring can land from its parent, as a radius in individuals: 1.5 at -1 (the eight nearest neighbours), 4.0 at the opening value 0 and 10.5 at 1 (a disc of about 350 individuals). Short reach gives clean compact territories with ragged coasts, long reach blurs every border into a wide fuzzy band and lets one species hold many scattered patches.
-// Knob 4: Disturbance. How often a disc of individuals is wiped out and how large it is: one disc every 160 s of radius 3.5 individuals at -1, one every 30 s of radius 7 at the opening value 0.06, one every 6 s of radius 11 at 1. The disc clears from its centre outward in 0.7 s, leaving a dark hole with a white ring, and is refilled from its rim inward by the same rule, the invaders from the rim spreading through it in sectors.
+// Knob 2: Speciation. The chance nu that a death is answered by a new species instead of a copy of a neighbour: 0.0017 at 0, 0.0031 at the opening value 2 and 0.0075 at 5. Times the 2304 individuals that is the diversity number theta, 3.9 at 0, 7.1 at 2 and 17 at 5. On the lattice that is about 35 species at 0 (17 of them with 20 individuals or more), about 53 at 2 and about 105 at 5, where small territories crowd the square and a new species flashes about 24 times a second (10 a second at 2).
+// Knob 3: Dispersal. How far an offspring can land from its parent, as a radius in individuals: 1.0 at -1 (the four nearest neighbours), 1.7 at the opening value 0 (the eight nearest) and 2.8 at 1 (the nearest twenty). Short reach gives compact territories with ragged coasts. Long reach blurs every border into a fuzzy band, the territory of one species breaks into scattered specks, and the square turns into a fine mosaic.
+// Knob 4: Disturbance. How often a disc of individuals is wiped out and how big it is: one disc every 160 s of radius 3.5 individuals at -1, one every 28 s of radius 7.5 at the opening value 0.06, one every 6 s of radius 11 at 1 (each radius varies by a quarter either way). The disc clears from its centre outward in 0.7 s and leaves a dark hole with a white ring, then fills from its rim inward by the same rule, so invaders from the rim spread through it in sectors. At 1 holes overlap and the bars shrink and regrow in time with them.
 //
-// Exact: the model itself. A square 40 by 40 torus of individuals, event by event at 1.4 generations a second (one generation is 1600 deaths): a random individual dies and is replaced by a copy of a random neighbour within the dispersal radius, or with chance nu by a new species. Individuals are never born or lost, so the number stays at 1600 and the species abundances drift to the neutral steady state, where the log-series of Fisher with alpha near 1600 nu describes them. The bars are the live counts of the same lattice, and the reference line is that log-series for the current nu. A disturbance empties a disc, and its cells are refilled one at a time by a neighbour within 2.5 individuals. Dressing: the colours (a new species takes its parent's hue plus a small step, one in five takes a hue from anywhere on the wheel, like an immigrant), the soft borders drawn between individuals, the cross-fades of 0.35 s, the white flash on a new species, the ring round a new hole, and the sliding of the bars.
+// Exact: the model itself. A 48 by 48 torus of individuals, event by event at 1.4 generations a second (one generation is 2304 deaths): a random individual dies and is replaced by a copy of a random neighbour within the dispersal radius, or with chance nu by a new species. Nothing is born or lost, so the number stays at 2304 and the abundances drift to the neutral steady state, where Fisher's log-series with alpha close to 2304 nu describes them. The bars are the live counts of the same lattice and the pale line is that log-series for the current nu. A disturbance empties a disc, and each empty cell is tried three times a second, taken with chance (f/8)^1.4 by a copy of one of its f filled neighbours, or by a new species with chance nu. On the first frame the lattice is run for 2500 generations at the knob values, then for 45 s with holes at the knob's rate. Dressing: the colours (a new species takes its parent's hue plus a step of at least 0.03 of a turn, one in seven takes the hue farthest from the ten commonest, like an immigrant, and the 22 commonest push each other apart on the wheel at up to 0.0025 of a turn a second), the soft borders drawn between individuals, the cross-fades of 0.35 s, the white flash on a new species, the ring round a new hole, the sliding of the bars, and the bar height, which is log(1 + n/0.2) so that a species of one individual still shows.
 
 const N = 48, J = N * N, W = 64, H = 128, CS = W / N, CAP = 4096;
 const { floor, min, max, abs, exp, log, pow, sqrt, sin, cos, random, PI } = Math;
@@ -29,8 +29,9 @@ const sm = (a, b, v) => {
 
 // ---- the model ----
 const GPS = 1.4; // generations a second
-const NU_MIN = 0.0017, NU_MAX = 0.012;
-const R_MIN = 1.0, R_MAX = 3.4;
+const BOOST_MAX = 6, BOOST_K = 50;
+const NU_MIN = 0.0017, NU_MAX = 0.0075;
+const R_MIN = 1.0, R_MAX = 2.8;
 const FILL_RATE = 3; // tries a second for each empty cell of a hole
 const WARM_GENS = 2500, WARM_HOLE_S = 45;
 const RELAX_M = 22, RELAX_D = 0.085, RELAX_V = 0.0025;
@@ -44,10 +45,11 @@ const distRad = (k4) => 3.5 + 7.5 * ((cl(k4, -1, 1) + 1) / 2);
 const CLEAR_T = 0.7, RING_T = 2.2;
 
 // ---- the colour wheel ----
+// [place on the wheel, r, g, b, level]. The level evens out how bright each hue looks on the LEDs: green and teal sit lower, blue and violet higher.
 const STOPS = [
-  [0, 1, 0.28, 0.32], [0.045, 1, 0.55, 0.34], [0.085, 1, 0.84, 0.42], [0.125, 0.97, 1, 0.6], [0.17, 0.62, 1, 0.64],
-  [0.25, 0.22, 0.9, 0.45], [0.34, 0.1, 0.76, 0.7], [0.43, 0.12, 0.72, 1], [0.52, 0.2, 0.44, 1], [0.62, 0.42, 0.26, 1],
-  [0.72, 0.7, 0.26, 1], [0.82, 0.95, 0.26, 0.88], [0.91, 1, 0.27, 0.6], [1, 1, 0.28, 0.32],
+  [0, 1, 0.28, 0.32, 1], [0.045, 1, 0.55, 0.34, 1], [0.085, 1, 0.84, 0.42, 0.98], [0.125, 0.97, 1, 0.6, 0.9], [0.17, 0.62, 1, 0.64, 0.8],
+  [0.25, 0.22, 0.9, 0.45, 0.78], [0.34, 0.1, 0.76, 0.7, 0.8], [0.43, 0.12, 0.72, 1, 0.86], [0.52, 0.2, 0.44, 1, 0.97], [0.62, 0.42, 0.26, 1, 1],
+  [0.72, 0.7, 0.26, 1, 1], [0.82, 0.95, 0.26, 0.88, 1], [0.91, 1, 0.27, 0.6, 1], [1, 1, 0.28, 0.32, 1],
 ];
 const LUT_N = 720;
 function buildLUT() {
@@ -58,8 +60,8 @@ function buildLUT() {
     while (j < STOPS.length - 2 && u > STOPS[j + 1][0]) j++;
     const a = STOPS[j], b = STOPS[j + 1], t = (u - a[0]) / (b[0] - a[0]);
     const c = [0, 1, 2].map((i) => a[i + 1] + (b[i + 1] - a[i + 1]) * t);
-    const top = max(c[0], c[1], c[2]);
-    for (let i = 0; i < 3; i++) lut[k * 3 + i] = c[i] / top;
+    const top = max(c[0], c[1], c[2]), lv = a[4] + (b[4] - a[4]) * t;
+    for (let i = 0; i < 3; i++) lut[k * 3 + i] = (c[i] / top) * lv;
   }
   return lut;
 }
@@ -67,13 +69,13 @@ function buildLUT() {
 // ---- the bars ----
 const NB = 40, BC = 16, BA = 64 / log(1 + NB / BC);
 const barX = (k) => BA * log(1 + k / BC);
-const YB = 126, HB = 58, NREF = 0.5 * J; // bars stand on row 126
+const YB = 126, HB = 60, NREF = 0.5 * J; // bars stand on row 126
 const N0 = 0.2;
 const hOf = (n) => (n <= 0 ? 0 : min(HB + 2, (HB * log(1 + n / N0)) / log(1 + NREF / N0)));
 
 export function setup(params) {
   const S = {
-    k: [0, 2, 0, 0.06], t: 0, warm: false, acc: 0,
+    k: [0, 2, 0, 0.06], t: 0, warm: false, acc: 0, boost: 0, pk: [0, 2, 0, 0.06],
     sp: new Int16Array(J).fill(-1), pv: new Int16Array(J).fill(-1), fa: new Float32Array(J).fill(1), fl: new Float32Array(J),
     cnt: new Int32Array(CAP), alv: new Uint8Array(CAP), hue: new Float32Array(CAP), lift: new Float32Array(CAP), pale: new Float32Array(CAP), born: new Float32Array(CAP),
     al: new Int32Array(CAP), alp: new Int32Array(CAP).fill(-1), nal: 0, cur: 0,
@@ -140,8 +142,9 @@ function newSpecies(S, parent) {
   const g = gauss();
   if (random() < P_FAR || parent < 0) S.hue[id] = farHue(S);
   else S.hue[id] = ph + (g < 0 ? -HUE_MIN : HUE_MIN) + g * HUE_STEP;
-  S.lift[id] = 0.68 + 0.32 * random();
-  S.pale[id] = random() < 0.3 ? 0.18 + 0.2 * random() : 0;
+  S.hue[id] -= floor(S.hue[id]);
+  S.pale[id] = random() < 0.3 ? 0.2 + 0.18 * random() : 0;
+  S.lift[id] = S.pale[id] > 0 ? 0.92 + 0.08 * random() : 0.82 + 0.18 * random();
   S.born[id] = S.t;
   S.alp[id] = S.nal;
   S.al[S.nal++] = id;
@@ -273,7 +276,7 @@ function expected(S, nu) {
 // One step of the world: events, holes and their refilling, the fades.
 function advance(S, d, nu, k4) {
   S.t += d;
-  S.acc += GPS * J * d;
+  S.acc += GPS * (1 + S.boost) * J * d;
   let n = floor(S.acc);
   S.acc -= n;
   while (n-- > 0) event(S, nu);
@@ -326,6 +329,7 @@ function relax(S, d) {
       f += (dl === 0 ? (a < rk[j] ? 1 : -1) : dl > 0 ? 1 : -1) * w * w;
     }
     hue[a] += d * RELAX_V * f;
+    hue[a] -= floor(hue[a]);
   }
 }
 
@@ -337,6 +341,7 @@ export function update(dt, input, params) {
   ensureOffsets(S, R);
   if (!S.warm) {
     S.warm = true;
+    S.pk = [kn[0], kn[1], kn[2], kn[3]];
     warmUp(S, nu, R);
     ranks(S);
     for (let i = 0; i < 300; i++) relax(S, 1);
@@ -349,6 +354,9 @@ export function update(dt, input, params) {
     expected(S, nu);
     for (let k = 0; k < NB; k++) S.refH[k] = hOf(S.ref[k]);
   }
+  // turning Speciation or Dispersal speeds the world up for a few seconds, so that the lattice follows the hand
+  S.boost = min(BOOST_MAX, S.boost + BOOST_K * (abs(kn[1] - S.pk[1]) / 5 + abs(kn[2] - S.pk[2]) / 2)) * exp(-d / 4);
+  S.pk = [kn[0], kn[1], kn[2], kn[3]];
   advance(S, d, nu, kn[3]);
   ranks(S);
   relax(S, d);
@@ -414,7 +422,7 @@ export function draw(display, params) {
     const id = al[i];
     let u = S.hue[id] + hue0;
     u -= floor(u);
-    const li = ((u * LUT_N) | 0) * 3, lv = S.lift[id] * 0.92, pl = S.pale[id], o = (id + 1) * 3;
+    const li = ((u * LUT_N) | 0) * 3, lv = S.lift[id], pl = S.pale[id], o = (id + 1) * 3;
     rgb[o] = (lut[li] + (1 - lut[li]) * pl) * lv;
     rgb[o + 1] = (lut[li + 1] + (1 - lut[li + 1]) * pl) * lv;
     rgb[o + 2] = (lut[li + 2] + (1 - lut[li + 2]) * pl) * lv;
