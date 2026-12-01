@@ -37,8 +37,8 @@ const NBIG = 3, NMID = 9, NSMALL = 11;   // how many are broad, middling and nar
 const AB = 0.9, AS = 0.45;   // how firmly a hill keeps its sign, and how far its height wanders
 const NW = 9;                // drifting patches of tint and light: plane waves whose phases wander
 const DT = 0.12, DB = 0.06;   // how far a patch moves a face along the colour ramp, and how much it brightens it
-const EXPN = 0.7;            // heights are read against the ramp through this power, so low ground is not all one colour
-const HRMIN = 3.5, HRK = 0.9;   // the ramp spans this share of the highest point on the land, never less than HRMIN
+const EXPN = 0.65;            // heights are read against the ramp through this power, so low ground is not all one colour
+const HRMIN = 3.5, HRK = 0.8;   // the ramp spans this share of the highest point on the land, never less than HRMIN
 const KMAXTRI = 10;          // the folding stops at this many triangles
 const QMIN = 0.16;           // a triangle thinner than this (1 is equilateral) may not be made
 const LW = 0.05;             // weight of the edge length, so a flat plain folds evenly
@@ -529,12 +529,12 @@ export function setup(params) {
   const lat = buildLattice();
   params.st = {
     lat, B: newBumps(), S: [makePlan(lat), makePlan(lat)], cur: 0, phase: 0, fade: 0,
-    k: [0, 2, 0, 0.06], hr: 8, wx: new Float64Array(NW), wy: new Float64Array(NW), wp: Float64Array.from({ length: NW }, () => TAU * Math.random()), wo: Float64Array.from({ length: NW }, () => (0.25 + 0.5 * Math.random()) * (Math.random() < 0.5 ? -1 : 1)), R: -1, planR: 1, age: 0, wait: 0, buildAt: 6 + 5 * Math.random(),
+    k: [0, 2, 0, 0.06], hr: 8, h0: 0, seen: false, wx: new Float64Array(NW), wy: new Float64Array(NW), wp: Float64Array.from({ length: NW }, () => TAU * Math.random()), wo: Float64Array.from({ length: NW }, () => (0.25 + 0.5 * Math.random()) * (Math.random() < 0.5 ? -1 : 1)), R: -1, planR: 1, age: 0, wait: 0, buildAt: 6 + 5 * Math.random(),
     z1: gauss(), z2: gauss(), s: 0.5, Lk: 0, la: 0.3 * gauss(),
     fx: new Float32Array(16), fy: new Float32Array(16), fa: new Float32Array(16).fill(9), fs: new Float32Array(16), fn: 0,
     AR: new Float32Array(NPX), AG: new Float32Array(NPX), AB: new Float32Array(NPX), AW: new Float32Array(NPX),
     CR: new Float32Array(NPX), CG: new Float32Array(NPX), CB: new Float32Array(NPX), tr: new Float64Array(10),
-    keys: new Float32Array(21), hue: -9, init: false,
+    keys: new Float32Array(24), hue: -9, init: false,
   };
   for (let i = 0; i < NW; i++) {
     const k = TAU / (22 + 26 * Math.random()), a = TAU * Math.random();
@@ -590,9 +590,15 @@ export function update(dt, input, params) {
   stepBumps(st.B, d, st.R);
   st.la = ouStep(st.la, d, 22, 0.6);
   for (let i = 0; i < NW; i++) st.wp[i] += st.wo[i] * d + 0.35 * sqrt(d) * gauss();
-  let pk = 0;
-  for (let i = 0; i < NB; i++) pk = max(pk, abs(surf(st.B, cl(st.B.x[i], 0, W), cl(st.B.y[i], 0, H))));
-  st.hr += (max(HRMIN, pk * HRK) - st.hr) * (1 - exp(-d / 2.5));
+  // the ramp is centred on the land's mean height and spans its highest hill or deepest hollow
+  let sum = 0, pk = 0;
+  for (let j = 0; j < 18; j++) sum += surf(st.B, 10.7 * (j % 3) + 10.7, 21.3 * floor(j / 3) + 10.7);
+  const h0 = sum / 18;
+  for (let i = 0; i < NB; i++) pk = max(pk, abs(surf(st.B, cl(st.B.x[i], 0, W), cl(st.B.y[i], 0, H)) - h0));
+  const kr = st.seen ? 1 - exp(-d / 2.5) : 1;
+  st.seen = true;
+  st.h0 += (h0 - st.h0) * kr;
+  st.hr += (max(HRMIN, pk * HRK) - st.hr) * kr;
   const P = st.S[st.cur], Q = st.S[1 - st.cur];
 
   // The fineness walks: a quick random walk and a slow one, squeezed to a plateau at each end, around the
@@ -653,11 +659,12 @@ export function update(dt, input, params) {
 const KEY = [
   [0.0, 62, 86, 130],
   [0.14, 104, 118, 154],
-  [0.28, 172, 116, 124],
-  [0.4, 208, 122, 96],
-  [0.52, 216, 180, 118],
-  [0.72, 236, 214, 168],
-  [1.0, 252, 240, 214],
+  [0.27, 176, 112, 116],
+  [0.38, 208, 116, 82],
+  [0.5, 222, 162, 84],
+  [0.68, 234, 200, 140],
+  [0.86, 246, 230, 190],
+  [1.0, 252, 242, 218],
 ];
 
 function buildKeys(st, hue) {
@@ -665,7 +672,7 @@ function buildKeys(st, hue) {
   const m0 = 0.299 + 0.701 * c + 0.168 * s, m1 = 0.587 - 0.587 * c + 0.33 * s, m2 = 0.114 - 0.114 * c - 0.497 * s;
   const m3 = 0.299 - 0.299 * c - 0.328 * s, m4 = 0.587 + 0.413 * c + 0.035 * s, m5 = 0.114 - 0.114 * c + 0.292 * s;
   const m6 = 0.299 - 0.3 * c + 1.25 * s, m7 = 0.587 - 0.588 * c - 1.05 * s, m8 = 0.114 + 0.886 * c - 0.203 * s;
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 8; i++) {
     const r = KEY[i][1], g = KEY[i][2], b = KEY[i][3];
     const f = i === 0 ? 0 : i === 1 ? 0.6 : 1;
     K[3 * i] = r + (cl(m0 * r + m1 * g + m2 * b, 0, 255) - r) * f;
@@ -681,7 +688,7 @@ function faceColor(K, t, lam, g) {
   const sh = lam - 0.72, m = cl(0.85 + 0.3 * sh, 0.66, 0.98) * g;
   t = cl(t + 0.55 * sh, 0, 1);
   let i = 0;
-  while (i < 5 && t > KEY[i + 1][0]) i++;
+  while (i < 6 && t > KEY[i + 1][0]) i++;
   const f = (t - KEY[i][0]) / (KEY[i + 1][0] - KEY[i][0]);
   FR = (K[3 * i] + (K[3 * i + 3] - K[3 * i]) * f) * m;
   FG = (K[3 * i + 1] + (K[3 * i + 4] - K[3 * i + 1]) * f) * m;
@@ -737,8 +744,9 @@ function renderView(st, P, Lk, R, G, Bc, o) {
     let da = 0;
     for (let i = 0; i < NW; i++) da += sin(st.wx[i] * gx + st.wy[i] * gy + st.wp[i]);
     da *= 0.38;
-    const uh = cl((z0 + z1 + z2) / (3 * hr), -1, 1);
-    faceColor(K, 0.5 + 0.5 * (uh < 0 ? -Math.pow(-uh, EXPN) : Math.pow(uh, EXPN)) + DT * da, cl((nx * lx + ny * ly + nz * LZ) / ln, 0, 1), 1 + DB * da);
+    let uh = (z0 + z1 + z2 - 3 * st.h0) / (3 * hr);
+    uh = uh < 0 ? max(-1, uh / 1.3) : min(1, uh);
+    faceColor(K, (uh < 0 ? 0.56 - 0.56 * Math.pow(-uh, EXPN) : 0.56 + 0.44 * Math.pow(uh, EXPN)) + DT * da, cl((nx * lx + ny * ly + nz * LZ) / ln, 0, 1), 1 + DB * da);
     const cr = FR, cg = FG, cb = FB, area = 0.5 * nz;
     // the edge lines: a graphite hair on the small faces, a stroke on the big ones
     const hw = 0.5 * cl(0.09 * sqrt(area), 0.34, 1.1), ls = 0.55 + 0.2 * sstep(10, 80, area);
