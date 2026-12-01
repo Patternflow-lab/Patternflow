@@ -569,5 +569,10 @@
   "olfactorysearch": { "label": "후각 탐색", "color": "#2fd6b4" },
   "activecontour": { "label": "능동 윤곽", "color": "#e0508f" },
   "ultracentrifuge": { "label": "초원심분리", "color": "#7a82ff" },
-  "blochsphere": { "label": "블로흐 구면", "color": "#d4f23a" }
+  "blochsphere": { "label": "블로흐 구면", "color": "#d4f23a" },
+  "amphiphile": { "label": "양친매성 자기조립", "color": "#ff7f6e" },
+  "meshlod": { "label": "메시 단순화", "color": "#4fb3d9" },
+  "hemostasis": { "label": "지혈", "color": "#d6314f" },
+  "spanningtree": { "label": "스패닝 트리 프로토콜", "color": "#39d0e0" },
+  "waveshaper": { "label": "파형 접기", "color": "#c2e84a" }
 }
