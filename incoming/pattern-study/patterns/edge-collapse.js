@@ -1,20 +1,20 @@
 // ===== Patternflow pattern =====
 // Title:   Edge Collapse
 // Family:  meshlod
-// Idea:    A drifting landscape of hills and hollows is drawn as flat-shaded triangles from above, and the net keeps folding itself coarse one edge at a time, cheapest error first, so the flat plains melt into a few big facets while the bent ridges stay fine to the end, then splits back into small faces, each fold flashing along the edge that closes.
+// Idea:    A drifting landscape of hills and hollows is drawn from above as flat-shaded triangles, and its net folds itself coarse one edge at a time, cheapest error first, so the plains melt into a few big facets while the bent ridges keep their small faces to the end, then splits back to fine, with a bright stroke along each edge as it closes.
 // Author:  patternflow-lab
 // Date:    2026-12-01
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: progressive meshes (Hugues Hoppe, 1996) built from edge collapses ordered by the quadric error metric (Michael Garland and Paul Heckbert, 1997), from memory; pattern round 301
+// Lineage: progressive meshes (Hugues Hoppe, 1996), whose edge collapses are ordered by the quadric error metric (Michael Garland and Paul Heckbert, 1997), from memory; pattern round 301
 // Round:   301
 // ===============================
 // @matrix 64x128
 // @knobs Hue=0..1, Detail=0..4, Swing=0..1, Relief=0..1
 //
-// Knob 1: Hue. Turns the lit faces round the colour wheel while the deepest hollows stay a blue slate, so shadows never go brown; at 0 the land runs slate, dusty rose, terracotta, ochre and cream from the hollows to the crests.
-// Knob 2: Detail. 0 to 4, opening at 2. The middle of the net's fineness: at 0 the panel is a dozen big polygons, at 2 it swings between a few dozen and a couple of hundred faces, and at 4 it stays a fine net of about 17 LEDs a face, nearly smooth.
-// Knob 3: Swing. How far and how fast the net moves between coarse and fine. Opening at 0 it breathes by a third of its range in a slow random walk with a slower wobble under it; at 1 it sweeps most of the way and does it three times as quickly, so edges close faster than the eye can follow each one.
-// Knob 4: Relief. How tall the hills and hollows are, opening low. Low relief is a gentle plain where almost every edge is cheap to fold and the facets grow all alike; high relief bends the surface hard, shadows deepen, and the net holds its small faces on the ridges and folds its big ones on the flats.
+// Knob 1: Hue. Turns every face colour round the wheel except the deepest hollows, which stay blue slate so shadows never go brown. At 0 the land climbs from slate hollows through terracotta and ochre to ivory crests; a quarter turn makes it violet and half a turn blue.
+// Knob 2: Detail. 0 to 4, opening at 2. The middle of how fine the net is. At 0 it stays coarse, between about 14 and 50 triangles; at 4 it stays fine, up to 504 faces of about 17 LEDs that read almost smooth. The opening swings between a few dozen and a couple of hundred.
+// Knob 3: Swing. 0 to 1, opening at 0. How far the net travels between coarse and fine, and how fast. At 0 it wanders over about a third of its range at a slow walk; at 1 it sweeps more than half the range at three times the pace, and edges close faster than the eye can follow each one.
+// Knob 4: Relief. 0 to 1, opening near 0.06. How tall the hills and hollows stand. Low relief makes a gentle plain where every edge costs about the same, so the facets grow evenly; high relief steepens the slopes and deepens the shadows, and the net keeps small faces on the ridges while it folds big ones on the flats.
 
 const W = 64, H = 128, NPX = W * H;
 const { floor, min, max, abs, exp, sqrt, sin, cos, tanh, PI } = Math;
@@ -43,7 +43,7 @@ const KMAXTRI = 10;          // the folding stops at this many triangles
 const QMIN = 0.16;           // a triangle thinner than this (1 is equilateral) may not be made
 const LW = 0.05;             // weight of the edge length, so a flat plain folds evenly
 const RN = 1.2;              // each edge's price is nudged by up to this much, differently for every order
-const HCAP = 24000;
+const HCAP = 24000;          // edges the heap may hold; its last slot is scratch
 const LZ = 0.7, LH = 0.714, LA = -2.5;   // the light is low and swings slowly about the upper left
 
 // ---- the lattice ----------------------------------------------------------
@@ -68,8 +68,7 @@ function buildLattice() {
       if (r === ROWS - 1) s |= 8;
       let px = x, py = y;
       if (!s) {
-        px += (Math.random() - 0.5) * 0.22 * dx;
-        py += (Math.random() - 0.5) * 0.22 * dy;
+        px += (Math.random() - 0.5) * 0.22 * dx; py += (Math.random() - 0.5) * 0.22 * dy;
       }
       row.push(vx.length);
       vx.push(px);
@@ -97,8 +96,7 @@ function buildLattice() {
   for (let t = 0; t < M; t++) {
     const a = tl[3 * t], b = tl[3 * t + 1], c = tl[3 * t + 2];
     if ((vx[b] - vx[a]) * (vy[c] - vy[a]) - (vy[b] - vy[a]) * (vx[c] - vx[a]) < 0) {
-      tl[3 * t + 1] = c;
-      tl[3 * t + 2] = b;
+      tl[3 * t + 1] = c; tl[3 * t + 2] = b;
     }
   }
   const seen = new Set(), el = [];
@@ -126,29 +124,22 @@ function newBumps() {
   const cells = [0, 1, 2, 3, 4, 5, 6, 7];
   for (let i = cells.length - 1; i > 0; i--) {
     const j = floor(Math.random() * (i + 1)), t = cells[i];
-    cells[i] = cells[j];
-    cells[j] = t;
+    cells[i] = cells[j]; cells[j] = t;
   }
   const sg = [];
   for (let i = 0; i < NB; i++) sg.push(i % 3 === 1 ? -1 : 1);
   for (let i = sg.length - 1; i > 0; i--) {
     const j = floor(Math.random() * (i + 1)), t = sg[i];
-    sg[i] = sg[j];
-    sg[j] = t;
+    sg[i] = sg[j]; sg[j] = t;
   }
   for (let i = 0; i < NB; i++) {
     const cx = cells[i % 8] % 2, cy = floor(cells[i % 8] / 2);
-    B.x[i] = 8 + cx * 32 + Math.random() * 16;
-    B.y[i] = 4 + cy * 30 + Math.random() * 22;
-    B.th[i] = Math.random() * TAU;
+    B.x[i] = 8 + cx * 32 + Math.random() * 16; B.y[i] = 4 + cy * 30 + Math.random() * 22; B.th[i] = Math.random() * TAU;
     B.om[i] = (0.015 + 0.03 * Math.random()) * (Math.random() < 0.5 ? -1 : 1);
     B.sg[i] = i < NBIG ? 16 + 8 * Math.random() : i < NMID ? 9 + 5 * Math.random() : i < NSMALL ? 6 + 3 * Math.random() : 28 + 10 * Math.random();
-    B.asp[i] = 1 + 0.6 * Math.random();
-    B.sgn[i] = sg[i];
+    B.asp[i] = 1 + 0.6 * Math.random(); B.sgn[i] = sg[i];
     B.mag[i] = i < NBIG ? 9 + 4 * Math.random() : i < NMID ? 6 + 4 * Math.random() : i < NSMALL ? 4 + 3 * Math.random() : 4 + 3 * Math.random();
-    B.dev[i] = AS * gauss();
-    B.vx[i] = 1.5 * gauss();
-    B.vy[i] = 1.5 * gauss();
+    B.dev[i] = AS * gauss(); B.vx[i] = 1.5 * gauss(); B.vy[i] = 1.5 * gauss();
   }
   return B;
 }
@@ -156,22 +147,14 @@ function newBumps() {
 function stepBumps(B, d, R) {
   for (let i = 0; i < NB; i++) {
     // a velocity that wanders, and a weak pull toward the middle of the panel so no hill leaves for good
-    B.vx[i] = ouStep(B.vx[i], d, 6, 3.0);
-    B.vy[i] = ouStep(B.vy[i], d, 6, 3.0);
-    B.x[i] += B.vx[i] * d;
-    B.y[i] += B.vy[i] * d;
+    B.vx[i] = ouStep(B.vx[i], d, 6, 3.0); B.vy[i] = ouStep(B.vy[i], d, 6, 3.0); B.x[i] += B.vx[i] * d; B.y[i] += B.vy[i] * d;
     if (B.x[i] < -6) { B.x[i] = -12 - B.x[i]; B.vx[i] = abs(B.vx[i]); }
     if (B.x[i] > 70) { B.x[i] = 140 - B.x[i]; B.vx[i] = -abs(B.vx[i]); }
     if (B.y[i] < -10) { B.y[i] = -20 - B.y[i]; B.vy[i] = abs(B.vy[i]); }
     if (B.y[i] > 138) { B.y[i] = 276 - B.y[i]; B.vy[i] = -abs(B.vy[i]); }
-    B.th[i] += B.om[i] * d;
-    B.dev[i] = ouStep(B.dev[i], d, 14, AS);
-    B.amp[i] = B.mag[i] * (B.sgn[i] * AB + B.dev[i]) * R;
+    B.th[i] += B.om[i] * d; B.dev[i] = ouStep(B.dev[i], d, 14, AS); B.amp[i] = B.mag[i] * (B.sgn[i] * AB + B.dev[i]) * R;
     const c = cos(B.th[i]), s = sin(B.th[i]), r = sqrt(B.asp[i]);
-    B.c[i] = c;
-    B.s[i] = s;
-    B.ia[i] = r / B.sg[i];
-    B.ib[i] = 1 / (r * B.sg[i]);
+    B.c[i] = c; B.s[i] = s; B.ia[i] = r / B.sg[i]; B.ib[i] = 1 / (r * B.sg[i]);
   }
 }
 
@@ -196,7 +179,7 @@ function makePlan(lat) {
   return {
     x: new Float64Array(V), y: new Float64Array(V), z: new Float64Array(V), Q: new Float64Array(V * 10),
     alive: new Uint8Array(V), ver: new Int32Array(V), side: new Uint8Array(V),
-    vt: new Int32Array(V * CAP), vn: new Int32Array(V), ptri: new Int32Array(3 * M), tal: new Uint8Array(M),
+    vt: new Int32Array(V * CAP), vn: new Int32Array(V), ptri: new Int32Array(3 * M),
     seed: 0, mk: new Int32Array(V), mk2: new Int32Array(V), mk3: new Int32Array(V), stamp: 0, stamp3: 0, phase: 2, ei: 0,
     // the net at a fold count: who each vertex has joined, where the live ones sit, and the drawing scratch
     parent: new Int32Array(V), cx: new Float64Array(V), cy: new Float64Array(V), kd: 0,
@@ -211,55 +194,36 @@ function makePlan(lat) {
   };
 }
 
+// A binary heap of edges by price, in five parallel arrays; each entry remembers the versions of its two ends.
+function hmove(P, i, j) {
+  P.hc[i] = P.hc[j]; P.ha[i] = P.ha[j]; P.hb[i] = P.hb[j]; P.hva[i] = P.hva[j]; P.hvb[i] = P.hvb[j];
+}
+
 function hpush(P, c, a, b) {
   if (P.hn >= HCAP) return;
-  const { hc, ha, hb, hva, hvb, ver } = P;
   let i = P.hn++;
-  while (i > 0) {
-    const p = (i - 1) >> 1;
-    if (hc[p] <= c) break;
-    hc[i] = hc[p];
-    ha[i] = ha[p];
-    hb[i] = hb[p];
-    hva[i] = hva[p];
-    hvb[i] = hvb[p];
-    i = p;
+  while (i > 0 && P.hc[(i - 1) >> 1] > c) {
+    hmove(P, i, (i - 1) >> 1);
+    i = (i - 1) >> 1;
   }
-  hc[i] = c;
-  ha[i] = a;
-  hb[i] = b;
-  hva[i] = ver[a];
-  hvb[i] = ver[b];
+  P.hc[i] = c; P.ha[i] = a; P.hb[i] = b; P.hva[i] = P.ver[a]; P.hvb[i] = P.ver[b];
 }
 
 function hpop(P) {
-  const { hc, ha, hb, hva, hvb } = P;
-  P.pc = hc[0];
-  P.pa = ha[0];
-  P.pb = hb[0];
-  P.pva = hva[0];
-  P.pvb = hvb[0];
-  const n = --P.hn;
+  const { hc } = P, n = --P.hn;
+  P.pc = hc[0]; P.pa = P.ha[0]; P.pb = P.hb[0]; P.pva = P.hva[0]; P.pvb = P.hvb[0];
   if (n === 0) return;
-  const c = hc[n], a = ha[n], b = hb[n], va = hva[n], vb = hvb[n];
+  hmove(P, HCAP - 1, n);
   let i = 0;
   for (;;) {
     let k = 2 * i + 1;
     if (k >= n) break;
     if (k + 1 < n && hc[k + 1] < hc[k]) k++;
-    if (hc[k] >= c) break;
-    hc[i] = hc[k];
-    ha[i] = ha[k];
-    hb[i] = hb[k];
-    hva[i] = hva[k];
-    hvb[i] = hvb[k];
+    if (hc[k] >= hc[HCAP - 1]) break;
+    hmove(P, i, k);
     i = k;
   }
-  hc[i] = c;
-  ha[i] = a;
-  hb[i] = b;
-  hva[i] = va;
-  hvb[i] = vb;
+  hmove(P, i, HCAP - 1);
 }
 
 function addTriQuadric(P, t, v0, v1, v2) {
@@ -274,19 +238,10 @@ function addTriQuadric(P, t, v0, v1, v2) {
   ny /= ln;
   nz /= ln;
   const d = -(nx * x[v0] + ny * y[v0] + nz * z[v0]);
-  const q0 = w * nx * nx, q1 = w * nx * ny, q2 = w * nx * nz, q3 = w * nx * d, q4 = w * ny * ny, q5 = w * ny * nz, q6 = w * ny * d, q7 = w * nz * nz, q8 = w * nz * d, q9 = w * d * d;
+  const q = [w * nx * nx, w * nx * ny, w * nx * nz, w * nx * d, w * ny * ny, w * ny * nz, w * ny * d, w * nz * nz, w * nz * d, w * d * d];
   for (let k = 0; k < 3; k++) {
     const o = (k === 0 ? v0 : k === 1 ? v1 : v2) * 10;
-    Q[o] += q0;
-    Q[o + 1] += q1;
-    Q[o + 2] += q2;
-    Q[o + 3] += q3;
-    Q[o + 4] += q4;
-    Q[o + 5] += q5;
-    Q[o + 6] += q6;
-    Q[o + 7] += q7;
-    Q[o + 8] += q8;
-    Q[o + 9] += q9;
+    for (let i = 0; i < 10; i++) Q[o + i] += q[i];
   }
 }
 
@@ -318,9 +273,7 @@ function evalEdge(P, B, a, b) {
   const stamp = ++P.stamp, oa = a * CAP, ob = b * CAP, na = vn[a], nb = vn[b];
   for (let i = 0; i < na; i++) {
     const o = 3 * vt[oa + i];
-    mk[ptri[o]] = stamp;
-    mk[ptri[o + 1]] = stamp;
-    mk[ptri[o + 2]] = stamp;
+    mk[ptri[o]] = stamp; mk[ptri[o + 1]] = stamp; mk[ptri[o + 2]] = stamp;
   }
   let shared = 0, common = 0;
   for (let i = 0; i < nb; i++) {
@@ -330,8 +283,7 @@ function evalEdge(P, B, a, b) {
     for (let k = 0; k < 3; k++) {
       const v = ptri[o + k];
       if (v !== a && v !== b && mk[v] === stamp && mk2[v] !== stamp) {
-        mk2[v] = stamp;
-        common++;
+        mk2[v] = stamp; common++;
       }
     }
   }
@@ -352,10 +304,7 @@ function evalEdge(P, B, a, b) {
     const cz = c === 0 ? z[a] : c === 1 ? z[b] : surf(B, cx, cy);
     const cost = q0 * cx * cx + q4 * cy * cy + q7 * cz * cz + 2 * (q1 * cx * cy + q2 * cx * cz + q3 * cx + q5 * cy * cz + q6 * cy + q8 * cz) + q9 + LW * len2;
     if (cost >= best || !shapeOk(P, a, b, cx, cy)) continue;
-    best = cost;
-    P.ex = cx;
-    P.ey = cy;
-    P.ez = cz;
+    best = cost; P.ex = cx; P.ey = cy; P.ez = cz;
   }
   if (best >= 1e299) return -1;
   const hh = Math.imul(a * 73856093 ^ b * 19349663 ^ P.seed, 0x9e3779b1) >>> 0;
@@ -366,8 +315,7 @@ function dropTri(P, v, t) {
   const { vt, vn } = P, o = v * CAP, n = vn[v];
   for (let i = 0; i < n; i++)
     if (vt[o + i] === t) {
-      vt[o + i] = vt[o + n - 1];
-      vn[v] = n - 1;
+      vt[o + i] = vt[o + n - 1]; vn[v] = n - 1;
       return;
     }
 }
@@ -378,23 +326,15 @@ function pushEdge(P, B, a, b) {
 }
 
 function foldEdge(P, B, a, b) {
-  const { vt, vn, ptri, tal, x, y, z, Q, ver, alive, side } = P;
+  const { vt, vn, ptri, x, y, z, Q, ver, alive, side } = P;
   const x2 = P.ex, y2 = P.ey, z2 = P.ez, na = vn[a];
   const k = P.n++;
-  P.oa[k] = a;
-  P.ob[k] = b;
-  P.opx[k] = x2;
-  P.opy[k] = y2;
-  P.oax[k] = x[a];
-  P.oay[k] = y[a];
-  P.obx[k] = x[b];
-  P.oby[k] = y[b];
+  P.oa[k] = a; P.ob[k] = b; P.opx[k] = x2; P.opy[k] = y2; P.oax[k] = x[a]; P.oay[k] = y[a]; P.obx[k] = x[b]; P.oby[k] = y[b];
   P.ol[k] = sqrt((x[a] - x[b]) * (x[a] - x[b]) + (y[a] - y[b]) * (y[a] - y[b]));
   let dead = 0;
   for (let i = 0; i < na; i++) {
     const t = vt[a * CAP + i], o = 3 * t;
     if (ptri[o] === b || ptri[o + 1] === b || ptri[o + 2] === b) {
-      tal[t] = 0;
       dead++;
       const c = ptri[o] !== a && ptri[o] !== b ? ptri[o] : ptri[o + 1] !== a && ptri[o + 1] !== b ? ptri[o + 1] : ptri[o + 2];
       dropTri(P, c, t);
@@ -406,17 +346,10 @@ function foldEdge(P, B, a, b) {
       vt[b * CAP + vn[b]++] = t;
     }
   }
-  vn[a] = 0;
-  alive[a] = 0;
-  ver[a]++;
-  ver[b]++;
-  x[b] = x2;
-  y[b] = y2;
-  z[b] = z2;
+  vn[a] = 0; alive[a] = 0; ver[a]++; ver[b]++; x[b] = x2; y[b] = y2; z[b] = z2;
   for (let i = 0; i < 10; i++) Q[b * 10 + i] += Q[a * 10 + i];
   side[b] |= side[a];
-  P.tris -= dead;
-  P.tc[k + 1] = P.tris;
+  P.tris -= dead; P.tc[k + 1] = P.tris;
   // the edges that now meet at the new point are priced again
   const n = vn[b], m3 = ++P.stamp3;
   P.mk3[b] = m3;
@@ -435,42 +368,22 @@ function foldEdge(P, B, a, b) {
 function planBegin(P, L, B) {
   const V = L.V, M = L.M;
   for (let v = 0; v < V; v++) {
-    P.x[v] = L.x[v];
-    P.y[v] = L.y[v];
-    P.z[v] = surf(B, L.x[v], L.y[v]);
-    P.alive[v] = 1;
-    P.ver[v] = 0;
-    P.side[v] = L.side[v];
-    P.vn[v] = 0;
-    P.parent[v] = v;
-    P.cx[v] = L.x[v];
-    P.cy[v] = L.y[v];
+    P.x[v] = L.x[v]; P.y[v] = L.y[v]; P.z[v] = surf(B, L.x[v], L.y[v]); P.alive[v] = 1; P.ver[v] = 0; P.side[v] = L.side[v]; P.vn[v] = 0;
+    P.parent[v] = v; P.cx[v] = L.x[v]; P.cy[v] = L.y[v];
   }
   P.kd = 0;
   P.Q.fill(0);
   P.mk.fill(0);
   P.mk2.fill(0);
   P.mk3.fill(0);
-  P.stamp = 0;
-  P.stamp3 = 0;
+  P.stamp = 0; P.stamp3 = 0;
   for (let t = 0; t < M; t++) {
     const a = L.tri[3 * t], b = L.tri[3 * t + 1], c = L.tri[3 * t + 2];
-    P.ptri[3 * t] = a;
-    P.ptri[3 * t + 1] = b;
-    P.ptri[3 * t + 2] = c;
-    P.tal[t] = 1;
-    P.vt[a * CAP + P.vn[a]++] = t;
-    P.vt[b * CAP + P.vn[b]++] = t;
+    P.ptri[3 * t] = a; P.ptri[3 * t + 1] = b; P.ptri[3 * t + 2] = c; P.vt[a * CAP + P.vn[a]++] = t; P.vt[b * CAP + P.vn[b]++] = t;
     P.vt[c * CAP + P.vn[c]++] = t;
     addTriQuadric(P, t, a, b, c);
   }
-  P.hn = 0;
-  P.n = 0;
-  P.tris = M;
-  P.tc[0] = M;
-  P.ei = 0;
-  P.phase = 0;
-  P.seed = floor(Math.random() * 1e9);
+  P.hn = 0; P.n = 0; P.tris = M; P.tc[0] = M; P.ei = 0; P.phase = 0; P.seed = floor(Math.random() * 1e9);
 }
 
 // Prices some edges, or folds some, and says whether the order is finished. Called a little each frame.
@@ -510,17 +423,11 @@ function setLevel(P, k) {
   const { parent, cx, cy } = P;
   while (P.kd < k) {
     const i = P.kd++;
-    parent[P.oa[i]] = P.ob[i];
-    cx[P.ob[i]] = P.opx[i];
-    cy[P.ob[i]] = P.opy[i];
+    parent[P.oa[i]] = P.ob[i]; cx[P.ob[i]] = P.opx[i]; cy[P.ob[i]] = P.opy[i];
   }
   while (P.kd > k) {
     const i = --P.kd, a = P.oa[i], b = P.ob[i];
-    parent[a] = a;
-    cx[b] = P.obx[i];
-    cy[b] = P.oby[i];
-    cx[a] = P.oax[i];
-    cy[a] = P.oay[i];
+    parent[a] = a; cx[b] = P.obx[i]; cy[b] = P.oby[i]; cx[a] = P.oax[i]; cy[a] = P.oay[i];
   }
 }
 
@@ -538,8 +445,7 @@ export function setup(params) {
   };
   for (let i = 0; i < NW; i++) {
     const k = TAU / (22 + 26 * Math.random()), a = TAU * Math.random();
-    params.st.wx[i] = k * cos(a);
-    params.st.wy[i] = k * sin(a);
+    params.st.wx[i] = k * cos(a); params.st.wy[i] = k * sin(a);
   }
 }
 
@@ -564,10 +470,7 @@ function trisAt(P, k) {
 
 function spark(st, x, y, s) {
   const i = st.fn++ & 15;
-  st.fx[i] = x;
-  st.fy[i] = y;
-  st.fa[i] = 0;
-  st.fs[i] = s;
+  st.fx[i] = x; st.fy[i] = y; st.fa[i] = 0; st.fs[i] = s;
 }
 
 export function update(dt, input, params) {
@@ -577,14 +480,12 @@ export function update(dt, input, params) {
   st.k = [k1, k2, k3, k4];
   const d = cl(dt || 0, 0, 0.1), Rt = 0.5 + 1.35 * sqrt(k4);
   if (!st.init) {
-    st.init = true;
-    st.R = Rt;
+    st.init = true; st.R = Rt;
     for (let i = 0; i < 400; i++) stepBumps(st.B, 0.1, st.R);
     const P0 = st.S[0];
     planBegin(P0, st.lat, st.B);
     while (!planRun(P0, st.lat, st.B, 400));
-    st.planR = st.R;
-    st.Lk = floor(levelOf(P0, 60 + 100 * Math.random()));
+    st.planR = st.R; st.Lk = floor(levelOf(P0, 60 + 100 * Math.random()));
   }
   st.R += (Rt - st.R) * (1 - exp(-d / 0.35));
   stepBumps(st.B, d, st.R);
@@ -596,16 +497,13 @@ export function update(dt, input, params) {
   const h0 = sum / 18;
   for (let i = 0; i < NB; i++) pk = max(pk, abs(surf(st.B, cl(st.B.x[i], 0, W), cl(st.B.y[i], 0, H)) - h0));
   const kr = st.seen ? 1 - exp(-d / 2.5) : 1;
-  st.seen = true;
-  st.h0 += (h0 - st.h0) * kr;
-  st.hr += (max(HRMIN, pk * HRK) - st.hr) * kr;
+  st.seen = true; st.h0 += (h0 - st.h0) * kr; st.hr += (max(HRMIN, pk * HRK) - st.hr) * kr;
   const P = st.S[st.cur], Q = st.S[1 - st.cur];
 
   // The fineness walks: a quick random walk and a slow one, squeezed to a plateau at each end, around the
   // Detail knob's middle. Swing widens it and speeds it.
   const sw = 0.8 + 1.7 * k3, amp = 0.3 + 0.27 * k3;
-  st.z1 = ouStep(st.z1, d * sw, 5.5, 1);
-  st.z2 = ouStep(st.z2, d * sw, 19, 1);
+  st.z1 = ouStep(st.z1, d * sw, 5.5, 1); st.z2 = ouStep(st.z2, d * sw, 19, 1);
   const w = tanh(1.25 * (0.85 * st.z1 + 0.5 * st.z2));
   const tgt = cl(0.04 + 0.92 * (k2 / 4) + amp * w, 0.1, 1);
   st.s += (tgt - st.s) * (1 - exp(-d / 0.3));
@@ -628,26 +526,19 @@ export function update(dt, input, params) {
       st.phase = 1;
     }
   } else if (st.phase === 1) {
-    if (planRun(Q, st.lat, st.B, 90)) {
-      st.phase = 3;
-      st.wait = 0;
-      st.planR = st.R;
+    if (planRun(Q, st.lat, st.B, 60)) {
+      st.phase = 3; st.wait = 0; st.planR = st.R;
     }
   } else if (st.phase === 3) {
     // the new order waits for a moment when the net is fine, where the swap is hardest to see
     st.wait += d;
     if (trisAt(P, st.Lk) > 120 || st.wait > 10) {
-      st.phase = 2;
-      st.fade = 0;
+      st.phase = 2; st.fade = 0;
     }
   } else {
     st.fade += d / 0.45;
     if (st.fade >= 1) {
-      st.Lk = levelOf(Q, trisAt(P, st.Lk));
-      st.cur = 1 - st.cur;
-      st.phase = 0;
-      st.age = 0;
-      st.buildAt = 6 + 5 * Math.random();
+      st.Lk = levelOf(Q, trisAt(P, st.Lk)); st.cur = 1 - st.cur; st.phase = 0; st.age = 0; st.buildAt = 6 + 5 * Math.random();
     }
   }
   for (let i = 0; i < 16; i++) if (st.fa[i] < 9) st.fa[i] += d;
@@ -675,8 +566,7 @@ function buildKeys(st, hue) {
   for (let i = 0; i < 8; i++) {
     const r = KEY[i][1], g = KEY[i][2], b = KEY[i][3];
     const f = i === 0 ? 0 : i === 1 ? 0.6 : 1;
-    K[3 * i] = r + (cl(m0 * r + m1 * g + m2 * b, 0, 255) - r) * f;
-    K[3 * i + 1] = g + (cl(m3 * r + m4 * g + m5 * b, 0, 255) - g) * f;
+    K[3 * i] = r + (cl(m0 * r + m1 * g + m2 * b, 0, 255) - r) * f; K[3 * i + 1] = g + (cl(m3 * r + m4 * g + m5 * b, 0, 255) - g) * f;
     K[3 * i + 2] = b + (cl(m6 * r + m7 * g + m8 * b, 0, 255) - b) * f;
   }
 }
@@ -690,8 +580,7 @@ function faceColor(K, t, lam, g) {
   let i = 0;
   while (i < 6 && t > KEY[i + 1][0]) i++;
   const f = (t - KEY[i][0]) / (KEY[i + 1][0] - KEY[i][0]);
-  FR = (K[3 * i] + (K[3 * i + 3] - K[3 * i]) * f) * m;
-  FG = (K[3 * i + 1] + (K[3 * i + 4] - K[3 * i + 1]) * f) * m;
+  FR = (K[3 * i] + (K[3 * i + 3] - K[3 * i]) * f) * m; FG = (K[3 * i + 1] + (K[3 * i + 4] - K[3 * i + 1]) * f) * m;
   FB = (K[3 * i + 2] + (K[3 * i + 5] - K[3 * i + 2]) * f) * m;
 }
 
@@ -708,15 +597,8 @@ function renderView(st, P, Lk, R, G, Bc, o) {
   tr[o + 4] = -1;
   if (f > 1e-4 && kf < P.n) {
     const ta = P.oa[kf], tb = P.ob[kf];
-    dx[ta] = cx[ta] + (P.opx[kf] - cx[ta]) * e;
-    dy[ta] = cy[ta] + (P.opy[kf] - cy[ta]) * e;
-    dx[tb] = cx[tb] + (P.opx[kf] - cx[tb]) * e;
-    dy[tb] = cy[tb] + (P.opy[kf] - cy[tb]) * e;
-    tr[o] = dx[ta];
-    tr[o + 1] = dy[ta];
-    tr[o + 2] = dx[tb];
-    tr[o + 3] = dy[tb];
-    tr[o + 4] = e;
+    dx[ta] = cx[ta] + (P.opx[kf] - cx[ta]) * e; dy[ta] = cy[ta] + (P.opy[kf] - cy[ta]) * e; dx[tb] = cx[tb] + (P.opx[kf] - cx[tb]) * e;
+    dy[tb] = cy[tb] + (P.opy[kf] - cy[tb]) * e; tr[o] = dx[ta]; tr[o + 1] = dy[ta]; tr[o + 2] = dx[tb]; tr[o + 3] = dy[tb]; tr[o + 4] = e;
   }
   for (let v = 0; v < V; v++) {
     let r = v;
@@ -770,10 +652,7 @@ function renderView(st, P, Lk, R, G, Bc, o) {
         if (!s12 && d12 < dl) dl = d12;
         if (!s20 && d20 < dl) dl = d20;
         const la = dl < 1e8 ? ls * cl(hw + 0.5 - dl, 0, 1) : 0, q = y * W + x;
-        R[q] += cov * (cr + (58 - cr) * la);
-        G[q] += cov * (cg + (52 - cg) * la);
-        Bc[q] += cov * (cb + (62 - cb) * la);
-        AW[q] += cov;
+        R[q] += cov * (cr + (58 - cr) * la); G[q] += cov * (cg + (52 - cg) * la); Bc[q] += cov * (cb + (62 - cb) * la); AW[q] += cov;
       }
     }
   }
@@ -781,13 +660,9 @@ function renderView(st, P, Lk, R, G, Bc, o) {
     const wgt = AW[q];
     if (wgt > 0.02) {
       const k = 1 / wgt;
-      R[q] *= k;
-      G[q] *= k;
-      Bc[q] *= k;
+      R[q] *= k; G[q] *= k; Bc[q] *= k;
     } else {
-      R[q] = 46;
-      G[q] = 44;
-      Bc[q] = 54;
+      R[q] = 46; G[q] = 44; Bc[q] = 54;
     }
   }
 }
@@ -807,9 +682,7 @@ function stroke(R, G, Bc, ax, ay, bx, by, a) {
       const ex = qx - tt * sx, ey = qy - tt * sy;
       const q = a * cl((1.5 - sqrt(ex * ex + ey * ey)) / 1.1, 0, 1), o = y * W + x;
       if (q > 0.004) {
-        R[o] += (255 - R[o]) * q;
-        G[o] += (247 - G[o]) * q;
-        Bc[o] += (222 - Bc[o]) * q;
+        R[o] += (255 - R[o]) * q; G[o] += (247 - G[o]) * q; Bc[o] += (222 - Bc[o]) * q;
       }
     }
 }
@@ -830,9 +703,7 @@ export function draw(display, params) {
     al = sstep(0, 1, st.fade);
     renderView(st, Q, levelOf(Q, trisAt(P, st.Lk)), CR, CG, CB, 5);
     for (let o = 0; o < NPX; o++) {
-      R[o] += (CR[o] - R[o]) * al;
-      G[o] += (CG[o] - G[o]) * al;
-      Bc[o] += (CB[o] - Bc[o]) * al;
+      R[o] += (CR[o] - R[o]) * al; G[o] += (CG[o] - G[o]) * al; Bc[o] += (CB[o] - Bc[o]) * al;
     }
   }
   for (let v = 0; v < 2; v++) {
@@ -851,9 +722,7 @@ export function draw(display, params) {
         const qx = x + 0.5 - sx, qy = y + 0.5 - sy;
         const q = k * exp(-(qx * qx + qy * qy) / (2 + 6 * (1 - u))), o = y * W + x;
         if (q > 0.004) {
-          R[o] += (255 - R[o]) * q;
-          G[o] += (247 - G[o]) * q;
-          Bc[o] += (222 - Bc[o]) * q;
+          R[o] += (255 - R[o]) * q; G[o] += (247 - G[o]) * q; Bc[o] += (222 - Bc[o]) * q;
         }
       }
   }
