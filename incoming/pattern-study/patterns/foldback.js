@@ -9,12 +9,12 @@
 // Round:   301
 // ===============================
 // @matrix 64x128
-// @knobs Hue=0..1, Drive=0..4, Folds=3..8, Bias=-0.8..0.8
+// @knobs Hue=0..1, Drive=0..4, Folds=4..9, Bias=-0.4..0.4
 //
 // Knob 1: Hue. Turns the whole palette round the wheel while the ground only sways about indigo; at 0 the curve is acid lime, the input trace magenta, the output trace pale cyan and the beam a warm white.
 // Knob 2: Drive. 0 to 4, opening at 2. How large the input swings, from a trace that hugs the middle of the curve and comes out as a plain copy of itself to one that is thrown out to the walls and across every fold. A slow swell rides on top, so at the middle the beam still sweeps from a narrow wobble to the full width of the panel and back.
 // Knob 3: Folds. 3 to 8, opening at 3 (the minimum). How many times the curve folds, and which curve it leans towards, from a clipped or saturating line at the low end to sine, triangle and Chebyshev folds that crowd together at the high end. The curve breathes about this value on its own and slides between kinds, so it never settles into one shape.
-// Knob 4: Bias. -0.8 to 0.8, opening near the middle. A constant offset added to the input, which shifts the trace sideways and sends it through the lopsided half of the curve, so the output is squashed against one wall and the folds on that side come in pairs.
+// Knob 4: Bias. -0.4 to 0.4, opening near the middle. A constant offset added to the input, which shifts the trace sideways and sends it through the lopsided half of the curve, so the output is squashed against one wall and the folds on that side come in pairs.
 
 const W = 64, H = 128, NPX = W * H;
 const { floor, min, max, abs, exp, sqrt, sin, cos, tanh, asin, acos, pow, PI } = Math;
@@ -33,13 +33,18 @@ const SUB = 1 / 60;        // one step of the signal
 const RPS = 22;            // rows of trace per second of signal
 const NS = 128;            // ring of samples
 const NTR = 100;           // samples a trace draws, which is 36 rows
-const PRE = 3;             // seconds run before the first frame
+const PRE = 14;            // seconds run before the first frame
+const HN = 28, TAUH = 22;  // the afterglow of the curve box: 28 x 28 cells of 2 LEDs, fading with this time constant in seconds
 const NC = 112;            // segments of the curve
-const MAXSP = 16, SLIFE = 0.6;
-const FREQ = [0.62, 1.01, 1.69];    // Hz, with no ratio between them
-const WBASE = [0.5, 0.3, 0.2];
-const FM = [0.037, 0.053, 0.071];   // how fast each frequency wanders
-const WF = [0.021, 0.034, 0.047];   // how fast each partial's level swells
+const MAXSP = 16, SLIFE = 0.5;
+const FREQ = [0.71, 1.13, 1.87, 0.37, 2.71];    // Hz, with no ratio between them
+const WBASE = [0.55, 0.3, 0.15, 0.25, 0.09];
+const FM = [0.037, 0.053, 0.071, 0.0443, 0.0617];   // how fast each frequency wanders
+const WF = [0.021, 0.034, 0.047, 0.0269, 0.0391];   // how fast each partial's level swells
+const RR = [2.37, 0.61, 3.83];      // the three ripples of the curve, as multiples of its fold frequency
+const RA = [0.32, 0.26, 0.18];      // how deep each can get
+const RF = [0.0391, 0.0287, 0.0523]; // how fast its depth swells
+const RD = [0.0917, 0.0641, 0.1213];    // how fast it slides along the curve, in turns a second
 
 // ---- colour ---------------------------------------------------------------
 function hsv(h, s, v, out, o) {
@@ -59,16 +64,16 @@ function dim(h, s, v, out, o) {
 export function setup(params) {
   const r = () => Math.random() * TAU;
   params.st = {
-    t: -PRE, init: false, acc: 0, k: [0, 2, 3, 0.06], ks: [0, 2, 3, 0.06],
-    ph: [r(), r(), r()], fmp: [r(), r(), r()], wp: [r(), r(), r()], pa: [r(), r(), r(), r(), r(), r()], pc: [r(), r(), r(), r()],
-    kf: 3, w: new Float64Array(5), sgn: 0, lastSpark: -9,
+    t: -PRE, init: false, acc: 0, k: [0, 2, 4, 0.06], ks: [0, 2, 4, 0.06],
+    ph: [r(), r(), r(), r(), r()], fmp: [r(), r(), r(), r(), r()], wp: [r(), r(), r(), r(), r()], pa: [r(), r(), r(), r(), r(), r()], pc: Array.from({ length: 18 }, r), pd: [r(), r(), r(), r(), r(), r(), r(), r()],
+    c: { kfL: 4, kfR: 4, wL: new Float64Array(5), wR: new Float64Array(5), ph: 0, sh: 0, gl: 1, rp: new Float64Array(3), rq: new Float64Array(3) }, sgn: 0, lastSpark: -9, o1: 0, o2: 0,
     xin: new Float32Array(NS), fout: new Float32Array(NS), fl: new Float32Array(NS), head: 0,
-    mem: new Float32Array(W), px: 0,
+    mem: new Float32Array(W), px: 0, heat: new Float32Array(HN * HN),
     sx: new Float32Array(MAXSP), sy: new Float32Array(MAXSP), sa: new Float32Array(MAXSP).fill(9),
     sang: new Float32Array(MAXSP * 4), sv: new Float32Array(MAXSP * 4), sn: 0,
-    hue: -9, pal: new Float32Array(12), lin: new Float32Array(36 * 3), lout: new Float32Array(36 * 3),
+    hue: -9, pal: new Float32Array(15), lin: new Float32Array(36 * 3), lout: new Float32Array(36 * 3),
     bgR: new Float32Array(NPX), bgG: new Float32Array(NPX), bgB: new Float32Array(NPX),
-    Lc: new Float32Array(NPX), Li: new Float32Array(NPX), Lo: new Float32Array(NPX), Lb: new Float32Array(NPX), Lh: new Float32Array(NPX),
+    Lc: new Float32Array(NPX), Li: new Float32Array(NPX), Lo: new Float32Array(NPX), Lb: new Float32Array(NPX), Lh: new Float32Array(NPX), Lg: new Float32Array(NPX), Fi: new Float32Array(NPX), Fo: new Float32Array(NPX),
     R: new Float32Array(NPX), G: new Float32Array(NPX), B: new Float32Array(NPX),
     cx: new Float32Array(NC + 1), cy: new Float32Array(NC + 1),
   };
@@ -78,49 +83,79 @@ export function setup(params) {
 
 // ---- the curve ------------------------------------------------------------
 // Five kinds on a line, 0 hard clip, 1 tanh, 2 sine fold, 3 triangle fold, 4 Chebyshev. The position p along the line wanders
-// on slow incommensurate sines, and each point of the curve is the blend of the two kinds beside p.
+// on slow incommensurate sines, and each point of the curve is the blend of the two kinds beside p. Four more slow wanderers
+// shift the fold pattern sideways, tilt its phase, lower its reach and ripple it, so the curve is seldom the same twice.
 function curveParams(st, t) {
-  const k3 = st.ks[2], pc = st.pc;
-  st.kf = max(1.4, k3 + 0.9 * sin(TAU * 0.037 * t + pc[0]) + 0.6 * sin(TAU * 0.0171 * t + pc[1]));
-  const p = cl(1.6 + 0.55 * (k3 - 3) + 1.6 * (0.6 * sin(TAU * 0.0233 * t + pc[2]) + 0.4 * sin(TAU * 0.0089 * t + pc[3])), 0, 4);
-  for (let i = 0; i < 5; i++) st.w[i] = max(0, 1 - abs(p - i));
+  const k3 = st.ks[2], pc = st.pc, c = st.c;
+  c.kfL = max(1.4, k3 + 1.15 * sin(TAU * 0.0887 * t + pc[0]) + 0.75 * sin(TAU * 0.0413 * t + pc[1]));
+  c.kfR = max(1.4, k3 + 1.15 * sin(TAU * 0.0763 * t + pc[14]) + 0.75 * sin(TAU * 0.0359 * t + pc[15]));
+  const c0 = 2.2 + 0.4 * (k3 - 4);
+  const pL = cl(c0 + 1.5 * (0.6 * sin(TAU * 0.0571 * t + pc[2]) + 0.4 * sin(TAU * 0.0217 * t + pc[3])), 0, 4);
+  const pR = cl(c0 + 1.5 * (0.6 * sin(TAU * 0.0489 * t + pc[16]) + 0.4 * sin(TAU * 0.0253 * t + pc[17])), 0, 4);
+  for (let i = 0; i < 5; i++) {
+    c.wL[i] = max(0, 1 - abs(pL - i));
+    c.wR[i] = max(0, 1 - abs(pR - i));
+  }
+  c.ph = 0.8 * sin(TAU * 0.0479 * t + pc[4]) + 0.5 * sin(TAU * 0.0197 * t + pc[5]);
+  c.sh = 0.2 * sin(TAU * 0.0337 * t + pc[6]);
+  c.gl = 0.86 + 0.14 * sin(TAU * 0.0269 * t + pc[7]);
+  for (let j = 0; j < 3; j++) {
+    c.rp[j] = RA[j] * (0.5 + 0.5 * sin(TAU * RF[j] * t + pc[8 + j]));
+    c.rq[j] = pc[11 + j] + TAU * RD[j] * t;
+  }
 }
-function fc(x, kf, w) {
+// One side of the curve, the blend of the kinds beside its position p.
+function side(x, xs, kf, w, c) {
+  const z = HP * kf * xs + c.ph;
   let f = 0;
-  const z = HP * kf * x;
-  if (w[0] > 0.001) f += w[0] * cl((0.35 * kf + 0.7) * x, -1, 1);
+  if (w[0] > 0.001) f += w[0] * cl((0.35 * kf + 0.7) * (x + c.sh), -1, 1);
   if (w[1] > 0.001) {
     const g = 0.7 * kf;
-    f += (w[1] * tanh(g * x)) / tanh(g);
+    f += (w[1] * tanh(g * (x + c.sh))) / tanh(g);
   }
   if (w[2] > 0.001) f += w[2] * sin(z);
   if (w[3] > 0.001) f += w[3] * (2 / PI) * asin(sin(z));
-  if (w[4] > 0.001) f += w[4] * cos(kf * acos(cl(x, -1, 1)));
+  if (w[4] > 0.001) f += w[4] * cos(kf * acos(xs) + c.ph);
   return f;
 }
-const lim = (z) => {
-  const a = abs(z);
-  if (a < 0.8) return z;
-  const o = 0.8 + 0.2 * tanh((a - 0.8) / 0.2);
-  return z < 0 ? -o : o;
-};
+// The left half and the right half of the curve each have a kind and a fold count of their own, joined round the middle.
+function fc(x, c) {
+  const xs = cl(x + c.sh, -1, 1), m = sstep(-0.3, 0.3, xs), kf = c.kfL + (c.kfR - c.kfL) * m;
+  let f = 0;
+  if (m < 0.999) f += (1 - m) * side(x, xs, c.kfL, c.wL, c);
+  if (m > 0.001) f += m * side(x, xs, c.kfR, c.wR, c);
+  let rs = 0, ra = 1;
+  for (let j = 0; j < 3; j++) {
+    rs += c.rp[j] * sin(RR[j] * HP * kf * xs + c.rq[j]);
+    ra += c.rp[j];
+  }
+  return (c.gl * (f + rs)) / ra;
+}
+// The input is folded back at the walls of the box, with rounded corners, so a large swing reflects instead of sticking.
+const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) * 2;
+const RC = 0.97, IRC = 1 / Math.asin(RC);
+const lim = (z) => Math.asin(RC * sin(HP * z)) * IRC;
 
 function simStep(st) {
   const t = (st.t += SUB), ks = st.ks, pa = st.pa;
   // the input: three sines whose pitches and levels wander, a slow swell of the whole and a slow offset
   let sig = 0;
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 5; i++) {
     st.ph[i] += TAU * FREQ[i] * (1 + 0.14 * sin(TAU * FM[i] * t + st.fmp[i])) * SUB;
-    sig += WBASE[i] * (1 + 0.45 * sin(TAU * WF[i] * t + st.wp[i])) * sin(st.ph[i]);
+    sig += WBASE[i] * (1 + 0.7 * sin(TAU * WF[i] * t + st.wp[i])) * sin(st.ph[i]);
   }
-  const sa = 0.6 * sin(TAU * 0.043 * t + pa[0]) + 0.4 * sin(TAU * 0.0277 * t + pa[1]);
-  const sb = 0.6 * sin(TAU * 0.019 * t + pa[2]) + 0.4 * sin(TAU * 0.0113 * t + pa[3]);
-  const A = (0.15 + 0.85 * (ks[1] / 4)) * 1.55 * (1 + 0.75 * sa);
-  const x = lim(A * sig + ks[3] + 0.22 * sb);
+  const sa = 0.6 * sin(TAU * 0.0813 * t + pa[0]) + 0.4 * sin(TAU * 0.0507 * t + pa[1]);
+  const sb = 0.6 * sin(TAU * 0.0396 * t + pa[2]) + 0.4 * sin(TAU * 0.0243 * t + pa[3]);
+  const A = (0.56 + 0.44 * (ks[1] / 4)) * 1.7 * (1 + 0.45 * sa);
+  // two slow random wobbles ride on the offset, the way a real input never sits quite still
+  const a1 = exp(-SUB / 0.9), a2 = exp(-SUB / 0.3);
+  st.o1 = st.o1 * a1 + 0.28 * sqrt(1 - a1 * a1) * gauss();
+  st.o2 = st.o2 * a2 + 0.08 * sqrt(1 - a2 * a2) * gauss();
+  const x = lim(A * sig + ks[3] + 0.3 * sb + st.o1 + st.o2);
 
   curveParams(st, t);
-  const f = fc(x, st.kf, st.w);
-  const d = fc(x + 0.012, st.kf, st.w) - fc(x - 0.012, st.kf, st.w);
+  const f = fc(x, st.c);
+  const d = fc(x + 0.012, st.c) - fc(x - 0.012, st.c);
   const sgn = d > 0.004 ? 1 : d < -0.004 ? -1 : 0;
   let flash = 0;
   if (sgn !== 0) {
@@ -149,6 +184,16 @@ function simStep(st) {
   for (let c = max(0, c0 - 1); c <= min(W - 1, c1 + 1); c++) mem[c] = 1;
   st.px = x;
 
+  // the afterglow remembers where on the curve the beam has been, so earlier shapes of the curve fade out behind it
+  const heat = st.heat, hd = exp(-SUB / TAUH);
+  for (let i = 0; i < HN * HN; i++) heat[i] *= hd;
+  const hx = (x + 1) * 14 - 0.5, hy = (1 - f) * 14 - 0.5;
+  for (let j = max(0, floor(hy) - 1); j <= min(HN - 1, floor(hy) + 2); j++)
+    for (let i = max(0, floor(hx) - 1); i <= min(HN - 1, floor(hx) + 2); i++) {
+      const ex = i - hx, ey = j - hy;
+      heat[j * HN + i] += 3.0 * SUB * exp(-(ex * ex + ey * ey) / 1.1);
+    }
+
   st.head = (st.head + 1) & (NS - 1);
   st.xin[st.head] = x;
   st.fout[st.head] = f;
@@ -158,7 +203,7 @@ function simStep(st) {
 export function update(dt, input, params) {
   if (!params.st) setup(params);
   const st = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
-  st.k = [cl(kv[0], 0, 1), cl(kv[1], 0, 4), cl(kv[2], 3, 8), cl(kv[3], -0.8, 0.8)];
+  st.k = [cl(kv[0], 0, 1), cl(kv[1], 0, 4), cl(kv[2], 4, 9), cl(kv[3], -0.4, 0.4)];
   const d = cl(dt || 0, 0, 0.1);
   if (!st.init) {
     st.init = true;
@@ -178,17 +223,25 @@ export function update(dt, input, params) {
 }
 
 // ---- drawing --------------------------------------------------------------
-function buildPal(st, h) {
-  const P = st.pal;
-  hsv(0.2 + h, 0.8, 1, P, 0);     // the curve, acid lime
-  hsv(0.145 + h, 0.4, 1, P, 3);   // the beam, a warm white
-  hsv(0.19 + h, 0.5, 1, P, 6);    // sparks
-  hsv(0.5 + h, 0.3, 1, P, 9);     // the output trace head
+// The four hues each drift a little way on their own on slow incommensurate sines, so the lime leans yellow and then green,
+// the magenta leans violet and then rose, and no two minutes wear quite the same palette.
+const HDA = [0.06, 0.06, 0.05, 0.04], HDF = [0.0231, 0.0193, 0.0263, 0.0171], HDG = [0.0137, 0.0113, 0.0157, 0.0097];
+function palette(st, h) {
+  const P = st.pal, t = st.t, pd = st.pd;
+  const dr = (i) => HDA[i] * (0.6 * sin(TAU * HDF[i] * t + pd[2 * i]) + 0.4 * sin(TAU * HDG[i] * t + pd[2 * i + 1]));
+  const hl = h + dr(0), hm = h + dr(1), hc = h + dr(2), hb = h + dr(3);
+  hsv(0.2 + hl, 0.8, 1, P, 0);     // the curve, acid lime
+  hsv(0.145 + hb, 0.4, 1, P, 3);   // the beam, a warm white
+  hsv(0.19 + hl, 0.5, 1, P, 6);    // sparks
+  hsv(0.5 + hc, 0.3, 1, P, 9);     // the output trace head
+  hsv(0.27 + hl, 0.85, 0.8, P, 12); // the afterglow of the curve
   for (let k = 0; k < 36; k++) {
-    const b = 0.26 + 0.74 * exp(-k / 11);
-    dim(0.865 + h, 0.85, b, st.lin, k * 3);
-    dim(0.5 + h, 0.4, b, st.lout, k * 3);
+    const b = 0.36 + 0.64 * exp(-k / 13);
+    dim(0.865 + hm, 0.85, b, st.lin, k * 3);
+    dim(0.5 + hc, 0.4, b, st.lout, k * 3);
   }
+}
+function buildBg(st, h) {
   // the ground: deep indigo that only sways with the knob, so it never goes brown; guide lines in a pale tone of it
   const bgh = 0.68 + 0.07 * sin(TAU * h), gl = [0, 0, 0], bg = [0, 0, 0];
   hsv(bgh - 0.02, 0.3, 1, gl, 0);
@@ -271,21 +324,48 @@ export function draw(display, params) {
   if (!st.init) update(0, { knobValues: st.k }, params);
   if (abs(st.k[0] - st.hue) > 1e-3) {
     st.hue = st.k[0];
-    buildPal(st, st.hue);
+    buildBg(st, st.hue);
   }
+  palette(st, st.hue);
   const { R, G, B, Lc, Li, Lo, Lb, Lh, pal, xin, fout, fl, head, mem } = st;
   Lc.fill(0); Li.fill(0); Lo.fill(0); Lb.fill(0); Lh.fill(0);
 
+  // the afterglow, interpolated from its cells to the LEDs of the curve box
+  const { Lg, heat } = st;
+  for (let y = BY0; y < BY1; y++) {
+    const v = (y - BY0 + 0.5) / 2 - 0.5, j0 = floor(v), fy = v - j0, r0 = cl(j0, 0, HN - 1) * HN, r1 = cl(j0 + 1, 0, HN - 1) * HN;
+    for (let x = CX - HALF; x < CX + HALF; x++) {
+      const u = (x - (CX - HALF) + 0.5) / 2 - 0.5, i0 = floor(u), fx = u - i0, a0 = cl(i0, 0, HN - 1), a1 = cl(i0 + 1, 0, HN - 1);
+      const h = (heat[r0 + a0] * (1 - fx) + heat[r0 + a1] * fx) * (1 - fy) + (heat[r1 + a0] * (1 - fx) + heat[r1 + a1] * fx) * fy;
+      Lg[y * W + x] = (0.8 * h) / (h + 0.8);
+    }
+  }
+
   // the curve, brighter where the beam has lately been
-  const kf = st.kf, w = st.w;
   for (let j = 0; j <= NC; j++) {
     const u = -1 + (2 * j) / NC;
     st.cx[j] = CX + u * HALF;
-    st.cy[j] = CYM - cl(fc(u, kf, w), -1.04, 1.04) * HALF;
+    st.cy[j] = CYM - cl(fc(u, st.c), -1.04, 1.04) * HALF;
   }
   for (let j = 0; j < NC; j++) {
     const xm = (st.cx[j] + st.cx[j + 1]) * 0.5, m = mem[cl(floor(xm), 0, W - 1)];
     seg(Lc, st.cx[j], st.cy[j], st.cx[j + 1], st.cy[j + 1], 1.0, 0.55, 0.66 + 0.34 * m);
+  }
+
+  // the fill between the middle line and each trace, row by row
+  const { Fi, Fo } = st, dyr = SUB * RPS, shr = st.acc * RPS;
+  Fi.fill(0); Fo.fill(0);
+  for (let k = 0; k < 36; k++) {
+    const idx = max(0, (k + 0.5 - shr) / dyr), i0 = floor(idx), fr = idx - i0;
+    const s0 = (head - i0) & (NS - 1), s1 = (head - i0 - 1) & (NS - 1);
+    const xi = CX + (xin[s0] + (xin[s1] - xin[s0]) * fr) * HALF, xo = CX + (fout[s0] + (fout[s1] - fout[s0]) * fr) * HALF;
+    const yi = BY1 + k, yo = BY0 - 1 - k;
+    const li = min(CX, xi), hi = max(CX, xi), lo = min(CX, xo), ho = max(CX, xo);
+    for (let x = 0; x < W; x++) {
+      const xc = x + 0.5;
+      Fi[yi * W + x] = 0.26 * cl(min(xc - li, hi - xc) + 0.5, 0, 1);
+      Fo[yo * W + x] = 0.26 * cl(min(xc - lo, ho - xc) + 0.5, 0, 1);
+    }
   }
 
   // the two traces, newest sample against the curve box, older ones further out; the polyline slides smoothly between steps
@@ -304,21 +384,27 @@ export function draw(display, params) {
   // the beam: up from the newest input sample to the curve, sideways to the diagonal, up to the newest output sample
   const x = xin[head], f = fout[head];
   const bx = CX + x * HALF, by = CYM - f * HALF, bd = CX + f * HALF;
-  seg(Lh, bx, BY1, bx, by, 2.4, 2.4, 0.2);
-  seg(Lh, bx, by, bd, by, 2.4, 2.4, 0.2);
-  seg(Lh, bd, by, bd, BY0, 2.4, 2.4, 0.2);
-  seg(Lb, bx, BY1, bx, by, 1.0, 0.55, 0.92);
-  seg(Lb, bx, by, bd, by, 1.0, 0.55, 0.92);
-  seg(Lb, bd, by, bd, BY0, 1.0, 0.55, 0.92);
+  seg(Lh, bx, BY1, bx, by, 2.2, 2.2, 0.13);
+  seg(Lh, bx, by, bd, by, 2.2, 2.2, 0.13);
+  seg(Lh, bd, by, bd, BY0, 2.2, 2.2, 0.13);
+  seg(Lb, bx, BY1, bx, by, 0.9, 0.5, 0.92);
+  seg(Lb, bx, by, bd, by, 0.9, 0.5, 0.92);
+  seg(Lb, bd, by, bd, BY0, 0.9, 0.5, 0.92);
 
   // compose
   const { bgR, bgG, bgB, lin, lout } = st;
-  const cr = pal[0], cg = pal[1], cb = pal[2], br = pal[3], bg = pal[4], bb = pal[5];
+  const cr = pal[0], cg = pal[1], cb = pal[2], br = pal[3], bg = pal[4], bb = pal[5], gr = pal[12], gg = pal[13], gb = pal[14];
   for (let y = 0, o = 0; y < H; y++) {
     const ki = (y >= BY1 ? y - BY1 : 0) * 3, ko = (y < BY0 ? BY0 - 1 - y : 0) * 3;
     for (let xx = 0; xx < W; xx++, o++) {
-      let r = bgR[o], g = bgG[o], b = bgB[o], a = Lc[o];
+      let r = bgR[o], g = bgG[o], b = bgB[o], a = Lg[o];
+      if (a > 0) { r += (gr - r) * a; g += (gg - g) * a; b += (gb - b) * a; }
+      a = Lc[o];
       if (a > 0) { r += (cr - r) * a; g += (cg - g) * a; b += (cb - b) * a; }
+      a = Fi[o];
+      if (a > 0) { r += (lin[ki] - r) * a; g += (lin[ki + 1] - g) * a; b += (lin[ki + 2] - b) * a; }
+      a = Fo[o];
+      if (a > 0) { r += (lout[ko] - r) * a; g += (lout[ko + 1] - g) * a; b += (lout[ko + 2] - b) * a; }
       a = Li[o];
       if (a > 0) { r += (lin[ki] - r) * a; g += (lin[ki + 1] - g) * a; b += (lin[ki + 2] - b) * a; }
       a = Lo[o];
@@ -358,7 +444,8 @@ export function draw(display, params) {
       glow(st, sx, sy, 2.2 + 5 * a, pal[6], pal[7], pal[8], 0.8 * e);
       blob(st, sx, sy, 1.9 * e + 0.6, 255, 255, 235, e);
     }
-    const k = pow(1 - a / SLIFE, 1.4);
+    const k = 1 - a / SLIFE;
+    if (k < 0.2) continue;
     for (let j = 0; j < 4; j++) {
       const v = st.sv[n * 4 + j], an = st.sang[n * 4 + j], rr = (v * (1 - exp(-a * 6))) / 6;
       blob(st, sx + cos(an) * rr, sy + sin(an) * rr, 1.0 + 0.5 * k, pal[6], pal[7], pal[8], 0.95 * k);
