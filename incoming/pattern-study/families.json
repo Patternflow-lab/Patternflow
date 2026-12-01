@@ -589,5 +589,10 @@
   "ringattractor": { "label": "고리 끌개", "color": "#3d6bff" },
   "idealfree": { "label": "이상적 자유 분포", "color": "#7bd957" },
   "invagination": { "label": "상피 함입", "color": "#e86a9c" },
-  "supercontinuum": { "label": "초연속 스펙트럼", "color": "#a259ff" }
+  "supercontinuum": { "label": "초연속 스펙트럼", "color": "#a259ff" },
+  "peristalsis": { "label": "연동 운동", "color": "#f08090" },
+  "padic": { "label": "p진 수", "color": "#7a6cf0" },
+  "echolocation": { "label": "반향 위치 측정", "color": "#58d6e8" },
+  "rayleighwave": { "label": "레일리 표면파", "color": "#d0b060" },
+  "causality": { "label": "인과 순서", "color": "#f0c030" }
 }
