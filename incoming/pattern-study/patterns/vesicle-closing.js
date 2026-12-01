@@ -79,7 +79,7 @@ for (let q = 0; q < TN; q++) {
 }
 
 const GX = 32, GY = 64, GN = GX * GY;   // the lumen grid, one cell per 2 LED
-const PRE = 8;                          // seconds run before the first frame
+const PRE = 6;                          // seconds run before the first frame
 const FR = 1 / 30;
 
 // ---- state ------------------------------------------------------------------
@@ -101,12 +101,12 @@ export function setup(params) {
     COH: new Float32Array(NB), AL: new Float32Array(NM).fill(1), DY: new Uint8Array(NM), EX: new Float32Array(NM),
     head: new Int32Array(1024), next: new Int32Array(NB), par: new Int32Array(NM), cid: new Int32Array(NM), csz: new Int32Array(NM), xl: new Int32Array(NM), el: new Float32Array(NM), wl: new Float32Array(NM),
     kT: 0.3, kb: 4, ne: 0, ktw: 0, nTarget: 200, feed: 0, turn: 0,
-    fph: [Math.random() * TAU, Math.random() * TAU, Math.random() * TAU, Math.random() * TAU], fs: 1, fso: 0,
+    fph: [Math.random() * TAU, Math.random() * TAU, Math.random() * TAU, Math.random() * TAU], fs: 1, fso: 0, ux: 0, uy: 0,
     spots: [
       { on: false, x: 0, y: 0, t: 0, dur: 1, amp: 0, env: 0, sg: 5 },
       { on: false, x: 0, y: 0, t: 0, dur: 1, amp: 0, env: 0, sg: 5 },
     ],
-    nuc: 0, bigC: 0,
+    nuc: 0, vesN: 0, vesF: 0, pend: null,
     rho: new Float32Array(GN), lab: new Int32Array(GN), stk: new Int32Array(GN), sux: new Int32Array(GN), suy: new Int32Array(GN),
     tgt: new Uint8Array(GN), La: new Float32Array(GN), lumens: 0,
     R: new Float32Array(NPX), G: new Float32Array(NPX), B: new Float32Array(NPX),
@@ -193,9 +193,6 @@ function clusters(st) {
         }
       }
   for (let m = 0; m < nm; m++) { const r = find(m); cid[m] = r; csz[r]++; }
-  let big = 0;
-  for (let m = 0; m < nm; m++) if (csz[m] >= 40) big++;
-  st.bigC = big;
 }
 
 // The sticky ends: tail tips that are short of neighbours pull on each other over a short range, and the tips of a strand,
@@ -330,9 +327,9 @@ function integrate(st) {
 }
 
 // ---- the stirring flow ------------------------------------------------------
-// A stream function on the torus, four waves whose phases drift at their own rates, so nothing repeats: the sea
-// turns, shears and sometimes pulls a vesicle thin. Speeds are LED a second.
-const FM = [[1, 1, 0.6, 53], [0, 1, 0.45, 83], [1, -1, 0.55, 71], [1, 2, 0.4, 109]];
+// A stream function on the torus, four waves whose phases drift at their own rates, so nothing repeats, and a drift of the whole sea
+// that wanders on its own: the sea turns, shears and now and then pulls a vesicle thin. Speeds are LED a second.
+const FM = [[1, 1, 0.4, 53], [0, 1, 0.3, 83], [1, -1, 0.36, 71], [1, 2, 0.28, 109]];
 const FV = [0, 0];
 function flowAt(st, x, y) {
   let u = 0, v = 0;
@@ -342,7 +339,7 @@ function flowAt(st, x, y) {
     u += c * ((TAU * m[1]) / H);
     v -= c * ((TAU * m[0]) / W);
   }
-  FV[0] = u * st.fs; FV[1] = v * st.fs;
+  FV[0] = u * st.fs + st.ux; FV[1] = v * st.fs + st.uy;
 }
 
 // ---- events ---------------------------------------------------------------
@@ -404,36 +401,46 @@ function fireSpot(st, o) {
 
 // When the sea holds fewer big membranes than its dose calls for, a bilayer sheet drifts in as an open arc and closes.
 function inject(st, d) {
-  const want = st.nTarget < 100 ? 0 : st.nTarget < 190 ? 1 : 2;
-  if (st.bigC >= want || st.nm > NM - 90) { st.nuc = 0; return; }
+  const want = st.nTarget < 100 ? 0 : st.nTarget < 190 ? 1 : 2, pd = st.pend;
   st.nuc += d;
-  if (st.nuc < 5) return;
-  // the sheet settles where the sea holds the least membrane already, and the loose lipids there are taken up into it
-  const { X, Y, cid, csz, COH } = st, nm = st.nm;
+  if (pd) {
+    // the loose lipids have faded out; now the vesicle is laid down, the whole of it, but only a stretch shows at first
+    // and the rest is uncovered from the two ends at 5 LED a second
+    pd.t -= d;
+    if (pd.t > 0) return;
+    st.pend = null;
+    const { X, Y } = st, rt = 15.5 + 3 * Math.random(), m0 = st.nm, a0 = Math.random() * TAU, span = 0.3 + 0.12 * Math.random();
+    const n = ringAt(st, m0, pd.x, pd.y, rt);
+    st.nm += n;
+    for (let m = m0; m < m0 + n; m++) {
+      const dx = wrapD(X[3 * m] - pd.x, W), dy = wrapD(Y[3 * m] - pd.y, H);
+      let da = ((atan2(dy, dx) - a0) % TAU + TAU) % TAU;
+      da = da < span * TAU ? 0 : min(da - span * TAU, TAU - da);
+      st.AL[m] = da === 0 ? 0 : -(da * rt) / 5 / 0.8;
+    }
+    st.nuc = 0;
+    return;
+  }
+  if (st.vesN >= want || st.nm > NM - 90) { st.nuc = min(st.nuc, 6); return; }
+  if (st.nuc < 12) return;
+  // the sheet settles where the sea holds no membrane within a vesicle's reach; if there is no such place yet it tries again in a few seconds
+  const { X, Y, cid, csz } = st, nm = st.nm;
   let bx = 0, by = 0, bs = 1e9;
-  for (let t = 0; t < 20; t++) {
+  for (let t = 0; t < 40; t++) {
     const x = Math.random() * W, y = Math.random() * H;
     let sc = 0;
     for (let m = 0; m < nm; m++) {
       const dx = wrapD(X[3 * m] - x, W), dy = wrapD(Y[3 * m] - y, H);
-      if (dx * dx + dy * dy < 22 * 22) sc += csz[cid[m]] >= 14 ? 3 : 1;
+      if (csz[cid[m]] >= 14 && dx * dx + dy * dy < 24 * 24) sc++;
     }
     if (sc < bs) { bs = sc; bx = x; by = y; }
   }
+  if (bs > 3) { st.nuc = 15; return; }
   for (let m = 0; m < nm; m++) {
     const dx = wrapD(X[3 * m] - bx, W), dy = wrapD(Y[3 * m] - by, H);
-    if (dx * dx + dy * dy < 22 * 22 && st.AL[m] > 0.99) st.DY[m] = 1;
+    if (dx * dx + dy * dy < 24 * 24 && st.AL[m] > 0.99) st.DY[m] = 1;
   }
-  // the whole vesicle is laid down, but only a stretch of it shows at first; the rest is uncovered from the two ends at 5 LED a second
-  const rt = 15.5 + 3 * Math.random(), m0 = st.nm, n = ringAt(st, m0, bx, by, rt), a0 = Math.random() * TAU, span = 0.3 + 0.12 * Math.random();
-  st.nm += n;
-  for (let m = m0; m < m0 + n; m++) {
-    const dx = wrapD(X[3 * m] - bx, W), dy = wrapD(Y[3 * m] - by, H);
-    let da = abs(((atan2(dy, dx) - a0) % TAU + TAU) % TAU);
-    da = da < span * TAU ? 0 : min(da - span * TAU, TAU - da) ;
-    st.AL[m] = da === 0 ? 0 : -(da * rt) / 5 / 0.8;
-  }
-  st.nuc = 0;
+  st.pend = { x: bx, y: by, t: 1 };
 }
 
 function events(st, d) {
@@ -441,6 +448,8 @@ function events(st, d) {
   // the flow and the temperature
   for (let i = 0; i < 4; i++) st.fph[i] += (TAU * d) / FM[i][3];
   st.fso = ouStep(st.fso, d, 25, 0.5);
+  st.ux = ouStep(st.ux, d, 20, 0.5 + 0.5 * heat);
+  st.uy = ouStep(st.uy, d, 20, 0.5 + 0.5 * heat);
   st.fs = (0.9 + 0.5 * heat) * (0.75 + 0.5 * tanh(st.fso));
   st.ktw = ouStep(st.ktw, d, 40, 0.5);
   st.kT = 1.15 * (0.1 + 0.12 * heat + 0.2 * heat * heat) * (1 + 0.16 * tanh(st.ktw));
@@ -521,7 +530,7 @@ function lumens(st, d) {
     for (let j = j0; j <= j1; j++) {
       const jj = (j + GY) % GY, dy = j + 0.5 - by;
       for (let ii = i0; ii <= i1; ii++) {
-        const dx = ii + 0.5 - bx, q = ((dx * dx + dy * dy) * 4) / 6.25;
+        const dx = ii + 0.5 - bx, q = ((dx * dx + dy * dy) * 4) / 9;
         if (q < 1) rho[jj * GX + ((ii + GX) % GX)] += 1 - q;
       }
     }
@@ -555,14 +564,16 @@ function lumens(st, d) {
     ncomp++;
     if (ncomp > 200) break;
   }
-  let n = 0;
+  let n = 0, v = 0;
   const ok = new Uint8Array(ncomp);
   for (let q = 0; q < ncomp; q++) {
     if (q === big) continue;
-    if (area[q] >= 6 && area[q] <= 330 && bw[q] <= 26 && bh[q] <= 26 && area[q] >= 0.42 * bw[q] * bh[q]) { ok[q] = 1; n++; }
+    if (area[q] >= 6 && area[q] <= 330 && bw[q] <= 26 && bh[q] <= 26 && area[q] >= 0.42 * bw[q] * bh[q]) { ok[q] = 1; n++; if (area[q] >= 20) v++; }
   }
   st.lumens = n;
-  const up = 1 - exp(-d / 0.3), dn = 1 - exp(-d / 0.18);
+  st.vesF += (v - st.vesF) * (1 - exp(-d / 2));
+  st.vesN = st.vesF + 0.35;
+  const up = 1 - exp(-d / 0.3), dn = 1 - exp(-d / 0.45);
   for (let c = 0; c < GN; c++) {
     const l = lab[c], t = l >= 0 && ok[l] ? 1 : 0;
     La[c] += (t - La[c]) * (t > La[c] ? up : dn);
