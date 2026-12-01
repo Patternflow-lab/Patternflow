@@ -9,10 +9,10 @@
 // Round:   306
 // ===============================
 // @matrix 64x128
-// @knobs Hue=0..1, Components=2..7, Drift=0.6..3, Spread=0.04..0.1
+// @knobs Hue=0..1, Components=0..5, Drift=0.6..3, Spread=0.04..0.1
 //
 // Knob 1: Hue. Turns the five colours of the ellipses round the wheel together. At 0 they are teal, lime, amber, magenta and violet, and a dot between two ellipses is the blend of the two.
-// Knob 2: Components. 2 to 7, opening at 2. How many Gaussians the fit has, K. The blobs the dots come from number four, so at 2 an ellipse has to cover two of them, at 4 each has its own, and above 4 a blob is shared between two ellipses. A new ellipse grows where the dots are worst explained and the weakest one fades out when K goes down.
+// Knob 2: Components. 0 to 5, opening at 2. How many Gaussians the fit has, K = 2 plus the knob rounded, so 2 to 7 and 4 at the opening. The blobs the dots come from number four, so with K at 2 an ellipse has to cover two of them, at 4 each has its own, and above 4 a blob is shared between two ellipses. A new ellipse grows where the dots are worst explained and the weakest one fades out when K goes down.
 // Knob 3: Drift. 0.6 to 3, opening at the bottom. How fast the hidden blobs wander, turn and stretch, and how far they roam. At 0.6 they glide about their own corners of the panel, at 3 they roam far enough to cross over each other every few seconds and the fit has to chase them, trailing behind.
 // Knob 4: Spread. 0.04 to 0.1, opening at 0.06. The size of the blobs and so of the scatter of the dots. At 0.04 they are small tight knots with small ellipses, at 0.1 they are wide and overlap, and the ellipses grow into each other until the colours run together.
 
@@ -341,7 +341,7 @@ function seedAll(st) {
 export function update(dt, input, params) {
   if (!params.st) setup(params);
   const st = params.st, kv = (input && input.knobValues) || [0, 2, 0.6, 0.06];
-  st.k = [cl(kv[0], 0, 1), cl(kv[1], 2, 7), cl(kv[2], 0.6, 3), cl(kv[3], 0.04, 0.1)];
+  st.k = [cl(kv[0], 0, 1), 2 + cl(kv[1], 0, 5), cl(kv[2], 0.6, 3), cl(kv[3], 0.04, 0.1)];
   const d = cl(dt || 0, 0, 0.1);
   if (!st.init) {
     st.init = true;
