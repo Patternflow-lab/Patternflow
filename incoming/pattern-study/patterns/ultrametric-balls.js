@@ -11,12 +11,12 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Prime=2..7, Fall=-1..2, Twist=-1..1
 //
-// Knob 1: Hue. Turns every disc colour round the wheel, 1 is one full turn. At the opening value 0 a digit is one of indigo, teal, rose, green, magenta, azure and violet: p = 2 uses indigo and rose, p = 3 adds teal, p = 5 adds magenta and green, p = 7 uses all seven. At 0.25 the ground goes pale cream and the beads red and green, at 0.5 it is sea green, at 0.75 slate blue. Every level of the tree also turns its palette by an amount of its own, up to 0.12 of a turn either way, and a slow wander of 0.08 (periods 97.1 and 53.9 s) sits on top.
+// Knob 1: Hue. Turns every colour round the wheel, 1 is one full turn. The ground of the big balls is always a deep cool colour, ink indigo, violet or teal at V 0.14 to 0.27, and only the beads and rims carry the hue. At the opening value 0 a digit is one of teal, rose, indigo, green, magenta, azure and violet: p = 2 uses indigo and rose, p = 3 adds teal, p = 5 adds magenta and green, p = 7 uses all seven. At 0.25 the beads run through red, lime and orange on a blue-green ground, at 0.5 through green, yellow and blue on teal, at 0.75 through sky blue, violet and red on indigo. Every level of the tree also turns its palette by an amount of its own, up to 0.15 of a turn either way, and a slow wander of up to 0.16 (periods 97.1 and 53.9 s) sits on top.
 // Knob 2: Prime. 2 to 7, opening at 2, and the tree is the one of p = 2 below 2.5, p = 3 up to 4, p = 5 up to 6 and p = 7 above, with 0.1 of play at each edge. Each ball holds p discs on a ring, each a share r = sin(pi/p) / (1 + sin(pi/p)) of its radius, 0.500, 0.464, 0.370 and 0.303, so the zoom from one level to the next is 2.00, 2.16, 2.70 and 3.30. At p = 2 five or six levels show at once as a chain of stacked discs, at p = 7 two levels show, as flowers of seven. A change of prime fades from the old tree to the new in 1.4 s.
 // Knob 3: Fall. -1 to 2, opening at 0. The zoom in e-folds a second: 0.3 + 0.7 k below 0 and 0.3 + 0.35 k above, so -0.4 at -1 (the camera rises out of the tree), 0 at -0.43 (the picture stands and only the roll and the drift move), 0.3 at the opening value (a factor 1.35 a second, a new level every 2.3 s at p = 2 and every 4.0 s at p = 7) and 1.0 at 2. The speed breathes by 22 percent on 37.1 s and 12 percent on 89.3 s.
-// Knob 4: Twist. -1 to 1, opening at 0.06. Radians of turn per e-fold of fall. The camera turns with the ring of the level it is in, at K4 times the zoom rate: 0.3 rad/s (17 degrees a second) at 1 with the opening Fall, the other way at -1, one degree a second at the opening value. Each ring is turned against its parent by K4 ln(1/r) plus a fixed amount of its own, up to 0.9 rad either way by the level's number, which is why the chain of balls meanders and, with a twist, winds into a spiral. A slow roll of 0.045 rad/s and a wander of up to 0.94 rad (periods 71.3, 127.9 and 43.7 s) are on at every setting.
+// Knob 4: Twist. -1 to 1, opening at 0.06. Radians of turn per e-fold of fall. The camera turns with the ring of the level it is in, at K4 times the zoom rate: 0.3 rad/s (17 degrees a second) at 1 with the opening Fall, the other way at -1, one degree a second at the opening value. Each ring is turned against its parent by K4 ln(1/r) plus a fixed amount of its own, up to 0.9 rad either way by the level's number, which is why the chain of balls meanders and, with a twist, winds into a spiral. A slow roll of 0.045 rad/s, a wander of up to 0.94 rad (periods 71.3, 127.9 and 43.7 s) and a pan of the view off the number by up to 20 LEDs across and 33 down (periods 83.1, 47.3, 109.7 and 61.9 s) are on at every setting.
 //
-// Exact: the tree of Z_p. The ball of radius p^-k round an integer a is the set of integers congruent to a mod p^k, and it splits into p balls of the next size by the next digit, so any two balls are nested or disjoint. Each ball is a disc with its p children on a ring, equal, touching each other and the parent from inside, which is the radius share r above (two side by side for p = 2). Every LED walks down that tree in closed form, choosing the child by angle, at most 40 levels, working in the frame of a ball a few levels above the camera so that the floats stay exact however deep the fall goes. The camera sits at the number whose digits d_k are the root of x^2 = a in Z_p, lifted by Hensel's lemma with BigInt Newton steps that double the correct digits: x^2 = 17 in Z_2, x^2 = -2 in Z_3, x^2 = -1 in Z_5, x^2 = 2 in Z_7 (digits 3, 1, 2, 6, 1, 2 and on for p = 7). The digits are exact to thousands of places, extended when the fall needs more. The zoom is 1/r a level, the white ringed discs are the real ancestors of the number, and above level 0, where Z_p has no parent, the chain goes on with the digits of the conjugate root -x so that a rise never retraces. Dressing: the colour of a ball (digit, a hash of its level, the wander), the lens shading, the rims, the thin guide circle through the children's centres and the tint a gap takes from its nearest child. The ornaments are not balls of Z_p. The pearl in the hole of the ring and the p satellites that touch the parent and two neighbours (Descartes' circle theorem gives their size) fill the gaps with dark discs that carry the same ring again, so no stretch of the panel is flat. The turn of each level's ring by a hashed angle, the roll and the speed breathing are choices of picture, not of the tree.
+// Exact: the tree of Z_p. The ball of radius p^-k round an integer a is the set of integers congruent to a mod p^k, and it splits into p balls of the next size by the next digit, so any two balls are nested or disjoint. Each ball is a disc with its p children on a ring, equal, touching each other and the parent from inside, which is the radius share r above (two side by side for p = 2). Every LED walks down that tree in closed form, choosing the child by angle, at most 40 levels, working in the frame of a ball a few levels above the camera so that the floats stay exact however deep the fall goes. The camera sits at the number whose digits d_k are the root of x^2 = a in Z_p, lifted by Hensel's lemma with BigInt Newton steps that double the correct digits: x^2 = 17 in Z_2, x^2 = -2 in Z_3, x^2 = -1 in Z_5, x^2 = 2 in Z_7 (digits 3, 1, 2, 6, 1, 2 and on for p = 7). The digits are exact to thousands of places, extended when the fall needs more. The zoom is 1/r a level, the white ringed discs are the real ancestors of the number, and above level 0, where Z_p has no parent, the chain goes on with the digits of the conjugate root -x so that a rise never retraces. Dressing: the colour of a ball (digit, a hash of its level, the wander), the split of every ball into a dark ground and the luminous beads, the lens shading, the glow just inside each rim, the rims, the thin guide circle through the children's centres and the deep tint a gap takes from the wedge it lies in. The ornaments are not balls of Z_p. The pearl in the hole of the ring and the p satellites that touch the parent and two neighbours (Descartes' circle theorem gives their size) fill the gaps with dim discs that carry the same ring again, so no stretch of the panel is flat. The turn of each level's ring by a hashed angle, the roll, the pan and the speed breathing are choices of picture, not of the tree.
 
 const W = 64, H = 128, NP = W * H;
 const { floor, ceil, min, max, abs, exp, log, pow, sqrt, sin, cos, atan2, random, PI } = Math;
@@ -32,19 +32,20 @@ const PRIMES = [2, 3, 5, 7];
 const RADICAND = [17, -2, -1, 2];
 const S0 = 27; // LEDs: radius of the ball at the camera's own level, when the fractional level is 0
 const NG = 6; // most levels above the camera that are climbed to find a ball that covers the whole panel
-const COVER = 74; // LEDs from the middle to the farthest corner is 71.6
-const WEDGE = 0.34; // how strongly a gap takes the tint of its wedge
-const GUIDE = 0.45; // opacity of the guide circle through the children's centres
-const ORN_P = 0.68; // how far an ornament disc is mixed toward ink
-const ORN_K = 0.34; // and the balls inside an ornament
-const LEVEL_HUE = 0.24; // spread of the palette's turn from one level of the tree to the next, in turns
+const COVER = 74; // LEDs from the middle to the farthest corner is 71.6, and the view pans off the number by up to 38 more
+const WEDGE = 0.4; // how far a gap is mixed toward the deep colour of its wedge
+const GLOW = 0.4; // how strongly a child's light spills into the gap round it
+const GUIDE = 0.22; // opacity of the guide circle through the children's centres
+const ORN_P = 0.55; // brightness of an ornament disc against the ground of a ball of Z_p
+const ORN_K = 0.55; // and of the balls inside an ornament
+const LEVEL_HUE = 0.3; // spread of the palette's turn from one level of the tree to the next, in turns
 const JITTER = 0.9; // radians: how far each level's own turn of its ring may stray either way
 const NR = 72;
 const MINR = 0.5; // a ball smaller than this (radius in LEDs) is not drawn
 
-// ---- the hand-made palette, one entry a digit: hue (turns), saturation, value of the fill ----
+// ---- the hand-made palette, one entry a digit: hue (turns), saturation, value of the luminous colour of a small ball ----
 const PAL = [
-  [0.5, 0.78, 0.55], [0.87, 0.52, 0.68], [0.655, 0.78, 0.58], [0.4, 0.55, 0.56], [0.81, 0.6, 0.62], [0.575, 0.7, 0.66], [0.765, 0.55, 0.68],
+  [0.5, 0.8, 0.95], [0.92, 0.66, 1], [0.655, 0.8, 1], [0.4, 0.7, 0.9], [0.81, 0.74, 1], [0.575, 0.75, 1], [0.765, 0.66, 1],
 ];
 // which palette entries a prime uses, kept apart so neighbours on the ring differ
 const PAL_OF = [[2, 1], [2, 0, 1], [2, 0, 1, 4, 3], [0, 1, 2, 3, 4, 5, 6]];
@@ -157,9 +158,9 @@ export function setup(params) {
     t: 0, init: false, U: 0, k: [0, 2, 0, 0.06], ks: [0, 2, 0, 0.06],
     trees: PRIMES.map((_, i) => mkTree(i)), cur: 0, prev: -1, fade: 1, v: 0.3, gam: 0,
     ph: [ph(), ph(), ph(), ph(), ph(), ph(), ph(), ph()],
-    pal: new Float32Array(41 * 70), hue: 0, bufA: new Float32Array(NP * 3), bufB: new Float32Array(NP * 3),
+    pal: new Float32Array(41 * 105), hue: 0, bufA: new Float32Array(NP * 3), bufB: new Float32Array(NP * 3),
     cd: new Uint8Array(64), rcA: new Float64Array(NR), rsA: new Float64Array(NR), angs: new Float64Array(NR), cxs: new Float64Array(NG + 1), cys: new Float64Array(NG + 1), bc: new Float64Array(3),
-    om: 0, bri: 1, huew: 0,
+    om: 0, bri: 1, huew: 0, panx: 0, pany: 0,
   };
 }
 
@@ -198,8 +199,10 @@ export function update(dt, input, params) {
   const gam = 1.0 * k4 + 0.08 * sin((TAU * t) / 61.7 + ph[2]);
   S.gam = gam;
   S.om = 0.045 * t + 0.5 * sin((TAU * t) / 71.3 + ph[3]) + 0.27 * sin((TAU * t) / 127.9 + ph[4]) + 0.17 * sin((TAU * t) / 43.7 + ph[5]);
-  S.huew = 0.05 * sin((TAU * t) / 97.1 + ph[6]) + 0.03 * sin((TAU * t) / 53.9 + ph[7]);
-  S.bri = 1 + 0.06 * sin((TAU * t) / 59.3 + ph[3]) + 0.04 * sin((TAU * t) / 31.1 + ph[6]);
+  S.panx = 13 * sin((TAU * t) / 83.1 + ph[1]) + 7 * sin((TAU * t) / 47.3 + ph[4]);
+  S.pany = 22 * sin((TAU * t) / 109.7 + ph[0]) + 11 * sin((TAU * t) / 61.9 + ph[5]);
+  S.huew = 0.1 * sin((TAU * t) / 97.1 + ph[6]) + 0.06 * sin((TAU * t) / 53.9 + ph[7]);
+  S.bri = 1 + 0.1 * sin((TAU * t) / 59.3 + ph[3]) + 0.06 * sin((TAU * t) / 31.1 + ph[6]);
 
   S.hue = cl(S.ks[0], 0, 1) + S.huew;
   const tr = S.trees[S.cur];
@@ -212,23 +215,28 @@ export function update(dt, input, params) {
   }
 }
 
-// fill, rim and chain rim colours of the 7 palette entries and how warm each one is. A dim orange or yellow turns brown or mustard on the LEDs, so the warm ones are lifted and paled, and dimmed less than the rest.
-function paletteFor(S, hue, j) {
-  const pal = S.pal, o = [0, 0, 0], b = j * 70;
+// Five colours for each of the 7 palette entries: the luminous colour of a small ball, its pale rim, the white of the chain, the deep colour of the ground inside a big ball, and the light that glows into the ground. The ground's hue is folded into the arc 0.52 to 0.76 (teal, azure, indigo, violet), and the glow that spills into it takes that hue too, so a luminous orange or lime bead never muddies the ground, running slowly backward through it while the hue crosses the rest of the wheel, so a dark ground never turns brown, khaki or red; the luminous colours keep their own hue.
+function paletteFor(S, hue, j, lvl) {
+  const pal = S.pal, o = [0, 0, 0], b = j * 105;
   for (let e = 0; e < 7; e++) {
-    let h = PAL[e][0] + hue, s = PAL[e][1], vv = PAL[e][2];
+    let h = PAL[e][0] + hue, sa = PAL[e][1], vv = PAL[e][2];
     h -= floor(h);
-    const warm = h > 0.95 ? sm(0.95, 1, h) : h < 0.34 ? 1 - sm(0.27, 0.34, h) : 0;
     const yg = max(0, 1 - abs(h - 0.21) / 0.1), gr = max(0, 1 - abs(h - 0.36) / 0.09);
-    vv += (0.9 - vv) * 0.8 * warm;
-    s *= 0.86 * (1 - 0.4 * warm) * (1 - 0.25 * yg) * (1 - 0.3 * gr);
-    hsv(h, s, vv, o, 0);
-    pal[b + e * 10] = o[0]; pal[b + e * 10 + 1] = o[1]; pal[b + e * 10 + 2] = o[2];
-    hsv(h, s * 0.5, min(1, vv * 1.5 + 0.12), o, 0);
-    pal[b + e * 10 + 3] = o[0]; pal[b + e * 10 + 4] = o[1]; pal[b + e * 10 + 5] = o[2];
-    hsv(h, s * 0.28, 1, o, 0);
-    pal[b + e * 10 + 6] = o[0]; pal[b + e * 10 + 7] = o[1]; pal[b + e * 10 + 8] = o[2];
-    pal[b + e * 10 + 9] = warm;
+    const rd = max(0, 1 - min(h, 1 - h) / 0.05);
+    sa *= (1 - 0.5 * yg) * (1 - 0.35 * gr) * (1 - 0.3 * rd);
+    hsv(h, sa, vv, o, 0);
+    const k = b + e * 15;
+    pal[k] = o[0]; pal[k + 1] = o[1]; pal[k + 2] = o[2];
+    hsv(h, sa * 0.5, 1, o, 0);
+    pal[k + 3] = o[0]; pal[k + 4] = o[1]; pal[k + 5] = o[2];
+    hsv(h, 0.1, 1, o, 0);
+    pal[k + 6] = o[0]; pal[k + 7] = o[1]; pal[k + 8] = o[2];
+    const gh = h >= 0.52 && h < 0.76 ? h : 0.76 - 0.3158 * (h >= 0.76 ? h - 0.76 : h + 0.24);
+    const gg = gh + 0.07 * (2 * lvh(lvl * 7 + e + 31) - 1);
+    hsv(gg, 0.82, 0.14 + 0.13 * lvh(lvl + 313), o, 0);
+    pal[k + 9] = o[0]; pal[k + 10] = o[1]; pal[k + 11] = o[2];
+    hsv(gg, 0.6, 0.8, o, 0);
+    pal[k + 12] = o[0]; pal[k + 13] = o[1]; pal[k + 14] = o[2];
   }
 }
 
@@ -269,7 +277,7 @@ function renderTree(S, T, gam, buf) {
   for (; g < NG; g++) {
     const gg = NG - g;
     const sg = S0 * pow(r, -(f + gg));
-    if ((1 - sqrt(cxs[g] * cxs[g] + cys[g] * cys[g])) * sg >= COVER) break;
+    if ((1 - sqrt(cxs[g] * cxs[g] + cys[g] * cys[g])) * sg >= COVER + sqrt(S.panx * S.panx + S.pany * S.pany)) break;
   }
   const up = NG - g; // levels above the camera ball
   const h = m - up;
@@ -281,33 +289,39 @@ function renderTree(S, T, gam, buf) {
   const co = cos(om), so = sin(om);
   const pal = S.pal, palOf = PAL_OF[T.i], bri = S.bri, bc = S.bc;
   // every level has its own turn of the palette, so the colour of a ball follows its digit and drifts with its depth
-  for (let j = 0; j <= 40; j++) paletteFor(S, S.hue + LEVEL_HUE * (lvh(h + j) - 0.5), j);
+  for (let j = 0; j <= 40; j++) paletteFor(S, S.hue + LEVEL_HUE * (lvh(h + j) - 0.5), j, h + j);
+  const panx = S.panx, pany = S.pany;
   const invTau = 1 / TAU, invr = 1 / r, beta = T.beta, rc = T.rc, pearls = rc > 0.02, invrc = 1 / rc, rs = T.rs, rhoS = 1 - rs, invrs = 1 / rs, csS = T.csS, ssS = T.ssS;
   for (let y = 0; y < H; y++) {
-    const qy = y + 0.5 - H / 2;
+    const qy = y + 0.5 - H / 2 + pany;
     for (let x = 0; x < W; x++) {
-      const qx = x + 0.5 - W / 2;
+      const qx = x + 0.5 - W / 2 + panx;
       let zx = cx + (qx * co - qy * so) / SA, zy = cy + (qx * so + qy * co) / SA;
-      let s = SA, jj = 0, chain = 1, orn = 0, isP = 0, dk = cd[0], R = 0.03, G = 0.03, B = 0.04;
+      let s = SA, jj = 0, chain = 1, orn = 0, isP = 0, dk = cd[0], R = 0.05, G = 0.04, B = 0.1;
       for (;;) {
         const r2 = zx * zx + zy * zy, e = (1 - sqrt(r2)) * s, ci = g + jj, ca = rcA[ci], sa = rsA[ci];
         let cv = cl(0.5 + e, 0, 1);
         if (jj > 0) cv *= sm(1.2, 8, s);
         if (cv <= 0) break;
-        const pe = jj * 70 + palOf[dk % palOf.length] * 10;
-        // ball colour: fill with a lens shading, the rim a band w wide inside the edge
-        const cue0 = 0.5 + 0.5 * (1 - sm(22, 100, s)), cue = cue0 + (1 - cue0) * 0.9 * pal[pe + 9], hx = zx + 0.3, hy = zy + 0.36, dome = 0.5 + 0.5 * (1 - r2) + 0.28 * max(0, 1 - sqrt(hx * hx + hy * hy) * 1.5);
-        const kf = cue * dome * (chain ? 1.2 : 1), ink = isP ? ORN_P : orn ? ORN_K : 0;
-        const w = cl(0.22 * s, 1.2, 2.2), rimK = sm(2, 5, s);
-        const rm = cl(w - e + 0.5, 0, 1) * rimK * (orn ? 0.7 : 1);
-        const rr = chain ? pal[pe + 6] : pal[pe + 3], rg = chain ? pal[pe + 7] : pal[pe + 4], rb = chain ? pal[pe + 8] : pal[pe + 5];
-        const kr = cue * (chain ? 1 : orn ? 0.5 : 0.8);
+        const pe = jj * 105 + palOf[dk % palOf.length] * 15;
+        // ball colour. A small ball is solid and luminous in its digit's colour. A big one is dark ground inside with a glow just inside its rim, and a ball on the chain keeps part of that light. Inside an ornament all the light is the cool glow colour. The rim is a band w wide inside the edge.
+        const sg = sm(8, 11.5, s), rad = sqrt(r2), lens = 0.68 + 0.32 * (1 - r2), hx = zx + 0.3, hy = zy + 0.36, hl = max(0, 1 - sqrt(hx * hx + hy * hy) * 1.6);
+        const lo = orn ? 12 : 0, lk = lens * (orn ? ORN_K : 1), lumK = isP ? 0 : 1 - sg;
+        const gk = (isP ? ORN_P : 1) * (0.7 + 0.45 * (1 - r2)) * (1 - 0.4 * sm(40, 150, s));
+        const gw = cl(0.09 * s, 2, 7), ig = (isP ? 0 : sg) * exp(-(e > 0 ? e : 0) / gw) * (chain ? 0.9 : orn ? 0.35 : 0.65);
+        const w = cl(0.22 * s, 1.2, 2.2), rimK = sm(2, 5, s) * (isP ? 0.45 : 1);
+        const rm = cl(w - e + 0.5, 0, 1) * rimK * (orn ? 0.6 : 1);
+        const ro = chain ? 6 : orn ? 12 : 3, kr = chain ? 1 : orn ? 0.75 : 0.95;
         // a thin guide circle through the centres of the p children, strung with the beads that cover it
-        const gl = GUIDE * sm(8, 20, s) * (1 - sm(0.3, 1.5, abs(sqrt(r2) - rho) * s));
-        const mf = (1 - rm) * (1 - gl);
-                bc[0] = (pal[pe] + (0.07 - pal[pe]) * ink) * kf * mf + rr * kr * (1 - mf);
-        bc[1] = (pal[pe + 1] + (0.05 - pal[pe + 1]) * ink) * kf * mf + rg * kr * (1 - mf);
-        bc[2] = (pal[pe + 2] + (0.24 - pal[pe + 2]) * ink) * kf * mf + rb * kr * (1 - mf);
+        const gl = GUIDE * sm(8, 20, s) * (1 - sm(0.3, 1.5, abs(rad - rho) * s));
+        const mf = (1 - rm) * (1 - gl), cb = chain ? 0.45 * sg * (1 - sm(30, 90, s)) : 0, sp = lumK * hl * 0.5;
+        for (let c = 0; c < 3; c++) {
+          let v = pal[pe + lo + c] * lk * lumK + pal[pe + 9 + c] * gk * (1 - lumK);
+          v += (pal[pe + 12 + c] - v) * cb;
+          v += (pal[pe + 3 + c] - v) * sp;
+          v += (pal[pe + 12 + c] - v) * ig;
+          bc[c] = v * mf + pal[pe + ro + c] * kr * (1 - mf);
+        }
         R += (bc[0] - R) * cv; G += (bc[1] - G) * cv; B += (bc[2] - B) * cv;
         if (s * r < MINR) break;
         // the child: the ring disc nearest in angle, which is the only one that can hold the point
@@ -341,14 +355,18 @@ function renderTree(S, T, gam, buf) {
           continue;
         }
         if (sd < -0.75) {
-          // the gap takes a tint of the wedge it lies in, the wedge of its nearest child, strongest next to the child and blended over a wedge edge
-          const hh = min(14, 0.5 * s * r) + 2, ha = WEDGE * (0.45 + 0.55 * exp(sd / hh)) * sm(1.2, 8, s * r);
-          if (ha > 0.004) {
-            const qb = (jj + 1) * 70, q = qb + palOf[k % palOf.length] * 10, q2 = qb + palOf[(fr < 0.5 ? (k + p - 1) % p : (k + 1) % p) % palOf.length] * 10;
-            const bw = 0.5 * (1 - sm(0, 0.12, min(fr, 1 - fr))), kt = cue * 0.8;
-            R += ((pal[q + 3] + (pal[q2 + 3] - pal[q + 3]) * bw) * kt - R) * ha;
-            G += ((pal[q + 4] + (pal[q2 + 4] - pal[q + 4]) * bw) * kt - G) * ha;
-            B += ((pal[q + 5] + (pal[q2 + 5] - pal[q + 5]) * bw) * kt - B) * ha;
+          // the gap takes the deep colour of the wedge it lies in, the wedge of its nearest child, blended over a wedge edge, and the nearest child's light spills into it
+          const sz = sm(1.2, 8, s * r), hh = min(3, 0.08 * s * r) + 1, ga = GLOW * exp(sd / hh) * sz;
+          const qb = (jj + 1) * 105, q = qb + palOf[k % palOf.length] * 15, q2 = qb + palOf[(fr < 0.5 ? (k + p - 1) % p : (k + 1) % p) % palOf.length] * 15;
+          const bw = 0.5 * (1 - sm(0, 0.12, min(fr, 1 - fr))), wt = WEDGE * sz, kd = (isP ? ORN_P : 1) * 0.85 * (1 - 0.4 * sm(40, 150, s));
+          R += ((pal[q + 9] + (pal[q2 + 9] - pal[q + 9]) * bw) * kd - R) * wt;
+          G += ((pal[q + 10] + (pal[q2 + 10] - pal[q + 10]) * bw) * kd - G) * wt;
+          B += ((pal[q + 11] + (pal[q2 + 11] - pal[q + 11]) * bw) * kd - B) * wt;
+          if (ga > 0.004) {
+            const kt = orn ? ORN_K : 1;
+            R += (pal[q + 12] * kt - R) * ga;
+            G += (pal[q + 13] * kt - G) * ga;
+            B += (pal[q + 14] * kt - B) * ga;
           }
           break;
         }
