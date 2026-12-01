@@ -165,7 +165,7 @@ function simStep(st) {
   const sgn = d > 0.004 ? 1 : d < -0.004 ? -1 : 0;
   let flash = 0;
   if (sgn !== 0) {
-    if (st.sgn !== 0 && sgn !== st.sgn && t - st.lastSpark > 0.06) {
+    if (st.sgn !== 0 && sgn !== st.sgn && t - st.lastSpark > 0.13) {
       flash = 1;
       st.lastSpark = t;
       const n = st.sn;
@@ -174,8 +174,8 @@ function simStep(st) {
       st.sy[n] = CYM - f * HALF;
       st.sa[n] = 0;
       const a0 = Math.random() * TAU;
-      for (let j = 0; j < 4; j++) {
-        st.sang[n * 4 + j] = a0 + j * HP + (Math.random() - 0.5) * 0.9;
+      for (let j = 0; j < 3; j++) {
+        st.sang[n * 4 + j] = a0 + j * 2.1 + (Math.random() - 0.5) * 0.9;
         st.sv[n * 4 + j] = 38 + Math.random() * 40;
       }
     }
@@ -238,7 +238,7 @@ function palette(st, h) {
   const hl = h + dr(0), hm = h + dr(1), hc = h + dr(2), hb = h + dr(3);
   hsv(0.2 + hl, 0.8, 1, P, 0);     // the curve, acid lime
   hsv(0.16 + hb, 0.24, 1, P, 3);   // the beam, a warm white
-  hsv(0.19 + hl, 0.5, 1, P, 6);    // sparks
+  hsv(0.17 + hl, 0.3, 1, P, 6);    // sparks
   hsv(0.5 + hc, 0.3, 1, P, 9);     // the output trace head
   hsv(0.27 + hl, 0.85, 0.8, P, 12); // the afterglow of the curve
   for (let k = 0; k < 36; k++) {
@@ -452,7 +452,7 @@ export function draw(display, params) {
     }
     const k = 1 - a / SLIFE;
     if (k < 0.4) continue;
-    for (let j = 0; j < 4; j++) {
+    for (let j = 0; j < 3; j++) {
       const v = st.sv[n * 4 + j], an = st.sang[n * 4 + j], rr = (v * (1 - exp(-a * 5))) / 5;
       blob(st, sx + cos(an) * rr, sy + sin(an) * rr, 1.0 + 0.5 * k, pal[6], pal[7], pal[8], 0.95 * min(1, k * 1.5));
     }
