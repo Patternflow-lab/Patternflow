@@ -604,6 +604,7 @@ function step(st, d) {
   const dirty = [];
   for (let s = 0; s < n; s++) {
     if (st.down[s]) continue;
+    st.glow[s] = max(0, st.glow[s] - d / 1.2);
     if (st.off[s] > 0) {
       if ((st.off[s] -= d) <= 0) stpStart(st, s);
       continue;
@@ -615,7 +616,6 @@ function step(st, d) {
         sendDes(st, s);
       }
     }
-    st.glow[s] = max(0, st.glow[s] - d / 1.2);
     for (const p of st.sp[s]) {
       if (st.rcool[p] > 0) st.rcool[p] -= d;
       if (st.iok[p] && (st.iAge[p] += d) + st.iMa[p] >= MAXAGE) {
@@ -894,7 +894,8 @@ export function draw(display, params) {
         ring(x, y, RS + 1 + 11 * u, 2, 21, 0.95 * rr * (1 - u));
       }
     if (st.flash[s] > 0.01) ring(x, y, RS + 1 + 8 * (1 - st.flash[s]), 1.6, 3, 0.8 * st.flash[s]);
-    if (st.glow[s] > 0.01) ring(x, y, RS + 1 + 9 * (1 - st.glow[s]), 1.8, 24, 0.9 * st.glow[s]);
+    if (st.off[s] > 0) ring(x, y, RS + 1.2, 1.6, 24, 0.9);
+    else if (st.glow[s] > 0.01) ring(x, y, RS + 1 + 9 * (1 - st.glow[s]), 1.8, 24, 0.9 * st.glow[s]);
   }
 
   for (let o = 0, y = 0; y < H; y++)
