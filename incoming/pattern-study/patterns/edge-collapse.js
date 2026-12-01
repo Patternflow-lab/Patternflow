@@ -32,14 +32,19 @@ const ouStep = (v, d, tau, sd) => {
 
 const COLS = 11, ROWS = 25;  // vertices across the even rows, rows down the panel: 504 triangles of about 17 LEDs
 const CAP = 64;              // most triangles one vertex may list
-const NB = 7;                // hills and hollows
+const NB = 12;               // hills and hollows
+const NBIG = 3, NMID = 9, NSMALL = 11;   // how many are broad, middling and narrow; the rest are very broad
+const AB = 0.9, AS = 0.45;   // how firmly a hill keeps its sign, and how far its height wanders
+const NW = 9;                // drifting patches of tint and light: plane waves whose phases wander
+const DT = 0.12, DB = 0.06;   // how far a patch moves a face along the colour ramp, and how much it brightens it
+const EXPN = 0.7;            // heights are read against the ramp through this power, so low ground is not all one colour
+const HRMIN = 3.5, HRK = 0.9;   // the ramp spans this share of the highest point on the land, never less than HRMIN
 const KMAXTRI = 10;          // the folding stops at this many triangles
 const QMIN = 0.16;           // a triangle thinner than this (1 is equilateral) may not be made
 const LW = 0.05;             // weight of the edge length, so a flat plain folds evenly
-const KSWAP = 4;             // the order may be rebuilt while this few edges are folded
+const RN = 1.2;              // each edge's price is nudged by up to this much, differently for every order
 const HCAP = 24000;
-const LX = -0.58, LY = -0.42, LZ = 0.70;   // the light, from the upper left and low
-const LN = 1 / sqrt(LX * LX + LY * LY + LZ * LZ);
+const LZ = 0.7, LH = 0.714, LA = -2.5;   // the light is low and swings slowly about the upper left
 
 // ---- the lattice ----------------------------------------------------------
 // Rows of vertices, the odd rows shifted half a step and holding a vertex on each side of the panel too, so
@@ -124,24 +129,24 @@ function newBumps() {
     cells[i] = cells[j];
     cells[j] = t;
   }
-  const sg = [1, 1, 1, 1, -1, -1, -1];
+  const sg = [];
+  for (let i = 0; i < NB; i++) sg.push(i % 3 === 1 ? -1 : 1);
   for (let i = sg.length - 1; i > 0; i--) {
     const j = floor(Math.random() * (i + 1)), t = sg[i];
     sg[i] = sg[j];
     sg[j] = t;
   }
   for (let i = 0; i < NB; i++) {
-    const cx = cells[i] % 2, cy = floor(cells[i] / 2);
+    const cx = cells[i % 8] % 2, cy = floor(cells[i % 8] / 2);
     B.x[i] = 8 + cx * 32 + Math.random() * 16;
     B.y[i] = 4 + cy * 30 + Math.random() * 22;
     B.th[i] = Math.random() * TAU;
     B.om[i] = (0.015 + 0.03 * Math.random()) * (Math.random() < 0.5 ? -1 : 1);
-    const big = i < 4;
-    B.sg[i] = big ? 15 + 9 * Math.random() : 8 + 4 * Math.random();
+    B.sg[i] = i < NBIG ? 16 + 8 * Math.random() : i < NMID ? 9 + 5 * Math.random() : i < NSMALL ? 6 + 3 * Math.random() : 28 + 10 * Math.random();
     B.asp[i] = 1 + 0.6 * Math.random();
     B.sgn[i] = sg[i];
-    B.mag[i] = big ? 9 + 5 * Math.random() : 6 + 4 * Math.random();
-    B.dev[i] = 0.3 * gauss();
+    B.mag[i] = i < NBIG ? 9 + 4 * Math.random() : i < NMID ? 6 + 4 * Math.random() : i < NSMALL ? 4 + 3 * Math.random() : 4 + 3 * Math.random();
+    B.dev[i] = AS * gauss();
     B.vx[i] = 1.5 * gauss();
     B.vy[i] = 1.5 * gauss();
   }
@@ -151,14 +156,17 @@ function newBumps() {
 function stepBumps(B, d, R) {
   for (let i = 0; i < NB; i++) {
     // a velocity that wanders, and a weak pull toward the middle of the panel so no hill leaves for good
-    B.vx[i] = ouStep(B.vx[i], d, 7, 1.7) - 0.012 * (B.x[i] - 32) * d;
-    B.vy[i] = ouStep(B.vy[i], d, 7, 1.7) - 0.006 * (B.y[i] - 64) * d;
+    B.vx[i] = ouStep(B.vx[i], d, 6, 3.0);
+    B.vy[i] = ouStep(B.vy[i], d, 6, 3.0);
     B.x[i] += B.vx[i] * d;
     B.y[i] += B.vy[i] * d;
+    if (B.x[i] < -6) { B.x[i] = -12 - B.x[i]; B.vx[i] = abs(B.vx[i]); }
+    if (B.x[i] > 70) { B.x[i] = 140 - B.x[i]; B.vx[i] = -abs(B.vx[i]); }
+    if (B.y[i] < -10) { B.y[i] = -20 - B.y[i]; B.vy[i] = abs(B.vy[i]); }
+    if (B.y[i] > 138) { B.y[i] = 276 - B.y[i]; B.vy[i] = -abs(B.vy[i]); }
     B.th[i] += B.om[i] * d;
-    B.dev[i] = ouStep(B.dev[i], d, 26, 0.32);
-    const sw = max(0.3, 1 + B.dev[i]);
-    B.amp[i] = B.sgn[i] * B.mag[i] * sw * R;
+    B.dev[i] = ouStep(B.dev[i], d, 14, AS);
+    B.amp[i] = B.mag[i] * (B.sgn[i] * AB + B.dev[i]) * R;
     const c = cos(B.th[i]), s = sin(B.th[i]), r = sqrt(B.asp[i]);
     B.c[i] = c;
     B.s[i] = s;
@@ -189,7 +197,7 @@ function makePlan(lat) {
     x: new Float64Array(V), y: new Float64Array(V), z: new Float64Array(V), Q: new Float64Array(V * 10),
     alive: new Uint8Array(V), ver: new Int32Array(V), side: new Uint8Array(V),
     vt: new Int32Array(V * CAP), vn: new Int32Array(V), ptri: new Int32Array(3 * M), tal: new Uint8Array(M),
-    mk: new Int32Array(V), mk2: new Int32Array(V), mk3: new Int32Array(V), stamp: 0, stamp3: 0, phase: 2, ei: 0,
+    seed: 0, mk: new Int32Array(V), mk2: new Int32Array(V), mk3: new Int32Array(V), stamp: 0, stamp3: 0, phase: 2, ei: 0,
     // the net at a fold count: who each vertex has joined, where the live ones sit, and the drawing scratch
     parent: new Int32Array(V), cx: new Float64Array(V), cy: new Float64Array(V), kd: 0,
     rep: new Int32Array(V), dx: new Float64Array(V), dy: new Float64Array(V), hz: new Float64Array(V),
@@ -349,7 +357,9 @@ function evalEdge(P, B, a, b) {
     P.ey = cy;
     P.ez = cz;
   }
-  return best < 1e299 ? (best < 0 ? 0 : best) : -1;
+  if (best >= 1e299) return -1;
+  const hh = Math.imul(a * 73856093 ^ b * 19349663 ^ P.seed, 0x9e3779b1) >>> 0;
+  return (best < 0 ? 0 : best) * (1 + RN * (hh / 4294967296));
 }
 
 function dropTri(P, v, t) {
@@ -460,6 +470,7 @@ function planBegin(P, L, B) {
   P.tc[0] = M;
   P.ei = 0;
   P.phase = 0;
+  P.seed = floor(Math.random() * 1e9);
 }
 
 // Prices some edges, or folds some, and says whether the order is finished. Called a little each frame.
@@ -518,13 +529,18 @@ export function setup(params) {
   const lat = buildLattice();
   params.st = {
     lat, B: newBumps(), S: [makePlan(lat), makePlan(lat)], cur: 0, phase: 0, fade: 0,
-    k: [0, 2, 0, 0.06], R: -1, planR: 1, age: 0, wait: 0, buildAt: 9 + 7 * Math.random(),
-    z1: gauss(), z2: gauss(), s: 0.5, Lk: 0,
+    k: [0, 2, 0, 0.06], hr: 8, wx: new Float64Array(NW), wy: new Float64Array(NW), wp: Float64Array.from({ length: NW }, () => TAU * Math.random()), wo: Float64Array.from({ length: NW }, () => (0.25 + 0.5 * Math.random()) * (Math.random() < 0.5 ? -1 : 1)), R: -1, planR: 1, age: 0, wait: 0, buildAt: 6 + 5 * Math.random(),
+    z1: gauss(), z2: gauss(), s: 0.5, Lk: 0, la: 0.3 * gauss(),
     fx: new Float32Array(16), fy: new Float32Array(16), fa: new Float32Array(16).fill(9), fs: new Float32Array(16), fn: 0,
     AR: new Float32Array(NPX), AG: new Float32Array(NPX), AB: new Float32Array(NPX), AW: new Float32Array(NPX),
     CR: new Float32Array(NPX), CG: new Float32Array(NPX), CB: new Float32Array(NPX), tr: new Float64Array(10),
     keys: new Float32Array(21), hue: -9, init: false,
   };
+  for (let i = 0; i < NW; i++) {
+    const k = TAU / (22 + 26 * Math.random()), a = TAU * Math.random();
+    params.st.wx[i] = k * cos(a);
+    params.st.wy[i] = k * sin(a);
+  }
 }
 
 // The fold count, between two folds, that leaves this many triangles.
@@ -559,7 +575,7 @@ export function update(dt, input, params) {
   const st = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
   const k1 = cl(kv[0], 0, 1), k2 = cl(kv[1], 0, 4), k3 = cl(kv[2], 0, 1), k4 = cl(kv[3], 0, 1);
   st.k = [k1, k2, k3, k4];
-  const d = cl(dt || 0, 0, 0.1), Rt = 0.34 + 1.5 * sqrt(k4);
+  const d = cl(dt || 0, 0, 0.1), Rt = 0.5 + 1.35 * sqrt(k4);
   if (!st.init) {
     st.init = true;
     st.R = Rt;
@@ -572,15 +588,20 @@ export function update(dt, input, params) {
   }
   st.R += (Rt - st.R) * (1 - exp(-d / 0.35));
   stepBumps(st.B, d, st.R);
+  st.la = ouStep(st.la, d, 22, 0.6);
+  for (let i = 0; i < NW; i++) st.wp[i] += st.wo[i] * d + 0.35 * sqrt(d) * gauss();
+  let pk = 0;
+  for (let i = 0; i < NB; i++) pk = max(pk, abs(surf(st.B, cl(st.B.x[i], 0, W), cl(st.B.y[i], 0, H))));
+  st.hr += (max(HRMIN, pk * HRK) - st.hr) * (1 - exp(-d / 2.5));
   const P = st.S[st.cur], Q = st.S[1 - st.cur];
 
   // The fineness walks: a quick random walk and a slow one, squeezed to a plateau at each end, around the
   // Detail knob's middle. Swing widens it and speeds it.
-  const sw = 0.55 + 1.9 * k3, amp = 0.22 + 0.33 * k3;
+  const sw = 0.8 + 1.7 * k3, amp = 0.3 + 0.27 * k3;
   st.z1 = ouStep(st.z1, d * sw, 5.5, 1);
   st.z2 = ouStep(st.z2, d * sw, 19, 1);
   const w = tanh(1.25 * (0.85 * st.z1 + 0.5 * st.z2));
-  const tgt = cl(0.04 + 0.92 * (k2 / 4) + amp * w, 0, 1);
+  const tgt = cl(0.04 + 0.92 * (k2 / 4) + amp * w, 0.1, 1);
   st.s += (tgt - st.s) * (1 - exp(-d / 0.3));
   const want = Math.round(levelOf(P, P.tc[P.n] * Math.pow(P.tc[0] / P.tc[P.n], st.s)));
   const gap = want - st.Lk, sp = cl(2.4 + 3.2 * abs(gap), 2.4, 110) * (0.8 + 0.5 * k3), mv = sp * d, before = st.Lk;
@@ -620,7 +641,7 @@ export function update(dt, input, params) {
       st.cur = 1 - st.cur;
       st.phase = 0;
       st.age = 0;
-      st.buildAt = 9 + 7 * Math.random();
+      st.buildAt = 6 + 5 * Math.random();
     }
   }
   for (let i = 0; i < 16; i++) if (st.fa[i] < 9) st.fa[i] += d;
@@ -656,8 +677,8 @@ function buildKeys(st, hue) {
 let FR = 0, FG = 0, FB = 0;
 // The colour of a face at height t (0 to 1) that the light meets at lam (0 to 1). The shading slides the face along
 // the same ramp, so a face turned from the light goes rose and then slate, never a dark brown.
-function faceColor(K, t, lam) {
-  const sh = lam - 0.72, m = cl(0.85 + 0.3 * sh, 0.66, 0.98);
+function faceColor(K, t, lam, g) {
+  const sh = lam - 0.72, m = cl(0.85 + 0.3 * sh, 0.66, 0.98) * g;
   t = cl(t + 0.55 * sh, 0, 1);
   let i = 0;
   while (i < 5 && t > KEY[i + 1][0]) i++;
@@ -700,7 +721,7 @@ function renderView(st, P, Lk, R, G, Bc, o) {
   G.fill(0);
   Bc.fill(0);
   AW.fill(0);
-  const hr = 8 + 5 * st.R;
+  const hr = st.hr, lx = LH * cos(LA + st.la), ly = LH * sin(LA + st.la);
   for (let t = 0; t < M; t++) {
     const v0 = rep[L.tri[3 * t]], v1 = rep[L.tri[3 * t + 1]], v2 = rep[L.tri[3 * t + 2]];
     if (v0 === v1 || v1 === v2 || v0 === v2) continue;
@@ -712,7 +733,12 @@ function renderView(st, P, Lk, R, G, Bc, o) {
     if (nz <= 1e-6 || ln < 1e-9) continue;
     const l01 = sqrt(ux * ux + uy * uy), l12 = sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1)), l20 = sqrt(wx * wx + wy * wy);
     if (l01 < 1e-6 || l12 < 1e-6 || l20 < 1e-6) continue;
-    faceColor(K, 0.5 + (z0 + z1 + z2) / (6 * hr), cl(((nx * LX + ny * LY + nz * LZ) * LN) / ln, 0, 1));
+    const gx = (x0 + x1 + x2) / 3, gy = (y0 + y1 + y2) / 3;
+    let da = 0;
+    for (let i = 0; i < NW; i++) da += sin(st.wx[i] * gx + st.wy[i] * gy + st.wp[i]);
+    da *= 0.38;
+    const uh = cl((z0 + z1 + z2) / (3 * hr), -1, 1);
+    faceColor(K, 0.5 + 0.5 * (uh < 0 ? -Math.pow(-uh, EXPN) : Math.pow(uh, EXPN)) + DT * da, cl((nx * lx + ny * ly + nz * LZ) / ln, 0, 1), 1 + DB * da);
     const cr = FR, cg = FG, cb = FB, area = 0.5 * nz;
     // the edge lines: a graphite hair on the small faces, a stroke on the big ones
     const hw = 0.5 * cl(0.09 * sqrt(area), 0.34, 1.1), ls = 0.55 + 0.2 * sstep(10, 80, area);
