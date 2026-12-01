@@ -19,7 +19,7 @@
 // Exact: the model is a real cycle-stepped toy core. Instructions are dispatched in order, up to the width a cycle, into a reorder buffer with a free slot; each reads two earlier results (mostly very recent ones, so dependency chains of different depth form) and issues oldest first on the first cycle all its operands have arrived, when a unit of its type is free; a result can be used the cycle after its last execute cycle; commit is in order, up to the width a cycle, from the oldest entry, and only for a finished one; a mispredicted branch flushes every younger entry the cycle after it executes and the front end stays dark for 4 cycles. Adds take 1 cycle (1 in 8 takes 2), multiplies 3, loads 3 on a hit, branches 1. Dressing: the row sits where the slot sits (the buffer is a ring, so a row is reused in turn), the speed of the scroll, the zoom of the time axis with the row height, the slowly wandering program phase that moves the share of loads and the tightness of the dependencies, the red wave and fade of a flush, the shading of the bars and the palette.
 
 const W = 64, H = 128;
-const { floor, ceil, min, max, abs, exp, pow, sin, cos, random, PI } = Math;
+const { floor, ceil, round, min, max, abs, exp, pow, sin, cos, random, PI } = Math;
 const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sm = (a, b, v) => {
   const t = cl((v - a) / (b - a), 0, 1);
@@ -27,19 +27,20 @@ const sm = (a, b, v) => {
 };
 const TAU = 2 * PI;
 
-const ALU = 0, MUL = 1, LOAD = 2, BR = 3;
-const SPEED = 15; // LEDs a second the diagram slides left
-const RESTART = 5; // dark cycles of the front end after a flush
+const ALU = 0, MUL = 1, LOAD = 2, BR = 3, DIV = 4;
+const SPEED = 18; // LEDs a second the diagram slides left
+const RESTART = 4; // dark cycles of the front end after a flush
 const WAVE = 0.25; // cycles a flush takes to reach the next row
 const MAXR = 36;
+const LEVELS = [10, 14, 19, 25, 32]; // the ring sizes the picture can take, in rows
 
-// Colours as 0..1 RGB before the hue turn. Index: 0 wait, 1 add, 2 multiply, 3 load hit, 4 load miss, 5 branch, 6 finished and waiting, 7 commit tick, 8 flush, 9 a free entry.
+// Colours as 0..1 RGB before the hue turn. Index: 0 wait for two operands, 1 add, 2 multiply, 3 load hit, 4 load miss, 5 branch, 6 finished and waiting, 7 commit tick, 8 flush, 9 a free entry, 10 wait for one operand, 11 all operands in and waiting for a unit, 12 divide.
 const BASE = [
-  [0.12, 0.19, 0.38], [0.1, 0.85, 0.95], [0.6, 0.3, 1.0], [1.0, 0.78, 0.15], [1.0, 0.42, 0.06], [1.0, 0.2, 0.74],
-  [0.05, 0.27, 0.36], [0.96, 1.0, 0.95], [1.0, 0.08, 0.1], [0.07, 0.11, 0.22],
+  [0.1, 0.15, 0.34], [0.1, 0.85, 0.95], [0.6, 0.3, 1.0], [1.0, 0.78, 0.15], [1.0, 0.42, 0.06], [1.0, 0.2, 0.74],
+  [0.05, 0.27, 0.36], [0.96, 1.0, 0.95], [1.0, 0.08, 0.1], [0.07, 0.11, 0.22], [0.14, 0.22, 0.47], [0.2, 0.33, 0.66], [0.4, 0.95, 0.3],
 ];
 // 0 turns with the hue knob, 1 swings only a little round blue and teal, 2 never turns
-const TURNS = [1, 0, 0, 0, 0, 0, 1, 2, 2, 1];
+const TURNS = [1, 0, 0, 0, 0, 0, 1, 2, 2, 1, 1, 1, 0];
 
 function turn(c, a) {
   const y = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
@@ -54,7 +55,7 @@ export function setup(params) {
   params.s = {
     k: [0, 2, 0, 0.06], warm: false, t: 0,
     tc: 0, cyc: 0, seq: 0, rob: [], hist: [], prod: [], used: new Uint8Array(MAXR), tail: 0, feStall: 0,
-    pm: 0, pt: 0, Rshow: 21, cfg: null,
+    pm: 0, pt: 0, Rshow: 21, cfg: null, M: 14, Md: 14, pk: 0,
     ar: new Float32Array(W * H), ag: new Float32Array(W * H), ab: new Float32Array(W * H), ac: new Float32Array(W * H),
     pal: BASE.map((c) => c.slice()), hue: -1,
   };
@@ -67,8 +68,8 @@ function decode(kn) {
   return {
     w, rt: 12 + 3 * v + 0.5 * v * v,
     alu: [1, 2, 3, 3][w - 1], mul: w === 4 ? 2 : 1, ld: w >= 3 ? 2 : 1, br: 1,
-    pmiss: 0.5 * pow(u, 2.4), l0: 8 + 6 * u, l1: 14 + 12 * u,
-    pmis: 0.8 * Math.sqrt(cl(kn[3], 0, 0.5)),
+    pmiss: 0.36 * pow(u, 2.2), l0: 8 + 4 * u, l1: 13 + 8 * u,
+    pmis: 0.5 * Math.sqrt(cl(kn[3], 0, 0.5)),
   };
 }
 
@@ -89,11 +90,12 @@ function pickSrc(S, tight) {
 function makeInstr(S, n, slot) {
   const c = S.cfg, mem = S.pm, tight = 0.5 + 0.5 * S.pt;
   const r = random(), pl = 0.22 + 0.1 * mem, pb = 0.14, pmu = 0.11 - 0.03 * mem;
-  const type = r < pl ? LOAD : r < pl + pb ? BR : r < pl + pb + pmu ? MUL : ALU;
+  const type = r < pl ? LOAD : r < pl + pb ? BR : r < pl + pb + pmu ? MUL : r < pl + pb + pmu + 0.04 ? DIV : ALU;
   let lat = 1, miss = false, mis = false;
   if (type === MUL) lat = 3;
+  else if (type === DIV) lat = 8 + floor(random() * 6);
   else if (type === LOAD) {
-    if (random() < c.pmiss) {
+    if (random() < min(0.6, c.pmiss * (1 + 0.8 * mem))) {
       miss = true;
       lat = floor(c.l0 + random() * (c.l1 - c.l0 + 1));
     } else lat = 3;
@@ -103,7 +105,7 @@ function makeInstr(S, n, slot) {
   let b = type === LOAD ? null : pickSrc(S, tight);
   if (type === LOAD && random() < 0.2) b = pickSrc(S, tight);
   // a branch tests loaded data, and a load sometimes follows a pointer out of the last one
-  if ((type === BR && random() < 0.55) || (type === LOAD && random() < 0.12)) {
+  if ((type === BR && random() < 0.45) || (type === LOAD && random() < 0.12)) {
     for (let i = S.prod.length - 1; i >= max(0, S.prod.length - 12); i--) {
       if (S.prod[i].type === LOAD) {
         a = S.prod[i];
@@ -111,12 +113,12 @@ function makeInstr(S, n, slot) {
       }
     }
   }
-  return { seq: S.seq++, type, lat, miss, mis, res: false, a, b, slot, td: n, iss: -1, tc: -1, dead: false, kt: 0 };
+  return { seq: S.seq++, type, unit: type === DIV ? MUL : type, lat, miss, mis, res: false, a, b, slot, td: n, iss: -1, tc: -1, dead: false, kt: 0 };
 }
 
 const ready = (p, n) => !p || (p.iss >= 0 && p.iss + p.lat <= n);
 
-function flush(S, i, n, cap) {
+function flush(S, i, n) {
   const rob = S.rob, q = rob[i];
   const killed = rob.splice(i + 1);
   for (let j = 0; j < killed.length; j++) {
@@ -127,11 +129,16 @@ function flush(S, i, n, cap) {
   }
   while (S.prod.length && S.prod[S.prod.length - 1].seq > q.seq) S.prod.pop();
   S.feStall = n + RESTART;
-  S.tail = (q.slot + 1) % cap;
+  S.tail = (q.slot + 1) % S.M;
 }
 
 function step(S, n) {
   const c = S.cfg, rob = S.rob, cap = max(4, min(MAXR, Math.round(S.Rshow)));
+  // the picture draws the part of the reorder buffer the machine has needed lately: the peak occupancy decays over about 7 s and picks one of a few ring sizes, never more than the buffer has
+  S.pk = S.pk * 0.97 + rob.length * 0.03;
+  let want = LEVELS.find((l) => l >= ceil(S.pk * 1.5) + 2) || 32;
+  want = min(want, cap);
+  S.M = want;
   // phase of the program: share of loads and tightness of dependencies wander on a scale of 20 s
   S.pm = cl(S.pm * 0.994 + (random() + random() + random() - 1.5) * 0.12, -1, 1);
   S.pt = cl(S.pt * 0.994 + (random() + random() + random() - 1.5) * 0.12, -1, 1);
@@ -139,7 +146,7 @@ function step(S, n) {
     const q = rob[i];
     if (q.type === BR && q.mis && !q.res && q.iss >= 0 && q.iss + q.lat === n) {
       q.res = true;
-      flush(S, i, n, cap);
+      flush(S, i, n);
       break;
     }
   }
@@ -154,20 +161,27 @@ function step(S, n) {
   const units = [c.alu, c.mul, c.ld, c.br], cnt = [0, 0, 0, 0];
   for (let i = 0; i < rob.length; i++) {
     const q = rob[i];
-    if (q.iss >= 0 || q.td >= n || cnt[q.type] >= units[q.type]) continue;
+    if (q.iss >= 0 || q.td >= n || cnt[q.unit] >= units[q.unit]) continue;
     if (!ready(q.a, n) || !ready(q.b, n)) continue;
     q.iss = n;
-    cnt[q.type]++;
+    cnt[q.unit]++;
   }
+  // now and then the front end loses a few cycles on its own (an instruction cache miss), a dark bite with no flush behind it
+  if (n >= S.feStall && random() < 0.012) S.feStall = n + 4 + floor(random() * 9);
   if (n >= S.feStall) {
     for (let j = 0; j < c.w && rob.length < cap; j++) {
+      if (random() < 0.14) break; // the decoder delivers short now and then
       let slot = -1;
-      for (let i = 0; i < cap; i++) {
-        const sl = (S.tail + i) % cap;
-        if (!S.used[sl]) {
-          slot = sl;
-          break;
+      for (;;) {
+        for (let i = 0; i < S.M; i++) {
+          const sl = (S.tail + i) % S.M;
+          if (!S.used[sl]) {
+            slot = sl;
+            break;
+          }
         }
+        if (slot >= 0 || S.M >= cap) break;
+        S.M = min(cap, LEVELS.find((l) => l > S.M) || cap); // the ring is full of live entries, so it opens to the next size
       }
       if (slot < 0) break;
       const q = makeInstr(S, n, slot);
@@ -178,14 +192,14 @@ function step(S, n) {
         if (S.prod.length > 40) S.prod.shift();
       }
       S.used[slot] = 1;
-      S.tail = (slot + 1) % cap;
+      S.tail = (slot + 1) % S.M;
     }
   }
   for (const sl of freed) S.used[sl] = 0;
 }
 
 // Rows have a pitch and the time axis a scale that go with the number of rows.
-const pitchOf = (S) => H / S.Rshow;
+const pitchOf = (S) => H / S.Md;
 const scaleOf = (S) => 2.2 + 0.1 * (pitchOf(S) - 4);
 
 function advance(S, d) {
@@ -210,15 +224,22 @@ export function update(dt, input, params) {
   if (!S.warm) {
     S.warm = true;
     S.Rshow = S.cfg.rt;
+    S.M = S.Md = min(14, round(S.cfg.rt));
     // run 400 cycles at the opening knobs so the diagram is full when it opens
     for (let i = 0; i < 400; i++) {
       S.tc += 1;
       step(S, ++S.cyc);
     }
     advance(S, 0);
+    S.Md = S.M;
+    for (const q of S.rob) S.Md = max(S.Md, q.slot + 1);
   }
   S.t += d;
   S.Rshow += (S.cfg.rt - S.Rshow) * (1 - exp(-d * 3.5));
+  let mu = 0;
+  for (const q of S.rob) mu = max(mu, q.slot + 1);
+  const md = max(S.M, mu);
+  S.Md += (md - S.Md) * (1 - exp(-d * (md > S.Md ? 14 : 2.2)));
   advance(S, d);
 }
 
@@ -238,7 +259,7 @@ export function draw(display, params) {
   const P = pitchOf(S), sc = scaleOf(S), tc = S.tc, gap = max(1, 0.27 * P - 0.1), pal = S.pal;
   const segs = [];
   const xOf = (t) => W - (tc - t) * sc;
-  const rows = min(MAXR, ceil(S.Rshow));
+  const rows = min(MAXR, ceil(S.Md));
   for (let i = 0; i < S.hist.length; i++) {
     const q = S.hist[i];
     const y0 = q.slot * P + gap / 2, y1 = (q.slot + 1) * P - gap / 2;
@@ -254,7 +275,15 @@ export function draw(display, params) {
     }
     segs.length = 0;
     const ie = q.iss >= 0 ? q.iss : 1e9, xe = q.iss >= 0 ? q.iss + q.lat : 1e9;
-    segs.push([q.td, ie, 0, 0.9, 0]);
+    // the wait shows how many operands are still outstanding: dim for two, brighter for one, brightest when all are in and the instruction only waits for a unit
+    const ta = q.a ? (q.a.iss >= 0 ? q.a.iss + q.a.lat : 1e9) : -1e9; const tb = q.b ? (q.b.iss >= 0 ? q.b.iss + q.b.lat : 1e9) : -1e9;
+    const cuts = [min(ta, tb), max(ta, tb)];
+    let from = q.td;
+    for (let z = 0; z < 3; z++) {
+      const to = z < 2 ? cl(cuts[z], from, ie) : ie;
+      if (to > from) segs.push([from, to, (ta > from) + (tb > from) === 2 ? 0 : (ta > from) + (tb > from) === 1 ? 10 : 11, 0.9, 0]);
+      from = max(from, to);
+    }
     if (q.iss >= 0) {
       if (q.type === LOAD) {
         const hit = min(q.iss + 3, xe);
@@ -263,7 +292,7 @@ export function draw(display, params) {
       } else {
         // a branch that was guessed wrong burns white for a moment as it is found out
         const burn = q.type === BR && q.res ? max(0, 1 - (tc - xe) / 2.5) : 0;
-        segs.push([q.iss, xe, q.type === ALU ? 1 : q.type === MUL ? 2 : 5, 1.0, burn * 0.7]);
+        segs.push([q.iss, xe, q.type === ALU ? 1 : q.type === MUL ? 2 : q.type === DIV ? 12 : 5, 1.0, burn * 0.7]);
       }
       segs.push([xe, q.tc >= 0 ? q.tc : 1e9, 6, 0.9, 0]);
     }
@@ -278,7 +307,7 @@ export function draw(display, params) {
       cr = (cr + (1 - cr) * wh * 0.8) * lv;
       cg = (cg + (0.92 - cg) * wh * 0.8) * lv;
       cb = (cb + (0.85 - cb) * wh * 0.8) * lv;
-      const bright = sg[2] === 0 || sg[2] === 6 ? 0.14 : 0.5;
+      const bright = sg[2] === 0 || sg[2] === 6 || sg[2] >= 10 ? 0.14 : 0.5;
       for (let py = max(0, floor(y0)); py < min(H, ceil(y1)); py++) {
         const cy = min(py + 1, y1) - max(py, y0);
         if (cy <= 0) continue;
