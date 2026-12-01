@@ -118,7 +118,7 @@ export function setup(params) {
 }
 
 // ---- the patches -------------------------------------------------------------
-// A patch is a run of cells that squeeze their apical side. It rises, beats, and lets go, and a new one starts somewhere else.
+// A patch is a run of cells that squeeze their apical side. It rises and beats, then lets go, and a new one starts somewhere else.
 function spawn(s, st, age0) {
   const M = s.M, w = st.sw * s.sc;
   let c = 0, ok = false;
