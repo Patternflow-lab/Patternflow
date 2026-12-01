@@ -46,65 +46,36 @@ function palette(st, hue) {
   hsv(h, 0.62, 1, c, 0);
   hsv(h + 0.47, 0.85, 0.88, c, 3);
   hsv(h + 0.04, 0.3, 1, c, 6);
-  hsv(h + 0.61, 0.85, 0.24, c, 9);
-  hsv(h + 0.61, 0.78, 0.46, c, 12);
+  const g = 0.635 + 0.05 * sin(TAU * hue);
+  hsv(g, 0.85, 0.24, c, 9);
+  hsv(g, 0.78, 0.46, c, 12);
 }
 
 // ---- the model --------------------------------------------------------------
-const NM = 300;              // molecules at most
+const NM = 340;              // molecules at most
 const NB = NM * 3;           // beads: head, then the two tail beads
-let SIG = 2.3;               // tail bead diameter, LED
-let B0 = 2.2;                // bond length
-let SHH = 2.8;               // head-head range
-let SHT = 3.2;               // head-tail range
-let WELL = 3.4;              // width of the tail attraction beyond SIG
-let CUT = SIG + WELL, EPS = 0.8;
-let KREP = 7, KB = 10, MU = 1.6;
-let DT = 0.03;
-let RE = 9, KE = 0.3;        // the sticky ends: range and strength
-let RL = 36, KL = 0.7, CMIN = 18;      // and the long pull between the tips of a strand
-let NSUB = 8;
+const SIG = 2.3;             // tail bead diameter, LED
+const B0 = 2.2;              // bond length
+const SHH = 2.8;             // head-head range
+const SHT = 3.2;             // head-tail range
+const WELL = 3.4;            // width of the tail attraction beyond SIG
+const EPS = 0.8;             // its depth
+const KREP = 7, KB = 10, MU = 1.6;
+const DT = 0.03, NSUB = 8;   // eight steps of 0.03 to a frame
+const RE = 9, KE = 0.3;      // the sticky ends: range and strength
+const RL = 36, KL = 0.7, CMIN = 18;   // the long pull between the tips of a strand, and the least cluster that feels it
+const CUT = SIG + WELL;
 const HW = W / 2, HH = H / 2;
-let NX, NY, NC, CW, CH;
+const NX = floor(W / CUT), NY = floor(H / CUT), NC = NX * NY, CW = W / NX, CH = H / NY;
 // Pair forces as tables over r squared: the force over r, and for tails the share of the well a pair fills.
-const TN = 512;
+const TN = 512, TSC = TN / (CUT * CUT);
 const TTF = new Float32Array(TN), TTC = new Float32Array(TN), THF = new Float32Array(TN), TSF = new Float32Array(TN);
-let TSC = 1;
-function derive() {
-  CUT = SIG + WELL;
-  NX = floor(W / CUT); NY = floor(H / CUT); NC = NX * NY; CW = W / NX; CH = H / NY;
-  TSC = TN / (CUT * CUT);
-  const wk = PI / WELL;
-  for (let q = 0; q < TN; q++) {
-    const r = sqrt((q + 0.5) / TSC) + 1e-6;
-    if (r < SIG) { TTF[q] = (KREP * (SIG - r)) / r; TTC[q] = 1; }
-    else {
-      const u = wk * (r - SIG), co = cos(u * 0.5);
-      TTF[q] = (-EPS * wk * 0.5 * sin(u)) / r; TTC[q] = co * co;
-    }
-    THF[q] = r < SHH ? (KREP * (SHH - r)) / r : 0;
-    TSF[q] = r < SHT ? (KREP * (SHT - r)) / r : 0;
-  }
-}
-derive();
-function retune(o) {
-  if (o.SIG !== undefined) SIG = o.SIG;
-  if (o.B0 !== undefined) B0 = o.B0;
-  if (o.SHH !== undefined) SHH = o.SHH;
-  if (o.SHT !== undefined) SHT = o.SHT;
-  if (o.WELL !== undefined) WELL = o.WELL;
-  if (o.EPS !== undefined) EPS = o.EPS;
-  if (o.KREP !== undefined) KREP = o.KREP;
-  if (o.KB !== undefined) KB = o.KB;
-  if (o.MU !== undefined) MU = o.MU;
-  if (o.DT !== undefined) DT = o.DT;
-  if (o.RE !== undefined) RE = o.RE;
-  if (o.KE !== undefined) KE = o.KE;
-  if (o.RL !== undefined) RL = o.RL;
-  if (o.CMIN !== undefined) CMIN = o.CMIN;
-  if (o.KL !== undefined) KL = o.KL;
-  if (o.NSUB !== undefined) NSUB = o.NSUB;
-  derive();
+for (let q = 0; q < TN; q++) {
+  const r = sqrt((q + 0.5) / TSC) + 1e-6, u = (PI / WELL) * (r - SIG), co = cos(u * 0.5);
+  TTF[q] = r < SIG ? (KREP * (SIG - r)) / r : (-EPS * (PI / WELL) * 0.5 * sin(u)) / r;
+  TTC[q] = r < SIG ? 1 : co * co;
+  THF[q] = r < SHH ? (KREP * (SHH - r)) / r : 0;
+  TSF[q] = r < SHT ? (KREP * (SHT - r)) / r : 0;
 }
 
 const GX = 32, GY = 64, GN = GX * GY;   // the lumen grid, one cell per 2 LED
@@ -137,10 +108,10 @@ export function setup(params) {
     ],
     nuc: 0, bigC: 0,
     rho: new Float32Array(GN), lab: new Int32Array(GN), stk: new Int32Array(GN), sux: new Int32Array(GN), suy: new Int32Array(GN),
-    tgt: new Uint8Array(GN), La: new Float32Array(GN), lumens: 0, lumA: 0,
+    tgt: new Uint8Array(GN), La: new Float32Array(GN), lumens: 0,
     R: new Float32Array(NPX), G: new Float32Array(NPX), B: new Float32Array(NPX),
     xi0, xi1, xf, yi0, yi1, yf,
-    hue: -9, col: new Float32Array(24), dev: null,
+    hue: -9, col: new Float32Array(24),
   };
 }
 
@@ -434,7 +405,7 @@ function fireSpot(st, o) {
 // When the sea holds fewer big membranes than its dose calls for, a bilayer sheet drifts in as an open arc and closes.
 function inject(st, d) {
   const want = st.nTarget < 100 ? 0 : st.nTarget < 190 ? 1 : 2;
-  if (st.bigC >= want || st.nm > NM - 80) { st.nuc = 0; return; }
+  if (st.bigC >= want || st.nm > NM - 90) { st.nuc = 0; return; }
   st.nuc += d;
   if (st.nuc < 5) return;
   // the sheet settles where the sea holds the least membrane already, and the loose lipids there are taken up into it
@@ -470,14 +441,11 @@ function events(st, d) {
   // the flow and the temperature
   for (let i = 0; i < 4; i++) st.fph[i] += (TAU * d) / FM[i][3];
   st.fso = ouStep(st.fso, d, 25, 0.5);
-  st.fs = (0.6 + 0.8 * heat) * (0.75 + 0.5 * tanh(st.fso));
+  st.fs = (0.9 + 0.5 * heat) * (0.75 + 0.5 * tanh(st.fso));
   st.ktw = ouStep(st.ktw, d, 40, 0.5);
   st.kT = 1.15 * (0.1 + 0.12 * heat + 0.2 * heat * heat) * (1 + 0.16 * tanh(st.ktw));
-  const dv = st.dev;
-  if (dv && dv.kT) st.kT = dv.kT;
-  if (dv && dv.noflow) st.fs = 0;
   // the hot spots tear the sea
-  const rate = dv && dv.nospot ? 0 : 0.008 + 0.03 * heat;
+  const rate = 0.008 + 0.03 * heat;
   for (let q = 0; q < 2; q++) {
     const o = st.spots[q];
     if (o.on) {
@@ -500,7 +468,7 @@ function events(st, d) {
     if (alive < nT) { addMolecule(st); alive++; }
     else if (alive > nT) { dropMolecule(st, alive > nT + 12 ? 11 : 9); alive--; }
   }
-  st.turn += dv && dv.noturn ? 0 : d * 0.35;
+  st.turn += d * 0.35;
   if (st.turn >= 1) {
     st.turn -= 1;
     if (alive >= nT - 1 && alive <= nT + 1) { dropMolecule(st, 9); addMolecule(st); }
@@ -588,11 +556,10 @@ function lumens(st, d) {
     if (ncomp > 200) break;
   }
   let n = 0;
-  st.lumA = 0;
   const ok = new Uint8Array(ncomp);
   for (let q = 0; q < ncomp; q++) {
     if (q === big) continue;
-    if (area[q] >= 6 && area[q] <= 330 && bw[q] <= 26 && bh[q] <= 26 && area[q] >= 0.42 * bw[q] * bh[q]) { ok[q] = 1; n++; if (area[q] > st.lumA) st.lumA = area[q]; }
+    if (area[q] >= 6 && area[q] <= 330 && bw[q] <= 26 && bh[q] <= 26 && area[q] >= 0.42 * bw[q] * bh[q]) { ok[q] = 1; n++; }
   }
   st.lumens = n;
   const up = 1 - exp(-d / 0.3), dn = 1 - exp(-d / 0.18);
@@ -662,10 +629,6 @@ export function update(dt, input, params) {
     st.acc -= FR;
     steps++;
   }
-}
-
-export function stats(st) {
-  return { nm: st.nm, lumens: st.lumens, kT: +st.kT.toFixed(3), kb: +st.kb.toFixed(2) };
 }
 
 export function draw(display, params) {
