@@ -29,12 +29,13 @@ const sm = (a, b, v) => {
 
 // ---- the model ----
 const GPS = 1.4; // generations a second
-const NU_MIN = 0.0014, NU_MAX = 0.011;
-const R_MIN = 1.0, R_MAX = 4.5;
-const FILL_REACH = 2.5, FILL_RATE = 1.2; // a hole refills at 1.2 tries a second per empty cell
+const NU_MIN = 0.0017, NU_MAX = 0.012;
+const R_MIN = 1.0, R_MAX = 3.4;
+const FILL_RATE = 3; // tries a second for each empty cell of a hole
 const WARM_GENS = 2500, WARM_HOLE_S = 45;
-const P_FAR = 0.28, HUE_STEP = 0.05, HUE_MIN = 0.03;
-const nuOf = (k2) => NU_MIN * pow(NU_MAX / NU_MIN, cl(k2, 0, 4) / 4);
+const RELAX_M = 22, RELAX_D = 0.085, RELAX_V = 0.0025;
+const P_FAR = 0.15, HUE_STEP = 0.05, HUE_MIN = 0.03;
+const nuOf = (k2) => NU_MIN * pow(NU_MAX / NU_MIN, cl(k2, 0, 5) / 5);
 const R_MID = 1.7;
 const reachOf = (k3) => (k3 < 0 ? R_MIN * pow(R_MID / R_MIN, cl(k3, -1, 0) + 1) : R_MID * pow(R_MAX / R_MID, cl(k3, 0, 1)));
 // seconds between disturbances and radius in individuals, by the knob
@@ -67,22 +68,23 @@ function buildLUT() {
 const NB = 40, BC = 16, BA = 64 / log(1 + NB / BC);
 const barX = (k) => BA * log(1 + k / BC);
 const YB = 126, HB = 58, NREF = 0.5 * J; // bars stand on row 126
-const hOf = (n) => (n <= 0 ? 0 : min(HB + 2, (HB * log(1 + n)) / log(1 + NREF)));
+const N0 = 0.2;
+const hOf = (n) => (n <= 0 ? 0 : min(HB + 2, (HB * log(1 + n / N0)) / log(1 + NREF / N0)));
 
 export function setup(params) {
   const S = {
     k: [0, 2, 0, 0.06], t: 0, warm: false, acc: 0,
     sp: new Int16Array(J).fill(-1), pv: new Int16Array(J).fill(-1), fa: new Float32Array(J).fill(1), fl: new Float32Array(J),
-    cnt: new Int32Array(CAP), alv: new Uint8Array(CAP), hue: new Float32Array(CAP), lift: new Float32Array(CAP), born: new Float32Array(CAP),
+    cnt: new Int32Array(CAP), alv: new Uint8Array(CAP), hue: new Float32Array(CAP), lift: new Float32Array(CAP), pale: new Float32Array(CAP), born: new Float32Array(CAP),
     al: new Int32Array(CAP), alp: new Int32Array(CAP).fill(-1), nal: 0, cur: 0,
     newIds: [], rk: new Int32Array(CAP), nrk: 0,
     emp: new Int32Array(J), empPos: new Int32Array(J).fill(-1), nEmp: 0,
-    odx: new Int8Array(1), ody: new Int8Array(1), noff: 0, oR: -1, fdx: new Int8Array(1), fdy: new Int8Array(1), nfo: 0,
-    discs: [], fillAcc: 0,
+    odx: new Int8Array(1), ody: new Int8Array(1), noff: 0, oR: -1,
+    discs: [], fillAcc: 0, pick: new Int16Array(8),
     lut: buildLUT(), rgb: new Float32Array((CAP + 1) * 3),
     bx: new Float32Array(CAP), bw: new Float32Array(CAP), bh: new Float32Array(CAP), ba: new Float32Array(CAP), top: new Uint8Array(CAP),
     ref: new Float32Array(NB), refH: new Float32Array(NB), refNu: -1, cum: new Float64Array(J + 2),
-    fb: new Float32Array(W * 64 * 3), bb: new Float32Array(W * 64 * 3),
+    fb: new Float32Array(W * 64 * 3), bb: new Float32Array(W * 64 * 3), 
     colX: new Int32Array(W * 2), colW: new Float32Array(W * 2), rowY: new Int32Array(64 * 2), rowW: new Float32Array(64 * 2),
   };
   const sx = S.colX, sw = S.colW, sy = S.rowY, swy = S.rowW;
@@ -138,7 +140,8 @@ function newSpecies(S, parent) {
   const g = gauss();
   if (random() < P_FAR || parent < 0) S.hue[id] = farHue(S);
   else S.hue[id] = ph + (g < 0 ? -HUE_MIN : HUE_MIN) + g * HUE_STEP;
-  S.lift[id] = 0.7 + 0.3 * random();
+  S.lift[id] = 0.68 + 0.32 * random();
+  S.pale[id] = random() < 0.3 ? 0.18 + 0.2 * random() : 0;
   S.born[id] = S.t;
   S.alp[id] = S.nal;
   S.al[S.nal++] = id;
@@ -188,7 +191,6 @@ function ensureOffsets(S, R) {
   S.oR = R;
   [S.odx, S.ody] = offsets(R);
   S.noff = S.odx.length;
-  if (!S.nfo) [S.fdx, S.fdy] = offsets(FILL_REACH), (S.nfo = S.fdx.length);
 }
 
 // One death and its replacement.
@@ -207,14 +209,19 @@ function event(S, nu) {
   } else if (src !== cur) setCell(S, c, src, 0);
 }
 
-// A cell of a hole is taken by a copy of a neighbour that is still there.
+// A cell of a hole is taken by a copy of one of its eight neighbours that is still there, and the more of them there are the likelier it is, so the rim closes in as a clean front.
 function refill(S, nu) {
-  const c = S.emp[floor(random() * S.nEmp)], k = floor(random() * S.nfo), cx = c % N, cy = (c - cx) / N;
-  let nx = cx + S.fdx[k], ny = cy + S.fdy[k];
-  nx = nx < 0 ? nx + N : nx >= N ? nx - N : nx;
-  ny = ny < 0 ? ny + N : ny >= N ? ny - N : ny;
-  const src = S.sp[ny * N + nx];
-  if (src < 0) return;
+  const c = S.emp[floor(random() * S.nEmp)], cx = c % N, cy = (c - cx) / N;
+  let nf = 0;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dy) continue;
+      const nx = (cx + dx + N) % N, ny = (cy + dy + N) % N, id = S.sp[ny * N + nx];
+      if (id >= 0) S.pick[nf++] = id;
+    }
+  }
+  if (nf === 0 || random() > pow(nf / 8, 1.4)) return;
+  const src = S.pick[floor(random() * nf)];
   if (random() < nu) setCell(S, c, newSpecies(S, src), 1);
   else setCell(S, c, src, 0.3);
 }
@@ -303,6 +310,25 @@ function advance(S, d, nu, k4) {
   }
 }
 
+// The commonest species push each other apart on the colour wheel, slowly, so that neighbours that began as close relatives come to read as different.
+function relax(S, d) {
+  const M = min(RELAX_M, S.nrk), hue = S.hue, rk = S.rk;
+  for (let i = 0; i < M; i++) {
+    const a = rk[i];
+    let f = 0;
+    for (let j = 0; j < M; j++) {
+      if (j === i) continue;
+      let dl = hue[a] - hue[rk[j]];
+      dl -= Math.round(dl);
+      const ad = abs(dl);
+      if (ad >= RELAX_D) continue;
+      const w = 1 - ad / RELAX_D;
+      f += (dl === 0 ? (a < rk[j] ? 1 : -1) : dl > 0 ? 1 : -1) * w * w;
+    }
+    hue[a] += d * RELAX_V * f;
+  }
+}
+
 export function update(dt, input, params) {
   if (!params.s) setup(params);
   const S = params.s, kn = input.knobValues || [0, 2, 0, 0.06], d = cl(dt || 0, 0, 0.1);
@@ -312,6 +338,8 @@ export function update(dt, input, params) {
   if (!S.warm) {
     S.warm = true;
     warmUp(S, nu, R);
+    ranks(S);
+    for (let i = 0; i < 300; i++) relax(S, 1);
     // the last stretch runs with holes at this knob's rate, so that the first picture already has some in it
     for (let i = 0; i < WARM_HOLE_S * 30; i++) {
       advance(S, 1 / 30, nu, kn[3]);
@@ -323,6 +351,7 @@ export function update(dt, input, params) {
   }
   advance(S, d, nu, kn[3]);
   ranks(S);
+  relax(S, d);
   bars(S, d);
   expected(S, nu);
   const ek = 1 - exp(-d / 0.3);
@@ -385,10 +414,10 @@ export function draw(display, params) {
     const id = al[i];
     let u = S.hue[id] + hue0;
     u -= floor(u);
-    const li = ((u * LUT_N) | 0) * 3, lv = S.lift[id] * 0.92, o = (id + 1) * 3;
-    rgb[o] = lut[li] * lv;
-    rgb[o + 1] = lut[li + 1] * lv;
-    rgb[o + 2] = lut[li + 2] * lv;
+    const li = ((u * LUT_N) | 0) * 3, lv = S.lift[id] * 0.92, pl = S.pale[id], o = (id + 1) * 3;
+    rgb[o] = (lut[li] + (1 - lut[li]) * pl) * lv;
+    rgb[o + 1] = (lut[li + 1] + (1 - lut[li + 1]) * pl) * lv;
+    rgb[o + 2] = (lut[li + 2] + (1 - lut[li + 2]) * pl) * lv;
   }
   const sp = S.sp, pv = S.pv, fa = S.fa, fl = S.fl, fb = S.fb;
   const colX = S.colX, colW = S.colW, rowY = S.rowY, rowW = S.rowW;
@@ -494,10 +523,10 @@ function drawBars(display, S) {
       for (let y = max(64, floor(topY)); y < YB; y++) {
         const cy = min(y + 1, YB) - max(y, topY);
         if (cy <= 0) continue;
-        const cov = cx * cy * al, fr = (YB - y - 0.5) / max(h, 1), shade = 0.74 + 0.26 * fr, cap = sm(1.6, 0, h - (YB - y - 0.5)) * 0.18;
+        const cov = cx * cy * al, fr = (YB - y - 0.5) / max(h, 1), shade = 0.82 + 0.18 * fr, cap = sm(1.6, 0, h - (YB - y - 0.5)) * 0.18;
         const p = ((y - 64) * W + x) * 3;
         for (let c = 0; c < 3; c++) {
-          const v = min(1, rgb[o + c] * shade + (1 - rgb[o + c]) * cap);
+          const v = min(1, rgb[o + c] * 1.12 * shade + (1 - rgb[o + c]) * cap);
           bb[p + c] += (v - bb[p + c]) * min(1, cov);
         }
       }
