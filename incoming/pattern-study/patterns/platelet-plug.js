@@ -26,6 +26,7 @@ const sstep = (a, b, x) => {
 };
 const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) * 2;
 
+const SKIP = 0;           // draws of the random generator passed over first, which only picks one of many equal starts
 const SUB = 1 / 30;       // one physics step
 const PRE = 36;           // seconds run before the first frame
 const NR = 190, NF = 130, NB = 700, NS = 96, NW = 8;
@@ -71,6 +72,7 @@ function palette(st, hue) {
 // ---- state ----------------------------------------------------------------
 const F32 = (n) => new Float32Array(n);
 export function setup(params) {
+  for (let i = 0; i < SKIP; i++) Math.random();
   const p = [];
   for (let i = 0; i < 9; i++) p.push(Math.random() * TAU);
   const hl = F32(H), hr = F32(H), tw = F32(H), tex = F32(NPX);
@@ -147,8 +149,8 @@ function spawnWound(st, tpMin) {
   for (let tries = 0; tries < 14 && !found; tries++) {
     const sd = nl === nr || Math.random() < 0.35 ? (Math.random() < 0.5 ? 0 : 1) : nl < nr ? 0 : 1, y = 16 + Math.random() * 96;
     let sc = 99;
-    for (const q of st.wounds) if (q.live) sc = min(sc, abs(q.y - y) * (q.sd === sd ? 1 : 2.5));
-    if (sc >= 30) {
+    for (const q of st.wounds) if (q.live) sc = min(sc, abs(q.y - y) * (q.sd === sd ? 1 : 2.2));
+    if (sc >= 40) {
       found = true;
       by = y;
       bsd = sd;
@@ -158,7 +160,7 @@ function spawnWound(st, tpMin) {
   w.live = true;
   w.sd = bsd;
   w.y = by;
-  w.len = (3.5 + 5 * Math.random() * Math.random() + 2.5 * Math.random()) * st.wsz;
+  w.len = (3 + 4 * Math.random() * Math.random() + 2 * Math.random()) * st.wsz;
   w.g = 0.65 + 0.6 * Math.random();
   w.t = 0;
   w.tp = max(tpMin, 30 + 22 * Math.random());
@@ -660,7 +662,7 @@ function stepPlt(st, d) {
     if (!fs[i]) continue;
     let y = fy[i], x = fx[i];
     const h0 = rowv(phw, y), c0 = rowv(pcx, y), s = cl((x - c0) / h0, -1, 1), side = s < 0 ? 0 : 1, sg = s < 0 ? -1 : 1;
-    let u = U * (0.3 + 0.7 * (1 - s * s)) * 0.9 * rowv(cons, y) + 1;
+    let u = U * (0.3 + 0.7 * (1 - s * s)) * 0.9 * rowv(cons, y) + 1.6;
     // contact with a bound platelet or the bare collagen, and the call of a plug that has begun
     let bj = -1, bgap = 9, pullx = 0, pully = 0, roll = false, rate = 0;
     const gap = (1 - abs(s)) * h0;
@@ -685,7 +687,7 @@ function stepPlt(st, d) {
     if (w1 >= 0 && bj < 0) {
       const w = st.wounds[w1], dyw = abs(y - w.y);
       if (!w.lys && dyw < w.len + 8) pullx += sg * 3.2 * w.E * w.ramp * (1 - dyw / (w.len + 8));
-      if (!w.lys && dyw < 36 && abs(s) > 0.5) pully += (w.y > y ? 1 : -1) * 5 * w.E * w.ramp * (1 - dyw / 36);
+      if (!w.lys && dyw < 48 && abs(s) > 0.5) pully += (w.y > y ? 1 : -1) * 7 * w.E * w.ramp * (1 - dyw / 48);
     }
     if (bj >= 0) {
       pullx = 0;
@@ -753,6 +755,20 @@ function stepPlt(st, d) {
     fx[i] = x;
     fy[i] = y;
     if (y > 136) fs[i] = 0;
+  }
+  // free platelets keep a little room, so a queue at a plug is a line and not a heap
+  for (let i = 0; i < NF; i++) {
+    if (!fs[i]) continue;
+    for (let j = i + 1; j < NF; j++) {
+      if (!fs[j]) continue;
+      const dx = fx[j] - fx[i], dy = fy[j] - fy[i], d2 = dx * dx + dy * dy;
+      if (d2 >= 6.76) continue;
+      const dd = sqrt(d2) + 1e-6, push = (2.6 - dd) * 0.35, ux = d2 > 1e-4 ? dx / dd : 0.3, uy = d2 > 1e-4 ? dy / dd : 1;
+      fx[i] -= ux * push;
+      fy[i] -= uy * push;
+      fx[j] += ux * push;
+      fy[j] += uy * push;
+    }
   }
 }
 
