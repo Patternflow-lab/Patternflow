@@ -31,9 +31,9 @@ const PRE = 45;           // seconds run before the first frame
 const NR = 190, NF = 120, NB = 480, NS = 64, NW = 6;
 const GX = 32, GY = 64;   // the thrombin grid, 2 LEDs a cell
 const CX0 = 32;           // the vessel's axis
-const HMAX = 13;          // a plug stops growing about this far into the lumen
+const HMAX = 11;          // a plug stops growing about this far into the lumen
 const AXR = 2.2, AYR = 3.7;   // the room a red cell keeps across and along the flow
-const TH = 1.6;           // thrombin level that starts a fibrin thread
+const TH = 0.9;           // thrombin level that starts a fibrin thread
 const RC = 6, RCX = 11, RCY = 25;   // red cell hash: 6 LED cells
 const BC = 5, BCX = 13, BCY = 27;   // bound platelet hash: 5 LED cells
 
@@ -48,20 +48,20 @@ function hsv(h, s, v, out, o) {
 const TIS = 0, PLA = 3, PLC = 6, WAL = 9, WIN = 12, WOU = 15, COL = 18, RBA = 21, RBB = 24, RBC_ = 27, PLT = 30, ACT = 33, BOD = 36, FIB = 39;
 function palette(st, hue) {
   const P = st.pal, set = (i, h, s, v) => hsv(h + hue, s, v, P, i);
-  set(TIS, 0.8, 0.55, 0.17);
-  set(PLA, 0.945, 0.82, 0.3);
-  set(PLC, 0.955, 0.78, 0.4);
+  set(TIS, 0.8, 0.5, 0.2);
+  set(PLA, 0.9, 0.86, 0.28);
+  set(PLC, 0.91, 0.82, 0.38);
   set(WAL, 0.975, 0.5, 0.86);
   set(WIN, 0.99, 0.32, 1);
   set(WOU, 0.96, 0.62, 0.66);
   set(COL, 0.1, 0.3, 1);
-  set(RBA, 0.97, 0.9, 0.8);
-  set(RBB, 0.03, 0.86, 0.66);
+  set(RBA, 0.97, 0.9, 0.86);
+  set(RBB, 0.025, 0.86, 0.6);
   set(RBC_, 0.985, 0.94, 0.3);
   set(PLT, 0.125, 0.9, 1);
-  set(ACT, 0.155, 0.42, 1);
-  set(BOD, 0.115, 0.74, 0.58);
-  set(FIB, 0.085, 0.22, 1);
+  set(ACT, 0.145, 0.17, 1);
+  set(BOD, 0.115, 0.55, 0.66);
+  set(FIB, 0.1, 0.2, 1);
 }
 
 // ---- state ----------------------------------------------------------------
@@ -144,9 +144,9 @@ function spawnWound(st, tpMin) {
     w.live = true;
     w.sd = sd;
     w.y = y;
-    w.len = (7 + 3.2 * Math.random()) * st.wsz;
+    w.len = (6 + 3 * Math.random()) * st.wsz;
     w.t = 0;
-    w.tp = max(tpMin, 44 + 36 * Math.random());
+    w.tp = max(tpMin, 34 + 30 * Math.random());
     w.lys = false;
     w.tl = 0;
     w.E = 1;
@@ -176,10 +176,10 @@ function woundStep(st, d) {
   }
   while (st.sched.length && st.t >= st.sched[0]) {
     st.sched.shift();
-    spawnWound(st, 58);
+    spawnWound(st, 52);
   }
   st.wt -= d;
-  if (pre === 0 && st.wt > 4 && !st.sched.length) st.wt = 4;
+  if (!st.sched.length && st.wt > (pre === 0 ? 4 : pre === 1 ? 12 : 99)) st.wt = pre === 0 ? 4 : 12;
   if (st.wt <= 0 && pre < 3 && !st.sched.length) st.wt = spawnWound(st, 0) ? (25 + 35 * Math.random()) / st.wf : 1.5;
 }
 
@@ -270,9 +270,9 @@ function stepThrombin(st, d) {
     if (st.bs[j] !== 1 || st.ba[j] < 0.35) continue;
     if (st.wounds[st.bw[j]].lys) continue;
     const c = cl(floor(st.bx[j] / 2), 0, GX - 1) + GX * cl(floor(st.by[j] / 2), 0, GY - 1);
-    T[c] += 1.1 * st.ba[j] * d;
+    T[c] += 2.4 * st.ba[j] * d;
   }
-  const a = 1.2 * d, dec = exp(-0.25 * d), v = 0.045 * st.fp * st.UF / 19;
+  const a = 0.4 * d, dec = exp(-0.3 * d), v = 0.045 * st.fp * st.UF / 19;
   const tmp = st.Tt || (st.Tt = F32(GX * GY));
   for (let y = 0; y < GY; y++)
     for (let x = 0; x < GX; x++) {
@@ -299,7 +299,7 @@ function segDist(px, py, x0, y0, x1, y1, out) {
 const SD = [0];
 
 function nucleate(st, w, wi) {
-  for (let n = 0; n < 8; n++) {
+  for (let n = 0; n < 16; n++) {
     const j = floor(Math.random() * NB);
     if (st.bs[j] !== 1 || st.bw[j] !== wi || st.ba[j] < 0.55) continue;
     const y = st.by[j], yi = cl(floor(y), 0, H - 1), dep = st.bd[j] + st.brd[j];
@@ -317,7 +317,7 @@ function nucleate(st, w, wi) {
     const sd = st.bsd[j];
     let al = Math.random() < 0.12 ? -0.4 * Math.random() : 0.2 + 0.95 * Math.random();
     const al2 = cl(al + (Math.random() - 0.5) * 1.2, -0.35, 1.45);
-    let L1 = (4.5 + 6 * Math.random()) * 0.9, L2 = (4.5 + 6 * Math.random()) * 0.9;
+    let L1 = 5.5 + 7 * Math.random(), L2 = 5.5 + 7 * Math.random();
     const room = 0.85 * 2 * st.phw[yi] - dep, reach = L1 * cos(al) + L2 * cos(al2);
     if (reach > room) {
       const f = room / reach;
@@ -375,7 +375,7 @@ function stepStrands(st, d, t) {
       w.sa = 0.5 + 0.8 * Math.random();
       let n = 0;
       for (let i = 0; i < NS; i++) if (st.ss[i] === 1 && st.sw[i] === wi) n++;
-      if (n < min(13, floor(w.nb / 4.5))) nucleate(st, w, wi);
+      if (n < min(13, floor(w.nb / 2.2))) nucleate(st, w, wi);
     }
   }
   for (let s = 0; s < NS; s++) {
@@ -475,7 +475,7 @@ function stepRBC(st, d, t) {
   const { rs, rx, ry, ra, rcx, rhw, cons } = st;
   const U = st.UF * st.fp;
   // feed from the top so the density stays about the same at any speed
-  st.feed = min(3, st.feed + d * 0.66 * U);
+  st.feed = min(3, st.feed + d * 0.72 * U);
   while (st.feed >= 1) {
     let i = -1;
     for (let k = 0; k < NR; k++)
@@ -630,6 +630,7 @@ function bind(st, side, x, y, par, wi) {
   st.bpar[j] = par >= 0 ? st.bsid[par] : -1;
   st.bpi[j] = par >= 0 ? par : 0;
   st.bw[j] = wi;
+  st.cbind = (st.cbind || 0) + 1;
 }
 
 function stepPlt(st, d) {
@@ -656,7 +657,7 @@ function stepPlt(st, d) {
         for (let j = st.bhead[gx + BCX * gy]; j >= 0; j = st.bnext[j]) {
           const dx = st.bx[j] - x, dy = st.by[j] - y, dd = sqrt(dx * dx + dy * dy);
           if (st.ba[j] > 0.3 && dd < 9 && dd > 0.1) {
-            const k = 7 * st.ba[j] * (1 - dd / 9) / dd;
+            const k = 7 * st.ba[j] * (1 - dd / 9) * cl(1 - (st.bd[j] + st.brd[j]) / (HMAX + 1.5), 0, 1) / dd;
             pullx += dx * k;
             pully += dy * k;
           }
@@ -666,6 +667,10 @@ function stepPlt(st, d) {
           }
         }
     if (bj >= 0 && bgap > 1.9) bj = -1;
+    if (bj >= 0) {
+      pullx = 0;
+      pully = 0;
+    }
     let wi = -1;
     if (bj >= 0) {
       wi = st.bw[bj];
@@ -683,10 +688,10 @@ function stepPlt(st, d) {
     if (roll) {
       const w = st.wounds[wi];
       if (!w.lys) {
-        const fsp = exp(-max(0, abs(y - w.y) - w.len) / 5);
+        const fsp = exp(-max(0, abs(y - w.y) - w.len) / 3);
         const dep = side ? rowv(st.xr, y) - x : x - rowv(st.xl, y);
-        if (bj >= 0) rate = 1.5 * (0.2 + 0.8 * st.ba[bj]) * pow(max(0, 1 - dep / HMAX), 0.7) * fsp;
-        else rate = 0.55 * w.E;
+        if (bj >= 0) rate = 3 * (0.2 + 0.8 * st.ba[bj]) * pow(max(0, 1 - dep / HMAX), 0.7) * fsp;
+        else rate = 1.0 * w.E;
         rate *= st.stick;
       }
       u *= 0.35;
@@ -715,7 +720,6 @@ function stepPlt(st, d) {
           const dx = x - st.rx[j], dy = y - st.ry[j], q2 = (dx * dx) / 11 + (dy * dy) / 17;
           if (q2 >= 1) continue;
           dxl += (dx >= 0 ? 1 : -1) * (1 - sqrt(q2)) * 1.3;
-          dyl += (dy >= 0 ? 1 : -1) * (1 - sqrt(q2)) * 0.5;
         }
     y += (u + fvy[i]) * d + dyl;
     const dec = exp(-d / 1.2);
@@ -735,6 +739,7 @@ function stepPlt(st, d) {
 // ---- the plugs: activation, shear, lysis ---------------------------------
 function release(st, j) {
   const inward = st.bsd[j] ? -1 : 1;
+  st.crel = (st.crel || 0) + 1;
   addFree(st, st.bx[j], st.by[j], 1, inward * 6, 9.5);
   st.bs[j] = 0;
 }
@@ -763,8 +768,8 @@ function stepBound(st, d) {
     }
     if (bs[j] !== 1) continue;
     const w = st.wounds[bw[j]];
-    ba[j] = w.lys ? max(0.2, ba[j] - 0.2 * d) : ba[j] + (1 - ba[j]) * d / 3.2;
-    st.brd[j] = 1.15 + 0.75 * ba[j];
+    ba[j] = w.lys ? max(0.2, ba[j] - 0.2 * d) : ba[j] + (1 - ba[j]) * d / 6;
+    st.brd[j] = 1.15 + 0.5 * ba[j];
     if (orphan[j]) {
       if (w.lys) {
         bs[j] = 2;
@@ -781,8 +786,8 @@ function stepBound(st, d) {
       continue;
     }
     // the outermost platelet comes away when the flow on it beats how well it holds
-    const dd = min(1, (bd[j] + 2) / 20), F = U * (1 - (1 - dd) * (1 - dd)) * cl(rowv(st.cons, st.by[j]), 1, 2.3);
-    const B = 8.5 * (0.65 + 0.5 * ba[j]) * (1 + min(1, w.ns / 8)) * (bpar[j] < 0 ? 2.5 : 1);
+    const dd = min(1, (bd[j] + 2) / 22), F = U * (1 - (1 - dd) * (1 - dd)) * cl(rowv(st.cons, st.by[j]), 1, 2.3);
+    const B = 15 * (0.65 + 0.5 * ba[j]) * (1 + min(1, w.ns / 8)) * (bpar[j] < 0 ? 2.5 : 1);
     if (F > B && Math.random() < 1 - exp(-1.2 * (F / B - 1) * d)) {
       let k = j;
       for (let n = 0; n < 4; n++) {
@@ -860,7 +865,7 @@ function blob(P, cx, cy, rad, i1, i2, kk, alpha) {
     for (let x = x0; x <= x1; x++) {
       const dx = x + 0.5 - cx, dd = sqrt(dx * dx + dy * dy), a = cl((rad - dd) / 0.9 + 0.5, 0, 1) * alpha;
       if (a < 0.01) continue;
-      const k = kk * cl(1 - dd / rad, 0, 1), o = y * W + x;
+      const k = cl(kk + 0.3 * (1 - dd / rad), 0, 1), o = y * W + x;
       R[o] += (P[i1] + (P[i2] - P[i1]) * k - R[o]) * a;
       G[o] += (P[i1 + 1] + (P[i2 + 1] - P[i1 + 1]) * k - G[o]) * a;
       B[o] += (P[i1 + 2] + (P[i2 + 2] - P[i1 + 2]) * k - B[o]) * a;
@@ -881,7 +886,7 @@ function line(P, x0, y0, x1, y1, wd, alpha, ci) {
     }
 }
 function redCell(P, cx, cy, th, sz, shade, alpha) {
-  const a = 3 * sz, b = 1.5 * sz, sn = sin(th), cs = cos(th), ext = a + 1;
+  const a = 3 * sz, b = 1.62 * sz, sn = sin(th), cs = cos(th), ext = a + 1;
   const x0 = max(0, floor(cx - ext)), x1 = min(W - 1, floor(cx + ext)), y0 = max(0, floor(cy - ext)), y1 = min(H - 1, floor(cy + ext));
   for (let y = y0; y <= y1; y++) {
     const dy = y + 0.5 - cy;
@@ -897,6 +902,12 @@ function redCell(P, cx, cy, th, sz, shade, alpha) {
       }
     }
   }
+}
+
+function haze(st, px, py) {
+  const T = st.T, u = cl(px / 2 - 0.5, 0, GX - 1.001), v = cl(py / 2 - 0.5, 0, GY - 1.001), i = u | 0, j = v | 0, fx = u - i, fy = v - j, o = j * GX + i;
+  const t = (T[o] * (1 - fx) + T[o + 1] * fx) * (1 - fy) + (T[o + GX] * (1 - fx) + T[o + GX + 1] * fx) * fy;
+  return 0.22 * t / (t + 2);
 }
 
 export function draw(display, params) {
@@ -921,13 +932,13 @@ export function draw(display, params) {
       const lum = sstep(li - 0.6, li + 0.6, px) * sstep(ri + 0.6, ri - 0.6, px);
       const left = px < CX0, cw = left ? cwL[y] : cwR[y];
       const tin = left ? cl((px - lo) / (li - lo), 0, 1) : cl((ro - px) / (ro - ri), 0, 1), ti = tin * tin;
-      const pk = 1 - abs(px - CX0) / 26;
+      const hz = haze(st, px, y + 0.5), pk = 1 - abs(px - CX0) / 26, cell = 0.93 + 0.07 * sin(y * 0.72 + (left ? 0.5 : 2.4) + tx);
       for (let c = 0; c < 3; c++) {
         const tis = P[TIS + c] * (1 + 0.3 * tx);
-        const wall = (P[WOU + c] + (P[WAL + c] + (P[WIN + c] - P[WAL + c]) * ti - P[WOU + c]) * sstep(0, 0.45, tin)) * (0.82 + 0.2 * tin);
+        const wall = (P[WOU + c] + (P[WAL + c] + (P[WIN + c] - P[WAL + c]) * ti - P[WOU + c]) * sstep(0, 0.45, tin)) * (0.82 + 0.2 * tin) * cell;
         const col = P[COL + c] * (0.9 + 0.14 * tx) * (1 + 0.55 * fl[y]);
         const wl = wall + (col - wall) * cw;
-        const pla = (P[PLA + c] + (P[PLC + c] - P[PLA + c]) * cl(pk, 0, 1)) * (1 + 0.08 * tx);
+        const pla0 = (P[PLA + c] + (P[PLC + c] - P[PLA + c]) * cl(pk, 0, 1)) * (1 + 0.08 * tx), pla = pla0 + (P[BOD + c] - pla0) * hz;
         const v = tis + (wl - tis) * ves;
         const out = v + (pla - v) * lum;
         (c === 0 ? R : c === 1 ? G : B)[o] = out;
@@ -942,10 +953,10 @@ export function draw(display, params) {
   for (let s = 0; s < NS; s++) {
     if (!st.ss[s]) continue;
     const o = s * 6, al = min(1, st.sal[s]) * 0.92;
-    line(P, st.g[o], st.g[o + 1], st.g[o + 2], st.g[o + 3], 1.0, al, FIB);
-    if (st.sg[s] > 0.5) line(P, st.g[o + 2], st.g[o + 3], st.g[o + 4], st.g[o + 5], 0.95, al, FIB);
+    line(P, st.g[o], st.g[o + 1], st.g[o + 2], st.g[o + 3], 1.25, al, FIB);
+    if (st.sg[s] > 0.5) line(P, st.g[o + 2], st.g[o + 3], st.g[o + 4], st.g[o + 5], 1.2, al, FIB);
     const q = st.slk[s];
-    if (q >= 0 && st.sg[s] > 0.95 && st.sg[q] > 0.95) line(P, st.g[o + 4], st.g[o + 5], st.g[q * 6 + 4], st.g[q * 6 + 5], 0.8, 0.55 * min(al, st.sal[q]), FIB);
+    if (q >= 0 && st.sg[s] > 0.95 && st.sg[q] > 0.95) line(P, st.g[o + 4], st.g[o + 5], st.g[q * 6 + 4], st.g[q * 6 + 5], 1.0, 0.6 * min(al, st.sal[q]), FIB);
   }
   for (let i = 0; i < NR; i++) if (st.rs[i] === 2) redCell(P, st.rx[i], st.ry[i], st.ra[i], st.rsz[i], st.rsh[i], 1);
 
@@ -974,7 +985,7 @@ export function draw(display, params) {
   for (let i = 0; i < NF; i++) {
     if (!st.fs[i] || st.fy[i] < -2) continue;
     const k = max(st.fa[i], st.fr[i] * 0.5);
-    blob(P, st.fx[i], st.fy[i], 1.4, PLT, ACT, k, 1);
+    blob(P, st.fx[i], st.fy[i], 1.4, PLT, ACT, k * 0.9, 1);
   }
   for (let o = 0; o < NPX; o++) display.setPixel(o % W, (o / W) | 0, floor(min(255, R[o])), floor(min(255, G[o])), floor(min(255, B[o])));
 }
