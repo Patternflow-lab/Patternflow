@@ -28,10 +28,10 @@ const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) * 2;
 
 const SUB = 1 / 30;       // one physics step
 const PRE = 36;           // seconds run before the first frame
-const NR = 190, NF = 120, NB = 480, NS = 64, NW = 6;
+const NR = 190, NF = 120, NB = 600, NS = 80, NW = 7;
 const GX = 32, GY = 64;   // the thrombin grid, 2 LEDs a cell
 const CX0 = 32;           // the vessel's axis
-const AXR = 2.2, AYR = 3.7;   // the room a red cell keeps across and along the flow
+const AXR = 2.0, AYR = 3.4;   // the room a red cell keeps across and along the flow
 const TH = 0.9;           // thrombin level that starts a fibrin thread
 const RC = 6, RCX = 11, RCY = 25;   // red cell hash: 6 LED cells
 const BC = 6, BCX = 11, BCY = 23;   // bound platelet hash: 6 LED cells
@@ -76,11 +76,11 @@ export function setup(params) {
     for (let x = 0; x < W; x++) tex[y * W + x] = 0.5 * sin(x * 0.43 + y * 0.17 + p[6]) * sin(y * 0.31 - x * 0.21 + p[7]) + 0.25 * sin(x * 0.9 + y * 0.6 + p[8]);
   }
   const wounds = [];
-  for (let i = 0; i < NW; i++) wounds.push({ live: false, sd: 0, y: 0, len: 8, t: 0, tp: 60, lys: false, tl: 0, E: 1, ramp: 1, flash: 0, nb: 0, ns: 0, sa: 1 });
+  for (let i = 0; i < NW; i++) wounds.push({ live: false, sd: 0, y: 0, len: 8, t: 0, tp: 60, lys: false, tl: 0, E: 1, ramp: 1, flash: 0, nb: 0, ns: 0, sa: 1, g: 1 });
   params.st = {
     t: -PRE, init: false, acc: 0, k: [0, 2, 0, 0.06], hue: -9, pal: F32(48),
     UF: 19, stick: 1, hmax: 11, nPlt: 44, wf: 1, wsz: 1,
-    bt: 0.3, bp: 0, pe: 0, fp: 1, wt: 0, sched: [-35, -23, -10], ntrap: 0,
+    bt: 0.3, bp: 0, pe: 0, fp: 1, wt: 0, sched: [-33, -24, -15, -6], ntrap: 0,
     hl, hr, tw, tex, wounds,
     xl: F32(H), xr: F32(H), xl0: F32(H), xr0: F32(H), nL: F32(H), nR: F32(H), cwL: F32(H), cwR: F32(H), fl: F32(H),
     eL: F32(H), eR: F32(H), pL: F32(H), pR: F32(H), qL: F32(H), qR: F32(H), tmp: F32(H),
@@ -137,25 +137,26 @@ function spawnWound(st, tpMin) {
   if (!w) return false;
   let nl = 0, nr = 0;
   for (const q of st.wounds) if (q.live && !q.lys) (q.sd ? nr++ : nl++);
-  // the best of a few random places: the one farthest from the tears already there
-  let best = -1, by = 0, bsd = 0;
-  for (let tries = 0; tries < 10; tries++) {
-    const sd = nl === nr || Math.random() < 0.2 ? (Math.random() < 0.5 ? 0 : 1) : nl < nr ? 0 : 1, y = 18 + Math.random() * 92;
+  // a random place, kept clear of the tears already there
+  let found = false, by = 0, bsd = 0;
+  for (let tries = 0; tries < 14 && !found; tries++) {
+    const sd = nl === nr || Math.random() < 0.35 ? (Math.random() < 0.5 ? 0 : 1) : nl < nr ? 0 : 1, y = 16 + Math.random() * 96;
     let sc = 99;
-    for (const q of st.wounds) if (q.live) sc = min(sc, abs(q.y - y) * (q.sd === sd ? 0.75 : 1));
-    if (sc > best) {
-      best = sc;
+    for (const q of st.wounds) if (q.live) sc = min(sc, abs(q.y - y) * (q.sd === sd ? 1 : 2.5));
+    if (sc >= 30) {
+      found = true;
       by = y;
       bsd = sd;
     }
   }
-  if (best < 22) return false;
+  if (!found) return false;
   w.live = true;
   w.sd = bsd;
   w.y = by;
-  w.len = (6 + 3 * Math.random()) * st.wsz;
+  w.len = (4 + 8 * Math.random() * Math.random() + 2 * Math.random()) * st.wsz;
+  w.g = 0.6 + 0.8 * Math.random();
   w.t = 0;
-  w.tp = max(tpMin, 44 + 30 * Math.random());
+  w.tp = max(tpMin, 30 + 22 * Math.random());
   w.lys = false;
   w.tl = 0;
   w.E = 1;
@@ -177,17 +178,18 @@ function woundStep(st, d) {
     if (!w.lys && w.t > w.tp) w.lys = true;
     if (w.lys) {
       w.tl += d;
-      w.E = max(0, 1 - (w.tl - 8) / 16);
+      w.E = max(0, 1 - (w.tl - 5) / 12);
       if (w.E <= 0 && w.nb === 0 && w.ns === 0) w.live = false;
     } else pre++;
   }
   while (st.sched.length && st.t >= st.sched[0]) {
     st.sched.shift();
-    spawnWound(st, 52);
+    spawnWound(st, 40);
   }
   st.wt -= d;
-  if (!st.sched.length && st.wt > (pre === 0 ? 3 : pre === 1 ? 10 : 99)) st.wt = pre === 0 ? 3 : 10;
-  if (st.wt <= 0 && pre < 3 && !st.sched.length) st.wt = spawnWound(st, 0) ? (16 + 26 * Math.random()) / st.wf : 1.5;
+  const cap = pre === 0 ? 3 : pre === 1 ? 7 / st.wf : pre === 2 ? 12 / st.wf : pre === 3 ? 20 / st.wf : 99;
+  if (!st.sched.length && st.wt > cap) st.wt = cap;
+  if (st.wt <= 0 && pre < 4 && !st.sched.length) st.wt = spawnWound(st, 0) ? (10 + 16 * Math.random()) / st.wf : 1.5;
 }
 
 // ---- the lumen: edges, plug extents, the flow's shape -----------------------
@@ -379,7 +381,7 @@ function stepStrands(st, d, t) {
     if (!w.live || w.lys || w.nb < 8) continue;
     w.sa -= d;
     if (w.sa <= 0) {
-      w.sa = 0.5 + 0.8 * Math.random();
+      w.sa = 0.35 + 0.6 * Math.random();
       let n = 0;
       for (let i = 0; i < NS; i++) if (st.ss[i] === 1 && st.sw[i] === wi) n++;
       if (n < min(13, floor(w.nb / 2.2))) nucleate(st, w, wi);
@@ -482,7 +484,7 @@ function stepRBC(st, d, t) {
   const { rs, rx, ry, ra, rcx, rhw, cons } = st;
   const U = st.UF * st.fp;
   // feed from the top so the density stays about the same at any speed
-  st.feed = min(3, st.feed + d * 0.62 * U);
+  if (Math.random() < d * 0.62 * U) st.feed = 1;
   while (st.feed >= 1) {
     let i = -1;
     for (let k = 0; k < NR; k++)
@@ -653,7 +655,7 @@ function stepPlt(st, d) {
     if (!fs[i]) continue;
     let y = fy[i], x = fx[i];
     const h0 = rowv(phw, y), c0 = rowv(pcx, y), s = cl((x - c0) / h0, -1, 1), side = s < 0 ? 0 : 1, sg = s < 0 ? -1 : 1;
-    let u = U * (0.2 + 0.8 * (1 - s * s)) * 0.9 * rowv(cons, y);
+    let u = U * (0.3 + 0.7 * (1 - s * s)) * 0.9 * rowv(cons, y);
     // contact with a bound platelet or the bare collagen, and the call of a plug that has begun
     let bj = -1, bgap = 9, pullx = 0, pully = 0, roll = false, rate = 0;
     const gap = (1 - abs(s)) * h0;
@@ -663,7 +665,7 @@ function stepPlt(st, d) {
         for (let j = st.bhead[gx + BCX * gy]; j >= 0; j = st.bnext[j]) {
           const dx = st.bx[j] - x, dy = st.by[j] - y, dd = sqrt(dx * dx + dy * dy);
           if (st.ba[j] > 0.3 && dd < 12 && dd > 0.1) {
-            const k = 10 * st.ba[j] * (1 - dd / 12) * cl(1 - (st.bd[j] + st.brd[j]) / (st.hmax + 1.5), 0, 1) / dd;
+            const k = 10 * st.ba[j] * (1 - dd / 12) * cl(1 - (st.bd[j] + st.brd[j]) / (st.hmax * st.wounds[st.bw[j]].g + 1.5), 0, 1) / dd;
             pullx += dx * k;
             pully += dy * k;
           }
@@ -673,6 +675,12 @@ function stepPlt(st, d) {
           }
         }
     if (bj >= 0 && bgap > 1.9) bj = -1;
+    // the bare collagen calls too, from a little way up and down the wall
+    const w1 = woundAt(st, side, y);
+    if (w1 >= 0 && bj < 0) {
+      const w = st.wounds[w1], dyw = abs(y - w.y);
+      if (!w.lys && dyw < w.len + 8) pullx -= sg * 3.2 * w.E * w.ramp * (1 - dyw / (w.len + 8));
+    }
     if (bj >= 0) {
       pullx = 0;
       pully = 0;
@@ -696,8 +704,8 @@ function stepPlt(st, d) {
       if (!w.lys) {
         const fsp = exp(-max(0, abs(y - w.y) - w.len) / 3);
         const dep = side ? rowv(st.xr, y) - x : x - rowv(st.xl, y);
-        if (bj >= 0) rate = 5 * (0.2 + 0.8 * st.ba[bj]) * pow(max(0, 1 - dep / st.hmax), 0.7) * fsp;
-        else rate = 2.0 * w.E;
+        if (bj >= 0) rate = 7 * (0.2 + 0.8 * st.ba[bj]) * pow(max(0, 1 - dep / (st.hmax * w.g)), 0.7) * fsp;
+        else rate = 3.0 * w.E;
         rate *= st.stick;
       }
       u *= 0.35;
@@ -784,7 +792,7 @@ function stepBound(st, d) {
     }
     if (nc[j] > 0) continue;
     if (w.lys) {
-      if (w.tl > 0 && Math.random() < 1 - exp(-0.55 * d)) {
+      if (w.tl > 0 && Math.random() < 1 - exp(-0.8 * d)) {
         bs[j] = 2;
         st.bf[j] = 1;
       }
