@@ -11,12 +11,12 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Eccentricity=0..4, Tilt=0..1, Wind=-1..1
 //
-// Knob 1: Hue. Turns the whole dust palette round the colour wheel, 1 is one full turn. At the opening value 0 the young dust is white-gold, then amber, rose, violet and deep indigo. The stars stay pale blue-white.
-// Knob 2: Eccentricity. The orbit's eccentricity e = 0.92 (k/4)^1.2, so 0 gives a circle, the opening value 2 gives e = 0.40 and 4 gives e = 0.92. At 0 the dust forms steadily and winds into a smooth pinwheel. Dust forms at a rate (d_min/d)^3 where d is the separation of the stars, so at 0.40 the arms are beaded, and at 0.92 almost all of it forms in a burst of about a twentieth of the orbit and the panel is crossed by separate arcs. The wander adds up to 0.04 + 0.32 e to e on three clocks.
-// Knob 3: Tilt. The inclination of the orbit's plane to the line of sight. At 0 you look straight down on it and see the pinwheel. At 1 you look 77 degrees off the axis, where the plane is a thin band and the cone of dust shows as bowed fans. A slow wobble of up to 18 degrees and a wandering position angle always sit on top.
-// Knob 4: Wind. How fast the dust coasts compared with the orbit, as the pitch of the spiral: the distance one grain travels in one orbit, 22 LEDs at the opening value 0.06, 11 at -1 and 45 at 1. Small values wind the arms tight and the panel carries six or seven turns, large ones leave one open turn. The pitch wanders by up to 36 percent on two clocks.
+// Knob 1: Hue. Turns the whole dust palette round the colour wheel, 1 is one full turn. At the opening value 0 the young dust is white-gold, then amber, rose, violet and indigo. A slow wander of up to 0.15 of a turn sits on top, so the gold sometimes drifts toward green. The two stars stay pale blue-white.
+// Knob 2: Eccentricity. The orbit's eccentricity is e = 0.92 (k/4)^1.5, so 0 is a circle, the opening value 2 gives e = 0.33 and 4 gives e = 0.92. Dust forms at a rate (d_min/d)^4, d being the separation of the stars. At 0 it forms steadily and winds into a smooth pinwheel, at 2 the arms are beaded and at 3 (e = 0.60) they break into arcs, and at 4 nearly all of it forms within about one percent of an orbit round closest approach and the panel carries separate crescent shells, 21 LEDs apart at the opening wind, with the two stars swinging in and out of each other at the centre. A wander of about 0.02 + 0.32 e swings e on three clocks.
+// Knob 3: Tilt. The inclination of the orbit's plane to the line of sight. At 0 you look straight down on it and see the pinwheel, with a wobble of up to 8 degrees. At 1 the plane is tilted 49 to 69 degrees, the pinwheel becomes a slanted ellipse and the cone of dust shows as nested rings seen at an angle. The long axis of the ellipse swings round the whole sky over a few minutes, and much less when the plane is seen face-on.
+// Knob 4: Wind. How fast the dust coasts compared with the orbit, as the pitch of the spiral, the distance one grain travels in one orbit. It is 21 LEDs at the opening value 0.06, 11 at -1 and 37 at 1, times a wander of up to 36 percent on two clocks and the zoom of the view. Small values wind the arms tight, with five or six turns on the panel, and large ones leave one open turn.
 //
-// Exact: the Kepler orbit (M = E - e sin E solved by Newton steps, the true anomaly from E, the separation from a (1 - e cos E)), the line of centres as the axis of the dust, the dust formation rate falling as a power of the separation, the straight ballistic flight of every grain at constant speed from where it was born (its position is origin plus velocity times age, computed each frame, with nothing integrated), and an orthographic projection at the orbit's inclination. Dressing: 14000 grains drawn as soft Gaussian-like splats that grow and thin out with distance, the colour by distance travelled, the bright young dust at the apex, the slow wander of e, period, pitch, cone width, view and zoom on unrelated clocks, the haze of scattered light, and the glare on the two stars.
+// Exact: the Kepler orbit (M = E - e sin E solved by Newton steps, the true anomaly from E, the separation from a (1 - e cos E)), the line of centres as the axis of the dust, the dust formation rate (d_min/d)^4 normalised to the same mean over an orbit, the straight flight of every grain at constant speed from where it was born on a cone round that axis (its position is origin plus velocity times age, computed each frame, nothing is integrated), and an orthographic projection at the orbit's inclination. Dressing: 16000 grains drawn as soft compact splats that grow with distance, the colour by distance travelled, the bright young dust at the apex, the stars laid over the finished frame, the bloom, the cone made 0.6 as tall as it is wide, the wander of e, period, pitch, cone width, production, zoom, centre, hue, exposure and viewing angle on clocks that share no period, and the 130 s of dust formed ahead of the first frame.
 
 const W = 64, H = 128, NG = 16000;
 const { floor, min, max, abs, exp, pow, sqrt, sin, cos, atan2, random, PI } = Math;
@@ -26,7 +26,6 @@ const R_VIEW = 72; // distance past which a grain is out of the panel at any til
 const S_MAX = 80;
 const ORBIT_A = 7.5; // semi-major axis in LEDs
 const APEX = 0.2; // where the shock apex sits on the line of centres, as a share of the separation
-const RATE_K = 4; // dust formation rate goes as (d_min / d)^RATE_K
 
 // Wander: [period s, weight, phase]. Phases are drawn in setup and then fixed.
 const mk = (periods, weights) => periods.map((p, i) => [p, weights[i], random() * TAU]);
@@ -40,12 +39,12 @@ export function setup(params) {
   params.s = {
     k: [0, 2, 0, 0.06], t: 0, ready: false, qn: 0, wk: [0, 0, 0, 0], sinceBuild: 0, carry: 0, head: 0,
     ox: new Float32Array(NG), oy: new Float32Array(NG), vx: new Float32Array(NG), vy: new Float32Array(NG), vz: new Float32Array(NG),
-    tb: new Float32Array(NG).fill(-1e9), sp: new Float32Array(NG).fill(1), sz: new Float32Array(NG).fill(1), 
+    tb: new Float32Array(NG).fill(-1e9), sp: new Float32Array(NG).fill(1), sz: new Float32Array(NG).fill(1),
     // wander tables
     wOm: mk([71.3, 127.9, 43.7], [0.14, 0.1, 0.06]),
     wE: mk([83.1, 137.3, 47.9], [1, 0.6, 0.35]),
     wP: mk([59.3, 101.7], [0.22, 0.14]),
-    wRate: mk([2.7, 4.1, 6.3, 31.1], [0.08, 0.06, 0.05, 0.18]),
+    wRate: mk([2.7, 4.1, 6.3, 13.7, 31.1, 47.3, 83.9], [0.08, 0.06, 0.05, 0.2, 0.2, 0.28, 0.28]),
     wAl: mk([53.9, 29.3], [0.12, 0.06]),
     wW: mk([113.3, 61.9], [0.7, 0.25]),
     wPsi: mk([41.3, 67.7, 97.1], [1.5, 1.0, 0.7]),
@@ -53,8 +52,8 @@ export function setup(params) {
     wZoom: mk([97.3, 53.3, 31.7], [0.18, 0.1, 0.05]),
     wHue: mk([139.1, 61.7, 29.3], [0.07, 0.05, 0.03]),
     wExp: mk([53.1, 23.9, 89.7], [0.22, 0.12, 0.15]),
-    wCx: mk([73.7, 41.3], [4, 2]),
-    wCy: mk([91.3, 37.7], [6, 2]),
+    wCx: mk([57.1, 23.3], [7, 3]),
+    wCy: mk([83.3, 31.1], [11, 4]),
     st: new Float32Array(6), out: new Float32Array(W * H * 3), w0: random() * TAU, buf: new Float32Array(W * H * 3), ga: new Float32Array(W * H * 3), gb: new Float32Array(W * H * 3), gc: new Float32Array(W * H * 3), gl: new Float32Array(W * H * 3), lut: new Float32Array(256 * 3), orb: { th: 0, d: 0, e: 0, E: 0 },
   };
 }
@@ -85,8 +84,8 @@ function orbitAt(S, t, o) {
   const e = eccAt(S, t);
   let M = meanAnomaly(S, t) % TAU;
   if (M < 0) M += TAU;
-  let E = e < 0.8 ? M + e * sin(M) : PI;
-  for (let i = 0; i < 6; i++) E -= (E - e * sin(E) - M) / (1 - e * cos(E));
+  let E = M + 0.85 * e * (M < PI ? 1 : -1);
+  for (let i = 0; i < 5; i++) E -= (E - e * sin(E) - M) / (1 - e * cos(E));
   const nu = 2 * atan2(sqrt(1 + e) * sin(E / 2), sqrt(1 - e) * cos(E / 2));
   o.th = nu + periAt(S, t);
   o.d = ORBIT_A * (1 - e * cos(E));
@@ -95,15 +94,9 @@ function orbitAt(S, t, o) {
   return o;
 }
 
-// Mean of (d_min/d)^k over one orbit, so that the average formation rate does not depend on e.
+// Mean of (d_min/d)^4 over one orbit in time, so that the average formation rate does not depend on e. With dt = (1 - e cos E) dE the mean is (1 - e)^4 times the mean over E of (1 - e cos E)^-3, which is (2 + e^2) / (2 (1 - e^2)^2.5).
 function meanForm(e) {
-  let s = 0;
-  const n = 96;
-  for (let i = 0; i < n; i++) {
-    const c = cos((TAU * (i + 0.5)) / n);
-    s += pow(1 - e * c, 1 - RATE_K);
-  }
-  return pow(1 - e, RATE_K) * s / n;
+  return (pow(1 - e, 4) * (2 + e * e)) / (2 * pow(1 - e * e, 2.5));
 }
 
 const frac = (v) => v - floor(v);
@@ -137,7 +130,7 @@ function emit(S, t0, t1) {
     const ta = t0 + dts * j, tm = ta + dts / 2;
     orbitAt(S, tm, o);
     const e = o.e;
-    const f = pow((1 - e) / (1 - e * cos(o.E)), RATE_K) / meanForm(e);
+    const q = (1 - e) / (1 - e * cos(o.E)), f = (q * q * q * q) / meanForm(e);
     const pitch = pitchAt(S, tm);
     const v = (pitch * omegaAt(S, tm)) / TAU;
     const mult = max(0.1, 1 + wob(tm, S.wRate));
@@ -190,7 +183,7 @@ export function update(dt, input, params) {
 // Colour of dust by distance travelled: [place 0..1, r, g, b]
 const STOPS = [
   [0, 1, 0.97, 0.72], [0.025, 1, 0.82, 0.38], [0.09, 1, 0.62, 0.22], [0.2, 1, 0.38, 0.32], [0.36, 0.96, 0.28, 0.56],
-  [0.55, 0.78, 0.38, 1], [0.78, 0.62, 0.5, 1], [1, 0.58, 0.56, 1],
+  [0.55, 0.76, 0.34, 1], [0.78, 0.5, 0.34, 1], [1, 0.4, 0.38, 0.95],
 ];
 
 function fillLut(S, hue) {
@@ -243,7 +236,7 @@ function box(src, dst, horiz, r) {
     }
   }
 }
-const GLOW_MIX = 0.25, WIDE_MIX = 0.4;
+const GLOW_MIX = 0.25, WIDE_MIX = 0.3;
 function glow(S) {
   const buf = S.buf, a = S.ga, b = S.gb, out = S.gl;
   box(buf, a, true, 1);
@@ -258,7 +251,7 @@ function glow(S) {
   for (let i = 0; i < W * H * 3; i++) out[i] = buf[i] + GLOW_MIX * b[i] + WIDE_MIX * c[i];
 }
 
-const WGT = 0.05, SIZE0 = 1.5, GAIN = 0.9;
+const WGT = 0.036, SIZE0 = 1.5, GAIN = 0.9;
 const STAR = [0.82, 0.9, 1];
 const TONE_G = 1;
 
@@ -268,7 +261,7 @@ export function draw(display, params) {
   const t = S.t, buf = S.buf, lut = S.lut;
   buf.fill(0);
   fillLut(S, S.k[0] + wob(t, S.wHue));
-  const tilt = min(1.2, cl(S.k[2], 0, 1) * 1.08 + 0.14 * (0.5 + 0.5 * wob(t, S.wTilt)));
+  const tw = 0.5 + 0.5 * wob(t, S.wTilt), k3 = cl(S.k[2], 0, 1), tilt = min(1.25, 1.2 * k3 * (0.6 + 0.4 * tw) + 0.14 * (1 - tw));
   const ci = cos(tilt), si = sin(tilt);
   // The position angle of the tilt on the sky swings widely once the plane is tilted, so the ellipse takes every direction over a few minutes, and only a little when it is seen face-on.
   const chi = wob(t, S.wPsi) * (0.25 + 0.75 * si), cch = cos(chi), sch = sin(chi);
@@ -309,7 +302,7 @@ export function draw(display, params) {
       k = pow(o2, TONE_G) / m;
       m = pow(o2, TONE_G);
     }
-    const wh = cl((m - 0.75) / 0.6, 0, 1) * 0.5;
+    const wh = cl((m - 0.85) / 0.6, 0, 1) * 0.4;
     out[p * 3] = r * k + (1 - r * k) * wh;
     out[p * 3 + 1] = g * k + (1 - g * k) * wh;
     out[p * 3 + 2] = b * k + (1 - b * k) * wh;
