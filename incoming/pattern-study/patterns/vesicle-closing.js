@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Vesicle Closing
 // Family:  amphiphile
-// Idea:    About a hundred and fifty coarse lipids, each a coral head on a two-bead teal tail, jostle in a stirred navy sea and gather into micelles and double strands, which curl shut into vesicles with a lighter lumen, while the open edges glow, hot spots tear the membranes and loose lipids are taken up into new sheets.
+// Idea:    About a hundred and fifty coarse lipids, each a coral head on a two-bead teal tail, jostle in a stirred navy sea and pack into micelles and double strands, and a double strand is drawn out into a vesicle that closes from both ends round a lighter lumen, until a hot spot tears one open again.
 // Author:  patternflow-lab
 // Date:    2026-12-01
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,10 +11,10 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Heat=0..4, Dose=-1..1, Stiffness=-1..1
 //
-// Knob 1: Hue. Turns the heads round the wheel from coral at 0 while the tails follow to the colour across from them, a teal at 0, and the sea and the lumen keep a navy tied to the tails.
-// Knob 2: Heat. 0 to 4, opening at 2. The temperature of the sea and how hard it is stirred: at 0 the lipids are nearly frozen where they lie, near 2 vesicles tear and close now and then, and at 4 everything melts back to loose lipids and small micelles.
-// Knob 3: Dose. -1 to 1, opening at 0. How many lipids are in the sea, from 70 to 230: a few micelles at the low end, a vesicle with strands and micelles around it in the middle, two vesicles and thick bands at the high end.
-// Knob 4: Stiffness. -1 to 1, opening near 0. How stiffly each lipid holds its tail straight: soft lipids curl into round micelles and short lenses, stiff ones lie in long straight double strands that make large vesicles.
+// Knob 1: Hue. Turns the heads round the wheel from coral at 0, and the tails go to the colour across the wheel from them, a teal at 0. The sea and the lumen stay navy on every setting.
+// Knob 2: Heat. 0 to 4, opening at 2. The temperature of the sea and how hard it is stirred. Low, the lipids freeze where they lie and a vesicle can last for minutes. At 4 the sea boils and leaves only loose lipids and small micelles.
+// Knob 3: Dose. -1 to 1, opening at 0. How many lipids are in the sea, from 70 to 230. Below -0.6 there are micelles and short strands and no vesicle. Above that one vesicle at a time forms among them, and above 0.5 two, with thick bands between.
+// Knob 4: Stiffness. -1 to 1, opening near 0. How hard each lipid holds its tail straight, from a bend spring of 0.8 to 11.8. Soft lipids curl into round micelles and short lenses, and stiff ones lie in long straight double strands that close into larger vesicles.
 
 const W = 64, H = 128, NPX = W * H;
 const { floor, ceil, min, max, abs, exp, log, sqrt, sin, cos, atan2, tanh, pow, PI } = Math;
@@ -405,7 +405,7 @@ function inject(st, d) {
   st.nuc += d;
   if (pd) {
     // the loose lipids have faded out; now the vesicle is laid down, the whole of it, but only a stretch shows at first
-    // and the rest is uncovered from the two ends at 5 LED a second
+    // and the rest is uncovered from the two ends at 8 LED a second
     pd.t -= d;
     if (pd.t > 0) return;
     st.pend = null;
@@ -416,13 +416,13 @@ function inject(st, d) {
       const dx = wrapD(X[3 * m] - pd.x, W), dy = wrapD(Y[3 * m] - pd.y, H);
       let da = ((atan2(dy, dx) - a0) % TAU + TAU) % TAU;
       da = da < span * TAU ? 0 : min(da - span * TAU, TAU - da);
-      st.AL[m] = da === 0 ? 0 : -(da * rt) / 5 / 0.8;
+      st.AL[m] = da === 0 ? 0 : -(da * rt) / 8 / 0.8;
     }
     st.nuc = 0;
     return;
   }
-  if (st.vesN >= want || st.nm > NM - 90) { st.nuc = min(st.nuc, 6); return; }
-  if (st.nuc < 12) return;
+  if (st.vesN >= want || st.nm > NM - 90) { st.nuc = min(st.nuc, 4); return; }
+  if (st.nuc < 9) return;
   // the sheet settles where the sea holds no membrane within a vesicle's reach; if there is no such place yet it tries again in a few seconds
   const { X, Y, cid, csz } = st, nm = st.nm;
   let bx = 0, by = 0, bs = 1e9;
