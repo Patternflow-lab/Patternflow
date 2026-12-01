@@ -284,6 +284,7 @@ function purge(st, l) {
   st.occ[2 * l] = st.occ[2 * l + 1] = 0;
   st.last[2 * l] = st.last[2 * l + 1] = 1;
 }
+const mid = (st, l) => [(st.x[st.la[l]] + st.x[st.lb[l]]) / 2, (st.y[st.la[l]] + st.y[st.lb[l]]) / 2];
 function spark(st, x, y, n, sp) {
   for (let i = 0; i < n && st.kn < SPK; i++) {
     const k = st.kn++, a = Math.random() * TAU, v = sp * rnd(0.3, 1);
@@ -292,20 +293,19 @@ function spark(st, x, y, n, sp) {
 }
 
 // A cable dies: its ports forget what they heard and its two switches work again.
-function linkDrop(st, l, flash) {
-  const a = st.la[l], b = st.lb[l];
-  if (flash) spark(st, (st.x[a] + st.x[b]) / 2, (st.y[a] + st.y[b]) / 2, 12, 26);
+function linkDrop(st, l) {
+  spark(st, ...mid(st, l), 12, 26);
   setLu(st, l);
   resetPort(st, 2 * l);
   resetPort(st, 2 * l + 1);
   purge(st, l);
-  recompute(st, a);
-  recompute(st, b);
+  recompute(st, st.la[l]);
+  recompute(st, st.lb[l]);
 }
 function linkRaise(st, l) {
   setLu(st, l);
   if (!st.lu[l]) return;
-  spark(st, (st.x[st.la[l]] + st.x[st.lb[l]]) / 2, (st.y[st.la[l]] + st.y[st.lb[l]]) / 2, 6, 14);
+  spark(st, ...mid(st, l), 6, 14);
   resetPort(st, 2 * l);
   resetPort(st, 2 * l + 1);
   recompute(st, st.la[l]);
@@ -409,16 +409,11 @@ function cutEvent(st) {
   if (!c.length) return false;
   const pick = [];
   for (let i = 0; i < 8; i++) pick.push(c[floor(Math.random() * c.length)]);
-  const mid = (l) => [(st.x[st.la[l]] + st.x[st.lb[l]]) / 2, (st.y[st.la[l]] + st.y[st.lb[l]]) / 2];
-  const l = pickBest(pick, (q) => {
-    const m = mid(q);
-    return room(st, m[0], m[1]) * 0.25 + (st.pst[2 * q] === 3 && st.role[2 * q] !== 3 && st.role[2 * q + 1] !== 3 ? 3 : 0);
-  });
-  const m = mid(l);
-  note(st, m[0], m[1], 'cut');
+  const l = pickBest(pick, (q) => room(st, ...mid(st, q)) * 0.25 + (st.pst[2 * q] === 3 && st.role[2 * q] !== 3 && st.role[2 * q + 1] !== 3 ? 3 : 0));
+  note(st, ...mid(st, l), 'cut');
   st.pres[l] = 0;
   st.fault[l] = rnd(8, 26);
-  linkDrop(st, l, true);
+  linkDrop(st, l);
   return true;
 }
 function restoreEvent(st) {
@@ -429,7 +424,7 @@ function restoreEvent(st) {
   st.fault[l] = 0;
   st.pres[l] = 1;
   linkRaise(st, l);
-  note(st, (st.x[st.la[l]] + st.x[st.lb[l]]) / 2, (st.y[st.la[l]] + st.y[st.lb[l]]) / 2, 'restore');
+  note(st, ...mid(st, l), 'restore');
   return true;
 }
 function ports(st, s) {
@@ -508,7 +503,7 @@ function control(st) {
     if (c.length) {
       const l = c[floor(Math.random() * c.length)];
       st.pres[l] = 0;
-      linkDrop(st, l, true);
+      linkDrop(st, l);
       return abs(target - e) > 3 ? 0.5 : 1.4;
     }
   }
@@ -691,7 +686,7 @@ function step(st, d) {
     if (bl >= 0) {
       st.pres[bl] = 0;
       st.fault[bl] = rnd(4, 7);
-      linkDrop(st, bl, true);
+      linkDrop(st, bl);
     }
   }
 }
