@@ -584,5 +584,10 @@
   "neutral": { "label": "중립 이론", "color": "#4ab32e" },
   "clairaut": { "label": "클레로 측지선", "color": "#a6300b" },
   "uarch": { "label": "비순차 실행", "color": "#1863a8" },
-  "wolfrayet": { "label": "볼프-레이에 먼지", "color": "#9211ba" }
+  "wolfrayet": { "label": "볼프-레이에 먼지", "color": "#9211ba" },
+  "pillowlava": { "label": "베개 용암", "color": "#d9480f" },
+  "ringattractor": { "label": "고리 끌개", "color": "#3d6bff" },
+  "idealfree": { "label": "이상적 자유 분포", "color": "#7bd957" },
+  "invagination": { "label": "상피 함입", "color": "#e86a9c" },
+  "supercontinuum": { "label": "초연속 스펙트럼", "color": "#a259ff" }
 }
