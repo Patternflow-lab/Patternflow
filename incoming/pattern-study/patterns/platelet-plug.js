@@ -31,11 +31,10 @@ const PRE = 36;           // seconds run before the first frame
 const NR = 190, NF = 120, NB = 480, NS = 64, NW = 6;
 const GX = 32, GY = 64;   // the thrombin grid, 2 LEDs a cell
 const CX0 = 32;           // the vessel's axis
-const HMAX = 11;          // a plug stops growing about this far into the lumen
 const AXR = 2.2, AYR = 3.7;   // the room a red cell keeps across and along the flow
 const TH = 0.9;           // thrombin level that starts a fibrin thread
 const RC = 6, RCX = 11, RCY = 25;   // red cell hash: 6 LED cells
-const BC = 6, BCX = 11, BCY = 23;   // bound platelet hash: 5 LED cells
+const BC = 6, BCX = 11, BCY = 23;   // bound platelet hash: 6 LED cells
 
 // ---- colour ---------------------------------------------------------------
 function hsv(h, s, v, out, o) {
@@ -80,7 +79,7 @@ export function setup(params) {
   for (let i = 0; i < NW; i++) wounds.push({ live: false, sd: 0, y: 0, len: 8, t: 0, tp: 60, lys: false, tl: 0, E: 1, ramp: 1, flash: 0, nb: 0, ns: 0, sa: 1 });
   params.st = {
     t: -PRE, init: false, acc: 0, k: [0, 2, 0, 0.06], hue: -9, pal: F32(48),
-    UF: 19, stick: 1, nPlt: 36, wf: 1, wsz: 1,
+    UF: 19, stick: 1, hmax: 11, nPlt: 44, wf: 1, wsz: 1,
     bt: 0.3, bp: 0, pe: 0, fp: 1, wt: 0, sched: [-35, -23, -10], ntrap: 0,
     hl, hr, tw, tex, wounds,
     xl: F32(H), xr: F32(H), xl0: F32(H), xr0: F32(H), nL: F32(H), nR: F32(H), cwL: F32(H), cwR: F32(H), fl: F32(H),
@@ -483,7 +482,7 @@ function stepRBC(st, d, t) {
   const { rs, rx, ry, ra, rcx, rhw, cons } = st;
   const U = st.UF * st.fp;
   // feed from the top so the density stays about the same at any speed
-  st.feed = min(3, st.feed + d * 0.72 * U);
+  st.feed = min(3, st.feed + d * 0.62 * U);
   while (st.feed >= 1) {
     let i = -1;
     for (let k = 0; k < NR; k++)
@@ -664,7 +663,7 @@ function stepPlt(st, d) {
         for (let j = st.bhead[gx + BCX * gy]; j >= 0; j = st.bnext[j]) {
           const dx = st.bx[j] - x, dy = st.by[j] - y, dd = sqrt(dx * dx + dy * dy);
           if (st.ba[j] > 0.3 && dd < 12 && dd > 0.1) {
-            const k = 10 * st.ba[j] * (1 - dd / 12) * cl(1 - (st.bd[j] + st.brd[j]) / (HMAX + 1.5), 0, 1) / dd;
+            const k = 10 * st.ba[j] * (1 - dd / 12) * cl(1 - (st.bd[j] + st.brd[j]) / (st.hmax + 1.5), 0, 1) / dd;
             pullx += dx * k;
             pully += dy * k;
           }
@@ -697,7 +696,7 @@ function stepPlt(st, d) {
       if (!w.lys) {
         const fsp = exp(-max(0, abs(y - w.y) - w.len) / 3);
         const dep = side ? rowv(st.xr, y) - x : x - rowv(st.xl, y);
-        if (bj >= 0) rate = 5 * (0.2 + 0.8 * st.ba[bj]) * pow(max(0, 1 - dep / HMAX), 0.7) * fsp;
+        if (bj >= 0) rate = 5 * (0.2 + 0.8 * st.ba[bj]) * pow(max(0, 1 - dep / st.hmax), 0.7) * fsp;
         else rate = 2.0 * w.E;
         rate *= st.stick;
       }
@@ -846,8 +845,9 @@ export function update(dt, input, params) {
   const st = params.st, kv = (input && input.knobValues) || [0, 2, 0, 0.06];
   st.k = [cl(kv[0], 0, 1), cl(kv[1], 0.5, 3), cl(kv[2], -1, 1), cl(kv[3], -1, 1)];
   st.UF = 9.5 * st.k[1];
-  st.stick = exp(0.5 * st.k[2]);
-  st.nPlt = floor(40 + 14 * st.k[2]);
+  st.stick = exp(0.4 * st.k[2]);
+  st.hmax = 11 + 2.5 * st.k[2];
+  st.nPlt = floor(44 + 12 * st.k[2]);
   st.wf = exp(0.6 * st.k[3]);
   st.wsz = exp(0.28 * st.k[3]);
   if (!st.init) {
