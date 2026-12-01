@@ -518,12 +518,12 @@ export function setup(params) {
   const lat = buildLattice();
   params.st = {
     lat, B: newBumps(), S: [makePlan(lat), makePlan(lat)], cur: 0, phase: 0, fade: 0,
-    k: [0, 2, 0, 0.06], R: -1, planR: 1, age: 0, buildAt: 9 + 7 * Math.random(),
+    k: [0, 2, 0, 0.06], R: -1, planR: 1, age: 0, wait: 0, buildAt: 9 + 7 * Math.random(),
     z1: gauss(), z2: gauss(), s: 0.5, Lk: 0,
     fx: new Float32Array(16), fy: new Float32Array(16), fa: new Float32Array(16).fill(9), fs: new Float32Array(16), fn: 0,
     AR: new Float32Array(NPX), AG: new Float32Array(NPX), AB: new Float32Array(NPX), AW: new Float32Array(NPX),
     CR: new Float32Array(NPX), CG: new Float32Array(NPX), CB: new Float32Array(NPX), tr: new Float64Array(10),
-    keys: new Float32Array(18), hue: -9, init: false,
+    keys: new Float32Array(21), hue: -9, init: false,
   };
 }
 
@@ -602,12 +602,19 @@ export function update(dt, input, params) {
     }
   } else if (st.phase === 1) {
     if (planRun(Q, st.lat, st.B, 90)) {
-      st.phase = 2;
-      st.fade = 0;
+      st.phase = 3;
+      st.wait = 0;
       st.planR = st.R;
     }
+  } else if (st.phase === 3) {
+    // the new order waits for a moment when the net is fine, where the swap is hardest to see
+    st.wait += d;
+    if (trisAt(P, st.Lk) > 120 || st.wait > 10) {
+      st.phase = 2;
+      st.fade = 0;
+    }
   } else {
-    st.fade += d / 0.9;
+    st.fade += d / 0.45;
     if (st.fade >= 1) {
       st.Lk = levelOf(Q, trisAt(P, st.Lk));
       st.cur = 1 - st.cur;
@@ -623,12 +630,13 @@ export function update(dt, input, params) {
 // From the hollows to the crests: slate, dusty rose, terracotta, ochre, pale ochre, cream. The slate stays put
 // when the Hue knob turns, the rest turn round the wheel.
 const KEY = [
-  [0.0, 58, 78, 116],
-  [0.2, 126, 124, 144],
-  [0.4, 224, 120, 84],
-  [0.6, 238, 164, 78],
-  [0.8, 245, 206, 130],
-  [1.0, 255, 243, 214],
+  [0.0, 62, 86, 130],
+  [0.14, 104, 118, 154],
+  [0.28, 172, 116, 124],
+  [0.4, 208, 122, 96],
+  [0.52, 216, 180, 118],
+  [0.72, 236, 214, 168],
+  [1.0, 252, 240, 214],
 ];
 
 function buildKeys(st, hue) {
@@ -636,7 +644,7 @@ function buildKeys(st, hue) {
   const m0 = 0.299 + 0.701 * c + 0.168 * s, m1 = 0.587 - 0.587 * c + 0.33 * s, m2 = 0.114 - 0.114 * c - 0.497 * s;
   const m3 = 0.299 - 0.299 * c - 0.328 * s, m4 = 0.587 + 0.413 * c + 0.035 * s, m5 = 0.114 - 0.114 * c + 0.292 * s;
   const m6 = 0.299 - 0.3 * c + 1.25 * s, m7 = 0.587 - 0.588 * c - 1.05 * s, m8 = 0.114 + 0.886 * c - 0.203 * s;
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 7; i++) {
     const r = KEY[i][1], g = KEY[i][2], b = KEY[i][3];
     const f = i === 0 ? 0 : i === 1 ? 0.6 : 1;
     K[3 * i] = r + (cl(m0 * r + m1 * g + m2 * b, 0, 255) - r) * f;
@@ -646,24 +654,17 @@ function buildKeys(st, hue) {
 }
 
 let FR = 0, FG = 0, FB = 0;
-// The colour of a face at height t (0 to 1) that the light meets at lam (0 to 1).
+// The colour of a face at height t (0 to 1) that the light meets at lam (0 to 1). The shading slides the face along
+// the same ramp, so a face turned from the light goes rose and then slate, never a dark brown.
 function faceColor(K, t, lam) {
-  const u = cl(t, 0, 1) * 5, i = min(4, floor(u)), f = u - i;
-  const r = K[3 * i] + (K[3 * i + 3] - K[3 * i]) * f, g = K[3 * i + 1] + (K[3 * i + 4] - K[3 * i + 1]) * f, b = K[3 * i + 2] + (K[3 * i + 5] - K[3 * i + 2]) * f;
-  const m = 0.5 + 0.62 * Math.pow(lam, 0.9);
-  if (m <= 1) {
-    // away from the light the face turns to a cool slate of the same lightness, never a dark brown
-    const l = (0.3 * r + 0.59 * g + 0.11 * b) * m, q = (1 - m) * 1.5;
-    const k = q > 1 ? 1 : q;
-    FR = r * m + (l * 0.82 - r * m) * k;
-    FG = g * m + (l * 0.97 - g * m) * k;
-    FB = b * m + (l * 1.3 - b * m) * k;
-  } else {
-    const q = (m - 1) * 1.3;
-    FR = r + (255 - r) * q;
-    FG = g + (252 - g) * q;
-    FB = b + (238 - b) * q;
-  }
+  const sh = lam - 0.72, m = cl(0.85 + 0.3 * sh, 0.66, 0.98);
+  t = cl(t + 0.55 * sh, 0, 1);
+  let i = 0;
+  while (i < 5 && t > KEY[i + 1][0]) i++;
+  const f = (t - KEY[i][0]) / (KEY[i + 1][0] - KEY[i][0]);
+  FR = (K[3 * i] + (K[3 * i + 3] - K[3 * i]) * f) * m;
+  FG = (K[3 * i + 1] + (K[3 * i + 4] - K[3 * i + 1]) * f) * m;
+  FB = (K[3 * i + 2] + (K[3 * i + 5] - K[3 * i + 2]) * f) * m;
 }
 
 // ---- draw -----------------------------------------------------------------
@@ -714,7 +715,7 @@ function renderView(st, P, Lk, R, G, Bc, o) {
     faceColor(K, 0.5 + (z0 + z1 + z2) / (6 * hr), cl(((nx * LX + ny * LY + nz * LZ) * LN) / ln, 0, 1));
     const cr = FR, cg = FG, cb = FB, area = 0.5 * nz;
     // the edge lines: a graphite hair on the small faces, a stroke on the big ones
-    const hw = 0.5 * cl(0.1 * sqrt(area), 0.3, 1.3), ls = 0.5 + 0.35 * sstep(10, 80, area);
+    const hw = 0.5 * cl(0.09 * sqrt(area), 0.34, 1.1), ls = 0.55 + 0.2 * sstep(10, 80, area);
     // distance to each edge, positive inside; an edge along the panel's side draws no line
     const i01 = 1 / l01, i12 = 1 / l12, i20 = 1 / l20;
     const s01 = onSide(x0, y0, x1, y1), s12 = onSide(x1, y1, x2, y2), s20 = onSide(x2, y2, x0, y0);
@@ -735,9 +736,9 @@ function renderView(st, P, Lk, R, G, Bc, o) {
         if (!s12 && d12 < dl) dl = d12;
         if (!s20 && d20 < dl) dl = d20;
         const la = dl < 1e8 ? ls * cl(hw + 0.5 - dl, 0, 1) : 0, q = y * W + x;
-        R[q] += cov * (cr + (46 - cr) * la);
-        G[q] += cov * (cg + (44 - cg) * la);
-        Bc[q] += cov * (cb + (54 - cb) * la);
+        R[q] += cov * (cr + (58 - cr) * la);
+        G[q] += cov * (cg + (52 - cg) * la);
+        Bc[q] += cov * (cb + (62 - cb) * la);
         AW[q] += cov;
       }
     }
