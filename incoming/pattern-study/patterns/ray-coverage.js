@@ -199,7 +199,7 @@ function applyRay(st, sx, sy, rx, ry, lam, sigma) {
   }
 }
 
-// the order the rays are taken in: every pair of a quake and a station, shuffled, and shuffled again when it runs out
+// the order the rays are taken in: every quake-station pair once in a shuffled order, then a fresh shuffle when the list runs out
 function nextPair(st, ns) {
   if (st.ns !== ns || st.pc >= st.np) {
     if (st.ns !== ns) { st.ns = ns; st.np = ns * NREC; }
