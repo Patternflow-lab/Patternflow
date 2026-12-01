@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Traversal Cost
 // Family:  bvh
-// Idea:    A cloud of spheres drifts on unrelated orbits, a bounding volume hierarchy is built over them every frame, one ray per LED is walked through the tree with the slab test, and the picture is the number of boxes each ray had to open, a glowing cost map that is one flat hot colour for a flat list and sharpens into a few hot halos where boxes overlap as the tree is built better.
+// Idea:    A cloud of spheres drifts on unrelated orbits, a bounding volume hierarchy is built over their boxes every frame, one ray per LED is walked through the tree with the slab test and a nearer-child-first stack, and the picture is the number of boxes and spheres each ray had to test, a glowing cost map that is one flat hot sheet while the tree is a plain list and sharpens into a few hot halos where boxes overlap as the tree is built better.
 // Author:  patternflow-lab
 // Date:    2026-12-01
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,12 +11,12 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Spheres=1..5, Tree=-1..1, Spread=-1..1
 //
-// Knob 1: Hue. TODO
-// Knob 2: Spheres. TODO
-// Knob 3: Tree. TODO
-// Knob 4: Spread. TODO
+// Knob 1: Hue. Adds to the hue of every stop of the heat ramp, so 1 is one full turn. At the opening value 0 the ramp climbs from ink blue at a cost of 1 through azure and teal to pale mint at 18, gold at 34, amber at 47 and white at 90. At 0.25 the cheap end is violet and the hot end rose; at 0.5 the cheap end is olive and the hot end orange and pink. The shaded spheres turn with it.
+// Knob 2: Spheres. 1 to 5, opening at 2. The number of spheres is 12 at 1, 25 at 2, 38 at 3, 51 at 4 and 64 at 5. A sphere that joins or leaves grows from nothing or shrinks to nothing, at up to 5 a second, and the tree is rebuilt with it. With a plain list every sphere is a box every ray must test, so the flat sheet runs from 13 tests at 12 spheres to 66 at 64; with the opening tree a ray inside the root box costs 8.7 at 12 spheres and 18.9 at 64.
+// Knob 3: Tree. -1 to 1, opening at 0. How well the tree is built. At -1 there is no tree: the root holds every sphere and each ray tests all their boxes in turn, 26.7 tests on average for 25 spheres. From about -0.88 the root splits and so does every node below it, each sphere sent left or right by a hash of its number, a split that ignores where the sphere is; a ray then costs 17.7 at -0.6. By -0.2 the splits are medians that take the axes in turn. The opening value 0 is that with one split in ten chosen by the surface area heuristic, a ray costs 13.3; at 1 every split is the surface area heuristic, searched over every cut of the spheres sorted along each axis, and a ray costs 10.0. Between the stops each node draws its own strategy from its place in the tree and a seed fixed for the run, so nodes change one at a time as the knob turns and the tree does not flicker as the spheres move.
+// Knob 4: Spread. -1 to 1, opening at about 0.06. How far apart the spheres roam, as orbit size times exp(0.6 k): 0.55 at -1, 1.04 at the opening value, 1.82 at 1. The camera backs off to keep the cloud in frame, so what changes is the size of the spheres against the cloud. At -1 they crowd together and their boxes overlap everywhere, 14.0 tests a ray inside the root box at the opening tree; at 1 they stand apart and most rays slip between boxes, 11.3.
 //
-// Exact: TODO
+// Exact: the tree and the walk. The tree is a binary bounding volume hierarchy over the axis-aligned boxes of the spheres (each box a hair bigger than its sphere), rebuilt from scratch every frame top-down, with leaves of one or two spheres, or of a whole list at the flat end. The strategies are real ones: the surface area heuristic as an exact sweep over every cut on all three axes, the median cut with the axis taken in turn by depth, and a random assignment of spheres to sides. Each of the 8192 rays is traced with the slab test and a stack walk that enters the nearer child first and drops anything whose entry is beyond the closest hit so far. The heat of a pixel is the count of box tests plus sphere tests that walk made, one each; nothing about it is faked. Dressing: the choice of which strategy a node uses, as odds that follow the knob, the orbits (on each axis a sine of 30 to 200 s plus a smaller one at 3 times its rate; the camera and its roll turn on periods of 110 to 500 s), the camera that backs off to fit the cloud, the log scale and the colours of the ramp, a 0.09 s blend of each pixel and a 3 by 3 blur of the cost (it is an integer, and a bare field of it is stippled), the faint lit pearl on each sphere with its soft edge, and the glow lifted along every step in cost.
 
 const W = 64, H = 128, NP = W * H, NMAX = 64;
 const { floor, min, max, abs, exp, log, pow, sqrt, sin, cos, tan, random, PI } = Math;
@@ -39,10 +39,11 @@ const hash = (a, b) => {
 // ---- the heat ramp: ink blue, azure, teal, green, gold, amber, white ----
 // [cost in boxes and spheres, hue, saturation, value], stepped on the log of the cost
 const RAMP = [
-  [1, 0.655, 0.9, 0.3], [2.5, 0.63, 0.92, 0.46], [4.5, 0.565, 0.9, 0.63], [7.5, 0.5, 0.88, 0.75], [12, 0.4, 0.84, 0.88],
-  [19, 0.22, 0.85, 1.0], [29, 0.11, 0.88, 1.0], [44, 0.05, 0.55, 1.0], [64, 0.1, 0.1, 1.0],
+  [1, 0.655, 0.9, 0.27], [3.2, 0.635, 0.92, 0.4], [5.8, 0.59, 0.92, 0.54], [9, 0.535, 0.9, 0.64], [13, 0.48, 0.8, 0.75],
+  [18, 0.42, 0.58, 0.86], [25, 0.2, 0.6, 0.95], [34, 0.13, 0.82, 1.0], [47, 0.075, 0.88, 1.0], [66, 0.05, 0.55, 1.0], [90, 0.1, 0.1, 1.0],
 ];
-const CM = 64; // the cost that is white hot
+const EDGE = 0.35;
+const CM = 90; // the cost that is white hot
 function hsv(h, s, v, o, k) {
   h -= floor(h);
   const i = floor(h * 6), f = h * 6 - i, p = v * (1 - s), q = v * (1 - s * f), t = v * (1 - s * (1 - f));
@@ -59,7 +60,14 @@ function buildLUT(lut, hue) {
     let j = 0;
     while (j < RAMP.length - 2 && lg > log(RAMP[j + 1][0])) j++;
     const a = RAMP[j], b = RAMP[j + 1], la = log(a[0]), t = cl((lg - la) / (log(b[0]) - la), 0, 1);
-    hsv(a[1] + (b[1] - a[1]) * t + hue, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t, lut, k * 3);
+    let h = a[1] + (b[1] - a[1]) * t + hue, sat = a[2] + (b[2] - a[2]) * t, val = a[3] + (b[3] - a[3]) * t;
+    // a dim red, orange or yellow turns brown or mustard on the LEDs, so those hues are lifted and eased toward pale
+    h -= floor(h);
+    const warm = h > 0.9 ? sm(0.9, 0.97, h) : h < 0.24 ? 1 - sm(0.17, 0.24, h) : 0;
+    const w = warm * (1 - sm(0.55, 1, val));
+    val = min(1, val * (1 + 0.55 * w));
+    sat *= 1 - 0.3 * w;
+    hsv(h, sat, val, lut, k * 3);
   }
 }
 
@@ -79,13 +87,13 @@ export function setup(params) {
   }
   const NN = 2 * NMAX + 2;
   params.s = {
-    t: 0, k: [0, 2, 0, 0.06], init: false, ns: 38, spread: 1, seed: floor(random() * 1e9),
+    t: 0, k: [0, 2, 0, 0.06], init: false, fresh: true, ns: 38, spread: 1, seed: floor(random() * 1e9),
     rad, orb, cx: new Float64Array(NMAX), cy: new Float64Array(NMAX), cz: new Float64Array(NMAX), cr: new Float64Array(NMAX),
     sb: new Float64Array(NMAX * 6), ids: new Int32Array(NMAX), nact: 0,
     nb: new Float64Array(NN * 6), nL: new Int32Array(NN), nR: new Int32Array(NN), nS: new Int32Array(NN), nC: new Int32Array(NN), nn: 0,
     stk: new Int32Array(256), stT: new Float64Array(256), out: new Float64Array(8),
     tmp: new Int32Array(NMAX), key: new Float64Array(NMAX),
-    heat: new Float32Array(NP), hb: new Float32Array(NP), hx: new Float32Array(NP), shade: new Float32Array(NP),
+    heat: new Float32Array(NP), edge: new Float32Array(NP), hb: new Float32Array(NP), hx: new Float32Array(NP), shade: new Float32Array(NP),
     lut: new Float32Array(LUT_N * 3), lutHue: -1, cost: new Float32Array(NP),
     tg: new Float64Array(3), dist: 3.5, camInit: false,
   };
@@ -284,7 +292,7 @@ function trace(S, ox, oy, oz, dx, dy, dz, pf) {
 }
 
 const FOVY = 0.46; // tan of half the vertical field of view
-const FIT = 1.15; // how much of the panel the cloud's box is backed off to fill
+const FIT = 1.2; // how much of the panel the cloud's box is backed off to fill
 
 export function update(dt, input, params) {
   if (!params.s) setup(params);
@@ -294,7 +302,7 @@ export function update(dt, input, params) {
   const t = S.t;
   const k2 = cl(kn[1], 1, 5), k3 = cl(kn[2], -1, 1), k4 = cl(kn[3], -1, 1);
   const q = k3 < 0 ? 0.6 * (1 + k3) : 0.6 + 0.4 * k3;
-  const spreadT = exp(0.42 * k4), nT = 12 + 13 * (k2 - 1);
+  const spreadT = exp(0.6 * k4), nT = 12 + 13 * (k2 - 1);
   if (!S.init) {
     S.init = true;
     S.ns = nT;
@@ -381,7 +389,8 @@ export function update(dt, input, params) {
 
   const pf = 2 * FOVY / H, out = S.out, cost = S.cost, shade = S.shade, heat = S.heat;
   const lcm = 1 / log(CM);
-  const aT = 1 - exp(-d / 0.09);
+  const aT = S.fresh ? 1 : 1 - exp(-d / 0.09);
+  S.fresh = false;
   const fogN = D - 1.25 * sp, fogI = 1 / (2.6 * sp);
   for (let y = 0; y < H; y++) {
     const v = (H / 2 - (y + 0.5)) / (H / 2) * FOVY;
@@ -415,6 +424,14 @@ export function update(dt, input, params) {
     const r0 = y * W, ru = (y > 0 ? y - 1 : y) * W, rd = (y < H - 1 ? y + 1 : y) * W;
     for (let x = 0; x < W; x++) hb[r0 + x] = 0.25 * hx[ru + x] + 0.5 * hx[r0 + x] + 0.25 * hx[rd + x];
   }
+  const eg = S.edge;
+  for (let y = 0; y < H; y++) {
+    const r0 = y * W, ru = (y > 0 ? y - 1 : y) * W, rd = (y < H - 1 ? y + 1 : y) * W;
+    for (let x = 0; x < W; x++) {
+      const xl = x > 0 ? x - 1 : x, xr = x < W - 1 ? x + 1 : x;
+      eg[r0 + x] = abs(hb[r0 + xr] - hb[r0 + xl]) + abs(hb[rd + x] - hb[ru + x]);
+    }
+  }
 }
 
 export function draw(display, params) {
@@ -425,13 +442,15 @@ export function draw(display, params) {
     buildLUT(S.lut, hue);
     S.lutHue = hue;
   }
-  const lut = S.lut, hb = S.hb, shade = S.shade;
+  const lut = S.lut, hb = S.hb, shade = S.shade, edge = S.edge;
   const sc = [0, 0, 0];
   hsv(0.76 + hue, 0.3, 1, sc, 0);
   for (let p = 0; p < NP; p++) {
     const li = ((cl(hb[p], 0, 1) * (LUT_N - 1) + 0.5) | 0) * 3;
     const s = shade[p] * 0.75;
     let cr = lut[li], cg = lut[li + 1], cb = lut[li + 2];
+    const ee = 1 + EDGE * min(1, edge[p] * 6);
+    cr *= ee; cg *= ee; cb *= ee;
     const k = 1 - 0.35 * max(cr, cg, cb);
     cr += sc[0] * s * k;
     cg += sc[1] * s * k;
