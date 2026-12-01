@@ -12,11 +12,11 @@
 // @knobs Hue=0..1, Width=0..4, Misses=-1..1, Mispredict=0..0.5
 //
 // Knob 1: Hue. Turns the colours of the instruction types round the wheel, 1 is one full turn. The opening value 0 gives cyan adds, violet multiplies, gold loads that turn amber on a miss, green divides and magenta branches, so it does not open on plain red. The slate and teal of the waiting stages swing only 25 degrees round blue and teal as the knob goes round, and the white commit tick and the red flush do not turn.
-// Knob 2: Width. The size of the machine, the dispatch and commit width and the reorder buffer together: 1 instruction a cycle and 12 entries below 0.9, 2 a cycle and 19 entries at the opening value 2, 3 a cycle and 23 entries at 3, 4 a cycle and 28 entries at 4. The entries are the rows, so they go from 12 fat slabs 10.7 LEDs tall to 28 thin bars 4.6 tall, and the time axis zooms with them. The narrow machine fills its buffer behind every slow instruction. The wide one runs far ahead of it, with up to 3 add units, 2 multipliers and 2 load ports.
-// Knob 3: Misses. How often a load misses the cache and how long the miss takes: none at -1, 8 loads in 100 missing for 10 to 17 cycles at the opening value 0, 36 in 100 missing for 12 to 21 cycles at 1 (the program phase moves each of these up or down by up to 80 per cent). A load that hits takes 3. The amber bar of a miss holds the oldest slot, nothing younger can commit past it, and the teal of finished work piles up behind it until the load returns and the commits run off in a staircase.
-// Knob 4: Mispredict. The chance that a branch was guessed wrong: none at 0, 12 in 100 at the opening value 0.06 (a flush every few seconds), 35 in 100 at 0.5 (a flush every second or two, and the buffer is rarely full). Only the branches generated after a change carry it, so the picture follows within a second or two.
+// Knob 2: Width. The size of the machine, the dispatch and commit width and the reorder buffer together: 1 instruction a cycle below 0.9 (12 entries at 0), 2 a cycle up to 2.6 (19 entries at the opening value 2), 3 a cycle up to 3.5 (23 entries at 3), 4 a cycle above that (28 entries at 4). The entries are the rows, so they go from 12 slabs 10.7 LEDs tall to 28 thin bars 4.6 tall, and the time axis zooms with them. The narrow machine fills its buffer behind every slow instruction. The wide one runs far ahead of it, with up to 3 add units, 2 multipliers and 2 load ports.
+// Knob 3: Misses. How often a load goes to memory and how long it takes: never at -1, 6 loads in 100 for 9 to 16 cycles at the opening value 0, 30 in 100 for 11 to 19 cycles at 1 (the program phase moves the rate up or down by up to 80 per cent). A load that hits takes 3, and 1 in 14 takes 7 to 9 (a hit in the second cache). The amber bar of a miss holds the oldest slot, nothing younger can commit past it, and the teal of finished work piles up behind it until the load returns and the commits run off in a staircase.
+// Knob 4: Mispredict. The chance that a branch was guessed wrong: none at 0, 15 in 100 at the opening value 0.06 (a flush every 6 s or so), 44 in 100 at 0.5 (a flush every 2 s, so the rows are rarely all full). The share of branches in the stream rises a little with it, from 17 to 19 instructions in 100. Only the branches generated after a change carry it, so the picture follows within a second or two.
 //
-// Exact: the model is a cycle-stepped toy core. Instructions are dispatched in order, up to the width a cycle, into a free reorder buffer slot. Each reads two earlier results, mostly very recent ones, so that dependency chains of different depth form, and issues oldest first on the cycle after its operands arrive, when a unit of its type is free. A result can be used the cycle after its last execute cycle. Commit is in order, up to the width a cycle, from the oldest entry and only for a finished one. A mispredicted branch flushes every younger entry on the cycle after it executes, and the front end stays dark for 4 cycles. Adds take 1 cycle (1 in 8 takes 2), multiplies 3, divides 8 to 13, hits 3, branches 1. A branch tests a recent load half the time, so a miss can hold a branch and a flush can be a big one. The front end also loses 4 to 12 cycles now and then to an instruction cache miss, and the decoder delivers short on 1 try in 7. The wait is drawn in three shades by how many operands are still outstanding (two, one, none and only a unit missing). Dressing: a row sits where its slot sits (the buffer is a ring, so a row is reused in turn), the faint tape that marks a free entry, the speed of the scroll (18 LEDs a second), the zoom of the time axis with the row height, the slowly wandering program phase that moves the share of loads and the tightness of the dependencies, the red wave, white flash and fade of a flush, the shading of the bars and the palette.
+// Exact: the model is a cycle-stepped toy core. Instructions are dispatched in order, up to the width a cycle, into a free reorder buffer slot. Each reads two earlier results, mostly very recent ones, so that dependency chains of different depth form, and issues oldest first on the cycle after its operands arrive, when a unit of its type is free. A result can be used the cycle after its last execute cycle. Commit is in order, up to the width a cycle, from the oldest entry and only for a finished one. A mispredicted branch flushes every younger entry on the cycle after it executes, and the front end stays dark for 2 cycles. Adds take 1 cycle (1 in 8 takes 2), multiplies 3, divides 7 to 11, branches 1. A branch tests a recent load nearly half the time, so a miss can hold a branch and a flush can be a big one. The front end also loses 4 to 12 cycles now and then to an instruction cache miss, and the decoder hands over a different number of instructions each cycle. The wait is drawn in three shades by how many operands are still outstanding (two, one, none and only a unit missing). Dressing: a row sits where its slot sits (the buffer is a ring, so a row is reused in turn), the faint tape that marks a free entry, the speed of the scroll (18 LEDs a second), the zoom of the time axis with the row height, the slowly wandering program phase that moves the share of loads and the tightness of the dependencies, the red wave, white flash and fade of a flush, the shading of the bars and the palette.
 
 const W = 64, H = 128;
 const { floor, ceil, round, min, max, abs, exp, pow, sin, cos, random, PI } = Math;
@@ -36,7 +36,7 @@ const MAXR = 36;
 // Colours as 0..1 RGB before the hue turn. Index: 0 wait for two operands, 1 add, 2 multiply, 3 load hit, 4 load miss, 5 branch, 6 finished and waiting, 7 commit tick, 8 flush, 9 a free entry, 10 wait for one operand, 11 all operands in and waiting for a unit, 12 divide.
 const BASE = [
   [0.1, 0.16, 0.35], [0.1, 0.85, 0.95], [0.6, 0.3, 1.0], [1.0, 0.78, 0.15], [1.0, 0.42, 0.06], [1.0, 0.2, 0.74],
-  [0.05, 0.23, 0.31], [0.93, 0.98, 0.95], [0.5, 0.05, 0.08], [0.09, 0.14, 0.29], [0.12, 0.19, 0.41], [0.15, 0.25, 0.5], [0.36, 0.88, 0.3],
+  [0.05, 0.23, 0.31], [0.93, 0.98, 0.95], [0.66, 0.06, 0.09], [0.09, 0.14, 0.29], [0.12, 0.19, 0.41], [0.15, 0.25, 0.5], [0.36, 0.88, 0.3],
 ];
 // 0 turns with the hue knob, 1 swings only a little round blue and teal, 2 never turns
 const TURNS = [1, 0, 0, 0, 0, 0, 1, 2, 2, 1, 1, 1, 0];
@@ -264,7 +264,7 @@ export function draw(display, params) {
       const a = tc - q.kt;
       e = min(tc, q.kt);
       fl = sm(0, 0.3, a);
-      hot = a > 0 ? exp(-a * 2.2) : 0;
+      hot = a > 0 ? exp(-a * 3.2) : 0;
       fade = 1 - sm(1.0, 2.4, a);
       if (fade <= 0) continue;
     }
@@ -297,11 +297,11 @@ export function draw(display, params) {
       if (b <= a) continue;
       const x0 = max(0, xOf(a)), x1 = min(W, xOf(b));
       if (x1 <= x0) continue;
-      const c = pal[sg[2]], f = pal[8], lv = sg[3] * fade, wh = sg[4] + hot * 0.65;
+      const c = pal[sg[2]], f = pal[8], lv = sg[3] * fade, wh = min(1, sg[4] + hot * 0.9);
       let cr = c[0] * (1 - fl) + f[0] * fl, cg = c[1] * (1 - fl) + f[1] * fl, cb = c[2] * (1 - fl) + f[2] * fl;
-      cr = (cr + (1 - cr) * wh * 0.8) * lv;
-      cg = (cg + (0.92 - cg) * wh * 0.8) * lv;
-      cb = (cb + (0.85 - cb) * wh * 0.8) * lv;
+      cr = (cr + (1 - cr) * wh) * lv;
+      cg = (cg + (0.78 - cg) * wh) * lv;
+      cb = (cb + (0.58 - cb) * wh) * lv;
       const bright = sg[2] === 0 || sg[2] === 6 || sg[2] >= 10 ? 0.14 : 0.5;
       for (let py = max(0, floor(y0)); py < min(H, ceil(y1)); py++) {
         const cy = min(py + 1, y1) - max(py, y0);
