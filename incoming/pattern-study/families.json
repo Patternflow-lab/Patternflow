@@ -594,5 +594,10 @@
   "twinning": { "label": "쌍정", "color": "#e0549f" },
   "turbidite": { "label": "저탁암", "color": "#b59a5a" },
   "bubblechamber": { "label": "거품 상자", "color": "#7ad7ff" },
-  "conformalmap": { "label": "등각 사상", "color": "#f2a03d" }
+  "conformalmap": { "label": "등각 사상", "color": "#f2a03d" },
+  "visibility": { "label": "가시성 그래프", "color": "#e9a23b" },
+  "nestedsampling": { "label": "중첩 표집", "color": "#b45cff" },
+  "tomography": { "label": "지진 단층촬영", "color": "#2fd6c4" },
+  "spinorbit": { "label": "스핀-궤도 공명", "color": "#ff7f9e" },
+  "mixturemodel": { "label": "혼합 모형", "color": "#8fd14f" }
 }
