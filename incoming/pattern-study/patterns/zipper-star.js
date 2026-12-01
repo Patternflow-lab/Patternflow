@@ -52,7 +52,7 @@ for (let q = 0; q < NP; q++) {
   const w = (q < NHUE ? 0.2 : 0.14) + (q < NHUE ? 0.14 : 0.1) * fr1(q * 0.414214 + 0.2);
   LP.push([sp * cos(a), sp * sin(a), LX * fr1(q * 0.754878 + 0.1), LY * fr1(q * 0.569840 + 0.4), 8 + 4 * fr1(q * 0.324718 + 0.6), (q & 1 ? -1 : 1) * w]);
 }
-const LV = 0.92, LVMIN = 0.8;   // level of the light, and the lowest the pools bring it
+const LV = 0.86, LVMIN = 0.75;   // level of the light, and the lowest the pools bring it
 const AP = 0;            // weight of the outer sub-samples of a pixel: 0, so the aperture is the middle 2 x 2, 0.5 px wide
 
 export function setup(params) {
@@ -312,7 +312,7 @@ export function update(dt, input, params) {
   S.gr[1] = 0.031;
   S.gr[2] = 0.11;
   // the wedges' share of the circle breathes: 0.5 plus 0.1 and 0.05 on two slow sines
-  const thr = 0.44 - 0.1 * sin(0.103 * S.tp + ph[6]) - 0.05 * sin(0.047 * S.tp + ph[7]);
+  const thr = 0.46 - 0.1 * sin(0.103 * S.tp + ph[6]) - 0.05 * sin(0.047 * S.tp + ph[7]);
   star(S, N, S.ang, cx, cy, m00, m01, m10, m11, T, cl(N / 24, 0.8, 2), thr);
   blur(S, sig * SS);
   sensor(S, k[0]);
