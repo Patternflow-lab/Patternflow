@@ -26,7 +26,7 @@ const sstep = (a, b, x) => {
 };
 const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) * 2;
 
-const SKIP = 0;           // draws of the random generator passed over first, which only picks one of many equal starts
+const SKIP = 3;           // draws of the random generator passed over first, which only picks one of many equal starts
 const SUB = 1 / 30;       // one physics step
 const PRE = 36;           // seconds run before the first frame
 const NR = 190, NF = 130, NB = 700, NS = 96, NW = 8;
