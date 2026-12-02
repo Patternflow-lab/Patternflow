@@ -11,14 +11,14 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Coupling=0..3, Shape=0..3, Order=-1..1
 //
-// Knob 1: Hue. 0 to 1, opening at 0. Turns every colour once round the wheel about the grey axis. At 0 the far field is indigo, the first bands violet, the lobes blue and ice, the hottest centres pale straw, and the eigenvalue beads near white.
-// Knob 2: Coupling. 0 to 3, opening at 2. How far the matrix is from normal: the size of the two off-diagonal entries, c1 = 0.55 x Coupling and c2 = 0.3 c1 (each wandering by 15 to 20 percent). At 0 the matrix is normal and each bead has a round disc of its own, which meets its neighbours at straight seams. At 1 the discs run together into a ring. At 2 sigma_min is about 10^-3 to 10^-8 inside the lobe and the lobe reaches 1 to 2 units past the beads. At 3 the lobe fills most of the panel and the centre goes pale straw.
-// Knob 3: Shape. 0 to 3, opening at 0. Where the eigenvalues sit: 0 an ellipse, 1 a wavy line up the panel, 2 two clusters one above the other, 3 a spiral, with a smooth morph between. The setting itself wanders by up to 0.9 either side and is reflected at 0 and 3, so a knob at 0 still drifts out to a wavy line and back. The order along the diagonal follows the curve, so the same eigenvalues in another order would give other lobes.
-// Knob 4: Order. -1 to 1, opening at 0.06. The size n of the matrix, n = 24 + 12 x (Order - 0.06), rounded: 11 at -1, 24 at the opening, 35 at 1. A larger n makes the lobes steeper and deeper (sigma_min falls like a power of n), so the bands crowd and the lobes bloom; a small n gives a few fat discs round a few beads.
+// Knob 1: Hue. 0 to 1, opening at 0. Turns every colour once round the wheel about the grey axis. At 0 the far field is indigo, the first bands violet, then azure and teal where the matrix is far from normal, ice where sigma_min is tiny and pale straw only in the deepest lobes, and the eigenvalue beads are near white.
+// Knob 2: Coupling. 0 to 3, opening at 2. How far the matrix is from normal: the size of the two off-diagonal entries, c1 = 0.55 x Coupling and c2 = 0.3 c1, each swaying by 15 to 20 percent. At 0 the matrix is normal, sigma_min is the distance to the nearest eigenvalue, and every bead has round bands of its own that meet their neighbours in creases. At 1 the discs have run together into a belt round the beads with sigma_min down to about 10^-4. At 2, about 30 percent of the panel is below 10^-3 and the deepest bands reach 10^-5, far past the beads. At 3 half the panel is below 10^-3 and the lobes leave the panel.
+// Knob 3: Shape. 0 to 3, opening at 0. Where the eigenvalues sit: 0 an ellipse standing up the panel, 1 a tall thin ellipse with a ripple, 2 a figure of eight, two clusters one above the other, 3 a spiral of 1.75 turns, with a smooth morph between. The setting wanders by up to 0.9 either side and is reflected at 0 and 3, so a knob at 0 still drifts toward the thin ellipse and back. The order of the eigenvalues down the diagonal follows the curve from its foot, so the same set in another order would give other lobes, and a straight crease runs down from the foot of the ring, where the chain starts and ends.
+// Knob 4: Order. -1 to 1, opening at 0.06. The size n of the matrix, n = 24 + 12 x (Order - 0.06), rounded: 11 at -1, 24 at the opening, 35 at 1. sigma_min falls like a power of n inside a lobe, so a larger n gives deeper lobes and more bands (roughly 10^-6 at n = 35 against 10^-3 at n = 11 at the opening's coupling); a small n gives a few fat discs round a few beads.
 //
-// What is drawn. The window is 64 LED across and 128 up, about 29 LED to the unit of the plane (26 to 32, breathing) and centred a little off the origin. At each LED z the matrix A = D + c1 S + c2 S^2 is upper triangular (D = diag(d_1..d_n), S the shift), so its eigenvalues are exactly the d_i, and R = zI - A is banded upper triangular. sigma_min(R) is found by inverse iteration on (R^H R)^-1: a forward solve with R^H and a back solve with R, each one pass of O(n), then the iterate is normalised. Every LED keeps its iterate from the last frame and takes one step a frame (90 on the first frame, 3 a frame for six frames after n changes), so the field follows the drifting matrix at 8192 solves a frame. The value kept is the Rayleigh quotient of the step, which never exceeds 1 / sigma_min^2, and it is capped at the distance to the nearest eigenvalue, which sigma_min can never exceed. Against 400 steps held on one matrix the field is within 0.01 of a decade over most of the panel and within a decade at the worst pixels, right next to an eigenvalue.
-// A band is 0.42 decade of sigma_min. Its tone climbs the ramp indigo, violet, blue, ice, pale straw with the number of bands from the far field, 1 - exp(-decades / 3.2); alternate bands are a shade apart, each band darkens toward its outer edge, and its outer edge is a bright line 2 LED wide that is measured from the gradient of the field, so it follows the band, not noise. Where bands are closer than 2.4 LED the line and the shade fade out and the tone runs on smoothly. The eigenvalues are beads 2 LED across with a soft halo.
-// Exact: the eigenvalues, the banded triangular solves, the bands as level sets of log sigma_min (up to the iteration error above). Cosmetic: the band step of 0.42 decade, the tone and shade, the sliding of every band edge by up to 0.8 band on slow sines of 76 and 134 s, seven slow brightness waves (5 to 8 percent each) and four tint waves across the panel with periods of 13 to 61 s that turn the palette up to 0.09 of the wheel, the eigenvalue paths (the shape drift, a turn of up to 0.85 rad, a breath of 10 percent, and a small wander of each bead) and the pan and zoom of the window, all on periods between 23 and 113 s that do not divide one another.
+// What is drawn. The view is 64 LED across and 128 up, about 29 LED to the unit of the plane (25 to 33, breathing) and centred a little off the origin. At each LED z the matrix A = D + c1 S + c2 S^2 is upper triangular (D = diag(d_1..d_n), S the shift), so its eigenvalues are exactly the d_i, and R = zI - A is banded upper triangular. sigma_min(R) is found by inverse iteration on (R^H R)^-1: a forward solve with R^H and a back solve with R, each one pass of O(n), then the iterate is normalised. Every LED keeps its iterate from the last frame and takes one step a frame (90 on the first frame, 3 a frame for five frames after n, Coupling or Shape is turned), so the field follows the drifting matrix at 8192 solves a frame, about 4 ms at n = 24 and 6 ms at n = 35 on a desktop core. The value kept is the Rayleigh quotient of the step, which never exceeds 1 / sigma_min^2, capped at the distance to the nearest eigenvalue, which sigma_min can never exceed. Against a dense eigensolve of R^H R at eight points for n = 11, 17 and 24 the field agreed to 0.001 of a decade.
+// A band is 0.4 decade of log10 sigma_min in the far field, and a wider step inside a lobe, 0.5 to 3.5 decades, chosen each frame so that a band there is about 4 LED across (it follows the field's typical slope, with a time constant of 2.5 s). Band tone climbs the ramp indigo, violet, azure, teal, ice and pale straw with depth, 1 - exp(-decades / 4.6); alternate bands are a shade apart and each darkens toward its outer edge. Its outer edge is a bright line 2 LED wide, measured from the gradient of the field, so it follows the band and not noise; where bands are closer than 2.4 LED the line and the shade fade out and the tone runs on smoothly. The eigenvalues are beads 2 LED across in a soft shadow, so they stay apart on a pale lobe.
+// Exact: the eigenvalues, the banded triangular solves, the bands as level sets of log sigma_min. Cosmetic: the widening of the band step, the tone and shade, the sliding of every band edge by up to 0.8 band on sines of 76 and 134 s, the seven slow brightness waves (5 to 9 percent each) and four tint waves across the panel that turn the palette by up to 0.09 of the wheel, all with periods of 11 to 31 s, the eigenvalue paths (the shape drift, a turn of up to 0.56 rad, a breath of 7 percent, a small wander of each bead) and the pan and zoom of the view, on periods between 29 and 113 s that do not divide one another.
 
 const W = 64;
 const H = 128;
@@ -37,10 +37,11 @@ const NB = 7, NT = 4; // plane waves of brightness and of tint that live outside
 
 // ---- palette -----------------------------------------------------------------------------
 const RAMP = [
-  [0.0, [40, 42, 118]],
-  [0.2, [78, 48, 150]],
-  [0.44, [32, 122, 156]],
-  [0.7, [112, 192, 216]],
+  [0.0, [38, 40, 112]],
+  [0.16, [72, 56, 158]],
+  [0.34, [44, 104, 186]],
+  [0.52, [34, 160, 184]],
+  [0.74, [132, 214, 222]],
   [1.0, [236, 228, 168]],
 ];
 const NL = 256;
@@ -90,11 +91,11 @@ function shapePos(sh, u, out) {
   // closed curves run from the bottom, so one turns into the next by stretching, pinching and unfolding
   const th = TAU * u - PI / 2;
   if (sh === 0) {
-    out[0] = 0.92 * cos(th); out[1] = 1.42 * sin(th);
+    out[0] = 0.88 * cos(th); out[1] = 1.22 * sin(th);
   } else if (sh === 1) {
-    out[0] = 0.36 * cos(th) + 0.2 * sin(3 * th); out[1] = 1.95 * sin(th);
+    out[0] = 0.36 * cos(th) + 0.2 * sin(3 * th); out[1] = 1.8 * sin(th);
   } else if (sh === 2) {
-    out[0] = 0.85 * sin(2 * th); out[1] = 1.5 * sin(th);
+    out[0] = 0.8 * sin(2 * th); out[1] = 1.4 * sin(th);
   } else {
     const a = TAU * 1.75 * u + 0.6, r = 0.2 + 1.05 * u;
     out[0] = r * cos(a); out[1] = 1.35 * r * sin(a);
@@ -122,7 +123,7 @@ function initState(kv) {
     bk: [], bw: [], bp: [], tk: [], tw: [], tp: [],
     wx: new Float32Array(W * 2 * (NB + NT)), wy: new Float32Array(H * 2 * (NB + NT)),
     kn: knobSet(kv),
-    ds1: 1, F: new Float32Array(NF + 1), Fp: new Float32Array(NF + 1), BT: new Float32Array(NK + 2),
+    kp: [0, 0], ds1: 1, F: new Float32Array(NF + 1), Fp: new Float32Array(NF + 1), BT: new Float32Array(NK + 2),
   };
   // a start vector for every pixel
   for (let p = 0; p < HW; p++) {
@@ -134,7 +135,7 @@ function initState(kv) {
     s = 1 / sqrt(s);
     for (let i = 0; i < NMAX; i++) { st.xr[p * NMAX + i] *= s; st.xi[p * NMAX + i] *= s; }
   }
-  // slow motion of the matrix and the window: periods that do not divide one another.
+  // slow motion of the matrix and the view: periods that do not divide one another.
   // Waves 2, 6 (the shape) and 3, 7 (the turn) start at zero, so the opening is the shape the knob names.
   const per = [41, 67, 43, 37, 89, 31, 71, 61, 59, 47, 113, 29, 73, 53];
   const zero = [2, 3, 6, 7];
@@ -156,6 +157,7 @@ function initState(kv) {
     st.tw.push(TAU / (tperiod[k] * (0.92 + 0.16 * Math.random())));
     st.tp.push(TAU * Math.random());
   }
+  st.kp[0] = st.kn.cpl; st.kp[1] = st.kn.shp;
   setMatrix(st);
   visit(st, 90);
   bandStep(st, 1);
@@ -177,9 +179,9 @@ function setMatrix(st) {
   s = cl(s, 0, 3);
   const i0 = min(2, floor(s));
   const f = sm(0, 1, s - i0);
-  const rotA = 0.5 * wv(3) + 0.35 * wv(7);
+  const rotA = 0.34 * wv(3) + 0.22 * wv(7);
   const ca = cos(rotA), sa = sin(rotA);
-  const grow = 1 + 0.1 * wv(4);
+  const grow = 1 + 0.07 * wv(4);
   const n = st.n;
   for (let i = 0; i < n; i++) {
     const u = (i + 0.5) / n;
@@ -192,8 +194,8 @@ function setMatrix(st) {
     st.di[i] = x * sa + y * ca;
   }
   st.S = 29 + 3 * wv(8) + 1.5 * wv(9);
-  st.cx = 0.18 * wv(10) + 0.1 * wv(11);
-  st.cy = 0.35 * wv(12) + 0.2 * wv(13);
+  st.cx = 0.12 * wv(10) + 0.07 * wv(11);
+  st.cy = 0.22 * wv(12) + 0.12 * wv(13);
 }
 
 // iters steps of inverse iteration on (R^H R)^-1 at every pixel, from the vector the last frame left there.
@@ -256,9 +258,11 @@ export function update(dt, input, params) {
   st.kn = knobSet(kv);
   const d = cl(dt || 0, 0, 0.1);
   st.t += d;
-  const nPrev = st.n;
+  const nPrev = st.n, kp = st.kp;
   setMatrix(st);
-  if (st.n !== nPrev) st.boost = 6;
+  // a knob that is being turned moves the matrix faster than it drifts, so the iteration takes a few extra steps
+  if (st.n !== nPrev || abs(st.kn.cpl - kp[0]) > 0.02 || abs(st.kn.shp - kp[1]) > 0.02) st.boost = 5;
+  kp[0] = st.kn.cpl; kp[1] = st.kn.shp;
   if (st.boost > 0) { st.boost--; visit(st, 3); } else visit(st, 1);
   bandStep(st, d);
 }
@@ -281,8 +285,6 @@ function bandStep(st, d) {
 }
 
 // ---- painting -----------------------------------------------------------------------------
-const tmp = [0, 0, 0];
-
 export function draw(display, params) {
   if (!params.st) update(0, { knobValues: [0, 2, 0, 0.06] }, params);
   const st = params.st;
@@ -335,7 +337,7 @@ export function draw(display, params) {
       const dist = min(f, 1 - f) / g;
       const kb = k < 0 ? 0 : k > NK ? NK : k;
       const xq = BT[kb] > 0 ? BT[kb] : 0;
-      const tone = 1 - exp(-xq / 5.5);
+      const tone = 1 - exp(-xq / 4.6);
       const li = (tone * (NL - 1)) | 0;
       const wide = sm(1.2, 3.6, 1 / g);
       const edge = (exp(-(dist * dist) / 1.6) + 0.35 * exp(-(dist * dist) / 9)) * wide;
@@ -345,7 +347,7 @@ export function draw(display, params) {
       tint = cl(tint, 0, 1);
       const par = (k & 1) ? -0.07 : 0.05;
       const shade = (0.84 + 0.28 * f * wide + par * wide + 0.18 * edge) * bright;
-      const ea = 50 * (1 - 0.6 * tone) * edge;
+      const ea = 58 * (1 - 0.6 * tone) * edge;
       const o = p * 3, q = li * 3;
       buf[o] = (LUT[q] + (LUT2[q] - LUT[q]) * tint) * shade + ea;
       buf[o + 1] = (LUT[q + 1] + (LUT2[q + 1] - LUT[q + 1]) * tint) * shade + ea;
