@@ -29,9 +29,10 @@ const rnd = () => Math.random();
 const gauss = () => sqrt(-2 * log(1 - rnd())) * cos(TAU * rnd());
 const wrapPi = (a) => a - TAU * floor((a + PI) / TAU);
 
-const NA = 40;                         // growth cones alive at once
+const NA = 36;                         // growth cones alive at once
 const PRE = 90, PRE_DT = 0.15;         // seconds of model time run before the first frame
-const TAU_I = 22;                      // a thread loses its glow with this time constant, seconds
+const TAU_S = 32;                      // a thread on its way to the midline loses its glow with this time constant, seconds
+const TAU_F = 12;                      // a thread running along the lanes fades faster, so the lanes keep their gaps
 const TAU_T = 20;                      // so does the record of where threads run
 const IMAX = 1.5;
 
@@ -54,8 +55,8 @@ function buildLut(hue) {
     let h, s;
     if (cc < 0.5) {
       const u = cc / 0.5;
-      h = 0.088 + 0.062 * u;
-      s = 0.97 - 0.12 * u;
+      h = 0.082 + 0.058 * u;
+      s = 0.96 - 0.12 * u;
     } else {
       const u = (cc - 0.5) / 0.5;
       h = 0.505 + 0.045 * u;
@@ -63,8 +64,8 @@ function buildLut(hue) {
     }
     for (let i = 0; i < NI; i++) {
       const I = (i / (NI - 1)) * IMAX;
-      const v = Math.pow(min(I, 1), 1.08) * 0.98;
-      const sat = s * (1 - 0.55 * sstep(0.85, 1.4, I));
+      const v = Math.pow(min(I, 1), 0.88) * 0.98;
+      const sat = s * (0.8 + 0.2 * sstep(0.08, 0.5, I)) * (1 - 0.55 * sstep(0.85, 1.4, I));
       hsv(h + hue, sat, v);
       const o = (c * NI + i) * 3;
       lut[o] = cr * 255;
@@ -72,6 +73,13 @@ function buildLut(hue) {
       lut[o + 2] = cb * 255;
     }
   }
+}
+
+// the brightest channel never passes about 196: a soft knee above 120
+const lim = new Uint8Array(768);
+for (let i = 0; i < 768; i++) {
+  const v = i <= 120 ? i : 120 + 76 * Math.tanh((i - 120) / 76);
+  lim[i] = Math.round(v);
 }
 
 // ---- the tissue: a dim moving texture, the floor plate and the netrin halo -----------
@@ -102,10 +110,10 @@ for (let x = 0; x < W; x++) {
 // ---- the canvas: where threads have been -----------------------------------------------
 const sx = new Float32Array(24), sy = new Float32Array(24), hx = new Float32Array(24), hy = new Float32Array(24);
 // a round soft stamp of brightness I and width sg, with a wide dim halo, kept where it is brighter than what is there
-function stamp(st, x, y, I, sg, c, halo) {
+function stamp(st, x, y, I, sg, c, halo, slow) {
   const R = max(halo > 0 ? 4 : 2, Math.ceil(2.5 * sg));
   const x0 = floor(x) - R + 1, y0 = floor(y) - R + 1, n = 2 * R;
-  const inv = -0.5 / (sg * sg), invh = -0.5 / (1.9 * 1.9);
+  const inv = -0.5 / (sg * sg), invh = -0.5 / (1.6 * 1.6);
   for (let j = 0; j < n; j++) {
     const dx = x0 + j - x, dy = y0 + j - y;
     sx[j] = exp(dx * dx * inv);
@@ -113,7 +121,7 @@ function stamp(st, x, y, I, sg, c, halo) {
     hx[j] = exp(dx * dx * invh);
     hy[j] = exp(dy * dy * invh);
   }
-  const inten = st.inten, col = st.col;
+  const inten = st.inten, col = st.col, sl = st.slow;
   for (let j = 0; j < n; j++) {
     const py = y0 + j;
     if (py < 0 || py >= H) continue;
@@ -125,6 +133,7 @@ function stamp(st, x, y, I, sg, c, halo) {
       if (v > inten[i]) {
         inten[i] = v > IMAX ? IMAX : v;
         col[i] = c;
+        sl[i] = slow;
       }
     }
   }
@@ -159,7 +168,8 @@ function tractAt(st, x, y) {
 // mode 0 drawn toward the midline by netrin, 1 lingering at the floor plate, 2 pushed out and
 // running along the lanes, 3 not yet born
 function spawn(a, st, delay) {
-  const left = rnd() < 0.5;
+  // the two sides take turns, with a little chance, so neither flank runs dry
+  const left = rnd() < 0.2 ? rnd() < 0.5 : (st.tog = !st.tog);
   a.s0 = left ? -1 : 1;
   a.x = left ? 1.5 + 22.5 * rnd() : 62.5 - 22.5 * rnd();
   a.y = cl(H * (1 - Math.pow(rnd(), 1.12)), 3, H - 3);
@@ -168,8 +178,8 @@ function spawn(a, st, delay) {
   a.gain = 0.7 + 0.8 * rnd();
   a.ld = rnd() < 0.85 ? -1 : 1;
   a.lane = 6 + 6 * rnd();
-  a.run = 15 + 20 * -log(1 - rnd());
-  if (a.run > 100) a.run = 100;
+  a.run = 12 + 18 * -log(1 - rnd());
+  if (a.run > 90) a.run = 90;
   a.cb = left ? 0.25 : 0.75;
   a.cph = TAU * rnd();
   a.cper = 40 + 80 * rnd();
@@ -246,7 +256,7 @@ function stepCone(st, a, dt) {
     if (a.timer <= 0) {
       a.mode = 2;
       a.side = -a.came;
-      a.th = atan2(a.ld, a.side * 0.9);
+      a.th = atan2(a.ld * 0.8, a.side);
     }
   } else {
     // Slit pushes the cone out to its lane on the far side and it turns along the panel
@@ -292,16 +302,16 @@ function stepCone(st, a, dt) {
   const flick = 1 + 0.05 * sin(st.t * 9 + a.wph);
   for (let s = 1; s <= ns; s++) {
     const f = s / ns;
-    stamp(st, ox + (a.x - ox) * f, oy + (a.y - oy) * f, I * flick, sg, a.c, 0.16);
+    stamp(st, ox + (a.x - ox) * f, oy + (a.y - oy) * f, I * flick, sg, a.c, 0.1, a.mode === 2 ? 0 : 1);
   }
   if (end) {
-    stamp(st, a.x, a.y, 1.0, 1.5, a.c, 0.3);
+    stamp(st, a.x, a.y, 1.0, 1.5, a.c, 0.3, 0);
     spawn(a, st, 0);
   }
 }
 
 function stepAll(st, dt) {
-  const di = exp(-dt / TAU_I), dtr = exp(-dt / TAU_T);
+  const dS = exp(-dt / TAU_S), dF = exp(-dt / TAU_F), dtr = exp(-dt / TAU_T);
   const cells = st.cells;
   for (let i = cells.length - 1; i >= 0; i--) {
     cells[i].age += dt;
@@ -310,9 +320,9 @@ function stepAll(st, dt) {
       cells.pop();
     }
   }
-  const inten = st.inten, tract = st.tract;
+  const inten = st.inten, tract = st.tract, slow = st.slow;
   for (let i = 0; i < N; i++) {
-    inten[i] *= di;
+    inten[i] *= slow[i] ? dS : dF;
     tract[i] *= dtr;
   }
   st.t += dt;
@@ -330,8 +340,8 @@ export function setup(params) {
 function initState(params, kv) {
   const k = clampKnobs(kv);
   const st = {
-    t: 0, k, ks: k.slice(), hue: -9,
-    inten: new Float32Array(N), col: new Float32Array(N), tract: new Float32Array(N),
+    t: 0, k, ks: k.slice(), hue: -9, tog: false,
+    inten: new Float32Array(N), col: new Float32Array(N), slow: new Uint8Array(N), tract: new Float32Array(N),
     fr: new Float32Array(N * 3),
     ax: [], cells: [],
     colS: [new Float32Array(W), new Float32Array(W), new Float32Array(W)],
@@ -369,9 +379,9 @@ function tint(st, hue) {
   st.lwR = cr * 255; st.lwG = cg * 255; st.lwB = cb * 255;
   hsv(0.52 + hue, 0.85, 0.085);
   st.rwR = cr * 255; st.rwG = cg * 255; st.rwB = cb * 255;
-  hsv(0.66 + hue, 0.85, 0.38);
+  hsv(0.72 + hue, 0.85, 0.40);
   st.plR = cr * 255; st.plG = cg * 255; st.plB = cb * 255;
-  hsv(0.60 + hue, 0.8, 0.06);
+  hsv(0.66 + hue, 0.8, 0.07);
   st.haR = cr * 255; st.haG = cg * 255; st.haB = cb * 255;
   st.hue = hue;
 }
@@ -436,6 +446,9 @@ export function draw(display, params) {
       let B = bgB * tex + plB * pl + haB * ha + lwB * lw + rwB * rw;
       const I = inten[i];
       if (I > 0.004) {
+        // a thread hides the tissue behind it, so amber over violet stays amber
+        const keep = 1 - (I > 0.6 ? 0.85 : I * 1.4);
+        R *= keep; G *= keep; B *= keep;
         const ci = cl(floor(col[i] * NCB), 0, NCB - 1);
         const ii = min(NI - 1, floor((I / IMAX) * (NI - 1) + 0.5));
         const o = (ci * NI + ii) * 3;
@@ -487,7 +500,7 @@ export function draw(display, params) {
     for (let x = 0; x < W; x++) {
       const f = (y * W + x) * 3;
       const R = fr[f], G = fr[f + 1], B = fr[f + 2];
-      display.setPixel(x, y, R > 255 ? 255 : R | 0, G > 255 ? 255 : G | 0, B > 255 ? 255 : B | 0);
+      display.setPixel(x, y, lim[R > 767 ? 767 : R | 0], lim[G > 767 ? 767 : G | 0], lim[B > 767 ? 767 : B | 0]);
     }
   }
 }
