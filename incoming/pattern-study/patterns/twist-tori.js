@@ -348,7 +348,7 @@ function paint(st) {
     let ti = w / PPER + 0.0012 * (hz[hi] - hz[hi + 2]) + 0.14 * wob;
     ti -= floor(ti);
     const pi = ((ti * PN) | 0) * 3;
-    const ring = 0.78 + 0.22 * wob;
+    const ring = (0.78 + 0.22 * wob) * (0.95 + 0.05 * cos(fa[i] * 140));
     g[i] = reg;
     gk2[i] = reg * lock; gq[i] = reg * ring;
     gr[i] = reg * PALUT[pi] * ring; gg[i] = reg * PALUT[pi + 1] * ring; gb[i] = reg * PALUT[pi + 2] * ring;
@@ -377,16 +377,17 @@ function paint(st) {
     const x1 = min(x0 + 1, GW - 1), y1 = min(y0 + 1, GH - 1);
     const h00 = (y0 * GW + x0) * 4, h10 = (y0 * GW + x1) * 4, h01 = (y1 * GW + x0) * 4, h11 = (y1 * GW + x1) * 4;
     const hw = (o) => (hz[h00 + o] * (1 - ux) + hz[h10 + o] * ux) * (1 - uy) + (hz[h01 + o] * (1 - ux) + hz[h11 + o] * ux) * uy;
-    const hr = hw(0), hg = hw(1), hb = hw(2), hm = cl(0.5 + 0.7 * hw(3), 0, 1);
+    const hr = cl(hw(0), -45, 120), hg = cl(hw(1), -45, 120), hb = cl(hw(2), -45, 120), hm = cl(0.5 + 0.7 * hw(3), 0, 1);
     // glow, cell centres
     const qx = cl((x + 0.5) / 4 - 0.5, 0, CW - 1), qy = cl((y + 0.5) / 4 - 0.5, 0, CH - 1);
     const qx0 = floor(qx), qy0 = floor(qy), vx = qx - qx0, vy = qy - qy0;
     const qx1 = min(qx0 + 1, CW - 1), qy1 = min(qy0 + 1, CH - 1);
     const c00 = qy0 * CW + qx0, c10 = qy0 * CW + qx1, c01 = qy1 * CW + qx0, c11 = qy1 * CW + qx1;
     const wgt = (a) => (a[c00] * (1 - vx) + a[c10] * vx) * (1 - vy) + (a[c01] * (1 - vx) + a[c11] * vx) * vy;
-    const gl = wgt(cg) * 0.0625;
-    const glk = gl > 0.03 ? 0.0625 / (gl * 16) : 0;
-    const gx = wgt(cr) * glk * 0.0625 * 16, gy = wgt(cgg) * glk * 0.0625 * 16, gz = wgt(cb) * glk * 0.0625 * 16;
+    const gsum = wgt(cg);
+    const gl = gsum * 0.0625;
+    const glk = gsum > 0.4 ? 1 / gsum : 0;
+    const gx = wgt(cr) * glk, gy = wgt(cgg) * glk, gz = wgt(cb) * glk;
     let gw = g[i];
     const gk = gw > 0.02 ? 1 / gw : 0;
     // the islands' turquoise is cut in after the blur, so it does not pass through olive on its way
@@ -394,13 +395,13 @@ function paint(st) {
     const tr = gr[i] * gk + (TURQ[0] * rq - gr[i] * gk) * lk, tg = gg[i] * gk + (TURQ[1] * rq - gg[i] * gk) * lk, tb = gb[i] * gk + (TURQ[2] * rq - gb[i] * gk) * lk;
     const reg = sm(0.25, 0.8, gw);
     // smoke: umber, lifted by how wild the orbits are, tinted by the haze and by the glow of the bands near it
-    const lift = 0.72 + 0.26 * gs[i];
-    const gm = 0.4 * sm(0.0, 0.5, gl * 16);
+    const lift = 0.84 + 0.22 * gs[i];
+    const gm = 0.3 * sm(0.0, 0.5, gl);
     const br = UMBER[0] + (WINE[0] - UMBER[0]) * hm, bg = UMBER[1] + (WINE[1] - UMBER[1]) * hm, bb = UMBER[2] + (WINE[2] - UMBER[2]) * hm;
-    const sr = (br * lift + (hr < 0 ? 0.4 * hr : hr)) * (1 - gm) + gx * gm * 0.62;
-    const sg = (bg * lift + (hg < 0 ? 0.4 * hg : hg)) * (1 - gm) + gy * gm * 0.62;
-    const sb = (bb * lift + (hb < 0 ? 0.4 * hb : hb)) * (1 - gm) + gz * gm * 0.62;
-    const hgn = 1 + 0.0011 * (hr + hg + hb) * (1 - 0.55 * reg);
+    const sr = (br * lift + (hr < 0 ? 0.4 * hr : hr)) * (1 - gm) + gx * gm * 0.7;
+    const sg = (bg * lift + (hg < 0 ? 0.4 * hg : hg)) * (1 - gm) + gy * gm * 0.7;
+    const sb = (bb * lift + (hb < 0 ? 0.4 * hb : hb)) * (1 - gm) + gz * gm * 0.7;
+    const hgn = 1 + cl(0.0011 * (hr + hg + hb), -0.1, 0.25) * (1 - 0.55 * reg);
     const hb2 = 0.3 * reg;
     const r = (sr + (tr + hr * hb2 - sr) * reg) * hgn, gc = (sg + (tg + hg * hb2 - sg) * reg) * hgn, b = (sb + (tb + hb * hb2 - sb) * reg) * hgn;
     const R = m00 * r + m01 * gc + m02 * b, G = m10 * r + m11 * gc + m12 * b, B = m20 * r + m21 * gc + m22 * b;
