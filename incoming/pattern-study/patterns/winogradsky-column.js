@@ -26,7 +26,7 @@ const H = 128;
 const GW = 32;
 const GH = 64;
 const GN = GW * GH;
-const { floor, exp, sin, cos, sqrt, PI, min, max, abs } = Math;
+const { floor, exp, log, sin, cos, sqrt, PI, min, max, abs } = Math;
 const TAU = 2 * PI;
 const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sm = (a, b, v) => {
@@ -43,12 +43,12 @@ const FLOOR = 0.006;        // no population falls below this
 const KCAP = 1.5;           // ceiling of space
 
 //                algae  het    PNS    PS     GS     SRB
-const MU = [0.115, 0.13, 0.14, 0.15, 0.085, 0.115];
+const MU = [0.115, 0.11, 0.14, 0.15, 0.085, 0.115];
 const MORT = [0.03, 0.03, 0.022, 0.03, 0.024, 0.03];
 const DB = [0.3, 0.2, 0.15, 0.15, 0.15, 0.1];
 const SEED_W = [0.1, 0.15, 0.2, 0.26, 0.17, 0.12];
 // the mean amount of each guild per cell that the slow share control steers toward, so no guild is lost and none takes the column
-const SHARE = [0.05, 0.06, 0.035, 0.045, 0.032, 0];
+const SHARE = [0.05, 0.04, 0.03, 0.03, 0.026, 0];
 
 // species colours at hue 0, additive, 0..255
 const COL = [
@@ -63,7 +63,7 @@ const CREAM = [246, 232, 190];
 const MIXN = [[1, 0.2, -0.3, 0.1], [0.3, 0.9, 0.2, -0.4], [-0.4, 0.3, 1, 0.2], [0.2, -0.5, 0.3, 1], [-0.3, 0.4, -0.5, 0.8]];
 const NDAY = 4;
 const DAYP = [71.3, 117.9, 43.7, 197.3];
-const NHZ = 14;
+const NHZ = 22;
 const NCL = 4;
 const NSH = 5;
 
@@ -72,17 +72,17 @@ function growth(g, L, Li, o, s, c) {
   switch (g) {
     case 0: return MU[0] * L / (L + 0.15) / (1 + s / 0.12);
     case 1: return MU[1] * c / (c + 0.14) * o / (o + 0.1);
-    case 2: return MU[2] * Li / (Li + 0.12) * c / (c + 0.05) / (1 + o / 0.14) / (1 + s / 0.25);
+    case 2: return MU[2] * Li / (Li + 0.12) * c / (c + 0.02) / (1 + o / 0.14) / (1 + s / 0.25);
     case 3: return MU[3] * Li / (Li + 0.06) * s / (s + 0.04) / (1 + o / 0.1);
     case 4: return MU[4] * Li / (Li + 0.012) * s / (s + 0.04) / (1 + o / 0.05);
     default: return MU[5] * c / (c + 0.3) / (1 + o / 0.03);
   }
 }
 
-// where a guild sits against the chemocline, rel rows above (negative) or below (positive) the row where the oxygen has gone: the
+// where a guild sits, rel rows above (negative) or below (positive) the row where the oxygen has gone: the
 // trade-offs that fix this (light colour, oxygen and sulfide tolerance, who eats whose waste) are folded into one soft window
-const WC = [0, -12, -3, 3, 8.5, 0], WS = [1, 7, 4, 3.8, 4.5, 1], WF = [1, 0.15, 0.12, 0.1, 0.12, 1];
-function nicheWin(g, rel) {
+const WC = [0, 0, -3.5, 2.5, 8, 0], WS = [1, 4.6, 3.2, 3, 3.6, 1], WF = [1, 0.12, 0.1, 0.08, 0.1, 1];
+function nicheWin(g, rel) {  // the heterotrophs are measured from row 14, under the algal film that feeds them; the others from the chemocline
   const d = (rel - WC[g]) / WS[g];
   return WF[g] + (1 - WF[g]) * exp(-0.5 * d * d);
 }
@@ -129,7 +129,7 @@ function initState(kv) {
   for (let k = 0; k < NDAY; k++) { st.dph[k] = TAU * Math.random(); st.dom[k] = TAU / (DAYP[k] * (0.97 + 0.06 * Math.random())); }
   for (let k = 0; k < NHZ; k++) {
     st.hz.push({
-      x: Math.random() * W, y: Math.random() * H * 0.6, sx: 8 + 14 * Math.random(), sy: 5 + 12 * Math.random(),
+      x: Math.random() * W, y: Math.random() * H * 0.9, sx: 8 + 14 * Math.random(), sy: 5 + 12 * Math.random(),
       vx: (Math.random() - 0.5) * 0.5, vy: (Math.random() - 0.5) * 0.25, ph: TAU * Math.random(), om: TAU / (13 + 40 * Math.random()),
       a: 0.5 + Math.random() * 0.5, tint: Math.random() - 0.5,
     });
@@ -157,10 +157,10 @@ function initState(kv) {
       B[3][i] = 0.38 * bump(34, 4) * nx + FLOOR;
       B[4][i] = 0.22 * bump(37, 4) * (1.2 - nx) + FLOOR;
       B[5][i] = 1.1 * sm(YI - 1, YI + 8, y) * nx + FLOOR;
-      st.O[i] = max(0, 1 - y / 29) * max(0, 1 - y / 29);
-      st.S[i] = 0.16 * sm(24, YI + 4, y);
+      st.O[i] = max(0, 1 - y / (27 - 9 * log(st.kn.cin / 0.55))) * max(0, 1 - y / (27 - 9 * log(st.kn.cin / 0.55)));
+      st.S[i] = 0.16 * (st.kn.cin / 0.55) * sm(24, YI + 4, y);
       st.C[i] = 0.06 + 0.3 * sm(YI - 6, GH - 1, y);
-      st.F[i] = 0.76 * sm(YI - 2, YI + 5, y);
+      st.F[i] = cl(0.6 * st.kn.cin / 0.55, 0.15, 0.95) * sm(YI - 2, YI + 5, y);
     }
   }
   // events already under way at the opening, each at its own age
@@ -177,7 +177,7 @@ function nicheY(st, g, x) {
   for (let k = 0; k < 7; k++) {
     const y = lo + floor(Math.random() * (hi - lo));
     const i = y * GW + x;
-    const v = growth(g, st.L[i], st.Li[i], st.O[i], st.S[i], st.C[i]) * (g === 5 || g === 0 ? 1 : nicheWin(g, y - st.zc[x] - 10 * st.off[g][y * GW + x])) / MU[g] - 0.3 * MORT[g] / MU[g] + 0.02 * gauss();
+    const v = growth(g, st.L[i], st.Li[i], st.O[i], st.S[i], st.C[i]) * (g === 5 || g === 0 ? 1 : nicheWin(g, y - (g === 1 ? 14 : st.zc[x]) - 10 * st.off[g][y * GW + x])) / MU[g] - 0.3 * MORT[g] / MU[g] + 0.02 * gauss();
     if (v > best) { best = v; by = y; }
   }
   return by;
@@ -341,26 +341,26 @@ function step(st, h) {
       let rA = 0, rC = 0, rS = 0, rO = 0;
       for (let g = 0; g < NG; g++) {
         const b = B[g][i];
-        const pot = growth(g, L, Lj, o, s, c) * (g === 5 ? 0.12 + 0.88 * mud[i] : g === 0 ? 0.12 + 0.88 * st.nut[y] : nicheWin(g, y - st.zc[x] - 10 * st.off[g][i]));
+        const pot = growth(g, L, Lj, o, s, c) * (g === 5 ? 0.12 + 0.88 * mud[i] : g === 0 ? 0.12 + 0.88 * st.nut[y] : nicheWin(g, y - (g === 1 ? 14 : st.zc[x]) - 10 * st.off[g][i]));
         const gr = pot * cap * st.bst[g][i] * nzv * gk[g];
         const mort = MORT[g];
         const bl = B[g];
         const lb = DB[g] * (bl[xl] + bl[xr] - 2 * b) + 0.03 * (bl[iu] + bl[id] - 2 * b);
         let v = b + h * (b * (gr - mort) + lb);
         // what the neighbours keep dormant: a thin inoculum wherever the guild could grow well
-        const fl = FLOOR + 0.07 * (pot / MU[g]) * (pot / MU[g]);
+        const fl = FLOOR + 0.1 * (pot / MU[g]) * (pot / MU[g]);
         if (v < fl) v = fl;
         else if (v > 1.4) v = 1.4;
         nB[g][i] = v;
         dsum[g] += v;
-        rC += (g === 0 ? 0.3 : 0.05) * mort * b;
+        rC += (g === 0 ? 0.3 : g === 1 ? 0.25 : 0.05) * mort * b;
         switch (g) {
           case 0: rO += 0.15 * gr * b; break;
           case 1: rO -= 0.05 * gr * b; rC -= 0.08 * gr * b; break;
           case 2: rC -= 0.06 * gr * b; break;
           case 3: rS -= 0.05 * gr * b; break;
           case 4: rS -= 0.06 * gr * b; break;
-          default: rS += 0.1 * gr * b; rC -= 0.05 * gr * b; break;
+          default: rS += 0.1 * gr * b * exp(0.6 * st.nf[2][i]); rC -= 0.05 * gr * b; break;
         }
       }
       // sulfide and oxygen meet
@@ -371,14 +371,14 @@ function step(st, h) {
       const fe = 0.1 + 0.9 * mud[i];
       let dF = 0.05 * s * fe * (1 - f) - 0.008 * f - 0.18 * f * o;
       nS[i] = s + h * (lS + rS - ox - 0.01 * s * mud[i]);
-      lC += 0.02 * mud[i] * (kn.cin * (0.3 + 0.7 * sm(YI, GH - 1, y)) - c) - 0.035 * c * (1 - mud[i]);
+      lC += 0.02 * mud[i] * (kn.cin * (0.3 + 0.7 * sm(YI, GH - 1, y)) - c) - 0.025 * c * (1 - mud[i]);
       nO[i] = o + h * (lO + rO - 0.5 * ox);
       nC[i] = c + h * (lC + rC);
       F[i] = cl(f + h * dF, 0, 1);
     }
   }
   for (let g = 0; g < NG; g++) { const t = B[g]; st.B[g] = nB[g]; st.nB[g] = t; }
-  for (let g = 0; g < NG - 1; g++) gk[g] = cl(gk[g] + h * 0.02 * (SHARE[g] - dsum[g] / GN) / SHARE[g], 0.35, 4);
+  for (let g = 0; g < NG - 1; g++) gk[g] = cl(gk[g] + h * 0.035 * (SHARE[g] - dsum[g] / GN) / SHARE[g], 0.3, 5);
   // plumes lift sulfide and carbon, a shear tilts the water, bubbles pump
   const up = st.up;
   for (let x = 0; x < GW; x++) {
@@ -478,7 +478,7 @@ export function update(dt, input, params) {
   if (!st.warm) {
     st.warm = 1;
     frameFields(st, 0);
-    for (let i = 0; i < 450; i++) step(st, HSTEP);
+    for (let i = 0; i < 550; i++) step(st, HSTEP);
   }
   st.t += d;
   // every slow clock also wanders a little, so no wave comes round to the same phase twice
@@ -519,9 +519,9 @@ function colours(hue) {
 }
 
 const WATER_TOP = [7, 58, 66];
-const WATER_DEEP = [4, 32, 46];
+const WATER_DEEP = [5, 40, 54];
 const UMBER = [86, 52, 28];
-const GRAPHITE = [26, 23, 33];
+const GRAPHITE = [37, 34, 54];
 
 function paintGrid(st) {
   const B = st.B, kn = st.kn;
@@ -540,7 +540,7 @@ function paintGrid(st) {
       for (let k = 0; k < 5; k++) {
         // each guild is seen through its own lateral mottle, so a mat is a set of patches and tongues and not a ruled stripe
         const be = B[k][i] * (1 + 0.6 * st.off[k][i]) * (k === 0 ? 0.7 + 0.6 * kn.lk : 1);
-        const w = sm(0.03, 0.26, be) * (1 + st.gp[k].a * sin(st.gp[k].ph));
+        const w = sm(0.04, 0.3, be) * (1 + st.gp[k].a * sin(st.gp[k].ph));
         const om = w * sqrt(w);
         mr += om * col[k][0]; mg += om * col[k][1]; mb += om * col[k][2]; sw += om;
         cov *= 1 - 0.95 * cl(w, 0, 1);
@@ -554,8 +554,8 @@ function paintGrid(st) {
       const sh2 = (1 - st.mud[i]) * (1 - exp(-1.3 * s)) * 0.5;
       r += 40 * sh2 * shade; g += 36 * sh2 * shade; b += 16 * sh2 * shade;
       // the organic carbon in the mud
-      const cc = st.mud[i] * min(1.2, 1.6 * st.C[i]) * 0.5;
-      r += 40 * cc; g += 22 * cc; b += 8 * cc;
+      const cc = st.mud[i] * min(1.2, 1.6 * st.C[i]) * (0.35 + 0.65 * cl((y - YI) / 18, 0, 1)) * 0.6;
+      r += 84 * cc; g += 46 * cc; b += 14 * cc;
       gr[i] = r; gg[i] = g; gb[i] = b;
       st.gCov[i] = cov;
       st.gF[i] = st.F[i];
@@ -592,7 +592,7 @@ function paintGrid(st) {
       let v = 0;
       for (let k = 0; k < NSH; k++) { const q = sw[k]; v += q.a * sin(q.kx * x * 2 + q.ky * y * 2 + q.ph + (q.vx * 0 + q.vy) * t * 1.0); }
       const m = st.mud[i];
-      hzf[i] = hzf[i] * 0.5 + v * (1 - 0.5 * m) * dep;
+      hzf[i] = hzf[i] * 0.5 + v * (1 - m) * dep;
     }
   }
 }
@@ -642,17 +642,17 @@ export function draw(display, params) {
       const m = sm(yiLed[x] - 2.4, yiLed[x] + 2.4, yw + 0.5);
       // water: dark teal, brighter near the light, lifted and tinted by the slow haze lobes
       const lightW = (0.6 + 0.4 * sh) * (0.65 + 0.7 * kn.lk);
-      const wf = lightW * (1 + 0.9 * hz);
+      const wf = lightW * (1 + 1.2 * (hz < -0.3 ? -0.3 : hz));
       let br = wr * wf, bg = wg * wf, bb = wb * wf;
       // mud: umber at the sediment line going to iron-sulfide black with depth and with the iron sulfide the model has made, mottled, lighter where bubbles stirred it
       const dep = cl((yw + 0.5 - yiLed[x]) / 60, 0, 1);
-      const blk = cl(1.7 * F - 0.25 + 0.6 * dep + 0.45 * mn, 0, 1);
+      const blk = cl(1.7 * F - 0.25 + 0.6 * dep + 0.2 * mn, 0, 1);
       const bk = blk * blk * (3 - 2 * blk);
-      const mf = (1 + 0.6 * Dd + 0.5 * hz) * (1 + 0.35 * mn) * kn.mshine;
+      const mf = (1 + 0.7 * Dd + 0.6 * hz) * (1 + 0.16 * mn) * kn.mshine;
       const mr = (UMBER[0] + (GRAPHITE[0] - UMBER[0]) * bk) * mf, mg = (UMBER[1] + (GRAPHITE[1] - UMBER[1]) * bk) * mf, mb = (UMBER[2] + (GRAPHITE[2] - UMBER[2]) * bk) * mf;
       br += (mr - br) * m; bg += (mg - bg) * m; bb += (mb - bb) * m;
       const o = (y * W + x) * 3;
-      const k0 = 1 - cv, k1 = 1 + 0.5 * hz;
+      const k0 = 1 - cv, k1 = 1 + 0.7 * hz;
       out[o] = br * k0 + r * k1; out[o + 1] = bg * k0 + g * k1; out[o + 2] = bb * k0 + b * k1;
     }
   }
