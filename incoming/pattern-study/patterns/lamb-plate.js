@@ -11,14 +11,14 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Frequency=0.6..6, Parity=-1..1, Bandwidth=-0.5..1
 //
-// Knob 1: Hue. 0 to 1, opening at 0. Turns the whole picture round the grey axis once. At 0 the plate is slate blue, squeezed material is teal, stretched material is apricot, strongly sheared material is lighter, and slow clouds of plum and sea green drift through it.
-// Knob 2: Frequency. 0.6 to 6, opening at 2. The centre frequency of each burst as omega h over cT, h being half the plate thickness and cT the shear speed; each burst lands within 12 percent of the knob. Below 1.58 only the two lowest modes exist, S0 that stretches the plate along its length and A0 that bends it. A1 switches on at 1.58, S1 at 2.65, S2 at 3.16, A2 at 4.69, A3 at 5.66 and S3 at 6.28. Each new mode has its own wavelength at the same frequency, so the picture goes from one long slow bend to a tangle of short ripples, and the modes of one burst part company at different speeds.
+// Knob 1: Hue. 0 to 1, opening at 0. It does not turn the colour wheel, which would sooner or later pair a red with a green. It slides between three sets. At 0 the plate is slate blue, squeezed material sea teal and stretched material apricot; at 0.5 blue, azure and amber; at 1 indigo, periwinkle and amber. Strongly sheared material is lighter, and slow clouds of plum and teal drift through the plate.
+// Knob 2: Frequency. 0.6 to 6, opening at 2. The centre frequency of each burst as omega h over cT, h being half the plate thickness and cT the shear speed; each burst lands within 12 percent of the knob. Below 1.58 only the two lowest modes exist, S0 that stretches the plate along its length and A0 that bends it. A1 switches on at 1.58, S1 at 2.65, S2 at 3.16, A2 at 4.69, A3 at 5.66 and S3 at 6.28. Each mode has its own wavelength at the same frequency, so the picture goes from one long bend to a tangle of short ripples, and the modes of a burst part at different speeds.
 // Knob 3: Parity. -1 to 1, opening at 0. How the burst is struck. At -1 the source is even about the mid plane and only the symmetric modes S0 to S3 run, which squeeze and stretch the rows and make the plate thinner and thicker. At 1 it is odd and only the antisymmetric modes A0 to A3 run, which bend the plate and set one face warm while the other goes cool. In between both families run, with weights cos and sin of (K3 + 1) times 45 degrees.
-// Knob 4: Bandwidth. -0.5 to 1, opening at 0.06. How short the burst is. Its length along the plate is a Gaussian 1.1 h (30 LED) in standard deviation at -0.5, 0.5 h (18 LED) at the opening and 0.29 h (8 LED) at 1. The long burst is a train of a few wavelengths that holds its shape for a while; the short one is a click that spreads into a chirp, the short waves of each mode running ahead of or behind the long ones.
+// Knob 4: Bandwidth. -0.5 to 1, opening at 0.06. How short the burst is. Its length along the plate is a Gaussian 0.67 h (18 LED) in standard deviation at -0.5, 0.48 h (13 LED) at the opening and 0.28 h (7 LED) at 1. The long burst is a train of a few wavelengths that holds its shape for a while; the short one is a click that spreads into a chirp, the short waves of each mode running ahead of or behind the long ones.
 //
-// What is drawn. The panel is a stretch of free plate 2h thick, h = 27 LED, with the two faces at x = 5 and 59 and a dark ground outside. The plate is a lattice of 9 columns by 22 rows of material points, 6.75 LED apart (three rows lie off the panel), and every point moves with the true Lamb mode shapes of a plate with cL/cT = 1.8, which is a Poisson ratio of 0.28, a steel figure. (At exactly 2 the S1 and S2 cut-off frequencies coincide.) The cells between the points are filled quads whose corners take the colour of their point, and each row is a faint 2 LED line through its points, so the rows bunch where the material is squeezed, tilt where it shears and swing sideways where the plate bends. The points on the two faces are bigger and joined by a bright rail. The time scale is 0.85 s of panel time to one h over cT, which puts the shear speed at about 32 LED a second.
-// Exact. The Rayleigh-Lamb equations for the symmetric and the antisymmetric modes are solved in setup for 98 wavenumbers from 0.1 to 9.8 (in 1/h), on every branch up to omega = 8.6, by scanning for sign changes and bisecting. The mode shapes come from the two Helmholtz potentials; the stress-free condition at both faces holds to better than 1e-8 of the field, and the two independent null vectors of the boundary matrix give the same shape. A burst is a sum over 24 wavenumbers spaced 0.2 of the packet bandwidth apart, each a plane wave cos(k x - omega(k) t) with the mode shape of its own wavenumber, for every mode that exists at the burst's centre frequency. A mode's carrier is the wavenumber where its branch crosses that frequency going up, so each packet travels at its own group speed and spreads with its own dispersion (the backward wave just under the S1 cut-off is left out). The colour of a point is the true linear strain there: the dilatation sets warm or cool and the largest shear strain, sqrt(((exx - eyy) / 2)^2 + (gxy / 2)^2), sets how much lighter it is. At omega near 2.24, S0 has no dilatation at all and is pure shear, which is why the lift is made from the largest shear and not from the angle change gxy alone.
-// Cosmetic. The displacement is a constant gain per mode of 8 / (k + 0.2) LED, kept between 1.4 and 4.6 and then softly limited at 5.5 LED, so the strain in the drawn lattice is far above any real wave's. The colours have their own gain, set so that every mode reads about equally strong, and a little less for the longest waves. A packet that has spread is held up to 1.4 times its true amplitude, and the bursts on the plate are scaled together by the root of their number. A burst starts above the panel, fades in over 0.8 s and fades out over the last 3.5 s of a 12 s life, which stands in for damping and stops the modes that cannot leave, the ones near a cut-off, from ringing for ever; a new one starts every 1.8 to 4.8 s. The weights of the modes of a burst (0.6 to 1), its frequency, its start and the phase of each mode are random. Excitation is not modelled: nothing says how strongly a real source would drive each mode. The shading of the ground and the cells is 20 slow waves of 9 to 83 s whose phases wander, and the cells also brighten a little where they are far from rest. None of that is physics.
+// What is drawn. The panel is a stretch of free plate 2h thick, h = 27 LED, with the two faces at x = 5 and 59 and a dark ground outside. The plate is a lattice of 9 columns by 22 rows of material points, 6.75 LED apart (three rows lie off the panel), and every point moves with the true Lamb mode shapes of a plate with cL/cT = 1.8, a Poisson ratio of 0.28 (at exactly 2 the S1 and S2 cut-offs coincide). The deformed lattice is drawn as 2 LED lines along every row and every column, with a 3 LED node at each crossing, so the eye follows the cells as they squeeze, shear and bend. The cells between the lines are filled quads, and the colour of each pixel in them is worked out from the dilatation and shear interpolated across the quad, so the edge between a squeezed band and a stretched one is sharp. The points on the two faces are bigger and joined by a bright rail. One h over cT is 0.85 s of panel time.
+// Exact. The Rayleigh-Lamb equations of both families are solved in setup for 98 wavenumbers from 0.1 to 9.8 (in 1/h), on every branch up to omega = 8.6, by scanning for sign changes and bisecting. The stress-free condition at both faces holds to better than 1e-8 of the field, and the two null vectors of the boundary matrix give the same shape. A burst is a sum over 24 wavenumbers spaced 0.2 of the packet bandwidth apart, each a plane wave cos(k x - omega(k) t) with the mode shape of its own wavenumber, for every mode that exists at the burst's centre frequency. A mode's carrier is the wavenumber where its branch crosses that frequency going up, so each packet travels at its own group speed and spreads with its own dispersion (the backward wave just under the S1 cut-off is left out). The colour is made from the true linear strain: the sign of the dilatation sets warm or cool and the largest shear strain, sqrt(((exx - eyy) / 2)^2 + (gxy / 2)^2), sets how much lighter it is. (Near omega 2.24 S0 has no dilatation at all and is pure shear, so the lift uses the largest shear, not gxy alone.)
+// Cosmetic. The displacement is a constant gain per mode of 8 / (k + 0.2) LED, kept between 1.4 and 4.6 and then softly limited at 5.5 LED, so the strain in the drawn lattice is far above any real wave's. The colours have their own gain, set so that every mode reads about equally strong, and a little less for the longest waves and the dilatation maps to colour by a steep ramp, none below 0.1 and full above 0.44, which puts an edge on a front. A packet that has spread is held up to 1.4 times its true amplitude, and the bursts on the plate are scaled together by the root of their number. A burst starts above the panel, fades in over 0.8 s and fades out over the last 3.5 s of a 12 s life, which stands in for damping and stops the modes near a cut-off from ringing for ever; a new one starts every 1.3 to 3.7 s. The weights of the modes of a burst (0.6 to 1), its frequency, its start and the phase of each mode are random. Excitation is not modelled. The shading of the ground and the cells is 20 slow waves of 9 to 83 s whose phases wander, and the cells also brighten a little where they are far from rest. None of that is physics.
 
 const W = 64;
 const H = 128;
@@ -43,8 +43,7 @@ const NB = 10, NU = 5;
 const KGRID = (j) => KMIN + j * DK;
 
 // ---- Rayleigh-Lamb ---------------------------------------------------------------------------
-// With p^2 = w^2/cL^2 - k^2 and q^2 = w^2/cT^2 - k^2, cs(s2, y) is cos(s y) and sn(s2, y) is sin(s y)/s,
-// both real whether s is real or imaginary, so every formula below is real for any frequency.
+// p^2 = w^2/cL^2 - k^2, q^2 = w^2/cT^2 - k^2; cs(s2, y) is cos(s y) and sn(s2, y) is sin(s y)/s, real for any s2.
 function cs(s2, y) { return s2 >= 0 ? cos(sqrt(s2) * y) : Math.cosh(sqrt(-s2) * y); }
 function sn(s2, y) {
   if (abs(s2) < 1e-12) return y;
@@ -159,25 +158,37 @@ function carrier(m, w) {
 }
 
 // ---- palette ---------------------------------------------------------------------------------
-const GROUND = [26, 32, 56];
-const CELL = [30, 54, 98];
-const COOL = [58, 214, 208];      // squeezed
-const WARM = [250, 182, 96];      // stretched
+// Knob 1 does not turn the colour wheel. It slides between three designed sets, so that the squeezed tone
+// stays a cool one (sea teal, azure, periwinkle) and the stretched tone stays an amber, whatever the knob does.
+const STOPS = [
+  { cool: [58, 214, 208], warm: [250, 182, 96], base: [34, 58, 104], ground: [26, 34, 58] },
+  { cool: [62, 150, 255], warm: [255, 196, 88], base: [32, 52, 124], ground: [26, 32, 66] },
+  { cool: [156, 122, 255], warm: [255, 176, 84], base: [58, 46, 126], ground: [36, 30, 68] },
+];
+const PCOOL = [0, 0, 0], PWARM = [0, 0, 0], PBASE = [0, 0, 0], PGROUND = [0, 0, 0];
+function setPal(h) {
+  const u = cl(h, 0, 1) * 2, i = u >= 1 ? 1 : 0, f = u - i, A = STOPS[i], B = STOPS[i + 1];
+  for (let c = 0; c < 3; c++) {
+    PCOOL[c] = A.cool[c] + (B.cool[c] - A.cool[c]) * f;
+    PWARM[c] = A.warm[c] + (B.warm[c] - A.warm[c]) * f;
+    PBASE[c] = A.base[c] + (B.base[c] - A.base[c]) * f;
+    PGROUND[c] = A.ground[c] + (B.ground[c] - A.ground[c]) * f;
+  }
+}
 const RAIL = [214, 226, 255];
 const WT = [1, 0.85, 0.7, 0.6, 0.5];
-const T1 = [6, -3, 8];       // the two tints the slow waves push the plate and ground towards: plum and teal
-const T2 = [-7, 11, 4];
+const T1 = [8, -4, 11];       // the two tints the slow waves push the plate and ground towards: plum and teal
+const T2 = [-9, 14, 5];
 
-let m00 = 1, m01 = 0, m02 = 0, m10 = 0, m11 = 1, m12 = 0, m20 = 0, m21 = 0, m22 = 1;
-function setHue(h) {
-  const c = cos(TAU * h), s = sin(TAU * h);
-  const a = 0.299, b = 0.587, d = 0.114;
-  const i0 = 0.596, i1 = -0.274, i2 = -0.322, q0 = 0.211, q1 = -0.523, q2 = 0.312;
-  const ri0 = c * i0 - s * q0, ri1 = c * i1 - s * q1, ri2 = c * i2 - s * q2;
-  const rq0 = s * i0 + c * q0, rq1 = s * i1 + c * q1, rq2 = s * i2 + c * q2;
-  m00 = a + 0.956 * ri0 + 0.621 * rq0; m01 = b + 0.956 * ri1 + 0.621 * rq1; m02 = d + 0.956 * ri2 + 0.621 * rq2;
-  m10 = a - 0.272 * ri0 - 0.647 * rq0; m11 = b - 0.272 * ri1 - 0.647 * rq1; m12 = d - 0.272 * ri2 - 0.647 * rq2;
-  m20 = a - 1.106 * ri0 + 1.703 * rq0; m21 = b - 1.106 * ri1 + 1.703 * rq1; m22 = d - 1.106 * ri2 + 1.703 * rq2;
+// the colour of a point of the plate: the base, and where the dilatation d is past a small threshold a steep ramp
+// to the warm or the cool tone, so a front between squeezed and stretched material has an edge; s lifts the brightness
+const TH = 0.14, TW = 0.34;
+let SR = 0, SG = 0, SB = 0;
+function shade(d, s, br, bg, bb) {
+  const warm = d > 0;
+  const m = sstep(((warm ? d : -d) - TH) / TW) * 0.88, tg = warm ? PWARM : PCOOL;
+  const k = 1 - m, ts = 1 + 0.35 * sstep((s - 0.5) / 0.5);
+  SR = (br * k + tg[0] * m) * ts; SG = (bg * k + tg[1] * m) * ts; SB = (bb * k + tg[2] * m) * ts;
 }
 
 function knobSet(kv) {
@@ -191,12 +202,12 @@ function knobSet(kv) {
     w0: cl(k2, 0.6, 6),
     ws: cos(ph),
     wa: sin(ph),
-    sk: 0.9 * Math.pow(3.9, v),    // packet bandwidth in 1/h, 0.9 to 3.5
+    sk: 1.5 * Math.pow(2.4, v),    // packet bandwidth in 1/h, 1.5 to 3.6
   };
 }
 
 // ---- state -----------------------------------------------------------------------------------
-const GAP = () => 1.8 + 3.0 * Math.pow(Math.random(), 1.3);
+const GAP = () => 1.3 + 2.4 * Math.pow(Math.random(), 1.3);
 function newBurst(t0) {
   const b = { t0, x0: -34 + 26 * Math.random(), jit: (Math.random() * 2 - 1) * 0.12, amp: 0.75 + 0.25 * Math.random(), ph: new Float64Array(NM), ra: new Float64Array(NM) };
   for (let m = 0; m < NM; m++) { b.ph[m] = TAU * Math.random(); b.ra[m] = 0.6 + 0.4 * Math.random(); }
@@ -208,7 +219,7 @@ function initState(kv) {
     kn: knobSet(kv), t: 0, bursts: [], next: 0,
     buf: new Float32Array(W * H * 3),
     dx: new Float32Array(NR * NC), dy: new Float32Array(NR * NC), dl: new Float32Array(NR * NC), sh: new Float32Array(NR * NC), sd: new Float32Array(NR * NC),
-    px: new Float32Array(NR * NC), py: new Float32Array(NR * NC), cr: new Float32Array(NR * NC * 3),
+    px: new Float32Array(NR * NC), py: new Float32Array(NR * NC), cr: new Float32Array(NR * NC * 3), at: new Float32Array(NR * NC * 5),
     // slow waves of brightness and tint that belong to no physics: each has its own period and direction,
     // and its phase wanders a little, so they never come back to the same picture
     sw: [], sp: [], skx: [], sky: [], rowS: [], rowC: [], colS: new Float64Array(SW * W), colC: new Float64Array(SW * W),
@@ -295,10 +306,9 @@ function field(st) {
         const q1 = k0 * SHT[bq + i] + SHT[bq + 3 * NC + i], q2 = k0 * SHT[bq + i] - SHT[bq + 3 * NC + i], q3 = SHT[bq + 2 * NC + i] - k0 * SHT[bq + NC + i];
         s2 += q1 * q1 + q2 * q2 + q3 * q3;
       }
-      const gd = cl(8 / (k0 + 0.2), 1.4, 4.6), gc = 5.5 * (0.2 + 0.8 * min(1, k0 / 2.2)) / sqrt(s2 / NC + 1e-6);
+      const gd = cl(8 / (k0 + 0.2), 1.4, 4.6), gc = 7 * (0.26 + 0.74 * min(1, k0 / 1.5)) / sqrt(s2 / NC + 1e-6);
       const om = OM[m];
-      // the packet's peak falls as it spreads; this holds the drawn amplitude up (up to 1.4 times) so that a
-      // dispersed chirp stays as readable as the burst it came from
+      // the packet's peak falls as it spreads; this holds the drawn amplitude up (up to 1.4 times)
       const jc = cl(Math.round((k0 - KMIN) / DK), 1, NKG - 2);
       const o2 = (om[jc + 1] - 2 * om[jc] + om[jc - 1]) / (DK * DK);
       const X = o2 === o2 ? o2 * tau * sk * sk : 0;
@@ -352,39 +362,39 @@ function blend(i, r, g, b, a) {
   buf[i + 2] = buf[i + 2] * k + b * a;
 }
 
-// a triangle with a colour at each corner; e0, e1, e2 say which edges (opposite corners 0, 1, 2) are soft
-function tri(x0, y0, c0, x1, y1, c1, x2, y2, c2, e0, e1, e2, alpha, cols) {
+// a triangle whose corners carry five numbers (the dilatation, the shear and the base colour of the point), shaded
+// pixel by pixel from their interpolated values; e0, e1, e2 say which edges (opposite corners 0, 1, 2) are soft
+function tri5(x0, y0, n0, x1, y1, n1, x2, y2, n2, e0, e1, e2, at) {
   const area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
   if (abs(area) < 1e-3) return;
-  const sg = area > 0 ? 1 : -1, ia = 1 / area;
-  const L0 = sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
-  const L1 = sqrt((x0 - x2) * (x0 - x2) + (y0 - y2) * (y0 - y2));
-  const L2 = sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
-  const s0 = sg * abs(area) / (L0 + 1e-6), s1 = sg * abs(area) / (L1 + 1e-6), s2 = sg * abs(area) / (L2 + 1e-6);
+  const ia = 1 / area, aa = abs(area);
+  const s0 = aa / (sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1)) + 1e-6);
+  const s1 = aa / (sqrt((x0 - x2) * (x0 - x2) + (y0 - y2) * (y0 - y2)) + 1e-6);
+  const s2 = aa / (sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0)) + 1e-6);
   const xa = max(0, floor(min(x0, x1, x2) - 1)), xb = min(W - 1, floor(max(x0, x1, x2) + 1));
   const ya = max(0, floor(min(y0, y1, y2) - 1)), yb = min(H - 1, floor(max(y0, y1, y2) + 1));
-  const r0 = cols[c0], g0 = cols[c0 + 1], b0 = cols[c0 + 2];
-  const r1 = cols[c1], g1 = cols[c1 + 1], b1 = cols[c1 + 2];
-  const r2 = cols[c2], g2 = cols[c2 + 1], b2 = cols[c2 + 2];
+  const o0 = n0 * 5, o1 = n1 * 5, o2 = n2 * 5;
   for (let y = ya; y <= yb; y++) {
     const py = y + 0.5;
     for (let x = xa; x <= xb; x++) {
       const px = x + 0.5;
-      // barycentric coordinates
       const l0 = ((x1 - px) * (y2 - py) - (x2 - px) * (y1 - py)) * ia;
       const l1 = ((x2 - px) * (y0 - py) - (x0 - px) * (y2 - py)) * ia;
       const l2 = 1 - l0 - l1;
       let d = 1e9;
-      if (e0) d = min(d, l0 * abs(s0));
-      if (e1) d = min(d, l1 * abs(s1));
-      if (e2) d = min(d, l2 * abs(s2));
+      if (e0) d = min(d, l0 * s0);
+      if (e1) d = min(d, l1 * s1);
+      if (e2) d = min(d, l2 * s2);
       if (!e0 && l0 < -1e-4) continue;
       if (!e1 && l1 < -1e-4) continue;
       if (!e2 && l2 < -1e-4) continue;
       const cov = d >= 1e8 ? 1 : cl(0.5 + d, 0, 1);
       if (cov <= 0) continue;
-      const a0 = cl(l0, 0, 1), a1 = cl(l1, 0, 1), a2 = cl(l2, 0, 1), sm = a0 + a1 + a2 + 1e-9;
-      blend((y * W + x) * 3, (r0 * a0 + r1 * a1 + r2 * a2) / sm, (g0 * a0 + g1 * a1 + g2 * a2) / sm, (b0 * a0 + b1 * a1 + b2 * a2) / sm, cov * alpha);
+      const a0 = cl(l0, 0, 1), a1 = cl(l1, 0, 1), a2 = cl(l2, 0, 1), q = 1 / (a0 + a1 + a2 + 1e-9);
+      shade((at[o0] * a0 + at[o1] * a1 + at[o2] * a2) * q, (at[o0 + 1] * a0 + at[o1 + 1] * a1 + at[o2 + 1] * a2) * q,
+        (at[o0 + 2] * a0 + at[o1 + 2] * a1 + at[o2 + 2] * a2) * q, (at[o0 + 3] * a0 + at[o1 + 3] * a1 + at[o2 + 3] * a2) * q,
+        (at[o0 + 4] * a0 + at[o1 + 4] * a1 + at[o2 + 4] * a2) * q);
+      blend((y * W + x) * 3, SR, SG, SB, cov);
     }
   }
 }
@@ -427,6 +437,7 @@ function seg(x0, y0, x1, y1, wd, cr, cg2, cb, a) {
 
 function paint(st) {
   buf = st.buf;
+  setPal(st.kn.hue);
   const t = st.t;
   const sw = st.sw, sp = st.sp, skx = st.skx, sky = st.sky;
   // ground: the slow waves of brightness (0 to 9) and tint (10 to 19) across the whole panel, one column at a time
@@ -443,12 +454,12 @@ function paint(st) {
       }
       const g = 1 + 0.09 * lum;
       const i = (y * W + x) * 3;
-      buf[i] = (GROUND[0] + 0.5 * (T1[0] * u1 + T2[0] * u2)) * g;
-      buf[i + 1] = (GROUND[1] + 0.5 * (T1[1] * u1 + T2[1] * u2)) * g;
-      buf[i + 2] = (GROUND[2] + 0.5 * (T1[2] * u1 + T2[2] * u2)) * g;
+      buf[i] = (PGROUND[0] + 0.5 * (T1[0] * u1 + T2[0] * u2)) * g;
+      buf[i + 1] = (PGROUND[1] + 0.5 * (T1[1] * u1 + T2[1] * u2)) * g;
+      buf[i + 2] = (PGROUND[2] + 0.5 * (T1[2] * u1 + T2[2] * u2)) * g;
     }
   }
-  const px = st.px, py = st.py, cr = st.cr, dx = st.dx, dy = st.dy, dl = st.dl, sh = st.sh, sd = st.sd;
+  const px = st.px, py = st.py, cr = st.cr, at = st.at, dx = st.dx, dy = st.dy, dl = st.dl, sh = st.sh, sd = st.sd;
   for (let r = 0; r < NR; r++) {
     for (let i = 0; i < NC; i++) {
       const n = r * NC + i;
@@ -457,42 +468,45 @@ function paint(st) {
       const x0 = XC + HW * (-1 + (2 * i) / (NC - 1)), y0 = (r - 1) * SP;
       px[n] = x0 + 5.5 * tanh(ex / 5.5);
       py[n] = y0 + 5.5 * tanh(ey / 5.5);
-      const d = tanh(dl[n]);
-      const s = tanh(1.2 * sqrt(sh[n] * sh[n] + sd[n] * sd[n]));
       // the slow shading of the lattice itself, outside the model
       let lum = 0, u1 = 0, u2 = 0;
       for (let k = 0; k < SW; k++) {
         const v = sin(skx[k] * x0 + sky[k] * y0 + sw[k] * t + sp[k]);
         if (k < NB) lum += v; else if (k < NB + NU) u1 += v * WT[k - NB]; else u2 += v * WT[k - NB - NU];
       }
-      const bw = cl(1 + 0.1 * lum, 0.7, 1.4) * (1 + 0.2 * tanh(sqrt(ex * ex + ey * ey) / 4.5));
-      const wv = d > 0 ? d : 0, cv = d < 0 ? -d : 0;
-      const o = n * 3;
-      const gs = cl(1 + 0.35 * u2 - 0.2 * u1, 0.45, 1.5);
-      const ta = wv * 0.9 * gs, tc = cv * 0.9 * gs, ts = 1 + 0.4 * sstep((s - 0.45) / 0.55);
-      for (let c = 0; c < 3; c++) {
-        const base = (CELL[c] + T1[c] * u1 + T2[c] * u2) * bw;
-        cr[o + c] = (base * (1 - ta - tc) + WARM[c] * ta + COOL[c] * tc) * ts;
-      }
+      const bw = cl(1 + 0.13 * lum, 0.6, 1.5) * (1 + 0.2 * tanh(sqrt(ex * ex + ey * ey) / 4.5));
+      const o = n * 5;
+      at[o] = dl[n] * cl(1 + 0.5 * u2 - 0.3 * u1, 0.35, 1.7);
+      at[o + 1] = tanh(1.2 * sqrt(sh[n] * sh[n] + sd[n] * sd[n]));
+      at[o + 2] = (PBASE[0] + T1[0] * u1 + T2[0] * u2) * bw;
+      at[o + 3] = (PBASE[1] + T1[1] * u1 + T2[1] * u2) * bw;
+      at[o + 4] = (PBASE[2] + T1[2] * u1 + T2[2] * u2) * bw;
+      shade(at[o], at[o + 1], at[o + 2], at[o + 3], at[o + 4]);
+      cr[n * 3] = SR; cr[n * 3 + 1] = SG; cr[n * 3 + 2] = SB;
     }
   }
-  // cells: filled quads, each corner in the colour of its point
+  // cells: filled quads, shaded pixel by pixel
   for (let r = 0; r < NR - 1; r++) {
     for (let i = 0; i < NC - 1; i++) {
       const n00 = r * NC + i, n01 = n00 + 1, n10 = n00 + NC, n11 = n10 + 1;
       if (py[n00] < -14 || py[n00] > H + 14) continue;
-      const ax = px[n00], ay = py[n00], bx = px[n01], by = py[n01], ccx = px[n11], ccy = py[n11], ex = px[n10], ey = py[n10];
-      tri(ax, ay, n00 * 3, bx, by, n01 * 3, ccx, ccy, n11 * 3, 1, 0, 1, 1, cr);
-      tri(ax, ay, n00 * 3, ccx, ccy, n11 * 3, ex, ey, n10 * 3, 1, 1, 0, 1, cr);
+      tri5(px[n00], py[n00], n00, px[n01], py[n01], n01, px[n11], py[n11], n11, 1, 0, 1, at);
+      tri5(px[n00], py[n00], n00, px[n11], py[n11], n11, px[n10], py[n10], n10, 1, 1, 0, at);
     }
   }
-  // rows as bands
+  // the lattice: 2 LED lines along the rows and along the columns, lighter than the cells they bound
   for (let r = 0; r < NR; r++) {
     for (let i = 0; i < NC - 1; i++) {
       const n0 = r * NC + i, n1 = n0 + 1;
       if (py[n0] < -8 || py[n0] > H + 8) continue;
-      const o0 = n0 * 3, o1 = n1 * 3;
-      seg(px[n0], py[n0], px[n1], py[n1], 1.8, (cr[o0] + cr[o1]) * 0.5 * 1.25 + 14, (cr[o0 + 1] + cr[o1 + 1]) * 0.5 * 1.25 + 14, (cr[o0 + 2] + cr[o1 + 2]) * 0.5 * 1.25 + 14, 0.5);
+      lline(px, py, cr, n0, n1);
+    }
+  }
+  for (let i = 1; i < NC - 1; i++) {
+    for (let r = 0; r < NR - 1; r++) {
+      const n0 = r * NC + i, n1 = n0 + NC;
+      if (py[n1] < -8 || py[n0] > H + 8) continue;
+      lline(px, py, cr, n0, n1);
     }
   }
   // free faces
@@ -501,19 +515,24 @@ function paint(st) {
     for (let r = 0; r < NR - 1; r++) {
       const n0 = r * NC + i, n1 = n0 + NC;
       if (py[n1] < -8 || py[n0] > H + 8) continue;
-      seg(px[n0], py[n0], px[n1], py[n1], 2, RAIL[0] * 0.78, RAIL[1] * 0.78, RAIL[2] * 0.78, 0.92);
+      seg(px[n0], py[n0], px[n1], py[n1], 2.2, RAIL[0] * 0.8, RAIL[1] * 0.8, RAIL[2] * 0.8, 0.95);
     }
   }
   for (let r = 0; r < NR; r++) {
     for (let i = 0; i < NC; i++) {
       const n = r * NC + i;
       if (py[n] < -6 || py[n] > H + 6) continue;
-      const edge = i === 0 || i === NC - 1;
       const o = n * 3;
-      if (edge) disc(px[n], py[n], 2.6, RAIL[0], RAIL[1], RAIL[2], 0.95, 0.12);
-      else disc(px[n], py[n], 1.7, min(255, cr[o] * 1.1 + 10), min(255, cr[o + 1] * 1.1 + 10), min(255, cr[o + 2] * 1.1 + 10), 0.7, 0);
+      if (i === 0 || i === NC - 1) disc(px[n], py[n], 2.7, RAIL[0], RAIL[1], RAIL[2], 0.97, 0.12);
+      else disc(px[n], py[n], 1.6, min(255, cr[o] * 0.5 + 125), min(255, cr[o + 1] * 0.5 + 132), min(255, cr[o + 2] * 0.5 + 150), 0.92, 0);
     }
   }
+}
+
+// a lattice line between two points, in the colour of the two, lifted towards a pale blue
+function lline(px, py, cr, n0, n1) {
+  const o0 = n0 * 3, o1 = n1 * 3;
+  seg(px[n0], py[n0], px[n1], py[n1], 2, (cr[o0] + cr[o1]) * 0.12 + 150, (cr[o0 + 1] + cr[o1 + 1]) * 0.12 + 160, (cr[o0 + 2] + cr[o1 + 2]) * 0.12 + 188, 0.85);
 }
 
 export function draw(display, params) {
@@ -521,15 +540,11 @@ export function draw(display, params) {
   const st = params.st;
   field(st);
   paint(st);
-  setHue(st.kn.hue);
   const b = st.buf;
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const i = (y * W + x) * 3;
-      const r0 = b[i], g0 = b[i + 1], b0 = b[i + 2];
-      let r = m00 * r0 + m01 * g0 + m02 * b0;
-      let g = m10 * r0 + m11 * g0 + m12 * b0;
-      let bl = m20 * r0 + m21 * g0 + m22 * b0;
+      let r = b[i], g = b[i + 1], bl = b[i + 2];
       const mx = r > g ? (r > bl ? r : bl) : (g > bl ? g : bl);
       if (mx > 150) { const k = (150 + 66 * (1 - exp(-(mx - 150) / 66))) / mx; r *= k; g *= k; bl *= k; }
       display.setPixel(x, y, r < 0 ? 0 : (r + 0.5) | 0, g < 0 ? 0 : (g + 0.5) | 0, bl < 0 ? 0 : (bl + 0.5) | 0);
