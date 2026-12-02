@@ -252,7 +252,8 @@ function modelStep(st, dt, kn) {
     // the base of the overburden sinks away, a little faster in some places than others
     if (ov[i] > 0) {
       const vs = V_SINK * (1 + 0.6 * (0.55 * sin(TAU * (2 * (i + 0.5) / W) - st.tm / 190 + st.pw[0]) + 0.45 * sin(TAU * (3 * (i + 0.5) / W) + st.tm / 137 + st.pw[1])));
-      let c = vs * dt;
+      // it cannot eat the stack faster than sediment can be laid on it
+      let c = min(vs, 0.4 * kn.sed) * dt;
       for (let g = st.gLo; g <= top && c > 0; g++) {
         const ix = (g % NB) * W + i;
         const t = thick[ix];
@@ -295,7 +296,7 @@ function modelStep(st, dt, kn) {
 function knobModel(ks) {
   return {
     mob: ks[2],
-    sed: 0.22 + 3.6 * Math.pow(ks[3], 0.6),
+    sed: 0.65 + 3.15 * Math.pow(ks[3], 0.6),
     pierce: 0.95 - 0.7 * Math.pow(ks[3], 0.7),
   };
 }
