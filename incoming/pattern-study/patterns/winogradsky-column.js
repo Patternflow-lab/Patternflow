@@ -35,7 +35,7 @@ const sm = (a, b, v) => {
 };
 const gauss = () => (Math.random() + Math.random() + Math.random() + Math.random() - 2) * 1.7320508;
 
-const TS = 2.6;             // model seconds per panel second
+const TS = 4.5;             // model seconds per panel second
 const HSTEP = 0.2;          // model step
 const NG = 6;               // algae, heterotrophs, purple non-sulfur, purple sulfur, green sulfur, sulfate reducers
 const YI = 40;              // mean sediment surface, grid row
@@ -52,7 +52,7 @@ const SHARE = [0.05, 0.06, 0.035, 0.045, 0.032, 0];
 
 // species colours at hue 0, additive, 0..255
 const COL = [
-  [20, 180, 140],   // algae, green-teal
+  [16, 150, 120],   // algae, green-teal
   [236, 168, 30],   // aerobic heterotrophs, gold
   [225, 84, 24],    // purple non-sulfur, rust-orange
   [196, 36, 205],   // purple sulfur, magenta-purple
@@ -60,6 +60,7 @@ const COL = [
 ];
 const CREAM = [246, 232, 190];
 
+const MIXN = [[1, 0.2, -0.3, 0.1], [0.3, 0.9, 0.2, -0.4], [-0.4, 0.3, 1, 0.2], [0.2, -0.5, 0.3, 1], [-0.3, 0.4, -0.5, 0.8]];
 const NDAY = 4;
 const DAYP = [71.3, 117.9, 43.7, 197.3];
 const NHZ = 14;
@@ -71,11 +72,19 @@ function growth(g, L, Li, o, s, c) {
   switch (g) {
     case 0: return MU[0] * L / (L + 0.15) / (1 + s / 0.12);
     case 1: return MU[1] * c / (c + 0.14) * o / (o + 0.1);
-    case 2: return MU[2] * Li / (Li + 0.12) * c / (c + 0.2) / (1 + o / 0.14) / (1 + s / 0.2);
-    case 3: return MU[3] * Li / (Li + 0.08) * s / (s + 0.1) / (1 + o / 0.1);
-    case 4: return MU[4] * Li / (Li + 0.015) * s / (s + 0.1) / (1 + o / 0.05);
-    default: return MU[5] * c / (c + 0.6) / (1 + o / 0.03);
+    case 2: return MU[2] * Li / (Li + 0.12) * c / (c + 0.05) / (1 + o / 0.14) / (1 + s / 0.25);
+    case 3: return MU[3] * Li / (Li + 0.06) * s / (s + 0.04) / (1 + o / 0.1);
+    case 4: return MU[4] * Li / (Li + 0.012) * s / (s + 0.04) / (1 + o / 0.05);
+    default: return MU[5] * c / (c + 0.3) / (1 + o / 0.03);
   }
+}
+
+// where a guild sits against the chemocline, rel rows above (negative) or below (positive) the row where the oxygen has gone: the
+// trade-offs that fix this (light colour, oxygen and sulfide tolerance, who eats whose waste) are folded into one soft window
+const WC = [0, -12, -3, 3, 8.5, 0], WS = [1, 7, 4, 3.8, 4.5, 1], WF = [1, 0.15, 0.12, 0.1, 0.12, 1];
+function nicheWin(g, rel) {
+  const d = (rel - WC[g]) / WS[g];
+  return WF[g] + (1 - WF[g]) * exp(-0.5 * d * d);
 }
 
 function knobSet(kv) {
@@ -88,10 +97,11 @@ function knobSet(kv) {
   const bk = (cl(k4, -1, 1) + 1) * 0.5;
   return {
     hue: cl(k1, 0, 1),
-    i0: 0.45 + 1.4 * lk,
+    lk,
+    i0: 0.7 + 1.1 * lk,
     shine: 0.8 + 0.3 * lk,
     mshine: 0.85 + 0.25 * lk,
-    cin: 0.55 * exp(0.95 * fk),
+    cin: 0.55 * exp(0.75 * fk),
     rate: 0.14 * exp(1.65 * (cl(k4, -1, 1))),
     lat: 0.5 + 1.2 * bk,
     shear: 0.04 + 0.5 * bk * bk,
@@ -106,12 +116,12 @@ function initState(kv) {
     B: [], O: new Float32Array(GN), S: new Float32Array(GN), C: new Float32Array(GN), F: new Float32Array(GN),
     L: new Float32Array(GN), Li: new Float32Array(GN), D: new Float32Array(GN),
     nO: new Float32Array(GN), nS: new Float32Array(GN), nC: new Float32Array(GN), nB: [],
-    nz: new Float32Array(GN), nz2: new Float32Array(GN), mud: new Float32Array(GN), bst: [], rowTmp: new Float32Array(GW), nut: new Float32Array(GH), gk: [1, 1, 1, 1, 1, 1],
+    nf: [new Float32Array(GN), new Float32Array(GN), new Float32Array(GN), new Float32Array(GN)], off: [new Float32Array(GN), new Float32Array(GN), new Float32Array(GN), new Float32Array(GN), new Float32Array(GN)], mud: new Float32Array(GN), bst: [], rowTmp: new Float32Array(GW), nut: new Float32Array(GH), zc: new Float32Array(GW).fill(26), zt: new Float32Array(GW), gk: [1, 1, 1, 1, 1, 1],
     cloud: new Float32Array(GW), up: new Float32Array(GW), shr: new Float32Array(GH), yI: new Float32Array(GW),
     hzf: new Float32Array(GN), gbuf: [new Float32Array(GN), new Float32Array(GN), new Float32Array(GN)],
-    gF: new Float32Array(GN), gN: new Float32Array(GN), gD: new Float32Array(GN), gH: new Float32Array(GN), gSh: new Float32Array(GN),
+    gF: new Float32Array(GN), gN: new Float32Array(GN), gCov: new Float32Array(GN), gD: new Float32Array(GN), gH: new Float32Array(GN), gSh: new Float32Array(GN),
     day: 1, dph: new Float64Array(NDAY), dom: new Float64Array(NDAY),
-    hz: [], cl: [], sw: [], nzp: [], ifp: [], shp: [],
+    hz: [], gp: [], cl: [], sw: [], nzp: [], ifp: [], shp: [],
     blooms: [], plumes: [], bubbles: [], pops: [],
     wp: [TAU * Math.random(), TAU * Math.random()], warp: new Float32Array(W), nextBloom: 2, nextPlume: 3, nextBubble: 1, bubAcc: 0,
   };
@@ -120,17 +130,18 @@ function initState(kv) {
   for (let k = 0; k < NHZ; k++) {
     st.hz.push({
       x: Math.random() * W, y: Math.random() * H * 0.6, sx: 8 + 14 * Math.random(), sy: 5 + 12 * Math.random(),
-      vx: (Math.random() - 0.5) * 0.5, vy: (Math.random() - 0.5) * 0.25, ph: TAU * Math.random(), om: TAU / (23 + 61 * Math.random()),
+      vx: (Math.random() - 0.5) * 0.5, vy: (Math.random() - 0.5) * 0.25, ph: TAU * Math.random(), om: TAU / (13 + 40 * Math.random()),
       a: 0.5 + Math.random() * 0.5, tint: Math.random() - 0.5,
     });
   }
+  for (let k = 0; k < 6; k++) st.gp.push({ ph: TAU * Math.random(), om: TAU / (11 + 34 * Math.random()), a: 0.22 + 0.16 * Math.random() });
   for (let k = 0; k < NCL; k++) {
-    st.cl.push({ x: Math.random() * GW, sg: 3 + 4 * Math.random(), v: (0.05 + 0.1 * Math.random()) * (Math.random() < 0.5 ? -1 : 1), ph: TAU * Math.random(), om: TAU / (47 + 70 * Math.random()), a: 0.3 + 0.3 * Math.random() });
+    st.cl.push({ x: Math.random() * GW, sg: 3 + 4 * Math.random(), v: (0.05 + 0.1 * Math.random()) * (Math.random() < 0.5 ? -1 : 1), ph: TAU * Math.random(), om: TAU / (24 + 40 * Math.random()), a: 0.35 + 0.3 * Math.random() });
   }
   for (let k = 0; k < NSH; k++) {
     st.sw.push({ kx: 0.09 + 0.07 * Math.random(), ky: 0.16 + 0.14 * Math.random(), vx: (Math.random() - 0.5) * 0.9, vy: 0.5 + 1.2 * Math.random(), ph: TAU * Math.random(), a: 0.045 + 0.03 * Math.random() });
   }
-  for (let k = 0; k < 8; k++) st.nzp.push({ ax: (k < 4 ? 0.35 : 0.7) + 0.5 * Math.random(), ay: (k < 4 ? 0.18 : 0.3) + 0.3 * Math.random(), p1: TAU * Math.random(), p2: TAU * Math.random(), o1: TAU / (37 + 90 * Math.random()), o2: TAU / (41 + 100 * Math.random()), a: 0.6 + 0.4 * Math.random() });
+  for (let k = 0; k < 12; k++) st.nzp.push({ ax: (k < 3 ? 0.35 : 0.5) + 0.5 * Math.random(), ay: (k < 3 ? 0.18 : 0.26) + 0.3 * Math.random(), p1: TAU * Math.random(), p2: TAU * Math.random(), o1: TAU / (14 + 36 * Math.random()), o2: TAU / (16 + 40 * Math.random()), a: 0.6 + 0.4 * Math.random() });
   for (let k = 0; k < 3; k++) st.ifp.push({ ax: 0.2 + 0.7 * Math.random(), p: TAU * Math.random(), om: TAU / (79 + 140 * Math.random()), a: 0.9 + 0.8 * Math.random() });
   for (let k = 0; k < 2; k++) st.shp.push({ ky: 0.14 + 0.2 * Math.random(), p: TAU * Math.random(), om: TAU / (31 + 50 * Math.random()), a: 0.7 + 0.3 * Math.random() });
   // starting profiles, then the chemistry settles during the warm-up
@@ -146,8 +157,8 @@ function initState(kv) {
       B[3][i] = 0.38 * bump(34, 4) * nx + FLOOR;
       B[4][i] = 0.22 * bump(37, 4) * (1.2 - nx) + FLOOR;
       B[5][i] = 1.1 * sm(YI - 1, YI + 8, y) * nx + FLOOR;
-      st.O[i] = max(0, 1 - y / 26) * max(0, 1 - y / 26);
-      st.S[i] = 0.3 * sm(18, YI, y);
+      st.O[i] = max(0, 1 - y / 29) * max(0, 1 - y / 29);
+      st.S[i] = 0.16 * sm(24, YI + 4, y);
       st.C[i] = 0.06 + 0.3 * sm(YI - 6, GH - 1, y);
       st.F[i] = 0.76 * sm(YI - 2, YI + 5, y);
     }
@@ -166,7 +177,7 @@ function nicheY(st, g, x) {
   for (let k = 0; k < 7; k++) {
     const y = lo + floor(Math.random() * (hi - lo));
     const i = y * GW + x;
-    const v = growth(g, st.L[i], st.Li[i], st.O[i], st.S[i], st.C[i]) / MU[g] - 0.3 * MORT[g] / MU[g] + 0.02 * gauss();
+    const v = growth(g, st.L[i], st.Li[i], st.O[i], st.S[i], st.C[i]) * (g === 5 || g === 0 ? 1 : nicheWin(g, y - st.zc[x] - 10 * st.off[g][y * GW + x])) / MU[g] - 0.3 * MORT[g] / MU[g] + 0.02 * gauss();
     if (v > best) { best = v; by = y; }
   }
   return by;
@@ -178,7 +189,7 @@ function spawnBloom(st) {
   const x = floor(Math.random() * GW);
   let y = nicheY(st, g, x);
   if (Math.random() < 0.3) y = cl(y + floor((Math.random() - 0.5) * 18), 2, GH - 3);   // some are seeded off their niche
-  st.blooms.push({ g, x, y, r0: 2 + 2.5 * Math.random(), vr: 0.1 + 0.12 * Math.random(), t0: st.t, life: 40 + 60 * Math.random(), boost: 0.8 + 1.1 * Math.random() });
+  st.blooms.push({ g, x, y, r0: 2 + 2.5 * Math.random(), vr: 0.1 + 0.12 * Math.random(), t0: st.t, life: 26 + 44 * Math.random(), boost: 1 + 1.3 * Math.random() });
 }
 
 function spawnPlume(st) {
@@ -230,15 +241,20 @@ function frameFields(st, d) {
   // mud mask
   for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) st.mud[y * GW + x] = sm(st.yI[x] - 1.5, st.yI[x] + 1.5, y);
   // lateral noise in growth, four separable products with their own slow clocks
-  const nz = st.nz, nz2 = st.nz2;
-  nz.fill(0); nz2.fill(0);
-  for (let k = 0; k < 8; k++) {
+  const nf = st.nf;
+  for (let f = 0; f < 4; f++) nf[f].fill(0);
+  for (let k = 0; k < 12; k++) {
     const q = st.nzp[k];
-    const dst = k < 4 ? nz : nz2;
+    const dst = nf[k % 4];
     for (let y = 0; y < GH; y++) {
-      const sy = sin(q.ay * y + q.p2 + q.o2 * t) * q.a * 0.5;
+      const sy = sin(q.ay * y + q.p2 + q.o2 * t) * q.a * 0.55;
       for (let x = 0; x < GW; x++) dst[y * GW + x] += sy * sin(q.ax * x + q.p1 + q.o1 * t);
     }
+  }
+  // each guild reads its own mix of the four fields: its offset against the chemocline and its mottle
+  for (let g = 0; g < 5; g++) {
+    const m = MIXN[g], o = st.off[g];
+    for (let i = 0; i < GN; i++) o[i] = m[0] * nf[0][i] + m[1] * nf[1][i] + m[2] * nf[2][i] + m[3] * nf[3][i];
   }
   // plumes: upward speed per column
   st.up.fill(0);
@@ -279,7 +295,7 @@ function frameFields(st, d) {
 function step(st, h) {
   const kn = st.kn;
   const A = st.B[0], Hh = st.B[1], Np = st.B[2], Pp = st.B[3], Gg = st.B[4], Sr = st.B[5];
-  const O = st.O, S = st.S, C = st.C, F = st.F, Lt = st.L, mud = st.mud, nz = st.nz;
+  const O = st.O, S = st.S, C = st.C, F = st.F, Lt = st.L, mud = st.mud;
   const nO = st.nO, nS = st.nS, nC = st.nC, nB = st.nB, B = st.B;
   const lat = kn.lat;
   // light, top to bottom, shaded by the biomass above
@@ -294,6 +310,15 @@ function step(st, h) {
       J *= exp(-(0.02 + 0.05 * A[i] + 0.12 * (Np[i] + Pp[i]) + 0.1 * Gg[i] + 0.9 * mud[i]));
     }
   }
+  // the chemocline row of each column, from the oxygen, smoothed sideways
+  const zc = st.zc, zt = st.zt;
+  for (let x = 0; x < GW; x++) {
+    let y = 1;
+    while (y < GH - 1 && O[y * GW + x] > 0.12) y++;
+    const a = O[(y - 1) * GW + x], b = O[y * GW + x];
+    zt[x] = y - 1 + (a - 0.12) / max(1e-4, a - b);
+  }
+  for (let pass = 0; pass < 2; pass++) for (let x = 0; x < GW; x++) zc[x] = pass ? 0.5 * zc[x] + 0.25 * (zc[(x + GW - 1) % GW] + zc[(x + 1) % GW]) : 0.5 * zt[x] + 0.25 * (zt[(x + GW - 1) % GW] + zt[(x + 1) % GW]);
   const dsum = [0, 0, 0, 0, 0, 0];
   const gk = st.gk;
   for (let y = 0; y < GH; y++) {
@@ -312,11 +337,11 @@ function step(st, h) {
       // growth, with a ceiling of space and lateral noise
       const tot = A[i] + Hh[i] + Np[i] + Pp[i] + Gg[i] + Sr[i];
       const cap = max(0, 1 - tot / KCAP);
-      const nzv = exp(0.8 * nz[i]);
+      const nzv = exp(0.8 * st.nf[0][i]);
       let rA = 0, rC = 0, rS = 0, rO = 0;
       for (let g = 0; g < NG; g++) {
         const b = B[g][i];
-        const pot = growth(g, L, Lj, o, s, c) * (g === 5 ? 0.12 + 0.88 * mud[i] : g === 0 ? 0.12 + 0.88 * st.nut[y] : 1);
+        const pot = growth(g, L, Lj, o, s, c) * (g === 5 ? 0.12 + 0.88 * mud[i] : g === 0 ? 0.12 + 0.88 * st.nut[y] : nicheWin(g, y - st.zc[x] - 10 * st.off[g][i]));
         const gr = pot * cap * st.bst[g][i] * nzv * gk[g];
         const mort = MORT[g];
         const bl = B[g];
@@ -353,7 +378,7 @@ function step(st, h) {
     }
   }
   for (let g = 0; g < NG; g++) { const t = B[g]; st.B[g] = nB[g]; st.nB[g] = t; }
-  for (let g = 0; g < NG - 1; g++) gk[g] = cl(gk[g] + h * 0.006 * (SHARE[g] - dsum[g] / GN) / SHARE[g], 0.5, 3.2);
+  for (let g = 0; g < NG - 1; g++) gk[g] = cl(gk[g] + h * 0.02 * (SHARE[g] - dsum[g] / GN) / SHARE[g], 0.35, 4);
   // plumes lift sulfide and carbon, a shear tilts the water, bubbles pump
   const up = st.up;
   for (let x = 0; x < GW; x++) {
@@ -456,12 +481,23 @@ export function update(dt, input, params) {
     for (let i = 0; i < 450; i++) step(st, HSTEP);
   }
   st.t += d;
+  // every slow clock also wanders a little, so no wave comes round to the same phase twice
+  const rw = 0.06 * sqrt(d), rv = 0.27 * sqrt(d);
+  for (let k = 0; k < NDAY; k++) st.dph[k] += rw * gauss();
+  for (const q of st.hz) q.ph += rv * gauss();
+  for (const q of st.gp) q.ph += q.om * d + rv * gauss();
+  for (const q of st.cl) q.ph += rw * gauss();
+  for (const q of st.nzp) { q.p1 += rv * gauss(); q.p2 += rv * gauss(); }
+  for (const q of st.sw) q.ph += rv * gauss();
+  for (const q of st.ifp) q.p += rw * gauss();
+  for (const q of st.shp) q.p += rw * gauss();
+  for (let k = 0; k < 2; k++) st.wp[k] += rw * gauss();
   frameFields(st, d);
   st.acc += d * TS;
   let guard = 0;
   while (st.acc >= HSTEP && guard < 4) { step(st, HSTEP); st.acc -= HSTEP; guard++; }
   if (st.acc > 2 * HSTEP) st.acc = 0;
-  if (st.t >= st.nextBloom) { if (st.blooms.length < 11) spawnBloom(st); st.nextBloom = st.t + 3 + 7 * Math.random(); }
+  if (st.t >= st.nextBloom) { if (st.blooms.length < 11) spawnBloom(st); st.nextBloom = st.t + 2 + 5 * Math.random(); }
   if (st.t >= st.nextPlume) { if (st.plumes.length < 5) spawnPlume(st); st.nextPlume = st.t + 6 + 14 * Math.random(); }
   bubbleStep(st, d);
 }
@@ -482,11 +518,10 @@ function colours(hue) {
   return out;
 }
 
-const COSK = [1, 0.5, -0.3, -0.9, -0.5], SINK = [0.1, -0.85, 0.95, 0.4, -0.85];
-const WATER_TOP = [12, 100, 108];
-const WATER_DEEP = [8, 70, 88];
+const WATER_TOP = [7, 58, 66];
+const WATER_DEEP = [4, 32, 46];
 const UMBER = [86, 52, 28];
-const GRAPHITE = [24, 20, 34];
+const GRAPHITE = [26, 23, 33];
 
 function paintGrid(st) {
   const B = st.B, kn = st.kn;
@@ -500,22 +535,29 @@ function paintGrid(st) {
       // light that reaches this cell, as the model saw it
       const lf = cl(st.L[i] / (kn.i0 * 0.8), 0, 1);
       const shade = (0.5 + 0.5 * sqrt(lf)) * kn.shine;
-      let r = 0, g = 0, b = 0;
-      const n1 = st.nz[i], n2 = st.nz2[i];
+      let mr = 0, mg = 0, mb = 0, sw = 0, cov = 1;
+      const n1 = st.nf[0][i], n2 = st.nf[1][i];
       for (let k = 0; k < 5; k++) {
         // each guild is seen through its own lateral mottle, so a mat is a set of patches and tongues and not a ruled stripe
-        const be = B[k][i] * (1 + 0.55 * (n1 * COSK[k] + n2 * SINK[k]));
-        const w = sm(0.05, 0.5, be);
-        r += w * col[k][0]; g += w * col[k][1]; b += w * col[k][2];
+        const be = B[k][i] * (1 + 0.6 * st.off[k][i]) * (k === 0 ? 0.7 + 0.6 * kn.lk : 1);
+        const w = sm(0.03, 0.26, be) * (1 + st.gp[k].a * sin(st.gp[k].ph));
+        const om = w * sqrt(w);
+        mr += om * col[k][0]; mg += om * col[k][1]; mb += om * col[k][2]; sw += om;
+        cov *= 1 - 0.95 * cl(w, 0, 1);
       }
+      cov = 1 - cov;
+      if (sw > 1e-6) { mr /= sw; mg /= sw; mb /= sw; }
+      const ink = cov * (0.72 + 0.28 * shade / kn.shine) * kn.shine * (0.85 + 0.15 * day);
+      let r = mr * ink, g = mg * ink, b = mb * ink;
       // sulfide haze, pale and warm, makes the plumes visible
       const s = st.S[i];
       const sh2 = (1 - st.mud[i]) * (1 - exp(-1.3 * s)) * 0.5;
-      r += 44 * sh2; g += 40 * sh2; b += 18 * sh2;
+      r += 40 * sh2 * shade; g += 36 * sh2 * shade; b += 16 * sh2 * shade;
       // the organic carbon in the mud
-      const cc = st.mud[i] * min(1, st.C[i]) * 0.5;
-      r += 56 * cc; g += 30 * cc; b += 10 * cc;
-      gr[i] = r * shade * (0.85 + 0.15 * day); gg[i] = g * shade * (0.85 + 0.15 * day); gb[i] = b * shade * (0.85 + 0.15 * day);
+      const cc = st.mud[i] * min(1.2, 1.6 * st.C[i]) * 0.5;
+      r += 40 * cc; g += 22 * cc; b += 8 * cc;
+      gr[i] = r; gg[i] = g; gb[i] = b;
+      st.gCov[i] = cov;
       st.gF[i] = st.F[i];
       st.gN[i] = 0.6 * n1 + 0.4 * n2;
       st.gSh[i] = shade;
@@ -562,7 +604,7 @@ export function draw(display, params) {
   const st = params.st, kn = st.kn;
   paintGrid(st);
   const [gr, gg, gb] = st.gbuf;
-  const gF = st.gF, gD = st.gD, hzf = st.hzf, gSh = st.gSh, gN = st.gN;
+  const gF = st.gF, gD = st.gD, hzf = st.hzf, gSh = st.gSh, gN = st.gN, gCov = st.gCov;
   for (let x = 0; x < W; x++) {
     const gx = (x + 0.5) * 0.5 - 0.5;
     const x0 = floor(gx), fx = gx - x0;
@@ -591,6 +633,7 @@ export function draw(display, params) {
       let r = gr[i00] * w00 + gr[i10] * w10 + gr[i01] * w01 + gr[i11] * w11;
       let g = gg[i00] * w00 + gg[i10] * w10 + gg[i01] * w01 + gg[i11] * w11;
       let b = gb[i00] * w00 + gb[i10] * w10 + gb[i01] * w01 + gb[i11] * w11;
+      const cv = gCov[i00] * w00 + gCov[i10] * w10 + gCov[i01] * w01 + gCov[i11] * w11;
       const F = gF[i00] * w00 + gF[i10] * w10 + gF[i01] * w01 + gF[i11] * w11;
       const Dd = gD[i00] * w00 + gD[i10] * w10 + gD[i01] * w01 + gD[i11] * w11;
       const hz = hzf[i00] * w00 + hzf[i10] * w10 + hzf[i01] * w01 + hzf[i11] * w11;
@@ -598,18 +641,19 @@ export function draw(display, params) {
       const mn = gN[i00] * w00 + gN[i10] * w10 + gN[i01] * w01 + gN[i11] * w11;
       const m = sm(yiLed[x] - 2.4, yiLed[x] + 2.4, yw + 0.5);
       // water: dark teal, brighter near the light, lifted and tinted by the slow haze lobes
-      const lightW = 0.6 + 0.4 * sh;
+      const lightW = (0.6 + 0.4 * sh) * (0.65 + 0.7 * kn.lk);
       const wf = lightW * (1 + 0.9 * hz);
       let br = wr * wf, bg = wg * wf, bb = wb * wf;
       // mud: umber at the sediment line going to iron-sulfide black with depth and with the iron sulfide the model has made, mottled, lighter where bubbles stirred it
       const dep = cl((yw + 0.5 - yiLed[x]) / 60, 0, 1);
-      const blk = cl(1.5 * F - 0.2 + 0.45 * dep + 0.25 * mn, 0, 1);
+      const blk = cl(1.7 * F - 0.25 + 0.6 * dep + 0.45 * mn, 0, 1);
       const bk = blk * blk * (3 - 2 * blk);
-      const mf = (1 + 0.5 * Dd + 0.35 * hz) * (1 + 0.3 * mn) * kn.mshine;
+      const mf = (1 + 0.6 * Dd + 0.5 * hz) * (1 + 0.35 * mn) * kn.mshine;
       const mr = (UMBER[0] + (GRAPHITE[0] - UMBER[0]) * bk) * mf, mg = (UMBER[1] + (GRAPHITE[1] - UMBER[1]) * bk) * mf, mb = (UMBER[2] + (GRAPHITE[2] - UMBER[2]) * bk) * mf;
       br += (mr - br) * m; bg += (mg - bg) * m; bb += (mb - bb) * m;
       const o = (y * W + x) * 3;
-      out[o] = br + r * (1 + 0.6 * hz); out[o + 1] = bg + g * (1 + 0.6 * hz); out[o + 2] = bb + b * (1 + 0.6 * hz);
+      const k0 = 1 - cv, k1 = 1 + 0.5 * hz;
+      out[o] = br * k0 + r * k1; out[o + 1] = bg * k0 + g * k1; out[o + 2] = bb * k0 + b * k1;
     }
   }
   drawBubbles(st, out);
