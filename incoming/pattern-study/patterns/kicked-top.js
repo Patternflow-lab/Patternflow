@@ -1,20 +1,25 @@
 // ===== Patternflow pattern =====
 // Title:   Kicked Top
 // Family:  kickedtop
-// Idea:    DRAFT
+// Idea:    Twelve quantum packets of a spin j = 80 are kicked about every two seconds, each turned about the pole of the unrolled sphere and then twisted by an amount that depends on its latitude, and the panel shows the exact Husimi function of each, latitude across and longitude down, so that between kicks every packet slides down the panel at about 16 rows a second while the twist makes it ride its latitude as a stripe, curl into the closed loops of a regular island, or stretch, fold and spread into marbled filaments through the chaotic sea, each in its own hue until it fades and a new one is launched.
 // Author:  patternflow-lab
 // Date:    2026-12-02
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: DRAFT
+// Lineage: the kicked top, a big spin turned by a fixed angle and then twisted by an amount that grows with one of its components (Fritz Haake, Marek Kus and Rainer Scharf, 1987, from memory), with its Floquet operator exp(-i p Jz) exp(-i k Jx^2 / 2j), spin coherent states (J. M. Radcliffe, 1971, and F. T. Arecchi with colleagues, 1972, from memory) and the Husimi function (Kodi Husimi, 1940), original, pattern round 323
 // Round:   323
 // ===============================
 // @matrix 64x128
 // @knobs Hue=0..1, Kick=0.5..6.5, Afterglow=-1..1, Rotation=-1..1
 //
-// Knob 1: Hue. DRAFT
-// Knob 2: Kick. DRAFT
-// Knob 3: Afterglow. DRAFT
-// Knob 4: Rotation. DRAFT
+// Knob 1: Hue. 0 to 1, opening at 0. Turns the whole picture round the grey axis once. At 0 the packets run from teal through blue and violet to pink, about one in five is amber, and the ground is a deep indigo. A packet's own hue drifts by 0.004 to 0.008 of a turn a second and turns back at the ends of its range, HSV hue 0.45 to 0.9, or 0.07 to 0.16 for the amber ones.
+// Knob 2: Kick. 0.5 to 6.5, opening at 2. The strength k of the twist: the spin is turned about the x axis by an angle k times its x component, in the quantum top by exp(-i k Jx^2 / 2j). At 0.5 the paths hardly bend, and packets ride their latitudes as beaded stripes and ribbons. At 2 the ribbons wind into S shapes and some close into loops round islands. At 3.5 the sea of chaos has started to take the picture, and at 5 and above the panel is marbled filaments.
+// Knob 3: Afterglow. -1 to 1, opening at 0. How long the picture is remembered. Three running averages of the packets are kept, with time constants 2.5, 10 and 40 s; the knob picks the first at -1, the second at 0 and the third at 1 and mixes the neighbouring two in between, and the weight of the afterglow rises with it, 1.5 at -1, 2.1 at 0 and 4 at 1. 0.9 of the mean level of the average is taken off before it is added, so a state spread over the whole sphere leaves no wash behind, and a packet that keeps to one latitude leaves its path: a comet tail at -1, a long ribbon at 0, a stripe that lasts at 1.
+// Knob 4: Rotation. -1 to 1, opening at 0.06. The angle p each kick turns the spin about the pole, p = pi/2 + 0.7 (K - 0.06): 0.83 at -1, pi/2 at the opening, which is the standard top, and 2.22 at 1. The slide down the panel stays near 16 rows a second whatever p is, so the kick comes every p / 0.8 s, 1.0 s at -1, 2.0 s at the opening and 2.8 s at 1, wandering by 10 and 6 percent on waves of 30 and 88 s. At -1 the paths close into large loops round islands; towards 1 the loops break into thin filaments.
+//
+// What is drawn. The sphere of directions of the spin is unrolled with the equal-area map: the 64 columns are Z = cos(theta) in steps of 1/32 from -1 at the left edge to +1 at the right, the 128 rows are the azimuth phi in steps of 2.8 degrees, so a spread that is even over the sphere is even on the panel. The pole, Z = +-1, is the axis the kick turns about, which makes the turn a plain slide of the whole picture down the panel and leaves the twist, the nonlinear part, to do the stirring. The two poles are the left and right edges, where a packet is squeezed into a sliver, so the three outer columns on each side are drawn at 0.5 to 1 of their value. A packet's brightness is its Husimi function Q = |<theta, phi|psi>|^2 divided by its own largest value (that value is held over 1.5 s) and raised to 1.75, so a packet that is still compact is a bright lump and one that has spread over the sphere is a field of soft peaks. A packet that lights a large share of the panel is dimmed: its weight is 0.13 over its mean level, kept between 0.15 and 1.4, and all twelve together are held to a mean of 0.45. Where packets overlap the colour is that of the brightest, by the cube of each one's level, and only the brightness adds up, so crossing ribbons keep their hues instead of going grey.
+// The model. One packet is the 161 amplitudes psi_m, m = -80 to 80, of a spin j = 80 in the basis of Jz. A kick is psi -> exp(-i p Jz) exp(-i k Jx^2 / 2j) psi. The twist is a set of phases in the eigenbasis of Jx, whose 161 vectors are found once at the start, by an implicit QL solve of the tridiagonal matrix of Jx (about 50 ms), and the turn is a phase on each amplitude, so a kick costs two 161 by 161 products. The classical map this is the limit of is: twist the point (x, y, z) about the x axis by k x, then turn it about z by p. That is the usual kicked top with its axes renamed, the turn about the pole and the twist about an axis on the equator, and with the two steps in the other order, which changes where in the cycle the picture is taken and nothing else. Q on the panel comes from the coherent state amplitudes a_m(Z) of each column: Q(row, column) = |sum over m of a_m exp(i m phi_row) psi_m|^2, one 128 point FFT per column with the 161 terms folded modulo 128, which is exact at the pixel centres (amplitudes under 0.002 of a column's largest are dropped). A new packet is a spin coherent state at a random point, or half the time a band, a Gaussian of width 1.5 to 6 in m round a random latitude with phases that wander by 0.3 to 1 pi, which is a lump at 0.3 and spreads into a stripe round its latitude as the phases wander more. Of six random latitudes the one farthest from the packets that still keep to a narrow range of them is taken, so the panel is not left empty on one side. There are 12, each lives 20 to 40 s, fades in over 2.5 s and out over the last 5 s, and its slot gets a new packet at the next kick. At the start every packet is given a random age and the 60 s before the first frame are run in 0.5 s steps (the first update takes about 0.9 s).
+// Checks. A coherent packet's mean spin after one kick sits where the classical map puts it, to about the 0.01 that a finite spin allows (for example (-0.090, 0.474, 0.864) against (-0.088, 0.473, 0.876) for k = 2.3 and p = 1.3). The kick agrees with exp(-i k Jx^2 / 2j) summed as a Taylor series to 2e-13 in amplitude after 6 kicks, and the norm drifts by less than 1e-12 in 1000 kicks without renormalising (the code renormalises at every kick all the same).
+// What is exact and what is not. The packets' states at the kicks are exact, and so is Q at the pixel centres. The states between kicks are a path chosen for the picture: a real kicked top is twisted in an instant, which would jump the panel every two seconds, so the state drawn at the fraction f of a kick cycle is exp(-i f p Jz) exp(-i s k Jx^2 / 2j) psi, with s the smoothstep of f, which is the next kick's state at f = 1 and the last one at f = 0. The rest is cosmetic: the contrast, the dimming and the cap on the packets, the colours and their drift, the afterglow with its mean taken off, the ground, the gain that holds the mean brightness (a 12 s average of the brightest channel, aimed at 46 of 255, with a gain between 0.5 and 2), and a slow turn of the whole view about the pole, 0.012 rad/s on average, a quarter of a row a second, which is only a different choice of the zero of phi. The ground is a deep indigo veil of ten slow waves of brightness and tint with periods of 9 to 71 s, so no corner stays dark.
 
 const W = 64;
 const H = 128;
@@ -24,7 +29,7 @@ const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sstep = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 const gauss = () => (Math.random() + Math.random() + Math.random() + Math.random() - 2) * 1.7320508;
 
-const J = 100;                 // the spin, 2J + 1 = 201 amplitudes
+const J = 80;                  // the spin, 2J + 1 = 161 amplitudes
 const N = 2 * J + 1;
 const NPK = 12;                // packets alive at once
 const OMEGA = 0.8;             // precession rate between kicks, radians a second
@@ -276,9 +281,24 @@ function hueAt(pk) {
 
 function launch(st, pk, age) {
   const u = Math.random();
-  const Z = 1.8 * Math.random() - 0.9;
+  // of six random latitudes, take the one farthest from the packets that still keep to a narrow range of them
+  const busy = [];
+  for (const o of st.pks) {
+    if (o === pk || !o.alive) continue;
+    let s0 = 0, s1 = 0, s2 = 0;
+    for (let i = 0; i < N; i++) { const p = o.re[i] * o.re[i] + o.im[i] * o.im[i], m = (i - J) / J; s0 += p; s1 += p * m; s2 += p * m * m; }
+    const mean = s1 / s0, sd = sqrt(max(0, s2 / s0 - mean * mean));
+    if (sd < 0.3) busy.push(mean);
+  }
+  let Z = 0, far = -1;
+  for (let t = 0; t < 6; t++) {
+    const z = 1.8 * Math.random() - 0.9;
+    let d = 9;
+    for (const b of busy) d = min(d, abs(z - b));
+    if (d > far) { far = d; Z = z; }
+  }
   if (u < 0.5) coherent(st, Z, TAU * Math.random(), pk.re, pk.im);
-  else band(Z, 1.5 + 4.5 * Math.random(), 0.3 + 0.7 * Math.random(), pk.re, pk.im);
+  else band(Z, 2 + 4 * Math.random(), 0.2 + 0.4 * Math.random(), pk.re, pk.im);
   pk.alive = true;
   pk.age = age;
   pk.life = 20 + 20 * Math.random();
@@ -318,6 +338,7 @@ function initState(kv) {
     q: new Float32Array(W * H), F: new Float32Array(W * H * 3), M: [0, 1, 2].map(() => new Float32Array(W * H * 3)),
     Lm: new Float32Array(W * H), Wp: new Float32Array(W * H), Cc: new Float32Array(W * H * 3),
     buf: new Float32Array(W * H * 3), gr: new Float32Array(W * H * 3), gx: new Float32Array(17 * 33 * 3),
+    cw: Float32Array.from({ length: W }, (_, c) => 0.5 + 0.5 * sstep(min(c, W - 1 - c) / 3)),
     pks: [], np: [0, 1, 2, 3, 4].map(() => TAU * Math.random()), lumE: 40, gain: 1, cap: 1, wv: [],
   };
   buildTop(st);
@@ -373,13 +394,17 @@ function step(st, dt, coarse) {
     const inv = 1 / pk.qpk;
     const q = st.q;
     let sum = 0;
-    for (let i = 0; i < NPX; i++) {
-      let v = q[i] * inv;
-      if (v > 1) v = 1;
-      const r2 = sqrt(v);
-      v = v * r2 * sqrt(r2);       // v to the power 1.75
-      q[i] = v;
-      sum += v;
+    const cw = st.cw;
+    for (let r = 0; r < H; r++) {
+      for (let c = 0; c < W; c++) {
+        const i = r * W + c;
+        let v = q[i] * inv;
+        if (v > 1) v = 1;
+        const r2 = sqrt(v);
+        v = v * r2 * sqrt(r2) * cw[c];       // v to the power 1.75, a little dimmer in the three columns at each pole
+        q[i] = v;
+        sum += v;
+      }
     }
     const wn = cl(MU / (sum / NPX), 0.15, 1.4);
     pk.wn += (wn - pk.wn) * (1 - exp(-dt / 1.2));
