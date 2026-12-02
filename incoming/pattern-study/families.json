@@ -649,5 +649,10 @@
   "scintillationarcs": { "label": "성간 신틸레이션", "color": "#17c3b2" },
   "cordic": { "label": "코딕 회전", "color": "#a78bfa" },
   "drumlin": { "label": "드럼린", "color": "#b8a24a" },
-  "spreadingdepolarization": { "label": "확산 탈분극", "color": "#ff4f9a" }
+  "spreadingdepolarization": { "label": "확산 탈분극", "color": "#ff4f9a" },
+  "weaklensing": { "label": "약한 중력렌즈", "color": "#7b6dff" },
+  "noiseshaping": { "label": "잡음 정형", "color": "#e8508a" },
+  "bryaneffect": { "label": "브라이언 효과", "color": "#c8a24a" },
+  "munchflow": { "label": "체관 압력 흐름", "color": "#4fd18a" },
+  "dihedralmap": { "label": "이면각 지도", "color": "#38b6d8" }
 }
