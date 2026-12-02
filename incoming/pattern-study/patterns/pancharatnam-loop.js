@@ -145,7 +145,7 @@ function loopStep(lp, st, d, kn) {
     const dc = dot3(c, oc);
     const rep = 0.5 * sm(0.55, 0.9, dc) * d;
     cv[0] += (c[0] - oc[0] * dc) * rep * 3; cv[1] += (c[1] - oc[1] * dc) * rep * 3; cv[2] += (c[2] - oc[2] * dc) * rep * 3;
-    const g = 0.42 * sm(0.45, -0.05, c[2]) * d;
+    const g = 0.5 * sm(0.62, 0.25, c[2]) * d;
     const zt = [-c[2] * c[0], -c[2] * c[1], 1 - c[2] * c[2]];
     const zl = sqrt(dot3(zt, zt)) || 1;
     cv[0] += (zt[0] / zl) * g; cv[1] += (zt[1] / zl) * g; cv[2] += (zt[2] / zl) * g;
@@ -202,9 +202,12 @@ function loopStep(lp, st, d, kn) {
     }
   }
   // geometry
-  const u = lp.u;
+  // two big loops on one sphere would cut it into cells, so the bigger one holds the other back
+  const uo = st.loops[lp === st.loops[0] ? 1 : 0].u;
+  const ucap = 0.3 + 0.7 * (1 - uo);
+  const u = lp.u > 0.001 ? 1 / pow(pow(lp.u, -6) + pow(ucap, -6), 1 / 6) : lp.u;
   const rhoC = 0.07 + (kn.rhoHi - 0.07) * pow(u, 1.05);
-  lp.alpha = sm(0.012, 0.08, u);
+  lp.alpha = sm(0.012, 0.08, lp.u);
   const wgt = [exp(0.9 * tanh(lp.xw[0])), exp(0.9 * tanh(lp.xw[1])), exp(0.9 * tanh(lp.xw[2]))];
   let sw = wgt[0] + wgt[1] + wgt[2];
   const G = [TAU * wgt[0] / sw, TAU * wgt[1] / sw, TAU * wgt[2] / sw];
@@ -236,12 +239,12 @@ function loopStep(lp, st, d, kn) {
     rmax = max(rmax, rho(j));
     const p = lp.p[j];
     if (p > 0.01) {
-      const F = posOf(alB[j] + lp.ef[j] * G[j], min(1.5, rhoC * (0.9 + 0.45 * lp.fr[3 + j])));
+      const F = posOf(alB[j] + lp.ef[j] * G[j], min(1.5, rhoC * (1.0 + 0.6 * lp.fr[3 + j])));
       const nx = base[(j + 1) % 3];
       const m = norm3([base[j][0] + nx[0], base[j][1] + nx[1], base[j][2] + nx[2]]);
       const q = norm3([m[0] * (1 - p) + F[0] * p, m[1] * (1 - p) + F[1] * p, m[2] * (1 - p) + F[2] * p]);
       V[nv * 3] = q[0]; V[nv * 3 + 1] = q[1]; V[nv * 3 + 2] = q[2]; PR[nv] = p; nv++;
-      rmax = max(rmax, min(1.5, rhoC * (0.9 + 0.45 * lp.fr[3 + j])) * p);
+      rmax = max(rmax, min(1.5, rhoC * (1.0 + 0.6 * lp.fr[3 + j])) * p);
     }
   }
   lp.nv = nv; lp.rhoMax = rmax;
@@ -319,7 +322,7 @@ function initState() {
     spinRaw: 0,
   };
   for (let i = 0; i < NW; i++) {
-    const per = 22 * pow(150 / 22, Math.random());
+    const per = 16 * pow(120 / 16, Math.random());
     st.om[i] = TAU / per;
     st.ph[i] = rnd(0, TAU);
   }
@@ -393,15 +396,16 @@ export function update(dt, input, params) {
     const rate = 0.06 + 0.17 * (1 + sn(w0 + 7)) * 1.0 + 0.04 * sn(w0 + 5);
     st.dyn[b] += st.dsg[b] * rate * d;
     f.phase = -lp.orient * lp.omega * 0.5 + st.dyn[b];
-    const P = 13 + 3 * sn(w0), th = 0.8 * sn(w0 + 1) + (b ? 0.3 : -0.3);
+    const P = 13 + 2.5 * sn(w0), th = 0.8 * sn(w0 + 1) + (b ? 0.3 : -0.3);
     const kk = TAU / P;
     f.kx = kk * cos(th); f.ky = kk * sin(th);
-    f.q = 3.0 * sn(w0 + 2);
+    f.q = 1.0 * sn(w0 + 2);
     f.qx = CX + 14 * sn(w0 + 3); f.qy = (b ? 100 : 28) + 8 * sn(w0 + 4);
     f.xr = CX + 20 * sn(w0 + 8); f.yr = (b ? 104 : 24) + 10 * sn(w0 + 9);
-    f.sxr = 26 + 8 * sn(w0 + 10); f.syr = 20 + 6 * sn(w0 + 11);
+    f.sxr = 23 + 8 * sn(w0 + 10); f.syr = 18 + 6 * sn(w0 + 11);
     f.xt = CX + 20 * sn(w0 + 12); f.yt = (b ? 108 : 20) + 10 * sn(w0 + 13);
     f.sxt = 20 + 7 * sn(w0 + 14); f.syt = 16 + 5 * sn(w0 + 15);
+    f.gain = 0.82 + 0.28 * sn(WT + 4 + b);
     f.w1 = st.ph[w0 + 6]; f.w2 = st.ph[w0 + 4] * 0.5 + st.ph[w0 + 2];
   }
   // haze lobes on a coarse grid, rebuilt every frame
@@ -430,7 +434,7 @@ function buildHaze(st) {
         const L = lob[k];
         const dx = x - L[0], dy = y - L[1];
         const e = exp(-(dx * dx * L[2] + dy * dy * L[3])) * L[4];
-        if (e > 0.003) { const c = LOBE_COL[k]; r += c[0] * e * 0.36; g += c[1] * e * 0.36; b += c[2] * e * 0.36; }
+        if (e > 0.003) { const c = LOBE_COL[k]; r += c[0] * e * 0.5; g += c[1] * e * 0.5; b += c[2] * e * 0.5; }
       }
       const o = (j * 33 + i) * 3;
       hz[o] = r; hz[o + 1] = g; hz[o + 2] = b;
@@ -443,7 +447,7 @@ const lres = [0, 0, 0, 0];
 
 // one loop at one point of the sphere: inside weight, line strength, glow, comet
 function loopAt(lp, X, Y, Z, x, y, out) {
-  out[0] = 0; out[1] = 0; out[2] = 0; out[3] = 0; out[4] = 0;
+  out[0] = 0; out[1] = 0; out[2] = 0; out[3] = 0; out[4] = 0; out[5] = 0;
   if (lp.alpha <= 0) return;
   const c = lp.c;
   const pc = X * c[0] + Y * c[1] + Z * c[2];
@@ -465,7 +469,7 @@ function loopAt(lp, X, Y, Z, x, y, out) {
     if (inside > 0.01) out[3] = exp(-max(0, ds) / 5.5);
   }
   // lines: every edge close enough
-  let best = 0, glow = 0, tail = 0;
+  let best = 0, glow = 0, tail = 0, dmin = 99;
   const L = lp.L, bead = lp.bead;
   for (let i = 0; i < nv; i++) {
     const nx = NRM[i * 3], ny = NRM[i * 3 + 1], nz = NRM[i * 3 + 2];
@@ -486,6 +490,7 @@ function loopAt(lp, X, Y, Z, x, y, out) {
     // how far behind the bead this point is along the loop
     let behind = bead - (lp.CUM[i] + tt);
     behind -= L * floor(behind / L);
+    if (dd < dmin) dmin = dd;
     const cm = exp(-behind / 0.62);
     const core = 1 - sm(0.8, 1.6, dd);
     const v = core * (0.48 + 0.52 * cm);
@@ -493,13 +498,13 @@ function loopAt(lp, X, Y, Z, x, y, out) {
     const gl = exp(-dd * dd / 7) * (0.5 + 0.5 * cm);
     if (gl > glow) glow = gl;
   }
-  out[1] = best; out[2] = glow; out[4] = tail;
+  out[1] = best; out[2] = glow; out[4] = tail; out[5] = sm(4.2, 1.3, dmin);
 }
 
-const GOLD = [1.0, 0.82, 0.42], GOLD_L = [1.0, 0.93, 0.7];
-const CORAL = [1.0, 0.44, 0.38], CORAL_L = [1.0, 0.64, 0.52];
-const lres2 = [0, 0, 0, 0, 0];
-const lres1 = [0, 0, 0, 0, 0];
+const GOLD = [1.0, 0.82, 0.42], GOLD_L = [1.0, 0.95, 0.78];
+const CORAL = [1.0, 0.44, 0.38], CORAL_L = [1.0, 0.6, 0.5];
+const lres2 = [0, 0, 0, 0, 0, 0];
+const lres1 = [0, 0, 0, 0, 0, 0];
 
 function polarCol(m1, m2, m3, hb, o) {
   palAt(atan2(m2, m1) / TAU + hb, o);
@@ -521,7 +526,7 @@ function fringeCol(bs, hb, o) {
   const l = sqrt(bs[0] * bs[0] + bs[1] * bs[1] + bs[2] * bs[2]) || 1;
   const m1 = bs[0] / l, m2 = bs[1] / l, m3 = bs[2] / l;
   palAt(atan2(m2, m1) / TAU + hb, o);
-  const w = m3 > 0 ? pow(m3, 2.2) * 0.7 : 0;
+  const w = (m3 > 0 ? pow(m3, 2.2) * 0.7 : 0) * 0.75 + 0.1;
   const v = 0.74 + 0.26 * (0.5 + 0.5 * m3);
   o[0] = (o[0] + (1 - o[0]) * w) * v; o[1] = (o[1] + (0.96 - o[1]) * w) * v; o[2] = (o[2] + (0.9 - o[2]) * w) * v;
 }
@@ -537,6 +542,7 @@ function paint(st) {
   palAt(0.3 * sin(st.ph[WT + 3]) + hb + 0.2, hc);
   const halo = [0.62 * 0.8 + 0.38 * hc[0] * 0.9, 0.55 * 0.8 + 0.38 * hc[1] * 0.9, 0.46 * 0.8 + 0.38 * hc[2] * 0.9];
   const A = st.loops[0], B = st.loops[1];
+  const haloAmp = 0.8 + 0.35 * sin(st.ph[WT + 6]), amb = 0.5 + 0.06 * sin(st.ph[WT + 7]);
   const hx = (lamp[0] + 0) , hy = lamp[1], hzv = lamp[2] + 1;
   const hl = sqrt(hx * hx + hy * hy + hzv * hzv);
   const Hx = hx / hl, Hy = hy / hl, Hz = hzv / hl;
@@ -561,25 +567,27 @@ function paint(st) {
       r *= 255; g *= 255; bl *= 255;
       if (rr > R - 2) {
         // halo of the sphere on the ground
-        const hh = exp(-max(0, rr - R) / 9) * 0.2 + exp(-max(0, rr - R) / 26) * 0.07;
+        const hh = (exp(-max(0, rr - R) / 9) * 0.2 + exp(-max(0, rr - R) / 26) * 0.07) * haloAmp;
         r += halo[0] * hh * 255; g += halo[1] * hh * 255; bl += halo[2] * hh * 255;
         // fringes
-        const moat = 1 - 0.5 * exp(-max(0, rr - R) / 3.2);
+        const moat = 1 - 0.68 * exp(-max(0, rr - R) / 3.4);
         for (let bi = 0; bi < 2; bi++) {
           const wb = bi === 0 ? wA : wB;
           if (wb <= 0.002) continue;
           const f = fb[bi];
           const dxr = (xc - f.xr) / f.sxr, dyr = (yc - f.yr) / f.syr;
-          const ar = 0.5 + 0.5 * exp(-0.5 * (dxr * dxr + dyr * dyr));
+          const ar = 0.55 + 0.45 * exp(-0.5 * (dxr * dxr + dyr * dyr));
           const dxt = (xc - f.xt) / f.sxt, dyt = (yc - f.yt) / f.syt;
-          const at = 0.45 + 0.55 * exp(-0.5 * (dxt * dxt + dyt * dyt));
+          const at = ar * (0.5 + 0.5 * exp(-0.5 * (dxt * dxt + dyt * dyt)));
           const qx = (xc - f.qx) / 24, qy = (yc - f.qy) / 18;
-          const arg = f.kx * xc + f.ky * yc + f.q * (qx * qx + qy * qy) + 0.9 * sin(0.16 * xc + 0.05 * yc + f.w1) + 0.7 * sin(0.05 * xc - 0.12 * yc + f.w2) + f.phase;
-          const raw = (ar * ar + at * at + 2 * ar * at * cos(arg)) * 0.25;
-          const lv = (0.30 + 0.70 * cl(raw * 1.3, 0, 1.2)) * wb * moat;
+          const arg = f.kx * xc + f.ky * yc + f.q * (qx * qx + qy * qy) + 0.6 * sin(0.16 * xc + 0.05 * yc + f.w1) + 0.45 * sin(0.05 * xc - 0.12 * yc + f.w2) + f.phase;
+          // two beams of amplitudes ar and at: intensity (ar^2 + at^2 + 2 ar at cos) with its mean taken out
+          const vis = 2 * ar * at / (ar * ar + at * at);
+          const lv = ar * (0.2 + 0.8 * (0.5 + 0.5 * vis * cos(arg))) * wb * moat * f.gain;
           const fc = bi === 0 ? fcA : fcB;
           const pk = lv * lv * lv * 0.1;
-          r += (fc[0] * lv * 0.86 + pk) * 255; g += (fc[1] * lv * 0.86 + pk * 0.96) * 255; bl += (fc[2] * lv * 0.86 + pk * 0.9) * 255;
+          const lc = bi === 0 ? GOLD_L : CORAL_L;
+          r += (fc[0] * lv * 0.6 + pk * lc[0]) * 255; g += (fc[1] * lv * 0.6 + pk * lc[1]) * 255; bl += (fc[2] * lv * 0.6 + pk * lc[2]) * 255;
         }
       }
       if (rr < R + 0.5) {
@@ -590,7 +598,7 @@ function paint(st) {
         const m1 = M[0] * X + M[3] * Y + M[6] * Z, m2 = M[1] * X + M[4] * Y + M[7] * Z, m3 = M[2] * X + M[5] * Y + M[8] * Z;
         polarCol(m1, m2, m3, hb, tmpc);
         const dif = max(0, X * lamp[0] + Y * lamp[1] + Z * lamp[2]);
-        const lit = 0.62 + 0.46 * dif;
+        const lit = amb + 0.62 * pow(dif, 0.9);
         const nh = max(0, X * Hx + Y * Hy + Z * Hz);
         const spec = pow(nh, 42) * 0.5;
         const fres = pow(1 - Z, 2.6) * 0.34;
@@ -605,12 +613,14 @@ function paint(st) {
           const al = lp.alpha;
           if (al <= 0) continue;
           const tint = k === 0 ? GOLD : CORAL, line = k === 0 ? GOLD_L : CORAL_L;
+          const cs = 1 - 0.42 * res[5] * al;
+          sr *= cs; sg *= cs; sb *= cs;
           const inn = res[0] * al;
           if (inn > 0.003) {
             const tw = inn * (0.1 + 0.16 * res[3]);
             sr += (tint[0] * 0.9 - sr * 0.4) * tw; sg += (tint[1] * 0.9 - sg * 0.4) * tw; sb += (tint[2] * 0.9 - sb * 0.4) * tw;
           }
-          const gl = res[2] * al * 0.2;
+          const gl = res[2] * al * 0.12;
           sr += tint[0] * gl; sg += tint[1] * gl; sb += tint[2] * gl;
           const ln = res[1] * al;
           if (ln > 0.003) {
@@ -633,7 +643,7 @@ function paint(st) {
     for (let i = 0; i < lp.nv; i++) {
       const vz = lp.VZ[i];
       if (vz < -0.05) continue;
-      splat(b, lp.SX[i], lp.SY[i], 2.7, lp.alpha * lp.PR[i] * sm(-0.05, 0.3, vz) * 0.85, line);
+      splat(b, lp.SX[i], lp.SY[i], 3.1, lp.alpha * lp.PR[i] * sm(-0.05, 0.3, vz) * 0.9, line);
     }
     const q = lp.bpos;
     const bz = q[2];
