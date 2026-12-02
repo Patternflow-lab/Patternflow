@@ -41,8 +41,9 @@ const RAMP = [
   [0.16, [72, 56, 158]],
   [0.34, [44, 104, 186]],
   [0.52, [34, 160, 184]],
-  [0.74, [132, 214, 222]],
-  [1.0, [236, 228, 168]],
+  [0.74, [102, 186, 210]],
+  [0.87, [178, 226, 216]],
+  [1.0, [228, 220, 168]],
 ];
 const NL = 256;
 const LUT = new Float32Array(NL * 3);
@@ -337,17 +338,20 @@ export function draw(display, params) {
       const dist = min(f, 1 - f) / g;
       const kb = k < 0 ? 0 : k > NK ? NK : k;
       const xq = BT[kb] > 0 ? BT[kb] : 0;
-      const tone = 1 - exp(-xq / 4.6);
+      const tone = 1 - exp(-xq / 5.2);
       const li = (tone * (NL - 1)) | 0;
       const wide = sm(1.2, 3.6, 1 / g);
       const edge = (exp(-(dist * dist) / 1.6) + 0.35 * exp(-(dist * dist) / 9)) * wide;
       let bright = 1, tint = 0.5;
       for (let w = 0; w < NB; w++) bright += bAmp[w] * (wx[(w * W + x) * 2] * wy[(w * H + y) * 2] + wx[(w * W + x) * 2 + 1] * wy[(w * H + y) * 2 + 1]);
       for (let w = 0; w < NT; w++) { const q = NB + w; tint += 0.28 * (wx[(q * W + x) * 2] * wy[(q * H + y) * 2] + wx[(q * W + x) * 2 + 1] * wy[(q * H + y) * 2 + 1]); }
-      tint = cl(tint, 0, 1);
+      // the hot centres keep their light: the waves work mostly on the far field
+      const calm = 1 - 0.65 * tone;
+      bright = 1 + (bright - 1) * calm;
+      tint = 0.5 + (cl(tint, 0, 1) - 0.5) * calm;
       const par = (k & 1) ? -0.07 : 0.05;
       const shade = (0.84 + 0.28 * f * wide + par * wide + 0.18 * edge) * bright;
-      const ea = 58 * (1 - 0.6 * tone) * edge;
+      const ea = 54 * (1 - 0.7 * tone) * edge;
       const o = p * 3, q = li * 3;
       buf[o] = (LUT[q] + (LUT2[q] - LUT[q]) * tint) * shade + ea;
       buf[o + 1] = (LUT[q + 1] + (LUT2[q + 1] - LUT[q + 1]) * tint) * shade + ea;
