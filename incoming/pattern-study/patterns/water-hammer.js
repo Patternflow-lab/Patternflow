@@ -11,10 +11,15 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Wave speed=0..4, Closure=-1..1, Friction=0..1
 //
-// Knob 1: Hue.
-// Knob 2: Wave speed.
-// Knob 3: Closure.
-// Knob 4: Friction.
+// Knob 1: Hue. Turns the palette once round the wheel over the range. At 0 the water at rest is blue (hue 0.60) and the biggest surges run through white to orange (0.08). Each pipe sits up to 0.03 off that, and its water drifts on clocks of its own, 263 to 457 s, 71 to 107 s and a random wander with a memory of 70 s, up to 0.13 of a turn either way, so a lane goes from azure to violet over a minute or two and no two lanes keep step.
+// Knob 2: Wave speed. 0 to 4, opening at 2. The time scale of the whole row: 0.4 at 0, 1.0 at 2 and 2.5 at 4. A front crosses a pipe in 0.74 to 2.18 s at 1.0 (150 to 51 LED a second, the eight pipes all different), in 1.8 to 5.5 s at 0 and in 0.3 to 0.9 s at 4. Closure times and ring-down scale with it, so at 0 the pipes still move, slowly.
+// Knob 3: Closure. -1 to 1, opening at 0. How fast a valve closes, in wave transits of its pipe: 9 at -1, 0.04 at 0 (3 to 7 LED of ramp) and 0.002 at 1, each time times 0.6 to 1.6. A valve that shuts in under 2 transits throws the full Joukowsky jump, the speed of the water times the pipe's impedance, so at 0 a full closure lifts the head by up to 2.5 times the tank head and the fall after it hits the vapour head. At -1 the jumps are about 40 percent of that and nothing cavitates. Reopening takes 2.5 to 5.5 times as long as closing.
+// Knob 4: Friction. 0 to 1, opening at 0.06. The head lost along a pipe at full flow is 0.07 of the tank head at 0, 0.28 at the opening, 0.55 at 0.3 and 1.1 at 1, and the impedance grows by 60 percent over the range, so a rough pipe is a narrow one. The ringing of a shut pipe has lost a fifth of its height after 14 transits at 0, half after about 5 at the opening, after 3 at 0.3 and in under 2 at 1.
+//
+// The model. Each pipe is solved along its length by the method of characteristics: 49 nodes with a head H and a flow Q, the tank end holding H at 1 with a wobble of up to 7 percent, the valve end passing Q = 1.05 times its opening times the square root of H. Friction is R Q (1 + 0.4 Q) per reach. The pipes differ in wave transit time (0.74 to 2.18 s at speed 1) and in impedance (1.1 to 2.45, the head a full stop of the flow lifts it by). Where the head would fall under the vapour head (0) it is held there and a cavity grows at that node while the water coasts away, the discrete vapour cavity model. When the cavity closes the two columns meet and the spike is the second surge, often higher than the first.
+// Each valve has its own schedule: a closure, partial or full, then 1.0 to 6.5 s later a reopening or another opening, for ever, so friction damps the ringing only between restarts. A pipe still for 3.5 s gets its next event at once. At the opening a bubble 10 LED tall or more forms about every 5 s somewhere, one of 17 LED or more about every 12 s.
+// The picture. A pipe is 7 LED wide: wall, 5 LED of water, wall, and a gap that takes a fifth of its light. The tank is the top 7 rows, the body 111 rows, the valve the bottom 10, two jaws closing in from the walls with the flow showing in the opening. A row's colour is the head above rest: deep blue at 0, bright blue at 0.4, white at 1.4, orange from 3, violet to dark indigo at the vapour head. A front is a jump in the up-going or down-going wave: a rise lights it white and a drop violet, so a front that reaches the tank comes back the other colour. A cavity is a black band with a pale rim; when it closes a white band runs both ways from it at the wave speed. The tank flares when a front reaches it, the valve flashes when it slams.
+// The water at rest is the largest share of the light, so it has clocks of its own: prime periods (37 to 113 s and 263 to 457 s, none shared inside a pipe), another for the steel (53 to 83 s) and a random wander.
 
 const W = 64, H = 128;
 const { floor, ceil, min, max, abs, exp, log, sqrt, sin, cos, tanh, pow, PI } = Math;
@@ -30,10 +35,10 @@ const NS = 5;                // places along a pipe where its water body wanders
 const N = 48;                 // reaches in a pipe, so N + 1 nodes
 const Y0 = 7, NR = 111;       // the pipe body's first row and row count
 const YV = 118;               // the valve's first row
-const KQ = 0.4;                // friction is R q (1 + KQ |q|): the linear part damps small ringing too
+const KQ = 0.4;               // friction is R q (1 + KQ |q|); the linear part damps small ringing
 const OUV = 0.18, OUH = 0.05;   // how far the water body wanders in brightness and in hue
-const TE = 0.03;               // the tank's surface is never still: its head wobbles a little, and the pipes ring quietly with it
-const KD = 0.45;               // how far friction rounds off a front
+const TE = 0.03;              // the tank's head wobbles a little and the pipes ring quietly with it
+const KD = 0.45;              // how far friction rounds off a front
 const HV = 0;                 // vapour head; the tank holds 1
 const PREWARM = 70;           // s run before the first frame
 
@@ -49,7 +54,7 @@ function gauss(st) {
   return cl(sqrt(-2 * log(u)) * cos(TAU * v), -2.5, 2.5);
 }
 const F64 = (n) => new Float64Array(n);
-// each pipe's wave transit time at wave speed 1 sits at this fraction of 0.7 s to 2.2 s, and its surge
+// transit time (as a fraction of 0.7 to 2.2 s) and impedance of each pipe
 const TU = [0.55, 0.12, 0.85, 0.33, 0.99, 0.04, 0.7, 0.42];
 const SU = [1.95, 1.2, 2.45, 1.65, 2.25, 1.1, 1.85, 2.35];
 const HUEOFF = [0.0, 0.02, -0.015, 0.03, -0.025, 0.012, -0.008, 0.022];
@@ -139,7 +144,6 @@ function collapse(p, i, vv) {
 function stepPipe(st, p, R) {
   const B = p.B * (1 + 0.6 * st.ks[3]), dt = p.dt, Rr = R / N;    // a rougher pipe is a narrower one, and rings harder per unit of flow
   const { H, Qu, Qd, V, Hn, Qun, Qdn, Vn } = p;
-  // the valve opening follows its ramp
   const rt = (p.t - p.rT0) / p.rDur;
   const tau0 = p.tau;
   p.tau = rt >= 1 ? p.tauTo : p.tauFrom + (p.tauTo - p.tauFrom) * (rt < 0 ? 0 : rt);
@@ -230,7 +234,7 @@ function advance(st, p, dtf, R, scale) {
     if (p.t >= p.nextEv) nextEvent(st, p, Te);
   }
   if (n >= lim) p.acc = 0;
-  // how much is moving, and an idle pipe gets its next event sooner
+  // an idle pipe gets its next event sooner
   let tv = 0;
   for (let i = 1; i <= N; i++) tv += abs(p.Qd[i] - p.Qd[i - 1]);
   if (tv < 0.03) p.quiet += dtf; else p.quiet = 0;
@@ -311,12 +315,12 @@ function ramp(d, hue, drift, rv) {
   kr = r0 + (cr - r0) * t; kg = g0 + (cg - g0) * t; kb = b0 + (cb - b0) * t;
 }
 
-// pipe steel: cold grey-blue, its hue and brightness wandering on a clock of its own
+// pipe steel: cold grey-blue on its own clock
 function steel(hue, w, sr, up = 0) {
   hsv(hue + 0.02 + 0.15 * sin(w + 4.7 * sr), 0.32 + 0.1 * sin(w * 0.61 + 1.1), 0.30 + up + 0.16 * sin(w * 1.3 - 7.1 * sr));
 }
-const soft = (v) => 1 + 0.48 * tanh((v - 1) / 0.48);    // the water body's brightness never runs far from rest
-const GLOWSIDE = 0.2;         // how much of a row's light the gap beside the pipe takes
+const soft = (v) => 1 + 0.48 * tanh((v - 1) / 0.48);    // brightness never runs far from rest
+const GLOWSIDE = 0.2;         // share of a row's light the gap beside it takes
 const FTH = 0.03;             // a jump smaller than this per reach is not a front
 const LAT = [0.84, 0.97, 1.0, 0.97, 0.84];
 const GLOW = [];
@@ -468,7 +472,7 @@ export function draw(display, params) {
         }
       }
     }
-    // the valve: two jaws close in from the walls, the opening shows the flow
+    // the valve
     {
       const dv = cl(Hh[N], 0, 4) - 1;
       const driftV = 0.13 * tanh((0.05 * sin(w1 + 1.7) + 0.09 * sin(w2 - 3.1) + p.ouH[NS - 1]) / 0.13), rvV = soft(1 + 0.4 * sin(w3 + 2.6) + 0.26 * sin(w4 - 4.1) + p.ouV[NS - 1]);
