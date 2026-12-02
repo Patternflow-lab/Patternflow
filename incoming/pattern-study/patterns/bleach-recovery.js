@@ -13,7 +13,7 @@
 //
 // Knob 1: Hue. 0 to 1, opening at 0. The colour of the fluorophore and of the membranes and nuclei with it, turned round the wheel with its brightness kept. At 0 the cytoplasm is the pale lime green of GFP over a teal-grey structure; it goes on through olive and orange, magenta, blue and cyan.
 // Knob 2: Laser. 0.5 to 4, opening at 2. How often the laser is asked to fire: 0.15 pulses a second at 0.5, 0.6 at 2, 1.2 at 4. It waits when too many holes are open (three at the bottom, six at the top, fewer when they are big) or too much of the pool is dark, so at the opening spot and diffusion about 0.17 a second get through at 0.5, 0.4 at 2 and 0.6 at 4.
-// Knob 3: Diffusion. -1 to 1, opening at 0. The diffusion coefficient of the protein, 0.8 LED squared a second at -1, 3.2 at 0 and 12.8 at 1. Low, a hole stays dark for half a minute and fills as a slow ring from its rim; high, it closes within two or three seconds and the flash is most of what is seen.
+// Knob 3: Diffusion. -1 to 1, opening at 0. The diffusion coefficient of the protein, 0.8 LED squared a second at -1, 3.2 at 0 and 12.8 at 1. Low, the middle of a 7 LED hole is back to half after seven to nine seconds and it fills as a slow ring from its rim; at 0 that takes four to seven seconds, and high, two to four and a half, so the flash is most of what is seen.
 // Knob 4: Spot. -1 to 1, opening at 0.06. The radius of the bleach spot: 3.5 LED at -1, 7.3 at the opening and 14 at 1. Small, the laser pricks single cells; large, it takes two or three cells at a time and the membranes decide which one fills first.
 
 const W = 64, H = 128, N = W * H;
