@@ -12,7 +12,7 @@
 // @knobs Hue=0..1, Kick=0.4..6, Fold=0..1, Zoom=0..1
 //
 // Knob 1: Hue. Turns the whole palette round the wheel, 0 to 1 once. At 0 the chaotic lace is gold and crimson and the islands blue, green and violet on a navy ground.
-// Knob 2: Kick. 0.4 to 6, opening at 2. The kick strength K of the map, on a log scale from 0.7 to 3.3. Low, the web is hair thin round big regular islands; high, the channels fatten and the islands shrink to small jewels.
+// Knob 2: Kick. 0.4 to 6, opening at 2. The kick strength K of the map, on a log scale, K 1.05 to 1.95 for the square lattice and less for the others. Low, the web is hair thin round big regular islands; high, the channels fatten and the islands shrink to small jewels.
 // Knob 3: Fold. 0 to 1, opening at 0. The symmetry of the web, a = 2 pi / q: q is 4 (square lattice) at 0, 6 (hexagonal) at 0.25, 5 at 0.5, 8 at 0.75 and 12 at 1, and the knob snaps from one q to the next in a short stretch between them, the orbits of the old web fading out and the new one in at staggered moments.
 // Knob 4: Zoom. 0 to 1, opening at 0.06. How much of the plane the panel shows, from a little under two web cells across at 0 to six at 1.
 
@@ -45,6 +45,8 @@ const AGE = new Float64Array(N), LIFE = new Float64Array(N), STEPS = new Float64
 const QI = new Int8Array(N), ALIVE = new Uint8Array(N);
 const RQ = new Float64Array(N), HB = new Float64Array(N), HA = new Float64Array(N), PH = new Float64Array(N);
 
+const ROTC = QS.map((q) => Array.from({ length: q }, (_, k) => cos((TAU * k) / q)));
+const ROTS = QS.map((q) => Array.from({ length: q }, (_, k) => sin((TAU * k) / q)));
 const accR = new Float32Array(NPIX), accG = new Float32Array(NPIX), accB = new Float32Array(NPIX);
 const hueF = new Float32Array(NPIX);      // slow hue offset per LED
 const gainF = new Float32Array(NPIX);     // slow brightness factor per LED
@@ -89,7 +91,10 @@ function clampKnobs(kv) {
 }
 
 // ---- the window, recomputed every frame ---------------------------------------------
-const KQ = [1.14, 0.95, 0.78, 0.73, 0.68];     // how much of the kick each q takes, so every web is a thin lace at the open knob
+// the kick each q takes from the knob: K = KC * kb^KP, with kb the knob's own 0.8 to 2.7. Every web is a thin lace at the open knob, and
+// the quasicrystals, whose chaos floods the plane much sooner, are held to a smaller range
+const KC = [1.18, 0.98, 0.81, 0.77, 0.72];
+const KP = [0.5, 0.5, 0.5, 0.5, 0.5];
 const G = { cu: 0, cv: 0, cs: 1, sn: 0, s: 0.2, Kq: new Float64Array(5), ca: new Float64Array(5), sa: new Float64Array(5) };
 function geometry(st) {
   const t = st.t, ks = st.ks;
@@ -104,13 +109,13 @@ function geometry(st) {
   const roam = 1 - 0.8 * sstep(1.3, 1.7, st.fold * 4);
   G.cu = roam * (1.9 * wob(t, 71.3, 163.9, 0.3, 0.9, 0.5) + 0.8 * sin(TAU * (t / 37.1 + 0.55)));
   G.cv = roam * (2.3 * wob(t, 97.7, 53.9, 0.8, 0.05, 0.5) + 0.8 * sin(TAU * (t / 41.3 + 0.15)));
-  // the knob's 0.4 to 6 is a log scale from K 0.72 to 3.3, so the open 2 is K 1.1, a lace and not a sea
-  const kb = 0.72 * Math.pow(4.6, (ks[1] - 0.4) / 5.6) * (1 + 0.13 * wob(t, 83.1, 47.9, 0.6, 0.35, 0.5));
+  // the knob's 0.4 to 6 is a log scale from 0.8 to 2.7, so the open 2 is 1.14, which is K 1.26 for the square lattice, a lace and not a sea
+  const kb = 0.8 * Math.pow(3.4, (ks[1] - 0.4) / 5.6) * (1 + 0.13 * wob(t, 83.1, 47.9, 0.6, 0.35, 0.5));
   const dev = 0.005 * wob(t, 107.9, 61.7, 0.25, 0.45, 0.5);
   for (let i = 0; i < 5; i++) {
     // the lattices need the exact angle for their drawing to line up; the quasicrystals may drift off it
     const a = (TAU / QS[i]) * (1 + (i < 2 ? 0 : dev * (1 + 0.3 * i)));
-    G.Kq[i] = kb * KQ[i];
+    G.Kq[i] = KC[i] * Math.pow(kb, KP[i]);
     G.ca[i] = cos(a);
     G.sa[i] = sin(a);
   }
@@ -122,8 +127,11 @@ function geometry(st) {
 const RF = new Float32Array(64);
 function ringFractions() {
   const gcs = G.cs, gsn = G.sn, s = G.s;
+  // the 64 bins reach the radius of the circle round the panel's centre that holds the whole panel
+  G.rk = sqrt(G.cu * G.cu + G.cv * G.cv) + 0.5 * s * sqrt(W * W + H * H) + 1.5;
+  G.rdr = G.rk / 63;
   for (let b = 0; b < 64; b++) {
-    const r = (b + 0.5) * 0.5;
+    const r = (b + 0.5) * G.rdr;
     let n = 0;
     for (let k = 0; k < 40; k++) {
       const ph = (TAU * k) / 40;
@@ -136,7 +144,8 @@ function ringFractions() {
 }
 
 // ---- the test: run an orbit and say if it is chaotic --------------------------------
-// the tangent vector grows by e^pLog over the run. Regular orbits end under 7.5 at 300 steps, those of the web over 11.
+// the tangent vector grows by e^pLog over the run. Regular orbits end under 7.5 at 300 steps, those of the web over 11, and the
+// sticky rims between them are sorted at 9.5, so the panel has no gap where neither kind may start.
 let pLog = 0;
 function probe(u, v, K, ca, sa, chaotic) {
   let a = 1, b = 0, lg = 0;
@@ -172,9 +181,28 @@ function seed(st, i, tries) {
     u = G.cu + dx * G.cs - dy * G.sn;
     v = G.cv + dx * G.sn + dy * G.cs;
     st.spent += probe(u, v, K, ca, sa, chaotic);
-    if (chaotic ? pLog > 11 : pLog < 7.5) { ok = true; break; }
+    if (chaotic ? pLog > 9.5 : pLog < 9.5) { ok = true; break; }
   }
   if (!ok) return false;
+  if (!chaotic && qi < 2 && Math.random() < 0.4) {
+    // regular seeds are spread over the plane by area, which leaves the core of an island bare. Find the island's centre
+    // from the copies of the orbit nearest the seed and pull the seed in toward it by a random share.
+    let a = u, b = v, mx = 0, my = 0;
+    for (let n = 0; n < 60; n++) {
+      const wv = a + K * sin(b);
+      const na = wv * ca + b * sa;
+      b = -wv * sa + b * ca;
+      a = na;
+      let du = a - u, dv = b - v;
+      if (qi === 0) { du -= Math.round(du / TAU) * TAU; dv -= Math.round(dv / TAU) * TAU; }
+      else { const c = Math.round(dv / TAU), m = Math.round((du - c * B6U) / B6); du -= m * B6 + c * B6U; dv -= c * TAU; }
+      mx += du; my += dv;
+    }
+    const lam = 0.08 + 0.92 * Math.random();
+    const nu = u + mx / 60 * (1 - lam), nv = v + my / 60 * (1 - lam);
+    st.spent += probe(nu, nv, K, ca, sa, false);
+    if (pLog < 7.5) { u = nu; v = nv; }
+  }
   U[i] = u; V[i] = v;
   AX[i] = u; AY[i] = v;
   CX[i] = u; CY[i] = v;
@@ -217,6 +245,40 @@ function initState(params, kv) {
   return st;
 }
 
+// ---- splats --------------------------------------------------------------------------
+function hfAt(x, y) {
+  const xi = x < 0 ? 0 : x > W - 1 ? W - 1 : Math.round(x), yi = y < 0 ? 0 : y > H - 1 ? H - 1 : Math.round(y);
+  return hueF[yi * W + xi];
+}
+// a soft blob: the point shared among its four LEDs
+function splat(x, y, w, R, G2, B) {
+  if (x < -0.5 || x >= W - 0.5 || y < -0.5 || y >= H - 0.5) return;
+  const x0 = floor(x), y0 = floor(y), fx = x - x0, fy = y - y0;
+  const o = y0 * W + x0;
+  const xin0 = x0 >= 0, xin1 = x0 + 1 < W, yin0 = y0 >= 0, yin1 = y0 + 1 < H;
+  if (xin0 && yin0) { const a = (1 - fx) * (1 - fy) * w; accR[o] += a * R; accG[o] += a * G2; accB[o] += a * B; }
+  if (xin1 && yin0) { const a = fx * (1 - fy) * w; accR[o + 1] += a * R; accG[o + 1] += a * G2; accB[o + 1] += a * B; }
+  if (xin0 && yin1) { const a = (1 - fx) * fy * w; accR[o + W] += a * R; accG[o + W] += a * G2; accB[o + W] += a * B; }
+  if (xin1 && yin1) { const a = fx * fy * w; accR[o + W + 1] += a * R; accG[o + W + 1] += a * G2; accB[o + W + 1] += a * B; }
+}
+// a chaotic orbit: heat follows the slow hue field of the panel and the orbit's own count of steps, crimson to gold and back
+function plotHot(x, y, w, hb) {
+  if (x < -0.5 || x >= W - 0.5 || y < -0.5 || y >= H - 0.5) return;
+  const heat = hb + 2.6 * hfAt(x, y);
+  let li = (heat * (NL - 1)) | 0;
+  li = li < 0 ? 0 : li > NL - 1 ? NL - 1 : li;
+  splat(x, y, w, hotR[li], hotG[li], hotB[li]);
+}
+// a regular orbit: hue runs with the turning angle round its island and grows with the radius, so rings that touch are near in hue;
+// each island takes a base hue from the slow field
+function plotCool(x, y, w, ex, ey, i, hDrift, s) {
+  if (x < -0.5 || x >= W - 0.5 || y < -0.5 || y >= H - 0.5) return;
+  const ang = atan2(ey, ex);
+  const hh = 0.5 + 2.2 * hfAt(x, y) + (0.03 * sqrt(ex * ex + ey * ey)) / s + HA[i] * cos(ang - PH[i]) + hDrift;
+  const li = floor(frac(hh) * NL) & 255;
+  splat(x, y, w, coolR[li], coolG[li], coolB[li]);
+}
+
 // ---- one frame of orbits ---------------------------------------------------------------
 const B6 = 4 * PI / SQ3, B6U = 2 * PI / SQ3;     // the hexagonal lattice of the q = 6 web: (B6, 0) and (B6U, 2 pi)
 function frame(st, d, budget) {
@@ -229,6 +291,8 @@ function frame(st, d, budget) {
   geometry(st);
   const s = G.s, gcs = G.cs, gsn = G.sn, gcu = G.cu, gcv = G.cv;
   const now = st.t;
+  // an orbit of a quasicrystal web that has turned away to where no copy of it can reach the panel is of no use
+  const rKill = G.rk * G.rk, rinv = 1 / G.rdr;
   // reseed the dead and the expired
   st.turn = (st.turn + 97) % N;
   const t0 = st.spent;
@@ -241,7 +305,7 @@ function frame(st, d, budget) {
     if (!seed(st, i, 14)) WAIT[i] = now + 0.25 + 0.5 * Math.random();
   }
   // advance every orbit and splat it
-  const hDrift = 0.07 * wob(now, 113.3, 71.9, 0.2, 0.6, 0.5);
+  const hDrift = 0.2 * wob(now, 113.3, 71.9, 0.2, 0.6, 0.5);
   for (let i = 0; i < N; i++) {
     if (!ALIVE[i]) continue;
     const chaotic = i < NCH;
@@ -254,7 +318,7 @@ function frame(st, d, budget) {
     if (qi < 2 && (axp < -MARGIN - 8 || axp > W + MARGIN + 8 || ayp < -MARGIN - 8 || ayp > H + MARGIN + 8)) { ALIVE[i] = 0; continue; }
     const ns = chaotic ? STEP_CH : STEP_RG;
     const env = sstep(0, 1.4, AGE[i]) * (1 - sstep(LIFE[i] - 1.6, LIFE[i], AGE[i]));
-    const w = (chaotic ? 0.95 : 1.5) * env;
+    const w = (chaotic ? 0.95 : 1.9) * env;
     let steps = STEPS[i];
     let cx = CX[i], cy = CY[i];
     for (let n = 0; n < ns; n++) {
@@ -276,43 +340,32 @@ function frame(st, d, budget) {
       } else {
         // a quasicrystal: no shift of the plane maps the web onto itself, so the orbit is drawn as it runs and only turns out of the picture
         const r2 = u * u + v * v;
-        if (r2 > 700) { ALIVE[i] = 0; break; }
+        if (r2 > rKill) { ALIVE[i] = 0; break; }
         du = u - ax; dv = v - ay;
-        wk = 1 / RF[(sqrt(r2) * 2) | 0];
+        wk = 1 / RF[min(63, (sqrt(r2) * rinv) | 0)];
       }
       const qx = ax + du, qy = ay + dv;
       const x = 31.5 + ((qx - gcu) * gcs + (qy - gcv) * gsn) / s;
       const y = 63.5 + (-(qx - gcu) * gsn + (qy - gcv) * gcs) / s;
-      if (!chaotic) {
+      if (chaotic) {
+        const hb = 0.55 + 0.2 * sin(steps * 0.0026 + PH[i]);
+        plotHot(x, y, w, hb);
+        if (qi >= 2) {
+          // far from the star the web is a sea, and a sea looks the same turned by 2 pi / q: draw every turned copy, so the corners get as many splats as the middle
+          const r = sqrt(u * u + v * v), cw = w * sstep(5, 8, r);
+          if (cw > 0.001) {
+            // turning about the origin of the plane is a turn about its LED in the picture
+            const ox = 31.5 + (-gcu * gcs - gcv * gsn) / s, oy = 63.5 + (gcu * gsn - gcv * gcs) / s;
+            const ex = x - ox, ey = y - oy;
+            const rc = ROTC[qi], rs = ROTS[qi];
+            for (let k = 1; k < rc.length; k++) plotHot(ox + ex * rc[k] - ey * rs[k], oy + ex * rs[k] + ey * rc[k], cw, hb);
+          }
+        }
+      } else {
         cx += (qx - cx) * 0.02;
         cy += (qy - cy) * 0.02;
+        plotCool(x, y, w * wk, qx - cx, qy - cy, i, hDrift, s);
       }
-      if (x < -0.5 || x >= W - 0.5 || y < -0.5 || y >= H - 0.5) continue;
-      const x0 = floor(x), y0 = floor(y), fx = x - x0, fy = y - y0;
-      const pi = y0 * W + x0;
-      let R, Gc, B;
-      if (chaotic) {
-        // heat runs up and down with the orbit's own count of steps, crimson to gold and back
-        const heat = 0.55 + 2.6 * hueF[pi < 0 ? 0 : pi] + 0.2 * sin(steps * 0.0026 + PH[i]);
-        let li = (heat * (NL - 1)) | 0;
-        li = li < 0 ? 0 : li > NL - 1 ? NL - 1 : li;
-        R = hotR[li]; Gc = hotG[li]; B = hotB[li];
-      } else {
-        const ex = qx - cx, ey = qy - cy;
-        const ang = atan2(ey, ex);
-        // hue runs with the turning angle and grows with the radius, so rings that touch are near in hue; each island takes a base hue from the slow field
-        const hh = 0.5 + 2.2 * hueF[pi < 0 ? 0 : pi] + 0.03 * sqrt(ex * ex + ey * ey) / s + HA[i] * cos(ang - PH[i]) + hDrift;
-        const li = floor(frac(hh) * NL) & 255;
-        R = coolR[li]; Gc = coolG[li]; B = coolB[li];
-      }
-      const ww = w * wk;
-      const w00 = (1 - fx) * (1 - fy) * ww, w10 = fx * (1 - fy) * ww, w01 = (1 - fx) * fy * ww, w11 = fx * fy * ww;
-      // x0 may be -1 or W - 1 and y0 may be -1 or H - 1, so each corner is guarded
-      const xin0 = x0 >= 0, xin1 = x0 + 1 < W, yin0 = y0 >= 0, yin1 = y0 + 1 < H;
-      if (xin0 && yin0) { const o = pi; accR[o] += w00 * R; accG[o] += w00 * Gc; accB[o] += w00 * B; }
-      if (xin1 && yin0) { const o = pi + 1; accR[o] += w10 * R; accG[o] += w10 * Gc; accB[o] += w10 * B; }
-      if (xin0 && yin1) { const o = pi + W; accR[o] += w01 * R; accG[o] += w01 * Gc; accB[o] += w01 * B; }
-      if (xin1 && yin1) { const o = pi + W + 1; accR[o] += w11 * R; accG[o] += w11 * Gc; accB[o] += w11 * B; }
     }
     U[i] = u; V[i] = v; CX[i] = cx; CY[i] = cy; STEPS[i] = steps;
     AGE[i] += d;
@@ -395,7 +448,7 @@ export function draw(display, params) {
       const m = max(r, g, b);
       let R = 3, G2 = 6, B = 20;
       if (m > 1e-4) {
-        const sc = (min(1, log(1 + 2.2 * m * inv) * norm) * 190 * gainF[p]) / m;
+        const sc = (min(1, log(1 + 2.2 * m * inv) * norm) * 176 * gainF[p]) / m;
         R += r * sc;
         G2 += g * sc;
         B += b * sc;
