@@ -32,7 +32,9 @@
 // dim floor, so bright means many recent exits. Five to twelve visible sparks walk from the same
 // point as pale embers with a short tail and a faint aura; where one crosses the edge it throws
 // a flash and three embers and the contour brightens there at once. Inside is a faint indigo
-// haze of level 13, outside is near black.
+// haze of level 13. Outside, rings of equal distance from the edge drift away over the whole
+// panel in dim violet, a little stronger off the bright stretches, so that the corners are never
+// black; they are decoration, not the exterior potential.
 // What it shows. Seen from inside, an arm of the star is a dead end: near a corner of opening
 // angle a the exit density goes as r^(pi/a - 1), so it vanishes at a sharp arm tip and grows
 // where the edge reaches into the region, and the nearest stretch of edge always takes most.
@@ -76,6 +78,7 @@ const EMBER = [128, 206, 255]; // pale sky blue
 const TAILC = [70, 132, 232];
 const FLASH = [255, 214, 244];
 const FLYER = [190, 232, 255];
+const ECHO = [96, 56, 196]; // the rings that drift out from the edge over the whole panel
 
 let m00 = 1, m01 = 0, m02 = 0, m10 = 0, m11 = 1, m12 = 0, m20 = 0, m21 = 0, m22 = 1;
 function setHue(h) {
@@ -105,7 +108,7 @@ function buildPalette(h) {
     const r = rot([a[1][0] + (c[1][0] - a[1][0]) * f, a[1][1] + (c[1][1] - a[1][1]) * f, a[1][2] + (c[1][2] - a[1][2]) * f]);
     LUT[i * 3] = r[0]; LUT[i * 3 + 1] = r[1]; LUT[i * 3 + 2] = r[2];
   }
-  P = { fog: rot(FOG), sky: rot(SKY), ember: rot(EMBER), tail: rot(TAILC), flash: rot(FLASH), flyer: rot(FLYER) };
+  P = { fog: rot(FOG), sky: rot(SKY), ember: rot(EMBER), tail: rot(TAILC), flash: rot(FLASH), flyer: rot(FLYER), echo: rot(ECHO) };
 }
 
 // ---- tables that never change ---------------------------------------------------------------
@@ -431,16 +434,16 @@ export function draw(display, params) {
   const st = params.st;
   if (!P) buildPalette(st.hue < 0 ? 0 : st.hue);
   const Rs = st.Rs, Rd = st.Rd, bv = st.bv;
-  const rin = st.rmin - 0.4, rout = st.rmax + 0.45;
-  const rin2 = rin > 0 ? rin * rin : -1, rout2 = rout * rout;
-  const fg = P.fog, sk = P.sky;
+  const rin = st.rmin - 0.4;
+  const rin2 = rin > 0 ? rin * rin : -1;
+  const fg = P.fog, sk = P.sky, ec = P.echo;
+  const eK = TAU / 11, eW = st.t * 1.4;
   for (let y = 0; y < H; y++) {
     const q = (y - CY) / AY;
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
       const p = (x - CX) / AX, r2 = p * p + q * q;
       if (r2 < rin2) { R8[i] = fg[0]; G8[i] = fg[1]; B8[i] = fg[2]; continue; }
-      if (r2 > rout2) { R8[i] = sk[0]; G8[i] = sk[1]; B8[i] = sk[2]; continue; }
       const rho = sqrt(r2) + 1e-6;
       let f = atan2(q, p) * KV;
       if (f < 0) f += NV;
@@ -453,6 +456,12 @@ export function draw(display, params) {
       const bf = bv[k0] + (bv[k0 + 1] - bv[k0]) * u;
       const ins = sstep(-1.4, 1.4, -sd);
       let r = sk[0] + (fg[0] - sk[0]) * ins, g = sk[1] + (fg[1] - sk[1]) * ins, b = sk[2] + (fg[2] - sk[2]) * ins;
+      if (sd > 0) {
+        // rings of equal distance from the edge drift outward over the whole panel, stronger off the bright stretches
+        const wv = 0.5 + 0.5 * cos(sd * eK - eW);
+        const el = (0.14 + 0.22 * wv * wv) * (0.6 + 0.4 * bf) * (0.55 + 0.45 * exp(-sd / 34));
+        r += ec[0] * el; g += ec[1] * el; b += ec[2] * el;
+      }
       const ad = abs(sd);
       const li = (bf * 255) | 0;
       const lr = LUT[li * 3], lg = LUT[li * 3 + 1], lb = LUT[li * 3 + 2];
