@@ -644,5 +644,10 @@
   "alfvenwaves": { "label": "알프벤 파동", "color": "#2693ff" },
   "barneshut": { "label": "트리 중력 계산", "color": "#3322e6" },
   "saltdiapir": { "label": "소금 돔", "color": "#c4ff3a" },
-  "hamiltonianweb": { "label": "해밀턴 그물", "color": "#2638ff" }
+  "hamiltonianweb": { "label": "해밀턴 그물", "color": "#2638ff" },
+  "opticalsound": { "label": "광학 사운드트랙", "color": "#aaffe6" },
+  "shellcoiling": { "label": "껍데기 감김", "color": "#ebcd91" },
+  "tileturf": { "label": "타일 땅따먹기", "color": "#e19ba0" },
+  "photobleaching": { "label": "광표백 회복", "color": "#c8ffaf" },
+  "skiplist": { "label": "스킵 리스트", "color": "#cd55eb" }
 }
