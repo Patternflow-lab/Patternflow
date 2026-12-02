@@ -667,7 +667,7 @@
   "deconvolution": { "label": "역합성곱", "color": "#fe42df" },
   "kellybet": { "label": "켈리 베팅", "color": "#fced19" },
   "gamutslice": { "label": "색 공간 단면", "color": "#a587e0" },
-  "helicorder": { "label": "헬리코더 기록", "color": "#70dbe0" },
+  "drumrecord": { "label": "지진 기록 드럼", "color": "#70dbe0" },
   "nklandscape": { "label": "적합도 지형", "color": "#fc4cb6" },
   "lorentzsky": { "label": "쏠리는 별하늘", "color": "#73c0ff" }
 }
