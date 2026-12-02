@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Page Split
 // Family:  btreesplit
-// Idea:    A real B-tree hangs down the tall panel as an icicle diagram: the root page is one wide block across the top, every level below tiles the whole width with its pages, and the leaf pages are the tall bottom layer, each page a battery of key cells that turns from cool steel blue when it is half empty to deep amber when it is full, while keys drop in from the top, sweep along the pins of each page to find the child they belong to and land in a leaf, and a leaf that overflows flashes and splits into two half-full pages whose median key rises as a comet and becomes a bright pin on the seam in the parent, which may overflow and split in turn, so that when the root splits the whole picture slides down one layer under a new root, and range deletes later drain pages until siblings lend each other keys or merge and the root folds away again.
+// Idea:    A real B-tree hangs down the tall panel as an icicle diagram, the root page one wide block across the top and every layer below it tiling the width with its pages, the leaves the tall bottom layer, each page a battery of key cells that fills from its foot and warms from steel blue when it is half empty to deep amber when it is full, while new keys fall from the top, sweep along the pins of each page to find their child and land in a leaf, an overflowing leaf flashes and splits in two with its median key rising as a comet to become a pin on the seam in the parent, a full parent splits in turn, and when the root splits the whole picture slides down a layer under a new root, until range deletes drain pages that borrow from their siblings or merge and let the root fold away again.
 // Author:  patternflow-lab
 // Date:    2026-12-02
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,13 +11,13 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Tempo=0.5..4, Order=0..1, Fanout=-1..1
 //
-// Knob 1: Hue. 0 to 1, opening at 0. Turns every colour round the wheel together with its brightness kept. At 0 the ground is dark indigo, an almost empty page is steel blue, a half-full one dusty violet, a nearly full one rose and a full one deep amber, the keys are cream, and a split flashes white-hot.
-// Knob 2: Tempo. 0.5 to 4, opening at 2. How fast the work goes: the new key falls about 85 LED a second at 2 against 55 at 0.5 and 135 at 4, and the pause before each split, borrow and merge shortens the same way. The first frame is already forty model seconds into the work.
-// Knob 3: Order. 0 to 1, opening at 0. The order the keys arrive in. At 0 every key is random, so pages split everywhere and settle at about two thirds full. At 0.5 every key is larger than all the others, so only the page at the right edge splits and the pages left behind stay half full, and the deletes take the oldest keys from the left edge. At 1 the keys crowd into one hot spot that wanders, and the pages there split again and again while the rest stand still. Between the stops the three are mixed by chance.
-// Knob 4: Fanout. -1 to 1, opening at 0.06. How many children a page may have, 4 at -1, 6 at the middle and 8 at 1, so a page holds 3, 5 or 7 keys. Low, the pages are small, the tree is four or five layers deep and the root splits often. High, the pages are broad, the tree is two or three layers and a split is rare. Turned while it runs, the pages that are now too full split at once and the ones too empty merge.
+// Knob 1: Hue. 0 to 1, opening at 0. Turns the whole palette round the wheel with its brightness kept, and the palette also creeps round once in 4 minutes 20 seconds by itself, so this sets where it starts. At 0 the ground is dark indigo, a nearly empty page is steel blue, a half-full one lilac grey, a nearly full one copper and a full one deep amber, the keys are cream and a split flashes white-hot.
+// Knob 2: Tempo. 0.5 to 4, opening at 2. How fast the work goes. A key falls about 115 LED a second at 0.5, 165 at 2 and 235 at 4, and every pause between steps shortens with it: at 2 a key goes in about every 1.8 s and a split, borrow or merge follows 0.2 s after the step before, at 0.5 a key goes in every 3.2 s and at 4 every 1.2 s. The first frame is already forty model seconds into the work.
+// Knob 3: Order. 0 to 1, opening at 0. The order the keys arrive in. At 0 every key is random, so pages split everywhere and settle at about two thirds full. At 0.5 each key is larger than all the rest, so only the page at the right edge splits, the pages left behind stay half full and the deletes take the smallest keys from the left edge. At 1 the keys crowd into one hot spot that wanders, the pages there split again and again while the rest stand still, and the deletes take the oldest keys. Between the stops the three are mixed by chance, and one key in six always comes from anywhere.
+// Knob 4: Fanout. -1 to 1, opening at 0.06. How many children a page may have, 3 at -1, 6 at the opening and 8 at 1, so a page holds 2 to 7 keys. Low, the pages are narrow, the tree is four layers deep most of the time and the root splits or folds every half minute. High, the pages are broad, the tree is mostly three layers and the root changes every minute or two. Turned while it runs, the pages that are now too full split at once and the ones too empty borrow or merge.
 //
-// The model. Keys are numbers and a page is a list of them with one more child than keys. A key walks down from the root, going right of every pin it is larger than, and is put into its leaf at its place in the order. A page with more keys than its capacity, 3, 5 or 7, splits at the median: the lower keys stay, the higher ones go to a new right sibling and the median goes up into the parent between the two. If that was the root, a new root with the one key is made above it. A delete takes a key out of a leaf (an inner key is swapped for the largest key to its left first). A non-root page left with fewer than half its capacity borrows a key through the parent from a sibling that has one to spare, and merges with a sibling, taking the parent key down, when none has. A root left with no key gives way to its only child. Every step shows: one writer does one thing at a time, the overflowing page first, the lowest first.
-// What is drawn. The width is shared by the leaf pages, equal parts, and an inner page covers its children, so every layer tiles the whole width and the pins sit on the seams between the children. The layers are tall at the leaves and shorter up the tree, and a new root makes the others give way a layer. A leaf is a stack of cells, one for each key it may hold, the keys lit from the top, and an inner page is a row of them over its pins. The drop is a cream comet that falls to each page, sweeps a bar along the pins to its left, lighting them, and goes on down. Deletes come in single keys, and in runs when the leaves get crowded, taken from the left edge, the oldest or any place by the Order knob, so the tree rises and falls without a cycle.
+// The model. Keys are numbers, a page is a sorted list of them with one child more than keys, and every step is the real one. A key walks down from the root, going right of every pin it is larger than, and goes into its leaf at its place in the order. A page that holds more keys than it may splits at the median: the lower keys stay, the higher ones go to a new right sibling and the median goes up into the parent between them, and a root that splits gets a new root above it with that one key. A delete takes a key out of a leaf, an inner key being swapped for the largest key to its left first. A page left with fewer keys than half its size borrows one through the parent from a sibling that has one to spare, and merges with a sibling, taking the parent key down, when none has. A root left with no key gives way to its only child. One writer does one thing at a time, the page that overflows first and the lowest first, and the leaf count swings between about 5 and 14: singles are deleted all along, and when the leaves crowd a run of deletes starts and goes on until about half of them are gone.
+// What is drawn. A leaf takes a share of the width that is half equal and half the share of the key range it covers, so a crowded range gives narrow pages and a sparse one a wide page, and an inner page covers its children, so every layer tiles the whole width and the pins sit on the seams between children. The layers are tall at the leaves, shorter up the tree and a little thicker the fuller their pages are, and a new root makes the others give way. A leaf is a stack of cells, one for each key it may hold, lit from the foot with the smallest key on top, and an inner page is a row of them over its pins and a faint pointer to each child. The drop is a cream comet that falls to each page, sweeps a bar along the pins on its left and goes on down. Pages it passes stay brighter for a while, keys glow when new and settle, each has its own slow shimmer, and a slow light drifts over the glass; the exposure follows the picture, so a crowded tree and a sparse one are lit alike.
 
 const W = 64, H = 128, NPX = W * H;
 const { floor, ceil, abs, exp, sqrt, sin, cos, min, max, round, PI } = Math;
@@ -152,16 +152,16 @@ function relayout(st) {
   bound(st.root, lo, hi);
   const L = leaves.length;
   const wd = leaves.map((n) => W * ((1 - SPAN) / L + (SPAN * max(0, n.khi - n.klo)) / (hi - lo)));
-  const lmax = max(15, (1.5 * W) / L);
+  const lmin = min(LMIN, W / L), lmax = max(15, (1.5 * W) / L);
   for (let it = 0; it < 6; it++) {
     let fixed = 0, free = 0;
     for (let i = 0; i < L; i++) {
-      if (wd[i] <= LMIN) fixed += LMIN;
+      if (wd[i] <= lmin) fixed += lmin;
       else if (wd[i] >= lmax) fixed += lmax;
       else free += wd[i];
     }
     const k = free > 0 ? (W - fixed) / free : 1;
-    for (let i = 0; i < L; i++) wd[i] = wd[i] <= LMIN ? LMIN : wd[i] >= lmax ? lmax : wd[i] * k;
+    for (let i = 0; i < L; i++) wd[i] = wd[i] <= lmin ? lmin : wd[i] >= lmax ? lmax : wd[i] * k;
   }
   let x = 0;
   for (let i = 0; i < L; i++) {
@@ -315,6 +315,12 @@ function rebalance(st, n) {
   const p = n.par, i = p.kids.indexOf(n);
   const L = i > 0 ? p.kids[i - 1] : null, R = i < p.kids.length - 1 ? p.kids[i + 1] : null;
   const mk = minOf(st);
+  if (!L && !R) {
+    // an only child has nobody to borrow from, so the page above is fixed first
+    if (p.par) rebalance(st, p);
+    else collapseRoot(st);
+    return;
+  }
   if (L && L.keys.length > mk) {
     const sep = p.keys[i - 1], up = L.keys.pop();
     p.keys[i - 1] = up;
@@ -453,7 +459,7 @@ function startOp(st) {
   }
   if (L >= st.Lhi) {
     st.wave = { cv: null, n: 0 };
-    st.waveTo = 5 + floor(rnd() * 4);
+    st.waveTo = 4 + floor(rnd() * 3);
     st.wait = 0.3 / st.pace;
     return;
   }
