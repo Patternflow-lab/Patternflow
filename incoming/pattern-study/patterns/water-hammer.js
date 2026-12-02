@@ -31,7 +31,7 @@ const N = 48;                 // reaches in a pipe, so N + 1 nodes
 const Y0 = 7, NR = 111;       // the pipe body's first row and row count
 const YV = 118;               // the valve's first row
 const KQ = 0.4;                // friction is R q (1 + KQ |q|): the linear part damps small ringing too
-const OUV = 0.12, OUH = 0.03;   // how far the water body wanders in brightness and in hue
+const OUV = 0.12, OUH = 0.045;   // how far the water body wanders in brightness and in hue
 const TE = 0.03;               // the tank's surface is never still: its head wobbles a little, and the pipes ring quietly with it
 const KD = 0.45;               // how far friction rounds off a front
 const HV = 0;                 // vapour head; the tank holds 1
@@ -69,7 +69,7 @@ function makePipe(st, i) {
     pk: [],
     t: 0, acc: 0, dt: T / N,
     tau: 1, tauFrom: 1, tauTo: 1, rT0: 0, rDur: 1, nextEv: 1 + 5 * rnd(st),
-    quiet: 0, flash: 0, closed: false, qBefore: 0,
+    quiet: 0, flash: 0, tf: 0,
     ph: [rnd(st) * TAU, rnd(st) * TAU, rnd(st) * TAU, rnd(st) * TAU],
     ouV: F64(NS), ouH: F64(NS), orow: F64(NR), hrow: F64(NR),
   };
@@ -99,7 +99,7 @@ export function setup(params) {
 }
 
 const scaleOf = (k) => 0.4 * pow(6.25, k / 4);
-const frictionOf = (k) => 0.05 * pow(20, pow(k, 0.25));
+const frictionOf = (k) => 0.05 * pow(16, pow(k, 0.25));
 const closeOf = (k) => exp(-3.2 - 4.2 * k + 1.2 * k * k);   // closure time in wave transits: 9 at -1, 0.04 at 0, 0.002 at 1
 
 function setRamp(p, to, dur) {
@@ -173,6 +173,8 @@ function stepPipe(st, p, R) {
     const Te = dt * N, tt = p.t;
     const ht = 1 + TE * (sin(TAU * tt / (1.93 * Te) + p.ph[0]) + 0.8 * sin(TAU * tt / (3.31 * Te) + p.ph[1]) + 0.6 * sin(TAU * tt / (0.91 * Te) + p.ph[2]));
     Hn[0] = ht; Qun[0] = Qdn[0] = (ht - CM) / B; Vn[0] = 0;
+    const jq = abs(Qdn[0] - Qd[0]) * 7;
+    if (jq > p.tf) p.tf = jq;
   }
   // the valve: flow through it is Cd tau sqrt(H)
   {
@@ -236,6 +238,7 @@ function advance(st, p, dtf, R, scale) {
   if (tv < 0.03) p.quiet += dtf; else p.quiet = 0;
   if (p.quiet > 3.5 && p.nextEv > p.t + 0.5) p.nextEv = p.t + 0.3 * rnd(st);
   p.flash *= exp(-dtf / 0.35);
+  p.tf *= exp(-dtf / 0.3);
   for (let k = p.pk.length - 1; k >= 0; k--) {
     p.pk[k].age += dtf;
     if (p.pk[k].age > 1.6) p.pk.splice(k, 1);
@@ -314,6 +317,7 @@ function ramp(d, hue, drift, rv) {
 function steel(hue, w, sr, up = 0) {
   hsv(hue + 0.02 + 0.15 * sin(w + 4.7 * sr), 0.32 + 0.1 * sin(w * 0.61 + 1.1), 0.30 + up + 0.16 * sin(w * 1.3 - 7.1 * sr));
 }
+const soft = (v) => 1 + 0.42 * Math.tanh((v - 1) / 0.42);    // the water body's brightness never runs far from rest
 const GLOWSIDE = 0.2;         // how much of a row's light the gap beside the pipe takes
 const FTH = 0.03;             // a jump smaller than this per reach is not a front
 const LAT = [0.84, 0.97, 1.0, 0.97, 0.84];
@@ -411,7 +415,7 @@ export function draw(display, params) {
       const y = Y0 + r;
       const d = rowH[r] - 1;
       const srow = r / NR;
-      const drift = 0.025 * sin(w1 + 3.1 * srow) + 0.04 * sin(w2 - 5.3 * srow) + p.hrow[r], rv = 1 + 0.34 * sin(w3 + 8.3 * srow) + 0.22 * sin(w4 - 12.9 * srow) + p.orow[r];
+      const drift = 0.04 * sin(w1 + 3.1 * srow) + 0.065 * sin(w2 - 6.3 * srow) + p.hrow[r], rv = soft(1 + 0.34 * sin(w3 + 8.3 * srow) + 0.22 * sin(w4 - 12.9 * srow) + p.orow[r]);
       ramp(d, hue, drift, rv);
       let R = kr, G = kg, Bc = kb;
       const sh = 0.93 + 0.12 * r / NR;
@@ -450,10 +454,10 @@ export function draw(display, params) {
     // the tank
     {
       const q0 = Qd[0];
-      const driftT = 0.025 * sin(w1) + 0.04 * sin(w2) + p.ouH[0], rvT = 1 + 0.34 * sin(w3) + 0.22 * sin(w4) + p.ouV[0];
+      const driftT = 0.04 * sin(w1) + 0.065 * sin(w2) + p.ouH[0], rvT = soft(1 + 0.34 * sin(w3) + 0.22 * sin(w4) + p.ouV[0]);
       const wob = 0.04 * sin(TAU * t / (3.1 + 0.37 * pi) + p.ph[3]) + 0.025 * sin(TAU * t / (1.7 + 0.21 * pi) + p.ph[1]) - 0.1 * cl(q0 - 1, -2, 2) * 0.5;
       for (let y = 0; y < Y0; y++) {
-        const v = (0.52 + 0.04 * y / 6 + wob) * rvT;
+        const v = (0.6 + 0.05 * y / 6 + wob + 0.34 * min(1, p.tf)) * rvT;
         hsv(hue + driftT, 0.88, cl(v, 0, 1));
         for (let c = 1; c <= 5; c++) {
           const o = (y * W + x0 + c) * 3;
@@ -469,7 +473,7 @@ export function draw(display, params) {
     // the valve: two jaws close in from the walls, the opening shows the flow
     {
       const dv = clampHead(Hh[N]) - 1;
-      const driftV = 0.025 * sin(w1 + 3.1) + 0.04 * sin(w2 - 5.3) + p.ouH[NS - 1], rvV = 1 + 0.34 * sin(w3 + 8.3) + 0.22 * sin(w4 - 12.9) + p.ouV[NS - 1];
+      const driftV = 0.04 * sin(w1 + 3.1) + 0.065 * sin(w2 - 6.3) + p.ouH[NS - 1], rvV = soft(1 + 0.34 * sin(w3 + 8.3) + 0.22 * sin(w4 - 12.9) + p.ouV[NS - 1]);
       ramp(dv, hue, driftV, rvV);
       const hr = kr, hg = kg, hb = kb;
       const fl = p.flash;
