@@ -14,7 +14,7 @@
 // Knob 1: Hue. 0 to 1, opening at 0. Turns the whole palette round the wheel with its brightness kept. At 0 the bands are rose, rust, ochre, cream, olive, teal and slate, the salt is lilac-white and the sea is blue.
 // Knob 2: Pace. 0.5 to 6 model seconds a second, opening at 2. How fast time runs in the section: how fast new bands are laid, how fast the salt rises and how long a diapir takes to reach the surface.
 // Knob 3: Mobility. -1 to 1, opening at 0. How fluid the salt is. Low, it is stiff and slow and breaks into many thin stocks about ten LED apart; at 0 the stocks stand about sixteen apart; high, it flows fast and gathers into a few broad domes more than twenty apart.
-// Knob 4: Supply. 0 to 1, opening at 0.06. How fast sediment is laid against how fast the salt moves. Low, the basins fill slowly and hold sea in them while the stocks stand up bare through the surface; high, every low place fills at once and the sea is only a thin strip at the top.
+// Knob 4: Supply. 0 to 1, opening at 0.06. How fast sediment is laid against how fast the salt moves. Low, the basins fill slowly and hold sea in them while most stocks stand up bare through the surface; high, every low place fills at once, the sea is only a thin strip at the top and more of the stocks stay buried under their arches.
 
 const W = 64, H = 128;
 const { floor, ceil, abs, exp, sqrt, sin, cos, min, max, PI } = Math;
@@ -400,7 +400,8 @@ export function draw(display, params) {
       br[i * NZ + k] =
         0.9 +
         0.07 * sin(TAU * (rt / 71 + z / 110 - i / 200) + pc[2]) +
-        0.05 * sin(TAU * (rt / 113 + i / 64 + z / 400) + pc[3]);
+        0.05 * sin(TAU * (rt / 113 + i / 64 + z / 400) + pc[3]) +
+        0.06 * sin(TAU * (rt / 37 - i / 46 - z / 85) + pc[4]);
     }
   }
 
