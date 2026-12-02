@@ -684,5 +684,10 @@
   "rendezvous": { "label": "궤도 랑데부", "color": "#f2b56b" },
   "cmsketch": { "label": "빈도 스케치", "color": "#9ad66a" },
   "casimir": { "label": "카시미르 판", "color": "#e56fa3" },
-  "branchpred": { "label": "분기 예측기", "color": "#ff8c6b" }
+  "branchpred": { "label": "분기 예측기", "color": "#ff8c6b" },
+  "firstpassage": { "label": "첫 도달 성장", "color": "#ff8f6b" },
+  "undulator": { "label": "언듈레이터 방사", "color": "#6fe3ff" },
+  "voronoitreemap": { "label": "보로노이 트리맵", "color": "#c9a6ff" },
+  "sisyphus": { "label": "시시포스 냉각", "color": "#58f0a0" },
+  "allee": { "label": "알리 효과", "color": "#a8e04a" }
 }
