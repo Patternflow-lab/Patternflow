@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Weber Point
 // Family:  weberpoint
-// Idea:    The panel is the cost map of a Weber problem: nine demand points of changing weight drift about, every spot on the panel is charged the weighted mean of its distances to them raised to a power p, and that cost is terraced into bands with bright contour lines, a pale ring sits at the one spot where the cost is least, and a chain of Weiszfeld steps leaps from the plain average of the points to that spot, so that at p near 1 a point which grows heavy enough swallows the ring and keeps it until its weight falls back.
+// Idea:    The panel is the cost map of a Weber problem: seven demand points of changing weight drift about, every spot on the panel is charged the weighted mean of its distances to them raised to a power p, that cost is lit from the upper left as terraced ground with cream contour lines, a ring sits at the one spot where the cost is least, and a chain of Weiszfeld steps leaps from the plain average of the points towards that spot, so that at p near 1 a point which swells heavy enough swallows the ring and holds it until its weight falls back.
 // Author:  patternflow-lab
 // Date:    2026-12-02
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,37 +11,41 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Drift=0.6..3, Exponent=-0.7..2.5, Heaviness=-1..1
 //
-// Knob 1: Hue. 0 to 1, opening at 0. Turns the whole picture round the grey axis once; at 0 the low ground is plum, it climbs through magenta and rose to apricot, the contour lines and the ring are cream and the demand points are pale aqua.
-// Knob 2: Drift. 0.6 to 3, opening at 2. How fast the nine points wander, each on its own path of three slow waves; at 0.6 one crosses the panel in about two minutes, at 3 in about twenty seconds, and the weights keep their own pace.
-// Knob 3: Exponent. -0.7 to 2.5, opening at 0, which is p = 1.5. The power p of the distances: p = 1.5 + the knob, held at 1 below -0.5, so 1 at the left end and 4 at the right. At 1 the cost is the plain sum of distances, the contours are pointed round the points and a heavy point holds the ring; at 2 it is a round bowl whose bottom is the average, and the chain gets there in one step; towards 4 the bowl pulls round to the circle that just holds all the points.
-// Knob 4: Heaviness. -1 to 1, opening at 0.06. How unequal the weights are. At -1 every point weighs the same and the ring stays among them; higher, every few seconds one point swells to many times the rest, and where it outweighs the pull of the others at p near 1 the ring is held on it.
+// Knob 1: Hue. 0 to 1, opening at 0. Turns the whole picture round the grey axis once; at 0 the low ground is plum and climbs through magenta and rose, the contour lines and the ring are cream, the demand points are pale aqua and the chain of steps is gold.
+// Knob 2: Drift. 0.6 to 3, opening at 2. How fast the seven points wander, each on its own path of three slow waves; at 0.6 a point crosses the panel in about two minutes, at 3 in about twenty seconds. The weights keep their own pace.
+// Knob 3: Exponent. -0.7 to 2.5, opening at 0, which is p = 1.5. The power of the distances is p = 1.5 plus the knob, held at 1 below -0.5, so from 1 at the left end to 4 at the right. At 1 the cost is the plain sum of distances and a heavy point holds the ring; at 2 the ground is a round bowl whose bottom is the average and the chain gets there in one step; towards 4 the bowl is pulled round to the circle that just holds every point.
+// Knob 4: Heaviness. -1 to 1, opening at 0.06. How unequal the weights are. At -1 every point weighs the same and the ring stays among them; higher, every few seconds one point swells to many times the rest, and where it outweighs the pull of the others at p near 1 it takes the ring.
 //
-// What the picture is. Nine demand points p_i, each with a weight w_i, drift over the panel; every pixel x is charged
-// C(x) = sum w_i |x - p_i|^p. What is drawn is not C but M = (C / sum w)^(1/p), the power mean of the distances in LED: it has
-// the unit of a length, its slope is never more than 1, and it is 1 LED of M for 1 LED of walking whatever p is, so the
-// contour lines keep their spacing and width when p moves. Lines are drawn at every 6.4 LED of M on the absolute value, so
-// a new loop is born round the ring each time the minimum climbs through a multiple of it and one is swallowed when it falls
-// back; every fourth line is stronger. The width of a line is divided by the slope of M, which keeps it near two LED wide
-// where the ground is steep and lets it open out in the flat bowl.
+// What the picture is. Seven demand points p_i, each with a weight w_i, drift over the panel, and every pixel x is charged
+// C(x) = sum w_i |x - p_i|^p. What is drawn is not C but M = (C / sum w)^(1/p), the power mean of the distances in LED. It has
+// the unit of a length and a slope never above 1, so a contour line keeps its spacing when p moves. Lines are drawn at
+// every 6.5 LED of M on the absolute value, so a new loop is born round the ring each time the minimum climbs through a
+// multiple of it. Where the ground is gentle and the lines would stand more than 5.5 LED apart, a second tier of lines half that
+// far apart fades in between them, as on a survey map. The width of a line is divided by the slope of M, which keeps it
+// near two LED wide whether the ground is steep or flat. The ground colour climbs from plum with the height of M above its
+// own minimum, and it is shaded as relief lit from the upper left, so a cone at a demand point shows as a dimple.
 // The low point of the map is x*, the Weber point. It is found by Weiszfeld's iteration, started where it stopped on the
 // last frame and run twenty steps a frame: each step moves x to the mean of the demand points weighted by w_i |x - p_i|^(p-2).
 // For p = 2 that is one step to the centroid. For p above 2 the step is shortened by 1/(p - 1), or it overshoots and rings
-// (the step at p = 4 on two points is -2 times the error, so unshortened it grows). Where x lands on a demand point the
-// weight is infinite; the squared distance has 0.25 added before the power, which is the cost with the cone at every point
-// rounded off by half an LED. The honest consequence is that at p = 1 the minimum sits within an LED of a point that
-// holds it and never exactly on it. A point holds the ring when its weight is at least the length of the pull of all the
-// others, w_i >= |sum_j w_j (p_j - p_i) / |p_j - p_i||, which is the exact form of "heavier than the rest put together";
-// that is Kuhn's condition, and the Vardi-Zhang step is the same test made inside the iteration.
-// The chain: every 2 to 5 seconds a new run starts at the weighted centroid (the p = 2 answer, a hollow ring) and takes
-// a Weiszfeld step every 0.2 s, a dot at each landing and a line between dots, brightest at the newest, until the step is
-// under 0.15 LED or it has taken thirteen. It converges fast where the optimum is in the open and crawls where a point nearly
-// holds it, the ratio of one step to the last being |sum| / w_i there. Thin strings run from every point to the ring, brighter
-// for the point that pulls harder (w_i |x - p_i|^(p - 1)), which at p = 1 is just the weights: the Varignon frame with
+// (on two points at p = 4 the plain step is -2 times the error, so it grows). Where x lands on a demand point the weight
+// is infinite, so the squared distance has 0.25 added before the power. That is the cost with the cone at every point
+// rounded off by half an LED, and it is the only place the iteration differs from Weiszfeld's. The consequence is
+// that at p = 1 the minimum sits within an LED of a point that holds it and never exactly on it. This is a small epsilon,
+// not the Vardi-Zhang step, which would stand on the point and test the condition there. A point holds the ring when its
+// weight is at least the length of the pull of all the others, w_i >= |sum_j w_j (p_j - p_i) / |p_j - p_i||. That is the exact form of
+// "heavier than the rest put together", Kuhn's condition for the optimum to be a demand point; the picture does not test it,
+// the iteration finds it.
+// The chain: every 2 to 5 seconds a run starts at the weighted centroid, the p = 2 answer, marked by a gold ring, and takes a
+// Weiszfeld step every 0.2 s, a gold dot at each landing and a line between dots, brighter for the newer, until a step is under
+// 0.15 LED or it has taken thirteen. It lands in a step or two where the optimum is in the open and crawls where a point
+// nearly holds it, each step being about |sum| / w_i of the last. Thin strings run from every point to the ring, brighter
+// for the one that pulls harder, w_i |x - p_i|^(p - 1), which at p = 1 is only the weight: the Varignon frame with
 // the weights hanging through holes.
-// Weights: w_i = b_i (1 + A s_i). b_i breathes slowly between 0.4 and 2.5 of itself by the Heaviness knob, A grows with
-// its square up to 16, and s_i is a surge: every 6 to 17 s one point is chosen, rises over 2.5 s, holds 5 to 12 s and falls
-// over 4 s, so one or two at a time. The paths are three waves a point and axis with periods that do not divide one another,
-// and the weights and surges run on their own clock, so the picture does not come back.
+// Weights: w_i = b_i (1 + A s_i). b_i breathes between 0.4 and 2.5 times itself at the top of the Heaviness knob and stays 1 at
+// the bottom. A is 16 times the square of the knob's share, so 0 at -1, about 4.5 at the opening and 16 at the top. s_i is a surge: every 6 to
+// 17 s one point is chosen, rises over 2.5 s, holds for 5 to 12 s and falls over 4 s, so one or two are heavy at a time.
+// The paths are three waves a point and axis with periods that do not divide one another, and the weights and surges run on
+// their own clock, so the picture does not come back.
 
 const W = 64;
 const H = 128;
@@ -56,20 +60,20 @@ const STEP = 0.2;              // seconds between the chain's steps
 const MAXHOP = 13;
 const CAP = 196;               // the strongest channel is held under this
 const SPACING = 6.5;           // LED of M between the first tier of contour lines
-const RELIEF = 0.42, LX = -0.62, LY = -0.78;   // the ground is lit from the upper left
+const RELIEF = 0.32, LX = -0.62, LY = -0.78;   // the ground is lit from the upper left
 const TIERS = 2;
 const GMAX = [9, 0.59, 0.295, 0.148];   // the steepest slope at which each tier keeps its lines 5.5 LED apart
 const TIERA = [0.42, 0.34, 0.28, 0.22];
 const LS = 120;                 // M above its minimum at which the colour ramp ends
-const RING = 5.6;
+const RING = 4.9;
 
 // ---- the ground: plum, magenta, rose, apricot, by how far the cost is above its minimum ------------
 const STOPS = [
-  [0.00, 58, 22, 86],
-  [0.28, 100, 30, 112],
-  [0.55, 144, 42, 118],
-  [0.80, 176, 84, 116],
-  [1.00, 196, 122, 116],
+  [0.00, 56, 22, 84],
+  [0.28, 94, 30, 108],
+  [0.55, 134, 44, 114],
+  [0.80, 164, 78, 112],
+  [1.00, 184, 112, 108],
 ];
 const NL = 256;
 const LUT = new Float32Array((NL + 1) * 3);
@@ -88,6 +92,7 @@ const LUT = new Float32Array((NL + 1) * 3);
 const LINE = [214, 196, 172];   // contour lines and the ring: cream
 const DOT = [126, 214, 206];    // the demand points: pale aqua
 const CORE = [226, 244, 236];
+const GOLD = [214, 168, 100];   // the chain of steps and the point it starts from
 
 // ---- hue turned about the grey axis (YIQ rotation) --------------------------------------
 let m00 = 1, m01 = 0, m02 = 0, m10 = 0, m11 = 1, m12 = 0, m20 = 0, m21 = 0, m22 = 1;
@@ -449,13 +454,13 @@ export function draw(display, params) {
     const life = st.chLife;
     for (let k = 1; k < ch.length; k++) {
       const a = (0.25 + 0.75 * k / (ch.length - 1)) * life;
-      seg(ch[k - 1][0], ch[k - 1][1], ch[k][0], ch[k][1], 1.5, LINE, 0.22 * a);
+      seg(ch[k - 1][0], ch[k - 1][1], ch[k][0], ch[k][1], 1.5, GOLD, 0.16 * a);
     }
     for (let k = 1; k < ch.length; k++) {
       const a = (0.3 + 0.7 * k / (ch.length - 1)) * life;
-      disc(ch[k][0], ch[k][1], 1.5, LINE, 0.95 * a, 0);
+      disc(ch[k][0], ch[k][1], 1.5, GOLD, 0.95 * a, 0);
     }
-    ring(ch[0][0], ch[0][1], 2.6, 0.9, DOT, 0.95 * life);
+    ring(ch[0][0], ch[0][1], 2.6, 0.9, GOLD, 0.95 * life);
   }
 
   // the demand points
