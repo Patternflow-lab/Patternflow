@@ -622,7 +622,7 @@
   "localizationmicroscopy": { "label": "위치 결정 현미경", "color": "#ff5c8a" },
   "metamerism": { "label": "메타메리즘", "color": "#fe28a4" },
   "evolutionstrategies": { "label": "진화 전략", "color": "#25f6e7" },
-  "conemosaic": { "label": "원추세포 모자이크", "color": "#dd6918" },
+  "clogging": { "label": "출구 막힘", "color": "#dd6918" },
   "crumpling": { "label": "구김", "color": "#ccbf28" },
   "cophylogeny": { "label": "공계통", "color": "#8f3de0" }
 }
