@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Kirkendall Shells
 // Family:  kirkendall
-// Idea:    A micrograph of a dark warm substrate scattered with about twenty round metal nanoparticles, each at its own stage of turning into a hollow oxide shell: a smooth blue-grey metal disc with a glint takes a copper and gold oxide wall that grows outward fast and then ever more slowly (a parabolic law), the metal inside shrinks, dark voids with bright rims open on the boundary between metal and oxide, creep along it and run together into one big hole in the middle, the hollow shell stands for a while with a bright inner edge and then cracks and fades, while a fresh grain lands somewhere else, so the panel always holds every stage at once; how the holes open, creep and merge is a schedule of the picture's own, not a solved model.
+// Idea:    A micrograph of a dark cool charcoal substrate scattered with about twenty faceted metal nanocrystals, each at its own stage of turning into a hollow oxide shell: a silver-blue metal crystal with a glint takes a cool oxide wall, verdigris, teal, ultramarine or violet with a thin iridescent film along its edges and one flat shade for each of its sides, that grows outward fast and then ever more slowly, the metal inside shrinks, near-black voids with bright rims open on the boundary between metal and oxide, creep along it and run together into one big hole, the hollow crystal stands for a while and then cracks and fades, while a fresh grain lands somewhere else, so the panel always holds every stage at once; how the holes open, creep and merge is a schedule of the picture's own, not a solved model.
 // Author:  patternflow-lab
 // Date:    2026-12-02
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,13 +11,14 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Heat=0.5..4, Mismatch=-1..1, Size=-1..1
 //
-// Knob 1: Hue. 0 to 1, opening at 0. Turns every colour round the wheel together with its brightness kept. At 0 the metal is cold blue-grey, the oxide copper, rose and gold, the holes near-black with a gold rim and the substrate a warm dark grey; at 0.5 the metal is amber and the oxide blue-green; at 0.25 the oxide is violet.
-// Knob 2: Heat. 0.5 to 4, opening at 2. The temperature the grains are held at: every reaction runs e^(0.42 (K2 - 2)) times as fast, 0.53 times at 0.5 and 2.3 times at 4, and the oxide takes a warmer gold and a faint glow round it as it gets hotter. A grain lives about 105 s at 2, 45 s at 4 and 200 s at 0.5, and a small one lives shorter than a big one at every setting.
+// Knob 1: Hue. 0 to 1, opening at 0. Turns every colour round the wheel together with its brightness kept. At 0 the metal is silver-blue, each grain's oxide is somewhere between violet, ultramarine, teal and verdigris green with a thin film that runs from teal through blue and violet to pink along its edges, the holes are near-black with an ice-white rim and the substrate is a cool dark charcoal; at 0.25 the oxides are green, yellow-green and olive, at 0.5 amber, rose and salmon, at 0.75 magenta and violet.
+// Knob 2: Heat. 0.5 to 4, opening at 2. The temperature the grains are held at: every reaction runs e^(0.34 (K2 - 2)) times as fast, 0.6 times at 0.5 and 2 times at 4, and the oxide film's colours slide 0.12 of a turn along its loop from 2 to 4 while a faint glow rises round the grains and the oxide brightens a little. A grain lives about 100 s at 2, 50 s at 4 and 165 s at 0.5, and a small one lives shorter than a big one at every setting.
 // Knob 3: Mismatch. -1 to 1, opening at 0. The ratio of the two diffusivities, M = e^(1.1 + 1.1 K3): 1 at -1, 3 at 0, 9 at 1. The share of the vacancies that gather into holes is 1 - 1/M. At -1 no hole opens and the grain turns into a solid oxide ball that keeps a faint marker ring on its first surface; at 0 the one hole that is left is 0.64 of the grain's first radius across; at 1, 0.81, and the wall is thin.
 // Knob 4: Size. -1 to 1, opening at 0.06. How big the grains are and so how many: the mean first radius is 6.6 LED at the opening, 4.7 at -1 and 9.0 at 1, and the number of grains follows from the area, 21 at the opening, 39 at -1 and 12 at 1. Turn it and the grains of the wrong size crack and are replaced within half a minute, and the big ones have more holes, up to six, against one or two in a small grain.
 //
-// The model, and what it chooses. A grain is a disc of metal of radius R0 that turns into oxide from its outside. The metal ions run out through the oxide faster than the oxygen runs in, so the wall grows outward, and its thickness follows the parabolic law: with the reaction clock s running from 0 to 1, the front moves in as u = sqrt(s), the metal radius is R0 (1 - u) and the outer radius R0 (1 + (0.08 + 0.16 phi) u), phi = 1 - 1/M. The holes are not integrated. The hole that one grain ends with has radius 0.9 R0 phi^0.85, a choice, and it is split among one to six holes at least 1.5 LED across that open at s = 0.05 to 0.09 on the edge of the metal, where they bite into the disc. Each small hole slides along the edge to the big one and gives it its area over a stretch of s of 0.09, one after another from s = 0.15 on, nearest first (a merge schedule in place of vacancy diffusion and of Ostwald ripening), the whole hole grows to its final size over the rest of the run, lies off to one side of the metal that is left, and goes to the middle as the last of the metal runs out at s = 1. Where holes touch they join through a neck. Every constant is a choice made for the picture, and none was fitted to data.
-// A grain's life, in seconds of its own clock: bare for 3 to 10, the shell growing for 66 to 90, the hollow standing for 6 to 14, then cracking and fading over 7 to 11. Each grain's clock runs at its own pace, faster for a small grain (R0 to the power -0.8) and by a random temperature of about 30%, so no two are in step. A new grain lands where the biggest gap is, among a few random tries, and the substrate under it never repeats: slow haze that drifts on 20 to 70 second swings and a fine mottle on 40 to 100 second ones.
+// The model, and what it chooses. A grain is a disc of metal of radius R0, cut to its crystal outline, that turns into oxide from its outside. The metal ions run out through the oxide faster than the oxygen runs in, so the wall grows outward, and its thickness follows the parabolic law: with the reaction clock s running from 0 to 1, the front moves in as u = sqrt(s), the metal radius is R0 (1 - u) and the outer radius R0 (1 + (0.08 + 0.16 phi) u), phi = 1 - 1/M. The holes are not integrated. The hole that one grain ends with has radius 0.9 R0 phi^0.85, a choice, and it is split among one to six holes at least 1.5 LED across that open at s = 0.05 to 0.09 on the edge of the metal, where they bite into the disc. Each small hole slides along the edge to the big one and gives it its area over a stretch of s of 0.09, one after another from s = 0.15 on, nearest first (a merge schedule in place of vacancy diffusion and of Ostwald ripening), the whole hole grows to its final size over the rest of the run, lies off to one side of the metal that is left, and goes to the middle as the last of the metal runs out at s = 1. Where holes touch they join through a neck. Every constant is a choice made for the picture, and none was fitted to data.
+// How it is drawn. Each grain is a crystal with an uneven outline of five to seven sides, a little stretched and with its corners rounded, and every side has its own flat shade by how squarely it faces a lamp that wanders on 31 and 67 second swings, so the facets glint in turn. The oxide runs from a dark edge through the grain's own mid colour to a pale inner edge, with faint growth zones that follow the outline, and a thin iridescent film on both edges. The metal is a smooth disc with a glint, the holes are ragged and near-black with a bright rim on the wall the lamp reaches.
+// A grain's life, in seconds of its own clock: bare for 3 to 10, the shell growing for 62 to 84, the hollow standing for 6 to 14, then cracking and fading over 7 to 11. Each grain's clock runs at its own pace, faster for a small grain (R0 to the power -0.8) and by a random temperature of about 30%, so no two are in step. A new grain lands where the biggest gap is, among a few random tries, and the substrate under it never repeats: slow haze that drifts on 20 to 70 second swings and a fine mottle on 40 to 100 second ones.
 
 const W = 64, H = 128, NP = W * H;
 const { floor, ceil, abs, exp, sqrt, sin, cos, atan2, pow, min, max, PI } = Math;
@@ -53,11 +54,14 @@ function rot(c) {
   return [cl(m00 * r + m01 * g + m02 * b, 0, 255), cl(m10 * r + m11 * g + m12 * b, 0, 255), cl(m20 * r + m21 * g + m22 * b, 0, 255)];
 }
 const SRC = {
-  subA: [32, 32, 40], subB: [88, 74, 64],
-  met0: [52, 66, 96], met1: [112, 138, 170], met2: [176, 196, 218],
-  oxi0: [92, 52, 38], oxi1: [168, 104, 56], oxi2: [212, 170, 92],
-  oxr: [176, 84, 68], oxg: [192, 156, 62],
-  rim: [224, 192, 128], void: [12, 12, 22], vrim: [214, 168, 106], glow: [150, 84, 40],
+  subA: [24, 29, 38], subB: [60, 71, 88],
+  met0: [50, 64, 92], met1: [128, 148, 178], met2: [206, 220, 238],
+  d0: [56, 32, 116], m0: [104, 78, 204], b0: [188, 176, 244],
+  d1: [22, 38, 118], m1: [46, 88, 204], b1: [150, 196, 252],
+  d2: [16, 54, 104], m2: [34, 142, 176], b2: [146, 226, 222],
+  d3: [18, 64, 84], m3: [52, 172, 126], b3: [176, 238, 192],
+  iA: [64, 196, 176], iB: [72, 124, 232], iC: [152, 98, 226], iD: [214, 112, 196],
+  rim: [176, 226, 240], void: [10, 12, 22], vrim: [190, 228, 240], glow: [50, 110, 160],
 };
 let PAL = null;
 function buildPalette(h) {
@@ -77,6 +81,13 @@ function ramp3(a, b, c, k) {
     qr = b[0] + (c[0] - b[0]) * t; qg = b[1] + (c[1] - b[1]) * t; qb = b[2] + (c[2] - b[2]) * t;
   }
 }
+// four stops round a loop, t from 0 to 1 and back to the first
+function ramp4(a, b, c, d, t) {
+  t = (t - floor(t)) * 4;
+  const i = floor(t), f = t - i;
+  const x = i === 0 ? a : i === 1 ? b : i === 2 ? c : d, y = i === 0 ? b : i === 1 ? c : i === 2 ? d : a;
+  qr = x[0] + (y[0] - x[0]) * f; qg = x[1] + (y[1] - x[1]) * f; qb = x[2] + (y[2] - x[2]) * f;
+}
 function angdiff(to, from) {
   let d = (to - from) % TAU;
   if (d > PI) d -= TAU;
@@ -84,9 +95,59 @@ function angdiff(to, from) {
   return d;
 }
 
+// the outline of a crystal: an uneven polygon of five to eight sides with its corners rounded, as radius
+// against angle in NB steps, and which side each step belongs to, and each side's outward normal
+const NB = 90;
+function crystal(P) {
+  const n = P.nf;
+  const w = [];
+  let tw = 0;
+  for (let k = 0; k < n; k++) { w.push(R(0.4, 1.9)); tw += w[k]; }
+  const ar = R(0.74, 1), ra = R(0, PI), cr0 = cos(ra), sr0 = sin(ra);
+  const vx = [], vy = [], va = [];
+  let a = P.fa;
+  for (let k = 0; k < n; k++) {
+    const r = R(0.84, 1.1);
+    const ux = cos(a) * r, uy = sin(a) * r * ar;
+    va.push(a); vx.push(ux * cr0 - uy * sr0); vy.push(ux * sr0 + uy * cr0);
+    a += (TAU * w[k]) / tw;
+  }
+  P.fnx = new Float32Array(8); P.fny = new Float32Array(8);
+  for (let k = 0; k < n; k++) {
+    const ex = vx[(k + 1) % n] - vx[k], ey = vy[(k + 1) % n] - vy[k];
+    const l = sqrt(ex * ex + ey * ey) || 1;
+    P.fnx[k] = ey / l; P.fny[k] = -ex / l;
+  }
+  P.shape = new Float32Array(NB); P.side = new Uint8Array(NB);
+  const raw = new Float32Array(NB);
+  for (let b = 0; b < NB; b++) {
+    const th = P.fa + (TAU * (b + 0.5)) / NB, dx = cos(th), dy = sin(th);
+    let best = 1, bk = 0;
+    for (let k = 0; k < n; k++) {
+      const Ax = vx[k], Ay = vy[k], Bx = vx[(k + 1) % n], By = vy[(k + 1) % n];
+      const den = dx * (By - Ay) - dy * (Bx - Ax);
+      if (abs(den) < 1e-6) continue;
+      const t = (Ax * By - Ay * Bx) / den;
+      // the ray meets this edge inside it when its corner angles bracket the ray
+      const ca = Ax * dy - Ay * dx, cb = Bx * dy - By * dx;
+      if (t > 0 && ca * cb <= 0 && (Ax * dx + Ay * dy > -0.5 || t > 0)) { best = t; bk = k; break; }
+    }
+    raw[b] = best; P.side[b] = bk;
+  }
+  let sum = 0;
+  for (let pass = 0; pass < 2; pass++) {
+    const tmp = raw.slice();
+    for (let b = 0; b < NB; b++) raw[b] = 0.25 * tmp[(b + NB - 1) % NB] + 0.5 * tmp[b] + 0.25 * tmp[(b + 1) % NB];
+  }
+  for (let b = 0; b < NB; b++) sum += raw[b];
+  const mean = sum / NB;
+  for (let b = 0; b < NB; b++) P.shape[b] = raw[b] / mean;
+}
+
 // ---- one grain ---------------------------------------------------------------------------------
 function newGrain(x, y, R0) {
-  const inc = R(3, 10), Tc = R(66, 90), dwell = R(6, 14);
+  const inc = R(3, 10), Tc = R(62, 84), dwell = R(6, 14);
+  const nf = 5 + floor(rnd() * 3);  // sides of the crystal
   const ncr = 2 + floor(rnd() * 3);
   const cr = [], cd = [], cw = [], cl2 = [];
   let a0 = R(0, TAU);
@@ -94,14 +155,16 @@ function newGrain(x, y, R0) {
     a0 += R(0.9, 2.4);
     cr.push(a0); cd.push(R(0, 0.35)); cw.push(R(0.6, 1.1)); cl2.push(R(0.7, 1.25));
   }
-  return {
+  const P = {
     x, y, R0, jit: exp(0.26 * gauss()), inc, Tc, endAt: inc + Tc + dwell, endLen: R(7, 11),
-    age: 0, tone: R(-1, 1), hue: R(-1, 1), hs: R(0.86, 1.12), seed: rnd() * 100, ncr, cr, cd, cw, cl: cl2,
+    age: 0, tone: R(-1, 1), hue: R(-1, 1), hs: R(0.86, 1.12), nf, fa: R(0, TAU), ip: rnd(), fl: new Float32Array(8), seed: rnd() * 100, ncr, cr, cd, cw, cl: cl2,
     nv: -1, sn: R(0.05, 0.09), r0: 1.8,
     th: new Float32Array(NV), sh: new Float32Array(NV), mt: new Float32Array(NV),
     qj: new Float32Array(NV), pj: new Float32Array(NV),
     vx: new Float32Array(NV), vy: new Float32Array(NV), vr: new Float32Array(NV), nvis: 0,
   };
+  crystal(P);
+  return P;
 }
 // the reaction clock s, from 0 to 1, and the stage after it
 function clockOf(P) {
@@ -112,11 +175,11 @@ function nucleate(P, phi) {
   const n = cl(floor(0.62 * P.R0 * sqrt(phi) + 0.4), 1, NV);
   P.nv = n;
   P.r0 = 1.5 + 0.1 * (P.R0 - 6);
-  const th0 = R(0, TAU);
-  let tot = 0;
+  let tot = 0, th = R(0, TAU);
   for (let j = 0; j < n; j++) {
-    P.th[j] = th0 + (TAU * (j + R(-0.22, 0.22))) / n;
-    P.sh[j] = (j === 0 ? 1.3 : 1) * R(0.8, 1.2);
+    P.th[j] = th;
+    th += (TAU / n) * R(0.45, 1.55);
+    P.sh[j] = (j === 0 ? 1.4 : 1) * R(0.6, 1.4);
     tot += P.sh[j];
   }
   for (let j = 0; j < n; j++) P.sh[j] /= tot;
@@ -171,7 +234,7 @@ function targets(S) {
   const k = S.k;
   S.Rm = 6.6 * exp(0.33 * (k[3] - 0.06));
   S.N = cl(Math.round(21 * pow(6.6 / S.Rm, 1.8)), 10, MAXS);
-  S.hf = exp(0.42 * (k[1] - 2));
+  S.hf = exp(0.34 * (k[1] - 2));
   S.phi = 1 - exp(-(1.1 + 1.1 * k[2]));
 }
 function placeFor(S, R0) {
@@ -310,7 +373,7 @@ export function update(dt, input, params) {
 function drawSubstrate(S) {
   const buf = S.buf, t = S.t + S.t0;
   const GXN = W / NODE + 1, GXF = W / NODEF + 1;
-  for (let n = 0; n < S.nb.length; n++) S.nb[n] = 0.5 + 0.34 * sin(TAU * S.nf1[n] * t + S.np1[n]) + 0.25 * sin(TAU * S.nf2[n] * t + S.np2[n]);
+  for (let n = 0; n < S.nb.length; n++) S.nb[n] = 0.5 + 0.42 * sin(TAU * S.nf1[n] * t + S.np1[n]) + 0.3 * sin(TAU * S.nf2[n] * t + S.np2[n]);
   for (let n = 0; n < S.mb.length; n++) S.mb[n] = 0.12 * sin(TAU * S.mf[n] * t + S.mp[n]);
   const A = PAL.subA, B = PAL.subB;
   for (let y = 0; y < H; y++) {
@@ -383,12 +446,16 @@ function drawBody(S, P, st) {
   const cool = 1 - 0.35 * sm(e / 0.5);
   const tone = P.tone * 0.2 + 0.08 * hot;
   const tt = S.t + S.t0;
-  const light = (1 + 0.09 * sin(TAU * tt / (23 + 0.2 * P.seed) + P.seed)) * (1 + 0.07 * sin(TAU * tt / (53 + 0.17 * P.seed) + P.seed * 2));
-  const { oxi0, oxi1, oxi2, rim, met0, met1, met2 } = PAL;
-  // each grain's own copper: rose, plain or green-gold
-  const hk = abs(P.hue) * 0.6, hc = P.hue < 0 ? PAL.oxr : PAL.oxg;
-  const oxm = [oxi1[0] + (hc[0] - oxi1[0]) * hk, oxi1[1] + (hc[1] - oxi1[1]) * hk, oxi1[2] + (hc[2] - oxi1[2]) * hk];
+  const light = (1 + 0.12 * sin(TAU * tt / (17 + 0.12 * P.seed) + P.seed)) * (1 + 0.08 * sin(TAU * tt / (41 + 0.2 * P.seed) + P.seed * 2));
+  const { rim, met0, met1, met2, iA, iB, iC, iD } = PAL;
+  // each grain's own oxide, somewhere on the way from violet through ultramarine and teal to verdigris
+  const hu = (P.hue + 1) * 1.5, hi = hu > 2.999 ? 2 : floor(hu), hf = hu - hi;
+  const mixc = (a, b) => [a[0] + (b[0] - a[0]) * hf, a[1] + (b[1] - a[1]) * hf, a[2] + (b[2] - a[2]) * hf];
+  const oxi0 = mixc(PAL['d' + hi], PAL['d' + (hi + 1)]), oxm = mixc(PAL['m' + hi], PAL['m' + (hi + 1)]), oxi2 = mixc(PAL['b' + hi], PAL['b' + (hi + 1)]);
   const vcol = PAL.void, vrim = PAL.vrim;
+  // the facets: one flat shade for each side of the crystal, by how squarely it faces the lamp
+  for (let k = 0; k < P.nf; k++) P.fl[k] = P.fnx[k] * Lx + P.fny[k] * Ly;
+  const irPh = P.ip + 0.12 * hot + 0.14 * sin(TAU * tt / 43 + P.seed);
   // the primary hole's size, for where the cracks start
   let rin = 0;
   for (let j = 0; j < nvis; j++) rin = max(rin, P.vr[j]);
@@ -396,9 +463,14 @@ function drawBody(S, P, st) {
     for (let x = x0; x <= x1; x++) {
       const dx = x + 0.5 - cx, dy = y + 0.5 - cy;
       const rho = sqrt(dx * dx + dy * dy);
-      // a nanocrystal is not a circle: the outline is a little faceted
+      // a nanocrystal is not a circle: the outline is an uneven polygon with rounded corners
       const th = atan2(dy, dx);
-      const Rl = Ro * (1 + 0.035 * sin(3 * th + P.seed) + 0.025 * sin(5 * th + P.seed * 1.7) + 0.015 * sin(8 * th + P.seed * 2.9));
+      let tb = ((th - P.fa) / TAU) * NB - 0.5;
+      tb -= floor(tb / NB) * NB;
+      const b0 = floor(tb), bf = tb - b0, b1 = b0 + 1 === NB ? 0 : b0 + 1;
+      const qf = P.shape[b0] * (1 - bf) + P.shape[b1] * bf;
+      const Rl = Ro * qf * (1 + 0.02 * sin(3 * th + P.seed) + 0.015 * sin(5 * th + P.seed * 1.7));
+      const fk = P.side[bf < 0.5 ? b0 : b1];
       const dO = rho - Rl;
       if (dO > 0.7) continue;
       let alpha = st.alpha * cl(0.5 - dO, 0, 1);
@@ -428,35 +500,45 @@ function drawBody(S, P, st) {
         let best = 99;
         for (let j = 0; j < nvis; j++) {
           const ax = dx - P.vx[j], ay = dy - P.vy[j];
-          const dj = sqrt(ax * ax + ay * ay) - P.vr[j];
+          const aa = atan2(ay, ax) + j * 1.7;
+          const dj = sqrt(ax * ax + ay * ay) - P.vr[j] * (1 + 0.07 * sin(3 * aa + P.seed) + 0.05 * sin(5 * aa + P.seed * 1.9));
           if (dj < best) { best = dj; const il = 1 / (sqrt(ax * ax + ay * ay) + 0.001); vnx = ax * il; vny = ay * il; }
           if (dV === 99) dV = dj;
           else { const h = max(1.6 - abs(dV - dj), 0) / 1.6; dV = (dV < dj ? dV : dj) - h * h * 0.4; }
         }
       }
-      // the oxide: a dome with a bright inner edge and a dark rim
+      // the oxide: a faceted wall with a bright inner edge, growth zones, a dark rim and a thin iridescent film at both edges
       const dM = rm > 0.5 ? rho - rm : 99;
       const din = min(dM, dV);
       const nz = sqrt(max(0, 1 - (rho * rho) / (Rl * Rl)));
       const diff = (dx / Rl) * Lx + (dy / Rl) * Ly + nz * Lz;
-      const shade = (0.84 + 0.22 * diff) * light;
+      const fl = P.fl[fk];
+      const shade = (0.88 + 0.08 * diff + 0.5 * fl) * light;
       const gi = din < 90 ? exp(-max(din, 0) / 1.9) : 0;
+      const rr = rho / qf;
       const tex = sin(dx * 0.8 + P.seed) * sin(dy * 0.7 + P.seed * 1.3) + 0.6 * sin(dx * 1.7 + P.seed * 2.1) * sin(dy * 1.3 + P.seed * 0.7);
-      const kk = cl(0.22 + 0.5 * gi + 0.3 * (1 - rho / Rl) + tone + 0.05 * sin(rho * 2.1 + P.seed) + 0.06 * tex, 0, 1);
+      const kk = cl(0.3 + 0.34 * gi + 0.14 * (1 - rho / Rl) + tone + 0.07 * sin(rr * 2.3 + P.seed) + 0.05 * tex, 0, 1);
       ramp3(oxi0, oxm, oxi2, kk);
       let cr = qr * shade, cg2 = qg * shade, cb = qb * shade;
       const ro = sm((rho - (Rl - 1.4)) / 1.4);
       const eb = exp(-(Rl - rho) / 0.9) * (ndl > 0 ? pow(ndl, 1.5) : 0);
-      cr = cr * (1 - 0.45 * ro) + rim[0] * 0.55 * eb;
-      cg2 = cg2 * (1 - 0.45 * ro) + rim[1] * 0.55 * eb;
-      cb = cb * (1 - 0.45 * ro) + rim[2] * 0.55 * eb;
+      cr = cr * (1 - 0.35 * ro) + rim[0] * 0.55 * eb;
+      cg2 = cg2 * (1 - 0.35 * ro) + rim[1] * 0.55 * eb;
+      cb = cb * (1 - 0.35 * ro) + rim[2] * 0.55 * eb;
+      // the film: its colour runs round the ring and slides with the lamp and the heat
+      const wi = 0.4 * exp(-(Rl - rho) / 1.1) + 0.26 * gi;
+      if (wi > 0.01) {
+        ramp4(iA, iB, iC, iD, irPh + th / TAU + 0.3 * ndl);
+        const k2 = wi * 0.75;
+        cr += (qr * (0.7 + 0.5 * shade) - cr) * k2; cg2 += (qg * (0.7 + 0.5 * shade) - cg2) * k2; cb += (qb * (0.7 + 0.5 * shade) - cb) * k2;
+      }
+      // a glint on a facet that squarely faces the lamp
+      const gt = sm((fl - 0.78) / 0.2) * sm((rho / Rl - 0.5) / 0.3) * 0.26;
+      cr += (rim[0] - cr) * gt; cg2 += (rim[1] - cg2) * gt; cb += (rim[2] - cb) * gt;
       if (mark > 0.02) {
         const mk = exp(-((rho - R0) * (rho - R0)) / 0.8) * 0.3 * mark;
         cr *= 1 - mk; cg2 *= 1 - mk; cb *= 1 - mk;
       }
-      const ox = dx - Lx * Rl * 0.45, oy = dy - Ly * Rl * 0.45;
-      const so = exp(-(ox * ox + oy * oy) / (0.12 * Rl * Rl + 0.6)) * (0.12 + 0.3 * (1 - phi));
-      cr += (rim[0] - cr) * so; cg2 += (rim[1] - cg2) * so; cb += (rim[2] - cb) * so;
       const gr = 1 + 0.06 * S.grain[y * W + x];
       cr *= gr; cg2 *= gr; cb *= gr;
       // the metal core: a smooth disc with a glint
@@ -465,13 +547,15 @@ function drawBody(S, P, st) {
         if (aM > 0) {
           const nzm = sqrt(max(0, 1 - (rho * rho) / (rm * rm)));
           const dm = (dx / rm) * Lx + (dy / rm) * Ly + nzm * Lz;
-          ramp3(met0, met1, met2, cl(0.3 + 0.55 * dm, 0, 1));
+          ramp3(met0, met1, met2, cl(0.18 + 0.8 * dm, 0, 1));
           const hx = dx - Lx * rm * 0.42, hy = dy - Ly * rm * 0.42;
-          const sp = exp(-(hx * hx + hy * hy) / (0.14 * rm * rm + 0.6));
+          const hh = hx * hx + hy * hy;
+          const sp = 0.8 * exp(-hh / (0.05 * rm * rm + 0.5)) + 0.25 * exp(-hh / (0.3 * rm * rm + 1));
           const edge = exp(-abs(dM) / 0.8) * 0.2;
-          let mr = qr * light + (met2[0] - qr) * 0.55 * sp + rim[0] * edge * 0.4;
-          let mg = qg * light + (met2[1] - qg) * 0.55 * sp + rim[1] * edge * 0.4;
-          let mb = qb * light + (met2[2] - qb) * 0.55 * sp + rim[2] * edge * 0.4;
+          const dk = 1 - 0.4 * sm((rho - (rm - 1.8)) / 1.8);
+          let mr = (qr * light + (met2[0] - qr) * sp) * dk + rim[0] * edge * 0.4;
+          let mg = (qg * light + (met2[1] - qg) * sp) * dk + rim[1] * edge * 0.4;
+          let mb = (qb * light + (met2[2] - qb) * sp) * dk + rim[2] * edge * 0.4;
           cr += (mr - cr) * aM; cg2 += (mg - cg2) * aM; cb += (mb - cb) * aM;
         }
       }
@@ -479,7 +563,7 @@ function drawBody(S, P, st) {
       if (dV < 1) {
         const aV = cl(0.5 - dV, 0, 1);
         const ed = max(-dV, 0);
-        const lit = 0.42 + 0.58 * max(0, -(vnx * Lx + vny * Ly));
+        const lit = 0.28 + 0.72 * max(0, -(vnx * Lx + vny * Ly));
         const rimk = min(1, 1.4 * exp(-ed / 1.15)) * lit;
         const vr = vcol[0] + (vrim[0] - vcol[0]) * rimk;
         const vg = vcol[1] + (vrim[1] - vcol[1]) * rimk;
@@ -507,7 +591,7 @@ export function draw(display, params) {
   if (!params.S) update(0, { knobValues: [0, 2, 0, 0.06] }, params);
   const S = params.S;
   if (abs(S.k[0] - S.hue) > 0.002) { buildPalette(S.k[0]); S.hue = S.k[0]; }
-  const ang = -2.25 + 0.45 * sin(TAU * (S.t + S.t0) / 97) + 0.3 * sin(TAU * (S.t + S.t0) / 43 + 1);
+  const ang = -2.25 + 0.5 * sin(TAU * (S.t + S.t0) / 67) + 0.35 * sin(TAU * (S.t + S.t0) / 31 + 1);
   S.Lx = cos(ang); S.Ly = sin(ang);
   drawSubstrate(S);
   const sts = [];
