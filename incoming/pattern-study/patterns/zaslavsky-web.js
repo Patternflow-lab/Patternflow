@@ -43,7 +43,7 @@ const AX = new Float64Array(N), AY = new Float64Array(N);        // the anchor: 
 const CX = new Float64Array(N), CY = new Float64Array(N);        // running centre of what has been drawn
 const AGE = new Float64Array(N), LIFE = new Float64Array(N), STEPS = new Float64Array(N), WAIT = new Float64Array(N);
 const QI = new Int8Array(N), ALIVE = new Uint8Array(N);
-const RQ = new Float64Array(N), HB = new Float64Array(N), HA = new Float64Array(N), PH = new Float64Array(N);
+const RQ = new Float64Array(N), HA = new Float64Array(N), PH = new Float64Array(N);
 
 const ROTC = QS.map((q) => Array.from({ length: q }, (_, k) => cos((TAU * k) / q)));
 const ROTS = QS.map((q) => Array.from({ length: q }, (_, k) => sin((TAU * k) / q)));
@@ -87,7 +87,8 @@ export function setup(params) {
 }
 
 function clampKnobs(kv) {
-  return [cl(kv[0], 0, 1), cl(kv[1], 0.4, 6), cl(kv[2], 0, 1), cl(kv[3], 0, 1)];
+  const n = (i, d) => (kv[i] === kv[i] && kv[i] !== undefined ? kv[i] : d);
+  return [cl(n(0, 0), 0, 1), cl(n(1, 2), 0.4, 6), cl(n(2, 0), 0, 1), cl(n(3, 0.06), 0, 1)];
 }
 
 // ---- the window, recomputed every frame ---------------------------------------------
@@ -139,7 +140,7 @@ function ringFractions() {
       const x = 31.5 + (du * gcs + dv * gsn) / s, y = 63.5 + (-du * gsn + dv * gcs) / s;
       if (x > -1 && x < W && y > -1 && y < H) n++;
     }
-    RF[b] = max(n / 40, 0.17);
+    RF[b] = max(n / 40, 0.1);
   }
 }
 
@@ -209,7 +210,6 @@ function seed(st, i, tries) {
   AGE[i] = 0;
   STEPS[i] = 0;
   LIFE[i] = chaotic ? 9 + 34 * Math.random() : 16 + 50 * Math.random();
-  HB[i] = Math.random();
   HA[i] = 0.05 + 0.1 * Math.random();
   PH[i] = TAU * Math.random();
   ALIVE[i] = 1;
@@ -220,7 +220,7 @@ function seed(st, i, tries) {
 function wantQ(st, i) {
   const f = cl(st.fold, 0, 1) * (QS.length - 1);
   const base = min(floor(f), QS.length - 2);
-  return RQ[i] < sstep(0.38, 0.62, f - base) ? base + 1 : base;
+  return RQ[i] < sstep(0.43, 0.57, f - base) ? base + 1 : base;
 }
 
 function initState(params, kv) {
@@ -238,10 +238,10 @@ function initState(params, kv) {
   st.hue = st.ks[0];
   for (let i = 0; i < N; i++) {
     QI[i] = wantQ(st, i);
-    if (st.spent < 3.5e6 && seed(st, i, 40)) AGE[i] = Math.random() * LIFE[i] * 0.8;
+    if (st.spent < 1.5e6 && seed(st, i, 30)) AGE[i] = Math.random() * LIFE[i] * 0.8;
   }
   // two seconds of orbits unseen, so the first frame is already a picture
-  for (let f = 0; f < 60; f++) frame(st, 1 / 30, 1e9);
+  for (let f = 0; f < 60; f++) frame(st, 1 / 30, 30000);
   return st;
 }
 
@@ -398,33 +398,36 @@ export function update(dt, input, params) {
   fields(st);
 }
 
-// hue and gain fields over the panel: sums of plane waves that drift in time, the first written as a column term times a row term
-const colS = new Float32Array(W), colC = new Float32Array(W), rowS = new Float32Array(H), rowC = new Float32Array(H);
+// hue and gain fields over the panel: sums of plane waves that drift in time. A wave sin(2 pi (kx x + ky y + t / P + p)) is the sum
+// of a column term times a row term, so the 8192 LEDs cost a few multiplies each and no trigonometry.
+const WAVES = [
+  // kx, ky, period in seconds, phase
+  [0.0143, 0.0089, 83.7, 0.6],
+  [-0.0097, 0.0061, 131.3, 0.7],
+  [0.0071, 0.0113, 67.1, 0.1],
+  [-0.0123, -0.0052, 173.9, 0.45],
+];
+const wcS = new Float32Array(4 * W), wcC = new Float32Array(4 * W), wrS = new Float32Array(4 * H), wrC = new Float32Array(4 * H);
 function fields(st) {
   const t = st.t;
-  for (let y = 0; y < H; y++) {
-    const rowArg = TAU * (y * 0.0089 + t / 83.7 + 0.2);
-    rowS[y] = sin(rowArg);
-    rowC[y] = cos(rowArg);
+  for (let j = 0; j < 4; j++) {
+    const wv = WAVES[j];
+    for (let x = 0; x < W; x++) {
+      wcS[j * W + x] = sin(TAU * wv[0] * x);
+      wcC[j * W + x] = cos(TAU * wv[0] * x);
+    }
+    for (let y = 0; y < H; y++) {
+      const a = TAU * (wv[1] * y + t / wv[2] + wv[3]);
+      wrS[j * H + y] = sin(a);
+      wrC[j * H + y] = cos(a);
+    }
   }
-  for (let x = 0; x < W; x++) {
-    const colArg = TAU * (x * 0.0143 + 0.4);
-    colS[x] = sin(colArg);
-    colC[x] = cos(colArg);
-  }
-  const t2 = t / 131.3, t3 = t / 67.1, t4 = t / 173.9;
-  const c2 = cos(TAU * (t2 + 0.7)), s2 = sin(TAU * (t2 + 0.7));
-  const c3 = cos(TAU * (t3 + 0.1)), s3 = sin(TAU * (t3 + 0.1));
-  const c4 = cos(TAU * (t4 + 0.45)), s4 = sin(TAU * (t4 + 0.45));
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
-      const w1 = colS[x] * rowC[y] + colC[x] * rowS[y];
-      const a2 = TAU * (-x * 0.0097 + y * 0.0061);
-      const w2 = sin(a2) * c2 + cos(a2) * s2;
-      const a3 = TAU * (x * 0.0071 + y * 0.0113);
-      const w3 = sin(a3) * c3 + cos(a3) * s3;
-      const a4 = TAU * (-x * 0.0123 - y * 0.0052);
-      const w4 = sin(a4) * c4 + cos(a4) * s4;
+      const w1 = wcS[x] * wrC[y] + wcC[x] * wrS[y];
+      const w2 = wcS[W + x] * wrC[H + y] + wcC[W + x] * wrS[H + y];
+      const w3 = wcS[2 * W + x] * wrC[2 * H + y] + wcC[2 * W + x] * wrS[2 * H + y];
+      const w4 = wcS[3 * W + x] * wrC[3 * H + y] + wcC[3 * W + x] * wrS[3 * H + y];
       hueF[y * W + x] = 0.1 * w1 + 0.08 * w2;
       gainF[y * W + x] = 0.84 + 0.16 * (0.55 * w3 + 0.45 * w4);
     }
