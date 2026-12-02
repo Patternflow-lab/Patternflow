@@ -674,5 +674,10 @@
   "coagulation": { "label": "응집 방정식", "color": "#b6e35a" },
   "braggstack": { "label": "브래그 적층", "color": "#9d6bdc" },
   "wavepinning": { "label": "파동 고정 극성", "color": "#2fd0b0" },
-  "conductionladder": { "label": "전도 사다리", "color": "#f0b84a" }
+  "conductionladder": { "label": "전도 사다리", "color": "#f0b84a" },
+  "kellybet": { "label": "켈리 베팅", "color": "#fced19" },
+  "gamutslice": { "label": "색 공간 단면", "color": "#a587e0" },
+  "drumrecord": { "label": "지진 기록 드럼", "color": "#70dbe0" },
+  "nklandscape": { "label": "적합도 지형", "color": "#fc4cb6" },
+  "lorentzsky": { "label": "쏠리는 별하늘", "color": "#73c0ff" }
 }
