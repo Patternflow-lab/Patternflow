@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Zonohedron
 // Family:  zonohedron
-// Idea:    A pearly zonohedron, the sum of up to ten line segments in space, fills the panel and tumbles, every rhombic face ray cast exactly against its slab pair with bright bevelled seams that glint, while the segments wander over the sphere and new ones fade in as slivers that thicken into faces, so the body slides between a rhombic dodecahedron and rounder many-faced bodies and never repeats.
+// Idea:    A zonohedron of iridescent rhombic faces, the sum of up to ten line segments in space, tumbles close to the eye with every face ray cast exactly and bright bevelled seams that glint, while the segments wander over the sphere and new ones fade in as slivers that thicken into faces, so the body slides between a rhombic dodecahedron, the triacontahedron and rounder many-faced bodies without coming round twice.
 // Author:  patternflow-lab
 // Date:    2026-12-02
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,14 +11,14 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Zones=0..6, Reach=-1..1, Drift=0..1
 //
-// Knob 1: Hue. 0 to 1, opening at 0. Turns the faces round the wheel once from a pearl cyan at 0; the haze behind them swings between violet and sea green with it and never goes through orange, so no setting leaves a dark brown ground. The haze tint and the film on the faces also drift a few percent of a turn on their own.
-// Knob 2: Zones. 0 to 6, opening at 2. How many segments the body is the sum of, 4.5 + 0.9 Zones, so the opening is 6.3 and the end 9.6 (the tenth segment is a sliver there). Segment k is as long as clamp(zones - k, 0, 1), so the next one is a sliver of a face at first and thickens as the knob moves. A slow breathing of 0.5 Zone makes the same happen with the knob still.
-// Knob 3: Reach. -1 to 1, opening at 0. How close the eye is: the mean radius of the body is 24 LED at -1 and 46 at 1, and the eye sits 4.1 radii off at -1 and 2.7 at 1, so the near corner swells in perspective as you turn it up.
-// Knob 4: Drift. 0 to 1, opening at 0.06. The speed of the tumble and of the segments' wandering over the sphere, 0.7 times at 0 and 2.7 times at 1. The lights, the haze and the film drift at their own pace whatever this is set to.
+// Knob 1: Hue. 0 to 1, opening at 0. Turns the faces round the wheel once from a cyan at 0, with a spread of 0.44 of a turn between faces and a film that shifts it again with the angle and across each face. The haze behind swings between blue and violet with it, 0.1 of a turn either way from 0.72, and goes paler where it nears red, so no setting leaves a dark brown ground; the haze and the film also drift on their own.
+// Knob 2: Zones. 0 to 6, opening at 2. How many segments the body is the sum of, 4.5 + 0.9 Zones, so the opening is 6.3 and the end 9.9, which the tenth segment caps at 9.6. Segment k is as long as clamp(zones - k, 0, 1), so the next one is a sliver of a face at first and thickens as the knob moves. A breathing of 0.55 of a zone (two slow waves) does the same with the knob still, and each segment's length also swells and shrinks by 16 percent on its own wave.
+// Knob 3: Reach. -1 to 1, opening at 0. How close the eye is: the mean radius of the body is 25 LED at -1, 34 at 0 and 44 at 1, and the eye sits 4.0 radii off at -1, 3.3 at 0 and 2.7 at 1, so the near corner swells in perspective as you turn it up. The picture is stretched 1.28 times down the panel at every setting.
+// Knob 4: Drift. 0 to 1, opening at 0.06. The speed of the tumble and of the segments' wandering over the sphere, 0.7 times at 0 and 2.7 times at 1. The lights, the haze and the film drift at their own pace whatever this is set to, so the picture is never still at 0.
 //
-// What is drawn. The body is the sum over k of the segments [-g_k, g_k], g_k = s L_k u_k with u_k a unit vector wandering on the sphere by two sines in longitude and two in latitude, each with its own period (from 20 s to 90 s at Drift 0.7 times). Its support function is h(n) = s sum_k L_k |n . u_k| and its faces lie in the planes with normals u_i x u_j, so the body is the intersection of the 2 C(n,2) half-spaces |n_ij . x| <= h(n_ij). Each LED is one ray, cast through all the slab pairs by the slab method, up to 45 of them; the largest entry gives the face and the smallest exit the silhouette. Pixels on the silhouette get four rays.
-// The distance from the hit point to the nearest edge is exact in the face's plane: for every other plane it is the slack divided by the sine of the angle between the planes. That gives the seam, and the neighbour's normal for the bevel that catches the light.
-// What is cosmetic: the size is fixed so that the mean of the support function is one unit however many zones there are, a film colour that runs with the angle of the face and across it, two coloured lights that drift on the screen, a satin sheen and a hot spot, a haze of three drifting lobes and the bloom of the body spread over it.
+// What is drawn. The body is the sum over k of the segments [-g_k, g_k], g_k = s L_k u_k. The ten u_k start at the six five-fold axes of the icosahedron (the generators of the rhombic triacontahedron) and then four three-fold axes, each as far as it can be from those taken, so any first few are well spread, and each wanders in the plane across its axis by two sines a coordinate, up to 0.38 of a unit (21 degrees), on periods of 26 to 105 s of its own clock, which runs at 0.7 to 2.7 times real time. Its support function is h(n) = s sum_k L_k |n . u_k| and its faces lie in the planes with normals u_i x u_j, so the body is the intersection of the C(n,2) slabs |n_ij . x| <= h(n_ij), 45 at the most, and any such plane is a supporting plane whatever the lengths are, so a sliver segment never cuts the body wrongly. Each LED is one ray through all the slabs by the slab method: the largest entry gives the face and the smallest exit the silhouette, and the pixels on the silhouette get four rays.
+// The distance from the hit point to the nearest edge is exact in the face's own plane: for every other plane it is the slack divided by the sine of the angle between the planes. That gives the seam, and the neighbour's normal for the bevel that catches the light.
+// What is cosmetic: the size is fixed so that the mean of the support function is one unit however many zones there are, a film colour that runs with the angle of the face and across it, two point lights near the body that drift and change strength, a satin sheen and a hot spot, a tall lens (1.28 times down the panel) so the body fills more of the panel, a haze of six lobes that each wander and change colour and strength on their own, and the body's colour spread over the haze twice, close and wide.
 
 const W = 64;
 const H = 128;
@@ -319,7 +319,7 @@ export function draw(display, params) {
     hsv(hp + film, 0.66 + 0.16 * (1 - cs), 1, rgb);
     hsv(hp + film + 0.12, 0.3, 1, sc3);
     const sky = 0.5 - 0.5 * my;                     // the view's up is minus y
-    const amb = 0.26 + 0.08 * cs + 0.1 * sky;
+    const amb = 0.35 + 0.08 * cs + 0.1 * sky;
     const k1 = amb + 0.34 * d1 * gain1, kc1 = 0.14 * d1 * gain1, kc2 = 0.3 * d2 * gain2;
     let r = rgb[0] * k1 + c1r * kc1 + c2r * kc2;
     let g = rgb[1] * k1 + c1g * kc1 + c2g * kc2;
@@ -387,7 +387,7 @@ export function draw(display, params) {
     lx_[n] = 0.5 + 0.5 * sin(L.a * t + L.p) + 0.12 * sin(L.b * t + L.q);
     ly_[n] = 0.5 + 0.5 * sin(L.c * t + L.r) + 0.12 * sin(L.d * t + L.s);
     const inten = 0.55 + 0.45 * sin(L.e * t + L.u);
-    hazeHsv(hueB + L.off + 0.05 * sin(L.f * t + L.v), 0.6, 0.27 * inten, bg);
+    hazeHsv(hueB + L.off + 0.05 * sin(L.f * t + L.v), 0.6, 0.25 * inten, bg);
     lr_[n] = bg[0]; lg_[n] = bg[1]; lb_[n] = bg[2];
   }
   idx = 0;
