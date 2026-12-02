@@ -128,6 +128,9 @@ function init() {
     GR: new Float32Array(N),   // bloom
     GG: new Float32Array(N),
     GB: new Float32Array(N),
+    WR: new Float32Array(N),   // wide bloom
+    WG: new Float32Array(N),
+    WB: new Float32Array(N),
     tmp: new Float32Array(N),
     o: new Float64Array(8),
     rgb: [0, 0, 0],
@@ -162,7 +165,7 @@ export function draw(display, params) {
   const S = params.s;
   const t = S.t + 11, tm = S.tm + 30, tr = S.tr + 5;
   const K = S.kk;
-  const hue0 = 0.56 + cl(K[0], 0, 1) + 0.04 * sin(0.0337 * t + 1) + 0.03 * sin(0.0191 * t + 4.2);
+  const hue0 = 0.5 + cl(K[0], 0, 1) + 0.04 * sin(0.0337 * t + 1) + 0.03 * sin(0.0191 * t + 4.2);
   const hueB = 0.72 + 0.1 * sin(6.2832 * (cl(K[0], 0, 1) - 0.1)) + 0.05 * sin(0.0263 * t + 2) + 0.04 * sin(0.0149 * t + 0.3) + 0.03 * sin(0.0521 * t + 4);
   const reach = cl(K[2], -1, 1);
 
@@ -200,11 +203,11 @@ export function draw(display, params) {
   }
 
   // ---- camera
-  const rad = 34 * exp((reach < 0 ? 0.31 : 0.33) * reach) * (1 + 0.07 * sin(0.0367 * t + 1.0) + 0.04 * sin(0.0173 * t + 3.0));
+  const rad = 34 * exp((reach < 0 ? 0.31 : 0.26) * reach) * (1 + 0.07 * sin(0.0367 * t + 1.0) + 0.04 * sin(0.0173 * t + 3.0));
   const D = 3.3 * exp(-0.2 * reach) * (reach < 0 ? 1.0 : 1.0);
   const f = rad * D, invf = 1 / f;
-  const cx = 32 + 6 * sin(0.0571 * t + 1.0) + 4 * sin(0.0213 * t) + 2 * sin(0.0937 * t + 2);
-  const cy = 64 + 11 * sin(0.0447 * t + 0.5) + 7 * sin(0.0191 * t + 2.0) + 2 * sin(0.0813 * t + 4);
+  const cx = 32 + 6 * sin(0.0571 * t - 0.74) + 4 * sin(0.0213 * t) + 2 * sin(0.0937 * t - 1.2);
+  const cy = 64 + 11 * sin(0.0447 * t - 0.58) + 7 * sin(0.0191 * t - 0.25) + 2 * sin(0.0813 * t - 1.06);
 
   // ---- the slab pairs
   const nx = S.nx, ny = S.ny, nz = S.nz, ph = S.ph, pa = S.pa, pha = S.pha, phb = S.phb, pI = S.pi, pJ = S.pj;
@@ -311,12 +314,12 @@ export function draw(display, params) {
     const spec2 = pow(max(0, (mx * h2x + my * h2y + mz * h2z) * h2n), 30);
     // film colour: the pair's hue, then the angle and the place
     const i = pI[bi], j = pJ[bi];
-    const hp = hue0 + 0.06 + 0.17 * (GEN[i].hue + GEN[j].hue - 1);
+    const hp = hue0 + 0.05 + 0.22 * (GEN[i].hue + GEN[j].hue - 1);
     const film = 0.22 * (0.55 - cs) + 0.13 * sin(2.6 * (Xx * fdx + Xy * fdy) + filmA + 1.7 * (GEN[i].hue - GEN[j].hue)) + 0.08 * sin(3.1 * (Xy * fdx - Xx * fdy) + 0.7 * filmA);
     hsv(hp + film, 0.66 + 0.16 * (1 - cs), 1, rgb);
     hsv(hp + film + 0.12, 0.3, 1, sc3);
     const sky = 0.5 - 0.5 * my;                     // the view's up is minus y
-    const amb = 0.28 + 0.08 * cs + 0.12 * sky;
+    const amb = 0.26 + 0.08 * cs + 0.1 * sky;
     const k1 = amb + 0.34 * d1 * gain1, kc1 = 0.14 * d1 * gain1, kc2 = 0.3 * d2 * gain2;
     let r = rgb[0] * k1 + c1r * kc1 + c2r * kc2;
     let g = rgb[1] * k1 + c1g * kc1 + c2g * kc2;
@@ -371,17 +374,20 @@ export function draw(display, params) {
   blur(GR, tmp, 7); blur(GR, tmp, 7);
   blur(GG, tmp, 7); blur(GG, tmp, 7);
   blur(GB, tmp, 7); blur(GB, tmp, 7);
+  const WR = S.WR, WG = S.WG, WB = S.WB;
+  WR.set(GR); WG.set(GG); WB.set(GB);
+  blur(WR, tmp, 17); blur(WG, tmp, 17); blur(WB, tmp, 17);
 
   // ---- composite over a slow haze of six lobes, each wandering and changing its colour and its strength on its own
   const bg = [0, 0, 0], bs = [0, 0, 0];
-  hazeHsv(hueB - 0.03, 0.55, 0.13, bs);
+  hazeHsv(hueB - 0.03, 0.55, 0.16, bs);
   const lx_ = S.lx, ly_ = S.ly, lr_ = S.lr, lg_ = S.lg, lb_ = S.lb;
   for (let n = 0; n < NL; n++) {
     const L = LOBE[n];
     lx_[n] = 0.5 + 0.5 * sin(L.a * t + L.p) + 0.12 * sin(L.b * t + L.q);
     ly_[n] = 0.5 + 0.5 * sin(L.c * t + L.r) + 0.12 * sin(L.d * t + L.s);
     const inten = 0.55 + 0.45 * sin(L.e * t + L.u);
-    hazeHsv(hueB + L.off + 0.05 * sin(L.f * t + L.v), 0.6, 0.26 * inten, bg);
+    hazeHsv(hueB + L.off + 0.05 * sin(L.f * t + L.v), 0.6, 0.27 * inten, bg);
     lr_[n] = bg[0]; lg_[n] = bg[1]; lb_[n] = bg[2];
   }
   idx = 0;
@@ -399,10 +405,10 @@ export function draw(display, params) {
       const a = A[idx];
       const q = idx * 3;
       const ia = 1 - a;
-      const gk = 0.55;
-      const r = (bg[0] + GR[idx] * gk) * ia + BR[idx];
-      const g = (bg[1] + GG[idx] * gk) * ia + BG[idx];
-      const b = (bg[2] + GB[idx] * gk) * ia + BB[idx];
+      const gk = 0.5, gw = 0.7;
+      const r = (bg[0] + GR[idx] * gk + WR[idx] * gw) * ia + BR[idx];
+      const g = (bg[1] + GG[idx] * gk + WG[idx] * gw) * ia + BG[idx];
+      const b = (bg[2] + GB[idx] * gk + WB[idx] * gw) * ia + BB[idx];
       display.setPixel(x, y, knee(r), knee(g), knee(b));
     }
   }
