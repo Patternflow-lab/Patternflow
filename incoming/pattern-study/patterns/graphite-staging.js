@@ -17,7 +17,7 @@
 // Knob 4: Temperature. 0 to 1, opening at 0.06. The noise of the lattice gas, 0.09 at 0, 0.137 at the opening and 0.45 at 1, against a push of 2.0 between neighbouring gaps. At 0 the bands end in clean edges and the walls are still. At the opening the ends of a band wander a site or two. At 1 the ends fray, single ions wander through the empty gaps, the domain walls wander with them and about nine tenths of the panel is lit.
 //
 // The model. A lattice gas. Twenty-five gaps of thirty sites, a gap 4 LED tall and a site 2 LED wide, a sheet a 1 LED line between two gaps. A site holds one lithium ion or none. Two ions side by side in a gap attract by 0.3, so lithium gathers in runs. Two ions at the same place in gaps k apart repel by 2.0, 0.6, 0.3, 0.1 and 0.1 for k = 1 to 5, which is what makes lithium skip gaps: for one column alone the lowest energy is every sixth gap from a chemical potential mu of 0.02, every fourth from 0.32, every third from 0.92, every second from 1.52 to 4.7 and, after mixtures of pairs and singles, every gap from 6.2, as in the plateaus of lithium in graphite. Ions hop along a gap (Metropolis), one hop in twenty goes to the next gap, and the end site of every gap swaps ions with the electrolyte at mu. Nothing in the code is told what a stage is.
-// The drive. A progress p from 0 to 4.4 maps to mu through the plateaus. p moves in legs of 20 to 70 s to turning points in the stage 4, 3 and 2 plateaus, one leg in twelve to nearly empty (0.35 to 0.7) or to every gap filled (4.15 and over), with a rest of 3 to 20 s after half the legs and a wander of mu on top, so the cell never retraces. Each gap has a mouth on each edge and the voltage a mouth sees is the cell's plus an offset in p of about 1.6 rms, made of three slow waves along the stack and of ten knots a side that wander over about 20 s, so some gaps run a stage ahead of others and the left edge is not the right. This is the one thing added to the lattice gas, and it is what keeps the stack from being one stage at a time. Both edges start their own stripes, and where the fronts from the left and the right meet in different gaps they stop at a domain wall.
+// The drive. A progress p from 0 to 4.4 maps to mu through the plateaus. p moves in legs of 20 to 70 s to turning points in the stage 4, 3 and 2 plateaus, one leg in eight to nearly empty (0.35 to 0.7) or to every gap filled (4.15 and over), with a rest of 3 to 20 s after half the legs and a wander of mu on top, so the cell never retraces. Each gap has a mouth on each edge and the voltage a mouth sees is the cell's plus an offset in p of about 1.6 rms, made of three slow waves along the stack and of ten knots a side that wander over about 20 s, so some gaps run a stage ahead of others and the left edge is not the right. This is the one thing added to the lattice gas, and it is what keeps the stack from being one stage at a time. Both edges start their own stripes, and where the fronts from the left and the right meet in different gaps they stop at a domain wall.
 // The picture. A site is lit by its occupation smoothed over 0.22 s, in the colour of its stage: the mean of the gap to the next lithium above and the next below in its column, from gold at 1 through red, blue-violet and dark blue to a steel blue for single ions, blended where it is not a whole number. Slow clouds of light move in the bands, two broad glints of raking light slide over the stack, the empty gaps are near black, a full gap bleeds light into the sheet lines beside it, and the electrolyte edges flash where an ion crosses.
 
 const W = 64, H = 128;
@@ -93,8 +93,8 @@ function newLeg(st) {
   let tg = p;
   for (let tries = 0; tries < 8 && abs(tg - p) < 0.8; tries++) {
     const r = rnd(st), q = rnd(st);
-    if (up) tg = r < 0.08 ? 4.15 + 0.25 * q : r < 0.45 ? 2.75 + 0.75 * q : r < 0.78 ? 1.75 + 0.75 * q : 0.9 + 0.5 * q;
-    else tg = r < 0.08 ? 0.35 + 0.35 * q : r < 0.4 ? 0.9 + 0.5 * q : r < 0.75 ? 1.75 + 0.75 * q : 2.75 + 0.75 * q;
+    if (up) tg = r < 0.14 ? 4.15 + 0.25 * q : r < 0.48 ? 2.75 + 0.75 * q : r < 0.79 ? 1.75 + 0.75 * q : 0.9 + 0.5 * q;
+    else tg = r < 0.11 ? 0.35 + 0.35 * q : r < 0.42 ? 0.9 + 0.5 * q : r < 0.75 ? 1.75 + 0.75 * q : 2.75 + 0.75 * q;
     if ((tg > p) !== up) tg = p;
   }
   if (abs(tg - p) < 0.8) tg = up ? min(PMAX, p + 1.2) : max(0.35, p - 1.2);
@@ -176,11 +176,11 @@ function step(st, dt) {
   // mu: the plateau map plus a slow wander
   st.wob += (-st.wob * dt / 6 + 0.25 * sqrt(dt) * (rnd(st) + rnd(st) + rnd(st) - 1.5));
   // every gap has two mouths, and the voltage each sees is the cell's plus an offset in progress that wanders slowly from gap to gap and from side to side
-  const ph = st.ph, K = OUK, dw = dt * (0.5 + 0.5 * vs), tau = 22, kk = sqrt(2 * dw / tau) * 1.4;
+  const ph = st.ph, K = OUK, dw = dt * (0.5 + 0.5 * vs), tau = 22, kk = sqrt(2 * dw / tau) * 2.0;
   st.tw += dw;
   for (let q = 0; q < 2 * K; q++) st.ou[q] += -st.ou[q] * dw / tau + kk * (rnd(st) + rnd(st) + rnd(st) - 1.5) * 2;
   for (let g = 0; g < G; g++) {
-    const w = 0.9 * sin(TAU * (g / 23.7 + st.tw / 71.3) + ph[0]) + 0.6 * sin(TAU * (g / 15.1 - st.tw / 47.9) + ph[1]) + 0.5 * sin(TAU * (g / 38.3 + st.tw / 113.7) + ph[2]);
+    const w = 1.25 * sin(TAU * (g / 23.7 + st.tw / 71.3) + ph[0]) + 0.85 * sin(TAU * (g / 15.1 - st.tw / 47.9) + ph[1]) + 0.7 * sin(TAU * (g / 38.3 + st.tw / 113.7) + ph[2]);
     const u = g / (G - 1) * (K - 1), k0 = min(K - 2, floor(u));
     let f = u - k0; f = f * f * (3 - 2 * f);
     for (let side = 0; side < 2; side++) {
@@ -255,7 +255,7 @@ export function draw(display, params) {
   // colour clocks, none of whose periods divides another: the stack hue, the sheet tint, the brightness of the lithium and of the sheets
   const hc = st.ks[0] + 0.07 * sin(TAU * t / 143.7 + ph[0]) + 0.045 * sin(TAU * t / 93.1 + ph[1]);
   const hs = 0.6 + st.ks[0] + 0.45 * sin(TAU * t / 77.9 + ph[2]);
-  const ss = 0.3 + 0.12 * sin(TAU * t / 111.3 + ph[3]);
+  const ss = 0.2 + 0.08 * sin(TAU * t / 111.3 + ph[3]);
   const sv = 0.38 + 0.07 * sin(TAU * t / 53.3 + ph[4]);
   const bl = 1 + 0.09 * sin(TAU * t / 61.3 + ph[6]) + 0.05 * sin(TAU * t / 107.9 + ph[7]);
   // two broad slanted glints of raking light that wander over the stack on clocks of their own
@@ -280,9 +280,9 @@ export function draw(display, params) {
   // sheet silver, the dark of an empty gap, the electrolyte
   hsv(hs, ss, sv);
   const SR = cr * 255, SG = cg * 255, SB = cb * 255;
-  hsv(st.ks[0] + 0.62 + 0.2 * sin(TAU * t / 101.3 + ph[5]), 0.85, 0.07 + 0.012 * sin(TAU * t / 131.9 + ph[8]));
+  hsv(st.ks[0] + 0.64 + 0.09 * sin(TAU * t / 101.3 + ph[5]), 0.75, 0.07 + 0.012 * sin(TAU * t / 131.9 + ph[8]));
   const DR = cr * 255, DG = cg * 255, DB = cb * 255;
-  hsv(st.ks[0] + 0.56 + 0.2 * sin(TAU * t / 103.7 + ph[9]), 0.3, 0.95);
+  hsv(st.ks[0] + 0.58 + 0.12 * sin(TAU * t / 103.7 + ph[9]), 0.28, 0.95);
   const ER = cr * 255, EG = cg * 255, EB = cb * 255;
   // emission of every site, then of every gap at every x
   const SC = st.SC;
