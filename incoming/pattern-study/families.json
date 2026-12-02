@@ -659,5 +659,10 @@
   "noiseshaping": { "label": "잡음 정형", "color": "#e8508a" },
   "bryaneffect": { "label": "브라이언 효과", "color": "#c8a24a" },
   "munchflow": { "label": "체관 압력 흐름", "color": "#4fd18a" },
-  "dihedralmap": { "label": "이면각 지도", "color": "#38b6d8" }
+  "dihedralmap": { "label": "이면각 지도", "color": "#38b6d8" },
+  "meniscuspull": { "label": "메니스커스 끌림", "color": "#7fd6e6" },
+  "btreesplit": { "label": "B-트리 쪽 나눔", "color": "#dfa23b" },
+  "kirkendall": { "label": "커켄들 공공", "color": "#e5845a" },
+  "shockacceleration": { "label": "충격 가속", "color": "#a9b8ff" },
+  "weberpoint": { "label": "베버 입지", "color": "#d65fb0" }
 }
