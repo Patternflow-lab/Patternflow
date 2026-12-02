@@ -1,20 +1,20 @@
 // ===== Patternflow pattern =====
 // Title:   Turf Rally
 // Family:  tileturf
-// Idea:    Four teams of muted clay, sand, sage and slate own the tiles of one board that fills the panel, and every team sends a round ball straight across it at constant speed: where a ball runs into a tile of another team that tile flips to the ball's colour with a flash and a ripple and the ball bounces off its face, on its own turf it flies on and bounces only off the walls, and a team with little turf gets a faster ball, so the frontiers are pushed back and forth for as long as you watch and the map keeps churning without any team dying out or taking the board.
+// Idea:    Four teams in muted clay, sand, sage and slate own the tiles of one board that fills the panel and each sends a round ball straight across it: a ball that runs into another team's tile flips it to its colour with a flash and a ripple and bounces off its face, on its own turf it only bounces off the walls, and a team that holds little flies faster, so the frontiers are pushed back and forth and no team dies out or takes the board.
 // Author:  patternflow-lab
 // Date:    2026-12-02
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: Pong Wars (Koen van Gilst, 2024), from memory: two teams on a grid of squares, each with a ball that flips the opposing squares it hits and bounces off them; here four teams, a board that is regridded with the ownership resampled by area, balls by team that the knob adds and removes, and a catch-up rule on ball speed that keeps the shares of the four teams from running away
+// Lineage: Pong Wars (Koen van Gilst, 2024), from memory: two teams on a grid of squares, each with a ball that flips the opposing squares it hits and bounces off them; here four teams, a regridding board whose ownership is resampled by area, balls per team added and removed by a knob, and a catch-up rule on ball speed that keeps the four shares from running away
 // Round:   316
 // ===============================
 // @matrix 64x128
 // @knobs Hue=0..1, Speed=0.7..4, Tile=-1..1, Balls=1..4
 //
-// Knob 1: Hue. 0 to 1, opening at 0. Turns the four team colours round the wheel together with their brightness kept. At 0 the teams are clay, sand, sage and slate blue, and each ball is a lighter, slightly stronger tone of its team.
-// Knob 2: Speed. 0.7 to 4, opening at 2. How fast the balls fly: 8 LED a second at 0.7, 24 at 2 and 48 at 4, before the catch-up rule gives a small team up to half as much again. Low, you can follow each ball and read each flip; high, the frontiers boil.
-// Knob 3: Tile. -1 to 1, opening at 0. The size of a tile, from 3 LED (21 by 42 tiles) at -1 through 5.3 LED (12 by 24) at 0 to 10.7 LED (6 by 12) at 1. The board is regridded each time the knob crosses to the next tile count: the ownership is resampled by area, so every team keeps its share, and the old and new boards cross-fade for a third of a second. The balls keep flying through it.
-// Knob 4: Balls. 1 to 4, opening at 1. Balls per team. Turning it up launches a new ball for every team from inside its own turf, turning it down takes the last one of each team off the board. More balls flip more tiles, so the map churns faster and the frontiers get ragged.
+// Knob 1: Hue. 0 to 1, opening at 0. Turns the four team colours round the wheel together with their brightness kept. At 0 they are clay, sand, sage and slate blue, each ball a lighter, stronger tone of its team.
+// Knob 2: Speed. 0.7 to 4, opening at 2. How fast the balls fly: 8 LED a second at 0.7, 24 at 2 and 48 at 4, before the catch-up rule gives a small team up to half as much again. Low, each flip can be read; high, the frontiers boil.
+// Knob 3: Tile. -1 to 1, opening at 0. The size of a tile, from 3 LED (21 by 42 tiles) at -1 through 5.3 LED (12 by 24) at 0 to 10.7 LED (6 by 12) at 1. The board is regridded each time the knob reaches the next tile count: ownership is resampled by area, so every team keeps its share, and the old and new boards cross-fade for a third of a second while the balls keep flying.
+// Knob 4: Balls. 1 to 4, opening at 1. Balls per team. Turning it up launches a new ball for every team from inside its own turf, turning it down fades the last one of each team out. More balls flip more tiles, so the map churns faster and the frontiers get ragged.
 
 const W = 64, H = 128, NP = W * H;
 const { floor, ceil, abs, exp, sqrt, sin, cos, atan2, pow, min, max, round, PI } = Math;
@@ -38,15 +38,14 @@ const TSTEP = 0.9;               // LED between two trail samples
 const SPEED = 12;                // LED a second at Speed 1
 const MAXSUB = 0.45;             // longest step a ball takes before it looks again, LED
 const RALLY = 2.2;               // how much faster a team below a quarter of the board flies, per unit of share
-const RMIN = 0.72, RMAX = 1.5;   // and the limits of that
+const RMIN = 0.72, RMAX = 1.5;   // and its limits
 const NRIP = 48;                 // ripples alive at once
 const RIPT = 0.62;               // seconds a ripple lives
 const FLT = 0.55;                // seconds a flash lives
 const WARMT = 8;                 // seconds a fresh tile stays a little lighter
 const FADET = 0.34;              // seconds the old board cross-fades out after a regrid
 const BALLF = 0.45;              // seconds a ball takes to fade in or out when Balls changes
-// broad light that drifts over the board: six waves, in cycles an LED, their periods in seconds and their strength.
-// Six, so that the board never lights the same way twice
+// broad light that drifts over the board: six waves (cycles an LED, period in seconds, strength), so it never lights the same way twice
 const NW = 6;
 const LWX = [0.0105, -0.0062, 0.0049, 0.0136, -0.0088, 0.0031];
 const LWY = [0.0071, 0.0118, -0.0097, -0.0033, 0.0052, 0.0149];
