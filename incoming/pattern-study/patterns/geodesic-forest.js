@@ -11,20 +11,24 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Ignitions=0.5..4, Disorder=0.9..2.4, Memory=-1..1
 //
-// Knob 1: Hue. 0 to 1, opening at 0. Turns every colour round the wheel with its brightness kept; at 0 the fronts burn gold-white, age through coral and magenta to deep indigo over an ink-violet ground, and the threads are cream.
-// Knob 2: Ignitions. 0.5 to 4, opening at 2. How many new fires are lit on dry nodes in ten seconds; few give wide territories with long trunks, many give a crowded mosaic of small ones cut by seams.
-// Knob 3: Disorder. 0.6 to 2.2, opening at 0.6. The spread of the travel times (the sigma of a log-normal); low gives round, near-octagonal rings and straight rays, high gives torn fronts that leap ahead along fast highways and threads that wander and merge.
-// Knob 4: Memory. -1 to 1, opening at 0.06. How long a node stays wet, 12 s at -1, 37 s at the opening and 60 s at 1; short memory leaves thin rings on a dry ground, long memory keeps old territories and their trunks standing.
+// Knob 1: Hue. 0 to 1, opening at 0. Turns every colour round the wheel with its brightness kept; at 0 the fronts burn gold-white and age through amber, coral and magenta to violet over an ink-violet and deep-ember ground, and the threads are cream turning warm as their tree ages.
+// Knob 2: Ignitions. 0.5 to 4, opening at 2. About how many new fires are lit on dry nodes in ten seconds, more while much of the panel lies dry and fewer while it is nearly full; few give wide territories with long trunks, many a crowded mosaic of small ones cut by dark seams.
+// Knob 3: Disorder. 0.9 to 2.4, opening at 0.9. The spread of the travel times (the sigma of a log-normal); at 0.9 the rings are rough but round and the threads run nearly straight from their root, at 2.4 the fronts tear and leap ahead along fast highways and the threads wander and merge.
+// Knob 4: Memory. -1 to 1, opening at 0.06. How long a node stays wet, 8 s at -1, 16.7 s at the opening and 32 s at 1, each territory living half to nearly twice that; short memory leaves thin rings with short threads on a dry ground, long memory keeps big territories and whole trees standing.
 
 // The model, exactly where it can be: a 32 x 64 lattice of nodes, 2 LED apart, each joined to its 8
 // neighbours. Every link holds a standard normal number g, and its travel time is its length (1 or
-// the square root of 2) times exp(sigma g), scaled so the front moves about 7 LED a second whatever
+// the square root of 2) times exp(sigma g), scaled so the front moves about 6 LED a second whatever
 // sigma is (the speed table below was measured on a 201 x 201 lattice). Ignitions arrive as a Poisson
 // process at random dry nodes, and a multi-source Dijkstra with a binary heap, run over the Lab's
 // clock, wets each node at its first-passage time and remembers who wetted it (parent) and from which
-// ignition (owner). Simplified: a node dries after a fixed lifetime and its links are drawn afresh,
-// so the medium never fills up; a dried node can be reached again only by a front that is still
-// moving, never by the neighbours that already spread. g is clipped to +-3.
+// ignition (owner). The parent links are the shortest-path tree; the number of wet descendants of a
+// node sets how thick and bright its thread is, so the geodesics that merge into trunks stand out.
+// Simplified: a node dries after a lifetime (Memory times a factor drawn once per territory) and its
+// links are drawn afresh, so the medium never fills up; a dried node can be reached again only by a
+// front that is still moving, never by the neighbours that already spread, and never by the
+// territory that held it last (that would let one front chase its own tail round as a spiral).
+// g is clipped to +-3 and a link takes at most 4 s a unit length.
 
 const W = 64, H = 128, NPX = W * H;
 const NX = 32, NY = 64, NN = NX * NY;
@@ -57,8 +61,8 @@ function speedOf(s) {
   return SPD_T[SPD_T.length - 1];
 }
 const NODE_SPEED = 3; // nodes a second, 6 LED
-const LBASE = 16;
-const DRYLEAN = 4;
+const LBASE = 16; // Memory's lifetime at knob 0, in seconds; the knob doubles or halves it
+const DRYLEAN = 4; // how hard the ignition rate leans on the dry share
 const TWIST = 0.07; // the spread of the territories' own hue turns
 const LAMP = 0.16; // how strongly the wandering light shades the panel
 const TMAX = 4; // the slowest link, in seconds a unit length
@@ -122,7 +126,7 @@ function buildColours(st, hue) {
 const HCAP = 1 << 16;
 function makeState() {
   const st = {
-    T: 0, haz: 0, lastWet: 0, rate: 0.2, sig: 0.9, L: 37, owner: 0,
+    T: 0, haz: 0, lastWet: 0, rate: 0.2, sig: 0.9, L: LBASE, owner: 0,
     g: new Float32Array(4 * NN),
     wet: new Uint8Array(NN), arr: new Float64Array(NN), par: new Int32Array(NN), own: new Int32Array(NN),
     dryAt: new Float64Array(NN).fill(-1e9), dtone: new Float32Array(NN).fill(0.5), sub: new Float32Array(NN), dep: new Int32Array(NN), rt: new Int32Array(NN), ec: new Float64Array(NN), cut: new Float64Array(NN), sx: new Float32Array(NN), sy: new Float32Array(NN), last: new Int32Array(NN), seam: new Uint8Array(NN),
@@ -280,6 +284,7 @@ function step(st, dt) {
 
 export function setup(params) {
   params.st = null;
+  hasSpare = false;
 }
 
 export function update(dt, input, params) {
@@ -323,7 +328,7 @@ for (let v = 0; v < NN; v++) {
 function subtrees(st) {
   const { ord, sub, par, wet, arr } = st;
   let n = 0;
-  for (let v = 0; v < NN; v++) if (wet[v]) { ord[n++] = floor(arr[v] * 1000) * 4096 + v; sub[v] = 1; }
+  for (let v = 0; v < NN; v++) if (wet[v]) { ord[n++] = floor(arr[v] * 1e4) * 4096 + v; sub[v] = 1; }
   st.nOrd = n;
   ord.subarray(0, n).sort();
   for (let k = n - 1; k >= 0; k--) {
@@ -432,9 +437,9 @@ function field(st) {
   }
 }
 
-// one thread: a capsule from node to parent. Each LED keeps the strongest cover (times the thread's
-// alpha a), the cream share k of the thread that gave it (a twig is a lifted tint of its ground, a
-// trunk is cream) and a wider ink halo that sets the thread off its ground
+// one thread: a capsule between two smoothed thread points. Each LED keeps the strongest cover (times
+// the thread's alpha a), the cream share k of the thread that gave it (the rest is a warm peach, which
+// twigs and ageing trees lean to) and a wider ink halo that sets the thread off its ground
 function capsule(st, ax, ay, bx, by, rad, a, k) {
   const thr = st.thr, tws = st.tws, hal = st.hal;
   const x0 = max(0, floor(min(ax, bx) - rad - 2)), x1 = min(W - 1, floor(max(ax, bx) + rad + 2));
