@@ -11,14 +11,14 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Ramp=0..4, Harmonic=-1..1, Spread=0..1
 //
-// Knob 1: Hue. 0 to 1, opening at 0. Adds the knob to a base hue of 0.52, so the knob turns the picture once round the wheel and 0 is cyan. A particle keeps the hue of where it started, up to 0.24 of a turn either side of the base by its angle round its well and 0.1 more by how far out it began, so a sheared cloud is a rainbow of filaments, and every 10 to 32 s a patch of the cloud is dyed a hue 0.22 to 0.5 away. A colour wave of 0.07 and 0.05 runs through the cloud by energy, over 32 and 54 s. The palette also swings by 0.16 and 0.07 of a turn over 174 and 62 s, the haze by 0.14 over 257 s. At the opening the cloud runs from green through cyan to violet and pink, inside a violet separatrix.
-// Knob 2: Ramp. 0 to 4, opening at 2. How fast the RF programme moves between well shapes. The programme clock runs at 0.12 + exp(1.15 (K - 2)) of real time: 0.22 at 0, 0.43 at 1, 1.1 at 2, 3.6 at 3 and 10 at 4. A ramp takes 7 to 17 programme seconds, a hold 4 to 12 and a phase jump 2 to 4, so at the opening a ramp lasts 6 to 15 s against 3.9 s for a turn round a two-well bucket: the cloud breathes and sheds filaments. At 1 a ramp takes 17 to 39 s and a split is nearly clean. At 3 it takes 2 to 4.7 s and at 4 under 2 s, a sudden change that winds the cloud into spirals. At 0 a bucket stays 18 to 55 s between ramps of 33 to 76 s. The particles keep their pace, and the RF voltage breathes by 13 and 9 percent over 24 and 57 s while its phase wanders by 0.26 and 0.17 rad over 41 and 98 s, so a held bucket still stirs its bunch.
+// Knob 1: Hue. 0 to 1, opening at 0. Adds the knob to a base hue of 0.52, so the knob turns the picture once round the wheel and 0 is cyan. A particle keeps the hue of where it started, 0.16 to 0.25 of a turn either side of the base by its angle round its well and 0.1 more by how far out it began, so a sheared cloud is a rainbow of filaments, and every 8 to 24 s a patch of the cloud is dyed a hue 0.22 to 0.5 away. A colour wave of 0.07 and 0.05 runs through the cloud by energy, over 32 and 54 s, and patches of it drift by about 0.14. The palette also swings by 0.2 and 0.1 of a turn over 174 and 62 s, the haze by 0.14 over 257 s. At the opening the cloud runs from green through cyan to violet and pink, inside a violet separatrix.
+// Knob 2: Ramp. 0 to 4, opening at 2. How fast the RF programme moves between well shapes. The programme clock runs at 0.12 + exp(1.15 (K - 2)) of real time: 0.22 at 0, 0.43 at 1, 1.1 at 2, 3.6 at 3 and 10 at 4. A ramp takes 7 to 17 programme seconds, a hold 4 to 12 and a phase jump 2 to 4, so at the opening a ramp lasts 6 to 15 s against 3.9 s for a turn round a two-well bucket: the cloud breathes and sheds filaments. At 1 a ramp takes 17 to 39 s and a split is nearly clean. At 3 it takes 2 to 4.7 s and at 4 under 2 s, a sudden change that winds the cloud into spirals. At 0 a bucket stays 18 to 55 s between ramps of 33 to 76 s. The particles keep their pace, and the RF voltage breathes by 15 and 10 percent over 24 and 57 s while its phase wanders by 0.3, 0.2 and 0.12 rad over 41, 98 and 64 s.
 // Knob 3: Harmonic. -1 to 1, opening at 0. Which number of wells the programme picks next, the one it is in being picked 0.4 times as often. The chance of one to four wells is 8, 86, 5 and 0.5 percent at -1, 25, 41, 26 and 7 at 0, and 13, 7, 50 and 31 at 1. A bucket of n wells is a potential about 2 to 3 deep whose main term is cos(n phase): two wells are the fundamental against 0.6 to 1.55 of its second harmonic, three and four are the third and fourth harmonic with a little of the first, so the wells sit at +-80 degrees, at 0 and +-120, at +-45 and +-135. A bunch circles in 5.7, 3.9, 2.1 and 1.7 s in one to four wells.
-// Knob 4: Spread. 0 to 1, opening at 0.06. The emittance of the cloud. Fresh particles are drawn from a thermal bunch whose energy spread is 0.16 + 1.07 sqrt(K) scaled units, 4 rows at 0, 11 at the opening, 19 at 0.25 and 33 at 1, where the cloud fills the bucket, about 120 rows high, and shows the whole fish. The friction and kicks hold the cloud at that temperature too, over about three minutes, and each particle is drawn again once in 100 s on average. At 0 two tight bunches ring with light on their orbits, at the opening a bunch is a bright core in a halo with spiral arms, and at 1 the cloud is a field of light with the wells as bands.
+// Knob 4: Spread. 0 to 1, opening at 0.06. The emittance of the cloud. Fresh particles are drawn from a thermal bunch whose energy spread is 0.21 + sqrt(K) scaled units, 6 rows at 0, 12 at the opening, 19 at 0.25 and 32 at 1, where the cloud fills the bucket, about 120 rows high, and shows the whole fish. The friction and kicks hold the cloud at that temperature too, over about three minutes, and each particle is drawn again once in 55 s on average. At 0 two tight bunches ring with light on their orbits, at the opening a bunch is a bright core in a halo with spiral arms, and at 1 the cloud is a field of light with the wells as bands.
 //
-// The model. 3400 test particles (phase, energy), 4 symplectic Euler turns a frame: the energy takes a kick of minus the slope of the potential, then the phase moves by the energy. The potential is U = sum for h = 1 to 4 of A_h cos h(phase - s) + B_h sin h(phase - s), where s, the phase of the RF, jumps and wanders. The panel is one RF period wide (10.2 LED a radian), the energy up it 26.7 rows a unit, the rim at +-2.4. The separatrix is the level set of H = energy squared over 2 plus U through each hill of U (a fish for one well, a figure of eight for two), drawn 2 LED wide; the haze is the same H, so the wells show before the particles feel them.
-// The cloud feels a gentle friction, 0.006 per scaled time (175 s for an orbit's energy to fall by e), with kicks of the same temperature. A hundredth of the particles a second is drawn afresh, by exp(-(U - U_well) / T) across the wells, and any that reach the rim at once, so the cloud never leaks away. A fresh bunch is drawn 1.45 to 2 times too long and 0.75 too tall for its well, so it breathes.
-// The picture. Each particle splats a gaussian of sigma 1.12 LED, wrapped across the left and right edge, and half the light is blurred by a 1-2-1 kernel. The density goes through x to the 0.78 relative to the busiest 70 LED; the colour is the particles' mean, pushed from grey and whitened by up to 60 percent in a full core. The haze carries six drifting plane waves of 29 to 71 LED and 33 to 79 s that tint it in patches. They have no physics behind them, and neither has the colour wave through the cloud: they are the slow clocks of the two biggest masses.
+// The model. 3400 test particles (phase, energy), 4 symplectic Euler turns a frame: the energy takes a kick of minus the slope of the potential, then the phase moves by the energy. The potential is U = sum for h = 1 to 4 of A_h cos h(phase - s) + B_h sin h(phase - s), where s, the phase of the RF, jumps and wanders. The panel is one RF period wide (10.2 LED a radian), the energy up it 26.7 rows a unit, the rim at +-2.4. The separatrix is the level set of H = energy squared over 2 plus U through each hill of U (a fish for one well, a figure of eight for two); the haze is the same H, so the wells show before the particles feel them.
+// The cloud feels a gentle friction, 0.006 per scaled time (175 s for an orbit's energy to fall by e), with kicks of the same temperature. Nearly a fiftieth of the particles a second is drawn afresh, by exp(-(U - U_well) / T) across the wells, and any that reach the rim at once, so the cloud never leaks away. A fresh bunch is drawn too long and too short for its well, so it breathes.
+// The picture. Each particle splats a gaussian of sigma 1.12 LED, wrapped across the left and right edge, and half the light is blurred by a 1-2-1 kernel. The density goes through x to the 0.78 relative to the busiest 70 LED; the colour is the particles' mean, pushed from grey and whitened by up to 60 percent in a full core. Ten drifting plane waves of 29 to 71 LED and 33 to 79 s tint the haze, and five of them the cloud, in patches. They have no physics behind them, and neither has the colour wave through the cloud: they keep the picture from repeating.
 
 const W = 64, H = 128, NPX = W * H;
 const { floor, min, max, abs, exp, log, sqrt, sin, cos, atan2, pow, tanh, PI } = Math;
@@ -36,13 +36,13 @@ const DLIM = 2.4;               // energy deviation at the top and bottom edge, 
 const PXD = (H / 2) / DLIM;     // rows a unit of energy deviation is
 const PXR = W / TAU;            // columns a radian of RF phase is
 const RATE = 0.95;              // scaled time a second of panel
-const SUB = 4;                  // symplectic turns a frame
+const SUB = 4;                  // turns a frame
 const GAMMA = 0.006;            // damping of the energy deviation, per scaled time
-const REINJ = 0.01;             // chance a second that a particle is drawn again from the bunch
+const REINJ = 0.018;            // chance a second that a particle is drawn again from the bunch
 const SPL = 1.12;               // splat sigma, LED
 const TAPS = 8;
-const NWV = 6;                  // drifting waves of the haze
-const MISM = 1.45;              // least stretch of a fresh bunch in phase, so it breathes
+const NWV = 10;                 // drifting waves of the haze
+const MISM = 1.45;              // least stretch of a fresh bunch in phase
 const DEPTH = [0, 2.65, 2.55, 2.35, 2.15];   // depth of the potential for one to four wells
 
 const F32 = (n) => new Float32Array(n);
@@ -74,14 +74,11 @@ export function setup(params) {
     init: false, time: 0, rs: (Math.random() * 4294967296) >>> 0,
     k: [0, 2, 0, 0.06], ks: [0, 2, 0, 0.06],
     phi: F32(N), del: F32(N), hue: F32(N),
-    // the force table
     CT: [], ST: [], U: F32(M + 1), F: F32(M + 1), BM: F32(M + 1), BP: F32(M + 1), BW: F32(M + 1),
     hills: [], hillU: [],
-    // the programme
     A: [0, 0, 0, 0], B: [0, 0, 0, 0], shift: 0,
     w0: null, w1: null, mode: 'hold', pc: 0, tEnd: 0, tStart: 0, tr: 1, vs: 1,
     sig: 0.4, acc: 0, nCur: 1, tagAt: 6,
-    // the picture
     D: F32(NPX), R: F32(NPX), G: F32(NPX), Bl: F32(NPX),
     colU: F32(W), colF: F32(W), rowH: F32(H), rowD: F32(H),
     pk: 0, ph: [], dtl: 1 / 30,
@@ -95,9 +92,9 @@ export function setup(params) {
     st.CT.push(c); st.ST.push(s);
   }
   for (let i = 0; i < 8; i++) st.ph.push(rnd(st) * TAU);
-  // six plane waves that drift over the haze: wavelength 29 to 71 LED, period 33 to 79 s, at random angles
+  // ten drifting plane waves, at random angles
   st.wv = [];
-  const wl = [29, 37, 45, 53, 63, 71], wp = [33.1, 37.7, 44.9, 53.1, 61.7, 79.3];
+  const wl = [29, 33, 37, 41, 45, 53, 59, 63, 67, 71], wp = [33.1, 37.7, 41.9, 44.9, 48.3, 53.1, 57.7, 61.7, 70.3, 79.3];
   for (let j = 0; j < NWV; j++) {
     const th = rnd(st) * TAU;
     st.wv.push({ kx: (TAU / wl[j]) * cos(th), ky: (TAU / wl[j]) * sin(th), om: (TAU / wp[j]) * (rnd(st) < 0.5 ? -1 : 1), p: rnd(st) * TAU });
@@ -106,7 +103,6 @@ export function setup(params) {
   params.st = st;
 }
 
-// ---- the RF programme
 // amplitude c of the cos term with sign (positive: a well at phase 0) and a phase offset e: U = -c cos(h phi + e)
 function waypoint(st, n) {
   const c = [0, 0, 0, 0], e = [0, 0, 0, 0];
@@ -122,7 +118,6 @@ function waypoint(st, n) {
   }
   const A = [0, 0, 0, 0], B = [0, 0, 0, 0];
   for (let h = 0; h < NH; h++) { A[h] = -c[h] * cos(e[h]); B[h] = c[h] * sin(e[h]); }
-  // scale to the depth of the well
   let lo = 1e9, hi = -1e9;
   for (let i = 0; i < 96; i++) {
     const p = -PI + (i * TAU) / 96;
@@ -183,15 +178,14 @@ function progStep(st, dt) {
   const w0 = st.w0, w1 = st.mode === 'ramp' ? st.w1 : st.w0;
   // the RF voltage breathes and its phase wanders whatever the ramp knob says
   const t = st.time, ph = st.ph;
-  const mod = 1 + 0.13 * sin(TAU * t / 23.7 + ph[3]) + 0.09 * sin(TAU * t / 57.1 + ph[4]);
+  const mod = 1 + 0.15 * sin(TAU * t / 23.7 + ph[3]) + 0.1 * sin(TAU * t / 57.1 + ph[4]);
   for (let h = 0; h < NH; h++) {
     st.A[h] = (w0.A[h] + (w1.A[h] - w0.A[h]) * e) * mod;
     st.B[h] = (w0.B[h] + (w1.B[h] - w0.B[h]) * e) * mod;
   }
-  st.shift = w0.s + (w1.s - w0.s) * e + 0.26 * sin(TAU * t / 41.3 + ph[5]) + 0.17 * sin(TAU * t / 97.9 + ph[6]);
+  st.shift = w0.s + (w1.s - w0.s) * e + 0.3 * sin(TAU * t / 41.3 + ph[5]) + 0.2 * sin(TAU * t / 97.9 + ph[6]) + 0.12 * sin(TAU * t / 63.7 + ph[7]);
 }
 
-// ---- potential, force table, hills and basins
 function table(st) {
   const { A, B, U, F, CT, ST } = st;
   const Ac = [0, 0, 0, 0], Bc = [0, 0, 0, 0];
@@ -209,7 +203,7 @@ function table(st) {
     }
     U[m] = u; F[m] = f;
   }
-  // hills (local maxima of the potential) and the basin each node belongs to
+  // hills of the potential and the basin of each node
   const hl = [];
   for (let m = 0; m < M; m++) {
     const p = U[(m + M - 1) % M], q = U[m + 1 > M - 1 ? 0 : m + 1];
@@ -221,7 +215,6 @@ function table(st) {
     hl.push(am);
   }
   const basinMin = (a, b) => {
-    // lowest node of the stretch after hill a up to hill b, round the circle
     let best = (a + 1) % M, bv = 1e9;
     let m = a;
     for (let guard = 0; guard < M; guard++) {
@@ -263,7 +256,6 @@ function table(st) {
     }
   }
   BM[M] = BM[0]; BP[M] = BP[0]; BW[M] = BW[0];
-  // the distinct hill energies, highest first
   const lv = [];
   for (let j = 0; j < k; j++) lv.push(U[hl[j]]);
   lv.sort((x, y) => y - x);
@@ -275,9 +267,8 @@ function table(st) {
   st.uMin = lo;
 }
 
-// ---- particles
 function spread(k4) {
-  return 0.16 + 1.07 * sqrt(cl(k4, 0, 1));
+  return 0.21 + 1.0 * sqrt(cl(k4, 0, 1));
 }
 
 function inject(st, i, age) {
@@ -299,15 +290,15 @@ function inject(st, i, age) {
   const u = (d * om) / sig, v = dl / sig;
   const th = atan2(v, u), r = sqrt(u * u + v * v);
   const t = st.time - age;
-  const h0 = 0.07 * sin(0.0113 * t + 1.1);
+  const h0 = 0.15 * sin(0.0113 * t + 1.1) + 0.08 * sin(0.0293 * t + 2.0);
   const th0 = 0.0173 * t + 2.1;
   st.phi[i] = phi > PI ? phi - TAU : phi < -PI ? phi + TAU : phi;
   st.del[i] = dl;
-  st.hue[i] = h0 + 0.24 * cos(th - th0) + 0.1 * tanh(0.7 * (r - 1.3));
+  st.hue[i] = h0 + (0.26 - 0.1 * min(1, sig)) * cos(th - th0) + 0.1 * tanh(0.7 * (r - 1.3));
 }
 
 
-// a patch of the cloud is dyed a new hue now and then, so a shear shows as coloured filaments
+// now and then a patch of the cloud is dyed a new hue
 function tag(st) {
   const { phi, del, hue } = st;
   for (let tr = 0; tr < 6; tr++) {
@@ -360,7 +351,7 @@ function step(st, dt) {
     del[i] = d;
     if (!(d <= lim && d >= -lim)) inject(st, i, 0);
   }
-  if (st.time >= st.tagAt) { tag(st); st.tagAt = st.time + 10 + 22 * rnd(st); }
+  if (st.time >= st.tagAt) { tag(st); st.tagAt = st.time + 8 + 16 * rnd(st); }
   st.acc += N * REINJ * dt;
   while (st.acc >= 1) {
     st.acc -= 1;
@@ -395,7 +386,6 @@ export function update(dt, input, params) {
   step(st, cl(dt || 0, 0, 0.1));
 }
 
-// ---- picture
 const WXS = F32(TAPS), WYS = F32(TAPS);
 const TMP = F32(NPX);
 // half the light stays, half is spread by a 1-2-1 kernel, so a lone particle is a glow and not a dot
@@ -417,7 +407,13 @@ export function draw(display, params) {
   const { D, R, G, Bl, phi, del, hue, U, F, colU, colF, rowH, rowD } = st;
   D.fill(0); R.fill(0); G.fill(0); Bl.fill(0);
   const t = st.time;
-  const hb = 0.52 + st.ks[0] + 0.16 * sin(TAU * t / 173.9 + st.ph[0]) + 0.07 * sin(TAU * t / 61.7 + st.ph[1]);
+  const hb = 0.52 + st.ks[0] + 0.2 * sin(TAU * t / 173.9 + st.ph[0]) + 0.1 * sin(TAU * t / 61.7 + st.ph[1]);
+  const { WSX, WCX, WSY, WCY, wv } = st;
+  for (let j = 0; j < NWV; j++) {
+    const c = wv[j].p - wv[j].om * t;
+    for (let x = 0; x < W; x++) { const a = wv[j].kx * x + c; WSX[j * W + x] = sin(a); WCX[j * W + x] = cos(a); }
+    for (let y = 0; y < H; y++) { const a = wv[j].ky * y; WSY[j * H + y] = sin(a); WCY[j * H + y] = cos(a); }
+  }
   const inv2 = 1 / (2 * SPL * SPL);
   const sc = M / TAU;
   const uMin = st.uMin, eOut = st.hillU[0];
@@ -436,7 +432,11 @@ export function draw(display, params) {
     const qu = (phi[i] + PI) * sc, ju = min(qu | 0, M - 1);
     const ui = U[ju] + (U[ju + 1] - U[ju]) * (qu - ju);
     const ei = (0.5 * del[i] * del[i] + ui - uMin) * eInv;
-    let hh = hue[i] + hb + 0.07 * sin(3.0 * ei - w1) + 0.05 * sin(5.1 * ei - w2);
+    // the same waves that tint the haze tint the cloud in patches
+    const cx = (ix + 3) & (W - 1), cy = cl(iy + 3, 0, H - 1);
+    let sp = 0;
+    for (let j = 5; j < NWV; j++) sp += WSX[j * W + cx] * WCY[j * H + cy] + WCX[j * W + cx] * WSY[j * H + cy];
+    let hh = hue[i] + hb + 0.2 * 0.45 * sp + 0.07 * sin(3.0 * ei - w1) + 0.05 * sin(5.1 * ei - w2);
     hh -= floor(hh);
     const ci = ((hh * 360) | 0) * 3;
     const cr = PAL[ci], cg = PAL[ci + 1], cb = PAL[ci + 2];
@@ -465,7 +465,6 @@ export function draw(display, params) {
   st.pk += (pkNow - st.pk) * (1 - exp(-st.dtl / 3));
   const dn = 1.0 * pow(st.pk, 0.7) * pow(22, 0.3);
 
-  // columns and rows of the potential
   for (let x = 0; x < W; x++) {
     const q = ((x + 0.5) / W) * M, j = q | 0, f = q - j;
     colU[x] = U[j] + (U[j + 1] - U[j]) * f;
@@ -480,12 +479,6 @@ export function draw(display, params) {
   // colours of the haze and of the separatrix
   const hz = 0.52 + st.ks[0] + 0.14 * sin(TAU * t / 257.3 + st.ph[2]);
   const hw1 = TAU * t / 43.1 + st.ph[4], hw2 = TAU * t / 71.9 + st.ph[6];
-  const { WSX, WCX, WSY, WCY, wv } = st;
-  for (let j = 0; j < NWV; j++) {
-    const c = wv[j].p - wv[j].om * t;
-    for (let x = 0; x < W; x++) { const a = wv[j].kx * x + c; WSX[j * W + x] = sin(a); WCX[j * W + x] = cos(a); }
-    for (let y = 0; y < H; y++) { const a = wv[j].ky * y; WSY[j * H + y] = sin(a); WCY[j * H + y] = cos(a); }
-  }
   for (let y = 0; y < H; y++) {
     const ry = (y - 63.5) / 64;
     for (let x = 0; x < W; x++) {
@@ -497,13 +490,13 @@ export function draw(display, params) {
       const e = (Hh - uMin) / max(0.3, eOut - uMin);
       let hzv = e < 1 ? 0.1 + 0.09 * exp(-2.6 * e) : 0.04 + 0.16 * exp(-3 * e);
       let sb = 0, sh = 0;
-      for (let j = 0; j < 3; j++) {
+      for (let j = 0; j < 5; j++) {
         sb += WSX[j * W + x] * WCY[j * H + y] + WCX[j * W + x] * WSY[j * H + y];
-        sh += WSX[(j + 3) * W + x] * WCY[(j + 3) * H + y] + WCX[(j + 3) * W + x] * WSY[(j + 3) * H + y];
+        sh += WSX[(j + 5) * W + x] * WCY[(j + 5) * H + y] + WCX[(j + 5) * W + x] * WSY[(j + 5) * H + y];
       }
-      sb *= 1 / 3; sh *= 1 / 3;
-      hzv *= vg * (1 + 0.25 * sin(3.4 * e - hw1) + 0.15 * sin(6.3 * e - hw2) + 0.8 * sb);
-      let hq = hz + 0.1 + 0.5 * sh;
+      sb *= 0.45; sh *= 0.45;
+      hzv *= vg * (1 + 0.25 * sin(3.4 * e - hw1) + 0.15 * sin(6.3 * e - hw2) + 1.0 * sb);
+      let hq = hz + 0.1 + 0.6 * sh;
       const hzi = (((hq - floor(hq)) * 360) | 0) * 3;
       let r = PAL[hzi] * hzv, g = PAL[hzi + 1] * hzv, bl = PAL[hzi + 2] * hzv;
       // separatrices
