@@ -9,7 +9,7 @@
 // Round:   320
 // ===============================
 // @matrix 64x128
-// @knobs Hue=0..1, Epistasis K=0..12, Drift=-1..1, Walkers=-1..1
+// @knobs Hue=0..1, Epistasis K=1..12, Drift=-1..1, Walkers=-1..1
 //
 // Knob 1: Hue.
 // Knob 2: Epistasis K.
@@ -23,17 +23,18 @@ const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
 
 const NL = 13;                  // loci
 const REC = 1 / 6;              // seconds between two recomputations of the landscape
-const FREQ0 = 0.014, FREQ1 = 0.05; // cycles a second of one table entry, at drift 1
-const FLOOR = 0.26;
-const LMAX = 0.80;
-const WV1 = 0.4, WR = 0.3, WH = 0.3, GAIN = 2.2;
+const FREQ0 = 0.028, FREQ1 = 0.09; // cycles a second of one table entry, at drift 1
+const FLOOR = 0.40;
+const LMAX = 0.94;
+const WV1 = 0.5, WR = 0.5, GAIN = 1.9;
 const TINT = 0.5;
 const HSH = 0.45;
 const CAP = 238;
 const PRE = 1 / 1.62;
-const GLOW = 0.3;
+const GLOW = 0.5;
+const TAUC = 0.8;
 const NH = 22;                  // most halos at once
-const MAXW = 24;
+const MAXW = 32;
 
 // ---- layout: genotype <-> pixel ----------------------------------------------------
 const gray = (v) => v ^ (v >> 1);
@@ -44,9 +45,6 @@ for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
   pix2g[y * W + x] = g;
   g2pix[g] = y * W + x;
 }
-
-const HDT = new Float32Array(NP);
-for (let g = 0; g < NP; g++) { let c = 0; for (let v = g; v; v &= v - 1) c++; HDT[g] = max(0, 1 - c / 5); }
 
 // ---- hash --------------------------------------------------------------------------
 function hash(a) {
@@ -78,13 +76,13 @@ function rot(c) {
 }
 // the hue of a basin, by where its peak stands on the panel
 const PAL = [
-  [0.00, 20, 205, 185],
-  [0.17, 40, 150, 240],
-  [0.34, 110, 95, 245],
-  [0.50, 210, 70, 215],
-  [0.65, 245, 75, 140],
-  [0.80, 250, 115, 80],
-  [1.00, 250, 185, 55],
+  [0.00, 0, 215, 180],
+  [0.17, 20, 135, 255],
+  [0.34, 105, 50, 255],
+  [0.50, 225, 30, 205],
+  [0.65, 255, 45, 120],
+  [0.80, 255, 100, 35],
+  [1.00, 255, 180, 0],
 ];
 const NC = 256;
 function buildPalette(st, hue) {
@@ -104,10 +102,8 @@ function buildPalette(st, hue) {
 // the palette position of a peak at pixel p
 const uPix = new Uint8Array(NP);
 for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-  {
-    const u = (x / (W - 1) + 0.62 * y / (H - 1)) / 1.62;
-    uPix[y * W + x] = cl(((0.5 + (u - 0.5) * 1.35) * NC) | 0, 0, NC);
-  }
+  const u = (x / (W - 1) + 0.62 * y / (H - 1)) / 1.62;
+  uPix[y * W + x] = cl(((0.5 + (u - 0.5) * 0.9) * NC) | 0, 0, NC);
 }
 
 // ---- state -------------------------------------------------------------------------
@@ -118,12 +114,11 @@ function initState() {
     tseed: new Int32Array(NL * (NL + 1)),
     tab: new Float32Array(NP), L0: new Float32Array(NP), L1: new Float32Array(NP),
     F: new Float32Array(NP), ptr: new Int32Array(NP),
-    A: new Float32Array(NP * 3), D: new Float32Array(NP * 3), buf: new Float32Array(NP * 3), nxt: new Float32Array(NP * 3),
+    cur: new Float32Array(NP * 3), buf: new Float32Array(NP * 3), nxt: new Float32Array(NP * 3),
     pal: new Float32Array((NC + 1) * 3), hueNow: -1,
-    bmin: new Float32Array(NP), gl: new Float32Array(NP),
-    T: 0, K: 2, s: 1, acc: 0, t: 0,
+    bmin: new Float32Array(NP), gl: new Float32Array(NP), glp: new Float32Array(NP),
+    T: 0, K: 2, acc: 0,
     walkers: [],
-    nW: 12,
   };
   // the neighbours of each locus: a fixed order, so that K+1 loci are the locus and its first K
   let r = 12345;
@@ -151,13 +146,54 @@ function level(st, k, out) {
     let m = 0;
     do {
       const h = hash(sd + Math.imul(m, 0x9e3779b1));
+      const h2 = hash(h + 0x632be5ab);
       let p = (h & 0xffff) / 65536 + (FREQ0 + ((h >>> 16) / 65536) * (FREQ1 - FREQ0)) * T;
-      p -= floor(p);
-      const x = 2 * p - 1;
-      tab[m] = 4 * x * (1 - (x < 0 ? -x : x));
+      let q = (h2 & 0xffff) / 65536 + (FREQ0 + ((h2 >>> 16) / 65536) * (FREQ1 - FREQ0)) * T;
+      p -= floor(p); q -= floor(q);
+      const x = 2 * p - 1, y = 2 * q - 1;
+      tab[m] = 2.83 * (x * (1 - (x < 0 ? -x : x)) + y * (1 - (y < 0 ? -y : y)));
       m = (m - mask) & mask;
     } while (m !== 0);
     for (let g = 0; g < NP; g++) out[g] += tab[g & mask];
+  }
+}
+
+// a slow wash of four plane waves moves the hue index across the panel, by up to 0.2 of the palette
+const WS = [
+  { lx: 83, ly: 47, T: 37, p: 0.9, a: 0.11 },
+  { lx: -61, ly: 109, T: -53, p: 3.8, a: 0.11 },
+  { lx: 127, ly: -71, T: 71, p: 5.6, a: 0.09 },
+  { lx: 53, ly: 61, T: -29, p: 2.4, a: 0.07 },
+];
+const WL = [
+  { lx: 97, ly: -57, T: 43, p: 1.7, a: 0.09 },
+  { lx: 71, ly: 89, T: -61, p: 4.4, a: 0.09 },
+  { lx: -113, ly: 67, T: 89, p: 0.3, a: 0.07 },
+  { lx: 59, ly: -131, T: -31, p: 5.1, a: 0.05 },
+];
+const washL = new Float32Array(NP);
+const cS = new Float32Array(4 * W), cC = new Float32Array(4 * W), rS = new Float32Array(4 * H), rC = new Float32Array(4 * H);
+const wash = new Float32Array(NP);
+function buildWash(T) {
+  for (let k = 0; k < 4; k++) {
+    const w = WS[k];
+    for (let x = 0; x < W; x++) { const a = TAU * x / w.lx; cS[k * W + x] = sin(a); cC[k * W + x] = cos(a); }
+    for (let y = 0; y < H; y++) { const b = TAU * (y / w.ly - T / w.T) + w.p; rS[k * H + y] = sin(b); rC[k * H + y] = cos(b); }
+  }
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    let g = 0;
+    for (let k = 0; k < 4; k++) g += WS[k].a * (cS[k * W + x] * rC[k * H + y] + cC[k * W + x] * rS[k * H + y]);
+    wash[y * W + x] = g;
+  }
+  for (let k = 0; k < 4; k++) {
+    const w = WL[k];
+    for (let x = 0; x < W; x++) { const a = TAU * x / w.lx; cS[k * W + x] = sin(a); cC[k * W + x] = cos(a); }
+    for (let y = 0; y < H; y++) { const b = TAU * (y / w.ly - T / w.T) + w.p; rS[k * H + y] = sin(b); rC[k * H + y] = cos(b); }
+  }
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    let g = 0;
+    for (let k = 0; k < 4; k++) g += WL[k].a * (cS[k * W + x] * rC[k * H + y] + cC[k * W + x] * rS[k * H + y]);
+    washL[y * W + x] = g;
   }
 }
 
@@ -172,8 +208,8 @@ function recompute(st, kv) {
     const a = cos(f * PI / 2), b = sin(f * PI / 2);
     for (let g = 0; g < NP; g++) F[g] = a * L0[g] + b * L1[g];
   } else F.set(L0);
-  let sum = 0, sq = 0, fmin = 1e9;
-  for (let g = 0; g < NP; g++) { const v = F[g]; sum += v; sq += v * v; if (v < fmin) fmin = v; }
+  let sum = 0, sq = 0;
+  for (let g = 0; g < NP; g++) { const v = F[g]; sum += v; sq += v * v; }
   const mu = sum / NP, isd = 1 / sqrt(max(1e-9, sq / NP - mu * mu));
   // steepest ascent, then pointer jumping to the peak
   const ptr = st.ptr;
@@ -199,6 +235,9 @@ function recompute(st, kv) {
       if (F[g] > F[top[wi]]) top[wi] = g;
     }
   }
+  const T = st.T;
+  const pw = 0.09 * sin(TAU * T / 47 + 1.3) + 0.07 * sin(TAU * T / 31 + 4.1) + 0.05 * sin(TAU * T / 73 + 2.2) + 0.03 * sin(TAU * T / 19 + 0.4);
+  buildWash(T);
   const bmin = st.bmin;
   bmin.fill(1e9);
   for (let g = 0; g < NP; g++) { const rt = ptr[g]; if (F[g] < bmin[rt]) bmin[rt] = F[g]; }
@@ -211,10 +250,9 @@ function recompute(st, kv) {
     let v1 = cl(0.5 + 0.2 * z, 0, 1);
     v1 = v1 * v1 * (3 - 2 * v1);
     const rel = (F[g] - bmin[rt]) / max(1e-6, F[rt] - bmin[rt]);
-    const hd = HDT[g ^ rt];
-    const bb = cl(0.5 + (WV1 * v1 + WR * rel + WH * hd - 0.5) * dep * GAIN, 0, 1);
-    const v = FLOOR + (LMAX - FLOOR) * bb;
-    const j = cl(uPix[g2pix[rt]] + ((v - 0.6) * HSH * NC | 0), 0, NC) * 3;
+    const bb = cl(0.5 + (WV1 * v1 + WR * rel - 0.5) * dep * GAIN, 0, 1);
+    const v = (FLOOR + (LMAX - FLOOR) * bb) * (1 + washL[p]);
+    const j = cl(uPix[g2pix[rt]] + ((v - 0.6) * HSH + pw + wash[p]) * NC | 0, 0, NC) * 3;
     const sh = (1 - v) * TINT;
     nxt[p * 3] = lut[j] * v + 40 * sh; nxt[p * 3 + 1] = lut[j + 1] * v + 24 * sh; nxt[p * 3 + 2] = lut[j + 2] * v + 90 * sh;
   }
@@ -234,14 +272,6 @@ function recompute(st, kv) {
       nxt[o] += (hr - nxt[o]) * a; nxt[o + 1] += (hg - nxt[o + 1]) * a; nxt[o + 2] += (hb - nxt[o + 2]) * a;
     }
   }
-  // cross-fade: what was shown at the end of the last interval is where this one starts
-  const A = st.A, D = st.D;
-  for (let i = 0; i < NP * 3; i++) {
-    const b0 = A[i] + D[i];
-    A[i] = b0;
-    D[i] = nxt[i] - b0;
-  }
-  st.s = 0;
 }
 
 // ---- walkers -----------------------------------------------------------------------
@@ -274,9 +304,9 @@ function walkerStep(st, wk, hopLen) {
 function advanceWalkers(st, d, k4) {
   const u = (cl(k4, -1, 1) + 1) / 2;
   const gl = st.gl;
-  const dec = exp(-d / 0.5);
+  const dec = exp(-d / 0.8);
   for (let g = 0; g < NP; g++) gl[g] *= dec;
-  const n = 3 + Math.round(21 * pow(u, 1.4));
+  const n = Math.round(31 * pow(u, 1.6));
   const hopLen = 0.3 - 0.14 * u;
   for (let i = 0; i < MAXW; i++) {
     const wk = st.walkers[i];
@@ -348,7 +378,7 @@ function drawWalkers(st, buf) {
 }
 
 // ---- hooks -------------------------------------------------------------------------
-const knobsOf = (kv) => [cl(kv[0], 0, 1), cl(kv[1], 0, 12), cl(kv[2], -1, 1), cl(kv[3], -1, 1)];
+const knobsOf = (kv) => [cl(kv[0], 0, 1), cl(kv[1], 1, 12), cl(kv[2], -1, 1), cl(kv[3], -1, 1)];
 
 export function setup(params) {
   params.st = null;
@@ -362,36 +392,36 @@ export function update(dt, input, params) {
     st = params.st = initState();
     st.K = kv[1];
     st.T = 20;
-    buildPalette(st, (kv[0] + 0.0) % 1);
+    buildPalette(st, kv[0]);
     recompute(st, kv);
-    recompute(st, kv);
-    st.s = 1;
+    st.cur.set(st.nxt);
     for (let i = 0; i < MAXW; i++) { const wk = st.walkers[i]; wk.ph = Math.random() * 6; }
-    st.kv = kv;
     for (let k = 0; k < 90; k++) advanceWalkers(st, 1 / 30, kv[3]);
     return;
   }
-  st.kv = kv;
   if (abs(kv[0] - st.hueNow) > 0.002) buildPalette(st, kv[0]);
   st.K += (kv[1] - st.K) * (1 - exp(-d / 0.25));
-  st.T += d * 3 ** kv[2];
+  st.T += d * 0.7 * 1.5 ** kv[2];
   st.acc += d;
   if (st.acc >= REC) { st.acc -= REC; recompute(st, kv); }
-  st.s = min(1, st.acc / REC);
+  // what is shown follows the landscape with a lag of about 0.3 s, so a change of basin is a short fade
+  const cur = st.cur, nxt = st.nxt, k = 1 - exp(-d / TAUC);
+  for (let i = 0; i < NP * 3; i++) cur[i] += (nxt[i] - cur[i]) * k;
   advanceWalkers(st, d, kv[3]);
+  // the glow of a walker's basin is looked up by pixel and follows the same lag, so a pixel that changes basin does not jump
+  const gl = st.gl, glp = st.glp, ptr = st.ptr, kg = 1 - exp(-d / 0.25);
+  for (let p = 0; p < NP; p++) glp[p] += (gl[ptr[pix2g[p]]] - glp[p]) * kg;
 }
 
 export function draw(display, params) {
   if (!params.st) update(0, { knobValues: [0, 2, 0, 0.06] }, params);
   const st = params.st;
-  const A = st.A, D = st.D, buf = st.buf;
-  // the buffer holds the landscape at its last recomputation; the picture is its cross-fade, built apart
-  const s = st.s;
-  const gl = st.gl, ptr = st.ptr;
+  const cur = st.cur, buf = st.buf;
+  const glp = st.glp;
   for (let p = 0; p < NP; p++) {
-    const m = (1 + GLOW * gl[ptr[pix2g[p]]]) ;
+    const m = 1 + GLOW * glp[p];
     const o = p * 3;
-    buf[o] = (A[o] + D[o] * s) * m; buf[o + 1] = (A[o + 1] + D[o + 1] * s) * m; buf[o + 2] = (A[o + 2] + D[o + 2] * s) * m;
+    buf[o] = cur[o] * m; buf[o + 1] = cur[o + 1] * m; buf[o + 2] = cur[o + 2] * m;
   }
   drawWalkers(st, buf);
   for (let p = 0; p < NP; p++) {
