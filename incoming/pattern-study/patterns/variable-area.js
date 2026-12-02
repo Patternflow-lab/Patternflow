@@ -446,7 +446,8 @@ export function draw(display, params) {
       addSpan(cov, row, cL - wl, cL + wl, kw);
       addSpan(cov, row, cR - wr, cR + wr, kw);
       // the perforations
-      const q = (s + PERF_P / 2) / PERF_P;
+      // the holes drift in their spacing, 10 to 14 rows apart, as stretched film does
+      const q = (s + PERF_P / 2) / PERF_P + 1.3 * nz(st, s, 220, 12);
       const dy = (q - floor(q) - 0.5) * PERF_P;
       const hb = 0.84 + 0.1 * hash01(floor(q) * 3 + st.seed);
       for (let side = 0; side < 2; side++) {
