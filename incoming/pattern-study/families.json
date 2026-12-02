@@ -625,9 +625,14 @@
   "replication": { "label": "복제 타이밍", "color": "#ff3b30" },
   "waterfilling": { "label": "전력 물 채우기", "color": "#23ffeb" },
   "polarcode": { "label": "극 부호 편극", "color": "#a040ff" },
+  "metamerism": { "label": "메타메리즘", "color": "#fe28a4" },
+  "evolutionstrategies": { "label": "진화 전략", "color": "#25f6e7" },
+  "clogging": { "label": "출구 막힘", "color": "#dd6918" },
+  "crumpling": { "label": "구김", "color": "#ccbf28" },
+  "cophylogeny": { "label": "공계통", "color": "#8f3de0" },
   "optimalstopping": { "label": "최적 멈춤", "color": "#c3be50" },
   "gearcutting": { "label": "기어 절삭", "color": "#96f050" },
   "cdw": { "label": "전하 밀도파", "color": "#af50a0" },
   "stdp": { "label": "시냅스 가소성", "color": "#a54bb4" },
-  "harmonicsynthesis": { "label": "조화 합성", "color": "#7d46dc" }
+  "harmonicsynthesis": { "label": "조화 합성", "color": "#be735f" }
 }
