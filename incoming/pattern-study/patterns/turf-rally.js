@@ -9,11 +9,11 @@
 // Round:   316
 // ===============================
 // @matrix 64x128
-// @knobs Hue=0..1, Speed=0.4..4, Tile=-1..1, Balls=1..4
+// @knobs Hue=0..1, Speed=0.7..4, Tile=-1..1, Balls=1..4
 //
 // Knob 1: Hue. 0 to 1, opening at 0. Turns the four team colours round the wheel together with their brightness kept. At 0 the teams are clay, sand, sage and slate blue, and each ball is a lighter, slightly stronger tone of its team.
-// Knob 2: Speed. 0.4 to 4, opening at 2. How fast the balls fly: 3 LED a second at 0.4, 16 at 2 and 32 at 4, before the catch-up rule gives a small team up to half as much again. Low, you can follow each ball and read each flip; high, the frontiers boil.
-// Knob 3: Tile. -1 to 1, opening at 0. The size of a tile, from about 3 LED (21 by 42 tiles) at -1 through 5.3 LED (12 by 24) at 0 to about 10 LED (6 by 12) at 1. The board is regridded when the knob crosses to the next tile count: the ownership is resampled by area, so every team keeps its share, and the old and new boards cross-fade for a third of a second. The balls keep flying through it.
+// Knob 2: Speed. 0.7 to 4, opening at 2. How fast the balls fly: 8 LED a second at 0.7, 24 at 2 and 48 at 4, before the catch-up rule gives a small team up to half as much again. Low, you can follow each ball and read each flip; high, the frontiers boil.
+// Knob 3: Tile. -1 to 1, opening at 0. The size of a tile, from 3 LED (21 by 42 tiles) at -1 through 5.3 LED (12 by 24) at 0 to 10.7 LED (6 by 12) at 1. The board is regridded each time the knob crosses to the next tile count: the ownership is resampled by area, so every team keeps its share, and the old and new boards cross-fade for a third of a second. The balls keep flying through it.
 // Knob 4: Balls. 1 to 4, opening at 1. Balls per team. Turning it up launches a new ball for every team from inside its own turf, turning it down takes the last one of each team off the board. More balls flip more tiles, so the map churns faster and the frontiers get ragged.
 
 const W = 64, H = 128, NP = W * H;
@@ -32,10 +32,10 @@ const NB = NT * MAXB;
 const NMIN = 6, NMAX = 21;       // tile columns; the board is twice as many rows
 const NCELL = NMAX * 2 * NMAX;
 const R = 2.3;                   // ball radius, LED
-const PR = 0.62 * R;             // the side probes of a ball's leading edge
+const PR = 0.72 * R;             // the side probes of a ball's leading edge
 const TL = 14;                   // trail samples
 const TSTEP = 0.9;               // LED between two trail samples
-const SPEED = 10;                // LED a second at Speed 1
+const SPEED = 12;                // LED a second at Speed 1
 const MAXSUB = 0.45;             // longest step a ball takes before it looks again, LED
 const RALLY = 2.2;               // how much faster a team below a quarter of the board flies, per unit of share
 const RMIN = 0.72, RMAX = 1.5;   // and the limits of that
@@ -47,14 +47,14 @@ const FADET = 0.34;              // seconds the old board cross-fades out after 
 const BALLF = 0.45;              // seconds a ball takes to fade in or out when Balls changes
 // broad light that drifts over the board: three waves, in cycles an LED, their periods in seconds and their strength
 const LWX = [0.0105, -0.0062, 0.0049], LWY = [0.0071, 0.0118, -0.0097];
-const LWT = [14, 23, 37], LWA = [0.034, 0.028, 0.024];
+const LWT = [14, 23, 37], LWA = [0.038, 0.03, 0.026];
 
 // ---- team colours, in RGB, turned round the wheel by Hue ------------------------
 const TEAM = [
-  [176, 124, 104],   // clay
-  [196, 184, 146],   // sand
-  [122, 150, 112],   // sage
-  [100, 124, 156],   // slate blue
+  [178, 122, 98],    // clay
+  [198, 184, 138],   // sand
+  [118, 150, 106],   // sage
+  [96, 122, 158],    // slate blue
 ];
 const TR = new Float32Array(NT), TG = new Float32Array(NT), TB = new Float32Array(NT);   // the tile colour
 const LR = new Float32Array(NT), LG = new Float32Array(NT), LB = new Float32Array(NT);   // the ball and ripple tone
@@ -93,12 +93,13 @@ function buildColours(hue) {
 }
 
 function clampKnobs(kv) {
-  return [cl(kv[0], 0, 1), cl(kv[1], 0.4, 4), cl(kv[2], -1, 1), cl(kv[3], 1, 4)];
+  return [cl(kv[0], 0, 1), cl(kv[1], 0.7, 4), cl(kv[2], -1, 1), cl(kv[3], 1, 4)];
 }
 
 // ---- the board -------------------------------------------------------------------
 // tile counts: n across and 2n down, every tile a square of W / n LED
-const tileSize = (v) => 5.5 * pow(1.8, v);
+const tileSize = (v) => 5.5 * pow(1.97, v);
+const tileCount = (v) => cl(W / tileSize(v), NMIN, NMAX);
 
 function resample(oldOwn, n0, newOwn, n1) {
   // every new tile takes the team that covers most of it, and what that rounds away is
@@ -132,8 +133,8 @@ function resample(oldOwn, n0, newOwn, n1) {
 }
 
 function seedMap(st, n) {
-  // four territories round four seeds, their edges wobbled so no line is straight, and the
-  // seed weights nudged until the four hold about the same number of tiles
+  // four territories round four seeds put anywhere on the board, their edges wobbled so no line
+  // is straight, and the seed weights nudged until the four hold about the same number of tiles
   const s = W / n, rows = 2 * n, N = n * rows;
   const perm = [0, 1, 2, 3];
   for (let i = 3; i > 0; i--) {
@@ -142,8 +143,16 @@ function seedMap(st, n) {
   }
   const sx = [], sy = [], wt = [1, 1, 1, 1], cnt = [0, 0, 0, 0];
   for (let a = 0; a < 4; a++) {
-    sx.push(W * (0.27 + 0.46 * (a % 2) + 0.14 * (Math.random() - 0.5)));
-    sy.push(H * (0.25 + 0.5 * floor(a / 2) + 0.12 * (Math.random() - 0.5)));
+    let x = 32, y = 64;
+    for (let tries = 0; tries < 80; tries++) {
+      x = 8 + 48 * Math.random();
+      y = 14 + 100 * Math.random();
+      let ok = true;
+      for (let b = 0; b < a; b++) if (sq(x - sx[b]) + sq(y - sy[b]) < 38 * 38) { ok = false; break; }
+      if (ok) break;
+    }
+    sx.push(x);
+    sy.push(y);
   }
   const p1 = TAU * Math.random(), p2 = TAU * Math.random(), p3 = TAU * Math.random();
   for (let pass = 0; pass < 24; pass++) {
@@ -389,7 +398,7 @@ function regrid(st, n) {
 
 function initState(params, kv) {
   const k = clampKnobs(kv);
-  const n = cl(round(W / tileSize(k[2])), NMIN, NMAX);
+  const n = round(tileCount(k[2]));
   const st = {
     rt: 0, k, ks: k.slice(), hue: -999,
     n: 0, s: 0, nb: 0, minTiles: 1,
@@ -446,9 +455,9 @@ export function update(dt, input, params) {
     st.hue = st.ks[0];
   }
   // the tile count follows the Tile knob, with a little hysteresis at the half steps
-  const want = W / tileSize(st.k[2]);
+  const want = tileCount(st.k[2]);
   if (abs(want - st.n) > 0.62) {
-    const n = cl(round(want), NMIN, NMAX);
+    const n = round(want);
     if (n !== st.n) {
       st.old.set(st.out);
       st.fade = 0;
