@@ -14,7 +14,7 @@
 // Knob 1: Hue. 0 to 1, opening at 0. Turns the spectral ramp round the wheel; at 0 the bottom of the panel glows rose red and amber, the middle gold and mint and the top teal and blue, the faint skirts lean to a dusky violet and the strongest beads go white, all on a dark navy ink.
 // Knob 2: Strength. The undulator parameter K, 0.8 to 3.2, opening at 2. At 0.8 nearly all the power is in the first three harmonics and the arches bend down steeply; as K grows the fundamental moves down in energy, the arches flatten and crowd, and the power blooms into the harmonics up to the top of the panel.
 // Knob 3: Periods. The number of magnet periods N, 5 to 40, opening at 5. Few periods give broad lines whose skirts overlap into a glow between the arches; many periods give thin sharp arches with black between them and longer, fewer beads.
-// Knob 4: Spikes. -1 to 1, opening at 0.06. How far the free-electron laser has gone from smooth spontaneous emission to spiky SASE light: at -1 the arches are smooth, at the opening about half of every line is broken into beads, at 1 each arch is only a string of flickering beads.
+// Knob 4: Spikes. -1 to 1, opening at 0.06. How far the free-electron laser has gone from smooth spontaneous emission to spiky SASE light: at -1 the arches are nearly smooth with a few faint beads still flickering, at the opening a little over half of every line is broken into beads, at 1 each arch is only a string of flickering beads.
 
 // ---- the model ----------------------------------------------------------------------------------
 // x is the horizontal emission angle theta, in units of 1/gamma, -1.05 at the left edge to +1.05 at
@@ -32,14 +32,15 @@
 // 26 plane waves in arc length along the arch and harmonic number, with phases running at unrelated
 // rates, whose intensity (exponential statistics, sharpened to I^1.5 and its peaks rounded) multiplies
 // the line. K drifts 12 percent and gamma 6 percent on unrelated periods, so the arches breathe and
-// slide, and a slow shading field of four plane waves moves over everything. Simplified throughout: the
+// slide; each arch also wobbles on its own (orbit and pointing jitter: its apex moves sideways and
+// its bend changes on periods of 30 to 90 s), and a slow shading field moves over everything. Simplified throughout: the
 // shapes are analytic, the even harmonics and the off-axis roll-off are plausible rather than
 // exact, line widths are widened to stay at least two LEDs thick, the energy axis is rescaled with
 // K so the panel holds about fourteen fundamentals at K = 2, the intensities are compressed (F_n to
 // the power 0.25), and the continuum under the lines is a smooth cone, not a computed spectrum.
 
 const W = 64, H = 128, NPX = W * H;
-const { floor, round, abs, exp, sqrt, sin, cos, min, max, pow, PI } = Math;
+const { floor, round, abs, exp, sqrt, sin, cos, tanh, min, max, pow, PI } = Math;
 const TAU = 2 * PI;
 const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
 
@@ -86,18 +87,23 @@ function oddW(n, K) {
 }
 
 // ---- colour: a cyclic spectral ramp, photon energy up the panel --------------------------------
-// deep red, amber, gold, yellow-green, sea green, cyan-blue, blue, violet, magenta, back to red.
-// Blues and violets are lifted: the panel's CIE table darkens them most.
+// deep red, amber, gold, aqua mint, teal, cyan-blue, blue, violet, magenta, back to red.
+// Blues and violets are lifted: the panel's CIE table darkens them most. The step from gold to
+// mint is kept short, because a yellow-green at half level reads olive on the panel.
 const STOPS = [
-  [214, 30, 52], [255, 116, 34], [255, 206, 104], [120, 236, 160], [40, 214, 214],
+  [214, 30, 52], [255, 116, 34], [255, 206, 104], [96, 232, 186], [40, 214, 214],
   [48, 160, 255], [84, 108, 255], [158, 90, 255], [226, 66, 196],
 ];
+const STOPAT = [0, 0.111, 0.247, 0.297, 0.444, 0.556, 0.667, 0.778, 0.889, 1];
 const RAMPN = 512;
 const RAMP = new Float32Array(RAMPN * 3);
 (function buildRamp() {
   const ns = STOPS.length;
+  let j = 0;
   for (let i = 0; i < RAMPN; i++) {
-    const p = (i / RAMPN) * ns, j = floor(p), f = p - j, s = f * f * (3 - 2 * f);
+    const p = i / RAMPN;
+    while (p >= STOPAT[j + 1]) j++;
+    const f = (p - STOPAT[j]) / (STOPAT[j + 1] - STOPAT[j]), s = f * f * (3 - 2 * f);
     const a = STOPS[j % ns], b = STOPS[(j + 1) % ns];
     for (let c = 0; c < 3; c++) RAMP[i * 3 + c] = (a[c] + (b[c] - a[c]) * s) / 255;
   }
@@ -125,11 +131,14 @@ function initState(params) {
     kap: new Float32Array(NK), mu: new Float32Array(NK), ph: new Float64Array(NK), om: new Float32Array(NK),
     slide: new Float64Array(NMAX + 1), dir: new Float32Array(NMAX + 1),
     errF: new Float32Array(NMAX + 1), errP: new Float32Array(NMAX + 1),
+    // each arch's own slow wobble: pointing (angle offset), curvature, and a warp of its beads
+    wob: new Float32Array((NMAX + 1) * 12),
     phK: [rnd() * TAU, rnd() * TAU, rnd() * TAU], phG: [rnd() * TAU, rnd() * TAU, rnd() * TAU],
     shK: [], kn: [0, 2, 5, 0.06],
     // per-frame tables
     w1: new Float32Array(W), rows: new Float32Array(W), uu: new Float32Array(W), ntop: new Int32Array(W),
     pk: new Float32Array(W * (NMAX + 2)), hc: new Float32Array(W * (NMAX + 2)), hl: new Float32Array(W * (NMAX + 2)),
+    inv: new Float32Array(W * (NMAX + 2)), wn: new Float32Array(W),
     yc: new Float32Array(W), sx: new Float32Array(W),
     shx: new Float32Array(W * 8), shy: new Float32Array(H * 8), ey: new Float32Array(H),
     rr: new Float32Array(H), rg: new Float32Array(H), rb: new Float32Array(H),
@@ -145,10 +154,16 @@ function initState(params) {
     st.dir[n] = n & 1 ? 1 : -1;
     st.errF[n] = TAU / (24 + 50 * rnd());
     st.errP[n] = rnd() * TAU;
+    // four slow sines per arch, periods 30 to 90 s: two for pointing, one for curvature, one for the bead warp
+    for (let j = 0; j < 4; j++) {
+      st.wob[n * 12 + j * 3] = TAU / (30 + 60 * rnd());
+      st.wob[n * 12 + j * 3 + 1] = rnd() * TAU;
+      st.wob[n * 12 + j * 3 + 2] = rnd() * TAU;
+    }
   }
   // a slow shading field: four plane waves over the panel with unrelated periods and directions
   for (let j = 0; j < 4; j++) {
-    const ang = rnd() * TAU, lam = 50 + 70 * rnd();
+    const ang = rnd() * TAU, lam = 36 + 54 * rnd();
     st.shK.push([(cos(ang) * TAU) / lam, (sin(ang) * TAU * 0.6) / lam, (TAU / (31 + 17 * j + 9 * rnd())) * (j & 1 ? 1 : -1), rnd() * TAU]);
   }
   for (let j = 0; j < 4; j++) {
@@ -164,7 +179,7 @@ function knobSet(kv) {
     ((kv[0] % 1) + 1) % 1,
     cl(kv[1], 0.8, 3.2),
     cl(kv[2], 5, 40),
-    cl((kv[3] + 1) / 2, 0, 1),
+    0.22 + 0.78 * cl((kv[3] + 1) / 2, 0, 1),
   ];
 }
 
@@ -225,9 +240,20 @@ export function draw(display, params) {
   for (let n = 1; n <= NMAX; n++) {
     const odd = n & 1;
     const wo = odd ? oddW(n, Kd) : 0.5 * (oddW(n - 1, Kd) + oddW(n + 1, Kd));
-    const err = 1 + 0.16 * sin(t * st.errF[n] + st.errP[n]);
-    // arc length along this arch, from the axis
-    for (let x = 0; x < W; x++) st.yc[x] = (n - E0 / st.w1[x]) * st.rows[x];
+    const err = 1 + 0.22 * sin(t * st.errF[n] + st.errP[n]);
+    // this arch's own wobble: orbit and pointing jitter move its apex sideways and change its bend
+    const wb = n * 12;
+    const du = 0.05 * (sin(t * st.wob[wb] + st.wob[wb + 1]) + sin(t * st.wob[wb + 3] + st.wob[wb + 4]));
+    const cb = 1 + 0.14 * sin(t * st.wob[wb + 6] + st.wob[wb + 7]);
+    const wA = 5 * sin(t * st.wob[wb + 9] + st.wob[wb + 10]), wP = st.wob[wb + 2];
+    for (let x = 0; x < W; x++) {
+      const un = st.uu[x] - du * g;
+      const w1n = om1 / (1 + un * un * aK * cb);
+      st.wn[x] = w1n;
+      st.inv[x * NS + n] = 1 / w1n;
+      // arc length along this arch, from the axis
+      st.yc[x] = ((n * w1n - E0) * H) / (Etop - E0);
+    }
     let s = 0;
     st.sx[0] = 0;
     for (let x = 1; x < W; x++) { const dy = st.yc[x] - st.yc[x - 1]; s += sqrt(1 + dy * dy); st.sx[x] = s; }
@@ -242,7 +268,9 @@ export function draw(display, params) {
       const hG = n * SIGE * (1 + 0.7 * u2);
       const hc = sqrt(hmin * hmin + hG * hG);
       // the SASE field at this point of the arch
-      const sa = (st.sx[x] - s0 - sl) * kScale;
+      // the beads slide at a rate that differs along the arch: a bounded warp of the field
+      const sp = st.sx[x] - s0;
+      const sa = (sp - sl - wA * sin(sp / 13 + wP)) * kScale;
       let re = 0, im = 0;
       for (let k = 0; k < NK; k++) {
         const a = kap[k] * sa + mu[k] * n + ph[k];
@@ -278,7 +306,7 @@ export function draw(display, params) {
       for (let n = nlo; n <= nhi; n++) {
         const o = ob + n, pk = st.pk[o];
         if (pk <= 0) continue;
-        const dd = r - n;
+        const dd = E * st.inv[o] - n;
         const hc = st.hc[o], hl = st.hl[o];
         const gq = dd / hc;
         const gs = exp(-LN2 * gq * gq);
@@ -289,7 +317,7 @@ export function draw(display, params) {
       const sx = x * 8, sy = y * 8;
       let sh = 0;
       for (let j = 0; j < 8; j += 2) sh += st.shx[sx + j] * st.shy[sy + j + 1] + st.shx[sx + j + 1] * st.shy[sy + j];
-      const f = 1 + 0.12 * sh;
+      const f = 1 + 0.4 * tanh(0.62 * sh);   // bounded to 0.6..1.4
       // the spontaneous continuum: a broad cone on the axis
       const u = st.uu[x];
       const C = contLevel * (0.35 + 0.65 * exp(-u * u * 1.1)) * efall;
