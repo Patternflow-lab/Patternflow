@@ -28,9 +28,10 @@ const sstep = (a, b, x) => {
 };
 
 const MAXD = 2600;            // spheres along the coil, at most
-const FILL = 60;              // LEDs the shell is fitted to, across
+const FILL = 56;              // LEDs the shell is fitted to, across
 const FILLH = 123;            // and down
-const CAP = 206;              // no channel goes above this
+const CAP = 206;
+const DAPPLE = 0.5;           // how much of the sea's moving light falls on the shell              // no channel goes above this
 
 // ---- colours (RGB, rotated round the wheel by Hue) ------------------------------
 const CREAM = [240, 214, 172];
@@ -42,9 +43,9 @@ const SPEC = [244, 236, 214];
 const MOUTH0 = [52, 30, 38];
 const MOUTH1 = [142, 98, 102];
 // the sea: bright toward the surface, deep green below
-const SEA_T = [30, 92, 92];
-const SEA_M = [20, 70, 62];
-const SEA_B = [26, 78, 64];
+const SEA_T = [48, 94, 92];
+const SEA_M = [38, 74, 68];
+const SEA_B = [44, 82, 70];
 
 let rr = 0, rg = 0, rb = 0, m00 = 1, m01 = 0, m02 = 0, m10 = 0, m11 = 1, m12 = 0, m20 = 0, m21 = 0, m22 = 1;
 function setHue(h) {
@@ -80,8 +81,7 @@ const gr = new Float32Array(MAXD), gth = new Float32Array(MAXD), gu = new Float3
 const grx = new Float32Array(MAXD), gry = new Float32Array(MAXD), grz = new Float32Array(MAXD);
 const gtx = new Float32Array(MAXD), gty = new Float32Array(MAXD), gtz = new Float32Array(MAXD);
 const glt = new Float32Array(MAXD), ght = new Float32Array(MAXD);
-const gcr = new Float32Array(MAXD), gcx = new Float32Array(MAXD);
-const bgR = new Float32Array(W * H), bgG = new Float32Array(W * H), bgB = new Float32Array(W * H);
+const gcr = new Float32Array(MAXD), gcp = new Float32Array(MAXD), gsp = new Float32Array(MAXD);
 
 function clampKnobs(kv) {
   return [cl(kv[0], 0, 1), cl(kv[1], 0, 4), cl(kv[2], -1, 1), cl(kv[3], 0, 1)];
@@ -96,13 +96,13 @@ function initState(params, kv) {
   }
   const st = {
     rt: 0, th: 60 + 30 * Math.random(), k, ks: k.slice(), hue: -999,
-    ph: [], lipw: 4, dr: 0.3, pe: 4000 + 1000 * Math.random(), W: 3, D: 0.3, Te: 0.1, c: 0.5, a: 0.2, Lk: 1, kk: 0.2,
-    lnS: log(20), cxu: 0, cyu: 0, nd: 0, nclip: 0, fit: false,
+    ph: [], lipw: 4, mt: 0, sm: 1, dr: 0.3, pe: 4000 + 1000 * Math.random(), W: 3, D: 0.3, Te: 0.1, c: 0.5, a: 0.2, Lk: 1, kk: 0.2,
+    lnS: log(20), cxu: 0, cyu: 0, mg: 0, oy: 0, ox: 0, br: 1, nd: 0, nclip: 0, fit: false,
     bx: 0, by: 1, bz: 0, ax: 0, ay: 0, az: 0, e1: [1, 0, 0], e2: [0, 1, 0], aa: [0, 0, 1],
     lx: 0, ly: 0, lz: -1, hx: 0, hy: 0, hz: -1,
     t0: Math.random() * 100,
   };
-  for (let i = 0; i < 16; i++) st.ph.push(TAU * Math.random());
+  for (let i = 0; i < 24; i++) st.ph.push(TAU * Math.random());
   params.st = st;
   morph(st);
   st.dr = st.drT;
@@ -117,12 +117,12 @@ function initState(params, kv) {
 // ---- Raup's three numbers, from the knobs, with a slow drift on each ----------------
 function morph(st) {
   const t = st.rt + st.t0, p = st.ph, ks = st.ks;
-  const lnW = log(1.18) + (ks[1] / 4) * log(8.5) + 0.2 * sin(TAU * t / 71 + p[0]) + 0.12 * sin(TAU * t / 137 + p[1]);
+  const lnW = log(1.18) + (ks[1] / 4) * log(8.5) + 0.3 * sin(TAU * t / 138 + p[0]) + 0.18 * sin(TAU * t / 51.1 + p[1]);
   const Wv = cl(exp(lnW), 1.12, 14);
   const Dk = 0.8 * Math.pow((ks[2] + 1) / 2, 1.5);
-  const Dv = cl(Dk + 0.05 * sin(TAU * t / 97 + p[2]) + 0.03 * sin(TAU * t / 53 + p[3]), 0.02, 0.82);
+  const Dv = cl(Dk + 0.1 * sin(TAU * t / 225.2 + p[2]), 0.02, 0.82);
   const Tk = 1.8 * Math.pow(ks[3], 0.85);
-  const Tv = cl(Tk * (1 + 0.2 * sin(TAU * t / 113 + p[4])) + 0.05 * (0.5 + 0.5 * sin(TAU * t / 61 + p[5])), 0, 1.9);
+  const Tv = cl(Tk * (1 + 0.25 * sin(TAU * t / 182.7 + p[4])) + 0.05 * (0.5 + 0.5 * sin(TAU * t / 37.8 + p[5])), 0, 1.9);
   st.W = Wv; st.D = Dv; st.Te = Tv;
   const c = (1 - Dv) / (1 + Dv);
   st.c = c;
@@ -132,15 +132,15 @@ function morph(st) {
   st.Lk = sqrt(st.kk * st.kk * (1 + st.a * st.a) + 1);
   st.drT = cl(0.58 * c / st.Lk, 0.16, 0.36);
   // the view: the more spire, the more the axis stands up
-  const be = (28 + 56 * exp(-st.a / 2.2)) * PI / 180 + 0.07 * sin(TAU * t / 83 + p[6]) + 0.04 * sin(TAU * t / 41 + p[7]);
-  const ro = 0.1 * sin(TAU * t / 109 + p[8]) + 0.05 * sin(TAU * t / 47 + p[9]);
+  const be = (28 + 56 * exp(-st.a / 2.2)) * PI / 180 + 0.14 * sin(TAU * t / 83.2 + p[6]);
+  const ro = 0.2 * sin(TAU * t / 287.7 + p[8]);
   const sb = sin(be), cb = cos(be), sr = sin(ro), cr = cos(ro);
   st.e1 = [cr, sr, 0];
   st.e2 = [-sb * sr, sb * cr, cb];
   st.aa = [-cb * sr, cb * cr, -sb];
   // the sun, wandering
-  const az = -0.5 + 0.55 * sin(TAU * t / 151 + p[10]) + 0.3 * sin(TAU * t / 89 + p[11]);
-  const el = 0.62 + 0.2 * sin(TAU * t / 127 + p[12]) + 0.1 * sin(TAU * t / 61 + p[13]);
+  const az = -0.45 + 0.65 * sin(TAU * t / 323.9 + p[10]) + 0.4 * sin(TAU * t / 34.2 + p[11]);
+  const el = 0.62 + 0.24 * sin(TAU * t / 117.9 + p[12]) + 0.12 * sin(TAU * t / 43.9 + p[13]);
   let lx = cos(el) * sin(az), ly = -sin(el), lz = -cos(el) * cos(az);
   const ln = sqrt(lx * lx + ly * ly + lz * lz);
   lx /= ln; ly /= ln; lz /= ln;
@@ -156,7 +156,7 @@ function buildDiscs(st) {
   const e1 = st.e1, e2 = st.e2, A = st.aa;
   const S = exp(st.lnS);
   const phiEnd = st.th;
-  let du = cl(0.17 * c / Lk, 0.014, 0.1);
+  let du = cl(0.28 * c / Lk, 0.02, 0.14);
   const umax = max(1.5, log(max(c * S, 1.01)) / kk);
   if (umax / du > MAXD * 0.55) du = umax / (MAXD * 0.55);
   let n = 0;
@@ -173,7 +173,7 @@ function buildDiscs(st) {
     const x = rho * (rxv + a * A[0]), y = rho * (ryv + a * A[1]), z = rho * (rzv + a * A[2]);
     const r = c * rho;
     gx[n] = x; gy[n] = y; gz[n] = z; gr[n] = r;
-    gth[n] = phiEnd - u; gu[n] = u;
+    gth[n] = phiEnd - u; gu[n] = u; gcp[n] = cp; gsp[n] = sp;
     grx[n] = rxv; gry[n] = ryv; grz[n] = rzv;
     const il = 1 / Lk;
     const tx = (kk * rxv + pxv + kk * a * A[0]) * il, ty = (kk * ryv + pyv + kk * a * A[1]) * il, tz = (kk * rzv + pzv + kk * a * A[2]) * il;
@@ -222,7 +222,7 @@ export function update(dt, input, params) {
   st.rt += d;
   const t = st.rt + st.t0;
   // growth at the mouth, in turns a second, drifting
-  const g = 0.036 * (1 + 0.35 * sin(TAU * t / 67 + st.ph[14]) + 0.2 * sin(TAU * t / 109 + st.ph[15]));
+  const g = 0.036 * (1 + 0.35 * sin(TAU * t / 204.7 + st.ph[14]) + 0.2 * sin(TAU * t / 71.9 + st.ph[15]));
   st.th += TAU * g * d;
   morph(st);
   if (!st.fit) st.dr = st.drT;
@@ -230,6 +230,13 @@ export function update(dt, input, params) {
   st.pe += TAU * g * d / st.dr;
   buildDiscs(st);
   fitView(st, d > 0 ? 1 - exp(-d / 0.9) : 0);
+  // the shell floats up and down in the water as far as the panel has room
+  const margin = max(0, 0.5 * (H - (st.by1 - st.by0) * exp(st.lnS)) - 3);
+  st.mg += (margin - st.mg) * (d > 0 ? 1 - exp(-d / 1) : 1);
+  // it bobs a little, as far as the panel has room
+  st.oy = min(1, st.mg / 11) * (7 * sin(TAU * t / 9.3 + st.ph[16]) + 4 * sin(TAU * t / 14.7 + st.ph[17]));
+  st.ox = 2 * sin(TAU * t / 11.1 + st.ph[18]) + 1.1 * sin(TAU * t / 7.3 + st.ph[19]);
+  st.br = 1 + 0.04 * sin(TAU * t / 13.7 + st.ph[20]) + 0.02 * sin(TAU * t / 8.9 + st.ph[21]);
   if (abs(st.ks[0] - st.hue) > 0.002) {
     setHue(st.ks[0]);
     st.hue = st.ks[0];
@@ -241,8 +248,8 @@ function rasterize(st) {
   zb.fill(1e9);
   idb.fill(-1);
   const n = st.nd, nclip = st.nclip;
-  const S2 = exp(st.lnS) * SS, cxu = st.cxu, cyu = st.cyu;
-  const X0 = SW * 0.5 - cxu * S2, Y0 = SH * 0.5 - cyu * S2;
+  const S2 = exp(st.lnS) * st.br * SS, cxu = st.cxu, cyu = st.cyu;
+  const X0 = SW * 0.5 + st.ox * SS - cxu * S2, Y0 = SH * 0.5 - cyu * S2 + st.oy * SS;
   // the plane of the mouth
   const ex = X0 + gx[0] * S2, ey = Y0 + gy[0] * S2, ez = gz[0] * S2;
   const tex = gtx[0], tey = gty[0], tez = gtz[0];
@@ -309,29 +316,53 @@ function rasterize(st) {
 }
 
 // ---- shading -----------------------------------------------------------------------------
+const NSIN = 1024;
+const SINT = new Float32Array(NSIN);
+for (let i = 0; i < NSIN; i++) SINT[i] = 0.5 + 0.5 * sin(TAU * i / NSIN);
+const SIN_K = NSIN / TAU;
+
 let sr = 0, sg = 0, sb2 = 0;
-function shade(st, p, id, S, lx, ly, lz, hx, hy, hz, rt) {
-  const nx = nxb[p], ny = nyb[p];
+// one sample: its colour, with the cavity darkening, into sr, sg, sb2
+function shade(st, p, id, lx, ly, lz, hx, hy, hz) {
+  const nx0 = nxb[p], ny0 = nyb[p];
   if (id === -2) {
     // inside the mouth: dark rose, a pale lip round the edge
-    const f2 = nx * nx + ny * ny;
+    const f2 = nx0 * nx0 + ny0 * ny0;
     const f = sqrt(f2);
     const lip = sstep(0.82, 0.99, f);
-    const gl = 0.5 + 0.5 * (nx * lx + ny * ly) / 1.0;
+    const gl = 0.5 + 0.5 * (nx0 * lx + ny0 * ly);
     const k = f2 * (0.55 + 0.45 * gl);
     sr = MOUTH0[0] + (MOUTH1[0] - MOUTH0[0]) * k + lip * 60;
     sg = MOUTH0[1] + (MOUTH1[1] - MOUTH0[1]) * k + lip * 44;
     sb2 = MOUTH0[2] + (MOUTH1[2] - MOUTH0[2]) * k + lip * 40;
     return;
   }
-  const nz = -sqrt(max(0, 1 - nx * nx - ny * ny));
+  // the sphere's normal, then the tube's: the part along the coil taken out, so the scallops of the spheres do not show
+  const nz0 = -sqrt(max(0, 1 - nx0 * nx0 - ny0 * ny0));
+  const tx = gtx[id], ty = gty[id], tz = gtz[id];
+  const nT = nx0 * tx + ny0 * ty + nz0 * tz;
+  let sq = 1 - nT * nT;
+  if (sq < 0.04) sq = 0.04;
+  const isq = st.sm / sqrt(sq);
+  // (a tube that widens leans its normals back along the coil by m)
+  const nx = (nx0 - nT * tx) * isq + st.mt * tx, ny = (ny0 - nT * ty) * isq + st.mt * ty;
+  let nz = (nz0 - nT * tz) * isq + st.mt * tz;
+  if (nz > 0) nz = 0;
   const ndl0 = nx * lx + ny * ly + nz * lz;
   const ndh0 = nx * hx + ny * hy + nz * hz;
   const facing = -nz;
   const nR = nx * grx[id] + ny * gry[id] + nz * grz[id];
-  const nT = nx * gtx[id] + ny * gty[id] + nz * gtz[id];
-  const us = gu[id] - gcx[id] * nT;
-  const ths = st.th - us;
+  // where along the coil this point is: its azimuth round the axis, since a growth line lies in a plane through the axis
+  const rj = gr[id];
+  const qx = gx[id] + rj * nx0, qy = gy[id] + rj * ny0, qz = gz[id] + rj * nz0;
+  const xs = qx * st.e1[0] + qy * st.e1[1] + qz * st.e1[2];
+  const ys = qx * st.e2[0] + qy * st.e2[1] + qz * st.e2[2];
+  const ca = gcp[id], sa = gsp[id];
+  const ra = xs * ca + ys * sa, rb = ys * ca - xs * sa;
+  let zt = rb / (ra > 1e-3 ? ra : 1e-3);
+  if (zt > 6) zt = 6; else if (zt < -6) zt = -6;
+  const az = zt > 1 ? 1.5708 - (1 / zt) / (1 + 0.28 / (zt * zt)) : zt < -1 ? -1.5708 - (1 / zt) / (1 + 0.28 / (zt * zt)) : zt / (1 + 0.28 * zt * zt);
+  const us = gu[id] - az;
   const q = st.pe - us * st.idr;
   const fq = q - floor(q);
   const e = abs(2 * fq - 1);
@@ -341,7 +372,7 @@ function shade(st, p, id, S, lx, ly, lz, hx, hy, hz, rt) {
   const slope = 0.06 * (1 - 2 * fq) * 4 * cr;
   const ndl = ndl0 - slope * glt[id];
   const ndh = ndh0 - slope * ght[id];
-  const groove = e * e * e * cr;
+  const groove = e * e * cr;
   // tone along the shell, brown flames on the outer face
   const t1 = vn(q * 0.2 + 7.3);
   const t2 = vn(q * 0.6 + 31.1);
@@ -355,61 +386,97 @@ function shade(st, p, id, S, lx, ly, lz, hx, hy, hz, rt) {
   let d = (ndl + 0.5) / 1.5;
   d = d < 0 ? 0 : d > 1 ? 1 : d;
   d = d * d * (3 - 2 * d);
-  const fl = nx * 0.5 - ny * -0.5 + nz * -0.7;
+  const fl = nx * 0.5 + ny * 0.5 - nz * 0.7;
   const fill = fl > 0 ? fl * 0.5 : 0;
-  const amb = 0.34 + 0.1 * (0.5 - 0.5 * ny);
-  const gm = 1 - 0.4 * groove;
-  const dd = 0.52 * d * gm;
+  const amb = 0.42 + 0.1 * (0.5 - 0.5 * ny);
+  const gm = 1 - 0.36 * groove;
+  const dd = 0.46 * d * gm;
   const am = amb * gm;
   const sh = ndh > 0 ? ndh : 0;
   const s2 = sh * sh, s4 = s2 * s2, s8 = s4 * s4;
   const spec = 0.5 * s8 * s8 * s8 + 0.1 * s4 * s2;
   // thin film: rose to teal along the growth direction, strongest at the rim
   const rim = 1 - facing;
-  const wi = cl(0.05 + 0.5 * rim * rim + 0.55 * spec + 0.1 * vn(q * 0.12 + 17.7), 0, 0.62);
-  const xx = 0.5 + 0.5 * sin(0.37 * ths + 1.9 * rim + 0.04 * rt);
+  const wi = cl(0.06 + 0.5 * rim * rim + 0.55 * spec + 0.12 * vn(q * 0.12 + 17.7), 0, 0.62);
+  const xx = SINT[floor((0.37 * (st.th - us) + 1.9 * rim + st.rt * 0.04) * SIN_K) & (NSIN - 1)];
   const tr = ROSE[0] + (TEAL[0] - ROSE[0]) * xx, tg = ROSE[1] + (TEAL[1] - ROSE[1]) * xx, tb = ROSE[2] + (TEAL[2] - ROSE[2]) * xx;
   ar += (tr - ar) * wi; ag += (tg - ag) * wi; ab += (tb - ab) * wi;
   // the freshest shell at the mouth is paler and pinker
-  const fn = sstep(0.0, 0.55, 0.55 - (gu[id] - gcx[id] * nT));
+  const fn = sstep(0.0, 0.55, 0.55 - us);
   ar += (ROSE[0] - ar) * fn * 0.3; ag += (CREAM[1] - ag) * fn * 0.25; ab += (CREAM[2] - ab) * fn * 0.2;
   // the growing lip: a pale rim where the shell stops
   const lipd = sbb[p];
-  let lp = 0;
   if (lipd < st.lipw) {
-    lp = 1 - sstep(0, st.lipw, lipd);
+    const lp = 1 - sstep(0, st.lipw, lipd);
     ar += (252 - ar) * lp * 0.8; ag += (222 - ag) * lp * 0.8; ab += (204 - ab) * lp * 0.8;
   }
   // the groove goes toward brown
   const gb = groove * 0.4;
   ar += (BROWN[0] - ar) * gb; ag += (BROWN[1] - ag) * gb; ab += (BROWN[2] - ab) * gb;
   const sh0 = (1 - d) * fill * gm * 0.6;
-  sr = ar * (0.98 * am + dd) + SPEC[0] * spec + 4 * sh0;
-  sg = ag * (0.92 * am + dd * 0.96) + SPEC[1] * spec + 30 * sh0;
-  sb2 = ab * (0.84 * am + dd * 0.88) + SPEC[2] * spec + 34 * sh0;
+  let r = ar * (0.98 * am + dd) + SPEC[0] * spec + 4 * sh0;
+  let g = ag * (0.92 * am + dd * 0.96) + SPEC[1] * spec + 30 * sh0;
+  let b = ab * (0.84 * am + dd * 0.88) + SPEC[2] * spec + 34 * sh0;
+  // a cheap cavity term from the depth: where one whorl meets another, and under a whorl's edge, it goes darker
+  const z = zb[p];
+  const sx = p % SW, sy = (p - sx) / SW;
+  const xl = sx > 1 ? p - 2 : p, xr = sx < SW - 2 ? p + 2 : p;
+  const yu = sy > 1 ? p - 2 * SW : p, yd = sy < SH - 2 ? p + 2 * SW : p;
+  let lap = 0;
+  let zn = zb[xl]; lap += zn > z + 6 ? 6 : zn - z;
+  zn = zb[xr]; lap += zn > z + 6 ? 6 : zn - z;
+  zn = zb[yu]; lap += zn > z + 6 ? 6 : zn - z;
+  zn = zb[yd]; lap += zn > z + 6 ? 6 : zn - z;
+  if (lap < 0) {
+    const k = 1 + lap * 0.03;
+    const kk2 = k < 0.5 ? 0.5 : k;
+    r *= kk2; g *= kk2; b *= kk2;
+  }
+  sr = r; sg = g; sb2 = b;
 }
 
-function makeSea(rt) {
+// ---- the sea: a deep green that is lighter toward the surface, with slow light shafts ------------
+const COLSIN = new Float32Array(W), COLCOS = new Float32Array(W);
+const COL2 = new Float32Array(W), COL3S = new Float32Array(W), COL3C = new Float32Array(W);
+let seaK = 1, seaTilt = 0;
+const ROWR = new Float32Array(H), ROWG = new Float32Array(H), ROWB = new Float32Array(H);
+const ROW1S = new Float32Array(H), ROW1C = new Float32Array(H);
+const ROW2S = new Float32Array(H), ROW2C = new Float32Array(H);
+const ROW3S = new Float32Array(H), ROW3C = new Float32Array(H);
+function prepSea(rt) {
+  seaK = 1 + 0.14 * sin(TAU * rt / 64.2 + 1.3) + 0.09 * sin(TAU * rt / 23.3 + 4.1);
+  seaTilt = 0.4 * sin(TAU * rt / 263.9 + 2.2);
+  for (let x = 0; x < W; x++) {
+    COLSIN[x] = sin(0.22 * x); COLCOS[x] = cos(0.22 * x);
+    COL2[x] = -0.15 * x + 1.3 * sin(0.07 * x + 0.4619 * rt) + 0.8573 * rt;
+    const a3 = 0.07 * x - 0.4131 * rt;
+    COL3S[x] = sin(a3); COL3C[x] = cos(a3);
+  }
   for (let y = 0; y < H; y++) {
     const v = y / (H - 1);
-    let r, g, b;
-    if (v < 0.5) {
-      const t = v * 2;
-      r = SEA_T[0] + (SEA_M[0] - SEA_T[0]) * t; g = SEA_T[1] + (SEA_M[1] - SEA_T[1]) * t; b = SEA_T[2] + (SEA_M[2] - SEA_T[2]) * t;
-    } else {
-      const t = (v - 0.5) * 2;
-      r = SEA_M[0] + (SEA_B[0] - SEA_M[0]) * t; g = SEA_M[1] + (SEA_B[1] - SEA_M[1]) * t; b = SEA_M[2] + (SEA_B[2] - SEA_M[2]) * t;
-    }
-    for (let x = 0; x < W; x++) {
-      const w1 = sin(0.22 * x + 0.05 * y + 0.62 * rt + 1.6 * sin(0.05 * y - 0.3 * rt));
-      const w2 = sin(-0.15 * x + 0.09 * y + 0.47 * rt + 1.3 * sin(0.07 * x + 0.25 * rt));
-      const w3 = sin(0.07 * x - 0.05 * y - 0.21 * rt);
-      const cc = (0.5 + 0.5 * w1) * (0.5 + 0.5 * w2);
-      const k = 1 + 0.34 * (cc - 0.25) + 0.08 * w3;
-      const p = y * W + x;
-      bgR[p] = r * k; bgG[p] = g * k; bgB[p] = b * k;
-    }
+    let t, A, B;
+    if (v < 0.5) { t = v * 2; A = SEA_T; B = SEA_M; } else { t = (v - 0.5) * 2; A = SEA_M; B = SEA_B; }
+    const lk = seaK * (1 + seaTilt * (0.5 - v));
+    ROWR[y] = (A[0] + (B[0] - A[0]) * t) * lk; ROWG[y] = (A[1] + (B[1] - A[1]) * t) * lk; ROWB[y] = (A[2] + (B[2] - A[2]) * t) * lk;
+    const a1 = 0.05 * y + 1.137 * rt + 1.6 * sin(0.05 * y - 0.5273 * rt);
+    ROW1S[y] = sin(a1); ROW1C[y] = cos(a1);
+    const a2 = 0.09 * y;
+    ROW2S[y] = sin(a2); ROW2C[y] = cos(a2);
+    const a3 = -0.05 * y;
+    ROW3S[y] = sin(a3); ROW3C[y] = cos(a3);
   }
+}
+let bgr = 0, bgg = 0, bgb = 0, dapple = 1;
+function seaAt(x, y) {
+  // sin(0.22 x + row1), sin(col2 + 0.09 y), sin(0.07 x - 0.4 t - 0.05 y), by the angle-sum rule
+  const w1 = COLSIN[x] * ROW1C[y] + COLCOS[x] * ROW1S[y];
+  const c2 = COL2[x];
+  const w2 = sin(c2) * ROW2C[y] + cos(c2) * ROW2S[y];
+  const w3 = COL3S[x] * ROW3C[y] + COL3C[x] * ROW3S[y];
+  const cc = (0.5 + 0.5 * w1) * (0.5 + 0.5 * w2);
+  const k = 1 + 0.65 * (cc - 0.3) + 0.12 * w3;
+  bgr = ROWR[y] * k; bgg = ROWG[y] * k; bgb = ROWB[y] * k;
+  dapple = 1 + (k - 1) * DAPPLE;
 }
 
 // ---- drawing -----------------------------------------------------------------------------
@@ -417,54 +484,77 @@ export function draw(display, params) {
   if (!params.st) update(0, { knobValues: [0, 2, 0, 0.06] }, params);
   const st = params.st;
   if (st.hue < -100) update(0, { knobValues: st.k }, params);
-  const S = exp(st.lnS);
+  const S = exp(st.lnS) * st.br;
   st.idr = 1 / st.dr;
+  st.mt = -st.kk * st.c / st.Lk;
+  st.sm = sqrt(1 - st.mt * st.mt);
   // per sphere: how far a growth increment spreads on the panel, and how far along the coil a surface point sits
   const nd = st.nd;
+  const spk = st.dr * st.Lk * S / st.c;
   for (let i = 0; i < nd; i++) {
-    const rho = gr[i] / st.c;
-    const sp = st.dr * rho * st.Lk * S;
-    gcr[i] = cl((sp - 2.6) / 3.5, 0, 1);
-    gcx[i] = st.c / st.Lk;
+    gcr[i] = cl((gr[i] * spk - 2.6) / 3.5, 0, 1);
   }
   rasterize(st);
-  makeSea(st.rt);
+  prepSea(st.rt);
   const { lx, ly, lz, hx, hy, hz } = st;
-  const rt = st.rt;
-  // a cheap cavity term from the depth: concave places, where one whorl meets another, go darker
+  const rotated = abs(st.hue) > 0.002 && abs(st.hue - 1) > 0.002;
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
-      const bp = y * W + x;
-      let ar = 0, ag = 0, ab = 0, cnt = 0;
       const sx = x * SS, sy = y * SS;
-      for (let b = 0; b < SS; b++) {
-        for (let a = 0; a < SS; a++) {
-          const p = (sy + b) * SW + sx + a;
-          const id = idb[p];
-          if (id === -1) continue;
-          shade(st, p, id, S, lx, ly, lz, hx, hy, hz, rt);
-          let k = 1;
-          if (id >= 0) {
-            const z = zb[p];
-            const xl = sx + a > 1 ? p - 2 : p, xr = sx + a < SW - 2 ? p + 2 : p;
-            const yu = sy + b > 1 ? p - 2 * SW : p, yd = sy + b < SH - 2 ? p + 2 * SW : p;
-            let lap = 0;
-            let zn = zb[xl]; lap += zn > z + 6 ? 6 : zn - z;
-            zn = zb[xr]; lap += zn > z + 6 ? 6 : zn - z;
-            zn = zb[yu]; lap += zn > z + 6 ? 6 : zn - z;
-            zn = zb[yd]; lap += zn > z + 6 ? 6 : zn - z;
-            if (lap < 0) k = 1 + lap * 0.03 < 0.5 ? 0.5 : 1 + lap * 0.03;
+      const p0 = sy * SW + sx, p1 = p0 + 1, p2 = p0 + SW, p3 = p2 + 1;
+      const i0 = idb[p0], i1 = idb[p1], i2 = idb[p2], i3 = idb[p3];
+      let r = 0, g = 0, bl = 0;
+      if (i0 === -1 && i1 === -1 && i2 === -1 && i3 === -1) {
+        seaAt(x, y);
+        r = bgr; g = bgg; bl = bgb;
+      } else {
+        let cnt = 0;
+        const z0 = zb[p0];
+        let dz = zb[p1] - z0, dz2 = zb[p2] - z0, dz3 = zb[p3] - z0;
+        if (dz < 0) dz = -dz; if (dz2 < 0) dz2 = -dz2; if (dz3 < 0) dz3 = -dz3;
+        // four samples of one smooth patch of the tube: shade it once
+        if (i0 >= 0 && i1 >= 0 && i2 >= 0 && i3 >= 0 && dz < 2.5 && dz2 < 2.5 && dz3 < 2.5 &&
+            abs(i1 - i0) < 14 && abs(i2 - i0) < 14 && abs(i3 - i0) < 14) {
+          shade(st, p0, i0, lx, ly, lz, hx, hy, hz);
+          seaAt(x, y);
+          r = sr * dapple; g = sg * dapple; bl = sb2 * dapple;
+        } else {
+          let ar = 0, ag = 0, ab = 0;
+          seaAt(x, y);
+          const dp = dapple;
+          for (let b = 0; b < 4; b++) {
+            const p = b === 0 ? p0 : b === 1 ? p1 : b === 2 ? p2 : p3;
+            const id = idb[p];
+            if (id === -1) continue;
+            shade(st, p, id, lx, ly, lz, hx, hy, hz);
+            ar += sr * dp; ag += sg * dp; ab += sb2 * dp;
+            cnt++;
           }
-          ar += sr * k; ag += sg * k; ab += sb2 * k;
-          cnt++;
+          if (cnt < 4) {
+            const miss = 4 - cnt;
+            ar += miss * bgr; ag += miss * bgg; ab += miss * bgb;
+          }
+          r = ar * 0.25; g = ag * 0.25; bl = ab * 0.25;
         }
       }
-      const inv = 1 / (SS * SS);
-      const miss = SS * SS - cnt;
-      let r = (ar + miss * bgR[bp]) * inv, g = (ag + miss * bgG[bp]) * inv, bl = (ab + miss * bgB[bp]) * inv;
-      // hue rotation, brightness kept
+      // hue rotation, brightness kept, and the saturation the colour had before it
       let R = m00 * r + m01 * g + m02 * bl, G = m10 * r + m11 * g + m12 * bl, B = m20 * r + m21 * g + m22 * bl;
       R = R < 0 ? 0 : R; G = G < 0 ? 0 : G; B = B < 0 ? 0 : B;
+      if (rotated) {
+        const mx0 = r > g ? (r > bl ? r : bl) : (g > bl ? g : bl);
+        const mn0 = r < g ? (r < bl ? r : bl) : (g < bl ? g : bl);
+        const s0 = mx0 > 1 ? (mx0 - mn0) / mx0 : 0;
+        const Y = 0.299 * R + 0.587 * G + 0.114 * B;
+        const v = R > G ? (R > B ? R : B) : (G > B ? G : B);
+        const m = R < G ? (R < B ? R : B) : (G < B ? G : B);
+        const den = (v - m) - s0 * (v - Y);
+        if (den > 1e-3 && v > 1) {
+          let f = s0 * Y / den;
+          if (f > 1.4) f = 1.4;
+          R = Y + f * (R - Y); G = Y + f * (G - Y); B = Y + f * (B - Y);
+          R = R < 0 ? 0 : R; G = G < 0 ? 0 : G; B = B < 0 ? 0 : B;
+        }
+      }
       const top = R > G ? (R > B ? R : B) : (G > B ? G : B);
       if (top > CAP) {
         const f = CAP / top;
