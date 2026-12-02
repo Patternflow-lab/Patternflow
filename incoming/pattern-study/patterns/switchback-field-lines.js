@@ -13,8 +13,8 @@
 //
 // Knob 1: Hue. Turns the whole palette round the wheel. At 0 the outward legs are gold, the folded-back legs cyan and the space behind them indigo.
 // Knob 2: Wind. 0.4 to 4, opening at 2. The Alfven speed: how fast the packets climb the lines and how fast the shimmer and the wiggle run. At 0.4 a packet takes about 40 seconds to cross the panel, at 4 about 9.
-// Knob 3: Patch. -1 to 1, opening at 0, the middle. The size of the packets and how far apart they are born. At -1 they are narrow and short and many, at 0 medium, at 1 broad and long and fewer, so whole sheets of lines fold at once.
-// Knob 4: Fold. 0 to 1, opening at 0.06. How far a line turns inside a packet. At 0 it passes 90 degrees from radial only slightly (about 0.55 pi), so a short reversed leg is still there to see, at 1 it makes a deep full S (about 0.95 pi).
+// Knob 3: Patch. -1 to 1, opening at 0, the middle. The size of the packets and how far apart they are born. At -1 they are narrow and short and many, at 0 medium, at 1 broad and long and fewer, so whole sheets of lines fold at once. The size changes the packets already alive at once; the spacing of the next births follows slowly.
+// Knob 4: Fold. 0 to 1, opening at 0.06. How far a line turns inside a packet. At 0 it passes 90 degrees from radial only slightly (about 0.55 pi), so a short reversed leg is still there to see, the Lab opens it at about 0.68 pi with a clear diagonal leg, and at 1 it makes a deep full S (about 0.95 pi) with the leg running nearly straight back down.
 
 const W = 64, H = 128;
 const { floor, abs, exp, sqrt, sin, cos, PI, min, max } = Math;
@@ -29,8 +29,8 @@ const rnd = (a, b) => a + (b - a) * Math.random();
 
 // ---- the lines -----------------------------------------------------------------
 const NLN = 28;                    // field lines
-const DS = 0.65;                    // arc step, LED
-const MAXS = 700;                  // samples a line may take
+const DS = 0.65;                   // arc step, LED
+const MAXS = 800;                  // samples a line may take
 const SP = W / NLN;
 const FOOT = [], LBRIGHT = [], LSIG = [];
 for (let i = 0; i < NLN; i++) {
@@ -71,11 +71,6 @@ export function setup(params) {
   params.st = null;
 }
 
-function gauss() {
-  const u = 1 - Math.random(), v = Math.random();
-  return sqrt(-2 * Math.log(u)) * cos(TAU * v);
-}
-
 function initState(params, kv) {
   const k = mapKnobs(kv);
   const st = {
@@ -96,16 +91,17 @@ function initState(params, kv) {
 
 // ---- the packets -------------------------------------------------------------------------
 const SWING = 0.10 * PI;           // how far the polarization turns across a packet
-const LRET = 20;
-const lat = (th) => sin(th) + 0.3 * sstep(0.5 * PI, 0.9 * PI, th);   // sideways part of the turn, kept from vanishing in a deep fold
-const LAG = 1 - exp(-DS / 1.4);    // how fast a line follows a packet's turn, per step                   // LED over which a pushed line comes back toward its foot
+const LRET = 20;                   // LED over which a pushed line comes back toward its foot
+// the sideways part of a turn: sin(theta), kept from vanishing in a deep fold so the folded leg stays a diagonal
+const lat = (th) => sin(th) + 0.3 * sstep(0.5 * PI, 0.9 * PI, th);
+const LAG = 1 - exp(-DS / 1.4);    // how fast a line follows a packet's turn, per step
 const sizeMult = (p, f3) => f3 * (1 + 0.35 * cl(p.sc / H, 0, 1.1));
 
 function birth(st, f3) {
-  const sxb = rnd(10, 20), szb = cl(sxb * rnd(0.45, 0.65), 6, 13);   // szb here is the shift a packet asks of its lines, in LED
+  const sxb = rnd(7, 22), szb = cl(sxb * rnd(0.4, 0.7), 5, 13);   // szb here is the shift a packet asks of its lines, in LED
   // of a few places to start, take the one farthest from the packets already alive
   let xc = 32, sc = 0, best = -1;
-  for (let c = 0; c < 6; c++) {
+  for (let c = 0; c < 3; c++) {
     const x = rnd(-2, 66);
     const z = Math.random() < 0.55 ? -rnd(2, 24) : rnd(0, 0.7 * H);
     let m = 1e9;
@@ -120,7 +116,7 @@ function birth(st, f3) {
     a0: Math.random() < 0.28 ? rnd(0.42, 0.66) : rnd(0.92, 1.12),
     ph0: (Math.random() < 0.5 ? 0 : PI) + rnd(-0.2, 0.2),
     rot: Math.random() < 0.5 ? 1 : -1,
-    tilt: rnd(-0.55, 0.55), bend: rnd(-1, 1),
+    tilt: rnd(-0.7, 0.7), bend: rnd(-1.4, 1.4),
     vf: rnd(0.85, 1.15), age: 0, wob: Math.random() * TAU,
   });
 }
@@ -135,7 +131,7 @@ function stepPatches(st, d) {
   while (st.D >= st.gap) {
     st.D -= st.gap;
     birth(st, f3);
-    st.gap = delta * (0.35 + 0.65 * -Math.log(1 - Math.random()));
+    st.gap = delta * (0.2 + 0.8 * -Math.log(1 - Math.random()));
   }
   const keep = [];
   for (const p of st.patches) {
@@ -173,7 +169,7 @@ export function update(dt, input, params) {
 
 // ---- drawing -------------------------------------------------------------------------------
 const WX = new Float32Array(4), WY = new Float32Array(4);
-function splat(buf, x, y, inv2s2, r, g, b) {
+function splat(target, x, y, inv2s2, r, g, b) {
   const x0 = floor(x) - 1, y0 = floor(y) - 1;
   if (x0 < -3 || x0 > W + 1 || y0 < -3 || y0 > H + 1) return;
   for (let i = 0; i < 4; i++) {
@@ -189,9 +185,9 @@ function splat(buf, x, y, inv2s2, r, g, b) {
       const xx = x0 + i;
       if (xx < 0 || xx >= W) continue;
       const w = WX[i] * wy, p = (yy * W + xx) * 3;
-      buf[p] += r * w;
-      buf[p + 1] += g * w;
-      buf[p + 2] += b * w;
+      target[p] += r * w;
+      target[p + 1] += g * w;
+      target[p + 2] += b * w;
     }
   }
 }
