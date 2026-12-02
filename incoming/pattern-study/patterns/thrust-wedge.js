@@ -11,8 +11,8 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Rate=0.5..3, Friction=-1..1, Sediment=-1..1
 //
-// Knob 1: Hue. 0 to 1, opening at 0. Turns the whole picture round the colour wheel once. At 0 the six layers of the foreland are indigo, rose, teal, lavender, plum and mint, the growth strata are pale rose and apricot, and the ground above is a periwinkle haze; at 0.25 the haze is dusty mauve, at 0.5 khaki and at 0.75 sea green, and the layers follow.
-// Knob 2: Rate. 0.5 to 3, opening at 2. How fast the wall pushes: 1.5 LED of shortening a second per unit, so 0.75 at the left end, 3 at the opening and 4.5 at the right end. With Friction at 0 a new thrust breaks the toe every 8 s at the opening, every 32 s at 0.5 and every 5 s at 3, and the layers slide down the panel at about the same number of LED a second.
+// Knob 1: Hue. 0 to 1, opening at 0. Turns the layers round the colour wheel once and swings the ground above between blue, violet and teal. At 0 the six layers of the foreland are indigo, rose, cerulean, lavender, plum and mint, the growth strata are pale and mixed in tint, and the ground is a periwinkle haze; at 0.25 the layers go to purple, butter yellow and apricot under a violet haze, at 0.5 to green and salmon under blue, at 0.75 to blue, green and lilac under teal. Between orange and lime every colour is lightened and softened, so the wheel never gives dark olive or brown.
+// Knob 2: Rate. 0.5 to 3, opening at 2. How fast the wall pushes: 1.5 LED of shortening a second per unit, so 0.75 at the left end, 3 at the opening and 4.5 at the right end. With Friction at 0 a new thrust breaks the toe every 8 s at the opening, every 32 s at 0.5 and every 5 s at 3. The foreland runs down the panel 1.5 times as fast as the wall pushes, 4.5 LED a second at the opening, and the old sheets drift down at about half of that.
 // Knob 3: Friction. -1 to 1, opening at 0. How hard the wedge grips its base, which sets the spacing of the thrusts. At -1 the ramps dip 27 degrees and a new thrust forms after 34 LED of shortening on average, so about three long sheets cross the panel at a time and each offset is big; at 0 they dip 34 degrees and a thrust forms every 24 LED, about five across the panel; at 1 they dip 42 degrees and a thrust forms every 17 LED, eight or so, steep and close, with the older ones crowded and tilted at the bottom. The knob changes the thrusts that form from then on, so a turn takes a thrust or two to show in full.
 // Knob 4: Sediment. -1 to 1, opening at 0.06. How much sediment there is, in two ways. The pale growth layer on top of every sheet is absent below -0.5 and grows to 3 LED thick on average at 1 (between 1 and 6, wandering along the ground), so the stripes of the foreland end in a pale cap. And the basins fill: at -1 nothing fills, the surface is the top of whatever the thrusts lifted, and the haze shows in notches between the sheets; at 1 every basin is filled up to the erosion line, a straight slope of 22 degrees rising from the toe, with a pale striped wedge of growth strata that follows the tilt of the sheet under it. At the opening the fill stops 12 to 19 LED below the line.
 //
@@ -38,7 +38,7 @@ const SH = 6;                  // soft shadow either side of a thrust, LED
 const LW = 1.5;               // fault line half width, LED
 
 const FR = [0.13, 0.2, 0.15, 0.2, 0.15, 0.17];
-const LH = [0.68, 0.93, 0.50, 0.77, 0.86, 0.46];
+const LH = [0.68, 0.93, 0.55, 0.77, 0.86, 0.46];
 const LS = [0.7, 0.32, 0.74, 0.25, 0.7, 0.28];
 const LV = [0.56, 0.98, 0.7, 0.98, 0.6, 0.97];
 const LP = [0.3, 1.9, 3.1, 4.4, 5.2, 0.9];
@@ -59,6 +59,19 @@ function hsv(h, s, v, o) {
   o[0] = r * 255; o[1] = g * 255; o[2] = b * 255;
 }
 
+// the colour wheel turned by the Hue knob would give dark olive and brown between orange and lime, so
+// in that stretch a colour is lightened and softened until it reads as butter, apricot or pale lime
+function pal(h, s, v, vmin, o) {
+  const f = h - floor(h);
+  const d = f > 0.15 ? f - 0.15 : 0.15 - f;
+  const wy = d < 0.2 ? 1 - d / 0.2 : 0;
+  if (wy > 0) {
+    if (v < vmin) v += (vmin - v) * wy;
+    s *= 1 - 0.4 * wy;
+  }
+  hsv(f, s, v, o);
+}
+
 // ---- the foreland: a stack of layers whose thickness and hue wander with the distance along the ground ----
 const ZTOP = 24;
 
@@ -67,8 +80,8 @@ const CN = 4096;
 const cacheTag = new Int32Array(CN).fill(-999999);
 const cacheB = new Float32Array(CN * (NT + 1));
 const cacheC = new Float32Array(CN * NT * 3);
-const cacheH = new Float32Array(CN).fill(-1);
-const cacheK = new Float32Array(CN).fill(-1);
+const cacheH = new Float64Array(CN).fill(-1);
+const cacheK = new Float64Array(CN).fill(-1);
 
 function column(q, hue, capk) {
   const slot = ((q % CN) + CN) % CN;
@@ -91,12 +104,12 @@ function column(q, hue, capk) {
     b += (th[k] / sum) * (ZTOP - cap);
     cacheB[bo + k + 1] = b;
     const hs = 0.04 * sin(G / 173 + 0.9 + 0.5 * k) + 0.035 * sin(G / 47 + 2.1 * k);
-    hsv(LH[k] + hs + hue, cl(LS[k] + 0.08 * sin(G / 31 + k), 0.1, 0.9), cl(LV[k] + 0.06 * sin(G / 53 + 1.7 * k), 0.3, 1), tmp);
+    pal(LH[k] + hs + hue, cl(LS[k] + 0.08 * sin(G / 31 + k), 0.1, 0.9), cl(LV[k] + 0.06 * sin(G / 53 + 1.7 * k), 0.3, 1), 0.84, tmp);
     const co = (slot * NT + k) * 3;
     cacheC[co] = tmp[0]; cacheC[co + 1] = tmp[1]; cacheC[co + 2] = tmp[2];
   }
   cacheB[bo + NT] = ZTOP;
-  hsv(0.09 + 0.12 * sin(G / 37 + 2) + hue, 0.2, 0.94, tmp);
+  pal(0.09 + 0.12 * sin(G / 37 + 2) + hue, 0.2, 0.94, 0.9, tmp);
   const co = (slot * NT + NL) * 3;
   cacheC[co] = tmp[0]; cacheC[co + 1] = tmp[1]; cacheC[co + 2] = tmp[2];
   return slot;
@@ -211,7 +224,7 @@ function skyColor(st, z, u, ze, out) {
   const w2 = sin(0.047 * t + ph[1] - u * 0.013 + z * 0.03);
   const w3 = sin(0.029 * t + ph[2] + dz * 0.21 + u * 0.05);
   const v = (0.3 + 0.12 * far + 0.2 * glow + 0.05 * w2 + 0.04 * w3 * far) * (0.9 + 0.2 * w);
-  hsv(0.67 - 0.1 * glow + 0.04 * sin(0.031 * t + ph[2] + z * 0.02 + u * 0.01) + st.kn.hue, 0.55 - 0.22 * glow, v, out);
+  hsv(0.66 + 0.11 * sin(TAU * st.kn.hue) - 0.1 * glow + 0.04 * sin(0.031 * t + ph[2] + z * 0.02 + u * 0.01), 0.55 - 0.22 * glow, v, out);
 }
 
 export function draw(display, params) {
@@ -239,7 +252,7 @@ export function draw(display, params) {
       if (z <= 0) {
         // the basement, a slab with the sliding sheet on its top
         const k = 0.5 + 0.5 * sin((G) * 0.31 + ph[6]) * sin(G * 0.113 + ph[7]);
-        hsv(0.72 + hue, 0.35, 0.34 + 0.12 * k + (z > -1.5 ? 0.25 : 0), skc);
+        hsv(0.72 + 0.1 * sin(TAU * hue), 0.35, 0.34 + 0.12 * k + (z > -1.5 ? 0.25 : 0), skc);
         r = skc[0]; g = skc[1]; b = skc[2];
       } else if (z > ze + 0.5) {
         skyColor(st, z, u, ze, skc);
@@ -296,7 +309,7 @@ export function draw(display, params) {
         } else if (z <= zf) {
           const sz = (zz - zt) / 2.3 + 0.4 * sin(uu * 0.11);
           const kk = floor(sz);
-          hsv(0.1 + 0.5 * fr(sin(kk * 7.1) * 43.7) + hue + uu / 1100, 0.2, (kk & 1) ? 0.9 : 0.74, syn);
+          pal(0.1 + 0.5 * fr(sin(kk * 7.1) * 43.7) + hue + uu / 1100, 0.2, (kk & 1) ? 0.9 : 0.78, 0.86, syn);
           r = syn[0]; g = syn[1]; b = syn[2];
         } else {
           skyColor(st, z, u, ze, skc);
