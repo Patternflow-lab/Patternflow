@@ -11,20 +11,19 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Theta=0..4, Spin=-1..1, Stars=0..1
 //
-// Knob 1: Hue. 0 to 1, opening at 0. Turns the tree-level colours, the glow and the star colours round the wheel together. At 0 the squares run magenta, violet, blue, cyan and green from the big ones to the small ones, the glow is navy to violet, and the stars go from cold blue-violet when slow to white-gold when fast.
-// Knob 2: Theta. 0 to 4, opening at 2. The opening angle, 0.2 at 0, 0.9 at 2 and 1.6 at 4. A square is taken as one lump when its size over its distance is below theta. At 0 almost every star is used one by one and only small squares are filled; at 2 the picture is a mix of big far squares and tiny near ones; at 4 a few giant squares cover the panel. The same theta drives the forces, but never below 0.45, so the cost stays low.
-// Knob 3: Spin. -1 to 1, opening at 0. The net turning of the clusters. At 0 they fall straight at each other and merge; at 1 they start on swinging orbits and their stars rotate one way and a weak turning force bends every path one way; at -1 the same the other way round. New clusters are fed in with the same sense.
-// Knob 4: Stars. 0 to 1, opening at 0.06. How many stars there are, 250 at 0, 409 at 0.06 and 900 at 1. Turning it up feeds in fresh clusters from the edges, turning it down fades stars out one by one.
+// Knob 1: Hue. 0 to 1, opening at 0. Turns the level colours, the glow and the star colours round the wheel together. At 0 the squares run magenta, violet, blue, cyan and green from the big ones to the small ones, the glow is navy, and the stars go from cold blue-violet when slow to white-gold when fast.
+// Knob 2: Theta. 0 to 4, opening at 2. The opening angle: 0.2 at 0, 0.9 at 2, 1.6 at 4. A square is taken as one lump when its size over its distance is below it. At 0 almost every star is used one by one and only small squares are filled; at 2 big far squares and tiny near ones mix; at 4 a few giant squares cover the panel. The same theta drives the forces, though never below 0.45, where the pull has stopped changing and only costs time.
+// Knob 3: Spin. -1 to 1, opening at 0. The net turning of the clusters. At 0 they fall straight at each other and merge. At 1 they start on swinging orbits, their stars turn one way, and a weak turning force bends every path the same way; at -1 all of it runs the other way. Fresh clusters come in with the same sense.
+// Knob 4: Stars. 0 to 1, opening at 0.06. 250 stars at 0, 409 at 0.06, 900 at 1. Turning it up feeds in fresh clusters from the edges; turning it down fades stars out one by one.
 
 const W = 64, H = 128, NPIX = W * H;
-const { floor, ceil, abs, exp, sqrt, sin, cos, pow, min, max, round, PI, random } = Math;
+const { floor, ceil, exp, sqrt, sin, cos, pow, min, max, round, PI, random } = Math;
 const TAU = 2 * PI;
 const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sstep = (a, b, x) => {
   const t = cl((x - a) / (b - a), 0, 1);
   return t * t * (3 - 2 * t);
 };
-const frac = (x) => x - floor(x);
 
 // ---- the world: LEDs and seconds ---------------------------------------------------
 const NMAX = 960;            // star slots
@@ -543,7 +542,7 @@ function initState(params, kv) {
     t: 0, k, ks: k.slice(), huesc: -1, stamp: 0,
     target: starsOf(k[3]), thetaPhys2: 0, om: 0,
     alive: 0, injCool: 2, retT: 14 + 10 * random(), sinceInj: 0, conc: 0, concT: 0,
-    pr: [], probeT: 0.2, gridN: 0,
+    pr: [], probeT: 0.2,
   };
   params.st = st;
   seed(st);
@@ -582,7 +581,6 @@ let stampCounter = 0, treeStamp = -1;
 // ---- draw ---------------------------------------------------------------------------
 const GWN = 32, GHN = 64;
 const GRID = new Float32Array(GWN * GHN);
-const VMAP = new Float32Array(256);
 
 function glowLayer(st) {
   const t = st.t, hue = st.ks[0];
@@ -626,18 +624,23 @@ function fillCell(x0, y0, s, cx, cy, r, g, b, al) {
   }
 }
 
-// the lattice lines of one cell, added on top
-function addBorder(x0, y0, s, r, g, b) {
+// the lattice lines of one cell, none on the panel's own border: added to the picture, or kept as the
+// brightest of the lines laid so far, so a line two cells share stays one LED wide
+function cellEdges(x0, y0, s, r, g, b, add) {
   const x1 = x0 + s, y1 = y0 + s;
   for (let e = 0; e < 4; e++) {
-    if (e < 2) {
-      const X = e === 0 ? x0 : x1;
-      if (X <= 0 || X >= W) continue;
-      for (let y = y0 | 0; y < (y1 | 0); y++) if (y >= 0 && y < H) addPix(X | 0, y, r, g, b);
-    } else {
-      const Y = e === 2 ? y0 : y1;
-      if (Y <= 0 || Y >= H) continue;
-      for (let x = x0 | 0; x < (x1 | 0); x++) if (x >= 0 && x < W) addPix(x, Y | 0, r, g, b);
+    const horiz = e > 1, c = e === 0 ? x0 : e === 1 ? x1 : e === 2 ? y0 : y1;
+    if (c <= 0 || c >= (horiz ? H : W)) continue;
+    const ci = c | 0, k1 = (horiz ? x1 : y1) | 0, kn = horiz ? W : H;
+    for (let k = (horiz ? x0 : y0) | 0; k < k1; k++) {
+      if (k < 0 || k >= kn) continue;
+      const q = horiz ? ci * W + k : k * W + ci;
+      if (add) { BR[q] += r; BG[q] += g; BB[q] += b; }
+      else {
+        if (r > LR[q]) LR[q] = r;
+        if (g > LG[q]) LG[q] = g;
+        if (b > LB[q]) LB[q] = b;
+      }
     }
   }
 }
@@ -655,36 +658,9 @@ function outlineLayer(st) {
     if (s < 2) continue;
     const lv = nLv[n], L = lv > 7 ? 7 : lv;
     const mf = nM[n] / GMTOT;
-    const v = LV_DIM[L] * (0.16 + 0.40 * sqrt(min(1, mf * 4)));
-    hsv(levelHue(lv, t, hue), 0.88, v);
-    const r = cr * 255, g = cg * 255, b = cb * 255;
-    const x0 = nX0[n], y0 = nY0[n], x1 = x0 + s, y1 = y0 + s;
-    for (let e = 0; e < 4; e++) {
-      // lattice lines: left, right, top, bottom; none on the panel's own border
-      if (e < 2) {
-        const X = e === 0 ? x0 : x1;
-        if (X <= 0 || X >= W) continue;
-        const xi = X | 0;
-        for (let y = y0 | 0; y < (y1 | 0); y++) {
-          if (y < 0 || y >= H) continue;
-          const q = y * W + xi;
-          if (r > LR[q]) LR[q] = r;
-          if (g > LG[q]) LG[q] = g;
-          if (b > LB[q]) LB[q] = b;
-        }
-      } else {
-        const Y = e === 2 ? y0 : y1;
-        if (Y <= 0 || Y >= H) continue;
-        const yi = Y | 0;
-        for (let x = x0 | 0; x < (x1 | 0); x++) {
-          if (x < 0 || x >= W) continue;
-          const q = yi * W + x;
-          if (r > LR[q]) LR[q] = r;
-          if (g > LG[q]) LG[q] = g;
-          if (b > LB[q]) LB[q] = b;
-        }
-      }
-    }
+    // brightness by the mass inside, the small squares dimmer
+    hsv(levelHue(lv, t, hue), 0.88, LV_DIM[L] * (0.16 + 0.40 * sqrt(min(1, mf * 4))));
+    cellEdges(nX0[n], nY0[n], s, cr * 255, cg * 255, cb * 255, false);
   }
   for (let q = 0; q < NPIX; q++) { BR[q] += LR[q]; BG[q] += LG[q]; BB[q] += LB[q]; }
 }
@@ -699,7 +675,7 @@ function probeFill(st, p, theta2) {
     hsv(levelHue(nLv[n], t, hue), 0.72, 1);
     const v = 0.09 + 0.22 * sqrt(min(1, mf * 2.5));
     fillCell(nX0[n], nY0[n], nS[n], nCX[n], nCY[n], cr * 255, cg * 255, cb * 255, v * a);
-    if (nS[n] >= 4) addBorder(nX0[n], nY0[n], nS[n], cr * 48 * a, cg * 48 * a, cb * 48 * a);
+    if (nS[n] >= 4) cellEdges(nX0[n], nY0[n], nS[n], cr * 48 * a, cg * 48 * a, cb * 48 * a, true);
   }
 }
 function probeLines(st, p, theta2) {
