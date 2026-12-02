@@ -672,7 +672,7 @@
   "weberpoint": { "label": "베버 입지", "color": "#d65fb0" },
   "rainflow": { "label": "레인플로 계수", "color": "#8fb4c9" },
   "coagulation": { "label": "응집 방정식", "color": "#b6e35a" },
-  "fishnet": { "label": "체비쇼프 그물", "color": "#9d6bdc" },
+  "braggstack": { "label": "브래그 적층", "color": "#9d6bdc" },
   "wavepinning": { "label": "파동 고정 극성", "color": "#2fd0b0" },
   "conductionladder": { "label": "전도 사다리", "color": "#f0b84a" }
 }
