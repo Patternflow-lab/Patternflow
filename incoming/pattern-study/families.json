@@ -629,5 +629,10 @@
   "evolutionstrategies": { "label": "진화 전략", "color": "#25f6e7" },
   "clogging": { "label": "출구 막힘", "color": "#dd6918" },
   "crumpling": { "label": "구김", "color": "#ccbf28" },
-  "cophylogeny": { "label": "공계통", "color": "#8f3de0" }
+  "cophylogeny": { "label": "공계통", "color": "#8f3de0" },
+  "optimalstopping": { "label": "최적 멈춤", "color": "#c3be50" },
+  "gearcutting": { "label": "기어 절삭", "color": "#96f050" },
+  "cdw": { "label": "전하 밀도파", "color": "#af50a0" },
+  "stdp": { "label": "시냅스 가소성", "color": "#a54bb4" },
+  "harmonicsynthesis": { "label": "조화 합성", "color": "#be735f" }
 }
