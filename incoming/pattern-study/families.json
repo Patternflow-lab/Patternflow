@@ -619,5 +619,10 @@
   "eulerpole": { "label": "오일러 극", "color": "#e8884a" },
   "phasefolding": { "label": "위상 접기", "color": "#7f8cff" },
   "adaptivedynamics": { "label": "적응 역학", "color": "#c4e060" },
-  "localizationmicroscopy": { "label": "위치 결정 현미경", "color": "#ff5c8a" }
+  "localizationmicroscopy": { "label": "위치 결정 현미경", "color": "#ff5c8a" },
+  "metamerism": { "label": "메타메리즘", "color": "#fe28a4" },
+  "evolutionstrategies": { "label": "진화 전략", "color": "#25f6e7" },
+  "conemosaic": { "label": "원추세포 모자이크", "color": "#dd6918" },
+  "crumpling": { "label": "구김", "color": "#ccbf28" },
+  "cophylogeny": { "label": "공계통", "color": "#8f3de0" }
 }
