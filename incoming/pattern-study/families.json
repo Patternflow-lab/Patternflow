@@ -654,5 +654,10 @@
   "noiseshaping": { "label": "잡음 정형", "color": "#e8508a" },
   "bryaneffect": { "label": "브라이언 효과", "color": "#c8a24a" },
   "munchflow": { "label": "체관 압력 흐름", "color": "#4fd18a" },
-  "dihedralmap": { "label": "이면각 지도", "color": "#38b6d8" }
+  "dihedralmap": { "label": "이면각 지도", "color": "#38b6d8" },
+  "quantumeraser": { "label": "양자 지우개", "color": "#1eacf4" },
+  "phononic": { "label": "포논 띠틈", "color": "#e07e0d" },
+  "convexlayers": { "label": "볼록 껍질 겹", "color": "#53e30f" },
+  "pendellosung": { "label": "펜델뢰중 줄무늬", "color": "#4031cd" },
+  "deconvolution": { "label": "역합성곱", "color": "#fe42df" }
 }
