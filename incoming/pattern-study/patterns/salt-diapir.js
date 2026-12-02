@@ -29,6 +29,8 @@ const D = 121;          // the datum: the surface cannot stand above this many r
 const NB = 96;          // bands kept
 const SUB = 4;          // samples a column across when drawing
 const NZ = 17;          // colour field samples up a column
+const GAIN = 1;         // the palette is already set just under the cap
+const CAP = 200;        // and no channel is ever driven above this
 
 // model rates, per model second
 const V_SINK = 0.2;     // the overburden's base is eaten at this rate (the section slowly sinks)
@@ -36,20 +38,20 @@ const BAND_T = 22;      // model seconds a band lasts, before its random stretch
 
 // ---- palette ring, in RGB, turned round the wheel by Hue ------------------------
 const RING = [
-  [228, 88, 116],   // rose
-  [204, 90, 42],    // rust
-  [226, 166, 44],   // ochre
-  [238, 222, 172],  // cream
-  [146, 158, 52],   // olive
-  [28, 164, 160],   // teal
-  [84, 110, 168],   // slate
+  [200, 78, 104],   // rose
+  [204, 94, 46],    // rust
+  [200, 160, 36],   // ochre
+  [200, 188, 146],  // cream
+  [176, 200, 62],   // olive
+  [32, 192, 186],   // teal
+  [104, 134, 200],  // slate
 ];
 const NR = RING.length;
 const NL = 256;
 const lutR = new Float32Array(NL + 1), lutG = new Float32Array(NL + 1), lutB = new Float32Array(NL + 1);
-const SALT = [218, 204, 246];
-const SALT_B = [176, 190, 238];
-const PALE = [196, 184, 168];
+const SALT = [190, 178, 208];
+const SALT_B = [150, 166, 204];
+const PALE = [200, 192, 178];
 let rr = 0, rg = 0, rb = 0, m00 = 1, m01 = 0, m02 = 0, m10 = 0, m11 = 1, m12 = 0, m20 = 0, m21 = 0, m22 = 1;
 function setHue(h) {
   // rotation about the grey axis in YIQ: brightness is kept
@@ -76,11 +78,8 @@ function buildLuts(hue) {
   for (let i = 0; i <= NL; i++) {
     const x = (i / NL) * NR;
     const n = floor(x) % NR, u = x - floor(x);
-    const p0 = RING[(n + NR - 1) % NR], p1 = RING[n], p2 = RING[(n + 1) % NR], p3 = RING[(n + 2) % NR];
-    const v = [0, 0, 0];
-    for (let c = 0; c < 3; c++) {
-      v[c] = 0.5 * (2 * p1[c] + (-p0[c] + p2[c]) * u + (2 * p0[c] - 5 * p1[c] + 4 * p2[c] - p3[c]) * u * u + (-p0[c] + 3 * p1[c] - 3 * p2[c] + p3[c]) * u * u * u);
-    }
+    const p1 = RING[n], p2 = RING[(n + 1) % NR];
+    const v = [p1[0] + (p2[0] - p1[0]) * u, p1[1] + (p2[1] - p1[1]) * u, p1[2] + (p2[2] - p1[2]) * u];
     rot(v[0], v[1], v[2]);
     lutR[i] = rr; lutG[i] = rg; lutB[i] = rb;
   }
@@ -95,11 +94,11 @@ function buildLuts(hue) {
     let r, g, b;
     if (j >= D) {
       const t = cl((j - D) / 7, 0, 1);
-      r = 150 + (46 - 150) * t; g = 205 + (92 - 205) * t; b = 225 + (156 - 225) * t;
+      r = 140 + (46 - 140) * t; g = 190 + (92 - 190) * t; b = 200 + (156 - 200) * t;
     } else {
       const dd = D - j;
       const t = exp(-dd / 22);
-      r = 26 + (70 - 26) * t; g = 76 + (144 - 76) * t; b = 126 + (186 - 126) * t;
+      r = 26 + (66 - 26) * t; g = 78 + (146 - 78) * t; b = 128 + (188 - 128) * t;
     }
     rot(r, g, b);
     wR[j] = rr; wG[j] = rg; wB[j] = rb;
@@ -126,8 +125,8 @@ function setBand(st, g) {
   const s = g % NB;
   const u1 = hash01(g * 31 + st.seed), u2 = hash01(g * 17 + 5 + st.seed), u3 = hash01(g * 53 + 11 + st.seed), u4 = hash01(g * 71 + 3 + st.seed);
   st.bpos[s] = (g * 1.4 + 0.9 * (u1 - 0.5) + 7000) % NR;
-  st.bbr[s] = 0.8 + 0.3 * u2;
-  st.bpale[s] = u3 < 0.33 ? 0.25 + 0.5 * (u3 / 0.33) : 0;
+  st.bbr[s] = 0.8 + 0.2 * u2;
+  st.bpale[s] = u3 < 0.16 ? 0.2 + 0.25 * (u3 / 0.16) : 0;
   st.blen[s] = 0.8 + 0.9 * u4 * u4;
 }
 
@@ -154,7 +153,7 @@ function computeH(st) {
   const sp = spacing(st.kn.mob);
   for (let i = 0; i < W; i++) {
     const w = supplyW(st, i + 0.5, st.tm);
-    lay[i] = 8 + 22 * w * w;
+    lay[i] = 7 + 20 * w * w;
     let dw = 0, dsum = 0, add = 0;
     for (let k = 0; k < dp.length; k++) {
       const d = dp[k];
@@ -162,7 +161,7 @@ function computeH(st) {
       add += d.A * exp(-Math.pow(dd / d.wk, d.p));
       const wg = 1 / ((dd + 3) * (dd + 3) * (dd + 3));
       dw += wg;
-      dsum += wg * d.F * 0.97 * sstep(d.wk * 1.1, d.wk * 1.1 + 0.32 * sp, dd);
+      dsum += wg * d.F * 0.97 * sstep(d.wk * 1.0, d.wk * 1.0 + 0.24 * sp, dd);
     }
     const dep = dw > 0 ? dsum / dw : 0;
     const v = lay[i] * (1 - dep) + add;
@@ -177,7 +176,7 @@ function addDiapir(st, x, A, life) {
     x, A, F: 0, phase: 0, life,
     amax: pierce ? D + 6 : (50 + 55 * Math.random()) * (1 - 0.25 * st.kn.sed / 4),
     wf: 0.8 + 0.55 * Math.random(),
-    w0: 0.16 * sp, p: 2.4, wk: 0.16 * sp * 4,
+    w0: 0.14 * sp, p: 2.4, wk: 0.14 * sp * 4,
     ph: TAU * Math.random(), age: 0,
   });
 }
@@ -189,7 +188,7 @@ function stepDiapirs(st, dt, kn) {
   for (let k = dp.length - 1; k >= 0; k--) {
     const d = dp[k];
     d.age += dt;
-    d.w0 = 0.16 * sp * d.wf;
+    d.w0 = 0.14 * sp * d.wf;
     d.F = sstep(0, 30, d.A);
     d.p = 2.4 + 4 * sstep(10, 70, d.A);
     d.wk = d.w0 * (1 + 3 * exp(-d.A / 25));
@@ -200,7 +199,7 @@ function stepDiapirs(st, dt, kn) {
       d.life -= dt;
       if (d.life <= 0) d.phase = 2;
     } else {
-      d.A -= (0.6 + 0.3 * kn.mob) * dt;
+      d.A -= (1.3 + 0.5 * kn.mob) * dt;
       if (d.A < 2) { dp.splice(k, 1); continue; }
     }
     d.x += 0.08 * sin(TAU * (st.tm / 131) + d.ph) * dt;
@@ -212,7 +211,7 @@ function stepDiapirs(st, dt, kn) {
   let live = 0;
   for (const d of dp) if (d.phase < 2) live++;
   const want = cl(floor(W / sp) - 1, 2, 5);
-  if (live < want && st.cool <= 0) {
+  if (live < want && dp.length < want + 1 && st.cool <= 0) {
     let best = -1, bx = 0;
     for (let n = 0; n < 12; n++) {
       const x = W * Math.random();
@@ -223,7 +222,7 @@ function stepDiapirs(st, dt, kn) {
       if (sc > best) { best = sc; bx = x; }
     }
     if (best >= 0) {
-      addDiapir(st, bx, 3, 50 + 110 * Math.random());
+      addDiapir(st, bx, 3, 40 + 70 * Math.random());
       st.cool = 8 + 22 * Math.random();
     }
   }
@@ -330,7 +329,7 @@ function initState(params, kv) {
   for (const d of st.dp) {
     d.F = sstep(0, 30, d.A);
     d.p = 2.4 + 4 * sstep(10, 70, d.A);
-    d.wk = 0.16 * sp0 * d.wf * (1 + 3 * exp(-d.A / 25));
+    d.wk = 0.14 * sp0 * d.wf * (1 + 3 * exp(-d.A / 25));
   }
   computeH(st);
   // the starting stack: flat bands 3 to 6.5 rows thick, a little thicker or thinner along the section
@@ -398,9 +397,9 @@ export function draw(display, params) {
         0.9 * sin(TAU * (rt / 97 + i / 120 + z / 150) + pc[0]) +
         0.7 * sin(TAU * (rt / 151 - i / 90 + z / 260) + pc[1]);
       br[i * NZ + k] =
-        1 +
-        0.14 * sin(TAU * (rt / 71 + z / 110 - i / 200) + pc[2]) +
-        0.1 * sin(TAU * (rt / 113 + i / 64 + z / 400) + pc[3]);
+        0.9 +
+        0.07 * sin(TAU * (rt / 71 + z / 110 - i / 200) + pc[2]) +
+        0.05 * sin(TAU * (rt / 113 + i / 64 + z / 400) + pc[3]);
     }
   }
 
@@ -452,7 +451,7 @@ export function draw(display, params) {
         }
         paintFlat(acc, x, za, zh, cr * f, cg * f, cb * f);
         // a dark line between two bands that are both thick enough to take one
-        if (pt >= 3.2 && tk >= 3.2) paintLine(dark, x, za, wgt * 0.42);
+        if (pt >= 3.2 && tk >= 3.2) paintLine(dark, x, za, wgt * 0.34);
         pt = tk;
       }
       // water and air above the surface
@@ -463,8 +462,11 @@ export function draw(display, params) {
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const p = (y * W + x) * 3;
-      const k = 1 - cl(dark[y * W + x], 0, 0.6);
-      display.setPixel(x, y, cl(acc[p] * k, 0, 255) | 0, cl(acc[p + 1] * k, 0, 255) | 0, cl(acc[p + 2] * k, 0, 255) | 0);
+      let k = (1 - cl(dark[y * W + x], 0, 0.6)) * GAIN;
+      const top = max(acc[p], acc[p + 1], acc[p + 2]) * k;
+      // no channel goes above CAP, and a colour that would is scaled down whole, so its hue stays
+      if (top > CAP) k *= CAP / top;
+      display.setPixel(x, y, cl(acc[p] * k, 0, CAP) | 0, cl(acc[p + 1] * k, 0, CAP) | 0, cl(acc[p + 2] * k, 0, CAP) | 0);
     }
   }
 }
