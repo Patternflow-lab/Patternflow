@@ -21,24 +21,26 @@
 //   g1 = exp(-(d / w1)^2), g2 = exp(-(d / w2)^2),
 // d the distance to the nearest of eight leaf centre lines, w1 = 3 LED in the canyons and 7.2 on
 // the plateau, w2 = 9 to 12 LED, D(y) growing from 0.18 to 1 of its depth between y = 3 and 70: a
-// shallow plateau at the top, canyons that deepen as they run down. A ridge is as high as the trench
-// is deep at half the spacing of two valleys, so it starts at nothing at a fork and climbs as the
-// children part. The tree has 15 centre lines: the trunk wanders on two slow waves, and below a
+// shallow plateau, canyons that deepen downhill. A ridge is as high as the trench is deep at half
+// the spacing of two valleys, so it starts at nothing at a fork and climbs as the children part. The tree has 15 centre lines: the trunk wanders on two slow waves, and below a
 // fork at y_k a node opens into two children x_k -+ sep, sep = S (1 - exp(-u / L))^0.8, u = y - y_k,
 // each with a slow wiggle of its own. Three levels give eight valleys about 7.4 LED apart. Seven
 // forks, each on its own clock: the first near y = 27 (wandering 21 to 36), the next two 48 to 72,
 // and each of the four at the bottom either rises to 76 to 106 and opens a valley end in two, or
 // sinks to y = 138, below the panel, so its two valleys come together into one. A fork follows a
 // target it picks again every 18 to 50 s at up to 1.1 LED a second; S breathes by 13 % on 40 to 100
-// s; the tilt sways on 53 and 31.7 s, the sideways tilt on 41 and 19.3 s. Twenty soft lobes with
-// clocks of their own add hills and hollows: fourteen of 14 to 60 s over the panel, six small ones
-// of 7 to 15 s along the two edges. The marbles feel 0.3 of a lobe's height and the picture shows
-// 1.7 times it, so the relief has more to read than the marbles have to climb.
-// The light. Lambert shading from the left and a little above, the normal from the height gradient
-// (exaggeration 2.6, soft-limited, 0.58 of the downhill slope taken out so the picture does not
-// darken with the tilt). The colour ramps from umber on the floor through clay to ochre with the
-// height; concave places darken, convex ones get a cream crest light, so the right wall of a valley
-// is bright and its left wall dark. The relief reaches every corner.
+// s; the tilt sways on 53 and 31.7 s, the sideways tilt on 41 and 19.3 s. Twenty soft lobes on clocks
+// of their own add hills and hollows: fourteen of 14 to 60 s, six small ones of 7 to 15 s along the
+// edges. The marbles feel 0.3 of a lobe's height, the picture shows 1.7 times it.
+// The light. Lambert shading from the height gradient (exaggeration 2.6, soft-limited, 0.58 of the
+// downhill slope taken out). The sun swings on its own clocks, azimuth 8 deg +- 50 on 26 and 10.3 s,
+// elevation 38 deg +- 14 on 17 and 7.1 s, so every slope changes its shade, the corners and edges
+// too. Four cloud shadows run over the relief, one on each diagonal heading, 4 to 8 LED a second,
+// each a Gaussian band 26 to 42 LED across that wraps every 125 to 155 LED, with a slow wobble of its
+// own; one takes 21 to 26 % off the light, where two meet the cap is 42 %, a little warmer light
+// lies between, and the shadow is a touch cooler. The marbles are not shadowed. The colour ramps
+// from umber on the floor through clay to ochre with the height; concave places darken, convex ones
+// get a cream crest light, so the right wall of a valley is bright when the sun is on the left.
 // The marbles. About 1.6 a second (times the tilt to the power 0.45) are born white across the
 // plateau and each one moves as
 //   dv = (-g grad h + push) dt - gamma v dt + sqrt(T (1 - e^(-2 gamma dt))) xi,   g = 60, gamma = 3.2,
@@ -47,11 +49,10 @@
 // colours read as the tree. Its colour is hsv(h, s, 1) mixed with warm white,
 //   h = 0.46 + 0.34 d1 + 0.13 d2 + 0.05 d3,   s = 0, 0.55, 0.8, 1 after 0, 1, 2, 3 forks,
 // d_n the share of the way to the right of the centre line of the node it is in (over 3 LED), each
-// fork counting in over the 9 LED below it, so marbles of one valley share a colour and sisters
-// differ by 0.05; a fork not yet open leaves the last level at its mean. A marble that hops a ridge
-// changes colour in about half a second. One in the last 20 LED of the bottom waits 3 to 9 s, fades
-// in 2.5 s and is gone, and any marble is gone after 110 s; about fifty live at a time. No clock is
-// shared, so the same scene does not come back.
+// fork counting in over the 9 LED below it, so a valley's marbles share a colour and sisters differ
+// by 0.05; a fork not yet open leaves its level at the mean. A marble that hops a ridge changes
+// colour in half a second. One in the last 20 LED of the bottom waits 3 to 9 s, fades in 2.5 s and
+// is gone; any marble is gone after 110 s; about fifty live at a time. No clock is shared.
 
 const W = 64, H = 128, N = W * H;
 const GW = W + 2, GH = H + 2, GN = GW * GH;
@@ -67,10 +68,10 @@ const sstep = (e0, e1, v) => {
 const gauss = () => sqrt(-2 * log(1 - rnd() * 0.999999)) * cos(TAU * rnd());
 
 const OPEN = [0, 2, 0, 0.06];
-const NM = 220; // most marbles alive
+const NM = 220; // most marbles
 const G = 60, GAM = 3.2; // pull and friction
 const TBASE = 9; // LED^2 per s^2 at Noise 2
-const DMAX = 1.25; // canyon depth at the bottom, Ridges 0.06 is 0.8 of this
+const DMAX = 1.25; // canyon depth at the bottom
 const KEX = 2.6; // vertical exaggeration of the shading
 const LPH = 0.3; // the share of the lobes' height the marbles feel
 const PRERUN = 45; // seconds run before the first frame
@@ -83,7 +84,7 @@ const FORK_HI = [0, 36, 70, 72, 106, 106, 106, 106];
 const FORK_S = [0, 14.6, 7, 7, 3.6, 3.6, 3.6, 3.6];
 const FORK_L = [0, 17, 12, 12, 9, 9, 9, 9];
 
-// ---- colours (Hue turns the relief and the fates round the wheel) --------------------------
+// ---- colours (Hue turns the relief and the fates round the wheel) ----
 const RAMP = [
   [0, [112, 94, 82]], // umber, the valley floor
   [0.3, [140, 118, 99]], // burnt clay
@@ -132,7 +133,7 @@ function hsv(h, s, v, out) {
   }
 }
 
-// ---- the knobs ------------------------------------------------------------------------------
+// ---- the knobs ----
 function knobs(kv) {
   const hue = (((+kv[0] || 0) % 1) + 1) % 1;
   const no = cl(kv[1] === undefined ? 2 : +kv[1], 0, 4);
@@ -142,9 +143,9 @@ function knobs(kv) {
   return { hue, T: TBASE * (no / 2) * (no / 2), sf: pow(2.2, sl), c, dscale: 0.14 + 1.5 * pow(c, 1.3) };
 }
 
-// ---- the tree of valleys --------------------------------------------------------------------
+// ---- the tree of valleys ----
 const CXR = new Float32Array(16);
-// centre lines of the 15 nodes at height y, into cx[1..15]; node 1 is the trunk, k opens into 2k and 2k + 1
+// centre lines of the 15 nodes at height y; node 1 is the trunk, k opens into 2k and 2k + 1
 function rowCenters(st, y, cx) {
   const t = st.t, tr = st.tr, F = st.forks;
   cx[1] = 32 + (tr.a1 * sin(y / 27 + tr.p1 + tr.o1 * t) + tr.a2 * sin(y / 11.5 + tr.p2 + tr.o2 * t)) * (1 - 0.5 * sstep(40, 95, y));
@@ -167,7 +168,7 @@ function pickTarget(st, k, kn) {
   f.timer = 18 + 32 * rnd();
 }
 
-// ---- the height field -----------------------------------------------------------------------
+// ---- the height field ----
 const EX = new Float32Array(GW);
 const SLP = new Float32Array(GH);
 function computeField(st, kn) {
@@ -240,7 +241,7 @@ function computeField(st, kn) {
   }
 }
 
-// ---- marbles --------------------------------------------------------------------------------
+// ---- marbles ----
 function spawn(st) {
   let x = 32 + 8.5 * gauss(), y = 0.8 + 4 * rnd();
   for (let tries = 0; tries < 5; tries++) {
@@ -318,7 +319,7 @@ function fate(st, m, out) {
   out[0] = hue; out[1] = sat;
 }
 
-// ---- the layers a marble leaves behind: a short trail and a long wash -----------------------
+// ---- the layers a marble leaves behind: a short trail and a long wash ----
 function deposit(A, R_, G_, B_, x, y, rad, a, c0, c1, c2) {
   const x0 = max(0, floor(x - rad * 2)), x1 = min(W - 1, floor(x + rad * 2));
   const y0 = max(0, floor(y - rad * 2)), y1 = min(H - 1, floor(y + rad * 2));
@@ -339,7 +340,7 @@ function deposit(A, R_, G_, B_, x, y, rad, a, c0, c1, c2) {
 }
 const fc = [0, 0, 0], fo = [0, 0];
 
-// ---- one step of the world --------------------------------------------------------------------
+// ---- one step of the world ----
 function step(st, kn, dt) {
   st.t += dt;
   const F = st.forks;
@@ -400,7 +401,7 @@ function step(st, kn, dt) {
   }
 }
 
-// ---- state ----------------------------------------------------------------------------------
+// ---- state ----
 function layer() {
   return { r: new Float32Array(N), g: new Float32Array(N), b: new Float32Array(N), a: new Float32Array(N) };
 }
@@ -412,7 +413,13 @@ function initState(kn) {
     sp: [], tr: { a1: 3, a2: 1.5, p1: TAU * rnd(), p2: TAU * rnd(), o1: 0.071 + 0.03 * rnd(), o2: -(0.11 + 0.04 * rnd()) },
     trl: layer(), ws: layer(),
   };
-  for (let i = 0; i < 6; i++) st.sp.push(TAU * rnd());
+  for (let i = 0; i < 10; i++) st.sp.push(TAU * rnd());
+  // four drifting cloud shadows, each on its own heading, speed, width and clock
+  st.clouds = [];
+  for (let k = 0; k < 4; k++) {
+    const hd = ((k * 90 + 25 + 40 * rnd()) * PI) / 180;
+    st.clouds.push({ c: cos(hd), s: sin(hd), v: 4 + 4 * rnd(), Lp: 125 + 30 * rnd(), sg: 11 + 5 * rnd(), d: 0.3 + 0.1 * rnd(), off: 130 * rnd(), wa: 4 + 6 * rnd(), wp: 17 + 20 * rnd(), wph: TAU * rnd() });
+  }
   for (let k = 1; k <= 7; k++) {
     st.forks.push({
       y: FORK_Y0[k] + (rnd() - 0.5) * 4, tgt: FORK_Y0[k], timer: 6 + 30 * rnd(),
@@ -420,7 +427,6 @@ function initState(kn) {
     });
   }
   for (let k = 0; k < 16; k++) st.wig.push({ a: 0.8 + 0.9 * rnd(), lam: 9 + 8 * rnd(), ph: TAU * rnd(), om: (rnd() < 0.5 ? -1 : 1) * (0.05 + 0.15 * rnd()) });
-  // fourteen lobes, most of them on the plateau and the upper slopes
   for (let i = 0; i < 14; i++) {
     st.lobes.push({
       x0: 6 + 52 * rnd(), y0: i < 5 ? 4 + 36 * rnd() : 4 + 120 * rnd(), ax: 4 + 8 * rnd(), ay: 5 + 12 * rnd(),
@@ -429,7 +435,6 @@ function initState(kn) {
       pa: 14 + 46 * rnd(), ph: TAU * rnd(),
     });
   }
-  // and six small quick ones along the two edges, the ridges there breathing in 7 to 15 s
   for (let i = 0; i < 6; i++) {
     st.lobes.push({
       x0: i % 2 ? 57 + 5 * rnd() : 2 + 5 * rnd(), y0: 10 + 20 * i + 8 * rnd(), ax: 2 + 3 * rnd(), ay: 6 + 8 * rnd(),
@@ -468,11 +473,10 @@ export function update(dt, input, params) {
   }
 }
 
-// ---- drawing --------------------------------------------------------------------------------
+// ---- drawing ----
 const R8 = new Float32Array(N), G8 = new Float32Array(N), B8 = new Float32Array(N);
-// the light, from the left and a little above
 const KV = 1.7 - LPH; // the picture shows the lobes 1.7 times as tall as the marbles feel them
-const LX = -0.85, LY = -0.3, LZ = 0.42;
+
 
 export function draw(display, params) {
   if (!params.st) update(0, { knobValues: OPEN }, params);
@@ -481,6 +485,17 @@ export function draw(display, params) {
   const h = st.h, GF = st.gf, LOB = st.lob;
   const cr = P.cream;
   const lat = st.lat;
+  const t = st.t, sp = st.sp;
+  // the sun swings on two slow clocks each for azimuth and elevation: from low left above to low left below
+  const az = 0.14 + 0.87 * (0.7 * sin((TAU * t) / 26 + sp[5]) + 0.3 * sin((TAU * t) / 10.3 + sp[6]));
+  const el = 0.66 + 0.24 * (0.7 * sin((TAU * t) / 17 + sp[7]) + 0.3 * sin((TAU * t) / 7.1 + sp[8]));
+  const ce = cos(el), LX = -ce * cos(az), LY = -ce * sin(az), LZ = sin(el);
+  // the cloud shadows: a soft band across each heading, wrapping, each at its own pace
+  const cls = st.clouds, nc = cls.length;
+  for (let q = 0; q < nc; q++) {
+    const C = cls[q];
+    C.o = C.off + C.v * t + C.wa * sin((TAU * t) / C.wp + C.wph);
+  }
   // the relief
   for (let y = 0; y < H; y++) {
     const j = y + 1;
@@ -501,10 +516,21 @@ export function draw(display, params) {
       const crest = cl(-lap * 1.1 - 0.03, 0, 1) * cl(0.5 + 0.9 * lam, 0, 1);
       const u = cl(1 - GF[g] * 0.97 + LOB[g] * 0.2, 0, 1);
       const li = (u * 255) | 0;
-      const k = sh * ao, i = y * W + x;
-      R8[i] = LUT[li * 3] * k + cr[0] * crest * 0.26;
+      let dark = 0, lit = 1;
+      for (let q = 0; q < nc; q++) {
+        const C = cls[q];
+        let uu = (x + 0.5) * C.c + (y + 0.5) * C.s - C.o;
+        uu -= C.Lp * floor(uu / C.Lp) + C.Lp * 0.5;
+        const b = exp(-(uu * uu) / (2 * C.sg * C.sg));
+        dark += C.d * b;
+        lit -= b;
+      }
+      const cool = 1 - exp(-dark / 0.4);
+      const cm = 1 - 0.42 * (1 - exp(-dark / 0.42)) + 0.06 * max(lit, 0);
+      const k = sh * ao * cm, i = y * W + x;
+      R8[i] = (LUT[li * 3] * k + cr[0] * crest * 0.26) * (1 - 0.05 * cool + 0.03 * (1 - cool));
       G8[i] = LUT[li * 3 + 1] * k + cr[1] * crest * 0.26;
-      B8[i] = LUT[li * 3 + 2] * k + cr[2] * crest * 0.26;
+      B8[i] = (LUT[li * 3 + 2] * k + cr[2] * crest * 0.26) * (1 + 0.06 * cool - 0.03 * (1 - cool));
     }
   }
   // the wash and the trails the marbles leave
