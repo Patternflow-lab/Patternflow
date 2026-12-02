@@ -730,14 +730,14 @@ function drawNode(st, n) {
   hueShift(n.dh + st.drift, lr * gn, lg * gn, lb * gn);
   const sh = 1 + 0.2 * sin(TAU * st.t / (29 + (n.id % 7) * 6) + n.id * 1.7);
   // the page is a dark slot tinted by its fill; the lit cells carry the colour
-  let br = cInk[0] * 0.4 + lr * 0.5 * sh, bg = cInk[1] * 0.4 + lg * 0.5 * sh, bb = cInk[2] * 0.4 + lb * 0.5 * sh;
+  let br = cInk[0] * 0.4 + lr * 0.6 * sh, bg = cInk[1] * 0.4 + lg * 0.6 * sh, bb = cInk[2] * 0.4 + lb * 0.6 * sh;
   if (n.fl > 0.01) {
     const f = min(1, n.fl) * 0.7;
     br += (cHot[0] * 0.9 - br) * f; bg += (cHot[1] * 0.9 - bg) * f; bb += (cHot[2] * 0.9 - bb) * f;
   }
   rrect(r.x0, r.y0, r.x1, r.y1, 1.7, br, bg, bb, a, 0.5);
   const nk = n.keys.length, nc = max(cap, nk);
-  const er = cInk[0] * 0.3 + lr * 0.36, eg = cInk[1] * 0.3 + lg * 0.36, eb2 = cInk[2] * 0.3 + lb * 0.36;
+  const er = cInk[0] * 0.3 + lr * 0.43, eg = cInk[1] * 0.3 + lg * 0.43, eb2 = cInk[2] * 0.3 + lb * 0.43;
   const lr2 = lr * 0.94 + cCream[0] * 0.14, lg2 = lg * 0.94 + cCream[1] * 0.14, lb2 = lb * 0.94 + cCream[2] * 0.14;
   const ix0 = r.x0 + 1.1, ix1 = r.x1 - 1.1;
   const leaf = n.leaf;
