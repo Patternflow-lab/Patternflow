@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Cheerios Effect
 // Family:  meniscuspull
-// Idea:    Sixty-odd grains float on a still sheet of water seen from above under a low sun, each one bending the surface round it into a dimple or a hump whose slopes catch the light as bright and dark crescents, and grains that bend the water the same way creep together faster and faster until they click into a raft while grains that bend it the opposite way slide apart, so honey-coloured and pewter-coloured grains sort themselves into rafts that a slow gust keeps shaking loose and drawing together again
+// Idea:    Fifty-four grains float on a sheet of water seen from above under a low sun, each one bending the surface round it into a dimple or a hump whose slopes catch the light as bright and dark crescents, and grains that bend the water the same way creep together faster and faster until they click into a raft while grains that bend it the other way slide apart, so honey-coloured and pewter-coloured grains sort themselves into rafts that a slow gust and a shiver that comes and goes keep shaking loose and drawing together again
 // Author:  patternflow-lab
 // Date:    2026-12-02
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,31 +11,41 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Pull=0.5..4, Mix=-1..1, Stir=0..0.12
 //
-// Knob 1: Hue. 0 to 1, opening at 0. Turns every colour round the grey axis, so the brightness stays put. At 0 the water is slate teal with pale sky glints, the pressing grains honey cream and the lifting grains cool pewter.
-// Knob 2: Pull. 0.5 to 4, opening at 2. The capillary length lambda, 4.2 LEDs at 0.5, 7.7 at 2 and 17 at 4 (a log scale, 1.49 to the power of the knob minus 0.5). Low, the menisci hug the grains and the grains do not feel each other from the next one over, so they drift about on their own; high, the dimples widen into one broad bowl and a grain 30 LEDs away already leans toward its kind.
-// Knob 3: Mix. -1 to 1, opening at 0. The share of the grains that lift the water, 0 at -1, half at 0 and all of them at 1. Each grain's sign eases over about a second, so the dimple of a pressing grain turns into a hump and its colour from honey to pewter as the knob goes up. At 0 the two kinds push each other apart and sort into separate rafts; at either end every grain pulls every other and one raft eats the panel.
-// Knob 4: Stir. 0 to 0.12, opening at 0.06. How hard the gusts and the small random kicks push the grains, 0 at the foot, 1 at the opening and 2 at the top (the kick speed is 1.2 LEDs a second at 1). Low, a raft keeps its shape and only slides about; high, the kicks beat rafts apart faster than they gather.
+// Knob 1: Hue. 0 to 1, opening at 0. Turns every colour round the grey axis, so the brightness stays put. At 0 the water is slate teal with pale sky glints, the lifting grains honey cream and the pressing grains cool pewter.
+// Knob 2: Pull. 0.5 to 4, opening at 2. The capillary length lambda, 2.4 LEDs at 0.5, 4.1 at 2 and 8.5 at 4, 1.44 times longer for every step of 1. Low, the dimples hug the grains and two grains 12 LEDs apart close on each other at 0.13 LEDs a second, so they drift past one another unless a gust or a kick makes them touch; high, the dimples run together into one broad bowl and a pair 20 LEDs apart already closes at 0.8 LEDs a second.
+// Knob 3: Mix. -1 to 1, opening at 0. The share of the grains that lift the water: none at -1, half at 0, all at 1. A grain's sign eases over about a second, so as the knob goes up a dimple turns into a hump and a pewter grain into a honey one. At 0 the two kinds push each other apart and sort into rafts of one colour; at either end every grain pulls every other and the rafts merge into one.
+// Knob 4: Stir. 0 to 0.12, opening at 0.06. How hard the gusts and the random kicks push the grains, as the knob over 0.06 to the power 1.35: 0 at the foot, 1 at the opening and 2.55 at the top. At 0 only a faint gust is left and the rafts keep their shape and slide about; at the top the kicks beat rafts apart in the loud spells and gather them again in the quiet ones.
 //
-// The water. A hand-sized sheet of 86 by 150 LEDs that wraps on itself, the panel looking onto its middle 64 by 128, carrying NP = 54 floating grains, so about 36 are in view. A grain has a radius a of 2.4 to 4.6 LEDs (three sizes, jittered) and a charge
-// q = s * (a / 3.5)^0.8, where s is +1 for a grain that lifts the water (light, wax-wet) and -1 for one that presses it down (heavy, wet). The meniscus of a grain is h = Q0 q K0(r / lambda) for r >= a and flat inside; Q0 is 2.3 LEDs,
-// which gives a slope of about 0.55 at a grain's own edge. The menisci of the grains add, the superposition of Nicolson, which is exact for the linear equation.
+// The sheet. 86 by 150 LEDs of water that wraps on itself, the panel looking onto its middle 64 by 128, with 54 floating grains on it, so 34 on average have their centres in view. A grain has a radius a of 2.4 to 4.6 LEDs (three sizes, jittered) and a charge
+// q = s (a / 3.5)^0.8, s being +1 for a grain that lifts the water (light, wax-coated) and -1 for one that presses it down (heavy, wetted). Its meniscus is h = Q0 q K0(r / lambda) outside the grain, with Q0 = 2.3 LEDs, and flat inside. That puts the slope at a grain's
+// own edge at 0.44 for a = 3.5 at the opening (0.54 for a = 2.6, 0.36 for 4.4). The menisci of all the grains add, Nicolson's superposition, which is exact for the linear equation.
 //
-// The motion is overdamped, so a velocity is a mobility times a force and nothing has inertia: grain i moves at mu_i V0 q_i q_j K1(d / lambda) / lambda toward grain j, mu = (3.5 / a)^0.7 and V0 = 30 LEDs a second, with the sign flipped when q_i q_j is negative.
-// For small d / lambda that is V0 q q / d, so the approach speeds up as the grains close (a pair 20 LEDs apart closes the last 10 in a fifth of the time it took to close the first 10), and at the touching distance a + a' the grains hold each other with the
-// force of a few LEDs a second. A touch is a hard core: after every sub-step, two passes push overlapping discs apart along their line, so rafts pack as hexagonal patches and chains. Distances use the nearest image on the wrapped sheet, and the images next door when lambda reaches across it.
+// The motion is overdamped, with no inertia: a velocity is a mobility times a force. Grain i goes toward grain j at mu_i V0 q_i q_j K1(d / lambda) / lambda LEDs a second, and away if q_i q_j is negative, with mu = (3.5 / a)^0.7 and V0 = 40. Close in, K1 goes as lambda / d,
+// so the pull goes as 1 / d and a pair speeds up as it closes: two grains of a = 3.5 at the opening take 99 s to come from 24 LEDs apart to 17, 14 s from 17 to 10 and 1.2 s from 10 to touching. The pair energy at touching, V0 K0(7 / lambda), is 1.5 at lambda 2.4,
+// 6.7 at the opening and 21.8 at 8.5, to be set against the kick temperature below, 9.2 at a stir of 1. A touch is a hard core: after every sub-step two passes push overlapping discs apart along their line, so the grains pack into patches and chains.
+// Distances use the nearest image on the wrapped sheet, and the images next door when lambda reaches across it. The grains move 60 sub-steps a second, the panel shows 30 frames.
 //
-// The shaking. A gust field of seven divergence-free plane-wave modes of the sheet (wavelengths of 150 down to 55 LEDs), each with its own amplitude wandering between 0.1 and 1 over 20 to 60 seconds and its own phase drifting, 1.4 LEDs a second each at full stir,
-// which carries a raft and shears it. Each grain also has a velocity of its own, an Ornstein-Uhlenbeck kick with a 1.6 second memory and 1.2 LEDs a second at full stir, which is a temperature: a pair at the touching distance holds about 19 units of
-// energy against about 2 of kick energy, and the kicks fray the edge of a raft rather than break it in two. The stir the grains feel is the knob times a slow envelope that wanders between 0.3 and 1.7 over 25 to 70 seconds, so a quiet spell gathers the panel into
-// rafts and a loud one scatters it, and the next quiet one gathers it a different way. A grain whose gap to every other is over 7 LEDs and that drifts into the 5 LEDs round the sheet's seam, which is out of view, may fade out over 1.3 seconds, take a new radius and
-// a new roll of the dice for its kind, and fade back in: the grains that leave and the grains that arrive are never the same ones.
+// The shaking. The gust is seven divergence-free plane-wave modes of the sheet, (1,0) (0,1) (1,1) (1,-1) (0,2) (2,1) and (1,2) whole waves, with wavelengths from 150 LEDs down to 41. Each mode's amplitude wanders between 0.1 and 1 over 20 to 60 s, its phase turns at 0.025 to 0.1 radians
+// a second, and its peak speed is 2.6 (0.25 + 0.75 stir) LEDs a second times the amplitude. It carries a raft along and shears it. Each grain also has a velocity of its own, an Ornstein-Uhlenbeck kick with a memory of 1.6 s and 2.4 stir LEDs a second on each axis, which is a temperature
+// (D = 9.2 LED^2 a second at a stir of 1). The stir is the knob factor times an envelope that alternates between a quiet target (0.3 to 0.8) and a loud one (1.5 to 2.0), each reached over 16 to 38 s, so a quiet spell gathers the grains into rafts and a loud one frays them and scatters
+// the small ones. Over 900 s at the opening (one seed, a count every minute) the touching grains made 15 to 33 clusters, 5 to 21 of them single grains, the largest raft 5 to 17 grains, and the lifters stayed at 26 to 29 of 54. A grain that is over 7 LEDs from every other and drifts into the 5 LEDs
+// beside the seam of the sheet, which is out of view, may fade out over 1.3 s, take a new radius and a new roll for its kind (nudged back toward the share Mix asks for) and fade back in: the grains that leave and the grains that arrive are never the same ones.
 //
-// What is drawn. The surface slope is summed from the K1 gradient of every grain in reach (4 lambda, 40 LEDs at most), a ripple of four plane waves of slope 0.05 to 0.09 and wavelength 22 to 36 LEDs, and a slow sky gradient, on a grid of 32 by 64 nodes with
-// one to each 2 by 2 LEDs, then lifted to the 64 by 128 panel bilinearly. The sun is low, at an azimuth that wanders by 0.3 radians over a minute or two, and the picture is the tilt of the water toward it: s = -(slope . sun), shade = 0.47 + 0.46 tanh(1.5 s),
-// so a hump is bright on its sunward side and a dimple on the far side, a glint of pale sky where s is 0.42 within 0.17, and a small lift or sink of the shade by the height itself. Each grain is a disc with a bright rim, a gloss that leans to the sun, a soft shadow
-// away from the sun, and its colour blended between honey (pressing) and pewter (lifting) by its sign.
+// What is drawn. The slope of the surface is summed from the K1 gradient of every grain within 4 lambda (40 LEDs at most) and four long swells of the water (wavelengths 120 to 185 LEDs, slope amplitude 0.11 to 0.17) and a slow sky gradient, on a grid of 32 by 64 nodes, one to each 2 by 2 LEDs,
+// which is lifted to the 64 by 128 panel bilinearly. The sun is low, at an azimuth that wanders by 0.3 radians over a minute or two, and a thin cloud dims it by up to 12 per cent. The picture is the tilt of the water toward the sun, s = -(slope . sun): shade = 0.56 + 0.37 tanh(1.5 s) plus the sky,
+// so a hump is bright on its sunward side and a dimple on its far side, with a glint of pale sky where s is 0.42, within 0.17, and a small lift or sink of the shade by the height itself. Each grain is a disc with a bright rim, a gloss that leans to the sun and a soft shadow away from it, its colour
+// blended between honey (lifting) and pewter (pressing) by its eased sign.
 //
-// What was checked, with the file's own sweep (scripts of mine, not in the repo): see the figures in the round's README entry.
+// What was checked, with the file's own sweep (scripts of mine, not in the repo):
+// - The Bessel fits against the tables as I remember them, K0 and K1 at x = 0.1, 0.5, 1, 2, 3 and 5: they agree to six places.
+// - The round's 240 s run at 30 fps, at the opening, all minimum, all maximum and two random sets (A and B): recur 0.63, 0.56, 0.58, 0.58 and 0.63; at the opening over four seeds 0.60 to 0.65. fillMin 0.92 to 0.99 (lowest at all maximum), fillLast 0.80 to 0.93
+//   (lowest at all maximum), first to last quarter -0.7 to +1.7 per cent. 900 s: the four quarters' mean level at the opening 125, 127, 125 and 120 (spread 5.6 per cent), all minimum 125, 124, 124 and 120 (3.7), all maximum 134, 129, 132 and 130 (3.8). The strongest channel is 196.
+// - Cost: 1.7 to 4.2 ms a frame in Node (update and draw), the first frame, which runs 40 s of motion, 0.3 to 0.5 s.
+//
+// What failed first. The first version with a lambda of 4.2 to 17 and a kick of 1.2 coarsened within a minute into one raft of each kind that no kick could shake: the 1 / d pull gives a grain in a raft a binding energy that grows with the number of grains in reach. The lambda now runs 2.4 to 8.5,
+// the kick is 2.4 and swings between quiet and loud, and the gust is 2.6. Sums of the slopes of a raft of 20 tilted the water for 25 LEDs round it and left wide dark stretches, so the shade now has a floor of 0.2. At all maximum a single raft of 54 stayed within about 20 LEDs of one place and
+// recur was 0.28 to 0.5 from one run to the next; the gust phases now turn four times slower, so a raft goes round the sheet. The lifters drifted from 27 to 20 of 54 in 450 s as grains were re-rolled, which the nudge in the roll took out.
+// What was not checked: a finer grid for the slopes (a 2 LED node is wider than the sharpest bend at a grain's edge for a = 2.4), the pair force against a measured one, a surface that is not flat to begin with. The ratios V0, Q0, the kick and the gust are this picture's own choices.
 
 const W = 64, H = 128;
 const M = 11, LX = W + 2 * M, LY = H + 2 * M;   // the sheet is LX by LY and the panel looks onto its middle
