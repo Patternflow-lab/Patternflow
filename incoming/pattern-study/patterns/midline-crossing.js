@@ -29,10 +29,10 @@ const rnd = () => Math.random();
 const gauss = () => sqrt(-2 * log(1 - rnd())) * cos(TAU * rnd());
 const wrapPi = (a) => a - TAU * floor((a + PI) / TAU);
 
-const NA = 76;                         // growth cones alive at once
+const NA = 40;                         // growth cones alive at once
 const PRE = 90, PRE_DT = 0.15;         // seconds of model time run before the first frame
-const TAU_I = 32;                      // a thread loses its glow with this time constant, seconds
-const TAU_T = 24;                      // so does the record of where threads run
+const TAU_I = 22;                      // a thread loses its glow with this time constant, seconds
+const TAU_T = 20;                      // so does the record of where threads run
 const IMAX = 1.5;
 
 // ---- colour ---------------------------------------------------------------------
@@ -90,15 +90,17 @@ for (let k = 0; k < 3; k++) {
     rowC[k][y] = cos(WV[k][1] * y);
   }
 }
-const plateX = new Float32Array(W), haloX = new Float32Array(W);
+const plateX = new Float32Array(W), haloX = new Float32Array(W), leftX = new Float32Array(W), rightX = new Float32Array(W);
 for (let x = 0; x < W; x++) {
   const d = x - XM;
-  plateX[x] = exp(-0.5 * (d * d) / (2.2 * 2.2));
+  plateX[x] = exp(-0.5 * (d * d) / (2.4 * 2.4));
   haloX[x] = exp(-0.5 * (d * d) / (9 * 9));
+  leftX[x] = sstep(30, 3, x);
+  rightX[x] = sstep(33, 60, x);
 }
 
 // ---- the canvas: where threads have been -----------------------------------------------
-const sx = new Float32Array(14), sy = new Float32Array(14), hx = new Float32Array(14), hy = new Float32Array(14);
+const sx = new Float32Array(24), sy = new Float32Array(24), hx = new Float32Array(24), hy = new Float32Array(24);
 // a round soft stamp of brightness I and width sg, with a wide dim halo, kept where it is brighter than what is there
 function stamp(st, x, y, I, sg, c, halo) {
   const R = max(halo > 0 ? 4 : 2, Math.ceil(2.5 * sg));
@@ -160,14 +162,14 @@ function spawn(a, st, delay) {
   const left = rnd() < 0.5;
   a.s0 = left ? -1 : 1;
   a.x = left ? 1.5 + 22.5 * rnd() : 62.5 - 22.5 * rnd();
-  a.y = cl(H * (1 - Math.pow(rnd(), 1.3)), 3, H - 3);
+  a.y = cl(H * (1 - Math.pow(rnd(), 1.12)), 3, H - 3);
   a.th = (left ? 0 : PI) + (rnd() - 0.5) * 1.4;
-  a.sp = 2.4 + 1.5 * rnd();
+  a.sp = 1.9 + 1.3 * rnd();
   a.gain = 0.7 + 0.8 * rnd();
   a.ld = rnd() < 0.85 ? -1 : 1;
   a.lane = 6 + 6 * rnd();
-  a.run = 25 + 35 * -log(1 - rnd());
-  if (a.run > 150) a.run = 150;
+  a.run = 15 + 20 * -log(1 - rnd());
+  if (a.run > 100) a.run = 100;
   a.cb = left ? 0.25 : 0.75;
   a.cph = TAU * rnd();
   a.cper = 40 + 80 * rnd();
@@ -187,7 +189,7 @@ function spawn(a, st, delay) {
 }
 function birth(a, st) {
   a.c = a.cb + 0.2 * sin(TAU * (st.t / a.cper) + a.cph);
-  stamp(st, a.x, a.y, 1.15, 1.1, a.c, 1);
+  st.cells.push({ x: a.x, y: a.y, c: a.c, age: 0, ph: TAU * rnd(), per: 2.5 + 4 * rnd() });
 }
 
 function stepCone(st, a, dt) {
@@ -223,7 +225,8 @@ function stepCone(st, a, dt) {
     if (a.y < 1) { a.y = 1; a.th = -a.th; }
     if (a.y > H - 2) { a.y = H - 2; a.th = -a.th; }
     a.tApp += dt;
-    I = 0.68;
+    I = 0.8;
+    sg = 0.78;
     if (a.tApp > 40) end = true;
     const dn = a.x - XM;
     if (abs(dn) < 1.3 && a.tApp > 0.2) {
@@ -238,20 +241,20 @@ function stepCone(st, a, dt) {
     a.timer -= dt;
     a.x += (XM + 0.8 * sin(st.t * 2.1 + a.wph) - a.x) * min(1, dt * 3);
     a.y += 0.4 * sin(st.t * 1.3 + a.wph) * dt;
-    I = 0.95;
-    sg = 0.9;
+    I = 0.55;
+    sg = 0.8;
     if (a.timer <= 0) {
       a.mode = 2;
       a.side = -a.came;
-      a.th = atan2(a.ld * 0.6, a.side);
+      a.th = atan2(a.ld, a.side * 0.9);
     }
   } else {
     // Slit pushes the cone out to its lane on the far side and it turns along the panel
     const side = a.side;
     const ds = (a.x - XM) * side;
-    const lane = a.lane * (1 - 0.8 * K3 * K3);
+    const lane = a.lane * (1 - 0.7 * K3 * K3);
     const push = 0.35 + 0.65 * (1 - K3);
-    const lat = cl((lane - ds) * 0.6, -0.7, 1.2) * push;
+    const lat = cl((lane - ds) * 0.35, -0.6, 0.9) * push;
     const thd = atan2(a.ld, lat * side);
     // pull toward threads already running ahead
     const hxv = cos(a.th), hyv = sin(a.th);
@@ -272,7 +275,7 @@ function stepCone(st, a, dt) {
     const stepLen = spd * dt;
     a.run -= stepLen;
     tractAdd(st, a.x, a.y, 0.45 * stepLen);
-    I = 0.8 + 0.5 * cl(a.fasc, 0, 1) * (0.2 + 0.8 * K4);
+    I = 0.8 + 0.45 * cl(a.fasc, 0, 1) * (0.2 + 0.8 * K4);
     sg = 0.68 + 0.5 * K4 * a.fasc;
     if (a.run <= 0 || a.y < -1.5 || a.y > H + 1.5) end = true;
     // with Robo weakened the cone is drawn back to the midline and crosses again
@@ -299,6 +302,14 @@ function stepCone(st, a, dt) {
 
 function stepAll(st, dt) {
   const di = exp(-dt / TAU_I), dtr = exp(-dt / TAU_T);
+  const cells = st.cells;
+  for (let i = cells.length - 1; i >= 0; i--) {
+    cells[i].age += dt;
+    if (cells[i].age > 75) {
+      cells[i] = cells[cells.length - 1];
+      cells.pop();
+    }
+  }
   const inten = st.inten, tract = st.tract;
   for (let i = 0; i < N; i++) {
     inten[i] *= di;
@@ -322,10 +333,11 @@ function initState(params, kv) {
     t: 0, k, ks: k.slice(), hue: -9,
     inten: new Float32Array(N), col: new Float32Array(N), tract: new Float32Array(N),
     fr: new Float32Array(N * 3),
-    ax: [],
+    ax: [], cells: [],
     colS: [new Float32Array(W), new Float32Array(W), new Float32Array(W)],
     colC: [new Float32Array(W), new Float32Array(W), new Float32Array(W)],
     rowMod: new Float32Array(H),
+    lwR: 0, lwG: 0, lwB: 0, rwR: 0, rwG: 0, rwB: 0,
     bgR: 0, bgG: 0, bgB: 0, plR: 0, plG: 0, plB: 0, haR: 0, haG: 0, haB: 0,
   };
   for (let i = 0; i < NA; i++) {
@@ -351,11 +363,15 @@ export function update(dt, input, params) {
 
 function tint(st, hue) {
   buildLut(hue);
-  hsv(0.55 + hue, 0.55, 0.075);
+  hsv(0.55 + hue, 0.55, 0.085);
   st.bgR = cr * 255; st.bgG = cg * 255; st.bgB = cb * 255;
-  hsv(0.66 + hue, 0.85, 0.46);
+  hsv(0.095 + hue, 0.85, 0.085);
+  st.lwR = cr * 255; st.lwG = cg * 255; st.lwB = cb * 255;
+  hsv(0.52 + hue, 0.85, 0.085);
+  st.rwR = cr * 255; st.rwG = cg * 255; st.rwB = cb * 255;
+  hsv(0.66 + hue, 0.85, 0.38);
   st.plR = cr * 255; st.plG = cg * 255; st.plB = cb * 255;
-  hsv(0.60 + hue, 0.8, 0.12);
+  hsv(0.60 + hue, 0.8, 0.06);
   st.haR = cr * 255; st.haG = cg * 255; st.haB = cb * 255;
   st.hue = hue;
 }
@@ -404,7 +420,7 @@ export function draw(display, params) {
   for (let y = 0; y < H; y++) {
     st.rowMod[y] = 0.72 + 0.28 * (0.5 * sin(TAU * (y / 46 - t / 13) + 1.3) + 0.5 * sin(TAU * (y / 71 + t / 23) + 0.4));
   }
-  const { bgR, bgG, bgB, plR, plG, plB, haR, haG, haB } = st;
+  const { bgR, bgG, bgB, plR, plG, plB, haR, haG, haB, lwR, lwG, lwB, rwR, rwG, rwB } = st;
   const cS0 = st.colS[0], cS1 = st.colS[1], cS2 = st.colS[2], cC0 = st.colC[0], cC1 = st.colC[1], cC2 = st.colC[2];
   const rS0 = rowS[0], rS1 = rowS[1], rS2 = rowS[2], rC0 = rowC[0], rC1 = rowC[1], rC2 = rowC[2];
   const k0 = 0.22, k1 = 0.18, k2 = 0.12;
@@ -414,9 +430,10 @@ export function draw(display, params) {
       const i = y * W + x;
       const tex = 1 + k0 * (cS0[x] * rC0[y] + cC0[x] * rS0[y]) + k1 * (cS1[x] * rC1[y] + cC1[x] * rS1[y]) + k2 * (cS2[x] * rC2[y] + cC2[x] * rS2[y]);
       const pl = plateX[x] * rm, ha = haloX[x];
-      let R = bgR * tex + plR * pl + haR * ha;
-      let G = bgG * tex + plG * pl + haG * ha;
-      let B = bgB * tex + plB * pl + haB * ha;
+      const lw = leftX[x] * tex, rw = rightX[x] * tex;
+      let R = bgR * tex + plR * pl + haR * ha + lwR * lw + rwR * rw;
+      let G = bgG * tex + plG * pl + haG * ha + lwG * lw + rwG * rw;
+      let B = bgB * tex + plB * pl + haB * ha + lwB * lw + rwB * rw;
       const I = inten[i];
       if (I > 0.004) {
         const ci = cl(floor(col[i] * NCB), 0, NCB - 1);
@@ -427,6 +444,15 @@ export function draw(display, params) {
       const f = i * 3;
       fr[f] = R; fr[f + 1] = G; fr[f + 2] = B;
     }
+  }
+
+  // cell bodies: a bright dot that twinkles and fades
+  for (let n = 0; n < st.cells.length; n++) {
+    const c = st.cells[n];
+    const ci = cl(floor(c.c * NCB), 0, NCB - 1);
+    const o = (ci * NI + floor(NI * 0.66)) * 3;
+    const amp = (0.34 + 0.66 * exp(-c.age / 10)) * (1 - sstep(60, 75, c.age)) * (0.68 + 0.32 * sin(TAU * t / c.per + c.ph));
+    blob(fr, c.x, c.y, amp, 0.95, lut[o] / 255, lut[o + 1] / 255, lut[o + 2] / 255);
   }
 
   // growth cones: bright core, flicker whiskers, the flare at the floor plate, the flash at birth
