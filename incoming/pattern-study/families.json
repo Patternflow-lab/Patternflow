@@ -639,5 +639,10 @@
   "alfvenwaves": { "label": "알프벤 파동", "color": "#2693ff" },
   "barneshut": { "label": "트리 중력 계산", "color": "#3322e6" },
   "saltdiapir": { "label": "소금 돔", "color": "#c4ff3a" },
-  "hamiltonianweb": { "label": "해밀턴 그물", "color": "#2638ff" }
+  "hamiltonianweb": { "label": "해밀턴 그물", "color": "#2638ff" },
+  "rotatingstall": { "label": "회전 실속", "color": "#ff8a3d" },
+  "seafloorspreading": { "label": "해저 확장", "color": "#17c3b2" },
+  "cordic": { "label": "코딕 회전", "color": "#a78bfa" },
+  "drumlin": { "label": "드럼린", "color": "#b8a24a" },
+  "spreadingdepolarization": { "label": "확산 탈분극", "color": "#ff4f9a" }
 }
