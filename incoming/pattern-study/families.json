@@ -629,5 +629,10 @@
   "evolutionstrategies": { "label": "진화 전략", "color": "#25f6e7" },
   "clogging": { "label": "출구 막힘", "color": "#dd6918" },
   "crumpling": { "label": "구김", "color": "#ccbf28" },
-  "cophylogeny": { "label": "공계통", "color": "#8f3de0" }
+  "cophylogeny": { "label": "공계통", "color": "#8f3de0" },
+  "ferroelectric": { "label": "강유전체", "color": "#d98a3d" },
+  "waterhammer": { "label": "수격", "color": "#3d8fd9" },
+  "graphitestaging": { "label": "흑연 층간삽입", "color": "#d9c43d" },
+  "rfbucket": { "label": "RF 버킷", "color": "#d93d8f" },
+  "fmsynthesis": { "label": "FM 합성", "color": "#3dd9b0" }
 }
