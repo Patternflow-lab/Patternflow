@@ -29,8 +29,8 @@ const rnd = (a, b) => a + (b - a) * Math.random();
 
 // ---- the lines -----------------------------------------------------------------
 const NLN = 28;                    // field lines
-const DS = 0.6;                    // arc step, LED
-const MAXS = 640;                  // samples a line may take
+const DS = 0.65;                    // arc step, LED
+const MAXS = 700;                  // samples a line may take
 const SP = W / NLN;
 const FOOT = [], LBRIGHT = [], LSIG = [];
 for (let i = 0; i < NLN; i++) {
@@ -99,10 +99,10 @@ const SWING = 0.10 * PI;           // how far the polarization turns across a pa
 const LRET = 20;
 const lat = (th) => sin(th) + 0.3 * sstep(0.5 * PI, 0.9 * PI, th);   // sideways part of the turn, kept from vanishing in a deep fold
 const LAG = 1 - exp(-DS / 1.4);    // how fast a line follows a packet's turn, per step                   // LED over which a pushed line comes back toward its foot
-const sizeMult = (p, f3) => f3 * (1 + 0.5 * cl(p.sc / H, 0, 1.1));
+const sizeMult = (p, f3) => f3 * (1 + 0.35 * cl(p.sc / H, 0, 1.1));
 
 function birth(st, f3) {
-  const sxb = rnd(10, 20), szb = cl(sxb * rnd(0.45, 0.65), 5, 13);   // szb here is the shift a packet asks of its lines, in LED
+  const sxb = rnd(10, 20), szb = cl(sxb * rnd(0.45, 0.65), 6, 13);   // szb here is the shift a packet asks of its lines, in LED
   // of a few places to start, take the one farthest from the packets already alive
   let xc = 32, sc = 0, best = -1;
   for (let c = 0; c < 6; c++) {
@@ -128,7 +128,7 @@ function birth(st, f3) {
 function stepPatches(st, d) {
   const k = st.ks;
   const sp = speedOf(k[1]);
-  const f3 = exp(0.55 * k[2]);
+  const f3 = exp(0.45 * k[2]);
   const delta = 15 * exp(0.4 * k[2]);
   st.S += sp * d;
   st.D += sp * d;
@@ -203,7 +203,7 @@ export function draw(display, params) {
   const st = params.st;
   const t = st.t, S = st.S;
   const hue = st.ks[0];
-  const f3 = exp(0.55 * st.ks[2]);
+  const f3 = exp(0.45 * st.ks[2]);
   const thMax = (0.55 + 0.4 * Math.pow(st.ks[3], 0.4)) * PI;
   const thCap = thMax * 1.04;
 
@@ -229,7 +229,7 @@ export function draw(display, params) {
     const p = P[k], m = sizeMult(p, f3);
     psx[k] = p.sxb * m;
     // leg length: long enough that the shift of the leg is the packet's own, but never a thin sliver
-    psl[k] = cl((p.szb * m) / max(0.25, latTop * abs(cos(p.ph0))), 5, 24);
+    psl[k] = cl((p.szb * m) / max(0.25, latTop * abs(cos(p.ph0))), 8, 18);
     const ramp = sstep(0, 3.5, p.age);
     pa[k] = p.a0 * ramp * (1 - 0.22 * cl(p.sc / H, 0, 1.3)) * (1 + 0.1 * sin(p.wob + p.age * 0.21));
   }
