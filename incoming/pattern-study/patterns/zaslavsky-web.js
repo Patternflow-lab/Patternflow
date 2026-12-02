@@ -43,7 +43,7 @@ const AX = new Float64Array(N), AY = new Float64Array(N);        // the anchor: 
 const CX = new Float64Array(N), CY = new Float64Array(N);        // running centre of what has been drawn
 const AGE = new Float64Array(N), LIFE = new Float64Array(N), STEPS = new Float64Array(N), WAIT = new Float64Array(N);
 const QI = new Int8Array(N), ALIVE = new Uint8Array(N);
-const RQ = new Float64Array(N), HA = new Float64Array(N), PH = new Float64Array(N);
+const RQ = new Float64Array(N), HA = new Float64Array(N), PH = new Float64Array(N), HO = new Float64Array(N), WT = new Float64Array(N), OM = new Float64Array(N);
 
 const ROTC = QS.map((q) => Array.from({ length: q }, (_, k) => cos((TAU * k) / q)));
 const ROTS = QS.map((q) => Array.from({ length: q }, (_, k) => sin((TAU * k) / q)));
@@ -204,6 +204,12 @@ function seed(st, i, tries) {
     st.spent += probe(nu, nv, K, ca, sa, false);
     if (pLog < 7.5) { u = nu; v = nv; }
   }
+  if (!chaotic && qi >= 2 && u * u + v * v < 49 && Math.random() < 0.45) {
+    // the same for the star of a quasicrystal, whose island sits on the origin
+    const lam = 0.08 + 0.92 * Math.random();
+    st.spent += probe(u * lam, v * lam, K, ca, sa, false);
+    if (pLog < 7.5) { u *= lam; v *= lam; }
+  }
   U[i] = u; V[i] = v;
   AX[i] = u; AY[i] = v;
   CX[i] = u; CY[i] = v;
@@ -212,6 +218,10 @@ function seed(st, i, tries) {
   LIFE[i] = chaotic ? 9 + 34 * Math.random() : 16 + 50 * Math.random();
   HA[i] = 0.05 + 0.1 * Math.random();
   PH[i] = TAU * Math.random();
+  // each ring has a hue of its own a little off its neighbours' and a brightness of its own, so nested rings stay apart
+  HO[i] = (Math.random() - 0.5) * 0.22;
+  WT[i] = chaotic ? 1 : 0.45 + 0.9 * Math.random();
+  OM[i] = (Math.random() < 0.5 ? -1 : 1) * TAU / (6 + 12 * Math.random());
   ALIVE[i] = 1;
   return true;
 }
@@ -271,12 +281,16 @@ function plotHot(x, y, w, hb) {
 }
 // a regular orbit: hue runs with the turning angle round its island and grows with the radius, so rings that touch are near in hue;
 // each island takes a base hue from the slow field
-function plotCool(x, y, w, ex, ey, i, hDrift, s) {
+function plotCool(x, y, w, ex, ey, i, hDrift, s, now) {
   if (x < -0.5 || x >= W - 0.5 || y < -0.5 || y >= H - 0.5) return;
   const ang = atan2(ey, ex);
-  const hh = 0.5 + 2.2 * hfAt(x, y) + (0.03 * sqrt(ex * ex + ey * ey)) / s + HA[i] * cos(ang - PH[i]) + hDrift;
+  const rr = sqrt(ex * ex + ey * ey) / s;
+  const hh = 0.5 + 2.2 * hfAt(x, y) + 0.03 * rr + HA[i] * cos(ang - PH[i]) + HO[i] + hDrift;
   const li = floor(frac(hh) * NL) & 255;
-  splat(x, y, w, coolR[li], coolG[li], coolB[li]);
+  // the same number of splats spread over a longer ring is dimmer, so a ring weighs as much as its radius; and a bright arc runs
+  // round each ring, once in six to eighteen seconds, so a ring is never still
+  const g = min(3, 0.5 + rr / 12) * (1 + 0.6 * cos(2 * ang - OM[i] * now + PH[i]));
+  splat(x, y, w * g, coolR[li], coolG[li], coolB[li]);
 }
 
 // ---- one frame of orbits ---------------------------------------------------------------
@@ -318,7 +332,7 @@ function frame(st, d, budget) {
     if (qi < 2 && (axp < -MARGIN - 8 || axp > W + MARGIN + 8 || ayp < -MARGIN - 8 || ayp > H + MARGIN + 8)) { ALIVE[i] = 0; continue; }
     const ns = chaotic ? STEP_CH : STEP_RG;
     const env = sstep(0, 1.4, AGE[i]) * (1 - sstep(LIFE[i] - 1.6, LIFE[i], AGE[i]));
-    const w = (chaotic ? 0.95 : 1.9) * env;
+    const w = (chaotic ? 0.95 : 1.9 * WT[i]) * env;
     let steps = STEPS[i];
     let cx = CX[i], cy = CY[i];
     for (let n = 0; n < ns; n++) {
@@ -364,7 +378,7 @@ function frame(st, d, budget) {
       } else {
         cx += (qx - cx) * 0.02;
         cy += (qy - cy) * 0.02;
-        plotCool(x, y, w * wk, qx - cx, qy - cy, i, hDrift, s);
+        plotCool(x, y, w * wk, qx - cx, qy - cy, i, hDrift, s, now);
       }
     }
     U[i] = u; V[i] = v; CX[i] = cx; CY[i] = cy; STEPS[i] = steps;
