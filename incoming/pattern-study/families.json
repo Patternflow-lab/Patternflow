@@ -639,5 +639,10 @@
   "gearcutting": { "label": "기어 절삭", "color": "#96f050" },
   "cdw": { "label": "전하 밀도파", "color": "#af50a0" },
   "stdp": { "label": "시냅스 가소성", "color": "#a54bb4" },
-  "harmonicsynthesis": { "label": "조화 합성", "color": "#be735f" }
+  "harmonicsynthesis": { "label": "조화 합성", "color": "#be735f" },
+  "axonguidance": { "label": "축삭 길찾기", "color": "#26ff26" },
+  "alfvenwaves": { "label": "알프벤 파동", "color": "#2693ff" },
+  "barneshut": { "label": "트리 중력 계산", "color": "#3322e6" },
+  "saltdiapir": { "label": "소금 돔", "color": "#c4ff3a" },
+  "hamiltonianweb": { "label": "해밀턴 그물", "color": "#2638ff" }
 }
