@@ -31,7 +31,8 @@ const MAXD = 2600;            // spheres along the coil, at most
 const FILL = 56;              // LEDs the shell is fitted to, across
 const FILLH = 123;            // and down
 const CAP = 206;
-const DAPPLE = 0.5;           // how much of the sea's moving light falls on the shell              // no channel goes above this
+const DAPPLE = 0.35;
+const SEA_AMP = 0.22 / 2.12;   // the light's wobble, about 21 per cent of the sea's level           // how much of the sea's moving light falls on the shell              // no channel goes above this
 
 // ---- colours (RGB, rotated round the wheel by Hue) ------------------------------
 const CREAM = [240, 214, 172];
@@ -43,9 +44,9 @@ const SPEC = [244, 236, 214];
 const MOUTH0 = [52, 30, 38];
 const MOUTH1 = [142, 98, 102];
 // the sea: bright toward the surface, deep green below
-const SEA_T = [48, 94, 92];
-const SEA_M = [38, 74, 68];
-const SEA_B = [44, 82, 70];
+const SEA_T = [55, 108, 100];
+const SEA_M = [44, 86, 76];
+const SEA_B = [50, 95, 78];
 
 let rr = 0, rg = 0, rb = 0, m00 = 1, m01 = 0, m02 = 0, m10 = 0, m11 = 1, m12 = 0, m20 = 0, m21 = 0, m22 = 1;
 function setHue(h) {
@@ -97,12 +98,13 @@ function initState(params, kv) {
   const st = {
     rt: 0, th: 60 + 30 * Math.random(), k, ks: k.slice(), hue: -999,
     ph: [], lipw: 4, mt: 0, sm: 1, dr: 0.3, pe: 4000 + 1000 * Math.random(), W: 3, D: 0.3, Te: 0.1, c: 0.5, a: 0.2, Lk: 1, kk: 0.2,
-    lnS: log(20), cxu: 0, cyu: 0, mg: 0, oy: 0, ox: 0, br: 1, nd: 0, nclip: 0, fit: false,
+    lnS: log(20), cxu: 0, cyu: 0, wph: [], mg: 0, oy: 0, ox: 0, br: 1, nd: 0, nclip: 0, fit: false,
     bx: 0, by: 1, bz: 0, ax: 0, ay: 0, az: 0, e1: [1, 0, 0], e2: [0, 1, 0], aa: [0, 0, 1],
     lx: 0, ly: 0, lz: -1, hx: 0, hy: 0, hz: -1,
     t0: Math.random() * 100,
   };
   for (let i = 0; i < 24; i++) st.ph.push(TAU * Math.random());
+  for (let i = 0; i < NW; i++) st.wph.push(TAU * Math.random());
   params.st = st;
   morph(st);
   st.dr = st.drT;
@@ -117,7 +119,7 @@ function initState(params, kv) {
 // ---- Raup's three numbers, from the knobs, with a slow drift on each ----------------
 function morph(st) {
   const t = st.rt + st.t0, p = st.ph, ks = st.ks;
-  const lnW = log(1.18) + (ks[1] / 4) * log(8.5) + 0.3 * sin(TAU * t / 138 + p[0]) + 0.18 * sin(TAU * t / 51.1 + p[1]);
+  const lnW = log(1.18) + (ks[1] / 4) * log(8.5) + 0.2 * sin(TAU * t / 138 + p[0]) + 0.12 * sin(TAU * t / 51.1 + p[1]);
   const Wv = cl(exp(lnW), 1.12, 14);
   const Dk = 0.8 * Math.pow((ks[2] + 1) / 2, 1.5);
   const Dv = cl(Dk + 0.1 * sin(TAU * t / 225.2 + p[2]), 0.02, 0.82);
@@ -139,7 +141,7 @@ function morph(st) {
   st.e2 = [-sb * sr, sb * cr, cb];
   st.aa = [-cb * sr, cb * cr, -sb];
   // the sun, wandering
-  const az = -0.45 + 0.65 * sin(TAU * t / 323.9 + p[10]) + 0.4 * sin(TAU * t / 34.2 + p[11]);
+  const az = -0.45 + 0.3 * sin(TAU * t / 323.9 + p[10]) + 0.2 * sin(TAU * t / 34.2 + p[11]);
   const el = 0.62 + 0.24 * sin(TAU * t / 117.9 + p[12]) + 0.12 * sin(TAU * t / 43.9 + p[13]);
   let lx = cos(el) * sin(az), ly = -sin(el), lz = -cos(el) * cos(az);
   const ln = sqrt(lx * lx + ly * ly + lz * lz);
@@ -234,7 +236,7 @@ export function update(dt, input, params) {
   const margin = max(0, 0.5 * (H - (st.by1 - st.by0) * exp(st.lnS)) - 3);
   st.mg += (margin - st.mg) * (d > 0 ? 1 - exp(-d / 1) : 1);
   // it bobs a little, as far as the panel has room
-  st.oy = min(1, st.mg / 11) * (7 * sin(TAU * t / 9.3 + st.ph[16]) + 4 * sin(TAU * t / 14.7 + st.ph[17]));
+  st.oy = min(1, st.mg / 8) * (5 * sin(TAU * t / 9.3 + st.ph[16]) + 3 * sin(TAU * t / 14.7 + st.ph[17]));
   st.ox = 2 * sin(TAU * t / 11.1 + st.ph[18]) + 1.1 * sin(TAU * t / 7.3 + st.ph[19]);
   st.br = 1 + 0.04 * sin(TAU * t / 13.7 + st.ph[20]) + 0.02 * sin(TAU * t / 8.9 + st.ph[21]);
   if (abs(st.ks[0] - st.hue) > 0.002) {
@@ -376,7 +378,7 @@ function shade(st, p, id, lx, ly, lz, hx, hy, hz) {
   // tone along the shell, brown flames on the outer face
   const t1 = vn(q * 0.2 + 7.3);
   const t2 = vn(q * 0.6 + 31.1);
-  const tg1 = 0.05 + 0.5 * t1 * t1;
+  const tg1 = 0.08 + 0.5 * t1 * t1;
   let ar = CREAM[0] + (GOLD[0] - CREAM[0]) * tg1;
   let ag = CREAM[1] + (GOLD[1] - CREAM[1]) * tg1;
   let ab = CREAM[2] + (GOLD[2] - CREAM[2]) * tg1;
@@ -435,48 +437,55 @@ function shade(st, p, id, lx, ly, lz, hx, hy, hz) {
   sr = r; sg = g; sb2 = b;
 }
 
-// ---- the sea: a deep green that is lighter toward the surface, with slow light shafts ------------
-const COLSIN = new Float32Array(W), COLCOS = new Float32Array(W);
-const COL2 = new Float32Array(W), COL3S = new Float32Array(W), COL3C = new Float32Array(W);
-let seaK = 1, seaTilt = 0;
+// ---- the sea: a deep green that is lighter toward the surface, with moving light ---------------
+// the light is nine plane waves of 22 to 50 LEDs that cross at slight angles and drift at their own speeds
+const NW = 9;
+const WLEN = [44, 34, 27, 38, 22, 30, 50, 36, 24];
+const WANG = [0.05, -0.35, 0.5, 0.3, -0.55, 0.15, -0.1, 0.55, -0.2];
+const WOM = [0.6143, -0.8317, 0.9719, 0.4687, -1.0873, 0.7331, -0.3911, 0.8923, -0.6671];
+const WPH = new Float32Array(NW);
+const WKX = new Float32Array(NW);
+const WCS = new Float32Array(NW * W), WCC = new Float32Array(NW * W);      // by column, this frame
+const WRS = new Float32Array(NW * H), WRC = new Float32Array(NW * H);      // by row, fixed
+for (let i = 0; i < NW; i++) {
+  const k = TAU / WLEN[i];
+  WKX[i] = k * cos(WANG[i]);
+  const ky = k * sin(WANG[i]);
+  for (let y = 0; y < H; y++) {
+    WRS[i * H + y] = sin(ky * y);
+    WRC[i * H + y] = cos(ky * y);
+  }
+}
+let seaK = 1, seaTilt = 0, seaB = 1, seaR = 1;
 const ROWR = new Float32Array(H), ROWG = new Float32Array(H), ROWB = new Float32Array(H);
-const ROW1S = new Float32Array(H), ROW1C = new Float32Array(H);
-const ROW2S = new Float32Array(H), ROW2C = new Float32Array(H);
-const ROW3S = new Float32Array(H), ROW3C = new Float32Array(H);
-function prepSea(rt) {
+function prepSea(rt, ph) {
   seaK = 1 + 0.14 * sin(TAU * rt / 64.2 + 1.3) + 0.09 * sin(TAU * rt / 23.3 + 4.1);
   seaTilt = 0.4 * sin(TAU * rt / 263.9 + 2.2);
-  for (let x = 0; x < W; x++) {
-    COLSIN[x] = sin(0.22 * x); COLCOS[x] = cos(0.22 * x);
-    COL2[x] = -0.15 * x + 1.3 * sin(0.07 * x + 0.4619 * rt) + 0.8573 * rt;
-    const a3 = 0.07 * x - 0.4131 * rt;
-    COL3S[x] = sin(a3); COL3C[x] = cos(a3);
+  seaB = 1 + 0.12 * sin(TAU * rt / 187.3 + 0.7);
+  seaR = 1 - 0.1 * sin(TAU * rt / 187.3 + 0.7);
+  for (let i = 0; i < NW; i++) {
+    const kx = WKX[i], a0 = WOM[i] * rt + ph[i];
+    for (let x = 0; x < W; x++) {
+      const a = kx * x + a0;
+      WCS[i * W + x] = sin(a);
+      WCC[i * W + x] = cos(a);
+    }
   }
   for (let y = 0; y < H; y++) {
     const v = y / (H - 1);
     let t, A, B;
     if (v < 0.5) { t = v * 2; A = SEA_T; B = SEA_M; } else { t = (v - 0.5) * 2; A = SEA_M; B = SEA_B; }
     const lk = seaK * (1 + seaTilt * (0.5 - v));
-    ROWR[y] = (A[0] + (B[0] - A[0]) * t) * lk; ROWG[y] = (A[1] + (B[1] - A[1]) * t) * lk; ROWB[y] = (A[2] + (B[2] - A[2]) * t) * lk;
-    const a1 = 0.05 * y + 1.137 * rt + 1.6 * sin(0.05 * y - 0.5273 * rt);
-    ROW1S[y] = sin(a1); ROW1C[y] = cos(a1);
-    const a2 = 0.09 * y;
-    ROW2S[y] = sin(a2); ROW2C[y] = cos(a2);
-    const a3 = -0.05 * y;
-    ROW3S[y] = sin(a3); ROW3C[y] = cos(a3);
+    ROWR[y] = (A[0] + (B[0] - A[0]) * t) * lk * seaR; ROWG[y] = (A[1] + (B[1] - A[1]) * t) * lk; ROWB[y] = (A[2] + (B[2] - A[2]) * t) * lk * seaB;
   }
 }
 let bgr = 0, bgg = 0, bgb = 0, dapple = 1;
 function seaAt(x, y) {
-  // sin(0.22 x + row1), sin(col2 + 0.09 y), sin(0.07 x - 0.4 t - 0.05 y), by the angle-sum rule
-  const w1 = COLSIN[x] * ROW1C[y] + COLCOS[x] * ROW1S[y];
-  const c2 = COL2[x];
-  const w2 = sin(c2) * ROW2C[y] + cos(c2) * ROW2S[y];
-  const w3 = COL3S[x] * ROW3C[y] + COL3C[x] * ROW3S[y];
-  const cc = (0.5 + 0.5 * w1) * (0.5 + 0.5 * w2);
-  const k = 1 + 0.65 * (cc - 0.3) + 0.12 * w3;
+  let c = 0;
+  for (let i = 0; i < NW; i++) c += WCS[i * W + x] * WRC[i * H + y] + WCC[i * W + x] * WRS[i * H + y];
+  const k = 1 + SEA_AMP * c;
   bgr = ROWR[y] * k; bgg = ROWG[y] * k; bgb = ROWB[y] * k;
-  dapple = 1 + (k - 1) * DAPPLE;
+  dapple = 1 + SEA_AMP * c * DAPPLE;
 }
 
 // ---- drawing -----------------------------------------------------------------------------
@@ -495,7 +504,7 @@ export function draw(display, params) {
     gcr[i] = cl((gr[i] * spk - 2.6) / 3.5, 0, 1);
   }
   rasterize(st);
-  prepSea(st.rt);
+  prepSea(st.rt, st.wph);
   const { lx, ly, lz, hx, hy, hz } = st;
   const rotated = abs(st.hue) > 0.002 && abs(st.hue - 1) > 0.002;
   for (let y = 0; y < H; y++) {
