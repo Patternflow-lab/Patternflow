@@ -38,20 +38,20 @@ const BAND_T = 22;      // model seconds a band lasts, before its random stretch
 
 // ---- palette ring, in RGB, turned round the wheel by Hue ------------------------
 const RING = [
-  [200, 78, 104],   // rose
-  [204, 94, 46],    // rust
-  [200, 160, 36],   // ochre
-  [200, 188, 146],  // cream
-  [176, 200, 62],   // olive
-  [32, 192, 186],   // teal
-  [104, 134, 200],  // slate
+  [204, 124, 138],  // dusty rose
+  [184, 102, 72],   // rust
+  [204, 164, 90],   // ochre
+  [200, 184, 138],  // sand cream
+  [142, 162, 98],   // sage olive
+  [84, 150, 152],   // slate teal
+  [48, 90, 122],    // deep teal-blue
 ];
 const NR = RING.length;
 const NL = 256;
 const lutR = new Float32Array(NL + 1), lutG = new Float32Array(NL + 1), lutB = new Float32Array(NL + 1);
-const SALT = [190, 178, 208];
-const SALT_B = [150, 166, 204];
-const PALE = [200, 192, 178];
+const SALT = [186, 180, 212];
+const SALT_B = [150, 168, 208];
+const PALE = [172, 164, 150];
 let rr = 0, rg = 0, rb = 0, m00 = 1, m01 = 0, m02 = 0, m10 = 0, m11 = 1, m12 = 0, m20 = 0, m21 = 0, m22 = 1;
 function setHue(h) {
   // rotation about the grey axis in YIQ: brightness is kept
@@ -94,11 +94,11 @@ function buildLuts(hue) {
     let r, g, b;
     if (j >= D) {
       const t = cl((j - D) / 7, 0, 1);
-      r = 140 + (46 - 140) * t; g = 190 + (92 - 190) * t; b = 200 + (156 - 200) * t;
+      r = 150 + (62 - 150) * t; g = 176 + (90 - 176) * t; b = 182 + (120 - 182) * t;
     } else {
       const dd = D - j;
       const t = exp(-dd / 22);
-      r = 26 + (66 - 26) * t; g = 78 + (146 - 78) * t; b = 128 + (188 - 128) * t;
+      r = 30 + (80 - 30) * t; g = 66 + (128 - 66) * t; b = 92 + (150 - 92) * t;
     }
     rot(r, g, b);
     wR[j] = rr; wG[j] = rg; wB[j] = rb;
@@ -124,8 +124,8 @@ function clampKnobs(kv) {
 function setBand(st, g) {
   const s = g % NB;
   const u1 = hash01(g * 31 + st.seed), u2 = hash01(g * 17 + 5 + st.seed), u3 = hash01(g * 53 + 11 + st.seed), u4 = hash01(g * 71 + 3 + st.seed);
-  st.bpos[s] = (g * 1.4 + 0.9 * (u1 - 0.5) + 7000) % NR;
-  st.bbr[s] = 0.8 + 0.2 * u2;
+  st.bpos[s] = (g * 2.8 + 0.8 * (u1 - 0.5) + 7000) % NR;
+  st.bbr[s] = (g % 2 ? 1 : 0.8) * (0.94 + 0.1 * u2);
   st.bpale[s] = u3 < 0.16 ? 0.2 + 0.25 * (u3 / 0.16) : 0;
   st.blen[s] = 0.8 + 0.9 * u4 * u4;
 }
