@@ -11,14 +11,14 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Injection=0.3..3, Compression=-1..1, FreePath=-1..1
 //
-// Knob 1: Hue. 0 to 1, opening at 0. Turns every colour round the wheel together about the grey axis, with its brightness kept. At 0 the plasma above the shock is blue and the glow in front of it pale cyan to cream, the plasma below is rose, and the particles climb from violet (78, 54, 196) through azure, teal (52, 204, 186) and yellow-green to gold (236, 192, 72) and white. At 0.25 the sky is green and the hot plasma indigo, and at 0.5 the sky is amber and the hot plasma green.
+// Knob 1: Hue. 0 to 1, opening at 0. Turns every colour round the wheel together about the grey axis, with its brightness kept. At 0 the plasma above the shock runs from ink indigo (38, 40, 94) at the top to teal (16, 62, 84) at the shock with steel-blue to aqua fibres, the glow in front of the shock from pale teal to cream-white, the plasma below from wine plum (38, 18, 38) deep down to dusty rose (150, 102, 124) just through the shock, and the particles climb from violet (78, 54, 196) through azure, teal (52, 204, 186) and yellow-green to gold (236, 192, 72) and white. At 0.25 the sky is green and the plasma below periwinkle, and at 0.5 the sky is amber and the plasma below green.
 // Knob 2: Injection. 0.3 to 3, opening at 2. How fast new thermal particles are fed in above the shock: 14 a second at 0.3, 93 at 2 and 140 at 3. About 160 are alive at 0.3, 1050 at the opening and 1600 at 3, and up to 16, 28 and 35 of them are drawn as heads. The glow is a faint fringe at 0.3, stands 11 LED tall at the opening (to half tone) and 23 at 3, and the bars thin out and fill in to match.
 // Knob 3: Compression. -1 to 1, opening at 0. The compression ratio r = u1 / u2 of the shock, r = 1.5 + 2.5 sqrt((k + 1) / 2): 1.5 at -1, 3.3 at the opening, 4 at 1. The plasma below leaves at u1 / r, 7.3 LED a second at -1, 3.4 at the opening and 2.75 at 1, and what it carries across the shock is squeezed r times. The particles' spectrum falls as E to the minus 3/(r - 1) per log energy, an index of 6, 1.3 and 1: at -1 nothing alive passes 5 times thermal and there is no glow, and at 1 the bars fall off slowest and the glow stands 25 LED tall.
 // Knob 4: FreePath. -1 to 1, opening at 0.06. How fast the mean free path grows with energy, lambda ~ E^alpha with alpha = (k + 1) / 2, so 0 at -1, 0.53 at the opening and 1 at 1. A particle of a given energy ranges farther up the precursor the larger alpha is, so the whole climb stops sooner. At -1 the fastest alive are 20 times thermal (30 at the peaks), they range over the upper panel as long straight runs and the glow stands 23 LED tall; at the opening they reach 12 (19 at the peaks) and the glow 11; at 1 they stop at 8 (10 at the peaks), a fast particle is thrown a long way at each scattering and the glow is 13 LED tall.
 //
 // The model. Lengths are LEDs and the shock is the row 50, flat. Above it plasma flows down at u1 = 11 LED a second, below it at u2 = u1 / r. A particle has a velocity w in the shock frame with three components, two in the panel and one into it, so that a scattering is isotropic in three dimensions as the theory needs. Between scatterings it flies straight. The wait to the next one is exponential with mean lambda / v, v being its speed in the frame of the fluid it is in, and lambda = lambda0 (v / v0)^alpha; the thermal speed is v0 = 5 u1 and lambda0 = 0.8 LED, which puts a thermal particle's precursor D / u1 = lambda v / (3 u1) at 1.3 LED. A scattering throws the particle in a random direction at the same v in that fluid's frame, w' = U + v n with U the fluid's velocity; the directions come from a table of 16384 drawn once. Crossing the shock changes nothing in w, but v is measured from the other fluid afterwards, and that is the whole acceleration. New particles come in thermal 2 to 16 LED above the shock. A particle is removed when it leaves the panel, when it reaches 30 times thermal, or when it is so far below the shock that a return is out of the question (5 downstream diffusion lengths, D / u2 = r times the upstream one), and the injection replaces it.
 // The check. Run alone through an endless shock with a constant mean free path and the speed held at each cycle, the same step gives a mean gain per cycle of 0.0827 against the (4/3)(u1 - u2)/v = 0.0833 of the theory at r = 4 and v = 12 u1, 0.0416 against 0.0417 at v = 24 u1 and 0.0250 against 0.0250 at 40 u1, so within 1 percent; at r = 3.3, 2.5 and 1.5 and v = 12 u1 it is 0.0765, 0.0662 and 0.0365 against 0.0771, 0.0667 and 0.0370. The chance of never coming back is 0.078 against 4 u2 / v = 0.083 at r = 4 and v = 12 u1 and 0.040 against 0.042 at 24 u1, a few percent low, and 0.19 against 0.22 at r = 1.5, where u is not small beside v. In the panel the particles that leave pile up in the bars with a slope in log energy of 1.45 at the opening against the 3/(r - 1) = 1.3 of the theory, 1.8 against 1.6 at r = 2.9, and 6.3 against 6 at r = 1.5, a little steep where the box of the panel starts to cut the tail.
-// What is drawn. The plasma on each side is a texture of fibres in material coordinates, carried by the flow. Above, the fibres run along the field at 11 LED a second, wavy as Alfven waves make them; below, they lie across the flow, because a field line carried through a shock lies down, and each parcel keeps the squeeze it got when it crossed, so turning Compression leaves bands of the old scale sliding down at the new speed. The ripples are strongest at the shock and fade over 15 LED above and 34 below. A soft cream band 2.4 LED wide, swaying by about 1 LED, marks the shock, and it flashes in the colour of a particle for each crossing above 1.15 times thermal. Particles are drawn as heads with a trail of the last 9 frames, coloured by the log of the speed, a few from each band of energy, so the rare fast ones stand out; the thermal swarm is left to the glow. The glow is the time the particles above 1.2 times thermal spend in each 2 by 2 LED, weighted by how far they are above it, fading over 1.6 s, drawn cyan to cream above the shock and at a tenth of the weight, in pink, below it, so ahead of the shock it is wide where the fast ones range far. The strip on the right, columns 55 to 63, counts the particles that leave in 24 bins of log energy from 0.62 to 30 times thermal, a bar to every 5 rows with the thermal pile at the bottom, with a memory of 45 s and a log count scale (8.3 LED is 3.2 decades), and a dotted line of the theoretical slope fixed on the middle bins.
+// What is drawn. The plasma on each side is a texture of fibres in material coordinates, carried by the flow. Above, the fibres run along the field at 11 LED a second, wavy as Alfven waves make them; below, they lie across the flow, because a field line carried through a shock lies down, and each parcel keeps the squeeze it got when it crossed, so turning Compression leaves bands of the old scale sliding down at the new speed. The ripples are strongest at the shock and fade over 15 LED above and 55 below. The sky goes from indigo to teal with the row, and the plasma below from dusty rose at the shock to wine plum 55 LED down, with the troughs of the fibres staying plum and the crests rose. A soft cream band 2.4 LED wide, swaying by about 1 LED, marks the shock, and it flashes in the colour of a particle for each crossing above 1.15 times thermal. Particles are drawn as heads with a trail of the last 9 frames, coloured by the log of the speed, a few from each band of energy, so the rare fast ones stand out; the thermal swarm is left to the glow. The glow is the time the particles above 1.2 times thermal spend in each 2 by 2 LED, weighted by how far they are above it, fading over 1.6 s, drawn pale teal to cream above the shock and at a tenth of the weight, in dusty rose, below it, so ahead of the shock it is wide where the fast ones range far. The strip on the right, columns 55 to 63, counts the particles that leave in 24 bins of log energy from 0.62 to 30 times thermal, a bar to every 5 rows with the thermal pile at the bottom, with a memory of 45 s and a log count scale (8.3 LED is 3.2 decades), and a dotted line of the theoretical slope fixed on the middle bins.
 // The first update rolls 24 s of the model, the first 20 of them at a quarter of the injection and then with every particle copied, so that the tail of the spectrum has stood before the first frame.
 
 const W = 64, H = 128, NPX = W * H;
@@ -64,6 +64,11 @@ const RAMP = new Float32Array(65 * 3);
   }
 })();
 const uOf = (q) => cl(log(q) / log(QCOL), 0, 1);
+
+// the plasma: ink indigo at the top of the sky going to teal at the shock, fibres lifting the base by the delta;
+// below, wine plum going to dusty rose, from the deep to the parcels just through the shock
+const UB0 = [38, 40, 94], UB1 = [16, 62, 84], UF0 = [66, 86, 76], UF1 = [80, 114, 92];
+const DB0 = [38, 18, 38], DB1 = [50, 26, 46], DF0 = [74, 46, 56], DF1 = [100, 76, 78];
 
 // the hue turn, in YIQ, so that brightness stays
 let M = [1, 0, 0, 0, 1, 0, 0, 0, 1], hueNow = -1;
@@ -329,22 +334,25 @@ function drawFrame(st) {
   for (let x = 0; x < W; x++) sx[x] = 0.9 * sin(x * 0.19 + t * 0.4 + 0.8 * sin(t * 0.17)) + 0.6 * sin(x * 0.43 - t * 0.55 + 1.7);
   for (let y = 0; y < H; y++) {
     const gy = cl(y * 0.5 - 0.25, 0, GY - 1.001), iy = floor(gy), fy = gy - iy;
+    const tq = pow(min(1, (y + 0.5) / YS), 1.3), de = exp(-max(0, y + 0.5 - YS) / 55);
     for (let x = 0; x < W; x++) {
       const dd = y + 0.5 - (YS + sx[x]);
       let rr, gg, bb;
       if (dd < 0) {
         const l = y - U1 * t;
         const f = fibre(x, l, t, 0);
-        const amp = 0.72 + 0.8 * exp(dd / 15);
-        const v = sst(0.22, 0.72, f) * amp;
-        rr = 12 + 30 * v; gg = 32 + 74 * v; bb = 84 + 90 * v;
+        const v = min(1.15, sst(0.22, 0.72, f) * (0.7 + 0.45 * exp(dd / 15)));
+        rr = mix(UB0[0], UB1[0], tq) + v * mix(UF0[0], UF1[0], tq);
+        gg = mix(UB0[1], UB1[1], tq) + v * mix(UF0[1], UF1[1], tq);
+        bb = mix(UB0[2], UB1[2], tq) + v * mix(UF0[2], UF1[2], tq);
       } else {
         const k = cl(dd, 0, ln - 2.001), ik = floor(k);
         const l = lt[ik] + (lt[ik + 1] - lt[ik]) * (k - ik);
         const f = fibre(x, l, t, 1);
-        const amp = 0.55 + 0.6 * exp(-dd / 34);
-        const v = sst(0.26, 0.74, f) * amp;
-        rr = 44 + 112 * v; gg = 8 + 22 * v; bb = 26 + 50 * v;
+        const v = min(1.1, sst(0.2, 0.8, f) * (0.8 + 0.3 * de));
+        rr = mix(DB0[0], DB1[0], de) + v * mix(DF0[0], DF1[0], de);
+        gg = mix(DB0[1], DB1[1], de) + v * mix(DF0[1], DF1[1], de);
+        bb = mix(DB0[2], DB1[2], de) + v * mix(DF0[2], DF1[2], de);
       }
       // the glow of the particles
       const gxx = (x + 0.5) * 0.5 - 0.5;
@@ -357,15 +365,15 @@ function drawFrame(st) {
       const o = (y * W + x) * 3;
       const sg = 205 * sqrt(tg), h = tg, k = 1 - 0.55 * tg;
       if (dd < 0) {
-        buf[o] = rr * k + sg * mix(0.12, 1.0, h);
-        buf[o + 1] = gg * k + sg * mix(0.55, 0.96, h);
-        buf[o + 2] = bb * k + sg * mix(0.8, 0.84, h);
+        buf[o] = rr * k + sg * mix(0.1, 0.98, h);
+        buf[o + 1] = gg * k + sg * mix(0.62, 0.97, h);
+        buf[o + 2] = bb * k + sg * mix(0.72, 0.9, h);
       } else {
-        // below the shock the same particles light the hot plasma pink
-        const sd = 0.8 * sg;
-        buf[o] = rr + sd * mix(0.9, 1.0, h);
-        buf[o + 1] = gg + sd * mix(0.28, 0.8, h);
-        buf[o + 2] = bb + sd * mix(0.5, 0.76, h);
+        // below the shock the same particles light the hot plasma a dusty rose
+        const sd = 0.55 * sg;
+        buf[o] = rr + sd * mix(0.85, 1.0, h);
+        buf[o + 1] = gg + sd * mix(0.45, 0.82, h);
+        buf[o + 2] = bb + sd * mix(0.55, 0.78, h);
       }
     }
   }
@@ -436,7 +444,7 @@ function drawParticles(st) {
       seg(buf, x0, y0, x1, y1, 0.9, cr, cg, cb, 0.9 * a * f0 * f0, 0.9 * a * f1 * f1);
     }
     blob(buf, st.PX[i], st.PY[i], 1.2 + 0.7 * u, cr, cg, cb, a, true);
-    blob(buf, st.PX[i], st.PY[i], 0.9 + 0.3 * u, 255, 250, 240, 0.55 * a);
+    blob(buf, st.PX[i], st.PY[i], 0.9 + 0.3 * u, cr + (255 - cr) * 0.35, cg + (255 - cg) * 0.35, cb + (255 - cb) * 0.35, 0.5 * a, true);
     blob(buf, st.PX[i], st.PY[i], 3.2, cr, cg, cb, 0.15 * a);
   }
   st.vinit = true;
