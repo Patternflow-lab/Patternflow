@@ -5,26 +5,29 @@
 // Author:  patternflow-lab
 // Date:    2026-12-02
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: Sisyphus cooling in lin-perp-lin polarisation gradients (J. Dalibard and C. Cohen-Tannoudji 1989; first seen by P. D. Lett et al. 1988); simplified one-dimensional semiclassical model with two opposite optical potentials, position-dependent optical pumping and random recoil
+// Lineage: Sisyphus cooling in lin-perp-lin polarisation gradients (J. Dalibard and C. Cohen-Tannoudji 1989; first seen by P. D. Lett et al. 1988); simplified one-dimensional semiclassical model with two opposite optical potentials, position-dependent optical pumping and random recoil; the weak molasses friction, the photon-scattering diffusion that grows with the recoil, the uneven beam envelope, the heating pulses and the sliding of the lattice are the pattern's own
 // Round:   324
 // ===============================
 // @matrix 64x128
 // @knobs Hue=0..1, Depth=0.6..4, Recoil=0.2..2.5, Slide=-1..1
 //
 // Knob 1: Hue. 0 to 1, opening at 0. Turns the pair of state colours round the wheel together; at 0 the plus state is cyan and the minus state magenta, the wells glow in those colours and the heating pulses are a pale mix of the two.
-// Knob 2: Depth. 0.6 to 4, opening at 2. The light shift U0: a swing in a well takes 1.8 s at 0.6, 1 s at 2 and 0.7 s at 4, the deeper the lattice the brighter its bands, the tighter the layers and the colder the cloud.
-// Knob 3: Recoil. 0.2 to 2.5, opening at 0.2. The size of the random kick every pumping event gives an atom: at 0.2 the layers are tight rows of round beads, at 2.5 the cloud stays a hot fuzz of streaks that hardly settles.
-// Knob 4: Slide. -1 to 1, opening at 0.06. The drift of the standing wave, -5 LED per second (downward) to +5 (upward) on top of its own slow wander; the bands slide and the trapped layers are carried with them.
+// Knob 2: Depth. 0.6 to 4, opening at 2. The light shift U0: a swing in a well takes 1.8 s at 0.6, 1 s at 2 and 0.7 s at 4; the deeper the lattice the brighter its bands and the tighter and colder the layers, and at 0.6 with a strong recoil the wells hardly hold the cloud.
+// Knob 3: Recoil. 0.2 to 2.5, opening at 0.2. The size of the random kick each pumping event gives an atom, and of the photon scattering in between: at 0.2 the layers are rows of round beads swinging in their wells, at 2.5 one atom in five or more flies between the layers as a streak and pump rings flash all over.
+// Knob 4: Slide. -1 to 1, opening at 0.06. The drift of the standing wave, 6 LED per second upward at -1 to 6 downward at +1, on top of its own slow wander of about 3; the bands slide and the trapped layers are carried along with them.
 
 // The model, in panel units (LED, seconds, unit mass). The lattice runs along y with
-// period LAM = 16 LED. An atom in internal state s (+1 or -1) feels U_s(y) = s U0 cos(phi),
+// period LAM = 25.6 LED (five periods, ten rows of wells). An atom in internal state s (+1 or -1) feels U_s(y) = s U0 cos(phi),
 // phi = 2 pi (y - yl) / LAM, where yl is the slowly sliding lattice offset. It is pumped to
 // the other state at the rate G0 (1 + s cos phi) / 2: largest on its own hill top, zero in its
 // own valley, where the other state has its valley. A pump at phi changes the energy by
 // -2 s U0 cos phi, so pumps on hill tops take energy out (Sisyphus). Each pump also gives a
-// random recoil kick. Along x the atoms are free between two reflecting walls with a weak
-// molasses-like damping (the real thing cools all three axes; here only y is modelled).
-// Simplified: semiclassical point atoms, no interactions, no photon statistics.
+// random recoil kick. Between pumps the atoms still scatter photons, a velocity diffusion
+// that grows with the recoil and is the same at every depth, so a shallow lattice runs hotter.
+// A weak molasses friction lets the layers settle a little below the bare Sisyphus
+// temperature. Along x the atoms are free between two reflecting walls with a weak damping
+// (the real thing cools all three axes; here only y is modelled).
+// Simplified: semiclassical point atoms, instantaneous pumps, no interactions.
 
 const W = 64, H = 128, NPX = W * H;
 const { floor, abs, exp, sqrt, sin, cos, min, max, PI } = Math;
@@ -123,10 +126,11 @@ export function setup(P) {
   P.pulseY = 0; P.pulseH = 10; P.pulseAge = 9;
   P.br = 1;
   P.env = new Float32Array(EX * EY);
-  for (let k = 0; k < EX * EY; k++) P.env[k] = 0.18 * (rnd() + rnd() + rnd() - 1.5) * 2;
+  for (let k = 0; k < EX * EY; k++) P.env[k] = 0.25 * (rnd() + rnd() + rnd() - 1.5) * 2;
   P.ea = new Float32Array(NA).fill(1);
   P.buf = new Float32Array(NPX * 3);
   P.rowp = new Float32Array(H); P.rowm = new Float32Array(H);
+  P.hot = new Float32Array(NA); P.tc = new Float32Array(3);
 }
 
 function envAt(P, x, y) {
@@ -162,10 +166,10 @@ function step(P, dt, live) {
   const h = dt / NSUB;
   const dx = exp(-DAMPX * h);
   const F = U * KL;
-  // the envelope drifts as a slow random walk with a 30 s memory
+  // the envelope drifts as a slow random walk with a 25 s memory
   const env = P.env, ea = P.ea;
   for (let k = 0; k < EX * EY; k++)
-    env[k] = cl(env[k] * (1 - dt / 30) + 0.18 * sqrt(2 * dt / 30) * (rnd() + rnd() + rnd() - 1.5) * 2, -0.4, 0.4);
+    env[k] = cl(env[k] * (1 - dt / 25) + 0.25 * sqrt(2 * dt / 25) * (rnd() + rnd() + rnd() - 1.5) * 2, -0.5, 0.5);
   for (let i = 0; i < NA; i++) ea[i] = envAt(P, P.ax[i], P.ay[i]);
   const ax = P.ax, ay = P.ay, vx = P.vx, vy = P.vy, st = P.st;
   const kap = min(K.kappa, 1.25 * sqrt(U));
@@ -221,7 +225,7 @@ function step(P, dt, live) {
     // most pulses shake one band of the cloud, about one in five shakes most of the panel
     P.pulseH = rnd() < 0.2 ? 34 + 20 * rnd() : 9 + 10 * rnd();
     P.pulseAge = 0;
-    const kv = (26 + 22 * rnd()) * S;
+    const kv = (40 + 30 * rnd()) * S;
     const sg = rnd() < 0.5 ? 1 : -1;
     for (let i = 0; i < NA; i++) {
       let d = ay[i] - P.pulseY;
@@ -229,7 +233,7 @@ function step(P, dt, live) {
       const w = exp(-(d * d) / (2 * P.pulseH * P.pulseH));
       if (w < 0.05) continue;
       vy[i] += w * kv * (sg * 0.6 + (rnd() * 2 - 1));
-      vx[i] += w * kv * 0.8 * (rnd() * 2 - 1);
+      vx[i] += w * kv * 0.5 * (rnd() * 2 - 1);
     }
   }
   P.pulseAge += dt;
@@ -301,7 +305,7 @@ export function draw(display, P) {
   const K = P.K, buf = P.buf, cp = P.cp, cm = P.cm, cw = P.cw, t = P.t;
   const yl = P.yl;
   // bands: cyan where the plus state has its valley, magenta where the minus state has its
-  const amp = (0.2 + 0.045 * K.depth) * (0.85 + 0.15 * P.br);
+  const amp = (0.16 + 0.035 * K.depth) * (0.85 + 0.15 * P.br);
   const rowp = P.rowp, rowm = P.rowm;
   for (let y = 0; y < H; y++) {
     const c = cos(KL * (y + 0.5 - yl));
@@ -322,7 +326,7 @@ export function draw(display, P) {
   // the pale glow of a heating pulse
   const pa = P.pulseAge < 1.2 ? exp(-P.pulseAge * 3.2) * min(1, P.pulseAge * 12) : 0;
   const gp = P.gp, gm = P.gm;
-  const gk = 0.36;
+  const gk = 0.62;
   for (let y = 0; y < H; y++) {
     const o = y * 3;
     const bp = rowp[y], bm = rowm[y];
@@ -344,7 +348,7 @@ export function draw(display, P) {
       const a0 = gy0 * GX + gi, a1 = gy1 * GX + gi;
       const lp = ((gp[a0] * (1 - gu) + gp[a0 + 1] * gu) * (1 - vy) + (gp[a1] * (1 - gu) + gp[a1 + 1] * gu) * vy) * gk;
       const lm = ((gm[a0] * (1 - gu) + gm[a0 + 1] * gu) * (1 - vy) + (gm[a1] * (1 - gu) + gm[a1 + 1] * gu) * vy) * gk;
-      const ep = lp < 0.3 ? lp : 0.3, em = lm < 0.3 ? lm : 0.3;
+      const ep = lp < 0.4 ? lp : 0.4, em = lm < 0.4 ? lm : 0.4;
       const p = (y * W + x) * 3;
       buf[p] = fp * tp[ti] + fq * tm[ti] + ep * cp[0] + em * cm[0];
       buf[p + 1] = fp * tp[ti + 1] + fq * tm[ti + 1] + ep * cp[1] + em * cm[1];
@@ -357,16 +361,24 @@ export function draw(display, P) {
   }
 
   // trails: capsules back through the last frames, fading
-  const ax = P.ax, ay = P.ay, st = P.st, tx = P.tx, ty = P.ty;
+  const ax = P.ax, ay = P.ay, st = P.st, tx = P.tx, ty = P.ty, vx = P.vx, vy = P.vy;
+  // hot atoms run paler: 0 for an atom swinging in its well, 1 for one flying across the hills
+  const hot = P.hot, tc = P.tc;
   for (let i = 0; i < NA; i++) {
-    const col = st[i] > 0 ? cp : cm;
+    const sp = abs(vy[i] - P.vl) + 0.5 * abs(vx[i]);
+    hot[i] = cl((sp - 30 * S) / (50 * S), 0, 1);
+  }
+  for (let i = 0; i < NA; i++) {
+    const c0 = st[i] > 0 ? cp : cm, hw = 0.45 * hot[i];
+    tc[0] = c0[0] + (255 - c0[0]) * hw; tc[1] = c0[1] + (255 - c0[1]) * hw; tc[2] = c0[2] + (255 - c0[2]) * hw;
+    const col = tc;
     let px = ax[i], py = ay[i];
     for (let k = 1; k < TR; k++) {
       const o = i * TR + ((P.th - k + TR) % TR);
       const qx = tx[o], qy = ty[o];
       const dy = qy - py;
       if (abs(dy) > 24) break;
-      if (abs(qx - px) + abs(dy) > 0.6) capsule(buf, px, py, qx, qy, 1.05, col, 0.62 * (1 - (k - 1) / (TR - 1)));
+      if (abs(qx - px) + abs(dy) > 0.6) capsule(buf, px, py, qx, qy, 1.05, col, 0.85 * (1 - (k - 1) / (TR - 1)));
       px = qx; py = qy;
     }
   }
@@ -391,7 +403,7 @@ export function draw(display, P) {
   }
   // beads: state colour, white-hot centre, soft edge
   for (let i = 0; i < NA; i++) {
-    const col = st[i] > 0 ? cp : cm;
+    const col = st[i] > 0 ? cp : cm, hh = 0.4 * hot[i];
     const x0 = ax[i], y0 = ay[i];
     for (let yy = floor(y0 - 3); yy <= floor(y0 + 3); yy++) {
       const yw = yy < 0 ? yy + H : yy >= H ? yy - H : yy;
@@ -404,7 +416,7 @@ export function draw(display, P) {
         buf[p] *= k; buf[p + 1] *= k; buf[p + 2] *= k;
         const a = cl(2.2 - d, 0, 1);
         if (a <= 0.01) continue;
-        const wh = cl(1.5 - d, 0, 1) * 0.7;
+        const wh = cl(1.5 - d, 0, 1) * 0.7 + hh;
         blend(buf, p, col[0] + (255 - col[0]) * wh, col[1] + (255 - col[1]) * wh, col[2] + (255 - col[2]) * wh, a);
       }
     }
