@@ -12,23 +12,21 @@
 // @knobs Hue=0..1, Ignitions=0.5..4, Disorder=0.9..2.4, Memory=-1..1
 //
 // Knob 1: Hue. 0 to 1, opening at 0. Turns every colour round the wheel with its brightness kept; at 0 the fronts burn gold-white and age through amber, coral and magenta to violet over an ink-violet and deep-ember ground, and the threads are cream turning warm as their tree ages.
-// Knob 2: Ignitions. 0.5 to 4, opening at 2. About how many new fires are lit on dry nodes in ten seconds, more while much of the panel lies dry and fewer while it is nearly full; few give wide territories with long trunks, many a crowded mosaic of small ones cut by dark seams.
+// Knob 2: Ignitions. 0.5 to 4, opening at 2. About how many new fires are lit in ten seconds, more while the panel lies dry or few fronts are young; few give wide territories with long trunks, many a crowded mosaic of small ones cut by dark seams.
 // Knob 3: Disorder. 0.9 to 2.4, opening at 0.9. The spread of the travel times (the sigma of a log-normal); at 0.9 the rings are rough but round and the threads run nearly straight from their root, at 2.4 the fronts tear and leap ahead along fast highways and the threads wander and merge.
 // Knob 4: Memory. -1 to 1, opening at 0.06. How long a node stays wet, 8 s at -1, 16.7 s at the opening and 32 s at 1, each territory living half to nearly twice that; short memory leaves thin rings with short threads on a dry ground, long memory keeps big territories and whole trees standing.
 
-// The model, exactly where it can be: a 32 x 64 lattice of nodes, 2 LED apart, each joined to its 8
-// neighbours. Every link holds a standard normal number g, and its travel time is its length (1 or
-// the square root of 2) times exp(sigma g), scaled so the front moves about 6 LED a second whatever
-// sigma is (the speed table below was measured on a 201 x 201 lattice). Ignitions arrive as a Poisson
-// process at random dry nodes, and a multi-source Dijkstra with a binary heap, run over the Lab's
-// clock, wets each node at its first-passage time and remembers who wetted it (parent) and from which
-// ignition (owner). The parent links are the shortest-path tree; the number of wet descendants of a
-// node sets how thick and bright its thread is, so the geodesics that merge into trunks stand out.
-// Simplified: a node dries after a lifetime (Memory times a factor drawn once per territory) and its
-// links are drawn afresh, so the medium never fills up; a dried node can be reached again only by a
-// front that is still moving, never by the neighbours that already spread, and never by the
-// territory that held it last (that would let one front chase its own tail round as a spiral).
-// g is clipped to +-3 and a link takes at most 4 s a unit length.
+// The model: a 32 x 64 lattice of nodes 2 LED apart, each joined to its 8 neighbours. Every link holds
+// a standard normal g; its travel time is its length (1 or sqrt 2) times exp(sigma g), scaled by the
+// asymptotic front speed measured on a 201 x 201 lattice so the front moves about 6 LED a second at
+// any sigma. Ignitions arrive as a Poisson process and a multi-source Dijkstra with a binary heap, on
+// the Lab's clock, wets each node at its first-passage time with its parent and owner (ignition). The
+// parent links are the shortest-path tree, and a node's count of wet descendants sets its thread.
+// Simplified: a node dries after a lifetime (Memory times a factor drawn per territory) and its links
+// are drawn afresh; a node is reached again only by a front still moving, never by the territory that
+// held it last (or one front would chase its own tail as a spiral), and a node three quarters through
+// its life may be taken by another territory's front; a fire spreads for at most its lifetime; the
+// ignition rate leans up while the panel is dry or few fronts are young. g is clipped to +-3.
 
 const W = 64, H = 128, NPX = W * H;
 const NX = 32, NY = 64, NN = NX * NY;
@@ -62,9 +60,12 @@ function speedOf(s) {
 }
 const NODE_SPEED = 3; // nodes a second, 6 LED
 const LBASE = 16; // Memory's lifetime at knob 0, in seconds; the knob doubles or halves it
-const DRYLEAN = 4; // how hard the ignition rate leans on the dry share
-const TWIST = 0.07; // the spread of the territories' own hue turns
+const DRYLEAN = 3, LEAN0 = 0.6; // how hard the ignition rate leans on the dry share
+const TWIST = 0.3; // the spread of the territories' own hue turns
 const LAMP = 0.16; // how strongly the wandering light shades the panel
+const UOLD = 0.75; // a wet node this far into its lifetime can be taken by another territory's front
+const YK = 6, YT = 0.15; // fires come up to 1 + YK times faster while less than YT of the panel is young
+const FRONTMAX = 32; // a fire spreads for at most its lifetime and at most this many seconds, so no front circles for ever
 const TMAX = 4; // the slowest link, in seconds a unit length
 
 let spare = 0, hasSpare = false;
@@ -80,7 +81,7 @@ const RAMP_A = [[0, 255, 214, 120], [0.06, 255, 150, 60], [0.22, 240, 92, 104], 
 const RAMP_B = [[0, 255, 200, 96], [0.06, 255, 136, 52], [0.22, 244, 104, 86], [0.5, 176, 36, 160], [0.78, 104, 36, 172], [1, 68, 30, 150]];
 const HOT = [255, 238, 196];
 const DRY = [18, 10, 46];
-const EMBER = [80, 14, 46];
+const EMBER = [112, 20, 44];
 const CREAM = [255, 240, 206];
 const WARM = [255, 138, 92];
 const INK = [26, 8, 54];
@@ -129,10 +130,10 @@ function makeState() {
     T: 0, haz: 0, lastWet: 0, rate: 0.2, sig: 0.9, L: LBASE, owner: 0,
     g: new Float32Array(4 * NN),
     wet: new Uint8Array(NN), arr: new Float64Array(NN), par: new Int32Array(NN), own: new Int32Array(NN),
-    dryAt: new Float64Array(NN).fill(-1e9), dtone: new Float32Array(NN).fill(0.5), sub: new Float32Array(NN), dep: new Int32Array(NN), rt: new Int32Array(NN), ec: new Float64Array(NN), cut: new Float64Array(NN), sx: new Float32Array(NN), sy: new Float32Array(NN), last: new Int32Array(NN), seam: new Uint8Array(NN),
-    nWet: 0, dK: new Float64Array(NN), dA: new Float64Array(NN), dV: new Int32Array(NN), dn: 0, dL: -1, ord: new Float64Array(NN), nOrd: 0,
+    dryAt: new Float64Array(NN).fill(-1e9), dtone: new Float32Array(NN).fill(0.5), sub: new Float32Array(NN), dep: new Int32Array(NN), rt: new Int32Array(NN), ec: new Float64Array(NN), cut: new Float64Array(NN), sx: new Float32Array(NN), sy: new Float32Array(NN), last: new Int32Array(NN), seam: new Uint8Array(NN), res: new Float32Array(NN * 3),
+    nWet: 0, dK: new Float64Array(4 * NN), dA: new Float64Array(4 * NN), dV: new Int32Array(4 * NN), dn: 0, dL: -1, ord: new Float64Array(NN), nOrd: 0,
     hT: new Float64Array(HCAP), hA: new Float64Array(HCAP), hV: new Int32Array(HCAP), hP: new Int32Array(HCAP), hO: new Int32Array(HCAP), hn: 0,
-    lz: new Float32Array(LGX * LGY), ownW: new Float32Array(4096), ownF: new Float32Array(4096).fill(1), ownC: new Float32Array(4096), ownS: new Float32Array(4096), flashes: [],
+    lz: new Float32Array(LGX * LGY), ownW: new Float32Array(4096), ownT: new Float64Array(4096), ownF: new Float32Array(4096).fill(1), ownC: new Float32Array(4096), flashes: [],
     lutA: new Float32Array(LUTN * 3), lutB: new Float32Array(LUTN * 3),
     hot: new Float32Array(3), dry: new Float32Array(3), ember: new Float32Array(3), cream: new Float32Array(3), warm: new Float32Array(3), flash: new Float32Array(3), hue: -1,
     nc: new Float32Array(NN * 3), nb: new Float32Array(NN * 3), buf: new Float32Array(NPX * 3), thr: new Float32Array(NPX), tws: new Float32Array(NPX), hal: new Float32Array(NPX), ink: new Float32Array(3),
@@ -171,9 +172,9 @@ function heapPop(st) {
   hT[i] = t; hA[i] = a; hV[i] = v; hP[i] = p; hO[i] = o;
 }
 
-// the drying heap: each wet node once, keyed by the time it dries, the arrival it was filed with kept
-// so that a node wetted again is told apart from its old entry
+// the drying heap, keyed by drying time; the arrival filed with an entry tells a stale one apart
 function dryPush(st, k, v, a) {
+  if (st.dn >= 4 * NN) { refile(st); return; }
   const dK = st.dK, dA = st.dA, dV = st.dV;
   let i = st.dn++;
   while (i > 0) {
@@ -201,6 +202,9 @@ function dryPop(st) {
   dK[i] = k; dA[i] = a; dV[i] = v;
 }
 const lifeOf = (st, v) => st.L * st.ownF[st.own[v] & 4095];
+// a new fire may start in a node half through another territory's life; a front takes one at UOLD
+const sparkable = (st, u, o) => (st.wet[u] ? st.own[u] !== o && st.T - st.arr[u] >= 0.5 * lifeOf(st, u) : st.last[u] !== o);
+const open = (st, u, o, t) => (st.wet[u] ? st.own[u] !== o && t - st.arr[u] >= UOLD * lifeOf(st, u) : st.last[u] !== o);
 // a new Memory files every wet node again under its new drying time
 function refile(st) {
   st.dn = 0; st.dL = st.L;
@@ -214,7 +218,7 @@ function settle(st, v, t, p, o) {
   const inv = speedOf(st.sig) / NODE_SPEED, sig = st.sig, g = st.g;
   for (let d = 0; d < 8; d++) {
     const u = NB[v * 8 + d];
-    if (u < 0 || st.wet[u] || st.last[u] === o) continue;
+    if (u < 0 || (st.wet[u] ? st.own[u] === o : st.last[u] === o)) continue;
     heapPush(st, t + LEN[d] * min(exp(sig * g[LK[v * 8 + d]]) * inv, TMAX), u, v, t, o);
   }
 }
@@ -226,17 +230,19 @@ function dryNode(st, v, t) {
 }
 function ignite(st, t) {
   let v = -1;
-  for (let k = 0; k < 24 && v < 0; k++) { const c = floor(rnd() * NN); if (!st.wet[c]) v = c; }
+  const o = st.owner + 1;
+  for (let k = 0; k < 24 && v < 0; k++) { const c = floor(rnd() * NN); if (sparkable(st, c, o)) v = c; }
   if (v < 0) {
     const s0 = floor(rnd() * NN);
-    for (let k = 0; k < NN; k++) { const c = (s0 + k) % NN; if (!st.wet[c]) { v = c; break; } }
+    for (let k = 0; k < NN; k++) { const c = (s0 + k) % NN; if (sparkable(st, c, o)) { v = c; break; } }
   }
   if (v < 0) return;
-  const o = ++st.owner;
+  st.owner = o;
+  if (st.wet[v]) dryNode(st, v, t);
   st.ownW[o & 4095] = rnd();
+  st.ownT[o & 4095] = t;
   st.ownF[o & 4095] = cl(exp(0.5 * gauss()), 0.5, 1.8);
-  const th = (rnd() - 0.5) * TWIST * TAU;
-  st.ownC[o & 4095] = cos(th); st.ownS[o & 4095] = sin(th);
+  st.ownC[o & 4095] = (rnd() - 0.3) * TWIST * TAU;
   settle(st, v, t, -1, o);
   st.flashes.push([(v % NX) * 2 + 1, ((v / NX) | 0) * 2 + 1, t]);
   if (st.flashes.length > 12) st.flashes.shift();
@@ -248,13 +254,17 @@ function knobsOf(st, k) {
   st.rate = cl(k[1], 0.1, 6) / 10;
 }
 
-// advance the clock, taking drying, arrivals and ignitions in time order
-// Ignitions are a Poisson process whose rate leans on how much of the panel lies dry (DRYLEAN), so a
-// wide dry stretch is lit sooner and a nearly full panel waits; the hazard left over carries across steps.
+// advance the clock, taking drying, arrivals and ignitions in time order; the ignition hazard left
+// over carries across steps
 function step(st, dt) {
   const end = st.T + dt;
   if (st.L !== st.dL) refile(st);
-  const re = st.rate * cl(DRYLEAN * (1 - st.nWet / NN), 0.2, 3);
+  const dr = 1 - st.nWet / NN;
+  const { wet, arr, own, ownF } = st, yl = 0.35 * st.L;
+  let ys = 0;
+  for (let v = 0; v < NN; v++) if (wet[v] && st.T - arr[v] < yl * ownF[own[v] & 4095]) ys++;
+  ys /= NN;
+  const re = st.rate * cl(DRYLEAN * dr / (1.05 - dr), LEAN0, 30) * cl(1 + YK * (YT - ys) / YT, 1, 1 + YK);
   let tI = st.T + st.haz / re;
   for (;;) {
     while (st.dn > 0 && !(st.wet[st.dV[0]] && st.arr[st.dV[0]] === st.dA[0])) dryPop(st);
@@ -269,7 +279,10 @@ function step(st, dt) {
       if (tH > end) break;
       const v = st.hV[0], p = st.hP[0], pa = st.hA[0], o = st.hO[0];
       heapPop(st);
-      if (!st.wet[v] && st.wet[p] && st.arr[p] === pa && st.last[v] !== o) settle(st, v, tH, p, o);
+      if (st.wet[p] && st.arr[p] === pa && tH - st.ownT[o & 4095] < min(FRONTMAX, st.L * st.ownF[o & 4095]) && open(st, v, o, tH)) {
+        if (st.wet[v]) dryNode(st, v, tH);
+        settle(st, v, tH, p, o);
+      }
     } else {
       if (tI > end) break;
       ignite(st, tI);
@@ -297,7 +310,7 @@ export function update(dt, input, params) {
     // moment after thirty when a young tree of some size stands on the panel
     for (let i = 0; i < 750; i++) {
       step(st, 0.1); wanderLight(st, 0.1);
-      if (i >= 300 && i % 5 === 4 && youngTrees(st) >= 100) break;
+      if (i >= 300 && i % 10 === 9 && youngTrees(st) >= 100) break;
     }
   }
   knobsOf(st, k);
@@ -366,7 +379,7 @@ function readLight(st) {
 }
 
 function nodeColours(st) {
-  const { wet, arr, own, seam, nc, lutA, lutB, hot, dry, ember, dryAt, dtone, ownW, ownF, ownC, ownS, ink } = st;
+  const { wet, arr, own, seam, nc, lutA, lutB, hot, dry, ember, dryAt, dtone, ownW, ownF, ownC, ink, res } = st;
   const T = st.T, invL = 1 / st.L;
   seam.fill(0);
   for (let v = 0; v < NN; v++) {
@@ -387,21 +400,23 @@ function nodeColours(st) {
       let r = lutA[i] + (lutB[i] - lutA[i]) * w, g = lutA[i + 1] + (lutB[i + 1] - lutA[i + 1]) * w, b = lutA[i + 2] + (lutB[i + 2] - lutA[i + 2]) * w;
       // each territory's colours are turned a little its own way round the wheel (in the YIQ chroma plane)
       const Y = 0.299 * r + 0.587 * g + 0.114 * b, I0 = 0.596 * r - 0.274 * g - 0.322 * b, Q0 = 0.211 * r - 0.523 * g + 0.312 * b;
-      const c = ownC[oi], sn = ownS[oi], I = I0 * c - Q0 * sn, Q = I0 * sn + Q0 * c;
+      const th = ownC[oi], c = cos(th), sn = sin(th), I = I0 * c - Q0 * sn, Q = I0 * sn + Q0 * c;
       r = cl(Y + 0.956 * I + 0.621 * Q, 0, 255); g = cl(Y - 0.272 * I - 0.647 * Q, 0, 255); b = cl(Y - 1.106 * I + 1.703 * Q, 0, 255);
       const h = 0.9 * exp(-a / 0.7);
       r += (hot[0] - r) * h; g += (hot[1] - g) * h; b += (hot[2] - b) * h;
       // a seam darkens as it ages: fronts that have just met still burn together
       if (seam[v]) { const k = 0.85 * cl((u - 0.04) * 5, 0, 1); r += (ink[0] - r) * k; g += (ink[1] - g) * k; b += (ink[2] - b) * k; }
+      res[o] = r; res[o + 1] = g; res[o + 2] = b;
       const sh = LIGHT[v] * (1 + 0.06 * (sin(WAVE[v * 3 + 1] + p3) + sin(WAVE[v * 3 + 2] - p4)));
       nc[o] = r * sh; nc[o + 1] = g * sh; nc[o + 2] = b * sh;
     } else {
       const f = cl(-0.05 + 1.1 * dtone[v] + 2 * (LIGHT[v] - 1) + 0.14 * (sin(WAVE[v * 3] + p0) + sin(WAVE[v * 3 + 1] - p1) + sin(WAVE[v * 3 + 2] + p2)), 0, 1);
-      const rr = exp(-(T - dryAt[v]) / 2.5);
+      // the territory that held it fades from its last colour (seams and all) in a second or two
+      const rr = exp(-(T - dryAt[v]) / 1.5);
       const r = (dry[0] + (ember[0] - dry[0]) * f) * LIGHT[v], g = (dry[1] + (ember[1] - dry[1]) * f) * LIGHT[v], b = (dry[2] + (ember[2] - dry[2]) * f) * LIGHT[v];
-      nc[o] = r + (lutA[e0] - r) * rr;
-      nc[o + 1] = g + (lutA[e0 + 1] - g) * rr;
-      nc[o + 2] = b + (lutA[e0 + 2] - b) * rr;
+      nc[o] = r + (res[o] - r) * rr;
+      nc[o + 1] = g + (res[o + 1] - g) * rr;
+      nc[o + 2] = b + (res[o + 2] - b) * rr;
     }
   }
 }
@@ -489,9 +504,9 @@ function threads(st) {
     // a whole tree ages with its root: it turns from cream to warm and fades as one, and it fades too
     // near its root and at its twig ends
     const u = (T - arr[st.rt[v]]) * invL / ownF[own[v] & 4095];
-    const life = cl((0.92 - u) / 0.3, 0, 1);
+    const life = cl((1.05 - u) / 0.2, 0, 1);
     // a tree cut from its ignition (the oldest nodes dry first) fades out over a share of its lifetime
-    const lf = st.L * ownF[own[v] & 4095], cutFade = cl(1 - (T - st.ec[v]) / (1.5 + 0.3 * lf), 0, 1);
+    const lf = st.L * ownF[own[v] & 4095], cutFade = cl(1 - (T - st.ec[v]) / (1 + 0.12 * lf), 0, 1);
     const a = min(1, 2 * life) * cl((dep[v] - 1) / 4, 0, 1) * cl((sub[v] - 0.7 * SMIN) / (0.5 * SMIN), 0, 1) * cutFade;
     if (a <= 0.02) continue;
     capsule(st, sx[v], sy[v], sx[p], sy[p], 1 + 0.6 * s, a, life * (0.55 + 0.45 * cl((sub[v] - SMIN) / (2 * SMIN), 0, 1)));
