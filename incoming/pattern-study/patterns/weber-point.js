@@ -42,14 +42,14 @@
 // for the one that pulls harder, w_i |x - p_i|^(p - 1), which at p = 1 is only the weight: the Varignon frame with
 // the weights hanging through holes.
 // Weights: w_i = b_i (1 + A s_i). b_i breathes between 0.4 and 2.5 times itself at the top of the Heaviness knob and stays 1 at
-// the bottom. A is 16 times the square of the knob's share, so 0 at -1, about 4.5 at the opening and 16 at the top. s_i is a surge: every 6 to
-// 17 s one point is chosen, rises over 2.5 s, holds for 5 to 12 s and falls over 4 s, so one or two are heavy at a time.
+// the bottom. A is 20 times the square of the knob's share, so 0 at -1, about 5.6 at the opening and 20 at the top. s_i is a surge: every 9 to
+// 25 s one point is chosen, rises over 2.5 s, holds for 4 to 10 s and falls over 4 s, so one is heavy about half the time and sometimes two.
 // The paths are three waves a point and axis with periods that do not divide one another, and the weights and surges run on
 // their own clock, so the picture does not come back.
 
 const W = 64;
 const H = 128;
-const { floor, abs, exp, sin, cos, sqrt, pow, log, PI, min, max } = Math;
+const { floor, abs, exp, sin, cos, sqrt, pow, PI, min, max } = Math;
 const TAU = 2 * PI;
 const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sstep = (v) => { v = v < 0 ? 0 : v > 1 ? 1 : v; return v * v * (3 - 2 * v); };
@@ -194,9 +194,9 @@ function surgeStep(st, dt) {
     for (let i = 0; i < N; i++) if (st.sph[i] === 0) free.push(i);
     if (free.length) {
       const i = free[floor(Math.random() * free.length)];
-      st.sph[i] = 1; st.stm[i] = 0; st.shold[i] = 5 + 7 * Math.random();
+      st.sph[i] = 1; st.stm[i] = 0; st.shold[i] = 4 + 6 * Math.random();
     }
-    st.nextSurge = 6 + 11 * Math.random();
+    st.nextSurge = 9 + 16 * Math.random();
   }
   for (let i = 0; i < N; i++) {
     const ph = st.sph[i];
@@ -217,7 +217,7 @@ function surgeStep(st, dt) {
 
 function weigh(st) {
   const h = st.kn.h;
-  const A = 16 * h * h;
+  const A = 20 * h * h;
   let sw = 0, mx = 0;
   for (let i = 0; i < N; i++) {
     const g = 0.6 * sin(st.gp[i * 4] * st.t + st.gp[i * 4 + 1]) + 0.4 * sin(st.gp[i * 4 + 2] * st.t + st.gp[i * 4 + 3]);
