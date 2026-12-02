@@ -1,20 +1,26 @@
 // ===== Patternflow pattern =====
 // Title:   NK Basins
 // Family:  nklandscape
-// Idea:    Every one of the 8192 LEDs is one of the 2^13 genotypes of a Kauffman NK landscape, wired so that a step to a neighbouring LED flips one locus, and each LED is coloured by the peak that a steepest climb from it reaches, so mirrored patches of one hue mark each basin while the landscape drifts and walkers climb from LED to LED.
+// Idea:    Each of the 8192 LEDs is one genotype of a 13-locus Kauffman NK fitness landscape, laid out in Gray code so that a step to a neighbouring LED flips one locus, and each LED takes the hue of the peak that a steepest climb from it reaches, so the basins show as mirrored patches of one colour while the landscape drifts and walkers climb from LED to LED.
 // Author:  patternflow-lab
 // Date:    2026-12-02
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: the NK model of rugged fitness landscapes (Stuart Kauffman and Simon Levin, 1987; Kauffman, The Origins of Order, 1993, from memory), adaptive walks on it (Kauffman and Levin 1987, from memory), the Gray code (Frank Gray, 1953, from memory). Original here: the layout of the 13 loci on the 64 by 128 panel by Gray code, the colouring by the screen position of the peak, the continuous K, the drift and the walkers; pattern round 320.
+// Lineage: the NK model of rugged fitness landscapes (Stuart Kauffman and Simon Levin, 1987; Kauffman, The Origins of Order, 1993, from memory), fitness landscapes and adaptive peaks (Sewall Wright, 1932, from memory), adaptive walks that accept uphill steps (Kauffman and Levin, 1987, from memory), the reflected binary Gray code (Frank Gray, 1953, from memory), pointer jumping with path compression (from memory). Original here: the panel as the whole genotype space, the colour by the screen position of the peak, a K that varies continuously, the drifting tables, the walkers and the colours; pattern round 320.
 // Round:   320
 // ===============================
 // @matrix 64x128
 // @knobs Hue=0..1, Epistasis K=1..12, Drift=-1..1, Walkers=-1..1
 //
-// Knob 1: Hue.
-// Knob 2: Epistasis K.
-// Knob 3: Drift.
-// Knob 4: Walkers.
+// Knob 1: Hue. 0 to 1, opening at 0. Turns the palette round the colour wheel with brightness kept, so basins keep their order of colours. At 0 it runs from teal for peaks near the top left corner through azure, violet, magenta and rose to orange and amber for peaks near the bottom right; at 0.5 the order is shifted half way round the wheel, and at 1 it is back where it began.
+// Knob 2: Epistasis K. 1 to 12, opening at 2. K is the number of other loci that each locus's contribution depends on. It is a real number: at 3.4 the landscape is a blend of the K = 3 and K = 4 landscapes, so turning the knob never jumps. Averaged over eight seeds the panel holds 5 peaks at 1, 12 at 2, 34 at 3, 129 at 6, 234 at 8 and 581 at 12. At 1 a few large basins cover the panel, the largest about half of it, in mirrored bands. At 2 the largest holds about a quarter of the LEDs. At 12 a basin is 14 LEDs or so and the picture is a fine mosaic over one broad gradient of hue. The knob is eased with a time constant of 0.25 s.
+// Knob 3: Drift. -1 to 1, opening at 0. How fast the landscape moves. The drift clock runs at 0.7 times 1.5 to the power of the knob, so 0.47 at -1, 0.7 where it opens and 1.05 at 1. Each entry of the fitness tables is the sum of two waves whose periods run from 11 to 36 clock units, so at the opening speed an entry takes 16 to 51 s to go round, 24 to 76 s at -1 and 11 to 34 s at 1. Peaks move, appear and go, and the basins around them change shape with them.
+// Knob 4: Walkers. -1 to 1, opening at 0.06. How many adaptive walkers there are, and how fast they hop. The number is 31 times u to the power 1.6, rounded, with u = (knob + 1) / 2: none at -1, 11 where it opens, 31 at 1. A walker hops every 0.30 s at -1 and every 0.16 s at 1. With none the picture is the landscape alone; with 31 so many basins are lit that the whole panel is lifted.
+//
+// The model. There are 13 loci with two states each, so a genotype is a 13 bit number and there are 2^13 = 8192 of them, as many as LEDs. The fitness of a genotype is the sum over the 13 loci of a contribution (the model takes the mean, which is that divided by 13), and a locus's contribution is looked up in a table by its own state and the state of K others. The others are chosen at random for each locus, in a fixed order, so a locus at K + 1 has its neighbours at K and one more. The order comes from a generator with a fixed seed, so who depends on whom is the same on every run and only the tables differ. A table has 2^(K + 1) entries, 4 at K = 1 and 8192 at K = 12. None is stored. An entry is worked out from a hash of the locus, the K and the bits it is looked up by, and it moves with time: it is the sum of two parabolic waves, each with a phase and a frequency that the hash gives it. Between two whole values of K the fitness is cos(a) times the landscape of the lower K plus sin(a) times that of the upper, with a running from 0 to a quarter turn over the fraction. The two landscapes use unrelated tables, so the blend keeps their spread. The brightness below takes the fitness in standard deviations from its mean over the panel, so that K does not change its range.
+// The layout. The 64 columns carry six loci and the 128 rows seven. Column x holds the six bits of the Gray code of x, row y the seven bits of the Gray code of y, and the genotype is the two together. A step to the next LED in a row or a column changes one bit of one code, so it flips one locus. Each genotype has 13 one-bit neighbours and up to four of them are its neighbours on the panel. The other nine sit at mirrored places: the neighbour across the top bit of the column code is the mirror image of the LED about the vertical middle line, the next bit mirrors within each half, and so on down to the lowest bit, which swaps the two LEDs of a pair. The landscape knows only which genotype an LED is, so a basin comes out as copies of one shape at mirrored places: at K = 1 often as bands that repeat above and below the middle, at K = 2 as blocks of one colour in two or four places.
+// What is drawn. Every sixth of a second the landscape is rebuilt, over four frames. For each genotype the steepest of its 13 neighbours is found, or the genotype itself if none is higher, and the pointers are followed by pointer jumping with path compression until every genotype points at its local peak. That is the basin. Its peak is a LED at (px, py) and the basin takes the hue of that place: the palette position is (px / 63 + 0.62 py / 127) / 1.62, squeezed to 0.9 of the palette's length about its middle. Peaks that stand close have close hues, and a basin has one hue wherever its mirrored patches lie. The brightness of a LED is half its own fitness, in standard deviations put through a smoothstep, and half its fitness taken between the lowest genotype of its basin and the peak. Both are stretched by 1.9 about the middle and mapped to 0.40 to 0.94 of the palette colour, so a low genotype is dim but never off and the peak is the brightest LED of its basin. Above K = 6 the stretch falls, to 0.6 of itself at K = 12, because there a LED is nearly independent of its neighbours and the full stretch turns the mosaic to snow. In the dark parts the hue slides towards the cool end of the palette and a violet tint is added, in the bright parts it slides towards the warm end. The 22 highest peaks get a halo of 3.3 LED radius in a pastel of their hue, falling off with the square of the distance. At K = 2 all 12 peaks have one; at K = 12 the best 22 of about 580. What is shown follows the computed picture with a lag of 0.8 s, which turns a change of basin into a slow fade.
+// The walkers. A walker stands on a genotype and hops every 0.16 to 0.30 s to a one-bit neighbour of higher fitness: with a chance of 45 per cent the best of the 13, otherwise one of the higher ones picked at random. When none of the 13 neighbours is higher the walker is on a peak. It waits 1.4 to 3.6 s, pulsing a little, and climbs again if the landscape drifts so that a neighbour is higher. Then it fades out and fades in again at a random genotype. A walker is a 3 by 3 body of warm white with a ring of LEDs around it dimmed to half, so that it stands off the picture, and a trail of its last four places as 2 by 2 marks that fade in 0.9 s. A hop is often a jump across the panel, because the neighbour is a mirror image. Each walker also lights the basin it stands in: every LED of that basin is brightened by up to a half, the light follows the walker within about 0.4 s and fades in 0.8 s after it leaves.
+// Where the code departs from the model. The tables move. In the NK model a table is drawn once and holds still; here every entry wanders on two waves, so peaks are born and die. An entry follows an arcsine-like law, not a uniform one. A K between two whole numbers is a blend of two unrelated landscapes, not a landscape with a fractional number of neighbours. K runs from 1 and not from 0. At K = 0 the model has one peak and the whole panel is one basin, so the picture has one hue, and that hue changes only when a locus flips its best state: over 240 s the picture came near itself again, with a recur of 0.14 to 0.3 where 0.40 is the line. Brightness is not the LED's own fitness alone: half of it is the fitness taken within its basin, which makes each basin a hill, and the stretch falls with K. Added only to make the picture work, and not part of the model, are a slow wash of four plane waves that shifts the hue index across the panel by about 0.14 of the palette as a rule and by up to 0.38, a second wash of four plane waves that changes the brightness by about 0.11 as a rule and by up to 0.30, and a slow wander of the whole palette by up to 0.24. Their waves are 53 to 131 LEDs long and have periods of 19 to 89 clock units. Without them the picture at the lowest K came near itself again within the 240 s of the check. The pointers are followed by a loop that updates them in place, not in parallel. The walkers are not the adaptive walks of the model: they restart on a timer, they follow a landscape that is moving, and they light their basin. The basin light and the 0.8 s lag are there so that nothing pops when a LED changes basin or K is turned. Every colour is written as it should look on the panel and sent out with its chroma divided by the panel's 1.62.
 
 const W = 64, H = 128, NP = W * H;
 const { floor, abs, exp, sin, cos, sqrt, pow, min, max, PI } = Math;
@@ -117,7 +123,7 @@ function initState() {
     cur: new Float32Array(NP * 3), buf: new Float32Array(NP * 3), nxt: new Float32Array(NP * 3),
     pal: new Float32Array((NC + 1) * 3), hueNow: -1,
     bmin: new Float32Array(NP), gl: new Float32Array(NP), glp: new Float32Array(NP),
-    T: 0, K: 2, acc: 0,
+    T: 0, K: 2, acc: 0, step: -1,
     walkers: [],
   };
   // the neighbours of each locus: a fixed order, so that K+1 loci are the locus and its first K
@@ -138,8 +144,8 @@ function initState() {
 
 // the landscape of one K: each locus looks its contribution up in a table of 2^(K+1) entries, and every entry
 // moves on its own slow cycle
-function level(st, k, out) {
-  const tab = st.tab, T = st.T;
+function level(st, k, out, T) {
+  const tab = st.tab;
   out.fill(0);
   for (let i = 0; i < NL; i++) {
     const mask = st.mask[i * (NL + 1) + k], sd = st.tseed[i * (NL + 1) + k];
@@ -158,7 +164,7 @@ function level(st, k, out) {
   }
 }
 
-// a slow wash of four plane waves moves the hue index across the panel, by up to 0.2 of the palette
+// two slow washes of four plane waves each: one moves the hue index across the panel, the other the brightness
 const WS = [
   { lx: 83, ly: 47, T: 37, p: 0.9, a: 0.11 },
   { lx: -61, ly: 109, T: -53, p: 3.8, a: 0.11 },
@@ -171,46 +177,45 @@ const WL = [
   { lx: -113, ly: 67, T: 89, p: 0.3, a: 0.07 },
   { lx: 59, ly: -131, T: -31, p: 5.1, a: 0.05 },
 ];
-const washL = new Float32Array(NP);
+const washL = new Float32Array(NP), wash = new Float32Array(NP);
 const cS = new Float32Array(4 * W), cC = new Float32Array(4 * W), rS = new Float32Array(4 * H), rC = new Float32Array(4 * H);
-const wash = new Float32Array(NP);
-function buildWash(T) {
+function washInto(list, out, T) {
   for (let k = 0; k < 4; k++) {
-    const w = WS[k];
+    const w = list[k];
     for (let x = 0; x < W; x++) { const a = TAU * x / w.lx; cS[k * W + x] = sin(a); cC[k * W + x] = cos(a); }
     for (let y = 0; y < H; y++) { const b = TAU * (y / w.ly - T / w.T) + w.p; rS[k * H + y] = sin(b); rC[k * H + y] = cos(b); }
   }
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     let g = 0;
-    for (let k = 0; k < 4; k++) g += WS[k].a * (cS[k * W + x] * rC[k * H + y] + cC[k * W + x] * rS[k * H + y]);
-    wash[y * W + x] = g;
-  }
-  for (let k = 0; k < 4; k++) {
-    const w = WL[k];
-    for (let x = 0; x < W; x++) { const a = TAU * x / w.lx; cS[k * W + x] = sin(a); cC[k * W + x] = cos(a); }
-    for (let y = 0; y < H; y++) { const b = TAU * (y / w.ly - T / w.T) + w.p; rS[k * H + y] = sin(b); rC[k * H + y] = cos(b); }
-  }
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    let g = 0;
-    for (let k = 0; k < 4; k++) g += WL[k].a * (cS[k * W + x] * rC[k * H + y] + cC[k * W + x] * rS[k * H + y]);
-    washL[y * W + x] = g;
+    for (let k = 0; k < 4; k++) g += list[k].a * (cS[k * W + x] * rC[k * H + y] + cC[k * W + x] * rS[k * H + y]);
+    out[y * W + x] = g;
   }
 }
 
-function recompute(st, kv) {
-  const K = st.K;
-  let k0 = floor(K), f = K - k0;
-  if (k0 >= 12) { k0 = 12; f = 0; }
+// The landscape is rebuilt in four steps on four frames in a row, so that no one frame carries all of it. Step 0 reads the K and
+// the drift clock it will use, and fills the first landscape; step 1 fills the second, if K lies between two; step 2 finds the
+// peaks; step 3 colours.
+function stepLandscape(st, n) {
+  if (n === 0) {
+    st.Kc = st.K; st.Tc = st.T;
+    st.k0 = floor(st.Kc); st.f = st.Kc - st.k0;
+    if (st.k0 >= 12) { st.k0 = 12; st.f = 0; }
+    level(st, st.k0, st.L0, st.Tc);
+  } else if (n === 1) {
+    if (st.f > 0.003) level(st, st.k0 + 1, st.L1, st.Tc);
+  } else if (n === 2) findPeaks(st);
+  else colour(st);
+}
+
+function findPeaks(st) {
   const F = st.F, L0 = st.L0, L1 = st.L1;
-  level(st, k0, L0);
-  if (f > 0.003) {
-    level(st, k0 + 1, L1);
-    const a = cos(f * PI / 2), b = sin(f * PI / 2);
+  if (st.f > 0.003) {
+    const a = cos(st.f * PI / 2), b = sin(st.f * PI / 2);
     for (let g = 0; g < NP; g++) F[g] = a * L0[g] + b * L1[g];
   } else F.set(L0);
   let sum = 0, sq = 0;
   for (let g = 0; g < NP; g++) { const v = F[g]; sum += v; sq += v * v; }
-  const mu = sum / NP, isd = 1 / sqrt(max(1e-9, sq / NP - mu * mu));
+  st.mu = sum / NP; st.isd = 1 / sqrt(max(1e-9, sq / NP - st.mu * st.mu));
   // steepest ascent, then pointer jumping to the peak
   const ptr = st.ptr;
   let np = 0;
@@ -226,6 +231,13 @@ function recompute(st, kv) {
     if (!ch) break;
   }
   st.nPeaks = np;
+  const bmin = st.bmin;
+  bmin.fill(1e9);
+  for (let g = 0; g < NP; g++) { const rt = ptr[g]; if (F[g] < bmin[rt]) bmin[rt] = F[g]; }
+}
+
+function colour(st) {
+  const F = st.F, ptr = st.ptr, mu = st.mu, isd = st.isd, bmin = st.bmin;
   // the highest peaks get a halo
   const top = [];
   for (let g = 0; g < NP; g++) if (ptr[g] === g) {
@@ -235,15 +247,13 @@ function recompute(st, kv) {
       if (F[g] > F[top[wi]]) top[wi] = g;
     }
   }
-  const T = st.T;
+  const T = st.Tc;
   const pw = 0.09 * sin(TAU * T / 47 + 1.3) + 0.07 * sin(TAU * T / 31 + 4.1) + 0.05 * sin(TAU * T / 73 + 2.2) + 0.03 * sin(TAU * T / 19 + 0.4);
-  buildWash(T);
-  const bmin = st.bmin;
-  bmin.fill(1e9);
-  for (let g = 0; g < NP; g++) { const rt = ptr[g]; if (F[g] < bmin[rt]) bmin[rt] = F[g]; }
+  washInto(WS, wash, T);
+  washInto(WL, washL, T);
   const lut = st.pal;
   const nxt = st.nxt;
-  const dep = 1 - 0.4 * cl((st.K - 6) / 6, 0, 1);
+  const dep = 1 - 0.4 * cl((st.Kc - 6) / 6, 0, 1);
   for (let p = 0; p < NP; p++) {
     const g = pix2g[p], rt = ptr[g];
     const z = (F[g] - mu) * isd;
@@ -393,7 +403,7 @@ export function update(dt, input, params) {
     st.K = kv[1];
     st.T = 20;
     buildPalette(st, kv[0]);
-    recompute(st, kv);
+    for (let n = 0; n < 4; n++) stepLandscape(st, n);
     st.cur.set(st.nxt);
     for (let i = 0; i < MAXW; i++) { const wk = st.walkers[i]; wk.ph = Math.random() * 6; }
     for (let k = 0; k < 90; k++) advanceWalkers(st, 1 / 30, kv[3]);
@@ -403,7 +413,8 @@ export function update(dt, input, params) {
   st.K += (kv[1] - st.K) * (1 - exp(-d / 0.25));
   st.T += d * 0.7 * 1.5 ** kv[2];
   st.acc += d;
-  if (st.acc >= REC) { st.acc -= REC; recompute(st, kv); }
+  if (st.step < 0 && st.acc >= REC) { st.acc -= REC; st.step = 0; }
+  if (st.step >= 0) { stepLandscape(st, st.step); st.step = st.step < 3 ? st.step + 1 : -1; }
   // what is shown follows the landscape with a lag of about 0.3 s, so a change of basin is a short fade
   const cur = st.cur, nxt = st.nxt, k = 1 - exp(-d / TAUC);
   for (let i = 0; i < NP * 3; i++) cur[i] += (nxt[i] - cur[i]) * k;
