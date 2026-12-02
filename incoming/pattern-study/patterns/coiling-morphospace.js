@@ -1,20 +1,20 @@
 // ===== Patternflow pattern =====
 // Title:   Coiling Morphospace
 // Family:  shellcoiling
-// Idea:    One pearly shell built as the real swept surface of Raup's coiling model, a circle carried round an axis while it grows by a whorl expansion rate, stands off the axis by an umbilical distance and slides along it at a translation rate, so a flat nautilus coil, an open ammonite, a trumpet or a tall turret spire are one knob turn apart; the shell keeps growing at its mouth, ribbed with growth increments, turning slowly in a deep green sea while its apex whorls shrink away.
+// Idea:    One pearly shell built as the swept surface of Raup's coiling model, a circle carried round an axis while it widens by a whorl expansion rate, stands off the axis by an umbilical distance and slides along it at a translation rate, so a flat nautilus, an open ammonite, a trumpet and a tall turret are one knob turn apart; it grows at its mouth, ribbed by its growth increments, turning slowly in a deep green sea while its apex whorls shrink away.
 // Author:  patternflow-lab
 // Date:    2026-12-02
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: the coiling model of shell form, a generating curve swept round an axis with whorl expansion rate W, umbilical distance D and translation rate T that spans the whole morphospace of coiled shells (David Raup, "Mathematical models of cephalopod shell coiling", 1961, and "Theoretical morphology of the coiled shell", Science, 1966), with the surface drawn as a z-buffer of shaded spheres along the coil and the growth increments, pearl and thin-film tints invented for the panel, from memory
+// Lineage: the coiling model of shell form, a circle swept round an axis with whorl expansion rate W, umbilical distance D and translation rate T, which spans the morphospace of coiled shells (David Raup, "Mathematical models of cephalopod shell coiling", 1961, and "Theoretical morphology of the coiled shell", Science, 1966), drawn as a z-buffer of shaded spheres along the coil; the growth increments, nacre and thin-film tints are made up for the panel, from memory
 // Round:   316
 // ===============================
 // @matrix 64x128
 // @knobs Hue=0..1, Expansion=0..4, Umbilicus=-1..1, Spire=0..1
 //
-// Knob 1: Hue. 0 to 1, opening at 0. Turns the whole palette round the wheel with its brightness kept. At 0 the shell is cream and pale gold with brown flames, a rose and teal sheen at the rim and a dark rose mouth, in a deep sea-green.
-// Knob 2: Expansion. 0 to 4, opening at 2. Raup's W, how many times wider the tube gets in one turn: 1.2 at 0, 3.4 at 2 (a nautilus) and 10 at 4. At 0 the whorls hide each other and the shell is a dome or, with Spire up, a needle of fifteen turns; at 4 a trumpet whose last turn is ten times its one before and the apex is a speck.
-// Knob 3: Umbilicus. -1 to 1, opening at 0. Raup's D, the nearest edge of the tube over the farthest edge, from the axis. At -1 it is 0 and the tube is as fat as the coil is wide, the axis is shut and the whorls overlap into a smooth dome. At 0 the tube is a little more than half the width of its turn. At 1 it is 0.8 and the tube is a thin ring a quarter as wide as the turn, with the umbilicus open all the way down to the apex.
-// Knob 4: Spire. 0 to 1, opening at 0.06. Raup's T, how fast the coil slides along its axis. At 0 the shell is flat, a planispiral seen face on. At 0.06 the whorls climb a little. At 0.5 a turn rises by one tube width, so the whorls just touch, and the shell stands up as a turret with the axis leaning away from you. At 1 the turns open into a spring. The view tilts with it so the shell always fills the panel.
+// Knob 1: Hue. 0 to 1, opening at 0. Turns the whole palette round the wheel with its brightness kept. At 0 the shell is cream and pale gold with brown flames, a rose and teal sheen at its edges and a dark rose mouth, in a deep sea-green.
+// Knob 2: Expansion. 0 to 4, opening at 2. Raup's W, how many times wider the tube gets in one turn: 1.2 at 0, 3.4 at 2 (a nautilus) and 10 at 4. At 0 the whorls hide each other and the shell is a dome, or with Spire up a needle of fifteen turns; at 4 it is a trumpet whose last turn is ten times the one before and the apex is a speck. A slow drift of about a fifth either way rides on it.
+// Knob 3: Umbilicus. -1 to 1, opening at 0. Raup's D, the near edge of the tube over its far edge, both measured from the axis: 0.07 at -1, 0.33 at 0 and 0.8 at 1. At -1 the tube is wider than the distance from the axis to its middle, the axis is shut and the whorls overlap into a dome. At 0 the tube is as wide as that distance. At 1 it is a thin ring a fifth as wide, and the umbilicus stays open down to the apex.
+// Knob 4: Spire. 0 to 1, opening at 0.06. Raup's T, how fast the coil slides along its axis, in tube widths a turn: 0 at 0, 0.17 at the opening value, 1 at 0.5 and 1.8 at 1. At 0 the shell is flat, a planispiral seen face on. At 0.5 each turn rises by one tube width, so the whorls just touch and the shell stands up as a turret with its apex leaning away from you. At 1 the turns open into a spring. The view tilts with it so the shell fills the panel across, or down when it is tall.
 
 const W = 64, H = 128;
 const SS = 2;                 // supersampling, a side
@@ -30,23 +30,23 @@ const sstep = (a, b, x) => {
 const MAXD = 2600;            // spheres along the coil, at most
 const FILL = 56;              // LEDs the shell is fitted to, across
 const FILLH = 123;            // and down
-const CAP = 206;
-const DAPPLE = 0.35;
-const SEA_AMP = 0.22 / 2.12;   // the light's wobble, about 21 per cent of the sea's level           // how much of the sea's moving light falls on the shell              // no channel goes above this
+const CAP = 206;              // no channel goes above this
+const DAPPLE = 0.35;          // how much of the sea's moving light falls on the shell
+const SEA_AMP = 0.22 / 2.12;  // and how much it moves the sea, a fifth of its level
 
 // ---- colours (RGB, rotated round the wheel by Hue) ------------------------------
-const CREAM = [240, 214, 172];
-const GOLD = [214, 170, 120];
-const BROWN = [140, 84, 52];
-const ROSE = [238, 160, 172];
-const TEAL = [104, 200, 186];
-const SPEC = [244, 236, 214];
+const CREAM = [238, 224, 202];
+const GOLD = [222, 190, 144];
+const BROWN = [150, 100, 72];
+const ROSE = [236, 176, 190];
+const TEAL = [138, 208, 198];
+const SPEC = [246, 240, 226];
 const MOUTH0 = [52, 30, 38];
 const MOUTH1 = [142, 98, 102];
 // the sea: bright toward the surface, deep green below
-const SEA_T = [55, 108, 100];
-const SEA_M = [44, 86, 76];
-const SEA_B = [50, 95, 78];
+const SEA_T = [66, 100, 90];
+const SEA_M = [52, 80, 70];
+const SEA_B = [58, 88, 72];
 
 let rr = 0, rg = 0, rb = 0, m00 = 1, m01 = 0, m02 = 0, m10 = 0, m11 = 1, m12 = 0, m20 = 0, m21 = 0, m22 = 1;
 function setHue(h) {
@@ -78,7 +78,7 @@ const nxb = new Float32Array(NS);
 const nyb = new Float32Array(NS);
 const sbb = new Float32Array(NS);
 const gx = new Float32Array(MAXD), gy = new Float32Array(MAXD), gz = new Float32Array(MAXD);
-const gr = new Float32Array(MAXD), gth = new Float32Array(MAXD), gu = new Float32Array(MAXD);
+const gr = new Float32Array(MAXD), gu = new Float32Array(MAXD);
 const grx = new Float32Array(MAXD), gry = new Float32Array(MAXD), grz = new Float32Array(MAXD);
 const gtx = new Float32Array(MAXD), gty = new Float32Array(MAXD), gtz = new Float32Array(MAXD);
 const glt = new Float32Array(MAXD), ght = new Float32Array(MAXD);
@@ -97,9 +97,9 @@ function initState(params, kv) {
   }
   const st = {
     rt: 0, th: 60 + 30 * Math.random(), k, ks: k.slice(), hue: -999,
-    ph: [], lipw: 4, mt: 0, sm: 1, dr: 0.3, pe: 4000 + 1000 * Math.random(), W: 3, D: 0.3, Te: 0.1, c: 0.5, a: 0.2, Lk: 1, kk: 0.2,
+    ph: [], lipw: 4, mt: 0, sm: 1, dr: 0.3, pe: 4000 + 1000 * Math.random(), c: 0.5, a: 0.2, Lk: 1, kk: 0.2,
     lnS: log(20), cxu: 0, cyu: 0, wph: [], mg: 0, oy: 0, ox: 0, br: 1, nd: 0, nclip: 0, fit: false,
-    bx: 0, by: 1, bz: 0, ax: 0, ay: 0, az: 0, e1: [1, 0, 0], e2: [0, 1, 0], aa: [0, 0, 1],
+    e1: [1, 0, 0], e2: [0, 1, 0], aa: [0, 0, 1],
     lx: 0, ly: 0, lz: -1, hx: 0, hy: 0, hz: -1,
     t0: Math.random() * 100,
   };
@@ -121,11 +121,10 @@ function morph(st) {
   const t = st.rt + st.t0, p = st.ph, ks = st.ks;
   const lnW = log(1.18) + (ks[1] / 4) * log(8.5) + 0.2 * sin(TAU * t / 138 + p[0]) + 0.12 * sin(TAU * t / 51.1 + p[1]);
   const Wv = cl(exp(lnW), 1.12, 14);
-  const Dk = 0.8 * Math.pow((ks[2] + 1) / 2, 1.5);
-  const Dv = cl(Dk + 0.1 * sin(TAU * t / 225.2 + p[2]), 0.02, 0.82);
+  const Dk = 0.07 + 0.73 * Math.pow((ks[2] + 1) / 2, 1.5);
+  const Dv = cl(Dk + 0.1 * sin(TAU * t / 225.2 + p[2]), 0.07, 0.82);
   const Tk = 1.8 * Math.pow(ks[3], 0.85);
   const Tv = cl(Tk * (1 + 0.25 * sin(TAU * t / 182.7 + p[4])) + 0.05 * (0.5 + 0.5 * sin(TAU * t / 37.8 + p[5])), 0, 1.9);
-  st.W = Wv; st.D = Dv; st.Te = Tv;
   const c = (1 - Dv) / (1 + Dv);
   st.c = c;
   st.kk = log(Wv) / TAU;
@@ -175,7 +174,7 @@ function buildDiscs(st) {
     const x = rho * (rxv + a * A[0]), y = rho * (ryv + a * A[1]), z = rho * (rzv + a * A[2]);
     const r = c * rho;
     gx[n] = x; gy[n] = y; gz[n] = z; gr[n] = r;
-    gth[n] = phiEnd - u; gu[n] = u; gcp[n] = cp; gsp[n] = sp;
+    gu[n] = u; gcp[n] = cp; gsp[n] = sp;
     grx[n] = rxv; gry[n] = ryv; grz[n] = rzv;
     const il = 1 / Lk;
     const tx = (kk * rxv + pxv + kk * a * A[0]) * il, ty = (kk * ryv + pyv + kk * a * A[1]) * il, tz = (kk * rzv + pzv + kk * a * A[2]) * il;
@@ -232,10 +231,9 @@ export function update(dt, input, params) {
   st.pe += TAU * g * d / st.dr;
   buildDiscs(st);
   fitView(st, d > 0 ? 1 - exp(-d / 0.9) : 0);
-  // the shell floats up and down in the water as far as the panel has room
+  // the shell bobs a little in the water, as far as the panel has room
   const margin = max(0, 0.5 * (H - (st.by1 - st.by0) * exp(st.lnS)) - 3);
   st.mg += (margin - st.mg) * (d > 0 ? 1 - exp(-d / 1) : 1);
-  // it bobs a little, as far as the panel has room
   st.oy = min(1, st.mg / 8) * (5 * sin(TAU * t / 9.3 + st.ph[16]) + 3 * sin(TAU * t / 14.7 + st.ph[17]));
   st.ox = 2 * sin(TAU * t / 11.1 + st.ph[18]) + 1.1 * sin(TAU * t / 7.3 + st.ph[19]);
   st.br = 1 + 0.04 * sin(TAU * t / 13.7 + st.ph[20]) + 0.02 * sin(TAU * t / 8.9 + st.ph[21]);
@@ -291,9 +289,7 @@ function rasterize(st) {
   }
   st.lipw = max(3, 0.17 * gr[0] * S2);
   // the mouth itself, when it faces us
-  st.mouth = false;
   if (tez < -0.1) {
-    st.mouth = true;
     const rap = 0.97 * gr[0] * S2;
     let j0 = max(0, ceil(ey - rap - 0.5)), j1 = min(SH - 1, floor(ey + rap - 0.5));
     let i0 = max(0, ceil(ex - rap - 0.5)), i1 = min(SW - 1, floor(ex + rap - 0.5));
@@ -391,7 +387,7 @@ function shade(st, p, id, lx, ly, lz, hx, hy, hz) {
   const fl = nx * 0.5 + ny * 0.5 - nz * 0.7;
   const fill = fl > 0 ? fl * 0.5 : 0;
   const amb = 0.42 + 0.1 * (0.5 - 0.5 * ny);
-  const gm = 1 - 0.36 * groove;
+  const gm = 1 - 0.46 * groove;
   const dd = 0.46 * d * gm;
   const am = amb * gm;
   const sh = ndh > 0 ? ndh : 0;
@@ -399,7 +395,7 @@ function shade(st, p, id, lx, ly, lz, hx, hy, hz) {
   const spec = 0.5 * s8 * s8 * s8 + 0.1 * s4 * s2;
   // thin film: rose to teal along the growth direction, strongest at the rim
   const rim = 1 - facing;
-  const wi = cl(0.06 + 0.5 * rim * rim + 0.55 * spec + 0.12 * vn(q * 0.12 + 17.7), 0, 0.62);
+  const wi = cl(0.08 + 0.9 * rim * rim + 0.55 * spec + 0.14 * vn(q * 0.12 + 17.7), 0, 0.72);
   const xx = SINT[floor((0.37 * (st.th - us) + 1.9 * rim + st.rt * 0.04) * SIN_K) & (NSIN - 1)];
   const tr = ROSE[0] + (TEAL[0] - ROSE[0]) * xx, tg = ROSE[1] + (TEAL[1] - ROSE[1]) * xx, tb = ROSE[2] + (TEAL[2] - ROSE[2]) * xx;
   ar += (tr - ar) * wi; ag += (tg - ag) * wi; ab += (tb - ab) * wi;
@@ -413,7 +409,7 @@ function shade(st, p, id, lx, ly, lz, hx, hy, hz) {
     ar += (252 - ar) * lp * 0.8; ag += (222 - ag) * lp * 0.8; ab += (204 - ab) * lp * 0.8;
   }
   // the groove goes toward brown
-  const gb = groove * 0.4;
+  const gb = groove * 0.5;
   ar += (BROWN[0] - ar) * gb; ag += (BROWN[1] - ag) * gb; ab += (BROWN[2] - ab) * gb;
   const sh0 = (1 - d) * fill * gm * 0.6;
   let r = ar * (0.98 * am + dd) + SPEC[0] * spec + 4 * sh0;
