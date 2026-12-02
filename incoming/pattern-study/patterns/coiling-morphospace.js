@@ -131,7 +131,7 @@ function morph(st) {
   // a: how high the centre stands above the apex plane, a turn's rise being Te tube widths
   st.a = min(9, Tv * 2 * c * Wv / (Wv - 1));
   st.Lk = sqrt(st.kk * st.kk * (1 + st.a * st.a) + 1);
-  st.drT = cl(0.58 * c / st.Lk, 0.16, 0.36);
+  st.drT = cl(0.8 * c / st.Lk, 0.22, 0.44);
   // the view: the more spire, the more the axis stands up
   const be = (28 + 56 * exp(-st.a / 2.2)) * PI / 180 + 0.14 * sin(TAU * t / 83.2 + p[6]);
   const ro = 0.2 * sin(TAU * t / 287.7 + p[8]);
@@ -395,7 +395,7 @@ function shade(st, p, id, lx, ly, lz, hx, hy, hz) {
   const spec = 0.5 * s8 * s8 * s8 + 0.1 * s4 * s2;
   // thin film: rose to teal along the growth direction, strongest at the rim
   const rim = 1 - facing;
-  const wi = cl(0.08 + 0.9 * rim * rim + 0.55 * spec + 0.14 * vn(q * 0.12 + 17.7), 0, 0.72);
+  const wi = cl(0.06 + 0.6 * rim * rim + 0.5 * spec + 0.1 * vn(q * 0.12 + 17.7), 0, 0.5);
   const xx = SINT[floor((0.37 * (st.th - us) + 1.9 * rim + st.rt * 0.04) * SIN_K) & (NSIN - 1)];
   const tr = ROSE[0] + (TEAL[0] - ROSE[0]) * xx, tg = ROSE[1] + (TEAL[1] - ROSE[1]) * xx, tb = ROSE[2] + (TEAL[2] - ROSE[2]) * xx;
   ar += (tr - ar) * wi; ag += (tg - ag) * wi; ab += (tb - ab) * wi;
@@ -497,7 +497,7 @@ export function draw(display, params) {
   const nd = st.nd;
   const spk = st.dr * st.Lk * S / st.c;
   for (let i = 0; i < nd; i++) {
-    gcr[i] = cl((gr[i] * spk - 2.6) / 3.5, 0, 1);
+    gcr[i] = cl((gr[i] * spk - 2.2) / 3, 0, 1);
   }
   rasterize(st);
   prepSea(st.rt, st.wph);
