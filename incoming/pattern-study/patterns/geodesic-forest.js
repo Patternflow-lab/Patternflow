@@ -24,9 +24,9 @@
 // parent links are the shortest-path tree, and a node's count of wet descendants sets its thread.
 // Simplified: a node dries after a lifetime (Memory times a factor drawn per territory) and its links
 // are drawn afresh; a node is reached again only by a front still moving, never by the territory that
-// held it last (or one front would chase its own tail as a spiral), and a node three quarters through
-// its life may be taken by another territory's front; a fire spreads for at most its lifetime; the
-// ignition rate leans up while the panel is dry or few fronts are young. g is clipped to +-3.
+// held it last (or one front would chase its own tail as a spiral); another territory's front may take
+// a node three quarters through its life and a new fire may start in one half through; a fire spreads
+// for at most its lifetime; the ignition rate leans up while the panel is dry or few fronts are young.
 
 const W = 64, H = 128, NPX = W * H;
 const NX = 32, NY = 64, NN = NX * NY;
@@ -202,7 +202,6 @@ function dryPop(st) {
   dK[i] = k; dA[i] = a; dV[i] = v;
 }
 const lifeOf = (st, v) => st.L * st.ownF[st.own[v] & 4095];
-// a new fire may start in a node half through another territory's life; a front takes one at UOLD
 const sparkable = (st, u, o) => (st.wet[u] ? st.own[u] !== o && st.T - st.arr[u] >= 0.5 * lifeOf(st, u) : st.last[u] !== o);
 const open = (st, u, o, t) => (st.wet[u] ? st.own[u] !== o && t - st.arr[u] >= UOLD * lifeOf(st, u) : st.last[u] !== o);
 // a new Memory files every wet node again under its new drying time
