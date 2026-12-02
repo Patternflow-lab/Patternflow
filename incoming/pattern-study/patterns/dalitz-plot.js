@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Mass=0.5..2.3, Width=-1..1, Phase=0..1
 //
-// Knob 1: Hue. 0 to 1, opening at 0. Turns every colour round the wheel with the luma of each kept; at 0 the vertical band is orange, the two horizontal ones cyan and lime, the diagonal one magenta, and the forbidden field deep indigo with a pale periwinkle rim.
+// Knob 1: Hue. 0 to 1, opening at 0. Turns every colour round the wheel; at 0 the vertical band is orange, the two horizontal ones cyan and lime, the diagonal one magenta, and the forbidden field deep indigo with a pale periwinkle rim.
 // Knob 2: Mass. 0.5 to 2.3, opening at 2. The parent mass M, which sets how much energy the three daughters share: M = 0.90 at 0.5, 0.983 at the opening and 1.00 at 2.3 against daughters of 0.12, 0.08 and 0.48. Low, the bean is a small egg 31 LED across and 70 tall; at the opening it is 48 by 102 and at the top 52 by 109, each swelling and shrinking 8 percent round that. The picture glides to a new size in about a second.
 // Knob 3: Width. -1 to 1, opening at 0. The half-width of the Breit-Wigner bands, 1.3 LED at -1 (a line 2.6 LED across at half height, the crossings cut into small fringes), 2.9 at 0 and 6.4 at 1, where the four bands run into one another and the colours blend over the whole bean.
 // Knob 4: Phase. 0 to 1, opening at 0.06. A phase added to each resonance, 1.0, 1.6, -1.3 and 2.3 turns at 1 (so the four relative phases wind round at different rates as it rises); the node lines stay and the fringes where bands cross slide, and a crossing goes from a bright knot to a dark one and back.
@@ -42,18 +42,22 @@
 // the density |A|^2 shows the bright and dark fringes that slide as a phase turns. The brightness
 // is 1 - exp(-1.6 |A|^2) bent by a smoothstep, and the colour is the mix of the four hues and the
 // indigo of the flat term weighted by each one's share of the amplitude squared, pushed 30 percent
-// toward saturation. Outside the bean the same amplitude is drawn at 22 percent with cos theta
-// held at +-1, so the bands go on past the edge as faint ghosts, over an indigo field that
-// brightens with the distance from the edge; the edge itself is a rim 2.5 LED across, pale, tinted
-// by the colour under it, that follows the edge from the signed distance of the pixel.
-// The clocks. Every mass fraction swings on two periods (120 and 53 s, 101 and 47, 139 and 61, 83
-// and 37), so a band wanders over up to four tenths of the range of its pair and never repeats; the widths
-// breathe by 28 percent on 29 to 71 s, the strengths by 15 percent on 59 to 127 s, the four
-// phases turn at 0.41, -0.33, 0.27 and -0.57 rad/s (periods 11 to 23 s) with a wobble of their
-// own, the flat term turns slowly, and M swells and shrinks by 2.2 percent on 47 and 79 s, which
-// is 8 percent of the bean's size. Under it all, twenty soft lobes in the four hues and the
-// indigo, eight of them kept to the edges, each wander on two periods and breathe on two more of
-// their own (17 to 87 s and 5 to 11 s), so the forbidden field is never black and never still.
+// toward saturation. Outside the bean the same amplitude is drawn at 30 percent, without the
+// smoothstep and with cos theta held at +-1, so the bands go on past the edge as faint ghosts,
+// over an indigo field that brightens with the distance from the edge; the edge itself is a rim
+// 2.5 LED across, pale, tinted by the colour under it, that follows the edge from the signed
+// distance of the pixel.
+// The clocks. Every mass fraction swings on three periods (43, 17 and 197 s; 37, 21 and 251; 45, 19
+// and 229; 33, 15 and 283), so a band slides a tenth of the range of its pair in about eight
+// seconds and the slow swing keeps it from coming back; the widths breathe by 28 percent on 29 to
+// 71 s, the strengths by 35 percent on 59 to 127 s, the four phases turn at 1.05, -0.78, 0.72 and
+// -1.45 rad/s (periods 4.3 to 8.7 s) with a wobble of their own, the flat term turns at 0.9 rad/s,
+// each hue drifts 0.05 of the wheel on 173 to 293 s, and M swells and shrinks by 2.2 percent on
+// 47, 79 and 233 s, which is 8 percent of the bean's size. Under it all, twenty-six soft lobes in
+// the four hues and the indigo, twelve of them small and quick and kept to the corners and the
+// edges, each wander on two periods (9 to 47 s), breathe on two more (3 to 9 s and 17 to 42 s)
+// and drift on a slow one (110 to 280 s), so a corner cell's mean level swings by about a third
+// in a few seconds and the forbidden field is never black and never still.
 
 const W = 64, H = 128;
 const { floor, abs, exp, sqrt, sin, cos, min, max, PI } = Math;
@@ -84,10 +88,10 @@ const KD = 1 / sqrt(1 / (KX * KX) + 1 / (KY * KY)); // pixels per unit of u = m1
 // slow swings of f; wr: its width relative to the Width knob; c: strength; hue: its colour on
 // the wheel; rate: how fast its phase turns, rad/s
 const RES = [
-  { pair: 0, J: 1, f: 0.52, a1: 0.15, t1: 120, a2: 0.07, t2: 53, wr: 1.0, c: 1.0, hue: 0.075, ph0: 0.0, rate: 0.41, tw: 37, tc: 83, q: 1.0 },
-  { pair: 1, J: 0, f: 0.22, a1: 0.1, t1: 101, a2: 0.05, t2: 47, wr: 1.15, c: 0.85, hue: 0.5, ph0: 1.3, rate: -0.33, tw: 53, tc: 101, q: 1.6 },
-  { pair: 2, J: 2, f: 0.42, a1: 0.16, t1: 139, a2: 0.06, t2: 61, wr: 0.9, c: 1.05, hue: 0.915, ph0: 2.7, rate: 0.27, tw: 71, tc: 59, q: -1.3 },
-  { pair: 1, J: 1, f: 0.8, a1: 0.09, t1: 83, a2: 0.05, t2: 37, wr: 1.25, c: 0.8, hue: 0.2, ph0: 4.1, rate: -0.57, tw: 29, tc: 127, q: 2.3 },
+  { pair: 0, J: 1, f: 0.52, a1: 0.15, t1: 43, a2: 0.07, t2: 17, a3: 0.1, t3: 197, th: 173, wr: 1.0, c: 1.0, hue: 0.075, ph0: 0.0, rate: 1.05, tw: 37, tc: 83, q: 1.0 },
+  { pair: 1, J: 0, f: 0.22, a1: 0.1, t1: 37, a2: 0.05, t2: 21, a3: 0.08, t3: 251, th: 211, wr: 1.15, c: 0.85, hue: 0.5, ph0: 1.3, rate: -0.78, tw: 53, tc: 101, q: 1.6 },
+  { pair: 2, J: 2, f: 0.42, a1: 0.16, t1: 45, a2: 0.06, t2: 19, a3: 0.1, t3: 229, th: 257, wr: 0.9, c: 1.05, hue: 0.915, ph0: 2.7, rate: 0.72, tw: 71, tc: 59, q: -1.3 },
+  { pair: 1, J: 1, f: 0.8, a1: 0.09, t1: 33, a2: 0.05, t2: 15, a3: 0.07, t3: 283, th: 293, wr: 1.25, c: 0.8, hue: 0.2, ph0: 4.1, rate: -1.45, tw: 29, tc: 127, q: 2.3 },
 ];
 const NR = RES.length;
 const CNR = 0.27; // the flat nonresonant term
@@ -107,9 +111,10 @@ function hsv(h, s, v) {
   }
 }
 let PAL = null;
-function buildPalette(h) {
+// every hue also drifts a little on a clock of its own (0.05 of the wheel, 173 to 293 s)
+function buildPalette(h, t, res) {
   PAL = { res: [], fog: [] };
-  for (let r = 0; r < NR; r++) PAL.res.push(hsv(RES[r].hue + h, 0.9, 1));
+  for (let r = 0; r < NR; r++) PAL.res.push(hsv(RES[r].hue + h + 0.05 * (sin((TAU * t) / RES[r].th + res[r].pth) - sin(res[r].pth)), 0.9, 1));
   PAL.nr = hsv(0.66 + h, 0.8, 0.9);
   PAL.rim = hsv(0.56 + h, 0.28, 1);
   PAL.base = hsv(0.68 + h, 0.85, 1);
@@ -118,8 +123,9 @@ function buildPalette(h) {
 }
 
 // ---- the slow lobes under the picture ---------------------------------------------------------
-const NL = 20;
-const CORNER = [[9, 14], [55, 14], [9, 114], [55, 114], [57, 50], [57, 86], [22, 122], [44, 122]]; // the first eight lobes keep to the edges
+const NL = 26;
+// the first twelve lobes keep to the corners and edges and are the small, quick ones
+const CORNER = [[9, 14], [55, 14], [9, 114], [55, 114], [57, 50], [57, 86], [22, 122], [44, 122], [22, 6], [44, 6], [6, 50], [6, 86]];
 // a lobe is a soft ellipse that wanders round (cx, cy) on a period of its own in each axis (tx, ty)
 // and breathes on two periods (ta, tb)
 function makeLobes() {
@@ -128,11 +134,11 @@ function makeLobes() {
     const c = k < CORNER.length;
     lobes.push({
       cx: c ? CORNER[k][0] : 32, cy: c ? CORNER[k][1] : 64,
-      ax: c ? 6 + 8 * rnd() : 10 + 28 * rnd(), tx: 47 + 130 * rnd(), px: TAU * rnd(),
-      ay: c ? 10 + 16 * rnd() : 30 + 46 * rnd(), ty: 53 + 150 * rnd(), py: TAU * rnd(),
-      sx: 10 + 10 * rnd(), sy: 18 + 20 * rnd(),
-      ta: 17 + 70 * rnd(), pa: TAU * rnd(), tb: 5 + 6 * rnd(), pb: TAU * rnd(),
-      gain: c ? 1.25 : 1, gx: new Float32Array(W), gy: new Float32Array(H), a: 0,
+      ax: c ? 6 + 8 * rnd() : 10 + 28 * rnd(), tx: c ? 9 + 14 * rnd() : 14 + 28 * rnd(), px: TAU * rnd(),
+      ay: c ? 10 + 16 * rnd() : 30 + 46 * rnd(), ty: c ? 11 + 16 * rnd() : 17 + 30 * rnd(), py: TAU * rnd(),
+      sx: c ? 7 + 5 * rnd() : 10 + 10 * rnd(), sy: c ? 11 + 7 * rnd() : 18 + 20 * rnd(),
+      ta: c ? 3 + 3 * rnd() : 4 + 5 * rnd(), pa: TAU * rnd(), tb: 17 + 25 * rnd(), pb: TAU * rnd(), tz: 110 + 170 * rnd(), pz: TAU * rnd(),
+      gain: c ? 1.4 : 1, gx: new Float32Array(W), gy: new Float32Array(H), a: 0,
     });
   }
   return lobes;
@@ -140,16 +146,16 @@ function makeLobes() {
 
 // ---- state -------------------------------------------------------------------------------------
 function initState() {
-  const st = { t: 0, kn: null, hue: -1, lobes: makeLobes(), res: [] };
+  const st = { t: 0, kn: null, lobes: makeLobes(), res: [] };
   // each resonance keeps the phases of its own clocks; every swing is taken from its value at t = 0,
   // so the opening picture is the one the table above describes
   for (const r0 of RES) {
     const r = { ...r0 };
-    r.p1 = TAU * rnd(); r.p2 = TAU * rnd(); r.pw = TAU * rnd(); r.pc = TAU * rnd(); r.ph = TAU * rnd();
+    r.p1 = TAU * rnd(); r.p2 = TAU * rnd(); r.pth = TAU * rnd(); r.p3 = TAU * rnd(); r.s3 = sin(r.p3); r.pw = TAU * rnd(); r.pc = TAU * rnd(); r.ph = TAU * rnd();
     r.s1 = sin(r.p1); r.s2 = sin(r.p2); r.sw = sin(r.pw); r.sc = sin(r.pc); r.sh = sin(2 * r.ph);
     st.res.push(r);
   }
-  st.pM1 = TAU * rnd(); st.pM2 = TAU * rnd(); st.pN = TAU * rnd();
+  st.pM1 = TAU * rnd(); st.pM2 = TAU * rnd(); st.pM3 = TAU * rnd(); st.pN = TAU * rnd();
   return st;
 }
 
@@ -182,10 +188,6 @@ export function update(dt, input, params) {
   kn.width += (target.width - kn.width) * k;
   kn.phase += (target.phase - kn.phase) * k;
   kn.hue = target.hue;
-  if (abs(kn.hue - st.hue) > 0.0005) {
-    buildPalette(kn.hue);
-    st.hue = kn.hue;
-  }
 }
 
 // ---- the drawing -------------------------------------------------------------------------------
@@ -211,10 +213,10 @@ function pairRange(r, M) {
 export function draw(display, params) {
   if (!params.st) update(0, { knobValues: OPEN }, params);
   const st = params.st, kn = st.kn, t = st.t;
-  if (!PAL) buildPalette(kn.hue);
+  buildPalette(kn.hue, t, st.res);
   // ---- the parent mass breathes round the Mass knob
   const M0 = 0.9 + (0.1 * (kn.mass - 0.5)) / 1.8;
-  const M = M0 * (1 + 0.015 * sin((TAU * t) / 47 + st.pM1) + 0.007 * sin((TAU * t) / 79 + st.pM2));
+  const M = M0 * (1 + 0.011 * sin((TAU * t) / 47 + st.pM1) + 0.005 * sin((TAU * t) / 79 + st.pM2) + 0.006 * sin((TAU * t) / 233 + st.pM3));
   const MS = M * M;
   const C = MS + SUMSQ;
   const slo = (M1 + M2) * (M1 + M2), shi = (M - M3) * (M - M3);
@@ -224,16 +226,16 @@ export function draw(display, params) {
   const gk = 2.9 * Math.pow(2.2, kn.width);
   for (let r = 0; r < NR; r++) {
     const R = st.res[r];
-    const f = R.f + R.a1 * (sin((TAU * t) / R.t1 + R.p1) - R.s1) + R.a2 * (sin((TAU * t) / R.t2 + R.p2) - R.s2);
+    const f = R.f + R.a1 * (sin((TAU * t) / R.t1 + R.p1) - R.s1) + R.a2 * (sin((TAU * t) / R.t2 + R.p2) - R.s2) + R.a3 * (sin((TAU * t) / R.t3 + R.p3) - R.s3);
     const rg = pairRange(R, M);
     const mr = rg[0] + (rg[1] - rg[0]) * soft(f);
     MR2[r] = mr * mr;
     WP[r] = gk * R.wr * (1 + 0.28 * (sin((TAU * t) / R.tw + R.pw) - R.sw));
-    CR[r] = R.c * (1 + 0.15 * (sin((TAU * t) / R.tc + R.pc) - R.sc));
+    CR[r] = R.c * (1 + 0.35 * (sin((TAU * t) / R.tc + R.pc) - R.sc));
     const ph = R.ph0 + R.rate * t + 0.4 * (sin((TAU * t) / (31 + 7 * r) + 2 * R.ph) - R.sh) + TAU * kn.phase * R.q;
     CPH[r] = cos(ph); SPH[r] = sin(ph);
   }
-  const phn = st.pN + 0.05 * t;
+  const phn = st.pN + 0.9 * t;
   const cnr = CNR * (1 + 0.25 * sin((TAU * t) / 67 + st.pN));
   const nre = cnr * cos(phn), nim = cnr * sin(phn);
   // ---- columns: s = m12^2, the 12 frame, the bean's vertical extent
@@ -276,10 +278,11 @@ export function draw(display, params) {
   // ---- the lobes
   const lobes = st.lobes;
   for (const L of lobes) {
-    const cx = L.cx + L.ax * sin((TAU * t) / L.tx + L.px), cy = L.cy + L.ay * sin((TAU * t) / L.ty + L.py);
+    const cx = L.cx + L.ax * sin((TAU * t) / L.tx + L.px) + 8 * sin((TAU * t) / (1.31 * L.tz) + 2 * L.pz);
+    const cy = L.cy + L.ay * sin((TAU * t) / L.ty + L.py) + 12 * sin((TAU * t) / (1.73 * L.tz) + 3 * L.pz);
     for (let x = 0; x < W; x++) { const d = (x + 0.5 - cx) / L.sx; L.gx[x] = exp(-0.5 * d * d); }
     for (let y = 0; y < H; y++) { const d = (y + 0.5 - cy) / L.sy; L.gy[y] = exp(-0.5 * d * d); }
-    L.a = L.gain * (0.62 + 0.28 * sin((TAU * t) / L.ta + L.pa) + 0.12 * sin((TAU * t) / L.tb + L.pb));
+    L.a = L.gain * (0.8 + 0.3 * sin((TAU * t) / L.tz + L.pz)) * max(0, 0.68 + 0.5 * sin((TAU * t) / L.ta + L.pa) + 0.18 * sin((TAU * t) / L.tb + L.pb));
   }
   const wr0 = WP[0], wr1 = WP[1], wr2 = WP[2], wr3 = WP[3];
   const c0 = CR[0], c1 = CR[1], c2 = CR[2], c3 = CR[3];
@@ -287,8 +290,8 @@ export function draw(display, params) {
   const rimc = PAL.rim, basec = PAL.base;
   const GI = 1.6;
   const INC = 0.08; // the share of the density that does not interfere
-  const FOG = 0.095;
-  const GHOST = 0.22;
+  const FOG = 0.115;
+  const GHOST = 0.3;
   for (let y = 0; y < H; y++) {
     const tt = TY[y];
     const d1 = D1[y], d3 = D3[y], kb = KB23[y], iv = INV23[y];
@@ -346,11 +349,11 @@ export function draw(display, params) {
       cr = max(0, lum + (cr - lum) * 1.3); cg = max(0, lum + (cg - lum) * 1.3); cb = max(0, lum + (cb - lum) * 1.3);
       const inside = sstep(-1, 1, dist);
       const Yb = 1 - exp(-I * GI);
-      const Y = Yb * Yb * (3 - 2 * Yb) * (GHOST + (1 - GHOST) * inside);
+      const Y = (Yb + (Yb * Yb * (3 - 2 * Yb) - Yb) * inside) * (GHOST + (1 - GHOST) * inside);
       let r = cr * Y, g = cg * Y, b = cb * Y;
       // the forbidden field's own tint
       const out = 1 - inside;
-      const vg = out * (0.045 + 0.075 * (1 - exp(dist * 0.055)) + 0.075 * rr) + inside * 0.07;
+      const vg = out * (0.02 + 0.04 * (1 - exp(dist * 0.055)) + 0.04 * rr) + inside * 0.05;
       r += basec[0] * vg; g += basec[1] * vg; b += basec[2] * vg;
       // the rim
       const sg = dist > 0 ? 0.95 : 1.25;
