@@ -689,5 +689,10 @@
   "kickedtop": { "label": "충격 팽이", "color": "#dd17ac" },
   "lambplate": { "label": "판의 램파", "color": "#eae43f" },
   "thrustwedge": { "label": "충상 쐐기", "color": "#15d041" },
-  "nodalsextic": { "label": "마디 육차 곡면", "color": "#7818e5" }
+  "nodalsextic": { "label": "마디 육차 곡면", "color": "#7818e5" },
+  "firstpassage": { "label": "첫 도달 성장", "color": "#ff8f6b" },
+  "undulator": { "label": "언듈레이터 방사", "color": "#6fe3ff" },
+  "voronoitreemap": { "label": "보로노이 트리맵", "color": "#c9a6ff" },
+  "sisyphus": { "label": "시시포스 냉각", "color": "#58f0a0" },
+  "allee": { "label": "알리 효과", "color": "#a8e04a" }
 }
