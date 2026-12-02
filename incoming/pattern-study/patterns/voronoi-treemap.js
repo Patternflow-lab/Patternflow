@@ -12,19 +12,21 @@
 // @knobs Hue=0..1, Churn=0.3..3.5, Groups=3..7, Leaves=-1..1
 //
 // Knob 1: Hue. 0 to 1, turns every region's colour round the wheel; at 0 the regions open sapphire, amber and rose.
-// Knob 2: Churn. 0.3 to 3.5, opening at 2: how fast the leaf weights wander and how often a leaf is fed, dies or is born, from a slow drift to a restless mosaic.
-// Knob 3: Groups. 3 to 7 top-level regions; a turn grows a new region out of the largest gap or lets one shrink away, never a jump.
-// Knob 4: Leaves. -1 to 1, about 3 to 14 leaf cells per region (9 at the opening 0.06); leaves are born in the widest gaps or starve away as it turns.
+// Knob 2: Churn. 0.3 to 3.5, opening at 2: how fast the weights wander and how often a leaf is fed, dies or is born and a region surges or is replaced, from a slow drift to a restless mosaic.
+// Knob 3: Groups. 3 to 7 top-level regions; a turn grows a new region out of the largest gap or lets one shrink away, never a jump, and with many regions the leaves per region thin out so the panel holds about 64 at most.
+// Knob 4: Leaves. -1 to 1, about 3 to 14 leaf cells per region (9 at the opening 0.06, so 27 on the panel); leaves are born in the widest gaps or starve away as it turns.
 
-// The model. Every region (group) has a site s and a power weight w, and owns the LEDs p where
+// The model. Every region (group) has a site s and a power weight w and owns the LEDs p where
 // |p - s|^2 - w is least: a power diagram, whose boundaries are straight lines. Its target area is
-// its share of the summed leaf quantities. Once a frame the LEDs are counted, each weight moves by
-// a gain times the area error and each site a little toward its cell's centroid (partial Lloyd).
-// Inside each region the leaves do the same among that region's LEDs only. The quantities are
-// alive: a smoothed mean-reverting walk in log space (about 1.0 sigma), now and then a leaf is fed
-// (x2.5 to x4, decaying over 6 to 12 s), and leaves and regions are born at the largest gap and die
-// by shrinking to nothing. Simplified from the papers: no polygon clipping, one Jacobi step per
-// frame on a pixel grid, and a soft pairwise bound that keeps each site inside its own cell.
+// its share of the summed leaf quantities. Once a frame the LEDs are counted (a boundary LED shared
+// by its distance to the line), each weight takes a damped Newton step on its area error and each
+// site moves a little toward its cell's centroid (partial Lloyd). Inside each region the leaves do
+// the same among that region's LEDs only. The quantities are alive: a smoothed mean-reverting walk
+// in log space (about 1.0 sigma), now and then a leaf is fed (x2.5 to x4, decaying over 6 to 12 s)
+// or a whole region surges, and leaves and regions are born at the largest gap and die by
+// shrinking to nothing. Simplified from the papers: no polygon clipping, one Jacobi step per frame
+// on the LED grid, a soft pairwise bound that keeps each site inside its own cell, and region sites
+// nudged so their boundaries slant and three regions meet in a fork rather than lying in stripes.
 
 const W = 64, H = 128, NPX = W * H;
 const { floor, abs, exp, sqrt, cos, min, max, log, tanh, PI } = Math;
@@ -42,15 +44,15 @@ function gauss() {
 }
 
 // region hues: sapphire, rose, amber, emerald, violet, lime, cyan
-const GHUE = [0.62, 0.89, 0.085, 0.39, 0.75, 0.24, 0.5];
-const HUE0 = 0;
+const GHUE = [0.62, 0.875, 0.09, 0.39, 0.75, 0.24, 0.5];
 // the order the opening regions take their slots: sapphire, amber, rose first
 const OPEN = [0, 2, 1, 3, 4, 6, 5];
+// where they start: a fork, so the first frame is not three stripes
 const FORK = [20, 98, 16, 30, 50, 52];
 // how far a region's site wanders from its centroid, in LED
-const OX = 5, OY = 5;
+const OX = 7, OY = 7;
 // how far ahead of its centroid the swirl pulls a region's site, in LED
-const SWIRL = 5;
+const SWIRL = 9;
 // light falls from the upper left
 const LX = -0.6, LY = -0.8;
 
@@ -69,18 +71,18 @@ function makeState() {
   return {
     t: 0,
     gon: new Uint8Array(MG), gdie: new Uint8Array(MG), gp: F(MG), gx: F(MG), gy: F(MG), gw: F(MG),
-    gz: F(MG), gm: F(MG), gf: F(MG), gvx: F(MG), gvy: F(MG), ghz: F(MG), ghd: F(MG), gox: F(MG), goy: F(MG), gtx: F(MG), gty: F(MG), gpx: F(MG), gpy: F(MG), gwait: F(MG), gq: F(MG), gQ: F(MG),
+    gz: F(MG), gm: F(MG), gf: F(MG), gvx: F(MG), gvy: F(MG), ghz: F(MG), ghd: F(MG), gox: F(MG), goy: F(MG), gtx: F(MG), gty: F(MG), gpx: F(MG), gpy: F(MG), gwait: F(MG), gq: F(MG), gQ: F(MG), gborn: F(MG),
     garea: F(MG), gsens: F(MG), gsx: F(MG), gsy: F(MG), gfar: F(MG), gfx: F(MG), gfy: F(MG),
     lgap: F(MG), lgx: F(MG), lgy: F(MG), lgo: new Int16Array(MG),
     lon: new Uint8Array(ML), ldie: new Uint8Array(ML), lp: F(ML), lx: F(ML), ly: F(ML), lw: F(ML),
     lz: F(ML), lv: F(ML), fg: F(ML), fe: F(ML), ftau: F(ML), lq: F(ML), lgr: F(ML), lprev: F(ML),
     larea: F(ML), lsens: F(ML), lsx: F(ML), lsy: F(ML), lhj: F(ML), lhz: F(ML), lu: F(ML), luz: F(ML), lr: F(ML), lrz: F(ML),
-    ga: new Int16Array(MG), nga: 0, ll: new Int16Array(ML), ln: new Int16Array(MG),
+    ga: new Int16Array(MG), ll: new Int16Array(ML), ln: new Int16Array(MG),
     invG: F(MG * MG), gadj: F(MG * MG), invL: F(MG * LS * LS), td: F(LS + MG),
     pg: new Uint8Array(NPX), pg2: new Uint8Array(NPX), pl: new Uint8Array(NPX), pl2: new Uint8Array(NPX),
     pdg: new Float32Array(NPX), pdl: new Float32Array(NPX),
     lc: F(ML * 3), lir: F(ML), lsh: F(ML),
-    used: new Float64Array(MG).fill(-1e3), swz: 0, sw: 0, gWait: 0, nextFeed: 2 + 3 * rnd(), nextSurge: 4 + 6 * rnd(), nextTurn: 2 + 3 * rnd(), nextGroupTurn: 50 + 60 * rnd(),
+    used: new Float64Array(MG).fill(-1e3), swz: 0, sw: 0, gWait: 0, nextFeed: 2 + 3 * rnd(), nextSurge: 4 + 6 * rnd(), nextTurn: 2 + 3 * rnd(), nextGroupTurn: 30 + 30 * rnd(),
     kn: null,
   };
 }
@@ -116,10 +118,10 @@ function openGroup(st, g, x, y, w, p) {
   st.gon[g] = 1; st.gdie[g] = 0; st.gp[g] = p;
   st.gx[g] = x; st.gy[g] = y; st.gw[g] = w;
   st.gz[g] = gauss() * 0.5; st.gm[g] = st.gz[g];
-  st.ghz[g] = gauss() * 0.04; st.ghd[g] = st.ghz[g];
+  st.ghz[g] = cl(gauss() * 0.03, -0.045, 0.045); st.ghd[g] = st.ghz[g];
   st.gvx[g] = gauss() * OX; st.gvy[g] = gauss() * OY; st.gox[g] = st.gvx[g]; st.goy[g] = st.gvy[g];
   st.gf[g] = 0.75 + 0.55 * rnd();
-  st.gwait[g] = 0; st.garea[g] = 0; st.gtx[g] = 0; st.gty[g] = 0;
+  st.gborn[g] = st.t; st.gwait[g] = 0; st.garea[g] = 0; st.gtx[g] = 0; st.gty[g] = 0;
   for (let i = 0; i < LS; i++) st.lon[g * LS + i] = 0;
 }
 
@@ -154,7 +156,7 @@ function initState(kn) {
     const s = OPEN[n];
     st.used[s] = 0;
     let bx = W / 2, by = H / 2, bd = -1;
-    // the first three start as a fork, the rest wherever there is most room
+    // the first three at the fork, the rest wherever there is most room
     if (n < 3) { bx = FORK[n * 2] + (rnd() - 0.5) * 10; by = FORK[n * 2 + 1] + (rnd() - 0.5) * 16; bd = 1e9; }
     for (let c = 0; c < 30 && n >= 3; c++) {
       const x = 6 + rnd() * (W - 12), y = 8 + rnd() * (H - 16);
@@ -199,11 +201,11 @@ function evolve(st, dt, kn) {
     if (alive < kn.ng) { birthGroup(st); st.gWait = 1.4; }
     else if (alive > kn.ng) { killGroup(st); st.gWait = 1.4; }
   }
-  // now and then a whole region dissolves; the count rule grows a new one at the largest gap
+  // now and then the oldest region dissolves; the count rule grows a new one at the largest gap
   st.nextGroupTurn -= (dt * ch) / 2;
   if (st.nextGroupTurn <= 0) {
-    if (alive === kn.ng) killGroup(st);
-    st.nextGroupTurn = 40 + 50 * rnd();
+    if (alive === kn.ng) killGroup(st, true);
+    st.nextGroupTurn = 28 + 34 * rnd();
   }
   const thg = 0.07 * ch, ag = sqrt(2 * thg * dt) * 0.5;
   const kz = 1 - exp(-dt / 2.5);
@@ -216,7 +218,7 @@ function evolve(st, dt, kn) {
     if (!gon[g]) continue;
     st.gp[g] += gdie[g] ? -dt / 2.6 : dt / 2.6;
     if (st.gp[g] > 1) st.gp[g] = 1;
-    st.gz[g] = cl(st.gz[g] - thg * st.gz[g] * dt + ag * gauss(), -1, 1);
+    st.gz[g] = cl(st.gz[g] - thg * st.gz[g] * dt + ag * gauss(), -0.8, 0.8);
     st.gm[g] += (st.gz[g] - st.gm[g]) * kz;
     // the region's site is pulled toward its centroid plus this wandering offset, so the regions do
     // not settle into level bands stacked down the tall panel
@@ -225,7 +227,7 @@ function evolve(st, dt, kn) {
     st.gox[g] += (st.gvx[g] - st.gox[g]) * ko;
     st.goy[g] += (st.gvy[g] - st.goy[g]) * ko;
     // and its hue strays a little from its slot's
-    st.ghz[g] = cl(st.ghz[g] - tho * st.ghz[g] * dt + ao * 0.04 * gauss(), -0.07, 0.07);
+    st.ghz[g] = cl(st.ghz[g] - tho * st.ghz[g] * dt + ao * 0.03 * gauss(), -0.045, 0.045);
     st.ghd[g] += (st.ghz[g] - st.ghd[g]) * ko;
     if (gdie[g]) continue;
     // leaves: count toward the Leaves knob
@@ -240,7 +242,7 @@ function evolve(st, dt, kn) {
   }
   // leaf quantities: an Ornstein-Uhlenbeck walk in log space, low-passed so the cells glide
   const th = 0.07 * ch, al = sqrt(2 * th * dt) * 1.12;
-  const thu = 0.075 * ch, au = sqrt(2 * thu * dt) * 0.4;
+  const thu = 0.075 * ch, au = sqrt(2 * thu * dt) * 0.55;
   const kl = 1 - exp(-dt / 1.6), kf = 1 - exp(-dt / 0.6), kg = 1 - exp(-dt / 0.8), kp = 1 - exp(-dt / 1.2);
   for (let j = 0; j < ML; j++) {
     if (!lon[j]) continue;
@@ -278,7 +280,7 @@ function evolve(st, dt, kn) {
     for (let g = 0; g < MG; g++) if (gon[g] && !gdie[g] && st.gp[g] >= 1) c.push(g);
     if (c.length) {
       const g = c[floor(rnd() * c.length)];
-      st.gz[g] = cl(st.gz[g] + (st.gz[g] > 0 ? -1 : 1) * (0.6 + 0.5 * rnd()), -1, 1);
+      st.gz[g] = cl(st.gz[g] + (st.gz[g] > 0 ? -1 : 1) * (0.6 + 0.5 * rnd()), -0.8, 0.8);
     }
     st.nextSurge = 5 + 8 * rnd();
   }
@@ -345,10 +347,11 @@ function birthGroup(st) {
   for (let k = 0; k < 2; k++) addLeaf(st, s, st.gfx[o] + (rnd() - 0.5) * 4, st.gfy[o] + (rnd() - 0.5) * 4, 0, 1);
 }
 
-function killGroup(st) {
+function killGroup(st, oldest) {
   const c = [];
   for (let g = 0; g < MG; g++) if (st.gon[g] && !st.gdie[g] && st.gp[g] >= 1) c.push(g);
-  if (c.length) st.gdie[c[floor(rnd() * c.length)]] = 1;
+  if (oldest) c.sort((a, b) => st.gborn[a] - st.gborn[b]);
+  if (c.length) st.gdie[c[oldest ? 0 : floor(rnd() * c.length)]] = 1;
 }
 
 // ---- weights and sites: one damped step toward the target areas -------------------------------
@@ -424,8 +427,8 @@ function stagger(st, dt) {
       const L = sqrt(dx * dx + dy * dy) + 1e-6;
       const ax = abs(dx), ay = abs(dy);
       const off = min(ax, ay) / L; // sine of the angle to the nearest axis
-      if (off >= 0.6) continue;
-      const f = 30 * (1 - off / 0.6) * adj;
+      if (off >= 0.42) continue;
+      const f = 34 * (1 - off / 0.42) * adj;
       if (ax < ay) { const sg = dx >= 0 ? 1 : -1; gpx[a] -= f * sg; gpx[b] += f * sg; }
       else { const sg = dy >= 0 ? 1 : -1; gpy[a] -= f * sg; gpy[b] += f * sg; }
     }
@@ -489,17 +492,16 @@ function assign(st, s, store) {
   const { garea, gsens, gsx, gsy, gfar, gfx, gfy, larea, lsens, lsx, lsy, lgap, lgx, lgy, lgo } = st;
   let ng = 0;
   for (let g = 0; g < MG; g++) {
-    garea[g] = 0; st.gsens[g] = 0; gsx[g] = 0; gsy[g] = 0; gfar[g] = -1; lgap[g] = -1; lgo[g] = -1;
+    garea[g] = 0; gsens[g] = 0; gsx[g] = 0; gsy[g] = 0; gfar[g] = -1; lgap[g] = -1; lgo[g] = -1;
     ln[g] = 0;
     if (!gon[g]) continue;
     ga[ng++] = g;
     for (let i = 0; i < LS; i++) {
       const j = g * LS + i;
-      larea[j] = 0; st.lsens[j] = 0; lsx[j] = 0; lsy[j] = 0;
+      larea[j] = 0; lsens[j] = 0; lsx[j] = 0; lsy[j] = 0;
       if (lon[j]) ll[g * LS + ln[g]++] = j;
     }
   }
-  st.nga = ng;
   st.gadj.fill(0);
   // half the inverse distance between sites: the power difference over it is the distance to their boundary
   for (let a = 0; a < ng; a++)
@@ -592,10 +594,11 @@ function assign(st, s, store) {
   }
 }
 
+// 20 s at the knobs the first update brings, on every other LED, so the first frame is mid-story
 function prerun(st, kn) {
-  for (let i = 0; i < 600; i++) {
-    evolve(st, 1 / 30, kn);
-    adapt(st, 1 / 30);
+  for (let i = 0; i < 400; i++) {
+    evolve(st, 0.05, kn);
+    adapt(st, 0.05);
     assign(st, 2, false);
   }
 }
@@ -659,12 +662,12 @@ export function draw(display, params) {
   for (let j = 0; j < ML; j++) {
     if (!lon[j]) continue;
     const g = floor(j / LS);
-    const h = GHUE[g] + HUE0 + kn.hue + st.ghd[g] + st.lhj[j];
+    const h = GHUE[g] + kn.hue + st.ghd[g] + st.lhj[j];
     const u = tanh(st.lgr[j] * 3);
     const wm = warm(h);
     const lu = st.lu[j];
-    const sat = cl(0.9 - 0.4 * lu + (u < 0 ? -u * 0.16 : -u * 0.14), 0.42 + 0.3 * wm, 0.96);
-    const val = cl((0.6 + 0.22 * lu + 0.2 * st.lr[j]) * (1 + 0.3 * u) + 0.2 * wm, 0.56 + 0.38 * wm, 1);
+    const sat = cl(0.95 - 0.5 * lu + (u < 0 ? -u * 0.16 : -u * 0.14), 0.42 + 0.3 * wm, 0.96);
+    const val = cl((0.58 + 0.2 * lu + 0.24 * st.lr[j]) * (1 + 0.3 * u) + 0.2 * wm, 0.56 + 0.38 * wm, 1);
     hsv(h, sat, val, lc, j * 3);
     lir[j] = PI / max(6, st.larea[j]);
     lsh[j] = 1 - 0.5 * wm; // warm leaves are shaded half as deep
