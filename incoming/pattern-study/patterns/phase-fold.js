@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Trial=2..6, Scatter=-1..1, Cadence=0..0.12
 //
-// Knob 1: Hue. Turns the dots and the glow of the true curve round the wheel together, one full turn over the range; the indigo behind the tiles stays. At 0 a new observation is white-hot, then cyan, azure, and at the end a deep violet, and the true curve glows pink.
+// Knob 1: Hue. Turns the dots and the glow of the true curve round the wheel together, one full turn over the range; the indigo behind the tiles stays. At 0 a new observation is white-hot and cools through cyan and azure to a deep violet as it ages, and the true curve glows pink.
 // Knob 2: Trial. 2 to 6, opening at 2. At 2 each of the three tiles wanders its own trial period, between about a third of and three times that star's true period, slowing as it comes near 1/2, 1 or 2 times it. Above 2.3 the wandering stops and one trial period is held for all three, and the knob moves it from 0.32 to 3.2 times the true period, lingering on each resonance: about 2.8 to 3.2 on the half period, 3.9 to 4.4 on the true one, 5.1 to 5.5 on the double.
 // Knob 3: Scatter. -1 to 1, opening at 0. The photometric noise, 0.5 LED at -1, 1.05 at the opening and 2.3 at 1 of vertical scatter on each dot, and the dot itself grows from 2.8 to 3.6 LED across with it. Folded right, the curve is a thin bright thread at -1 and a thick ribbon at 1.
 // Knob 4: Cadence. 0 to 0.12, opening at 0.06. How many observations are kept, and so how long the baseline is: 200 dots over about 5 cycles of the star at 0, 350 over 8 at the opening and 500 over 12 at 0.12. More dots from further back crowd in at the far edge of the cloud, the resonance gets narrower, and above the opening the scan slows so the oldest dots do not run faster.
