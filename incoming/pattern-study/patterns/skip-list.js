@@ -13,7 +13,7 @@
 //
 // Knob 1: Hue. 0 to 1, opening at 0. Turns every colour round the wheel together with its brightness kept. At 0 the ground is ink-violet, the blocks run from slate-lilac in the bottom lane through mauve and rose to amber in the top lane, the search probe is cream, an insert is cool cyan and a delete is warm coral.
 // Knob 2: Tempo. 0.5 to 4, opening at 2. How fast it all works: the probe runs 32 LED a second at 0.5, 70 at 2 and 120 at 4, a coin flip takes 1.1 s at 0.5 and 0.28 s at 2, and a second search probe runs beside the first from 2.7 up. The first frame is already twenty model seconds into the work, so the setting shows at once.
-// Knob 3: Height. -1 to 1, opening at 0. The chance p that a tower grows one more lane: 0.15 at -1, 0.5 at 0, 0.72 at 1. Low, the list is nearly flat, three lanes wide and almost every node stands one block high; at 0 there are six lanes and a node in two stands taller than one; high, eight narrow lanes and towers of four or five. The lane count follows Pugh's MaxLevel, so the lanes widen or narrow as it turns, and the towers are re-tossed one by one to fit the new p.
+// Knob 3: Height. -1 to 1, opening at 0. The chance p that a tower grows one more lane: 0.15 at -1, 0.5 at 0, 0.72 at 1. Low, the list is nearly flat, four lanes wide and almost every node stands one block high; at 0 there are six lanes and a node in two stands taller than one; high, eight narrow lanes and towers of four or five. The lane count follows Pugh's MaxLevel, so the lanes widen or narrow as it turns, and the towers are re-tossed one by one to fit the new p.
 // Knob 4: Size. -1 to 1, opening at 0.06. How many keys the list holds, 12 at -1, 21 at 0.06, 29 at 1. Inserts and deletes keep it within two of that, and a change of size is carried out at once as a quick run of inserts or deletes with every block sliding to its new row.
 
 const W = 64, H = 128, NPX = W * H;
@@ -329,7 +329,7 @@ function step(st, dt) {
 
   // lanes: Pugh's MaxLevel, log base 1/p of N, plus two for the head room
   const lcf = log(max(st.N, 2)) / log(1 / st.p) + 2.0;
-  if (abs(lcf - st.lc) > 0.65) st.lc = cl(round(lcf), 3, MAXL);
+  if (abs(lcf - st.lc) > 0.65) st.lc = cl(round(lcf), 4, MAXL);
   const ea = 1 - exp(-dt / 0.35);
   st.lcs += (st.lc - st.lcs) * ea;
   let settled = true;
@@ -357,11 +357,11 @@ function step(st, dt) {
       q.y += q.vy * sd;
     }
   }
-  const pa = 1 - exp(-dt / 0.09), sa = 1 - exp(-dt / 0.13);
+  const pa = 1 - exp(-dt / 0.09), pd = 1 - exp(-dt / 0.2), sa = 1 - exp(-dt / 0.13);
   const upd = (q, live, special) => {
     if (special) q.lh = st.lc;
     for (let l = 0; l < MAXL; l++) {
-      q.p[l] += ((l < q.lh ? 1 : 0) - q.p[l]) * pa;
+      q.p[l] += ((l < q.lh ? 1 : 0) - q.p[l]) * (l < q.lh ? pa : pd);
       if (q.hit[l] > 0) q.hit[l] = max(0, q.hit[l] - dt * 2.2);
     }
     q.sc += ((live ? 1 : 0) - q.sc) * sa;
@@ -387,7 +387,7 @@ function step(st, dt) {
   for (let i = st.probes.length - 1; i >= 0; i--) {
     const pr = st.probes[i];
     stepProbe(st, pr, dt, v);
-    if (pr.done && st.t - pr.doneAt > 7) st.probes.splice(i, 1);
+    if (pr.done && st.t - pr.doneAt > 5.5) st.probes.splice(i, 1);
   }
   for (let i = st.readers.length - 1; i >= 0; i--) {
     const r = st.readers[i];
@@ -436,7 +436,7 @@ function initState(params, kv) {
     lcr: new Float32Array(MAXL), lcg: new Float32Array(MAXL), lcb: new Float32Array(MAXL), lbr: new Float32Array(MAXL), lw: new Float32Array(MAXL * H),
   };
   const lcf = log(max(st.N, 2)) / log(1 / st.p) + 2.0;
-  st.lc = cl(round(lcf), 3, MAXL);
+  st.lc = cl(round(lcf), 4, MAXL);
   st.lcs = st.lc;
   for (let l = 0; l <= MAXL; l++) st.e[l] = l <= st.lc ? round((l * W) / st.lc) : W;
   st.settled = true;
@@ -547,7 +547,7 @@ function vbridge(st, l, ya, yb, xc, lr_, lg_, lb_, a0) {
 
 function drawNode(st, q, isEnd, tailDim) {
   const hh0 = isEnd ? min(2.7, st.hh + 0.45) : st.hh * q.sc;
-  const vb = isEnd ? (tailDim ? 0.5 : 1.0) : 0.9 + 0.12 * ((q.id * 0.618) % 1);
+  const vb = isEnd ? (tailDim ? 0.56 : 1.0) : 0.9 + 0.12 * ((q.id * 0.618) % 1);
   for (let l = 0; l < MAXL; l++) {
     const pl = q.p[l];
     if (pl < 0.03) continue;
@@ -564,7 +564,7 @@ function drawNode(st, q, isEnd, tailDim) {
     if (q.fl > 0.02) {
       const pc = cProbe[0], k = q.fl * 0.85;
       r += (pc[0] - r) * k; g += (pc[1] - g) * k; b += (pc[2] - b) * k;
-      ex = q.fl * 0.9;
+      ex = q.fl * 0.65;
     }
     const cx = 0.5 * (st.e[l] + st.e[l + 1]);
     const hw = (lw * 0.5 - 1.0) * pl + ex;
@@ -617,7 +617,8 @@ export function draw(display, params) {
   for (let l = 0; l < min(nl, max(nlive, st.lc)); l++) {
     if (e[l + 1] - e[l] < 3) continue;
     const gain = (0.82 + 0.3 * st.occ[l]) * (1 + 0.14 * sin(TAU * t / (43 + 13 * l) + 2.1 * l));
-    const r = st.lcr[l] * 0.62 * gain, g = st.lcg[l] * 0.62 * gain, b = st.lcb[l] * 0.62 * gain;
+    const bk = 0.6 + 0.16 * (st.lcs > 1 ? l / (st.lcs - 1) : 0);
+    const r = st.lcr[l] * bk * gain, g = st.lcg[l] * bk * gain, b = st.lcb[l] * bk * gain;
     const xc = laneX(st, l);
     let prev = st.head;
     for (let i = 0; i < L.length; i++) {
@@ -660,9 +661,10 @@ export function draw(display, params) {
     const cx = 0.5 * (e[s.l] + e[s.l + 1]);
     const hw = lw * 0.5 - 1.0, hh = st.hh * q.sc;
     if (s.res === 0) {
-      const a = cl(s.t / 0.12, 0, 1) * (0.7 + 0.3 * sin(TAU * s.t * 3.2));
+      const a = cl(s.t / 0.12, 0, 1) * (0.8 + 0.2 * sin(TAU * s.t * 3.2));
       const pc = cProbe[1];
-      rrect(cx, q.y, hw, hh, pc[0], pc[1], pc[2], a, true);
+      rrect(cx, q.y, hw, hh, pc[0], pc[1], pc[2], a * 0.22, false);
+      rrect(cx, q.y, hw + 0.5, hh + 0.5, pc[0], pc[1], pc[2], a, true);
     } else if (s.res === 1) {
       const a = 1 - cl(s.tr / 0.3, 0, 1);
       const pc = cProbe[1];
@@ -670,7 +672,7 @@ export function draw(display, params) {
     } else {
       const a = 0.8 * (1 - cl(s.tr / 0.45, 0, 1));
       const pc = cProbe[2];
-      if (a > 0.02) rrect(cx, q.y, hw * (1 - 0.3 * s.tr), hh, pc[0] * 0.8, pc[1] * 0.8, pc[2] * 0.8, a, true);
+      if (a > 0.02) rrect(cx, q.y, hw * (1 - 0.3 * s.tr) + 0.5, hh + 0.5, pc[0], pc[1], pc[2], a, true);
     }
   }
 
