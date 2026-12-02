@@ -32,7 +32,7 @@ const fr = (v) => v - floor(v);
 const NW = 7;              // basins
 const NK = 6;              // walkers
 const MU = 30;             // mobility, px^2 per second per unit of energy
-const KT0 = 0.38;          // thermal energy at Heat = 0
+const KT0 = 0.26;          // thermal energy at Heat = 0
 const HS = 3.2;            // hill width, px
 const HR = 10;             // hill radius cut, px
 const W0 = 0.016;          // hill height at the start, energy units
@@ -185,9 +185,9 @@ function step(S, h, live) {
     let b = 0, bv = -1;
     for (let j = 0; j < NW; j++) if (S.gv[j] > bv) { bv = S.gv[j]; b = j; }
     S.cool[i] -= h;
-    if (b !== S.lab[i] && bv > 1.3 * S.gv[S.lab[i]]) {
+    if (b !== S.lab[i] && bv > 2.2 * S.gv[S.lab[i]]) {
       if (live && S.cool[i] <= 0 && S.aw[i] > 0.5 && S.rings.length < 14) S.rings.push({ x: S.x[i], y: S.y[i], age: 0, i });
-      S.lab[i] = b; S.cool[i] = 1.2;
+      S.lab[i] = b; S.cool[i] = 1.5;
     }
     // bias force: finite difference of the grid
     const vx = (vAt(S.V, S.x[i] + 1, S.y[i]) - vAt(S.V, S.x[i] - 1, S.y[i])) * 0.5;
@@ -252,10 +252,13 @@ const NBF = 1.15;           // energy-level lines of U + V per unit of energy
 const NBV = 2.6;           // sediment levels per unit of bias
 let HZ = 0;
 
+const LN = { w: 0, n: 0 };
 function line(q, nb, gx, gy) {
-  const t = q * nb, e = abs(t - round(t)), g = sqrt(gx * gx + gy * gy) * nb + 1e-5;
+  const t = q * nb, n = round(t), e = abs(t - n), g = sqrt(gx * gx + gy * gy) * nb + 1e-5;
   const dpx = e / g, sp = 1 / g;
-  return cl(1.25 - dpx, 0, 1) * cl((sp - 2.4) / 2.2, 0, 1);
+  LN.w = (0.8 * exp(-dpx * dpx / 1.1) + 0.2 * exp(-dpx * dpx / 7)) * cl((sp - 2.4) / 2.2, 0, 1);
+  LN.n = n;
+  return LN;
 }
 
 const knee = (x) => (x < 0.78 ? x : 0.78 + 0.22 * (1 - exp(-(x - 0.78) / 0.22)));
@@ -323,25 +326,26 @@ export function draw(display, params) {
       // the ground: deep indigo in the basins, teal on the ridges
       hsvSafe(hueG + hz * 0.6 - 0.08 * fu, 0.9 - 0.15 * fu, (0.2 + 0.2 * fu) * bz);
       let r = CR, g = CG, b = CB;
-      // lit level lines of U + V
+      // lit level lines of U + V, a thin tube with a faint halo, pulsing from level to level
       const lf = line(F[p], NBF, gx, gy);
-      if (lf > 0) {
+      if (lf.w > 0) {
+        const pl = 0.72 + 0.28 * sin(TAU * lf.n * 0.17 - t * 0.9);
         hsvSafe(hueG + hz * 0.6 - 0.04, 0.5, 0.8 * bz);
-        const a = lf * 0.6 * (1 - 0.5 * s);
+        const a = lf.w * pl * 0.62 * (1 - 0.5 * s);
         r += CR * a; g += CG * a; b += CB * a;
       }
       // the sediment: layers of light from rose at the thin edge to amber and pale gold at the top
       if (s > 0.01) {
         const tq = v * NBV, band = 0.5 + 0.5 * cos(TAU * tq);
-        const hs = hueS + hz * 0.6 + 0.97 + 0.15 * sm(0.0, 0.8, s);
-        hsvSafe(hs, 0.9 - 0.55 * sm(0.75, 1.0, s), (0.62 + 0.38 * pow(s, 0.7)) * (0.82 + 0.18 * band) * bz);
-        const m = pow(s, 0.8);
+        const hs = hueS + hz * 0.6 + 0.86 + 0.26 * sm(0.0, 0.85, s);
+        hsvSafe(hs, 0.86 - 0.55 * sm(0.75, 1.0, s) - 0.16 * band * s, (0.92 + 0.08 * s) * (1 + 0.4 * (bz - 1)));
+        const m = pow(s, 0.95);
         r = r * (1 - m) + CR * m; g = g * (1 - m) + CG * m; b = b * (1 - m) + CB * m;
-        const lv = line(v, NBV, vx, vy) * (1 - exp(-max(0, v) / 0.35));
-        if (lv > 0) {
+        const lv = line(v, NBV, vx, vy);
+        const aw = lv.w * (1 - exp(-max(0, v) / 0.35)) * 0.5;
+        if (aw > 0.01) {
           hsvSafe(hs, 0.3, 1);
-          const a2 = lv * 0.5;
-          r += CR * a2; g += CG * a2; b += CB * a2;
+          r += CR * aw; g += CG * aw; b += CB * aw;
         }
       }
       // hill glow, the walkers' tails
@@ -361,15 +365,15 @@ export function draw(display, params) {
 
   // rings where a walker crossed a saddle
   for (const rg of S.rings) {
-    const age = rg.age / 1.1, rad = 2 + 15 * pow(age, 0.7), env = pow(1 - age, 1.5);
-    hsvSafe(hueS + 0.1, 0.18, 1);
+    const age = rg.age / 1.1, rad = 3 + 17 * pow(age, 0.7), env = pow(1 - age, 1.6);
+    hsvSafe(hueS + 0.1, 0.3, 1);
     const cr = CR, cg = CG, cb = CB;
-    const x0 = floor(rg.x - rad - 3), x1 = floor(rg.x + rad + 3), y0 = floor(rg.y - rad - 3), y1 = floor(rg.y + rad + 3);
+    const x0 = floor(rg.x - rad - 5), x1 = floor(rg.x + rad + 5), y0 = floor(rg.y - rad - 5), y1 = floor(rg.y + rad + 5);
     for (let yy = y0; yy <= y1; yy++) {
       const dy = yy + 0.5 - rg.y, py = ((yy % H) + H) % H;
       for (let xx = x0; xx <= x1; xx++) {
         const dx = xx + 0.5 - rg.x, d = abs(sqrt(dx * dx + dy * dy) - rad);
-        const a = cl(1.6 - d, 0, 1) * env * 1.1;
+        const a = (0.6 * exp(-d * d / 2.4) + 0.2 * exp(-d * d / 12)) * env;
         if (a <= 0) continue;
         const px = ((xx % W) + W) % W, q = (py * W + px) * 3;
         buf[q] += cr * a; buf[q + 1] += cg * a; buf[q + 2] += cb * a;
@@ -388,7 +392,7 @@ export function draw(display, params) {
       const dy = y0 + j + 0.5 - S.y[i], py = (((y0 + j) % H) + H) % H;
       for (let m = 0; m < 17; m++) {
         const dx = x0 + m + 0.5 - S.x[i], d2 = dx * dx + dy * dy;
-        const a = aw * (1.5 * exp(-d2 / 1.1) + 0.45 * exp(-d2 / 7));
+        const a = aw * (1.5 * exp(-d2 / 1.1) + 0.45 * exp(-d2 / 7) + 0.18 * exp(-d2 / 28));
         const px = (((x0 + m) % W) + W) % W, q = (py * W + px) * 3;
         buf[q] += cr * a; buf[q + 1] += cg * a; buf[q + 2] += cb * a;
       }
