@@ -236,7 +236,7 @@ function hsv(h, s, v) {
 }
 // tree levels 1 (a 64 square) to 7: hue, from the big squares to the small
 const LV_HUE = [0, 0.92, 0.80, 0.64, 0.50, 0.38, 0.26, 0.20];
-const LV_DIM = [0, 1.0, 1.0, 0.95, 0.85, 0.70, 0.55, 0.45];
+const LV_DIM = [0, 1.0, 1.0, 0.95, 0.80, 0.58, 0.42, 0.32];
 const LV_PER = [0, 71, 89, 113, 131, 157, 181, 211];
 const SC = new Float32Array(256 * 3);  // star colours by speed, 0..255 scale
 
@@ -595,11 +595,11 @@ function glowLayer(st) {
       const pot = (p00 * (1 - fx) + p10 * fx) * (1 - fy) + (p01 * (1 - fx) + p11 * fx) * fy;
       const u = cl((pot - 16) / 95, 0, 1.3);
       // slow waves across the glow, none in a ratio with another
-      const w1 = sin(TAU * (x / 41 + y / 83 - t / 47) + 0.7);
-      const w2 = sin(TAU * (-x / 33 + y / 61 + t / 71) + 2.1);
+      const w1 = sin(TAU * (x / 41 + y / 83 - t / 33) + 0.7);
+      const w2 = sin(TAU * (-x / 33 + y / 61 + t / 47) + 2.1);
       const w3 = sin(TAU * (x / 57 - y / 37 - t / 29) + 4.0);
-      const sh = 1 + 0.16 * w1 + 0.12 * w2;
-      const v = (0.075 + 0.13 * pow(u, 0.75)) * sh;
+      const sh = 1 + 0.2 * w1 + 0.15 * w2;
+      const v = (0.09 + 0.12 * pow(u, 0.75)) * sh;
       const h = 0.575 + 0.075 * min(u, 1) + 0.03 * w3 + 0.02 * w2 + hue;
       const s = 0.9 - 0.1 * min(u, 1);
       hsv(h, s, v);
