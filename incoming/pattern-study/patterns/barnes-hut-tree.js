@@ -50,6 +50,7 @@ const GM = new Float64Array(NMAX);
 const MS = new Float32Array(NMAX), AL = new Float32Array(NMAX);
 const SA = new Uint8Array(NMAX);   // 0 free, 1 alive, 2 fading out
 const idx = new Int32Array(NMAX);
+const USED = new Float32Array(NMAX);
 let na = 0;
 
 // ---- the tree: node arrays, rebuilt from the stars every step ----------------------
@@ -234,19 +235,36 @@ function hsv(h, s, v) {
   cb = i === 3 || i === 4 ? v : i === 2 ? t : i === 5 ? q : p;
 }
 // tree levels 1 (a 64 square) to 7: hue, from the big squares to the small
-const LV_HUE = [0, 0.90, 0.79, 0.67, 0.55, 0.45, 0.36, 0.30];
+const LV_HUE = [0, 0.92, 0.80, 0.64, 0.50, 0.38, 0.26, 0.20];
 const LV_DIM = [0, 1.0, 1.0, 0.95, 0.85, 0.70, 0.55, 0.45];
 const LV_PER = [0, 71, 89, 113, 131, 157, 181, 211];
 const SC = new Float32Array(256 * 3);  // star colours by speed, 0..255 scale
 
+// speed palette keys: where, then red, green, blue; interpolated in RGB so the pale middle stays pale,
+// then turned round the wheel by the hue knob
+const SK = [
+  [0.00, 0.50, 0.30, 1.00],
+  [0.25, 0.30, 0.45, 1.00],
+  [0.50, 0.35, 0.85, 1.00],
+  [0.72, 0.90, 1.00, 1.00],
+  [0.86, 1.00, 0.96, 0.78],
+  [1.00, 1.00, 0.78, 0.35],
+];
 function buildStarColours(hue, t) {
+  const sh = hue + 0.03 * sin(TAU * t / 83);
   for (let i = 0; i < 256; i++) {
     const u = i / 255;
-    const h = 0.735 - 0.40 * u + 0.04 * u * u * 6 * (u > 0.7 ? 1 : 0) + hue + 0.03 * sin(TAU * t / 83);
-    const s = 0.82 - 0.58 * sstep(0.35, 1.0, u);
-    const v = 0.60 + 0.40 * sstep(0.0, 0.8, u);
-    hsv(h, s, v);
-    SC[i * 3] = cr * 215; SC[i * 3 + 1] = cg * 215; SC[i * 3 + 2] = cb * 215;
+    let k = 0;
+    while (k < SK.length - 2 && u > SK[k + 1][0]) k++;
+    const a = SK[k], b = SK[k + 1], f = (u - a[0]) / (b[0] - a[0]);
+    const r = a[1] + (b[1] - a[1]) * f, g = a[2] + (b[2] - a[2]) * f, bl = a[3] + (b[3] - a[3]) * f;
+    // hue turn: rotate about the grey axis
+    const an = TAU * sh, c = cos(an), sn = sin(an), K = 0.57735;
+    const rr = r * (c + (1 - c) / 3) + g * ((1 - c) / 3 - K * sn) + bl * ((1 - c) / 3 + K * sn);
+    const gg = r * ((1 - c) / 3 + K * sn) + g * (c + (1 - c) / 3) + bl * ((1 - c) / 3 - K * sn);
+    const bb = r * ((1 - c) / 3 - K * sn) + g * ((1 - c) / 3 + K * sn) + bl * (c + (1 - c) / 3);
+    const dim = 215 * (0.74 + 0.26 * sstep(0, 0.5, u));
+    SC[i * 3] = cl(rr, 0, 1) * dim; SC[i * 3 + 1] = cl(gg, 0, 1) * dim; SC[i * 3 + 2] = cl(bb, 0, 1) * dim;
   }
 }
 
@@ -377,9 +395,9 @@ function inject(st, n) {
   const spin = st.ks[2];
   const beta = spin * (0.5 + 0.6 * random()) + (random() - 0.5) * 0.3;
   const ux = dx / d, uy = dy / d;
-  const v0 = 7 + 4 * random();
+  const v0 = 4.5 + 3.5 * random();
   const bvx = (ux * cos(beta) - uy * sin(beta)) * v0, bvy = (ux * sin(beta) + uy * cos(beta)) * v0;
-  makeCluster(n, sx, sy, bvx, bvy, 2.6 + 1.6 * random(), GMTOT * n / st.target, spin, true);
+  makeCluster(n, sx, sy, bvx, bvy, 3.2 + 2.0 * random(), GMTOT * n / st.target, spin, true);
 }
 
 // ---- one leapfrog step --------------------------------------------------------------
@@ -412,12 +430,26 @@ function substep(st, h) {
 }
 
 // ---- the system's life: fades, leavers, feed-in, the probe --------------------------
-function retire(count, st) {
+// mode 0: any star; 1: stars from the dense middle; 2: the farthest of five tries, the loosest ones
+function retire(count, st, mode) {
   let tries = 0;
-  while (count > 0 && tries < 4000) {
+  while (count > 0 && tries < 6000) {
     tries++;
-    const i = floor(random() * NMAX);
-    if (SA[i] === 1 && AL[i] > 0.9 && !isProbe(st, i)) { SA[i] = 2; count--; }
+    let i = floor(random() * NMAX);
+    if (SA[i] !== 1 || AL[i] < 0.9 || isProbe(st, i)) continue;
+    if (mode === 1 && tries < 4000) {
+      const dx = PX[i] - cenX, dy = PY[i] - cenY;
+      if (dx * dx + dy * dy > 15 * 15) continue;
+    } else if (mode === 2) {
+      let bd = (PX[i] - cenX) * (PX[i] - cenX) + (PY[i] - cenY) * (PY[i] - cenY);
+      for (let k = 0; k < 4; k++) {
+        const j = floor(random() * NMAX);
+        if (SA[j] !== 1 || AL[j] < 0.9 || isProbe(st, j)) continue;
+        const d2 = (PX[j] - cenX) * (PX[j] - cenX) + (PY[j] - cenY) * (PY[j] - cenY);
+        if (d2 > bd) { bd = d2; i = j; }
+      }
+    }
+    SA[i] = 2; count--;
   }
 }
 function isProbe(st, i) {
@@ -439,11 +471,11 @@ function manage(st, dt) {
   st.alive = alive;
   const T = round(st.target);
   const excess = alive - T;
-  if (excess > 2) retire(min(excess, ceil(dt * 140) + 1), st);
+  if (excess > 2) retire(min(excess, ceil(dt * 140) + 1), st, 0);
   st.injCool -= dt;
   const deficit = T - alive;
   if (deficit >= 24 && st.injCool <= 0) {
-    inject(st, min(deficit, 100));
+    inject(st, min(deficit, 130));
     st.injCool = 0.9 + 0.5 * random();
   }
   // how much of the mass sits in one lump near the centre
@@ -459,9 +491,9 @@ function manage(st, dt) {
   }
   st.retT -= dt;
   st.sinceInj += dt;
-  if ((st.retT <= 0 || (st.conc > 0.68 && st.sinceInj > 9)) && alive >= T - 10) {
-    retire(round(T * (0.07 + 0.06 * random())), st);
-    st.retT = 18 + 16 * random();
+  if ((st.retT <= 0 || (st.conc > 0.55 && st.sinceInj > 6)) && alive >= T - 10) {
+    retire(round(T * (0.12 + 0.08 * random())), st, st.conc > 0.4 ? 1 : 2);
+    st.retT = 10 + 7 * random();
     st.sinceInj = 0;
   }
 }
@@ -571,9 +603,9 @@ function glowLayer(st) {
       const w2 = sin(TAU * (-x / 33 + y / 61 + t / 71) + 2.1);
       const w3 = sin(TAU * (x / 57 - y / 37 - t / 29) + 4.0);
       const sh = 1 + 0.16 * w1 + 0.12 * w2;
-      const v = (0.085 + 0.21 * pow(u, 0.75)) * sh;
-      const h = 0.665 + 0.15 * min(u, 1) + 0.045 * w3 + 0.03 * w2 + hue;
-      const s = 0.9 - 0.15 * min(u, 1);
+      const v = (0.075 + 0.13 * pow(u, 0.75)) * sh;
+      const h = 0.575 + 0.075 * min(u, 1) + 0.03 * w3 + 0.02 * w2 + hue;
+      const s = 0.9 - 0.1 * min(u, 1);
       hsv(h, s, v);
       const q = y * W + x;
       BR[q] = cr * 255; BG[q] = cg * 255; BB[q] = cb * 255;
@@ -596,6 +628,22 @@ function fillCell(x0, y0, s, cx, cy, r, g, b, al) {
   }
 }
 
+// the lattice lines of one cell, added on top
+function addBorder(x0, y0, s, r, g, b) {
+  const x1 = x0 + s, y1 = y0 + s;
+  for (let e = 0; e < 4; e++) {
+    if (e < 2) {
+      const X = e === 0 ? x0 : x1;
+      if (X <= 0 || X >= W) continue;
+      for (let y = y0 | 0; y < (y1 | 0); y++) if (y >= 0 && y < H) addPix(X | 0, y, r, g, b);
+    } else {
+      const Y = e === 2 ? y0 : y1;
+      if (Y <= 0 || Y >= H) continue;
+      for (let x = x0 | 0; x < (x1 | 0); x++) if (x >= 0 && x < W) addPix(x, Y | 0, r, g, b);
+    }
+  }
+}
+
 function levelHue(lv, t, hue) {
   const L = lv > 7 ? 7 : lv;
   return LV_HUE[L] + hue + 0.045 * sin(TAU * t / LV_PER[L] + L * 1.3);
@@ -609,7 +657,7 @@ function outlineLayer(st) {
     if (s < 2) continue;
     const lv = nLv[n], L = lv > 7 ? 7 : lv;
     const mf = nM[n] / GMTOT;
-    const v = LV_DIM[L] * (0.17 + 0.42 * sqrt(min(1, mf * 5)));
+    const v = LV_DIM[L] * (0.16 + 0.40 * sqrt(min(1, mf * 4)));
     hsv(levelHue(lv, t, hue), 0.88, v);
     const r = cr * 255, g = cg * 255, b = cb * 255;
     const x0 = nX0[n], y0 = nY0[n], x1 = x0 + s, y1 = y0 + s;
@@ -651,8 +699,9 @@ function probeFill(st, p, theta2) {
     const n = LN[k];
     const mf = nM[n] / GMTOT;
     hsv(levelHue(nLv[n], t, hue), 0.72, 1);
-    const v = 0.10 + 0.34 * sqrt(min(1, mf * 2.5));
+    const v = 0.09 + 0.30 * sqrt(min(1, mf * 2.5));
     fillCell(nX0[n], nY0[n], nS[n], nCX[n], nCY[n], cr * 255, cg * 255, cb * 255, v * a);
+    if (nS[n] >= 4) addBorder(nX0[n], nY0[n], nS[n], cr * 48 * a, cg * 48 * a, cb * 48 * a);
   }
 }
 function probeLines(st, p, theta2) {
@@ -663,17 +712,14 @@ function probeLines(st, p, theta2) {
     const n = LN[k];
     hsv(levelHue(nLv[n], t, hue), 0.40, 1);
     const sh = sqrt(LW[k] / lwMax);
-    const w = a * (0.22 + 0.50 * sh);
-    line(x, y, nCX[n], nCY[n], cr * 255 * w, cg * 255 * w, cb * 255 * w, 7);
+    const w = a * (0.10 + 0.30 * sh);
+    if ((nCX[n] - x) * (nCX[n] - x) + (nCY[n] - y) * (nCY[n] - y) > 25) line(x, y, nCX[n], nCY[n], cr * 255 * w, cg * 255 * w, cb * 255 * w, 11);
     cross(nCX[n], nCY[n], cr * 255 * a * 0.75, cg * 255 * a * 0.75, cb * 255 * a * 0.75);
   }
   // stars used one by one: a soft dot of the probe's colour
-  hsv(0.11 + hue, 0.45, 1);
-  const pr = cr * 255, pg = cg * 255, pb = cb * 255;
   for (let k = 0; k < nSing; k++) {
     const j = SN[k];
-    const w = a * 0.42;
-    splat(PX[j], PY[j], pr * w, pg * w, pb * w);
+    if (a > USED[j]) USED[j] = a;
   }
 }
 
@@ -684,21 +730,33 @@ export function draw(display, params) {
   const hue = st.ks[0], t = st.t;
   const theta = thetaOf(st.ks[1]), th2 = theta * theta;
 
+  USED.fill(0);
   glowLayer(st);
   for (const p of st.pr) probeFill(st, p, th2);
   outlineLayer(st);
   for (const p of st.pr) probeLines(st, p, th2);
 
   // stars
+  hsv(0.115 + hue, 0.55, 1);
+  const pr0 = cr * 215, pg0 = cg * 215, pb0 = cb * 215;
   if (st.huesc !== hue || floor(t * 2) !== st.huet) { buildStarColours(hue, t); st.huesc = hue; st.huet = floor(t * 2); }
   for (let a = 0; a < na; a++) {
     const i = idx[a];
     const x = PX[i], y = PY[i];
     if (x < -2 || x > W + 2 || y < -2 || y > H + 2) continue;
     const sp = sqrt(VX[i] * VX[i] + VY[i] * VY[i]);
-    const ci = floor(255 * cl(pow(sp / 15, 0.85), 0, 1)) * 3;
+    const ci = floor(255 * cl(pow(sp / 24, 0.8), 0, 1)) * 3;
     const m = MS[i], al = AL[i];
-    const r = SC[ci], g = SC[ci + 1], b = SC[ci + 2];
+    let r = SC[ci], g = SC[ci + 1], b = SC[ci + 2];
+    const us = USED[i];
+    if (us > 0) {
+      // used one by one by the probe: tinted toward the probe's gold and ringed softly
+      const k = 0.7 * us;
+      r += (pr0 - r) * k; g += (pg0 - g) * k; b += (pb0 - b) * k;
+      const hk = 0.32 * us;
+      splat(x - 1, y, pr0 * hk, pg0 * hk, pb0 * hk); splat(x + 1, y, pr0 * hk, pg0 * hk, pb0 * hk);
+      splat(x, y - 1, pr0 * hk, pg0 * hk, pb0 * hk); splat(x, y + 1, pr0 * hk, pg0 * hk, pb0 * hk);
+    }
     if (m > 4.3) {
       // the heavy ones carry a faint halo
       const k = 0.3 * al * sstep(4.3, 5.4, m);
@@ -709,7 +767,10 @@ export function draw(display, params) {
           splat(x + dx, y + dy, r * k * exp(-d2 / 2.2), g * k * exp(-d2 / 2.2), b * k * exp(-d2 / 2.2));
         }
     }
-    starDot(x, y, r, g, b, (0.78 + 0.22 * min(1, m / 4)) * al);
+    const hl = 0.13 * al;
+    splat(x - 1.3, y, r * hl, g * hl, b * hl); splat(x + 1.3, y, r * hl, g * hl, b * hl);
+    splat(x, y - 1.3, r * hl, g * hl, b * hl); splat(x, y + 1.3, r * hl, g * hl, b * hl);
+    starDot(x, y, r, g, b, (0.8 + 0.2 * min(1, m / 4)) * al);
   }
 
   // the probe: a ring round the star
@@ -717,10 +778,10 @@ export function draw(display, params) {
   const rr = cr * 215, rg = cg * 215, rb = cb * 215;
   for (const p of st.pr) {
     const x = PX[p.s], y = PY[p.s];
-    const R = 3.1 + 0.5 * sin(TAU * (t / 1.7) + p.ph);
+    const R = 3.4 + 0.5 * sin(TAU * (t / 1.7) + p.ph);
     for (let k = 0; k < 24; k++) {
       const an = TAU * k / 24;
-      const w = 0.62 * p.a;
+      const w = 0.7 * p.a;
       splat(x + R * cos(an), y + R * sin(an), rr * w, rg * w, rb * w);
     }
   }
