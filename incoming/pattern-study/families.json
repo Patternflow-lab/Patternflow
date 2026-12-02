@@ -689,5 +689,10 @@
   "kickedtop": { "label": "충격 팽이", "color": "#dd17ac" },
   "lambplate": { "label": "판의 램파", "color": "#eae43f" },
   "thrustwedge": { "label": "충상 쐐기", "color": "#15d041" },
-  "nodalsextic": { "label": "마디 육차 곡면", "color": "#7818e5" }
+  "nodalsextic": { "label": "마디 육차 곡면", "color": "#7818e5" },
+  "metadynamics": { "label": "메타다이내믹스", "color": "#e8742c" },
+  "sshchain": { "label": "SSH 사슬", "color": "#37c6a4" },
+  "interiorpoint": { "label": "내부점법", "color": "#c8a2ff" },
+  "gapgene": { "label": "갭 유전자", "color": "#5fd35f" },
+  "zonohedron": { "label": "존 다면체", "color": "#d94f8c" }
 }
