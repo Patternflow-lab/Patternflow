@@ -49,7 +49,7 @@ const buf = new Float32Array(W * H * 3);    // outward legs and the glow, added
 const buf2 = new Float32Array(W * H * 3);   // folded-back legs, laid over the first
 const tmp = new Float32Array(W * H * 3);
 const TONE = new Uint8Array(1025);
-for (let i = 0; i <= 1024; i++) TONE[i] = Math.round(196 * (1 - exp(-1.35 * (i / 256))));
+for (let i = 0; i <= 1024; i++) TONE[i] = Math.round(196 * (1 - exp(-1.55 * (i / 256))));
 
 let cr = 0, cg = 0, cb = 0;
 function hsv(h, s, v) {
@@ -98,11 +98,11 @@ function initState(params, kv) {
 const SWING = 0.10 * PI;           // how far the polarization turns across a packet
 const LRET = 20;
 const lat = (th) => sin(th) + 0.3 * sstep(0.5 * PI, 0.9 * PI, th);   // sideways part of the turn, kept from vanishing in a deep fold
-const TURN = 1.1;                  // LED a knee takes to turn, a logistic scale                   // LED over which a pushed line comes back toward its foot
+const LAG = 1 - exp(-DS / 1.4);    // how fast a line follows a packet's turn, per step                   // LED over which a pushed line comes back toward its foot
 const sizeMult = (p, f3) => f3 * (1 + 0.5 * cl(p.sc / H, 0, 1.1));
 
 function birth(st, f3) {
-  const sxb = rnd(9, 18), szb = cl(sxb * rnd(0.4, 0.6), 4, 9.5);   // szb here is the shift a packet asks of its lines, in LED
+  const sxb = rnd(10, 20), szb = cl(sxb * rnd(0.45, 0.65), 5, 13);   // szb here is the shift a packet asks of its lines, in LED
   // of a few places to start, take the one farthest from the packets already alive
   let xc = 32, sc = 0, best = -1;
   for (let c = 0; c < 6; c++) {
@@ -120,6 +120,7 @@ function birth(st, f3) {
     a0: Math.random() < 0.28 ? rnd(0.42, 0.66) : rnd(0.92, 1.12),
     ph0: (Math.random() < 0.5 ? 0 : PI) + rnd(-0.2, 0.2),
     rot: Math.random() < 0.5 ? 1 : -1,
+    tilt: rnd(-0.55, 0.55), bend: rnd(-1, 1),
     vf: rnd(0.85, 1.15), age: 0, wob: Math.random() * TAU,
   });
 }
@@ -141,7 +142,7 @@ function stepPatches(st, d) {
     p.sc += sp * p.vf * d;
     p.xc += p.vx * d;
     p.age += d;
-    if (p.sc < H + 26) keep.push(p);
+    if (p.sc < H + 6) keep.push(p);
   }
   st.patches = keep;
 }
@@ -203,7 +204,7 @@ export function draw(display, params) {
   const t = st.t, S = st.S;
   const hue = st.ks[0];
   const f3 = exp(0.55 * st.ks[2]);
-  const thMax = (0.55 + 0.4 * Math.sqrt(st.ks[3])) * PI;
+  const thMax = (0.55 + 0.4 * Math.pow(st.ks[3], 0.4)) * PI;
   const thCap = thMax * 1.04;
 
   // background indigo
@@ -233,7 +234,7 @@ export function draw(display, params) {
     pa[k] = p.a0 * ramp * (1 - 0.22 * cl(p.sc / H, 0, 1.3)) * (1 + 0.1 * sin(p.wob + p.age * 0.21));
   }
   const act = new Int32Array(np);
-  const actA = new Float64Array(np), actL = new Float64Array(np);
+  const actA = new Float64Array(np), actL = new Float64Array(np), actH = new Float64Array(np), trig = new Float64Array(np);
 
   for (let li = 0; li < NLN; li++) {
     const x0 = FOOT[li];
@@ -245,6 +246,7 @@ export function draw(display, params) {
       const ex = exp(-0.5 * au * au * au);
       if (ex * pa[k] > 0.05) {
         act[na] = k;
+        actH[na] = P[k].sc + P[k].tilt * (x0 - P[k].xc) + 0.012 * P[k].bend * (x0 - P[k].xc) * (x0 - P[k].xc);
         actA[na] = thMax * min(1, pa[k] * 1.15) * sstep(0.04, 0.3, ex);
         actL[na] = psl[k] * ex * min(1, pa[k] * 1.1);
         na++;
@@ -273,7 +275,8 @@ export function draw(display, params) {
     const base = 0.84 * LBRIGHT[li];
 
     let x = x0, y = H + 1.0, s = 0;
-    let pdx = 0, pdy = -1, kn = 0;
+    let pdx = 0, pdy = -1, kn = 0, tsx = 0, tsy = 0;
+    trig.fill(-1);
     let gr = 0, gg = 0, gb = 0, cyr = 0, cyg = 0, cyb = 0, mb = 1;
     let n = 0;
     for (; n < MAXS; n++) {
@@ -286,19 +289,27 @@ export function draw(display, params) {
         s0[w] = s0[w] * cd[w] + c0[w] * sd[w];
         c0[w] = c;
       }
-      let pj = 0;
+      // a packet catches a line when the line first climbs to the packet's height, and holds it
+      // turned for the length of its leg; the turn itself eases in and out over a few LED
+      let gx = 0, gy = 0;
+      const hgt = H + 1 - y;
       for (let q = 0; q < na; q++) {
-        const k = act[q], p = P[k], L2 = 0.5 * actL[q];
-        const ds = s - p.sc;
-        if (ds > L2 + 7 || ds < -L2 - 7) continue;
-        // a top hat in the angle: straight, a quick turn, a leg that runs back down, a quick turn, straight again
-        const e = 1 / (1 + exp(-(ds + L2) / TURN)) - 1 / (1 + exp(-(ds - L2) / TURN));
-        const phi = p.ph0 + p.rot * SWING * (2 / (1 + exp(-ds / (0.5 * L2 + 1))) - 1);
-        const th = actA[q] * e;
-        Tx += th * cos(phi);
-        Ty += th * sin(phi);
-        pj += th;
+        const k = act[q];
+        if (trig[q] < 0) {
+          if (hgt >= actH[q]) trig[q] = s;
+          else continue;
+        }
+        const ds = s - trig[q];
+        if (ds >= actL[q]) continue;
+        const phi = P[k].ph0 + P[k].rot * SWING * (2 * ds / actL[q] - 1);
+        gx += actA[q] * cos(phi);
+        gy += actA[q] * sin(phi);
       }
+      tsx += (gx - tsx) * LAG;
+      tsy += (gy - tsy) * LAG;
+      Tx += tsx;
+      Ty += tsy;
+      const pj = sqrt(tsx * tsx + tsy * tsy);
       const mag = sqrt(Tx * Tx + Ty * Ty);
       let th = mag;
       const knee = 0.8 * thCap;
@@ -318,7 +329,7 @@ export function draw(display, params) {
 
       // colour every sixth sample from the slow fields
       if (n % 6 === 0) {
-        const gh = 0.118 + slowMod(x, y, t, 97, 151, 83, 1.1, 0.02) + slowMod(-x, y, t, 61, 113, 131, 2.4, 0.015) + slowMod(x, -y, t, 173, 83, 67, 4.0, 0.01);
+        const gh = 0.125 + slowMod(x, y, t, 97, 151, 83, 1.1, 0.02) + slowMod(-x, y, t, 61, 113, 131, 2.4, 0.012) + slowMod(x, -y, t, 173, 83, 67, 4.0, 0.008);
         const ch = 0.53 + slowMod(x, -y, t, 131, 89, 109, 0.4, 0.09) + slowMod(x, y, t, 71, 197, 149, 3.3, 0.05);
         hsv(gh + hue, 0.8 + slowMod(x, y, t, 83, 99, 120, 0.7, 0.08), 1.0);
         gr = cr; gg = cg; gb = cb;
@@ -327,9 +338,9 @@ export function draw(display, params) {
         mb = 1 + slowMod(x, y, t, 147, 101, 89, 5.1, 0.12) + slowMod(-x, y, t, 69, 129, 57, 1.9, 0.08);
       }
       const wg = sstep(-0.35, 0.35, -ty);
-      const sh = 1 + 0.13 * ss1 + 0.1 * ss2 + 0.14 * ss3;
+      const sh = 1 + 0.1 * ss1 + 0.07 * ss2 + 0.11 * ss3;
       const bri = base * sh * mb;
-      const kw = sstep(0.12, 0.6, kn) * 0.26;
+      const kw = sstep(0.12, 0.6, kn) * 0.2;
       if (wg > 0.02) {
         const f = bri * wg * wn;
         splat(buf, x, y, inv2s2, gr * f + kr * kw * wn, gg * f + kg * kw * wn, gb * f + kb * kw * wn);
@@ -384,7 +395,7 @@ export function draw(display, params) {
       let a0 = 0, a1 = 0, a2 = 0;
       for (let k = -2; k <= 2; k++) {
         const xx = cl(x + k, 0, W - 1), q = (y * W + xx) * 3, w = K5[k + 2];
-        a0 += buf[q] * w; a1 += buf[q + 1] * w; a2 += buf[q + 2] * w;
+        a0 += (buf[q] + 0.9 * buf2[q]) * w; a1 += (buf[q + 1] + 0.9 * buf2[q + 1]) * w; a2 += (buf[q + 2] + 0.9 * buf2[q + 2]) * w;
       }
       tmp[p] = a0; tmp[p + 1] = a1; tmp[p + 2] = a2;
     }
