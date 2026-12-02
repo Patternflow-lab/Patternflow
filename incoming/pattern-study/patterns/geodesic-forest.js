@@ -57,10 +57,10 @@ function speedOf(s) {
   return SPD_T[SPD_T.length - 1];
 }
 const NODE_SPEED = 3; // nodes a second, 6 LED
-const LBASE = 11;
-const DRYLEAN = 3;
+const LBASE = 16;
+const DRYLEAN = 4;
 const TWIST = 0.07; // the spread of the territories' own hue turns
-const LAMP = 0.12; // how strongly the wandering light shades the panel
+const LAMP = 0.16; // how strongly the wandering light shades the panel
 const TMAX = 4; // the slowest link, in seconds a unit length
 
 let spare = 0, hasSpare = false;
@@ -125,7 +125,7 @@ function makeState() {
     T: 0, haz: 0, lastWet: 0, rate: 0.2, sig: 0.9, L: 37, owner: 0,
     g: new Float32Array(4 * NN),
     wet: new Uint8Array(NN), arr: new Float64Array(NN), par: new Int32Array(NN), own: new Int32Array(NN),
-    dryAt: new Float64Array(NN).fill(-1e9), dtone: new Float32Array(NN).fill(0.5), sub: new Float32Array(NN), dep: new Int32Array(NN), last: new Int32Array(NN), seam: new Uint8Array(NN),
+    dryAt: new Float64Array(NN).fill(-1e9), dtone: new Float32Array(NN).fill(0.5), sub: new Float32Array(NN), dep: new Int32Array(NN), rt: new Int32Array(NN), ec: new Float64Array(NN), cut: new Float64Array(NN), sx: new Float32Array(NN), sy: new Float32Array(NN), last: new Int32Array(NN), seam: new Uint8Array(NN),
     nWet: 0, dK: new Float64Array(NN), dA: new Float64Array(NN), dV: new Int32Array(NN), dn: 0, dL: -1, ord: new Float64Array(NN), nOrd: 0,
     hT: new Float64Array(HCAP), hA: new Float64Array(HCAP), hV: new Int32Array(HCAP), hP: new Int32Array(HCAP), hO: new Int32Array(HCAP), hn: 0,
     lz: new Float32Array(LGX * LGY), ownW: new Float32Array(4096), ownF: new Float32Array(4096).fill(1), ownC: new Float32Array(4096), ownS: new Float32Array(4096), flashes: [],
@@ -205,7 +205,7 @@ function refile(st) {
 
 // a node is wetted: it is filed for drying and offers itself to every dry neighbour
 function settle(st, v, t, p, o) {
-  st.wet[v] = 1; st.arr[v] = t; st.par[v] = p; st.own[v] = o; st.lastWet = t; st.nWet++;
+  st.wet[v] = 1; st.arr[v] = t; st.par[v] = p; st.own[v] = o; st.lastWet = t; st.nWet++; st.cut[v] = NaN;
   dryPush(st, t + lifeOf(st, v), v, t);
   const inv = speedOf(st.sig) / NODE_SPEED, sig = st.sig, g = st.g;
   for (let d = 0; d < 8; d++) {
@@ -230,7 +230,7 @@ function ignite(st, t) {
   if (v < 0) return;
   const o = ++st.owner;
   st.ownW[o & 4095] = rnd();
-  st.ownF[o & 4095] = cl(exp(0.5 * gauss()), 0.45, 2.2);
+  st.ownF[o & 4095] = cl(exp(0.5 * gauss()), 0.5, 1.8);
   const th = (rnd() - 0.5) * TWIST * TAU;
   st.ownC[o & 4095] = cos(th); st.ownS[o & 4095] = sin(th);
   settle(st, v, t, -1, o);
@@ -288,8 +288,12 @@ export function update(dt, input, params) {
   if (!st) {
     st = params.st = makeState();
     knobsOf(st, k);
-    // start mid-story: forty seconds of the model at these knobs
-    for (let i = 0; i < 400; i++) { step(st, 0.1); wanderLight(st, 0.1); }
+    // start mid-story: thirty to seventy-five seconds of the model at these knobs, stopping at the first
+    // moment after thirty when a young tree of some size stands on the panel
+    for (let i = 0; i < 750; i++) {
+      step(st, 0.1); wanderLight(st, 0.1);
+      if (i >= 300 && i % 5 === 4 && youngTrees(st) >= 100) break;
+    }
   }
   knobsOf(st, k);
   const hue = k[0] - floor(k[0]);
@@ -305,7 +309,7 @@ const IX = new Int32Array(W), FX = new Float32Array(W), IY = new Int32Array(H), 
 for (let x = 0; x < W; x++) { const g = cl((x - 0.5) / 2, 0, NX - 1.001); IX[x] = floor(g); FX[x] = g - floor(g); }
 for (let y = 0; y < H; y++) { const g = cl((y - 0.5) / 2, 0, NY - 1.001); IY[y] = floor(g); FY[y] = g - floor(g); }
 
-const SMIN = 20, SMAX = 500;
+const SMIN = 16, SMAX = 500;
 // three plane waves over the node grid for the ground, wavelengths 70 to 120 LED
 const WAVE = new Float32Array(NN * 3);
 for (let v = 0; v < NN; v++) {
@@ -326,11 +330,16 @@ function subtrees(st) {
     const v = ord[k] % 4096, p = par[v];
     if (p >= 0 && wet[p] && arr[p] < arr[v]) sub[p] += sub[v];
   }
-  // and the depth of each node below the root it still hangs from, oldest first
-  const dep = st.dep;
+  // and, oldest first, the root each node still hangs from, its depth below it and the time its tree
+  // was first cut from the ignition (ec, infinite while it still hangs from the ignition itself)
+  const dep = st.dep, rt = st.rt, ec = st.ec, cut = st.cut;
   for (let k = 0; k < n; k++) {
     const v = ord[k] % 4096, p = par[v];
-    dep[v] = p >= 0 && wet[p] && arr[p] < arr[v] ? dep[p] + 1 : 0;
+    if (p >= 0 && wet[p] && arr[p] < arr[v]) { dep[v] = dep[p] + 1; rt[v] = rt[p]; ec[v] = ec[p]; continue; }
+    dep[v] = 0; rt[v] = v;
+    if (p < 0) { ec[v] = Infinity; continue; }
+    if (cut[v] !== cut[v]) cut[v] = ec[p] < st.T ? ec[p] : st.T;
+    ec[v] = cut[v];
   }
 }
 
@@ -442,26 +451,45 @@ function capsule(st, ax, ay, bx, by, rad, a, k) {
       if (h > hal[i]) hal[i] = h;
     }
 }
+// how many wet nodes carry a thread of a tree that still hangs from its ignition and is young
+function youngTrees(st) {
+  subtrees(st);
+  let n = 0;
+  for (let k = 0; k < st.nOrd; k++) {
+    const v = st.ord[k] % 4096, r = st.rt[v];
+    if (st.sub[v] >= SMIN && st.par[r] < 0 && st.T - st.arr[r] < 0.5 * st.L * st.ownF[st.own[v] & 4095]) n++;
+  }
+  return n;
+}
+const live = (st, p, v) => p >= 0 && st.wet[p] && st.arr[p] < st.arr[v];
 function threads(st) {
-  const { ord, sub, par, wet, arr, own, ownF } = st;
+  const { ord, sub, par, wet, arr, own, ownF, dep, sx, sy } = st;
   st.thr.fill(0); st.hal.fill(0);
   const T = st.T, invL = 1 / st.L, lr = 1 / log(SMAX / SMIN);
+  // each node's thread point is smoothed a little along its geodesic: (node + 2 parent + grandparent) / 4,
+  // so the lattice's zigzag reads as a curve, not a staircase
+  for (let k = 0; k < st.nOrd; k++) {
+    const v = ord[k] % 4096, p = par[v];
+    let x = (v % NX) * 2 + 1, y = ((v / NX) | 0) * 2 + 1;
+    if (live(st, p, v)) {
+      const px = (p % NX) * 2 + 1, py = ((p / NX) | 0) * 2 + 1, g = par[p];
+      if (live(st, g, p)) { x = (x + 2 * px + (g % NX) * 2 + 1) / 4; y = (y + 2 * py + ((g / NX) | 0) * 2 + 1) / 4; } else { x = (x + px) / 2; y = (y + py) / 2; }
+    }
+    sx[v] = x; sy[v] = y;
+  }
   for (let k = 0; k < st.nOrd; k++) {
     const v = ord[k] % 4096, p = par[v];
     if (p < 0 || !wet[p] || arr[p] >= arr[v] || sub[v] < 0.7 * SMIN) continue;
     const s = cl(log(sub[v] / SMIN) * lr, 0, 1);
-    const u = (T - arr[v]) * invL / ownF[own[v] & 4095];
-    // a thread fades out as its stretch of the territory ages, near a root it has lost (or just grown
-    // from) and at its twig end
-    const life = cl((0.84 - u) / 0.18, 0, 1);
-    const a = min(1, 2 * life) * cl((st.dep[v] - 1) / 4, 0, 1) * cl((sub[v] - 0.7 * SMIN) / (0.5 * SMIN), 0, 1);
+    // a whole tree ages with its root: it turns from cream to warm and fades as one, and it fades too
+    // near its root and at its twig ends
+    const u = (T - arr[st.rt[v]]) * invL / ownF[own[v] & 4095];
+    const life = cl((0.92 - u) / 0.3, 0, 1);
+    // a tree cut from its ignition (the oldest nodes dry first) fades out over a share of its lifetime
+    const lf = st.L * ownF[own[v] & 4095], cutFade = cl(1 - (T - st.ec[v]) / (1.5 + 0.3 * lf), 0, 1);
+    const a = min(1, 2 * life) * cl((dep[v] - 1) / 4, 0, 1) * cl((sub[v] - 0.7 * SMIN) / (0.5 * SMIN), 0, 1) * cutFade;
     if (a <= 0.02) continue;
-    // corners cut: from the middle of this link to the middle of the parent's, so a geodesic reads as a curve, not a staircase
-    const vx = (v % NX) * 2 + 1, vy = ((v / NX) | 0) * 2 + 1, px = (p % NX) * 2 + 1, py = ((p / NX) | 0) * 2 + 1;
-    const gp = par[p];
-    let bx = px, by = py;
-    if (gp >= 0 && wet[gp] && arr[gp] < arr[p]) { bx = (px + (gp % NX) * 2 + 1) / 2; by = (py + ((gp / NX) | 0) * 2 + 1) / 2; }
-    capsule(st, (vx + px) / 2, (vy + py) / 2, bx, by, 1 + 0.6 * s, a, life * (0.55 + 0.45 * cl((sub[v] - SMIN) / (2 * SMIN), 0, 1)));
+    capsule(st, sx[v], sy[v], sx[p], sy[p], 1 + 0.6 * s, a, life * (0.55 + 0.45 * cl((sub[v] - SMIN) / (2 * SMIN), 0, 1)));
   }
 }
 
