@@ -13,7 +13,7 @@
 //
 // Knob 1: Hue. Turns the whole palette round the wheel. At 0 the outward legs are gold, the folded-back legs cyan and the space behind them indigo.
 // Knob 2: Wind. 0.4 to 4, opening at 2. The Alfven speed: how fast the packets climb the lines and how fast the shimmer and the wiggle run. At 0.4 a packet takes about 40 seconds to cross the panel, at 4 about 9.
-// Knob 3: Patch. -1 to 1, opening at 0, the middle. The size of the packets and how far apart they are born. At -1 they are narrow and short and many, at 0 medium, at 1 broad and long and fewer, so whole sheets of lines fold at once. The size changes the packets already alive at once; the spacing of the next births follows slowly.
+// Knob 3: Patch. -1 to 1, opening at 0, the middle. The size of the packets, which is how wide a band of lines folds together and how long its reversed leg runs. At -1 the packets are narrow and short, at 0 medium, at 1 broad and long, so whole sheets of lines fold at once. The packets already alive change size at once.
 // Knob 4: Fold. 0 to 1, opening at 0.06. How far a line turns inside a packet. At 0 it passes 90 degrees from radial only slightly (about 0.55 pi), so a short reversed leg is still there to see, the Lab opens it at about 0.68 pi with a clear diagonal leg, and at 1 it makes a deep full S (about 0.95 pi) with the leg running nearly straight back down.
 
 const W = 64, H = 128;
@@ -113,7 +113,7 @@ function birth(st, f3) {
   }
   st.patches.push({
     sc, xc, vx: rnd(-0.7, 0.7), sxb, szb,
-    a0: Math.random() < 0.28 ? rnd(0.42, 0.66) : rnd(0.92, 1.12),
+    a0: Math.random() < 0.2 ? rnd(0.42, 0.66) : rnd(0.92, 1.12),
     ph0: (Math.random() < 0.5 ? 0 : PI) + rnd(-0.2, 0.2),
     rot: Math.random() < 0.5 ? 1 : -1,
     tilt: rnd(-0.7, 0.7), bend: rnd(-1.4, 1.4),
@@ -125,13 +125,13 @@ function stepPatches(st, d) {
   const k = st.ks;
   const sp = speedOf(k[1]);
   const f3 = exp(0.45 * k[2]);
-  const delta = 15 * exp(0.4 * k[2]);
+  const delta = 13 * exp(-0.1 * k[2]);
   st.S += sp * d;
   st.D += sp * d;
   while (st.D >= st.gap) {
     st.D -= st.gap;
     birth(st, f3);
-    st.gap = delta * (0.2 + 0.8 * -Math.log(1 - Math.random()));
+    st.gap = delta * (0.45 + 0.55 * -Math.log(1 - Math.random()));
   }
   const keep = [];
   for (const p of st.patches) {
