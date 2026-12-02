@@ -27,7 +27,7 @@ const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sm = (a, b, v) => { const u = cl((v - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); };
 
 const A = 25.5, CX = 32;      // minor radius and the plasma's horizontal centre, LED
-const NC = 7;               // flux surfaces drawn, at rho = k / NC
+const NC = 6;               // flux surfaces drawn, at rho = k / NC
 const RHO1 = 0.286;         // the q = 1 surface
 const RW = 1.11;            // where a filament meets the wall, in rho
 // resonant chains: poloidal number, surface, width factor, phase rate
@@ -38,14 +38,20 @@ const CH = [
 ];
 // slow haze lobes: x, y centre, x and y swing, x and y period (s), radius, strength
 const LB = [
-  [14, 22, 12, 9, 61, 83, 13, 0.42], [50, 30, 9, 14, 97, 53, 15, -0.32], [20, 100, 10, 12, 71, 109, 14, 0.28],
-  [46, 108, 11, 9, 127, 67, 16, -0.25], [32, 8, 16, 5, 89, 131, 12, 0.22], [8, 64, 6, 22, 113, 79, 12, -0.18],
-  [56, 66, 6, 24, 59, 101, 12, 0.20], [30, 120, 14, 5, 103, 47, 12, 0.24], [38, 52, 10, 18, 73, 91, 14, -0.15],
-  [24, 76, 12, 16, 137, 57, 15, 0.16],
+  [14, 22, 12, 9, 23, 53, 13, 0.42], [50, 30, 9, 14, 61, 19, 15, -0.2], [20, 100, 10, 12, 43, 67, 14, 0.28],
+  [46, 108, 11, 9, 71, 41, 16, -0.15], [32, 8, 16, 5, 53, 79, 12, 0.22], [8, 64, 6, 22, 67, 47, 12, -0.12],
+  [56, 66, 6, 24, 27, 59, 12, 0.20], [30, 120, 14, 5, 59, 21, 12, 0.24], [38, 52, 10, 18, 45, 73, 14, -0.1],
+  [24, 76, 12, 16, 83, 37, 15, 0.16],
+];
+// warm and cool patches inside the plasma: x, y centre, x and y swing, x and y period (s), radius, tint
+const BL = [
+  [30, 40, 10, 14, 13, 19, 9, 0.7], [40, 88, 9, 12, 17, 23, 10, -0.6], [26, 66, 8, 16, 23, 31, 9, 0.65],
+  [38, 60, 9, 10, 29, 37, 8, -0.7], [30, 100, 10, 9, 19, 41, 10, 0.55], [34, 30, 8, 10, 37, 27, 9, -0.55],
 ];
 // brightness waves and tint waves: kx, ky, period (s), phase
-const GW = [[0.07, 0.04, 37, 0.3], [-0.05, 0.08, 53, 1.7], [0.11, -0.03, 79, 2.9], [0.03, 0.06, 109, 4.4]];
-const TW = [[0.06, -0.05, 43, 0.9], [0.09, 0.03, 67, 2.2], [-0.04, 0.07, 97, 3.6], [0.05, 0.05, 127, 5.2]];
+const GW = [[0.07, 0.04, 17, 0.3], [-0.05, 0.08, 23, 1.7], [0.11, -0.03, 31, 2.9], [0.03, 0.06, 41, 4.4]];
+const TW = [[0.06, -0.05, 19, 0.9], [0.09, 0.03, 27, 2.2], [-0.04, 0.07, 37, 3.6], [0.05, 0.05, 47, 5.2]];
+// wall spots: angle, period (s) of the glow, drift in rad/s
 const WS = [[0.9, 23, 0.05], [2.4, 31, -0.03], [3.9, 19, 0.04], [5.1, 41, -0.045], [0.2, 29, 0.035]]; // wall spots
 
 function knobSet(kv) {
@@ -53,7 +59,7 @@ function knobSet(kv) {
   const sh = cl(k(1, 2), 1.5, 2.1);
   const isl = cl(k(2, 0), -1, 1), heat = cl(k(3, 0.06), -1, 1);
   return {
-    hue: cl(k(0, 0), 0, 1), kap: sh, dl: 0.2 + (sh - 1.5) * 0.5, wmax: 0.095 + 0.035 * isl,
+    hue: cl(k(0, 0), 0, 1), kap: sh, dl: 0.2 + (sh - 1.5) * 0.5, wmax: 0.09 + 0.035 * isl,
     heat, hf: exp(0.55 * heat), h01: (heat + 1) * 0.5,
   };
 }
@@ -81,7 +87,8 @@ function initState(kv) {
     // sawtooth and ELM state
     sawR: 0.3 + 0.4 * Math.random(), sawT: 28 + 28 * Math.random(), sawAge: 99, sawB: 0, core: 1,
     ped: 0.9, elmNext: 7 + 10 * Math.random(), elmAge: 99, bul: [], fil: [], hit: [],
-    cool: 0, conf: 1, stoch: [0, 0], quenchT: 0, lock: [0, 0, 0],
+    shrink: 0, conf: 1, wp: [Math.random() * TAU, Math.random() * TAU, Math.random() * TAU, Math.random() * TAU, Math.random() * TAU],
+    lp: new Float64Array(2 * (LB.length + BL.length)).map(() => Math.random() * TAU), stoch: [0, 0], quenchT: 0, lock: [0, 0, 0],
   };
   for (let j = 0; j < 3; j++) {
     st.isl.push({
@@ -164,12 +171,18 @@ export function update(dt, input, params) {
   // shape: eases to the knob, with its own slow drifts
   const e = 1 - exp(-d / 0.35);
   st.kap += (kn.kap - st.kap) * e; st.dl += (kn.dl - st.dl) * e;
-  st.cy = 62.5 + 0.9 * sin(TAU * t / 47.3 + 1) + 0.6 * sin(TAU * t / 83.1 + 4);
+  st.cy = 62.5 + 1.2 * sin(TAU * t / 29.1 + 1) + 0.9 * sin(TAU * t / 17.3 + 4);
   st.S0 += (0.065 + 0.065 * kn.h01 - st.S0) * e;
-  st.kapD = 1 + 0.02 * sin(TAU * t / 53.7) + 0.012 * sin(TAU * t / 29.3 + 2);
-  st.dlD = 0.035 * sin(TAU * t / 71.3 + 0.5);
+  st.kapD = 1 + 0.035 * sin(TAU * t / 31.7) + 0.02 * sin(TAU * t / 19.3 + 2);
+  st.dlD = 0.05 * sin(TAU * t / 37.3 + 0.5) + 0.03 * sin(TAU * t / 23.1);
   st.kapE = st.kap * st.kapD; st.dlE = cl(st.dl + st.dlD, 0.05, 0.65);
   st.frame++;
+  const jt = (w) => d * w + 0.16 * sqrt(d) * (Math.random() + Math.random() + Math.random() - 1.5);
+  for (let k = 0; k < LB.length + BL.length; k++) {
+    const L = k < LB.length ? LB[k] : BL[k - LB.length];
+    st.lp[2 * k] += jt(TAU / L[4]); st.lp[2 * k + 1] += jt(TAU / L[5]);
+  }
+  st.wp[0] += jt(0.53); st.wp[1] += jt(0.67); st.wp[2] += jt(-0.41); st.wp[3] += jt(0.9); st.wp[4] += jt(-0.7);
   geom(st, st.frame % 12, 12);
   grads(st, (st.frame + 11) % 12, 12);
 
@@ -179,7 +192,7 @@ export function update(dt, input, params) {
     const I = isl[j], C = CH[j];
     I.ph += d * C.om * (1 + 0.22 * sin(TAU * t / I.pq + I.pp));
     I.tm -= d;
-    const wsat = kn.wmax * C.k * (0.86 + 0.14 * sin(TAU * t / I.pq + I.pp * 2));
+    const wsat = kn.wmax * C.k * (0.95 + 0.1 * sin(TAU * t / I.pq + I.pp * 2));
     if (I.tm <= 0) {
       if (I.on) { I.on = 0; I.tm = rnd(14, 50) / (0.6 + 0.4 * hf); }
       else if (st.lock[j] <= 0) { I.on = 1; I.tm = rnd(34, 85); }
@@ -192,7 +205,7 @@ export function update(dt, input, params) {
     } else {
       I.f -= d * (I.f - 0.08) / (15 / hf);
     }
-    if (st.quenchT > 0 && j < 2) I.f -= d * (I.f - 0.08) / 5;
+    if (st.shrink > 0 && j < 2) I.f -= d * (I.f - 0.08) / 5;
     I.f = cl(I.f, 0, 1);
     I.w = 0.012 + I.f * (wsat - 0.012);
   }
@@ -200,10 +213,11 @@ export function update(dt, input, params) {
   const sg = [(isl[0].w + isl[1].w) / abs(CH[1].rs - CH[0].rs), (isl[1].w + isl[2].w) / abs(CH[2].rs - CH[1].rs)];
   for (let p = 0; p < 2; p++) st.stoch[p] += (sm(0.8, 1.05, sg[p]) - st.stoch[p]) * (1 - exp(-d / 1.6));
   const sMax = max(st.stoch[0], st.stoch[1]);
-  if (sMax > 0.85) st.quenchT += d; else st.quenchT = max(0, st.quenchT - d * 0.5);
-  if (st.quenchT > 7) {
+  if (sMax > 0.6) st.quenchT += d; else st.quenchT = max(0, st.quenchT - d * 0.5);
+  st.shrink = max(0, st.shrink - d);
+  if (st.quenchT > 5) {
     // the mode locks and the chains are knocked back; they stay shut for a while
-    st.quenchT = 0;
+    st.quenchT = 0; st.shrink = 12;
     for (let j = 0; j < 3; j++) { isl[j].on = 0; isl[j].tm = rnd(20, 60); st.lock[j] = rnd(16, 40); }
   }
   const ct = 1 - 0.38 * sMax;
@@ -277,12 +291,17 @@ function paint(st) {
     let g = 1, tn = 0;
     for (let k = 0; k < LB.length; k++) {
       const L = LB[k];
-      const dx = x - L[0] - L[2] * sin(TAU * t / L[4] + k * 1.7), dy = y - L[1] - L[3] * sin(TAU * t / L[5] + k * 2.3);
+      const dx = x - L[0] - L[2] * sin(st.lp[2 * k]), dy = y - L[1] - L[3] * sin(st.lp[2 * k + 1]);
       g += L[7] * exp(-(dx * dx + dy * dy) / (L[6] * L[6]));
+    }
+    for (let k = 0; k < BL.length; k++) {
+      const L = BL[k], q = LB.length + k;
+      const dx = x - L[0] - L[2] * sin(st.lp[2 * q]), dy = y - L[1] - L[3] * sin(st.lp[2 * q + 1]);
+      tn += L[7] * exp(-(dx * dx + dy * dy) / (L[6] * L[6]));
     }
     for (let k = 0; k < 4; k++) {
       g += 0.07 * sin(GW[k][0] * x + GW[k][1] * y + TAU * t / GW[k][2] + GW[k][3]);
-      tn += sin(TW[k][0] * x + TW[k][1] * y + TAU * t / TW[k][2] + TW[k][3]) * 0.25;
+      tn += sin(TW[k][0] * x + TW[k][1] * y + TAU * t / TW[k][2] + TW[k][3]) * 0.4;
     }
     gg[gy * GX + gx] = g; gt[gy * GX + gx] = tn;
   }
@@ -293,8 +312,9 @@ function paint(st) {
     const rs = C.rs + 0.008 * sin(TAU * t / (71 + 23 * j) + j);
     IS.push({ w: I.w, rs, m: C.m, cp: cos(I.ph), sp: sin(I.ph), on: I.w > 0.014, vis: sm(0.014, 0.034, I.w) });
   }
-  const wc = [cos(0.53 * t), cos(0.67 * t + 1), cos(-0.41 * t + 2)], ws = [sin(0.53 * t), sin(0.67 * t + 1), sin(-0.41 * t + 2)];
-  const s12 = st.stoch[0], s23 = st.stoch[1];
+  const wp = st.wp, wc = [cos(wp[0]), cos(wp[1]), cos(wp[2])], ws = [sin(wp[0]), sin(wp[1]), sin(wp[2])];
+  const qc = [cos(wp[3]), cos(wp[4])], qs = [sin(wp[3]), sin(wp[4])];
+  const s12 = st.stoch[0], s23 = st.stoch[1], sSm = max(s12, s23);
   const lo12 = IS[0].rs - 0.4 * IS[0].w - 0.01, hi12 = IS[1].rs + 0.4 * IS[1].w + 0.01;
   const lo23 = IS[1].rs - 0.4 * IS[1].w - 0.01, hi23 = IS[2].rs + 0.4 * IS[2].w + 0.01;
   // sawtooth
@@ -318,10 +338,11 @@ function paint(st) {
   // ground and wall colours
   const ghue = 0.42 + hue;
   const xX = CX - A * st.dlE, yX = cy + kA;
-  const sepCol = hsv(0.46 + hue, 0.22, 1, [0, 0, 0]), cycol = hsv(0.5 + hue, 0.75, 0.95, [0, 0, 0]);
-  const wallCol = hsv(0.47 + hue, 0.3, 0.8, [0, 0, 0]);
-  const chaosCol = hsv(0.93 + hue, 0.55, 0.9, [0, 0, 0]);
+  const sepCol = hsv(0.46 + hue, 0.22, 1, [0, 0, 0]), cycol = hsv(0.5 + hue, 0.7, 0.82, [0, 0, 0]);
+  const wallCol = hsv(0.47 + hue, 0.35, 0.95, [0, 0, 0]);
+  const chaosCol = hsv(0.92 + hue, 0.75, 0.95, [0, 0, 0]);
   const hotCol = hsv(0.45 + hue, 0.35, 1, [0, 0, 0]);
+  const sepI = 230 * 3;
   const wsp = [];
   for (let k = 0; k < WS.length; k++) {
     const ang = WS[k][0] + WS[k][2] * t, br = 0.5 + 0.5 * sin(TAU * t / WS[k][1] + k * 1.3);
@@ -336,7 +357,7 @@ function paint(st) {
       const t00 = gt[c0], t10 = gt[c0 + 1], t01 = gt[c0 + GX], t11 = gt[c0 + GX + 1];
       const tint = (t00 + (t10 - t00) * ffx) * (1 - ffy) + (t01 + (t11 - t01) * ffx) * ffy;
       // ground
-      hsv(ghue + 0.05 * tint, 0.9, (0.27 + 0.09 * exp(-(rho - 1.1) * (rho - 1.1) / 0.05)) * cl(gain, 0.45, 1.5), GROUND);
+      hsv(ghue + 0.05 * tint, 0.9, (0.34 + 0.08 * exp(-(rho - 1.1) * (rho - 1.1) / 0.05)) * cl(gain, 0.72, 1.4), GROUND);
       let r = GROUND[0] * 255, g = GROUND[1] * 255, bl = GROUND[2] * 255;
       // the flux label of this LED
       let lam = rho;
@@ -358,7 +379,8 @@ function paint(st) {
         if (lam < 0) lam = 0;
       }
       // islands
-      let inside = 0, oc = 0, sep = 0, loop = 0;
+      let inside = 0, bead = 0, oc = 0, sep = 0, loop = 0;
+      const dmp = 1 - 0.8 * sSm;
       for (let j = 0; j < 3; j++) {
         const I = IS[j];
         if (!I.on) continue;
@@ -366,7 +388,7 @@ function paint(st) {
         if (ax > 4.5 * w) continue;
         const cm = I.m === 2 ? C2[i] * I.cp + S2[i] * I.sp : C3[i] * I.cp + S3[i] * I.sp;
         const w2h = 0.5 * w * w, Q = xr * xr - w2h * cm;
-        if (Q >= w2h) lam += (xr < 0 ? -sqrt(Q) : sqrt(Q)) - xr;
+        if (Q >= w2h) lam += ((xr < 0 ? -sqrt(Q) : sqrt(Q)) - xr) * dmp;
         if (ax < 1.5 * w) {
           const mu = Q / w2h;
           const sm_ = I.m === 2 ? S2[i] * I.cp - C2[i] * I.sp : S3[i] * I.cp - C3[i] * I.sp;
@@ -375,17 +397,20 @@ function paint(st) {
           const vis = I.vis;
           const dl = abs(mu - 1) / gm;
           const dm = abs(mu + 0.1) / gm;
-          sep += vis * exp(-dl * dl / 1.0) * (0.3 + 0.7 * sqrt(max(0, 0.5 + 0.5 * cm)));
-          loop += vis * sm(0.07, 0.1, w) * exp(-dm * dm / 1.0) * (mu < 1 ? 1 : 0);
+          sep += vis * exp(-dl * dl / 1.69) * (0.3 + 0.7 * sqrt(max(0, 0.5 + 0.5 * cm)));
+          loop += vis * sm(0.075, 0.1, w) * exp(-dm * dm / 1.69) * (mu < 1 ? 1 : 0);
           const ins = vis * (1 - sm(-0.9, 0.9, (mu - 1) / gm));
           if (ins > inside) inside = ins;
-          oc += ins * exp(-(mu + 1) / 0.45);
+          const kb = ins * (1 - sm(-0.55, 0.5, mu));
+          if (kb > bead) bead = kb;
+          oc += ins * exp(-(mu + 1) / 0.4);
         }
       }
       // chaotic layer between overlapping chains
       let sto = 0;
-      if (s12 > 0.02) sto = s12 * sm(lo12 - 0.02, lo12 + 0.03, rho) * (1 - sm(hi12 - 0.03, hi12 + 0.02, rho));
-      if (s23 > 0.02) { const s2 = s23 * sm(lo23 - 0.02, lo23 + 0.03, rho) * (1 - sm(hi23 - 0.03, hi23 + 0.02, rho)); if (s2 > sto) sto = s2; }
+      let stl = 0;
+      if (s12 > 0.02) { const e0 = sm(lo12 - 0.06, lo12 + 0.02, rho) * (1 - sm(hi12 - 0.02, hi12 + 0.06, rho)); sto = s12 * sm(lo12 - 0.02, lo12 + 0.03, rho) * (1 - sm(hi12 - 0.03, hi12 + 0.02, rho)); stl = min(1, 1.6 * s12) * e0; }
+      if (s23 > 0.02) { const e0 = sm(lo23 - 0.06, lo23 + 0.02, rho) * (1 - sm(hi23 - 0.02, hi23 + 0.06, rho)); const s2 = s23 * sm(lo23 - 0.02, lo23 + 0.03, rho) * (1 - sm(hi23 - 0.03, hi23 + 0.02, rho)); if (s2 > sto) sto = s2; const l2 = min(1, 1.6 * s23) * e0; if (l2 > stl) stl = l2; }
       // pressure
       const lp = inside > 0.01 ? lam + (RHO1 > 0 ? 0 : 0) : lam;
       const edge = sm(1.03, 0.86, lp);
@@ -393,11 +418,11 @@ function paint(st) {
       const core = cr2 < 1 ? pow(1 - cr2, pw) * (lp < 0.45 ? coreLvl : 1 + (coreLvl - 1) * sm(0.45, 0.2, lp) * 0) : 0;
       let T = 0.06 * sm(1.14, 0.98, lp) + pedL * 0.30 * edge + 0.66 * core * (1 - 0.4 * cool * sm(1, 0.3, lp));
       if (flash > 0.01 && rho < RHO1) T += 0.2 * flash;
-      let tc = 0.07 + 0.93 * pow(cl(T, 0, 1), 0.9) + 0.07 * tint;
+      let tc = 0.07 + 0.93 * pow(cl(T, 0, 1), 0.9) + 0.13 * tint;
       tc = cl(tc, 0, 1);
       const ti = floor(tc * 255);
       const al = sm(1.2, 0.98, rho);
-      const vf = (0.86 + 0.14 * cl(gain, 0.6, 1.3)) * bright;
+      const vf = (0.76 + 0.24 * cl(gain, 0.6, 1.3)) * bright * (1 + sm(0.1, 0.6, rho) * (0.1 * (C2[i] * qc[0] + S2[i] * qs[0]) + 0.07 * (C3[i] * qc[1] + S3[i] * qs[1])));
       r += (lut[ti * 3] * 255 * vf - r) * al; g += (lut[ti * 3 + 1] * 255 * vf - g) * al; bl += (lut[ti * 3 + 2] * 255 * vf - bl) * al;
       // wall and strike spots
       if (rho > 1.05 && rho < 1.34) {
@@ -407,9 +432,9 @@ function paint(st) {
         for (let k = 0; k < 5; k++) hs += wsp[k][2] * exp(-(1 - (C1[i] * wsp[k][0] + S1[i] * wsp[k][1])) / 0.02);
         wv *= 0.8 + 0.5 * min(hs, 1.5);
         wv *= bright;
-        r += (wallCol[0] * 255 - r) * min(wv, 1) * 0.8 + hotCol[0] * 255 * wv * 0.1 * hs;
-        g += (wallCol[1] * 255 - g) * min(wv, 1) * 0.8 + hotCol[1] * 255 * wv * 0.1 * hs;
-        bl += (wallCol[2] * 255 - bl) * min(wv, 1) * 0.8 + hotCol[2] * 255 * wv * 0.1 * hs;
+        r += (wallCol[0] * 255 - r) * min(wv, 1) * 0.62 + hotCol[0] * 255 * wv * 0.1 * hs;
+        g += (wallCol[1] * 255 - g) * min(wv, 1) * 0.62 + hotCol[1] * 255 * wv * 0.1 * hs;
+        bl += (wallCol[2] * 255 - bl) * min(wv, 1) * 0.62 + hotCol[2] * 255 * wv * 0.1 * hs;
       }
       // chaos
       if (sto > 0.01) {
@@ -423,7 +448,7 @@ function paint(st) {
         if (ki >= 1 && ki <= NC) {
           const dd = abs(lam - ki / NC) / gr;
           let ln = exp(-dd * dd / 1.69);
-          ln *= (1 - 0.92 * inside) * (1 - 0.85 * sto);
+          ln *= (1 - 0.92 * inside) * (1 - 0.9 * stl);
           if (ki === NC) ln *= 0.9 * (0.6 + 0.4 * pedL);
           const li = floor(cl(tc + 0.18, 0, 1) * 255), k = ln * 0.9 * bright;
           r += (lul[li * 3] * 255 - r) * k; g += (lul[li * 3 + 1] * 255 - g) * k; bl += (lul[li * 3 + 2] * 255 - bl) * k;
@@ -431,10 +456,12 @@ function paint(st) {
       }
       // islands: a cool tint inside, a bright O-point, thin separatrix and inner loop
       if (inside > 0.01 || sep > 0.01) {
-        const o = min(oc, 1), kin = inside * (0.62 + 0.3 * o) * (1 - 0.5 * sto);
+        const o = min(oc, 1), kin = bead * 0.9 * (1 - 0.92 * sto);
         r += (cycol[0] * 255 - r) * kin; g += (cycol[1] * 255 - g) * kin; bl += (cycol[2] * 255 - bl) * kin;
-        const ks = min(sep + loop * 0.5, 1) * 0.85 * (1 - 0.6 * sto);
-        r += (sepCol[0] * 255 - r) * ks; g += (sepCol[1] * 255 - g) * ks; bl += (sepCol[2] * 255 - bl) * ks;
+        const ks = min(sep * 0.7, 1) * (1 - 0.9 * sto);
+        r += (lul[sepI] * 255 - r) * ks; g += (lul[sepI + 1] * 255 - g) * ks; bl += (lul[sepI + 2] * 255 - bl) * ks;
+        const kw = bead * o * o * 0.55 * (1 - sto);
+        r += (255 - r) * kw; g += (250 - g) * kw; bl += (245 - bl) * kw;
       }
       // the q = 1 flash
       if (flash > 0.02) {
