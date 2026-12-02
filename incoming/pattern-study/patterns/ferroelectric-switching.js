@@ -118,11 +118,11 @@ export function setup(params) {
     site: { x: new Float32Array(NSITE), y: new Float32Array(NSITE), s: new Float32Array(NSITE), m: new Float32Array(NSITE), r: new Float32Array(NSITE), life: new Float32Array(NSITE), age: new Float32Array(NSITE) },
     E: 0, g: 0.28, tint: new Float32Array(3),
   };
-  for (let i = 0; i < 12; i++) st.ph.push(rnd(st) * TAU);
+  for (let i = 0; i < 16; i++) st.ph.push(rnd(st) * TAU);
   st.lc = makeLattice(st, CGW, CGH, 4);
   st.lf = makeLattice(st, FGW, FGH, 3);
-  st.lu = makeLattice(st, 8, 14, 10);
-  st.ld = makeLattice(st, 8, 14, 10);
+  st.lu = makeLattice(st, 5, 8, 22);
+  st.ld = makeLattice(st, 5, 8, 22);
   for (let k = 0; k < NSITE; k++) spawnSite(st, k, true);
   // the pinning is stronger near the free edges
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -189,9 +189,9 @@ function frame(st, dt) {
   const T2 = 4.07 * (1 + 0.08 * sin(TAU * t / 71.1 + ph[1]));
   st.ph1 += TAU * dt / T1;
   st.ph2 += TAU * dt / T2;
-  const E0 = (0.05 + 0.085 * ks[1] + 0.0075 * ks[1] * ks[1]) * (1 + 0.16 * sin(TAU * t / 37.9 + ph[2]) + 0.12 * sin(TAU * t / 113.3 + ph[11]));
+  const E0 = (0.05 + 0.1 * ks[1]) * (1 + 0.2 * sin(TAU * t / 37.9 + ph[2]) + 0.17 * sin(TAU * t / 113.3 + ph[11]));
   const Eb = 0.16 * ks[2] + 0.04 * (sin(TAU * t / 173.7 + ph[0] * 2) + 0.7 * sin(TAU * t / 109.1 + ph[1] * 2)) * (0.3 + E0);
-  const g = 0.32 * (1 + 0.22 * sin(TAU * t / 57.3 + ph[3]) + 0.12 * sin(TAU * t / 131.3 + ph[0] + 1));
+  const g = 0.32 * (1 + 0.15 * max(0, ks[1] - 2)) * (1 + 0.22 * sin(TAU * t / 57.3 + ph[3]) + 0.12 * sin(TAU * t / 131.3 + ph[0] + 1));
   const Es = (sin(st.ph1) + 0.35 * sin(st.ph2 + 1.3)) / 1.35;
   st.E = E0 * Es + Eb;
   // the pinning drifts: a random walk on the sphere between the noise fields
@@ -200,8 +200,8 @@ function frame(st, dt) {
   const fm = 0.08 + 0.25 * pk;
   walkLattice(st, st.lc, dt, 16);
   walkLattice(st, st.lf, dt, 11);
-  walkLattice(st, st.lu, dt, 19);
-  walkLattice(st, st.ld, dt, 26);
+  walkLattice(st, st.lu, dt, 13);
+  walkLattice(st, st.ld, dt, 17);
   const S0 = st.site;
   for (let k = 0; k < NSITE; k++) {
     S0.age[k] += dt;
@@ -276,8 +276,11 @@ export function draw(display, params) {
   if (!st.init) update(0, { knobValues: st.k }, params);
   const P = st.P, t = st.time, k1 = st.ks[0];
   // the slow colour clocks of the domain interiors, and a tint that drifts over the film
-  const clU = sin(TAU * t / 97.3 + st.ph[4]), clD = sin(TAU * t / 71.9 + st.ph[5]);
-  const vU = 1 + 0.2 * sin(TAU * t / 61.7 + st.ph[6]), vD = 1 + 0.2 * sin(TAU * t / 43.3 + st.ph[7]);
+  const ph = st.ph;
+  const clU = 0.7 * sin(TAU * t / 97.3 + ph[4]) + 0.5 * sin(TAU * t / 41.3 + ph[12]);
+  const clD = 0.7 * sin(TAU * t / 71.9 + ph[5]) + 0.5 * sin(TAU * t / 33.1 + ph[13]);
+  const vU = 1 + 0.17 * sin(TAU * t / 61.7 + ph[6]) + 0.12 * sin(TAU * t / 27.7 + ph[14]);
+  const vD = 1 + 0.17 * sin(TAU * t / 43.3 + ph[7]) + 0.12 * sin(TAU * t / 23.9 + ph[15]);
   const hU0 = 0.084 + k1 + 0.022 * clU, hD0 = 0.52 + k1 + 0.03 * clD;
   // the slope of P, spread to its neighbours so that a small nucleus lights as one piece
   const gm = st.gm;
@@ -290,7 +293,7 @@ export function draw(display, params) {
       const i = (y + 1) * S + x + 1, p = P[i];
       const ap = p < 0 ? -p : p;
       // the tint of each big patch of film, a slow walk of its own
-      const tu = readLattice(st.lu, y * W + x), td = readLattice(st.ld, y * W + x);
+      const tu = cl(readLattice(st.lu, y * W + x), -1.5, 1.5), td = cl(readLattice(st.ld, y * W + x), -1.5, 1.5);
       // how far P sits from +-1: with the field along it, brighter
       const dep = cl(ap - 1, -0.3, 0.35);
       const gx = 0.5 * (P[i + 1] - P[i - 1]), gy = 0.5 * (P[i + S] - P[i - S]);
@@ -300,12 +303,12 @@ export function draw(display, params) {
       const bev = cl(-0.7 * gx - 0.7 * gy, -0.7, 0.7);
       const mu = cl(0.5 + 0.5 * p / 0.55, 0, 1);
       // up domain: amber to copper
-      const su = cl(0.68 + 1.7 * dep + 0.25 * bev, 0, 1);
-      hsv(hU0 + 0.03 * tu - 0.05 * (1 - su), 0.9 - 0.08 * su, (0.5 + 0.4 * su) * vU * (1 + 0.16 * tu));
+      const su = cl(0.68 + 1.3 * dep + 0.25 * bev, 0, 1);
+      hsv(hU0 + 0.03 * tu - 0.05 * (1 - su), 0.9 - 0.08 * su, (0.5 + 0.4 * su) * vU * (1 + 0.17 * tu));
       const ur = cr, ug = cg, ub = cb;
       // down domain: teal to cobalt
-      const sd = cl(0.72 + 1.7 * dep + 0.25 * bev, 0, 1);
-      hsv(hD0 + 0.04 * td + 0.09 * (1 - sd), 0.92 - 0.1 * sd, (0.28 + 0.42 * sd) * vD * (1 + 0.18 * td));
+      const sd = cl(0.72 + 1.3 * dep + 0.25 * bev, 0, 1);
+      hsv(hD0 + 0.038 * td + 0.09 * (1 - sd), 0.92 - 0.1 * sd, (0.28 + 0.42 * sd) * vD * (1 + 0.19 * td));
       const dr = cr, dg = cg, db = cb;
       let r = dr + (ur - dr) * mu, g = dg + (ug - dg) * mu, b = db + (ub - db) * mu;
       // the wall: a hot rim in the colour of the side it faces, a white core
