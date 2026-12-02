@@ -5,7 +5,7 @@
 // Author:  patternflow-lab
 // Date:    2026-12-02
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: H. B. G. Casimir, "On the attraction between two perfectly conducting plates", Proc. K. Ned. Akad. Wet. 51 (1948), from memory; finite conductivity is Lifshitz (1956), the first measurements Sparnaay (1958) and Lamoreaux (1997), and the pull-in of a sprung plate is the stiction of MEMS switches, all from memory. Exact here: the zero-point energy of a scalar field between two plates in one space dimension, E(d) = 1/2 times the sum of w_n exp(-w_n / L) over w_n = n pi / d, minus the same sum for the free continuum (a Simpson integral), taken numerically at every cutoff L, and the force as the difference -(E(d + h) - E(d - h)) / 2h with h = 0.25 LED; the closed form -pi / (24 d^2) (hbar = c = 1) is never put in. Against it the sum is within 1.7 percent wherever the gap holds three modes (L d / pi >= 3), 0.6 percent from five and 0.23 percent from eight (0.4 percent at the opening knobs and a 25 LED gap), and it falls under it as the cutoff drops under the first mode: to 41 percent at 8 LED and L = 0.17. The plates are a damped spring (damping ratio 1.15) whose far end is lowered slowly, so the equilibrium folds away when the gap reaches two thirds of the rest gap and the plates collapse (saddle-node pull-in), the spring constant being the one at which that fold falls at the rest gap of knob 2, found from the sum at a cutoff of 1.6. The pattern's own: the cling and the peel, the stiffness and the times, the sideways flow of each band (a waveguide dispersion with an invented transverse wavelength), the band brightness (a sharper cutoff than the sum's), the continuum outside as 54 plane waves, 14 broad and 40 fine, weighted as free space weights them and summed into a brightness between about 40 and 120, the fronts, and the colours.
+// Lineage: H. B. G. Casimir, "On the attraction between two perfectly conducting plates", Proc. K. Ned. Akad. Wet. 51 (1948), from memory; finite conductivity is Lifshitz (1956), the first measurements Sparnaay (1958) and Lamoreaux (1997), and the pull-in of a sprung plate is the stiction of MEMS switches, all from memory. Exact here: the zero-point energy of a scalar field between two plates in one space dimension, E(d) = 1/2 times the sum of w_n exp(-w_n / L) over w_n = n pi / d, minus the same sum for the free continuum (a Simpson integral), taken numerically at every cutoff L, and the force as the difference -(E(d + h) - E(d - h)) / 2h with h = 0.25 LED; the closed form -pi / (24 d^2) (hbar = c = 1) is never put in. Against it the sum is within 1.7 percent wherever the gap holds three modes (L d / pi >= 3), 0.6 percent from five and 0.23 percent from eight (0.4 percent at the opening knobs and a 25 LED gap), and it falls under it as the cutoff drops under the first mode: to 41 percent at 8 LED and L = 0.17. The plates are a damped spring (damping ratio 1.15) whose far end is lowered slowly, so the equilibrium folds away when the gap reaches two thirds of the rest gap and the plates collapse (saddle-node pull-in), the spring constant being the one at which that fold falls at the rest gap of knob 2, found from the sum at a cutoff of 1.6. The pattern's own: the cling and the peel, the stiffness and the times, the sideways flow of each band (a waveguide dispersion with an invented transverse wavelength), the band brightness (a sharper cutoff than the sum's), the continuum outside as 64 plane waves, 24 broad and 40 fine, weighted as free space weights them and summed into a brightness between about 40 and 120, the fronts, and the colours.
 // Round:   322
 // ===============================
 // @matrix 64x128
@@ -27,8 +27,8 @@ const DC = 8;                // gap at contact
 const DMAX = 46;             // widest gap
 const CV = 6;                // the speed of light, in LED a second, for how fast the picture runs
 const NM = 26;               // most bands between the plates
-const NL = 14, NH = 40, MO = NL + NH;   // travelling waves standing in for the continuum outside: broad ones, and fine ones
-const CVO = 10;              // how fast they run, LED a second
+const NL = 24, NH = 40, MO = NL + NH;   // travelling waves standing in for the continuum outside: broad ones, and fine ones
+const CVO = 12;              // how fast they run, LED a second
 const LREF = 1.6;            // the cutoff the spring is set against
 const G0 = 5, GS = 0.5, NG = 114;   // the force table, d = 5 to 61.5 LED
 const WS = 3.7, W2 = WS * WS, ZETA = 1.15, PEEL = 8;
@@ -159,7 +159,8 @@ export function setup(P) {
   P.ov = new Float32Array(MO * W);
   for (let j = 0; j < MO; j++) {
     const low = j < NL;
-    const k = low ? 0.04 * pow(0.5 / 0.04, (j + 0.5) / NL) : 0.7 * pow(1.3 / 0.7, (j - NL + 0.5) / NH);
+    // wavenumbers evenly spread in the logarithm, each jittered inside its cell so that no two frequencies are in ratio
+    const k = low ? 0.04 * pow(0.5 / 0.04, (j + 0.1 + 0.8 * Math.random()) / NL) : 0.7 * pow(1.3 / 0.7, (j - NL + 0.1 + 0.8 * Math.random()) / NH);
     // angle from the vertical
     const lean = low ? 1.6 : 1.0;
     const ang = Math.random() < (low ? 0.4 : 0.12) ? Math.random() * TAU : (Math.random() - 0.5) * lean + (Math.random() < 0.5 ? 0 : PI);
@@ -347,7 +348,7 @@ export function draw(display, P) {
   }
 
   // the fronts of the pull: where each one stands on its way to the plate, from the plate face outward
-  const amp = 0.36 + 0.4 * P.s;
+  const amp = 0.52 + 0.5 * P.s;
   const front = P.fr, fa = P.fa;
   let hitT = 0, hitB = 0;
   for (let i = 0; i < 6; i++) {
@@ -413,10 +414,12 @@ export function draw(display, P) {
           const df = front[fi] + 1.3 * sin(0.11 * x + P.cw[fi] + 0.5 * P.tau);
           const u = dist - df;
           if (u > 34 || u < -6) continue;
-          al += fa[fi] * (u < 0 ? exp(-(u * u) / 2.9) : exp(-u / 9));
+          // a front is brighter in places along its length, and the places drift
+          const mx = 0.66 + 0.2 * sin(0.19 * x + P.cw[fi] - 0.8 * P.tau) + 0.14 * sin(0.37 * x + 2 * P.cw[fi] + 0.6 * P.tau);
+          al += fa[fi] * mx * (u < 0 ? exp(-(u * u) / 2.9) : exp(-u / 9));
         }
         if (al > 0) {
-          al = al > 0.8 ? 0.8 : al;
+          al = al > 0.9 ? 0.9 : al;
           rr += (ch[0] - rr) * al; gg += (ch[1] - gg) * al; bb += (ch[2] - bb) * al;
         }
         r += wO * rr; g += wO * gg; b += wO * bb;
