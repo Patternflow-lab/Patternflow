@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Pace=0.2..6, Offspring=-1..1, Narrow=-1..1
 //
-// Knob 1: Hue. Turns the map, the offspring and the rings together. At 0 the contours are azure fading to violet and the offspring orange-gold. The rings, echoes and trail wander on 71, 113 and 167 s periods between ice white and a pale cyan or violet. A drift of up to 0.08 wanders on top of the knob.
+// Knob 1: Hue. Turns the map, the offspring and the rings together. At 0 the contours are azure fading to violet and the offspring orange-gold. The rings, echoes and trail wander between ice white and a strong cyan that leans green or violet, on periods of 71 to 167 s. A drift of up to 0.08 is added to the knob.
 // Knob 2: Pace. 0.2 to 6, opening at 2. Generations come 0.65 times Pace a second (1.3 at the opening, 3.9 at 6) and the valley moves at 0.1 plus 0.45 times Pace of its own seconds a second. At 0.2 a cloud comes every seven seconds.
 // Knob 3: Offspring. -1 to 1, opening at 0. Population lambda = 6 times 8 to the power of (Offspring + 1) / 2: 6 at -1, 17 at 0, 48 at 1, the best half chosen. Few make fat dots 4.5 LED across and a noisy ellipse. Many make 3.4 LED dots and a smooth ellipse.
 // Knob 4: Narrow. -1 to 1, opening at 0.06. The condition number of the valley: 1 at -1 (a round bowl, the ring a circle that shrinks onto the minimum), about 100 at the opening where the floor is 7 LED across, 700 at 1 where it is 2.7.
@@ -410,7 +410,7 @@ export function draw(display, params) {
   hsv(hotH, 0.38, 1); const wr = cr, wg = cg, wb = cb; // warm white
   // rings, echoes and trail wander between ice white and a cool tint
   const rt = 0.09 * sin(0.0885 * st.time + 0.3) + 0.07 * sin(0.0556 * st.time + 3.3) + 0.05 * sin(0.0376 * st.time + 5.1);
-  hsv(h0 - 0.02 + rt, 0.34 + 0.2 * sin(0.0711 * st.time + 1.9) + 0.1 * sin(0.0433 * st.time + 4.4), 1); const kr = cr, kg = cg, kb = cb;
+  hsv(h0 - 0.02 + rt, 0.4 + 0.27 * sin(0.0711 * st.time + 1.9) + 0.1 * sin(0.0433 * st.time + 4.4), 1); const kr = cr, kg = cg, kb = cb;
   hsv(h0 + 0.1, 0.5, 0.8); const dr = cr, dg = cg, db = cb; // what is let go
 
   // the distribution the cloud is drawn from, as an ellipse
