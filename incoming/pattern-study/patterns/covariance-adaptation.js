@@ -11,9 +11,9 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Pace=0.2..6, Offspring=-1..1, Narrow=-1..1
 //
-// Knob 1: Hue. Turns the map, the offspring and the rings together. At 0 the contours are azure fading to violet and the offspring orange-gold, with pale cool white rings. A slow drift of up to 0.08 wanders on top.
+// Knob 1: Hue. Turns the map, the offspring and the rings together. At 0 the contours are azure fading to violet and the offspring orange-gold. The rings, echoes and trail wander on 71, 113 and 167 s periods between ice white and a pale cyan or violet. A drift of up to 0.08 wanders on top of the knob.
 // Knob 2: Pace. 0.2 to 6, opening at 2. Generations come 0.65 times Pace a second (1.3 at the opening, 3.9 at 6) and the valley moves at 0.1 plus 0.45 times Pace of its own seconds a second. At 0.2 a cloud comes every seven seconds.
-// Knob 3: Offspring. -1 to 1, opening at 0. Population lambda = 6 times 8 to the power of (Offspring + 1) / 2: 6 at -1, 17 at 0, 48 at 1, the best half chosen. Few make fat dots 4.5 LED across and a noisy ellipse. Many make 3.4 LED dots and a smooth one that may not fall under 6.8 LED a sigma instead of 3.8.
+// Knob 3: Offspring. -1 to 1, opening at 0. Population lambda = 6 times 8 to the power of (Offspring + 1) / 2: 6 at -1, 17 at 0, 48 at 1, the best half chosen. Few make fat dots 4.5 LED across and a noisy ellipse. Many make 3.4 LED dots and a smooth ellipse.
 // Knob 4: Narrow. -1 to 1, opening at 0.06. The condition number of the valley: 1 at -1 (a round bowl, the ring a circle that shrinks onto the minimum), about 100 at the opening where the floor is 7 LED across, 700 at 1 where it is 2.7.
 //
 // The model. The valley is f = u^2 + e^2, u = a / La - u0 along it and e = (c - g(a)) / Lc across it, in LEDs: La about 36, Lc = La over the root of the condition number, g a floor bent up to 13 LED off straight. Centre, angle, bend and length drift on incommensurate sines and slow random walks. The minimum slides along the valley by up to 34 LED, and every 8 to 38 landscape seconds something jumps: the minimum to the far end, the whole valley 18 to 30 LED up or down, the angle by 0.6 to 1.2 radians, or the bend by 7 to 11 LED. For a third of every 93 landscape seconds the valley is swung 83 degrees, across the panel.
@@ -34,12 +34,12 @@ const LN10 = 2.302585093;
 
 const STEP = 1 / 30;
 const MAX_SD = 24, MAX_RATIO = 20; // the cloud's 1-sigma axes, in LEDs
-const minSd = (lam) => 3.4 + 0.07 * lam; // and the least they may be: 3.8 at 6 offspring, 4.6 at 17, 6.8 at 48
-const SIG_MIN = 1.4, SIG_MAX = 20; // the step size alone
-const MARGIN = 14; // LEDs the mean may leave the panel by before a restart
+const minSd = (lam) => 3.4 + 0.07 * lam; // the least they may be
+const SIG_MIN = 1.4, SIG_MAX = 20;
+const MARGIN = 14; // LEDs off the panel before a restart
 const NLUT = 1024;
 const LV0 = -2.5, LVSPAN = 4.6; // the map covers 4.6 decades of f, wider for a narrower valley, in bands of a third of a decade
-const CHIN = sqrt(2) * (1 - 1 / 8 + 1 / 84); // E|N(0, I)| in two dimensions
+const CHIN = sqrt(2) * (1 - 1 / 8 + 1 / 84);
 
 function rnd(st) {
   let t = (st.rs = (st.rs + 0x6d2b79f5) >>> 0);
@@ -408,7 +408,9 @@ export function draw(display, params) {
   const hotH = h0 - 0.43;
   hsv(hotH, 0.82, 1); const hr = cr, hg = cg, hb = cb;
   hsv(hotH, 0.38, 1); const wr = cr, wg = cg, wb = cb; // warm white
-  hsv(h0 - 0.02, 0.22, 1); const kr = cr, kg = cg, kb = cb; // the cool white of the rings
+  // rings, echoes and trail wander between ice white and a cool tint
+  const rt = 0.09 * sin(0.0885 * st.time + 0.3) + 0.07 * sin(0.0556 * st.time + 3.3) + 0.05 * sin(0.0376 * st.time + 5.1);
+  hsv(h0 - 0.02 + rt, 0.34 + 0.2 * sin(0.0711 * st.time + 1.9) + 0.1 * sin(0.0433 * st.time + 4.4), 1); const kr = cr, kg = cg, kb = cb;
   hsv(h0 + 0.1, 0.5, 0.8); const dr = cr, dg = cg, db = cb; // what is let go
 
   // the distribution the cloud is drawn from, as an ellipse
