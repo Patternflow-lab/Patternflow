@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Netrin=0.3..3, Recross=0..1, Bundling=0..1
 //
-// Knob 1: Hue. Turns both axon colours and the floor plate round the wheel together. At 0 the left-born axons are amber to gold, the right-born ones cyan to ice, and the midline is deep blue-violet.
+// Knob 1: Hue. 0 to 1, opening at 0. Turns both axon colours and the floor plate round the wheel together. At 0 the left-born axons are amber to gold, the right-born ones cyan to ice, and the midline is deep blue-violet.
 // Knob 2: Netrin. 0.3 to 3, opening at 2. The pull of the midline against the random walk of each growth cone. Low, they meander and many stall short of the floor plate; high, they run straight and fast like arrows.
 // Knob 3: Recross. 0 to 1, opening at 0. How far the Robo and Slit repulsion is weakened. At 0 nothing crosses back and the lanes next to the midline fill with parallel threads; toward 1 the cones turn back through the midline again and again and the lanes become a braid across it.
 // Knob 4: Bundling. 0 to 1, opening at 0.06. How strongly a growth cone follows the threads already laid. At the bottom a loose fan of fine threads; at the top a few thick bright cables with empty tissue between them.
@@ -194,6 +194,7 @@ function spawn(a, st, delay) {
   a.age = 0;
   a.fasc = 0;
   a.cross = 0;
+  a.dist = 0;
   a.wph = TAU * rnd();
   if (a.mode === 0) birth(a, st);
 }
@@ -262,7 +263,7 @@ function stepCone(st, a, dt) {
     // Slit pushes the cone out to its lane on the far side and it turns along the panel
     const side = a.side;
     const ds = (a.x - XM) * side;
-    const lane = a.lane * (1 - 0.7 * K3 * K3);
+    const lane = a.lane * (1 - 0.7 * K3 * K3) + 1.5 * sin(0.11 * a.dist + a.wph) * (1 - 0.6 * K3);
     const push = 0.35 + 0.65 * (1 - K3);
     const lat = cl((lane - ds) * 0.35, -0.6, 0.9) * push;
     const thd = atan2(a.ld, lat * side);
@@ -284,6 +285,7 @@ function stepCone(st, a, dt) {
     if (a.x > W - 1.8) { a.x = W - 1.8; a.th = PI - a.th; }
     const stepLen = spd * dt;
     a.run -= stepLen;
+    a.dist += stepLen;
     tractAdd(st, a.x, a.y, 0.45 * stepLen);
     I = 0.8 + 0.5 * cl(a.fasc, 0, 1) * (0.2 + 0.8 * K4);
     sg = 0.68 + 0.5 * K4 * a.fasc;
@@ -296,6 +298,7 @@ function stepCone(st, a, dt) {
     }
   }
   a.I = I;
+  if (a.th > TAU || a.th < -TAU) a.th = wrapPi(a.th);
   // lay the thread behind the tip
   const len = sqrt((a.x - ox) * (a.x - ox) + (a.y - oy) * (a.y - oy));
   const ns = max(1, Math.ceil(len / 0.35));
