@@ -9,7 +9,7 @@
 // Round:   324
 // ===============================
 // @matrix 64x128
-// @knobs Hue=0..1, Ignitions=0.5..4, Disorder=0.6..2.2, Memory=-1..1
+// @knobs Hue=0..1, Ignitions=0.5..4, Disorder=0.9..2.4, Memory=-1..1
 //
 // Knob 1: Hue. 0 to 1, opening at 0. Turns every colour round the wheel with its brightness kept; at 0 the fronts burn gold-white, age through coral and magenta to deep indigo over an ink-violet ground, and the threads are cream.
 // Knob 2: Ignitions. 0.5 to 4, opening at 2. How many new fires are lit on dry nodes in ten seconds; few give wide territories with long trunks, many give a crowded mosaic of small ones cut by seams.
@@ -59,7 +59,8 @@ function speedOf(s) {
 const NODE_SPEED = 3; // nodes a second, 6 LED
 const LBASE = 11;
 const DRYLEAN = 3;
-const TWIST = 0.16; // the spread of the territories' own hue turns
+const TWIST = 0.07; // the spread of the territories' own hue turns
+const LAMP = 0.12; // how strongly the wandering light shades the panel
 const TMAX = 4; // the slowest link, in seconds a unit length
 
 let spare = 0, hasSpare = false;
@@ -71,12 +72,13 @@ function gauss() {
 }
 
 // ---- colours: a ramp over a node's age as a share of its lifetime, two variants mixed per territory
-const RAMP_A = [[0, 255, 214, 120], [0.06, 255, 150, 60], [0.22, 232, 86, 70], [0.5, 190, 38, 128], [0.78, 120, 32, 156], [1, 78, 26, 138]];
-const RAMP_B = [[0, 255, 200, 96], [0.06, 255, 128, 44], [0.22, 224, 66, 96], [0.5, 164, 32, 144], [0.78, 100, 34, 160], [1, 66, 28, 140]];
+const RAMP_A = [[0, 255, 214, 120], [0.06, 255, 150, 60], [0.22, 240, 92, 104], [0.5, 194, 40, 150], [0.78, 120, 34, 166], [1, 78, 28, 146]];
+const RAMP_B = [[0, 255, 200, 96], [0.06, 255, 136, 52], [0.22, 244, 104, 86], [0.5, 176, 36, 160], [0.78, 104, 36, 172], [1, 68, 30, 150]];
 const HOT = [255, 238, 196];
 const DRY = [18, 10, 46];
-const EMBER = [84, 18, 30];
+const EMBER = [80, 14, 46];
 const CREAM = [255, 240, 206];
+const WARM = [255, 138, 92];
 const INK = [26, 8, 54];
 const FLASH = [255, 226, 170];
 
@@ -110,6 +112,7 @@ function buildColours(st, hue) {
   turnRGB(m, DRY[0], DRY[1], DRY[2], st.dry, 0);
   turnRGB(m, EMBER[0], EMBER[1], EMBER[2], st.ember, 0);
   turnRGB(m, CREAM[0], CREAM[1], CREAM[2], st.cream, 0);
+  turnRGB(m, WARM[0], WARM[1], WARM[2], st.warm, 0);
   turnRGB(m, INK[0], INK[1], INK[2], st.ink, 0);
   turnRGB(m, FLASH[0], FLASH[1], FLASH[2], st.flash, 0);
   st.hue = hue;
@@ -119,18 +122,19 @@ function buildColours(st, hue) {
 const HCAP = 1 << 16;
 function makeState() {
   const st = {
-    T: 0, haz: 0, lastWet: 0, rate: 0.2, sig: 0.6, L: 37, owner: 0,
+    T: 0, haz: 0, lastWet: 0, rate: 0.2, sig: 0.9, L: 37, owner: 0,
     g: new Float32Array(4 * NN),
     wet: new Uint8Array(NN), arr: new Float64Array(NN), par: new Int32Array(NN), own: new Int32Array(NN),
-    dryAt: new Float64Array(NN).fill(-1e9), dtone: new Float32Array(NN).fill(0.5), sub: new Float32Array(NN), seam: new Uint8Array(NN),
-    q: new Int32Array(NN), qh: 0, qn: 0,
+    dryAt: new Float64Array(NN).fill(-1e9), dtone: new Float32Array(NN).fill(0.5), sub: new Float32Array(NN), dep: new Int32Array(NN), last: new Int32Array(NN), seam: new Uint8Array(NN),
+    nWet: 0, dK: new Float64Array(NN), dA: new Float64Array(NN), dV: new Int32Array(NN), dn: 0, dL: -1, ord: new Float64Array(NN), nOrd: 0,
     hT: new Float64Array(HCAP), hA: new Float64Array(HCAP), hV: new Int32Array(HCAP), hP: new Int32Array(HCAP), hO: new Int32Array(HCAP), hn: 0,
-    ownW: new Float32Array(4096), ownC: new Float32Array(4096), ownS: new Float32Array(4096), flashes: [],
+    lz: new Float32Array(LGX * LGY), ownW: new Float32Array(4096), ownF: new Float32Array(4096).fill(1), ownC: new Float32Array(4096), ownS: new Float32Array(4096), flashes: [],
     lutA: new Float32Array(LUTN * 3), lutB: new Float32Array(LUTN * 3),
-    hot: new Float32Array(3), dry: new Float32Array(3), ember: new Float32Array(3), cream: new Float32Array(3), flash: new Float32Array(3), hue: -1,
+    hot: new Float32Array(3), dry: new Float32Array(3), ember: new Float32Array(3), cream: new Float32Array(3), warm: new Float32Array(3), flash: new Float32Array(3), hue: -1,
     nc: new Float32Array(NN * 3), nb: new Float32Array(NN * 3), buf: new Float32Array(NPX * 3), thr: new Float32Array(NPX), tws: new Float32Array(NPX), hal: new Float32Array(NPX), ink: new Float32Array(3),
   };
   for (let i = 0; i < 4 * NN; i++) st.g[i] = gauss();
+  for (let i = 0; i < LGX * LGY; i++) st.lz[i] = gauss();
   return st;
 }
 
@@ -163,22 +167,57 @@ function heapPop(st) {
   hT[i] = t; hA[i] = a; hV[i] = v; hP[i] = p; hO[i] = o;
 }
 
-// a node is wetted: it joins the queue (kept in arrival order) and offers itself to every dry neighbour
+// the drying heap: each wet node once, keyed by the time it dries, the arrival it was filed with kept
+// so that a node wetted again is told apart from its old entry
+function dryPush(st, k, v, a) {
+  const dK = st.dK, dA = st.dA, dV = st.dV;
+  let i = st.dn++;
+  while (i > 0) {
+    const q = (i - 1) >> 1;
+    if (dK[q] <= k) break;
+    dK[i] = dK[q]; dA[i] = dA[q]; dV[i] = dV[q];
+    i = q;
+  }
+  dK[i] = k; dA[i] = a; dV[i] = v;
+}
+function dryPop(st) {
+  const dK = st.dK, dA = st.dA, dV = st.dV;
+  const n = --st.dn;
+  if (n <= 0) return;
+  const k = dK[n], a = dA[n], v = dV[n];
+  let i = 0;
+  for (;;) {
+    let c = 2 * i + 1;
+    if (c >= n) break;
+    if (c + 1 < n && dK[c + 1] < dK[c]) c++;
+    if (dK[c] >= k) break;
+    dK[i] = dK[c]; dA[i] = dA[c]; dV[i] = dV[c];
+    i = c;
+  }
+  dK[i] = k; dA[i] = a; dV[i] = v;
+}
+const lifeOf = (st, v) => st.L * st.ownF[st.own[v] & 4095];
+// a new Memory files every wet node again under its new drying time
+function refile(st) {
+  st.dn = 0; st.dL = st.L;
+  for (let v = 0; v < NN; v++) if (st.wet[v]) dryPush(st, st.arr[v] + lifeOf(st, v), v, st.arr[v]);
+}
+
+// a node is wetted: it is filed for drying and offers itself to every dry neighbour
 function settle(st, v, t, p, o) {
-  st.wet[v] = 1; st.arr[v] = t; st.par[v] = p; st.own[v] = o; st.lastWet = t;
-  st.q[(st.qh + st.qn) % NN] = v; st.qn++;
+  st.wet[v] = 1; st.arr[v] = t; st.par[v] = p; st.own[v] = o; st.lastWet = t; st.nWet++;
+  dryPush(st, t + lifeOf(st, v), v, t);
   const inv = speedOf(st.sig) / NODE_SPEED, sig = st.sig, g = st.g;
   for (let d = 0; d < 8; d++) {
     const u = NB[v * 8 + d];
-    if (u < 0 || st.wet[u]) continue;
+    if (u < 0 || st.wet[u] || st.last[u] === o) continue;
     heapPush(st, t + LEN[d] * min(exp(sig * g[LK[v * 8 + d]]) * inv, TMAX), u, v, t, o);
   }
 }
-// the oldest node dries: its links are drawn afresh
-function dryOldest(st, t) {
-  const v = st.q[st.qh];
-  st.qh = (st.qh + 1) % NN; st.qn--;
-  st.wet[v] = 0; st.dryAt[v] = t; st.dtone[v] = st.ownW[st.own[v] & 4095];
+// a node dries: its links are drawn afresh
+function dryNode(st, v, t) {
+  st.nWet--;
+  st.wet[v] = 0; st.dryAt[v] = t; st.last[v] = st.own[v]; st.dtone[v] = st.ownW[st.own[v] & 4095];
   for (let d = 0; d < 8; d++) { const l = LK[v * 8 + d]; if (l >= 0) st.g[l] = gauss(); }
 }
 function ignite(st, t) {
@@ -191,6 +230,7 @@ function ignite(st, t) {
   if (v < 0) return;
   const o = ++st.owner;
   st.ownW[o & 4095] = rnd();
+  st.ownF[o & 4095] = cl(exp(0.5 * gauss()), 0.45, 2.2);
   const th = (rnd() - 0.5) * TWIST * TAU;
   st.ownC[o & 4095] = cos(th); st.ownS[o & 4095] = sin(th);
   settle(st, v, t, -1, o);
@@ -208,20 +248,24 @@ function knobsOf(st, k) {
 // Ignitions are a Poisson process whose rate leans on how much of the panel lies dry (DRYLEAN), so a
 // wide dry stretch is lit sooner and a nearly full panel waits; the hazard left over carries across steps.
 function step(st, dt) {
-  const end = st.T + dt, L = st.L;
-  const re = st.rate * cl(DRYLEAN * (1 - st.qn / NN), 0.2, 3);
+  const end = st.T + dt;
+  if (st.L !== st.dL) refile(st);
+  const re = st.rate * cl(DRYLEAN * (1 - st.nWet / NN), 0.2, 3);
   let tI = st.T + st.haz / re;
   for (;;) {
-    const tD = st.qn > 0 ? st.arr[st.q[st.qh]] + L : Infinity;
+    while (st.dn > 0 && !(st.wet[st.dV[0]] && st.arr[st.dV[0]] === st.dA[0])) dryPop(st);
+    const tD = st.dn > 0 ? st.dK[0] : Infinity;
     const tH = st.hn > 0 ? st.hT[0] : Infinity;
     if (tD <= tH && tD <= tI) {
       if (tD > end) break;
-      dryOldest(st, max(tD, st.T));
+      const v = st.dV[0];
+      dryPop(st);
+      dryNode(st, v, max(tD, st.T));
     } else if (tH <= tI) {
       if (tH > end) break;
       const v = st.hV[0], p = st.hP[0], pa = st.hA[0], o = st.hO[0];
       heapPop(st);
-      if (!st.wet[v] && st.wet[p] && st.arr[p] === pa) settle(st, v, tH, p, o);
+      if (!st.wet[v] && st.wet[p] && st.arr[p] === pa && st.last[v] !== o) settle(st, v, tH, p, o);
     } else {
       if (tI > end) break;
       ignite(st, tI);
@@ -239,18 +283,20 @@ export function setup(params) {
 }
 
 export function update(dt, input, params) {
-  const k = (input && input.knobValues) || [0, 2, 0.6, 0.06];
+  const k = (input && input.knobValues) || [0, 2, 0.9, 0.06];
   let st = params.st;
   if (!st) {
     st = params.st = makeState();
     knobsOf(st, k);
     // start mid-story: forty seconds of the model at these knobs
-    for (let i = 0; i < 400; i++) step(st, 0.1);
+    for (let i = 0; i < 400; i++) { step(st, 0.1); wanderLight(st, 0.1); }
   }
   knobsOf(st, k);
   const hue = k[0] - floor(k[0]);
   if (hue !== st.hue) buildColours(st, hue);
-  step(st, cl(dt || 0, 0, 0.5));
+  const d = cl(dt || 0, 0, 0.5);
+  step(st, d);
+  wanderLight(st, d);
 }
 
 // ---- drawing ---------------------------------------------------------------------
@@ -259,7 +305,7 @@ const IX = new Int32Array(W), FX = new Float32Array(W), IY = new Int32Array(H), 
 for (let x = 0; x < W; x++) { const g = cl((x - 0.5) / 2, 0, NX - 1.001); IX[x] = floor(g); FX[x] = g - floor(g); }
 for (let y = 0; y < H; y++) { const g = cl((y - 0.5) / 2, 0, NY - 1.001); IY[y] = floor(g); FY[y] = g - floor(g); }
 
-const SMIN = 12, SMAX = 500;
+const SMIN = 20, SMAX = 500;
 // three plane waves over the node grid for the ground, wavelengths 70 to 120 LED
 const WAVE = new Float32Array(NN * 3);
 for (let v = 0; v < NN; v++) {
@@ -268,17 +314,45 @@ for (let v = 0; v < NN; v++) {
   WAVE[v * 3 + 1] = TAU * (x * -0.85 + y * 0.53) / 70;
   WAVE[v * 3 + 2] = TAU * (x * 0.2 - y * 0.98) / 120;
 }
+// the wet nodes in order of arrival (a parent always comes before its children), then the subtree
+// sizes summed from the newest back to the oldest
 function subtrees(st) {
-  const { q, sub, par, wet, arr } = st;
-  for (let k = 0; k < st.qn; k++) sub[q[(st.qh + k) % NN]] = 1;
-  for (let k = st.qn - 1; k >= 0; k--) {
-    const v = q[(st.qh + k) % NN], p = par[v];
+  const { ord, sub, par, wet, arr } = st;
+  let n = 0;
+  for (let v = 0; v < NN; v++) if (wet[v]) { ord[n++] = floor(arr[v] * 1000) * 4096 + v; sub[v] = 1; }
+  st.nOrd = n;
+  ord.subarray(0, n).sort();
+  for (let k = n - 1; k >= 0; k--) {
+    const v = ord[k] % 4096, p = par[v];
     if (p >= 0 && wet[p] && arr[p] < arr[v]) sub[p] += sub[v];
+  }
+  // and the depth of each node below the root it still hangs from, oldest first
+  const dep = st.dep;
+  for (let k = 0; k < n; k++) {
+    const v = ord[k] % 4096, p = par[v];
+    dep[v] = p >= 0 && wet[p] && arr[p] < arr[v] ? dep[p] + 1 : 0;
+  }
+}
+
+// a coarse light over the panel, 5 by 9 points 16 LED apart, each wandering on its own (an
+// Ornstein-Uhlenbeck walk with a 25 s memory), read at every node; it never comes back to a state
+const LGX = 5, LGY = 9, LIGHT = new Float32Array(NN);
+function wanderLight(st, dt) {
+  const z = st.lz, a = exp(-dt / 25), b = sqrt(1 - a * a);
+  for (let i = 0; i < z.length; i++) z[i] = z[i] * a + b * gauss();
+}
+function readLight(st) {
+  const z = st.lz;
+  for (let v = 0; v < NN; v++) {
+    const gx = ((v % NX) * 2 + 1) / 16, gy = (((v / NX) | 0) * 2 + 1) / 16;
+    const i = min(LGX - 2, floor(gx)), j = min(LGY - 2, floor(gy)), fx = gx - i, fy = gy - j, o = j * LGX + i;
+    const zz = (z[o] * (1 - fx) + z[o + 1] * fx) * (1 - fy) + (z[o + LGX] * (1 - fx) + z[o + LGX + 1] * fx) * fy;
+    LIGHT[v] = exp(LAMP * zz);
   }
 }
 
 function nodeColours(st) {
-  const { wet, arr, own, seam, nc, lutA, lutB, hot, dry, ember, dryAt, dtone, ownW, ownC, ownS, ink } = st;
+  const { wet, arr, own, seam, nc, lutA, lutB, hot, dry, ember, dryAt, dtone, ownW, ownF, ownC, ownS, ink } = st;
   const T = st.T, invL = 1 / st.L;
   seam.fill(0);
   for (let v = 0; v < NN; v++) {
@@ -294,7 +368,7 @@ function nodeColours(st) {
   for (let v = 0; v < NN; v++) {
     const o = v * 3;
     if (wet[v]) {
-      const a = T - arr[v], u = a * invL;
+      const a = T - arr[v], u = a * invL / ownF[own[v] & 4095];
       const oi = own[v] & 4095, i = min(LUTN - 1, (u * (LUTN - 1)) | 0) * 3, w = ownW[oi];
       let r = lutA[i] + (lutB[i] - lutA[i]) * w, g = lutA[i + 1] + (lutB[i + 1] - lutA[i + 1]) * w, b = lutA[i + 2] + (lutB[i + 2] - lutA[i + 2]) * w;
       // each territory's colours are turned a little its own way round the wheel (in the YIQ chroma plane)
@@ -305,12 +379,12 @@ function nodeColours(st) {
       r += (hot[0] - r) * h; g += (hot[1] - g) * h; b += (hot[2] - b) * h;
       // a seam darkens as it ages: fronts that have just met still burn together
       if (seam[v]) { const k = 0.85 * cl((u - 0.04) * 5, 0, 1); r += (ink[0] - r) * k; g += (ink[1] - g) * k; b += (ink[2] - b) * k; }
-      const sh = 1 + 0.08 * (sin(WAVE[v * 3 + 1] + p3) + sin(WAVE[v * 3 + 2] - p4));
+      const sh = LIGHT[v] * (1 + 0.06 * (sin(WAVE[v * 3 + 1] + p3) + sin(WAVE[v * 3 + 2] - p4)));
       nc[o] = r * sh; nc[o + 1] = g * sh; nc[o + 2] = b * sh;
     } else {
-      const f = cl(-0.05 + 1.1 * dtone[v] + 0.14 * (sin(WAVE[v * 3] + p0) + sin(WAVE[v * 3 + 1] - p1) + sin(WAVE[v * 3 + 2] + p2)), 0, 1);
+      const f = cl(-0.05 + 1.1 * dtone[v] + 2 * (LIGHT[v] - 1) + 0.14 * (sin(WAVE[v * 3] + p0) + sin(WAVE[v * 3 + 1] - p1) + sin(WAVE[v * 3 + 2] + p2)), 0, 1);
       const rr = exp(-(T - dryAt[v]) / 2.5);
-      const r = dry[0] + (ember[0] - dry[0]) * f, g = dry[1] + (ember[1] - dry[1]) * f, b = dry[2] + (ember[2] - dry[2]) * f;
+      const r = (dry[0] + (ember[0] - dry[0]) * f) * LIGHT[v], g = (dry[1] + (ember[1] - dry[1]) * f) * LIGHT[v], b = (dry[2] + (ember[2] - dry[2]) * f) * LIGHT[v];
       nc[o] = r + (lutA[e0] - r) * rr;
       nc[o + 1] = g + (lutA[e0 + 1] - g) * rr;
       nc[o + 2] = b + (lutA[e0 + 2] - b) * rr;
@@ -369,29 +443,33 @@ function capsule(st, ax, ay, bx, by, rad, a, k) {
     }
 }
 function threads(st) {
-  const { q, sub, par, wet, arr } = st;
+  const { ord, sub, par, wet, arr, own, ownF } = st;
   st.thr.fill(0); st.hal.fill(0);
   const T = st.T, invL = 1 / st.L, lr = 1 / log(SMAX / SMIN);
-  for (let k = 0; k < st.qn; k++) {
-    const v = q[(st.qh + k) % NN], p = par[v];
+  for (let k = 0; k < st.nOrd; k++) {
+    const v = ord[k] % 4096, p = par[v];
     if (p < 0 || !wet[p] || arr[p] >= arr[v] || sub[v] < 0.7 * SMIN) continue;
     const s = cl(log(sub[v] / SMIN) * lr, 0, 1);
-    const u = (T - arr[v]) * invL;
-    const a = cl((1 - u) / 0.18, 0, 1) * cl((sub[v] - 0.7 * SMIN) / (0.5 * SMIN), 0, 1);
+    const u = (T - arr[v]) * invL / ownF[own[v] & 4095];
+    // a thread fades out as its stretch of the territory ages, near a root it has lost (or just grown
+    // from) and at its twig end
+    const life = cl((0.84 - u) / 0.18, 0, 1);
+    const a = min(1, 2 * life) * cl((st.dep[v] - 1) / 4, 0, 1) * cl((sub[v] - 0.7 * SMIN) / (0.5 * SMIN), 0, 1);
     if (a <= 0.02) continue;
     // corners cut: from the middle of this link to the middle of the parent's, so a geodesic reads as a curve, not a staircase
     const vx = (v % NX) * 2 + 1, vy = ((v / NX) | 0) * 2 + 1, px = (p % NX) * 2 + 1, py = ((p / NX) | 0) * 2 + 1;
     const gp = par[p];
     let bx = px, by = py;
     if (gp >= 0 && wet[gp] && arr[gp] < arr[p]) { bx = (px + (gp % NX) * 2 + 1) / 2; by = (py + ((gp / NX) | 0) * 2 + 1) / 2; }
-    capsule(st, (vx + px) / 2, (vy + py) / 2, bx, by, 1 + 0.6 * s, a, cl((sub[v] - SMIN) / (2 * SMIN), 0, 1));
+    capsule(st, (vx + px) / 2, (vy + py) / 2, bx, by, 1 + 0.6 * s, a, life * (0.55 + 0.45 * cl((sub[v] - SMIN) / (2 * SMIN), 0, 1)));
   }
 }
 
 export function draw(display, params) {
-  if (!params.st) update(0, { knobValues: [0, 2, 0.6, 0.06] }, params);
-  const st = params.st, buf = st.buf, thr = st.thr, tws = st.tws, hal = st.hal, cr = st.cream, ink = st.ink, fl = st.flash;
+  if (!params.st) update(0, { knobValues: [0, 2, 0.9, 0.06] }, params);
+  const st = params.st, buf = st.buf, thr = st.thr, tws = st.tws, hal = st.hal, cr = st.cream, wm = st.warm, ink = st.ink, fl = st.flash;
   subtrees(st);
+  readLight(st);
   nodeColours(st);
   blurNodes(st);
   field(st);
@@ -401,11 +479,10 @@ export function draw(display, params) {
     if (h <= 0 && c <= 0) continue;
     const p = i * 3, k = tws[i];
     let r = buf[p], g = buf[p + 1], b = buf[p + 2];
-    const lr = r + (255 - r) * 0.42, lg = g + (255 - g) * 0.42, lb = b + (255 - b) * 0.42;
     r += (ink[0] - r) * h; g += (ink[1] - g) * h; b += (ink[2] - b) * h;
-    buf[p] = r + (lr + (cr[0] - lr) * k - r) * c;
-    buf[p + 1] = g + (lg + (cr[1] - lg) * k - g) * c;
-    buf[p + 2] = b + (lb + (cr[2] - lb) * k - b) * c;
+    buf[p] = r + (wm[0] + (cr[0] - wm[0]) * k - r) * c;
+    buf[p + 1] = g + (wm[1] + (cr[1] - wm[1]) * k - g) * c;
+    buf[p + 2] = b + (wm[2] + (cr[2] - wm[2]) * k - b) * c;
   }
   // a fresh ignition flashes: a soft disc that widens and fades in a second and a half
   for (const f of st.flashes) {
