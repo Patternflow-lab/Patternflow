@@ -35,13 +35,24 @@ const RX = 32, RY = 64;     // every wall is measured from this point, which sta
 const M = 9;                // walls
 const NP = 64;              // samples of the central path
 const NF = 7;               // Newton steps in the fan
-const MU_LO = 0.45, MU_HI = 400;   // the ends of the path, in LEDs
+const MU_LO = 0.45, MU_HI = 400;   // the path is drawn between these
+const MU_A = 1.2, MU_B = 150;      // and the iterate stays between these   // the ends of the path, in LEDs
 
 // the outline the walls come from, clockwise from the top: a small cut at the top right, the right side with a kink, the bottom right cut, the bottom, a cut at the bottom left, the left side and the top left cut
 const OUTLINE = [[52, 2], [62.2, 9], [62.6, 70], [62, 115], [51, 126.2], [10, 126.5], [2, 118], [1.6, 16], [10, 3.2]];
 // how far each wall may move out (up) and in (dn) in LEDs at full wander, and how far it may turn, in radians
 const UP = [10, 1, 1, 13, 1, 11, 1, 12, 1];
 const DN = [6, 11, 11, 8, 9, 8, 11, 9, 9];
+const PAL = [[0.72, 0.5], [0.82, 0.64], [0.58, 0.38], [0.67, 0.5]];
+// the haze: plane waves of light and tint that drift over the whole panel, each on its own speed, outside the model
+const NHV = 14, NHH = 6, NBA = 32;
+const HZ = [];
+for (let k = 0; k < NHV + NHH; k++) {
+  const ang = k * 2.39996 + 0.5;
+  const lam = 20 + 40 * ((k * 0.7548776662) % 1);
+  const kk = TAU / lam;
+  HZ.push({ kx: kk * cos(ang), ky: kk * sin(ang) * 0.55, w: (0.03 + 0.11 * ((k * 0.5698402909) % 1)) * (k % 2 ? 1 : -1), p: TAU * ((k * 0.3247179572) % 1) });
+}
 const TURN = [0.2, 0.11, 0.14, 0.2, 0.1, 0.2, 0.11, 0.2, 0.09];
 
 function hsv(h, s, v, o) {
@@ -93,6 +104,8 @@ function init() {
     px: new Float64Array(NP + 2), py: new Float64Array(NP + 2), pm: new Float64Array(NP + 2),
     fx: new Float64Array(NF + 1), fy: new Float64Array(NF + 1),
     fr: new Float32Array(N * 3),
+    sx: new Float64Array((NHV + NHH) * W), cx2: new Float64Array((NHV + NHH) * W), sy: new Float64Array((NHV + NHH) * H), cy2: new Float64Array((NHV + NHH) * H),
+    ba: new Float64Array(NBA),
     cov: new Float32Array(N), cr: new Float32Array(N), cg: new Float32Array(N), cb: new Float32Array(N),
     halo: new Float32Array(N),
     o: [0, 0, 0], o2: [0, 0, 0],
@@ -183,7 +196,9 @@ export function draw(display, params) {
   const S = params.s;
   const t = S.t + 11;
   const K = S.kk;
-  const hue0 = cl(K[0], 0, 1);
+  // the knob walks between four pairs of hues, so no setting lands on orange or olive: where the bands start in the bowl and where they end at the walls
+  const hu = cl(K[0], 0, 1) * 3, hi = min(2, floor(hu)), hf = sm(0, 1, hu - hi);
+  const hStart = PAL[hi][0] + (PAL[hi + 1][0] - PAL[hi][0]) * hf, hEnd = PAL[hi][1] + (PAL[hi + 1][1] - PAL[hi][1]) * hf;
   const kap = 0.1 + 0.9 * Math.pow(cl(K[1], 0, 4) / 4, 0.8);
   const k3 = cl(K[2], -1, 1);
   const k4 = cl(K[3], -1, 1);
@@ -202,7 +217,7 @@ export function draw(display, params) {
 
   // ---- the objective, turning slowly and swinging
   const amp = 0.28 * exp(1.15 * k4);
-  const al = 0.6 + 0.021 * t + amp * (0.6 * sin(0.083 * t + 1.0) + 0.4 * sin(0.0467 * t + 3.0) + 0.25 * sin(0.0213 * t + 0.5));
+  const al = 0.6 + 0.45 * k4 + 0.021 * t + amp * (0.6 * sin(0.083 * t + 1.0) + 0.4 * sin(0.0467 * t + 3.0) + 0.25 * sin(0.0213 * t + 0.5));
   const cxu = cos(al), cyu = sin(al);
 
   // ---- the optimal corner: the best of the corners of the polygon
@@ -249,11 +264,12 @@ export function draw(display, params) {
 
   // ---- the iterate: mu goes up and down on three waves that do not divide one another
   const w3 = 0.55 * sin(0.0731 * t + 0.4) + 0.3 * sin(0.1117 * t + 2.2) + 0.25 * sin(0.0419 * t + 4.1) + 0.12 * sin(0.2371 * t + 1.3);
-  const pp = 0.5 + 0.5 * tanh(1.25 * (w3 + 0.5 * k3));
-  const lnmu = lnHi + (lnLo - lnHi) * pp;
+  const pp = 0.5 + 0.46 * tanh(0.9 * (w3 * 1.1 + 0.8 * k3));
+  const lnmu = log(MU_B) + (log(MU_A) - log(MU_B)) * pp;
   const mu0 = exp(lnmu);
-  let jn = floor(pp * (NP - 1));
-  jn = cl(jn, 0, NP - 1) + 1;
+  // the sample of the path just before mu0 gives the Newton iteration its start
+  let jn = 0;
+  while (jn < NP && pm[jn + 1] > mu0) jn++;
   pathPoint(S, px[jn], py[jn], cxu, cyu, mu0, o);
   const dotx = o[0], doty = o[1];
 
@@ -295,14 +311,23 @@ export function draw(display, params) {
     });
   }
 
+  // ---- the haze tables: sin and cos of each wave along the columns and along the rows
+  for (let k = 0; k < NHV + NHH; k++) {
+    const hz = HZ[k], ph = hz.w * t + hz.p;
+    for (let x = 0; x < W; x++) { const a = hz.kx * x + ph; S.sx[k * W + x] = sin(a); S.cx2[k * W + x] = cos(a); }
+    for (let y = 0; y < H; y++) { const a = hz.ky * y; S.sy[k * H + y] = sin(a); S.cy2[k * H + y] = cos(a); }
+  }
+  // each band index has a brightness of its own that wanders
+  for (let k = 0; k < NBA; k++) S.ba[k] = 1 + 0.3 * sin((0.035 + 0.09 * ((k * 0.6180339887) % 1)) * t + TAU * ((k * 0.4142135624) % 1));
+
   // ---- the field
   const fr = S.fr;
   const sv = S.sv, load = S.load;
   const rgb = S.o, rg2 = S.o2;
-  const BS = 0.42 + 6 / mub;       // the spacing of the levels of f, wide enough that the bands far from the bowl stay six LEDs apart
+  const BS = 0.5 + 7 / mub;       // the spacing of the levels of f, wide enough that the bands far from the bowl stay six LEDs apart
   const hg = 0.03 * sin(0.0127 * t + 2.0) + 0.02 * sin(0.0331 * t + 0.4);
   const creep = 0.04 * t + 0.3 * sin(0.051 * t + 0.7);
-  hsv(hue0 + 0.5, 0.38, 1, rg2);
+  hsv(hEnd, 0.38, 1, rg2);
   const wr = rg2[0], wg = rg2[1], wb = rg2[2];
   for (let y = 0; y < H; y++) {
     const dy = y + 0.5 - RY;
@@ -326,7 +351,7 @@ export function draw(display, params) {
         }
       }
       const tilt = cl((cxu * (x + 0.5 - cx) + cyu * (y + 0.5 - cy)) / 34, -1, 1);
-      let q, rip = 0, ln = 0;
+      let q, rip = 0, ln = 0, kb = 0;
       if (m1 > 0.05) {
         let f = -(cxu * dx + cyu * dy) * imub, gx = -cxu * imub, gy = -cyu * imub;
         for (let i = 0; i < M; i++) {
@@ -339,7 +364,8 @@ export function draw(display, params) {
         const b = bu - creep;
         const fb = b - floor(b);
         const fade = 1 - sm(0.3, 0.7, db);
-        rip = (0.5 - 0.5 * cos(TAU * fb)) * fade;
+        kb = (floor(b) % NBA + NBA) % NBA;
+        rip = (0.5 - 0.5 * cos(TAU * fb)) * fade * S.ba[kb];
         // a crisp line on each level, two LEDs across
         const dd = (fb < 0.5 ? fb : 1 - fb) / max(db, 0.02);
         ln = exp(-(dd * dd) / 0.8) * fade;
@@ -350,14 +376,22 @@ export function draw(display, params) {
         rip = (0.5 - 0.5 * cos(TAU * (e / 6.5 - creep))) * exp(-e / 12) * 0.6;
         glow += load[i1] * exp(-e / 6);
       }
-      const hq = hue0 + 0.72 - 0.22 * q + 0.025 * tilt + hg;
+      const hq = hStart + (hEnd - hStart) * q + 0.025 * tilt + hg + 0.05 * (rip - 0.5);
       let lm = 0, lh = 0;
+      let hv = 0, hh2 = 0;
+      for (let k = 0; k < NHV; k++) hv += S.sx[k * W + x] * S.cy2[k * H + y] + S.cx2[k * W + x] * S.sy[k * H + y];
+      for (let k = NHV; k < NHV + NHH; k++) hh2 += S.sx[k * W + x] * S.cy2[k * H + y] + S.cx2[k * W + x] * S.sy[k * H + y];
+      lm += 0.2 * tanh(hv * 0.38);
+      lh += 0.04 * tanh(hh2 * 0.5);
       for (let k = 0; k < 3; k++) {
         const L = lights[k];
         const g = exp(-(((x + 0.5 - L.x) / L.rx) ** 2 + ((y + 0.5 - L.y) / L.ry) ** 2));
         lm += L.a * g; lh += L.hs * g;
       }
-      const vb = (0.44 + 0.16 * q + 0.04 * tilt + 0.36 * rip) * (1 + lm);
+      const hw = (hq + lh) - floor(hq + lh);
+      const wq = ((hw < 0.5 ? hw : hw - 1) - 0.04) / 0.11;
+      const warm = exp(-wq * wq);
+      const vb = (0.38 + 0.14 * q + 0.04 * tilt + 0.46 * rip) * (1 + lm) * (1 + 0.3 * warm);
       hsv(hq + lh, 0.8 - 0.25 * min(1, glow), cl(vb + 0.35 * min(1.2, glow), 0, 1), rgb);
       const lw = min(1, 0.16 * ln + 0.9 * line);
       const p = (y * W + x) * 3;
@@ -371,7 +405,7 @@ export function draw(display, params) {
   const halo = S.halo;
   halo.fill(0);
   const cp = [0, 0, 0];
-  hsv(hue0 + 0.12, 0.1, 1, cp);
+  hsv(hStart + 0.3, 0.1, 1, cp);
   for (let j = 0; j <= NP; j++) {
     const x0 = px[j], y0 = py[j], x1 = px[j + 1], y1 = py[j + 1];
     const len = hypot(x1 - x0, y1 - y0);
@@ -386,7 +420,7 @@ export function draw(display, params) {
 
   // ---- the fan: gold dots joined by lines, each smaller than the one before
   const cf = [0, 0, 0];
-  hsv(hue0 + 0.14, 0.6, 1, cf);
+  hsv(hStart + 0.39, 0.6, 1, cf);
   for (let k = 0; k < NF; k++) {
     const x0 = fx[k], y0 = fy[k], x1 = fx[k + 1], y1 = fy[k + 1];
     const len = hypot(x1 - x0, y1 - y0);
