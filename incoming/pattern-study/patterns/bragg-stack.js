@@ -18,7 +18,7 @@
 //
 // The model. A plane wave of one wavelength comes down from air (n = 1) onto 54 layers, high index first and then alternately low, standing on glass (n = 1.52). Every layer has a 2 x 2 characteristic matrix. The stack is solved from the substrate up with the transmitted wave fixed at 1, and at each layer the field is split into a down wave b and an up wave a, so that inside a layer E(u) = a exp(i d) + b exp(-i d), where d = 2 pi f n u is the phase at the distance u from the back of the layer and f is the design wavelength over the wavelength. The panel reads the field at the centre of each of its 128 rows by stepping the two waves down one row at a time, and the intensity |E|^2 is divided by the incident one. Before the chirp, the errors and the spacer stretch it, a layer is a quarter wave at f = 1. The high-index layers have an imaginary part, the loss, of 0.005 to 0.023 that wanders; it keeps the cavity line at least about a column wide.
 // The wander. No clock steers anything. Sixteen oscillators, each a damped oscillator (damping ratio 0.3, a swing of 27 to 71 s) pushed by random kicks, take the contrast, the ramp, the loss, the spacer's thickness and place, eight smooth bends of the thickness, the pan of the window, the thickness of all layers together and the low index. In addition each of the 54 layers has a thickness error of 0.20 and an index error of 0.12, each on two sine waves of its own with periods of 15 to 90 s. A mirror's field map has only a few large shapes, the band edges, the lean and the line, and they come back whatever the oscillators do. The per-layer errors move the beads along the band edges and the stripes of the side lobes in a different way every time, and they are what keeps the picture from coming back to an earlier state. The layer count is fixed and every change in thickness is continuous. The spacer is not a jump from layer to layer. Its extra thickness is shared between the two nearest low-index layers by 1 - |distance|, so a line slides while the spacer is between two layers.
-// What is drawn. Wavelength runs across, 0.90 of the design wavelength in 64 columns (about 0.60 to 1.50, panning by 0.03), with three wavelengths to a column and a blur over 1.3 columns. Depth runs down at 0.05 of the design wavelength a row, so the panel holds the top 6.4 of it, about 43 of the 54 layers, and the rest is solved but lies below the panel. Brightness is 1 / (1 + (0.5 / I)^1.2) of the intensity, 0.5 being about the level of a plain transmitted wave, plus a faint ramp in the logarithm of I over seven decades that keeps the evanescent field visible as it dies. A ramp turns brightness into colour. The ground carries a faint tint by layer, the high-index ones lighter.
+// What is drawn. Wavelength runs across, 0.90 of the design wavelength in 64 columns (about 0.60 to 1.50, panning by 0.03), with three wavelengths to a column and a blur over 1.3 columns. Depth runs down at 0.05 of the design wavelength a row, so the panel holds the top 6.4 of it, about 43 of the 54 layers, and the rest is solved but lies below the panel. Brightness is 1 / (1 + (0.85 / I)^1.2) of the intensity, 0.85 being a little above the level of a plain transmitted wave, plus a faint ramp in the logarithm of I over seven decades that keeps the evanescent field visible as it dies. A ramp turns brightness into colour, and the hue knob turns the ramp with its brightest channel kept, so the picture is as bright at any hue. The ground carries a faint tint by layer, the high-index ones lighter.
 // The check. With the wander, the errors and the loss switched off, the solver in this file puts the half-width of the stop band, taken where the transmitted power is a half, at 0.0724, 0.1123 and 0.1552 in relative frequency for the steps 0.34, 0.56 and 0.84, centred within 0.006 of 1. The textbook half-width of an infinite stack, (2 / pi) asin((nH - nL) / (nH + nL)), is 0.0662, 0.1035 and 0.1442. The finite stack's side lobes put the half-power points about 9 per cent outside the gap. A half-wave spacer in layer 7 puts the transmission peak at f = 0.998 and the largest field at the spacer in the column of f = 0.993, a column being 0.014 wide, where the textbook has 1. A spacer 0.5 thick moves the peak to f = 1.057 and one 1.617 thick to f = 0.94.
 // Where it departs from the physics. The loss is larger than a thin film has it, so that a line is not narrower than a column. The thickness and index errors are large, 20 and 12 per cent, and they wander in time, which a real stack's do not. The depth axis is fixed at 0.05 of the design wavelength a row, so a thicker stack pushes everything below it down the panel. A real spacer is placed once.
 
@@ -37,7 +37,7 @@ const KSUM = 16;
 const N_LOW = 1.45;            // silica
 const N_SUB = 1.52;            // glass below the stack
 const SPAN = 0.90;             // wavelength span of the panel, in design wavelengths
-const IC = 0.5, GAM = 1.2;     // brightness = 1 / (1 + (IC / I)^GAM): half at I = 0.5, which is about the level of a plain transmitted wave
+const IC = 0.85, GAM = 1.2;    // brightness = 1 / (1 + (IC / I)^GAM): half at I = 0.85, a little above the level of a plain transmitted wave
 const CAP = 196;               // the strongest channel is held under this
 const FLOOR = 0.2, TINT = 0.045;
 const EVAN = 0.14, LOG10E = Math.LOG10E;
@@ -71,7 +71,8 @@ const BASE = new Float32Array((NLUT + 1) * 3);
 })();
 const lut = new Float32Array((NLUT + 1) * 3);
 let lutHue = -1;
-// the base ramp turned about the grey axis (YIQ rotation), then scaled so no channel passes CAP
+// the base ramp turned about the grey axis (YIQ rotation), then scaled so that its brightest channel is what the base
+// ramp's is, times CAP / 240: the strongest channel does not depend on the hue, and none passes CAP
 function buildLut(h) {
   lutHue = h;
   const cs = cos(TAU * h), sn = sin(TAU * h);
@@ -81,12 +82,11 @@ function buildLut(h) {
     const I = 0.596 * r - 0.274 * g - 0.322 * b;
     const Q = 0.211 * r - 0.523 * g + 0.312 * b;
     const I2 = cs * I - sn * Q, Q2 = sn * I + cs * Q;
-    let r2 = y + 0.956 * I2 + 0.621 * Q2;
-    let g2 = y - 0.272 * I2 - 0.647 * Q2;
-    let b2 = y - 1.106 * I2 + 1.703 * Q2;
-    r2 = max(0, r2); g2 = max(0, g2); b2 = max(0, b2);
-    const m = max(r2, g2, b2);
-    const s = m > CAP ? CAP / m : 1;
+    let r2 = max(0, y + 0.956 * I2 + 0.621 * Q2);
+    let g2 = max(0, y - 0.272 * I2 - 0.647 * Q2);
+    let b2 = max(0, y - 1.106 * I2 + 1.703 * Q2);
+    const m = max(r2, g2, b2, 1e-6);
+    const s = max(r, g, b) * (CAP / 240) / m;
     lut[i * 3] = r2 * s; lut[i * 3 + 1] = g2 * s; lut[i * 3 + 2] = b2 * s;
   }
 }
