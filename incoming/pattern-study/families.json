@@ -684,5 +684,10 @@
   "rendezvous": { "label": "궤도 랑데부", "color": "#f2b56b" },
   "cmsketch": { "label": "빈도 스케치", "color": "#9ad66a" },
   "casimir": { "label": "카시미르 판", "color": "#e56fa3" },
-  "branchpred": { "label": "분기 예측기", "color": "#ff8c6b" }
+  "branchpred": { "label": "분기 예측기", "color": "#ff8c6b" },
+  "pseudospectra": { "label": "의사 스펙트럼", "color": "#2061e8" },
+  "kickedtop": { "label": "충격 팽이", "color": "#dd17ac" },
+  "lambplate": { "label": "판의 램파", "color": "#eae43f" },
+  "thrustwedge": { "label": "충상 쐐기", "color": "#15d041" },
+  "nodalsextic": { "label": "마디 육차 곡면", "color": "#7818e5" }
 }
