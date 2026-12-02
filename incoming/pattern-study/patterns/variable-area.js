@@ -31,6 +31,7 @@ const HMAX = 12.2, HMIN = 1.0;      // half-width of the clear area, in LEDs
 const DEPTH = 5.2, DEPTHB = 1.7;                   // how far a full-scale voice swings the edge
 const PERF_X = [2.8, 61.2];         // perforation columns
 const PERF_HW = 1.5, PERF_HH = 3.1, PERF_R = 1.25, PERF_P = 12;
+const CAP = 206;                    // brightest channel any LED may take
 const NS = 3;                       // sub-rows to a row, for the area under the edge
 
 // ---- the film, written as it runs ---------------------------------------------------
@@ -485,7 +486,15 @@ export function draw(display, params) {
       let r = EMUL[0] + core * lr + halo * lampH[0] + cool * COOL[0];
       let g = EMUL[1] + core * lg + halo * lampH[1] + cool * COOL[1];
       let b = EMUL[2] + core * lb + halo * lampH[2] + cool * COOL[2];
-      display.setPixel(x, y, (r > 255 ? 255 : r) | 0, (g > 255 ? 255 : g) | 0, (b > 255 ? 255 : b) | 0);
+      // no channel above CAP: a colour that would go over is scaled down whole, so its hue stays
+      const top = r > g ? (r > b ? r : b) : g > b ? g : b;
+      if (top > CAP) {
+        const k = CAP / top;
+        r *= k;
+        g *= k;
+        b *= k;
+      }
+      display.setPixel(x, y, r | 0, g | 0, b | 0);
     }
   }
 }
