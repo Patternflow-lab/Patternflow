@@ -9,12 +9,12 @@
 // Round:   316
 // ===============================
 // @matrix 64x128
-// @knobs Hue=0..1, Laser=0.5..6, Diffusion=-1..1, Spot=-1..1
+// @knobs Hue=0..1, Laser=0.5..4, Diffusion=-1..1, Spot=-1..1
 //
-// Knob 1: Hue. 0 to 1, opening at 0. The colour of the fluorophore and of the membranes and nuclei with it, turned round the wheel with its brightness kept. At 0 the cytoplasm is the pale lime green of GFP over a teal-grey structure; it goes on through cyan, blue, magenta and orange.
-// Knob 2: Laser. 0.5 to 6, opening at 2. How often the laser fires, in bleach pulses every three seconds: 0.17 a second at 0.5, 0.67 at 2, 2 at 6. Few bleached holes are allowed at once, so a high setting holds as many open as the field can spare.
-// Knob 3: Diffusion. -1 to 1, opening at 0. The diffusion coefficient of the protein, 1.5 LED squared a second at -1, 6 at 0 and 24 at 1. Low, a hole stays open for twenty seconds and fills as a slow dim ring; high, it closes in about a second and the flash is all that is left.
-// Knob 4: Spot. -1 to 1, opening at 0.06. The radius of the bleach spot: about 3 LED at -1, 6.8 at the opening and 14 at 1. Small, the laser pricks single cells; large, it takes two or three cells at a time and the membranes decide which one fills first.
+// Knob 1: Hue. 0 to 1, opening at 0. The colour of the fluorophore and of the membranes and nuclei with it, turned round the wheel with its brightness kept. At 0 the cytoplasm is the pale lime green of GFP over a teal-grey structure; it goes on through olive and orange, magenta, blue and cyan.
+// Knob 2: Laser. 0.5 to 4, opening at 2. How often the laser is asked to fire: 0.15 pulses a second at 0.5, 0.6 at 2, 1.2 at 4. It waits when too many holes are open (three at the bottom, six at the top, fewer when they are big) or too much of the pool is dark, so at the opening spot and diffusion about 0.17 a second get through at 0.5, 0.4 at 2 and 0.6 at 4.
+// Knob 3: Diffusion. -1 to 1, opening at 0. The diffusion coefficient of the protein, 0.8 LED squared a second at -1, 3.2 at 0 and 12.8 at 1. Low, a hole stays dark for half a minute and fills as a slow ring from its rim; high, it closes within two or three seconds and the flash is most of what is seen.
+// Knob 4: Spot. -1 to 1, opening at 0.06. The radius of the bleach spot: 3.5 LED at -1, 7.3 at the opening and 14 at 1. Small, the laser pricks single cells; large, it takes two or three cells at a time and the membranes decide which one fills first.
 
 const W = 64, H = 128, N = W * H;
 const PW = W + 2, PH = H + 2, NP = PW * PH;     // the field is padded by one LED so the loop never tests an edge
@@ -72,7 +72,9 @@ function buildLuts(hue) {
   setHue(hue);
   // a turn round the wheel can lift one channel of the cytoplasm past the cap; pull the whole ground back to it
   rot(STOPS[4][1], STOPS[4][2], STOPS[4][3]);
-  const sc = min(1, 196 / max(rr, rg, rb));
+  let sc = min(1, 196 / max(rr, rg, rb));
+  rot(STOPS[5][1], STOPS[5][2], STOPS[5][3]);
+  sc = min(sc, 206 / max(rr, rg, rb));
   let n = 0;
   for (let i = 0; i <= NL + 1; i++) {
     const x = i / LSC;
@@ -182,7 +184,7 @@ function buildTissue(st) {
     let ok = true;
     for (let g = 0; g < gx.length; g++) if ((gx[g] - x) * (gx[g] - x) + (gy[g] - y) * (gy[g] - y) < 100) ok = false;
     if (!ok) continue;
-    gx.push(x + 0.5); gy.push(y + 0.5); gr.push(1.5 + random() * 0.6);
+    gx.push(x + 0.5); gy.push(y + 0.5); gr.push(1.6 + random() * 0.6);
   }
 
   const sMem = st.sMem, sNuc = st.sNuc, mob = st.mob;
@@ -198,8 +200,8 @@ function buildTissue(st) {
         if (o > open) open = o;
       }
       const dn = sqrt((x + 0.5 - ncx[j]) * (x + 0.5 - ncx[j]) + (y + 0.5 - ncy[j]) * (y + 0.5 - ncy[j]));
-      const nuc = cl(nr[j] + 0.5 - dn, 0, 1);
-      sMem[p] = cl(1.75 - e, 0, 1) * (1 - 0.85 * open);
+      const nuc = cl((nr[j] + 0.8 - dn) / 1.6, 0, 1);
+      sMem[p] = cl((1.95 - e) / 1.4, 0, 1) * (1 - 0.85 * open);
       sNuc[p] = nuc;
       const mm = cl(2.0 - e, 0, 1) * (1 - open);
       mob[p] = nuc >= 0.5 ? 0 : 1 - (1 - M_MEM) * mm;
@@ -279,6 +281,7 @@ function bleach(st, R) {
   st.lastHit[(floor(by / 16) * 4 + floor(bx / 16)) | 0] = st.t;
   st.holeT[st.holeN % 16] = st.t;
   st.holeL[st.holeN % 16] = 2 + (1.6 * r * r) / (4 * st.D);
+  st.holeA[st.holeN % 16] = rect ? 4 * f.hx * f.hy : PI * r * r;
   st.holeN++;
 
   const depth = 0.9 + 0.07 * random();
@@ -297,18 +300,19 @@ function bleach(st, R) {
     }
 }
 
-function laserMayFire(st, R) {
-  // a few holes at once, and only so much of the pool dark
-  let open = 0;
-  for (let i = 0; i < 16; i++) if (i < st.holeN && st.t - st.holeT[i] < st.holeL[i]) open++;
-  if (open >= 5) return false;
+function laserMayFire(st, R, k2) {
+  // a few holes at once, not too much of the panel in them, and only so much of the pool dark
+  let open = 0, area = 0;
+  for (let i = 0; i < 16; i++)
+    if (i < st.holeN && st.t - st.holeT[i] < st.holeL[i]) { open++; area += st.holeA[i]; }
+  if (open >= floor(2.5 + k2) || area > 1800) return false;
   let b = 0;
   const B = st.B;
   for (let y = 0; y < H; y++) {
     const base = (y + 1) * PW + 1;
     for (let x = 0; x < W; x++) b += B[base + x];
   }
-  const room = BUDGET * (0.8 + 0.5 * cl((R - 3) / 11, 0, 1));
+  const room = BUDGET * (0.8 + 0.5 * cl((R - 3) / 11, 0, 1)) * (0.6 + 0.2 * k2);
   return b / st.pmSum < room;
 }
 
@@ -336,7 +340,7 @@ function diffuse(st, D, d) {
   st.C = C; st.B = B; st.Cn = Cn; st.Bn = Bn;
 }
 
-function modelStep(st, d, D, laser, R) {
+function modelStep(st, d, D, k2, R) {
   st.t += d;
   st.D = D;
   diffuse(st, D, d);
@@ -353,17 +357,17 @@ function modelStep(st, d, D, laser, R) {
   }
   st.nextP -= d;
   if (st.nextP <= 0) {
-    if (laserMayFire(st, R)) {
+    if (laserMayFire(st, R, k2)) {
       bleach(st, R);
-      st.nextP = (0.45 + 1.1 * random()) / laser;
+      st.nextP = (0.45 + 1.1 * random()) / rateOf(k2);
     } else st.nextP = 0.2;
   }
 }
 
 function knobsOf(kv) {
-  return [cl(kv[0], 0, 1), cl(kv[1], 0.5, 6), cl(kv[2], -1, 1), cl(kv[3], -1, 1)];
+  return [cl(kv[0], 0, 1), cl(kv[1], 0.5, 4), cl(kv[2], -1, 1), cl(kv[3], -1, 1)];
 }
-const rateOf = (k) => k / 3;
+const rateOf = (k) => 0.3 * k;
 const diffOf = (k) => D0 * pow(4, k);
 const radiusOf = (k) => 7 * pow(2, k);
 
@@ -378,7 +382,7 @@ function initState(params, kv) {
     cellP: new Float32Array(NS), brT: new Float32Array(NS), brPh: new Float32Array(NS), br: new Float32Array(NS),
     pmSum: 1, t: 0, nextP: 0.6, D: D0,
     flashes: [], nf: 0, lastHit: new Float32Array(32).fill(-30),
-    holeT: new Float32Array(16), holeL: new Float32Array(16), holeN: 0,
+    holeT: new Float32Array(16), holeL: new Float32Array(16), holeA: new Float32Array(16), holeN: 0,
     R: new Float32Array(N), G: new Float32Array(N), Bc: new Float32Array(N), L1: new Float32Array(N), L2: new Float32Array(N),
     k, ks: k.slice(), hue: -1,
   };
@@ -388,10 +392,10 @@ function initState(params, kv) {
   buildLuts(k[0]);
   st.hue = k[0];
   // run the field up to a working state at these knobs: holes of every age, the dark pool in balance
-  const laser = rateOf(k[1]), R = radiusOf(k[3]), D = diffOf(k[2]);
+  const k2 = k[1], R = radiusOf(k[3]), D = diffOf(k[2]);
   st.nextP = 0.3;
-  for (let i = 0; i < 300; i++) modelStep(st, 0.1, i < 270 ? min(D, 10) : D, laser, R);
-  for (let i = 0; i < 6; i++) modelStep(st, 0.1, D, laser, R);
+  for (let i = 0; i < 300; i++) modelStep(st, 0.1, i < 270 ? min(D, 10) : D, k2, R);
+  for (let i = 0; i < 6; i++) modelStep(st, 0.1, D, k2, R);
   return st;
 }
 
@@ -414,7 +418,7 @@ export function update(dt, input, params) {
   if (d <= 0) return;
   const D = diffOf(st.ks[2]);
   const de = min(d, 1.2 / D);
-  modelStep(st, de, D, rateOf(st.ks[1]), radiusOf(st.ks[3]));
+  modelStep(st, de, D, st.ks[1], radiusOf(st.ks[3]));
 }
 
 // ---- drawing --------------------------------------------------------------------------
