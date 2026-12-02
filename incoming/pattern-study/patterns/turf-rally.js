@@ -45,9 +45,13 @@ const FLT = 0.55;                // seconds a flash lives
 const WARMT = 8;                 // seconds a fresh tile stays a little lighter
 const FADET = 0.34;              // seconds the old board cross-fades out after a regrid
 const BALLF = 0.45;              // seconds a ball takes to fade in or out when Balls changes
-// broad light that drifts over the board: three waves, in cycles an LED, their periods in seconds and their strength
-const LWX = [0.0105, -0.0062, 0.0049], LWY = [0.0071, 0.0118, -0.0097];
-const LWT = [14, 23, 37], LWA = [0.038, 0.03, 0.026];
+// broad light that drifts over the board: six waves, in cycles an LED, their periods in seconds and their strength.
+// Six, so that the board never lights the same way twice
+const NW = 6;
+const LWX = [0.0105, -0.0062, 0.0049, 0.0136, -0.0088, 0.0031];
+const LWY = [0.0071, 0.0118, -0.0097, -0.0033, 0.0052, 0.0149];
+const LWT = [9.3, 13.1, 17.9, 23.3, 31.1, 41.3];
+const LWA = [0.02, 0.022, 0.022, 0.02, 0.018, 0.016];
 
 // ---- team colours, in RGB, turned round the wheel by Hue ------------------------
 const TEAM = [
@@ -410,11 +414,12 @@ function initState(params, kv) {
     rx: new Float32Array(NRIP), ry: new Float32Array(NRIP), rage: new Float32Array(NRIP).fill(9),
     rteam: new Uint8Array(NRIP), rn: 0,
     tx: new Float32Array(NB * TL), ty: new Float32Array(NB * TL),
-    lsx: new Float32Array(3 * W), lcx: new Float32Array(3 * W), lsy: new Float32Array(3 * H), lcy: new Float32Array(3 * H), lph: [TAU * Math.random(), TAU * Math.random(), TAU * Math.random()],
+    lsx: new Float32Array(NW * W), lcx: new Float32Array(NW * W), lsy: new Float32Array(NW * H), lcy: new Float32Array(NW * H), lph: [],
     balls: [],
   };
   for (let i = 0; i < NB; i++) st.balls.push({ id: i, team: floor(i / MAXB), x: 0, y: 0, dx: 1, dy: 1, on: false, dying: false, a: 0, tc: 0, th: 0, lx: 0, ly: 0 });
-  for (let w = 0; w < 3; w++) {
+  for (let w = 0; w < NW; w++) {
+    st.lph.push(TAU * Math.random());
     for (let y = 0; y < H; y++) {
       st.lsy[w * H + y] = sin(TAU * LWY[w] * (y + 0.5));
       st.lcy[w * H + y] = cos(TAU * LWY[w] * (y + 0.5));
@@ -592,7 +597,7 @@ export function draw(display, params) {
   const st = params.st;
   if (st.hue < -100) update(0, { knobValues: st.k }, params);
   const { pcell, pw, pcv, own, tint, warm, fe, fb, old, out, lsx, lcx, lsy, lcy } = st;
-  for (let w = 0; w < 3; w++) {
+  for (let w = 0; w < NW; w++) {
     const ph = TAU * st.rt / LWT[w] + st.lph[w];
     for (let x = 0; x < W; x++) {
       lsx[w * W + x] = sin(TAU * LWX[w] * (x + 0.5) + ph);
@@ -601,10 +606,8 @@ export function draw(display, params) {
   }
   for (let p = 0, q = 0; p < NP; p++, q += 4) {
     const px = p & 63, py = p >> 6;
-    const lit = 1 +
-      LWA[0] * (lsx[px] * lcy[py] + lcx[px] * lsy[py]) +
-      LWA[1] * (lsx[W + px] * lcy[H + py] + lcx[W + px] * lsy[H + py]) +
-      LWA[2] * (lsx[2 * W + px] * lcy[2 * H + py] + lcx[2 * W + px] * lsy[2 * H + py]);
+    let lit = 1;
+    for (let w = 0; w < NW; w++) lit += LWA[w] * (lsx[w * W + px] * lcy[w * H + py] + lcx[w * W + px] * lsy[w * H + py]);
     let r = 0, g = 0, b = 0, fs = 0, fr = 0, fg = 0, fbl = 0;
     for (let e = 0; e < 4; e++) {
       const c = pcell[q + e];
