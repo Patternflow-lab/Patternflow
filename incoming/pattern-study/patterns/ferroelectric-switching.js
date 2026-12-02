@@ -99,7 +99,7 @@ function spawnSite(st, k, fresh) {
   S0.y[k] = rnd(st) * H;
   S0.s[k] = rnd(st) < 0.5 - 0.28 * st.ks[2] ? 1 : -1;
   S0.m[k] = 0.7 + 0.5 * rnd(st);
-  S0.r[k] = 1.7 + 1.1 * rnd(st);
+  S0.r[k] = 2.3 + 1.2 * rnd(st);
   S0.life[k] = 25 + 55 * rnd(st);
   S0.age[k] = fresh ? rnd(st) * S0.life[k] : 0;
 }
@@ -111,6 +111,7 @@ export function setup(params) {
     acc: 0, ph1: 0, ph2: 0, ph: [], fr: 0,
     P: new Float32Array(S * (H + 2)), Q: new Float32Array(S * (H + 2)),
     hf: new Float32Array(S * (H + 2)), base: new Float32Array(S * (H + 2)),
+    gm: new Float32Array(S * (H + 2)),
     ta: new Float32Array(N), tb: new Float32Array(N), pb: new Float32Array(N),
     EB: new Float32Array(N), hm: new Float32Array(N),
     lc: null, lf: null, lu: null, ld: null,
@@ -255,7 +256,7 @@ export function update(dt, input, params) {
     st.init = true;
     st.ks = st.k.slice();
     // the film has been driven for a while already
-    for (let i = 0; i < 1500; i++) frame(st, 1 / 30);
+    for (let i = 0; i < 1000; i++) frame(st, 1 / 30);
   }
   frame(st, cl(dt || 0, 0, 0.1));
 }
@@ -277,7 +278,13 @@ export function draw(display, params) {
   // the slow colour clocks of the domain interiors, and a tint that drifts over the film
   const clU = sin(TAU * t / 97.3 + st.ph[4]), clD = sin(TAU * t / 71.9 + st.ph[5]);
   const vU = 1 + 0.2 * sin(TAU * t / 61.7 + st.ph[6]), vD = 1 + 0.2 * sin(TAU * t / 43.3 + st.ph[7]);
-    const hU0 = 0.084 + k1 + 0.022 * clU, hD0 = 0.52 + k1 + 0.03 * clD;
+  const hU0 = 0.084 + k1 + 0.022 * clU, hD0 = 0.52 + k1 + 0.03 * clD;
+  // the slope of P, spread to its neighbours so that a small nucleus lights as one piece
+  const gm = st.gm;
+  for (let y = 1; y <= H; y++) for (let x = 1; x <= W; x++) {
+    const i = y * S + x, gx = 0.5 * (P[i + 1] - P[i - 1]), gy = 0.5 * (P[i + S] - P[i - S]);
+    gm[i] = sqrt(gx * gx + gy * gy);
+  }
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const i = (y + 1) * S + x + 1, p = P[i];
@@ -286,8 +293,10 @@ export function draw(display, params) {
       const tu = readLattice(st.lu, y * W + x), td = readLattice(st.ld, y * W + x);
       // how far P sits from +-1: with the field along it, brighter
       const dep = cl(ap - 1, -0.3, 0.35);
-      const w = p * p < 1 ? 1 - p * p : 0;
       const gx = 0.5 * (P[i + 1] - P[i - 1]), gy = 0.5 * (P[i + S] - P[i - S]);
+      // a wall is where P crosses, so it needs a slope as well as a mid-way P: a domain that is only weakened by the field is not lit as a wall
+      const gl = max(max(gm[i], gm[i - 1] * 0.9), max(max(gm[i + 1] * 0.9, gm[i - S] * 0.9), gm[i + S] * 0.9));
+      const w = (p * p < 1 ? 1 - p * p : 0) * sstep(0.04, 0.22, gl);
       const bev = cl(-0.7 * gx - 0.7 * gy, -0.7, 0.7);
       const mu = cl(0.5 + 0.5 * p / 0.55, 0, 1);
       // up domain: amber to copper
