@@ -13,13 +13,13 @@
 //
 // Knob 1: Hue. Turns the palette round the wheel, one full turn over the range, the cool grains and the gold of the load together. At 0 the grains run from cyan to violet and the load is amber. The palette also drifts on its own, a full turn in about 260 s, so the knob sets where the colour is, not where it stays.
 // Knob 2: Gap. 0 to 6, opening at 2. The width of the opening in grain diameters, 2.55 at 0 (10 LED), 2.75 at the opening (11 LED), 3.1 at 3, 3.75 at 4, 4.7 at 5 and 6 at 6 (24 LED). The bars move with it over about half a second. At 0 the gap is jammed 68 percent of the time, at 2 42 percent, at 3 12 percent with 7 grains a second through, from 4 up hardly ever, and at 6 the grains pour at 17 a second.
-// Knob 3: Push. -1 to 1, opening at 0. How hard the grains are driven down. A grain in the heap feels 20 LED/s^2 at -1, 105 at 0 and 190 at 1, and a grain falling free settles at 22 LED/s whatever the knob says, so the knob sets the pressure and not the speed. At -1 the heap sits loose with little gold and jams take 3 percent of the time. At 0.5 the gold chains are thick and jams run 14 s on average and take 50 percent of the time. The count through the gap hardly moves, 3.4 a second at -1 and 3.6 at 0.5, so the knob changes how the same grains arrive, steadily at -1 and in bursts between stops at 0.5.
+// Knob 3: Push. -1 to 1, opening at 0. How hard the grains are driven down. A grain in the heap feels 20 LED/s^2 at -1, 105 at 0 and 190 at 1, and a grain falling free settles at 22 LED/s whatever the knob says, so the knob sets the pressure and not the speed. At -1 the heap sits loose with little gold and jams take 3 percent of the time. At 0.5 the gold chains are thick and jams run 14 s on average and take 50 percent of the time. The count through the gap hardly moves, 3.4 a second at -1 and 3.6 at 0.5, so the knob changes how they arrive, steadily at -1 and in bursts at 0.5.
 // Knob 4: Jostle. -1 to 1, opening at 0.06. The random shaking of the grains and the shoves that break an arch: a random acceleration of 8 LED/s^2 at -1 and 74 at 1, and a shove every 33 s on average at -1 and every 8 s at 1. At -1 the arches hold 22 s on average, up to 56 s, and the pile sits still; at 1 they hold 9 s and the grains shimmer.
 //
 // The model. 160 grains, radii 1.75 to 2.3 LED, each a disc with a normal spring and damper, a tangential spring that sticks and then slips at 0.5 of the normal force, and a spin, so that grains roll. 10 substeps a frame, a grid for the neighbours, and a stiffness that grows with the push so a contact squeezes the same share of a grain at any load. The wall is two bars 4 LED thick across rows 68 to 71, rounded at the lip; the sides of the panel reflect.
 // The drive is the crowd model's: a grain relaxes toward 22 LED/s downward over a time that gives the heap the pressure of the Push knob, and above the wall it is tipped up to half toward the gap, so the heap is a mound leaning on the arch from both sides. The pressure also wanders between 0.6 and 1.6 times the knob's and rises by up to 1.3 times its value over 28 s of a jam, the crowd pushing harder the longer it waits.
 // A grain that falls off the bottom waits 1.5 s and then 8 s on average, less when many wait, and returns at a random x above the heap, so the grains stay 160. A jam is a gap no grain has crossed for 1.2 s. From 10 s into one the shoves come up to 13 times as often and, from 15 s, up to 5 times as hard. At the opening the gap is jammed 42 percent of the time, for 12 s on average, and the longest of ten minutes is 26 s.
-// The picture. Each grain is a disc, light core and darker rim, at its own hue within 0.05 to 0.14 of a turn of the base. Where it carries the weight (its largest contact force over its weight at the pressure the knob sets, so a long jam brightens) it passes through pale to amber, and a soft link 2 LEDs wide joins touching grains that carry more than five weights, so the force chains show as bright branches over the dim heap. A faint haze lights the heap, a gold one the loaded grains; fast grains whiten and trail. The bars are dim steel with a brighter lip.
+// The picture. Each grain is a disc, light core and darker rim, at its own hue within 0.05 to 0.14 of a turn of the base. Where it carries the weight (its largest contact force over its weight at the pressure the knob sets, so a long jam brightens) it passes through pale to amber, and a soft link 2 LEDs wide joins touching grains that carry more than five weights, so the force chains show as bright branches over the dim heap. A faint haze lights the heap, a gold one the loaded grains; fast grains whiten and trail. The bars are dim steel with a brighter lip. Behind all of it a wash of 18 to 38 out of 255 turns once round the wheel every 71 s on a clock of its own, so a long jam still changes colour.
 
 const W = 64, H = 128, NPX = W * H;
 const { floor, ceil, min, max, abs, exp, log, sqrt, sin, cos, pow, PI } = Math;
@@ -30,13 +30,13 @@ const sstep = (a, b, x) => {
   return t * t * (3 - 2 * t);
 };
 
-const N = 160;                  // grains
-const RLO = 1.75, RHI = 2.3;    // grain radius range, LED
-const DMEAN = 4.05;             // mean grain diameter, LED
-const CX = 32;                  // the gap's centre column
-const WY0 = 68, WY1 = 72;       // the wall: rows WY0 to WY1
-const RC = 1.3;                 // rounding of the wall's corners, LED
-const SUB = 10;                 // substeps a frame
+const N = 160;
+const RLO = 1.75, RHI = 2.3;    // grain radii, LED
+const DMEAN = 4.05;             // mean diameter, LED
+const CX = 32;                  // the gap's centre
+const WY0 = 68, WY1 = 72;       // the wall's rows
+const RC = 1.3;                 // the wall's corner radius
+const SUB = 10;                 // substeps
 const FRAME = 1 / 30;
 // contacts: stiffness per unit of pressure and its bounds, tangential share, damping share, friction of grains and of the wall
 const KSC = 70, KMIN = 2500, KMAX = 12000, KT = 0.5, ZETA = 0.5, MU = 0.5, MUW = 0.4, MC = 8;
@@ -45,14 +45,13 @@ const VMAX = 85;                // the fastest a grain is let go, LED/s
 const VT = 22;                  // the speed a free grain falls at, LED/s
 const G0 = 20, G1 = 190;        // the push, as the acceleration a grain in the heap feels, LED/s^2
 const CELL = 5, GW = 13, YOFF = 14, GH = ceil((H + 30) / CELL) + 1;   // contact grid
-const PREWARM = 8;              // seconds run before the first frame
+const PREWARM = 8;              // s run before the first frame
 const BELT0 = 1.5, BELT = 8;    // wait before a fallen grain returns: least and mean extra, s
-const BETA = 0.5;               // how far the drive tips toward the gap above the wall
+const BETA = 0.5;               // tip toward the gap above the wall
 const HDRIFT = 0.0038;          // the palette's own drift, turns a second
-const STRESS = 1.3;             // the extra pressure of a long jam
+const STRESS = 1.3;             // extra pressure of a long jam
 const CAP0 = 10, PDMP = 1.2;    // when the shoves grow, s; how far pressure swallows a shake
 
-// ---- random
 function rnd(st) {
   let t = (st.rs = (st.rs + 0x6d2b79f5) >>> 0);
   t = Math.imul(t ^ (t >>> 15), t | 1);
@@ -64,7 +63,6 @@ function gauss(st) {
   return cl(sqrt(-2 * log(u)) * cos(TAU * v), -3, 3);
 }
 
-// ---- colour
 let cr = 0, cg = 0, cb = 0;
 function hsv(h, s, v) {
   h = (h - floor(h)) * 6;
@@ -74,7 +72,6 @@ function hsv(h, s, v) {
   cb = i === 3 || i === 4 ? v : i === 2 ? t : i === 5 ? q : p;
 }
 
-// ---- knobs
 // Gap 0..6 to 2.55 .. 6 grain diameters, the narrow end spread out
 function gapOf(raw) { return 2.55 + 3.45 * pow(cl(raw, 0, 6) / 6, 2.6); }
 function pushOf(raw) { return (cl(raw, -1, 1) + 1) * 0.5; }
@@ -103,7 +100,6 @@ export function setup(params) {
   params.st = st;
 }
 
-// ---- helpers
 function gOf(st) { return (G0 + (G1 - G0) * cl(st.push * exp(0.3 * st.w), 0, 1.15)) * (1 + STRESS * st.stress); }
 
 function free(st, x, y, r) {
@@ -130,7 +126,6 @@ function place(st, i, top) {
   return false;
 }
 
-// ---- one substep
 function substep(st, h) {
   const kn = st.kn;
   const { x, y, vx, vy, r, m, ax, ay, on, head, next } = st;
@@ -274,7 +269,6 @@ function substep(st, h) {
   }
 }
 
-// ---- a frame
 function frame(st, d) {
   // slow random walk of the push, and the grains' own jostle
   st.w += (-st.w * d) / 25 + sqrt((2 * d) / 25) * gauss(st) * 0.9;
@@ -361,8 +355,13 @@ export function draw(display, params) {
   if (!st) return;
   if (!st.init) update(0, { knobValues: st.k }, params);
   const B = st.B;
-  B.fill(0);
   const h0 = st.k[0] + 0.58 + st.hue;
+  // a dim wash on its own 71 s clock, stronger toward the foot
+  hsv(st.k[0] + st.time / 71 + 0.1, 0.8, 1);
+  for (let y = 0; y < H; y++) {
+    const a = 0.07 + 0.08 * sstep(30, 110, y);
+    for (let x = 0; x < W; x++) { const o = (y * W + x) * 3; B[o] = cr * a; B[o + 1] = cg * a; B[o + 2] = cb * a; }
+  }
   const D = st.gap * DMEAN, xl = CX - D / 2, xr = CX + D / 2;
   const spread = 0.095 + 0.045 * sin(TAU * st.time / 173 + 1.3);
   // the hot end of the load: gold against the cool grains
@@ -411,7 +410,7 @@ export function draw(display, params) {
     const gl = sstep(3, 18, st.ld[i]);
     const sp = sqrt(st.vx[i] * st.vx[i] + st.vy[i] * st.vy[i]);
     const fl = sstep(6, 24, sp);
-    // cool, then pale, then gold with the load, mixed in RGB so it does not go round through green
+    // cool, pale, then gold with the load, mixed in RGB so it skips green
     hsv(h0 + spread * st.hid[i], 0.78, 0.76); const ar = cr, ag = cg, ab = cb;
     let rr, gg, bb;
     if (gl < 0.5) { const u = gl * 2; rr = ar + (pr - ar) * u; gg = ag + (pg - ag) * u; bb = ab + (pb - ab) * u; }
