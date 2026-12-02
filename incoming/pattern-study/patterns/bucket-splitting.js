@@ -37,6 +37,7 @@ const GAMMA = 0.006;            // damping of the energy deviation, per scaled t
 const REINJ = 0.01;             // chance a second that a particle is drawn again from the bunch
 const SPL = 1.12;               // splat sigma, LED
 const TAPS = 8;
+const NWV = 6;
 const MISM = 1.45;              // how much longer than matched a fresh bunch is, so it breathes
 const DEPTH = [0, 2.65, 2.55, 2.35, 2.15];   // depth of the potential for one to four wells
 
@@ -91,14 +92,14 @@ export function setup(params) {
     st.CT.push(c); st.ST.push(s);
   }
   for (let i = 0; i < 8; i++) st.ph.push(rnd(st) * TAU);
-  // three plane waves that drift over the haze: wavelength 37 to 71 LED, period 38 to 79 s, set at random angles
+  // six plane waves that drift over the haze: wavelength 29 to 71 LED, period 33 to 79 s, at random angles
   st.wv = [];
-  const wl = [37, 53, 71], wp = [37.7, 53.1, 79.3];
-  for (let j = 0; j < 3; j++) {
+  const wl = [29, 37, 45, 53, 63, 71], wp = [33.1, 37.7, 44.9, 53.1, 61.7, 79.3];
+  for (let j = 0; j < NWV; j++) {
     const th = rnd(st) * TAU;
-    st.wv.push({ kx: (TAU / wl[j]) * cos(th), ky: (TAU / wl[j]) * sin(th), om: TAU / wp[j] * (rnd(st) < 0.5 ? -1 : 1), p: rnd(st) * TAU });
+    st.wv.push({ kx: (TAU / wl[j]) * cos(th), ky: (TAU / wl[j]) * sin(th), om: (TAU / wp[j]) * (rnd(st) < 0.5 ? -1 : 1), p: rnd(st) * TAU });
   }
-  st.WSX = F32(3 * W); st.WCX = F32(3 * W); st.WSY = F32(3 * H); st.WCY = F32(3 * H);
+  st.WSX = F32(NWV * W); st.WCX = F32(NWV * W); st.WSY = F32(NWV * H); st.WCY = F32(NWV * H);
   params.st = st;
 }
 
@@ -180,12 +181,12 @@ function progStep(st, dt) {
   const w0 = st.w0, w1 = st.mode === 'ramp' ? st.w1 : st.w0;
   // whatever the ramp knob says, the RF voltage breathes a little and its phase wanders, so a held bucket never holds a bunch still
   const t = st.time, ph = st.ph;
-  const mod = 1 + 0.09 * sin(TAU * t / 23.7 + ph[3]) + 0.06 * sin(TAU * t / 57.1 + ph[4]);
+  const mod = 1 + 0.13 * sin(TAU * t / 23.7 + ph[3]) + 0.09 * sin(TAU * t / 57.1 + ph[4]);
   for (let h = 0; h < NH; h++) {
     st.A[h] = (w0.A[h] + (w1.A[h] - w0.A[h]) * e) * mod;
     st.B[h] = (w0.B[h] + (w1.B[h] - w0.B[h]) * e) * mod;
   }
-  st.shift = w0.s + (w1.s - w0.s) * e + 0.12 * sin(TAU * t / 41.3 + ph[5]) + 0.08 * sin(TAU * t / 97.9 + ph[6]);
+  st.shift = w0.s + (w1.s - w0.s) * e + 0.26 * sin(TAU * t / 41.3 + ph[5]) + 0.17 * sin(TAU * t / 97.9 + ph[6]);
 }
 
 // ---- potential, force table, hills and basins ---------------------------------
@@ -292,7 +293,7 @@ function inject(st, i, age) {
   if (ok) phi = -PI + ((m + rnd(st)) * TAU) / M;
   else phi = pc + (sig / om) * gauss(st);
   const dl = 0.75 * sig * gauss(st);
-  phi = pc + cl(0.28 / (sig / om), MISM, 2.6) * (phi - pc);
+  phi = pc + cl(0.28 / (sig / om), MISM, 2.0) * (phi - pc);
   let d = phi - pc;
   d -= TAU * Math.round(d / TAU);
   const u = (d * om) / sig, v = dl / sig;
@@ -436,7 +437,7 @@ export function draw(display, params) {
     const qu = (phi[i] + PI) * sc, ju = min(qu | 0, M - 1);
     const ui = U[ju] + (U[ju + 1] - U[ju]) * (qu - ju);
     const ei = (0.5 * del[i] * del[i] + ui - uMin) * eInv;
-    let hh = hue[i] + hb + 0.12 * sin(3.0 * ei - w1) + 0.08 * sin(5.1 * ei - w2);
+    let hh = hue[i] + hb + 0.07 * sin(3.0 * ei - w1) + 0.05 * sin(5.1 * ei - w2);
     hh -= floor(hh);
     const ci = ((hh * 360) | 0) * 3;
     const cr = PAL[ci], cg = PAL[ci + 1], cb = PAL[ci + 2];
@@ -463,7 +464,7 @@ export function draw(display, params) {
   const pkNow = max(4, (b + 0.5) / hs);
   if (st.pk === 0) st.pk = pkNow;
   st.pk += (pkNow - st.pk) * (1 - exp(-st.dtl / 3));
-  const dn = 1.15 * pow(st.pk, 0.7) * pow(22, 0.3);
+  const dn = 1.0 * pow(st.pk, 0.7) * pow(22, 0.3);
 
   // columns and rows of the potential
   for (let x = 0; x < W; x++) {
@@ -481,7 +482,7 @@ export function draw(display, params) {
   const hz = 0.52 + st.ks[0] + 0.14 * sin(TAU * t / 257.3 + st.ph[2]);
   const hw1 = TAU * t / 43.1 + st.ph[4], hw2 = TAU * t / 71.9 + st.ph[6];
   const { WSX, WCX, WSY, WCY, wv } = st;
-  for (let j = 0; j < 3; j++) {
+  for (let j = 0; j < NWV; j++) {
     const c = wv[j].p - wv[j].om * t;
     for (let x = 0; x < W; x++) { const a = wv[j].kx * x + c; WSX[j * W + x] = sin(a); WCX[j * W + x] = cos(a); }
     for (let y = 0; y < H; y++) { const a = wv[j].ky * y; WSY[j * H + y] = sin(a); WCY[j * H + y] = cos(a); }
@@ -495,12 +496,15 @@ export function draw(display, params) {
       const Hh = rowH[y] + colU[x];
       // haze: the energy landscape, brightest at the bottom of the wells
       const e = (Hh - uMin) / max(0.3, eOut - uMin);
-      let hzv = e < 1 ? 0.17 + 0.14 * exp(-2.6 * e) : 0.07 + 0.26 * exp(-3 * e);
-      const s0 = WSX[x] * WCY[y] + WCX[x] * WSY[y];
-      const s1 = WSX[W + x] * WCY[H + y] + WCX[W + x] * WSY[H + y];
-      const s2 = WSX[2 * W + x] * WCY[2 * H + y] + WCX[2 * W + x] * WSY[2 * H + y];
-      hzv *= vg * (1 + 0.3 * sin(3.4 * e - hw1) + 0.2 * sin(6.3 * e - hw2) + 0.32 * (s0 + s1) + 0.15 * s2);
-      let hq = hz + 0.1 + 0.16 * s2 + 0.12 * s0;
+      let hzv = e < 1 ? 0.1 + 0.09 * exp(-2.6 * e) : 0.04 + 0.16 * exp(-3 * e);
+      let sb = 0, sh = 0;
+      for (let j = 0; j < 3; j++) {
+        sb += WSX[j * W + x] * WCY[j * H + y] + WCX[j * W + x] * WSY[j * H + y];
+        sh += WSX[(j + 3) * W + x] * WCY[(j + 3) * H + y] + WCX[(j + 3) * W + x] * WSY[(j + 3) * H + y];
+      }
+      sb *= 1 / 3; sh *= 1 / 3;
+      hzv *= vg * (1 + 0.25 * sin(3.4 * e - hw1) + 0.15 * sin(6.3 * e - hw2) + 0.8 * sb);
+      let hq = hz + 0.1 + 0.5 * sh;
       const hzi = (((hq - floor(hq)) * 360) | 0) * 3;
       let r = PAL[hzi] * hzv, g = PAL[hzi + 1] * hzv, bl = PAL[hzi + 2] * hzv;
       // separatrices
@@ -514,15 +518,15 @@ export function draw(display, params) {
       }
       sl = min(1, sl) * 0.2 * vg;
       if (sl > 0.004) {
-        const sq = hz + 0.23 + 0.2 * s1 + 0.12 * s2;
+        const sq = hz + 0.23 + 0.4 * sh + 0.2 * sb;
         const spi = (((sq - floor(sq)) * 360) | 0) * 3;
         r += PAL[spi] * sl; g += PAL[spi + 1] * sl; bl += PAL[spi + 2] * sl;
       }
       // the particles
       const dd = D[p];
       if (dd > 0.01) {
-        const x0 = max(0, dd / dn - 0.012);
-        let a = pow(x0, 0.62);
+        const x0 = max(0, dd / dn - 0.03);
+        let a = pow(x0, 0.78);
         const inv = 1 / dd;
         let pr = R[p] * inv, pg = G[p] * inv, pb = Bl[p] * inv;
         const mn = 0.55 * min(pr, pg, pb), mxc = max(pr, pg, pb) - mn + 1e-4;
