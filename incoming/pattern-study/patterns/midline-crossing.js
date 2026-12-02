@@ -235,8 +235,8 @@ function stepCone(st, a, dt) {
     if (a.y < 1) { a.y = 1; a.th = -a.th; }
     if (a.y > H - 2) { a.y = H - 2; a.th = -a.th; }
     a.tApp += dt;
-    I = 0.8;
-    sg = 0.78;
+    I = 0.74;
+    sg = 0.7;
     if (a.tApp > 40) end = true;
     const dn = a.x - XM;
     if (abs(dn) < 1.3 && a.tApp > 0.2) {
@@ -285,7 +285,7 @@ function stepCone(st, a, dt) {
     const stepLen = spd * dt;
     a.run -= stepLen;
     tractAdd(st, a.x, a.y, 0.45 * stepLen);
-    I = 0.8 + 0.45 * cl(a.fasc, 0, 1) * (0.2 + 0.8 * K4);
+    I = 0.8 + 0.5 * cl(a.fasc, 0, 1) * (0.2 + 0.8 * K4);
     sg = 0.68 + 0.5 * K4 * a.fasc;
     if (a.run <= 0 || a.y < -1.5 || a.y > H + 1.5) end = true;
     // with Robo weakened the cone is drawn back to the midline and crosses again
@@ -474,7 +474,8 @@ export function draw(display, params) {
     if (a.mode === 3) continue;
     const ci = cl(floor(a.c * NCB), 0, NCB - 1);
     const oh = (ci * NI + NI - 1) * 3, om = (ci * NI + floor(NI * 0.62)) * 3;
-    const hr = lut[oh], hg = lut[oh + 1], hb = lut[oh + 2];
+    // the tip is a pale version of its thread's colour, so it reads against it
+    const hr = lut[oh] * 0.4 + 150, hg = lut[oh + 1] * 0.4 + 150, hb = lut[oh + 2] * 0.4 + 150;
     const flick = 0.85 + 0.15 * sin(t * 11 + a.wph) * sin(t * 7.3 + 2 * a.wph);
     if (a.age < 1.8) {
       const u = 1 - a.age / 1.8;
@@ -491,7 +492,7 @@ export function draw(display, params) {
       const ln = 1.6 + 1.6 * (0.5 + 0.5 * sin(t * (4.3 + q * 1.3) + 3 * q + a.wph));
       for (let s = 1; s <= 3; s++) {
         const rr = (ln * s) / 3;
-        blob(fr, a.x + cos(ang) * (1.2 + rr), a.y + sin(ang) * (1.2 + rr), 0.34 * (1 - s / 4), 0.6, lut[om] / 255, lut[om + 1] / 255, lut[om + 2] / 255);
+        blob(fr, a.x + cos(ang) * (1.2 + rr), a.y + sin(ang) * (1.2 + rr), 0.5 * (1 - s / 4), 0.6, hr / 255, hg / 255, hb / 255);
       }
     }
   }
