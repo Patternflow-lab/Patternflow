@@ -31,6 +31,7 @@ const NMAX = 960;            // star slots
 const GMTOT = 1900;          // G times the mass of every star together, kept constant
 const EPS2 = 1.6 * 1.6;      // Plummer softening squared
 const MARG = 16;             // a star this far outside the panel is gone
+const KCON = 0.0045;         // weak pull toward the panel's middle
 const VCAP = 42;             // speed cap
 const SMIN = 0.6;            // cells this small stay one bucket
 const THETA_MIN_PHYS = 0.45; // below this the forces stop changing and only cost
@@ -286,16 +287,11 @@ function splat(x, y, r, g, b) {
   addPix(ix, iy + 1, r * w01, g * w01, b * w01);
   addPix(ix + 1, iy + 1, r * w11, g * w11, b * w11);
 }
-// a star: sharpened bilinear weights, mixed over what is there so the colour holds
+// a star: its own LED at full strength, mixed over what is there so the colour holds, and a soft body round it
 function starDot(x, y, r, g, b, a) {
-  const fx = x - 0.5, fy = y - 0.5, ix = floor(fx), iy = floor(fy), ux = fx - ix, uy = fy - iy;
-  let w00 = (1 - ux) * (1 - uy), w10 = ux * (1 - uy), w01 = (1 - ux) * uy, w11 = ux * uy;
-  w00 *= w00; w10 *= w10; w01 *= w01; w11 *= w11;
-  const k = a / (w00 + w10 + w01 + w11);
-  mixPix(ix, iy, r, g, b, w00 * k);
-  mixPix(ix + 1, iy, r, g, b, w10 * k);
-  mixPix(ix, iy + 1, r, g, b, w01 * k);
-  mixPix(ix + 1, iy + 1, r, g, b, w11 * k);
+  mixPix(floor(x), floor(y), r, g, b, a);
+  const k = 0.2 * a;
+  splat(x, y, r * k, g * k, b * k);
 }
 function mixPix(ix, iy, r, g, b, a) {
   if (ix < 0 || ix >= W || iy < 0 || iy >= H || a <= 0.003) return;
@@ -321,7 +317,8 @@ function cross(x, y, r, g, b) {
 
 // ---- knobs --------------------------------------------------------------------------
 function clampKnobs(kv) {
-  return [cl(kv[0], 0, 1), cl(kv[1], 0, 4), cl(kv[2], -1, 1), cl(kv[3], 0, 1)];
+  const f = (v) => (v === v ? v : 0);
+  return [cl(f(kv[0]), 0, 1), cl(f(kv[1]), 0, 4), cl(f(kv[2]), -1, 1), cl(f(kv[3]), 0, 1)];
 }
 const thetaOf = (k2) => 0.2 + 0.35 * k2;
 const starsOf = (k4) => 250 + 650 * sqrt(k4);
@@ -412,7 +409,8 @@ function substep(st, h) {
   const hh = 0.5 * h, th = st.om * h, rc = cos(th), rs = sin(th);
   for (let a = 0; a < na; a++) {
     const i = idx[a];
-    let vx = VX[i] + AX[i] * hh, vy = VY[i] + AY[i] * hh;
+    // the weak pull toward the panel's middle, a period of a minute and a half
+    let vx = VX[i] + (AX[i] - KCON * (PX[i] - 32)) * hh, vy = VY[i] + (AY[i] - KCON * (PY[i] - 64)) * hh;
     const t = vx * rc - vy * rs;
     vy = vx * rs + vy * rc; vx = t;
     PX[i] += vx * h; PY[i] += vy * h;
@@ -422,7 +420,7 @@ function substep(st, h) {
   accelAll(st.thetaPhys2);
   for (let a = 0; a < na; a++) {
     const i = idx[a];
-    let vx = VX[i] + AX[i] * hh, vy = VY[i] + AY[i] * hh;
+    let vx = VX[i] + (AX[i] - KCON * (PX[i] - 32)) * hh, vy = VY[i] + (AY[i] - KCON * (PY[i] - 64)) * hh;
     const v2 = vx * vx + vy * vy;
     if (v2 > VCAP * VCAP) { const k = VCAP / sqrt(v2); vx *= k; vy *= k; }
     VX[i] = vx; VY[i] = vy;
@@ -550,10 +548,10 @@ function initState(params, kv) {
   params.st = st;
   seed(st);
   st.thetaPhys2 = pow(cl(thetaOf(k[1]), THETA_MIN_PHYS, 1.6), 2);
-  st.om = k[2] * 0.10;
+  st.om = k[2] * 0.16;
   buildTree();
   accelAll(st.thetaPhys2);
-  simulate(st, 18, 0.05);
+  simulate(st, 8, 0.05);
   st.injCool = 3;
   buildTree();
   return st;
@@ -568,7 +566,7 @@ export function update(dt, input, params) {
   for (let i = 1; i < 4; i++) st.ks[i] += (st.k[i] - st.ks[i]) * (1 - exp(-d / (i === 1 ? 0.25 : 0.45)));
   st.target = starsOf(st.ks[3]);
   st.thetaPhys2 = pow(cl(thetaOf(st.ks[1]), THETA_MIN_PHYS, 1.6), 2);
-  st.om = st.ks[2] * 0.10;
+  st.om = st.ks[2] * 0.16;
   st.t += d;
   if (d > 0) {
     const ns = d > 0.045 ? 2 : 1;
@@ -699,7 +697,7 @@ function probeFill(st, p, theta2) {
     const n = LN[k];
     const mf = nM[n] / GMTOT;
     hsv(levelHue(nLv[n], t, hue), 0.72, 1);
-    const v = 0.09 + 0.30 * sqrt(min(1, mf * 2.5));
+    const v = 0.09 + 0.22 * sqrt(min(1, mf * 2.5));
     fillCell(nX0[n], nY0[n], nS[n], nCX[n], nCY[n], cr * 255, cg * 255, cb * 255, v * a);
     if (nS[n] >= 4) addBorder(nX0[n], nY0[n], nS[n], cr * 48 * a, cg * 48 * a, cb * 48 * a);
   }
@@ -737,8 +735,8 @@ export function draw(display, params) {
   for (const p of st.pr) probeLines(st, p, th2);
 
   // stars
-  hsv(0.115 + hue, 0.55, 1);
-  const pr0 = cr * 215, pg0 = cg * 215, pb0 = cb * 215;
+  hsv(0.115 + hue, 0.34, 1);
+  const pr0 = cr * 228, pg0 = cg * 228, pb0 = cb * 228;
   if (st.huesc !== hue || floor(t * 2) !== st.huet) { buildStarColours(hue, t); st.huesc = hue; st.huet = floor(t * 2); }
   for (let a = 0; a < na; a++) {
     const i = idx[a];
@@ -751,11 +749,8 @@ export function draw(display, params) {
     const us = USED[i];
     if (us > 0) {
       // used one by one by the probe: tinted toward the probe's gold and ringed softly
-      const k = 0.7 * us;
+      const k = 0.75 * us;
       r += (pr0 - r) * k; g += (pg0 - g) * k; b += (pb0 - b) * k;
-      const hk = 0.32 * us;
-      splat(x - 1, y, pr0 * hk, pg0 * hk, pb0 * hk); splat(x + 1, y, pr0 * hk, pg0 * hk, pb0 * hk);
-      splat(x, y - 1, pr0 * hk, pg0 * hk, pb0 * hk); splat(x, y + 1, pr0 * hk, pg0 * hk, pb0 * hk);
     }
     if (m > 4.3) {
       // the heavy ones carry a faint halo
@@ -767,10 +762,7 @@ export function draw(display, params) {
           splat(x + dx, y + dy, r * k * exp(-d2 / 2.2), g * k * exp(-d2 / 2.2), b * k * exp(-d2 / 2.2));
         }
     }
-    const hl = 0.13 * al;
-    splat(x - 1.3, y, r * hl, g * hl, b * hl); splat(x + 1.3, y, r * hl, g * hl, b * hl);
-    splat(x, y - 1.3, r * hl, g * hl, b * hl); splat(x, y + 1.3, r * hl, g * hl, b * hl);
-    starDot(x, y, r, g, b, (0.8 + 0.2 * min(1, m / 4)) * al);
+    starDot(x, y, r, g, b, (0.85 + 0.15 * min(1, m / 4)) * al);
   }
 
   // the probe: a ring round the star
