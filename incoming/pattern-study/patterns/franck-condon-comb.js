@@ -14,7 +14,7 @@
 // Knob 1: Hue. 0 to 1, opening at 0. Turns every colour once round the wheel with its brightness kept. At 0 the ground well is ivory shading to gold and the excited well teal shading to lilac, the leap is warm white, and the teeth of the start levels v = 0, 1 and 2 are gold, rose and mint.
 // Knob 2: Shift. 0.5 to 3, opening at 2. How far the excited well sits to the right of the ground well, 0.14 bond units at 0.5, 0.64 at 2 and 0.86 at 3 (the ground state is 0.28 wide), with a slow drift of 0.19 either way on top. At 0.5 the leap lands at the bottom of the excited well and the comb is one tooth, at 2 the heap sways between v' = 0 and v' = 2, at 3 it stands at v' = 2 or 3, the teeth add up to 0.7 and the rest of the leap lands above the dissociation limit.
 // Knob 3: Depth. -1 to 1, opening at 0. How many levels the wells hold, the Morse ratio sqrt(2 m D) / a of the ground well scaled to 4.4 at -1, 5.8 at 0 and 7.6 at 1 and of the excited well to 7.2, 11.4 and 16.8: 5, 8 and 12 teeth, with the rungs crowding toward the top as the curve flattens; at 1 the heap of the comb walks up to v' = 5. The functions are solved again as it turns and a packet in flight is carried into the new levels.
-// Knob 4: Heat. 0 to 1, opening at 0.06. The temperature of the ground state, 0.4 level spacings at 0 and 1.3 at 1: at 0.06 the start level v = 0 holds 86 percent and nearly every leap starts there, at 1 the levels v = 0, 1 and 2 hold 55, 28 and 17 percent, their lobes and Boltzmann teeth light in gold, rose and mint, their combs stack onto the gold one with their own nodes, the packets may start from them, and the thermal field in the backdrop moves faster and stronger.
+// Knob 4: Heat. 0 to 1, opening at 0.06. The temperature of the ground state, 0.4 level spacings at 0 and 1.3 at 1: at 0.06 the start level v = 0 holds 86 percent and nearly every leap starts there, at 1 the levels v = 0, 1 and 2 hold 55, 28 and 17 percent, their lobes and Boltzmann teeth light in gold, rose and mint, their combs stack onto the gold one with their own nodes, the packets may start from them, the inside of the ground well glows up to 45 percent brighter, and the thermal field in the backdrop moves faster and stronger.
 
 const W = 64, H = 128, NPX = W * H;
 const { floor, ceil, abs, exp, sqrt, sin, cos, log, pow, min, max, round, PI } = Math;
@@ -40,8 +40,8 @@ const NZX = 8, NZY = 8;   // the thermal field's lattice: nodes every 8 LEDs acr
 const NZC = 9, NZN = NZC * 17;
 
 // ---- palette (base, before Hue) ----------------------------------------------------------------
-const FLAT = [26, 23, 44];       // where a state cannot be, the classically forbidden ground
-const GAPC = [32, 27, 52];       // between the wells and above the limit
+const FLAT = [31, 27, 50];       // where a state cannot be, the classically forbidden ground
+const GAPC = [34, 29, 55];       // between the wells and above the limit
 const BOWLG = [60, 42, 70];      // inside the ground well
 const BOWLE = [32, 40, 72];      // inside the excited well
 const GC0 = [255, 236, 196], GC1 = [244, 172, 70];     // ground curve: ivory to gold
@@ -295,13 +295,13 @@ function initState(params, kv) {
     xlG: new Float32Array(H), xrG: new Float32Array(H), xlE: new Float32Array(H), xrE: new Float32Array(H),
     rowReg: new Int8Array(H), rowBr: new Float32Array(H), rowCol: new Float32Array(H * 3), rowT: new Float32Array(H),
     dens: [new Float64Array(GN), new Float64Array(GN)],
-    Pref: 1,
+    Pref: 1, nzT: 0,
     nzW1: new Float32Array(NZN), nzP1: new Float32Array(NZN), nzW2: new Float32Array(NZN), nzP2: new Float32Array(NZN), nz: new Float32Array(NZN),
     cxi: new Int16Array(W), cxt: new Float32Array(W), ryi: new Int16Array(H), ryt: new Float32Array(H),
   };
   for (let k = 0; k < NZN; k++) {
-    st.nzW1[k] = 0.2 + 0.4 * Math.random(); st.nzP1[k] = TAU * Math.random();
-    st.nzW2[k] = 0.09 + 0.22 * Math.random(); st.nzP2[k] = TAU * Math.random();
+    st.nzW1[k] = 0.28 + 0.46 * Math.random(); st.nzP1[k] = TAU * Math.random();
+    st.nzW2[k] = 0.17 + 0.3 * Math.random(); st.nzP2[k] = TAU * Math.random();
   }
   for (let x = 0; x < W; x++) { const f = (x + 0.5) / NZX; st.cxi[x] = floor(f); st.cxt[x] = sstep(0, 1, f - floor(f)); }
   for (let y = 0; y < H; y++) { const f = (y + 0.5) / NZY; st.ryi[y] = floor(f); st.ryt[y] = sstep(0, 1, f - floor(f)); }
@@ -337,6 +337,7 @@ function drift(st) {
 function step(st, dt) {
   const kn = st.kn;
   st.t += dt;
+  st.nzT += dt * (1 + (kn.kT - 0.36) / 0.9);
   // the wells follow Depth; a change of shape is solved when it has moved enough, and the packets are carried over
   st.lamS += (kn.lam - st.lamS) * (1 - exp(-dt / 0.1));
   if (abs(st.lamS - st.lamSolved) > 0.035) resolve(st, st.lamS);
@@ -496,9 +497,9 @@ function paintGround(st, t) {
   }
   // the pixels
   const heat = cl((st.kn.kT - 0.36) / 0.9, 0, 1);
-  const nzA = 0.55 + 0.1 * heat;
+  const nzA = 0.55 + 0.2 * heat;
   const nz = st.nz;
-  for (let k = 0; k < NZN; k++) nz[k] = 0.62 * sin(st.nzW1[k] * t * (1 + 0.8 * heat) + st.nzP1[k]) + 0.38 * sin(st.nzW2[k] * t * (1 + 0.8 * heat) + st.nzP2[k]);
+  for (let k = 0; k < NZN; k++) nz[k] = 0.62 * sin(st.nzW1[k] * st.nzT + st.nzP1[k]) + 0.38 * sin(st.nzW2[k] * st.nzT + st.nzP2[k]);
   const sheenA = TAU / 21, sheenB = TAU / 33, sheenT = TAU * t / 37;
   const yRimG = yOf(st, Dg), yTe = yOf(st, Te), yTop = yOf(st, Te + De);
   for (let y = 0; y < H; y++) {
@@ -521,18 +522,19 @@ function paintGround(st, t) {
         const xc = x + 0.5;
         if (xc >= xl && xc <= xr) {
           const k = (reg === 1 ? 0.8 : 0.62) * br * sh;
-          r = tint[0] * sh + cr * k; g = tint[1] * sh + cg * k; b = tint[2] * sh + cb * k;
+          const hot = reg === 1 ? 1 + 0.45 * heat : 1;
+          r = tint[0] * sh * hot + cr * k; g = tint[1] * sh * hot + cg * k; b = tint[2] * sh * hot + cb * k;
         } else {
           const d = xc < xl ? xl - xc : xc - xr;
           const hl = 0.3 * exp(-d / 3.6) + 0.09 * exp(-d / 9);
           const k = 0.46 * br * sh * (0.16 + 0.84 * exp(-d / 14));
-          r = FLAT[0] * (0.9 + 0.2 * sh) + cr * k + halo[0] * hl; g = FLAT[1] * (0.9 + 0.2 * sh) + cg * k + halo[1] * hl; b = FLAT[2] * (0.9 + 0.2 * sh) + cb * k + halo[2] * hl;
+          r = FLAT[0] * (0.6 + 0.4 * sh) + cr * k + halo[0] * hl; g = FLAT[1] * (0.6 + 0.4 * sh) + cg * k + halo[1] * hl; b = FLAT[2] * (0.6 + 0.4 * sh) + cb * k + halo[2] * hl;
         }
       } else if (gapRow || yc < yTop) {
-        const q = 0.9 + 0.2 * sh;
+        const q = 0.6 + 0.4 * sh;
         r = GAPC[0] * q; g = GAPC[1] * q; b = GAPC[2] * q;
       } else {
-        const q = 0.85 + 0.3 * sh;
+        const q = 0.6 + 0.4 * sh;
         r = FLAT[0] * q; g = FLAT[1] * q; b = FLAT[2] * q;
       }
       buf[p] = r; buf[p + 1] = g; buf[p + 2] = b;
