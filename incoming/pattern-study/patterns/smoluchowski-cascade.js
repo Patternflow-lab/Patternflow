@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Kernel=0..4, Settling=-1..1, Source=-1..1
 //
-// Knob 1: Hue. 0 to 1, opening at 0. Turns every colour round the grey axis together. At 0 the particles climb a ramp of mass from pale lilac monomers through teal, sage green and amber to a pale cream for the largest, on an ink indigo ground.
+// Knob 1: Hue. 0 to 1, opening at 0. Turns every colour round the grey axis together. At 0 the particles climb a ramp of mass from pale lilac monomers through teal, sage green and pale straw to a cream for the largest, on an ink indigo ground.
 // Knob 2: Kernel. 0 to 4, opening at 2. The rate at which two touching particles of mass i and j merge is K(i, j) times 0.08 a second: the constant kernel 1 at 0, the sum kernel (i + j) / 2 at 2, the product kernel i j at 4, blended straight between. All three are 1 for two monomers. The constant kernel grows everything together and no particle gets far past mass 40; the sum kernel gives a spread of sizes with a long tail; the product kernel keeps the monomers apart until one pair is lucky, and from then on anything big swallows all it touches.
 // Knob 3: Settling. -1 to 1, opening at 0. Gravity against Brownian motion. At -1 a monomer sinks 0.3 LED a second and diffuses with D = 6 LED^2 a second, so the cloud hangs and merges by chance meeting and the giants stay long on the panel; at 1 it sinks 2.2 LED a second and D is 2.4, so the big ones, which fall as mass to the two thirds, run through the small ones and leave lanes swept clear behind them, and the cloud merges less.
 // Knob 4: Source. -1 to 1, opening at 0.06. The supersaturation: monomers are fed in at 12 a second at -1 and 84 at 1, and the feed throttles when the cloud is full, at 200 particles or a fifth of the panel's area at -1 and 500 particles or half of it at 1.
@@ -71,9 +71,9 @@ const LMREF = log(MREF);
 const STOPS = [
   [0.00, 158, 154, 204],
   [0.26, 76, 152, 160],
-  [0.52, 152, 186, 112],
-  [0.76, 208, 164, 90],
-  [1.00, 232, 220, 186],
+  [0.52, 146, 174, 132],
+  [0.76, 216, 194, 140],
+  [1.00, 234, 224, 198],
 ];
 const NL = 128;
 const RAMP = new Float32Array((NL + 1) * 3);
