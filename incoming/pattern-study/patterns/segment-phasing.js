@@ -1,25 +1,26 @@
 // ===== Patternflow pattern =====
 // Title:   Segment Phasing
 // Family:  segmentphasing
-// Idea:    The image a segmented telescope mirror makes of a few stars, worked out as the squared Fourier transform of 18 hexagonal segments with struts and drawn at eight wavelengths at once, so each star is a starburst of six long spikes, hexagonal rings and speckle with a rainbow edge, that shatters into 18 separate sub-images when the segments tilt, fills with speckle when they slip in piston, and is pulled back by an imperfect control loop that never settles on one sharp star.
+// Idea:    The image a segmented telescope mirror makes of three stars, worked out as the squared Fourier transform of 18 hexagonal segments with struts at twelve wavelengths at once, so each star is a white core with spikes and lobes that carry rainbow fringes, and breaks into separate sub-images when the segments tilt, while an imperfect control loop pulls them back and never settles on one sharp star.
 // Author:  patternflow-lab
 // Date:    2026-12-02
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: the Fraunhofer diffraction of a pupil as its Fourier transform (Joseph von Fraunhofer, 1810s, year from memory), the segmented primary mirror of the Keck telescopes (Jerry Nelson, 1980s, year from memory) and the Webb telescope's 18 hexagons with three struts, wavefront sensing and phasing of the segments by image-based optimisation (Webb commissioning, 2022, year from memory), the asinh stretch of astronomical images (Lupton and colleagues, 1999, year from memory); pattern round 327
+// Lineage: Fraunhofer diffraction of a pupil as its Fourier transform (Joseph von Fraunhofer, 1810s, year from memory), the segmented primary mirror of the Keck telescopes (Jerry Nelson, 1980s, year from memory), the Webb telescope's 18 hexagons with three struts and its phasing of the segments from star images (2022, year from memory), the asinh stretch of astronomical images (Lupton and colleagues, 1999, year from memory); pattern round 327
 // Round:   327
 // ===============================
 // @matrix 64x128
 // @knobs Hue=0..1, Drift=0..4, Bandwidth=-1..1, Stretch=-1..1
 //
-// Knob 1: Hue. 0 to 1, opening at 0. Turns the map from wavelength to colour round the wheel: at 0 the longest light is red and the shortest blue, with orange, yellow, green and cyan between. The core of every star stays white, because the colours add up to white there.
-// Knob 2: Drift. 0 to 4, opening at 2. How big the errors of the 18 segments are. At 0 the mirror is nearly phased and the star is tight, yet its rings still shiver with an error that never goes away. At the opening the core fills with speckle and a disturbance now and then breaks the star into lobes that gather again over ten seconds or so. At 4 each segment's image is shifted by about 14 LED and the star stays in pieces.
-// Knob 3: Bandwidth. -1 to 1, opening at 0. How wide the band of wavelengths is. At -1 it runs from 0.97 to 1.03 of the middle wavelength and the star is one colour with clean rings. At 1 it runs from 0.61 to 1.39, so the red parts are twice the size of the blue parts and the spikes and rings carry a full rainbow of fringes.
-// Knob 4: Stretch. -1 to 1, opening at 0.06. How hard the asinh stretch lifts the faint parts. At -1 only the cores and the first rings show; at 1 the wings of every star reach across the panel and the faint stars show their spikes crossing the others.
+// Knob 1: Hue. 0 to 1, opening at 0. Turns the map from wavelength to colour round the wheel: at 0 the longest light is red and the shortest blue, with orange, yellow, green and cyan between. The cores stay white.
+// Knob 2: Drift. 0 to 4, opening at 2. How big the errors of the 18 segments are, growing as the knob to the power 1.8. At 0 the mirror is nearly phased and the star is tight, its lobes still shivering with an error that never goes away. At the opening the errors are small and now and then a disturbance throws the tilts, so parts of the star swing out and come back over ten seconds or so. At 3 the star is mostly in pieces; at 4 each segment's image is shifted by about 14 LED.
+// Knob 3: Bandwidth. -1 to 1, opening at 0. How wide the band of wavelengths is. At -1 it runs from 0.97 to 1.03 of the middle wavelength and each star is one colour, its lobes round soft discs. At 1 it runs from 0.61 to 1.39, so red parts are twice the size of blue ones and every spike carries a full rainbow.
+// Knob 4: Stretch. -1 to 1, opening at 0.06. The gain of the asinh stretch, 1000 at -1, 6e4 at the opening, 4e5 at 1.  At -1 only the cores show; at 1 the lobes reach across the whole panel.
 //
-// What is drawn. The pupil is 18 flat-topped hexagons in two rings round an empty centre (flat to flat 10.1, pitch 10.5 grid pixels at the middle wavelength, the whole mirror about 54 across), with a vertical strut and two struts 60 degrees below the horizontal, each 1.6 wide. Each segment has a piston (an optical path in waves at the middle wavelength) and a tip and tilt (waves per pixel), so its field is a hexagon times exp(i 2 pi (p + tilt . (r - c)) / lambda). The image is |FFT|^2 of a 128 x 128 grid, hexagon edges drawn as area coverage so they throw no false spikes, one transform per wavelength with the pupil radius scaled by 1/lambda (a longer wavelength gives a bigger image) and the phase errors divided by lambda. Piston and tilt are fixed in optical path, so a tilt moves every wavelength's sub-image by the same distance while a piston is a different phase for every colour.
-// The stars. Seven sources sit on one image: a bright blue-white one, a dimmer amber one, a faint white one near the bottom, and four fainter ones at and beyond the panel's edges whose spikes cross the others. Each gets the same image turned by the same roll angle, which wanders by up to 38 degrees on three slow waves with wandering phases, so the six spikes turn slowly and unevenly. A source's spectrum tilts the weights of the eight wavelengths, so the amber star's fringes are mostly red. The sum is stretched with asinh(G x) / asinh(G) in red, green and blue separately, which keeps the fringes coloured in the wings and turns the cores white.
-// The control loop. Every segment has a piston and two tilts that drift as a random walk and are pulled back with a time constant of 5.5 to 8.5 s by a loop that sees them through sensing noise, which leaves a floor of error that wanders. Every 14 to 38 s a disturbance kicks all the segments, in proportion to Drift; every 5 to 16 s one segment jumps in piston and tilt. Eight wavelengths are transformed in turn, two a frame, and each image is cross-faded from the last to the new one.
-// Haze. Sixteen broad lobes and twelve small glints of scattered light, each on its own drift, brightness and tint clocks of 23 to 151 s, stand behind the stars so no part of the panel is bare.
+// What is drawn. The pupil is 18 flat-topped hexagons in two rings round an empty centre (flat to flat 7.8, pitch 8.1 grid pixels, the whole mirror about 41 across), with a vertical strut and two struts 60 degrees below the horizontal, each 1.1 wide. Each segment has a piston (optical path in waves at the middle wavelength) and a tip and tilt, so its field is a hexagon times exp(i 2 pi (p + tilt . (r - c)) / lambda). The image is |FFT|^2 of a 128 x 128 grid, hexagon edges drawn as area coverage so they throw no false spikes, one transform per wavelength with the pupil radius scaled by 1/lambda and the phase errors divided by lambda. A tilt moves every wavelength's sub-image by the same distance, while a piston is a different phase for every colour. Twelve wavelengths, three transforms a frame, each image cross-faded from the last.
+// The stars. Three sources sit on one image: a bright blue-white one, a dimmer amber one and a faint blue-white one near the bottom. Each gets the same image turned by one roll angle that wanders by up to 38 degrees on three slow waves, so the spikes turn slowly and unevenly. A source's spectrum tilts the weights of the wavelengths, so the amber star's fringes are mostly red.
+// From image to LEDs. The mean of the image round each ring is taken off in red, green and blue (an unsharp mask, which removes the smooth glow and leaves the spikes, the corners of the rings and the lobes). What is left is stretched with asinh(G x) / asinh(G), and a knee at 0.2 of the stretched value sends everything under it to the ground, so the speckle floor of the wings never reaches the panel. A small halo of scattered light in the star's colour goes under each core.
+// The control loop. Every segment has a piston and two tilts that drift as a random walk and are pulled back over 5.5 to 8.5 s by a loop that sees them through sensing noise, which leaves a floor of error that wanders. Disturbances kick all the segments every 14 to 38 s, in proportion to Drift, and one segment jumps every 5 to 16 s.
+// Haze. Sixteen broad lobes and twelve small glints, each on its own drift, brightness and tint clocks of 23 to 151 s, keep every part of the panel lit.
 
 const W = 64;
 const H = 128;
@@ -35,10 +36,17 @@ const gauss = () => (Math.random() + Math.random() + Math.random() + Math.random
 const N = 128;              // transform size
 const NN = N * N;
 const CEN = 64;             // the pupil centre and the zero of the image
-const NL = 8;               // wavelengths
-const NPF = 2;              // wavelengths transformed in a frame
+const NL = 12;              // wavelengths
+const NPF = 3;              // wavelengths transformed in a frame
 const NSEG = 18;
-const PS = 1.3;             // size of the pupil in grid pixels, against the first draft's
+const RB = 92;              // radial bins of the unsharp mask
+const RIDX = new Int16Array(NN);
+for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) RIDX[j * N + i] = min(RB - 1, floor(sqrt((i - 64) * (i - 64) + (j - 64) * (j - 64))));
+const RK = new Float64Array(RB);
+for (let r = 0; r < RB; r++) RK[r] = sm(2.5, 9, r);
+const rsum = new Float64Array(RB), rcnt = new Float64Array(RB);
+for (let i = 0; i < NN; i++) rcnt[RIDX[i]]++;
+const PS = 1.0;            // size of the pupil in grid pixels, against the first draft's
 const AREF = 880 * PS * PS; // area of the whole pupil at the middle wavelength, reference units squared
 
 // ---- the pupil -----------------------------------------------------------------------------
@@ -50,7 +58,7 @@ for (let k = 0; k < 6; k++) {
   SX.push(2 * PITCH * cos(a1)); SY.push(2 * PITCH * sin(a1));
   SX.push(1.7320508 * PITCH * cos(a2)); SY.push(1.7320508 * PITCH * sin(a2));
 }
-const STRUT_W = 1.2 * PS;
+const STRUT_W = 1.1 * PS;
 const STX = [0, -0.5, 0.5], STY = [-1, 0.8660254, 0.8660254];
 
 // ---- the transform -------------------------------------------------------------------------
@@ -154,15 +162,11 @@ function hsv(h, s, v, o) {
 // stars: where, how bright, which spectrum (a tilt of the weights toward long or short light), own clocks
 const STARS = [
   { x: 40, y: 32, b: 1.0, ty: 0, ax: 8, ay: 10, wx: 83, wy: 61, wb: 47 },
-  { x: 21, y: 78, b: 0.45, ty: 1, ax: 9, ay: 9, wx: 97, wy: 71, wb: 53 },
-  { x: 44, y: 113, b: 0.16, ty: 2, ax: 7, ay: 8, wx: 67, wy: 109, wb: 59 },
-  { x: -14, y: 52, b: 0.35, ty: 1, ax: 4, ay: 9, wx: 127, wy: 79, wb: 41 },
-  { x: 80, y: 6, b: 0.28, ty: 2, ax: 4, ay: 6, wx: 73, wy: 101, wb: 67 },
-  { x: 66, y: 44, b: 0.12, ty: 0, ax: 6, ay: 8, wx: 89, wy: 137, wb: 43 },
-  { x: 38, y: 138, b: 0.3, ty: 1, ax: 7, ay: 6, wx: 113, wy: 57, wb: 71 },
+  { x: 21, y: 78, b: 0.55, ty: 1, ax: 9, ay: 9, wx: 97, wy: 71, wb: 53 },
+  { x: 44, y: 113, b: 0.3, ty: 0, ax: 7, ay: 8, wx: 67, wy: 109, wb: 59 },
 ];
 const NS = STARS.length;
-const TILT = [-0.6, 0.75, 0];
+const TILT = [-0.6, 0.75];
 const NT = TILT.length;
 
 const NHZ = 28;           // the first 16 are broad, the last 12 small and short lived
@@ -176,16 +180,16 @@ function knobSet(kv) {
   const k2 = isFinite(kv[1]) ? kv[1] : 2;
   const k3 = isFinite(kv[2]) ? kv[2] : 0;
   const k4 = isFinite(kv[3]) ? kv[3] : 0.06;
-  const f = cl(k2, 0, 4) / 4;
+  const f = pow(cl(k2, 0, 4) / 4, 1.8);      // the opening (2) sits at a small error, the top end shatters
   const u3 = (cl(k3, -1, 1) + 1) * 0.5;
   const u4 = (cl(k4, -1, 1) + 1) * 0.5;
   return {
     hue: cl(k1, 0, 1),
     f,
     hw: 0.03 + 0.36 * pow(u3, 0.6),                     // half width of the band, in the middle wavelength
-    span: 0.04 + 0.62 * (1 - exp(-5 * u3)) / (1 - exp(-5)),   // the part of the colour wheel it covers, blue at the short end
+    span: 0.04 + 0.78 * pow(u3, 0.85),   // the part of the colour wheel it covers, blue at the short end
     u3,
-    G: pow(10, 3.0 + 2.4 * u4),
+    G: pow(10, 3.0 + 2.6 * pow(u4, 0.6)),
   };
 }
 
@@ -219,7 +223,7 @@ function newState(kv) {
     st.hph3.push(TAU * Math.random()); st.hom3.push(TAU / (HPER3[j] * (0.94 + 0.12 * Math.random())));
     st.hph4.push(TAU * Math.random()); st.hom4.push(TAU / (HPER3[(j + 5) % NHZ] * (0.94 + 0.12 * Math.random())));
   }
-  // let the loop settle for a minute so the picture does not open on a clean slate
+  // a minute of loop first, so the picture does not open on a clean slate
   for (let i = 0; i < 1200; i++) loopStep(st, 0.05);
   return st;
 }
@@ -301,7 +305,6 @@ export function update(dt, input, params) {
     st.hph3[j] += st.hom3[j] * d + 0.03 * rw * gauss();
     st.hph4[j] += st.hom4[j] * d + 0.03 * rw * gauss();
   }
-  // wavelengths, short to long
   const kn = st.kn;
   const todo = st.started ? NPF : NL;
   for (let q = 0; q < todo; q++) {
@@ -318,12 +321,20 @@ export function update(dt, input, params) {
 
 // ---- drawing -------------------------------------------------------------------------------
 const rgb = [0, 0, 0];
-const FADE = 0.117;
-const GAM = 1.4;       // keeps the wings from washing the ground grey
-const SATB = 1.6;
-const BLK = 0.04;      // the stretch's black point
+const FADE = NL / NPF / 30;
+const SATB = 1.25;
+const HALO = 0.3;      // halo brightness at a star's centre
+const KA = 1.0;        // share of the ring mean taken off
 
-// the weights of the eight wavelengths in red, green and blue for each source spectrum
+// the knee: everything under k0 fades to the ground
+function tone(t, k0) {
+  const u = (t - k0) / (1 - k0);
+  if (u <= 0) return 0;
+  const v = u > 1 ? 1 : pow(u, 0.8);
+  return u < 0.15 ? v * sm(0, 0.15, u) : v;
+}
+
+// colour of each wavelength, white-balanced so that they add to white when the band is wide
 function weights(st) {
   const kn = st.kn;
   const col = [];
@@ -335,7 +346,6 @@ function weights(st) {
     for (let c = 0; c < 3; c++) sum[c] += col[k][c];
   }
   const mean = (sum[0] + sum[1] + sum[2]) / 3;
-  // white where all of them add, blended back toward the plain colours when the band is narrow
   const bal = [0, 0, 0];
   const beta = sm(0.05, 0.6, kn.u3);
   for (let c = 0; c < 3; c++) bal[c] = 1 + beta * (mean / sum[c] - 1);
@@ -355,9 +365,9 @@ function composite(st) {
     for (let i = 0; i < NN; i++) { const v = p[i] * b0 + c[i] * a; b[i] = v; if (v > pk) pk = v; }
     peak += pk / NL;
   }
-  // the exposure follows the brightest point of the image slowly, so a star that has broken into 18 fainter images stays visible
+  // the exposure follows the image's peak slowly, so a star broken into fainter images stays visible
   st.pk += (peak - st.pk) * (1 - exp(-0.033 / 2));
-  st.expo = cl(pow(max(st.pk, 1e-4), -0.3), 1, 3);
+  st.expo = cl(pow(max(st.pk, 1e-4), -0.3), 1, 2);
   const gn = (sum[0] * bal[0] + sum[1] * bal[1] + sum[2] * bal[2]) / 3;
   for (let t = 0; t < NT; t++) {
     const e = [];
@@ -366,8 +376,7 @@ function composite(st) {
     for (let k = 0; k < NL; k++) { const v = exp(tl * (2 * k / (NL - 1) - 1)); e.push(v); es += v; }
     for (let c = 0; c < 3; c++) {
       const P = st.comp[t][c];
-      // one wavelength's weight in this channel: its colour, white balanced, times the star's spectrum, summing to one
-      const w = [];
+          const w = [];
       for (let k = 0; k < NL; k++) w.push(col[k][c] * bal[c] * e[k] / es);
       // a flat spectrum then gives about one in the average channel
       const norm = NL / gn;
@@ -379,6 +388,11 @@ function composite(st) {
         const b = st.bl[k], wk = w[k];
         for (let i = 0; i < NN; i++) P[i] += wk * b[i];
       }
+      // unsharp mask: the mean round each ring comes off
+      rsum.fill(0);
+      for (let i = 0; i < NN; i++) rsum[RIDX[i]] += P[i];
+      for (let r = 0; r < RB; r++) rsum[r] = KA * RK[r] * rsum[r] / max(1, rcnt[r]);
+      for (let i = 0; i < NN; i++) { const v = P[i] - rsum[RIDX[i]]; P[i] = v > 0 ? v : 0; }
     }
   }
 }
@@ -401,6 +415,9 @@ function paint(st) {
     sx.push(S.x + S.ax * sin(p[0])); sy.push(S.y + S.ay * sin(p[1]));
     sb.push(S.b * (1 + 0.3 * sin(p[2])));
   }
+  // the soft halo of scattered light round each star, in the star's own colour
+  const halo = [];
+  for (let t = 0; t < NT; t++) { hsv(kn.hue + (t === 0 ? 0.62 : 0.09), t === 0 ? 0.4 : 0.6, 1, rgb); halo.push([rgb[0], rgb[1], rgb[2]]); }
   // haze lobes
   const lobes = [];
   for (let j = 0; j < NHZ; j++) {
@@ -429,13 +446,16 @@ function paint(st) {
     for (let y = 0; y < H; y++) { const d = (y + 0.5 - L.cy) / L.sgy; gy[y] = exp(-0.5 * d * d); }
     gxs.push(gx); gys.push(gy);
   }
-  const G = kn.G, iG = 1 / Math.asinh(G), E = st.expo, blk = BLK + 0.15 * kn.f * kn.f;
+  const G = kn.G, iG = 1 / Math.asinh(G), E = st.expo, k0 = 0.2 + 0.06 * kn.f + 0.24 * (1 - sm(0, 0.5, kn.u3));
   const comps = st.comp;
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       let Lr = 0, Lg = 0, Lb = 0;
+      let hr = 0.028, hg = 0.032, hb = 0.05;
       for (let s = 0; s < NS; s++) {
         const dx = x + 0.5 - sx[s], dy = y + 0.5 - sy[s];
+        const hq = 1 + (dx * dx + dy * dy) / 40, hh = HALO * sb[s] / (hq * sqrt(sqrt(hq))), hc = halo[STARS[s].ty];
+        hr += hh * hc[0]; hg += hh * hc[1]; hb += hh * hc[2];
         const u = cr * dx + sr * dy, v = -sr * dx + cr * dy;
         const au = u < 0 ? -u : u, av = v < 0 ? -v : v;
         if (au >= 62 || av >= 62) continue;
@@ -451,14 +471,12 @@ function paint(st) {
         Lg += Gc[base] * w00 + Gc[base + 1] * w10 + Gc[base + N] * w01 + Gc[base + N + 1] * w11;
         Lb += B[base] * w00 + B[base + 1] * w10 + B[base + N] * w01 + B[base + N + 1] * w11;
       }
-      let hr = 0.028, hg = 0.032, hb = 0.05;
       for (let j = 0; j < NHZ; j++) {
         const L = lobes[j];
         const w = L.amp * gxs[j][x] * gys[j][y];
         hr += w * L.r; hg += w * L.g; hb += w * L.b;
       }
-      let tr_ = pow(cl(Math.asinh(G * E * Lr) * iG - blk, 0, 1), GAM), tg = pow(cl(Math.asinh(G * E * Lg) * iG - blk, 0, 1), GAM), tb = pow(cl(Math.asinh(G * E * Lb) * iG - blk, 0, 1), GAM);
-      // push the colour away from the grey a little, as the stretch pulls the channels together
+      let tr_ = tone(Math.asinh(G * E * Lr) * iG, k0), tg = tone(Math.asinh(G * E * Lg) * iG, k0), tb = tone(Math.asinh(G * E * Lb) * iG, k0);
       const ly = 0.3 * tr_ + 0.59 * tg + 0.11 * tb;
       tr_ = cl(ly + (tr_ - ly) * SATB, 0, 1); tg = cl(ly + (tg - ly) * SATB, 0, 1); tb = cl(ly + (tb - ly) * SATB, 0, 1);
       const o = (y * W + x) * 3;
