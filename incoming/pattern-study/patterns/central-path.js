@@ -1,24 +1,25 @@
 // ===== Patternflow pattern =====
 // Title:   Central Path
 // Family:  interiorpoint
-// Idea:    A tall nine-sided polygon fills the panel as the contours of its log barrier, round near the analytic centre and squaring off toward the walls, while a white-hot curve, the exact central path for the rotating objective, runs from the centre to the best corner, an iterate slides along it as the barrier weight falls and rises, and a fan of Newton steps from the iterate jumps and shrinks onto the corner, which hops to the next one whenever the objective passes a wall.
+// Idea:    A tall nine-sided polygon is drawn as the contours of the barrier bowl that Newton's method is rolling down, round near its bottom and squaring off toward the walls, while a white curve, the exact central path of a turning objective, runs from the analytic centre to the best corner, an iterate slides along it as the barrier weight mu falls and rises, a gold fan of Newton steps leaves the iterate and shrinks onto the corner, and the corner hops to its neighbour whenever the objective turns past a wall.
 // Author:  patternflow-lab
 // Date:    2026-12-02
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: the logarithmic barrier method for constrained optimisation (Anthony Fiacco and Garth McCormick, 1968, year from memory), the central path and the polynomial-time interior point method for linear programs (Narendra Karmarkar, 1984, year from memory), Newton's method with the damped step and the decrement of a self-concordant barrier (Yurii Nesterov and Arkadi Nemirovski, 1994, year from memory), original, pattern round 325
+// Lineage: the logarithmic barrier method for constrained minimisation (Anthony Fiacco and Garth McCormick, 1968, year from memory), the interior point method for linear programs (Narendra Karmarkar, 1984, year from memory) and the central path it follows (Nimrod Megiddo, 1989, year from memory), the damped Newton step and its decrement for self-concordant barriers (Yurii Nesterov and Arkadi Nemirovski, 1994, year from memory), original, pattern round 325
 // Round:   325
 // ===============================
 // @matrix 64x128
 // @knobs Hue=0..1, Wander=0..4, Path=-1..1, Swing=-1..1
 //
-// Knob 1: Hue. 0 to 1, opening at 0. Turns the contour bands round the colour wheel; at 0 they run from violet at the analytic centre to cyan at the walls. The path stays white and the Newton steps sit a third of a turn away from the bands.
-// Knob 2: Wander. 0 to 4, opening at 2. How far the walls drift. At 0 each wall only trembles; at 2 corners are cut and given back on a minute or two; at 4 corner walls leave the polygon altogether for stretches.
-// Knob 3: Path. -1 to 1, opening at 0. Where on the path the iterate lives, as the weight mu of the barrier sweeps up and down. At -1 it stays near the centre, at 0 it travels the whole path, at 1 it hugs the corner.
-// Knob 4: Swing. -1 to 1, opening at 0.06. How far the objective swings to and fro on top of its slow turn.
+// Knob 1: Hue. 0 to 1, opening at 0. Walks between four pairs of hues, the hue of the bands at the bottom of the bowl and the hue at the walls, so that no setting lands on orange or olive: indigo to cyan at 0, magenta to blue at 1/3, azure to green at 2/3, blue to teal at 1, blending smoothly in between. The path stays white. The Newton steps take the hue 0.39 of a turn on from the bowl's, gold at 0.
+// Knob 2: Wander. 0 to 4, opening at 2. How far the walls move. Every wall moves its offset and turns its angle on waves of its own, and the knob scales the size of both by 0.1 + 0.9 (Wander / 4)^0.8, which is 0.1 at 0, 0.62 at the opening and 1 at 4. At 0 the nine walls only tremble and all nine stay on the polygon three samples in four. At the opening a wall that cuts a corner slides out of the polygon now and then, and over 900 s the number of walls on the polygon runs from 5 to 9 and averages 7.8. At 4 the four corner walls swing up to 10 to 13 LED out or 6 to 9 in and the others up to 9 to 11 in, and the average falls to 7.0.
+// Knob 3: Path. -1 to 1, opening at 0. Where on the path the iterate lives. mu runs between 1.2 and 150 LED, and the knob pushes the waves that move it. At 0 the iterate spends 8 percent of the time within mu 4 of the corner, 76 percent between mu 4 and 40 and 16 percent above 40, near the centre; at -1 it is above mu 40 for 60 percent of the time and never under 4; at 1 it is under 4 for 61 percent and never above 40, where the fan has closed onto the corner.
+// Knob 4: Swing. -1 to 1, opening at 0.06. How far the objective swings to and fro, and which way it leans. The angle of c is 0.6 + 0.45 Swing + 0.021 t radians plus three waves of 76, 135 and 295 s whose largest sum is 1.25 times 0.28 e^(1.15 Swing): 0.11 rad at -1, 0.37 at the opening, 1.1 at 1. The slow turn is one round in 300 s at every setting. The corner hops 57 times in 900 s at -1, 62 at the opening and 73 at 1.
 //
-// What is drawn. A polygon of nine walls a_i . x <= b_i, each wall a unit normal and an offset, so that b_i - a_i . x is the distance to wall i in LEDs. The barrier is phi(x) = -sum log(b_i - a_i . x), a bowl that is flat in the middle and climbs to infinity at the walls. Its lowest point is the analytic centre. The bands are the level sets of phi, spaced evenly in sqrt(phi - phi_min), so they are circles near the centre and bend to the polygon toward the walls.
-// For an objective c to maximise, the barrier problem is to minimise f(x) = -c . x / mu + phi(x). Its minimiser x*(mu) is the central path: for mu large it is the analytic centre, as mu falls to zero it runs to the optimal corner. Every frame the path is found by damped Newton steps, step = -H^-1 g over the gradient and Hessian of f, each step shortened by 1 / (1 + decrement), warm started from the last mu. The iterate is x*(mu) at the mu of the moment; the fan is the iterates of a short-step method started there, one Newton step for each cut of mu by 0.55.
-// The glow of each wall is the share of the barrier gradient that wall carries at the iterate, so the walls that hold the objective light up as the iterate nears the corner.
+// What is drawn. The polygon has nine walls a_i . x <= b_i. Each a_i is a unit normal, so b_i - a_i . x is the distance to wall i in LEDs, and the barrier is phi(x) = -sum log(b_i - a_i . x): flat in the middle, climbing to infinity at the walls, lowest at the analytic centre. To maximise c . x over the polygon the barrier method minimises f_mu(x) = -c . x / mu + phi(x). Its minimiser x*(mu) is the central path. For mu large it is the analytic centre, as mu falls to zero it runs to the best corner, and the path is where the gradient of phi is parallel to c. Every frame the path is found by damped Newton steps on f_mu, each step the Newton step -H^-1 g shortened by 1 / (1 + decrement), where g and H are the gradient and the Hessian of f_mu and the decrement is sqrt(g . H^-1 g), from 64 values of mu spaced evenly in log between 400 and 0.45 LED, each started where the one before ended. The last piece goes to the corner found by testing the 36 intersections of two walls. The path is the white curve, the 64 points joined and drawn two LEDs across, at full strength up to the iterate and a little dimmer beyond it.
+// The iterate is x*(mu) for a mu that moves on four waves of 27, 56, 85 and 150 s, in log scale, between 1.2 and 150 LED. It is the white dot. From it a fan of seven Newton steps leaves for the corner: each cuts mu by 0.55 and takes one Newton step on the new f_mu, a full step when the decrement is under 0.7 and the damped step above it. That is 84 percent of them, so this is a long-step method, not the short-step one of the theory. Over 900 s the steps are 7.6, 7.3, 6.0, 4.5, 3.3, 2.4 and 1.6 LED long on average and the iterates lie 1.9, 2.4, 2.3, 1.9, 1.4, 1.0 and 0.7 LED from the exact path point of their own mu. They are the gold dots joined by lines. The fan is short when the iterate is near the corner, because every step shrinks with mu.
+// The bands are the level sets of f_mu taken at the mu the first Newton step is aiming for, 0.55 of the iterate's but not under 3, so the bottom of the bowl sits just ahead of the iterate on the path and the first step of the fan falls into it. At large mu f is the barrier alone and the bands are rings that square off toward the walls; as mu falls the linear term takes over and they stretch into teardrops and then into stripes across c that close round the corner. The walls glow with the share of phi's gradient they carry at the iterate, so the two that hold c at the corner light up and the rest dim; when the corner hops the glow goes with it.
+// What is cosmetic. The levels of f are spaced 0.5 + 7 / mu apart, so the bands far from the bowl stay about seven LEDs wide whatever mu is, and the band number of a point is not a property of the model. The bands creep outward at 0.04 of a band a second. Each band has a brightness of its own that wanders by 30 percent on a wave of 50 to 180 s, and the hue moves a little with it. A haze of 14 plane waves of light and 6 of tint, 20 to 60 LED across and longer down the panel, each on its own speed, drifts over everything. It is not part of the model, and it is what keeps one moment from looking like another. Outside the polygon the bands go on as ripples in the distance past the nearest wall, with a glow at the wall. A wall that has left the polygon draws no line.
 
 const W = 64;
 const H = 128;
@@ -391,9 +392,9 @@ export function draw(display, params) {
       const hw = (hq + lh) - floor(hq + lh);
       const wq = ((hw < 0.5 ? hw : hw - 1) - 0.04) / 0.11;
       const warm = exp(-wq * wq);
-      const vb = (0.38 + 0.14 * q + 0.04 * tilt + 0.46 * rip) * (1 + lm) * (1 + 0.3 * warm);
+      const vb = (0.3 + 0.14 * q + 0.04 * tilt + 0.62 * rip) * (1 + lm) * (1 + 0.3 * warm);
       hsv(hq + lh, 0.8 - 0.25 * min(1, glow), cl(vb + 0.35 * min(1.2, glow), 0, 1), rgb);
-      const lw = min(1, 0.16 * ln + 0.9 * line);
+      const lw = min(1, 0.22 * ln + 0.9 * line);
       const p = (y * W + x) * 3;
       fr[p] = rgb[0] + (wr - rgb[0]) * lw;
       fr[p + 1] = rgb[1] + (wg - rgb[1]) * lw;
@@ -434,14 +435,14 @@ export function draw(display, params) {
   composite(S, fr);
 
   // ---- the iterate
-  for (let yy = max(0, floor(doty - 8)); yy <= min(H - 1, floor(doty + 8)); yy++) {
-    for (let xx = max(0, floor(dotx - 8)); xx <= min(W - 1, floor(dotx + 8)); xx++) {
-      const g = 0.4 * exp(-((xx + 0.5 - dotx) ** 2 + (yy + 0.5 - doty) ** 2) / 7);
+  for (let yy = max(0, floor(doty - 9)); yy <= min(H - 1, floor(doty + 9)); yy++) {
+    for (let xx = max(0, floor(dotx - 9)); xx <= min(W - 1, floor(dotx + 9)); xx++) {
+      const g = 0.45 * exp(-((xx + 0.5 - dotx) ** 2 + (yy + 0.5 - doty) ** 2) / 9);
       const q = (yy * W + xx) * 3;
       fr[q] += g * cp[0]; fr[q + 1] += g * cp[1]; fr[q + 2] += g * cp[2];
     }
   }
-  stamp(S, dotx, doty, 2.0, 1, 1, 1, 1);
+  stamp(S, dotx, doty, 2.3, 1, 1, 1, 1);
   composite(S, fr);
 
   for (let i = 0; i < N; i++) {
