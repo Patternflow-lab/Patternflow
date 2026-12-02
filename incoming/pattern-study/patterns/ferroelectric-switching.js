@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Ferroelectric Switching
 // Family:  ferroelectric
-// Idea:    A ferroelectric film seen face on, amber where its polarisation points up and teal where it points down, is driven by an alternating field, and its tall domains stick on pinning sites and then jump sideways, with a white wall glowing round every one.
+// Idea:    A ferroelectric film seen face on, amber where its polarisation points up and teal where it points down, is switched by an alternating field, and its tall domains stick on pinning sites and then jump sideways, each one outlined by a glowing white wall.
 // Author:  patternflow-lab
 // Date:    2026-12-02
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,14 +11,14 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Field=0..4, Bias=-1..1, Pinning=0..1
 //
-// Knob 1: Hue. Turns both colours once round the wheel over the range. At 0 the up domains are amber to copper (hue 0.095 down to 0.045) and the down domains teal to cobalt (0.50 up to 0.60), the walls stay white, and at 0.5 the two swap places. A slow colour clock of its own moves each kind of domain by up to 0.03 in hue.
-// Knob 2: Field. 0 to 4, opening at 2. How hard the alternating field drives: its peak is 0.04 at 0 and 0.84 at 4, 0.44 at the opening, against a coercive field of 0.385 for a uniform film. At 0 no domain flips, the walls creep on the drifting pinning and the domains breathe in brightness. At the opening the film flips most of its domains once a drive period, in jerks. At 4 it sweeps whole stripes in a second.
-// Knob 3: Bias. -1 to 1, opening at 0. An imprint, a constant field of 0.36 times the knob added to the drive. At 0 amber and teal cover about the same area. At -1 the film is mostly teal and at 1 mostly amber, with thin domains of the other colour left standing on the pinning sites, because the field never gets across the loop to flip the rest.
-// Knob 4: Pinning. 0 to 1, opening at 0.06. How sticky the film is. The smooth pinning field runs from 0.09 at 0 to 0.42 at 1, 0.17 at the opening, and its grain shrinks from 3.5 to 1.8 LED as it rises. The strong sites, 2 LED wide, grow from 3 to 16 in number and from 0.5 to 1 in strength. At 0 walls glide smoothly, at the opening they hang and jump, at 1 the domains are fine and break up into many small avalanches.
+// Knob 1: Hue. Turns both colours once round the wheel over the range. At 0 the up domains run from amber to copper (hue 0.13 down to 0.03, mostly 0.07) and the down domains from teal to cobalt (0.45 to 0.62, mostly 0.55), and the walls are white with a hot rim. At 0.5 the up domains are blue and the down domains orange. Each kind of domain also has a colour clock of its own that moves its hue by about 0.03 and its brightness by about 25 percent, and patches of the film 20 LED across wander off the mean by about the same.
+// Knob 2: Field. 0 to 4, opening at 2. How hard the alternating field drives. Its peak is 0.05 at 0, 0.25 at the opening and 0.45 at 4, swelling and falling by a fifth either way over 38 s, against a coercive field of 0.385 for a uniform film. At 0 the domains do not sweep, they only drift and breathe as the pinning wanders. At the opening the amber and teal areas swap the lead once a drive period, the walls running 5 to 15 LED sideways in jerks. At 4 the film flips almost whole each half period, in a second, and fine stripes nucleate again behind the sweep.
+// Knob 3: Bias. -1 to 1, opening at 0. An imprint, a constant field of 0.16 times the knob added to the drive, with a slow wander of 0.03 on top. At 0 amber and teal cover about the same area over time. At -1 the film is mostly teal and at 1 mostly amber, and the other colour stands on the pinning sites as thin needles 3 to 5 LED wide and 10 to 40 tall, because the field seldom gets across far enough to flip them. The strong sites favour the minority colour by 3 to 1.
+// Knob 4: Pinning. 0 to 1, opening at 0.06. How sticky the film is. The pinning field, strong sites counted, has a spread of 0.15 at 0, 0.21 at the opening and 0.35 at 1, and the part of its smooth share with a grain of 3 LED grows from 8 to 33 percent as the knob rises. There are 5 strong sites at 0 and 14 at 1, each a Gaussian 2.3 to 3.5 LED wide of strength 0.6 to 1.2. At 0 the walls glide, at the opening they hang on a site and then jump, at 1 the domains are fine and the sweeps break into many small avalanches.
 //
-// The model. Time-dependent Landau-Ginzburg on the LED grid itself, 64 by 128 cells, dP/dt = -G [ P^3 - P - kx Pxx - ky Pyy - E - h + g Pbar ] with G = 24 a second. P is the polarisation, +1 up and -1 down, the cubic gives the two stable states, and the gradient terms give the walls a width of 2.2 LED across a vertical wall (kx = 0.8) and 3 LED across a horizontal one (ky = 1.5), so a wall costs less energy standing vertical and the domains stand as tall lamellae. E is the drive. h is the pinning, a smooth random field plus 3 to 16 sparse strong sites. Pbar is P blurred over about 5 LED and g = 0.28 times it is a screened depolarising field that no domain can ignore: a patch much wider than 10 LED sees a field against itself, which keeps the domains 6 to 20 LED wide and gives every film a reverse domain somewhere, never a single colour. The edges are free, and the pinning is 2.3 times stronger within 3 LED of them, so reverse domains start there too. 8 steps of 1/240 s a frame, with a little noise at the walls.
-// The drive is E = E0 [ sin(2 pi t / T1) + 0.35 sin(2 pi t / T2 + 1.3) ] / 1.35 + bias. T1 is 7.4 s and wanders by a tenth over 53 s, T2 is 4.07 s and wanders by 8 percent over 71 s, so the two never close. E0 swells and falls by 12 percent over 38 s. The pinning is a random walk between 4 coarse and 4 fine noise fields, turning over in about 40 s, and each strong site lives 40 to 130 s, fades in and out, and is born again somewhere else, so the film has no return-point memory and the stripes never come back in the same places.
-// The picture. A domain is lit by its colour and by how far P sits from +-1: an up domain with the field along it has P above 1 and shines, one with the field against it dims, and the same for down, so the domains breathe with the drive and carry the pinning landscape as soft texture. A light from the upper left bevels the walls. A wall is lit by 1 - P^2, which is 1 at its centre: a hot rim in the colour of the side it faces, then a core near white, then a faint halo. The domain interiors are the big masses, and they run on a colour clock of 97 s for the amber and 71 s for the teal, with a drifting tint over the whole film, 119 s, 83 s and 157 s, that divides none of them.
+// The model. Time-dependent Landau-Ginzburg on the LED grid itself, 64 by 128 cells, dP/dt = -G [ P^3 - P - kx Pxx - ky Pyy - E - h + g Pbar ] with G = 16 a second, 5 or 6 steps a frame. P is the polarisation, +1 up and -1 down. The cubic gives the two stable states and the gradient terms give the walls their width: kx = 0.6 makes a vertical wall 2 LED across and ky = 2.4 makes a horizontal wall 4 LED across. A vertical wall costs less energy than a horizontal one, so the domains stand as tall lamellae, and a needle grows along its length faster than it widens. E is the drive and h the pinning. Pbar is P blurred 4.5 LED across and 2 along, and g times it, g = 0.32 on average, is a screened depolarising field: a patch much wider than 10 LED feels a field against its own polarisation. That keeps the domains 5 to 12 LED wide and means a drive below g cannot flip the film whole. The depolarising strength wanders by a fifth over 57 s and 131 s, and rises by 15 percent for each unit of Field above 2. The edges are free and the pinning is up to 2.3 times stronger within 3 LED of them, so reverse domains start there too. A little noise, 0.17, is added where P is mid-way.
+// The drive is E = E0 [ sin(2 pi t / T1) + 0.35 sin(2 pi t / T2 + 1.3) ] / 1.35 + bias. T1 is 7.4 s and wanders by a tenth over 53 s, T2 is 4.07 s and wanders by 8 percent over 71 s, so the two never close. The pinning has no return-point memory. The smooth part is two grids of values 4 and 3 LED apart, each value a random walk that forgets in 16 s and 11 s, joined smoothly, and each strong site lives 25 to 80 s, fades in and out, and is born again somewhere else. So the stripes that come back after a sweep stand in new places.
+// The picture. A domain is lit by its colour and by how far P sits from +-1. An up domain with the field along it has P above 1 and shines, one with the field against it dims, and the same for down, so the domains breathe with the drive and show the pinning as soft texture. A light from the upper left bevels the walls. A wall is lit where P is mid-way and has a slope: a hot rim in the colour of the side it faces, a core near white, and a faint halo. The domain interiors are the big masses. They carry two colour clocks each, 97 s and 41 s for the hue of the amber, 72 s and 33 s for the teal, 62 s and 28 s, 43 s and 24 s for their brightness, and a tint grid of 22 LED that forgets in 13 s and 17 s, and none of these periods divides another.
 
 const W = 64, H = 128, S = W + 2, N = W * H;
 const { floor, min, max, abs, exp, sqrt, sin, cos, pow, PI, log } = Math;
@@ -26,8 +26,8 @@ const TAU = 2 * PI;
 const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sstep = (a, b, v) => { const t = cl((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
-const KX = 0.6, KY = 2.4;   // gradient terms: vertical walls 2.2 LED wide, horizontal walls 3 LED
-const DTG = 0.1;            // G times the step, per sub-step; G = 24 a second, steps of 1/240 s
+const KX = 0.6, KY = 2.4;   // gradient terms: vertical walls 2 LED wide, horizontal walls 4 LED
+const DTG = 0.1;            // G times the step, per sub-step; G = 16 a second, steps of 1/160 s
 const SUBS = 160;           // sub-steps a second
 const NSITE = 18;
 
@@ -116,7 +116,7 @@ export function setup(params) {
     EB: new Float32Array(N), hm: new Float32Array(N),
     lc: null, lf: null, lu: null, ld: null,
     site: { x: new Float32Array(NSITE), y: new Float32Array(NSITE), s: new Float32Array(NSITE), m: new Float32Array(NSITE), r: new Float32Array(NSITE), life: new Float32Array(NSITE), age: new Float32Array(NSITE) },
-    E: 0, g: 0.28, tint: new Float32Array(3),
+    E: 0,
   };
   for (let i = 0; i < 16; i++) st.ph.push(rnd(st) * TAU);
   st.lc = makeLattice(st, CGW, CGH, 4);
@@ -146,7 +146,7 @@ function ghosts(P) {
   for (let x = 0; x < S; x++) { P[x] = P[S + x]; P[(H + 1) * S + x] = P[H * S + x]; }
 }
 
-// the pinning field h, from the walk between noise fields and the strong sites
+// the pinning field h, from the two wandering grids and the strong sites
 function renderPin(st, A, fm) {
   const { lc, lf, hm, EB, hf, site } = st;
   const ac = A * 1.35 * sqrt(1 - fm), af = A * 1.6 * sqrt(fm);
@@ -194,7 +194,7 @@ function frame(st, dt) {
   const g = 0.32 * (1 + 0.15 * max(0, ks[1] - 2)) * (1 + 0.22 * sin(TAU * t / 57.3 + ph[3]) + 0.12 * sin(TAU * t / 131.3 + ph[0] + 1));
   const Es = (sin(st.ph1) + 0.35 * sin(st.ph2 + 1.3)) / 1.35;
   st.E = E0 * Es + Eb;
-  // the pinning drifts: a random walk on the sphere between the noise fields
+  // the pinning drifts: every node of the smooth fields is a random walk
   const pk = cl(ks[3], 0, 1);
   const A = 0.14 + 0.17 * sqrt(pk);
   const fm = 0.08 + 0.25 * pk;
