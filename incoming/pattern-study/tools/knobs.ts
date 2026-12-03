@@ -20,7 +20,8 @@
  *              rotation leaves that unchanged, and so does dimming or
  *              brightening the whole frame. A knob that moves less than
  *              SHAPE_FLOOR of structure counts as a colour knob, whatever it
- *              is called.
+ *              is called. A hue knob whose palette brightens as it turns
+ *              moves more than that, and its name is what catches it.
  */
 import type { Frame } from "./lab";
 
@@ -29,11 +30,14 @@ export const KNOB_RULES_FROM = 331;
 
 /**
  * Below this a knob changes the colour or the brightness of the picture and
- * not its form. Measured on rounds 326 to 329 (study.ts output, PR body of the
- * change that set it): every Hue knob that only turns colours round the wheel
- * came under 0.02, and the knobs that change what is drawn sat above 0.08.
+ * not its form. Measured on rounds 326 to 329, twenty patterns: twelve of the
+ * twenty Hue knobs came out between 0.004 and 0.044, the ones whose palettes
+ * keep each colour's brightest channel as they turn; the other eight, whose
+ * colours brighten and darken as they turn, from 0.065 to 0.156. The sixty
+ * other knobs had a median of 0.148, and four were under 0.06 (0.040, 0.041,
+ * 0.053, 0.057), knobs a hand would hardly feel.
  */
-export const SHAPE_FLOOR = 0.04;
+export const SHAPE_FLOOR = 0.06;
 
 export type PlainKind = "colour" | "speed" | "brightness" | "size";
 
