@@ -44,7 +44,7 @@ constexpr int CH = 64;
 constexpr int NC = CW * CH;
 constexpr int NS = 8;
 constexpr int32_t PRIME_STEP = 100000;
-constexpr int SWEEP_MS = 10;  // the waveform runs down the panel a capsule row every 10 ms when warm, 30 when cold
+constexpr int SWEEP_MS = 16;  // the waveform crosses the panel a capsule line every 16 ms when warm, 48 when cold
 
 // knobs, opening where the Lab opens them
 float waveform = 0.0f;
@@ -53,12 +53,12 @@ float cold = 0.0f;
 float drift = 0.06f;
 
 // phase kinds and curves
-constexpr int NEGOLD = 0, POSOLD = 1, NEGNEW = 2, TARGET = 3, RED = 4, SHAKE = 5;
+constexpr int NEGOLD = 0, DARK = 1, LIGHT = 2, TARGET = 3, RED = 4, SHAKE = 5;
 constexpr int EASE = 0, BUMPS = 1, SHIMMY = 2, FLICK = 3;
 
 // waveforms: kind, curve, ms when warm, reach in 1/256
-const int16_t FULL[16] = {NEGOLD, EASE, 150, 240, POSOLD, EASE, 150, 240, NEGNEW, EASE, 150, 240, TARGET, EASE, 320, 240};
-const int16_t FULL_RED[20] = {NEGOLD, EASE, 180, 240, POSOLD, EASE, 180, 240, NEGNEW, EASE, 180, 240, TARGET, EASE, 420, 236, RED, SHIMMY, 1000, 224};
+const int16_t FULL[16] = {NEGOLD, EASE, 110, 240, DARK, EASE, 90, 244, LIGHT, EASE, 90, 244, TARGET, EASE, 260, 240};
+const int16_t FULL_RED[20] = {NEGOLD, EASE, 130, 240, DARK, EASE, 110, 244, LIGHT, EASE, 110, 244, TARGET, EASE, 360, 236, RED, SHIMMY, 1000, 224};
 const int16_t PART0[4] = {TARGET, EASE, 110, 140};
 const int16_t PART1[4] = {TARGET, EASE, 240, 208};
 const int16_t PART2[8] = {SHAKE, FLICK, 260, 216, TARGET, EASE, 300, 216};
@@ -93,6 +93,7 @@ uint8_t* ink = nullptr;
 uint8_t* drv = nullptr;   // 1 where the waveform under way drives the capsule
 uint8_t* jit = nullptr;   // each capsule's own reach, 214..255
 int8_t* tex = nullptr;    // each capsule's tone offset
+uint8_t* lin = nullptr;   // the line of the sweep each capsule is on
 
 bool primed = false;
 int mode = -1, cls = 0, parts = 2, cold8 = 0, drift8 = 15;
@@ -107,6 +108,9 @@ int nph = 0;
 int32_t pStart[5], pDur[5];
 int pCurve[5], pKind[5], pE[5], pEF[5];
 int32_t waveT = 0, total = 0, sweep = 0, pageT = 0, idle = 0, interval = 0;
+int nl = 64;
+int32_t LOA[80];
+int LCV[80], LSH[80];
 int sinceFull = 0, pages = 0;
 uint32_t cA = 0x2545f491u, cB = 0x9e3779b9u;
 
@@ -199,7 +203,7 @@ void rebirthBg() {
 
 // the composition moves on one page
 void stepComposition() {
-  const int M = 384 + drift8 * 12;
+  const int M = 768 + drift8 * 10;
   const int reb16 = drift8 * drift8;
   for (int i = 0; i < NS; i++) {
     sLife[i]--;
@@ -338,21 +342,42 @@ void newPage() {
   nph = n;
   total = t;
   sweep = ((SWEEP_MS * durMul) >> 8) * 1000;
-  // where every capsule stands at the end of each phase
+  // the waveform crosses the panel a line at a time, from one of eight sides and corners
+  const int dir = (int)(((cA >> 16) ^ (cB >> 18)) & 7u);
+  nl = dir < 2 ? 64 : dir < 4 ? 63 : 79;
+  for (int c = 0; c < NC; c++) {
+    const int x = c & 31, y = c >> 5, xr = 31 - x, yr = 63 - y;
+    int l;
+    switch (dir) {
+      case 0: l = y; break;
+      case 1: l = yr; break;
+      case 2: l = x * 2; break;
+      case 3: l = xr * 2; break;
+      case 4: l = (x + 2 * y) >> 1; break;
+      case 5: l = (xr + 2 * y) >> 1; break;
+      case 6: l = (x + 2 * yr) >> 1; break;
+      default: l = (xr + 2 * yr) >> 1; break;
+    }
+    lin[c] = (uint8_t)l;
+  }
+  // where every capsule stands at the end of each phase; cold pigment stalls in
+  // clouds four capsules across that wander from page to page
+  const int coldM = (cold8 * 120) >> 8, mx = (int)(cA >> 22), my = (int)(cB >> 22);
   for (int c = 0; c < NC; c++) {
     int v = ca_[c], r = car[c];
     lv[c] = (uint8_t)v;
     rv[c] = (uint8_t)r;
     const int dc = drv[c];
+    const int jc = coldM ? jit[c] - ((vnoise(((c & 31) << 5) + mx, ((c >> 5) << 5) + my, 0x5bd1e9) * coldM) >> 8) : jit[c];
     for (int j = 0; j < n; j++) {
       if (dc) {
         // after a full flash the capsules land as well as the flash went; a partial drive feels the cold
-        const int ec = ((full && pKind[j] == TARGET ? pEF[j] : pE[j]) * jit[c]) >> 8;
+        const int ec = ((full && pKind[j] == TARGET ? pEF[j] : pE[j]) * jc) >> 8;
         int d = 0, dr = -r;
         switch (pKind[j]) {
-          case NEGOLD:
-          case POSOLD: d = 255 - 2 * v; break;
-          case NEGNEW: d = 255 - tgt[c] - v; break;
+          case NEGOLD: d = 255 - 2 * v; break;
+          case DARK: d = -v; break;
+          case LIGHT: d = 255 - v; break;
           case TARGET:
             d = tgt[c] - v;
             if (ink[c]) dr = 0;
@@ -378,7 +403,7 @@ void advance(int32_t us) {
   pageT += us;
   if (wave) {
     waveT += us;
-    if (waveT >= total + (CH - 1) * sweep) {
+    if (waveT >= total + (nl - 1) * sweep) {
       // the last row has finished: the capsules keep where they ended
       const uint8_t* el = lv + nph * NC;
       const uint8_t* er = rv + nph * NC;
@@ -451,6 +476,7 @@ void setup() {
   drv = (uint8_t*)PFMem::alloc(NC);
   jit = (uint8_t*)PFMem::alloc(NC);
   tex = (int8_t*)PFMem::alloc(NC);
+  lin = (uint8_t*)PFMem::alloc(NC);
   for (int c = 0; c < NC; c++) {
     ca_[c] = 255;
     car[c] = 0;
@@ -491,56 +517,59 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  for (int cy = 0; cy < CH; cy++) {
-    // which phase this row is in: the waveform runs down the panel a row at a time
-    const uint8_t *A = ca_, *B = ca_, *RA = car, *RB = car;
-    int cv = 0, shake = -1;
-    if (wave) {
-      const int32_t tau = waveT - cy * sweep;
+  // which phase each line of the sweep is in, and how far through it
+  if (wave) {
+    for (int l = 0; l < nl; l++) {
+      const int32_t tau = waveT - l * sweep;
+      int j = 0, cv = 0, sh = -1;
       if (tau >= total) {
-        A = B = lv + nph * NC;
-        RA = RB = rv + nph * NC;
-      } else {
-        int j = 0;
-        if (tau > 0) {
-          while (j < nph - 1 && tau >= pStart[j + 1]) j++;
-          int p = (int)(((int64_t)(tau - pStart[j]) * 256) / pDur[j]);
-          p = p > 256 ? 256 : p;
-          cv = CURVE[pCurve[j] * 257 + p];
-        }
-        A = lv + j * NC;
-        B = A + NC;
-        RA = rv + j * NC;
-        RB = RA + NC;
-        if (pKind[j] == SHAKE && tau > 0) shake = pE[j];
+        j = nph;
+      } else if (tau > 0) {
+        while (j < nph - 1 && tau >= pStart[j + 1]) j++;
+        int p = (int)(((int64_t)(tau - pStart[j]) * 256) / pDur[j]);
+        p = p > 256 ? 256 : p;
+        cv = CURVE[pCurve[j] * 257 + p];
+        if (pKind[j] == SHAKE) sh = pE[j];
       }
+      LOA[l] = j * NC;
+      LCV[l] = j < nph ? cv : 0;
+      LSH[l] = sh;
     }
-    for (int cx = 0; cx < CW; cx++) {
-      const int c = cy * CW + cx;
-      const int s0 = A[c];
-      int v, r;
-      if (shake >= 0 && drv[c]) {
-        v = s0 + (((((255 - 2 * s0) * ((shake * jit[c]) >> 8)) >> 8) * cv) >> 8);
-        r = RA[c];
+  }
+  for (int c = 0; c < NC; c++) {
+    int v, r;
+    if (!wave) {
+      v = ca_[c];
+      r = car[c];
+    } else {
+      const int l = lin[c], cv = LCV[l];
+      const int32_t oa = LOA[l] + c;
+      const int s0 = lv[oa];
+      if (LSH[l] >= 0 && drv[c]) {
+        v = s0 + (((((255 - 2 * s0) * ((LSH[l] * jit[c]) >> 8)) >> 8) * cv) >> 8);
+        r = rv[oa];
+      } else if (cv) {
+        v = s0 + (((lv[oa + NC] - s0) * cv) >> 8);
+        const int r0 = rv[oa];
+        r = r0 + (((rv[oa + NC] - r0) * cv) >> 8);
       } else {
-        v = s0 + (((B[c] - s0) * cv) >> 8);
-        const int r0 = RA[c];
-        r = r0 + (((RB[c] - r0) * cv) >> 8);
+        v = s0;
+        r = rv[oa];
       }
       v = clamp255(v);
       r = clamp255(r);
-      const int base = v + tex[c] + 32;
-      const int x0 = cx * 2, y0 = cy * 2;
-      for (int k = 0; k < 4; k++) {
-        const uint8_t* col = COL + (base + SUB[k]) * 3;
-        int R = col[0], G = col[1], Bc = col[2];
-        if (r) {
-          R += ((REDINK[0] - R) * r) >> 8;
-          G += ((REDINK[1] - G) * r) >> 8;
-          Bc += ((REDINK[2] - Bc) * r) >> 8;
-        }
-        PFCanvas::setPixel(x0 + (k & 1), y0 + (k >> 1), (uint8_t)R, (uint8_t)G, (uint8_t)Bc);
+    }
+    const int base = v + tex[c] + 32;
+    const int x0 = (c & 31) * 2, y0 = (c >> 5) * 2;
+    for (int k = 0; k < 4; k++) {
+      const uint8_t* col = COL + (base + SUB[k]) * 3;
+      int R = col[0], G = col[1], Bc = col[2];
+      if (r) {
+        R += ((REDINK[0] - R) * r) >> 8;
+        G += ((REDINK[1] - G) * r) >> 8;
+        Bc += ((REDINK[2] - Bc) * r) >> 8;
       }
+      PFCanvas::setPixel(x0 + (k & 1), y0 + (k >> 1), (uint8_t)R, (uint8_t)G, (uint8_t)Bc);
     }
   }
   PFCanvas::present();

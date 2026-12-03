@@ -31,15 +31,15 @@ const CH = 64;
 const NC = CW * CH;
 const NS = 8;
 const PRIME_STEP = 100000;
-const SWEEP_MS = 10; // the waveform runs down the panel a capsule row every 10 ms when warm, 30 when cold
+const SWEEP_MS = 16; // the waveform runs down the panel a capsule row every 10 ms when warm, 30 when cold
 
 // phase kinds and curves
-const NEGOLD = 0, POSOLD = 1, NEGNEW = 2, TARGET = 3, RED = 4, SHAKE = 5;
+const NEGOLD = 0, DARK = 1, LIGHT = 2, TARGET = 3, RED = 4, SHAKE = 5;
 const EASE = 0, BUMPS = 1, SHIMMY = 2, FLICK = 3;
 
 // waveforms: kind, curve, ms when warm, reach in 1/256
-const FULL = [NEGOLD, EASE, 150, 240, POSOLD, EASE, 150, 240, NEGNEW, EASE, 150, 240, TARGET, EASE, 320, 240];
-const FULL_RED = [NEGOLD, EASE, 180, 240, POSOLD, EASE, 180, 240, NEGNEW, EASE, 180, 240, TARGET, EASE, 420, 236, RED, SHIMMY, 1000, 224];
+const FULL = [NEGOLD, EASE, 110, 240, DARK, EASE, 90, 244, LIGHT, EASE, 90, 244, TARGET, EASE, 260, 240];
+const FULL_RED = [NEGOLD, EASE, 130, 240, DARK, EASE, 110, 244, LIGHT, EASE, 110, 244, TARGET, EASE, 360, 236, RED, SHIMMY, 1000, 224];
 const PART = [
   [TARGET, EASE, 110, 140],
   [TARGET, EASE, 240, 208],
@@ -126,7 +126,8 @@ function newState() {
     bgA: 0, bgVA: 0, bgLo: 0, bgHi: 0, bgOff: 0, bgVO: 0, bgNX: 0, bgNY: 0, bgVX: 0, bgVY: 0, bgSeed: 0, bgAmp: 0, bgLife: 0,
     // the waveform under way: phases, their start and length in us, curve, kind and reach
     wave: false, nph: 0, pStart: new Int32Array(5), pDur: new Int32Array(5), pCurve: new Int32Array(5), pKind: new Int32Array(5), pE: new Int32Array(5), pEF: new Int32Array(5),
-    full: false, waveT: 0, total: 0, sweep: 0, pageT: 0, idle: 0, interval: 0,
+    full: false, waveT: 0, total: 0, sweep: 0, pageT: 0, idle: 0, interval: 0, nl: 64,
+    lin: new Uint8Array(NC), LOA: new Int32Array(80), LCV: new Int32Array(80), LSH: new Int32Array(80),
     sinceFull: 0, pages: 0,
     cA: 0x2545f491, cB: 0x9e3779b9,
   };
@@ -191,7 +192,7 @@ function rebirthBg(st) {
 
 // the composition moves on one page
 function stepComposition(st) {
-  const M = 384 + st.drift8 * 12;
+  const M = 768 + st.drift8 * 10;
   const reb16 = st.drift8 * st.drift8;
   for (let i = 0; i < NS; i++) {
     st.sLife[i]--;
@@ -335,20 +336,31 @@ function newPage(st) {
   st.total = t;
   st.full = full;
   st.sweep = ((SWEEP_MS * st.durMul) >> 8) * 1000;
+  // the waveform crosses the panel a line at a time, from one of eight sides and corners
+  const dir = ((st.cA >>> 16) ^ (st.cB >>> 18)) & 7;
+  st.nl = dir < 2 ? 64 : dir < 4 ? 63 : 79;
+  for (let c = 0; c < NC; c++) {
+    const x = c & 31, y = c >> 5, xr = 31 - x, yr = 63 - y;
+    st.lin[c] = dir === 0 ? y : dir === 1 ? yr : dir === 2 ? x * 2 : dir === 3 ? xr * 2 : dir === 4 ? (x + 2 * y) >> 1 : dir === 5 ? (xr + 2 * y) >> 1 : dir === 6 ? (x + 2 * yr) >> 1 : (xr + 2 * yr) >> 1;
+  }
   // where every capsule stands at the end of each phase
   const a = st.a, ar = st.ar, lv = st.lv, rv = st.rv, jit = st.jit;
+  // cold pigment stalls in clouds four capsules across that wander from page to page
+  const coldM = (st.cold8 * 120) >> 8, mx = st.cA >>> 22, my = st.cB >>> 22;
   for (let c = 0; c < NC; c++) {
     let v = a[c], r = ar[c];
     lv[c] = v;
     rv[c] = r;
+    const jc = coldM ? jit[c] - ((vnoise(((c & 31) << 5) + mx, ((c >> 5) << 5) + my, 0x5bd1e9) * coldM) >> 8) : jit[c];
     for (let j = 0; j < n; j++) {
       if (drv[c]) {
         // after a full flash the capsules land as well as the flash went; a partial drive feels the cold
-        const ec = ((full && st.pKind[j] === TARGET ? st.pEF[j] : st.pE[j]) * jit[c]) >> 8;
+        const ec = ((full && st.pKind[j] === TARGET ? st.pEF[j] : st.pE[j]) * jc) >> 8;
         let d = 0, dr = -r;
         switch (st.pKind[j]) {
-          case NEGOLD: case POSOLD: d = 255 - 2 * v; break;
-          case NEGNEW: d = 255 - tgt[c] - v; break;
+          case NEGOLD: d = 255 - 2 * v; break;
+          case DARK: d = -v; break;
+          case LIGHT: d = 255 - v; break;
           case TARGET: d = tgt[c] - v; if (ink[c]) dr = 0; break;
           case RED: dr = ink[c] - r; break;
           default: dr = 0; // a shake comes back where it started
@@ -375,7 +387,7 @@ function advance(st, us) {
   st.pageT += us;
   if (st.wave) {
     st.waveT += us;
-    if (st.waveT >= st.total + (CH - 1) * st.sweep) {
+    if (st.waveT >= st.total + (st.nl - 1) * st.sweep) {
       // the last row has finished: the capsules keep where they ended
       const o = st.nph * NC;
       for (let c = 0; c < NC; c++) {
@@ -438,56 +450,57 @@ export function update(dt, input, params) {
 export function draw(display, params) {
   if (!params.st || !params.st.primed) update(0, null, params);
   const st = params.st;
-  const tex = st.tex, jit = st.jit, lv = st.lv, rv = st.rv, drv = st.drv;
-  for (let cy = 0; cy < CH; cy++) {
-    // which phase this row is in: the waveform runs down the panel a row at a time
-    let A = st.a, B = st.a, RA = st.ar, RB = st.ar, oa = 0, ob = 0, cv = 0, shake = -1;
-    if (st.wave) {
-      const tau = st.waveT - cy * st.sweep;
-      if (tau >= st.total) {
-        A = B = lv;
-        RA = RB = rv;
-        oa = ob = st.nph * NC;
-      } else {
-        let j = 0;
-        if (tau > 0) {
-          while (j < st.nph - 1 && tau >= st.pStart[j + 1]) j++;
-          let p = Math.floor(((tau - st.pStart[j]) * 256) / st.pDur[j]);
-          p = p > 256 ? 256 : p;
-          cv = CURVE[st.pCurve[j] * 257 + p];
-        }
-        A = B = lv;
-        RA = RB = rv;
-        oa = j * NC;
-        ob = oa + NC;
-        if (st.pKind[j] === SHAKE && tau > 0) shake = st.pE[j];
+  const tex = st.tex, jit = st.jit, lv = st.lv, rv = st.rv, drv = st.drv, lin = st.lin;
+  const LOA = st.LOA, LCV = st.LCV, LSH = st.LSH;
+  // which phase each line is in, and how far through it
+  if (st.wave)
+    for (let l = 0; l < st.nl; l++) {
+      const tau = st.waveT - l * st.sweep;
+      let j = 0, cv = 0, sh = -1;
+      if (tau >= st.total) j = st.nph;
+      else if (tau > 0) {
+        while (j < st.nph - 1 && tau >= st.pStart[j + 1]) j++;
+        let p = Math.floor(((tau - st.pStart[j]) * 256) / st.pDur[j]);
+        p = p > 256 ? 256 : p;
+        cv = CURVE[st.pCurve[j] * 257 + p];
+        if (st.pKind[j] === SHAKE) sh = st.pE[j];
       }
+      LOA[l] = j * NC;
+      LCV[l] = j < st.nph ? cv : 0;
+      LSH[l] = sh;
     }
-    for (let cx = 0; cx < CW; cx++) {
-      const c = cy * CW + cx;
-      const s0 = A[oa + c];
-      let v, r;
-      if (shake >= 0 && drv[c]) {
-        v = s0 + (((((255 - 2 * s0) * ((shake * jit[c]) >> 8)) >> 8) * cv) >> 8);
-        r = RA[oa + c];
+  for (let c = 0; c < NC; c++) {
+    let v, r;
+    if (!st.wave) {
+      v = st.a[c];
+      r = st.ar[c];
+    } else {
+      const l = lin[c], oa = LOA[l] + c, cv = LCV[l];
+      const s0 = lv[oa];
+      if (LSH[l] >= 0 && drv[c]) {
+        v = s0 + (((((255 - 2 * s0) * ((LSH[l] * jit[c]) >> 8)) >> 8) * cv) >> 8);
+        r = rv[oa];
+      } else if (cv) {
+        v = s0 + (((lv[oa + NC] - s0) * cv) >> 8);
+        const r0 = rv[oa];
+        r = r0 + (((rv[oa + NC] - r0) * cv) >> 8);
       } else {
-        v = s0 + (((B[ob + c] - s0) * cv) >> 8);
-        const r0 = RA[oa + c];
-        r = r0 + (((RB[ob + c] - r0) * cv) >> 8);
+        v = s0;
+        r = rv[oa];
       }
       v = v < 0 ? 0 : v > 255 ? 255 : v;
       r = r < 0 ? 0 : r > 255 ? 255 : r;
-      const base = v + tex[c] + 32;
-      for (let k = 0; k < 4; k++) {
-        const i = (base + SUB[k]) * 3;
-        let R = COL[i], G = COL[i + 1], Bc = COL[i + 2];
-        if (r) {
-          R += ((REDINK[0] - R) * r) >> 8;
-          G += ((REDINK[1] - G) * r) >> 8;
-          Bc += ((REDINK[2] - Bc) * r) >> 8;
-        }
-        display.setPixel(cx * 2 + (k & 1), cy * 2 + (k >> 1), R, G, Bc);
+    }
+    const base = v + tex[c] + 32, x0 = (c & 31) * 2, y0 = (c >> 5) * 2;
+    for (let k = 0; k < 4; k++) {
+      const i = (base + SUB[k]) * 3;
+      let R = COL[i], G = COL[i + 1], Bc = COL[i + 2];
+      if (r) {
+        R += ((REDINK[0] - R) * r) >> 8;
+        G += ((REDINK[1] - G) * r) >> 8;
+        Bc += ((REDINK[2] - Bc) * r) >> 8;
       }
+      display.setPixel(x0 + (k & 1), y0 + (k >> 1), R, G, Bc);
     }
   }
 }
