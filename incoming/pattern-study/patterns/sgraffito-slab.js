@@ -12,32 +12,38 @@
 // @knobs Hue=0..1, Speed=0.6..3, Cut=4..7, Wash=-1..1
 //
 // Knob 1: Hue. 0 to 1, opening at 0. Turns the three slips round the colour wheel together; at 0 the top layer is indigo-black, the middle one terracotta and the ground cream.
-// Knob 2: Speed. 0.3 to 3, opening at 2. How fast the stylus moves: 5.5 LED a second for each unit, so 11 LED a second at the opening and 16.5 at 3. It moves slower where it presses deep.
-// Knob 3: Cut. 3 to 7, opening at 3. The mean width of the groove in LED. The stylus presses between 0.55 and 1.25 of that, so the opening cuts 2 to 3.8 LED wide and 7 cuts 4 to 8.8.
-// Knob 4: Wash. -1 to 1, opening at 0.06. How often and how fast the slab is brushed over with fresh slip, and how fast the grooves fill in by themselves. At -1 no brush ever comes and a deep groove takes about 220 s to fade out; at the opening a brush crosses every 25 s or so in 4 s and a groove lasts 50 s; at 1 a brush crosses every 8 s in 3 s and a groove lasts under 30 s. Tap K4 to brush the slab now.
+// Knob 2: Speed. 0.6 to 3, opening at 2. How fast the stylus moves: 7 LED a second for each unit, so 14 at the opening and 21 at 3, a little slower where it presses deep and up to 1.8 times faster while the slab is nearly bare.
+// Knob 3: Cut. 4 to 7, opening at 4. The mean width of the groove in LED. The stylus cuts between 0.55 and 1.25 of that, so the opening gives grooves 2.2 to 5 LED wide and 7 gives 3.9 to 8.8.
+// Knob 4: Wash. -1 to 1, opening at 0.06. How often and how fast the slab is brushed over with fresh slip, and how fast the grooves fill in by themselves. At -1 a brush comes about every 220 s and takes 8 s to cross, and a deep groove lasts 114 s. At the opening a brush comes every 35 s or so, crosses in 5 s, and a deep groove lasts 61 s. At 1 a brush comes every 10 s or so, crosses in 3 s, and a deep groove lasts 33 s. Tap K4 to brush the slab now.
 //
-// The slab is a depth field D of 64 by 128 cells, 0 for untouched top slip and 1 for carved down to the
+// The slab is a depth field D of 64 by 128 cells: 0 for untouched top slip, 1 for carved down to the
 // ground. A cell is top colour below 0.35, terracotta from 0.35 to 0.75 and cream above, and the edge
 // between two colours is one LED wide whatever the slope, so a deep groove has a cream floor and a
-// terracotta fringe. The relief is lit from the upper left: the slope of D, dotted with the light
-// direction (-0.8, -0.6), brightens the wall that faces the lamp and darkens the other one, a lip of
-// about 1 LED on each side. The top slip has a faint smooth grain (cells of 5 by 4 and 14 by 9 LED) and
-// a slightly different tone of the same colour wherever an earlier brush left it.
-// Each stylus walks along a path whose curvature is four sines of its own arc length, wavelengths of 8
-// to 100 LED chosen at random for each stroke so nothing repeats, plus a swoop every 40 to 110 LED:
-// a spiral of 1 to 1.5 turns, a long S, or a meander of three to five tight turns. The curvature is
-// low-passed over 3.5 LED. Its pressure is two more sines. Pressure sets the depth (0.3 to 1.05, so a
-// light pass shows terracotta and a deep one cream), the width and the speed, and a stroke tapers over
-// its first 9 and last 14 LED. Each stamp is a disc with a depth of 1 - q^2.5 (q the distance over the
-// radius) and takes the larger of itself and the field, three or more stamps a frame, never more than
-// 0.7 LED apart. Up to three strokes run at once, the second after about 5 s and the third after about
-// 15 s, each living 60 to 200 LED. A stroke starts at the least carved of eight places or at an edge,
-// is steered back in when it nears the border and ends if it leaves.
-// D falls by a fixed amount a second, which turns an old groove from cream to terracotta to covered one
-// part at a time from its tail. A brush is a front that crosses the slab from a random side at a
-// random angle, its edge 5 to 9 LED of feather and wavy by up to 7 LED. A cell it passes keeps 10 to
-// 50 percent of its depth and takes a new top tone. The share of cells deeper than 0.4 sets how often
-// a stylus may start again, so a slab that nobody washes slows down at about 40 percent carved.
+// terracotta border. The relief is lit from the upper left: the slope of D, dotted with the light
+// direction (-0.8, -0.6), brightens the wall that faces the lamp and darkens the other one. Each
+// groove has a shoulder beside it, about 1.5 LED wide and never deeper than 0.28 of the cut, that is
+// too shallow to change colour and only carries the light, so the bevel shows as a bright lip on the
+// lower right and a dark one on the upper left. The top slip has a faint smooth grain (cells of 5 by 4
+// and 14 by 9 LED) and a tone of its own wherever an earlier brush left it.
+// Each stylus walks a path whose curvature is four sines of its own arc length, wavelengths of 8 to
+// 100 LED chosen at random for each stroke so nothing repeats, plus a swoop every 40 to 110 LED: a
+// spiral of 1 to 1.5 turns, a long S, or a meander of three to five tight turns. The curvature is
+// low-passed over 3.5 LED. Pressure is two more sines. It sets the depth (0.45 to 1.15, so a light
+// pass shows terracotta and a deep one cream), the width and the speed, and a stroke tapers over its
+// first 9 and last 14 LED. Each stamp is a disc with a depth of 1 - q^1.8 (q the distance over the
+// radius) and takes the larger of itself and the field; three or more stamps a frame, never more than
+// 0.7 LED apart. Up to three strokes run at once, the second starting after about 5 s and the third
+// after about 11 s, each 80 to 260 LED long. A stroke starts at the least carved of twelve places, or
+// at the border for three in ten, aims at the least carved of six places, is steered that way when it
+// comes within 15 LED of a side and ends if it leaves the slab.
+// D falls by a fixed amount a second, which turns an old groove from cream to terracotta to covered
+// one part at a time from its tail. A brush is a front that crosses the slab from a random side at a
+// random angle, its edge 5 to 9 LED of feather and wavy by up to 7 LED. A cell it passes keeps 55 to
+// 90 percent of its depth, or in one brush of eight (when the slab is more than a tenth carved) 12 to
+// 30 percent, and takes a new top tone. Patches of about 11 by 15 LED, different for each brush, are
+// brushed dry: the cut is up to 85 percent weaker there, so some old grooves stay.
+// The share of cells deeper than 0.4 sets how often a stylus may start again. It is full below 0.12
+// and falls to a tenth at 0.22, so a slab that nobody washes settles at about a fifth carved.
 // The first frame is taken after 60 s of this.
 
 const W = 64, H = 128, N = W * H;
