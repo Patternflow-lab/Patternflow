@@ -9,7 +9,7 @@
 // Round:   333
 // ===============================
 // @matrix 64x128
-// @knobs Rise=2.5..5.5, Peaks=1..6, Stitch=-2..6, Dye=0..3
+// @knobs Rise=2..3.8, Peaks=1..6, Stitch=-2..6, Dye=0..3
 //
 // Knob 1: Rise. How many rows each column steps from its neighbour. At 2, the opening, the flame rises two rows a column and the stitches of neighbouring columns sit half a stitch apart; at 5 the flame is steep, and with one peak across the width it stands over half the panel high.
 // Knob 2: Peaks. How many zigzag peaks cross the width: 1 is a single broad Hungarian point, 2 at the opening is a pair of flames, 6 is a ripple of small ones. It moves in fractions, so a flame is squeezed in or out at the edge as it turns.
@@ -25,7 +25,7 @@
 const W = 64;
 const H = 128;
 const NC = 22; // columns of stitches
-const DS = 11; // steps along the dye lot a repeat moves
+const DS = 13; // steps along the dye lot a repeat moves
 const LOT_STOPS = 8;
 
 // sine in Q14, 1024 steps a turn
@@ -36,13 +36,25 @@ for (let i = 0; i < 1024; i++) SIN[i] = Math.round(Math.sin((i * 2 * Math.PI) / 
 const LOTS = new Int32Array([
   // night blue, teal, sea-foam
   14, 26, 96, 8, 52, 128, 4, 80, 144, 8, 130, 156, 34, 178, 160, 100, 218, 170, 184, 242, 200, 232, 255, 228,
+  // bottle green, olive, ivory
+  6, 44, 34, 12, 86, 52, 40, 130, 62, 108, 164, 54, 190, 186, 62, 232, 210, 100, 246, 232, 160, 252, 246, 210,
   // deep wine, coral, amber, pale gold
   70, 8, 46, 128, 16, 58, 200, 40, 60, 240, 92, 72, 252, 152, 56, 255, 202, 88, 255, 232, 150, 255, 246, 208,
   // indigo, orchid, rose, cream
   26, 10, 78, 78, 28, 150, 150, 40, 164, 224, 76, 150, 252, 126, 132, 255, 176, 140, 255, 214, 170, 255, 238, 214,
-  // bottle green, olive, ivory
-  6, 44, 34, 12, 86, 52, 40, 130, 62, 108, 164, 54, 190, 186, 62, 232, 210, 100, 246, 232, 160, 252, 246, 210,
 ]);
+
+// The shade of each repeat, by its stitch count k modulo 2048: thirteen steps along the dye lot a repeat,
+// bent by three slow waves (over 120, 50 and 23 repeats) so the skeins run uneven and the colour
+// sequence does not come round within 2048 repeats, half an hour or more of scroll. 2048 divides the
+// 65536 the stitch count wraps at, and 13 * 2048 is a whole number of laps of the 128 steps.
+const SHADE = new Uint16Array(2048);
+for (let k = 0; k < 2048; k++) {
+  const a = (60 * SIN[((k * 17) & 2047) >> 1]) >> 14;
+  const b = (30 * SIN[((k * 41 + 500) & 2047) >> 1]) >> 14;
+  const c = (14 * SIN[((k * 89 + 1300) & 2047) >> 1]) >> 14;
+  SHADE[k] = ((k * DS + a + b + c) & 127) * 3;
+}
 
 // brightness of a stitch in Q8 by row (gap, top end, core, bottom end) and by LED across the column (left, middle, right)
 const ROWF = [46, 208, 256, 236];
@@ -55,7 +67,8 @@ function buildLot(palf, dyeQ) {
   const BASE = new Int32Array(128 * 3);
   const STOP = new Int32Array(LOT_STOPS * 3);
   const lo = Math.min(2, dyeQ >> 8);
-  const fr = dyeQ - lo * 256;
+  const f0 = dyeQ - lo * 256;
+  const fr = (f0 * f0 * (768 - 2 * f0)) >> 16; // eased, so each lot holds for a while before it fades
   for (let i = 0; i < LOT_STOPS * 3; i++) {
     const a = LOTS[lo * 24 + i], b = LOTS[(lo + 1) * 24 + i];
     STOP[i] = a + (((b - a) * fr) >> 8);
@@ -94,8 +107,8 @@ export function setup(params) {
 export function update(dt, input, params) {
   if (!params.st) params.st = newState();
   const st = params.st;
-  const kv = (input && input.knobValues) || [2.5, 2, 0, 0.06];
-  const rise = kv[0] < 2.5 ? 2.5 : kv[0] > 5.5 ? 5.5 : kv[0];
+  const kv = (input && input.knobValues) || [2, 2, 0, 0.06];
+  const rise = kv[0] < 2 ? 2 : kv[0] > 3.8 ? 3.8 : kv[0];
   const peaks = kv[1] < 1 ? 1 : kv[1] > 6 ? 6 : kv[1];
   const stitch = 6 + (kv[2] < -2 ? -2 : kv[2] > 6 ? 6 : kv[2]); // rows
   const dye = kv[3] < 0 ? 0 : kv[3] > 3 ? 3 : kv[3];
@@ -107,22 +120,22 @@ export function update(dt, input, params) {
   }
 
   const us = Math.round(dt * 1e6);
-  st.c1 = (st.c1 + Math.imul(us, 52)) >>> 0;
-  st.c2 = (st.c2 + Math.imul(us, 37)) >>> 0;
-  st.c3 = (st.c3 + Math.imul(us, 71)) >>> 0;
-  st.c4 = (st.c4 + Math.imul(us, 43)) >>> 0;
-  st.c5 = (st.c5 + Math.imul(us, 33)) >>> 0;
-  st.c6 = (st.c6 + Math.imul(us, 23)) >>> 0;
+  st.c1 = (st.c1 + Math.imul(us, 90)) >>> 0;
+  st.c2 = (st.c2 + Math.imul(us, 63)) >>> 0;
+  st.c3 = (st.c3 + Math.imul(us, 121)) >>> 0;
+  st.c4 = (st.c4 + Math.imul(us, 73)) >>> 0;
+  st.c5 = (st.c5 + Math.imul(us, 57)) >>> 0;
+  st.c6 = (st.c6 + Math.imul(us, 41)) >>> 0;
 
-  // this frame's zigzag: steepness (Q8 rows a column), peaks (Q8) and sideways position (Q16 of a period)
-  let riseQ = (Math.floor(rise * 256) * (16384 + ((5000 * SIN[st.c3 >>> 22]) >> 14))) >> 14;
-  riseQ = riseQ > 1664 ? 1664 : riseQ;
+  // this frame's zigzag: steepness (Q8 rows a column for a six-row stitch), peaks (Q8) and sideways position (Q16 of a period)
+  let riseQ = (Math.floor(rise * 256) * (16384 + ((4000 * SIN[st.c3 >>> 22]) >> 14))) >> 14;
+  riseQ = riseQ > 1075 ? 1075 : riseQ;
   let peaksQ = Math.floor(peaks * 256) + ((90 * SIN[st.c4 >>> 22]) >> 14);
   peaksQ = peaksQ < 205 ? 205 : peaksQ;
   const ph = ((19600 * SIN[st.c1 >>> 22]) >> 14) + ((7800 * SIN[st.c2 >>> 22]) >> 14);
   const du = ((peaksQ * 65536) / (2 * NC * 256)) | 0;
-  const K = ((riseQ * NC * 256) / peaksQ) | 0; // rows a period, Q8
-  const mean = K >> 10;
+  const K = ((riseQ * NC * 256) / (peaksQ * 6)) | 0; // stitches a period, Q8
+  const mean = (16384 * K) >> 8; // the triangle's mean height, Q16 stitches
 
   // stitch length (Q8 rows) and the scroll, in stitches (Q16)
   let lenQ = (Math.floor(stitch * 256) * (16384 + ((1600 * SIN[st.c5 >>> 22]) >> 14))) >> 14;
@@ -132,14 +145,13 @@ export function update(dt, input, params) {
   const rateQ = 768 + ((256 * SIN[st.c6 >>> 22]) >> 14); // rows a second, Q8
   st.scroll = (st.scroll - Math.floor((us * rateQ * mq) / 256000000)) >>> 0;
 
-  // each column's step, then each LED column's start on the stitch coordinate
+  // each LED column's start on the stitch coordinate: the column's step up the zigzag, in stitches, and the scroll
   const base = st.base, xcls = st.xcls;
   for (let x = 0; x < W; x++) {
     const c = ((x + 1) / 3) | 0;
     const u = ((2 * c - (NC - 1)) * du + ph) & 0xffff;
     const t = u < 32768 ? u : 65535 - u;
-    const off = ((t * K + 8388608) >> 24) - mean;
-    base[x] = (Math.imul(off, mq) + st.scroll) >>> 0;
+    base[x] = (((t * K) >> 8) - mean + st.scroll) >>> 0;
     xcls[x] = (x + 1) % 3;
   }
 }
@@ -156,7 +168,7 @@ export function draw(display, params) {
       const w = (base[x] + ym) >>> 0;
       const f = w & 0xffff;
       const row = f >= gapAt ? 0 : f < mq ? 1 : f >= botAt ? 3 : 2;
-      const k = (((w >>> 16) * DS) & 127) * 3 + (row * 3 + xcls[x]) * 384;
+      const k = SHADE[(w >>> 16) & 2047] + (row * 3 + xcls[x]) * 384;
       display.setPixel(x, y, palf[k], palf[k + 1], palf[k + 2]);
     }
   }
