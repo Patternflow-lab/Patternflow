@@ -11,18 +11,18 @@
 // @matrix 64x128
 // @knobs Vertigo=-1..1, Colonnade=1..4, Drift=0..1, Tilt=-1..1
 //
-// Knob 1: Vertigo. How far the shot swings: at -1 a plain dolly down the hall, the camera 4.7 cells behind the frame with a fixed 52 LED lens and nothing warps; at 0, the opening, the distance swings between 2.3 and 9.7 cells and the lens between 25 and 107 LED; at 1 the full vertigo, from 1.1 cells and a 12 LED ultra-wide lens, where the floor and the ceiling rush outward, to 20 cells and a 222 LED telephoto, where the hall flattens into stacked layers.
-// Knob 2: Colonnade. The layout of the hall in four steps: at 1 one wide aisle between two rows of free-standing pillars under a ceiling 6.5 cells high; at 2, the opening, a nave with side aisles, its inner rows joined by an architrave at 3.7 cells; at 3 a low forest of pillars on a staggered grid under a 4 cell ceiling, many of them lit by lamps; at 4 arcaded bays, low openings 2.6 cells high onto glowing side bays between cross walls.
-// Knob 3: Drift. How far the camera sways sideways, up to 1.25 cells either way on two clocks of 31 and 81 s, turning as it goes so the frame stays in the middle and the colonnade swings past behind it; at 0, the opening, it runs straight down the middle.
-// Knob 4: Tilt. The camera's pitch: the horizon sits at row 108 at -1, looking up into the beams, a little above the middle at the opening 0.06, and at row 20 at 1, looking down at the floor; it wanders 14 LED about that place on clocks of 47 and 73 s.
+// Knob 1: Vertigo. At -1 a plain dolly, 4.7 cells behind the frame with a fixed 52 LED lens; at 0, the opening, the distance swings between 2.2 and 10 cells and the lens between 24 and 111 LED; at 1 the full vertigo, from 1 cell and an 11 LED lens to 21.6 cells and a 238 LED telephoto.
+// Knob 2: Colonnade. One wide aisle under a 6.5 cell ceiling; at 2, the opening, a nave with side aisles under an architrave; a low forest of lamp-lit pillars; arcaded bays onto glowing side bays.
+// Knob 3: Drift. The camera sways up to 1.25 cells on clocks of 31 and 81 s, turning so the frame stays in the middle; at 0, the opening, it runs straight down the middle.
+// Knob 4: Tilt. The horizon sits at row 108 at -1, a little above the middle at the opening 0.06, and at row 20 at 1; it wanders 14 LED on clocks of 47 and 73 s.
 //
-// The shot. The subject is a flat frame, two posts and a lintel 3.6 cells high, standing across the aisle and travelling with the rig at 0.89 cells a second. The camera sits D cells behind it and the lens is 11 D LED long, so the frame is always 30 LED wide; D swings on two clocks of 18.7 and 48 s, so no two passes reach the same ends.
+// The shot. The frame, two posts and a lintel 3.6 cells high, travels with the rig at 0.89 cells a second. The camera sits D cells behind it with an 11 D LED lens, so the frame is always 30 LED wide. D swings on clocks of 18.7 and 48 s, its reach breathes over 53 s and its middle wanders over 130 s, so the same lens comes back among other surroundings.
 //
-// The hall. A ring of 128 rows, 16 cells across, made one row at a time from two 32-bit random draws as the rig moves on: pillar rows every 2 to 4 cells, the spacing, the mood (how often the outer walls open and the ceiling has a skylight) and the stone all held for a segment of 3 to 10 pillar rows. Openings in the outer walls show the warm light outside and throw pools on the floor; skylights glow in the coffered ceiling; lamps wash a pillar's faces. Changing the layout rebuilds every row from the draws already made.
+// The hall. A ring of 128 rows made one row at a time from two 32-bit draws, and a third at each new bay. A segment of 2 to 5 bays holds the pillar spacing, the mood (shut, a few openings, many, an open loggia) and the light: amber, rose, cold dawn or lilac, never the last one again. Each bay steps on from the last its nave and side floors (slate, pale stone, dark polished, terracotta), its nave and side ceilings (dark coffers, pale plaster, open to the sky, low timber) and its laying (two checkers, two stripes), and casts its floor, ceiling and pillars lighter or darker, warmer or cooler, by up to 40 levels.
 //
-// The drawing. Each row knows its depth on the floor or the ceiling (a perspective table), and each column walks one ray through the map until it meets a pillar or a wall, noting the architraves and arches it passes under. Faces facing left take the warm light, faces toward the camera are mauve, faces facing right are deep blue; everything fogs toward a dusk haze by depth. The floor checker and the ceiling ribs fade to their mean where one LED spans too much of them, so far tiles do not shimmer. The haze goes round a circle of colours in 330 s, the warm light round its own in 77 s, and the haze thickens and thins over 148 s.
+// The drawing. Each row keeps every floor and ceiling fogged to its depth; each column walks one ray through the map to a pillar or a wall. The floor's light is read on even rows and held for the odd one. The haze goes round a circle of colours in 330 s, the light round its own in 77 s, and thickens and thins over 148 s.
 //
-// The device twin, dolly-zoom.h, draws the same frames: everything is integer arithmetic on tables built at load, the clocks count microseconds, and every random number is one 32-bit draw, esp_random() where this draws Math.random().
+// The device twin, dolly-zoom.h, draws the same frames in integer arithmetic, with esp_random() wherever this draws Math.random().
 
 const W = 64;
 const H = 128;
@@ -36,18 +36,18 @@ const POST = 307; // frame posts at x = +-1.2 cells
 const POSTW = 41; // half a post, 0.16 cells
 const K = 11; // LEDs a cell at the subject: f = K D, whatever D is
 const D0 = 1203; // middle distance to the subject, Q8 cells (4.7)
-const SPAN = 538; // half the swing at full Vertigo, Q8 octaves (2.1)
+const SPAN = 448; // half the swing at full Vertigo, Q8 octaves (1.75)
+const CEN = 115; // how far its middle wanders, Q8 octaves (0.45)
 const MAXT = 229376; // fog wall, Q12 cells (56)
 const INF = 1 << 30;
 const BIG = 1 << 18;
 const SPEED = 15; // Q24 cells a microsecond: 0.89 cells a second
 const PROW = 1, OPENL = 2, OPENR = 4, SKY = 8, MID = 16;
 const SPACING = [2, 3, 3, 4];
-const OPC = [0, 1, 2, 4]; // chance in 16 a row starts an opening, by the segment's mood
+const STEP = [1, 2, 3, 2]; // how far a floor, ceiling or light moves on from the last
+const SGF = [0, 2, 6, 8, 10]; // where a bay keeps its nave, left and right floors and its nave and side ceilings
+const OPC = [0, 1, 3, 16]; // chance in 16 a row starts an opening, by the segment's mood: shut, a few, many, an open loggia
 const SKC = [1, 1, 3, 2]; // chance in 32 a row starts a skylight
-// each segment's stone, added to the floor and ceiling and to the pillars: slate, sand, verdigris, heather
-const PALF = [0, 0, 0, 34, 14, -16, -12, 20, 8, 22, -6, 26];
-const PALP = [0, 0, 0, 20, 10, -10, -16, 10, 10, 10, -12, 20];
 
 // sine in Q14, 1024 steps a turn, from an integer Taylor polynomial on the first quarter
 const SIN = new Int32Array(1024);
@@ -94,15 +94,43 @@ for (let i = 0; i <= 512; i++) {
 
 // colours
 const FOG0 = [84, 92, 150];
-const FL_A = [64, 68, 116], FL_B = [34, 38, 80];
-const COF = [36, 40, 84], BEAM = [96, 82, 112], RIB = [60, 58, 98], SKYC = [255, 204, 132];
-const F_LIT = [196, 124, 70], F_FRONT = [128, 110, 152], F_SHADE = [30, 38, 86];
+// floors, two tiles each, and how much of the light they give back: slate, pale stone, dark polished, terracotta
+const FLOORS = [
+  [64, 68, 116, 34, 38, 80],
+  [138, 128, 150, 104, 96, 124],
+  [44, 52, 84, 30, 36, 64],
+  [134, 80, 62, 98, 58, 50],
+];
+const FGAIN = [256, 120, 300, 210];
+// ceilings, field, beam and rib: dark coffers, pale plaster, coffers open to the sky over the aisle, low timber
+const CEILT = [
+  [36, 40, 84, 96, 82, 112, 60, 58, 98],
+  [104, 100, 136, 136, 126, 152, 90, 86, 120],
+  [28, 32, 70, 88, 76, 104, 52, 50, 90],
+  [46, 34, 50, 100, 66, 58, 66, 48, 56],
+];
+const CGAIN = [96, 120, 96, 70];
+// lights: amber, rose, cold dawn, lilac; the sky through an opening in each; the face they light
+const LCOL = [[220, 128, 50], [226, 92, 104], [110, 150, 226], [196, 150, 214]];
+const SKYL = [206, 148, 112, 0, 204, 132, 156, 0, 140, 160, 214, 0, 196, 164, 214, 0];
+const FLIT = [[170, 108, 66], [170, 86, 96], [104, 124, 176], [150, 124, 176]];
+const PALP = [0, 0, 0, 30, 26, 24, -14, -10, -8, 18, -4, -16]; // the pillars take a little of the floor's stone
+const F_FRONT = [128, 110, 152], F_SHADE = [30, 38, 86];
 const LAMP = [96, 58, 22];
 const SOFF = [50, 50, 94];
-const OUT_LO = [255, 178, 96], OUT_HI = [228, 118, 124];
-const WARM0 = [220, 128, 50];
+const OUT_HI = [228, 118, 124];
 const FRAME = [255, 216, 152];
 const TINT = [255, 176, 104];
+
+// which of a bay's floors and ceilings a map column takes: left, nave or right
+const FMSH = new Int32Array(32), CTSH = new Int32Array(32);
+for (let i = 0; i < 32; i++) {
+  const x = i < 27 ? i : i - 32;
+  FMSH[i] = x < 5 ? 6 : x > 10 ? 8 : 0;
+  CTSH[i] = x < 5 || x > 10 ? 10 : 2;
+}
+// how a floor is laid: half-cell checker, whole-cell checker, stripes down the hall, wide stripes
+const LMB = [-1, -1, 0, 0], LBIT = [32768, 65536, 32768, 65536];
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 
@@ -123,19 +151,21 @@ function newState() {
   const st = {
     layout: -1,
     cell: 68, frac: 0, gen: 4, // the rig's cell and Q24 part, the next row to make
-    cnt: 0, seg: 0, sp: 3, k: 0, mood: 0, pal: 0, oL: 0, oR: 0, sk: 0, // the generator
-    rowF: new Uint8Array(NZ), rowR: new Uint32Array(NZ),
-    MAP: new Uint8Array(NZ * 16), LIT: new Uint8Array(NZ * 16), CT: new Uint8Array(NZ * 16),
-    c1: 0x9dba3240, c2: 0xb2bceb60, c3: 0x2b499220, c4: 0x381a35e0, c5: 0x1f000000, c6: 0x9a000000, c7: 0x6b000000, c8: 0x05000000, c9: 0x44000000,
+    cnt: 0, seg: 0, sp: 3, k: 0, mood: 0, sgs: 0, oL: 0, oR: 0, sk: 0, // the generator
+    rowF: new Uint8Array(NZ), rowS: new Uint16Array(NZ), rowR: new Uint32Array(NZ),
+    bt: new Int8Array(6), BT: new Int8Array(NZ * 8), // each bay's own cast over its floor and its ceiling
+    MAP: new Uint8Array(NZ * 16), LIT: new Uint8Array(NZ * 32), // the map keeps each cell's ceiling in its top four bits; light rows carry a copy of each edge cell
+    c1: 0x9dba3240, c2: 0xb2bceb60, c3: 0x2b499220, c4: 0x381a35e0, c5: 0x1f000000, c6: 0x9a000000, c7: 0x6b000000, c8: 0x05000000, c9: 0x44000000, c10: 0xbb152660, c11: 0x33ee1860,
     a8: 128, drift8: 0, hor16: 1024,
     Zr: new Int32Array(H), ZA: new Int32Array(H * 3), ZT: new Int32Array(H), ZL: new Int32Array(H),
-    OFF: new Int32Array(H * 12), // per row, each stone's tint, fogged
-    RC: new Int32Array(H * 15), // per row: floor A, B or coffer, beam, sky, rib (3 each), warm (3)
+    KG: new Int32Array(H * 4), SKR: new Uint8Array(H * 16), FW: new Int32Array(H), PR: new Uint8Array(H), // per row: the light each floor or ceiling gives back, fogged; the sky in each light
+    RC: new Int32Array(H * 36), // per row: four floors' two tiles, or four ceilings' field, beam and rib, fogged
+    WL: new Int32Array(16),
   };
   return st;
 }
 
-// one new row of the hall from two random draws
+// one new row of the hall from two random draws, and a third at each new bay
 function genRow(st) {
   const r1 = rnd32();
   const r2 = rnd32();
@@ -145,10 +175,31 @@ function genRow(st) {
     st.seg--;
     if (st.seg <= 0) {
       st.sp = SPACING[r2 >>> 30];
-      st.seg = 3 + ((r2 >>> 26) & 7);
+      st.seg = 2 + ((r2 >>> 26) & 3);
       st.mood = (r2 >>> 23) & 3;
-      st.pal = (r2 >>> 13) & 3;
+      // the light, stepped on from the last segment's
+      st.sgs = (st.sgs & ~48) | (((((st.sgs >> 4) & 3) + STEP[(r1 >>> 26) & 3]) & 3) << 4);
     }
+    // and each bay's floors (nave, left, right) and ceilings (nave, sides), each stepped on from the last bay's
+    let sg = st.sgs;
+    const rb = [r1 >>> 22, r1 >>> 24, r1 >>> 28, r1 >>> 30, r2 >>> 5];
+    for (let i = 0; i < 5; i++) {
+      const f = SGF[i];
+      sg = (sg & ~(3 << f)) | (((((sg >> f) & 3) + STEP[rb[i] & 3]) & 3) << f);
+    }
+    // and a cast of its own, lighter or darker, warmer or cooler
+    const r3 = rnd32();
+    for (let i = 0; i < 2; i++) {
+      const q = r3 >>> (i * 13);
+      const v = ((q & 31) << 1) - 24;
+      const hr = (((q >>> 5) & 15) - 8) * 5, hb = (((q >>> 9) & 15) - 8) * 5;
+      st.bt[i * 3] = v + hr;
+      st.bt[i * 3 + 1] = v + ((hr + hb) >> 2);
+      st.bt[i * 3 + 2] = v + hb;
+    }
+    // and how its floor is laid
+    sg = (sg & 4095) | (((r3 >>> 26) & 3) << 12);
+    st.sgs = sg;
     st.cnt = st.sp;
     st.k = 0;
   } else if (++st.k === st.sp >> 1) fl |= MID;
@@ -168,10 +219,11 @@ function genRow(st) {
     fl |= SKY;
     st.sk--;
   }
-  fl |= st.pal << 5;
   const slot = st.gen & (NZ - 1);
   st.rowF[slot] = fl;
+  st.rowS[slot] = st.sgs;
   st.rowR[slot] = r1;
+  for (let i = 0; i < 6; i++) st.BT[slot * 8 + i] = st.bt[i];
   buildRow(st, slot);
   st.gen++;
 }
@@ -181,6 +233,8 @@ const PLACES = [[3, 12], [5, 10, 2, 13], [5, 10, 3, 12, 1, 14], [5, 10]];
 const MIDS = [4, 11, 2, 13];
 const OPEN_LIGHT = [255, 236, 190, 140, 96, 60, 34, 16];
 
+const CTS = new Uint8Array(16); // a row's ceiling while it is built
+
 function addLit(LIT, i, v) {
   const s = LIT[i] + v;
   LIT[i] = s > 255 ? 255 : s;
@@ -189,15 +243,15 @@ function addLit(LIT, i, v) {
 // cells, light and ceiling of one row for the current layout
 function buildRow(st, slot) {
   const fl = st.rowF[slot], r1 = st.rowR[slot], L = st.layout;
-  const MAP = st.MAP, LIT = st.LIT, CT = st.CT, b = slot * 16;
+  const MAP = st.MAP, LIT = st.LIT, b = slot * 16, lb = slot * 32 + 1;
   for (let m = 0; m < 16; m++) {
     MAP[b + m] = 0;
-    LIT[b + m] = 0;
-    CT[b + m] = fl & PROW ? 1 : 0;
+    LIT[lb + m] = 0;
+    CTS[m] = fl & PROW ? 1 : 0;
   }
   const pl = PLACES[L];
-  CT[b + pl[0]] |= 2;
-  CT[b + pl[1]] |= 2;
+  CTS[pl[0]] |= 2;
+  CTS[pl[1]] |= 2;
   MAP[b] = fl & OPENL ? 5 : 2;
   MAP[b + 15] = fl & OPENR ? 5 : 2;
   const lamp = L === 2 ? (r1 >>> 18) & 7 : (r1 >>> 18) & 15;
@@ -207,8 +261,8 @@ function buildRow(st, slot) {
       const m = pl[k];
       MAP[b + m] = lamp === k ? 9 : 1;
       if (lamp === k) {
-        addLit(LIT, b + m - 1, 150);
-        addLit(LIT, b + m + 1, 150);
+        addLit(LIT, lb + m - 1, 150);
+        addLit(LIT, lb + m + 1, 150);
       }
     }
     if (L === 3) for (let m = 1; m < 5; m++) MAP[b + m] = MAP[b + 15 - m] = 2;
@@ -216,8 +270,8 @@ function buildRow(st, slot) {
     MAP[b + 5] = MAP[b + 10] = 4;
     // the bays glow
     for (let m = 1; m < 5; m++) {
-      addLit(LIT, b + m, 70 + m * 16);
-      addLit(LIT, b + 15 - m, 70 + m * 16);
+      addLit(LIT, lb + m, 70 + m * 16);
+      addLit(LIT, lb + 15 - m, 70 + m * 16);
     }
   } else if (L === 2 && fl & MID) {
     for (let k = 0; k < 4; k++) if (((r1 >>> (k * 3)) & 7) !== 0) MAP[b + MIDS[k]] = 1;
@@ -227,27 +281,27 @@ function buildRow(st, slot) {
   // light through the openings in the outer walls; in the arcade it stays in its bay
   for (let m = 0; m < 8; m++) {
     const v = L === 3 && m > 5 ? OPEN_LIGHT[m] >> 2 : OPEN_LIGHT[m];
-    if (fl & OPENL) addLit(LIT, b + m, v);
-    if (fl & OPENR) addLit(LIT, b + 15 - m, v);
+    if (fl & OPENL) addLit(LIT, lb + m, v);
+    if (fl & OPENR) addLit(LIT, lb + 15 - m, v);
   }
-  if (fl & SKY) {
+  if (fl & SKY || ((st.rowS[slot] >> 2) & 3) === 2) {
     for (let m = 6; m < 10; m++) {
-      CT[b + m] |= 4;
-      addLit(LIT, b + m, 210);
+      CTS[m] |= 4;
+      addLit(LIT, lb + m, 150);
     }
-    addLit(LIT, b + 5, 110);
-    addLit(LIT, b + 10, 110);
+    addLit(LIT, lb + 5, 80);
+    addLit(LIT, lb + 10, 80);
   }
+  for (let m = 0; m < 16; m++) MAP[b + m] |= CTS[m] << 4;
+  LIT[lb - 1] = LIT[lb];
+  LIT[lb + 16] = LIT[lb + 15];
 }
 
 function lightAt(st, wx, wz) {
   const sx = wx - 32768, sz = wz - 32768;
-  let i0 = (sx >> 16) + 8;
-  let i1 = i0 + 1;
-  i0 = i0 < 0 ? 0 : i0 > 15 ? 15 : i0;
-  i1 = i1 < 0 ? 0 : i1 > 15 ? 15 : i1;
+  const i0 = ((sx >> 16) + 9) & 31, i1 = (i0 + 1) & 31;
   const iz = sz >> 16, fx = (sx >> 8) & 255, fz = (sz >> 8) & 255;
-  const r0 = ((st.cell + iz) & (NZ - 1)) << 4, r1 = ((st.cell + iz + 1) & (NZ - 1)) << 4;
+  const r0 = ((st.cell + iz) & (NZ - 1)) << 5, r1 = ((st.cell + iz + 1) & (NZ - 1)) << 5;
   const LIT = st.LIT;
   const a = LIT[r0 + i0], b = LIT[r0 + i1], c = LIT[r1 + i0], d = LIT[r1 + i1];
   const top = a + (((b - a) * fx) >> 8), bot = c + (((d - c) * fx) >> 8);
@@ -285,6 +339,8 @@ export function update(dt, input, params) {
   st.c7 = (st.c7 + Math.imul(us, 91)) >>> 0;
   st.c8 = (st.c8 + Math.imul(us, 59)) >>> 0;
   st.c9 = (st.c9 + Math.imul(us, 56)) >>> 0;
+  st.c10 = (st.c10 + Math.imul(us, 33)) >>> 0;
+  st.c11 = (st.c11 + Math.imul(us, 81)) >>> 0;
   st.frac += us * SPEED;
   while (st.frac >= 16777216) {
     st.frac -= 16777216;
@@ -296,12 +352,13 @@ export function update(dt, input, params) {
 export function draw(display, params) {
   if (!params.st || params.st.layout < 0) update(0, null, params);
   const st = params.st;
-  const B = st.cell, MAP = st.MAP, LIT = st.LIT, CT = st.CT;
+  const B = st.cell, MAP = st.MAP, LIT = st.LIT;
   const Zr = st.Zr, ZA = st.ZA, ZT = st.ZT, ZL = st.ZL, RC = st.RC;
 
   // the swing: distance to the subject in octaves about the middle, and the lens that follows it
   const s14 = (SIN[st.c1 >>> 22] * 11 + SIN[st.c2 >>> 22] * 5) >> 4;
-  const e = (((st.a8 * s14) >> 14) * SPAN) >> 8;
+  const reach = 192 + ((64 * SIN[st.c11 >>> 22]) >> 14);
+  const e = (((((st.a8 * s14) >> 14) * SPAN) >> 8) * reach >> 8) + ((st.a8 * ((CEN * SIN[st.c10 >>> 22]) >> 14)) >> 8);
   const sh = e >> 8;
   let D8 = (D0 * EXP2[e & 255]) >> 16;
   D8 = sh >= 0 ? D8 << sh : D8 >> -sh;
@@ -320,11 +377,22 @@ export function draw(display, params) {
   // the camera's pitch wanders a little about where Tilt puts the horizon
   const hor16 = st.hor16 + ((224 * ((SIN[st.c7 >>> 22] * 10 + SIN[st.c8 >>> 22] * 6) >> 4)) >> 14);
   const CEIL = CEILS[st.layout];
-  // the dusk drifts: the haze goes round a circle of colours in 330 s, the warm light round its own in 77 s, and the haze thickens and thins
+  // the dusk drifts on two circles, 330 and 77 s
   const Cc = SIN[((st.c5 >>> 22) + 256) & 1023], Sc = SIN[st.c5 >>> 22];
-  const FOG = [FOG0[0] + ((48 * Cc - 22 * Sc) >> 14), FOG0[1] + ((-10 * Cc + 30 * Sc) >> 14), FOG0[2] + ((-34 * Cc + 18 * Sc) >> 14)];
   const Cw = SIN[((st.c9 >>> 22) + 256) & 1023], Sw = SIN[st.c9 >>> 22];
-  const WARM = [WARM0[0] + ((30 * Sw) >> 14), WARM0[1] + ((-34 * Cw + 14 * Sw) >> 14), WARM0[2] + ((40 * Cw - 24 * Sw) >> 14)];
+  const FOG = [FOG0[0] + ((48 * Cc - 22 * Sc + 22 * Cw - 14 * Sw) >> 14), FOG0[1] + ((-10 * Cc + 30 * Sc + 16 * Cw + 12 * Sw) >> 14), FOG0[2] + ((-34 * Cc + 18 * Sc - 10 * Cw + 24 * Sw) >> 14)];
+  const WL = st.WL, RS = st.rowS, KG = st.KG, SKR = st.SKR, FW = st.FW, BT = st.BT, PR = st.PR;
+  // the rays' reach along the hall at the two edges, so a row the pool cannot touch skips it
+  const kz0 = ((((f8 * cp) >> 14) - ((-63 * 128 * sp) >> 14)) * 4096 / f8) | 0;
+  const kz1 = ((((f8 * cp) >> 14) - ((63 * 128 * sp) >> 14)) * 4096 / f8) | 0;
+  const kzlo = kz0 < kz1 ? kz0 : kz1, kzhi = kz0 < kz1 ? kz1 : kz0, dzc = dz8 << 8;
+  for (let i = 0; i < 4; i++) {
+    WL[i * 4] = LCOL[i][0] + ((30 * Sw) >> 14);
+    WL[i * 4 + 1] = LCOL[i][1] + ((-34 * Cw + 14 * Sw) >> 14);
+    WL[i * 4 + 2] = LCOL[i][2] + ((40 * Cw - 24 * Sw) >> 14);
+  }
+  // and the dusk light over everything but the frame turns on both circles at once
+  const TT = [(22 * Cc - 10 * Sc + 14 * Cw - 8 * Sw) >> 14, (-6 * Cc + 14 * Sc + 10 * Cw + 12 * Sw) >> 14, (-18 * Cc + 8 * Sc - 12 * Cw + 16 * Sw) >> 14];
   const fogk = 256 + ((110 * SIN[st.c6 >>> 22]) >> 14);
   const fogAt = (t) => {
     const i = ((t >> 10) * fogk) >> 8;
@@ -351,8 +419,14 @@ export function draw(display, params) {
     if (z > MAXT) z = MAXT;
     Zr[r] = z;
     const fa = fogAt(z);
-    const kp = dy > 0 ? 256 - fa : (256 - fa) >> 1;
-    for (let i = 0; i < 12; i++) st.OFF[r * 12 + i] = (PALF[i] * kp) >> 8;
+    for (let i = 0; i < 4; i++) KG[r * 4 + i] = ((256 - fa) * (dy > 0 ? FGAIN[i] : CGAIN[i])) >> 8;
+    if (dy < 0)
+      for (let i = 0; i < 16; i++) {
+        const c = i & 3, s = SKYL[i];
+        SKR[r * 16 + i] = c === 3 ? 0 : s + (((FOG[c] - s) * (fa >> 1)) >> 8) + TT[c];
+      }
+    PR[r] = dy > 0 && (((z >> 4) * kzhi) >> 4) >= dzc - 130816 && (((z >> 4) * kzlo) >> 4) < dzc + 131072 ? 1 : 0;
+    FW[r] = 256 - fa;
     // how many cells one LED spans here, across and along, and how much pattern survives it
     const hs = ((z << 8) / f8) | 0;
     const ady = dy < 0 ? -dy : dy;
@@ -365,24 +439,24 @@ export function draw(display, params) {
     wb = wb < 0 ? 0 : wb > 256 ? 256 : wb;
     let wm = ((410 - s) * 256 / 164) | 0;
     wm = wm < 0 ? 0 : wm > 256 ? 256 : wm;
-    const o = r * 15;
-    for (let c = 0; c < 3; c++) {
-      let a, b2;
-      if (dy > 0) {
-        const mid = (FL_A[c] + FL_B[c]) >> 1;
-        a = mid + (((FL_A[c] - mid) * w) >> 8);
-        b2 = mid + (((FL_B[c] - mid) * w) >> 8);
-      } else {
-        a = COF[c];
-        b2 = COF[c] + (((BEAM[c] - COF[c]) * wb) >> 8);
+    const o = r * 36;
+    for (let i = 0; i < 4; i++)
+      for (let c = 0; c < 3; c++) {
+        if (dy > 0) {
+          const F = FLOORS[i], mid = (F[c] + F[3 + c]) >> 1;
+          const a = mid + (((F[c] - mid) * w) >> 8);
+          const b2 = mid + (((F[3 + c] - mid) * w) >> 8);
+          RC[o + i * 6 + c] = a + (((FOG[c] - a) * fa) >> 8) + TT[c];
+          RC[o + i * 6 + 3 + c] = b2 + (((FOG[c] - b2) * fa) >> 8) + TT[c];
+        } else {
+          const T = CEILT[i], f0 = T[c];
+          const bm = f0 + (((T[3 + c] - f0) * wb) >> 8);
+          const rb = f0 + (((T[6 + c] - f0) * wm) >> 8);
+          RC[o + i * 9 + c] = f0 + (((FOG[c] - f0) * fa) >> 8) + TT[c];
+          RC[o + i * 9 + 3 + c] = bm + (((FOG[c] - bm) * fa) >> 8) + TT[c];
+          RC[o + i * 9 + 6 + c] = rb + (((FOG[c] - rb) * fa) >> 8) + TT[c];
+        }
       }
-      RC[o + c] = a + (((FOG[c] - a) * fa) >> 8);
-      RC[o + 3 + c] = b2 + (((FOG[c] - b2) * fa) >> 8);
-      RC[o + 6 + c] = SKYC[c] + (((FOG[c] - SKYC[c]) * (fa >> 1)) >> 8);
-      const m = COF[c] + (((RIB[c] - COF[c]) * wm) >> 8);
-      RC[o + 9 + c] = m + (((FOG[c] - m) * fa) >> 8);
-      RC[o + 12 + c] = (WARM[c] * (256 - fa)) >> 8;
-    }
   }
 
   const runE = new Int32Array(3), runX = new Int32Array(3), runH = new Int32Array(3), runC = new Int32Array(18);
@@ -404,9 +478,9 @@ export function draw(display, params) {
     const fx12 = (cx16 & 65535) >> 4, fz12 = (cz16 & 65535) >> 4;
     let sideX = ((rx < 0 ? fx12 : 4096 - fx12) * dX) >> 12;
     let sideZ = ((rz < 0 ? fz12 : 4096 - fz12) * dZ) >> 12;
-    let hitT = MAXT, kind = 0, face = 0, lamp = 0, prevL = 0, hitP = 0;
+    let hitT = MAXT, kind = 0, face = 0, lamp = 0, prevL = 0, hitS = 0, hitZ = 0;
     let nRun = 0, inRun = false;
-    let curL = LIT[(((B + mapZ) & (NZ - 1)) << 4) + mapX + 8];
+    let curL = LIT[(((B + mapZ) & (NZ - 1)) << 5) + mapX + 9];
     for (;;) {
       let t, zf;
       if (sideX < sideZ) {
@@ -427,6 +501,7 @@ export function draw(display, params) {
         inRun = false;
         hitT = t;
         kind = 1;
+        hitS = RS[(B + mapZ) & (NZ - 1)];
         break;
       }
       const ci = (((B + mapZ) & (NZ - 1)) << 4) + mx;
@@ -440,7 +515,8 @@ export function draw(display, params) {
         kind = 2;
         face = fc;
         lamp = cell & 8;
-        hitP = (st.rowF[(B + mapZ) & (NZ - 1)] >> 5) * 3;
+        hitZ = (B + mapZ) & (NZ - 1);
+        hitS = RS[hitZ];
         prevL = curL;
         break;
       }
@@ -449,20 +525,23 @@ export function draw(display, params) {
           inRun = true;
           runE[nRun] = t;
           runH[nRun] = ty - 3;
-          const base = fc === 0 ? F_LIT : fc === 1 ? F_FRONT : F_SHADE;
+          const lc = (RS[(B + mapZ) & (NZ - 1)] >> 4) & 3;
+          const base = fc === 0 ? FLIT[lc] : fc === 1 ? F_FRONT : F_SHADE;
           const fa = fogAt(t);
           for (let c = 0; c < 3; c++) {
             const v = base[c];
-            runC[nRun * 6 + c] = v + (((FOG[c] - v) * fa) >> 8);
-            const so = SOFF[c] + ((WARM[c] * curL) >> 9);
-            runC[nRun * 6 + 3 + c] = so + (((FOG[c] - so) * fa) >> 8);
+            const x = v + (((FOG[c] - v) * fa) >> 8) + TT[c];
+            runC[nRun * 6 + c] = x < 0 ? 0 : x;
+            const so = SOFF[c] + ((WL[lc * 4 + c] * curL) >> 9);
+            const y = so + (((FOG[c] - so) * fa) >> 8) + TT[c];
+            runC[nRun * 6 + 3 + c] = y < 0 ? 0 : y;
           }
         }
       } else if (inRun) {
         if (nRun < 3) runX[nRun++] = t;
         inRun = false;
       }
-      curL = LIT[ci];
+      curL = LIT[(ci << 1) - mx + 1];
     }
     if (inRun && nRun < 3) runX[nRun++] = MAXT;
 
@@ -470,9 +549,11 @@ export function draw(display, params) {
     let w0 = FOG[0], w1 = FOG[1], w2 = FOG[2], wf0 = 0, wf1 = 0, wf2 = 0, g = 0;
     if (kind > 0) g = ((hitT << 8) / f8) | 0;
     if (kind === 2) {
-      const base = face === 0 ? F_LIT : face === 1 ? F_FRONT : F_SHADE;
+      const lc = (hitS >> 4) & 3, hitP = (hitS & 3) * 3;
+      const base = face === 0 ? FLIT[lc] : face === 1 ? F_FRONT : F_SHADE;
       const fa = fogAt(hitT);
-      let v0 = base[0] + PALP[hitP], v1 = base[1] + PALP[hitP + 1], v2 = base[2] + PALP[hitP + 2];
+      const bw = hitZ * 8 + 3;
+      let v0 = base[0] + PALP[hitP] + BT[bw], v1 = base[1] + PALP[hitP + 1] + BT[bw + 1], v2 = base[2] + PALP[hitP + 2] + BT[bw + 2];
       if (lamp) {
         v0 += LAMP[0];
         v1 += LAMP[1];
@@ -481,10 +562,17 @@ export function draw(display, params) {
       w0 = v0 + (((FOG[0] - v0) * fa) >> 8);
       w1 = v1 + (((FOG[1] - v1) * fa) >> 8);
       w2 = v2 + (((FOG[2] - v2) * fa) >> 8);
-      wf0 = (((WARM[0] * (256 - fa)) >> 8) * prevL) >> 8;
-      wf1 = (((WARM[1] * (256 - fa)) >> 8) * prevL) >> 8;
-      wf2 = (((WARM[2] * (256 - fa)) >> 8) * prevL) >> 8;
+      wf0 = (((WL[lc * 4] * (256 - fa)) >> 8) * prevL) >> 8;
+      wf1 = (((WL[lc * 4 + 1] * (256 - fa)) >> 8) * prevL) >> 8;
+      wf2 = (((WL[lc * 4 + 2] * (256 - fa)) >> 8) * prevL) >> 8;
     }
+    // the dusk light over everything but the frame
+    w0 += TT[0];
+    w1 += TT[1];
+    w2 += TT[2];
+    w0 = w0 < 0 ? 0 : w0;
+    w1 = w1 < 0 ? 0 : w1;
+    w2 = w2 < 0 ? 0 : w2;
 
     // the subject: a flat frame across the aisle at the rig, two posts and a lintel
     let pT = INF, pPost = false, pLin = false, pIn = false;
@@ -501,6 +589,7 @@ export function draw(display, params) {
     const fr1 = FRAME[1] + (((FOG[1] - FRAME[1]) * pfa) >> 8);
     const fr2 = FRAME[2] + (((FOG[2] - FRAME[2]) * pfa) >> 8);
 
+    let litR = -2, litL = 0; // the floor's light is read on even rows and held for the odd row below
     for (let r = 0; r < H; r++) {
       const dy = r * 16 + 8 - hor16;
       const z = Zr[r];
@@ -531,32 +620,54 @@ export function draw(display, params) {
           const z8 = z >> 4;
           const wx = cx16 + ((z8 * kx) >> 4);
           const wz = cz16 + ((z8 * kz) >> 4);
-          const o = r * 15;
           const zi = ((B + (wz >> 16)) & (NZ - 1)) << 4;
-          const pp = r * 12 + (st.rowF[zi >> 4] >> 5) * 3;
-          let L, k;
+          const sg = RS[zi >> 4], lc = (sg >> 2) & 12;
+          const zx = (wx >> 16) + 8;
+          let L, k = -1, kg;
           if (dy > 0) {
-            L = lightAt(st, wx, wz);
-            k = (((wx >> 15) ^ (wz >> 15)) & 1) ? o : o + 3;
-            const dx = wx >> 8, dd = (wz - zr16) >> 8;
-            if (dx > -1024 && dx < 1024 && dd > -1024 && dd < 1024) {
-              L += POOL[(dx * dx + dd * dd) >> 12];
-              if (L > 255) L = 255;
+            const fm = (sg >> FMSH[zx & 31]) & 3;
+            if ((r & 1) !== 0 && litR === r - 1) L = litL;
+            else {
+              L = lightAt(st, wx, wz);
+              if (PR[r]) {
+                const dx = wx >> 8, dd = (wz - zr16) >> 8;
+                if (dx > -512 && dx < 512 && dd > -512 && dd < 512) {
+                  L += POOL[(dx * dx + dd * dd) >> 12];
+                  if (L > 255) L = 255;
+                }
+              }
+              litL = L;
+              litR = r;
             }
+            const lay = sg >> 12;
+            k = r * 36 + fm * 6 + (((wx ^ (wz & LMB[lay])) & LBIT[lay]) !== 0 ? 0 : 3);
+            kg = KG[r * 4 + fm];
           } else {
             // the ceiling takes the light bounced from the floor below each cell; its ribs hide the steps
-            let mx = (wx >> 16) + 8;
+            const ty = (sg >> CTSH[zx & 31]) & 3;
+            let mx = zx;
             mx = mx < 0 ? 0 : mx > 15 ? 15 : mx;
-            const ct = CT[zi + mx];
+            const ct = MAP[zi + mx] >> 4;
             const fz = wz & 65535;
+            const o = r * 36 + ty * 9;
             if ((ct & 2) !== 0 || ((ct & 1) !== 0 && fz < 26214)) k = o + 3;
-            else if (fz < 10486 || (wx & 65535) < 10486) k = o + 9;
-            else k = ct & 4 ? o + 6 : o;
-            L = (LIT[zi + mx] * 96) >> 8;
+            else if (fz < 10486 || (wx & 65535) < 10486) k = o + 6;
+            else if (!(ct & 4)) k = o;
+            L = LIT[(zi << 1) + mx + 1];
+            kg = KG[r * 4 + ty];
           }
-          R = RC[k] + ((RC[o + 12] * L) >> 8) + st.OFF[pp];
-          G = RC[k + 1] + ((RC[o + 13] * L) >> 8) + st.OFF[pp + 1];
-          Bc = RC[k + 2] + ((RC[o + 14] * L) >> 8) + st.OFF[pp + 2];
+          if (k >= 0) {
+            const Lk = (L * kg) >> 8, fw = FW[r], bi = (zi >> 1) + (dy > 0 ? 0 : 3);
+            R = RC[k] + ((WL[lc] * Lk + BT[bi] * fw) >> 8);
+            G = RC[k + 1] + ((WL[lc + 1] * Lk + BT[bi + 1] * fw) >> 8);
+            Bc = RC[k + 2] + ((WL[lc + 2] * Lk + BT[bi + 2] * fw) >> 8);
+          } else {
+            // open to the sky
+            const s = r * 16 + lc;
+            R = SKR[s];
+            G = SKR[s + 1];
+            Bc = SKR[s + 2];
+          }
         } else if (kind === 2) {
           let h = EYE - ((dy * g) >> 8);
           h = h < 0 ? 0 : h > CEIL ? CEIL : h;
@@ -568,9 +679,10 @@ export function draw(display, params) {
           let h = EYE - ((dy * g) >> 8);
           h = h < 0 ? 0 : h > CEIL ? CEIL : h;
           const q = ((h * 25) >> 8) > 128 ? 128 : (h * 25) >> 8;
-          R = OUT_LO[0] + (((OUT_HI[0] - OUT_LO[0]) * q) >> 7);
-          G = OUT_LO[1] + (((OUT_HI[1] - OUT_LO[1]) * q) >> 7);
-          Bc = OUT_LO[2] + (((OUT_HI[2] - OUT_LO[2]) * q) >> 7);
+          const lo = (hitS >> 2) & 12;
+          R = SKYL[lo] + (((OUT_HI[0] - SKYL[lo]) * q) >> 7) + TT[0];
+          G = SKYL[lo + 1] + (((OUT_HI[1] - SKYL[lo + 1]) * q) >> 7) + TT[1];
+          Bc = SKYL[lo + 2] + (((OUT_HI[2] - SKYL[lo + 2]) * q) >> 7) + TT[2];
         } else {
           R = w0;
           G = w1;
@@ -582,7 +694,7 @@ export function draw(display, params) {
           Bc += (TINT[2] - Bc) >> 2;
         }
       }
-      display.setPixel(col, r, R > 255 ? 255 : R, G > 255 ? 255 : G, Bc > 255 ? 255 : Bc);
+      display.setPixel(col, r, R < 0 ? 0 : R > 255 ? 255 : R, G < 0 ? 0 : G > 255 ? 255 : G, Bc < 0 ? 0 : Bc > 255 ? 255 : Bc);
     }
   }
 }

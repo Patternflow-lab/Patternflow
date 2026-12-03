@@ -10,14 +10,16 @@
 //
 // Cost. setup() builds a 1024-step sine from an integer polynomial, 2^x in
 // Q16, the fog, the wash and the pool curves. Each frame works out, for each
-// of the 128 rows, its depth on the floor or the ceiling and where it meets
-// the undersides (seven divisions a row), and for each of the 64 columns walks
-// one ray through the 16-cell-wide map of the hall until it meets a pillar or
-// a wall (about 30 to 120 steps of two adds and a compare). A LED then costs a
-// few compares against those depths and, on the floor or the ceiling, two
-// multiplies for its place, four light reads blended with three multiplies and
-// a colour read from the row's table. No libm call runs after setup(), nothing
-// is allocated, and the statics come to about 18 KB. The clocks are 32-bit
+// of the 128 rows, its depth on the floor or the ceiling, where it meets the
+// undersides (seven divisions a row), and every floor and ceiling fogged to
+// that depth; then for each of the 64 columns it walks one ray through the
+// 16-cell-wide map of the hall until it meets a pillar or a wall (about 30 to
+// 120 steps of two adds and a compare). A LED on the floor or the ceiling
+// then costs two multiplies for its place, a read of its bay, a colour from
+// its row's table and six multiplies for the light and the bay's cast; the
+// floor's four light reads, blended with three multiplies, are made on even
+// rows and held for the odd one. No libm call runs after setup(), nothing is
+// allocated, and the statics come to about 31 KB. The clocks are 32-bit
 // integers that wrap by themselves.
 
 #pragma once
@@ -48,18 +50,17 @@ constexpr int POST = 307;               // frame posts at x = +-1.2 cells
 constexpr int POSTW = 41;               // half a post
 constexpr int K = 11;                   // LEDs a cell at the subject
 constexpr int D0 = 1203;                // middle distance to the subject, Q8 cells
-constexpr int SPAN = 538;               // half the swing at full Vertigo, Q8 octaves
+constexpr int SPAN = 448;               // half the swing at full Vertigo, Q8 octaves
+constexpr int CEN = 115;                // how far its middle wanders, Q8 octaves
 constexpr int32_t MAXT = 229376;        // fog wall, Q12 cells (56)
 constexpr int32_t INF = 1 << 30;
 constexpr int32_t BIG = 1 << 18;
 constexpr int32_t SPEED = 15;           // Q24 cells a microsecond
 constexpr int PROW = 1, OPENL = 2, OPENR = 4, SKY = 8, MID = 16;
 static const int SPACING[4] = {2, 3, 3, 4};
-static const int OPC[4] = {0, 1, 2, 4};  // chance in 16 a row starts an opening, by the segment's mood
-static const int SKC[4] = {1, 1, 3, 2};  // chance in 32 a row starts a skylight
-// each segment's stone, added to the floor and ceiling and to the pillars: slate, sand, verdigris, heather
-static const int PALF[12] = {0, 0, 0, 34, 14, -16, -12, 20, 8, 22, -6, 26};
-static const int PALP[12] = {0, 0, 0, 20, 10, -10, -16, 10, 10, 10, -12, 20};
+static const int STEP[4] = {1, 2, 3, 2};  // how far a floor, ceiling or light moves on from the last
+static const int OPC[4] = {0, 1, 3, 16};  // chance in 16 a row starts an opening, by the segment's mood
+static const int SKC[4] = {1, 1, 3, 2};   // chance in 32 a row starts a skylight
 static const uint8_t PLACES[4][6] = {{3, 12}, {5, 10, 2, 13}, {5, 10, 3, 12, 1, 14}, {5, 10}};
 static const int NPLACES[4] = {2, 4, 6, 2};
 static const uint8_t MIDS[4] = {4, 11, 2, 13};
@@ -68,15 +69,28 @@ constexpr int NFOG = 224;
 
 // colours
 static const int FOG0[3] = {84, 92, 150};
-static const int FL_A[3] = {64, 68, 116}, FL_B[3] = {34, 38, 80};
-static const int COF[3] = {36, 40, 84}, BEAM[3] = {96, 82, 112}, RIB[3] = {60, 58, 98}, SKYC[3] = {255, 204, 132};
-static const int F_LIT[3] = {196, 124, 70}, F_FRONT[3] = {128, 110, 152}, F_SHADE[3] = {30, 38, 86};
+// floors, two tiles each, and how much light they give back: slate, pale stone, dark polished, terracotta
+static const int FLOORS[4][6] = {{64, 68, 116, 34, 38, 80}, {138, 128, 150, 104, 96, 124}, {44, 52, 84, 30, 36, 64}, {134, 80, 62, 98, 58, 50}};
+static const int FGAIN[4] = {256, 120, 300, 210};
+// ceilings, field, beam and rib: dark coffers, pale plaster, coffers open to the sky over the aisle, low timber
+static const int CEILT[4][9] = {{36, 40, 84, 96, 82, 112, 60, 58, 98}, {104, 100, 136, 136, 126, 152, 90, 86, 120}, {28, 32, 70, 88, 76, 104, 52, 50, 90}, {46, 34, 50, 100, 66, 58, 66, 48, 56}};
+static const int CGAIN[4] = {96, 120, 96, 70};
+// lights: amber, rose, cold dawn, lilac; the sky through an opening in each; the face each lights
+static const int LCOL[4][3] = {{220, 128, 50}, {226, 92, 104}, {110, 150, 226}, {196, 150, 214}};
+static const int SKYL[16] = {206, 148, 112, 0, 204, 132, 156, 0, 140, 160, 214, 0, 196, 164, 214, 0};
+static const int FLIT[4][3] = {{170, 108, 66}, {170, 86, 96}, {104, 124, 176}, {150, 124, 176}};
+static const int PALP[12] = {0, 0, 0, 30, 26, 24, -14, -10, -8, 18, -4, -16};  // the pillars take a little of the floor's stone
+static const int F_FRONT[3] = {128, 110, 152}, F_SHADE[3] = {30, 38, 86};
 static const int LAMP[3] = {96, 58, 22};
 static const int SOFF[3] = {50, 50, 94};
-static const int OUT_LO[3] = {255, 178, 96}, OUT_HI[3] = {228, 118, 124};
-static const int WARM0[3] = {220, 128, 50};
+static const int OUT_HI[3] = {228, 118, 124};
 static const int FRAME[3] = {255, 216, 152};
 static const int TINT[3] = {255, 176, 104};
+
+// which of a bay's floors and ceilings a map column takes: left, nave or right (filled in setup)
+int8_t FMSH[32], CTSH[32];
+// how a floor is laid: half-cell checker, whole-cell checker, stripes down the hall, wide stripes
+static const int32_t LMB[4] = {-1, -1, 0, 0}, LBIT[4] = {32768, 65536, 32768, 65536};
 
 // knobs, opening where the Lab opens them
 float vertigo = 0.0f;
@@ -92,17 +106,24 @@ int16_t POOL[513];
 
 int layout = -1;
 int32_t cell = 68, frac = 0, gen = 4;
-int cnt = 0, seg = 0, sp_ = 3, kk = 0, mood = 0, pal = 0, oL = 0, oR = 0, sk = 0;
+int cnt = 0, seg = 0, sp_ = 3, kk = 0, mood = 0, sgs = 0, oL = 0, oR = 0, sk = 0;
+int8_t bt[6];
 uint8_t rowF[NZ];
+uint16_t rowS[NZ];       // each row's bay: floors (nave, left, right), ceilings (nave, sides), light, floor laying
 uint32_t rowR[NZ];
-uint8_t MAP[NZ * 16], LIT[NZ * 16], CT[NZ * 16];
-uint32_t c1 = 0x9dba3240u, c2 = 0xb2bceb60u, c3 = 0x2b499220u, c4 = 0x381a35e0u, c5 = 0x1f000000u, c6 = 0x9a000000u, c7 = 0x6b000000u, c8 = 0x05000000u, c9 = 0x44000000u;
+int8_t BT[NZ * 8];       // each bay's own cast over its floor and its ceiling
+uint8_t MAP[NZ * 16], LIT[NZ * 32];  // the map keeps each cell's ceiling in its top four bits; light rows carry a copy of each edge cell
+uint8_t CTS[16];
+uint8_t CL8[1024];  // 0..255 from -256..767: every colour sum here lands inside
+uint32_t c1 = 0x9dba3240u, c2 = 0xb2bceb60u, c3 = 0x2b499220u, c4 = 0x381a35e0u, c5 = 0x1f000000u, c6 = 0x9a000000u, c7 = 0x6b000000u, c8 = 0x05000000u, c9 = 0x44000000u, c10 = 0xbb152660u, c11 = 0x33ee1860u;
 int32_t fogk = 256;
-int FOG[3], WARM[3];
+int FOG[3], WL[16];
 int a8 = 128, drift8 = 0, hor16 = 1024;
 int32_t Zr[H], ZA[H * 3], ZT[H], ZL[H];
-int16_t OFF[H * 12];  // per row, each stone's tint, fogged
-int16_t RC[H * 15];  // per row: floor A, B or coffer, beam, sky, rib (3 each), warm (3)
+int16_t KG[H * 4], FW[H];
+uint8_t SKR[H * 16];  // per row: the sky through the ceiling in each light
+uint8_t PR[H];  // per row: whether the pool round the subject's feet can reach it  // per row: the light each floor or ceiling gives back, fogged; the sky's fog; what the fog leaves
+int16_t RC[H * 36];               // per row: four floors' two tiles, or four ceilings' field, beam and rib, fogged
 
 inline int32_t isqrt(int32_t n) {
   int32_t r = 0, b = 1 << 30;
@@ -133,15 +154,15 @@ inline void addLit(int i, int v) {
 void buildRow(int slot) {
   const int fl = rowF[slot];
   const uint32_t r1 = rowR[slot];
-  const int L = layout, b = slot * 16;
+  const int L = layout, b = slot * 16, lb = slot * 32 + 1;
   for (int m = 0; m < 16; m++) {
     MAP[b + m] = 0;
-    LIT[b + m] = 0;
-    CT[b + m] = (fl & PROW) ? 1 : 0;
+    LIT[lb + m] = 0;
+    CTS[m] = (fl & PROW) ? 1 : 0;
   }
   const uint8_t* pl = PLACES[L];
-  CT[b + pl[0]] |= 2;
-  CT[b + pl[1]] |= 2;
+  CTS[pl[0]] |= 2;
+  CTS[pl[1]] |= 2;
   MAP[b] = (fl & OPENL) ? 5 : 2;
   MAP[b + 15] = (fl & OPENR) ? 5 : 2;
   const int lamp = L == 2 ? (int)((r1 >> 18) & 7) : (int)((r1 >> 18) & 15);
@@ -151,8 +172,8 @@ void buildRow(int slot) {
       const int m = pl[k];
       MAP[b + m] = lamp == k ? 9 : 1;
       if (lamp == k) {
-        addLit(b + m - 1, 150);
-        addLit(b + m + 1, 150);
+        addLit(lb + m - 1, 150);
+        addLit(lb + m + 1, 150);
       }
     }
     if (L == 3)
@@ -161,8 +182,8 @@ void buildRow(int slot) {
     MAP[b + 5] = MAP[b + 10] = 4;
     // the bays glow
     for (int m = 1; m < 5; m++) {
-      addLit(b + m, 70 + m * 16);
-      addLit(b + 15 - m, 70 + m * 16);
+      addLit(lb + m, 70 + m * 16);
+      addLit(lb + 15 - m, 70 + m * 16);
     }
   } else if (L == 2 && (fl & MID)) {
     for (int k = 0; k < 4; k++)
@@ -173,20 +194,23 @@ void buildRow(int slot) {
   // light through the openings in the outer walls; in the arcade it stays in its bay
   for (int m = 0; m < 8; m++) {
     const int v = (L == 3 && m > 5) ? OPEN_LIGHT[m] >> 2 : OPEN_LIGHT[m];
-    if (fl & OPENL) addLit(b + m, v);
-    if (fl & OPENR) addLit(b + 15 - m, v);
+    if (fl & OPENL) addLit(lb + m, v);
+    if (fl & OPENR) addLit(lb + 15 - m, v);
   }
-  if (fl & SKY) {
+  if ((fl & SKY) || ((rowS[slot] >> 2) & 3) == 2) {
     for (int m = 6; m < 10; m++) {
-      CT[b + m] |= 4;
-      addLit(b + m, 210);
+      CTS[m] |= 4;
+      addLit(lb + m, 150);
     }
-    addLit(b + 5, 110);
-    addLit(b + 10, 110);
+    addLit(lb + 5, 80);
+    addLit(lb + 10, 80);
   }
+  for (int m = 0; m < 16; m++) MAP[b + m] |= CTS[m] << 4;
+  LIT[lb - 1] = LIT[lb];
+  LIT[lb + 16] = LIT[lb + 15];
 }
 
-// one new row of the hall from two random draws: the JavaScript's Math.random() calls, in order
+// one new row of the hall from two random draws, and a third at each new bay: the JavaScript's Math.random() calls, in order
 void genRow() {
   const uint32_t r1 = esp_random();
   const uint32_t r2 = esp_random();
@@ -196,10 +220,30 @@ void genRow() {
     seg--;
     if (seg <= 0) {
       sp_ = SPACING[r2 >> 30];
-      seg = 3 + (int)((r2 >> 26) & 7);
+      seg = 2 + (int)((r2 >> 26) & 3);
       mood = (int)((r2 >> 23) & 3);
-      pal = (int)((r2 >> 13) & 3);
+      // the light, stepped on from the last segment's
+      sgs = (sgs & ~48) | ((((sgs >> 4) & 3) + STEP[(r1 >> 26) & 3]) & 3) << 4;
     }
+    // and each bay's floors (nave, left, right) and ceilings (nave, sides), each stepped on from the last bay's
+    int sg = sgs;
+    sg = (sg & ~3) | (((sg & 3) + STEP[(r1 >> 22) & 3]) & 3);
+    sg = (sg & ~12) | ((((sg >> 2) & 3) + STEP[(r1 >> 24) & 3]) & 3) << 2;
+    sg = (sg & ~192) | ((((sg >> 6) & 3) + STEP[(r1 >> 28) & 3]) & 3) << 6;
+    sg = (sg & ~768) | ((((sg >> 8) & 3) + STEP[r1 >> 30]) & 3) << 8;
+    sg = (sg & ~3072) | ((((sg >> 10) & 3) + STEP[(r2 >> 5) & 3]) & 3) << 10;
+    // and a cast of its own, lighter or darker, warmer or cooler
+    const uint32_t r3 = esp_random();
+    for (int i = 0; i < 2; i++) {
+      const uint32_t q = r3 >> (i * 13);
+      const int v = (int)((q & 31) << 1) - 24;
+      const int hr = ((int)((q >> 5) & 15) - 8) * 5, hb = ((int)((q >> 9) & 15) - 8) * 5;
+      bt[i * 3] = (int8_t)(v + hr);
+      bt[i * 3 + 1] = (int8_t)(v + ((hr + hb) >> 2));
+      bt[i * 3 + 2] = (int8_t)(v + hb);
+    }
+    // and how its floor is laid
+    sgs = (sg & 4095) | (int)((r3 >> 26) & 3) << 12;
     cnt = sp_;
     kk = 0;
   } else if (++kk == (sp_ >> 1)) {
@@ -221,23 +265,21 @@ void genRow() {
     fl |= SKY;
     sk--;
   }
-  fl |= pal << 5;
   const int slot = gen & (NZ - 1);
   rowF[slot] = (uint8_t)fl;
+  rowS[slot] = (uint16_t)sgs;
   rowR[slot] = r1;
+  for (int i = 0; i < 6; i++) BT[slot * 8 + i] = bt[i];
   buildRow(slot);
   gen++;
 }
 
 inline int lightAt(int32_t wx, int32_t wz) {
   const int32_t sx = wx - 32768, sz = wz - 32768;
-  int i0 = (sx >> 16) + 8;
-  int i1 = i0 + 1;
-  i0 = i0 < 0 ? 0 : i0 > 15 ? 15 : i0;
-  i1 = i1 < 0 ? 0 : i1 > 15 ? 15 : i1;
+  const int i0 = ((sx >> 16) + 9) & 31, i1 = (i0 + 1) & 31;
   const int32_t iz = sz >> 16;
   const int fx = (sx >> 8) & 255, fz = (sz >> 8) & 255;
-  const int r0 = ((cell + iz) & (NZ - 1)) << 4, r1 = ((cell + iz + 1) & (NZ - 1)) << 4;
+  const int r0 = ((cell + iz) & (NZ - 1)) << 5, r1 = ((cell + iz + 1) & (NZ - 1)) << 5;
   const int a = LIT[r0 + i0], b = LIT[r0 + i1], c = LIT[r1 + i0], d = LIT[r1 + i1];
   const int top = a + (((b - a) * fx) >> 8), bot = c + (((d - c) * fx) >> 8);
   return top + (((bot - top) * fz) >> 8);
@@ -273,6 +315,12 @@ void setup() {
     const int q = 64 - i;
     POOL[i] = (int16_t)(q > 0 ? (120 * q * q) / 4096 : 0);
   }
+  for (int i = 0; i < 1024; i++) CL8[i] = (uint8_t)(i < 256 ? 0 : i > 511 ? 255 : i - 256);
+  for (int i = 0; i < 32; i++) {
+    const int x = i < 27 ? i : i - 32;
+    FMSH[i] = (int8_t)(x < 5 ? 6 : x > 10 ? 8 : 0);
+    CTSH[i] = (int8_t)((x < 5 || x > 10) ? 10 : 2);
+  }
 }
 
 void update(float dt, const InputFrame& input) {
@@ -303,6 +351,8 @@ void update(float dt, const InputFrame& input) {
   c7 += us * 91u;
   c8 += us * 59u;
   c9 += us * 56u;
+  c10 += us * 33u;
+  c11 += us * 81u;
   frac += (int32_t)us * SPEED;
   while (frac >= 16777216) {
     frac -= 16777216;
@@ -320,8 +370,10 @@ void draw() {
   const int32_t B = cell;
 
   // the swing: distance to the subject in octaves about the middle, and the lens that follows it
+  // its reach breathes over 53 s and its middle wanders over 130 s, so the same lens comes back among other surroundings
   const int32_t s14 = (SIN[c1 >> 22] * 11 + SIN[c2 >> 22] * 5) >> 4;
-  const int32_t e = (((a8 * s14) >> 14) * SPAN) >> 8;
+  const int32_t reach = 192 + ((64 * SIN[c11 >> 22]) >> 14);
+  const int32_t e = (((((a8 * s14) >> 14) * SPAN) >> 8) * reach >> 8) + ((a8 * ((CEN * SIN[c10 >> 22]) >> 14)) >> 8);
   const int32_t sh = e >> 8;
   int32_t D8 = (D0 * EXP2[e & 255]) >> 16;
   D8 = sh >= 0 ? D8 << sh : D8 >> -sh;
@@ -342,14 +394,22 @@ void draw() {
   const int32_t hor16 = DollyZoom::hor16 + ((224 * ((SIN[c7 >> 22] * 10 + SIN[c8 >> 22] * 6) >> 4)) >> 14);
   // the dusk drifts: the haze goes round a circle of colours in 330 s, the warm light round its own in 77 s, and the haze thickens and thins
   const int32_t Cc = SIN[((c5 >> 22) + 256) & 1023], Sc = SIN[c5 >> 22];
-  FOG[0] = FOG0[0] + ((48 * Cc - 22 * Sc) >> 14);
-  FOG[1] = FOG0[1] + ((-10 * Cc + 30 * Sc) >> 14);
-  FOG[2] = FOG0[2] + ((-34 * Cc + 18 * Sc) >> 14);
   const int32_t Cw = SIN[((c9 >> 22) + 256) & 1023], Sw = SIN[c9 >> 22];
-  WARM[0] = WARM0[0] + ((30 * Sw) >> 14);
-  WARM[1] = WARM0[1] + ((-34 * Cw + 14 * Sw) >> 14);
-  WARM[2] = WARM0[2] + ((40 * Cw - 24 * Sw) >> 14);
+  FOG[0] = FOG0[0] + ((48 * Cc - 22 * Sc + 22 * Cw - 14 * Sw) >> 14);
+  FOG[1] = FOG0[1] + ((-10 * Cc + 30 * Sc + 16 * Cw + 12 * Sw) >> 14);
+  FOG[2] = FOG0[2] + ((-34 * Cc + 18 * Sc - 10 * Cw + 24 * Sw) >> 14);
+  for (int i = 0; i < 4; i++) {
+    WL[i * 4] = LCOL[i][0] + ((30 * Sw) >> 14);
+    WL[i * 4 + 1] = LCOL[i][1] + ((-34 * Cw + 14 * Sw) >> 14);
+    WL[i * 4 + 2] = LCOL[i][2] + ((40 * Cw - 24 * Sw) >> 14);
+  }
+  // and the dusk light over everything but the frame turns on both circles at once
+  const int TT[3] = {(22 * Cc - 10 * Sc + 14 * Cw - 8 * Sw) >> 14, (-6 * Cc + 14 * Sc + 10 * Cw + 12 * Sw) >> 14, (-18 * Cc + 8 * Sc - 12 * Cw + 16 * Sw) >> 14};
   fogk = 256 + ((110 * SIN[c6 >> 22]) >> 14);
+  // the rays' reach along the hall at the two edges, so a row the pool cannot touch skips it
+  const int32_t kz0 = (((f8 * cp) >> 14) - ((-63 * 128 * sp) >> 14)) * 4096 / f8;
+  const int32_t kz1 = (((f8 * cp) >> 14) - ((63 * 128 * sp) >> 14)) * 4096 / f8;
+  const int32_t kzlo = kz0 < kz1 ? kz0 : kz1, kzhi = kz0 < kz1 ? kz1 : kz0, dzc = dz8 << 8;
 
   // each row: its depth on the floor or the ceiling, where it meets the undersides, and its colours
   for (int r = 0; r < H; r++) {
@@ -371,8 +431,14 @@ void draw() {
     if (z > MAXT) z = MAXT;
     Zr[r] = z;
     const int fa = fogAt(z);
-    const int kp = dy > 0 ? 256 - fa : (256 - fa) >> 1;
-    for (int i = 0; i < 12; i++) OFF[r * 12 + i] = (int16_t)((PALF[i] * kp) >> 8);
+    for (int i = 0; i < 4; i++) KG[r * 4 + i] = (int16_t)(((256 - fa) * (dy > 0 ? FGAIN[i] : CGAIN[i])) >> 8);
+    if (dy < 0)
+      for (int i = 0; i < 16; i++) {
+        const int c = i & 3, s = SKYL[i];
+        SKR[r * 16 + i] = (uint8_t)(c == 3 ? 0 : s + (((FOG[c] - s) * (fa >> 1)) >> 8) + TT[c]);
+      }
+    PR[r] = (dy > 0 && (((z >> 4) * kzhi) >> 4) >= dzc - 130816 && (((z >> 4) * kzlo) >> 4) < dzc + 131072) ? 1 : 0;
+    FW[r] = (int16_t)(256 - fa);
     // how many cells one LED spans here, across and along, and how much pattern survives it
     const int32_t hs = (z << 8) / f8;
     const int32_t ady = dy < 0 ? -dy : dy;
@@ -385,24 +451,26 @@ void draw() {
     wb = wb < 0 ? 0 : wb > 256 ? 256 : wb;
     int32_t wm = (410 - s) * 256 / 164;
     wm = wm < 0 ? 0 : wm > 256 ? 256 : wm;
-    const int o = r * 15;
-    for (int c = 0; c < 3; c++) {
-      int a, b2;
-      if (dy > 0) {
-        const int mid = (FL_A[c] + FL_B[c]) >> 1;
-        a = mid + (((FL_A[c] - mid) * w) >> 8);
-        b2 = mid + (((FL_B[c] - mid) * w) >> 8);
-      } else {
-        a = COF[c];
-        b2 = COF[c] + (((BEAM[c] - COF[c]) * wb) >> 8);
+    const int o = r * 36;
+    for (int i = 0; i < 4; i++)
+      for (int c = 0; c < 3; c++) {
+        if (dy > 0) {
+          const int* F = FLOORS[i];
+          const int mid = (F[c] + F[3 + c]) >> 1;
+          const int a = mid + (((F[c] - mid) * w) >> 8);
+          const int b2 = mid + (((F[3 + c] - mid) * w) >> 8);
+          RC[o + i * 6 + c] = (int16_t)(a + (((FOG[c] - a) * fa) >> 8) + TT[c]);
+          RC[o + i * 6 + 3 + c] = (int16_t)(b2 + (((FOG[c] - b2) * fa) >> 8) + TT[c]);
+        } else {
+          const int* T = CEILT[i];
+          const int f0 = T[c];
+          const int bm = f0 + (((T[3 + c] - f0) * wb) >> 8);
+          const int rb = f0 + (((T[6 + c] - f0) * wm) >> 8);
+          RC[o + i * 9 + c] = (int16_t)(f0 + (((FOG[c] - f0) * fa) >> 8) + TT[c]);
+          RC[o + i * 9 + 3 + c] = (int16_t)(bm + (((FOG[c] - bm) * fa) >> 8) + TT[c]);
+          RC[o + i * 9 + 6 + c] = (int16_t)(rb + (((FOG[c] - rb) * fa) >> 8) + TT[c]);
+        }
       }
-      RC[o + c] = (int16_t)(a + (((FOG[c] - a) * fa) >> 8));
-      RC[o + 3 + c] = (int16_t)(b2 + (((FOG[c] - b2) * fa) >> 8));
-      RC[o + 6 + c] = (int16_t)(SKYC[c] + (((FOG[c] - SKYC[c]) * (fa >> 1)) >> 8));
-      const int m = COF[c] + (((RIB[c] - COF[c]) * wm) >> 8);
-      RC[o + 9 + c] = (int16_t)(m + (((FOG[c] - m) * fa) >> 8));
-      RC[o + 12 + c] = (int16_t)((WARM[c] * (256 - fa)) >> 8);
-    }
   }
 
   int32_t runE[3], runX[3];
@@ -426,10 +494,10 @@ void draw() {
     int32_t sideX = ((rx < 0 ? fx12 : 4096 - fx12) * dX) >> 12;
     int32_t sideZ = ((rz < 0 ? fz12 : 4096 - fz12) * dZ) >> 12;
     int32_t hitT = MAXT;
-    int kind = 0, face = 0, lamp = 0, prevL = 0, hitP = 0;
+    int kind = 0, face = 0, lamp = 0, prevL = 0, hitS = 0, hitZ = 0;
     int nRun = 0;
     bool inRun = false;
-    int curL = LIT[(((B + mapZ) & (NZ - 1)) << 4) + mapX + 8];
+    int curL = LIT[(((B + mapZ) & (NZ - 1)) << 5) + mapX + 9];
     for (;;) {
       int32_t t;
       bool zf;
@@ -451,6 +519,7 @@ void draw() {
         inRun = false;
         hitT = t;
         kind = 1;
+        hitS = rowS[(B + mapZ) & (NZ - 1)];
         break;
       }
       const int ci = (((B + mapZ) & (NZ - 1)) << 4) + mx;
@@ -464,7 +533,8 @@ void draw() {
         kind = 2;
         face = fc;
         lamp = cl & 8;
-        hitP = (rowF[(B + mapZ) & (NZ - 1)] >> 5) * 3;
+        hitZ = (B + mapZ) & (NZ - 1);
+        hitS = rowS[hitZ];
         prevL = curL;
         break;
       }
@@ -473,20 +543,23 @@ void draw() {
           inRun = true;
           runE[nRun] = t;
           runH[nRun] = ty - 3;
-          const int* base = fc == 0 ? F_LIT : fc == 1 ? F_FRONT : F_SHADE;
+          const int lc = (rowS[(B + mapZ) & (NZ - 1)] >> 4) & 3;
+          const int* base = fc == 0 ? FLIT[lc] : fc == 1 ? F_FRONT : F_SHADE;
           const int fa = fogAt(t);
           for (int c = 0; c < 3; c++) {
             const int v = base[c];
-            runC[nRun * 6 + c] = v + (((FOG[c] - v) * fa) >> 8);
-            const int so = SOFF[c] + ((WARM[c] * curL) >> 9);
-            runC[nRun * 6 + 3 + c] = so + (((FOG[c] - so) * fa) >> 8);
+            const int x = v + (((FOG[c] - v) * fa) >> 8) + TT[c];
+            runC[nRun * 6 + c] = x < 0 ? 0 : x;
+            const int so = SOFF[c] + ((WL[lc * 4 + c] * curL) >> 9);
+            const int y = so + (((FOG[c] - so) * fa) >> 8) + TT[c];
+            runC[nRun * 6 + 3 + c] = y < 0 ? 0 : y;
           }
         }
       } else if (inRun) {
         if (nRun < 3) runX[nRun++] = t;
         inRun = false;
       }
-      curL = LIT[ci];
+      curL = LIT[(ci << 1) - mx + 1];
     }
     if (inRun && nRun < 3) runX[nRun++] = MAXT;
 
@@ -495,9 +568,11 @@ void draw() {
     int32_t g = 0;
     if (kind > 0) g = (hitT << 8) / f8;
     if (kind == 2) {
-      const int* base = face == 0 ? F_LIT : face == 1 ? F_FRONT : F_SHADE;
+      const int lc = (hitS >> 4) & 3, hitP = (hitS & 3) * 3;
+      const int* base = face == 0 ? FLIT[lc] : face == 1 ? F_FRONT : F_SHADE;
       const int fa = fogAt(hitT);
-      int v0 = base[0] + PALP[hitP], v1 = base[1] + PALP[hitP + 1], v2 = base[2] + PALP[hitP + 2];
+      const int bw = hitZ * 8 + 3;
+      int v0 = base[0] + PALP[hitP] + BT[bw], v1 = base[1] + PALP[hitP + 1] + BT[bw + 1], v2 = base[2] + PALP[hitP + 2] + BT[bw + 2];
       if (lamp) {
         v0 += LAMP[0];
         v1 += LAMP[1];
@@ -506,10 +581,17 @@ void draw() {
       w0 = v0 + (((FOG[0] - v0) * fa) >> 8);
       w1 = v1 + (((FOG[1] - v1) * fa) >> 8);
       w2 = v2 + (((FOG[2] - v2) * fa) >> 8);
-      wf0 = (((WARM[0] * (256 - fa)) >> 8) * prevL) >> 8;
-      wf1 = (((WARM[1] * (256 - fa)) >> 8) * prevL) >> 8;
-      wf2 = (((WARM[2] * (256 - fa)) >> 8) * prevL) >> 8;
+      wf0 = (((WL[lc * 4] * (256 - fa)) >> 8) * prevL) >> 8;
+      wf1 = (((WL[lc * 4 + 1] * (256 - fa)) >> 8) * prevL) >> 8;
+      wf2 = (((WL[lc * 4 + 2] * (256 - fa)) >> 8) * prevL) >> 8;
     }
+    // the dusk light over everything but the frame
+    w0 += TT[0];
+    w1 += TT[1];
+    w2 += TT[2];
+    w0 = w0 < 0 ? 0 : w0;
+    w1 = w1 < 0 ? 0 : w1;
+    w2 = w2 < 0 ? 0 : w2;
 
     // the subject: a flat frame across the aisle at the rig, two posts and a lintel
     int32_t pT = INF;
@@ -527,6 +609,7 @@ void draw() {
     const int fr1 = FRAME[1] + (((FOG[1] - FRAME[1]) * pfa) >> 8);
     const int fr2 = FRAME[2] + (((FOG[2] - FRAME[2]) * pfa) >> 8);
 
+    int litR = -2, litL = 0;  // the floor's light is read on even rows and held for the odd row below
     for (int r = 0; r < H; r++) {
       const int32_t dy = r * 16 + 8 - hor16;
       const int32_t z = Zr[r];
@@ -557,32 +640,55 @@ void draw() {
           const int32_t z8 = z >> 4;
           const int32_t wx = cx16 + ((z8 * kx) >> 4);
           const int32_t wz = cz16 + ((z8 * kz) >> 4);
-          const int o = r * 15;
           const int zi = ((B + (wz >> 16)) & (NZ - 1)) << 4;
-          const int pp = r * 12 + (rowF[zi >> 4] >> 5) * 3;
-          int L, k;
+          const int sg = rowS[zi >> 4], lc = (sg >> 2) & 12;
+          const int zx = (wx >> 16) + 8;
+          int L, k = -1, kg;
           if (dy > 0) {
-            L = lightAt(wx, wz);
-            k = (((wx >> 15) ^ (wz >> 15)) & 1) ? o : o + 3;
-            const int32_t dx = wx >> 8, dd = (wz - zr16) >> 8;
-            if (dx > -1024 && dx < 1024 && dd > -1024 && dd < 1024) {
-              L += POOL[(dx * dx + dd * dd) >> 12];
-              if (L > 255) L = 255;
+            const int fm = (sg >> FMSH[zx & 31]) & 3;
+            if ((r & 1) != 0 && litR == r - 1) {
+              L = litL;
+            } else {
+              L = lightAt(wx, wz);
+              if (PR[r]) {
+                const int32_t dx = wx >> 8, dd = (wz - zr16) >> 8;
+                if (dx > -512 && dx < 512 && dd > -512 && dd < 512) {
+                  L += POOL[(dx * dx + dd * dd) >> 12];
+                  if (L > 255) L = 255;
+                }
+              }
+              litL = L;
+              litR = r;
             }
+            const int lay = sg >> 12;
+            k = r * 36 + fm * 6 + (((wx ^ (wz & LMB[lay])) & LBIT[lay]) != 0 ? 0 : 3);
+            kg = KG[r * 4 + fm];
           } else {
             // the ceiling takes the light bounced from the floor below each cell; its ribs hide the steps
-            int mx = (wx >> 16) + 8;
+            const int ty = (sg >> CTSH[zx & 31]) & 3;
+            int mx = zx;
             mx = mx < 0 ? 0 : mx > 15 ? 15 : mx;
-            const int ct = CT[zi + mx];
+            const int ct = MAP[zi + mx] >> 4;
             const int32_t fz = wz & 65535;
+            const int o = r * 36 + ty * 9;
             if ((ct & 2) != 0 || ((ct & 1) != 0 && fz < 26214)) k = o + 3;
-            else if (fz < 10486 || (wx & 65535) < 10486) k = o + 9;
-            else k = (ct & 4) ? o + 6 : o;
-            L = (LIT[zi + mx] * 96) >> 8;
+            else if (fz < 10486 || (wx & 65535) < 10486) k = o + 6;
+            else if (!(ct & 4)) k = o;
+            L = LIT[(zi << 1) + mx + 1];
+            kg = KG[r * 4 + ty];
           }
-          R = RC[k] + ((RC[o + 12] * L) >> 8) + OFF[pp];
-          G = RC[k + 1] + ((RC[o + 13] * L) >> 8) + OFF[pp + 1];
-          Bc = RC[k + 2] + ((RC[o + 14] * L) >> 8) + OFF[pp + 2];
+          if (k >= 0) {
+            const int Lk = (L * kg) >> 8, fw = FW[r], bi = (zi >> 1) + (dy > 0 ? 0 : 3);
+            R = RC[k] + ((WL[lc] * Lk + BT[bi] * fw) >> 8);
+            G = RC[k + 1] + ((WL[lc + 1] * Lk + BT[bi + 1] * fw) >> 8);
+            Bc = RC[k + 2] + ((WL[lc + 2] * Lk + BT[bi + 2] * fw) >> 8);
+          } else {
+            // open to the sky
+            const int s = r * 16 + lc;
+            R = SKR[s];
+            G = SKR[s + 1];
+            Bc = SKR[s + 2];
+          }
         } else if (kind == 2) {
           int32_t h = EYE - ((dy * g) >> 8);
           h = h < 0 ? 0 : h > CEIL ? CEIL : h;
@@ -594,9 +700,10 @@ void draw() {
           int32_t h = EYE - ((dy * g) >> 8);
           h = h < 0 ? 0 : h > CEIL ? CEIL : h;
           const int q = ((h * 25) >> 8) > 128 ? 128 : (int)((h * 25) >> 8);
-          R = OUT_LO[0] + (((OUT_HI[0] - OUT_LO[0]) * q) >> 7);
-          G = OUT_LO[1] + (((OUT_HI[1] - OUT_LO[1]) * q) >> 7);
-          Bc = OUT_LO[2] + (((OUT_HI[2] - OUT_LO[2]) * q) >> 7);
+          const int lo = (hitS >> 2) & 12;
+          R = SKYL[lo] + (((OUT_HI[0] - SKYL[lo]) * q) >> 7) + TT[0];
+          G = SKYL[lo + 1] + (((OUT_HI[1] - SKYL[lo + 1]) * q) >> 7) + TT[1];
+          Bc = SKYL[lo + 2] + (((OUT_HI[2] - SKYL[lo + 2]) * q) >> 7) + TT[2];
         } else {
           R = w0;
           G = w1;
@@ -608,7 +715,7 @@ void draw() {
           Bc += (TINT[2] - Bc) >> 2;
         }
       }
-      PFCanvas::setPixel(col, r, (uint8_t)(R > 255 ? 255 : R), (uint8_t)(G > 255 ? 255 : G), (uint8_t)(Bc > 255 ? 255 : Bc));
+      PFCanvas::setPixel(col, r, CL8[R + 256], CL8[G + 256], CL8[Bc + 256]);
     }
   }
   PFCanvas::present();
