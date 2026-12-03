@@ -12,7 +12,7 @@
 // @knobs Disorder=-1..1, Tiles=1..4, Twist=0..1, Band=0..1
 //
 // Knob 1: Disorder. How far the scramble wanders from the picture. Each slide either takes the last one back or makes a new one, and Disorder sets the odds: at -1 twenty-four in twenty-five slides undo, so the picture is whole nearly all the time and a slip heals at once; at 0, the opening, it is a fair coin, and the patchwork deepens and heals in long uneven swings; at 1 only one slide in twenty-five is undone and the picture stays a deep patchwork (never more than 512 slides from whole). When the last slide is undone the whole picture holds for 0.9 s.
-// Knob 2: Tiles. How the picture is cut: 2 tiles across at 1 (32 LED tiles, 8 in all), 4 across at 2, the opening (16 LED, 32 tiles), 8 across from 2.5 (8 LED) and 16 across at 4 (4 LED, 512 tiles). Changing it puts every tile home and plays 160 slides of the walk at once, so the new cut opens already scrambled as far as Disorder takes it.
+// Knob 2: Tiles. How the picture is cut: 2 tiles across at 1 (32 LED tiles, 8 in all), 4 across at 2, the opening (16 LED, 32 tiles), 8 across from 2.5 (8 LED) and 16 across at 4 (4 LED, 512 tiles). Changing it puts every tile home and makes new slides at once, 12 at the opening Disorder, none at -1 and 148 at 1, so the new cut opens about as scrambled as 160 slides of the walk would leave it, whatever the random draws.
 // Knob 3: Twist. The share of slides that turn every tile they carry a quarter turn, from none at 0, the opening, to all at 1. Undoing a slide turns its tiles back. A turned tile stands its stripes the other way, so with Twist up the patchwork becomes a weave of stripes at right angles to each other.
 // Knob 4: Band. How many neighbouring rows or columns one slide carries together: one at the opening 0.06, up to half the picture at 1 (four of eight rows, two of four columns at the opening cut). Narrow bands fray the picture into thin offset strips; wide ones shear it in big blocks.
 //
@@ -28,7 +28,6 @@ const GLIDE_US = 300000;
 const GAP_US = 60000;
 const REST_US = 900000;
 const MAX_STACK = 512;
-const PREWARM = 160;
 
 // sine in Q14, 1024 steps a turn
 const SIN = new Int32Array(1024);
@@ -112,18 +111,29 @@ function nextMove(st) {
     st.depth--;
     st.move = st.stack[st.depth] ^ 2; // the same slide backward, its twist undone with it
     st.undoing = true;
-  } else {
-    const col = rnd32() >>> 31;
-    const n = col ? st.cols : 2 * st.cols;
-    const idx = Math.floor((rnd32() * n) / 4294967296);
-    const back = rnd32() >>> 31;
-    const twist = rnd32() >>> 16 < st.twist16 ? 1 : 0;
-    const lines = 1 + ((st.band16 * (n - 1)) >> 16);
-    st.move = col | (back << 1) | (twist << 2) | (idx << 3) | (lines << 9);
-    st.stack[st.depth++] = st.move;
-    st.undoing = false;
-  }
+  } else push(st);
   st.prog = 0;
+}
+
+// a new slide, drawn at random and kept on the stack
+function push(st) {
+  const col = rnd32() >>> 31;
+  const n = col ? st.cols : 2 * st.cols;
+  const idx = Math.floor((rnd32() * n) / 4294967296);
+  const back = rnd32() >>> 31;
+  const twist = rnd32() >>> 16 < st.twist16 ? 1 : 0;
+  const lines = 1 + ((st.band16 * (n - 1)) >> 16);
+  st.move = col | (back << 1) | (twist << 2) | (idx << 3) | (lines << 9);
+  st.stack[st.depth++] = st.move;
+  st.undoing = false;
+}
+
+// How deep the walk stands when a cut opens: none at Disorder -1, 12 slides at
+// 0 and 148 at 1, about where 160 slides of the walk end up. Made as new slides
+// rather than walked, so the opening does not hang on the random draws.
+function opening(undo16) {
+  const drift = 65536 - 2 * undo16;
+  return drift >= 0 ? 12 + ((drift * 148) >> 16) : Math.max(0, 12 - ((-drift * 14) >> 16));
 }
 
 function cut(st, logC) {
@@ -136,9 +146,10 @@ function cut(st, logC) {
     st.rot[i] = 0;
   }
   st.depth = 0;
-  // the walk so far, played at once
-  for (let i = 0; i < PREWARM; i++) {
-    nextMove(st);
+  // the scramble the walk would have reached, made at once
+  const deep = opening(st.undo16);
+  for (let i = 0; i < deep; i++) {
+    push(st);
     apply(st, st.move);
   }
   st.move = -1;

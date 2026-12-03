@@ -37,7 +37,6 @@ constexpr int32_t GLIDE_US = 300000;
 constexpr int32_t GAP_US = 60000;
 constexpr int32_t REST_US = 900000;
 constexpr int MAX_STACK = 512;
-constexpr int PREWARM = 160;
 
 // knobs, opening where the Lab opens them
 float disorder = 0.0f;
@@ -96,7 +95,20 @@ inline void apply(int m) {
   }
 }
 
-// The JavaScript's Math.random() draws, in the same order, as 32-bit draws.
+// A new slide, drawn at random and kept on the stack. The JavaScript's
+// Math.random() draws, in the same order, as 32-bit draws.
+inline void push() {
+  const int col = (int)(esp_random() >> 31);
+  const int n = col ? cols : 2 * cols;
+  const int idx = (int)(((uint64_t)esp_random() * (uint32_t)n) >> 32);
+  const int back = (int)(esp_random() >> 31);
+  const int turns = (int)(esp_random() >> 16) < twist16 ? 1 : 0;
+  const int lines = 1 + ((band16 * (n - 1)) >> 16);
+  cur = col | (back << 1) | (turns << 2) | (idx << 3) | (lines << 9);
+  stack[depth++] = (uint16_t)cur;
+  undoing = false;
+}
+
 inline void nextMove() {
   bool undo;
   if (depth == 0) undo = false;
@@ -107,17 +119,18 @@ inline void nextMove() {
     cur = stack[depth] ^ 2;   // the same slide backward, its twist undone with it
     undoing = true;
   } else {
-    const int col = (int)(esp_random() >> 31);
-    const int n = col ? cols : 2 * cols;
-    const int idx = (int)(((uint64_t)esp_random() * (uint32_t)n) >> 32);
-    const int back = (int)(esp_random() >> 31);
-    const int turns = (int)(esp_random() >> 16) < twist16 ? 1 : 0;
-    const int lines = 1 + ((band16 * (n - 1)) >> 16);
-    cur = col | (back << 1) | (turns << 2) | (idx << 3) | (lines << 9);
-    stack[depth++] = (uint16_t)cur;
-    undoing = false;
+    push();
   }
   prog = 0;
+}
+
+// How deep the walk stands when a cut opens: none at Disorder -1, 12 slides at
+// 0 and 148 at 1, about where 160 slides of the walk end up.
+inline int opening(int u16) {
+  const int drift = 65536 - 2 * u16;
+  if (drift >= 0) return 12 + ((drift * 148) >> 16);
+  const int d = 12 - ((-drift * 14) >> 16);
+  return d < 0 ? 0 : d;
 }
 
 inline void cut(int lc) {
@@ -130,9 +143,10 @@ inline void cut(int lc) {
     rot[i] = 0;
   }
   depth = 0;
-  // the walk so far, played at once
-  for (int i = 0; i < PREWARM; i++) {
-    nextMove();
+  // the scramble the walk would have reached, made at once
+  const int deep = opening(undo16);
+  for (int i = 0; i < deep; i++) {
+    push();
     apply(cur);
   }
   cur = -1;
