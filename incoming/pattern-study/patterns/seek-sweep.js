@@ -9,18 +9,18 @@
 // Round:   335
 // ===============================
 // @matrix 64x128
-// @knobs Policy=-1..4, Load=0..4, Hot=0..1, Aging=0..1
+// @knobs Policy=-1..4, Load=0..4, Hot=-1..1, Aging=0..1
 //
-// Knob 1: Policy. Which request the head goes for next, one of six, stopping on whole numbers: -1 first come first served (the oldest bead, so the head zigzags across the whole width), 0 the opening, shortest seek first (the nearest track, so the head shivers in one place and the far beads turn red), 1 SCAN (one track after another to the edge of the panel and back, a triangle wave), 2 C-SCAN (sweeps one way, runs back empty, sweeps again), 3 LOOK (a sweep that turns round at the last bead and not at the edge), 4 shortest access time first (the bead it can reach and snap soonest, seek and wait together). Turning it leaves every bead where it is and changes the next choice.
-// Knob 2: Load. How fast requests arrive, 0.10 a second at 0, 0.57 at the opening 2, 3.2 at 4 (a factor 1.24 for each quarter of the knob). A bead takes the head about 3 s to reach and snap under every policy but the last, so above 0.3 a second the queue fills to its 64 beads and new requests are turned away.
-// Knob 3: Hot. How much of the traffic goes to two hot zones about eight LED wide, none at 0 (every track equally likely), 92 percent at 1, with a dim glow behind the zones. The zones move to new tracks every 30 to 80 s. Packed together, the beads let the nearest-first head stay and starve the cold tracks, and the sweeps turn round at the edge of the crowd.
-// Knob 4: Aging. How much a bead's age is worth against distance when the head chooses: 0 none, 0.06 at the opening, 1 so strong that a bead 3 s old outweighs any seek. With none, a bead far from the head waits for ever under shortest seek first; with a little, it is picked once it has waited about a minute.
+// Knob 1: Policy. Which request the head goes for next, one of six, stopping on whole numbers: -1 first come first served (the oldest bead, so the head zigzags across the whole width), 0 the opening, shortest seek first (the nearest track, so the head stays close to where it is and the far beads wait and redden), 1 SCAN (one track after another to the edge of the panel and back), 2 C-SCAN (sweeps one way, runs back empty, sweeps again), 3 LOOK (a sweep that turns round at the last bead and not at the edge), 4 shortest access time first (the bead it can reach and snap soonest, seek and wait together). Turning it leaves every bead where it is and changes the next choice.
+// Knob 2: Load. How fast requests arrive, 0.11 a second at 0, 0.46 at the opening 2, 1.9 at 4 (a factor 1.2 for each quarter of the knob). The sweeps and shortest seek first clear about 0.4 a second, so from about 2.4 the queue fills to its 64 beads and new requests are turned away; shortest access time first clears about 1.2 a second.
+// Knob 3: Hot. How much of the traffic goes to two hot zones, each a few tracks wide and thickest in the middle, with a dim glow behind them: none at -1 (every track equally likely), 69 percent at the opening 0, 92 percent at 1. The zones move to new tracks every 30 to 80 s. Packed together, the beads let shortest seek first stay and starve the cold tracks, and the sweeps turn round at the edge of the crowd.
+// Knob 4: Aging. How much a bead's age counts against distance when the head chooses, squared so the low end has room: 0 none, 0.06 at the opening (a second of waiting is worth 3 ms of seek, so a starved bead is picked after minutes), 1 where a second of waiting cancels a second of seek and every policy turns into first come first served.
 //
-// The picture. Across is the track, outer to inner, 32 tracks two LED wide. Down is the angle of the disk, 128 rows to a turn of 6.55 s: the beads fall at 19.5 rows a second and a bead that passes the bottom comes in again at the top. The read line sits at row 104. A bead is teal when it is new, amber after about 13 s and red-orange after about 27 s. The head is the white bar on the read line; its path of the last 31 s climbs above it as a lavender ribbon that fades. A bead the head has chosen has a dim column from it down to the line. A snapped bead bursts white and the ring spreads and takes the bead's colour.
+// The picture. Across is the track, outer to inner, 32 tracks two LED wide. Down is the angle of the disk, 128 rows to a turn of 6.55 s: the beads fall at 19.5 rows a second and a bead that passes the bottom comes in again at the top. The read line sits at row 104. A bead is teal when it is new, lime after 12 s, amber after 31 s, red-orange after 75 s and crimson after two minutes. The head is the white bar on the read line; its path of the last 31 s climbs above it as a lavender ribbon that fades. A bead the head has chosen has a dim column from it down to the line. A snapped bead bursts white and the ring spreads and takes the bead's colour.
 //
 // The disk. A request comes at a random track and angle. The head takes 0.22 s plus 0.36 s times the square root of the tracks to go there, eased, and then waits on the track until the bead comes round; if the bead has already gone by when the head arrives, it waits a whole turn. Any other bead that passes the line on the head's track while it waits is snapped too. The queue holds 64.
 //
-// Time and chance. The disk runs in steps of 10 ms and 45 s are run before the first frame, so the opening is a disk already busy. Each step draws one 32-bit number for a request arriving; each request draws six more (whether it is hot, which zone, two offsets, a uniform track, an angle). Costs are whole milliseconds; the age weight is an integer a 256th. The device twin, seek-sweep.h, draws esp_random() where this draws Math.random() and matches frame for frame.
+// Time and chance. The disk runs in steps of 10 ms and 90 s are run before the first frame, so the opening is a disk already busy. Each step draws one 32-bit number for a request arriving; each request draws six more (whether it is hot, which zone, two offsets, a uniform track, an angle). Costs are whole milliseconds; the age weight is an integer a 256th. The device twin, seek-sweep.h, draws esp_random() where this draws Math.random() and matches frame for frame.
 
 const W = 64;
 const H = 128;
@@ -51,17 +51,18 @@ const SEEK = new Int32Array(32);
 for (let d = 1; d < 32; d++) SEEK[d] = A_US + ((B_MS * SQ[d] * 125) >> 7);
 // requests a second (x1000) at each quarter of the Load knob
 const LAM = new Int32Array(18);
-LAM[0] = 90;
+LAM[0] = 110;
 for (let i = 1; i < 18; i++) LAM[i] = (LAM[i - 1] * 306) >> 8;
 
-// colour of a bead by age: 1.05 s a step, teal then amber then red-orange
-const RAMP = new Uint8Array(64 * 3);
+// colour of a bead by age, 1.05 s a step: teal, lime, amber, red-orange, and a crimson for the very old
+const RAMP = new Uint8Array(128 * 3);
 {
-  const K = [[0, 208, 196], [255, 170, 10], [255, 56, 28]];
-  for (let i = 0; i < 64; i++) {
-    const a = i < 24 ? 0 : 1;
-    const t0 = a ? 24 : 0, t1 = a ? 56 : 24;
-    let u = ((i - t0) * 256) / (t1 - t0);
+  const AT = [0, 12, 30, 72, 120];
+  const K = [[0, 212, 198], [120, 228, 96], [255, 176, 10], [255, 60, 28], [212, 22, 100]];
+  for (let i = 0; i < 128; i++) {
+    let a = 0;
+    while (a < 3 && i >= AT[a + 1]) a++;
+    let u = ((i - AT[a]) * 256) / (AT[a + 1] - AT[a]);
     u = u < 0 ? 0 : u > 256 ? 256 : u | 0;
     for (let c = 0; c < 3; c++) RAMP[i * 3 + c] = K[a][c] + (((K[a + 1][c] - K[a][c]) * u) >> 8);
   }
@@ -98,7 +99,7 @@ const XW = [96, 255, 255, 96]; // columns c-1 .. c+2 of a bead on track c/2
 const TRC = new Uint8Array(102 * 3);
 for (let r = 0; r < 102; r++) {
   const u = (((207 - 2 * r) * 256) / 208) | 0;
-  const f = ((256 - u) * (256 - u)) >> 8;
+  const f = 256 - ((u * u) >> 8);
   const P = [196, 186, 255], D = [96, 64, 214];
   for (let c = 0; c < 3; c++) TRC[r * 3 + c] = ((P[c] + (((D[c] - P[c]) * u) >> 8)) * f) >> 8;
 }
@@ -188,7 +189,7 @@ function decide(st) {
         if (st.dir > 0 ? t < h : t > h) continue;
         c = s >> 10;
       }
-      c -= (ageMs * st.alpha) >> 8;
+      c -= ((ageMs >> 6) * st.alpha) >> 10;
       if (best < 0 || c < bestC || (c === bestC && pd < bestPd)) {
         best = i;
         bestC = c;
@@ -229,7 +230,7 @@ function burst(st, t, i) {
   st.bt[k] = st.clock;
   st.btr[k] = t;
   st.balive[k] = 1;
-  const ai = Math.min(63, st.age[i] >> 20);
+  const ai = Math.min(127, st.age[i] >> 20);
   for (let c = 0; c < 3; c++) st.bcol[k * 3 + c] = RAMP[ai * 3 + c];
 }
 
@@ -309,10 +310,12 @@ export function update(dt, input, params) {
   const li = Math.floor(lq);
   const lam = LAM[li] + (((LAM[li + 1] - LAM[li]) * Math.floor((lq - li) * 256)) >> 8);
   st.p32 = lam * 42950;
-  const hot = kv[2] < 0 ? 0 : kv[2] > 1 ? 1 : kv[2];
-  st.hot16 = (Math.floor(hot * 65536) * 60293) >>> 16;
+  const hot = kv[2] < -1 ? -1 : kv[2] > 1 ? 1 : kv[2];
+  const s8 = Math.floor((hot + 1) * 128);
+  st.hot16 = ((2 * s8 * 256 - s8 * s8) * 60293) >>> 16;
   const ag = kv[3] < 0 ? 0 : kv[3] > 1 ? 1 : kv[3];
-  st.alpha = Math.floor(ag * 256);
+  const a256 = Math.floor(ag * 256);
+  st.alpha = a256 * a256;
 
   if (!st.primed) {
     st.primed = true;
@@ -376,7 +379,7 @@ export function draw(display, params) {
         const k = Math.abs(2 * x + 1 - cx2);
         if (k >= 18) continue;
         const a = (HAZE[k] * hg) >> 8;
-        for (let y = 0; y < H; y++) put(fb, x, y, 74, 18, 52, a);
+        for (let y = 0; y < H; y++) put(fb, x, y, 60, 16, 50, a);
       }
     }
   }
@@ -418,7 +421,7 @@ export function draw(display, params) {
     if (!st.used[i]) continue;
     const tau = ((st.tp[i] - clock) | 0) - acc;
     const yc = (Y_RL - ((tau / 200) | 0)) & 32767;
-    const ai = Math.min(63, st.age[i] >> 20);
+    const ai = Math.min(127, st.age[i] >> 20);
     const f = Math.min(256, st.age[i] >> 11);
     const R = (RAMP[ai * 3] * f) >> 8, G = (RAMP[ai * 3 + 1] * f) >> 8, B = (RAMP[ai * 3 + 2] * f) >> 8;
     const c0 = 2 * st.tr[i] - 1;

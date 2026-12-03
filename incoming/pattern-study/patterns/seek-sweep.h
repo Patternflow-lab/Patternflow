@@ -15,13 +15,14 @@
 // and, when the head is free, walks it once more to price every bead under the
 // policy (a seek table of 32 entries, costs in whole milliseconds). A frame is
 // three steps. 90 s of them, 9000 steps, run in the first update so the opening
-// is a busy disk; that is one frame of a few milliseconds, once. setup() builds
+// is a busy disk; that one frame takes 0.77 ms on a PC, about a tenth of a
+// second on the board by the study's ratio, once. setup() builds
 // seven small tables (square roots, seek times, arrival rates, a colour ramp,
 // the bead's profile, the ribbon's colours, a distance table for the rings) and
 // takes the 24 KB frame from PFMem. A LED is a copy out of that frame; the
 // drawing stamps about sixty beads of at most 72 LED, a ribbon of 102 rows
 // that reads the head's last 31 s from a ring of 3400 positions, and the rings
-// of the snapped beads. Statics come to about 13 KB.
+// of the snapped beads. Statics come to about 12 KB.
 
 #pragma once
 #include <Arduino.h>
@@ -62,7 +63,7 @@ float aging = 0.06f;
 int32_t SQ[32];
 int32_t SEEK[32];
 int32_t LAM[18];
-uint8_t RAMP[64 * 3];
+uint8_t RAMP[128 * 3];
 uint8_t PROF[272];
 uint8_t TRC[102 * 3];
 uint8_t HAZE[24];
@@ -157,7 +158,7 @@ void decide() {
         if (dir > 0 ? t < h : t > h) continue;
         c = s >> 10;
       }
-      c -= (ageMs * alpha) >> 8;
+      c -= ((ageMs >> 6) * alpha) >> 10;
       if (best < 0 || c < bestC || (c == bestC && pd < bestPd)) {
         best = i;
         bestC = c;
@@ -201,7 +202,7 @@ void burst(int t, int i) {
   bt[k] = clk;
   btr[k] = (uint8_t)t;
   balive[k] = 1;
-  const int ai = imin(63, (int)(age[i] >> 20));
+  const int ai = imin(127, (int)(age[i] >> 20));
   for (int c = 0; c < 3; c++) bcol[k * 3 + c] = RAMP[ai * 3 + c];
 }
 
@@ -318,15 +319,16 @@ void setup() {
   }
   SEEK[0] = 0;
   for (int d = 1; d < 32; d++) SEEK[d] = A_US + ((B_MS * SQ[d] * 125) >> 7);
-  LAM[0] = 90;
+  LAM[0] = 110;
   for (int i = 1; i < 18; i++) LAM[i] = (LAM[i - 1] * 306) >> 8;
 
   {
-    static const int K[3][3] = {{0, 208, 196}, {255, 170, 10}, {255, 56, 28}};
-    for (int i = 0; i < 64; i++) {
-      const int a = i < 24 ? 0 : 1;
-      const int p0 = a ? 24 : 0, p1 = a ? 56 : 24;
-      int u = ((i - p0) * 256) / (p1 - p0);
+    static const int AT[5] = {0, 12, 30, 72, 120};
+    static const int K[5][3] = {{0, 212, 198}, {120, 228, 96}, {255, 176, 10}, {255, 60, 28}, {212, 22, 100}};
+    for (int i = 0; i < 128; i++) {
+      int a = 0;
+      while (a < 3 && i >= AT[a + 1]) a++;
+      int u = ((i - AT[a]) * 256) / (AT[a + 1] - AT[a]);
       u = u < 0 ? 0 : u > 256 ? 256 : u;
       for (int c = 0; c < 3; c++) RAMP[i * 3 + c] = (uint8_t)(K[a][c] + (((K[a + 1][c] - K[a][c]) * u) >> 8));
     }
@@ -358,7 +360,7 @@ void setup() {
 
   for (int r = 0; r < 102; r++) {
     const int u = ((207 - 2 * r) * 256) / 208;
-    const int f = ((256 - u) * (256 - u)) >> 8;
+    const int f = 256 - ((u * u) >> 8);
     static const int P[3] = {196, 186, 255}, D[3] = {96, 64, 214};
     for (int c = 0; c < 3; c++) TRC[r * 3 + c] = (uint8_t)(((P[c] + (((D[c] - P[c]) * u) >> 8)) * f) >> 8);
   }
@@ -380,7 +382,7 @@ void setup() {
 void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 0, &policy, -1.0f, 4.0f, 5.0f / 48.0f);
   PFParams::apply(input, 1, &load, 0.0f, 4.0f, 4.0f / 48.0f);
-  PFParams::apply(input, 2, &hot, 0.0f, 1.0f, 1.0f / 48.0f);
+  PFParams::apply(input, 2, &hot, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &aging, 0.0f, 1.0f, 1.0f / 48.0f);
 
   const int pi = PFMath::ifloor(policy + 0.5f) + 1;
@@ -390,10 +392,12 @@ void update(float dt, const InputFrame& input) {
   const int li = PFMath::ifloor(lq);
   const int lam = LAM[li] + (((LAM[li + 1] - LAM[li]) * PFMath::ifloor((lq - (float)li) * 256.0f)) >> 8);
   p32 = (uint32_t)lam * 42950u;
-  const float hk = hot < 0.0f ? 0.0f : hot > 1.0f ? 1.0f : hot;
-  hot16 = ((uint32_t)PFMath::ifloor(hk * 65536.0f) * 60293u) >> 16;
+  const float hk = hot < -1.0f ? -1.0f : hot > 1.0f ? 1.0f : hot;
+  const int s8 = PFMath::ifloor((hk + 1.0f) * 128.0f);
+  hot16 = ((uint32_t)(2 * s8 * 256 - s8 * s8) * 60293u) >> 16;
   const float ak = aging < 0.0f ? 0.0f : aging > 1.0f ? 1.0f : aging;
-  alpha = PFMath::ifloor(ak * 256.0f);
+  const int a256 = PFMath::ifloor(ak * 256.0f);
+  alpha = a256 * a256;
 
   if (!primed && fb) {
     primed = true;
@@ -457,7 +461,7 @@ void draw() {
         const int k = iabs(2 * x + 1 - cx2);
         if (k >= 18) continue;
         const int a = (HAZE[k] * hg) >> 8;
-        for (int y = 0; y < FRAME_H; y++) put(x, y, 74, 18, 52, a);
+        for (int y = 0; y < FRAME_H; y++) put(x, y, 60, 16, 50, a);
       }
     }
   }
@@ -498,7 +502,7 @@ void draw() {
     if (!used[i]) continue;
     const int tau = (int)(int32_t)(tp[i] - clk) - acc;
     const int yc = (Y_RL - (tau / 200)) & 32767;
-    const int ai = imin(63, (int)(age[i] >> 20));
+    const int ai = imin(127, (int)(age[i] >> 20));
     const int f = imin(256, (int)(age[i] >> 11));
     const int R = (RAMP[ai * 3] * f) >> 8, G = (RAMP[ai * 3 + 1] * f) >> 8, B = (RAMP[ai * 3 + 2] * f) >> 8;
     const int c0 = 2 * tr[i] - 1;
