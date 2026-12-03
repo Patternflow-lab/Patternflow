@@ -10,23 +10,25 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. No libm call runs anywhere: the sine comes from an integer
-// polynomial, and the kick, hat, snare and pluck shapes, the arc and the
-// palette are counted out in integers in setup(). The knobs rebuild three
-// small tables when they move: the limiter curve and the mastered level of
-// every section level (Loudness), and the groove's cross-section (Lathe,
-// Wear). A frame first sums the lathe's spacing over the 465 blocks of
-// 32 LED behind the cutter (two table reads and an add a block), then
-// draws column by column: for each of the 7 to 20 turns crossing a column
-// it evaluates the music once (about six table reads and a dozen
-// multiplies), limits both channels through the table and finds the two
-// walls; each LED a wall covers takes four samples of the cross-section
-// table, and every other LED keeps the land's sheen. So a LED costs about
-// three table reads and a few adds, and the music is evaluated about a
-// thousand times a frame, not 8192. Dust and scratches are drawn over the
-// frame buffer after. Buffers from PFMem in setup(): the 8 KB frame of
-// shades, the per-block tables (5.4 KB), the limiter (8 KB) and the dust
-// (6 KB). Statics come to about 12 KB. The clocks are 32-bit integers in
-// microseconds and groove position (1/256 LED), and they wrap by themselves.
+// polynomial, and the kick, hat, snare and lead shapes, the arc and the
+// palettes are counted out in integers in setup(). The knobs rebuild small
+// tables when they move: the limiter curve and the mastered level of every
+// section level (Loudness), the groove's cross-section (Lathe, Wear). A
+// frame first sums the lathe's spacing over the 449 blocks of 32 LED behind
+// the cutter (two table reads and an add a block). Dust and scratches go
+// into an 8 KB shade buffer next, so most frames at low Wear skip it. Then
+// the music: it is worked out at the 32 even columns and one past the edge,
+// once for each turn crossing the column (7 to 23 turns, about six table
+// reads and a dozen multiplies each, limited through the table), and kept.
+// The columns are then drawn one by one: an odd column takes the mean of
+// its neighbours' swings, each wall LED takes one to four reads of the
+// cross-section table and each land LED one read of the sheen. Worst case is
+// Lathe 0, Pitch 0, Loudness -1: 23 turns, about 9.5 ms on the board.
+// Buffers from PFMem in setup(), 27.5 KB: the shade buffer (8 KB), the
+// limiter (4 KB), the swings at the even columns (5.2 KB), the spacing
+// tables (5.4 KB) and the dust (5 KB). Statics come to 17.3 KB. The clocks
+// are 32-bit integers in microseconds and groove position (1/256 LED), and
+// they wrap by themselves.
 
 #pragma once
 #include <Arduino.h>
@@ -85,7 +87,7 @@ uint32_t sc = 28u * (uint32_t)LQ, acc = 0, genEnd = 0;
 int nSec = 0, nTrk = 0, nDust = 0, trk = 0, kind = OUTRO, left = 0;
 uint32_t cS1 = 0x243f6a88u, cS2 = 0x85a308d3u;
 // songs: bar length Q8, bass per bar, pad, lead motif, hat density
-int32_t TBL[NT], TBF[NT * 4], TPF1[NT], TPF2[NT], TLF[NT * 8], THD[NT];
+int32_t TBL[NT], TBF[NT * 4], TPF1[NT], TPF2[NT], TLF[NT * 8], THD[NT], TRB[NT];
 // sections: start Q8, kind, song, masks of sixteenths and amplitudes Q12
 int32_t SS0[NS];
 uint8_t SKIND[NS], STRK[NS];
@@ -100,7 +102,8 @@ uint8_t BSEC[NB], BLV[NB], BGAP[NB];
 int16_t CMP[256], ENV[256];
 int32_t drv = 4096;
 uint8_t UP[256], LO[256], PAL[768];
-int32_t SHX[FRAME_W], SHY[FRAME_H], col[FRAME_H];
+int16_t UP4[256], LO4[256];
+int32_t SHX[FRAME_W], SHY[FRAME_H];
 // from PFMem: dust (place Q8, place between turns, threshold, brightness), per-frame block tables, the limiter, the frame
 int32_t* DS = nullptr;
 int32_t* DTH = nullptr;
@@ -111,7 +114,10 @@ int32_t* P = nullptr;   // JMAX + 1
 int32_t* G = nullptr;   // JMAX + 1
 int16_t* SOFT = nullptr;  // 2049
 uint8_t* FB = nullptr;    // FRAME_W * FRAME_H
-int32_t mL = 0, mR = 0;
+int16_t* DLA = nullptr;   // the mastered swing of both walls at every other column, 33 x 40
+int16_t* DRA = nullptr;
+int NK[33];
+int32_t mL = 0, mR = 0, dL = 0, dR = 0;
 
 // The JavaScript's Math.random() draws, in the same order, as 32-bit draws.
 inline uint32_t rnd32() { return esp_random(); }
@@ -132,11 +138,16 @@ inline int noise2(uint32_t s) {
   const int b = (int)(hash(n + 1) & 255) - 128;
   return a + (((b - a) * (int)((s >> 1) & 255)) >> 8);
 }
-inline int noise1(uint32_t s, uint32_t salt) {
+// two at once for the two walls, from the low and the next byte of the same knots
+int nzT = 0, nzB = 0;
+inline void noise1(uint32_t s) {
   const uint32_t n = s >> 8;
-  const int a = (int)(hash(n ^ salt) & 255) - 128;
-  const int b = (int)(hash((n + 1) ^ salt) & 255) - 128;
-  return a + (((b - a) * (int)(s & 255)) >> 8);
+  const int f = (int)(s & 255);
+  const uint32_t h0 = hash(n ^ 0x51edu), h1 = hash((n + 1) ^ 0x51edu);
+  const int a = (int)(h0 & 255) - 128, b = (int)(h1 & 255) - 128;
+  const int c = (int)((h0 >> 8) & 255) - 128, d = (int)((h1 >> 8) & 255) - 128;
+  nzT = a + (((b - a) * f) >> 8);
+  nzB = c + (((d - c) * f) >> 8);
 }
 
 inline int isqrt(int n) {
@@ -177,6 +188,7 @@ inline void newSong() {
   const int beat = 20 + rndN(15);
   const int fine = rndN(512);
   TBL[t] = beat * 1024 + fine;
+  TRB[t] = 16777216 / TBL[t];
   const int root = 18 + rndN(12);
   TBF[t * 4] = 65536 / root;
   for (int i = 1; i < 4; i++) {
@@ -377,6 +389,17 @@ inline void buildProfile() {
     }
     LO[i] = (uint8_t)v;
   }
+  // the four samples of a LED, one table read when they all fall on one wall
+  for (int i = 0; i < 256; i++) {
+    int u = 0, v = 0;
+    for (int m = 0; m < 32; m += 8) {
+      const int k = i + m > 255 ? 255 : i + m;
+      u += UP[k];
+      v += LO[k];
+    }
+    UP4[i] = (int16_t)u;
+    LO4[i] = (int16_t)v;
+  }
 }
 
 inline void buildPalette() {
@@ -431,8 +454,10 @@ void setup() {
     G = (int32_t*)PFMem::alloc(sizeof(int32_t) * (JMAX + 1));
     SOFT = (int16_t*)PFMem::alloc(sizeof(int16_t) * 2049);
     FB = (uint8_t*)PFMem::alloc(FRAME_W * FRAME_H);
+    DLA = (int16_t*)PFMem::alloc(sizeof(int16_t) * 33 * 40);
+    DRA = (int16_t*)PFMem::alloc(sizeof(int16_t) * 33 * 40);
   }
-  if (!FB || !DS || !DTH || !DF || !DBR || !E || !P || !G || !SOFT) return;
+  if (!FB || !DS || !DTH || !DF || !DBR || !E || !P || !G || !SOFT || !DLA || !DRA) return;
   for (int i = 0; i < ND; i++) {
     DS[i] = 0;
     DTH[i] = 0;
@@ -519,8 +544,13 @@ inline void music(uint32_t s, int j) {
   const int t = STRK[j];
   const int BL = TBL[t];
   const int rel = (int32_t)(s - (uint32_t)SS0[j]);
-  const int nb = rel / BL;
-  const int pb = rel - nb * BL;
+  // the bar from a reciprocal, never more than one short
+  int nb = ((rel >> 8) * TRB[t]) >> 16;
+  int pb = rel - nb * BL;
+  if (pb >= BL) {
+    nb++;
+    pb -= BL;
+  }
   const int i16 = (pb << 4) / BL;
   int L = 0, R = 0;
   const int ka = SKA[j];
@@ -584,7 +614,7 @@ inline void music(uint32_t s, int j) {
   }
   const int la = SLA[j];
   if (la) {
-    const int e8 = (pb << 3) / BL;
+    const int e8 = i16 >> 1;
     const int F = TLF[t * 8 + e8];
     const int pn = pb - ((e8 * BL) >> 3);
     const int ph = ((pn >> 8) * F + (((pn & 255) * F) >> 8)) & 65535;
@@ -595,6 +625,25 @@ inline void music(uint32_t s, int j) {
   }
   mL = L;
   mR = R;
+}
+
+// the music at groove place s, mastered: how far each wall swings, Q8 LED
+inline void swing(uint32_t s) {
+  const int slot = (int)((s >> 13) & (NB - 1));
+  const int lv = BLV[slot];
+  if (!lv) {
+    dL = 0;
+    dR = 0;
+    return;
+  }
+  music(s, BSEC[slot]);
+  const int c = CMP[lv];
+  int iL = (((mL * c) >> 8) * drv) >> 14;
+  int iR = (((mR * c) >> 8) * drv) >> 14;
+  iL = iL < -1024 ? -1024 : iL > 1024 ? 1024 : iL;
+  iR = iR < -1024 ? -1024 : iR > 1024 ? 1024 : iR;
+  dL = SOFT[iL + 1024];
+  dR = SOFT[iR + 1024];
 }
 
 // the place of groove s on the panel through the spacing table: y in Q8, or a large negative past the table
@@ -645,90 +694,9 @@ void draw() {
     SHX[x] = 128 + ((t * t) >> 5);
   }
 
-  const int w0 = mode == 3 ? 2048 : mode == 2 ? 1408 : 1280;
-  const int hw = w0 >> 1;
-  const int hiss = mode == 3 ? 90 : 0;
-  const int fuzz = hiss + wq * 3;
-
-  for (int x = 0; x < FRAME_W; x++) {
-    const int shx = SHX[x];
-    for (int y = 0; y < FRAME_H; y++) col[y] = (12 + ((SHY[y] * shx) >> 11)) * 4;
-    uint32_t s = sc - (uint32_t)((XC - x) * 256);
-    for (int k = 0; k < 40; k++, s -= (uint32_t)LQ) {
-      const uint32_t b = s >> 13;
-      const uint32_t jb = (bc - b) & 0x7ffffu;
-      if (jb > (uint32_t)JMAX) break;
-      const int32_t D = G[jb] - (((int32_t)(s & 8191) * P[jb]) >> 13);
-      const int32_t yc = YC - (D >> 4) + ARC[x];
-      if (yc < -4096) break;
-      if (yc > 36352) continue;
-      const int slot = (int)(b & (NB - 1));
-      const int lv = BLV[slot];
-      int dL = 0, dR = 0;
-      if (lv) {
-        music(s, BSEC[slot]);
-        const int c = CMP[lv];
-        int iL = (((mL * c) >> 8) * drv) >> 14;
-        int iR = (((mR * c) >> 8) * drv) >> 14;
-        iL = iL < -1024 ? -1024 : iL > 1024 ? 1024 : iL;
-        iR = iR < -1024 ? -1024 : iR > 1024 ? 1024 : iR;
-        dL = SOFT[iL + 1024];
-        dR = SOFT[iR + 1024];
-      }
-      int yT, yB;
-      if (mode == 0) {
-        const int m = (dL + dR) >> 1;
-        yT = yc - hw + m;
-        yB = yT + w0;
-      } else if (mode == 1) {
-        // the upper wall carries the left channel, the lower wall the right
-        yT = yc - hw + dL;
-        yB = yc + hw + dR;
-        if (yB - yT < 640) {
-          const int mid = (yT + yB) >> 1;
-          yT = mid - 320;
-          yB = mid + 320;
-        }
-      } else if (mode == 2) {
-        // the cutter moves up and down: deeper is wider
-        const int m = (dL + dR) >> 1;
-        int d = m > 0 ? (m * 3) >> 2 : (m * 3) >> 3;
-        if (d < -(w0 - 640) >> 1) d = -(w0 - 640) >> 1;
-        yT = yc - hw - d;
-        yB = yc + hw + d;
-      } else {
-        const int m = (((dL + dR) >> 1) * 346) >> 8;
-        yT = yc - hw + m;
-        yB = yT + w0;
-      }
-      if (fuzz) {
-        yT += (noise1(s, 0x51edu) * fuzz) >> 7;
-        yB += (noise1(s, 0x7a3cu) * fuzz) >> 7;
-        if (yB - yT < 512) yB = yT + 512;
-      }
-      // paint the trough: four samples a LED, each the cross-section at its distance from the edges
-      int p0 = yT >> 8, p1 = (yB - 1) >> 8;
-      if (p0 < 0) p0 = 0;
-      if (p1 > FRAME_H - 1) p1 = FRAME_H - 1;
-      for (int py = p0; py <= p1; py++) {
-        const int land = 12 + ((SHY[py] * shx) >> 11);
-        int a = 0;
-        for (int k4 = 32; k4 < 256; k4 += 64) {
-          const int Y = py * 256 + k4;
-          if (Y < yT || Y >= yB) continue;
-          const int pp = Y - yT, q = yB - Y;
-          a += (pp < q ? UP[pp >> 3 > 255 ? 255 : pp >> 3] : LO[q >> 3 > 255 ? 255 : q >> 3]) - land;
-        }
-        col[py] += a;
-      }
-    }
-    for (int y = 0; y < FRAME_H; y++) {
-      const int v = col[y] >> 2;
-      FB[y * FRAME_W + x] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
-    }
-  }
-
+  // dust and scratches first, into an overlay the columns take the brighter of
   if (wq > 0) {
+    memset(FB, 0, FRAME_W * FRAME_H);
     const int thr = wq * 1024;
     // dust riding on the disc: 2 by 2 LED specks
     for (int d = 0; d < ND; d++) {
@@ -779,16 +747,15 @@ void draw() {
       const int32_t y1 = yOf(s1, x1 >> 8, bc);
       const int ddx = x1 - x0, ddy = y1 - y0;
       const int adx = (ddx < 0 ? -ddx : ddx) >> 4, ady = (ddy < 0 ? -ddy : ddy) >> 4;
-      const int len = isqrt(((ddx >> 4) * (ddx >> 4)) + ((ddy >> 4) * (ddy >> 4)));
+      const int len = isqrt((ddx >> 4) * (ddx >> 4) + (ddy >> 4) * (ddy >> 4));
       if (len == 0) continue;
       const int cosq = (adx * 256) / len;
+      const int reach = ((ady * 16) / adx) * 16 + 512;
       int c0 = xa >> 8, c1 = xb >> 8;
       if (c0 < 0) c0 = 0;
       if (c1 > FRAME_W - 1) c1 = FRAME_W - 1;
       for (int px = c0; px <= c1; px++) {
-        const int xc = px * 256 + 128;
-        const int yl = y0 + ((ddy >> 4) * ((xc - x0) >> 4)) / (nr * dxr);
-        const int reach = (ady * 16 / adx) * 16 + 512;
+        const int yl = y0 + ((ddy >> 4) * ((px * 256 + 128 - x0) >> 4)) / (nr * dxr);
         int r0 = (yl - reach) >> 8, r1 = (yl + reach) >> 8;
         if (r0 < 0) r0 = 0;
         if (r1 > FRAME_H - 1) r1 = FRAME_H - 1;
@@ -804,11 +771,129 @@ void draw() {
     }
   }
 
-  for (int y = 0; y < FRAME_H; y++)
-    for (int x = 0; x < FRAME_W; x++) {
-      const int k = FB[y * FRAME_W + x] * 3;
-      PFCanvas::setPixel(x, y, PAL[k], PAL[k + 1], PAL[k + 2]);
+  const int w0 = mode == 3 ? 2048 : mode == 2 ? 1408 : 1280;
+  const int hw = w0 >> 1;
+  const int fuzz = (mode == 3 ? 90 : 0) + (wq > 8 ? (wq - 8) * 3 : 0);
+  const bool ov = wq > 0;
+
+  // the music at the even columns and one past the edge, a little beyond the turns the columns draw
+  for (int c2 = 0; c2 <= 32; c2++) {
+    const int x = c2 * 2;
+    uint32_t s = sc - (uint32_t)((XC - x) * 256);
+    int n = 0;
+    for (int k = 0; k < 40; k++, s -= (uint32_t)LQ) {
+      const uint32_t jb = (bc - (s >> 13)) & 0x7ffffu;
+      if (jb > (uint32_t)JMAX) break;
+      const int32_t yc = YC - ((G[jb] - (((int32_t)(s & 8191) * P[jb]) >> 13)) >> 4) + ARC[x > 63 ? 63 : x];
+      if (yc < -6144) break;
+      swing(s);
+      DLA[c2 * 40 + k] = (int16_t)dL;
+      DRA[c2 * 40 + k] = (int16_t)dR;
+      n = k + 1;
     }
+    NK[c2] = n;
+  }
+
+  // column by column, newest turn at the bottom: land up to each groove, then the groove
+  for (int x = 0; x < FRAME_W; x++) {
+    const int shx = SHX[x];
+    int yCur = FRAME_H - 1;
+    uint32_t s = sc - (uint32_t)((XC - x) * 256);
+    for (int k = 0; k < 40; k++, s -= (uint32_t)LQ) {
+      const uint32_t jb = (bc - (s >> 13)) & 0x7ffffu;
+      if (jb > (uint32_t)JMAX) break;
+      const int32_t yc = YC - ((G[jb] - (((int32_t)(s & 8191) * P[jb]) >> 13)) >> 4) + ARC[x];
+      if (yc < -4096) break;
+      if (yc > 36352) continue;
+      const int a2 = x >> 1;
+      if (!(x & 1) && k < NK[a2]) {
+        dL = DLA[a2 * 40 + k];
+        dR = DRA[a2 * 40 + k];
+      } else if ((x & 1) && k < NK[a2] && k < NK[a2 + 1]) {
+        dL = (DLA[a2 * 40 + k] + DLA[a2 * 40 + 40 + k]) >> 1;
+        dR = (DRA[a2 * 40 + k] + DRA[a2 * 40 + 40 + k]) >> 1;
+      } else {
+        swing(s);
+      }
+      int yT, yB;
+      if (mode == 0) {
+        const int m = (dL + dR) >> 1;
+        yT = yc - hw + m;
+        yB = yT + w0;
+      } else if (mode == 1) {
+        // the upper wall carries the left channel, the lower wall the right
+        yT = yc - hw + dL;
+        yB = yc + hw + dR;
+        if (yB - yT < 640) {
+          const int mid = (yT + yB) >> 1;
+          yT = mid - 320;
+          yB = mid + 320;
+        }
+      } else if (mode == 2) {
+        // the cutter moves up and down: deeper is wider
+        const int m = (dL + dR) >> 1;
+        int d = m > 0 ? (m * 3) >> 2 : (m * 3) >> 3;
+        if (d < -(w0 - 640) >> 1) d = -(w0 - 640) >> 1;
+        yT = yc - hw - d;
+        yB = yc + hw + d;
+      } else {
+        const int m = (((dL + dR) >> 1) * 346) >> 8;
+        yT = yc - hw + m;
+        yB = yT + w0;
+      }
+      if (fuzz) {
+        noise1(s);
+        yT += (nzT * fuzz) >> 7;
+        yB += (nzB * fuzz) >> 7;
+        if (yB - yT < 512) yB = yT + 512;
+      }
+      int p0 = yT >> 8, p1 = (yB - 1) >> 8;
+      if (p0 < 0) p0 = 0;
+      if (p1 > yCur) p1 = yCur;
+      if (p1 < -1) p1 = -1;
+      // the land below this groove
+      for (int y = yCur; y > p1; y--) {
+        int v = 12 + ((SHY[y] * shx) >> 11);
+        if (ov && FB[y * FRAME_W + x] > v) v = FB[y * FRAME_W + x];
+        PFCanvas::setPixel(x, y, PAL[v * 3], PAL[v * 3 + 1], PAL[v * 3 + 2]);
+      }
+      // the trough: four samples a LED of the cross-section at their distance from the edges
+      for (int py = p1; py >= p0; py--) {
+        const int top = py * 256;
+        const int pB = top - yT, qB = yB - top;
+        int v;
+        if (pB >= 0 && qB >= 256 && pB + 224 < qB - 224) {
+          const int i = (pB + 32) >> 3;
+          v = UP4[i > 255 ? 255 : i] >> 2;
+        } else if (pB >= 0 && qB >= 256 && pB + 32 >= qB - 32) {
+          const int i = (qB - 224) >> 3;
+          v = LO4[i > 255 ? 255 : i] >> 2;
+        } else {
+          const int land = 12 + ((SHY[py] * shx) >> 11);
+          int a = 0;
+          for (int o = 32; o < 256; o += 64) {
+            const int Y = top + o;
+            if (Y < yT || Y >= yB) {
+              a += land;
+            } else {
+              const int pp = Y - yT, q = yB - Y;
+              a += pp < q ? UP[pp >> 3 > 255 ? 255 : pp >> 3] : LO[q >> 3 > 255 ? 255 : q >> 3];
+            }
+          }
+          v = a >> 2;
+        }
+        if (ov && FB[py * FRAME_W + x] > v) v = FB[py * FRAME_W + x];
+        PFCanvas::setPixel(x, py, PAL[v * 3], PAL[v * 3 + 1], PAL[v * 3 + 2]);
+      }
+      if (p0 - 1 < yCur) yCur = p0 - 1;
+    }
+    // the land above the last groove
+    for (int y = yCur; y >= 0; y--) {
+      int v = 12 + ((SHY[y] * shx) >> 11);
+      if (ov && FB[y * FRAME_W + x] > v) v = FB[y * FRAME_W + x];
+      PFCanvas::setPixel(x, y, PAL[v * 3], PAL[v * 3 + 1], PAL[v * 3 + 2]);
+    }
+  }
   PFCanvas::present();
 }
 }  // namespace RecordGroove

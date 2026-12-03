@@ -12,15 +12,15 @@
 // @knobs Lathe=0..3.2, Pitch=0..4, Loudness=-1..1, Wear=0..1
 //
 // Knob 1: Lathe. How the disc is cut. 0, the opening, a mono lateral cut: the groove keeps its width and snakes sideways. 1 a stereo 45/45 cut: the upper wall carries the left channel and the lower wall the right, so the groove snakes, swells and pinches. 2 (from 1.5) an Edison hill-and-dale cut: the cutter moves up and down, so the groove stays in place and beads into dark swellings and narrow necks. 3 (from 2.5) a coarse 78 rpm shellac disc: brown-black, turns 1.6 times as far apart, an 8 LED groove instead of 5, wider swings, faster, and hiss as a grainy wall.
-// Knob 2: Pitch. The lathe's base spacing between turns, 7 LED at 0 (about 17 turns on the panel), 11 LED at 2, the opening (about 10), 15 LED at 4 (about 7). Loud passages open it further.
+// Knob 2: Pitch. The lathe's base spacing between turns, 5.5 LED at 0 (about 17 turns on the panel), 9.5 LED at 2, the opening (about 10), 13.5 LED at 4 (about 8). Loud passages open it by up to 5 LED more, and the straight gap between songs by 6.
 // Knob 3: Loudness. How the music is mastered. At -1 quiet and dynamic: a chorus swings about 1.5 LED, a verse barely ripples and the spacing hardly varies. At 0, the opening, a chorus reaches about 3 LED. At 1 a loud, compressed master: every section is driven into the limiter, the swings flatten into 3.5 LED plateaus and every turn is spaced wide.
-// Knob 4: Wear. At 0 a clean new pressing. Dust motes ride on the disc, 2 by 2 LED specks, about one in view at the opening 0.06 and fifteen at 1; diagonal scratches 2 LED wide cross several turns from about 0.2; and the walls wear soft and ragged, their edges shaking up to 0.75 LED.
+// Knob 4: Wear. At 0 a clean new pressing. Dust motes ride on the disc, 2 by 2 LED specks, about one in view at the opening 0.06 and fifteen at 1; diagonal scratches 2 LED wide cross two to five turns from about 0.2; and from 0.13 the walls wear soft and ragged, their edges shaking up to two thirds of a LED at 1.
 //
-// The picture. The panel looks at the disc from the cutter's side: the cutter sits 16 LED right of the panel at its bottom edge and the microscope moves in with it, so the turns stay in their rows while the groove slides left through them at 30 LED a second (44 on the 78). The newest turn is the bottom one; every 17 seconds the disc has turned once and each wiggle shows again one row higher. The turns arc gently, 1.4 LED lower at the edges, as on a disc whose centre is far below. A groove is a dim rim, a dark trough at least 2 LED wide and a bright lower wall with a 2 LED gradient, lit by the ring light from above; the land between turns is black with a soft sheen that drifts on clocks of 37 and 53 s.
+// The picture. The panel looks at the disc from the cutter's side: the cutter sits 16 LED right of the panel at its bottom edge and the microscope moves in with it, so the turns stay in their rows while the groove slides left through them at 30 LED a second (44 on the 78). The newest turn is the bottom one; every 17 seconds the disc has turned once and each wiggle shows again one row higher. The turns arc gently, 2.8 LED lower at the edges, as on a disc whose centre is far below. A groove is a dim rim, a dark trough at least 2 LED wide and a bright lower wall with a 2 LED gradient, lit by the ring light from above; the land between turns is black with a soft sheen that drifts on clocks of 37 and 53 s.
 //
 // The music. Each new piece of groove comes from a song made as it is cut: a tempo of 20 to 34 LED a beat, a bass line of four notes a bar, a two-tone pad and a lead motif, and sections drawn one after another, intro, verse, build, chorus, break and outro, then a gap of 6 to 10 blocks where the groove runs straight and wide, and a new song. A kick is a damped swing 10 LED a half wave, a snare a burst of rough wiggle, a hat a fine ripple 4.5 LED a wave. The lathe sets the spacing the way variable-pitch lathes do: each 32 LED of a turn is spaced by the base pitch plus the loudness of this turn and the next one in, so the spacing opens a turn ahead of a loud passage and closes in quiet ones. Mastering, spacing, the lathe and the wear are all applied when the frame is drawn, so every knob reaches the whole stack at once.
 //
-// The twin, record-groove.h, draws the same frames: all integer and fixed point, a sine from an integer polynomial, microsecond clocks and one 32-bit draw per random number, esp_random() where this draws Math.random().
+// The twin, record-groove.h, draws the same frames: all integer and fixed point, a sine from an integer polynomial, microsecond clocks and one 32-bit draw per random number, esp_random() where this draws Math.random(). Both work the music out at every other column and give the odd columns the mean of their neighbours, which keeps the board under 10 ms with 23 turns in view.
 
 const W = 64;
 const H = 128;
@@ -106,11 +106,15 @@ function noise2(s) {
   const b = (hash(n + 1) & 255) - 128;
   return a + (((b - a) * ((s >>> 1) & 255)) >> 8);
 }
-function noise1(s, salt) {
-  const n = s >>> 8;
-  const a = (hash(n ^ salt) & 255) - 128;
-  const b = (hash((n + 1) ^ salt) & 255) - 128;
-  return a + (((b - a) * (s & 255)) >> 8);
+// two at once for the two walls, from the low and the next byte of the same knots
+let nzT = 0, nzB = 0;
+function noise1(s) {
+  const n = s >>> 8, f = s & 255;
+  const h0 = hash(n ^ 0x51ed), h1 = hash((n + 1) ^ 0x51ed);
+  const a = (h0 & 255) - 128, b = (h1 & 255) - 128;
+  const c = ((h0 >>> 8) & 255) - 128, d = ((h1 >>> 8) & 255) - 128;
+  nzT = a + (((b - a) * f) >> 8);
+  nzB = c + (((d - c) * f) >> 8);
 }
 
 function isqrt(n) {
@@ -135,7 +139,7 @@ function newState() {
     cS1: 0x243f6a88, cS2: 0x85a308d3,
     // songs: bar length Q8, bass per bar, pad, lead motif, hat density
     TBL: new Int32Array(NT), TBF: new Int32Array(NT * 4), TPF1: new Int32Array(NT), TPF2: new Int32Array(NT),
-    TLF: new Int32Array(NT * 8), THD: new Int32Array(NT),
+    TLF: new Int32Array(NT * 8), THD: new Int32Array(NT), TRB: new Int32Array(NT),
     // sections: start Q8, kind, song, masks of sixteenths and amplitudes Q12
     SS0: new Int32Array(NS), SKIND: new Int32Array(NS), STRK: new Int32Array(NS),
     SKM: new Int32Array(NS), SSM: new Int32Array(NS), SHM: new Int32Array(NS),
@@ -151,9 +155,11 @@ function newState() {
     E: new Int32Array(JMAX + 17), P: new Int32Array(JMAX + 1), G: new Int32Array(JMAX + 1),
     // tables the knobs build
     SOFT: new Int32Array(2049), CMP: new Int32Array(256), ENV: new Int32Array(256), drv: 4096,
-    UP: new Int32Array(256), LO: new Int32Array(256), PAL: new Uint8Array(768),
+    UP: new Int32Array(256), LO: new Int32Array(256), UP4: new Int32Array(256), LO4: new Int32Array(256), PAL: new Uint8Array(768),
     SHX: new Int32Array(W), SHY: new Int32Array(H),
-    FB: new Uint8Array(W * H), col: new Int32Array(H),
+    FB: new Uint8Array(W * H),
+    // the mastered swing of both walls at every other column, the odd columns take the mean of their neighbours
+    DLA: new Int32Array(33 * 40), DRA: new Int32Array(33 * 40), NK: new Int32Array(33),
   };
 }
 
@@ -179,6 +185,7 @@ function newSong(st) {
   const beat = 20 + rndN(15);
   const fine = rndN(512);
   st.TBL[t] = beat * 1024 + fine;
+  st.TRB[t] = (16777216 / st.TBL[t]) | 0;
   const root = 18 + rndN(12);
   st.TBF[t * 4] = (65536 / root) | 0;
   for (let i = 1; i < 4; i++) {
@@ -376,6 +383,17 @@ function buildProfile(st) {
     }
     st.LO[i] = v;
   }
+  // the four samples of a LED, one table read when they all fall on one wall
+  for (let i = 0; i < 256; i++) {
+    let u = 0, v = 0;
+    for (let m = 0; m < 32; m += 8) {
+      const k = i + m > 255 ? 255 : i + m;
+      u += st.UP[k];
+      v += st.LO[k];
+    }
+    st.UP4[i] = u;
+    st.LO4[i] = v;
+  }
 }
 
 function buildPalette(st) {
@@ -442,14 +460,19 @@ function since(mask, i16, pb, BL) {
   return pb + BL - (((31 - Math.clz32(mask)) * BL) >> 4);
 }
 
-let mL = 0, mR = 0;
+let mL = 0, mR = 0, dL = 0, dR = 0;
 // the two channels of the music at groove place s in section j, Q12
 function music(st, s, j) {
   const t = st.STRK[j];
   const BL = st.TBL[t];
   const rel = (s - st.SS0[j]) | 0;
-  const nb = (rel / BL) | 0;
-  const pb = rel - nb * BL;
+  // the bar from a reciprocal, never more than one short
+  let nb = ((rel >> 8) * st.TRB[t]) >> 16;
+  let pb = rel - nb * BL;
+  if (pb >= BL) {
+    nb++;
+    pb -= BL;
+  }
   const i16 = ((pb << 4) / BL) | 0;
   let L = 0, R = 0;
   const ka = st.SKA[j];
@@ -512,7 +535,7 @@ function music(st, s, j) {
   }
   const la = st.SLA[j];
   if (la) {
-    const e8 = ((pb << 3) / BL) | 0;
+    const e8 = i16 >> 1;
     const F = st.TLF[t * 8 + e8];
     const pn = pb - ((e8 * BL) >> 3);
     const ph = ((pn >> 8) * F + (((pn & 255) * F) >> 8)) & 65535;
@@ -525,13 +548,32 @@ function music(st, s, j) {
   mR = R;
 }
 
+// the music at groove place s, mastered: how far each wall swings, Q8 LED
+function swing(st, s) {
+  const slot = (s >>> 13) & (NB - 1);
+  const lv = st.BLV[slot];
+  if (!lv) {
+    dL = 0;
+    dR = 0;
+    return;
+  }
+  music(st, s, st.BSEC[slot]);
+  const c = st.CMP[lv], drv = st.drv;
+  let iL = (((mL * c) >> 8) * drv) >> 14;
+  let iR = (((mR * c) >> 8) * drv) >> 14;
+  iL = iL < -1024 ? -1024 : iL > 1024 ? 1024 : iL;
+  iR = iR < -1024 ? -1024 : iR > 1024 ? 1024 : iR;
+  dL = st.SOFT[iL + 1024];
+  dR = st.SOFT[iR + 1024];
+}
+
 export function draw(display, params) {
   if (!params.st || params.st.mode < 0) update(0, null, params);
   const st = params.st;
   const mode = st.mode, wq = st.wq;
   const sc = st.sc;
   const bc = sc >>> 13;
-  const BLV = st.BLV, BGAP = st.BGAP, BSEC = st.BSEC;
+  const BLV = st.BLV, BGAP = st.BGAP;
   const E = st.E, P = st.P, G = st.G, ENV = st.ENV;
 
   // the lathe's spacing a block: the base pitch, this turn's loudness and the next turn's in, wider between songs
@@ -567,99 +609,17 @@ export function draw(display, params) {
     SHX[x] = 128 + ((t * t) >> 5);
   }
 
-  const w0 = mode === 3 ? 2048 : mode === 2 ? 1408 : 1280;
-  const hw = w0 >> 1;
-  const hiss = mode === 3 ? 90 : 0;
-  const fuzz = hiss + wq * 3;
-  const drv = st.drv, SOFT = st.SOFT, CMP = st.CMP, UP = st.UP, LO = st.LO;
-  const FB = st.FB, col = st.col;
-
-  for (let x = 0; x < W; x++) {
-    const shx = SHX[x];
-    for (let y = 0; y < H; y++) col[y] = (12 + ((SHY[y] * shx) >> 11)) * 4;
-    let s = (sc - (XC - x) * 256) >>> 0;
-    for (let k = 0; k < 40; k++, s = (s - LQ) >>> 0) {
-      const b = s >>> 13;
-      const jb = (bc - b) & 0x7ffff;
-      if (jb > JMAX) break;
-      const D = G[jb] - (((s & 8191) * P[jb]) >> 13);
-      const yc = YC - (D >> 4) + ARC[x];
-      if (yc < -4096) break;
-      if (yc > 36352) continue;
-      const slot = b & (NB - 1);
-      const lv = BLV[slot];
-      let dL = 0, dR = 0;
-      if (lv) {
-        music(st, s, BSEC[slot]);
-        const c = CMP[lv];
-        let iL = (((mL * c) >> 8) * drv) >> 14;
-        let iR = (((mR * c) >> 8) * drv) >> 14;
-        iL = iL < -1024 ? -1024 : iL > 1024 ? 1024 : iL;
-        iR = iR < -1024 ? -1024 : iR > 1024 ? 1024 : iR;
-        dL = SOFT[iL + 1024];
-        dR = SOFT[iR + 1024];
-      }
-      let yT, yB;
-      if (mode === 0) {
-        const m = (dL + dR) >> 1;
-        yT = yc - hw + m;
-        yB = yT + w0;
-      } else if (mode === 1) {
-        // the upper wall carries the left channel, the lower wall the right
-        yT = yc - hw + dL;
-        yB = yc + hw + dR;
-        if (yB - yT < 640) {
-          const mid = (yT + yB) >> 1;
-          yT = mid - 320;
-          yB = mid + 320;
-        }
-      } else if (mode === 2) {
-        // the cutter moves up and down: deeper is wider
-        const m = (dL + dR) >> 1;
-        let d = m > 0 ? (m * 3) >> 2 : (m * 3) >> 3;
-        if (d < -(w0 - 640) >> 1) d = -(w0 - 640) >> 1;
-        yT = yc - hw - d;
-        yB = yc + hw + d;
-      } else {
-        const m = (((dL + dR) >> 1) * 346) >> 8;
-        yT = yc - hw + m;
-        yB = yT + w0;
-      }
-      if (fuzz) {
-        yT += (noise1(s, 0x51ed) * fuzz) >> 7;
-        yB += (noise1(s, 0x7a3c) * fuzz) >> 7;
-        if (yB - yT < 512) yB = yT + 512;
-      }
-      // paint the trough: four samples a LED, each the cross-section at its distance from the edges
-      let p0 = yT >> 8, p1 = (yB - 1) >> 8;
-      if (p0 < 0) p0 = 0;
-      if (p1 > H - 1) p1 = H - 1;
-      for (let py = p0; py <= p1; py++) {
-        const land = 12 + ((SHY[py] * shx) >> 11);
-        let acc = 0;
-        for (let k4 = 32; k4 < 256; k4 += 64) {
-          const Y = py * 256 + k4;
-          if (Y < yT || Y >= yB) continue;
-          const p = Y - yT, q = yB - Y;
-          acc += (p < q ? UP[p >> 3 > 255 ? 255 : p >> 3] : LO[q >> 3 > 255 ? 255 : q >> 3]) - land;
-        }
-        col[py] += acc;
-      }
-    }
-    for (let y = 0; y < H; y++) {
-      let v = col[y] >> 2;
-      FB[y * W + x] = v < 0 ? 0 : v > 255 ? 255 : v;
-    }
-  }
-
-  // the place of groove s on the panel, through the spacing table: y in Q8, or a large number past the table
+  // the place of groove s on the panel, through the spacing table: y in Q8, or far above past the table
   const yOf = (s, x) => {
     const jb = (bc - (s >>> 13)) & 0x7ffff;
     if (jb > JMAX) return -1 << 20;
     return YC - ((G[jb] - (((s & 8191) * P[jb]) >> 13)) >> 4) + ARC[x < 0 ? 0 : x > 63 ? 63 : x];
   };
 
+  // dust and scratches first, into an overlay the columns take the brighter of
+  const FB = st.FB;
   if (wq > 0) {
+    FB.fill(0);
     const thr = wq * 1024;
     // dust riding on the disc: 2 by 2 LED specks
     for (let d = 0; d < ND; d++) {
@@ -688,8 +648,8 @@ export function draw(display, params) {
           if (px < 0 || px >= W) continue;
           const wx = u === 0 ? 256 - fx : u === 1 ? 256 : fx;
           const val = (br * ((wx * wy) >> 8)) >> 8;
-          const p = py * W + px;
-          if (val > FB[p]) FB[p] = val;
+          const pi = py * W + px;
+          if (val > FB[pi]) FB[pi] = val;
         }
       }
     }
@@ -709,16 +669,16 @@ export function draw(display, params) {
       const y0 = yOf(s0, x0 >> 8);
       const y1 = yOf(s1, x1 >> 8);
       const ddx = x1 - x0, ddy = y1 - y0;
-      const len = isqrt(((ddx >> 4) * (ddx >> 4)) + ((ddy >> 4) * (ddy >> 4)));
+      const adx = (ddx < 0 ? -ddx : ddx) >> 4, ady = (ddy < 0 ? -ddy : ddy) >> 4;
+      const len = isqrt((ddx >> 4) * (ddx >> 4) + (ddy >> 4) * (ddy >> 4));
       if (len === 0) continue;
-      const cosq = (((ddx < 0 ? -ddx : ddx) >> 4) * 256) / len | 0;
+      const cosq = ((adx * 256) / len) | 0;
+      const reach = ((ady * 16) / adx | 0) * 16 + 512;
       let c0 = xa >> 8, c1 = xb >> 8;
       if (c0 < 0) c0 = 0;
       if (c1 > W - 1) c1 = W - 1;
       for (let px = c0; px <= c1; px++) {
-        const xc = px * 256 + 128;
-        const yl = y0 + (((ddy >> 4) * ((xc - x0) >> 4)) / (nr * dxr) | 0);
-        const reach = (((ddy < 0 ? -ddy : ddy) >> 4) * 16 / ((ddx < 0 ? -ddx : ddx) >> 4) | 0) * 16 + 512;
+        const yl = y0 + (((ddy >> 4) * ((px * 256 + 128 - x0) >> 4)) / (nr * dxr) | 0);
         let r0 = (yl - reach) >> 8, r1 = (yl + reach) >> 8;
         if (r0 < 0) r0 = 0;
         if (r1 > H - 1) r1 = H - 1;
@@ -726,18 +686,135 @@ export function draw(display, params) {
           let dist = py * 256 + 128 - yl;
           dist = ((dist < 0 ? -dist : dist) * cosq) >> 8;
           if (dist >= 320) continue;
-          const val = dist <= 154 ? 190 : (190 * (320 - dist)) / 166 | 0;
-          const p = py * W + px;
-          if (val > FB[p]) FB[p] = val;
+          const val = dist <= 154 ? 190 : ((190 * (320 - dist)) / 166) | 0;
+          const pi = py * W + px;
+          if (val > FB[pi]) FB[pi] = val;
         }
       }
     }
   }
 
+  const w0 = mode === 3 ? 2048 : mode === 2 ? 1408 : 1280;
+  const hw = w0 >> 1;
+  const fuzz = (mode === 3 ? 90 : 0) + (wq > 8 ? (wq - 8) * 3 : 0);
+  const UP = st.UP, LO = st.LO, UP4 = st.UP4, LO4 = st.LO4;
   const PAL = st.PAL;
-  for (let y = 0; y < H; y++)
-    for (let x = 0; x < W; x++) {
-      const k = FB[y * W + x] * 3;
-      display.setPixel(x, y, PAL[k], PAL[k + 1], PAL[k + 2]);
+  const ov = wq > 0;
+  const DLA = st.DLA, DRA = st.DRA, NK = st.NK;
+
+  // the music at the even columns and one past the edge, a little beyond the turns the columns draw
+  for (let c2 = 0; c2 <= 32; c2++) {
+    const x = c2 * 2;
+    let s = (sc - (XC - x) * 256) >>> 0;
+    let n = 0;
+    for (let k = 0; k < 40; k++, s = (s - LQ) >>> 0) {
+      const jb = (bc - (s >>> 13)) & 0x7ffff;
+      if (jb > JMAX) break;
+      const yc = YC - ((G[jb] - (((s & 8191) * P[jb]) >> 13)) >> 4) + ARC[x > 63 ? 63 : x];
+      if (yc < -6144) break;
+      swing(st, s);
+      DLA[c2 * 40 + k] = dL;
+      DRA[c2 * 40 + k] = dR;
+      n = k + 1;
     }
+    NK[c2] = n;
+  }
+
+  // column by column, newest turn at the bottom: land up to each groove, then the groove
+  for (let x = 0; x < W; x++) {
+    const shx = SHX[x];
+    let yCur = H - 1;
+    let s = (sc - (XC - x) * 256) >>> 0;
+    for (let k = 0; k < 40; k++, s = (s - LQ) >>> 0) {
+      const jb = (bc - (s >>> 13)) & 0x7ffff;
+      if (jb > JMAX) break;
+      const yc = YC - ((G[jb] - (((s & 8191) * P[jb]) >> 13)) >> 4) + ARC[x];
+      if (yc < -4096) break;
+      if (yc > 36352) continue;
+      const a2 = x >> 1;
+      if (!(x & 1) && k < NK[a2]) {
+        dL = DLA[a2 * 40 + k];
+        dR = DRA[a2 * 40 + k];
+      } else if (x & 1 && k < NK[a2] && k < NK[a2 + 1]) {
+        dL = (DLA[a2 * 40 + k] + DLA[a2 * 40 + 40 + k]) >> 1;
+        dR = (DRA[a2 * 40 + k] + DRA[a2 * 40 + 40 + k]) >> 1;
+      } else swing(st, s);
+      let yT, yB;
+      if (mode === 0) {
+        const m = (dL + dR) >> 1;
+        yT = yc - hw + m;
+        yB = yT + w0;
+      } else if (mode === 1) {
+        // the upper wall carries the left channel, the lower wall the right
+        yT = yc - hw + dL;
+        yB = yc + hw + dR;
+        if (yB - yT < 640) {
+          const mid = (yT + yB) >> 1;
+          yT = mid - 320;
+          yB = mid + 320;
+        }
+      } else if (mode === 2) {
+        // the cutter moves up and down: deeper is wider
+        const m = (dL + dR) >> 1;
+        let d = m > 0 ? (m * 3) >> 2 : (m * 3) >> 3;
+        if (d < -(w0 - 640) >> 1) d = -(w0 - 640) >> 1;
+        yT = yc - hw - d;
+        yB = yc + hw + d;
+      } else {
+        const m = (((dL + dR) >> 1) * 346) >> 8;
+        yT = yc - hw + m;
+        yB = yT + w0;
+      }
+      if (fuzz) {
+        noise1(s);
+        yT += (nzT * fuzz) >> 7;
+        yB += (nzB * fuzz) >> 7;
+        if (yB - yT < 512) yB = yT + 512;
+      }
+      let p0 = yT >> 8, p1 = (yB - 1) >> 8;
+      if (p0 < 0) p0 = 0;
+      if (p1 > yCur) p1 = yCur;
+      if (p1 < -1) p1 = -1;
+      // the land below this groove
+      for (let y = yCur; y > p1; y--) {
+        let v = 12 + ((SHY[y] * shx) >> 11);
+        if (ov && FB[y * W + x] > v) v = FB[y * W + x];
+        display.setPixel(x, y, PAL[v * 3], PAL[v * 3 + 1], PAL[v * 3 + 2]);
+      }
+      // the trough: four samples a LED of the cross-section at their distance from the edges
+      for (let py = p1; py >= p0; py--) {
+        const top = py * 256;
+        const pB = top - yT, qB = yB - top;
+        let v;
+        if (pB >= 0 && qB >= 256 && pB + 224 < qB - 224) {
+          const i = (pB + 32) >> 3;
+          v = UP4[i > 255 ? 255 : i] >> 2;
+        } else if (pB >= 0 && qB >= 256 && pB + 32 >= qB - 32) {
+          const i = (qB - 224) >> 3;
+          v = LO4[i > 255 ? 255 : i] >> 2;
+        } else {
+          const land = 12 + ((SHY[py] * shx) >> 11);
+          let a = 0;
+          for (let o = 32; o < 256; o += 64) {
+            const Y = top + o;
+            if (Y < yT || Y >= yB) a += land;
+            else {
+              const pp = Y - yT, q = yB - Y;
+              a += pp < q ? UP[pp >> 3 > 255 ? 255 : pp >> 3] : LO[q >> 3 > 255 ? 255 : q >> 3];
+            }
+          }
+          v = a >> 2;
+        }
+        if (ov && FB[py * W + x] > v) v = FB[py * W + x];
+        display.setPixel(x, py, PAL[v * 3], PAL[v * 3 + 1], PAL[v * 3 + 2]);
+      }
+      if (p0 - 1 < yCur) yCur = p0 - 1;
+    }
+    // the land above the last groove
+    for (let y = yCur; y >= 0; y--) {
+      let v = 12 + ((SHY[y] * shx) >> 11);
+      if (ov && FB[y * W + x] > v) v = FB[y * W + x];
+      display.setPixel(x, y, PAL[v * 3], PAL[v * 3 + 1], PAL[v * 3 + 2]);
+    }
+  }
 }
