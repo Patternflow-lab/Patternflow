@@ -8,6 +8,16 @@
 
 ## 창작자 방향
 
+12월 3일에 창작자가 「응 그건 말고 패턴연구 있잖아. 모든게 다 노브효과가 비슷해서 좀 재미가 없는데. 다 처음이 hue고 막 그러잖아... 너무 다 똑같아. 더 재밌는 효과들 넣을 수 있잖아 충분히. 그리고 .h 코드도 이제 추가해줘. 예전거를 굳이 넣어줄필요 없는데 앞으로 만드는것들은 그것도 제대로 해줘. 최적화 기법도 잘 적용해서 충분히 기기에서 돌아갈 수 있도록 ㅏ링야」라고 했어요. 198판부터 329판까지 665개 가운데 633개가 K1 에 Hue 를 두었어요. 색 노브는 그림을 다시 칠할 뿐 옮기지 않아요. 밝기 노브도 같고, 빠르기 노브는 같은 그림을 빨리 돌려요. 331판부터 노브와 `.h` 에서는 이 절이 아래 모든 절보다 먼저예요. 330판은 이 절보다 먼저 열려서 예전 규칙대로 둬요. 본보기는 331판의 Loopover 예요(`patterns/loopover.js`, `patterns/loopover.h`).
+
+- K1 은 그림이 무엇인지를 바꾸는 노브예요. 색, 빠르기, 밝기, 크기를 맡는 노브를 「흔한 노브」라고 부르고, 흔한 노브는 K1 에 두지 않아요. `tools/knobs.ts` 의 `kindOf` 가 이름으로 가려요. Hue, Tint, Palette, Speed, Tempo, Time, Glow, Gain, Zoom, Scale 같은 이름이고, `Hue Shift` 처럼 그 낱말이 든 이름도 같아요.
+- 흔한 노브는 한 패턴에 하나까지예요. 색 노브를 두려면 K2 에서 K4 가운데 한 자리에 둬요. 넷 다 그림을 움직이는 노브여도 돼요.
+- 흔한 노브가 아닌 노브는 그림의 꼴을 움직여요. `study.ts` 가 노브마다 다섯 자리를 돌려 꼴이 얼마나 바뀌는지 재고 표의 `shape` 칸에 적어요. LED 마다 가장 밝은 채널을 화면 평균으로 나눈 다음 견줘서, 색을 돌리거나 화면 전체를 밝히기만 하는 노브는 0 가까이 나와요. 0.06 아래면 이름이 무엇이든 색 노브로 셈하고, 0.1 을 넘기는 것이 목표예요. 326판에서 329판까지 스무 패턴을 재 보니 Hue 노브 스물 가운데 열둘이 0.004 에서 0.044 였고, Hue 가 아닌 노브 예순은 가운데 값이 0.148 이었어요.
+- `study.ts` 는 slug 에서 씨앗 하나를 정해 재지만 패널은 켤 때마다 씨앗이 달라요. 무작위로 상태를 쌓는 패턴은 Title 과 파일 이름만 바꾼 사본 몇으로 다시 재 보고 사본은 지워요. Loopover 는 처음에 아홉 씨앗 가운데 하나에서 Twist 가 0.01 이었어요. 걸음이 제자리 가까이 돌아와서 돌릴 조각이 없었어요.
+- 노브에 무엇을 맡길지는 그 그림에서 찾아요. 거울의 수, 화면을 접는 횟수, 앞 화면을 얼마나 남겨 다시 그리는지, 한 부분만 느려지는 시간, 중력이나 마찰 같은 물리 상수, 세포 자동자의 규칙 번호, 같은 재료를 다르게 놓는 모드, 밀도, 자국이 사그라드는 길이가 예예요. Loopover 의 넷은 Disorder(퍼즐이 풀리는 쪽으로 걷는지 섞이는 쪽으로 걷는지), Tiles(조각을 몇으로 자르는지), Twist(밀린 조각이 같이 도는지), Band(한 번에 몇 줄을 미는지)예요.
+- 한 판의 다섯 패턴은 노브 이름이 겹치지 않아요. 스무 노브가 모두 다른 이름이에요. 이름은 대소문자와 띄어쓰기를 빼고 끝의 s 를 떼고 견줘서 `Hue` 와 `Hues` 는 같은 이름이에요. 흔한 노브도 한 판에 같은 종류가 둘 서지 않아요. 한 패턴이 색 노브를 두면 다른 넷은 색 노브를 두지 않아요. `study.ts` 가 331판부터의 패턴을 판마다 모아 이것을 재고, 겹치면 실패해요.
+- 새 패턴은 `patterns/<slug>.js` 옆에 `patterns/<slug>.h` 를 같이 내요. 패널에서 도는 C++ 쌍둥이예요. 꼴과 올리는 법은 아래 「기기 쌍둥이」에 있어요. 330판까지의 패턴에는 만들지 않아요.
+
 11월 20일에 창작자가 「그 이제 패턴플로우 패턴좀, 좀 다른거 만들자. ㅇㅇ. 많이했다」라고 했고, 몇 분 뒤에 「그 갈래들 말고 새로운걸로 하면 안되나... 흠. 그냥 계속 엄청 다양하게 시도하게. 한개 파는거 말고... 애초에 그런 용도로 시스템이 있는거지.」라고 했어요. 11월 15일에 130판이 단순한 도형으로 돌아선 뒤로 197판까지 예순 판 남짓이 빈 바탕 위의 도형 몇 개였고, 160판부터는 차례표의 물음 하나를 도형 셋에 물어 노브가 멈추는 자리를 쟀어요. 그 계열은 197판에서 닫아요. 이 절이 아래 모든 절보다 먼저예요.
 
 패턴 연구는 넓게 여러 가지를 시도해 보는 자리예요. 한 물음이나 한 갈래를 여러 바퀴에 걸쳐 파지 않아요. 바퀴가 따라갈 차례표를 두지 않고, 표가 끝나서 서는 바퀴도 없어요. 무엇을 만들지는 바퀴마다 일꾼이 정해요. 184바퀴(#471)가 짠 「186판부터 스물네 바퀴」 표도 쓰지 않아요.
@@ -20,7 +30,7 @@
 - 지키는 것도 있어요. 창작자가 앞서 싫다고 한 것들이에요. 촌스럽고 지저분한 그림(11월 16일), 한 사이클을 돌고 처음 장면으로 돌아오는 고리(11월 8일), 숫자와 글자가 들어간 그림과 이상하게 구체적인 사물 그림(11월 10일), 명화를 옮긴 그림(11월 3일)이에요. 「흔한 것」의 목록도 그대로예요.
 - 패널에서 또렷이 읽혀야 해요. `look.ts` 의 `led.png` 와 `sheet.png` 로 봐요. 1 LED 점이 흩어진 화면이나 1 LED 선이 엉킨 화면은 패널에서 지저분해 보여요. 198판의 Deflection 은 처음에 1 LED 굵기의 주사선이 소용돌이 가운데서 점선으로 끊겨서, 휘어도 어디서나 2 LED 굵기로 그리게 다시 짰어요.
 - 오래 봐도 질리지 않아야 해요. 몇 분을 봐도 같은 장면으로 돌아오지 않게, 시간 좌표에 서로 나누어떨어지지 않는 빈도를 쓰거나 상태가 쌓이게 해요. 상태가 쌓이는 패턴은 900초를 돌려 죽거나 터지거나 한쪽으로 쏠리지 않는지 봐요.
-- 노브 넷이 다 눈에 보이게 그림을 바꿔요. 노브 반응은 0.03 을 넘겨요. `study.ts` 는 0.012 아래만 막아요. K1 은 보통 색이고 나머지 셋은 패턴이 그 그림에서 가장 손에 잡히는 값을 골라요. 색 노브의 0 은 빨강이라 색상에 덧셈을 넣어요. 상태를 쌓는 패턴은 노브가 그림에 늦게 닿아서, 처음 `update` 에서 그 노브 값으로 몇십 초를 미리 돌려 두거나 쌓인 상태를 그릴 때 노브를 곱해요.
+- 노브 넷이 다 눈에 보이게 그림을 바꿔요. 노브 반응은 0.03 을 넘겨요. `study.ts` 는 0.012 아래만 막아요. 무엇을 맡기는지는 12월 3일 절대로예요. 색 노브를 두면 그 0 은 빨강이라 색상에 덧셈을 넣어요. 상태를 쌓는 패턴은 노브가 그림에 늦게 닿아서, 처음 `update` 에서 그 노브 값으로 몇십 초를 미리 돌려 두거나 쌓인 상태를 그릴 때 노브를 곱해요.
 - 판 번호는 작업 글의 바퀴 번호에 2 를 더한 수예요. 198판은 이 절을 쓴 PR 이 만들었어요. 그 판이 README 에 이미 있거나 열린 바퀴 PR 이 맡았으면 그 가운데 가장 큰 판의 다음 수를 쓰고, 「가정」에 적어요.
 - README 의 판 절은 패턴마다 `### <Title>` 아래 한 문단이에요. 어떤 갈래를 왜 골랐는지와 패널에서 새로 본 것을 적어요. 절 끝에는 표 하나를 둬요. 칸은 `패턴 · 갈래 · 소재 · 기법 · 움직임 · 색 · 짜임` 이고, 다음 바퀴가 이 표를 읽고 겹치지 않게 골라요. 「새 계열」에는 `<판>판: 갈래 다섯 (패턴 다섯)` 꼴로 한 줄을 더해요.
 - 아래 절들에서 이 방향에 쓰지 않는 것이에요. 11월 18일 절과 그 차례표, 11월 16일 저녁 절의 물음 열 개, 11월 16일 절의 「한 패턴은 도형 하나」와 「빈 바탕」과 「많아야 두 색」, 11월 15일 절의 단순 조형, 11월 15일 절과 11월 8일 절의 「셋 안팎」, 「고르는 차례」의 6번과 7번, 「주제」 표의 주제 8 몫, 「크기」의 「셋 안팎」, 「증거」의 주제 8 줄이에요. 글을 맡는 1번에서 5번과 8번, 「새 패턴 꼴」, 「안 하는 것」, 「증거」의 명령은 그대로예요. PR 본문의 새 패턴 표에서 주제 칸은 빼고, `계열:` 줄에는 다섯이 앞 두 판과 무엇이 다른지 한 줄로 적어요. `## 다음 바퀴` 에는 아직 아무도 열지 않은 갈래 셋을 적어요.
@@ -204,12 +214,12 @@ cd ../wt-tide-pool/web && npx tsx ../incoming/pattern-study/tools/study.ts --onl
 // Round:   3
 // ===============================
 // @matrix 64x128
-// @knobs Hue=0..1, Speed=0.2..3, Pools=3..9, Wind=-1..1
+// @knobs Pools=3..9, Wind=-1..1, Tide=0..1, Hue=0..1
 //
-// Knob 1: Hue. What turning it does, in one sentence.
-// Knob 2: Speed. ...
-// Knob 3: Pools. ...
-// Knob 4: Wind. ...
+// Knob 1: Pools. What turning it does, in one sentence.
+// Knob 2: Wind. ...
+// Knob 3: Tide. ...
+// Knob 4: Hue. ...
 // Buttons: K1 tap does something. (버튼을 쓸 때만)
 ```
 
@@ -219,9 +229,91 @@ cd ../wt-tide-pool/web && npx tsx ../incoming/pattern-study/tools/study.ts --onl
 
 패턴 코드는 Lab 이 넘겨주는 시간만 써요. `Date` 나 `performance.now()` 를 쓰면 돌릴 때마다 잰 값과 `--check` 가 달라져요. `Math.random` 은 도는 동안 패턴마다 씨앗이 정해진 생성기로 바뀌어서 그대로 써도 돼요. 네트워크와 페이지에 닿는 이름(`fetch`, `XMLHttpRequest`, `WebSocket`, `import(`, `document`, `window`, `globalThis`, `eval`, `Function(` 같은 것)은 쓰지 않아요. `study.ts` 의 `OFF_LIMITS` 가 목록이고, 코드에 그 이름이 있으면 실패해요. 주석에 쓰는 것은 괜찮아요.
 
+### 기기 쌍둥이
+
+331판부터 새 패턴마다 `patterns/<slug>.h` 가 붙어요. JavaScript 가 원본이고 `.h` 는 같은 그림을 패널에서 그리는 사본이에요. 꼴은 Pattern Lab 의 C++ 내보내기가 쓰는 꼴(`web/src/lib/lab/cppPrompt.ts`)이에요. `patterns/loopover.h` 를 열어 따라요.
+
+```cpp
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Pattern: Tide Pool
+// Author:  patternflow-lab
+// Lineage: original, pattern round 331
+// Twin:    incoming/pattern-study/patterns/tide-pool.js (the JavaScript is the source of truth)
+//
+// Cost. What one LED costs after setup(), and the tables setup() builds.
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
+#include "src/core_encoders.h"
+#include "src/core_canvas.h"
+#include "src/core_params.h"
+#include "src/core_math.h"
+
+namespace TidePool {
+const char* NAME = "Tide Pool";
+const char* const KNOB_LABELS[4] = {"Pools", "Wind", "Tide", "Hue"};
+constexpr bool ABSOLUTE_READY = true;
+constexpr int FRAME_W = 64;
+constexpr int FRAME_H = 128;
+
+float pools = 3.0f, wind = 1.0f, tide = 0.0f, hue = 0.06f;  // where the Lab opens them
+
+void setup() { /* tables */ }
+
+void update(float dt, const InputFrame& input) {
+  PFParams::apply(input, 0, &pools, 3.0f, 9.0f, 6.0f / 48.0f);
+  PFParams::apply(input, 1, &wind, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 2, &tide, 0.0f, 1.0f, 1.0f / 48.0f);
+  PFParams::apply(input, 3, &hue, 0.0f, 1.0f, 1.0f / 48.0f);
+}
+
+void draw() {
+  PFCanvas::setFrame(FRAME_W, FRAME_H);
+  // for each y, x: PFCanvas::setPixel(x, y, r, g, b)
+  PFCanvas::present();
+}
+}  // namespace TidePool
+```
+
+- 머리의 `Pattern` 과 `NAME` 은 JavaScript 의 `Title` 이고, `KNOB_LABELS` 는 `@knobs` 의 이름을 같은 차례로 적어요. `Lineage` 는 JavaScript 와 같아요. `Cost` 문단에는 LED 하나가 `setup()` 뒤에 무엇을 하는지와 `setup()` 이 짓는 표를 적어요.
+- 노브 값은 Lab 이 여는 자리에서 시작해요. 기본 값 0, 2, 0, 0.06 을 범위 안으로 당긴 값이라 위의 Wind 는 1 에서 열려요. `PFParams::apply` 의 걸음은 범위를 48 로 나눈 값이에요. 한 바퀴 24 칸에 두 바퀴로 끝에서 끝까지 가요.
+- `@matrix 64x128` 이면 `draw()` 의 첫 줄이 `PFCanvas::setFrame(FRAME_W, FRAME_H)` 이고 고리도 `FRAME_W`, `FRAME_H` 로 돌아요. 좌표를 손으로 돌리지 않아요. 128x64 면 고리는 `PANEL_RES_W`, `PANEL_RES_H` 로 돌아요. 마지막 줄은 언제나 `PFCanvas::present()` 예요.
+- 무작위는 `esp_random()` 이에요. JavaScript 가 `Math.random()` 을 부르는 차례대로 같은 수만큼 불러요. 검사는 두 쪽에 같은 수를 넣고 그림을 견줘요. JavaScript 쪽도 `Math.floor(Math.random() * 4294967296)` 로 32비트 정수를 뽑아 정수로 견주면 두 쪽이 한 LED 도 다르지 않아요. Loopover 의 `rnd32` 가 그래요.
+
+기기에서 돌게 짜는 법이에요. ESP32-S3 는 한 프레임에 LED 8192 개를 60 fps 로 그려야 하고, 단정밀도 FPU 하나로 그려요.
+
+- 픽셀 고리 안은 정수와 고정소수점이에요. `sinf`, `expf`, `powf`, `atan2f` 같은 libm 은 `setup()` 에서 표로 지어 두고 고리에서는 표를 읽어요. Loopover 는 1024 칸 사인(Q14), 256 칸 띠 단면, 16×16 색 표를 지어요. LED 하나에 곱셈 여섯과 표 읽기 다섯이에요.
+- `double` 을 쓰지 않아요. 단정밀도 FPU 라 double 은 소프트웨어로 돌아요. `0.5` 대신 `0.5f` 이고, 검사가 double 로 올라가는 float 을 컴파일 오류로 잡아요.
+- `setup()` 뒤에는 메모리를 잡지 않아요. 화면 크기 버퍼는 `setup()` 에서 `PFMem::alloc` 로 한 번 잡아요. `malloc`, `new`, `std::`, `String` 은 쓰지 않아요. 정적 변수는 32 KB 안이에요.
+- 화면 전체를 흐리는 패스를 두지 않아요. 번짐이 필요하면 단면을 표에 미리 구워 두거나 이웃 몇 칸만 읽어요.
+- 시계는 `uint32_t` 마이크로초 누적이에요. 넘치면 저절로 돌아서 몇 시간을 켜 둬도 float 시간처럼 뭉개지지 않아요. 시간은 `update()` 가 받는 `dt` 로만 세고 `millis()` 를 부르지 않아요.
+- `floorf`, `fmodf`, `fminf`, `fmaxf` 대신 `PFMath` 의 것을 써요. 화면에는 `PFCanvas::setPixel` 로만 그려요.
+
+`study.ts` 가 331판부터의 패턴마다 쌍둥이를 재요. ESP32 컴파일러는 쓰지 않아요. 빌드 서비스가 쓰는 `firmware/toolchain/port_preset.py` 로 옮기고, `.pfm` 과 같은 모듈 SDK(`firmware/patternflow/abi/pf_module.h`)에 맞춰 PC 의 g++ 로 컴파일한 다음, 펌웨어 자리에 `tools/twin_host.cpp` 를 붙여 돌려요. 실패로 셈하는 것이에요.
+
+- 컴파일 오류. double 로 올라가는 float 도 오류로 쳐요.
+- 위에서 쓰지 않는다고 한 이름이 코드에 있을 때. 주석에 쓰는 것은 괜찮아요.
+- JavaScript 와의 어긋남. 열 때 자리와 노브마다 다섯 자리에서 처음 1초 동안 4×4 LED 칸의 평균 차이가 0.03 을 넘으면 실패예요.
+- `NAME` 이나 `KNOB_LABELS` 가 JavaScript 머리와 다르거나 화면 크기가 `@matrix` 와 다를 때. `present()` 를 거른 프레임도 실패예요.
+- `setup()` 뒤에 잡은 메모리와 프레임마다 1024 번이 넘는 libm. 정적 변수는 32 KB 까지예요.
+- 기기 프레임 추정이 16.7 ms 를 넘을 때. 같은 PC 에서 Origin 과 견준 시간에 Origin 의 기기 시간 9.81 ms 를 곱한 값이라 거칠어요. 기기에서 잰 프리셋 일곱이 이 셈의 0.56 배에서 1.23 배였어요. 10 ms 안에 두면 넉넉해요.
+
+`--only` 의 표 아래에 `twin <slug>` 줄이 나와요. Loopover 는 `gap 0.000 … libm 0.0/frame  allocs 0 … statics 6.1 KB  board ~8.7 ms` 였어요. 기기 추정은 PC 가 바쁜 정도를 타서 같은 `.h` 를 두 번 재면 7.9 ms 와 8.7 ms 처럼 한 할쯤 달라요. PC 에 `g++` 와 `python3` 가 없으면 `PF_TWIN_CXX` 와 `PF_PYTHON` 으로 가리켜요.
+
+패널에 올리는 길은 둘이에요. Pattern Lab 의 To hardware 에 `.h` 를 붙이고 Apply 를 누르면 빌드 서비스가 `.pfm` 으로 지어 Wi-Fi 로 보내요. 손으로 지으려면 저장소 뿌리에서 아래를 돌리고, 나온 `/tmp/tide/tide-pool.pfm` 을 패널 콘솔의 `/patterns` 에 올려요. `build_module.py` 는 Xtensa 툴체인이 있어야 해요.
+
+```sh
+python3 firmware/toolchain/port_preset.py --out-dir /tmp/tide incoming/pattern-study/patterns/tide-pool.h
+python3 firmware/toolchain/build_module.py --out /tmp/tide /tmp/tide/tide-pool
+```
+
+프리셋으로 펌웨어에 넣는 길도 있지만 DRAM 을 먹고 펌웨어를 고치는 일이라 바퀴는 하지 않아요.
+
 ### 하는 것
 
-`patterns/` 의 새 파일(셋 안팎)과 글이 고치라고 한 파일, 다시 지은 `index.html`, `README.md`, 새 갈래를 열 때의 `families.json` 줄이에요.
+`patterns/` 의 새 파일(331판부터는 `.js` 와 `.h` 둘씩)과 글이 고치라고 한 파일, 다시 지은 `index.html`, `README.md`, 새 갈래를 열 때의 `families.json` 줄이에요.
 
 ### 안 하는 것
 
@@ -243,9 +335,9 @@ npx tsx ../incoming/pattern-study/tools/study.ts                        # 새 �
 npx tsx ../incoming/pattern-study/tools/study.ts --check --gaps         # 마지막: 아무것도 쓰지 않고 검사
 ```
 
-`--check` 의 표에서 이번 새 패턴의 줄과 끝 두 줄 `N of N patterns pass`, `index.html is up to date` 를 「증거」에 붙여요. 주제 1 로 만든 패턴은 겨눈 지도의 `--gaps` 줄을 만들기 전과 뒤로 붙여요. 뒤는 새 패턴이 다 들어간 다음에 재요. 다른 새 패턴이 축 끝을 늘이면 칸이 움직여요. 고른 칸이 줄에서 빠졌으면 새 패턴이 거기 선 거예요. 빠지지 않았으면 그림이나 노브 범위를 고쳐 다시 재요. 주제 4 로 만든 패턴은 표의 `thirds` 칸이 증거예요. 주제 8 의 패턴은 「창작자 방향」의 되풀이와 채움 값(recur, 채움, 마지막 4분의 1, 900초)을 같이 붙여요.
+`--check` 의 표에서 이번 새 패턴의 줄과 331판부터는 그 아래 `twin` 줄, 끝 두 줄 `N of N patterns pass`, `index.html is up to date` 를 「증거」에 붙여요. 주제 1 로 만든 패턴은 겨눈 지도의 `--gaps` 줄을 만들기 전과 뒤로 붙여요. 뒤는 새 패턴이 다 들어간 다음에 재요. 다른 새 패턴이 축 끝을 늘이면 칸이 움직여요. 고른 칸이 줄에서 빠졌으면 새 패턴이 거기 선 거예요. 빠지지 않았으면 그림이나 노브 범위를 고쳐 다시 재요. 주제 4 로 만든 패턴은 표의 `thirds` 칸이 증거예요. 주제 8 의 패턴은 「창작자 방향」의 되풀이와 채움 값(recur, 채움, 마지막 4분의 1, 900초)을 같이 붙여요.
 
-`git diff --stat origin/dev -- incoming/pattern-study` 에는 `patterns/` 의 이번 파일과 `README.md`, `index.html` 만 보여야 해요. 새 갈래를 열었으면 `families.json` 도 보여요.
+`git diff --stat origin/dev -- incoming/pattern-study` 에는 `patterns/` 의 이번 `.js` 와 `.h` 와 `README.md`, `index.html` 만 보여야 해요. 새 갈래를 열었으면 `families.json` 도 보여요.
 
 PR 의 GitHub 검사(`Drift checks` 도)가 빨가면 2분 점검이 머지하지 않아요. 그 바퀴가 고쳐요.
 
