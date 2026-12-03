@@ -16,8 +16,8 @@
 // Knob 3: Points. How many points the cloud has, from 8 at -1 to 48 at 1, 28 at 0 where it opens. The fewer, the larger each dot. With 8 the hull has 6 corners on average and a line can keep one for 25 s; with 48 on the ring it has 12, up to 18.
 // Knob 4: Wobble. How far each point shakes about its place, from none at 0 to 7.5 LED either way at 1, each point on a rhythm of its own (3 to 8 s). At the opening 0.06 the hull is almost still and only the slow drift moves it, and a line has held one corner for 16 s; at 1 no line holds a corner longer than 4 s, corners flicker on and off the hull and the lines jump between them.
 //
-// The picture. The cloud stands in the upper part of the panel, its hull a faint blue polygon with a soft outline 3 LED wide. Round it turn pairs of parallel lines, a 2 LED core soft out to 4.5, fading with distance from the corner they touch, each in its pair's colour and reaching the panel's edges. A pair's two lines touch an antipodal pair of corners, which sit big in the pair's colour, and a thin chord joins them: the width of the hull in that direction. When a line comes level with a hull edge, the touched corner passes to the next one, and that edge glows in the pair's colour and fades over 0.45 s. Below, a strip graph plots the width of the hull against the angle of the lines, 0 to 180 degrees across the 64 columns, 0.5 LED of height to the LED of width, and each pair is a marker running along it, with a dot on the curve.
-// The finds. Three things are read off that curve every frame and shown as a tick under it: the narrowest width (icy mint), the diameter, the widest (warm yellow), and the angle of the rectangle round the hull of least area (pale pink, twice, 90 degrees apart). When a pair's marker passes one of them, the pair's chord flashes in that colour on the hull and the tick flares on the strip. The rectangle's four sides flash pink at the angle of least area, and one of its sides always lies along a hull edge, as the least one does.
+// The picture. The cloud stands in the upper part of the panel, its hull a faint blue polygon with a soft outline 3 LED wide. Round it turn pairs of parallel lines, a 2 LED core soft out to 4.5, fading with distance from the corner they touch, each in its pair's colour and reaching the panel's edges. A pair's two lines touch an antipodal pair of corners, which sit big in the pair's colour, and a thin chord joins them: the width of the hull in that direction. When a line comes level with a hull edge, the touched corner passes to the next one, and that edge glows in the pair's colour and fades over 0.45 s. Below, a strip graph plots the width of the hull against the angle of the lines, 0 to 180 degrees across the 64 columns, 0.36 LED of height to the LED of width, and each pair is a marker running along it, with a dot on the curve.
+// The finds. Three things are read off that curve every frame and shown as a tick under it: the narrowest width (icy mint), the diameter, the widest (warm yellow), and the angle of the rectangle round the hull of least area (pale pink, twice, 90 degrees apart). When a pair's marker passes one of them, the pair's chord flashes in that colour on the hull and the tick flares on the strip. The rectangle's four sides flash pink at the angle of least area, and one of its sides lies along a hull edge, as the least one does, to within a column of the strip (1.4 degrees).
 // The drift. The lines turn at 6.7 degrees a second on average, between 3.5 and 10, their speed on two rhythms of 23 and 37 s. The cloud turns once round in 159 s with a sway of 107 s, and swings, stretches and slides on rhythms of 47, 53, 60, 67 and 77 s, and each point also drifts about its place on a rhythm of its own, 26 to 65 s, so the hull is never the same and the lines never meet it twice the same way.
 //
 // The device twin, rotating-calipers.h, draws the same frames. The points are integers in sixteenths of a LED, the hull is Andrew's monotone chain on integer cross products, every comparison is an integer one, the clocks count microseconds in 32 bits, and every random number is one 32-bit draw, so a .h that draws esp_random() where this draws Math.random() matches it frame for frame.
@@ -666,7 +666,7 @@ const ease = (t, T) => {
   const e = ((t * 255) / T) | 0;
   return (e * e) >> 8;
 };
-const curveY = (w) => BASE_ROW * 16 - (w >> 1 > 400 ? 400 : w >> 1);
+const curveY = (w) => BASE_ROW * 16 - ((w * 23) >> 6 > 400 ? 400 : (w * 23) >> 6);
 
 export function draw(display, params) {
   if (!params.st || !params.st.ready) update(0, null, params);
@@ -692,8 +692,8 @@ export function draw(display, params) {
   // ---- the graph: the width of the hull at each angle
   const w = st.w;
   for (let c = 0; c < 64; c++) {
-    let h = w[c] >> 5;
-    let fr = (w[c] & 31) * 8;
+    let h = (w[c] * 23) >> 10;
+    let fr = ((w[c] * 23) & 1023) >> 2;
     if (h >= BAR_MAX) {
       h = BAR_MAX;
       fr = 0;

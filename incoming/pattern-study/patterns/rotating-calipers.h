@@ -638,7 +638,7 @@ inline int ease(int t, int T) {
   return (e * e) >> 8;
 }
 inline int curveY(int wd) {
-  const int h = wd >> 1;
+  const int h = (wd * 23) >> 6;
   return BASE_ROW * 16 - (h > 400 ? 400 : h);
 }
 
@@ -662,8 +662,8 @@ void draw() {
 
   // ---- the graph: the width of the hull at each angle
   for (int c = 0; c < 64; c++) {
-    int h = w[c] >> 5;
-    int fr = (w[c] & 31) * 8;
+    int h = (w[c] * 23) >> 10;
+    int fr = ((w[c] * 23) & 1023) >> 2;
     if (h >= BAR_MAX) {
       h = BAR_MAX;
       fr = 0;
