@@ -21,7 +21,7 @@
 const W = 64, H = 128, SS = 2, SW = W * SS, SH = H * SS;
 const { floor, ceil, sin, cos, sqrt, exp, min, max, PI } = Math;
 const TAU = 2 * PI;
-const NS = 64;               // rows in one lap of the ring
+const NS = 48;               // rows in one lap of the ring
 const NR = 2 * NS + 1;       // rows kept: two laps, for the bands that go round twice
 const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sinC = (x) => sin(TAU * x);       // x in turns
@@ -261,12 +261,25 @@ function fillTri(p, A, ao, B, bo, C, co, seam) {
   const ya = max(0, floor(min(y0, y0 + dy1, y0 + dy2))), yb = min(SH - 1, floor(max(y0, y0 + dy1, y0 + dy2)));
   const zb = p.zb, sr = p.sr, sg = p.sg, sb = p.sb;
   const qx = xa + 0.5 - x0;
+  // each corner weight is linear along a row, so the inside of the triangle is one run of samples
+  const E = 3e-4, nx = xb - xa;
+  const i0 = w0x > 1e-9 || w0x < -1e-9 ? 1 / w0x : 0;
+  const i1 = w1x > 1e-9 || w1x < -1e-9 ? 1 / w1x : 0;
+  const i2 = w2x > 1e-9 || w2x < -1e-9 ? 1 / w2x : 0;
   for (let y = ya; y <= yb; y++) {
     const qy = y + 0.5 - y0;
     let a1 = w1x * qx + w1y * qy, a2 = w2x * qx + w2y * qy, a0 = 1 - a1 - a2;
-    let z = z0 + zx * qx + zy * qy, r = r0 + rx * qx + ry * qy, g = g0 + gx * qx + gy * qy, b = b0 + bx * qx + by * qy;
-    let idx = y * SW + xa;
-    for (let x = xa; x <= xb; x++, idx++) {
+    let lo = 0, hi = nx, v;
+    if (w0x > 1e-9) { v = (-E - a0) * i0; if (v > lo) lo = v; } else if (w0x < -1e-9) { v = (-E - a0) * i0; if (v < hi) hi = v; } else if (a0 < -E) continue;
+    if (w1x > 1e-9) { v = (-E - a1) * i1; if (v > lo) lo = v; } else if (w1x < -1e-9) { v = (-E - a1) * i1; if (v < hi) hi = v; } else if (a1 < -E) continue;
+    if (w2x > 1e-9) { v = (-E - a2) * i2; if (v > lo) lo = v; } else if (w2x < -1e-9) { v = (-E - a2) * i2; if (v < hi) hi = v; } else if (a2 < -E) continue;
+    if (lo > hi) continue;
+    const k0 = ceil(lo), k1 = floor(hi);
+    if (k0 > k1) continue;
+    a0 += w0x * k0; a1 += w1x * k0; a2 += w2x * k0;
+    let z = z0 + zx * (qx + k0) + zy * qy, r = r0 + rx * (qx + k0) + ry * qy, g = g0 + gx * (qx + k0) + gy * qy, b = b0 + bx * (qx + k0) + by * qy;
+    let idx = y * SW + xa + k0;
+    for (let x = k0; x <= k1; x++, idx++) {
       if (a0 >= -1e-4 && a1 >= -1e-4 && a2 >= -1e-4 && z > zb[idx]) {
         zb[idx] = z; sr[idx] = r; sg[idx] = g; sb[idx] = b;
       }

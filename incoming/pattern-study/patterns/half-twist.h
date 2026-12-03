@@ -40,7 +40,7 @@ constexpr int FRAME_H = 128;
 constexpr int SS = 2;
 constexpr int SW = FRAME_W * SS;
 constexpr int SH = FRAME_H * SS;
-constexpr int NS = 64;              // rows in one lap of the ring
+constexpr int NS = 48;              // rows in one lap of the ring
 constexpr int NR = 2 * NS + 1;      // two laps kept, for the bands that go round twice
 constexpr int ND = 20;              // slow wanderers
 constexpr float K_TAU = 6.28318530718f;
@@ -317,12 +317,29 @@ void fillTri(const float* A, const float* B, const float* C, float seam) {
   xa = xa < 0 ? 0 : xa; xb = xb > SW - 1 ? SW - 1 : xb;
   ya = ya < 0 ? 0 : ya; yb = yb > SH - 1 ? SH - 1 : yb;
   const float qx = (float)xa + 0.5f - x0;
+  // each corner weight is linear along a row, so the inside of the triangle is one run of samples
+  const float E = 3e-4f, nx = (float)(xb - xa);
+  const float i0 = (w0x > 1e-9f || w0x < -1e-9f) ? 1.0f / w0x : 0.0f;
+  const float i1 = (w1x > 1e-9f || w1x < -1e-9f) ? 1.0f / w1x : 0.0f;
+  const float i2 = (w2x > 1e-9f || w2x < -1e-9f) ? 1.0f / w2x : 0.0f;
   for (int y = ya; y <= yb; y++) {
     const float qy = (float)y + 0.5f - y0;
     float a1 = w1x * qx + w1y * qy, a2 = w2x * qx + w2y * qy, a0 = 1.0f - a1 - a2;
-    float z = z0 + zx * qx + zy * qy, r = r0 + rx * qx + ry * qy, g = g0 + gxs * qx + gys * qy, b = b0 + bx * qx + by * qy;
-    int idx = y * SW + xa;
-    for (int x = xa; x <= xb; x++, idx++) {
+    float lo = 0.0f, hi = nx, v;
+    if (w0x > 1e-9f) { v = (-E - a0) * i0; if (v > lo) lo = v; } else if (w0x < -1e-9f) { v = (-E - a0) * i0; if (v < hi) hi = v; } else if (a0 < -E) continue;
+    if (w1x > 1e-9f) { v = (-E - a1) * i1; if (v > lo) lo = v; } else if (w1x < -1e-9f) { v = (-E - a1) * i1; if (v < hi) hi = v; } else if (a1 < -E) continue;
+    if (w2x > 1e-9f) { v = (-E - a2) * i2; if (v > lo) lo = v; } else if (w2x < -1e-9f) { v = (-E - a2) * i2; if (v < hi) hi = v; } else if (a2 < -E) continue;
+    if (lo > hi) continue;
+    int k0 = (int)lo;
+    if ((float)k0 < lo) k0++;
+    const int k1 = (int)hi;
+    if (k0 > k1) continue;
+    const float fk = (float)k0;
+    a0 += w0x * fk; a1 += w1x * fk; a2 += w2x * fk;
+    const float qk = qx + fk;
+    float z = z0 + zx * qk + zy * qy, r = r0 + rx * qk + ry * qy, g = g0 + gxs * qk + gys * qy, b = b0 + bx * qk + by * qy;
+    int idx = y * SW + xa + k0;
+    for (int x = k0; x <= k1; x++, idx++) {
       if (a0 >= -1e-4f && a1 >= -1e-4f && a2 >= -1e-4f) {
         const int zi = (int)z;
         if (zi > (int)zb[idx]) {
