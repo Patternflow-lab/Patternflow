@@ -724,5 +724,10 @@
   "sorting": { "label": "정렬 알고리즘", "color": "#50e952" },
   "isometric": { "label": "등각 블록", "color": "#cdd88b" },
   "tubelight": { "label": "형광등 빛", "color": "#ec3af6" },
-  "sgraffito": { "label": "스그라피토", "color": "#d99288" }
+  "sgraffito": { "label": "스그라피토", "color": "#d99288" },
+  "randomforest": { "label": "랜덤 포레스트", "color": "#f2a93b" },
+  "plasmaglobe": { "label": "플라스마 구", "color": "#b14dff" },
+  "eulerdiagram": { "label": "오일러 도형", "color": "#35d6c4" },
+  "qualitydiversity": { "label": "품질 다양성", "color": "#e0516b" },
+  "onesided": { "label": "한 면 곡면", "color": "#7fb3ff" }
 }
