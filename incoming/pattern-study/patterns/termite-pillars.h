@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Termite Pillars
 // Author:  patternflow-lab
-// Lineage: Deneubourg's model of pillar building in termites (Jean-Louis Deneubourg, 1977, year from memory) and the queen's template for the royal chamber (Bonabeau and others, 1998, year from memory); the agents, the rain and the drawing original, pattern round 337
+// Lineage: Deneubourg's model of pillar building in termites (1977) and the queen's template for the royal chamber (Bonabeau and others, 1998), years from memory; the agents, the soils, the rain and the drawing original, pattern round 337
 // Twin:    incoming/pattern-study/patterns/termite-pillars.js (the JavaScript is the source of truth)
 //
 // The device's copy of Termite Pillars, in the form Pattern Lab's C++ export
@@ -12,24 +12,30 @@
 // Cost. Everything after setup() is integer arithmetic and no libm call runs.
 // setup() builds the tables (a 1024-step sine from an integer polynomial, the
 // drop chances, the pellet and dimple stamps, the queen's ring and the trail
-// bands with their square roots counted out, the light, the cast shadow and a
-// colour table of 16 heights by 64 lights) and takes from PFMem the soil (a
-// 64 x 128 int16 field), five 32 x 64 int32 grids (the pheromone and its
-// spare, the crowding and its spare, the fresh cement), three 32 x 64 byte
-// grids for the template and a 64 x 128 byte grid where the workers are
-// marked. The simulation runs in steps of 1/60 s: each worker smells three
-// cells of the pheromone, moves and now and then drops a 3 x 3 pellet or comes
-// up elsewhere with a new one; eight raindrop impacts (hundreds under a
-// shower) each read a LED and its four neighbours; a sixteenth of the rows
+// bands with their square roots counted out, the light, the cast shadow, the
+// clouds' easing, the light under a cloud and on wet soil) and takes from
+// PFMem the height (a 64 x 128 int16 field), five 32 x 64 int32 grids (the
+// pheromone and its spare, the crowding and its spare, the fresh cement),
+// three 32 x 64 byte grids for the template, three 64 x 128 byte fields (the
+// workers' marks, the soil's colour, the light on each LED), the colour table
+// of 16 soils by 16 heights by 32 lights, and where a worker smells and steps
+// for each of 1024 headings. The simulation runs in steps of 1/60 s: each
+// worker smells three cells of the pheromone, moves and now and then drops a
+// 3 x 3 pellet or comes up elsewhere with a new one; sixteen slump impacts
+// (hundreds more under a shower) each read a LED and its four neighbours;
+// every fourth step 8 rows of the soil's colour blur; a sixteenth of the rows
 // settle by the soil taken from below; 128 rows dry. Every second step the
 // fresh cement feeds the two grids and one diffusion pass runs over the
 // pheromone grid and two over the crowding grid, 2048 cells each, and every
-// eighth step the template grid is rebuilt. 80 s of steps, 4800, run ahead in
-// the first six updates. A frame first rebuilds the light and shadow tables
-// for the sky (576 entries) and the haze of each pheromone cell (2048), then
-// a LED reads five heights, carries the sun's line along its row, and reads
-// the light, shadow and colour tables, its haze and its mark. Statics come to
-// about 24 KB. The clocks are integer microseconds.
+// sixteenth step the template grid is rebuilt. 80 s of steps, 4800, run ahead
+// in the first six updates. A frame rebuilds the light and shadow tables for
+// the sky (576 entries), hashes 250 cloud lattice points and eases them into
+// 800, shades half the 2048 cloud cells and works out the haze of each
+// pheromone cell (2048). It relights a quarter of the rows: a LED there reads
+// five heights and carries the sun's line along its row. Then every LED reads
+// its light, its cloud, the wet tables while its row is wet, the colour table,
+// its haze and its mark. Statics come to about 29 KB. The clocks are integer
+// microseconds.
 
 #pragma once
 #include <Arduino.h>
@@ -86,7 +92,18 @@ uint8_t LIT[512];
 uint8_t SHD[64];
 uint8_t LITF[512];  // the same two under this frame's sky
 uint8_t SHDF[64];
-uint8_t COL[16 * 64 * 3];
+int16_t SM[256];    // the clouds' easing between lattice points
+constexpr int32_t CLS = 209715;  // a 2 LED cell on the clouds' lattice, where 2^21 is a step of 20 LED
+uint8_t CL[CN];     // this frame's cloud shadow by cell, in tenths of 256
+uint8_t CLT[18 * 64];  // the light under a cloud, by its shade in tenths of 256 and the light
+uint8_t WL[16 * 64], WS[16 * 64];  // wet soil by how wet and the light: the light, and the sheen
+uint16_t WT[64];    // this row's wetness by height / 64, as a row of WL and WS
+int16_t LV[250];    // this frame's lattice values, the 20 LED octave and the 10 LED one
+int16_t RX[800];    // and eased across the panel, row by lattice row
+// a worker over the soil, by its mark: none, head, the LED behind, head with a pellet
+const int MR[4] = {256, 176, 186, 156};
+const int MG[4] = {256, 166, 178, 144};
+const int MB[4] = {256, 160, 172, 136};
 
 int16_t* hf = nullptr;    // the soil
 int32_t* Pf = nullptr;    // the pheromone
@@ -98,6 +115,11 @@ uint8_t* TMf = nullptr;   // how readily a pellet is dropped
 uint8_t* TPf = nullptr;   // how readily the soil is dug
 uint8_t* TZf = nullptr;   // the template's haze
 uint8_t* markf = nullptr; // the workers, for the picture
+uint8_t* soilf = nullptr; // the soil's colour, 0 grey clay to 255 pale sand
+uint8_t* COLf = nullptr;  // colour by soil (16), height (16) and light (32)
+uint8_t* lcf = nullptr;   // the light on each LED, renewed a quarter of the rows a frame
+int16_t* SOf = nullptr;   // by heading: where a worker smells, across and along, and its step, across and along
+uint32_t fc = 0;          // frames drawn
 
 int32_t ax[CAP], ay[CAP], ah[CAP], tw[CAP];
 uint8_t carry[CAP];
@@ -116,6 +138,10 @@ int32_t rainT = 3000, rainLeft = 0, rainNow = 0, wet = 0, rainRow = 0, rainV = 0
 int32_t rowWet[FRAME_H];  // how wet each row of the floor is
 uint32_t sa = 0x40000000u, sb = 0x9e3779b9u;  // the sun's height
 uint8_t HZ[CN];  // this frame's haze by pheromone cell
+int era = 128, nestX = 32, nestY = 64;  // the soil being dug and where the workers come up
+uint32_t eA = 0, eB = 0, nA = 0, nB = 0, nC = 0, nD = 0;  // their clocks, in steps
+uint32_t clx = 0, cly = 0, cs = 0, sc = 0;  // the clouds' drift, their seed and their cover
+int cvx = 0, cvy = 0;
 
 // xorshift32
 inline uint32_t rng() {
@@ -131,9 +157,16 @@ inline int below(int n) { return (int)(((rng() >> 16) * (uint32_t)n) >> 16); }
 inline int32_t imin(int32_t a, int32_t b) { return a < b ? a : b; }
 inline int32_t glide(int32_t v, int32_t to, int32_t sp) { return v + (to > v ? imin(sp, to - v) : -imin(sp, v - to)); }
 
+// the clouds' noise at a lattice point
+inline int lat(uint32_t ix, uint32_t iy, uint32_t s) {
+  uint32_t h = (ix * 0x27d4eb2du) ^ (iy * 0x165667b1u) ^ s;
+  h = (h ^ (h >> 15)) * 0x2c1b3c6du;
+  return (int)(h >> 24);
+}
+
 inline int32_t sense(const int32_t* P, int x, int y, int a) {
-  const int sx = (x + ((SIN[(a + 256) & 1023] * SD) >> 14)) & XM;
-  const int sy = (y + ((SIN[a & 1023] * SD) >> 14)) & YM;
+  const int sx = (x + SOf[a & 1023]) & XM;
+  const int sy = (y + SOf[1024 + (a & 1023)]) & YM;
   return P[(sx >> 9) + ((sy >> 9) << 5)];
 }
 
@@ -163,6 +196,7 @@ inline void drop(int lx, int ly) {
       const int p = row + ((lx + i - 1) & (FRAME_W - 1));
       const int v = h[p] + KD[j * 3 + i];
       h[p] = (int16_t)(v > HMAX ? HMAX : v);
+      soilf[p] = (uint8_t)(soilf[p] + (((era - soilf[p]) * KD[j * 3 + i]) >> 6));
     }
   }
 }
@@ -205,6 +239,8 @@ inline void slump(int n, int thr, int f, int c0) {
       const int m = (d * f) >> 9;
       h[p] = (int16_t)(c - m);
       h[q] = (int16_t)(b + m);
+      // the slumped soil mixes its colour into the LED it lands on
+      soilf[q] = (uint8_t)(soilf[q] + (((soilf[p] - soilf[q]) * (m > 63 ? 64 : m)) >> 8));
     }
   }
 }
@@ -258,19 +294,44 @@ inline void templ() {
 // one pass of diffusion on the pheromone grid from src into dst
 inline int32_t diffuse(const int32_t* src, int32_t* dst, int dq, int k, int axq, int ayq, int sx, int sy) {
   int32_t sum = 0;
+  if (!axq && !ayq) {
+    // no wind: the same pass with the neighbours walked along the row
+    for (int cy = 0; cy < CH; cy++) {
+      const int32_t* rU = src + (((cy - 1) & (CH - 1)) << 5);
+      const int32_t* rC = src + (cy << 5);
+      const int32_t* rD = src + (((cy + 1) & (CH - 1)) << 5);
+      int32_t* o = dst + (cy << 5);
+      int32_t le = rC[CW - 1], c = rC[0];
+      for (int cx = 0; cx < CW; cx++) {
+        const int32_t ri = rC[(cx + 1) & (CW - 1)];
+        int32_t v = c + (((le + ri + rU[cx] + rD[cx] - 4 * c) * dq) >> 8) - (((c >> 4) * k) >> 12);
+        v = v < 0 ? 0 : v > PMAX ? PMAX : v;
+        o[cx] = v;
+        sum += v;
+        le = c;
+        c = ri;
+      }
+    }
+    return sum;
+  }
+  // the wind: a pull from the upwind neighbour across and the one along
   for (int cy = 0; cy < CH; cy++) {
-    const int ru = ((cy - 1) & (CH - 1)) << 5, rc = cy << 5, rd = ((cy + 1) & (CH - 1)) << 5;
-    const int rw = sy > 0 ? ru : rd;
+    const int32_t* rU = src + (((cy - 1) & (CH - 1)) << 5);
+    const int32_t* rC = src + (cy << 5);
+    const int32_t* rD = src + (((cy + 1) & (CH - 1)) << 5);
+    const int32_t* rW = sy > 0 ? rU : rD;
+    int32_t* o = dst + (cy << 5);
+    int32_t le = rC[CW - 1], c = rC[0];
     for (int cx = 0; cx < CW; cx++) {
-      const int xl = (cx - 1) & (CW - 1), xr = (cx + 1) & (CW - 1);
-      const int32_t c = src[rc + cx];
-      const int32_t s = src[rc + xl] + src[rc + xr] + src[ru + cx] + src[rd + cx];
-      int32_t v = c + (((s - 4 * c) * dq) >> 8) - (((c >> 4) * k) >> 12);
-      if (axq) v += ((src[rc + (sx > 0 ? xl : xr)] - c) * axq) >> 8;
-      if (ayq) v += ((src[rw + cx] - c) * ayq) >> 8;
+      const int32_t ri = rC[(cx + 1) & (CW - 1)];
+      int32_t v = c + (((le + ri + rU[cx] + rD[cx] - 4 * c) * dq) >> 8) - (((c >> 4) * k) >> 12);
+      v += (((sx > 0 ? le : ri) - c) * axq) >> 8;
+      v += ((rW[cx] - c) * ayq) >> 8;
       v = v < 0 ? 0 : v > PMAX ? PMAX : v;
-      dst[rc + cx] = v;
+      o[cx] = v;
       sum += v;
+      le = c;
+      c = ri;
     }
   }
   return sum;
@@ -279,6 +340,17 @@ inline int32_t diffuse(const int32_t* src, int32_t* dst, int dq, int k, int axq,
 void step() {
   tick++;
   int32_t* P = Pf;
+  // the soil being dug, on clocks of 97 and 151 s, and the nest the workers come up round, on 53 and 131 s
+  // across and 79 and 167 s along
+  eA += 737961u;
+  eB += 474055u;
+  nA += 1350616u;
+  nB += 546437u;
+  nC += 906111u;
+  nD += 428645u;
+  era = 128 + ((SIN[eA >> 22] * 70) >> 14) + ((SIN[eB >> 22] * 57) >> 14);
+  nestX = 32 + ((SIN[nA >> 22] * 22) >> 14) + ((SIN[nB >> 22] * 10) >> 14);
+  nestY = 64 + ((SIN[nC >> 22] * 40) >> 14) + ((SIN[nD >> 22] * 20) >> 14);
 
   // the workers
   for (int i = 0; i < nW; i++) {
@@ -295,8 +367,8 @@ void step() {
       a += (int)(r & 127) - 64;
     }
     a &= 1023;
-    const int nx = (x + ((SIN[(a + 256) & 1023] * SPD) >> 14)) & XM;
-    const int ny = (y + ((SIN[a] * SPD) >> 14)) & YM;
+    const int nx = (x + SOf[2048 + a]) & XM;
+    const int ny = (y + SOf[3072 + a]) & YM;
     ax[i] = nx;
     ay[i] = ny;
     ah[i] = a;
@@ -317,10 +389,17 @@ void step() {
         tw[i] = 30 + (u & 63);
       }
     } else if (--tw[i] <= 0) {
-      // down a gallery for soil and up again somewhere else: of two places, the one the template digs more
+      // down a gallery for soil and up again somewhere else: round the nest, or with a template, of two places
+      // the one it digs more
       uint32_t p = rng();
       const uint32_t p2 = rng();
-      if (TPf[((p2 >> 9) & 31) + (((p2 >> 26) & 63) << 5)] > TPf[((p >> 9) & 31) + (((p >> 26) & 63) << 5)]) p = p2;
+      if (mode & 1) {
+        if (TPf[((p2 >> 9) & 31) + (((p2 >> 26) & 63) << 5)] > TPf[((p >> 9) & 31) + (((p >> 26) & 63) << 5)]) p = p2;
+      } else {
+        const int ux = ((int)((p >> 8) & 63) - nestX + 32) & 63, uy = ((int)((p >> 25) & 127) - nestY + 64) & 127;
+        const int vx = ((int)((p2 >> 8) & 63) - nestX + 32) & 63, vy = ((int)((p2 >> 25) & 127) - nestY + 64) & 127;
+        if ((vx - 32) * (vx - 32) + (vy - 64) * (vy - 64) < (ux - 32) * (ux - 32) + (uy - 64) * (uy - 64)) p = p2;
+      }
       const int ex = (int)(p & XM), ey = (int)((p >> 17) & YM);
       ax[i] = ex;
       ay[i] = ey;
@@ -361,6 +440,17 @@ void step() {
 
   // the soil: faces too steep to stand slump; a shower slumps every slope
   slump(8, TALUS, 256, -1000);
+  // and the old ones weather: a few drops of dew a step on any slope
+  slump(8, 60, 64, -1000);
+  // the colours of the soil run into each other: every fourth step a sixteenth of the rows
+  if ((tick & 3) == 0) {
+    for (int y = (int)((tick >> 2) & 15); y < FRAME_H; y += 16) {
+      const int ru = ((y - 1) & (FRAME_H - 1)) * FRAME_W, rc = y * FRAME_W, rd = ((y + 1) & (FRAME_H - 1)) * FRAME_W;
+      for (int x = 0; x < FRAME_W; x++)
+        soilf[rc + x] = (uint8_t)((soilf[rc + x] * 4 + soilf[rc + ((x - 1) & (FRAME_W - 1))] + soilf[rc + ((x + 1) & (FRAME_W - 1))] +
+                                   soilf[ru + x] + soilf[rd + x] + 4) >> 3);
+    }
+  }
   // the floor settles by the soil taken from below: every LED once in 16 steps
   if ((tick & 15) == 0) {
     cut = debt >> 13;
@@ -377,7 +467,7 @@ void step() {
   if (rainLeft > 0) {
     rainRow += rainV;
     const int c = rainRow >> 8;
-    slump(rainNow, 12, 192, c);
+    slump(rainNow, 64, 192, c);
     for (int y = c - 24; y <= c + 24; y++)
       if (y >= 0 && y < FRAME_H) rowWet[y] = rowWet[y] + 3000 > 65535 ? 65535 : rowWet[y] + 3000;
     rainLeft--;
@@ -422,7 +512,7 @@ void step() {
   }
   wa = glide(wa, wta, 6);
 
-  if ((tick & 7) == 0) templ();
+  if ((tick & 15) == 0) templ();
 }
 
 void prime() {
@@ -450,6 +540,24 @@ void prime() {
   fT = 1500 + below(1500);
   wT = 2400 + below(2400);
   rainT = 600 + below(rainGap >> 1);
+  eA = rng();
+  eB = rng();
+  nA = rng();
+  nB = rng();
+  nC = rng();
+  nD = rng();
+  era = 128 + ((SIN[eA >> 22] * 70) >> 14) + ((SIN[eB >> 22] * 57) >> 14);
+  const int pc = below(1024), pd = below(1024);
+  clx = rng();
+  cly = rng();
+  cs = rng();
+  cvx = below(2) ? 3 : -3;
+  cvy = below(2) ? 10 : -10;
+  for (int y = 0; y < FRAME_H; y++)
+    for (int x = 0; x < FRAME_W; x++) {
+      const int v = era + ((48 * SIN[(x * 9 + y * 5 + pc) & 1023] + 32 * SIN[(y * 11 - x * 6 + pd) & 1023]) >> 14);
+      soilf[y * FRAME_W + x] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
+    }
   templ();
 }
 
@@ -513,22 +621,14 @@ void setup() {
     LIT[i] = (uint8_t)(v < 0 ? 0 : v > 63 ? 63 : v);
   }
   for (int i = 0; i < 64; i++) SHD[i] = (uint8_t)(i >= 24 ? 10 : 64 - (i * 54) / 24);
-  {
-    static const int SH[2][3] = {{70, 46, 46}, {96, 72, 66}};
-    static const int MD[2][3] = {{150, 80, 54}, {196, 140, 96}};
-    static const int LT[2][3] = {{196, 112, 70}, {250, 222, 168}};
-    for (int hb = 0; hb < 16; hb++) {
-      const int u = hb < 3 ? 0 : ((hb - 3) * 256) / 12;
-      for (int l = 0; l < 64; l++)
-        for (int c = 0; c < 3; c++) {
-          const int s = SH[0][c] + (((SH[1][c] - SH[0][c]) * u) >> 8);
-          const int m = MD[0][c] + (((MD[1][c] - MD[0][c]) * u) >> 8);
-          const int t = LT[0][c] + (((LT[1][c] - LT[0][c]) * u) >> 8);
-          const int v = l < 32 ? s + (((m - s) * l) >> 5) : m + (((t - m) * (l - 32)) >> 5);
-          COL[(hb * 64 + l) * 3 + c] = (uint8_t)v;
-        }
+  for (int f = 0; f < 256; f++) SM[f] = (int16_t)((f * f * (768 - 2 * f)) >> 16);
+  for (int q = 0; q < 18; q++)
+    for (int l = 0; l < 64; l++) CLT[q * 64 + l] = (uint8_t)(12 + (((l - 12) * (256 - q * 10)) >> 8));
+  for (int q = 0; q < 16; q++)
+    for (int l = 0; l < 64; l++) {
+      WL[q * 64 + l] = (uint8_t)(l - ((l * q * 17) >> 10));
+      WS[q * 64 + l] = (uint8_t)(((l > 40 ? l - 40 : 0) * q * 17) >> 7);
     }
-  }
   hf = (int16_t*)PFMem::alloc(N * sizeof(int16_t));
   Pf = (int32_t*)PFMem::alloc(CN * sizeof(int32_t));
   Qf = (int32_t*)PFMem::alloc(CN * sizeof(int32_t));
@@ -539,6 +639,47 @@ void setup() {
   TPf = (uint8_t*)PFMem::alloc(CN);
   TZf = (uint8_t*)PFMem::alloc(CN);
   markf = (uint8_t*)PFMem::alloc(N);
+  soilf = (uint8_t*)PFMem::alloc(N);
+  COLf = (uint8_t*)PFMem::alloc(16 * 16 * 32 * 3);
+  lcf = (uint8_t*)PFMem::alloc(N);
+  SOf = (int16_t*)PFMem::alloc(4096 * sizeof(int16_t));
+  if (SOf)
+    for (int a = 0; a < 1024; a++) {
+      SOf[a] = (int16_t)((SIN[(a + 256) & 1023] * SD) >> 14);
+      SOf[1024 + a] = (int16_t)((SIN[a] * SD) >> 14);
+      SOf[2048 + a] = (int16_t)((SIN[(a + 256) & 1023] * SPD) >> 14);
+      SOf[3072 + a] = (int16_t)((SIN[a] * SPD) >> 14);
+    }
+  // soil colour by the soil's own colour, height and light. Four soils a worker can bring up: grey clay, red
+  // laterite, ochre, pale sand. Each lights from a cool brown shadow through its own colour to a warm lit
+  // face, and its tops pale
+  if (COLf) {
+    static const int A[4][3] = {{128, 108, 96}, {172, 74, 48}, {192, 134, 62}, {204, 172, 124}};
+    static const int PL[3] = {250, 226, 180};
+    for (int si = 0; si < 16; si++) {
+      const int t = si * 17;
+      const int sg = t < 85 ? 0 : t < 170 ? 1 : 2;
+      const int f = ((t - sg * 85) * 256) / 85;
+      for (int hb = 0; hb < 16; hb++) {
+        const int u = hb < 3 ? 0 : ((hb - 3) * 256) / 12;
+        for (int c = 0; c < 3; c++) {
+          const int a = A[sg][c] + (((A[sg + 1][c] - A[sg][c]) * f) >> 8);
+          const int m = a + (((((PL[c] - a) * 108) >> 8) * u) >> 8);
+          const int sh = ((m * 100) >> 8) + (c == 2 ? 14 : c == 1 ? 7 : 5);
+          int tl = (a * 304) >> 8;
+          tl = tl > 255 ? 255 : tl;
+          const int th = m + (((PL[c] - m) * 150) >> 8);
+          const int t2 = tl + (((th - tl) * u) >> 8);
+          for (int l = 0; l < 32; l++) {
+            const int q = l * 2;
+            int v = q < 32 ? sh + (((m - sh) * q) >> 5) : m + (((t2 - m) * (q - 32)) >> 5);
+            v = v < 0 ? 0 : v > 255 ? 255 : v;
+            COLf[(((si << 4) | hb) * 32 + l) * 3 + c] = (uint8_t)v;
+          }
+        }
+      }
+    }
+  }
   if (Pf && Qf && If && Jf && Ff && markf)
     for (int c = 0; c < CN; c++) Pf[c] = Qf[c] = If[c] = Jf[c] = Ff[c] = 0;
   if (markf)
@@ -550,7 +691,7 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 1, &cementK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &workersK, 120.0f, 480.0f, 360.0f / 48.0f);
   PFParams::apply(input, 3, &rainK, 0.0f, 1.0f, 1.0f / 48.0f);
-  if (!hf || !Pf || !Qf || !If || !Jf || !Ff || !TMf || !TPf || !TZf || !markf) return;
+  if (!hf || !Pf || !Qf || !If || !Jf || !Ff || !TMf || !TPf || !TZf || !markf || !soilf || !COLf || !lcf || !SOf) return;
 
   const float tk = tplK < 0.0f ? 0.0f : tplK > 3.0f ? 3.0f : tplK;
   const float ck = cementK < 0.0f ? 0.0f : cementK > 4.0f ? 4.0f : cementK;
@@ -571,7 +712,7 @@ void update(float dt, const InputFrame& input) {
   nW = PFMath::ifloor(wk);
   const int rq = PFMath::ifloor(rk * 1024.0f);
   rainGap = 3000 - ((2600 * rq) >> 10);
-  rainImp = 400 + ((1100 * rq) >> 10);
+  rainImp = 300 + ((800 * rq) >> 10);
 
   if (!primed) {
     primed = true;
@@ -589,6 +730,10 @@ void update(float dt, const InputFrame& input) {
   us = us > 200000 ? 200000 : us;
   sa += (uint32_t)us * 116u;
   sb += (uint32_t)us * 73u;
+  // the clouds drift about 3 LED a second, and how much of the sky they cover turns on a 70 s clock
+  sc += (uint32_t)us * 61u;
+  clx += (uint32_t)((us * cvx) >> 5);
+  cly += (uint32_t)((us * cvy) >> 5);
   acc += us;
   while (acc >= STEP) {
     acc -= STEP;
@@ -613,6 +758,35 @@ void draw() {
   for (int i = 0; i < 64; i++) SHDF[i] = (uint8_t)(64 - (((64 - SHD[i]) * (160 + ((sun * 96) >> 8))) >> 8));
   // the sun's height wanders on two slow clocks, so the shadows lengthen and shorten
   const int slp = 96 + ((SIN[sa >> 22] * 40) >> 14) + ((SIN[sb >> 22] * 24) >> 14);
+  // the cloud shadows, by 2 x 2 LED cell, two octaves of noise: how far each is from full sun, in tenths of 256
+  {
+    const uint32_t ix0 = clx >> 21, iy0 = cly >> 21, jx0 = clx >> 20, jy0 = cly >> 20;
+    for (int j = 0; j < 9; j++)
+      for (int i = 0; i < 10; i++) LV[j * 10 + i] = (int16_t)lat((ix0 + i) & 2047, (iy0 + j) & 2047, cs);
+    for (int j = 0; j < 16; j++)
+      for (int i = 0; i < 10; i++) LV[90 + j * 10 + i] = (int16_t)lat((jx0 + i) & 4095, (jy0 + j) & 4095, ~cs);
+    // eased across each lattice row first, then down between the rows
+    for (int cx = 0; cx < CW; cx++) {
+      const uint32_t X = clx + (uint32_t)cx * (uint32_t)CLS;
+      const int i = (int)(((X >> 21) - ix0) & 2047), sx = SM[(X >> 13) & 255];
+      const int q = 90 + (int)(((X >> 20) - jx0) & 4095), tx = SM[(X >> 12) & 255];
+      for (int j = 0; j < 9; j++) RX[j * 32 + cx] = (int16_t)(LV[j * 10 + i] + (((LV[j * 10 + i + 1] - LV[j * 10 + i]) * sx) >> 8));
+      for (int j = 0; j < 16; j++) RX[288 + j * 32 + cx] = (int16_t)(LV[q + j * 10] + (((LV[q + j * 10 + 1] - LV[q + j * 10]) * tx) >> 8));
+    }
+    const int co = 126 + ((SIN[sc >> 22] * 14) >> 14);
+    // half the rows of cells a frame (all of them on the first)
+    for (int cy = fc ? (int)(fc & 1) : 0; cy < CH; cy += fc ? 2 : 1) {
+      const uint32_t Y = cly + (uint32_t)cy * (uint32_t)CLS;
+      const int j = (int)(((Y >> 21) - iy0) & 2047) * 32, sy = SM[(Y >> 13) & 255];
+      const int k = 288 + (int)(((Y >> 20) - jy0) & 4095) * 32, ty = SM[(Y >> 12) & 255];
+      for (int cx = 0; cx < CW; cx++) {
+        const int v = RX[j + cx] + (((RX[j + 32 + cx] - RX[j + cx]) * sy) >> 8);
+        const int v2 = RX[k + cx] + (((RX[k + 32 + cx] - RX[k + cx]) * ty) >> 8);
+        const int z = (v + ((v2 - 128) >> 1) - co) * 3;
+        CL[(cy << 5) + cx] = (uint8_t)(((z < 0 ? 0 : z > 170 ? 170 : z) * 205) >> 11);
+      }
+    }
+  }
   // the haze of each pheromone cell
   for (int c = 0; c < CN; c++) {
     const int z = (int)(P[c] >> 11) + TZf[c];
@@ -628,59 +802,78 @@ void draw() {
     markf[y * FRAME_W + x] = carry[i] ? 3 : 1;
   }
 
-  for (int y = 0; y < FRAME_H; y++) {
-    const int ru = ((y - 1) & (FRAME_H - 1)) * FRAME_W, rc = y * FRAME_W, rd = ((y + 1) & (FRAME_H - 1)) * FRAME_W;
-    // the sun's line: from the left, carried in round the edge from the right half of the row
-    int hor = 0;
-    for (int x = 40; x < FRAME_W; x++) {
-      const int v = h[rc + x];
-      hor = hor - slp > v ? hor - slp : v;
+  // the light on each LED, a quarter of the rows a frame (all of them on the first)
+  {
+    int16_t rb[FRAME_W + 2];  // the row's heights with one LED carried in round each edge
+    const int y0 = fc ? (int)(fc & 3) : 0, dy0 = fc ? 4 : 1;
+    for (int y = y0; y < FRAME_H; y += dy0) {
+      const int16_t* hC = h + y * FRAME_W;
+      const int16_t* hU = h + ((y - 1) & (FRAME_H - 1)) * FRAME_W;
+      const int16_t* hD = h + ((y + 1) & (FRAME_H - 1)) * FRAME_W;
+      uint8_t* lc = lcf + y * FRAME_W;
+      rb[0] = hC[FRAME_W - 1];
+      for (int x = 0; x < FRAME_W; x++) rb[x + 1] = hC[x];
+      rb[FRAME_W + 1] = hC[0];
+      // the sun's line: from the left, carried in round the edge from the right half of the row
+      int hor = 0;
+      for (int x = 40; x < FRAME_W; x++) {
+        const int v = hC[x];
+        hor = hor - slp > v ? hor - slp : v;
+      }
+      for (int x = 0; x < FRAME_W; x++) {
+        const int v = rb[x + 1];
+        hor = hor - slp > v ? hor - slp : v;
+        int s = ((((rb[x + 2] - rb[x]) * 3 + hD[x] - hU[x]) * 3) >> 3) + 256;
+        s = s < 0 ? 0 : s > 511 ? 511 : s;
+        int sh = (hor - v) >> 3;
+        sh = sh > 63 ? 63 : sh;
+        lc[x] = (uint8_t)((LITF[s] * SHDF[sh]) >> 6);
+      }
     }
-    const int cr = (y >> 1) << 5;
+    fc++;
+  }
+
+  for (int y = 0; y < FRAME_H; y++) {
+    const int16_t* hC = h + y * FRAME_W;
+    const uint8_t* lc = lcf + y * FRAME_W;
+    const uint8_t* hz = HZ + ((y >> 1) << 5);
+    const uint8_t* cl = CL + ((y >> 1) << 5);
+    const uint8_t* so = soilf + y * FRAME_W;
+    uint8_t* mr = markf + y * FRAME_W;
     const int wetv = rowWet[y] >> 7;  // 0..511
+    // how wet each height of this row is, the tops drying first: a row of WL and WS
+    if (wetv > 0)
+      for (int i = 0; i < 64; i++) {
+        int w = wetv - (i << 2);
+        w = w < 0 ? 0 : w > 255 ? 255 : w;
+        WT[i] = (uint16_t)((w >> 4) << 6);
+      }
     for (int x = 0; x < FRAME_W; x++) {
-      const int v = h[rc + x];
-      hor = hor - slp > v ? hor - slp : v;
-      const int dx = h[rc + ((x + 1) & (FRAME_W - 1))] - h[rc + ((x - 1) & (FRAME_W - 1))];
-      const int dy = h[rd + x] - h[ru + x];
-      int s = ((dx * 3 + dy) >> 2) + 256;
-      s = s < 0 ? 0 : s > 511 ? 511 : s;
-      int l = LITF[s];
-      int sh = (hor - v) >> 3;
-      sh = sh > 63 ? 63 : sh;
-      l = (l * SHDF[sh]) >> 6;
+      const int v = hC[x];
+      // under a cloud the light goes flat
+      int l = CLT[(cl[x >> 1] << 6) + lc[x]];
+      // wet soil: darker, a sheen on faces to the sun; the tops dry first
+      int sp = 0;
+      if (wetv > 0) {
+        const int i = WT[v >> 6] + l;
+        sp = WS[i];
+        l = WL[i];
+      }
       int hb = v >> 8;
       hb = hb > 15 ? 15 : hb;
-      const int k = (hb * 64 + l) * 3;
-      int r = COL[k], g = COL[k + 1], b = COL[k + 2];
-      // the cement's warm haze
-      const int z = HZ[cr + (x >> 1)];
-      r += z;
-      g += (z * 140) >> 8;
-      b += (z * 30) >> 8;
-      // wet soil: darker, a sheen on faces to the sun; the tops dry first
-      if (wetv > 0) {
-        int w = wetv - (v >> 4);
-        if (w > 0) {
-          w = w > 255 ? 255 : w;
-          const int dk = 256 - ((w * 28) >> 8);
-          r = (r * dk) >> 8;
-          g = (g * dk) >> 8;
-          b = (b * dk) >> 8;
-          const int sp = l > 40 ? ((l - 40) * w) >> 4 : 0;
-          r += (sp * 200) >> 8;
-          g += (sp * 190) >> 8;
-          b += ((sp * 170) >> 8) + (w >> 4);
-        }
-      }
-      // a worker: its head three quarters of the way to pale, the LED behind it half
-      const int mk = markf[rc + x];
+      const uint8_t* cc = COLf + (((so[x] & 240) | hb) * 32 + (l >> 1)) * 3;
+      // and the cement's warm haze
+      const int z = hz[x >> 1];
+      int r = cc[0] + z + sp;
+      int g = cc[1] + ((z * 140) >> 8) + sp;
+      int b = cc[2] + ((z * 30) >> 8) + sp - (sp >> 3);
+      // a worker: dark brown over the soil, its head (darker with a wet pellet) and the LED behind it
+      const int mk = mr[x];
       if (mk) {
-        const int f = mk == 1 ? 192 : mk == 2 ? 128 : 208;
-        r += ((242 - r) * f) >> 8;
-        g += ((226 - g) * f) >> 8;
-        b += (((mk == 3 ? 150 : 196) - b) * f) >> 8;
-        markf[rc + x] = 0;
+        r = (r * MR[mk]) >> 8;
+        g = (g * MG[mk]) >> 8;
+        b = (b * MB[mk]) >> 8;
+        mr[x] = 0;
       }
       PFCanvas::setPixel(x, y, (uint8_t)(r > 255 ? 255 : r), (uint8_t)(g > 255 ? 255 : g), (uint8_t)(b > 255 ? 255 : b));
     }

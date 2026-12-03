@@ -1,26 +1,24 @@
 // ===== Patternflow pattern =====
 // Title:   Termite Pillars
 // Family:  termitebuild
-// Idea:    Termites seen from above under a low sun carry soil pellets and drop them where a cement pheromone is strong, every pellet giving off more of it, so the drops gather into evenly spaced terracotta pillars that grow, join into walls and are slumped again by passing showers, around whatever template the queen, the wind or the food trails lay down.
+// Idea:    Termites seen from above under a low sun carry soil up from below and drop it where a cement pheromone is strong, so the pellets gather into evenly spaced pillars that join into walls, slump to stumps in passing showers and weather away while the nest wanders and the soil brought up changes colour.
 // Author:  patternflow-lab
 // Date:    2026-12-03
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: Deneubourg's model of pillar building in termites (Jean-Louis Deneubourg, 1977, year from memory) and the queen's template for the royal chamber (Bonabeau and others, 1998, year from memory); the agents, the rain and the drawing original, pattern round 337
+// Lineage: Deneubourg's model of pillar building in termites (1977) and the queen's template for the royal chamber (Bonabeau and others, 1998), years from memory; the agents, the soils, the rain and the drawing original, pattern round 337
 // Round:   337
 // ===============================
 // @matrix 64x128
 // @knobs Template=0..3, Cement=0..4, Workers=120..480, Rain=0..1
 //
-// Knob 1: Template. What organizes the building: at 0, the opening, nothing, and the pillars stand in an even lattice; at 1 the queen's pheromone, fading with distance from her, so the workers build only in a band about 17 LED out and close a ring wall round a royal chamber they dig out; at 2 a steady wind carries the pheromone downwind, so heaps stretch into ridges and parallel walls; at 3 trails between three food points, galleries 5 LED wide that the workers dig, walled on both sides.
-// Knob 2: Cement. How strong a fresh pellet's pheromone is against how long it lingers: at 0 a faint, lasting scent and few pillars far apart; at 2, the opening, pillars about 12 LED apart; from 3 up a strong scent gone in a fraction of a second, so the workers build along each other's fresh drops and the pillars join into walls and a labyrinth.
-// Knob 3: Workers. How many termites carry soil: 120 at the opening, the minimum, to 480 at the top, where the pillars rise four times as fast, crowd in and join.
-// Knob 4: Rain. How often a shower crosses the floor and how hard it slumps the heaps: at 0 one every 25 to 75 s, at 1 one every 3 to 10 s with nearly four times the raindrops, so the pillars are pulled down to low mounds as fast as they rise. A shower is a band about 48 rows deep that sweeps the panel from the top or the bottom in 3 to 7 s: the workers shelter, the soil darkens and shines on faces to the sun, the shadows soften, and the rows dry from the tops down over about 20 s. It washes out the pheromone and the crowding, so building starts again among the old stumps.
+// Knob 1: Template. At 0, the opening, nothing but the nest, and the pillars stand in an even lattice round it; at 1 the queen's pheromone, a ring wall 17 LED out round a chamber dug out; at 2 a wind that stretches heaps into ridges; at 3 trails between three food points, dug as galleries and walled on both sides.
+// Knob 2: Cement. The pellet's scent: faint and lasting at 0, few pillars far apart; about 12 LED apart at 2, the opening; strong and brief from 3 up, where the pillars join into walls and a labyrinth.
+// Knob 3: Workers. 120 at the opening to 480, where the pillars rise four times as fast and crowd together.
+// Knob 4: Rain. A shower every 25 to 75 s at 0, every 3 to 10 s at 1 with nearly four times the drops. A band of rows sweeps the panel in 3 to 7 s while the workers shelter, and the soil darkens, then dries from the tops down over 20 s. It slumps slopes steeper than 64 units a LED, so stumps stand, and washes out the pheromone.
 //
-// The picture. Laterite soil as a height field lit from the left by a low sun: lit faces warm ochre, pillar tops pale sand, faces turned away and the cast shadows cool brown, the floor terracotta. The sun's height wanders on clocks of 37 and 59 s, so the shadows lengthen and shorten. Fresh cement glows faintly warm. Workers are pale 2 LED marks, head and the LED behind it.
-//
-// The building. A worker with a pellet smells the pheromone 4 LED ahead, to the left and to the right, turns toward the strongest and drops its pellet with a chance that climbs steeply with the pheromone under it less the crowding there (and a small one wherever the crowding is low). The pellet rolls down while the face is steeper than soil stands and lands as a 3 by 3 mound of 192 units, adding to the fresh cement of its 2 by 2 LED cell. The worker wanders off for 0.5 to 1.5 s, then goes down for soil and comes up elsewhere with a new pellet. Fresh cement dries over about 8 s and feeds two 32 by 64 grids: the pheromone, which spreads and fades as Cement sets (the wind adds a pull from upwind), and the crowding, which spreads over two passes to its one and stands for the loaded workers a busy pillar draws in and leaves missing around it in Deneubourg's model; it is what spaces the pillars.
-//
-// Time and chance. Steps of 1/60 s, the grids every second step, and 80 s run ahead in the first six updates. The queen moves every 40 to 80 s, a food point every 25 to 50 s, the wind turns every 40 to 80 s. All chance is one xorshift seeded by one Math.random() draw and everything is integer on tables built at load, so termite-pillars.h, seeding it from esp_random(), matches frame for frame.
+// The picture. A height field lit from the left by a low sun whose height wanders on 37 and 59 s clocks. Each LED keeps the colour of the soil that built it, grey clay, red laterite, ochre or pale sand as the soil being dug turns on 97 and 151 s clocks; slumped soil mixes where it lands and neighbours run slowly together. The nest wanders on 53 and 131 s across and 79 and 167 s along, so the building moves on and old districts weather under dew. Cloud shadows drift about 3 LED a second, their cover on a 70 s clock. A worker is a dark 2 LED mark.
+// The building. A loaded worker turns toward the strongest pheromone 4 LED ahead and drops with a chance that climbs steeply with the pheromone less the crowding. The pellet rolls down faces steeper than soil stands, and its fresh cement feeds the pheromone grid and the wider crowding grid that spaces the pillars, as in Deneubourg's model.
+// Time and chance. Steps of 1/60 s, 80 s run ahead at the start, one xorshift seeded by one Math.random() draw, all integer, so termite-pillars.h, seeded from esp_random(), matches frame for frame.
 
 const W = 64;
 const H = 128;
@@ -28,25 +26,25 @@ const N = W * H;
 const CW = 32;
 const CH = 64;
 const CN = CW * CH;
-const STEP = 16666; // us a step
-const PRIME = 4800; // steps run ahead at the start, 80 s
-const PRIME_STEP = 800; // of them in each of the first six updates
-const CAP = 480; // workers at most
+const STEP = 16666;
+const PRIME = 4800; // 80 s run ahead, 800 steps an update
+const PRIME_STEP = 800;
+const CAP = 480;
 const HMAX = 4000;
-const TALUS = 200; // the steepest a face of soil stands, units a LED
+const TALUS = 200; // the steepest face soil stands, units a LED
 const PMAX = 1 << 19;
 const XM = W * 256 - 1;
 const YM = H * 256 - 1;
-const SD = 1024; // how far ahead a worker smells, Q8 LED
-const SA = 128; // and how far to each side, 1024 a turn
+const SD = 1024;
+const SA = 128;
 const TURN = 56;
-const SPD = 72; // Q8 LED a step
-const DQ = 51; // diffusion a step, Q8 (a fifth)
-const PSH = 4; // pheromone to the index of the drop table
-const ISH = 4; // crowding to the index of the base table
-const KI = 5200; // the crowding's decay a step, 2^-16
+const SPD = 72;
+const DQ = 51;
+const PSH = 4;
+const ISH = 4;
+const KI = 5200;
+const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
 
-// sine in Q14, 1024 steps a turn, from an integer Taylor polynomial on the first quarter
 const SIN = new Int32Array(1024);
 for (let i = 0; i <= 256; i++) {
   const x = (i * 25736) >> 8;
@@ -64,7 +62,7 @@ for (let i = 0; i <= 256; i++) {
   SIN[(1024 - i) & 1023] = -s;
 }
 
-// the chance a step, in 65536, that a worker drops its pellet (by pheromone) or picks one up
+// drop chances a step in 65536, by pheromone and by low crowding
 const DROP = new Uint16Array(256);
 const BASE = new Uint16Array(256);
 for (let i = 0; i < 256; i++) {
@@ -73,7 +71,7 @@ for (let i = 0; i < 256; i++) {
   BASE[i] = ((500 * 256) / (256 + i4)) | 0;
 }
 
-// a pellet: 3 x 3, 192 units; a pick-up: a shallow 5 x 5 dimple of the same 192
+// a pellet, 3 x 3, and a pick-up, 5 x 5, of 192 units
 const KD = new Int32Array([12, 24, 12, 24, 48, 24, 12, 24, 12]);
 const KP = new Int32Array(25);
 {
@@ -87,7 +85,6 @@ const KP = new Int32Array(25);
   KP[12] += 192 - sum;
 }
 
-// square roots counted out: ROOT[i] = the distance in quarter LED for a squared distance of 16 i
 const ROOT = new Int32Array(1281);
 {
   let r = 0;
@@ -97,66 +94,99 @@ const ROOT = new Int32Array(1281);
     ROOT[i] = r;
   }
 }
-// the queen's template by distance: where to build (the ring), where to dig (the chamber), the haze
+// the queen's template by distance: build, dig, haze
 const QB = new Uint8Array(1281);
 const QD = new Uint8Array(1281);
 const QZ = new Uint8Array(1281);
 for (let i = 0; i <= 1280; i++) {
-  const d = ROOT[i]; // quarter LED
-  const off = d > 68 ? d - 68 : 68 - d; // from 17 LED out
+  const d = ROOT[i];
+  const off = d > 68 ? d - 68 : 68 - d;
   let b = off <= 12 ? 255 : off >= 28 ? 18 : 255 - (((off - 12) * 237) >> 4);
   if (d < 44) b = 0;
   QB[i] = b;
   QD[i] = d < 40 ? 255 : d < 52 ? 255 - (((d - 40) * 191) / 12 | 0) : 64;
   QZ[i] = d < 64 ? (((64 - d) * 70) >> 6) : 0;
 }
-// the trails by squared distance to the nearest: the gallery, the walls along it, the haze
 const TB = new Uint8Array(512);
 const TD = new Uint8Array(512);
 const TZ = new Uint8Array(512);
 for (let i = 0; i < 512; i++) {
   let r = 0;
-  while ((r + 1) * (r + 1) <= i * 16) r++; // quarter LED
+  while ((r + 1) * (r + 1) <= i * 16) r++;
   TB[i] = r < 11 ? 0 : r <= 32 ? 255 : r >= 48 ? 18 : 255 - (((r - 32) * 237) >> 4);
   TD[i] = r < 10 ? 255 : 64;
   TZ[i] = r < 12 ? 34 : 0;
 }
 
-// light: from the slope across and down to 0..63
+// light by slope, and the cast shadow by depth under the sun's line
 const LIT = new Uint8Array(512);
 for (let i = 0; i < 512; i++) {
-  const s = i - 256; // slope toward the sun
+  const s = i - 256;
   let v = 30 + ((s * 33) >> 7) - ((s * (s < 0 ? -s : s)) >> 12);
   if (s > 0) v = 30 + ((s * 33) >> 7) - ((s * s) >> 11);
-  LIT[i] = v < 0 ? 0 : v > 63 ? 63 : v;
+  LIT[i] = cl(v, 0, 63);
 }
-// the cast shadow by how far below the sun's line a LED lies
 const SHD = new Uint8Array(64);
-// the same two under this frame's sky
 const LITF = new Uint8Array(512);
 const SHDF = new Uint8Array(64);
 for (let i = 0; i < 64; i++) SHD[i] = i >= 24 ? 10 : 64 - ((i * 54) / 24 | 0);
 
-// soil colour by height (16) and light (64): cool brown shadow, terracotta, warm ochre, pale sand tops
-const COL = new Uint8Array(16 * 64 * 3);
+// colour by soil (16), height (16) and light (32)
+const COL = new Uint8Array(16 * 16 * 32 * 3);
 {
-  const SH = [[70, 46, 46], [96, 72, 66]];
-  const MD = [[150, 80, 54], [196, 140, 96]];
-  const LT = [[196, 112, 70], [250, 222, 168]];
-  for (let hb = 0; hb < 16; hb++) {
-    const u = hb < 3 ? 0 : (((hb - 3) * 256) / 12) | 0;
-    for (let l = 0; l < 64; l++)
+  const A = [[128, 108, 96], [172, 74, 48], [192, 134, 62], [204, 172, 124]];
+  const PL = [250, 226, 180];
+  for (let si = 0; si < 16; si++) {
+    const t = si * 17;
+    const sg = t < 85 ? 0 : t < 170 ? 1 : 2;
+    const f = (((t - sg * 85) * 256) / 85) | 0;
+    for (let hb = 0; hb < 16; hb++) {
+      const u = hb < 3 ? 0 : (((hb - 3) * 256) / 12) | 0;
       for (let c = 0; c < 3; c++) {
-        const s = SH[0][c] + (((SH[1][c] - SH[0][c]) * u) >> 8);
-        const m = MD[0][c] + (((MD[1][c] - MD[0][c]) * u) >> 8);
-        const t = LT[0][c] + (((LT[1][c] - LT[0][c]) * u) >> 8);
-        const v = l < 32 ? s + (((m - s) * l) >> 5) : m + (((t - m) * (l - 32)) >> 5);
-        COL[(hb * 64 + l) * 3 + c] = v;
+        const a = A[sg][c] + (((A[sg + 1][c] - A[sg][c]) * f) >> 8);
+        const m = a + (((((PL[c] - a) * 108) >> 8) * u) >> 8);
+        const s = ((m * 100) >> 8) + (c === 2 ? 14 : c === 1 ? 7 : 5);
+        let tl = (a * 304) >> 8;
+        tl = tl > 255 ? 255 : tl;
+        const th = m + (((PL[c] - m) * 150) >> 8);
+        const t2 = tl + (((th - tl) * u) >> 8);
+        for (let l = 0; l < 32; l++) {
+          const q = l * 2;
+          let v = q < 32 ? s + (((m - s) * q) >> 5) : m + (((t2 - m) * (q - 32)) >> 5);
+          COL[(((si << 4) | hb) * 32 + l) * 3 + c] = cl(v, 0, 255);
+        }
       }
+    }
   }
 }
 
-// one 32-bit random draw; the twin's esp_random()
+// cloud shadows: value noise in two octaves, lattices 20 and 10 LED apart
+const SM = new Int32Array(256);
+for (let f = 0; f < 256; f++) SM[f] = (f * f * (768 - 2 * f)) >> 16;
+const CLS = 209715;
+function lat(ix, iy, s) {
+  let h = Math.imul(ix, 0x27d4eb2d) ^ Math.imul(iy, 0x165667b1) ^ s;
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+  return h >>> 24;
+}
+
+const CLT = new Uint8Array(18 * 64);
+for (let q = 0; q < 18; q++) for (let l = 0; l < 64; l++) CLT[q * 64 + l] = 12 + (((l - 12) * (256 - q * 10)) >> 8);
+
+// wet soil: darker, with a sheen on faces to the sun
+const WL = new Uint8Array(16 * 64);
+const WS = new Uint8Array(16 * 64);
+for (let q = 0; q < 16; q++)
+  for (let l = 0; l < 64; l++) {
+    WL[q * 64 + l] = l - ((l * q * 17) >> 10);
+    WS[q * 64 + l] = ((l > 40 ? l - 40 : 0) * q * 17) >> 7;
+  }
+
+// a worker's mark: none, head, the LED behind, head with a pellet
+const MR = [256, 176, 186, 156];
+const MG = [256, 166, 178, 144];
+const MB = [256, 160, 172, 136];
+
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 
 function newState() {
@@ -171,10 +201,11 @@ function newState() {
     fx: new Int32Array(3), fy: new Int32Array(3), ftx: new Int32Array(3), fty: new Int32Array(3), fT: 1800,
     wa: 0, wta: 0, wT: 3000,
     rainT: 3000, rainLeft: 0, rainNow: 0, wet: 0, rowWet: new Int32Array(H), rainRow: 0, rainV: 0, sa: 0x40000000, sb: 0x9e3779b9, hz: new Uint8Array(CN),
+    cx: 0, cy: 0, cvx: 0, cvy: 0, cs: 0, sc: 0, lc: new Uint8Array(N), fc: 0, cl: new Uint8Array(CN), lv: new Int16Array(250), rx: new Int16Array(800),
+    soil: new Uint8Array(N), era: 128, nx: 32, ny: 64, ck: new Uint32Array(6),
   };
 }
 
-// xorshift32
 function rng(st) {
   let s = st.seed;
   s ^= s << 13;
@@ -183,8 +214,8 @@ function rng(st) {
   st.seed = s >>> 0;
   return st.seed;
 }
-// a draw below n
 const below = (st, n) => Math.floor(((rng(st) >>> 16) * n) / 65536);
+const mv = (a, t, m) => (t - a > m ? a + m : a - t > m ? a - m : t);
 
 function sense(P, x, y, a) {
   const sx = (x + ((SIN[(a + 256) & 1023] * SD) >> 14)) & XM;
@@ -194,22 +225,14 @@ function sense(P, x, y, a) {
 
 function drop(st, lx, ly) {
   const h = st.h;
-  // roll down while the face is steeper than the soil stands
   for (let k = 0; k < 6; k++) {
     const c = h[ly * W + lx];
-    const xl = (lx - 1) & (W - 1), xr = (lx + 1) & (W - 1), yu = (ly - 1) & (H - 1), yd = (ly + 1) & (H - 1);
-    let bx = lx, by = ly, bv = c;
-    let v = h[ly * W + xl];
-    if (v < bv) { bv = v; bx = xl; by = ly; }
-    v = h[ly * W + xr];
-    if (v < bv) { bv = v; bx = xr; by = ly; }
-    v = h[yu * W + lx];
-    if (v < bv) { bv = v; bx = lx; by = yu; }
-    v = h[yd * W + lx];
-    if (v < bv) { bv = v; bx = lx; by = yd; }
+    let bq = 0, bv = c;
+    for (const q of [ly * W + ((lx - 1) & (W - 1)), ly * W + ((lx + 1) & (W - 1)), ((ly - 1) & (H - 1)) * W + lx, ((ly + 1) & (H - 1)) * W + lx])
+      if (h[q] < bv) { bv = h[q]; bq = q; }
     if (c - bv <= TALUS) break;
-    lx = bx;
-    ly = by;
+    lx = bq & (W - 1);
+    ly = bq >> 6;
   }
   for (let j = 0; j < 3; j++) {
     const row = ((ly + j - 1) & (H - 1)) * W;
@@ -217,13 +240,14 @@ function drop(st, lx, ly) {
       const p = row + ((lx + i - 1) & (W - 1));
       const v = h[p] + KD[j * 3 + i];
       h[p] = v > HMAX ? HMAX : v;
+      st.soil[p] += ((st.era - st.soil[p]) * KD[j * 3 + i]) >> 6;
     }
   }
 }
 
 function pick(st, lx, ly) {
   const h = st.h;
-  // out of the open floor the soil comes from below, and the whole floor settles by it a row at a time
+  // off the template the soil comes from below, and the floor settles by it
   if (st.TP[(lx >> 1) + ((ly >> 1) << 5)] <= 64) {
     st.debt += 192;
     return;
@@ -238,8 +262,7 @@ function pick(st, lx, ly) {
   }
 }
 
-// slump: n impacts, each moving (diff - thr) * f / 512 of a LED's soil to its lowest neighbour
-// (all over the floor, or with a band centre c, within 32 rows of it)
+// n impacts moving (diff - thr) * f / 512 to the lowest neighbour
 function slump(st, n, thr, f, c0) {
   const h = st.h;
   for (let k = 0; k < n; k++) {
@@ -260,12 +283,12 @@ function slump(st, n, thr, f, c0) {
       const m = (d * f) >> 9;
       h[p] = c - m;
       h[q] = b + m;
+      st.soil[q] += ((st.soil[p] - st.soil[q]) * (m > 63 ? 64 : m)) >> 8;
     }
   }
 }
 
-// the template on the pheromone grid: TM how readily a pellet is dropped (255 = fully), TP how readily one is
-// picked up (64 = as usual), TZH the haze of the queen's or the trail pheromone
+// TM drop, TP pick-up, TZH haze
 function template(st) {
   const TM = st.TM, TP = st.TP, TZ_ = st.TZH;
   if (st.mode === 1) {
@@ -311,7 +334,7 @@ function template(st) {
   }
 }
 
-// one diffusion pass: dq/256 of the difference from four neighbours, kq/65536 lost, (ax, ay)/256 pulled from upwind
+// a diffusion pass with decay kq and a pull (axq, ayq) from upwind
 function diffuse(src, dst, dq, kq, axq, ayq, sx, sy) {
   let sum = 0;
   for (let cy = 0; cy < CH; cy++) {
@@ -324,7 +347,7 @@ function diffuse(src, dst, dq, kq, axq, ayq, sx, sy) {
       let v = c + (((s - 4 * c) * dq) >> 8) - (((c >> 4) * kq) >> 12);
       if (axq) v += ((src[rc + (sx > 0 ? xl : xr)] - c) * axq) >> 8;
       if (ayq) v += ((src[rw + cx] - c) * ayq) >> 8;
-      v = v < 0 ? 0 : v > PMAX ? PMAX : v;
+      v = cl(v, 0, PMAX);
       dst[rc + cx] = v;
       sum += v;
     }
@@ -332,22 +355,29 @@ function diffuse(src, dst, dq, kq, axq, ayq, sx, sy) {
   return sum;
 }
 
+// the soil's clocks (97, 151 s) and the nest's (53, 131, 79, 167 s)
+const CK = [737961, 474055, 1350616, 546437, 906111, 428645];
+const era = (ck) => 128 + ((SIN[ck[0] >>> 22] * 70) >> 14) + ((SIN[ck[1] >>> 22] * 57) >> 14);
+
 function step(st) {
   st.tick = (st.tick + 1) | 0;
   const h = st.h, P = st.P;
   const emit = st.emit;
+  const ck = st.ck;
+  for (let j = 0; j < 6; j++) ck[j] += CK[j];
+  st.era = era(ck);
+  st.nx = 32 + ((SIN[ck[2] >>> 22] * 22) >> 14) + ((SIN[ck[3] >>> 22] * 10) >> 14);
+  st.ny = 64 + ((SIN[ck[4] >>> 22] * 40) >> 14) + ((SIN[ck[5] >>> 22] * 20) >> 14);
 
-  // the workers
   for (let i = 0; i < st.n; i++) {
     const r = rng(st);
     let a = st.ah[i];
     const x = st.ax[i], y = st.ay[i];
+    const pc = sense(P, x, y, a), pl = sense(P, x, y, a - SA), pr = sense(P, x, y, a + SA);
     if (st.carry[i]) {
-      const pc = sense(P, x, y, a), pl = sense(P, x, y, a - SA), pr = sense(P, x, y, a + SA);
       if (pc < pl || pc < pr) a += pl > pr ? -TURN : TURN;
       a += (r & 63) - 32;
     } else {
-      const pc = sense(P, x, y, a), pl = sense(P, x, y, a - SA), pr = sense(P, x, y, a + SA);
       if (pc > pl || pc > pr) a += pl < pr ? -TURN : TURN;
       a += (r & 127) - 64;
     }
@@ -359,10 +389,8 @@ function step(st) {
     st.ah[i] = a;
     const lx = nx >> 8, ly = ny >> 8, c = (lx >> 1) + ((ly >> 1) << 5);
     const ic = st.I[c];
-    let k = (P[c] - ((ic * (st.mode & 1 ? 96 : 256)) >> 8) - st.bg) >> PSH;
-    k = k < 0 ? 0 : k > 255 ? 255 : k;
-    let ib = (ic - st.ibg) >> ISH;
-    ib = ib < 0 ? 0 : ib > 255 ? 255 : ib;
+    const k = cl((P[c] - ((ic * (st.mode & 1 ? 96 : 256)) >> 8) - st.bg) >> PSH, 0, 255);
+    const ib = cl((ic - st.ibg) >> ISH, 0, 255);
     const u = r >>> 16;
     if (st.carry[i]) {
       if (st.rainLeft === 0 && u < ((DROP[k] + BASE[ib]) * st.TM[c]) >> 8) {
@@ -374,10 +402,16 @@ function step(st) {
         st.tw[i] = 30 + (u & 63);
       }
     } else if (--st.tw[i] <= 0) {
-      // down a gallery for soil and up again somewhere else: of two places, the one the template digs more
+      // surface near the nest, or with a template where it digs more
       let p = rng(st);
       const p2 = rng(st);
-      if (st.TP[((p2 >> 9) & 31) + (((p2 >>> 26) & 63) << 5)] > st.TP[((p >> 9) & 31) + (((p >>> 26) & 63) << 5)]) p = p2;
+      if (st.mode & 1) {
+        if (st.TP[((p2 >> 9) & 31) + (((p2 >>> 26) & 63) << 5)] > st.TP[((p >> 9) & 31) + (((p >>> 26) & 63) << 5)]) p = p2;
+      } else {
+        const ux = (((p >> 8) & 63) - st.nx + 32) & 63, uy = (((p >>> 25) & 127) - st.ny + 64) & 127;
+        const vx = (((p2 >> 8) & 63) - st.nx + 32) & 63, vy = (((p2 >>> 25) & 127) - st.ny + 64) & 127;
+        if ((vx - 32) * (vx - 32) + (vy - 64) * (vy - 64) < (ux - 32) * (ux - 32) + (uy - 64) * (uy - 64)) p = p2;
+      }
       const ex = p & XM, ey = (p >>> 17) & YM;
       st.ax[i] = ex;
       st.ay[i] = ey;
@@ -387,7 +421,7 @@ function step(st) {
     }
   }
 
-  // the grids move every second step. Fresh cement gives off pheromone and dries
+  // every second step: fresh cement feeds the grids and dries
   if ((st.tick & 1) === 0) {
   const F = st.F;
   for (let c = 0; c < CN; c++) {
@@ -399,7 +433,6 @@ function step(st) {
       F[c] = g < 0 ? 0 : g;
     }
   }
-  // the pheromone: diffusion, decay, the wind; the crowding: wider, slower, no wind
   const kq = st.kq + (st.rainLeft > 0 ? 3000 : 0);
   let axq = 0, ayq = 0, sx = 1, sy = 1;
   if (st.mode === 2) {
@@ -417,9 +450,17 @@ function step(st) {
   st.ibg = diffuse(st.J, st.I, 60, KI + (st.rainLeft > 0 ? 6000 : 0), 0, 0, 1, 1) >> 11;
   }
 
-  // the soil: faces too steep to stand slump; a shower slumps every slope
   slump(st, 8, TALUS, 256, -1000);
-  // the floor settles by the soil taken from below: every LED once in 16 steps
+  slump(st, 8, 60, 64, -1000);
+  // the soil colours run together
+  if ((st.tick & 3) === 0) {
+    const so = st.soil;
+    for (let y = (st.tick >> 2) & 15; y < H; y += 16) {
+      const ru = ((y - 1) & (H - 1)) * W, rc = y * W, rd = ((y + 1) & (H - 1)) * W;
+      for (let x = 0; x < W; x++)
+        so[rc + x] = (so[rc + x] * 4 + so[rc + ((x - 1) & (W - 1))] + so[rc + ((x + 1) & (W - 1))] + so[ru + x] + so[rd + x] + 4) >> 3;
+    }
+  }
   if ((st.tick & 15) === 0) {
     st.cut = st.debt >> 13;
     st.debt -= st.cut << 13;
@@ -432,12 +473,12 @@ function step(st) {
         h[p] = v < 0 ? 0 : v;
       }
   }
-  // a shower crosses the floor as a band of rows, from the top or from the bottom; the soil dries row by row
+  // showers, and the rows drying
   const RW = st.rowWet;
   if (st.rainLeft > 0) {
     st.rainRow += st.rainV;
     const c = st.rainRow >> 8;
-    slump(st, st.rainNow, 12, 192, c);
+    slump(st, st.rainNow, 64, 192, c);
     for (let y = c - 24; y <= c + 24; y++)
       if (y >= 0 && y < H) RW[y] = RW[y] + 3000 > 65535 ? 65535 : RW[y] + 3000;
     st.rainLeft--;
@@ -458,14 +499,13 @@ function step(st) {
   }
   st.wet = ws >> 7;
 
-  // the queen, the food points and the wind move now and then
   if (--st.qT <= 0) {
     st.qtx = (12 + below(st, 40)) << 8;
     st.qty = (22 + below(st, 84)) << 8;
     st.qT = 2400 + below(st, 2400);
   }
-  st.qx += st.qtx > st.qx ? Math.min(8, st.qtx - st.qx) : -Math.min(8, st.qx - st.qtx);
-  st.qy += st.qty > st.qy ? Math.min(8, st.qty - st.qy) : -Math.min(8, st.qy - st.qty);
+  st.qx = mv(st.qx, st.qtx, 8);
+  st.qy = mv(st.qy, st.qty, 8);
   if (--st.fT <= 0) {
     const j = below(st, 3);
     st.ftx[j] = (6 + below(st, 52)) << 8;
@@ -473,21 +513,20 @@ function step(st) {
     st.fT = 1500 + below(st, 1500);
   }
   for (let j = 0; j < 3; j++) {
-    st.fx[j] += st.ftx[j] > st.fx[j] ? Math.min(8, st.ftx[j] - st.fx[j]) : -Math.min(8, st.fx[j] - st.ftx[j]);
-    st.fy[j] += st.fty[j] > st.fy[j] ? Math.min(8, st.fty[j] - st.fy[j]) : -Math.min(8, st.fy[j] - st.fty[j]);
+    st.fx[j] = mv(st.fx[j], st.ftx[j], 8);
+    st.fy[j] = mv(st.fy[j], st.fty[j], 8);
   }
   if (--st.wT <= 0) {
     st.wta = st.wa + ((below(st, 768) - 384) << 4);
     st.wT = 2400 + below(st, 2400);
   }
-  st.wa += st.wta > st.wa ? Math.min(6, st.wta - st.wa) : -Math.min(6, st.wa - st.wta);
+  st.wa = mv(st.wa, st.wta, 6);
 
-  if ((st.tick & 7) === 0) template(st);
+  if ((st.tick & 15) === 0) template(st);
 }
 
 function prime(st) {
   st.seed = (rnd32() | 1) >>> 0;
-  // the floor: two long gentle rolls at random phases
   const pa = below(st, 1024), pb = below(st, 1024);
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++)
@@ -509,6 +548,19 @@ function prime(st) {
   st.fT = 1500 + below(st, 1500);
   st.wT = 2400 + below(st, 2400);
   st.rainT = 600 + below(st, st.rainGap >> 1);
+  for (let j = 0; j < 6; j++) st.ck[j] = rng(st);
+  st.era = era(st.ck);
+  const pc = below(st, 1024), pd = below(st, 1024);
+  st.cx = rng(st);
+  st.cy = rng(st);
+  st.cs = rng(st) | 0;
+  st.cvx = below(st, 2) ? 3 : -3;
+  st.cvy = below(st, 2) ? 10 : -10;
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const v = st.era + ((48 * SIN[(x * 9 + y * 5 + pc) & 1023] + 32 * SIN[(y * 11 - x * 6 + pd) & 1023]) >> 14);
+      st.soil[y * W + x] = cl(v, 0, 255);
+    }
   template(st);
 }
 
@@ -520,16 +572,16 @@ export function update(dt, input, params) {
   if (!params.st) params.st = newState();
   const st = params.st;
   const kv = (input && input.knobValues) || [0, 2, 120, 0.06];
-  const tpl = kv[0] < 0 ? 0 : kv[0] > 3 ? 3 : kv[0];
-  const cem = kv[1] < 0 ? 0 : kv[1] > 4 ? 4 : kv[1];
-  const wrk = kv[2] < 120 ? 120 : kv[2] > 480 ? 480 : kv[2];
-  const rain = kv[3] < 0 ? 0 : kv[3] > 1 ? 1 : kv[3];
+  const tpl = cl(kv[0], 0, 3);
+  const cem = cl(kv[1], 0, 4);
+  const wrk = cl(kv[2], 120, 480);
+  const rain = cl(kv[3], 0, 1);
 
   let mode = Math.floor(tpl + 0.5);
   mode = mode > 3 ? 3 : mode;
   const modeChanged = mode !== st.mode;
   st.mode = mode;
-  // Cement: the pheromone's decay a step from 700 in 2^16 at 0 up to 6200 at 4, each 1/64 of the range x1.035
+  // the pheromone's decay a step, 700 to 6200 in 2^16
   const cq = Math.floor(cem * 1024);
   let k = 700 << 4;
   for (let j = 0; j < cq >> 6; j++) k = (k * 1060) >> 10;
@@ -539,7 +591,7 @@ export function update(dt, input, params) {
   st.n = Math.floor(wrk);
   const rq = Math.floor(rain * 1024);
   st.rainGap = 3000 - ((2600 * rq) >> 10);
-  st.rainImp = 400 + ((1100 * rq) >> 10);
+  st.rainImp = 300 + ((800 * rq) >> 10);
 
   if (!st.primed) {
     st.primed = true;
@@ -555,6 +607,10 @@ export function update(dt, input, params) {
   us = us > 200000 ? 200000 : us;
   st.sa = (st.sa + Math.imul(us, 116)) >>> 0;
   st.sb = (st.sb + Math.imul(us, 73)) >>> 0;
+  // clouds about 3 LED a second, cover on a 70 s clock
+  st.sc = (st.sc + Math.imul(us, 61)) >>> 0;
+  st.cx = (st.cx + ((us * st.cvx) >> 5)) >>> 0;
+  st.cy = (st.cy + ((us * st.cvy) >> 5)) >>> 0;
   st.acc += us;
   while (st.acc >= STEP) {
     st.acc -= STEP;
@@ -565,24 +621,43 @@ export function update(dt, input, params) {
 export function draw(display, params) {
   if (!params.st || !params.st.primed) update(0, null, params);
   const st = params.st;
-  const h = st.h, P = st.P, TZ_ = st.TZH;
-  // under the rain cloud the sun goes: the light flattens and the shadows fade, and come back as it dries
+  const h = st.h, P = st.P, TZ_ = st.TZH, soil = st.soil;
   const sun = 255 - (st.wet >> 9);
-  for (let i = 0; i < 512; i++) {
-    const v = 30 + (((LIT[i] - 30) * (160 + ((sun * 96) >> 8))) >> 8);
-    LITF[i] = v < 0 ? 0 : v > 63 ? 63 : v;
-  }
-  for (let i = 0; i < 64; i++) SHDF[i] = 64 - (((64 - SHD[i]) * (160 + ((sun * 96) >> 8))) >> 8);
-  // the sun's height wanders on two slow clocks, so the shadows lengthen and shorten
+  const gn = 160 + ((sun * 96) >> 8);
+  for (let i = 0; i < 512; i++) LITF[i] = cl(30 + (((LIT[i] - 30) * gn) >> 8), 0, 63);
+  for (let i = 0; i < 64; i++) SHDF[i] = 64 - (((64 - SHD[i]) * gn) >> 8);
   const slp = 96 + ((SIN[st.sa >>> 22] * 40) >> 14) + ((SIN[st.sb >>> 22] * 24) >> 14);
-  // the haze of each pheromone cell
+  // cloud shade by 2 x 2 cell, in tenths of 256
+  const LV = st.lv, CL = st.cl;
+  const ix0 = st.cx >>> 21, iy0 = st.cy >>> 21, jx0 = st.cx >>> 20, jy0 = st.cy >>> 20;
+  for (let j = 0; j < 9; j++) for (let i = 0; i < 10; i++) LV[j * 10 + i] = lat((ix0 + i) & 2047, (iy0 + j) & 2047, st.cs);
+  for (let j = 0; j < 16; j++) for (let i = 0; i < 10; i++) LV[90 + j * 10 + i] = lat((jx0 + i) & 4095, (jy0 + j) & 4095, ~st.cs);
+  const RX = st.rx;
+  for (let cx = 0; cx < CW; cx++) {
+    const X = (st.cx + cx * CLS) >>> 0;
+    const i = ((X >>> 21) - ix0) & 2047, sx = SM[(X >>> 13) & 255];
+    const q = 90 + (((X >>> 20) - jx0) & 4095), tx = SM[(X >>> 12) & 255];
+    for (let j = 0; j < 9; j++) RX[j * 32 + cx] = LV[j * 10 + i] + (((LV[j * 10 + i + 1] - LV[j * 10 + i]) * sx) >> 8);
+    for (let j = 0; j < 16; j++) RX[288 + j * 32 + cx] = LV[q + j * 10] + (((LV[q + j * 10 + 1] - LV[q + j * 10]) * tx) >> 8);
+  }
+  const co = 126 + ((SIN[st.sc >>> 22] * 14) >> 14);
+  for (let cy = st.fc ? st.fc & 1 : 0; cy < CH; cy += st.fc ? 2 : 1) {
+    const Y = (st.cy + cy * CLS) >>> 0;
+    const j = (((Y >>> 21) - iy0) & 2047) * 32, sy = SM[(Y >>> 13) & 255];
+    const k = 288 + (((Y >>> 20) - jy0) & 4095) * 32, ty = SM[(Y >>> 12) & 255];
+    for (let cx = 0; cx < CW; cx++) {
+      const v = RX[j + cx] + (((RX[j + 32 + cx] - RX[j + cx]) * sy) >> 8);
+      const v2 = RX[k + cx] + (((RX[k + 32 + cx] - RX[k + cx]) * ty) >> 8);
+      const z = (v + ((v2 - 128) >> 1) - co) * 3;
+      CL[(cy << 5) + cx] = (cl(z, 0, 170) * 205) >> 11;
+    }
+  }
   const HZ = st.hz;
   for (let c = 0; c < CN; c++) {
     const z = (P[c] >> 11) + TZ_[c];
     HZ[c] = z > 60 ? 60 : z;
   }
-  // the workers, marked for the pass below: the head (3 with a pellet) and the LED behind it
-  // (in a shower they shelter underground)
+  // the workers' marks; in a shower they shelter
   const mark = st.mark;
   for (let i = 0; i < (st.rainLeft > 0 ? 0 : st.n); i++) {
     const x = st.ax[i] >> 8, y = st.ay[i] >> 8, a = st.ah[i];
@@ -592,58 +667,52 @@ export function draw(display, params) {
     mark[y * W + x] = st.carry[i] ? 3 : 1;
   }
 
-  for (let y = 0; y < H; y++) {
+  // the light, a quarter of the rows a frame
+  const LC = st.lc, ph = st.fc & 3;
+  for (let y = st.fc ? ph : 0; y < H; y += st.fc ? 4 : 1) {
     const ru = ((y - 1) & (H - 1)) * W, rc = y * W, rd = ((y + 1) & (H - 1)) * W;
-    // the sun's line: from the left, carried in round the edge from the right half of the row
     let hor = 0;
     for (let x = 40; x < W; x++) {
       const v = h[rc + x];
       hor = hor - slp > v ? hor - slp : v;
     }
-    const cr = (y >> 1) << 5;
-    const wetv = st.rowWet[y] >> 7; // 0..511
     for (let x = 0; x < W; x++) {
       const v = h[rc + x];
       hor = hor - slp > v ? hor - slp : v;
       const dx = h[rc + ((x + 1) & (W - 1))] - h[rc + ((x - 1) & (W - 1))];
       const dy = h[rd + x] - h[ru + x];
-      let s = ((dx * 3 + dy) >> 2) + 256;
-      s = s < 0 ? 0 : s > 511 ? 511 : s;
-      let l = LITF[s];
+      const s = cl((((dx * 3 + dy) * 3) >> 3) + 256, 0, 511);
       let sh = (hor - v) >> 3;
       sh = sh > 63 ? 63 : sh;
-      l = (l * SHDF[sh]) >> 6;
+      LC[rc + x] = (LITF[s] * SHDF[sh]) >> 6;
+    }
+  }
+  st.fc = (st.fc + 1) >>> 0;
+
+  for (let y = 0; y < H; y++) {
+    const rc = y * W, cr = (y >> 1) << 5;
+    const wetv = st.rowWet[y] >> 7;
+    for (let x = 0; x < W; x++) {
+      const v = h[rc + x];
+      let l = CLT[(CL[cr + (x >> 1)] << 6) + LC[rc + x]];
+      let sp = 0;
+      if (wetv > 0) {
+        const i = ((cl(wetv - ((v >> 6) << 2), 0, 255) >> 4) << 6) + l;
+        sp = WS[i];
+        l = WL[i];
+      }
       let hb = v >> 8;
       hb = hb > 15 ? 15 : hb;
-      const k = (hb * 64 + l) * 3;
-      let r = COL[k], g = COL[k + 1], b = COL[k + 2];
-      // the cement's warm haze
+      const k = (((soil[rc + x] & 240) | hb) * 32 + (l >> 1)) * 3;
       const z = HZ[cr + (x >> 1)];
-      r += z;
-      g += (z * 140) >> 8;
-      b += (z * 30) >> 8;
-      // wet soil: darker, a sheen on faces to the sun; the tops dry first
-      if (wetv > 0) {
-        let w = wetv - (v >> 4);
-        if (w > 0) {
-          w = w > 255 ? 255 : w;
-          const dk = 256 - ((w * 28) >> 8);
-          r = (r * dk) >> 8;
-          g = (g * dk) >> 8;
-          b = (b * dk) >> 8;
-          const sp = l > 40 ? ((l - 40) * w) >> 4 : 0;
-          r += (sp * 200) >> 8;
-          g += (sp * 190) >> 8;
-          b += ((sp * 170) >> 8) + (w >> 4);
-        }
-      }
-      // a worker: its head three quarters of the way to pale, the LED behind it half
+      let r = COL[k] + z + sp;
+      let g = COL[k + 1] + ((z * 140) >> 8) + sp;
+      let b = COL[k + 2] + ((z * 30) >> 8) + sp - (sp >> 3);
       const mk = mark[rc + x];
       if (mk) {
-        const f = mk === 1 ? 192 : mk === 2 ? 128 : 208;
-        r += ((242 - r) * f) >> 8;
-        g += ((226 - g) * f) >> 8;
-        b += (((mk === 3 ? 150 : 196) - b) * f) >> 8;
+        r = (r * MR[mk]) >> 8;
+        g = (g * MG[mk]) >> 8;
+        b = (b * MB[mk]) >> 8;
         mark[rc + x] = 0;
       }
       display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
