@@ -1,23 +1,23 @@
 // ===== Patternflow pattern =====
 // Title:   Twist Tori
 // Family:  twistmap
-// Idea:    Every LED is the starting point of its own orbit of a kicked-rotor twist map and is painted by the rotation number that orbit settles to, so invariant circles are smooth nested bands of amber, gold and rose, a resonance island is a flat patch of turquoise with its own nested rings inside, and the chaotic sea is dim wine and umber smoke, while the kick strength wanders and islands swell, chains break, tori are torn up and new islands open for ever.
+// Idea:    Every LED is the start of its own orbit of a kicked-rotor twist map and is painted by the rotation number that orbit settles to, so invariant circles are soft nested bands of amber, gold and rose, the main island is a glowing patch with rings of gold, amber, coral and wine, chains of smaller islands are turquoise lenses, and the chaotic sea is wine and umber smoke, while the kick strength wanders and islands swell, chains break, tori are torn up and new islands open for ever.
 // Author:  patternflow-lab
 // Date:    2026-12-02
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: the standard map or kicked rotor (Boris Chirikov 1969 and John Taylor, year from memory), invariant circles and their breakdown (Kolmogorov 1954, Arnold 1963, Moser 1962), island chains at rational rotation numbers (Poincare 1912 and George Birkhoff 1913, years from memory), the golden torus breaking near K = 0.9716 (John Greene, 1979), colouring a phase portrait by the rotation number of each orbit instead of plotting its points (frequency-map analysis, Jacques Laskar, 1990, year from memory), and the weighted Birkhoff average that makes a smooth-window mean of a quasi-periodic orbit converge fast (Das and Yorke, 2016, year from memory); here a cascade of three exponential means plays that window. Pattern round 327.
+// Lineage: the standard map or kicked rotor (Boris Chirikov 1969 and John Taylor, year from memory), invariant circles and their breakdown (Kolmogorov 1954, Arnold 1963, Moser 1962), island chains at rational rotation numbers (Poincare 1912 and George Birkhoff 1913, years from memory), the golden torus breaking near K = 0.9716 (John Greene, 1979), colouring a phase portrait by the rotation number of each orbit (frequency-map analysis, Jacques Laskar, 1990, year from memory), and the weighted Birkhoff average (Das and Yorke, 2016, year from memory); here a cascade of three exponential means is the smooth window. Pattern round 327.
 // Round:   327
 // ===============================
 // @matrix 64x128
 // @knobs Hue=0..1, Kick=0..4, Harmonic=-1..1, Memory=-1..1
 //
-// Knob 1: Hue. 0 to 1, opening at 0. Turns every colour round the wheel together, the turquoise of the islands too; at 0 the bands run amber, gold, rose and wine over a ground of umber and wine smoke.
-// Knob 2: Kick. 0 to 4, opening at 2. The centre of the kick strength K of the map: 0.45 at 0, 0.73 at the opening, 1.08 at 3 and 1.57 at 4. K also wanders on its own, 0.22, 0.17 and 0.11 on beats of 53, 89 and 149 s plus a slow random walk of up to 0.35, and is held between 0.28 and 2.45, so the picture never settles. Low, the panel is nested bands round one big island with chains of turquoise islands between them; near 1 the chains swell, the last bands tear and smoke opens between the islands; high, smoke fills most of the panel round the main island and a few small ones.
-// Knob 3: Harmonic. -1 to 1, opening at 0. The size h of a second harmonic in the kick: 0.03 at -1, 0.11 at 0 and 0.40 at 1, which also swells and shrinks by about a quarter on its own and has a phase turning once in about five minutes. Low, the island and the bands are nearly mirror symmetric; high, islands go lopsided and split, the bands are pulled crooked and smoke opens between them even at a small K.
-// Knob 4: Memory. -1 to 1, opening at 0.06. How long the orbit averages run, 41 iterations at -1, 139 at the opening and 410 at 1 (an orbit is stepped 8 times a frame, so 5 frames to 51). Short, the picture follows a change of K within a second and the rims of islands are soft with a smoky ring; long, the bands are crisp, a restarted orbit takes up to 5 s to settle and the rims stay ragged for longer.
+// Knob 1: Hue. 0 to 1, opening at 0. Turns every colour round the wheel together, the turquoise too; at 0 the bands run amber, gold, rose and wine over a ground of umber and wine smoke.
+// Knob 2: Kick. 0 to 4, opening at 2. The centre of the kick strength K: 0.45 at 0, 1.30 at the opening, 1.73 at 3 and 2.15 at 4. K also wanders on its own (0.22, 0.17 and 0.11 on beats of 53, 89 and 149 s plus a slow random walk) and is held between 0.28 and 2.45. Low, soft nested bands round one big island with turquoise chains between them; at the opening smoke fills the gaps and a lens or two of turquoise is left; high, smoke fills most of the panel round the main island.
+// Knob 3: Harmonic. -1 to 1, opening at 0. The size h of a second harmonic in the kick: 0.03 at -1, 0.11 at 0 and 0.40 at 1, which also swells and shrinks by about a quarter on its own. Low, the island and the bands are nearly mirror symmetric; high, islands go lopsided and split and smoke opens between the bands even at a small K.
+// Knob 4: Memory. -1 to 1, opening at 0.06. How long the orbit averages run, 41 iterations at -1, 139 at the opening and 410 at 1 (an orbit is stepped 8 times a frame). Short, the picture follows K within a second but is smeared over several LEDs and washed pale; long, the bands and rims are crisp and full in colour, and a restarted orbit takes up to 5 s to settle.
 //
-// How it works. The map is p' = p + (K / 2 pi) (sin 2 pi x + h sin(4 pi x + phi)), x' = x + p', with x taken mod 1 and p left as a real number, so the displacement of an orbit in one step is p' and its rotation number is the mean of p'. Each LED is the start of one orbit, x across a window half a turn wide and p down a window one unit tall, so one LED is the same step in x and in p. The window drifts slowly (its corner moves by 0.2 either way, in x on a beat of 25 minutes and in p on one of 20) and shears a little, so the main island is not held in one place. All 8192 orbits are stepped 8 times a frame and each keeps two means of p', a long one and a short one (a third as long), each a cascade of three exponential filters, which is a smooth window: an orbit on an invariant circle then reads its rotation number to about 1e-4. Colour is the long mean through a palette that repeats every half unit of rotation number. Where the two means agree the orbit is regular and the colour is full; where they part, and for a few seconds after they last parted, the orbit is chaotic and the LED goes to smoke. An orbit whose mean sits within 3e-4 of a rational p/q with q up to 8 is locked in an island of that chain and is drawn turquoise. The size of the orbit's own wobble in p brightens it and moves it along the palette, which draws the rings inside an island. Since the map repeats every unit of p, an orbit that has drifted whole units from its LED is moved back by exactly that many, with all its means.
-// Keeping it clean. The regularity, the band colour and the turquoise are blurred over about two LEDs before they meet, the turquoise after the blur so it does not pass through olive. An orbit is restarted from its own LED on a clock of 3 to 20 s of its own, or when it is regular but its rotation number lies further from its LED than its own wobble allows (after K has fallen and a chaotic one settled somewhere else). A regular one holds the picture it showed until the new orbit has converged, and one that lost its place goes to smoke first; a chaotic one keeps the offsets of its means, so nothing blinks. Smoke is umber and wine lifted by how wild the orbits are, by the glow of the bands near it and by 64 haze lobes, each with a drift, a size, a tint and a wave of its own on clocks of 19 to 170 s, which add or take away colour and light over the whole panel and are not in the model.
+// How it works. The map is p' = p + (K / 2 pi) (sin 2 pi x + h sin(4 pi x + phi)), x' = x + p', with x taken mod 1 and p left as a real number, so the rotation number of an orbit is the mean of p'. Each LED is the start of one orbit, x across half a turn and p down one unit, centred near x = 0.3 and p = -0.17; the window drifts slowly (by 0.2 either way, on beats of 25 and 20 minutes) and shears a little, so the main island is not held in one place. All 8192 orbits are stepped 8 times a frame and each keeps a long mean of p' and a short one (a third as long), each a cascade of three exponential filters, which reads an orbit on an invariant circle to about 1e-4. Colour is the long mean through a palette that repeats every half unit. Where the two means agree the orbit is regular and the colour is full; where they part, and for a few seconds after, the orbit is chaotic and the LED goes to smoke. An orbit on a whole number is in the main island and is drawn in rings, by the size of its own wobble in p: gold, amber, coral, wine. An orbit within 3e-4 of a rational p/q with q from 2 to 6 is in a chain and is turquoise. The map repeats every unit of p, so an orbit that has drifted whole units from its LED is moved back by exactly that many, with all its means.
+// Keeping it clean. Regularity, band colour and turquoise are blurred over 2 to 6 LEDs before they meet (fewer with a long memory), the turquoise after the blur so it does not pass through olive, and the mask that chooses smoke or band is blurred further so no tooth or speck of one survives in the other. An orbit is restarted on a clock of its own, 7 to 20 s, or when it is regular but its rotation number lies further from its LED than its own wobble allows. A regular one holds the picture it showed until the new orbit has converged, and one that lost its place goes to smoke first; a chaotic one keeps the offsets of its means, so nothing blinks. Smoke is umber and wine lifted by how wild the orbits are, by the glow of the bands near it and by 96 haze lobes, each with a drift, a size, a tint and a wave of its own on clocks of 19 to 170 s; they are not in the model, and they keep two frames 20 s apart from ever matching.
 
 const W = 64;
 const H = 128;
@@ -56,6 +56,8 @@ for (let i = 0; i < PN; i++) {
   for (let c = 0; c < 3; c++) PALUT[i * 3 + c] = a[c + 1] + (b[c + 1] - a[c + 1]) * u;
 }
 const TURQ = [38, 214, 190];
+// rings of the main island from the middle to the rim: gold, amber, coral, wine
+const ISL = [[255, 214, 84], [244, 140, 26], [212, 70, 60], [138, 30, 72]];
 const UMBER = [158, 62, 30];
 const WINE = [150, 30, 76];
 
@@ -67,14 +69,15 @@ function knobSet(kv) {
   const k4 = isFinite(kv[3]) ? kv[3] : 0.06;
   return {
     hue: cl(k1, 0, 1),
-    kc: 0.45 + 0.07 * cl(k2, 0, 4) * cl(k2, 0, 4),
+    kc: 0.45 + 0.425 * cl(k2, 0, 4),
     h: 0.11 * exp(1.3 * cl(k3, -1, 1)),
     mem: 130 * exp(1.15 * cl(k4, -1, 1)),
   };
 }
 
 // ---- state -----------------------------------------------------------------------------------
-const NLOBE = 64;
+const NLOBE = 128;
+const LS = 1.05, HS = 0.72;
 const LPER = Array.from({ length: NLOBE }, (_, k) => 29 + ((k * 53) % 101));
 const APER = Array.from({ length: NLOBE }, (_, k) => 19 + ((k * 31) % 61));
 const GW = 17, GH = 33;     // coarse grid of the haze, cell 4 LED
@@ -90,19 +93,19 @@ function initState(kv) {
     V: new Float64Array(N),
     tre: new Int32Array(N), hold: new Int32Array(N), hk: new Uint8Array(N),
     fw: new Float32Array(N), fd: new Float32Array(N), fa: new Float32Array(N),
-    gl: new Float32Array(N), gq: new Float32Array(N), g: new Float32Array(N), gr: new Float32Array(N), gg: new Float32Array(N), gb: new Float32Array(N), gs: new Float32Array(N),
-    t1: new Float32Array(N), t2: new Float32Array(N),
+    gl: new Float32Array(N), gq: new Float32Array(N), gmk: new Float32Array(N), fr: new Float32Array(N), fg: new Float32Array(N), fb: new Float32Array(N), g: new Float32Array(N), gr: new Float32Array(N), gg: new Float32Array(N), gb: new Float32Array(N), gs: new Float32Array(N),
+    t1: new Float32Array(N), t2: new Float32Array(N), t2b: new Float32Array(N),
     cg: new Float32Array(CW * CH), cr: new Float32Array(CW * CH), cgg: new Float32Array(CW * CH), cb: new Float32Array(CW * CH), ct: new Float32Array(CW * CH),
     out: new Uint8Array(N * 3),
     // slow drivers of the map
     ph: new Float64Array(24), om: new Float64Array(24),
     ou: 0, ou2: 0,
-    K: kn.kc, hh: kn.h, phi: 0, x0: 0.32, p0: -0.3, tilt: 0,
+    K: kn.kc, hh: kn.h, phi: 0, x0: 0.3, p0: -0.17, tilt: 0,
     lph: new Float64Array(NLOBE * 3), lom: new Float64Array(NLOBE * 3),
     lr: new Float64Array(NLOBE), lc: new Float64Array(NLOBE),
-    haze: new Float32Array(GW * GH * 4),
+    haze: new Float32Array(GW * GH * 4), hex: new Float64Array(GW), hey: new Float64Array(GH),
   };
-  const per = [53, 89, 149, 79, 131, 241, 1500, 1200, 710, 191, 259, 311, 47, 89, 137, 173, 229, 283, 331, 397, 421, 463, 509, 563];
+  const per = [53, 89, 149, 79, 131, 241, 1500, 1200, 710, 191, 259, 311, 23, 37, 137, 173, 229, 283, 331, 397, 421, 463, 509, 563];
   for (let k = 0; k < 24; k++) { st.ph[k] = TAU * Math.random(); st.om[k] = TAU / (per[k] * (0.95 + 0.1 * Math.random())); }
   for (let k = 6; k < 10; k++) st.ph[k] = 0.5 * gauss();
   for (let k = 0; k < NLOBE * 3; k++) {
@@ -110,7 +113,7 @@ function initState(kv) {
     const base = (k % 3 === 2) ? APER[k / 3 | 0] : LPER[k / 3 | 0] * (1.0 + 0.3 * (k % 3));
     st.lom[k] = TAU / (base * (0.9 + 0.2 * Math.random()));
   }
-  for (let k = 0; k < NLOBE; k++) { st.lr[k] = 7 + 9 * Math.random(); st.lc[k] = Math.random(); }
+  for (let k = 0; k < NLOBE; k++) { st.lr[k] = 4 + 7 * Math.random(); st.lc[k] = Math.random(); }
   drive(st, 0);
   st.ou = 0; st.ou2 = 0;
   for (let i = 0; i < N; i++) {
@@ -145,12 +148,12 @@ function drive(st, d) {
   st.ou = cl(st.ou, -0.35, 0.35);
   st.ou2 += -st.ou2 * d / 140 + 0.2 * rw * gauss() * 0.4;
   st.ou2 = cl(st.ou2, -0.5, 0.5);
-  const w = (0.22 * sin(ph[0]) + 0.17 * sin(ph[1]) + 0.11 * sin(ph[2]) + st.ou) * sm(0, 25, st.t);
+  const w = (0.22 * sin(ph[0]) + 0.17 * sin(ph[1]) + 0.11 * sin(ph[2]) + 0.06 * sin(ph[12]) + 0.05 * sin(ph[13]) + st.ou) * sm(0, 25, st.t);
   st.K = cl(kn.kc + w, 0.28, 2.45);
   st.hh = cl(kn.h * (1 + (0.28 * sin(ph[3]) + 0.18 * sin(ph[4]) + st.ou2) * sm(0, 25, st.t)), 0.03, 1.3);
   st.phi = ph[10] + 0.5 * sin(ph[11]);
-  st.x0 = 0.32 + 0.2 * sin(ph[6]);
-  st.p0 = -0.3 + 0.2 * sin(ph[7]);
+  st.x0 = 0.3 + 0.2 * sin(ph[6]);
+  st.p0 = -0.17 + 0.2 * sin(ph[7]);
   st.tilt = 0.1 * sin(ph[8]) + 0.04 * sin(ph[9]);
 }
 
@@ -256,30 +259,32 @@ export function update(dt, input, params) {
 }
 
 // ---- haze lobes: independent slow clocks, none of them in the model ---------------------------------
-// six warm tints; a lobe adds its tint to the smoke where its own wave is positive and takes it away where it is negative
-const TINT = [[110, 34, 0], [64, 0, 44], [92, 54, 10], [54, 8, 36], [78, 22, 18], [38, 30, 0]];
+// six tints that leave the brightness alone and only turn the colour (red against teal, magenta against green, ...);
+// a lobe adds its tint to the smoke where its own wave is positive and takes it away where it is negative
+const TINT = [[84, -34, -42], [62, -40, 22], [50, 0, -130], [66, -30, -5], [92, -20, -124], [42, -42, 0]];
 function haze(st) {
-  const hz = st.haze, lph = st.lph;
+  const hz = st.haze, lph = st.lph, ex = st.hex, ey = st.hey;
   hz.fill(0);
   for (let k = 0; k < NLOBE; k++) {
     const a = lph[k * 3], b = lph[k * 3 + 1], c = lph[k * 3 + 2];
     const cx = 32 + 36 * sin(a), cy = 64 + 70 * sin(b + 1.3 * sin(a));
-    const amp = sin(c);
+    const sc = sin(c), amp = (sc < 0 ? 0.4 * sc : sc) * LS * ((k >> 1) % 3 === 2 ? -0.7 : 1);
     const r = st.lr[k];
     const r2 = r * r * 2;
-    const tn = TINT[k % 6];
-    const sg = (k >> 1) % 3 === 2 ? -0.7 : 1;
+    const tn = TINT[k % 6], mx = (st.lc[k] - 0.5) * 2;
+    for (let gx = 0; gx < GW; gx++) { const dx = gx * 4 - cx; ex[gx] = exp(-dx * dx / r2); }
+    for (let gy = 0; gy < GH; gy++) { const dy = gy * 4 - cy; ey[gy] = exp(-dy * dy * 0.4 / r2) * amp; }
     for (let gy = 0; gy < GH; gy++) {
-      const dy = gy * 4 - cy;
+      const wy = ey[gy];
+      if (wy < 0.002 && wy > -0.002) continue;
       for (let gx = 0; gx < GW; gx++) {
-        const dx = gx * 4 - cx;
-        const e = exp(-(dx * dx + dy * dy * 0.4) / r2) * amp * sg;
+        const e = ex[gx] * wy;
         const o = (gy * GW + gx) * 4;
-        hz[o] += e * tn[0]; hz[o + 1] += e * tn[1]; hz[o + 2] += e * tn[2]; hz[o + 3] += e * (st.lc[k] - 0.5) * 2;
+        hz[o] += e * tn[0]; hz[o + 1] += e * tn[1]; hz[o + 2] += e * tn[2]; hz[o + 3] += e * mx;
       }
     }
   }
-  for (let k = 0; k < NLOBE * 3; k++) lph[k] += st.lom[k] * 1 / 30;
+  for (let k = 0; k < NLOBE * 3; k++) lph[k] += st.lom[k] / 30;
 }
 
 // ---- drawing ---------------------------------------------------------------------------------
@@ -326,42 +331,56 @@ function coarse(st) {
 }
 
 function paint(st) {
-  const { fw, fd, fa, g, gl: gk2, gq, gr, gg, gb, gs, t1, t2, out, cg, cr, cgg, cb } = st;
+  const { fw, fd, fa, g, gl: gk2, gq, gr, gg, gb, gs, t1, t2, t2b, out, cg, cr, cgg, cb } = st;
   const hue = st.kn.hue;
   const hz = st.haze;
+  // memory sets how soft the picture is: a short memory smears it over more LEDs
+  const mem = st.kn.mem;
+  const pm = cl(Math.log(mem / 41) / Math.log(10), 0, 1);
+  const passC = 2 + Math.round(4 * (1 - pm));
+  const fT = Math.pow(mem / 139, 0.8);
+  const kfac = 0.06 + 0.1 * st.K, kfacT = 0.05 + 0.07 * st.K;
   // per pixel: regularity, band colour, smoke strength
   for (let i = 0; i < N; i++) {
     const w = fw[i], d = fd[i];
-    const reg = 1 - sm(0.004, 0.03, d);
-    // distance to the nearest rational p/q with q up to 8, in rotation number
-    let near = 1;
-    let qb = 1;
-    for (let q = 1; q <= 8; q++) {
-      const e = abs(w * q - Math.round(w * q)) / q;
-      if (e < near) { near = e; qb = q; }
+    const reg = 1 - sm(0.004 * fT, 0.03 * fT, d);
+    // an orbit on a rational p/q (q 2 to 6, not a whole number) sits in an island of that chain
+    let nearT = 1;
+    for (let q = 2; q <= 6; q++) {
+      const pq = Math.round(w * q);
+      if (pq % q === 0) continue;
+      const e = abs(w * q - pq) / q;
+      if (e < nearT) nearT = e;
     }
-    const lock = (1 - sm(0.00012, 0.00032, near)) * (qb > 1 ? 1 : 0.2);
+    const lock = 1 - sm(0.00012, 0.00032, nearT);
+    // and one on a whole number is in the main island: its rings step from gold through amber and coral to wine at the rim
+    const wI = 1 - sm(0.0003, 0.006, abs(w - Math.round(w)));
     const x = i % W, y = (i / W) | 0;
     const hi = ((y >> 2) * GW + (x >> 2)) * 4;
-    // the wobble of the orbit draws the rings inside a band or an island: brighter and a step along the palette towards the rim
     const wob = sm(0.0, 0.2, fa[i]);
-    let ti = w / PPER + 0.0012 * (hz[hi] - hz[hi + 2]) + 0.14 * wob;
+    const am = cl(fa[i] / kfac, 0, 1);
+    const sv = am * 3.2, kf = floor(sv);
+    const stp = min(kf + sm(0.6, 0.9, sv - kf), 3);
+    let ti = w / PPER + 0.0012 * (hz[hi] - hz[hi + 2]);
     ti -= floor(ti);
     const pi = ((ti * PN) | 0) * 3;
-    const ring = (0.78 + 0.22 * wob) * (0.95 + 0.05 * cos(fa[i] * 140));
+    const ik = min(floor(stp), 2), iu = stp - ik, ia = ISL[ik], ib = ISL[ik + 1];
+    const ring = 0.84 + 0.16 * wob;
+    const cr0 = PALUT[pi] * ring * (1 - wI) + (ia[0] + (ib[0] - ia[0]) * iu) * wI;
+    const cg0 = PALUT[pi + 1] * ring * (1 - wI) + (ia[1] + (ib[1] - ia[1]) * iu) * wI;
+    const cb0 = PALUT[pi + 2] * ring * (1 - wI) + (ia[2] + (ib[2] - ia[2]) * iu) * wI;
+    const ringT = 0.78 + 0.22 * (1 - cl(fa[i] / kfacT, 0, 1));
     g[i] = reg;
-    gk2[i] = reg * lock; gq[i] = reg * ring;
-    gr[i] = reg * PALUT[pi] * ring; gg[i] = reg * PALUT[pi + 1] * ring; gb[i] = reg * PALUT[pi + 2] * ring;
+    gk2[i] = reg * lock; gq[i] = reg * lock * ringT;
+    gr[i] = reg * cr0; gg[i] = reg * cg0; gb[i] = reg * cb0;
     gs[i] = (1 - reg) * sm(0.01, 0.3, d);
   }
-  blur(g, t1, t2); g.set(t1);
-  blur(gr, t1, t2); gr.set(t1);
-  blur(gg, t1, t2); gg.set(t1);
-  blur(gb, t1, t2); gb.set(t1);
-  blur(gs, t1, t2); gs.set(t1);
-  blur(gk2, t1, t2); gk2.set(t1);
-  blur(gq, t1, t2); gq.set(t1);
-  blur(g, t1, t2); blur(t1, g, t2);
+  for (const f of [g, gr, gg, gb, gs, gk2, gq]) {
+    for (let k = 0; k < passC; k++) { blur(f, t1, t2); f.set(t1); }
+  }
+  // the mask that decides smoke or band is blurred further, so no tooth or speck of one survives in the other
+  st.gmk.set(g);
+  for (let k = 0; k < 2; k++) { blur(st.gmk, t1, t2); st.gmk.set(t1); }
   coarse(st);
   const cs = cos(hue * TAU), sn = sin(hue * TAU);
   // luma-keeping rotation about the grey axis (YIQ)
@@ -377,7 +396,7 @@ function paint(st) {
     const x1 = min(x0 + 1, GW - 1), y1 = min(y0 + 1, GH - 1);
     const h00 = (y0 * GW + x0) * 4, h10 = (y0 * GW + x1) * 4, h01 = (y1 * GW + x0) * 4, h11 = (y1 * GW + x1) * 4;
     const hw = (o) => (hz[h00 + o] * (1 - ux) + hz[h10 + o] * ux) * (1 - uy) + (hz[h01 + o] * (1 - ux) + hz[h11 + o] * ux) * uy;
-    const hr = cl(hw(0), -45, 120), hg = cl(hw(1), -45, 120), hb = cl(hw(2), -45, 120), hm = cl(0.5 + 0.7 * hw(3), 0, 1);
+    const hr = cl(hw(0), -70, 60), hg = cl(hw(1), -70, 70), hb = cl(hw(2), -70, 70), hm = cl(0.5 + 0.7 * hw(3), 0, 1);
     // glow, cell centres
     const qx = cl((x + 0.5) / 4 - 0.5, 0, CW - 1), qy = cl((y + 0.5) / 4 - 0.5, 0, CH - 1);
     const qx0 = floor(qx), qy0 = floor(qy), vx = qx - qx0, vy = qy - qy0;
@@ -391,19 +410,38 @@ function paint(st) {
     let gw = g[i];
     const gk = gw > 0.02 ? 1 / gw : 0;
     // the islands' turquoise is cut in after the blur, so it does not pass through olive on its way
-    const lk = sm(0.35, 0.65, gk2[i] * gk), rq = gq[i] * gk;
+    const lk = sm(0.3, 0.6, gk2[i] * gk), rq = gk2[i] > 0.02 ? gq[i] / gk2[i] : 0.85;
     const tr = gr[i] * gk + (TURQ[0] * rq - gr[i] * gk) * lk, tg = gg[i] * gk + (TURQ[1] * rq - gg[i] * gk) * lk, tb = gb[i] * gk + (TURQ[2] * rq - gb[i] * gk) * lk;
-    const reg = sm(0.25, 0.8, gw);
+    const reg = sm(0.3, 0.7, st.gmk[i]);
     // smoke: umber, lifted by how wild the orbits are, tinted by the haze and by the glow of the bands near it
     const lift = 0.84 + 0.22 * gs[i];
     const gm = 0.3 * sm(0.0, 0.5, gl);
     const br = UMBER[0] + (WINE[0] - UMBER[0]) * hm, bg = UMBER[1] + (WINE[1] - UMBER[1]) * hm, bb = UMBER[2] + (WINE[2] - UMBER[2]) * hm;
-    const sr = (br * lift + (hr < 0 ? 0.4 * hr : hr)) * (1 - gm) + gx * gm * 0.7;
-    const sg = (bg * lift + (hg < 0 ? 0.4 * hg : hg)) * (1 - gm) + gy * gm * 0.7;
-    const sb = (bb * lift + (hb < 0 ? 0.4 * hb : hb)) * (1 - gm) + gz * gm * 0.7;
-    const hgn = 1 + cl(0.0011 * (hr + hg + hb), -0.1, 0.25) * (1 - 0.55 * reg);
-    const hb2 = 0.3 * reg;
+    const sr = (br * lift + HS * (hr < 0 ? 0.55 * hr : hr)) * (1 - gm) + gx * gm * 0.7;
+    const sg = (bg * lift + HS * (hg < 0 ? 0.55 * hg : hg)) * (1 - gm) + gy * gm * 0.7;
+    const sb = (bb * lift + HS * (hb < 0 ? 0.55 * hb : hb)) * (1 - gm) + gz * gm * 0.7;
+    const hgn = 1 + cl(0.0011 * (hr + hg + hb), -0.1, 0.16) * (1 - 0.55 * reg);
+    const hb2 = 0.6 * reg;
     const r = (sr + (tr + hr * hb2 - sr) * reg) * hgn, gc = (sg + (tg + hg * hb2 - sg) * reg) * hgn, b = (sb + (tb + hb * hb2 - sb) * reg) * hgn;
+    st.fr[i] = r; st.fg[i] = gc; st.fb[i] = b;
+  }
+  // a short memory smears the whole picture and washes it; a long one leaves it crisp and full
+  const sS = Math.pow(1 - pm, 1.6);
+  const fr = st.fr, fg = st.fg, fb = st.fb;
+  if (sS > 0.03) {
+    const np = 1 + Math.round(5 * sS);
+    for (const f of [fr, fg, fb]) {
+      t1.set(f);
+      for (let k = 0; k < np; k++) { blur(t1, t2b, t2); t1.set(t2b); }
+      for (let i = 0; i < N; i++) f[i] += (t1[i] - f[i]) * sS;
+    }
+  }
+  const wash = 0.5 * sS;
+  for (let i = 0; i < N; i++) {
+    let r = fr[i], gc = fg[i], b = fb[i];
+    const Y = 0.299 * r + 0.587 * gc + 0.114 * b;
+    const sat = 1 - wash + 0.14 * pm;
+    r = Y + (r - Y) * sat; gc = Y + (gc - Y) * sat; b = Y + (b - Y) * sat;
     const R = m00 * r + m01 * gc + m02 * b, G = m10 * r + m11 * gc + m12 * b, B = m20 * r + m21 * gc + m22 * b;
     out[i * 3] = R < 0 ? 0 : R > 255 ? 255 : (R + 0.5) | 0;
     out[i * 3 + 1] = G < 0 ? 0 : G > 255 ? 255 : (G + 0.5) | 0;
