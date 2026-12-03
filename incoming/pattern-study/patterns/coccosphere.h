@@ -1,24 +1,25 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Coccosphere
 // Author:  patternflow-lab
-// Lineage: coccolithophores such as Emiliania huxleyi (named for Thomas Huxley and Cesare Emiliani, who first described its plates; year from memory, 1950s), the calcite plates (coccoliths) of the shell and the effect of ocean acidification on them; the Fibonacci lattice on a sphere (Alvaro Gonzalez, 2010, year from memory); the drawing and the way each plate's wear is a function of the knob original, pattern round 335
+// Lineage: coccoliths and coccospheres, the chalk plates and the shell they make (Thomas Huxley named the plates in 1857 and George Wallich the sphere about 1860, years from memory); the Fibonacci lattice on a sphere (Alvaro Gonzalez, 2010, year from memory); the drawing, the painter's order of the tiles and the wear that is a function of the knob original, pattern round 335
 // Twin:    incoming/pattern-study/patterns/coccosphere.js (the JavaScript is the source of truth)
 //
 // The device's copy of Coccosphere, in the form Pattern Lab's C++ export writes:
 // one namespace with NAME, KNOB_LABELS, setup(), update() and draw().
 //
-// Cost. After setup() nothing calls libm and nothing allocates. setup() builds a
-// 1024-step sine, an arctangent and a square-root table, the pearl palette (64
-// hues of 32 levels), the radial and sheen profiles and the cell's shading
-// table, and takes one 24 KB frame from PFMem. A frame is: the water (8192 LEDs,
-// one sine read each), at most 12 soft specks, then the visible plates far to
-// near. A plate costs a 2 by 2 matrix from the screen back into the plate
-// plane, set up once, and for each LED of its ellipse two additions for the
-// plane coordinates and a rejection; the LEDs inside the rim take a square-root
-// read, a division for the arctangent table, one tooth coordinate, a
-// profile read, a sheen read and a palette read, about 4000 of them at the
-// opening and 11000 at the deepest overlap. Plates that lie edge on, or loose,
-// are the same loop. The statics come to about 25 KB. The clocks are 32-bit
+// Cost. After setup() nothing calls libm and nothing allocates. setup() builds
+// a 1024-step sine, an arctangent, a square root, a reciprocal, the pearl
+// palette (64 hues of 32 levels), the radial and sheen profiles and the cell's
+// shading, and takes one 24 KB frame from PFMem. A frame is the water (8192
+// LEDs, one sine read each), twelve soft specks, the cell, and the visible
+// plates far to near. A plate costs a 2 by 2 matrix from the screen back into
+// the plate plane, a 64-step sheen table, and a walk down its rows that finds
+// where each row enters and leaves the halo from the row above. A LED inside
+// the rim takes a square-root read, a multiply and an arctangent read for the
+// angle, one tooth coordinate, a profile read, a sheen read and a palette read:
+// about 3500 LEDs at the opening, 6600 at Overlap 1. The branches are
+// arithmetic where a LED can go either way, because the teeth make that
+// unpredictable. The statics come to about 31.6 KB. The clocks are 32-bit
 // integers that wrap by themselves.
 
 #pragma once
@@ -500,30 +501,28 @@ void plate(int k, bool far) {
       const int c = (cT * cE) >> 8;
       // the dark slit darkens what lies under
       const int dk = (((((255 - cT) * cE) >> 8)) * dkAlpha) >> 8;
-      int r = fb[p], g = fb[p + 1], b = fb[p + 2];
-      {
-        const int kk = 256 - dk;
-        r = ((r * kk) >> 8) + ((dk * 3) >> 8); g = ((g * kk) >> 8) + ((dk * 14) >> 8); b = ((b * kk) >> 8) + ((dk * 20) >> 8);
-      }
-      {
-        const int jb = th >> 6;
-        const int rad = BR[rho >> 2];
-        const int ridge = 255 - ((dist * dist) >> 14);
-        int V = ((((Bp * rad) >> 8) * (110 + ((ridge * 145) >> 8))) >> 8);
-        const int side = tc < 2048 ? 1 : -1;
-        V += side * ((SLOPE[jb] * dist) >> 19);
-        V += (u * S1 + v * S2) >> 18;
-        V += SPEC[jb];
-        V = (V * dim) >> 8;
-        V = V < 0 ? 0 : V > 255 ? 255 : V;
-        const int hq = (HUE[jb] + (ridge >> 6)) & 63;
-        const int q = ((hq << 5) + (V >> 3)) * 3;
-        const int ca = (c * alpha) >> 8;
-        r += ((PAL[q] - r) * ca) >> 8;
-        g += ((PAL[q + 1] - g) * ca) >> 8;
-        b += ((PAL[q + 2] - b) * ca) >> 8;
-      }
-      fb[p] = (uint8_t)r; fb[p + 1] = (uint8_t)g; fb[p + 2] = (uint8_t)b;
+      const int kk = 256 - dk;
+      const int r = ((fb[p] * kk) >> 8) + ((dk * 3) >> 8);
+      const int g = ((fb[p + 1] * kk) >> 8) + ((dk * 14) >> 8);
+      const int b = ((fb[p + 2] * kk) >> 8) + ((dk * 20) >> 8);
+      // the plate's own colour over it: relief by radius and by the distance to the tooth's axis, light from the side,
+      // the sheen for this angle, and a pearl hue that moves with the sheen
+      const int jb = th >> 6;
+      const int rad = BR[rho >> 2];
+      const int ridge = 255 - ((dist * dist) >> 14);
+      int V = ((((Bp * rad) >> 8) * (110 + ((ridge * 145) >> 8))) >> 8);
+      const int side = tc < 2048 ? 1 : -1;
+      V += side * ((SLOPE[jb] * dist) >> 19);
+      V += (u * S1 + v * S2) >> 18;
+      V += SPEC[jb];
+      V = (V * dim) >> 8;
+      V = V < 0 ? 0 : V > 255 ? 255 : V;
+      const int hq = (HUE[jb] + (ridge >> 6)) & 63;
+      const int q = ((hq << 5) + (V >> 3)) * 3;
+      const int ca = (c * alpha) >> 8;
+      fb[p] = (uint8_t)(r + (((PAL[q] - r) * ca) >> 8));
+      fb[p + 1] = (uint8_t)(g + (((PAL[q + 1] - g) * ca) >> 8));
+      fb[p + 2] = (uint8_t)(b + (((PAL[q + 2] - b) * ca) >> 8));
     }
   }
 }

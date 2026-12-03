@@ -1,24 +1,24 @@
 // ===== Patternflow pattern =====
 // Title:   Coccosphere
 // Family:  coccolith
-// Idea:    A coccolithophore floats in deep teal water as a ball of chalk plates, each plate a ring of radial crystal teeth round a hole, tilted flat discs laid on a Fibonacci lattice and drawn far to near so they overlap like roof tiles, pearl in ivory, lilac and aqua with a sheen that changes with the direction of the teeth, while ocean acid wears the teeth off, breaks the rings and lets plates fall away, one by one, past a threshold each plate has of its own, until the bare cell shows.
+// Idea:    A coccolithophore floats in deep teal water as a ball of chalk plates, each a ring of radial teeth round a hole, laid on a Fibonacci lattice and drawn far to near so they overlap like roof tiles and shine with a sheen that follows the teeth, while ocean acid wears each plate down past a threshold of its own until it lets go and sinks and the bare cell shows.
 // Author:  patternflow-lab
 // Date:    2026-12-03
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: coccolithophores such as Emiliania huxleyi (named for Thomas Huxley and Cesare Emiliani, who first described its plates; year from memory, 1950s), the calcite plates (coccoliths) of the shell and the effect of ocean acidification on them; the Fibonacci lattice on a sphere (Alvaro Gonzalez, 2010, year from memory); the drawing and the way each plate's wear is a function of the knob original, pattern round 335
+// Lineage: coccoliths and coccospheres, the chalk plates and the shell they make (Thomas Huxley named the plates in 1857 and George Wallich the sphere about 1860, years from memory); the Fibonacci lattice on a sphere (Alvaro Gonzalez, 2010, year from memory); the drawing, the painter's order of the tiles and the wear that is a function of the knob original, pattern round 335
 // Round:   335
 // ===============================
 // @matrix 64x128
 // @knobs Plates=-1..1, Teeth=0..4, Overlap=-1..1, Acid=0..1
 //
-// Knob 1: Plates. How many plates stand on the ball, 8 to 40: 8 at -1, 24 at the opening 0 and 40 at 1, one more for every 0.0625. The plates sit on a Fibonacci lattice, and the plate radius follows the spacing, so the overlap stays the same whatever the count: 8 big plates 35 LED across at -1, 24 plates about 24 LED across at the opening, 40 plates 16 LED across at 1.
-// Knob 2: Teeth. How many radial crystal teeth a plate has, 6 to 24 on a doubling every 2 turns of the knob: 6 at 0, 8 at 0.5, 12 at the opening 2, 17 at 3 and 24 at 4. At 6 the teeth are fat petals with a thin dark slit between them, at 24 fine spokes about 2 LED wide with a 1 LED gap.
-// Knob 3: Overlap. Plate radius over the spacing of neighbours, from 0.55 at -1, plates that barely touch and leave the dark cell showing between them, through 0.90 at the opening, to 1.25 at 1, a deep shingled shell where every plate lies over its neighbours' holes.
-// Knob 4: Acid. Ocean acidification from 0 to 1, opening at 0.06. Each plate has a threshold of its own that a hash of its number sets, and the picture is a function of the knob alone. Past its threshold a plate loses teeth (fewer and shorter), its gaps widen, its hole grows and its ring breaks; 0.30 of the knob later it lets go and sinks, drifting for about 35 s with a sway and a slow tumble, dissolving as it goes. At 0.5 about a third of the plates are loose, at 1 all are, and the ball is bare cell, dim green with a rim of light.
+// Knob 1: Plates. How many plates stand on the ball: 8 at -1, 28 at the opening 0, 40 at 1, about one plate a step of the knob below the opening and one every second step above. The lattice spacing sets the plate size, so the ball stays covered whatever the count: at the opening overlap a plate is 37 LED across at 8, 21 LED at 28 and 18 LED at 40.
+// Knob 2: Teeth. How many radial teeth ring each plate, doubling every two turns of the knob: 6 at 0, 8 at 1, 12 at the opening 2, 17 at 3 and 24 at 4. Six teeth are fat petals with a dark slit between them; 24 are fine spokes about 2 LED wide at the rim.
+// Knob 3: Overlap. How far a plate reaches over its neighbours, as the plate's radius over the spacing of the lattice: 0.37 at -1, plates that stand apart and leave the dark cell showing between them, 0.55 at the opening 0, and 0.78 at 1, a deep shell where each plate lies over its neighbours' teeth. At the opening count a plate is 14 LED across at -1, 21 at 0 and 29 at 1.
+// Knob 4: Acid. Ocean acid from 0 to 1, opening at 0.06. Each plate has a threshold of its own, between 0.03 and 0.65, that a hash of its number sets, and the picture is a function of the knob alone. Past its threshold a plate loses tooth length, its slits widen, its hole grows and its ring breaks; 0.30 of the knob later it lets go and sinks. The first plate lets go at 0.33, a quarter of them are loose at 0.5, two in three at 0.75 and all at 1, where the ball is a bare cell, rose-peach in the light with a teal rim.
 //
-// The ball. 27.5 LED from the middle stand the plates, each a flat disc tangent to the ball and as big as the Plates and Overlap knobs ask. A pixel of the disc is found by turning the screen back into the plate plane, and its radius and the angle round the plate come from a square-root table and an arctangent table. The angle times the tooth count gives the tooth, its distance to the tooth's axis gives the dark slit, and the same angle indexes the sheen the plate has for this light: the highlight runs along the teeth that stand across the half vector, and the pearl colour moves with it. A plate casts a dark halo on what lies under it, and plates are drawn from the far side to the near, so the shell reads as tiles.
+// The ball. The plates stand 27.5 LED from the middle, each a flat disc tangent to the ball, on a cell 26 LED in radius. A pixel of a plate is found by turning the screen back into the plate plane; its radius comes from a square-root table and its angle from an arctangent table. The angle times the tooth count gives the tooth, the distance to the tooth's axis gives the dark slit, and the same angle indexes the sheen the plate has for this light: the highlight runs along the teeth that stand across the half vector, and the nacre hue moves with it. A plate casts a dark halo on what lies under it. Plates are drawn from the far side to the near with the cell between them, so the shell reads as tiles, and a plate behind the ball shows only where the ball is not.
 //
-// The motion. The ball spins on an axis that wanders: the spin, the tilt of the axis and the way it precesses each run on a clock of their own (126, 61, 97, 238 and 71 s), and the whole ball drifts a few LED on four more, so the picture does not come back. The plates that are loose fall on cycles of 27 to 45 s that none of the others share.
+// The motion. The ball spins on an axis that wanders: the spin, the tilt of the axis and the way it precesses run on clocks of their own (126, 61, 98, 239 and 72 s), and the whole ball drifts a few LED on four more (29 to 53 s), so the picture does not come back. A loose plate sinks on a cycle of its own, 27 to 45 s, tumbling a little and fading as it goes. Twelve specks of marine snow drift down behind the ball.
 //
 // The device twin, coccosphere.h, draws the same frames: tables built at load, integer arithmetic in the pixel loops, clocks that count microseconds, and each boot's random draw (one 32-bit seed that sets the order plates give way) taken in the same order as this draws Math.random().
 
@@ -51,7 +51,7 @@ for (let j = 0; j <= 40; j++) TTAB[j] = Math.round(6 * Math.pow(2, j / 20));
 // neighbour spacing of a Fibonacci lattice of n points, as an angle in 1/1024 turns times 64
 const DEL = new Int32Array(MAXP + 1);
 for (let n = 8; n <= MAXP; n++) DEL[n] = Math.round(((3.809 / Math.sqrt(n)) * 1024 * 64) / (2 * Math.PI));
-// the sheen's fall-off, sin^8 of the angle to the half vector
+// the sheen's fall-off along a tooth: (1 - c^2) to the 16th, c being the part of the half vector that lies along the tooth
 const SPECP = new Int32Array(129);
 for (let i = 0; i <= 128; i++) SPECP[i] = Math.round(255 * Math.pow(i / 128, 16));
 // how bright a plate is at each radius: hole edge, a bright tube for a ring, a groove, teeth growing to a lit tip
@@ -146,7 +146,7 @@ const RS = 34, RT1 = 70, RT2 = 44, RA = 18, RA2 = 60, RX1 = 116, RX2 = 81, RY1 =
 function newState() {
   const seed = rnd32();
   const st = {
-    seed, N: 0, T: 0, ovq: 0, aq: 0, r16: 0, hasRead: false,
+    seed, N: 0, T: 0, ovq: 0, aq: 0, r16: 0,
     oS: hash32(seed ^ 0x1001), oT1: hash32(seed ^ 0x1002), oT2: hash32(seed ^ 0x1003), oA: hash32(seed ^ 0x1004), oA2: hash32(seed ^ 0x1005),
     snow: hash32(seed ^ 0x100b), dX1: hash32(seed ^ 0x1006), dX2: hash32(seed ^ 0x1007), dY1: hash32(seed ^ 0x1008), dY2: hash32(seed ^ 0x1009), sh: hash32(seed ^ 0x100a),
     fp: new Uint32Array(MAXP), rate: new Int32Array(MAXP),
@@ -475,30 +475,28 @@ function plate(st, k, far) {
       const c = (cT * cE) >> 8;
       // the dark slit darkens what lies under
       const dk = ((((255 - cT) * cE) >> 8) * ((alpha * 160) >> 8)) >> 8;
-      let r = fb[p], g = fb[p + 1], b = fb[p + 2];
-      {
-        const kk = 256 - dk;
-        r = ((r * kk) >> 8) + ((dk * 3) >> 8); g = ((g * kk) >> 8) + ((dk * 14) >> 8); b = ((b * kk) >> 8) + ((dk * 20) >> 8);
-      }
-      {
-        const jb = th >> 6;
-        const rad = BR[rho >> 2];
-        const ridge = 255 - ((dist * dist) >> 14);
-        let V = ((((Bp * rad) >> 8) * (110 + ((ridge * 145) >> 8))) >> 8);
-        const side = tc < 2048 ? 1 : -1;
-        V += side * ((SLOPE[jb] * dist) >> 19);
-        V += (u * S1 + v * S2) >> 18;
-        V += SPEC[jb];
-        V = (V * dim) >> 8;
-        V = V < 0 ? 0 : V > 255 ? 255 : V;
-        const hq = (HUE[jb] + (ridge >> 6)) & 63;
-        const q = ((hq << 5) + (V >> 3)) * 3;
-        const ca = (c * alpha) >> 8;
-        r += ((PAL[q] - r) * ca) >> 8;
-        g += ((PAL[q + 1] - g) * ca) >> 8;
-        b += ((PAL[q + 2] - b) * ca) >> 8;
-      }
-      fb[p] = r; fb[p + 1] = g; fb[p + 2] = b;
+      const kk = 256 - dk;
+      let r = ((fb[p] * kk) >> 8) + ((dk * 3) >> 8);
+      let g = ((fb[p + 1] * kk) >> 8) + ((dk * 14) >> 8);
+      let b = ((fb[p + 2] * kk) >> 8) + ((dk * 20) >> 8);
+      // the plate's own colour over it: relief by radius and by the distance to the tooth's axis, light from the side,
+      // the sheen for this angle, and a pearl hue that moves with the sheen
+      const jb = th >> 6;
+      const rad = BR[rho >> 2];
+      const ridge = 255 - ((dist * dist) >> 14);
+      let V = ((((Bp * rad) >> 8) * (110 + ((ridge * 145) >> 8))) >> 8);
+      const side = tc < 2048 ? 1 : -1;
+      V += side * ((SLOPE[jb] * dist) >> 19);
+      V += (u * S1 + v * S2) >> 18;
+      V += SPEC[jb];
+      V = (V * dim) >> 8;
+      V = V < 0 ? 0 : V > 255 ? 255 : V;
+      const hq = (HUE[jb] + (ridge >> 6)) & 63;
+      const q = ((hq << 5) + (V >> 3)) * 3;
+      const ca = (c * alpha) >> 8;
+      fb[p] = r + (((PAL[q] - r) * ca) >> 8);
+      fb[p + 1] = g + (((PAL[q + 1] - g) * ca) >> 8);
+      fb[p + 2] = b + (((PAL[q + 2] - b) * ca) >> 8);
     }
   }
 }
