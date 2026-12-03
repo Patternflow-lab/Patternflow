@@ -704,7 +704,7 @@
   "tokamak": { "label": "토카막 단면", "color": "#ea80ff" },
   "twistmap": { "label": "뒤틀림 사상", "color": "#e66778" },
   "winogradsky": { "label": "위노그라드스키 기둥", "color": "#edff73" },
-  "geometricphase": { "label": "기하 위상", "color": "#74cc66" },
+  "geometricphase": { "label": "기하 위상", "color": "#afd782" },
   "metadynamics": { "label": "메타다이내믹스", "color": "#f81615" },
   "sshchain": { "label": "SSH 사슬", "color": "#52f1de" },
   "interiorpoint": { "label": "내부점법", "color": "#b223da" },
@@ -714,5 +714,10 @@
   "hertzdipole": { "label": "헤르츠 쌍극자", "color": "#28d7ff" },
   "duffing": { "label": "더핑 흡인 영역", "color": "#8d4bff" },
   "waddington": { "label": "와딩턴 지형", "color": "#d99a3e" },
-  "rydberg": { "label": "리드베리 차단", "color": "#3be07a" }
+  "rydberg": { "label": "리드베리 차단", "color": "#3be07a" },
+  "toolpath": { "label": "가공 경로", "color": "#9fb4c7" },
+  "timereversal": { "label": "시간 역전", "color": "#48b6e8" },
+  "beeswarm": { "label": "벌떼 그림", "color": "#f5c542" },
+  "mapf": { "label": "다중 로봇 경로", "color": "#7be07a" },
+  "photonicmesh": { "label": "광 회로 그물", "color": "#c084fc" }
 }
