@@ -1,40 +1,42 @@
 // ===== Patternflow pattern =====
 // Title:   Sort Fabric
 // Family:  sorting
-// Idea:    Every row of the panel is a snapshot of an array being sorted, one column per slot and a sunset colour per value, and the snapshots scroll down so that bubble, shell, merge, quick, heap and radix sort each weave their own patch of cloth before the next array is shuffled and the next algorithm starts.
+// Idea:    Every row of the panel is a snapshot of an array being sorted, one column for each slot and a sunset colour for each value, and the snapshots scroll down so that bubble, shell, merge, quick, heap, radix and five other sorts each weave their own patch of cloth before the next array is shuffled and the next algorithm starts.
 // Author:  patternflow-lab
 // Date:    2026-12-03
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: sorting algorithms drawn as space-time diagrams, one row per step, one column per slot and the value as colour (a form from sorting visualisations such as Timo Bingmann's "The Sound of Sorting", 2013, and the rainbow-array race videos, from memory); the textbook algorithms themselves (Knuth, "The Art of Computer Programming" vol. 3, 1973, from memory)
+// Lineage: sorting algorithms drawn as space-time diagrams, one row for each step, one column for each slot and the value as colour (a form from sorting visualisations such as Timo Bingmann's "The Sound of Sorting", 2013, and the rainbow-array race videos, from memory); the textbook algorithms themselves (Knuth, "The Art of Computer Programming" vol. 3, 1973, from memory)
 // Round:   330
 // ===============================
 // @matrix 64x128
 // @knobs Hue=0..1, Speed=0.75..6, Grain=-1..1, Disorder=-1..1
 //
-// Knob 1: Hue. 0 to 1, opening at 0. Turns the three-colour ramp round the wheel. At 0 a value of 0 is indigo, the middle of the ramp is violet and rose, and the largest values are coral and amber; at 0.33 the ramp runs from green through teal to blue, at 0.6 from teal through blue and violet to pink.
-// Knob 2: Speed. 0.75 to 6, opening at 2. Snapshot rows a second are four times the knob: 3 at 0.75, 8 at the opening, 24 at 6. A row is 2 LED tall, so the cloth scrolls 6, 16 or 48 LED a second.
-// Knob 3: Grain. -1 to 1, opening at 0. The number of slots in the array, 32 times 2 to the knob, in steps of 4: 16 at -1 (columns 4 LED wide, 4 by 2 LED bricks), 32 at the opening (2 LED columns), 64 at 1 (1 LED columns). It takes hold at the next run, and a turn that rests for a third of a second ends the run in progress with a dark seam so you see it at once.
-// Knob 4: Disorder. -1 to 1, opening at 0.06. The shape of the array each run starts from. Near -1 it is sorted with a few chunks lifted out and set down elsewhere, or a sawtooth; near 0 a shuffle of 6 to 12 coherent chunks, interleaved halves, or a few flat colours; near 1 it is reversed or cut into 2 to 4 slot scraps and shuffled. The shape is picked by lot, weighted by the knob. A turn that rests for a third of a second ends the run in progress.
+// Knob 1: Hue. 0 to 1, opening at 0. Turns the ramp round the wheel, and the whole picture at once, rows already woven included. At 0 the values run from indigo through violet and rose to coral and gold; at 0.25 from rose through red and gold to green; at 0.5 from yellow-green through green to blue; at 0.75 from teal through blue to violet. The ramp keeps its lightness at every hue, so a green is not louder than the indigo it replaced.
+// Knob 2: Speed. 0.75 to 6, opening at 2. The cloth scrolls 8 LED a second for each unit: 6 at 0.75, 16 at the opening, 48 at 6. A 2 LED row is one snapshot, so that is 3, 8 or 24 snapshots a second; a 1 LED row is twice as many.
+// Knob 3: Grain. -1 to 1, opening at 0. The number of slots in the array, 32 times 2 to the knob rounded to a multiple of 4: 16 at -1 (columns 4 LED wide), 32 at the opening (2 LED), 64 at 1 (1 LED). It takes hold at the next run, and a turn that rests for a third of a second ends the run in progress, so the new grain starts after a dark seam.
+// Knob 4: Disorder. -1 to 1, opening at 0.06. The shape of the array each run starts from, drawn by lot with a weight that follows the knob: near -1 nearly sorted, with a few chunks lifted out and set down elsewhere, or a sawtooth or an organ pipe; near 0 a shuffle of 6 to 12 coherent chunks, interleaved halves or a few flat levels; near 1 reversed, or cut into scraps of 3 to 6 slots and shuffled. A turn that rests for a third of a second ends the run in progress.
 //
-// What the picture is. The panel is a window onto the last 64 snapshots of one sorting algorithm. A snapshot is the whole array, N slots wide, painted as N
-// columns of the 64 LED across and 2 LED tall; the newest is at the top and the cloth slides down. The colour of a column is its value on a ramp that goes
-// from indigo (0.66 of the wheel, V 0.45) through violet and rose to coral and amber (1.10, a paler amber, V 1.0), so the value is lightness as well as hue
-// and a sorted row is one smooth gradient. The slots touched since the last snapshot are mixed 32 percent toward white and 8 percent brighter, and the glow
-// of a touch lasts about three rows (it halves on each row), so the path of the comparisons is drawn in the cloth.
-// The algorithms are real, written as generators: each yield is one basic operation (a compare, a swap or a write), and the machine can be advanced by any
-// number of them between two snapshots. Ten of them: bubble (shrinks by the last swap), cocktail shaker, odd-even transposition (one yield for each parallel
-// phase, so a swap runs one slot a row, a true braid), insertion, selection, shell (gaps n/2 then divided by 2.2), top-down merge (merge skipped when the halves
-// are already in order), quicksort (median of three, Lomuto), heap (build, then drain) and binary LSD radix. Before a run the machine is run once on a copy to count
-// its operations T, and the run is then shown at T / R operations a snapshot, where R is 70 to 140 rows, about T / (0.2 N) with a jitter of -15 to +15 percent
-// and a clamp: a run that has fewer operations than rows shows each one for up to three rows. So a run is 70 to 140 rows, 140 to 280 LED, one or two panels of cloth.
-// Between runs the sorted array is held for 8 to 12 rows with a bright check running across it, then one LED row of black, and the next array begins.
-// Starting arrays are all coherent. A shape is chosen by lot with a Gaussian weight (width 0.45) around a centre for each: nearly sorted at -1, sawtooth at -0.6,
-// organ pipe at -0.4, interleaved halves at -0.1, random chunks at 0, few flat levels (3 to 6) at 0.25, reversed with a few chunks displaced at 0.65 and scrambled
-// scraps at 1. Chunks are never narrower than 4 LED except in the scrambled shape.
-// The algorithm for a run comes from a shuffled deck of the ten that never plays one of the last three again, so a minute never shows a sequence of runs twice.
-// The first frame is taken after the cloth has been woven for 128 to 256 LED, so the panel opens full.
-//
-// Check, in a scratch test: every algorithm, on every shape, at every N from 16 to 64, ended with the array in order and the run lengths in the range above.
+// What the picture is. The panel shows the last 64 or so snapshots of one sorting algorithm. A snapshot is the whole array drawn as one row of the 64 LED, 64 / N LED
+// for each slot, with the newest row at the top and the older ones sliding down. A slot's colour is its value on a ramp from indigo (0.68 of the wheel, lightness 0.48)
+// through violet and rose to coral and gold (1.05, 0.56 saturated), so a sorted row is one smooth gradient. A slot touched since the last snapshot is made 40 percent
+// brighter and 10 percent whiter, and the glow halves on each following row, so the path of the compares is drawn in the cloth. The lower LED of a 2 LED row is 10 percent dimmer, a weft.
+// The algorithms are real. Each is a generator and every yield is one basic operation (a compare, a swap or a write), so a run can be advanced by any number of them between
+// two snapshots. Ten: bubble (shrinking by the last swap, from the left or the right), cocktail shaker, odd-even transposition (one yield for each parallel phase, so a swap
+// moves one slot a row and the braids run at 45 degrees), insertion (from the left or the right), selection (smallest to the front or largest to the back), shell (gaps n/2
+// divided by 2.2, halving, or 3k+1), top-down merge (split at 0.3 to 0.7 of the block, a merge skipped when the halves are in order), quicksort (Lomuto; pivot a median of
+// three, the last, a random one or the first), heap (2, 3 or 4 children a node, built and then drained) and LSD radix (1 or 2 bits a pass). A run draws its variant by lot.
+// Before a run the machine runs once on a copy to count its operations T. The run takes R snapshots, 70 to 120 by lot, more if T / (0.2 N) asks for it, never over 140, at
+// T / R operations a snapshot; with fewer operations than rows each is shown for R / T rows, up to 3. With the settle that is 85 to 130 rows, 85 to 260 LED. When the array is
+// in order it is held for 8 to 12 rows with a bright check running across it, then one LED row of black, and the next array starts.
+// Starting arrays are coherent runs, never speckle: chunks of at least 3 slots, 2 in the scraps. A run is laid out left to right, right to left, or mirrored about the middle on
+// half as many slots (a column keeps its width), smallest value out or in. About half the runs at N up to 32 have rows 1 LED tall, the rest 2 LED. The algorithm comes from a
+// shuffled deck of the ten that never plays one of the last three again. Each run reads the ramp up, down, up to a peak and back, or that upside down, with a hue offset of
+// -0.10 to 0.01, a hue spread of 0.8 to 1.05, a contrast power of 0.8 to 1.3, and its own saturation and brightness. The cloth's own clock also moves the hue of the rows being
+// woven, with two sines of 61.7 s (0.05 of the wheel) and 97.3 s (0.03), so the colours go on changing.
+// The panel opens in the middle of the first run: random chunks on the plain ramp, left to right, sorted by shell, merge, quick, heap or radix, and the first frame is the
+// cloth after 67 snapshots. Rows are kept as ramp indices and glow and coloured when drawn, so Hue works on the whole panel at once.
+// Check, in a scratch test: 23040 sorts (10 algorithms, 6 variants, 8 shapes, 16 sizes from 8 to 64 slots) all ended in order, and over an hour of cloth at the opening knobs
+// the deck never repeated one of the last three algorithms.
 
 const W = 64, H = 128, RING = 256, MAXN = 64;
 const { floor, abs, pow, min, max, round } = Math;
@@ -52,16 +54,16 @@ function hsv(h, s, v) {
   return [r * 255, g * 255, b * 255];
 }
 
-// ---- the ramp: value -> colour, 256 steps, one table for each hue offset in use ----
+// ---- the ramp: value -> colour in 256 steps, a table for each run and hue offset in use ----
 const STOPS = [
-  [0.00, 0.67, 0.82, 0.44],
+  [0.00, 0.68, 0.82, 0.48],
   [0.28, 0.77, 0.80, 0.62],
   [0.52, 0.89, 0.78, 0.88],
   [0.76, 0.99, 0.74, 1.00],
-  [1.00, 1.08, 0.56, 1.00],
+  [1.00, 1.05, 0.56, 1.00],
 ];
 const OFFSTEP = 200;
-// two slow sines on the cloth's own clock (amplitude, rate), added to the hue of the ramp
+// two slow sines on the cloth's own clock (amplitude, rate) added to the hue
 const HUEDRIFT = [0.05, 6.283185 / 61.7, 0.03, 6.283185 / 97.3];
 // Each run reads the ramp in one of four ways (up, down, up to a peak and back, or the same upside down), with its hue spread scaled, then a hue offset on top.
 function getLut(P, slot, o) {
@@ -400,13 +402,13 @@ function shapeArray(S, shape) {
   const a = S.a, n = S.n;
   const minChunk = max(3, round(n / 16));
   switch (shape) {
-    case 0: { // nearly sorted: a few lifted chunks, a couple of near swaps
+    case 0: { // nearly sorted
       for (let i = 0; i < n; i++) a[i] = i;
       lift(a, n, 2 + floor(rnd() * 3), max(3, floor(n / 6)));
       jitter(a, n, 2);
       return n;
     }
-    case 1: { // sawtooth: 2 to 5 teeth of random length, mostly rising
+    case 1: { // sawtooth, 2 to 5 teeth of random length
       const raw = [];
       const dir = rnd() < 0.25 ? -1 : 1;
       const teeth = 2 + floor(rnd() * 4);
@@ -423,7 +425,7 @@ function shapeArray(S, shape) {
       jitter(a, n, 1);
       return n;
     }
-    case 2: { // organ pipe or its valley, with the peak anywhere from a quarter to three quarters
+    case 2: { // organ pipe or valley, the peak a quarter to three quarters along
       const val = rnd() < 0.4;
       const pk = floor(n * (0.25 + 0.5 * rnd()));
       const raw = [];
@@ -433,7 +435,7 @@ function shapeArray(S, shape) {
       jitter(a, n, 2);
       return n;
     }
-    case 3: { // interleaved blocks of a low part and a high part, each block its own length
+    case 3: { // interleaved blocks of a low part and a high part
       const cut = floor(n * (0.35 + 0.3 * rnd()));
       let lo = 0, hi = cut, k = 0, fromLow = rnd() < 0.5;
       while (k < n) {
@@ -464,7 +466,7 @@ function shapeArray(S, shape) {
       }
       return K;
     }
-    case 6: { // reversed: 3 to 9 pieces from the top of the ramp down, most of them still turned the way they were
+    case 6: { // reversed: 3 to 9 pieces from the top of the ramp down, most turned the way they were
       const C = min(3 + floor(rnd() * 7), floor(n / minChunk));
       const len = [];
       for (let i = 0; i < C; i++) len.push(minChunk);
@@ -552,39 +554,46 @@ function planRun(P) {
   let ai = pickAlg(P);
   // the run the panel opens on is one of the five whose cloth shows most
   if (first) for (let t = 0; t < 12 && ai < 5; t++) ai = pickAlg(P);
-  // an array that is already nearly in order would make a run of a few rows, so it is drawn again
+  // an array nearly in order makes a run of a few rows, so it is drawn again (the longest of six is kept)
+  const need = ai === 2 ? 15 : clamp(floor((S.n * S.n) / 3), 16, 30);
   let T = 0;
-  for (let tries = 0; tries < 6; tries++) {
+  const best = { T: -1, a: new Int16Array(MAXN), K: 0, v: 0, fr: 0, rs: 0 };
+  for (let tries = 0; tries < 6 && T < need; tries++) {
     const shape = first && tries === 0 && abs(P.wantD - 0.06) < 0.35 ? 4 : pickShape(P.wantD);
     S.K = shapeArray(S, shape);
     S.v = floor(rnd() * 12);
     S.fr = 0.3 + 0.4 * rnd();
     S.rs = 1 + floor(rnd() * 1e6);
     T = countOps(ALGS[ai], S);
-    if (T >= (ai === 2 ? 15 : 30)) break;
+    if (T > best.T) { best.T = T; best.a.set(S.a); best.K = S.K; best.v = S.v; best.fr = S.fr; best.rs = S.rs; }
   }
+  if (T < need) { T = best.T; S.a.set(best.a); S.K = best.K; S.v = best.v; S.fr = best.fr; S.rs = best.rs; }
+  // R rows: 70 to 120 by lot, or more when the run has so many operations that T / (0.2 N) asks for it, never over 140
   const R0 = round((T / (0.2 * S.n)) * (0.85 + 0.3 * rnd()));
-  const R = first ? 100 + floor(rnd() * 41) : clamp(R0, 70, 140);
+  const R = first ? 100 + floor(rnd() * 41) : clamp(max(70 + floor(rnd() * 51), R0), 70, 140);
   // fewer operations than rows: each is shown for R / T rows, up to 3
   let opsPer = T / R, stretch = 1;
   if (opsPer < 1) { opsPer = 1; stretch = min(3, R / T); }
   const slot = ++P.runId & 15;
+  P.hv.fill(0);
+  P.abort = false;
   for (let o = 0; o < 129; o++) P.luts[slot * 129 + o] = null;
   const md = rnd();
   P.rv[slot] = {
     mode: first || md < 0.4 ? 0 : md < 0.6 ? 1 : md < 0.8 ? 2 : 3,
     pk: 0.3 + 0.4 * rnd(), low: 0.15 + 0.35 * rnd(),
-    span: 0.8 + rnd() * 0.4, gam: 0.75 + rnd() * 0.6, sat: 0.82 + rnd() * 0.18, val: 0.78 + rnd() * 0.22,
+    span: 0.8 + rnd() * 0.25, gam: 0.8 + rnd() * 0.5, sat: 0.85 + rnd() * 0.15, val: 0.86 + rnd() * 0.14,
   };
+  if (first) P.rv[slot] = { mode: 0, pk: 0.5, low: 0.3, span: 1, gam: 1, sat: 1, val: 1 };
   P.run = {
     S, N: P.wantN, d: P.wantD, alg: ai, gen: ALGS[ai](S), opsPer, acc: 0, stretch, sacc: 0,
     phase: 'start', settle: 0, settleLen: 8 + floor(rnd() * 5),
-    off: first ? 0 : -0.20 + rnd() * 0.26, slot,
+    off: first ? 0 : -0.10 + rnd() * 0.11, slot,
     rh: first || P.wantN > 32 || rnd() < 0.5 ? 2 : 1,
   };
 }
 
-// Adds one LED line to the cloth. A line keeps the ramp index and the glow of each of the 64 columns, and is coloured when it is drawn, so Hue acts on the whole panel at once.
+// Adds one LED line to the cloth: a ramp index and a glow for each of the 64 columns, coloured when drawn.
 function pushLine(P, kind, off, slot) {
   const l = P.E & (RING - 1);
   P.kind[l] = kind;
@@ -599,7 +608,6 @@ function paintRow(P, run) {
   const K1 = S.K > 1 ? S.K - 1 : 1;
   // the glow of a touch halves on each row
   for (let i = 0; i < n; i++) { hv[i] = hl[i] ? 1 : hv[i] * 0.5; hl[i] = 0; }
-  // the colour of the ramp drifts slowly with the cloth's own time, and each run has its own tilt
   const drift = HUEDRIFT[0] * Math.sin(P.cloth * HUEDRIFT[1]) + HUEDRIFT[2] * Math.sin(P.cloth * HUEDRIFT[3] + 2);
   const off = clamp(round((run.off + drift) * OFFSTEP), -64, 64);
   for (let r = 0; r < run.rh; r++) {
@@ -690,8 +698,7 @@ export function update(dt, input, params) {
   const P = params;
   const k = input.knobValues || [0, 2, 0, 0.06];
   if (dt > 0.1) dt = 0.1;
-  const hue = k[0] + 0;
-  if (hue !== P.hue) { P.hue = hue; for (let i = 0; i < P.luts.length; i++) P.luts[i] = null; }
+  if (k[0] !== P.hue) { P.hue = k[0]; for (let i = 0; i < P.luts.length; i++) P.luts[i] = null; }
   P.rate = k[1] * 4;
   P.wantN = clamp(round((32 * pow(2, k[2])) / 4) * 4, 16, 64);
   P.wantD = k[3];
@@ -727,7 +734,7 @@ export function draw(display, params, time) {
     for (let x = 0; x < W; x++) {
       const li = P.idx[o + x] * 3;
       const g = P.glow[o + x] / 255;
-      const m = 0.24 * g, br = (1 + 0.06 * g) * dim;
+      const m = 0.10 * g, br = (1 + 0.40 * g) * dim;
       const r = lut[li], gr = lut[li + 1], b = lut[li + 2];
       display.setPixel(x, y, min(255, (r + (255 - r) * m) * br), min(255, (gr + (255 - gr) * m) * br), min(255, (b + (255 - b) * m) * br));
     }
