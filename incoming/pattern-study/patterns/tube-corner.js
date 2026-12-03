@@ -41,10 +41,11 @@
 // of 5 degrees on 97 s. Brightness never falls under 0.22. Every 20 to 55 s one tube, never the last
 // one, fades to 8 percent over 5 s, waits 1 s and comes back over 9 s.
 
-const W = 64, H = 128, N = W * H, NT = 5, NS = 8;
+const W = 64, H = 128, N = W * H, NT = 6;
 const { floor, exp, sqrt, sin, cos, min, max, PI, abs, random, atan2 } = Math;
 const TAU = 2 * PI;
 const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
+const gauss = () => random() + random() + random() + random() + random() + random() - 3;
 
 function hsv(h, s, v) {
   h = h - floor(h);
@@ -63,26 +64,32 @@ const CAM_U = 2.1, CAM_Y = 1.6, CAM_W = 2.45;
 const FOC = 62;
 const EDGE_X = 22;
 
-// Tube colour at K1 = 0: hue, saturation; base level; brightness and hue clocks (s).
+// Colour at K1 = 0 (hue, saturation), brightness level, and the clocks in seconds at Breath 2:
+// brightness, hue drift, reach breath; hd is how far the hue drifts, in turns of the wheel.
 const TUBE = [
-  { hue: 0.94, sat: 0.82, base: 1.5, pb: 13.7, ph: 89, hd: 0.11 },   // pink, corner
-  { hue: 0.5, sat: 0.2, base: 0.95, pb: 21.3, ph: 113, hd: 0.09 },   // cold white, diagonal
-  { hue: 0.2, sat: 0.9, base: 0.6, pb: 29.9, ph: 137, hd: 0.12 },    // yellow-green, left wall
-  { hue: 0.62, sat: 0.85, base: 1.0, pb: 43.1, ph: 71, hd: 0.09 },   // blue, floor
-  { hue: 0.08, sat: 0.85, base: 0.5, pb: 61.3, ph: 101, hd: 0.1 }, // amber, ceiling edge
+  { hue: 0.92, sat: 0.82, base: 1.1, pb: 13.7, ph: 89, pr: 17.3, hd: 0.07 },   // pink, corner
+  { hue: 0.5, sat: 0.2, base: 0.6, pb: 21.3, ph: 113, pr: 26.9, hd: 0.07 },    // cold white, diagonal
+  { hue: 0.2, sat: 0.9, base: 0.85, pb: 29.9, ph: 137, pr: 37.7, hd: 0.07 },   // yellow-green, left wall
+  { hue: 0.62, sat: 0.85, base: 1.1, pb: 43.1, ph: 71, pr: 53.3, hd: 0.07 },   // blue, floor
+  { hue: 0.09, sat: 0.6, base: 0.8, pb: 61.3, ph: 101, pr: 23.1, hd: 0.06 }, // amber, ceiling edge
+  { hue: 0.43, sat: 0.8, base: 0.8, pb: 33.7, ph: 127, pr: 41.9, hd: 0.07 },   // teal, right wall
 ];
 
+const SWAY = [97, 79, 113, 59, 67];
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5], DITHER = 2.6;
+const LUTN = 2048, XMAX = 24, GAIN = 0.2, GAMMA = 0.6;
+
 export function setup(params) {
-  // camera
+  // camera: looks at the corner, turned clockwise (seen from above) so the corner edge lands left of the middle
   let fu = -CAM_U, fw = -CAM_W;
   const fl = sqrt(fu * fu + fw * fw);
   fu /= fl; fw /= fl;
-  // turn clockwise seen from above so the corner edge lands left of the middle
-  const d = atan2(32 - EDGE_X, FOC);
+  const d = atan2(W / 2 - EDGE_X, FOC);
   const cu = fu * cos(d) + fw * sin(d), cw = -fu * sin(d) + fw * cos(d);
   const ru = cw, rw = -cu;
   params.cam = { fu: cu, fw: cw, ru, rw };
 
+  // where each LED's ray first meets a surface, and that surface's normal
   const PU = new Float32Array(N), PY = new Float32Array(N), PW = new Float32Array(N);
   const NU = new Float32Array(N), NY = new Float32Array(N), NW = new Float32Array(N);
   const surf = new Uint8Array(N);
@@ -104,78 +111,88 @@ export function setup(params) {
     }
   }
   params.PU = PU; params.PY = PY; params.PW = PW;
-  params.NU = NU; params.NY = NY; params.NW = NW; params.surf = surf;
-  params.E = []; params.key = [];
-  for (let t = 0; t < NT; t++) { params.E.push(new Float32Array(N)); params.key.push(null); }
+  params.NU = NU; params.NY = NY; params.NW = NW;
+  // grey albedo: white walls, a grey floor, a darker ceiling
+  params.alb = new Float32Array(N);
+  for (let i = 0; i < N; i++) params.alb[i] = surf[i] === 3 ? 0.45 : surf[i] === 2 ? 0.7 : 1;
+
+  // two light fields per tube, a tight one and a wide one; each tube mixes them on its own clock
+  params.F = []; params.built = [];
+  for (let t = 0; t < NT; t++) {
+    params.F.push([new Float32Array(N), new Float32Array(N)]);
+    params.built.push([null, null]);
+  }
   params.ends = [];
   for (let t = 0; t < NT; t++) params.ends.push(new Float32Array(6));
-  // grey albedo: a white wall, a grey floor, a darker ceiling
-  params.alb = new Float32Array(N);
-  params.amb = new Float32Array(N);
-  for (let i = 0; i < N; i++) { params.alb[i] = surf[i] === 3 ? 0.45 : surf[i] === 2 ? 0.7 : 1; params.amb[i] = params.alb[i]; }
 
-  params.ph = []; params.hph = [];
-  for (let t = 0; t < NT; t++) { params.ph.push(random() * TAU); params.hph.push(random() * TAU); }
-  params.sway = random() * TAU;
+  params.ub = new Float32Array(NT); params.uh = new Float32Array(NT);
+  params.ph = []; params.hph = []; params.rph = [];
+  for (let t = 0; t < NT; t++) {
+    params.ub[t] = 0.14 * gauss(); params.uh[t] = 0.03 * gauss();
+    params.ph.push(random() * TAU); params.hph.push(random() * TAU); params.rph.push(random() * TAU);
+  }
+  params.sw = [random() * TAU, random() * TAU, random() * TAU, random() * TAU, random() * TAU];
   params.bri = new Float32Array(NT).fill(0.7);
+  params.wide = new Float32Array(NT).fill(0.5);
   params.col = []; for (let t = 0; t < NT; t++) params.col.push([1, 1, 1]);
-  params.dipT = 14 + random() * 20; params.dipTube = -1; params.dipAge = 0; params.lastDip = -1;
-  params.dip = new Float32Array(NT);
+  params.dipT = new Float32Array(NT); params.dipAge = new Float32Array(NT).fill(-1); params.dip = new Float32Array(NT);
+  for (let t = 0; t < NT; t++) params.dipT[t] = 20 + random() * 110;
   params.hue = 0; params.rate = 1; params.reach = 0; params.tilt = 0.06;
   params.frames = 0; params.swayAng = 0;
   params.core = new Float32Array(N * 3);
+  params.cr = new Float32Array(NT); params.cg = new Float32Array(NT); params.cb = new Float32Array(NT);
+  params.mixA = new Float32Array(NT); params.mixB = new Float32Array(NT);
 
-  // tone curve: soft clip then a power of 0.5, over x = 0..XMAX
+  // tone curve: a soft clip, then a power, over x = 0..XMAX
   const LUT = new Float32Array(LUTN + 2);
-  for (let i = 0; i <= LUTN + 1; i++) {
-    const x = (i / LUTN) * XMAX;
-    LUT[i] = 255 * Math.pow(1 - exp(-GAIN * x), GAMMA);
-  }
+  for (let i = 0; i <= LUTN + 1; i++) LUT[i] = 255 * Math.pow(1 - exp(-GAIN * (i / LUTN) * XMAX), GAMMA);
   params.LUT = LUT;
   setEnds(params);
 }
 
-const LUTN = 2048, XMAX = 24, GAIN = 0.3, GAMMA = 0.6;
-
-// Where each tube lies for the current Tilt and sway.
+// Where each tube lies for the current Tilt and sway. The pink one stands in the corner and does not move.
 function setEnds(params) {
   const e = params.ends;
   const set = (t, au, ay, aw, bu, by, bw) => {
     const q = e[t]; q[0] = au; q[1] = ay; q[2] = aw; q[3] = bu; q[4] = by; q[5] = bw;
   };
   const tl = params.tilt;
-  // pink, in the corner
   set(0, 0.13, 0.1, 0.13, 0.13, 3.0, 0.13);
-  // cold white diagonal on the right wall
+  // cold white diagonal on the right wall: 40 degrees at Tilt 0, 90 at Tilt 1, about -10 at -1
   const th = (40 + 50 * tl) * PI / 180 + params.swayAng;
   const L = 1.15, pu = 0.13, py = 1.55, pw = 1.2;
   set(1, pu, py - L * sin(th), pw - L * cos(th), pu, py + L * sin(th), pw + L * cos(th));
-  // yellow-green on the left wall, leaning with Tilt
-  const lean = 0.5 * tl;
+  // yellow-green upright on the left wall, leaning with Tilt
+  const lean = 0.5 * tl + 0.45 * sin(params.sw[1]);
   set(2, 0.72 - 0.4 * lean, 0.1, 0.13, 0.72 + 0.4 * lean, 3.0, 0.13);
-  // blue along the floor beside the right wall
-  set(3, 0.13, 0.12, 0.7, 0.13, 0.12, 2.5);
-  // amber along the ceiling edge of the left wall
-  set(4, 0.45, 3.05, 0.13, 1.3, 3.05, 0.13);
+  // blue along the floor beside the right wall; for Tilt above 0 it swings its far end into the room
+  const yaw = 0.1 + 0.3 * max(0, tl) + 0.08 * sin(params.sw[2]);
+  set(3, 0.13, 0.12, 0.7, 0.13 + 1.8 * sin(yaw), 0.12, 0.7 + 1.8 * cos(yaw));
+  // amber along the ceiling edge of the left wall, turning in the wall's plane with Tilt
+  const al = 0.45 * tl + 0.2 * sin(params.sw[3]);
+  set(4, 0.9 - 0.43 * cos(al), 2.75 + 0.43 * sin(al), 0.13, 0.9 + 0.43 * cos(al), 2.75 - 0.43 * sin(al), 0.13);
+  // teal upright on the right wall, leaning against the diagonal
+  const tz = -0.3 * tl + 0.3 * sin(params.sw[4]);
+  set(5, 0.13, 0.1, 1.5 - 0.5 * tz, 0.13, 3.0, 1.5 + 0.5 * tz);
 }
 
-function reachKey(params) {
-  const r = (params.reach + 1) / 2; // 0..1
+// The spill of one field: softening distance, share of the long tail, lift of the cosine, level.
+function field(r) {
   const s = 0.04 + 0.5 * r * r;
   return { s2: s * s, mix: r > 0.5 ? 1.8 * (r - 0.5) : 0, lift: 0.01 + 0.55 * r * r * r, lvl: 1 - 0.5 * r * r };
 }
 
-// One tube's light on every LED, per unit of brightness. The tube is a uniform line of light, and the
-// light it gives a surface point is worked out along the whole line in closed form (so there is no
-// beading from a handful of point sources): A is the cosine part, the integral of n.v / (d^2+s^2)^1.5,
-// B the isotropic part, the integral of 1 / (d^2+s^2), and C a long tail, the integral of 1/sqrt(d^2+s^2).
-function build(params, t, rk) {
-  const E = params.E[t], q = params.ends[t];
-  const PU = params.PU, PY = params.PY, PW = params.PW, NU = params.NU, NY = params.NY, NW = params.NW;
+// One tube's light on every LED, per unit of brightness. The tube is a uniform line of light and what it
+// gives a surface point is worked out along the whole line in closed form, so there is no beading from a
+// handful of point sources: A is the cosine part, the integral of n.v / (d^2+s^2)^1.5, B the isotropic
+// part, the integral of 1 / (d^2+s^2), and C a long tail, the integral of 1 / sqrt(d^2+s^2).
+function build(params, t, j, fk) {
+  const E = params.F[t][j], q = params.ends[t];
+  const PU = params.PU, PY = params.PY, PW = params.PW, NU = params.NU, NY = params.NY, NW = params.NW, alb = params.alb;
   let lu = q[3] - q[0], ly = q[4] - q[1], lw = q[5] - q[2];
   const L = sqrt(lu * lu + ly * ly + lw * lw);
   lu /= L; ly /= L; lw /= L;
-  const s2 = rk.s2, mix = rk.mix, lift = rk.lift, alb = params.alb;
+  const s2 = fk.s2, mix = fk.mix, lift = fk.lift;
   let sum = 0;
   for (let i = 0; i < N; i++) {
     const wu = q[0] - PU[i], wy = q[1] - PY[i], ww = q[2] - PW[i];
@@ -198,7 +215,8 @@ function build(params, t, rk) {
     E[i] = e;
     sum += e;
   }
-  const norm = rk.lvl * N / sum;
+  // each field has the same mean level, so Reach moves the light about and does not add to it
+  const norm = fk.lvl * N / sum;
   for (let i = 0; i < N; i++) E[i] *= norm;
 }
 
@@ -209,74 +227,88 @@ export function update(dt, input, params) {
   params.reach = cl(k[2], -1, 1);
   params.tilt = cl(k[3], -1, 1);
   const rdt = dt * params.rate;
+  const sq = sqrt(rdt);
 
-  params.sway += rdt * TAU / 97;
-  params.swayAng = 5 * PI / 180 * sin(params.sway);
-
-  // fades
-  if (params.dipTube < 0) {
-    params.dipT -= rdt;
-    if (params.dipT <= 0) {
-      let t = floor(random() * NT);
-      if (t === params.lastDip) t = (t + 1 + floor(random() * (NT - 1))) % NT;
-      params.dipTube = t; params.dipAge = 0;
-    }
-  } else {
-    params.dipAge += rdt;
-    const a = params.dipAge;
-    let d;
-    if (a < 5) d = 0.5 - 0.5 * cos(PI * a / 5);
-    else if (a < 6) d = 1;
-    else if (a < 15) d = 0.5 + 0.5 * cos(PI * (a - 6) / 9);
-    else { d = 0; params.lastDip = params.dipTube; params.dipTube = -1; params.dipT = 20 + random() * 35; }
-    params.dip[params.dipTube < 0 ? params.lastDip : params.dipTube] = d;
-  }
+  // the tubes other than the corner one turn a little on slow clocks of their own
+  for (let n = 0; n < 5; n++) params.sw[n] += rdt * TAU / SWAY[n];
+  params.swayAng = 10 * PI / 180 * sin(params.sw[0]);
 
   for (let t = 0; t < NT; t++) {
     const T = TUBE[t];
     params.ph[t] += rdt * TAU / T.pb;
     params.hph[t] += rdt * TAU / T.ph;
+    params.rph[t] += rdt * TAU / T.pr;
+    // two slow wanderers that pull back to zero, so no combination of the clocks ever returns exactly
+    params.ub[t] += -params.ub[t] * rdt / 35 + 0.14 * sqrt(2 / 35) * sq * gauss();
+    params.uh[t] += -params.uh[t] * rdt / 60 + 0.03 * sqrt(2 / 60) * sq * gauss();
+
+    // now and then a tube fades to 8 percent over 5 s, waits 1 s and comes back over 9 s
+    if (params.dipAge[t] < 0) {
+      params.dipT[t] -= rdt;
+      if (params.dipT[t] <= 0) params.dipAge[t] = 0;
+    } else {
+      const a = (params.dipAge[t] += rdt);
+      let d;
+      if (a < 5) d = 0.5 - 0.5 * cos(PI * a / 5);
+      else if (a < 6) d = 1;
+      else if (a < 15) d = 0.5 + 0.5 * cos(PI * (a - 6) / 9);
+      else { d = 0; params.dipAge[t] = -1; params.dipT[t] = 45 + random() * 95; }
+      params.dip[t] = d;
+    }
+
     const p = params.ph[t];
-    const b = 0.6 + 0.28 * sin(p) + 0.1 * sin(2 * p + 1.3 * t);
-    params.bri[t] = T.base * b * (1 - 0.92 * params.dip[t]);
-    const h = T.hue + params.hue + T.hd * sin(params.hph[t]) + 0.4 * T.hd * sin(2.7 * params.hph[t] + t);
+    const z = 0.55 + 0.26 * sin(p) + 0.12 * sin(1.618 * p + 1.3 * t) + params.ub[t];
+    params.bri[t] = T.base * (0.1 + 0.9 / (1 + exp(-4.5 * (z - 0.5)))) * (1 - 0.92 * params.dip[t]);
+    const h = T.hue + params.hue + T.hd * sin(params.hph[t]) + 0.4 * T.hd * sin(2.7 * params.hph[t] + t) + params.uh[t];
     params.col[t] = hsv(h, T.sat, 1);
+    const q = params.rph[t];
+    params.wide[t] = cl(0.5 + 0.5 * sin(q) * (0.75 + 0.25 * sin(1.37 * q + t)), 0, 1);
+    params.mixA[t] = 1 - params.wide[t];
+    params.mixB[t] = params.wide[t];
   }
 
-  // rebuild what moved
+  // an exposure that follows the eye: what the five tubes add up to is held near a fixed level, so a tube
+  // fading shows as the others standing out and not as the room going dark
+  let tot = 0, ref = 0;
+  for (let t = 0; t < NT; t++) { tot += params.bri[t]; ref += TUBE[t].base * 0.5; }
+  const ex = Math.pow(ref / tot, 1);
+  for (let t = 0; t < NT; t++) params.bri[t] *= ex;
+
+  // rebuild what moved: Reach, Tilt or the sway; two fields a frame, all of them on the first
   setEnds(params);
-  const rk = reachKey(params);
-  let budget = params.frames < 2 ? NT : 2;
-  for (let t = 0; t < NT; t++) {
+  const r = (params.reach + 1) / 2;
+  const rr = [cl(r - 0.2, 0, 1), cl(r + 0.12, 0, 1)];
+  let budget = params.frames < 2 ? 2 * NT : 2;
+  for (let t = 0; t < NT && budget > 0; t++) {
     const q = params.ends[t];
-    const key = rk.s2.toFixed(4) + "|" + rk.mix.toFixed(3) + "|" + rk.lift.toFixed(3) + "|" + q[1].toFixed(2) + "," + q[2].toFixed(2) + "," + q[4].toFixed(2) + "," + q[5].toFixed(2) + "," + q[0].toFixed(2);
-    const old = params.key[t];
-    if (old === key) continue;
-    if (old && budget <= 0) continue;
-    // a swaying tube is rebuilt only when it has moved a little
-    if (old && t === 1 && params.tbuilt && abs(params.tbuilt[0] - q[1]) < 0.004 && abs(params.tbuilt[1] - q[2]) < 0.004
-      && params.tbuiltK === rk.s2 + "|" + rk.mix + "|" + rk.lift) continue;
-    build(params, t, rk);
-    params.key[t] = key;
-    if (t === 1) { params.tbuilt = [q[1], q[2]]; params.tbuiltK = rk.s2 + "|" + rk.mix + "|" + rk.lift; }
-    budget--;
+    for (let j = 0; j < 2 && budget > 0; j++) {
+      const b = params.built[t][j];
+      let stale = !b || abs(b[6] - rr[j]) > 0.002;
+      if (!stale) for (let n = 0; n < 6; n++) if (abs(b[n] - q[n]) > 0.006) { stale = true; break; }
+      if (!stale) continue;
+      build(params, t, j, field(rr[j]));
+      params.built[t][j] = [q[0], q[1], q[2], q[3], q[4], q[5], rr[j]];
+      budget--;
+    }
   }
   params.frames++;
 }
 
 export function draw(display, params, time) {
-  const E = params.E, bri = params.bri, col = params.col;
-  const cr = new Float32Array(NT), cg = new Float32Array(NT), cb = new Float32Array(NT);
+  const bri = params.bri, col = params.col;
+  const cr = params.cr, cg = params.cg, cb = params.cb;
   let ar = 0, ag = 0, ab = 0;
   for (let t = 0; t < NT; t++) {
     cr[t] = col[t][0] * bri[t]; cg[t] = col[t][1] * bri[t]; cb[t] = col[t][2] * bri[t];
     ar += cr[t]; ag += cg[t]; ab += cb[t];
   }
+  // a flat ambient of the same colours, so the far wall is a coloured dark and not black
   const AMB = 0.006;
   ar *= AMB; ag *= AMB; ab *= AMB;
-  const amb = params.amb, LUT = params.LUT;
+  const alb = params.alb, LUT = params.LUT, mA = params.mixA, mB = params.mixB, F = params.F;
   const sc = LUTN / XMAX;
-  const E0 = E[0], E1 = E[1], E2 = E[2], E3 = E[3], E4 = E[4];
+  const FA = [], FB = [];
+  for (let t = 0; t < NT; t++) { FA.push(F[t][0]); FB.push(F[t][1]); }
 
   // the tubes themselves, as a soft core and a bloom on top of the wall
   const core = params.core;
@@ -315,22 +347,25 @@ export function draw(display, params, time) {
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
-      const e0 = E0[i], e1 = E1[i], e2 = E2[i], e3 = E3[i], e4 = E4[i];
-      const am = amb[i];
-      const xr = e0 * cr[0] + e1 * cr[1] + e2 * cr[2] + e3 * cr[3] + e4 * cr[4] + ar * am;
-      const xg = e0 * cg[0] + e1 * cg[1] + e2 * cg[2] + e3 * cg[3] + e4 * cg[4] + ag * am;
-      const xb = e0 * cb[0] + e1 * cb[1] + e2 * cb[2] + e3 * cb[3] + e4 * cb[4] + ab * am;
+      const am = alb[i];
+      let xr = ar * am, xg = ag * am, xb = ab * am;
+      for (let t = 0; t < NT; t++) {
+        const e = FA[t][i] * mA[t] + FB[t][i] * mB[t];
+        xr += e * cr[t]; xg += e * cg[t]; xb += e * cb[t];
+      }
       const fr = xr * sc, fg = xg * sc, fb = xb * sc;
       const ir = fr >= LUTN ? LUTN - 1 : fr | 0, ig = fg >= LUTN ? LUTN - 1 : fg | 0, ib = fb >= LUTN ? LUTN - 1 : fb | 0;
       let r = LUT[ir] + (LUT[ir + 1] - LUT[ir]) * (fr - ir);
       let g = LUT[ig] + (LUT[ig + 1] - LUT[ig]) * (fg - ig);
       let b = LUT[ib] + (LUT[ib + 1] - LUT[ib]) * (fb - ib);
       const ci = i * 3;
-      const kr = core[ci], kg = core[ci + 1], kb = core[ci + 2];
-      r = 255 - (255 - r) * (1 - kr);
-      g = 255 - (255 - g) * (1 - kg);
-      b = 255 - (255 - b) * (1 - kb);
-      display.setPixel(x, y, (r + 0.5) | 0, (g + 0.5) | 0, (b + 0.5) | 0);
+      r = 255 - (255 - r) * (1 - core[ci]);
+      g = 255 - (255 - g) * (1 - core[ci + 1]);
+      b = 255 - (255 - b) * (1 - core[ci + 2]);
+      // an ordered dither of about 2 levels in the darks, where the panel's own steps are coarse
+      const dd = (BAYER[(y & 3) * 4 + (x & 3)] + 0.5) / 16 - 0.5;
+      const dr = dd * DITHER * (1 - cl(r / 140, 0, 0.7)), dg = dd * DITHER * (1 - cl(g / 140, 0, 0.7)), db = dd * DITHER * (1 - cl(b / 140, 0, 0.7));
+      display.setPixel(x, y, cl((r + dr + 0.5) | 0, 0, 255), cl((g + dg + 0.5) | 0, 0, 255), cl((b + db + 0.5) | 0, 0, 255));
     }
   }
 }
