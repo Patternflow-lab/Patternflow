@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Flip Walk
 // Family:  catalan
-// Idea:    A convex polygon on a tall ellipse is cut into flat jewel-coloured triangles by non-crossing diagonals, coloured by their depth in the tree the triangles form, while a biased random walk flips one diagonal at a time, the lead between two facets swinging to the quad's opposite corners, so the cut wanders over the Catalan number of ways to make it and never settles into a scene.
+// Idea:    A convex polygon on a tall ellipse is cut into flat jewel-coloured triangles by non-crossing diagonals, coloured by their depth in the tree the triangles form, while a biased random walk flips one diagonal at a time, the diagonal swinging across its quadrilateral to the opposite corners, so the cut wanders over the Catalan number of ways to make it and never settles into a scene.
 // Author:  patternflow-lab
 // Date:    2026-12-03
 // SPDX-License-Identifier: CC-BY-SA-4.0
