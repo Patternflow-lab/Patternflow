@@ -10,8 +10,9 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything after setup() is integer arithmetic and no libm call runs.
-// setup() builds nine small tables (reciprocals, the agar and its meniscus,
-// the well's hole and rim, two line profiles, the front and its slope) and
+// setup() builds ten small tables (reciprocals, the agar, its meniscus and
+// how far a plate's own tone reaches into the dish wall, the well's hole and
+// rim, two line profiles, the front and its slope) and
 // takes 48 KB from PFMem: the plates' maps of nearest wells (8 KB), the
 // lines' cover (8 KB) and the gel's colour with the lamp's share (32 KB).
 // A frame works out each system's load for every well once per plate. Then a
@@ -19,11 +20,11 @@
 // inside the antiserum's front, three line tests per band, each a field of
 // load / r^2 from two to four wells against the antiserum's, a slope and a
 // profile read. Every other LED reads what was kept and adds the lamp, a few
-// multiplies. That comes to about 7 ms on the board at the opening and 12 ms
+// multiplies. That comes to about 8 ms on the board at the opening and 15 ms
 // with four bands and the kinship in the middle, by the study's ratio. A
-// punch fills a plate's map in 4096 x n distance tests and the frame after
-// it redoes every row; that happens once every 40 to 70 s, or when Wells
-// turns. Statics come to about 9 KB.
+// punch fills a plate's map in 4096 x n distance tests; that happens once
+// every 40 to 70 s, and for both plates when Wells turns, when the frame
+// after it also redoes every row. Statics come to about 11 KB.
 
 #pragma once
 #include <Arduino.h>
@@ -42,10 +43,9 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 constexpr int W = 64;
-constexpr int32_t RW16 = 288;        // ring of outer wells, 18 LED, in 1/16 LED
-constexpr int32_t RIM2 = 961 << 8;   // beyond 31 LED from a plate's centre is bench
-constexpr int32_t PH0 = 160;         // the phase offset of the diffusion clock, of 4096 a run
-constexpr int32_t KB = 46;           // the reagents' front: radius^2 in 1/256 LED^2 a phase step
+constexpr int32_t RIM2 = 961 << 8;   // beyond 31 LED from a dish's centre is bench
+constexpr int32_t PH0 = 700;         // the phase offset of the diffusion clock, of 4096 a run
+constexpr int32_t KB = 52;           // the reagents' front: radius^2 in 1/256 LED^2 a phase step
 const int32_t BOFF[4] = {0, 36, -30, -62};   // each system's load against the antiserum, log2 in 1/16
 const int32_t BSTR[4] = {256, 220, 200, 190};
 constexpr int32_t FADE_US = 1500000;
@@ -69,6 +69,7 @@ float bands = 0.06f;
 int32_t RCP[256];
 uint8_t AG[962 * 3];
 uint16_t MEN[962];
+uint16_t GW[962];  // how much of a plate's own agar tone a LED takes, Q8: all of it inside the dish wall
 uint8_t HOLE[128];
 uint8_t RIMW[128];
 uint8_t PE[256];
@@ -78,6 +79,7 @@ int32_t FD[129];
 
 struct Plate {
   int32_t t, T, n, lean;
+  int32_t rw, h0, gb, gh, cx, cy, ocx, ocy;
   int32_t wx[8], wy[8], off[8], jit[32];
   uint8_t has[32], tint[8];
   int32_t so[8];
@@ -135,17 +137,29 @@ inline int32_t isin(int32_t a) {
   return a >= 512 ? -v : v;
 }
 
-// Punch a plate: new samples, a new rosette, a new run, `start` of 1024
-// of it already gone. `other` is the other plate's time left in us (or -1);
-// this run's end is kept 12 s from it.
+// Punch a plate: new samples, a new rosette, new agar, a new run, `start`
+// of 1024 of it already gone. `other` is the other plate's time left in us
+// (or -1); this run's end is kept 16 s from it.
 void punch(Plate& P, int32_t other, int32_t start) {
   int32_t T = 40000000 + (int32_t)(rnd32() >> 16) * 458;
   const int32_t rot = (int32_t)(rnd32() >> 22);
-  P.lean = (((int32_t)(rnd32() >> 24) * 9) >> 8) - 4;
+  P.lean = (((int32_t)(rnd32() >> 24) * 25) >> 8) - 12;  // this plate's samples against the knob, log2 in 1/16
+  P.rw = 224 + (((int32_t)(rnd32() >> 24) * 129) >> 8);  // the rosette's radius, 14 to 22 LED in 1/16
+  const uint32_t gt = rnd32();
+  P.h0 = 300 + (((int32_t)(gt >> 24) * 600) >> 8);  // how far the reagents have spread when the plate is set down
+  // the agar, poured for this plate: a shade lighter or darker, warmer or cooler
+  P.gb = (((int32_t)(gt & 255u) * 23) >> 8) - 11;
+  P.gh = (((int32_t)((gt >> 8) & 255u) * 15) >> 8) - 7;
+  // the punch lands up to 8 LED off the dish's centre, less for a wide rosette, so no well reaches the meniscus
+  const uint32_t c = rnd32();
+  const int32_t cm = P.rw > 240 ? 368 - P.rw : 128;
+  const int32_t cd = ((int32_t)(c & 255u) * cm) >> 8, ca = (int32_t)((c >> 8) & 1023u);
+  P.cx = 512 + ((cd * isin(ca + 256) + 8192) >> 14);
+  P.cy = 512 + ((cd * isin(ca) + 8192) >> 14);
   for (int k = 0; k < 8; k++) {
     const uint32_t a = rnd32();
     const uint32_t b = rnd32();
-    P.off[k] = (((int32_t)(a & 255u) * 29) >> 8) - 14;
+    P.off[k] = (((int32_t)(a & 255u) * 41) >> 8) - 20;
     for (int q = 0; q < 4; q++) P.jit[k * 4 + q] = ((((int32_t)((a >> (8 + 6 * q)) & 63u)) * 7) >> 6) - 3;
     P.tint[k] = (uint8_t)(b & 3u);
     P.has[k * 4] = 1;
@@ -154,12 +168,12 @@ void punch(Plate& P, int32_t other, int32_t start) {
   }
   if (other >= 0 && start > 0) {
     const int32_t rem = T - (T >> 10) * start;
-    if (rem > other - 12000000 && rem < other + 12000000) T = ((other + 12000000) / (1024 - start)) << 10;
-  } else if (other >= 0 && T > other - 12000000 && T < other + 12000000) {
-    // too close: the end moves anywhere else in 40..70 s that is 12 s clear of the other's
-    const int32_t a = other > 52000000 ? other - 52000000 : 0, b = other < 58000000 ? 58000000 - other : 0;
+    if (rem > other - 16000000 && rem < other + 16000000) T = ((other + 16000000) / (1024 - start)) << 10;
+  } else if (other >= 0 && T > other - 16000000 && T < other + 16000000) {
+    // too close: the end moves anywhere else in 40..70 s that is 16 s clear of the other's
+    const int32_t a = other > 56000000 ? other - 56000000 : 0, b = other < 54000000 ? 54000000 - other : 0;
     const int32_t x = ((((T - 40000000) >> 10) * ((a + b) >> 10)) / 29297) << 10;
-    T = a + b == 0 ? other + 12000000 : x < a ? 40000000 + x : other + 12000000 + x - a;
+    T = a + b == 0 ? other + 16000000 : x < a ? 40000000 + x : other + 16000000 + x - a;
   }
   P.T = T;
   P.t = (T >> 10) * start;
@@ -167,8 +181,8 @@ void punch(Plate& P, int32_t other, int32_t start) {
   const int n = stN;
   for (int k = 0; k < n; k++) {
     const int32_t a = rot + (k * 1024) / n;
-    P.wx[k] = 512 + ((RW16 * isin(a + 256) + 8192) >> 14);
-    P.wy[k] = 512 + ((RW16 * isin(a) + 8192) >> 14);
+    P.wx[k] = P.cx + ((P.rw * isin(a + 256) + 8192) >> 14);
+    P.wy[k] = P.cy + ((P.rw * isin(a) + 8192) >> 14);
   }
   const int32_t ddx = P.wx[1] - P.wx[0], ddy = P.wy[1] - P.wy[0];
   P.inv2sp = 262144 / (2 * isqrt(ddx * ddx + ddy * ddy));
@@ -205,6 +219,8 @@ void swapPlate(int p) {
     P.owy[k] = P.wy[k];
     P.otint[k] = P.tint[k];
   }
+  P.ocx = P.cx;
+  P.ocy = P.cy;
   P.blend = BLEND_US;
   punch(P, O.T - O.t, 0);
 }
@@ -230,9 +246,11 @@ void setup() {
     c0 += (44 * m) >> 8;
     c1 += (50 * m) >> 8;
     c2 += (48 * m) >> 8;
+    GW[i] = 256;
     if (r > 474) {
       int32_t t = ((r - 474) * 256) / 22;
       t = t > 256 ? 256 : t;
+      GW[i] = (uint16_t)(256 - t);
       c0 += ((6 - c0) * t) >> 8;
       c1 += ((6 - c1) * t) >> 8;
       c2 += ((8 - c2) * t) >> 8;
@@ -278,6 +296,9 @@ void setup() {
     P.T = 50000000;
     P.n = 0;
     P.lean = 0;
+    P.rw = 288;
+    P.h0 = P.gb = P.gh = 0;
+    P.cx = P.cy = P.ocx = P.ocy = 512;
     for (int k = 0; k < 8; k++) {
       P.wx[k] = P.wy[k] = P.off[k] = P.so[k] = 0;
       P.tint[k] = 0;
@@ -339,9 +360,9 @@ void update(float dt, const InputFrame& input) {
   advance((int32_t)(dt * 1000000.0f + 0.5f));
 }
 
-// how a plate's old wells shade a LED while they fade: the hole (Q8) and its tint, the rim (Q8)
-inline void wellAt(int n, const int32_t* wx, const int32_t* wy, const uint8_t* tint, int32_t px, int32_t py,
-                   int32_t rc2, int32_t* out) {
+// how a plate's old wells (round cx, cy) shade a LED while they fade: the hole (Q8) and its tint, the rim (Q8)
+inline void wellAt(int n, const int32_t* wx, const int32_t* wy, const uint8_t* tint, int32_t cx, int32_t cy,
+                   int32_t px, int32_t py, int32_t* out) {
   int32_t hole = 0, rim = 0, tn = 0;
   for (int k = 0; k < n; k++) {
     const int32_t dx = px - wx[k], dy = py - wy[k];
@@ -355,6 +376,7 @@ inline void wellAt(int n, const int32_t* wx, const int32_t* wy, const uint8_t* t
       if (RIMW[wi] > rim) rim = RIMW[wi];
     }
   }
+  const int32_t dx = px - cx, dy = py - cy, rc2 = dx * dx + dy * dy;
   if (rc2 < 10700) {
     const int32_t wi = (rc2 * 49) >> 12;
     if (HOLE[wi] > hole) {
@@ -478,9 +500,11 @@ int32_t lines(const Plate& P, int32_t px, int32_t py, int32_t dxc, int32_t dyc, 
       const int32_t D2 = D * D;
       if (D2 >= 4 * n2) continue;
       const int32_t idx = (D2 * 64) / n2;
-      // its cross-section, young or mature, faded where either front thins
+      // its cross-section, young or mature, faded where the two fronts multiplied fall under a quarter
       int32_t I = (PE[idx] * (256 - gmat) + PL[idx] * gmat) >> 8;
-      I = (I * ((fc * fs) >> 8)) >> 8;
+      int32_t ff = (fc * fs * 4) >> 8;
+      ff = ff > 256 ? 256 : ff;
+      I = (I * ff) >> 8;
       I = (I * ((BSTR[b] * wb) >> 8)) >> 8;
       I = (I * wl) >> 8;
       acc = acc + I - ((acc * I) >> 8);
@@ -507,7 +531,7 @@ void draw() {
   // the lamp's bearing, from the upper left at the start: it goes round and sways
   const int32_t lamp = 640 + (int32_t)(lt1 / (uint32_t)LAMP1) + ((90 * isin((int32_t)(lt2 / (uint32_t)LAMP2))) >> 14);
   const int32_t lcx = isin(lamp + 256), lcy = isin(lamp);
-  // the gel, the wells and the lines are worked out for a sixth of the rows a frame, all of them after a fresh punch
+  // the gel, the wells and the lines are worked out for a sixth of the rows a frame, all of them after both plates are punched afresh
   const int32_t full = fullPass, tick = fcount;
   fullPass = 0;
   fcount = tick == 5 ? 0 : tick + 1;
@@ -522,11 +546,14 @@ void draw() {
     const int n = P.n;
     int32_t ph = P.t / (P.T >> 12);
     ph = ph > 4096 ? 4096 : ph;
-    int32_t mat = ((ph - 700) * 256) / 1500;
+    // the diffusion's clock, which had run h0 when the plate was set down
+    ph = P.h0 + (((4096 - P.h0) * ph) >> 12);
+    int32_t mat = ((ph - 150) * 256) / 1600;
     mat = ss8(mat < 0 ? 0 : mat > 256 ? 256 : mat);
     const int32_t rem = P.T - P.t;
     int32_t fo = rem < FADE_US ? rem / 5860 : 256;
     fo = fo < 0 ? 0 : fo;
+    if (P.t < FADE_US) fo = (fo * (P.t / 5860)) >> 8;  // and fade in over the first 1.5 s
     const int32_t bright = (mat * fo) >> 8;
     const int32_t creep = -((ph * 20) >> 12);
     const int32_t L2B = KB * (ph + PH0);
@@ -560,21 +587,23 @@ void draw() {
     for (int ly = 0; ly < 64; ly++) {
       const int y = p * 64 + ly;
       const int32_t py = ly * 16 + 8;
-      const int32_t dyc = py - 512;
+      const int32_t dyd = py - 512, dyc = py - P.cy;  // from the dish's centre and from the centre well
       const bool fresh = full || (ly + tick) % 6 == 0;
       for (int x = 0; x < W; x++) {
         const int32_t px = x * 16 + 8;
-        const int32_t dxc = px - 512;
-        const int32_t rc2 = dxc * dxc + dyc * dyc;
-        if (rc2 >= RIM2) {
+        const int32_t dxd = px - 512, dxc = px - P.cx;
+        const int32_t rd2 = dxd * dxd + dyd * dyd, rc2 = dxc * dxc + dyc * dyc;
+        if (rd2 >= RIM2) {
           PFCanvas::setPixel(x, y, 6, 6, 8);
           continue;
         }
         const int o = y * 64 + x;
         // in this frame's sixth of the rows: the gel, the wells and the lines, kept with the share of the lamp's light the LED takes
         if (fresh) {
-          const int32_t ai = (rc2 >> 8) * 3;
-          int32_t cr = AG[ai], cg = AG[ai + 1], cb = AG[ai + 2];
+          const int32_t ai = (rd2 >> 8) * 3;
+          const int32_t gw = GW[rd2 >> 8];
+          int32_t cr = AG[ai] + (((P.gb + P.gh) * gw) >> 8), cg = AG[ai + 1] + ((P.gb * gw) >> 8),
+                  cb = AG[ai + 2] + (((P.gb - P.gh) * gw) >> 8);
           if (rc2 < L2B) {
             const int32_t f = FR[((rc2 >> 5) * MBB) >> 16];
             cr += (HZ[0] * f) >> 8;
@@ -607,7 +636,7 @@ void draw() {
             if (RIMW[wi] > rim) rim = RIMW[wi];
           }
           if (blendW > 0) {
-            wellAt(P.on, P.owx, P.owy, P.otint, px, py, rc2, oshell);
+            wellAt(P.on, P.owx, P.owy, P.otint, P.ocx, P.ocy, px, py, oshell);
             if (oshell[0] * blendW > hole * (256 - blendW)) tn = oshell[2];
             hole = (hole * (256 - blendW) + oshell[0] * blendW) >> 8;
             rim = (rim * (256 - blendW) + oshell[1] * blendW) >> 8;
@@ -633,8 +662,8 @@ void draw() {
           accMem[o] = (uint8_t)((acc * (256 - hole)) >> 8);
         }
         // every frame, the lamp: a sheen across the gel and a glint along the meniscus on its side, a shade on the other
-        const int32_t sh = (dxc * lcx + dyc * lcy) >> 14;
-        const int32_t gl = (MEN[rc2 >> 8] * sh) >> 9;
+        const int32_t sh = (dxd * lcx + dyd * lcy) >> 14;
+        const int32_t gl = (MEN[rd2 >> 8] * sh) >> 9;
         const int32_t lg = ((((sh * 6) >> 8) + (gl > 0 ? (gl * 40) >> 8 : (gl * 20) >> 8)) * baseMem[o * 4 + 3]) >> 8;
         int32_t vr = baseMem[o * 4] + lg, vg = baseMem[o * 4 + 1] + lg, vb = baseMem[o * 4 + 2] + lg;
         const int32_t acc = (accMem[o] * bright) >> 8;
