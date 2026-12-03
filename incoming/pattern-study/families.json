@@ -739,5 +739,10 @@
   "foldtrain": { "label": "습곡 지층", "color": "#c8873a" },
   "proximity": { "label": "근접 그래프", "color": "#7be0a8" },
   "adversarial": { "label": "적대적 학습", "color": "#ff4fb0" },
-  "perversion": { "label": "손바뀜 코일", "color": "#9b7bff" }
+  "perversion": { "label": "손바뀜 코일", "color": "#9b7bff" },
+  "errordiffusion": { "label": "오차 확산", "color": "#25f444" },
+  "calipers": { "label": "회전 캘리퍼스", "color": "#d136e2" },
+  "coccolith": { "label": "코콜리스", "color": "#99e6c3" },
+  "diskseek": { "label": "디스크 헤드", "color": "#f42559" },
+  "nonogram": { "label": "노노그램", "color": "#6d59c0" }
 }
