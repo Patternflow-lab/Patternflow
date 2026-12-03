@@ -11,14 +11,14 @@
 // @matrix 64x128
 // @knobs Fuzz=-1..1, Fill=1..3, Logic=-1..1, Grid=-1..1
 //
-// Knob 1: Fuzz. How rough the hidden picture is. At -1 it is a few big soft blobs (about 44 LED across, long runs, which the solver cracks in a few sweeps); at 0, the opening, about 29 LED and a second finer layer; at 1 about 14 LED with a third finer layer, so the runs are short, the lines stop agreeing with one another and the solver has to guess often. Turning it starts a new puzzle at once.
+// Knob 1: Fuzz. How rough the hidden picture is. At -1 it is a few big soft blobs (about 44 LED across, long runs, which the solver cracks in a few sweeps, 5 s on average); at 0, the opening, about 18 LED with a finer layer of 9 LED laid over it, which takes the solver about 15 s and a few guesses; at 1 about 14 LED with finer layers of 7 and 3 LED, so the runs are short, the lines stop agreeing with one another and the solver guesses all the time and gives up after 40 s. Turning it starts a new puzzle at once.
 // Knob 2: Fill. The share of cells that are filled in the hidden picture: a quarter at 1, a half at 2 (the opening) and three quarters at 3. A quarter leaves long empty stretches and many one-cell runs, three quarters leaves a few thin holes in a filled field. Turning it starts a new puzzle at once.
 // Knob 3: Logic. How much the solver can see in one line, in four steps of a quarter turn: at -1 only the overlap of the runs on the part of the line not yet ruled out, at -0.5 that and the glue to an edge or to a cell already filled, at 0 (the opening) the leftmost and rightmost place each run can still take, and at 0.5 and above every way of placing the line's runs, so any cell they all agree on is fixed. The change shows at the next line the solver reads, in the puzzle being solved: weak logic stalls early and guesses and takes back often, strong logic runs through.
-// Knob 4: Grid. The size of a cell: 8 LED at -1 (8 by 16 cells), 4 LED at 0, the opening (16 by 32 cells), 2 LED from 0.5 (32 by 64 cells). It snaps, and turning it starts a new puzzle at once. A line holds at most 64 cells. The 8 and the 4 LED cells are set apart by a dark LED between them.
+// Knob 4: Grid. The size of a cell: 8 LED below -0.4 (8 by 16 cells), 4 LED from there to 0.4, the opening at 0.06 (16 by 32 cells), 2 LED above 0.4 (32 by 64 cells). It snaps, and turning it starts a new puzzle at once. A line holds at most 64 cells. The 8 and the 4 LED cells are set apart by a dark LED between them.
 //
-// The picture. A cell is one of three things. Unknown, a dim violet-grey fog with a faint diagonal weave that breathes. Filled, coral where a row's logic fixed it and teal where a column's did, so the picture shows where the two lines of reasoning parted. Empty, deep navy, a little warmer where a row fixed it and cooler where a column did. The line being read is a bright band that fades behind it. A cell fixed by a guess that was refuted is amber. Cells fixed under a guess that has not been decided yet are pale gold on a violet ground, and when the guess breaks a line they flash red and go back to fog. No clue is drawn, only what the clues let the solver fix.
+// The picture. A cell is one of three things. Unknown, a dim violet-grey fog with a faint diagonal weave that breathes, a drifting cloud of brighter and darker patches, and a lean in colour of its own for every puzzle. Filled, coral where a row's logic fixed it and teal where a column's did, so the picture shows where the two lines of reasoning parted. Empty, deep navy, a little warmer where a row fixed it and cooler where a column did. The line being read is a bright band that fades behind it. A cell fixed by a guess that was refuted is amber. Cells fixed under a guess that has not been decided yet are pale gold on a violet ground, and when the guess breaks a line they flash red and go back to fog. No clue is drawn, only what the clues let the solver fix.
 //
-// The solver. One line takes 40 to 80 ms, whatever the knobs, and the sweep goes down the rows and then across the columns, skipping lines that have not changed since they were last read. When nothing is left to read and cells are unknown it takes the unknown cell with the most known neighbours, assumes it filled or empty, and reads on under that assumption (pale cells). A line that no placement can satisfy is a contradiction: the pale cells flash red, go back to fog, and the cell takes the other value for good. Where the guess is only inconclusive it is taken back too, and after five of those in a row the solver keeps the guess, because a picture with more than one answer can be settled no other way. From the third step of Logic a guess may carry a second guess inside it. A puzzle that has made no progress in 40 s shows its hidden picture as it is and goes on. A solved picture stays for 3 s and breaks into fog, cell by cell, over 1.8 s, and the next hidden picture is drawn from another place in the noise.
+// The solver. One line takes 40 to 80 ms, whatever the knobs, and the sweep goes down the rows and then across the columns, skipping lines that have not changed since they were last read. When nothing is left to read and cells are unknown it takes the unknown cell with the most known neighbours, assumes it filled or empty, and reads on under that assumption (pale cells). A line that no placement can satisfy is a contradiction: the pale cells flash red, go back to fog, and the cell takes the other value for good. Where the guess is only inconclusive it is taken back too, and after five of those in a row the solver keeps the guess, because a picture with more than one answer can be settled no other way. From the third step of Logic a guess may carry a second guess inside it. A puzzle that has made no sure progress in 40 s, or that is still open after 100 s, shows its hidden picture as it is and goes on. A solved picture stays for 3 s, then the next puzzle starts under it and the picture breaks into that puzzle's fog, cell by cell, over 1.8 s; the next hidden picture is drawn from another place in the noise.
 //
 // The device twin, line-logic.h, draws the same frames: the line solver, the noise and the clocks are integer arithmetic, every random number is one 32-bit draw (a seed and an angle for each picture, two for each guess), and a .h that draws esp_random() where this draws Math.random() matches it frame for frame.
 
@@ -34,7 +34,6 @@ const LIFE_US = 100000000;
 const PREROLL_US = 4000000;
 const AGE_US = 31250;
 const GUESS_AFTER = 5;
-const DBG = { contra: 0, incon: 0, kept: 0, deep: 0, tries: 0 };
 const SOLVE = 0, FLASH = 1, SHOW = 2;
 const BY_ROW = 1, BY_COL = 2, BY_GUESS = 3, BY_REVEAL = 4;
 
@@ -596,7 +595,6 @@ function afterFlash(st) {
     return;
   }
   const d = st.depth;
-  DBG.contra++;
   const c = st.tc[d], v = 3 - st.tv[d];
   rollback(st, d);
   st.depth = d - 1;
@@ -624,7 +622,6 @@ function stalled(st) {
       if (pick < 0) return;
     }
     st.try2 = 0;
-    DBG.tries++;
     startTrial(st, 1, pick >> 2, pick & 3);
     return;
   }
@@ -632,7 +629,6 @@ function stalled(st) {
     const pick = pickCandidate(st, 0);
     if (pick >= 0) {
       st.try2++;
-      DBG.deep++;
       startTrial(st, 2, pick >> 2, pick & 3);
       return;
     }
@@ -652,9 +648,7 @@ function settle(st) {
     return;
   }
   st.fruit++;
-  DBG.incon++;
   if (st.fruit >= GUESS_AFTER) {
-    DBG.kept++;
     for (let i = 0; i < st.logLen; i++) {
       st.cell[st.scratch[i]] &= 0x9f;
       st.age[st.scratch[i]] = 0;

@@ -16,8 +16,9 @@
 // integer value noise, 2048 cells at the finest grid. A frame turns the cells
 // into colours (2048 at most, a few table reads each) and then writes the 8192
 // LED from them, one cell read and no multiply for most. No libm call runs
-// after setup(), nothing is allocated, and the statics come to about 28 KB:
-// the cells, the clues, the line tables and a 1024-step sine built in setup().
+// after setup(), nothing is allocated, and the statics come to about 31 KB:
+// the cells, the picture that is breaking up, the clues, the line tables and
+// a 1024-step sine built in setup().
 // The clocks are 32-bit integers that wrap by themselves.
 
 #pragma once
