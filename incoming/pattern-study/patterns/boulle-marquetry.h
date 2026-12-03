@@ -11,14 +11,15 @@
 // 64 by 64 grid and read by both squares. Each of the eight blobs is separable,
 // a column profile and a row profile read from a 256-step Gaussian table, so a
 // grid point costs one multiply and a shift per blob whose row profile is not
-// zero, plus four table reads for the two warped sines. A LED then costs a
-// slope from four neighbours, a level index by reciprocal multiply (no divide),
-// a distance to the cut by one table read and multiply, and a colour read
-// from a 32-entry ramp for each square; the sheets' mottle is four more sine
-// reads. setup() builds a 1024-step sine, the Gaussian, a 2048-entry reciprocal
-// and the four colour ramps. No libm call runs after setup(), nothing is
-// allocated, and the statics come to about 17 KB. The clocks are 32-bit
-// integers that wrap by themselves.
+// zero, plus four table reads for the two bent sines. A LED then costs a slope
+// from four neighbours, a level index by reciprocal multiply (no divide), a
+// distance to the cut by one table read and multiply, and one palette read for
+// each square. The sheets' mottle is seven sine reads for every second LED of a
+// row, and a colour index needs no clamping because the palette is padded.
+// setup() builds a 1024-step sine, the Gaussian, a 2048-entry reciprocal and the
+// four 32-colour ramps. No libm call runs after setup(), nothing is allocated,
+// and the statics come to about 20 KB. The clocks are 32-bit integers that wrap
+// by themselves.
 
 #pragma once
 #include <Arduino.h>
