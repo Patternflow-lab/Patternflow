@@ -11,629 +11,544 @@
 // @matrix 64x128
 // @knobs Fingers=1..4, Forks=0..1, Pressure=0..1, Gas=0..1
 //
-// Knob 1: Fingers. 1 to 4, opening at 1. How many fingers touch the glass: at 1 one bundle of filaments runs to one glowing pad, at 2 there are two bundles on opposite sides, at 4 four, and between whole numbers the next pad fades in while its pull on the filaments grows from nothing to full; a quarter of the filaments stay free at every setting.
-// Knob 2: Forks. 0 to 1, opening at 1. How often a filament branches: at 0 every filament is a bare wire, at 0.5 two or three side branches hang off each, and at 1 five, each with up to two twigs of its own.
-// Knob 3: Pressure. 0 to 1, opening at 0. The gas pressure: at 0 there are 6 fat, slow, hazy filaments with a wide soft halo and a lot of haze, and at 1 there are 38 hair-thin ones that re-route every 0.15 to 0.45 s, with little haze and fewer, shorter branches.
-// Knob 4: Gas. 0 to 1, opening at 0.06. The colour of the gas: argon violet-pink at 0, xenon blue and cyan at 0.33, helium pink-white at 0.67, neon orange-red at 1. A plain colour knob, so it does not change the shape.
+// Knob 1: Fingers. 1 to 4, opening at 1. placeholder
+// Knob 2: Forks. 0 to 1, opening at 1. placeholder
+// Knob 3: Pressure. 0 to 1, opening at 0. placeholder
+// Knob 4: Gas. 0 to 1, opening at 0.06. placeholder
 //
-// Every filament is a polyline of about 1.7 LED spacing that starts at the edge of the electrode ball in the
-// middle of the panel (x 32, y 64) and ends either at a free point 100 LED away in a random direction or, when
-// it is bound to a finger, on that finger's pad. Its sideways offset is a sum of three travelling sines (7.5 LED
-// across at Pressure 0, 4 at 1) times a ramp that grows from the ball and, for a bound filament, shrinks back
-// to nothing at the pad, so a bundle fans out in the middle and pinches into the pad. A fine kink of up to 1
-// LED is added to every vertex from value noise on a clock of its own. A filament lives 0.5 to 1.4 units and a
-// unit lasts 1.7 s at Pressure 0 and 0.31 s at 1; when it ends a new one is drawn with a new target, new
-// phases and a new set of forks, and the old one fades out over 0.1 s while the new one fades in over 0.09 s.
-// Which finger a filament goes to comes from a ticket it carries from birth, so turning Fingers moves them
-// at once: the lowest 25 percent of tickets (more when there are few filaments, never fewer than two
-// filaments) are free, the rest are shared among the fingers by weight, finger n weighing 1 down to 0 as
-// Fingers goes from n+1 to n.
-// Forks: each filament has five slots on its main path, each at a fixed place, a fixed side (0.35 to 1.0 rad
-// off the path), a length of 9 to 31 LED and its own bend. Slot j shows when Forks passes (j + 0.5) / 5 and
-// grows to full length over a sixth of the knob; each shows two twigs of 5 to 14 LED above 0.5.
-// Drawing: each vertex splats three Gaussians that add up along the polyline, scaled by the arc length they
-// stand for so the ridge has the same height wherever the line kinks: a core of 1.0 LED sigma (0.8 at high
-// pressure), white-hot; a mid layer of 2.6 LED (1.6) in the gas colour, on a grid of 2 by 2 LED; and a halo
-// on a grid of 4 by 4 LED, blurred 2 to 6 times by a 1 2 1 filter, that carries the glow. The haze is a slow
-// moving radial field over the same grid. Colour is added per channel and passed through 1 - exp(-x) with a
-// gamma of 0.8, so crossings brighten without going flat white. The electrode is a disc of 4 LED radius with
-// a coverage edge and a flicker of a few percent; a pad is a core of 2.6 LED sigma, a glow of 4.5 and 9, and
-// three soft rings that travel outwards at 6 LED a second. The fingers sit on the rim of the panel, 26 LED
-// from the centre across and 54 up and down, and each wanders on two sines of 41 to 109 s.
+// placeholder, rewritten at the end
 
-const W = 64, H = 128, N = W * H, CX = 32, CY = 64;
-const { floor, ceil, exp, sqrt, sin, cos, atan2, min, max, abs, PI, pow } = Math;
-const TAU = 2 * PI;
+const W = 64, H = 128, N = W * H, CX = 32, CY = 64, R0 = 3;
+const NCLS = 10, NSF = 8, NTAP = 14, TAPOFF = 6;
+const NV = 40, SPV = 3, MAXF = 64, NFK = 5, FPS = 16;
+const IDX = 162.97466;            // table steps in one radian
+const FO = 0.1, FI = 0.09;
+const RG = 1.3;                   // gain from accumulator to the tone curve
+const BASE = [-1.2, 1.95, 0.8, -2.3];
+const { floor, exp, abs } = Math;
 const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lerp = (a, b, t) => a + (b - a) * t;
 const sm = (a, b, x) => { const t = cl((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-const rnd = () => Math.random();
-const F32 = (n) => new Float32Array(n);
+const rnd32 = () => Math.floor(Math.random() * 4294967296);
+const rndf = () => (rnd32() >>> 8) / 16777216;
 
-function hash(n) {
-  n = Math.imul(n ^ (n >>> 15), 0x2c1b3c6d);
-  n = Math.imul(n ^ (n >>> 12), 0x297a2d39);
-  n ^= n >>> 15;
-  return (n >>> 0) / 4294967296;
+function hash2(a, b) {
+  let h = (Math.imul(a, 0x9e3779b1) ^ Math.imul(b, 0x85ebca6b)) | 0;
+  h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d); h ^= h >>> 12; h = Math.imul(h, 0x297a2d39); h ^= h >>> 15;
+  return h >>> 0;
 }
-// value noise in -1..1 at vertex k of a filament with seed s, at time tt
-function vnoise(s, k, tt) {
-  const i = floor(tt), f = tt - i, u = f * f * (3 - 2 * f);
-  const b = Math.imul(k, 374761393) + s;
-  const a0 = hash(b + Math.imul(i, 668265263)), a1 = hash(b + Math.imul(i + 1, 668265263));
-  return (a0 + (a1 - a0) * u) * 2 - 1;
-}
+const hf = (a, b) => (hash2(a, b) >>> 8) / 16777216;
 
-// value noise in -1..1 along a filament (x in lattice units) and in time
-function vn2(s, x, tt) {
-  const i = floor(x), fx = x - i, ux = fx * fx * (3 - 2 * fx);
-  const j = floor(tt), ft = tt - j, ut = ft * ft * (3 - 2 * ft);
-  const b = Math.imul(i, 374761393) + s, c = Math.imul(i + 1, 374761393) + s;
-  const a0 = hash(b + Math.imul(j, 668265263)), a1 = hash(b + Math.imul(j + 1, 668265263));
-  const b0 = hash(c + Math.imul(j, 668265263)), b1 = hash(c + Math.imul(j + 1, 668265263));
-  const v0 = a0 + (a1 - a0) * ut, v1 = b0 + (b1 - b0) * ut;
-  return (v0 + (v1 - v0) * ux) * 2 - 1;
+const _f = new Float32Array(1), _i = new Int32Array(_f.buffer);
+function rsq(x) {
+  _f[0] = x; _i[0] = 0x5f3759df - (_i[0] >> 1);
+  let y = _f[0];
+  y = y * (1.5 - 0.5 * x * y * y);
+  return y * (1.5 - 0.5 * x * y * y);
 }
-
-// the same with straight runs between lattice points along the line: kinks instead of curves
-function vl(s, x, tt) {
-  const i = floor(x), fx = x - i;
-  const j = floor(tt), ft = tt - j, ut = ft * ft * (3 - 2 * ft);
-  const b = Math.imul(i, 374761393) + s, c = Math.imul(i + 1, 374761393) + s;
-  const a0 = hash(b + Math.imul(j, 668265263)), a1 = hash(b + Math.imul(j + 1, 668265263));
-  const b0 = hash(c + Math.imul(j, 668265263)), b1 = hash(c + Math.imul(j + 1, 668265263));
-  const v0 = a0 + (a1 - a0) * ut, v1 = b0 + (b1 - b0) * ut;
-  return (v0 + (v1 - v0) * fx) * 2 - 1;
+// the angle of (dx, dy) in table steps, from a rational arctangent
+function ang1024(dx, dy) {
+  const ax = abs(dx), ay = abs(dy), mx = ax > ay ? ax : ay;
+  if (mx < 1e-6) return 0;
+  const a = (ax > ay ? ay : ax) / mx;
+  let r = a * (0.9724 - 0.192 * a * a);
+  if (ay > ax) r = 1.5708 - r;
+  if (dx < 0) r = 3.14159 - r;
+  if (dy < 0) r = -r;
+  return r * IDX;
 }
 
-const GLN = 256, GLS = GLN / 9;
-const G = F32(GLN + 1);
-for (let i = 0; i < GLN; i++) G[i] = exp(-0.5 * (i + 0.5) / GLS);
-
-// grids: core on the LED grid, mid on 2 by 2 LED cells, halo on 4 by 4 LED cells
-const MW = 32, MH = 64, HW = 16, HH = 32;
-const TMN = 1024;
-const TM = F32(TMN + 1);
-let tmGamma = -1;
-function tmSet(g) {
-  if (abs(g - tmGamma) < 0.004) return;
-  tmGamma = g;
-  for (let i = 0; i <= TMN; i++) TM[i] = pow(1 - exp(-i / 256), g);
+// ---- tables ---------------------------------------------------------------------------------
+const SF = new Float32Array(1024);                       // sine, 1024 steps a turn
+for (let i = 0; i < 1024; i++) SF[i] = Math.sin((i * 2 * Math.PI) / 1024);
+const ENV = new Float32Array(128);                       // sideways swing, growing away from the ball
+for (let i = 0; i < 128; i++) ENV[i] = 1 - Math.exp(-i / 12);
+const SQ = new Float32Array(65), PADF = new Float32Array(65);
+for (let i = 0; i <= 64; i++) { SQ[i] = Math.sqrt(1 - i / 64); const t = cl((i / 64 - 0.55) / 0.45, 0, 1); PADF[i] = t * t * (3 - 2 * t); }
+const TMA = new Uint16Array(1025), TMB = new Uint16Array(1025);    // 1 - exp(-v) to the 1.05 and the 1.4
+for (let i = 0; i <= 1024; i++) { const v = 1 - Math.exp(-i / 256); TMA[i] = Math.floor(65535 * Math.pow(v, 1.05) + 0.5); TMB[i] = Math.floor(65535 * Math.pow(v, 1.4) + 0.5); }
+// the cross-section of a filament, a core with a glow and a skirt, per width class, eighth of an LED, tap
+const PROF = new Uint8Array(NCLS * NSF * NTAP), LO = new Uint8Array(NCLS), HI = new Uint8Array(NCLS);
+for (let c = 0; c < NCLS; c++) {
+  const sc = 0.6 + 0.035 * c, sg = 1.2 + 0.2 * c, ss = 2.5 + 0.45 * c;
+  let lo = NTAP, hi = 0;
+  for (let s = 0; s < NSF; s++)
+    for (let k = 0; k < NTAP; k++) {
+      const d = k - TAPOFF + 0.5 - (s + 0.5) / 8;
+      const v = (0.55 * Math.exp(-d * d / (2 * sc * sc)) + 0.36 * Math.exp(-d * d / (2 * sg * sg)) + 0.12 * Math.exp(-d * d / (2 * ss * ss))) / 1.03;
+      const q = Math.floor(255 * v + 0.5);
+      PROF[(c * NSF + s) * NTAP + k] = q;
+      if (q >= 3) { if (k < lo) lo = k; if (k > hi) hi = k; }
+    }
+  LO[c] = lo; HI[c] = hi;
 }
-const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+// a table of fixed random bytes, the kinks of a filament are read from it
+const NZ = new Uint8Array(4096);
+for (let i = 0; i < 4096; i++) NZ[i] = hash2(i, 0x7f4a7c15) >>> 24;
+const HAZE = new Uint8Array(N);                          // the mist over the whole panel
+for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+  const rx = x + 0.5 - CX, ry = (y + 0.5 - CY) * 0.8;
+  HAZE[y * W + x] = Math.floor(255 * Math.exp(-(rx * rx + ry * ry) / (2 * 27 * 27)) + 0.5);
+}
+// the electrode, 29 by 29 around the middle, in accumulator units where 256 is 1.0
+const BH = 14, BW = 29;
+const BALL = new Uint16Array(BW * BW);
+for (let y = 0; y < BW; y++) for (let x = 0; x < BW; x++) {
+  const dx = x - BH, dy = y - BH, r2 = dx * dx + dy * dy, r = Math.sqrt(r2), rb = 4.1;
+  const disc = cl(rb + 0.5 - r, 0, 1);
+  const hot = disc * (2.2 + 1.5 * (1 - cl(r / rb, 0, 1)));
+  BALL[y * BW + x] = Math.floor(256 * (0.5 * hot + 0.5 * Math.exp(-r2 / (2 * 4 * 4)) + 0.2 * Math.exp(-r2 / (2 * 6 * 6))) + 0.5);
+}
+// a pad, 33 by 33: its body, the phase of a ring by radius, the strength of a ring by radius
+const PH = 16, PW = 33;
+const PADV = new Uint16Array(PW * PW), PADRI = new Uint8Array(PW * PW), RIPENV = new Uint8Array(PW * PW), RING = new Uint8Array(256);
+for (let y = 0; y < PW; y++) for (let x = 0; x < PW; x++) {
+  const dx = x - PH, dy = y - PH, r2 = dx * dx + dy * dy, r = Math.sqrt(r2), i = y * PW + x;
+  PADV[i] = Math.floor(256 * (0.8 * Math.exp(-r2 / (2 * 2.8 * 2.8)) + 0.56 * Math.exp(-r2 / (2 * 4.2 * 4.2)) + 0.2 * Math.exp(-r2 / (2 * 8 * 8))) + 0.5);
+  PADRI[i] = Math.floor(r * 256 / 7 + 0.5) & 255;
+  const t = cl((r - 3) / 3, 0, 1);
+  RIPENV[i] = Math.floor(255 * Math.exp(-r / 8) * t * t * (3 - 2 * t) + 0.5);
+}
+for (let k = 0; k < 256; k++) { const c = Math.max(0, Math.cos(k * 2 * Math.PI / 256)); RING[k] = Math.floor(128 * c * c + 0.5); }
+// what each gas does to the discharge: width of the filaments, how many there are, how much they branch
+const GW = [1.0, 0.8, 1.2, 1.5], GN = [1.0, 1.25, 0.8, 0.6], GK = [1.0, 1.3, 0.8, 0.6];
+const BAY = [0, 2, 0, 2, 3, 1, 3, 1, 0, 2, 0, 2, 3, 1, 3, 1];
 
-const R0 = 3, SP = 1.25, MAXV = 130, HP = 0.4;
-const FO = 0.1, FI = 0.09;
-const BASE = [-1.2, 1.95, 0.8, -2.3];
-
-// gas colours, each as [core, mid, halo]: argon, xenon, helium, neon
+// gas colours, each [halo, mid, core]: argon, xenon, helium, neon
 const GAS = [
-  [[1.0, 0.82, 1.0], [0.8, 0.18, 1.0], [0.5, 0.1, 0.9]],
-  [[0.85, 0.97, 1.0], [0.2, 0.55, 1.0], [0.08, 0.3, 0.9]],
-  [[1.0, 0.92, 0.95], [1.0, 0.3, 0.62], [0.8, 0.16, 0.5]],
-  [[1.0, 0.78, 0.5], [1.0, 0.3, 0.05], [0.9, 0.14, 0.03]],
+  [[0.5, 0.1, 0.9], [0.8, 0.18, 1.0], [1.0, 0.82, 1.0]],
+  [[0.08, 0.3, 0.9], [0.2, 0.55, 1.0], [0.85, 0.97, 1.0]],
+  [[0.8, 0.16, 0.5], [1.0, 0.3, 0.62], [1.0, 0.92, 0.95]],
+  [[0.9, 0.14, 0.03], [1.0, 0.3, 0.05], [1.0, 0.78, 0.5]],
 ];
 
-const ex = F32(64);
-const MX = F32(MAXV), MY = F32(MAXV), MWd = F32(MAXV), MI = F32(MAXV);
-const FX = F32(48), FY = F32(48), FW = F32(48), FIn = F32(48);
-const SX = F32(32), SY = F32(32), SW = F32(32), SI = F32(32);
+// scratch for strokes: the main path, a fork, a twig
+const MX = new Float32Array(NV), MY = new Float32Array(NV), MI = new Float32Array(NV), MS = new Float32Array(NV);
+const FX = new Float32Array(24), FY = new Float32Array(24), FI_ = new Float32Array(24), FS = new Float32Array(24), FH = new Float32Array(24);
+const TX = new Float32Array(16), TY = new Float32Array(16), TI = new Float32Array(16), TS = new Float32Array(16), TH = new Float32Array(16);
 
-function rimPoint(th, out, rs) {
-  const c = cos(th), s = sin(th);
-  let d = 54 * rs;
-  if (abs(c) > 1e-3) d = min(d, 26 * rs / abs(c));
-  if (abs(s) > 1e-3) d = min(d, 56 * rs / abs(s));
-  out[0] = CX + c * d; out[1] = CY + s * d;
-}
-
-function newFork(depth) {
-  const sgn = rnd() < 0.5 ? -1 : 1;
-  const f = {
-    th: 0, s0: 0.18 + rnd() * 0.72, side: sgn, dev: 0.35 + rnd() * 0.65,
-    len: 14 + rnd() * 30, curv: (rnd() - 0.5) * 0.05, ph: rnd() * TAU, om: (rnd() < 0.5 ? -1 : 1) * (1.2 + rnd() * 1.8),
-    subs: null,
+// ---- state ----------------------------------------------------------------------------------
+function init(params) {
+  const S = {
+    acc: new Uint16Array(N), ramp: new Uint8Array(1024 * 3), rampG: -1, rampP: -1,
+    fil: [], sc: 0, first: true,
+    fing: [], sa: [0, 0, 0], sr: [0, 0, 0], sw: [0, 0, 0], fl: [0, 0], nm: [0, 0], rp: 0,
+    wts: [1, 0, 0, 0], wsum: 1, fsh: 0.5, nT: 8, swell: 1, flick: 1,
+    fv: 1, fk: 1, p: 0, g: 0.06,
+    gn: 1, ampS: 1, fqS: 1, spS: 1, jA: 1, rate: 1, slots: 4, lenS: 1, sigC: 1, gi: 1, hz: 1, jr: 3,
+    sS: [0, 0, 0], cS: [1, 1, 1],
   };
-  if (depth === 0) {
-    f.subs = [];
-    for (let s = 0; s < 2; s++) {
-      const q = newFork(1);
-      q.th = 0.5 + rnd() * 0.45; q.s0 = 0.3 + rnd() * 0.5; q.len = 5 + rnd() * 9;
-      f.subs.push(q);
-    }
+  for (let f = 0; f < 4; f++) {
+    const ph = [rnd32(), rnd32(), rnd32(), rnd32()];
+    const per = [41 + rndf() * 30, 67 + rndf() * 42, 17 + rndf() * 9, 53 + rndf() * 31];
+    const rate = per.map((q) => floor(4294.967296 / q));
+    const a1 = 0.42 + rndf() * 0.08, a2 = 0.26 + rndf() * 0.06;
+    S.fing.push({ ph, rate, a1, a2, a3: 0.1, x: CX, y: CY, w: 0 });
   }
-  return f;
+  S.rp = rnd32();
+  for (let i = 0; i < 3; i++) S.sa[i] = rnd32();
+  S.sr = [floor(4294.967296 / (31 + rndf() * 25)), -floor(4294.967296 / (21 + rndf() * 16)), floor(4294.967296 / (14 + rndf() * 10))];
+  for (let i = 0; i < 3; i++) S.sw[i] = rnd32();
+  for (let i = 0; i < 2; i++) S.nm[i] = rnd32();
+  for (let i = 0; i < 2; i++) S.fl[i] = rnd32();
+  params.S = S;
 }
 
-// which finger a ticket goes to, -1 for none (the free share is the lowest tickets)
-function bindOf(u, P) {
-  if (u < P.fsh) return -1;
-  const q = (u - P.fsh) / (1 - P.fsh) * P.sw;
+export function setup(params) { init(params); }
+
+function weights(S) {
+  const w = S.wts, fv = S.fv;
+  w[0] = 1; w[1] = cl(fv - 1, 0, 1); w[2] = cl(fv - 2, 0, 1); w[3] = cl(fv - 3, 0, 1);
+  S.wsum = w[0] + w[1] + w[2] + w[3];
+}
+// which finger a ticket goes to, -1 for none: the lowest tickets are free
+function bindOf(S, u) {
+  if (u < S.fsh) return -1;
+  const q = (u - S.fsh) / (1 - S.fsh) * S.wsum;
   let cum = 0;
-  for (let n = 0; n < 4; n++) { cum += wts[n]; if (q < cum) return n; }
+  for (let n = 0; n < 4; n++) { cum += S.wts[n]; if (q < cum) return n; }
   return 3;
 }
-
-// how active the gas is in the direction th: three slow waves round the ball
-function act(P, th) {
-  const v = 1 + 0.42 * (0.8 * sin(th + P.sa[0]) + 0.6 * sin(2 * th + P.sa[1]) + 0.4 * sin(3 * th + P.sa[2]));
+// how active the gas is toward direction (ux, uy): three slow waves round the ball
+function act(S, ux, uy) {
+  const s2 = 2 * ux * uy, c2 = ux * ux - uy * uy, s3 = 3 * uy - 4 * uy * uy * uy, c3 = 4 * ux * ux * ux - 3 * ux;
+  const v = 1 + 0.42 * (0.8 * (uy * S.cS[0] + ux * S.sS[0]) + 0.6 * (s2 * S.cS[1] + c2 * S.sS[1]) + 0.4 * (s3 * S.cS[2] + c3 * S.sS[2]));
   return v < 0.4 ? 0.4 : v > 1.6 ? 1.6 : v;
 }
 
-function spawn(P) {
-  P.sc++;
-  const u0 = rnd();
-  let ang0 = ((P.sc * 0.381966 + rnd() * 0.06) % 1) * TAU;
-  if (bindOf(u0, P) < 0) {
-    // a free filament takes the biggest gap among the free ones alive, best of six tries
+function spawn(S) {
+  S.sc++;
+  const u = rndf();
+  const seed = rnd32();
+  const left = 0.5 + 0.9 * rndf();
+  const c = [rnd32() >>> 22, rnd32() >>> 22, rnd32() >>> 22, rnd32() >>> 22, rnd32() >>> 22, rnd32() >>> 22];
+  let a = c[0];
+  if (bindOf(S, u) < 0) {
+    // a free filament takes the widest gap among the free ones, best of six tries
     let best = -1;
-    for (let c = 0; c < 6; c++) {
-      const a = rnd() * TAU;
-      let dmin = 9;
-      for (let i = 0; i < P.fil.length; i++) {
-        const o = P.fil[i];
+    for (let i = 0; i < 6; i++) {
+      const cx = SF[(c[i] + 256) & 1023], cy = SF[c[i]];
+      let m = -1;
+      for (let j = 0; j < S.fil.length; j++) {
+        const o = S.fil[j];
         if (o.dying >= 0 || o.fcur >= 0) continue;
-        let d = abs(o.ang - a) % TAU; if (d > PI) d = TAU - d;
-        if (d < dmin) dmin = d;
+        const d = cx * o.ux + cy * o.uy;
+        if (d > m) m = d;
       }
-      dmin *= act(P, a);
-      if (dmin > best) { best = dmin; ang0 = a; }
+      const sc = (1 - m) * act(S, cx, cy);
+      if (sc > best) { best = sc; a = c[i]; }
     }
   }
+  const h = (t) => hf(seed, t);
+  let wy = (Math.imul(S.sc, 0x9e3779b9) >>> 8) / 16777216 + 0.05 * h(4);
+  if (wy >= 1) wy -= 1;
   const f = {
-    u: u0, ang: ang0, wid: 0.88 + rnd() * 0.3, inten: 0.75 + rnd() * 0.5,
-    left: 0.5 + rnd() * 0.9, age: 0, dying: -1, clk: rnd() * 50, jclk: rnd() * 100,
-    seed: (rnd() * 1e9) | 0, fcur: -1, blend: 0, reach: 55 + rnd() * 70, fan: ((P.sc * 0.618034 + rnd() * 0.05) % 1 - 0.5) * 3,
-    amp: [1 * (0.7 + rnd() * 0.5), 0.55 * (0.7 + rnd() * 0.5), 0.3 * (0.7 + rnd() * 0.5)],
-    cyc: [0.7 + rnd() * 0.6, 1.6 + rnd(), 3.2 + rnd() * 1.8],
-    ph: [rnd() * TAU, rnd() * TAU, rnd() * TAU],
-    om: [(rnd() < 0.5 ? -1 : 1) * (0.9 + rnd() * 0.6), (rnd() < 0.5 ? -1 : 1) * (1.7 + rnd() * 0.8), (rnd() < 0.5 ? -1 : 1) * (2.9 + rnd() * 1.2)],
-    forks: [],
+    ux: SF[(a + 256) & 1023], uy: SF[a], u, seed, left, age: 0, dying: -1, clk: 0, jclk: h(14) * 64,
+    wid: 0.88 + 0.3 * h(1), inten: 0.75 + 0.5 * h(2), reach: 55 + 70 * h(3), fan: (wy - 0.5) * 3, fcur: -1, blend: 0,
+    amp0: 0.7 + 0.5 * h(5), amp1: 0.6 * (0.7 + 0.5 * h(6)), cyc0: 0.7 + 0.6 * h(7), cyc1: 1.6 + h(8),
+    ph0: h(9), ph1: h(10),
+    om0: (h(13) < 0.5 ? -1 : 1) * (0.9 + 0.6 * h(11)) / 6.2832, om1: (h(15) < 0.5 ? -1 : 1) * (1.7 + 0.8 * h(12)) / 6.2832,
+    fp: new Float32Array(NFK * FPS),
   };
-  for (let j = 0; j < 6; j++) {
-    const k = newFork(0);
-    k.th = (j + 0.2 + rnd() * 0.6) / 6 * 0.92;
-    f.forks.push(k);
+  for (let j = 0; j < NFK; j++) {
+    const b = 32 + j * FPS, o = j * FPS;
+    f.fp[o] = (j + 0.2 + 0.6 * h(b)) / NFK * 0.92;
+    f.fp[o + 1] = 0.18 + 0.72 * h(b + 1);
+    f.fp[o + 2] = h(b + 2) < 0.5 ? -1 : 1;
+    f.fp[o + 3] = (0.35 + 0.65 * h(b + 3)) * IDX;
+    f.fp[o + 4] = 14 + 30 * h(b + 4);
+    f.fp[o + 5] = (h(b + 5) - 0.5) * 0.05 * IDX;
+    f.fp[o + 6] = h(b + 6);
+    f.fp[o + 7] = (h(b + 7) < 0.5 ? -1 : 1) * (1.2 + 1.8 * h(b + 8)) / 6.2832;
+    f.fp[o + 8] = 0.5 + 0.45 * h(b + 9);
+    f.fp[o + 9] = 0.3 + 0.5 * h(b + 10);
+    f.fp[o + 10] = h(b + 11) < 0.5 ? -1 : 1;
+    f.fp[o + 11] = (0.4 + 0.7 * h(b + 12)) * IDX;
+    f.fp[o + 12] = 5 + 9 * h(b + 13);
+    f.fp[o + 13] = (h(b + 14) - 0.5) * 0.05 * IDX;
+    f.fp[o + 14] = h(b + 15);
   }
-  if (P) { f.fcur = -1; }
   return f;
 }
 
-export function setup(params) {
-  params.t = 0;
-  params.sc = (rnd() * 100) | 0;
-  params.fil = [];
-  params.core = F32(N);
-  params.mid = F32(MW * MH);
-  params.halo = F32(HW * HH);
-  params.haloA = F32(HW * HH);
-  params.haloB = F32(HW * HH);
-  params.tmp = F32(HW * HH);
-  params.hzf = F32(HW * HH);
-  params.nzc = F32(HW * HH);
-  params.cr = F32(N); params.cg = F32(N); params.cb = F32(N);
-  params.fing = [];
-  for (let f = 0; f < 4; f++) {
-    params.fing.push({
-      p1: rnd() * TAU, p2: rnd() * TAU, p3: rnd() * TAU, p4: rnd() * TAU,
-      w1: TAU / (41 + rnd() * 30), w2: TAU / (67 + rnd() * 42), w3: TAU / (17 + rnd() * 9), w4: TAU / (53 + rnd() * 31),
-      a1: 0.42 + rnd() * 0.08, a2: 0.26 + rnd() * 0.06, a3: 0.1,
-      x: CX, y: CY, w: 0, rp: rnd() * 7,
-    });
-  }
-  params.sa = [rnd() * TAU, rnd() * TAU, rnd() * TAU];
-  params.sw3 = [TAU / (31 + rnd() * 25), -TAU / (21 + rnd() * 16), TAU / (14 + rnd() * 10)];
-  params.g1 = rnd() * TAU; params.g2 = rnd() * TAU; params.g3 = rnd() * TAU; params.g4 = rnd() * TAU;
-  params.nf = 6; params.fsh = 0.37;
-  params.k = [1, 1, 0, 0.06];
-  params.col = [[1, 1, 1], [1, 1, 1], [1, 1, 1]];
-  params.swell = 1; params.flick = 1;
-  params.sigC = 1; params.sigM = 2.6; params.hq = 0; params.hg = 1; params.hzA = 0.4; params.hzS = 34;
-  params.ampS = 1; params.fqS = 1; params.spS = 1; params.jA = 1; params.rate = 0.6; params.slots = 5; params.lenS = 1;
-  params.rimp = [0, 0];
-  params.rd2 = F32(N);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const rx = x + 0.5 - CX, ry = (y + 0.5 - CY) * 0.8; params.rd2[y * W + x] = rx * rx + ry * ry; }
-  params.first = true;
-  // bilinear tables
-  const mk = (n, g, cell) => {
-    const i0 = new Int16Array(n), i1 = new Int16Array(n), fr = F32(n);
-    for (let x = 0; x < n; x++) {
-      const gx = (x + 0.5) / cell - 0.5, a = floor(gx);
-      i0[x] = cl(a, 0, g - 1); i1[x] = cl(a + 1, 0, g - 1); fr[x] = gx - a;
-    }
-    return [i0, i1, fr];
-  };
-  params.tabHx = mk(W, HW, 4); params.tabHy = mk(H, HH, 4);
-  params.tabMx = mk(W, MW, 2); params.tabMy = mk(H, MH, 2);
+// the contact point of a finger: on a rim 26 LED across and 54 up or down from the middle, scaled by rs
+const _rim = [0, 0];
+function rim(th, rs) {
+  const i = floor(th * IDX);
+  const c = SF[(i + 256) & 1023], s = SF[i & 1023];
+  let d = 54 * rs;
+  if (abs(c) > 1e-3) { const q = 26 * rs / abs(c); if (q < d) d = q; }
+  if (abs(s) > 1e-3) { const q = 56 * rs / abs(s); if (q < d) d = q; }
+  _rim[0] = CX + c * d; _rim[1] = CY + s * d;
 }
 
-function weightsOf(Fv, out) {
-  out[0] = 1; out[1] = cl(Fv - 1, 0, 1); out[2] = cl(Fv - 2, 0, 1); out[3] = cl(Fv - 3, 0, 1);
+// what Pressure and Forks make of the picture's constants
+function derive(S) {
+  const p = S.p;
+  S.ampS = lerp(1, 0.6, p);
+  S.fqS = lerp(0.85, 1.5, p);
+  S.spS = lerp(0.5, 1.7, p);
+  S.jA = lerp(0.9, 1.5, p);
+  S.rate = lerp(0.59, 3.2, p * (1.2 - 0.2 * p));
+  const g3 = S.g * 3, gk = g3 < 2 ? floor(g3) : 2, gf = sm(0, 1, g3 - gk);
+  const gw = lerp(GW[gk], GW[gk + 1], gf), gkf = lerp(GK[gk], GK[gk + 1], gf);
+  S.gn = lerp(GN[gk], GN[gk + 1], gf);
+  S.slots = Math.min(NFK, NFK * gkf) - 3.4 * p;
+  S.lenS = lerp(1, 0.5, p);
+  S.sigC = lerp(1.0, 0.64, p) * gw;
+  S.gi = lerp(1, 0.62, p);
+  S.hz = lerp(26, 11, p);
+  S.jr = lerp(3.2, 6.5, p);
 }
-const wts = [1, 0, 0, 0];
 
-function step(dt, P) {
-  const k = P.k;
-  const Fv = cl(k[0], 1, 4), fk = cl(k[1], 0, 1), p = cl(k[2], 0, 1), g = cl(k[3], 0, 1);
-  P.t += dt;
-  const t = P.t;
-  for (let i = 0; i < 3; i++) P.sa[i] += dt * P.sw3[i];
+function step(S, us) {
+  const dt = us * 1e-6;
+  for (let i = 0; i < 3; i++) S.sa[i] = (S.sa[i] + Math.imul(us, S.sr[i])) >>> 0;
+  S.sw[0] = (S.sw[0] + Math.imul(us, 115)) >>> 0;
+  S.sw[1] = (S.sw[1] + Math.imul(us, 59)) >>> 0;
+  S.sw[2] = (S.sw[2] + Math.imul(us, 186)) >>> 0;
+  S.nm[0] = (S.nm[0] + Math.imul(us, 99)) >>> 0;
+  S.nm[1] = (S.nm[1] + Math.imul(us, 60)) >>> 0;
+  S.fl[0] = (S.fl[0] + Math.imul(us, 8956)) >>> 0;
+  S.fl[1] = (S.fl[1] + Math.imul(us, 20303)) >>> 0;
+  S.rp = (S.rp + Math.imul(us, 3681)) >>> 0;
+  for (let i = 0; i < 3; i++) { const j = S.sa[i] >>> 22; S.sS[i] = SF[j]; S.cS[i] = SF[(j + 256) & 1023]; }
+  S.swell = 1 + 0.1 * SF[S.sw[0] >>> 22] + 0.07 * SF[S.sw[1] >>> 22] + 0.06 * SF[S.sw[2] >>> 22];
+  S.flick = 1 + 0.05 * SF[S.fl[0] >>> 22] + 0.03 * SF[S.fl[1] >>> 22];
 
-  // pressure-derived constants
-  P.ampS = lerp(1, 0.6, p);
-  P.fqS = lerp(0.85, 1.5, p);
-  P.spS = lerp(0.5, 1.7, p);
-  P.jA = lerp(0.9, 1.5, p);
-  P.rate = lerp(0.59, 3.2, pow(p, 0.8));
-  P.slots = 6 - 4.2 * p;
-  P.lenS = lerp(1, 0.5, p);
-  P.sigC = lerp(0.76, 0.68, p);
-  P.sigM = lerp(1.3, 1.1, p);
-  P.hq = 1 - p;
-  P.hg = lerp(0.3, 0.14, p);
-  P.hzA = lerp(0.1, 0.04, p);
-  P.hzS = lerp(30, 24, p);
-  P.fk = fk; P.fk0 = p; P.gam = lerp(1.05, 1.4, p);
-  P.gc = lerp(1.6, 1.05, p); P.gm = lerp(0.45, 0.3, p); P.gi = lerp(1, 0.62, p);
-
-  // slow clocks: swell, flicker
-  P.swell = 1 + 0.1 * sin(t * TAU / 37.3 + P.g1) + 0.07 * sin(t * TAU / 71.9 + P.g2) + 0.06 * sin(t * TAU / 23.1 + P.g3);
-  P.flick = 1 + 0.05 * sin(t * 13.1 + P.g3) + 0.03 * sin(t * 29.7 + P.g4);
-
-  // gas colour
-  const gs = g * 3, gi = min(2, floor(gs)), gf = sm(0, 1, gs - gi);
-  for (let c = 0; c < 3; c++)
-    for (let m = 0; m < 3; m++) P.col[c][m] = lerp(GAS[gi][c][m], GAS[gi + 1][c][m], gf);
-
-  const nT = Math.round(8 + 18 * pow(p, 1.1) + (1 + 2 * p) * (sin(t * TAU / 43 + P.g3) + sin(t * TAU / 71 + P.g4)) * 0.6);
-  // fingers
-  weightsOf(Fv, wts);
+  weights(S);
   for (let f = 0; f < 4; f++) {
-    const F = P.fing[f];
-    const th = BASE[f] + F.a1 * sin(F.w1 * t + F.p1) + F.a2 * sin(F.w2 * t + F.p2) + F.a3 * sin(F.w3 * t + F.p3);
-    rimPoint(th, P.rimp, 0.78 + 0.22 * sin(F.w4 * t + F.p4));
-    F.x = P.rimp[0]; F.y = P.rimp[1]; F.w = wts[f];
-    F.rp += dt * 6;
+    const F = S.fing[f];
+    for (let k = 0; k < 4; k++) F.ph[k] = (F.ph[k] + Math.imul(us, F.rate[k])) >>> 0;
+    const th = BASE[f] + F.a1 * SF[F.ph[0] >>> 22] + F.a2 * SF[F.ph[1] >>> 22] + F.a3 * SF[F.ph[2] >>> 22];
+    rim(th, 0.78 + 0.22 * SF[F.ph[3] >>> 22]);
+    F.x = _rim[0]; F.y = _rim[1]; F.w = S.wts[f];
   }
-  const sw = wts[0] + wts[1] + wts[2] + wts[3];
-  P.sw = sw;
-  P.fsh = 1 - min(0.75, (3 + 1.5 * p) * sw / nT);
 
-  // pool: target count
-  P.nf = nT;
-  const fil = P.fil;
+  const p = S.p;
+  let nT = floor((8 + 18 * p * (0.9 + 0.1 * p) + (1 + 2 * p) * 0.6 * (SF[S.nm[0] >>> 22] + SF[S.nm[1] >>> 22])) * S.gn + 0.5);
+  nT = cl(nT, 6, 40);
+  S.nT = nT;
+  S.fsh = 1 - Math.min(0.75, (3 + 1.5 * p) * S.wsum / nT);
+
+  const fil = S.fil;
   let live = 0;
   for (let i = 0; i < fil.length; i++) if (fil[i].dying < 0) live++;
-  while (live < nT) { fil.push(spawn(P)); live++; }
+  while (live < nT && fil.length < MAXF) { fil.push(spawn(S)); live++; }
   if (live > nT) {
-    // retire extras, chosen at random
     let extra = live - nT, tries = 0;
     while (extra > 0 && tries < 400) {
-      const f = fil[(rnd() * fil.length) | 0]; tries++;
+      const f = fil[rnd32() % fil.length]; tries++;
       if (f.dying < 0) { f.dying = 0; extra--; }
     }
   }
-
-  const bl = 1 - exp(-dt * 6);
+  const x6 = dt * 6, bl = x6 / (1 + x6);
   for (let i = fil.length - 1; i >= 0; i--) {
     const f = fil[i];
     f.age += dt;
-    f.clk += dt * P.spS;
-    f.jclk += dt * lerp(3.2, 6.5, p);
+    f.clk += dt * S.spS;
+    f.jclk += dt * S.jr;
     if (f.dying < 0) {
-      f.left -= dt * P.rate;
+      f.left -= dt * S.rate;
       if (f.left <= 0) f.dying = 0;
     } else {
       f.dying += dt;
       if (f.dying >= FO) { fil[i] = fil[fil.length - 1]; fil.pop(); continue; }
     }
-    const fd = bindOf(f.u, P);
+    const fd = bindOf(S, f.u);
     let target = 0;
-    if (fd === f.fcur && fd >= 0) target = wts[fd];
-    if (f.age <= dt * 1.5 && f.blend === 0) { f.fcur = fd; f.blend = fd >= 0 ? wts[fd] : 0; }
+    if (fd === f.fcur && fd >= 0) target = S.wts[fd];
+    if (f.age <= dt * 1.5 && f.blend === 0) { f.fcur = fd; f.blend = fd >= 0 ? S.wts[fd] : 0; }
     else {
       f.blend += (target - f.blend) * bl;
       if (f.blend < 0.02 && fd !== f.fcur) { f.fcur = fd; f.blend = 0; }
     }
   }
-  // replacements for those that just died
   live = 0;
   for (let i = 0; i < fil.length; i++) if (fil[i].dying < 0) live++;
-  while (live < nT) { fil.push(spawn(P)); live++; }
+  while (live < nT && fil.length < MAXF) { fil.push(spawn(S)); live++; }
 }
 
 export function update(dt, input, params) {
+  if (!params.S) init(params);
+  const S = params.S;
   dt = dt > 0.1 ? 0.1 : dt;
-  const kv = input.knobValues || [0, 2, 0, 0.06];
-  const k = params.k;
-  k[0] = kv[0]; k[1] = kv[1]; k[2] = kv[2]; k[3] = kv[3];
-  if (params.first) {
-    params.first = false;
+  const kv = (input && input.knobValues) || [1, 1, 0, 0.06];
+  S.fv = cl(kv[0], 1, 4); S.fk = cl(kv[1], 0, 1); S.p = cl(kv[2], 0, 1); S.g = cl(kv[3], 0, 1);
+  derive(S);
+  const us = floor(dt * 1e6 + 0.5);
+  if (S.first) {
+    S.first = false;
     // the globe has been running for a while: stagger the filaments and let the clocks go round
-    step(1 / 30, params);
-    for (const f of params.fil) { f.left *= rnd(); f.age = 1 + rnd(); f.clk += rnd() * 20; }
-    for (let i = 0; i < 20; i++) step(1 / 30, params);
+    step(S, 33333);
+    for (let i = 0; i < S.fil.length; i++) { const f = S.fil[i]; f.left *= rndf(); f.age = 1 + rndf(); }
+    for (let i = 0; i < 20; i++) step(S, 33333);
   }
-  step(dt, params);
+  step(S, us);
 }
 
-// ---------------------------------------------------------------------------------------------------
-
-function splat(buf, gw, gh, cell, px, py, sig, amp) {
-  const R = 3 * sig / cell;
-  const gx = px / cell - 0.5, gy = py / cell - 0.5;
-  const x0 = max(0, ceil(gx - R)), x1 = min(gw - 1, floor(gx + R));
-  const y0 = max(0, ceil(gy - R)), y1 = min(gh - 1, floor(gy + R));
-  if (x1 < x0 || y1 < y0) return;
-  const kk = cell * cell / (sig * sig) * GLS;
-  for (let i = x0; i <= x1; i++) { const d = i - gx, q = (d * d * kk) | 0; ex[i - x0] = q < GLN ? G[q] : 0; }
-  for (let j = y0; j <= y1; j++) {
-    const d = j - gy, q = (d * d * kk) | 0;
-    if (q >= GLN) continue;
-    const a = amp * G[q], row = j * gw;
-    for (let i = x0; i <= x1; i++) buf[row + i] += a * ex[i - x0];
-  }
-}
-
-function deposit(buf, px, py, m) {
-  const gx = px / 4 - 0.5, gy = py / 4 - 0.5;
-  const x0 = floor(gx), y0 = floor(gy), fx = gx - x0, fy = gy - y0;
-  const xa = cl(x0, 0, HW - 1), xb = cl(x0 + 1, 0, HW - 1), ya = cl(y0, 0, HH - 1), yb = cl(y0 + 1, 0, HH - 1);
-  buf[ya * HW + xa] += m * (1 - fx) * (1 - fy);
-  buf[ya * HW + xb] += m * fx * (1 - fy);
-  buf[yb * HW + xa] += m * (1 - fx) * fy;
-  buf[yb * HW + xb] += m * fx * fy;
-}
-
-function stroke(P, X, Y, Wd, I, n, alpha) {
-  const core = P.core, mid = P.mid, halo = P.halo;
-  const sC = P.sigC, sM = P.sigM;
-  for (let k = 0; k < n; k++) {
-    const x = X[k], y = Y[k];
-    if (x < -8 || x > W + 8 || y < -8 || y > H + 8) continue;
-    const a = k > 0 ? k : 0, b = k < n - 1 ? k + 1 : k;
-    const pa = k > 0 ? k - 1 : k;
-    let dl = 0;
-    if (k > 0) dl += sqrt((X[k] - X[pa]) ** 2 + (Y[k] - Y[pa]) ** 2);
-    if (k < n - 1) dl += sqrt((X[b] - X[k]) ** 2 + (Y[b] - Y[k]) ** 2);
-    dl = (k > 0 && k < n - 1) ? dl * 0.5 : dl;
-    const w = Wd[k], inten = (I[k] > 0.14 ? (I[k] - 0.14) * 1.16 : 0) * alpha;
-    if (inten < 0.01) continue;
-    const sc = max(0.66, sC * w), sm2 = max(1.5, sM * w);
-    const ac = dl / (sc * 2.5066) * inten;
-    const am = dl / (sm2 * 2.5066) * inten;
-    splat(core, W, H, 1, x, y, sc, ac);
-    splat(mid, MW, MH, 2, x, y, sm2, am);
-    deposit(halo, x, y, dl * inten * w * 0.1);
-  }
-}
-
-function blur(src, dst, tmp, passes) {
-  // repeated 1 2 1 filters, edge cells keep their weight
-  if (src !== dst) dst.set(src);
-  for (let n = 0; n < passes; n++) {
-    for (let y = 0; y < HH; y++) {
-      for (let x = 0; x < HW; x++) {
-        const c = y * HW + x, l = x > 0 ? c - 1 : c, r = x < HW - 1 ? c + 1 : c;
-        tmp[c] = 0.25 * dst[l] + 0.5 * dst[c] + 0.25 * dst[r];
-      }
-    }
-    for (let y = 0; y < HH; y++) {
-      const ya = y > 0 ? y - 1 : y, yb = y < HH - 1 ? y + 1 : y;
-      for (let x = 0; x < HW; x++) dst[y * HW + x] = 0.25 * tmp[ya * HW + x] + 0.5 * tmp[y * HW + x] + 0.25 * tmp[yb * HW + x];
+// ---- drawing --------------------------------------------------------------------------------
+// one straight stretch of a filament, stepped along its long axis, one LED at a time
+function seg(acc, x0, y0, x1, y1, i0, i1, sig) {
+  const dx = x1 - x0, dy = y1 - y0;
+  const adx = abs(dx), ady = abs(dy);
+  if (adx < 1e-4 && ady < 1e-4) return;
+  const xmaj = adx >= ady;
+  // minor over major, squared, widens the section across a diagonal
+  const sl = xmaj ? ady / adx : adx / ady;
+  const sg = sig * (1 + 0.41 * sl * sl);
+  let cls = floor((sg - 0.58) * 7.142857 + 0.5);
+  cls = cls < 0 ? 0 : cls > NCLS - 1 ? NCLS - 1 : cls;
+  const lo = LO[cls], hi = HI[cls], cb = cls * NSF * NTAP;
+  let a0, b0, a1, b1;                   // along, across
+  if (xmaj) { a0 = x0; b0 = y0; a1 = x1; b1 = y1; } else { a0 = y0; b0 = x0; a1 = y1; b1 = x1; }
+  if (a1 < a0) { let t = a0; a0 = a1; a1 = t; t = b0; b0 = b1; b1 = t; t = i0; i0 = i1; i1 = t; }
+  const da = a1 - a0, slope = (b1 - b0) / da, di = (i1 - i0) / da;
+  const amax = xmaj ? W : H, bmax = xmaj ? H : W;
+  let c0 = floor(a0 - 0.5) + 1, c1 = floor(a1 - 0.5) + 1;     // columns whose centre is in [a0, a1)
+  if (c0 < 0) c0 = 0;
+  if (c1 > amax) c1 = amax;
+  const ast = xmaj ? 1 : W, bst = xmaj ? W : 1;
+  for (let c = c0; c < c1; c++) {
+    const t = c + 0.5 - a0;
+    const m = b0 + t * slope;
+    const ii = floor(i0 + t * di);
+    if (ii <= 0) continue;
+    const j0 = floor(m);
+    const sf = floor((m - j0) * 8);
+    const pr = cb + sf * NTAP;
+    let jb = j0 - TAPOFF + lo;
+    for (let k = lo; k <= hi; k++, jb++) {
+      if (jb < 0 || jb >= bmax) continue;
+      acc[c * ast + jb * bst] += (PROF[pr + k] * ii) >> 8;
     }
   }
 }
-
-function exitDist(ux, uy) {
-  let t = 1e9;
-  if (ux > 1e-4) t = min(t, (W + 14 - CX) / ux); else if (ux < -1e-4) t = min(t, (-14 - CX) / ux);
-  if (uy > 1e-4) t = min(t, (H + 14 - CY) / uy); else if (uy < -1e-4) t = min(t, (-14 - CY) / uy);
-  return t;
+function stroke(acc, X, Y, I, Sg, n, alpha) {
+  for (let k = 0; k + 1 < n; k++) {
+    const xa = X[k], ya = Y[k], xb = X[k + 1], yb = Y[k + 1];
+    if ((xa < -8 && xb < -8) || (xa > W + 8 && xb > W + 8) || (ya < -8 && yb < -8) || (ya > H + 8 && yb > H + 8)) continue;
+    seg(acc, xa, ya, xb, yb, I[k] * alpha, I[k + 1] * alpha, 0.5 * (Sg[k] + Sg[k + 1]));
+  }
 }
-
-function branch(P, sx, sy, ang, len, curv, ph, om, clk, w0, i0, wob, X, Y, Wd, I, seed, jclk) {
-  // grows from (sx, sy) along heading ang for len LED; returns the vertex count
-  const m = max(2, min(X.length - 1, ceil(len / 1.8)));
+// a branch from (sx, sy) heading ha (table steps), len LED long; returns the vertex count
+function branch(S, sx, sy, ha, len, curv, ph, om, clk, w0, i0, wob, seed, slot, ut, X, Y, I, Sg, Hd) {
+  let m = floor(len / SPV) + 1;
+  m = m < 2 ? 2 : m > X.length - 1 ? X.length - 1 : m;
   const st = len / m;
   let x = sx, y = sy;
-  X[0] = x; Y[0] = y; Wd[0] = w0; I[0] = i0;
+  X[0] = x; Y[0] = y; I[0] = i0; Sg[0] = w0; Hd[0] = ha;
   for (let k = 1; k <= m; k++) {
     const d = k * st, u = k / m;
-    const a = ang + curv * d + wob * (0.7 * sin(0.3 * d + ph + om * clk) + 0.3 * sin(0.75 * d + 1.7 * ph - 1.3 * om * clk));
-    x += cos(a) * st; y += sin(a) * st;
-    const j = (1.4 * vl(seed, d / 6, jclk) + 0.3 * vnoise(seed, k, jclk)) * P.jA;
-    X[k] = x - sin(a) * j; Y[k] = y + cos(a) * j;
-    Wd[k] = w0 * (1 - 0.25 * u); I[k] = i0 * (1 - 0.7 * u);
+    const a = ha + curv * d + wob * SF[floor((ph + om * clk + 0.047 * d) * 1024) & 1023];
+    const ai = floor(a);
+    const cx = SF[(ai + 256) & 1023], cy = SF[ai & 1023];
+    x += cx * st; y += cy * st;
+    const ix = ((seed + Math.imul(k, 37) + Math.imul(slot, 1021)) >>> 0) & 4095, iy = ((seed + Math.imul(k, 37) + Math.imul(slot + 1, 1021)) >>> 0) & 4095;
+    const j = (lerp(NZ[ix], NZ[iy], ut) * (1 / 127.5) - 1) * 1.5 * S.jA;
+    X[k] = x - cy * j; Y[k] = y + cx * j;
+    Sg[k] = w0 * (1 - 0.25 * u); I[k] = i0 * (1 - 0.7 * u); Hd[k] = a;
   }
   return m + 1;
 }
 
-function drawFilament(P, f, alpha) {
-  const col = P;
-  // endpoint
-  const fcur = f.fcur;
-  let exx, eyy;
-  const fx = CX + 100 * cos(f.ang), fy = CY + 100 * sin(f.ang);
-  const b = f.blend;
-  if (fcur >= 0 && b > 0) {
-    const F = P.fing[fcur];
-    exx = fx + (F.x - fx) * b; eyy = fy + (F.y - fy) * b;
-  } else { exx = fx; eyy = fy; }
-  const dx = exx - CX, dy = eyy - CY, Lt = sqrt(dx * dx + dy * dy);
-  const ux = dx / Lt, uy = dy / Lt, vx = -uy, vy = ux;
-  const Lv = min(Lt, exitDist(ux, uy));
-  let n = ceil((Lv - R0) / SP);
-  n = cl(n, 4, MAXV - 1);
-  const step_ = (Lv - R0) / n;
-  const clk = f.clk, jc = f.jclk;
-  const ac = act(P, atan2(dy, dx));
-  const A0 = 5 * P.ampS, fq = TAU / 60 * P.fqS;
-  const a0 = f.amp[0] * A0, a1 = f.amp[1] * A0, a2 = f.amp[2] * A0;
-  const q0 = f.cyc[0] * fq, q1 = f.cyc[1] * fq, q2 = f.cyc[2] * fq;
-  const p0 = f.ph[0] + f.om[0] * clk, p1 = f.ph[1] + f.om[1] * clk, p2 = f.ph[2] + f.om[2] * clk;
-  const bs = b > 0 ? b : 0;
+function drawFilament(S, f, alpha) {
+  const acc = S.acc, p = S.p;
+  const bs = f.blend > 0 ? f.blend : 0;
+  let ex = CX + 100 * f.ux, ey = CY + 100 * f.uy;
+  if (f.fcur >= 0 && bs > 0) { const F = S.fing[f.fcur]; ex += (F.x - ex) * bs; ey += (F.y - ey) * bs; }
+  const dx = ex - CX, dy = ey - CY, r2 = dx * dx + dy * dy, rs = rsq(r2);
+  const Lt = r2 * rs, ux = dx * rs, uy = dy * rs, vx = -uy, vy = ux;
+  // where the straight line leaves the panel
+  let ext = 1e9;
+  if (ux > 1e-4) ext = Math.min(ext, (W + 14 - CX) / ux); else if (ux < -1e-4) ext = Math.min(ext, (-14 - CX) / ux);
+  if (uy > 1e-4) ext = Math.min(ext, (H + 14 - CY) / uy); else if (uy < -1e-4) ext = Math.min(ext, (-14 - CY) / uy);
+  let Lv = Math.min(Lt, ext), limited = false;
+  if (bs < 0.5 && f.reach < Lv) { Lv = f.reach; limited = true; }
+  let n = floor((Lv - R0) / SPV) + 1;
+  n = n < 3 ? 3 : n > NV - 2 ? NV - 2 : n;
+  const stp = (Lv - R0) / n;
+  const clk = f.clk, seed = f.seed;
+  const A0 = 5 * S.ampS, a0 = f.amp0 * A0, a1 = f.amp1 * A0;
+  const q0 = f.cyc0 * S.fqS * (1024 / 60), q1 = f.cyc1 * S.fqS * (1024 / 60);
+  const t0 = floor((f.ph0 + f.om0 * clk) * 1024), t1 = floor((f.ph1 + f.om1 * clk) * 1024);
+  const ac = act(S, ux, uy);
+  const ibase = 256 * 0.82 * f.inten * S.gi * ac, sbase = S.sigC * f.wid;
+  const slot = floor(f.jclk), ut0 = f.jclk - slot, ut = ut0 * ut0 * (3 - 2 * ut0);
+  const fz = 1 + 0.8 * p, bq = 1 - 0.35 * bs;
   for (let k = 0; k <= n; k++) {
-    const d = R0 + k * step_, s = d / Lt;
-    const sb = min(1, s * bs);
-    const env = (1 - exp(-(d - R0) / 12)) * sqrt(1 - sb);
-    const om1 = 1 - sb, jr = min(1, (d - R0) / 8) * P.jA;
-    const lat = env * (a0 * sin(q0 * d + p0) + a1 * sin(q1 * d + p1) + a2 * sin(q2 * d + p2))
-      + bs * f.fan * (d - R0) * om1 * om1
-      + jr * (2.4 * vl(f.seed, d / 8, jc) + 1.15 * vl(f.seed + 7, d / 3.2, jc * 1.3) + 0.4 * vnoise(f.seed, k, jc));
+    const d = R0 + k * stp, s = d * rs;
+    let sb = s * bs; sb = sb > 1 ? 1 : sb;
+    const di = floor(d - R0);
+    const sq = floor(sb * 64);
+    const env = ENV[di > 127 ? 127 : di] * SQ[sq];
+    const w = a0 * SF[(floor(d * q0) + t0) & 1023] + a1 * SF[(floor(d * q1) + t1) & 1023];
+    const om = 1 - sb;
+    const ix = ((seed + Math.imul(k, 37) + Math.imul(slot, 1021)) >>> 0) & 4095, iy = ((seed + Math.imul(k, 37) + Math.imul(slot + 1, 1021)) >>> 0) & 4095;
+    const j = (lerp(NZ[ix], NZ[iy], ut) * (1 / 127.5) - 1) * 2.2 * S.jA * Math.min(1, (d - R0) * 0.125);
+    const lat = env * w + bs * f.fan * fz * (d - R0) * om * om + j;
     MX[k] = CX + ux * d + vx * lat; MY[k] = CY + uy * d + vy * lat;
-    const pad = sm(0.55, 1, sb);
-    MWd[k] = f.wid * (1 + 0.3 * pad) * (1 - 0.25 * min(1, d / 90));
-    MI[k] = f.inten * P.gi * ac * (1 - 0.45 * cl((d - 15) / 85, 0, 1)) * (1 + 0.2 * pad) * (1 - 0.45 * P.fk0 * (1 - sm(0, 16, d - R0))) * (1 - (1 - bs) * sm(f.reach * 0.75, f.reach, d));
+    const pad = PADF[sq];
+    const nb = cl((d - R0) * (1 / 16), 0, 1), nbs = nb * nb * (3 - 2 * nb);
+    let iv = ibase * bq * (1 - 0.45 * cl((d - 15) * (1 / 85), 0, 1)) * (1 + 0.2 * pad) * (1 - (0.3 + 0.3 * p) * (1 - nbs));
+    if (limited) { const tp = (n - k) * (1 / (0.28 * n)); if (tp < 1) iv *= tp; }
+    MI[k] = iv;
+    MS[k] = sbase * (1 + 0.3 * pad) * (1 - 0.25 * Math.min(1, d * (1 / 90)));
   }
   const m = n + 1;
-  stroke(P, MX, MY, MWd, MI, m, alpha);
+  stroke(acc, MX, MY, MI, MS, m, alpha);
 
-  // forks
-  const fk = P.fk;
+  const fk = S.fk;
   if (fk > 0.001) {
-    for (let j = 0; j < 6; j++) {
-      const F = f.forks[j];
-      const k0 = cl(round(F.s0 * (m - 1)), 3, m - 3);
-      if (k0 >= m - 2) continue;
-      const a = cl((fk - F.th) * 6, 0, 1) * cl(P.slots - j, 0, 1) * (1 - sm(0.45, 0.8, (R0 + k0 * step_) / Lt * bs)) * (1 - 0.7 * bs);
+    const ba = ang1024(ux, uy);
+    for (let j = 0; j < NFK; j++) {
+      const o = j * FPS, fp = f.fp;
+      const k0 = cl(floor(fp[o + 1] * (m - 1) + 0.5), 2, m - 3);
+      const a = cl((fk - fp[o]) * 6, 0, 1) * cl(S.slots - j, 0, 1) * (1 - sm(0.45, 0.8, (R0 + k0 * stp) * rs * bs)) * (1 - 0.7 * bs);
       if (a < 0.02) continue;
-      const tx = MX[k0 + 1] - MX[k0 - 1], ty = MY[k0 + 1] - MY[k0 - 1];
-      const ang = atan2(ty, tx) + F.side * F.dev;
-      const len = F.len * P.lenS * (0.4 + 0.6 * a);
-      const nb = branch(P, MX[k0], MY[k0], ang, len, F.curv, F.ph, F.om, clk, MWd[k0] * 0.85, MI[k0] * 0.78, 0.22, FX, FY, FW, FIn, f.seed + j * 977, jc);
-      stroke(P, FX, FY, FW, FIn, nb, alpha * a);
+      const len = fp[o + 4] * S.lenS * (0.4 + 0.6 * a);
+      const nb2 = branch(S, MX[k0], MY[k0], ba + fp[o + 2] * fp[o + 3], len, fp[o + 5], fp[o + 6], fp[o + 7], clk, MS[k0] * 0.8, MI[k0] * 0.62, 36, seed + j * 977, slot, ut, FX, FY, FI_, FS, FH);
+      stroke(acc, FX, FY, FI_, FS, nb2, alpha * a);
       if (fk > 0.5) {
-        for (let s = 0; s < 2; s++) {
-          const Q = F.subs[s];
-          const a2_ = cl((fk - Q.th) * 5, 0, 1) * a * (1 - 0.8 * P.fk0);
-          if (a2_ < 0.03) continue;
-          const kq = cl(round(Q.s0 * (nb - 1)), 1, nb - 2);
-          const tx2 = FX[min(nb - 1, kq + 1)] - FX[kq - 1], ty2 = FY[min(nb - 1, kq + 1)] - FY[kq - 1];
-          const ang2 = atan2(ty2, tx2) + Q.side * Q.dev;
-          const nq = branch(P, FX[kq], FY[kq], ang2, Q.len * P.lenS * (0.4 + 0.6 * a2_), Q.curv, Q.ph, Q.om, clk, FW[kq] * 0.9, FIn[kq] * 0.7, 0.2, SX, SY, SW, SI, f.seed + j * 977 + s * 31 + 5, jc);
-          stroke(P, SX, SY, SW, SI, nq, alpha * a * a2_);
+        const a2 = cl((fk - fp[o + 8]) * 5, 0, 1) * a * (1 - 0.8 * p);
+        if (a2 >= 0.03) {
+          const kq = cl(floor(fp[o + 9] * (nb2 - 1) + 0.5), 1, nb2 - 2);
+          const len2 = fp[o + 12] * S.lenS * (0.4 + 0.6 * a2);
+          const nt = branch(S, FX[kq], FY[kq], FH[kq] + fp[o + 10] * fp[o + 11], len2, fp[o + 13], fp[o + 14], 0.05, clk, FS[kq] * 0.9, FI_[kq] * 0.7, 32, seed + j * 977 + 31, slot, ut, TX, TY, TI, TS, TH);
+          stroke(acc, TX, TY, TI, TS, nt, alpha * a * a2);
         }
       }
     }
   }
 }
 
-const round = Math.round;
+// the colour of every accumulator value, rebuilt when Gas or Pressure moves
+function buildRamp(S, gq, pq) {
+  const g = gq / 1024, wB = pq;
+  const gs = g * 3, gi = gs < 2 ? floor(gs) : 2, gf = sm(0, 1, gs - gi);
+  const col = [0, 1, 2].map((l) => [0, 1, 2].map((c) => lerp(GAS[gi][l][c], GAS[gi + 1][l][c], gf)));
+  const R = S.ramp;
+  for (let a = 0; a < 1024; a++) {
+    const x = a / 256, w1 = sm(0.1, 0.8, x), w2 = sm(0.7, 2.2, x);
+    for (let c = 0; c < 3; c++) {
+      const mix = (col[0][c] * (1 - w1) + col[1][c] * w1) * (1 - w2) + col[2][c] * w2;
+      let vi = floor(x * mix * RG * 256);
+      vi = vi > 1024 ? 1024 : vi;
+      const tm = (TMA[vi] * (256 - wB) + TMB[vi] * wB) >> 8;
+      R[a * 3 + c] = (tm * 255 + 32768) >> 16;
+    }
+  }
+  S.rampG = gq; S.rampP = pq;
+}
 
-export function draw(display, params, time) {
-  const P = params;
-  tmSet(P.gam);
-  const core = P.core, mid = P.mid, halo = P.halo;
-  core.fill(0); mid.fill(0); halo.fill(0);
-  const cr = P.cr, cg = P.cg, cb = P.cb;
-  cr.fill(0); cg.fill(0); cb.fill(0);
-  const [cc, mc, hc] = P.col;
+export function draw(display, params) {
+  if (!params.S) init(params);
+  const S = params.S;
+  const gq = floor(S.g * 1024), pq = floor(S.p * 256);
+  if (S.rampG !== gq || S.rampP !== pq) buildRamp(S, gq, pq);
+  const acc = S.acc;
+  acc.fill(0);
 
-  // filaments
-  for (let i = 0; i < P.fil.length; i++) {
-    const f = P.fil[i];
-    let al = sm(0, FI, f.age);
-    if (f.dying >= 0) al *= 1 - sm(0, FO, f.dying);
+  for (let i = 0; i < S.fil.length; i++) {
+    const f = S.fil[i];
+    let al = 1;
+    if (f.age < FI) { const t = f.age / FI; al = t * t * (3 - 2 * t); }
+    if (f.dying >= 0) { const t = f.dying / FO; al *= 1 - t * t * (3 - 2 * t); }
     if (al < 0.01) continue;
-    drawFilament(P, f, al * P.swell);
+    drawFilament(S, f, al * S.swell);
   }
 
-  // halo and haze on the 4 LED grid
-  // the halo is the deposits blurred 2 times (tight) and 6 times (wide); Pressure mixes the two
-  const A2 = P.haloA, B6 = P.haloB;
-  blur(halo, A2, P.tmp, 2);
-  blur(A2, B6, P.tmp, 4);
-  const hgain = P.hg;
-  const q = P.hq;
-  const hz2 = P.hzf, nzc = P.nzc;
-  const t = P.t;
-  for (let j = 0; j < HH; j++) {
-    for (let i = 0; i < HW; i++) {
-      const c = j * HW + i, x = i * 4 + 2, y = j * 4 + 2;
-      nzc[c] = 1 + 0.3 * sin(x * 0.11 + t * 0.31 + P.g1) * sin(y * 0.09 - t * 0.23 + P.g2) + 0.2 * sin((x + y) * 0.07 + t * 0.17 + P.g3);
-      hz2[c] = hgain * ((1 - q) * A2[c] + q * B6[c] * 1.9);
-    }
+  // the electrode
+  const fl = floor(256 * S.flick);
+  for (let y = 0; y < BW; y++) {
+    const row = (CY - BH + y) * W + CX - BH;
+    for (let x = 0; x < BW; x++) acc[row + x] += (BALL[y * BW + x] * fl) >> 8;
   }
-  const hzk = GLS / (P.hzS * P.hzS), hzA = P.hzA * P.swell, RD2 = P.rd2;
-
-  // electrode ball
-  const fl = P.flick;
-  const rb = 4.1 * fl;
-  for (let y = CY - 20; y <= CY + 20; y++) {
-    for (let x = CX - 20; x <= CX + 20; x++) {
-      const dx = x + 0.5 - CX, dy = y + 0.5 - CY, r2 = dx * dx + dy * dy, r = sqrt(r2);
-      const i = y * W + x;
-      const disc = cl(rb + 0.5 - r, 0, 1);
-      const hot = disc * (2.2 + 1.5 * (1 - cl(r / rb, 0, 1)));
-      const glow = exp(-r2 / (2 * 4.2 * 4.2)) * 0.75 * fl;
-      const wide = exp(-r2 / (2 * 6 * 6)) * 0.3;
-      cr[i] += hot * cc[0] + glow * mc[0] + wide * hc[0];
-      cg[i] += hot * cc[1] + glow * mc[1] + wide * hc[1];
-      cb[i] += hot * cc[2] + glow * mc[2] + wide * hc[2];
-    }
-  }
-
-  // finger pads
+  // the pads
+  const rpi = S.rp >>> 24;
   for (let f = 0; f < 4; f++) {
-    const F = P.fing[f];
+    const F = S.fing[f];
     if (F.w < 0.01) continue;
-    const w = F.w * P.swell;
-    const px = F.x, py = F.y;
-    const x0 = max(0, floor(px - 22)), x1 = min(W - 1, ceil(px + 22));
-    const y0 = max(0, floor(py - 22)), y1 = min(H - 1, ceil(py + 22));
-    for (let y = y0; y <= y1; y++) {
-      for (let x = x0; x <= x1; x++) {
-        const dx = x + 0.5 - px, dy = y + 0.5 - py, r2 = dx * dx + dy * dy;
-        if (r2 > 484) continue;
-        const r = sqrt(r2);
-        const core_ = exp(-r2 / (2 * 2.8 * 2.8)) * 0.8 * w;
-        const mid_ = exp(-r2 / (2 * 4.2 * 4.2)) * 0.7 * w;
-        const gl = exp(-r2 / (2 * 8 * 8)) * 0.3 * w;
-        const ring = max(0, cos((r - F.rp) * TAU / 7));
-        const rp = ring * ring * exp(-r / 8) * 0.55 * w * sm(3, 6, r);
-        const i = y * W + x;
-        cr[i] += core_ * cc[0] + (mid_ + rp) * mc[0] + gl * hc[0];
-        cg[i] += core_ * cc[1] + (mid_ + rp) * mc[1] + gl * hc[1];
-        cb[i] += core_ * cc[2] + (mid_ + rp) * mc[2] + gl * hc[2];
+    const wq = floor(256 * F.w * S.swell);
+    const px = floor(F.x + 0.5), py = floor(F.y + 0.5);
+    for (let y = 0; y < PW; y++) {
+      const gy = py - PH + y;
+      if (gy < 0 || gy >= H) continue;
+      for (let x = 0; x < PW; x++) {
+        const gx = px - PH + x;
+        if (gx < 0 || gx >= W) continue;
+        const i = y * PW + x;
+        acc[gy * W + gx] += ((PADV[i] + ((RING[(PADRI[i] - rpi) & 255] * RIPENV[i]) >> 8)) * wq) >> 8;
       }
     }
   }
 
-  // compose
-  const [hx0, hx1, hfx] = P.tabHx, [hy0, hy1, hfy] = P.tabHy;
-  const [mx0, mx1, mfx] = P.tabMx, [my0, my1, mfy] = P.tabMy;
-  const gm = P.gm, gc = P.gc;
-  for (let y = 0; y < H; y++) {
-    const ha = hy0[y] * HW, hb = hy1[y] * HW, hfy_ = hfy[y];
-    const ma = my0[y] * MW, mb = my1[y] * MW, mfy_ = mfy[y];
+  const R = S.ramp, hs = floor(S.hz * S.swell);
+  for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
-      const hf = hfx[x];
-      const h0 = hz2[ha + hx0[x]] * (1 - hf) + hz2[ha + hx1[x]] * hf;
-      const h1 = hz2[hb + hx0[x]] * (1 - hf) + hz2[hb + hx1[x]] * hf;
-      const n0 = nzc[ha + hx0[x]] * (1 - hf) + nzc[ha + hx1[x]] * hf;
-      const n1 = nzc[hb + hx0[x]] * (1 - hf) + nzc[hb + hx1[x]] * hf;
-      const qz = (RD2[i] * hzk) | 0;
-      const hv = h0 + (h1 - h0) * hfy_ + (qz < GLN ? hzA * G[qz] * (n0 + (n1 - n0) * hfy_) : 0);
-      const mf = mfx[x];
-      const m0 = mid[ma + mx0[x]] * (1 - mf) + mid[ma + mx1[x]] * mf;
-      const m1 = mid[mb + mx0[x]] * (1 - mf) + mid[mb + mx1[x]] * mf;
-      const mv = (m0 + (m1 - m0) * mfy_) * gm;
-      const cv = core[i] * gc;
-      const rr = cr[i] + hv * hc[0] + mv * mc[0] + cv * cc[0];
-      const gg = cg[i] + hv * hc[1] + mv * mc[1] + cv * cc[1];
-      const bb = cb[i] + hv * hc[2] + mv * mc[2] + cv * cc[2];
-      const dth = (BAYER[(y & 3) * 4 + (x & 3)] - 7.5) / 16;
-      const mx = rr > gg ? (rr > bb ? rr : bb) : (gg > bb ? gg : bb);
-      const mi = (mx * 256) | 0;
-      const mt = TM[mi < TMN ? mi : TMN];
-      const hs = mx > 1e-4 ? mt / mx : 0;
-      const ir = (rr * 256) | 0, ig = (gg * 256) | 0, ib = (bb * 256) | 0;
-      const R = 255 * (HP * rr * hs + (1 - HP) * TM[ir < TMN ? ir : TMN]) + dth;
-      const Gc = 255 * (HP * gg * hs + (1 - HP) * TM[ig < TMN ? ig : TMN]) + dth;
-      const B = 255 * (HP * bb * hs + (1 - HP) * TM[ib < TMN ? ib : TMN]) + dth;
-      display.setPixel(x, y, R < 0 ? 0 : R > 255 ? 255 : R | 0, Gc < 0 ? 0 : Gc > 255 ? 255 : Gc | 0, B < 0 ? 0 : B > 255 ? 255 : B | 0);
+      let a = acc[i] + ((HAZE[i] * hs) >> 8) + BAY[((y & 3) << 2) | (x & 3)];
+      a = a > 1023 ? 1023 : a;
+      display.setPixel(x, y, R[a * 3], R[a * 3 + 1], R[a * 3 + 2]);
     }
-  }
 }
