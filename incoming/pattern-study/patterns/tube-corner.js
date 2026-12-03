@@ -1,45 +1,55 @@
 // ===== Patternflow pattern =====
 // Title:   Tube Corner
 // Family:  tubelight
-// Idea:    The corner of a white room lit by five fluorescent tubes of pure colour, shown as the wash they throw on two walls, the floor and the ceiling, where the colours add into mixtures no tube has.
+// Idea:    The corner of a white room lit only by six fluorescent tubes of pure colour, drawn as the soft fields of light they throw on two walls, a floor and a ceiling, where overlapping colours add into mixtures no tube has.
 // Author:  patternflow-lab
 // Date:    2026-12-03
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: fluorescent tubes as the whole work, in a corner and on a diagonal (Dan Flavin, from 1963, "the diagonal of May 25, 1963", from memory); the rendering is original: each tube is a line of 8 point sources, every wall LED takes inverse-square light times the cosine from each, per colour channel; simplified: no shadows, no reflections between walls beyond one flat ambient term
+// Lineage: fluorescent tubes as the whole work, set in a corner and on a diagonal (Dan Flavin, from 1963, "the diagonal of May 25, 1963", from memory); the rendering is original: each tube is a uniform line of light and each LED takes its illuminance from the whole line in closed form, a cosine over a softened squared distance, added per colour channel; simplified: no shadows, and no light bounced between the surfaces beyond one flat ambient term
 // Round:   330
 // ===============================
 // @matrix 64x128
-// @knobs Hue=0..1, Breath=0.5..4, Reach=-1..1, Tilt=-1..1
+// @knobs Hue=0..1, Breath=1.5..4, Reach=-1..1, Tilt=-1..1
 //
-// Knob 1: Hue. 0 to 1, opening at 0. Turns all five tube colours round the wheel together; at 0 they are pink, cold white, yellow-green, blue and amber.
-// Knob 2: Breath. 0.5 to 4, opening at 2. How fast every clock runs, brightness, hue drift, sway and the fades: at 2 the brightness periods are 13.7 to 61.3 s, at 4 half that, at 0.5 four times that.
-// Knob 3: Reach. -1 to 1, opening at 0. How far each tube's light spills: at -1 a tight glow hugging each tube, at 0 a wash that fills most of both walls, at 1 one broad field that lights the whole room almost evenly.
-// Knob 4: Tilt. -1 to 1, opening at 0.06. Turns the cold white tube on the right wall from near horizontal (-1) through the diagonal (about 43 degrees at the opening) to straight up (1); the yellow-green tube on the left wall leans with it.
+// Knob 1: Hue. 0 to 1, opening at 0. Turns all six tube colours round the wheel together; at 0 they are pink, cold white, yellow-green, blue, amber and teal.
+// Knob 2: Breath. 1.5 to 4, opening at 2. How fast every clock runs, the brightness, the hue drift, the sway and the fades: at 2 the brightness periods are 13.7 to 61.3 s, at 4 half that, at 1.5 a third longer.
+// Knob 3: Reach. -1 to 1, opening at 0. How far each tube's light spills: at -1 a tight glow close to each tube with dark walls between, at 0 pools that overlap where tubes are near each other, at 1 one broad field over both walls.
+// Knob 4: Tilt. -1 to 1, opening at 0.06. Turns the cold white tube on the right wall from nearly flat (-10 degrees at -1) through 43 degrees at the opening to straight up (90 at 1); the yellow-green, amber and teal tubes lean with it and, above 0, the blue one swings its far end out into the room.
 //
-// The room is a corner of two walls, a floor and a ceiling 3 m high, seen from a camera 1.55 m up and
-// about 3.3 m from the corner edge, turned so the edge falls at LED column 22: the left wall is 22 LEDs
-// wide, the right one about 42, the floor runs across the bottom and the ceiling across the top.
-// Every LED is one ray; where it hits a surface is worked out once in setup and kept (the point and
-// the surface's normal).
-// Five tubes, each a line of 2.5 m cut into 8 equal pieces, one point source in the middle of each:
-// pink in the corner, 0.32 m from both walls, floor to ceiling; cold white on the right wall, a
-// diagonal; yellow-green upright on the left wall; blue along the floor beside the right wall; amber
-// along the ceiling edge of the left wall. For every LED and tube the pattern keeps one number, the
-// light that tube would give at full brightness: for each of the 8 pieces, a cosine (with a lift) over
-// the squared distance plus a softening square, a share of 1/distance mixed in when Reach is up. A
-// tube's numbers are rescaled so their mean over the panel is 1, so Reach moves light about and does
-// not change how much there is. They are rebuilt only when Reach or Tilt change, or when the
-// swaying diagonal has turned 0.2 degrees, and at most 2 tubes in a frame.
-// Each frame an LED adds the five numbers times each tube's colour and brightness, per colour channel,
-// plus a flat ambient of 3 percent of the same colours so the far wall is a coloured dark and not
-// black. A soft-clipping curve (1 - exp) then a power of 0.5 turns it to the panel's range, so two
-// tubes adding do not flatten to a white block: pink and yellow-green meet in a warm white, blue and
-// amber in a pale grey. The tubes themselves are drawn on top: a 1.2 LED core that burns to white
-// with the tube's colour at the rim, and a bloom of about 2.3 LEDs.
-// Clocks (periods at Breath 2): brightness 13.7, 21.3, 29.9, 43.1 and 61.3 s, one per tube, a second
-// harmonic on each; hue drift 89, 113, 137, 71 and 101 s, up to 0.07 of the wheel; the diagonal's sway
-// of 5 degrees on 97 s. Brightness never falls under 0.22. Every 20 to 55 s one tube, never the last
-// one, fades to 8 percent over 5 s, waits 1 s and comes back over 9 s.
+// The room is a corner of two walls, a floor and a ceiling 3.2 m up, seen from a camera 1.6 m high and
+// 3.2 m from the corner edge, turned so that the edge falls on LED column 22. The left wall is 22 LEDs
+// wide and the right one about 42; the ceiling fills the top and the floor the bottom of the panel.
+// Every LED is one ray. Where it first meets a surface, and that surface's normal, are worked out once
+// in setup and kept. The albedo is 1 on the walls, 0.7 on the floor and 0.45 on the ceiling.
+// Six tubes, each lit all along its length: pink upright in the corner, 13 cm from both walls, 2.9 m
+// long; cold white on the right wall, 2.3 m long, centred 1.2 m along the wall and 1.55 m up; yellow-green
+// upright on the left wall 0.72 m from the corner; blue along the floor beside the right wall, 1.8 m
+// long; amber on the left wall under the ceiling, 0.86 m long; teal upright on the right wall 1.5 m from
+// the corner. Every tube sits 12 to 13 cm off its surface, which is what makes the light hug it. What a tube gives a surface point is worked out along the whole line in closed form, so
+// there is no beading from a handful of point sources: the cosine part, the integral of n.v over
+// (d^2+s^2)^1.5; a lift of that part, the integral of 1/(d^2+s^2); and above Reach 0 a long tail, the
+// integral of 1/sqrt(d^2+s^2). Reach sets s from 4 cm to 54 cm, the lift from 1 to 56 percent and the tail.
+// A tube's numbers are then rescaled so their mean over the panel is fixed, so Reach moves light about
+// and does not add to it. Each tube keeps two such fields, one 0.2 of the Reach scale tighter and one
+// 0.12 wider, and mixes them on a clock of its own, so each spill breathes. A field is rebuilt (about
+// 1 ms) when Reach changes, or when its tube has moved 6 mm, at most two a frame.
+// Each frame an LED adds the six fields times each tube's colour and brightness, per colour channel,
+// plus a flat ambient of 0.6 percent of the same colours so that the far wall is a coloured dark and
+// not black. Then 255 * (1 - exp(-0.2 x))^0.6 takes it to the panel's range, so tubes adding do not
+// flatten to white blocks: pink with yellow-green goes to a warm white, blue with amber to a pale grey.
+// An ordered 4 by 4 dither of 2.6 levels, easing to 30 percent of that above level 100, keeps the dark gradients from
+// stepping on the panel. The exposure follows the eye: the six brightnesses are scaled to hold their
+// sum, so a fading tube shows as the others standing out and the room does not go dark.
+// The tubes are drawn over the wall: a core 1 to 2 LEDs wide, burning toward white with the tube's
+// colour at its rim, and a bloom with a spread of 2.3 LEDs.
+// Clocks, periods at Breath 2 (pink, cold white, yellow-green, blue, amber, teal): brightness 13.7, 21.3,
+// 29.9, 43.1, 61.3 and 33.7 s, each with a second term at 1.618 times the rate and a wanderer that
+// pulls back to zero over 35 s; hue drift 89, 113, 137, 71, 101 and 127 s, up to 0.08 of the wheel and
+// 0.4 of that again at 2.7 times the rate, and a wanderer of 0.03 that pulls back over 60 s; the spill of each tube 17.3, 26.9,
+// 37.7, 53.3, 23.1 and 41.9 s; the sway of the diagonal (10 degrees) 97 s, of the yellow-green 79 s,
+// of the blue 113 s, of the amber 59 s and of the teal 67 s; the whole set turning round the wheel
+// by 0.08 on 173 s and 0.04 on 251 s. Brightness stays above a tenth of the tube's level. Each tube
+// fades to 8 percent over 5 s, waits 1 s and comes back over 9 s, once in 45 to 140 s.
 
 const W = 64, H = 128, N = W * H, NT = 6;
 const { floor, exp, sqrt, sin, cos, min, max, PI, abs, random, atan2 } = Math;
@@ -67,12 +77,12 @@ const EDGE_X = 22;
 // Colour at K1 = 0 (hue, saturation), brightness level, and the clocks in seconds at Breath 2:
 // brightness, hue drift, reach breath; hd is how far the hue drifts, in turns of the wheel.
 const TUBE = [
-  { hue: 0.92, sat: 0.82, base: 1.1, pb: 13.7, ph: 89, pr: 17.3, hd: 0.07 },   // pink, corner
-  { hue: 0.5, sat: 0.2, base: 0.6, pb: 21.3, ph: 113, pr: 26.9, hd: 0.07 },    // cold white, diagonal
-  { hue: 0.2, sat: 0.9, base: 0.85, pb: 29.9, ph: 137, pr: 37.7, hd: 0.07 },   // yellow-green, left wall
-  { hue: 0.62, sat: 0.85, base: 1.1, pb: 43.1, ph: 71, pr: 53.3, hd: 0.07 },   // blue, floor
-  { hue: 0.09, sat: 0.6, base: 0.8, pb: 61.3, ph: 101, pr: 23.1, hd: 0.06 }, // amber, ceiling edge
-  { hue: 0.43, sat: 0.8, base: 0.8, pb: 33.7, ph: 127, pr: 41.9, hd: 0.07 },   // teal, right wall
+  { hue: 0.92, sat: 0.82, base: 1.1, pb: 13.7, ph: 89, pr: 17.3, hd: 0.1 },   // pink, corner
+  { hue: 0.5, sat: 0.2, base: 0.6, pb: 21.3, ph: 113, pr: 26.9, hd: 0.1 },    // cold white, diagonal
+  { hue: 0.2, sat: 0.9, base: 0.85, pb: 29.9, ph: 137, pr: 37.7, hd: 0.1 },   // yellow-green, left wall
+  { hue: 0.62, sat: 0.85, base: 1.1, pb: 43.1, ph: 71, pr: 53.3, hd: 0.1 },   // blue, floor
+  { hue: 0.09, sat: 0.6, base: 0.8, pb: 61.3, ph: 101, pr: 23.1, hd: 0.1 }, // amber, ceiling edge
+  { hue: 0.43, sat: 0.8, base: 0.8, pb: 33.7, ph: 127, pr: 41.9, hd: 0.1 },   // teal, right wall
 ];
 
 const SWAY = [97, 79, 113, 59, 67];
@@ -128,7 +138,7 @@ export function setup(params) {
   params.ub = new Float32Array(NT); params.uh = new Float32Array(NT);
   params.ph = []; params.hph = []; params.rph = [];
   for (let t = 0; t < NT; t++) {
-    params.ub[t] = 0.14 * gauss(); params.uh[t] = 0.03 * gauss();
+    params.ub[t] = 0.22 * gauss(); params.uh[t] = 0.03 * gauss();
     params.ph.push(random() * TAU); params.hph.push(random() * TAU); params.rph.push(random() * TAU);
   }
   params.sw = [random() * TAU, random() * TAU, random() * TAU, random() * TAU, random() * TAU];
@@ -138,7 +148,7 @@ export function setup(params) {
   params.dipT = new Float32Array(NT); params.dipAge = new Float32Array(NT).fill(-1); params.dip = new Float32Array(NT);
   for (let t = 0; t < NT; t++) params.dipT[t] = 20 + random() * 110;
   params.hue = 0; params.rate = 1; params.reach = 0; params.tilt = 0.06;
-  params.frames = 0; params.swayAng = 0;
+  params.frames = 0; params.swayAng = 0; params.g1 = random() * TAU; params.g2 = random() * TAU; params.gh = 0;
   params.core = new Float32Array(N * 3);
   params.cr = new Float32Array(NT); params.cg = new Float32Array(NT); params.cb = new Float32Array(NT);
   params.mixA = new Float32Array(NT); params.mixB = new Float32Array(NT);
@@ -163,16 +173,16 @@ function setEnds(params) {
   const L = 1.15, pu = 0.13, py = 1.55, pw = 1.2;
   set(1, pu, py - L * sin(th), pw - L * cos(th), pu, py + L * sin(th), pw + L * cos(th));
   // yellow-green upright on the left wall, leaning with Tilt
-  const lean = 0.5 * tl + 0.45 * sin(params.sw[1]);
+  const lean = 0.5 * tl + 0.6 * sin(params.sw[1]);
   set(2, 0.72 - 0.4 * lean, 0.1, 0.13, 0.72 + 0.4 * lean, 3.0, 0.13);
   // blue along the floor beside the right wall; for Tilt above 0 it swings its far end into the room
-  const yaw = 0.1 + 0.3 * max(0, tl) + 0.08 * sin(params.sw[2]);
+  const yaw = 0.1 + 0.3 * max(0, tl) + 0.12 * sin(params.sw[2]);
   set(3, 0.13, 0.12, 0.7, 0.13 + 1.8 * sin(yaw), 0.12, 0.7 + 1.8 * cos(yaw));
   // amber along the ceiling edge of the left wall, turning in the wall's plane with Tilt
-  const al = 0.45 * tl + 0.2 * sin(params.sw[3]);
+  const al = 0.45 * tl + 0.3 * sin(params.sw[3]);
   set(4, 0.9 - 0.43 * cos(al), 2.75 + 0.43 * sin(al), 0.13, 0.9 + 0.43 * cos(al), 2.75 - 0.43 * sin(al), 0.13);
   // teal upright on the right wall, leaning against the diagonal
-  const tz = -0.3 * tl + 0.3 * sin(params.sw[4]);
+  const tz = -0.3 * tl + 0.45 * sin(params.sw[4]);
   set(5, 0.13, 0.1, 1.5 - 0.5 * tz, 0.13, 3.0, 1.5 + 0.5 * tz);
 }
 
@@ -226,20 +236,27 @@ export function update(dt, input, params) {
   params.rate = k[1] / 2;
   params.reach = cl(k[2], -1, 1);
   params.tilt = cl(k[3], -1, 1);
+  // the room has been lit for a while when it opens: Breath says how far the clocks have already run
+  // (30 s at Breath 2), so two settings of it open on different rooms
+  const pre = params.frames === 0 ? 30 * params.rate : 0;
   const rdt = dt * params.rate;
   const sq = sqrt(rdt);
+  const adv = rdt + pre;
 
   // the tubes other than the corner one turn a little on slow clocks of their own
-  for (let n = 0; n < 5; n++) params.sw[n] += rdt * TAU / SWAY[n];
-  params.swayAng = 10 * PI / 180 * sin(params.sw[0]);
+  for (let n = 0; n < 5; n++) params.sw[n] += adv * TAU / SWAY[n];
+  params.swayAng = 15 * PI / 180 * sin(params.sw[0]);
 
+  // the whole set also turns a little round the wheel and back, on two long clocks
+  params.g1 += adv * TAU / 173; params.g2 += adv * TAU / 251;
+  params.gh = 0.08 * sin(params.g1) + 0.04 * sin(params.g2 + 1);
   for (let t = 0; t < NT; t++) {
     const T = TUBE[t];
-    params.ph[t] += rdt * TAU / T.pb;
-    params.hph[t] += rdt * TAU / T.ph;
-    params.rph[t] += rdt * TAU / T.pr;
+    params.ph[t] += adv * TAU / T.pb;
+    params.hph[t] += adv * TAU / T.ph;
+    params.rph[t] += adv * TAU / T.pr;
     // two slow wanderers that pull back to zero, so no combination of the clocks ever returns exactly
-    params.ub[t] += -params.ub[t] * rdt / 35 + 0.14 * sqrt(2 / 35) * sq * gauss();
+    params.ub[t] += -params.ub[t] * rdt / 35 + 0.22 * sqrt(2 / 35) * sq * gauss();
     params.uh[t] += -params.uh[t] * rdt / 60 + 0.03 * sqrt(2 / 60) * sq * gauss();
 
     // now and then a tube fades to 8 percent over 5 s, waits 1 s and comes back over 9 s
@@ -259,7 +276,7 @@ export function update(dt, input, params) {
     const p = params.ph[t];
     const z = 0.55 + 0.26 * sin(p) + 0.12 * sin(1.618 * p + 1.3 * t) + params.ub[t];
     params.bri[t] = T.base * (0.1 + 0.9 / (1 + exp(-4.5 * (z - 0.5)))) * (1 - 0.92 * params.dip[t]);
-    const h = T.hue + params.hue + T.hd * sin(params.hph[t]) + 0.4 * T.hd * sin(2.7 * params.hph[t] + t) + params.uh[t];
+    const h = T.hue + params.hue + params.gh + T.hd * sin(params.hph[t]) + 0.4 * T.hd * sin(2.7 * params.hph[t] + t) + params.uh[t];
     params.col[t] = hsv(h, T.sat, 1);
     const q = params.rph[t];
     params.wide[t] = cl(0.5 + 0.5 * sin(q) * (0.75 + 0.25 * sin(1.37 * q + t)), 0, 1);
@@ -271,7 +288,7 @@ export function update(dt, input, params) {
   // fading shows as the others standing out and not as the room going dark
   let tot = 0, ref = 0;
   for (let t = 0; t < NT; t++) { tot += params.bri[t]; ref += TUBE[t].base * 0.5; }
-  const ex = Math.pow(ref / tot, 1);
+  const ex = Math.pow(ref / tot, 0.6);
   for (let t = 0; t < NT; t++) params.bri[t] *= ex;
 
   // rebuild what moved: Reach, Tilt or the sway; two fields a frame, all of them on the first
