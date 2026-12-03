@@ -729,5 +729,10 @@
   "plasmaglobe": { "label": "플라스마 구", "color": "#b14dff" },
   "eulerdiagram": { "label": "오일러 도형", "color": "#35d6c4" },
   "qualitydiversity": { "label": "품질 다양성", "color": "#e0516b" },
-  "onesided": { "label": "한 면 곡면", "color": "#7fb3ff" }
+  "onesided": { "label": "한 면 곡면", "color": "#7fb3ff" },
+  "mcts": { "label": "몬테카를로 트리 탐색", "color": "#8f9bff" },
+  "bargello": { "label": "불꽃 뜨기", "color": "#ff8a5c" },
+  "papercut": { "label": "종이 겹 상자", "color": "#f06292" },
+  "marquetry": { "label": "상감 세공", "color": "#d4a72c" },
+  "catalan": { "label": "카탈랑 걸음", "color": "#b5d94a" }
 }
