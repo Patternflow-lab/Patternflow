@@ -1,51 +1,53 @@
 // ===== Patternflow pattern =====
 // Title:   Pocket Milling
 // Family:  toolpath
-// Idea:    Seen from straight above, an end mill clears a pocket out of a block of anodised metal in contour-parallel rings that follow the wall and the islands left standing, level under level, so the islands end as stepped terraces, and then the finished part slides off and a fresh blank with other islands comes in.
+// Idea:    Seen from straight above, an end mill clears a pocket out of a block of anodised metal in rings that follow the wall and the islands left standing, level under level, so the islands end as stepped terraces, and then the finished part slides off and a fresh blank with other islands comes in.
 // Author:  patternflow-lab
 // Date:    2026-12-03
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: contour-parallel (offset) pocket milling as CAM programs plan it, the offsets taken from the Voronoi regions of the wall and the islands (H. Persson, 1978, and M. Held, On the Computational Geometry of Pocket Machining, 1991, both from memory), signed distance fields for the shapes; simplified: no path planner, every LED gets its cut time from its distance to the nearest edge and its angle round that edge, the cutter clears channels narrower than itself, and the floor carries scallops as a ball-nosed cutter would leave them
+// Lineage: contour-parallel (offset) pocket milling as CAM programs plan it, the offsets taken inside the Voronoi regions of the wall and the islands (H. Persson, 1978, and M. Held, On the Computational Geometry of Pocket Machining, 1991, both from memory), signed distance fields for the shapes; simplified: no path planner, an LED's ring comes from its distance to the nearest edge and its place in the ring from its angle round that edge, ring pieces are chained by nearest end, the cutter clears channels narrower than itself, and the floor carries the scallops of a ball-nosed cutter
 // Round:   329
 // ===============================
 // @matrix 64x128
 // @knobs Hue=0..1, Feed=0.5..3, Stepover=0..1, Islands=-1..1
 //
-// Knob 1: Hue. 0 to 1, opening at 0. Turns the anodise round the wheel. At 0 the first part is pale gold stock with a teal first floor, a blue second and a violet third; every later part starts from a hue 0.17 to 0.47 further on, and the knob turns all of them together with the coolant glow.
-// Knob 2: Feed. 0.5 to 3, opening at 2. How fast the cutter travels: 31.5 LED a second for each unit at the 3.5 LED stepover, so 63 LED/s at 2, where the first level of a part takes about 30 s and a part of three or four levels 60 to 90 s. At 0.5 a level takes two minutes and one loop of the wall 23 s. The first frame is taken one level and a tenth of a level per unit of feed into the first part.
-// Knob 3: Stepover. 0 to 1, opening at 0. The spacing of the rings, 3.5 LED at 0 and 7 LED at 1. The cutter is 1.4 stepovers across, 5 LED at 0 and 10 at 1, and a wider cutter is fed slower by the square root of its width, so a level at 1 takes 0.7 of the time it takes at 0.
-// Knob 4: Islands. -1 to 1, opening at 0.06. Moves every island edge out or in: 3 LED in at -1, which leaves posts 5 to 10 LED across in a wide floor, and 4.5 LED out at 1, where the islands are 20 to 25 LED across, the channels are narrow and the deepest levels close up. It acts on the part on the table at once.
+// Knob 1: Hue. 0 to 1, opening at 0. Turns the anodise round the wheel. At 0 the first part is pale gold stock with a teal first floor, a blue second and a violet third; every later part starts 0.35 to 0.41 of the wheel further on, and the knob turns all of them and the coolant glow together.
+// Knob 2: Feed. 0.5 to 3, opening at 2. How fast the cutter travels: 31.5 LED a second for each unit at the 3.5 LED stepover, so 63 LED/s at 2, where the first level of a part takes about 30 s and a part of three or four levels 75 to 100 s. At 0.5 the first level takes two minutes. The first frame has the first level done and a fifth of the second per unit of feed, 40 % at 2.
+// Knob 3: Stepover. 0 to 1, opening at 0. The spacing of the rings, 3.5 LED at 0 and 7 LED at 1. The cutter is 1.4 stepovers across, 4.9 LED at 0 and 9.8 at 1, and a wider cutter is fed slower by the square root of its width, so a level at 1 takes 0.7 of the time it takes at 0.
+// Knob 4: Islands. -1 to 1, opening at 0.06. Moves every island edge in or out: 3 LED in at -1, which leaves posts 5 to 10 LED across in a wide floor, and 4.5 LED out at 1, where the islands are 20 to 25 LED across, the channels are narrow and the deepest levels close up. It acts at once on the part on the table.
 //
 // The picture. The whole panel is the top of a metal block. A wall 3 LED wide stays standing round a
 // pocket with corners of 7 LED radius, and inside it stand 2 to 4 islands: discs, rounded boxes and
-// capsules, 11 to 16 LED across the short way, at random places at least 9 LED from the wall. A part
-// is cut in 3 or 4 levels. At level z the wall has grown 2 z LED and every island 3 z LED, so each
-// level lies inside the one above and the islands and the wall end as terraces with 3 and 2 LED treads.
+// capsules, 11 to 16 LED across the short way, at least 9 LED from the wall and 12 from each other.
+// A part is cut in 3 or 4 levels. At level z the wall has grown 2 z LED and every island 3 z LED, so
+// each level lies inside the one above and the islands and the wall end as terraces with treads of 3
+// and 2 LED. A level with fewer than 160 LED left to cut ends the part.
 // The model. d is the distance from an LED to the nearest edge, wall or island, and that edge owns
-// the LED. Round the edge the cutter makes one ring that touches it, 2 r wide, and then a spiral that
-// moves one stepover s further from the edge every turn: an LED at d and at a turns round its edge
-// (the angle from the island's centre, or from the panel's centre for the wall, counted from a seam
-// direction the part draws once) is cut on turn n = ceil((d - 2 r) / s + 1 - a), ring 0 when d < 2 r.
-// The LEDs of a level are sorted by owner (the wall first, then the islands from the top down) and
-// then by n + a, and an LED's cut time is its rank over the count. So the cutter removes the same
-// area every second, which is one feed speed, and the state is a function of the part, the knobs and
-// the progress alone: a knob redraws the whole part at once. The spiral has no seam, the cutter
-// steps inward as it goes round, and only the ring that touches the edge closes on itself.
-// The cutter is drawn where the cut time equals now: the centroid of the LEDs within 5 stepovers of
-// rank, a disc with a white core and a glow of coolant, throwing chips that live a third of a
-// second. Where the path breaks (a ring cut off by another island's region, the next island, the next
-// level) the cutter lifts, goes dim, crosses at 240 LED/s and comes down again, and nothing is cut
-// meanwhile. The floor it leaves glistens for about a second.
-// The light is a lamp 46 LED above the block on an ellipse of 58 by 88 LED round the panel centre.
-// Its angle turns once in 53 s and swings 0.9 rad on a 31 s clock. A floor is lit by the lamp's
-// height over it, by the scallop slope across each ring times how squarely the ring faces the
-// lamp, and by a sheen that is brightest where the ring's tangent is square to the lamp, so two
-// bright wedges slide round every ring. The uncut stock is brushed along the rows (streaks 2 LED
-// high and 4 to 12 long) and shines in a band up and down the panel where the lamp stands over it.
-// A step is bright on the side that faces the lamp and dark on the far side.
-// When the last level is done the cutter leaves, the part rests 1.4 s and slides off downward in
-// 2.2 s while a blank comes in from the top. The next part has other islands, another seam, another
-// spin and another anodise, so no layout comes back.
+// the LED. With a cutter of radius r and a stepover s, ring 0 is d < 2 r and ring k is the next
+// band s wide. Inside a ring an LED is placed by its angle round the owner (from the island's
+// centre, or the panel's for the wall), counted from a seam direction and a spin the part draws
+// once. A ring is cut into pieces wherever 3.5 LED of its arc are missing because another owner's
+// region is in the way. The cutter starts on the wall's ring 0 at the seam and after every piece
+// takes the nearest end of a piece not yet cut; a closed ring can be entered anywhere, so it steps
+// in where the ring before closed. An LED's cut time is its rank in this order over the level's
+// LED count. So the cutter removes the same area every second, which is one feed speed, and the
+// state is a function of the part, the knobs and the progress: a knob redraws the part at once.
+// The cutter is drawn where the cut time equals now: a white disc with a hot core, a glow of
+// coolant, and chips thrown off as 2 LED sparks that live a third of a second. When its next place
+// is more than 8 LED and three frames of feed away it lifts, goes dim, crosses at 240 LED/s and
+// comes down, and nothing is cut meanwhile. The floor behind it dries over 80 LED of path.
+// The light. Two lamps circle the block and never stop. Lamp A is 36 LED up on an ellipse of 56 by
+// 86 LED round the panel centre, once round in 47.3 s with a swing of 0.25 rad on a 17.3 s clock;
+// lamp B, 0.6 as strong, is 30 LED up on 46 by 74 LED, the other way round in 29.1 s with a swing on
+// 23.9 s. A floor is lit by how near the lamps are, by the scallop slope across each ring times how
+// squarely the ring faces a lamp, and by a sheen where the ring's tangent is square to a lamp, so
+// two bright wedges per lamp slide round every ring. The stock keeps the arcs of the fly cutter that
+// faced the blank, 4.5 to 6.5 LED apart round a point 90 to 220 LED away, and shines along the
+// line where a lamp is square to them; its hue drifts 0.12 of the wheel from one side of the blank
+// to the other. A step is bright on the side that faces a lamp and dark on the far side.
+// When the last level is done the cutter leaves over the top edge, the part rests 1.4 s and slides
+// off downward in 2.2 s while a blank comes in from the top, 5 LED behind it. The next part has
+// other islands, another seam and spin, other arcs and another alloy, so no layout comes back.
 
 const W = 64, H = 128, N = W * H;
 const { floor, ceil, abs, exp, sqrt, sin, cos, min, max, PI, atan2, hypot, random } = Math;
@@ -60,7 +62,7 @@ const RAPID = 240; // LED/s while lifted
 const REST = 1.4, SLIDE = 2.2, GAP = 5; // s the done part rests, s the slide takes, LED between the parts
 const MINCNT = 160; // a level with fewer LEDs than this is not cut
 
-// ---- tables that hold for every part: the wall and the brushed grain --------------------------
+// ---- the wall, the same for every part ----
 const DW = new Float32Array(N), GWX = new Float32Array(N), GWY = new Float32Array(N), ANG = new Float32Array(N);
 for (let i = 0; i < N; i++) {
   const px = (i % W) + 0.5 - 32, py = floor(i / W) + 0.5 - 64;
@@ -77,22 +79,22 @@ for (let i = 0; i < N; i++) {
   ANG[i] = atan2(py, px);
 }
 
-// ---- tables of the part on the table ----------------------------------------------------------
+// ---- tables of the part on the table ----
 const DI = new Float32Array(N), GIX = new Float32Array(N), GIY = new Float32Array(N);
 const AI = new Float32Array(N), AW = new Float32Array(N), FI = new Uint8Array(N);
 // the blank's own finish: the unit vector across its arcs, their level and their slope
-const SEX = new Float32Array(N), SEY = new Float32Array(N), SG = new Float32Array(N), SS = new Float32Array(N);
-// ---- tables of the level being cut: A is an LED before this level's cut, B after it -----------
+const SEX = new Float32Array(N), SEY = new Float32Array(N), SG = new Float32Array(N), SS = new Float32Array(N), SH = new Float32Array(N);
+// ---- tables of the level being cut: A is an LED before this level's cut, B after it ----
 const CUT = new Float32Array(N), KEY = new Float64Array(N), ORD = new Uint16Array(N), RB = new Uint16Array(N);
 const A_D = new Uint8Array(N), A_GX = new Float32Array(N), A_GY = new Float32Array(N), A_SL = new Float32Array(N);
 const B_GX = new Float32Array(N), B_GY = new Float32Array(N), B_SL = new Float32Array(N);
 const DEP = new Uint8Array(N);
 const LR = new Float32Array(N), LG = new Float32Array(N), LB = new Float32Array(N);
 const FR = new Float32Array(N), FG = new Float32Array(N), FB = new Float32Array(N);
-const TONE = new Float32Array(15);
+const TONE = new Float32Array(18);
 
-// An island is a box of half sizes hx, hy with corners of radius cr, turned by the angle whose
-// cosine and sine are c and s: a disc when hx = hy = cr and a capsule when hy = cr.
+// An island: a box of half sizes hx, hy, corner radius cr, turned by the angle of cosine c and
+// sine s. A disc when hx = hy = cr, a capsule when hy = cr.
 function sd(I, x, y) {
   const dx = x - I.x, dy = y - I.y;
   const lx = abs(dx * I.c + dy * I.s) - I.hx + I.cr, ly = abs(dy * I.c - dx * I.s) - I.hy + I.cr;
@@ -107,13 +109,15 @@ function makeJob(prev) {
     spin: prev && random() < 0.5 ? -1 : 1,
     hue: prev ? prev.hue + 0.352 + 0.06 * random() : 0,
     dir: prev && random() < 0.5 ? -1 : 1,
-    // the blank was faced with a fly cutter: arcs round a point far off the panel, 4.5 to 6.5 LED apart
+    // the stock's saturation and value, and the way its hue drifts across the blank
+    ss: prev ? 0.34 + 0.16 * random() : 0.3, sv: prev ? 0.52 + 0.2 * random() : 0.64, ga: prev ? TP * random() : 1,
+    // the fly cutter's arcs on the blank: the way to their centre, how far it is, their spacing
     fa: prev ? TP * random() : 1.9, fr: 90 + 130 * random(), fp: 4.5 + 2 * random(), lev: [],
   };
   for (let k = 0; k < 80; k++) job.lev.push(0.07 * (random() - 0.5));
   const n = prev ? 2 + floor(random() * 3) : 3;
   for (let t = 0; t < 9000 && job.isl.length < n; t++) {
-    if (t % 150 === 149) job.isl.length = 0; // a bad start: lay them out again, and after 1200 tries with discs alone
+    if (t % 150 === 149) job.isl.length = 0; // a bad start: lay them out again; past 1200 tries, discs alone
     const kind = t > 1200 ? 0 : prev ? floor(random() * 3) : job.isl.length;
     const r = 5.5 + 2.5 * random();
     let hx = r, hy = r, cr = r, ang = 0;
@@ -127,7 +131,7 @@ function makeJob(prev) {
     const ex = abs(hx * c) + abs(hy * s), ey = abs(hx * s) + abs(hy * c);
     if (ex > 19) continue;
     const x = 12 + ex + (40 - 2 * ex) * random(), y = 12 + ey + (104 - 2 * ey) * random();
-    // the gap to the islands already placed, measured from nine points of this one's core
+    // the gap to the islands already placed, from nine points of this one's core
     let gap = 99;
     for (const J of job.isl)
       for (let k = 0; k < 9; k++) {
@@ -147,6 +151,7 @@ function fillJob(job) {
     const x = (i % W) + 0.5, y = floor(i / W) + 0.5;
     const rho = hypot(x - fx, y - fy), ph = rho / job.fp;
     SEX[i] = (x - fx) / rho; SEY[i] = (y - fy) / rho;
+    SH[i] = cl(0.5 + ((x - 32) * cos(job.ga) + (y - 64) * sin(job.ga)) / 110, 0, 1);
     SG[i] = 0.045 * cos(TP * ph) + job.lev[floor(ph) % 80]; SS[i] = sin(TP * ph);
     let best = 1e9, bi = 0;
     for (let k = 0; k < isl.length; k++) {
@@ -189,9 +194,8 @@ function rebuild(st) {
   }
   const K = KEY.subarray(0, cnt);
   K.sort();
-  // Cut every ring of every owner into pieces where it is broken by another owner's region, then
-  // chain the pieces: after one, the cutter goes to the nearest end of a piece not yet cut (a
-  // closed ring can be entered anywhere). PC holds start, length and closed flag of each piece.
+  // Cut every ring into pieces where another owner's region breaks it, then chain the pieces by
+  // nearest end. PC holds the start, the length and the closed flag of each piece.
   const PC = [], isl = job.isl, ang = (j) => (floor(K[j] / 8192) % 4096) / 4096;
   const far = (i, j) => ((i % W) - (j % W)) * ((i % W) - (j % W)) + (((i / W) | 0) - ((j / W) | 0)) * (((i / W) | 0) - ((j / W) | 0));
   for (let g0 = 0; g0 < cnt; ) {
@@ -207,7 +211,7 @@ function rebuild(st) {
     const wrap = !brk(g0, g1 - 1, 1);
     let rot = 0, any = false;
     for (let j = g0 + 1; j < g1 && !any; j++) if (brk(j, j - 1, 0)) { any = true; if (wrap) rot = j - g0; }
-    // a ring that runs through the seam is turned to start at its first break, so that piece stays whole
+    // a broken ring that runs through the seam starts at its first break, so that piece stays whole
     let p0 = g0;
     for (let j = 0; j < len; j++) {
       const kj = g0 + ((j + rot) % len);
@@ -244,7 +248,7 @@ function rebuild(st) {
   st.cnt = cnt;
 }
 
-// Where the cutter should be: the centroid of the LEDs whose turn is about now, near the one cut now.
+// Where the cutter should be: the centroid of the LEDs cut about now, near the one cut now.
 function target(st) {
   const cnt = st.cnt;
   if (!cnt) return;
@@ -281,7 +285,7 @@ function initState(kn) {
   fillJob(st.job);
   rebuild(st);
   if (st.cnt < MINCNT) { st.zc = 0; rebuild(st); }
-  // the opening: the first level is done and the second is a tenth of itself per unit of feed along
+  // the opening: one level done, the second a fifth of itself per unit of feed along
   st.frac = cl(0.2 * kn.feed, 0.05, 0.7);
   target(st);
   st.cx = st.tx; st.cy = st.ty;
@@ -308,9 +312,9 @@ export function update(dt, input, params) {
     if (st.frac >= 1) {
       st.zc++; st.frac = 0;
       rebuild(st);
-      if (st.zc >= st.job.Z || st.cnt < MINCNT) {
-        // the part is done: the cutter leaves over the top edge
-        st.zc = st.job.Z; rebuild(st);
+      if (st.cnt < MINCNT) {
+        // the part is done, at this depth: the cutter leaves over the top edge
+        st.job.Z = st.zc; rebuild(st);
         st.mode = 1; st.mt = 0; st.lift = 1; st.tx = st.cx; st.ty = -14;
       }
     }
@@ -366,19 +370,20 @@ export function update(dt, input, params) {
   }
 }
 
-// ---- drawing ------------------------------------------------------------------------------------
-const VAL = [0.64, 0.6, 0.56, 0.53, 0.5], SAT = [0.3, 0.52, 0.56, 0.58, 0.58];
+// ---- drawing ----
+const VAL = [0, 0.6, 0.56, 0.53, 0.5], SAT = [0, 0.52, 0.56, 0.58, 0.58];
 
 // The part as the two lamps show it, into LR, LG, LB.
 function shade(st) {
   const job = st.job, t = st.t, zc = st.zc, frac = st.mode === 0 ? st.frac : 0;
   const h0 = st.kn.hue + job.hue + 0.115;
-  hsv(h0, SAT[0], VAL[0], TONE, 0);
+  hsv(h0 - 0.06, job.ss, job.sv, TONE, 0);
+  hsv(h0 + 0.06, job.ss, job.sv, TONE, 15);
   for (let L = 1; L < 5; L++) hsv(h0 + job.dir * (0.365 + 0.12 * (L - 1)), SAT[L], VAL[L], TONE, 3 * L);
   const ta = (TP * t) / 47.3 + 0.25 * sin((TP * t) / 17.3 + 1.3) + 2.2, tb = 5 - (TP * t) / 29.1 + 0.25 * sin((TP * t) / 23.9 + 0.4);
   const AX = 32 + 56 * cos(ta), AY = 64 + 86 * sin(ta), AH = 36, BX = 32 + 46 * cos(tb), BY = 64 + 74 * sin(tb), BH = 30;
   for (let i = 0; i < N; i++) DEP[i] = CUT[i] < frac ? zc + 1 : A_D[i];
-  // how far back along the path an LED was cut, in units of the 80 LED over which the floor dries
+  // how far back along the path an LED was cut, in units of the 80 LED the floor takes to dry
   const wetK = st.cnt / (st.kn.step * 80);
   for (let y = 0; y < H; y++) {
     const up = y > 0 ? -W : 0, dn = y < H - 1 ? W : 0;
@@ -419,8 +424,10 @@ function shade(st) {
       }
       if (v < 0.42) v = 0.42; else if (v > 1.5) v = 1.5;
       // lamp A is a little warm and lamp B a little cool
-      const o = dep * 3;
-      LR[i] = TONE[o] * v + ha + 0.8 * hb; LG[i] = TONE[o + 1] * v + 0.95 * ha + 0.92 * hb; LB[i] = TONE[o + 2] * v + 0.85 * ha + hb;
+      const o = dep * 3, w = dep ? 0 : SH[i];
+      LR[i] = (TONE[o] + (TONE[15] - TONE[o]) * w) * v + ha + 0.8 * hb;
+      LG[i] = (TONE[o + 1] + (TONE[16] - TONE[o + 1]) * w) * v + 0.95 * ha + 0.92 * hb;
+      LB[i] = (TONE[o + 2] + (TONE[17] - TONE[o + 2]) * w) * v + 0.85 * ha + hb;
     }
   }
 }
@@ -434,12 +441,12 @@ function overlay(st) {
   for (let y = max(0, floor(cy - R)); y <= min(H - 1, ceil(cy + R)); y++) {
     for (let x = max(0, floor(cx - R)); x <= min(W - 1, ceil(cx + R)); x++) {
       const dx = x + 0.5 - cx, dy = y + 0.5 - cy, d = hypot(dx, dy), i = y * W + x;
-      // the coolant's glow and the dark of the cut round the cutter, both gone while it is lifted
+      // the coolant's glow and the dark round the cutter, both gone while it is lifted
       const g = 0.6 * dn * exp(-d * d * gk), sh = 1 - 0.5 * dn * cl(r + 2 - d, 0, 1);
       LR[i] = (LR[i] + COOL[0] * g) * sh; LG[i] = (LG[i] + COOL[1] * g) * sh; LB[i] = (LB[i] + COOL[2] * g) * sh;
       const body = cl(r + 0.5 - d, 0, 1) * (1 - 0.4 * up);
       if (body <= 0) continue;
-      // two flutes turning and a white-hot core; lifted, a dim disc that crosses fast and cuts nothing
+      // two flutes turning and a white-hot core; lifted, a dim disc
       const fl = 0.9 + 0.1 * cos(2 * (atan2(dy, dx) - st.spinA));
       const core = dn * cl(0.5 * r + 0.5 - d, 0, 1), br = (236 - 120 * up) * fl;
       LR[i] += (br + (255 - br) * core - LR[i]) * body;
@@ -468,7 +475,7 @@ export function draw(display, params) {
     off = floor((H + GAP) * u * u * (3 - 2 * u));
   } else overlay(st);
   for (let y = 0; y < H; y++) {
-    // while the parts change over, a row shows the old part moved down, the gap, or the new blank
+    // at the changeover a row shows the old part moved down, the gap, or the new blank
     const yo = y - off, yn = yo + H + GAP;
     const src = off < 0 ? LR : yo >= 0 ? FR : yn < H ? LR : null;
     const row = (off < 0 ? y : yo >= 0 ? yo : yn) * W;
