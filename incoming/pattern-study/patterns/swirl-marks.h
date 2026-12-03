@@ -17,23 +17,25 @@
 // levels from an integer hash) and the rainbow of a buffer arc. It takes six
 // 8 KB byte planes from PFMem: the newest mark on each LED (direction, depth
 // it fades to, depth shown), the mark under it (direction, depth) and a flag
-// byte that also holds the pad's trail. A LED of the picture costs one
+// byte that also holds the wax. A LED of the picture costs one
 // reciprocal read and multiply for the octant ratio, an arctangent read and
 // three folds for the angle to the highlight, a secant read and multiply for
 // the distance, one read of a record that holds everything that goes by
 // distance, and for each of its two marks a subtraction and a compare against
 // the angle where the profile ends; only a mark that lies near square pays a
-// multiply and two more reads. The flake is worked out once for each 2 by 2
-// cell, on its top left LED. Four 368-entry distance tables are remade only
-// when the lamp height changes, which at the breathing's pace is a few times a
-// second (1472 integer divisions each time); the 368 records are refilled each
-// frame with multiplies only. The surface steps 30 times a second: new marks
-// are 2 LED wide strokes stamped in half-LED steps and go on a list of at
-// most 2048 LEDs that fade in, the pad wipes a disc of at most 25 by 25 LED,
-// and a pass over the 8192 LEDs fades the depths only on the steps where a
-// whole unit of depth is due, about one in five. At the start 45 s of steps,
-// 1350, run at once without the fading, each mark laid down already faded to
-// its age. Statics come to about 26 KB.
+// multiply and two more reads, and a LED under wax one multiply more. The
+// flake is worked out once for each 2 by 2 cell, on its top left LED. Five
+// 368-entry distance tables are remade only when the lamp height changes,
+// which at the breathing's pace is up to nine times a second (1840 integer
+// divisions each time); the 368 records are refilled each frame with
+// multiplies only. The surface steps 30 times a second: new marks are 2 LED
+// wide strokes stamped in half-LED steps and go on a list of at most 2048 LEDs
+// that fade in, the pad wipes a disc of at most 25 by 25 LED, a wax oval of at
+// most 37 by 37 LED is stamped every sixth step while it spreads, and a pass
+// over the 8192 LEDs fades the depths only on the steps where a whole unit of
+// depth is due, about one in five. At the start 45 s of steps, 1350, run at
+// once without the fading, each mark laid down already faded to its age.
+// Statics come to about 27 KB.
 // The clocks are 32-bit integers that wrap by themselves.
 
 #pragma once
@@ -75,7 +77,7 @@ int16_t SEC[257];
 uint8_t PROF[128];
 uint8_t KR[NR];
 uint8_t SC[256];
-uint8_t EM[NR];  // the angle from square past which the profile is zero
+uint8_t KL[NR], EM[NR];  // the profile's width for this lamp height, and the angle from square past which it is zero
 uint16_t FP[129];
 uint8_t FO[2048];
 int8_t FS[2048];
@@ -90,7 +92,7 @@ struct RT {
 };
 RT RTAB[NR];
 int FV[32];
-// the paint: midnight blue, black cherry, bottle green, aubergine
+// midnight blue, black cherry, bottle green, aubergine
 const int PAL[12] = {14, 28, 92, 90, 10, 36, 10, 72, 46, 58, 18, 84};
 const uint32_t HK[8] = {23, 17, 19, 29, 13, 31, 26, 15};  // the buffer centres' clocks
 constexpr int32_t SX = 129024, SY = 204800;               // the turned finish's centre, (31.5, 50) in Q12
@@ -101,7 +103,7 @@ uint8_t* tgtB = nullptr;
 uint8_t* strB = nullptr;
 uint8_t* dir1B = nullptr;
 uint8_t* str1B = nullptr;
-uint8_t* flB = nullptr;  // bit 0 the newest is a buffer arc, bit 1 the one under it is, bit 2 fading in, bits 3..7 the pad's trail
+uint8_t* flB = nullptr;  // bit 0 the newest is a buffer arc, bit 1 the one under it is, bit 2 fading in, bits 3..7 the wax haze
 uint16_t fadeL[FMAX];
 int nfade = 0;
 
@@ -118,6 +120,13 @@ uint32_t oG = 0x2c000000u, oGw = 0x5a3c0000u;
 uint32_t hc[8] = {0x0u, 0x40000000u, 0x9e000000u, 0x31000000u, 0x5d000000u, 0xc7000000u, 0xe2000000u, 0x77000000u};
 uint32_t oPx1 = 0x18000000u, oPx2 = 0x7a000000u, oPy1 = 0x00000000u, oPy2 = 0xb3000000u, oPx3 = 0x50000000u, oPy3 = 0xe0000000u;
 uint32_t oLh = 0, oC = 0, oGr = 0x6e000000u, oGa = 0x9c000000u;
+uint32_t oT = 0, oV = 0x88000000u, oZx = 0x40000000u, oZy = 0xa0000000u, oX = 0x30000000u;
+int32_t zx = 0, zy = 0;
+int split = 5461;
+int wxK = 0, wxWait = 0, wxT = 0, wxA = 0, wxC = 0, wxS = 0;
+int32_t wxX = 0, wxY = 0, wxIA = 0, wxIB = 0;
+int hzc = 0;
+int GR = 226, GG = 234, GB = 255;
 
 inline uint32_t rnd32() { return esp_random(); }
 
@@ -206,8 +215,10 @@ inline int addMark(int age) {
     s -= (int)((DEC16 * age) >> 16);
     if (s < 0) s = 0;
   }
-  const int32_t rx = (((int32_t)(ra >> 16) * 72) >> 4) - 16384;
-  const int32_t ry = (((int32_t)(rb >> 16) * 136) >> 4) - 16384;
+  // a quarter of the marks fall in the patch being worked, which wanders
+  const bool inZ = (rm & 255) < 64;
+  const int32_t rx = inZ ? zx + ((((int32_t)(ra >> 16) - 32768) * 28) >> 4) : (((int32_t)(ra >> 16) * 72) >> 4) - 16384;
+  const int32_t ry = inZ ? zy + ((((int32_t)(rb >> 16) - 32768) * 40) >> 4) : (((int32_t)(rb >> 16) * 136) >> 4) - 16384;
   if (mode == 0) {
     // wash: a short line, a little bent, any way at all
     const int n = 16 + (((int)(rd >> 24) * 32) >> 8);
@@ -234,7 +245,7 @@ inline int addMark(int age) {
   if (mode == 3) {
     n = 40 + (((int)(rd >> 24) * 100) >> 8);
   } else {
-    h += (rc >> 31) ? 5461 : -5461;
+    h += (rc >> 31) ? split : -split;
     n = 16 + (((int)(rd >> 24) * 40) >> 8);
   }
   h &= 65535;
@@ -276,7 +287,7 @@ inline void padStart() {
 }
 
 // the pad wipes a soft disc: full in the inner half of its area, fading to nothing at the rim
-inline void wipe(int age) {
+inline void wipe() {
   const int32_t R8 = padR8, X8 = padX >> 4, Y8 = padY >> 4, RR = R8 * R8, R2s = RR >> 4;
   int x0 = (int)((X8 - R8) >> 8) - 1, x1 = (int)((X8 + R8) >> 8) + 1;
   int y0 = (int)((Y8 - R8) >> 8) - 1, y1 = (int)((Y8 + R8) >> 8) + 1;
@@ -296,19 +307,58 @@ inline void wipe(int age) {
       tgtB[p] = (uint8_t)((tgtB[p] * (256 - c)) >> 8);
       strB[p] = (uint8_t)((strB[p] * (256 - c)) >> 8);
       str1B[p] = (uint8_t)((str1B[p] * (256 - c)) >> 8);
-      const int hv = ((31 * c) >> 8) - ((age * 3) >> 2);
-      if (hv > (flB[p] >> 3)) flB[p] = (uint8_t)((flB[p] & 7) | (hv << 3));
+      flB[p] = (uint8_t)((flB[p] & 7) | ((((flB[p] >> 3) * (256 - c)) >> 8) << 3));
     }
   }
 }
 
-inline void padStep(int age) {
+// wax: a soft oval of haze spreads over 3 s every 6 to 24 s, and stays till the pad buffs it off or it dries in 35 s
+inline void waxStep() {
+  if (!wxK) {
+    if (--wxWait > 0) return;
+    const uint32_t ra = rnd32();
+    const uint32_t rb = rnd32();
+    wxX = 1536 + (int32_t)(((ra >> 16) * 13312u) >> 16);
+    wxY = 2560 + (int32_t)(((ra & 65535) * 27648u) >> 16);
+    const int o = (int)(rb >> 24) << 2, A = 8 + (((int)((rb >> 16) & 255) * 10) >> 8), B = 5 + (((int)((rb >> 8) & 255) * 6) >> 8);
+    wxC = SIN[(o + 256) & 1023];
+    wxS = SIN[o];
+    wxA = A;
+    wxIA = 65536 / (A * A);
+    wxIB = 65536 / (B * B);
+    wxK = 16;
+    wxT = 0;
+  }
+  if (++wxT < 6) return;
+  wxT = 0;
+  const int k = 17 - wxK;
+  const int32_t X8 = wxX, Y8 = wxY;
+  int x0 = (int)(X8 >> 8) - wxA - 1, x1 = (int)(X8 >> 8) + wxA + 1, y0 = (int)(Y8 >> 8) - wxA - 1, y1 = (int)(Y8 >> 8) + wxA + 1;
+  if (x0 < 0) x0 = 0;
+  if (y0 < 0) y0 = 0;
+  if (x1 > FRAME_W - 1) x1 = FRAME_W - 1;
+  if (y1 > FRAME_H - 1) y1 = FRAME_H - 1;
+  for (int y = y0; y <= y1; y++) {
+    const int32_t dy = (y << 8) + 128 - Y8;
+    for (int x = x0; x <= x1; x++) {
+      const int32_t dx = (x << 8) + 128 - X8;
+      const int32_t u = (dx * wxC + dy * wxS) >> 14, v = (dy * wxC - dx * wxS) >> 14;
+      const int32_t q = ((((u * u) >> 8) * wxIA) >> 16) + ((((v * v) >> 8) * wxIB) >> 16);
+      if (q >= 256) continue;
+      const int h = (((31 * (256 - q) * (256 - q)) >> 16) * k) >> 4, p = y * FRAME_W + x;
+      if (h > (flB[p] >> 3)) flB[p] = (uint8_t)((flB[p] & 7) | (h << 3));
+    }
+  }
+  if (--wxK == 0) wxWait = 180 + (((int)(rnd32() >> 24) * 540) >> 8);
+}
+
+inline void padStep() {
   if (!padOn) {
     padWait--;
     if (padWait <= 0) padStart();
     return;
   }
-  wipe(age);
+  wipe();
   padW = (padW + PAD_WOB) & 65535;
   padB = (padB + padC) & 65535;
   const int h = (padB + ((SIN[padW >> 6] * 2000) >> 14)) & 65535;
@@ -329,7 +379,13 @@ inline void tickMarks(uint32_t us) {
   oG += us * 4u;
   oGw += us * 50u;
   for (int k = 0; k < 8; k++) hc[k] += us * HK[k];
-  grain = ((int)(oG >> 16) + ((SIN[oGw >> 22] * 2000) >> 14)) & 65535;
+  grain = ((int)(oG >> 16) + ((SIN[oGw >> 22] * 4000) >> 14)) & 65535;
+  oZx += us * 27u;
+  oX += us * 71u;
+  split = 5461 + ((SIN[oX >> 22] * 1820) >> 14);
+  oZy += us * 39u;
+  zx = 131072 + SIN[oZx >> 22] * 6;
+  zy = 262144 + SIN[oZy >> 22] * 13;
   for (int k = 0; k < 4; k++) {
     hcx[k] = 131072 + ((SIN[hc[2 * k] >> 22] * 22) >> 2);
     hcy[k] = 262144 + ((SIN[hc[2 * k + 1] >> 22] * 46) >> 2);
@@ -345,10 +401,11 @@ inline void step(int age) {
     burst -= b;
   }
   while (acc > 0) acc -= addMark(age) << 15;
-  padStep(age);
+  padStep();
+  waxStep();
 }
 
-// new marks fade in; on the steps where a whole unit of depth is due (about one in five), depth fades and the pad's trail dries
+// new marks fade in; on the steps where a whole unit of depth is due (about one in five) depth fades, and on one in seven of those the wax dries a little
 inline void settle() {
   int w = 0;
   for (int i = 0; i < nfade; i++) {
@@ -367,6 +424,8 @@ inline void settle() {
   const int d = dacc >> 16;
   dacc &= 65535;
   if (!d) return;
+  const bool dry = ++hzc >= 7;
+  if (dry) hzc = 0;
   for (int p = 0; p < N; p++) {
     int t = tgtB[p] - d;
     if (t < 0) t = 0;
@@ -374,8 +433,7 @@ inline void settle() {
     if (strB[p] > t) strB[p] = (uint8_t)t;
     const int u = str1B[p] - d;
     str1B[p] = (uint8_t)(u < 0 ? 0 : u);
-    const int f = flB[p];
-    if (f >= 8) flB[p] = (uint8_t)(f >= 32 ? f - 32 : f & 7);
+    if (dry && flB[p] >= 8) flB[p] -= 8;
   }
 }
 
@@ -385,6 +443,9 @@ inline void prime() {
   oG -= back * 4u;
   oGw -= back * 50u;
   for (int k = 0; k < 8; k++) hc[k] -= back * HK[k];
+  oZx -= back * 27u;
+  oX -= back * 71u;
+  oZy -= back * 39u;
   const int w = padWaitSteps();
   padWait = (w * (int)(rnd32() >> 24)) >> 8;
   for (int k = 0; k < PRIME; k++) {
@@ -446,7 +507,6 @@ void setup() {
   for (int r = 0; r < NR; r++) {
     const int k = (2048 * r + 163) / 326;
     KR[r] = (uint8_t)(k < 51 ? 51 : k > 102 ? 102 : k);
-    EM[r] = (uint8_t)((2048 + KR[r] - 1) / KR[r]);
   }
   for (int v = 0; v < 256; v++) SC[v] = (uint8_t)(255 - (((255 - v) * (255 - v)) >> 8));
   for (int a = 0; a <= 128; a++) {
@@ -534,6 +594,8 @@ void update(float dt, const InputFrame& input) {
   oC += us * 14u;
   oGr += us * 53u;
   oGa += us * 37u;
+  oT += us * 43u;
+  oV += us * 38u;
   sacc += usi;
   while (sacc >= STEP_US) {
     sacc -= STEP_US;
@@ -552,15 +614,15 @@ inline void glint(int32_t& R, int32_t& G, int32_t& B, int e, int s, int kr, int 
     G += HT[k + 1] * g;
     B += HT[k + 2] * g;
   } else {
-    R += 226 * g;
-    G += 234 * g;
-    B += 255 * g;
+    R += GR * g;
+    G += GG * g;
+    B += GB * g;
   }
 }
 
 // one row of the picture; on even rows the flake cells take their light from their top left LED
 template <bool EVEN>
-inline void row(int y, int px, int py, int gx, int gy, int pr, int pg, int pb) {
+inline void row(int y, int px, int py, int gx, int gy, int pr, int pg, int pb, int LR, int LG, int LB) {
   const int dy = (y << 2) + 2 - py, ay = dy < 0 ? -dy : dy;
   const int rowShade = 150 + (((y - 64) * gy - 32 * gx) >> 6);
   const int rowp = y * FRAME_W;
@@ -585,11 +647,11 @@ inline void row(int y, int px, int py, int gx, int gy, int pr, int pg, int pb) {
     int32_t R = pr * shade + q.pr, G = pg * shade + q.pg, B = pb * shade + q.pb;
     const int p = rowp + x, fp = flB[p];
     if (fp >= 8) {
-      // the pad's milky trail
-      const int hz = ((fp >> 3) * 5) >> 3;
-      R += 255 * hz;
-      G += 246 * hz;
-      B += 232 * hz;
+      // the wax, lit like the flake
+      const int hz = ((fp >> 3) * (q.fen - 24)) >> 6;
+      R += LR * hz;
+      G += LG * hz;
+      B += LB * hz;
     }
 
     // each of the two marks glints by how near square it lies to the line from the highlight
@@ -622,9 +684,18 @@ void draw() {
   // the paint, always drifting from one colour to the next
   const int ci = (int)(oC >> 30), cn = (ci + 1) & 3;
   const int f = (int)((oC >> 22) & 255);
-  const int pr = PAL[ci * 3] + (((PAL[cn * 3] - PAL[ci * 3]) * f) >> 8);
-  const int pg = PAL[ci * 3 + 1] + (((PAL[cn * 3 + 1] - PAL[ci * 3 + 1]) * f) >> 8);
-  const int pb = PAL[ci * 3 + 2] + (((PAL[cn * 3 + 2] - PAL[ci * 3 + 2]) * f) >> 8);
+  const int V = 256 + ((SIN[oV >> 22] * 100) >> 14);
+  const int pr = ((PAL[ci * 3] + (((PAL[cn * 3] - PAL[ci * 3]) * f) >> 8)) * V) >> 8;
+  const int pg = ((PAL[ci * 3 + 1] + (((PAL[cn * 3 + 1] - PAL[ci * 3 + 1]) * f) >> 8)) * V) >> 8;
+  const int pb = ((PAL[ci * 3 + 2] + (((PAL[cn * 3 + 2] - PAL[ci * 3 + 2]) * f) >> 8)) * V) >> 8;
+  // the lamp's colour, tungsten to daylight, and the glints a little cooler than it
+  const int tq = SIN[oT >> 22] >> 6;
+  const int LR = tq >= 0 ? 246 + ((9 * tq) >> 8) : 246 + ((46 * tq) >> 8);
+  const int LG = tq >= 0 ? 242 - ((28 * tq) >> 8) : 242 + ((20 * tq) >> 8);
+  const int LB = tq >= 0 ? 236 - ((70 * tq) >> 8) : 236 - ((19 * tq) >> 8);
+  GR = LR - 20;
+  GG = LG - 8;
+  GB = LB + 19 > 255 ? 255 : LB + 19;
   const int ga = (int)(oGr >> 22);
   const int gA = 28 + ((SIN[oGa >> 22] * 14) >> 14);
   const int gx = (SIN[(ga + 256) & 1023] * gA) >> 14, gy = (SIN[ga] * gA) >> 14;
@@ -632,8 +703,8 @@ void draw() {
   // the lamp's reflection in quarter LED, and its height 0..256 breathing a little
   const int px = 128 + ((SIN[oPx1 >> 22] * 60 + SIN[oPx2 >> 22] * 20 + SIN[oPx3 >> 22] * 36) >> 14);
   const int py = 256 + ((SIN[oPy1 >> 22] * 130 + SIN[oPy2 >> 22] * 40 + SIN[oPy3 >> 22] * 60) >> 14);
-  int L = lq + ((SIN[oLh >> 22] * 36) >> 14);
-  L = L < 0 ? 0 : L > 256 ? 256 : L;
+  int L = lq + ((SIN[oLh >> 22] * (36 + ((lq * 64) >> 8))) >> 14);
+  L = L < 0 ? 0 : L > 256 ? 512 - L : L;
   // by distance: the glint falloff, the flake falloff, the highlight and the sheen, remade when the height moves
   if (L != lastL) {
     lastL = L;
@@ -641,10 +712,12 @@ void draw() {
     const int32_t sg = 6 + ((44 * L) >> 8), sg2 = sg * sg;
     const int32_t Rs = 44 + ((76 * L) >> 8), Rs2 = Rs * Rs;
     const int32_t Rf = 28 + ((40 * L) >> 8), Rf2 = Rf * Rf;
-    const int32_t peak = 236 - ((36 * L) >> 8);
+    const int32_t peak = 236 - ((120 * L) >> 8), eg = 256 - ((56 * L) >> 8), kw = 256 - ((64 * L) >> 8);
     for (int r = 0; r < NR; r++) {
       const int32_t r2 = r * r;
-      ENV[r] = (int16_t)((Rh2 << 8) / (Rh2 + r2));
+      ENV[r] = (int16_t)((((Rh2 << 8) / (Rh2 + r2)) * eg) >> 8);
+      KL[r] = (uint8_t)((KR[r] * kw) >> 8);
+      EM[r] = (uint8_t)((2048 + KL[r] - 1) / KL[r]);
       const int32_t l = (sg2 << 8) / (sg2 + r2);
       HIL[r] = (int16_t)((peak * l * l) >> 16);
       SHE[r] = (int16_t)((110 * ((Rs2 << 8) / (Rs2 + r2))) >> 8);
@@ -654,18 +727,18 @@ void draw() {
   // the sheen in the paint and the highlight in the lamp's warm white, gathered with the rest by distance
   for (int r = 0; r < NR; r++) {
     RT& q = RTAB[r];
-    q.pr = pr * SHE[r] + 255 * HIL[r];
-    q.pg = pg * SHE[r] + 246 * HIL[r];
-    q.pb = pb * SHE[r] + 232 * HIL[r];
+    q.pr = pr * SHE[r] + LR * HIL[r];
+    q.pg = pg * SHE[r] + LG * HIL[r];
+    q.pb = pb * SHE[r] + LB * HIL[r];
     q.env = ENV[r];
     q.fen = FEN[r];
-    q.kr = KR[r];
+    q.kr = KL[r];
     q.em = EM[r];
   }
 
   for (int y = 0; y < FRAME_H; y++) {
-    if (y & 1) row<false>(y, px, py, gx, gy, pr, pg, pb);
-    else row<true>(y, px, py, gx, gy, pr, pg, pb);
+    if (y & 1) row<false>(y, px, py, gx, gy, pr, pg, pb, LR, LG, LB);
+    else row<true>(y, px, py, gx, gy, pr, pg, pb, LR, LG, LB);
   }
   PFCanvas::present();
 }
