@@ -19501,7 +19501,7 @@ patterns/ 폴더 1,758개 파일에서 gap gene, pair-rule, eve stripe를 찾으
 
 패턴은 일꾼 다섯이 레포 밖 worktree 에서 하나씩 지었어요. 본체가 먼저 recur 와 채움과 900초를 재는 스크립트를 레포 밖에 짜서 일꾼 글에 넣었어요. 스크립트는 README 의 옛 값으로 맞췄어요. 323판의 Lamb Plate 를 재면 recur 열 때가 0.569 로 README 의 값과 같았고 모두 내림 0.465 가 0.461 에 가까웠어요. 일꾼 글에는 recur 를 모든 노브 자리에서 0.45 위로 잡으라고, 모델 밖에 서로 나누어떨어지지 않는 느린 시계를 요소마다 깔라고, 기계는 코어 넷을 다섯이 나눠 쓰니 한 번에 프로세스 하나만 돌리라고 적었어요. 본체가 `look.ts` 의 `led.png` 와 `knobs.png` 를 다섯 모두 열어 봤어요. 일꾼에게 돌려보낸 것은 셋이에요(Segment Phasing 과 Tokamak Section 은 한 번, Twist Tori 는 두 번). 합친 뒤 본체가 다섯을 `study.ts --only` 와 recur 와 900초로 다시 쟀고 값은 일꾼이 낸 것과 같아요.
 
-`index.html` 은 전체 측정을 다시 돌리지 않고 지었어요. 전체 `study.ts` 는 두 시간 반이 걸려요. 레포 밖의 임시 스크립트(커밋하지 않았어요)가 이번 다섯만 `study()` 와 같은 걸음으로 재고 나머지 패턴의 값은 dev 판 `index.html` 에 든 값으로 채워 같은 `buildPage` 로 지어요. 이 스크립트에 새 패턴 없이 dev 의 1773개를 넣으면 dev 판 `index.html` 과 바이트까지 같은 파일이 나오는 것을 먼저 확인했어요. `study.ts --check` 로 `index.html` 을 다시 재지는 않았어요.
+`index.html` 은 전체 측정을 다시 돌리지 않고 지었어요. 전체 `study.ts` 는 두 시간 반이 걸려요. 레포 밖의 임시 스크립트(커밋하지 않았어요)가 이번 다섯만 `study()` 와 같은 걸음으로 재고 나머지 패턴의 값은 dev 판 `index.html` 에 든 값으로 채워 같은 `buildPage` 로 지어요. 이 스크립트에 새 패턴 없이 dev 의 1783개를 넣으면 dev 판 `index.html` 과 바이트까지 같은 파일이 나오는 것을 먼저 확인했어요. `study.ts --check` 로 `index.html` 을 다시 재지는 않았어요.
 
 ### Segment Phasing
 
