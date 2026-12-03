@@ -12,15 +12,16 @@
 // Cost. Nothing after setup() is a float or a libm call. Positions are whole
 // numbers of 1/256 LED, angles are 16 bit turns, and the sines come from one
 // 1024 step table with a linear step between entries. A tree is trained on
-// positions rounded to 1/4 LED and the gini of a split is compared as a
-// fraction of whole numbers in 64 bits, so it is the tree the JavaScript
-// grows from the same draws. The votes are three planes of 32 bit sums that a
-// tree adds to by leaf rectangle, so a frame is 8192 reads of three planes, one
-// division, and the dots by table (squared distance in, coverage out). The
-// statics come to about 12 KB, and setup() takes 235 KB from PFMem: forty
+// positions rounded to 1/4 LED and the Gini of a cut is compared as a fraction
+// of whole numbers in 64 bits, so it is the tree the JavaScript grows from the
+// same draws. The votes are three planes of 32 bit sums that a tree adds to by
+// leaf rectangle, so a frame is 8192 reads of three planes, at most one
+// division a LED, and the dots by table, squared distance in and coverage out.
+// The statics come to about 20 KB, and setup() takes 208 KB from PFMem: forty
 // slots of two trees, the vote planes and the frame. The clocks are 32-bit
-// integers that wrap by themselves. The one place a frame can cost more is the
-// frame after Depth or Trees moves, which lays every tree down again.
+// integers that wrap by themselves. A frame costs most the moment Depth or
+// Trees moves, which lays every tree down again, and while many trees are
+// being renewed at once.
 
 #pragma once
 #include <Arduino.h>
@@ -57,7 +58,7 @@ uint16_t CORE[1024];    // body of a dot, 0..256
 uint16_t VL[257];       // brightness by vote margin, 0..256
 
 const int CHQ[3] = {6736, 35499, 60257};
-const int CDQ[3] = {2367, 3277, 2002};
+const int CDQ[3] = {4024, 5571, 3403};
 const int CSI[3] = {225, 225, 205};
 const int CVI[3] = {255, 179, 219};
 const int CELLS[12] = {0, 0, 1, 2, 0, 1, 1, 0, 0, 2, 1, 1};
@@ -153,7 +154,7 @@ void setup() {
   SN[1024] = SN[0];
   for (int i = 0; i < 2048; i++) RING[i] = (uint8_t)PFMath::ifloor(clampF(2.8f - sqrtf((float)i / 256.0f), 0.0f, 1.0f) * 128.0f + 0.5f);
   for (int i = 0; i < 1024; i++) CORE[i] = (uint16_t)PFMath::ifloor(clampF(1.95f - sqrtf((float)i / 256.0f), 0.0f, 1.0f) * 256.0f + 0.5f);
-  for (int i = 0; i <= 256; i++) VL[i] = (uint16_t)(41 + ((215 * ((i * i * (768 - 2 * i)) >> 16)) >> 8));
+  for (int i = 0; i <= 256; i++) VL[i] = (uint16_t)(56 + ((200 * ((i * i * (768 - 2 * i)) >> 16)) >> 8));
 
   for (int i = 0; i < NP; i++) {
     const int c = i / NPC, j = i % NPC;
@@ -700,8 +701,17 @@ void draw() {
       q0 = (q0 * q0) >> 10;
       q1 = (q1 * q1) >> 10;
       q2 = (q2 * q2) >> 10;
-      const int inv = 1048576 / (q0 + q1 + q2);
-      const int m0 = (q0 * inv) >> 12, m1 = (q1 * inv) >> 12, m2 = (q2 * inv) >> 12;
+      int m0 = 0, m1 = 0, m2 = 0;
+      if (s2 == 0) {
+        if (c == 0) m0 = 256;
+        else if (c == 1) m1 = 256;
+        else m2 = 256;
+      } else {
+        const int inv = 1048576 / (q0 + q1 + q2);
+        m0 = (q0 * inv) >> 12;
+        m1 = (q1 * inv) >> 12;
+        m2 = (q2 * inv) >> 12;
+      }
       int e = (((s1 - s2) - 82) * 1741) >> 10;
       e = e < 0 ? 0 : e > 1024 ? 1024 : e;
       int V = VL[e >> 2];
@@ -718,8 +728,10 @@ void draw() {
     for (int p = 0; p < NP; p++) {
       const int px = x4[p], py = y4[p], c = lab[p] * 3;
       const int cr = col[c], cg = col[c + 1], cb = col[c + 2];
-      const int xa = (px - 56) >> 4 > 0 ? (px - 56) >> 4 : 0, xb = (px + 56) >> 4 < W - 1 ? (px + 56) >> 4 : W - 1;
-      const int ya = (py - 56) >> 4 > 0 ? (py - 56) >> 4 : 0, yb = (py + 56) >> 4 < H - 1 ? (py + 56) >> 4 : H - 1;
+      // only the LEDs a rim (2.8 LED out) or a body (1.95 LED out) can reach
+      const int lo = pass == 0 ? 54 : 40, hi = pass == 0 ? 38 : 40;
+      const int xa = (px - lo) >> 4 > 0 ? (px - lo) >> 4 : 0, xb = (px + hi) >> 4 < W - 1 ? (px + hi) >> 4 : W - 1;
+      const int ya = (py - lo) >> 4 > 0 ? (py - lo) >> 4 : 0, yb = (py + hi) >> 4 < H - 1 ? (py + hi) >> 4 : H - 1;
       for (int y = ya; y <= yb; y++) {
         const int dy = y * 16 + 8 - py, dy2 = dy * dy;
         for (int x = xa; x <= xb; x++) {

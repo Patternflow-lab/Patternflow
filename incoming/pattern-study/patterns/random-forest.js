@@ -11,13 +11,18 @@
 // @matrix 64x128
 // @knobs Dataset=1..4, Depth=1..10, Trees=1..40, Flips=0..0.3
 //
-// Knob 1: Dataset. placeholder
-// Knob 2: Depth. placeholder
-// Knob 3: Trees. placeholder
-// Knob 4: Flips. placeholder
+// Knob 1: Dataset. What the 120 points are: 1 three round blobs, 2 two interleaved crescents and a blob, 3 a spiral of three arms, 4 a checkerboard of six cells holding the three classes twice each. Between the whole numbers the points glide from one layout to the next on a smooth ease, and the forest learns the new data as they go. Opens at 1.
+// Knob 2: Depth. How many cuts deep a tree may go, 1 to 10, rounded to a whole number. At 1 a tree is one cut and two rectangles; at 2, the opening, four; at 10 it runs until its leaves are pure and grows small islands round single points. Cutting a tree off at Depth costs no retraining, so the knob answers at once.
+// Knob 3: Trees. How many trees vote, 1 to 40, opening at 1 (one tree and a few hard rectangles). A fraction weights the last tree, so 10.5 is ten trees and half of an eleventh. From about 10 up the borders soften into overlapping territories and go dim where the trees disagree.
+// Knob 4: Flips. The share of points whose label has been moved to another class, 0 to 0.3, opening at 0.06 (7 of the 120). The same points flip every time and each is drawn in its false colour. Shallow trees pass them by; deep trees cut islands round them, and at 0.3 (36 points) a deep forest is a patchwork.
 //
-// placeholder
-// Twin: incoming/pattern-study/patterns/random-forest.h (this file is the source of truth)
+// The points. 120 of them, 40 to each class (amber, cyan, pink), kept in 1/256 LED. Each layout moves on paths of its own: the blob centres, the crescent angle, the spiral twist and turn, and the size of the checker cells each follow two sines of 17 to 52 s that do not divide one another, and every point has two slow jitters of 9 to 30 s, 2.4 LED wide. The data is not in the same place twice. The class hues wander 22, 30 and 19 degrees round the wheel on their own clocks.
+//
+// The forest. Forty slots hold one CART tree each, grown on a bootstrap of 120 draws from the points. At a node the tree tries x or y, and both 7 times in 10, sorts the points on it, scores every cut by Gini impurity and cuts between two points at 0.4 to 0.6 of their gap, keeping at least 2 draws and 3 LED on each side. A leaf keeps the squared share of each class, so a leaf of 70 percent amber and 30 percent cyan votes 84 percent amber. A slot is renewed oldest first, every 3 s when one tree votes and every 5 s when forty do, so a full forest changes one tree every 0.125 s, and all at once (6 a frame) when Dataset or Flips moves. A renewed tree is wiped over the old one from a random side in 0.3 s; a cross-fade would pass every changed LED through a dark split vote.
+//
+// The picture. Each LED adds up the leaf shares of the trees that cover it. Its colour is the class colours mixed by the 4th power of the shares, so the leading class keeps its own colour until the vote is close. Its brightness follows the lead of the first class over the second, from 0.22 when the vote is split to 1 when it is clear, and an LED where the winning class changes from its left or upper neighbour is darkened to 0.3. The points go on last, 3 LED discs in their label's colour with a pale rim at 50 percent, the rims first so that touching discs stay whole. The classes carry levels of 1.0, 0.7 and 0.86 of full, because the study's shape measure reads the brightest channel and would not see one class swapped for another at equal level.
+//
+// Twin. random-forest.h draws the same frames: over 30 s at five knob settings all but 3 in 10000 colour values agree. Positions are whole numbers, angles are 16 bit turns, sines come from one 1024 step table, and the Gini of a cut is compared as a fraction in whole numbers, so the tree is the same tree in any arithmetic. The random draws (Math.random() here, esp_random() there, 32 bits each) come in the same order: 2 indices to a draw for the bootstrap, one draw a node for the leaf tilt, the feature order and the one-or-both choice, one more for the place of a cut, one for a wipe's side, and one a tree at the opening for its age.
 
 const W = 64, H = 128, N = W * H;
 const NPC = 40, NP = 120, NT = 40, MAXD = 10, NN = 128;
@@ -54,7 +59,7 @@ function hh(i, s) {
 }
 
 // the three classes: amber, cyan, pink as a hue (65536 to the turn), saturation, value, and how far the hue wanders
-const CHQ = [6736, 35499, 60257], CDQ = [2367, 3277, 2002], CSI = [225, 225, 205], CVI = [255, 179, 219];
+const CHQ = [6736, 35499, 60257], CDQ = [4024, 5571, 3403], CSI = [225, 225, 205], CVI = [255, 179, 219];
 
 function hsvI(h16, s, v, out, o) {
   h16 &= 65535;
@@ -109,7 +114,7 @@ export function setup(params) {
   P.ring = new Uint8Array(2048); P.core = new Uint16Array(1024); P.vl = new Uint16Array(257);
   for (let i = 0; i < 2048; i++) P.ring[i] = floor(cl(2.8 - Math.sqrt(i / 256), 0, 1) * 128 + 0.5);
   for (let i = 0; i < 1024; i++) P.core[i] = floor(cl(1.95 - Math.sqrt(i / 256), 0, 1) * 256 + 0.5);
-  for (let i = 0; i <= 256; i++) P.vl[i] = 41 + ((215 * ((i * i * (768 - 2 * i)) >> 16)) >> 8);
+  for (let i = 0; i <= 256; i++) P.vl[i] = 56 + ((200 * ((i * i * (768 - 2 * i)) >> 16)) >> 8);
 
   // forest: two trees a slot, the one in force and the one it replaces while a wipe runs
   P.tf = new Int8Array(2 * NT * NN); P.tt = new Int16Array(2 * NT * NN); P.tr = new Int16Array(2 * NT * NN); P.ts = new Uint8Array(2 * NT * NN * 3);
@@ -495,8 +500,9 @@ export function draw(display, params, time) {
       // the colours mix by the 4th power of the shares, so the leading class keeps its own colour until the vote is close
       let q0 = (a0 * a0) >> 10, q1 = (a1 * a1) >> 10, q2 = (a2 * a2) >> 10;
       q0 = (q0 * q0) >> 10; q1 = (q1 * q1) >> 10; q2 = (q2 * q2) >> 10;
-      const inv = (1048576 / (q0 + q1 + q2)) | 0;
-      const m0 = (q0 * inv) >> 12, m1 = (q1 * inv) >> 12, m2 = (q2 * inv) >> 12;
+      let m0 = 0, m1 = 0, m2 = 0;
+      if (s2 === 0) { if (c === 0) m0 = 256; else if (c === 1) m1 = 256; else m2 = 256; }
+      else { const inv = (1048576 / (q0 + q1 + q2)) | 0; m0 = (q0 * inv) >> 12; m1 = (q1 * inv) >> 12; m2 = (q2 * inv) >> 12; }
       let e = (((s1 - s2) - 82) * 1741) >> 10;
       e = e < 0 ? 0 : e > 1024 ? 1024 : e;
       let V = vl[e >> 2];
@@ -516,8 +522,10 @@ export function draw(display, params, time) {
     for (let p = 0; p < NP; p++) {
       const px = P.x4[p], py = P.y4[p], c = P.lab[p] * 3;
       const cr = col[c], cg = col[c + 1], cb = col[c + 2];
-      const xa = max(0, (px - 56) >> 4), xb = min(W - 1, (px + 56) >> 4);
-      const ya = max(0, (py - 56) >> 4), yb = min(H - 1, (py + 56) >> 4);
+      // only the LEDs a rim (2.8 LED out) or a body (1.95 LED out) can reach
+      const lo = pass === 0 ? 54 : 40, hi = pass === 0 ? 38 : 40;
+      const xa = max(0, (px - lo) >> 4), xb = min(W - 1, (px + hi) >> 4);
+      const ya = max(0, (py - lo) >> 4), yb = min(H - 1, (py + hi) >> 4);
       for (let y = ya; y <= yb; y++) {
         const dy = y * 16 + 8 - py, dy2 = dy * dy;
         for (let x = xa; x <= xb; x++) {
