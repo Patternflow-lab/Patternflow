@@ -183,7 +183,7 @@ function spawn(P) {
   const f = {
     u: u0, ang: ang0, wid: 0.88 + rnd() * 0.3, inten: 0.75 + rnd() * 0.5,
     left: 0.5 + rnd() * 0.9, age: 0, dying: -1, clk: rnd() * 50, jclk: rnd() * 100,
-    seed: (rnd() * 1e9) | 0, fcur: -1, blend: 0, reach: 55 + rnd() * 70, fan: ((P.sc * 0.618034 + rnd() * 0.05) % 1 - 0.5) * 2.4,
+    seed: (rnd() * 1e9) | 0, fcur: -1, blend: 0, reach: 55 + rnd() * 70, fan: ((P.sc * 0.618034 + rnd() * 0.05) % 1 - 0.5) * 3,
     amp: [1 * (0.7 + rnd() * 0.5), 0.55 * (0.7 + rnd() * 0.5), 0.3 * (0.7 + rnd() * 0.5)],
     cyc: [0.7 + rnd() * 0.6, 1.6 + rnd(), 3.2 + rnd() * 1.8],
     ph: [rnd() * TAU, rnd() * TAU, rnd() * TAU],
@@ -285,7 +285,7 @@ function step(dt, P) {
   for (let c = 0; c < 3; c++)
     for (let m = 0; m < 3; m++) P.col[c][m] = lerp(GAS[gi][c][m], GAS[gi + 1][c][m], gf);
 
-  const nT = Math.round(8 + 22 * pow(p, 1.1) + (1 + 2 * p) * (sin(t * TAU / 43 + P.g3) + sin(t * TAU / 71 + P.g4)) * 0.6);
+  const nT = Math.round(8 + 18 * pow(p, 1.1) + (1 + 2 * p) * (sin(t * TAU / 43 + P.g3) + sin(t * TAU / 71 + P.g4)) * 0.6);
   // fingers
   weightsOf(Fv, wts);
   for (let f = 0; f < 4; f++) {
@@ -297,7 +297,7 @@ function step(dt, P) {
   }
   const sw = wts[0] + wts[1] + wts[2] + wts[3];
   P.sw = sw;
-  P.fsh = 1 - min(0.75, (3 + 3 * p) * sw / nT);
+  P.fsh = 1 - min(0.75, (3 + 1.5 * p) * sw / nT);
 
   // pool: target count
   P.nf = nT;
@@ -397,7 +397,7 @@ function stroke(P, X, Y, Wd, I, n, alpha) {
     if (k > 0) dl += sqrt((X[k] - X[pa]) ** 2 + (Y[k] - Y[pa]) ** 2);
     if (k < n - 1) dl += sqrt((X[b] - X[k]) ** 2 + (Y[b] - Y[k]) ** 2);
     dl = (k > 0 && k < n - 1) ? dl * 0.5 : dl;
-    const w = Wd[k], inten = I[k] * alpha;
+    const w = Wd[k], inten = (I[k] > 0.14 ? (I[k] - 0.14) * 1.16 : 0) * alpha;
     if (inten < 0.01) continue;
     const sc = max(0.66, sC * w), sm2 = max(1.5, sM * w);
     const ac = dl / (sc * 2.5066) * inten;
@@ -484,7 +484,7 @@ function drawFilament(P, f, alpha) {
     MX[k] = CX + ux * d + vx * lat; MY[k] = CY + uy * d + vy * lat;
     const pad = sm(0.55, 1, sb);
     MWd[k] = f.wid * (1 + 0.3 * pad) * (1 - 0.25 * min(1, d / 90));
-    MI[k] = f.inten * P.gi * ac * (1 - 0.45 * cl((d - 15) / 85, 0, 1)) * (1 + 0.2 * pad) * (1 - 0.45 * P.fk0 * (1 - sm(0, 16, d - R0))) * (1 - (1 - bs) * sm(f.reach * 0.7, f.reach, d));
+    MI[k] = f.inten * P.gi * ac * (1 - 0.45 * cl((d - 15) / 85, 0, 1)) * (1 + 0.2 * pad) * (1 - 0.45 * P.fk0 * (1 - sm(0, 16, d - R0))) * (1 - (1 - bs) * sm(f.reach * 0.75, f.reach, d));
   }
   const m = n + 1;
   stroke(P, MX, MY, MWd, MI, m, alpha);
@@ -506,7 +506,7 @@ function drawFilament(P, f, alpha) {
       if (fk > 0.5) {
         for (let s = 0; s < 2; s++) {
           const Q = F.subs[s];
-          const a2_ = cl((fk - Q.th) * 5, 0, 1) * a;
+          const a2_ = cl((fk - Q.th) * 5, 0, 1) * a * (1 - 0.8 * P.fk0);
           if (a2_ < 0.03) continue;
           const kq = cl(round(Q.s0 * (nb - 1)), 1, nb - 2);
           const tx2 = FX[min(nb - 1, kq + 1)] - FX[kq - 1], ty2 = FY[min(nb - 1, kq + 1)] - FY[kq - 1];
