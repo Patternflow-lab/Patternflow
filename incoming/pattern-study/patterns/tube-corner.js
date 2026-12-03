@@ -77,11 +77,11 @@ const EDGE_X = 22;
 // Colour at K1 = 0 (hue, saturation), brightness level, and the clocks in seconds at Breath 2:
 // brightness, hue drift, reach breath; hd is how far the hue drifts, in turns of the wheel.
 const TUBE = [
-  { hue: 0.92, sat: 0.82, base: 1.1, pb: 13.7, ph: 89, pr: 17.3, hd: 0.1 },   // pink, corner
+  { hue: 0.88, sat: 0.8, base: 1.1, pb: 13.7, ph: 89, pr: 17.3, hd: 0.1 },   // pink, corner
   { hue: 0.5, sat: 0.2, base: 0.6, pb: 21.3, ph: 113, pr: 26.9, hd: 0.1 },    // cold white, diagonal
   { hue: 0.2, sat: 0.9, base: 0.85, pb: 29.9, ph: 137, pr: 37.7, hd: 0.1 },   // yellow-green, left wall
   { hue: 0.62, sat: 0.85, base: 1.1, pb: 43.1, ph: 71, pr: 53.3, hd: 0.1 },   // blue, floor
-  { hue: 0.09, sat: 0.6, base: 0.8, pb: 61.3, ph: 101, pr: 23.1, hd: 0.1 }, // amber, ceiling edge
+  { hue: 0.09, sat: 0.6, base: 0.6, pb: 61.3, ph: 101, pr: 23.1, hd: 0.1 }, // amber, ceiling edge
   { hue: 0.43, sat: 0.8, base: 0.8, pb: 33.7, ph: 127, pr: 41.9, hd: 0.1 },   // teal, right wall
 ];
 
@@ -139,7 +139,7 @@ export function setup(params) {
   params.ph = []; params.hph = []; params.rph = [];
   for (let t = 0; t < NT; t++) {
     params.ub[t] = 0.22 * gauss(); params.uh[t] = 0.03 * gauss();
-    params.ph.push(random() * TAU); params.hph.push(random() * TAU); params.rph.push(random() * TAU);
+    params.ph.push(random() * TAU); params.hph.push(random() * 0.5); params.rph.push(random() * TAU);
   }
   params.sw = [random() * TAU, random() * TAU, random() * TAU, random() * TAU, random() * TAU];
   params.bri = new Float32Array(NT).fill(0.7);
@@ -148,7 +148,7 @@ export function setup(params) {
   params.dipT = new Float32Array(NT); params.dipAge = new Float32Array(NT).fill(-1); params.dip = new Float32Array(NT);
   for (let t = 0; t < NT; t++) params.dipT[t] = 20 + random() * 110;
   params.hue = 0; params.rate = 1; params.reach = 0; params.tilt = 0.06;
-  params.frames = 0; params.swayAng = 0; params.g1 = random() * TAU; params.g2 = random() * TAU; params.gh = 0;
+  params.frames = 0; params.swayAng = 0; params.g1 = 0; params.g2 = -1; params.gh = 0;
   params.core = new Float32Array(N * 3);
   params.cr = new Float32Array(NT); params.cg = new Float32Array(NT); params.cb = new Float32Array(NT);
   params.mixA = new Float32Array(NT); params.mixB = new Float32Array(NT);
@@ -236,8 +236,9 @@ export function update(dt, input, params) {
   params.rate = k[1] / 2;
   params.reach = cl(k[2], -1, 1);
   params.tilt = cl(k[3], -1, 1);
-  // the room has been lit for a while when it opens: Breath says how far the clocks have already run
-  // (30 s at Breath 2), so two settings of it open on different rooms
+  // the room has been lit for a while when it opens: Breath says how far the brightness, spill and sway
+  // clocks have already run (30 s at Breath 2), so two settings of it open on different rooms; the hues
+  // start from the colours the tubes are named for
   const pre = params.frames === 0 ? 30 * params.rate : 0;
   const rdt = dt * params.rate;
   const sq = sqrt(rdt);
@@ -248,12 +249,12 @@ export function update(dt, input, params) {
   params.swayAng = 15 * PI / 180 * sin(params.sw[0]);
 
   // the whole set also turns a little round the wheel and back, on two long clocks
-  params.g1 += adv * TAU / 173; params.g2 += adv * TAU / 251;
+  params.g1 += rdt * TAU / 173; params.g2 += rdt * TAU / 251;
   params.gh = 0.08 * sin(params.g1) + 0.04 * sin(params.g2 + 1);
   for (let t = 0; t < NT; t++) {
     const T = TUBE[t];
     params.ph[t] += adv * TAU / T.pb;
-    params.hph[t] += adv * TAU / T.ph;
+    params.hph[t] += rdt * TAU / T.ph;
     params.rph[t] += adv * TAU / T.pr;
     // two slow wanderers that pull back to zero, so no combination of the clocks ever returns exactly
     params.ub[t] += -params.ub[t] * rdt / 35 + 0.22 * sqrt(2 / 35) * sq * gauss();
