@@ -759,5 +759,10 @@
   "peloton": { "label": "펠로톤", "color": "#e2683c" },
   "bubblememory": { "label": "버블 메모리", "color": "#8a3b8f" },
   "dollyzoom": { "label": "돌리 줌", "color": "#2fa0c8" },
-  "termitebuild": { "label": "흰개미 집짓기", "color": "#b8742a" }
+  "termitebuild": { "label": "흰개미 집짓기", "color": "#b8742a" },
+  "epaper": { "label": "전자 종이", "color": "#9b9a8e" },
+  "glassblock": { "label": "유리 블록", "color": "#4fae96" },
+  "wirebond": { "label": "와이어 본딩", "color": "#d6a33c" },
+  "spalting": { "label": "스팔팅", "color": "#8e6a3c" },
+  "brittlesnap": { "label": "부러짐 연쇄", "color": "#c8553d" }
 }
