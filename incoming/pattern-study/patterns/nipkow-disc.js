@@ -11,8 +11,8 @@
 // @matrix 64x128
 // @knobs Slip=-1..1, Holes=10..32, Decay=-1..1, Aperture=0..1
 //
-// Knob 1: Slip. How far the disc is out of step with the scene's own frame clock. At 0, the opening, they are locked: every hole reads the scene along the line it sweeps and the picture stands upright in the window. Turned either way, the lines slip against each other and the picture shears (the inner and the outer lines are read 0.15 turn apart in opposite directions at the ends, 0.3 turn from the innermost line to the outermost, so a bar that was straight leans like a slipped sheet of paper), rolls through the window at up to 0.15 turn a second (a hunting rate, 40 per cent either way over 31 s) and wobbles by as much as 0.1 turn on two slow clocks of 54 and 81 s. The sign picks the direction of the lean and the roll. At 0.5 each is half as strong.
-// Knob 2: Holes. How many holes the disc has, so how many scan lines cross the panel: 10 at the opening (the knob is pulled to the bottom of its range), up to 32 at 1 (steps of about one hole). At 10 the lines are 8.4 LED apart and the picture is a few bold curved stripes with black between them; at 16 they are 5.2 LED apart and at 22 3.8 LED apart. From 23 on, a pinhole two LED wide leaves less than a LED and a half between lines, so the lines are drawn as one soft band and the panel shows the scene itself as a single picture (the step from 22 to 23 is a jump in form, and it moves to fewer holes as Aperture rises); at 32 the lines are 2.6 LED apart. Changing the count redraws the picture as the new disc would have drawn it by now, over a quarter of a second.
+// Knob 1: Slip. How far the disc is out of step with the scene's own frame clock. At 0, the opening, they are locked: the rings of holes are true circles, every hole reads the scene along the line it sweeps and the picture stands upright in the window. Turned either way, the lines come apart in three ways. The rings wind into a spiral, so each line slants across the window (a ring is read up to one line spacing nearer the centre at one end of the window and one line spacing further at the other, 0.18 turn either side of the middle, so up to two spacings from top to bottom, 17 LED at 10 holes; the slant swells and eases between 0.4 and 1 of that over 60 s) and they fan (the spacing is a quarter wider at one end of the window and a quarter narrower at the other), so the arcs bend, bunch and spread. The picture shears (the inner and the outer lines are read 0.15 turn apart in opposite directions, 0.3 turn from the innermost line to the outermost) and rolls through the window at up to 0.15 turn a second (a hunting rate, 40 per cent either way over 31 s), with a wobble of up to 0.1 turn on two slow clocks of 54 and 81 s. A ring pushed past the outermost line comes back in at the innermost, so the panel stays covered. The sign picks the direction of the slant, the lean and the roll. At 0.5 each is half as strong. At the ends the picture is dimmer, about 60 per cent of the opening's level, because the roll carries the window past the shapes faster than they follow it.
+// Knob 2: Holes. How many holes the disc has, so how many scan lines cross the panel: 10 at the opening (the knob is pulled to the bottom of its range), up to 32 at 1 (steps of about one hole). At 10 the lines are 8.4 LED apart and the picture is a few bold curved stripes with black between them; at 16 they are 5.2 LED apart and at 22 3.8 LED apart. From 23 on, a pinhole two LED wide leaves less than a LED and a half between lines, so the lines are drawn as one soft band and the panel shows the scene itself as a single picture (the step from 22 to 23 is a jump in form, and it moves to fewer holes as Aperture rises); at 32 the lines are 2.6 LED apart. Changing the count redraws the picture as the new disc would have drawn it by now, from the top of the panel down, in about half a second at the opening and up to two seconds when the holes are wide.
 // Knob 3: Decay. How long a dot lingers after a hole has lit it. The glow falls off with a time constant of 0.22 s at -1, 0.42 s at -0.5, 0.71 s at 0, the opening, 1.14 s at 0.5 and 1.8 s at 1. The disc turns once in 1.5 s and draws a whole picture each turn, so at -1 you see only the bright scanning points and a short tail of the lines, at the opening the lines are drawn and half gone by the time the next ones come, and from about 0.6 up the lines are still lit when the hole comes round again and the panel holds a ghost of the whole picture. A new dot is hotter for its first 45 ms.
 // Knob 4: Aperture. The size of each hole. At 0.06, the opening, the hole is a pinhole two LED wide and the scene is read exactly where it passes, so the raster is crisp and each line carries its own detail. The knob has twelve steps; every step adds half an LED to the hole's radius (up to 13 LED wide at 1) and blurs the scene it reads by 1.25 LED (up to 13.75 LED), so the picture softens into broad bands where neighbouring lines share what they see, and the fine detail of the scene is averaged away. A hole wider than the gap between lines also merges the lines into one band.
 //
@@ -22,7 +22,7 @@
 //
 // The dots. No dot is stamped one at a time. Each LED keeps the time a hole last crossed it and the brightness the scene gave it, and its age indexes a table of the decay, which is rebuilt only when Decay moves. A LED that the hole crossed since the last frame is read again from the scene and its age is worked out from how far along the sweep it lies, so a hole that crosses ten LEDs in one frame draws them as a smooth line with the right fade between them and not as a block.
 //
-// The device twin, nipkow-disc.h, draws the same frames: everything is integer arithmetic on tables built at load (a sine, an exponential for the decay, a bell for the shapes, the distance and angle of every LED from the disc centre and a 256-step colour ramp), the clocks count microseconds, and every random number is one 32-bit draw, so a .h that draws esp_random() where this draws Math.random() matches it frame for frame. Four tables of 8192 entries (distance, angle, last-scanned time, brightness) come from PFMem; the whole panel is read once per frame, and a turn of Holes or Aperture refills the picture over eight frames so no one frame is longer than the rest.
+// The device twin, nipkow-disc.h, draws the same frames: everything is integer arithmetic on tables built at load (a sine, an exponential for the decay, a bell for the shapes, the distance and angle of every LED from the disc centre and a 256-step colour ramp), the clocks count microseconds, and every random number is one 32-bit draw, so a .h that draws esp_random() where this draws Math.random() matches it frame for frame. Four tables of 8192 entries (distance, angle, last-scanned time, brightness) come from PFMem; the whole panel is read once per frame, and the picture at load, and again after a turn of Holes or Aperture, is refilled a slice a frame (at most 2048 LEDs looked at and 160 scene reads) so no frame is much longer than the rest, and the panel draws itself in from the top over about half a second.
 
 const W = 64;
 const H = 128;
@@ -62,6 +62,9 @@ for (let y = 0; y < H; y++)
   }
 RHI16 += 1;
 const SPAN16 = RHI16 - RLO16;
+const RMID16 = RLO16 + (SPAN16 >> 1);
+const FILLSCAN = 2048;
+const FILLSC = 160;
 
 // how far the aperture blurs the scene, 1/16 LED
 const BLUR16 = new Int32Array(NLEV);
@@ -110,9 +113,9 @@ const RATE_G = [211, 349, 257, 389, 227, 331, 281, 359, 241, 373, 263, 317, 223,
 
 function newState() {
   return {
-    ready: false, started: false, N: 0, L: -1, dIdx: -1, needFill: true, fillNext: NPX, fillBudget: NPX,
+    ready: false, N: 0, L: -1, dIdx: -1, needFill: true, fillNext: NPX,
     clk: 0, P: 0, lastTick: 0, roll: 0,
-    ph: new Uint32Array(2 * NP + 7), lastHead: new Int32Array(32),
+    ph: new Uint32Array(2 * NP + 8), lastHead: new Int32Array(32),
     fromA: new Int32Array(NP), toA: new Int32Array(NP), dA: new Int32Array(NP),
     fromR: new Int32Array(NP), toR: new Int32Array(NP), dR: new Int32Array(NP),
     tt: new Int32Array(NP), dur: new Int32Array(NP),
@@ -224,6 +227,7 @@ export function update(dt, input, params) {
   st.ph[NP + 4] = (st.ph[NP + 4] + Math.imul(us, 139)) >>> 0;
   st.ph[NP + 5] = (st.ph[NP + 5] + Math.imul(us, 61)) >>> 0;
   st.ph[NP + 6] = (st.ph[NP + 6] + Math.imul(us, 97)) >>> 0;
+  st.ph[2 * NP + 7] = (st.ph[2 * NP + 7] + Math.imul(us, 71)) >>> 0;
   for (let i = 0; i < NP; i++) st.ph[NP + 7 + i] = (st.ph[NP + 7 + i] + Math.imul(us, RATE_G[i])) >>> 0;
   st.roll = (st.roll + Math.imul((us * st.slipQ) >> 12, 645 + ((SIN[st.ph[NP + 4] >>> 22] * 260) >> 14))) >>> 0;
 
@@ -282,8 +286,6 @@ export function draw(display, params) {
   if (fill) {
     st.needFill = false;
     st.fillNext = 0;
-    st.fillBudget = st.started ? 1024 : NPX;
-    st.started = true;
   }
   const dTick = fill ? 0 : (nowTick - st.lastTick) & 0xffff;
   const step = Math.floor(4294967296 / N);
@@ -293,6 +295,13 @@ export function draw(display, params) {
   const rollT = (st.roll >>> 16) & 0xffff;
   const wob = (SIN[st.ph[NP] >>> 22] + SIN[st.ph[NP + 1] >>> 22]) * 3277 >> 14;
   const sq = st.slipQ;
+  // Slip also winds the holes' rings into a spiral and fans them: a LED's ring is read at the radius it has
+  // plus a shift that grows with its angle round the window (tilt) and with its distance from the middle ring
+  // (fan), so the lines slant, bunch and spread. Both are zero at Slip 0.
+  const fq = (sq * (992 + ((SIN[st.ph[2 * NP + 7] >>> 22] * 432) >> 14))) >> 12;
+  const tc = (P16q * fq) >> 16;
+  const fc = (sq * 1420) >> 12;
+  const NU = N << 8;
   for (let k = 0; k < N; k++) {
     const off = Math.imul(k, step) >>> 0;
     // each hole sits a little off its place, and wanders: a hand-cut disc
@@ -313,31 +322,40 @@ export function draw(display, params) {
     // the picture as the disc would have drawn it by now: every LED, at the age its hole last crossed it
     // (all at once on the first frame, a slice a frame after Holes or Aperture moves)
     const revq = Math.floor((4294967296 * 256) / (RATE * 4096));
-    const end = Math.min(NPX, st.fillNext + st.fillBudget);
-    for (let i = st.fillNext; i < end; i++) {
+    const end = Math.min(NPX, st.fillNext + FILLSCAN);
+    let reads = 0;
+    let i = st.fillNext;
+    for (; i < end && reads < FILLSC; i++) {
       val[i] = 0;
       stamp[i] = 0;
       const r = R16[i];
-      const u = (((r - RLO16) * M) >>> 16);
+      const a = A16[i];
+      const sa = (a << 16) >> 16;
+      let d = r + ((sa * tc) >> 16) + ((((sa * (r - RMID16)) >> 8) * fc) >> 18) - RLO16;
+      let u = (d * M) >> 16;
+      u = u < 0 ? u + NU : u >= NU ? u - NU : u;
       const k = u >> 8;
       const f = (u & 255) - 128;
       const af = f < 0 ? -f : f;
       const w = WT[(af * P16q) >> 17];
       if (!w) continue;
-      const a = A16[i];
       const dl = (st.head[k] - a) & 0xffff;
       const ageT = ((dl >> 4) * revq) >> 20;
       val[i] = (scene(st, r, (a + st.dlt[k]) & 0xffff) * w) >> 8;
       stamp[i] = (nowTick - ageT) & 0xffff;
+      reads++;
     }
-    st.fillNext = end;
+    st.fillNext = i;
   }
 
   for (let i = 0; i < NPX; i++) {
     const r = R16[i];
-    const u = (((r - RLO16) * M) >>> 16);
-    const k = u >> 8;
     const a = A16[i];
+    const sa = (a << 16) >> 16;
+    let d = r + ((sa * tc) >> 16) + ((((sa * (r - RMID16)) >> 8) * fc) >> 18) - RLO16;
+    let u = (d * M) >> 16;
+    u = u < 0 ? u + NU : u >= NU ? u - NU : u;
+    const k = u >> 8;
     let age = (nowTick - stamp[i]) & 0xffff;
     let cur = age < DECN ? (val[i] * dec[age]) >> 8 : 0;
     const dl = (st.head[k] - a) & 0xffff;

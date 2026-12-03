@@ -20,11 +20,15 @@
 // 3072-entry table that is rebuilt only when Decay moves. After setup() no
 // libm call runs, nothing is allocated, the statics come to about 16 KB, and
 // four tables of 8192 LEDs (distance, angle, time, brightness) come from
-// PFMem. The clocks are 32-bit integers that wrap by themselves. The first
-// frame, and a turn of Holes or Aperture, refill the picture as the disc would
-// have drawn it by now: the first frame reads every LED once, a later turn
-// reads 1024 LEDs a frame over eight frames so no frame is much longer than
-// the rest. The board time stays between 4 and 5 ms at every end of every knob.
+// PFMem. The clocks are 32-bit integers that wrap by themselves. A LED's ring
+// is read at its radius plus a shift that Slip sets from its angle and its
+// distance from the middle ring, so Slip costs two multiplies a LED and the
+// rings slant and fan. The first frame, and a turn of Holes or Aperture, refill
+// the picture as the disc would have drawn it by now: a slice a frame, at most
+// 2048 LEDs looked at and 160 scene reads, so the panel draws itself in from
+// the top over about half a second and no frame is much longer than the
+// rest. The board time is 5.7 to 6.7 ms at every end of every knob and the
+// worst of the first twelve frames is under 10 ms.
 
 #pragma once
 #include <Arduino.h>
@@ -71,7 +75,9 @@ uint16_t* R16 = nullptr;   // each LED's distance from the disc centre, 1/16 LED
 uint16_t* A16 = nullptr;   // and its angle, 1/65536 turn
 uint16_t* stamp = nullptr; // when it was last scanned, 1/244 s
 uint8_t* val = nullptr;    // and how bright it was made
-int RLO16 = 1 << 30, RHI16 = 0, SPAN16 = 1;
+int RLO16 = 1 << 30, RHI16 = 0, SPAN16 = 1, RMID16 = 0;
+constexpr int FILLSCAN = 2048;   // LEDs a refill frame looks at
+constexpr int FILLSC = 160;      // and scene reads it may make
 
 // the hidden scene: sixteen soft shapes in the disc's own frame (angle round the centre, distance from it).
 // Each glides to a new place chosen at random, 4 to 8 s a glide, and breathes on a clock of its own.
@@ -84,12 +90,12 @@ const int PGN[NP] = {218, 333, 205, 205, 218, 358, 205, 230, 205, 243, 307, 230,
 const uint32_t RATE_B[NP] = {313, 439, 271, 479, 353, 457, 293, 389, 331, 463, 251, 419, 367, 281, 431, 347};
 const uint32_t RATE_G[NP] = {211, 349, 257, 389, 227, 331, 281, 359, 241, 373, 263, 317, 223, 397, 277, 337};
 
-bool ready = false, started = false, needFill = true;
-int fillNext = NPX, fillBudget = NPX;
+bool ready = false, needFill = true;
+int fillNext = NPX;
 int N = 0, L = -1, dIdx = -1, slipQ = 0;
 uint32_t clk = 0, P = 0, roll = 0;
 int lastTick = 0;
-uint32_t ph[2 * NP + 7];
+uint32_t ph[2 * NP + 8];
 int fromA[NP], toA[NP], dA[NP], fromR[NP], toR[NP], dR[NP], tt[NP], dur[NP];
 int pAng[NP], pR[NP], pIA[NP], pIB[NP], pG[NP];
 int head[32], sweep[32], invT[32], dlt[32], lastHead[32];
@@ -148,6 +154,11 @@ void setup() {
     }
   RHI16 += 1;
   SPAN16 = RHI16 - RLO16;
+  RMID16 = RLO16 + (SPAN16 >> 1);
+  for (int i = 0; i < NPX; i++) {
+    stamp[i] = 0;
+    val[i] = 0;
+  }
 }
 
 // the hole's footprint across a scan line, 1/8 LED steps out from the line's centre. Lines that would leave
@@ -195,7 +206,7 @@ inline void pick(int i) {
 inline void init() {
   ready = true;
   P = esp_random();
-  for (int i = 0; i < 2 * NP + 7; i++) ph[i] = esp_random();
+  for (int i = 0; i < 2 * NP + 8; i++) ph[i] = esp_random();
   for (int i = 0; i < NP; i++) {
     toA[i] = (int)(esp_random() >> 16);
     toR[i] = PR0[i] * 16;
@@ -245,6 +256,7 @@ void update(float dt, const InputFrame& input) {
   ph[NP + 4] += us * 139u;
   ph[NP + 5] += us * 61u;
   ph[NP + 6] += us * 97u;
+  ph[2 * NP + 7] += us * 71u;
   for (int i = 0; i < NP; i++) ph[NP + 7 + i] += us * RATE_G[i];
   roll += (uint32_t)((((int32_t)us * slipQ) >> 12) * (645 + ((SIN[ph[NP + 4] >> 22] * 260) >> 14)));
 
@@ -305,8 +317,6 @@ void draw() {
   if (fill) {
     needFill = false;
     fillNext = 0;
-    fillBudget = started ? 1024 : NPX;
-    started = true;
   }
   const int dTick = fill ? 0 : (nowTick - lastTick) & 0xffff;
   const uint32_t step = (uint32_t)(4294967296ull / (uint64_t)N);
@@ -315,6 +325,13 @@ void draw() {
   const int rollT = (int)((roll >> 16) & 0xffffu);
   const int wob = ((SIN[ph[NP] >> 22] + SIN[ph[NP + 1] >> 22]) * 3277) >> 14;
   const int sq = slipQ;
+  // Slip also winds the holes' rings into a spiral and fans them: a LED's ring is read at the radius it has
+  // plus a shift that grows with its angle round the window (tilt) and with its distance from the middle ring
+  // (fan), so the lines slant, bunch and spread. Both are zero at Slip 0.
+  const int fq = (sq * (992 + ((SIN[ph[2 * NP + 7] >> 22] * 432) >> 14))) >> 12;
+  const int tc = (P16q * fq) >> 16;
+  const int fc = (sq * 1420) >> 12;
+  const int NU = N << 8;
   for (int k = 0; k < N; k++) {
     const uint32_t off = (uint32_t)k * step;
     // each hole sits a little off its place, and wanders: a hand-cut disc
@@ -333,33 +350,42 @@ void draw() {
   if (fillNext < NPX) {
     // the picture as the disc would have drawn it by now: every LED, at the age its hole last crossed it
     // (all at once on the first frame, a slice a frame after Holes or Aperture moves)
-    const int end = fillNext + fillBudget < NPX ? fillNext + fillBudget : NPX;
-    for (int i = fillNext; i < end; i++) {
+    const int end = fillNext + FILLSCAN < NPX ? fillNext + FILLSCAN : NPX;
+    int reads = 0;
+    int i = fillNext;
+    for (; i < end && reads < FILLSC; i++) {
       val[i] = 0;
       stamp[i] = 0;
       const int r = R16[i];
-      const int u = (int)(((uint32_t)(r - RLO16) * (uint32_t)M) >> 16);
+      const int a = A16[i];
+      const int sa = (int)(int16_t)a;
+      int d = r + ((sa * tc) >> 16) + ((((sa * (r - RMID16)) >> 8) * fc) >> 18) - RLO16;
+      int u = (d * M) >> 16;
+      u = u < 0 ? u + NU : u >= NU ? u - NU : u;
       const int k = u >> 8;
       const int f = (u & 255) - 128;
       const int af = f < 0 ? -f : f;
       const int w = wt[(af * P16q) >> 17];
       if (!w) continue;
-      const int a = A16[i];
       const int dl = (head[k] - a) & 0xffff;
       const int ageT = ((dl >> 4) * REVQ) >> 20;
       val[i] = (uint8_t)((scene(r, (a + dlt[k]) & 0xffff) * w) >> 8);
       stamp[i] = (uint16_t)((nowTick - ageT) & 0xffff);
+      reads++;
     }
-    fillNext = end;
+    fillNext = i;
   }
 
   for (int y = 0; y < FRAME_H; y++) {
     for (int x = 0; x < FRAME_W; x++) {
       const int i = y * FRAME_W + x;
       const int r = R16[i];
-      const int u = (int)(((uint32_t)(r - RLO16) * (uint32_t)M) >> 16);
-      const int k = u >> 8;
       const int a = A16[i];
+      const int sa = (int)(int16_t)a;
+      int d = r + ((sa * tc) >> 16) + ((((sa * (r - RMID16)) >> 8) * fc) >> 18) - RLO16;
+      int u = (d * M) >> 16;
+      u = u < 0 ? u + NU : u >= NU ? u - NU : u;
+      const int k = u >> 8;
       int age = (nowTick - (int)stamp[i]) & 0xffff;
       int cur = age < DECN ? ((int)val[i] * dec[age]) >> 8 : 0;
       const int dl = (head[k] - a) & 0xffff;
@@ -371,12 +397,10 @@ void draw() {
           const int v = (scene(r, (a + dlt[k]) & 0xffff) * w) >> 8;
           const int ageT = (dl * invT[k]) >> 16;
           const int now = (v * dec[ageT]) >> 8;
-          if (now >= cur) {
-            val[i] = (uint8_t)v;
-            stamp[i] = (uint16_t)((nowTick - ageT) & 0xffff);
-            age = ageT;
-            cur = now;
-          }
+          val[i] = (uint8_t)v;
+          stamp[i] = (uint16_t)((nowTick - ageT) & 0xffff);
+          age = ageT;
+          cur = now;
         }
       }
       if (age >= DECN) val[i] = 0;
