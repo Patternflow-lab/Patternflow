@@ -1,22 +1,41 @@
 // ===== Patternflow pattern =====
 // Title:   Beeswarm
 // Family:  beeswarm
-// Idea:    Five groups of about 48 data points lie one under another as beeswarm plots, every point a disc at its value pushed sideways just far enough to clear its neighbours, so each swarm's outline is its distribution, and the values drift while the groups slide, widen, split in two and lean.
+// Idea:    Five groups of about 36 data points lie one under another as beeswarm plots, every point a disc at its value pushed up or down just far enough to clear its neighbours, so each swarm's outline is its distribution, while the values drift and the groups slide, widen, split in two and lean.
 // Author:  patternflow-lab
 // Date:    2026-12-03
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: the beeswarm plot (from memory: the R package beeswarm by Aron Eklund, about 2010, after the dot plots of Leland Wilkinson, 1999) over a violin plot (Jerry Hintze and Ray Nelson, 1998); simplified: the layout is a damped relaxation and not the sorted placement of the package, the data are drawn from a two-mode Gaussian mixture with a skew and are not a real sample
+// Lineage: the beeswarm plot (from memory: the R package beeswarm by Aron Eklund, about 2010, after the dot plots of Leland Wilkinson, 1999) over a violin plot (Jerry Hintze and Ray Nelson, 1998); simplified: the layout is a damped relaxation in y and not the package's sorted placement, and the data come from a two-mode Gaussian mixture with a lean, not from a real sample
 // Round:   329
 // ===============================
 // @matrix 64x128
 // @knobs Hue=0..1, Speed=0.4..3, Size=0..1, Split=-1..1
 //
-// Knob 1: Hue. 0 to 1, opening at 0. Turns the five group colours round the wheel together. At 0 the lanes run cyan, pink, green, violet and amber from the top, over an indigo wash.
-// Knob 2: Speed. 0.4 to 3, opening at 2. How fast the values and the group shapes drift. At 2 a point wanders on periods of 3.5 to 11 s and a group's centre, spread and shape on periods of 17 to 83 s; at 0.4 everything takes five times as long, at 3 two thirds.
-// Knob 3: Size. 0 to 1, opening at 0. The radius of a disc, 1.6 LED at 0 and 3.4 LED at 1. The number of discs falls as they grow, 48 a group at 0 and about 12 at 1, the extra ones fading out, so a swarm keeps fitting its lane.
-// Knob 4: Split. -1 to 1, opening at 0.06. How far apart the two modes of each group stand, on top of the group's own wandering. At -1 every group is one spindle, at 1 every group is two separate clumps, near 0 some are one and some two.
+// Knob 1: Hue. 0 to 1, opening at 0. Turns the five group colours round the wheel together. At 0 the lanes run cyan, pink, green, violet and amber from the top over an indigo wash; the wash swings between teal and magenta and never goes brown.
+// Knob 2: Speed. 0.4 to 3, opening at 2. How fast the values and the group shapes drift. At 2 a point wanders on two periods of 5 to 16.5 s and a group's centre, spread and shape on periods of 17 to 83 s; at 0.4 all of it takes five times as long, at 3 two thirds.
+// Knob 3: Size. 0 to 1, opening at 0. The radius of a disc, 1.6 LED at 0 and 3.4 LED at 1. The number of discs falls as they grow, from 36 a group to about 10, the others fading out, so a swarm keeps fitting its lane.
+// Knob 4: Split. -1 to 1, opening at 0.06. How far apart the two modes of each group stand, added to the group's own wandering. At -1 every group is one spindle, at 1 every group is two separate clumps, near 0 some are one and some two.
 //
-// placeholder
+// The picture. Five lanes of 25.6 LED lie down the panel and the value axis runs across it, 2 to 62 LED.
+// Every point of a group is a disc exactly at its value in x. In y it sits as near the lane's centre line
+// as the other discs let it, so a group with one peak is a spindle, one with two a dumbbell and a leaning
+// one a comet. Behind each swarm its density glows as a dim band in the group's hue, a pale bar 2 LED wide
+// stands at the median, and a disc is lighter near the group's centre and deeper in its tails.
+// The data. A group is a mixture of two Gaussians: the distance of the modes (0 to 5.5 mode widths), the
+// share in each (0.23 to 0.77), their width ratio, a lean exp(k x) with k up to 0.42, a centre that
+// travels 21 LED and a spread, each on two sines of its own (29 to 83 s and 17 to 47 s at Speed 2). The
+// mixture's distribution function is inverted 65 times a frame into a table from a normal score to a
+// place. A point is a fixed normal score plus two small sines of its own, read through its group's table,
+// so the points move together when the group changes shape and one by one all the time.
+// The spread is held wide enough for the peak to fit the lane's 25 LED and narrow enough for the tails to
+// stay on the panel. Every 2 to 8 s two to four points leave the group most cramped for the spread it is
+// after, fly pale to the roomiest one and join it, so a group holds about 20 to 50 points. Every 5 to 14 s a
+// group sends three to five outliers into the empty stretch past a tail for 7 to 16 s.
+// The layout. 180 times a second each disc is pulled to the centre line (0.9 per s) and each pair of one
+// group that overlaps is pushed apart in y by 0.44 of the overlap; two dead level part by index. The
+// spacing is 4 LED for 3.2 LED discs. A Gaussian kernel estimate on the 64 columns gives the height the
+// swarm wants; where that passes the lane, or a disc stays pressed into a neighbour, the discs shrink, to 1.16 LED radius at most. A disc is drawn 0.09 s behind the relaxation, so a hop is a glide.
+// Under it all 20 soft lobes, sigma 13 to 27 LED and each on clocks of its own, wash the panel to its corners.
 
 const W = 64, H = 128, N = W * H;
 const { floor, ceil, abs, exp, sqrt, sin, min, max, PI, pow, asin, tanh, random } = Math;
@@ -28,12 +47,12 @@ const sst = (a, b, x) => {
 };
 
 const OPEN = [0, 2, 0, 0.06];
-const NG = 5, NP = 42, NT = NG * NP; // five groups of 42 points at the start
+const NG = 5, NP = 36, NT = NG * NP; // five groups of 36 points at the start
 const LANE = H / NG, LH = 12.6; // lane pitch 25.6 LED, half-height a swarm may take
-const AK = 0.85; // LED^2 a packed disc takes, over the square of its spacing
+const AK = 1.0; // LED^2 a packed disc takes, over the square of its spacing
 const PRE = 40, SETTLE = 5; // the opening is 40 s into the clocks, the last 5 of them run
 const KP = 80, KS = 0.9, SUB = 1 / 180; // push and spring rates per second, relaxation step
-const GH = [0.51, 0.91, 0.31, 0.71, 0.11]; // group hues at Hue 0, top lane first
+const GH = [0.51, 0.91, 0.31, 0.71, 0.12]; // group hues at Hue 0, top lane first
 // where each group's six clocks stand at the opening, in -0.7..0.7:
 // centre, spread, mode distance, share, width ratio of the modes, skew
 const START = [
@@ -78,7 +97,9 @@ function buildPalette(h) {
       hsv(h + GH[g] + 0.045 * t, 0.46 + 0.36 * a, 1 - 0.24 * a, tmp);
       DCOL.set(tmp, (g * NC + k) * 3);
     }
-    hsv(h + GH[g], 0.78, 1 / 255, tmp);
+    // the violin's tint, lifted where the hue is warm: a dim orange is brown on the panel
+    const warm = max(0, Math.cos(TAU * (h + GH[g] - 0.1)));
+    hsv(h + GH[g], 0.78 - 0.12 * warm, (1 + 0.5 * warm * warm) / 255, tmp);
     VCOL.set(tmp, g * 3);
     hsv(h + GH[g], 0.1, 1, tmp);
     MCOL.set(tmp, g * 3);
@@ -104,10 +125,10 @@ const tick = (c, tau) => 0.72 * sin(c.w1 * (tau - PRE) + c.ph) + 0.28 * sin(c.w2
 function newState(kn) {
   const F = () => new Float32Array(NT);
   const st = {
-    t: 0, tau: (PRE - SETTLE) * kn.rate, jt: 3, ot: 6,
+    t: 0, tau: (PRE - SETTLE) * kn.rate, jt: 6.5, ot: 9,
     z0: F(), wa: F(), w1: F(), p1: F(), w2: F(), p2: F(), keep: F(),
-    x: F(), y: F(), xs: F(), al: F(), cs: F(), rs: F(), fl: F(), xo: F(), oa: F(), oe: F(), om: F(),
-    rc: F(), rd: F(), grp: new Uint8Array(NT), tr: new Uint8Array(NT), jn: new Uint8Array(NT),
+    x: F(), y: F(), yd: F(), xs: F(), al: F(), cs: F(), rs: F(), fl: F(), xo: F(), oa: F(), oe: F(), om: F(),
+    rc: F(), rd: F(), sq: F(), ov: F(), grp: new Uint8Array(NT), tr: new Uint8Array(NT), jn: new Uint8Array(NT),
     list: new Int16Array(NG * NT), cnt: new Int16Array(NG), G: [], lobes: [],
   };
   for (let g = 0; g < NG; g++) {
@@ -166,9 +187,10 @@ function shape(G, tau, kn, nEff) {
   }
   // the spread wanders, but never so tight that the peak outgrows the lane nor so wide that the tails leave the panel
   const tl = T[10], th = T[54];
-  const need = (nEff * pk * kn.area) / (2 * LH * kn.xw), sw = 0.145 * exp(0.55 * tick(ck[1], tau));
+  const need = (1.12 * nEff * pk * kn.area) / (2 * LH * kn.xw), fit = 0.92 / (th - tl);
+  const sw = min(fit, 0.165 * exp(0.6 * tick(ck[1], tau)));
   G.pr = need / sw; // above 1 the group is fuller than the spread it is after can hold
-  G.S = min(max(sw, need), 0.92 / (th - tl));
+  G.S = min(max(sw, need), fit);
   G.c = cl(0.5 + 0.18 * tick(ck[0], tau), 0.04 - G.S * tl, 0.96 - G.S * th);
   // the empty stretch past each tail, in spreads: where outliers go
   G.rl = max(0, (G.c + G.S * T[9] - 0.03) / G.S);
@@ -181,7 +203,7 @@ function advance(st, kn, dt) {
   st.t += dt;
   st.tau += dt * kn.rate;
   const tau = st.tau, ev = dt * (0.4 + 0.6 * kn.rate);
-  const { x, y, xs, al, cs, rs, fl, xo, oa, oe, om, rc, rd, grp, tr, jn, list, cnt, G } = st;
+  const { x, y, yd, xs, al, cs, rs, sq, ov, fl, xo, oa, oe, om, rc, rd, grp, tr, jn, list, cnt, G } = st;
   const e = (tc) => 1 - exp(-dt / tc);
   const eA = e(0.5), eC = e(0.3), eR = e(0.35), eO = e(0.45), eM = e(0.3);
 
@@ -192,8 +214,8 @@ function advance(st, kn, dt) {
     let A = -1, B = -1, hiP = -1, loP = 1e9;
     for (let g = 0; g < NG; g++) {
       const n = G[g].on / (NP * kn.f), pr = G[g].pr + 0.5 * random();
-      if (n > 0.6 && pr > hiP) { hiP = pr; A = g; }
-      if (n < 1.4 && pr < loP) { loP = pr; B = g; }
+      if (n > 0.55 && pr > hiP) { hiP = pr; A = g; }
+      if (n < 1.45 && pr < loP) { loP = pr; B = g; }
     }
     if (A >= 0 && B >= 0 && A !== B) {
       let m = max(1, Math.round((2 + 2.5 * random()) * sqrt(kn.f)));
@@ -261,12 +283,16 @@ function advance(st, kn, dt) {
       A[c] += wgt * exp(-d * d * kb);
     }
   }
-  // where the swarm would outgrow its lane the discs close up, then shrink, down to 0.72 of their spacing
+  // where the swarm would outgrow its lane the discs shrink, down to 0.78 of their spacing
   for (let i = 0; i < NT; i++) {
     const need = G[grp[i]].A[cl(floor(x[i]), 0, W - 1)];
-    rs[i] += ((need > 2 * LH ? max(0.72, sqrt((2 * LH) / need)) : 1) - rs[i]) * eR;
-    rc[i] = 0.5 * kn.D0 * rs[i] * cs[i];
-    rd[i] = min(kn.r0, 0.5 * (kn.D0 * rs[i] - 0.35));
+    // and a disc still within 0.69 of the spacing of a neighbour after the pushes gives way further
+    sq[i] = cl(sq[i] + (ov[i] > 0 ? 4 * ov[i] : -sq[i]) * dt, 0, 0.22);
+    ov[i] = 0;
+    rs[i] += (cl(sqrt((2 * LH) / (1.15 * need + 0.01)), 0.78, 1) - rs[i]) * eR;
+    const r = max(0.78, rs[i] - sq[i]);
+    rc[i] = 0.5 * kn.D0 * r * cs[i];
+    rd[i] = kn.r0 - 0.5 * kn.D0 * (1 - r);
     if (tr[i]) {
       const cy = (grp[i] + 0.5) * LANE;
       y[i] += (cy - y[i]) * (1 - exp(-3.4 * dt));
@@ -289,18 +315,24 @@ function advance(st, kn, dt) {
           const q = 1 - (dx * dx) / (D * D), hr = D * sqrt(q * sqrt(q)), dy = y[i] - y[j], ady = abs(dy);
           if (ady >= hr) continue;
           // two discs dead level part by index, the lower index upward
-          const mv = (hr - ady) * kp * (ady < 1e-4 ? -1 : dy > 0 ? 1 : -1);
+          const ol = hr - ady, mv = ol * kp * (ady < 1e-4 ? -1 : dy > 0 ? 1 : -1);
+          const d2 = (dx * dx + dy * dy) / (0.47 * D * D);
+          if (d2 < 1 && s === steps - 1) { ov[i] = max(ov[i], 1 - d2); ov[j] = max(ov[j], 1 - d2); }
           y[i] += mv; y[j] -= mv;
         }
       }
       for (let a = 0; a < n; a++) {
         const i = list[o + a];
         if (tr[i]) continue;
-        const lim = LH - rd[i] * 0.9;
+        const lim = LH - rd[i];
         y[i] = cl(y[i] + (cy - y[i]) * ks, cy - lim, cy + lim);
       }
     }
   }
+
+  // a disc is drawn 0.09 s behind its place in the relaxation, so a hop over a neighbour is a glide
+  const eY = st.t <= dt ? 1 : e(0.09);
+  for (let i = 0; i < NT; i++) yd[i] += (y[i] - yd[i]) * eY;
 
   // the median of each group and the swarm's height there
   for (let g = 0; g < NG; g++) {
@@ -350,7 +382,7 @@ function drawWash(st) {
   for (const L of st.lobes) {
     const cx = 32 + L.ax * sin(L.wx * t + L.px), cy = 64 + L.ay * sin(L.wy * t + L.py);
     hsv(wh + L.hf, 0.72, 1 / 255, tmp);
-    const k = 1 / (2 * L.sig * L.sig), amp = 30 * L.lv * (0.6 + 0.4 * sin(L.wl * t + L.pl));
+    const k = 1 / (2 * L.sig * L.sig), amp = 36 * L.lv * (0.6 + 0.4 * sin(L.wl * t + L.pl));
     const x0 = max(0, floor((cx - 3 * L.sig) / 4)), x1 = min(FX - 1, ceil((cx + 3 * L.sig) / 4));
     const y0 = max(0, floor((cy - 3 * L.sig) / 4)), y1 = min(FY - 1, ceil((cy + 3 * L.sig) / 4));
     for (let yy = y0; yy <= y1; yy++) {
@@ -361,11 +393,11 @@ function drawWash(st) {
       }
     }
   }
-  hsv(wh, 0.72, 26 / 255, tmp);
+  hsv(wh, 0.72, 32 / 255, tmp);
   for (let i = 0; i < FX * FY; i++) {
-    FR[i] = tmp[0] + 48 * (1 - exp(-FR[i] / 48));
-    FG[i] = tmp[1] + 48 * (1 - exp(-FG[i] / 48));
-    FB[i] = tmp[2] + 48 * (1 - exp(-FB[i] / 48));
+    FR[i] = tmp[0] + 58 * (1 - exp(-FR[i] / 58));
+    FG[i] = tmp[1] + 58 * (1 - exp(-FG[i] / 58));
+    FB[i] = tmp[2] + 58 * (1 - exp(-FB[i] / 58));
   }
   for (let yy = 0; yy < H; yy++) {
     const u = (yy + 0.5) / 4 - 0.5, iy = cl(floor(u), 0, FY - 2), fy = cl(u - iy, 0, 1);
@@ -410,18 +442,18 @@ export function draw(display, params) {
         let w = (min(LH + 0.6, 0.5 * A[xx] + 1.6) - ady) / 3.4 + 0.5;
         if (w <= 0) continue;
         w = w >= 1 ? 1 : w * w * (3 - 2 * w);
-        const lv = (34 + 30 * min(1, A[xx] / (1.5 * LH))) * w, p = yy * W + xx, k = 1 - 0.7 * w;
+        const lv = (40 + 34 * min(1, A[xx] / (1.5 * LH))) * w, p = yy * W + xx, k = 1 - 0.7 * w;
         R8[p] = R8[p] * k + vr * lv; G8[p] = G8[p] * k + vg * lv; B8[p] = B8[p] * k + vb * lv;
       }
     }
   }
   // the discs, the ones in flight between lanes last
-  const { x, y, xs, al, rd, fl, grp, tr } = st;
+  const { x, yd, xs, al, rd, fl, grp, tr } = st;
   for (let pass = 0; pass < 2; pass++) {
     for (let i = 0; i < NT; i++) {
       if (al[i] < 0.02 || tr[i] !== pass) continue;
       const c = (grp[i] * NC + Math.round((cl(xs[i] / 2.4, -1, 1) + 1) * 0.5 * (NC - 1))) * 3, f = min(1, fl[i]) * 0.85;
-      drawDisc(x[i], y[i], rd[i] * (0.55 + 0.45 * al[i]) * (1 + 0.2 * f), al[i],
+      drawDisc(x[i], yd[i], rd[i] * (0.55 + 0.45 * al[i]) * (1 + 0.2 * f), al[i],
         DCOL[c] + (255 - DCOL[c]) * f, DCOL[c + 1] + (250 - DCOL[c + 1]) * f, DCOL[c + 2] + (236 - DCOL[c + 2]) * f);
     }
   }
