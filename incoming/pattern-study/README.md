@@ -3305,7 +3305,7 @@
 | [Dalitz Plot](patterns/dalitz-plot.js) | 달리츠 도표 | 세 몸 붕괴의 달리츠 도표 안에서 네 공명 띠가 서로 간섭하고, 스핀 1과 2의 띠는 마디선에 끊겨요 |
 | [Hertz Dipole](patterns/hertz-dipole.js) | 헤르츠 쌍극자 | 패널 한가운데 가로로 누운 쌍극자의 전기력선이 선속 함수의 등고선으로 빛나요. 고리가 한 주기에 두 번 근원에서 끊겨 위아래로 달려가고, 양옆에는 선이 닿지 않는 영점 쐐기가 비어 있어요 |
 | [Duffing Spirals](patterns/duffing-spirals.js) | 더핑 흡인 영역 | LED 하나가 우물 둘인 진동자의 출발점이라서, 공이 호박색 우물과 청보라 우물 중 어디에 가라앉는지가 나선 띠로 칠해져요 |
-| [Waddington Landscape](patterns/waddington-landscape.js) | 와딩턴 지형 | 점토빛 기복 위로 구슬이 굴러 내려가며 갈림마다 제 빛깔을 얻고, 골짜기 끝은 갈라지고 다시 합쳐져요 |
+| [Waddington Landscape](patterns/waddington-landscape.js) | 와딩턴 지형 | 점토빛 기복 위로 구슬이 굴러 내려가며 갈림마다 제 빛깔을 얻고, 해가 돌고 구름 그림자가 지나가요 |
 | [Hard Hexagons](patterns/hard-hexagons.js) | 리드베리 차단 | 이웃 여섯이 들뜨면 못 들뜨는 원자 540개가 삼각 격자 위에서 호박, 청록, 자홍 세 부분격자 중 하나로 굳고 녹기를 되풀이해요 |
 
 ## 1판 갈래마다
