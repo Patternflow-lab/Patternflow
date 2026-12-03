@@ -11,14 +11,14 @@
 // @matrix 64x128
 // @knobs Waveform=-2..2, Partials=0..8, Cold=0..1, Drift=0..1
 //
-// Knob 1: Waveform. The drive scheme, one of five, rounded to the nearest whole value. -2 is A2: the page is cut to black and white with a 4 by 4 ordered dither and driven in 0.11 s, so each partial update moves the pigment barely past halfway and the earlier pages stay as grey ghosts. -1 is DU: black and white without dither, cut at the middle grey, driven in 0.24 s to about 80 percent. 0, the opening, is GC16: sixteen greys, and every capsule that changes flashes through the negative of its old and its new grey before it settles to about 90 percent. 1 is GL16: sixteen greys driven without the flash to about 70 percent, so ghosts linger. 2 is the three-pigment panel: black, red and white inks, the changing capsules shake three times, settle in black and white and then the red pigment comes up, falls back and comes up again over 1.1 s before it stays. Turning it starts a full refresh at once.
-// Knob 2: Partials. How many partial updates come between two full refreshes, rounded: at 0 every page flashes the whole panel (negative of the old page, light, negative of the new page, the new page, about 0.15 s each) and no ghost survives; at 2, the opening, every third page flashes; at 8 eight pages pile up their ghosts into a layered palimpsest before the flash wipes them.
-// Knob 3: Cold. The panel's temperature, from warm at 0 (the opening) to cold at 1. Cold pigment moves slowly: every phase of the waveform lasts up to four times as long and drives the pigment only 45 percent as far, so at 1 a transition smears over one to three seconds and never finishes, ghosts grow, and even a full refresh leaves the old page showing.
-// Knob 4: Drift. How far the composition moves from one page to the next. At 0 the shapes creep about a capsule a page and one shape in five is replaced every dozen pages or so; at 0.06, the opening, edges move 2 to 3 capsules a page and drag ghost trails behind them; toward 1 the shapes leap and are replaced more and more often, and at 1 every page is a fresh composition.
+// Knob 1: Waveform. The drive scheme, one of five, rounded to the nearest whole value. -2 is A2: the page is cut to black and white with a 4 by 4 ordered dither and driven for 0.11 s, so a partial update moves the pigment only about halfway and the earlier pages stay as grey ghosts. -1 is DU: black and white without dither, cut at the middle grey, driven for 0.24 s to about 75 percent. 0, the opening, is GC16: sixteen greys; every capsule that changes first flicks toward its own negative and back in 0.26 s, then is driven for 0.3 s to 70 to 85 percent. 1 is GL16: sixteen greys driven gently for 0.38 s to about 65 percent with no flicker, so ghosts linger. 2 is the three-pigment panel: black, red and white inks; the changing capsules shake three times, settle in black and white, then the red pigment comes up, sags and comes up again over 1 s. Turning it starts a full refresh at once.
+// Knob 2: Partials. How many partial updates come between two full refreshes, rounded. A full refresh drives every capsule to the negative of the old page, to black, to paper white and to the new page (0.11, 0.09, 0.09 and 0.26 s) and leaves no ghost; at 0 every page does it, at 2, the opening, every third page, and at 8 eight partial pages pile their ghosts up before the flash wipes them.
+// Knob 3: Cold. The panel's temperature, from warm at 0 (the opening) to cold at 1. Cold pigment is slow: at 1 the drive and shake phases last three times as long, the sweep crosses a line every 48 ms instead of 16, a partial drive reaches 56 percent as far, a flash 91 percent, and the pigment stalls in clouds about four capsules across (up to 47 percent less reach) that wander from page to page, so transitions smear, ghosts thicken and the page goes soft.
+// Knob 4: Drift. How far the composition moves between pages. At 0 the shapes travel about 3 capsules a page and each lives 5 to 15 pages; at 0.06, the opening, a little more; toward 1 they leap up to 26 capsules a page and more of them are replaced at random (a quarter of them each page at 0.5), and at 1 every page is a fresh composition.
 //
-// The pages. A page is drawn on the 32 by 64 capsule grid from a light gradient in two greys, a soft integer value noise, and five shapes painted over it in order: soft discs, wide bands (single or doubled), half rings cut by a soft line, and discs whose rim the noise pushes in and out. Each shape has a grey (dark, middle or a white cut), a heading and a lifetime; between pages the shapes travel and turn by an amount set by Drift, bounce off the margins, and when a lifetime runs out (or the dice say so, often at high Drift) the shape is replaced by a new one. A new page arrives 1.5 to 4 s after the last one began, the wait read from two clocks of 23.7 and 38.0 s, and never before the last waveform has finished.
+// The pages. A page is drawn on the 32 by 64 capsule grid: a ground that turns from paper to a grey field across a soft line the value noise bends, then eight shapes painted over it in order, each with a role (a light grey field, middle greys, dark shapes, a dark line, an accent, a white cut) and a kind (soft disc, band single or doubled, half ring, blob with a noisy rim, ruled patch). Between pages the shapes travel, turn and bounce off the margins by an amount Drift sets, and a shape whose lifetime runs out is replaced. A new page comes 1.5 to 4 s after the last one began, the wait read from two clocks of 23.7 and 38.0 s, and never before the last waveform has finished.
 //
-// The pigment. Each capsule holds a lightness 0..255 (the position of its black and white particles) and a red amount 0..255. A waveform is a list of phases; at the start of a phase every capsule being driven gets its destination (the negative of what it shows, paper white, the negative of its new grey, its new grey, or its red ink) and covers only a share of the way there: the phase's reach times the temperature's times the capsule's own, which differs by up to 16 percent from capsule to capsule, so ghosts come out mottled. A partial update drives only the capsules whose quantised target changed; a capsule whose target stayed keeps whatever ghost it carries until the next full refresh. Paper white is (198, 196, 184), the black pigment (26, 26, 30) and the red (176, 42, 38), so a flash never goes brighter than the paper.
+// The pigment. Each capsule holds a lightness 0..255 (where its black and white particles stand) and a red amount 0..255. A waveform is a list of phases; in each, a driven capsule covers only a share of the way to its destination: the phase's reach times the temperature's times its own, which differs by up to 16 percent from capsule to capsule, so ghosts come out mottled. A partial update drives only the capsules whose quantised target changed; one left alone keeps its ghost and takes a sixteenth of each driven neighbour's swing, so edges leave faint halos. The waveform crosses the panel one line of capsules at a time, from one of eight sides and corners picked from the clocks each page. Paper white is (198, 196, 184), the black pigment (26, 26, 30) and the red (176, 42, 38), so a flash never goes brighter than the paper.
 //
 // The capsules. Every capsule carries a fixed tone offset from an integer hash, and its four LEDs are lit 3 brighter at the top left and 8 darker at the bottom right, so the cell walls show faintly at a 2 LED pitch.
 //
@@ -31,7 +31,7 @@ const CH = 64;
 const NC = CW * CH;
 const NS = 8;
 const PRIME_STEP = 100000;
-const SWEEP_MS = 16; // the waveform runs down the panel a capsule row every 10 ms when warm, 30 when cold
+const SWEEP_MS = 16; // the waveform crosses a capsule line every 16 ms when warm, 48 when cold
 
 // phase kinds and curves
 const NEGOLD = 0, DARK = 1, LIGHT = 2, TARGET = 3, RED = 4, SHAKE = 5;
@@ -62,14 +62,14 @@ for (let i = 0; i < 1024; i++) {
 const SMOOTH = new Int32Array(256);
 for (let i = 0; i < 256; i++) SMOOTH[i] = (i * i * (768 - 2 * i)) >> 16;
 // the four drive curves, 0..256 over a phase: an ease, three bumps out and back, an
-// ease that overshoots and rings, and two bumps out and back
+// ease that overshoots and rings, and one bump out and back
 const CURVE = new Int32Array(4 * 257);
 for (let i = 0; i <= 256; i++) {
   CURVE[i] = (i * i * (768 - 2 * i)) >> 16;
   const b = SIN[(i * 6) & 1023];
   CURVE[257 + i] = (b * b) >> 20;
   CURVE[514 + i] = CURVE[i] + ((SIN[(i * 12) & 1023] * ((150 * (256 - i)) >> 8)) >> 14);
-  const f = SIN[(i * 4) & 1023];
+  const f = SIN[(i * 2) & 1023];
   CURVE[771 + i] = (f * f) >> 20;
 }
 // lightness (with a 32 margin each side for the capsule texture) to colour
@@ -352,6 +352,16 @@ function newPage(st) {
     lv[c] = v;
     rv[c] = r;
     const jc = coldM ? jit[c] - ((vnoise(((c & 31) << 5) + mx, ((c >> 5) << 5) + my, 0x5bd1e9) * coldM) >> 8) : jit[c];
+    // crosstalk: a capsule left alone takes a sixteenth of each driven neighbour's swing
+    let xt = 0;
+    if (!drv[c]) {
+      const x = c & 31, y = c >> 5;
+      if (x > 0 && drv[c - 1]) xt += tgt[c - 1] - a[c - 1];
+      if (x < 31 && drv[c + 1]) xt += tgt[c + 1] - a[c + 1];
+      if (y > 0 && drv[c - 32]) xt += tgt[c - 32] - a[c - 32];
+      if (y < 63 && drv[c + 32]) xt += tgt[c + 32] - a[c + 32];
+      xt >>= 4;
+    }
     for (let j = 0; j < n; j++) {
       if (drv[c]) {
         // after a full flash the capsules land as well as the flash went; a partial drive feels the cold
@@ -371,6 +381,9 @@ function newPage(st) {
         }
         r += (dr * ec) >> 8;
         r = r < 0 ? 0 : r > 255 ? 255 : r;
+      } else if (xt && st.pKind[j] === TARGET) {
+        v += xt;
+        v = v < 0 ? 0 : v > 255 ? 255 : v;
       }
       lv[(j + 1) * NC + c] = v;
       rv[(j + 1) * NC + c] = r;
@@ -388,7 +401,7 @@ function advance(st, us) {
   if (st.wave) {
     st.waveT += us;
     if (st.waveT >= st.total + (st.nl - 1) * st.sweep) {
-      // the last row has finished: the capsules keep where they ended
+      // the last line has finished: the capsules keep where they ended
       const o = st.nph * NC;
       for (let c = 0; c < NC; c++) {
         st.a[c] = st.lv[o + c];

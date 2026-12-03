@@ -11,17 +11,18 @@
 //
 // Cost. No libm call and no float runs after setup(); the sine is an integer
 // polynomial, square roots are counted out in integers and the noise is an
-// integer hash. The 2048 capsules (2 x 2 LED each) live in 39 KB from PFMem:
+// integer hash. The 2048 capsules (2 x 2 LED each) live in 40 KB from PFMem:
 // the settled lightness and red, the target and ink of the last page, the
-// drive flag, the per-capsule reach and tone, and six levels each of
-// lightness and red, where every capsule stands at the end of each phase of
-// the waveform under way. A new page (every 1.5 to 4 s) paints eight shapes
-// over the ground for each capsule and walks the waveform's phases once, so
-// that frame costs a few ms more. Any other frame does, per capsule row, a
-// search of at most five phase starts and one division for the curve, then per
-// capsule two level reads, two multiplies and clamps, and per LED one palette
-// read (three more multiplies where red pigment shows). Statics come to about
-// 5 KB. The clocks are microsecond integers.
+// drive flag, the per-capsule reach and tone, the line of the sweep each
+// capsule is on, and six levels each of lightness and red, where every capsule
+// stands at the end of each phase of the waveform under way. A new page (every
+// 1.5 to 4 s) paints eight shapes over the ground for each capsule and walks
+// the waveform's phases once, so that frame costs a few ms more. Any other
+// frame does, per line of the sweep (at most 79), a search of at most five
+// phase starts and one division for the curve, then per capsule two level
+// reads, a multiply and clamps, and per LED one palette read (three more
+// multiplies where red pigment shows). Statics come to about 10 KB. The clocks
+// are microsecond integers.
 
 #pragma once
 #include <Arduino.h>
@@ -369,6 +370,16 @@ void newPage() {
     rv[c] = (uint8_t)r;
     const int dc = drv[c];
     const int jc = coldM ? jit[c] - ((vnoise(((c & 31) << 5) + mx, ((c >> 5) << 5) + my, 0x5bd1e9) * coldM) >> 8) : jit[c];
+    // crosstalk: a capsule left alone takes a sixteenth of each driven neighbour's swing
+    int xt = 0;
+    if (!dc) {
+      const int x = c & 31, y = c >> 5;
+      if (x > 0 && drv[c - 1]) xt += tgt[c - 1] - ca_[c - 1];
+      if (x < 31 && drv[c + 1]) xt += tgt[c + 1] - ca_[c + 1];
+      if (y > 0 && drv[c - 32]) xt += tgt[c - 32] - ca_[c - 32];
+      if (y < 63 && drv[c + 32]) xt += tgt[c + 32] - ca_[c + 32];
+      xt >>= 4;
+    }
     for (int j = 0; j < n; j++) {
       if (dc) {
         // after a full flash the capsules land as well as the flash went; a partial drive feels the cold
@@ -387,6 +398,8 @@ void newPage() {
         }
         if (pKind[j] != SHAKE) v = clamp255(v + ((d * ec) >> 8));
         r = clamp255(r + ((dr * ec) >> 8));
+      } else if (xt && pKind[j] == TARGET) {
+        v = clamp255(v + xt);
       }
       lv[(j + 1) * NC + c] = (uint8_t)v;
       rv[(j + 1) * NC + c] = (uint8_t)r;
@@ -404,7 +417,7 @@ void advance(int32_t us) {
   if (wave) {
     waveT += us;
     if (waveT >= total + (nl - 1) * sweep) {
-      // the last row has finished: the capsules keep where they ended
+      // the last line has finished: the capsules keep where they ended
       const uint8_t* el = lv + nph * NC;
       const uint8_t* er = rv + nph * NC;
       for (int c = 0; c < NC; c++) {
@@ -458,7 +471,7 @@ void setup() {
     const int b = SIN[(i * 6) & 1023];
     CURVE[257 + i] = (int16_t)((b * b) >> 20);
     CURVE[514 + i] = (int16_t)(CURVE[i] + ((SIN[(i * 12) & 1023] * ((150 * (256 - i)) >> 8)) >> 14));
-    const int f = SIN[(i * 4) & 1023];
+    const int f = SIN[(i * 2) & 1023];
     CURVE[771 + i] = (int16_t)((f * f) >> 20);
   }
   static const int PAPER[3] = {198, 196, 184}, INK[3] = {26, 26, 30};
