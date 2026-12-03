@@ -5,15 +5,15 @@
 // Author:  patternflow-lab
 // Date:    2026-12-03
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: the time-reversal mirror of acoustics (Mathias Fink, around 1992, from memory), a wavefront as the sum of the wavelets of its sources (Christiaan Huygens, 1678, from memory), a wall of sources weighted by the cosine to its normal (Lord Rayleigh's integral, 1890s, from memory); simplified: no wave solver, every wavelet is a closed formula with the 1 / sqrt(r) falloff of a plane and no tail behind it, nothing reflects off the edges, the transducers replay a clean pulse at the recorded delay and strength and keep no waveform, and the field is summed on nodes 2 LED apart
+// Lineage: the time-reversal mirror of acoustics (Mathias Fink, around 1992, from memory), a wavefront as the sum of the wavelets of its sources (Christiaan Huygens, 1678, from memory), a wall of sources weighted by the cosine to its normal, as in Rayleigh's integral (from memory); simplified: no wave solver, every wavelet is a closed formula with the 1 / sqrt(r) falloff of a plane and no tail behind it, nothing reflects off the edges, the transducers replay a clean pulse at the recorded delay and strength and keep no waveform, and the field is summed on nodes 2 LED apart
 // Round:   329
 // ===============================
 // @matrix 64x128
 // @knobs Hue=0..1, Speed=0.5..3, Wave=0..1, Aperture=-1..1
 //
-// Knob 1: Hue. 0 to 1, opening at 0. Turns every colour round the wheel together. At 0 the outgoing crests are cyan, the incoming ones amber and the medium blue-violet; at 0.25 they are violet, green and red, at 0.5 amber, cyan and olive.
+// Knob 1: Hue. 0 to 1, opening at 0. Turns every colour round the wheel together. At 0 the outgoing crests are cyan, the incoming ones amber and the medium blue-violet; at 0.25 they are violet, green and crimson, at 0.5 red, blue and olive.
 // Knob 2: Speed. 0.5 to 3, opening at 2. The units of shot time that pass in a second: the wave runs 21.33 LED a unit and the whole schedule runs on the same clock. At 2 a ring crosses the 128 LED of the panel in 3 s and a new shot starts every 1 to 1.85 s; at 0.5 the crossing takes 12 s, at 3 it takes 2 s.
-// Knob 3: Wave. 0 to 1, opening at 0. The wavelength, 9 LED at 0 and 22 LED at 1, so a crest band is 4.5 to 11 LED wide. The spot a wave can be squeezed into is about half a wavelength, so the white focus grows from 4 to 10 LED across as the knob turns, and the wide bands are played 24% softer at 1.
+// Knob 3: Wave. 0 to 1, opening at 0. The wavelength, 9 LED at 0 and 22 LED at 1, so a crest band is 4.5 to 11 LED wide. The spot a wave can be squeezed into is about half a wavelength, so the white focus grows from about 4 to about 10 LED across as the knob turns, and the wide bands are played 24% softer at 1.
 // Knob 4: Aperture. -1 to 1, opening at 0.06. How far round the perimeter the mirror is populated, counted from the middle of the bottom edge: the bottom edge alone at -1, the bottom and both sides at 0.06, all four edges at 1, the last 12 LED of the row fading out. With the bottom edge alone the returning wave is a shallow arc that rises and only thickens near the source; with three edges it is a ring open at the top that closes to a round spot.
 //
 // The picture. A shot starts with a white flash at one to three points at least 12 LED from the edges. From each a
@@ -25,7 +25,7 @@
 // The record window T is the longest path from a source to an element, plus 0.6 units. After a pause of 0.4 to
 // 1.1 units the mirror replays: an element r LED from the source heard the pulse r / 21.33 units after the flash,
 // so it plays it r / 21.33 units before the end of the replay, the far ones first. Every wavelet then reaches the
-// source at the same instant, 2 T plus the pause after the flash, 4.5 to 7 s at Speed 2.
+// source at the same instant, 2 T plus the pause after the flash, 4 to 7 s at Speed 2.
 // The model. The incoming field at an LED is the sum over the elements of
 //   g_i / sqrt(r_i + 3) * cos(angle to the wall's normal) / sqrt(d_i + 3) * w(c (t - t_i) - d_i),
 // g_i the Aperture gain, r_i the distance element to source, d_i element to LED, t_i the firing time. The cosine
@@ -33,10 +33,11 @@
 // transducers and at the ends of each edge sit 76 more elements, so the row is sampled every 2.5 LED, under half
 // of 9 LED, and the wavelets leave the wall as one smooth front; past a wavelength of 13.5 LED the 72 carry the
 // field alone. The sum is scaled so the crest at the focus stands at 28 (9 / L)^0.3 / sqrt(L) as long as the
-// mirror spans 129 degrees seen from the source, and lower in proportion under that. That is about three times
-// the strength of the ring, the gain a wave in a plane gets from closing in. Where the incoming crest passes a
-// quarter of that height it leaves a white glow that fades in 0.7 units and spreads as it fades, the flash at
-// the focus. The wave runs through the focus and fades over the next 1.2 units.
+// mirror spans 129 degrees seen from the source, and lower in proportion under that. At 9 LED that is about
+// eleven times the strength of the arc when it is still 30 LED out, the gain a wave in a plane gets from
+// closing in. Where the incoming crest passes a quarter of that height it leaves a white glow that fades in 0.7
+// units and spreads as it fades, the flash at the focus. The wave runs through the focus and fades over the
+// next 1.2 units.
 // A faint dot marks each source from its flash until its wave has come back.
 // How it is drawn. Both fields are summed on a grid of 36 by 68 nodes 2 LED apart, each wavelet over the rows
 // and columns its annulus covers, from tables of distance and strength for every element and node, and are
@@ -44,8 +45,8 @@
 // The clocks. Shots start 2 to 3.7 units apart, 74% with one source, 21% with two and 5% with three, the later
 // sources of a shot up to 1.6 units late, so one or two rings are going out and one or two arcs coming in at
 // any moment. The schedule is run for 26.8 units before the first frame. The medium is a base of 38 with 20
-// lobes 11 to 24 LED wide, each on a path, a swell and a hue of its own with periods of 19 to 144 s, and a
-// band of light 7 LED deep beside the populated part of the mirror. The cyan drifts by up to 0.05 of the wheel
+// lobes of sigma 11 to 24 LED, each on a path, a swell and a hue of its own with periods of 19 to 144 s, and a
+// band of light 7 LED deep beside the populated part of the mirror. The cyan drifts by up to 0.036 of the wheel
 // on 37.9 and 23.3 s, the amber by 0.03 on 53.3 and 31.1 s.
 
 const W = 64, H = 128, N = W * H;
@@ -153,8 +154,8 @@ let palC = -9, palW = -9, HUE = 0, REACH = 154;
 const ap = (s) => 1 - sm(REACH, REACH + 12, s);
 function palette(hue, tr) {
   HUE = hue;
-  const hc = hue + 0.485 + 0.03 * sin(tr * TAU / 37.9) + 0.02 * sin(tr * TAU / 23.3);
-  const hw = hue + 0.095 + 0.018 * sin(tr * TAU / 53.3) + 0.012 * sin(tr * TAU / 31.1);
+  const hc = hue + 0.485 + 0.022 * sin(tr * TAU / 37.9) + 0.014 * sin(tr * TAU / 23.3);
+  const hw = hue + 0.1 + 0.018 * sin(tr * TAU / 53.3) + 0.012 * sin(tr * TAU / 31.1);
   if (abs(hc - palC) < 0.002 && abs(hw - palW) < 0.002) return;
   palC = hc; palW = hw;
   for (let k = 0; k <= KM; k++) {
@@ -441,15 +442,15 @@ export function draw(display, params) {
       const uo = FO[p], ui = FI[p];
       let dk = 1, ar = 0, ag = 0, ab = 0;
       if (uo > 0) {
-        const k = 3 * min(KM, (uo * TQ) | 0);
-        ar = LC[k]; ag = LC[k + 1]; ab = LC[k + 2];
+        const j = min(KM, (uo * TQ) | 0), k = 3 * j;
+        dk -= 0.4 * TMV[j]; ar = LC[k]; ag = LC[k + 1]; ab = LC[k + 2];
       } else {
         const v = TMV[min(KM, (-uo * TQ) | 0)];
         dk -= 0.55 * v; ar = v * TCO[0]; ag = v * TCO[1]; ab = v * TCO[2];
       }
       if (ui > 0) {
-        const k = 3 * min(KM, (ui * TQ) | 0);
-        ar += LW[k]; ag += LW[k + 1]; ab += LW[k + 2];
+        const j = min(KM, (ui * TQ) | 0), k = 3 * j;
+        dk -= 0.55 * TMV[j]; ar += LW[k]; ag += LW[k + 1]; ab += LW[k + 2];
       } else {
         const v = TMV[min(KM, (-ui * TQ) | 0)];
         dk -= 0.55 * v; ar += v * TCI[0]; ag += v * TCI[1]; ab += v * TCI[2];
