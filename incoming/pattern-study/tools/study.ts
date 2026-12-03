@@ -18,11 +18,11 @@
  * "// Knob N:" line for each knob.
  *
  * From round 331 on (KNOB_RULES_FROM) a pattern is also held to two rules of
- * 3 December, both in ROUND.md. Its knobs: K1 is not a plain knob (colour,
- * speed, brightness or size, by name, or by a picture whose form it does not
- * move), at most one of the four is, every other knob moves the form at least
- * SHAPE_FLOOR, and no two knobs in one round share a name or a plain kind
- * (knobs.ts). And its device twin: patterns/<slug>.h is there, compiles as a
+ * 3 December, both in ROUND.md. Its knobs: K1 is not a plain knob, one that
+ * sets colour, speed, brightness or size (known by its name, or by a picture
+ * whose form it does not move); at most one of the four is; every other knob
+ * moves the form at least SHAPE_FLOOR; and no two knobs in one round share a
+ * name or a plain kind (knobs.ts). And its device twin: patterns/<slug>.h is there, compiles as a
  * module, draws what the JavaScript draws and fits the board (twin.ts).
  *
  * The study keeps no pictures. Earlier rounds left a GIF and a knob sheet

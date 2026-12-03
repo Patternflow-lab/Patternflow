@@ -11,7 +11,7 @@
 //
 // Cost. Everything after setup() is integer arithmetic on three tables setup()
 // builds: a 1024-step sine, a stripe profile and a 16 by 16 palette of every
-// mix of the two stripe sets, so a LED costs a tile lookup, four multiplies
+// mix of the two stripe sets, so a LED costs two tile reads, six multiplies
 // for the two stripe phases, two profile reads and one palette read, where a
 // literal port would blend colours with nine more multiplies. No libm call
 // runs after setup(), nothing is allocated, and the statics come to about 6 KB.
