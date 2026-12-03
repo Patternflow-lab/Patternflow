@@ -64,7 +64,7 @@ const CROSS = [1, 7, 13, 19, 25, 26], CDIR = [-1, 1, -1, 1, -1, 1];
 const BAYS = [1, 4, 7, 10, 13], NB = BAYS.length; // the column of each queue lane; its exit lane is the next column
 const CAP = 5; // robots a bay takes: four in the lane and one on the pad
 const AISLE = 1, SLOT = 2, DOCK = 3, LANE = 4, PAD = 5;
-const PARK = 0, IDLE = 1, FETCH = 2, LIFTED = 3, TOSTN = 4, SERVE = 5, RETURN = 6, TODOCK = 7;
+const PARK = 0, IDLE = 1, FETCH = 2, LIFTED = 3, TOSTN = 4, SERVE = 5, RETURN = 6, HOMING = 7;
 
 // ---- the floor plan ---------------------------------------------------------------------------
 const KIND = new Uint8Array(NC), ACC = new Int16Array(NC).fill(-1), FORCED = new Int16Array(NC).fill(-1);
@@ -223,7 +223,7 @@ function arrive(st, r) {
   else if (r.mode === RETURN) {
     st.podAt[c] = r.pod; st.PS[r.pod] = c; st.resv[c] = 0; st.glow[c] = 1;
     r.pod = -1; r.mode = IDLE; r.trips++;
-  } else if (r.mode === TODOCK) r.mode = r.on ? IDLE : PARK;
+  } else if (r.mode === HOMING) r.mode = r.on ? IDLE : PARK;
 }
 
 function decide(st, r, ds, rem) {
@@ -281,7 +281,7 @@ function advance(st, kn, d) {
     if (r.on && r.mode === PARK) r.mode = IDLE;
     else if (!r.on && r.mode === IDLE && r.next < 0) {
       if (KIND[r.cell] === DOCK) r.mode = PARK;
-      else { r.mode = TODOCK; r.goal = cid(i - NBASE, 1); r.fin = i - NBASE; }
+      else { r.mode = HOMING; r.goal = cid(i - NBASE, 1); r.fin = i - NBASE; }
     }
   }
   st.rq -= ds * 0.09 * kn.fleet;
