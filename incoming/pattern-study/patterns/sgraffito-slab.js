@@ -71,8 +71,8 @@ function hsv(h, s, v) {
   return [r * 255, g * 255, b * 255];
 }
 
-function makeNoise(r, sx, sy) {
-  const gw = ceil(W / sx) + 2, gh = ceil(H / sy) + 2;
+function makeNoise(r, sx, sy, w, h) {
+  const gw = ceil((w || W) / sx) + 2, gh = ceil((h || H) / sy) + 2;
   const L = new Float32Array(gw * gh);
   for (let i = 0; i < L.length; i++) L[i] = r() * 2 - 1;
   return (x, y) => {
@@ -102,6 +102,10 @@ export function setup(P) {
       P.edge[i] = n3(x + 0.5, y + 0.5);
       P.T[i] = cl(0.55 * n4(x + 0.5, y + 0.5) * 1.6, -1, 1);
     }
+  P.hole = new Float32Array(4 * N);
+  const nh = makeNoise(rg, 11, 15, 2 * W, 2 * H);
+  for (let y = 0; y < 2 * H; y++)
+    for (let x = 0; x < 2 * W; x++) P.hole[y * 2 * W + x] = nh(x + 0.5, y + 0.5);
   const r = P.rs;
   P.slots = [
     { st: null, wait: 0.2 },
@@ -188,7 +192,7 @@ function spawnStroke(P) {
   st.aimx = 32;
   st.aimy = 64;
   for (let c = 0; c < 6; c++) {
-    const x = 12 + 40 * r(), y = 16 + 96 * r();
+    const x = 8 + 48 * r(), y = 8 + 112 * r();
     const dd = P.blk[(y >> 3) * 8 + (x >> 3)] + 0.04 * r();
     if (dd < ba) { ba = dd; st.aimx = x; st.aimy = y; }
   }
@@ -270,8 +274,8 @@ function stepStroke(P, st, dt) {
       if (s + st.sw.Ls + 14 > st.L) st.L = s + st.sw.Ls + 14;
     }
     const dx = st.x - W / 2, dy = st.y - H / 2;
-    const ex = max(0, abs(dx) - (W / 2 - 16)) / 12;
-    const ey = max(0, abs(dy) - (H / 2 - 20)) / 16;
+    const ex = max(0, abs(dx) - (W / 2 - 15)) / 12;
+    const ey = max(0, abs(dy) - (H / 2 - 14)) / 12;
     const prox = min(1, max(ex, ey));
     if (prox > 0) {
       let da = atan2(st.aimy - st.y, st.aimx - st.x) - st.th;
@@ -323,7 +327,7 @@ function startBrush(P) {
     const u = umin + i * 0.5;
     tab.push(A1 * sin(0.047 * u + ph1) + 2 * sin(0.113 * u + ph2) + 1.2 * sin(0.231 * u + ph3));
   }
-  const keep = r() < 0.12 ? 0.12 + 0.18 * r() : 0.55 + 0.35 * r();
+  const keep = r() < 0.12 && P.F > 0.1 ? 0.12 + 0.18 * r() : 0.55 + 0.35 * r();
   P.brushes.push({
     nx, ny, umin, feather, tab,
     f: smin - margin, fOld: smin - margin, fEnd: smax + margin + 8,
@@ -331,13 +335,14 @@ function startBrush(P) {
     g: -log(keep),
     tone: (r() * 2 - 1) * 0.85,
     tp: ph4,
+    ox: floor(r() * W), oy: floor(r() * H),
   });
 }
 
 function applyBrush(P, b, dt) {
   b.fOld = b.f;
   b.f += b.v * dt;
-  const D = P.D, T = P.T, tab = b.tab, nx = b.nx, ny = b.ny, fe = b.feather, inv = 1 / fe;
+  const D = P.D, T = P.T, hole = P.hole, tab = b.tab, nx = b.nx, ny = b.ny, fe = b.feather, inv = 1 / fe;
   for (let y = 0; y < H; y++) {
     const cy = y + 0.5;
     for (let x = 0; x < W; x++) {
@@ -353,8 +358,10 @@ function applyBrush(P, b, dt) {
       const dC = cNew - cOld;
       if (dC <= 0) continue;
       const i = y * W + x;
-      D[i] *= exp(-b.g * dC);
-      const frac = cOld < 0.999 ? dC / (1 - cOld) : 1;
+      const hm = sstep((hole[(y + b.oy) * 2 * W + x + b.ox] - 0.05) / 0.4);
+      const e = 1 - 0.85 * hm;
+      D[i] *= exp(-b.g * dC * e);
+      const frac = cOld < 0.999 ? (dC / (1 - cOld)) * e : e;
       const tone = b.tone + 0.12 * sin(0.9 * u + b.tp);
       T[i] += (tone - T[i]) * frac;
     }
@@ -392,10 +399,10 @@ function sim(P, dt) {
       stepStroke(P, sl.st, dt);
       if (sl.st.out) {
         sl.st = null;
-        sl.wait = (0.2 + 1.0 * r()) / P.E;
+        sl.wait = 0.2 + 1.0 * r();
       }
     } else {
-      sl.wait -= dt;
+      sl.wait -= dt * P.E;
       if (sl.wait <= 0 && (k < 2 || P.E > 0.5)) sl.st = spawnStroke(P);
     }
   }
