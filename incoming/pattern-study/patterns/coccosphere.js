@@ -40,8 +40,11 @@ for (let i = 0; i < 1024; i++) SIN[i] = Math.round(Math.sin((i * 2 * Math.PI) / 
 const ATAN = new Int32Array(1025);
 for (let i = 0; i <= 1024; i++) ATAN[i] = Math.round((Math.atan(i / 1024) * 4096) / (2 * Math.PI));
 // square root of rho squared: index in 1/1024 of rho squared, value rho in 1/1024
-const SQ = new Int32Array(2048);
-for (let i = 0; i < 2048; i++) SQ[i] = Math.round(Math.sqrt(i / 1024) * 1024);
+const SQ = new Int32Array(1664);
+for (let i = 0; i < 1664; i++) SQ[i] = Math.round(Math.sqrt(i / 1024) * 1024);
+// 2^26 over d, rounded up: the ratio of two plane coordinates is a multiply and a shift, not a division
+const RC = new Int32Array(1280);
+for (let d = 1; d < 1280; d++) RC[d] = Math.floor((67108864 + d - 1) / d);
 // the tooth count: 6 on a doubling every 20 steps of a tenth of a turn of the knob
 const TTAB = new Int32Array(41);
 for (let j = 0; j <= 40; j++) TTAB[j] = Math.round(6 * Math.pow(2, j / 20));
@@ -150,8 +153,8 @@ function newState() {
     hOn: new Int32Array(MAXP), hAng: new Int32Array(MAXP), hHue: new Int32Array(MAXP), hSway: new Int32Array(MAXP), hTum: new Int32Array(MAXP),
     P: new Int32Array(MAXP * 9),
     M: new Int32Array(9), Mk: new Int32Array(9),
-    IT: new Int32Array(2 * MAXP * 12), ITw: new Int32Array(2 * MAXP), ITa: new Int32Array(2 * MAXP), ITd: new Int32Array(2 * MAXP), ITr: new Int32Array(2 * MAXP), ITi: new Int32Array(2 * MAXP),
-    KEY: new Int32Array(2 * MAXP), ORD: new Int32Array(2 * MAXP), n: 0, SIT: new Int32Array(MAXP * 12), sn: 0,
+    IT: new Int32Array(MAXP * 12), ITw: new Int32Array(MAXP), ITa: new Int32Array(MAXP), ITd: new Int32Array(MAXP), ITr: new Int32Array(MAXP), ITi: new Int32Array(MAXP),
+    KEY: new Int32Array(MAXP), ORD: new Int32Array(MAXP), n: 0, SIT: new Int32Array(MAXP * 12), sn: 0,
     TIP: new Int32Array(32), SPEC: new Int32Array(65), HUE: new Int32Array(65), SLOPE: new Int32Array(65),
     fb: new Uint8Array(W * H * 3), cx: 512, cy: 880, expo: 72,
   };
@@ -218,7 +221,7 @@ export function update(dt, input, params) {
   const n = 28 + (((q1 < 0 ? 20 * q1 : 12 * q1) + 512) >> 10);
   if (n !== st.N) lattice(st, n);
   st.T = TTAB[(q2 * 10 + 512) >> 10];
-  st.ovq = 575 + (q3 < 0 ? (q3 * 195) >> 10 : (q3 * 305) >> 10);
+  st.ovq = 575 + (q3 < 0 ? (q3 * 195) >> 10 : (q3 * 225) >> 10);
   st.aq = q4;
   let al = (DEL[n] * st.ovq) >> 16;
   if (al > 155) al = 155;
@@ -437,14 +440,12 @@ function plate(st, k, far) {
       }
       // angle round the plate in 4096 steps a turn
       const au = u < 0 ? -u : u, av = v < 0 ? -v : v;
-      let th;
-      if (au >= av) {
-        const a = ATAN[((av << 10) / au) | 0];
-        th = u >= 0 ? (v >= 0 ? a : 4096 - a) : v >= 0 ? 2048 - a : 2048 + a;
-      } else {
-        const a = 1024 - ATAN[((au << 10) / av) | 0];
-        th = u >= 0 ? (v >= 0 ? a : 4096 - a) : v >= 0 ? 2048 - a : 2048 + a;
-      }
+      const swp = au < av;
+      const nu = swp ? au : av, de = swp ? av : au;
+      const a0 = de ? ATAN[(nu * RC[de]) >> 16] : 0;
+      const a = swp ? 1024 - a0 : a0;
+      const sg = (u ^ v) >> 31;
+      const th = (u < 0 ? 2048 : (v < 0 ? 4096 : 0)) + ((a ^ sg) - sg);
       const tt = th * T;
       const tc = tt & 4095;
       let jt = (tt + 2048) >> 12;

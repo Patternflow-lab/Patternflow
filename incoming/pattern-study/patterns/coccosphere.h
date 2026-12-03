@@ -56,7 +56,8 @@ float acid = 0.06f;
 
 int16_t SIN[1024];      // Q14, 1024 steps a turn
 int16_t ATAN[1025];     // atan(i / 1024) in 4096 steps a turn, 0..512
-uint16_t SQ[2048];      // rho in 1/1024 from rho squared in 1/1024
+uint16_t SQ[1664];      // rho in 1/1024 from rho squared in 1/1024
+uint32_t RC[1280];      // 2^26 over d, rounded up: a ratio of two plane coordinates is a multiply and a shift
 uint8_t TTAB[41];       // tooth counts
 int32_t DEL[MAXP + 1];  // neighbour spacing of the lattice
 uint8_t SPECP[129];
@@ -76,9 +77,9 @@ int rate[MAXP];
 int hOn[MAXP], hAng[MAXP], hHue[MAXP], hSway[MAXP], hTum[MAXP];
 int16_t P[MAXP * 9];
 int M[9], Mk[9];
-int32_t IT[2 * MAXP * 12];
-int ITw[2 * MAXP], ITa[2 * MAXP], ITd[2 * MAXP], ITr[2 * MAXP], ITi[2 * MAXP];
-int KEY[2 * MAXP], ORD[2 * MAXP];
+int32_t IT[MAXP * 12];
+int ITw[MAXP], ITa[MAXP], ITd[MAXP], ITr[MAXP], ITi[MAXP];
+int KEY[MAXP], ORD[MAXP];
 int32_t SIT[MAXP * 12];
 int sn = 0;
 int TIP[32], SPEC[65], HUE[65], SLOPE[65];
@@ -146,7 +147,8 @@ void setup() {
     SIN[i] = (int16_t)PFMath::ifloor(sinf((float)i * (TWO_PI / 1024.0f)) * 16384.0f + 0.5f);
   for (int i = 0; i <= 1024; i++)
     ATAN[i] = (int16_t)PFMath::ifloor(atanf((float)i / 1024.0f) * (4096.0f / TWO_PI) + 0.5f);
-  for (int i = 0; i < 2048; i++) SQ[i] = (uint16_t)PFMath::ifloor(sqrtf((float)i / 1024.0f) * 1024.0f + 0.5f);
+  for (int i = 0; i < 1664; i++) SQ[i] = (uint16_t)PFMath::ifloor(sqrtf((float)i / 1024.0f) * 1024.0f + 0.5f);
+  for (uint32_t d = 1; d < 1280; d++) RC[d] = (67108864u + d - 1u) / d;
   for (int j = 0; j <= 40; j++) TTAB[j] = (uint8_t)PFMath::ifloor(6.0f * powf(2.0f, (float)j / 20.0f) + 0.5f);
   for (int n = 8; n <= MAXP; n++) DEL[n] = PFMath::ifloor((3.809f / sqrtf((float)n)) * 1024.0f * 64.0f / TWO_PI + 0.5f);
   for (int i = 0; i <= 128; i++) SPECP[i] = (uint8_t)PFMath::ifloor(255.0f * powf((float)i / 128.0f, 16.0f) + 0.5f);
@@ -240,7 +242,7 @@ void update(float dt, const InputFrame& input) {
   const int n = 28 + (((q1 < 0 ? 20 * q1 : 12 * q1) + 512) >> 10);
   if (n != N) lattice(n);
   T = TTAB[(q2 * 10 + 512) >> 10];
-  ovq = 575 + (q3 < 0 ? (q3 * 195) >> 10 : (q3 * 305) >> 10);
+  ovq = 575 + (q3 < 0 ? (q3 * 195) >> 10 : (q3 * 225) >> 10);
   aq = q4;
   int al = (DEL[n] * ovq) >> 16;
   if (al > 155) al = 155;
@@ -468,7 +470,7 @@ void plate(int k, bool far) {
       const int au = u < 0 ? -u : u, av = v < 0 ? -v : v;
       const bool swp = au < av;
       const int nu = swp ? au : av, de = swp ? av : au;
-      const int a0 = de ? ATAN[(nu << 10) / de] : 0;
+      const int a0 = de ? ATAN[(int)(((uint32_t)nu * RC[de]) >> 16)] : 0;
       const int a = swp ? 1024 - a0 : a0;
       const int sg = (u ^ v) >> 31;
       const int th = (u < 0 ? 2048 : (v < 0 ? 4096 : 0)) + ((a ^ sg) - sg);
