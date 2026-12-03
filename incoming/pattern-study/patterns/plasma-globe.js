@@ -11,12 +11,36 @@
 // @matrix 64x128
 // @knobs Fingers=1..4, Forks=0..1, Pressure=0..1, Gas=0..1
 //
-// Knob 1: Fingers. 1 to 4, opening at 1. placeholder
-// Knob 2: Forks. 0 to 1, opening at 1. placeholder
-// Knob 3: Pressure. 0 to 1, opening at 0. placeholder
-// Knob 4: Gas. 0 to 1, opening at 0.06. placeholder
+// Knob 1: Fingers. 1 to 4, opening at 1. How many fingers touch the glass: at 1 one bundle of filaments runs from the ball to one glowing pad, at 2 there are two pads and two bundles, at 4 four, and between whole numbers the next pad fades in while its pull on the filaments grows from nothing to full. A quarter of the filaments stay free at every setting, and at Pressure 0 three of ten are bound to the first finger.
+// Knob 2: Forks. 0 to 1, opening at 1. How much each filament branches: at 0 every filament is a bare wire, at 0.5 two or three side branches of 18 to 52 LED hang off each, and at 1 there are five, with a short twig of 5 to 14 LED on each.
+// Knob 3: Pressure. 0 to 1, opening at 0. The gas pressure: at 0 there are 9 to 11 fat, slow filaments that live 0.9 to 2.4 s, with a wide soft glow and a lot of haze; at 1 there are 24 to 32 hair-thin ones that live 0.16 to 0.44 s, with less than half the haze and about a third of the branches.
+// Knob 4: Gas. 0 to 1, opening at 0.06. Which gas fills the globe: argon violet at 0, xenon blue-white at 0.33, helium pink at 0.67, neon orange at 1. Each gas also discharges in its own way, so the form moves with the colour: against argon, xenon filaments are 15 percent thinner, 15 percent more numerous and branch 20 percent more, helium ones 15 percent wider, 10 percent fewer and branch 15 percent less, neon ones 35 percent wider, 20 percent fewer and branch 30 percent less.
 //
-// placeholder, rewritten at the end
+// The whole picture goes into one 16-bit accumulator of 64 by 128 LEDs, where 256 is 1.0, and a 1024-entry
+// ramp turns it into colour at the end. The ramp runs from the gas's halo colour through its mid colour to its
+// core colour as the sum rises, so a lone filament is violet with a pale centre and a bundle or a crossing goes
+// white-hot. The haze is a radial table (27 LED, squashed to 0.8 along y) worth 26 units at Pressure 0 and 11 at
+// 1, swelling by up to 13 percent on three clocks of 37, 73 and 23 s.
+// Filaments: a pool of 9 to 36 (the count comes from Pressure, Gas and two slow clocks of 43 and 72 s). Each
+// starts 3 LED from the ball (x 32, y 64) and is a polyline with a vertex every 3 LED. It runs to a free
+// point 100 LED out in the direction that is the widest gap among the free filaments, best of six random
+// tries weighted by how active the gas is that way (three slow waves round the ball), or, when it is bound to a
+// finger, to that finger's pad. Its sideways offset is two sines of up to 5 LED (3 at Pressure 1) times a ramp
+// that grows from the ball, plus a kink of up to 2.2 LED a vertex read from a table of fixed random bytes and
+// eased over time; a bound filament also fans out between the ball and the pad and pinches into the pad. A
+// filament lives 0.5 to 1.4 units, a unit lasts 1.7 s at Pressure 0 and 0.31 s at 1, and it fades out over
+// 0.1 s while its replacement fades in over 0.09 s. Which finger a filament goes to comes from a ticket it is
+// born with, so turning Fingers moves filaments at once. Each filament carries five forks whose places, sides,
+// lengths and bends are fixed at birth by hashing its seed; fork j shows when Forks passes its threshold and
+// grows to full length over a sixth of the knob.
+// Strokes: a stroke is stepped along its long axis one LED at a time, and each step adds one row of a table
+// of cross-sections, a core of 0.6 to 0.9 LED sigma with a glow of 1.2 to 3 and a skirt of 2.5 to 6.5, in ten
+// widths and eight sub-LED positions. Pressure 1 picks the narrowest, Pressure 0 the glow of 1.8 to 2 LED.
+// The fingers sit on a rim 26 LED from the middle across and 54 up and down, each wandering on four clocks
+// of 17 to 109 s. A pad is a table sprite with a body and rings that travel outwards at 6 LED a second.
+// The first update runs 21 steps of 1/30 s, so the globe is already going when the first frame is drawn.
+// After setup everything is integer or table work, and the clocks are wrapping 32-bit phases, so
+// plasma-globe.h draws the same picture from the same random draws.
 
 const W = 64, H = 128, N = W * H, CX = 32, CY = 64, R0 = 3;
 const NCLS = 10, NSF = 8, NTAP = 14, TAPOFF = 6;
@@ -104,14 +128,14 @@ const PH = 16, PW = 33;
 const PADV = new Uint16Array(PW * PW), PADRI = new Uint8Array(PW * PW), RIPENV = new Uint8Array(PW * PW), RING = new Uint8Array(256);
 for (let y = 0; y < PW; y++) for (let x = 0; x < PW; x++) {
   const dx = x - PH, dy = y - PH, r2 = dx * dx + dy * dy, r = Math.sqrt(r2), i = y * PW + x;
-  PADV[i] = Math.floor(256 * (0.8 * Math.exp(-r2 / (2 * 2.8 * 2.8)) + 0.56 * Math.exp(-r2 / (2 * 4.2 * 4.2)) + 0.2 * Math.exp(-r2 / (2 * 8 * 8))) + 0.5);
+  PADV[i] = Math.floor(256 * (0.65 * Math.exp(-r2 / (2 * 2.8 * 2.8)) + 0.5 * Math.exp(-r2 / (2 * 4.2 * 4.2)) + 0.2 * Math.exp(-r2 / (2 * 8 * 8))) + 0.5);
   PADRI[i] = Math.floor(r * 256 / 7 + 0.5) & 255;
   const t = cl((r - 3) / 3, 0, 1);
   RIPENV[i] = Math.floor(255 * Math.exp(-r / 8) * t * t * (3 - 2 * t) + 0.5);
 }
 for (let k = 0; k < 256; k++) { const c = Math.max(0, Math.cos(k * 2 * Math.PI / 256)); RING[k] = Math.floor(128 * c * c + 0.5); }
 // what each gas does to the discharge: width of the filaments, how many there are, how much they branch
-const GW = [1.0, 0.8, 1.2, 1.5], GN = [1.0, 1.25, 0.8, 0.6], GK = [1.0, 1.3, 0.8, 0.6];
+const GW = [1.0, 0.85, 1.15, 1.35], GN = [1.0, 1.15, 0.9, 0.8], GK = [1.0, 1.2, 0.85, 0.7];
 const BAY = [0, 2, 0, 2, 3, 1, 3, 1, 0, 2, 0, 2, 3, 1, 3, 1];
 
 // gas colours, each [halo, mid, core]: argon, xenon, helium, neon
@@ -172,8 +196,8 @@ function bindOf(S, u) {
 // how active the gas is toward direction (ux, uy): three slow waves round the ball
 function act(S, ux, uy) {
   const s2 = 2 * ux * uy, c2 = ux * ux - uy * uy, s3 = 3 * uy - 4 * uy * uy * uy, c3 = 4 * ux * ux * ux - 3 * ux;
-  const v = 1 + 0.42 * (0.8 * (uy * S.cS[0] + ux * S.sS[0]) + 0.6 * (s2 * S.cS[1] + c2 * S.sS[1]) + 0.4 * (s3 * S.cS[2] + c3 * S.sS[2]));
-  return v < 0.4 ? 0.4 : v > 1.6 ? 1.6 : v;
+  const v = 1 + 0.6 * (0.8 * (uy * S.cS[0] + ux * S.sS[0]) + 0.6 * (s2 * S.cS[1] + c2 * S.sS[1]) + 0.4 * (s3 * S.cS[2] + c3 * S.sS[2]));
+  return v < 0.4 ? 0.4 : v > 1.45 ? 1.45 : v;
 }
 
 function spawn(S) {
@@ -216,7 +240,7 @@ function spawn(S) {
     f.fp[o + 1] = 0.18 + 0.72 * h(b + 1);
     f.fp[o + 2] = h(b + 2) < 0.5 ? -1 : 1;
     f.fp[o + 3] = (0.35 + 0.65 * h(b + 3)) * IDX;
-    f.fp[o + 4] = 14 + 30 * h(b + 4);
+    f.fp[o + 4] = 18 + 34 * h(b + 4);
     f.fp[o + 5] = (h(b + 5) - 0.5) * 0.05 * IDX;
     f.fp[o + 6] = h(b + 6);
     f.fp[o + 7] = (h(b + 7) < 0.5 ? -1 : 1) * (1.2 + 1.8 * h(b + 8)) / 6.2832;
@@ -255,7 +279,7 @@ function derive(S) {
   S.gn = lerp(GN[gk], GN[gk + 1], gf);
   S.slots = Math.min(NFK, NFK * gkf) - 3.4 * p;
   S.lenS = lerp(1, 0.5, p);
-  S.sigC = lerp(1.0, 0.64, p) * gw;
+  S.sigC = lerp(0.92, 0.64, p) * gw;
   S.gi = lerp(1, 0.62, p);
   S.hz = lerp(26, 11, p);
   S.jr = lerp(3.2, 6.5, p);
@@ -273,7 +297,7 @@ function step(S, us) {
   S.fl[1] = (S.fl[1] + Math.imul(us, 20303)) >>> 0;
   S.rp = (S.rp + Math.imul(us, 3681)) >>> 0;
   for (let i = 0; i < 3; i++) { const j = S.sa[i] >>> 22; S.sS[i] = SF[j]; S.cS[i] = SF[(j + 256) & 1023]; }
-  S.swell = 1 + 0.1 * SF[S.sw[0] >>> 22] + 0.07 * SF[S.sw[1] >>> 22] + 0.06 * SF[S.sw[2] >>> 22];
+  S.swell = 1 + 0.06 * SF[S.sw[0] >>> 22] + 0.04 * SF[S.sw[1] >>> 22] + 0.035 * SF[S.sw[2] >>> 22];
   S.flick = 1 + 0.05 * SF[S.fl[0] >>> 22] + 0.03 * SF[S.fl[1] >>> 22];
 
   weights(S);
@@ -286,7 +310,7 @@ function step(S, us) {
   }
 
   const p = S.p;
-  let nT = floor((8 + 18 * p * (0.9 + 0.1 * p) + (1 + 2 * p) * 0.6 * (SF[S.nm[0] >>> 22] + SF[S.nm[1] >>> 22])) * S.gn + 0.5);
+  let nT = floor((10 + 18 * p * (0.9 + 0.1 * p) + (1 + 2 * p) * 0.6 * (SF[S.nm[0] >>> 22] + SF[S.nm[1] >>> 22])) * S.gn + 0.5);
   nT = cl(nT, 6, 40);
   S.nT = nT;
   S.fsh = 1 - Math.min(0.75, (3 + 1.5 * p) * S.wsum / nT);
@@ -435,7 +459,7 @@ function drawFilament(S, f, alpha) {
   const ac = act(S, ux, uy);
   const ibase = 256 * 0.82 * f.inten * S.gi * ac, sbase = S.sigC * f.wid;
   const slot = floor(f.jclk), ut0 = f.jclk - slot, ut = ut0 * ut0 * (3 - 2 * ut0);
-  const fz = 1 + 0.8 * p, bq = 1 - 0.35 * bs;
+  const fz = 1 + 0.3 * p, bq = 1 - 0.5 * bs * (1 - 0.6 * p);
   for (let k = 0; k <= n; k++) {
     const d = R0 + k * stp, s = d * rs;
     let sb = s * bs; sb = sb > 1 ? 1 : sb;
@@ -467,7 +491,7 @@ function drawFilament(S, f, alpha) {
       const a = cl((fk - fp[o]) * 6, 0, 1) * cl(S.slots - j, 0, 1) * (1 - sm(0.45, 0.8, (R0 + k0 * stp) * rs * bs)) * (1 - 0.7 * bs);
       if (a < 0.02) continue;
       const len = fp[o + 4] * S.lenS * (0.4 + 0.6 * a);
-      const nb2 = branch(S, MX[k0], MY[k0], ba + fp[o + 2] * fp[o + 3], len, fp[o + 5], fp[o + 6], fp[o + 7], clk, MS[k0] * 0.8, MI[k0] * 0.62, 36, seed + j * 977, slot, ut, FX, FY, FI_, FS, FH);
+      const nb2 = branch(S, MX[k0], MY[k0], ba + fp[o + 2] * fp[o + 3], len, fp[o + 5], fp[o + 6], fp[o + 7], clk, MS[k0] * 0.85, MI[k0] * 0.7, 36, seed + j * 977, slot, ut, FX, FY, FI_, FS, FH);
       stroke(acc, FX, FY, FI_, FS, nb2, alpha * a);
       if (fk > 0.5) {
         const a2 = cl((fk - fp[o + 8]) * 5, 0, 1) * a * (1 - 0.8 * p);
@@ -489,7 +513,7 @@ function buildRamp(S, gq, pq) {
   const col = [0, 1, 2].map((l) => [0, 1, 2].map((c) => lerp(GAS[gi][l][c], GAS[gi + 1][l][c], gf)));
   const R = S.ramp;
   for (let a = 0; a < 1024; a++) {
-    const x = a / 256, w1 = sm(0.1, 0.8, x), w2 = sm(0.7, 2.2, x);
+    const x = a / 256, w1 = sm(0.1, 0.8, x), w2 = sm(0.8, 2.4, x);
     for (let c = 0; c < 3; c++) {
       const mix = (col[0][c] * (1 - w1) + col[1][c] * w1) * (1 - w2) + col[2][c] * w2;
       let vi = floor(x * mix * RG * 256);

@@ -63,7 +63,7 @@ const float GAS[4][3][3] = {
     {{0.9f, 0.14f, 0.03f}, {1.0f, 0.3f, 0.05f}, {1.0f, 0.78f, 0.5f}},
 };
 // what each gas does to the discharge: width of the filaments, how many there are, how much they branch
-const float GW[4] = {1.0f, 0.8f, 1.2f, 1.5f}, GN[4] = {1.0f, 1.25f, 0.8f, 0.6f}, GK[4] = {1.0f, 1.3f, 0.8f, 0.6f};
+const float GW[4] = {1.0f, 0.85f, 1.15f, 1.35f}, GN[4] = {1.0f, 1.15f, 0.9f, 0.8f}, GK[4] = {1.0f, 1.2f, 0.85f, 0.7f};
 const uint8_t BAY[16] = {0, 2, 0, 2, 3, 1, 3, 1, 0, 2, 0, 2, 3, 1, 3, 1};
 
 float SF[1024];             // sine, 1024 steps a turn
@@ -207,7 +207,7 @@ void setup() {
     for (int x = 0; x < PW; x++) {
       const float dx = (float)(x - PH), dy = (float)(y - PH), r2 = dx * dx + dy * dy, r = sqrtf(r2);
       const int i = y * PW + x;
-      PADV[i] = (uint16_t)PFMath::ifloor(256.0f * (0.8f * expf(-r2 / (2.0f * 2.8f * 2.8f)) + 0.56f * expf(-r2 / (2.0f * 4.2f * 4.2f)) +
+      PADV[i] = (uint16_t)PFMath::ifloor(256.0f * (0.65f * expf(-r2 / (2.0f * 2.8f * 2.8f)) + 0.5f * expf(-r2 / (2.0f * 4.2f * 4.2f)) +
                                                      0.2f * expf(-r2 / (2.0f * 8.0f * 8.0f))) + 0.5f);
       PADRI[i] = (uint8_t)(PFMath::ifloor(r * 256.0f / 7.0f + 0.5f) & 255);
       const float t = clf((r - 3.0f) / 3.0f, 0.0f, 1.0f);
@@ -278,8 +278,8 @@ inline int bindOf(float u) {
 // how active the gas is toward direction (ux, uy): three slow waves round the ball
 inline float act(float ux, float uy) {
   const float s2 = 2.0f * ux * uy, c2 = ux * ux - uy * uy, s3 = 3.0f * uy - 4.0f * uy * uy * uy, c3 = 4.0f * ux * ux * ux - 3.0f * ux;
-  const float v = 1.0f + 0.42f * (0.8f * (uy * cS[0] + ux * sS[0]) + 0.6f * (s2 * cS[1] + c2 * sS[1]) + 0.4f * (s3 * cS[2] + c3 * sS[2]));
-  return v < 0.4f ? 0.4f : v > 1.6f ? 1.6f : v;
+  const float v = 1.0f + 0.6f * (0.8f * (uy * cS[0] + ux * sS[0]) + 0.6f * (s2 * cS[1] + c2 * sS[1]) + 0.4f * (s3 * cS[2] + c3 * sS[2]));
+  return v < 0.4f ? 0.4f : v > 1.45f ? 1.45f : v;
 }
 
 void spawn(Fil& f) {
@@ -341,7 +341,7 @@ void spawn(Fil& f) {
     o[1] = 0.18f + 0.72f * hf(seed, b + 1);
     o[2] = hf(seed, b + 2) < 0.5f ? -1.0f : 1.0f;
     o[3] = (0.35f + 0.65f * hf(seed, b + 3)) * IDX;
-    o[4] = 14.0f + 30.0f * hf(seed, b + 4);
+    o[4] = 18.0f + 34.0f * hf(seed, b + 4);
     o[5] = (hf(seed, b + 5) - 0.5f) * 0.05f * IDX;
     o[6] = hf(seed, b + 6);
     o[7] = (hf(seed, b + 7) < 0.5f ? -1.0f : 1.0f) * (1.2f + 1.8f * hf(seed, b + 8)) / 6.2832f;
@@ -389,7 +389,7 @@ inline void derive() {
   const float sl = (float)NFK * gkf;
   slots = (sl < (float)NFK ? sl : (float)NFK) - 3.4f * p;
   lenS = lerpf(1.0f, 0.5f, p);
-  sigC = lerpf(1.0f, 0.64f, p) * gw;
+  sigC = lerpf(0.92f, 0.64f, p) * gw;
   gi = lerpf(1.0f, 0.62f, p);
   hz = lerpf(26.0f, 11.0f, p);
   jr = lerpf(3.2f, 6.5f, p);
@@ -411,7 +411,7 @@ void step(uint32_t us) {
     sS[i] = SF[j];
     cS[i] = SF[(j + 256) & 1023];
   }
-  swell = 1.0f + 0.1f * SF[sw[0] >> 22] + 0.07f * SF[sw[1] >> 22] + 0.06f * SF[sw[2] >> 22];
+  swell = 1.0f + 0.06f * SF[sw[0] >> 22] + 0.04f * SF[sw[1] >> 22] + 0.035f * SF[sw[2] >> 22];
   flick = 1.0f + 0.05f * SF[fl[0] >> 22] + 0.03f * SF[fl[1] >> 22];
 
   weights();
@@ -426,7 +426,7 @@ void step(uint32_t us) {
   }
 
   const float p = pr;
-  int nT = (int)((8.0f + 18.0f * p * (0.9f + 0.1f * p) + (1.0f + 2.0f * p) * 0.6f * (SF[nm[0] >> 22] + SF[nm[1] >> 22])) * gn + 0.5f);
+  int nT = (int)((10.0f + 18.0f * p * (0.9f + 0.1f * p) + (1.0f + 2.0f * p) * 0.6f * (SF[nm[0] >> 22] + SF[nm[1] >> 22])) * gn + 0.5f);
   nT = cli(nT, 6, 40);
   const float share = (3.0f + 1.5f * p) * wsum / (float)nT;
   fsh = 1.0f - (share < 0.75f ? share : 0.75f);
@@ -644,7 +644,7 @@ void drawFilament(const Fil& f, float alpha) {
   const float ibase = 256.0f * 0.82f * f.inten * gi * ac, sbase = sigC * f.wid;
   const int slot = PFMath::ifloor(f.jclk);
   const float ut0 = f.jclk - (float)slot, ut = ut0 * ut0 * (3.0f - 2.0f * ut0);
-  const float fz = 1.0f + 0.8f * p, bq = 1.0f - 0.35f * bs;
+  const float fz = 1.0f + 0.3f * p, bq = 1.0f - 0.5f * bs * (1.0f - 0.6f * p);
   for (int k = 0; k <= n; k++) {
     const float d = R0 + (float)k * stp, s = d * rs;
     float sb = s * bs;
@@ -685,7 +685,7 @@ void drawFilament(const Fil& f, float alpha) {
                       (1.0f - smf(0.45f, 0.8f, (R0 + (float)k0 * stp) * rs * bs)) * (1.0f - 0.7f * bs);
       if (a < 0.02f) continue;
       const float len = o[4] * lenS * (0.4f + 0.6f * a);
-      const int nb2 = branch(MX[k0], MY[k0], ba + o[2] * o[3], len, o[5], o[6], o[7], clk, MS[k0] * 0.8f, MI[k0] * 0.62f, 36.0f,
+      const int nb2 = branch(MX[k0], MY[k0], ba + o[2] * o[3], len, o[5], o[6], o[7], clk, MS[k0] * 0.85f, MI[k0] * 0.7f, 36.0f,
                              seed + (uint32_t)j * 977u, slot, ut, FX, FY, FIv, FS, FH, 24);
       stroke(FX, FY, FIv, FS, nb2, alpha * a);
       if (fk > 0.5f) {
@@ -713,7 +713,7 @@ void buildRamp(int gq, int pq) {
   for (int l = 0; l < 3; l++)
     for (int c = 0; c < 3; c++) col[l][c] = lerpf(GAS[gk][l][c], GAS[gk + 1][l][c], gf);
   for (int a = 0; a < 1024; a++) {
-    const float x = (float)a * (1.0f / 256.0f), w1 = smf(0.1f, 0.8f, x), w2 = smf(0.7f, 2.2f, x);
+    const float x = (float)a * (1.0f / 256.0f), w1 = smf(0.1f, 0.8f, x), w2 = smf(0.8f, 2.4f, x);
     for (int c = 0; c < 3; c++) {
       const float mix = (col[0][c] * (1.0f - w1) + col[1][c] * w1) * (1.0f - w2) + col[2][c] * w2;
       int vi = (int)(x * mix * RG * 256.0f);
