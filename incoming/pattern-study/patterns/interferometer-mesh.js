@@ -5,47 +5,54 @@
 // Author:  patternflow-lab
 // Date:    2026-12-03
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: the triangular mesh of beam splitters and phase shifters that builds any unitary (M. Reck, A. Zeilinger and others, 1994, from memory), the self-configuring mesh that gathers an unknown input into one output by nulling one detector at a time (D. A. B. Miller, 2013, from memory), the rectangular layout (W. R. Clements and others, 2016, from memory); simplified: ideal lossless 2x2 blocks with one phase shifter and one mixing angle each, a loop that knows both input amplitudes exactly and relaxes toward the closed-form setting, no detectors, no dither, no wavelength, and a colour that is the phase and not the wavelength of the light
+// Lineage: the triangular mesh of beam splitters and phase shifters that builds any unitary (M. Reck, A. Zeilinger and others, 1994, from memory), the self-configuring mesh that gathers an unknown input into one output by nulling one detector at a time (D. A. B. Miller, 2013, from memory), the rectangular layout (W. R. Clements and others, 2016, from memory); simplified: ideal lossless 2x2 blocks with a phase shifter on each input and one mixing angle, a loop that knows both input amplitudes exactly and relaxes toward the closed-form setting, no detectors, no dither, no wavelength, and a colour that is the phase and not the wavelength of the light
 // Round:   329
 // ===============================
 // @matrix 64x128
 // @knobs Hue=0..1, Drift=0.2..3, Lag=0..1, Target=-1..1
 //
-// Knob 1: Hue. 0 to 1, opening at 0. Turns every colour round the wheel together. At 0 the gathered beam wanders between green and blue, a beam a quarter turn ahead of it in phase is a quarter of the wheel further on, the substrate is indigo to violet and the heater bars are amber.
-// Knob 2: Drift. 0.2 to 3, opening at 2. How fast the eight inputs change: their strengths and phases run on clocks of 11 to 70 s divided by the knob, one input's phase jumps every 2.8 s on average at 2 (every 18 s at 0.2, every 2 s at 3), and the target wanders and hops at the same pace.
-// Knob 3: Lag. 0 to 1, opening at 0. The time constant of the control loop, 0.25 s at 0, 1.2 s at 0.5 and 6 s at 1. At 0 the funnel is clean and frays for a moment after each jump; at 1 no interferometer keeps up and stray light fills the lattice.
-// Knob 4: Target. -1 to 1, opening at 0.06. Where the output guide sits: guide 0 at the left edge at -1, guide 7 at the right edge at 1, one of the two middle guides at the opening. Two slow clocks and a hop every 13 s or so move it up to two guides either way.
+// Knob 1: Hue. 0 to 1, opening at 0. Turns every colour round the wheel together. At 0 the gathered beam is cyan to blue, a beam a quarter turn ahead of it in phase is a quarter of the wheel further on, the substrate glows teal to violet and the heater bars are amber.
+// Knob 2: Drift. 0.2 to 3, opening at 2. How fast the eight inputs change: their strengths and phases run on clocks of 11 to 70 s divided by the knob, one input's phase jumps every 2.3 s on average at 2 (every 14 s at 0.2, every 1.7 s at 3), and the target leaves its guide about every 19 s at 2.
+// Knob 3: Lag. 0 to 1, opening at 0. The time constant of the control loop, 0.4 s at 0, 1.5 s at 0.5 and 6 s at 1. At 0 the funnel is clean and frays for a second or two after each jump; at 1 no interferometer keeps up and stray light fills the lattice.
+// Knob 4: Target. -1 to 1, opening at 0.06. The home of the output guide, round(3.5 + 3.5 K4): guide 0 at the left edge at -1, guide 7 at the right edge at 1, guide 4 at the opening. Now and then the target steps one or two guides aside for 3.6 s on average and comes home.
 //
 // The picture. Eight guides run down the panel 8 LED apart, each drawn 2 LED wide. The lattice
 // starts on row 2 and has 15 layers of 8 rows: in a layer each guide runs straight for a row, leans
 // 2 LED toward its partner over 2.5 rows, stays 2 LED from it for the 2 rows of the coupler and leans
 // back. Even layers pair guides (0,1)(2,3)(4,5)(6,7), odd layers (1,2)(3,4)(5,6), 53 interferometers.
-// Rows 122 to 127 hold eight output pads.
+// Rows 122 to 127 hold eight output pads, lit by what leaves each guide.
 // The model. Each guide carries a complex amplitude, 16 values down the panel, worked out exactly on
-// every frame. An interferometer with inputs (a, b), phase shifter f on a and mixing angle q gives
-//   left = cos q e^{if} a + sin q b,   right = -sin q e^{if} a + cos q b.
-// All of |a|^2 + |b|^2 leaves on the right when f = arg b - arg a + pi and q = atan2(|a|, |b|), on the
-// left when f = arg b - arg a and q = atan2(|b|, |a|); the side is the one the target guide is on. The
-// stored (f, q) relax toward that with the Lag time constant, f the short way round. An
-// interferometer with nothing to interfere (one beam under 0.2 % of the other in power) lets f fall
-// back to rest, so a lone beam passes with its phase unchanged. A layer sees the errors of the layers
-// above, so a disturbance at the top is a puff of stray light that moves down about one layer per
-// time constant.
+// every frame. An interferometer with inputs (a, b) turns them by its two phase shifters to
+// a' = e^{i fa} a and b' = e^{i fb} b and mixes them by an angle q:
+//   left = cos q a' + sin q b',   right = -sin q a' + cos q b'.
+// With d = arg b - arg a and P = |a|^2 + |b|^2, all of P leaves on the left when fa = d |b|^2 / P,
+// fb = -d |a|^2 / P and q = atan2(|b|, |a|), and on the right when fa has pi more and
+// q = atan2(|a|, |b|); the side is the one the target is on. Sharing d out this way turns the
+// stronger beam least, so the gathered beam keeps its phase when a faint one joins it. The stored
+// (fa, fb, q) relax toward that with the Lag time constant, phases the short way round; where one
+// beam is under 0.17 % of the other in power the shifters fall back to rest instead. A layer sees
+// the errors of the layers above, so a disturbance at the top is a puff of stray light that moves
+// down about one layer per time constant. Each arm also has a thermal phase of its own,
+// 0.45 sin + 0.28 sin rad on clocks of 17 to 61 s, which the loop has to follow and which shades
+// the gathered beam from layer to layer.
 // The input. Amplitude 0.62 + 0.22 sin + 0.15 sin (never below 0.25) and phase 1.4 sin + 0.9 sin on
-// four clocks per guide, periods drawn between 11 and 70 s, plus steps of 0.7 to 2.7 rad at random
-// moments that add up over the run. The target is 3.5 + 3.5 K4 + 0.9 sin(43.7 s) + 0.6 sin(27.1 s)
-// plus a hop offset redrawn at random moments, folded back at the edges and rounded with hysteresis.
-// The first update locks every interferometer, runs 6 s at the knob settings and then schedules a
-// phase jump 0.35 s and a target hop 1.5 s into the run.
-// Drawing. Level is (power / 0.55 of the total)^0.45, so 1 % of the light is still a visible beam;
-// hue is the phase measured against the brightest output, which follows over 0.5 s, plus a carrier
-// that wanders 0.2 of the wheel on clocks of 61.3, 37.1 and 23.3 s. A bright guide grows a halo of
-// sigma 1.45 LED and pales toward white. Two ripples, 13.7 rows long at 23 rows a second and 5.3 rows
-// long at 14, run down every guide. Each coupler has a 2 by 2 LED glow: sin 2q times the level
-// passing, bright where two beams are being mixed and dark where one passes. Each phase shifter has
-// an amber bar 2 by 3 LED left of its guide whose level follows |df/dt| + 2 |dq/dt| over 0.12 s.
-// Unlit guides are a line at level 41, and 20 lobes of substrate glow 14 to 28 LED wide move on
-// clocks of their own under everything.
+// four clocks per guide, periods drawn between 11 and 70 s at Drift 1, plus steps of 0.7 to 2.7 rad
+// at random moments that add up over the run. The target stays home for 9 s plus an exponential
+// wait of mean 10 s, then steps aside by 1 guide (6 times in 10) or 2 for 1.6 s plus a wait of
+// mean 2 s, folded back at the panel edge; these waits and the jumps scale with (Drift / 2)^0.8.
+// The first update locks every interferometer, runs 6 s at the knob settings with the target at
+// home, and schedules a phase jump 0.35 s and the first step aside 1.5 s into the run.
+// Drawing. Level is (power / 1.9)^0.45, 1.9 being 0.55 of the mean total, so 1 % of the light is
+// still a visible beam. Hue is the phase measured against the brightest guide of segments 5 to 15,
+// summed as phasors and followed over 0.5 s, plus a carrier that wanders 0.09 of the wheel on
+// clocks of 61.3, 37.1 and 23.3 s. A bright guide grows a halo of sigma 1.45 LED and pales toward
+// white. Three ripples run down every guide: 20 % at 29 rows long and 31 rows a second, 12 % at
+// 13.7 rows and 23, 8 % at 5.3 rows and 14. Each coupler has a glow 2 LED across: sin 2q times the
+// level passing, bright where two beams are being mixed and dark where one passes. Each
+// interferometer has an amber bar 2 by 3 LED left of its left guide whose level follows
+// |dfa/dt| + |dfb/dt| + 2 |dq/dt| over 0.12 s, dimmed where little light passes. Unlit guides are
+// a line at level 41, and 20 lobes of substrate glow, sigma 11 to 22 LED, move and swell on clocks
+// of their own under everything.
 
 const W = 64, H = 128, N = W * H;
 const { floor, ceil, abs, exp, sqrt, sin, cos, min, max, PI, log, atan2, pow, random } = Math;
@@ -57,6 +64,7 @@ const sstep = (u) => { u = cl(u, 0, 1); return u * u * (3 - 2 * u); };
 const OPEN = [0, 2, 0, 0.06];
 const NG = 8, NL = 15, LP = 8, Y0 = 2, OFF = 2, YE = Y0 + NL * LP;
 const PRERUN = 6;
+const PREF = 1.9; // the power drawn at level 1: 0.55 of the mean total, 8 (0.62^2 + 0.22^2 / 2 + 0.15^2 / 2)
 
 // ---- the lattice --------------------------------------------------------------------------------
 // which way guide g leans in layer L: 1 right, -1 left, 0 straight
@@ -157,7 +165,7 @@ function knobs(kv) {
   const drift = cl(kv[1] === undefined ? 2 : +kv[1], 0.2, 3);
   const lag = cl(+kv[2] || 0, 0, 1);
   const tg = cl(kv[3] === undefined ? 0.06 : +kv[3], -1, 1);
-  return { hue, drift, tau: 0.25 * pow(24, lag), tg };
+  return { hue, drift, tau: 0.4 * pow(15, lag), tg };
 }
 
 // ---- state --------------------------------------------------------------------------------------
@@ -166,26 +174,27 @@ const AR = new Float64Array(NS * NG), AI = new Float64Array(NS * NG);
 const TH = new Float64Array(NM), PA = new Float64Array(NM), PB = new Float64Array(NM), HEAT = new Float64Array(NM), MIX = new Float64Array(NM), MP = new Float64Array(NM);
 
 function newState(kn) {
-  const st = { t: 0, td: 23 * kn.drift, T: 4, hop: 0, nj: 1, nh: 5, ref: 0, ptot: 1, kn, inp: [], lobes: [], flow: [] };
+  const st = { t: 0, td: 23 * kn.drift, T: 4, hop: 0, nj: 1, nh: 1e9, ref: 0, ptot: 1, kn, inp: [], lobes: [], flow: [] };
   const per = () => TAU / (11 + 59 * random());
   for (let g = 0; g < NG; g++) {
     st.inp.push({ w1: per(), w2: per(), w3: per(), w4: per(), p1: TAU * random(), p2: TAU * random(), p3: TAU * random(), p4: TAU * random(), j: TAU * random() });
     st.flow.push(TAU * random(), TAU * random());
   }
-  st.wp = [TAU * random(), TAU * random()];
+  st.dw = new Float64Array(NM * 4); st.dp = new Float64Array(NM * 4);
+  for (let i = 0; i < NM * 4; i++) { st.dw[i] = TAU / (17 + 44 * random()); st.dp[i] = TAU * random(); }
   for (let k = 0; k < 20; k++) {
     st.lobes.push({
-      sig: 14 + 14 * random(),
-      wx: TAU / (37 + 61 * random()), wy: TAU / (43 + 67 * random()), wl: TAU / (19 + 53 * random()), wh: TAU / (61 + 83 * random()),
+      sig: 11 + 11 * random(),
+      wx: TAU / (29 + 42 * random()), wy: TAU / (31 + 47 * random()), wl: TAU / (17 + 36 * random()), wh: TAU / (41 + 53 * random()),
       px: TAU * random(), py: TAU * random(), pl: TAU * random(), ph: TAU * random(),
-      ax: 28 + 22 * random(), ay: 60 + 30 * random(), lv: 0.55 + 0.45 * random(), hf: 0.2 * random(), hd: 0.06 * (random() - 0.5) * 2,
+      ax: 28 + 22 * random(), ay: 60 + 30 * random(), lv: 0.6 + 0.4 * random(), hf: 0.36 * random(), hd: 0.08 * (random() - 0.5) * 2,
     });
   }
   return st;
 }
 
 function targetOf(st, kn, snap) {
-  let u = 3.5 + 3.5 * kn.tg + 0.9 * sin((TAU * st.td) / 43.7 + st.wp[0]) + 0.6 * sin((TAU * st.td) / 27.1 + st.wp[1]) + st.hop;
+  let u = 3.5 + 3.5 * kn.tg + st.hop;
   // folded back at the edges
   if (u < -0.45) u = -0.9 - u;
   if (u > 7.45) u = 14.9 - u;
@@ -210,13 +219,19 @@ function mesh(st, dt, lock) {
   const k = lock ? 1 : 1 - exp(-dt / st.kn.tau);
   const ki = lock ? 1 : 1 - exp(-dt / (0.3 + st.kn.tau));
   const kh = lock ? 0 : 1 - exp(-dt / 0.12);
-  const T = st.T, pref = 0.55 * st.ptot, pfloor = 2e-4 * st.ptot;
+  const T = st.T, pref = PREF, pfloor = 2e-4 * st.ptot, t = st.t, dw = st.dw, dp = st.dp;
   for (let L = 0; L < NL; L++) {
     const o = L * NG, n = o + NG;
     for (let g = 0; g < NG; g++) { AR[n + g] = AR[o + g]; AI[n + g] = AI[o + g]; }
     for (let m = MOFF[L]; m < MOFF[L + 1]; m++) {
       const g = MG[m];
-      const ar = AR[o + g], ai = AI[o + g], br = AR[o + g + 1], bi = AI[o + g + 1];
+      // each arm's own slow thermal phase, on two clocks
+      const q = m * 4;
+      const ua = 0.45 * sin(dw[q] * t + dp[q]) + 0.28 * sin(dw[q + 1] * t + dp[q + 1]);
+      const ub = 0.45 * sin(dw[q + 2] * t + dp[q + 2]) + 0.28 * sin(dw[q + 3] * t + dp[q + 3]);
+      const cua = cos(ua), sua = sin(ua), cub = cos(ub), sub = sin(ub);
+      const ar = cua * AR[o + g] - sua * AI[o + g], ai = cua * AI[o + g] + sua * AR[o + g];
+      const br = cub * AR[o + g + 1] - sub * AI[o + g + 1], bi = cub * AI[o + g + 1] + sub * AR[o + g + 1];
       const ma = sqrt(ar * ar + ai * ai), mb = sqrt(br * br + bi * bi), P = ma * ma + mb * mb;
       const right = T > g;
       const thI = right ? atan2(ma, mb) : atan2(mb, ma);
@@ -244,14 +259,18 @@ function mesh(st, dt, lock) {
       MIX[m] = 2 * s * c * MP[m];
     }
   }
-  // the phase all hues are measured against: the brightest output, followed over 0.5 s
-  let best = 0, bp = -1;
-  const e = NL * NG;
-  for (let g = 0; g < NG; g++) {
-    const p = AR[e + g] * AR[e + g] + AI[e + g] * AI[e + g];
-    if (p > bp) { bp = p; best = g; }
+  // the phase all hues are measured against: the brightest guide of each segment from the fifth
+  // down, summed as phasors, followed over 0.5 s
+  let sr = 0, si = 0;
+  for (let q = 5; q < NS; q++) {
+    let best = 0, bp = -1;
+    for (let g = 0; g < NG; g++) {
+      const i = q * NG + g, p = AR[i] * AR[i] + AI[i] * AI[i];
+      if (p > bp) { bp = p; best = i; }
+    }
+    sr += AR[best]; si += AI[best];
   }
-  const ang = atan2(AI[e + best], AR[e + best]);
+  const ang = atan2(si, sr);
   st.ref = lock ? ang : wrap(st.ref + wrap(ang - st.ref) * (1 - exp(-dt / 0.5)));
 }
 
@@ -265,13 +284,17 @@ function advance(st, kn, dt) {
   st.nj -= ev;
   if (st.nj <= 0) {
     st.inp[floor(random() * NG) % NG].j += (random() < 0.5 ? -1 : 1) * (0.7 + 2 * random());
-    st.nj = 0.6 + 2.2 * expo();
+    st.nj = 0.5 + 1.8 * expo();
   }
   st.nh -= ev;
   if (st.nh <= 0) {
-    st.hop = st.first ? st.first : (random() * 2 - 1) * 2.2;
-    st.first = 0;
-    st.nh = 5 + 8 * expo();
+    // an excursion of one or two guides, then home again
+    if (st.hop) { st.hop = 0; st.nh = 9 + 10 * expo(); }
+    else {
+      st.hop = st.first ? st.first : (random() < 0.5 ? -1 : 1) * (random() < 0.6 ? 1 : 2);
+      st.first = 0;
+      st.nh = 1.6 + 2 * expo();
+    }
   }
   targetOf(st, kn, false);
   inputs(st);
@@ -287,7 +310,8 @@ function initState(kn) {
   // the opening: a phase jump at once and the target stepping one guide toward the middle soon after
   st.nj = 0.35 * pow(kn.drift / 2, 0.8);
   st.nh = 1.5 * pow(kn.drift / 2, 0.8);
-  st.first = st.hop + (st.T >= 4 ? -1.25 : 1.25);
+  st.hop = 0;
+  st.first = st.T >= 4 ? -1 : 1;
   return st;
 }
 
@@ -317,16 +341,16 @@ const fcol = [0, 0, 0];
 const SC = new Float32Array(NS * NG * 6); // per segment and guide: core rgb, halo rgb
 const RC = new Float32Array(H * NG * 6); // the same per row, with the ripple on it
 const MC = new Float32Array(NM * 3), HC = new Float32Array(NM);
-const K1 = TAU / 13.7, K2 = TAU / 5.3, W1 = K1 * 23, W2 = K2 * 14;
+const K0 = TAU / 29, K1 = TAU / 13.7, K2 = TAU / 5.3, W0 = K0 * 31, W1 = K1 * 23, W2 = K2 * 14;
 
 function drawWash(st, hue) {
   FR.fill(0); FG.fill(0); FB.fill(0);
   const t = st.t;
   for (const L of st.lobes) {
     const cx = 32 + L.ax * sin(L.wx * t + L.px), cy = 64 + L.ay * sin(L.wy * t + L.py);
-    const lv = L.lv * (0.6 + 0.4 * sin(L.wl * t + L.pl));
-    hsv(hue + 0.6 + L.hf + L.hd * sin(L.wh * t + L.ph), 0.78, 1, fcol, 0);
-    const k = 1 / (2 * L.sig * L.sig), amp = 30 * lv;
+    const lv = L.lv * (0.5 + 0.5 * sin(L.wl * t + L.pl));
+    hsv(hue + 0.52 + L.hf + L.hd * sin(L.wh * t + L.ph), 0.78, 1, fcol, 0);
+    const k = 1 / (2 * L.sig * L.sig), amp = 72 * lv;
     const x0 = max(0, floor((cx - 3 * L.sig) / 4)), x1 = min(FX - 1, ceil((cx + 3 * L.sig) / 4));
     const y0 = max(0, floor((cy - 3 * L.sig) / 4)), y1 = min(FY - 1, ceil((cy + 3 * L.sig) / 4));
     for (let y = y0; y <= y1; y++) {
@@ -339,9 +363,9 @@ function drawWash(st, hue) {
   }
   // where lobes pile up the glow is bent over toward 70 and it never falls under 14
   for (let i = 0; i < FX * FY; i++) {
-    FR[i] = 70 * (1 - exp(-(FR[i] + 7) / 70));
-    FG[i] = 70 * (1 - exp(-(FG[i] + 5) / 70));
-    FB[i] = 70 * (1 - exp(-(FB[i] + 14) / 70));
+    FR[i] = 96 * (1 - exp(-(FR[i] + 7) / 96));
+    FG[i] = 96 * (1 - exp(-(FG[i] + 5) / 96));
+    FB[i] = 96 * (1 - exp(-(FB[i] + 14) / 96));
   }
   for (let y = 0; y < H; y++) {
     const u = (y + 0.5) / 4 - 0.5, iy = cl(floor(u), 0, FY - 2), fy = cl(u - iy, 0, 1);
@@ -361,9 +385,9 @@ export function draw(display, params) {
   if (!params.st) update(0, { knobValues: OPEN }, params);
   const st = params.st, kn = st.kn, t = st.t;
   drawWash(st, kn.hue);
-  const carrier = kn.hue + 0.5 + 0.1 * sin((TAU * t) / 61.3 + 0.7) + 0.06 * sin((TAU * t) / 37.1 + 2.1) + 0.04 * sin((TAU * t) / 23.3);
-  const pref = 0.55 * st.ptot;
-  // colours per segment and guide
+  const carrier = kn.hue + 0.5 + 0.04 * sin((TAU * t) / 61.3 + 0.7) + 0.03 * sin((TAU * t) / 37.1 + 2.1) + 0.02 * sin((TAU * t) / 23.3);
+  const pref = PREF;
+  // colours per segment and guide: the core, paler as it brightens, and the halo
   for (let s = 0; s < NS; s++)
     for (let g = 0; g < NG; g++) {
       const i = s * NG + g, re = AR[i], im = AI[i], P = re * re + im * im, k = i * 6;
@@ -372,11 +396,12 @@ export function draw(display, params) {
       hsv(h, 0.84 - 0.44 * v * v, 215 * v, SC, k);
       hsv(h, 0.86, 215 * (0.1 * L + 0.52 * min(L, 1.4) * min(L, 1.4)), SC, k + 3);
     }
+  // per row: three ripples on the level
   for (let y = 0; y < H; y++) {
     const s = SEGROW[y], f = FROW[y];
     for (let g = 0; g < NG; g++) {
-      const a = (s * NG + g) * 6, b = a + NG * 6, k = (y * NG + g) * 6;
-      const fl = 1 + 0.14 * sin(K1 * y - W1 * t + st.flow[2 * g]) + 0.09 * sin(K2 * y - W2 * t + st.flow[2 * g + 1]);
+      const a = (s * NG + g) * 6, b = a + NG * 6, k = (y * NG + g) * 6, f0 = st.flow[2 * g], f1 = st.flow[2 * g + 1];
+      const fl = 1 + 0.2 * sin(K0 * y - W0 * t + f0 + f1) + 0.12 * sin(K1 * y - W1 * t + f0) + 0.08 * sin(K2 * y - W2 * t + f1);
       if (f > 0) for (let c = 0; c < 6; c++) RC[k + c] = (SC[a + c] + (SC[b + c] - SC[a + c]) * f) * fl;
       else for (let c = 0; c < 6; c++) RC[k + c] = SC[a + c] * fl;
     }
