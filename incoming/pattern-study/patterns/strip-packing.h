@@ -15,14 +15,14 @@
 // left side on every segment's left end and its right side on every right end,
 // both turns if it may, a few thousand integer steps at the most with a dozen
 // segments, and a shelf does a few dozen. A frame places none or one, about one
-// in seven at 30 fps, except while the stack is made again. Drawing is a clear
+// in eight at 30 fps, except while the stack is made again. Drawing is a clear
 // of 8 KB, one memset a row for every rectangle on the panel (their areas add
 // up to about one panel) and one palette read and one setPixel a LED. No libm
 // call runs after setup(), nothing is allocated, and the statics come to about
 // 17 KB. When a knob has stayed at a new setting for 0.15 s the stack is made
 // again by running the stream at about 250 rectangles a second until the panel
 // is full, which is 8 rectangles in a 30 fps frame and 4 at 60 fps, for about
-// half a second, so no frame pays for the whole packing. setup() builds one
+// a quarter of a second, so no frame pays for the whole packing. setup() builds one
 // table, the powers of two the rectangle sizes are drawn from, by repeated
 // integer multiplication. The clocks are 32-bit integers in microseconds.
 
@@ -52,11 +52,11 @@ constexpr int SLIDE_D = 22;
 constexpr int CATCH_US = 4000;
 constexpr int TAU_US = 350000;
 constexpr int DEBOUNCE_US = 150000;
-constexpr int INT_BASE_US = 70000;
-constexpr int INT_AREA_US = 2600;
-constexpr int INT_MAX_US = 700000;
+constexpr int INT_BASE_US = 50000;
+constexpr int INT_AREA_US = 1800;
+constexpr int INT_MAX_US = 500000;
 constexpr int OVER = 12;  // rows of the skyline's top that stand above the panel's top edge
-constexpr int SHELF_ROWS = 16;  // rows of the top shelf the panel shows
+constexpr int SHELF_ROWS = 8;  // rows of the top shelf the panel shows
 
 // knobs, opening where the Lab opens them
 float method = 0.0f;
@@ -66,22 +66,21 @@ float turn = 0.06f;
 
 int32_t EXP[385];  // 2^((i - 192) / 64) in Q16
 
-// colour classes by area, and the palette: ground first, then sky blue to violet
-static const int CLS[8] = {18, 26, 38, 55, 80, 115, 170, 260};
+// colour classes by area (six: five cool ones and a coral for the biggest), and the palette: ground first, then sea green to violet to coral
+static const int CLS[5] = {52, 78, 108, 150, 210};
 // the side a rectangle starts from, in sixteenths of a LED, and how far it ranges above that in 64ths of an octave, for each Spread step
-static const int D_LO[9] = {115, 101, 90, 80, 72, 64, 64, 61, 58};
-static const int D_SPAN[9] = {17, 38, 58, 68, 74, 70, 58, 54, 47};
-static const uint8_t PAL[30] = {
+static const int D_LO[9] = {150, 152, 132, 120, 112, 100, 88, 80, 70};
+static const int D_SPAN[9] = {28, 36, 53, 58, 62, 75, 84, 90, 92};
+// the chance that a rectangle is a huge one, out of 65536, for each Spread step
+static const int HUGE_P[9] = {0, 700, 1600, 2600, 3300, 3900, 4500, 5000, 5400};
+static const uint8_t PAL[21] = {
   3, 4, 8,
-  60, 150, 255,
-  0, 215, 225,
-  60, 225, 150,
-  160, 225, 40,
-  255, 195, 30,
-  255, 115, 70,
-  240, 60, 160,
-  165, 85, 245,
-  95, 90, 240,
+  40, 205, 120,
+  0, 185, 190,
+  50, 150, 255,
+  105, 115, 255,
+  165, 80, 245,
+  255, 95, 85,
 };
 
 // the stack
@@ -126,7 +125,7 @@ inline void genRect(int k) {
   const int sz = (int)(d2 >> 16);
   // the geometric mean side in sixteenths of a LED
   int dq;
-  if (cls < huge16) dq = 224 + (((32 * curSpread) * sz) >> 16);
+  if (cls < huge16) dq = 224 + (((40 * curSpread) * sz) >> 16);
   else dq = (dLo * EXP[192 + ((dSpan * sz) >> 16)]) >> 16;
   const int e = 20 + (((ai * 2 - 15) * aq) / 15);
   int w = (dq * EXP[192 + e] + 524288) >> 20;
@@ -141,8 +140,9 @@ inline void genRect(int k) {
 // the next arrival from the batch: the tallest with the chance Presort sets, else any
 inline int pick() {
   if (nb == 0) {
-    for (int k = 0; k < NB; k++) genRect(k);
-    nb = NB;
+    const int cnt = 24 + (int)(((esp_random() >> 16) * 25u) >> 16);
+    for (int k = 0; k < cnt; k++) genRect(k);
+    nb = cnt;
     lean = batchNo++ & 1;  // the skyline leans left in one batch and right in the next
   }
   const uint32_t r = esp_random();
@@ -379,7 +379,7 @@ inline void spawn() {
   const int i = nr++;
   const int area = pw * ph;
   int c = 0;
-  while (c < 8 && area >= CLS[c]) c++;
+  while (c < 5 && area >= CLS[c]) c++;
   rx[i] = (uint8_t)px;
   ry[i] = py;
   rw[i] = (uint8_t)pw;
@@ -426,10 +426,10 @@ inline void rebuild() {
   curTurn = want & 31;
   // the sizes the spread asks for
   const int L = curSpread;
-  huge16 = (L * 2949) >> 3;
+  huge16 = HUGE_P[L];
   dLo = D_LO[L];
   dSpan = D_SPAN[L];
-  aq = (48 * L) >> 3;
+  aq = 4 + ((44 * L) >> 3);
   sort16 = curSort * 8192;
 }
 

@@ -11,16 +11,16 @@
 // @matrix 64x128
 // @knobs Method=0..3, Spread=0..4, Presort=0..1, Turn=0..1
 //
-// Knob 1: Method. Which heuristic packs, caught at whole numbers. At 0, the opening, a skyline with bottom-left placement: the stack is kept as a profile of column heights, and each rectangle lands where its top ends lowest, in the valley, so the picture is a ragged mosaic with no rows, about 69 per cent of the panel lit. The rule leans left for one batch of 48 arrivals and right for the next, so the ragged edge changes sides. At 1 a skyline with best fit: a rectangle goes where it shuts in the least dark space under it, as long as that does not raise the stack, so snug holes fill first and deep ones wait (about 64 per cent lit). At 2 first-fit shelves: a shelf is as tall as the first rectangle on it and keeps that height, shelves fill left to right and right to left in turn, and each arrival looks through every shelf from the bottom up for one it fits, so old rows go on filling and a dark roof stays over every short rectangle (about 56 per cent). At 3 next-fit shelves: only the shelf being filled is open, it grows as tall as the tallest rectangle on it, and when an arrival does not fit it the shelf is closed for good, so every gap stays (about 50 per cent). Changing it packs the panel again.
-// Knob 2: Spread. How different the rectangles are, from all alike at 0 to a few huge ones among many tiny ones at 4, in steps of a half. At 0 every rectangle is about 10 by 6 LED, a LED either way, and the panel is a wall. At 2, the opening, most are 5 to 14 LED wide and 4 to 9 tall and one in 45 is a block 14 to 22 LED across, about an eighth of the area. At 4 most are 4 to 11 wide and 4 to 7 tall and one in 22 is a block 14 to 30 across, half the area, so the huge blocks jam the shelves and the skyline leaves a dark valley beside each. Changing it packs the panel again.
-// Knob 3: Presort. How tidy the arrival order is, from 0, the opening, where the rectangles come in random order, to 1 where each batch of 48 comes in tallest first, which is what makes shelf packing efficient. At 1 the rows run down a staircase of heights and, because colour follows area, from the large coral and amber blocks to the small cyan ones, with the roofs nearly gone. In between, each arrival is the tallest left in its batch with the chance Presort sets, in steps of an eighth, and any one of the batch otherwise. Changing it packs the panel again.
+// Knob 1: Method. Which heuristic packs, caught at whole numbers. At 0, the opening, a skyline with bottom-left placement: the stack is kept as a profile of column heights, and each rectangle lands where its top ends lowest, in the valley, so the picture is a ragged mosaic with no rows, about 70 per cent of the panel lit. The rule leans left for one batch of arrivals and right for the next, so the ragged edge changes sides. At 1 a skyline with best fit: a rectangle goes where it shuts in the least dark space under it, as long as that does not raise the stack, so snug holes fill first and deep ones wait (about 68 per cent lit). At 2 first-fit shelves: a shelf is as tall as the first rectangle on it and keeps that height, shelves fill left to right and right to left in turn, and each arrival looks through every shelf from the bottom up for one it fits, so old rows go on filling and a dark roof stays over every short rectangle (about 61 per cent). At 3 next-fit shelves: only the shelf being filled is open, it grows as tall as the tallest rectangle on it, and when an arrival does not fit it the shelf is closed for good, so every gap stays (about 56 per cent). Changing it packs the panel again.
+// Knob 2: Spread. How different the rectangles are, from all alike at 0 to a few huge ones among many tiny ones at 4, in steps of a half. At 0 every rectangle is about 13 by 9 LED, a LED or two either way, and the panel is a wall of about 60 bricks. At 2, the opening, most are 8 to 20 LED wide and 5 to 13 tall, about 65 on the panel, and one in 20 is a block 14 to 24 LED across, about a seventh of the area. At 4 most are 4 to 14 wide and 4 to 8 tall and one in 12 is a block 14 to 34 across, half the area, so the huge blocks jam the shelves and the skyline leaves a dark valley beside each. Changing it packs the panel again.
+// Knob 3: Presort. How tidy the arrival order is, from 0, the opening, where the rectangles come in random order, to 1 where each batch of 24 to 48 comes in tallest first, which is what makes shelf packing efficient. At 1 the rows run down a staircase of heights and, because colour follows area, from the large coral blocks to the small green and teal ones, with the roofs nearly gone. In between, each arrival is the tallest left in its batch with the chance Presort sets, in steps of an eighth, and any one of the batch otherwise. Changing it packs the panel again.
 // Knob 4: Turn. The chance that a rectangle may be turned a quarter turn to fit better, from none at 0 to every one at 1, in steps of a sixteenth, so the opening 0.06 lets one in sixteen. A rectangle that may turn tries both ways and takes the one its heuristic likes better: the lower top or the smaller gap on a skyline, the snugger fit under the roof on a shelf, and flat for a new shelf. With Turn up the gaps close and tall blocks lie on their sides. Changing it packs the panel again.
 //
-// The picture. The panel is the strip: 64 LED wide, packed from the bottom up. Each rectangle is a flat block of one colour with a dark seam one LED wide along its top and right sides, on a near-black ground, and its colour is its area: sky blue under 18 LED, then cyan, mint, lime, amber, coral, magenta and violet in steps of about a half again, and indigo from 260 LED up. The big and the small blocks are therefore never the same colour, the huge ones stand out as indigo and violet among the warm middle sizes, and Presort shows as a run of colours in order. A rectangle slides into place over a quarter second, 22 LED, slowing as it arrives: down from above onto a skyline, or in from the side its shelf is being filled from. Whatever the heuristic cannot fill stays dark, so the efficiency of a method can be read as the dark share of the picture. The stack climbs 4 to 6 LED a second, depending on the method, and the panel follows it: a skyline keeps its top 12 LED above the top edge, so the edge cuts through the packing, and shelves keep 8 rows of the top shelf in view, easing at a time constant of 0.35 s. The oldest rows leave at the bottom and the arrivals never stop, so no part of it comes round again.
+// The picture. The panel is the strip: 64 LED wide, packed from the bottom up. Each rectangle is a flat block of one colour with a dark seam one LED wide along its top and right sides, on a near-black ground, and its colour is its area: sea green under 52 LED, then teal, sky blue, periwinkle and violet, and coral from 210 LED up. Five cool colours run along one side of the wheel and one warm one stands apart, so the small and middle blocks sit together quietly and the few big ones are the first thing the eye finds. The big and the small blocks are never the same colour, and Presort shows as a run of colours in order. A rectangle slides into place over a quarter second, 22 LED, slowing as it arrives: down from above onto a skyline, or in from the side its shelf is being filled from. Whatever the heuristic cannot fill stays dark, so the efficiency of a method can be read as the dark share of the picture. The stack climbs 8 to 10 LED a second, depending on the method, and the panel follows it: a skyline keeps its top 12 LED above the top edge, so the edge cuts through the packing, and shelves keep 8 rows of the top shelf in view, easing at a time constant of 0.35 s. The oldest rows leave at the bottom and the arrivals never stop, so no part of it comes round again.
 //
-// The packing. Each rectangle is drawn at random (a size from Spread, a shape, and whether it may turn) and waits in a batch of 48; Presort picks which of the batch arrives next. The next arrives after a pause of 70 ms plus 2.6 ms for every LED of area, up to 0.7 s, so about five a second. A shelf is a row with a floor, a height and the width used so far. The skyline is a list of segments of one height each that always covers the strip, and a rectangle is tried with its left side on every segment's left end and its right side on every segment's right end, in both ways if it may turn. A rectangle's cell is one LED larger than the block that shows, which is the seam, so the strip is 65 cells wide and the seam of a block against the right wall falls off the panel. A skyline or a shelf that has scrolled below the bottom edge is never used again.
+// The packing. Each rectangle is drawn at random (a size from Spread, a shape, and whether it may turn) and waits in a batch of 24 to 48, the count drawn afresh each time so no run of batches repeats; Presort picks which of the batch arrives next. The next arrives after a pause of 50 ms plus 1.8 ms for every LED of area, up to 0.5 s, so about four a second. A shelf is a row with a floor, a height and the width used so far. The skyline is a list of segments of one height each that always covers the strip, and a rectangle is tried with its left side on every segment's left end and its right side on every segment's right end, in both ways if it may turn. A rectangle's cell is one LED larger than the block that shows, which is the seam, so the strip is 65 cells wide and the seam of a block against the right wall falls off the panel. A skyline or a shelf that has scrolled below the bottom edge is never used again.
 //
-// Changing a knob. All four change what the stored packing is made of, so they cannot wait for the stack to scroll through. Once a knob has stayed at a new setting for 0.15 s the packing is thrown away and made again at the new setting, and the stream is run at 250 rectangles a second until the panel is full, each one sliding in as usual, so the new picture builds from the floor up in about half a second and reads as the panel packing itself again. The same runs on the first frame. No frame places more than about eight rectangles.
+// Changing a knob. All four change what the stored packing is made of, so they cannot wait for the stack to scroll through. Once a knob has stayed at a new setting for 0.15 s the packing is thrown away and made again at the new setting, and the stream is run at 250 rectangles a second until the panel is full, each one sliding in as usual, so the new picture builds from the floor up in about a quarter of a second and reads as the panel packing itself again. The same runs on the first frame. No frame places more than about eight rectangles.
 //
 // The device twin, strip-packing.h, draws the same frames: every size, position and pause is integer arithmetic, the sizes come from a table of powers of two built at load by repeated integer multiplication, the clock counts microseconds in 32 bits, and every random number is one 32-bit draw, so a .h that draws esp_random() where this draws Math.random() matches it frame for frame.
 
@@ -36,9 +36,9 @@ const SLIDE_D = 22;
 const CATCH_US = 4000;
 const TAU_US = 350000;
 const DEBOUNCE_US = 150000;
-const INT_BASE_US = 70000;
-const INT_AREA_US = 2600;
-const INT_MAX_US = 700000;
+const INT_BASE_US = 50000;
+const INT_AREA_US = 1800;
+const INT_MAX_US = 500000;
 const OVER = 12; // rows of the skyline's top that stand above the panel's top edge
 const SHELF_ROWS = 8; // rows of the top shelf the panel shows
 
@@ -47,22 +47,21 @@ const EXP = new Int32Array(385);
 EXP[0] = 8192;
 for (let i = 1; i < 385; i++) EXP[i] = Math.floor((EXP[i - 1] * 66250 + 32768) / 65536);
 
-// colour classes by area, and the palette: ground first, then sky blue to violet
-const CLS = [18, 26, 38, 55, 80, 115, 170, 260];
+// colour classes by area (six: five cool ones and a coral for the biggest), and the palette: ground first, then sea green to violet to coral
+const CLS = [52, 78, 108, 150, 210];
 // the side a rectangle starts from, in sixteenths of a LED, and how far it ranges above that in 64ths of an octave, for each Spread step
-const D_LO = [115, 101, 90, 80, 72, 64, 64, 61, 58];
-const D_SPAN = [17, 38, 58, 68, 74, 70, 58, 54, 47];
+const D_LO = [150, 152, 132, 120, 112, 100, 88, 80, 70];
+const D_SPAN = [28, 36, 53, 58, 62, 75, 84, 90, 92];
+// the chance that a rectangle is a huge one, out of 65536, for each Spread step
+const HUGE = [0, 700, 1600, 2600, 3300, 3900, 4500, 5000, 5400];
 const PAL = new Uint8Array([
   3, 4, 8,
-  60, 150, 255,
-  0, 215, 225,
-  60, 225, 150,
-  160, 225, 40,
-  255, 195, 30,
-  255, 115, 70,
-  240, 60, 160,
-  165, 85, 245,
-  95, 90, 240,
+  40, 205, 120,
+  0, 185, 190,
+  50, 150, 255,
+  105, 115, 255,
+  165, 80, 245,
+  255, 95, 85,
 ]);
 
 // one 32-bit random draw; the twin's esp_random()
@@ -98,7 +97,7 @@ function genRect(st, k) {
   const sz = d2 >>> 16;
   // the geometric mean side in sixteenths of a LED
   let dq;
-  if (cls < st.huge16) dq = 224 + (((32 * st.spread) * sz) >>> 16);
+  if (cls < st.huge16) dq = 224 + (((40 * st.spread) * sz) >>> 16);
   else dq = (st.dLo * EXP[192 + ((st.dSpan * sz) >>> 16)]) >> 16;
   const e = 20 + ((((ai * 2 - 15) * st.aq) / 15) | 0);
   let w = (dq * EXP[192 + e] + 524288) >> 20;
@@ -113,8 +112,9 @@ function genRect(st, k) {
 // the next arrival from the batch: the tallest with the chance Presort sets, else any
 function pick(st) {
   if (st.nb === 0) {
-    for (let k = 0; k < NB; k++) genRect(st, k);
-    st.nb = NB;
+    const cnt = 24 + ((((rnd32() >>> 16) * 25) >>> 16));
+    for (let k = 0; k < cnt; k++) genRect(st, k);
+    st.nb = cnt;
     st.lean = st.batchNo++ & 1; // the skyline leans left in one batch and right in the next
   }
   const r = rnd32();
@@ -349,7 +349,7 @@ function spawn(st) {
   const i = st.nr++;
   const area = st.pw * st.ph;
   let c = 0;
-  while (c < 8 && area >= CLS[c]) c++;
+  while (c < 5 && area >= CLS[c]) c++;
   st.rx[i] = st.px;
   st.ry[i] = st.py;
   st.rw[i] = st.pw;
@@ -396,10 +396,10 @@ function rebuild(st) {
   st.turn = st.want & 31;
   // the sizes the spread asks for
   const L = st.spread;
-  st.huge16 = (L * 2949) >> 3;
+  st.huge16 = HUGE[L];
   st.dLo = D_LO[L];
   st.dSpan = D_SPAN[L];
-  st.aq = (48 * L) >> 3;
+  st.aq = 4 + ((44 * L) >> 3);
   st.sort16 = st.sort * 8192;
 }
 
