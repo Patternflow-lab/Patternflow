@@ -11,30 +11,34 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Speed=0.4..3.5, Ledges=4..9, Ember=0..1
 //
-// Knob 1: Hue. 0 to 1, opening at 0. Turns every ramp round the colour wheel together; at 0 the water is blue-teal, the seams are amber and the stone is dark blue.
-// Knob 2: Speed. 0.25 to 3, opening at 2. How fast the palette turns: a fall steps 2.3 to 3.3 colours a second at 1, a ledge 1.5 to 2.2, the pool 1.35 and an ember seam 1.4 to 2.3. At 0.25 the slowest fall still moves a band about 1.6 LED a second.
-// Knob 3: Ledges. 4 to 9, opening at 4. How many ledges the water drops over. The rest of the 104 LED above the pool is shared out evenly, so a ledge is 26 LED tall at 4 and 11.5 at 9, and the stack slides smoothly through the numbers in between.
-// Knob 4: Ember. 0 to 1, opening at 0.06. How much of the channel is the hot ramp. At 0 only a seam about 3 LED wide at each lip is amber; at 1 the amber has run back along most of every ledge, down most of every fall and into the middle of the pool, and the blue is what is left upstream.
+// Knob 1: Hue. 0 to 1, opening at 0. Turns every ramp round the colour wheel together; at 0 the water is blue-teal, the seams are red to amber and the stone is dark blue.
+// Knob 2: Speed. 0.4 to 3.5, opening at 2. How fast the palette turns. At 1 a fall steps 1.6 to 2.3 colours a second, a ledge 1.05 to 1.55, the pool 0.95 and an ember seam 1.0 to 1.6, and a step is 2 to 3 LED of band, so at the opening the water on a fall slides about 9 LED a second and at 0.4 the slowest fall still moves a band 1.5 LED a second.
+// Knob 3: Ledges. 4 to 9, opening at 4. How many ledges the water drops over. The 104 LED above the pool are shared out evenly, so a ledge is 26 LED tall at 4 and 11.5 at 9, and the whole stack slides smoothly through the numbers in between.
+// Knob 4: Ember. 0 to 1, opening at 0.06. How much of the channel runs on the hot ramp. At 0 only a seam 3 to 4 LED tall at each lip is hot; at 1 the amber has run back along most of every ledge, down most of every fall and out to a half disc in the pool, and the blue is what is left upstream.
 //
-// The picture is a map of colour indices, 64 by 128, and nothing in it ever moves. The colour of an LED
-// is its region's ramp at (index minus that region's shift), and the shifts are the only things that
-// run on the clock. The map is rebuilt when Ledges or Ember move and, for the weathering, every 0.35 s.
+// The picture is a map of colour indices, 64 by 128, and no LED in it ever moves. The colour of an LED
+// is its region's ramp at (index minus that region's shift), and the shifts are the only thing on the
+// clock. The map is rebuilt when Ledges or Ember move and, for the weathering, every 0.35 s; a frame
+// is a table lookup per LED.
 // The panel is a switchback channel cut in dark stone. Ledge 0 is a run of water along the top edge,
-// flowing right, that drops down a fall on the right, runs left along ledge 1 and drops down a fall on
-// the left, and so on. Between two runs sits a slab of stone. The last fall lands in a pool 24 LED deep
-// across the bottom. Where water touches stone to the side or above, one LED is a pale rim that does
-// not turn.
-// Index in each region: a fall counts down the fall (0.40 a LED) with a sideways wobble of one step,
-// so its bands are 2 to 3 LED tall and wavy; a ledge counts along the flow (0.36 a LED) and tilts a
-// little with height; the pool counts the elliptical distance (0.36 a LED, 1.3 times as steep up and
-// down) from the nearest of three ripple sources, which drift on clocks of 71 to 109 s; an ember seam
-// counts away from the lip on the ledge and up the fall, so it turns against the water beside it.
-// Ramps have 6 to 9 hard colours. A fall and an ember ramp are sawtooth, a dark tail and a bright crest
-// that leads; a ledge and the pool are triangle, dark, bright, dark. Every ledge, every fall and every
-// seam has its own shift, its own length of ramp and a rate that wanders on three sines of 10 to 80 s
-// periods that do not divide each other, so the phases of the regions never line up twice.
-// Weathering, on clocks of 60 to 150 s: each lip creeps up to 1.6 LED, a ledge grows and thins by 1,
-// each fall widens and narrows between 10 and 16 LED and slides 1.5 LED, the wobble of every band
+// flowing right. It drops down a fall on the right, runs left along ledge 1, drops down a fall on the
+// left, and so on, with a slab of stone between every two runs. The last fall lands in a pool 22 LED
+// deep across the bottom. A water LED with stone to its side or above is a pale rim that does not turn,
+// and the stone beside an amber region has a dim amber glow, also still. The stone is three dark
+// tones cut from a smooth random field, never cycled.
+// Index in each region. A fall counts down the fall, 0.44 a LED, with a sideways wobble of about one
+// step, so its bands are 2 to 3 LED tall and bend. A ledge counts along the flow, 0.36 a LED, and
+// tilts a little with height. The pool counts elliptical distance, 0.38 a LED and 1.3 times as steep
+// up and down, from the nearest of three ripple sources: one at the foot of the last fall and two
+// that wander on clocks of 71 to 110 s. A seam counts 0.5 a LED away from the lip along the ledge
+// and up the fall, so it turns against the water beside it; in the pool it counts inward.
+// A ramp has 5 to 9 hard colours. Fall and seam ramps are sawtooth, a dark tail and a bright crest
+// that leads; ledge and pool ramps go dark, bright, dark. Every ledge, every fall and every seam has
+// its own shift and its own ramp length, and its rate wanders by up to 67 percent on three sines
+// with periods from 11 s to 215 s that do not divide each other, so the phases of the regions never
+// line up twice.
+// Weathering, on clocks of 53 to 167 s: each lip creeps up to 1.6 LED, a ledge grows and thins by 1,
+// each fall widens and narrows between 10 and 16 LED and slides 1.5 LED, the bend of every band
 // drifts, the ripple sources wander.
 
 const W = 64, H = 128, N = W * H;
@@ -282,7 +286,7 @@ function build(p) {
           idx[i] = ((v % Le) + Le) % Le;
         } else {
           slot[i] = S_POOL;
-          const v = floor(max(dm, 3.4) * 0.36 + 0.4 * sin(x * 0.2 + y * 0.15 + wp[4]));
+          const v = floor(max(dm, 3.4) * 0.38 + 0.4 * sin(x * 0.2 + y * 0.15 + wp[4]));
           idx[i] = ((v % Lp) + Lp) % Lp;
         }
       }
