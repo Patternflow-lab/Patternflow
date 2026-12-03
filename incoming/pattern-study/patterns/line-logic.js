@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Line Logic
 // Family:  nonogram
-// Idea:    A hidden blobby picture is known only by the lengths of the runs of filled cells in each of its rows and columns, and a solver sweeps the lines one at a time, fixing every cell that all the ways of placing a line's runs agree on, so bars of certainty cross and weave through the fog of unknown cells, and where it stalls it guesses one cell, follows the guess, and takes it back in a red flash when it breaks a line.
+// Idea:    A hidden blobby picture is known only by the lengths of the runs of filled cells in each of its rows and columns, and a solver sweeps the lines one at a time, fixing every cell that all the ways of placing a line's runs agree on, so bars of certainty cross and weave through the fog of unknown cells, and where it stalls it guesses one cell and follows the guess, then takes it back in a red flash if the guess breaks a line.
 // Author:  patternflow-lab
 // Date:    2026-12-03
 // SPDX-License-Identifier: CC-BY-SA-4.0
