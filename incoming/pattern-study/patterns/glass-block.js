@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Glass Block
 // Family:  glassblock
-// Idea:    A wall of moulded glass blocks at night seen from inside, where the same few soft lights behind the wall, amber windows, a magenta and a cyan sign, drifting lamps and headlight sweeps, come through every block as a different piece, rippled, repeated in narrow columns, split four ways, shattered into facets or caught in bubbles, as the mould of the glass bends each line of sight.
+// Idea:    A wall of moulded glass blocks at night seen from inside, where the same few soft lights behind the wall, amber windows, a magenta and a cyan sign, drifting lamps and headlight sweeps, come through every block as a different piece, rippled, repeated in narrow columns, split four ways, broken into shards or swollen by bubbles, as the mould of the glass bends each line of sight.
 // Author:  patternflow-lab
 // Date:    2026-12-03
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -13,16 +13,16 @@
 //
 // Knob 1: Mould. The pattern pressed into the glass: 0, the opening, wave (two sinuous ripples a block that fold the lights into wavy ribbons); 1 reeded (vertical flutes, three to a block at the opening, each a cylinder lens that turns its strip of the scene round and squeezes it into a narrow column); 2 prism (a pyramid of four triangular faces, each showing the lights 5 LED nearer the middle, so a light breaks into four triangles meeting in an X); 3 ice (six flat facets a block, each tilted its own way, so the scene breaks into shifted shards with bright cracks between them); 4 clear with bubbles (nearly flat glass that shows the lights almost as they are, with two round bubbles a block, 6 to 9 LED across, that swell what lies behind them).
 // Knob 2: Courses. How the wall is laid: at 1 two blocks across (32 LED each), at 2, the opening, four across (16 LED), at 3 four across with every other block turned a quarter, a basket weave in which the ripples and flutes run both ways, and at 4 courses of three sizes in one wall, 16, 32, 8, 8, 16, 32 and 16 LED tall from the top.
-// Knob 3: Depth. How far behind the glass the lights stand. At -1 the glass bends every line of sight by a tenth of the opening's and the lights read as plain soft shapes behind a grid; at 0, the opening, a light is moved up to about 5 LED; at 1 up to 18 LED, the lights are pulled into streaks and repeated slivers, softer by 6 LED at the edge, and the ridges of the mould flash brighter where light comes through them.
-// Knob 4: Traffic. What moves behind the wall. At 0 the windows go on and off slowly (one change every 2 to 3 s across the six), the signs drift over a few minutes and a slow headlight sweep crosses about every 20 s; at 0.06, the opening, two lamps drift through at 3 to 7 LED a second; at 1 eight lamps cross at 18 to 45 LED a second, the windows change every second or so, the signs drift four times as fast and sweeps cross more than once a second at 60 to 150 LED a second.
+// Knob 3: Depth. How far behind the glass the lights stand. At -1 the glass bends every line of sight by a tenth of the opening's and the lights read as plain soft shapes behind a grid; at 0, the opening, the mould moves a light up to about 5 LED in the middle of a block; at 1 up to 18 LED, so the lights are pulled into streaks and repeated slivers, their edges soften by 6 LED and the ridges of the mould flash brighter where light comes through them.
+// Knob 4: Traffic. What moves behind the wall. At 0 the eight windows go on and off slowly (a change about every 3 s across them), the signs drift over minutes and a headlight sweep crosses every 10 to 20 s; at 0.06, the opening, five lamps drift through at 6 to 13 LED a second and a sweep starts every 1.5 to 3 s; at 1 twelve lamps cross at 24 to 57 LED a second, a window changes about twice a second, the signs and hazes drift four times as fast and the sweeps run back to back, up to four at once, at 107 to 240 LED a second.
 //
-// The wall. Square blocks in a stack bond with 2 LED joints of dark warm grey that leak a trace of the light behind. Each block has a thick rim, a band 1 to 4 LED wide that is darker and greener than the middle and throws the line of sight outwards, and a soft cool highlight along its top edge, stronger towards the left.
+// The wall. Square blocks in a stack bond with 2 LED joints of dark warm grey that leak a trace of the light behind. Each block has a thick rim, a band 1 to 4 LED wide that is darker and greener than the middle and throws the line of sight 4 LED outwards, and a soft cool highlight along its top edge, stronger towards the left.
 //
-// The lights. A light field of 64 x 96 cells, 2 LED a cell, covering the panel and 32 LED beyond every edge, is rebuilt every frame: a night gradient, indigo above and sodium orange below, a warm band and a cool band that wander on clocks of 113 and 89 s, six window rectangles (amber, warm white, orange, pale yellow, now and then a cool white) that fade on and off over 2.5 s at random times, a magenta bar and a cyan bar that drift on clocks of 47, 61, 73 and 39 s and pulse on 13 and 17 s, up to eight lamps on straight random paths and up to four tall headlight beams sweeping across. Every light is a separable soft box.
+// The lights. A light field of 64 x 96 cells, 2 LED a cell, covering the panel and 32 LED beyond every edge, is rebuilt every frame where the glass looks: a night gradient, indigo above and plum below, a warm band and a cool band that wander on clocks of 41 and 53 s, four wide hazes of violet, teal, rose and blue that drift on clocks of 8 to 19 s, eight warm windows (now and then a cool one) that fade on and off over 2.5 s at random times, a dark window coming back elsewhere in its band, a magenta bar and a cyan bar that drift on clocks of 47, 61, 73 and 39 s and pulse on 13 and 17 s, up to twelve lamps on straight random paths and up to four tall headlight beams sweeping across. Every light is a separable soft box.
 //
-// The glass. For every LED a table holds where its line of sight lands in the light field (the LED's own place plus the slope of the mould times the depth, in sixteenths of a cell), how much light the glass passes there and which tint it carries (centre, three rim depths, three highlight strengths, joint). The table is rebuilt only when Mould, Courses or Depth changes, so a frame costs one table read, a bilinear lookup and a tint per LED.
+// The glass. A table holds for every LED where its line of sight lands in the light field (its own place plus the mould's slope times the depth), how much light passes and its tint. It is rebuilt only when Mould, Courses or Depth changes.
 //
-// The device twin, glass-block.h, draws the same frames: every number below is an integer or fixed point, the sine is built from an integer polynomial, the clocks count microseconds and every random number is one 32-bit draw, so a .h that draws esp_random() where this draws Math.random() matches it frame for frame.
+// The twin, glass-block.h, draws the same frames: all integer or fixed point, a sine from an integer polynomial, microsecond clocks and one 32-bit draw per random number, esp_random() where this draws Math.random().
 
 const W = 64;
 const H = 128;
@@ -283,7 +283,7 @@ function rebuild(st) {
           const ha = hash3(bi, bj, ka + salt), hb = hash3(bi, bj, kb + salt);
           const ddu = ((((ha & 511) - 256) * 7) >> 3) - ((((hb & 511) - 256) * 7) >> 3);
           const ddv = (((((ha >>> 9) & 511) - 256) * 7) >> 3) - (((((hb >>> 9) & 511) - 256) * 7) >> 3);
-          const span = 2 * isqrt(ddu * ddu + ddv * ddv) * 420;
+          const span = 2 * isqrt(ddu * ddu + ddv * ddv) * 640;
           const gap = (db - da) * S;
           if (span > 0 && gap < span) ridge = 255 - (((gap * 255) / span) | 0);
         } else {

@@ -15,13 +15,15 @@
 // joint) are counted out in integers in setup(). Two buffers come from PFMem
 // once: a 32 KB table that holds, for every LED, where its line of sight
 // lands in the light field (sixteenths of a cell) and its tint class, and the
-// light field itself, 64 x 96 cells of three 16-bit channels (36 KB). The
-// table is rebuilt only when Mould, Courses or Depth changes (about the work
-// of one frame). A frame rebuilds the light field from a gradient and at most
-// 30 separable soft boxes (one multiply per weight, three per cell), then
-// gives every LED one table read, a bilinear lookup of three channels (nine
-// multiplies, twelve reads), three tint multiplies and three tone reads.
-// Statics come to about 10 KB. The clocks are 32-bit microsecond integers.
+// light field itself, 64 x 96 cells of four 16-bit slots (red, green, blue
+// and one unused, so a lookup reads two neighbouring runs; 48 KB). The table
+// is rebuilt only when Mould, Courses or Depth changes (about the work of one
+// frame), and it also records which cells it reads, so a frame builds only
+// those: a gradient and at most 30 separable soft boxes (one multiply per
+// weight, three per cell). Then a glass LED costs one table read, a bilinear
+// lookup of three channels (nine multiplies, twelve reads), three tint
+// multiplies and three tone reads; a joint LED reads its nearest cell only.
+// Statics come to about 14 KB. The clocks are 32-bit microsecond integers.
 
 #pragma once
 #include <Arduino.h>
@@ -261,7 +263,7 @@ inline void rebuild() {
           const uint32_t ha = hash3(bi, bj, ka + salt), hb = hash3(bi, bj, kb + salt);
           const int ddu = ((((int)(ha & 511) - 256) * 7) >> 3) - ((((int)(hb & 511) - 256) * 7) >> 3);
           const int ddv = ((((int)((ha >> 9) & 511) - 256) * 7) >> 3) - ((((int)((hb >> 9) & 511) - 256) * 7) >> 3);
-          const int span = 2 * isqrt(ddu * ddu + ddv * ddv) * 420;
+          const int span = 2 * isqrt(ddu * ddu + ddv * ddv) * 640;
           const int gap = (db - da) * S;
           if (span > 0 && gap < span) ridge = 255 - (gap * 255) / span;
         } else {
