@@ -39,7 +39,7 @@ const mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a
 
 // the slow wanderers: each is three sines of incommensurate periods, in turns of its own clock
 const ND = 20;
-const DP = [13.1, 17.9, 23.3, 29.7, 37.1, 43.9, 53.3, 61.7, 71.9, 83.9, 97.3];
+const DP = [26.2, 35.8, 46.6, 59.4, 74.2, 87.8, 106.6, 123.4, 143.8, 167.8, 194.6];
 const RATE = [], PH0 = [];
 for (let n = 0; n < ND; n++) {
   RATE.push([]); PH0.push([]);
@@ -76,7 +76,7 @@ export function setup(params) {
   for (let n = 0; n < ND; n++) p.ph.push([PH0[n][0], PH0[n][1], PH0[n][2]]);
   p.dof = new Float64Array(ND);
   p.sp = 0.37; p.r2 = 0.1; p.r3 = 0.6; p.r4 = 0.3; p.y2 = 0.8; p.y3 = 0.2; p.w1 = 0.45; p.w2 = 0.9;
-  p.d1 = 0.15; p.d2 = 0.7; p.br = 0; p.br2 = 0.25;
+  p.d1 = 0.15; p.d2 = 0.7; p.br = 0; p.br2 = 0.25; p.hu = 0; p.hv = 0;
   p.kk = 1; p.kFrom = 1; p.kt = 1; p.ct = 2; p.tr = 1; p.e = 1;
   p.cfgA = cfgOf(1, 2); p.cfgB = cfgOf(1, 2);
   p.sep = 1; p.seam = 1;
@@ -136,11 +136,12 @@ export function update(dt, input, params) {
     p.dof[n] = 0.62 * sinC(ph[0]) + 0.55 * sinC(ph[1]) + 0.45 * sinC(ph[2]);
   }
   const w = (v, rate) => { v += rate * dt; return v >= 1 ? v - 1 : v < 0 ? v + 1 : v; };
-  p.sp = w(p.sp, (0.05 + 0.1 * p.tumble) / TAU);
+  p.sp = w(p.sp, (0.04 + 0.1 * p.tumble) / TAU);
   p.r2 = w(p.r2, 0.11 / TAU); p.r3 = w(p.r3, -0.07 / TAU); p.r4 = w(p.r4, 0.13 / TAU);
   p.y2 = w(p.y2, 0.09 / TAU); p.y3 = w(p.y3, -0.05 / TAU);
   p.w1 = w(p.w1, 0.08 / TAU); p.w2 = w(p.w2, -0.12 / TAU);
   p.d1 = w(p.d1, 0.07 / TAU); p.d2 = w(p.d2, 0.1 / TAU);
+  p.hu = w(p.hu, 0.004); p.hv = w(p.hv, 0.0098);
   p.br = w(p.br, 1 / 29); p.br2 = w(p.br2, 0.37 / 29);
 }
 
@@ -316,6 +317,14 @@ export function draw(display, params, time) {
   const ta = cl(0.55 * D[D_HA], -1, 1), tb = cl(0.55 * D[D_HB], -1, 1);
   FA = ta > 0 ? mix3(CORAL, GOLD, ta) : mix3(CORAL, ROSE, -ta);
   FB = tb > 0 ? mix3(TEAL, AQUA, tb) : mix3(TEAL, AZURE, -tb);
+  // both face colours turn slowly about the grey axis, never more than 45 degrees
+  {
+    const th = 0.09 * sinC(p.hu) + 0.036 * sinC(p.hv);
+    const c = cosC(th), s = sinC(th), a = (1 - c) / 3, b = 0.57735 * s;
+    const turn = (q) => [cl(q[0] * (c + a) + q[1] * (a - b) + q[2] * (a + b), 0, 1),
+      cl(q[0] * (a + b) + q[1] * (c + a) + q[2] * (a - b), 0, 1), cl(q[0] * (a - b) + q[1] * (a + b) + q[2] * (c + a), 0, 1)];
+    FA = turn(FA); FB = turn(FB);
+  }
   EXPO = 1 + 0.08 * D[D_EX];
 
   buildRows(p, R, hw);

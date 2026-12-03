@@ -57,7 +57,7 @@ struct Cfg { int key; bool odd; int n; Piece p[3]; };
 float SINT[1026];               // sine in turns, 1024 steps and two to spare
 float CT[NS], ST[NS];
 float ph[ND][3], rate[ND][3], dof[ND];
-float spin, r2, r3, r4, y2, y3, w1c, w2c, d1c, d2c, br, br2;
+float spin, r2, r3, r4, y2, y3, w1c, w2c, d1c, d2c, br, br2, hu, hv;
 float kk, kFrom, tr, ease, sep, seamK;
 int kt, ct;
 bool opened = false;
@@ -123,7 +123,7 @@ void setup() {
     CT[i] = cosf((float)i * (K_TAU / (float)NS));
     ST[i] = sinf((float)i * (K_TAU / (float)NS));
   }
-  static const float DP[11] = {13.1f, 17.9f, 23.3f, 29.7f, 37.1f, 43.9f, 53.3f, 61.7f, 71.9f, 83.9f, 97.3f};
+  static const float DP[11] = {26.2f, 35.8f, 46.6f, 59.4f, 74.2f, 87.8f, 106.6f, 123.4f, 143.8f, 167.8f, 194.6f};
   for (int n = 0; n < ND; n++)
     for (int j = 0; j < 3; j++) {
       rate[n][j] = 1.0f / DP[(n * 5 + j * 3 + (n >> 2)) % 11];
@@ -135,7 +135,7 @@ void setup() {
   ph[1][0] = 0.1f; ph[1][1] = 0.0f; ph[1][2] = 0.0f;
   for (int n = 2; n < 4; n++) ph[n][0] = ph[n][1] = ph[n][2] = 0.0f;
   spin = 0.37f; r2 = 0.1f; r3 = 0.6f; r4 = 0.3f; y2 = 0.8f; y3 = 0.2f; w1c = 0.45f; w2c = 0.9f;
-  d1c = 0.15f; d2c = 0.7f; br = 0.0f; br2 = 0.25f;
+  d1c = 0.15f; d2c = 0.7f; br = 0.0f; br2 = 0.25f; hu = 0.0f; hv = 0.0f;
   kk = kFrom = 1.0f; kt = 1; ct = 2; tr = 1.0f; ease = 1.0f; sep = 1.0f; seamK = 1.0f;
   makeCfg(cfgA, 1, 2);
   makeCfg(cfgB, 1, 2);
@@ -199,11 +199,12 @@ void update(float dt, const InputFrame& input) {
     dof[n] = 0.62f * sinC(ph[n][0]) + 0.55f * sinC(ph[n][1]) + 0.45f * sinC(ph[n][2]);
   }
   constexpr float IT = 1.0f / K_TAU;
-  spin = wrap1(spin, (0.05f + 0.1f * tumble) * IT * dt);
+  spin = wrap1(spin, (0.04f + 0.1f * tumble) * IT * dt);
   r2 = wrap1(r2, 0.11f * IT * dt); r3 = wrap1(r3, -0.07f * IT * dt); r4 = wrap1(r4, 0.13f * IT * dt);
   y2 = wrap1(y2, 0.09f * IT * dt); y3 = wrap1(y3, -0.05f * IT * dt);
   w1c = wrap1(w1c, 0.08f * IT * dt); w2c = wrap1(w2c, -0.12f * IT * dt);
   d1c = wrap1(d1c, 0.07f * IT * dt); d2c = wrap1(d2c, 0.1f * IT * dt);
+  hu = wrap1(hu, 0.004f * dt); hv = wrap1(hv, 0.0098f * dt);
   br = wrap1(br, dt / 29.0f); br2 = wrap1(br2, 0.37f * dt / 29.0f);
 }
 
@@ -384,6 +385,18 @@ void draw() {
   const float ta = clampf(0.55f * dof[17], -1.0f, 1.0f), tb = clampf(0.55f * dof[18], -1.0f, 1.0f);
   if (ta > 0.0f) mix3(FA, CORAL, GOLD, ta); else mix3(FA, CORAL, ROSE, -ta);
   if (tb > 0.0f) mix3(FB, TEAL, AQUA, tb); else mix3(FB, TEAL, AZURE, -tb);
+  // both face colours turn slowly about the grey axis, never more than 45 degrees
+  {
+    const float th = 0.09f * sinC(hu) + 0.036f * sinC(hv);
+    const float c = cosC(th), s = sinC(th), a = (1.0f - c) * (1.0f / 3.0f), b = 0.57735f * s;
+    float* f2[2] = {FA, FB};
+    for (int q = 0; q < 2; q++) {
+      const float r = f2[q][0], g = f2[q][1], bl = f2[q][2];
+      f2[q][0] = clampf(r * (c + a) + g * (a - b) + bl * (a + b), 0.0f, 1.0f);
+      f2[q][1] = clampf(r * (a + b) + g * (c + a) + bl * (a - b), 0.0f, 1.0f);
+      f2[q][2] = clampf(r * (a - b) + g * (a + b) + bl * (c + a), 0.0f, 1.0f);
+    }
+  }
   EXPO = 1.0f + 0.08f * dof[19];
 
   buildRows(R, hw);
