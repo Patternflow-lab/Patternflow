@@ -27,7 +27,7 @@ const H = 128;
 const NB = 4;
 const NP = 29;
 const HYST = 200;
-const BASE = 40;
+const BASE = 170;
 
 // sine in Q14, 1024 steps a turn, as the rational Bhaskara approximation in integers
 const SIN = new Int16Array(1024);
@@ -42,17 +42,13 @@ for (let i = 0; i < 1024; i++) {
   const s = Math.floor(Math.sqrt(i * 1024));
   FALL[i] = ((1024 - s) * (1024 - s) * (1024 + s)) >> 20;
 }
-// the light's contrast and soft limits, Q10: stretched 1.3 times about the middle, then eased into 0 and 1024 over 100 either side
+// the light's soft limits, Q10: straight in the middle, eased into 0 and 1024 over 128 either side
 const CURVE = new Uint16Array(1281);
 for (let i = 0; i < 1281; i++) {
-  const y = 512 + Math.floor(((i - 128 - 512) * 10) / 10), k = 100;
-  let v;
-  if (y < -k) v = 0;
-  else if (y < k) v = Math.floor(((y + k) * (y + k)) / (4 * k));
-  else if (y <= 1024 - k) v = y;
-  else if (y <= 1024 + k) v = 1024 - Math.floor(((1024 + k - y) * (1024 + k - y)) / (4 * k));
-  else v = 1024;
-  CURVE[i] = v;
+  const x = i - 128, k = 128;
+  if (x < k) CURVE[i] = Math.floor(((x + k) * (x + k)) / (4 * k));
+  else if (x > 1024 - k) CURVE[i] = 1024 - Math.floor(((1024 + k - x) * (1024 + k - x)) / (4 * k));
+  else CURVE[i] = x;
 }
 // the ridge's section against distance in eighths of an LED, Q10
 const RID0 = new Uint16Array(128);
@@ -71,26 +67,27 @@ const KA = [
   [5, 3, 2, 4, 5, 4, 2, 0, 2, 3, 2, 0], // Sierra, 1989
   [8, 4, 2, 4, 8, 4, 2, 1, 2, 4, 2, 1], // Stucki, 1981
   [7, 5, 3, 5, 7, 5, 3, 1, 3, 5, 3, 1], // Jarvis, Judice and Ninke, 1976
-  [12, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], // strand, original
+  [0, 0, 0, 2, 6, 2, 0, 0, 0, 2, 0, 0], // strand, original
 ];
 const KN = KA.map((k) => {
   const s = k.reduce((a, b) => a + b, 0);
   return k.map((v) => Math.floor((v * 65536) / s));
 });
-// for each of 256 settings of the knob: the blend of two neighbours, summing to 256, nonzero weights first
-const TW = new Uint8Array(256 * 12);
-const TI = new Uint8Array(256 * 12);
-const TN = new Uint8Array(256);
-for (let pos = 0; pos < 256; pos++) {
-  const kq = pos * 6, seg = Math.floor(kq / 255), f = kq - seg * 255, b = seg < 6 ? seg + 1 : 6;
+// for each of 64 settings of the knob: the blend of two neighbours, summing to 256, nonzero weights first
+const TW = new Uint8Array(64 * 12);
+const TI = new Uint8Array(64 * 12);
+const TN = new Uint8Array(64);
+for (let pos = 0; pos < 64; pos++) {
+  const kq = pos * 6, seg = Math.floor(kq / 63), f = kq - seg * 63, b = seg < 6 ? seg + 1 : 6;
   const w = new Int32Array(12);
-  let sum = 0;
+  let sum = 0, big = 0;
   for (let t = 0; t < 12; t++) {
-    const q = Math.floor(((255 - f) * KN[seg][t] + f * KN[b][t]) / 255);
+    const q = Math.floor(((63 - f) * KN[seg][t] + f * KN[b][t]) / 63);
     w[t] = (q + 128) >> 8;
     sum += w[t];
+    if (w[t] > w[big]) big = t;
   }
-  w[0] += 256 - sum;
+  w[big] += 256 - sum;
   let n = 0;
   for (let t = 0; t < 12; t++)
     if (w[t] > 0) {
@@ -102,7 +99,7 @@ for (let pos = 0; pos < 256; pos++) {
 }
 
 // the tone ramp: navy, blue, teal, sea green, sand, cream; Steps picks from it
-const RAMP = [14, 22, 74, 18, 66, 136, 16, 134, 142, 130, 190, 168, 224, 206, 176, 250, 244, 232];
+const RAMP = [8, 14, 50, 14, 58, 128, 16, 128, 136, 120, 180, 160, 206, 186, 150, 255, 250, 238];
 const PICK = [[], [], [0, 5], [0, 2, 5], [0, 2, 4, 5], [0, 1, 2, 4, 5], [0, 1, 2, 3, 4, 5]];
 
 // the clocks, in units of 2^32 per second of 1e6: periods of 4294.967 / inc seconds
@@ -111,10 +108,10 @@ const INC = [
 ];
 // one lump: centre (LED), wander on two clocks each way (LED), radius (LED), breathing radius, level (Q10) and breathing level
 const LUMP = [
-  [20, 24, 14, 5, 20, 6, 36, 46, 6, 620, 140],
-  [46, 52, 14, 5, 20, 6, 34, 46, 6, 600, 140],
-  [18, 84, 14, 5, 20, 6, 38, 48, 6, 620, 140],
-  [46, 110, 14, 5, 20, 6, 34, 44, 6, 600, 140],
+  [20, 24, 14, 5, 20, 6, 36, 46, 6, 680, 150],
+  [46, 52, 14, 5, 20, 6, 34, 46, 6, 660, 150],
+  [18, 84, 14, 5, 20, 6, 38, 48, 6, 680, 150],
+  [46, 110, 14, 5, 20, 6, 34, 44, 6, 660, 150],
 ];
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
@@ -173,7 +170,7 @@ export function update(dt, input, params) {
   const retain = kv[1] < 0.5 ? 0.5 : kv[1] > 1 ? 1 : kv[1];
   const steps = kv[2] < -2 ? -2 : kv[2] > 2 ? 2 : kv[2];
   const cellk = kv[3] < -1 ? -1 : kv[3] > 2 ? 2 : kv[3];
-  const pos = Math.floor(kernel * 42.5 + 0.5);
+  const pos = Math.floor(kernel * 10.5 + 0.5);
   const ret = Math.floor(retain * 256 + 0.5);
   const S = 4 + Math.floor(steps + 0.5);
   const c = 2 + Math.floor(cellk + 0.5);
