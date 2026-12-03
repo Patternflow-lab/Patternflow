@@ -19,9 +19,9 @@
 // more (a few hundred at most) into a list of bands per level, paints each
 // level once into a 64-LED line, and a LED is then a line read, one shade
 // multiply per channel and a test against the gold edge. The first frame runs
-// 600 playouts so the tree is grown when it is first drawn, and the next three
-// 200 more each; a Branch turn adds 200 a frame for six frames; a commit walks
-// the pool once.
+// 300 playouts so the tree is grown when it is first drawn, and the next seven
+// 150 more each, as a Branch turn does for eight frames; a commit walks the
+// pool once.
 // Statics come to about 22 KB. The clocks count microseconds.
 
 #pragma once
@@ -582,16 +582,16 @@ void update(float dt, const InputFrame& input) {
       prune();
     }
   }
-  // a new branching starts a new game: 600 playouts at once on the first frame and
-  // 600 more over the next three, and after a turn 1200 more than the clock gives, 200 a frame
+  // a new branching starts a new game, grown by 1200 playouts on top of the clock's,
+  // 150 a frame, and 150 more on the very first frame so it is already a tree
   if (b != nB) {
     restart(b);
-    pend = first ? 600 : 1200;
-    if (first) search(600, true);
+    pend = 1200;
+    if (first) search(150, true);
     snap = true;
   }
   if (pend > 0) {
-    const int n = pend < 200 ? pend : 200;
+    const int n = pend < 150 ? pend : 150;
     pend -= n;
     search(n, true);
     snap = true;

@@ -12,7 +12,7 @@
 // @knobs Explore=-1..1, Branch=2..5, Prune=0..5, Noise=0..1
 //
 // Knob 1: Explore. The UCT exploration constant c, 0.1 at -1, 0.9 at the opening 0 and 2.5 at 1, in 48 even steps on a log scale. Low, the search keeps taking the child that looks best, so every row is one wide band on the gold chain with slivers beside it, a needle down the panel; high, every child gets its share, the top rows split evenly and the deep rows thin into dust.
-// Knob 2: Branch. Children per node, 2 at the opening to 5, rounded. Turning it starts a new game on the new branching, and 1200 playouts on top of the clock's, 200 a frame, grow the new tree in a few frames. At 2 the bands halve down the panel; at 5 the tree is a broad bush with two or three rows of bands over rows of dust.
+// Knob 2: Branch. Children per node, 2 at the opening to 5, rounded. Turning it starts a new game on the new branching, and 1200 playouts on top of the clock's, 150 a frame, grow the new tree in eight frames. At 2 the bands halve down the panel; at 5 the tree is a broad bush with two or three rows of bands over rows of dust.
 // Knob 3: Prune. Levels cut off the eight the search may reach, 0 at the opening to 5, rounded: eight rows at 0, three tall rows at 5. It also sets the stretch between commits, 500 + 220 playouts a level, about 5 s at eight levels and 2.6 s at three, and each commit takes 0.8 s to open.
 // Knob 4: Noise. How much noise each playout's reward carries, a triangular draw up to the whole reward range at 1 and 6 percent of it at the opening 0.06. Low, the rewards follow the game, the means spread over the whole ramp and the gold chain runs down through the warm bands; high, the rewards are mostly noise, the means bunch, the visits spread wide and the chain changes course from one commit to the next.
 //
@@ -525,16 +525,16 @@ export function update(dt, input, params) {
       prune(st);
     }
   }
-  // a new branching starts a new game: 600 playouts at once on the first frame and
-  // 600 more over the next three, and after a turn 1200 more than the clock gives, 200 a frame
+  // a new branching starts a new game, grown by 1200 playouts on top of the clock's,
+  // 150 a frame, and 150 more on the very first frame so it is already a tree
   if (B !== st.B) {
     restart(st, B);
-    st.pend = first ? 600 : 1200;
-    if (first) search(st, 600, true);
+    st.pend = 1200;
+    if (first) search(st, 150, true);
     snap = true;
   }
   if (st.pend > 0) {
-    const n = st.pend < 200 ? st.pend : 200;
+    const n = st.pend < 150 ? st.pend : 150;
     st.pend -= n;
     search(st, n, true);
     snap = true;
