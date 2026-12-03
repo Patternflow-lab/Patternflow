@@ -704,5 +704,10 @@
   "sshchain": { "label": "SSH 사슬", "color": "#52f1de" },
   "interiorpoint": { "label": "내부점법", "color": "#b223da" },
   "gapgene": { "label": "갭 유전자", "color": "#54fe23" },
-  "zonohedron": { "label": "존 다면체", "color": "#fd1ad0" }
+  "zonohedron": { "label": "존 다면체", "color": "#fd1ad0" },
+  "dalitz": { "label": "달리츠 도표", "color": "#ff7a1a" },
+  "hertzdipole": { "label": "헤르츠 쌍극자", "color": "#28d7ff" },
+  "duffing": { "label": "더핑 흡인 영역", "color": "#8d4bff" },
+  "waddington": { "label": "와딩턴 지형", "color": "#d99a3e" },
+  "rydberg": { "label": "리드베리 차단", "color": "#3be07a" }
 }
