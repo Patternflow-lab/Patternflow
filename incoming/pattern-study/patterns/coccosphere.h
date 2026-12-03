@@ -242,7 +242,7 @@ void update(float dt, const InputFrame& input) {
   const int n = 28 + (((q1 < 0 ? 20 * q1 : 12 * q1) + 512) >> 10);
   if (n != N) lattice(n);
   T = TTAB[(q2 * 10 + 512) >> 10];
-  ovq = 575 + (q3 < 0 ? (q3 * 195) >> 10 : (q3 * 225) >> 10);
+  ovq = 560 + (q3 < 0 ? (q3 * 180) >> 10 : (q3 * 240) >> 10);
   aq = q4;
   int al = (DEL[n] * ovq) >> 16;
   if (al > 155) al = 155;

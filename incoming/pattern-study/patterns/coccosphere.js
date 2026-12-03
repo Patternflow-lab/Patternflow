@@ -221,7 +221,7 @@ export function update(dt, input, params) {
   const n = 28 + (((q1 < 0 ? 20 * q1 : 12 * q1) + 512) >> 10);
   if (n !== st.N) lattice(st, n);
   st.T = TTAB[(q2 * 10 + 512) >> 10];
-  st.ovq = 575 + (q3 < 0 ? (q3 * 195) >> 10 : (q3 * 225) >> 10);
+  st.ovq = 560 + (q3 < 0 ? (q3 * 180) >> 10 : (q3 * 240) >> 10);
   st.aq = q4;
   let al = (DEL[n] * st.ovq) >> 16;
   if (al > 155) al = 155;
