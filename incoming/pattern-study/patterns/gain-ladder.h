@@ -13,9 +13,10 @@
 // out of a 1024 entry colour table, nothing else: the picture is a ring of
 // 128 rows of 64 cells (the error step and how pale), 16 KB taken from PFMem
 // in setup(). The loops run once a row, 15 rows a second, so on the board one
-// frame in four runs a row: 64 controllers of four 64-bit multiplies each, 64
-// plants of four sub-steps of three lags, twelve more multiplies a column,
-// and a five-tap mix across the row that writes its 64 cells. The first
+// frame in four runs a row: one random draw and three multiplies for the sea,
+// 64 controllers of four 64-bit multiplies each, 64 plants of four sub-steps
+// of three lags, twelve more multiplies a column, and a five-tap mix across
+// the row that writes its 64 cells. The first
 // update runs 300 rows (20 s) so the opening is a full panel; by the study's
 // ratio that one frame costs about 40 ms on the board, once. setup() builds
 // three tables by integer arithmetic alone (the 64 gains of the ladder by
@@ -50,13 +51,15 @@ constexpr int RING = 64;               // past commands kept per column, in rows
 constexpr int32_t U_MAX = 25165824;    // the actuator limit, 1.5 in units of 2^-24
 constexpr int32_t A1 = 683;            // a sub-step over the main lag of 24 rows, Q16
 constexpr int CD_SUB = 20;             // the controller's own delay, 5 rows, in sub-steps
-constexpr int LAG_SUB = 160;           // most dead time Lag adds, 40 rows, in sub-steps
+constexpr int LAG_SUB = 80;            // most dead time Lag adds, 20 rows, in sub-steps
 constexpr int TAU_MIN8 = 128;          // the small lags at Order 0, 0.5 row, Q8
 constexpr int TAU_MAX8 = 2560;         // the small lags at Order 1, 10 rows, Q8
 constexpr int32_t AF = 43691;          // derivative smoothing, 1/1.5 rows, Q16
 constexpr int32_t KI_MAX = 5243;       // integral gain a row at Integral 1, 0.08, Q16
-constexpr int32_t KD_STEP = 4915;      // derivative time per 1/64 of Damping, Q16
+constexpr int32_t KD_STEP = 2458;      // derivative time per 1/64 of Damping, Q16
 constexpr int32_t LMAX = 13421773;     // the setpoint stays within 0.8
+constexpr int32_t SEA_B = 20480;       // the sea's two smoothing lags, 3.2 rows each, Q16
+constexpr int32_t SEA_A = 196608;      // the sea's strength, 3, Q16
 
 // knobs, opening where the Lab opens them
 float integral = 0.0f;
@@ -75,6 +78,8 @@ int32_t row = 0;
 int head = 0;
 // setpoint and load
 int32_t r = 0, rFrom = 0, rTo = 0, load = 0;
+// the sea: a random push every row through two short lags
+int32_t w1 = 0, w2 = 0;
 int rampLen = 0, rampPos = 0, nextEv = 0, loadNext = 0, loadLeft = 0;
 // knobs as integers
 int32_t ki = 0, kd = 0, a2 = 32768;
@@ -109,7 +114,7 @@ inline void drive() {
     rampLen = kind < 40 ? 30 + pick(61) : 0;
     rampPos = 0;
     if (!rampLen) r = rTo;
-    nextEv = 45 + pick(91);
+    nextEv = 24 + pick(49);
   }
   if (rampLen) {
     rampPos++;
@@ -130,6 +135,11 @@ inline void drive() {
 // one row: every controller reads its output and acts, then the plants run four sub-steps
 void step() {
   drive();
+  // the sea: one draw between -1 and 1, smoothed twice, pushing on every plant's input with the load
+  const int32_t x = (int32_t)(rnd32() >> 7) - 16777216;
+  w1 += mulq(x - w1, SEA_B);
+  w2 += mulq(w1 - w2, SEA_B);
+  const int32_t push = load + mulq(w2, SEA_A);
   const int32_t n = row;
   const int slot = n & (RING - 1);
   uint16_t* out = wf + head * W;
@@ -165,8 +175,8 @@ void step() {
     const int16_t* rb = ring + c * RING;
     for (int s = 0; s < SUB; s++) {
       const int src = ((n * SUB + s - delaySub) >> 2) & (RING - 1);
-      const int32_t v = (int32_t)rb[src] * 1024 + load;
-      p1 += mulq(v - p1, A1);
+      const int32_t v = (int32_t)rb[src] * 1024 + push;
+      p1 += mulq(2 * v - p1, A1);
       p2 += mulq(p1 - p2, a2);
       p3 += mulq(p2 - p3, a2);
     }
@@ -254,7 +264,7 @@ void update(float dt, const InputFrame& input) {
   if (!primed && wf) {
     primed = true;
     r = level(0, false);
-    nextEv = 45 + pick(91);
+    nextEv = 24 + pick(49);
     loadNext = 75 + pick(226);
     for (int i = 0; i < PRIME; i++) step();
   }
