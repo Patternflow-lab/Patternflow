@@ -38,7 +38,7 @@
 // The top colour is the palette at the same height. Steps of the colour are half a block (2 LED)
 // tall when Relief is high and finer, down to 1.3 LED, when it is low, so a flat floor still shows
 // a few tones. The whole
-// palette position also drifts by plus or minus 0.12 on two slow clocks, so the crest colour slides
+// palette position also drifts by plus or minus 0.09 on two slow clocks, so the crest colour slides
 // between amber, coral and sand over minutes.
 // Light comes from the upper left, along the -i axis. A column is in shadow when one of the five
 // columns upstream of it is higher than the line that falls 3 LED a column from the top of that
@@ -114,6 +114,8 @@ export function setup(params) {
   params.fb = new Uint8Array(W * H * 3);
   params.hq = new Int16Array(0);
   params.nh = new Float32Array(0);
+  params.raw = new Float32Array(0);
+  params.stat = null;
 }
 
 function ampOf(v) {
@@ -181,11 +183,17 @@ export function draw(display, params, time) {
   if (params.hq.length !== CW * RH) {
     params.hq = new Int16Array(CW * RH);
     params.nh = new Float32Array(CW * RH);
+    params.raw = new Float32Array(CW * RH);
   }
   const hq = params.hq, nhA = params.nh;
   hq.fill(-D);
+  // The sum is taken as it comes, then centred on the mean of the slab and scaled by its spread, with
+  // both run through a low pass of about 0.7 s. However the waves line up, a long wave that lifts the
+  // whole slab or a weight that fades does not flatten the picture or push it all to one colour.
   const amp = params.amp;
   const half = S1 / 4;
+  const raw = params.raw;
+  let n0 = 0, m1 = 0, m2 = 0;
   for (let s = 0; s <= S1; s++) {
     for (let c = -KS; c <= KS; c++) {
       if (((c + s) & 1) !== 0) continue;
@@ -201,16 +209,32 @@ export function draw(display, params, time) {
         const r = Math.sqrt(di * di + dj * dj);
         sum += rs[q + 4] * Math.sin(rs[q + 2] * r - rs[q + 3]) / (1 + r * 0.07);
       }
+      raw[n0++] = sum;
+      m1 += sum;
+      m2 += sum * sum;
+    }
+  }
+  m1 /= n0;
+  const sd = Math.sqrt(Math.max(1e-6, m2 / n0 - m1 * m1));
+  if (!params.stat) params.stat = [m1, sd];
+  params.stat[0] += (m1 - params.stat[0]) * 0.05;
+  params.stat[1] += (sd - params.stat[1]) * 0.05;
+  const mu = params.stat[0], inv = 0.4 / Math.max(0.05, params.stat[1]);
+  // the colour steps are half a block when the relief is high, and finer when it is low,
+  // so a flat floor still shows a few tones
+  const uc = cl(amp * 0.4, 1.3, 2);
+  n0 = 0;
+  for (let s = 0; s <= S1; s++) {
+    for (let c = -KS; c <= KS; c++) {
+      if (((c + s) & 1) !== 0) continue;
       const idx = (s - R0) * CW + (c - C0);
+      const sum = (raw[n0++] - mu) * inv; // about +-0.8 at the ends
       const hc = sum * amp + 0.3 * amp;
       let z = U * Math.round(hc / U);
       z = z < -D + U ? -D + U : z > ZMAX ? ZMAX : z;
       hq[idx] = z;
-      // the colour steps are as tall as a block when the relief is, and finer when it is low,
-      // so a flat floor still shows a few tones
-      const uc = cl(amp * 0.4, 1.3, 2);
       const hcq = uc * Math.round(hc / uc);
-      nhA[idx] = cl(0.5 + 0.5 * (hcq / amp - 0.3) / 0.8, 0, 1);
+      nhA[idx] = cl(0.5 + 0.75 * (hcq / amp - 0.3), 0, 1);
     }
   }
   // ---- colours
@@ -227,11 +251,11 @@ export function draw(display, params, time) {
     c3[2] = cl(y - 1.106 * i2 + 1.703 * q2, 0, 255);
     return c3;
   };
-  const drift = 0.12 * wob(t, 97.3, 0.3);
+  const drift = 0.09 * wob(t, 97.3, 0.3);
   const LUT = [];
   const tmp = [0, 0, 0];
   for (let q = 0; q < 64; q++) {
-    palette(0.1 + 0.66 * (q / 63) + drift, tmp);
+    palette(0.06 + 0.8 * (q / 63) + drift, tmp);
     LUT.push(rot([tmp[0], tmp[1], tmp[2]]));
   }
   const bgc = rot([8 * 1.1, 52 * 0.8, 82 * 0.8]);
