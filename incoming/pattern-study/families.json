@@ -754,5 +754,10 @@
   "rouleaux": { "label": "동전 쌓임", "color": "#d0455a" },
   "animation": { "label": "애니메이션 원리", "color": "#ffb04a" },
   "pidcontrol": { "label": "PID 제어", "color": "#4fc9b0" },
-  "moguls": { "label": "모굴", "color": "#a9c4ff" }
+  "moguls": { "label": "모굴", "color": "#a9c4ff" },
+  "swirlmarks": { "label": "흠집 광택", "color": "#c9d4e6" },
+  "peloton": { "label": "펠로톤", "color": "#e2683c" },
+  "bubblememory": { "label": "버블 메모리", "color": "#8a3b8f" },
+  "dollyzoom": { "label": "돌리 줌", "color": "#2fa0c8" },
+  "termitebuild": { "label": "흰개미 집짓기", "color": "#b8742a" }
 }
