@@ -35,7 +35,7 @@ const PREROLL_US = 4000000;
 const AGE_US = 31250;
 const GUESS_AFTER = 5;
 const DBG = { contra: 0, incon: 0, kept: 0, deep: 0, tries: 0 };
-const SOLVE = 0, FLASH = 1, SHOW = 2, DISSOLVE = 3;
+const SOLVE = 0, FLASH = 1, SHOW = 2;
 const BY_ROW = 1, BY_COL = 2, BY_GUESS = 3, BY_REVEAL = 4;
 
 // sine in Q14, 1024 steps a turn
@@ -345,8 +345,12 @@ function newState() {
     mark: new Int32Array(3), tc: new Int32Array(3), tv: new Int32Array(3),
     fruit: 0, try2: 0, triedStale: 0, quiet: 0,
     mode: SOLVE, hold: 0, acc: 0, lineUs: 60000, steps: 0, noProg: 0, life: 0, ageAcc: 0, flashLine: -1, seed: 0,
+    // the picture that is breaking into fog while the next puzzle already runs under it
+    ghost: new Uint8Array(MAX_CELLS), ghostHold: 0, ghostSeed: 0,
+    // this puzzle's fog: two waves of its own, and a tint
+    fa1: 70, fb1: 40, fp1: 0, fa2: 70, fb2: 40, fp2: 0, ftr: 0, ftb: 0, fbr: 0, puzzleNo: -1, fogSeed: 0,
     // 32-bit clocks
-    oF1: 0x2545f491, oF2: 0x4f6cdd1d, oH: 0, oD: 0x1b873593,
+    oF1: 0x2545f491, oF2: 0x4f6cdd1d, oH: 0, oD: 0x1b873593, oB: 0,
   };
 }
 
@@ -376,6 +380,22 @@ function setCell(st, idx, v, by, level, from) {
   if (st.R + col !== from) st.dirty[st.R + col] = 1;
 }
 
+// the fog of a puzzle: where its two waves of brightness run, and how it leans in colour
+// the colour it leans in and its brightness walk a low-discrepancy sequence of the puzzle's number, so no two puzzles near one another share a fog
+function setFog(st, seed, no) {
+  st.fogSeed = seed;
+  const h1 = hash32(seed), h2 = hash32(seed ^ 0x9e3779b9);
+  st.fa1 = 56 + (h1 & 63);
+  st.fb1 = (24 + ((h1 >>> 6) & 63)) * (h1 & 0x1000 ? -1 : 1);
+  st.fp1 = (h1 >>> 13) & 1023;
+  st.fa2 = 56 + (h2 & 63);
+  st.fb2 = (24 + ((h2 >>> 6) & 63)) * (h2 & 0x1000 ? -1 : 1);
+  st.fp2 = (h2 >>> 13) & 1023;
+  st.ftr = (((32768 + Math.imul(no, 51685)) & 0xffff) * 56 >> 16) - 28;
+  st.ftb = (((32768 + Math.imul(no, 32579)) & 0xffff) * 56 >> 16) - 28;
+  st.fbr = (((32768 + Math.imul(no, 42367)) & 0xffff) * 96 >> 16) - 48;
+}
+
 function newPuzzle(st) {
   const sh = st.sh, C = 64 >> sh, R = 128 >> sh, N = C * R;
   st.C = C;
@@ -385,6 +405,8 @@ function newPuzzle(st) {
   const seed = rnd32();
   const ang = rnd32() & 1023;
   st.seed = seed;
+  st.puzzleNo++;
+  setFog(st, seed, st.puzzleNo);
   // where this picture is drawn from: the noise is rotated, scaled by Fuzz, and read from a place that drifts
   const fq = st.fuzzQ + ((st.fuzzQ * (48 - st.fuzzQ)) / 96 | 0);
   const dq = 48 - fq;
@@ -682,6 +704,7 @@ function step(st) {
 
 // time passes: the solver, or the picture's holds
 function tick(st, us) {
+  if (st.ghostHold > 0) st.ghostHold -= us;
   st.ageAcc += us;
   if (st.ageAcc >= AGE_US) {
     const n = (st.ageAcc / AGE_US) | 0;
@@ -707,15 +730,15 @@ function tick(st, us) {
     st.life += us;
     st.hold -= us;
     if (st.hold <= 0) afterFlash(st);
-  } else if (st.mode === SHOW) {
-    st.hold -= us;
-    if (st.hold <= 0) {
-      st.mode = DISSOLVE;
-      st.hold = DISSOLVE_US;
-    }
   } else {
     st.hold -= us;
-    if (st.hold <= 0) newPuzzle(st);
+    if (st.hold <= 0) {
+      // the picture breaks into fog over the next puzzle, which starts under it
+      for (let i = 0; i < st.N; i++) st.ghost[i] = st.cell[i] & 0x1f;
+      st.ghostSeed = st.seed;
+      newPuzzle(st);
+      st.ghostHold = DISSOLVE_US;
+    }
   }
 }
 
@@ -747,14 +770,16 @@ export function update(dt, input, params) {
     st.fuzzQ = fuzzQ;
     st.fillQ = fillQ;
     st.first = 0;
+    st.ghostHold = 0;
     newPuzzle(st);
     // the first picture opens part way through, so the sweeps are already woven
     if (first) for (let t = 0; t < PREROLL_US; t += 20000) tick(st, 20000);
   }
 
   const us = Math.round(dt * 1e6);
-  st.oF1 = (st.oF1 + Math.imul(us, 71)) >>> 0;
-  st.oF2 = (st.oF2 + Math.imul(us, 47)) >>> 0;
+  st.oF1 = (st.oF1 + Math.imul(us, 29)) >>> 0;
+  st.oF2 = (st.oF2 + Math.imul(us, 19)) >>> 0;
+  st.oB = (st.oB + Math.imul(us, 613)) >>> 0;
   st.oH = (st.oH + Math.imul(us, 5)) >>> 0;
   st.oD = (st.oD + Math.imul(us, 3)) >>> 0;
   tick(st, us);
@@ -778,11 +803,12 @@ export function draw(display, params) {
   const st = params.st;
   const sh = st.sh, C = st.C, R = st.R, N = st.N, m = (1 << sh) - 1, logC = st.logC;
   const gap = sh >= 2;
-  const f1 = st.oF1 >>> 22, f2 = st.oF2 >>> 22, f3 = st.oD >>> 22;
+  const f1 = st.oF1 >>> 22, f2 = st.oF2 >>> 22, f3 = st.oD >>> 22, f4 = st.oB >>> 22;
   const hp = st.oH >>> 24;
-  const showing = st.mode === SHOW || st.mode === DISSOLVE;
+  const showing = st.mode === SHOW;
   const flashing = st.mode === FLASH && !st.quiet;
-  const elapsed = DISSOLVE_US - st.hold;
+  const gh = st.ghostHold > 0;
+  const elapsed = DISSOLVE_US - st.ghostHold;
   const cr = st.cr || (st.cr = new Uint8Array(MAX_CELLS)), cg = st.cg || (st.cg = new Uint8Array(MAX_CELLS)), cb = st.cb || (st.cb = new Uint8Array(MAX_CELLS));
   const cfx = st.cfx || (st.cfx = new Uint8Array(MAX_CELLS));
   const pulse = (SIN[(f3 * 4) & 1023] + 16384) >> 8; // 0..128
@@ -798,14 +824,17 @@ export function draw(display, params) {
       let band = rb > cbn ? rb + (cbn >> 1) : cbn + (rb >> 1);
       if (band > 255) band = 255;
       // fog, breathing: a slow drifting cloud and a phase of each cell's own
-      const cloud = (SIN[(cx * 53 + cy * 29 + f1) & 1023] + SIN[(cy * 47 - cx * 31 + f2) & 1023]) >> 10;
-      const fm = 216 + cloud;
+      const breath = SIN[(c * 37 + f4) & 1023];
+      const cloud = (SIN[(cx * st.fa1 + cy * st.fb1 + f1 + st.fp1) & 1023] + SIN[(cy * st.fa2 + cx * st.fb2 + f2 + st.fp2) & 1023]) >> 9;
+      const mottle = (hash32(Math.imul(c, 0x9e3779b1) + st.fogSeed) >>> 27) * 2 - 31;
+      const fm = 190 + st.fbr + cloud + mottle + (breath >> 11);
+      const fgr = ((FOG[0] * fm) >> 8) + st.ftr, fgg = (FOG[1] * fm) >> 8, fgb = ((FOG[2] * fm) >> 8) + st.ftb;
       let r, g, b, amp = 0;
       if (state === 0) {
-        r = (FOG[0] * fm) >> 8;
-        g = (FOG[1] * fm) >> 8;
-        b = (FOG[2] * fm) >> 8;
-        amp = (SIN[(c * 37 + f1 * 2) & 1023] + 16384) >> 11;
+        r = fgr;
+        g = fgg;
+        b = fgb;
+        amp = (breath + 16384) >> 11;
         amp = amp > 15 ? 15 : amp;
       } else if (lv) {
         const base = state === 1 ? TENT_FILL : TENT_EMPTY;
@@ -843,19 +872,34 @@ export function draw(display, params) {
           b += ((255 - b) * w) >> 7;
         }
       }
-      if (st.mode === DISSOLVE) {
-        const delay = ((hash32(c + st.seed) >>> 22) * 1080000) >> 10;
+      let bandMix = band;
+      if (gh) {
+        // the picture that just ended breaks into what the next puzzle looks like so far, cell by cell
+        const ge = st.ghost[c];
+        const delay = ((hash32(c + st.ghostSeed) >>> 22) * 1080000) >> 10;
         let p = ((elapsed - delay) * 255) / 720000 | 0;
         p = p < 0 ? 0 : p > 255 ? 255 : p;
-        if (p) {
-          const fr = (FOG[0] * fm) >> 8, fg = (FOG[1] * fm) >> 8, fb = (FOG[2] * fm) >> 8;
-          r += ((fr - r) * p) >> 8;
-          g += ((fg - g) * p) >> 8;
-          b += ((fb - b) * p) >> 8;
-          if (state !== 0) amp = p >> 4;
+        if (p < 255) {
+          const gs = ge & 3, gb = (ge >> 2) & 7;
+          let gr, gg, gbl;
+          if (gs === 1) {
+            const w = (SIN[(cx * 41 + cy * 23 + f3 * 3) & 1023] + 16384) >> 10;
+            gr = FILL[gb][0] + (((255 - FILL[gb][0]) * w) >> 7);
+            gg = FILL[gb][1] + (((255 - FILL[gb][1]) * w) >> 7);
+            gbl = FILL[gb][2] + (((255 - FILL[gb][2]) * w) >> 7);
+          } else {
+            gr = EMPTY[gb][0];
+            gg = EMPTY[gb][1];
+            gbl = EMPTY[gb][2];
+          }
+          r = gr + (((r - gr) * p) >> 8);
+          g = gg + (((g - gg) * p) >> 8);
+          b = gbl + (((b - gbl) * p) >> 8);
+          bandMix = (bandMix * p) >> 8;
+          const tri = (p < 128 ? p : 255 - p) >> 3;
+          if (tri > amp) amp = tri > 15 ? 15 : tri;
         }
       }
-      let bandMix = band;
       if (st.mode === FLASH && st.flashLine >= 0 && (cy === st.flashLine || cx === st.flashLine - R)) {
         r += ((RED[0] - r) * 160) >> 8;
         g += ((RED[1] - g) * 160) >> 8;

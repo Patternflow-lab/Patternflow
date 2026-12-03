@@ -46,7 +46,7 @@ constexpr int32_t LIFE_US = 100000000;
 constexpr int32_t PREROLL_US = 4000000;
 constexpr int32_t AGE_US = 31250;
 constexpr int GUESS_AFTER = 5;
-constexpr int SOLVE = 0, FLASH = 1, SHOW = 2, DISSOLVE = 3;
+constexpr int SOLVE = 0, FLASH = 1, SHOW = 2;
 constexpr int BY_ROW = 1, BY_COL = 2, BY_GUESS = 3, BY_REVEAL = 4;
 
 // knobs, opening where the Lab opens them
@@ -370,8 +370,15 @@ int32_t hold = 0, acc = 0, lineUs = 60000, noProg = 0, life = 0, ageAcc = 0;
 int32_t steps = 0;
 int flashLine = -1;
 uint32_t seed = 0;
+// the picture that is breaking into fog while the next puzzle already runs under it
+uint8_t ghost[MAX_CELLS];
+int32_t ghostHold = 0;
+uint32_t ghostSeed = 0;
+// this puzzle's fog: two waves of its own, and a tint
+int fa1 = 70, fb1 = 40, fp1 = 0, fa2 = 70, fb2 = 40, fp2 = 0, ftr = 0, ftb = 0, fbr = 0, puzzleNo = -1;
+uint32_t fogSeed = 0;
 // 32-bit clocks
-uint32_t oF1 = 0x2545f491u, oF2 = 0x4f6cdd1du, oH = 0, oD = 0x1b873593u;
+uint32_t oF1 = 0x2545f491u, oF2 = 0x4f6cdd1du, oH = 0, oD = 0x1b873593u, oB = 0;
 
 inline int32_t nextLineUs() {
   steps++;
@@ -398,6 +405,22 @@ void setCell(int idx, int v, int by, int level, int from) {
   if (R + col != from) dirty[R + col] = 1;
 }
 
+// the fog of a puzzle: where its two waves of brightness run, and how it leans in colour
+// the colour it leans in and its brightness walk a low-discrepancy sequence of the puzzle's number, so no two puzzles near one another share a fog
+void setFog(uint32_t sd, int no) {
+  fogSeed = sd;
+  const uint32_t h1 = hash32(sd), h2 = hash32(sd ^ 0x9e3779b9u);
+  fa1 = 56 + (int)(h1 & 63u);
+  fb1 = (24 + (int)((h1 >> 6) & 63u)) * (h1 & 0x1000u ? -1 : 1);
+  fp1 = (int)((h1 >> 13) & 1023u);
+  fa2 = 56 + (int)(h2 & 63u);
+  fb2 = (24 + (int)((h2 >> 6) & 63u)) * (h2 & 0x1000u ? -1 : 1);
+  fp2 = (int)((h2 >> 13) & 1023u);
+  ftr = (int)((((uint32_t)no * 51685u + 32768u) & 0xffffu) * 56u >> 16) - 28;
+  ftb = (int)((((uint32_t)no * 32579u + 32768u) & 0xffffu) * 56u >> 16) - 28;
+  fbr = (int)((((uint32_t)no * 42367u + 32768u) & 0xffffu) * 96u >> 16) - 48;
+}
+
 void newPuzzle() {
   C = 64 >> sh;
   R = 128 >> sh;
@@ -406,6 +429,8 @@ void newPuzzle() {
   const uint32_t sd = esp_random();
   const int ang = (int)(esp_random() & 1023u);
   seed = sd;
+  puzzleNo++;
+  setFog(sd, puzzleNo);
   // where this picture is drawn from: the noise is rotated, scaled by Fuzz, and read from a place that drifts
   const int fq = fuzzQ + (fuzzQ * (48 - fuzzQ)) / 96;
   const int dq = 48 - fq;
@@ -705,6 +730,7 @@ void step() {
 
 // time passes: the solver, or the picture's holds
 void tick(int32_t us) {
+  if (ghostHold > 0) ghostHold -= us;
   ageAcc += us;
   if (ageAcc >= AGE_US) {
     const int n = ageAcc / AGE_US;
@@ -730,15 +756,15 @@ void tick(int32_t us) {
     life += us;
     hold -= us;
     if (hold <= 0) afterFlash();
-  } else if (mode == SHOW) {
-    hold -= us;
-    if (hold <= 0) {
-      mode = DISSOLVE;
-      hold = DISSOLVE_US;
-    }
   } else {
     hold -= us;
-    if (hold <= 0) newPuzzle();
+    if (hold <= 0) {
+      // the picture breaks into fog over the next puzzle, which starts under it
+      for (int i = 0; i < N; i++) ghost[i] = (uint8_t)(cell[i] & 0x1f);
+      ghostSeed = seed;
+      newPuzzle();
+      ghostHold = DISSOLVE_US;
+    }
   }
 }
 
@@ -772,6 +798,7 @@ void update(float dt, const InputFrame& input) {
     fuzzQ = fzq;
     fillQ = flq;
     opened = true;
+    ghostHold = 0;
     newPuzzle();
     // the first picture opens part way through, so the sweeps are already woven
     if (first)
@@ -779,8 +806,9 @@ void update(float dt, const InputFrame& input) {
   }
 
   const uint32_t us = (uint32_t)(dt * 1000000.0f + 0.5f);
-  oF1 += us * 71u;
-  oF2 += us * 47u;
+  oF1 += us * 29u;
+  oF2 += us * 19u;
+  oB += us * 613u;
   oH += us * 5u;
   oD += us * 3u;
   tick((int32_t)us);
@@ -810,11 +838,12 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const int m = (1 << sh) - 1;
   const bool gap = sh >= 2;
-  const int f1 = (int)(oF1 >> 22), f2 = (int)(oF2 >> 22), f3 = (int)(oD >> 22);
+  const int f1 = (int)(oF1 >> 22), f2 = (int)(oF2 >> 22), f3 = (int)(oD >> 22), f4 = (int)(oB >> 22);
   const int hp = (int)(oH >> 24);
-  const bool showing = mode == SHOW || mode == DISSOLVE;
+  const bool showing = mode == SHOW;
   const bool flashing = mode == FLASH && !quiet;
-  const int elapsed = DISSOLVE_US - hold;
+  const bool gh = ghostHold > 0;
+  const int elapsed = DISSOLVE_US - ghostHold;
   const int pulse = (SIN[(f3 * 4) & 1023] + 16384) >> 8;  // 0..128
 
   for (int cy = 0; cy < R; cy++) {
@@ -828,14 +857,17 @@ void draw() {
       int band = rb > cbn ? rb + (cbn >> 1) : cbn + (rb >> 1);
       if (band > 255) band = 255;
       // fog, breathing: a slow drifting cloud and a phase of each cell's own
-      const int cloud = (SIN[(cx * 53 + cy * 29 + f1) & 1023] + SIN[(cy * 47 - cx * 31 + f2) & 1023]) >> 10;
-      const int fm = 216 + cloud;
+      const int breath = SIN[(c * 37 + f4) & 1023];
+      const int cloud = (SIN[(cx * fa1 + cy * fb1 + f1 + fp1) & 1023] + SIN[(cy * fa2 + cx * fb2 + f2 + fp2) & 1023]) >> 9;
+      const int mottle = (int)(hash32((uint32_t)c * 0x9e3779b1u + fogSeed) >> 27) * 2 - 31;
+      const int fm = 190 + fbr + cloud + mottle + (breath >> 11);
+      const int fgr = ((FOGC[0] * fm) >> 8) + ftr, fgg = (FOGC[1] * fm) >> 8, fgb = ((FOGC[2] * fm) >> 8) + ftb;
       int r, g, b, amp = 0;
       if (state == 0) {
-        r = (FOGC[0] * fm) >> 8;
-        g = (FOGC[1] * fm) >> 8;
-        b = (FOGC[2] * fm) >> 8;
-        amp = (SIN[(c * 37 + f1 * 2) & 1023] + 16384) >> 11;
+        r = fgr;
+        g = fgg;
+        b = fgb;
+        amp = (breath + 16384) >> 11;
         amp = amp > 15 ? 15 : amp;
       } else if (lv) {
         const int* base = state == 1 ? TENT_FILL : TENT_EMPTY;
@@ -873,19 +905,34 @@ void draw() {
           b += ((255 - b) * w) >> 7;
         }
       }
-      if (mode == DISSOLVE) {
-        const int delay = (int)(((hash32((uint32_t)c + seed) >> 22) * 1080000u) >> 10);
+      int bandMix = band;
+      if (gh) {
+        // the picture that just ended breaks into what the next puzzle looks like so far, cell by cell
+        const int ge = ghost[c];
+        const int delay = (int)(((hash32((uint32_t)c + ghostSeed) >> 22) * 1080000u) >> 10);
         int p = ((elapsed - delay) * 255) / 720000;
         p = p < 0 ? 0 : p > 255 ? 255 : p;
-        if (p) {
-          const int fr = (FOGC[0] * fm) >> 8, fg = (FOGC[1] * fm) >> 8, fb = (FOGC[2] * fm) >> 8;
-          r += ((fr - r) * p) >> 8;
-          g += ((fg - g) * p) >> 8;
-          b += ((fb - b) * p) >> 8;
-          if (state != 0) amp = p >> 4;
+        if (p < 255) {
+          const int gs = ge & 3, gb = (ge >> 2) & 7;
+          int gr, gg, gbl;
+          if (gs == 1) {
+            const int w = (SIN[(cx * 41 + cy * 23 + f3 * 3) & 1023] + 16384) >> 10;
+            gr = FILLC[gb][0] + (((255 - FILLC[gb][0]) * w) >> 7);
+            gg = FILLC[gb][1] + (((255 - FILLC[gb][1]) * w) >> 7);
+            gbl = FILLC[gb][2] + (((255 - FILLC[gb][2]) * w) >> 7);
+          } else {
+            gr = EMPTYC[gb][0];
+            gg = EMPTYC[gb][1];
+            gbl = EMPTYC[gb][2];
+          }
+          r = gr + (((r - gr) * p) >> 8);
+          g = gg + (((g - gg) * p) >> 8);
+          b = gbl + (((b - gbl) * p) >> 8);
+          bandMix = (bandMix * p) >> 8;
+          const int tri = (p < 128 ? p : 255 - p) >> 3;
+          if (tri > amp) amp = tri > 15 ? 15 : tri;
         }
       }
-      int bandMix = band;
       if (mode == FLASH && flashLine >= 0 && (cy == flashLine || cx == flashLine - R)) {
         r += ((REDC[0] - r) * 160) >> 8;
         g += ((REDC[1] - g) * 160) >> 8;
