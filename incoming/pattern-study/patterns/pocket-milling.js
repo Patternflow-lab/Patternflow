@@ -43,8 +43,8 @@
 // squarely the ring faces a lamp, and by a sheen where the ring's tangent is square to a lamp, so
 // two bright wedges per lamp slide round every ring. The stock keeps the arcs of the fly cutter that
 // faced the blank, 4.5 to 6.5 LED apart round a point 90 to 220 LED away, and shines along the
-// line where a lamp is square to them; its hue drifts 0.12 of the wheel from one side of the blank
-// to the other. A step is bright on the side that faces a lamp and dark on the far side.
+// line where a lamp is square to them; its hue drifts 0.12 of the wheel across the blank, 0.05 on
+// the first. A step is bright on the side that faces a lamp and dark on the far side.
 // When the last level is done the cutter leaves over the top edge, the part rests 1.4 s and slides
 // off downward in 2.2 s while a blank comes in from the top, 5 LED behind it. The next part has
 // other islands, another seam and spin, other arcs and another alloy, so no layout comes back.
@@ -110,8 +110,8 @@ function makeJob(prev) {
     hue: prev ? prev.hue + 0.352 + 0.06 * random() : 0,
     dir: prev && random() < 0.5 ? -1 : 1,
     // the stock's saturation and value, and the way its hue drifts across the blank
-    ss: prev ? 0.34 + 0.16 * random() : 0.3, sv: prev ? 0.52 + 0.2 * random() : 0.64, ga: prev ? TP * random() : 1,
-    // the fly cutter's arcs on the blank: the way to their centre, how far it is, their spacing
+    ss: prev ? 0.34 + 0.16 * random() : 0.3, sv: prev ? 0.52 + 0.2 * random() : 0.64, ga: prev ? TP * random() : 1, gd: prev ? 0.06 : 0.025,
+    // the fly cutter's arcs: the way to their centre, how far it is, their spacing
     fa: prev ? TP * random() : 1.9, fr: 90 + 130 * random(), fp: 4.5 + 2 * random(), lev: [],
   };
   for (let k = 0; k < 80; k++) job.lev.push(0.07 * (random() - 0.5));
@@ -313,7 +313,7 @@ export function update(dt, input, params) {
       st.zc++; st.frac = 0;
       rebuild(st);
       if (st.cnt < MINCNT) {
-        // the part is done, at this depth: the cutter leaves over the top edge
+        // the part is done: the cutter leaves over the top edge
         st.job.Z = st.zc; rebuild(st);
         st.mode = 1; st.mt = 0; st.lift = 1; st.tx = st.cx; st.ty = -14;
       }
@@ -336,7 +336,7 @@ export function update(dt, input, params) {
   if (st.mode === 1) {
     st.mt += dt;
     if (st.mt >= REST) {
-      // keep the done part as it looks now, and bring the next blank
+      // keep the done part as it looks now and bring the next blank
       shade(st);
       FR.set(LR); FG.set(LG); FB.set(LB);
       st.job = makeJob(st.job);
@@ -377,8 +377,8 @@ const VAL = [0, 0.6, 0.56, 0.53, 0.5], SAT = [0, 0.52, 0.56, 0.58, 0.58];
 function shade(st) {
   const job = st.job, t = st.t, zc = st.zc, frac = st.mode === 0 ? st.frac : 0;
   const h0 = st.kn.hue + job.hue + 0.115;
-  hsv(h0 - 0.06, job.ss, job.sv, TONE, 0);
-  hsv(h0 + 0.06, job.ss, job.sv, TONE, 15);
+  hsv(h0 - job.gd, job.ss, job.sv, TONE, 0);
+  hsv(h0 + job.gd, job.ss, job.sv, TONE, 15);
   for (let L = 1; L < 5; L++) hsv(h0 + job.dir * (0.365 + 0.12 * (L - 1)), SAT[L], VAL[L], TONE, 3 * L);
   const ta = (TP * t) / 47.3 + 0.25 * sin((TP * t) / 17.3 + 1.3) + 2.2, tb = 5 - (TP * t) / 29.1 + 0.25 * sin((TP * t) / 23.9 + 0.4);
   const AX = 32 + 56 * cos(ta), AY = 64 + 86 * sin(ta), AH = 36, BX = 32 + 46 * cos(tb), BY = 64 + 74 * sin(tb), BH = 30;
