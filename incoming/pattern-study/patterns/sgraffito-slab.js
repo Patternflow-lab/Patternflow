@@ -218,19 +218,22 @@ function pressure(st, s) {
 
 function stamp(P, cx, cy, rad, depth) {
   const D = P.D, E = P.edge;
-  const x0 = max(0, floor(cx - rad - 1)), x1 = min(W - 1, ceil(cx + rad + 1));
-  const y0 = max(0, floor(cy - rad - 1)), y1 = min(H - 1, ceil(cy + rad + 1));
-  const inv = 1 / rad;
+  const reach = rad * 1.6;
+  const x0 = max(0, floor(cx - reach - 1)), x1 = min(W - 1, ceil(cx + reach + 1));
+  const y0 = max(0, floor(cy - reach - 1)), y1 = min(H - 1, ceil(cy + reach + 1));
+  const inv = 1 / rad, sk0 = rad * 0.9, skInv = 1 / (rad * 0.7), shoulder = 0.28 * depth;
   for (let y = y0; y <= y1; y++) {
     const dy = y + 0.5 - cy;
     for (let x = x0; x <= x1; x++) {
       const i = y * W + x;
       const dx = x + 0.5 - cx;
       let d = sqrt(dx * dx + dy * dy) + 0.45 * E[i];
-      if (d >= rad) continue;
+      if (d >= reach) continue;
       if (d < 0) d = 0;
-      const q = d * inv;
-      const v = depth * (1 - Math.pow(q, 1.8));
+      let v = 0;
+      if (d < rad) v = depth * (1 - Math.pow(d * inv, 1.8));
+      const sk = shoulder * (1 - sstep((d - sk0) * skInv));
+      if (sk > v) v = sk;
       if (v > D[i]) D[i] = v;
     }
   }
@@ -239,7 +242,7 @@ function stamp(P, cx, cy, rad, depth) {
 function stepStroke(P, st, dt) {
   const r = P.rs;
   const p0 = pressure(st, st.s);
-  const v = P.spd * st.pace * (1.3 - 0.6 * p0) * (1 + 0.6 * cl((0.12 - P.F) / 0.12, 0, 1));
+  const v = P.spd * st.pace * (1.3 - 0.6 * p0) * (1 + 0.8 * cl((0.1 - P.F) / 0.1, 0, 1));
   const dist = v * dt;
   const n = max(3, ceil(dist / 0.7));
   const ds = dist / n;
@@ -286,7 +289,7 @@ function stepStroke(P, st, dt) {
     const up = st.fromEdge && s < 12 ? 1 : 0.2 + 0.8 * sstep(s / 9);
     const down = 0.15 + 0.85 * sstep((st.L - s) / 14);
     const pe = pr * min(up, down);
-    const depth = 0.3 + 0.75 * pe;
+    const depth = 0.45 + 0.7 * pe;
     const rad = 0.5 * P.cut * st.cutMul * (0.55 + 0.7 * pe);
     stamp(P, st.x, st.y, rad, depth);
   }
@@ -320,13 +323,13 @@ function startBrush(P) {
     const u = umin + i * 0.5;
     tab.push(A1 * sin(0.047 * u + ph1) + 2 * sin(0.113 * u + ph2) + 1.2 * sin(0.231 * u + ph3));
   }
-  const keep = r() < 0.2 ? 0.12 + 0.18 * r() : 0.55 + 0.35 * r();
+  const keep = r() < 0.12 ? 0.12 + 0.18 * r() : 0.55 + 0.35 * r();
   P.brushes.push({
     nx, ny, umin, feather, tab,
     f: smin - margin, fOld: smin - margin, fEnd: smax + margin + 8,
     v: span / cross,
     g: -log(keep),
-    tone: r() * 2 - 1,
+    tone: (r() * 2 - 1) * 0.85,
     tp: ph4,
   });
 }
@@ -436,9 +439,9 @@ export function update(dt, input, P) {
   const h0 = P.hue;
   P.cols = [
     hsv(h0 + 0.74, 0.9, 0.12),
-    hsv(h0 + 0.63, 0.66, 0.33),
-    hsv(h0 + 0.045, 0.78, 0.82),
-    hsv(h0 + 0.115, 0.4, 0.96),
+    hsv(h0 + 0.66, 0.74, 0.22),
+    hsv(h0 + 0.037, 0.77, 0.8),
+    hsv(h0 + 0.108, 0.34, 0.96),
   ];
 }
 
@@ -469,7 +472,7 @@ export function draw(display, P, time) {
         g += (mg - g) * m1;
         b += (mb - b) * m1;
       }
-      const s = cl(-1.3 * (0.8 * gx + 0.6 * gy), -1, 1);
+      const s = cl(-2.2 * (0.8 * gx + 0.6 * gy), -1, 1);
       if (s > 0) {
         r = r * (1 + 0.7 * s) + (12 + 0.17 * cream[0]) * s;
         g = g * (1 + 0.7 * s) + (12 + 0.17 * cream[1]) * s;
