@@ -486,7 +486,11 @@ function openCard(slug: string) {
   const look = el("button", "action");
   const showLook = () => (look.textContent = ledLook ? "LED 점" : "픽셀");
   showLook();
-  tools.append(buttons, copy);
+  tools.append(buttons, reset, restart, look);
+  // What a person takes away from the card, on a row of its own under the
+  // controls: the JavaScript for the Lab, and the .h for the panel.
+  const take = el("div", "tools");
+  take.append(copy);
   if (entry.twin) {
     const copyH = el("button", "action", ".h 복사");
     const saveH = el("button", "action", ".h 받기");
@@ -504,9 +508,8 @@ function openCard(slug: string) {
       if (h === null) flash(saveH, "아직 싣는 중");
       else saveText(h, `${slug}.h`, saveH);
     });
-    tools.append(copyH, saveH);
+    take.append(copyH, saveH);
   }
-  tools.append(reset, restart, look);
   reset.addEventListener("click", () => entry.start.forEach((v, i) => setKnob(i, v)));
   restart.addEventListener("click", () => {
     r.engine = null;
@@ -548,7 +551,7 @@ function openCard(slug: string) {
     );
 
   const side = el("div", "card-side");
-  side.append(placed, note, error, knobBox, tools, pressNote, measured, pasteNote);
+  side.append(placed, note, error, knobBox, tools, pressNote, take, measured, pasteNote);
   const body = el("div", "card-body");
   body.append(view, side);
   root.append(head, body);
