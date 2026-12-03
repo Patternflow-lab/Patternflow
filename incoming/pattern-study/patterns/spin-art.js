@@ -12,13 +12,15 @@
 // @knobs Viscosity=-1..1, Fling=0.8..4, Drops=-1..1, Curl=0..0.125
 //
 // Knob 1: Viscosity. How thick the paint is. The flow is eight times as fast at -1 and a fifth as fast at 1. At 0, the opening, a drop throws one or two streaks two to four LEDs wide that run from the drop to 64 LEDs out in 3.5 s, and one fork check in four puts a branch on a streak. At -1 the paint is runny: half a second to the edge, two or three streaks to a drop, a fork at every second check, and a streak lives half again as long, so long ribbons cover most of the panel. At 1 it is thick: 19 s to the edge, one streak to a drop and three to five LEDs wide at the start, never forking, and it dries a third sooner, so the picture is short fat strokes that creep out from the middle and stop, with the edges of the panel the thinnest part of it.
-// Knob 2: Fling. How hard the card spins. It turns 0.095 turns a second at 2, the opening, 0.047 at 0.8 and 0.175 at 4 (a turn in 10.5 s, 21 s and 5.7 s), and the paint is thrown out with the square of that. At 0.8 the throw is a sixth of the opening's, 23 s to the 64 LEDs, and the card has time to bend each streak through more than half a turn (0.57), so the picture is tight whorls round the middle. At 4 the throw is four times the opening's, under a second, and the streaks are near-straight rays that turn a tenth of a turn.
+// Knob 2: Fling. How hard the card spins. It turns 0.095 turns a second at 2, the opening, 0.092 at 0.8 and 0.175 at 4 (a turn in 10.5 s, 10.8 s and 5.7 s), so below 2 only the throw changes, and the paint is thrown out with the square of Fling. At 0.8 the throw is a sixth of the opening's, 20 s to the 64 LEDs, and the card has time to bend each streak through more than half a turn (0.56), so the picture is tight whorls round the middle. At 4 the throw is four times the opening's, under a second, and the streaks are near-straight rays that turn a tenth of a turn.
 // Knob 3: Drops. How big the drops are and how often they fall. At -1 one falls every 3.7 s on average, a splash six or seven LEDs wide with streaks four to six wide, so the card is a few broad ribbons. At 0, the opening, one every 2 s, a splash of four or five and streaks of two to four. At 1 one every 1.6 s, a splash of three or four and streaks of two or three: more ribbons, each thinner. The rate climbs less above 0 than it falls below, because thin streaks cover little and the middle of the card would fill with paint otherwise. Never more than 160 streaks are in flight, and a drop that finds no room throws fewer.
-// Knob 4: Curl. How far the card slips under the paint, which bends each streak. At 0 the streaks are straight rays from the middle. At 0.06, the opening, a streak turns 0.21 of a turn (75 degrees) between the drop and 64 LEDs out. At 0.125 it turns 0.69 of a turn, and the turn grows with the radius, so every streak ends in a hook and the panel is one spiral. The bend is about Curl over Fling, since a streak that flies slowly has longer to turn: at Fling 0.8 and Curl 0.06 it is 0.57 of a turn, at Fling 4 only 0.11. Viscosity does not change it.
+// Knob 4: Curl. How far the card slips under the paint, which bends each streak. At 0 the streaks are straight rays from the middle. At 0.06, the opening, a streak turns 0.21 of a turn (75 degrees) between the drop and 64 LEDs out. At 0.125 it turns 0.69 of a turn, and the turn grows with the radius, so every streak ends in a hook and the panel is one spiral. The bend is about Curl over Fling, since a streak that flies slowly has longer to turn: at Fling 0.8 and Curl 0.06 it is 0.56 of a turn, at Fling 4 only 0.11. Viscosity does not change it.
 //
 // The picture. A card of deep indigo, 152 LEDs across so that it covers the panel at any angle, turns about the middle of the panel, and the paint is laid on it in its own frame. Each drop is a splash and one to three particles that run outward at a rate in proportion to their radius, the way a film runs on a disc, so a path is a logarithmic spiral. They slip sideways against the card and stamp round dabs as they go. A streak starts about as wide as its drop and tapers to two LEDs as its paint runs out, and it ends where the paint is gone or at the edge of the card. The particles of one drop differ in flow by more than two to one and in slip by as much, and the fan is what that makes. Paint is six colours laid over each other and never blended: hot pink, violet, cyan, lime, lemon and cream. A slow clock moves a favourite round the six in 211 s. Of sixteen drops six take it, five the next colour round, three the one after and one each of the two just before it, so for a while the painting leans one way and carries an odd accent.
 //
 // Ageing. Every cell of the card holds a colour and the time it was painted, in 4 s units. Nothing is faded in a pass over the card: the age is read as the cell is drawn. A cell is full colour for about 18 s, dries over the next 32 s to a dark version of its paint (wine, deep violet, deep teal, forest, jade, mauve; a darker colour, not a dimmer one, so no age is a grey or a brown), and is bare card at 100 s. A sweep of 48 cells a step, once round the card in 8 s, writes bare card over what is done. New paint covers old, so the painting renews and never fills up. Clocks of 37 and 61 s change how often drops fall, between a half and one and a half times the rates above, and one of 53 s changes the spin by 15 percent either way, so the minutes do not repeat.
+//
+// Two rules speed the ageing up. Paint ages faster the slower the flow: below a flow a quarter of the opening's it ages in proportion, up to 5.9 times as fast, so thick paint on a slow card does not sit in the middle for a minute and a half. And it ages faster the fuller the card is. The sweep counts the painted cells as it goes round, and once more than 72 percent of the cells that paint can reach are painted, ageing speeds up, to five times as fast at 84 percent. That is what keeps a runny paint on a slow card with a tight curl from covering the panel, as it did when the sweep only cleared. Both change the age a cell is drawn and swept at, and nothing on the card. Both follow a change slowly. Thick paint on a slow card also never flows slower than the Viscosity 1 flow at the opening, 19 s to the edge.
 //
 // Time. The paint runs in steps of 1/60 s, two to a frame at 30 fps. The first update runs 3600 of them (60 s of card time) with the knobs as they stand, at most 90 to a frame and no more than 12000 units of work (cell writes, particle moves, steps), which takes 40 to 150 frames, 1.5 to 5 s, and shows the painting being made. After that a knob acts at once on every streak in flight (flow, slip and width are read each step) and on the next drop, and the paint already down stays as it was. A knob moved by a tenth of its range and then left for half a second also owes the card 1200 steps (20 s) at the new setting, paid the same way, so the card shows the new paint soon after the turn stops.
 //
@@ -44,7 +46,16 @@ const SWEEP = 48;
 const DEAD = 26; // age, in 4 s units, at which a cell is bare paper again
 const RDROP = 16 << 8; // drops land within 16 LED of the middle
 const GMAX = 5500;
+const GMIN = 90; // thick paint on a slow card still creeps this fast
+const GREF = 130; // below this flow paint ages faster, in proportion, up to AGE_CAP (Q8)
+const AGE_CAP = 1500;
+const BASE_STEP = 48; // how fast that follows a knob, Q8 per half second
 const FORKED = 0x7fffffff; // a branch does not branch again
+const DISCN = 16300; // cells of the card that paint can reach
+const COV0 = 185; // the painted share of those cells (Q8) above which the card is too full, and
+const COV1 = 215; // the share at which paint ages at its fastest
+const E_STEP = 6; // how fast the card's answer to that grows and falls, in Q8 per half second
+const AGE_GAIN = 1024; // paint on a full card ages five times as fast
 
 // sine in Q14, 1024 steps a turn, from the first quadrant by a Taylor series in whole numbers so the twin's table is the same to the digit
 const SIN = new Int32Array(1024);
@@ -141,6 +152,7 @@ function newState() {
     pr: new Int32Array(MAXP), pt: new Int32Array(MAXP), pk: new Int32Array(MAXP), pc: new Int32Array(MAXP),
     pv: new Int32Array(MAXP), pl: new Int32Array(MAXP), pf: new Int32Array(MAXP),
     pcol: new Uint8Array(MAXP), pD: new Uint8Array(MAXP), alive: 0,
+    cnt: 0, cov: 0, e: 0, ageT: 256, ageB: 256, amap: Uint8Array.from({ length: 32 }, (_, a) => a), cola: Uint8Array.from(COL),
     tn: 0, tsub: 0, sweep: 0, phi: 0,
     c1: 0x2545f491, c2: 0x4f1bbcdc, c3: 0x1b873593, cm: 0xcbaf7c57,
     G: 0, OM: 0, HK: 0, BURN: 4, DRY: 256, W: 0, pDrop: 0, Dbase: 4, nBase: 2, forkP: 128,
@@ -165,13 +177,16 @@ function setKnobs(st, kv) {
   st.kn[1] = f;
   st.kn[2] = d;
   st.kn[3] = c;
-  st.G = g > GMAX ? GMAX : g;
+  st.G = g > GMAX ? GMAX : g < GMIN ? GMIN : g;
+  st.ageT = g >= GREF ? 256 : Math.min(AGE_CAP, Math.floor((GREF * 256) / g));
   // the card's slip against the paint, Q20 turns a step (thick paint is held by the card and slips as little as it flows), and how much it grows with the radius
-  st.OM = (((c * f * 58) >> 16) * nuf) >> 16;
+  const om = (((c * f * 58) >> 16) * nuf) >> 16;
+  st.OM = g < GMIN ? Math.floor((om * GMIN) / g) : om;
   st.HK = ((((c * c) >> 10) * 455) >> 10);
   st.BURN = 2 + ((v + 1024) >> 9);
   st.DRY = v >= 0 ? 256 + (v >> 3) : 256 + ((v * 85) >> 10);
-  st.W = f * 2800 + 1070000;
+  // the card's turn a step in Q32 turns: 0.095 turns a second at 2 and, below that, hardly slower, above it faster with the spin
+  st.W = f >= 2048 ? f * 2800 + 1070000 : 6804400 - (2048 - f) * 150;
   st.pDrop = (560 * POW2[100 + (((d > 0 ? d * 10 : d * 30) + v * 8) >> 10)]) >> 16;
   const size = ((1024 - d) * 640) >> 11;
   const thick = (v + 1024) >> 3;
@@ -236,6 +251,23 @@ function drop(st) {
     st.pD[j] = D0;
     st.alive++;
   }
+}
+
+// the age a cell is drawn at and swept at, from the paint's own age: faster when the card is full and when the flow is slow
+function ageTable(st) {
+  const k = ((256 + ((st.e * AGE_GAIN) >> 8)) * st.ageB) >> 8;
+  for (let a = 0; a < 32; a++) {
+    const v = (a * k) >> 8;
+    st.amap[a] = v > 31 ? 31 : v;
+  }
+  // the colours by the cell's own age, so a LED is still one lookup
+  for (let p = 1; p < 7; p++)
+    for (let a = 0; a < 32; a++) {
+      const from = (p * 32 + st.amap[a]) * 3, to = (p * 32 + a) * 3;
+      st.cola[to] = COL[from];
+      st.cola[to + 1] = COL[from + 1];
+      st.cola[to + 2] = COL[from + 2];
+    }
 }
 
 function step(st) {
@@ -314,14 +346,40 @@ function step(st) {
   }
 
   // dried paint goes back to bare card, a few cells a step
-  let s = st.sweep;
-  const tn = st.tn;
+  // and, once round the card, how much of it is painted: the fuller it is, the faster paint ages
+  let s = st.sweep, cnt = st.cnt;
+  const tn = st.tn, amap = st.amap;
   for (let n = 0; n < SWEEP; n++) {
     const c = paper[s];
-    if ((c & 7) !== 0 && ((tn - (c >> 3)) & 31) >= DEAD) paper[s] = 0;
-    if (++s === NCELL) s = 0;
+    if ((c & 7) !== 0) {
+      if (amap[(tn - (c >> 3)) & 31] >= DEAD) paper[s] = 0;
+      else cnt++;
+    }
+    if (++s === NCELL) {
+      s = 0;
+      const v = ((cnt << 8) / DISCN) | 0;
+      st.cov = v > 256 ? 256 : v;
+      cnt = 0;
+    }
   }
   st.sweep = s;
+  st.cnt = cnt;
+  if (st.tsub % 30 === 0) {
+    const cov = st.cov;
+    const want = cov <= COV0 ? 0 : cov >= COV1 ? 256 : (((cov - COV0) * 256) / (COV1 - COV0)) | 0;
+    let e = st.e;
+    if (want > e) e = want - e > E_STEP ? e + E_STEP : want;
+    else e = e - want > E_STEP ? e - E_STEP : want;
+    let b = st.ageB;
+    const bt = st.ageT;
+    if (bt > b) b = bt - b > BASE_STEP ? b + BASE_STEP : bt;
+    else b = b - bt > BASE_STEP ? b - BASE_STEP : bt;
+    if (e !== st.e || b !== st.ageB) {
+      st.e = e;
+      st.ageB = b;
+      ageTable(st);
+    }
+  }
 }
 
 export function setup(params) {
@@ -337,6 +395,8 @@ export function update(dt, input, params) {
   if (!st.ready) {
     st.ready = true;
     st.pre = PRE_STEPS;
+    st.ageB = st.ageT;
+    ageTable(st);
     for (let i = 0; i < 4; i++) base[i] = last[i] = kn[i];
   } else {
     // a knob that was moved and has been still for half a second, a tenth of its range or more away from where the painting last caught up, brings the card up to date
@@ -372,7 +432,7 @@ export function draw(display, params) {
   if (!params.st || !params.st.ready) update(0, null, params);
   const st = params.st;
   const paper = st.paper;
-  const tn = st.tn;
+  const tn = st.tn, cola = st.cola;
   // the card's turn, the sine and cosine of its angle, Q14
   const i = st.phi >>> 22, fr = (st.phi >>> 14) & 255;
   const ca = SIN[(i + 256) & 1023], cb = SIN[(i + 257) & 1023];
@@ -387,7 +447,7 @@ export function draw(display, params) {
     for (let x = 0; x < W; x++) {
       const cell = paper[(V >> 15) * PW + (U >> 15)];
       const k = (((cell & 7) << 5) + ((tn - (cell >> 3)) & 31)) * 3;
-      display.setPixel(x, y, COL[k], COL[k + 1], COL[k + 2]);
+      display.setPixel(x, y, cola[k], cola[k + 1], cola[k + 2]);
       U += c2;
       V += s2;
     }

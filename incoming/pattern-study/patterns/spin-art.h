@@ -16,16 +16,20 @@
 // frame runs two. The first update, and a knob that has been moved by a tenth
 // of its range and left alone for half a second, owe the card a catch-up of
 // 3600 or 1200 steps, paid at most 90 steps and 12000 units of work to a
-// frame, which keeps those frames at 4 to 5 ms on the board estimate. The
-// sweep that clears dried paint visits 48 cells a step. A LED costs two adds
-// for the card's turn, one read of the card and one of an 8 by 32 table of
-// colour by age: no multiply, no branch on a knob. No libm call runs at all,
+// frame, which keeps those frames at 4.5 to 5.6 ms on the board estimate. The
+// sweep that clears dried paint visits 48 cells a step and counts the painted
+// ones on its way round. A LED costs two adds for the card's turn, one read of
+// the card and one of an 8 by 32 table of colour by age: no multiply, no
+// branch on a knob. That table is rebuilt from the base one, 6 by 32 entries,
+// at most every half second and only when the card's age scale has moved. No libm call runs at all,
 // in setup() or after it: the sine is a Taylor series in whole numbers and the
 // power-of-two table is built by integer steps, so both match the JavaScript
 // to the digit. Nothing is allocated after setup() and the statics come to
-// about 9.6 KB. A steady frame is about 2.5 ms at the opening and 5.5 ms at
-// the slowest of 81 knob positions timed (Viscosity -1, Fling 2.4, Drops 1,
-// Curl 0.06).
+// about 10.5 KB. A steady frame is about 2.8 ms on the board estimate at each
+// of 81 knob positions timed, the draw being most of it. The heaviest step
+// counted in 400 s at 21 settings, Viscosity -1, Fling 4, Drops -1, Curl 0.125,
+// is 4700 units of work against the 12000 a catch-up frame is held to, so a
+// steady frame stays under 4 ms.
 
 #pragma once
 #include <Arduino.h>
@@ -61,7 +65,16 @@ constexpr int SWEEP = 48;
 constexpr int DEAD = 26;
 constexpr int RDROP = 16 << 8;
 constexpr int GMAX = 5500;
+constexpr int GMIN = 90;     // thick paint on a slow card still creeps this fast
+constexpr int GREF = 130;    // below this flow paint ages faster, in proportion, up to AGE_CAP (Q8)
+constexpr int AGE_CAP = 1500;
+constexpr int BASE_STEP = 48;  // how fast that follows a knob, Q8 per half second
 constexpr int FORKED = 0x7fffffff;
+constexpr int DISCN = 16300;   // cells of the card that paint can reach
+constexpr int COV0 = 185;      // the painted share of those cells (Q8) above which the card is too full, and
+constexpr int COV1 = 215;      // the share at which paint ages at its fastest
+constexpr int E_STEP = 6;      // how fast the card's answer to that grows and falls, in Q8 per half second
+constexpr int AGE_GAIN = 1024; // paint on a full card ages five times as fast
 
 // knobs, opening where the Lab opens them
 float viscosity = 0.0f;
@@ -94,6 +107,10 @@ int tn = 0, tsub = 0, sweepAt = 0;
 uint32_t phi = 0;
 uint32_t c1 = 0x2545f491u, c2 = 0x4f1bbcdcu, c3 = 0x1b873593u, cm = 0xcbaf7c57u;
 int G = 0, OM = 0, HK = 0, BURN = 4, DRY = 256, Wspin = 0, pDrop = 0, Dbase = 4, nBase = 2, forkP = 128;
+int ageT = 256, ageB = 256;   // paint's age scale for the flow, wanted and as it follows
+int cnt = 0, cov = 0, eAns = 0;
+uint8_t amap[32];             // the age a cell is drawn and swept at, from its own age
+uint8_t COLA[8 * 32 * 3];     // the colour table by the cell's own age
 
 inline uint32_t rnd32() { return esp_random(); }
 
@@ -111,13 +128,16 @@ inline void setKnobs() {
   kn[1] = f;
   kn[2] = d;
   kn[3] = c;
-  G = g > GMAX ? GMAX : g;
+  G = g > GMAX ? GMAX : (g < GMIN ? GMIN : g);
+  ageT = g >= GREF ? 256 : (((GREF * 256) / g) < AGE_CAP ? ((GREF * 256) / g) : AGE_CAP);
   // the card's slip against the paint, Q20 turns a step, and how much it grows with the radius
-  OM = (((c * f * 58) >> 16) * nuf) >> 16;
+  const int om = (((c * f * 58) >> 16) * nuf) >> 16;
+  OM = g < GMIN ? (om * GMIN) / g : om;
   HK = ((((c * c) >> 10) * 455) >> 10);
   BURN = 2 + ((v + 1024) >> 9);
   DRY = v >= 0 ? 256 + (v >> 3) : 256 + ((v * 85) >> 10);
-  Wspin = f * 2800 + 1070000;
+  // the card's turn a step in Q32 turns: 0.095 turns a second at 2 and, below that, hardly slower, above it faster with the spin
+  Wspin = f >= 2048 ? f * 2800 + 1070000 : 6804400 - (2048 - f) * 150;
   pDrop = (560 * POW2[100 + (((d > 0 ? d * 10 : d * 30) + v * 8) >> 10)]) >> 16;
   const int size = ((1024 - d) * 640) >> 11;
   const int thick = (v + 1024) >> 3;
@@ -183,6 +203,23 @@ void drop() {
     pD[j] = (uint8_t)D0;
     alive++;
   }
+}
+
+// the age a cell is drawn at and swept at, from the paint's own age: faster when the card is full and when the flow is slow
+void ageTable() {
+  const int k = ((256 + ((eAns * AGE_GAIN) >> 8)) * ageB) >> 8;
+  for (int a = 0; a < 32; a++) {
+    const int v = (a * k) >> 8;
+    amap[a] = (uint8_t)(v > 31 ? 31 : v);
+  }
+  // the colours by the cell's own age, so a LED is still one lookup
+  for (int p = 1; p < 7; p++)
+    for (int a = 0; a < 32; a++) {
+      const int from = (p * 32 + amap[a]) * 3, to = (p * 32 + a) * 3;
+      COLA[to] = COL[from];
+      COLA[to + 1] = COL[from + 1];
+      COLA[to + 2] = COL[from + 2];
+    }
 }
 
 void step() {
@@ -260,13 +297,37 @@ void step() {
   }
 
   // dried paint goes back to bare card, a few cells a step
-  int s = sweepAt;
+  // and, once round the card, how much of it is painted: the fuller it is, the faster paint ages
+  int s = sweepAt, cn = cnt;
   for (int n = 0; n < SWEEP; n++) {
     const int c = paper[s];
-    if ((c & 7) != 0 && ((tn - (c >> 3)) & 31) >= DEAD) paper[s] = 0;
-    if (++s == NCELL) s = 0;
+    if ((c & 7) != 0) {
+      if (amap[(tn - (c >> 3)) & 31] >= DEAD) paper[s] = 0;
+      else cn++;
+    }
+    if (++s == NCELL) {
+      s = 0;
+      const int v = (cn << 8) / DISCN;
+      cov = v > 256 ? 256 : v;
+      cn = 0;
+    }
   }
   sweepAt = s;
+  cnt = cn;
+  if (tsub % 30 == 0) {
+    const int want = cov <= COV0 ? 0 : (cov >= COV1 ? 256 : ((cov - COV0) * 256) / (COV1 - COV0));
+    int e = eAns;
+    if (want > e) e = (want - e > E_STEP) ? e + E_STEP : want;
+    else e = (e - want > E_STEP) ? e - E_STEP : want;
+    int b = ageB;
+    if (ageT > b) b = (ageT - b > BASE_STEP) ? b + BASE_STEP : ageT;
+    else b = (b - ageT > BASE_STEP) ? b - BASE_STEP : ageT;
+    if (e != eAns || b != ageB) {
+      eAns = e;
+      ageB = b;
+      ageTable();
+    }
+  }
 }
 
 void setup() {
@@ -317,6 +378,8 @@ void setup() {
         COL[(p * 32 + a) * 3 + c] = (uint8_t)v;
       }
   }
+  for (int a = 0; a < 32; a++) amap[a] = (uint8_t)a;
+  for (int i = 0; i < 8 * 32 * 3; i++) COLA[i] = COL[i];
   if (!paper) paper = (uint8_t*)PFMem::alloc(NCELL);
 }
 
@@ -330,6 +393,8 @@ void update(float dt, const InputFrame& input) {
   if (!ready) {
     ready = true;
     pre = PRE_STEPS;
+    ageB = ageT;
+    ageTable();
     for (int i = 0; i < 4; i++) baseKn[i] = lastKn[i] = kn[i];
   } else {
     // a knob that was moved and has been still for half a second, a tenth of its range or more away
@@ -384,7 +449,7 @@ void draw() {
     for (int x = 0; x < FRAME_W; x++) {
       const int cell = paper[(V >> 15) * PW + (U >> 15)];
       const int k = (((cell & 7) << 5) + ((tn - (cell >> 3)) & 31)) * 3;
-      PFCanvas::setPixel(x, y, COL[k], COL[k + 1], COL[k + 2]);
+      PFCanvas::setPixel(x, y, COLA[k], COLA[k + 1], COLA[k + 2]);
       U += c2x;
       V += s2x;
     }
