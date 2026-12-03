@@ -9,7 +9,7 @@
 // Round:   335
 // ===============================
 // @matrix 64x128
-// @knobs Kernel=0..6, Retain=0.5..1, Steps=-2..2, Cell=-1..2
+// @knobs Kernel=0..6, Retain=0.5..1, Steps=-1..3, Cell=-1..2
 //
 // Knob 1: Kernel. The table of weights an error is handed out by, blended between seven neighbours with every blend summing to 1: 0 Floyd-Steinberg (4 neighbours, tight worms), 1 Atkinson, 2 Burkes, 3 Sierra, 4 Stucki, 5 Jarvis-Judice-Ninke (12 neighbours, fine sand) and 6 a strand kernel of my own that sends everything along the row, so the rows stop talking to each other and the grain pulls into long vertical stems. It opens at 0.
 // Knob 2: Retain. The share of each rounding error that is handed on, 0.5 to 1. At 1, the opening, every error goes to a neighbour and the tones keep their share of the light; at 0.5 half of it is dropped, so light areas burn out to the top tone, dark ones sink to the bottom, and the middle shrinks to a thin rim of grain, the hard contrast of Atkinson's dither.
@@ -26,7 +26,7 @@ const W = 64;
 const H = 128;
 const NB = 4;
 const NP = 29;
-const HYST = 200;
+const HYST = 240;
 const BASE = 170;
 
 // sine in Q14, 1024 steps a turn, as the rational Bhaskara approximation in integers
@@ -168,11 +168,11 @@ export function update(dt, input, params) {
   const kv = (input && input.knobValues) || [0, 1, 0, 0];
   const kernel = kv[0] < 0 ? 0 : kv[0] > 6 ? 6 : kv[0];
   const retain = kv[1] < 0.5 ? 0.5 : kv[1] > 1 ? 1 : kv[1];
-  const steps = kv[2] < -2 ? -2 : kv[2] > 2 ? 2 : kv[2];
+  const steps = kv[2] < -1 ? -1 : kv[2] > 3 ? 3 : kv[2];
   const cellk = kv[3] < -1 ? -1 : kv[3] > 2 ? 2 : kv[3];
   const pos = Math.floor(kernel * 10.5 + 0.5);
   const ret = Math.floor(retain * 256 + 0.5);
-  const S = 4 + Math.floor(steps + 0.5);
+  const S = 3 + Math.floor(steps + 0.5);
   const c = 2 + Math.floor(cellk + 0.5);
   if (c !== st.cell) cut(st, c);
   if (S !== st.S) tones(st, S);

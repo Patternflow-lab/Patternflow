@@ -41,7 +41,7 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 constexpr int NB = 4;
 constexpr int NP = 29;
-constexpr int HYST = 200;
+constexpr int HYST = 240;
 constexpr int BASE = 170;
 
 // knobs, opening where the Lab opens them
@@ -179,11 +179,11 @@ inline int sn(int k) { return SIN[ph[k] >> 22]; }
 void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 0, &kernel, 0.0f, 6.0f, 6.0f / 48.0f);
   PFParams::apply(input, 1, &retain, 0.5f, 1.0f, 0.5f / 48.0f);
-  PFParams::apply(input, 2, &steps, -2.0f, 2.0f, 4.0f / 48.0f);
+  PFParams::apply(input, 2, &steps, -1.0f, 3.0f, 4.0f / 48.0f);
   PFParams::apply(input, 3, &cellk, -1.0f, 2.0f, 3.0f / 48.0f);
   const int pos = PFMath::ifloor(kernel * 10.5f + 0.5f);
   const int ret = PFMath::ifloor(retain * 256.0f + 0.5f);
-  const int s = 4 + PFMath::ifloor(steps + 0.5f);
+  const int s = 3 + PFMath::ifloor(steps + 0.5f);
   const int c = 2 + PFMath::ifloor(cellk + 0.5f);
   if (c != cell) cut(c);
   if (s != S) tones(s);
