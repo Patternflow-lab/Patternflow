@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Pod Shuffle
 // Family:  mapf
-// Idea:    Seen from straight above, a fleet of 10 to 26 square robots drives the one-way aisles of a storage floor of about 172 coloured pods, each one lifting a pod, carrying it to one of five stations on the bottom edge, queuing there, and bringing it back to a different free slot without ever touching another robot, so the five colour bands of the floor are shuffled for good.
+// Idea:    Seen from straight above, a fleet of 10 to 26 square robots drives the one-way aisles of a storage floor of about 172 coloured pods, each one lifting a pod and carrying it to one of five stations on the bottom edge, where it queues, then bringing it back to a different free slot without ever touching another robot, so the five colour bands of the floor are shuffled for good.
 // Author:  patternflow-lab
 // Date:    2026-12-03
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -306,7 +306,7 @@ function advance(st, kn, d) {
     r.lift += ((r.pod >= 0 ? 1 : 0) - r.lift) * kf;
     r.und += ((r.pod < 0 && r.next < 0 && KIND[c] === SLOT && st.podAt[c] >= 0 ? 1 : 0) - r.und) * kf;
     if (r.act < 0.4) continue;
-    // the trail: each LED keeps when a robot last stood on it, which fleet colour, and how near its middle
+    // the trail: each LED keeps when a robot last stood on it, with the fleet colour and how near its middle
     const ix = round(r.x), iy = round(r.y);
     for (let dy = 0; dy < 3; dy++)
       for (let dx = 0; dx < 3; dx++) {
