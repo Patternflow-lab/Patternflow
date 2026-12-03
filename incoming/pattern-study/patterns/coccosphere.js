@@ -288,6 +288,13 @@ function water(st) {
   }
 }
 
+// is this column of the row inside the plate's halo: the plane coordinates in range and not past the rim
+function insideAt(dx, ub, vb, sux, svx, rmax2) {
+  const u = (ub + dx * sux) >> 12, v = (vb + dx * svx) >> 12;
+  if (u + 1536 >>> 0 > 3072 || v + 1536 >>> 0 > 3072) return false;
+  return ((u * u + v * v) >> 10) <= rmax2;
+}
+
 function plate(st, k, far) {
   const fb = st.fb, IT = st.IT, o = k * 12;
   const cx16 = IT[o], cy16 = IT[o + 1];
@@ -369,13 +376,50 @@ function plate(st, k, far) {
   const shGate = (alpha * 200) >> 8;
 
   const SUX = Cux << 4, SVX = Cvx << 4;
+  // The columns of a row that lie inside the halo are found from the row above, whose edges move a pixel or two.
+  let hl = x0, hr = x0, seen = false;
   for (let y = y0; y <= y1; y++) {
     const dy = y * 16 + 8 - cy16;
-    let ua = (x0 * 16 + 8 - cx16) * Cux + dy * Cuy;
-    let va = (x0 * 16 + 8 - cx16) * Cvx + dy * Cvy;
-    for (let x = x0; x <= x1; x++, ua += SUX, va += SVX) {
+    const ub = (x0 * 16 + 8 - cx16) * Cux + dy * Cuy;
+    const vb = (x0 * 16 + 8 - cx16) * Cvx + dy * Cvy;
+    const ins = (X) => insideAt(X - x0, ub, vb, SUX, SVX, RMAX2);
+    let xl;
+    if (!seen) {
+      xl = x0;
+      while (xl <= x1 && !ins(xl)) xl++;
+    } else if (ins(hl)) {
+      xl = hl;
+      while (xl > x0 && ins(xl - 1)) xl--;
+    } else {
+      xl = hl + 1;
+      while (xl <= x1 && !ins(xl)) xl++;
+      if (xl > x1) {
+        xl = hl - 1;
+        while (xl >= x0 && !ins(xl)) xl--;
+        if (xl >= x0) {
+          while (xl > x0 && ins(xl - 1)) xl--;
+        } else {
+          xl = x1 + 1;
+        }
+      }
+    }
+    if (xl > x1) {
+      if (seen) break;
+      continue;
+    }
+    seen = true;
+    let xr = hr < xl ? xl : (hr > x1 ? x1 : hr);
+    if (ins(xr)) {
+      while (xr < x1 && ins(xr + 1)) xr++;
+    } else {
+      while (xr > xl && !ins(xr)) xr--;
+    }
+    hl = xl;
+    hr = xr;
+    let ua = ub + (xl - x0) * SUX;
+    let va = vb + (xl - x0) * SVX;
+    for (let x = xl; x <= xr; x++, ua += SUX, va += SVX) {
       const u = ua >> 12, v = va >> 12;
-      if (u + 1536 >>> 0 > 3072 || v + 1536 >>> 0 > 3072) continue;
       const r2 = (u * u + v * v) >> 10;
       if (r2 > RMAX2) continue;
       const rho = SQ[r2];

@@ -316,6 +316,13 @@ void water() {
   }
 }
 
+// is this column of the row inside the plate's halo: the plane coordinates, in range and not past the rim
+inline bool insideAt(int dx, int ub, int vb, int sux, int svx, int rmax2) {
+  const int u = (ub + dx * sux) >> 12, v = (vb + dx * svx) >> 12;
+  if ((unsigned)(u + 1536) > 3072u || (unsigned)(v + 1536) > 3072u) return false;
+  return ((u * u + v * v) >> 10) <= rmax2;
+}
+
 void plate(int k, bool far) {
   const int o = k * 12;
   const int cx16 = IT[o], cy16 = IT[o + 1];
@@ -396,13 +403,51 @@ void plate(int k, bool far) {
   const int dkAlpha = (alpha * 160) >> 8;
 
   const int SUX = Cux * 16, SVX = Cvx * 16;
+  int hl = x0, hr = x0;
+  bool seen = false;
   for (int y = y0; y <= y1; y++) {
     const int dy = y * 16 + 8 - cy16;
-    int ua = (x0 * 16 + 8 - cx16) * Cux + dy * Cuy;
-    int va = (x0 * 16 + 8 - cx16) * Cvx + dy * Cvy;
-    for (int x = x0; x <= x1; x++, ua += SUX, va += SVX) {
+    const int ub = (x0 * 16 + 8 - cx16) * Cux + dy * Cuy;
+    const int vb = (x0 * 16 + 8 - cx16) * Cvx + dy * Cvy;
+#define PF_INS(X) insideAt((X) - x0, ub, vb, SUX, SVX, RMAX2)
+    int xl;
+    if (!seen) {
+      xl = x0;
+      while (xl <= x1 && !PF_INS(xl)) xl++;
+    } else if (PF_INS(hl)) {
+      xl = hl;
+      while (xl > x0 && PF_INS(xl - 1)) xl--;
+    } else {
+      xl = hl + 1;
+      while (xl <= x1 && !PF_INS(xl)) xl++;
+      if (xl > x1) {
+        xl = hl - 1;
+        while (xl >= x0 && !PF_INS(xl)) xl--;
+        if (xl >= x0) {
+          while (xl > x0 && PF_INS(xl - 1)) xl--;
+        } else {
+          xl = x1 + 1;
+        }
+      }
+    }
+    if (xl > x1) {
+      if (seen) break;
+      continue;
+    }
+    seen = true;
+    int xr = hr < xl ? xl : (hr > x1 ? x1 : hr);
+    if (PF_INS(xr)) {
+      while (xr < x1 && PF_INS(xr + 1)) xr++;
+    } else {
+      while (xr > xl && !PF_INS(xr)) xr--;
+    }
+#undef PF_INS
+    hl = xl;
+    hr = xr;
+    int ua = ub + (xl - x0) * SUX;
+    int va = vb + (xl - x0) * SVX;
+    for (int x = xl; x <= xr; x++, ua += SUX, va += SVX) {
       const int u = ua >> 12, v = va >> 12;
-      if ((unsigned)(u + 1536) > 3072u || (unsigned)(v + 1536) > 3072u) continue;
       const int r2 = (u * u + v * v) >> 10;
       if (r2 > RMAX2) continue;
       const int rho = SQ[r2];
