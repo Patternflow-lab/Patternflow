@@ -28,8 +28,8 @@
 // Before a run the machine runs once on a copy to count its operations T. The run takes R snapshots, 70 to 120 by lot, more if T / (0.2 N) asks for it, never over 140, at
 // T / R operations a snapshot; with fewer operations than rows each is shown for R / T rows, up to 3. With the settle that is 85 to 130 rows, 85 to 260 LED. When the array is
 // in order it is held for 8 to 12 rows with a bright check running across it, then one LED row of black, and the next array starts.
-// Starting arrays are coherent runs, never speckle: chunks of at least 3 slots, 2 in the scraps. A run is laid out left to right, right to left, or mirrored about the middle on
-// half as many slots (a column keeps its width), smallest value out or in. About half the runs at N up to 32 have rows 1 LED tall, the rest 2 LED. The algorithm comes from a
+// Starting arrays are coherent runs, never speckle: chunks of at least 3 slots, 2 in the scraps. A run is laid out left to right or right to left, or it is mirrored about the
+// middle on half as many slots (a column keeps its width), with the smallest value out or in. About half the runs at N up to 32 have rows 1 LED tall, the rest 2 LED. The algorithm comes from a
 // shuffled deck of the ten that never plays one of the last three again. Each run reads the ramp up, down, up to a peak and back, or that upside down, with a hue offset of
 // -0.10 to 0.01, a hue spread of 0.8 to 1.05, a contrast power of 0.8 to 1.3, and its own saturation and brightness. The cloth's own clock also moves the hue of the rows being
 // woven, with two sines of 61.7 s (0.05 of the wheel) and 97.3 s (0.03), so the colours go on changing.
