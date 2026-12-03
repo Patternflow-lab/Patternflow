@@ -78,16 +78,16 @@ static const int16_t LAMP_COL[5][3] = {
 static const int16_t HAZE_COL[4][3] = {
     {300, 110, 420}, {70, 300, 320}, {380, 100, 220}, {110, 160, 430},
 };
-static const uint32_t HAZE_K[8] = {187, 149, 139, 117, 105, 101, 81, 73};
+static const uint32_t HAZE_K[8] = {557, 449, 419, 353, 317, 305, 245, 221};
 
 int32_t* LUT = nullptr;  // from PFMem
-uint16_t* FR = nullptr;  // from PFMem
-uint16_t* FG = nullptr;
-uint16_t* FB = nullptr;
+uint16_t* F = nullptr;   // the light field from PFMem, four slots a cell: red, green, blue, unused
 int32_t WX[FW];
 int32_t WY[FH];
 
 int curMould = -1, curLay = -1, curDi = -1, t256 = 15;
+// the cells the table reads, so a frame builds only those
+int bi0 = 0, bi1 = FW - 1, bj0 = 0, bj1 = FH - 1;
 int32_t salt = 0;
 // windows: centre and half size in LED Q4, colour, level 0..4096, on, timer in us
 int32_t wx[MAXW], wy[MAXW], whx[MAXW], why[MAXW], wc[MAXW], wl[MAXW], won[MAXW], wt[MAXW];
@@ -135,7 +135,7 @@ inline void spawnLamp(int k, bool inside) {
   const int a = rndN(1024);
   const int ang = (rnd32() >> 30) == 0 ? (256 + ((a * 170) >> 10) - 85) & 1023 : (((a * 170) >> 10) - 85) & 1023;
   const int back = (int)(rnd32() >> 31);
-  const int mag = 131072 + rndN(196608);
+  const int mag = 196608 + rndN(262144);
   int vx = ((mag >> 6) * SIN[(ang + 256) & 1023]) >> 8;
   int vy = ((mag >> 6) * SIN[ang]) >> 8;
   if (back) {
@@ -176,6 +176,7 @@ inline void rebuild() {
   const int D8 = 26 + ((di * di * 410) >> 10);
   const int dk = di > 16 ? (di - 16) * 12 : 0;
   int course = 0, c0 = 0;
+  int xlo = 1023, xhi = 0, ylo = 2047, yhi = 0;
   for (int y = 0; y < FRAME_H; y++) {
     int P, bj, ly;
     if (lay == 4) {
@@ -229,17 +230,12 @@ inline void rebuild() {
           if (at > 176) ridge = (at - 176) * 3;
           tl = at > 208 ? (at - 208) >> 3 : 0;
         } else if (md == 2) {
-          // prism: a flat-topped pyramid, four sloping faces
+          // prism: a pyramid of four triangular faces meeting at the middle
           const int au = u < 0 ? -u : u, av = v < 0 ? -v : v;
-          const int m = au > av ? au : av;
-          if (m >= 96) {
-            if (au >= av) su = u < 0 ? 80 : -80;
-            else sv = v < 0 ? 80 : -80;
-            const int dd = au > av ? au - av : av - au;
-            if (dd < 40) ridge = 255 - dd * 6;
-          }
-          const int de = m > 96 ? m - 96 : 96 - m;
-          if (de < 26 && 255 - de * 9 > ridge) ridge = 255 - de * 9;
+          if (au >= av) su = u < 0 ? 80 : -80;
+          else sv = v < 0 ? 80 : -80;
+          const int dd = au > av ? au - av : av - au;
+          if (dd < 24) ridge = 150 - dd * 6;
         } else if (md == 3) {
           // ice: six flat facets, each tilted its own way, bright cracks between them
           int da = 1 << 30, db = 1 << 30, ka = 0, kb = 0;
@@ -299,11 +295,11 @@ inline void rebuild() {
         const int ry = ey < S - 1 - ey ? ey : S - 1 - ey;
         int rim = 0;
         if (rx < rimW) {
-          sxx += ((ex * 2 < S ? -80 : 80) * (rimW - rx)) / rimW;
+          sxx += ex * 2 < S ? -64 : 64;
           rim = rimW - rx;
         }
         if (ry < rimW) {
-          syy += ((ey * 2 < S ? -80 : 80) * (rimW - ry)) / rimW;
+          syy += ey * 2 < S ? -64 : 64;
           if (rimW - ry > rim) rim = rimW - ry;
         }
         int code = rim == 0 ? 0 : (rim * 3 + rimW - 1) / rimW;
@@ -320,9 +316,17 @@ inline void rebuild() {
       int fy = (y * 16 + 8 + offy + 496) >> 1;
       fx = fx < 0 ? 0 : fx > 1007 ? 1007 : fx;
       fy = fy < 0 ? 0 : fy > 1519 ? 1519 : fy;
+      if (fx < xlo) xlo = fx;
+      if (fx > xhi) xhi = fx;
+      if (fy < ylo) ylo = fy;
+      if (fy > yhi) yhi = fy;
       LUT[y * FRAME_W + x] = fx | (fy << 10) | (cls << 21);
     }
   }
+  bi0 = xlo >> 4;
+  bi1 = (xhi >> 4) + 1;
+  bj0 = ylo >> 4;
+  bj1 = (yhi >> 4) + 1;
 }
 
 // a soft box: centre, core half size and soft edge in LED Q4, colour in light units
@@ -330,10 +334,10 @@ inline void splat(int cx, int cy, int kx, int sxs, int ky, int sys, int r, int g
   const int ex = kx + sxs, ey = ky + sys;
   int i0 = (cx - ex + 496) >> 5, i1 = ((cx + ex + 496) >> 5) + 1;
   int j0 = (cy - ey + 496) >> 5, j1 = ((cy + ey + 496) >> 5) + 1;
-  i0 = i0 < 0 ? 0 : i0;
-  j0 = j0 < 0 ? 0 : j0;
-  i1 = i1 > FW - 1 ? FW - 1 : i1;
-  j1 = j1 > FH - 1 ? FH - 1 : j1;
+  i0 = i0 < bi0 ? bi0 : i0;
+  j0 = j0 < bj0 ? bj0 : j0;
+  i1 = i1 > bi1 ? bi1 : i1;
+  j1 = j1 > bj1 ? bj1 : j1;
   if (i0 > i1 || j0 > j1) return;
   const int ivx = (256 << 8) / sxs, ivy = (256 << 8) / sys;
   for (int i = i0; i <= i1; i++) {
@@ -363,10 +367,10 @@ inline void splat(int cx, int cy, int kx, int sxs, int ky, int sys, int r, int g
     for (int i = i0; i <= i1; i++) {
       const int w = (WX[i] * wyv) >> 8;
       if (!w) continue;
-      const int k = row + i;
-      FR[k] = (uint16_t)(FR[k] + ((r * w) >> 8));
-      FG[k] = (uint16_t)(FG[k] + ((g * w) >> 8));
-      FB[k] = (uint16_t)(FB[k] + ((b * w) >> 8));
+      uint16_t* q = F + ((row + i) << 2);
+      q[0] = (uint16_t)(q[0] + ((r * w) >> 8));
+      q[1] = (uint16_t)(q[1] + ((g * w) >> 8));
+      q[2] = (uint16_t)(q[2] + ((b * w) >> 8));
     }
   }
 }
@@ -376,30 +380,31 @@ inline void buildField() {
   // night gradient and two wandering glow bands
   const int warmY = 640 + ((SIN[cWarm >> 22] * 900) >> 14);
   const int coolX = 512 + ((SIN[cCool >> 22] * 700) >> 14);
-  for (int j = 0; j < FH; j++) {
+  for (int j = bj0; j <= bj1; j++) {
     int d = (2 * j - 31) * 16 - warmY;
     d = d < 0 ? -d : d;
     const int t = (d * 256) / 560;
     WY[j] = t > 255 ? 0 : FALL[t];
   }
-  for (int i = 0; i < FW; i++) {
+  for (int i = bi0; i <= bi1; i++) {
     int d = (2 * i - 31) * 16 - coolX;
     d = d < 0 ? -d : d;
     const int t = (d * 256) / 480;
     WX[i] = t > 255 ? 0 : FALL[t];
   }
-  for (int j = 0; j < FH; j++) {
+  for (int j = bj0; j <= bj1; j++) {
     const int a = j < 16 ? 0 : j >= 80 ? 255 : (j - 16) * 4;
     const int wyv = WY[j];
     const int r0 = 50 + ((60 * a) >> 8) + ((90 * wyv) >> 8);
     const int g0 = 60 - ((20 * a) >> 8) + ((30 * wyv) >> 8);
     const int b0 = 130 - ((30 * a) >> 8) + ((50 * wyv) >> 8);
     const int row = j * FW;
-    for (int i = 0; i < FW; i++) {
+    for (int i = bi0; i <= bi1; i++) {
       const int wxv = WX[i];
-      FR[row + i] = (uint16_t)(r0 + ((10 * wxv) >> 8));
-      FG[row + i] = (uint16_t)(g0 + ((70 * wxv) >> 8));
-      FB[row + i] = (uint16_t)(b0 + ((60 * wxv) >> 8));
+      uint16_t* q = F + ((row + i) << 2);
+      q[0] = (uint16_t)(r0 + ((10 * wxv) >> 8));
+      q[1] = (uint16_t)(g0 + ((70 * wxv) >> 8));
+      q[2] = (uint16_t)(b0 + ((60 * wxv) >> 8));
     }
   }
   // four wide hazes of coloured light
@@ -423,7 +428,7 @@ inline void buildField() {
   splat(sx1 + ((SIN[cCx >> 22] * 128) >> 14), sy1 + ((SIN[cCy >> 22] * 160) >> 14),
         24, 40 + blur, 144 - (blur >> 1), 48 + blur, (150 * p1) >> 8, (1000 * p1) >> 8, (1300 * p1) >> 8);
   // lamps
-  const int nd = t256 == 0 ? 0 : 3 + ((t256 * 9) >> 8);
+  const int nd = t256 == 0 ? 0 : 5 + ((t256 * 7) >> 8);
   for (int k = 0; k < nd; k++) {
     const int16_t* c = LAMP_COL[dc[k]];
     splat(dx[k] >> 12, dy[k] >> 12, 0, ds[k] + blur, 0, ds[k] + blur, c[0], c[1], c[2]);
@@ -477,9 +482,7 @@ void setup() {
         ADD[k] = RA[code][c];
       }
   LUT = (int32_t*)PFMem::alloc(sizeof(int32_t) * FRAME_W * FRAME_H);
-  FR = (uint16_t*)PFMem::alloc(sizeof(uint16_t) * FN);
-  FG = (uint16_t*)PFMem::alloc(sizeof(uint16_t) * FN);
-  FB = (uint16_t*)PFMem::alloc(sizeof(uint16_t) * FN);
+  F = (uint16_t*)PFMem::alloc(sizeof(uint16_t) * 4 * FN);
 
   salt = (int32_t)(rnd32() & 0xffff);
   for (int k = 0; k < MAXW; k++) {
@@ -539,7 +542,7 @@ void update(float dt, const InputFrame& input) {
     else if (wl[k] > goal) wl[k] = wl[k] - fade < goal ? goal : wl[k] - fade;
   }
   // lamps on straight paths, a new one when one leaves
-  const int ls = 256 + t256 * 8;
+  const int ls = 384 + t256 * 7;
   const int lus = ls * ius;
   for (int k = 0; k < MAXD; k++) {
     dx[k] += (int32_t)(((int64_t)dvx[k] * lus) >> 28);
@@ -562,18 +565,19 @@ void update(float dt, const InputFrame& input) {
       const int dir = (int)(rnd32() >> 31);
       son[k] = 1;
       sy[k] = (rndN(148) - 10) * 16;
-      const int v = 655360 + rndN(786432);
+      const int v = 1048576 + rndN(1310720);
       sv[k] = dir ? -v : v;
       sx[k] = (dir ? 110 : -46) * 65536;
       break;
     }
-    swait = 6000000 - t256 * 21000 + rndN(20000000 - t256 * 72000);
+    const int base = 106000000 / (t256 * 4 + 11);
+    swait = base + rndN(base);
   }
 }
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (!LUT || !FR || !FG || !FB) {
+  if (!LUT || !F) {
     PFCanvas::present();
     return;
   }
@@ -585,16 +589,25 @@ void draw() {
       const int e = LUT[p];
       const int fx = e & 1023, fy = (e >> 10) & 2047, m = (e >> 21) * 3;
       const int wxs = fx & 15, wys = fy & 15;
-      const int k = ((fy >> 4) << 6) + (fx >> 4);
-      int a = FR[k], b = FR[k + 1], c = FR[k + FW], d = FR[k + FW + 1];
+      const uint16_t* q0 = F + ((((fy >> 4) << 6) + (fx >> 4)) << 2);
+      if ((e & 0xe00000) == 0xe00000) {
+        // a joint: a trace of the light at its own cell over the warm grey
+        const int vr = (((q0[0] * MUL[m]) >> 8) + ADD[m]) >> 2;
+        const int vg = (((q0[1] * MUL[m + 1]) >> 8) + ADD[m + 1]) >> 2;
+        const int vb = (((q0[2] * MUL[m + 2]) >> 8) + ADD[m + 2]) >> 2;
+        PFCanvas::setPixel(x, y, TONE[vr > 1023 ? 1023 : vr], TONE[vg > 1023 ? 1023 : vg], TONE[vb > 1023 ? 1023 : vb]);
+        continue;
+      }
+      const uint16_t* q1 = q0 + FW * 4;
+      int a = q0[0], b = q0[4], c = q1[0], d = q1[4];
       int t = a + (((b - a) * wxs) >> 4), s = c + (((d - c) * wxs) >> 4);
       int v = ((((t + (((s - t) * wys) >> 4)) * MUL[m]) >> 8) + ADD[m]) >> 2;
       const uint8_t R = TONE[v > 1023 ? 1023 : v];
-      a = FG[k]; b = FG[k + 1]; c = FG[k + FW]; d = FG[k + FW + 1];
+      a = q0[1]; b = q0[5]; c = q1[1]; d = q1[5];
       t = a + (((b - a) * wxs) >> 4); s = c + (((d - c) * wxs) >> 4);
       v = ((((t + (((s - t) * wys) >> 4)) * MUL[m + 1]) >> 8) + ADD[m + 1]) >> 2;
       const uint8_t G = TONE[v > 1023 ? 1023 : v];
-      a = FB[k]; b = FB[k + 1]; c = FB[k + FW]; d = FB[k + FW + 1];
+      a = q0[2]; b = q0[6]; c = q1[2]; d = q1[6];
       t = a + (((b - a) * wxs) >> 4); s = c + (((d - c) * wxs) >> 4);
       v = ((((t + (((s - t) * wys) >> 4)) * MUL[m + 2]) >> 8) + ADD[m + 2]) >> 2;
       const uint8_t B = TONE[v > 1023 ? 1023 : v];

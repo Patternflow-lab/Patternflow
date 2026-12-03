@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Mould=0..4, Courses=1..4, Depth=-1..1, Traffic=0..1
 //
-// Knob 1: Mould. The pattern pressed into the glass: 0, the opening, wave (two sinuous ripples a block that fold the lights into wavy ribbons); 1 reeded (vertical flutes, three to a block at the opening, each a cylinder lens that turns its strip of the scene round and squeezes it into a narrow column); 2 prism (a flat-topped pyramid whose four sloping faces show four copies of the lights shifted towards the middle, around a clear square); 3 ice (six flat facets a block, each tilted its own way, so the scene breaks into shifted shards with bright cracks between them); 4 clear with bubbles (nearly flat glass that shows the lights almost as they are, with three bubbles a block that each hold a small upside-down copy).
+// Knob 1: Mould. The pattern pressed into the glass: 0, the opening, wave (two sinuous ripples a block that fold the lights into wavy ribbons); 1 reeded (vertical flutes, three to a block at the opening, each a cylinder lens that turns its strip of the scene round and squeezes it into a narrow column); 2 prism (a pyramid of four triangular faces, each showing the lights 5 LED nearer the middle, so a light breaks into four triangles meeting in an X); 3 ice (six flat facets a block, each tilted its own way, so the scene breaks into shifted shards with bright cracks between them); 4 clear with bubbles (nearly flat glass that shows the lights almost as they are, with two round bubbles a block, 6 to 9 LED across, that swell what lies behind them).
 // Knob 2: Courses. How the wall is laid: at 1 two blocks across (32 LED each), at 2, the opening, four across (16 LED), at 3 four across with every other block turned a quarter, a basket weave in which the ripples and flutes run both ways, and at 4 courses of three sizes in one wall, 16, 32, 8, 8, 16, 32 and 16 LED tall from the top.
 // Knob 3: Depth. How far behind the glass the lights stand. At -1 the glass bends every line of sight by a tenth of the opening's and the lights read as plain soft shapes behind a grid; at 0, the opening, a light is moved up to about 5 LED; at 1 up to 18 LED, the lights are pulled into streaks and repeated slivers, softer by 6 LED at the edge, and the ridges of the mould flash brighter where light comes through them.
 // Knob 4: Traffic. What moves behind the wall. At 0 the windows go on and off slowly (one change every 2 to 3 s across the six), the signs drift over a few minutes and a slow headlight sweep crosses about every 20 s; at 0.06, the opening, two lamps drift through at 3 to 7 LED a second; at 1 eight lamps cross at 18 to 45 LED a second, the windows change every second or so, the signs drift four times as fast and sweeps cross more than once a second at 60 to 150 LED a second.
@@ -83,7 +83,7 @@ const LAMP_COL = [
 const HAZE_COL = [
   [300, 110, 420], [70, 300, 320], [380, 100, 220], [110, 160, 430],
 ];
-const HAZE_K = [187, 149, 139, 117, 105, 101, 81, 73];
+const HAZE_K = [557, 449, 419, 353, 317, 305, 245, 221];
 
 // one 32-bit random draw; the twin's esp_random()
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
@@ -116,6 +116,8 @@ function newState() {
     FR: new Uint16Array(FN), FG: new Uint16Array(FN), FB: new Uint16Array(FN),
     WX: new Int32Array(FW), WY: new Int32Array(FH),
     mould: -1, lay: -1, di: -1, t256: 15, salt: 0,
+    // the cells the table reads, so a frame builds only those
+    bi0: 0, bi1: FW - 1, bj0: 0, bj1: FH - 1,
     // windows: centre and half size in LED Q4, colour, level 0..4096, on, timer in us
     wx: new Int32Array(MAXW), wy: new Int32Array(MAXW), whx: new Int32Array(MAXW), why: new Int32Array(MAXW),
     wc: new Int32Array(MAXW), wl: new Int32Array(MAXW), won: new Int32Array(MAXW), wt: new Int32Array(MAXW),
@@ -139,7 +141,7 @@ function spawnLamp(st, k, inside) {
   const a = rndN(1024);
   const ang = rnd32() >>> 30 === 0 ? (256 + ((a * 170) >> 10) - 85) & 1023 : (((a * 170) >> 10) - 85) & 1023;
   const back = rnd32() >>> 31;
-  const mag = 131072 + rndN(196608);
+  const mag = 196608 + rndN(262144);
   let vx = ((mag >> 6) * SIN[(ang + 256) & 1023]) >> 8;
   let vy = ((mag >> 6) * SIN[ang]) >> 8;
   if (back) {
@@ -196,6 +198,7 @@ function rebuild(st) {
   const D8 = 26 + ((di * di * 410) >> 10);
   const dk = di > 16 ? (di - 16) * 12 : 0;
   let course = 0, c0 = 0;
+  let xlo = 1023, xhi = 0, ylo = 2047, yhi = 0;
   for (let y = 0; y < H; y++) {
     let P, bj, ly;
     if (lay === 4) {
@@ -249,17 +252,12 @@ function rebuild(st) {
           if (at > 176) ridge = (at - 176) * 3;
           tl = at > 208 ? (at - 208) >> 3 : 0;
         } else if (mould === 2) {
-          // prism: a flat-topped pyramid, four sloping faces
+          // prism: a pyramid of four triangular faces meeting at the middle
           const au = u < 0 ? -u : u, av = v < 0 ? -v : v;
-          const m = au > av ? au : av;
-          if (m >= 96) {
-            if (au >= av) su = u < 0 ? 80 : -80;
-            else sv = v < 0 ? 80 : -80;
-            const dd = au > av ? au - av : av - au;
-            if (dd < 40) ridge = 255 - dd * 6;
-          }
-          const de = m > 96 ? m - 96 : 96 - m;
-          if (de < 26 && 255 - de * 9 > ridge) ridge = 255 - de * 9;
+          if (au >= av) su = u < 0 ? 80 : -80;
+          else sv = v < 0 ? 80 : -80;
+          const dd = au > av ? au - av : av - au;
+          if (dd < 24) ridge = 150 - dd * 6;
         } else if (mould === 3) {
           // ice: six flat facets, each tilted its own way, bright cracks between them
           let da = 1 << 30, db = 1 << 30, ka = 0, kb = 0;
@@ -319,11 +317,11 @@ function rebuild(st) {
         const ry = ey < S - 1 - ey ? ey : S - 1 - ey;
         let rim = 0;
         if (rx < rimW) {
-          sx += ((ex * 2 < S ? -80 : 80) * (rimW - rx)) / rimW | 0;
+          sx += ex * 2 < S ? -64 : 64;
           rim = rimW - rx;
         }
         if (ry < rimW) {
-          sy += ((ey * 2 < S ? -80 : 80) * (rimW - ry)) / rimW | 0;
+          sy += ey * 2 < S ? -64 : 64;
           if (rimW - ry > rim) rim = rimW - ry;
         }
         let code = rim === 0 ? 0 : ((rim * 3 + rimW - 1) / rimW) | 0;
@@ -340,9 +338,17 @@ function rebuild(st) {
       let fy = (y * 16 + 8 + offy + 496) >> 1;
       fx = fx < 0 ? 0 : fx > 1007 ? 1007 : fx;
       fy = fy < 0 ? 0 : fy > 1519 ? 1519 : fy;
+      if (fx < xlo) xlo = fx;
+      if (fx > xhi) xhi = fx;
+      if (fy < ylo) ylo = fy;
+      if (fy > yhi) yhi = fy;
       LUT[y * W + x] = fx | (fy << 10) | (cls << 21);
     }
   }
+  st.bi0 = xlo >> 4;
+  st.bi1 = (xhi >> 4) + 1;
+  st.bj0 = ylo >> 4;
+  st.bj1 = (yhi >> 4) + 1;
 }
 
 // a soft box: centre, core half size and soft edge in LED Q4, colour in light units
@@ -351,10 +357,10 @@ function splat(st, cx, cy, kx, sx, ky, sy, r, g, b) {
   const ex = kx + sx, ey = ky + sy;
   let i0 = (cx - ex + 496) >> 5, i1 = ((cx + ex + 496) >> 5) + 1;
   let j0 = (cy - ey + 496) >> 5, j1 = ((cy + ey + 496) >> 5) + 1;
-  i0 = i0 < 0 ? 0 : i0;
-  j0 = j0 < 0 ? 0 : j0;
-  i1 = i1 > FW - 1 ? FW - 1 : i1;
-  j1 = j1 > FH - 1 ? FH - 1 : j1;
+  i0 = i0 < st.bi0 ? st.bi0 : i0;
+  j0 = j0 < st.bj0 ? st.bj0 : j0;
+  i1 = i1 > st.bi1 ? st.bi1 : i1;
+  j1 = j1 > st.bj1 ? st.bj1 : j1;
   if (i0 > i1 || j0 > j1) return;
   const ivx = ((256 << 8) / sx) | 0, ivy = ((256 << 8) / sy) | 0;
   for (let i = i0; i <= i1; i++) {
@@ -396,26 +402,27 @@ function buildField(st) {
   // night gradient and two wandering glow bands
   const warmY = 640 + ((SIN[st.cWarm >>> 22] * 900) >> 14);
   const coolX = 512 + ((SIN[st.cCool >>> 22] * 700) >> 14);
-  for (let j = 0; j < FH; j++) {
+  const bi0 = st.bi0, bi1 = st.bi1, bj0 = st.bj0, bj1 = st.bj1;
+  for (let j = bj0; j <= bj1; j++) {
     let d = (2 * j - 31) * 16 - warmY;
     d = d < 0 ? -d : d;
     const t = (d * 256) / 560 | 0;
     WY[j] = t > 255 ? 0 : FALL[t];
   }
-  for (let i = 0; i < FW; i++) {
+  for (let i = bi0; i <= bi1; i++) {
     let d = (2 * i - 31) * 16 - coolX;
     d = d < 0 ? -d : d;
     const t = (d * 256) / 480 | 0;
     WX[i] = t > 255 ? 0 : FALL[t];
   }
-  for (let j = 0; j < FH; j++) {
+  for (let j = bj0; j <= bj1; j++) {
     const a = j < 16 ? 0 : j >= 80 ? 255 : (j - 16) * 4;
     const wy = WY[j];
     const r0 = 50 + ((60 * a) >> 8) + ((90 * wy) >> 8);
     const g0 = 60 - ((20 * a) >> 8) + ((30 * wy) >> 8);
     const b0 = 130 - ((30 * a) >> 8) + ((50 * wy) >> 8);
     const row = j * FW;
-    for (let i = 0; i < FW; i++) {
+    for (let i = bi0; i <= bi1; i++) {
       const wx = WX[i];
       FR[row + i] = r0 + ((10 * wx) >> 8);
       FG[row + i] = g0 + ((70 * wx) >> 8);
@@ -444,7 +451,7 @@ function buildField(st) {
   splat(st, st.sx1 + ((SIN[st.cCx >>> 22] * 128) >> 14), st.sy1 + ((SIN[st.cCy >>> 22] * 160) >> 14),
     24, 40 + blur, 144 - (blur >> 1), 48 + blur, (150 * p1) >> 8, (1000 * p1) >> 8, (1300 * p1) >> 8);
   // lamps
-  const nd = st.t256 === 0 ? 0 : 3 + ((st.t256 * 9) >> 8);
+  const nd = st.t256 === 0 ? 0 : 5 + ((st.t256 * 7) >> 8);
   for (let k = 0; k < nd; k++) {
     const c = LAMP_COL[st.dc[k]];
     splat(st, st.dx[k] >> 12, st.dy[k] >> 12, 0, st.ds[k] + blur, 0, st.ds[k] + blur, c[0], c[1], c[2]);
@@ -513,7 +520,7 @@ export function update(dt, input, params) {
     else if (st.wl[k] > goal) st.wl[k] = st.wl[k] - fade < goal ? goal : st.wl[k] - fade;
   }
   // lamps on straight paths, a new one when one leaves
-  const ls = 256 + t256 * 8;
+  const ls = 384 + t256 * 7;
   const lus = ls * us;
   for (let k = 0; k < MAXD; k++) {
     st.dx[k] += Math.floor((st.dvx[k] * lus) / 268435456);
@@ -536,12 +543,13 @@ export function update(dt, input, params) {
       const dir = rnd32() >>> 31;
       st.son[k] = 1;
       st.sy[k] = (rndN(148) - 10) * 16;
-      const v = 655360 + rndN(786432);
+      const v = 1048576 + rndN(1310720);
       st.sv[k] = dir ? -v : v;
       st.sx[k] = (dir ? 110 : -46) * 65536;
       break;
     }
-    st.swait = 6000000 - t256 * 21000 + rndN(20000000 - t256 * 72000);
+    const base = (106000000 / (t256 * 4 + 11)) | 0;
+    st.swait = base + rndN(base);
   }
 }
 
@@ -555,6 +563,14 @@ export function draw(display, params) {
     const fx = e & 1023, fy = (e >> 10) & 2047, m = (e >> 21) * 3;
     const wx = fx & 15, wy = fy & 15;
     const k = ((fy >> 4) << 6) + (fx >> 4);
+    if ((e & 0xe00000) === 0xe00000) {
+      // a joint: a trace of the light at its own cell over the warm grey
+      const vr = (((FR[k] * MUL[m]) >> 8) + ADD[m]) >> 2;
+      const vg = (((FG[k] * MUL[m + 1]) >> 8) + ADD[m + 1]) >> 2;
+      const vb = (((FB[k] * MUL[m + 2]) >> 8) + ADD[m + 2]) >> 2;
+      display.setPixel(p & 63, p >> 6, TONE[vr > 1023 ? 1023 : vr], TONE[vg > 1023 ? 1023 : vg], TONE[vb > 1023 ? 1023 : vb]);
+      continue;
+    }
     let a = FR[k], b = FR[k + 1], c = FR[k + FW], d = FR[k + FW + 1];
     let t = a + (((b - a) * wx) >> 4), s = c + (((d - c) * wx) >> 4);
     let v = ((((t + (((s - t) * wy) >> 4)) * MUL[m]) >> 8) + ADD[m]) >> 2;
