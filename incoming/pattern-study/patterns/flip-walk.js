@@ -474,6 +474,52 @@ const EOY = new Int32Array(4);
 const EV = new Int32Array(4);
 const EST = new Int32Array(4);
 
+// the span of LEDs in a row, counted from the box's left, where every edge's distance (Q18) is at least t
+let SLO = 0;
+let SHI = 0;
+const floorDiv = (a, b) => Math.floor(a / b);
+function span(t, ne, nx) {
+  let lo = 0;
+  let hi = nx - 1;
+  for (let e = 0; e < ne; e++) {
+    const v = EV[e];
+    const s = EST[e];
+    if (s > 0) {
+      const l = -floorDiv(v - t, s);
+      if (l > lo) lo = l;
+    } else if (s < 0) {
+      const h = floorDiv(v - t, -s);
+      if (h < hi) hi = h;
+    } else if (v < t) {
+      lo = 1;
+      hi = 0;
+    }
+  }
+  SLO = lo;
+  SHI = hi;
+}
+
+// the LEDs i0 to i1 (from the box's left) of a row that only part of the facet covers
+function edgePixels(y, xa, i0, i1, ne, gp, alpha, dr, dg, db) {
+  let p = (y * W + xa + i0) * 3;
+  for (let i = i0; i <= i1; i++, p += 3) {
+    let dm = EV[0] + EST[0] * i;
+    for (let e = 1; e < ne; e++) {
+      const d = EV[e] + EST[e] * i;
+      if (d < dm) dm = d;
+    }
+    let c = 2 * (dm >> 14) - gp + 16;
+    if (c <= 0) continue;
+    c = (((c > 32 ? 32 : c) << 3) * alpha) >> 8;
+    let v = FB[p] + ((dr * c) >> 8);
+    FB[p] = v > 255 ? 255 : v < 0 ? 0 : v;
+    v = FB[p + 1] + ((dg * c) >> 8);
+    FB[p + 1] = v > 255 ? 255 : v < 0 ? 0 : v;
+    v = FB[p + 2] + ((db * c) >> 8);
+    FB[p + 2] = v > 255 ? 255 : v < 0 ? 0 : v;
+  }
+}
+
 // one flat convex facet of 3 or 4 corners (Q4 LED) in colour r, g, b, its edges softened over one LED and pulled in by gap/2
 function fillFacet(cnt, r, g, b, gap) {
   let area = 0;
@@ -514,29 +560,39 @@ function fillFacet(cnt, r, g, b, gap) {
   const ya = Math.max(0, (y0 >> 4) - 1);
   const yb = Math.min(H - 1, (y1 >> 4) + 1);
   const dr = r - GROUND[0], dg = g - GROUND[1], db = b - GROUND[2];
+  const nx = xb - xa + 1;
+  const tp = (((gap - 16) >> 1) + 1) * 16384; // a LED is touched from here
+  const tf = ((gap + 17) >> 1) * 16384; // and wholly covered from here
   for (let y = ya; y <= yb; y++) {
     const yc = y * 16 + 8;
     for (let e = 0; e < ne; e++) {
       EV[e] = ECY[e] * (yc - EOY[e]) + ECX[e] * (xa * 16 + 8 - EOX[e]);
       EST[e] = ECX[e] * 16;
     }
-    let p = (y * W + xa) * 3;
-    for (let x = xa; x <= xb; x++, p += 3) {
-      let dm = EV[0];
-      EV[0] += EST[0];
-      for (let e = 1; e < ne; e++) {
-        if (EV[e] < dm) dm = EV[e];
-        EV[e] += EST[e];
+    span(tp, ne, nx);
+    const olo = SLO;
+    const ohi = SHI;
+    if (olo > ohi) continue;
+    span(tf, ne, nx);
+    let ilo = SLO;
+    let ihi = SHI;
+    if (ilo < olo) ilo = olo;
+    if (ihi > ohi) ihi = ohi;
+    if (ilo > ihi) {
+      edgePixels(y, xa, olo, ohi, ne, gap, alpha, dr, dg, db);
+    } else {
+      edgePixels(y, xa, olo, ilo - 1, ne, gap, alpha, dr, dg, db);
+      let p = (y * W + xa + ilo) * 3;
+      const sr = (dr * alpha) >> 8, sg2 = (dg * alpha) >> 8, sb = (db * alpha) >> 8;
+      for (let i = ilo; i <= ihi; i++, p += 3) {
+        let v = FB[p] + sr;
+        FB[p] = v > 255 ? 255 : v < 0 ? 0 : v;
+        v = FB[p + 1] + sg2;
+        FB[p + 1] = v > 255 ? 255 : v < 0 ? 0 : v;
+        v = FB[p + 2] + sb;
+        FB[p + 2] = v > 255 ? 255 : v < 0 ? 0 : v;
       }
-      let c = 2 * (dm >> 14) - gap + 16;
-      if (c <= 0) continue;
-      c = (((c > 32 ? 32 : c) << 3) * alpha) >> 8;
-      let v = FB[p] + ((dr * c) >> 8);
-      FB[p] = v > 255 ? 255 : v < 0 ? 0 : v;
-      v = FB[p + 1] + ((dg * c) >> 8);
-      FB[p + 1] = v > 255 ? 255 : v < 0 ? 0 : v;
-      v = FB[p + 2] + ((db * c) >> 8);
-      FB[p + 2] = v > 255 ? 255 : v < 0 ? 0 : v;
+      edgePixels(y, xa, ihi + 1, ohi, ne, gap, alpha, dr, dg, db);
     }
   }
 }

@@ -497,6 +497,55 @@ int shade(int i, int j, int k) {
   return AMB + ((l * DIFF) >> 8);
 }
 
+// floor of a / b for b > 0
+inline int floorDiv(int a, int b) {
+  int q = a / b;
+  if ((a % b) < 0) q--;
+  return q;
+}
+
+// the span of LEDs in a row, counted from the box's left, where every edge's distance (Q18) is at least t
+int SLO = 0, SHI = 0;
+void span(int t, int ne, int nx) {
+  int lo = 0, hi = nx - 1;
+  for (int e = 0; e < ne; e++) {
+    const int v = EV[e], s = EST[e];
+    if (s > 0) {
+      const int l = -floorDiv(v - t, s);
+      if (l > lo) lo = l;
+    } else if (s < 0) {
+      const int h = floorDiv(v - t, -s);
+      if (h < hi) hi = h;
+    } else if (v < t) {
+      lo = 1;
+      hi = 0;
+    }
+  }
+  SLO = lo;
+  SHI = hi;
+}
+
+// the LEDs i0 to i1 (from the box's left) of a row that only part of the facet covers
+void edgePixels(int y, int xa, int i0, int i1, int ne, int gp, int alpha, int dr, int dg, int db) {
+  uint8_t* p = FB + (y * FRAME_W + xa + i0) * 3;
+  for (int i = i0; i <= i1; i++, p += 3) {
+    int dm = EV[0] + EST[0] * i;
+    for (int e = 1; e < ne; e++) {
+      const int d = EV[e] + EST[e] * i;
+      if (d < dm) dm = d;
+    }
+    int c = 2 * (dm >> 14) - gp + 16;
+    if (c <= 0) continue;
+    c = (((c > 32 ? 32 : c) << 3) * alpha) >> 8;
+    int v = p[0] + ((dr * c) >> 8);
+    p[0] = (uint8_t)(v > 255 ? 255 : v < 0 ? 0 : v);
+    v = p[1] + ((dg * c) >> 8);
+    p[1] = (uint8_t)(v > 255 ? 255 : v < 0 ? 0 : v);
+    v = p[2] + ((db * c) >> 8);
+    p[2] = (uint8_t)(v > 255 ? 255 : v < 0 ? 0 : v);
+  }
+}
+
 // one flat convex facet of 3 or 4 corners (Q4 LED) in colour r, g, b, its edges softened over one LED and pulled in by gap/2
 void fillFacet(int cnt, int r, int g, int b, int gp) {
   int area = 0;
@@ -537,29 +586,37 @@ void fillFacet(int cnt, int r, int g, int b, int gp) {
   xb = xb > FRAME_W - 1 ? FRAME_W - 1 : xb;
   yb = yb > FRAME_H - 1 ? FRAME_H - 1 : yb;
   const int dr = r - GROUND[0], dg = g - GROUND[1], db = b - GROUND[2];
+  const int nx = xb - xa + 1;
+  const int tp = (((gp - 16) >> 1) + 1) * 16384;  // a LED is touched from here
+  const int tf = ((gp + 17) >> 1) * 16384;        // and wholly covered from here
   for (int y = ya; y <= yb; y++) {
     const int yc = y * 16 + 8;
     for (int e = 0; e < ne; e++) {
       EV[e] = ECY[e] * (yc - EOY[e]) + ECX[e] * (xa * 16 + 8 - EOX[e]);
       EST[e] = ECX[e] * 16;
     }
-    uint8_t* p = FB + (y * FRAME_W + xa) * 3;
-    for (int x = xa; x <= xb; x++, p += 3) {
-      int dm = EV[0];
-      EV[0] += EST[0];
-      for (int e = 1; e < ne; e++) {
-        if (EV[e] < dm) dm = EV[e];
-        EV[e] += EST[e];
+    span(tp, ne, nx);
+    const int olo = SLO, ohi = SHI;
+    if (olo > ohi) continue;
+    span(tf, ne, nx);
+    int ilo = SLO, ihi = SHI;
+    if (ilo < olo) ilo = olo;
+    if (ihi > ohi) ihi = ohi;
+    if (ilo > ihi) {
+      edgePixels(y, xa, olo, ohi, ne, gp, alpha, dr, dg, db);
+    } else {
+      edgePixels(y, xa, olo, ilo - 1, ne, gp, alpha, dr, dg, db);
+      uint8_t* p = FB + (y * FRAME_W + xa + ilo) * 3;
+      const int sr = (dr * alpha) >> 8, sg2 = (dg * alpha) >> 8, sb = (db * alpha) >> 8;
+      for (int i = ilo; i <= ihi; i++, p += 3) {
+        int v = p[0] + sr;
+        p[0] = (uint8_t)(v > 255 ? 255 : v < 0 ? 0 : v);
+        v = p[1] + sg2;
+        p[1] = (uint8_t)(v > 255 ? 255 : v < 0 ? 0 : v);
+        v = p[2] + sb;
+        p[2] = (uint8_t)(v > 255 ? 255 : v < 0 ? 0 : v);
       }
-      int c = 2 * (dm >> 14) - gp + 16;
-      if (c <= 0) continue;
-      c = (((c > 32 ? 32 : c) << 3) * alpha) >> 8;
-      int v = p[0] + ((dr * c) >> 8);
-      p[0] = (uint8_t)(v > 255 ? 255 : v < 0 ? 0 : v);
-      v = p[1] + ((dg * c) >> 8);
-      p[1] = (uint8_t)(v > 255 ? 255 : v < 0 ? 0 : v);
-      v = p[2] + ((db * c) >> 8);
-      p[2] = (uint8_t)(v > 255 ? 255 : v < 0 ? 0 : v);
+      edgePixels(y, xa, ihi + 1, ohi, ne, gp, alpha, dr, dg, db);
     }
   }
 }
