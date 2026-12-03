@@ -734,5 +734,10 @@
   "bargello": { "label": "불꽃 뜨기", "color": "#ff8a5c" },
   "papercut": { "label": "종이 겹 상자", "color": "#f06292" },
   "marquetry": { "label": "상감 세공", "color": "#d4a72c" },
-  "catalan": { "label": "카탈랑 걸음", "color": "#b5d94a" }
+  "catalan": { "label": "카탈랑 걸음", "color": "#b5d94a" },
+  "dazzle": { "label": "대즐 위장", "color": "#2ec4ff" },
+  "foldtrain": { "label": "습곡 지층", "color": "#c8873a" },
+  "proximity": { "label": "근접 그래프", "color": "#7be0a8" },
+  "adversarial": { "label": "적대적 학습", "color": "#ff4fb0" },
+  "perversion": { "label": "손바뀜 코일", "color": "#9b7bff" }
 }
