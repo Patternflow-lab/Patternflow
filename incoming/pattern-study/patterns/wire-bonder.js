@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Wire Bonder
 // Family:  wirebond
-// Idea:    A strip of semiconductor packages passes under a ring-lit microscope while a wire bonder stitches the die in view pad after pad, a gold ball on each pad and a loop of gold wire arcing out to a wedge on its lead finger, until the fan is complete, dark epoxy floods across from one side and sweeps the arcs over, and the strip moves on to the next die, which has another size, pad layout and bonding order.
+// Idea:    A strip of chip packages passes under a ring-lit microscope while a wire bonder stitches the die in view pad after pad with gold loops, dark epoxy floods over the finished fan and sweeps the wires, and the strip moves on to a die with another size, layout and bonding order.
 // Author:  patternflow-lab
 // Date:    2026-12-03
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,16 +11,14 @@
 // @matrix 64x128
 // @knobs Package=0..4, Loop=0..4, Pitch=-1..1, Sweep=0..1
 //
-// Knob 1: Package. What is being bonded, rounded to a step: 0, the opening, a quad flat package (silver-tipped copper lead fingers on four sides fanning out to a dambar, the die on a silver paddle, a long radial fan of wires); 1 a ball-grid substrate (green solder mask, gold fingers in two staggered rows inside a bond window, traces running out to vias, wires alternately short and long); 2 stacked dies on a blue substrate (a small die on a bigger one, short low arcs from the lower die and long tall arcs from the upper die passing over them); 3 chip on board (a small die in the middle of a pale ceramic board, a few long wires twisting out to a ring of round gold pads inside a dam ring); 4 a power device on a copper tab (a big die with a metal top, two to five wide flat gold ribbons to the source post and one thin gate wire).
-// Knob 2: Loop. The loop profile: 0 low flat loops 1.6 LED high that hug the surface, nearly straight from above with almost no shadow; 2, the opening, standard arcs 5 LED high that rise steeply from the ball and bow upward in the slightly tilted view; 4 tall loops 12 LED high that sag in the middle, bow far up and throw long shadows across the fingers. Taller loops also sweep further in the flow.
-// Knob 3: Pitch. The pad pitch on the die: 6 LED at -1 (a sparse fan, about a third of the wires), 4 LED at 0, the opening, 3 LED at 1 (a dense fan, half as many wires again); the lead fingers, rows and ring pads follow the pads.
-// Knob 4: Sweep. How hard the epoxy is pushed in: the flow front runs at 22 LED a second at 0 and 40 at 1, its edge goes from nearly straight to a ragged fingered front, and each wire it passes is bent sideways by up to 2.4 LED at 0.06, the opening, and 10 LED at 1 (times its length and loop height), so the arcs curve over, touch their neighbours with a spark and stay swept in the moulded parts above.
+// Knob 1: Package, rounded to a step. 0, the opening: a quad flat package, silver-tipped copper lead fingers fanning out on four sides to a dambar and a long radial fan of wires. 1: a ball-grid substrate, green mask, gold fingers in two staggered rows with traces out to vias, wires alternately short and long. 2: stacked dies on a blue substrate, short low arcs from the lower die and taller arcs from the upper die passing over them. 3: chip on board, a small die on pale ceramic with a few long twisting wires out to round gold pads inside a dam ring. 4: a power device on a copper tab, a big die with a metal top (sometimes a second, smaller die beside it), two to five wide flat ribbons to the posts and one thin gate wire.
+// Knob 2: Loop. 0: low flat loops 1.3 LED high with the fingers 2 LED from the die; 2, the opening: standard arcs 5 LED high, fingers 5 LED out; 4: tall loops up to 13 LED high that sag in the middle, fingers 11 LED out, long shadows. The view is tilted, so an arc bows up the panel by 0.6 of its height.
+// Knob 3: Pitch. The pad pitch on the die: 6 LED at -1 (a sparse fan), 4 LED at 0, the opening, 3 LED at 1 (a dense fan); fingers, rows, ring pads and ribbons follow the pads.
+// Knob 4: Sweep. The epoxy's push: the flow front runs at 19 LED a second at 0 and 43 at 1, its edge goes from a ripple of 1 LED to ragged fingers of 6 LED, and each wire it passes bends sideways at its middle by about 3 LED at 0.06, the opening, and 12 LED at 1 (more for long tall wires); neighbours pushed together touch with a spark.
 //
-// The strip. Units 64 LED apart move up the panel; the die being bonded sits in the lower middle, the moulded part before it shows above (its body dark, glossy, the swept wires showing through dimly), the next bare die waits below. Each new unit takes one 32-bit draw that seeds its whole layout: die size and offset, which sides carry pads and which pads are missing, the die's block texture, a quarter-turn rotation, the flow direction (one of eight) and the bonding order (clockwise or back, from any pad, in order or every other pad first; lower tier first on stacked dies).
-//
-// The bond. The capillary is a small bright ring: it travels to the pad, a flame-off spark makes the ball and it bonds, it pays out the loop to the finger and it stitches the crescent wedge, 0.42 s a wire. The loop's height is drawn three ways: the view is tilted so the arc bows upward by 0.42 of its height, its shadow falls away from a side lamp that circles once in 110 s, and the ring light makes a highlight where the wire's slope matches its angle, which drifts on a 29 s clock so the highlights slide along the arcs. A broad reflection of the ring light, its size and centre drifting on 37, 53 and 70 s clocks, glides over the silicon, the metal and the epoxy.
-//
-// The device twin, wire-bonder.h, draws the same frames: everything below is integer arithmetic on tables built at load, the clocks count microseconds, and every random number is one 32-bit draw.
+// The strip. Units 64 LED apart: the moulded part above, the die being bonded with its centre on row 76, the next bare die below. A unit's one 32-bit draw seeds its die size and offset, pad sides and gaps, block texture, quarter turn, flow direction (one of eight) and bonding order.
+// The bond. 0.42 s a wire: the capillary's ring glint travels to the pad, a spark makes the ball, the loop pays out and the wedge is stitched. The side lamp's shadows circle once in 110 s, the ring highlight's slope drifts on a 29 s clock, the ring's reflection on 22, 26 and 31 s clocks, the lamp's warmth and level on 84 and 130 s.
+// The opening frame has the first die bonded and the epoxy about to flow. The twin, wire-bonder.h, draws the same frames in integers.
 
 const W = 64;
 const H = 128;
@@ -32,6 +30,7 @@ const TRV = 120000, BALL = 60000, LOOP = 180000, WEDGE = 60000, WIRE = 420000;
 const PAUSE = 400000, CURE = 700000;
 const FXS = [256, 181, 0, -181, -256, -181, 0, 181];
 const FYS = [0, 181, 256, 181, 0, -181, -256, -181];
+const CK = [197, 163, 139, 149, 39, 1433, 51, 33]; // clock rates: ring size, ring x, ring y, highlight slope, lamp, front, warmth, level
 
 function isqrt(n) {
   let r = 0, b = 1 << 30;
@@ -84,9 +83,7 @@ for (let i = 0; i < 64; i++) WAVE[i] = (((SIN[(i * 16) & 1023] * 2 + SIN[(i * 48
 // gold from its diffuse colour to the near-white of a highlight
 const GOLD = new Uint8Array(768);
 for (let s = 0; s < 256; s++) {
-  GOLD[s * 3] = 168 + (((255 - 168) * s) >> 8);
-  GOLD[s * 3 + 1] = 122 + (((240 - 122) * s) >> 8);
-  GOLD[s * 3 + 2] = 42 + (((180 - 42) * s) >> 8);
+  GOLD[s * 3] = 168 + ((87 * s) >> 8); GOLD[s * 3 + 1] = 122 + ((118 * s) >> 8); GOLD[s * 3 + 2] = 42 + ((138 * s) >> 8);
 }
 // materials, dark (shade 0) and light (shade 15) and how much ring light they mirror;
 // 0 ground, 1 second ground, 2 trace, 3 lead finger belong to the package
@@ -115,11 +112,7 @@ const rnd32 = () => Math.floor(Math.random() * 4294967296);
 // a unit's layout comes from its own xorshift stream
 let R = 1, TX = 0, TY = 0;
 const rn = () => {
-  R ^= R << 13;
-  R >>>= 0;
-  R ^= R >>> 17;
-  R ^= R << 5;
-  R >>>= 0;
+  R ^= R << 13; R >>>= 0; R ^= R >>> 17; R ^= R << 5; R >>>= 0;
   return R;
 };
 const ri = (n) => ((rn() >>> 16) * n) >>> 16;
@@ -312,7 +305,7 @@ function newState() {
     bcx: new Int32Array(4), bcy: new Int32Array(4), bhx: new Int32Array(4), bhy: new Int32Array(4), brd: new Int32Array(4),
     fx: new Int32Array(4), fy: new Int32Array(4), uh: new Int32Array(4), uend: new Int32Array(4), wph: new Int32Array(4),
     b0: 0, phase: 1, pt: 0, done: 0, bp: 0, off: OFF0, F: 0, Facc: 0,
-    c1: 0x1234567, c2: 0x9e3779b9, c3: 0x7f4a7c15, c4: 0x2545f491, c5: 0x6a09e667, c6: 0, c7: 0x3c6ef372, c8: 0x510e527f,
+    c: Uint32Array.of(0x1234567, 0x9e3779b9, 0x7f4a7c15, 0x2545f491, 0x6a09e667, 0, 0x3c6ef372, 0x510e527f),
     spx: new Int32Array(8), spy: new Int32Array(8), spl: new Int32Array(8), spn: 0,
     PB: new Uint8Array(768), PAL: new Uint8Array(768), SPW: new Uint8Array(16), PROF: new Int32Array(65), HL: 80, SPECT: new Uint8Array(64),
     WV: new Uint8Array(N), WS: new Uint8Array(N), SH: new Uint8Array(N), AD: new Uint8Array(N),
@@ -552,35 +545,21 @@ export function update(dt, input, params) {
     if (S.done > S.n[h]) S.done = S.n[h];
   }
   if (!S.init) {
+    // the opening: a bonded die waits for the epoxy, the moulded part above, a bare die below
     S.init = 1;
-    newUnit(S, 0, 3);
-    newUnit(S, 1, 1);
-    newUnit(S, 2, 0);
-    S.done = S.n[1];
-    S.phase = 2;
-    S.pt = 0;
+    newUnit(S, 0, 3); newUnit(S, 1, 1); newUnit(S, 2, 0);
+    S.done = S.n[1]; S.phase = 2; S.pt = 0;
   }
   const us = Math.round(dt * 1e6);
-  S.c1 = (S.c1 + Math.imul(us, 197)) >>> 0;
-  S.c2 = (S.c2 + Math.imul(us, 163)) >>> 0;
-  S.c3 = (S.c3 + Math.imul(us, 139)) >>> 0;
-  S.c4 = (S.c4 + Math.imul(us, 149)) >>> 0;
-  S.c5 = (S.c5 + Math.imul(us, 39)) >>> 0;
-  S.c6 = (S.c6 + Math.imul(us, 1433)) >>> 0;
-  S.c7 = (S.c7 + Math.imul(us, 51)) >>> 0;
-  S.c8 = (S.c8 + Math.imul(us, 33)) >>> 0;
+  for (let i = 0; i < 8; i++) S.c[i] = S.c[i] + Math.imul(us, CK[i]);
   for (let i = 0; i < 8; i++) if (S.spl[i] > 0) S.spl[i] -= us;
 
   const h = (S.b0 + 1) & 3, hb = h * MAXW;
   if (S.phase === 0) {
     S.pt += us;
     if (S.pt >= IDX_US) {
-      S.b0 = (S.b0 + 1) & 3;
-      S.ust[(S.b0 + 1) & 3] = 1;
-      S.done = 0;
-      S.bp = 0;
-      S.phase = 1;
-      S.off = OFF0;
+      S.b0 = (S.b0 + 1) & 3; S.ust[(S.b0 + 1) & 3] = 1;
+      S.done = 0; S.bp = 0; S.phase = 1; S.off = OFF0;
     } else {
       let s = ((S.pt * 256) / IDX_US) | 0;
       s = (s * s * (768 - 2 * s)) >> 16;
@@ -588,27 +567,18 @@ export function update(dt, input, params) {
     }
   } else if (S.phase === 1) {
     S.bp += us;
-    while (S.bp >= WIRE && S.done < S.n[h]) {
-      S.bp -= WIRE;
-      S.done++;
-    }
-    if (S.done >= S.n[h]) {
-      S.phase = 2;
-      S.pt = 0;
-    }
+    while (S.bp >= WIRE && S.done < S.n[h]) { S.bp -= WIRE; S.done++; }
+    if (S.done >= S.n[h]) { S.phase = 2; S.pt = 0; }
   } else if (S.phase === 2) {
     S.pt += us;
     if (S.pt >= PAUSE) {
-      S.phase = 3;
-      S.F = 0;
-      S.Facc = 0;
-      S.ust[h] = 2;
+      S.phase = 3; S.F = 0; S.Facc = 0; S.ust[h] = 2;
       for (let k = 0; k < S.n[h]; k++) S.wfl[hb + k] &= 3;
     }
   } else if (S.phase === 3) {
     S.Facc += us * (320 + ((400 * S.sq) >> 10));
     S.F = Math.floor(S.Facc / 1048576);
-    const wa = 16 + ((80 * S.sq) >> 10), sh = (S.c6 >>> 26) + S.wph[h];
+    const wa = 16 + ((80 * S.sq) >> 10), sh = (S.c[5] >>> 26) + S.wph[h];
     const n = S.n[h];
     for (let k = 0; k < n; k++) {
       const w = hb + k;
@@ -624,40 +594,32 @@ export function update(dt, input, params) {
       const e0 = S.we[w], e1 = S.we[w + 1];
       if ((e0 === 0 && e1 === 0) || (e0 === 256 && e1 === 256)) continue;
       const a0 = (S.wam[w] * A) >> 8, a1 = (S.wam[w + 1] * A) >> 8;
-      const x0 = ((S.wax[w] + S.wbx[w]) >> 1) + ((((S.wnx[w] * a0) >> 8) * e0) >> 8);
+      const v = w + 1, x0 = ((S.wax[w] + S.wbx[w]) >> 1) + ((((S.wnx[w] * a0) >> 8) * e0) >> 8);
       const y0 = ((S.way[w] + S.wby[w]) >> 1) + ((((S.wny[w] * a0) >> 8) * e0) >> 8);
-      const x1 = ((S.wax[w + 1] + S.wbx[w + 1]) >> 1) + ((((S.wnx[w + 1] * a1) >> 8) * e1) >> 8);
-      const y1 = ((S.way[w + 1] + S.wby[w + 1]) >> 1) + ((((S.wny[w + 1] * a1) >> 8) * e1) >> 8);
+      const x1 = ((S.wax[v] + S.wbx[v]) >> 1) + ((((S.wnx[v] * a1) >> 8) * e1) >> 8);
+      const y1 = ((S.way[v] + S.wby[v]) >> 1) + ((((S.wny[v] * a1) >> 8) * e1) >> 8);
       const ddx = x0 - x1, ddy = y0 - y1;
       if (ddx * ddx + ddy * ddy < 484) {
-        S.wfl[w] |= 4;
         const i = S.spn;
-        S.spn = (i + 1) & 7;
-        S.spx[i] = (x0 + x1) >> 1;
-        S.spy[i] = (y0 + y1) >> 1;
-        S.spl[i] = 300000;
+        S.wfl[w] |= 4; S.spn = (i + 1) & 7;
+        S.spx[i] = (x0 + x1) >> 1; S.spy[i] = (y0 + y1) >> 1; S.spl[i] = 300000;
       }
     }
     if (S.F >= S.uend[h]) {
-      S.phase = 4;
-      S.pt = 0;
-      S.ust[h] = 3;
+      S.phase = 4; S.pt = 0; S.ust[h] = 3;
       for (let k = 0; k < n; k++) S.we[hb + k] = 256;
     }
   } else {
     S.pt += us;
-    if (S.pt >= CURE) {
-      S.phase = 0;
-      S.pt = 0;
-      newUnit(S, (S.b0 + 3) & 3, 0);
-    }
+    if (S.pt >= CURE) { S.phase = 0; S.pt = 0; newUnit(S, (S.b0 + 3) & 3, 0); }
   }
 }
 
 let GX = 0, GY = 0, GZ = 0;
 
-function splat(S, x, y, sh, rad, spec, pk) {
-  const ix = x >> 4, iy = y >> 4, WV = S.WV, WS = S.WS;
+// a soft disc into layer L; where it wins, its highlight goes into Q
+function splat(L, Q, x, y, sh, rad, spec, pk) {
+  const ix = x >> 4, iy = y >> 4;
   for (let j = -rad; j <= rad; j++) {
     const py = iy + j;
     if (py < 0 || py >= H) continue;
@@ -668,33 +630,17 @@ function splat(S, x, y, sh, rad, spec, pk) {
       const dx = px * 16 + 8 - x, k = (dx * dx + dy2) >> sh;
       if (k >= 64) continue;
       const c = (COV[k] * pk) >> 8, p = py * W + px;
-      if (c > WV[p]) {
-        WV[p] = c;
-        WS[p] = spec;
+      if (c > L[p]) {
+        L[p] = c;
+        if (Q) Q[p] = spec;
       }
     }
   }
 }
 
-function shade(S, x, y, sh, rad, pk) {
-  const ix = x >> 4, iy = y >> 4, SH = S.SH;
-  for (let j = -rad; j <= rad; j++) {
-    const py = iy + j;
-    if (py < 0 || py >= H) continue;
-    const dy = py * 16 + 8 - y, dy2 = dy * dy;
-    for (let i = -rad; i <= rad; i++) {
-      const px = ix + i;
-      if (px < 0 || px >= W) continue;
-      const dx = px * 16 + 8 - x, k = (dx * dx + dy2) >> sh;
-      if (k >= 64) continue;
-      const c = (COV[k] * pk) >> 8, p = py * W + px;
-      if (c > SH[p]) SH[p] = c;
-    }
-  }
-}
-
 // one wire from its ball to t (Q16), with its shadow, bend and highlights
-function wire(S, w, oy, tEnd, A, Lx, Ly) {
+// (a moulded part's wires drop their shadows: under the epoxy they would barely show)
+function wire(S, w, oy, tEnd, A, Lx, Ly, sd) {
   const ax = S.wax[w], ay = S.way[w], dx = S.wbx[w] - ax, dy = S.wby[w] - ay, L = S.wln[w];
   const h0 = (S.HL * S.whf[w]) >> 8, hl = h0 > 208 ? 208 : h0, za = S.wz[w], rib = S.wfl[w] & 1;
   const kS = ((hl * 2048) / L) | 0, ch = ((-za * 32) / L) | 0;
@@ -712,12 +658,11 @@ function wire(S, w, oy, tEnd, A, Lx, Ly) {
     sl = sl < 0 ? -sl : sl;
     const zs = z + ((za * (65536 - t)) >> 16);
     const ls = zs >= 128 ? 2 : zs >> 6;
-    if ((ls ? j % 3 === 0 : !(j & 1)) || j === n) shade(S, px + ((zs * Lx) >> 8), py + ((zs * Ly) >> 8), 4 + ls, ls ? 2 : 1, 256 - ls * 40);
+    if (sd && ((ls ? j % 3 === 0 : !(j & 1)) || j === n)) splat(S.SH, null, px + ((zs * Lx) >> 8), py + ((zs * Ly) >> 8), 4 + ls, ls ? 2 : 1, 0, 256 - ls * 40);
     GX = px;
     GY = py - ((z * 154) >> 8);
     GZ = z;
-    // a loop high above the die is out of focus: wider and softer
-    splat(S, GX, GY, rib ? 5 : 3, rib ? 2 : 1, SP[sl > 63 ? 63 : sl], 256);
+    splat(S.WV, S.WS, GX, GY, rib ? 5 : 3, rib ? 2 : 1, SP[sl > 63 ? 63 : sl], 256);
   }
 }
 
@@ -725,28 +670,23 @@ export function draw(display, params) {
   if (!params.st || !params.st.init) update(0, null, params);
   const S = params.st;
   const WV = S.WV, WS = S.WS, SH = S.SH, AD = S.AD, PAL = S.PAL, SPW = S.SPW;
-  WV.fill(0);
-  WS.fill(0);
-  SH.fill(0);
-  AD.fill(0);
+  WV.fill(0); WS.fill(0); SH.fill(0); AD.fill(0);
   // this frame's light: the ring's reflection, the angle its highlights sit at, the side lamp's shadows
-  const rcx = 32 + ((SIN[S.c2 >>> 22] * 10) >> 14), rcy = 64 + ((SIN[S.c3 >>> 22] * 24) >> 14);
+  const rcx = 32 + ((SIN[S.c[1] >>> 22] * 10) >> 14), rcy = 64 + ((SIN[S.c[2] >>> 22] * 24) >> 14);
   // the lamp drifts warmer and cooler, brighter and dimmer
-  const ct = SIN[S.c7 >>> 22], fi = 256 + ((SIN[S.c8 >>> 22] * 32) >> 14);
+  const ct = SIN[S.c[6] >>> 22], fi = 256 + ((SIN[S.c[7] >>> 22] * 32) >> 14);
   const fr = ((256 + ((ct * 16) >> 14)) * fi) >> 8, fg = fi, fb = ((256 - ((ct * 18) >> 14)) * fi) >> 8;
   for (let i = 0; i < 768; i += 3) {
     const r = (S.PB[i] * fr) >> 8, g = (S.PB[i + 1] * fg) >> 8, b = (S.PB[i + 2] * fb) >> 8;
-    PAL[i] = r > 255 ? 255 : r;
-    PAL[i + 1] = g > 255 ? 255 : g;
-    PAL[i + 2] = b > 255 ? 255 : b;
+    PAL[i] = r > 255 ? 255 : r; PAL[i + 1] = g > 255 ? 255 : g; PAL[i + 2] = b > 255 ? 255 : b;
   }
-  const rr = 44 + ((SIN[S.c1 >>> 22] * 10) >> 14), rr2 = rr * rr, invQ = (131072 / rr) | 0;
-  const s0 = 3 + ((26 * (16384 + SIN[S.c4 >>> 22])) >> 15), wd = 4 + (s0 >> 1);
+  const rr = 44 + ((SIN[S.c[0] >>> 22] * 10) >> 14), rr2 = rr * rr, invQ = (131072 / rr) | 0;
+  const s0 = 3 + ((26 * (16384 + SIN[S.c[3] >>> 22])) >> 15), wd = 4 + (s0 >> 1);
   for (let k = 0; k < 64; k++) {
     const d = k - s0, v = 255 - (((d * d * 255) / (wd * wd)) | 0);
     S.SPECT[k] = v < 40 ? 40 : v;
   }
-  const ph = S.c5 >>> 22, Lx = (SIN[(ph + 256) & 1023] * 280) >> 14, Ly = (SIN[ph] * 280) >> 14;
+  const ph = S.c[4] >>> 22, Lx = (SIN[(ph + 256) & 1023] * 280) >> 14, Ly = (SIN[ph] * 280) >> 14;
   const A = (isqrt(S.sq << 10) * 6) >> 5;
   const h = (S.b0 + 1) & 3;
 
@@ -755,14 +695,14 @@ export function draw(display, params) {
     if (top > 127 || top < -63 || !S.made[u] || S.ust[u] === 0) continue;
     const oy = top * 16, b = u * MAXW, n = S.n[u];
     const shown = u === h && S.ust[u] === 1 ? S.done : n;
-    for (let k = 0; k < shown; k++) wire(S, b + S.ord[b + k], oy, 65536, A, Lx, Ly);
+    for (let k = 0; k < shown; k++) wire(S, b + S.ord[b + k], oy, 65536, A, Lx, Ly, S.ust[u] !== 3);
     for (let k = 0; k < shown; k++) {
       const w = b + S.ord[b + k];
-      splat(S, S.wax[w], S.way[w] + oy, 4, 2, 150, 256);
+      splat(S.WV, S.WS, S.wax[w], S.way[w] + oy, 4, 2, 150, 256);
       const tx = S.wbx[w] - S.wax[w], ty = S.wby[w] - S.way[w], L = S.wln[w];
       const qx = ((ty * 18) / L) | 0, qy = ((-tx * 18) / L) | 0;
-      splat(S, S.wbx[w] + qx, S.wby[w] + oy + qy, 3, 1, 70, 256);
-      splat(S, S.wbx[w] - qx, S.wby[w] + oy - qy, 3, 1, 70, 256);
+      splat(S.WV, S.WS, S.wbx[w] + qx, S.wby[w] + oy + qy, 3, 1, 70, 256);
+      splat(S.WV, S.WS, S.wbx[w] - qx, S.wby[w] + oy - qy, 3, 1, 70, 256);
     }
     // the bond in progress and the capillary's glint
     if (u === h && S.phase === 1 && S.done < n) {
@@ -772,23 +712,18 @@ export function draw(display, params) {
         let x0 = S.dcx[u], y0 = S.dcy[u];
         if (S.done > 0) {
           const v = b + S.ord[b + S.done - 1];
-          x0 = S.wbx[v];
-          y0 = S.wby[v];
+          x0 = S.wbx[v]; y0 = S.wby[v];
         }
         let q = ((bp * 256) / TRV) | 0;
         const bump = (q * (256 - q)) >> 6;
         q = (q * q * (768 - 2 * q)) >> 16;
         gx = x0 + (((S.wax[w] - x0) * q) >> 8);
         gy = y0 + (((S.way[w] - y0) * q) >> 8) + oy - ((bump * 48) >> 8);
-        gr = 30 + ((bump * 24) >> 8);
-        gi = 150;
+        gr = 30 + ((bump * 24) >> 8); gi = 150;
       } else {
-        splat(S, S.wax[w], S.way[w] + oy, 4, 2, 150, 256);
+        splat(S.WV, S.WS, S.wax[w], S.way[w] + oy, 4, 2, 150, 256);
         if (bp < TRV + BALL) {
-          gx = S.wax[w];
-          gy = S.way[w] + oy;
-          gr = 26;
-          gi = 255;
+          gx = S.wax[w]; gy = S.way[w] + oy; gr = 26; gi = 255;
           if (bp < TRV + 24000) {
             const ix = gx >> 4, iy = gy >> 4;
             for (let j = -1; j <= 1; j++)
@@ -799,17 +734,9 @@ export function draw(display, params) {
           }
         } else {
           const t = bp >= TRV + BALL + LOOP ? 65536 : (((bp - TRV - BALL) * 256) / LOOP | 0) << 8;
-          wire(S, w, oy, t, A, Lx, Ly);
-          gx = GX;
-          gy = GY;
-          gr = 26 + (GZ >> 2);
-          gi = 200;
-          if (bp >= TRV + BALL + LOOP) {
-            gx = S.wbx[w];
-            gy = S.wby[w] + oy;
-            gr = 26;
-            gi = 255;
-          }
+          wire(S, w, oy, t, A, Lx, Ly, true);
+          gx = GX; gy = GY; gr = 26 + (GZ >> 2); gi = 200;
+          if (bp >= TRV + BALL + LOOP) { gx = S.wbx[w]; gy = S.wby[w] + oy; gr = 26; gi = 255; }
         }
       }
       const lo = gr - 22, hi = gr + 22, den = 44 * gr, ix = gx >> 4, iy = gy >> 4, rg = (hi >> 4) + 1;
@@ -846,7 +773,7 @@ export function draw(display, params) {
   }
 
   // the frame
-  const F = S.F, wa = 16 + ((80 * S.sq) >> 10), wsh = S.c6 >>> 26;
+  const F = S.F, wa = 16 + ((80 * S.sq) >> 10), wsh = S.c[5] >>> 26;
   for (let y = 0; y < H; y++) {
     const sy = y + S.off, u = (S.b0 + (sy >> 6)) & 3, ly = sy & 63, mrow = u * 4096 + ly * 64;
     const st = S.ust[u], em = st === 3 ? 1 : st === 2 ? 2 : 0;
@@ -862,15 +789,11 @@ export function draw(display, params) {
       let ei = (((dxr * dxr + dy2) * invQ) >> 16) + 128;
       ei = ei < 0 ? 0 : ei > 255 ? 255 : ei;
       const band = RB[ei], sv = (band * SPW[m >> 4]) >> 9;
-      r += (sv * 220) >> 8;
-      g += (sv * 222) >> 8;
-      bl += (sv * 236) >> 8;
+      r += (sv * 220) >> 8; g += (sv * 222) >> 8; bl += (sv * 236) >> 8;
       const q = SH[p];
       if (q) {
         const f = 256 - ((q * 170) >> 8);
-        r = (r * f) >> 8;
-        g = (g * f) >> 8;
-        bl = (bl * f) >> 8;
+        r = (r * f) >> 8; g = (g * f) >> 8; bl = (bl * f) >> 8;
       }
       let inE = 0, rim = 0;
       if (rowIn) {
@@ -890,26 +813,18 @@ export function draw(display, params) {
       const wv = WV[p];
       if (inE) {
         const es = (band * 90) >> 8;
-        r = 20 + ((r * 84) >> 8) + es + rim;
-        g = 20 + ((g * 84) >> 8) + es + rim;
-        bl = 24 + ((bl * 84) >> 8) + es + rim;
+        r = 20 + ((r * 84) >> 8) + es + rim; g = 20 + ((g * 84) >> 8) + es + rim; bl = 24 + ((bl * 84) >> 8) + es + rim;
         if (wv) {
           const k = WS[p] * 3, a = (wv * 150) >> 8;
-          r += (GOLD[k] * a) >> 8;
-          g += (GOLD[k + 1] * a) >> 8;
-          bl += (GOLD[k + 2] * a) >> 8;
+          r += (GOLD[k] * a) >> 8; g += (GOLD[k + 1] * a) >> 8; bl += (GOLD[k + 2] * a) >> 8;
         }
       } else if (wv) {
         const k = WS[p] * 3;
-        r += ((GOLD[k] - r) * wv) >> 8;
-        g += ((GOLD[k + 1] - g) * wv) >> 8;
-        bl += ((GOLD[k + 2] - bl) * wv) >> 8;
+        r += ((GOLD[k] - r) * wv) >> 8; g += ((GOLD[k + 1] - g) * wv) >> 8; bl += ((GOLD[k + 2] - bl) * wv) >> 8;
       }
       const ad = AD[p];
       if (ad) {
-        r += ad;
-        g += (ad * 250) >> 8;
-        bl += (ad * 236) >> 8;
+        r += ad; g += (ad * 250) >> 8; bl += (ad * 236) >> 8;
       }
       display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, bl > 255 ? 255 : bl);
     }

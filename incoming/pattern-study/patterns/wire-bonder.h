@@ -13,18 +13,21 @@
 // setup() builds the tables the JavaScript builds (a 1024-step sine, the
 // wire's cross-section, the ring light's reflection, the three loop shapes,
 // the bend along a wire, the flow front's edge and the gold ramp) and takes
-// two buffers from PFMem: 16 KB for the material maps of the four units on
-// the strip (a byte a LED: material and shade) and 32 KB for the frame's four
-// layers (wire cover, wire highlight, shadow, glint). A unit's map is drawn
-// when the unit is made, about every 20 s, or when Package, Loop or Pitch
-// turns; that frame costs a few milliseconds more. A frame clears the layers,
-// stamps each wire of the two or three units in view as a run of small discs
-// (one every 0.6 LED, a 3 x 3 or 5 x 5 table stamp for the wire and one for
-// its shadow), then gives every LED a map read, a palette read, the ring
-// light's band from one multiply and a table read, and, under the epoxy or a
-// wire, a few more multiplies. The 768-byte palette is rebuilt each frame
-// for the lamp's drift. Statics come to about 18 KB. The clocks are
-// microsecond integers that wrap by themselves.
+// three buffers from PFMem: 16 KB for the material maps of the four units on
+// the strip (a byte a LED: material and shade), 32 KB for the frame's four
+// layers (wire cover, wire highlight, shadow, glint) and 17 KB of disc
+// stamps, the cover of the 3 x 3 or 5 x 5 LED round a disc for each of the
+// 256 places its centre can sit inside a LED. A unit's map is drawn when the
+// unit is made, about every 20 s, or when Package, Loop or Pitch turns; that
+// frame costs a few milliseconds more. A frame clears the layers, stamps
+// each wire of the two or three units in view as a run of discs (one every
+// 0.6 LED of its chord, a 3 x 3 stamp read straight from the table, and a
+// shadow stamp every second or third disc), then gives every LED a map read,
+// a palette read, the ring light's band from a row and a column sum and a
+// table read, and, under the epoxy or a wire, a few more multiplies. The
+// 768-byte palette is rebuilt each frame for the lamp's drift. Statics come
+// to about 21 KB. The clocks are microsecond integers that wrap by
+// themselves.
 
 #pragma once
 #include <Arduino.h>
@@ -789,7 +792,7 @@ inline void splat(uint8_t* L, uint8_t* WSp, int x, int y, int sh, int rad, int s
 }
 
 // one wire from its ball to t (Q16), with its shadow, bend and highlights
-void wire(int w, int oy, int tEnd, int A, int Lx, int Ly) {
+void wire(int w, int oy, int tEnd, int A, int Lx, int Ly, bool sd) {
   const int ax = wax[w], ay = way[w], dx = wbx[w] - ax, dy = wby[w] - ay, L = wln[w];
   const int h0 = (HL * whf[w]) >> 8, hl = h0 > 208 ? 208 : h0, za = wz[w], rib = wfl[w] & 1;
   const int kS = (hl * 2048) / L, ch = (-za * 32) / L;
@@ -807,7 +810,7 @@ void wire(int w, int oy, int tEnd, int A, int Lx, int Ly) {
     sl = sl < 0 ? -sl : sl;
     const int zs = z + ((za * (65536 - t)) >> 16);
     const int ls = zs >= 128 ? 2 : zs >> 6;
-    if ((ls ? j % 3 == 0 : !(j & 1)) || j == n) {
+    if (sd && ((ls ? j % 3 == 0 : !(j & 1)) || j == n)) {
       const int sx = px + ((zs * Lx) >> 8), sy = py + ((zs * Ly) >> 8);
       if (ls) stamp<2, false>(SH, STS[ls], sx, sy, 0);
       else stamp<1, false>(SH, STS[0], sx, sy, 0);
@@ -853,7 +856,7 @@ void draw() {
     if (top > 127 || top < -63 || !made[u] || ust[u] == 0) continue;
     const int oy = top * 16, b = u * MAXW, n = un[u];
     const int shown = u == h && ust[u] == 1 ? done : n;
-    for (int k = 0; k < shown; k++) wire(b + ord[b + k], oy, 65536, A, Lx, Ly);
+    for (int k = 0; k < shown; k++) wire(b + ord[b + k], oy, 65536, A, Lx, Ly, ust[u] != 3);
     for (int k = 0; k < shown; k++) {
       const int w = b + ord[b + k];
       splat(WV, WS, wax[w], way[w] + oy, 4, 2, 150, 256);
@@ -897,7 +900,7 @@ void draw() {
           }
         } else {
           const int t = bp >= TRV + BALL + LOOP ? 65536 : (((bp - TRV - BALL) * 256) / LOOP) << 8;
-          wire(w, oy, t, A, Lx, Ly);
+          wire(w, oy, t, A, Lx, Ly, true);
           gx = GX;
           gy = GY;
           gr = 26 + (GZ >> 2);
