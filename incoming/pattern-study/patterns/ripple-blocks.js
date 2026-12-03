@@ -11,29 +11,39 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Speed=0.2..3, Grain=-1..1, Relief=0..1
 //
-// Knob 1: Hue. Turns the whole palette, backdrop and plinth round the colour wheel. At 0 the crests are amber, the middle is sea green and the troughs are deep teal.
-// Knob 2: Speed. How fast the waves travel and wander. At 2 (the opening) a wave crosses a column in about 1.2 s; at 0.2 the slab hardly moves.
-// Knob 3: Grain. The wavelength of the dominant wave, 20 columns of ground at -1 (a few broad swells), 7.5 at 0 (the opening) and 2.9 at 1 (a choppy field of single blocks). It is smoothed over 0.3 s, so turning it slides the landscape and does not jump it.
-// Knob 4: Relief. The height of the waves, from 1 LED at 0 (a tiled floor with a shimmer) through about 6 LED at the opening to 16 LED at 1 (towers that hide the troughs behind them).
+// Knob 1: Hue. Turns the whole palette, backdrop and plinth round the colour wheel. At 0 the crests are amber, the middle is sand and sea green and the troughs are deep teal.
+// Knob 2: Speed. How fast the waves travel. At 2 (the opening) the four plane waves run at 0.45, 0.63, 0.77 and 0.32 columns a second; at 0.2 they crawl at a tenth of that, and the slow clocks that bend them still run at 55 percent of their opening rate.
+// Knob 3: Grain. The wavelength of the dominant wave: 15 columns of ground at -1 (a few broad swells), 7.5 at 0 (the opening) and 3.75 at 1 (a choppy field of single blocks). It is smoothed over 0.3 s, so turning it slides the landscape and does not jump it.
+// Knob 4: Relief. The swing of the waves, 2.6 LED at 0 (a tiled floor where only now and then a block stands one step up), 8.8 LED at the opening (steps of two and three blocks) and 17 LED at 1 (towers four blocks high that hide the troughs behind them).
 //
-// The slab is drawn in 2:1 dimetric: a column is 8 LED wide and 4 LED tall on its top, one LED of
-// height is one LED up the screen. The footprint is a strip of the diamond lattice, 7 columns wide
-// and 47 rows deep (about 8.5 by 33 columns of ground), so it runs down the standing panel from
-// y = 16 to y = 120. Rows are drawn from the far end to the near end and each column paints its top, its left face
-// and its right face down to the slab floor, which is the painter's algorithm. Every face is one
-// flat colour. The top takes its colour from the palette by height, the left face is 0.7 of it
-// and the right face 0.45. A ring of plinth columns one cell wider than the slab sits at the
-// floor level and 4 LED thick, and the backdrop is a flat deep colour of the same hue.
-// Heights are whole LED. The height of a column is relief times the sum of four plane waves and
-// two ripples. Each plane wave keeps a direction, a wavelength and an amplitude that wander on
-// clocks of 31 to 90 s whose periods do not divide each other, and its phase is a sum of the rate
-// it has had, so the wave keeps travelling when its wavelength changes. A ripple is a ring wave
-// from a centre that wanders over the slab on a Lissajous path, and fades with distance.
+// The slab is drawn in 2:1 dimetric: the top of a column is a diamond 8 LED wide and 4 tall, and
+// one LED of height is one LED up the screen. The footprint is a strip of the diamond lattice: 49
+// rows 2 LED apart, 7 columns in a row and 6 in the next, 319 columns in all, about 8.5 by 34
+// columns of ground, so the slab runs down the standing panel from y = 12 to y = 120, its plinth reaching y = 127, and is 56 LED
+// wide. Rows are drawn from the far end to the near end and each column paints its top, its left
+// face and its right face down to the slab floor (8 LED below zero), which is the painter's
+// algorithm. Every face is one flat colour: the top takes its colour from the palette, the left face
+// is 0.7 of it and the right face 0.45. The slab is slightly darker toward the far end (0.9 to 1).
+// A ring of plinth columns one column wider than the slab sits at floor level and 4 LED thick, in
+// slate, and the backdrop is a flat deep teal of the same palette.
+// Heights are whole blocks of 4 LED. The height of a column is Relief times the sum of four plane
+// waves and two ripples, plus 0.3 of Relief, rounded to a block, from one block under zero to four
+// above. The four plane waves have wavelengths of 1, 0.66, 0.44 and 1.7 times the Grain wavelength
+// and weights of 0.38, 0.28, 0.14 and 0.30; each keeps a direction, a wavelength and a weight that
+// wander on clocks of 22 to 97 s (the second sine of each is 1.6 times slower) that do not divide each other (two sines to a clock, the second at
+// the golden ratio of the first), and its phase is a running sum of the rate it has had, so the
+// wave keeps travelling when its wavelength changes. A ripple is a ring wave from a centre that
+// wanders over the slab on a Lissajous path of unrelated periods, and fades with distance; the two
+// have wavelengths of 0.8 and 1.2 times the Grain wavelength and weights of 0.22 and 0.18.
+// The top colour is the palette at the same height. Steps of the colour are half a block (2 LED)
+// tall when Relief is high and finer, down to 1.3 LED, when it is low, so a flat floor still shows
+// a few tones. The whole
+// palette position also drifts by plus or minus 0.12 on two slow clocks, so the crest colour slides
+// between amber, coral and sand over minutes.
 // Light comes from the upper left, along the -i axis. A column is in shadow when one of the five
 // columns upstream of it is higher than the line that falls 3 LED a column from the top of that
-// one; its top then takes a darker, cooler flat tone and so does its left face. The palette
-// position also drifts by about plus or minus 0.12 on two slow clocks, so the crest colour
-// slides between amber, tangerine and pale lime over minutes.
+// one; its top then takes a darker, cooler flat tone and so does its left face, and the plinth is
+// shaded the same way.
 
 const W = 64, H = 128;
 const A = 4, B = 2; // half the tile width and half the tile height: 2:1
@@ -110,7 +120,7 @@ function ampOf(v) {
   return 2.6 + 14.4 * Math.pow(cl(v, 0, 1), 0.3);
 }
 function lamOf(g) {
-  return 7.5 * Math.pow(2.6, -g);
+  return 7.5 * Math.pow(2, -g);
 }
 
 export function update(dt, input, params) {
@@ -126,10 +136,10 @@ export function update(dt, input, params) {
   params.sp += (sp - params.sp) * f;
   params.lam += (lam - params.lam) * f;
   params.amp += (amp - params.amp) * f;
-  // the waves travel with Speed; the slow clocks that bend them keep a floor of a third of the opening
+  // the waves travel with Speed; the slow clocks that bend them keep a floor of half the opening
   // rate so the slab still changes its mind when Speed is at its lowest
   const ds = dt * params.sp * 0.9;
-  params.t += dt * (0.35 + 0.65 * params.sp);
+  params.t += dt * (0.5 + 0.5 * params.sp);
   const t = params.t;
   for (let n = 0; n < PW.length; n++) {
     const w = PW[n];
