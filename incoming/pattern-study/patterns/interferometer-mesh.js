@@ -41,7 +41,7 @@
 // wait of mean 10 s, then steps aside by 1 guide (6 times in 10) or 2 for 1.6 s plus a wait of
 // mean 2 s, folded back at the panel edge; these waits and the jumps scale with (Drift / 2)^0.8.
 // The first update locks every interferometer, runs 6 s at the knob settings with the target at
-// home, and schedules a phase jump 0.35 s and the first step aside 1.5 s into the run.
+// home, and schedules a phase jump 0.35 s and the first step aside 3.2 s into the run.
 // Drawing. Level is (power / 1.9)^0.45, 1.9 being 0.55 of the mean total, so 1 % of the light is
 // still a visible beam. Hue is the phase measured against the brightest guide of segments 5 to 15,
 // summed as phasors and followed over 0.5 s, plus a carrier that wanders 0.09 of the wheel on
@@ -307,9 +307,9 @@ function initState(kn) {
   inputs(st);
   mesh(st, 0, true);
   for (let i = 0; i < PRERUN * 30; i++) advance(st, kn, 1 / 30);
-  // the opening: a phase jump at once and the target stepping one guide toward the middle soon after
+  // the opening: a phase jump at once, and the target stepping one guide aside 3.2 s in
   st.nj = 0.35 * pow(kn.drift / 2, 0.8);
-  st.nh = 1.5 * pow(kn.drift / 2, 0.8);
+  st.nh = 3.2 * pow(kn.drift / 2, 0.8);
   st.hop = 0;
   st.first = st.T >= 4 ? -1 : 1;
   return st;
@@ -361,11 +361,11 @@ function drawWash(st, hue) {
       }
     }
   }
-  // where lobes pile up the glow is bent over toward 70 and it never falls under 14
+  // where lobes pile up the glow is bent over toward 96, and it never falls under level 26
   for (let i = 0; i < FX * FY; i++) {
-    FR[i] = 96 * (1 - exp(-(FR[i] + 7) / 96));
-    FG[i] = 96 * (1 - exp(-(FG[i] + 5) / 96));
-    FB[i] = 96 * (1 - exp(-(FB[i] + 14) / 96));
+    FR[i] = 96 * (1 - exp(-(FR[i] + 12) / 96));
+    FG[i] = 96 * (1 - exp(-(FG[i] + 9) / 96));
+    FB[i] = 96 * (1 - exp(-(FB[i] + 30) / 96));
   }
   for (let y = 0; y < H; y++) {
     const u = (y + 0.5) / 4 - 0.5, iy = cl(floor(u), 0, FY - 2), fy = cl(u - iy, 0, 1);
