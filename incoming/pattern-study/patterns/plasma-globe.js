@@ -104,7 +104,7 @@ const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 
 const R0 = 3, SP = 1.25, MAXV = 130, HP = 0.4;
 const FO = 0.1, FI = 0.09;
-const BASE = [-1.15, 2.0, 0.35, -2.75];
+const BASE = [-1.2, 1.95, 0.8, -2.3];
 
 // gas colours, each as [core, mid, halo]: argon, xenon, helium, neon
 const GAS = [
@@ -131,7 +131,7 @@ function newFork(depth) {
   const sgn = rnd() < 0.5 ? -1 : 1;
   const f = {
     th: 0, s0: 0.18 + rnd() * 0.72, side: sgn, dev: 0.35 + rnd() * 0.65,
-    len: 12 + rnd() * 26, curv: (rnd() - 0.5) * 0.05, ph: rnd() * TAU, om: (rnd() < 0.5 ? -1 : 1) * (1.2 + rnd() * 1.8),
+    len: 14 + rnd() * 30, curv: (rnd() - 0.5) * 0.05, ph: rnd() * TAU, om: (rnd() < 0.5 ? -1 : 1) * (1.2 + rnd() * 1.8),
     subs: null,
   };
   if (depth === 0) {
@@ -156,8 +156,8 @@ function bindOf(u, P) {
 
 // how active the gas is in the direction th: three slow waves round the ball
 function act(P, th) {
-  const v = 1 + 0.6 * (0.8 * sin(th + P.sa[0]) + 0.6 * sin(2 * th + P.sa[1]) + 0.4 * sin(3 * th + P.sa[2]));
-  return v < 0.25 ? 0.25 : v > 1.8 ? 1.8 : v;
+  const v = 1 + 0.42 * (0.8 * sin(th + P.sa[0]) + 0.6 * sin(2 * th + P.sa[1]) + 0.4 * sin(3 * th + P.sa[2]));
+  return v < 0.4 ? 0.4 : v > 1.6 ? 1.6 : v;
 }
 
 function spawn(P) {
@@ -190,9 +190,9 @@ function spawn(P) {
     om: [(rnd() < 0.5 ? -1 : 1) * (0.9 + rnd() * 0.6), (rnd() < 0.5 ? -1 : 1) * (1.7 + rnd() * 0.8), (rnd() < 0.5 ? -1 : 1) * (2.9 + rnd() * 1.2)],
     forks: [],
   };
-  for (let j = 0; j < 5; j++) {
+  for (let j = 0; j < 6; j++) {
     const k = newFork(0);
-    k.th = (j + 0.2 + rnd() * 0.6) / 5 * 0.92;
+    k.th = (j + 0.2 + rnd() * 0.6) / 6 * 0.92;
     f.forks.push(k);
   }
   if (P) { f.fcur = -1; }
@@ -206,20 +206,23 @@ export function setup(params) {
   params.core = F32(N);
   params.mid = F32(MW * MH);
   params.halo = F32(HW * HH);
+  params.haloA = F32(HW * HH);
   params.haloB = F32(HW * HH);
   params.tmp = F32(HW * HH);
+  params.hzf = F32(HW * HH);
+  params.nzc = F32(HW * HH);
   params.cr = F32(N); params.cg = F32(N); params.cb = F32(N);
   params.fing = [];
   for (let f = 0; f < 4; f++) {
     params.fing.push({
       p1: rnd() * TAU, p2: rnd() * TAU, p3: rnd() * TAU, p4: rnd() * TAU,
       w1: TAU / (41 + rnd() * 30), w2: TAU / (67 + rnd() * 42), w3: TAU / (17 + rnd() * 9), w4: TAU / (53 + rnd() * 31),
-      a1: 0.5 + rnd() * 0.1, a2: 0.32 + rnd() * 0.08, a3: 0.12,
+      a1: 0.42 + rnd() * 0.08, a2: 0.26 + rnd() * 0.06, a3: 0.1,
       x: CX, y: CY, w: 0, rp: rnd() * 7,
     });
   }
   params.sa = [rnd() * TAU, rnd() * TAU, rnd() * TAU];
-  params.sw3 = [TAU / (53 + rnd() * 40), -TAU / (37 + rnd() * 30), TAU / (29 + rnd() * 20)];
+  params.sw3 = [TAU / (31 + rnd() * 25), -TAU / (21 + rnd() * 16), TAU / (14 + rnd() * 10)];
   params.g1 = rnd() * TAU; params.g2 = rnd() * TAU; params.g3 = rnd() * TAU; params.g4 = rnd() * TAU;
   params.nf = 6; params.fsh = 0.37;
   params.k = [1, 1, 0, 0.06];
@@ -262,19 +265,19 @@ function step(dt, P) {
   P.spS = lerp(0.5, 1.7, p);
   P.jA = lerp(0.9, 1.5, p);
   P.rate = lerp(0.59, 3.2, pow(p, 0.8));
-  P.slots = 5 - 3.4 * p;
+  P.slots = 6 - 4.2 * p;
   P.lenS = lerp(1, 0.5, p);
   P.sigC = lerp(0.76, 0.68, p);
-  P.sigM = lerp(1.45, 1.15, p);
+  P.sigM = lerp(1.3, 1.1, p);
   P.hq = 1 - p;
-  P.hg = lerp(0.45, 0.16, p);
+  P.hg = lerp(0.3, 0.14, p);
   P.hzA = lerp(0.1, 0.04, p);
   P.hzS = lerp(30, 24, p);
-  P.fk = fk; P.fk0 = p; P.gam = lerp(0.9, 1.4, p);
-  P.gc = lerp(1.6, 1.05, p); P.gm = lerp(0.55, 0.32, p); P.gi = lerp(1, 0.62, p);
+  P.fk = fk; P.fk0 = p; P.gam = lerp(1.05, 1.4, p);
+  P.gc = lerp(1.6, 1.05, p); P.gm = lerp(0.45, 0.3, p); P.gi = lerp(1, 0.62, p);
 
   // slow clocks: swell, flicker
-  P.swell = 1 + 0.07 * sin(t * TAU / 37.3 + P.g1) + 0.05 * sin(t * TAU / 71.9 + P.g2);
+  P.swell = 1 + 0.1 * sin(t * TAU / 37.3 + P.g1) + 0.07 * sin(t * TAU / 71.9 + P.g2) + 0.06 * sin(t * TAU / 23.1 + P.g3);
   P.flick = 1 + 0.05 * sin(t * 13.1 + P.g3) + 0.03 * sin(t * 29.7 + P.g4);
 
   // gas colour
@@ -294,7 +297,7 @@ function step(dt, P) {
   }
   const sw = wts[0] + wts[1] + wts[2] + wts[3];
   P.sw = sw;
-  P.fsh = 1 - min(0.75, (3.5 + 3 * p) * sw / nT);
+  P.fsh = 1 - min(0.75, (3 + 3 * p) * sw / nT);
 
   // pool: target count
   P.nf = nT;
@@ -340,6 +343,7 @@ function step(dt, P) {
 }
 
 export function update(dt, input, params) {
+  dt = dt > 0.1 ? 0.1 : dt;
   const kv = input.knobValues || [0, 2, 0, 0.06];
   const k = params.k;
   k[0] = kv[0]; k[1] = kv[1]; k[2] = kv[2]; k[3] = kv[3];
@@ -488,16 +492,16 @@ function drawFilament(P, f, alpha) {
   // forks
   const fk = P.fk;
   if (fk > 0.001) {
-    for (let j = 0; j < 5; j++) {
+    for (let j = 0; j < 6; j++) {
       const F = f.forks[j];
       const k0 = cl(round(F.s0 * (m - 1)), 3, m - 3);
       if (k0 >= m - 2) continue;
-      const a = cl((fk - F.th) * 6, 0, 1) * cl(P.slots - j, 0, 1) * (1 - sm(0.45, 0.8, (R0 + k0 * step_) / Lt * bs));
+      const a = cl((fk - F.th) * 6, 0, 1) * cl(P.slots - j, 0, 1) * (1 - sm(0.45, 0.8, (R0 + k0 * step_) / Lt * bs)) * (1 - 0.7 * bs);
       if (a < 0.02) continue;
       const tx = MX[k0 + 1] - MX[k0 - 1], ty = MY[k0 + 1] - MY[k0 - 1];
       const ang = atan2(ty, tx) + F.side * F.dev;
       const len = F.len * P.lenS * (0.4 + 0.6 * a);
-      const nb = branch(P, MX[k0], MY[k0], ang, len, F.curv, F.ph, F.om, clk, MWd[k0] * 0.8, MI[k0] * 0.62, 0.22, FX, FY, FW, FIn, f.seed + j * 977, jc);
+      const nb = branch(P, MX[k0], MY[k0], ang, len, F.curv, F.ph, F.om, clk, MWd[k0] * 0.85, MI[k0] * 0.78, 0.22, FX, FY, FW, FIn, f.seed + j * 977, jc);
       stroke(P, FX, FY, FW, FIn, nb, alpha * a);
       if (fk > 0.5) {
         for (let s = 0; s < 2; s++) {
@@ -536,18 +540,13 @@ export function draw(display, params, time) {
   }
 
   // halo and haze on the 4 LED grid
-  const hz = P.haloB;
-  blur(halo, P.tmp, hz, 2);        // P.tmp holds 2 passes
-  const A2 = P.tmp;
-  const B6 = P.haloB;
-  // B6 from A2 with 4 more passes
-  const tmpb = P.hzt || (P.hzt = F32(HW * HH));
-  B6.set(A2);
-  blur(B6, B6, tmpb, 4);
+  // the halo is the deposits blurred 2 times (tight) and 6 times (wide); Pressure mixes the two
+  const A2 = P.haloA, B6 = P.haloB;
+  blur(halo, A2, P.tmp, 2);
+  blur(A2, B6, P.tmp, 4);
   const hgain = P.hg;
   const q = P.hq;
-  const hz2 = P.hzf || (P.hzf = F32(HW * HH));
-  const nzc = P.nzc || (P.nzc = F32(HW * HH));
+  const hz2 = P.hzf, nzc = P.nzc;
   const t = P.t;
   for (let j = 0; j < HH; j++) {
     for (let i = 0; i < HW; i++) {
@@ -589,7 +588,7 @@ export function draw(display, params, time) {
         if (r2 > 484) continue;
         const r = sqrt(r2);
         const core_ = exp(-r2 / (2 * 2.8 * 2.8)) * 0.8 * w;
-        const mid_ = exp(-r2 / (2 * 4.5 * 4.5)) * 0.9 * w;
+        const mid_ = exp(-r2 / (2 * 4.2 * 4.2)) * 0.7 * w;
         const gl = exp(-r2 / (2 * 8 * 8)) * 0.3 * w;
         const ring = max(0, cos((r - F.rp) * TAU / 7));
         const rp = ring * ring * exp(-r / 8) * 0.55 * w * sm(3, 6, r);
