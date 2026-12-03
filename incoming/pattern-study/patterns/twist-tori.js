@@ -35,14 +35,15 @@ const NIT = 8;              // orbit steps per frame at 30 fps
 const PPER = 0.5;           // the palette repeats every half unit of rotation number
 
 // ---- palette ---------------------------------------------------------------------------------
-// stops round the cycle: amber, gold, pale gold, rose, deep rose, coral, back to amber
+// stops round the cycle: amber, gold, pale gold, rose, wine, umber, copper, back to amber
 const PAL = [
   [0.0, 255, 132, 22],
-  [0.17, 255, 190, 44],
-  [0.3, 255, 214, 100],
-  [0.5, 255, 98, 112],
-  [0.68, 226, 52, 128],
-  [0.84, 236, 84, 62],
+  [0.11, 255, 192, 44],
+  [0.22, 255, 226, 120],
+  [0.32, 255, 104, 104],
+  [0.42, 128, 24, 68],
+  [0.53, 150, 72, 28],
+  [0.7, 214, 106, 26],
   [1.0, 255, 132, 22],
 ];
 const PN = 512;
@@ -58,8 +59,8 @@ for (let i = 0; i < PN; i++) {
 const TURQ = [38, 214, 190];
 // rings of the main island from the middle to the rim: gold, amber, coral, wine
 const ISL = [[255, 214, 84], [244, 140, 26], [212, 70, 60], [138, 30, 72]];
-const UMBER = [158, 62, 30];
-const WINE = [150, 30, 76];
+const UMBER = [124, 50, 26];
+const WINE = [116, 24, 62];
 
 // ---- knobs -----------------------------------------------------------------------------------
 function knobSet(kv) {
@@ -69,7 +70,7 @@ function knobSet(kv) {
   const k4 = isFinite(kv[3]) ? kv[3] : 0.06;
   return {
     hue: cl(k1, 0, 1),
-    kc: 0.45 + 0.425 * cl(k2, 0, 4),
+    kc: 0.45 + 1.7 * Math.pow(cl(k2, 0, 4) / 4, 2.2),
     h: 0.11 * exp(1.3 * cl(k3, -1, 1)),
     mem: 130 * exp(1.15 * cl(k4, -1, 1)),
   };
@@ -337,7 +338,7 @@ function paint(st) {
   // memory sets how soft the picture is: a short memory smears it over more LEDs
   const mem = st.kn.mem;
   const pm = cl(Math.log(mem / 41) / Math.log(10), 0, 1);
-  const passC = 2 + Math.round(4 * (1 - pm));
+  const passC = 1 + 2.2 * Math.pow(1 - pm, 1.5);
   const fT = Math.pow(mem / 139, 0.8);
   const kfac = 0.06 + 0.1 * st.K, kfacT = 0.05 + 0.07 * st.K;
   // per pixel: regularity, band colour, smoke strength
@@ -346,7 +347,7 @@ function paint(st) {
     const reg = 1 - sm(0.004 * fT, 0.03 * fT, d);
     // an orbit on a rational p/q (q 2 to 6, not a whole number) sits in an island of that chain
     let nearT = 1;
-    for (let q = 2; q <= 6; q++) {
+    for (let q = 2; q <= 3; q++) {
       const pq = Math.round(w * q);
       if (pq % q === 0) continue;
       const e = abs(w * q - pq) / q;
@@ -365,7 +366,7 @@ function paint(st) {
     ti -= floor(ti);
     const pi = ((ti * PN) | 0) * 3;
     const ik = min(floor(stp), 2), iu = stp - ik, ia = ISL[ik], ib = ISL[ik + 1];
-    const ring = 0.84 + 0.16 * wob;
+    const ring = (0.84 + 0.16 * wob) * (0.9 + 0.1 * cos(TAU * w / 0.09));
     const cr0 = PALUT[pi] * ring * (1 - wI) + (ia[0] + (ib[0] - ia[0]) * iu) * wI;
     const cg0 = PALUT[pi + 1] * ring * (1 - wI) + (ia[1] + (ib[1] - ia[1]) * iu) * wI;
     const cb0 = PALUT[pi + 2] * ring * (1 - wI) + (ia[2] + (ib[2] - ia[2]) * iu) * wI;
@@ -375,12 +376,14 @@ function paint(st) {
     gr[i] = reg * cr0; gg[i] = reg * cg0; gb[i] = reg * cb0;
     gs[i] = (1 - reg) * sm(0.01, 0.3, d);
   }
+  const pw = floor(passC), pf = passC - pw;
   for (const f of [g, gr, gg, gb, gs, gk2, gq]) {
-    for (let k = 0; k < passC; k++) { blur(f, t1, t2); f.set(t1); }
+    for (let k = 0; k < pw; k++) { blur(f, t1, t2); f.set(t1); }
+    if (pf > 0.02) { blur(f, t1, t2); for (let i = 0; i < N; i++) f[i] += (t1[i] - f[i]) * pf; }
   }
   // the mask that decides smoke or band is blurred further, so no tooth or speck of one survives in the other
   st.gmk.set(g);
-  for (let k = 0; k < 2; k++) { blur(st.gmk, t1, t2); st.gmk.set(t1); }
+  blur(st.gmk, t1, t2); st.gmk.set(t1);
   coarse(st);
   const cs = cos(hue * TAU), sn = sin(hue * TAU);
   // luma-keeping rotation about the grey axis (YIQ)
@@ -396,7 +399,7 @@ function paint(st) {
     const x1 = min(x0 + 1, GW - 1), y1 = min(y0 + 1, GH - 1);
     const h00 = (y0 * GW + x0) * 4, h10 = (y0 * GW + x1) * 4, h01 = (y1 * GW + x0) * 4, h11 = (y1 * GW + x1) * 4;
     const hw = (o) => (hz[h00 + o] * (1 - ux) + hz[h10 + o] * ux) * (1 - uy) + (hz[h01 + o] * (1 - ux) + hz[h11 + o] * ux) * uy;
-    const hr = cl(hw(0), -70, 60), hg = cl(hw(1), -70, 70), hb = cl(hw(2), -70, 70), hm = cl(0.5 + 0.7 * hw(3), 0, 1);
+    const hr = cl(hw(0), -70, 42), hg = cl(hw(1), -70, 70), hb = cl(hw(2), -70, 70), hm = cl(0.5 + 0.7 * hw(3), 0, 1);
     // glow, cell centres
     const qx = cl((x + 0.5) / 4 - 0.5, 0, CW - 1), qy = cl((y + 0.5) / 4 - 0.5, 0, CH - 1);
     const qx0 = floor(qx), qy0 = floor(qy), vx = qx - qx0, vy = qy - qy0;
@@ -426,10 +429,10 @@ function paint(st) {
     st.fr[i] = r; st.fg[i] = gc; st.fb[i] = b;
   }
   // a short memory smears the whole picture and washes it; a long one leaves it crisp and full
-  const sS = Math.pow(1 - pm, 1.6);
+  const sS = Math.pow(1 - pm, 2.2);
   const fr = st.fr, fg = st.fg, fb = st.fb;
   if (sS > 0.03) {
-    const np = 1 + Math.round(5 * sS);
+    const np = 1 + Math.round(4 * sS);
     for (const f of [fr, fg, fb]) {
       t1.set(f);
       for (let k = 0; k < np; k++) { blur(t1, t2b, t2); t1.set(t2b); }
