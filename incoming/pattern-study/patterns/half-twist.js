@@ -5,18 +5,42 @@
 // Author:  patternflow-lab
 // Date:    2026-12-03
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: the one-sided band (August Moebius and Johann Listing, 1858, from memory) and the classic demonstration of cutting it along its length; the rendering is original: a z-buffer of ruled-surface triangles at twice the LED resolution, Lambert and Blinn shading, a ring that also writhes on slow random modes
+// Lineage: the one-sided band (August Moebius and Johann Listing, 1858, from memory) and the classic demonstration of cutting it along its length; the rendering is original: a depth buffer of ruled-surface triangles at twice the LED resolution, Gouraud colours worked out at the corners, a ring that also writhes on slow sine modes of incommensurate periods
 // Round:   331
 // ===============================
 // @matrix 64x128
 // @knobs Half Turns=1..5, Cuts=0..2, Width=0.3..0.8, Tumble=0..1
 //
-// Knob 1: Half Turns. 1 to 5, opening at 1. How many half-turns the band has before it closes.
-// Knob 2: Cuts. 0 to 2, opening at 2. How many slits run down the length of the band.
-// Knob 3: Width. 0.3 to 0.8, opening at 0.3. Half the width of the band as a share of the ring radius.
-// Knob 4: Tumble. 0 to 1, opening at 0.06. How the ring is turned.
+// Knob 1: Half Turns. 1 to 5, opening at 1. Sets how many half-turns the band has before it closes: 1 is a Moebius band, 2 a ring with one full twist, 3 a Moebius band with three lobes, 4 and 5 more of the same. The knob is continuous, but the twist snaps to the nearest whole number and glides there over 1.2 s.
+// Knob 2: Cuts. 0 to 2, opening at 2. Slits the band down its length: 0 leaves it whole, 1 cuts down the middle, 2 cuts a third of the width in from each edge. The pieces drift 0.1 ring radius apart, and glide back together when the cuts go.
+// Knob 3: Width. 0.3 to 0.8, opening at 0.3. Half the band's width as a share of the ring radius. The ring shrinks from 21.7 LED radius at 0.3 to 16 LED at 0.8, so a broad belt still sits inside the 64 LED panel.
+// Knob 4: Tumble. 0 to 1, opening at 0.06. At 0 the ring turns once about its own axis in 157 s and rocks up to 18 degrees; at 1 it turns once in 45 s and its tilt and roll swing past a half turn either way, so it rolls through every view.
 //
-// Placeholder comment, rewritten when the picture is settled.
+// The ring is a centre circle of radius R = 27.5 / (1 + 0.9 Width) with a strip of half width Width R laid across
+// it. 48 rows make one lap, and each row holds the centre point and the strip vector, cos(t) along the radius plus
+// sin(t) along the axis, where t = Half Turns u / 2 for the angle u round the ring. An odd twist turns the surface
+// normal over between the end of the lap and its start, so the face colour has to change there. That row is the
+// seam, drawn as a flat pale-gold triangle pair across the band. Coral-gold is the face the normal points to,
+// teal-blue the other.
+//
+// A cut piece is a strip given by its centre across the width, its half width and its laps. A middle cut of an odd
+// band is one piece of two laps, of an even band two rings of one lap. Two cuts at a third give a one-lap middle
+// piece and, for an odd band, one two-lap outer piece (even: two rings). Changing the twist or the cuts takes
+// 1.2 s: the old pieces thin away, then the new ones grow.
+//
+// Triangles go into a 128 by 256 depth buffer, 2 by 2 samples to an LED, with colours worked out at the corners
+// from the normal: a key light that wanders on a small circle, a dim fill from the right, a specular term of power
+// 28, a rim and a depth cue. The ground is indigo with a faint vignette, and an LED with no sample under it reads
+// the ground.
+//
+// Everything else that moves is a sum of three sines with periods from 26 to 195 s, and nothing is random: tilt,
+// roll, position (up to 9 LED across and 22 up and down), size, nine low modes of the ring's radius, height, twist
+// and width, the light, and the two face colours, which turn about the grey axis by at most 45 degrees at periods
+// of 250 s and 102 s. Faster periods let a frame come back too easily, and slower ones leave frames 20 s apart too
+// alike. A turntable alone would repeat itself every 78 s at Tumble 0, because the ring looks the same after half a
+// turn, so tilt and roll move at every Tumble.
+//
+// half-twist.h beside this file is the same pattern for the device.
 
 const W = 64, H = 128, SS = 2, SW = W * SS, SH = H * SS;
 const { floor, ceil, sin, cos, sqrt, exp, min, max, PI } = Math;

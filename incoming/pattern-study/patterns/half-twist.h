@@ -9,16 +9,18 @@
 // into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. A frame builds 193 rows of the ring, 193 sines and cosines read from a
+// Cost. A frame builds 97 rows of the ring, 97 sines and cosines read from a
 // 1024-step table with one blend, then walks the pieces row by row keeping two
 // rows of corners (position, depth, colour from the normal, one inverse square
-// root by a bit trick and one division each). Triangles fill a 128 by 256 depth
-// buffer (16 bits) and three 8-bit colour planes by edge functions stepped one
-// add a sample, so a covered sample costs about ten adds and a compare, an
-// uncovered one nothing; 8192 LEDs then take four samples each. The buffers
-// come from PFMem in setup(), 160 KB; the statics are 16 KB. No libm call runs
-// after setup(), nothing is allocated, and the clocks are phases in turns that
-// wrap by themselves.
+// root by a bit trick and one division each). A triangle fills a 128 by 256
+// depth buffer (16 bits) and three 8-bit colour planes: on each sample row it
+// works out from the three corner weights where the run of covered samples
+// starts and ends, then steps the run with adds. 8192 LEDs then take four
+// samples each, and an LED with no sample under it reads the ground from a
+// 24 KB table. The buffers come from PFMem in setup(), 184 KB; the statics are
+// 11 KB. No libm call runs after setup(), nothing is allocated, and the clocks
+// are phases in turns that wrap by themselves. The drift is sums of sines, not
+// random numbers, so the JavaScript and this file walk the same path.
 
 #pragma once
 #include <Arduino.h>
