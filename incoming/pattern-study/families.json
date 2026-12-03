@@ -749,5 +749,10 @@
   "calipers": { "label": "회전 캘리퍼스", "color": "#d136e2" },
   "coccolith": { "label": "코콜리스", "color": "#99e6c3" },
   "diskseek": { "label": "디스크 헤드", "color": "#f42559" },
-  "nonogram": { "label": "노노그램", "color": "#6d59c0" }
+  "nonogram": { "label": "노노그램", "color": "#6d59c0" },
+  "immunodiffusion": { "label": "면역 확산", "color": "#c9d8a0" },
+  "rouleaux": { "label": "동전 쌓임", "color": "#d0455a" },
+  "animation": { "label": "애니메이션 원리", "color": "#ffb04a" },
+  "pidcontrol": { "label": "PID 제어", "color": "#4fc9b0" },
+  "moguls": { "label": "모굴", "color": "#a9c4ff" }
 }
