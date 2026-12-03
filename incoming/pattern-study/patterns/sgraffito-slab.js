@@ -9,7 +9,7 @@
 // Round:   330
 // ===============================
 // @matrix 64x128
-// @knobs Hue=0..1, Speed=0.3..3, Cut=3.5..7.5, Wash=-1..1
+// @knobs Hue=0..1, Speed=0.6..3, Cut=4..7, Wash=-1..1
 //
 // Knob 1: Hue. 0 to 1, opening at 0. Turns the three slips round the colour wheel together; at 0 the top layer is indigo-black, the middle one terracotta and the ground cream.
 // Knob 2: Speed. 0.3 to 3, opening at 2. How fast the stylus moves: 5.5 LED a second for each unit, so 11 LED a second at the opening and 16.5 at 3. It moves slower where it presses deep.
@@ -41,7 +41,7 @@
 // The first frame is taken after 60 s of this.
 
 const W = 64, H = 128, N = W * H;
-const { floor, ceil, abs, exp, sqrt, sin, cos, min, max, PI, log, atan2, random } = Math;
+const { floor, ceil, abs, exp, sqrt, sin, cos, min, max, PI, log, atan2 } = Math;
 const TAU = 2 * PI;
 const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sstep = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
@@ -86,7 +86,7 @@ function makeNoise(r, sx, sy) {
 }
 
 export function setup(P) {
-  const seed = floor(random() * 4294967296) >>> 0;
+  const seed = floor(Math.random() * 4294967296) >>> 0;
   P.rs = rng(seed ^ 0x9e3779b9);
   P.rb = rng(seed ^ 0x85ebca6b);
   const rg = rng(seed ^ 0xc2b2ae35);
@@ -239,7 +239,7 @@ function stamp(P, cx, cy, rad, depth) {
 function stepStroke(P, st, dt) {
   const r = P.rs;
   const p0 = pressure(st, st.s);
-  const v = P.spd * st.pace * (1.3 - 0.6 * p0);
+  const v = P.spd * st.pace * (1.3 - 0.6 * p0) * (1 + 0.6 * cl((0.12 - P.F) / 0.12, 0, 1));
   const dist = v * dt;
   const n = max(3, ceil(dist / 0.7));
   const ds = dist / n;
@@ -320,7 +320,7 @@ function startBrush(P) {
     const u = umin + i * 0.5;
     tab.push(A1 * sin(0.047 * u + ph1) + 2 * sin(0.113 * u + ph2) + 1.2 * sin(0.231 * u + ph3));
   }
-  const keep = r() < 0.4 ? 0.12 + 0.13 * r() : 0.42 + 0.3 * r();
+  const keep = r() < 0.2 ? 0.12 + 0.18 * r() : 0.55 + 0.35 * r();
   P.brushes.push({
     nx, ny, umin, feather, tab,
     f: smin - margin, fOld: smin - margin, fEnd: smax + margin + 8,
@@ -359,7 +359,6 @@ function applyBrush(P, b, dt) {
 }
 
 function brushInterval(u) {
-  if (u < 0.02) return 1e9;
   return 10 * Math.pow(220 / 10, Math.pow(1 - u, 1.2));
 }
 
@@ -382,7 +381,7 @@ function sim(P, dt) {
     }
     for (let i = 0; i < 128; i++) blk[i] /= 64;
     P.F = cnt / N;
-    P.E = cl((0.3 - P.F) / 0.12, 0.1, 1);
+    P.E = cl((0.22 - P.F) / 0.1, 0.1, 1);
   }
   for (let k = 0; k < 3; k++) {
     const sl = P.slots[k];
@@ -421,7 +420,7 @@ export function update(dt, input, P) {
   P.spd = 7 * k[1];
   P.cut = k[2];
   P.u = cl((k[3] + 1) / 2, 0, 1);
-  P.dec = 0.0025 + 0.021 * Math.pow(P.u, 1.6);
+  P.dec = 0.007 + 0.017 * Math.pow(P.u, 1.6);
   if (!P.warm) {
     P.warm = true;
     P.nextBrush = min(P.nextBrush, brushInterval(P.u) * (0.3 + 0.5 * P.rb()));
@@ -436,8 +435,8 @@ export function update(dt, input, P) {
   }
   const h0 = P.hue;
   P.cols = [
-    hsv(h0 + 0.725, 0.88, 0.14),
-    hsv(h0 + 0.64, 0.72, 0.3),
+    hsv(h0 + 0.74, 0.9, 0.12),
+    hsv(h0 + 0.63, 0.66, 0.33),
     hsv(h0 + 0.045, 0.78, 0.82),
     hsv(h0 + 0.115, 0.4, 0.96),
   ];
@@ -472,9 +471,9 @@ export function draw(display, P, time) {
       }
       const s = cl(-1.3 * (0.8 * gx + 0.6 * gy), -1, 1);
       if (s > 0) {
-        r = r * (1 + 0.7 * s) + (20 + 0.2 * cream[0]) * s;
-        g = g * (1 + 0.7 * s) + (20 + 0.2 * cream[1]) * s;
-        b = b * (1 + 0.7 * s) + (20 + 0.2 * cream[2]) * s;
+        r = r * (1 + 0.7 * s) + (12 + 0.17 * cream[0]) * s;
+        g = g * (1 + 0.7 * s) + (12 + 0.17 * cream[1]) * s;
+        b = b * (1 + 0.7 * s) + (12 + 0.17 * cream[2]) * s;
       } else if (s < 0) {
         const k = 1 + 0.85 * s;
         r *= k;
