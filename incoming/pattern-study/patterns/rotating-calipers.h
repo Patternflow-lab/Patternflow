@@ -12,18 +12,19 @@
 // Cost. Everything after setup() is integer arithmetic, and setup() builds the
 // tables without libm: a parabola-and-one-step sine, a square root of a rank,
 // four stroke profiles, a dot profile and two fades. A frame places up to 48
-// points (two shape lookups, a lerp and a rotation each, 8 multiplies), sorts
-// them by insertion from last frame's order (a few dozen compares), finds the
-// hull with Andrew's chain on integer cross products (about 100 steps), sweeps
-// two calipers over 64 angles (about 400 dot products) and scans the hull
-// once for each of up to 8 lines. Drawing walks each line along its long axis
-// and touches only the 5 to 7 LED it covers, so 8 lines are about 5000 LED
-// writes, the hull fill about 1500 and the dots about 1500; no pixel measures
-// its distance to every line. The 64 by 128 by 3 frame it composes in is 24 KB
-// taken once from PFMem in setup(), the statics are about 9 KB, and the one
-// pass over all LED at the end reads it back. Clocks are 32-bit microsecond
-// integers that wrap by themselves, and the only 64-bit products are the four
-// corners of the rectangle while it flashes.
+// points (two shape lookups, a lerp, a shear and a rotation each), sorts them
+// by insertion from last frame's order, which is nearly sorted, finds the hull
+// with Andrew's chain on integer cross products, sweeps two calipers once round
+// over 64 angles (each caliper steps on only while the next corner is farther,
+// so the sweep is a few dot products an angle, not one per corner), and scans
+// the hull once for each of up to 4 pairs. Drawing walks a line along its long
+// axis and touches only the 5 to 7 LED it covers there, so the 8 lines are a few
+// thousand LED writes, and no pixel measures its distance to every line. The
+// 64 by 128 by 3 frame it composes in is 24 KB taken once from PFMem in setup(),
+// the statics are about 9 KB, and one pass over all LED at the end reads it
+// back. Clocks are 32-bit microsecond integers that wrap by themselves, and the
+// only 64-bit products are the four corners of the rectangle while it flashes.
+// The study measures the frame at about 4.5 ms on the board.
 
 #pragma once
 #include <Arduino.h>
