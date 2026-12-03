@@ -9,22 +9,22 @@
 // Round:   332
 // ===============================
 // @matrix 64x128
-// @knobs Patches=2..7, Crease=0..4, Fold=0..1, Pinch=0..1
+// @knobs Patches=2..6, Crease=0..4, Fold=0..1, Pinch=0..1
 //
-// Knob 1: Patches. How finely the sheet is cut. The mesh is n patches across and 2n down, n from 2 to 7 in whole steps, so the count changes about every ten detents. At 2, the opening, that is 8 patches of 32 by 32 LEDs and 16 triangles; at 4, 32 patches of 16 LEDs; at 7, 98 patches of 9 LEDs and 196 triangles. The same ten clocks move the nodes at every count, so a coarse mesh is a few big soft shapes with a crease or two between them and a fine one is a mosaic of small tiles, each its own colour.
+// Knob 1: Patches. How finely the sheet is cut, 2 to 6 in whole steps, so the count changes about every twelve detents. The mesh is n patches across and 2n down at 2, 3 and 4, then 9 down at 5 and 10 at 6, which holds a frame near ten milliseconds on the board. At 2, the opening, that is 8 patches of 32 by 32 LEDs and 16 triangles; at 4, 32 patches of 16 LEDs; at 6, 60 patches of about 11 by 13 LEDs and 120 triangles. The same clocks move the nodes at every count, so a coarse mesh is a few big soft shapes with a crease or two between them and a fine one is a mosaic of small tiles, each its own colour.
 // Knob 2: Crease. How a patch blends from its corners, 0 to 4, opening at 2. At 0 the blend is a smoothstep, the slope is zero at every node and no lattice line shows. At 2 it is linear, as in plain Gouraud shading: colour changes at a steady rate across a patch and turns at once on the next, which draws a crease along every lattice line. From 2 to 4 the ring is cut into steps (twenty bands of colour at 4), each patch is tipped by an amount of its own, deeper toward shade than toward light, and a dark valley opens along the lattice lines.
-// Knob 3: Fold. How far the nodes are pushed out of the grid, 0 to 1, opening at 0. Every node follows a wave shared with its neighbours plus a wander of its own. At 0 the wave moves it a third of a patch spacing and the wander about a sixth, so the lattice sways and stays a lattice (in 30 s runs from eight seeds no frame had more than 1 LED in 100 drawn twice). At 1 the wave moves it four fifths of a spacing and the wander more than one, so patches fold over their neighbours: a patch turned inside out falls into shade and is drawn after the ones it lands on, which leaves a hard crease where it ends. Nodes on the panel edge slide along it and never leave it, so all four edges stay covered. At Patches 7 and Fold 1 an LED is drawn 1.8 times on average. Fold also makes every colour swing twice as wide.
+// Knob 3: Fold. How far the nodes are pushed out of the grid, 0 to 1, opening at 0. Every node follows a wave shared with its neighbours plus a wander of its own. At 0 the wave moves it a third of a patch spacing and the wander about a sixth, so the lattice sways and stays a lattice (in 30 s runs from eight seeds no frame had more than 1 LED in 100 drawn twice). At 1 and 2 patches the wave moves it four fifths of a spacing and the wander more than one, so patches fold over their neighbours: a patch turned inside out falls into shade and is drawn after the ones it lands on, which leaves a hard crease where it ends. The reach narrows as the mesh gets finer, to 0.58 and 0.79 of a spacing at 6 patches, so a fine mesh folds less and costs less. With Fold at 1 an LED is drawn 1.3 times on average at 2 patches, 1.5 at 3, which is the most, and 1.15 at 6. Nodes on the panel edge slide along it and never leave it, so all four edges stay covered. Fold also makes every colour swing twice as wide.
 // Knob 4: Pinch. How hard each patch is pulled toward its corners, 0 to 1, opening at 0.06, which barely touches the blend. Turned up, the blend is sharpened so each node keeps its own colour over most of its corner and the change is packed into the middle of the patch; a bead of light forms round every node and the interior between nodes dips into shade. At 1 the sheet reads as soft lamps hung on the lattice: a bead goes nearly to cream at each node and the middle of a patch nearly to its shade.
 //
-// The picture. Hot magenta, tangerine, citrus, deep teal, ultramarine, violet and pale cream sit on a ring. Each node has a place on that ring, and a patch fills by mixing the places of its four corners, so a patch between magenta and teal passes through the colours that lie between them on the ring and never through the grey of an RGB average. The place of a node is a ramp across the panel, which swells and eases on a 105 s clock, plus three swings round the ring. Each swing runs on a clock the node's own hash picks from a bank of six, periods of 14 to 17 s in the first bank, 20 to 33 s in the second and 38 to 59 s in the third. A swing is wide on a coarse mesh and narrow on a fine one: the three together span 0.42 of a turn at 2 patches and 0.16 at 7. Shade is a second ring, each colour turned toward a deeper neighbour (orange to crimson, citrus to forest green), so a shaded patch stays a colour and never turns brown.
+// The picture. Ultramarine, violet, hot magenta, coral, pale cream, lavender and a deep teal sit on a ring, one run from cool to warm and back, and none of it passes through green or yellow. Each node has a place on that ring, and a patch fills by mixing the places of its four corners, so a patch between magenta and teal passes through the colours that lie between them on the ring and never through the grey of an RGB average. The place of a node is a ramp across the panel, which swells and eases on a 105 s clock, plus three swings round the ring. Each swing runs on a clock the node's own hash picks from a bank of six, periods of 14 to 17 s in the first bank, 20 to 33 s in the second and 38 to 59 s in the third. A swing is wide on a coarse mesh and narrow on a fine one: the three together can carry a node 0.42 of a turn either way at 2 patches and 0.22 at 6. Light and shade are a second signal. A patch squeezed below its rest area falls into shade and one stretched catches the light, each node takes the mean of the patches around it, and a node swings a little between the two on one of the first bank's clocks, so the sheet drapes like silk. Light goes toward pale cream. Shade is a second ring, each colour turned toward a deeper neighbour (coral to crimson, magenta to wine), so a shaded patch stays a colour and never turns brown.
 //
-// The mesh. Twenty-five 32-bit clocks run from rates that share no factor, so the picture does not come back to one it has shown. Two of them move the lattice as a wave (20.2 and 25.7 s), four move each node on its own (13.0 to 22.5 s), one swells the ramp, and eighteen are the colour banks. Each patch is two triangles, split along alternating diagonals, and the patches are drawn row by row, later over earlier. A triangle is walked scanline by scanline with every edge taken from its upper end at one slope, so two triangles that share an edge agree on every row and the mesh has neither gaps nor doubled LEDs while it does not fold. The patch coordinates of an LED are interpolated across the triangle, shaped by the Crease and Pinch curve, and applied to the four corner places as a bilinear mix.
+// The mesh. Twenty-five 32-bit clocks run from rates that share no factor, so the picture does not come back to one it has shown. Two of them move the lattice as a wave (20.2 and 25.7 s), four move each node on its own (13.0 to 22.5 s), one swells the ramp, and eighteen are the colour banks. Each patch is two triangles, split along alternating diagonals, and the patches are drawn row by row, later over earlier. A triangle is walked scanline by scanline with every edge taken from its upper end at one slope, so two triangles that share an edge agree on every row and the mesh has neither gaps nor doubled LEDs while it does not fold. The patch coordinates of an LED are interpolated across the triangle, shaped by the Crease and Pinch curve, and applied to the four corner places as a bilinear mix. That is worked out once for each pair of LEDs across, at the middle of the pair, and written to both.
 //
-// The device twin, mesh-gradient.h, draws the same frames: everything is integer arithmetic on tables built at load (a sine, the colour ring and its shade, the blend curves), the clocks count microseconds, and the twenty-six random draws (one seed, twenty-five clock phases) come in the order this file takes them from Math.random, so a .h that draws esp_random() in that order matches it frame for frame.
+// The device twin, mesh-gradient.h, draws the same frames: everything is integer arithmetic on tables built at load (a sine, the colour ring and its shade, the blend curves, the reciprocals the slopes use), the clocks count microseconds, and the twenty-six random draws (one seed, twenty-five clock phases) come in the order this file takes them from Math.random, so a .h that draws esp_random() in that order matches it frame for frame.
 
 const W = 64;
 const H = 128;
-const NMAX = 7;
+const NMAX = 6;
 const NODES = (NMAX + 1) * (2 * NMAX + 1);
 const NCLK = 25;
 // clock rates, in turns of 2^32 per 10^6 us / 4294.967 (so 213 is a period of 20.2 s)
@@ -36,26 +36,25 @@ for (let i = 0; i < 1024; i++) SIN[i] = Math.round(Math.sin((i * 2 * Math.PI) / 
 
 // the colour scheme as a ring of 1024 steps: stop position, then r g b
 const STOPS = [
-  [0, 255, 24, 138], // hot magenta
-  [130, 255, 108, 22], // tangerine
-  [250, 212, 236, 38], // citrus
-  [430, 0, 100, 110], // deep teal
-  [600, 26, 34, 156], // ultramarine
-  [740, 112, 34, 176], // violet
-  [860, 255, 240, 214], // cream
-  [1024, 255, 24, 138],
+  [0, 20, 28, 140], // ultramarine
+  [140, 104, 32, 172], // violet
+  [290, 240, 24, 136], // hot magenta
+  [420, 255, 100, 64], // coral
+  [540, 255, 238, 212], // pale cream
+  [660, 196, 184, 250], // lavender
+  [800, 0, 92, 116], // deep teal
+  [1024, 20, 28, 140],
 ];
-// the same ring in shade: each colour turned toward a deeper neighbour, so a shaded orange is crimson and not brown
+// the same ring in shade: each colour turned toward a deeper neighbour, so a shaded coral is crimson and never brown
 const DSTOPS = [
-  [0, 100, 4, 70],
-  [130, 142, 14, 38],
-  [190, 148, 34, 22],
-  [250, 14, 98, 44],
-  [430, 0, 36, 58],
-  [600, 8, 10, 74],
-  [740, 46, 8, 96],
-  [860, 172, 84, 116],
-  [1024, 100, 4, 70],
+  [0, 6, 8, 70],
+  [140, 48, 8, 86],
+  [290, 96, 4, 58],
+  [420, 120, 10, 36],
+  [540, 140, 60, 96],
+  [660, 60, 50, 128],
+  [800, 0, 28, 54],
+  [1024, 6, 8, 70],
 ];
 // a ring from its stops, size steps round
 function ring(stops, size, out) {
@@ -76,6 +75,9 @@ ring(STOPS, 1024, RAMP);
 ring(DSTOPS, 256, DEEP);
 const CREAM = [255, 240, 214];
 
+// 2^22 over a length of 1..255 steps, for the divisions that run per triangle and per row
+const RCP = new Int32Array(256);
+for (let k = 1; k < 256; k++) RCP[k] = ((1 << 22) / k) | 0;
 // distance to the nearest edge of a patch (0..128) for each of 257 steps across it, and the square root table for the corner distance
 const DA = new Uint8Array(257);
 const DQ = new Uint16Array(257);
@@ -95,7 +97,7 @@ function newState() {
   return {
     ready: false, extra: false, n: 0, cq: -1, pq: -1, ampw: 0, ampi: 0, tk: 0, fq: 0, facet: 0,
     clk: new Uint32Array(NCLK), seed: 0,
-    ss: new Int16Array(257), seam: new Int8Array(129), pin: new Int8Array(257), lut: new Uint8Array(1024 * 3),
+    ss: new Int16Array(257), seam: new Int8Array(129), sd: new Int8Array(257), pin: new Int8Array(257), lut: new Uint8Array(1024 * 3),
     buf: new Uint16Array(W * H),
     nx: new Int32Array(NODES), ny: new Int32Array(NODES), np: new Int32Array(NODES), nt: new Int32Array(NODES), nc: new Int32Array(NODES),
     v: new Int32Array(12),
@@ -141,6 +143,8 @@ function tables(st) {
     const f = e >= ew ? 0 : (((ew - e) * 256) / ew) | 0;
     st.seam[e] = -(((f * f) >> 8) * sa >> 8);
   }
+  // the seam seen from a step across the patch; the nearer of the two sides to an edge is the lower of the two
+  for (let k = 0; k <= 256; k++) st.sd[k] = st.seam[DA[k]];
   // pinch: each node a soft dome of light, the patch between falling into shade
   const ba = pq > 16 ? (30 * pq) >> 8 : 0, da = pq > 16 ? (32 * pq) >> 8 : 0;
   for (let i = 0; i <= 256; i++) {
@@ -175,8 +179,10 @@ export function update(dt, input, params) {
   const pq = Math.floor(p * 256);
   const fq = Math.floor(f * 256);
   st.fq = fq;
-  st.ampw = 80 + ((fq * 124) >> 8);
-  st.ampi = 44 + ((fq * 280) >> 8);
+  // Fold reaches less as the mesh gets finer, so the overlap stays bounded: the full reach at 2 patches, 0.56 of it at 6
+  const ft = 256 - 28 * (n - 2);
+  st.ampw = 80 + ((fq * 124 * ft) >> 16);
+  st.ampi = 44 + ((fq * 280 * ft) >> 16);
   st.tk = 40 + ((fq * 330) >> 8) + ((cq * 40) >> 10);
   if (n !== st.n || cq !== st.cq || pq !== st.pq) {
     st.n = n;
@@ -191,8 +197,11 @@ export function update(dt, input, params) {
 
 // one Gouraud triangle: three vertices (x, y in 1/16 LED; s, t the patch coordinates in Q12) filled into the index buffer.
 // Each edge is walked from its upper end with one slope, so two triangles that share an edge agree on every row where it runs
+// a slope per 1/16 LED of y in Q16: the table where the step is 2 to 15 LEDs tall, a division elsewhere
+const slope = (dv, d) => (d >= 32 && d < 256 ? (dv * RCP[d]) >> 6 : ((dv * 65536) / d) | 0);
+
 function fillTri(st, pA, pB, pC, pD, tA, tB, tC, tD, hb) {
-  const v = st.v, buf = st.buf, ss = st.ss, seam = st.seam, pin = st.pin;
+  const v = st.v, buf = st.buf, ss = st.ss, sd = st.sd, pin = st.pin;
   let t;
   if (v[1] > v[5]) { for (let k = 0; k < 4; k++) { t = v[k]; v[k] = v[4 + k]; v[4 + k] = t; } }
   if (v[5] > v[9]) { for (let k = 0; k < 4; k++) { t = v[4 + k]; v[4 + k] = v[8 + k]; v[8 + k] = t; } }
@@ -212,60 +221,68 @@ function fillTri(st, pA, pB, pC, pD, tA, tB, tC, tD, hb) {
   rm = rm < r0 ? r0 : rm > r1 ? r1 : rm;
   const extra = st.extra;
   const dpAB = pB - pA, dpDC = pC - pD, dtAB = tB - tA, dtDC = tC - tD;
-  // slopes per 1/16 LED of y, Q16: the long edge, then the upper and the lower short edge
-  const fx02 = (((x2 - x0) * 65536) / dy02) | 0, fs02 = (((s2 - s0) * 65536) / dy02) | 0, ft02 = (((t2 - t0) * 65536) / dy02) | 0;
-  let fx = 0, fs = 0, ft = 0, ya = y0, xa = x0, sa = s0, ta = t0;
-  for (let r = r0; r < r1; r++) {
-    if (r === r0 || r === rm) {
-      if (r < rm) {
-        const d = y1 - y0;
-        fx = (((x1 - x0) * 65536) / d) | 0; fs = (((s1 - s0) * 65536) / d) | 0; ft = (((t1 - t0) * 65536) / d) | 0;
-        ya = y0; xa = x0; sa = s0; ta = t0;
+  // slopes per 1/16 LED of y, Q16: the long edge, then the upper and the lower short edge.
+  // The offsets along them are carried from row to row as sums, each equal to the product that row would take
+  const fx02 = slope(x2 - x0, dy02), fs02 = slope(s2 - s0, dy02), ft02 = slope(t2 - t0, dy02);
+  const kk = r0 * 16 + 8 - y0;
+  let lx = fx02 * kk, ls = fs02 * kk, lt = ft02 * kk;
+  const lxs = fx02 * 16, lss = fs02 * 16, lts = ft02 * 16;
+  for (let seg = 0; seg < 2; seg++) {
+    const rs = seg ? rm : r0, re = seg ? r1 : rm;
+    if (rs >= re) continue;
+    const ya = seg ? y1 : y0, xa = seg ? x1 : x0, sa = seg ? s1 : s0, ta = seg ? t1 : t0;
+    const d = (seg ? y2 : y1) - ya;
+    const fx = slope((seg ? x2 : x1) - xa, d), fs = slope((seg ? s2 : s1) - sa, d), ft = slope((seg ? t2 : t1) - ta, d);
+    const k1 = rs * 16 + 8 - ya;
+    let mx = fx * k1, ms = fs * k1, mt = ft * k1;
+    const mxs = fx * 16, mss = fs * 16, mts = ft * 16;
+    for (let r = rs; r < re; r++, lx += lxs, ls += lss, lt += lts, mx += mxs, ms += mss, mt += mts) {
+      let xl = x0 + (lx >> 16), sl = s0 + (ls >> 16), tl = t0 + (lt >> 16);
+      let xr = xa + (mx >> 16), sr = sa + (ms >> 16), tr = ta + (mt >> 16);
+      if (xl > xr) { t = xl; xl = xr; xr = t; t = sl; sl = sr; sr = t; t = tl; tl = tr; tr = t; }
+      let xs = (xl + 7) >> 4, xe = (xr + 7) >> 4;
+      if (xs < 0) xs = 0;
+      if (xe > W) xe = W;
+      if (xs >= xe) continue;
+      // one reciprocal of the span, then the fraction along it at the middle of the first pair of LEDs and its step
+      const len = xr - xl;
+      const rl = len < 256 ? RCP[len] << 4 : ((1 << 26) / len) | 0;
+      let gp = ((((xs & ~1) << 4) + 16 - xl) * rl) >> 10;
+      const gs2 = (32 * rl) >> 10;
+      const ds = sr - sl, dt = tr - tl;
+      const row = r * W;
+      // the shading is worked out once for each pair of LEDs, at its middle, and written to both; the span's own ends stay exact
+      if (extra) {
+        for (let x = xs & ~1; x < xe; x += 2, gp += gs2) {
+          const gg = gp < 0 ? 0 : gp > 65536 ? 65536 : gp;
+          const si = (sl + ((ds * gg) >> 16)) >> 4, ti = (tl + ((dt * gg) >> 16)) >> 4;
+          const sp = ss[si], tp = ss[ti];
+          const top = pA + ((dpAB * sp) >> 8);
+          const bot = pD + ((dpDC * sp) >> 8);
+          const p = top + (((bot - top) * tp) >> 8);
+          const e0 = sd[si], e1 = sd[ti];
+          const tt = tA + ((dtAB * sp) >> 8), tb = tD + ((dtDC * sp) >> 8);
+          let h = hb + (tt + (((tb - tt) * tp) >> 8)) + (e0 < e1 ? e0 : e1) + pin[(DQ[si] + DQ[ti]) >> 7];
+          h = h < -32 ? -32 : h > 31 ? 31 : h;
+          const e = ((p >> 6) & 1023) | ((h + 32) << 10);
+          if (x >= xs) buf[row + x] = e;
+          if (x + 1 < xe) buf[row + x + 1] = e;
+        }
       } else {
-        const d = y2 - y1;
-        fx = (((x2 - x1) * 65536) / d) | 0; fs = (((s2 - s1) * 65536) / d) | 0; ft = (((t2 - t1) * 65536) / d) | 0;
-        ya = y1; xa = x1; sa = s1; ta = t1;
-      }
-    }
-    const yc = r * 16 + 8;
-    const k0 = yc - y0, k1 = yc - ya;
-    let xl = x0 + ((fx02 * k0) >> 16), sl = s0 + ((fs02 * k0) >> 16), tl = t0 + ((ft02 * k0) >> 16);
-    let xr = xa + ((fx * k1) >> 16), sr = sa + ((fs * k1) >> 16), tr = ta + ((ft * k1) >> 16);
-    if (xl > xr) { t = xl; xl = xr; xr = t; t = sl; sl = sr; sr = t; t = tl; tl = tr; tr = t; }
-    let xs = (xl + 7) >> 4, xe = (xr + 7) >> 4;
-    if (xs < 0) xs = 0;
-    if (xe > W) xe = W;
-    if (xs >= xe) continue;
-    // one reciprocal of the span, then the fraction along it at the first LED and its step
-    const rl = ((1 << 26) / (xr - xl)) | 0;
-    let g = (((xs << 4) + 8 - xl) * rl) >> 10;
-    const gs = (16 * rl) >> 10;
-    const ds = sr - sl, dt = tr - tl;
-    let o = r * W + xs;
-    if (extra) {
-      for (let x = xs; x < xe; x++, o++, g += gs) {
-        const si = (sl + ((ds * g) >> 16)) >> 4, ti = (tl + ((dt * g) >> 16)) >> 4;
-        const sp = ss[si], tp = ss[ti];
-        const top = pA + ((dpAB * sp) >> 8);
-        const bot = pD + ((dpDC * sp) >> 8);
-        const p = top + (((bot - top) * tp) >> 8);
-        const da = DA[si], db = DA[ti];
-        const tt = tA + ((dtAB * sp) >> 8), tb = tD + ((dtDC * sp) >> 8);
-        let h = hb + (tt + (((tb - tt) * tp) >> 8)) + seam[da < db ? da : db] + pin[(DQ[si] + DQ[ti]) >> 7];
-        h = h < -32 ? -32 : h > 31 ? 31 : h;
-        buf[o] = ((p >> 6) & 1023) | ((h + 32) << 10);
-      }
-    } else {
-      for (let x = xs; x < xe; x++, o++, g += gs) {
-        const si = (sl + ((ds * g) >> 16)) >> 4, ti = (tl + ((dt * g) >> 16)) >> 4;
-        const sp = ss[si], tp = ss[ti];
-        const top = pA + ((dpAB * sp) >> 8);
-        const bot = pD + ((dpDC * sp) >> 8);
-        const p = top + (((bot - top) * tp) >> 8);
-        const tt = tA + ((dtAB * sp) >> 8), tb = tD + ((dtDC * sp) >> 8);
-        let h = hb + (tt + (((tb - tt) * tp) >> 8));
-        h = h < -32 ? -32 : h > 31 ? 31 : h;
-        buf[o] = ((p >> 6) & 1023) | ((h + 32) << 10);
+        for (let x = xs & ~1; x < xe; x += 2, gp += gs2) {
+          const gg = gp < 0 ? 0 : gp > 65536 ? 65536 : gp;
+          const si = (sl + ((ds * gg) >> 16)) >> 4, ti = (tl + ((dt * gg) >> 16)) >> 4;
+          const sp = ss[si], tp = ss[ti];
+          const top = pA + ((dpAB * sp) >> 8);
+          const bot = pD + ((dpDC * sp) >> 8);
+          const p = top + (((bot - top) * tp) >> 8);
+          const tt = tA + ((dtAB * sp) >> 8), tb = tD + ((dtDC * sp) >> 8);
+          let h = hb + (tt + (((tb - tt) * tp) >> 8));
+          h = h < -32 ? -32 : h > 31 ? 31 : h;
+          const e = ((p >> 6) & 1023) | ((h + 32) << 10);
+          if (x >= xs) buf[row + x] = e;
+          if (x + 1 < xe) buf[row + x + 1] = e;
+        }
       }
     }
   }
@@ -274,7 +291,7 @@ function fillTri(st, pA, pB, pC, pD, tA, tB, tC, tD, hb) {
 export function draw(display, params) {
   if (!params.st || !params.st.n) update(0, null, params);
   const st = params.st;
-  const n = st.n, rows = 2 * n, stride = n + 1, clk = st.clk, v = st.v;
+  const n = st.n, rows = 2 * n - (n > 4 ? n - 4 : 0), stride = n + 1, clk = st.clk, v = st.v;
   const sp = (1024 / n) | 0;
   const ampw = (sp * st.ampw) >> 8, ampi = (sp * st.ampi) >> 8;
 
@@ -336,7 +353,16 @@ export function draw(display, params) {
       st.nc[a]++; st.nc[b]++; st.nc[c]++; st.nc[d]++;
     }
   }
-  for (let k = 0; k < nodes; k++) st.nt[k] = (st.nt[k] / st.nc[k]) | 0;
+  // each node also swings between light and shade on a clock of its own, which drapes the sheet like silk
+  for (let j = 0; j <= rows; j++) {
+    for (let i = 0; i <= n; i++) {
+      const k = j * stride + i;
+      const h4 = hash32(st.seed, i, j, 8);
+      let sw = (20 * SIN[(clk[7 + (h4 % 6)] + h4) >>> 22]) >> 14;
+      if (sw > 0) sw = (sw * 5) >> 3;
+      st.nt[k] = ((st.nt[k] / st.nc[k]) | 0) + sw;
+    }
+  }
 
   st.buf.fill(0);
   for (let j = 0; j < rows; j++) {
@@ -369,17 +395,11 @@ export function draw(display, params) {
       const e = buf[y * W + x];
       const idx = e & 1023, i3 = idx * 3, h = (e >> 10) - 32;
       let r = lut[i3], g = lut[i3 + 1], b = lut[i3 + 2];
-      if (h > 0) {
-        const k = h << 3;
-        r += ((CREAM[0] - r) * k) >> 8;
-        g += ((CREAM[1] - g) * k) >> 8;
-        b += ((CREAM[2] - b) * k) >> 8;
-      } else if (h < 0) {
-        const k = -h << 3, d3 = (idx >> 2) * 3;
-        r += ((DEEP[d3] - r) * k) >> 8;
-        g += ((DEEP[d3 + 1] - g) * k) >> 8;
-        b += ((DEEP[d3 + 2] - b) * k) >> 8;
-      }
+      // toward cream above zero, toward the shade below it; at zero k is 0 and the colour stays
+      const tg = h > 0 ? CREAM : DEEP, o = h > 0 ? 0 : (idx >> 2) * 3, k = (h < 0 ? -h : h) << 3;
+      r += ((tg[o] - r) * k) >> 8;
+      g += ((tg[o + 1] - g) * k) >> 8;
+      b += ((tg[o + 2] - b) * k) >> 8;
       display.setPixel(x, y, r, g, b);
     }
   }
