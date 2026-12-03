@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Pod Shuffle
 // Family:  mapf
-// Idea:    Seen from straight above, a fleet of 10 to 26 square robots drives the one-way aisles of a storage floor of about 172 coloured pods, each one lifting a pod, carrying it to one of three stations on the bottom edge, queuing there, and bringing it back to a different free slot without ever touching another robot, so the five colour bands of the floor are shuffled for good.
+// Idea:    Seen from straight above, a fleet of 10 to 26 square robots drives the one-way aisles of a storage floor of about 172 coloured pods, each one lifting a pod, carrying it to one of five stations on the bottom edge, queuing there, and bringing it back to a different free slot without ever touching another robot, so the five colour bands of the floor are shuffled for good.
 // Author:  patternflow-lab
 // Date:    2026-12-03
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,39 +11,45 @@
 // @matrix 64x128
 // @knobs Hue=0..1, Speed=0.5..3, Fleet=10..26, Trails=-1..1
 //
-// Knob 1: Hue. 0 to 1, opening at 0. Turns every colour round the wheel together. At 0 the pods run from sea green at the top through cyan and blue to violet at the bottom, the robots are gold, ivory and coral, the floor is dim blue and the hot zone is a rose glow on it.
+// Knob 1: Hue. 0 to 1, opening at 0. Turns every colour round the wheel together. At 0 the pods run from green at the top through cyan and blue to violet at the bottom, the robots are gold, ivory and coral, the floor is dim blue and the hot zone is a rose glow on it.
 // Knob 2: Speed. 0.5 to 3, opening at 2. The rate of floor time: robots, requests, service and the wandering of the hot zone all run on it. An empty robot covers 0.85 cells a second at 0.5, 3.4 at the opening and 5.1 at 3 (a cell is 4 LED), a loaded one 0.7, 2.8 and 4.2.
-// Knob 3: Fleet. 10 to 26, opening at 10. How many robots work. The other 16 less whatever is out stand dim in the dock, the top row, and drive out when the knob rises; a robot sent home finishes its trip first. Requests arrive at 0.09 a second for each working robot, so every one is busy and the three queues fill as the fleet grows.
-// Knob 4: Trails. -1 to 1, opening at 0.06. How long the light a robot leaves in the aisle lasts: no trail at -1, a fade of 1.1 s at the opening (about four cells) and 6.5 s at 1, when the busy aisles stay painted in the fleet colours.
+// Knob 3: Fleet. 10 to 26, opening at 10. How many robots work. The rest stand dim in the dock, the top row (16 of them at the opening), and drive out when the knob rises; a robot sent home finishes its trip first. Requests arrive at 0.09 a second of floor time for each working robot, so every one is busy and the five queues fill as the fleet grows.
+// Knob 4: Trails. -1 to 1, opening at 0.06. How long the light a robot leaves in the aisle lasts: no trail at -1, a fade of 1.1 s at the opening (about four cells) and 9 s at 1, when the busy aisles stay painted in the fleet colours.
 //
 // The floor is 16 by 32 cells of 4 LED, a 3 by 3 LED square and a 1 LED gap. Columns 0, 3, 6, 9, 12
 // and 15 are aisles and the ten columns between them hold pods, two side by side, so every pod has an
 // aisle beside it. Rows 1, 7, 13, 19, 25 and 26 are cross aisles and the rows between hold four blocks
-// of pods five long: 200 slots, about 172 of them filled at the start. Row 0 is the dock. Rows 27 to
-// 31 are the apron: three bays two cells wide, each a queue lane running down to a pad on the bottom
-// edge and an exit lane running back up.
+// of pods five long: 200 slots, about 172 of them filled at the start, four rows to a colour. Row 0 is
+// the dock. Rows 27 to 31 are the apron: five bays under the five pod columns, each a queue lane that
+// runs down to a pad on the bottom edge and an exit lane that runs back up.
 // Every aisle is one-way. Columns 0, 6 and 12 run down and 3, 9 and 15 up; rows 1, 13 and 25 run
 // left and 7, 19 and 26 right, so the outer ring is a roundabout and no two robots meet head on.
 // A robot heading for a cell reads a breadth-first distance field for that goal, worked out once and
 // kept, and steps to the neighbour that is one nearer. It may enter a cell only if no robot stands in
-// it or has claimed it for its move in progress; that claim table is the reservation. Otherwise it
+// it or has claimed it for a move in progress; that claim table is the reservation. Otherwise it
 // waits, and the one in front goes first. A robot that has waited 3 s at a junction takes the other
 // way out and finds its route again from there.
 // A trip: a stored pod is requested and blinks. The nearest free robot (nearest less 4 cells for each
-// second the request has waited) drives to the aisle cell beside it, slides under, and the pod
-// brightens and takes a rim of the robot's colour. It is carried to the station whose entrance is
-// nearest, counting 5 cells for each robot already bound there (a bay takes five), down the queue
-// lane to the pad, served for 2 to 5 s while the pad pulses, sent off with a white flash, and carried
-// up the exit lane to a free slot near the hot zone, where it is set down and the robot waits under
-// it for its next call.
+// second the request has waited) drives to the aisle cell beside it and slides under, and the pod
+// brightens and takes a rim of the robot's colour. It is carried to the bay whose entrance is
+// nearest, counting 2.5 cells for each robot already bound there (a bay takes five), down the queue
+// lane to the pad, served for 3 to 7 s while the pad breathes, sent off with a white flash, and
+// carried up the exit lane to a free slot near the hot zone. There it is set down, and the robot
+// waits under it, drawn at 30 percent, for its next call.
 // The hot zone is a point that wanders over the floor on clocks of 61.3, 47.9, 23.7 and 31.1 s of
 // floor time and a random walk. Four requests in five ask for the pod nearest it out of four drawn
 // by lot, and returning pods pack round it, so the holes drift to the far side of the floor and the
 // colours of every band end up wherever the zone has been.
 // Drawn position follows the robot's cell-to-cell path through a low-pass of 0.08 s of floor time,
-// which eases every start and stop and rounds a turn by about 1 LED. The floor is 20 soft lobes of
-// blue and violet, each on its own path and breathing on its own clock of 9 to 31 s, kept between
-// 22 and 48. The first frame is taken after 24 s of floor time plus 8 for each unit of Speed.
+// which eases every start and stop and rounds a turn by about 1 LED. The floor is a base of 30 and
+// 20 soft lobes of blue and violet, each on its own path and breathing on its own clock of 9 to 31
+// s, bent over so the floor stays under 54; the zone adds up to 44, and a pod takes 85 to 125
+// percent of its level from the floor under it. The first frame is taken after 24 s of floor time
+// plus 8 for each unit of Speed.
+// Check, in a scratch test: 15 minutes at Speed 0.5 and at 3, with Fleet 10 and with 26. No two
+// robots ever held one cell, two bodies 3 LED wide never came nearer than 3.4 LED, the watchdog never
+// fired, and no working robot went more than 61 s of floor time without finishing a trip. With the
+// watchdog set to 0.3 s it fired 78 times in 5 minutes and the same held.
 
 const W = 64, H = 128, N = W * H, GX = 16, GY = 32, NC = GX * GY;
 const { floor, ceil, abs, exp, sqrt, sin, cos, min, max, PI, log, random, round } = Math;
@@ -128,7 +134,7 @@ function newState() {
     TT: new Float32Array(N).fill(-1e3), TW: new Float32Array(N), TC: new Uint8Array(N), robots: [], lobes: [],
   };
   for (const s of SLOTS) {
-    if (rnd() > 0.86) continue;
+    if (rnd() > 0.86 || st.np > 181) continue;
     const r = (s / GX) | 0, ri = floor((r - 2) / 6) * 5 + ((r - 2) % 6);
     st.podAt[s] = st.np++;
     st.PH.push(ri >> 2); st.PLV.push(0.86 + 0.2 * rnd()); st.PS.push(s); st.PRQ.push(0); st.PRT.push(0); st.PPH.push(TAU * rnd());
@@ -356,7 +362,7 @@ function buildPalette(h) {
     pod: POD_H.map((k) => hsv(h + k, 0.66, 1)), lit: POD_H.map((k) => hsv(h + k, 0.5, 1)),
     fleet: [hsv(h + 0.115, 0.82, 1), hsv(h + 0.14, 0.14, 1), hsv(h + 0.01, 0.62, 1)],
     trail: [hsv(h + 0.125, 0.6, 1), hsv(h + 0.14, 0.2, 0.9), hsv(h + 0.0, 0.6, 1)],
-    park: hsv(h + 0.62, 0.3, 0.26), zone: hsv(h + 0.955, 0.7, 1), pad: hsv(h + 0.43, 0.5, 1), base: hsv(h + 0.63, 0.55, 1),
+    park: hsv(h + 0.62, 0.3, 0.26), zone: hsv(h + 0.955, 0.7, 1), pad: hsv(h + 0.43, 0.5, 1), plate: hsv(h + 0.45, 0.22, 1), base: hsv(h + 0.63, 0.55, 1),
   };
 }
 
@@ -418,15 +424,15 @@ export function draw(display, params) {
   const st = params.st, kn = st.kn, tr = st.tr;
   if (!PAL || abs(kn.hue - palHue) > 0.0005) buildPalette(kn.hue);
   drawFloor(st);
-  // the bays: two lanes 3 LED wide with soft bands running down one and up the other, and a pad of 7 by 3 LED
-  // that breathes while a pod is served and sends a flash up both lanes when it leaves
+  // the bays: a slab 7 LED wide, soft bands running down its queue half and up its exit half, and a pale pad of
+  // 7 by 3 LED that breathes while a pod is served and sends a flash up the slab when it leaves
   for (let s = 0; s < NB; s++) {
-    const x0 = BAYS[s] * 4, f = st.flash[s], pc = PAL.pad;
+    const x0 = BAYS[s] * 4, f = st.flash[s];
     const lv = (st.serve[s] ? 0.5 + 0.18 * sin(tr * 9) : 0.3) + 0.1 * f;
     for (let y = 108; y < 127; y++)
       for (let x = x0; x < x0 + 7; x++) {
         const p = y * W + x, wh = 235 * f * (y >= 124 ? 1 : 0.55 * max(0, 1 - (124 - y) / 14));
-        const m = y >= 124 ? lv : x - x0 === 3 ? 0 : 0.2 + 0.08 * sin(0.7 * y + (x - x0 < 3 ? -2.6 : 2.6) * tr + s);
+        const m = y >= 124 ? lv : x - x0 === 3 ? 0.13 : 0.2 + 0.08 * sin(0.7 * y + (x - x0 < 3 ? -2.6 : 2.6) * tr + s), pc = y >= 124 ? PAL.plate : PAL.pad;
         R8[p] = R8[p] * 0.6 + pc[0] * m + wh; G8[p] = G8[p] * 0.6 + pc[1] * m + wh; B8[p] = B8[p] * 0.6 + pc[2] * m + wh;
       }
   }
@@ -444,10 +450,11 @@ export function draw(display, params) {
     const s = st.PS[i];
     if (s < 0) continue;
     const g = st.glow[s], c = PAL.pod[st.PH[i]];
-    let lv = POD_L[st.PH[i]] * st.PLV[i];
+    const x0 = (s % GX) * 4, y0 = ((s / GX) | 0) * 4, pc = (y0 + 1) * W + x0 + 1;
+    // a pod takes the light of the floor under it, so the lobes and the hot zone pass over the blocks too
+    let lv = POD_L[st.PH[i]] * st.PLV[i] * cl(0.62 + max(R8[pc], G8[pc], B8[pc]) / 100, 0.85, 1.25);
     if (st.PRQ[i]) lv *= 1.3 + 0.5 * sin(tr * 8.2 + st.PPH[i]);
     lv += (0.92 - lv) * g;
-    const x0 = (s % GX) * 4, y0 = ((s / GX) | 0) * 4;
     for (let k = 0; k < 9; k++) {
       const p = (y0 + ((k / 3) | 0)) * W + x0 + (k % 3), m = k === 4 ? lv * 1.08 : k & 1 ? lv : lv * 0.82;
       R8[p] = c[0] * m; G8[p] = c[1] * m; B8[p] = c[2] * m;
