@@ -9,16 +9,22 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. The scan runs in update() and draw() only reads it back. A cell costs
-// four multiplies for the four lumps (the light is a sum of table reads), one
-// table read each for the slope, the ridge and the soft limit, one compare to
-// round with a memory, and one multiply for each neighbour the kernel hands
-// error to: 4 at Floyd-Steinberg and 12 at the widest, so at most 16 multiplies
-// a cell. Cell 2 is 2048 cells and Cell 1 is 8192. The per-axis tables of the
-// lumps, slope and ridge are rebuilt each frame (about 1100 divides and
-// multiplies at Cell 1, fewer above). No libm call runs after setup(), nothing
-// is allocated, the errors live in three int16 rows of 68, and the statics
-// come to about 22 KB, of which the tone buffer is 8 KB.
+// Cost. The scan runs in update() and draw() only reads it back. The light is
+// read on a grid of 2 LEDs or the cell, whichever is larger: a reading costs
+// four multiplies for the four lumps (a sum of table reads), one table read
+// each for the slope, the ridge and the soft limit, and is shared by a block of
+// 2 by 2 cells at Cell 1. A cell then costs one compare to round with its
+// memory and one multiply for each neighbour the kernel hands error to: 4 at
+// Floyd-Steinberg and the strand, 12 at the widest. The per-axis tables of the
+// lumps, slope and ridge are rebuilt each frame, at most 384 divides at Cell 1
+// and 2 and fewer above. No libm call runs after setup(), nothing is
+// allocated, the errors live in three int16 rows of 68, and the statics come
+// to 23 KB, of which the tone buffer is 8 KB.
+// On the board, by the study's rule: 5.1 ms at the opening (Cell 2, 3 tones,
+// Floyd-Steinberg), 5.7 ms at Cell 2 with Jarvis-Judice-Ninke, 3.6 ms at Cell 3
+// and 2.7 ms at Cell 4. Cell 1 is 8192 cells: 10.8 ms with the strand kernel,
+// 12.5 with Floyd-Steinberg and 16.4 with Jarvis-Judice-Ninke at 6 tones, inside
+// a 16.7 ms frame with little to spare.
 // setup() builds a 1024-step sine (a rational approximation, in integers), the
 // lump section, the soft-limit curve, the ridge section, and a kernel for each
 // of 64 settings of the Kernel knob.
@@ -87,6 +93,7 @@ uint8_t T[FRAME_W * FRAME_H];   // last frame's tone of every cell, 255 for none
 uint8_t GX[FRAME_W], GY[FRAME_H];
 int16_t X8[FRAME_W], Y8[FRAME_H];
 int16_t IX[NB * FRAME_W], IY[NB * FRAME_H];
+int16_t VR[FRAME_W];
 int16_t SLX[FRAME_W], SLY[FRAME_H], RXg[FRAME_W], RYg[FRAME_H];
 int16_t RID[128];
 int16_t Ebuf[3][FRAME_W + 4];
@@ -95,7 +102,7 @@ uint32_t ph[NP];
 uint8_t pal[18];
 int amp[NB];
 int tw[12], tdy[12], tdxF[12], tdxR[12];
-int cell = 0, gw = 0, gh = 0, S = 0;
+int cell = 0, gw = 0, gh = 0, fw = 0, fh = 0, S = 0;
 
 inline int isqrt(int n) {
   int r = (int)sqrtf((float)n);
@@ -154,16 +161,22 @@ void setup() {
   for (int k = 0; k < NP; k++) ph[k] = esp_random();
 }
 
-// the grid of cells for c LEDs a side, centred on the panel; every cell starts without a memory
+// the grid of cells for c LEDs a side, centred on the panel; every cell starts without a memory.
+// The light is read on a grid of its own, as coarse as the cells but never finer than 2 LEDs,
+// so at Cell 1 each reading of the light is shared by a block of 2 by 2 cells.
 void cut(int c) {
   gw = (FRAME_W + c - 1) / c;
   gh = (FRAME_H + c - 1) / c;
   const int ox = (gw * c - FRAME_W) >> 1, oy = (gh * c - FRAME_H) >> 1;
+  const int f = c < 2 ? 2 : c;
+  fw = (FRAME_W + f - 1) / f;
+  fh = (FRAME_H + f - 1) / f;
+  const int fx = (fw * f - FRAME_W) >> 1, fy = (fh * f - FRAME_H) >> 1;
   cell = c;
   for (int x = 0; x < FRAME_W; x++) GX[x] = (uint8_t)((x + ox) / c);
   for (int y = 0; y < FRAME_H; y++) GY[y] = (uint8_t)((y + oy) / c);
-  for (int i = 0; i < gw; i++) X8[i] = (int16_t)(8 * (i * c - ox) + 4 * c);
-  for (int i = 0; i < gh; i++) Y8[i] = (int16_t)(8 * (i * c - oy) + 4 * c);
+  for (int i = 0; i < fw; i++) X8[i] = (int16_t)(8 * (i * f - fx) + 4 * f);
+  for (int i = 0; i < fh; i++) Y8[i] = (int16_t)(8 * (i * f - fy) + 4 * f);
   memset(T, 255, sizeof(T));
 }
 
@@ -211,11 +224,11 @@ void update(float dt, const InputFrame& input) {
     const int ry = L[7] * 8 + ((L[8] * 8 * sn(q + 4)) >> 14);
     amp[b] = L[9] + ((L[10] * sn(q + 5)) >> 14);
     const int rx2 = rx * rx, ry2 = ry * ry;
-    for (int i = 0; i < gw; i++) {
+    for (int i = 0; i < fw; i++) {
       const int d = X8[i] - cx, a = d < 0 ? -d : d;
       IX[b * FRAME_W + i] = (int16_t)(a >= rx ? 1024 : (a * a * 1024) / rx2);
     }
-    for (int i = 0; i < gh; i++) {
+    for (int i = 0; i < fh; i++) {
       const int d = Y8[i] - cy, a = d < 0 ? -d : d;
       IY[b * FRAME_H + i] = (int16_t)(a >= ry ? 1024 : (a * a * 1024) / ry2);
     }
@@ -225,17 +238,17 @@ void update(float dt, const InputFrame& input) {
     const int th = (200 + ((150 * sn(24)) >> 14)) & 1023;
     const int as = 560 + ((200 * sn(25)) >> 14);
     const int kx = (as * SIN[(th + 256) & 1023]) >> 14, ky = (as * SIN[th]) >> 14;
-    for (int i = 0; i < gw; i++) SLX[i] = (int16_t)(((X8[i] - 256) * kx) >> 10);
-    for (int i = 0; i < gh; i++) SLY[i] = (int16_t)(((Y8[i] - 512) * ky) >> 10);
+    for (int i = 0; i < fw; i++) SLX[i] = (int16_t)(((X8[i] - 256) * kx) >> 10);
+    for (int i = 0; i < fh; i++) SLY[i] = (int16_t)(((Y8[i] - 512) * ky) >> 10);
   }
-  // the ridge: a band of light, 48 LEDs across, whose angle, place and strength wander
+  // the ridge: a band of light, about 22 LEDs across, whose angle, place and strength wander
   {
     const int al = (130 + ((190 * sn(26)) >> 14)) & 1023;
     const int cr = (SIN[(al + 256) & 1023] * 683) >> 10, sr = (SIN[al] * 683) >> 10;
     const int rho = (30 * 8 * sn(27)) >> 14;
     const int ar = 220 + ((200 * sn(28)) >> 14);
-    for (int i = 0; i < gw; i++) RXg[i] = (int16_t)(((X8[i] - 256) * cr) >> 14);
-    for (int i = 0; i < gh; i++) RYg[i] = (int16_t)((((Y8[i] - 512) * sr) >> 14) - rho);
+    for (int i = 0; i < fw; i++) RXg[i] = (int16_t)(((X8[i] - 256) * cr) >> 14);
+    for (int i = 0; i < fh; i++) RYg[i] = (int16_t)((((Y8[i] - 512) * sr) >> 14) - rho);
     for (int k = 0; k < 128; k++) RID[k] = (int16_t)((RID0[k] * ar) >> 10);
   }
 
@@ -250,25 +263,33 @@ void update(float dt, const InputFrame& input) {
   const int16_t* ix1 = IX + FRAME_W;
   const int16_t* ix2 = IX + 2 * FRAME_W;
   const int16_t* ix3 = IX + 3 * FRAME_W;
+  const int sh = c < 2 ? 1 : 0;
   for (int gy = 0; gy < gh; gy++) {
+    // the light along this row of the light's grid, Q10 of full scale; at Cell 1 every other row shares it
+    if (!sh || !(gy & 1)) {
+      const int fy = gy >> sh;
+      const int y0 = IY[fy], y1 = IY[FRAME_H + fy], y2 = IY[2 * FRAME_H + fy], y3 = IY[3 * FRAME_H + fy];
+      const int sly = SLY[fy], ryg = RYg[fy];
+      for (int fx = 0; fx < fw; fx++) {
+        int v = BASE + ((a0 * FALL[ix0[fx] + y0] + a1 * FALL[ix1[fx] + y1] + a2 * FALL[ix2[fx] + y2] + a3 * FALL[ix3[fx] + y3]) >> 10);
+        v += SLX[fx] + sly;
+        int t = RXg[fx] + ryg;
+        t = t < 0 ? -t : t;
+        v += RID[t > 127 ? 127 : t];
+        v += 128;
+        VR[fx] = (int16_t)CURVE[v < 0 ? 0 : v > 1280 ? 1280 : v];
+      }
+    }
     const int rev = gy & 1;
-    const int y0 = IY[gy], y1 = IY[FRAME_H + gy], y2 = IY[2 * FRAME_H + gy], y3 = IY[3 * FRAME_H + gy];
-    const int sly = SLY[gy], ryg = RYg[gy];
     const int* tdx = rev ? tdxR : tdxF;
     int16_t* e0 = er[0];
+    int16_t* tp[12];
+    for (int k = 0; k < n; k++) tp[k] = er[tdy[k]] + 2 + tdx[k];
     const int base = gy * gw;
     for (int sx = 0; sx < gw; sx++) {
       const int gx = rev ? gw - 1 - sx : sx;
-      // the light here, Q10 of full scale
-      int v = BASE + ((a0 * FALL[ix0[gx] + y0] + a1 * FALL[ix1[gx] + y1] + a2 * FALL[ix2[gx] + y2] + a3 * FALL[ix3[gx] + y3]) >> 10);
-      v += SLX[gx] + sly;
-      int t = RXg[gx] + ryg;
-      t = t < 0 ? -t : t;
-      v += RID[t > 127 ? 127 : t];
-      v += 128;
-      v = CURVE[v < 0 ? 0 : v > 1280 ? 1280 : v];
-      // round it with what has reached this cell, leaning to last frame's tone
-      const int vp = v * S1 + e0[gx + 2];
+      // round the light with what has reached this cell, leaning to last frame's tone
+      const int vp = VR[gx >> sh] * S1 + e0[gx + 2];
       int j0 = vp >> 10;
       j0 = j0 < 0 ? 0 : j0 > top ? top : j0;
       const int p = T[base + gx];
@@ -277,7 +298,7 @@ void update(float dt, const InputFrame& input) {
       T[base + gx] = (uint8_t)j;
       int e = vp - (j << 10);
       e = e < -1024 ? -1024 : e > 1024 ? 1024 : e;
-      for (int k = 0; k < n; k++) er[tdy[k]][gx + 2 + tdx[k]] += (int16_t)((e * tw[k] + 128) >> 8);
+      for (int k = 0; k < n; k++) tp[k][gx] += (int16_t)((e * tw[k] + 128) >> 8);
     }
     // the next row's errors become this row's
     int16_t* spent = er[0];
