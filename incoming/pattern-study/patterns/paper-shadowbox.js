@@ -20,7 +20,7 @@
 //
 // The light. It comes from the upper left, so a sheet's shadow falls down and to the right on the sheet below. Shadows are read from the picture of which sheet is in view at each LED: two taps toward the light, one near and one far, which gives the edge its softness. Only the two nearest levels above cast one. A cut edge facing the light, on the lower right of a hole, carries a one LED lighter rim unless it is in shadow. A thin dark frame lies over the lot and shades the top and left of the box.
 //
-// The device twin, paper-shadowbox.h, draws the same frames. Every wave is a table read, each sheet's cut field is built once a frame into a byte plane, and every clock is a 32-bit microsecond integer that wraps by itself.
+// The device twin, paper-shadowbox.h, draws the same frames. Every wave is a table read and every clock is a 32-bit microsecond integer that wraps by itself. Because the box moves slowly, a frame rebuilds a third of the byte planes and a third of the picture's bands and draws the rest from the last time round. A change of Layers redoes everything in one frame.
 
 const W = 64;
 const H = 128;
@@ -94,12 +94,13 @@ function newState() {
     ph[(j - 1) * 3 + 1] = (0x6a09e667 + Math.imul(j, 0x0d000000)) >>> 0;
   }
   return {
-    ph, L: 0, cutsQ: 0, gapQ: 0, edgeQ: 0, builtWave: -1, builtL: 0,
+    ph, L: 0, cutsQ: 0, gapQ: 0, edgeQ: 0, builtWave: -1, builtL: 0, pL: 0, sl: 0,
     wv: new Int16Array(1024), wo: new Int16Array(1024), vp: new Uint8Array(N), hist: new Int32Array(256), free: new Int32Array(512), want: new Int32Array(8),
     pl: new Uint8Array((MAXL - 1) * N),
     thr: new Int32Array(8), sx: new Int32Array(24), sy: new Int32Array(24), bs: new Int32Array(24),
     oax: new Int32Array(9), oay: new Int32Array(9), obx: new Int32Array(9), oby: new Int32Array(9),
     col: new Uint8Array(16 * 8 * LEVELS * 3), rim: new Uint8Array(16 * 8 * 3),
+    rgb: new Uint8Array(N * 3),
   };
 }
 
@@ -167,6 +168,14 @@ export function draw(display, params) {
   const ph = st.ph, thr = st.thr, sx = st.sx, sy = st.sy, bs = st.bs, pl = st.pl;
   const wv = st.wv, wo = st.wo;
 
+  // Nothing moves faster than about 2 LED a second (the front sheet at Gap 1), so a frame refreshes a third of the
+  // work and reuses the rest: sheet j's plane every third frame, and of the 16 bands of eight rows the third that
+  // comes round (the sheet in view, the shadows, the colours). A change of Layers redoes it all at once.
+  const full = st.pL !== L;
+  st.pL = L;
+  const sl = st.sl;
+  st.sl = sl === 2 ? 0 : sl + 1;
+
   // the sway of the whole stack, in LED (Q8) for the sheet nearest the eye
   const cx = (SIN[ph[28] >>> 22] * 5 + SIN[ph[29] >>> 22] * 3) >> 3;
   const cy = (SIN[ph[30] >>> 22] * 5 + SIN[ph[31] >>> 22] * 3) >> 3;
@@ -193,6 +202,7 @@ export function draw(display, params) {
   // each sheet's cut field, in a byte plane. Only every other LED of every other row is worked out from the
   // waves; the ones between are the mean of their neighbours, which the smooth field cannot tell apart
   for (let j = 1; j < L; j++) {
+    if (!full && (j + sl) % 3) continue;
     const t = j * 3;
     const sx0 = sx[t] * 2, sx1 = sx[t + 1] * 2, sx2 = sx[t + 2] * 2;
     const sy0 = sy[t] * 2, sy1 = sy[t + 1] * 2, sy2 = sy[t + 2] * 2;
@@ -254,22 +264,28 @@ export function draw(display, params) {
     for (let j = L - 1; j >= 1; j--) if (pl[(j - 1) * N + i] < thr[j]) return j;
     return 0;
   };
-  for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) vp[y * W + x] = scan(y * W + x);
-  for (let y = 0; y < H; y++) {
-    for (let x = (y & 1) ? 0 : 1; x < W; x += (y & 1) ? 1 : 2) {
-      const i = y * W + x;
-      let v;
-      if (y & 1) {
-        if (y === H - 1) v = scan(i);
-        else if (!(x & 1)) v = vp[i - W] === vp[i + W] ? vp[i - W] : scan(i);
-        else if (x === W - 1) v = scan(i);
-        else {
-          const u = vp[i - W - 1];
-          v = u === vp[i - W + 1] && u === vp[i + W - 1] && u === vp[i + W + 1] ? u : scan(i);
-        }
-      } else if (x === W - 1) v = scan(i);
-      else v = vp[i - 1] === vp[i + 1] ? vp[i - 1] : scan(i);
-      vp[i] = v;
+  for (let b = 0; b < 16; b++) {
+    if (!full && b % 3 !== sl) continue;
+    for (let y = b * 8; y < b * 8 + 8; y += 2) for (let x = 0; x < W; x += 2) vp[y * W + x] = scan(y * W + x);
+  }
+  for (let b = 0; b < 16; b++) {
+    if (!full && b % 3 !== sl) continue;
+    for (let y = b * 8; y < b * 8 + 8; y++) {
+      for (let x = (y & 1) ? 0 : 1; x < W; x += (y & 1) ? 1 : 2) {
+        const i = y * W + x;
+        let v;
+        if (y & 1) {
+          if (y === H - 1) v = scan(i);
+          else if (!(x & 1)) v = vp[i - W] === vp[i + W] ? vp[i - W] : scan(i);
+          else if (x === W - 1) v = scan(i);
+          else {
+            const u = vp[i - W - 1];
+            v = u === vp[i - W + 1] && u === vp[i + W - 1] && u === vp[i + W + 1] ? u : scan(i);
+          }
+        } else if (x === W - 1) v = scan(i);
+        else v = vp[i - 1] === vp[i + 1] ? vp[i - 1] : scan(i);
+        vp[i] = v;
+      }
     }
   }
 
@@ -285,42 +301,55 @@ export function draw(display, params) {
     oby[d] = (ay * 333 + 32768) >> 16;
   }
 
-  const col = st.col, rim = st.rim;
+  // the colour of every LED inside the frame, for the bands that come round this frame
+  const col = st.col, rim = st.rim, rgb = st.rgb;
+  for (let b = 0; b < 16; b++) {
+    if (!full && b % 3 !== sl) continue;
+    const y0 = b * 8 < FW ? FW : b * 8;
+    const y1 = b * 8 + 8 > H - FW ? H - FW : b * 8 + 8;
+    for (let y = y0; y < y1; y++) {
+      for (let x = FW; x < W - FW; x++) {
+        const idx = y * W + x;
+        const v = vp[idx];
+        // the shadow: where a sheet d levels above is closed a step toward the light, d steps long
+        let s = 0;
+        for (let d = 1; d <= 2 && v + d < L; d++) {
+          let ax = x - oax[d], ay = y - oay[d];
+          ax = ax < 0 ? 0 : ax;
+          ay = ay < 0 ? 0 : ay;
+          let bx = x - obx[d], by = y - oby[d];
+          bx = bx < 0 ? 0 : bx;
+          by = by < 0 ? 0 : by;
+          const top = v + d;
+          s += TAPS[d] * ((vp[ay * W + ax] >= top ? 1 : 0) + (vp[by * W + bx] >= top ? 1 : 0));
+        }
+        {
+          const d = L - v;
+          if (x - oax[d] < FW || y - oay[d] < FW) s += FRAMETAP;
+          if (x - obx[d] < FW || y - oby[d] < FW) s += FRAMETAP;
+        }
+        s = s > 23 ? 23 : s;
+        const o = idx * 3;
+        if (s === 0 && (vp[idx - 1] < v || vp[idx - W] < v)) {
+          const r = (b * 8 + v) * 3;
+          rgb[o] = rim[r]; rgb[o + 1] = rim[r + 1]; rgb[o + 2] = rim[r + 2];
+        } else {
+          const k = ((b * 8 + v) * LEVELS + s) * 3;
+          rgb[o] = col[k]; rgb[o + 1] = col[k + 1]; rgb[o + 2] = col[k + 2];
+        }
+      }
+    }
+  }
+
   for (let y = 0; y < H; y++) {
-    const band = y >> 3;
     const frameRow = y < FW || y >= H - FW;
     for (let x = 0; x < W; x++) {
       if (frameRow || x < FW || x >= W - FW) {
         display.setPixel(x, y, FRAME[0], FRAME[1], FRAME[2]);
         continue;
       }
-      const idx = y * W + x;
-      const v = vp[idx];
-      // the shadow: where a sheet d levels above is closed a step toward the light, d steps long
-      let s = 0;
-      for (let d = 1; d <= 2 && v + d < L; d++) {
-        let ax = x - oax[d], ay = y - oay[d];
-        ax = ax < 0 ? 0 : ax;
-        ay = ay < 0 ? 0 : ay;
-        let bx = x - obx[d], by = y - oby[d];
-        bx = bx < 0 ? 0 : bx;
-        by = by < 0 ? 0 : by;
-        const top = v + d;
-        s += TAPS[d] * ((vp[ay * W + ax] >= top ? 1 : 0) + (vp[by * W + bx] >= top ? 1 : 0));
-      }
-      {
-        const d = L - v;
-        if (x - oax[d] < FW || y - oay[d] < FW) s += FRAMETAP;
-        if (x - obx[d] < FW || y - oby[d] < FW) s += FRAMETAP;
-      }
-      s = s > 23 ? 23 : s;
-      if (s === 0 && (vp[idx - 1] < v || vp[idx - W] < v)) {
-        const r = (band * 8 + v) * 3;
-        display.setPixel(x, y, rim[r], rim[r + 1], rim[r + 2]);
-        continue;
-      }
-      const k = ((band * 8 + v) * LEVELS + s) * 3;
-      display.setPixel(x, y, col[k], col[k + 1], col[k + 2]);
+      const o = (y * W + x) * 3;
+      display.setPixel(x, y, rgb[o], rgb[o + 1], rgb[o + 2]);
     }
   }
 }

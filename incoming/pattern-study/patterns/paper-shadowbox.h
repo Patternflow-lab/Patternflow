@@ -10,14 +10,15 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. A cut field is three waves, so a sheet's byte plane costs three table
-// reads and three adds a LED, once a frame, and the stack has at most seven
-// planes (56 KB from PFMem in setup()). After that a LED reads the planes from
-// the top down until one is closed, then two samples of each sheet above it
-// for the shadow, and one palette entry. The cut levels are found by counting
-// 512 sample points a sheet, so no pass runs over a whole plane twice. The
-// statics are about 20 KB. No libm call runs after setup(), nothing is
-// allocated, and every clock is a 32-bit microsecond integer that wraps by
-// itself.
+// reads and three adds a LED, and the stack has at most seven planes (56 KB
+// from PFMem in setup()). The box moves slowly, so a frame builds a third of
+// the planes and refreshes a third of the picture's bands: the sheet in view,
+// the shadow and the colour of each LED, kept in a 24 KB buffer that the other
+// two thirds are drawn from. Only a change of Layers (and the first frame)
+// redoes everything. The cut levels are found by counting 512 sample points a
+// sheet, so no pass runs over a whole plane twice. The statics are about 22
+// KB. No libm call runs after setup(), nothing is allocated, and every clock
+// is a 32-bit microsecond integer that wraps by itself.
 
 #pragma once
 #include <Arduino.h>
@@ -78,10 +79,11 @@ int RATE[32];
 
 uint32_t ph[32];         // clocks: 21 waves, 7 breaths, 4 for the sway of the stack
 int L = 0, cutsQ = 0, gapQ = 0, edgeQ = 0;
-int builtWave = -1, builtL = 0;
+int builtWave = -1, builtL = 0, pL = 0, sl = 0;
 
 uint8_t* pl = nullptr;   // one byte plane a sheet from the second up
 uint8_t* vp = nullptr;   // the sheet in view at each LED
+uint8_t* rgbc = nullptr; // the colour each LED had when its band last came round
 int thr[8];
 int sxs[24], sys[24], bs[24];
 int hist[256];
@@ -148,6 +150,7 @@ void setup() {
   }
   pl = (uint8_t*)PFMem::alloc((size_t)(MAXL - 1) * NPX);
   vp = (uint8_t*)PFMem::alloc(NPX);
+  rgbc = (uint8_t*)PFMem::alloc((size_t)NPX * 3);
 }
 
 void update(float dt, const InputFrame& input) {
@@ -168,7 +171,7 @@ void update(float dt, const InputFrame& input) {
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (L == 0 || !pl || !vp) {
+  if (L == 0 || !pl || !vp || !rgbc) {
     PFCanvas::present();
     return;
   }
@@ -180,6 +183,14 @@ void draw() {
     buildColours(L);
     builtL = L;
   }
+
+  // Nothing moves faster than about 2 LED a second (the front sheet at Gap 1), so a frame refreshes a third of the
+  // work and reuses the rest: sheet j's plane every third frame, and of the 16 bands of eight rows the third that
+  // comes round (the sheet in view, the shadows, the colours). A change of Layers redoes it all at once.
+  const bool full = pL != L;
+  pL = L;
+  const int sln = sl;
+  sl = sln == 2 ? 0 : sln + 1;
 
   // the sway of the whole stack, in LED (Q8) for the sheet nearest the eye
   const int cx = (SIN[ph[28] >> 22] * 5 + SIN[ph[29] >> 22] * 3) >> 3;
@@ -207,6 +218,7 @@ void draw() {
   // each sheet's cut field, in a byte plane. Only every other LED of every other row is worked out from the
   // waves; the ones between are the mean of their neighbours, which the smooth field cannot tell apart
   for (int j = 1; j < L; j++) {
+    if (!full && (j + sln) % 3) continue;
     const int t = j * 3;
     const int sx0 = sxs[t] * 2, sx1 = sxs[t + 1] * 2, sx2 = sxs[t + 2] * 2;
     const int sy0 = sys[t] * 2, sy1 = sys[t + 1] * 2, sy2 = sys[t + 2] * 2;
@@ -268,27 +280,33 @@ void draw() {
         if (*c < thr[j]) return (uint8_t)j;
       return 0;
     };
-    for (int y = 0; y < FRAME_H; y += 2)
-      for (int x = 0; x < FRAME_W; x += 2) vp[y * FRAME_W + x] = scan(y * FRAME_W + x);
-    for (int y = 0; y < FRAME_H; y++) {
-      const bool oddRow = y & 1;
-      for (int x = oddRow ? 0 : 1; x < FRAME_W; x += oddRow ? 1 : 2) {
-        const int i = y * FRAME_W + x;
-        uint8_t v;
-        if (oddRow) {
-          if (y == FRAME_H - 1) v = scan(i);
-          else if (!(x & 1)) v = vp[i - FRAME_W] == vp[i + FRAME_W] ? vp[i - FRAME_W] : scan(i);
-          else if (x == FRAME_W - 1) v = scan(i);
-          else {
-            const uint8_t u = vp[i - FRAME_W - 1];
-            v = (u == vp[i - FRAME_W + 1] && u == vp[i + FRAME_W - 1] && u == vp[i + FRAME_W + 1]) ? u : scan(i);
+    for (int b = 0; b < 16; b++) {
+      if (!full && b % 3 != sln) continue;
+      for (int y = b * 8; y < b * 8 + 8; y += 2)
+        for (int x = 0; x < FRAME_W; x += 2) vp[y * FRAME_W + x] = scan(y * FRAME_W + x);
+    }
+    for (int b = 0; b < 16; b++) {
+      if (!full && b % 3 != sln) continue;
+      for (int y = b * 8; y < b * 8 + 8; y++) {
+        const bool oddRow = y & 1;
+        for (int x = oddRow ? 0 : 1; x < FRAME_W; x += oddRow ? 1 : 2) {
+          const int i = y * FRAME_W + x;
+          uint8_t v;
+          if (oddRow) {
+            if (y == FRAME_H - 1) v = scan(i);
+            else if (!(x & 1)) v = vp[i - FRAME_W] == vp[i + FRAME_W] ? vp[i - FRAME_W] : scan(i);
+            else if (x == FRAME_W - 1) v = scan(i);
+            else {
+              const uint8_t u = vp[i - FRAME_W - 1];
+              v = (u == vp[i - FRAME_W + 1] && u == vp[i + FRAME_W - 1] && u == vp[i + FRAME_W + 1]) ? u : scan(i);
+            }
+          } else if (x == FRAME_W - 1) {
+            v = scan(i);
+          } else {
+            v = vp[i - 1] == vp[i + 1] ? vp[i - 1] : scan(i);
           }
-        } else if (x == FRAME_W - 1) {
-          v = scan(i);
-        } else {
-          v = vp[i - 1] == vp[i + 1] ? vp[i - 1] : scan(i);
+          vp[i] = v;
         }
-        vp[i] = v;
       }
     }
   }
@@ -318,50 +336,58 @@ void draw() {
 
   const int zx = fbx[L], zy = fby[L];     // right of and below these the frame shades nothing, whatever the sheet
 
+  // the colour of every LED inside the frame, for the bands that come round this frame
+  for (int b = 0; b < 16; b++) {
+    if (!full && b % 3 != sln) continue;
+    const int y0 = b * 8 < FW ? FW : b * 8;
+    const int y1 = b * 8 + 8 > FRAME_H - FW ? FRAME_H - FW : b * 8 + 8;
+    for (int y = y0; y < y1; y++) {
+      uint8_t* out = rgbc + (y * FRAME_W + FW) * 3;
+      for (int x = FW; x < FRAME_W - FW; x++, out += 3) {
+        const int idx = y * FRAME_W + x;
+        const int v = vp[idx];
+        // the shadow: where a sheet d levels above is closed a step toward the light, d steps long
+        int s = 0;
+        if (x >= xin && y >= yin) {
+          if (v + 1 < L) {
+            s += TAPS[1] * ((vp[idx - la1] > v ? 1 : 0) + (vp[idx - lb1] > v ? 1 : 0));
+            if (v + 2 < L) s += TAPS[2] * ((vp[idx - la2] > v + 1 ? 1 : 0) + (vp[idx - lb2] > v + 1 ? 1 : 0));
+          }
+        } else {
+          for (int d = 1; d <= 2 && v + d < L; d++) {
+            int ax = x - oax[d], ay = y - oay[d];
+            ax = ax < 0 ? 0 : ax;
+            ay = ay < 0 ? 0 : ay;
+            int bx = x - obx[d], by = y - oby[d];
+            bx = bx < 0 ? 0 : bx;
+            by = by < 0 ? 0 : by;
+            const int top = v + d;
+            s += TAPS[d] * ((vp[ay * FRAME_W + ax] >= top ? 1 : 0) + (vp[by * FRAME_W + bx] >= top ? 1 : 0));
+          }
+        }
+        if (x < zx || y < zy) {
+          const int d = L - v;
+          if (x < fax[d] || y < fay[d]) s += FRAMETAP;
+          if (x < fbx[d] || y < fby[d]) s += FRAMETAP;
+        }
+        s = s > 23 ? 23 : s;
+        const uint8_t* c;
+        if (s == 0 && (vp[idx - 1] < v || vp[idx - FRAME_W] < v)) c = rim + (b * 8 + v) * 3;
+        else c = col + (((b * 8 + v) * LEVELS) + s) * 3;
+        out[0] = c[0]; out[1] = c[1]; out[2] = c[2];
+      }
+    }
+  }
+
   for (int y = 0; y < FRAME_H; y++) {
-    const int band = y >> 3;
     if (y < FW || y >= FRAME_H - FW) {
       for (int x = 0; x < FRAME_W; x++) PFCanvas::setPixel(x, y, FRAME_RGB[0], FRAME_RGB[1], FRAME_RGB[2]);
       continue;
     }
     for (int x = 0; x < FW; x++) PFCanvas::setPixel(x, y, FRAME_RGB[0], FRAME_RGB[1], FRAME_RGB[2]);
+    const uint8_t* c = rgbc + (y * FRAME_W + FW) * 3;
+    for (int x = FW; x < FRAME_W - FW; x++, c += 3) PFCanvas::setPixel(x, y, c[0], c[1], c[2]);
     for (int x = FRAME_W - FW; x < FRAME_W; x++) PFCanvas::setPixel(x, y, FRAME_RGB[0], FRAME_RGB[1], FRAME_RGB[2]);
-    for (int x = FW; x < FRAME_W - FW; x++) {
-      const int idx = y * FRAME_W + x;
-      const int v = vp[idx];
-      // the shadow: where a sheet d levels above is closed a step toward the light, d steps long
-      int s = 0;
-      if (x >= xin && y >= yin) {
-        if (v + 1 < L) {
-          s += TAPS[1] * ((vp[idx - la1] > v ? 1 : 0) + (vp[idx - lb1] > v ? 1 : 0));
-          if (v + 2 < L) s += TAPS[2] * ((vp[idx - la2] > v + 1 ? 1 : 0) + (vp[idx - lb2] > v + 1 ? 1 : 0));
-        }
-      } else {
-        for (int d = 1; d <= 2 && v + d < L; d++) {
-          int ax = x - oax[d], ay = y - oay[d];
-          ax = ax < 0 ? 0 : ax;
-          ay = ay < 0 ? 0 : ay;
-          int bx = x - obx[d], by = y - oby[d];
-          bx = bx < 0 ? 0 : bx;
-          by = by < 0 ? 0 : by;
-          const int top = v + d;
-          s += TAPS[d] * ((vp[ay * FRAME_W + ax] >= top ? 1 : 0) + (vp[by * FRAME_W + bx] >= top ? 1 : 0));
-        }
-      }
-      if (x < zx || y < zy) {
-        const int d = L - v;
-        if (x < fax[d] || y < fay[d]) s += FRAMETAP;
-        if (x < fbx[d] || y < fby[d]) s += FRAMETAP;
-      }
-      s = s > 23 ? 23 : s;
-      if (s == 0 && (vp[idx - 1] < v || vp[idx - FRAME_W] < v)) {
-        const int r = (band * 8 + v) * 3;
-        PFCanvas::setPixel(x, y, rim[r], rim[r + 1], rim[r + 2]);
-        continue;
-      }
-      const int k = ((band * 8 + v) * LEVELS + s) * 3;
-      PFCanvas::setPixel(x, y, col[k], col[k + 1], col[k + 2]);
-    }
   }
   PFCanvas::present();
 }
