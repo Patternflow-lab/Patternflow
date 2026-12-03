@@ -81,7 +81,7 @@ int ITw[2 * MAXP], ITa[2 * MAXP], ITd[2 * MAXP], ITr[2 * MAXP], ITi[2 * MAXP];
 int KEY[2 * MAXP], ORD[2 * MAXP];
 int32_t SIT[MAXP * 12];
 int sn = 0;
-int TIP[32], SPEC[129], HUE[129], SLOPE[129];
+int TIP[32], SPEC[65], HUE[65], SLOPE[65];
 uint8_t* fb = nullptr;
 int cxc = 512, cyc = 880, expo = 72;
 
@@ -240,7 +240,7 @@ void update(float dt, const InputFrame& input) {
   const int n = 28 + (((q1 < 0 ? 20 * q1 : 12 * q1) + 512) >> 10);
   if (n != N) lattice(n);
   T = TTAB[(q2 * 10 + 512) >> 10];
-  ovq = 635 + (q3 < 0 ? (q3 * 225) >> 10 : (q3 * 410) >> 10);
+  ovq = 575 + (q3 < 0 ? (q3 * 195) >> 10 : (q3 * 305) >> 10);
   aq = q4;
   int al = (DEL[n] * ovq) >> 16;
   if (al > 155) al = 155;
@@ -380,18 +380,6 @@ void plate(int k, bool far) {
     }
   }
 
-  // what the sheen does round this plate
-  const int A1 = (E1x * HX + E1y * HY + E1z * HZ) >> 14, A2 = (E2x * HX + E2y * HY + E2z * HZ) >> 14;
-  const int S1 = (E1x * LX + E1y * LY + E1z * LZ) >> 14, S2 = (E2x * LX + E2y * LY + E2z * LZ) >> 14;
-  for (int j = 0; j < 128; j++) {
-    const int idx = j << 3, cs = SIN[(idx + 256) & 1023], sy = SIN[idx];
-    const int c = (A1 * cs + A2 * sy) >> 14;
-    const int s2 = 16384 - ((c * c) >> 14);
-    SPEC[j] = SPECP[s2 >> 7];
-    SLOPE[j] = (-S1 * sy + S2 * cs) >> 14;
-    HUE[j] = c >> 9;
-  }
-  SPEC[128] = SPEC[0]; SLOPE[128] = SLOPE[0]; HUE[128] = HUE[0];
   // light on the plate as a whole
   int diff = (Nz * LZ + Nx * LX + Ny * LY) >> 14;
   if (nzAbs != Nz) diff = -diff;
@@ -401,6 +389,18 @@ void plate(int k, bool far) {
   const int hb = (hHue[pid] - 10 + (fr >> 3)) & 63;
   const int shGate = (alpha * 200) >> 8;
   const int dkAlpha = (alpha * 160) >> 8;
+  // what the sheen does round this plate, in 64 steps of the angle, the gate and the plate's hue folded in
+  const int A1 = (E1x * HX + E1y * HY + E1z * HZ) >> 14, A2 = (E2x * HX + E2y * HY + E2z * HZ) >> 14;
+  const int S1 = (E1x * LX + E1y * LY + E1z * LZ) >> 14, S2 = (E2x * LX + E2y * LY + E2z * LZ) >> 14;
+  for (int j = 0; j < 64; j++) {
+    const int idx = j << 4, cs = SIN[(idx + 256) & 1023], sy = SIN[idx];
+    const int c = (A1 * cs + A2 * sy) >> 14;
+    const int s2 = 16384 - ((c * c) >> 14);
+    SPEC[j] = (SPECP[s2 >> 7] * shGate) >> 8;
+    SLOPE[j] = (-S1 * sy + S2 * cs) >> 14;
+    HUE[j] = hb + (c >> 9);
+  }
+  SPEC[64] = SPEC[0]; SLOPE[64] = SLOPE[0]; HUE[64] = HUE[0];
 
   const int SUX = Cux * 16, SVX = Cvx * 16;
   int hl = x0, hr = x0;
@@ -504,17 +504,17 @@ void plate(int k, bool far) {
         r = ((r * kk) >> 8) + ((dk * 3) >> 8); g = ((g * kk) >> 8) + ((dk * 14) >> 8); b = ((b * kk) >> 8) + ((dk * 20) >> 8);
       }
       {
-        const int jb = th >> 5;
+        const int jb = th >> 6;
         const int rad = BR[rho >> 2];
         const int ridge = 255 - ((dist * dist) >> 14);
         int V = ((((Bp * rad) >> 8) * (110 + ((ridge * 145) >> 8))) >> 8);
         const int side = tc < 2048 ? 1 : -1;
         V += side * ((SLOPE[jb] * dist) >> 19);
         V += (u * S1 + v * S2) >> 18;
-        V += (SPEC[jb] * shGate) >> 8;
+        V += SPEC[jb];
         V = (V * dim) >> 8;
         V = V < 0 ? 0 : V > 255 ? 255 : V;
-        const int hq = (hb + HUE[jb] + (ridge >> 6)) & 63;
+        const int hq = (HUE[jb] + (ridge >> 6)) & 63;
         const int q = ((hq << 5) + (V >> 3)) * 3;
         const int ca = (c * alpha) >> 8;
         r += ((PAL[q] - r) * ca) >> 8;
@@ -632,7 +632,7 @@ void draw() {
       if (d > 0) w = (d * 213) >> 8;
       bare += w;
       const int nz = (M[6] * P[o] + M[7] * P[o + 1] + M[8] * P[o + 2]) >> 14;
-      if (nz < -13000) continue;
+      if (nz < -11500) continue;
       const int nx = (M[0] * P[o] + M[1] * P[o + 1] + M[2] * P[o + 2]) >> 14;
       const int ny = (M[3] * P[o] + M[4] * P[o + 1] + M[5] * P[o + 2]) >> 14;
       const int q = n * 12;

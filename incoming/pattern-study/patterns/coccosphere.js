@@ -152,7 +152,7 @@ function newState() {
     M: new Int32Array(9), Mk: new Int32Array(9),
     IT: new Int32Array(2 * MAXP * 12), ITw: new Int32Array(2 * MAXP), ITa: new Int32Array(2 * MAXP), ITd: new Int32Array(2 * MAXP), ITr: new Int32Array(2 * MAXP), ITi: new Int32Array(2 * MAXP),
     KEY: new Int32Array(2 * MAXP), ORD: new Int32Array(2 * MAXP), n: 0, SIT: new Int32Array(MAXP * 12), sn: 0,
-    TIP: new Int32Array(32), SPEC: new Int32Array(129), HUE: new Int32Array(129), SLOPE: new Int32Array(129),
+    TIP: new Int32Array(32), SPEC: new Int32Array(65), HUE: new Int32Array(65), SLOPE: new Int32Array(65),
     fb: new Uint8Array(W * H * 3), cx: 512, cy: 880, expo: 72,
   };
   for (let i = 0; i < MAXP; i++) {
@@ -218,7 +218,7 @@ export function update(dt, input, params) {
   const n = 28 + (((q1 < 0 ? 20 * q1 : 12 * q1) + 512) >> 10);
   if (n !== st.N) lattice(st, n);
   st.T = TTAB[(q2 * 10 + 512) >> 10];
-  st.ovq = 635 + (q3 < 0 ? (q3 * 225) >> 10 : (q3 * 410) >> 10);
+  st.ovq = 575 + (q3 < 0 ? (q3 * 195) >> 10 : (q3 * 305) >> 10);
   st.aq = q4;
   let al = (DEL[n] * st.ovq) >> 16;
   if (al > 155) al = 155;
@@ -353,19 +353,6 @@ function plate(st, k, far) {
     }
   }
 
-  // what the sheen does round this plate
-  const A1 = (E1x * HX + E1y * HY + E1z * HZ) >> 14, A2 = (E2x * HX + E2y * HY + E2z * HZ) >> 14;
-  const S1 = (E1x * LX + E1y * LY + E1z * LZ) >> 14, S2 = (E2x * LX + E2y * LY + E2z * LZ) >> 14;
-  const SPEC = st.SPEC, HUE = st.HUE, SLOPE = st.SLOPE;
-  for (let j = 0; j < 128; j++) {
-    const idx = j << 3, cs = SIN[(idx + 256) & 1023], sn = SIN[idx];
-    const c = (A1 * cs + A2 * sn) >> 14;
-    const s2 = 16384 - ((c * c) >> 14);
-    SPEC[j] = SPECP[s2 >> 7];
-    SLOPE[j] = (-S1 * sn + S2 * cs) >> 14;
-    HUE[j] = c >> 9;
-  }
-  SPEC[128] = SPEC[0]; SLOPE[128] = SLOPE[0]; HUE[128] = HUE[0];
   // light on the plate as a whole
   let diff = (Nz * LZ + Nx * LX + Ny * LY) >> 14;
   if (nzAbs !== Nz) diff = -diff;
@@ -374,7 +361,19 @@ function plate(st, k, far) {
   const Bp = 40 + ((diff * 190) >> 8) + ((fr2 * 40) >> 8);
   const hb = (st.hHue[pid] - 10 + (fr >> 3)) & 63;
   const shGate = (alpha * 200) >> 8;
-
+  // what the sheen does round this plate, in 64 steps of the angle, the gate and the plate's hue folded in
+  const A1 = (E1x * HX + E1y * HY + E1z * HZ) >> 14, A2 = (E2x * HX + E2y * HY + E2z * HZ) >> 14;
+  const S1 = (E1x * LX + E1y * LY + E1z * LZ) >> 14, S2 = (E2x * LX + E2y * LY + E2z * LZ) >> 14;
+  const SPEC = st.SPEC, HUE = st.HUE, SLOPE = st.SLOPE;
+  for (let j = 0; j < 64; j++) {
+    const idx = j << 4, cs = SIN[(idx + 256) & 1023], sn = SIN[idx];
+    const c = (A1 * cs + A2 * sn) >> 14;
+    const s2 = 16384 - ((c * c) >> 14);
+    SPEC[j] = (SPECP[s2 >> 7] * shGate) >> 8;
+    SLOPE[j] = (-S1 * sn + S2 * cs) >> 14;
+    HUE[j] = hb + (c >> 9);
+  }
+  SPEC[64] = SPEC[0]; SLOPE[64] = SLOPE[0]; HUE[64] = HUE[0];
   const SUX = Cux << 4, SVX = Cvx << 4;
   // The columns of a row that lie inside the halo are found from the row above, whose edges move a pixel or two.
   let hl = x0, hr = x0, seen = false;
@@ -481,17 +480,17 @@ function plate(st, k, far) {
         r = ((r * kk) >> 8) + ((dk * 3) >> 8); g = ((g * kk) >> 8) + ((dk * 14) >> 8); b = ((b * kk) >> 8) + ((dk * 20) >> 8);
       }
       {
-        const jb = th >> 5;
+        const jb = th >> 6;
         const rad = BR[rho >> 2];
         const ridge = 255 - ((dist * dist) >> 14);
         let V = ((((Bp * rad) >> 8) * (110 + ((ridge * 145) >> 8))) >> 8);
         const side = tc < 2048 ? 1 : -1;
         V += side * ((SLOPE[jb] * dist) >> 19);
         V += (u * S1 + v * S2) >> 18;
-        V += (SPEC[jb] * shGate) >> 8;
+        V += SPEC[jb];
         V = (V * dim) >> 8;
         V = V < 0 ? 0 : V > 255 ? 255 : V;
-        const hq = (hb + HUE[jb] + (ridge >> 6)) & 63;
+        const hq = (HUE[jb] + (ridge >> 6)) & 63;
         const q = ((hq << 5) + (V >> 3)) * 3;
         const ca = (c * alpha) >> 8;
         r += ((PAL[q] - r) * ca) >> 8;
@@ -596,7 +595,7 @@ export function draw(display, params) {
       if (d > 0) w = (d * 213) >> 8;
       bare += w;
       const nz = (M[6] * P[o] + M[7] * P[o + 1] + M[8] * P[o + 2]) >> 14;
-      if (nz < -13000) continue;
+      if (nz < -11500) continue;
       const nx = (M[0] * P[o] + M[1] * P[o + 1] + M[2] * P[o + 2]) >> 14;
       const ny = (M[3] * P[o] + M[4] * P[o + 1] + M[5] * P[o + 2]) >> 14;
       const q = n * 12;
