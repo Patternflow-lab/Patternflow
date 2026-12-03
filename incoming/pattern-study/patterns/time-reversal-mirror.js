@@ -1,20 +1,52 @@
 // ===== Patternflow pattern =====
 // Title:   Time-Reversal Mirror
 // Family:  timereversal
-// Idea:    A point gives off a ring, the transducers along the panel's edges light as it passes them, and a moment later they play what they heard backwards so that their wavelets close into an arc that collapses on the very point the ring came from.
+// Idea:    A point gives off a ring, the transducers along the panel's edges light as it passes them, and a moment later they play what they heard backwards, last heard first, so that their wavelets close into an arc that collapses in a white flash on the very point the ring came from.
 // Author:  patternflow-lab
 // Date:    2026-12-03
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: the time-reversal mirror of acoustics (Mathias Fink, around 1992, from memory), a wavefront built from the wavelets of its sources (Christiaan Huygens, 1678, from memory); simplified: no wave solver, every wavelet is a closed formula
+// Lineage: the time-reversal mirror of acoustics (Mathias Fink, around 1992, from memory), a wavefront as the sum of the wavelets of its sources (Christiaan Huygens, 1678, from memory), a wall of sources weighted by the cosine to its normal (Lord Rayleigh's integral, 1890s, from memory); simplified: no wave solver, every wavelet is a closed formula with the 1 / sqrt(r) falloff of a plane and no tail behind it, nothing reflects off the edges, the transducers replay a clean pulse at the recorded delay and strength and keep no waveform, and the field is summed on nodes 2 LED apart
 // Round:   329
 // ===============================
 // @matrix 64x128
 // @knobs Hue=0..1, Speed=0.5..3, Wave=0..1, Aperture=-1..1
 //
-// Knob 1: Hue. Turns every colour round the wheel together.
-// Knob 2: Speed. The wave speed and the schedule together.
-// Knob 3: Wave. The wavelength, 9 LED at 0 and 22 LED at 1.
-// Knob 4: Aperture. How much of the perimeter is mirror.
+// Knob 1: Hue. 0 to 1, opening at 0. Turns every colour round the wheel together. At 0 the outgoing crests are cyan, the incoming ones amber and the medium blue-violet; at 0.25 they are violet, green and red, at 0.5 amber, cyan and olive.
+// Knob 2: Speed. 0.5 to 3, opening at 2. The units of shot time that pass in a second: the wave runs 21.33 LED a unit and the whole schedule runs on the same clock. At 2 a ring crosses the 128 LED of the panel in 3 s and a new shot starts every 1 to 1.85 s; at 0.5 the crossing takes 12 s, at 3 it takes 2 s.
+// Knob 3: Wave. 0 to 1, opening at 0. The wavelength, 9 LED at 0 and 22 LED at 1, so a crest band is 4.5 to 11 LED wide. The spot a wave can be squeezed into is about half a wavelength, so the white focus grows from 4 to 10 LED across as the knob turns, and the wide bands are played 24% softer at 1.
+// Knob 4: Aperture. -1 to 1, opening at 0.06. How far round the perimeter the mirror is populated, counted from the middle of the bottom edge: the bottom edge alone at -1, the bottom and both sides at 0.06, all four edges at 1, the last 12 LED of the row fading out. With the bottom edge alone the returning wave is a shallow arc that rises and only thickens near the source; with three edges it is a ring open at the top that closes to a round spot.
+//
+// The picture. A shot starts with a white flash at one to three points at least 12 LED from the edges. From each a
+// cyan ring spreads at 21.33 LED a unit of shot time: a crest between two dark troughs, the pulse
+//   w(u) = exp(-u^2 / (2 (0.5 L)^2)) cos(2 pi u / L),   u from -0.75 L to 0.75 L,   L the wavelength,
+// drawn at sqrt(23 / (r + 3)) of full strength r LED from its point. Along the edges stand 72 transducers, blocks
+// of 3 by 2 LED every 5 LED on the bottom and top and 2 by 3 LED every 5.17 LED up the sides. A block glows cyan
+// while the ring passes it, stays a little brighter while it holds what it heard, and glows amber when it plays.
+// The record window T is the longest path from a source to an element, plus 0.6 units. After a pause of 0.4 to
+// 1.1 units the mirror replays: an element r LED from the source heard the pulse r / 21.33 units after the flash,
+// so it plays it r / 21.33 units before the end of the replay, the far ones first. Every wavelet then reaches the
+// source at the same instant, 2 T plus the pause after the flash, 4.5 to 7 s at Speed 2.
+// The model. The incoming field at an LED is the sum over the elements of
+//   g_i / sqrt(r_i + 3) * cos(angle to the wall's normal) / sqrt(d_i + 3) * w(c (t - t_i) - d_i),
+// g_i the Aperture gain, r_i the distance element to source, d_i element to LED, t_i the firing time. The cosine
+// is what keeps the arc the same strength all round and stops a wall from playing along itself. Between the
+// transducers and at the ends of each edge sit 76 more elements, so the row is sampled every 2.5 LED, under half
+// of 9 LED, and the wavelets leave the wall as one smooth front; past a wavelength of 13.5 LED the 72 carry the
+// field alone. The sum is scaled so the crest at the focus stands at 28 (9 / L)^0.3 / sqrt(L) as long as the
+// mirror spans 129 degrees seen from the source, and lower in proportion under that. That is about three times
+// the strength of the ring, the gain a wave in a plane gets from closing in. Where the incoming crest passes a
+// quarter of that height it leaves a white glow that fades in 0.7 units and spreads as it fades, the flash at
+// the focus. The wave runs through the focus and fades over the next 1.2 units.
+// A faint dot marks each source from its flash until its wave has come back.
+// How it is drawn. Both fields are summed on a grid of 36 by 68 nodes 2 LED apart, each wavelet over the rows
+// and columns its annulus covers, from tables of distance and strength for every element and node, and are
+// brought up to the LEDs by Catmull-Rom. Crests below a tenth of full strength are held dark.
+// The clocks. Shots start 2 to 3.7 units apart, 74% with one source, 21% with two and 5% with three, the later
+// sources of a shot up to 1.6 units late, so one or two rings are going out and one or two arcs coming in at
+// any moment. The schedule is run for 26.8 units before the first frame. The medium is a base of 38 with 20
+// lobes 11 to 24 LED wide, each on a path, a swell and a hue of its own with periods of 19 to 144 s, and a
+// band of light 7 LED deep beside the populated part of the mirror. The cyan drifts by up to 0.05 of the wheel
+// on 37.9 and 23.3 s, the amber by 0.03 on 53.3 and 31.1 s.
 
 const W = 64, H = 128, N = W * H;
 const { floor, ceil, abs, exp, sqrt, sin, cos, min, max, PI, round, random } = Math;
@@ -30,15 +62,15 @@ const hyp = (a, b) => sqrt(a * a + b * b);
 const OPEN = [0, 2, 0, 0.06];
 const C0 = 21.33; // LED a unit of shot time; Speed is the units that pass in a second
 const R0 = 3, AREF = sqrt(20 + R0);
-const FOC = 28, SMIN = 0.9; // the focus peak is FOC / sqrt(lambda)
-const PRE = 25.8; // units of shot time scheduled before the first frame
+const FOC = 28, SMIN = 0.45; // the focus peak is FOC / sqrt(lambda)
+const PRE = 26.8; // units of shot time scheduled before the first frame
 
 // ---- the field grid: a node every 2 LED, two spare columns and rows on each side
 const GW = 36, GH = 68, GN = GW * GH;
 const UO = new Float32Array(GN), UI = new Float32Array(GN), GL = new Float32Array(GN), GT = new Float32Array(GN);
 
 // ---- the wavelet, by phase in cycles
-const Q = 256, SPAN = 1.25, TABN = 2 * SPAN * Q, SIG2 = 2 * 0.54 * 0.54;
+const Q = 256, SPAN = 0.75, TABN = 2 * SPAN * Q, SIG2 = 2 * 0.5 * 0.5;
 const WT = new Float32Array(TABN + 1);
 for (let k = 0; k < TABN; k++) {
   const f = (k - TABN / 2) / Q;
@@ -101,7 +133,7 @@ const emit = (e, dx, dy) => {
     TFAR[e] = hyp(max(TX[e], W - TX[e]), max(TY[e], H - TY[e]));
   }
 })();
-const TG = new Float32Array(NE), TREC = new Float32Array(NT), TFIRE = new Float32Array(NT), THOLD = new Float32Array(NT);
+const TG = new Float32Array(NE), TW = new Float32Array(NE), TREC = new Float32Array(NT), TFIRE = new Float32Array(NT), THOLD = new Float32Array(NT);
 
 // ---- colours
 const hsv = (h, s, v, out) => {
@@ -134,8 +166,8 @@ function palette(hue, tr) {
   }
   hsv(hc + 0.07, 0.8, 22, TCO);
   hsv(hw - 0.09, 0.7, 24, TCI);
-  hsv(hue + 0.7, 0.62, 48, CBASE);
-  hsv(hue + 0.73, 0.4, 36, CMIR);
+  hsv(hue + 0.7, 0.62, 38, CBASE);
+  hsv(hue + 0.73, 0.4, 30, CMIR);
   hsv(hc, 0.5, 1, COOL);
   hsv(hw, 0.6, 1, WARM);
 }
@@ -150,7 +182,7 @@ function knobs(kv) {
 
 // ---- shots
 function newShot(st, t0) {
-  const r = rnd(), ns = r < 0.66 ? 1 : r < 0.92 ? 2 : 3, src = [];
+  const r = rnd(), ns = r < 0.74 ? 1 : r < 0.95 ? 2 : 3, src = [];
   let T = 0;
   for (let j = 0; j < ns; j++) {
     let x = 32, y = 64;
@@ -190,7 +222,7 @@ function newShot(st, t0) {
 function schedule(st) {
   while (st.ts >= st.next) {
     newShot(st, st.next);
-    st.next += 2.0 + 2.6 * rnd() + (rnd() < 0.15 ? 2 : 0);
+    st.next += 2.0 + 1.7 * rnd();
   }
   if (st.shots.length && st.ts > st.shots[0].end) st.shots.shift();
 }
@@ -199,7 +231,7 @@ function init() {
   const st = { tr: 0, ts: -PRE, next: -PRE + 0.5, dacc: 0, shots: [], last: [], lobes: [], kn: null };
   for (let k = 0; k < 20; k++) {
     st.lobes.push({
-      sig: 13 + 15 * rnd(),
+      sig: 11 + 13 * rnd(),
       wx: TAU / (37 + 61 * rnd()), wy: TAU / (43 + 67 * rnd()), wl: TAU / (19 + 53 * rnd()), wh: TAU / (61 + 83 * rnd()),
       px: TAU * rnd(), py: TAU * rnd(), pl: TAU * rnd(), ph: TAU * rnd(),
       ax: 26 + 22 * rnd(), ay: 58 + 30 * rnd(), lv: 0.5 + 0.5 * rnd(), hf: 0.26 * (rnd() - 0.5), hd: 0.08 * (rnd() - 0.5),
@@ -240,7 +272,7 @@ function medium(st) {
   MR.fill(0); MG.fill(0); MB.fill(0);
   for (const L of st.lobes) {
     const cx = 32 + L.ax * sin(L.wx * t + L.px), cy = 64 + L.ay * sin(L.wy * t + L.py);
-    hsv(HUE + 0.7 + L.hf + L.hd * sin(L.wh * t + L.ph), 0.7, 58 * L.lv * (0.55 + 0.45 * sin(L.wl * t + L.pl)), tmp);
+    hsv(HUE + 0.72 + L.hf + L.hd * sin(L.wh * t + L.ph), 0.7, 74 * L.lv * (0.5 + 0.5 * sin(L.wl * t + L.pl)), tmp);
     const k = 1 / (2 * L.sig * L.sig);
     const x0 = max(0, floor((cx - 3 * L.sig) / 4)), x1 = min(FX - 1, ceil((cx + 3 * L.sig) / 4));
     const y0 = max(0, floor((cy - 3 * L.sig) / 4)), y1 = min(FY - 1, ceil((cy + 3 * L.sig) / 4));
@@ -253,9 +285,9 @@ function medium(st) {
     }
   }
   for (let i = 0; i < FX * FY; i++) {
-    MR[i] = CBASE[0] + 60 * (1 - exp(-MR[i] / 60));
-    MG[i] = CBASE[1] + 60 * (1 - exp(-MG[i] / 60));
-    MB[i] = CBASE[2] + 60 * (1 - exp(-MB[i] / 60));
+    MR[i] = CBASE[0] + 66 * (1 - exp(-MR[i] / 66));
+    MG[i] = CBASE[1] + 66 * (1 - exp(-MG[i] / 66));
+    MB[i] = CBASE[2] + 66 * (1 - exp(-MB[i] / 66));
   }
   // the mirror lights the medium beside it, so the eye sees how far round the row is populated
   for (let j = 0; j < FY; j++) {
@@ -338,30 +370,36 @@ function blob(x, y, sig, r, g, b) {
 
 export function draw(display, params) {
   if (!params.st) update(0, { knobValues: OPEN }, params);
-  const st = params.st, kn = st.kn, ts = st.ts, lam = kn.lam, kq = Q / lam, L = SPAN * lam, foc = FOC / sqrt(lam);
+  const st = params.st, kn = st.kn, ts = st.ts, lam = kn.lam, kq = Q / lam, L = SPAN * lam;
+  const soft = (9 / lam) ** 0.3, foc = (FOC * soft) / sqrt(lam); // a wide band carries more light, so it is played softer
   REACH = kn.reach;
   palette(kn.hue, st.tr);
   medium(st);
-  for (let i = 0; i < NE; i++) TG[i] = ap(TS[i]);
+  // past a wavelength of 13.5 LED the 72 drawn transducers carry the field alone, at twice the weight
+  const ws = 1 - sm(11.5, 13.5, lam);
+  for (let i = 0; i < NE; i++) {
+    TG[i] = ap(TS[i]);
+    TW[i] = TG[i] * (i < NT ? 2 - ws : ws);
+  }
   UO.fill(0); UI.fill(0); TREC.fill(0); TFIRE.fill(0); THOLD.fill(0);
   for (const sh of st.shots)
     for (const s of sh.src) {
       const R = C0 * (ts - s.te);
-      if (R > -L && R - L < s.far) ring(UO, s.DA, 0, R, L, kq, sh.amp, s.x, s.y);
-      const fade = 1 - sm(s.F + 0.2, s.F + 1.6, ts), playing = ts > sh.rs - 2 && fade > 0;
+      if (R > -L && R - L < s.far) ring(UO, s.DA, 0, R, L, kq, sh.amp * soft, s.x, s.y);
+      const fade = 1 - sm(s.F + 0.15, s.F + 1.3, ts), playing = ts > sh.rs - 2 && fade > 0;
       let sum = 0;
-      for (let i = 0; i < NE; i++) sum += TG[i] * s.wc[i];
-      const nrm = (foc * sh.amp * fade) / max(sum, SMIN);
+      for (let i = 0; i < NE; i++) sum += TW[i] * s.wc[i];
+      const nrm = (foc * sh.amp * fade) / max(sum, 2 * SMIN);
       for (let i = 0; i < NE; i++) {
-        const g = TG[i];
+        const g = TG[i], gw = TW[i];
         if (g < 0.01) continue;
         const f = (R - s.r[i]) / lam, Ri = C0 * (ts - s.F) + s.r[i];
         if (i < NT) {
           if (f > -1 && f < 1) TREC[i] += g * exp(-f * f * 6) * min(1, 1.5 * AREF * s.w[i]);
           if (f > 0 && Ri < 0) THOLD[i] += g;
         }
-        if (!playing || Ri <= -L || Ri - L >= TFAR[i]) continue;
-        ring(UI, TDA, i * GN * 2, Ri, L, kq, nrm * g * s.w[i], TX[i], TY[i]);
+        if (!playing || gw < 0.01 || Ri <= -L || Ri - L >= TFAR[i]) continue;
+        ring(UI, TDA, i * GN * 2, Ri, L, kq, nrm * gw * s.w[i], TX[i], TY[i]);
         const fi = Ri / lam;
         if (i < NT && fi < 1) TFIRE[i] += g * fade * exp(-fi * fi * 6);
       }
@@ -369,19 +407,21 @@ export function draw(display, params) {
       const a = ts - s.te;
       if (a > -0.4 && ts < s.F + 1.5) {
         const fl = a < 0 ? exp(a / 0.12) : exp(-a / 0.8), mk = sm(-0.2, 0.6, a) * (1 - sm(s.F, s.F + 1.5, ts));
-        blob(s.x, s.y, 2.3, 230 * fl, 240 * fl, 250 * fl);
-        blob(s.x, s.y, 5, 70 * fl * COOL[0], 70 * fl * COOL[1], 70 * fl * COOL[2]);
+        if (fl > 0.01) {
+          blob(s.x, s.y, 1.9, 225 * fl, 235 * fl, 245 * fl);
+          blob(s.x, s.y, 4.2, 60 * fl * COOL[0], 60 * fl * COOL[1], 60 * fl * COOL[2]);
+        }
         blob(s.x, s.y, 1.5, 34 * mk, 38 * mk, 46 * mk);
       }
     }
   // the focus leaves a glow where the incoming crest stood highest
-  const dec = exp(-st.dacc / 0.9), add = st.dacc * 45, kd = min(0.2, st.dacc * 3);
+  const dec = exp(-st.dacc / 0.7), add = st.dacc * 200, kd = min(0.1, st.dacc * 1.4);
   st.dacc = 0;
   for (let j = 1; j < GH - 1; j++)
     for (let p = j * GW + 1, e = p + GW - 2; p < e; p++) GT[p] = GL[p] + kd * (GL[p - 1] + GL[p + 1] + GL[p - GW] + GL[p + GW] - 4 * GL[p]);
   for (let p = 0; p < GN; p++) {
-    const u = UI[p] / foc - 0.3;
-    GL[p] = GT[p] * dec + (u > 0 ? add * u * u : 0);
+    const u = UI[p] / foc - 0.26;
+    GL[p] = min(8, GT[p] * dec + (u > 0 ? add * u * u : 0));
   }
   upsample(UO, FO);
   upsample(UI, FI);
