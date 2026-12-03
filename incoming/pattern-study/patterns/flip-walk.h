@@ -13,14 +13,14 @@
 // builds: a 512-step sine, the outline (a superellipse in nine exponents) and
 // where the corners sit on it, a table of exp(-i/64) for the weights of the
 // walk, and the 256-step colour path. A cut is at most 14 triangles and a
-// flip's two moving facets, each filled by a pass over its own bounding box
-// with up to four edge distances a LED, so a frame touches a few thousand LEDs
-// once or twice and never the whole panel more than once. The only libm
+// flip's two moving facets, each filled row by row between the two edges that
+// bound it on that row, so a frame touches each LED of a facet once and
+// the lit panel about once over. The only libm
 // calls are in setup() (about 20,000, once); a frame calls none. The corners,
 // their heights and the clocks are tables and 32-bit integers that wrap by
 // themselves. The one 64 by 128 frame the facets add into sits in PFMem
 // (24 KB, taken once in setup() and used as scratch before the first frame);
-// the statics are the tables, about 13 KB. The walk's work comes in bursts: a
+// the statics are the tables, about 16 KB. The walk's work comes in bursts: a
 // new Sides re-cuts the polygon with 12 n + 60 silent flips, each one listing
 // at most 13 diagonals, about 70,000 integer operations at 16 sides, once.
 
@@ -47,14 +47,12 @@ constexpr int BIAS = 16;
 constexpr int32_t WAIT_MIN = 600000;
 constexpr int32_t WAIT_SPAN = 1900000;
 constexpr int32_t DUR = 1300000;
-constexpr int32_t HOT_MIN = 100000;
-constexpr int32_t HOT_SPAN = 300000;
-constexpr int32_t HOT_DUR = 600000;
+constexpr int32_t HOT_MIN = 60000;
+constexpr int32_t HOT_SPAN = 200000;
+constexpr int32_t HOT_DUR = 400000;
 constexpr int AMB = 116;
 constexpr int DIFF = 190;
-constexpr int LX = -115;
-constexpr int LY = -141;
-constexpr int LZ = 179;
+constexpr int LZ = 192;
 constexpr int ZAMP = 4000;
 
 // knobs, opening where the Lab opens them (Lead's 0.06 is pulled up to its range's 0.7)
@@ -90,7 +88,8 @@ int8_t tx[16], ty[16], tz[16];
 Flip fl[3];
 int32_t waitUs = 0;
 int hot = 0, veil = 256;
-uint32_t t1 = 0x13198a2eu, t2 = 0x03707344u, t3 = 0xa4093822u, tp = 0x299f31d0u, tq = 0x082efa98u;
+uint32_t t1 = 0x13198a2eu, t2 = 0x03707344u, t3 = 0xa4093822u, tp = 0x299f31d0u, tq = 0x082efa98u, tl = 0x452821e6u;
+int LX = 0, LY = 0;  // the light, Q8, a unit vector with LZ
 
 int32_t VX[16], VY[16], VZ[16];
 int DEG[16], dgx[16], dgz[16];
@@ -169,7 +168,7 @@ int listCands() {
         DEG[x]++;
         DEG[z]++;
       }
-  const int ln = lean4 - 8;
+  const int ln = (lean4 - 8) * (hot ? 2 : 1);
   const int emax = ((ln < 0 ? -ln : ln) * 28 * BIAS) / (n - 3);
   int c = 0;
   cTotal = 0;
@@ -379,13 +378,13 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 0, &sides, 8.0f, 16.0f, 8.0f / 48.0f);
   PFParams::apply(input, 1, &lean, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &squareness, 0.0f, 1.0f, 1.0f / 48.0f);
-  PFParams::apply(input, 3, &leadw, 0.7f, 3.0f, 2.3f / 48.0f);
+  PFParams::apply(input, 3, &leadw, 0.7f, 3.4f, 2.7f / 48.0f);
   int nn = PFMath::ifloor(sides + 0.5f);
   nn = nn < 8 ? 8 : nn > MAXN ? MAXN : nn;
   int l4 = PFMath::ifloor(lean * 4.0f + 0.5f);
   l4 = l4 < 0 ? 0 : l4 > 16 ? 16 : l4;
   const float sqf = squareness < 0.0f ? 0.0f : squareness > 1.0f ? 1.0f : squareness;
-  const float ld = leadw < 0.7f ? 0.7f : leadw > 3.0f ? 3.0f : leadw;
+  const float ld = leadw < 0.7f ? 0.7f : leadw > 3.4f ? 3.4f : leadw;
   sq = PFMath::ifloor(sqf * 2048.0f);
   gap = PFMath::ifloor(ld * 16.0f + 0.5f);
   const uint32_t us = (uint32_t)(dt * 1000000.0f + 0.5f);
@@ -396,13 +395,15 @@ void update(float dt, const InputFrame& input) {
     rebuild(nn);
   } else if (l4 != lean4) {
     lean4 = l4;
-    hot = n + 6;
+    hot = 2 * n + 6;
+    if (waitUs > 120000) waitUs = 120000;
   }
 
   t1 += us * 18u;
   t2 += us * 11u;
   t3 += us * 25u;
-  tp += us * 18u;
+  tp += us * 40u;
+  tl += us * 57u;
   tq += us * 44u;
   if (veil < 256) {
     const int v = veil + (int)((us * 256u) / 500000u);
@@ -440,6 +441,9 @@ void update(float dt, const InputFrame& input) {
 
 // where every corner stands: Q4 LED, the outline row for this squareness, the drift of each corner round it
 void place() {
+  const int la = 328 + ((64 * SIN[tl >> 23]) >> 14);
+  LX = (169 * SIN[(la + 128) & 511]) >> 14;
+  LY = (169 * SIN[la & 511]) >> 14;
   const int ex = (sq >> 8) >= 8 ? 7 : (sq >> 8);
   const int fe = sq >= 2048 ? 256 : (sq & 255);
   const int e0 = ex * PAD;

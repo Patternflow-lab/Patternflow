@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Flip Walk
 // Family:  catalan
-// Idea:    A convex polygon on a tall ellipse is cut into flat jewel-coloured triangles by non-crossing diagonals, each triangle coloured by its depth in the tree the triangles form across the diagonals, and a biased random walk flips one diagonal at a time, the two ends of the lead between two facets swinging along the quad's other edges to the opposite corners, so the polygon keeps re-cutting itself into one of the Catalan number of ways and never comes back to a scene.
+// Idea:    A convex polygon on a tall ellipse is cut into flat jewel-coloured triangles by non-crossing diagonals, coloured by their depth in the tree the triangles form, while a biased random walk flips one diagonal at a time, the lead between two facets swinging to the quad's opposite corners, so the cut wanders over the Catalan number of ways to make it and never settles into a scene.
 // Author:  patternflow-lab
 // Date:    2026-12-03
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -9,20 +9,20 @@
 // Round:   333
 // ===============================
 // @matrix 64x128
-// @knobs Sides=8..16, Lean=0..4, Squareness=0..1, Lead=0.7..3.0
+// @knobs Sides=8..16, Lean=0..4, Squareness=0..1, Lead=0.7..3.4
 //
 // Knob 1: Sides. How many corners the polygon has, 8 at the opening (six triangles, big bold facets) up to 16 (fourteen triangles). Each whole number is a different polygon; turning it cuts a new one and the picture fades in from the dark over half a second. The corners sit more thickly where the outline bends hardest, so no facet at the corners is thinner than about two LEDs.
-// Knob 2: Lean. Which triangulations the walk likes. At 2, the opening, every diagonal is as likely to flip as any other and the cut wanders over all of them. Turned up, flips that gather diagonals at one corner win, until at 4 the polygon is a fan with one corner holding nearly every diagonal and a single lead wagging back and forth beside it. Turned down, flips that spread the diagonals out win, until at 0 no corner holds more than two or three and the cut is a zigzag of even triangles. A turn of the knob is felt at once: flips come every 0.1 to 0.4 s for the next few moves.
+// Knob 2: Lean. Which triangulations the walk likes. At 2, the opening, every diagonal is as likely to flip as any other and the cut wanders over all of them. Turned up, flips that gather diagonals at one corner win, until at 4 the polygon is a fan with one corner holding nearly every diagonal and a single lead wagging back and forth beside it. Turned down, flips that spread the diagonals out win, until at 0 no corner holds more than two or three and the cut is a zigzag of even triangles. A turn of the knob is felt at once: the next 2n + 6 flips come every 0.06 to 0.26 s and take 0.4 s, with the lean doubled. At the opening 8 sides there are only five diagonals and the pull is mild; from 10 sides up it is plain.
 // Knob 3: Squareness. The outline's shape, from the ellipse at 0, the opening, to a rounded rectangle at 1, with the corners following it, so the facets grow broad in the panel's four corners.
-// Knob 4: Lead. The dark lead between facets, none at 0, 1 LED at 1, 2 LED at 2. The opening 0.06 is almost none, so the facets meet in a soft edge; turned up the thin facets along the rim go out first.
+// Knob 4: Lead. The width of the dark lead between facets, 0.7 LED at the opening (the knob's 0.06 is held to the lowest, so the facets always have a hairline between them) up to 3.4 LED, where the thin facets along the rim go out first and the rest shrink to lit panes.
 //
-// The picture. Every facet is one flat colour on a deep indigo ground. The colour comes from the facet's depth in the dual tree, the tree whose nodes are the triangles and whose edges are the diagonals they share, rooted at the triangle on the polygon's bottom side: a fan reads as a long gradient chain round its corner, a zigzag as a ribbon, a bushy cut as a short gradient. The ring of jewel colours (teal, cobalt, violet, rose, coral, gold, peridot) turns once in about four minutes. The brightness comes from a fixed light: every corner stands at its own slowly changing height, so each facet leans a little and catches the light by how it leans, and a flip changes how the surface folds.
+// The picture. Every facet is one flat colour on a deep indigo ground. The colour comes from the facet's depth in the dual tree, the tree whose nodes are the triangles and whose edges are the diagonals they share, rooted at the triangle on the polygon's bottom side: a fan reads as a long gradient chain round its corner, a zigzag as a ribbon, a bushy cut as a short gradient. The jewel colours (teal, cobalt, violet, rose, coral) run out along a path and back about every 107 s, a step of 32 - n along it for every level of depth, so a deep fan spans the whole path and a bushy cut only a part of it. The brightness comes from a light that sways about 45 degrees either side over 75 s: every corner stands at its own slowly changing height, so each facet leans a little and catches the light by how it leans, and a flip changes how the surface folds. Facets one level apart are also shaded a little differently, so neighbours never merge.
 //
 // The walk. All diagonals of a convex polygon can be flipped: two triangles that share a diagonal make a convex quad abcd, and the flip swaps the diagonal ac for bd. A flip is picked among all the n - 3 diagonals with a weight exp(s * c * d / (n - 3)), s the Lean from the middle and d the change in the sum of squared diagonal counts, so Lean 2 is plain uniform flipping. A new flip starts every 0.6 to 2.5 s, takes 1.3 s and may overlap another when their quads share no triangle.
 //
-// The swing. A flip is drawn as the lead moving: its ends slide along the quad's other two sides, a from a to b and c from c to d, so the quad is always two convex facets that meet along the moving lead and are the two new triangles when the ends arrive. The corners drift round the outline on clocks of 24 to 130 s, so the polygon breathes too.
+// The swing. A flip is drawn as the lead moving: its ends slide along the quad's other two sides, a from a to b and c from c to d, so the quad is always two convex facets that meet along the moving lead and are the two new triangles when the ends arrive. The corners drift round the outline on clocks of 21 to 130 s, so the polygon breathes too.
 //
-// The device twin, flip-walk.h, draws the same frames: the walk, the facets and the lead are integer arithmetic on tables built at load (a sine, the outline and where the corners sit on it, a weight table and the colour ring), the clocks count microseconds, and every random number is one 32-bit draw, so a .h that draws esp_random() where this draws Math.random() matches it frame for frame.
+// The device twin, flip-walk.h, draws the same frames: the walk, the facets and the lead are integer arithmetic on tables built at load, the clocks count microseconds, and every random number is one 32-bit draw, so a .h that draws esp_random() where this draws Math.random() matches it frame for frame.
 
 const W = 64;
 const H = 128;
@@ -33,15 +33,12 @@ const BIAS = 16;
 const WAIT_MIN = 600000;
 const WAIT_SPAN = 1900000;
 const DUR = 1300000;
-const HOT_MIN = 100000;
-const HOT_SPAN = 300000;
-const HOT_DUR = 600000;
+const HOT_MIN = 60000;
+const HOT_SPAN = 200000;
+const HOT_DUR = 400000;
 const GROUND = [5, 6, 16];
 const AMB = 116;
 const DIFF = 190;
-const LX = -115;
-const LY = -141;
-const LZ = 179;
 const ZAMP = 4000;
 
 // sine in Q14, 512 steps a turn
@@ -135,10 +132,14 @@ function newState() {
     tx: new Int8Array(16), ty: new Int8Array(16), tz: new Int8Array(16), nt: 0,
     fl: [mkFlip(), mkFlip(), mkFlip()],
     wait: 0, hot: 0, veil: 256,
-    t1: 0x13198a2e, t2: 0x03707344, t3: 0xa4093822, tp: 0x299f31d0, tq: 0x082efa98,
+    t1: 0x13198a2e, t2: 0x03707344, t3: 0xa4093822, tp: 0x299f31d0, tq: 0x082efa98, tl: 0x452821e6,
   };
 }
 
+// the light: up and to the left, swaying 45 degrees either way on a 75 s clock, Q8, a unit vector
+let LX = 0;
+let LY = 0;
+let LZ = 192;
 const VX = new Int32Array(16);
 const VY = new Int32Array(16);
 const VZ = new Int32Array(16);
@@ -211,7 +212,7 @@ function listCands(st) {
         DEG[x]++;
         DEG[z]++;
       }
-  const lean = st.lean4 - 8;
+  const lean = (st.lean4 - 8) * (st.hot ? 2 : 1);
   const emax = (((lean < 0 ? -lean : lean) * 28 * BIAS) / (n - 3)) | 0;
   let c = 0;
   cTotal = 0;
@@ -358,7 +359,7 @@ export function update(dt, input, params) {
   let lean4 = Math.floor(kv[1] * 4 + 0.5);
   lean4 = lean4 < 0 ? 0 : lean4 > 16 ? 16 : lean4;
   const sq = kv[2] < 0 ? 0 : kv[2] > 1 ? 1 : kv[2];
-  const lead = kv[3] < 0.7 ? 0.7 : kv[3] > 3.0 ? 3.0 : kv[3];
+  const lead = kv[3] < 0.7 ? 0.7 : kv[3] > 3.4 ? 3.4 : kv[3];
   st.sq = Math.floor(sq * 8 * 256);
   st.gap = Math.floor(lead * 16 + 0.5);
   const us = Math.round(dt * 1e6);
@@ -368,13 +369,15 @@ export function update(dt, input, params) {
     rebuild(st, n);
   } else if (lean4 !== st.lean4) {
     st.lean4 = lean4;
-    st.hot = n + 6;
+    st.hot = 2 * n + 6;
+    if (st.wait > 120000) st.wait = 120000;
   }
 
   st.t1 = (st.t1 + Math.imul(us, 18)) >>> 0;
   st.t2 = (st.t2 + Math.imul(us, 11)) >>> 0;
   st.t3 = (st.t3 + Math.imul(us, 25)) >>> 0;
-  st.tp = (st.tp + Math.imul(us, 18)) >>> 0;
+  st.tp = (st.tp + Math.imul(us, 40)) >>> 0;
+  st.tl = (st.tl + Math.imul(us, 57)) >>> 0;
   st.tq = (st.tq + Math.imul(us, 44)) >>> 0;
   if (st.veil < 256) st.veil = Math.min(256, st.veil + Math.floor((us * 256) / 500000));
 
@@ -404,6 +407,9 @@ export function update(dt, input, params) {
 // where every corner stands: Q4 LED, the outline row for this squareness, the drift of each corner round it
 function place(st) {
   const n = st.n;
+  const la = 328 + ((64 * SIN[st.tl >>> 23]) >> 14);
+  LX = (169 * SIN[(la + 128) & 511]) >> 14;
+  LY = (169 * SIN[la & 511]) >> 14;
   const ex = st.sq >> 8 >= 8 ? 7 : st.sq >> 8;
   const fe = st.sq >= 2048 ? 256 : st.sq & 255;
   const e0 = ex * PAD;
