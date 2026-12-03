@@ -360,8 +360,8 @@ void drawPiece(const Piece& pc, float ws, bool odd, float R, float hw, float dz,
   const float w = pc.w * ws;
   if (w < 0.03f) return;
   const float sgn = pc.vc > 0.0f ? 1.0f : pc.vc < 0.0f ? -1.0f : 0.0f;
-  const float vc = pc.vc + sgn * sep * 0.1f * R / hw;
-  const float off = sgn * sep * 0.05f * R;
+  const float vc = pc.vc + sgn * sep * 0.14f * R / hw;
+  const float off = sgn * sep * 0.07f * R;
   const float mf = 2.0f * hw * w / 6.0f;
   int m = (int)mf;
   if ((float)m < mf) m++;

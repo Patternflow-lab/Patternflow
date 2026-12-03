@@ -12,7 +12,7 @@
 // @knobs Half Turns=1..5, Cuts=0..2, Width=0.3..0.8, Tumble=0..1
 //
 // Knob 1: Half Turns. 1 to 5, opening at 1. Sets how many half-turns the band has before it closes: 1 is a Moebius band, 2 a ring with one full twist, 3 a Moebius band with three lobes, 4 and 5 more of the same. The knob is continuous, but the twist snaps to the nearest whole number and glides there over 1.2 s.
-// Knob 2: Cuts. 0 to 2, opening at 2. Slits the band down its length: 0 leaves it whole, 1 cuts down the middle, 2 cuts a third of the width in from each edge. The pieces drift 0.1 ring radius apart, and glide back together when the cuts go.
+// Knob 2: Cuts. 0 to 2, opening at 2. Slits the band down its length: 0 leaves it whole, 1 cuts down the middle, 2 cuts a third of the width in from each edge. The pieces drift 0.14 ring radius apart, and glide back together when the cuts go.
 // Knob 3: Width. 0.3 to 0.8, opening at 0.3. Half the band's width as a share of the ring radius. The ring shrinks from 21.7 LED radius at 0.3 to 16 LED at 0.8, so a broad belt still sits inside the 64 LED panel.
 // Knob 4: Tumble. 0 to 1, opening at 0.06. At 0 the ring turns once about its own axis in 157 s and rocks up to 18 degrees; at 1 it turns once in 45 s and its tilt and roll swing past a half turn either way, so it rolls through every view.
 //
@@ -316,8 +316,8 @@ function drawPiece(p, pc, ws, odd, R, hw, dz, ox, oy) {
   const w = pc[1] * ws;
   if (w < 0.03) return;
   const sgn = pc[0] > 0 ? 1 : pc[0] < 0 ? -1 : 0;
-  const vc = pc[0] + sgn * p.sep * 0.1 * R / hw;
-  const off = sgn * p.sep * 0.05 * R;
+  const vc = pc[0] + sgn * p.sep * 0.14 * R / hw;
+  const off = sgn * p.sep * 0.07 * R;
   const m = cl(ceil(2 * hw * w / 6), 1, 6);
   const rows = NS * pc[2] + 1;
   const seamMix = odd ? cl(p.seam, 0, 1) : 0;
