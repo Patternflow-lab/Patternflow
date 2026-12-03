@@ -719,5 +719,10 @@
   "timereversal": { "label": "시간 역전", "color": "#48b6e8" },
   "beeswarm": { "label": "벌떼 그림", "color": "#f5c542" },
   "mapf": { "label": "다중 로봇 경로", "color": "#7be07a" },
-  "photonicmesh": { "label": "광 회로 그물", "color": "#c084fc" }
+  "photonicmesh": { "label": "광 회로 그물", "color": "#c084fc" },
+  "colorcycle": { "label": "팔레트 순환", "color": "#3483ef" },
+  "sorting": { "label": "정렬 알고리즘", "color": "#50e952" },
+  "isometric": { "label": "등각 블록", "color": "#cdd88b" },
+  "tubelight": { "label": "형광등 빛", "color": "#ec3af6" },
+  "sgraffito": { "label": "스그라피토", "color": "#d99288" }
 }
