@@ -38,7 +38,7 @@
 // The top colour is the palette at the same height. Steps of the colour are half a block (2 LED)
 // tall when Relief is high and finer, down to 1.3 LED, when it is low, so a flat floor still shows
 // a few tones. The whole
-// palette position also drifts by plus or minus 0.09 on two slow clocks, so the crest colour slides
+// palette position also drifts by plus or minus 0.07 on two slow clocks, so the crest colour slides
 // between amber, coral and sand over minutes.
 // Light comes from the upper left, along the -i axis. A column is in shadow when one of the five
 // columns upstream of it is higher than the line that falls 3 LED a column from the top of that
@@ -251,11 +251,11 @@ export function draw(display, params, time) {
     c3[2] = cl(y - 1.106 * i2 + 1.703 * q2, 0, 255);
     return c3;
   };
-  const drift = 0.09 * wob(t, 97.3, 0.3);
+  const drift = 0.07 * wob(t, 97.3, 0.3);
   const LUT = [];
   const tmp = [0, 0, 0];
   for (let q = 0; q < 64; q++) {
-    palette(0.06 + 0.8 * (q / 63) + drift, tmp);
+    palette(0.05 + 0.72 * (q / 63) + drift, tmp);
     LUT.push(rot([tmp[0], tmp[1], tmp[2]]));
   }
   const bgc = rot([8 * 1.1, 52 * 0.8, 82 * 0.8]);
