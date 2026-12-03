@@ -10,20 +10,20 @@
 // Cost. setup() builds five tables: a 1024-step sine for the clocks, the lens
 // table (16 radius ratios by 129 shares, found by bisection on the two-circle
 // area formula), the edge profile of a disc (rim, inner glow and halo, 16 steps
-// a LED), a tone table and a 4096-step square root for the way out. After that
-// no libm call is made in the pixel loop, and the frame makes about 30 in all:
-// one expf for each disc's size and its ranking, a few for the fit, one atan2f,
-// one sincos for the turn of the group. The pair solver reads the lens table
-// with a bilinear blend, and the springs take their distances from a
-// reciprocal square root of two Newton steps, so the 21 pairs cost no sqrtf.
-// A LED reads the discs whose rows it is on, at most seven and usually two or
-// three; inside a disc, deeper than 6 LED from its edge, that is a distance
-// squared, one compare and a fill; near an edge it adds one reciprocal square
-// root, one divide and one profile read. The three channels are added in light,
-// compressed on the brightest through a table, and square-rooted through
-// another. Clocks are 32-bit integers that wrap by themselves, 71 of them with
-// three sines each, read from the sine table. Nothing is allocated after
-// setup() and the statics come to about 20 KB.
+// a LED, from 4 LED inside the edge to 4.5 outside), a tone table and a
+// 4096-step square root for the way out. After that no libm call is made in the
+// pixel loop, and the frame makes about 23 in all: one expf for each disc's
+// size and its ranking, a few for the fit, one atan2f, one sincos for the turn
+// of the group. The pair solver reads the lens table with a bilinear blend, and
+// the springs take their distances from a reciprocal square root of one Newton
+// step, so the 21 pairs cost no sqrtf. Each row of a disc is cut into spans:
+// deeper than 4 LED inside the edge it is a fill with an incremental distance,
+// and only the few LEDs within 4.5 of the edge read the profile, through one
+// reciprocal square root. The three channels are added in light, compressed on
+// the brightest through a table, and square-rooted through another. Clocks are
+// 32-bit integers that wrap by themselves, 71 of them with three sines each,
+// read from the sine table. Nothing is allocated after setup() and the statics
+// come to about 23 KB.
 
 #pragma once
 #include <Arduino.h>

@@ -12,7 +12,7 @@
 // @knobs Sets=3..7, Overlap=0..1, Unevenness=0..1, Kinship=0..1
 //
 // Knob 1: Sets. 3 to 7, opening at 3. How many discs there are, rounded to a whole number. A new disc grows from nothing inside the disc it is most related to and pushes the others aside; a removed one shrinks away while the rest rearrange, each in about 0.8 s.
-// Knob 2: Overlap. 0 to 1, opening at 1. How much of the smaller disc of a pair lies inside the other: at 0 about 10 percent, so the discs hardly touch; at 1 about 52 percent for three sets, falling to 40 percent for seven, and up to 80 percent for three sets of very different size, which is near nesting.
+// Knob 2: Overlap. 0 to 1, opening at 1. How much of the smaller disc of a pair lies inside the other: at 0 the shares drift between 0 and 30 percent, so the discs touch or overlap a little; at 1 the closest pairs reach 52 percent for three sets, falling to 40 percent for seven, and up to 80 percent for three sets of very different size, which is near nesting.
 // Knob 3: Unevenness. 0 to 1, opening at 0. How far the set sizes spread: at 0 the discs are equal in size, give or take a 12 percent swell of radius; at 1 the biggest disc has up to 16 times the area of the smallest and the rest are small, and which disc is the big one changes as the data drifts.
 // Knob 4: Kinship. 0 to 1, opening at 0.06. How far the sets fall into two camps, even-numbered discs against odd-numbered: at 0 every pair overlaps by the same share, at 1 discs of one camp overlap by 45 to 90 percent and discs of different camps not at all, and the two clusters stand 30 percent of their touching distance apart.
 //
@@ -27,16 +27,16 @@
 // so the distance a pair wants is found each frame by reading the table with a bilinear blend, with no libm call.
 // Every pair is then joined by a spring with that distance as its rest length (a pair that should not overlap is only pushed apart, never
 // pulled together). The discs have velocity and damping, so they glide, overshoot a little and settle in about a second; the solver steps
-// at 90 Hz or slower, with distances from a reciprocal square root of two Newton steps. The whole group is turned, without being deformed,
+// at 90 Hz or slower, with distances from a reciprocal square root of one Newton step. The whole group is turned, without being deformed,
 // toward an upright long axis (an axis swaying up to 40 degrees to either side), centred, and scaled so the bounding box of the discs fits the panel with a 4 LED margin; the scale
 // follows in about a second and a half, so a swelling cluster does not jump. The first frame is solved before it is drawn: 260 steps, then
 // three rounds of retargeting and 60 steps.
 // The light. Each LED reads its distance to the edge of every disc near it. A disc is a one LED coverage at its edge times a fill that is
 // brighter on one side (the side turns and fades on its own clock), plus a bright rim about 1.5 LED wide in a paler version of its colour,
-// an inner glow of about 3 LED and a halo outside. Everything is added in light (colour squared) and then compressed on the brightest channel,
+// an inner glow of about 3 LED and a halo that dies out 4.5 LED beyond the edge. Everything is added in light (colour squared) and then compressed on the brightest channel,
 // 1 - exp(-1.5 m) over m, which keeps the hue, so two discs make a new colour and three do not go to white at once; the result is square-rooted back.
 // Colour. Each disc starts on its own hue (coral, sky, lime, violet, amber, teal, rose) and the hues go round the wheel at 0.006 to 0.016 of a turn a second,
-// each its own way, but never nearer than 0.12 of the wheel (0.07 for seven discs) to one another, so overlaps never become one colour. Saturation and brightness
+// each its own way, but never nearer than 0.12 of the wheel (0.1 for seven discs) to one another, so overlaps never become one colour. Saturation and brightness
 // wander on their own clocks, and a blue is weighed up and a yellow down by its luma so no disc is dim.
 // Sizes: a set's area is 100 pi exp(Unevenness * 2.77 * q + 0.24 w), where q is 1 for the set with the highest drifting score and falls off as
 // exp(-7 gap) below it and w is a swell of its own, so there is one big set and a spread of small ones; no disc is drawn under 3.5 LED in radius.
