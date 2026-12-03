@@ -11,21 +11,21 @@
 // @matrix 64x128
 // @knobs Rise=2..3.8, Peaks=1..6, Stitch=-2..6, Dye=0..3
 //
-// Knob 1: Rise. How many rows each column steps from its neighbour. At 2, the opening, the flame rises two rows a column and the stitches of neighbouring columns sit half a stitch apart; at 5 the flame is steep, and with one peak across the width it stands over half the panel high.
-// Knob 2: Peaks. How many zigzag peaks cross the width: 1 is a single broad Hungarian point, 2 at the opening is a pair of flames, 6 is a ripple of small ones. It moves in fractions, so a flame is squeezed in or out at the edge as it turns.
-// Knob 3: Stitch. How many rows a stitch takes, thread gap included: 4 at the opening is three lit rows and a gap, 12 is a long satin run. Each repeat of the zigzag is one stitch tall and takes the next shade of the dye lot, so long stitches mean fewer, broader flames.
-// Knob 4: Dye. Which dye lot the wool comes from and how far one lot has faded into the next: 0 is night blue through teal to sea-foam (the opening sits at 0.06), 1 is deep wine through coral and amber to pale gold, 2 is indigo through orchid and rose to cream, 3 is bottle green through olive to ivory. Between two whole numbers the two lots are blended stop by stop.
+// Knob 1: Rise. How far each column steps from its neighbour, in rows for a six-row stitch (it grows and shrinks with the stitch, so the flame keeps its shape when Stitch changes). At 2, the opening, a column steps a third of a stitch and the flames are a gentle swell; at 3.8 each step is more than half a stitch and the flames are steep, cut into blocks. The step drifts about 24 percent either way on a clock of its own.
+// Knob 2: Peaks. How many zigzag peaks cross the width: 1 is a single broad Hungarian point, 2 at the opening is a pair of flames, 6 is a ripple of small ones. It moves in fractions, so a flame is squeezed in or out at the edge as it turns, and it drifts about a third of a peak either way.
+// Knob 3: Stitch. How many rows a stitch is longer or shorter than six, thread gap included. At -2 a stitch is four rows, three lit and a gap, dotted wool and 32 bands of flame down the panel; at 0, the opening, it is six rows, five lit; at 6 it is twelve rows, a long satin run and fewer, broader flames. Each repeat of the zigzag is one stitch tall and takes the next shade of the dye lot.
+// Knob 4: Dye. Which dye lot the wool comes from, and how far one lot has faded into the next. 0, the opening at 0.06, is night blue through teal to sea-foam; 1 is bottle green through olive to ivory; 2 is deep wine through coral and amber to pale gold; 3 is indigo through orchid and rose to cream. Between two whole numbers the lots are blended stop by stop, eased so that each lot holds for a while before it fades.
 //
-// The picture. Twenty-two columns of stitches, three LEDs wide (the two at the edges two), each stitch a short upright block with a darker top, a brighter core and a one-LED thread gap under it. The zigzag is a triangle wave in the column index, rounded to whole rows, so it steps in whole stitches of canvas as a bargello does. Every column holds the same run of stitches shifted by its own step, so the gaps of neighbouring columns stagger and the shades lie along the zigzag. The shade comes from the repeat a stitch belongs to: the dye lot is a ping-pong of 128 steps (dark to light and back), and each repeat moves 5 steps along it.
+// The picture. Twenty-two columns of stitches, three LEDs wide (the two at the edges two), each stitch an upright block with a darker top, a brighter core, a slightly darker bottom and a one-LED thread gap under it, and darker LEDs at the sides, the right one more, so the columns part. A column's stitches are the same run in every column, shifted up or down by that column's step along a triangle wave across the width, so the thread gaps of neighbouring columns stagger and the shades lie along the zigzag. The shade belongs to the repeat a stitch is in: the dye lot is a ping-pong of 128 steps (dark to pale and back), a repeat moves 13 steps along it, and three slow waves bend that rate over 120, 50 and 23 repeats so the skeins run uneven.
 //
-// The drift. The work scrolls down about 3 rows a second, as if new rows were being stitched at the top; the scroll itself speeds up and slows down a little. The zigzag moves on clocks of 60, 83, 100, 116, 131 and 187 s: its sideways position (two of them), its steepness, its peak count and the stitch length each run on one, so the flames lean, sharpen and soften and the whole picture never returns.
+// The drift. The work scrolls down about 3 rows a second, as if new rows were being stitched at the top, and the scroll speeds up and slows down between 2 and 4 rows a second. Six clocks of 35, 48, 59, 68, 75 and 105 s run the zigzag: its sideways position (two of them), its steepness, its peak count, the stitch length and the scroll speed take one each. The flames lean, sharpen and soften, and the colour sequence of the repeats does not come round within 2048 repeats, so the picture does not return.
 //
-// The device twin, bargello.h, draws the same frames: the clocks count microseconds, a 1024-step sine and the dye lot are built at load, and a LED costs one add to the column's running stitch coordinate, a compare or two for the row of the stitch and one palette read.
+// The device twin, bargello.h, draws the same frames. Everything after setup() is integer arithmetic on tables built at load (a 1024-step sine, the repeat shades and the dye lot with its twelve stitch shadings), the clocks count microseconds, and a LED costs one add to its column's stitch coordinate, one or two compares for the row of the stitch and one table read for the shade.
 
 const W = 64;
 const H = 128;
 const NC = 22; // columns of stitches
-const DS = 13; // steps along the dye lot a repeat moves
+const DS = 13; // steps along the dye lot a repeat moves, on average
 const LOT_STOPS = 8;
 
 // sine in Q14, 1024 steps a turn
@@ -44,10 +44,10 @@ const LOTS = new Int32Array([
   26, 10, 78, 78, 28, 150, 150, 40, 164, 224, 76, 150, 252, 126, 132, 255, 176, 140, 255, 214, 170, 255, 238, 214,
 ]);
 
-// The shade of each repeat, by its stitch count k modulo 2048: thirteen steps along the dye lot a repeat,
-// bent by three slow waves (over 120, 50 and 23 repeats) so the skeins run uneven and the colour
-// sequence does not come round within 2048 repeats, half an hour or more of scroll. 2048 divides the
-// 65536 the stitch count wraps at, and 13 * 2048 is a whole number of laps of the 128 steps.
+// The shade of each repeat by its stitch count k modulo 2048, stored times 3: DS steps along the dye lot a
+// repeat, bent by three slow waves (over 120, 50 and 23 repeats) so the skeins run uneven and the sequence
+// does not come round within 2048 repeats, half an hour or more of scroll. 2048 divides the 65536 the
+// stitch count wraps at, and DS * 2048 is a whole number of laps of the 128 steps.
 const SHADE = new Uint16Array(2048);
 for (let k = 0; k < 2048; k++) {
   const a = (60 * SIN[((k * 17) & 2047) >> 1]) >> 14;
@@ -91,7 +91,7 @@ function newState() {
   return {
     dyeQ: -1,
     palf: new Uint8Array(12 * 128 * 3),
-    // 32-bit clocks, a turn each in 83, 116, 60, 100, 131 and 187 s
+    // 32-bit clocks, a turn each in 48, 68, 35, 59, 75 and 105 s
     c1: 0x2545f491, c2: 0x4f6cdd1d, c3: 0x1b873593, c4: 0x7a3c19e5, c5: 0x5851f42d, c6: 0x3c6ef372,
     scroll: 0,
     mq: 16384,

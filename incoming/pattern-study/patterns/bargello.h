@@ -10,14 +10,15 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. update() works out the zigzag once a frame: 22 column steps from a
-// triangle wave, each turned into the 32-bit stitch coordinate its LED columns
-// start from. After that a LED is one add to that coordinate, a multiply by 11
-// and a mask for the shade, one or two compares for the row of the stitch, and
-// one read of a table of 12 stitch shadings by 128 steps of dye. The table is
-// rebuilt only when the Dye knob moves (4.6 KB of integer work, no libm). The
-// only sine is the 1024-step Q14 table setup() builds, read six times a frame
-// for the drift. Nothing is allocated and the statics come to about 8 KB. The
-// clocks are 32-bit microsecond counters that wrap by themselves.
+// triangle wave, each stored as the 32-bit stitch coordinate its LED columns
+// start from. After that a LED is one add to that coordinate, one or two
+// compares for the row of the stitch, a read of the repeat's shade (2048
+// entries) and a read of the dye table (12 stitch shadings by 128 steps). The
+// dye table is rebuilt only when the Dye knob moves, about 5000 integer steps
+// and no libm. The only sine is the 1024-step Q14 table setup() builds, read
+// six times a frame for the drift. Nothing is allocated and the statics come to
+// about 13 KB. The clocks are 32-bit microsecond counters that wrap by
+// themselves.
 
 #pragma once
 #include <Arduino.h>
