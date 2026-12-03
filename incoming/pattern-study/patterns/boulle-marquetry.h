@@ -114,11 +114,11 @@ void setup() {
   }
   for (int g = 1; g < 2048; g++) RECIP[g] = (uint16_t)(1048576 / g);
 
-  static const int brassStops[20] = {0, 120, 70, 8, 8, 196, 128, 20, 16, 244, 178, 44, 24, 255, 212, 84, 31, 255, 240, 150};
+  static const int brassStops[20] = {0, 120, 66, 6, 8, 192, 120, 16, 16, 240, 168, 34, 24, 254, 204, 70, 31, 255, 232, 132};
   // tortoiseshell: amber that holds from the middle up and drops quickly into dark red-brown blotches
   static const int tortStops[28] = {0, 28, 5, 6, 5, 62, 12, 8, 9, 124, 34, 10, 12, 180, 76, 12, 22, 218, 116, 22, 31, 244, 160, 50};
-  static const int ebonStops[12] = {0, 8, 10, 30, 16, 12, 16, 46, 31, 18, 24, 68};
-  static const int pearlStops[20] = {0, 176, 198, 214, 8, 204, 208, 228, 16, 222, 196, 214, 24, 226, 212, 190, 31, 184, 214, 204};
+  static const int ebonStops[12] = {0, 8, 8, 18, 16, 12, 13, 28, 31, 18, 19, 42};
+  static const int pearlStops[20] = {0, 196, 210, 218, 8, 218, 216, 230, 16, 228, 206, 218, 24, 230, 220, 198, 31, 206, 220, 208};
   uint8_t t[32 * 3];
   const int* const stops[4] = {brassStops, tortStops, ebonStops, pearlStops};
   const int counts[4] = {5, 7, 3, 5};
@@ -144,11 +144,11 @@ void setup() {
     mov[k * 4 + 1] = 2 + (int)(nextL() % 6u);
     mov[k * 4 + 2] = 6 + (int)(nextL() % 9u);
     mov[k * 4 + 3] = 2 + (int)(nextL() % 6u);
-    for (int j = 0; j < 4; j++) rate[k * 5 + j] = 24u + (nextL() % 70u);
-    rate[k * 5 + 4] = 20u + (nextL() % 40u);
+    for (int j = 0; j < 4; j++) rate[k * 5 + j] = 34u + (nextL() % 96u);
+    rate[k * 5 + 4] = 28u + (nextL() % 56u);
   }
   // the clocks after the blobs: two travelling sines (direction, phase) each, four mottle phases, the gloss
-  static const uint32_t R[9] = {31, 77, 44, 69, 13, 17, 11, 53, 23};
+  static const uint32_t R[9] = {43, 108, 62, 97, 13, 17, 11, 70, 23};
   for (int i = 0; i < 9; i++) rate[NB * 5 + i] = R[i];
   // mottle sines: turns a LED in Q16, x then y
   static const int wave[4] = {26, 33, 45, 11};

@@ -11,19 +11,17 @@
 // @matrix 64x128
 // @knobs Veneers=2..4, Sawn=1..6, Curl=0..1, Kerf=0..1
 //
-// Knob 1: Veneers. How many materials are in the packet: 2 at the opening, brass and tortoiseshell, so the two squares are exact negatives; 3 adds ebony and 4 adds mother-of-pearl, and the pieces then take the materials in turn, so the bottom square is no longer the top one turned inside out but shows each piece in the next material along.
-// Knob 2: Sawn. How many cuts the saw makes through the height of the field, the nested outlines of each figure: 1 draws one outline round each scroll, 2 at the opening draws two, 6 packs six rings into every figure and fills the ground with long waves of cut.
-// Knob 3: Curl. How many figures the field holds and how tightly they curl: 0, the opening, is three plump scrolls drifting through long slow waves; 1 is ten small curls with shorter waves, so the arabesque turns into a lace of pinched-off and merging loops.
-// Knob 4: Kerf. The width of the saw cut, from a hairline at 0 (the opening is 0.06) to a gap about six LEDs across at 1 that shows the dark ground between the pieces and eats the thin ones away.
+// Knob 1: Veneers. How many materials are in the packet: 2 at the opening, brass and tortoiseshell, so the two squares are exact negatives of each other; 3 adds ebony and 4 adds mother-of-pearl, and the pieces then take the materials in turn, so the bottom square is no longer the top one turned inside out but shows every piece in the next material along.
+// Knob 2: Sawn. How many cuts the saw makes through the height of the field, which is how many nested outlines each figure gets: 1 draws one outline round each scroll, 2 at the opening draws two, 6 packs six rings into every figure and fills the ground with long waves of cut.
+// Knob 3: Curl. How many figures the field holds and how tightly they curl: 0, the opening, is four plump scrolls drifting through long slow waves; 1 is eight smaller curls with shorter waves, so the arabesque becomes a lace of loops that pinch off and merge.
+// Knob 4: Kerf. The width of the saw cut, from a hairline at 0 (the opening is 0.06, a line about one LED wide) to a gap about five LEDs across at 1 that shows the dark ground between the pieces and eats the thin ones away.
 //
-// The picture. The field is a few drifting blobs, some raised and some sunk, over two travelling sine waves. Its level lines are the saw's path, so the figures open, pinch off, merge and flow as the blobs wander on clocks of their own. The piece between two level lines takes its material from how many levels the field has passed, one step along the packet for the top square and one more for the bottom.
+// The picture. The field is eight blobs, some raised and some sunk, of which Curl lets in four to eight, over two travelling sine waves bent by each other. Its level lines are the saw's path, so the figures open, pinch off, merge and flow as the blobs wander on clocks of their own (periods from 33 s to 2 min). The piece between two level lines takes its material from how many levels the field has passed there, one step along the packet for the top square and two for the bottom. Every start sets the clocks to new random phases.
 //
-// Materials. Brass is warm gold with a faint engraved line running parallel to the cut inside each piece and a broad gloss that drifts across it. Tortoiseshell is translucent amber with darker mottling made of three slow sine waves. Ebony is near black with a hint of blue. Mother-of-pearl is pale and shimmers faintly between aqua, rose and cream. The sheets stay put and the saw moves over them, so the mottling is the same in both squares.
+// Materials. Brass is warm gold with a faint line engraved parallel to the cut inside each piece and a broad gloss that drifts across it. Tortoiseshell is translucent amber with dark red-brown mottling, four slow sine waves bent by one another. Ebony is near black with a hint of blue. Mother-of-pearl is pale and shimmers faintly between aqua, rose and cream. The sheets stay put and the saw moves over them, so the mottle is the same in both squares. Each square has a dark frame one LED wide.
 //
 // The device twin, boulle-marquetry.h, draws the same frames: the field is built once a frame on a 64 by 64 grid from separable blob profiles and shared by both squares, and everything is integer arithmetic on tables built at load.
 
-const W = 64;
-const H = 128;
 const P = 64; // each square is 64 by 64 LEDs, the top one from y 0 and the bottom one from y 64
 const NB = 8; // blobs in the field
 const NCLK = NB * 5 + 9;
@@ -72,11 +70,11 @@ const PAL = new Uint8Array(4 * 64 * 3);
       for (let c = 0; c < 3; c++) PAL[(m * 64 + i) * 3 + c] = t[j * 3 + c];
     }
   };
-  part(0, [0, 120, 70, 8, 8, 196, 128, 20, 16, 244, 178, 44, 24, 255, 212, 84, 31, 255, 240, 150]);
+  part(0, [0, 120, 66, 6, 8, 192, 120, 16, 16, 240, 168, 34, 24, 254, 204, 70, 31, 255, 232, 132]);
   // tortoiseshell: amber that holds from the middle up and drops quickly into dark red-brown blotches
   part(1, [0, 28, 5, 6, 5, 62, 12, 8, 9, 124, 34, 10, 12, 180, 76, 12, 22, 218, 116, 22, 31, 244, 160, 50]);
-  part(2, [0, 8, 10, 30, 16, 12, 16, 46, 31, 18, 24, 68]);
-  part(3, [0, 176, 198, 214, 8, 204, 208, 228, 16, 222, 196, 214, 24, 226, 212, 190, 31, 184, 214, 204]);
+  part(2, [0, 8, 8, 18, 16, 12, 13, 28, 31, 18, 19, 42]);
+  part(3, [0, 196, 210, 218, 8, 218, 216, 230, 16, 228, 206, 218, 24, 230, 220, 198, 31, 206, 220, 208]);
 }
 // how each material picks its colour: a middle entry, then the gloss, the mottle and the engraving move it
 const BASE = [37, 33, 28, 32]; // plus 16 for the padding
@@ -114,12 +112,12 @@ for (let k = 0; k < NB; k++) {
   C.mov[k * 4 + 1] = 2 + (nextL() % 6);
   C.mov[k * 4 + 2] = 6 + (nextL() % 9);
   C.mov[k * 4 + 3] = 2 + (nextL() % 6);
-  for (let j = 0; j < 4; j++) C.rate[k * 5 + j] = 24 + (nextL() % 70);
-  C.rate[k * 5 + 4] = 20 + (nextL() % 40);
+  for (let j = 0; j < 4; j++) C.rate[k * 5 + j] = 34 + (nextL() % 96);
+  C.rate[k * 5 + 4] = 28 + (nextL() % 56);
 }
 // the clocks after the blobs: two travelling sines (direction, phase) each, three mottle phases, the gloss
 {
-  const r = [31, 77, 44, 69, 13, 17, 11, 53, 23];
+  const r = [43, 108, 62, 97, 13, 17, 11, 70, 23];
   for (let i = 0; i < 9; i++) C.rate[NB * 5 + i] = r[i];
 }
 // mottle sines: direction in Q14 (cos, sin) and turns a LED in Q16
