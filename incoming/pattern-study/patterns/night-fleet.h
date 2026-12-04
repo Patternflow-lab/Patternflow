@@ -504,7 +504,7 @@ void genRibbon(int m) {
 void genGalaxy(int m) {
   const int A = rr(2, 4);
   const int core = m / 12 < 3 ? 3 : m / 12;
-  const int wind = rr(420, 900);
+  const int wind = ((A == 4 ? 3 : 4) * rr(520, 1000)) >> 2;
   const int mA = m - core;
   for (int a = 0; a < A; a++) wt[a] = 1000;
   apportion(wt, A, mA, ct);
@@ -521,8 +521,8 @@ void genGalaxy(int m) {
       const uint32_t h = mix(legSeed + (uint32_t)((a * 211 + t) * 17 + 91));
       const int tq = ((2 * t + 1) * 256) / (2 * ma);
       const int f = (115 * tq + (141 * ((tq * tq) >> 8))) >> 8;
-      const int r = 320 + (((1728 - 320) * f) >> 8) + ((int)(h & 63) - 32);
-      const int ang = ((a * 1024) / A) + ((wind * tq) >> 8) + (int)((h >> 8) & 31) - 16;
+      const int r = 320 + (((1856 - 320) * f) >> 8) + ((int)(h & 63) - 32);
+      const int ang = ((a * 1024) / A) + ((wind * tq) >> 8) + (int)((h >> 8) & 15) - 8;
       put(k++, (r * cosq(ang)) >> 14, (int)((h >> 16) & 63) - 32, (r * sinq(ang)) >> 14, ((256 - tq) * 110) >> 8, 0, tq);
     }
   }

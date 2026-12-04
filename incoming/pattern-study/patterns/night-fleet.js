@@ -456,7 +456,7 @@ function genRibbon(st, m) {
 function genGalaxy(st, m) {
   const A = rr(2, 4);
   const core = m / 12 < 3 ? 3 : (m / 12) | 0;
-  const wind = rr(420, 900);
+  const wind = ((A === 4 ? 3 : 4) * rr(520, 1000)) >> 2;
   const mA = m - core;
   for (let a = 0; a < A; a++) st.wt[a] = 1000;
   apportion(st.wt, A, mA, st.ct);
@@ -473,8 +473,8 @@ function genGalaxy(st, m) {
       const h = mix(st.seed + (a * 211 + t) * 17 + 91);
       const tq = ((2 * t + 1) * 256 / (2 * ma)) | 0;
       const f = (115 * tq + ((141 * ((tq * tq) >> 8)))) >> 8;
-      const r = 320 + (((1728 - 320) * f) >> 8) + ((h & 63) - 32);
-      const ang = ((a * 1024 / A) | 0) + ((wind * tq) >> 8) + ((h >>> 8) & 31) - 16;
+      const r = 320 + (((1856 - 320) * f) >> 8) + ((h & 63) - 32);
+      const ang = ((a * 1024 / A) | 0) + ((wind * tq) >> 8) + ((h >>> 8) & 15) - 8;
       put(st, k++, (r * cosq(ang)) >> 14, ((h >>> 16) & 63) - 32, (r * sinq(ang)) >> 14, ((256 - tq) * 110) >> 8, 0, tq);
     }
   }
