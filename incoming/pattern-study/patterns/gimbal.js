@@ -174,7 +174,7 @@ function newState() {
   return {
     ready: false, rings: 3, lock16: 0, trailLen: 8, swayQ: 154, base: 0, b0: 0,
     q: [Q, 0, 0, 0],
-    ph: [0x40c03ad9, 0x76674f78, 0x9785fd42, 0xa732aa8d, 0x10730e41, 0x31e4ad0d, 0x9468976b, 0x60212d8b],
+    ph: [0x92eb28f5, 0xd1bcbf10, 0x87d06189, 0x99d8b59f, 0xa370d77a, 0x8156cf77, 0xd1f823e7, 0x6760266f, 0x26c46520, 0xfd865378],
     spin: 0, aHold: 0,
     tgt: [0, 0, 0, 0], ang: [0, 0, 0, 0], vel: [0, 0, 0, 0],
     pres: [0, 65536, 65536, 65536], rad: [28 * 16, 28 * 16, 21 * 16, 14 * 16], rotor: 8 * 16,
@@ -253,9 +253,11 @@ function step(st, us, first) {
   }
   st.ph[6] = (st.ph[6] + Math.imul(us, 52)) >>> 0;
   st.ph[7] = (st.ph[7] + Math.imul(us, 70)) >>> 0;
+  st.ph[8] = (st.ph[8] + Math.imul(us, 100)) >>> 0;
+  st.ph[9] = (st.ph[9] + Math.imul(us, 44)) >>> 0;
   st.spin = (st.spin + Math.imul(us, 1718)) >>> 0;
   // the base attitude eases to the Lock knob
-  const bd = st.base - st.b0;
+  const bd = st.base + ((sinq(st.ph[9]) * 2185) >> 14) - st.b0;
   st.b0 += fl((bd * us) / 600000);
   // angular velocity (Q16 rad/s, body frame) and the faint pull back
   const e = st.q[0] < 0 ? -1 : 1;
@@ -660,7 +662,7 @@ export function draw(display, params) {
     fb[i * 3 + 1] = 6;
     fb[i * 3 + 2] = 14;
   }
-  const yaw = (334053012 + sinq(st.ph[7]) * 21845) >>> 0;
+  const yaw = (334053012 + sinq(st.ph[7]) * 21845 + sinq(st.ph[8]) * 5800) >>> 0;
   VRIG = viewQ(yaw, 4516, 15749);
   VGLOBE = viewQ(yaw, 7182, 14726);
   drawGlobe(st, fb);

@@ -68,7 +68,7 @@ constexpr int32_t Q = 67108864;
 bool ready = false;
 int nrings = 3, trailLen = 8, swayQ = 141, base16 = 0, b0 = 0;
 int32_t q[4] = {Q, 0, 0, 0};
-uint32_t ph[8] = {0x40c03ad9u, 0x76674f78u, 0x9785fd42u, 0xa732aa8du, 0x10730e41u, 0x31e4ad0du, 0x9468976bu, 0x60212d8bu};
+uint32_t ph[10] = {0x92eb28f5u, 0xd1bcbf10u, 0x87d06189u, 0x99d8b59fu, 0xa370d77au, 0x8156cf77u, 0xd1f823e7u, 0x6760266fu, 0x26c46520u, 0xfd865378u};
 uint32_t spin = 0;
 int aHold = 0;
 uint32_t tgt[4] = {0, 0, 0, 0}, ang[4] = {0, 0, 0, 0};
@@ -294,8 +294,10 @@ static void step(int32_t us, bool first) {
   }
   ph[6] += (uint32_t)us * 52u;
   ph[7] += (uint32_t)us * 70u;
+  ph[8] += (uint32_t)us * 100u;
+  ph[9] += (uint32_t)us * 44u;
   spin += (uint32_t)us * 1718u;
-  const int bd = base16 - b0;
+  const int bd = base16 + ((sinq(ph[9]) * 2185) >> 14) - b0;
   b0 += (int)fd((int64_t)bd * us, 600000);
   const int e = q[0] < 0 ? -1 : 1;
   int64_t wd[3];
@@ -717,7 +719,7 @@ void draw() {
     fb[i * 3 + 1] = 6;
     fb[i * 3 + 2] = 14;
   }
-  const uint32_t yaw = 334053012u + (uint32_t)(sinq(ph[7]) * 21845);
+  const uint32_t yaw = 334053012u + (uint32_t)(sinq(ph[7]) * 21845 + sinq(ph[8]) * 5800);
   viewQ(VRIG, yaw, 4516, 15749);
   viewQ(VGLOBE, yaw, 7182, 14726);
   drawGlobe();
