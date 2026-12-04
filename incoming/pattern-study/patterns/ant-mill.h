@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Ant Mill
 // Author:  patternflow-lab
-// Lineage: the ant mill or death spiral of army ants, Eciton (Theodore Schneirla, 1940s; Iain Couzin and Nigel Franks, 2003; years from memory); stigmergy agents that sense a scent field with a left and a right sensor; the mill, raid and scout bookkeeping and the drawing original, pattern round 341
+// Lineage: the ant mill or death spiral of army ants, Eciton (Theodore Schneirla, 1940s; Iain Couzin and Nigel Franks on lanes in army ants, 2003; years from memory); stigmergy with agents that sense a scent field at a left and a right sensor (Jeff Jones's slime-mould agents, 2010, from memory); the mill, raid and scout bookkeeping and the drawing original, pattern round 341
 // Twin:    incoming/pattern-study/patterns/ant-mill.js (the JavaScript is the source of truth)
 //
 // The device's copy of Ant Mill, in the form Pattern Lab's C++ export writes:
@@ -485,7 +485,7 @@ void update(float dt, const InputFrame& input) {
   li = li < 0 ? 0 : li > 32 ? 32 : li;
   dec = DECT[li];
   depq = DEPT[li];
-  share256 = 40 + PFMath::ifloor(bo * 90.0f);
+  share256 = 40 + PFMath::ifloor(bo * 70.0f);
   churn = 40 + PFMath::ifloor(bo * 200.0f);
   if (!primed) prime();
 

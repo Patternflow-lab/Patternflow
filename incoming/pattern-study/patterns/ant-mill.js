@@ -5,24 +5,24 @@
 // Author:  patternflow-lab
 // Date:    2026-12-04
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: the ant mill or death spiral of army ants, Eciton (Theodore Schneirla, 1940s; Iain Couzin and Nigel Franks on lanes in army ants, 2003; years from memory); stigmergy, agents that sense a pheromone field with a left and a right sensor, steer to the stronger and deposit (Craig Reynolds-style steering and Jeff Jones's slime-mould agents, 2010, from memory); the mill, raid and scout bookkeeping and the drawing original, pattern round 341
+// Lineage: the ant mill or death spiral of army ants, Eciton (Theodore Schneirla, 1940s; Iain Couzin and Nigel Franks on lanes in army ants, 2003; years from memory); stigmergy with agents that sense a scent field at a left and a right sensor, steer to the stronger and deposit (Jeff Jones's slime-mould agents, 2010, from memory); the mill, raid and scout bookkeeping and the drawing original, pattern round 341
 // Round:   341
 // ===============================
 // @matrix 64x128
 // @knobs Mills=-1..4, Squint=0..3, Linger=-1..1, Breakout=0..1
 //
-// Knob 1: Mills. How many mills stand at once, one at -1, two at the opening 0, six at 4. With one, the whole colony winds into a single thick ring that swells and thins; with six it splits into a scatter of small rings of different sizes that come and go. Between whole numbers the next mill is born small and grows as ants find it.
-// Knob 2: Squint. How wide the two scent sensors look to each side, none at 0, 25 degrees at 1, 50 at 2 (the opening) and 75 at 3. With none, the ants ignore the trail and the rings are loose swirls that the centre alone holds together; with a narrow squint they hold their own lane and the ring is a stack of fine concentric lanes; wide, they pull to the nearest brighter trail and the ring clots into one tight bright band with the raid columns drawn straight to it.
-// Knob 3: Linger. How long the scent stays on the floor, a second and a half at -1 and half a minute at 1. Short, only the ants' last few LEDs glow and the mills are thin rings; long, the trails of the whole colony stay lit, a ring leaves a violet ghost where it was, and the rings grow fat and glowing.
-// Knob 4: Breakout. How many ants are out on the floor rather than in a mill, a tenth at 0 and over half at 1. At the opening about one ant in eight runs a raid column or scouts; at 1 most of the colony is on the move in straight lines and the mills are small knots among the columns.
+// Knob 1: Mills. How many mills stand at once, one at -1, two at the opening 0, six at 4. With one, the colony winds into a single thick ring of six or seven dashed lanes that swells and thins; with six it splits into a scatter of small rings of different sizes that come and go. Between whole numbers the next mill is born small and grows as ants find it.
+// Knob 2: Squint. How wide the two scent sensors look to each side, none at 0, 25 degrees at 1, 50 at 2 (the opening) and 75 at 3. With none the ants ignore the scent and each mill is a clean stack of dashed lanes held by its centre alone; at 25 degrees the lanes smear into spirals; wide, the ants pull to the nearest brighter trail, the lanes merge into one or two tight glowing bands and the rings run thin.
+// Knob 3: Linger. How long the scent stays on the floor, under a second at -1 and about half a minute at 1. Short, only the last LEDs behind each ant glow and the floor stays dark; long, the whole colony's trails stay lit, a ring leaves a violet ghost where it was and the raid tracks stay drawn across the floor. The scent an ant lays falls as the trail lasts longer, so a long trail does not wash the floor flat.
+// Knob 4: Breakout. How many ants are out on the floor rather than in a mill, a sixth at 0 and two in five at 1, and how often a mill sends one out to another mill: about five ants a second at the opening, twenty-five at 1. At the opening a few raid columns run between the mills; at 1 most of the colony is on the move in straight tracks and the mills are small knots among them.
 //
-// The picture. A near-black umber floor of leaf litter under a faint moving dapple. Ants are amber dashes two LEDs long with a warm fringe an LED at each end, each laying a violet-brown scent that fades by an integer shift on a few rows a step. A mill is a ring of dashes running round a centre that drifts across the floor on its own clocks (the floor is a torus, a ring on the edge carries on at the other side), its radius following how many ants it holds. Mills fill and empty on clocks of 43 to 173 s that do not divide each other, so the number, sizes and places of the rings never come round again. The first mill never dies, the others do.
+// The picture. A near-black umber floor of leaf litter under a faint moving dapple. Ants are amber dashes two LEDs long with a dimmer LED at each end, each laying a violet-brown scent that fades by an integer shift on a few rows a step. A mill is a ring of dashes running round a centre that drifts across the floor on its own clocks (the floor is a torus, so a ring on the edge carries on at the other side), its radius and width following how many ants it holds, and the ring is cut into lanes 2.5 LED apart, as many as the ants need up to six. Mills fill and empty on clocks of 43 to 173 s that do not divide each other, so the number, sizes and places of the rings never come round again. The first mill never dies, the others do. Two rings that overlap push their centres apart for a while.
 //
-// The mill. Each ant steers by three things: the scent at its left and right sensors (a step towards the stronger side), a small pull to the radius it keeps in its mill (every ant has its own lane inside the ring's width) with the turn a circle needs, and a little noise. Ants in a mill do not keep the same radius, but the scent pulls them into lanes, and a few in ten run the other way round, so the ring shows two-way traffic like a raid column.
+// The ants. Each steers by three things: the scent at its left and right sensors (a turn towards the stronger side, 4 LED ahead), a pull to the radius of its own lane in its mill with the turn a circle of that radius needs, and a little noise. One in eight runs the other way round, so a ring shows two-way traffic like a raid column. Mills turn in alternate directions.
 //
-// The raids. A mill holds as many ants as its quota says. One ant at a time is looked at: if its mill holds too many it leaves along the line it was running and scouts the floor in a nearly straight line; if it is a scout and some mill holds too few it runs straight for that mill and joins the ring. Ants moving between mills are the raid columns.
+// The raids. A mill holds as many ants as its quota says. One ant at a time is looked at, two a step: if its mill holds too many it leaves along the line it was running and runs straight to the mill that is shortest of ants, a raid column; at a rate Breakout sets it also sends one to another mill for no reason but to keep the colony moving; if it is a scout (an ant of no mill, as many as the colony holds back) and some mill is short it runs straight there, and a scout that has been out 15 s joins any mill. A raider takes its place in the ring when it comes within two LED of it.
 //
-// The device twin, ant-mill.h, draws the same frames: positions are Q10 integers on a torus, headings are 2048 steps a turn in eighths, every table is built at load from integers, and the one random number generator is a xorshift seeded by one draw, so a .h that seeds it with esp_random() where this draws Math.random() matches it frame for frame. The sim steps at 60 a second whatever the frame rate.
+// The device twin, ant-mill.h, draws the same frames: positions are Q10 integers on a torus, headings are 2048 steps a turn in eighths, every table is built at load from integers (the sine is a series, so it matches to the bit), and the one random generator is a xorshift seeded by one draw, so a .h that seeds it with esp_random() where this draws Math.random() matches it frame for frame. The sim steps at 60 a second whatever the frame rate, and the first update runs 15 s of it before the first frame.
 
 const W = 64;
 const H = 128;
@@ -475,7 +475,7 @@ export function update(dt, input, params) {
   li = li < 0 ? 0 : li > 32 ? 32 : li;
   st.dec = DECT[li];
   st.depq = DEPT[li];
-  st.share256 = 40 + Math.floor(breakout * 90);
+  st.share256 = 40 + Math.floor(breakout * 70);
   st.churn = 40 + Math.floor(breakout * 200);
   if (!st.primed) prime(st);
 
