@@ -197,7 +197,7 @@ function newState() {
     il: new Int32Array(MAXINS), sf: new Uint8Array(2), drain: 0,
     fa: new Int32Array(2), fp: new Int32Array(2), fs: new Int32Array(2), fw: new Int32Array(2), fc: new Int32Array(2),
     rip: 0, rclk: 0,
-    nSeg: 0, nStatic: 0, cum: 0,
+    nSeg: 0, nStatic: 0, cum: 0, cumStatic: 0,
     sAx: new Int32Array(MAXSEG), sAy: new Int32Array(MAXSEG), sBx: new Int32Array(MAXSEG), sBy: new Int32Array(MAXSEG),
     sUx: new Int32Array(MAXSEG), sUy: new Int32Array(MAXSEG), sLen: new Int32Array(MAXSEG),
     sKind: new Uint8Array(MAXSEG), sGrp: new Uint8Array(MAXSEG), sWt: new Uint8Array(MAXSEG), sS0: new Int32Array(MAXSEG),
@@ -259,6 +259,7 @@ function addStatic(st) {
   addSeg(st, P(55), P(84), P(42), P(102), 1, 2, 255); // right sling
   addSeg(st, P(55), P(102), P(42), P(102), 0, 2, 255);
   st.nStatic = st.nSeg;
+  st.cumStatic = st.cum;
 }
 
 // the rollover lights' trigger distance, 3.6 LED
@@ -354,6 +355,7 @@ function setLayout(st, lay) {
   st.layout = lay;
   const L = LAYOUTS[lay - 1];
   st.nSeg = st.nStatic;
+  st.cum = st.cumStatic;
   for (let g = 0; g < L.guides.length; g++) {
     const q = L.guides[g];
     addSeg(st, q[0] * 65536, q[1] * 65536, q[2] * 65536, q[3] * 65536, 0, 0, 255);
