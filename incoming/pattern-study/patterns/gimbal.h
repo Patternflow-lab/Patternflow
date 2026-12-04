@@ -46,11 +46,11 @@ float sway = 0.06f;
 
 int16_t SIN[4096];  // Q14, 4096 steps a turn
 int16_t ATAN[1026]; // atan(i/1024) in 65536ths of a turn
-int16_t SIN96[96], COS96[96], SIN64[64], COS64[64];
+int16_t SIN96[96], COS96[96], SIN48[48], COS48[48];
 int32_t VRIG[9], VGLOBE[9];
 int32_t PERSP[1024];
 int32_t BRI[128];
-uint8_t PWIDE[256], PTHIN[256], PBEAD[256], PNOSE[256], PHALO[256], P1WIDE[32], P1THIN[32], P1HALO[60], P1RIB[42];
+uint8_t PWIDE[256], PTHIN[256], PBEAD[256], PNOSE[256], PHALO[256], P1WIDE[32], P1THIN[32], P1RIB[45];
 uint8_t BALL[45 * 45];
 uint8_t* fb = nullptr;  // 64 by 128 by 3, from PFMem
 
@@ -191,9 +191,9 @@ void setup() {
     SIN96[i] = (int16_t)PFMath::ifloor(sinf((float)i * (TWO_PI / 96.0f)) * 16384.0f + 0.5f);
     COS96[i] = (int16_t)PFMath::ifloor(cosf((float)i * (TWO_PI / 96.0f)) * 16384.0f + 0.5f);
   }
-  for (int i = 0; i < 64; i++) {
-    SIN64[i] = (int16_t)PFMath::ifloor(sinf((float)i * (TWO_PI / 64.0f)) * 16384.0f + 0.5f);
-    COS64[i] = (int16_t)PFMath::ifloor(cosf((float)i * (TWO_PI / 64.0f)) * 16384.0f + 0.5f);
+  for (int i = 0; i < 48; i++) {
+    SIN48[i] = (int16_t)PFMath::ifloor(sinf((float)i * (TWO_PI / 48.0f)) * 16384.0f + 0.5f);
+    COS48[i] = (int16_t)PFMath::ifloor(cosf((float)i * (TWO_PI / 48.0f)) * 16384.0f + 0.5f);
   }
   viewMat(VRIG, 28.0f, 16.0f);
   viewMat(VGLOBE, 28.0f, 26.0f);
@@ -203,8 +203,7 @@ void setup() {
   profile(PTHIN, 0.4f, 1.4f, 3);
   profile1(P1WIDE, 0.8f, 1.75f, 32);
   profile1(P1THIN, 0.4f, 1.4f, 32);
-  profile1(P1HALO, 0.6f, 3.8f, 60);
-  profile1(P1RIB, 1.4f, 2.6f, 42);
+  profile1(P1RIB, 1.2f, 2.8f, 45);
   profile(PBEAD, 1.3f, 2.4f, 4);
   profile(PNOSE, 1.7f, 2.9f, 4);
   profile(PHALO, 0.4f, 3.9f, 4);
@@ -557,7 +556,7 @@ static void drawRig() {
   int M[4][9];
   chain(M);
   static const int colsOf[4][2] = {{1, 2}, {2, 1}, {1, 0}, {0, 2}};
-  static int vx[65], vy[65], vb[65];
+  static int vx[49], vy[49], vb[49];
   for (int s = 0; s < 4; s++) {
     const int pr = pres[s];
     if (pr <= 0) continue;
@@ -569,17 +568,17 @@ static void drawRig() {
     vview(VRIG, Mi[cb], Mi[3 + cb], Mi[6 + cb], B);
     const int A0 = (r * A[0]) >> 7, A1 = (r * A[1]) >> 7, A2 = (r * A[2]) >> 7;
     const int B0 = (r * B[0]) >> 7, B1 = (r * B[1]) >> 7, B2 = (r * B[2]) >> 7;
-    for (int j = 0; j < 64; j++) {
-      const int c = COS64[j], sn = SIN64[j];
+    for (int j = 0; j < 48; j++) {
+      const int c = COS48[j], sn = SIN48[j];
       persp((A0 * c + B0 * sn) >> 21, (A1 * c + B1 * sn) >> 21, (A2 * c + B2 * sn) >> 21);
       vx[j] = PX;
       vy[j] = PY;
       vb[j] = (PB * (pr >> 8)) >> 8;
     }
-    vx[64] = vx[0];
-    vy[64] = vy[0];
-    vb[64] = vb[0];
-    for (int j = 0; j < 64; j++) lseg(vx[j], vy[j], vx[j + 1], vy[j + 1], vb[j], vb[j + 1], RING_COL[s][0], RING_COL[s][1], RING_COL[s][2], P1WIDE, 28);
+    vx[48] = vx[0];
+    vy[48] = vy[0];
+    vb[48] = vb[0];
+    for (int j = 0; j < 48; j++) lseg(vx[j], vy[j], vx[j + 1], vy[j + 1], vb[j], vb[j + 1], RING_COL[s][0], RING_COL[s][1], RING_COL[s][2], P1WIDE, 28);
   }
   const int p0 = pres[0] >> 8, p1 = pres[1] >> 8, p2 = pres[2] >> 8, p3 = pres[3] >> 8;
   stubs(0, 16384, 0, rad[0], rad[0], p0);
@@ -666,27 +665,23 @@ static void drawGlobe() {
     lseg(a[0], a[1], b[0], b[1], (df(a[2]) * 190) >> 8, (df(b[2]) * 190) >> 8, 110, 150, 200, P1THIN, 28);
   }
   const int len = trailLen;
-  for (int pass = 0; pass < 2; pass++) {
-    int last[3];
-    bool have = false;
-    for (int a = 0; a < len; a++) {
-      const int idx = (head - 1 - a) & 127;
-      int p[3];
-      gp(trailBuf[idx * 3], trailBuf[idx * 3 + 1], trailBuf[idx * 3 + 2], p);
-      if (have) {
-        const int ta = (int)fd((int64_t)(a - 1) * 255, len), tb = (int)fd((int64_t)a * 255, len);
-        const int ba = 150 + (((((255 - ta) * (255 - ta)) >> 8) * 105) >> 8);
-        const int bb = 150 + (((((255 - tb) * (255 - tb)) >> 8) * 105) >> 8);
-        const int cr = 200 - ((200 * ta) >> 8), cg = 255 - ((65 * ta) >> 8), cbb = 40 + ((130 * ta) >> 8);
-        const int da = (ba * df(last[2])) >> 8, db = (bb * df(p[2])) >> 8;
-        if (pass == 0) lseg(last[0], last[1], p[0], p[1], (da * 7) >> 3, (db * 7) >> 3, 30, 200, 150, P1HALO, 60);
-        else lseg(last[0], last[1], p[0], p[1], da, db, cr, cg, cbb, P1RIB, 42);
-      }
-      last[0] = p[0];
-      last[1] = p[1];
-      last[2] = p[2];
-      have = true;
+  int last[3];
+  bool have = false;
+  for (int a = 0; a < len; a++) {
+    const int idx = (head - 1 - a) & 127;
+    int p[3];
+    gp(trailBuf[idx * 3], trailBuf[idx * 3 + 1], trailBuf[idx * 3 + 2], p);
+    if (have) {
+      const int ta = (int)fd((int64_t)(a - 1) * 255, len), tb = (int)fd((int64_t)a * 255, len);
+      const int ba = 150 + (((((255 - ta) * (255 - ta)) >> 8) * 105) >> 8);
+      const int bb = 150 + (((((255 - tb) * (255 - tb)) >> 8) * 105) >> 8);
+      const int cr = 200 - ((200 * ta) >> 8), cg = 255 - ((65 * ta) >> 8), cbb = 40 + ((130 * ta) >> 8);
+      lseg(last[0], last[1], p[0], p[1], (ba * df(last[2])) >> 8, (bb * df(p[2])) >> 8, cr, cg, cbb, P1RIB, 45);
     }
+    last[0] = p[0];
+    last[1] = p[1];
+    last[2] = p[2];
+    have = true;
   }
   const int hi = (head - 1) & 127;
   int h[3];

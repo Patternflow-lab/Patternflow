@@ -31,11 +31,11 @@ const SIN = new Int16Array(4096);
 for (let i = 0; i < 4096; i++) SIN[i] = Math.round(Math.sin((i * 2 * Math.PI) / 4096) * 16384);
 const ATAN = new Int32Array(1026);
 for (let i = 0; i < 1026; i++) ATAN[i] = Math.round((Math.atan(i / 1024) / (2 * Math.PI)) * 65536);
-const SIN64 = new Int16Array(64);
-const COS64 = new Int16Array(64);
-for (let i = 0; i < 64; i++) {
-  SIN64[i] = Math.round(Math.sin((i * 2 * Math.PI) / 64) * 16384);
-  COS64[i] = Math.round(Math.cos((i * 2 * Math.PI) / 64) * 16384);
+const SIN48 = new Int16Array(48);
+const COS48 = new Int16Array(48);
+for (let i = 0; i < 48; i++) {
+  SIN48[i] = Math.round(Math.sin((i * 2 * Math.PI) / 48) * 16384);
+  COS48[i] = Math.round(Math.cos((i * 2 * Math.PI) / 48) * 16384);
 }
 const SIN96 = new Int16Array(96);
 const COS96 = new Int16Array(96);
@@ -92,8 +92,7 @@ function profile1(r0, r1, n) {
 }
 const P1WIDE = profile1(0.8, 1.75, 32);
 const P1THIN = profile1(0.4, 1.4, 32);
-const P1HALO = profile1(0.6, 3.8, 60);
-const P1RIB = profile1(1.4, 2.6, 42);
+const P1RIB = profile1(1.2, 2.8, 45);
 const PBEAD = profile(1.3, 2.4, 4);
 const PNOSE = profile(1.7, 2.9, 4);
 const PHALO = profile(0.4, 3.9, 4);
@@ -511,7 +510,7 @@ const CX16 = 512, CY16 = 592;
 function drawRig(st, fb) {
   const M = chain(st);
   const colsOf = [[1, 2], [2, 1], [1, 0], [0, 2]];
-  const vx = new Int32Array(65), vy = new Int32Array(65), vb = new Int32Array(65);
+  const vx = new Int32Array(49), vy = new Int32Array(49), vb = new Int32Array(49);
   for (let s = 0; s < 4; s++) {
     const pr = st.pres[s];
     if (pr <= 0) continue;
@@ -522,14 +521,14 @@ function drawRig(st, fb) {
     const B = vview(VRIG, Mi[cb], Mi[3 + cb], Mi[6 + cb]);
     const A0 = (r * A[0]) >> 7, A1 = (r * A[1]) >> 7, A2 = (r * A[2]) >> 7;
     const B0 = (r * B[0]) >> 7, B1 = (r * B[1]) >> 7, B2 = (r * B[2]) >> 7;
-    for (let j = 0; j < 64; j++) {
-      const c = COS64[j], sn = SIN64[j];
+    for (let j = 0; j < 48; j++) {
+      const c = COS48[j], sn = SIN48[j];
       persp((A0 * c + B0 * sn) >> 21, (A1 * c + B1 * sn) >> 21, (A2 * c + B2 * sn) >> 21);
       vx[j] = PX; vy[j] = PY; vb[j] = (PB * (pr >> 8)) >> 8;
     }
-    vx[64] = vx[0]; vy[64] = vy[0]; vb[64] = vb[0];
+    vx[48] = vx[0]; vy[48] = vy[0]; vb[48] = vb[0];
     const col = RING_COL[s];
-    for (let j = 0; j < 64; j++) lseg(fb, vx[j], vy[j], vx[j + 1], vy[j + 1], vb[j], vb[j + 1], col[0], col[1], col[2], P1WIDE, 28);
+    for (let j = 0; j < 48; j++) lseg(fb, vx[j], vy[j], vx[j + 1], vy[j + 1], vb[j], vb[j + 1], col[0], col[1], col[2], P1WIDE, 28);
   }
   // axles and beads where a ring hangs on the next
   const stubs = (axis, rIn, rOut, bright, col) => {
@@ -625,9 +624,8 @@ function drawGlobe(st, fb) {
   // the comet
   const len = st.trailLen;
   let last = null;
-  for (let pass = 0; pass < 2; pass++) {
-   last = null;
-   for (let a = 0; a < len; a++) {
+  last = null;
+  for (let a = 0; a < len; a++) {
     const idx = (st.head - 1 - a) & 127;
     const p = gp(st.trail[idx * 3], st.trail[idx * 3 + 1], st.trail[idx * 3 + 2]);
     if (last) {
@@ -635,12 +633,9 @@ function drawGlobe(st, fb) {
       const ba = 150 + ((((255 - ta) * (255 - ta)) >> 8) * 105 >> 8);
       const bb = 150 + ((((255 - tb) * (255 - tb)) >> 8) * 105 >> 8);
       const cr = 200 - ((200 * ta) >> 8), cg = 255 - ((65 * ta) >> 8), cbb = 40 + ((130 * ta) >> 8);
-      const da = (ba * df(last[2])) >> 8, db = (bb * df(p[2])) >> 8;
-      if (pass === 0) lseg(fb, last[0], last[1], p[0], p[1], (da * 7) >> 3, (db * 7) >> 3, 30, 200, 150, P1HALO, 60);
-      else lseg(fb, last[0], last[1], p[0], p[1], da, db, cr, cg, cbb, P1RIB, 42);
+      lseg(fb, last[0], last[1], p[0], p[1], (ba * df(last[2])) >> 8, (bb * df(p[2])) >> 8, cr, cg, cbb, P1RIB, 45);
     }
     last = p;
-   }
   }
   const hi = (st.head - 1) & 127;
   const h = gp(st.trail[hi * 3], st.trail[hi * 3 + 1], st.trail[hi * 3 + 2]);
