@@ -784,5 +784,10 @@
   "pneumatic": { "label": "기송관", "color": "#00ff2a" },
   "pinball": { "label": "핀볼", "color": "#c700e6" },
   "zbuffer": { "label": "깊이 버퍼", "color": "#00ccff" },
-  "seiche": { "label": "세이시", "color": "#2800d9" }
+  "seiche": { "label": "세이시", "color": "#2800d9" },
+  "winnowing": { "label": "키질", "color": "#d9a441" },
+  "louver": { "label": "차양 루버", "color": "#c8643c" },
+  "watercolor": { "label": "수채 번짐", "color": "#e07aa0" },
+  "lightshow": { "label": "드론 군무", "color": "#9c7cff" },
+  "bearing": { "label": "볼 베어링", "color": "#5a6b7a" }
 }
