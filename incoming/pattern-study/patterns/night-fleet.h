@@ -19,7 +19,7 @@
 // LEDs that adds it to a byte buffer. No libm call runs after setup(), nothing
 // is allocated after setup() (the 24 KB frame buffer, the 16 KB of trail
 // samples and the 8 KB of flower curves come from PFMem) and the statics come
-// to about 20 KB. Every clock is a 32-bit integer in microseconds, and every
+// to about 22 KB. Every clock is a 32-bit integer in microseconds, and every
 // drone's own luck is a hash of its number and a seed drawn once per flight.
 
 #pragma once
@@ -43,6 +43,7 @@ constexpr int H = 128;
 constexpr int NMAX = 200;
 constexpr int HIST = 20;
 constexpr int LMAX = 18;
+constexpr int NEAR = 3;
 constexpr int32_t SAMPLE_US = 45000;
 constexpr int32_t HOVER_MIN = 3100000;
 constexpr int32_t HOVER_SPAN = 3300000;
@@ -259,10 +260,10 @@ void setup() {
     if (y >= 118) {
       r = 2; g = 2; b = 7;
     } else if (y < 72) {
-      r = 2 + ((5 * y) / 72); g = 3 + ((7 * y) / 72); b = 12 + ((18 * y) / 72);
+      r = 2 + ((4 * y) / 72); g = 3 + ((6 * y) / 72); b = 11 + ((15 * y) / 72);
     } else {
       const int u = y - 72;
-      r = 7 + ((17 * u) / 45); g = 10 + ((11 * u) / 45); b = 30 + ((26 * u) / 45);
+      r = 6 + ((13 * u) / 45); g = 9 + ((9 * u) / 45); b = 26 + ((22 * u) / 45);
     }
     BG[y * 3] = (uint8_t)r; BG[y * 3 + 1] = (uint8_t)g; BG[y * 3 + 2] = (uint8_t)b;
   }
@@ -579,6 +580,7 @@ void genFigure(int kd, int n) {
   for (int c = 0; c < 6; c++) pal[c] = MOOD[mood * 6 + c];
   cx = 8192 + rr(-1, 1) * 256;
   legSeed = rnd32();
+  bK = 480 + (int)((legSeed >> 24) % 200u);
   switch (kd) {
     case 1: genOrb(n); break;
     case 2: genRings(n); break;
@@ -945,19 +947,41 @@ void draw() {
         const int bx = hxs[o], by = hys[o];
         const int dx = bx - ax, dy = by - ay;
         const int len = (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy);
+        if (len < 40) continue;  // not far enough from the last one drawn: wait for a later sample
         const int steps = 1 + (len / 90);
         const int w = ((((lum * 230 * (Lt + 1 - j)) / ((Lt + 1) * 256))) * (len < 64 ? len : 64)) >> 6;
+        if (w < 6) {
+          ax = bx; ay = by;
+          continue;
+        }
         for (int s = 1; s <= steps; s++) {
           const int qx = ax + (dx * s) / steps, qy = ay + (dy * s) / steps;
-          const int ix = qx >> 6, iy = qy >> 6;
-          const int k = (((qy >> 4) & 3) * 4 + ((qx >> 4) & 3)) * 9;
-          for (int yy = -1; yy <= 1; yy++) {
-            const int y = iy + yy;
-            if (y < 0 || y >= H) continue;
-            for (int xx = -1; xx <= 1; xx++) {
-              const int x = ix + xx;
-              if (x < 0 || x >= W) continue;
-              const int v = (TK[k + (yy + 1) * 3 + xx + 1] * w) >> 8;
+          if (j <= NEAR) {
+            // the bright end of the streak: a blob 3 by 3 LED
+            const int ix = qx >> 6, iy = qy >> 6;
+            const int k = (((qy >> 4) & 3) * 4 + ((qx >> 4) & 3)) * 9;
+            for (int yy = -1; yy <= 1; yy++) {
+              const int y = iy + yy;
+              if (y < 0 || y >= H) continue;
+              for (int xx = -1; xx <= 1; xx++) {
+                const int x = ix + xx;
+                if (x < 0 || x >= W) continue;
+                const int v = (TK[k + (yy + 1) * 3 + xx + 1] * w) >> 8;
+                if (!v) continue;
+                uint8_t* p = acc + (y * W + x) * 3;
+                int t = p[0] + ((cr * v) >> 8); p[0] = (uint8_t)(t > 255 ? 255 : t);
+                t = p[1] + ((cg * v) >> 8); p[1] = (uint8_t)(t > 255 ? 255 : t);
+                t = p[2] + ((cb * v) >> 8); p[2] = (uint8_t)(t > 255 ? 255 : t);
+              }
+            }
+          } else {
+            // the fading end: the same light shared between the four LEDs it falls among
+            const int ux = qx - 32, uy = qy - 32;
+            const int ix = ux >> 6, iy = uy >> 6, fx = ux & 63, fy = uy & 63;
+            for (int q = 0; q < 4; q++) {
+              const int x = ix + (q & 1), y = iy + (q >> 1);
+              if (x < 0 || x >= W || y < 0 || y >= H) continue;
+              const int v = (w * ((q & 1 ? fx : 64 - fx) * (q >> 1 ? fy : 64 - fy))) >> 12;
               if (!v) continue;
               uint8_t* p = acc + (y * W + x) * 3;
               int t = p[0] + ((cr * v) >> 8); p[0] = (uint8_t)(t > 255 ? 255 : t);

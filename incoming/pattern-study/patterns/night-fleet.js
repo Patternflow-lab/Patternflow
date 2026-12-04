@@ -11,9 +11,9 @@
 // @matrix 64x128
 // @knobs Figure=1..7, Fleet=0.5..4.2, Relay=0..1, Streak=0..1
 //
-// Knob 1: Figure. Which figure the fleet makes, an integer from 1 to 7 (rounded): 1 a sphere of latitude and longitude dots, 2 three to six concentric rings, 3 a single, double or triple helix, 4 a superformula flower of one to three layers, 5 a wave ribbon of three to six strands, 6 a galaxy of two to four arms, 7 a sheet of dots that folds. It opens at 1. Turn it and a quarter second later the whole fleet flies to a new figure of that kind; the figures after that are drawn at random, never the same twice running.
+// Knob 1: Figure. Which figure the fleet makes, an integer from 1 to 7 (rounded): 1 a sphere of latitude and longitude dots, 2 two to five concentric rings (fewer with a small fleet), 3 a single, double or triple helix, 4 a superformula flower of one to three layers, 5 a wave ribbon of three to five strands, 6 a galaxy of two to four arms, 7 a sheet of dots that folds. It opens at 1. Turn it and a quarter second later the whole fleet flies to a new figure of that kind; the figures after that are drawn at random, never the same twice running.
 // Knob 2: Fleet. How many drones fly, 0.5 to 4.2 times 48 in steps of 8: 24 at 0.5, 96 at the opening 2, 200 at 4.2. Few drones make a constellation of far-apart dots, many fuse into a line of light. Turn it and the fleet flies to a new figure of the same kind: new drones rise from the ground, extra ones go down and out.
-// Knob 3: Relay. How the departures are spread, 0 to 1. At 0 every drone leaves at once, the fleet bursts from one figure into the next; up to 0.33 they leave top to bottom, from 0.33 to 0.67 from the middle outward in a ripple, from 0.67 up in a spiral order, and the spread itself grows from nothing at 0 to 3.2 s at 1, so the waiting drones hang in place and peel away. It opens at 0.
+// Knob 3: Relay. How the departures are spread, 0 to 1. At 0 every drone leaves at once, the fleet bursts from one figure into the next; up to 0.33 they leave top to bottom, from 0.33 to 0.67 from the middle outward in a ripple, from 0.67 up in a spiral order, and the spread itself grows from nothing at 0 to 3.2 s at 1, so the waiting drones hang in place and peel away. It opens at 0, and the first lift-off from the field is spread over a further 0.9 s whatever the knob says.
 // Knob 4: Streak. The long-exposure tail, 0 to 1. At 0 each drone is a bare dot; at the opening 0.06 it trails about 0.2 s of its path (4 samples), 0.25 gives 9 samples, 0.5 gives 13 and 1 gives the full 18, 0.8 s of its flight as a streak of light.
 //
 // The picture. A deep indigo night with a low violet horizon and a black field below it. Every drone is a warm lamp, a 2 by 2 LED core with a soft one LED halo, drawn at a quarter of a LED. Each figure has its own mood, warm white at the start, then gold, rose, ice blue, lilac and mint, in two shades along the figure, and the colours of the old figure blend into the new one as the drones fly.
@@ -29,6 +29,7 @@ const H = 128;
 const NMAX = 200;
 const HIST = 20; // trail samples kept
 const LMAX = 18; // longest trail, in samples
+const NEAR = 3; // how many samples of it are drawn as a full blob
 const SAMPLE_US = 45000;
 const HOVER_MIN = 3100000;
 const HOVER_SPAN = 3300000;
@@ -128,10 +129,10 @@ for (let y = 0; y < H; y++) {
   if (y >= 118) {
     r = 2; g = 2; b = 7;
   } else if (y < 72) {
-    r = 2 + ((5 * y) / 72 | 0); g = 3 + ((7 * y) / 72 | 0); b = 12 + ((18 * y) / 72 | 0);
+    r = 2 + ((4 * y) / 72 | 0); g = 3 + ((6 * y) / 72 | 0); b = 11 + ((15 * y) / 72 | 0);
   } else {
     const u = y - 72;
-    r = 7 + ((17 * u) / 45 | 0); g = 10 + ((11 * u) / 45 | 0); b = 30 + ((26 * u) / 45 | 0);
+    r = 6 + ((13 * u) / 45 | 0); g = 9 + ((9 * u) / 45 | 0); b = 26 + ((22 * u) / 45 | 0);
   }
   BG[y * 3] = r; BG[y * 3 + 1] = g; BG[y * 3 + 2] = b;
 }
@@ -529,6 +530,7 @@ function genFigure(st, kind, n) {
   for (let c = 0; c < 6; c++) st.pal[c] = MOOD[st.mood * 6 + c];
   st.cx = 8192 + rr(-1, 1) * 256;
   st.seed = rnd32();
+  st.bK = 480 + ((st.seed >>> 24) % 200);
   switch (kind) {
     case 1: genOrb(st, n); break;
     case 2: genRings(st, n); break;
@@ -904,19 +906,41 @@ export function draw(display, params) {
         const bx = st.hxs[o], by = st.hys[o];
         const dx = bx - ax, dy = by - ay;
         const len = (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy);
+        if (len < 40) continue; // not far enough from the last one drawn: wait for a later sample
         const steps = 1 + ((len / 90) | 0);
         const w = ((((lum * 230 * (Lt + 1 - j)) / ((Lt + 1) * 256)) | 0) * (len < 64 ? len : 64)) >> 6;
+        if (w < 6) {
+          ax = bx; ay = by;
+          continue;
+        }
         for (let s = 1; s <= steps; s++) {
           const qx = ax + ((dx * s) / steps | 0), qy = ay + ((dy * s) / steps | 0);
-          const ix = qx >> 6, iy = qy >> 6;
-          const k = (((qy >> 4) & 3) * 4 + ((qx >> 4) & 3)) * 9;
-          for (let yy = -1; yy <= 1; yy++) {
-            const y = iy + yy;
-            if (y < 0 || y >= H) continue;
-            for (let xx = -1; xx <= 1; xx++) {
-              const x = ix + xx;
-              if (x < 0 || x >= W) continue;
-              const v = (TK[k + (yy + 1) * 3 + xx + 1] * w) >> 8;
+          if (j <= NEAR) {
+            // the bright end of the streak: a blob 3 by 3 LED
+            const ix = qx >> 6, iy = qy >> 6;
+            const k = (((qy >> 4) & 3) * 4 + ((qx >> 4) & 3)) * 9;
+            for (let yy = -1; yy <= 1; yy++) {
+              const y = iy + yy;
+              if (y < 0 || y >= H) continue;
+              for (let xx = -1; xx <= 1; xx++) {
+                const x = ix + xx;
+                if (x < 0 || x >= W) continue;
+                const v = (TK[k + (yy + 1) * 3 + xx + 1] * w) >> 8;
+                if (!v) continue;
+                const o3 = (y * W + x) * 3;
+                let t = acc[o3] + ((cr * v) >> 8); acc[o3] = t > 255 ? 255 : t;
+                t = acc[o3 + 1] + ((cg * v) >> 8); acc[o3 + 1] = t > 255 ? 255 : t;
+                t = acc[o3 + 2] + ((cb * v) >> 8); acc[o3 + 2] = t > 255 ? 255 : t;
+              }
+            }
+          } else {
+            // the fading end: the same light shared between the four LEDs it falls among
+            const ux = qx - 32, uy = qy - 32;
+            const ix = ux >> 6, iy = uy >> 6, fx = ux & 63, fy = uy & 63;
+            for (let q = 0; q < 4; q++) {
+              const x = ix + (q & 1), y = iy + (q >> 1);
+              if (x < 0 || x >= W || y < 0 || y >= H) continue;
+              const v = (w * ((q & 1 ? fx : 64 - fx) * (q >> 1 ? fy : 64 - fy))) >> 12;
               if (!v) continue;
               const o3 = (y * W + x) * 3;
               let t = acc[o3] + ((cr * v) >> 8); acc[o3] = t > 255 ? 255 : t;
