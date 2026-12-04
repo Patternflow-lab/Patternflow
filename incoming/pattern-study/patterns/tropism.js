@@ -589,6 +589,7 @@ function stepPlant(st, p) {
   st.age[p]++;
   st.ph[p]++;
   if (act === 1) {
+    st.nphr[p] = (st.nphr[p] + st.nrr[p]) >>> 0;
     let live = 0;
     for (let b = 0; b < 4; b++) {
       const bi = p * 4 + b;

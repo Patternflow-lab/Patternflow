@@ -648,6 +648,7 @@ static void stepPlant(int p) {
   age[p]++;
   phs[p]++;
   if (a == 1) {
+    nphr[p] += nrr[p];
     int live = 0;
     for (int b = 0; b < 4; b++) {
       const int bi = p * 4 + b;
