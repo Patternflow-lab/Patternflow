@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Four in One
 // Author:  patternflow-lab
-// Lineage: European 4-in-1 mail and its kin (6-in-1, Japanese 12-in-2 and an open Byzantine braid; the weaves from memory); the ring textures, the drape field and the lamp original, pattern round 341
+// Lineage: European 4-in-1 mail and its kin, 6-in-1, Japanese 12-in-2 and an open rolled braid (the weaves from memory); the ring textures, the drape field and the lamp original, pattern round 341
 // Twin:    incoming/pattern-study/patterns/four-in-one.js (the JavaScript is the source of truth)
 //
 // The device's copy of Four in One, in the form Pattern Lab's C++ export
@@ -10,17 +10,17 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. setup() paints the four weaves once into 5 KB of textures (rings drawn
-// as tubes with four by four samples a texel, so a ring is anti-aliased and
-// carries its own shadow where another lies over it) and builds the 2048
-// colour palette, the sine, the bump, glint and wave tables; that is the only
-// place sinf, cosf, sqrtf and powf run. A frame then does three things. update()
-// lays a grid of 17 by 33 nodes four LED apart, five folds of sine reads each,
-// and eases 153 patches of light and 512 ring glints with integer clocks that
-// wrap by themselves. draw() reads each row's four fields from the node rows
-// once and, per LED, blends two fields horizontally, reads one texture
-// texel, one glint and one palette entry: no multiply beyond the blends and
-// the row slide, no libm call, nothing allocated after setup(). The statics
-// are about 26 KB.
+// as tubes, four by four samples a texel, so a ring is anti-aliased and carries
+// its own shadow where another lies over it) and builds the 2048 colour palette
+// and the sine, bump, glint and wave tables; that is the only place sinf, cosf,
+// sqrtf, expf and powf run. A frame then does three things. update() works out a
+// grid of 17 by 33 nodes four LED apart, each one reading twelve folds as table
+// lookups, with what depends on the column or the row alone done once for it,
+// and moves 512 ring glints on integer clocks that wrap by themselves. draw()
+// reads each row's three packed fields from the node rows once and, per LED,
+// blends them across, reads one texel, one glint and one palette entry. While no
+// new weave is knitting in nothing asks which weave a LED belongs to. No libm
+// call, nothing allocated after setup(). The statics are about 30 KB.
 
 #pragma once
 #include <Arduino.h>

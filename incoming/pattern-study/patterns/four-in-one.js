@@ -5,16 +5,24 @@
 // Author:  patternflow-lab
 // Date:    2026-12-04
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: European 4-in-1 mail and its kin (6-in-1, Japanese 12-in-2 and an open Byzantine braid; the weaves from memory); the ring textures, the drape field and the lamp original, pattern round 341
+// Lineage: European 4-in-1 mail and its kin, 6-in-1, Japanese 12-in-2 and an open rolled braid (the weaves from memory); the ring textures, the drape field and the lamp original, pattern round 341
 // Round:   341
 // ===============================
 // @matrix 64x128
 // @knobs Weave=0..3, Pleats=1..4, Heft=-1..1, Jangle=0..1
 //
-// Knob 1: Weave.
-// Knob 2: Pleats.
-// Knob 3: Heft.
-// Knob 4: Jangle.
+// Knob 1: Weave. How the rings are linked, which is the form of the whole picture. Read rounded: 0, the opening, is 4-in-1, rings 8.6 by 5.4 LED leaning left and right in alternate rows in a herringbone, each through four neighbours; 1 is 6-in-1, smaller rings in a hexagonal mesh, each through six; 2 is a 12-in-2 style, large rings with a small one closing each corner; 3 is an open braid, every ring leaning the same way in diagonal ropes. A change does not cut: the new weave knits in from the top along a front that leans across the panel and runs down at 150 LED/s, reaching the foot in about 1.3 s.
+// Knob 2: Pleats. How many folds hang across the cloth. The main fold is 64 LED wide at 1, 32 at 2, the opening, and 16 at 4; four more sit at 0.85, 1.25, 1.8 and 2.3 times its width, so at 2 the pleats run 27 to 74 LED across. A fold shades the rings (a crest keeps the light, a trough keeps a fifth of it), drags them sideways and down, and carries the lamp's band where its slope turns to the lamp. At 4 the main pleat is hardly wider than one ring and the cloth reads as ribbed; at 1 the whole panel is one soft swell.
+// Knob 3: Heft. How heavy the cloth hangs. At 1 the rings narrow by about a fifth across and stretch down, the top of the cloth more than the foot, as if each row carried all the rows below it. At -1 the cloth is slack: the rings go broad and flat, crowded at the top and pulled out at the foot. At 0 they are as drawn.
+// Knob 4: Jangle. How loose the rings are. At 0 the rows hold still against each other and a shake barely marks the cloth (a third of its full strength). At 1 neighbouring rows slide against each other by up to 2 LED in two ripples that run down the cloth, and every shake that comes down is nearly three times as strong. The opening, 0.06, shows only a tremble.
+//
+// The picture. A cloth of steel rings hangs from the top edge, 150 to 230 rings on the panel by the weave, each drawn as a tube two LED across with a lit side, a dark side and a bright line along the crown, and a shadow where another ring lies over it. Steel is a cool grey-blue that goes to cream on a crown and to a blue-black in the voids between rings. A lamp stands off to one side: its pool wanders over the cloth and warms what it touches to amber, and a narrower band of sheen sits where a fold's slope turns to it. Every ring has a glint of its own that flashes once every 1.2 to 2.5 s, never together. The cloth is never still: twelve folds drift across it on twelve phases, five that move the rings and shade them and seven that only carry light, each easing to a new drift and depth every 2 to 4.5 s.
+//
+// The shakes. About every 3 to 8 s, the first at 1.1 s, a shake enters at the top and runs down at 40 to 71 LED/s as a wave 18 LED long: rows slide against each other, the rings rise and fall, and a glow runs with it. Up to three are on the cloth at once. Jangle sets how hard.
+//
+// The clocks. Every clock is a 32-bit microsecond accumulator that wraps by itself, and no two share a period: the lamp's pool goes round in 10.2 s across and 15.9 s down, its band in 28.8 s, the sway of the folds in 33 s, a ripple of glitter in 1.4 s, the two rattle ripples in 0.96 and 2.06 s, and each fold's drift is a random walk. Nothing counts frames or time since the start, so the picture does not come back.
+//
+// The device twin, four-in-one.h, draws the same frames: the four weaves are painted once at load into 5 KB of textures by supersampling elliptical rings (the only place a sine or a root is taken), a palette of 2048 colours holds every mix of shade, fold light and lamp, and from there everything is integer arithmetic. Every random number is one 32-bit draw, 13 when the folds pick new targets and 2 at each shake, so a .h that draws esp_random() where this draws Math.random() matches it frame for frame.
 
 const W = 64;
 const H = 128;
