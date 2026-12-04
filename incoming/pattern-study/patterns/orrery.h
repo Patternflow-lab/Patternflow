@@ -10,19 +10,20 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. The picture is built in a 24 KB frame buffer from PFMem and sent once.
-// A frame fills the 8192 LEDs with a ground row and a halo read, then paints
-// over them: the table, one row at a time, by two reads of a squared-distance
-// table; the planets and the sun as soft discs of at most 7 LED across, each
-// pixel two multiplies for its place on the sphere and a square-root table
-// read; the arms, the stem, the glints and the gear spokes as tapering lines
-// that cover a LED per column; and the three gears, whose teeth are one table
-// read of an arctangent and one multiply a LED. Nothing is a float after
-// setup() and no libm call runs there. setup() builds a 1024-step sine, a
-// square-root table, an arctangent table, the halo, the corona, the table's
-// colours and the sun's colours (about 9 KB of statics) and allocates the
-// frame (24 KB) and the orbit mask (8 KB) once. The clocks are 32-bit
-// integers that gain a whole number of steps a microsecond and wrap by
-// themselves.
+// A frame fills the 8192 LEDs from a ground row and a halo table (one read,
+// three multiplies), then paints over them: the table a row at a time from a
+// squared-distance table, the sun and the planets as discs of 5 to 7 LED
+// across (a sphere read is two multiplies for its place on the ball and one
+// square-root table read, a mix is three more), the arms, the stem, the
+// glints and the gear spokes as tapering lines that cover a LED a column, and
+// the three gears, whose teeth cost one arctangent table read and one
+// multiply a LED. No libm call runs after setup() and no float reaches a LED.
+// setup() builds a 1024-step sine, a square-root table, an arctangent table,
+// the halo, the corona, the table's colours and the sun's colours (9.5 KB of
+// statics) and allocates the frame (24 KB) and the orbit mask (8 KB) once.
+// The heaviest setting, eight planets with three beads each, costs about a
+// third more than the opening. The clocks are 32-bit integers that gain a
+// whole number of steps a microsecond and wrap by themselves.
 
 #pragma once
 #include <Arduino.h>
@@ -201,6 +202,11 @@ void advance(int us) {
     const int fd = f + ((f * DET[i]) >> 12);
     const int inc = (x >> 12) * fd + (((x & 4095) * fd) >> 12);
     if (i == 0) inc0 = inc;
+    if (first) {
+      // open a third of the gear set's turn on, so that the arms stand in a star of three rays and not in one line
+      ph[i] = (uint32_t)f * 349525u;
+      mph[i] = (uint32_t)(i + 1) * 0x9e3779b9u;
+    }
     ph[i] += (uint32_t)inc;
     mph[i] += (uint32_t)us * (uint32_t)MOONRATE[i];
     const int rt = i < nn ? RMIN * 256 + (((RMAX - RMIN) * 256 * i) / (nn - 1)) : RMAX * 256;
