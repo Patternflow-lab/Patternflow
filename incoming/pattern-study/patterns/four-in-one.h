@@ -41,7 +41,8 @@ constexpr int FRAME_H = 128;
 constexpr int GW = 17;
 constexpr int GH = 33;
 constexpr int NWV = 4;
-constexpr int NF = 5;
+constexpr int NG = 5;
+constexpr int NF = 12;
 
 // knobs, opening where the Lab opens them
 float weave = 0.0f;
@@ -126,13 +127,12 @@ static void pick(float X, float Y) {
 // ---- state -------------------------------------------------------------------
 bool inited = false;
 int wc = 0, wn = 0, n8 = 512, h8 = 0, j8 = 15;
-uint32_t fp[NF] = {0x1234abcdu, 0x5bd1e995u, 0x7f4a7c15u, 0x3c6ef372u, 0x510e527fu};
+uint32_t fp[NF] = {0x1234abcdu, 0x5bd1e995u, 0x7f4a7c15u, 0x3c6ef372u, 0x510e527fu, 0x2545f491u, 0x6c8e9cf5u, 0x1b873593u, 0x4f1bbcdcu, 0x7a3c5d19u, 0x0f1e2d3cu, 0x39b4a7e1u};
 uint32_t lxc = 0x243f6a88u, lyc = 0x13198a2eu, lgc = 0x03707344u, rac = 0, rbc = 0x452821e6u, gwc = 0, swc = 0x6a09e667u;
 int shockIn = 1100000, nw = 0;
 int wy[4], wa[4], wv[4], wk[4];
 int fy = -(1 << 30);
-int tIn = 0, tn = 0, jIn = 2000000;
-int16_t cvv[170], ctt[170];
+int jIn = 2000000;
 int jr[2 * NF], jt[2 * NF];
 uint32_t gph[512];
 uint8_t G[512];
@@ -140,13 +140,13 @@ int16_t DU[GW * GH], DV[GW * GH], RR[GW * GH];
 int32_t PM[GW * GH];
 int U0c[FRAME_W], U0n[FRAME_W], V0c[FRAME_H], V0n[FRAME_H];
 
-static const int MUL[NF] = {256, 300, 140, 205, 110};
-static const int VK[NF] = {360, -270, 510, -390, 195};
-static const int GYK[NF] = {36, -52, 24, -32, 48};
-static const int EPSK[NF] = {70, 70, 70, 70, 70};
-static const int SLK[NF] = {64, 64, 64, 64, 64};
-static const int CRK[NF] = {64, 64, 64, 64, 64};
-static const int SWK[NF] = {150, -120, 190, 100, -170};
+static const int MUL[NF] = {256, 300, 140, 205, 110, 310, 230, 400, 270, 350, 200, 380};
+static const int VK[NF] = {360, -270, 510, -390, 195, 450, -330, 250, -480, 300, -210, 420};
+static const int GYK[NF] = {36, -52, 24, -32, 48, 90, -130, 70, -160, 110, -80, 150};
+static const int EPSK[NG] = {70, 70, 70, 70, 70};
+static const int SLK[NG] = {64, 64, 64, 64, 64};
+static const int CRK[NF] = {70, 70, 70, 70, 70, 35, 35, 35, 35, 35, 35, 35};
+static const int SWK[NF] = {150, -120, 190, 100, -170, 130, -90, 160, -140, 110, -180, 90};
 
 inline int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
@@ -239,7 +239,7 @@ void setup() {
     for (int s = 0; s < 32; s++)
       for (int p3 = 0; p3 < 8; p3++)
         for (int m3 = 0; m3 < 8; m3++) {
-          const float v = (float)s / 31.0f, p = 0.32f + 0.68f * ((float)p3 / 7.0f), m = (float)m3 / 7.0f;
+          const float v = (float)s / 31.0f, p = 0.2f + 0.8f * ((float)p3 / 7.0f), m = (float)m3 / 7.0f;
           float rgb[3];
           if (s == 0) {
             rgb[0] = 5.0f + m * 18.0f;
@@ -285,7 +285,6 @@ void setup() {
     GR[i] = (uint16_t)(1700 + (((h >> 11) * 40503u) >> 16) % 1900u);
   }
   for (int k = 0; k < NF; k++) jr[NF + k] = jt[NF + k] = 170 << 4;
-  for (int i = 0; i < 170; i++) cvv[i] = ctt[i] = 128 << 4;
   inited = false;
 }
 
@@ -309,7 +308,7 @@ static void step(int wT, uint32_t us) {
     wn = wT;
   }
   int FX[NF];
-  for (int k = 0; k < NF; k++) FX[k] = (n8 * MUL[k]) >> 8;
+  for (int k = 0; k < NF; k++) FX[k] = k < NG ? (n8 * MUL[k]) >> 8 : (MUL[k] * (260 + (n8 >> 3))) >> 8;
   jIn -= (int)us;
   if (jIn <= 0) {
     jIn = 2000000 + (int)(((uint64_t)(esp_random() >> 8) * 2500000u) >> 24);
@@ -321,18 +320,11 @@ static void step(int wT, uint32_t us) {
   }
   for (int i = 0; i < 2 * NF; i++) jr[i] += ((jt[i] - jr[i]) * (int)us + (1 << 21)) >> 22;
   for (int k = 0; k < NF; k++) {
-    const int rate = (((FX[k] * VK[k]) >> 6) * (256 + (jr[k] >> 4))) >> 8;
+    const int rate = (((VK[k] * (512 + FX[k])) >> 7) * (256 + (jr[k] >> 4))) >> 8;
     fp[k] += us * (uint32_t)rate;
   }
   gwc += us * 3030u;
   swc += us * 130u;
-  tIn -= (int)us;
-  while (tIn <= 0) {
-    tIn += 40000;
-    ctt[tn] = (int16_t)((int)(esp_random() >> 24) << 4);
-    tn = tn == 152 ? 0 : tn + 1;
-  }
-  for (int i = 0; i < 153; i++) cvv[i] += (int16_t)((((int)ctt[i] - (int)cvv[i]) * (int)us + (1 << 20)) >> 21);
   lxc += us * 420u;
   lyc += us * 270u;
   lgc += us * 149u;
@@ -378,13 +370,15 @@ static void step(int wT, uint32_t us) {
 
   // drape and lamp on a grid of nodes four LED apart
   const int eps = 66 + ((12 * n8) >> 8);
-  int A[NF], CR[NF], SL[NF], ph[NF];
+  int A[NG], SL[NG], CR[NF], ph[NF];
   for (int k = 0; k < NF; k++) {
     const int am = jr[NF + k] >> 4;
-    A[k] = ((((eps * EPSK[k]) >> 8) * am >> 8) * 2611) / FX[k];
-    CR[k] = (CRK[k] * am) >> 8;
-    SL[k] = (SLK[k] * am) >> 8;
+    CR[k] = k < NG ? (CRK[k] * am) >> 8 : (((CRK[k] * am) >> 8) * (128 + ((n8 * 3) >> 3))) >> 8;
     ph[k] = (int)(fp[k] >> 22);
+    if (k < NG) {
+      A[k] = ((((eps * EPSK[k]) >> 8) * am >> 8) * 2611) / FX[k];
+      SL[k] = (SLK[k] * am) >> 8;
+    }
   }
   const int xl = 32 + ((SIN[lxc >> 22] * 44) >> 14);
   const int yl = 64 + ((SIN[lyc >> 22] * 80) >> 14);
@@ -397,7 +391,7 @@ static void step(int wT, uint32_t us) {
     for (int gx = 0; gx < GW; gx++) {
       const int x = gx * 4;
       int du = 0, dv = 0, cs = 0, sl = 0;
-      for (int k = 0; k < NF; k++) {
+      for (int k = 0; k < NG; k++) {
         const int idx = (((x * FX[k]) >> 4) + ((y * GYK[k]) >> 3) + ph[k] + ((swv * SWK[k]) >> 14)) & 1023;
         const int s = SIN[idx], c = SIN[(idx + 256) & 1023];
         du += (A[k] * s) >> 14;
@@ -405,15 +399,17 @@ static void step(int wT, uint32_t us) {
         cs += (CR[k] * c) >> 14;
         sl += (SL[k] * s) >> 14;
       }
+      for (int k = NG; k < NF; k++) {
+        const int idx = (((x * FX[k]) >> 4) + ((y * GYK[k]) >> 3) + ph[k] + ((swv * SWK[k]) >> 14) + 256) & 1023;
+        cs += (CR[k] * SIN[idx]) >> 14;
+      }
       const int dx = x - xl, dy = y - yl;
       const int d2 = (dx * dx + dy * dy) >> 4;
       const int mSpot = BUMP[d2 > 255 ? 255 : d2];
       int z = (sl << 6) - g0;
       z = (z < 0 ? -z : z) >> 5;
       const int mBand = BUMP[z > 255 ? 255 : z];
-      const int c0 = (gy >> 1) * 9 + (gx >> 1), fx = gx & 1, fyy = gy & 1;
-      const int cl = (((cvv[c0] * (2 - fx) + cvv[c0 + 1] * fx) * (2 - fyy) + (cvv[c0 + 9] * (2 - fx) + cvv[c0 + 10] * fx) * fyy)) >> 6;
-      int m = 30 + ((cl * 110) >> 8) + ((mSpot * 130) >> 8) + ((mBand * (60 + ((mSpot * 100) >> 8))) >> 8);
+      int m = 46 + ((mSpot * 130) >> 8) + ((mBand * (60 + ((mSpot * 100) >> 8))) >> 8);
       const int p = 128 - ((400 * cs) >> 8);
       const int gi = (gw0 + ((x * 11) >> 4) + ((y * 17) >> 4)) & 1023;
       m += SIN[gi] > 0 ? (SIN[gi] * 45) >> 14 : 0;
@@ -437,7 +433,7 @@ static void step(int wT, uint32_t us) {
   }
   for (int i = 0; i < 512; i++) {
     gph[i] += us * (uint32_t)GR[i];
-    G[i] = (uint8_t)((GLT[gph[i] >> 22] * 220) >> 8);
+    G[i] = (uint8_t)((GLT[gph[i] >> 22] * 330) >> 8);
   }
   densities(wc, U0c, V0c);
   densities(wn, U0n, V0n);
