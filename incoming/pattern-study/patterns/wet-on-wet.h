@@ -47,7 +47,7 @@ constexpr int PMAX = 16383;
 constexpr int KW = 60;     // Q8 of a gap that crosses a wet edge in one step
 constexpr int D0 = 3;      // the gap a dry edge ignores, before the grain adds to it
 constexpr int DW = 1;      // and a wet one
-constexpr int WC = 14;     // the film that runs downhill
+constexpr int WC = 10;     // the film that runs downhill
 constexpr int PCARRY = 236;  // Q8 of the pigment that rides a flow
 constexpr int KD = 40;     // mixing between wet neighbours
 constexpr int LIFT = 72;   // Q8 of a dry stain that new water takes back up
@@ -75,9 +75,9 @@ const int AB[12] = {
   110, 280, 520,   // burnt sienna
   330, 300, 160,   // indigo
 };
-const int PAPER[3] = {156, 138, 108};
+const int PAPER[3] = {168, 150, 118};
 // the most light a glaze can take: a deep glaze is dark, not black
-const int CAP[3] = {147, 130, 102};
+const int CAP[3] = {158, 141, 111};
 
 // the sheet
 uint8_t w[NC];
@@ -469,10 +469,10 @@ inline void readKnobs() {
   ld = wet16 < 512 ? 700 - ((wet16 * 400) >> 9) : 300 - (((wet16 - 512) * 140) >> 9);
   gateT = wet16 < 400 ? ((400 - wet16) * 100) / 400 : 0;
   gateS = 192 + (tooth16 >> 3);
-  dT = 3 + ((tooth16 * 22) >> 10);
+  dT = 2 + ((tooth16 * 40) >> 10);
   rdQ = 384 + ((bloom16 * 640) >> 10);
   wd = 150 + ((bloom16 * 90) >> 10);
-  gq = (tilt16 * 190) >> 10;
+  gq = (tilt16 * 250) >> 10;
 }
 
 void setup() {
@@ -583,10 +583,10 @@ void draw() {
     dirty = false;
   }
   const int aG = (tooth16 * 4) >> 4;
-  const int aS = tooth16 >> 5;
-  const int pS = 20 + (tooth16 >> 4);
-  const int amp = 6 + (tooth16 >> 5);
-  const int pR = 60 + (tooth16 >> 3);
+  const int aS = tooth16 >> 4;
+  const int pS = tooth16 >> 3;
+  const int amp = 4 + (tooth16 >> 4);
+  const int pR = tooth16 >> 2;
   // a lamp low over the sheet turns slowly round it, so the relief of the paper catches light on one side and then another
   const int la = (int)((tL >> 24) + (uint32_t)((SIN[tM >> 24] * 24) >> 14)) & 255;
   const int kx = ((SIN[(la + 64) & 255] >> 6) * pR) >> 8, ky = ((SIN[la] >> 6) * pR) >> 8;

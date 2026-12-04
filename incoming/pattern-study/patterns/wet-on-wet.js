@@ -35,7 +35,7 @@ const PMAX = 16383;
 const KW = 60; // Q8 of a gap that crosses a wet edge in one step
 const D0 = 3; // the gap a dry edge ignores, before the grain adds to it
 const DW = 1; // and a wet one
-const WC = 14; // the film that runs downhill
+const WC = 10; // the film that runs downhill
 const PCARRY = 236; // Q8 of the pigment that rides a flow
 const KD = 40; // mixing between wet neighbours
 const LIFT = 72; // Q8 of a dry stain that new water takes back up
@@ -99,9 +99,9 @@ const AB = [
   110, 280, 520, // burnt sienna
   330, 300, 160, // indigo
 ];
-const PAPER = [156, 138, 108];
+const PAPER = [168, 150, 118];
 // the most light a glaze can take: a deep glaze is dark, not black
-const CAP = [147, 130, 102];
+const CAP = [158, 141, 111];
 
 // one 32-bit random draw; the twin's esp_random()
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
@@ -490,10 +490,10 @@ function knobs(st, kv) {
   st.ld = st.wet16 < 512 ? 700 - ((st.wet16 * 400) >> 9) : 300 - (((st.wet16 - 512) * 140) >> 9);
   st.gateT = st.wet16 < 400 ? Math.floor(((400 - st.wet16) * 100) / 400) : 0;
   st.gateS = 192 + (st.tooth16 >> 3);
-  st.dT = 3 + ((st.tooth16 * 22) >> 10);
+  st.dT = 2 + ((st.tooth16 * 40) >> 10);
   st.rdQ = 384 + ((st.bloom16 * 640) >> 10);
   st.wd = 150 + ((st.bloom16 * 90) >> 10);
-  st.gq = (st.tilt16 * 190) >> 10;
+  st.gq = (st.tilt16 * 250) >> 10;
 }
 
 export function setup(params) {
@@ -546,10 +546,10 @@ export function draw(display, params) {
     st.dirty = false;
   }
   const aG = (st.tooth16 * 4) >> 4;
-  const aS = st.tooth16 >> 5;
-  const pS = 20 + (st.tooth16 >> 4);
-  const amp = 6 + (st.tooth16 >> 5);
-  const pR = 60 + (st.tooth16 >> 3);
+  const aS = st.tooth16 >> 4;
+  const pS = st.tooth16 >> 3;
+  const amp = 4 + (st.tooth16 >> 4);
+  const pR = st.tooth16 >> 2;
   // a lamp low over the sheet turns slowly round it, so the relief of the paper catches light on one side and then another
   const la = ((st.tL >>> 24) + ((SIN[st.tM >>> 24] * 24) >> 14)) & 255;
   const kx = ((SIN[(la + 64) & 255] >> 6) * pR) >> 8, ky = ((SIN[la] >> 6) * pR) >> 8;
