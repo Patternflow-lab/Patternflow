@@ -166,7 +166,7 @@ function newState() {
   return {
     ready: false, rings: 3, lock16: 0, trailLen: 20, swayQ: 154, base: 0, b0: 0,
     q: [Q, 0, 0, 0],
-    ph: [0x683b4d19, 0xbae4f0fe, 0x5dca4f1e, 0x2153718c, 0xe5b0bd32, 0xaaec84dc],
+    ph: [0x5a5d52f8, 0x9e05243d, 0x62cfe94d, 0x720cff1d, 0x8bbebb36, 0xb7b9329c],
     spin: 0, aHold: 0,
     tgt: [0, 0, 0, 0], ang: [0, 0, 0, 0], vel: [0, 0, 0, 0],
     pres: [0, 65536, 65536, 65536], rad: [28 * 16, 28 * 16, 21 * 16, 14 * 16], rotor: 8 * 16,
@@ -177,7 +177,7 @@ function newState() {
 
 const RADII = {
   2: { r: [28, 28, 20, 20], pres: [0, 1, 1, 0], rotor: 10 },
-  3: { r: [28, 28, 21, 14], pres: [0, 1, 1, 1], rotor: 8 },
+  3: { r: [28, 28, 21, 14], pres: [0, 1, 1, 1], rotor: 7 },
   4: { r: [28, 23, 18, 13], pres: [1, 1, 1, 1], rotor: 7.5 },
 };
 
@@ -293,8 +293,8 @@ function step(st, us, first) {
   st.rotor += fl(((rd.rotor * 16 - st.rotor) * us) / 400000);
   // the nose, kept every third of a second
   st.acc += us;
-  if (st.acc >= 50000) {
-    st.acc -= 50000;
+  if (st.acc >= 100000) {
+    st.acc -= 100000;
     const M = chain(st);
     const n = noseVec(st, M[3]);
     const h = st.head & 127;
@@ -359,7 +359,7 @@ export function update(dt, input, params) {
     }
     st.rotor = rd.rotor * 16;
     advance(st, 16667, true);
-    advance(st, 6600000, false);
+    advance(st, 13200000, false);
   }
   advance(st, Math.round(dt * 1e6), false);
 }
@@ -535,9 +535,9 @@ function drawGlobe(st, fb) {
       if (!v) continue;
       const x = 32 - 22 + i, y = 101 - 22 + j;
       const o = (y * W + x) * 3;
-      fb[o] = 6 + ((v * 40) >> 8);
-      fb[o + 1] = 12 + ((v * 84) >> 8);
-      fb[o + 2] = 24 + ((v * 118) >> 8);
+      fb[o] = 5 + ((v * 22) >> 8);
+      fb[o + 1] = 10 + ((v * 52) >> 8);
+      fb[o + 2] = 22 + ((v * 80) >> 8);
     }
   const gp = (a, b, c) => {
     const v = vview(VGLOBE, a, b, c);
