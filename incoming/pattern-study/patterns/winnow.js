@@ -43,11 +43,15 @@ const WIDTH = [512, 512, 640, 512, 768]; // Q8 LED
 const TRAIL = [80, 10, 24, 6, 4]; // Q8 seconds of streak
 const TRAILMAX = [4, 2, 2, 1, 1];
 const LCOL = [236, 196, 104, 226, 124, 22, 184, 118, 76, 132, 142, 170, 150, 82, 50];
-const PCOL = [255, 180, 36, 255, 134, 16, 214, 120, 70, 184, 192, 222, 206, 116, 70];
+const PCOL = [255, 180, 36, 255, 134, 16, 214, 120, 70, 146, 154, 182, 206, 116, 70];
 
-// sine in Q14, 1024 steps a turn
+// sine in Q14, 1024 steps a turn: a parabola lifted by the 0.225 correction, integers only so the twin's table is the same table
 const SIN = new Int16Array(1024);
-for (let i = 0; i < 1024; i++) SIN[i] = Math.round(Math.sin((i * 2 * Math.PI) / 1024) * 16384);
+for (let i = 0; i < 1024; i++) {
+  const h = i & 511, t = (h * (512 - h)) >> 2;
+  const y = t + ((((t * (t - 16384)) >> 14) * 3686) >> 14);
+  SIN[i] = i < 512 ? y : -y;
+}
 
 // wind by row, Q8: slower near the ground
 const PROF = new Int16Array(128);
@@ -129,7 +133,7 @@ function flight(st, sub) {
   const uq = st.uq, gq = st.gq;
   // the wind's puffs, then the eddies' size
   const puff = (SIN[st.pA >>> 22] + SIN[st.pB >>> 22]) >> 1;
-  const um = uq + ((uq * ((gq * puff) >> 14)) >> 13);
+  const um = uq + (((uq * ((gq * puff) >> 14)) * 3) >> 14);
   const au = ((uq + 512) * gq) >> 12;
   const av = (au * 3) >> 2;
   const i1 = st.p1 >>> 22, i2 = st.p2 >>> 22, i3 = st.p3 >>> 22;
@@ -290,7 +294,7 @@ export function update(dt, input, params) {
   const kv = (input && input.knobValues) || [0, 2, 0, 0.06];
   let nk = 4 + Math.floor(kv[0] + 0.5);
   nk = nk < 2 ? 2 : nk > 5 ? 5 : nk;
-  let gq = Math.floor(kv[1] * 682.6667 + 0.5);
+  let gq = Math.floor(kv[1] * 1024 + 0.5);
   gq = gq < 0 ? 0 : gq > 4096 ? 4096 : gq;
   let fq = Math.floor((kv[2] + 1) * 1365.3333 + 0.5);
   fq = fq < 0 ? 0 : fq > 4096 ? 4096 : fq;
@@ -372,6 +376,18 @@ function drawScene(st) {
       fb[o++] = b > 255 ? 255 : b;
     }
   }
+  // the low sun: a half disc on the horizon at the right
+  for (let y = 103; y < GY; y++)
+    for (let x = 46; x < W; x++) {
+      const d2 = (x - 56) * (x - 56) + (y - GY) * (y - GY);
+      if (d2 >= 100) continue;
+      let a = (100 - d2) * 6;
+      a = a > 150 ? 150 : a;
+      const o = (y * W + x) * 3;
+      fb[o] += ((255 - fb[o]) * a) >> 8;
+      fb[o + 1] += ((206 - fb[o + 1]) * a) >> 8;
+      fb[o + 2] += ((120 - fb[o + 2]) * a) >> 8;
+    }
   for (let y = GY; y < H; y++) {
     const d = y - GY;
     const fade = 256 - d * 9;
@@ -437,7 +453,7 @@ function drawScene(st) {
     const sx = -((vx * 256) / m | 0), sy = -((vy * 256) / m | 0);
     const lx = ex >> 8, ly = ey >> 8;
     const gl = lx >= 0 && lx < W && ly >= 0 && ly < GY ? (GLX[lx] * GLY[ly]) >> 8 : 0;
-    const glint = 80 + ((SIN[(tg + st.seed[i] * 5) & 1023] + 16384) >> 8);
+    const glint = k >= 3 ? 224 : 80 + ((SIN[(tg + st.seed[i] * 5) & 1023] + 16384) >> 8);
     const lum = (glint * (256 + (gl >> 2))) >> 8;
     let r = (PCOL[k * 3] * lum) >> 8, g = (PCOL[k * 3 + 1] * lum) >> 8, b = (PCOL[k * 3 + 2] * lum) >> 8;
     r = r > 255 ? 255 : r; g = g > 255 ? 255 : g; b = b > 255 ? 255 : b;

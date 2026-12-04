@@ -16,7 +16,7 @@
 // in a 24 KB buffer from PFMem: sky rows from a table, the glow as the product
 // of a column curve and a row curve, the heaps column by column, and every
 // particle as one to five soft boxes of up to 4 by 4 LED. No libm call runs
-// after setup() (the sine is the one table built from libm), nothing is
+// after setup() (nor in it), nothing is
 // allocated after it, and the statics come to about 11 KB. The first update
 // runs the world 125 s ahead in steps of an eighth of a second, once, so the
 // heaps are already standing. The clocks are 32-bit integers that wrap by
@@ -58,7 +58,7 @@ static const int WIDTH[5] = {512, 512, 640, 512, 768};  // Q8 LED
 static const int TRAIL[5] = {80, 10, 24, 6, 4};  // Q8 seconds of streak
 static const int TRAILMAX[5] = {4, 2, 2, 1, 1};
 static const int LCOL[15] = {236, 196, 104, 226, 124, 22, 184, 118, 76, 132, 142, 170, 150, 82, 50};
-static const int PCOL[15] = {255, 180, 36, 255, 134, 16, 214, 120, 70, 184, 192, 222, 206, 116, 70};
+static const int PCOL[15] = {255, 180, 36, 255, 134, 16, 214, 120, 70, 146, 154, 182, 206, 116, 70};
 static const int TOPS[5] = {0, 2, 1, 3, 4};  // the top kind of a column, lightest first
 
 // knobs, opening where the Lab opens them
@@ -127,7 +127,7 @@ inline void deposit(int k, int x) {
 
 // every particle for sub steps of the world: wind, drag, gravity, landing
 void flight(int sub) {
-  const int um0 = uq + ((uq * ((gq * ((SIN[pA >> 22] + SIN[pB >> 22]) >> 1)) >> 14)) >> 13);
+  const int um0 = uq + (((uq * ((gq * ((SIN[pA >> 22] + SIN[pB >> 22]) >> 1)) >> 14)) * 3) >> 14);
   const int au = ((uq + 512) * gq) >> 12;
   const int av = (au * 3) >> 2;
   const int i1 = (int)(p1 >> 22), i2 = (int)(p2 >> 22), i3 = (int)(p3 >> 22);
@@ -285,8 +285,11 @@ void tick(int sub) {
 }
 
 void setup() {
-  for (int i = 0; i < 1024; i++)
-    SIN[i] = (int16_t)PFMath::ifloor(sinf((float)i * (TWO_PI / 1024.0f)) * 16384.0f + 0.5f);
+  for (int i = 0; i < 1024; i++) {
+    const int hh = i & 511, t = (hh * (512 - hh)) >> 2;
+    const int y = t + ((((t * (t - 16384)) >> 14) * 3686) >> 14);
+    SIN[i] = (int16_t)(i < 512 ? y : -y);
+  }
   for (int y = 0; y < 128; y++) PROF[y] = (int16_t)(y >= GY ? 192 : 192 + (((GY - y) * 115) / GY));
   {
     static const int S[6][4] = {{0, 10, 8, 44}, {40, 22, 14, 66}, {74, 44, 24, 92}, {96, 84, 40, 110}, {106, 128, 58, 112}, {112, 176, 84, 104}};
@@ -333,7 +336,7 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 3, &repose, -1.0f, 1.0f, 2.0f / 48.0f);
   nk = 4 + PFMath::ifloor(mix + 0.5f);
   nk = nk < 2 ? 2 : nk > 5 ? 5 : nk;
-  int g = PFMath::ifloor(gust * 682.6667f + 0.5f);
+  int g = PFMath::ifloor(gust * 1024.0f + 0.5f);
   g = g < 0 ? 0 : g > 4096 ? 4096 : g;
   int fq = PFMath::ifloor((fan + 1.0f) * 1365.3333f + 0.5f);
   fq = fq < 0 ? 0 : fq > 4096 ? 4096 : fq;
@@ -412,6 +415,18 @@ void drawScene() {
       *p++ = (uint8_t)(b > 255 ? 255 : b);
     }
   }
+  // the low sun: a half disc on the horizon at the right
+  for (int y = 103; y < GY; y++)
+    for (int x = 46; x < W; x++) {
+      const int d2 = (x - 56) * (x - 56) + (y - GY) * (y - GY);
+      if (d2 >= 100) continue;
+      int a = (100 - d2) * 6;
+      a = a > 150 ? 150 : a;
+      uint8_t* p = fb + (y * W + x) * 3;
+      p[0] = (uint8_t)(p[0] + (((255 - p[0]) * a) >> 8));
+      p[1] = (uint8_t)(p[1] + (((206 - p[1]) * a) >> 8));
+      p[2] = (uint8_t)(p[2] + (((120 - p[2]) * a) >> 8));
+    }
   for (int y = GY; y < H; y++) {
     const int d = y - GY;
     const int fade = 256 - d * 9;
@@ -478,7 +493,7 @@ void drawScene() {
     const int sx = -((pvx * 256) / m), sy = -((pvy * 256) / m);
     const int lx = ex >> 8, ly = ey >> 8;
     const int gl = lx >= 0 && lx < W && ly >= 0 && ly < GY ? (GLX[lx] * GLY[ly]) >> 8 : 0;
-    const int glint = 80 + ((SIN[(tgi + seed[i] * 5) & 1023] + 16384) >> 8);
+    const int glint = k >= 3 ? 224 : 80 + ((SIN[(tgi + seed[i] * 5) & 1023] + 16384) >> 8);
     const int lum = (glint * (256 + (gl >> 2))) >> 8;
     int r = (PCOL[k * 3] * lum) >> 8, g = (PCOL[k * 3 + 1] * lum) >> 8, b = (PCOL[k * 3 + 2] * lum) >> 8;
     r = r > 255 ? 255 : r;
