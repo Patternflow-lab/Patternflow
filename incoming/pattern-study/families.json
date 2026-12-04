@@ -769,5 +769,10 @@
   "crowdwave": { "label": "관중 파도", "color": "#e04f7a" },
   "vinylgroove": { "label": "레코드 소릿골", "color": "#6f5fd0" },
   "samara": { "label": "날개열매", "color": "#caa12a" },
-  "mudpot": { "label": "진흙 웅덩이", "color": "#b59585" }
+  "mudpot": { "label": "진흙 웅덩이", "color": "#b59585" },
+  "astrolabe": { "label": "아스트롤라베", "color": "#6977bf" },
+  "cupcaustic": { "label": "컵 속 빛", "color": "#f2b185" },
+  "ropemaking": { "label": "밧줄 꼬기", "color": "#d9b777" },
+  "hoodoo": { "label": "후두", "color": "#d9706a" },
+  "geneva": { "label": "제네바 기구", "color": "#4fbfb0" }
 }
