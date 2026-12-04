@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Pneumatic Post
 // Family:  pneumatic
-// Idea:    A mesh of dark brass pneumatic tubes joins about twenty stations on the standing panel, and short bright capsules the colour of the station they are sent to are shot through it, each switched by a diverter that clicks to the next tube before it arrives, each queuing behind a slow one or a busy station and released one after another, and each, when it lands, making its station ring in that colour and rest before it is sent on to a new one.
+// Idea:    A mesh of dark brass pneumatic tubes joins nineteen to twenty-eight stations on the standing panel, and short bright capsules in the colour of the station they are sent to run through it, each switched by a diverter that clicks round before it arrives, each held back by a slow capsule ahead or a busy station and let go one by one, and each, when it lands, ringing its station in that colour and resting there before it is sent on.
 // Author:  patternflow-lab
 // Date:    2026-12-04
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,16 +11,16 @@
 // @matrix 64x128
 // @knobs Mesh=1..6, Load=8..20, Routing=-1..1, Dwell=0.8..8
 //
-// Knob 1: Mesh. Which network the tubes make, one of six laid by hand: nested ring roads round a hub, a brick lattice, an H-tree with a thick trunk, a ladder grid, and two irregular ones. Changing it takes every capsule off the old tubes and shoots them out of the stations of the new mesh again, within the first second and a half.
-// Knob 2: Load. How many capsules are out at once, 6 at the opening up to 20. A few capsules run free and every landing is clear; twenty fill the tubes, so queues stand behind busy stations and at every junction. Lowering it lets the extra capsules finish their trip and stop at the station where they land.
-// Knob 3: Routing. How sure each diverter is of the way, from -1 where every junction sends the capsule down a random tube (a capsule can wander the mesh for minutes before it happens on its station) through 0, the opening, where half the junctions know the shortest way, to 1 where every one does and the flow runs straight and in order.
-// Knob 4: Dwell. How long a station keeps a landed capsule before it is sent on, 0.8 s at the opening to 8 s. Short, the stations flick the capsules back out; long, each landed capsule holds its station lit while the ones behind stand in the tube outside the ring, and the queue backs up the tube and across the junction behind it.
+// Knob 1: Mesh. Which network the tubes make, one of six laid by hand: an irregular one at the opening, nested ring roads round a hub, a brick lattice, an H-tree with a thick trunk, a second irregular one and a ladder grid. Each fills the panel from edge to edge. Changing it takes every capsule off the old tubes and sends new ones out of the stations of the new mesh within a second and a half.
+// Knob 2: Load. How many capsules are out at once, 8 at the opening up to 20. Eight run mostly free and every landing is clear; twenty fill the tubes, so queues stand behind busy stations and at every junction, and the heavily used tubes warm from brass towards copper. Lowering it lets the extra capsules finish their trip and stop where they land.
+// Knob 3: Routing. How sure each diverter is of the way, from -1 where every junction sends the capsule down a random tube (it can wander the mesh for minutes before it happens on its station) through 0, the opening, where half the decisions follow the shortest path, to 1 where all of them do and the flow runs straight and in order.
+// Knob 4: Dwell. How long a station keeps a landed capsule before it is sent on, 0.8 s at the opening up to 8 s. Short, the stations flick the capsules back out. Long, each landed capsule holds its station lit while the ones behind stand in the tube outside the ring, and the queue backs up the tube and across the junction behind it.
 //
-// The mesh. Tubes are three LED wide, dark graphite with a brass edge lit from the top left, and turn a right angle with the corner cut, so the bend reads as round. A station is a brass ring seven LED across where three or more tubes meet (with a bar inside that is the diverter), a ring five across where two do, and a small plate at a dead end. Each carries a dot in its own colour, spread round the colour wheel by the golden angle so near stations differ.
-// The capsules. A capsule is five LED of light the colour of its destination, with a brighter spine, a short comet trail while it moves and no trail when it stands. It runs at a fixed 28 LED/s (the tube pressure is not a knob), starts and stops over a few LED, and keeps seven LED between its head and the one ahead of it in the same tube.
-// The way on. At every junction the capsule that will pass next sets the diverter: the bar swings to the tube it will take, an eighth of a turn at a time, before the capsule is near. A capsule asks for the way on 12 LED before the station; it gets it when the tube it wants has room at its mouth and nobody else has been promised it, or, for its own station, when that station is empty. If not it stops 4 LED short of the ring. After three seconds stopped at a junction it takes another free tube. After forty-five it is vented and a new capsule leaves a free station.
+// The mesh. Tubes are three LED wide, dark graphite with a brass edge lit from the top left, and turn a right angle with the corner cut, so the bend reads as round. A station is a brass ring seven LED across where three or more tubes meet, with a bar inside that is the diverter, a ring five across where two do, and a small plate at a dead end. Each carries a dot in its own colour, spread round the colour wheel by the golden angle so near stations differ.
+// The capsules. A capsule is five LED of light in the colour of its destination, with a brighter spine, a soft glow round the middle and a short comet trail while it moves. It runs at a fixed 28 LED/s (the tube pressure is not a knob), starts and stops over a few LED, and keeps seven LED between its head and the one ahead of it in the same tube. Each tube keeps a count of how many capsules have run through it lately and warms with it.
+// The way on. At every junction the capsule that will pass next sets the diverter: the bar swings to the tube it will take, an eighth of a turn at a time, before the capsule is near. A capsule asks for the way on 12 LED before the station. It gets it when the tube it wants has room at its mouth and nobody else has been promised it, or, for its own station, when that station is empty. If not it stops 4 LED short of the ring. After three seconds stopped at a junction it takes another free tube. After forty-five it is vented and a new capsule leaves a free station.
 // Routing. Each decision is, with the odds the knob sets, the next step of a shortest-path table that is built once by breadth-first search from every station when the mesh is laid (setup, and when Mesh changes), or a random tube other than the one it came by.
-// Landing. A capsule that enters its own station fills the ring with its colour, sends one ring of light 13 LED out, and rests for the dwell time (a random three-quarters to five-quarters of it). It leaves with a new station drawn at random at least two tubes away.
+// Landing. A capsule that enters its own station fills the ring with a disc of its colour, sends one ring of light 14 LED out, and rests for the dwell time (a random three-quarters to five-quarters of it). It leaves with a new station drawn at random at least two tubes away.
 //
 // The device twin, pneumatic-post.h, draws the same frames: the sim runs in integers at 60 steps a second whatever the frame rate, every table is built at load with integer arithmetic (no sine at all), the tubes and stations are painted once into a byte layer when the mesh is laid, and every random number is one 32-bit draw, so a .h that draws esp_random() where this draws Math.random() matches it frame for frame.
 
@@ -46,11 +46,25 @@ const REROUTE = 180;
 const VENT = 2700;
 const PRIME = 1200; // 20 s run before the first frame
 const OFF = 0, HOLD = 1, RUN = 2;
-const HOT = [130, 76, 30]; // the colour a tube warms towards
+const HOT = [120, 70, 26]; // the colour a tube warms towards
 
 // The meshes: nodes as x, y pairs; tubes as a, b, bend, where bend 0 is straight, 1 leaves a along x
 // first and 2 along y first. Every mesh keeps its stations inside x 4..59 and y 4..123.
 const MESH = [
+  {
+  n: [
+    11, 6, 21, 6, 43, 6, 53, 6, 5, 34, 21, 28, 43, 28, 59, 34,
+    5, 57, 21, 57, 43, 57, 59, 51, 11, 74, 27, 80, 37, 80, 53, 74,
+    11, 97, 21, 97, 43, 103, 59, 103, 11, 122, 21, 116, 43, 122, 53, 116,
+  ],
+  e: [
+    1, 5, 0, 5, 9, 0, 9, 10, 0, 8, 12, 2, 1, 2, 0, 0, 1, 0,
+    19, 23, 2, 20, 21, 2, 18, 19, 0, 11, 15, 2, 17, 18, 2, 14, 18, 1,
+    2, 6, 0, 8, 9, 0, 4, 8, 0, 4, 5, 2, 2, 3, 0, 5, 6, 0,
+    3, 7, 2, 14, 15, 2, 22, 23, 1, 13, 14, 0, 9, 13, 2, 13, 17, 2,
+    16, 17, 0, 7, 11, 0, 21, 22, 2, 18, 22, 0, 6, 10, 0,
+  ],
+  },
   {
   n: [
     8, 8, 32, 8, 56, 8, 56, 36, 56, 64, 56, 92, 56, 120, 32, 120,
@@ -95,6 +109,20 @@ const MESH = [
   },
   {
   n: [
+    11, 12, 27, 12, 43, 12, 53, 12, 11, 28, 21, 34, 37, 34, 59, 28,
+    5, 51, 21, 51, 43, 51, 59, 57, 5, 80, 27, 80, 37, 80, 53, 74,
+    11, 103, 21, 97, 43, 97, 59, 103, 11, 116, 27, 122, 37, 116, 53, 122,
+  ],
+  e: [
+    12, 13, 0, 0, 1, 0, 14, 18, 2, 2, 6, 1, 4, 5, 2, 17, 21, 1,
+    16, 17, 1, 19, 23, 1, 14, 15, 1, 1, 5, 2, 2, 3, 0, 12, 16, 2,
+    16, 20, 0, 18, 22, 2, 13, 14, 0, 18, 19, 1, 8, 9, 0, 21, 22, 1,
+    5, 9, 0, 3, 7, 2, 8, 12, 0, 20, 21, 2, 9, 10, 0, 4, 8, 1,
+    6, 10, 1, 7, 11, 0, 11, 15, 2, 10, 11, 2,
+  ],
+  },
+  {
+  n: [
     9, 7, 32, 7, 55, 7, 9, 26, 32, 26, 55, 26, 9, 46, 32, 46,
     55, 46, 9, 65, 32, 65, 55, 65, 9, 84, 32, 84, 55, 84, 9, 104,
     32, 104, 55, 104, 9, 122, 32, 122, 55, 122,
@@ -105,34 +133,6 @@ const MESH = [
     0, 3, 0, 1, 4, 0, 2, 5, 0, 3, 6, 0, 4, 7, 0, 5, 8, 0,
     6, 9, 0, 8, 11, 0, 10, 13, 0, 12, 15, 0, 13, 16, 0, 14, 17, 0,
     15, 18, 0, 16, 19, 0, 17, 20, 0,
-  ],
-  },
-  {
-  n: [
-    11, 6, 21, 6, 43, 6, 53, 6, 5, 34, 21, 28, 43, 28, 59, 34,
-    5, 57, 21, 57, 43, 57, 59, 51, 11, 74, 27, 80, 37, 80, 53, 74,
-    11, 97, 21, 97, 43, 103, 59, 103, 11, 122, 21, 116, 43, 122, 53, 116,
-  ],
-  e: [
-    1, 5, 0, 5, 9, 0, 9, 10, 0, 8, 12, 2, 1, 2, 0, 0, 1, 0,
-    19, 23, 2, 20, 21, 2, 18, 19, 0, 11, 15, 2, 17, 18, 2, 14, 18, 1,
-    2, 6, 0, 8, 9, 0, 4, 8, 0, 4, 5, 2, 2, 3, 0, 5, 6, 0,
-    3, 7, 2, 14, 15, 2, 22, 23, 1, 13, 14, 0, 9, 13, 2, 13, 17, 2,
-    16, 17, 0, 7, 11, 0, 21, 22, 2, 18, 22, 0, 6, 10, 0,
-  ],
-  },
-  {
-  n: [
-    11, 6, 21, 6, 43, 6, 53, 6, 5, 34, 21, 28, 43, 28, 59, 34,
-    5, 57, 21, 57, 43, 57, 59, 51, 11, 74, 27, 80, 37, 80, 53, 74,
-    11, 97, 21, 97, 43, 103, 59, 103, 11, 122, 21, 116, 43, 122, 53, 116,
-  ],
-  e: [
-    1, 5, 0, 5, 9, 0, 9, 10, 0, 8, 12, 2, 1, 2, 0, 0, 1, 0,
-    19, 23, 2, 20, 21, 2, 18, 19, 0, 11, 15, 2, 17, 18, 2, 14, 18, 1,
-    2, 6, 0, 8, 9, 0, 4, 8, 0, 4, 5, 2, 2, 3, 0, 5, 6, 0,
-    3, 7, 2, 14, 15, 2, 22, 23, 1, 13, 14, 0, 9, 13, 2, 13, 17, 2,
-    16, 17, 0, 7, 11, 0, 21, 22, 2, 18, 22, 0, 6, 10, 0,
   ],
   },];
 const NMESH = MESH.length;
@@ -201,12 +201,12 @@ for (let d2 = 0; d2 < 640; d2++) {
 }
 // the orb of a landed capsule and the glow round a moving one, by squared distance in LED
 const ORB = new Uint8Array(29);
-for (let d2 = 0; d2 < 29; d2++) ORB[d2] = ((255 * (29 - d2) * (29 - d2)) / 841) | 0;
+for (let d2 = 0; d2 < 29; d2++) ORB[d2] = ((255 * (29 - d2) * (29 + 29 - d2)) / 1682) | 0;
 const HALO = new Uint8Array(26);
 for (let d2 = 0; d2 < 26; d2++) HALO[d2] = ((130 * (26 - d2) * (26 - d2)) / 676) | 0;
 // how warm a tube looks from its use (0..255 in, 0..255 out), and how much of the warmth each shade of tube takes
 const HEATT = new Uint8Array(256);
-for (let i = 0; i < 256; i++) HEATT[i] = (i * 9) >> 2 > 255 ? 255 : (i * 9) >> 2;
+for (let i = 0; i < 256; i++) HEATT[i] = i * 2 > 255 ? 255 : i * 2;
 const CW = [0, 90, 120, 190, 256];
 const DX8 = [1, 1, 0, -1, -1, -1, 0, 1];
 const DY8 = [0, 1, 1, 1, 0, -1, -1, -1];
