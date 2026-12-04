@@ -9,7 +9,7 @@
 // Round:   343
 // ===============================
 // @matrix 64x128
-// @knobs Screen=1..3, Fins=1..4, Ripple=0..1, Depth=-1..1
+// @knobs Screen=-1..1, Fins=1..4, Ripple=0..1, Depth=-1..1
 //
 // Knob 1: Screen. How the screen is woven, 1 to 3, opening at 1. At 1 it is one layer of upright fins. Turned up to 2, a layer of horizontal blades grows in front of the wall behind the fins until it is a grid and the light comes through as separate bright windows. From 2 to 3 both layers swing round 45 degrees into a pair of crossing diagonal slat sets, an egg-crate, and the windows become diamonds.
 // Knob 2: Fins. How many fins stand across the panel, 1 to 4, opening at 2: 6 fins at 1, about 10 at the opening, 17 at 3 and 30 at 4, so the fins are 10 LED wide at one end and 2 at the other and the patches of light narrow with them. Between the stops the count is not rounded, the fins slide and slim as it moves.
@@ -28,6 +28,7 @@ const OFF = 64; // table cell k holds slat coordinate k - OFF
 const NT = 288;
 const MAXSD = 1300; // the shadow tables keep a signed distance, Q8 LED, no further than this
 const KAP = 190; // how far a fin's normal bends across its chord, in steps
+const TB = 5; // rows of the beam along the top of the screen
 
 // sine in Q14, 1024 steps a turn
 const SIN = new Int16Array(1024);
@@ -36,7 +37,7 @@ const TANQ = new Int16Array(1024);
 const SECQ = new Int16Array(1024);
 // the angle in steps of a slope in Q8 from -2 to 2
 const ATAN = new Int16Array(1024);
-// the highlight: cos^36 in Q14
+// the highlight: cos^30 in Q14
 const SPEC = new Int16Array(1024);
 for (let i = 0; i < 1024; i++) {
   const a = (i * 2 * Math.PI) / 1024;
@@ -45,7 +46,7 @@ for (let i = 0; i < 1024; i++) {
   TANQ[i] = c > 0.1 ? Math.round((Math.sin(a) / c) * 256) : 2047;
   SECQ[i] = c > 0.1 ? Math.round(256 / c) : 2047;
   ATAN[i] = Math.round((Math.atan((i - 512) / 256) * 1024) / (2 * Math.PI));
-  SPEC[i] = c > 0 ? Math.round(Math.pow(c, 36) * 16384) : 0;
+  SPEC[i] = c > 0 ? Math.round(Math.pow(c, 30) * 16384) : 0;
 }
 // a sine bent so that it rests at -1 for most of a turn and only touches 1 for a moment: a screen that spends its time open and swings through shut
 const FLAT = new Int16Array(1024);
@@ -62,16 +63,19 @@ for (let i = 0; i <= 256; i++) {
   const v = i / 256;
   RAMP[i] = Math.round(v * v * (3 - 2 * v) * 255);
 }
-// the fin count in Q8 by the knob: 4 at 1 to 28 at 4, geometric
+// the fin count in Q8 by the knob: 4.5 at 1 to 16 at 4, geometric
 const NTAB = new Uint16Array(193);
-for (let i = 0; i <= 192; i++) NTAB[i] = Math.round(256 * 4 * Math.pow(7, i / 64 / 3));
+for (let i = 0; i <= 192; i++) NTAB[i] = Math.round(256 * 4.5 * Math.pow(16 / 4.5, i / 192));
 
 // weathering steel: the shaded face, what the sun adds to a face turned square to it, the highlight; the thickness side
-const FA = [74, 46, 60], FD = [136, 60, 6], FH = [120, 130, 130];
+const FA = [74, 46, 60], FD = [136, 60, 6], FH = [104, 112, 112];
 const EA = [34, 20, 26], ED = [92, 40, 12];
 // the wall and the floor in shade, and in sun low and high
 const SHW = [92, 108, 150], SUW0 = [255, 164, 76], SUW1 = [255, 240, 184];
 const SHF = [54, 62, 100], SUF0 = [230, 118, 52], SUF1 = [246, 186, 112];
+
+// the beam: five rows of steel, lit on its face and dark under its lower lip
+const BEAM = [150, 70, 44, 206, 100, 56, 236, 150, 96, 184, 84, 50, 60, 34, 36];
 
 const clampi = (v, a, b) => (v < a ? a : v > b ? b : v);
 
@@ -84,7 +88,7 @@ function newState() {
     cSa1: 0xf9400000, cSa2: 0x67ae85b2, cSe1: 0x3c6ef372, cSe2: 0xa54ff53a, cB1: 0xc10e527f, cB2: 0x9b05688c,
     cW1: 0x1f83d9ab, cW2: 0x5be0cd19, cSc: 0x428a2f98, cBb1: 0xc1374491, cBb2: 0xb5c0fbcf, cBw1: 0xe9b5dba5,
     cBw2: 0x3956c25b,
-    kv: [1, 2, 0, 0.06],
+    kv: [0, 2, 0, 0.06],
     fa: newFam(), fb: newFam(),
     rowLA: new Int32Array(H), rowVA: new Int32Array(H), rowLB: new Int32Array(H), rowVB: new Int32Array(H),
     kq: new Int32Array(H), rt: new Uint8Array(H), rowSH: new Int16Array(H * 3), rowDF: new Int16Array(H * 3),
@@ -191,7 +195,7 @@ export function setup(params) {
 export function update(dt, input, params) {
   if (!params.st) params.st = newState();
   const st = params.st;
-  st.kv = (input && input.knobValues) || [1, 2, 0, 0.06];
+  st.kv = (input && input.knobValues) || [0, 2, 0, 0.06];
   const us = Math.round(dt * 1e6);
   st.cSa1 = (st.cSa1 + Math.imul(us, 29)) >>> 0;
   st.cSa2 = (st.cSa2 - Math.imul(us, 47)) >>> 0;
@@ -213,7 +217,7 @@ export function draw(display, params) {
   const st = params.st, kv = st.kv;
 
   // ---- the knobs, as integers
-  const scrQ = clampi(Math.floor(kv[0] * 256 + 0.5), 256, 768);
+  const scrQ = 512 + clampi(Math.floor(kv[0] * 256 + 0.5), -256, 256);
   const beta = scrQ < 512 ? scrQ - 256 : 256; // how much of the blade layer has grown in
   const delta = scrQ > 512 ? scrQ - 512 : 0; // how far the layers have swung to the diagonal
   const NQ = NTAB[clampi(Math.floor((kv[1] - 1) * 64 + 0.5), 0, 192)];
@@ -222,7 +226,7 @@ export function draw(display, params) {
   const Dq = DTAB[(vq + 256) >> 1]; // the depth in Q8 LED, 2 to 30, 7.6 at the opening
 
   // ---- the sun: its bearing and height in steps, and the wall's colour from its height
-  const az = ((84 * SIN[st.cSa1 >>> 22] + 24 * SIN[st.cSa2 >>> 22]) >> 14) + 14;
+  const az = ((64 * SIN[st.cSa1 >>> 22] + 20 * SIN[st.cSa2 >>> 22]) >> 14) + 10;
   const el = 92 + ((36 * SIN[st.cSe1 >>> 22] + 10 * SIN[st.cSe2 >>> 22]) >> 14);
   const tq = TANQ[az & 1023]; // how far a ray moves across for each unit of depth
   let gq = (TANQ[el & 1023] * SECQ[az & 1023]) >> 8; // and down
@@ -254,12 +258,12 @@ export function draw(display, params) {
   nuQ = nuQ > cap ? cap : nuQ;
   const waveAmp = (156 * RAMP[Math.min(256, Math.floor((rq * 256) / 123))]) >> 8;
   const scAmp = (250 * RAMP[clampi(Math.floor(((rq - 666) * 256) / 358), 0, 256)]) >> 8;
-  const baseA = -90 + ((150 * FLAT[st.cB1 >>> 22] + 24 * SIN[st.cB2 >>> 22]) >> 14);
-  const baseB = 90 - ((150 * FLAT[st.cBb1 >>> 22] + 24 * SIN[st.cBb2 >>> 22]) >> 14);
+  const baseA = -75 + ((130 * FLAT[st.cB1 >>> 22] + 20 * SIN[st.cB2 >>> 22]) >> 14);
+  const baseB = 75 - ((130 * FLAT[st.cBb1 >>> 22] + 20 * SIN[st.cBb2 >>> 22]) >> 14);
   const vmaxA = ((63 * (CXA < 0 ? -CXA : CXA) + 127 * CYA) >> 8) + (cOffA >> 8) + 3;
   const vmaxB = ((63 * (CXB < 0 ? -CXB : CXB) + 127 * CYB) >> 8) + (cOffB >> 8) + 3;
   const oA = {
-    p: pA, chord: (pA * 154) >> 8, thick: thickA, psi: ATAN[tauA + 512], pen: penMax, vmax: Math.min(Math.floor(vmaxA), 146),
+    p: pA, chord: (pA * 168) >> 8, thick: thickA, psi: ATAN[tauA + 512], pen: penMax, vmax: Math.min(Math.floor(vmaxA), 146),
     base: baseA, waveAmp, nuQ, shNu: 12, cW1: st.cW1, cW2: st.cW2, scAmp, cSc: st.cSc, salt: 0,
   };
   buildSet(st.fa, oA);
@@ -273,7 +277,7 @@ export function draw(display, params) {
   }
 
   // ---- the rows: where each LED's ray from the sun crossed the screen, how soft its shadow, and what colour wall or floor it lands on
-  const F = 6 + (Dq >> 8); // rows of floor
+  const F = 6 + (Dq >> 9); // rows of floor
   const yW = H - F;
   const dxq = (Dq * tq) >> 8;
   const dgq = (Dq * gq) >> 8;
@@ -294,7 +298,7 @@ export function draw(display, params) {
     }
     const k = Math.floor(8388608 / pen);
     kq[y] = k;
-    rt[y] = y < yW ? RAMP[clampi(128 + ((clampi(ys, -1500, 1500) * k) >> 16), 0, 256)] : 255;
+    rt[y] = y < yW ? RAMP[clampi(128 + ((clampi(ys - (TB << 8), -1500, 1500) * k) >> 16), 0, 256)] : 255;
     rowLA[y] = ((shx * CXA + ys * CYA) >> 8) + cOffA + (OFF << 8);
     rowVA[y] = y * CYA + cOffA + (OFF << 8);
     rowLB[y] = ((shx * CXB + ys * CYB) >> 8) + cOffB + (OFF << 8);
@@ -314,6 +318,10 @@ export function draw(display, params) {
   const sdA = st.fa.sd, covA = st.fa.cov, colA = st.fa.col;
   const sdB = st.fb.sd, covB = st.fb.cov, colB = st.fb.col;
   for (let y = 0; y < H; y++) {
+    if (y < TB) {
+      for (let x = 0; x < W; x++) display.setPixel(x, y, BEAM[y * 3], BEAM[y * 3 + 1], BEAM[y * 3 + 2]);
+      continue;
+    }
     const lA = rowLA[y], vA = rowVA[y], lB = rowLB[y], vB = rowVB[y], q = kq[y], rty = rt[y];
     const sr = rowSH[y * 3], sg = rowSH[y * 3 + 1], sb = rowSH[y * 3 + 2];
     const dr = rowDF[y * 3], dg = rowDF[y * 3 + 1], db = rowDF[y * 3 + 2];

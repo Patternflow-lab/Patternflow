@@ -41,9 +41,10 @@ constexpr int OFF = 64;      // table cell k holds slat coordinate k - OFF
 constexpr int NT = 288;
 constexpr int MAXSD = 1300;  // the shadow tables keep a signed distance, Q8 LED, no further than this
 constexpr int KAP = 190;     // how far a fin's normal bends across its chord, in steps
+constexpr int TB = 5;        // rows of the beam along the top of the screen
 
 // knobs, opening where the Lab opens them
-float screenK = 1.0f;
+float screenK = 0.0f;
 float finsK = 2.0f;
 float rippleK = 0.0f;
 float depthK = 0.06f;
@@ -52,15 +53,17 @@ int16_t SIN[1024];    // Q14, 1024 steps a turn
 int16_t TANQ[1024];   // Q8
 int16_t SECQ[1024];   // Q8
 int16_t ATAN[1024];   // the angle in steps of a slope in Q8 from -2 to 2
-int16_t SPEC[1024];   // the highlight: cos^36 in Q14
+int16_t SPEC[1024];   // the highlight: cos^30 in Q14
 int16_t FLAT[1024];   // a sine bent to rest at -1 most of a turn
 uint8_t RAMP[257];    // a soft step 0..256 to 0..255
-uint16_t NTAB[193];   // the fin count in Q8 by the knob, 4 to 28
+uint16_t NTAB[193];   // the fin count in Q8 by the knob, 4.5 to 16
 uint16_t DTAB[257];   // the depth in Q8 LED by the knob, 2 to 30
 
 // weathering steel: the shaded face, what the sun adds to a face turned square to it, the highlight; the thickness side
-const int FA[3] = {74, 46, 60}, FD[3] = {136, 60, 6}, FH[3] = {120, 130, 130};
+const int FA[3] = {74, 46, 60}, FD[3] = {136, 60, 6}, FH[3] = {104, 112, 112};
 const int EA[3] = {34, 20, 26}, ED[3] = {92, 40, 12};
+// the beam: five rows of steel, lit on its face and dark under its lower lip
+const uint8_t BEAM[15] = {150, 70, 44, 206, 100, 56, 236, 150, 96, 184, 84, 50, 60, 34, 36};
 // the wall and the floor in shade, and in sun low and high
 const int SHW[3] = {92, 108, 150}, SUW0[3] = {255, 164, 76}, SUW1[3] = {255, 240, 184};
 const int SHF[3] = {54, 62, 100}, SUF0[3] = {230, 118, 52}, SUF1[3] = {246, 186, 112};
@@ -193,7 +196,7 @@ void setup() {
     TANQ[i] = c > 0.1f ? (int16_t)PFMath::ifloor((s / c) * 256.0f + 0.5f) : (int16_t)2047;
     SECQ[i] = c > 0.1f ? (int16_t)PFMath::ifloor(256.0f / c + 0.5f) : (int16_t)2047;
     ATAN[i] = (int16_t)PFMath::ifloor(atanf((float)(i - 512) / 256.0f) * (1024.0f / TWO_PI) + 0.5f);
-    SPEC[i] = c > 0.0f ? (int16_t)PFMath::ifloor(powf(c, 36.0f) * 16384.0f + 0.5f) : (int16_t)0;
+    SPEC[i] = c > 0.0f ? (int16_t)PFMath::ifloor(powf(c, 30.0f) * 16384.0f + 0.5f) : (int16_t)0;
     float x = 1.6f * s - 0.9f;
     x = x < -1.0f ? -1.0f : x > 1.0f ? 1.0f : x;
     FLAT[i] = (int16_t)PFMath::ifloor(sinf(x * (TWO_PI / 4.0f)) * 16384.0f + 0.5f);
@@ -203,11 +206,11 @@ void setup() {
     RAMP[i] = (uint8_t)PFMath::ifloor(v * v * (3.0f - 2.0f * v) * 255.0f + 0.5f);
     DTAB[i] = (uint16_t)PFMath::ifloor(256.0f * (2.0f + 28.0f * powf(v, 2.5f)) + 0.5f);
   }
-  for (int i = 0; i <= 192; i++) NTAB[i] = (uint16_t)PFMath::ifloor(256.0f * 4.0f * powf(7.0f, (float)i / 192.0f) + 0.5f);
+  for (int i = 0; i <= 192; i++) NTAB[i] = (uint16_t)PFMath::ifloor(256.0f * 4.5f * powf(16.0f / 4.5f, (float)i / 192.0f) + 0.5f);
 }
 
 void update(float dt, const InputFrame& input) {
-  PFParams::apply(input, 0, &screenK, 1.0f, 3.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 0, &screenK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 1, &finsK, 1.0f, 4.0f, 3.0f / 48.0f);
   PFParams::apply(input, 2, &rippleK, 0.0f, 1.0f, 1.0f / 48.0f);
   PFParams::apply(input, 3, &depthK, -1.0f, 1.0f, 2.0f / 48.0f);
@@ -233,7 +236,7 @@ void draw() {
   const int W = FRAME_W, H = FRAME_H;
 
   // ---- the knobs, as integers
-  const int scrQ = clampi(PFMath::ifloor(screenK * 256.0f + 0.5f), 256, 768);
+  const int scrQ = 512 + clampi(PFMath::ifloor(screenK * 256.0f + 0.5f), -256, 256);
   const int beta = scrQ < 512 ? scrQ - 256 : 256;  // how much of the blade layer has grown in
   const int delta = scrQ > 512 ? scrQ - 512 : 0;   // how far the layers have swung to the diagonal
   const int NQ = NTAB[clampi(PFMath::ifloor((finsK - 1.0f) * 64.0f + 0.5f), 0, 192)];
@@ -242,7 +245,7 @@ void draw() {
   const int Dq = DTAB[(vq + 256) >> 1];  // the depth in Q8 LED, 2 to 30, 7.6 at the opening
 
   // ---- the sun: its bearing and height in steps, and the wall's colour from its height
-  const int az = ((84 * SIN[cSa1 >> 22] + 24 * SIN[cSa2 >> 22]) >> 14) + 14;
+  const int az = ((64 * SIN[cSa1 >> 22] + 20 * SIN[cSa2 >> 22]) >> 14) + 10;
   const int el = 92 + ((36 * SIN[cSe1 >> 22] + 10 * SIN[cSe2 >> 22]) >> 14);
   const int tq = TANQ[az & 1023];  // how far a ray moves across for each unit of depth
   int gq = (TANQ[el & 1023] * SECQ[az & 1023]) >> 8;  // and down
@@ -278,13 +281,13 @@ void draw() {
   s2 = s2 > 256 ? 256 : s2;
   const int waveAmp = (156 * RAMP[s2]) >> 8;
   const int scAmp = (250 * RAMP[clampi(((rq - 666) * 256) / 358, 0, 256)]) >> 8;
-  const int baseA = -90 + ((150 * FLAT[cB1 >> 22] + 24 * SIN[cB2 >> 22]) >> 14);
-  const int baseB = 90 - ((150 * FLAT[cBb1 >> 22] + 24 * SIN[cBb2 >> 22]) >> 14);
+  const int baseA = -75 + ((130 * FLAT[cB1 >> 22] + 20 * SIN[cB2 >> 22]) >> 14);
+  const int baseB = 75 - ((130 * FLAT[cBb1 >> 22] + 20 * SIN[cBb2 >> 22]) >> 14);
   const int vmaxA = ((63 * (CXA < 0 ? -CXA : CXA) + 127 * CYA) >> 8) + (cOffA >> 8) + 3;
   const int vmaxB = ((63 * (CXB < 0 ? -CXB : CXB) + 127 * CYB) >> 8) + (cOffB >> 8) + 3;
   SetParams oA;
   oA.p = pA;
-  oA.chord = (pA * 154) >> 8;
+  oA.chord = (pA * 168) >> 8;
   oA.thick = thickA;
   oA.psi = ATAN[tauA + 512];
   oA.pen = penMax;
@@ -320,7 +323,7 @@ void draw() {
   }
 
   // ---- the rows: where each LED's ray from the sun crossed the screen, how soft its shadow, and what colour wall or floor it lands on
-  const int F = 6 + (Dq >> 8);  // rows of floor
+  const int F = 6 + (Dq >> 9);  // rows of floor
   const int yW = H - F;
   const int dxq = (Dq * tq) >> 8;
   const int dgq = (Dq * gq) >> 8;
@@ -340,7 +343,7 @@ void draw() {
     }
     const int k = 8388608 / pen;
     kq[y] = k;
-    rt[y] = y < yW ? RAMP[clampi(128 + ((clampi(ys, -1500, 1500) * k) >> 16), 0, 256)] : 255;
+    rt[y] = y < yW ? RAMP[clampi(128 + ((clampi(ys - (TB << 8), -1500, 1500) * k) >> 16), 0, 256)] : 255;
     rowLA[y] = ((shx * CXA + ys * CYA) >> 8) + cOffA + (OFF << 8);
     rowVA[y] = y * CYA + cOffA + (OFF << 8);
     rowLB[y] = ((shx * CXB + ys * CYB) >> 8) + cOffB + (OFF << 8);
@@ -365,6 +368,10 @@ void draw() {
   const uint8_t* covB = famB.cov;
   const uint8_t* colB = famB.col;
   for (int y = 0; y < H; y++) {
+    if (y < TB) {
+      for (int x = 0; x < W; x++) PFCanvas::setPixel(x, y, BEAM[y * 3], BEAM[y * 3 + 1], BEAM[y * 3 + 2]);
+      continue;
+    }
     const int lA = rowLA[y], vA = rowVA[y], lB = rowLB[y], vB = rowVB[y], q = kq[y], rty = rt[y];
     const int sr = rowSH[y * 3], sg = rowSH[y * 3 + 1], sb = rowSH[y * 3 + 2];
     const int dr = rowDF[y * 3], dg = rowDF[y * 3 + 1], db = rowDF[y * 3 + 2];
