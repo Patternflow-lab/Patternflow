@@ -11,10 +11,18 @@
 // @matrix 64x128
 // @knobs Bedload=-1..1, Anchor=0..4, Floods=-1..1, Valley=-1..1
 //
-// Knob 1: Bedload.
-// Knob 2: Anchor.
-// Knob 3: Floods.
-// Knob 4: Valley.
+// Knob 1: Bedload. What the water does to the bed it runs over. At -1 every wet cell is cut down by one unit a step (a bank stands at 1400 against its neighbour), so the water digs in: a few deep threads with broad bars that stay put between them. At 0 the bed changes only by what the stream power carries off and drops. At +1 every wet cell is raised by 1.5 units a step, channels fill as fast as they cut, the water spills sideways onto a new route and the bars split again and again: many shallow threads that never settle. The opening is 0.
+// Knob 2: Anchor. How hard roots hold the ground. At 0 nothing grows, the bars stay bare pale gravel and a bank gives way at the plain angle of repose. At the opening 2 a cell that stays dry grows roots for about 33 s, turns olive, wears at about half the rate and lets its bank stand 1.7 times as steep. At 4 the roots take about 51 s, cut the wear by 95 percent and let a bank stand 2.4 times as steep, so old bars harden into olive islands that the water goes round for good. Water over a cell tears its roots out in 1.4 to 2.1 s at any setting.
+// Knob 3: Floods. The stage and the pulses on it. At -1 the river runs at 0.59 of the opening inflow scale (480 units a column is 1), a pulse comes every 20 to 60 s and lifts the stage 1.4 to 1.7 times at its peak. At 0 it runs at 0.94, a pulse comes every 12 to 37 s and lifts it 2.1 to 2.9 times. At +1 it runs at 1.29, a pulse comes every 5 to 15 s and lifts it 2.8 to 4 times, and the next one often starts before the last has fallen, so the water stays wide and keeps cutting new routes. A pulse takes 12.8 s to rise and fall. The opening is 0.
+// Knob 4: Valley. The slope of the valley floor sideways. At 0 the reach runs straight down. At -1 the water is pulled to the right and at +1 to the left, by 200 against 512 for the slope downhill, enough that every thread slants across the panel and goes out at one side to come in at the other. The opening is 0.06, a lean of 12.
+//
+// The picture. A braided gravel-bed river seen from straight above, flowing down the panel. Water is turquoise where it is shallow and deep teal where it is deep. Bars are pale tan gravel. The edge a bar keeps for a few seconds after the water leaves is darker wet sand, and a bar left dry long enough turns muted olive as roots take hold. Light comes from the top edge: a cell is lit by whether the bed beside it faces up the panel or down, so a bar has a bright upstream face and a dark lee.
+//
+// The model. A cell grid of 32 by 64 cells, 2 LED a cell, wrapped at the sides and at top and bottom, so the water and the gravel that leave the last row come in again at the first, in the amounts that left. Each step the water in a cell is shared among the three cells below it by the slope to the power 2.5, gravel moves with it by stream power (discharge to the power 2.5 times slope, above a threshold), and the bed goes up where less gravel leaves than arrives and down where more does. Banks steeper than the repose slump toward it. Eight bumps a step are dropped in the bed, and where there is water a bump is a block of gravel up to 1000 units, which is how a new bar starts. The mean bed is shifted back each step so it does not run away. This follows Murray and Paola in outline, from memory, and the constants are tuned by eye, not theirs. The drawing blends the cells 3 to 1 toward their neighbours for soft edges.
+//
+// The clocks. The model runs 20 steps a second from a microsecond accumulator, at most 4 steps a frame, whatever the frame rate. The first update runs 400 steps at once (20 s of river) from a random bed so the panel opens on a developed river, and the first flood is due 10.5 s in. The stage sways on two slow phases (23.7 and 39.4 s) and the floods come at random gaps, so no period divides another. Nothing returns: the bed is a state that keeps being rebuilt, and the model is chaotic.
+//
+// The device twin, braid-plain.h, runs the same integer arithmetic. Every table (the slope powers, the discharge power, the flood pulse, the 12 KB colour table) is built from integers in setup(), nothing after it calls libm or allocates, and the random draws are taken in the same order: one per cell at the start, one per flood, eight per step.
 
 const W = 64;
 const H = 128;
@@ -56,6 +64,7 @@ const SHK = 16;
 const DEAD = 4;
 const FCAP = 40;
 const E256 = 384;
+// K1 does not move the routing exponent; a span here lowered the recurrence without raising the knob's shape
 const E_SPAN = 0;
 const BASE_LO = 150;
 const BASE_HI = 330;

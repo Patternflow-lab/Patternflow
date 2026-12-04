@@ -10,7 +10,7 @@
 // Cost. The river is a 32 by 64 grid of cells of 2 LED. A model step is one
 // sweep down the rows, a pass of bank slumping and two small passes for the
 // fields the drawing reads, all integer, about 2000 cells a pass, run 20 times
-// a second whatever the frame rate; the first update runs 300 steps at once so
+// a second whatever the frame rate; the first update runs 400 steps at once so
 // the picture opens as a developed river. After that a LED costs a row blend
 // shared with its row (three adds a field) and one read of a 12 KB colour
 // table that setup() builds from PFMem. No libm call runs after setup(),
