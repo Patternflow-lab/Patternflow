@@ -26,7 +26,7 @@ const H = 128;
 const SURF = 40; // the first row of soil on average
 const GW = 32, GH = 44, GN = GW * GH; // the moisture grid, 2 LED a cell
 const CW = 8, CH = 11, CN = CW * CH; // the coarse field roots sense, 8 LED a cell
-const MAXP = 22; // plants at most
+const MAXP = 18; // plants at most
 const NPK = 5; // pockets
 const NST = 8; // stones
 const SN = 30; // shoot segments at most
@@ -678,7 +678,7 @@ function setKnobs(st, kv) {
   st.kHT = (640 * st.th) >> 8;
   st.drink = (st.th * st.th * 3) >> 16;
   const u2 = (st.uq * st.uq) >> 10, u3 = (u2 * st.uq) >> 10;
-  st.nTarget = 3 + ((19 * ((u2 + u3) >> 1) + 512) >> 10);
+  st.nTarget = 4 + ((14 * ((u2 + u3) >> 1) + 512) >> 10);
 }
 
 export function update(dt, input, params) {
@@ -715,15 +715,20 @@ export function update(dt, input, params) {
 // a thick segment, a b in Q8 LED, rad Q8, al 0..256; the far end is rounded when cap is set
 function seg(fb, ax, ay, bx, by, rad, cr, cg, cb, al, cap) {
   const ux = bx - ax, uy = by - ay;
-  const len = isqrt(ux * ux + uy * uy);
+  const au = ux < 0 ? -ux : ux, av = uy < 0 ? -uy : uy;
+  let len = au > av ? au + ((av * 3) >> 3) : av + ((au * 3) >> 3);
   let nx = 0, ny = 4096;
   if (len > 0) {
-    nx = ((ux * 4096) / len) | 0;
-    ny = ((uy * 4096) / len) | 0;
+    len = (len + (((ux * ux + uy * uy) / len) | 0)) >> 1;
+    const inv = (16777216 / len) | 0;
+    nx = (ux * inv) >> 12;
+    ny = (uy * inv) >> 12;
   }
   const ext = rad + 128;
-  let x0 = ((ax < bx ? ax : bx) - ext) >> 8, x1 = ((ax > bx ? ax : bx) + ext) >> 8;
-  let y0 = ((ay < by ? ay : by) - ext) >> 8, y1 = ((ay > by ? ay : by) + ext) >> 8;
+  const cx = bx + (cap ? (nx * ext) >> 12 : 0), cy = by + (cap ? (ny * ext) >> 12 : 0);
+  const ex = (ny < 0 ? -ny : ny) * ext, ey = (nx < 0 ? -nx : nx) * ext;
+  let x0 = ((ax < cx ? ax : cx) - (ex >> 12) - 3) >> 8, x1 = ((ax > cx ? ax : cx) + (ex >> 12) + 3) >> 8;
+  let y0 = ((ay < cy ? ay : cy) - (ey >> 12) - 3) >> 8, y1 = ((ay > cy ? ay : cy) + (ey >> 12) + 3) >> 8;
   if (x0 < 0) x0 = 0;
   if (y0 < 0) y0 = 0;
   if (x1 > W - 1) x1 = W - 1;
@@ -759,7 +764,11 @@ function leaf(fb, cx, cy, dx, dy, La, Wb, c1, c2, al) {
   if (La < 64) La = 64;
   const ext = (La > Wb ? La : Wb) + 128;
   const invL = ((256 << 16) / La) | 0;
-  let x0 = (cx - ext) >> 8, x1 = (cx + ext) >> 8, y0 = (cy - ext) >> 8, y1 = (cy + ext) >> 8;
+  const adx = dx < 0 ? -dx : dx, ady = dy < 0 ? -dy : dy;
+  let hx = ((adx * La + ady * (Wb + 128)) >> 14) + 3, hy = ((ady * La + adx * (Wb + 128)) >> 14) + 3;
+  if (hx > ext) hx = ext;
+  if (hy > ext) hy = ext;
+  let x0 = (cx - hx) >> 8, x1 = (cx + hx) >> 8, y0 = (cy - hy) >> 8, y1 = (cy + hy) >> 8;
   if (x0 < 0) x0 = 0;
   if (y0 < 0) y0 = 0;
   if (x1 > W - 1) x1 = W - 1;
@@ -830,15 +839,13 @@ function scene(st) {
         const cx0 = gx >> 8, fx = gx & 255;
         const c0 = clampi(cx0, 0, GW - 1), c1 = clampi(cx0 + 1, 0, GW - 1);
         const a = M[r0 + c0], bq = M[r0 + c1], c = M[r1 + c0], d = M[r1 + c1];
-        const top = a + (((bq - a) * fx) >> 8), bot = c + (((d - c) * fx) >> 8);
-        const m = (top + (((bot - top) * fy) >> 8)) >> 4;
-        if (m > 0) {
+        if ((a | bq | c | d) >= 128) {
+          const top = a + (((bq - a) * fx) >> 8), bot = c + (((d - c) * fx) >> 8);
+          const m = (top + (((bot - top) * fy) >> 8)) >> 4;
           const wa = WA[m];
-          if (wa > 0) {
-            r += ((WCOL[m * 3] - r) * wa) >> 8;
-            g += ((WCOL[m * 3 + 1] - g) * wa) >> 8;
-            b += ((WCOL[m * 3 + 2] - b) * wa) >> 8;
-          }
+          r += ((WCOL[m * 3] - r) * wa) >> 8;
+          g += ((WCOL[m * 3 + 1] - g) * wa) >> 8;
+          b += ((WCOL[m * 3 + 2] - b) * wa) >> 8;
         }
         const dep = y - SURFROW[x];
         if (dep < 4 && gi < 255) {
@@ -892,10 +899,18 @@ function drawPlants(st) {
       const n = st.bn[bi], off = p * NR + BOFF[b];
       const tipx = st.btx[bi] >> 2, tipy = st.bty[bi] >> 2;
       for (let i = 0; i < n; i++) {
+        const dtip = n - 1 - i;
+        if (dtip >= 6) {
+          // two settled nodes of one colour and width go in one stroke
+          let col = ROOTC;
+          if (sm > 0) col = mixc(col, STRAWR, sm);
+          seg(fb, st.rnx[off + i], st.rny[off + i], st.rnx[off + i + 2], st.rny[off + i + 2], b === 0 ? 176 : 150, col[0], col[1], col[2], al, false);
+          i++;
+          continue;
+        }
         const last = i === n - 1;
         const ax = st.rnx[off + i], ay = st.rny[off + i];
         const bx = last ? tipx : st.rnx[off + i + 1], by = last ? tipy : st.rny[off + i + 1];
-        const dtip = n - 1 - i;
         const rad = Math.min(b === 0 ? 176 : 150, 110 + dtip * 14);
         let col;
         if (dtip < 3) col = mixc(ROOTC, TIPC, st.bact[bi] === 1 ? (3 - dtip) * 85 : (3 - dtip) * 30);

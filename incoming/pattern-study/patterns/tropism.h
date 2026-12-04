@@ -44,7 +44,7 @@ constexpr int W = 64, H = 128;
 constexpr int SURF = 40;
 constexpr int GW = 32, GH = 44, GN = GW * GH;
 constexpr int CW = 8, CH = 11, CN = CW * CH;
-constexpr int MAXP = 22, NPK = 5, NST = 8, SN = 30, NR = 110;
+constexpr int MAXP = 18, NPK = 5, NST = 8, SN = 30, NR = 110;
 constexpr int DSQ = 1536;
 constexpr int32_t TICK_US = 31250;
 constexpr int PRE_TICKS = 4800, PRE_SPAN = 4160;
@@ -740,7 +740,7 @@ static void setKnobs() {
   kHT = (640 * th) >> 8;
   drinkQ = (th * th * 3) >> 16;
   const int u2 = (uq * uq) >> 10, u3 = (u2 * uq) >> 10;
-  nTarget = 3 + ((19 * ((u2 + u3) >> 1) + 512) >> 10);
+  nTarget = 4 + ((14 * ((u2 + u3) >> 1) + 512) >> 10);
 }
 
 void update(float dt, const InputFrame& input) {
@@ -779,15 +779,20 @@ void update(float dt, const InputFrame& input) {
 // a thick segment, a b in Q8 LED, rad Q8, al 0..256; the far end is rounded when cap is set
 static void seg(int ax, int ay, int bx_, int by_, int rad, int cr, int cg, int cb, int al, bool cap) {
   const int ux = bx_ - ax, uy = by_ - ay;
-  const int len = isqrt(ux * ux + uy * uy);
+  const int au = ux < 0 ? -ux : ux, av = uy < 0 ? -uy : uy;
+  int len = au > av ? au + ((av * 3) >> 3) : av + ((au * 3) >> 3);
   int nx = 0, ny = 4096;
   if (len > 0) {
-    nx = (ux * 4096) / len;
-    ny = (uy * 4096) / len;
+    len = (len + (ux * ux + uy * uy) / len) >> 1;
+    const int inv = 16777216 / len;
+    nx = (ux * inv) >> 12;
+    ny = (uy * inv) >> 12;
   }
   const int ext = rad + 128;
-  int x0 = ((ax < bx_ ? ax : bx_) - ext) >> 8, x1 = ((ax > bx_ ? ax : bx_) + ext) >> 8;
-  int y0 = ((ay < by_ ? ay : by_) - ext) >> 8, y1 = ((ay > by_ ? ay : by_) + ext) >> 8;
+  const int cx = bx_ + (cap ? (nx * ext) >> 12 : 0), cy = by_ + (cap ? (ny * ext) >> 12 : 0);
+  const int ex = (ny < 0 ? -ny : ny) * ext, ey = (nx < 0 ? -nx : nx) * ext;
+  int x0 = ((ax < cx ? ax : cx) - (ex >> 12) - 3) >> 8, x1 = ((ax > cx ? ax : cx) + (ex >> 12) + 3) >> 8;
+  int y0 = ((ay < cy ? ay : cy) - (ey >> 12) - 3) >> 8, y1 = ((ay > cy ? ay : cy) + (ey >> 12) + 3) >> 8;
   if (x0 < 0) x0 = 0;
   if (y0 < 0) y0 = 0;
   if (x1 > W - 1) x1 = W - 1;
@@ -823,7 +828,11 @@ static void leaf(int cx, int cy, int dx, int dy, int La, int Wb, RGB c1, RGB c2,
   if (La < 64) La = 64;
   const int ext = (La > Wb ? La : Wb) + 128;
   const int invL = (256 << 16) / La;
-  int x0 = (cx - ext) >> 8, x1 = (cx + ext) >> 8, y0 = (cy - ext) >> 8, y1 = (cy + ext) >> 8;
+  const int adx = dx < 0 ? -dx : dx, ady = dy < 0 ? -dy : dy;
+  int hx = ((adx * La + ady * (Wb + 128)) >> 14) + 3, hy = ((ady * La + adx * (Wb + 128)) >> 14) + 3;
+  if (hx > ext) hx = ext;
+  if (hy > ext) hy = ext;
+  int x0 = (cx - hx) >> 8, x1 = (cx + hx) >> 8, y0 = (cy - hy) >> 8, y1 = (cy + hy) >> 8;
   if (x0 < 0) x0 = 0;
   if (y0 < 0) y0 = 0;
   if (x1 > W - 1) x1 = W - 1;
@@ -888,15 +897,13 @@ static void scene() {
         const int cx0 = gx >> 8, fx = gx & 255;
         const int cc0 = clampi(cx0, 0, GW - 1), cc1 = clampi(cx0 + 1, 0, GW - 1);
         const int a = M[r0 + cc0], bq = M[r0 + cc1], c = M[r1 + cc0], d = M[r1 + cc1];
-        const int top = a + (((bq - a) * fx) >> 8), bot = c + (((d - c) * fx) >> 8);
-        const int m = (top + (((bot - top) * fy) >> 8)) >> 4;
-        if (m > 0) {
+        if ((a | bq | c | d) >= 128) {
+          const int top = a + (((bq - a) * fx) >> 8), bot = c + (((d - c) * fx) >> 8);
+          const int m = (top + (((bot - top) * fy) >> 8)) >> 4;
           const int wa = WA[m];
-          if (wa > 0) {
-            r += ((WCOL[m * 3] - r) * wa) >> 8;
-            g += ((WCOL[m * 3 + 1] - g) * wa) >> 8;
-            b += ((WCOL[m * 3 + 2] - b) * wa) >> 8;
-          }
+          r += ((WCOL[m * 3] - r) * wa) >> 8;
+          g += ((WCOL[m * 3 + 1] - g) * wa) >> 8;
+          b += ((WCOL[m * 3 + 2] - b) * wa) >> 8;
         }
         const int dep = y - SURFROW[x];
         if (dep < 4 && gi < 255) {
@@ -948,10 +955,18 @@ static void drawPlants() {
       const int n = bn[bi], off = p * NR + BOFF[b];
       const int tipx = btx[bi] >> 2, tipy = bty[bi] >> 2;
       for (int i = 0; i < n; i++) {
+        const int dtip = n - 1 - i;
+        if (dtip >= 6) {
+          // two settled nodes of one colour and width go in one stroke
+          RGB col = ROOTC;
+          if (sm > 0) col = mixc(col, STRAWR, sm);
+          seg(rnx[off + i], rny[off + i], rnx[off + i + 2], rny[off + i + 2], b == 0 ? 176 : 150, col.r, col.g, col.b, al, false);
+          i++;
+          continue;
+        }
         const bool last = i == n - 1;
         const int ax = rnx[off + i], ay = rny[off + i];
         const int ex = last ? tipx : rnx[off + i + 1], ey = last ? tipy : rny[off + i + 1];
-        const int dtip = n - 1 - i;
         const int rcap = b == 0 ? 176 : 150, rt = 110 + dtip * 14;
         const int rad = rcap < rt ? rcap : rt;
         RGB col = ROOTC;
