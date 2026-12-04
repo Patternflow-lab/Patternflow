@@ -11,12 +11,12 @@
 // @matrix 64x128
 // @knobs Body=-1..1, Vents=1..8, Crust=-0.5..1, Spatter=0..0.2
 //
-// Knob 1: Body. How thick the mud is. At -1 it is thin: bubbles 3.5 LED across the radius, up in 0.9 s, bursting into a crater that fills in 1.5 s, a ring of 2 to 3 crests, up to 9 clots a burst. At 0, the opening, bubbles of 7.5 LED rise in 2 s. At 1 it is stiff: domes 12.5 LED in radius stand for 3 s, collapse bluntly, shed one broad ring that crawls out over 3.3 s, and throw 5 heavy clots a burst.
+// Knob 1: Body. How thick the mud is. At -1 it is thin: bubbles of 6 LED radius swell in under a second and burst into a crater that fills in 1.5 s, a ring of two or three crests runs out, and up to ten clots fly. At 0, the opening, the domes are 11 LED in radius and take 2 s. At 1 it is stiff: domes of 16 LED stand for 3 s, collapse bluntly, shed one broad ring that crawls out over 3.3 s, and throw six heavy clots at most. Body also sets how lumpy the clay lies between bursts and how mottled it is with damp and dry.
 // Knob 2: Vents. How many of eight fixed vents are open, one to eight. At 1 the one vent swells and bursts again and again in the same place; at 2, the opening, two alternate; at 8 the whole panel is in turn, and rings from neighbours cross.
-// Knob 3: Crust. How much of the surface has dried to a pale plate. At -0.5 the whole pot is wet mud; at 0, the opening, a third of it is crust; at 1 the plates cover nine tenths. A ring dies on crust, a bubble can swell only where the crust is open, and each burst breaks the crust round it, which then creeps back over about nine seconds.
-// Knob 4: Spatter. How many clots a burst throws and how far. At 0 domes, craters and rings only. At 0.06, the opening, two or three clots land within 16 LED. At 0.2 up to nine fly as far as 30 LED, and every one leaves a crater, a ring and a dark wet patch that dries over about nine seconds.
+// Knob 3: Crust. How much of the surface has dried to a pale plate. At -0.5 the whole pot is wet mud; at 0, the opening, a third of it is crust; at 1 the plates cover nearly all of it. A ring dies on crust, a bubble can swell only where the crust is open, and each burst breaks the crust round it, which then creeps back over six to eight seconds.
+// Knob 4: Spatter. How many clots a burst throws and how far. At 0 there are domes, craters and rings only. At 0.06, the opening, two clots land within 12 LED. At 0.2 up to ten fly as far as 30 LED, and every one leaves a crater, a ring and a dark wet patch that dries over about eight seconds.
 //
-// The picture. A 64 by 128 height field in 16ths of an LED, rebuilt every frame. Each live event adds into the small box it covers (never more than 24 of them: 10 bubbles, 10 clots and 4 slow boils), then one pass reads the slope between neighbours and takes the colour from a lighting table, a warm key light low from the upper left and a cool fill from the lower right, and from an albedo table of grey, ochre, sulfur and rust clay that runs from wet (dark, glossy) to dry (pale, rough). Rings read an integer damped sine; no pass blurs the frame.
+// The picture. A 64 by 128 height field in 64ths of an LED, rebuilt every frame. Each live event adds into the small box it covers (never more than 24 of them: 14 bubbles and 10 clots), then one pass reads the slope between neighbours and takes the colour from a lighting table, a warm key light low from the upper left and a cool fill from the lower right, and from an albedo table of grey, ochre, sulfur and rust clay that runs from wet (dark, glossy) to dry (pale, rough). Rings read an integer damped sine; no pass blurs the frame.
 //
 // The clocks. Every event counts microseconds as an integer, so the frame at 120 s is the same on both sides. The crust is a threshold on two value-noise textures that drift past each other, and a table built at load puts its edge where the share of crust asked for lies, whatever the textures show.
 //
@@ -275,7 +275,7 @@ const SW = new Uint8Array(256);
     for (let q = 0; q < 16; q++) {
       // below 5 the clay is soaked and goes darker; above it dries towards the crust
       const d = q < 5 ? 0 : ((q - 5) * (q - 5) * 255 / 100) | 0;
-      const k = q < 5 ? 168 + ((88 * q / 5) | 0) : 256;
+      const k = q < 5 ? 140 + (((256 - 140) * q / 5) | 0) : 256;
       for (let c = 0; c < 3; c++) {
         const wet = WET[seg][c] + (((WET[seg + 1][c] - WET[seg][c]) * f) >> 8);
         const dry = DRY[seg][c] + (((DRY[seg + 1][c] - DRY[seg][c]) * f) >> 8);
@@ -483,7 +483,7 @@ export function update(dt, input, params) {
   c8 = c8 < 0 ? 0 : c8 > 255 ? 255 : c8;
   let sp = Math.floor(kv[3] * 320 + 0.5);
   sp = sp < 0 ? 0 : sp > 64 ? 64 : sp;
-  st.ac = lerpQ(60, 400, bq);
+  st.ac = lerpQ(40, 700, bq);
   st.af = lerpQ(260, 0, bq);
   st.bq = bq;
   st.nv = nv;
@@ -628,7 +628,7 @@ function wetBubbles(st) {
   for (let i = 0; i < ND; i++) {
     const d = st.drp[i];
     if (!d.on || d.age < d.Tf || d.age >= d.Tf + 300000) continue;
-    stampWet(st, (d.x1 + 8) >> 4, (d.y1 + 8) >> 4, ((d.rd * 384) >> 8) + 90, 255);
+    stampWet(st, (d.x1 + 8) >> 4, (d.y1 + 8) >> 4, ((d.rd * 384) >> 8) + 130, 255);
   }
 }
 
@@ -763,6 +763,7 @@ export function draw(display, params) {
   st.steps = 0;
   const ac = st.ac;
   const af = st.af;
+  const bl = lerpQ(0, 100, st.bq);
   for (let y = 0; y < H; y++) {
     const r1 = ((y + o1y) & 127) * W;
     const r2 = ((y + o2y) & 127) * W;
@@ -771,7 +772,8 @@ export function draw(display, params) {
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
       const p1 = N1[r1 + ((x + o1x) & 63)];
-      const n = (3 * (p1 & 255) + N2[r2 + ((x + o2x) & 63)]) >> 2;
+      const n2 = N2[r2 + ((x + o2x) & 63)];
+      const n = (3 * (p1 & 255) + n2) >> 2;
       let cc = n > thr ? (n - thr) * EDGE_GAIN : 0;
       cc = cc > 255 ? 255 : cc;
       const w = Wt[i];
@@ -782,6 +784,7 @@ export function draw(display, params) {
       const dm = (BASE0 * (255 - w)) >> 8;
       let dry = dm + (((255 - dm) * ccp) >> 8);
       dry -= (dry * cm * 3) >> 10;
+      dry += ((n2 - 128) * bl) >> 8;
       const rn = RN[i] - 128;
       let q = dry + (rn >> 5);
       q = q < 0 ? 0 : q > 255 ? 255 : q;
