@@ -11,16 +11,16 @@
 // @matrix 64x128
 // @knobs Wetness=-1..1, Blooms=0..4, Tilt=0..1, Tooth=-1..1
 //
-// Knob 1: Wetness. How much water the brush carries. At -1 it is nearly dry: a thin line, 1.5 cells (3 LED) wide, dragged over the paper and catching only on the peaks of the grain, so it breaks into dashes. At 0, the opening, it is a 5 cell (10 LED) wash that feathers out about 6 cells (12 LED) into the paper. At 1 it is 9 cells (18 LED) of flood, and neighbouring floods run into each other and into one.
-// Knob 2: Blooms. How many clear drops land on the paint while it is half dry, and how big: none at 0, so every edge stays smooth; one drop for every stroke at 2, the opening, 1.5 to 4 cells (3 to 8 LED) across; two for every stroke at 4, the biggest 4 cells (8 LED) across. A drop pushes the pigment out in front of its water, so each leaves a pale middle ringed by a ragged dark edge.
-// Knob 3: Tilt. How steeply the paper is propped. At 0, the opening, the sheet lies flat and every wash spreads the same way in all directions. As it rises, the water in the thick of a wash runs downhill, with the direction of the slope swaying 40 degrees either side of straight down, and the pigment runs with it into streaks that end in a bead where the water pools; at 1 the runs are 20 cells (40 LED) long or more.
-// Knob 4: Tooth. How rough the paper is, from smooth hot-press at -1 to rough at 1 (the opening 0.06 sits a little over the middle). It sets how unevenly the water finds its way along the fibres, so edges are clean at -1 and split into fingers at 1, and how deep the grain is where pigment settles, so wash is flat at -1 and sands the paper at 1.
+// Knob 1: Wetness. How much water the brush carries, and with it what a stroke is. At -1 the brush is nearly dry: 30 of 255 water in a line 2 cells (4 LED) wide that catches only on the peaks of the grain, so it breaks into dashes, with more paint on it to make up. At 0, the opening, it is a wash 5.5 cells (11 LED) wide with 142 water that feathers about 1.5 cells (3 LED) past the brush on each side. At 1 it is 9 cells (18 LED) wide with 255, and neighbouring floods run into each other until they are one.
+// Knob 2: Blooms. How many clear drops land on the paint while it is half dry, 2.3 to 6.6 s after a stroke, and how big. None at 0, so every edge stays as the wash dried; at 1 a drop for about every second stroke; one for every stroke at 2, the opening; two at 4. A drop is 7 LED across when Blooms is just above 0, 13 at the opening and 19 at 4. Its water takes back 59% of the stain it lands on and pushes it out ahead, so each drop leaves a pale middle ringed by a darker, ragged edge.
+// Knob 3: Tilt. How steeply the sheet is propped. At 0, the opening, it lies flat and a wash spreads the same way all round. As it rises, the water in any wash thicker than 10 of 255 runs downhill, a share of the excess every step that grows to 77% at 1, with the slope swaying up to 45 degrees either side of straight down on two clocks of 47 and 81 s, and the pigment goes with the water. At 1 a wash runs down the sheet in veils and rivulets, and the paint pools in a dark line along the bottom edge.
+// Knob 4: Tooth. How rough the paper is, hot-press smooth at -1 and rough at 1; the opening 0.06 is a little past the middle. Rough paper lets water along its fibres unevenly: the gap a wash has to beat to wet dry paper runs from 2 of 255 at -1 to 42 at 1, so an edge that is clean at -1 splits into fingers, and the edge itself wanders by as much as a cell and a half. The grain shades the paper under the lamp, not at all at -1. The sienna and the indigo settle into the hollows: flat at -1, swinging by half their depth at the opening and by all of it at 1.
 //
-// The picture. Cream paper, and four pigments that each absorb light the way a thin glaze does, multiplied: quinacridone rose, phthalo blue-green, burnt sienna and indigo. Where two glazes overlap the paper shows through both, so rose over blue-green goes deep violet and sienna over blue-green goes olive. Wet paper looks darker and lightens as it dries. The sienna and the indigo granulate, settling into the hollows of the paper; the other two stay smooth.
+// The picture. Cream paper under a lamp that turns once round the sheet in 60 s, with a slower sway on it, so the relief of the paper catches the light on one side and then the other. On it four pigments, each taking light from the paper the way a thin glaze does, so that glazes multiply: quinacridone rose, phthalo blue-green, burnt sienna and indigo. Rose over blue-green goes deep violet; sienna over blue-green goes olive. Wet paint is about 14% darker than dry and lightens as it dries.
 //
-// The paint. A 32 by 64 grid of cells, two LED each way, holds water and four pigments. Water spreads to a drier neighbour only when the gap between them is wider than a threshold that the grain varies, which is what puts a feathered edge on a wash. Pigment rides on the water that moves, and mixes between wet neighbours. The wet cells at the rim of a wash dry first and draw water, and so pigment, out of the middle, which is the dark edge. Dry paper keeps its stain, and new water lifts a share of it back. The hand picks the emptiest of three places, and puts down the next stroke later the heavier the paper is; a sponge lifts paint from the heaviest place now and then and a trace washes out of everything all the time, so the sheet neither fills up nor goes blank. The clocks are counts of whole sim steps, 30 a second, started from a sheet already part painted.
+// The paint. A 32 by 64 grid of cells, two LED each way, holds water and four pigments, each pigment as paint that can move and as stain that cannot. A step is 33.3 ms. Water crosses to a drier neighbour only when the gap between them is wider than a threshold, which the grain varies, and that puts a feathered edge on a wash. Pigment rides on the water that moves and mixes between wet neighbours. The rim of a wash dries first and draws water, and the pigment in it, out of the middle: that is the dark edge. Dry paper keeps its stain and new water lifts 28% of it back. The hand starts a stroke at the emptiest of three places and rests longer the heavier the paper is; every few seconds a sponge lifts paint from the heaviest of three, and a trace washes out of all of it all the time, so the sheet neither fills up nor goes blank. A stroke is 16 to 47 steps long on a curve of its own, in one pigment or in two. The sheet opens 16 s into its painting.
 //
-// The device twin, wet-on-wet.h, draws the same frames: the grid, the strokes and the drops are integer arithmetic, every random number is one 32-bit draw, and the drawing reads tables built at load (a sine, reciprocals, the paper's grain, the transmittance of a glaze), so a .h that draws esp_random() where this draws Math.random() matches it frame for frame.
+// The device twin, wet-on-wet.h, draws the same frames: the grid, the strokes and the drops are integer arithmetic, every random number is one 32-bit draw, and the drawing reads tables built at load (a sine, reciprocals, the grain of the paper and how much light a glaze takes), so a .h that draws esp_random() where this draws Math.random() matches it frame for frame. The glazes are worked out once a step, each LED reads four cells at weights fixed by where the grain bends its place, and an LED over four bare cells is only paper.
 
 const W = 64;
 const H = 128;
@@ -29,7 +29,7 @@ const GH = 64;
 const NC = GW * GH;
 const TICK_US = 33333;
 const MAXT = 8;
-const PRE = 720;
+const PRE = 480;
 const PMAX = 16383;
 // water and pigment
 const KW = 60; // Q8 of a gap that crosses a wet edge in one step
@@ -404,7 +404,7 @@ function bloom(st, i, fall) {
   if (fall > 96) {
     const j = i * 4, F = st.F, M = st.M;
     for (let k = 0; k < 4; k++) {
-      const l = (F[j + k] * 90) >> 8;
+      const l = (F[j + k] * 150) >> 8;
       F[j + k] -= l;
       const m = M[j + k] + l;
       M[j + k] = m > PMAX ? PMAX : m;
@@ -486,13 +486,13 @@ function knobs(st, kv) {
   st.tilt16 = Math.floor(tilt * 1024);
   st.tooth16 = Math.floor((tooth + 1) * 512);
   st.wT = 30 + ((st.wet16 * 225) >> 10);
-  st.bR = 288 + ((st.wet16 * 864) >> 10);
+  st.bR = 256 + st.wet16;
   st.ld = st.wet16 < 512 ? 700 - ((st.wet16 * 400) >> 9) : 300 - (((st.wet16 - 512) * 140) >> 9);
   st.gateT = st.wet16 < 400 ? Math.floor(((400 - st.wet16) * 100) / 400) : 0;
   st.gateS = 192 + (st.tooth16 >> 3);
   st.dT = 2 + ((st.tooth16 * 40) >> 10);
-  st.rdQ = 384 + ((st.bloom16 * 640) >> 10);
-  st.wd = 150 + ((st.bloom16 * 90) >> 10);
+  st.rdQ = 448 + ((st.bloom16 * 768) >> 10);
+  st.wd = 170 + ((st.bloom16 * 85) >> 10);
   st.gq = (st.tilt16 * 250) >> 10;
 }
 

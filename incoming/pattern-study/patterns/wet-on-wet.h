@@ -10,15 +10,17 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. The paint lives on a 32 by 64 grid of cells, two LED each way, and all
-// of it is integer arithmetic: water, four pigments (mobile and stained) and
-// a step of 33.3 ms that visits only the edges where something is wet. A step
-// costs a few thousand edge tests, most of them an early return on dry paper.
-// A LED reads six densities from four cells by bilinear weights, bent by the
-// grain of the paper, and turns them into a colour with a 256-entry table of
-// transmittance, so no library call runs after setup(). Where the four cells
-// under a LED hold no paint, the LED is only paper. setup() builds the tables
-// and the 48 KB of grid in PFMem; nothing is allocated after it. The statics
-// come to about 12 KB. The clocks are 32-bit integers that wrap by themselves.
+// of it is integer arithmetic: water, four pigments (paint that can move and
+// stain that cannot) and a step of 33.3 ms that tests the edges between cells,
+// most of them an early return on dry paper. Once a step the cells are turned
+// into the light each takes from the paper, in red, green and blue, with a
+// 1024-entry table. A LED then reads four cells at weights that setup() and
+// the knob bake into a table (the grain of the paper bends where it reads),
+// and costs about thirty multiplies, or three where the four cells under it
+// hold no paint and it is only paper. No library call runs after setup(). The
+// tables and the grid are 104 KB in PFMem, nothing is allocated after setup(),
+// and the statics come to about 12 KB. The clocks are 32-bit integers that
+// wrap by themselves.
 
 #pragma once
 #include <Arduino.h>
@@ -41,7 +43,7 @@ constexpr int GH = 64;
 constexpr int NC = GW * GH;
 constexpr int32_t TICK_US = 33333;
 constexpr int MAXT = 8;
-constexpr int PRE = 720;
+constexpr int PRE = 480;
 constexpr int PMAX = 16383;
 // water and pigment
 constexpr int KW = 60;     // Q8 of a gap that crosses a wet edge in one step
@@ -294,7 +296,7 @@ inline void bloomCell(int i, int fall) {
   if (fall > 96) {
     const int j = i * 4;
     for (int k = 0; k < 4; k++) {
-      const int l = (Fx[j + k] * 90) >> 8;
+      const int l = (Fx[j + k] * 150) >> 8;
       Fx[j + k] -= (uint16_t)l;
       const int m = Mo[j + k] + l;
       Mo[j + k] = (uint16_t)(m > PMAX ? PMAX : m);
@@ -465,13 +467,13 @@ inline void readKnobs() {
   tilt16 = (int)(tilt * 1024.0f);
   tooth16 = (int)((tooth + 1.0f) * 512.0f);
   wT = 30 + ((wet16 * 225) >> 10);
-  bR = 288 + ((wet16 * 864) >> 10);
+  bR = 256 + wet16;
   ld = wet16 < 512 ? 700 - ((wet16 * 400) >> 9) : 300 - (((wet16 - 512) * 140) >> 9);
   gateT = wet16 < 400 ? ((400 - wet16) * 100) / 400 : 0;
   gateS = 192 + (tooth16 >> 3);
   dT = 2 + ((tooth16 * 40) >> 10);
-  rdQ = 384 + ((bloom16 * 640) >> 10);
-  wd = 150 + ((bloom16 * 90) >> 10);
+  rdQ = 448 + ((bloom16 * 768) >> 10);
+  wd = 170 + ((bloom16 * 85) >> 10);
   gq = (tilt16 * 250) >> 10;
 }
 
