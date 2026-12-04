@@ -118,7 +118,7 @@ function newState() {
     nextStroke: 4, nextSponge: 240,
     tA: 0x2545f491, tB: 0x9e3779b9, tL: 0x51ed270b, tM: 0xb5297a4d,
     tot: 0, totAcc: 0,
-    cd: new Int16Array(NC * 4),
+    cd: new Int16Array(NC * 4), wp: new Uint32Array(W * H), ampB: -1, dirty: true,
   };
 }
 
@@ -473,6 +473,7 @@ function tick(st) {
   flow(st, tc & 1);
   dry(st, tc);
   wash(st, tc & 7);
+  st.dirty = true;
 }
 
 function knobs(st, kv) {
@@ -539,7 +540,11 @@ export function draw(display, params) {
   if (!params.st || !params.st.ready) update(0, null, params);
   const st = params.st;
   const cd = st.cd;
-  cells(st);
+  // the glazes change only when a step has run
+  if (st.dirty) {
+    cells(st);
+    st.dirty = false;
+  }
   const aG = (st.tooth16 * 4) >> 4;
   const aS = st.tooth16 >> 5;
   const pS = 20 + (st.tooth16 >> 4);
@@ -548,21 +553,32 @@ export function draw(display, params) {
   // a lamp low over the sheet turns slowly round it, so the relief of the paper catches light on one side and then another
   const la = ((st.tL >>> 24) + ((SIN[st.tM >>> 24] * 24) >> 14)) & 255;
   const kx = ((SIN[(la + 64) & 255] >> 6) * pR) >> 8, ky = ((SIN[la] >> 6) * pR) >> 8;
-  const XM = (GW - 1) * 16, YM = (GH - 1) * 16;
   const R4 = GW * 4;
+  if (st.ampB !== amp) {
+    // where each LED reads the cell field, bent by the grain: the cell and the sixteenths across it, rebuilt when Tooth turns
+    st.ampB = amp;
+    const XM = (GW - 1) * 16, YM = (GH - 1) * 16;
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        const t = y * W + x;
+        let u = (x << 3) - 4 + ((TGX[t] * amp) >> 8);
+        let v = (y << 3) - 4 + ((TGY[t] * amp) >> 8);
+        u = u < 0 ? 0 : u > XM ? XM : u;
+        v = v < 0 ? 0 : v > YM ? YM : v;
+        let cx = u >> 4, cy = v >> 4;
+        let fx = u & 15, fy = v & 15;
+        if (cx === GW - 1) { cx--; fx = 16; }
+        if (cy === GH - 1) { cy--; fy = 16; }
+        st.wp[t] = (cy * GW + cx) | (fx << 11) | (fy << 16);
+      }
+  }
+  const wp = st.wp;
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const t = y * W + x;
-      // the cell field sampled where the grain bends it, bilinear between four cells
-      let u = (x << 3) - 4 + ((TGX[t] * amp) >> 8);
-      let v = (y << 3) - 4 + ((TGY[t] * amp) >> 8);
-      u = u < 0 ? 0 : u > XM ? XM : u;
-      v = v < 0 ? 0 : v > YM ? YM : v;
-      let cx = u >> 4, cy = v >> 4;
-      let fx = u & 15, fy = v & 15;
-      if (cx === GW - 1) { cx--; fx = 16; }
-      if (cy === GH - 1) { cy--; fy = 16; }
-      const o = (cy * GW + cx) * 4;
+      const pk = wp[t];
+      const fx = (pk >>> 11) & 31, fy = (pk >>> 16) & 31;
+      const o = (pk & 2047) * 4;
       const tl = TL[t];
       const shade = 256 + (((tl - 128) * pS + TGX[t] * kx + TGY[t] * ky) >> 8);
       const gx = 16 - fx, gy = 16 - fy;

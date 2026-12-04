@@ -85,6 +85,9 @@ uint8_t w0[NC];
 uint16_t* Mo = nullptr;   // mobile pigment, four to a cell
 uint16_t* Fx = nullptr;   // stain, four to a cell
 int16_t* cd = nullptr;    // four values a cell, for the frame
+uint32_t* WP = nullptr;   // where each LED reads the cell field: the cell and the sixteenths across it
+int ampB = -1;
+bool dirty = true;
 
 bool ready = false;
 int32_t acc = 0;
@@ -453,6 +456,7 @@ inline void tick() {
   flow(tc & 1);
   dry(tc);
   wash(tc & 7);
+  dirty = true;
 }
 
 inline void readKnobs() {
@@ -489,6 +493,7 @@ void setup() {
   Mo = (uint16_t*)PFMem::alloc(NC * 4 * sizeof(uint16_t));
   Fx = (uint16_t*)PFMem::alloc(NC * 4 * sizeof(uint16_t));
   cd = (int16_t*)PFMem::alloc(NC * 4 * sizeof(int16_t));
+  WP = (uint32_t*)PFMem::alloc(FRAME_W * FRAME_H * sizeof(uint32_t));
   for (int i = 0; i < NC * 4; i++) {
     Mo[i] = 0;
     Fx[i] = 0;
@@ -572,7 +577,11 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  cells();
+  // the glazes change only when a step has run
+  if (dirty) {
+    cells();
+    dirty = false;
+  }
   const int aG = (tooth16 * 4) >> 4;
   const int aS = tooth16 >> 5;
   const int pS = 20 + (tooth16 >> 4);
@@ -581,21 +590,31 @@ void draw() {
   // a lamp low over the sheet turns slowly round it, so the relief of the paper catches light on one side and then another
   const int la = (int)((tL >> 24) + (uint32_t)((SIN[tM >> 24] * 24) >> 14)) & 255;
   const int kx = ((SIN[(la + 64) & 255] >> 6) * pR) >> 8, ky = ((SIN[la] >> 6) * pR) >> 8;
-  const int XM = (GW - 1) * 16, YM = (GH - 1) * 16;
   const int R4 = GW * 4;
+  if (ampB != amp) {
+    // where each LED reads the cell field, bent by the grain: the cell and the sixteenths across it, rebuilt when Tooth turns
+    ampB = amp;
+    const int XM = (GW - 1) * 16, YM = (GH - 1) * 16;
+    for (int y = 0; y < FRAME_H; y++)
+      for (int x = 0; x < FRAME_W; x++) {
+        const int t = y * FRAME_W + x;
+        int u = (x << 3) - 4 + ((TGX[t] * amp) >> 8);
+        int v = (y << 3) - 4 + ((TGY[t] * amp) >> 8);
+        u = u < 0 ? 0 : u > XM ? XM : u;
+        v = v < 0 ? 0 : v > YM ? YM : v;
+        int cx = u >> 4, cy = v >> 4;
+        int fx = u & 15, fy = v & 15;
+        if (cx == GW - 1) { cx--; fx = 16; }
+        if (cy == GH - 1) { cy--; fy = 16; }
+        WP[t] = (uint32_t)((cy * GW + cx) | (fx << 11) | (fy << 16));
+      }
+  }
   for (int y = 0; y < FRAME_H; y++) {
     for (int x = 0; x < FRAME_W; x++) {
       const int t = y * FRAME_W + x;
-      // the cell field sampled where the grain bends it, bilinear between four cells
-      int u = (x << 3) - 4 + ((TGX[t] * amp) >> 8);
-      int v = (y << 3) - 4 + ((TGY[t] * amp) >> 8);
-      u = u < 0 ? 0 : u > XM ? XM : u;
-      v = v < 0 ? 0 : v > YM ? YM : v;
-      int cx = u >> 4, cy = v >> 4;
-      int fx = u & 15, fy = v & 15;
-      if (cx == GW - 1) { cx--; fx = 16; }
-      if (cy == GH - 1) { cy--; fy = 16; }
-      const int ci = cy * GW + cx;
+      const uint32_t pk = WP[t];
+      const int fx = (int)((pk >> 11) & 31u), fy = (int)((pk >> 16) & 31u);
+      const int ci = (int)(pk & 2047u);
       const int tl = TL[t];
       const int shade = 256 + (((tl - 128) * pS + TGX[t] * kx + TGY[t] * ky) >> 8);
       if (!(nz[ci] | nz[ci + 1] | nz[ci + GW] | nz[ci + GW + 1])) {
