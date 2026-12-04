@@ -779,5 +779,10 @@
   "antmill": { "label": "개미 방앗간", "color": "#c76a0a" },
   "braided": { "label": "망상 하천", "color": "#00ecbc" },
   "kinkband": { "label": "킹크 밴드", "color": "#ffbfe0" },
-  "labradorescence": { "label": "라브라도레센스", "color": "#5531e5" }
+  "labradorescence": { "label": "라브라도레센스", "color": "#5531e5" },
+  "autofocus": { "label": "오토포커스", "color": "#e6de00" },
+  "pneumatic": { "label": "기송관", "color": "#00ff2a" },
+  "pinball": { "label": "핀볼", "color": "#c700e6" },
+  "zbuffer": { "label": "깊이 버퍼", "color": "#00ccff" },
+  "seiche": { "label": "세이시", "color": "#2800d9" }
 }
