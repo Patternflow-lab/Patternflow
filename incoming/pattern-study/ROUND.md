@@ -302,6 +302,8 @@ void draw() {
 
 `--only` 의 표 아래에 `twin <slug>` 줄이 나와요. Loopover 는 `gap 0.000 … libm 0.0/frame  allocs 0 … statics 6.1 KB  board ~8.7 ms` 였어요. 기기 추정은 PC 가 바쁜 정도를 타서 같은 `.h` 를 두 번 재면 7.9 ms 와 8.7 ms 처럼 한 할쯤 달라요. PC 에 `g++` 와 `python3` 가 없으면 `PF_TWIN_CXX` 와 `PF_PYTHON` 으로 가리켜요.
 
+창작자는 연구 페이지 카드의 「.h 복사」와 「.h 받기」로 `.h` 를 꺼내요. `index.html` 을 다시 지으면 `.js` 와 같은 slug 의 `patterns/<slug>.h` 가 있는 패턴 카드에 두 단추가 서니, `.h` 를 PR 본문 같은 다른 자리에 따로 붙이지 않아요.
+
 패널에 올리는 길은 둘이에요. Pattern Lab 의 To hardware 에 `.h` 를 붙이고 Apply 를 누르면 빌드 서비스가 `.pfm` 으로 지어 Wi-Fi 로 보내요. 손으로 지으려면 저장소 뿌리에서 아래를 돌리고, 나온 `/tmp/tide/tide-pool.pfm` 을 패널 콘솔의 `/patterns` 에 올려요. `build_module.py` 는 Xtensa 툴체인이 있어야 해요.
 
 ```sh
