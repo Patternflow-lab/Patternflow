@@ -50,7 +50,7 @@ int16_t SIN96[96], COS96[96], SIN64[64], COS64[64];
 int32_t VRIG[9], VGLOBE[9];
 int32_t PERSP[1024];
 int32_t BRI[128];
-uint8_t PWIDE[256], PTHIN[256], PBEAD[256], PNOSE[256], PHALO[256];
+uint8_t PWIDE[256], PTHIN[256], PBEAD[256], PNOSE[256], PHALO[256], P1WIDE[32], P1THIN[32];
 uint8_t BALL[45 * 45];
 uint8_t* fb = nullptr;  // 64 by 128 by 3, from PFMem
 
@@ -165,6 +165,13 @@ static void profile(uint8_t* t, float r0, float r1, int shift) {
     t[i] = (uint8_t)PFMath::ifloor(255.0f * u * u * (3.0f - 2.0f * u) + 0.5f);
   }
 }
+static void profile1(uint8_t* t, float r0, float r1) {
+  for (int i = 0; i < 32; i++) {
+    float u = (r1 - ((float)i + 0.5f) / 16.0f) / (r1 - r0);
+    u = u < 0.0f ? 0.0f : u > 1.0f ? 1.0f : u;
+    t[i] = (uint8_t)PFMath::ifloor(255.0f * u * u * (3.0f - 2.0f * u) + 0.5f);
+  }
+}
 static void viewMat(int32_t* m, float yawDeg, float pitchDeg) {
   const float ps = yawDeg * (PI / 180.0f), pt = pitchDeg * (PI / 180.0f);
   const float E[3] = {cosf(pt) * cosf(ps), cosf(pt) * sinf(ps), sinf(pt)};
@@ -194,6 +201,8 @@ void setup() {
   for (int i = 0; i < 128; i++) BRI[i] = PFMath::ifloor(255.0f - 203.0f * powf((float)i / 127.0f, 0.85f) + 0.5f);
   profile(PWIDE, 0.8f, 1.75f, 3);
   profile(PTHIN, 0.4f, 1.4f, 3);
+  profile1(P1WIDE, 0.8f, 1.75f);
+  profile1(P1THIN, 0.4f, 1.4f);
   profile(PBEAD, 1.3f, 2.4f, 4);
   profile(PNOSE, 1.7f, 2.9f, 4);
   profile(PHALO, 0.4f, 3.9f, 4);
@@ -452,6 +461,50 @@ static void seg(int x0, int y0, int x1, int y1, int b0_, int b1_, int cr, int cg
   }
 }
 
+// a long soft line, stepped along its longer axis: one profile lookup a LED across, the perpendicular distance from the line
+static void lseg(int x0, int y0, int x1, int y1, int b0_, int b1_, int cr, int cg, int cb, const uint8_t* p1) {
+  if (b0_ <= 0 && b1_ <= 0) return;
+  const int ax = x1 < x0 ? x0 - x1 : x1 - x0, ay = y1 < y0 ? y0 - y1 : y1 - y0;
+  if (ax == 0 && ay == 0) return;
+  const bool major = ax >= ay;
+  int a0 = major ? x0 : y0, c0 = major ? y0 : x0, a1 = major ? x1 : y1, c1 = major ? y1 : x1;
+  if (a1 < a0) {
+    int t = a0; a0 = a1; a1 = t;
+    t = c0; c0 = c1; c1 = t;
+    t = b0_; b0_ = b1_; b1_ = t;
+  }
+  const int da = a1 - a0, dc = c1 - c0;
+  const int slope = (int)fd((int64_t)dc * 4096, da);
+  const int len = isqrt(da * da + dc * dc);
+  const int cs = (da * 256) / len;
+  const int invd = 65536 / da;
+  const int amax = major ? W - 1 : H - 1, cmax = major ? H - 1 : W - 1;
+  int ia = (a0 - 8) >> 4, ib = (a1 + 8) >> 4;
+  ia = ia < 0 ? 0 : ia;
+  ib = ib > amax ? amax : ib;
+  for (int i = ia; i <= ib; i++) {
+    const int ac = i * 16 + 8;
+    int t = ((ac - a0) * invd) >> 8;
+    t = t < 0 ? 0 : t > 256 ? 256 : t;
+    const int cl = c0 + ((slope * (ac - a0)) >> 12);
+    const int b = b0_ + (((b1_ - b0_) * t) >> 8);
+    if (b <= 0) continue;
+    int ja = (cl - 28) >> 4, jb = (cl + 28) >> 4;
+    ja = ja < 0 ? 0 : ja;
+    jb = jb > cmax ? cmax : jb;
+    for (int j = ja; j <= jb; j++) {
+      const int dd = j * 16 + 8 - cl;
+      const int dp = ((dd < 0 ? -dd : dd) * cs) >> 8;
+      if (dp > 31) continue;
+      const int w = p1[dp];
+      if (!w) continue;
+      const int f = (w * b) >> 8;
+      if (major) maxPix(i, j, (cr * f) >> 8, (cg * f) >> 8, (cb * f) >> 8);
+      else maxPix(j, i, (cr * f) >> 8, (cg * f) >> 8, (cb * f) >> 8);
+    }
+  }
+}
+
 static void bead(int x0, int y0, int b, int cr, int cg, int cb, const uint8_t* prof) {
   if (b <= 0) return;
   const int xa = (x0 - 64) >> 4 < 0 ? 0 : (x0 - 64) >> 4, xb = (x0 + 64) >> 4 > W - 1 ? W - 1 : (x0 + 64) >> 4;
@@ -524,7 +577,7 @@ static void drawRig() {
     vx[64] = vx[0];
     vy[64] = vy[0];
     vb[64] = vb[0];
-    for (int j = 0; j < 64; j++) seg(vx[j], vy[j], vx[j + 1], vy[j + 1], vb[j], vb[j + 1], RING_COL[s][0], RING_COL[s][1], RING_COL[s][2], PWIDE);
+    for (int j = 0; j < 64; j++) lseg(vx[j], vy[j], vx[j + 1], vy[j + 1], vb[j], vb[j + 1], RING_COL[s][0], RING_COL[s][1], RING_COL[s][2], P1WIDE);
   }
   const int p0 = pres[0] >> 8, p1 = pres[1] >> 8, p2 = pres[2] >> 8, p3 = pres[3] >> 8;
   stubs(0, 16384, 0, rad[0], rad[0], p0);
@@ -563,7 +616,7 @@ static void drawRig() {
   rimx[24] = rimx[0];
   rimy[24] = rimy[0];
   rimb[24] = rimb[0];
-  for (int j = 0; j < 24; j++) seg(rimx[j], rimy[j], rimx[j + 1], rimy[j + 1], rimb[j], rimb[j + 1], 250, 226, 190, PWIDE);
+  for (int j = 0; j < 24; j++) lseg(rimx[j], rimy[j], rimx[j + 1], rimy[j + 1], rimb[j], rimb[j + 1], 250, 226, 190, P1WIDE);
   persp(0, 0, 0);
   const int hx = PX, hy = PY, hb = PB;
   for (int j = 0; j < 4; j++) {
@@ -608,7 +661,7 @@ static void drawGlobe() {
   for (int j = 0; j < 96; j++) {
     const int* a = eq[j];
     const int* b = eq[j + 1];
-    seg(a[0], a[1], b[0], b[1], (df(a[2]) * 190) >> 8, (df(b[2]) * 190) >> 8, 110, 150, 200, PTHIN);
+    lseg(a[0], a[1], b[0], b[1], (df(a[2]) * 190) >> 8, (df(b[2]) * 190) >> 8, 110, 150, 200, P1THIN);
   }
   const int len = trailLen;
   int last[3];
@@ -622,7 +675,7 @@ static void drawGlobe() {
       const int ba = 110 + (((((255 - ta) * (255 - ta)) >> 8) * 145) >> 8);
       const int bb = 110 + (((((255 - tb) * (255 - tb)) >> 8) * 145) >> 8);
       const int cr = 200 - ((200 * ta) >> 8), cg = 255 - ((65 * ta) >> 8), cbb = 40 + ((130 * ta) >> 8);
-      seg(last[0], last[1], p[0], p[1], (ba * df(last[2])) >> 8, (bb * df(p[2])) >> 8, cr, cg, cbb, (a * 2 < len) ? PWIDE : PTHIN);
+      lseg(last[0], last[1], p[0], p[1], (ba * df(last[2])) >> 8, (bb * df(p[2])) >> 8, cr, cg, cbb, (a * 2 < len) ? P1WIDE : P1THIN);
     }
     last[0] = p[0];
     last[1] = p[1];

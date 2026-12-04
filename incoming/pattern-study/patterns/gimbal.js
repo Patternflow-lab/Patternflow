@@ -81,6 +81,17 @@ function profile(r0, r1, shift) {
 }
 const PWIDE = profile(0.8, 1.75, 3);
 const PTHIN = profile(0.4, 1.4, 3);
+function profile1(r0, r1) {
+  const t = new Uint8Array(32);
+  for (let i = 0; i < 32; i++) {
+    let u = (r1 - (i + 0.5) / 16) / (r1 - r0);
+    u = u < 0 ? 0 : u > 1 ? 1 : u;
+    t[i] = Math.round(255 * u * u * (3 - 2 * u));
+  }
+  return t;
+}
+const P1WIDE = profile1(0.8, 1.75);
+const P1THIN = profile1(0.4, 1.4);
 const PBEAD = profile(1.3, 2.4, 4);
 const PNOSE = profile(1.7, 2.9, 4);
 const PHALO = profile(0.4, 3.9, 4);
@@ -414,6 +425,48 @@ function seg(fb, x0, y0, x1, y1, b0, b1, cr, cg, cb, prof) {
   }
 }
 
+// a long soft line, stepped along its longer axis: one profile lookup a LED across, the perpendicular distance from the line
+function lseg(fb, x0, y0, x1, y1, b0, b1, cr, cg, cb, p1) {
+  if (b0 <= 0 && b1 <= 0) return;
+  const ax = x1 < x0 ? x0 - x1 : x1 - x0, ay = y1 < y0 ? y0 - y1 : y1 - y0;
+  if (ax === 0 && ay === 0) return;
+  const major = ax >= ay;
+  let a0 = major ? x0 : y0, c0 = major ? y0 : x0, a1 = major ? x1 : y1, c1 = major ? y1 : x1;
+  if (a1 < a0) {
+    let t = a0; a0 = a1; a1 = t;
+    t = c0; c0 = c1; c1 = t;
+    t = b0; b0 = b1; b1 = t;
+  }
+  const da = a1 - a0, dc = c1 - c0;
+  const slope = fl((dc * 4096) / da);
+  const len = isqrt(da * da + dc * dc);
+  const cs = fl((da * 256) / len);
+  const invd = fl(65536 / da);
+  const amax = major ? W - 1 : H - 1, cmax = major ? H - 1 : W - 1;
+  let ia = (a0 - 8) >> 4, ib = (a1 + 8) >> 4;
+  ia = ia < 0 ? 0 : ia; ib = ib > amax ? amax : ib;
+  for (let i = ia; i <= ib; i++) {
+    const ac = i * 16 + 8;
+    let t = ((ac - a0) * invd) >> 8;
+    t = t < 0 ? 0 : t > 256 ? 256 : t;
+    const cl = c0 + ((slope * (ac - a0)) >> 12);
+    const b = b0 + (((b1 - b0) * t) >> 8);
+    if (b <= 0) continue;
+    let ja = (cl - 28) >> 4, jb = (cl + 28) >> 4;
+    ja = ja < 0 ? 0 : ja; jb = jb > cmax ? cmax : jb;
+    for (let j = ja; j <= jb; j++) {
+      const dd = j * 16 + 8 - cl;
+      const dp = ((dd < 0 ? -dd : dd) * cs) >> 8;
+      if (dp > 31) continue;
+      const w = p1[dp];
+      if (!w) continue;
+      const f = (w * b) >> 8;
+      if (major) maxPix(fb, i, j, (cr * f) >> 8, (cg * f) >> 8, (cb * f) >> 8);
+      else maxPix(fb, j, i, (cr * f) >> 8, (cg * f) >> 8, (cb * f) >> 8);
+    }
+  }
+}
+
 function bead(fb, x0, y0, b, cr, cg, cb, prof) {
   if (b <= 0) return;
   const xa = Math.max(0, (x0 - 64) >> 4), xb = Math.min(W - 1, (x0 + 64) >> 4);
@@ -474,7 +527,7 @@ function drawRig(st, fb) {
     }
     vx[64] = vx[0]; vy[64] = vy[0]; vb[64] = vb[0];
     const col = RING_COL[s];
-    for (let j = 0; j < 64; j++) seg(fb, vx[j], vy[j], vx[j + 1], vy[j + 1], vb[j], vb[j + 1], col[0], col[1], col[2], PWIDE);
+    for (let j = 0; j < 64; j++) lseg(fb, vx[j], vy[j], vx[j + 1], vy[j + 1], vb[j], vb[j + 1], col[0], col[1], col[2], P1WIDE);
   }
   // axles and beads where a ring hangs on the next
   const stubs = (axis, rIn, rOut, bright, col) => {
@@ -518,7 +571,7 @@ function drawRig(st, fb) {
     rimx[j] = PX; rimy[j] = PY; rimb[j] = PB;
   }
   rimx[24] = rimx[0]; rimy[24] = rimy[0]; rimb[24] = rimb[0];
-  for (let j = 0; j < 24; j++) seg(fb, rimx[j], rimy[j], rimx[j + 1], rimy[j + 1], rimb[j], rimb[j + 1], 250, 226, 190, PWIDE);
+  for (let j = 0; j < 24; j++) lseg(fb, rimx[j], rimy[j], rimx[j + 1], rimy[j + 1], rimb[j], rimb[j + 1], 250, 226, 190, P1WIDE);
   persp(0, 0, 0);
   const hx = PX, hy = PY, hb = PB;
   for (let j = 0; j < 4; j++) {
@@ -565,7 +618,7 @@ function drawGlobe(st, fb) {
   }
   for (let j = 0; j < 96; j++) {
     const a = eq[j], b = eq[j + 1];
-    seg(fb, a[0], a[1], b[0], b[1], (df(a[2]) * 190) >> 8, (df(b[2]) * 190) >> 8, 110, 150, 200, PTHIN);
+    lseg(fb, a[0], a[1], b[0], b[1], (df(a[2]) * 190) >> 8, (df(b[2]) * 190) >> 8, 110, 150, 200, P1THIN);
   }
   // the comet
   const len = st.trailLen;
@@ -578,7 +631,7 @@ function drawGlobe(st, fb) {
       const ba = 110 + ((((255 - ta) * (255 - ta)) >> 8) * 145 >> 8);
       const bb = 110 + ((((255 - tb) * (255 - tb)) >> 8) * 145 >> 8);
       const cr = 200 - ((200 * ta) >> 8), cg = 255 - ((65 * ta) >> 8), cbb = 40 + ((130 * ta) >> 8);
-      seg(fb, last[0], last[1], p[0], p[1], (ba * df(last[2])) >> 8, (bb * df(p[2])) >> 8, cr, cg, cbb, a < len / 2 ? PWIDE : PTHIN);
+      lseg(fb, last[0], last[1], p[0], p[1], (ba * df(last[2])) >> 8, (bb * df(p[2])) >> 8, cr, cg, cbb, a < len / 2 ? P1WIDE : P1THIN);
     }
     last = p;
   }
