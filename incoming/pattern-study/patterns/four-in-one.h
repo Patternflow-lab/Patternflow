@@ -373,7 +373,7 @@ static void step(int wT, uint32_t us) {
   int A[NG], A3[NG], SL[NG], CR[NF], CX[NF * GW], RY[NF];
   for (int k = 0; k < NF; k++) {
     const int am = jr[NF + k] >> 4;
-    CR[k] = k < NG ? (CRK[k] * am) >> 8 : (((CRK[k] * am) >> 8) * (160 + ((n8 * 3) >> 3))) >> 8;
+    CR[k] = k < NG ? (CRK[k] * am) >> 8 : (((CRK[k] * am) >> 8) * (160 + ((n8 * 7) >> 4))) >> 8;
     if (k < NG) {
       A[k] = ((((eps * EPSK[k]) >> 8) * am >> 8) * 2611) / FX[k];
       A3[k] = (A[k] * 3) >> 3;

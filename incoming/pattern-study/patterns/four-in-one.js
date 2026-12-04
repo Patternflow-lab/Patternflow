@@ -351,7 +351,7 @@ export function update(dt, input, params) {
   const eps = 66 + ((12 * n8) >> 8); // strain, Q8
   for (let k = 0; k < NF; k++) {
     const am = st.jr[NF + k] >> 4;
-    CR[k] = k < NG ? (CRK[k] * am) >> 8 : (((CRK[k] * am) >> 8) * (160 + ((n8 * 3) >> 3))) >> 8;
+    CR[k] = k < NG ? (CRK[k] * am) >> 8 : (((CRK[k] * am) >> 8) * (160 + ((n8 * 7) >> 4))) >> 8;
     if (k < NG) {
       A[k] = Math.trunc(((((eps * EPSK[k]) >> 8) * am >> 8) * 2611) / FX[k]);
       A3[k] = (A[k] * 3) >> 3;
