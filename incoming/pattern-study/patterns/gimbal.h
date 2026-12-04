@@ -50,7 +50,7 @@ int16_t SIN96[96], COS96[96], SIN64[64], COS64[64];
 int32_t VRIG[9], VGLOBE[9];
 int32_t PERSP[1024];
 int32_t BRI[128];
-uint8_t PWIDE[256], PTHIN[256], PBEAD[256], PNOSE[256], PHALO[256], P1WIDE[32], P1THIN[32];
+uint8_t PWIDE[256], PTHIN[256], PBEAD[256], PNOSE[256], PHALO[256], P1WIDE[32], P1THIN[32], P1HALO[60], P1RIB[42];
 uint8_t BALL[45 * 45];
 uint8_t* fb = nullptr;  // 64 by 128 by 3, from PFMem
 
@@ -68,7 +68,7 @@ constexpr int32_t Q = 67108864;
 bool ready = false;
 int nrings = 3, trailLen = 20, swayQ = 141, base16 = 0, b0 = 0;
 int32_t q[4] = {Q, 0, 0, 0};
-uint32_t ph[6] = {0xf23ca925u, 0x711dbe5cu, 0xf9ad5af5u, 0xdd1af0abu, 0x5fc4f6f6u, 0x83138e03u};
+uint32_t ph[6] = {0x12eb3305u, 0xcfd9d226u, 0x41e33339u, 0x99739a2eu, 0xa16628f3u, 0xedcd45abu};
 uint32_t spin = 0;
 int aHold = 0;
 uint32_t tgt[4] = {0, 0, 0, 0}, ang[4] = {0, 0, 0, 0};
@@ -165,8 +165,8 @@ static void profile(uint8_t* t, float r0, float r1, int shift) {
     t[i] = (uint8_t)PFMath::ifloor(255.0f * u * u * (3.0f - 2.0f * u) + 0.5f);
   }
 }
-static void profile1(uint8_t* t, float r0, float r1) {
-  for (int i = 0; i < 32; i++) {
+static void profile1(uint8_t* t, float r0, float r1, int n) {
+  for (int i = 0; i < n; i++) {
     float u = (r1 - ((float)i + 0.5f) / 16.0f) / (r1 - r0);
     u = u < 0.0f ? 0.0f : u > 1.0f ? 1.0f : u;
     t[i] = (uint8_t)PFMath::ifloor(255.0f * u * u * (3.0f - 2.0f * u) + 0.5f);
@@ -201,8 +201,10 @@ void setup() {
   for (int i = 0; i < 128; i++) BRI[i] = PFMath::ifloor(255.0f - 203.0f * powf((float)i / 127.0f, 0.85f) + 0.5f);
   profile(PWIDE, 0.8f, 1.75f, 3);
   profile(PTHIN, 0.4f, 1.4f, 3);
-  profile1(P1WIDE, 0.8f, 1.75f);
-  profile1(P1THIN, 0.4f, 1.4f);
+  profile1(P1WIDE, 0.8f, 1.75f, 32);
+  profile1(P1THIN, 0.4f, 1.4f, 32);
+  profile1(P1HALO, 0.6f, 3.8f, 60);
+  profile1(P1RIB, 1.4f, 2.6f, 42);
   profile(PBEAD, 1.3f, 2.4f, 4);
   profile(PNOSE, 1.7f, 2.9f, 4);
   profile(PHALO, 0.4f, 3.9f, 4);
@@ -364,8 +366,8 @@ static void step(int32_t us, bool first) {
   rotor += (int32_t)fd((int64_t)(RAD_ROTOR2[ri] - rotor) * us, 400000);
   // the nose, kept every tenth of a second
   acc += us;
-  if (acc >= 100000) {
-    acc -= 100000;
+  if (acc >= 150000) {
+    acc -= 150000;
     int M[4][9];
     int n[3];
     chain(M);
@@ -399,7 +401,7 @@ static void prime() {
   }
   rotor = RAD_ROTOR2[ri];
   advance(16667, true);
-  advance(13200000, false);
+  advance(19200000, false);
 }
 
 void update(float dt, const InputFrame& input) {
@@ -462,7 +464,7 @@ static void seg(int x0, int y0, int x1, int y1, int b0_, int b1_, int cr, int cg
 }
 
 // a long soft line, stepped along its longer axis: one profile lookup a LED across, the perpendicular distance from the line
-static void lseg(int x0, int y0, int x1, int y1, int b0_, int b1_, int cr, int cg, int cb, const uint8_t* p1) {
+static void lseg(int x0, int y0, int x1, int y1, int b0_, int b1_, int cr, int cg, int cb, const uint8_t* p1, int pad) {
   if (b0_ <= 0 && b1_ <= 0) return;
   const int ax = x1 < x0 ? x0 - x1 : x1 - x0, ay = y1 < y0 ? y0 - y1 : y1 - y0;
   if (ax == 0 && ay == 0) return;
@@ -489,13 +491,13 @@ static void lseg(int x0, int y0, int x1, int y1, int b0_, int b1_, int cr, int c
     const int cl = c0 + ((slope * (ac - a0)) >> 12);
     const int b = b0_ + (((b1_ - b0_) * t) >> 8);
     if (b <= 0) continue;
-    int ja = (cl - 28) >> 4, jb = (cl + 28) >> 4;
+    int ja = (cl - pad) >> 4, jb = (cl + pad) >> 4;
     ja = ja < 0 ? 0 : ja;
     jb = jb > cmax ? cmax : jb;
     for (int j = ja; j <= jb; j++) {
       const int dd = j * 16 + 8 - cl;
       const int dp = ((dd < 0 ? -dd : dd) * cs) >> 8;
-      if (dp > 31) continue;
+      if (dp >= pad) continue;
       const int w = p1[dp];
       if (!w) continue;
       const int f = (w * b) >> 8;
@@ -577,7 +579,7 @@ static void drawRig() {
     vx[64] = vx[0];
     vy[64] = vy[0];
     vb[64] = vb[0];
-    for (int j = 0; j < 64; j++) lseg(vx[j], vy[j], vx[j + 1], vy[j + 1], vb[j], vb[j + 1], RING_COL[s][0], RING_COL[s][1], RING_COL[s][2], P1WIDE);
+    for (int j = 0; j < 64; j++) lseg(vx[j], vy[j], vx[j + 1], vy[j + 1], vb[j], vb[j + 1], RING_COL[s][0], RING_COL[s][1], RING_COL[s][2], P1WIDE, 28);
   }
   const int p0 = pres[0] >> 8, p1 = pres[1] >> 8, p2 = pres[2] >> 8, p3 = pres[3] >> 8;
   stubs(0, 16384, 0, rad[0], rad[0], p0);
@@ -616,7 +618,7 @@ static void drawRig() {
   rimx[24] = rimx[0];
   rimy[24] = rimy[0];
   rimb[24] = rimb[0];
-  for (int j = 0; j < 24; j++) lseg(rimx[j], rimy[j], rimx[j + 1], rimy[j + 1], rimb[j], rimb[j + 1], 250, 226, 190, P1WIDE);
+  for (int j = 0; j < 24; j++) lseg(rimx[j], rimy[j], rimx[j + 1], rimy[j + 1], rimb[j], rimb[j + 1], 250, 226, 190, P1WIDE, 28);
   persp(0, 0, 0);
   const int hx = PX, hy = PY, hb = PB;
   for (int j = 0; j < 4; j++) {
@@ -661,26 +663,30 @@ static void drawGlobe() {
   for (int j = 0; j < 96; j++) {
     const int* a = eq[j];
     const int* b = eq[j + 1];
-    lseg(a[0], a[1], b[0], b[1], (df(a[2]) * 190) >> 8, (df(b[2]) * 190) >> 8, 110, 150, 200, P1THIN);
+    lseg(a[0], a[1], b[0], b[1], (df(a[2]) * 190) >> 8, (df(b[2]) * 190) >> 8, 110, 150, 200, P1THIN, 28);
   }
   const int len = trailLen;
-  int last[3];
-  bool have = false;
-  for (int a = 0; a < len; a++) {
-    const int idx = (head - 1 - a) & 127;
-    int p[3];
-    gp(trailBuf[idx * 3], trailBuf[idx * 3 + 1], trailBuf[idx * 3 + 2], p);
-    if (have) {
-      const int ta = (int)fd((int64_t)(a - 1) * 255, len), tb = (int)fd((int64_t)a * 255, len);
-      const int ba = 110 + (((((255 - ta) * (255 - ta)) >> 8) * 145) >> 8);
-      const int bb = 110 + (((((255 - tb) * (255 - tb)) >> 8) * 145) >> 8);
-      const int cr = 200 - ((200 * ta) >> 8), cg = 255 - ((65 * ta) >> 8), cbb = 40 + ((130 * ta) >> 8);
-      lseg(last[0], last[1], p[0], p[1], (ba * df(last[2])) >> 8, (bb * df(p[2])) >> 8, cr, cg, cbb, (a * 2 < len) ? P1WIDE : P1THIN);
+  for (int pass = 0; pass < 2; pass++) {
+    int last[3];
+    bool have = false;
+    for (int a = 0; a < len; a++) {
+      const int idx = (head - 1 - a) & 127;
+      int p[3];
+      gp(trailBuf[idx * 3], trailBuf[idx * 3 + 1], trailBuf[idx * 3 + 2], p);
+      if (have) {
+        const int ta = (int)fd((int64_t)(a - 1) * 255, len), tb = (int)fd((int64_t)a * 255, len);
+        const int ba = 150 + (((((255 - ta) * (255 - ta)) >> 8) * 105) >> 8);
+        const int bb = 150 + (((((255 - tb) * (255 - tb)) >> 8) * 105) >> 8);
+        const int cr = 200 - ((200 * ta) >> 8), cg = 255 - ((65 * ta) >> 8), cbb = 40 + ((130 * ta) >> 8);
+        const int da = (ba * df(last[2])) >> 8, db = (bb * df(p[2])) >> 8;
+        if (pass == 0) lseg(last[0], last[1], p[0], p[1], (da * 7) >> 3, (db * 7) >> 3, 30, 200, 150, P1HALO, 60);
+        else lseg(last[0], last[1], p[0], p[1], da, db, cr, cg, cbb, P1RIB, 42);
+      }
+      last[0] = p[0];
+      last[1] = p[1];
+      last[2] = p[2];
+      have = true;
     }
-    last[0] = p[0];
-    last[1] = p[1];
-    last[2] = p[2];
-    have = true;
   }
   const int hi = (head - 1) & 127;
   int h[3];
