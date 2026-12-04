@@ -39,7 +39,7 @@
 // and the grain are the first textures' scratch. Statics come to 24 KB. Every
 // clock is a 32-bit integer in microseconds, and the first update plays eight
 // seconds of the vents so the panel opens mature, which costs that one frame
-// about 0.1 to 0.2 s.
+// 0.03 to 0.15 s.
 
 #pragma once
 #include <Arduino.h>
