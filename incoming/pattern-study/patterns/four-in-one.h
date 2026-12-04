@@ -136,8 +136,8 @@ int jIn = 2000000;
 int jr[2 * NF], jt[2 * NF];
 uint32_t gph[512];
 uint8_t G[512];
-int16_t DU[GW * GH], DV[GW * GH], RR[GW * GH];
-int32_t PM[GW * GH];
+uint32_t DUV[GW * GH], RM[GW * GH];  // DU and DV, then R and M, each pair in one word so a blend does both
+uint8_t PP[GW * GH];
 int U0c[FRAME_W], U0n[FRAME_W], V0c[FRAME_H], V0n[FRAME_H];
 
 static const int MUL[NF] = {256, 300, 140, 205, 110, 310, 230, 400, 270, 350, 200, 380};
@@ -368,67 +368,82 @@ static void step(int wT, uint32_t us) {
     }
   }
 
-  // drape and lamp on a grid of nodes four LED apart
+  // drape and lamp on a grid of nodes four LED apart; what depends on the column alone or the row alone is worked out once
   const int eps = 66 + ((12 * n8) >> 8);
-  int A[NG], SL[NG], CR[NF], ph[NF];
+  int A[NG], A3[NG], SL[NG], CR[NF], CX[NF * GW], RY[NF];
   for (int k = 0; k < NF; k++) {
     const int am = jr[NF + k] >> 4;
-    CR[k] = k < NG ? (CRK[k] * am) >> 8 : (((CRK[k] * am) >> 8) * (128 + ((n8 * 3) >> 3))) >> 8;
-    ph[k] = (int)(fp[k] >> 22);
+    CR[k] = k < NG ? (CRK[k] * am) >> 8 : (((CRK[k] * am) >> 8) * (160 + ((n8 * 3) >> 3))) >> 8;
     if (k < NG) {
       A[k] = ((((eps * EPSK[k]) >> 8) * am >> 8) * 2611) / FX[k];
+      A3[k] = (A[k] * 3) >> 3;
       SL[k] = (SLK[k] * am) >> 8;
     }
+    const int p0 = (int)(fp[k] >> 22) + (k < NG ? 0 : 256);
+    for (int gx = 0; gx < GW; gx++) CX[k * GW + gx] = ((gx * 4 * FX[k]) >> 4) + p0;
   }
   const int xl = 32 + ((SIN[lxc >> 22] * 44) >> 14);
   const int yl = 64 + ((SIN[lyc >> 22] * 80) >> 14);
   const int g0 = (SIN[lgc >> 22] * 6) >> 3;
   const int ia0 = (int)(rac >> 22), ib0 = (int)(rbc >> 22), gw0 = (int)(gwc >> 22), sw0 = (int)(swc >> 22);
   const int sg = 90 + ((166 * j8) >> 8);
+  int CDX[GW], CIA[GW], CIB[GW], CGI[GW];
+  for (int gx = 0; gx < GW; gx++) {
+    const int x = gx * 4, dx = x - xl;
+    CDX[gx] = dx * dx;
+    CIA[gx] = (x * 13) >> 4;
+    CIB[gx] = (x * 9) >> 4;
+    CGI[gx] = (x * 11) >> 4;
+  }
+  int ACT[4], nact = 0;
+  for (int w = 0; w < 4; w++)
+    if (w < 3 ? wk[w] != 0 : fy >= -(1 << 29)) ACT[nact++] = w;
   for (int gy = 0; gy < GH; gy++) {
     const int y = gy * 4;
-    const int swv = SIN[((y * 3) + sw0) & 1023];
+    const int swy = SIN[((y * 3) + sw0) & 1023];
+    for (int k = 0; k < NF; k++) RY[k] = ((y * GYK[k]) >> 3) + ((swy * SWK[k]) >> 14);
+    const int dy = y - yl, dy2 = dy * dy;
+    const int rIA = ia0 + ((y * 683) >> 4), rIB = ib0 + ((y * 443) >> 4), rGI = gw0 + ((y * 17) >> 4);
+    const int wamp = 256 - ((y * 3) >> 1);
     for (int gx = 0; gx < GW; gx++) {
       const int x = gx * 4;
       int du = 0, dv = 0, cs = 0, sl = 0;
       for (int k = 0; k < NG; k++) {
-        const int idx = (((x * FX[k]) >> 4) + ((y * GYK[k]) >> 3) + ph[k] + ((swv * SWK[k]) >> 14)) & 1023;
+        const int idx = (CX[k * GW + gx] + RY[k]) & 1023;
         const int s = SIN[idx], c = SIN[(idx + 256) & 1023];
-        du += (A[k] * s) >> 14;
-        dv += (((A[k] * 3) >> 3) * c) >> 14;
-        cs += (CR[k] * c) >> 14;
-        sl += (SL[k] * s) >> 14;
+        du += A[k] * s;
+        dv += A3[k] * c;
+        cs += CR[k] * c;
+        sl += SL[k] * s;
       }
-      for (int k = NG; k < NF; k++) {
-        const int idx = (((x * FX[k]) >> 4) + ((y * GYK[k]) >> 3) + ph[k] + ((swv * SWK[k]) >> 14) + 256) & 1023;
-        cs += (CR[k] * SIN[idx]) >> 14;
-      }
-      const int dx = x - xl, dy = y - yl;
-      const int d2 = (dx * dx + dy * dy) >> 4;
+      for (int k = NG; k < NF; k++) cs += CR[k] * SIN[(CX[k * GW + gx] + RY[k]) & 1023];
+      du >>= 14;
+      dv >>= 14;
+      cs >>= 14;
+      sl >>= 14;
+      const int d2 = (CDX[gx] + dy2) >> 4;
       const int mSpot = BUMP[d2 > 255 ? 255 : d2];
       int z = (sl << 6) - g0;
       z = (z < 0 ? -z : z) >> 5;
       const int mBand = BUMP[z > 255 ? 255 : z];
       int m = 46 + ((mSpot * 130) >> 8) + ((mBand * (60 + ((mSpot * 100) >> 8))) >> 8);
       const int p = 128 - ((400 * cs) >> 8);
-      const int gi = (gw0 + ((x * 11) >> 4) + ((y * 17) >> 4)) & 1023;
-      m += SIN[gi] > 0 ? (SIN[gi] * 45) >> 14 : 0;
-      const int ia = (ia0 + ((y * 683) >> 4) + ((x * 13) >> 4)) & 1023, ib = (ib0 + ((y * 443) >> 4) - ((x * 9) >> 4)) & 1023;
-      int r = ((SIN[ia] + ((SIN[ib] * 154) >> 8)) * j8) >> 14;
-      for (int w = 0; w < 4; w++) {
-        if (w < 3 ? !wk[w] : fy < -(1 << 29)) continue;
+      const int gv = SIN[(rGI + CGI[gx]) & 1023];
+      m += gv > 0 ? (gv * 45) >> 14 : 0;
+      int r = ((SIN[(rIA + CIA[gx]) & 1023] + ((SIN[(rIB - CIB[gx]) & 1023] * 154) >> 8)) * j8) >> 14;
+      for (int a = 0; a < nact; a++) {
+        const int w = ACT[a];
         const int zi = (((y << 8) - wy[w] - (x - 32) * 40) >> 6) + 128;
         if (zi < 0 || zi > 255) continue;
-        const int amp = w < 3 ? (((wa[w] * (256 - ((y * 3) >> 1))) >> 8) * sg) >> 8 : 256;
+        const int amp = w < 3 ? (((wa[w] * wamp) >> 8) * sg) >> 8 : 256;
         r += (((amp * PULSE[zi]) >> 8) * 448) >> 8;
         dv += (((amp * PULSV[zi]) >> 8) * 205) >> 8;
         m += (amp * ENV[zi]) >> 9;
       }
       const int o = gy * GW + gx;
-      DU[o] = (int16_t)clampi(du, -1000, 1000);
-      DV[o] = (int16_t)clampi(dv, -1000, 1000);
-      RR[o] = (int16_t)clampi(r, -900, 900);
-      PM[o] = (clampi(p, 0, 255) << 16) | clampi(m, 0, 255);
+      DUV[o] = ((uint32_t)(clampi(du, -1000, 1000) + 1024) << 16) | (uint32_t)(clampi(dv, -1000, 1000) + 1024);
+      RM[o] = ((uint32_t)(clampi(r, -900, 900) + 1024) << 16) | (uint32_t)clampi(m, 0, 255);
+      PP[o] = (uint8_t)clampi(p, 0, 255);
     }
   }
   for (int i = 0; i < 512; i++) {
@@ -453,42 +468,69 @@ void update(float dt, const InputFrame& input) {
   step(wT, us);
 }
 
+// One frame's rows. FRONT is true while a new weave is being knitted in from the top: then each LED
+// asks which side of the front it is on. Otherwise the whole cloth is one weave and nothing is asked.
+template <bool FRONT>
+static void rows() {
+  uint32_t ruv[GW], rrm[GW], rp[GW];
+  const int fyv = fy;
+  for (int y = 0; y < FRAME_H; y++) {
+    const int gy = y >> 2, wy2 = y & 3, wy4 = 4 - wy2, b0 = gy * GW, b1 = b0 + GW;
+    for (int g = 0; g < GW; g++) {
+      ruv[g] = DUV[b0 + g] * (uint32_t)wy4 + DUV[b1 + g] * (uint32_t)wy2;
+      rrm[g] = RM[b0 + g] * (uint32_t)wy4 + RM[b1 + g] * (uint32_t)wy2;
+      rp[g] = PP[b0 + g] * (uint32_t)wy4 + PP[b1 + g] * (uint32_t)wy2;
+    }
+    const int yq = y << 8;
+    const int* u0 = U0c;
+    const int vc = V0c[y], vn = V0n[y];
+    int w = wc;
+    const uint8_t* tex = TEX + TOFF[w];
+    const int16_t* jrow = JROW + w * 64;
+    int thm = THM[w], csh = CSH[w];
+    for (int x = 0; x < FRAME_W; x++) {
+      const int wx = x & 3, g = x >> 2, wx4 = 4 - wx;
+      const uint32_t uv = ruv[g] * (uint32_t)wx4 + ruv[g + 1] * (uint32_t)wx;
+      const uint32_t rm = rrm[g] * (uint32_t)wx4 + rrm[g + 1] * (uint32_t)wx;
+      const int dU = (int)(uv >> 20) - 1024, dV = (int)((uv & 0xffffu) >> 4) - 1024;
+      const int R = (int)(rm >> 20) - 1024, M = (int)((rm & 0xffffu) >> 4);
+      const int P = (int)((rp[g] * (uint32_t)wx4 + rp[g + 1] * (uint32_t)wx) >> 4);
+      int vb, ub;
+      if (FRONT) {
+        const bool useN = yq - fyv < (x - 32) * 40;
+        w = useN ? wn : wc;
+        tex = TEX + TOFF[w];
+        jrow = JROW + w * 64;
+        thm = THM[w];
+        csh = CSH[w];
+        vb = useN ? vn : vc;
+        ub = useN ? U0n[x] : u0[x];
+      } else {
+        vb = vc;
+        ub = u0[x];
+      }
+      const int v = vb + dV;
+      const int ty = (v >> 6) & thm;
+      const int u = ub + dU + ((R * jrow[ty]) >> 8);
+      const int tb = tex[(ty << 5) + ((u >> 6) & 31)];
+      int m = M + G[(((u >> 11) & 7) << 3) | (((v >> csh) & 7) << 6) | (tb >> 5)];
+      if (m > 255) m = 255;
+      const int k = (((tb & 31) << 6) | ((P >> 5) << 3) | (m >> 5)) * 3;
+      PFCanvas::setPixel(x, y, PAL[k], PAL[k + 1], PAL[k + 2]);
+    }
+  }
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!inited) {
     const float wk0 = weave < 0.0f ? 0.0f : weave > 3.0f ? 3.0f : weave;
     step(clampi(PFMath::ifloor(wk0 + 0.5f), 0, NWV - 1), 0);
   }
-  int32_t ru[GW], rv[GW], rr[GW], rp[GW];
-  for (int y = 0; y < FRAME_H; y++) {
-    const int gy = y >> 2, wy2 = y & 3, wy4 = 4 - wy2, b0 = gy * GW, b1 = b0 + GW;
-    for (int g = 0; g < GW; g++) {
-      ru[g] = DU[b0 + g] * wy4 + DU[b1 + g] * wy2;
-      rv[g] = DV[b0 + g] * wy4 + DV[b1 + g] * wy2;
-      rr[g] = RR[b0 + g] * wy4 + RR[b1 + g] * wy2;
-      rp[g] = PM[b0 + g] * wy4 + PM[b1 + g] * wy2;
-    }
-    const int yq = y << 8;
-    for (int x = 0; x < FRAME_W; x++) {
-      const int wx = x & 3, g = x >> 2, wx4 = 4 - wx;
-      const int dU = (ru[g] * wx4 + ru[g + 1] * wx) >> 4;
-      const int dV = (rv[g] * wx4 + rv[g + 1] * wx) >> 4;
-      const int R = (rr[g] * wx4 + rr[g + 1] * wx) >> 4;
-      const uint32_t pm = (uint32_t)(rp[g] * wx4 + rp[g + 1] * wx);
-      const int P = (int)(pm >> 20);
-      const int M = (int)(pm & 0xffffu) >> 4;
-      const bool useN = yq - fy < (x - 32) * 40;
-      const int w = useN ? wn : wc;
-      const int v = (useN ? V0n[y] : V0c[y]) + dV;
-      const int ty = (v >> 6) & THM[w];
-      const int u = (useN ? U0n[x] : U0c[x]) + dU + ((R * JROW[w * 64 + ty]) >> 8);
-      const int tb = TEX[TOFF[w] + (ty << 5) + ((u >> 6) & 31)];
-      int m = M + G[(((u >> 11) & 7) << 3) | (((v >> CSH[w]) & 7) << 6) | (tb >> 5)];
-      if (m > 255) m = 255;
-      const int k = (((tb & 31) << 6) | ((P >> 5) << 3) | (m >> 5)) * 3;
-      PFCanvas::setPixel(x, y, PAL[k], PAL[k + 1], PAL[k + 2]);
-    }
-  }
+  if (fy >= -(1 << 29))
+    rows<true>();
+  else
+    rows<false>();
   PFCanvas::present();
 }
 }  // namespace FourInOne

@@ -245,6 +245,12 @@ export function setup(params) {
 
 const clampi = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
+// what the node grid works from a frame: a fold's strain, its lean, the lamp's share, the light's share, the fold's column terms
+const A = new Int32Array(NG), A3 = new Int32Array(NG), SL = new Int32Array(NG), CR = new Int32Array(NF);
+const CX = new Int32Array(NF * GW), RY = new Int32Array(NF);
+const CDX = new Int32Array(GW), CIA = new Int32Array(GW), CIB = new Int32Array(GW), CGI = new Int32Array(GW);
+const ACT = new Int32Array(4);
+
 function densities(st, w, U0, V0) {
   const hf = 256 + ((46 * st.h8) >> 8);
   const su = (SUW[w] * hf) >> 8;
@@ -333,47 +339,59 @@ export function update(dt, input, params) {
     } else if (i === 3) st.fy = st.wy[3];
   }
 
-  // drape and lamp on a grid of nodes four LED apart
+  // drape and lamp on a grid of nodes four LED apart; what depends on the column alone or the row alone is worked out once
   const eps = 66 + ((12 * n8) >> 8); // strain, Q8
-  const A = new Array(NG).fill(0), SL = new Array(NG).fill(0);
-  const CR = new Array(NF).fill(0);
   for (let k = 0; k < NF; k++) {
     const am = st.jr[NF + k] >> 4;
-    CR[k] = k < NG ? (CRK[k] * am) >> 8 : (((CRK[k] * am) >> 8) * (128 + ((n8 * 3) >> 3))) >> 8;
+    CR[k] = k < NG ? (CRK[k] * am) >> 8 : (((CRK[k] * am) >> 8) * (160 + ((n8 * 3) >> 3))) >> 8;
     if (k < NG) {
       A[k] = Math.trunc(((((eps * EPSK[k]) >> 8) * am >> 8) * 2611) / FX[k]);
+      A3[k] = (A[k] * 3) >> 3;
       SL[k] = (SLK[k] * am) >> 8;
     }
+    const p0 = (st.fp[k] >>> 22) + (k < NG ? 0 : 256); // the light folds are read as cosines
+    for (let gx = 0; gx < GW; gx++) CX[k * GW + gx] = ((gx * 4 * FX[k]) >> 4) + p0;
   }
-  const ph = new Array(NF).fill(0);
-  for (let k = 0; k < NF; k++) ph[k] = st.fp[k] >>> 22;
   const xl = 32 + ((SIN[st.lx >>> 22] * 44) >> 14);
   const yl = 64 + ((SIN[st.ly >>> 22] * 80) >> 14);
   const g0 = (SIN[st.lg >>> 22] * 6) >> 3;
   const ia0 = st.ra >>> 22, ib0 = st.rb >>> 22, gw0 = st.gw >>> 22, sw0 = st.sw >>> 22;
   const j8 = st.j8;
   const sg = 90 + ((166 * j8) >> 8);
+  for (let gx = 0; gx < GW; gx++) {
+    const x = gx * 4, dx = x - xl;
+    CDX[gx] = dx * dx;
+    CIA[gx] = (x * 13) >> 4;
+    CIB[gx] = (x * 9) >> 4;
+    CGI[gx] = (x * 11) >> 4;
+  }
+  let nact = 0; // the shake waves and the knitting front that are on
+  for (let w = 0; w < 4; w++) if (w < 3 ? st.wk[w] : st.fy >= -(1 << 29)) ACT[nact++] = w;
   for (let gy = 0; gy < GH; gy++) {
     const y = gy * 4;
+    const swy = SIN[((y * 3) + sw0) & 1023];
+    for (let k = 0; k < NF; k++) RY[k] = ((y * GYK[k]) >> 3) + ((swy * SWK[k]) >> 14);
+    const dy = y - yl, dy2 = dy * dy;
+    const rIA = ia0 + ((y * 683) >> 4), rIB = ib0 + ((y * 443) >> 4), rGI = gw0 + ((y * 17) >> 4);
+    const wamp = 256 - ((y * 3) >> 1);
     for (let gx = 0; gx < GW; gx++) {
       const x = gx * 4;
       let du = 0, dv = 0, cs = 0, sl = 0;
-      const swy = SIN[((y * 3) + sw0) & 1023];
       for (let k = 0; k < NG; k++) {
-        const idx = (((x * FX[k]) >> 4) + ((y * GYK[k]) >> 3) + ph[k] + ((swy * SWK[k]) >> 14)) & 1023;
+        const idx = (CX[k * GW + gx] + RY[k]) & 1023;
         const s = SIN[idx], c = SIN[(idx + 256) & 1023];
-        du += (A[k] * s) >> 14;
-        dv += (((A[k] * 3) >> 3) * c) >> 14;
-        cs += (CR[k] * c) >> 14;
-        sl += (SL[k] * s) >> 14;
+        du += A[k] * s;
+        dv += A3[k] * c;
+        cs += CR[k] * c;
+        sl += SL[k] * s;
       }
-      for (let k = NG; k < NF; k++) {
-        const idx = (((x * FX[k]) >> 4) + ((y * GYK[k]) >> 3) + ph[k] + ((swy * SWK[k]) >> 14) + 256) & 1023;
-        cs += (CR[k] * SIN[idx]) >> 14;
-      }
+      for (let k = NG; k < NF; k++) cs += CR[k] * SIN[(CX[k * GW + gx] + RY[k]) & 1023];
+      du >>= 14;
+      dv >>= 14;
+      cs >>= 14;
+      sl >>= 14;
       // lamp: a band where the fold's slope meets the lamp, under a broad wandering pool
-      const dx = x - xl, dy = y - yl;
-      const d2 = (dx * dx + dy * dy) >> 4;
+      const d2 = (CDX[gx] + dy2) >> 4;
       const mSpot = BUMP[d2 > 255 ? 255 : d2];
       let z = (sl << 6) - g0;
       z = (z < 0 ? -z : z) >> 5;
@@ -381,17 +399,16 @@ export function update(dt, input, params) {
       let m = 46 + ((mSpot * 130) >> 8) + ((mBand * (60 + ((mSpot * 100) >> 8))) >> 8);
       const p = 128 - ((400 * cs) >> 8);
       // a ripple of glitter crossing the cloth on the slant
-      const gi = (gw0 + ((x * 11) >> 4) + ((y * 17) >> 4)) & 1023;
-      m += (SIN[gi] > 0 ? (SIN[gi] * 45) >> 14 : 0);
+      const gv = SIN[(rGI + CGI[gx]) & 1023];
+      m += (gv > 0 ? (gv * 45) >> 14 : 0);
       // rattle: rows sliding against each other, a ripple running down
-      const ia = (ia0 + ((y * 683) >> 4) + ((x * 13) >> 4)) & 1023, ib = (ib0 + ((y * 443) >> 4) - ((x * 9) >> 4)) & 1023;
-      let r = ((SIN[ia] + ((SIN[ib] * 154) >> 8)) * j8) >> 14;
+      let r = ((SIN[(rIA + CIA[gx]) & 1023] + ((SIN[(rIB - CIB[gx]) & 1023] * 154) >> 8)) * j8) >> 14;
       // the shake waves and the knitting front
-      for (let w = 0; w < 4; w++) {
-        if (w < 3 ? !st.wk[w] : st.fy < -(1 << 29)) continue;
+      for (let a = 0; a < nact; a++) {
+        const w = ACT[a];
         const zi = (((y << 8) - st.wy[w] - (x - 32) * 40) >> 6) + 128;
         if (zi < 0 || zi > 255) continue;
-        const amp = w < 3 ? (((st.wa[w] * (256 - ((y * 3) >> 1))) >> 8) * sg) >> 8 : 256;
+        const amp = w < 3 ? (((st.wa[w] * wamp) >> 8) * sg) >> 8 : 256;
         r += (((amp * PULSE[zi]) >> 8) * 448) >> 8;
         dv += (((amp * PULSV[zi]) >> 8) * 205) >> 8;
         m += (amp * ENV[zi]) >> 9;
