@@ -83,6 +83,8 @@ uint8_t lat[512];
 int16_t* HF = nullptr;   // HW * HH int16, in a 32 KB block the noise sums fit
 uint8_t* Wt = nullptr;   // CN
 uint8_t* CR = nullptr;   // CN
+uint8_t* Wl = nullptr;   // CN, the damp (in eights) each LED was last painted with
+int16_t* HB = nullptr;   // HW * HH, the base height each LED was last painted with
 uint8_t* AI = nullptr;   // CN
 uint16_t* N1 = nullptr;  // low byte crust texture, high byte crack line
 uint8_t* N2 = nullptr;
@@ -99,6 +101,8 @@ struct Drp {
 Bub bub[NB];
 Drp drp[ND];
 int ux[64], uy[64];
+int lastKey[10];
+bool primed = false;
 int ready = 0, hc = 0, ac = 0, af = 0, bq = 32, nv = 2, c8 = 85, sp = 19;
 int vWait[8];
 int simWait = 0, stepAcc = 0, steps = 0;
@@ -724,22 +728,29 @@ void setup() {
     Wt = (uint8_t*)PFMem::alloc(CN);
     CR = (uint8_t*)PFMem::alloc(CN);
     AI = (uint8_t*)PFMem::alloc(CN);
+    Wl = (uint8_t*)PFMem::alloc(CN);
+    HB = (int16_t*)PFMem::alloc(sizeof(int16_t) * HW * HH);
     N1 = (uint16_t*)PFMem::alloc(sizeof(uint16_t) * CN);
     N2 = (uint8_t*)PFMem::alloc(CN);
     TN = (uint8_t*)PFMem::alloc(CN);
     RN = (uint8_t*)PFMem::alloc(CN);
     RLF = (int16_t*)PFMem::alloc(sizeof(int16_t) * CN);
   }
-  if (!HF || !Wt || !CR || !AI || !N1 || !N2 || !TN || !RN || !RLF) {
+  if (!HF || !Wt || !CR || !AI || !Wl || !HB || !N1 || !N2 || !TN || !RN || !RLF) {
     HF = nullptr;
     return;
   }
   buildTables();
-  for (int i = 0; i < HW * HH; i++) HF[i] = 0;
+  for (int i = 0; i < HW * HH; i++) {
+    HF[i] = 0;
+    HB[i] = 0;
+  }
+  primed = false;
   for (int i = 0; i < CN; i++) {
     Wt[i] = 0;
     CR[i] = 0;
     AI[i] = 0;
+    Wl[i] = 0;
   }
   for (int i = 0; i < NB; i++) bub[i].on = 0;
   for (int i = 0; i < ND; i++) drp[i].on = 0;
@@ -826,46 +837,76 @@ void draw() {
   const int nsteps = steps;
   steps = 0;
   const int bl = lerpQ(0, 100, bq);
+  // an LED is painted again only when its damp moved into another step of eight or the textures moved;
+  // the base height is kept in HB and each frame starts as a copy of it
+  const int key[10] = {o1x, o1y, o2x, o2y, o3x, o3y, thr, ac, af, bl};
+  bool same = primed;
+  for (int k = 0; k < 10; k++)
+    if (key[k] != lastKey[k]) {
+      lastKey[k] = key[k];
+      same = false;
+    }
+  primed = true;
   for (int y = 0; y < FRAME_H; y++) {
     const int r1 = ((y + o1y) & 127) * FRAME_W;
     const int r2 = ((y + o2y) & 127) * FRAME_W;
     const int r3 = ((y + o3y) & 127) * FRAME_W;
     const int hrow = (y + 1) * HW + 1;
-    for (int x = 0; x < FRAME_W; x++) {
-      const int i = y * FRAME_W + x;
-      const int p1 = N1[r1 + ((x + o1x) & 63)];
-      const int n2 = N2[r2 + ((x + o2x) & 63)];
-      const int n = (3 * (p1 & 255) + n2) >> 2;
-      const int w = Wt[i];
-      const int rv = RLF[r3 + ((x + o3x) & 63)];
-      if (n <= thr && w == 0) {
-        // open, dry-as-ever mud: no crust and no damp
-        CR[i] = 0;
-        const int rn0 = RN[i] - 128;
-        int q0 = DM0 + (((n2 - 128) * bl) >> 8) + (rn0 >> 5);
-        q0 = q0 < 0 ? 0 : q0 > 255 ? 255 : q0;
-        AI[i] = (uint8_t)(TN[i] | (q0 >> 4));
-        HF[hrow + x] = (int16_t)(((((int)(int8_t)(rv & 255)) * ac + (rv >> 8) * af) >> 8));
-        continue;
+    for (int xw = 0; xw < FRAME_W; xw += 4) {
+      const int i0 = y * FRAME_W + xw;
+      if (same) {
+        uint32_t a, b;
+        memcpy(&a, Wt + i0, 4);
+        memcpy(&b, Wl + i0, 4);
+        if ((a | b) == 0) continue;
+        if ((a & 0xF8F8F8F8u) == b && nsteps < 2) {
+          if (nsteps == 1) {
+            a -= ((((a & 0x7F7F7F7Fu) + 0x7F7F7F7Fu) | a) & 0x80808080u) >> 7;
+            memcpy(Wt + i0, &a, 4);
+          }
+          continue;
+        }
       }
-      int cc = n > thr ? (n - thr) * EDGE_GAIN : 0;
-      cc = cc > 255 ? 255 : cc;
-      Wt[i] = (uint8_t)(w > nsteps ? w - nsteps : 0);
-      const int ccp = (cc * (255 - w)) >> 8;
-      CR[i] = (uint8_t)ccp;
-      const int cm = ((p1 >> 8) * ccp) >> 8;
-      const int dm = (BASE0 * (255 - w)) >> 8;
-      int dry = dm + (((255 - dm) * ccp) >> 8);
-      dry -= (dry * cm * 3) >> 10;
-      dry += ((n2 - 128) * bl) >> 8;
-      const int rn = RN[i] - 128;
-      int qd = dry + (rn >> 5);
-      qd = qd < 0 ? 0 : qd > 255 ? 255 : qd;
-      AI[i] = (uint8_t)(TN[i] | (qd >> 4));
-      const int rl = (((((int)(int8_t)(rv & 255)) * ac + (rv >> 8) * af) >> 8) * (256 - ccp)) >> 8;
-      HF[hrow + x] = (int16_t)(((rn * ccp) >> 12) + ((ccp * 40) >> 8) - ((cm * 16) >> 8) + rl);
+      for (int x = xw; x < xw + 4; x++) {
+        const int i = y * FRAME_W + x;
+        const int w = Wt[i];
+        if (w != 0) Wt[i] = (uint8_t)(w > nsteps ? w - nsteps : 0);
+        const int wq = w & 248;
+        if (same && wq == Wl[i]) continue;
+        Wl[i] = (uint8_t)wq;
+        const int p1 = N1[r1 + ((x + o1x) & 63)];
+        const int n2 = N2[r2 + ((x + o2x) & 63)];
+        const int n = (3 * (p1 & 255) + n2) >> 2;
+        const int rv = RLF[r3 + ((x + o3x) & 63)];
+        if (n <= thr && wq == 0) {
+          // open, dry-as-ever mud: no crust and no damp
+          CR[i] = 0;
+          const int rn0 = RN[i] - 128;
+          int q0 = DM0 + (((n2 - 128) * bl) >> 8) + (rn0 >> 5);
+          q0 = q0 < 0 ? 0 : q0 > 255 ? 255 : q0;
+          AI[i] = (uint8_t)(TN[i] | (q0 >> 4));
+          HB[hrow + x] = (int16_t)(((((int)(int8_t)(rv & 255)) * ac + (rv >> 8) * af) >> 8));
+          continue;
+        }
+        int cc = n > thr ? (n - thr) * EDGE_GAIN : 0;
+        cc = cc > 255 ? 255 : cc;
+        const int ccp = (cc * (255 - wq)) >> 8;
+        CR[i] = (uint8_t)ccp;
+        const int cm = ((p1 >> 8) * ccp) >> 8;
+        const int dm = (BASE0 * (255 - wq)) >> 8;
+        int dry = dm + (((255 - dm) * ccp) >> 8);
+        dry -= (dry * cm * 3) >> 10;
+        dry += ((n2 - 128) * bl) >> 8;
+        const int rn = RN[i] - 128;
+        int qd = dry + (rn >> 5);
+        qd = qd < 0 ? 0 : qd > 255 ? 255 : qd;
+        AI[i] = (uint8_t)(TN[i] | (qd >> 4));
+        const int rl = (((((int)(int8_t)(rv & 255)) * ac + (rv >> 8) * af) >> 8) * (256 - ccp)) >> 8;
+        HB[hrow + x] = (int16_t)(((rn * ccp) >> 12) + ((ccp * 40) >> 8) - ((cm * 16) >> 8) + rl);
+      }
     }
   }
+  memcpy(HF, HB, sizeof(int16_t) * HW * HH);
 
   // the events
   for (int i = 0; i < NB; i++)

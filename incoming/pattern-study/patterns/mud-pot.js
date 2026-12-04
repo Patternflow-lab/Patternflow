@@ -784,8 +784,11 @@ export function draw(display, params) {
       const n2 = N2[r2 + ((x + o2x) & 63)];
       const n = (3 * (p1 & 255) + n2) >> 2;
       const w = Wt[i];
+      if (w !== 0) Wt[i] = w > steps ? w - steps : 0;
+      // the damp counts in steps of eight, so a damp patch repaints an LED once in eight steps
+      const wq = w & 248;
       const rv = RLF[r3 + ((x + o3x) & 63)];
-      if (n <= thr && w === 0) {
+      if (n <= thr && wq === 0) {
         // open, dry-as-ever mud: no crust and no damp
         CR[i] = 0;
         const rn = RN[i] - 128;
@@ -797,11 +800,10 @@ export function draw(display, params) {
       }
       let cc = n > thr ? (n - thr) * EDGE_GAIN : 0;
       cc = cc > 255 ? 255 : cc;
-      Wt[i] = w > steps ? w - steps : 0;
-      const ccp = (cc * (255 - w)) >> 8;
+      const ccp = (cc * (255 - wq)) >> 8;
       CR[i] = ccp;
       const cm = ((p1 >> 8) * ccp) >> 8;
-      const dm = (BASE0 * (255 - w)) >> 8;
+      const dm = (BASE0 * (255 - wq)) >> 8;
       let dry = dm + (((255 - dm) * ccp) >> 8);
       dry -= (dry * cm * 3) >> 10;
       dry += ((n2 - 128) * bl) >> 8;
