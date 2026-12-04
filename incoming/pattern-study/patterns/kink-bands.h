@@ -42,7 +42,7 @@ constexpr bool ABSOLUTE_READY = true;
 
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
-constexpr int NB = 16;
+constexpr int NB = 12;
 constexpr int PRE_STEPS = 900;
 constexpr int32_t PRE_US = 100000;
 constexpr int32_t VQ = 12885;    // conveyor 3.0 LED/s: (us * VQ) >> 16 is Q16 LED
@@ -73,7 +73,7 @@ bool ready = false;
 uint8_t act[NB];
 int32_t cx[NB], cy[NB], rth[NB], wt[NB], tOp[NB], tWd[NB], age[NB];
 int8_t sg[NB];
-int32_t gap = 20 * 65536, thr = -10 * 65536, k3q = 1000, lastSg = 1;
+int32_t gap = 26 * 65536, thr = -10 * 65536, k3q = 1000, lastSg = 1;
 uint32_t yacc = 0, clk = 0;
 int32_t gd = 0;
 int32_t k1q = 0, wf = 1000, ws = 0, wc = 16384, ee = 768, th4 = 100;
@@ -183,7 +183,7 @@ void setup() {
 static void nucleate(int slot, int32_t y0) {
   const uint32_t r1 = esp_random(), r2 = esp_random(), r3 = esp_random(), r4 = esp_random();
   const uint32_t r5 = esp_random(), r6 = esp_random(), r7 = esp_random(), r8 = esp_random();
-  gap = (int32_t)(((int64_t)20 * 65536 * (int32_t)(700u + r1 % 700u)) / k3q);
+  gap = (int32_t)(((int64_t)26 * 65536 * (int32_t)(700u + r1 % 700u)) / k3q);
   thr = (-22 + (int32_t)(r8 % 30u)) * 65536;
   const int32_t kb = k1q * 1700 > 1000000 ? 1000 : (k1q * 1700) / 1000;
   const int32_t pplus = ((lastSg > 0 ? 200 : 800) * (1000 - kb)) / 1000 + kb;
@@ -228,13 +228,13 @@ static void step(int32_t us) {
 static void prepare() {
   const float k1 = obliquity < 0.0f ? 0.0f : obliquity > 1.0f ? 1.0f : obliquity;
   const float k2 = foliation < 1.0f ? 1.0f : foliation > 5.0f ? 5.0f : foliation;
-  const float k3 = seeding < 1.0f ? 1.0f : seeding > 2.4f ? 2.4f : seeding;
+  const float k3 = seeding < 1.0f ? 1.0f : seeding > 1.8f ? 1.8f : seeding;
   const float k4 = rotation < 0.0f ? 0.0f : rotation > 1.0f ? 1.0f : rotation;
   k1q = (int32_t)PFMath::ifloor(k1 * 1000.0f + 0.5f);
   const int32_t k2q = (int32_t)PFMath::ifloor(k2 * 1000.0f + 0.5f);
   k3q = (int32_t)PFMath::ifloor(k3 * 1000.0f + 0.5f);
   const int32_t k4q = (int32_t)PFMath::ifloor(k4 * 1000.0f + 0.5f);
-  ee = ((1900 + k2q) * 256 + 500) / 1000;
+  ee = ((2500 + k2q) * 256 + 500) / 1000;
   th4 = 130 + (110 * k4q + 500) / 1000;
   wf = ((800 + (800 * k4q) / 1000) * (1000 - (450 * k1q) / 1000)) / 1000;
   const int32_t w4 = (88 * k1q) / 1000;
@@ -249,7 +249,7 @@ static void prepare() {
 void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 0, &obliquity, 0.0f, 1.0f, 1.0f / 48.0f);
   PFParams::apply(input, 1, &foliation, 1.0f, 5.0f, 4.0f / 48.0f);
-  PFParams::apply(input, 2, &seeding, 1.0f, 2.4f, 1.4f / 48.0f);
+  PFParams::apply(input, 2, &seeding, 1.0f, 1.8f, 0.8f / 48.0f);
   PFParams::apply(input, 3, &rotation, 0.0f, 1.0f, 1.0f / 48.0f);
   prepare();
   step((int32_t)(dt * 1000000.0f + 0.5f));
