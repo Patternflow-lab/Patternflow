@@ -11,10 +11,10 @@
 // @matrix 64x128
 // @knobs Wing=0..3, Gust=0..4, Cone=18..66, Shower=-1..1
 //
-// Knob 1: Wing. Which fruit falls, in four slots: 0 maple, one wing that spins as it drops; 1 ash, long and thin and fast; 2 double maple, two blades turning as one rotor; 3 elm, a round wafer that tips and swings and does not spin. Each tree also has its own canopy, so the gaps change size with the fruit. It opens at 0.
-// Knob 2: Gust. 0 to 4, how hard the wind blows. At 0 the fruit fall straight down. Higher, a gust sweeps in from one side every few seconds, carries the fruit with it, tilts them and rocks them, and the gaps in the canopy slide along. It opens at 2.
-// Knob 3: Cone. 18 to 66 degrees, how far each wing is raised above the flat. A low cone lays the wings out wide and the light comes down in thin bright shafts; a high cone holds them up and the shafts open into broad light. It opens at 18.
-// Knob 4: Shower. -1 to 1, how many fruit are in the air, from 6 at -1 to 36 at 1, and how many gaps of light the canopy opens. It rises faster than it starts: at 0 there are 13. It opens at 0.06.
+// Knob 1: Wing. Four slots: 0 maple, one wing that spins as it drops; 1 ash, long, thin and fast; 2 double maple, two blades turning as one rotor; 3 elm, a round wafer that tips and swings and does not spin. Each tree has its own canopy. It opens at 0.
+// Knob 2: Gust. 0 to 4, how hard the wind blows. At 0 the fruit fall straight down. Higher, a gust comes in from one side every few seconds, carries the fruit, tilts and rocks them, and slides the gaps in the canopy along. It opens at 2.
+// Knob 3: Cone. 18 to 66 degrees, how far each wing is raised above the flat. Low, the light comes down in thin shafts; high, the shafts open into broad light. It opens at 18.
+// Knob 4: Shower. -1 to 1, how many fruit are in the air: 6 at -1, 12 at 0, 19 at 0.5, 30 at 1, with more gaps and shafts of light as it rises. It opens at 0.06.
 
 const W = 64;
 const H = 128;
@@ -49,7 +49,7 @@ const L_GROW = [5, 2, 0]; // a far wing is inflated this much, LED x 16
 const L_SGROW = [10, 6, 0]; // and a far seed
 const L_RESP = [150, 205, 256]; // how far a gust moves it, Q8
 const L_HAZE = [96, 24, 0]; // how far it fades towards the light, Q8
-const L_BR = [236, 248, 256];
+const L_BR = [226, 232, 232];
 // wing types: maple, ash, double maple, elm
 const T_CS = [144, 122, 138, 148]; // LED a cell at the near layer, Q8
 const T_SPIN = [256, 380, 218, 0]; // spin against the layer's, Q8
@@ -312,8 +312,8 @@ function buildPalettes(st) {
       }
     }
     for (let c = 0; c < 3; c++) {
-      st.SPAL[lay * 6 + c] = SEED_D[c] + (((HAZE[c] - SEED_D[c]) * hz) >> 9);
-      st.SPAL[lay * 6 + 3 + c] = SEED_L[c] + (((HAZE[c] - SEED_L[c]) * hz) >> 9);
+      st.SPAL[lay * 6 + c] = SEED_D[c] + (((HAZE[c] - SEED_D[c]) * hz) >> 8);
+      st.SPAL[lay * 6 + 3 + c] = SEED_L[c] + (((HAZE[c] - SEED_L[c]) * hz) >> 8);
     }
   }
 }
@@ -518,7 +518,7 @@ let gLay = 0, gOp = 0, gGk = 0, gGrow = 0, gBr = 0, gSgk = 0, gSgrow = 0;
 function render(st, film, seed) {
   let Ax = gAx, Ay = gAy, Bx = gBx, By = gBy;
   let det = Ax * By - Bx * Ay;
-  const DMIN = 700;
+  const DMIN = 2400;
   if (det < DMIN && det > -DMIN) {
     const want = det < 0 ? -DMIN : DMIN;
     const a2 = Ax * Ax + Ay * Ay, b2 = Bx * Bx + By * By;
@@ -731,9 +731,9 @@ function shafts(st) {
 function bokeh(st) {
   const clk = st.clk;
   // the wind in the leaves: all the gaps slide together, the more the harder it blows
-  const sw = (((SIN[((Math.imul(clk, 810) >>> 22) + 800) & 1023] * 7 + SIN[((Math.imul(clk, 1385) >>> 22) + 300) & 1023] * 3) / 10 | 0) * ((st.gk * 5) >> 3)) >> 14;
+  const sw = (((SIN[((Math.imul(clk, 810) >>> 22) + 800) & 1023] * 7 + SIN[((Math.imul(clk, 1385) >>> 22) + 300) & 1023] * 3) / 10 | 0) * (st.gk >> 1)) >> 14;
   // a heavier shower shakes more gaps open
-  const nb = 24 + (((st.count - 6) * 12) / 24 | 0);
+  const nb = 30 + (((st.count - 6) * 5) / 24 | 0);
   const ns = 4 + (((st.count - 6) * 6) / 24 | 0);
   st.LUM.fill(0);
   st.LX0.fill(999);
@@ -790,7 +790,7 @@ function drawFruit(st, i) {
   const phq = st.PH[i] >>> 22;
   if (type === 3) {
     // an elm wafer flutters: it tilts to one side and the other and swings the opposite way
-    const amp = 114 + ((st.beta * 150) >> 8);
+    const amp = 104 + ((st.beta * 120) >> 8);
     const tau = (SIN[phq] * amp) >> 14;
     const psi = (Math.imul(clk, 700) + st.WP[i]) >>> 22;
     sxq += (SIN[(phq + 256) & 1023] * (L_CS[lay] * 5)) >> 14;

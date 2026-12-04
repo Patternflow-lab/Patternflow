@@ -13,15 +13,16 @@
 // polynomial and the wing tables are counted out in integers when the Wing
 // knob lands on a slot (the signed distance of 1792 cells to a 56-edge
 // outline, once, never per frame). A frame lays the background down (a
-// gradient, 24 bokeh discs at most, up to 12 shafts of light), then for each
-// fruit works out its 3-D frame once per blur sample (up to four), and walks
-// only the LEDs inside that fruit's box, 32 by 32 at the widest, reading the
-// wing table through an inverse 2 by 2 matrix: an add a LED for each of the
-// two table coordinates, one to three table reads, a blend. Far fruit go
-// first, near ones last. Worst case is Shower 1, Wing 2 (two blades), all
-// 36 fruit in the air: about 11 ms on the board.
+// gradient, 30 to 35 bokeh discs, 4 to 10 shafts of light summed in a plane
+// of half the rows and half the columns), then for each fruit works out its
+// 3-D frame once per blur sample (up to four), and walks only the LEDs inside
+// that fruit's box, 32 by 32 at the widest, reading the wing table through
+// an inverse 2 by 2 matrix: an add a LED for each of the two table
+// coordinates, one to three table reads, a blend. Far fruit go first, near
+// ones last. Worst case is Shower 1, all 30 fruit in the air and 35 gaps
+// open: about 16 ms on the board; the opening frame is about 11.5 ms.
 // One buffer from PFMem in setup(), the frame at 24 KB. Statics come to
-// 15.6 KB. The clocks are 32-bit integers in microseconds and wrap by
+// 20.8 KB. The clocks are 32-bit integers in microseconds and wrap by
 // themselves; every position is 1/256 LED, every phase 1/4294967296 of a
 // turn.
 
@@ -68,7 +69,7 @@ static const int L_GROW[3] = {5, 2, 0};
 static const int L_SGROW[3] = {10, 6, 0};
 static const int L_RESP[3] = {150, 205, 256};
 static const int L_HAZE[3] = {96, 24, 0};
-static const int L_BR[3] = {236, 248, 256};
+static const int L_BR[3] = {226, 232, 232};
 // wing types: maple, ash, double maple, elm
 static const int T_CS[4] = {144, 122, 138, 148};
 static const int T_SPIN[4] = {256, 380, 218, 0};
@@ -326,8 +327,8 @@ void buildPalettes() {
       }
     }
     for (int c = 0; c < 3; c++) {
-      SPAL[lay * 6 + c] = (uint8_t)(SEED_D[c] + (((HAZE[c] - SEED_D[c]) * hz) >> 9));
-      SPAL[lay * 6 + 3 + c] = (uint8_t)(SEED_L[c] + (((HAZE[c] - SEED_L[c]) * hz) >> 9));
+      SPAL[lay * 6 + c] = (uint8_t)(SEED_D[c] + (((HAZE[c] - SEED_D[c]) * hz) >> 8));
+      SPAL[lay * 6 + 3 + c] = (uint8_t)(SEED_L[c] + (((HAZE[c] - SEED_L[c]) * hz) >> 8));
     }
   }
 }
@@ -567,7 +568,7 @@ int gLay = 0, gOp = 0, gGk = 0, gGrow = 0, gBr = 0, gSgk = 0, gSgrow = 0;
 void render(int seed) {
   int Ax = gAx, Ay = gAy, Bx = gBx, By = gBy;
   int det = Ax * By - Bx * Ay;
-  const int DMIN = 700;
+  const int DMIN = 2400;
   if (det < DMIN && det > -DMIN) {
     const int want = det < 0 ? -DMIN : DMIN;
     const int a2 = Ax * Ax + Ay * Ay, b2 = Bx * Bx + By * By;
@@ -771,9 +772,9 @@ void shafts() {
 
 void bokeh() {
   // the wind in the leaves: all the gaps slide together, the more the harder it blows
-  const int sw = (((SIN[(int)(((clk * 810u) >> 22) + 800u) & 1023] * 7 + SIN[(int)(((clk * 1385u) >> 22) + 300u) & 1023] * 3) / 10) * ((gk * 5) >> 3)) >> 14;
+  const int sw = (((SIN[(int)(((clk * 810u) >> 22) + 800u) & 1023] * 7 + SIN[(int)(((clk * 1385u) >> 22) + 300u) & 1023] * 3) / 10) * (gk >> 1)) >> 14;
   // a heavier shower shakes more gaps open
-  const int nb = 24 + (((count - 6) * 12) / 24);
+  const int nb = 30 + (((count - 6) * 5) / 24);
   const int ns = 4 + (((count - 6) * 6) / 24);
   for (int i = 0; i < (FRAME_W * FRAME_H) >> 2; i++) LUM[i] = 0;
   for (int i = 0; i < FRAME_H >> 1; i++) {
@@ -832,7 +833,7 @@ void drawFruit(int i) {
   const int phq = (int)(PHA[i] >> 22);
   if (type == 3) {
     // an elm wafer flutters: it tilts to one side and the other and swings the opposite way
-    const int amp = 114 + ((beta * 150) >> 8);
+    const int amp = 104 + ((beta * 120) >> 8);
     const int tau = (SIN[phq] * amp) >> 14;
     const int psi = (int)((clk * 700u + WP[i]) >> 22);
     sxq += (SIN[(phq + 256) & 1023] * (L_CS[lay] * 5)) >> 14;
