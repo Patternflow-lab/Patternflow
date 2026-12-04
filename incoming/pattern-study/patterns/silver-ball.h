@@ -15,12 +15,14 @@
 // microseconds it was given add up to, at most twelve, so 30 and 60 frames a
 // second play the same game. A step tests each ball against about 30 wall
 // segments (most turned away by a bounding box), the bumpers and two flippers.
-// Drawing starts from a row-and-column ground, adds 2300 to 2800 neon LEDs
-// baked into a list by the layout, and then draws bumpers, rollover lights,
-// flippers and balls into a 24 KB frame from PFMem, each from a small table
-// indexed by squared distance, so no pixel takes a root. No libm call runs
-// after setup(), nothing is allocated after it, and the statics come to about
-// 14 KB. The wave along the neon and every other clock counts physics steps.
+// Drawing starts from a row-and-column ground (its colour and lamp drifting on
+// five phase clocks, plus an afterglow of 128 cells that the balls fill), adds
+// 2300 to 2800 neon LEDs baked into a list by the layout, and then draws
+// bumpers, rollover lights, flippers and balls into a 24 KB frame from PFMem,
+// each from a small table indexed by squared distance, so no pixel takes a
+// root. No libm call runs after setup(), nothing is allocated after it, and
+// the statics come to about 15 KB. The wave along the neon and every other
+// clock counts physics steps.
 
 #pragma once
 #include <Arduino.h>
@@ -48,6 +50,8 @@ constexpr int TN = 20;
 constexpr int MAXBUM = 12;
 constexpr int MAXINS = 8;
 constexpr int MAXSEG = 48;
+constexpr uint32_t PHI[5] = {177112, 131144, 95977, 152034, 109426};
+constexpr int AMB = 190;
 constexpr int MAXLP = 3200;
 constexpr int NF = 20;
 constexpr int FR = 104858;
@@ -55,6 +59,8 @@ constexpr int FLEN = 851968;
 constexpr int SLOW2 = 1500 * 1500;
 constexpr int SLOW_STEPS = 375;
 constexpr int KTHR = 700;
+constexpr int DEP = 240;
+constexpr int GLK = 12;
 constexpr int ENTRY_X = 3833856;
 constexpr int ENTRY_Y = 7962624;
 constexpr int SSCALE = 30;
@@ -106,8 +112,6 @@ uint8_t TAILP[450];
 uint8_t CAPP[370];
 uint8_t GLOWB[202];
 uint8_t PALR[33], PALG[33], PALB[33];
-uint8_t GY[FRAME_H];
-uint8_t GXC[FRAME_W];
 int16_t AN[NF + 1];
 static const int FPX[2] = {11 * 65536, 47 * 65536};
 static const int FPY[2] = {114 * 65536, 114 * 65536};
@@ -152,6 +156,7 @@ uint8_t sf[2];
 int drainN = 0;
 int fa[2], fp[2], fs[2], fw[2], fc[2];
 int rip = 0, rclk = 0;
+uint32_t ph[5];
 int nSeg = 0, nStatic = 0, cum = 0, cumStatic = 0;
 int sAx[MAXSEG], sAy[MAXSEG], sBx[MAXSEG], sBy[MAXSEG], sUx[MAXSEG], sUy[MAXSEG], sLen[MAXSEG], sS0[MAXSEG];
 int sMinX[MAXSEG], sMaxX[MAXSEG], sMinY[MAXSEG], sMaxY[MAXSEG];
@@ -164,6 +169,7 @@ uint8_t* lpS = nullptr;
 uint8_t* lpC = nullptr;
 uint8_t* lpG = nullptr;
 int colG[FRAME_W], tg[FRAME_W];
+int gl[128], rv[8], gxa[FRAME_W], gxb[FRAME_W], gxf[FRAME_W];
 int gnx = 0, gny = 0;
 
 inline int fl16(int64_t v) { return (int)(v >> 16); }
@@ -345,6 +351,7 @@ void setLayout(int lay) {
   sf[0] = sf[1] = 0;
   drainN = 0;
   rip = 0;
+  memset(gl, 0, sizeof(gl));
   for (int i = 0; i < 4; i++) {
     if (i < nb) queueBall(i, 60 + 70 * i);
     else bs[i] = 2;
@@ -635,6 +642,21 @@ void step() {
       hist[(i * TN + hh) * 2 + 1] = by[i];
     }
   }
+  // the afterglow: 8 LED cells that fill where a ball is and empty over about half a minute
+  for (int i = 0; i < nb; i++) {
+    if (bs[i] != 1) continue;
+    int cx = bx[i] >> 19;
+    int cy = by[i] >> 19;
+    cx = cx < 0 ? 0 : cx > 7 ? 7 : cx;
+    cy = cy < 0 ? 0 : cy > 15 ? 15 : cy;
+    const int g = gl[cy * 8 + cx] + DEP;
+    gl[cy * 8 + cx] = g > 65535 ? 65535 : g;
+  }
+  if ((tick & 15) == 0)
+    for (int c = 0; c < 128; c++) {
+      const int g = gl[c];
+      if (g > 0) gl[c] = g - (g >> 7) - 1;
+    }
   // things fade
   for (int k = 0; k < L.nBum; k++) {
     const int f = bf[k];
@@ -661,6 +683,7 @@ void step() {
   if (drainN > 0) drainN -= (drainN >> 5) + 1;
   if (rip > 0) rip -= (rip >> 7) + 1;
   rclk = (rclk + 12) & 1023;
+  for (int i = 0; i < 5; i++) ph[i] += PHI[i];
 }
 
 void setup() {
@@ -693,8 +716,6 @@ void setup() {
     PALG[32] = (uint8_t)A[1];
     PALB[32] = (uint8_t)A[2];
   }
-  for (int y = 0; y < FRAME_H; y++) GY[y] = (uint8_t)(230 - (((y - 72) * (y - 72)) >> 5));
-  for (int x = 0; x < FRAME_W; x++) GXC[x] = (uint8_t)(255 - (((x - 32) * (x - 32)) >> 4));
   for (int f = 0; f <= NF; f++) AN[f] = (int16_t)(71 - (162 * f) / NF);
   for (int f = 0; f < 2; f++)
     for (int a = 0; a <= NF; a++) {
@@ -722,6 +743,7 @@ void setup() {
   hh = 0;
   rip = 0;
   rclk = 0;
+  for (int i = 0; i < 5; i++) ph[i] = 0;
   drainN = 0;
   for (int i = 0; i < 4; i++) {
     bx[i] = by[i] = vx[i] = vy[i] = bw[i] = slowN[i] = 0;
@@ -998,22 +1020,42 @@ void draw() {
   }
   const Lay& L = LAY[layoutNow - 1];
 
+  // the room light: the ground's colour and the place of the lamp over the board drift for ever
+  const int sr = 22 * (256 + ((SIN[ph[0] >> 22] * AMB) >> 14));
+  const int sg = 13 * (256 + ((SIN[ph[1] >> 22] * AMB) >> 14));
+  const int sb = 54 * (256 + ((SIN[ph[2] >> 22] * AMB) >> 14));
+  const int ox = (SIN[ph[3] >> 22] * 6) >> 14;
+  const int oy = (SIN[ph[4] >> 22] * 10) >> 14;
   // the light by column: the board's lean and its vignette
   for (int x = 0; x < FRAME_W; x++) {
     int g = 256 + (((x - 32) * tq) >> 14);
     if (g < 40) g = 40;
     tg[x] = g;
-    colG[x] = (GXC[x] * g) >> 8;
+    const int dx = x - 32 - ox;
+    colG[x] = ((255 - ((dx * dx) >> 4)) * g) >> 8;
+    // where the afterglow cells sit under this column, and how far between two of them
+    const int u = x < 4 ? 0 : x > 60 ? 56 : x - 4;
+    gxa[x] = u >> 3;
+    gxb[x] = (u >> 3) < 7 ? (u >> 3) + 1 : 7;
+    gxf[x] = (u & 7) * 32;
   }
   // the ground
   for (int y = 0; y < FRAME_H; y++) {
-    const int gy = GY[y];
+    const int dy = y - 72 - oy;
+    const int gy = 230 - ((dy * dy) >> 5);
+    const int uy = y < 4 ? 0 : y > 124 ? 120 : y - 4;
+    const int cy0 = (uy >> 3) * 8;
+    const int cy1 = (uy >> 3) < 15 ? cy0 + 8 : cy0;
+    const int fy = (uy & 7) * 32;
+    for (int c = 0; c < 8; c++) rv[c] = (gl[cy0 + c] * (256 - fy) + gl[cy1 + c] * fy) >> 8;
     int o = y * FRAME_W * 3;
     for (int x = 0; x < FRAME_W; x++) {
-      const int v = (gy * colG[x]) >> 8;
-      fb[o++] = (uint8_t)((v * 22) >> 8);
-      fb[o++] = (uint8_t)((v * 13) >> 8);
-      fb[o++] = (uint8_t)((v * 54) >> 8);
+      const int fx = gxf[x];
+      const int q = (rv[gxa[x]] * (256 - fx) + rv[gxb[x]] * fx) >> 16;
+      const int v = ((gy * colG[x]) >> 8) + ((q * GLK) >> 3);
+      fb[o++] = (uint8_t)((v * sr) >> 16);
+      fb[o++] = (uint8_t)((v * sg) >> 16);
+      fb[o++] = (uint8_t)((v * sb) >> 16);
     }
   }
   // the neon lines, rippled when the table is hit

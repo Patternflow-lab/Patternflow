@@ -18,6 +18,8 @@
 //
 // The table. A 64 by 128 board seen from above: side walls, a round ceiling, a launch lane on the right closed at the top by a one-way gate, two aprons and two slingshots above two flippers. The walls are neon running from magenta through violet to cyan, the bumpers are amber caps with a ring that spreads when they are hit, and the rollover lights come on when a ball passes and fade out slowly. There is no score and nothing is written.
 //
+// The ground. A dim indigo lit by a lamp over the board. The lamp's place and the ground's colour drift on five clocks of 97, 131, 179, 113 and 157 s that never come round together, so no two minutes look alike. Where a ball has been the ground glows a little, in 8 LED cells that fill as the ball passes and empty over about eight seconds.
+//
 // The game. Positions and velocities are integers in Q16 LED units and the physics takes a fixed 4 ms step, as many steps to a frame as the microseconds it was given add up to (at most twelve), so 30 and 60 frames a second play the same ball. A ball is a disk of 2.5 LED radius that bounces off segments, circles, flippers (with the flipper's own speed added) and other balls. The flippers are an autopilot: when a ball comes down into a flipper's zone it swings after a random delay of up to 60 ms, and one time in four it lets the ball by and looks again 0.28 s later. A ball that falls past the flippers drains with a glow along the bottom and goes back to the lane after a random wait of 0.4 to 1.9 s. A ball that stays slower than 6 LED/s for 1.5 s is nudged.
 //
 // The device twin, silver-ball.h, draws the same frames: the physics and the drawing are integer arithmetic throughout (the one square root is a bit-by-bit integer root run only when a ball touches something), every random number is one 32-bit draw, and the drawing reads tables built at load, so a .h that draws esp_random() where this draws Math.random() through rnd32 plays the same game LED for LED.
@@ -41,6 +43,8 @@ const FLEN = 851968; // flipper length, 13 LED
 const SLOW2 = 1500 * 1500;
 const SLOW_STEPS = 375;
 const KTHR = 700;
+const DEP = 240; // what a ball leaves in the afterglow cell it is in, Q8 per step
+const GLK = 12; // the afterglow's weight in the ground light, eighths
 const ENTRY_X = 3833856; // 58.5 LED, the middle of the launch lane
 const ENTRY_Y = 7962624; // 121.5 LED, the ball resting on the lane floor
 const SSCALE = 30;
@@ -144,10 +148,9 @@ const PALB = new Uint8Array(33);
   PALB[32] = A[2];
 }
 // the rows' and columns' share of the ground light
-const GY = new Uint8Array(H);
-for (let y = 0; y < H; y++) GY[y] = 230 - (((y - 72) * (y - 72)) >> 5);
-const GXC = new Uint8Array(W);
-for (let x = 0; x < W; x++) GXC[x] = 255 - (((x - 32) * (x - 32)) >> 4);
+// the room light drifts on five clocks of 97, 131, 179, 113 and 157 s, as 32-bit phase steps per physics step
+const PHI = [177112, 131144, 95977, 152034, 109426];
+const AMB = 190; // how far a colour channel of the ground swings, Q8
 
 // each ball's glow has a tint of its own: ice, gold, teal, rose
 const HALO = [190, 215, 255, 255, 190, 90, 90, 225, 215, 255, 120, 170];
@@ -202,7 +205,7 @@ function newState() {
     bf: new Uint8Array(MAXBUM), ba: new Uint8Array(MAXBUM).fill(255),
     il: new Int32Array(MAXINS), sf: new Uint8Array(2), drain: 0,
     fa: new Int32Array(2), fp: new Int32Array(2), fs: new Int32Array(2), fw: new Int32Array(2), fc: new Int32Array(2),
-    rip: 0, rclk: 0,
+    rip: 0, rclk: 0, ph: new Uint32Array(5),
     nSeg: 0, nStatic: 0, cum: 0, cumStatic: 0,
     sAx: new Int32Array(MAXSEG), sAy: new Int32Array(MAXSEG), sBx: new Int32Array(MAXSEG), sBy: new Int32Array(MAXSEG),
     sUx: new Int32Array(MAXSEG), sUy: new Int32Array(MAXSEG), sLen: new Int32Array(MAXSEG),
@@ -211,6 +214,7 @@ function newState() {
     fb: new Uint8Array(NPX * 3),
     nLP: 0, lpPos: new Uint16Array(MAXLP), lpW: new Uint8Array(MAXLP), lpS: new Uint8Array(MAXLP), lpC: new Uint8Array(MAXLP), lpG: new Uint8Array(MAXLP),
     colG: new Int32Array(W), tg: new Int32Array(W),
+    gl: new Int32Array(128), rv: new Int32Array(8), gxa: new Int32Array(W), gxb: new Int32Array(W), gxf: new Int32Array(W),
   };
   addStatic(st);
   return st;
@@ -373,6 +377,7 @@ function setLayout(st, lay) {
   st.sf.fill(0);
   st.drain = 0;
   st.rip = 0;
+  st.gl.fill(0);
   for (let i = 0; i < 4; i++) {
     if (i < st.nb) queueBall(st, i, 60 + 70 * i);
     else st.bs[i] = 2;
@@ -675,6 +680,21 @@ function step(st) {
       st.hist[(i * TN + st.hh) * 2 + 1] = st.by[i];
     }
   }
+  // the afterglow: 8 LED cells that fill where a ball is and empty over about half a minute
+  for (let i = 0; i < nb; i++) {
+    if (st.bs[i] !== 1) continue;
+    let cx = st.bx[i] >> 19;
+    let cy = st.by[i] >> 19;
+    cx = cx < 0 ? 0 : cx > 7 ? 7 : cx;
+    cy = cy < 0 ? 0 : cy > 15 ? 15 : cy;
+    const g = st.gl[cy * 8 + cx] + DEP;
+    st.gl[cy * 8 + cx] = g > 65535 ? 65535 : g;
+  }
+  if ((st.tick & 15) === 0)
+    for (let c = 0; c < 128; c++) {
+      const g = st.gl[c];
+      if (g > 0) st.gl[c] = g - (g >> 7) - 1;
+    }
   // things fade
   for (let k = 0; k < L.bum.length; k++) {
     const f = st.bf[k];
@@ -701,6 +721,7 @@ function step(st) {
   if (st.drain > 0) st.drain -= (st.drain >> 5) + 1;
   if (st.rip > 0) st.rip -= (st.rip >> 7) + 1;
   st.rclk = (st.rclk + 12) & 1023;
+  for (let i = 0; i < 5; i++) st.ph[i] += PHI[i];
 }
 
 export function setup(params) {
@@ -970,22 +991,42 @@ export function draw(display, params) {
   const fb = st.fb;
   const L = LAYOUTS[st.layout - 1];
 
+  // the room light: the ground's colour and the place of the lamp over the board drift for ever
+  const sr = 22 * (256 + ((SIN[st.ph[0] >>> 22] * AMB) >> 14));
+  const sg = 13 * (256 + ((SIN[st.ph[1] >>> 22] * AMB) >> 14));
+  const sb = 54 * (256 + ((SIN[st.ph[2] >>> 22] * AMB) >> 14));
+  const ox = (SIN[st.ph[3] >>> 22] * 6) >> 14;
+  const oy = (SIN[st.ph[4] >>> 22] * 10) >> 14;
   // the light by column: the board's lean and its vignette
   for (let x = 0; x < W; x++) {
     let g = 256 + (((x - 32) * st.tq) >> 14);
     if (g < 40) g = 40;
     st.tg[x] = g;
-    st.colG[x] = (GXC[x] * g) >> 8;
+    const dx = x - 32 - ox;
+    st.colG[x] = ((255 - ((dx * dx) >> 4)) * g) >> 8;
+    // where the afterglow cells sit under this column, and how far between two of them
+    const u = x < 4 ? 0 : x > 60 ? 56 : x - 4;
+    st.gxa[x] = u >> 3;
+    st.gxb[x] = (u >> 3) < 7 ? (u >> 3) + 1 : 7;
+    st.gxf[x] = (u & 7) * 32;
   }
   // the ground
   for (let y = 0; y < H; y++) {
-    const gy = GY[y];
+    const dy = y - 72 - oy;
+    const gy = 230 - ((dy * dy) >> 5);
+    const uy = y < 4 ? 0 : y > 124 ? 120 : y - 4;
+    const cy0 = (uy >> 3) * 8;
+    const cy1 = (uy >> 3) < 15 ? cy0 + 8 : cy0;
+    const fy = (uy & 7) * 32;
+    for (let c = 0; c < 8; c++) st.rv[c] = (st.gl[cy0 + c] * (256 - fy) + st.gl[cy1 + c] * fy) >> 8;
     let o = y * W * 3;
     for (let x = 0; x < W; x++) {
-      const v = (gy * st.colG[x]) >> 8;
-      fb[o++] = (v * 22) >> 8;
-      fb[o++] = (v * 13) >> 8;
-      fb[o++] = (v * 54) >> 8;
+      const fx = st.gxf[x];
+      const q = (st.rv[st.gxa[x]] * (256 - fx) + st.rv[st.gxb[x]] * fx) >> 16;
+      const v = ((gy * st.colG[x]) >> 8) + ((q * GLK) >> 3);
+      fb[o++] = (v * sr) >> 16;
+      fb[o++] = (v * sg) >> 16;
+      fb[o++] = (v * sb) >> 16;
     }
   }
   // the neon lines, rippled when the table is hit
