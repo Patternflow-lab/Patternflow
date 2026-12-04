@@ -46,7 +46,7 @@ float sway = 0.06f;
 
 int16_t SIN[4096];  // Q14, 4096 steps a turn
 int16_t ATAN[1026]; // atan(i/1024) in 65536ths of a turn
-int16_t SIN96[96], COS96[96];
+int16_t SIN96[96], COS96[96], SIN64[64], COS64[64];
 int32_t VRIG[9], VGLOBE[9];
 int32_t PERSP[1024];
 int32_t BRI[128];
@@ -184,11 +184,15 @@ void setup() {
     SIN96[i] = (int16_t)PFMath::ifloor(sinf((float)i * (TWO_PI / 96.0f)) * 16384.0f + 0.5f);
     COS96[i] = (int16_t)PFMath::ifloor(cosf((float)i * (TWO_PI / 96.0f)) * 16384.0f + 0.5f);
   }
+  for (int i = 0; i < 64; i++) {
+    SIN64[i] = (int16_t)PFMath::ifloor(sinf((float)i * (TWO_PI / 64.0f)) * 16384.0f + 0.5f);
+    COS64[i] = (int16_t)PFMath::ifloor(cosf((float)i * (TWO_PI / 64.0f)) * 16384.0f + 0.5f);
+  }
   viewMat(VRIG, 28.0f, 16.0f);
   viewMat(VGLOBE, 28.0f, 26.0f);
   for (int i = 0; i < 1024; i++) PERSP[i] = PFMath::ifloor(4096.0f * 240.0f / (240.0f + (float)(i - 512) / 16.0f) + 0.5f);
   for (int i = 0; i < 128; i++) BRI[i] = PFMath::ifloor(255.0f - 203.0f * powf((float)i / 127.0f, 0.85f) + 0.5f);
-  profile(PWIDE, 0.85f, 1.95f, 3);
+  profile(PWIDE, 0.8f, 1.75f, 3);
   profile(PTHIN, 0.4f, 1.4f, 3);
   profile(PBEAD, 1.3f, 2.4f, 4);
   profile(PNOSE, 1.7f, 2.9f, 4);
@@ -415,8 +419,10 @@ static void seg(int x0, int y0, int x1, int y1, int b0_, int b1_, int cr, int cg
   if (b0_ <= 0 && b1_ <= 0) return;
   const int ex = x1 - x0, ey = y1 - y0, len2 = ex * ex + ey * ey;
   const int inv = len2 > 3 ? 1048576 / len2 : 0;
-  int xa = ((x0 < x1 ? x0 : x1) - 32) >> 4, xb = ((x0 < x1 ? x1 : x0) + 32) >> 4;
-  int ya = ((y0 < y1 ? y0 : y1) - 32) >> 4, yb = ((y0 < y1 ? y1 : y0) + 32) >> 4;
+  const int len = inv ? isqrt(len2) : 0;
+  const int nxq = len ? (int)fd((int64_t)(-ey) * 256, len) : 0, nyq = len ? (int)fd((int64_t)ex * 256, len) : 0;
+  int xa = ((x0 < x1 ? x0 : x1) - 28) >> 4, xb = ((x0 < x1 ? x1 : x0) + 28) >> 4;
+  int ya = ((y0 < y1 ? y0 : y1) - 28) >> 4, yb = ((y0 < y1 ? y1 : y0) + 28) >> 4;
   xa = xa < 0 ? 0 : xa;
   xb = xb > W - 1 ? W - 1 : xb;
   ya = ya < 0 ? 0 : ya;
@@ -425,6 +431,10 @@ static void seg(int x0, int y0, int x1, int y1, int b0_, int b1_, int cr, int cg
     const int dy = y * 16 + 8 - y0;
     for (int x = xa; x <= xb; x++) {
       const int dx = x * 16 + 8 - x0;
+      if (len) {
+        const int perp = (dx * nxq + dy * nyq) >> 8;
+        if (perp > 28 || perp < -28) continue;
+      }
       int t = 0;
       if (inv) {
         t = ((dx * ex + dy * ey) * inv) >> 12;
@@ -492,7 +502,7 @@ static void drawRig() {
   int M[4][9];
   chain(M);
   static const int colsOf[4][2] = {{1, 2}, {2, 1}, {1, 0}, {0, 2}};
-  static int vx[97], vy[97], vb[97];
+  static int vx[65], vy[65], vb[65];
   for (int s = 0; s < 4; s++) {
     const int pr = pres[s];
     if (pr <= 0) continue;
@@ -504,17 +514,17 @@ static void drawRig() {
     vview(VRIG, Mi[cb], Mi[3 + cb], Mi[6 + cb], B);
     const int A0 = (r * A[0]) >> 7, A1 = (r * A[1]) >> 7, A2 = (r * A[2]) >> 7;
     const int B0 = (r * B[0]) >> 7, B1 = (r * B[1]) >> 7, B2 = (r * B[2]) >> 7;
-    for (int j = 0; j < 96; j++) {
-      const int c = COS96[j], sn = SIN96[j];
+    for (int j = 0; j < 64; j++) {
+      const int c = COS64[j], sn = SIN64[j];
       persp((A0 * c + B0 * sn) >> 21, (A1 * c + B1 * sn) >> 21, (A2 * c + B2 * sn) >> 21);
       vx[j] = PX;
       vy[j] = PY;
       vb[j] = (PB * (pr >> 8)) >> 8;
     }
-    vx[96] = vx[0];
-    vy[96] = vy[0];
-    vb[96] = vb[0];
-    for (int j = 0; j < 96; j++) seg(vx[j], vy[j], vx[j + 1], vy[j + 1], vb[j], vb[j + 1], RING_COL[s][0], RING_COL[s][1], RING_COL[s][2], PWIDE);
+    vx[64] = vx[0];
+    vy[64] = vy[0];
+    vb[64] = vb[0];
+    for (int j = 0; j < 64; j++) seg(vx[j], vy[j], vx[j + 1], vy[j + 1], vb[j], vb[j + 1], RING_COL[s][0], RING_COL[s][1], RING_COL[s][2], PWIDE);
   }
   const int p0 = pres[0] >> 8, p1 = pres[1] >> 8, p2 = pres[2] >> 8, p3 = pres[3] >> 8;
   stubs(0, 16384, 0, rad[0], rad[0], p0);
@@ -609,8 +619,8 @@ static void drawGlobe() {
     gp(trailBuf[idx * 3], trailBuf[idx * 3 + 1], trailBuf[idx * 3 + 2], p);
     if (have) {
       const int ta = (int)fd((int64_t)(a - 1) * 255, len), tb = (int)fd((int64_t)a * 255, len);
-      const int ba = 56 + (((((255 - ta) * (255 - ta)) >> 8) * 199) >> 8);
-      const int bb = 56 + (((((255 - tb) * (255 - tb)) >> 8) * 199) >> 8);
+      const int ba = 110 + (((((255 - ta) * (255 - ta)) >> 8) * 145) >> 8);
+      const int bb = 110 + (((((255 - tb) * (255 - tb)) >> 8) * 145) >> 8);
       const int cr = 200 - ((200 * ta) >> 8), cg = 255 - ((65 * ta) >> 8), cbb = 40 + ((130 * ta) >> 8);
       seg(last[0], last[1], p[0], p[1], (ba * df(last[2])) >> 8, (bb * df(p[2])) >> 8, cr, cg, cbb, (a * 2 < len) ? PWIDE : PTHIN);
     }

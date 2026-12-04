@@ -31,6 +31,12 @@ const SIN = new Int16Array(4096);
 for (let i = 0; i < 4096; i++) SIN[i] = Math.round(Math.sin((i * 2 * Math.PI) / 4096) * 16384);
 const ATAN = new Int32Array(1026);
 for (let i = 0; i < 1026; i++) ATAN[i] = Math.round((Math.atan(i / 1024) / (2 * Math.PI)) * 65536);
+const SIN64 = new Int16Array(64);
+const COS64 = new Int16Array(64);
+for (let i = 0; i < 64; i++) {
+  SIN64[i] = Math.round(Math.sin((i * 2 * Math.PI) / 64) * 16384);
+  COS64[i] = Math.round(Math.cos((i * 2 * Math.PI) / 64) * 16384);
+}
 const SIN96 = new Int16Array(96);
 const COS96 = new Int16Array(96);
 for (let i = 0; i < 96; i++) {
@@ -73,7 +79,7 @@ function profile(r0, r1, shift) {
   }
   return t;
 }
-const PWIDE = profile(0.85, 1.95, 3);
+const PWIDE = profile(0.8, 1.75, 3);
 const PTHIN = profile(0.4, 1.4, 3);
 const PBEAD = profile(1.3, 2.4, 4);
 const PNOSE = profile(1.7, 2.9, 4);
@@ -377,14 +383,20 @@ function seg(fb, x0, y0, x1, y1, b0, b1, cr, cg, cb, prof) {
   if (b0 <= 0 && b1 <= 0) return;
   const ex = x1 - x0, ey = y1 - y0, len2 = ex * ex + ey * ey;
   const inv = len2 > 3 ? fl(1048576 / len2) : 0;
-  let xa = ((x0 < x1 ? x0 : x1) - 32) >> 4, xb = ((x0 < x1 ? x1 : x0) + 32) >> 4;
-  let ya = ((y0 < y1 ? y0 : y1) - 32) >> 4, yb = ((y0 < y1 ? y1 : y0) + 32) >> 4;
+  const len = inv ? isqrt(len2) : 0;
+  const nxq = len ? fl((-ey * 256) / len) : 0, nyq = len ? fl((ex * 256) / len) : 0;
+  let xa = ((x0 < x1 ? x0 : x1) - 28) >> 4, xb = ((x0 < x1 ? x1 : x0) + 28) >> 4;
+  let ya = ((y0 < y1 ? y0 : y1) - 28) >> 4, yb = ((y0 < y1 ? y1 : y0) + 28) >> 4;
   xa = xa < 0 ? 0 : xa; xb = xb > W - 1 ? W - 1 : xb;
   ya = ya < 0 ? 0 : ya; yb = yb > H - 1 ? H - 1 : yb;
   for (let y = ya; y <= yb; y++) {
     const dy = y * 16 + 8 - y0;
     for (let x = xa; x <= xb; x++) {
       const dx = x * 16 + 8 - x0;
+      if (len) {
+        const perp = (dx * nxq + dy * nyq) >> 8;
+        if (perp > 28 || perp < -28) continue;
+      }
       let t = 0;
       if (inv) {
         t = ((dx * ex + dy * ey) * inv) >> 12;
@@ -444,7 +456,7 @@ const CX16 = 512, CY16 = 592;
 function drawRig(st, fb) {
   const M = chain(st);
   const colsOf = [[1, 2], [2, 1], [1, 0], [0, 2]];
-  const vx = new Int32Array(97), vy = new Int32Array(97), vb = new Int32Array(97);
+  const vx = new Int32Array(65), vy = new Int32Array(65), vb = new Int32Array(65);
   for (let s = 0; s < 4; s++) {
     const pr = st.pres[s];
     if (pr <= 0) continue;
@@ -455,14 +467,14 @@ function drawRig(st, fb) {
     const B = vview(VRIG, Mi[cb], Mi[3 + cb], Mi[6 + cb]);
     const A0 = (r * A[0]) >> 7, A1 = (r * A[1]) >> 7, A2 = (r * A[2]) >> 7;
     const B0 = (r * B[0]) >> 7, B1 = (r * B[1]) >> 7, B2 = (r * B[2]) >> 7;
-    for (let j = 0; j < 96; j++) {
-      const c = COS96[j], sn = SIN96[j];
+    for (let j = 0; j < 64; j++) {
+      const c = COS64[j], sn = SIN64[j];
       persp((A0 * c + B0 * sn) >> 21, (A1 * c + B1 * sn) >> 21, (A2 * c + B2 * sn) >> 21);
       vx[j] = PX; vy[j] = PY; vb[j] = (PB * (pr >> 8)) >> 8;
     }
-    vx[96] = vx[0]; vy[96] = vy[0]; vb[96] = vb[0];
+    vx[64] = vx[0]; vy[64] = vy[0]; vb[64] = vb[0];
     const col = RING_COL[s];
-    for (let j = 0; j < 96; j++) seg(fb, vx[j], vy[j], vx[j + 1], vy[j + 1], vb[j], vb[j + 1], col[0], col[1], col[2], PWIDE);
+    for (let j = 0; j < 64; j++) seg(fb, vx[j], vy[j], vx[j + 1], vy[j + 1], vb[j], vb[j + 1], col[0], col[1], col[2], PWIDE);
   }
   // axles and beads where a ring hangs on the next
   const stubs = (axis, rIn, rOut, bright, col) => {
@@ -563,8 +575,8 @@ function drawGlobe(st, fb) {
     const p = gp(st.trail[idx * 3], st.trail[idx * 3 + 1], st.trail[idx * 3 + 2]);
     if (last) {
       const ta = fl(((a - 1) * 255) / len), tb = fl((a * 255) / len);
-      const ba = 56 + ((((255 - ta) * (255 - ta)) >> 8) * 199 >> 8);
-      const bb = 56 + ((((255 - tb) * (255 - tb)) >> 8) * 199 >> 8);
+      const ba = 110 + ((((255 - ta) * (255 - ta)) >> 8) * 145 >> 8);
+      const bb = 110 + ((((255 - tb) * (255 - tb)) >> 8) * 145 >> 8);
       const cr = 200 - ((200 * ta) >> 8), cg = 255 - ((65 * ta) >> 8), cbb = 40 + ((130 * ta) >> 8);
       seg(fb, last[0], last[1], p[0], p[1], (ba * df(last[2])) >> 8, (bb * df(p[2])) >> 8, cr, cg, cbb, a < len / 2 ? PWIDE : PTHIN);
     }
