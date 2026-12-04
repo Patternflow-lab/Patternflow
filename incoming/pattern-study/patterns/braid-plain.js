@@ -37,12 +37,12 @@ const NOISE_AMP = 48;
 const BLOCK_AMP = 1000;
 const MIX_U = 96;
 const INIT_AMP = 1024;
-const WARM = 300;
+const WARM = 400;
 const VMASK = 3;
 const VKILL = 6;
 const HOLD = 245;
 const VZ = 8;
-const AGG_NEG = 48;
+const AGG_NEG = 16;
 const AGG_POS = 24;
 const SKEW_MAX = 200;
 const FLOOD_BASE = 40;
@@ -56,6 +56,9 @@ const SHK = 16;
 const DEAD = 4;
 const FCAP = 40;
 const E256 = 384;
+const E_SPAN = 0;
+const BASE_LO = 150;
+const BASE_HI = 330;
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 
@@ -115,7 +118,7 @@ function buildFQ(qwet, cf) {
 // colours: damp or dry ground by moisture and roots and light, water by depth and light
 const TAB = new Uint8Array(32 * 8 * 16 * 3);
 {
-  const GRAVEL = [234, 224, 196], SANDW = [172, 154, 124], OLIVE = [98, 110, 58], SHALLOW = [64, 176, 182], DEEP = [4, 72, 94];
+  const GRAVEL = [234, 224, 196], SANDW = [172, 154, 124], OLIVE = [98, 110, 58], SHALLOW = [40, 156, 166], DEEP = [3, 60, 86];
   const lerp = (a, b, t) => a + (((b - a) * t) >> 8);
   for (let f = 0; f < 32; f++)
     for (let v = 0; v < 8; v++)
@@ -154,7 +157,7 @@ function newState() {
     vF: new Int32Array(NX), vV: new Int32Array(NX), vS: new Int32Array(NX),
     vcap: 0, acc: 0, rem: 0, aggAcc: 0, warm: false, stepNo: 0,
     p1: 0x2545f491, p2: 0x9e3779b9,
-    fcd: 270, fage: 255, famp: 0,
+    fcd: 210, fage: 255, famp: 0,
     e: -1, m: -1, agg16: 0, hold: 0, flood: 0, skew: 0,
   };
 }
@@ -186,7 +189,7 @@ function step(st) {
   if (st.fage < 255) st.fage++;
   const slow = 256 + (((wave(st.p1) - 128) * 40) >> 8) + (((wave(st.p2) - 128) * 30) >> 8);
   const fl = (slow * (256 + ((st.famp * fshape) >> 8))) >> 8;
-  const qtot = (NX * QN * fl) >> 8;
+  const qtot = (((NX * QN * fl) >> 8) * (BASE_LO + ((st.flood * (BASE_HI - BASE_LO)) >> 8))) >> 8;
 
   // the inflow row: where the last row's water left, rescaled to the stage, mixed with an even share
   const qa = st.qa, qb = st.qb, sa = st.sa, sb = st.sb;
@@ -324,8 +327,9 @@ function step(st) {
 function applyKnobs(st, kv) {
   const b = kv[0] < -1 ? -1 : kv[0] > 1 ? 1 : kv[0];
   st.agg16 = Math.floor((b < 0 ? b * AGG_NEG : b * AGG_POS) + 0.5);
-  if (M256 !== st.m) { st.m = M256; setQM(M256); }
-  if (st.e !== E256) { st.e = E256; setPower(E256); buildFQ(QWET, CF); }
+  if (M256 !== st.m) { st.m = M256; setQM(M256); buildFQ(QWET, CF); }
+  const e256 = E256 - Math.floor(b * E_SPAN + 0.5);
+  if (st.e !== e256) { st.e = e256; setPower(e256); }
   st.hold = Math.floor((kv[1] < 0 ? 0 : kv[1] > 4 ? 4 : kv[1]) * 64 + 0.5);
   st.vcap = st.hold > 0 ? 80 + (st.hold * 175 >> 8) : 0;
   st.flood = Math.floor(((kv[2] < -1 ? -1 : kv[2] > 1 ? 1 : kv[2]) + 1) * 128 + 0.5);

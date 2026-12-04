@@ -56,12 +56,12 @@ constexpr int NOISE_AMP = 48;
 constexpr int BLOCK_AMP = 1000;
 constexpr int MIX_U = 96;
 constexpr int INIT_AMP = 1024;
-constexpr int WARM = 300;
+constexpr int WARM = 400;
 constexpr int VMASK = 3;
 constexpr int VKILL = 6;
 constexpr int HOLD = 245;
 constexpr int VZ = 8;
-constexpr int AGG_NEG = 48;
+constexpr int AGG_NEG = 16;
 constexpr int AGG_POS = 24;
 constexpr int SKEW_MAX = 200;
 constexpr int FLOOD_BASE = 40;
@@ -75,6 +75,9 @@ constexpr int SHK = 16;
 constexpr int DEAD = 4;
 constexpr int FCAP = 40;
 constexpr int E256 = 384;
+constexpr int E_SPAN = 0;
+constexpr int BASE_LO = 150;
+constexpr int BASE_HI = 330;
 
 // knobs, opening where the Lab opens them
 float bedload = 0.0f;
@@ -97,12 +100,13 @@ int8_t fq[N];
 uint8_t sh[N];
 int32_t qa[NX], qb[NX], sa[NX], sb[NX], qw[NX], sw[NX];
 
+int curE = -1;
 int vcap = 0, aggAcc = 0, agg16 = 0, holdK = 0, floodK = 0, skewK = 0;
 int32_t acc = 0, rem = 0;
 bool warm = false;
 uint32_t stepNo = 0;
 uint32_t p1 = 0x2545f491u, p2 = 0x9e3779b9u;
-int fcd = 270, fage = 255, famp = 0;
+int fcd = 210, fage = 255, famp = 0;
 
 inline int isqrt(int n) {
   int r = 0, b = 1 << 28;
@@ -177,7 +181,7 @@ void setup() {
   if (!TAB) TAB = (uint8_t*)PFMem::alloc(32 * 8 * 16 * 3);
   if (!TAB) return;
   static const int GRAVEL[3] = {234, 224, 196}, SANDW[3] = {172, 154, 124}, OLIVE[3] = {98, 110, 58},
-                   SHALLOW[3] = {64, 176, 182}, DEEP[3] = {4, 72, 94};
+                   SHALLOW[3] = {40, 156, 166}, DEEP[3] = {3, 60, 86};
   for (int f = 0; f < 32; f++)
     for (int v = 0; v < 8; v++)
       for (int s = 0; s < 16; s++) {
@@ -231,7 +235,7 @@ void step() {
   if (fage < 255) fage++;
   const int slow = 256 + (((wave(p1) - 128) * 40) >> 8) + (((wave(p2) - 128) * 30) >> 8);
   const int fl = (slow * (256 + ((famp * fshape) >> 8))) >> 8;
-  const int qtot = (NX * QN * fl) >> 8;
+  const int qtot = (((NX * QN * fl) >> 8) * (BASE_LO + ((floodK * (BASE_HI - BASE_LO)) >> 8))) >> 8;
 
   int tw = 0;
   for (int x = 0; x < NX; x++) tw += qw[x];
@@ -399,8 +403,12 @@ void update(float dt, const InputFrame& input) {
   agg16 = PFMath::ifloor((b < 0.0f ? b * (float)AGG_NEG : b * (float)AGG_POS) + 0.5f);
   if (!warm) {
     setQM(M256);
-    setPower(E256);
     buildFQ();
+  }
+  const int e256 = E256 - PFMath::ifloor(b * (float)E_SPAN + 0.5f);
+  if (e256 != curE) {
+    curE = e256;
+    setPower(e256);
   }
   holdK = PFMath::ifloor((anchor < 0.0f ? 0.0f : anchor > 4.0f ? 4.0f : anchor) * 64.0f + 0.5f);
   vcap = holdK > 0 ? 80 + ((holdK * 175) >> 8) : 0;
