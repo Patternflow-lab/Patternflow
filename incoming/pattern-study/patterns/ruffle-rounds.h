@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Ruffle Rounds
 // Author:  patternflow-lab
-// Lineage: crocheted hyperbolic planes (Daina Taimina, 2001, year from memory), where one stitch in a few is doubled so the circumference outruns the radius; the arc-length table, the stitches and the drawing original, pattern round 345
+// Lineage: crocheted hyperbolic planes (Daina Taimina, 1997, year from memory), where stitches are doubled faster than a flat disc allows; the arc-length table, the stitches and the drawing original, pattern round 345
 // Twin:    incoming/pattern-study/patterns/ruffle-rounds.js (the JavaScript is the source of truth)
 //
 // The device's copy of Ruffle Rounds, in the form Pattern Lab's C++ export
