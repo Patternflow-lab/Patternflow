@@ -11,27 +11,35 @@
 //
 // Cost. No libm call runs anywhere: the sine, both square roots and every
 // profile are counted out in integers in setup(), with the noise the crust,
-// the tint and the swell are cut from. A frame rebuilds a 64 by 128 height
-// field in 64ths of an LED in one pass over the LEDs (the crust threshold on
-// two drifting textures, the damp, the swell and the grain), adds the live
-// events into the small boxes they cover, copies the edge into a one-LED
-// border, and takes each LED's slope across two neighbours to a lighting
-// table of 48 by 48 entries and its tint and dryness to an albedo table.
-// An LED with no crust and no damp skips most of that arithmetic. Never more
-// than 24 events are live (14 bubbles and 10 clots), a box is at most 41 LED
-// across, a ring walks only the annulus its train covers, and a profile's
-// squared radius is divided once a stamp, not once a LED. The damp that
-// darkens the clay is laid down every second frame by bubbles and clots and
-// every fourth by the vents. Worst case is Vents 8, Body 1, Crust 1, about
-// 16 ms on the board; the opening is about 11 ms.
-// Buffers from PFMem in setup(), 112 KB: the height field (a 32 KB block, 17
-// KB of it the field), the damp, the crust and the albedo index (8 KB each),
-// the crust texture (16 KB), the drift texture, the tint and the grain (8 KB
-// each) and the swell (16 KB). While the tables are cut, the height field is
-// the sum buffer and the damp, the crust and the grain are the first
-// textures' scratch. Statics come to 23 KB. Every clock is a 32-bit integer
-// in microseconds, and the first update plays eight seconds of the vents so
-// the panel opens mature, which costs that one frame about 0.1 to 0.2 s.
+// the tint and the swell are cut from. A frame starts from a 64 by 128 height
+// field in 64ths of an LED (the crust threshold on two drifting textures, the
+// damp, the swell and the grain), adds the live events into the small boxes
+// they cover, copies the edge into a one-LED border, and takes each LED's
+// slope across two neighbours to a lighting table of 48 by 48 entries and its
+// tint and dryness to an albedo table. The damp is read in steps of eight, and
+// while the textures, the threshold and the knobs stand still, an LED whose
+// damp has not moved a step keeps its height, tint and albedo index from the
+// last frame (a four-LED word with no damp at all is passed in one compare),
+// so most frames work again only the LEDs a bubble or a clot has just wetted
+// or dried. A frame where a texture steps one LED works all of them. Never
+// more than 24 events are live (14 bubbles and 10 clots, at most 14 of the
+// bubbles big), a box is at most 41 LED across, a ring walks only the annulus
+// its train covers, and a profile's squared radius is divided once a stamp,
+// not once a LED. Each open vent takes 12/256 off the radius of a bubble and
+// off the wait between small ones, so the boil of Vents 8 is many small boxes
+// and not eight large ones. The damp is laid down every second frame by
+// bubbles and clots and every fourth by the vents. Worst case is Vents 8, Body
+// 1, Crust 1, about 10 ms on the board; the opening is about 7.5 ms.
+// Buffers from PFMem in setup(), 11 of them and 137 KB: the height field (a
+// 32 KB block, 17 KB of it the field), the damp, the crust, the albedo index
+// and the damp step each frame was last painted at (8 KB each), the field's
+// base kept between frames (17 KB), the crust texture (16 KB), the drift
+// texture, the tint and the grain (8 KB each) and the swell (16 KB). While the
+// tables are cut, the height field is the sum buffer and the damp, the crust
+// and the grain are the first textures' scratch. Statics come to 24 KB. Every
+// clock is a 32-bit integer in microseconds, and the first update plays eight
+// seconds of the vents so the panel opens mature, which costs that one frame
+// 0.03 to 0.15 s.
 
 #pragma once
 #include <Arduino.h>
@@ -55,6 +63,9 @@ constexpr int HH = FRAME_H + 2;
 constexpr int STEP_US = 33333;
 constexpr int NB = 14;  // bubbles
 constexpr int ND = 10;  // clots
+constexpr int VSHR = 12;  // each extra open vent takes 12/256 off a vent bubble's radius
+constexpr int SIMV = 12;  // and 12/256 off the wait between small bubbles
+constexpr int BIGMAX = 14;  // vent bubbles swelling or breaking at once
 constexpr int BASE0 = 85;
 constexpr int DM0 = (BASE0 * 255) >> 8;  // and the same with no damp on it
 constexpr int EDGE_GAIN = 7;
@@ -83,6 +94,8 @@ uint8_t lat[512];
 int16_t* HF = nullptr;   // HW * HH int16, in a 32 KB block the noise sums fit
 uint8_t* Wt = nullptr;   // CN
 uint8_t* CR = nullptr;   // CN
+uint8_t* Wl = nullptr;   // CN, the damp (in eights) each LED was last painted with
+int16_t* HB = nullptr;   // HW * HH, the base height each LED was last painted with
 uint8_t* AI = nullptr;   // CN
 uint16_t* N1 = nullptr;  // low byte crust texture, high byte crack line
 uint8_t* N2 = nullptr;
@@ -99,6 +112,10 @@ struct Drp {
 Bub bub[NB];
 Drp drp[ND];
 int ux[64], uy[64];
+int16_t prof[256];  // the profile times the amplitude, for the stamp in hand
+int16_t RWt[256];   // the ring's waves by distance behind the front, times the amplitude
+int lastKey[10];
+bool primed = false;
 int ready = 0, hc = 0, ac = 0, af = 0, bq = 32, nv = 2, c8 = 85, sp = 19;
 int vWait[8];
 int simWait = 0, stepAcc = 0, steps = 0;
@@ -376,6 +393,7 @@ int launch(int mini, int x, int y) {
     const int fR = 205 + (int)(((rA >> 24) * 102u) >> 8);
     R = (lerpQ(96, 232, bq) * fR) >> 8;
     if (R > 252) R = 252;
+    R = (R * (256 - (nv - 1) * VSHR)) >> 8;  // more vents, smaller bubbles
     b.Ts = (lerpQ(900000, 3000000, bq) * fT) >> 8;
     b.Tcol = lerpQ(130000, 520000, bq);
     b.Tfill = lerpQ(1500000, 3600000, bq);
@@ -411,6 +429,13 @@ void startVent(int v) {
     vWait[v] = 250000;
     return;
   }
+  int big = 0;
+  for (int i = 0; i < NB; i++)
+    if (bub[i].on && !bub[i].mini) big++;
+  if (big >= BIGMAX) {
+    vWait[v] = 150000;
+    return;
+  }
   const uint32_t r = rnd32();
   const int slot = launch(0, VX[v] + (int)(((r >> 8) & 255u) % 5u) - 2, VY[v] + (int)(((r >> 16) & 255u) % 5u) - 2);
   if (slot < 0) {
@@ -426,7 +451,7 @@ void simmer() {
   const int v = (int)((r >> 29) % (uint32_t)nv);
   const int x = VX[v] + (int)((((r >> 8) & 255u) * 41u) >> 8) - 20;
   const int y = VY[v] + (int)((((r >> 16) & 255u) * 41u) >> 8) - 20;
-  simWait = lerpQ(110000, 360000, bq) + (int)(r & 255u) * 1000;
+  simWait = ((lerpQ(110000, 360000, bq) + (int)(r & 255u) * 1000) * (256 - (nv - 1) * SIMV)) >> 8;
   if (x < 0 || x >= FRAME_W || y < 0 || y >= FRAME_H) return;
   if (CR[y * FRAME_W + x] >= 120) return;
   launch(1, x, y);
@@ -507,6 +532,7 @@ void stamp(int cx, int cy, int K, const int16_t* tab, int amp) {
   const int y1 = cy + K > FRAME_H - 1 ? FRAME_H - 1 : cy + K;
   const int x0 = cx - K < 0 ? 0 : cx - K;
   const int x1 = cx + K > FRAME_W - 1 ? FRAME_W - 1 : cx + K;
+  for (int u = 0; u < 256; u++) prof[u] = (int16_t)((amp * tab[u]) >> 12);
   for (int y = y0; y <= y1; y++) {
     const int v = uy[y - cy + K];
     if (v >= 256) continue;
@@ -515,7 +541,7 @@ void stamp(int cx, int cy, int K, const int16_t* tab, int amp) {
     for (int x = x0; x <= x1; x++) {
       const int u = ux[x - cx + K] + v;
       if (u >= 256) continue;
-      int h = (amp * tab[u]) >> 12;
+      int h = prof[u];
       h = (h * (256 - CR[row + x])) >> 8;
       HF[hrow + x] = (int16_t)(HF[hrow + x] + h);
     }
@@ -531,6 +557,7 @@ void stampRing(int cx, int cy, int rf, int lw, int lamK, int amp) {
   const int ro2 = ro * ro;
   const int ri2 = ri * ri;
   const int ilw = (256 << 12) / lw;
+  for (int d = 0; d < lw; d++) RWt[d] = (int16_t)((((SIN[((d * lamK) >> 12) & 1023] * ENV[(d * ilw) >> 12]) >> 14) * amp) >> 12);
   for (int dy = -ro; dy <= ro; dy++) {
     const int y = cy + dy;
     if (y < 0 || y >= FRAME_H) continue;
@@ -548,8 +575,7 @@ void stampRing(int cx, int cy, int rf, int lw, int lamK, int amp) {
       if (x < 0 || x >= FRAME_W) continue;
       const int d = rf - RT[dx * dx + dy2];
       if (d < 0 || d >= lw) continue;
-      const int wv = (SIN[((d * lamK) >> 12) & 1023] * ENV[(d * ilw) >> 12]) >> 14;
-      int h = (wv * amp) >> 12;
+      int h = RWt[d];
       h = (h * (256 - CR[row + x])) >> 8;
       HF[hrow + x] = (int16_t)(HF[hrow + x] + h);
     }
@@ -724,22 +750,29 @@ void setup() {
     Wt = (uint8_t*)PFMem::alloc(CN);
     CR = (uint8_t*)PFMem::alloc(CN);
     AI = (uint8_t*)PFMem::alloc(CN);
+    Wl = (uint8_t*)PFMem::alloc(CN);
+    HB = (int16_t*)PFMem::alloc(sizeof(int16_t) * HW * HH);
     N1 = (uint16_t*)PFMem::alloc(sizeof(uint16_t) * CN);
     N2 = (uint8_t*)PFMem::alloc(CN);
     TN = (uint8_t*)PFMem::alloc(CN);
     RN = (uint8_t*)PFMem::alloc(CN);
     RLF = (int16_t*)PFMem::alloc(sizeof(int16_t) * CN);
   }
-  if (!HF || !Wt || !CR || !AI || !N1 || !N2 || !TN || !RN || !RLF) {
+  if (!HF || !Wt || !CR || !AI || !Wl || !HB || !N1 || !N2 || !TN || !RN || !RLF) {
     HF = nullptr;
     return;
   }
   buildTables();
-  for (int i = 0; i < HW * HH; i++) HF[i] = 0;
+  for (int i = 0; i < HW * HH; i++) {
+    HF[i] = 0;
+    HB[i] = 0;
+  }
+  primed = false;
   for (int i = 0; i < CN; i++) {
     Wt[i] = 0;
     CR[i] = 0;
     AI[i] = 0;
+    Wl[i] = 0;
   }
   for (int i = 0; i < NB; i++) bub[i].on = 0;
   for (int i = 0; i < ND; i++) drp[i].on = 0;
@@ -826,46 +859,76 @@ void draw() {
   const int nsteps = steps;
   steps = 0;
   const int bl = lerpQ(0, 100, bq);
+  // an LED is painted again only when its damp moved into another step of eight or the textures moved;
+  // the base height is kept in HB and each frame starts as a copy of it
+  const int key[10] = {o1x, o1y, o2x, o2y, o3x, o3y, thr, ac, af, bl};
+  bool same = primed;
+  for (int k = 0; k < 10; k++)
+    if (key[k] != lastKey[k]) {
+      lastKey[k] = key[k];
+      same = false;
+    }
+  primed = true;
   for (int y = 0; y < FRAME_H; y++) {
     const int r1 = ((y + o1y) & 127) * FRAME_W;
     const int r2 = ((y + o2y) & 127) * FRAME_W;
     const int r3 = ((y + o3y) & 127) * FRAME_W;
     const int hrow = (y + 1) * HW + 1;
-    for (int x = 0; x < FRAME_W; x++) {
-      const int i = y * FRAME_W + x;
-      const int p1 = N1[r1 + ((x + o1x) & 63)];
-      const int n2 = N2[r2 + ((x + o2x) & 63)];
-      const int n = (3 * (p1 & 255) + n2) >> 2;
-      const int w = Wt[i];
-      const int rv = RLF[r3 + ((x + o3x) & 63)];
-      if (n <= thr && w == 0) {
-        // open, dry-as-ever mud: no crust and no damp
-        CR[i] = 0;
-        const int rn0 = RN[i] - 128;
-        int q0 = DM0 + (((n2 - 128) * bl) >> 8) + (rn0 >> 5);
-        q0 = q0 < 0 ? 0 : q0 > 255 ? 255 : q0;
-        AI[i] = (uint8_t)(TN[i] | (q0 >> 4));
-        HF[hrow + x] = (int16_t)(((((int)(int8_t)(rv & 255)) * ac + (rv >> 8) * af) >> 8));
-        continue;
+    for (int xw = 0; xw < FRAME_W; xw += 4) {
+      const int i0 = y * FRAME_W + xw;
+      if (same) {
+        uint32_t a, b;
+        memcpy(&a, Wt + i0, 4);
+        memcpy(&b, Wl + i0, 4);
+        if ((a | b) == 0) continue;
+        if ((a & 0xF8F8F8F8u) == b && nsteps < 2) {
+          if (nsteps == 1) {
+            a -= ((((a & 0x7F7F7F7Fu) + 0x7F7F7F7Fu) | a) & 0x80808080u) >> 7;
+            memcpy(Wt + i0, &a, 4);
+          }
+          continue;
+        }
       }
-      int cc = n > thr ? (n - thr) * EDGE_GAIN : 0;
-      cc = cc > 255 ? 255 : cc;
-      Wt[i] = (uint8_t)(w > nsteps ? w - nsteps : 0);
-      const int ccp = (cc * (255 - w)) >> 8;
-      CR[i] = (uint8_t)ccp;
-      const int cm = ((p1 >> 8) * ccp) >> 8;
-      const int dm = (BASE0 * (255 - w)) >> 8;
-      int dry = dm + (((255 - dm) * ccp) >> 8);
-      dry -= (dry * cm * 3) >> 10;
-      dry += ((n2 - 128) * bl) >> 8;
-      const int rn = RN[i] - 128;
-      int qd = dry + (rn >> 5);
-      qd = qd < 0 ? 0 : qd > 255 ? 255 : qd;
-      AI[i] = (uint8_t)(TN[i] | (qd >> 4));
-      const int rl = (((((int)(int8_t)(rv & 255)) * ac + (rv >> 8) * af) >> 8) * (256 - ccp)) >> 8;
-      HF[hrow + x] = (int16_t)(((rn * ccp) >> 12) + ((ccp * 40) >> 8) - ((cm * 16) >> 8) + rl);
+      for (int x = xw; x < xw + 4; x++) {
+        const int i = y * FRAME_W + x;
+        const int w = Wt[i];
+        if (w != 0) Wt[i] = (uint8_t)(w > nsteps ? w - nsteps : 0);
+        const int wq = w & 248;
+        if (same && wq == Wl[i]) continue;
+        Wl[i] = (uint8_t)wq;
+        const int p1 = N1[r1 + ((x + o1x) & 63)];
+        const int n2 = N2[r2 + ((x + o2x) & 63)];
+        const int n = (3 * (p1 & 255) + n2) >> 2;
+        const int rv = RLF[r3 + ((x + o3x) & 63)];
+        if (n <= thr && wq == 0) {
+          // open, dry-as-ever mud: no crust and no damp
+          CR[i] = 0;
+          const int rn0 = RN[i] - 128;
+          int q0 = DM0 + (((n2 - 128) * bl) >> 8) + (rn0 >> 5);
+          q0 = q0 < 0 ? 0 : q0 > 255 ? 255 : q0;
+          AI[i] = (uint8_t)(TN[i] | (q0 >> 4));
+          HB[hrow + x] = (int16_t)(((((int)(int8_t)(rv & 255)) * ac + (rv >> 8) * af) >> 8));
+          continue;
+        }
+        int cc = n > thr ? (n - thr) * EDGE_GAIN : 0;
+        cc = cc > 255 ? 255 : cc;
+        const int ccp = (cc * (255 - wq)) >> 8;
+        CR[i] = (uint8_t)ccp;
+        const int cm = ((p1 >> 8) * ccp) >> 8;
+        const int dm = (BASE0 * (255 - wq)) >> 8;
+        int dry = dm + (((255 - dm) * ccp) >> 8);
+        dry -= (dry * cm * 3) >> 10;
+        dry += ((n2 - 128) * bl) >> 8;
+        const int rn = RN[i] - 128;
+        int qd = dry + (rn >> 5);
+        qd = qd < 0 ? 0 : qd > 255 ? 255 : qd;
+        AI[i] = (uint8_t)(TN[i] | (qd >> 4));
+        const int rl = (((((int)(int8_t)(rv & 255)) * ac + (rv >> 8) * af) >> 8) * (256 - ccp)) >> 8;
+        HB[hrow + x] = (int16_t)(((rn * ccp) >> 12) + ((ccp * 40) >> 8) - ((cm * 16) >> 8) + rl);
+      }
     }
   }
+  memcpy(HF, HB, sizeof(int16_t) * HW * HH);
 
   // the events
   for (int i = 0; i < NB; i++)

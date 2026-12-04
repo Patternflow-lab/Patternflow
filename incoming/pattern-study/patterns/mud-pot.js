@@ -11,8 +11,8 @@
 // @matrix 64x128
 // @knobs Body=-1..1, Vents=1..8, Crust=-0.5..1, Spatter=0..0.2
 //
-// Knob 1: Body. How thick the mud is. At -1 it is thin: bubbles of 6 LED radius swell in under a second and burst into a crater that fills in 1.5 s, a ring of two or three crests runs out, and up to ten clots fly. At 0, the opening, the domes are 11 LED in radius and take 2 s. At 1 it is stiff: domes of 14 LED stand for 3 s, collapse bluntly, shed one broad ring that crawls out over 3.3 s, and throw six heavy clots at most. Body also sets how lumpy the clay lies between bursts and how mottled it is with damp and dry.
-// Knob 2: Vents. How many of eight fixed vents are open, one to eight. At 1 the one vent swells and bursts again and again in the same place; at 2, the opening, two alternate; at 8 the whole panel is in turn, and rings from neighbours cross.
+// Knob 1: Body. How thick the mud is. At -1 it is thin: bubbles of 6 LED radius swell in under a second and burst into a crater that fills in 1.5 s, a ring of two or three crests runs out, and up to ten clots fly. At 0, the opening, the domes are 10 LED in radius and take 2 s. At 1 it is stiff: domes of 14 LED stand for 3 s, collapse bluntly, shed one broad ring that crawls out over 3.3 s, and throw six heavy clots at most. Body also sets how lumpy the clay lies between bursts and how mottled it is with damp and dry.
+// Knob 2: Vents. How many of eight fixed vents are open, one to eight. Each one open takes a twentieth off the radius of every bubble and shortens the wait between the small ones that simmer, so a crowd of vents is a boil of smaller bubbles. At 1 the one vent swells and bursts again and again in the same place; at 2, the opening, two alternate; at 8 the whole panel is in turn, the domes two thirds of their size, and rings from neighbours cross.
 // Knob 3: Crust. How much of the surface has dried to a pale plate. At -0.5 the whole pot is wet mud; at 0, the opening, a third of it is crust; at 1 the plates cover nearly all of it. A ring dies on crust, a bubble can swell only where the crust is open, and each burst breaks the crust round it, which then creeps back over six to eight seconds.
 // Knob 4: Spatter. How many clots a burst throws and how far. At 0 there are domes, craters and rings only. At 0.06, the opening, two clots land within 12 LED. At 0.2 up to ten fly as far as 30 LED, and every one leaves a crater, a ring and a dark wet patch that dries over about eight seconds.
 //
@@ -30,6 +30,9 @@ const PH = 130;
 const STEP_US = 33333;
 const NB = 14; // bubbles, the big ones at the vents and the small ones that simmer round them
 const ND = 10; // clots
+const VSHR = 12; // each extra open vent takes 12/256 off a vent bubble's radius
+const SIMV = 12; // and 12/256 off the wait between small bubbles
+const BIGMAX = 14; // vent bubbles swelling or breaking at once
 const BASE0 = 85; // how dry ordinary mud is, of 255
 const DM0 = (BASE0 * 255) >> 8; // and the same with no damp on it
 const EDGE_GAIN = 7;
@@ -349,6 +352,7 @@ function launch(st, mini, x, y) {
     const fR = 205 + (((rA >>> 24) * 102) >> 8);
     R = (lerpQ(96, 232, bq) * fR) >> 8;
     if (R > 252) R = 252;
+    R = (R * (256 - (st.nv - 1) * VSHR)) >> 8; // more vents, smaller bubbles
     b.Ts = (lerpQ(900000, 3000000, bq) * fT) >> 8;
     b.Tcol = lerpQ(130000, 520000, bq);
     b.Tfill = lerpQ(1500000, 3600000, bq);
@@ -384,6 +388,12 @@ function startVent(st, v) {
     st.vWait[v] = 250000;
     return;
   }
+  let big = 0;
+  for (let i = 0; i < NB; i++) if (st.bub[i].on && !st.bub[i].mini) big++;
+  if (big >= BIGMAX) {
+    st.vWait[v] = 150000;
+    return;
+  }
   const r = rnd32();
   const slot = launch(st, 0, VX[v] + (((r >>> 8) & 255) % 5) - 2, VY[v] + (((r >>> 16) & 255) % 5) - 2);
   if (slot < 0) {
@@ -400,7 +410,7 @@ function simmer(st) {
   const v = (r >>> 29) % st.nv;
   const x = VX[v] + ((((r >>> 8) & 255) * 41) >> 8) - 20;
   const y = VY[v] + ((((r >>> 16) & 255) * 41) >> 8) - 20;
-  st.simWait = lerpQ(110000, 360000, st.bq) + (r & 255) * 1000;
+  st.simWait = ((lerpQ(110000, 360000, st.bq) + (r & 255) * 1000) * (256 - (st.nv - 1) * SIMV)) >> 8;
   if (x < 0 || x >= W || y < 0 || y >= H) return;
   if (st.CR[y * W + x] >= 120) return;
   launch(st, 1, x, y);
@@ -784,8 +794,11 @@ export function draw(display, params) {
       const n2 = N2[r2 + ((x + o2x) & 63)];
       const n = (3 * (p1 & 255) + n2) >> 2;
       const w = Wt[i];
+      if (w !== 0) Wt[i] = w > steps ? w - steps : 0;
+      // the damp counts in steps of eight, so a damp patch repaints an LED once in eight steps
+      const wq = w & 248;
       const rv = RLF[r3 + ((x + o3x) & 63)];
-      if (n <= thr && w === 0) {
+      if (n <= thr && wq === 0) {
         // open, dry-as-ever mud: no crust and no damp
         CR[i] = 0;
         const rn = RN[i] - 128;
@@ -797,11 +810,10 @@ export function draw(display, params) {
       }
       let cc = n > thr ? (n - thr) * EDGE_GAIN : 0;
       cc = cc > 255 ? 255 : cc;
-      Wt[i] = w > steps ? w - steps : 0;
-      const ccp = (cc * (255 - w)) >> 8;
+      const ccp = (cc * (255 - wq)) >> 8;
       CR[i] = ccp;
       const cm = ((p1 >> 8) * ccp) >> 8;
-      const dm = (BASE0 * (255 - w)) >> 8;
+      const dm = (BASE0 * (255 - wq)) >> 8;
       let dry = dm + (((255 - dm) * ccp) >> 8);
       dry -= (dry * cm * 3) >> 10;
       dry += ((n2 - 128) * bl) >> 8;
