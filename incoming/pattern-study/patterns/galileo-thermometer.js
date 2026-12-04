@@ -9,20 +9,20 @@
 // Round:   348
 // ===============================
 // @matrix 64x128
-// @knobs Bulbs=4..11, Swing=0.5..4, Spread=0.3..1.2, Syrup=0..1
+// @knobs Bulbs=-3..4, Swing=0.5..4, Spread=0.2..1.2, Syrup=0..1
 //
-// Knob 1: Bulbs. How many bulbs hang in the column, 4 at the opening up to 11. Four are 14 LED across and ten or eleven are 10 across, the sizes sliding as the knob turns. A bulb added or taken away fades in or out in about a fifth of a second while the others glide to their new densities. The mean travel of a bulb between the walls falls from 50 LED at 4 bulbs to 39 at 11.
-// Knob 2: Swing. How far the room temperature wanders, 0.5 to 4, opening at 2. At 0.5 a free bulb drifts about 3 LED a second and the four of them between them reach or leave a wall about 5 times a minute; at 2 a free bulb moves 6 LED a second and they do it 22 times a minute; at 4 it moves 8 LED a second, 25 times a minute, and the whole set sinks and rises end to end, bulb by bulb.
-// Knob 3: Spread. How far apart neighbouring bulbs' densities are, 0.3 to 1.2 of the column's gradient, opening at 0.3. At 0.3 four bulbs span less than one gradient, so all of them are free at once and jostle past each other as a crowd; at 1.2 eight bulbs span 8.4 gradients, only one or two are free at a time (a free bulb's speed drops from 3.2 to 1.1 LED a second) and the rest wait in two piles, floaters under the cap and sinkers on their tags at the base.
-// Knob 4: Syrup. How thick the liquid is, 0 to 1, opening at 0.06. Thin liquid lets a bulb overshoot its level, bob against the wall and keep a small convective jostle going; thick liquid is overdamped, so a bulb creeps and trails the temperature, the bounce is gone and the jostle is a tenth of its size. With six bulbs a free one moves 2.8 LED a second at 0 and 1.1 at 1.
+// Knob 1: Bulbs. How many bulbs hang in the column: 7 plus the knob, rounded, so 4 at -3, 7 at the opening and 11 at 4. Four bulbs are 14 LED across, seven 11.5 and eleven 10. A bulb added or taken away fades in or out in about a fifth of a second while the others glide to their new densities. Over two minutes a bulb travels 5.2 LED a second with 4 bulbs, 3.8 with 7 and 2.0 with 11, which crowd each other.
+// Knob 2: Swing. How far the room's temperature wanders, 0.5 to 4, opening at 2; the swing scales as 14 at 0.5, 80 at 2 and 224 at 4, and the door steps scale with it. At 0.5 the liquid stays between blue and grey and only the bulbs nearest the middle of the density range shuffle: with 7 bulbs and Spread 0.8, 3 of the 7 travel more than 15 LED in two minutes. At 4 the whole set sinks and rises in waves, all 7 travel more than 15 LED, and the liquid runs from blue to full amber.
+// Knob 3: Spread. How far apart neighbouring bulbs' densities are, 0.2 to 1.2 of the column's gradient, opening at 0.2. At 0.2 seven bulbs span 1.2 gradients, so they are all free at once and jostle past each other as a crowd, 3.8 LED a second each. At 1.2 they span 7.2 gradients, a bulb moves 1.0 LED a second, and half the time a bulb is on a wall: floaters under the cap, sinkers on their tags at the base.
+// Knob 4: Syrup. How thick the liquid is, 0 to 1, opening at 0.06. The damping ratio runs from 0.11 at the opening through 0.95 at 0.5 to 3.5 at 1. Thin liquid rings: a nudge of 0.05 LED a tick swings a bulb 3 LED either way and it keeps bobbing, the nudges come about every 3 s a bulb and the random jostle is full size. Thick liquid is honey: the same nudge moves a bulb 0.1 LED, the nudges come ten times less often, the jostle is a tenth, a bulb trails the temperature without overshoot, and the liquid goes golden whatever the room does. With 7 bulbs a bulb travels 5.6 LED a second at 0, 3.5 at 0.5 and 1.3 at 1.
 //
-// The glass. A cylinder 28 LED wide (x 18 to 45) stands from y 10 to y 114 in front of a navy backdrop (rows from 4,8,26 at the top through 7,12,38 at the middle to 3,6,20 at the foot), with a brass cap above and a brass foot below. A lamp sits off the left edge: a disc 46 LED across centred at x -7, y 57, with a halo, and twelve out-of-focus discs 8 to 18 LED across in amber, orange and rose, one blue-grey. The column bends the backdrop as a lens does, mirroring it, so the lamp's glow shows faintly on the right inside the liquid. A strip of reflection runs down the left of the glass from y 13 to y 92, with a short second one at y 97 to 108. The liquid tints from blue-teal when the room is cold to amber when it is warm.
+// The glass. A cylinder 28 LED wide (x 18 to 45) stands from y 10 to y 114 in front of a navy backdrop (rows from 4,8,26 at the top through 7,12,38 at the middle to 3,6,20 at the foot), with a brass cap above and a brass foot below. A lamp sits off the left edge: a disc 46 LED across centred at x -7, y 57, with a halo, and twelve out-of-focus discs 8 to 18 LED across in amber, orange and rose, one blue-grey. The column bends the backdrop as a lens does, mirroring it, so the lamp's glow shows faintly on the right inside the liquid. A strip of reflection runs down the left of the glass from y 13 to y 92, with a short second one at y 97 to 108. The liquid tints from blue-teal when the room is cold to amber when it is warm, and Syrup pulls it toward honey.
 //
 // The bulbs. Each is a sphere lit from the top left: a bright specular blob there, a darker lower rim, a glow on the lower right where the glass focuses light, and a small warm patch for the inverted lamp. Ruby, amber, lime, teal, violet and rose, in an order that puts different colours next to each other in density. A silver tag hangs under each bulb on a 1 LED line, a disc 4 LED across with a bright dot. No bulb carries a letter or a number.
 //
-// The physics. Every bulb has a density, spread evenly about the middle. The liquid has the same density all the way up except for a gradient, denser at the bottom, so a bulb whose density is inside the gradient hangs where the liquid matches it, and one outside it sits under the cap (lighter) or on its tag at the base (heavier). The temperature is a sum of four sines with periods of 23.5, 14.5, 8.8 and 5.6 s, slowed in proportion to the column's reach once a set is wider than about five bulbs at 0.3 (six times slower at 11 bulbs and 1.2), plus a swell of 153 s sized so the outermost bulb of any set is carried off its wall now and then. Two slower clocks, 78 and 110 s, make the gradient itself breathe by up to a quarter, so one temperature never puts the bulbs at the same heights twice. The liquid thins as it warms and every matching level moves down. Drag is linear plus quadratic, Syrup sets the linear part, and bulbs push each other out of the way in the 24 LED of free width, tags included, sliding sideways when they have to. Over 900 s at 144 knob settings no bulb stayed on a wall longer than 150 s.
+// The physics. Every bulb has a density, spread evenly about the middle and nudged by its own slow clock (70 to 148 s, by up to seven eighths of a Spread step). The liquid has the same density all the way up except for a gradient, denser at the bottom, so a bulb whose density is inside the gradient hangs where the liquid matches it, and one outside it sits under the cap (lighter) or on its tag at the base (heavier). The temperature is a sum of four sines with periods of 23.5, 14.5, 8.8 and 5.6 s, slowed in proportion to the column's reach once the set's reach passes 4400 units (7 bulbs at Spread 0.2 just do), plus a swell of two clocks, 153 s and 253 s, sized so the outermost bulb of any set is carried off its wall now and then. Two clocks of 78 and 110 s make the gradient itself breathe by up to 28 percent, so one temperature never puts the bulbs at the same heights twice. Every 15 to 35 s the door opens: a step of cold or warm, the first one warm, arrives in a fifth of a second and fades over 10 to 20 s. Each bulb follows the room through its own lag of 0.13 to 2.1 s, so neighbours do not move in step. The liquid thins as it warms and every matching level moves down. Drag is linear plus quadratic, Syrup sets the linear part, and bulbs push each other out of the way in the 24 LED of free width, tags included, sliding sideways when they have to. Over 900 s at 144 knob settings a bulb stays on a wall for at most 239 s at Swing 2 and above. At Swing 0.5 with Spread 0.7 or more the end bulbs stay where they are, up to 532 s, because the room hardly reaches them.
 //
-// The device twin, galileo-thermometer.h, draws the same frames: the model is integers (positions in 4096ths of a LED, 8192 us ticks, a xorshift32 for the jostle seeded by one 32-bit draw) and every table, the sine included, is built from integers. Run against it for 240 s at five knob settings the two sides differ by nothing.
+// The device twin, galileo-thermometer.h, draws the same frames: the model is integers (positions in 4096ths of a LED, 8192 us ticks, a xorshift32 for the jostle, the doors and the nudges, seeded by one 32-bit draw) and every table, the sine included, is built from integers. Run against it for 240 s at five knob settings the two sides differ by nothing.
 
 const W = 64;
 const H = 128;
@@ -75,10 +75,13 @@ for (let i = 0; i < 1024; i++) {
 }
 
 // the clocks of the temperature, as increments of a 32-bit phase a tick
-const RATE = [183, 296, 486, 760, 28, 55, 39];
+const RATE = [183, 296, 486, 760, 28, 55, 39, 17];
 const INC = RATE.map((r) => r * TICK_US);
-const PH0 = [2131917540, 2324511283, 2078752388, 333434774, 0, 1000000000, 3000000000];
+const PH0 = [3961178265, 2091456804, 1703776819, 333099510, 0, 1000000000, 3000000000, 1700000000];
 const WGT = [97, 73, 53, 33];
+const BR = [31, 41, 29, 47, 53, 37, 61, 43, 49, 33, 57]; // each bulb's own slow clock, 70 to 148 s, that nudges its density
+const BP0 = [305419896, 2596069104, 878082192, 1737075661, 3203331953, 1111967543, 4023233417, 2240116133, 558161692, 3149642683, 1894217265];
+const SHL = [6, 4, 7, 5, 8, 4, 7, 5, 6, 8, 5]; // each bulb follows the room's temperature with a lag of 2 to the power of this many ticks
 
 // the sphere: 33 by 33 samples of the unit disc, brightness, specular and the warm patch
 const SPH_B = new Uint8Array(33 * 33);
@@ -302,11 +305,12 @@ function newState() {
     rs: 0x2545f491 | 0,
     ph: Uint32Array.from(PH0),
     gr: 256,
+    ev: 0, pend: 0, evk: 40, evT: 60, nd: 0, reach: 4096, // the door: the step in the liquid's density, in 256ths, what is still to arrive, its decay, ticks to the next
     f256: 128, sp: 1228, sy: 61, // Swing as a share of its top, Spread in 4096ths of the column's gradient, Syrup in 1024ths
     temp: 128,
     px: new Int32Array(NB), py: new Int32Array(NB), vx: new Int32Array(NB), vy: new Int32Array(NB),
     rad: new Int32Array(NB), radT: new Int32Array(NB), dens: new Int32Array(NB), densT: new Int32Array(NB),
-    alpha: new Int32Array(NB), act: new Uint8Array(NB),
+    alpha: new Int32Array(NB), act: new Uint8Array(NB), tl: new Int32Array(NB), bp: Uint32Array.from(BP0),
     fb: new Uint8Array(W * H * 3),
   };
 }
@@ -321,29 +325,32 @@ function rnd(st) {
 }
 
 // density of slot k when n bulbs hang, in 4096ths of the column's gradient, about the middle
-const densOf = (st, k, n) => ((2 * k - n + 1) * st.sp) >> 1;
+const densOf = (st, k, n) => (((2 * k - n + 1) * st.sp) >> 1) + (((SIN[st.bp[k] >>> 22] >> 4) * ((st.sp * 14) >> 4)) >> 10);
+
+// how hard the room swings: 14 at the bottom of the knob, 80 at its opening, 224 at the top
+const swingGain = (f) => (f * (f + 192)) >> 9;
 
 // the temperature: the liquid's density about the middle, and the tint
 function climate(st) {
   const p = st.ph;
+  const half = ((st.n - 1) * st.sp) >> 1;
+  const reach = half + 2048;
+  st.reach = reach;
   // the room warms and cools at the same pace in LED a second whatever the size of the set
-  const half0 = ((st.n - 1) * st.sp) >> 1;
-  st.scale = half0 + 2048 <= SWEEP ? 256 : ((256 * SWEEP) / (half0 + 2048)) | 0;
+  st.scale = reach <= SWEEP ? 256 : ((256 * SWEEP) / reach) | 0;
   let w = 0;
   for (let i = 0; i < 4; i++) w += WGT[i] * SIN[p[i] >>> 22];
   w >>= 8;
-  const wd = SIN[p[4] >>> 22];
-  const half = ((st.n - 1) * st.sp) >> 1;
-  const reach = half + 2048;
-  const amp = (reach * st.f256) >> 8;
-  const need = reach - 2600 - (((reach * st.f256) >> 8) >> 1);
+  const wd = (SIN[p[4] >>> 22] * 5 + SIN[p[7] >>> 22] * 3) >> 3;
+  const amp = (reach * swingGain(st.f256) * 6) >> 10;
+  const need = reach - 2600 - (amp >> 1);
   // a wide set needs the swell to carry the end bulbs off their walls now and then
   const extra = reach > 6000 ? reach - 6000 : 0;
   const ampD = (need > 0 ? need : 0) + (reach >> 4) + extra;
-  st.rho = ((amp >> 4) * w >> 10) + ((ampD >> 4) * wd >> 10);
+  const evr = st.ev >> 8;
+  st.rho = ((amp >> 4) * w >> 10) + ((ampD >> 4) * wd >> 10) + evr;
   st.gr = 256 + ((SIN[p[5] >>> 22] * 5) >> 11) + ((SIN[p[6] >>> 22] * 4) >> 11);
-  const wmix = w + (wd >> 1);
-  st.temp = clampi(128 - ((wmix * (24 + (st.f256 >> 1))) >> 14), 0, 256);
+  st.temp = clampi(40 - ((st.rho * 300) / reach | 0), 0, 256);
 }
 
 // the rest height of a density in 4096ths of the free run, 2048 mid, before the walls clip it
@@ -363,6 +370,7 @@ function place(st, k) {
   st.dens[k] = st.densT[k];
   st.vx[k] = 0;
   st.vy[k] = 0;
+  st.tl[k] = st.rho * 256;
   const r = st.rad[k];
   const j = (rnd(st) >>> 20) % 1024;
   const jit = (j - 512) * 2; // up to a quarter LED either way
@@ -484,18 +492,37 @@ function relax(st, passes) {
 
 // ---- one tick of the model -----------------------------------------------------------
 
+function door(st) {
+  const r1 = rnd(st), r2 = rnd(st), r3 = rnd(st), r4 = rnd(st);
+  const m = (((st.reach * swingGain(st.f256) * 13) >> 12) * (150 + ((r1 >>> 20) % 106))) >> 8;
+  st.pend += (!st.nd ? -m : (r2 >>> 20) & 1 ? m : -m) * 256; // the first one is warm
+  st.nd++;
+  st.evk = 27 + ((r3 >>> 20) % 27);
+  st.evT = 1800 + ((r4 >>> 20) % 2500);
+}
+
 function tick(st) {
   climate(st);
   for (let i = 0; i < 4; i++) st.ph[i] = (st.ph[i] + ((INC[i] * st.scale) >> 8)) >>> 0;
-  for (let i = 4; i < 7; i++) st.ph[i] = (st.ph[i] + INC[i]) >>> 0;
+  // the swell slows when the room hardly swings
+  st.ph[4] = (st.ph[4] + ((INC[4] * (112 + ((st.f256 * 144) >> 8))) >> 8)) >>> 0;
+  for (let i = 5; i < 8; i++) st.ph[i] = (st.ph[i] + INC[i]) >>> 0;
+  // the door: a step of cold or warm that arrives in a fraction of a second and fades over 10 to 20 s
+  if (st.evT > 0) st.evT--;
+  else door(st);
+  const tr = (st.pend / 24) | 0;
+  st.ev += tr;
+  st.pend -= tr;
+  st.ev -= ((st.ev * st.evk) / 65536) | 0;
   const rho = st.rho;
   const sy = st.sy;
-  const zs = sy * sy >> 10; // z(s) pieces, in 1024ths
-  const zeta = 110 + ((1990 * ((zs * (460 + ((563 * sy) >> 10))) >> 10)) >> 10); // damping, 1000ths
+  const zs = sy * sy >> 10; // in 1024ths
+  const zeta = 100 + ((3400 * zs) >> 10); // damping ratio, 1000ths
   const CL = ((zeta * 3246) / 1000) | 0; // linear drag a tick, Q16
   const jost = 256 - ((sy * 230) >> 10);
   for (let k = 0; k < NB; k++) {
     const rx = rnd(st), ry = rnd(st);
+    st.bp[k] = (st.bp[k] + BR[k] * TICK_US) >>> 0;
     const live = st.act[k] || st.alpha[k] > 0;
     if (!live) continue;
     // radius and density glide to the new count
@@ -506,9 +533,15 @@ function tick(st) {
     const r = st.rad[k];
     const ymin = YT + r, ymax = YB - r - TAGL, hc = ymax - ymin;
     const yn = (((st.py[k] - ymin) * 4096) / hc) | 0;
-    const F = clampi(st.dens[k] - rho - (((yn - 2048) * st.gr) >> 8), -12288, 12288);
+    st.tl[k] += (rho * 256 - st.tl[k]) >> SHL[k];
+    const F = clampi(st.dens[k] - (st.tl[k] >> 8) - (((yn - 2048) * st.gr) >> 8), -12288, 12288);
     let ay = (F * KB) >> 16;
     ay += (((ry >>> 20) % 5) - 2) * ((7 * jost) >> 8);
+    // a nudge now and then, which thin liquid keeps bobbing from and thick liquid swallows
+    if ((ry & 0xffff) < ((180 * jost) >> 8)) {
+      const kick = ((140 + ((((rx >>> 8) & 127) * 3) >> 1)) * (128 + (jost >> 1))) >> 8;
+      st.vy[k] += (rx >>> 16) & 1 ? kick : -kick;
+    }
     let ax = -(((st.px[k] - ((XL + XR) >> 1)) * 18) >> 16);
     ax += (((rx >>> 20) % 13) - 6) * ((18 * jost) >> 8);
     let v = st.vy[k] + ay;
@@ -540,17 +573,18 @@ export function setup(params) {
 export function update(dt, input, params) {
   if (!params.st) params.st = newState();
   const st = params.st;
-  const kv = (input && input.knobValues) || [4, 2, 0.3, 0.06];
-  const n = clampi(Math.floor(kv[0] + 0.5), 4, 11);
-  st.f256 = Math.floor(clampi(kv[1] * 64, 32, 256));
-  st.sp = Math.floor(clampi(kv[2], 0.3, 1.2) * 4096);
-  st.sy = Math.floor(clampi(kv[3], 0, 1) * 1024);
+  const kv = (input && input.knobValues) || [0, 2, 0.2, 0.06];
+  const n = clampi(7 + Math.floor(kv[0] + 0.5), 4, 11);
+  st.f256 = Math.floor(clampi(kv[1] * 64, 32, 256) + 0.5);
+  st.sp = Math.floor(clampi(kv[2], 0.2, 1.2) * 4096 + 0.5);
+  st.sy = Math.floor(clampi(kv[3], 0, 1) * 1024 + 0.5);
   st.e256 = ((1024 - st.sy) * 90) >> 10;
   if (!st.ready) {
     st.ready = true;
     st.rs = rnd32() | 0 || 0x2545f491;
     st.n = n;
     climate(st);
+    st.evT = 40 + ((rnd(st) >>> 20) % 60);
   }
   if (n !== st.n || st.first) {
     st.n = n;
@@ -588,8 +622,16 @@ export function draw(display, params) {
   // the liquid, tinted by the room
   {
     const t = st.temp;
-    const mR = (170 * (256 - t) + 310 * t) >> 8, mG = (300 * (256 - t) + 232 * t) >> 8, mB = (300 * (256 - t) + 150 * t) >> 8;
-    const aR = (0 * (256 - t) + 30 * t) >> 8, aG = (12 * (256 - t) + 12 * t) >> 8, aB = (16 * (256 - t) + 0 * t) >> 8;
+    let mR = (120 * (256 - t) + 360 * t) >> 8, mG = (340 * (256 - t) + 230 * t) >> 8, mB = (400 * (256 - t) + 100 * t) >> 8;
+    let aR = (0 * (256 - t) + 64 * t) >> 8, aG = (24 * (256 - t) + 24 * t) >> 8, aB = (44 * (256 - t) + 0 * t) >> 8;
+    // thick syrup is golden whatever the room does
+    const h = (st.sy * 250) >> 10;
+    mR += ((500 - mR) * h) >> 8;
+    mG += ((290 - mG) * h) >> 8;
+    mB += ((60 - mB) * h) >> 8;
+    aR += ((140 - aR) * h) >> 8;
+    aG += ((70 - aG) * h) >> 8;
+    aB += ((0 - aB) * h) >> 8;
     for (let y = 11; y < 113; y++) {
       let p = (y * W + 20) * 3;
       for (let x = 20; x < 44; x++, p += 3) {

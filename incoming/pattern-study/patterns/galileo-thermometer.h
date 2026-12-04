@@ -12,8 +12,10 @@
 // Cost. The model is eleven bulbs of integers (positions in 4096ths of a LED),
 // ticked 122 times a second from a microsecond clock: a spring and a drag a
 // bulb, and pair contacts between the bulbs and their tags, a few hundred
-// integer tests a frame. The scene (backdrop, glass, brass, bokeh) is painted
-// once in setup() into a 24 KB buffer from PFMem, and a frame copies it, tints
+// integer tests a frame. The room is eight phase clocks read from an integer
+// sine table, a lag a bulb, and a door that steps the liquid now and then. The
+// scene (backdrop, glass, brass, bokeh) is painted once in setup() into a
+// 24 KB buffer from PFMem, and a frame copies it, tints
 // the 24 by 102 LED of liquid with six multiplies each, draws the bulbs (at
 // most about 14 by 14 LED each, one table read and a blend a LED) and their
 // tags, lays four columns of reflection over the glass and sends the 24 KB
@@ -56,15 +58,18 @@ constexpr int SWEEP = 4400;  // the largest set whose temperature clocks run at 
 constexpr int PUSH = 96;     // the most a contact moves a bulb in one pass, in 256ths of a LED
 
 // knobs, opening where the Lab opens them
-float bulbs = 4.0f;
+float bulbs = 0.0f;
 float swing = 2.0f;
-float spread = 0.3f;
+float spread = 0.2f;
 float syrup = 0.06f;
 
 static const int DIA2[12] = {0, 0, 0, 0, 28, 26, 25, 23, 22, 21, 20, 20};  // bulb width by count, in half LED
-static const uint32_t RATE[7] = {183, 296, 486, 760, 28, 55, 39};
-static const uint32_t PH0[7] = {2131917540u, 2324511283u, 2078752388u, 333434774u, 0u, 1000000000u, 3000000000u};
+static const uint32_t RATE[8] = {183, 296, 486, 760, 28, 55, 39, 17};
+static const uint32_t PH0[8] = {3961178265u, 2091456804u, 1703776819u, 333099510u, 0u, 1000000000u, 3000000000u, 1700000000u};
 static const int WGT[4] = {97, 73, 53, 33};
+static const uint32_t BR[NB] = {31, 41, 29, 47, 53, 37, 61, 43, 49, 33, 57};  // each bulb's own slow clock, 70 to 148 s, that nudges its density
+static const uint32_t BP0[NB] = {305419896u, 2596069104u, 878082192u, 1737075661u, 3203331953u, 1111967543u, 4023233417u, 2240116133u, 558161692u, 3149642683u, 1894217265u};
+static const int SHL[NB] = {6, 4, 7, 5, 8, 4, 7, 5, 6, 8, 5};  // each bulb follows the room's temperature with a lag of 2 to the power of this many ticks
 static const int JEWEL[6][3] = {{208, 22, 58}, {255, 156, 18}, {150, 232, 34}, {0, 196, 176}, {138, 58, 240}, {255, 96, 168}};
 static const int GX[4] = {21, 22, 42, 43};
 // x, y, radius, colour, alpha of the lamp and the out-of-focus discs
@@ -90,10 +95,12 @@ int cap = PUSH;
 int n = 0, settle = 0;
 int32_t acc = 0;
 uint32_t rs = 0x2545f491u;
-uint32_t ph[7];
+uint32_t ph[8];
 int f256 = 128, sp = 1228, sy = 61, e256 = 0;
-int temp = 128, rho = 0, scale = 256, gr = 256;
-int32_t px[NB], py[NB], vx[NB], vy[NB], rad[NB], radT[NB], dens[NB], densT[NB], alpha[NB];
+int temp = 128, rho = 0, scale = 256, gr = 256, reachNow = 4096;
+int nd = 0, ev = 0, pend = 0, evk = 40, evT = 60;  // the door: the step in the liquid's density in 256ths, what is still to arrive, its decay, ticks to the next
+int32_t px[NB], py[NB], vx[NB], vy[NB], rad[NB], radT[NB], dens[NB], densT[NB], alpha[NB], tl[NB];
+uint32_t bp[NB];
 uint8_t act[NB];
 
 static inline int clampi(int v, int a, int b) { return v < a ? a : (v > b ? b : v); }
@@ -316,32 +323,39 @@ void setup() {
   SCENE = (uint8_t*)PFMem::alloc((size_t)W * H * 3);
   fb = (uint8_t*)PFMem::alloc((size_t)W * H * 3);
   if (SCENE && fb) buildScene();
-  for (int i = 0; i < 7; i++) ph[i] = PH0[i];
+  for (int i = 0; i < 8; i++) ph[i] = PH0[i];
+  for (int k = 0; k < NB; k++) {
+    bp[k] = BP0[k];
+    tl[k] = 0;
+  }
 }
 
 // ---- the model ---------------------------------------------------------------------
 
 // density of slot k when c bulbs hang, in 4096ths of the column's gradient, about the middle
-static inline int densOf(int k, int c) { return ((2 * k - c + 1) * sp) >> 1; }
+static inline int densOf(int k, int c) { return (((2 * k - c + 1) * sp) >> 1) + (((SIN[bp[k] >> 22] >> 4) * ((sp * 14) >> 4)) >> 10); }
+
+// how hard the room swings: 14 at the bottom of the knob, 80 at its opening, 224 at the top
+static inline int swingGain(int f) { return (f * (f + 192)) >> 9; }
 
 // the temperature: the liquid's density about the middle, and the tint
 void climate() {
   const int half = ((n - 1) * sp) >> 1;
   const int reach = half + 2048;
+  reachNow = reach;
   scale = reach <= SWEEP ? 256 : (256 * SWEEP) / reach;
   int w = 0;
   for (int i = 0; i < 4; i++) w += WGT[i] * SIN[ph[i] >> 22];
   w >>= 8;
-  const int wd = SIN[ph[4] >> 22];
-  const int amp = (reach * f256) >> 8;
-  const int need = reach - 2600 - (((reach * f256) >> 8) >> 1);
+  const int wd = (SIN[ph[4] >> 22] * 5 + SIN[ph[7] >> 22] * 3) >> 3;
+  const int amp = (reach * swingGain(f256) * 6) >> 10;
+  const int need = reach - 2600 - (amp >> 1);
   // a wide set needs the swell to carry the end bulbs off their walls now and then
   const int extra = reach > 6000 ? reach - 6000 : 0;
   const int ampD = (need > 0 ? need : 0) + (reach >> 4) + extra;
-  rho = (((amp >> 4) * w) >> 10) + (((ampD >> 4) * wd) >> 10);
+  rho = (((amp >> 4) * w) >> 10) + (((ampD >> 4) * wd) >> 10) + (ev >> 8);
   gr = 256 + ((SIN[ph[5] >> 22] * 5) >> 11) + ((SIN[ph[6] >> 22] * 4) >> 11);
-  const int wmix = w + (wd >> 1);
-  temp = clampi(128 - ((wmix * (24 + (f256 >> 1))) >> 14), 0, 256);
+  temp = clampi(40 - (rho * 300) / reach, 0, 256);
 }
 
 // the rest height of a density in 4096ths of the free run, 2048 mid, before the walls clip it
@@ -360,6 +374,7 @@ void place(int k) {
   dens[k] = densT[k];
   vx[k] = 0;
   vy[k] = 0;
+  tl[k] = rho * 256;
   const int r = rad[k];
   const int j = (int)((rnd() >> 20) % 1024u);
   const int jit = (j - 512) * 2;  // up to a quarter LED either way
@@ -478,16 +493,37 @@ void relax(int passes) {
   }
 }
 
+void door() {
+  const uint32_t r1 = rnd(), r2 = rnd(), r3 = rnd(), r4 = rnd();
+  const int m = (((reachNow * swingGain(f256) * 13) >> 12) * (150 + (int)((r1 >> 20) % 106u))) >> 8;
+  pend += (nd == 0 ? -m : (((r2 >> 20) & 1u) ? m : -m)) * 256;  // the first one is warm
+  nd++;
+  evk = 27 + (int)((r3 >> 20) % 27u);
+  evT = 1800 + (int)((r4 >> 20) % 2500u);
+}
+
 void tick() {
   climate();
   for (int i = 0; i < 4; i++) ph[i] += (uint32_t)(((int)(RATE[i] * TICK_US) * scale) >> 8);
-  for (int i = 4; i < 7; i++) ph[i] += RATE[i] * TICK_US;
+  // the swell slows when the room hardly swings
+  ph[4] += (uint32_t)(((int)(RATE[4] * TICK_US) * (112 + ((f256 * 144) >> 8))) >> 8);
+  for (int i = 5; i < 8; i++) ph[i] += RATE[i] * TICK_US;
+  // the door: a step of cold or warm that arrives in a fraction of a second and fades over 10 to 20 s
+  if (evT > 0)
+    evT--;
+  else
+    door();
+  const int tr = pend / 24;
+  ev += tr;
+  pend -= tr;
+  ev -= (ev * evk) / 65536;
   const int zs = (sy * sy) >> 10;
-  const int zeta = 110 + ((1990 * ((zs * (460 + ((563 * sy) >> 10))) >> 10)) >> 10);  // damping, 1000ths
-  const int CL = (zeta * 3246) / 1000;                                                 // linear drag a tick, Q16
+  const int zeta = 100 + ((3400 * zs) >> 10);  // damping ratio, 1000ths
+  const int CL = (zeta * 3246) / 1000;          // linear drag a tick, Q16
   const int jost = 256 - ((sy * 230) >> 10);
   for (int k = 0; k < NB; k++) {
     const uint32_t rx = rnd(), ry = rnd();
+    bp[k] += BR[k] * (uint32_t)TICK_US;
     const bool live = act[k] || alpha[k] > 0;
     if (!live) continue;
     // radius and density glide to the new count
@@ -498,9 +534,15 @@ void tick() {
     const int r = rad[k];
     const int ymin = YT + r, ymax = YB - r - TAGL, hc = ymax - ymin;
     const int yn = ((py[k] - ymin) * 4096) / hc;
-    const int F = clampi(dens[k] - rho - (((yn - 2048) * gr) >> 8), -12288, 12288);
+    tl[k] += (rho * 256 - tl[k]) >> SHL[k];
+    const int F = clampi(dens[k] - (tl[k] >> 8) - (((yn - 2048) * gr) >> 8), -12288, 12288);
     int ay = (F * KB) >> 16;
     ay += ((int)((ry >> 20) % 5u) - 2) * ((7 * jost) >> 8);
+    // a nudge now and then, which thin liquid keeps bobbing from and thick liquid swallows
+    if ((int)(ry & 0xffffu) < ((180 * jost) >> 8)) {
+      const int kick = ((140 + ((((int)(rx >> 8) & 127) * 3) >> 1)) * (128 + (jost >> 1))) >> 8;
+      vy[k] += ((rx >> 16) & 1u) ? kick : -kick;
+    }
     int ax = -(((px[k] - ((XL + XR) >> 1)) * 18) >> 16);
     ax += ((int)((rx >> 20) % 13u) - 6) * ((18 * jost) >> 8);
     int v = vy[k] + ay;
@@ -524,14 +566,14 @@ void tick() {
 }
 
 void update(float dt, const InputFrame& input) {
-  PFParams::apply(input, 0, &bulbs, 4.0f, 11.0f, 7.0f / 48.0f);
+  PFParams::apply(input, 0, &bulbs, -3.0f, 4.0f, 7.0f / 48.0f);
   PFParams::apply(input, 1, &swing, 0.5f, 4.0f, 3.5f / 48.0f);
-  PFParams::apply(input, 2, &spread, 0.3f, 1.2f, 0.9f / 48.0f);
+  PFParams::apply(input, 2, &spread, 0.2f, 1.2f, 1.0f / 48.0f);
   PFParams::apply(input, 3, &syrup, 0.0f, 1.0f, 1.0f / 48.0f);
-  const int c = clampi(PFMath::ifloor(bulbs + 0.5f), 4, 11);
-  f256 = PFMath::ifloor(PFMath::clamp(swing * 64.0f, 32.0f, 256.0f));
-  sp = PFMath::ifloor(PFMath::clamp(spread, 0.3f, 1.2f) * 4096.0f);
-  sy = PFMath::ifloor(PFMath::clamp(syrup, 0.0f, 1.0f) * 1024.0f);
+  const int c = clampi(7 + PFMath::ifloor(bulbs + 0.5f), 4, 11);
+  f256 = PFMath::ifloor(PFMath::clamp(swing * 64.0f, 32.0f, 256.0f) + 0.5f);
+  sp = PFMath::ifloor(PFMath::clamp(spread, 0.2f, 1.2f) * 4096.0f + 0.5f);
+  sy = PFMath::ifloor(PFMath::clamp(syrup, 0.0f, 1.0f) * 1024.0f + 0.5f);
   e256 = ((1024 - sy) * 90) >> 10;
   if (!SCENE || !fb) return;
   if (!ready) {
@@ -540,6 +582,7 @@ void update(float dt, const InputFrame& input) {
     if (rs == 0) rs = 0x2545f491u;
     n = c;
     climate();
+    evT = 40 + (int)((rnd() >> 20) % 60u);
   }
   if (c != n || first) {
     n = c;
@@ -572,8 +615,16 @@ void draw() {
   // the liquid, tinted by the room
   {
     const int t = temp;
-    const int mR = (170 * (256 - t) + 310 * t) >> 8, mG = (300 * (256 - t) + 232 * t) >> 8, mB = (300 * (256 - t) + 150 * t) >> 8;
-    const int aR = (30 * t) >> 8, aG = 12, aB = (16 * (256 - t)) >> 8;
+    int mR = (120 * (256 - t) + 360 * t) >> 8, mG = (340 * (256 - t) + 230 * t) >> 8, mB = (400 * (256 - t) + 100 * t) >> 8;
+    int aR = (0 * (256 - t) + 64 * t) >> 8, aG = (24 * (256 - t) + 24 * t) >> 8, aB = (44 * (256 - t) + 0 * t) >> 8;
+    // thick syrup is golden whatever the room does
+    const int h = (sy * 250) >> 10;
+    mR += ((500 - mR) * h) >> 8;
+    mG += ((290 - mG) * h) >> 8;
+    mB += ((60 - mB) * h) >> 8;
+    aR += ((140 - aR) * h) >> 8;
+    aG += ((70 - aG) * h) >> 8;
+    aB += ((0 - aB) * h) >> 8;
     for (int y = 11; y < 113; y++) {
       int p = (y * W + 20) * 3;
       for (int x = 20; x < 44; x++, p += 3) {
