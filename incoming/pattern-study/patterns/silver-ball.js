@@ -18,7 +18,7 @@
 //
 // The table. A 64 by 128 board seen from above: side walls, a round ceiling, a launch lane on the right closed at the top by a one-way gate, two aprons and two slingshots above two flippers. The walls are neon running from magenta through violet to cyan, the bumpers are amber caps with a ring that spreads when they are hit, and the rollover lights come on when a ball passes and fade out slowly. There is no score and nothing is written.
 //
-// The ground. A dim indigo lit by a lamp over the board. The lamp's place and the ground's colour drift on five clocks of 97, 131, 179, 113 and 157 s that never come round together, so no two minutes look alike. Where a ball has been the ground glows a little, in 8 LED cells that fill as the ball passes and empty over about eight seconds.
+// The ground. A dim indigo lit by a lamp over the board. The lamp's place and the ground's colour drift on five clocks of 97, 131, 112.5, 179 and 157 s that do not come round together, so no two minutes look alike. Where a ball has been the ground glows a little, in 8 LED cells that fill as the ball passes and empty over about eight seconds.
 //
 // The game. Positions and velocities are integers in Q16 LED units and the physics takes a fixed 4 ms step, as many steps to a frame as the microseconds it was given add up to (at most twelve), so 30 and 60 frames a second play the same ball. A ball is a disk of 2.5 LED radius that bounces off segments, circles, flippers (with the flipper's own speed added) and other balls. The flippers are an autopilot: when a ball comes down into a flipper's zone it swings after a random delay of up to 60 ms, and one time in four it lets the ball by and looks again 0.28 s later. A ball that falls past the flippers drains with a glow along the bottom and goes back to the lane after a random wait of 0.4 to 1.9 s. A ball that stays slower than 6 LED/s for 1.5 s is nudged.
 //
@@ -148,8 +148,9 @@ const PALB = new Uint8Array(33);
   PALB[32] = A[2];
 }
 // the rows' and columns' share of the ground light
-// the room light drifts on five clocks of 97, 131, 179, 113 and 157 s, as 32-bit phase steps per physics step
-const PHI = [177112, 131144, 95977, 152034, 109426];
+// the room light drifts on five clocks of 97, 131, 112.5, 179 and 157 s, as 32-bit phase steps per physics step;
+// the blue clock turns twice in a quarter of 900 s, so the mean brightness of a quarter does not lean on its phase
+const PHI = [177112, 131144, 152716, 95977, 109426];
 const AMB = 190; // how far a colour channel of the ground swings, Q8
 
 // each ball's glow has a tint of its own: ice, gold, teal, rose
