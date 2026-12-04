@@ -11,16 +11,16 @@
 // @matrix 64x128
 // @knobs Ladder=-2..2, Grade=0..4, Retarder=-1..1, Blocks=1..12
 //
-// Knob 1: Ladder. How far the switch ladder splits the track: 4 bowl tracks at -2 (cars 14 LED wide), 6 at -1, 8 at 0, the opening (6 LED wide, three levels of switches), 12 at 1 and 16 at 2 (cars 2 LED wide, four levels). A car is the pitch of its track less 2 LED wide and 1.5 to 2 times as long. Changing it clears the yard and rolls a new one out at once, about six minutes of cars, so the new ladder opens half full.
-// Knob 2: Grade. The height of the hump, so the steepness of the slope behind it: a car leaves the crest at 17 LED a second at 0 and 35 at 2, the opening, and 64 at 4. Low, and cars stop within 10 to 25 LED of the bowl's entrance, so every track fills from the top and the engine comes up a long empty track. High, they run the whole 60 LED of the bowl and hit the end of the string at 40 LED a second and more.
-// Knob 3: Retarder. How hard the retarder grips. At -1 it is open and every car goes by at the speed the hump gave it: slow ones stop short and leave gaps, fast ones hit the string hard and the shock runs 8 cars down it. At 0, the opening, it takes half of the speed the car does not need. At 1 each car is let go at exactly the speed that brings it to the string at 12 LED a second, so the strings stand close and even. The pair of bars beside the lead lights amber, brighter the more it takes off.
+// Knob 1: Ladder. How far the switch ladder splits the track: 4 bowl tracks at -2 (cars 14 LED wide), 6 at -1, 8 at 0, the opening (6 LED wide, three levels of switches), 12 at 1 and 16 at 2 (cars 2 LED wide, four levels). A car is the pitch of its track less 2 LED wide and 1.5 to 2 times as long. Changing it clears the yard and rolls a new one out at once, 400 s of cars, so the new ladder opens with the yard already at work.
+// Knob 2: Grade. The height of the hump, so the steepness of the slope behind it: a car leaves the crest at 17 LED a second at 0 and 35 at 2, the opening, and 64 at 4. Low, and cars stop within 10 to 25 LED of the bowl's entrance, so every track fills from the top and the engine comes up a long empty track. High, they run the whole 52 to 56 LED of the bowl and hit the end of the string at 40 LED a second and more.
+// Knob 3: Retarder. How hard the retarder grips. At -1 it is open and every car goes by at the speed the hump gave it: slow ones stop short and leave gaps, fast ones hit the string hard and the shock runs up to 10 cars down it. At 0, the opening, it takes half of the speed the car does not need. At 1 each car is let go at exactly the speed that brings it to the string at 12 LED a second, so the strings stand close and even. The pair of bars beside the lead lights amber, brighter the more it takes off.
 // Knob 4: Blocks. How many cars in a row go to one destination, 1 at the opening (every car drawn alone, a rainbow), up to 12 (blocks of 1 to 23 cars of one colour that stay together, so a track is built of long same-colour lumps and a block too long for its track spills onto the next).
 //
-// The picture. The panel is the yard from above, hump at the top. One lead track comes down the middle from the top edge over a mound of ballast, passes the retarder (8 LED long, a pair of 2 LED bars) and the switch ladder (28 to 32 rows, each level an S-curve that halves the track) and runs on as the bowl tracks to the bottom edge. The ground is dark blue-grey gravel, mottled in patches 4 to 8 LED across; seven yard lights drop amber pools 26 LED in radius on it, on the rails and on the cars, so no corner stays dark. Each rail is 1 LED, so two neighbouring tracks put a 2 LED line of pale steel between them. A car is a flat coloured roof, brighter on one edge: oxide red, ochre, teal, slate blue and cream, and three dark tank cars (black-green, rust-black and navy) with a round roof that is lightest down the middle. Cars are 1 LED apart.
+// The picture. The panel is the yard from above, hump at the top. One lead track comes down the middle from the top edge over a mound of ballast, passes the retarder (8 LED long, a pair of 2 LED bars) and the switch ladder (28 to 32 rows, each level an S-curve that halves the track) and runs on as the bowl tracks to the bottom edge. The ground is dark blue-grey gravel, mottled in patches 4 to 8 LED across; fifteen yard lights drop amber pools 22 LED in radius on it, on the rails and on the cars, so no corner stays dark. Each rail is 1 LED, so two neighbouring tracks put a 2 LED line of pale steel between them. A car is a flat coloured roof, brighter on one edge: oxide red, ochre, teal, slate blue and cream, and three dark tank cars (black-green, rust-black and navy) with a round roof that is lightest down the middle. Cars are 1 LED apart.
 //
-// The rolling. A car is pushed over the crest at 10 LED a second, speeds up on the 11 LED slope by the grade (and by how well it rolls: eight kinds of car, a friction of 5.5 to 12.4 LED a second squared and a hump pull of 80 to 112 percent), coasts to the retarder, and is slowed there to the speed the Retarder knob asks for. It follows its path through the ladder, and in the bowl it brakes by its own friction until it either stops or meets the string. A car meets the string with a 1 LED coupler gap, a short flash and a push of up to 4 LED that goes down the string one car at a time, 45 ms apart, fading by 3/8 LED a car. A car cannot pass the one ahead of it on its track.
+// The rolling. A car is pushed over the crest at 10 LED a second, speeds up on the 11 LED slope by the grade (and by how well it rolls: eight kinds of car, a friction of 5.5 to 12 LED a second squared and a hump pull of 80 to 112 percent), coasts to the retarder, and is slowed there to the speed the Retarder knob asks for. It follows its path through the ladder, and in the bowl it brakes by its own friction until it either stops or meets the string. A car meets the string with a 1 LED coupler gap, a short flash and a push of up to 4 LED that goes down the string one car at a time, 45 ms apart, fading by 3/8 LED a car. A car cannot pass the one ahead of it on its track.
 //
-// The tracks. When the string is too long for the next car, the track is closed and a shunting engine comes up it from below (24 LED a second), couples with a flash and tows the whole string out of the bottom edge, its headlight (two 2 LED lamps and a short beam of amber) in front. The track then opens empty. Which track a car takes is drawn with its block; if that one is closed or full, the block moves to a track that is open. So the yard stays half full: every track goes from empty to full and out again, at different times.
+// The tracks. When the string is too long for the next car, the track is closed and a shunting engine comes up it from below (24 LED a second), couples with a flash and tows the whole string out of the bottom edge, its headlight (two 2 LED lamps and a short beam of amber) in front. The track then opens empty. Which track a car takes is drawn with its block; if that one is closed or full, the block moves to a track that is open. So the yard keeps working: every track goes from empty to full and out again, at different times.
 //
 // The twin, hump-yard.h, draws the same frames: all integer, a yard of 8 KB of palette indices that a frame copies, paints and turns into colours, microsecond clocks, and one 32-bit draw per random number, esp_random() where this draws Math.random(). The yard is rolled out for 400 s at load, in steps of 80 ms, so the first frame is already a working yard.
 
@@ -52,12 +52,11 @@ const PITCH = [16, 10, 8, 5, 4];
 const CARW = [14, 8, 6, 3, 2];
 const DEPTH = [2, 3, 3, 4, 4];
 const SPANS = [16, 12, 0, 0, 14, 9, 7, 0, 14, 9, 7, 0, 12, 9, 6, 5, 12, 9, 6, 5];
-// car lengths 1.5, 1.75 and 2 times the width
-const CARL = [21, 25, 28, 12, 14, 16, 9, 11, 12, 5, 5, 6, 3, 4, 4];
 // colour class of a car, drawn from sixteen
 const CLSMAP = [0, 0, 0, 1, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 7];
 // the yard lights: x, y
-const LAMPS = [6, 12, 57, 30, 8, 52, 57, 72, 7, 94, 56, 108, 30, 124, 46, 8, 31, 84];
+const NLAMP = 15;
+const LAMPS = [18, 8, 46, 8, 6, 26, 32, 26, 58, 26, 20, 48, 46, 48, 6, 68, 34, 68, 58, 68, 20, 90, 46, 90, 6, 110, 32, 110, 58, 110];
 
 // palette slots
 const G_BASE = 0; // gravel, 4 shades x 6 light levels
@@ -86,23 +85,28 @@ for (let i = 0; i < 1024; i++) {
 }
 // a shock: a push down the string that comes back, 10 ms a step, Q8
 const BUMP = new Int32Array(48);
-for (let i = 0; i < 48; i++) BUMP[i] = (SIN[((i * 1024) / 20) | 0] * (((48 - i) * (48 - i) * 256) / 2304 | 0)) >> 14;
-// one yard light's pool by squared distance over 4, 26 LED across, and how the sum of pools reads as a level
-const LTAB = new Int32Array(169);
-for (let i = 0; i < 169; i++) LTAB[i] = (((676 - 4 * i) * (676 - 4 * i) * 128) / 456976) | 0;
+for (let i = 0; i < 20; i++) BUMP[i] = (SIN[((i * 1024) / 20) | 0] * (((48 - i) * (48 - i) * 256) / 2304 | 0)) >> 14;
+// one yard light's pool by squared distance over 4, 22 LED in radius, and how the sum of pools reads as a level
+const LTAB = new Int32Array(121);
+for (let i = 0; i < 121; i++) LTAB[i] = (((484 - 4 * i) * (484 - 4 * i) * 150) / 234256) | 0;
 const LVT = new Uint8Array(256);
 for (let i = 0; i < 256; i++) LVT[i] = i >= 235 ? 5 : i >= 160 ? 4 : i >= 95 ? 3 : i >= 45 ? 2 : i >= 15 ? 1 : 0;
-// the lights sway on clocks of 30 to 110 s, x and y apart
-const LMUL = [71, 91, 52, 116, 70, 148, 44, 83, 97, 61, 127, 39, 109, 57, 79, 101, 66, 135];
-const LAMP_AMP = 16;
+// every light sways in x and y and breathes between 60 and 100 percent, each on a clock of its own, 27 to 113 s
+const LMUL = new Int32Array(NLAMP * 3);
+const LPH0 = new Uint32Array(NLAMP * 3);
+for (let k = 0; k < NLAMP * 3; k++) {
+  LMUL[k] = 40 + (hash2(k, 5) % 110);
+  LPH0[k] = hash2(k, 9);
+}
+const LAMP_AMP = 18;
 
 // the light on car, ground and rail: multiplier Q8 and amber added, by level
 const LM = [190, 222, 256, 296, 342, 396];
-const LAR = [0, 5, 12, 22, 34, 48];
-const LAG = [0, 3, 7, 13, 20, 28];
-const LAB = [0, 1, 2, 4, 6, 8];
+const LAR = [0, 6, 14, 26, 40, 58];
+const LAG = [0, 4, 9, 16, 25, 36];
+const LAB = [0, 1, 2, 4, 7, 10];
 const GC = [22, 27, 38, 27, 32, 44, 32, 37, 50, 38, 43, 56];
-const EC = [60, 52, 46, 46, 40, 38, 34, 30, 33];
+const EC = [52, 46, 44, 42, 37, 37, 33, 30, 33];
 const CC = [158, 56, 40, 210, 150, 48, 34, 164, 152, 88, 118, 172, 236, 226, 188, 52, 70, 62, 84, 56, 44, 40, 54, 104];
 const SHM = [200, 256, 304];
 const PAL = new Uint8Array(256 * 3);
@@ -170,7 +174,7 @@ function newState() {
     li: -1, N: 0, w: 0, yl1: 0, lmax: 0,
     gq: 32, sq: 128, aq: 0, bspan: 16,
     rt: new Uint8Array(16 * H), bg: new Uint8Array(NPX), acc: new Uint8Array(NPX), fb: new Uint8Array(NPX),
-    lph: new Uint32Array([0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19, 0xcbbb9d5d, 0x629a292a, 0x9159015a, 0x152fecd8, 0x67332667, 0x8eb44a87, 0xdb0c2e0d, 0x47b5481d, 0x2e1cf8a1, 0xb7a3c5d1, 0x6f4e2b13, 0xd1e8a047]),
+    lph: new Uint32Array(LPH0),
     pb: new Uint8Array(16), pt: new Uint8Array(16),
     cnt: new Int32Array(16), sy: new Int32Array(16 * CAP), scl: new Uint8Array(16 * CAP), sln: new Uint8Array(16 * CAP),
     pend: new Uint8Array(16), ls: new Uint8Array(16), lpos: new Int32Array(16), lvel: new Int32Array(16), ltm: new Int32Array(16), poff: new Int32Array(16),
@@ -178,7 +182,7 @@ function newState() {
     resv: new Int32Array(16), transit: new Int32Array(16),
     nl: 0, lt: new Uint8Array(MAXL), lc: new Uint8Array(MAXL), ll: new Uint8Array(MAXL), lq: new Uint8Array(MAXL),
     ly: new Int32Array(MAXL), lsp: new Int32Array(MAXL), lpl: new Uint8Array(MAXL), lvin: new Int32Array(MAXL), lvt: new Int32Array(MAXL),
-    relT: 0, bLeft: 0, bCls: 0, bTrk: 0, nxt: 0, nLq: 0, nRq: 0, grip: 0,
+    relT: 0, bLeft: 0, bCls: 0, bTrk: 0, nxt: 0, nLq: 0, nRq: 0, nWr: 0, grip: 0,
   };
 }
 
@@ -192,7 +196,7 @@ function layout(st, li) {
   st.N = N;
   st.w = w;
   st.yl1 = ys[D];
-  st.lmax = CARL[li * 3 + 2];
+  st.lmax = 2 * w;
   const xs = [0, 0, 0, 0, 0];
   for (let t = 0; t < N; t++) {
     let a = 0, b = N;
@@ -274,19 +278,20 @@ function bake(st) {
 function lights(st) {
   const acc = st.acc;
   acc.fill(0);
-  for (let k = 0; k < 9; k++) {
-    const cx = LAMPS[2 * k] + ((LAMP_AMP * SIN[st.lph[2 * k] >>> 22]) >> 14);
-    const cy = LAMPS[2 * k + 1] + ((LAMP_AMP * SIN[st.lph[2 * k + 1] >>> 22]) >> 14);
-    const y0 = cy < 26 ? 0 : cy - 26, y1 = cy > 101 ? 127 : cy + 26;
-    const x0 = cx < 26 ? 0 : cx - 26, x1 = cx > 37 ? 63 : cx + 26;
+  for (let k = 0; k < NLAMP; k++) {
+    const cx = LAMPS[2 * k] + ((LAMP_AMP * SIN[st.lph[3 * k] >>> 22]) >> 14);
+    const cy = LAMPS[2 * k + 1] + ((LAMP_AMP * SIN[st.lph[3 * k + 1] >>> 22]) >> 14);
+    const gain = 30 + ((226 * (SIN[st.lph[3 * k + 2] >>> 22] + 16384)) >> 15);
+    const y0 = cy < 22 ? 0 : cy - 22, y1 = cy > 105 ? 127 : cy + 22;
+    const x0 = cx < 22 ? 0 : cx - 22, x1 = cx > 41 ? 63 : cx + 22;
     for (let y = y0; y <= y1; y++) {
       const dy = y - cy;
       for (let x = x0; x <= x1; x++) {
         const dx = x - cx;
         const d2 = dx * dx + dy * dy;
-        if (d2 < 676) {
+        if (d2 < 484) {
           const p = y * W + x;
-          const a = acc[p] + LTAB[d2 >> 2];
+          const a = acc[p] + ((LTAB[d2 >> 2] * gain) >> 8);
           acc[p] = a > 255 ? 255 : a;
         }
       }
@@ -494,11 +499,12 @@ function step(st, us) {
       st.bCls = CLSMAP[rndN(16)];
       st.bTrk = rndN(N);
     }
-    st.nLq = rndN(3);
+    st.nLq = rndN(9);
     st.nRq = rndN(8);
+    st.nWr = rndN(3);
     st.nxt = 1;
   }
-  const len = CARL[st.li * 3 + st.nLq];
+  const len = (st.w * (24 + st.nLq)) >> 4;
   const need = (len + 1) * Q;
   let t = st.bTrk;
   const open = (k) => st.ls[k] === 0 && !st.pend[k] && (st.cnt[k] > 0 ? st.sy[k * CAP + st.cnt[k] - 1] : YSTOPQ) - yl1q - st.resv[k] >= need;
@@ -519,7 +525,7 @@ function step(st, us) {
   }
   const i = st.nl++;
   st.lt[i] = t;
-  st.lc[i] = st.bCls;
+  st.lc[i] = st.bCls | (st.nWr << 3);
   st.ll[i] = len;
   st.lq[i] = st.nRq;
   st.ly[i] = 0;
@@ -561,20 +567,23 @@ export function update(dt, input, params) {
   }
   let us = Math.round(dt * 1e6);
   us = us < 0 ? 0 : us > 100000 ? 100000 : us;
-  for (let k = 0; k < 18; k++) st.lph[k] += Math.imul(us, LMUL[k]);
+  for (let k = 0; k < NLAMP * 3; k++) st.lph[k] += Math.imul(us, LMUL[k]);
   step(st, us);
 }
 
 // one car's roof, row by row along its path
-function paintCar(st, t, ytop, len, cls) {
+function paintCar(st, t, ytop, len, kind) {
   const w = st.w, fb = st.fb, acc = st.acc;
+  const cls = kind & 7, wear = (kind >> 3) - 1;
   const prof = cls >= 5 ? st.pt : st.pb;
   for (let y = ytop; y < ytop + len; y++) {
     if (y < 0 || y >= H) continue;
     const x0 = (st.rt[t * H + y] - w + 1) >> 1;
     for (let i = 0; i < w; i++) {
       const p = y * W + x0 + i;
-      fb[p] = C_BASE + (cls * 3 + prof[i]) * 6 + LVT[acc[p]];
+      let lv = LVT[acc[p]] + wear;
+      lv = lv < 0 ? 0 : lv > 5 ? 5 : lv;
+      fb[p] = C_BASE + (cls * 3 + prof[i]) * 6 + lv;
     }
   }
 }
@@ -592,7 +601,7 @@ function compose(st) {
       }
     }
   }
-  const ll = CARL[st.li * 3 + 1];
+  const ll = (w * 28) >> 4;
   // headlights of the engines first, the cars paint over them
   for (let t = 0; t < N; t++) {
     const s = st.ls[t];
