@@ -97,10 +97,11 @@ for (let j = 0; j < 45; j++)
   }
 // rates for the attitude clocks: ticks of a 2^32 turn per microsecond, and the angular
 // velocity (Q16 rad/s) one radian of excursion needs
-const PER = [[9.1, 23.3], [13.7, 31.9], [6.7, 19.1]];
+const PER = [[6.4, 16.7], [9.7, 23.3], [4.9, 13.7]];
 const RATE = PER.map((p) => p.map((t) => Math.round(4294967296 / (t * 1e6))));
-const OM1 = PER.map((p) => Math.round(((2 * Math.PI) / p[0]) * 65536));
-const OM2 = PER.map((p) => Math.round(0.45 * ((2 * Math.PI) / p[1]) * 65536));
+const AXW = [0.6, 0.6, 0.6];
+const OM1 = PER.map((p, i) => Math.round(AXW[i] * ((2 * Math.PI) / p[0]) * 65536));
+const OM2 = PER.map((p, i) => Math.round(AXW[i] * 0.45 * ((2 * Math.PI) / p[1]) * 65536));
 const RING_COL = [[170, 215, 255], [24, 120, 255], [255, 168, 16], [255, 60, 110]];
 
 // ---------- integer maths ----------
@@ -165,7 +166,7 @@ function newState() {
   return {
     ready: false, rings: 3, lock16: 0, trailLen: 20, swayQ: 154, base: 0, b0: 0,
     q: [Q, 0, 0, 0],
-    ph: [0x10000000, 0x6a09e667, 0x3c6ef372, 0x510e527f, 0x1f83d9ab, 0x9b05688c],
+    ph: [0x683b4d19, 0xbae4f0fe, 0x5dca4f1e, 0x2153718c, 0xe5b0bd32, 0xaaec84dc],
     spin: 0, aHold: 0,
     tgt: [0, 0, 0, 0], ang: [0, 0, 0, 0], vel: [0, 0, 0, 0],
     pres: [0, 65536, 65536, 65536], rad: [28 * 16, 28 * 16, 21 * 16, 14 * 16], rotor: 8 * 16,
@@ -184,18 +185,22 @@ function readKnobs(st, kv) {
   const k1 = kv[0], lk = kv[1], tl = kv[2], sw = kv[3];
   st.rings = k1 < -0.33 ? 2 : k1 > 0.33 ? 4 : 3;
   const lq = fl((lk < 0 ? 0 : lk > 4 ? 4 : lk) * 256);
-  const degQ8 = 5120 + fl((lq * 35) / 2);
+  const degQ8 = 7680 + lq * 15;
   st.base = fl((degQ8 * 32) / 45);
   st.trailLen = fl((tl < 20 ? 20 : tl > 128 ? 128 : tl) + 0.5);
   const sq = fl((sw < 0.06 ? 0.06 : sw > 1 ? 1 : sw) * 1024);
-  st.swayQ = 154 + fl(((sq - 61) * 666) / 963);
+  const sw0 = 141 + fl(((sq - 61) * 679) / 963);
+  // past Lock 2 a calm sway tightens, so the nose hovers near the axis and the rings hang folded
+  const calm = 1024 - fl(((sw0 - 141) * 1024) / 679);
+  const tight = lq > 512 ? fl(((lq - 512) * calm * 614) / (512 * 1024)) : 0;
+  st.swayQ = fl((sw0 * (1024 - tight)) / 1024);
 }
 
 // the commanded attitude as a matrix
 function cmdMatrix(st) {
   const half = (st.b0 << 15) >>> 0; // half the base angle, in 2^32 turns
   const bq = [SIN[((half >>> 20) + 1024) & 4095] * 4096, 0, SIN[(half >>> 20) & 4095] * 4096, 0];
-  return qmat(qmul(bq, st.q));
+  return qmat(qmul(st.q, bq));
 }
 
 function solve(st, R) {
@@ -288,8 +293,8 @@ function step(st, us, first) {
   st.rotor += fl(((rd.rotor * 16 - st.rotor) * us) / 400000);
   // the nose, kept every third of a second
   st.acc += us;
-  if (st.acc >= 33333) {
-    st.acc -= 33333;
+  if (st.acc >= 50000) {
+    st.acc -= 50000;
     const M = chain(st);
     const n = noseVec(st, M[3]);
     const h = st.head & 127;
@@ -354,7 +359,7 @@ export function update(dt, input, params) {
     }
     st.rotor = rd.rotor * 16;
     advance(st, 16667, true);
-    advance(st, 4400000, false);
+    advance(st, 6600000, false);
   }
   advance(st, Math.round(dt * 1e6), false);
 }
