@@ -1,0 +1,348 @@
+// ===== Patternflow pattern =====
+// Title:   Wave Machine
+// Family:  wavemachine
+// Idea:    A row of horizontal rods, each clamped at its middle to one long vertical wire and free to twist about it, is seen from the front as a ribbon of bars whose lengths and tints ripple as a hand at the top keeps twisting the first rod, so waves of twist run down the wire, and with weight on the rods they become a chain of pendulums in which a full turn travels as a kink that bounces off the bottom, meets the next and rings.
+// Author:  patternflow-lab
+// Date:    2026-12-04
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: the Shive wave machine (John N. Shive, Bell Telephone Laboratories, 1959, year from memory) and the sine-Gordon chain of pendulums; the hand, the sponge and the drawing original, pattern round 344
+// Round:   344
+// ===============================
+// @matrix 64x128
+// @knobs Wring=2..9.4, Weight=0..12, Medium=0..1, Reflect=0..1
+//
+// Knob 1: Wring. How hard the hand twists the top rod. Every 1.5 to 8 s the hand takes the rod a step of Wring radians to one side or the other and, the next time, back to straight; at the opening 1.2 that is a ripple, and the bars barely stand on end. Past about 3 radians the rods turn edge on, so the twist runs down as a travelling bead on the wire, and near 6.3 and over (9.4, the top, is three half turns) the hand throws a whole turn, which with some weight on the rods leaves as a kink. Below 3 the hand may wander two or three steps from straight before it comes back, and its reach never goes far past 7 radians.
+// Knob 2: Weight. How much the rods want to hang straight, the restoring torque of a pendulum on each. At 0 the chain is a plain torsion wave: any twist runs down at the same pace and the rods may wind round again and again. At the opening 2 the pull is soft and a twist leaves a long tail in the rods under the hand. Turned up the turn of one rod stays a kink only a rod or two wide that runs down the chain without spreading, two kinks bounce or pass, and a kink and the antikink that follows it can ring as a pair.
+// Knob 3: Medium. The rods grow heavier down the chain. At 0, the opening, all are alike and a wave keeps its pace. Turned up, the lower two thirds get up to ten times the inertia, so the wave slows to about a third of its pace and crowds into short waves there, and part of it turns back at the change, where the ripples and the waves coming back from the bottom make a standing pattern.
+// Knob 4: Reflect. What the bottom of the chain does. At 0 the last 11 rods are a sponge, with friction and no weight, and everything that reaches it dies; at 0.06, the opening, a little still comes back. At 1 the last rod is free: a wave comes back in step, and a kink that reaches the end turns round and runs back up as the antikink, so what the hand sends keeps ringing between the hand and the bottom.
+//
+// The picture. 42 rods stand one above another on 3 LEDs each, every one a bar 2 LEDs thick with a soft shaded edge, clamped at the middle to a dim wire 2 LEDs wide down the middle of the panel. A rod turned by theta from the plane of the panel shows as a bar of half-length 29 cos(theta) LEDs, with one end towards you and one away, so the bar shortens as it turns, shrinks to a point at a quarter turn and grows again with its ends swapped. The end towards you is a bright bead 4 LEDs across and warm, coral at the top of the ribbon and amber lower down; the end away is a deep violet bead; between, the bar is silver blue and takes the colour of whichever end it leans to, more toward the end. Far halves and beads are painted first and near ones over them, so a rod at a quarter turn is one coral bead on the wire.
+//
+// The motion. Each rod is a torsion spring pair and a pendulum: theta'' = c^2 (theta above + theta below - 2 theta) / inertia - weight sin(theta) / inertia - friction theta', stepped 120 times a second. The hand is a spring on the first rod that follows its target with no overshoot, and on top of the steps it trembles by 0.3 to 0.7 radians in two small waves of different pace, the pace set so each one just runs down the chain whatever the weight, which is what keeps the machine moving between steps. It runs 8 s before the first frame, so the waves are already out. The hand's random numbers are 32-bit draws, an interval and a side for each step.
+//
+// The device twin, wave-machine.h, draws the same frames: the state is 42 angles and speeds in single precision stepped in the same order as here (Math.fround on every operation), the sine is a 1024-step table read with one interpolation, and the picture is integer arithmetic on the sprite tables built at load.
+
+const W = 64;
+const H = 128;
+const N = 42;
+const PITCH = 3;
+const STEP_US = 8333;
+const PRE_STEPS = 960;
+const F = Math.fround;
+
+// ---------------------------------------------------------------- the chain
+const DT = F(0.008333);
+const C2 = F(90);
+const G0 = F(0.1);
+const GS = F(4);
+const SPONGE = 11;
+const HAND_W = F(3.5);
+const HAND_W2 = F(12.25);
+const HAND_2W = F(7);
+const MED_GAIN = F(9);
+const INV_TURN = F(162.97466);
+const KWAVE1 = F(0.314);
+const KWAVE2 = F(0.5);
+const CK1SQ = F(C2 * F(KWAVE1 * KWAVE1));
+const CK2SQ = F(C2 * F(KWAVE2 * KWAVE2));
+const PHASE_RATE = F(5.696e6);
+
+// sine in Q14, 1024 steps a turn, read as a float table with one more step so a read can interpolate
+const SIN = new Int32Array(1024);
+for (let i = 0; i < 1024; i++) SIN[i] = Math.round(Math.sin((i * 2 * Math.PI) / 1024) * 16384);
+const SINF = new Float32Array(1025);
+for (let i = 0; i < 1025; i++) SINF[i] = SIN[i & 1023] / 16384;
+
+// where each rod stands in the medium and in the sponge
+const MEDP = new Float32Array(N);
+const SPQ = new Float32Array(N);
+for (let i = 0; i < N; i++) {
+  let u = (i - 14) / 8;
+  u = u < 0 ? 0 : u > 1 ? 1 : u;
+  MEDP[i] = F(u * u * (3 - 2 * u));
+  let q = (i - (N - SPONGE) + 1) / SPONGE;
+  q = q < 0 ? 0 : q;
+  SPQ[i] = F(q * q);
+}
+
+// one 32-bit random draw; the twin's esp_random()
+const rnd32 = () => Math.floor(Math.random() * 4294967296);
+
+function newState() {
+  return {
+    th: new Float32Array(N),
+    om: new Float32Array(N),
+    c2: new Float32Array(N),
+    wv: new Float32Array(N),
+    gm: new Float32Array(N),
+    hA: 0, hV: 0,
+    sgn: 0, rel: 0, wring: 2,
+    ev: 400000,
+    acc: 0,
+    p1: 0x2545f491, p2: 0x6c8e9cf5, inc1: 0, inc2: 0, a1: 0, a2: 0,
+    ready: false,
+    fb: new Uint8Array(W * H * 3),
+  };
+}
+
+function sinInterp(a) {
+  const fl = Math.floor(a);
+  const fr = F(a - fl);
+  const s0 = SINF[fl & 1023], s1 = SINF[(fl & 1023) + 1];
+  return F(s0 + F(F(s1 - s0) * fr));
+}
+
+function event(st) {
+  const r1 = rnd32(), r2 = rnd32();
+  st.ev = 1500000 + Math.floor(((r1 >>> 16) * 6500000) / 65536);
+  st.rel = 400000 + Math.floor(((r1 & 65535) * 900000) / 65536);
+  st.sgn = r2 >>> 31 ? 1 : -1;
+}
+
+function substep(st) {
+  const th = st.th, om = st.om, c2 = st.c2, wv = st.wv, gm = st.gm;
+  st.p1 = (st.p1 + st.inc1) >>> 0;
+  st.p2 = (st.p2 + st.inc2) >>> 0;
+  st.ev -= STEP_US;
+  if (st.ev <= 0) event(st);
+
+  // the hand: a spring on the first rod, critically damped, steered to the step it is on and a tremble
+  const tr = F(F(st.a1 * SINF[st.p1 >>> 22]) + F(st.a2 * SINF[st.p2 >>> 22]));
+  if (st.rel > 0) {
+    st.rel -= STEP_US;
+    if (st.rel <= 0) st.sgn = 0;
+  }
+  const target = F(F(st.sgn * st.wring) + tr);
+  const hacc = F(F(HAND_W2 * F(target - st.hA)) - F(HAND_2W * st.hV));
+  st.hV = F(st.hV + F(DT * hacc));
+  st.hA = F(st.hA + F(DT * st.hV));
+
+  for (let i = 1; i < N; i++) {
+    const a = th[i - 1], b = th[i], c = i < N - 1 ? th[i + 1] : b;
+    const lap = F(F(a + c) - F(2 * b));
+    const x = F(b * INV_TURN);
+    const sn = sinInterp(x);
+    let acc = F(c2[i] * lap);
+    acc = F(acc - F(wv[i] * sn));
+    acc = F(acc - F(gm[i] * om[i]));
+    om[i] = F(om[i] + F(DT * acc));
+  }
+  for (let i = 1; i < N; i++) th[i] = F(th[i] + F(DT * om[i]));
+  th[0] = st.hA;
+  om[0] = st.hV;
+}
+
+export function setup(params) {
+  params.st = newState();
+}
+
+export function update(dt, input, params) {
+  if (!params.st) params.st = newState();
+  const st = params.st;
+  const kv = (input && input.knobValues) || [2, 2, 0, 0.06];
+  const wring = F(kv[0] < 2 ? 2 : kv[0] > 9.4 ? 9.4 : kv[0]);
+  const weight = F(kv[1] < 0 ? 0 : kv[1] > 12 ? 12 : kv[1]);
+  const medium = F(kv[2] < 0 ? 0 : kv[2] > 1 ? 1 : kv[2]);
+  const reflect = F(kv[3] < 0 ? 0 : kv[3] > 1 ? 1 : kv[3]);
+
+  st.wring = wring;
+  st.a1 = F(0.9 + F(0.04 * wring));
+  st.a2 = F(0.6 * st.a1);
+  // the tremble runs at the pace that lets a wave of its length pass the weight
+  st.inc1 = Math.floor(F(PHASE_RATE * F(Math.sqrt(F(weight + CK1SQ))))) >>> 0;
+  st.inc2 = Math.floor(F(PHASE_RATE * F(Math.sqrt(F(weight + CK2SQ))))) >>> 0;
+
+  const soft = F(1 - reflect);
+  for (let i = 0; i < N; i++) {
+    const inv = F(1 / F(1 + F(F(MED_GAIN * medium) * MEDP[i])));
+    st.c2[i] = F(C2 * inv);
+    st.wv[i] = F(F(weight * inv) * F(1 - F(soft * SPQ[i])));
+    st.gm[i] = F(G0 + F(F(GS * soft) * SPQ[i]));
+  }
+
+  if (!st.ready) {
+    st.ready = true;
+    for (let s = 0; s < PRE_STEPS; s++) substep(st);
+  }
+
+  st.acc += Math.round(dt * 1e6);
+  let steps = 0;
+  while (st.acc >= STEP_US && steps < 8) {
+    substep(st);
+    st.acc -= STEP_US;
+    steps++;
+  }
+  if (st.acc > STEP_US) st.acc = STEP_US;
+}
+
+// ---------------------------------------------------------------- the picture
+const lerp8 = (a, b, t) => a + (((b - a) * t) >> 8);
+// control colours down the ribbon, top, middle, bottom
+const SILVER = [[128, 158, 214], [124, 170, 208], [158, 148, 216]];
+const NEAR = [[255, 100, 78], [255, 168, 56], [255, 206, 104]];
+const FAR = [[96, 40, 196], [62, 58, 206], [138, 42, 176]];
+const MID = [[170, 170, 214], [176, 200, 200], [200, 176, 214]];
+const ramp3 = (T, t256) => {
+  // t256 0..255 across the ribbon
+  const a = t256 < 128 ? 0 : 1;
+  const u = a === 0 ? t256 * 2 : (t256 - 128) * 2;
+  return [lerp8(T[a][0], T[a + 1][0], u), lerp8(T[a][1], T[a + 1][1], u), lerp8(T[a][2], T[a + 1][2], u)];
+};
+const CS = [], CN = [], CF = [], CM = [];
+for (let i = 0; i < N; i++) {
+  const t = Math.min(255, Math.floor((i * 256) / (N - 1)));
+  CS.push(ramp3(SILVER, t));
+  CN.push(ramp3(NEAR, t));
+  CF.push(ramp3(FAR, t));
+  CM.push(ramp3(MID, t));
+}
+const WIRE = [36, 46, 88];
+const BG = [];
+for (let y = 0; y < H; y++) {
+  const d = Math.abs(y - 63.5) / 64;
+  BG.push([3 + Math.floor(2 * (1 - d)), 4 + Math.floor(3 * (1 - d)), 11 + Math.floor(8 * (1 - d))]);
+}
+
+// the bead: a sphere lit from the upper left with a soft rim and a faint halo, at four quarter LED offsets;
+// the end towards you is a little larger (radius 2.25) than the end away (1.85)
+const SPR_W = 9;
+const SPR_H = 8;
+const SPR_N = 4 * SPR_H * SPR_W;
+const SPR_A = new Uint8Array(2 * SPR_N);
+const SPR_L = new Uint8Array(2 * SPR_N);
+const SPR_S = new Uint8Array(2 * SPR_N);
+{
+  let lx = -0.5, ly = -0.6, lz = 0.62;
+  const ln = Math.sqrt(lx * lx + ly * ly + lz * lz);
+  lx /= ln; ly /= ln; lz /= ln;
+  let hx = lx, hy = ly, hz = lz + 1;
+  const hn = Math.sqrt(hx * hx + hy * hy + hz * hz);
+  hx /= hn; hy /= hn; hz /= hn;
+  for (let kind = 0; kind < 2; kind++) {
+    const R = kind === 0 ? 1.85 : 2.25;
+    for (let ph = 0; ph < 4; ph++)
+      for (let jy = 0; jy < SPR_H; jy++)
+        for (let jx = 0; jx < SPR_W; jx++) {
+          const dx = jx - 3.5 - ph / 4, dy = jy - 3.5;
+          const r = Math.sqrt(dx * dx + dy * dy);
+          const body = Math.max(0, Math.min(1, (R + 0.5 - r) / 1.0));
+          const halo = 0.3 * Math.pow(Math.max(0, 1 - (r - (R - 0.5)) / 2.0), 2);
+          const a = Math.max(body, halo);
+          let lum = 0.5, sp = 0;
+          if (r < R + 0.3) {
+            const rr = Math.min(r / R, 0.98);
+            const nz = Math.sqrt(1 - rr * rr);
+            const nx = dx / R, ny = dy / R;
+            const diff = Math.max(0, nx * lx + ny * ly + nz * lz);
+            lum = 0.4 + 0.75 * diff;
+            sp = 0.85 * Math.pow(Math.max(0, nx * hx + ny * hy + nz * hz), 18);
+          }
+          const o = kind * SPR_N + (ph * SPR_H + jy) * SPR_W + jx;
+          SPR_A[o] = Math.min(255, Math.round(a * 255));
+          SPR_L[o] = Math.min(255, Math.round(lum * 255));
+          SPR_S[o] = Math.min(255, Math.round(sp * 255));
+        }
+  }
+}
+// reciprocal for the colour run along a half bar
+const RECIP = new Int32Array(130);
+for (let i = 1; i < 130; i++) RECIP[i] = Math.floor((255 * 256) / i);
+
+function bead(fb, i, xq, col, kind) {
+  const b = xq >> 2, ph = xq & 3;
+  for (let jy = 0; jy < SPR_H; jy++) {
+    const y = PITCH * i - 2 + jy;
+    if (y < 0 || y >= H) continue;
+    for (let jx = 0; jx < SPR_W; jx++) {
+      const x = b - 4 + jx;
+      if (x < 0 || x >= W) continue;
+      const o = kind * SPR_N + (ph * SPR_H + jy) * SPR_W + jx;
+      const a = SPR_A[o];
+      if (a === 0) continue;
+      const l = SPR_L[o], s = SPR_S[o];
+      const p = (y * W + x) * 3;
+      for (let c = 0; c < 3; c++) {
+        let v = ((col[c] * l) >> 8) + s;
+        v = v > 255 ? 255 : v;
+        fb[p + c] += ((v - fb[p + c]) * a) >> 8;
+      }
+    }
+  }
+}
+
+// a bar is two rows, the upper lit and the lower in shade
+function half(fb, i, right, hq, c0, c1) {
+  const hcol = hq >> 2;
+  const rc = RECIP[hq < 1 ? 1 : hq];
+  const yA = PITCH * i + 1, yB = yA + 1;
+  for (let n = 0; n <= hcol; n++) {
+    const x = right ? 32 + n : 31 - n;
+    if (x < 0 || x >= W) continue;
+    const dq = 4 * n + 2;
+    const u = dq >= hq ? 255 : (dq * rc) >> 8;
+    const r = lerp8(c0[0], c1[0], u), g = lerp8(c0[1], c1[1], u), bl = lerp8(c0[2], c1[2], u);
+    let p = (yA * W + x) * 3;
+    fb[p] = r; fb[p + 1] = g; fb[p + 2] = bl;
+    p += W * 3;
+    fb[p] = (r * 150) >> 8; fb[p + 1] = (g * 150) >> 8; fb[p + 2] = (bl * 150) >> 8;
+  }
+}
+
+function drawScene(st) {
+  const fb = st.fb, th = st.th;
+  for (let y = 0; y < H; y++) {
+    const g = BG[y];
+    for (let x = 0; x < W; x++) {
+      const p = (y * W + x) * 3;
+      if (x === 31 || x === 32) {
+        fb[p] = WIRE[0]; fb[p + 1] = WIRE[1]; fb[p + 2] = WIRE[2];
+      } else {
+        fb[p] = g[0]; fb[p + 1] = g[1]; fb[p + 2] = g[2];
+      }
+    }
+  }
+  const hq = new Int32Array(N), dd = new Int32Array(N), nr = new Uint8Array(N);
+  for (let i = 0; i < N; i++) {
+    const a = F(th[i] * INV_TURN);
+    const fl = Math.floor(a);
+    const fr = F(a - fl);
+    const i0 = fl & 1023, i1 = (fl + 256) & 1023;
+    const sn = F(SINF[i0] + F(F(SINF[i0 + 1] - SINF[i0]) * fr));
+    const cs = F(SINF[i1] + F(F(SINF[i1 + 1] - SINF[i1]) * fr));
+    const ca = cs < 0 ? -cs : cs, sa = sn < 0 ? -sn : sn;
+    hq[i] = Math.floor(F(F(ca * 116) + 0.5));
+    dd[i] = Math.floor(F(F(sa * 255) + 0.5));
+    nr[i] = (sn >= 0) === (cs >= 0) ? 1 : 0;
+  }
+  // far halves and far beads first, then the near ones over them
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < N; i++) {
+      const near = pass === 1;
+      const right = near ? nr[i] === 1 : nr[i] === 0;
+      const d = dd[i], dn = d * 3 > 255 ? 255 : (d * 3) >> 0;
+      let end, bc;
+      if (near) {
+        end = [lerp8(CS[i][0], CN[i][0], (d * 5) >> 4), lerp8(CS[i][1], CN[i][1], (d * 5) >> 4), lerp8(CS[i][2], CN[i][2], (d * 5) >> 4)];
+        bc = [lerp8(CM[i][0], CN[i][0], dn), lerp8(CM[i][1], CN[i][1], dn), lerp8(CM[i][2], CN[i][2], dn)];
+      } else {
+        const sc = [(CS[i][0] * 160) >> 8, (CS[i][1] * 160) >> 8, (CS[i][2] * 170) >> 8];
+        end = [lerp8(sc[0], CF[i][0], (d * 5) >> 4), lerp8(sc[1], CF[i][1], (d * 5) >> 4), lerp8(sc[2], CF[i][2], (d * 5) >> 4)];
+        bc = [lerp8(CM[i][0], CF[i][0], dn), lerp8(CM[i][1], CF[i][1], dn), lerp8(CM[i][2], CF[i][2], dn)];
+      }
+      const c0 = near ? CS[i] : [(CS[i][0] * 200) >> 8, (CS[i][1] * 200) >> 8, (CS[i][2] * 210) >> 8];
+      half(fb, i, right, hq[i], c0, end);
+      const xq = 128 + (right ? hq[i] : -hq[i]);
+      bead(fb, i, xq, bc, pass);
+    }
+  }
+}
+
+export function draw(display, params) {
+  if (!params.st || !params.st.ready) update(0, null, params);
+  const st = params.st;
+  drawScene(st);
+  const fb = st.fb;
+  let o = 0;
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++, o += 3) display.setPixel(x, y, fb[o], fb[o + 1], fb[o + 2]);
+}
