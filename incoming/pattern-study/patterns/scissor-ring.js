@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Scissor Ring
 // Family:  hoberman
-// Idea:    A Hoberman ring of angulated scissor links, every link a rigid bend of two equal arms pinned to its partner at the bend and to the next unit at its ends, opens from a thick star-shaped knot into a thin lace of rhombi and closes again on one unfolding angle that keeps every pin exactly where its neighbours need it, with one to four rings of different sizes standing in a column, each at its own phase and turning slowly, so the same structure shows its two faces on one panel.
+// Idea:    A Hoberman ring of angulated scissor links, every link a rigid bend of two equal arms pinned to its partner at the bend and to the next unit at its ends, opens from a thick star-shaped knot into a thin lace of rhombi and closes again on one unfolding angle that keeps every pin exactly where its neighbours need it, with two to four rings of different sizes standing in a column, each at its own phase and turning slowly, so the same structure shows its two faces on one panel.
 // Author:  patternflow-lab
 // Date:    2026-12-04
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -9,16 +9,16 @@
 // Round:   346
 // ===============================
 // @matrix 64x128
-// @knobs Units=6..16, Kink=0.5..3, Tiers=1..4, Reach=0..1
+// @knobs Units=6..16, Kink=0.5..3, Tiers=2..4, Reach=0..1
 //
 // Knob 1: Units. How many scissor units close one ring, 6 at the opening up to 16. Few units make a coarse star or a hexagon, many make a fine lace of small rhombi. The bend of the links follows it, because a ring of N units can only close if its links turn by a whole number of 360/N degrees.
 // Knob 2: Kink. How far each link bends away from straight, in radians, from 0.5 to 3. A link can only bend by a whole number m of the ring's 360/N degree steps, so the knob snaps to the nearest one: 0.5 asks for a nearly straight link and gets one step, the plain Hoberman ring, a chain of rhombi, and 2, the opening, bends the links of 6 units by 120 degrees. With m above 1 every unit reaches over m neighbours and the ring closes as a star polygon, and when m and N share a factor it falls into several rings woven through one another (6 units at m = 2 are two triangles, 12 units at m = 4 are four). A bigger bend changes the ring's shape more and its size less: its pivots close to a quarter of their radius at 16 units and m = 1, and to nine tenths at 6 units and m = 2.
-// Knob 3: Tiers. How many rings stand in the column, 1 at the opening (one big ring) up to 4. Two to four rings share the 128 rows at different sizes, each folded to its own phase and turning its own way, so a tight knot and an open lace stand together.
+// Knob 3: Tiers. How many rings stand in the column, 2 at the opening (a big ring above and a smaller one below) up to 4. The rings share the 128 rows at different sizes, each folded to its own phase and turning its own way, so a tight knot and an open lace stand together.
 // Knob 4: Reach. How wide the ring unfolds. At 0 it swings through about a third of its travel on the folded side and stays a knot, 0.06 the opening is a little wider, and at 1 it goes from the closed knot to the open lace and back.
 //
 // The ring. The mechanism is solved once, in closed form. A unit is two congruent links pinned together at a pivot O. Each link is a rigid V at O: its two arms are the same length, the angle between them is 180 degrees less m times 360/N, and its two ends are pins shared with the units m places before and after. The pivots stand on N rays 360/N degrees apart and the pins on the rays half way between. One angle, w, opens the ring: the pivot is at radius R cos w, the outer pin at R cos(h - w) and the inner at R cos(h + w), with h = 180 m / N degrees. The centre of the ring and the three pins of a link stay on one circle whatever w is, which is why every arm stays R sin h long and every pin is where the units that share it need it, from the flat ring at w = 0 to the pins closing on the centre at w = 90 degrees less h. Nothing is relaxed or stepped. Over N from 5 to 16 and every m the arm lengths agree to a millionth of a LED.
 //
-// The drawing. A link is gold at its outer end and teal at its inner end with a pale metal highlight at the pivot, and each arm is a rounded segment about two LEDs thick whose profile, shading and colour ramp are baked into tables, a little thinner when many arms crowd the panel. Only the slanted strip an arm covers is walked, and each LED in it costs a projection, a squared distance and a table read. The pins are white dots. Behind them lies a dark ultramarine with a soft glow at the centre of each ring, a tall oval when one ring stands alone. The rings fold every 11.3, 13.1, 14.9 and 17.3 s with slower swings every 43.8, 51.1, 38.0 and 47.2 s, and turn once in about 98, 130, 113 and 148 s, so the picture never comes back the same.
+// The drawing. A link is gold at its outer end and teal at its inner end with a pale metal highlight at the pivot, and each arm is a rounded segment about two LEDs thick whose profile, shading and colour ramp are baked into tables, a little thinner when many arms crowd the panel. Only the slanted strip an arm covers is walked, and each LED in it costs a projection, a squared distance and a table read. The pins are white dots. Behind them lies a dark ultramarine with a soft glow at the centre of each ring. The rings fold every 11.3, 13.1, 14.9 and 17.3 s with slower swings every 43.8, 51.1, 38.0 and 47.2 s, and turn once in about 98, 130, 113 and 148 s, so the picture never comes back the same.
 //
 // The device twin, scissor-ring.h, draws the same frames: the clocks count microseconds in 32 bits, the pins come from a 1024-step sine read with linear interpolation in Q14, the arms are in Q8 LEDs, and nothing in a frame is random or floating point.
 
@@ -94,8 +94,8 @@ const GLOW = new Uint8Array(256 * 3);
 const BG = [3, 6, 28];
 
 // where the rings stand: centre row and radius in LEDs, for 1 to 4 rings
-const LAY_CY = [[64], [34, 98], [22, 63, 105], [19, 48, 79, 110]];
-const LAY_S = [[29], [29, 26], [19, 16, 20], [13, 11, 14, 12]];
+const LAY_CY = [[64], [33, 99], [22, 63, 105], [19, 48, 79, 110]];
+const LAY_S = [[29], [29, 24], [19, 16, 20], [13, 11, 14, 12]];
 // clock rates, per microsecond in 2^32 a turn: folds, slow swings, turns
 const RATE_A = [380, 328, 288, 248];
 const RATE_B = [98, 84, 113, 91];
@@ -157,7 +157,7 @@ export function setup(params) {
 export function update(dt, input, params) {
   if (!params.st) params.st = newState();
   const st = params.st;
-  const kv = (input && input.knobValues) || [6, 2, 1, 0.06];
+  const kv = (input && input.knobValues) || [6, 2, 2, 0.06];
   let N = Math.floor(kv[0] + 0.5);
   N = N < 6 ? 6 : N > 16 ? 16 : N;
   const kq = Math.floor((kv[1] < 0.5 ? 0.5 : kv[1] > 3 ? 3 : kv[1]) * 65536 + 0.5);
@@ -165,7 +165,7 @@ export function update(dt, input, params) {
   const mMax = (N - 1) >> 1;
   m = m < 1 ? 1 : m > mMax ? mMax : m;
   let T = Math.floor(kv[2] + 0.5);
-  T = T < 1 ? 1 : T > 4 ? 4 : T;
+  T = T < 2 ? 2 : T > 4 ? 4 : T;
   const reach = kv[3] < 0 ? 0 : kv[3] > 1 ? 1 : kv[3];
   const r14 = Math.floor(reach * 16384 + 0.5);
   st.span14 = 5900 + ((r14 * 10484) >> 14);
