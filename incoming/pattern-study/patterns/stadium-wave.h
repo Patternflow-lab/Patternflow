@@ -18,13 +18,15 @@
 // (a table read for the time it reached the seat, one for the strength it
 // still has, a hash for this seat's share in this front, a few multiplies),
 // then the floodlight lattice (45 knots, three colours each). Drawing is one
-// table read and one lattice blend a LED. Turning Bowl or Rows rebuilds the
-// stand, the 8192-cell map and the seats, once per step of the knob: about
-// 4 ms on the board, a frame of its own. Worst case is Rows 8 with six
-// fronts: about 780 seats a front.
+// table read and three lattice blends a LED. Turning Bowl or Rows rebuilds
+// the stand, the 8192-cell map and the seats, once per step of the knob: it
+// costs about five frames' time, in the one frame where the step lands. Worst
+// case is every knob up: 542 seats and up to six live fronts, about 9.2 ms on
+// the board. The first frame also runs the 600 steps that bring the fronts
+// to where a running panel would have them.
 // Buffers from PFMem in setup(), 16 KB: the map of cells. Statics come to
-// 17 KB: the seats' arrays, the zone tables, the colour tables and the
-// lattice. The clocks wrap by themselves.
+// 26.8 KB: the seats' arrays (1024 of each), the zone tables, the colour
+// tables and the lattice. The clocks wrap by themselves.
 
 #pragma once
 #include <Arduino.h>
