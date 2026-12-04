@@ -799,5 +799,10 @@
   "crochet": { "label": "코바늘뜨기", "color": "#c2415d" },
   "phugoid": { "label": "필고이드 비행", "color": "#ff9e5e" },
   "feather": { "label": "깃털", "color": "#3b5bdb" },
-  "windchime": { "label": "윈드차임", "color": "#9fb4c7" }
+  "windchime": { "label": "윈드차임", "color": "#9fb4c7" },
+  "demoscene": { "label": "데모신 효과", "color": "#ff3da8" },
+  "sparkler": { "label": "불꽃 막대", "color": "#ffa51f" },
+  "medusa": { "label": "해파리 추진", "color": "#9b6bff" },
+  "oobleck": { "label": "녹말 반죽", "color": "#c9d8e8" },
+  "hoberman": { "label": "호버먼 고리", "color": "#e0b030" }
 }
