@@ -210,13 +210,13 @@ static void substep() {
   ev -= STEP_US;
   if (ev <= 0) event();
 
-  // the hand: a spring on the first rod, critically damped, steered to the step it is on and a tremble
+  // the hand: a spring on the first rod, critically damped, steered to the step it is on, and the tremble added straight on
   const float tr = a1 * SINF[p1 >> 22] + a2 * SINF[p2 >> 22];
   if (rel > 0) {
     rel -= STEP_US;
     if (rel <= 0) sgn = 0;
   }
-  const float target = (float)sgn * wr + tr;
+  const float target = (float)sgn * wr;
   const float hacc = HAND_W2 * (target - hA) - HAND_2W * hV;
   hV = hV + DT * hacc;
   hA = hA + DT * hV;
@@ -231,7 +231,7 @@ static void substep() {
     om[i] = om[i] + DT * ac;
   }
   for (int i = 1; i < N; i++) th[i] = th[i] + DT * om[i];
-  th[0] = hA;
+  th[0] = hA + tr;
   om[0] = hV;
 }
 
@@ -242,7 +242,7 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 3, &reflect, 0.0f, 1.0f, 1.0f / 48.0f);
 
   wr = wring;
-  a1 = 0.9f + 0.04f * wring;
+  a1 = 0.6f + 0.03f * wring;
   a2 = 0.6f * a1;
   // the tremble runs at the pace that lets a wave of its length pass the weight
   inc1 = (uint32_t)(PHASE_RATE * sqrtf(weight + CK1SQ));

@@ -106,13 +106,13 @@ function substep(st) {
   st.ev -= STEP_US;
   if (st.ev <= 0) event(st);
 
-  // the hand: a spring on the first rod, critically damped, steered to the step it is on and a tremble
+  // the hand: a spring on the first rod, critically damped, steered to the step it is on, and the tremble added straight on
   const tr = F(F(st.a1 * SINF[st.p1 >>> 22]) + F(st.a2 * SINF[st.p2 >>> 22]));
   if (st.rel > 0) {
     st.rel -= STEP_US;
     if (st.rel <= 0) st.sgn = 0;
   }
-  const target = F(F(st.sgn * st.wring) + tr);
+  const target = F(st.sgn * st.wring);
   const hacc = F(F(HAND_W2 * F(target - st.hA)) - F(HAND_2W * st.hV));
   st.hV = F(st.hV + F(DT * hacc));
   st.hA = F(st.hA + F(DT * st.hV));
@@ -128,7 +128,7 @@ function substep(st) {
     om[i] = F(om[i] + F(DT * acc));
   }
   for (let i = 1; i < N; i++) th[i] = F(th[i] + F(DT * om[i]));
-  th[0] = st.hA;
+  th[0] = F(st.hA + tr);
   om[0] = st.hV;
 }
 
@@ -146,7 +146,7 @@ export function update(dt, input, params) {
   const reflect = F(kv[3] < 0 ? 0 : kv[3] > 1 ? 1 : kv[3]);
 
   st.wring = wring;
-  st.a1 = F(0.9 + F(0.04 * wring));
+  st.a1 = F(0.6 + F(0.03 * wring));
   st.a2 = F(0.6 * st.a1);
   // the tremble runs at the pace that lets a wave of its length pass the weight
   st.inc1 = Math.floor(F(PHASE_RATE * F(Math.sqrt(F(weight + CK1SQ))))) >>> 0;
