@@ -55,8 +55,8 @@ uint8_t BALL[45 * 45];
 uint8_t* fb = nullptr;  // 64 by 128 by 3, from PFMem
 
 static const int32_t RATE[3][2] = {{671, 257}, {443, 184}, {877, 314}};
-static const int32_t OM1[3] = {38604, 25471, 50421};
-static const int32_t OM2[3] = {6657, 4772, 8115};
+static const int32_t OM1[3] = {38604, 25471, 184878};
+static const int32_t OM2[3] = {6657, 4772, 29756};
 static const int RING_COL[4][3] = {{170, 215, 255}, {24, 120, 255}, {255, 168, 16}, {255, 60, 110}};
 static const int RAD_R[3][4] = {{28, 28, 20, 20}, {28, 28, 21, 14}, {28, 23, 18, 13}};
 static const int RAD_P[3][4] = {{0, 1, 1, 0}, {0, 1, 1, 1}, {1, 1, 1, 1}};
@@ -68,7 +68,7 @@ constexpr int32_t Q = 67108864;
 bool ready = false;
 int nrings = 3, trailLen = 20, swayQ = 141, base16 = 0, b0 = 0;
 int32_t q[4] = {Q, 0, 0, 0};
-uint32_t ph[6] = {0x5a5d52f8u, 0x9e05243du, 0x62cfe94du, 0x720cff1du, 0x8bbebb36u, 0xb7b9329cu};
+uint32_t ph[6] = {0xf23ca925u, 0x711dbe5cu, 0xf9ad5af5u, 0xdd1af0abu, 0x5fc4f6f6u, 0x83138e03u};
 uint32_t spin = 0;
 int aHold = 0;
 uint32_t tgt[4] = {0, 0, 0, 0}, ang[4] = {0, 0, 0, 0};

@@ -116,7 +116,7 @@ for (let j = 0; j < 45; j++)
 // velocity (Q16 rad/s) one radian of excursion needs
 const PER = [[6.4, 16.7], [9.7, 23.3], [4.9, 13.7]];
 const RATE = PER.map((p) => p.map((t) => Math.round(4294967296 / (t * 1e6))));
-const AXW = [0.6, 0.6, 0.6];
+const AXW = [0.6, 0.6, 2.2];
 const OM1 = PER.map((p, i) => Math.round(AXW[i] * ((2 * Math.PI) / p[0]) * 65536));
 const OM2 = PER.map((p, i) => Math.round(AXW[i] * 0.45 * ((2 * Math.PI) / p[1]) * 65536));
 const RING_COL = [[170, 215, 255], [24, 120, 255], [255, 168, 16], [255, 60, 110]];
@@ -183,7 +183,7 @@ function newState() {
   return {
     ready: false, rings: 3, lock16: 0, trailLen: 20, swayQ: 154, base: 0, b0: 0,
     q: [Q, 0, 0, 0],
-    ph: [0x5a5d52f8, 0x9e05243d, 0x62cfe94d, 0x720cff1d, 0x8bbebb36, 0xb7b9329c],
+    ph: [0xf23ca925, 0x711dbe5c, 0xf9ad5af5, 0xdd1af0ab, 0x5fc4f6f6, 0x83138e03],
     spin: 0, aHold: 0,
     tgt: [0, 0, 0, 0], ang: [0, 0, 0, 0], vel: [0, 0, 0, 0],
     pres: [0, 65536, 65536, 65536], rad: [28 * 16, 28 * 16, 21 * 16, 14 * 16], rotor: 8 * 16,
