@@ -59,13 +59,6 @@ for (let i = 0; i < 1024; i++) {
 // a smooth step over 64 slices, Q8
 const SM = new Int32Array(65);
 for (let i = 0; i <= 64; i++) SM[i] = (i * i * (192 - 2 * i)) >> 10;
-// a floodlight pool's profile by distance in LED, Q8
-const BELL = new Int32Array(128);
-for (let d = 0; d < 128; d++) {
-  const x = d < 80 ? 6400 - d * d : 0;
-  BELL[d] = ((x * x) / 160000) | 0;
-}
-
 // the sixteen zones of the ring, clockwise from the top middle: how warm, how fast (Q8, 256 is 60 LED a second),
 // and how many seats wear the home and the away colours (Q8)
 const ZRESP = [235, 200, 120, 90, 85, 130, 215, 245, 255, 225, 120, 20, 25, 110, 200, 235];
@@ -139,11 +132,11 @@ let NP = 0;
 
 function newState() {
   return {
-    kq: -99, rows: 0, fq: -1, hq: 99, salt: 0, ns: 0, nrows: 0,
+    kq: -99, rows: 0, fq: -1, salt: 0, ns: 0,
     lavg4: 6000, hold: 560000,
     TTAB: new Int32Array(NB + 1), DAB: new Int32Array(NB + 1), ttot: 1, dlap: 1,
     SPD: new Int32Array(NB), RESP: new Int32Array(NB), HM: new Int32Array(NB), AW: new Int32Array(NB),
-    SB: new Uint8Array(MAXS), SR: new Uint16Array(MAXS), SJ: new Uint8Array(MAXS), SP: new Uint8Array(MAXS), SI: new Uint16Array(MAXS), SW: new Uint8Array(MAXS), MK: new Int32Array(32),
+    SB: new Uint8Array(MAXS), SR: new Uint16Array(MAXS), SJ: new Uint8Array(MAXS), SP: new Uint8Array(MAXS), SI: new Uint16Array(MAXS), MK: new Int32Array(32),
     POSE: new Uint8Array(MAXS), LIVE: new Uint16Array(MAXS),
     MAP: new Uint16Array(W * H),
     // fronts: origin bin, nominal time run, nominal time it ends, strength at birth, speed (Q10), alive
@@ -294,7 +287,6 @@ function buildBowl(st, kq, rows) {
       else pal = 4 + ((((h1 >>> 9) & 1023) * 12) >> 10);
       st.SP[s] = pal | (((h1 >>> 20) & 3) << 4);
       st.SI[s] = (h1 >>> 22) & 1023;
-      st.SW[s] = r;
       // the cell: head in the middle, shoulders, torso, and the arms and hands that only show when standing
       const cx = xq >> 4, cy = yq >> 4;
       for (let v = 0; v < 3; v++)
@@ -309,7 +301,6 @@ function buildBowl(st, kq, rows) {
     }
   }
   st.ns = ns;
-  st.nrows = rows;
   st.lavg4 = (ltot / rows / 16) | 0;
 }
 
@@ -379,7 +370,7 @@ function spawn(st, fq) {
     st.fe[slot] = endOf(st, o, s0);
     st.fz[slot] = ++st.serial;
   }
-  st.timer = (((1800000 - fq * 14000) >> 4) * (512 + (rE >>> 22))) >> 6;
+  st.timer = (((1800000 - fq * 19000) >> 4) * (512 + (rE >>> 22))) >> 6;
 }
 
 function stepFronts(st, us, fq) {
@@ -433,7 +424,7 @@ export function update(dt, input, params) {
     st.fq = fq;
     buildTables(st, fq);
   }
-  st.hold = 500000 + hq * 50000;
+  st.hold = 1000000 + hq * 120000;
 
   st.oG = (st.oG + Math.imul(us, 330)) >>> 0;
   st.oI = (st.oI + Math.imul(us, 2260)) >>> 0;
