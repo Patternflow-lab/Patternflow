@@ -14,8 +14,8 @@
 // interpolated read of a 1024-step sine and about ten float operations a rod,
 // about 500 operations a step and two steps a frame at 60 fps. The first
 // update runs 960 steps (8 s) once, so the waves are already out when the
-// first frame is drawn. update() makes two sqrtf calls a frame (the pace of the
-// hand's tremble) and 42 float divisions (the inertia of each rod); nothing
+// first frame is drawn. update() makes three sqrtf calls a frame (the pace of the
+// hand's three tremble waves) and 42 float divisions (the inertia of each rod); nothing
 // else calls libm after setup(). A frame is built in a 24 KB buffer from
 // PFMem: the ground and the wire from a row table, then per rod two half bars
 // (two rows, a colour run from a reciprocal table) and two bead sprites (9 by 8
@@ -51,7 +51,7 @@ constexpr int SPONGE = 11;
 
 constexpr float DT = 0.008333f;
 constexpr float C2 = 90.0f;
-constexpr float G0 = 0.2f;
+constexpr float G0 = 0.14f;
 constexpr float GS = 4.0f;
 constexpr float HAND_W2 = 12.25f;
 constexpr float HAND_2W = 7.0f;
@@ -59,8 +59,10 @@ constexpr float MED_GAIN = 9.0f;
 constexpr float INV_TURN = 162.97466f;
 constexpr float KWAVE1 = 0.314f;
 constexpr float KWAVE2 = 0.5f;
+constexpr float KWAVE3 = 0.12f;
 constexpr float CK1SQ = C2 * (KWAVE1 * KWAVE1);
 constexpr float CK2SQ = C2 * (KWAVE2 * KWAVE2);
+constexpr float CK3SQ = C2 * (KWAVE3 * KWAVE3);
 constexpr float PHASE_RATE = 5.696e6f;
 
 constexpr int SPR_W = 9;
@@ -84,10 +86,10 @@ int16_t RECIP[130];
 uint8_t* fb = nullptr;  // the frame being built, 64 by 128 by 3, from PFMem
 
 float th[N], om[N], c2[N], wv[N], gm[N];
-float hA = 0.0f, hV = 0.0f, a1 = 0.0f, a2 = 0.0f, wr = 2.0f;
+float hA = 0.0f, hV = 0.0f, a1 = 0.0f, a2 = 0.0f, a3 = 0.0f, wr = 2.0f;
 int sgn = 0;
 int32_t rel = 0, ev = 400000, acc = 0;
-uint32_t p1 = 0x2545f491u, p2 = 0x6c8e9cf5u, inc1 = 0, inc2 = 0;
+uint32_t p1 = 0x2545f491u, p2 = 0x6c8e9cf5u, p3 = 0x3b9aca07u, inc1 = 0, inc2 = 0, inc3 = 0;
 bool ready = false;
 int hq[N], dd[N];
 uint8_t nr[N];
@@ -181,9 +183,9 @@ void setup() {
   for (int i = 0; i < N; i++) {
     th[i] = 0.0f; om[i] = 0.0f; c2[i] = 0.0f; wv[i] = 0.0f; gm[i] = 0.0f;
   }
-  hA = 0.0f; hV = 0.0f; a1 = 0.0f; a2 = 0.0f; wr = 2.0f;
+  hA = 0.0f; hV = 0.0f; a1 = 0.0f; a2 = 0.0f; a3 = 0.0f; wr = 2.0f;
   sgn = 0; rel = 0; ev = 400000; acc = 0;
-  p1 = 0x2545f491u; p2 = 0x6c8e9cf5u; inc1 = 0; inc2 = 0;
+  p1 = 0x2545f491u; p2 = 0x6c8e9cf5u; p3 = 0x3b9aca07u; inc1 = 0; inc2 = 0; inc3 = 0;
   ready = false;
 }
 
@@ -207,11 +209,12 @@ static inline void event() {
 static void substep() {
   p1 += inc1;
   p2 += inc2;
+  p3 += inc3;
   ev -= STEP_US;
   if (ev <= 0) event();
 
   // the hand: a spring on the first rod, critically damped, steered to the step it is on, and the tremble added straight on
-  const float tr = a1 * SINF[p1 >> 22] + a2 * SINF[p2 >> 22];
+  const float tr = a1 * SINF[p1 >> 22] + a2 * SINF[p2 >> 22] + a3 * SINF[p3 >> 22];
   if (rel > 0) {
     rel -= STEP_US;
     if (rel <= 0) sgn = 0;
@@ -242,11 +245,13 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 3, &reflect, 0.0f, 1.0f, 1.0f / 48.0f);
 
   wr = wring;
-  a1 = 0.6f + 0.03f * wring;
+  a1 = 0.95f + 0.03f * wring;
   a2 = 0.6f * a1;
+  a3 = 0.5f * a1;
   // the tremble runs at the pace that lets a wave of its length pass the weight
   inc1 = (uint32_t)(PHASE_RATE * sqrtf(weight + CK1SQ));
   inc2 = (uint32_t)(PHASE_RATE * sqrtf(weight + CK2SQ));
+  inc3 = (uint32_t)(PHASE_RATE * sqrtf(weight + CK3SQ));
 
   const float soft = 1.0f - reflect;
   for (int i = 0; i < N; i++) {

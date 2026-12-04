@@ -18,7 +18,7 @@
 //
 // The picture. 42 rods stand one above another on 3 LEDs each, every one a bar 2 LEDs thick, the upper row lit and the lower in shade, clamped at the middle to a dim wire 2 LEDs wide down the panel. A rod turned by theta from the plane of the panel shows as a bar of half-length 29 cos(theta) LEDs with one end towards you and one away, so the bar shortens as it turns, shrinks to a point at a quarter turn and grows again with its ends swapped. The end towards you is a bead 4.5 LEDs across and warm, coral at the top of the ribbon and amber lower down; the end away is a smaller deep violet bead; the bar is silver blue, drifting to teal-grey in the middle and lavender at the bottom, and runs into the colour of the end it leans to. Far halves and beads are painted first and near ones over them, so a rod at a quarter turn is one coral bead on the wire, and the edge of the ribbon is a string of beads, coral and amber on the near side and violet on the far side, that trades sides as the twist goes by.
 //
-// The motion. Each rod follows theta'' = c^2 (theta above + theta below - 2 theta) / inertia - weight sin(theta) / inertia - friction theta', stepped 120 times a second, with c at 9.5 rods a second, friction 0.2 a second everywhere and the angles never wrapped. The hand is a spring on the first rod that follows its target with no overshoot, and on top of the steps the first rod trembles by 0.4 to 0.9 radians in two waves 20 and 12.6 rods long, each at the pace that lets a wave of its length run down the chain whatever the weight; that tremble is what keeps the machine moving between steps. The chain is run for 8 s before the first frame, so the waves are already out. The hand's random numbers are 32-bit draws, an interval and a side for each step.
+// The motion. Each rod follows theta'' = c^2 (theta above + theta below - 2 theta) / inertia - weight sin(theta) / inertia - friction theta', stepped 120 times a second, with c at 9.5 rods a second, friction 0.14 a second everywhere and the angles never wrapped. The hand is a spring on the first rod that follows its target with no overshoot, and on top of the steps the first rod trembles in three waves 52, 20 and 12.6 rods long, of about 0.5, 1 and 0.6 radians, each at the pace that lets a wave of its length run down the chain whatever the weight; that tremble is what keeps the machine moving between steps. The chain is run for 8 s before the first frame, so the waves are already out. The hand's random numbers are 32-bit draws, an interval and a side for each step.
 //
 // The device twin, wave-machine.h, draws the same frames: the state is 42 angles and speeds in single precision stepped in the same order as here (Math.fround on every operation), the sine is a 1024-step table read with one interpolation, the picture is integer arithmetic on sprite and colour tables built at load, and every random number is one 32-bit draw, so a .h that draws esp_random() where this draws Math.random() matches it frame for frame.
 
@@ -33,7 +33,7 @@ const F = Math.fround;
 // ---------------------------------------------------------------- the chain
 const DT = F(0.008333);
 const C2 = F(90);
-const G0 = F(0.2);
+const G0 = F(0.14);
 const GS = F(4);
 const SPONGE = 11;
 const HAND_W2 = F(12.25);
@@ -42,8 +42,10 @@ const MED_GAIN = F(9);
 const INV_TURN = F(162.97466);
 const KWAVE1 = F(0.314);
 const KWAVE2 = F(0.5);
+const KWAVE3 = F(0.12);
 const CK1SQ = F(C2 * F(KWAVE1 * KWAVE1));
 const CK2SQ = F(C2 * F(KWAVE2 * KWAVE2));
+const CK3SQ = F(C2 * F(KWAVE3 * KWAVE3));
 const PHASE_RATE = F(5.696e6);
 
 // sine in Q14, 1024 steps a turn, read as a float table with one more step so a read can interpolate
@@ -78,7 +80,7 @@ function newState() {
     sgn: 0, rel: 0, wring: 2,
     ev: 400000,
     acc: 0,
-    p1: 0x2545f491, p2: 0x6c8e9cf5, inc1: 0, inc2: 0, a1: 0, a2: 0,
+    p1: 0x2545f491, p2: 0x6c8e9cf5, p3: 0x3b9aca07, inc1: 0, inc2: 0, inc3: 0, a1: 0, a2: 0, a3: 0,
     ready: false,
     fb: new Uint8Array(W * H * 3),
     hq: new Int32Array(N), dd: new Int32Array(N), nr: new Uint8Array(N),
@@ -103,11 +105,12 @@ function substep(st) {
   const th = st.th, om = st.om, c2 = st.c2, wv = st.wv, gm = st.gm;
   st.p1 = (st.p1 + st.inc1) >>> 0;
   st.p2 = (st.p2 + st.inc2) >>> 0;
+  st.p3 = (st.p3 + st.inc3) >>> 0;
   st.ev -= STEP_US;
   if (st.ev <= 0) event(st);
 
   // the hand: a spring on the first rod, critically damped, steered to the step it is on, and the tremble added straight on
-  const tr = F(F(st.a1 * SINF[st.p1 >>> 22]) + F(st.a2 * SINF[st.p2 >>> 22]));
+  const tr = F(F(F(st.a1 * SINF[st.p1 >>> 22]) + F(st.a2 * SINF[st.p2 >>> 22])) + F(st.a3 * SINF[st.p3 >>> 22]));
   if (st.rel > 0) {
     st.rel -= STEP_US;
     if (st.rel <= 0) st.sgn = 0;
@@ -146,11 +149,13 @@ export function update(dt, input, params) {
   const reflect = F(kv[3] < 0 ? 0 : kv[3] > 1 ? 1 : kv[3]);
 
   st.wring = wring;
-  st.a1 = F(0.6 + F(0.03 * wring));
+  st.a1 = F(0.95 + F(0.03 * wring));
   st.a2 = F(0.6 * st.a1);
+  st.a3 = F(0.5 * st.a1);
   // the tremble runs at the pace that lets a wave of its length pass the weight
   st.inc1 = Math.floor(F(PHASE_RATE * F(Math.sqrt(F(weight + CK1SQ))))) >>> 0;
   st.inc2 = Math.floor(F(PHASE_RATE * F(Math.sqrt(F(weight + CK2SQ))))) >>> 0;
+  st.inc3 = Math.floor(F(PHASE_RATE * F(Math.sqrt(F(weight + CK3SQ))))) >>> 0;
 
   const soft = F(1 - reflect);
   for (let i = 0; i < N; i++) {
