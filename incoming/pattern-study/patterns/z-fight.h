@@ -45,9 +45,9 @@ int16_t SIN[1024];      // Q14, 1024 steps a turn
 uint32_t RC[1024];      // 2^24 / w for a w in Q14 by its top eleven bits
 
 // the colours: ground A, ground B, a tie, the dark beyond the far plane
-const int CA0[3] = {0, 124, 120}, CA1[3] = {12, 104, 150};
-const int CB0[3] = {226, 82, 58}, CB1[3] = {232, 70, 104};
-const int CX0[3] = {255, 236, 184}, CX1[3] = {255, 226, 200};
+const int CA0[3] = {0, 138, 130}, CA1[3] = {12, 116, 164};
+const int CB0[3] = {222, 84, 60}, CB1[3] = {230, 72, 102};
+const int CX0[3] = {248, 228, 178}, CX1[3] = {248, 220, 196};
 const int BG[3] = {10, 8, 34};
 
 // the knobs as the picture reads them
@@ -79,11 +79,11 @@ void setup() {
   for (int i = 0; i < 1024; i++)
     SIN[i] = (int16_t)PFMath::ifloor(sinf((float)i * (TWO_PI / 1024.0f)) * 16384.0f + 0.5f);
   for (int i = 0; i < 1024; i++) RC[i] = (uint32_t)(17179869184ULL / (uint64_t)(1024 + i));
-  cY1 = 0x518095d2u; cY2 = 0x3d2a3b09u; cP = 0xeefa88d4u; cR = 0x8e605e23u; cOx = 0x0e40ad26u; cOz = 0xa36ae24du;
-  cTA = 0x388c1f48u; cTB = 0xfe0b3a07u; cWa1 = 0x46ceafbau; cWa2 = 0x581bfbd1u; cWb1 = 0x739902fcu; cPa1 = 0x5d00822bu;
-  cPa2 = 0xdf85b18eu; cPb1 = 0x31d58b95u; cEA = 0x7b7167f0u; cEB = 0xd70ada8fu; cOf = 0xd30806a2u; cH = 0xcc4dd599u;
-  cPu = 0x7b6ec224u; cPv = 0x97ed2733u; cL = 0x451342f6u; cCa = 0xf51d5dddu; cCb = 0x8ce7c598u; cCx = 0x08c68c17u;
-  cMA = 0x78943a8au; cMB = 0x22c2e861u; cSd1 = 0x5a64664cu; cSd2 = 0xd1b66d3bu; cSp1 = 0x3cfb015eu; cSp2 = 0x79e77925u;
+  cY1 = 0xeaa52ed0u; cY2 = 0x89c933efu; cP = 0x78aed082u; cR = 0x611555f9u; cOx = 0x10168704u; cOz = 0x36c36693u;
+  cTA = 0xe394bad6u; cTB = 0x4c53b43du; cWa1 = 0x10746878u; cWa2 = 0xa7b01177u; cWb1 = 0x9bf4406au; cPa1 = 0xc3da74c1u;
+  cPa2 = 0x9fe4c72cu; cPb1 = 0xf5b4989bu; cEA = 0x928b753eu; cEB = 0xb1489b85u; cOf = 0x5b12d720u; cH = 0x603a9fffu;
+  cPu = 0x1b0fad52u; cPv = 0xc84b6c89u; cL = 0x0ee30c54u; cCa = 0xa9140ba3u; cCb = 0xf2017ca6u; cCx = 0x4a626bcdu;
+  cMA = 0xc1671ac8u; cMB = 0xc0deff87u; cSd1 = 0xd5c0b73au; cSd2 = 0xc4e35d51u; cSp1 = 0xf011f67cu; cSp2 = 0xa7a9dfabu;
   for (int x = 0; x < FRAME_W; x++) {
     prevA[x] = 0;
     prevB[x] = 0;
@@ -92,12 +92,12 @@ void setup() {
 
 void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 0, &bitsK, 4.0f, 8.0f, 4.0f / 48.0f);
-  PFParams::apply(input, 1, &nearK, 0.5f, 4.0f, 3.5f / 48.0f);
+  PFParams::apply(input, 1, &nearK, 0.5f, 3.0f, 2.5f / 48.0f);
   PFParams::apply(input, 2, &gapK, 0.2f, 1.0f, 0.8f / 48.0f);
   PFParams::apply(input, 3, &foldK, 0.0f, 1.0f, 1.0f / 48.0f);
   int b = PFMath::ifloor(bitsK + 0.5f);
   bitsI = b < 4 ? 4 : b > 8 ? 8 : b;
-  const float nv = nearK < 0.5f ? 0.5f : nearK > 4.0f ? 4.0f : nearK;
+  const float nv = nearK < 0.5f ? 0.5f : nearK > 3.0f ? 3.0f : nearK;
   n12 = PFMath::ifloor(nv * 778.0f + 0.5f);
   const float gv = gapK < 0.2f ? 0.2f : gapK > 1.0f ? 1.0f : gapK;
   g12 = PFMath::ifloor(gv * 4096.0f + 0.5f);
@@ -112,25 +112,25 @@ void update(float dt, const InputFrame& input) {
   cOx += us * 101u;
   cOz += us * 67u;
   cTA += us * 57u;
-  cTB -= us * 47u;
+  cTB -= us * 137u;
   cWa1 += us * 29u;
   cWa2 += us * 37u;
   cWb1 -= us * 31u;
   cPa1 += us * 83u;
   cPa2 -= us * 71u;
   cPb1 += us * 109u;
-  cEA += us * 23u;
-  cEB -= us * 19u;
-  cOf += us * 21u;
-  cH += us * 27u;
+  cEA += us * 89u;
+  cEB -= us * 97u;
+  cOf += us * 103u;
+  cH += us * 107u;
   cPu += us * 49u;
   cPv -= us * 59u;
   cL += us * 25u;
   cCa += us * 35u;
   cCb -= us * 45u;
   cCx += us * 55u;
-  cMA += us * 33u;
-  cMB -= us * 39u;
+  cMA += us * 127u;
+  cMB -= us * 113u;
   cSd1 += us * 17u;
   cSd2 -= us * 13u;
   cSp1 += us * 73u;
@@ -152,10 +152,12 @@ void draw() {
   }
 
   // the depth buffer: w = 1/z in Q14 from 1/far to 1/near, a straight line in w or in z, Fold between
+  const int oh = 16384 + (sinq(cH) >> 2);
+  const int nh = (n12 * oh) >> 14;
   const int WLO = 273;
-  const int WHI = 67108864 / n12;
-  const int NT = n12 >> 2;
-  const int KL = (int)(((int64_t)S * 16384 * 4096) / (245760 - n12));
+  const int WHI = 67108864 / nh;
+  const int NT = nh >> 2;
+  const int KL = (int)(((int64_t)S * 16384 * 4096) / (245760 - nh));
   // d = (1 - Fold) * the straight line in w + Fold * the straight line in z, each share folded into its constants
   const int CS = ((S << 8) * (4096 - f12)) >> 12;
   const int BH = ((int)(((int64_t)S * 256 * 16384) / WHI) * (4096 - f12)) >> 12;
@@ -163,7 +165,7 @@ void draw() {
 
   // the camera
   const uint32_t yaw = (uint32_t)sinq(cY1) * 37550u + (uint32_t)sinq(cY2) * 18775u;
-  const uint32_t pit = 581030484u + (uint32_t)sinq(cP) * 5841u;
+  const uint32_t pit = 620000000u + (uint32_t)sinq(cP) * 5841u;
   const uint32_t rol = (uint32_t)sinq(cR) * 4172u;
   const int ox6 = (sinq(cOx) * 160) >> 14;
   const int oz6 = (sinq(cOz) * 96) >> 14;
@@ -182,7 +184,6 @@ void draw() {
   // the two planes, each through the point the panel's middle looks at, the second leaning a little further than the first
   const int tlA = (3600 * (12288 + (sinq(cMA) >> 2))) >> 14;
   const int tlD = ((100 + ((((5800 * g12) >> 12) * g12) >> 12)) * (12288 + (sinq(cMB) >> 2))) >> 14;
-  const int oh = 16384 + (sinq(cH) >> 2);
   const int sxA = (tlA * cosq(cTA)) >> 14, szA = (tlA * sinq(cTA)) >> 14;
   const int sxB = sxA + ((tlD * cosq(cTB)) >> 14), szB = szA + ((tlD * sinq(cTB)) >> 14);
   const int kg = 900 + ((((g12 * g12) >> 12) * 3) >> 2);
@@ -193,9 +194,11 @@ void draw() {
   int pfy = sp + ((pu * rty) >> 14) - ((pv * upy) >> 14);
   pfy = pfy < 3277 ? 3277 : pfy;
   const int tc = (oh * 16384) / pfy;
-  int nA = oh + ((tc * ((sxA * pfx + szA * pfz) >> 14)) >> 14);
-  int nB = oh - cB + ((tc * ((sxB * pfx + szB * pfz) >> 14)) >> 14);
-  nA = nA < 6554 ? 6554 : nA;
+  const int nA0 = oh + ((tc * ((sxA * pfx + szA * pfz) >> 14)) >> 14);
+  const int nB0 = oh - cB + ((tc * ((sxB * pfx + szB * pfz) >> 14)) >> 14);
+  const int nLo = (oh * 13926) >> 14, nHi = (oh * 20480) >> 14;
+  const int nA = nA0 < nLo ? nLo : nA0 > nHi ? nHi : nA0;
+  int nB = nA + (nB0 - nA0);
   nB = nB < 6554 ? 6554 : nB;
   const int invA = 268435456 / nA, invB = 268435456 / nB;
   const int dAx = 2 * hXy + ((sxA * 2 * hXx + szA * 2 * hXz) >> 14);
@@ -214,9 +217,9 @@ void draw() {
   const int kA2x = (38400 * cosq(cWa2)) >> 14, kA2z = (38400 * sinq(cWa2)) >> 14;
   const int kB1x = (53760 * cosq(cWb1)) >> 14, kB1z = (53760 * sinq(cWb1)) >> 14;
   const int oA1 = (int)(cPa1 >> 22), oA2 = (int)(cPa2 >> 22), oB1 = (int)(cPb1 >> 22);
-  const int LX = (cosq(cL) * 9830) >> 14, LZ = (sinq(cL) * 9830) >> 14;
+  const int LX = (cosq(cL) * 5000) >> 14, LZ = (sinq(cL) * 5000) >> 14;
   const int lA1 = (kA1x * LX + kA1z * LZ) >> 14, lA2 = (kA2x * LX + kA2z * LZ) >> 14;
-  const int tdA = 236 - (((sxA * LX + szA * LZ) >> 14) >> 6), tdB = 236 - (((sxB * LX + szB * LZ) >> 14) >> 6);
+  const int tdA = 250 - (((sxA * LX + szA * LZ) >> 14) >> 6), tdB = 250 - (((sxB * LX + szB * LZ) >> 14) >> 6);
   // broad soft shadows drifting over both floors
   const int kS1x = (26000 * cosq(cSd1)) >> 14, kS1z = (26000 * sinq(cSd1)) >> 14;
   const int kS2x = (17000 * cosq(cSd2)) >> 14, kS2z = (17000 * sinq(cSd2)) >> 14;
@@ -235,7 +238,7 @@ void draw() {
     const int tw = rcp(Wm);
     const int X6 = ox6 + ((tw * (rx >> 6)) >> 18), Z6 = oz6 + ((tw * (rz >> 6)) >> 18);
     const int ps1 = ((X6 * kS1x + Z6 * kS1z) >> 14) + oS1, ps2 = ((X6 * kS2x + Z6 * kS2z) >> 14) + oS2;
-    const int sd = (34 + (((SIN[ps1 & 1023] + (SIN[ps2 & 1023] >> 1)) * 22) >> 14)) * far >> 8;
+    const int sd = (16 + (((SIN[ps1 & 1023] + (SIN[ps2 & 1023] >> 1)) * 14) >> 14)) * far >> 8;
     uA = sd; uB = sd;
     int fade = (Wm - 1000) >> 3;
     if (fade <= 0) return;
