@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Spectrolite Flash
 // Author:  patternflow-lab
-// Lineage: labradorescence in labradorite, the Finnish variety called spectrolite (plagioclase that unmixed on cooling into twin lamellae a few hundred nanometres apart, so each grain interferes light at its own angle); the Voronoi mosaic, the flash profile, the merge of cells into grains and the drawing original, pattern round 341
+// Lineage: labradorescence in labradorite, the Finnish variety called spectrolite (plagioclase that unmixed on cooling into twin lamellae a few hundred nanometres apart, so each grain interferes light at its own angle; the optics from memory); the Voronoi mosaic, the merge of cells into grains, the flash profile and the drawing original, pattern round 341
 // Twin:    incoming/pattern-study/patterns/spectrolite-flash.js (the JavaScript is the source of truth)
 //
 // The device's copy of Spectrolite Flash, in the form Pattern Lab's C++ export
@@ -191,7 +191,7 @@ void build() {
     const int v = rr(256);
     spc0[f] = (uint8_t)(8 + ((v * v * 190) >> 16));
     rnk[f] = (uint8_t)rr(256);
-    amp0[f] = (uint8_t)(170 + rr(86));
+    amp0[f] = (uint8_t)(195 + rr(61));
     bl[f] = (uint8_t)rr(17);
     gk0[f] = (uint8_t)(120 + rr(136));
     const int th = rr(1024);
@@ -285,7 +285,7 @@ void setup() {
   }
   for (int i = 0; i < 256; i++) {
     const int tri = i < 128 ? i * 2 : (255 - i) * 2;
-    STRP[i] = (uint8_t)(110 + (((tri * tri * (765 - 2 * tri)) / 65025 * 145) >> 8));
+    STRP[i] = (uint8_t)(40 + (((tri * tri * (765 - 2 * tri)) / 65025 * 215) >> 8));
   }
   for (int i = 0; i < 256; i++) {
     const int u = 256 - ((i * i) >> 8);

@@ -1,24 +1,24 @@
 // ===== Patternflow pattern =====
 // Title:   Spectrolite Flash
 // Family:  labradorescence
-// Idea:    A polished slab of labradorite is a mosaic of dark grey crystal grains whose twin lamellae each flash one saturated colour, blue first and then green, gold, orange and red, only while the stone, rocked on slow incommensurate clocks under a wandering lamp, stands at that grain's own angle, so sparks run grain to grain across the stone with fine lamella stripes shimmering inside each flash, until black cleavage cracks and dull grains cut across them.
+// Idea:    A polished slab of labradorite is a mosaic of dark grey crystal grains whose twin lamellae each flash one saturated colour, blue first and then green, gold, orange and red, only while the stone, turned and rocked under a wandering lamp, stands at that grain's own angle, so sparks run from grain to grain across the stone with fine lamella stripes shimmering inside each flash, while black cleavage cracks and dull grains break the mosaic up.
 // Author:  patternflow-lab
 // Date:    2026-12-04
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: labradorescence in labradorite, the Finnish variety called spectrolite (plagioclase that unmixed on cooling into twin lamellae a few hundred nanometres apart, so each grain interferes light at its own angle); the Voronoi mosaic, the flash profile, the merge of cells into grains and the drawing original, pattern round 341
+// Lineage: labradorescence in labradorite, the Finnish variety called spectrolite (plagioclase that unmixed on cooling into twin lamellae a few hundred nanometres apart, so each grain interferes light at its own angle; the optics from memory); the Voronoi mosaic, the merge of cells into grains, the flash profile and the drawing original, pattern round 341
 // Round:   341
 // ===============================
 // @matrix 64x128
 // @knobs Dome=0..1, Rocking=1..3, Fracture=0..1, Inclusions=0..0.6
 //
-// Knob 1: Dome. The shape of the polished face. At 0, the opening, it is a flat slab of grains that lean every which way, so each grain flashes at its own moment as the stone rocks and the sparks hop about; turned up the face rises into a cabochon, the angle of the surface changes from the middle to the edge, the grains lean less and the flash becomes a front of colour, blue on its near side and red on its far, that sweeps across the dome and breaks into grains at its edge.
-// Knob 2: Rocking. How wide the stone is rocked, from a 40 step swing at 1 to a 120 step swing at 3 (one flash is 44 steps across): 2 at the opening. A small rock keeps the same grains flashing and fading in place, a wide one runs through all of them and the colours climb from blue to red inside each as it passes.
-// Knob 3: Fracture. How broken the stone is. At 0, the opening, it is a few large grains (twelve cells of the mosaic each) and two black cracks; turned up the grains split along their own cell walls down to the single cells, 160 small grains, and cleavage cracks, two sets at about 86 degrees, cut in until there are twenty.
-// Knob 4: Lamellae. The share of grains that bear lamellae, 55 percent at the opening and all of them at 1. The others are dull: a paler grey grain with no colour that throws only a short white glint when the stone is at its angle.
+// Knob 1: Dome. The shape of the polished face. At 0, the opening, it is a flat slab: every grain flashes at its own moment as the stone turns and the sparks hop from grain to grain. Turned up, the face rises into a cabochon whose angle changes by up to 150 steps from the middle to the edge (a flash is 82 to 110 steps across), so the flash becomes a band or a patch of colour, blue on one flank and red on the other, that sweeps over the dome and breaks into grains at its rim; the grains' own wobble drops from 75 to 50 steps so the front holds together longer.
+// Knob 2: Rocking. How wide the stone is rocked on top of its steady turn: a swing of 40 steps at 1, 80 at 2, the opening, and 120 at 3. A small rock keeps the same grains flashing and fading in place; a wide one runs the colours of each grain from blue towards red and back as the tilt passes it.
+// Knob 3: Fracture. How broken the stone is. At 0, the opening, grains are up to five cells of the mosaic each (48 grains, about 180 LED) and there are two black cracks; each step up caps the grain at fewer cells (58, 80, 111 grains) until at 1 every one of the 200 cells is its own grain of about 40 LED and fourteen cleavage cracks cut across them.
+// Knob 4: Inclusions. The share of grains that carry no lamellae, 6 percent at the opening and 60 percent at 0.6. A dull grain is a plain grey a little paler than the stone with no colour and no stripes, and throws only a short pale glint when the stone stands at its angle, so a high setting thins the colour out to a few flashes among grey.
 //
-// The picture. Near-black blue-grey stone, each grain a little different in grey, and over it saturated flashes: a grain is dark until the tilt lies within 44 steps of its own orientation and then it takes the colour of its lamella spacing, blue to red up a 256 step table, shifted a little along the tilt so a flash opens in one colour and leaves in another. Inside a flash the lamellae are fine stripes four or five LED across, in the grain's own direction, and they crawl as the tilt changes. A broad soft lamp gloss wanders over the polish on its own clocks, so no part of the stone stays plain.
+// The picture. Near-black blue-grey stone, each grain a little different in grey, and over it saturated flashes. A grain is dark until the tilt lies within about 96 steps of its own lean (angle space is a square torus 256 steps across, so any tilt finds about two grains in five in range) and then it takes the colour of its own lamella spacing, blue to red up a 256 step table, shifted along the tilt so a flash opens in one colour and leaves in another. Inside a flash the lamellae are stripes three and a half to six LED apart in the grain's own direction, and they crawl as the tilt changes. A broad soft lamp gloss wanders over the polish, so no part of the stone stays plain.
 //
-// The clocks. The tilt has two axes, each the sum of three sines (periods 31, 47 and 72 s on one, 38, 54 and 113 s on the other, at the opening weights 5, 3 and 2) and a small quick wobble (13 and 18 s), the stone also twists in its own plane over 81 and 159 s, and the lamp has four clocks of 64 to 187 s. None of them divides another, so three axes of the stone's pose never come back together.
+// The clocks. The tilt has two axes. Each is a steady turn round the whole 256 steps (laps of 33 and 53 s, a golden-ratio pair so the turn fills the square evenly), three rocking sines (31, 47 and 72 s on one axis, 38, 54 and 113 s on the other, weights 5, 3 and 2) and a small quick wobble (4.7 and 7.3 s). On top of the pose, the stone twists in its plane over 81 and 159 s, every grain wobbles on two clocks of its own between 23 and 48 s, the flash radius breathes over 70 s, and the lamp has four clocks (44 to 187 s). None of them divides another, and the grains' own clocks keep two frames of the same pose apart.
 //
 // The twin, spectrolite-flash.h, draws the same frames: the mosaic is built once by a xorshift generator seeded with one 32-bit draw (Math.random here, esp_random() there), everything after is integer arithmetic on tables, and the clocks count microseconds as 32-bit integers.
 
@@ -53,7 +53,7 @@ for (let q = 0; q < 256; q++) {
 const STRP = new Uint8Array(256);
 for (let i = 0; i < 256; i++) {
   const tri = i < 128 ? i * 2 : (255 - i) * 2;
-  STRP[i] = 110 + ((((tri * tri * (765 - 2 * tri)) / 65025 | 0) * 145) >> 8);
+  STRP[i] = 40 + ((((tri * tri * (765 - 2 * tri)) / 65025 | 0) * 215) >> 8);
 }
 // gloss falloff
 const GA = new Uint16Array(256);
@@ -179,7 +179,7 @@ function build(st) {
     const v = rr(st, 256);
     st.spc0[f] = 8 + ((v * v * 190) >> 16);
     st.rnk[f] = rr(st, 256);
-    st.amp0[f] = 170 + rr(st, 86);
+    st.amp0[f] = 195 + rr(st, 61);
     st.bl[f] = rr(st, 17);
     st.gk0[f] = 120 + rr(st, 136);
     const th = rr(st, 1024), fq = (262144 / (14 + rr(st, 10))) | 0;
