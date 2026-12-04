@@ -41,7 +41,7 @@ constexpr bool ABSOLUTE_READY = true;
 
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
-constexpr int NF = 36;    // fruit slots
+constexpr int NF = 30;    // fruit slots
 constexpr int TA = 56;    // wing table, cells along the span
 constexpr int TB = 32;    // and across it
 constexpr int NBK = 40;   // bokeh discs
@@ -98,7 +98,8 @@ int ac = 0, bc = 0, aLo = 0, aHi = 0, bLo = 0, bHi = 0;
 int8_t TD[TA * TB], TS[TA * TB];
 uint8_t TM[TA * TB];
 uint8_t PAL[3 * 256 * 3], SPAL[3 * 2 * 3];
-uint8_t LUM[(FRAME_W * FRAME_H) >> 1];  // the shafts' light, half the rows
+uint8_t LUM[(FRAME_W * FRAME_H) >> 2];  // the shafts' light, half the rows and half the columns
+int32_t LX0[FRAME_H >> 1], LX1[FRAME_H >> 1];  // the cells of each row a shaft touched
 int32_t BX[NBK], BY[NBK], BR[NBK], BA[NBK], BWX[NBK], BWY[NBK], BF1[NBK], BF2[NBK], BF3[NBK], BS[NBK];
 uint32_t BP1[NBK], BP2[NBK], BP3[NBK];
 uint8_t BT[NBK], BPS[NBK];
@@ -479,7 +480,7 @@ void update(float dt, const InputFrame& input) {
   beta = PFMath::ifloor((co * 1024.0f) / 360.0f + 0.5f);
   const int tq = PFMath::ifloor((sh + 1.0f) * 2048.0f + 0.5f);
   const int t2 = (tq * tq) >> 12;
-  int cnt = 6 + ((t2 * 31) >> 12);
+  int cnt = 6 + ((t2 * 24) >> 12);
   cnt = cnt > NF ? NF : cnt;
   if (tp != type) {
     type = tp;
@@ -708,7 +709,7 @@ void disc(int cx, int cy, int rx, int ry, int amp, int tr, int tg, int tb) {
 }
 
 // a shaft of light from a gap above the panel: a wedge opening downwards as wide as the cone angle says, the same light spread thinner as it widens.
-// The shafts are summed in one plane at half the rows, and a pass at the end puts that light on the frame.
+// The shafts are summed in one plane at half the rows and half the columns, and a pass at the end puts that light on the frame.
 void beam(int cx, int r, int amp) {
   const int half = beta >> 1;
   const int tq = (SIN[half & 1023] * 256) / SIN[(half + 256) & 1023];
@@ -721,12 +722,15 @@ void beam(int cx, int r, int amp) {
     const int gm = (((2 * hw0 * fade) / (hw0 + hw)) * amp) >> 8;
     const int edge = 48 + (hw >> 2);
     const int ek = 65536 / edge;
-    int x0 = (cxq - hw - edge) >> 4, x1 = (cxq + hw + edge) >> 4;
+    int x0 = (cxq - hw - edge) >> 5, x1 = (cxq + hw + edge) >> 5;
     x0 = x0 < 0 ? 0 : x0;
-    x1 = x1 > FRAME_W - 1 ? FRAME_W - 1 : x1;
-    int o = y2 * FRAME_W + x0;
+    x1 = x1 > (FRAME_W >> 1) - 1 ? (FRAME_W >> 1) - 1 : x1;
+    if (x0 > x1) continue;
+    if (x0 < LX0[y2]) LX0[y2] = x0;
+    if (x1 > LX1[y2]) LX1[y2] = x1;
+    int o = y2 * (FRAME_W >> 1) + x0;
     for (int x = x0; x <= x1; x++, o++) {
-      int dx = (x << 4) + 8 - cxq;
+      int dx = (x << 5) + 16 - cxq;
       dx = dx < 0 ? -dx : dx;
       const int e = hw + edge - dx;
       if (e <= 0) continue;
@@ -739,11 +743,21 @@ void beam(int cx, int r, int amp) {
 }
 
 void shafts() {
-  int o = 0;
+  const int WH = FRAME_W >> 1;
   for (int y = 0; y < FRAME_H; y++) {
-    int l = (y >> 1) * FRAME_W;
-    for (int x = 0; x < FRAME_W; x++, o += 3, l++) {
-      const int a = LUM[l];
+    const int y2 = y >> 1;
+    const int lo = LX0[y2], hi = LX1[y2];
+    if (lo > hi) continue;
+    const int l0 = y2 * WH;
+    int xa = lo * 2 - 1, xb = hi * 2 + 2;
+    xa = xa < 0 ? 0 : xa;
+    xb = xb > FRAME_W - 1 ? FRAME_W - 1 : xb;
+    int o = (y * FRAME_W + xa) * 3;
+    for (int x = xa; x <= xb; x++, o += 3) {
+      const int c = x >> 1;
+      int n = (x & 1) ? c + 1 : c - 1;
+      n = n < 0 ? 0 : n > WH - 1 ? WH - 1 : n;
+      const int a = (3 * LUM[l0 + c] + LUM[l0 + n]) >> 2;
       if (a == 0) continue;
       int v = FB[o] + ((255 * a) >> 8);
       FB[o] = (uint8_t)(v > 255 ? 255 : v);
@@ -759,9 +773,13 @@ void bokeh() {
   // the wind in the leaves: all the gaps slide together, the more the harder it blows
   const int sw = (((SIN[(int)(((clk * 810u) >> 22) + 800u) & 1023] * 7 + SIN[(int)(((clk * 1385u) >> 22) + 300u) & 1023] * 3) / 10) * ((gk * 5) >> 3)) >> 14;
   // a heavier shower shakes more gaps open
-  const int nb = 20 + (((count - 6) * 20) / 30);
-  const int ns = 4 + (((count - 6) * 8) / 30);
-  for (int i = 0; i < (FRAME_W * FRAME_H) >> 1; i++) LUM[i] = 0;
+  const int nb = 24 + (((count - 6) * 12) / 24);
+  const int ns = 4 + (((count - 6) * 6) / 24);
+  for (int i = 0; i < (FRAME_W * FRAME_H) >> 2; i++) LUM[i] = 0;
+  for (int i = 0; i < FRAME_H >> 1; i++) {
+    LX0[i] = 999;
+    LX1[i] = -1;
+  }
   for (int k = 0; k < nb; k++) {
     const int sx = SIN[(clk * (uint32_t)BF1[k] + BP1[k]) >> 22];
     const int sy = SIN[(clk * (uint32_t)BF2[k] + BP2[k]) >> 22];

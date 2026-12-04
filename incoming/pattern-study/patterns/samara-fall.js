@@ -18,7 +18,7 @@
 
 const W = 64;
 const H = 128;
-const NF = 36; // fruit slots
+const NF = 30; // fruit slots
 const TA = 56; // wing table, cells along the span
 const TB = 32; // and across it
 const NBK = 40; // bokeh discs
@@ -116,7 +116,7 @@ function newState() {
     BK: new Int32Array(257),
     ROW: new Int32Array(H * 3), HM: new Int32Array(W),
     FB: new Uint8Array(W * H * 3),
-    LUM: new Uint8Array((W * H) >> 1),
+    LUM: new Uint8Array((W * H) >> 2), LX0: new Int32Array(H >> 1), LX1: new Int32Array(H >> 1),
   };
 }
 
@@ -431,7 +431,7 @@ export function update(dt, input, params) {
   st.beta = Math.floor((cone * 1024) / 360 + 0.5);
   const tq = Math.floor((sh + 1) * 2048 + 0.5);
   const t2 = (tq * tq) >> 12;
-  let count = 6 + ((t2 * 31) >> 12);
+  let count = 6 + ((t2 * 24) >> 12);
   count = count > NF ? NF : count;
   if (type !== st.type) {
     st.type = type;
@@ -666,9 +666,9 @@ function disc(st, cx, cy, rx, ry, amp, tr, tg, tb) {
 }
 
 // a shaft of light from a gap above the panel: a wedge opening downwards as wide as the cone angle says, the same light spread thinner as it widens.
-// The shafts are summed in one plane at half the rows, and a pass at the end puts that light on the frame.
+// The shafts are summed in one plane at half the rows and half the columns, and a pass at the end puts that light on the frame.
 function beam(st, cx, r, amp) {
-  const LUM = st.LUM;
+  const LUM = st.LUM, LX0 = st.LX0, LX1 = st.LX1;
   const half = st.beta >> 1;
   const tq = ((SIN[half & 1023] * 256) / SIN[(half + 256) & 1023]) | 0;
   const cxq = cx >> 4;
@@ -680,12 +680,15 @@ function beam(st, cx, r, amp) {
     const gm = (((2 * hw0 * fade) / (hw0 + hw) | 0) * amp) >> 8;
     const edge = 48 + (hw >> 2);
     const ek = (65536 / edge) | 0;
-    let x0 = (cxq - hw - edge) >> 4, x1 = (cxq + hw + edge) >> 4;
+    let x0 = (cxq - hw - edge) >> 5, x1 = (cxq + hw + edge) >> 5;
     x0 = x0 < 0 ? 0 : x0;
-    x1 = x1 > W - 1 ? W - 1 : x1;
-    let o = y2 * W + x0;
+    x1 = x1 > (W >> 1) - 1 ? (W >> 1) - 1 : x1;
+    if (x0 > x1) continue;
+    if (x0 < LX0[y2]) LX0[y2] = x0;
+    if (x1 > LX1[y2]) LX1[y2] = x1;
+    let o = y2 * (W >> 1) + x0;
     for (let x = x0; x <= x1; x++, o++) {
-      let dx = (x << 4) + 8 - cxq;
+      let dx = (x << 5) + 16 - cxq;
       dx = dx < 0 ? -dx : dx;
       const e = hw + edge - dx;
       if (e <= 0) continue;
@@ -698,12 +701,22 @@ function beam(st, cx, r, amp) {
 }
 
 function shafts(st) {
-  const LUM = st.LUM, FB = st.FB;
-  let o = 0;
+  const LUM = st.LUM, FB = st.FB, LX0 = st.LX0, LX1 = st.LX1;
+  const WH = W >> 1;
   for (let y = 0; y < H; y++) {
-    let l = (y >> 1) * W;
-    for (let x = 0; x < W; x++, o += 3, l++) {
-      const a = LUM[l];
+    const y2 = y >> 1;
+    const lo = LX0[y2], hi = LX1[y2];
+    if (lo > hi) continue;
+    const l0 = y2 * WH;
+    let xa = lo * 2 - 1, xb = hi * 2 + 2;
+    xa = xa < 0 ? 0 : xa;
+    xb = xb > W - 1 ? W - 1 : xb;
+    let o = (y * W + xa) * 3;
+    for (let x = xa; x <= xb; x++, o += 3) {
+      const c = x >> 1;
+      let n = x & 1 ? c + 1 : c - 1;
+      n = n < 0 ? 0 : n > WH - 1 ? WH - 1 : n;
+      const a = (3 * LUM[l0 + c] + LUM[l0 + n]) >> 2;
       if (a === 0) continue;
       let v = FB[o] + ((255 * a) >> 8);
       FB[o] = v > 255 ? 255 : v;
@@ -720,9 +733,11 @@ function bokeh(st) {
   // the wind in the leaves: all the gaps slide together, the more the harder it blows
   const sw = (((SIN[((Math.imul(clk, 810) >>> 22) + 800) & 1023] * 7 + SIN[((Math.imul(clk, 1385) >>> 22) + 300) & 1023] * 3) / 10 | 0) * ((st.gk * 5) >> 3)) >> 14;
   // a heavier shower shakes more gaps open
-  const nb = 20 + (((st.count - 6) * 20) / 30 | 0);
-  const ns = 4 + (((st.count - 6) * 8) / 30 | 0);
+  const nb = 24 + (((st.count - 6) * 12) / 24 | 0);
+  const ns = 4 + (((st.count - 6) * 6) / 24 | 0);
   st.LUM.fill(0);
+  st.LX0.fill(999);
+  st.LX1.fill(-1);
   for (let k = 0; k < nb; k++) {
     const sx = SIN[(Math.imul(clk, st.BF1[k]) + st.BP1[k]) >>> 22];
     const sy = SIN[(Math.imul(clk, st.BF2[k]) + st.BP2[k]) >>> 22];
