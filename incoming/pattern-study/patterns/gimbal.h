@@ -41,7 +41,7 @@ constexpr int H = 128;
 // knobs, opening where the Lab opens them
 float rings = 0.0f;
 float lockK = 2.0f;
-float trail = 20.0f;
+float trail = 8.0f;
 float sway = 0.06f;
 
 int16_t SIN[4096];  // Q14, 4096 steps a turn
@@ -66,9 +66,9 @@ constexpr int32_t Q = 67108864;
 
 // state
 bool ready = false;
-int nrings = 3, trailLen = 20, swayQ = 141, base16 = 0, b0 = 0;
+int nrings = 3, trailLen = 8, swayQ = 141, base16 = 0, b0 = 0;
 int32_t q[4] = {Q, 0, 0, 0};
-uint32_t ph[6] = {0x12eb3305u, 0xcfd9d226u, 0x41e33339u, 0x99739a2eu, 0xa16628f3u, 0xedcd45abu};
+uint32_t ph[8] = {0xe45b6412u, 0xd6da6668u, 0xf7b3a38au, 0x51b068e1u, 0x5e144ff0u, 0x198b762cu, 0x274870c1u, 0x53e9cadau};
 uint32_t spin = 0;
 int aHold = 0;
 uint32_t tgt[4] = {0, 0, 0, 0}, ang[4] = {0, 0, 0, 0};
@@ -172,18 +172,6 @@ static void profile1(uint8_t* t, float r0, float r1, int n) {
     t[i] = (uint8_t)PFMath::ifloor(255.0f * u * u * (3.0f - 2.0f * u) + 0.5f);
   }
 }
-static void viewMat(int32_t* m, float yawDeg, float pitchDeg) {
-  const float ps = yawDeg * (PI / 180.0f), pt = pitchDeg * (PI / 180.0f);
-  const float E[3] = {cosf(pt) * cosf(ps), cosf(pt) * sinf(ps), sinf(pt)};
-  const float R[3] = {-sinf(ps), cosf(ps), 0.0f};
-  const float U[3] = {-sinf(pt) * cosf(ps), -sinf(pt) * sinf(ps), cosf(pt)};
-  for (int i = 0; i < 3; i++) {
-    m[i] = PFMath::ifloor(R[i] * 16384.0f + 0.5f);
-    m[3 + i] = PFMath::ifloor(U[i] * 16384.0f + 0.5f);
-    m[6 + i] = PFMath::ifloor(-E[i] * 16384.0f + 0.5f);
-  }
-}
-
 void setup() {
   for (int i = 0; i < 4096; i++) SIN[i] = (int16_t)PFMath::ifloor(sinf((float)i * (TWO_PI / 4096.0f)) * 16384.0f + 0.5f);
   for (int i = 0; i < 1026; i++) ATAN[i] = (int16_t)PFMath::ifloor(atanf((float)i / 1024.0f) / TWO_PI * 65536.0f + 0.5f);
@@ -195,8 +183,6 @@ void setup() {
     SIN48[i] = (int16_t)PFMath::ifloor(sinf((float)i * (TWO_PI / 48.0f)) * 16384.0f + 0.5f);
     COS48[i] = (int16_t)PFMath::ifloor(cosf((float)i * (TWO_PI / 48.0f)) * 16384.0f + 0.5f);
   }
-  viewMat(VRIG, 28.0f, 16.0f);
-  viewMat(VGLOBE, 28.0f, 26.0f);
   for (int i = 0; i < 1024; i++) PERSP[i] = PFMath::ifloor(4096.0f * 240.0f / (240.0f + (float)(i - 512) / 16.0f) + 0.5f);
   for (int i = 0; i < 128; i++) BRI[i] = PFMath::ifloor(255.0f - 203.0f * powf((float)i / 127.0f, 0.85f) + 0.5f);
   profile(PWIDE, 0.8f, 1.75f, 3);
@@ -252,7 +238,7 @@ static void readKnobs() {
   const int lq = PFMath::ifloor(lk * 256.0f);
   const int degQ8 = 7680 + lq * 15;
   base16 = (int)fd((int64_t)degQ8 * 32, 45);
-  const float tl = trail < 20.0f ? 20.0f : trail > 128.0f ? 128.0f : trail;
+  const float tl = trail < 8.0f ? 8.0f : trail > 128.0f ? 128.0f : trail;
   trailLen = PFMath::ifloor(tl + 0.5f);
   const float sw = sway < 0.06f ? 0.06f : sway > 1.0f ? 1.0f : sway;
   const int sq = PFMath::ifloor(sw * 1024.0f);
@@ -306,14 +292,17 @@ static void step(int32_t us, bool first) {
     ph[i] += (uint32_t)us * (uint32_t)RATE[i][0];
     ph[3 + i] += (uint32_t)us * (uint32_t)RATE[i][1];
   }
+  ph[6] += (uint32_t)us * 52u;
+  ph[7] += (uint32_t)us * 70u;
   spin += (uint32_t)us * 1718u;
   const int bd = base16 - b0;
   b0 += (int)fd((int64_t)bd * us, 600000);
   const int e = q[0] < 0 ? -1 : 1;
   int64_t wd[3];
+  const int sw = (int)fd((int64_t)swayQ * (224 + ((32 * cosq(ph[6])) >> 14)), 256);
   for (int i = 0; i < 3; i++) {
-    const int64_t w1 = fd(fd((int64_t)OM1[i] * swayQ, 256) * cosq(ph[i]), 16384);
-    const int64_t w2 = fd(fd((int64_t)OM2[i] * swayQ, 256) * cosq(ph[3 + i]), 16384);
+    const int64_t w1 = fd(fd((int64_t)OM1[i] * sw, 256) * cosq(ph[i]), 16384);
+    const int64_t w2 = fd(fd((int64_t)OM2[i] * sw, 256) * cosq(ph[3 + i]), 16384);
     const int64_t w = w1 + w2 - fd((int64_t)e * q[1 + i] * 3277, Q);
     wd[i] = fd(w * us * 1024, 1000000);
   }
@@ -406,7 +395,7 @@ static void prime() {
 void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 0, &rings, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 1, &lockK, 0.0f, 4.0f, 4.0f / 48.0f);
-  PFParams::apply(input, 2, &trail, 20.0f, 128.0f, 108.0f / 48.0f);
+  PFParams::apply(input, 2, &trail, 8.0f, 128.0f, 120.0f / 48.0f);
   PFParams::apply(input, 3, &sway, 0.06f, 1.0f, 0.94f / 48.0f);
   if (!fb) return;
   if (!ready) {
@@ -522,6 +511,13 @@ static void bead(int x0, int y0, int b, int cr, int cg, int cb, const uint8_t* p
       maxPix(x, y, (cr * f) >> 8, (cg * f) >> 8, (cb * f) >> 8);
     }
   }
+}
+
+static void viewQ(int32_t* m, uint32_t yaw, int sp, int cp) {
+  const int cy = cosq(yaw), sy = sinq(yaw);
+  m[0] = -sy; m[1] = cy; m[2] = 0;
+  m[3] = -((sp * cy) >> 14); m[4] = -((sp * sy) >> 14); m[5] = cp;
+  m[6] = -((cp * cy) >> 14); m[7] = -((cp * sy) >> 14); m[8] = -sp;
 }
 
 static void vview(const int32_t* V, int a, int b, int c, int* o) {
@@ -673,8 +669,8 @@ static void drawGlobe() {
     gp(trailBuf[idx * 3], trailBuf[idx * 3 + 1], trailBuf[idx * 3 + 2], p);
     if (have) {
       const int ta = (int)fd((int64_t)(a - 1) * 255, len), tb = (int)fd((int64_t)a * 255, len);
-      const int ba = 150 + (((((255 - ta) * (255 - ta)) >> 8) * 105) >> 8);
-      const int bb = 150 + (((((255 - tb) * (255 - tb)) >> 8) * 105) >> 8);
+      const int ba = 110 + (((((255 - ta) * (255 - ta)) >> 8) * 145) >> 8);
+      const int bb = 110 + (((((255 - tb) * (255 - tb)) >> 8) * 145) >> 8);
       const int cr = 200 - ((200 * ta) >> 8), cg = 255 - ((65 * ta) >> 8), cbb = 40 + ((130 * ta) >> 8);
       lseg(last[0], last[1], p[0], p[1], (ba * df(last[2])) >> 8, (bb * df(p[2])) >> 8, cr, cg, cbb, P1RIB, 45);
     }
@@ -703,6 +699,9 @@ void draw() {
     fb[i * 3 + 1] = 6;
     fb[i * 3 + 2] = 14;
   }
+  const uint32_t yaw = 334053012u + (uint32_t)(sinq(ph[7]) * 7282);
+  viewQ(VRIG, yaw, 4516, 15749);
+  viewQ(VGLOBE, yaw, 7182, 14726);
   drawGlobe();
   drawRig();
   for (int y = 0; y < H; y++)

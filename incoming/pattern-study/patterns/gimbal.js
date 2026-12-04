@@ -9,11 +9,11 @@
 // Round:   344
 // ===============================
 // @matrix 64x128
-// @knobs Rings=-1..1, Lock=0..4, Trail=20..128, Sway=0.06..1
+// @knobs Rings=-1..1, Lock=0..4, Trail=8..128, Sway=0.06..1
 //
 // Knob 1: Rings. How many gimbals hold the rotor: two below -1/3, three from there to 1/3 (the opening, 0), four above. Two rings can point the rotor's shaft anywhere but cannot turn it about its own axis, and the shaft locks whenever it points up the outer axis. Three rings reach every attitude and lock when the middle ring stands at ninety degrees. Four rings add a spare outer ring about the horizontal axis that is driven to keep the middle ring at zero, so the rig never folds. The rings come and go by growing out of the next one, and the rotor's shaft turns from the middle ring's axis to the inner one's.
 // Knob 2: Lock. Where the swing of the middle ring is centred, 20 degrees at 0 (free, wide open rings), 55 degrees at 2, the opening, and 90 degrees at 4 (the rings hang folded onto one axis nearly all the time and every pass of the sway is a flip).
-// Knob 3: Trail. How many of the rotor nose's last positions the comet on the globe keeps, 20 samples a third of a second apart at 20 (a short tail) up to 128 at 128 (a ribbon of four seconds that wraps the globe).
+// Knob 3: Trail. How many of the rotor nose's last positions the comet on the globe keeps, eight samples a sixth of a second apart at 8, the opening (a short comet), up to 128 at 128 (a ribbon of nineteen seconds that wraps the globe three times over).
 // Knob 4: Sway. How far the attitude command swings, from a nodding of about 35 degrees on each axis at 0.06 to a full tumble through every attitude at 1.
 //
 // The rig. A rotation held as a quaternion is driven by angular velocities made of two sines of unrelated periods on each of its three axes (9.1 and 23.3 s, 13.7 and 31.9 s, 6.7 and 19.1 s), with a faint pull back to the base attitude so it never drifts off. Lock turns the base about the middle axis. Each frame the commanded attitude is solved into the three Euler angles (outer about the vertical, middle about the horizontal, inner about the middle ring's own axis) with the integer arctangent, so the lock is not painted in: where the middle ring nears ninety degrees the outer and inner angles of the same attitude come out half a turn apart and the solved angles jump. The rings are motors, so each follows its target with a limited speed and acceleration (3.4 rad/s, 30 rad/s squared). In the open the rings follow it exactly. At the lock the two rings that must jump whirl in opposite senses for a second and the rotor falls off the command.
@@ -43,22 +43,12 @@ for (let i = 0; i < 96; i++) {
   SIN96[i] = Math.round(Math.sin((i * 2 * Math.PI) / 96) * 16384);
   COS96[i] = Math.round(Math.cos((i * 2 * Math.PI) / 96) * 16384);
 }
-// a view: screen right, screen up and depth away from the viewer, Q14 rows
-function viewMat(yawDeg, pitchDeg) {
-  const ps = (yawDeg * Math.PI) / 180, ph = (pitchDeg * Math.PI) / 180;
-  const E = [Math.cos(ph) * Math.cos(ps), Math.cos(ph) * Math.sin(ps), Math.sin(ph)];
-  const R = [-Math.sin(ps), Math.cos(ps), 0];
-  const U = [-Math.sin(ph) * Math.cos(ps), -Math.sin(ph) * Math.sin(ps), Math.cos(ph)];
-  const m = new Int32Array(9);
-  for (let i = 0; i < 3; i++) {
-    m[i] = Math.round(R[i] * 16384);
-    m[3 + i] = Math.round(U[i] * 16384);
-    m[6 + i] = Math.round(-E[i] * 16384);
-  }
-  return m;
+// a view: screen right, screen up and depth away from the viewer, Q14 rows, for a yaw (a 2^32 turn) and a pitch (sin, cos in Q14)
+function viewQ(yaw, sp, cp) {
+  const cy = cosq(yaw), sy = sinq(yaw);
+  return [-sy, cy, 0, -((sp * cy) >> 14), -((sp * sy) >> 14), cp, -((cp * cy) >> 14), -((cp * sy) >> 14), -sp];
 }
-const VRIG = viewMat(28, 16);
-const VGLOBE = viewMat(28, 26);
+let VRIG = null, VGLOBE = null;
 // perspective scale Q12 by depth Q4 (-512..511)
 const PERSP = new Int32Array(1024);
 for (let i = 0; i < 1024; i++) PERSP[i] = Math.round((4096 * 240) / (240 + (i - 512) / 16));
@@ -182,9 +172,9 @@ function qmat(q) {
 // ---------- state ----------
 function newState() {
   return {
-    ready: false, rings: 3, lock16: 0, trailLen: 20, swayQ: 154, base: 0, b0: 0,
+    ready: false, rings: 3, lock16: 0, trailLen: 8, swayQ: 154, base: 0, b0: 0,
     q: [Q, 0, 0, 0],
-    ph: [0x12eb3305, 0xcfd9d226, 0x41e33339, 0x99739a2e, 0xa16628f3, 0xedcd45ab],
+    ph: [0xe45b6412, 0xd6da6668, 0xf7b3a38a, 0x51b068e1, 0x5e144ff0, 0x198b762c, 0x274870c1, 0x53e9cada],
     spin: 0, aHold: 0,
     tgt: [0, 0, 0, 0], ang: [0, 0, 0, 0], vel: [0, 0, 0, 0],
     pres: [0, 65536, 65536, 65536], rad: [28 * 16, 28 * 16, 21 * 16, 14 * 16], rotor: 8 * 16,
@@ -205,7 +195,7 @@ function readKnobs(st, kv) {
   const lq = fl((lk < 0 ? 0 : lk > 4 ? 4 : lk) * 256);
   const degQ8 = 7680 + lq * 15;
   st.base = fl((degQ8 * 32) / 45);
-  st.trailLen = fl((tl < 20 ? 20 : tl > 128 ? 128 : tl) + 0.5);
+  st.trailLen = fl((tl < 8 ? 8 : tl > 128 ? 128 : tl) + 0.5);
   const sq = fl((sw < 0.06 ? 0.06 : sw > 1 ? 1 : sw) * 1024);
   const sw0 = 141 + fl(((sq - 61) * 679) / 963);
   // past Lock 2 a calm sway tightens, so the nose hovers near the axis and the rings hang folded
@@ -261,6 +251,8 @@ function step(st, us, first) {
     st.ph[i] = (st.ph[i] + Math.imul(us, RATE[i][0])) >>> 0;
     st.ph[3 + i] = (st.ph[3 + i] + Math.imul(us, RATE[i][1])) >>> 0;
   }
+  st.ph[6] = (st.ph[6] + Math.imul(us, 52)) >>> 0;
+  st.ph[7] = (st.ph[7] + Math.imul(us, 70)) >>> 0;
   st.spin = (st.spin + Math.imul(us, 1718)) >>> 0;
   // the base attitude eases to the Lock knob
   const bd = st.base - st.b0;
@@ -268,9 +260,10 @@ function step(st, us, first) {
   // angular velocity (Q16 rad/s, body frame) and the faint pull back
   const e = st.q[0] < 0 ? -1 : 1;
   const w = [0, 0, 0];
+  const sw = fl((st.swayQ * (224 + ((32 * cosq(st.ph[6])) >> 14))) / 256);
   for (let i = 0; i < 3; i++) {
-    const w1 = fl((fl((OM1[i] * st.swayQ) / 256) * cosq(st.ph[i])) / 16384);
-    const w2 = fl((fl((OM2[i] * st.swayQ) / 256) * cosq(st.ph[3 + i])) / 16384);
+    const w1 = fl((fl((OM1[i] * sw) / 256) * cosq(st.ph[i])) / 16384);
+    const w2 = fl((fl((OM2[i] * sw) / 256) * cosq(st.ph[3 + i])) / 16384);
     w[i] = w1 + w2 - fl((e * st.q[1 + i] * 3277) / Q);
   }
   const wd = w.map((v) => fl((v * us * 1024) / 1000000));
@@ -365,7 +358,7 @@ function ensure(params) {
 
 export function update(dt, input, params) {
   const st = ensure(params);
-  const kv = (input && input.knobValues) || [0, 2, 20, 0.06];
+  const kv = (input && input.knobValues) || [0, 2, 8, 0.06];
   readKnobs(st, kv);
   if (!st.ready) {
     st.ready = true;
@@ -630,8 +623,8 @@ function drawGlobe(st, fb) {
     const p = gp(st.trail[idx * 3], st.trail[idx * 3 + 1], st.trail[idx * 3 + 2]);
     if (last) {
       const ta = fl(((a - 1) * 255) / len), tb = fl((a * 255) / len);
-      const ba = 150 + ((((255 - ta) * (255 - ta)) >> 8) * 105 >> 8);
-      const bb = 150 + ((((255 - tb) * (255 - tb)) >> 8) * 105 >> 8);
+      const ba = 110 + ((((255 - ta) * (255 - ta)) >> 8) * 145 >> 8);
+      const bb = 110 + ((((255 - tb) * (255 - tb)) >> 8) * 145 >> 8);
       const cr = 200 - ((200 * ta) >> 8), cg = 255 - ((65 * ta) >> 8), cbb = 40 + ((130 * ta) >> 8);
       lseg(fb, last[0], last[1], p[0], p[1], (ba * df(last[2])) >> 8, (bb * df(p[2])) >> 8, cr, cg, cbb, P1RIB, 45);
     }
@@ -653,6 +646,9 @@ export function draw(display, params) {
     fb[i * 3 + 1] = 6;
     fb[i * 3 + 2] = 14;
   }
+  const yaw = (334053012 + sinq(st.ph[7]) * 7282) >>> 0;
+  VRIG = viewQ(yaw, 4516, 15749);
+  VGLOBE = viewQ(yaw, 7182, 14726);
   drawGlobe(st, fb);
   drawRig(st, fb);
   for (let y = 0; y < H; y++)
