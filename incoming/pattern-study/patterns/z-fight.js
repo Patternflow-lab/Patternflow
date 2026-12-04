@@ -43,8 +43,6 @@ const CB0 = [222, 84, 60], CB1 = [230, 72, 102];
 const CX0 = [248, 228, 178], CX1 = [248, 220, 196];
 const BG = [10, 8, 34];
 
-const NONE = -0x40000000;
-
 // a phase in 32-bit turns to a sine or cosine in Q14, interpolated between table steps
 function sinq(ph) {
   const i = ph >>> 22, f = (ph >>> 6) & 0xffff;
@@ -60,7 +58,7 @@ function newState() {
     cPa2: 0x9fe4c72c, cPb1: 0xf5b4989b, cEA: 0x928b753e, cEB: 0xb1489b85, cOf: 0x5b12d720, cH: 0x603a9fff,
     cPu: 0x1b0fad52, cPv: 0xc84b6c89, cL: 0x0ee30c54, cCa: 0xa9140ba3, cCb: 0xf2017ca6, cCx: 0x4a626bcd,
     cMA: 0xc1671ac8, cMB: 0xc0deff87, cSd1: 0xd5c0b73a, cSd2: 0xc4e35d51, cSp1: 0xf011f67c, cSp2: 0xa7a9dfab,
-    prevA: new Int32Array(W), prevB: new Int32Array(W),
+    pdA: new Int32Array(9), pdB: new Int32Array(9),
     kv: [4, 2, 0.2, 0.06],
   };
 }
@@ -214,7 +212,7 @@ export function draw(display, params) {
   // what the swell does to w (a factor of 1 + g) and what the light does to the colour (u), worked out at every eighth
   // LED of a row and stepped between: far off the swells are finer than a LED, so they fade out between 5 and 16 units
   let gA = 0, gB = 0, uA = 0, uB = 0;
-  const lattice = (rx, ry, rz, WpA, WpB) => {
+  const swell = (rx, ry, rz, WpA, WpB) => {
     gA = 0; gB = 0; uA = 0; uB = 0;
     if ((ry >> 6) < 256) return;
     const Wm = WpA >= 256 ? WpA : WpB;
@@ -243,96 +241,147 @@ export function draw(display, params) {
     uB += sl;
   };
 
-  // ---- what each plane's interpolation gets wrong: a slope of its own
+  // a lattice point: the swell, w with the swell in it, and the depth each plane has there. The depth between two
+  // points is a straight line from one to the next.
+  let w2A = 0, w2B = 0, dA = 0, dB = 0;
+  const lat = (rx, ry, rz, WA, WB, eA, eB) => {
+    const WpA = WA >> 8, WpB = WB >> 8;
+    swell(rx, ry, rz, WpA, WpB);
+    w2A = WpA + ((WpA * gA) >> 14);
+    w2B = WpB + ((WpB * gB) >> 14);
+    const ca = w2A < WLO ? WLO : w2A > WHI ? WHI : w2A;
+    const cb = w2B < WLO ? WLO : w2B > WHI ? WHI : w2B;
+    dA = CS - ((ca * BH) >> 14);
+    dB = CS - ((cb * BH) >> 14);
+    if (KF > 0) {
+      dA += (((rcp(ca) - NT) >> 2) * KF) >> 14;
+      dB += (((rcp(cb) - NT) >> 2) * KF) >> 14;
+    }
+    dA += eA >> 8;
+    dB += eB >> 8;
+  };
+
+  // what each plane's interpolation gets wrong: a slope of its own
   const exA = sinq(st.cEA) >> 3, eyA = sinq((st.cEA * 3) >>> 0) >> 4;
   const exB = sinq(st.cEB) >> 3, eyB = sinq((st.cEB * 3) >>> 0) >> 4;
 
-  const prevA = st.prevA, prevB = st.prevB;
+  const pdA = st.pdA, pdB = st.pdB;
   let rowRx = rx0, rowRy = ry0, rowRz = rz0;
 
   for (let y = 0; y < H; y++) {
     let rx = rowRx, ry = rowRy, rz = rowRz, WA = rowWA, WB = rowWB;
     let eA = (y - 64) * eyA - 32 * exA, eB = (y - 64) * eyB - 32 * exB;
-    let leftA = NONE, leftB = NONE;
-    lattice(rx, ry, rz, WA >> 8, WB >> 8);
-    let g0A = gA, g0B = gB, u0A = uA, u0B = uB;
+    lat(rx, ry, rz, WA, WB, eA, eB);
+    let u0A = uA, u0B = uB, w0A = w2A, w0B = w2B, d0A = dA, d0B = dB;
     for (let blk = 0; blk < 8; blk++) {
-      const rxN = rx + 16 * hXx, rzN = rz + 16 * hXz;
-      lattice(rxN, ry + 16 * hXy, rzN, (WA + 8 * dWAx) >> 8, (WB + 8 * dWBx) >> 8);
-      const dgA = gA - g0A, dgB = gB - g0B, duA = uA - u0A, duB = uB - u0B;
-      let gAq = g0A << 3, gBq = g0B << 3, uAq = u0A << 3, uBq = u0B << 3;
-      g0A = gA; g0B = gB; u0A = uA; u0B = uB;
-      for (let i = 0; i < 8; i++) {
+      const rxN = rx + 16 * hXx, ryN = ry + 16 * hXy, rzN = rz + 16 * hXz;
+      WA += 8 * dWAx; WB += 8 * dWBx; eA += 8 * exA; eB += 8 * exB;
+      lat(rxN, ryN, rzN, WA, WB, eA, eB);
+      const stA = dA - d0A, stB = dB - d0B, swA = w2A - w0A, swB = w2B - w0B;
+      const duA = uA - u0A, duB = uB - u0B;
+      // where a stair is narrower than a few LED the stripes alias: how steep the depth runs along and down the block
+      let gr = (stA < 0 ? -stA : stA) >> 3;
+      let q = (stB < 0 ? -stB : stB) >> 3;
+      gr = q > gr ? q : gr;
+      if (y > 0) {
+        q = d0A - pdA[blk]; q = q < 0 ? -q : q; gr = q > gr ? q : gr;
+        q = dA - pdA[blk + 1]; q = q < 0 ? -q : q; gr = q > gr ? q : gr;
+        q = d0B - pdB[blk]; q = q < 0 ? -q : q; gr = q > gr ? q : gr;
+        q = dB - pdB[blk + 1]; q = q < 0 ? -q : q; gr = q > gr ? q : gr;
+      }
+      pdA[blk] = d0A; pdB[blk] = d0B;
+      let m = ((gr - 56) * 667) >> 8;
+      m = m < 0 ? 0 : m > 256 ? 256 : m;
+      let a3A = d0A << 3, a3B = d0B << 3, w3A = w0A << 3, w3B = w0B << 3, uAq = u0A << 3, uBq = u0B << 3;
+      let ryp = ry;
+      // a block with both floors in reach all the way across, the usual one, goes without the checks
+      if ((ry >> 6) >= 256 && (ryN >> 6) >= 256 && w0A >= WLO && w0A <= WHI && w2A >= WLO && w2A <= WHI &&
+          w0B >= WLO && w0B <= WHI && w2B >= WLO && w2B <= WHI) {
+        for (let i = 0; i < 8; i++) {
+          const x = blk * 8 + i;
+          const aA = a3A >> 3, aB = a3B >> 3;
+          let r, g, b, sh;
+          if (m === 0) {
+            if ((aA >> 8) < (aB >> 8)) {
+              sh = tdA - (uAq >> 3); sh = sh < 150 ? 150 : sh > 256 ? 256 : sh;
+              r = CA[0]; g = CA[1]; b = CA[2];
+            } else if ((aB >> 8) < (aA >> 8)) {
+              sh = tdB - (uBq >> 3); sh = sh < 150 ? 150 : sh > 256 ? 256 : sh;
+              r = CB[0]; g = CB[1]; b = CB[2];
+            } else {
+              let shA = tdA - (uAq >> 3), shB = tdB - (uBq >> 3);
+              shA = shA < 150 ? 150 : shA > 256 ? 256 : shA;
+              shB = shB < 150 ? 150 : shB > 256 ? 256 : shB;
+              sh = (shA + shB) >> 1;
+              r = CX[0]; g = CX[1]; b = CX[2];
+            }
+          } else {
+            let shA = tdA - (uAq >> 3), shB = tdB - (uBq >> 3);
+            shA = shA < 150 ? 150 : shA > 256 ? 256 : shA;
+            shB = shB < 150 ? 150 : shB > 256 ? 256 : shB;
+            const shT = (shA + shB) >> 1;
+            const dl = aB - aA;
+            let s = dl < 0 ? -dl : dl;
+            s = s > 256 ? 256 : s;
+            const sw = dl > 0 ? shA : shB;
+            const r2 = CX[0] + ((s * ((dl > 0 ? CA[0] : CB[0]) - CX[0])) >> 8);
+            const g2 = CX[1] + ((s * ((dl > 0 ? CA[1] : CB[1]) - CX[1])) >> 8);
+            const b2 = CX[2] + ((s * ((dl > 0 ? CA[2] : CB[2]) - CX[2])) >> 8);
+            const sh2 = shT + ((s * (sw - shT)) >> 8);
+            if (m === 256) { r = r2; g = g2; b = b2; sh = sh2; }
+            else {
+              if ((aB >> 8) < (aA >> 8)) { r = CB[0]; g = CB[1]; b = CB[2]; sh = shB; }
+              else if ((aA >> 8) < (aB >> 8)) { r = CA[0]; g = CA[1]; b = CA[2]; sh = shA; }
+              else { r = CX[0]; g = CX[1]; b = CX[2]; sh = shT; }
+              r += (m * (r2 - r)) >> 8;
+              g += (m * (g2 - g)) >> 8;
+              b += (m * (b2 - b)) >> 8;
+              sh += (m * (sh2 - sh)) >> 8;
+            }
+          }
+          display.setPixel(x, y, (r * sh) >> 8, (g * sh) >> 8, (b * sh) >> 8);
+          a3A += stA; a3B += stB; uAq += duA; uBq += duB;
+        }
+      } else for (let i = 0; i < 8; i++) {
         const x = blk * 8 + i;
         let r = BG[0], g = BG[1], b = BG[2];
-        let aA = NONE, aB = NONE;
-        if ((ry >> 6) >= 256) {
-          const WpA = WA >> 8, WpB = WB >> 8;
-          const WA2 = WpA + ((WpA * (gAq >> 3)) >> 14);
-          const WB2 = WpB + ((WpB * (gBq >> 3)) >> 14);
-          if (WA2 >= WLO && WA2 <= WHI) {
-            let d = CS - ((WA2 * BH) >> 14);
-            if (KF > 0) d += (((rcp(WA2) - NT) >> 2) * KF) >> 14;
-            aA = d + (eA >> 8);
+        const vA = (ryp >> 6) >= 256 && (w3A >> 3) >= WLO && (w3A >> 3) <= WHI;
+        const vB = (ryp >> 6) >= 256 && (w3B >> 3) >= WLO && (w3B >> 3) <= WHI;
+        if (vA || vB) {
+          const aA = a3A >> 3, aB = a3B >> 3;
+          let shA = 236, shB = 236;
+          if (vA) { shA = tdA - (uAq >> 3); shA = shA < 150 ? 150 : shA > 256 ? 256 : shA; }
+          if (vB) { shB = tdB - (uBq >> 3); shB = shB < 150 ? 150 : shB > 256 ? 256 : shB; }
+          let sh;
+          if (!vB || (vA && (aA >> 8) < (aB >> 8))) { r = CA[0]; g = CA[1]; b = CA[2]; sh = shA; }
+          else if (!vA || (aB >> 8) < (aA >> 8)) { r = CB[0]; g = CB[1]; b = CB[2]; sh = shB; }
+          else { r = CX[0]; g = CX[1]; b = CX[2]; sh = (shA + shB) >> 1; }
+          if (vA && vB && m > 0) {
+            const dl = aB - aA;
+            let s = dl < 0 ? -dl : dl;
+            s = s > 256 ? 256 : s;
+            const sw = dl > 0 ? shA : shB;
+            const shT = (shA + shB) >> 1;
+            const r2 = CX[0] + ((s * ((dl > 0 ? CA[0] : CB[0]) - CX[0])) >> 8);
+            const g2 = CX[1] + ((s * ((dl > 0 ? CA[1] : CB[1]) - CX[1])) >> 8);
+            const b2 = CX[2] + ((s * ((dl > 0 ? CA[2] : CB[2]) - CX[2])) >> 8);
+            r += (m * (r2 - r)) >> 8;
+            g += (m * (g2 - g)) >> 8;
+            b += (m * (b2 - b)) >> 8;
+            sh += (m * (shT + ((s * (sw - shT)) >> 8) - sh)) >> 8;
           }
-          if (WB2 >= WLO && WB2 <= WHI) {
-            let d = CS - ((WB2 * BH) >> 14);
-            if (KF > 0) d += (((rcp(WB2) - NT) >> 2) * KF) >> 14;
-            aB = d + (eB >> 8);
-          }
-          if (aA !== NONE || aB !== NONE) {
-            // how lit each surface is: the plane's lean minus the slope of its swell
-            let shA = 236, shB = 236;
-            if (aA !== NONE) { shA = tdA - (uAq >> 3); shA = shA < 150 ? 150 : shA > 256 ? 256 : shA; }
-            if (aB !== NONE) { shB = tdB - (uBq >> 3); shB = shB < 150 ? 150 : shB > 256 ? 256 : shB; }
-            let sh;
-            if (aB === NONE || (aA !== NONE && (aA >> 8) < (aB >> 8))) { r = CA[0]; g = CA[1]; b = CA[2]; sh = shA; }
-            else if (aA === NONE || (aB >> 8) < (aA >> 8)) { r = CB[0]; g = CB[1]; b = CB[2]; sh = shB; }
-            else { r = CX[0]; g = CX[1]; b = CX[2]; sh = (shA + shB) >> 1; }
-            if (aA !== NONE && aB !== NONE) {
-              // where a stair is narrower than a few LED the stripes alias: blend towards the tie colour by how near the other stair is
-              let gr = 0;
-              if (leftA !== NONE) { const q = aA - leftA; gr = q < 0 ? -q : q; }
-              if (prevA[x] !== NONE) { const q = aA - prevA[x]; const p = q < 0 ? -q : q; gr = p > gr ? p : gr; }
-              if (leftB !== NONE) { const q = aB - leftB; const p = q < 0 ? -q : q; gr = p > gr ? p : gr; }
-              if (prevB[x] !== NONE) { const q = aB - prevB[x]; const p = q < 0 ? -q : q; gr = p > gr ? p : gr; }
-              let m = ((gr - 56) * 667) >> 8;
-              m = m < 0 ? 0 : m > 256 ? 256 : m;
-              if (m > 0) {
-                const dl = aB - aA;
-                let s = dl < 0 ? -dl : dl;
-                s = s > 256 ? 256 : s;
-                const sw = dl > 0 ? shA : shB;
-                const shT = (shA + shB) >> 1;
-                const r2 = CX[0] + ((s * ((dl > 0 ? CA[0] : CB[0]) - CX[0])) >> 8);
-                const g2 = CX[1] + ((s * ((dl > 0 ? CA[1] : CB[1]) - CX[1])) >> 8);
-                const b2 = CX[2] + ((s * ((dl > 0 ? CA[2] : CB[2]) - CX[2])) >> 8);
-                r += (m * (r2 - r)) >> 8;
-                g += (m * (g2 - g)) >> 8;
-                b += (m * (b2 - b)) >> 8;
-                sh += (m * (shT + ((s * (sw - shT)) >> 8) - sh)) >> 8;
-              }
-            }
-            r = (r * sh) >> 8;
-            g = (g * sh) >> 8;
-            b = (b * sh) >> 8;
-          }
+          r = (r * sh) >> 8;
+          g = (g * sh) >> 8;
+          b = (b * sh) >> 8;
         }
-        prevA[x] = aA;
-        prevB[x] = aB;
-        leftA = aA;
-        leftB = aB;
         display.setPixel(x, y, r, g, b);
-        ry += 2 * hXy;
-        WA += dWAx;
-        WB += dWBx;
-        eA += exA;
-        eB += exB;
-        gAq += dgA; gBq += dgB; uAq += duA; uBq += duB;
+        ryp += 2 * hXy;
+        a3A += stA; a3B += stB; w3A += swA; w3B += swB; uAq += duA; uBq += duB;
       }
-      rx = rxN;
-      rz = rzN;
+      rx = rxN; ry = ryN; rz = rzN;
+      u0A = uA; u0B = uB; w0A = w2A; w0B = w2B; d0A = dA; d0B = dB;
     }
+    pdA[8] = d0A; pdB[8] = d0B;
     rowRx -= 2 * hYx;
     rowRy -= 2 * hYy;
     rowRz -= 2 * hYz;

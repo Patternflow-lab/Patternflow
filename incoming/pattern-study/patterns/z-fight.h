@@ -33,7 +33,6 @@ constexpr bool ABSOLUTE_READY = true;
 
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
-constexpr int NONE = -0x40000000;
 
 // knobs, opening where the Lab opens them pulled into their ranges
 float bitsK = 4.0f;
@@ -57,9 +56,9 @@ int bitsI = 4, n12 = 1556, g12 = 819, f12 = 246;
 uint32_t cY1, cY2, cP, cR, cOx, cOz, cTA, cTB, cWa1, cWa2, cWb1, cPa1, cPa2, cPb1;
 uint32_t cEA, cEB, cOf, cH, cPu, cPv, cL, cCa, cCb, cCx, cMA, cMB, cSd1, cSd2, cSp1, cSp2;
 
-// the stair numbers of the row above, for the edge test
-int32_t prevA[FRAME_W];
-int32_t prevB[FRAME_W];
+// the depth at the lattice points of the row above, for the edge test
+int32_t pdA[9];
+int32_t pdB[9];
 
 // a phase in 32-bit turns to a sine or cosine in Q14, interpolated between table steps
 inline int sinq(uint32_t ph) {
@@ -84,9 +83,9 @@ void setup() {
   cPa2 = 0x9fe4c72cu; cPb1 = 0xf5b4989bu; cEA = 0x928b753eu; cEB = 0xb1489b85u; cOf = 0x5b12d720u; cH = 0x603a9fffu;
   cPu = 0x1b0fad52u; cPv = 0xc84b6c89u; cL = 0x0ee30c54u; cCa = 0xa9140ba3u; cCb = 0xf2017ca6u; cCx = 0x4a626bcdu;
   cMA = 0xc1671ac8u; cMB = 0xc0deff87u; cSd1 = 0xd5c0b73au; cSd2 = 0xc4e35d51u; cSp1 = 0xf011f67cu; cSp2 = 0xa7a9dfabu;
-  for (int x = 0; x < FRAME_W; x++) {
-    prevA[x] = 0;
-    prevB[x] = 0;
+  for (int k = 0; k < 9; k++) {
+    pdA[k] = 0;
+    pdB[k] = 0;
   }
 }
 
@@ -228,7 +227,7 @@ void draw() {
   // what the swell does to w (a factor of 1 + g) and what the light does to the colour (u), worked out at every eighth
   // LED of a row and stepped between
   int gA = 0, gB = 0, uA = 0, uB = 0;
-  auto lattice = [&](int rx, int ry, int rz, int WpA, int WpB) {
+  auto swell = [&](int rx, int ry, int rz, int WpA, int WpB) {
     gA = 0; gB = 0; uA = 0; uB = 0;
     if ((ry >> 6) < 256) return;
     const int Wm = WpA >= 256 ? WpA : WpB;
@@ -255,6 +254,26 @@ void draw() {
     uB += sl;
   };
 
+  // a lattice point: the swell, w with the swell in it, and the depth each plane has there. The depth between two
+  // points is a straight line from one to the next.
+  int w2A = 0, w2B = 0, dA = 0, dB = 0;
+  auto lat = [&](int rx, int ry, int rz, int WA, int WB, int eA, int eB) {
+    const int WpA = WA >> 8, WpB = WB >> 8;
+    swell(rx, ry, rz, WpA, WpB);
+    w2A = WpA + ((WpA * gA) >> 14);
+    w2B = WpB + ((WpB * gB) >> 14);
+    const int ca = w2A < WLO ? WLO : w2A > WHI ? WHI : w2A;
+    const int cb = w2B < WLO ? WLO : w2B > WHI ? WHI : w2B;
+    dA = CS - ((ca * BH) >> 14);
+    dB = CS - ((cb * BH) >> 14);
+    if (KF > 0) {
+      dA += (((rcp(ca) - NT) >> 2) * KF) >> 14;
+      dB += (((rcp(cb) - NT) >> 2) * KF) >> 14;
+    }
+    dA += eA >> 8;
+    dB += eB >> 8;
+  };
+
   // what each plane's interpolation gets wrong: a slope of its own
   const int exA = sinq(cEA) >> 3, eyA = sinq(cEA * 3u) >> 4;
   const int exB = sinq(cEB) >> 3, eyB = sinq(cEB * 3u) >> 4;
@@ -264,84 +283,117 @@ void draw() {
   for (int y = 0; y < H; y++) {
     int rx = rowRx, ry = rowRy, rz = rowRz, WA = rowWA, WB = rowWB;
     int eA = (y - 64) * eyA - 32 * exA, eB = (y - 64) * eyB - 32 * exB;
-    int leftA = NONE, leftB = NONE;
-    lattice(rx, ry, rz, WA >> 8, WB >> 8);
-    int g0A = gA, g0B = gB, u0A = uA, u0B = uB;
+    lat(rx, ry, rz, WA, WB, eA, eB);
+    int u0A = uA, u0B = uB, w0A = w2A, w0B = w2B, d0A = dA, d0B = dB;
     for (int blk = 0; blk < 8; blk++) {
-      const int rxN = rx + 16 * hXx, rzN = rz + 16 * hXz;
-      lattice(rxN, ry + 16 * hXy, rzN, (WA + 8 * dWAx) >> 8, (WB + 8 * dWBx) >> 8);
-      const int dgA = gA - g0A, dgB = gB - g0B, duA = uA - u0A, duB = uB - u0B;
-      int gAq = g0A << 3, gBq = g0B << 3, uAq = u0A << 3, uBq = u0B << 3;
-      g0A = gA; g0B = gB; u0A = uA; u0B = uB;
-      for (int i = 0; i < 8; i++) {
+      const int rxN = rx + 16 * hXx, ryN = ry + 16 * hXy, rzN = rz + 16 * hXz;
+      WA += 8 * dWAx; WB += 8 * dWBx; eA += 8 * exA; eB += 8 * exB;
+      lat(rxN, ryN, rzN, WA, WB, eA, eB);
+      const int stA = dA - d0A, stB = dB - d0B, swA = w2A - w0A, swB = w2B - w0B;
+      const int duA = uA - u0A, duB = uB - u0B;
+      // where a stair is narrower than a few LED the stripes alias: how steep the depth runs along and down the block
+      int gr = (stA < 0 ? -stA : stA) >> 3;
+      int q = (stB < 0 ? -stB : stB) >> 3;
+      gr = q > gr ? q : gr;
+      if (y > 0) {
+        q = d0A - pdA[blk]; q = q < 0 ? -q : q; gr = q > gr ? q : gr;
+        q = dA - pdA[blk + 1]; q = q < 0 ? -q : q; gr = q > gr ? q : gr;
+        q = d0B - pdB[blk]; q = q < 0 ? -q : q; gr = q > gr ? q : gr;
+        q = dB - pdB[blk + 1]; q = q < 0 ? -q : q; gr = q > gr ? q : gr;
+      }
+      pdA[blk] = d0A; pdB[blk] = d0B;
+      int m = ((gr - 56) * 667) >> 8;
+      m = m < 0 ? 0 : m > 256 ? 256 : m;
+      int a3A = d0A * 8, a3B = d0B * 8, w3A = w0A * 8, w3B = w0B * 8, uAq = u0A * 8, uBq = u0B * 8;
+      int ryp = ry;
+      // a block with both floors in reach all the way across, the usual one, goes without the checks
+      if ((ry >> 6) >= 256 && (ryN >> 6) >= 256 && w0A >= WLO && w0A <= WHI && w2A >= WLO && w2A <= WHI &&
+          w0B >= WLO && w0B <= WHI && w2B >= WLO && w2B <= WHI) {
+        for (int i = 0; i < 8; i++) {
+          const int x = blk * 8 + i;
+          const int aA = a3A >> 3, aB = a3B >> 3;
+          int r, g, b, sh;
+          if (m == 0) {
+            if ((aA >> 8) < (aB >> 8)) {
+              sh = tdA - (uAq >> 3); sh = sh < 150 ? 150 : sh > 256 ? 256 : sh;
+              r = CA[0]; g = CA[1]; b = CA[2];
+            } else if ((aB >> 8) < (aA >> 8)) {
+              sh = tdB - (uBq >> 3); sh = sh < 150 ? 150 : sh > 256 ? 256 : sh;
+              r = CB[0]; g = CB[1]; b = CB[2];
+            } else {
+              int shA = tdA - (uAq >> 3), shB = tdB - (uBq >> 3);
+              shA = shA < 150 ? 150 : shA > 256 ? 256 : shA;
+              shB = shB < 150 ? 150 : shB > 256 ? 256 : shB;
+              sh = (shA + shB) >> 1;
+              r = CX[0]; g = CX[1]; b = CX[2];
+            }
+          } else {
+            int shA = tdA - (uAq >> 3), shB = tdB - (uBq >> 3);
+            shA = shA < 150 ? 150 : shA > 256 ? 256 : shA;
+            shB = shB < 150 ? 150 : shB > 256 ? 256 : shB;
+            const int shT = (shA + shB) >> 1;
+            const int dl = aB - aA;
+            int s = dl < 0 ? -dl : dl;
+            s = s > 256 ? 256 : s;
+            const int sw = dl > 0 ? shA : shB;
+            const int r2 = CX[0] + ((s * ((dl > 0 ? CA[0] : CB[0]) - CX[0])) >> 8);
+            const int g2 = CX[1] + ((s * ((dl > 0 ? CA[1] : CB[1]) - CX[1])) >> 8);
+            const int b2 = CX[2] + ((s * ((dl > 0 ? CA[2] : CB[2]) - CX[2])) >> 8);
+            const int sh2 = shT + ((s * (sw - shT)) >> 8);
+            if (m == 256) { r = r2; g = g2; b = b2; sh = sh2; }
+            else {
+              if ((aB >> 8) < (aA >> 8)) { r = CB[0]; g = CB[1]; b = CB[2]; sh = shB; }
+              else if ((aA >> 8) < (aB >> 8)) { r = CA[0]; g = CA[1]; b = CA[2]; sh = shA; }
+              else { r = CX[0]; g = CX[1]; b = CX[2]; sh = shT; }
+              r += (m * (r2 - r)) >> 8;
+              g += (m * (g2 - g)) >> 8;
+              b += (m * (b2 - b)) >> 8;
+              sh += (m * (sh2 - sh)) >> 8;
+            }
+          }
+          PFCanvas::setPixel(x, y, (r * sh) >> 8, (g * sh) >> 8, (b * sh) >> 8);
+          a3A += stA; a3B += stB; uAq += duA; uBq += duB;
+        }
+      } else for (int i = 0; i < 8; i++) {
         const int x = blk * 8 + i;
         int r = BG[0], g = BG[1], b = BG[2];
-        int aA = NONE, aB = NONE;
-        if ((ry >> 6) >= 256) {
-          const int WpA = WA >> 8, WpB = WB >> 8;
-          const int WA2 = WpA + ((WpA * (gAq >> 3)) >> 14);
-          const int WB2 = WpB + ((WpB * (gBq >> 3)) >> 14);
-          if (WA2 >= WLO && WA2 <= WHI) {
-            int d = CS - ((WA2 * BH) >> 14);
-            if (KF > 0) d += (((rcp(WA2) - NT) >> 2) * KF) >> 14;
-            aA = d + (eA >> 8);
+        const bool vA = (ryp >> 6) >= 256 && (w3A >> 3) >= WLO && (w3A >> 3) <= WHI;
+        const bool vB = (ryp >> 6) >= 256 && (w3B >> 3) >= WLO && (w3B >> 3) <= WHI;
+        if (vA || vB) {
+          const int aA = a3A >> 3, aB = a3B >> 3;
+          int shA = 236, shB = 236;
+          if (vA) { shA = tdA - (uAq >> 3); shA = shA < 150 ? 150 : shA > 256 ? 256 : shA; }
+          if (vB) { shB = tdB - (uBq >> 3); shB = shB < 150 ? 150 : shB > 256 ? 256 : shB; }
+          int sh;
+          if (!vB || (vA && (aA >> 8) < (aB >> 8))) { r = CA[0]; g = CA[1]; b = CA[2]; sh = shA; }
+          else if (!vA || (aB >> 8) < (aA >> 8)) { r = CB[0]; g = CB[1]; b = CB[2]; sh = shB; }
+          else { r = CX[0]; g = CX[1]; b = CX[2]; sh = (shA + shB) >> 1; }
+          if (vA && vB && m > 0) {
+            const int dl = aB - aA;
+            int s = dl < 0 ? -dl : dl;
+            s = s > 256 ? 256 : s;
+            const int sw = dl > 0 ? shA : shB;
+            const int shT = (shA + shB) >> 1;
+            const int r2 = CX[0] + ((s * ((dl > 0 ? CA[0] : CB[0]) - CX[0])) >> 8);
+            const int g2 = CX[1] + ((s * ((dl > 0 ? CA[1] : CB[1]) - CX[1])) >> 8);
+            const int b2 = CX[2] + ((s * ((dl > 0 ? CA[2] : CB[2]) - CX[2])) >> 8);
+            r += (m * (r2 - r)) >> 8;
+            g += (m * (g2 - g)) >> 8;
+            b += (m * (b2 - b)) >> 8;
+            sh += (m * (shT + ((s * (sw - shT)) >> 8) - sh)) >> 8;
           }
-          if (WB2 >= WLO && WB2 <= WHI) {
-            int d = CS - ((WB2 * BH) >> 14);
-            if (KF > 0) d += (((rcp(WB2) - NT) >> 2) * KF) >> 14;
-            aB = d + (eB >> 8);
-          }
-          if (aA != NONE || aB != NONE) {
-            int shA = 236, shB = 236;
-            if (aA != NONE) { shA = tdA - (uAq >> 3); shA = shA < 150 ? 150 : shA > 256 ? 256 : shA; }
-            if (aB != NONE) { shB = tdB - (uBq >> 3); shB = shB < 150 ? 150 : shB > 256 ? 256 : shB; }
-            int sh;
-            if (aB == NONE || (aA != NONE && (aA >> 8) < (aB >> 8))) { r = CA[0]; g = CA[1]; b = CA[2]; sh = shA; }
-            else if (aA == NONE || (aB >> 8) < (aA >> 8)) { r = CB[0]; g = CB[1]; b = CB[2]; sh = shB; }
-            else { r = CX[0]; g = CX[1]; b = CX[2]; sh = (shA + shB) >> 1; }
-            if (aA != NONE && aB != NONE) {
-              int gr = 0;
-              if (leftA != NONE) { const int q = aA - leftA; gr = q < 0 ? -q : q; }
-              if (prevA[x] != NONE) { const int q = aA - prevA[x]; const int p = q < 0 ? -q : q; gr = p > gr ? p : gr; }
-              if (leftB != NONE) { const int q = aB - leftB; const int p = q < 0 ? -q : q; gr = p > gr ? p : gr; }
-              if (prevB[x] != NONE) { const int q = aB - prevB[x]; const int p = q < 0 ? -q : q; gr = p > gr ? p : gr; }
-              int m = ((gr - 56) * 667) >> 8;
-              m = m < 0 ? 0 : m > 256 ? 256 : m;
-              if (m > 0) {
-                const int dl = aB - aA;
-                int s = dl < 0 ? -dl : dl;
-                s = s > 256 ? 256 : s;
-                const int sw = dl > 0 ? shA : shB;
-                const int shT = (shA + shB) >> 1;
-                const int r2 = CX[0] + ((s * ((dl > 0 ? CA[0] : CB[0]) - CX[0])) >> 8);
-                const int g2 = CX[1] + ((s * ((dl > 0 ? CA[1] : CB[1]) - CX[1])) >> 8);
-                const int b2 = CX[2] + ((s * ((dl > 0 ? CA[2] : CB[2]) - CX[2])) >> 8);
-                r += (m * (r2 - r)) >> 8;
-                g += (m * (g2 - g)) >> 8;
-                b += (m * (b2 - b)) >> 8;
-                sh += (m * (shT + ((s * (sw - shT)) >> 8) - sh)) >> 8;
-              }
-            }
-            r = (r * sh) >> 8;
-            g = (g * sh) >> 8;
-            b = (b * sh) >> 8;
-          }
+          r = (r * sh) >> 8;
+          g = (g * sh) >> 8;
+          b = (b * sh) >> 8;
         }
-        prevA[x] = aA;
-        prevB[x] = aB;
-        leftA = aA;
-        leftB = aB;
         PFCanvas::setPixel(x, y, r, g, b);
-        ry += 2 * hXy;
-        WA += dWAx;
-        WB += dWBx;
-        eA += exA;
-        eB += exB;
-        gAq += dgA; gBq += dgB; uAq += duA; uBq += duB;
+        ryp += 2 * hXy;
+        a3A += stA; a3B += stB; w3A += swA; w3B += swB; uAq += duA; uBq += duB;
       }
-      rx = rxN;
-      rz = rzN;
+      rx = rxN; ry = ryN; rz = rzN;
+      u0A = uA; u0B = uB; w0A = w2A; w0B = w2B; d0A = dA; d0B = dB;
     }
+    pdA[8] = d0A; pdB[8] = d0B;
     rowRx -= 2 * hYx;
     rowRy -= 2 * hYy;
     rowRz -= 2 * hYz;
