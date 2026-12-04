@@ -10,16 +10,16 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. setup() builds the tables: a 1024-step sine, tangent, secant, arctangent,
-// highlight and a held-flat swing, a soft step, and the fin count and depth by
-// knob. After that no libm call runs and nothing is allocated; the statics come
-// to about 21 KB. A frame first writes two tables along the slats' direction
-// (about two hundred cells each, one signed distance to the nearest shadow edge
-// and one cover and colour for what the viewer sees), then each LED reads them:
-// one cover read and lerp for the slat in front, and for an LED that is not
-// covered one read and a lerp for the shadow, a soft-step lookup and three
-// multiplies for the wall or floor colour, twice with a second layer of slats.
-// A covered LED costs the cover read and a colour read. The clocks are 32-bit
-// integers that wrap by themselves.
+// highlight and a swing that rests at one end, a soft step, and the fin count and
+// the depth by knob. After that no libm call runs and nothing is allocated; the
+// statics come to about 22 KB. A frame first writes two tables along the slats'
+// direction, about two hundred cells each: a signed distance to the nearest shadow
+// edge, and a cover and colour for what the viewer sees. Then each LED reads them.
+// One that a slat covers costs a cover read, a lerp and a colour read. One that it
+// does not cover adds a read and a lerp for the shadow, a soft-step lookup and
+// three multiplies for the wall or floor colour, twice with the second layer of
+// slats, and a blend where a slat's edge half covers it. The top five rows are a
+// stored beam. The clocks are 32-bit integers that wrap by themselves.
 
 #pragma once
 #include <Arduino.h>
