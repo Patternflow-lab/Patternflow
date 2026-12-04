@@ -30,9 +30,9 @@ for (let i = 0; i < 1024; i++) SIN[i] = Math.round(Math.sin((i * 2 * Math.PI) / 
 // 32 or 64 rows. A ring: centre x, y (LED), long axis angle (degrees), centreline semi axes a, b,
 // wire half width w, chirality (which quarters of the ring lie over), sectors (2 or 3 pairs), depth.
 const WEAVE = [
-  { pw: 9.2, ph: 9.2, th: 32, rings: [
-    [2.3, 2.3, -45, 3.7, 3.0, 0.95, 1, 2, 0],
-    [6.9, 6.9, 45, 3.7, 3.0, 0.95, -1, 2, 1],
+  { pw: 10.4, ph: 10.4, th: 32, rings: [
+    [2.6, 2.6, -45, 4.3, 2.7, 1.0, 1, 2, 0],
+    [7.8, 7.8, 45, 4.3, 2.7, 1.0, -1, 2, 1],
   ] },
   { pw: 6.4, ph: 11.085, th: 64, rings: [
     [1.6, 2.5, -30, 3.45, 2.9, 0.9, 1, 3, 0],
@@ -44,13 +44,9 @@ const WEAVE = [
     [9, 3, 0, 1.8, 1.8, 0.8, 1, 2, 2],
     [3, 9, 0, 1.8, 1.8, 0.8, -1, 2, 3],
   ] },
-  { pw: 14, ph: 8, th: 32, rings: [
-    [3.5, 2, 90, 3.4, 2.3, 1.0, 1, 2, 0],
-    [3.5, 6, 90, 3.0, 0.9, 0.8, -1, 2, 1],
-    [10.5, 6, 90, 3.4, 2.3, 1.0, 1, 2, 2],
-    [10.5, 2, 90, 3.0, 0.9, 0.8, -1, 2, 3],
-    [7, 4, 35, 3.6, 1.9, 0.9, 1, 2, 4],
-    [0, 4, -35, 3.6, 1.9, 0.9, -1, 2, 5],
+  { pw: 10.4, ph: 10.4, th: 32, rings: [
+    [2.6, 2.6, -50, 4.7, 2.3, 0.95, 1, 2, 0],
+    [7.8, 7.8, -50, 4.7, 2.3, 0.95, 1, 2, 1],
   ] },
 ];
 const NWV = WEAVE.length;
@@ -62,6 +58,40 @@ const SUW = new Int32Array(NWV); // texels a LED across, Q6
 const SVW = new Int32Array(NWV); // texels a LED down, Q6
 const JROW = new Int32Array(NWV * 64); // +-256: which way a texture row slides when the rings rattle
 
+const pk = { pr: -1, val: 0, id: 0 };
+function pick(cand, X, Y) {
+  pk.pr = -1;
+  pk.val = 0;
+  pk.id = 0;
+  for (let k = 0; k < cand.length; k++) {
+    const q = cand[k];
+    const dx = X - q.cx, dy = Y - q.cy;
+    if (dx > q.rad || dx < -q.rad || dy > q.rad || dy < -q.rad) continue;
+    const px = dx * q.c + dy * q.s, py = -dx * q.s + dy * q.c;
+    const qx = px / q.a, qy = py / q.b;
+    const gx = (2 * qx) / q.a, gy = (2 * qy) / q.b;
+    const gl = Math.sqrt(gx * gx + gy * gy) + 1e-9;
+    const d = (qx * qx + qy * qy - 1) / gl;
+    if (d > q.w || d < -q.w) continue;
+    // which quarters of the ring lie over: sign of sin(2 theta), or of sin(3 theta)
+    const sec = q.nf === 2 ? qx * qy : qy * (3 * qx * qx - qy * qy);
+    const f = sec > 0 ? q.ch : sec < 0 ? -q.ch : 1;
+    const pr = (f > 0 ? 16 : 0) + q.z;
+    if (pr <= pk.pr) continue;
+    pk.pr = pr;
+    pk.id = q.id;
+    const t = d / q.w;
+    const nx0 = gx / gl, ny0 = gy / gl;
+    const nxs = (q.c * nx0 - q.s * ny0) * t, nys = (q.s * nx0 + q.c * ny0) * t;
+    const nz = Math.sqrt(Math.max(0, 1 - t * t));
+    const ndl = Math.max(0, nxs * LT[0] + nys * LT[1] + nz * LT[2]);
+    const ndh = Math.max(0, nxs * LT[3] + nys * LT[4] + nz * LT[5]);
+    let v = 0.12 + 0.65 * ndl + 1.0 * Math.pow(ndh, 14);
+    if (f < 0) v *= 0.72;
+    pk.val = v > 1 ? 1 : v;
+  }
+}
+const LT = [0, 0, 0, 0, 0, 0];
 {
   const LX = -0.45, LY = -0.6, LZ = 0.66;
   const ll = Math.sqrt(LX * LX + LY * LY + LZ * LZ);
@@ -69,6 +99,7 @@ const JROW = new Int32Array(NWV * 64); // +-256: which way a texture row slides 
   const hx0 = lx, hy0 = ly, hz0 = lz + 1;
   const hl = Math.sqrt(hx0 * hx0 + hy0 * hy0 + hz0 * hz0);
   const hx = hx0 / hl, hy = hy0 / hl, hz = hz0 / hl;
+  LT[0] = lx; LT[1] = ly; LT[2] = lz; LT[3] = hx; LT[4] = hy; LT[5] = hz;
   const S = 4;
   for (let wi = 0; wi < NWV; wi++) {
     const wv = WEAVE[wi];
@@ -95,38 +126,22 @@ const JROW = new Int32Array(NWV * 64); // +-256: which way a texture row slides 
         for (let sj = 0; sj < S; sj++)
           for (let si = 0; si < S; si++) {
             const X = (tx + (si + 0.5) / S) / su, Y = (ty + (sj + 0.5) / S) / sv;
-            let bestPr = -1, bestVal = 0;
-            for (let k = 0; k < cand.length; k++) {
-              const q = cand[k];
-              const dx = X - q.cx, dy = Y - q.cy;
-              if (dx > q.rad || dx < -q.rad || dy > q.rad || dy < -q.rad) continue;
-              const px = dx * q.c + dy * q.s, py = -dx * q.s + dy * q.c;
-              const qx = px / q.a, qy = py / q.b;
-              const gx = (2 * qx) / q.a, gy = (2 * qy) / q.b;
-              const gl = Math.sqrt(gx * gx + gy * gy) + 1e-9;
-              const d = (qx * qx + qy * qy - 1) / gl;
-              if (d > q.w || d < -q.w) continue;
-              // which quarters of the ring lie over: sign of sin(2 theta), or of sin(3 theta)
-              const sec = q.nf === 2 ? qx * qy : qy * (3 * qx * qx - qy * qy);
-              const f = sec > 0 ? q.ch : sec < 0 ? -q.ch : 1;
-              const pr = (f > 0 ? 16 : 0) + q.z;
-              if (pr <= bestPr) continue;
-              bestPr = pr;
-              const t = d / q.w;
-              const nx0 = gx / gl, ny0 = gy / gl;
-              const nxs = (q.c * nx0 - q.s * ny0) * t, nys = (q.s * nx0 + q.c * ny0) * t;
-              const nz = Math.sqrt(Math.max(0, 1 - t * t));
-              const ndl = Math.max(0, nxs * lx + nys * ly + nz * lz);
-              const ndh = Math.max(0, nxs * hx + nys * hy + nz * hz);
-              let v = 0.22 + 0.55 * ndl + 0.9 * Math.pow(ndh, 14);
-              if (f < 0) v *= 0.72;
-              bestVal = v > 1 ? 1 : v;
-              if (pr > idPr) {
-                idPr = pr;
-                bestId = q.id;
-              }
+            pick(cand, X, Y);
+            if (pk.pr < 0) continue;
+            let v = pk.val;
+            // the ring over this one throws a shadow down and to the right
+            if (pk.pr >= 0) {
+              const pr0 = pk.pr, id0 = pk.id;
+              pick(cand, X + 0.55, Y + 0.7);
+              if (pk.pr > pr0) v *= 0.5;
+              pk.id = id0;
+              pk.pr = pr0;
             }
-            sum += bestPr >= 0 ? bestVal : 0;
+            sum += v;
+            if (pk.pr > idPr) {
+              idPr = pk.pr;
+              bestId = pk.id;
+            }
           }
         TEX[wi * TEXN + ty * 32 + tx] = Math.round((sum / (S * S)) * 31) | (bestId << 5);
       }
@@ -137,12 +152,12 @@ const JROW = new Int32Array(NWV * 64); // +-256: which way a texture row slides 
 // ---- the palette: shade (5 bits) x pleat light (3 bits) x lamp (3 bits) ---
 const PAL = new Uint8Array(2048 * 3);
 {
-  const stops = [[0, 10, 14, 24], [0.15, 30, 40, 56], [0.4, 78, 96, 120], [0.7, 150, 168, 188], [1, 238, 246, 252]];
-  const AMB = [255, 184, 78];
+  const stops = [[0, 10, 14, 24], [0.15, 46, 58, 78], [0.4, 118, 138, 164], [0.7, 186, 204, 224], [1, 246, 250, 255]];
+  const AMB = [255, 200, 120];
   for (let s = 0; s < 32; s++)
     for (let p3 = 0; p3 < 8; p3++)
       for (let m3 = 0; m3 < 8; m3++) {
-        const v = s / 31, p = 0.3 + 0.7 * (p3 / 7), m = m3 / 7;
+        const v = s / 31, p = 0.32 + 0.68 * (p3 / 7), m = m3 / 7;
         let rgb;
         if (s === 0) rgb = [5 + m * 18, 7 + m * 10, 16 + m * 3];
         else {
@@ -153,12 +168,7 @@ const PAL = new Uint8Array(2048 * 3);
               c = [1, 2, 3].map((k) => stops[i - 1][k] + (stops[i][k] - stops[i - 1][k]) * f);
               break;
             }
-          const mix = m * (0.15 + 0.85 * v);
-          rgb = c.map((x, k) => {
-            const lit = x * (1 + 0.45 * m);
-            const warm = AMB[k] * (0.3 + 0.9 * v);
-            return lit + (warm - lit) * mix;
-          });
+          rgb = c.map((x, k) => x * (0.62 + 0.08 * m) + AMB[k] * m * (0.3 + 0.6 * v) * 0.8);
         }
         const o = ((s << 6) | (p3 << 3) | m3) * 3;
         for (let k = 0; k < 3; k++) PAL[o + k] = Math.min(255, Math.round(rgb[k] * (s === 0 ? 0.6 + 0.4 * p : p)));
@@ -175,7 +185,7 @@ for (let i = 0; i < 256; i++) {
 const GLT = new Uint8Array(1024);
 for (let i = 0; i < 1024; i++) {
   const s = Math.sin((i * 2 * Math.PI) / 1024);
-  GLT[i] = s > 0 ? Math.round(Math.pow(s, 5) * 255) : 0;
+  GLT[i] = s > 0 ? Math.round(Math.pow(s, 3) * 255) : 0;
 }
 // a shake wave seen from a ring: z from -32 to +32 LED in quarter LED steps; cosine and sine under a bell
 const PULSE = new Int32Array(256);
@@ -189,30 +199,43 @@ for (let i = 0; i < 256; i++) {
   ENV[i] = Math.round(e * 256);
 }
 // where a ring's glint stands in its turn, one per ring of each repeat of the cloth
-const GP = new Int32Array(512);
-for (let i = 0; i < 512; i++) GP[i] = Math.imul(i + 1, 2654435761) >>> 22;
+const GP = new Uint32Array(512); // its phase at the start
+const GR = new Int32Array(512); // and how fast it goes round, a turn in 1.2 to 2.5 s
+for (let i = 0; i < 512; i++) {
+  const h = Math.imul(i + 1, 2654435761) >>> 0;
+  GP[i] = h;
+  GR[i] = 1700 + ((Math.imul(h >>> 11, 40503) >>> 16) % 1900);
+}
 
 // one 32-bit random draw; the twin's esp_random()
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 
 // the three folds: horizontal frequency (Q8, of the Pleats count), drift (LED/s x 16.8), slope along the cloth,
 // share of the strain, share of the slope the lamp reads
-const MUL = [256, 300, 140];
-const VK = [101, -72, 158];
-const GYK = [9, -13, 6];
-const EPSK = [150, 80, 40];
-const SLK = [140, 80, 36];
-const CRK = [140, 80, 36];
+const NF = 5;
+const MUL = [256, 300, 140, 205, 110];
+const VK = [360, -270, 510, -390, 195];
+const GYK = [36, -52, 24, -32, 48];
+const EPSK = [70, 70, 70, 70, 70];
+const SLK = [64, 64, 64, 64, 64];
+const CRK = [64, 64, 64, 64, 64];
+const SWK = [150, -120, 190, 100, -170];
 
 function newState() {
-  return {
+  const st = {
     init: false, wc: 0, wn: 0, n8: 512, h8: 0, j8: 15,
-    fA: 0x1234abcd, fB: 0x5bd1e995, fC: 0x7f4a7c15, lx: 0x243f6a88, ly: 0x13198a2e, lg: 0x03707344, ra: 0, rb: 0x452821e6, gA: 0, gB: 0x9b05688c,
+    fp: new Uint32Array([0x1234abcd, 0x5bd1e995, 0x7f4a7c15, 0x3c6ef372, 0x510e527f]), lx: 0x243f6a88, ly: 0x13198a2e, lg: 0x03707344, ra: 0, rb: 0x452821e6,
     shockIn: 1100000, nw: 0, wy: new Int32Array(4), wa: new Int32Array(4), wv: new Int32Array(4), wk: new Int32Array(4),
     DU: new Int32Array(GW * GH), DV: new Int32Array(GW * GH), RR: new Int32Array(GW * GH), PM: new Int32Array(GW * GH),
     G: new Uint8Array(512), U0c: new Int32Array(W), U0n: new Int32Array(W), V0c: new Int32Array(H), V0n: new Int32Array(H),
+    tIn: 0, tn: 0, cv: new Int32Array(170), ct: new Int32Array(170), sw: 0x6a09e667, jIn: 0, jr: new Int32Array(2 * NF), jt: new Int32Array(2 * NF), gw: 0, gph: new Uint32Array(GP),
     fy: -(1 << 30),
   };
+  for (let k = 0; k < NF; k++) st.jr[NF + k] = st.jt[NF + k] = 170 << 4;
+  st.cv.fill(128 << 4);
+  st.ct.fill(128 << 4);
+  st.jIn = 2000000;
+  return st;
 }
 
 export function setup(params) {
@@ -222,7 +245,7 @@ export function setup(params) {
 const clampi = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
 function densities(st, w, U0, V0) {
-  const hf = 256 + ((77 * st.h8) >> 8);
+  const hf = 256 + ((46 * st.h8) >> 8);
   const su = (SUW[w] * hf) >> 8;
   const sv = ((SVW[w] << 8) / hf) | 0;
   for (let x = 0; x < W; x++) U0[x] = x * su;
@@ -250,17 +273,35 @@ export function update(dt, input, params) {
   }
   const us = Math.round(dt * 1e6);
   const n8 = st.n8;
-  const FX = [(n8 * MUL[0]) >> 8, (n8 * MUL[1]) >> 8, (n8 * MUL[2]) >> 8];
-  st.fA = (st.fA + Math.imul(us, (FX[0] * VK[0]) >> 6)) >>> 0;
-  st.fB = (st.fB + Math.imul(us, (FX[1] * VK[1]) >> 6)) >>> 0;
-  st.fC = (st.fC + Math.imul(us, (FX[2] * VK[2]) >> 6)) >>> 0;
-  st.lx = (st.lx + Math.imul(us, 100)) >>> 0;
-  st.ly = (st.ly + Math.imul(us, 63)) >>> 0;
+  const FX = [0, 0, 0, 0, 0];
+  for (let k = 0; k < NF; k++) FX[k] = (n8 * MUL[k]) >> 8;
+  // the folds wander: every few seconds each picks a new drift and a new depth and eases towards them
+  st.jIn -= us;
+  if (st.jIn <= 0) {
+    st.jIn = 2000000 + Math.floor(((rnd32() >>> 8) * 2500000) / 16777216);
+    for (let k = 0; k < NF; k++) {
+      const r = rnd32();
+      st.jt[k] = ((((r & 0xffff) * 400) >> 16) - 200) << 4;
+      st.jt[NF + k] = (90 + (((r >>> 16) * 166) >> 16)) << 4;
+    }
+  }
+  for (let i = 0; i < 2 * NF; i++) st.jr[i] += ((st.jt[i] - st.jr[i]) * us) >> 22;
+  for (let k = 0; k < NF; k++) st.fp[k] = (st.fp[k] + Math.imul(us, (((FX[k] * VK[k]) >> 6) * (256 + (st.jr[k] >> 4))) >> 8)) >>> 0;
+  st.gw = (st.gw + Math.imul(us, 3030)) >>> 0;
+  st.sw = (st.sw + Math.imul(us, 130)) >>> 0;
+  // patches of light, one every 16 LED, each easing towards a new random brightness in turn
+  st.tIn -= us;
+  while (st.tIn <= 0) {
+    st.tIn += 40000;
+    st.ct[st.tn] = (rnd32() >>> 24) << 4;
+    st.tn = st.tn === 152 ? 0 : st.tn + 1;
+  }
+  for (let i = 0; i < 153; i++) st.cv[i] += ((st.ct[i] - st.cv[i]) * us) >> 21;
+  st.lx = (st.lx + Math.imul(us, 420)) >>> 0;
+  st.ly = (st.ly + Math.imul(us, 270)) >>> 0;
   st.lg = (st.lg + Math.imul(us, 149)) >>> 0;
   st.ra = (st.ra + Math.imul(us, 4470)) >>> 0;
   st.rb = (st.rb + Math.imul(us, 2090)) >>> 0;
-  st.gA = (st.gA + Math.imul(us, 2270)) >>> 0;
-  st.gB = (st.gB + Math.imul(us, 1480)) >>> 0;
 
   // a new weave: the cloth re-knits from the top down along a front
   if (st.wn === st.wc && st.wc !== wT && st.fy < -(1 << 29)) {
@@ -300,14 +341,21 @@ export function update(dt, input, params) {
   }
 
   // drape and lamp on a grid of nodes four LED apart
-  const eps = 33 + ((9 * n8) >> 8); // strain, Q8
-  const A = [0, 0, 0];
-  for (let k = 0; k < 3; k++) A[k] = Math.trunc((((eps * EPSK[k]) >> 8) * 2611) / FX[k]);
-  const ph = [st.fA >>> 22, st.fB >>> 22, st.fC >>> 22];
+  const eps = 66 + ((12 * n8) >> 8); // strain, Q8
+  const A = [0, 0, 0, 0, 0];
+  const CR = [0, 0, 0, 0, 0], SL = [0, 0, 0, 0, 0];
+  for (let k = 0; k < NF; k++) {
+    const am = st.jr[NF + k] >> 4;
+    A[k] = Math.trunc(((((eps * EPSK[k]) >> 8) * am >> 8) * 2611) / FX[k]);
+    CR[k] = (CRK[k] * am) >> 8;
+    SL[k] = (SLK[k] * am) >> 8;
+  }
+  const ph = [0, 0, 0, 0, 0];
+  for (let k = 0; k < NF; k++) ph[k] = st.fp[k] >>> 22;
   const xl = 32 + ((SIN[st.lx >>> 22] * 44) >> 14);
   const yl = 64 + ((SIN[st.ly >>> 22] * 80) >> 14);
   const g0 = (SIN[st.lg >>> 22] * 6) >> 3;
-  const ia0 = st.ra >>> 22, ib0 = st.rb >>> 22;
+  const ia0 = st.ra >>> 22, ib0 = st.rb >>> 22, gw0 = st.gw >>> 22, sw0 = st.sw >>> 22;
   const j8 = st.j8;
   const sg = 90 + ((166 * j8) >> 8);
   for (let gy = 0; gy < GH; gy++) {
@@ -315,23 +363,29 @@ export function update(dt, input, params) {
     for (let gx = 0; gx < GW; gx++) {
       const x = gx * 4;
       let du = 0, dv = 0, cs = 0, sl = 0;
-      for (let k = 0; k < 3; k++) {
-        const idx = (((x * FX[k]) >> 4) + ((y * GYK[k]) >> 3) + ph[k]) & 1023;
+      for (let k = 0; k < NF; k++) {
+        const idx = (((x * FX[k]) >> 4) + ((y * GYK[k]) >> 3) + ph[k] + ((SIN[((y * 3) + sw0) & 1023] * SWK[k]) >> 14)) & 1023;
         const s = SIN[idx], c = SIN[(idx + 256) & 1023];
         du += (A[k] * s) >> 14;
         dv += (((A[k] * 3) >> 3) * c) >> 14;
-        cs += (CRK[k] * c) >> 14;
-        sl += (SLK[k] * s) >> 14;
+        cs += (CR[k] * c) >> 14;
+        sl += (SL[k] * s) >> 14;
       }
       // lamp: a band where the fold's slope meets the lamp, under a broad wandering pool
       const dx = x - xl, dy = y - yl;
-      const d2 = (dx * dx + dy * dy) >> 5;
+      const d2 = (dx * dx + dy * dy) >> 4;
       const mSpot = BUMP[d2 > 255 ? 255 : d2];
       let z = (sl << 6) - g0;
       z = (z < 0 ? -z : z) >> 5;
       const mBand = BUMP[z > 255 ? 255 : z];
-      let m = 25 + ((mSpot * 70) >> 8) + ((mBand * (100 + ((mSpot * 120) >> 8))) >> 8);
-      const p = 150 - ((105 * cs) >> 8);
+      const c0 = (gy >> 1) * 9 + (gx >> 1), fx = gx & 1, fyy = gy & 1;
+      const cv = st.cv;
+      const cl = ((cv[c0] * (2 - fx) + cv[c0 + 1] * fx) * (2 - fyy) + (cv[c0 + 9] * (2 - fx) + cv[c0 + 10] * fx) * fyy) >> 6;
+      let m = 30 + ((cl * 110) >> 8) + ((mSpot * 130) >> 8) + ((mBand * (60 + ((mSpot * 100) >> 8))) >> 8);
+      const p = 128 - ((400 * cs) >> 8);
+      // a ripple of glitter crossing the cloth on the slant
+      const gi = (gw0 + ((x * 11) >> 4) + ((y * 17) >> 4)) & 1023;
+      m += (SIN[gi] > 0 ? (SIN[gi] * 45) >> 14 : 0);
       // rattle: rows sliding against each other, a ripple running down
       const ia = (ia0 + ((y * 683) >> 4) + ((x * 13) >> 4)) & 1023, ib = (ib0 + ((y * 443) >> 4) - ((x * 9) >> 4)) & 1023;
       let r = ((SIN[ia] + ((SIN[ib] * 154) >> 8)) * j8) >> 14;
@@ -352,7 +406,10 @@ export function update(dt, input, params) {
       st.PM[o] = (clampi(p, 0, 255) << 16) | clampi(m, 0, 255);
     }
   }
-  for (let i = 0; i < 512; i++) st.G[i] = (GLT[(GP[i] + ((i & 1) ? st.gB >>> 22 : st.gA >>> 22)) & 1023] * 140) >> 8;
+  for (let i = 0; i < 512; i++) {
+    st.gph[i] = (st.gph[i] + Math.imul(us, GR[i])) >>> 0;
+    st.G[i] = (GLT[st.gph[i] >>> 22] * 220) >> 8;
+  }
   densities(st, st.wc, st.U0c, st.V0c);
   densities(st, st.wn, st.U0n, st.V0n);
 }
