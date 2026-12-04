@@ -809,5 +809,10 @@
   "magiceye": { "label": "매직 아이", "color": "#37f08a" },
   "canallock": { "label": "운하 갑문", "color": "#3a8f9c" },
   "chairlift": { "label": "체어리프트", "color": "#7aa8e8" },
-  "hanoi": { "label": "하노이 탑", "color": "#e8506b" }
+  "hanoi": { "label": "하노이 탑", "color": "#e8506b" },
+  "coinpusher": { "label": "동전 밀기", "color": "#e9a23b" },
+  "lenticularprint": { "label": "렌티큘러 인쇄", "color": "#d84fd8" },
+  "galileothermo": { "label": "갈릴레오 온도계", "color": "#c8e04a" },
+  "plotter": { "label": "펜 플로터", "color": "#f0d9a0" },
+  "tweezers": { "label": "광학 집게", "color": "#6fe0ff" }
 }
