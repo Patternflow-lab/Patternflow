@@ -774,5 +774,10 @@
   "cupcaustic": { "label": "컵 속 빛", "color": "#f2b185" },
   "ropemaking": { "label": "밧줄 꼬기", "color": "#d9b777" },
   "hoodoo": { "label": "후두", "color": "#d9706a" },
-  "geneva": { "label": "제네바 기구", "color": "#3dcc57" }
+  "geneva": { "label": "제네바 기구", "color": "#3dcc57" },
+  "chainmail": { "label": "사슬 갑옷", "color": "#7f9dc9" },
+  "antmill": { "label": "개미 방앗간", "color": "#c76a0a" },
+  "braided": { "label": "망상 하천", "color": "#00ecbc" },
+  "kinkband": { "label": "킹크 밴드", "color": "#ffbfe0" },
+  "labradorescence": { "label": "라브라도레센스", "color": "#5531e5" }
 }
