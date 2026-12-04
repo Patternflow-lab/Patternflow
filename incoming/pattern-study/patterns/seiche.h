@@ -413,6 +413,70 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
+// the sum over the modes that are ringing, written out for each count so that the pixel loop has no
+// inner loop
+template <int NA> struct Dot {
+  static inline int run(const int* d, const int16_t* const* t, int off) {
+    return Dot<NA - 1>::run(d, t, off) + d[NA - 1] * t[NA - 1][off];
+  }
+};
+template <> struct Dot<0> {
+  static inline int run(const int*, const int16_t* const*, int) { return 0; }
+};
+
+// one row of the water
+template <int NA>
+void waterRow(int y, int dd, int sr, int sg, int sb, int phase, const int* sv, const int* dh,
+              const int16_t* const* tc, const int16_t* const* ts) {
+  for (int x = 0; x < TL; x++) {
+    const int xi = Dot<NA>::run(dh, ts, x);
+    int j = 4 * x + 2 + (xi >> 16);
+    j = j < 0 ? 0 : j > 240 ? 240 : j;
+    const int zi = Dot<NA>::run(sv, tc, j);
+    const int lam = dd + (zi >> 14);
+    int idx = (lam >> 2) + LOFF;
+    int r, g, b;
+    if (idx < 0) {
+      r = sr; g = sg; b = sb;
+    } else {
+      if (idx > LUT_N - 1) idx = LUT_N - 1;
+      const int o = idx * 3;
+      r = LUT[o]; g = LUT[o + 1]; b = LUT[o + 2];
+      if (idx < LOFF) {
+        r += sr; g += sg; b += sb;
+        r = r > 255 ? 255 : r;
+        g = g > 255 ? 255 : g;
+        b = b > 255 ? 255 : b;
+      } else if (idx >= LOFF + 9) {
+        const int ly = LUTO[idx];
+        const int cs = CSEG[x];
+        int f = 256 + ((STK[j + crp[ly]] * sgn[ly]) >> 8) + RV[cs] + (((RV[cs + 1] - RV[cs]) * CFR[x]) >> 8);
+        f = f < 90 ? 90 : f > 380 ? 380 : f;
+        r = (r * f) >> 8;
+        g = (g * f) >> 8;
+        b = (b * f) >> 8;
+        r = r > 255 ? 255 : r;
+        g = g > 255 ? 255 : g;
+        b = b > 255 ? 255 : b;
+      }
+      const int bw = BW[x];
+      if (bw != 0 && idx < LOFF) {
+        const int hq = LOFF - idx;
+        const int u = (hq * 9 - phase) & 255;
+        const int tri = u < 128 ? u * 2 : (255 - u) * 2;
+        const int i = (((FADE[hq] * bw) >> 8) * (110 + ((tri * 145) >> 8))) >> 8;
+        r += (BEAM[0] * i) >> 8;
+        g += (BEAM[1] * i) >> 8;
+        b += (BEAM[2] * i) >> 8;
+        r = r > 255 ? 255 : r;
+        g = g > 255 ? 255 : g;
+        b = b > 255 ? 255 : b;
+      }
+    }
+    PFCanvas::setPixel(TX0 + x, y, r, g, b);
+  }
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!primed) {
@@ -471,11 +535,9 @@ void draw() {
   int yFirst = PFMath::ifloor(ys0 - sumA * sc) - 21;
   yFirst = yFirst < 0 ? 0 : yFirst;
   int sv[NM] = {0, 0, 0, 0, 0, 0}, dh[NM] = {0, 0, 0, 0, 0, 0};
-  int bc[NM] = {0, 0, 0, 0, 0, 0}, bs[NM] = {0, 0, 0, 0, 0, 0};
-  for (int k = 0; k < na; k++) {
-    bc[k] = act[k] * 241;
-    bs[k] = act[k] * TL;
-  }
+  const int16_t* tc[NM];
+  const int16_t* ts[NM];
+  for (int k = 0; k < NM; k++) tc[k] = ts[k] = COSX;
   for (int y = 0; y < FRAME_H; y++) {
     if (y >= YFLOOR) {
       for (int x = 0; x < FRAME_W; x++) PFCanvas::setPixel(x, y, WALL[0], WALL[1], WALL[2]);
@@ -510,59 +572,27 @@ void draw() {
       const int ro = RSEG[y] * 4, rf = RFR[y];
       for (int c = 0; c < 4; c++) RV[c] = GR[ro + c] + (((GR[ro + 4 + c] - GR[ro + c]) * rf) >> 8);
     }
+    // the modes that still move the water at this row; the deep ones die away with depth
+    int nr = 0;
     for (int k = 0; k < na; k++) {
       const int o = act[k] * FRAME_H + y;
-      sv[k] = (Ai[k] * Sq[o] + 2048) >> 12;
-      dh[k] = (Ai[k] * CHq[o] + 2048) >> 12;
+      const int a = (Ai[k] * Sq[o] + 2048) >> 12;
+      const int b = (Ai[k] * CHq[o] + 2048) >> 12;
+      if (a == 0 && b == 0) continue;
+      sv[nr] = a;
+      dh[nr] = b;
+      tc[nr] = COSX + act[k] * 241;
+      ts[nr] = SINX + act[k] * TL;
+      nr++;
     }
-    for (int x = 0; x < TL; x++) {
-      int xi = 0;
-      for (int k = 0; k < na; k++) xi += dh[k] * SINX[bs[k] + x];
-      int j = 4 * x + 2 + (xi >> 16);
-      j = j < 0 ? 0 : j > 240 ? 240 : j;
-      int zi = 0;
-      for (int k = 0; k < na; k++) zi += sv[k] * COSX[bc[k] + j];
-      const int lam = dd + (zi >> 14);
-      int idx = (lam >> 2) + LOFF;
-      int r, g, b;
-      if (idx < 0) {
-        r = sr; g = sg; b = sb;
-      } else {
-        if (idx > LUT_N - 1) idx = LUT_N - 1;
-        const int o = idx * 3;
-        r = LUT[o]; g = LUT[o + 1]; b = LUT[o + 2];
-        if (idx < LOFF) {
-          r += sr; g += sg; b += sb;
-          r = r > 255 ? 255 : r;
-          g = g > 255 ? 255 : g;
-          b = b > 255 ? 255 : b;
-        } else if (idx >= LOFF + 9) {
-          const int ly = LUTO[idx];
-          const int cs = CSEG[x];
-          int f = 256 + ((STK[j + crp[ly]] * sgn[ly]) >> 8) + RV[cs] + (((RV[cs + 1] - RV[cs]) * CFR[x]) >> 8);
-          f = f < 90 ? 90 : f > 380 ? 380 : f;
-          r = (r * f) >> 8;
-          g = (g * f) >> 8;
-          b = (b * f) >> 8;
-          r = r > 255 ? 255 : r;
-          g = g > 255 ? 255 : g;
-          b = b > 255 ? 255 : b;
-        }
-        const int bw = BW[x];
-        if (bw != 0 && idx < LOFF) {
-          const int hq = LOFF - idx;
-          const int u = (hq * 9 - phase) & 255;
-          const int tri = u < 128 ? u * 2 : (255 - u) * 2;
-          const int i = (((FADE[hq] * bw) >> 8) * (110 + ((tri * 145) >> 8))) >> 8;
-          r += (BEAM[0] * i) >> 8;
-          g += (BEAM[1] * i) >> 8;
-          b += (BEAM[2] * i) >> 8;
-          r = r > 255 ? 255 : r;
-          g = g > 255 ? 255 : g;
-          b = b > 255 ? 255 : b;
-        }
-      }
-      PFCanvas::setPixel(TX0 + x, y, r, g, b);
+    switch (nr) {
+      case 0: waterRow<0>(y, dd, sr, sg, sb, phase, sv, dh, tc, ts); break;
+      case 1: waterRow<1>(y, dd, sr, sg, sb, phase, sv, dh, tc, ts); break;
+      case 2: waterRow<2>(y, dd, sr, sg, sb, phase, sv, dh, tc, ts); break;
+      case 3: waterRow<3>(y, dd, sr, sg, sb, phase, sv, dh, tc, ts); break;
+      case 4: waterRow<4>(y, dd, sr, sg, sb, phase, sv, dh, tc, ts); break;
+      case 5: waterRow<5>(y, dd, sr, sg, sb, phase, sv, dh, tc, ts); break;
+      default: waterRow<6>(y, dd, sr, sg, sb, phase, sv, dh, tc, ts); break;
     }
   }
   PFCanvas::present();
