@@ -44,7 +44,7 @@ constexpr int FRAME_H = 128;
 constexpr int NF = 36;    // fruit slots
 constexpr int TA = 56;    // wing table, cells along the span
 constexpr int TB = 32;    // and across it
-constexpr int NBK = 24;   // bokeh discs
+constexpr int NBK = 40;   // bokeh discs
 constexpr int SE = 8192;  // sin 30 degrees, Q14: the camera looks down on the fall at 30 degrees
 constexpr int CE = 14189;
 constexpr int XM = 14;    // a fruit may be born this far outside the panel's sides
@@ -76,6 +76,7 @@ static const int T_FALL[4] = {256, 300, 235, 190};
 static const int T_PITCH[4] = {28, 18, 28, 0};
 static const int WKN[6] = {256, 256, 188, 150, 124, 105};
 static const int TREE_R[4] = {256, 168, 290, 340};
+static const uint8_t CLS8[8] = {0, 2, 1, 2, 2, 1, 2, 2};  // big, mid and small gaps, mixed so that any count of them has some of each
 
 // colours: film from amber to lime (stops of index, red, green, blue)
 static const int FS[16] = {0, 255, 192, 52, 22, 255, 220, 84, 42, 234, 238, 104, 63, 182, 232, 92};
@@ -100,7 +101,7 @@ uint8_t PAL[3 * 256 * 3], SPAL[3 * 2 * 3];
 uint8_t LUM[(FRAME_W * FRAME_H) >> 1];  // the shafts' light, half the rows
 int32_t BX[NBK], BY[NBK], BR[NBK], BA[NBK], BWX[NBK], BWY[NBK], BF1[NBK], BF2[NBK], BF3[NBK], BS[NBK];
 uint32_t BP1[NBK], BP2[NBK], BP3[NBK];
-uint8_t BT[NBK];
+uint8_t BT[NBK], BPS[NBK];
 int32_t BK[257];
 int32_t ROW[FRAME_H * 3], HM[FRAME_W];
 uint8_t* FB = nullptr;  // FRAME_W * FRAME_H * 3
@@ -335,7 +336,7 @@ void buildBokeh(int tp) {
   const int tr = TREE_R[tp];
   const uint32_t salt = (uint32_t)(tp * 131);
   for (int k = 0; k < NBK; k++) {
-    const int cls = k < 6 ? 0 : k < 15 ? 1 : 2;
+    const int cls = CLS8[k & 7];
     const uint32_t kk = (uint32_t)(k * 11);
     BX[k] = (int32_t)(((hash(kk + 1 + salt) & 0xffff) * 16384) >> 16);
     BY[k] = (int32_t)(((hash(kk + 2 + salt) & 0xffff) * 16384) >> 15);
@@ -343,9 +344,10 @@ void buildBokeh(int tp) {
     int r = cls == 0 ? 208 + (int)(h3 % 65) : cls == 1 ? 112 + (int)(h3 % 49) : 56 + (int)(h3 % 25);
     r = (r * tr) >> 8;
     BR[k] = r;
-    BA[k] = (cls == 0 ? 50 : cls == 1 ? 66 : 84) + (int)(hash(kk + 4 + salt) & 15);
-    BWX[k] = cls == 0 ? 2560 : cls == 1 ? 1792 : 1152;
-    BWY[k] = cls == 0 ? 1536 : cls == 1 ? 1280 : 896;
+    BA[k] = (cls == 0 ? 44 : cls == 1 ? 58 : 74) + (int)(hash(kk + 4 + salt) & 15);
+    BWX[k] = cls == 0 ? 1536 : 1792;
+    BWY[k] = cls == 0 ? 1024 : 1280;
+    BPS[k] = (uint8_t)(cls == 0 ? 10 : cls == 1 ? 9 : 7);
     BF1[k] = 40 + (int)(hash(kk + 5) % 90);
     BF2[k] = 40 + (int)(hash(kk + 6) % 90);
     BF3[k] = 30 + (int)(hash(kk + 7) % 70);
@@ -755,21 +757,21 @@ void shafts() {
 
 void bokeh() {
   // the wind in the leaves: all the gaps slide together, the more the harder it blows
-  const int sw = (((SIN[(int)(((clk * 810u) >> 22) + 800u) & 1023] * 7 + SIN[(int)(((clk * 1385u) >> 22) + 300u) & 1023] * 3) / 10) * (gk >> 1)) >> 14;
+  const int sw = (((SIN[(int)(((clk * 810u) >> 22) + 800u) & 1023] * 7 + SIN[(int)(((clk * 1385u) >> 22) + 300u) & 1023] * 3) / 10) * ((gk * 5) >> 3)) >> 14;
   // a heavier shower shakes more gaps open
-  const int nb = 8 + (((count - 6) * 16) / 30);
-  const int ns = nb >> 1;
+  const int nb = 20 + (((count - 6) * 20) / 30);
+  const int ns = 4 + (((count - 6) * 8) / 30);
   for (int i = 0; i < (FRAME_W * FRAME_H) >> 1; i++) LUM[i] = 0;
   for (int k = 0; k < nb; k++) {
     const int sx = SIN[(clk * (uint32_t)BF1[k] + BP1[k]) >> 22];
     const int sy = SIN[(clk * (uint32_t)BF2[k] + BP2[k]) >> 22];
     const int cx = BX[k] + ((sx * BWX[k]) >> 14) + ((sw * BS[k]) >> 8);
     const int cy = BY[k] + ((sy * BWY[k]) >> 14);
-    const int pulse = 200 + (SIN[(clk * (uint32_t)BF3[k] + BP3[k]) >> 22] >> 8);
+    const int pulse = 200 + (SIN[(clk * (uint32_t)BF3[k] + BP3[k]) >> 22] >> BPS[k]);
     const int amp = (BA[k] * pulse) >> 8;
     const int tint = BT[k] * 3;
     disc(cx, cy, BR[k], BR[k], amp, BTINT[tint], BTINT[tint + 1], BTINT[tint + 2]);
-    if (k < ns) beam(cx, BR[k], (amp * 14) / (ns + 2));
+    if (k < ns) beam(cx - (((sx * BWX[k]) >> 14) >> 1), BR[k], (amp * 14) / (ns + 2));
   }
   shafts();
 }

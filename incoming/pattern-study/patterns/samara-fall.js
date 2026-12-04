@@ -21,7 +21,7 @@ const H = 128;
 const NF = 36; // fruit slots
 const TA = 56; // wing table, cells along the span
 const TB = 32; // and across it
-const NBK = 24; // bokeh discs
+const NBK = 40; // bokeh discs
 const SE = 8192; // sin 30 degrees, Q14: the camera looks down on the fall at 30 degrees
 const CE = 14189;
 const XM = 14; // a fruit may be born this far outside the panel's sides
@@ -112,7 +112,7 @@ function newState() {
     BX: new Int32Array(NBK), BY: new Int32Array(NBK), BR: new Int32Array(NBK), BA: new Int32Array(NBK),
     BWX: new Int32Array(NBK), BWY: new Int32Array(NBK), BF1: new Int32Array(NBK), BF2: new Int32Array(NBK),
     BF3: new Int32Array(NBK), BP1: new Uint32Array(NBK), BP2: new Uint32Array(NBK), BP3: new Uint32Array(NBK),
-    BT: new Uint8Array(NBK), BS: new Int32Array(NBK),
+    BT: new Uint8Array(NBK), BS: new Int32Array(NBK), BPS: new Uint8Array(NBK),
     BK: new Int32Array(257),
     ROW: new Int32Array(H * 3), HM: new Int32Array(W),
     FB: new Uint8Array(W * H * 3),
@@ -320,20 +320,22 @@ function buildPalettes(st) {
 
 // the canopy's gaps: each tree lets its own light through. A maple's are broad, an ash's fine, a double maple's broader, an elm's few and wide
 const TREE_R = [256, 168, 290, 340];
+const CLS8 = [0, 2, 1, 2, 2, 1, 2, 2]; // big, mid and small gaps, mixed so that any count of them has some of each
 function buildBokeh(st, type) {
   const tr = TREE_R[type];
   const salt = type * 131;
   for (let k = 0; k < NBK; k++) {
-    const cls = k < 6 ? 0 : k < 15 ? 1 : 2;
+    const cls = CLS8[k & 7];
     st.BX[k] = ((hash(k * 11 + 1 + salt) & 0xffff) * 16384) >> 16;
     st.BY[k] = ((hash(k * 11 + 2 + salt) & 0xffff) * 16384) >> 15;
     const h3 = hash(k * 11 + 3 + salt);
     let r = cls === 0 ? 208 + (h3 % 65) : cls === 1 ? 112 + (h3 % 49) : 56 + (h3 % 25);
     r = (r * tr) >> 8;
     st.BR[k] = r;
-    st.BA[k] = (cls === 0 ? 50 : cls === 1 ? 66 : 84) + (hash(k * 11 + 4 + salt) & 15);
-    st.BWX[k] = cls === 0 ? 2560 : cls === 1 ? 1792 : 1152;
-    st.BWY[k] = cls === 0 ? 1536 : cls === 1 ? 1280 : 896;
+    st.BA[k] = (cls === 0 ? 44 : cls === 1 ? 58 : 74) + (hash(k * 11 + 4 + salt) & 15);
+    st.BWX[k] = cls === 0 ? 1536 : 1792;
+    st.BWY[k] = cls === 0 ? 1024 : 1280;
+    st.BPS[k] = cls === 0 ? 10 : cls === 1 ? 9 : 7;
     st.BF1[k] = 40 + (hash(k * 11 + 5) % 90);
     st.BF2[k] = 40 + (hash(k * 11 + 6) % 90);
     st.BF3[k] = 30 + (hash(k * 11 + 7) % 70);
@@ -716,21 +718,21 @@ function shafts(st) {
 function bokeh(st) {
   const clk = st.clk;
   // the wind in the leaves: all the gaps slide together, the more the harder it blows
-  const sw = (((SIN[((Math.imul(clk, 810) >>> 22) + 800) & 1023] * 7 + SIN[((Math.imul(clk, 1385) >>> 22) + 300) & 1023] * 3) / 10 | 0) * (st.gk >> 1)) >> 14;
+  const sw = (((SIN[((Math.imul(clk, 810) >>> 22) + 800) & 1023] * 7 + SIN[((Math.imul(clk, 1385) >>> 22) + 300) & 1023] * 3) / 10 | 0) * ((st.gk * 5) >> 3)) >> 14;
   // a heavier shower shakes more gaps open
-  const nb = 8 + (((st.count - 6) * 16) / 30 | 0);
-  const ns = nb >> 1;
+  const nb = 20 + (((st.count - 6) * 20) / 30 | 0);
+  const ns = 4 + (((st.count - 6) * 8) / 30 | 0);
   st.LUM.fill(0);
   for (let k = 0; k < nb; k++) {
     const sx = SIN[(Math.imul(clk, st.BF1[k]) + st.BP1[k]) >>> 22];
     const sy = SIN[(Math.imul(clk, st.BF2[k]) + st.BP2[k]) >>> 22];
     const cx = st.BX[k] + ((sx * st.BWX[k]) >> 14) + ((sw * st.BS[k]) >> 8);
     const cy = st.BY[k] + ((sy * st.BWY[k]) >> 14);
-    const pulse = 200 + (SIN[(Math.imul(clk, st.BF3[k]) + st.BP3[k]) >>> 22] >> 8);
+    const pulse = 200 + (SIN[(Math.imul(clk, st.BF3[k]) + st.BP3[k]) >>> 22] >> st.BPS[k]);
     const amp = (st.BA[k] * pulse) >> 8;
     const tint = st.BT[k] * 3;
     disc(st, cx, cy, st.BR[k], st.BR[k], amp, BTINT[tint], BTINT[tint + 1], BTINT[tint + 2]);
-    if (k < ns) beam(st, cx, st.BR[k], ((amp * 14) / (ns + 2)) | 0);
+    if (k < ns) beam(st, cx - (((sx * st.BWX[k]) >> 14) >> 1), st.BR[k], ((amp * 14) / (ns + 2)) | 0);
   }
   shafts(st);
 }
