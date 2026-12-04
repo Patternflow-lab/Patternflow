@@ -131,6 +131,18 @@ for (let j = 0; j < 64; j++)
     const t = clamp((Math.sqrt((x - 0.1875) * (x - 0.1875) + (y - 0.3125) * (y - 0.3125)) - 1) / 0.8, 0, 1);
     AOS[j * 64 + i] = d < 0.85 ? 0 : Math.round(228 * (1 - t) * (1 - t));
   }
+const AOL = new Uint8Array(64).fill(63); // where each row of the shadow starts and stops, and which rows it spans
+const AOR = new Uint8Array(64);
+let AOJ0 = 63, AOJ1 = 0;
+for (let j = 0; j < 64; j++) {
+  for (let i = 0; i < 64; i++)
+    if (AOS[j * 64 + i]) {
+      if (i < AOL[j]) AOL[j] = i;
+      AOR[j] = i;
+      if (j < AOJ0) AOJ0 = j;
+      AOJ1 = j;
+    }
+}
 const CHP = new Uint8Array(16); // a chamfer's glint by distance from the edge, in eighths of an LED
 for (let i = 0; i < 12; i++) CHP[i] = Math.round(130 * (1 - i / 12) * (1 - i / 12));
 const BRA = new Uint8Array(64); // across the brass band: how bright, and how its surface leans
@@ -443,16 +455,19 @@ export function draw(display, params) {
   const rb2 = rb8 * rb8;
   const inv2rb = Math.floor(65536 / (2 * rb8));
   const aoK = Math.floor(953251 / rb8);
-  const aoH = Math.floor((11 * rb8) / 5);
+  const aoY0 = ((AOJ0 - 32) * 65536 / aoK) | 0, aoY1 = ((AOJ1 - 31) * 65536 / aoK | 0) + 1;
   for (let k = 0; k < rows; k++)
     for (let i = 0; i < n; i++) {
       const o = k * 16 + i;
       const bcx = st.bx[o], bcy = st.by[o];
-      const x0 = Math.max(0, (bcx - aoH) >> 3), x1 = Math.min(W - 1, (bcx + aoH) >> 3);
-      const y0 = Math.max(0, (bcy - aoH) >> 3), y1 = Math.min(H - 1, (bcy + aoH) >> 3);
+      const y0 = Math.max(0, (bcy + aoY0 - 4) >> 3), y1 = Math.min(H - 1, (bcy + aoY1 - 4) >> 3);
       for (let y = y0; y <= y1; y++) {
         const iv = (((8 * y + 4 - bcy) * aoK) >> 16) + 32;
         if (iv < 0 || iv > 63) continue;
+        const c0 = AOL[iv], c1 = AOR[iv];
+        if (c0 > c1) continue;
+        const x0 = Math.max(0, (bcx + (((c0 - 32) * 65536 / aoK) | 0) - 4) >> 3);
+        const x1 = Math.min(W - 1, (bcx + (((c1 - 31) * 65536 / aoK | 0) + 1) - 4) >> 3);
         for (let x = x0; x <= x1; x++) {
           const iu = (((8 * x + 4 - bcx) * aoK) >> 16) + 32;
           if (iu < 0 || iu > 63) continue;

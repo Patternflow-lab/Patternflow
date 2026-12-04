@@ -54,6 +54,8 @@ int16_t NRM[32 * 32 * 3]; // the ball's surface normal by cell, Q14
 uint8_t ENV[32 * 32 * 3]; // what a mirror shows there
 int32_t RBF[17], AMP16[17], GAP16[17];
 uint8_t AOS[64 * 64];  // a ball's shadow over a box 2.2 radii each way
+uint8_t AOL[64], AOR[64];  // where each row of it starts and stops
+int AOJ0, AOJ1;            // and which rows it spans
 uint8_t CHP[16];
 uint8_t BRA[64];
 int16_t BRL[64];
@@ -172,6 +174,19 @@ void setup() {
       const float t = clampf((sqrtf((x - 0.1875f) * (x - 0.1875f) + (y - 0.3125f) * (y - 0.3125f)) - 1.0f) / 0.8f, 0.0f, 1.0f);
       AOS[j * 64 + i] = d < 0.85f ? 0 : (uint8_t)PFMath::ifloor(228.0f * (1.0f - t) * (1.0f - t) + 0.5f);
     }
+  AOJ0 = 63;
+  AOJ1 = 0;
+  for (int j = 0; j < 64; j++) {
+    AOL[j] = 63;
+    AOR[j] = 0;
+    for (int i = 0; i < 64; i++)
+      if (AOS[j * 64 + i]) {
+        if (i < AOL[j]) AOL[j] = (uint8_t)i;
+        AOR[j] = (uint8_t)i;
+        if (j < AOJ0) AOJ0 = j;
+        AOJ1 = j;
+      }
+  }
   for (int i = 0; i < 16; i++) {
     const float t = 1.0f - (float)i / 12.0f;
     CHP[i] = i < 12 ? (uint8_t)PFMath::ifloor(130.0f * t * t + 0.5f) : 0;
@@ -497,19 +512,23 @@ void draw() {
   const int rb2 = rb8 * rb8;
   const int inv2rb = 65536 / (2 * rb8);
   const int aoK = 953251 / rb8;
-  const int aoH = (11 * rb8) / 5;
+  const int aoY0 = ((AOJ0 - 32) * 65536) / aoK, aoY1 = (((AOJ1 - 31) * 65536) / aoK) + 1;
   for (int k = 0; k < rows; k++)
     for (int i = 0; i < n; i++) {
       const int o = k * 16 + i;
       const int bcx = bx[o], bcy = by[o];
-      int x0 = (bcx - aoH) >> 3, x1 = (bcx + aoH) >> 3, y0 = (bcy - aoH) >> 3, y1 = (bcy + aoH) >> 3;
-      x0 = x0 < 0 ? 0 : x0;
+      int y0 = (bcy + aoY0 - 4) >> 3, y1 = (bcy + aoY1 - 4) >> 3;
       y0 = y0 < 0 ? 0 : y0;
-      x1 = x1 > FRAME_W - 1 ? FRAME_W - 1 : x1;
       y1 = y1 > FRAME_H - 1 ? FRAME_H - 1 : y1;
       for (int y = y0; y <= y1; y++) {
         const int iv = (((8 * y + 4 - bcy) * aoK) >> 16) + 32;
         if (iv < 0 || iv > 63) continue;
+        const int c0 = AOL[iv], c1 = AOR[iv];
+        if (c0 > c1) continue;
+        int x0 = (bcx + (((c0 - 32) * 65536) / aoK) - 4) >> 3;
+        int x1 = (bcx + ((((c1 - 31) * 65536) / aoK) + 1) - 4) >> 3;
+        x0 = x0 < 0 ? 0 : x0;
+        x1 = x1 > FRAME_W - 1 ? FRAME_W - 1 : x1;
         for (int x = x0; x <= x1; x++) {
           const int iu = (((8 * x + 4 - bcx) * aoK) >> 16) + 32;
           if (iu < 0 || iu > 63) continue;
