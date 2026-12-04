@@ -14,7 +14,7 @@
 // Knob 1: Wing. Four slots: 0 maple, one wing that spins as it drops; 1 ash, long, thin and fast; 2 double maple, two blades turning as one rotor; 3 elm, a round wafer that tips and swings and does not spin. Each tree has its own canopy. It opens at 0.
 // Knob 2: Gust. 0 to 4, how hard the wind blows. At 0 the fruit fall straight down. Higher, a gust comes in from one side every few seconds, carries the fruit, tilts and rocks them, and slides the gaps in the canopy along. It opens at 2.
 // Knob 3: Cone. 18 to 66 degrees, how far each wing is raised above the flat. Low, the light comes down in thin shafts; high, the shafts open into broad light. It opens at 18.
-// Knob 4: Shower. -1 to 1, how many fruit are in the air: 6 at -1, 12 at 0, 19 at 0.5, 30 at 1, with more gaps and shafts of light as it rises. It opens at 0.06.
+// Knob 4: Shower. -1 to 1, how many fruit are in the air: 6 at -1, 12 at 0, 19 at 0.5, 30 at 1, with more gaps and shafts of light, and wider ones, as it rises. It opens at 0.06.
 
 const W = 64;
 const H = 128;
@@ -83,7 +83,7 @@ function isqrt(n) {
   return r;
 }
 
-// ---- tables ----------------------------------------------------------------
+// ---- tables ----
 // colours: film from amber to lime (stops of index, red, green, blue)
 const FS = [0, 255, 192, 52, 22, 255, 220, 84, 42, 234, 238, 104, 63, 182, 232, 92];
 const VF = [
@@ -94,8 +94,6 @@ const VF = [
 const HAZE = [176, 184, 64];
 const SEED_D = [86, 46, 18];
 const SEED_L = [168, 104, 44];
-// the bokeh's discs are warm, one of three tints
-const BTINT = [255, 240, 150, 236, 255, 150, 255, 220, 130];
 
 function newState() {
   return {
@@ -112,11 +110,11 @@ function newState() {
     BX: new Int32Array(NBK), BY: new Int32Array(NBK), BR: new Int32Array(NBK), BA: new Int32Array(NBK),
     BWX: new Int32Array(NBK), BWY: new Int32Array(NBK), BF1: new Int32Array(NBK), BF2: new Int32Array(NBK),
     BF3: new Int32Array(NBK), BP1: new Uint32Array(NBK), BP2: new Uint32Array(NBK), BP3: new Uint32Array(NBK),
-    BT: new Uint8Array(NBK), BS: new Int32Array(NBK), BPS: new Uint8Array(NBK),
-    BK: new Int32Array(257),
+    BS: new Int32Array(NBK), BPS: new Uint8Array(NBK),
+    BK: new Int32Array(257), SQ: new Int32Array(257), DXK: new Int32Array(W),
     ROW: new Int32Array(H * 3), HM: new Int32Array(W),
     FB: new Uint8Array(W * H * 3),
-    LUM: new Uint8Array((W * H) >> 2), LX0: new Int32Array(H >> 1), LX1: new Int32Array(H >> 1),
+    LD: new Uint8Array(W * H), LUB: new Uint8Array((W * H) >> 2), LX0: new Int32Array(H >> 1), LX1: new Int32Array(H >> 1), SR: new Int32Array(W),
   };
 }
 
@@ -342,12 +340,12 @@ function buildBokeh(st, type) {
     st.BP1[k] = hash(k * 11 + 8);
     st.BP2[k] = hash(k * 11 + 9);
     st.BP3[k] = hash(k * 11 + 10);
-    st.BT[k] = hash(k * 11 + 11) % 3;
     st.BS[k] = cls === 0 ? 256 : cls === 1 ? 200 : 150;
   }
   // a bokeh disc by the square of its radius share: flat in the middle, a soft edge with a faint bright rim
   for (let k = 0; k <= 256; k++) {
     const rho = isqrt(k * 256);
+    st.SQ[k] = rho;
     let v = 210;
     if (rho > 184) {
       const t = (((rho - 184) * 256) / 72) | 0;
@@ -367,7 +365,7 @@ export function setup(params) {
   buildPalettes(st);
 }
 
-// ---- the fall ---------------------------------------------------------------
+// ---- the fall ----
 function spawn(st, i, scatter) {
   const sz = 232 + rndN(48);
   const sp = 224 + rndN(64);
@@ -472,7 +470,7 @@ export function update(dt, input, params) {
   }
 }
 
-// ---- drawing ------------------------------------------------------------------
+// ---- drawing ----
 let vsx = 0, vsy = 0, vcx = 0, vcy = 0, vsd = 0, vglow = 0, vunder = 0;
 // the wing's span and chord after spin p, cone b, pitch a, lean lz about the line of sight and lx about the span of the view, all Q10 turns
 function frameVec(p, b, a, lz, lx) {
@@ -605,9 +603,127 @@ function render(st, film, seed) {
   }
 }
 
-// light behind the leaves: the gradient, a swell down the rows and a swell across the columns
-function background(st) {
-  const clk = st.clk, ROW = st.ROW, HM = st.HM, FB = st.FB;
+// a soft disc of light into the light plane: centre (Q8 LED), radii (LED x 16), strength (Q8)
+function disc(st, cx, cy, rx, ry, amp) {
+  const LD = st.LD, BK = st.BK, SQ = st.SQ, DXK = st.DXK;
+  ry = ry < 16 ? 16 : ry;
+  const ix = ((1 << 24) / (rx * rx)) | 0, iy = ((1 << 24) / (ry * ry)) | 0;
+  const cxq = cx >> 4, cyq = cy >> 4;
+  const rlx = (rx >> 4) + 2, rly = (ry >> 4) + 2;
+  let x0 = (cxq >> 4) - rlx, x1 = (cxq >> 4) + rlx, y0 = (cyq >> 4) - rly, y1 = (cyq >> 4) + rly;
+  x0 = x0 < 0 ? 0 : x0;
+  y0 = y0 < 0 ? 0 : y0;
+  x1 = x1 > W - 1 ? W - 1 : x1;
+  y1 = y1 > H - 1 ? H - 1 : y1;
+  for (let x = x0; x <= x1; x++) {
+    const dx = (x << 4) + 8 - cxq;
+    DXK[x] = (dx * dx * ix) >> 16;
+  }
+  for (let y = y0; y <= y1; y++) {
+    const dy = (y << 4) + 8 - cyq;
+    const ky = (dy * dy * iy) >> 16;
+    if (ky >= 256) continue;
+    // only the LEDs the circle can reach at this height, with a LED to spare
+    const hq = (rx * SQ[256 - ky]) >> 8;
+    let xa = (cxq - hq - 24) >> 4, xb = (cxq + hq + 8) >> 4;
+    xa = xa < x0 ? x0 : xa;
+    xb = xb > x1 ? x1 : xb;
+    let o = y * W + xa;
+    for (let x = xa; x <= xb; x++, o++) {
+      const kk = DXK[x] + ky;
+      if (kk >= 256) continue;
+      const v = LD[o] + ((BK[kk] * amp) >> 8);
+      LD[o] = v > 255 ? 255 : v;
+    }
+  }
+}
+
+// the soft edge of a shaft: cells xs..xe of a row, o the index of the first
+function ramp(LUB, o, xs, xe, cxq, lim, ek, gm) {
+  for (let x = xs; x <= xe; x++, o++) {
+    let dx = (x << 5) + 16 - cxq;
+    dx = dx < 0 ? -dx : dx;
+    const e = lim - dx;
+    if (e <= 0) continue;
+    let a = (e * ek) >> 8;
+    a = a > 256 ? 256 : a;
+    const v = LUB[o] + ((a * gm) >> 8);
+    LUB[o] = v > 255 ? 255 : v;
+  }
+}
+
+// a shaft of light from a gap above the panel: a wedge opening downwards as wide as the cone angle says, the same light spread thinner as it widens.
+// They are summed in a plane of half the rows and columns; past the soft edge a cell just takes the strength.
+function beam(st, cx, r, amp) {
+  const LUB = st.LUB, LX0 = st.LX0, LX1 = st.LX1;
+  const half = st.beta >> 1;
+  const tq = ((SIN[half & 1023] * 256) / SIN[(half + 256) & 1023]) | 0;
+  const cxq = cx >> 4;
+  const hw0 = (r >> 2) + 48;
+  for (let y2 = 0; y2 < H >> 1; y2++) {
+    const dy = (y2 << 5) + 16;
+    const hw = hw0 + ((dy * tq * 3) >> 9);
+    const fade = 236 - ((dy * 9) >> 7);
+    const gm = (((2 * hw0 * fade) / (hw0 + hw) | 0) * amp) >> 8;
+    if (gm === 0) continue;
+    const edge = 48 + (hw >> 2);
+    const ek = (65536 / edge) | 0;
+    const lim = hw + edge;
+    let x0 = (cxq - lim) >> 5, x1 = (cxq + lim) >> 5;
+    x0 = x0 < 0 ? 0 : x0;
+    x1 = x1 > (W >> 1) - 1 ? (W >> 1) - 1 : x1;
+    if (x0 > x1) continue;
+    if (x0 < LX0[y2]) LX0[y2] = x0;
+    if (x1 > LX1[y2]) LX1[y2] = x1;
+    const o0 = y2 * (W >> 1);
+    // within pm of the middle the edge's ramp has reached 256
+    const pm = hw - ((edge * edge) >> 15) - 2;
+    let pl = x1 + 1, pr = x1;
+    if (pm >= 0) {
+      pl = (cxq - 16 - pm + 31) >> 5;
+      pr = (cxq - 16 + pm) >> 5;
+      pl = pl < x0 ? x0 : pl > x1 + 1 ? x1 + 1 : pl;
+      pr = pr > x1 ? x1 : pr < pl - 1 ? pl - 1 : pr;
+    }
+    ramp(LUB, o0 + x0, x0, pl - 1, cxq, lim, ek, gm);
+    for (let x = pl, o = o0 + pl; x <= pr; x++, o++) {
+      const v = LUB[o] + gm;
+      LUB[o] = v > 255 ? 255 : v;
+    }
+    ramp(LUB, o0 + pr + 1, pr + 1, x1, cxq, lim, ek, gm);
+  }
+}
+
+// the gaps in the canopy: discs and shafts of light, summed into their planes
+function light(st) {
+  const clk = st.clk;
+  // the wind in the leaves: all the gaps slide together, the more the harder it blows
+  const sw = (((SIN[((Math.imul(clk, 810) >>> 22) + 800) & 1023] * 7 + SIN[((Math.imul(clk, 1385) >>> 22) + 300) & 1023] * 3) / 10 | 0) * (st.gk >> 1)) >> 14;
+  // a heavier shower shakes more gaps open
+  const nb = 32 + (((st.count - 6) * 5) / 24 | 0);
+  const ns = 4 + (((st.count - 6) * 4) / 24 | 0);
+  // and opens them wider
+  const rs = 232 + (((st.count - 6) * 88) / 24 | 0);
+  st.LD.fill(0);
+  st.LUB.fill(0);
+  st.LX0.fill(999);
+  st.LX1.fill(-1);
+  for (let k = 0; k < nb; k++) {
+    const sx = SIN[(Math.imul(clk, st.BF1[k]) + st.BP1[k]) >>> 22];
+    const sy = SIN[(Math.imul(clk, st.BF2[k]) + st.BP2[k]) >>> 22];
+    const cx = st.BX[k] + ((sx * st.BWX[k]) >> 14) + ((sw * st.BS[k]) >> 8);
+    const cy = st.BY[k] + ((sy * st.BWY[k]) >> 14);
+    const pulse = 200 + (SIN[(Math.imul(clk, st.BF3[k]) + st.BP3[k]) >>> 22] >> st.BPS[k]);
+    const amp = (st.BA[k] * pulse) >> 8;
+    const rad = (st.BR[k] * rs) >> 8;
+    disc(st, cx, cy, rad, rad, amp);
+    if (k < ns) beam(st, cx - (((sx * st.BWX[k]) >> 14) >> 1), rad, ((amp * 14) / (ns + 2)) | 0);
+  }
+}
+
+// the frame: the gradient and its swells, with the light of the planes laid over it, a row pair at a time
+function sky(st) {
+  const clk = st.clk, ROW = st.ROW, HM = st.HM, FB = st.FB, LD = st.LD, LUB = st.LUB, SR = st.SR, LX0 = st.LX0, LX1 = st.LX1;
   const p1 = Math.imul(clk, 57) >>> 22, p2 = Math.imul(clk, 91) >>> 22;
   const p3 = Math.imul(clk, 131) >>> 22, p4 = Math.imul(clk, 73) >>> 22;
   for (let y = 0; y < H; y++) {
@@ -618,138 +734,39 @@ function background(st) {
     ROW[y * 3 + 2] = 38 + (((34 - 38) * t) >> 8) + (sw >> 1);
   }
   for (let x = 0; x < W; x++) HM[x] = ((SIN[(x * 13 + p3) & 1023] + SIN[(x * 5 + p4) & 1023]) * 9) >> 15;
-  for (let y = 0; y < H; y++) {
-    const r = ROW[y * 3], g = ROW[y * 3 + 1], b = ROW[y * 3 + 2];
-    let o = y * W * 3;
-    for (let x = 0; x < W; x++, o += 3) {
-      const m = HM[x];
-      let v = r + m;
-      FB[o] = v < 0 ? 0 : v > 255 ? 255 : v;
-      v = g + m;
-      FB[o + 1] = v < 0 ? 0 : v > 255 ? 255 : v;
-      v = b + m;
-      FB[o + 2] = v < 0 ? 0 : v > 255 ? 255 : v;
-    }
-  }
-}
-
-// a soft disc of light added to the frame: centre (Q8 LED), radii (LED x 16), strength (Q8), colour
-function disc(st, cx, cy, rx, ry, amp, tr, tg, tb) {
-  const FB = st.FB, BK = st.BK;
-  ry = ry < 16 ? 16 : ry;
-  const ix = ((1 << 24) / (rx * rx)) | 0, iy = ((1 << 24) / (ry * ry)) | 0;
-  const cxq = cx >> 4, cyq = cy >> 4;
-  const rlx = (rx >> 4) + 2, rly = (ry >> 4) + 2;
-  let x0 = (cxq >> 4) - rlx, x1 = (cxq >> 4) + rlx, y0 = (cyq >> 4) - rly, y1 = (cyq >> 4) + rly;
-  x0 = x0 < 0 ? 0 : x0;
-  y0 = y0 < 0 ? 0 : y0;
-  x1 = x1 > W - 1 ? W - 1 : x1;
-  y1 = y1 > H - 1 ? H - 1 : y1;
-  for (let y = y0; y <= y1; y++) {
-    const dy = (y << 4) + 8 - cyq;
-    const ky = (dy * dy * iy) >> 16;
-    if (ky >= 256) continue;
-    let o = (y * W + x0) * 3;
-    for (let x = x0; x <= x1; x++, o += 3) {
-      const dx = (x << 4) + 8 - cxq;
-      const kk = ((dx * dx * ix) >> 16) + ky;
-      if (kk >= 256) continue;
-      const a = (BK[kk] * amp) >> 8;
-      let v = FB[o] + ((tr * a) >> 8);
-      FB[o] = v > 255 ? 255 : v;
-      v = FB[o + 1] + ((tg * a) >> 8);
-      FB[o + 1] = v > 255 ? 255 : v;
-      v = FB[o + 2] + ((tb * a) >> 8);
-      FB[o + 2] = v > 255 ? 255 : v;
-    }
-  }
-}
-
-// a shaft of light from a gap above the panel: a wedge opening downwards as wide as the cone angle says, the same light spread thinner as it widens.
-// The shafts are summed in one plane at half the rows and half the columns, and a pass at the end puts that light on the frame.
-function beam(st, cx, r, amp) {
-  const LUM = st.LUM, LX0 = st.LX0, LX1 = st.LX1;
-  const half = st.beta >> 1;
-  const tq = ((SIN[half & 1023] * 256) / SIN[(half + 256) & 1023]) | 0;
-  const cxq = cx >> 4;
-  const hw0 = (r >> 2) + 48;
-  for (let y2 = 0; y2 < H >> 1; y2++) {
-    const dy = (y2 << 5) + 16;
-    const hw = hw0 + ((dy * tq * 3) >> 9);
-    const fade = 236 - ((dy * 9) >> 7);
-    const gm = (((2 * hw0 * fade) / (hw0 + hw) | 0) * amp) >> 8;
-    const edge = 48 + (hw >> 2);
-    const ek = (65536 / edge) | 0;
-    let x0 = (cxq - hw - edge) >> 5, x1 = (cxq + hw + edge) >> 5;
-    x0 = x0 < 0 ? 0 : x0;
-    x1 = x1 > (W >> 1) - 1 ? (W >> 1) - 1 : x1;
-    if (x0 > x1) continue;
-    if (x0 < LX0[y2]) LX0[y2] = x0;
-    if (x1 > LX1[y2]) LX1[y2] = x1;
-    let o = y2 * (W >> 1) + x0;
-    for (let x = x0; x <= x1; x++, o++) {
-      let dx = (x << 5) + 16 - cxq;
-      dx = dx < 0 ? -dx : dx;
-      const e = hw + edge - dx;
-      if (e <= 0) continue;
-      let a = (e * ek) >> 8;
-      a = a > 256 ? 256 : a;
-      const v = LUM[o] + ((a * gm) >> 8);
-      LUM[o] = v > 255 ? 255 : v;
-    }
-  }
-}
-
-function shafts(st) {
-  const LUM = st.LUM, FB = st.FB, LX0 = st.LX0, LX1 = st.LX1;
   const WH = W >> 1;
-  for (let y = 0; y < H; y++) {
-    const y2 = y >> 1;
+  for (let y2 = 0; y2 < H >> 1; y2++) {
+    // the shafts at this row pair, slid half a cell sideways between the two columns of a cell
+    SR.fill(0);
     const lo = LX0[y2], hi = LX1[y2];
-    if (lo > hi) continue;
-    const l0 = y2 * WH;
-    let xa = lo * 2 - 1, xb = hi * 2 + 2;
-    xa = xa < 0 ? 0 : xa;
-    xb = xb > W - 1 ? W - 1 : xb;
-    let o = (y * W + xa) * 3;
-    for (let x = xa; x <= xb; x++, o += 3) {
-      const c = x >> 1;
-      let n = x & 1 ? c + 1 : c - 1;
-      n = n < 0 ? 0 : n > WH - 1 ? WH - 1 : n;
-      const a = (3 * LUM[l0 + c] + LUM[l0 + n]) >> 2;
-      if (a === 0) continue;
-      let v = FB[o] + ((255 * a) >> 8);
-      FB[o] = v > 255 ? 255 : v;
-      v = FB[o + 1] + ((236 * a) >> 8);
-      FB[o + 1] = v > 255 ? 255 : v;
-      v = FB[o + 2] + ((150 * a) >> 8);
-      FB[o + 2] = v > 255 ? 255 : v;
+    if (lo <= hi) {
+      const l0 = y2 * WH;
+      let xa = lo * 2 - 1, xb = hi * 2 + 2;
+      xa = xa < 0 ? 0 : xa;
+      xb = xb > W - 1 ? W - 1 : xb;
+      for (let x = xa; x <= xb; x++) {
+        const c = x >> 1;
+        let n = x & 1 ? c + 1 : c - 1;
+        n = n < 0 ? 0 : n > WH - 1 ? WH - 1 : n;
+        SR[x] = (3 * LUB[l0 + c] + LUB[l0 + n]) >> 2;
+      }
+    }
+    for (let yy = 0; yy < 2; yy++) {
+      const y = y2 * 2 + yy;
+      const r = ROW[y * 3], g = ROW[y * 3 + 1], b = ROW[y * 3 + 2];
+      let o = y * W * 3, l = y * W;
+      for (let x = 0; x < W; x++, o += 3, l++) {
+        let a = LD[l] + SR[x];
+        a = a > 255 ? 255 : a;
+        const m = HM[x];
+        let v = r + m + ((255 * a) >> 8);
+        FB[o] = v > 255 ? 255 : v;
+        v = g + m + ((236 * a) >> 8);
+        FB[o + 1] = v > 255 ? 255 : v;
+        FB[o + 2] = b + m + ((150 * a) >> 8);
+      }
     }
   }
-}
-
-function bokeh(st) {
-  const clk = st.clk;
-  // the wind in the leaves: all the gaps slide together, the more the harder it blows
-  const sw = (((SIN[((Math.imul(clk, 810) >>> 22) + 800) & 1023] * 7 + SIN[((Math.imul(clk, 1385) >>> 22) + 300) & 1023] * 3) / 10 | 0) * (st.gk >> 1)) >> 14;
-  // a heavier shower shakes more gaps open
-  const nb = 30 + (((st.count - 6) * 5) / 24 | 0);
-  const ns = 4 + (((st.count - 6) * 6) / 24 | 0);
-  st.LUM.fill(0);
-  st.LX0.fill(999);
-  st.LX1.fill(-1);
-  for (let k = 0; k < nb; k++) {
-    const sx = SIN[(Math.imul(clk, st.BF1[k]) + st.BP1[k]) >>> 22];
-    const sy = SIN[(Math.imul(clk, st.BF2[k]) + st.BP2[k]) >>> 22];
-    const cx = st.BX[k] + ((sx * st.BWX[k]) >> 14) + ((sw * st.BS[k]) >> 8);
-    const cy = st.BY[k] + ((sy * st.BWY[k]) >> 14);
-    const pulse = 200 + (SIN[(Math.imul(clk, st.BF3[k]) + st.BP3[k]) >>> 22] >> st.BPS[k]);
-    const amp = (st.BA[k] * pulse) >> 8;
-    const tint = st.BT[k] * 3;
-    disc(st, cx, cy, st.BR[k], st.BR[k], amp, BTINT[tint], BTINT[tint + 1], BTINT[tint + 2]);
-    if (k < ns) beam(st, cx - (((sx * st.BWX[k]) >> 14) >> 1), st.BR[k], ((amp * 14) / (ns + 2)) | 0);
-  }
-  shafts(st);
 }
 
 // one sample of one wing
@@ -800,7 +817,7 @@ function drawFruit(st, i) {
   sxq += (SIN[(wph + 256) & 1023] * (L_CS[lay] * 3)) >> 15;
   const rate = (((L_SPIN[lay] * T_SPIN[type]) >> 8) * st.SP[i]) >> 8;
   const delta = (st.us * rate) >>> 22;
-  let n = 1 + (delta >> 4);
+  let n = 1 + (delta >> 5);
   n = n > 4 ? 4 : n;
   const pitch = T_PITCH[type];
   if (type === 2) {
@@ -825,8 +842,8 @@ function drawFruit(st, i) {
 export function draw(display, params) {
   if (!params.st || !params.st.ready) update(0, null, params);
   const st = params.st;
-  background(st);
-  bokeh(st);
+  light(st);
+  sky(st);
   // far to near, a layer then its size, slot order for ties
   const order = st.order;
   let m = 0;

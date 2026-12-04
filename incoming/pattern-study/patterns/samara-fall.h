@@ -9,22 +9,22 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. No libm call runs anywhere: the sine comes from an integer
-// polynomial and the wing tables are counted out in integers when the Wing
-// knob lands on a slot (the signed distance of 1792 cells to a 56-edge
-// outline, once, never per frame). A frame lays the background down (a
-// gradient, 30 to 35 bokeh discs, 4 to 10 shafts of light summed in a plane
-// of half the rows and half the columns), then for each fruit works out its
-// 3-D frame once per blur sample (up to four), and walks only the LEDs inside
-// that fruit's box, 32 by 32 at the widest, reading the wing table through
-// an inverse 2 by 2 matrix: an add a LED for each of the two table
-// coordinates, one to three table reads, a blend. Far fruit go first, near
-// ones last. Worst case is Shower 1, all 30 fruit in the air and 35 gaps
-// open: about 16 ms on the board; the opening frame is about 11.5 ms.
-// One buffer from PFMem in setup(), the frame at 24 KB. Statics come to
-// 20.8 KB. The clocks are 32-bit integers in microseconds and wrap by
-// themselves; every position is 1/256 LED, every phase 1/4294967296 of a
-// turn.
+// Cost. No libm call runs anywhere: the sine comes from an integer polynomial
+// and the wing tables are counted out in integers when the Wing knob lands on
+// a slot (the signed distance of 1792 cells to a 56-edge outline, once, never
+// per frame). A frame lays the background down (a gradient, 32 to 37 bokeh
+// discs that walk only the LEDs their circle reaches, 4 to 8 shafts of light
+// summed in a plane of half the rows and half the columns), then for each
+// fruit works out its 3-D frame once per blur sample (up to four), and walks
+// only the LEDs inside that fruit's box, 32 by 32 at the widest, reading the
+// wing table through an inverse 2 by 2 matrix: an add a LED for each of the
+// two table coordinates, one to three table reads, a blend. Far fruit go
+// first, near ones last. Worst case is Shower 1, all 30 fruit in the air and
+// 37 gaps open: about 11 ms on the board; the opening frame is about 7.6 ms.
+// Two buffers from PFMem in setup(), the frame at 24 KB and the discs' light
+// at 8 KB. Statics come to 21.7 KB. The clocks are 32-bit integers in
+// microseconds and wrap by themselves; every position is 1/256 LED, every
+// phase 1/4294967296 of a turn.
 
 #pragma once
 #include <Arduino.h>
@@ -85,7 +85,6 @@ static const int VF[3][4] = {{256, 250, 242, 232}, {256, 242, 224, 200}, {256, 2
 static const int HAZE[3] = {176, 184, 64};
 static const int SEED_D[3] = {86, 46, 18};
 static const int SEED_L[3] = {168, 104, 44};
-static const int BTINT[9] = {255, 240, 150, 236, 255, 150, 255, 220, 130};
 
 // state
 int ready = 0, type = -1, count = 0, gk = 0, beta = 0, us = 0;
@@ -99,14 +98,17 @@ int ac = 0, bc = 0, aLo = 0, aHi = 0, bLo = 0, bHi = 0;
 int8_t TD[TA * TB], TS[TA * TB];
 uint8_t TM[TA * TB];
 uint8_t PAL[3 * 256 * 3], SPAL[3 * 2 * 3];
-uint8_t LUM[(FRAME_W * FRAME_H) >> 2];  // the shafts' light, half the rows and half the columns
+uint8_t LUB[(FRAME_W * FRAME_H) >> 2];  // the shafts' light, half the rows and half the columns
+int32_t SR[FRAME_W];  // the shafts' light of one row pair, a LED a place
 int32_t LX0[FRAME_H >> 1], LX1[FRAME_H >> 1];  // the cells of each row a shaft touched
 int32_t BX[NBK], BY[NBK], BR[NBK], BA[NBK], BWX[NBK], BWY[NBK], BF1[NBK], BF2[NBK], BF3[NBK], BS[NBK];
 uint32_t BP1[NBK], BP2[NBK], BP3[NBK];
-uint8_t BT[NBK], BPS[NBK];
-int32_t BK[257];
+uint8_t BPS[NBK];
+int32_t BK[257], DXK[FRAME_W];
+uint16_t SQ[257];
 int32_t ROW[FRAME_H * 3], HM[FRAME_W];
 uint8_t* FB = nullptr;  // FRAME_W * FRAME_H * 3
+uint8_t* LD = nullptr;  // the discs' light, FRAME_W * FRAME_H
 
 // polygons for the signed-distance tables, in 1/8 cell
 int32_t PX[160], PY[160];
@@ -356,12 +358,12 @@ void buildBokeh(int tp) {
     BP1[k] = hash(kk + 8);
     BP2[k] = hash(kk + 9);
     BP3[k] = hash(kk + 10);
-    BT[k] = (uint8_t)(hash(kk + 11) % 3);
     BS[k] = cls == 0 ? 256 : cls == 1 ? 200 : 150;
   }
   // a bokeh disc by the square of its radius share: flat in the middle, a soft edge with a faint bright rim
   for (int k = 0; k <= 256; k++) {
     const int rho = isqrt(k * 256);
+    SQ[k] = rho;
     int v = 210;
     if (rho > 184) {
       const int t = ((rho - 184) * 256) / 72;
@@ -386,6 +388,7 @@ void setup() {
     SIN[i] = (int16_t)(q >= 2 ? -s : s);
   }
   if (!FB) FB = (uint8_t*)PFMem::alloc(FRAME_W * FRAME_H * 3);
+  if (!LD) LD = (uint8_t*)PFMem::alloc(FRAME_W * FRAME_H);
   ready = 0;
   type = -1;
   count = 0;
@@ -468,7 +471,7 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 1, &gust, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &cone, 18.0f, 66.0f, 48.0f / 48.0f);
   PFParams::apply(input, 3, &shower, -1.0f, 1.0f, 2.0f / 48.0f);
-  if (!FB) return;
+  if (!FB || !LD) return;
   int tp = PFMath::ifloor(wing + 0.5f);
   tp = tp < 0 ? 0 : tp > 3 ? 3 : tp;
   float gu = gust;
@@ -651,35 +654,8 @@ void render(int seed) {
   }
 }
 
-// light behind the leaves: the gradient, a swell down the rows and a swell across the columns
-void background() {
-  const uint32_t p1 = (clk * 57u) >> 22, p2 = (clk * 91u) >> 22;
-  const uint32_t p3 = (clk * 131u) >> 22, p4 = (clk * 73u) >> 22;
-  for (int y = 0; y < FRAME_H; y++) {
-    const int t = y * 2;
-    const int sw = ((SIN[(y * 7 + (int)p1) & 1023] + SIN[(y * 3 + (int)p2) & 1023]) * 12) >> 15;
-    ROW[y * 3] = 96 + (((56 - 96) * t) >> 8) + sw;
-    ROW[y * 3 + 1] = 132 + (((92 - 132) * t) >> 8) + sw;
-    ROW[y * 3 + 2] = 38 + (((34 - 38) * t) >> 8) + (sw >> 1);
-  }
-  for (int x = 0; x < FRAME_W; x++) HM[x] = ((SIN[(x * 13 + (int)p3) & 1023] + SIN[(x * 5 + (int)p4) & 1023]) * 9) >> 15;
-  for (int y = 0; y < FRAME_H; y++) {
-    const int r = ROW[y * 3], g = ROW[y * 3 + 1], b = ROW[y * 3 + 2];
-    int o = y * FRAME_W * 3;
-    for (int x = 0; x < FRAME_W; x++, o += 3) {
-      const int m = HM[x];
-      int v = r + m;
-      FB[o] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
-      v = g + m;
-      FB[o + 1] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
-      v = b + m;
-      FB[o + 2] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
-    }
-  }
-}
-
-// a soft disc of light added to the frame: centre (Q8 LED), radii (LED x 16), strength (Q8), colour
-void disc(int cx, int cy, int rx, int ry, int amp, int tr, int tg, int tb) {
+// a soft disc of light into the light plane: centre (Q8 LED), radii (LED x 16), strength (Q8)
+void disc(int cx, int cy, int rx, int ry, int amp) {
   ry = ry < 16 ? 16 : ry;
   const int ix = (1 << 24) / (rx * rx), iy = (1 << 24) / (ry * ry);
   const int cxq = cx >> 4, cyq = cy >> 4;
@@ -689,28 +665,45 @@ void disc(int cx, int cy, int rx, int ry, int amp, int tr, int tg, int tb) {
   y0 = y0 < 0 ? 0 : y0;
   x1 = x1 > FRAME_W - 1 ? FRAME_W - 1 : x1;
   y1 = y1 > FRAME_H - 1 ? FRAME_H - 1 : y1;
+  for (int x = x0; x <= x1; x++) {
+    const int dx = (x << 4) + 8 - cxq;
+    DXK[x] = (dx * dx * ix) >> 16;
+  }
   for (int y = y0; y <= y1; y++) {
     const int dy = (y << 4) + 8 - cyq;
     const int ky = (dy * dy * iy) >> 16;
     if (ky >= 256) continue;
-    int o = (y * FRAME_W + x0) * 3;
-    for (int x = x0; x <= x1; x++, o += 3) {
-      const int dx = (x << 4) + 8 - cxq;
-      const int kk = ((dx * dx * ix) >> 16) + ky;
+    // only the LEDs the circle can reach at this height, with a LED to spare
+    const int hq = (rx * SQ[256 - ky]) >> 8;
+    int xa = (cxq - hq - 24) >> 4, xb = (cxq + hq + 8) >> 4;
+    xa = xa < x0 ? x0 : xa;
+    xb = xb > x1 ? x1 : xb;
+    int o = y * FRAME_W + xa;
+    for (int x = xa; x <= xb; x++, o++) {
+      const int kk = DXK[x] + ky;
       if (kk >= 256) continue;
-      const int a = (BK[kk] * amp) >> 8;
-      int v = FB[o] + ((tr * a) >> 8);
-      FB[o] = (uint8_t)(v > 255 ? 255 : v);
-      v = FB[o + 1] + ((tg * a) >> 8);
-      FB[o + 1] = (uint8_t)(v > 255 ? 255 : v);
-      v = FB[o + 2] + ((tb * a) >> 8);
-      FB[o + 2] = (uint8_t)(v > 255 ? 255 : v);
+      const int v = LD[o] + ((BK[kk] * amp) >> 8);
+      LD[o] = (uint8_t)(v > 255 ? 255 : v);
     }
   }
 }
 
+// the soft edge of a shaft: cells xs..xe of a row, o the index of the first
+void ramp(int o, int xs, int xe, int cxq, int lim, int ek, int gm) {
+  for (int x = xs; x <= xe; x++, o++) {
+    int dx = (x << 5) + 16 - cxq;
+    dx = dx < 0 ? -dx : dx;
+    const int e = lim - dx;
+    if (e <= 0) continue;
+    int a = (e * ek) >> 8;
+    a = a > 256 ? 256 : a;
+    const int v = LUB[o] + ((a * gm) >> 8);
+    LUB[o] = (uint8_t)(v > 255 ? 255 : v);
+  }
+}
+
 // a shaft of light from a gap above the panel: a wedge opening downwards as wide as the cone angle says, the same light spread thinner as it widens.
-// The shafts are summed in one plane at half the rows and half the columns, and a pass at the end puts that light on the frame.
+// They are summed in a plane of half the rows and columns; past the soft edge a cell just takes the strength.
 void beam(int cx, int r, int amp) {
   const int half = beta >> 1;
   const int tq = (SIN[half & 1023] * 256) / SIN[(half + 256) & 1023];
@@ -721,62 +714,46 @@ void beam(int cx, int r, int amp) {
     const int hw = hw0 + ((dy * tq * 3) >> 9);
     const int fade = 236 - ((dy * 9) >> 7);
     const int gm = (((2 * hw0 * fade) / (hw0 + hw)) * amp) >> 8;
+    if (gm == 0) continue;
     const int edge = 48 + (hw >> 2);
     const int ek = 65536 / edge;
-    int x0 = (cxq - hw - edge) >> 5, x1 = (cxq + hw + edge) >> 5;
+    const int lim = hw + edge;
+    int x0 = (cxq - lim) >> 5, x1 = (cxq + lim) >> 5;
     x0 = x0 < 0 ? 0 : x0;
     x1 = x1 > (FRAME_W >> 1) - 1 ? (FRAME_W >> 1) - 1 : x1;
     if (x0 > x1) continue;
     if (x0 < LX0[y2]) LX0[y2] = x0;
     if (x1 > LX1[y2]) LX1[y2] = x1;
-    int o = y2 * (FRAME_W >> 1) + x0;
-    for (int x = x0; x <= x1; x++, o++) {
-      int dx = (x << 5) + 16 - cxq;
-      dx = dx < 0 ? -dx : dx;
-      const int e = hw + edge - dx;
-      if (e <= 0) continue;
-      int a = (e * ek) >> 8;
-      a = a > 256 ? 256 : a;
-      const int v = LUM[o] + ((a * gm) >> 8);
-      LUM[o] = (uint8_t)(v > 255 ? 255 : v);
+    const int o0 = y2 * (FRAME_W >> 1);
+    // within pm of the middle the edge's ramp has reached 256
+    const int pm = hw - ((edge * edge) >> 15) - 2;
+    int pl = x1 + 1, pr = x1;
+    if (pm >= 0) {
+      pl = (cxq - 16 - pm + 31) >> 5;
+      pr = (cxq - 16 + pm) >> 5;
+      pl = pl < x0 ? x0 : pl > x1 + 1 ? x1 + 1 : pl;
+      pr = pr > x1 ? x1 : pr < pl - 1 ? pl - 1 : pr;
     }
+    ramp(o0 + x0, x0, pl - 1, cxq, lim, ek, gm);
+    for (int x = pl, o = o0 + pl; x <= pr; x++, o++) {
+      const int v = LUB[o] + gm;
+      LUB[o] = (uint8_t)(v > 255 ? 255 : v);
+    }
+    ramp(o0 + pr + 1, pr + 1, x1, cxq, lim, ek, gm);
   }
 }
 
-void shafts() {
-  const int WH = FRAME_W >> 1;
-  for (int y = 0; y < FRAME_H; y++) {
-    const int y2 = y >> 1;
-    const int lo = LX0[y2], hi = LX1[y2];
-    if (lo > hi) continue;
-    const int l0 = y2 * WH;
-    int xa = lo * 2 - 1, xb = hi * 2 + 2;
-    xa = xa < 0 ? 0 : xa;
-    xb = xb > FRAME_W - 1 ? FRAME_W - 1 : xb;
-    int o = (y * FRAME_W + xa) * 3;
-    for (int x = xa; x <= xb; x++, o += 3) {
-      const int c = x >> 1;
-      int n = (x & 1) ? c + 1 : c - 1;
-      n = n < 0 ? 0 : n > WH - 1 ? WH - 1 : n;
-      const int a = (3 * LUM[l0 + c] + LUM[l0 + n]) >> 2;
-      if (a == 0) continue;
-      int v = FB[o] + ((255 * a) >> 8);
-      FB[o] = (uint8_t)(v > 255 ? 255 : v);
-      v = FB[o + 1] + ((236 * a) >> 8);
-      FB[o + 1] = (uint8_t)(v > 255 ? 255 : v);
-      v = FB[o + 2] + ((150 * a) >> 8);
-      FB[o + 2] = (uint8_t)(v > 255 ? 255 : v);
-    }
-  }
-}
-
-void bokeh() {
+// the gaps in the canopy: discs and shafts of light, summed into their planes
+void light() {
   // the wind in the leaves: all the gaps slide together, the more the harder it blows
   const int sw = (((SIN[(int)(((clk * 810u) >> 22) + 800u) & 1023] * 7 + SIN[(int)(((clk * 1385u) >> 22) + 300u) & 1023] * 3) / 10) * (gk >> 1)) >> 14;
   // a heavier shower shakes more gaps open
-  const int nb = 30 + (((count - 6) * 5) / 24);
-  const int ns = 4 + (((count - 6) * 6) / 24);
-  for (int i = 0; i < (FRAME_W * FRAME_H) >> 2; i++) LUM[i] = 0;
+  const int nb = 32 + (((count - 6) * 5) / 24);
+  const int ns = 4 + (((count - 6) * 4) / 24);
+  // and opens them wider
+  const int rs = 232 + (((count - 6) * 88) / 24);
+  memset(LD, 0, FRAME_W * FRAME_H);
+  memset(LUB, 0, sizeof(LUB));
   for (int i = 0; i < FRAME_H >> 1; i++) {
     LX0[i] = 999;
     LX1[i] = -1;
@@ -788,11 +765,57 @@ void bokeh() {
     const int cy = BY[k] + ((sy * BWY[k]) >> 14);
     const int pulse = 200 + (SIN[(clk * (uint32_t)BF3[k] + BP3[k]) >> 22] >> BPS[k]);
     const int amp = (BA[k] * pulse) >> 8;
-    const int tint = BT[k] * 3;
-    disc(cx, cy, BR[k], BR[k], amp, BTINT[tint], BTINT[tint + 1], BTINT[tint + 2]);
-    if (k < ns) beam(cx - (((sx * BWX[k]) >> 14) >> 1), BR[k], (amp * 14) / (ns + 2));
+    const int rad = (BR[k] * rs) >> 8;
+    disc(cx, cy, rad, rad, amp);
+    if (k < ns) beam(cx - (((sx * BWX[k]) >> 14) >> 1), rad, (amp * 14) / (ns + 2));
   }
-  shafts();
+}
+
+// the frame: the gradient and its swells, with the light of the planes laid over it, a row pair at a time
+void sky() {
+  const uint32_t p1 = (clk * 57u) >> 22, p2 = (clk * 91u) >> 22;
+  const uint32_t p3 = (clk * 131u) >> 22, p4 = (clk * 73u) >> 22;
+  for (int y = 0; y < FRAME_H; y++) {
+    const int t = y * 2;
+    const int sw = ((SIN[(y * 7 + (int)p1) & 1023] + SIN[(y * 3 + (int)p2) & 1023]) * 12) >> 15;
+    ROW[y * 3] = 96 + (((56 - 96) * t) >> 8) + sw;
+    ROW[y * 3 + 1] = 132 + (((92 - 132) * t) >> 8) + sw;
+    ROW[y * 3 + 2] = 38 + (((34 - 38) * t) >> 8) + (sw >> 1);
+  }
+  for (int x = 0; x < FRAME_W; x++) HM[x] = ((SIN[(x * 13 + (int)p3) & 1023] + SIN[(x * 5 + (int)p4) & 1023]) * 9) >> 15;
+  const int WH = FRAME_W >> 1;
+  for (int y2 = 0; y2 < FRAME_H >> 1; y2++) {
+    // the shafts at this row pair, slid half a cell sideways between the two columns of a cell
+    for (int x = 0; x < FRAME_W; x++) SR[x] = 0;
+    const int lo = LX0[y2], hi = LX1[y2];
+    if (lo <= hi) {
+      const int l0 = y2 * WH;
+      int xa = lo * 2 - 1, xb = hi * 2 + 2;
+      xa = xa < 0 ? 0 : xa;
+      xb = xb > FRAME_W - 1 ? FRAME_W - 1 : xb;
+      for (int x = xa; x <= xb; x++) {
+        const int c = x >> 1;
+        int n = (x & 1) ? c + 1 : c - 1;
+        n = n < 0 ? 0 : n > WH - 1 ? WH - 1 : n;
+        SR[x] = (3 * LUB[l0 + c] + LUB[l0 + n]) >> 2;
+      }
+    }
+    for (int yy = 0; yy < 2; yy++) {
+      const int y = y2 * 2 + yy;
+      const int r = ROW[y * 3], g = ROW[y * 3 + 1], b = ROW[y * 3 + 2];
+      int o = y * FRAME_W * 3, l = y * FRAME_W;
+      for (int x = 0; x < FRAME_W; x++, o += 3, l++) {
+        int a = LD[l] + SR[x];
+        a = a > 255 ? 255 : a;
+        const int m = HM[x];
+        int v = r + m + ((255 * a) >> 8);
+        FB[o] = (uint8_t)(v > 255 ? 255 : v);
+        v = g + m + ((236 * a) >> 8);
+        FB[o + 1] = (uint8_t)(v > 255 ? 255 : v);
+        FB[o + 2] = (uint8_t)(b + m + ((150 * a) >> 8));
+      }
+    }
+  }
 }
 
 // one sample of one wing
@@ -843,7 +866,7 @@ void drawFruit(int i) {
   sxq += (SIN[(wph + 256) & 1023] * (L_CS[lay] * 3)) >> 15;
   const int rate = (((L_SPIN[lay] * T_SPIN[type]) >> 8) * SP[i]) >> 8;
   const int delta = (int)(((uint32_t)us * (uint32_t)rate) >> 22);
-  int n = 1 + (delta >> 4);
+  int n = 1 + (delta >> 5);
   n = n > 4 ? 4 : n;
   const int pitch = T_PITCH[type];
   if (type == 2) {
@@ -867,12 +890,12 @@ void drawFruit(int i) {
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (!FB || !ready) {
+  if (!FB || !LD || !ready) {
     PFCanvas::present();
     return;
   }
-  background();
-  bokeh();
+  light();
+  sky();
   // far to near, a layer then its size, slot order for ties
   int m = 0;
   for (int i = 0; i < NF; i++) {
