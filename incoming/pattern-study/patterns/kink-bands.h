@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Kink Bands
 // Author:  patternflow-lab
-// Lineage: Kink bands in foliated rock (Ramsay, Johnson, Anderson and others in the 1960s, years from memory); the exact band geometry as a simple shear along each boundary, the conveyor and the drawing original, pattern round 341
+// Lineage: Kink bands in foliated rock (Ramsay 1962 and Paterson and Weiss 1966, years from memory); the band geometry as one simple shear along each boundary, the conveyor and the drawing are original, pattern round 341
 // Twin:    incoming/pattern-study/patterns/kink-bands.js (the JavaScript is the source of truth)
 //
 // The device's copy of Kink Bands, in the form Pattern Lab's C++ export
@@ -10,19 +10,21 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything after setup() is integer arithmetic. setup() builds a
-// half-angle sine and cosine (Q14, 1/8 degree steps), a 2048-entry layer
-// profile (colour, layer id and the lit-edge flag in one 32-bit word) and a
-// glint table, about 13 KB of statics. A band is a simple shear along its
-// boundary, so the layer coordinate across and along the layers is piecewise
-// linear in x along a row: draw() works out, row by row, the few columns where
-// a band's boundary or hinge line crosses the row, keeps the sums that change
-// there (layer coordinate, glint coordinate, the shading terms), and the LED
-// loop is two additions, one profile read, one glint read and three
-// multiplies. A band that lies wholly above a row costs a compare, one wholly
-// below it a constant. The first update runs 90 s of the squeeze (900 steps)
-// in plain integer steps; no libm call runs after setup() and nothing is
-// allocated. The clocks are 32-bit microsecond integers that wrap by
-// themselves.
+// half-angle sine and cosine (Q14, 1/8 degree steps), the same for the tilt of
+// the stack, a 2048-entry layer profile (colour, layer id and the lit-edge
+// flag in one 32-bit word), a glint table and the shimmer phases, 17 KB of
+// statics. A band is a simple shear along its boundary, so the layer
+// coordinate across and along the layers is piecewise linear in x along a row.
+// draw() works out, row by row, the few columns where a band's boundary or
+// hinge line crosses the row, keeps the sums that change there (layer
+// coordinate, glint coordinate, the shading terms), and the LED loop is two
+// additions, one profile read, one glint read and about six multiplies. A band
+// that lies wholly above a row costs a compare, one wholly below it a
+// constant. The first update runs 90 s of the squeeze (900 steps) in plain
+// integer steps. No libm call runs after setup() and nothing is allocated.
+// The clocks are 32-bit microsecond integers that wrap by themselves, and a
+// start draws eight esp_random() numbers in the order the JavaScript draws
+// its Math.random().
 
 #pragma once
 #include <Arduino.h>
@@ -105,7 +107,7 @@ void setup() {
   }
   static const int BASE[5][3] = {
       {182, 184, 192},  // pearl
-      {204, 198, 184},  // cream
+      {202, 198, 189},  // cream
       {152, 130, 137},  // rose-grey
       {80, 82, 92},     // graphite
       {158, 168, 184},  // pale blue-grey
@@ -276,7 +278,8 @@ void draw() {
     // shading: tilt of the layers, and the hinge lines scaled by how far the band has opened
     const int32_t sth = sgn * ((2 * sh * ch) >> 14);
     const int32_t cm1 = -((2 * sh * sh) >> 14);
-    const int32_t dsin = (ws * cm1 + wc * sth) >> 14;
+    const int32_t dsin0 = (ws * cm1 + wc * sth) >> 14;
+    const int32_t dsin = dsin0 > 0 ? (dsin0 * 10) >> 4 : dsin0;
     int32_t hs = hi * 683;
     hs = hs > 65536 ? 65536 : hs;
     hs = (int32_t)(((int64_t)hs * o) >> 16);
@@ -306,7 +309,7 @@ void draw() {
   int32_t SHM[32];
   for (int i = 0; i < 32; i++) SHM[i] = 256 + ((44 * (int32_t)SHS[shp[i] >> 24]) >> 14);
   const int32_t ws4 = ws * 4, wc4 = wc * 4;
-  const int32_t bm0 = (ws * LA[0]) >> 14, bm1 = (ws * LA[1]) >> 14, bm2 = (ws * LA[2]) >> 14;
+  const int32_t bm0 = (ws * LA[0]) >> 15, bm1 = (ws * LA[1]) >> 15, bm2 = (ws * LA[2]) >> 15;
   const int64_t ysin = ((int64_t)yacc * ws) >> 14, ycos = ((int64_t)yacc * wc) >> 14;
 
   for (int y = 0; y < FRAME_H; y++) {
@@ -400,7 +403,7 @@ void draw() {
         const uint32_t dT = (uint32_t)(int32_t)(((int64_t)dphi * eeq) >> 8);
         uint32_t S = (uint32_t)psi - (uint32_t)ycos + clk;
         const uint32_t dS = (uint32_t)(ws4 + SP);
-        const int32_t mR = msum[0] < 0 ? 0 : msum[0], mG = msum[1] < 0 ? 0 : msum[1], mB = msum[2] < 0 ? 0 : msum[2];
+        const int32_t mR = msum[0] < 0 ? 0 : msum[0] > 292 ? 292 : msum[0], mG = msum[1] < 0 ? 0 : msum[1] > 288 ? 288 : msum[1], mB = msum[2] < 0 ? 0 : msum[2] > 278 ? 278 : msum[2];
         const int32_t aR = asum[0], aG = asum[1], aB = asum[2];
         for (int x = cur; x < nextc; x++) {
           const uint32_t w = PROF[(T >> 16) & 2047];

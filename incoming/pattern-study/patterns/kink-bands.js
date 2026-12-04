@@ -1,30 +1,30 @@
 // ===== Patternflow pattern =====
 // Title:   Kink Bands
 // Family:  kinkband
-// Idea:    A face of finely layered gneiss is squeezed along its layers, and instead of bending smoothly the straight vertical layers fold in sharp kink bands, where every layer turns by the same angle and straightens again so each band offsets the stripes sideways, the band boundaries bisecting the angle between the layers they separate, while new bands start at weak spots, widen, cross each other in conjugate pairs and are carried away down the stack.
+// Idea:    A face of finely layered gneiss is squeezed along its layers, the straight stripes fold in sharp kink bands that start, widen and cross in conjugate pairs, and the stack carries them away down the panel.
 // Author:  patternflow-lab
 // Date:    2026-12-04
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: Kink bands in foliated rock (Ramsay, Johnson, Anderson and others in the 1960s, years from memory); the exact band geometry as a simple shear along each boundary, the conveyor and the drawing original, pattern round 341
+// Lineage: Kink bands in foliated rock (Ramsay 1962 and Paterson and Weiss 1966, years from memory); the band geometry as one simple shear along each boundary, the conveyor and the drawing are original, pattern round 341
 // Round:   341
 // ===============================
 // @matrix 64x128
 // @knobs Obliquity=0..1, Foliation=1..5, Seeding=1..2.4, Rotation=0..1
 //
-// Knob 1: Obliquity. How the squeeze meets the layers. At 0, the opening, it is square on: bands of both senses start in equal numbers, rise and fall against each other, cross in X-shaped conjugate pairs and the stripes zigzag. As it rises the bands of the second sense thin out and turn back to straight layers (gone by 0.85) and every new band is of the first sense, so one set of parallel bands carries the whole shortening and the stripes step across the face in a staircase.
-// Knob 2: Foliation. How fine the layering is, 1 to 5 (layers about 9 LED thick at 1, about 3.5 at 5, 7 at the opening 2). Fine layers draw each kink as a crisp zigzag of thin strokes, thick ones as a few broad slabs that swing round the hinge.
-// Knob 3: Seeding. How fast new bands start at weak spots, from one in about 8 s at the opening 1 to one in about 2.5 s at 3.2, with a rule that keeps two band centres 12 LED apart. At the top the face is crowded with crossing bands, at the bottom of the range three or four stand at once.
-// Knob 4: Rotation. How far each kink turns the layers: about 24 degrees at 0 (a band boundary tilts half of that, 12 degrees off the horizontal), 26 at the opening 0.06 and 60 at 1 (boundaries 30 degrees off). Each band takes a random 62 to 100 percent of it.
+// Knob 1: Obliquity. How the squeeze meets the layers. At 0, the opening, it comes square on: bands of both senses start, mostly one after the other of the opposite sense, the stripes zigzag and the stack stands upright. As it rises the whole stack tilts, up to 22 degrees at 1, and the bands of the second sense thin out (gone at 0.6) while every new band is of the first sense (by 0.6), so the stripes step across the face in one staircase. The bands also narrow, to 55 percent at 1.
+// Knob 2: Foliation. How fine the layering is, 1 to 5. A layer is 9 LED thick on average at 1, 6 at the opening 2 and 3 at 5. Fine layers draw each kink as a crisp zigzag of thin strokes, thick ones as a few broad slabs that swing round the hinge.
+// Knob 3: Seeding. How close new bands start, 1 to 2.4. The next band starts a gap above the top one, 21 to 42 LED at 1 and 9 to 18 at 2.4, so one starts about every 10 s at the opening and every 4 s at the top. Six bands are alive at the opening, four of them on the panel, and 14 of the 16 slots at 2.4, ten on the panel, where bands cross each other often.
+// Knob 4: Rotation. How far each kink turns the layers. Each band takes a random 62 to 100 percent of the angle: 18 degrees at 0, 20 at the opening 0.06 and 60 at 1, and the boundary tilts half of that off the horizontal. The bands also widen with it, from 8 to 18 LED across at 0 to 16 to 35 at 1.
 //
-// The picture. The rock face is lit from the left with a warm low light. Layers of pearl, cream, rose-grey and pale blue-grey stand in vertical stripes of uneven thickness, each with a bright lit edge on its left, a few thin graphite layers between them, and mica glints that slide along the layers. Inside a kink band the layers lean over by the band's angle: a band of the first sense faces the light and is brighter and warmer, one of the second sense turns away and goes cooler and darker. Along each boundary runs a two-LED hinge, a cold shadow on one side of a band and a catch of bright light on the other.
+// The picture. The rock face is lit from the left with a low warm light. Layers of pearl, cream, rose-grey and pale blue-grey stand in vertical stripes of uneven thickness, each with a bright lit edge on its left, a few thin graphite layers between them, and mica glints that slide along the layers. Each of 32 layers also breathes in brightness by 17 percent, over 4 to 11 s. Inside a kink band the layers lean over by the band's angle: a band of the first sense faces the light and is brighter, one of the second sense turns away and goes darker and cooler. Along each boundary runs a hinge line 2.4 LED thick, a cold blue-grey shadow on one side of a band and a catch of bright light on the other.
 //
-// The geometry is exact for every band. Take layers along y, a band rotating them by theta, and a boundary at angle -theta/2 from the layer normal: it makes 90 - theta/2 degrees with the layers on both sides, so it bisects the angle between the layer outside and the layer inside. The map that undoes the band is one simple shear along the boundary direction e = (cos(theta/2), -sin(theta/2)): a point at distance r across the band (0 to the band width w) moves back by 2 tan(theta/2) r along e. Layer thickness and layer length are kept (the gradient of the layer coordinate stays of length one, so a layer inside the band is as thick as outside and leans by exactly theta), the layers are continuous across both boundaries, and beyond the band every layer is displaced sideways by 2 sin(theta/2) w. The layer coordinate across is phi = x - sum 2 sin(theta/2) r, the coordinate along the layer is psi = y + sum 2 sin^2(theta/2) / cos(theta/2) r. Where two bands cross the shears add (first order), so the crossing is stretched by 1/cos(theta).
+// The geometry is exact for every band. Take layers along y, a band that rotates them by theta, and a boundary at theta/2 from the horizontal: it makes 90 - theta/2 degrees with the layers on both sides, so it bisects the angle between the layer outside and the layer inside. The map that undoes the band is one simple shear along the boundary direction e = (cos(theta/2), -sin(theta/2)). A point at distance r across the band (0 to the band width w) moves back by 2 tan(theta/2) r along e. Layer thickness and layer length are kept, so a layer inside the band is as thick as outside and leans by exactly theta. The layers are continuous across both boundaries, and beyond the band every layer is displaced sideways by 2 sin(theta/2) w. The coordinate across the layers is phi = x - sum 2 sin(theta/2) r and the coordinate along them is psi = y + sum 2 sin^2(theta/2) / cos(theta/2) r, each r clamped to 0..w. Where two bands cross, the shears add to first order, so a crossing is stretched by 1/cos(theta) and not nested. Obliquity turns the stack and every band normal by the same angle before the sums are taken.
 //
-// The squeeze is a conveyor. Unkinked rock enters at the top and moves down 3 LED a second, bands start in the upper part, open over 5 to 14 s (the angle grows from 0 to its own value), widen over 14 to 34 s (from 2.5 LED to 8 to 24) and are carried off the bottom, so the picture holds a steady supply of bands in every stage of life however long it runs. The sideways offsets accumulate along the stack, so with one set the layers walk across the face, and the stack also creeps sideways at 0.3 LED a second. The first update runs 90 s of the squeeze before the first frame so the knobs are already in the picture.
+// The squeeze is a conveyor. Unkinked rock enters at the top and moves down 3 LED a second. A band starts just above the top edge or a few rows inside it, opens over 2.5 to 6.8 s (its angle grows from 0 to its own) and widens over 6 to 16 s (from 4 LED to its width). It is dropped at row 182. So the picture holds bands of every age however long it runs. The sideways offsets add up along the stack, so with one sense the layers walk across the face, and the stack creeps sideways at 0.7 LED a second besides. The first update runs 90 s of the squeeze before the first frame, so the knobs are already in the picture.
 //
-// Clocks (microseconds, wrapping): the conveyor 3.0 LED/s, the sideways creep 0.3 LED/s, the glints 5.5 LED/s up the layers, and each band's age. The nucleation draws are 8 per start (position, sense, angle, width, opening time, widening time, interval), always eight even when no slot is free.
+// Clocks (microseconds, wrapping): the conveyor 3.0 LED/s, the sideways creep 0.7 LED/s, the glints 5.5 LED/s along the layers, the 32 shimmer phases and each band's age. A start draws eight 32-bit numbers, always eight: the gap to the next band, the column, the sense, the angle, the width, the opening time, the widening time and the row at which the next band starts.
 //
-// The device twin, kink-bands.h, draws the same frames: tables built at load (half-angle sines, a 2048-entry layer profile, a glint table), all state and all per-row work in integers, and one 32-bit draw per Math.random(), so a .h that draws esp_random() in the same order matches it.
+// The device twin, kink-bands.h, draws the same frames. It builds its tables at load (half-angle sines, the stack tilt, a 2048-entry layer profile, the glints, the shimmer), keeps all state and all per-row work in integers, and takes one esp_random() for each Math.random() in the same order.
 
 const W = 64;
 const H = 128;
@@ -69,7 +69,7 @@ const PROF = new Uint32Array(2048);
 {
   const BASE = [
     [182, 184, 192], // pearl
-    [204, 198, 184], // cream
+    [202, 198, 189], // cream
     [152, 130, 137], // rose-grey
     [80, 82, 92], // graphite
     [158, 168, 184], // pale blue-grey
@@ -285,7 +285,8 @@ export function draw(display, params) {
     // shading: tilt of the layers, and the hinge lines scaled by how far the band has opened
     const sth = sgn * fl(2 * sh * ch, 16384);
     const cm1 = -fl(2 * sh * sh, 16384);
-    const dsin = fl(st.ws * cm1 + st.wc * sth, 16384);
+    const dsin0 = fl(st.ws * cm1 + st.wc * sth, 16384);
+    const dsin = dsin0 > 0 ? fl(dsin0 * 10, 16) : dsin0;
     let hs = hi * 683;
     hs = hs > 65536 ? 65536 : hs;
     hs = fl(hs * o, 65536);
@@ -314,7 +315,7 @@ export function draw(display, params) {
   const SHM = new Int32Array(32);
   for (let i = 0; i < 32; i++) SHM[i] = 256 + ((44 * SHS[st.shp[i] >>> 24]) >> 14);
   const ws4 = st.ws * 4, wc4 = st.wc * 4;
-  const bm0 = fl(st.ws * LA[0], 16384), bm1 = fl(st.ws * LA[1], 16384), bm2 = fl(st.ws * LA[2], 16384);
+  const bm0 = fl(st.ws * LA[0], 32768), bm1 = fl(st.ws * LA[1], 32768), bm2 = fl(st.ws * LA[2], 32768);
   const ysin = fl(st.yacc * st.ws, 16384), ycos = fl(st.yacc * st.wc, 16384);
   const AN = new Int32Array(NB), AU = new Int32Array(NB), ZN = new Int32Array(NB);
   const CT = new Int32Array(NB), CS = new Int32Array(NB), CP = new Int32Array(NB), CSP = new Int32Array(NB);
@@ -397,7 +398,7 @@ export function draw(display, params) {
         const dT = fl(dphi * ee, 256) | 0;
         let S = (psi - ycos + st.clk) | 0;
         const dS = ws4 + SP;
-        const mR = msum[0] < 0 ? 0 : msum[0], mG = msum[1] < 0 ? 0 : msum[1], mB = msum[2] < 0 ? 0 : msum[2];
+        const mR = msum[0] < 0 ? 0 : msum[0] > 292 ? 292 : msum[0], mG = msum[1] < 0 ? 0 : msum[1] > 288 ? 288 : msum[1], mB = msum[2] < 0 ? 0 : msum[2] > 278 ? 278 : msum[2];
         const aR = asum[0], aG = asum[1], aB = asum[2];
         for (let x = cur; x < nextc; x++) {
           const w = PROF[(T >>> 16) & 2047];
