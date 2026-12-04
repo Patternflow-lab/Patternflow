@@ -20,12 +20,12 @@ const W = 64;
 const H = 128;
 const NS = 30;
 const RQN = 360; // radius tables, in 1/16 LED
-const R0 = 384; // an in-focus light, 1.5 LED, Q8
+const R0 = 640; // an in-focus light, 2.5 LED, Q8
 const GB = 8192; // radius gained per whole turn of focus, 32 LED, Q8
 const RMAX = 5632; // 22 LED
 const FLO = 2600;
 const FHI = 62900;
-const K0 = 10;
+const K0 = 7;
 const LOCKSTEP = 700;
 const MINSTEP = 420;
 const CXQ = 8064; // panel centre, Q8
@@ -79,6 +79,11 @@ const PAL = [
 ];
 const PICK = [0, 2, 3, 0, 1, 2, 4, 0, 3, 2, 0, 3, 2, 0, 4, 3, 2, 0, 1, 3, 2, 0, 4, 3, 1, 2, 0, 3, 0, 2];
 const LAYER = [-23000, -11500, 0, 11500, 23000];
+// the sky glow behind the lights: three wide soft patches of haze (indigo, umber, teal) that drift on slow clocks of their own
+const HZC = [[34, 28, 92], [78, 34, 30], [14, 62, 74]];
+const HZW = [27, 19, 33, 23, 37, 17, 31, 21, 41];
+const BUMP = new Int32Array(64);
+for (let i = 0; i < 64; i++) BUMP[i] = ((64 - i) * (64 - i)) >> 4;
 
 // the autofocus loop's constants by Reflex, at 0, 1, 2, 3 and 4, interpolated in sixteenths
 const A_COARSE = [2000, 3600, 6200, 10400, 16000]; // first step, Q16 of the lens travel
@@ -94,11 +99,11 @@ const lerp5 = (a, rr) => {
 
 // spread of depths by Spread, in 33 steps, Q15
 const SPT = new Int32Array(65);
-for (let i = 0; i <= 64; i++) SPT[i] = i < 32 ? 2300 + (((21300 - 2300) * i) >> 5) : 21300 + (((32768 - 21300) * (i - 32)) >> 5);
+for (let i = 0; i <= 64; i++) SPT[i] = i < 32 ? 5900 + (((21300 - 5900) * i) >> 5) : 21300 + (((32768 - 21300) * (i - 32)) >> 5);
 
 // the edge softness classes, relative to the radius, Q8
 const SWN = [15, 23, 33, 49, 72, 107, 159, 230];
-const HALO = [0, 0, 0, 0, 4, 7, 10, 12];
+const HALO = [0, 0, 0, 0, 12, 20, 28, 34];
 const LBIG = 371; // the big classes' table covers -1.45..1.45 of the radius, Q8
 const LSML = 768; // the small classes' covers -3..3
 
@@ -227,9 +232,9 @@ function buildProfile(rimq) {
         I = ((256 - m) * 256 + m * blob) >> 8;
       }
       // a thin bright edge, as a real iris leaves, which a centre-bright profile loses
-      let bump = 256 - ((Math.abs(tq - (256 - (swT >> 1))) * 256) / swT | 0);
+      let bump = s < 4 ? 256 - ((Math.abs(tq - (256 - swT)) * 256) / (2 * swT + (swT >> 1)) | 0) : 0;
       bump = bump < 0 ? 0 : bump;
-      I = (I * (256 + ((bump * (rimq < 0 ? 110 * (256 + rimq) >> 8 : 110)) >> 8))) >> 8;
+      I = (I * (256 + ((bump * (rimq < 0 ? 90 * (256 + rimq) >> 8 : 90)) >> 8))) >> 8;
       let w = (I * e) >> 8;
       // the small ones glow: a faint halo past the edge, the glare of a light in focus
       if (HALO[s] > 0 && tq > lo) {
@@ -248,7 +253,7 @@ function buildProfile(rimq) {
   }
   for (let rq = 1; rq < RQN; rq++) {
     const s = SC[rq];
-    let a = Math.floor((K0 * 67108864 * (rq * isqrt(isqrt(rq << 12) << 8))) / (aeq[s] * rq * rq));
+    let a = Math.floor((K0 * 67108864 * (rq * isqrt(rq << 12))) / (aeq[s] * rq * rq));
     // a light in focus is blown out: up to four times as bright inside 3 LED
     if (rq < 48) a += Math.floor((a * (48 - rq)) / 8);
     AMPT[rq] = a;
@@ -284,6 +289,7 @@ function newState() {
     sx: new Int32Array(NS),
     sy: new Int32Array(NS),
     g1: 0, g2: 0, g3: 0, g4: 0, g5: 0, g6: 0,
+    hp: new Uint32Array(9),
     // the lens and its loop
     f0: 0, tgt: 0, tk: 0, tickLen: 300000, glide: 200000,
     mode: 0, dir: 1, step: 6000, co: 0, cref: 0, hold: 0, age: 0,
@@ -307,14 +313,18 @@ function depths(st) {
     let u = uC + ((off * st.sp15) >> 15);
     u = u < 0 ? 0 : u > 65535 ? 65535 : u;
     st.u[i] = u;
-    let l = ((SIN[st.pO[i] >>> 21] - st.thr[i]) * 3) >> 6;
-    st.lv[i] = l < 0 ? 0 : l > 256 ? 256 : l;
+    const a = SIN[st.pO[i] >>> 21];
+    if (st.thr[i] === -32768) st.lv[i] = 192 + ((a * 64) >> 14);
+    else {
+      const l = ((a - st.thr[i]) * 3) >> 6;
+      st.lv[i] = l < 0 ? 0 : l > 256 ? 256 : l;
+    }
   }
 }
 
 function places(st) {
-  const gx = ((SIN[st.g3 >>> 21] * 560) >> 14) + ((SIN[st.g4 >>> 21] * 330) >> 14);
-  const gy = ((SIN[st.g5 >>> 21] * 900) >> 14) + ((SIN[st.g6 >>> 21] * 420) >> 14);
+  const gx = ((SIN[st.g3 >>> 21] * 500) >> 14) + ((SIN[st.g4 >>> 21] * 300) >> 14);
+  const gy = ((SIN[st.g5 >>> 21] * 700) >> 14) + ((SIN[st.g6 >>> 21] * 400) >> 14);
   for (let i = 0; i < NS; i++) {
     st.sx[i] = st.x0[i] + ((SIN[st.pX[i] >>> 21] * st.ax[i]) >> 14) + gx;
     st.sy[i] = st.y0[i] + ((SIN[st.pY[i] >>> 21] * st.ay[i]) >> 14) + gy;
@@ -392,10 +402,11 @@ function afTick(st) {
 function advance(st, us) {
   st.g1 = (st.g1 + Math.imul(us, 127)) >>> 0;
   st.g2 = (st.g2 + Math.imul(us, 71)) >>> 0;
-  st.g3 = (st.g3 + Math.imul(us, 83)) >>> 0;
-  st.g4 = (st.g4 + Math.imul(us, 131)) >>> 0;
-  st.g5 = (st.g5 + Math.imul(us, 71)) >>> 0;
-  st.g6 = (st.g6 + Math.imul(us, 109)) >>> 0;
+  st.g3 = (st.g3 + Math.imul(us, 120)) >>> 0;
+  st.g4 = (st.g4 + Math.imul(us, 186)) >>> 0;
+  st.g5 = (st.g5 + Math.imul(us, 95)) >>> 0;
+  st.g6 = (st.g6 + Math.imul(us, 155)) >>> 0;
+  for (let k = 0; k < 9; k++) st.hp[k] = (st.hp[k] + Math.imul(us, HZW[k])) >>> 0;
   for (let i = 0; i < NS; i++) {
     st.pD[i] = (st.pD[i] + Math.imul(us, st.wD[i])) >>> 0;
     st.pX[i] = (st.pX[i] + Math.imul(us, st.wX[i])) >>> 0;
@@ -425,13 +436,13 @@ function prime(st) {
     st.x0[i] += (rnd(st) & 1791) - 896;
     st.y0[i] = (((gy * 2 + 1) * 128 * 256) / 12) | 0;
     st.y0[i] += (rnd(st) & 3071) - 1536;
-    st.ax[i] = 700 + (rnd(st) & 1023);
-    st.ay[i] = 900 + (rnd(st) & 1279);
+    st.ax[i] = 1500 + (rnd(st) & 2047);
+    st.ay[i] = 1800 + (rnd(st) & 2303);
     st.br[i] = 140 + (rnd(st) % 245);
     st.col[i] = PICK[i];
     st.bd[i] = LAYER[rnd(st) % 5] + (rnd(st) % 5001) - 2500;
-    // two lights in five put themselves out for part of a slow cycle
-    st.thr[i] = rnd(st) % 5 < 2 ? (rnd(st) % 11468) - 4096 : -32768;
+    // three lights in five put themselves out for part of a slow cycle
+    st.thr[i] = rnd(st) % 5 < 3 ? (rnd(st) % 11468) - 4096 : -32768;
     st.pD[i] = rnd(st);
     st.pX[i] = rnd(st);
     st.pY[i] = rnd(st);
@@ -439,7 +450,7 @@ function prime(st) {
     st.wD[i] = 40 + (rnd(st) % 101);
     st.wX[i] = 50 + (rnd(st) % 121);
     st.wY[i] = 55 + (rnd(st) % 126);
-    st.wO[i] = 22 + (rnd(st) % 49);
+    st.wO[i] = 60 + (rnd(st) % 181);
   }
   // deal the colours out at random, the same thirty each time
   for (let i = NS - 1; i > 0; i--) {
@@ -454,6 +465,7 @@ function prime(st) {
   st.g4 = rnd(st);
   st.g5 = rnd(st);
   st.g6 = rnd(st);
+  for (let k = 0; k < 9; k++) st.hp[k] = rnd(st);
   st.f0 = 14000;
   st.tgt = 14000;
   st.tk = 0;
@@ -496,6 +508,12 @@ export function update(dt, input, params) {
   advance(st, us);
 }
 
+const hCX = new Int32Array(3);
+const hCY = new Int32Array(3);
+const hR = new Int32Array(3);
+const hG = new Int32Array(3);
+const hB = new Int32Array(3);
+const hX = new Int32Array(3 * W);
 const rowR = new Int32Array(W);
 const rowG = new Int32Array(W);
 const rowB = new Int32Array(W);
@@ -547,18 +565,47 @@ export function draw(display, params) {
     aCY[n] = cy;
     aIV[n] = INVQ[rq];
     aSC[n] = SC[rq];
-    aKR[n] = (p[0] * amp * 257) >> 16;
-    aKG[n] = (p[1] * amp * 257) >> 16;
-    aKB[n] = (p[2] * amp * 257) >> 16;
+    // a wide disc leans towards white, so a dim warm one is peach and not brown
+    const tint = rq >> 2 > 90 ? 90 : rq >> 2;
+    aKR[n] = ((p[0] + (((255 - p[0]) * tint) >> 8)) * amp * 257) >> 16;
+    aKG[n] = ((p[1] + (((255 - p[1]) * tint) >> 8)) * amp * 257) >> 16;
+    aKB[n] = ((p[2] + (((255 - p[2]) * tint) >> 8)) * amp * 257) >> 16;
     n++;
   }
+  // the haze: where each patch stands, how strong, and its profile along x for this frame
+  for (let k = 0; k < 3; k++) {
+    hCX[k] = 8192 + ((SIN[st.hp[3 * k] >>> 21] * 6000) >> 14);
+    hCY[k] = 16384 + ((SIN[st.hp[3 * k + 1] >>> 21] * 12000) >> 14);
+    const a = 160 + ((SIN[st.hp[3 * k + 2] >>> 21] * 96) >> 14);
+    hR[k] = (HZC[k][0] * a) >> 8;
+    hG[k] = (HZC[k][1] * a) >> 8;
+    hB[k] = (HZC[k][2] * a) >> 8;
+    for (let x = 0; x < W; x++) {
+      let d = (x << 8) - hCX[k];
+      d = d < 0 ? -d : d;
+      const q = (d * 481) >> 16;
+      hX[k * W + x] = q > 63 ? 4096 : q * q;
+    }
+  }
   for (let y = 0; y < H; y++) {
-    const br0 = 7 + (y >> 5);
-    const bg0 = 6 + (y >> 6);
-    const bb0 = 14 - (y >> 4);
-    rowR.fill(br0);
-    rowG.fill(bg0);
-    rowB.fill(bb0);
+    rowR.fill(6);
+    rowG.fill(6);
+    rowB.fill(10);
+    for (let k = 0; k < 3; k++) {
+      let d = (y << 8) - hCY[k];
+      d = d < 0 ? -d : d;
+      const q = (d * 315) >> 16;
+      if (q > 63) continue;
+      const v2 = q * q;
+      for (let x = 0; x < W; x++) {
+        const t = hX[k * W + x] + v2;
+        if (t >= 4096) continue;
+        const w = BUMP[t >> 6];
+        rowR[x] += (w * hR[k]) >> 8;
+        rowG[x] += (w * hG[k]) >> 8;
+        rowB[x] += (w * hB[k]) >> 8;
+      }
+    }
     for (let j = 0; j < n; j++) {
       if (y < aYA[j] || y > aYB[j]) continue;
       const iv = aIV[j];

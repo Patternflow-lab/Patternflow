@@ -43,12 +43,12 @@ constexpr int W = FRAME_W;
 constexpr int H = FRAME_H;
 constexpr int NS = 30;
 constexpr int RQN = 360;
-constexpr int R0 = 384;
+constexpr int R0 = 512;
 constexpr int GB = 8192;
 constexpr int RMAX = 5632;
 constexpr int FLO = 2600;
 constexpr int FHI = 62900;
-constexpr int K0 = 10;
+constexpr int K0 = 7;
 constexpr int LOCKSTEP = 700;
 constexpr int MINSTEP = 420;
 constexpr int CXQ = 8064;
@@ -74,7 +74,7 @@ static const int32_t A_EPS[5] = {30, 22, 14, 8, 3};
 static const int32_t A_TRIG[5] = {112, 80, 56, 38, 24};
 static const int32_t A_HOLD[5] = {3500000, 2400000, 1600000, 900000, 500000};
 static const int16_t SWN[8] = {15, 23, 33, 49, 72, 107, 159, 230};
-static const int16_t HALO[8] = {0, 0, 0, 0, 4, 7, 10, 12};
+static const int16_t HALO[8] = {0, 0, 0, 0, 8, 14, 20, 24};
 static const int16_t RHO[8] = {0, 0, 0, 0, 60, 140, 220, 256};
 
 int32_t SPT[65];
@@ -232,11 +232,11 @@ void buildProfile(int rimq) {
         I = ((256 - m) * 256 + m * blob) >> 8;
       }
       // a thin bright edge, as a real iris leaves, which a centre-bright profile loses
-      int dd = tq - (256 - (swT >> 1));
+      int dd = tq - (256 - swT);
       if (dd < 0) dd = -dd;
-      int bump = 256 - (dd * 256) / swT;
+      int bump = s < 4 ? 256 - (dd * 256) / (2 * swT + (swT >> 1)) : 0;
       bump = bump < 0 ? 0 : bump;
-      I = (I * (256 + ((bump * (rimq < 0 ? (110 * (256 + rimq)) >> 8 : 110)) >> 8))) >> 8;
+      I = (I * (256 + ((bump * (rimq < 0 ? (90 * (256 + rimq)) >> 8 : 90)) >> 8))) >> 8;
       int w = (I * e) >> 8;
       // the small ones glow: a faint halo past the edge, the glare of a light in focus
       if (HALO[s] > 0 && tq > lo) {
@@ -257,7 +257,7 @@ void buildProfile(int rimq) {
   }
   for (int rq = 1; rq < RQN; rq++) {
     const int s = SC[rq];
-    int a = (int)(((int64_t)K0 * 67108864 * ((int64_t)rq * isqrt(isqrt(rq << 12) << 8))) / (aeq[s] * rq * rq));
+    int a = (int)(((int64_t)K0 * 67108864 * ((int64_t)rq * isqrt(rq << 12))) / (aeq[s] * rq * rq));
     // a light in focus is blown out: up to four times as bright inside 3 LED
     if (rq < 48) a += (a * (48 - rq)) / 8;
     AMPT[rq] = a;
@@ -273,14 +273,19 @@ inline void depths() {
     int u = uC + ((off * sp15) >> 15);
     u = u < 0 ? 0 : u > 65535 ? 65535 : u;
     ul[i] = u;
-    const int l = ((SIN[pO[i] >> 21] - thr[i]) * 3) >> 6;
-    lv[i] = l < 0 ? 0 : l > 256 ? 256 : l;
+    const int a = SIN[pO[i] >> 21];
+    if (thr[i] == -32768) {
+      lv[i] = 192 + ((a * 64) >> 14);
+    } else {
+      const int l = ((a - thr[i]) * 3) >> 6;
+      lv[i] = l < 0 ? 0 : l > 256 ? 256 : l;
+    }
   }
 }
 
 inline void places() {
-  const int gx = ((SIN[g3 >> 21] * 560) >> 14) + ((SIN[g4 >> 21] * 330) >> 14);
-  const int gy = ((SIN[g5 >> 21] * 900) >> 14) + ((SIN[g6 >> 21] * 420) >> 14);
+  const int gx = ((SIN[g3 >> 21] * 1000) >> 14) + ((SIN[g4 >> 21] * 600) >> 14);
+  const int gy = ((SIN[g5 >> 21] * 1400) >> 14) + ((SIN[g6 >> 21] * 800) >> 14);
   for (int i = 0; i < NS; i++) {
     sx[i] = x0[i] + ((SIN[pX[i] >> 21] * ax[i]) >> 14) + gx;
     sy[i] = y0[i] + ((SIN[pY[i] >> 21] * ay[i]) >> 14) + gy;
@@ -359,10 +364,10 @@ void afTick() {
 inline void advance(int us) {
   g1 += (uint32_t)us * 127u;
   g2 += (uint32_t)us * 71u;
-  g3 += (uint32_t)us * 83u;
-  g4 += (uint32_t)us * 131u;
-  g5 += (uint32_t)us * 71u;
-  g6 += (uint32_t)us * 109u;
+  g3 += (uint32_t)us * 120u;
+  g4 += (uint32_t)us * 186u;
+  g5 += (uint32_t)us * 95u;
+  g6 += (uint32_t)us * 155u;
   for (int i = 0; i < NS; i++) {
     pD[i] += (uint32_t)us * (uint32_t)wD[i];
     pX[i] += (uint32_t)us * (uint32_t)wX[i];
@@ -392,8 +397,8 @@ void prime() {
     x0[i] += (int)(rnd() & 1791) - 896;
     y0[i] = ((gy * 2 + 1) * 128 * 256) / 12;
     y0[i] += (int)(rnd() & 3071) - 1536;
-    ax[i] = 700 + (int)(rnd() & 1023);
-    ay[i] = 900 + (int)(rnd() & 1279);
+    ax[i] = 900 + (int)(rnd() & 1535);
+    ay[i] = 1200 + (int)(rnd() & 1791);
     br[i] = 140 + (int)(rnd() % 245u);
     col[i] = PICK[i];
     bd[i] = LAYER[rnd() % 5u] + (int)(rnd() % 5001u) - 2500;
@@ -452,7 +457,7 @@ void setup() {
     SIN[1024 + i] = (int16_t)-v;
     if (i > 0) SIN[2048 - i] = (int16_t)-v;
   }
-  for (int i = 0; i <= 64; i++) SPT[i] = i < 32 ? 2300 + (((21300 - 2300) * i) >> 5) : 21300 + (((32768 - 21300) * (i - 32)) >> 5);
+  for (int i = 0; i <= 64; i++) SPT[i] = i < 32 ? 5900 + (((21300 - 5900) * i) >> 5) : 21300 + (((32768 - 21300) * (i - 32)) >> 5);
   for (int rq = 1; rq < RQN; rq++) {
     const int want = (2867 / rq) + 13;
     int s = 0;
@@ -553,9 +558,11 @@ void draw() {
     aCY[n] = cy;
     aIV[n] = INVQ[rq];
     aSC[n] = SC[rq];
-    aKR[n] = (p[0] * amp * 257) >> 16;
-    aKG[n] = (p[1] * amp * 257) >> 16;
-    aKB[n] = (p[2] * amp * 257) >> 16;
+    // a wide disc leans towards white, so a dim warm one is peach and not brown
+    const int tint = (rq >> 2) > 90 ? 90 : (rq >> 2);
+    aKR[n] = ((p[0] + (((255 - p[0]) * tint) >> 8)) * amp * 257) >> 16;
+    aKG[n] = ((p[1] + (((255 - p[1]) * tint) >> 8)) * amp * 257) >> 16;
+    aKB[n] = ((p[2] + (((255 - p[2]) * tint) >> 8)) * amp * 257) >> 16;
     n++;
   }
   for (int y = 0; y < H; y++) {
