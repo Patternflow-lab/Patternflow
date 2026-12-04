@@ -45,7 +45,7 @@ constexpr int FRAME_H = 128;
 // knobs, opening where the Lab opens them
 float units = 6.0f;
 float kink = 2.0f;
-float tiers = 1.0f;
+float tiers = 2.0f;
 float reach = 0.06f;
 
 int16_t SIN[1025];       // Q14, 1024 steps a turn and one more for the interpolation
@@ -60,8 +60,8 @@ uint8_t GLOW[256 * 3];   // the glow by squared distance over the ring's radius
 uint8_t* fb = nullptr;   // the frame being built, 64 by 128 by 3, from PFMem
 
 static const int BG[3] = {3, 6, 28};
-static const int LAY_CY[4][4] = {{64, 0, 0, 0}, {34, 98, 0, 0}, {22, 63, 105, 0}, {19, 48, 79, 110}};
-static const int LAY_S[4][4] = {{29, 0, 0, 0}, {29, 26, 0, 0}, {19, 16, 20, 0}, {13, 11, 14, 12}};
+static const int LAY_CY[4][4] = {{64, 0, 0, 0}, {33, 99, 0, 0}, {22, 63, 105, 0}, {19, 48, 79, 110}};
+static const int LAY_S[4][4] = {{29, 0, 0, 0}, {29, 24, 0, 0}, {19, 16, 20, 0}, {13, 11, 14, 12}};
 static const uint32_t RATE_A[4] = {380, 328, 288, 248};
 static const uint32_t RATE_B[4] = {98, 84, 113, 91};
 static const int32_t RATE_T[4] = {44, -33, 38, -29};
@@ -160,7 +160,7 @@ inline void setLayout(int t) {
 void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 0, &units, 6.0f, 16.0f, 10.0f / 48.0f);
   PFParams::apply(input, 1, &kink, 0.5f, 3.0f, 2.5f / 48.0f);
-  PFParams::apply(input, 2, &tiers, 1.0f, 4.0f, 3.0f / 48.0f);
+  PFParams::apply(input, 2, &tiers, 2.0f, 4.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &reach, 0.0f, 1.0f, 1.0f / 48.0f);
   int n = PFMath::ifloor(units + 0.5f);
   n = n < 6 ? 6 : n > 16 ? 16 : n;
@@ -170,7 +170,7 @@ void update(float dt, const InputFrame& input) {
   const int mMax = (n - 1) >> 1;
   m = m < 1 ? 1 : m > mMax ? mMax : m;
   int t = PFMath::ifloor(tiers + 0.5f);
-  t = t < 1 ? 1 : t > 4 ? 4 : t;
+  t = t < 2 ? 2 : t > 4 ? 4 : t;
   const float rc = reach < 0.0f ? 0.0f : reach > 1.0f ? 1.0f : reach;
   const int r14 = PFMath::ifloor(rc * 16384.0f + 0.5f);
   span14 = 5900 + ((r14 * 10484) >> 14);
