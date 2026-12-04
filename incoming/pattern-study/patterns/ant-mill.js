@@ -44,12 +44,12 @@ const SIN = new Int16Array(2048);
 {
   for (let i = 0; i <= 512; i++) {
     const x = (i * 51472) >> 9; // Q15 radians, 0..pi/2
-    const x2 = (x * x) >> 15;
+    const x2 = (x * (x >> 4)) >> 11; // x squared in Q15, 0..2.47
     let t = 32768;
-    t = 32768 - Math.floor((x2 * t) / (72 * 32768));
-    t = 32768 - Math.floor((x2 * t) / (42 * 32768));
-    t = 32768 - Math.floor((x2 * t) / (20 * 32768));
-    t = 32768 - Math.floor((x2 * t) / (6 * 32768));
+    t = 32768 - Math.floor((x2 * (t >> 3)) / (72 * 4096));
+    t = 32768 - Math.floor((x2 * (t >> 3)) / (42 * 4096));
+    t = 32768 - Math.floor((x2 * (t >> 3)) / (20 * 4096));
+    t = 32768 - Math.floor((x2 * (t >> 3)) / (6 * 4096));
     let v = (x * t) >> 16;
     if (i === 512) v = 16384;
     SIN[i] = v;
@@ -58,7 +58,6 @@ const SIN = new Int16Array(2048);
     if (i > 0) SIN[2048 - i] = -v;
   }
 }
-const COS_OF = (h) => SIN[(h + 512) & 2047];
 
 // where the mills start, how they drift (Q10 a step), how far and how fast they wobble, how their size swells
 const X0 = [32768, 12288, 52224, 20480, 43008, 7168];
@@ -160,6 +159,7 @@ function newState() {
     primed: false,
     F: new Uint8Array(W * H),
     A: new Uint8Array(W * H),
+    colA: new Int32Array(W), colB: new Int32Array(W),
     ax: new Int32Array(NA), ay: new Int32Array(NA), ah: new Int16Array(NA),
     am: new Uint8Array(NA), as: new Uint8Array(NA), asp: new Int16Array(NA),
     alane: new Int16Array(NA), adir: new Int8Array(NA), alock: new Uint8Array(NA), aage: new Uint16Array(NA),
@@ -319,7 +319,7 @@ function balance(st) {
   } else if (m === SCOUT) {
     // a scout goes where a mill is short, or after 15 s on the floor to any mill (the mill then sends another out)
     let j = neediest(st, st.as[i]);
-    if (j < 0 && st.aage[i] >= SCOUT_MAX) j = anyMill(st, 255, rnd(st) >>> 20) ;
+    if (j < 0 && st.aage[i] >= SCOUT_MAX) j = anyMill(st, 255, rnd(st) >>> 20);
     if (j >= 0) {
       st.am[i] = RAID;
       st.as[i] = j;
@@ -473,7 +473,7 @@ export function draw(display, params) {
 
   // the dapple: two slow waves across the floor
   const s0 = st.oA >>> 21, s1 = st.oB >>> 21, s2 = st.oC >>> 21;
-  const colA = new Int32Array(W), colB = new Int32Array(W);
+  const colA = st.colA, colB = st.colB;
   for (let x = 0; x < W; x++) {
     colA[x] = x * 37 + s0;
     colB[x] = -x * 23 + s1;
