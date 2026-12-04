@@ -56,6 +56,35 @@ const cosq = (a) => sinq(a + 16384);
 const EDG = new Int32Array(17);
 for (let u = 0; u <= 16; u++) EDG[u] = 255 - ((255 * u * u * (48 - 2 * u)) >> 12);
 
+// square root for the spans of a row: a table of 256 steps over the top byte of the number and a
+// straight line between two steps. It is the floor of the true root or one less, for every number
+// to 6e8. The callers add a unit of margin, so a span never loses the LED at its edge.
+const RSQ = new Int32Array(258);
+for (let i = 0; i <= 255; i++) {
+  let n = (i * 16777216) >>> 0, r = 0, bit = 1 << 30;
+  while (bit > n) bit >>= 2;
+  while (bit) {
+    if (n >= r + bit) {
+      n -= r + bit;
+      r = (r >> 1) + bit;
+    } else {
+      r >>= 1;
+    }
+    bit >>= 2;
+  }
+  RSQ[i] = r;
+}
+RSQ[256] = 65536;
+RSQ[257] = 65536;
+function rsq(n) {
+  if (n < 2) return n;
+  const s = Math.clz32(n) & ~1;
+  const m = (n << s) >>> 0;
+  const i = m >>> 24, f = (m >>> 16) & 255;
+  const r = RSQ[i] + (((RSQ[i + 1] - RSQ[i]) * f) >> 8);
+  return r >> (s >> 1);
+}
+
 // integer square root: a power-of-two guess above it and three Newton steps
 function isq(n) {
   if (n < 2) return n;
@@ -243,10 +272,10 @@ function circ(st, mode, cls, xc, yc, R, hw, soft, amp) {
     const dy = y * 8 + 4 - yc;
     const dy2 = dy * dy;
     if (dy2 > ro2) continue;
-    const ho = isq(ro2 - dy2);
+    const ho = rsq(ro2 - dy2) + 1;
     let s0 = xc - ho, s1 = xc + ho, t0 = 1, t1 = 0;
     if (dy2 < ri2) {
-      const hi = isq(ri2 - dy2);
+      const hi = Math.max(0, rsq(ri2 - dy2) - 1);
       s1 = xc - hi;
       t0 = xc + hi;
       t1 = xc + ho;
@@ -277,7 +306,7 @@ function disc(st, mode, cls, xc, yc, r, soft, amp) {
     const dy = y * 8 + 4 - yc;
     const dy2 = dy * dy;
     if (dy2 > reach2) continue;
-    const ho = isq(reach2 - dy2);
+    const ho = rsq(reach2 - dy2) + 1;
     const x0 = Math.max(0, (xc - ho + 3) >> 3), x1 = Math.min(W - 1, (xc + ho - 4) >> 3);
     for (let x = x0; x <= x1; x++) {
       const dx = x * 8 + 4 - xc;
