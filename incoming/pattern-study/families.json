@@ -764,5 +764,10 @@
   "glassblock": { "label": "유리 블록", "color": "#4fae96" },
   "wirebond": { "label": "와이어 본딩", "color": "#d6a33c" },
   "spalting": { "label": "스팔팅", "color": "#8e6a3c" },
-  "brittlesnap": { "label": "부러짐 연쇄", "color": "#c8553d" }
+  "brittlesnap": { "label": "부러짐 연쇄", "color": "#c8553d" },
+  "humpyard": { "label": "험프 조차장", "color": "#b8642f" },
+  "crowdwave": { "label": "관중 파도", "color": "#e04f7a" },
+  "vinylgroove": { "label": "레코드 소릿골", "color": "#6f5fd0" },
+  "samara": { "label": "날개열매", "color": "#caa12a" },
+  "mudpot": { "label": "진흙 웅덩이", "color": "#b59585" }
 }
