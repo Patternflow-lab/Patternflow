@@ -50,8 +50,8 @@ const WEAVE = [
   ] },
 ];
 const NWV = WEAVE.length;
-const TEXN = 2048;
-const TEX = new Uint8Array(NWV * TEXN); // shade 0..31 in the low five bits, which ring of the repeat in the top three
+const TOFF = [0, 1024, 3072, 4096]; // where each weave's texture starts
+const TEX = new Uint8Array(5120); // shade 0..31 in the low five bits, which ring of the repeat in the top three
 const THM = new Int32Array(NWV); // rows - 1
 const CSH = new Int32Array(NWV); // shift from a row coordinate to the repeat's number
 const SUW = new Int32Array(NWV); // texels a LED across, Q6
@@ -143,7 +143,7 @@ const LT = [0, 0, 0, 0, 0, 0];
               bestId = pk.id;
             }
           }
-        TEX[wi * TEXN + ty * 32 + tx] = Math.round((sum / (S * S)) * 31) | (bestId << 5);
+        TEX[TOFF[wi] + ty * 32 + tx] = Math.round((sum / (S * S)) * 31) | (bestId << 5);
       }
     }
   }
@@ -285,7 +285,7 @@ export function update(dt, input, params) {
       st.jt[NF + k] = (90 + (((r >>> 16) * 166) >> 16)) << 4;
     }
   }
-  for (let i = 0; i < 2 * NF; i++) st.jr[i] += ((st.jt[i] - st.jr[i]) * us) >> 22;
+  for (let i = 0; i < 2 * NF; i++) st.jr[i] += ((st.jt[i] - st.jr[i]) * us + (1 << 21)) >> 22;
   for (let k = 0; k < NF; k++) st.fp[k] = (st.fp[k] + Math.imul(us, (((FX[k] * VK[k]) >> 6) * (256 + (st.jr[k] >> 4))) >> 8)) >>> 0;
   st.gw = (st.gw + Math.imul(us, 3030)) >>> 0;
   st.sw = (st.sw + Math.imul(us, 130)) >>> 0;
@@ -296,7 +296,7 @@ export function update(dt, input, params) {
     st.ct[st.tn] = (rnd32() >>> 24) << 4;
     st.tn = st.tn === 152 ? 0 : st.tn + 1;
   }
-  for (let i = 0; i < 153; i++) st.cv[i] += ((st.ct[i] - st.cv[i]) * us) >> 21;
+  for (let i = 0; i < 153; i++) st.cv[i] += ((st.ct[i] - st.cv[i]) * us + (1 << 20)) >> 21;
   st.lx = (st.lx + Math.imul(us, 420)) >>> 0;
   st.ly = (st.ly + Math.imul(us, 270)) >>> 0;
   st.lg = (st.lg + Math.imul(us, 149)) >>> 0;
@@ -443,7 +443,7 @@ export function draw(display, params) {
       const v = (useN ? st.V0n[y] : st.V0c[y]) + dV;
       const ty = (v >> 6) & THM[w];
       const u = (useN ? st.U0n[x] : st.U0c[x]) + dU + ((R * JROW[w * 64 + ty]) >> 8);
-      const tb = TEX[w * TEXN + (ty << 5) + ((u >> 6) & 31)];
+      const tb = TEX[TOFF[w] + (ty << 5) + ((u >> 6) & 31)];
       let m = M + G[(((u >> 11) & 7) << 3) | (((v >> CSH[w]) & 7) << 6) | (tb >> 5)];
       if (m > 255) m = 255;
       const k = (((tb & 31) << 6) | ((P >> 5) << 3) | (m >> 5)) * 3;
