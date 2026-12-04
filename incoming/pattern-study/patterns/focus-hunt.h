@@ -43,12 +43,12 @@ constexpr int W = FRAME_W;
 constexpr int H = FRAME_H;
 constexpr int NS = 30;
 constexpr int RQN = 360;
-constexpr int R0 = 512;
+constexpr int R0 = 640;
 constexpr int GB = 8192;
 constexpr int RMAX = 5632;
 constexpr int FLO = 2600;
 constexpr int FHI = 62900;
-constexpr int K0 = 7;
+constexpr int K0 = 10;
 constexpr int LOCKSTEP = 700;
 constexpr int MINSTEP = 420;
 constexpr int CXQ = 8064;
@@ -74,10 +74,14 @@ static const int32_t A_EPS[5] = {30, 22, 14, 8, 3};
 static const int32_t A_TRIG[5] = {112, 80, 56, 38, 24};
 static const int32_t A_HOLD[5] = {3500000, 2400000, 1600000, 900000, 500000};
 static const int16_t SWN[8] = {15, 23, 33, 49, 72, 107, 159, 230};
-static const int16_t HALO[8] = {0, 0, 0, 0, 8, 14, 20, 24};
+static const int16_t HALO[8] = {0, 0, 0, 0, 12, 20, 28, 34};
+// three wide patches of haze behind the lights: indigo, umber, teal, each on slow clocks of its own
+static const uint8_t HZC[3][3] = {{34, 28, 92}, {78, 34, 30}, {14, 62, 74}};
+static const uint8_t HZW[9] = {27, 19, 33, 23, 37, 17, 31, 21, 41};
 static const int16_t RHO[8] = {0, 0, 0, 0, 60, 140, 220, 256};
 
 int32_t SPT[65];
+int16_t BUMP[64];
 uint8_t SC[RQN];
 uint16_t INVQ[RQN];
 int16_t BOXQ[RQN];
@@ -101,6 +105,7 @@ uint32_t pD[NS], pX[NS], pY[NS], pO[NS];
 int32_t wD[NS], wX[NS], wY[NS], wO[NS];
 int32_t ul[NS], lv[NS], sx[NS], sy[NS];
 uint32_t g1 = 0, g2 = 0, g3 = 0, g4 = 0, g5 = 0, g6 = 0;
+uint32_t hp[9];
 // the lens and its loop
 int32_t f0 = 0, tgt = 0, tk = 0, tickLen = 300000, glide = 200000;
 int mode = 0, dir = 1;
@@ -112,6 +117,7 @@ bool ready = false;
 
 // the lights on show this frame
 int32_t aYA[NS], aYB[NS], aXA[NS], aXB[NS], aCX[NS], aCY[NS], aIV[NS], aSC[NS], aKR[NS], aKG[NS], aKB[NS];
+int32_t hCX[3], hCY[3], hR[3], hG[3], hB[3], hX[3 * W];
 int32_t rowR[W], rowG[W], rowB[W];
 
 inline uint32_t rnd() {
@@ -149,7 +155,7 @@ inline int lerp5(const int32_t* a, int r) {
 void buildShape(int nb) {
   const int half = (1024 + (nb >> 1)) / nb;
   apoth = SIN[(half + 512) & 2047];
-  int cs[9], sn[9];
+  int cs[16], sn[16];
   for (int k = 0; k < nb; k++) {
     const int a = 512 + (2048 * k + (nb >> 1)) / nb;
     cs[k] = SIN[(a + 512) & 2047];
@@ -284,8 +290,8 @@ inline void depths() {
 }
 
 inline void places() {
-  const int gx = ((SIN[g3 >> 21] * 1000) >> 14) + ((SIN[g4 >> 21] * 600) >> 14);
-  const int gy = ((SIN[g5 >> 21] * 1400) >> 14) + ((SIN[g6 >> 21] * 800) >> 14);
+  const int gx = ((SIN[g3 >> 21] * 500) >> 14) + ((SIN[g4 >> 21] * 300) >> 14);
+  const int gy = ((SIN[g5 >> 21] * 700) >> 14) + ((SIN[g6 >> 21] * 400) >> 14);
   for (int i = 0; i < NS; i++) {
     sx[i] = x0[i] + ((SIN[pX[i] >> 21] * ax[i]) >> 14) + gx;
     sy[i] = y0[i] + ((SIN[pY[i] >> 21] * ay[i]) >> 14) + gy;
@@ -368,6 +374,7 @@ inline void advance(int us) {
   g4 += (uint32_t)us * 186u;
   g5 += (uint32_t)us * 95u;
   g6 += (uint32_t)us * 155u;
+  for (int k = 0; k < 9; k++) hp[k] += (uint32_t)us * (uint32_t)HZW[k];
   for (int i = 0; i < NS; i++) {
     pD[i] += (uint32_t)us * (uint32_t)wD[i];
     pX[i] += (uint32_t)us * (uint32_t)wX[i];
@@ -397,13 +404,13 @@ void prime() {
     x0[i] += (int)(rnd() & 1791) - 896;
     y0[i] = ((gy * 2 + 1) * 128 * 256) / 12;
     y0[i] += (int)(rnd() & 3071) - 1536;
-    ax[i] = 900 + (int)(rnd() & 1535);
-    ay[i] = 1200 + (int)(rnd() & 1791);
+    ax[i] = 1500 + (int)(rnd() & 2047);
+    ay[i] = 1800 + (int)(rnd() & 2303);
     br[i] = 140 + (int)(rnd() % 245u);
     col[i] = PICK[i];
     bd[i] = LAYER[rnd() % 5u] + (int)(rnd() % 5001u) - 2500;
-    // two lights in five put themselves out for part of a slow cycle
-    thr[i] = rnd() % 5u < 2u ? (int)(rnd() % 11468u) - 4096 : -32768;
+    // three lights in five put themselves out for part of a slow cycle
+    thr[i] = rnd() % 5u < 3u ? (int)(rnd() % 11468u) - 4096 : -32768;
     pD[i] = rnd();
     pX[i] = rnd();
     pY[i] = rnd();
@@ -411,7 +418,7 @@ void prime() {
     wD[i] = 40 + (int)(rnd() % 101u);
     wX[i] = 50 + (int)(rnd() % 121u);
     wY[i] = 55 + (int)(rnd() % 126u);
-    wO[i] = 22 + (int)(rnd() % 49u);
+    wO[i] = 60 + (int)(rnd() % 181u);
   }
   // deal the colours out at random, the same thirty each time
   for (int i = NS - 1; i > 0; i--) {
@@ -426,6 +433,7 @@ void prime() {
   g4 = rnd();
   g5 = rnd();
   g6 = rnd();
+  for (int k = 0; k < 9; k++) hp[k] = rnd();
   f0 = 14000;
   tgt = 14000;
   tk = 0;
@@ -457,6 +465,7 @@ void setup() {
     SIN[1024 + i] = (int16_t)-v;
     if (i > 0) SIN[2048 - i] = (int16_t)-v;
   }
+  for (int i = 0; i < 64; i++) BUMP[i] = (int16_t)(((64 - i) * (64 - i)) >> 4);
   for (int i = 0; i <= 64; i++) SPT[i] = i < 32 ? 5900 + (((21300 - 5900) * i) >> 5) : 21300 + (((32768 - 21300) * (i - 32)) >> 5);
   for (int rq = 1; rq < RQN; rq++) {
     const int want = (2867 / rq) + 13;
@@ -488,13 +497,13 @@ void setup() {
 }
 
 void update(float dt, const InputFrame& input) {
-  PFParams::apply(input, 0, &blades, 5.0f, 9.0f, 4.0f / 48.0f);
+  PFParams::apply(input, 0, &blades, 5.0f, 16.0f, 11.0f / 48.0f);
   PFParams::apply(input, 1, &reflex, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &spread, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &rim, -1.0f, 1.0f, 2.0f / 48.0f);
   if (!SHB || !SHS || !SHR || !TONE) return;
   int nb = PFMath::ifloor(blades + 0.5f);
-  nb = nb < 3 ? 3 : nb > 9 ? 9 : nb;
+  nb = nb < 3 ? 3 : nb > 16 ? 16 : nb;
   int r16 = PFMath::ifloor(reflex * 16.0f + 0.5f);
   r16 = r16 < 0 ? 0 : r16 > 64 ? 64 : r16;
   int si = PFMath::ifloor(spread * 32.0f + 0.5f) + 32;
@@ -565,14 +574,42 @@ void draw() {
     aKB[n] = ((p[2] + (((255 - p[2]) * tint) >> 8)) * amp * 257) >> 16;
     n++;
   }
-  for (int y = 0; y < H; y++) {
-    const int br0 = 7 + (y >> 5);
-    const int bg0 = 6 + (y >> 6);
-    const int bb0 = 14 - (y >> 4);
+  // the haze: where each patch stands, how strong, and its profile along x for this frame
+  for (int k = 0; k < 3; k++) {
+    hCX[k] = 8192 + ((SIN[hp[3 * k] >> 21] * 6000) >> 14);
+    hCY[k] = 16384 + ((SIN[hp[3 * k + 1] >> 21] * 12000) >> 14);
+    const int a = 160 + ((SIN[hp[3 * k + 2] >> 21] * 96) >> 14);
+    hR[k] = (HZC[k][0] * a) >> 8;
+    hG[k] = (HZC[k][1] * a) >> 8;
+    hB[k] = (HZC[k][2] * a) >> 8;
     for (int x = 0; x < W; x++) {
-      rowR[x] = br0;
-      rowG[x] = bg0;
-      rowB[x] = bb0;
+      int d = (x << 8) - hCX[k];
+      d = d < 0 ? -d : d;
+      const int q = (d * 481) >> 16;
+      hX[k * W + x] = q > 63 ? 4096 : q * q;
+    }
+  }
+  for (int y = 0; y < H; y++) {
+    for (int x = 0; x < W; x++) {
+      rowR[x] = 6;
+      rowG[x] = 6;
+      rowB[x] = 10;
+    }
+    for (int k = 0; k < 3; k++) {
+      int d = (y << 8) - hCY[k];
+      d = d < 0 ? -d : d;
+      const int q = (d * 315) >> 16;
+      if (q > 63) continue;
+      const int v2 = q * q;
+      const int32_t* hx = hX + k * W;
+      for (int x = 0; x < W; x++) {
+        const int t = hx[x] + v2;
+        if (t >= 4096) continue;
+        const int w = BUMP[t >> 6];
+        rowR[x] += (w * hR[k]) >> 8;
+        rowG[x] += (w * hG[k]) >> 8;
+        rowB[x] += (w * hB[k]) >> 8;
+      }
     }
     for (int j = 0; j < n; j++) {
       if (y < aYA[j] || y > aYB[j]) continue;

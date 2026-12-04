@@ -9,7 +9,7 @@
 // Round:   342
 // ===============================
 // @matrix 64x128
-// @knobs Blades=5..9, Reflex=0..4, Spread=-1..1, Rim=-1..1
+// @knobs Blades=5..16, Reflex=0..4, Spread=-1..1, Rim=-1..1
 //
 // Knob 1: Blades. How many blades the iris has, from five to nine; every out-of-focus light is a disc of that many sides.
 // Knob 2: Reflex. How hurried the autofocus is.
@@ -25,7 +25,7 @@ const GB = 8192; // radius gained per whole turn of focus, 32 LED, Q8
 const RMAX = 5632; // 22 LED
 const FLO = 2600;
 const FHI = 62900;
-const K0 = 7;
+const K0 = 10;
 const LOCKSTEP = 700;
 const MINSTEP = 420;
 const CXQ = 8064; // panel centre, Q8
@@ -489,7 +489,7 @@ export function update(dt, input, params) {
   const st = params.st;
   const kv = (input && input.knobValues) || [5, 2, 0, 0.06];
   let nb = Math.floor(kv[0] + 0.5);
-  nb = nb < 3 ? 3 : nb > 9 ? 9 : nb;
+  nb = nb < 3 ? 3 : nb > 16 ? 16 : nb;
   let rr = Math.floor(kv[1] * 16 + 0.5);
   rr = rr < 0 ? 0 : rr > 64 ? 64 : rr;
   let si = Math.floor(kv[2] * 32 + 0.5) + 32;
