@@ -789,5 +789,10 @@
   "louver": { "label": "차양 루버", "color": "#c8643c" },
   "watercolor": { "label": "수채 번짐", "color": "#e07aa0" },
   "lightshow": { "label": "드론 군무", "color": "#9c7cff" },
-  "bearing": { "label": "볼 베어링", "color": "#5a6b7a" }
+  "bearing": { "label": "볼 베어링", "color": "#5a6b7a" },
+  "flyball": { "label": "원심 조속기", "color": "#8fa3b5" },
+  "orrery": { "label": "오레리", "color": "#d6a437" },
+  "wavemachine": { "label": "파동 기계", "color": "#3fb8ff" },
+  "tropism": { "label": "굴성", "color": "#7bd34f" },
+  "gimbal": { "label": "짐벌", "color": "#22d3c5" }
 }
