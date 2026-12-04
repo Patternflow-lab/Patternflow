@@ -63,26 +63,45 @@ const hash32 = (n) => {
   return (n ^ (n >>> 16)) >>> 0;
 };
 
-// the layer profile: 2048 entries round, layers 11 to 32 entries thick, colour and flags packed
+// the layer profile: 2048 entries round, layers 12 to 30 entries thick, colour and flags packed
 // in one word (R | G << 8 | B << 16 | (seam << 5 | id) << 24)
 const PROF = new Uint32Array(2048);
 {
   const BASE = [
     [182, 184, 192], // pearl
-    [202, 198, 189], // cream
+    [204, 196, 190], // cream
     [152, 130, 137], // rose-grey
     [80, 82, 92], // graphite
     [158, 168, 184], // pale blue-grey
   ];
+  // the layers come from a deck of ten, each with its own type and thickness: 3 pearl, 2 cream, 2 rose-grey,
+  // 1 graphite and 2 blue-grey, shuffled for each ten layers, so the face keeps one mean brightness
+  // however far the stack has crept
+  const DECK = [0, 0, 0, 1, 1, 2, 2, 3, 4, 4];
+  const DTH = [13, 17, 24, 14, 28, 12, 21, 13, 19, 30];
+  const deck = new Int32Array(10);
+  const dth = new Int32Array(10);
   let pos = 0;
   let li = 0;
   while (pos < 2048) {
-    const r1 = hash32(li * 7 + 1);
-    const r2 = hash32(li * 7 + 2);
+    if (li % 10 === 0) {
+      for (let i = 0; i < 10; i++) {
+        deck[i] = DECK[i];
+        dth[i] = DTH[i];
+      }
+      for (let i = 9; i > 0; i--) {
+        const j = hash32(fl(li, 10) * 131 + i * 17 + 9) % (i + 1);
+        const tmp = deck[i];
+        deck[i] = deck[j];
+        deck[j] = tmp;
+        const tt = dth[i];
+        dth[i] = dth[j];
+        dth[j] = tt;
+      }
+    }
     const r3 = hash32(li * 7 + 3);
-    const q = r1 % 100;
-    const type = q < 36 ? 0 : q < 54 ? 1 : q < 72 ? 2 : q < 80 ? 3 : 4;
-    let t = type === 3 ? 11 + (r2 % 5) : 11 + (r2 % 22);
+    const type = deck[li % 10];
+    let t = dth[li % 10];
     if (pos + t > 2048) t = 2048 - pos;
     const jit = (r3 % 17) - 8;
     for (let k = 0; k < t; k++) {
@@ -148,7 +167,7 @@ function newState() {
     tOp: new Int32Array(NB),
     tWd: new Int32Array(NB),
     age: new Int32Array(NB),
-    gap: 24 * 65536,
+    gap: 20 * 65536,
     thr: -10 * 65536,
     k3q: 1000,
     shp: new Uint32Array(SHP0),
@@ -175,7 +194,7 @@ function newState() {
 // at which the band after it will start
 function nucleate(st, slot, y0) {
   const r1 = rnd32(), r2 = rnd32(), r3 = rnd32(), r4 = rnd32(), r5 = rnd32(), r6 = rnd32(), r7 = rnd32(), r8 = rnd32();
-  st.gap = fl(24 * 65536 * (700 + (r1 % 700)), st.k3q);
+  st.gap = fl(20 * 65536 * (700 + (r1 % 700)), st.k3q);
   st.thr = (-22 + (r8 % 30)) * 65536;
   // at Obliquity 0 a band is mostly of the other sense than the last one; at 1 always the first sense
   const kb = st.k1q * 1700 > 1000000 ? 1000 : fl(st.k1q * 1700, 1000);
@@ -232,8 +251,8 @@ export function update(dt, input, params) {
   const k2q = Math.floor(k2 * 1000 + 0.5);
   const k3q = Math.floor(k3 * 1000 + 0.5);
   const k4q = Math.floor(k4 * 1000 + 0.5);
-  st.ee = fl((1400 + k2q) * 256 + 500, 1000);
-  st.th4 = 110 + fl(130 * k4q + 500, 1000);
+  st.ee = fl((1900 + k2q) * 256 + 500, 1000);
+  st.th4 = 130 + fl(110 * k4q + 500, 1000);
   st.k3q = k3q;
   st.wf = fl((800 + fl(800 * k4q, 1000)) * (1000 - fl(450 * st.k1q, 1000)), 1000);
   const w4 = fl(88 * st.k1q, 1000);

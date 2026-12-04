@@ -73,7 +73,7 @@ bool ready = false;
 uint8_t act[NB];
 int32_t cx[NB], cy[NB], rth[NB], wt[NB], tOp[NB], tWd[NB], age[NB];
 int8_t sg[NB];
-int32_t gap = 24 * 65536, thr = -10 * 65536, k3q = 1000, lastSg = 1;
+int32_t gap = 20 * 65536, thr = -10 * 65536, k3q = 1000, lastSg = 1;
 uint32_t yacc = 0, clk = 0;
 int32_t gd = 0;
 int32_t k1q = 0, wf = 1000, ws = 0, wc = 16384, ee = 768, th4 = 100;
@@ -107,19 +107,35 @@ void setup() {
   }
   static const int BASE[5][3] = {
       {182, 184, 192},  // pearl
-      {202, 198, 189},  // cream
+      {204, 196, 190},  // cream
       {152, 130, 137},  // rose-grey
       {80, 82, 92},     // graphite
       {158, 168, 184},  // pale blue-grey
   };
+  // the layers come from a deck of ten, each with a type and a thickness, shuffled for each ten layers
+  static const int DECK[10] = {0, 0, 0, 1, 1, 2, 2, 3, 4, 4};
+  static const int DTH[10] = {13, 17, 24, 14, 28, 12, 21, 13, 19, 30};
+  int deck[10], dth[10];
   int pos = 0, li = 0;
   while (pos < 2048) {
-    const uint32_t r1 = hash32((uint32_t)(li * 7 + 1));
-    const uint32_t r2 = hash32((uint32_t)(li * 7 + 2));
+    if (li % 10 == 0) {
+      for (int i = 0; i < 10; i++) {
+        deck[i] = DECK[i];
+        dth[i] = DTH[i];
+      }
+      for (int i = 9; i > 0; i--) {
+        const int j = (int)(hash32((uint32_t)((li / 10) * 131 + i * 17 + 9)) % (uint32_t)(i + 1));
+        const int tmp = deck[i];
+        deck[i] = deck[j];
+        deck[j] = tmp;
+        const int tt = dth[i];
+        dth[i] = dth[j];
+        dth[j] = tt;
+      }
+    }
     const uint32_t r3 = hash32((uint32_t)(li * 7 + 3));
-    const int q = (int)(r1 % 100u);
-    const int type = q < 36 ? 0 : q < 54 ? 1 : q < 72 ? 2 : q < 80 ? 3 : 4;
-    int t = type == 3 ? 11 + (int)(r2 % 5u) : 11 + (int)(r2 % 22u);
+    const int type = deck[li % 10];
+    int t = dth[li % 10];
     if (pos + t > 2048) t = 2048 - pos;
     const int jit = (int)(r3 % 17u) - 8;
     for (int k = 0; k < t; k++) {
@@ -167,7 +183,7 @@ void setup() {
 static void nucleate(int slot, int32_t y0) {
   const uint32_t r1 = esp_random(), r2 = esp_random(), r3 = esp_random(), r4 = esp_random();
   const uint32_t r5 = esp_random(), r6 = esp_random(), r7 = esp_random(), r8 = esp_random();
-  gap = (int32_t)(((int64_t)24 * 65536 * (int32_t)(700u + r1 % 700u)) / k3q);
+  gap = (int32_t)(((int64_t)20 * 65536 * (int32_t)(700u + r1 % 700u)) / k3q);
   thr = (-22 + (int32_t)(r8 % 30u)) * 65536;
   const int32_t kb = k1q * 1700 > 1000000 ? 1000 : (k1q * 1700) / 1000;
   const int32_t pplus = ((lastSg > 0 ? 200 : 800) * (1000 - kb)) / 1000 + kb;
@@ -218,8 +234,8 @@ static void prepare() {
   const int32_t k2q = (int32_t)PFMath::ifloor(k2 * 1000.0f + 0.5f);
   k3q = (int32_t)PFMath::ifloor(k3 * 1000.0f + 0.5f);
   const int32_t k4q = (int32_t)PFMath::ifloor(k4 * 1000.0f + 0.5f);
-  ee = ((1400 + k2q) * 256 + 500) / 1000;
-  th4 = 110 + (130 * k4q + 500) / 1000;
+  ee = ((1900 + k2q) * 256 + 500) / 1000;
+  th4 = 130 + (110 * k4q + 500) / 1000;
   wf = ((800 + (800 * k4q) / 1000) * (1000 - (450 * k1q) / 1000)) / 1000;
   const int32_t w4 = (88 * k1q) / 1000;
   ws = WSIN[w4];
