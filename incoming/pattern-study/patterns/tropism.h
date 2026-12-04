@@ -9,20 +9,22 @@
 // into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. The world is integer arithmetic stepped 32 times a second: at most 22
-// plants, each up to four root tips (a gravity term from a 1024-step sine, a
-// moisture gradient from four reads of an 8 by 11 grid, eight stone tests) and
-// a shoot of at most 30 segments that is flexed and laid out again every
-// tick, plus a 32 by 44 field of water cells that is relaxed, spread and
-// blurred down to 8 by 11 four times a second. A frame is the 64 by 128
-// picture built in a 24 KB buffer from PFMem: the sky by a glow table, the soil
-// by a level plane and a bilinear read of the water, then every root, shoot and
-// leaf as thick segments and tapered leaves by distance in a few multiplies,
-// with no square root and no division in a LED. No libm call runs after setup()
-// (nor in it), nothing is allocated after it, and the statics come to about 21 KB
-// beside 42 KB from PFMem (the frame, the soil plane and the root nodes). The
-// first update runs the world 150 s ahead, once, so plants of every age already
-// stand. The clocks are 32-bit integers that wrap by themselves.
+// Cost. The world is integer arithmetic stepped 32 times a second: at most 18
+// plants, each with up to four root tips (a gravity term from a 1024-step sine,
+// a moisture gradient from sixteen reads of an 8 by 11 grid, eight stone tests)
+// and a shoot of at most 30 segments, flexed and laid out again every tick. A
+// 32 by 44 field of water cells is relaxed, spread and blurred down to 8 by 11
+// four times a second. A frame is the 64 by 128 picture built in a 24 KB buffer:
+// the sky by a glow table, the soil by a level plane and a bilinear read of the
+// water (skipped where all four cells are dry), then every root, shoot and leaf
+// as thick strokes and tapered leaves by distance, a few multiplies a LED. Each
+// stroke costs two divisions and no square root, and no LED costs a division.
+// setup() builds the sine, the sky, glow, soil, water and shoot colour tables
+// and the soil plane, all by integer arithmetic, so no libm call runs in it or
+// after it. Nothing is allocated after setup(): PFMem holds about 40 KB (the
+// frame, the soil plane and the root nodes) and the statics come to about 19 KB.
+// The first update runs the world 150 s ahead, once, so plants of every age
+// already stand. The clocks are 32-bit integers that wrap by themselves.
 
 #pragma once
 #include <Arduino.h>
