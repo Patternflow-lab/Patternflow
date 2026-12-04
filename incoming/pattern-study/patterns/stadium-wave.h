@@ -89,7 +89,7 @@ static const uint8_t HEADC[12] = {238, 194, 164, 206, 152, 112, 150, 100, 70, 74
 static const int FLOOR3[3] = {10, 12, 20};
 static const int HANDC[3] = {255, 236, 196};
 // concourse, stand floor, light stripe of the pitch, dark stripe, white line
-static const uint8_t BGC[15] = {14, 16, 28, 10, 12, 20, 24, 98, 38, 16, 78, 30, 176, 206, 180};
+static const uint8_t BGC[15] = {22, 24, 38, 18, 20, 32, 24, 98, 38, 16, 78, 30, 176, 206, 180};
 
 // the colours of a person at each degree of standing (0 seated .. 15 up): head, shoulders, arms, hands
 uint8_t HDT[4 * 16 * 3];

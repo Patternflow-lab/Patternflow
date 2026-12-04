@@ -539,7 +539,7 @@ function lights(st) {
 }
 
 // concourse, stand floor, light stripe of the pitch, dark stripe, white line
-const BGC = [14, 16, 28, 10, 12, 20, 24, 98, 38, 16, 78, 30, 176, 206, 180];
+const BGC = [22, 24, 38, 18, 20, 32, 24, 98, 38, 16, 78, 30, 176, 206, 180];
 
 export function draw(display, params) {
   if (!params.st || params.st.kq === -99) update(0, null, params);
