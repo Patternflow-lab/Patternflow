@@ -105,7 +105,7 @@ int NP = 0;
 int curKq = -99, curRows = 0, curFq = -1;
 uint32_t salt = 0;
 int ns = 0;
-int32_t lavg4 = 6000, holdUs = 560000;
+int32_t lavg4 = 6000, holdUs = 560000, hf = 256;
 int32_t TTAB[NB + 1], DAB[NB + 1], ttot = 1, dlap = 1;
 int32_t SPD[NB], RESP[NB], HM[NB], AW[NB];
 uint8_t SB[MAXS], SJ[MAXS], SP[MAXS];
@@ -440,6 +440,7 @@ void setup() {
   ns = 0;
   lavg4 = 6000;
   holdUs = 560000;
+  hf = 256;
   ttot = 1;
   dlap = 1;
   for (int i = 0; i <= NB; i++) {
@@ -530,7 +531,7 @@ void poses(int fq) {
         p8 = 256 - SM[u >> 12];
       }
       const int pf = (int)(hash((uint32_t)s * 0x85ebca6bu ^ zk) >> 24);
-      int amp = (((sp * 140) >> 10) * ((LIVE[s] * pf * 5) >> 10)) >> 8;
+      int amp = ((((sp * 140) >> 10) * ((LIVE[s] * pf * 5) >> 10)) >> 8) * hf >> 8;
       amp = amp > 255 ? 255 : amp;
       const int h = (p8 * amp) >> 12;
       if (h > POSE[s]) POSE[s] = (uint8_t)h;
@@ -604,6 +605,7 @@ void update(float dt, const InputFrame& input) {
     buildTables(fq);
   }
   holdUs = 1000000 + hq * 120000;
+  hf = 77 + (hq + 8) * 22;
 
   oG += (uint32_t)us * 330u;
   oI += (uint32_t)us * 2260u;
@@ -632,8 +634,8 @@ void draw() {
       const int nr = LR[q] + (((LR[q + 3] - LR[q]) * fx) >> LG);
       const int ng = LR[q + 1] + (((LR[q + 4] - LR[q + 1]) * fx) >> LG);
       const int nb = LR[q + 2] + (((LR[q + 5] - LR[q + 2]) * fx) >> LG);
-      const int nr2 = (nr * 3 + ng) >> 2, nb2 = (nb * 3 + ng) >> 2;
       const bool pit = (m & 1023) == NOSEAT && ((m >> 10) & 7) >= 2;
+      const int nr2 = pit ? (nr * 3 + ng) >> 2 : nr, nb2 = pit ? (nb * 3 + ng) >> 2 : nb;
       const int l0 = pit ? PITCH0 : LIGHT0, la = pit ? PITCHA : LIGHTA;
       const int lr = l0 + ((nr2 * la) >> 8), lg = l0 + ((ng * la) >> 8), lb = l0 + ((nb2 * la) >> 8);
       const int seat = m & 1023;

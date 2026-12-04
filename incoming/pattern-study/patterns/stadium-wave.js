@@ -13,14 +13,14 @@
 //
 // Knob 1: Bowl. The shape of the stand. -1 is a round bowl, an ellipse as tall as the panel; 0, the opening, an oval with straight sides; 1 a rounded rectangle; 2 a rectangle with a gap 18 LED wide at each corner, two long stands and two end stands. The ring's length changes with it, so a lap takes 4.9 s round the bowl and 5.9 s round the rectangle at 3 rows, and at 2 a front has to jump the empty corners.
 // Knob 2: Fever. How worked up the crowd is. At 0 a front starts with a quarter to two fifths of a lap's worth of strength, dies in the first stands it crosses and one front at a time starts every 0.9 to 2.7 s; at 2, the opening, a front runs about one lap and up to three run at once, a new one every 0.6 to 1.8 s; at 4 they run four laps, up to four at once, a new one every 0.3 to 0.9 s, and past 2 the people standing bounce on a 0.29 s beat.
-// Knob 3: Hold. How long a person keeps their arms up, 0.04 s at -1, 1 s at 0, the opening, and 2 s at 1. With the 0.13 s to rise and 0.26 s to sit that makes a front 8 seats wide at -1, 28 at 0 (3 in 10 of a row of 97) and 47 at 1.
+// Knob 3: Hold. How long a person keeps their arms up and how far up they get them. At -1 it is 0.04 s and a third of the usual height; at 0, the opening, 1 s; at 1 it is 2 s and 1.7 times the height, so the ones who got halfway get to the top. With the 0.13 s to rise and 0.26 s to sit that makes a front 8 seats wide at -1, 28 at 0 (3 in 10 of a row of 97) and 47 at 1.
 // Knob 4: Rows. How many rows of seats there are, 3 to 8, each 3 LED deep. The pitch shrinks to make room, from 42 LED across at 3 rows to 12 at 8, and the ring holds from 260 to 320 people at 3 rows and 540 to 650 at 8, by Bowl. It opens on 3.
 //
 // The picture. Each person is a 3 by 3 LED cell with a head in the middle, shoulders either side and a torso behind. Seated they show only head and shoulders (4 LED, dim, in their shirt colour). Standing they fill the cell, the arms and hands up in the front row, and the hands glitter. A lap of the ring is split into 16 zones. The bottom end is the home end (red and white), the top end the away end (blue and yellow), the long sides street clothes with a few scarves, and the left side has a quiet hospitality stand. A seat's colour is drawn once, 9 in 10 in the club colours at the middle of an end, fewer toward the sides. The pitch is two greens in stripes of 8 LED with white lines, and a lit corner lamp shows in each corner outside the stand.
 //
 // The front. A front is a phase on the ring, never a rule between neighbours. Each zone has a fixed speed (0.74 to 1.09 of 60 LED a second, which is 20 seats a second; each front has its own 0.85 to 1.21 times that and all of them wander 7 percent on a 13 s clock) and a fixed warmth; a front keeps a strength that its zones eat, the cold stand at the left most. A person gets up at the time the front reached their seat plus their own delay of 40 to 360 ms, rises over 0.13 s, holds for a while and sits over 0.26 s; how far they get up is the front's strength when it reached them times a share this front gives this seat, so no two laps of a front look alike, times how lively that stretch of the stands is. A front that has run out of strength is gone from the first seat where that happened. Some stands lose it, and the cheer leaders at the two ends send up a new one, at the home or away end more often than elsewhere.
 //
-// The light. The floodlights are a lattice of knots 16 LED apart, three to a knot, one for red, one for green and one for blue, whose values change every 4.2 s, so pools of light and of colour drift over pitch and stands and the picture never comes back the same. The crowd murmurs in 32 stretches that change every 2.1 s, and each front starts at a new place with a new speed and a new strength.
+// The light. The floodlights are a lattice of knots 16 LED apart, three to a knot, one for red, one for green and one for blue, whose values change every 4.2 s, so pools of light and of colour drift over pitch and stands and the picture never comes back the same. Over the stands the three values of a knot are independent; over the pitch they lean toward each other, so the white lines stay nearly white. The crowd murmurs in 32 stretches that change every 2.1 s, and each front starts at a new place with a new speed and a new strength.
 //
 // The twin, stadium-wave.h, draws the same frames: all integer, a sine from an integer polynomial, microsecond clocks, and every random number one 32-bit draw, esp_random() where this draws Math.random().
 
@@ -133,7 +133,7 @@ let NP = 0;
 function newState() {
   return {
     kq: -99, rows: 0, fq: -1, salt: 0, ns: 0,
-    lavg4: 6000, hold: 560000,
+    lavg4: 6000, hold: 560000, hf: 256,
     TTAB: new Int32Array(NB + 1), DAB: new Int32Array(NB + 1), ttot: 1, dlap: 1,
     SPD: new Int32Array(NB), RESP: new Int32Array(NB), HM: new Int32Array(NB), AW: new Int32Array(NB),
     SB: new Uint8Array(MAXS), SR: new Uint16Array(MAXS), SJ: new Uint8Array(MAXS), SP: new Uint8Array(MAXS), SI: new Uint16Array(MAXS), MK: new Int32Array(32),
@@ -425,6 +425,7 @@ export function update(dt, input, params) {
     buildTables(st, fq);
   }
   st.hold = 1000000 + hq * 120000;
+  st.hf = 77 + (hq + 8) * 22;
 
   st.oG = (st.oG + Math.imul(us, 330)) >>> 0;
   st.oI = (st.oI + Math.imul(us, 2260)) >>> 0;
@@ -443,7 +444,7 @@ export function update(dt, input, params) {
 // every seat's degree of standing, 0..15, from the fronts and the murmur
 function poses(st, fq) {
   const ns = st.ns, POSE = st.POSE, LIVE = st.LIVE, SB = st.SB, SR = st.SR, SJ = st.SJ, SI = st.SI;
-  const TTAB = st.TTAB, DAB = st.DAB, ttot = st.ttot, dlap = st.dlap, hold = st.hold;
+  const TTAB = st.TTAB, DAB = st.DAB, ttot = st.ttot, dlap = st.dlap, hold = st.hold, hf = st.hf;
   // how lively each stretch of the stands is: knots every 8 bins round the ring, new ones every 2.1 s, blended in time
   const MK = st.MK, slot = st.oM >>> 21, ft = (st.oM >>> 13) & 255;
   for (let i = 0; i < 32; i++) {
@@ -491,7 +492,7 @@ function poses(st, fq) {
         p8 = 256 - SM[u >> 12];
       }
       const pf = hash(Math.imul(s, 0x85ebca6b) ^ zk) >>> 24;
-      let amp = (((sp * 140) >> 10) * ((LIVE[s] * pf * 5) >> 10)) >> 8;
+      let amp = ((((sp * 140) >> 10) * ((LIVE[s] * pf * 5) >> 10)) >> 8) * hf >> 8;
       amp = amp > 255 ? 255 : amp;
       const h = (p8 * amp) >> 12;
       if (h > POSE[s]) POSE[s] = h;
@@ -552,8 +553,8 @@ export function draw(display, params) {
       const nr = LR[q] + (((LR[q + 3] - LR[q]) * fx) >> LG);
       const ng = LR[q + 1] + (((LR[q + 4] - LR[q + 1]) * fx) >> LG);
       const nb = LR[q + 2] + (((LR[q + 5] - LR[q + 2]) * fx) >> LG);
-      const nr2 = (nr * 3 + ng) >> 2, nb2 = (nb * 3 + ng) >> 2;
       const pit = (m & 1023) === NONE && ((m >> 10) & 7) >= 2;
+      const nr2 = pit ? (nr * 3 + ng) >> 2 : nr, nb2 = pit ? (nb * 3 + ng) >> 2 : nb;
       const l0 = pit ? PITCH0 : LIGHT0, la = pit ? PITCHA : LIGHTA;
       const lr = l0 + ((nr2 * la) >> 8), lg = l0 + ((ng * la) >> 8), lb = l0 + ((nb2 * la) >> 8);
       const seat = m & 1023;
