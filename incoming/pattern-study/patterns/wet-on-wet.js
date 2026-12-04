@@ -89,9 +89,9 @@ for (let y = 0; y < GH; y++)
     const v = 128 + ((t - 128) * 2);
     TC[y * GW + x] = v < 0 ? 0 : v > 255 ? 255 : v;
   }
-// light through a glaze: 255 * exp(-d), d in 64ths up to 4
-const EX = new Uint8Array(256);
-for (let i = 0; i < 256; i++) EX[i] = Math.round(255 * Math.exp(-i / 64));
+// the share of light a glaze takes, Q12, for a density in 256ths up to 4
+const ABSB = new Uint16Array(1024);
+for (let i = 0; i < 1024; i++) ABSB[i] = Math.round((1 - Math.exp(-i / 256)) * 4096);
 // what each pigment absorbs in red, green, blue (Q8 of density a 1024 load makes)
 const AB = [
   50, 400, 190, // quinacridone rose
@@ -100,6 +100,8 @@ const AB = [
   330, 300, 160, // indigo
 ];
 const PAPER = [156, 138, 108];
+// the most light a glaze can take: a deep glaze is dark, not black
+const CAP = [147, 130, 102];
 
 // one 32-bit random draw; the twin's esp_random()
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
@@ -116,7 +118,7 @@ function newState() {
     nextStroke: 4, nextSponge: 240,
     tA: 0x2545f491, tB: 0x9e3779b9, tL: 0x51ed270b, tM: 0xb5297a4d,
     tot: 0, totAcc: 0,
-    cd: new Int16Array(NC * 6),
+    cd: new Int16Array(NC * 4),
   };
 }
 
@@ -515,25 +517,21 @@ export function update(dt, input, params) {
   if (st.acc > TICK_US) st.acc = TICK_US;
 }
 
-// each cell's glaze as six densities: red, green, blue of the smooth pigments, then of the granulating ones, Q8
+// each cell's glaze as the light it takes from the paper in red, green and blue (Q4), and the share of it the granulating pigments take, Q8
 function cells(st) {
   const w = st.w, M = st.M, F = st.F, cd = st.cd;
   for (let i = 0; i < NC; i++) {
-    const j = i * 4, o = i * 6;
+    const j = i * 4, o = i * 4;
     const c0 = M[j] + F[j], c1 = M[j + 1] + F[j + 1], c2 = M[j + 2] + F[j + 2], c3 = M[j + 3] + F[j + 3];
     const wd = (w[i] * WETD) >> 8;
-    let v = ((c0 * AB[0] + c1 * AB[3]) >> 10) + wd;
-    cd[o] = v > 30000 ? 30000 : v;
-    v = ((c0 * AB[1] + c1 * AB[4]) >> 10) + wd;
-    cd[o + 1] = v > 30000 ? 30000 : v;
-    v = ((c0 * AB[2] + c1 * AB[5]) >> 10) + wd;
-    cd[o + 2] = v > 30000 ? 30000 : v;
-    v = (c2 * AB[6] + c3 * AB[9]) >> 10;
-    cd[o + 3] = v > 30000 ? 30000 : v;
-    v = (c2 * AB[7] + c3 * AB[10]) >> 10;
-    cd[o + 4] = v > 30000 ? 30000 : v;
-    v = (c2 * AB[8] + c3 * AB[11]) >> 10;
-    cd[o + 5] = v > 30000 ? 30000 : v;
+    let d = (((c0 * AB[0] + c1 * AB[3]) + (c2 * AB[6] + c3 * AB[9])) >> 10) + wd;
+    cd[o] = (PAPER[0] * ABSB[d > 1023 ? 1023 : d]) >> 8;
+    d = (((c0 * AB[1] + c1 * AB[4]) + (c2 * AB[7] + c3 * AB[10])) >> 10) + wd;
+    cd[o + 1] = (PAPER[1] * ABSB[d > 1023 ? 1023 : d]) >> 8;
+    d = (((c0 * AB[2] + c1 * AB[5]) + (c2 * AB[8] + c3 * AB[11])) >> 10) + wd;
+    cd[o + 2] = (PAPER[2] * ABSB[d > 1023 ? 1023 : d]) >> 8;
+    const gr = c2 + c3, all = c0 + c1 + gr;
+    cd[o + 3] = all ? Math.floor((gr << 8) / all) : 0;
   }
 }
 
@@ -542,15 +540,16 @@ export function draw(display, params) {
   const st = params.st;
   const cd = st.cd;
   cells(st);
-  const aG = (st.tooth16 * 7) >> 4;
+  const aG = (st.tooth16 * 4) >> 4;
   const aS = st.tooth16 >> 5;
   const pS = 20 + (st.tooth16 >> 4);
   const amp = 6 + (st.tooth16 >> 5);
   const pR = 60 + (st.tooth16 >> 3);
   // a lamp low over the sheet turns slowly round it, so the relief of the paper catches light on one side and then another
   const la = ((st.tL >>> 24) + ((SIN[st.tM >>> 24] * 24) >> 14)) & 255;
-  const lx = SIN[(la + 64) & 255] >> 6, ly = SIN[la] >> 6;
+  const kx = ((SIN[(la + 64) & 255] >> 6) * pR) >> 8, ky = ((SIN[la] >> 6) * pR) >> 8;
   const XM = (GW - 1) * 16, YM = (GH - 1) * 16;
+  const R4 = GW * 4;
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const t = y * W + x;
@@ -563,25 +562,23 @@ export function draw(display, params) {
       let fx = u & 15, fy = v & 15;
       if (cx === GW - 1) { cx--; fx = 16; }
       if (cy === GH - 1) { cy--; fy = 16; }
-      const o = (cy * GW + cx) * 6;
-      const gx = 16 - fx, gy = 16 - fy;
+      const o = (cy * GW + cx) * 4;
       const tl = TL[t];
-      let mS = 256 + (((tl - 128) * aS) >> 7);
-      let mG = 256 + (((tl - 128) * aG) >> 7);
-      mS = mS < 0 ? 0 : mS;
-      mG = mG < 0 ? 0 : mG;
-      const shade = 256 + (((tl - 128) * pS) >> 8) + ((((TGX[t] * lx + TGY[t] * ly) >> 8) * pR) >> 8);
-      const px = [0, 0, 0];
-      for (let c = 0; c < 3; c++) {
-        const sA = cd[o + c], sB = cd[o + 6 + c], sC = cd[o + GW * 6 + c], sD = cd[o + GW * 6 + 6 + c];
-        const gA = cd[o + 3 + c], gB = cd[o + 9 + c], gC = cd[o + GW * 6 + 3 + c], gD = cd[o + GW * 6 + 9 + c];
-        const ds = ((sA * gx + sB * fx) * gy + (sC * gx + sD * fx) * fy) >> 8;
-        const dg = ((gA * gx + gB * fx) * gy + (gC * gx + gD * fx) * fy) >> 8;
-        let idx = (ds * mS + dg * mG) >> 10;
-        idx = idx > 255 ? 255 : idx;
-        px[c] = (((PAPER[c] * shade) >> 8) * EX[idx]) >> 8;
-      }
-      display.setPixel(x, y, px[0], px[1], px[2]);
+      const shade = 256 + (((tl - 128) * pS + TGX[t] * kx + TGY[t] * ky) >> 8);
+      const gx = 16 - fx, gy = 16 - fy;
+      const w00 = gx * gy, w10 = fx * gy, w01 = gx * fy, w11 = fx * fy;
+      const aR = (cd[o] * w00 + cd[o + 4] * w10 + cd[o + R4] * w01 + cd[o + R4 + 4] * w11) >> 8;
+      const aGr = (cd[o + 1] * w00 + cd[o + 5] * w10 + cd[o + R4 + 1] * w01 + cd[o + R4 + 5] * w11) >> 8;
+      const aB = (cd[o + 2] * w00 + cd[o + 6] * w10 + cd[o + R4 + 2] * w01 + cd[o + R4 + 6] * w11) >> 8;
+      const phi = (cd[o + 3] * w00 + cd[o + 7] * w10 + cd[o + R4 + 3] * w01 + cd[o + R4 + 7] * w11) >> 8;
+      // the grain deepens a glaze in the hollows and thins it on the peaks, most for the granulating share
+      let mod = 256 + (((tl - 128) * (aS + (((aG - aS) * phi) >> 8))) >> 7);
+      mod = mod < 0 ? 0 : mod;
+      let tr = (aR * mod) >> 12, tg = (aGr * mod) >> 12, tb = (aB * mod) >> 12;
+      tr = tr > CAP[0] ? CAP[0] : tr;
+      tg = tg > CAP[1] ? CAP[1] : tg;
+      tb = tb > CAP[2] ? CAP[2] : tb;
+      display.setPixel(x, y, ((PAPER[0] - tr) * shade) >> 8, ((PAPER[1] - tg) * shade) >> 8, ((PAPER[2] - tb) * shade) >> 8);
     }
   }
 }
