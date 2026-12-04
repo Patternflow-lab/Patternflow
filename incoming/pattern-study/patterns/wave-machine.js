@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Wave Machine
 // Family:  wavemachine
-// Idea:    A row of horizontal rods, each clamped at its middle to one long vertical wire and free to twist about it, is seen from the front as a ribbon of bars whose lengths and tints ripple as a hand at the top keeps twisting the first rod, so waves of twist run down the wire, and with weight on the rods they become a chain of pendulums in which a full turn travels as a kink that bounces off the bottom, meets the next and rings.
+// Idea:    A row of 42 horizontal rods, each clamped at its middle to one long vertical wire and free to twist about it, is seen from the front as a ribbon of bars whose lengths and end beads ripple as a hand at the top keeps twisting the first rod, so waves of twist run down the wire, and with weight on the rods they become a chain of pendulums in which a full turn travels as a kink that bounces off the bottom and meets the next.
 // Author:  patternflow-lab
 // Date:    2026-12-04
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,16 +11,16 @@
 // @matrix 64x128
 // @knobs Wring=2..9.4, Weight=0..12, Medium=0..1, Reflect=0..1
 //
-// Knob 1: Wring. How hard the hand twists the top rod. Every 1.5 to 8 s the hand takes the rod a step of Wring radians to one side or the other and, the next time, back to straight; at the opening 1.2 that is a ripple, and the bars barely stand on end. Past about 3 radians the rods turn edge on, so the twist runs down as a travelling bead on the wire, and near 6.3 and over (9.4, the top, is three half turns) the hand throws a whole turn, which with some weight on the rods leaves as a kink. Below 3 the hand may wander two or three steps from straight before it comes back, and its reach never goes far past 7 radians.
-// Knob 2: Weight. How much the rods want to hang straight, the restoring torque of a pendulum on each. At 0 the chain is a plain torsion wave: any twist runs down at the same pace and the rods may wind round again and again. At the opening 2 the pull is soft and a twist leaves a long tail in the rods under the hand. Turned up the turn of one rod stays a kink only a rod or two wide that runs down the chain without spreading, two kinks bounce or pass, and a kink and the antikink that follows it can ring as a pair.
-// Knob 3: Medium. The rods grow heavier down the chain. At 0, the opening, all are alike and a wave keeps its pace. Turned up, the lower two thirds get up to ten times the inertia, so the wave slows to about a third of its pace and crowds into short waves there, and part of it turns back at the change, where the ripples and the waves coming back from the bottom make a standing pattern.
-// Knob 4: Reflect. What the bottom of the chain does. At 0 the last 11 rods are a sponge, with friction and no weight, and everything that reaches it dies; at 0.06, the opening, a little still comes back. At 1 the last rod is free: a wave comes back in step, and a kink that reaches the end turns round and runs back up as the antikink, so what the hand sends keeps ringing between the hand and the bottom.
+// Knob 1: Wring. How hard the hand twists the top rod. Every 1.5 to 8 s the hand takes the rod Wring radians to one side or the other, holds it 0.6 to 1.4 s and lets it back, the rod following within about a second. At the opening 2 the rods near the top turn past a quarter turn, so a twist runs down as a bead on the wire. At 3.1 the hand gives a half turn, at 6.3 a whole turn, and at 9.4, the top, three half turns, which sets the rods spinning in a front ten rods wide and, with weight on them, leaves kinks behind. The hand's tremble grows with it, so a turn of the knob shows at once and not at the next step.
+// Knob 2: Weight. How much each rod wants to hang straight, the pull of a pendulum: its small swing has a pace of the square root of Weight in radians a second. At 0 the chain is a plain torsion wave: a twist runs down at the same pace and the rods may wind round again and again. At the opening 2 the pull is soft and a twist leaves a tail of 6 or 7 rods under the hand. Turned up, one turn of a rod stays a kink only 3 rods wide at 12 that runs down the chain without spreading, two kinks bounce or pass, and a kink and the antikink that follows it can ring as a pair.
+// Knob 3: Medium. The rods grow heavier down the chain. At 0, the opening, all are alike and a wave keeps its pace of 9.5 rods a second. Turned up, the rods below the 22nd get up to ten times the inertia (the change takes 8 rods), so the wave slows to a third of its pace there and crowds into short waves, and part of it turns back at the change: the ripples from above and the ones coming back meet in a standing pattern, and the lower half moves less, in smaller and shorter waves.
+// Knob 4: Reflect. What the bottom of the chain does. At 0 the last 11 rods are a sponge, with friction growing to 4 a second and no weight, and everything that reaches it dies, kinks too; at 0.06, the opening, a little still comes back. At 1 there is no sponge and the last rod is free: a wave comes back in step, and a kink that reaches the end turns round and runs back up as the antikink, the end of the chain left a full turn further round each time, so what the hand sends keeps ringing between the hand and the bottom.
 //
-// The picture. 42 rods stand one above another on 3 LEDs each, every one a bar 2 LEDs thick with a soft shaded edge, clamped at the middle to a dim wire 2 LEDs wide down the middle of the panel. A rod turned by theta from the plane of the panel shows as a bar of half-length 29 cos(theta) LEDs, with one end towards you and one away, so the bar shortens as it turns, shrinks to a point at a quarter turn and grows again with its ends swapped. The end towards you is a bright bead 4 LEDs across and warm, coral at the top of the ribbon and amber lower down; the end away is a deep violet bead; between, the bar is silver blue and takes the colour of whichever end it leans to, more toward the end. Far halves and beads are painted first and near ones over them, so a rod at a quarter turn is one coral bead on the wire.
+// The picture. 42 rods stand one above another on 3 LEDs each, every one a bar 2 LEDs thick, the upper row lit and the lower in shade, clamped at the middle to a dim wire 2 LEDs wide down the panel. A rod turned by theta from the plane of the panel shows as a bar of half-length 29 cos(theta) LEDs with one end towards you and one away, so the bar shortens as it turns, shrinks to a point at a quarter turn and grows again with its ends swapped. The end towards you is a bead 4.5 LEDs across and warm, coral at the top of the ribbon and amber lower down; the end away is a smaller deep violet bead; the bar is silver blue, drifting to teal-grey in the middle and lavender at the bottom, and runs into the colour of the end it leans to. Far halves and beads are painted first and near ones over them, so a rod at a quarter turn is one coral bead on the wire, and the edge of the ribbon is a string of beads, coral and amber on the near side and violet on the far side, that trades sides as the twist goes by.
 //
-// The motion. Each rod is a torsion spring pair and a pendulum: theta'' = c^2 (theta above + theta below - 2 theta) / inertia - weight sin(theta) / inertia - friction theta', stepped 120 times a second. The hand is a spring on the first rod that follows its target with no overshoot, and on top of the steps it trembles by 0.3 to 0.7 radians in two small waves of different pace, the pace set so each one just runs down the chain whatever the weight, which is what keeps the machine moving between steps. It runs 8 s before the first frame, so the waves are already out. The hand's random numbers are 32-bit draws, an interval and a side for each step.
+// The motion. Each rod follows theta'' = c^2 (theta above + theta below - 2 theta) / inertia - weight sin(theta) / inertia - friction theta', stepped 120 times a second, with c at 9.5 rods a second, friction 0.2 a second everywhere and the angles never wrapped. The hand is a spring on the first rod that follows its target with no overshoot, and on top of the steps the first rod trembles by 0.4 to 0.9 radians in two waves 20 and 12.6 rods long, each at the pace that lets a wave of its length run down the chain whatever the weight; that tremble is what keeps the machine moving between steps. The chain is run for 8 s before the first frame, so the waves are already out. The hand's random numbers are 32-bit draws, an interval and a side for each step.
 //
-// The device twin, wave-machine.h, draws the same frames: the state is 42 angles and speeds in single precision stepped in the same order as here (Math.fround on every operation), the sine is a 1024-step table read with one interpolation, and the picture is integer arithmetic on the sprite tables built at load.
+// The device twin, wave-machine.h, draws the same frames: the state is 42 angles and speeds in single precision stepped in the same order as here (Math.fround on every operation), the sine is a 1024-step table read with one interpolation, the picture is integer arithmetic on sprite and colour tables built at load, and every random number is one 32-bit draw, so a .h that draws esp_random() where this draws Math.random() matches it frame for frame.
 
 const W = 64;
 const H = 128;
@@ -33,7 +33,7 @@ const F = Math.fround;
 // ---------------------------------------------------------------- the chain
 const DT = F(0.008333);
 const C2 = F(90);
-const G0 = F(0.1);
+const G0 = F(0.2);
 const GS = F(4);
 const SPONGE = 11;
 const HAND_W2 = F(12.25);
@@ -95,7 +95,7 @@ function sinInterp(a) {
 function event(st) {
   const r1 = rnd32(), r2 = rnd32();
   st.ev = 1500000 + Math.floor(((r1 >>> 16) * 6500000) / 65536);
-  st.rel = 400000 + Math.floor(((r1 & 65535) * 900000) / 65536);
+  st.rel = 600000 + Math.floor(((r1 & 65535) * 800000) / 65536);
   st.sgn = r2 >>> 31 ? 1 : -1;
 }
 

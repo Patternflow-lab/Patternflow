@@ -51,7 +51,7 @@ constexpr int SPONGE = 11;
 
 constexpr float DT = 0.008333f;
 constexpr float C2 = 90.0f;
-constexpr float G0 = 0.1f;
+constexpr float G0 = 0.2f;
 constexpr float GS = 4.0f;
 constexpr float HAND_W2 = 12.25f;
 constexpr float HAND_2W = 7.0f;
@@ -200,7 +200,7 @@ static inline void event() {
   const uint32_t r1 = esp_random();
   const uint32_t r2 = esp_random();
   ev = 1500000 + (int32_t)(((uint64_t)(r1 >> 16) * 6500000ull) >> 16);
-  rel = 400000 + (int32_t)(((uint64_t)(r1 & 65535u) * 900000ull) >> 16);
+  rel = 600000 + (int32_t)(((uint64_t)(r1 & 65535u) * 800000ull) >> 16);
   sgn = (r2 >> 31) ? 1 : -1;
 }
 
