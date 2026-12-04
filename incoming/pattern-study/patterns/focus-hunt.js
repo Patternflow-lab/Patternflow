@@ -26,6 +26,9 @@ const RMAX = 5632; // 22 LED
 const FLO = 2600;
 const FHI = 62900;
 const K0 = 10;
+const AET = 88; // the exposure aims at this mean level
+const AEL = 90;
+const AEH = 640;
 const LOCKSTEP = 700;
 const MINSTEP = 420;
 const CXQ = 8064; // panel centre, Q8
@@ -290,6 +293,8 @@ function newState() {
     sy: new Int32Array(NS),
     g1: 0, g2: 0, g3: 0, g4: 0, g5: 0, g6: 0,
     hp: new Uint32Array(9),
+    ae: 256,
+    aeMean: AET * 256,
     // the lens and its loop
     f0: 0, tgt: 0, tk: 0, tickLen: 300000, glide: 200000,
     mode: 0, dir: 1, step: 6000, co: 0, cref: 0, hold: 0, age: 0,
@@ -506,6 +511,10 @@ export function update(dt, input, params) {
   let us = Math.round(dt * 1e6);
   us = us < 0 ? 0 : us > 100000 ? 100000 : us;
   advance(st, us);
+  let err = AET * 256 - st.aeMean;
+  err = err < -16000 ? -16000 : err > 16000 ? 16000 : err;
+  const g = st.ae + ((err * us) >> 26);
+  st.ae = g < AEL ? AEL : g > AEH ? AEH : g;
 }
 
 const GW = 16;
@@ -670,6 +679,8 @@ export function draw(display, params) {
       }
     }
   let gKey = -99;
+  const ae = st.ae;
+  let msum = 0;
   for (let y = 0; y < H; y++) {
     const gv0 = y * 64 - 96;
     const gj = gv0 >> 8;
@@ -722,10 +733,15 @@ export function draw(display, params) {
       }
     }
     for (let x = 0; x < W; x++) {
-      const r = rowR[x] > 4095 ? 4095 : rowR[x];
-      const g = rowG[x] > 4095 ? 4095 : rowG[x];
-      const b = rowB[x] > 4095 ? 4095 : rowB[x];
-      display.setPixel(x, y, TONE[r], TONE[g], TONE[b]);
+      const r0 = (rowR[x] * ae) >> 8;
+      const g0 = (rowG[x] * ae) >> 8;
+      const b0 = (rowB[x] * ae) >> 8;
+      const tr = TONE[r0 > 4095 ? 4095 : r0];
+      const tg = TONE[g0 > 4095 ? 4095 : g0];
+      const tb = TONE[b0 > 4095 ? 4095 : b0];
+      display.setPixel(x, y, tr, tg, tb);
+      msum += tr > tg ? (tr > tb ? tr : tb) : tg > tb ? tg : tb;
     }
   }
+  st.aeMean = msum >> 5;
 }

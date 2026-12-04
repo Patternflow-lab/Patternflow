@@ -49,6 +49,9 @@ constexpr int RMAX = 5632;
 constexpr int FLO = 2600;
 constexpr int FHI = 62900;
 constexpr int K0 = 10;
+constexpr int AET = 88;  // the exposure aims at this mean level
+constexpr int AEL = 90;
+constexpr int AEH = 640;
 constexpr int LOCKSTEP = 700;
 constexpr int MINSTEP = 420;
 constexpr int CXQ = 8064;
@@ -110,6 +113,7 @@ int32_t wD[NS], wX[NS], wY[NS], wO[NS];
 int32_t ul[NS], lv[NS], sx[NS], sy[NS];
 uint32_t g1 = 0, g2 = 0, g3 = 0, g4 = 0, g5 = 0, g6 = 0;
 uint32_t hp[9];
+int32_t ae = 256, aeMean = AET * 256;
 // the lens and its loop
 int32_t f0 = 0, tgt = 0, tk = 0, tickLen = 300000, glide = 200000;
 int mode = 0, dir = 1;
@@ -441,6 +445,8 @@ void prime() {
   g5 = rnd();
   g6 = rnd();
   for (int k = 0; k < 9; k++) hp[k] = rnd();
+  ae = 256;
+  aeMean = AET * 256;
   f0 = 14000;
   tgt = 14000;
   tk = 0;
@@ -562,6 +568,10 @@ void update(float dt, const InputFrame& input) {
   int us = (int)(dt * 1000000.0f + 0.5f);
   us = us < 0 ? 0 : us > 100000 ? 100000 : us;
   advance(us);
+  int err = AET * 256 - aeMean;
+  err = err < -16000 ? -16000 : err > 16000 ? 16000 : err;
+  const int g = ae + ((err * us) >> 26);
+  ae = g < AEL ? AEL : g > AEH ? AEH : g;
 }
 
 void draw() {
@@ -672,6 +682,8 @@ void draw() {
       }
     }
   int gKey = -99;
+  const int ae0 = ae;
+  int msum = 0;
   for (int y = 0; y < H; y++) {
     const int gv0 = y * 64 - 96;
     const int gj = gv0 >> 8;
@@ -725,12 +737,17 @@ void draw() {
       }
     }
     for (int x = 0; x < W; x++) {
-      const int r = rowR[x] > 4095 ? 4095 : rowR[x];
-      const int g = rowG[x] > 4095 ? 4095 : rowG[x];
-      const int b = rowB[x] > 4095 ? 4095 : rowB[x];
-      PFCanvas::setPixel(x, y, TONE[r], TONE[g], TONE[b]);
+      const int r0 = (rowR[x] * ae0) >> 8;
+      const int g0 = (rowG[x] * ae0) >> 8;
+      const int b0 = (rowB[x] * ae0) >> 8;
+      const int tr = TONE[r0 > 4095 ? 4095 : r0];
+      const int tg = TONE[g0 > 4095 ? 4095 : g0];
+      const int tb = TONE[b0 > 4095 ? 4095 : b0];
+      PFCanvas::setPixel(x, y, (uint8_t)tr, (uint8_t)tg, (uint8_t)tb);
+      msum += tr > tg ? (tr > tb ? tr : tb) : tg > tb ? tg : tb;
     }
   }
+  aeMean = msum >> 5;
   PFCanvas::present();
 }
 }  // namespace FocusHunt
