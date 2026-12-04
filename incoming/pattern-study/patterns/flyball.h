@@ -485,7 +485,7 @@ void drawChart() {
       const int a = chart[(ch - kk) & 511], b = chart[(ch - kk - 1) & 511];
       val = a + (((b - a) * r) >> 8);
     }
-    int y = 108 - (((val - 4096) * 130) >> 12);
+    int y = 108 - ((((val - 4096) * 130) + 2048) >> 12);
     y = y < 94 ? 94 : y > 122 ? 122 : y;
     const int top = (prev < 0 || y < prev) ? y : prev;
     const int bot = ((prev < 0 || y > prev) ? y : prev) + 2;
@@ -565,7 +565,7 @@ void draw() {
 
   // lever, with its slotted end
   capsule(XP, py, XE, ey, 24, 1, 256);
-  capsule(XE, ey - half, XE, ey + half, 44, 1, 256);
+  capsule(XE, ey - half, XE, ey + half, 40 + ((slot - 48) >> 3), 1, 256);
   capsule(XE, ey - half, XE, ey + half, 20, 0, 256);
   ball(XE, pin, 26, 3, 256);
   ball(xf, YF, 28, 3, 256);

@@ -439,7 +439,7 @@ export function draw(display, params) {
 
   // lever, with its slotted end
   capsule(XP, py, XE, ey, 24, 1, 256);
-  capsule(XE, ey - half, XE, ey + half, 44, 1, 256);
+  capsule(XE, ey - half, XE, ey + half, 40 + ((st.slot - 48) >> 3), 1, 256);
   capsule(XE, ey - half, XE, ey + half, 20, 0, 256);
   ball(XE, pin, 26, 3, 256);
   ball(xf, YF, 28, 3, 256);
@@ -559,7 +559,7 @@ function drawChart(st) {
       const a = st.chart[(st.ch - kk) & 511], b = st.chart[(st.ch - kk - 1) & 511];
       val = a + (((b - a) * r) >> 8);
     }
-    let y = 108 - (((val - 4096) * 130) >> 12);
+    let y = 108 - ((((val - 4096) * 130) + 2048) >> 12);
     y = y < 94 ? 94 : y > 122 ? 122 : y;
     const top = prev < 0 || y < prev ? y : prev;
     const bot = (prev < 0 || y > prev ? y : prev) + 2;
