@@ -786,12 +786,12 @@ void update(float dt, const InputFrame& input) {
 
   int us = (int)(dt * 1000000.0f + 0.5f);
   us = us < 0 ? 0 : us > 100000 ? 100000 : us;
-  c1x += (uint32_t)us * 20u;
-  c1y += (uint32_t)us * 13u;
+  c1x += (uint32_t)us * 30u;
+  c1y += (uint32_t)us * 20u;
   c2x -= (uint32_t)us * 15u;
   c2y += (uint32_t)us * 9u;
-  c3x -= (uint32_t)us * 11u;
-  c3y += (uint32_t)us * 6u;
+  c3x -= (uint32_t)us * 22u;
+  c3y += (uint32_t)us * 12u;
   stepAcc += us;
   while (stepAcc >= STEP_US) {
     stepAcc -= STEP_US;

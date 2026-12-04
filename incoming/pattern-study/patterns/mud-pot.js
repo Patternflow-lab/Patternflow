@@ -503,12 +503,12 @@ export function update(dt, input, params) {
 
   let us = Math.round(dt * 1e6);
   us = us < 0 ? 0 : us > 100000 ? 100000 : us;
-  st.c1x = (st.c1x + Math.imul(us, 20)) >>> 0;
-  st.c1y = (st.c1y + Math.imul(us, 13)) >>> 0;
+  st.c1x = (st.c1x + Math.imul(us, 30)) >>> 0;
+  st.c1y = (st.c1y + Math.imul(us, 20)) >>> 0;
   st.c2x = (st.c2x - Math.imul(us, 15)) >>> 0;
   st.c2y = (st.c2y + Math.imul(us, 9)) >>> 0;
-  st.c3x = (st.c3x - Math.imul(us, 11)) >>> 0;
-  st.c3y = (st.c3y + Math.imul(us, 6)) >>> 0;
+  st.c3x = (st.c3x - Math.imul(us, 22)) >>> 0;
+  st.c3y = (st.c3y + Math.imul(us, 12)) >>> 0;
   st.stepAcc += us;
   while (st.stepAcc >= STEP_US) {
     st.stepAcc -= STEP_US;
