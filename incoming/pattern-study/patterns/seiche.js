@@ -78,10 +78,6 @@ for (let y = 0; y < H; y++) {
 const COS304 = new Int16Array(304);
 for (let i = 0; i < 304; i++) COS304[i] = Math.round(Math.cos((i * 2 * PI) / 304) * 16384);
 
-// sine in Q14, 1024 steps a turn
-const SIN = new Int32Array(1024);
-for (let i = 0; i < 1024; i++) SIN[i] = Math.round(Math.sin((i * 2 * PI) / 1024) * 16384);
-
 // dye colours, top down for four bands and in the same order as more are added, and the
 // colour each one slowly swings to and back (the same brightest channel, so the water keeps its light)
 const DYE = [
@@ -197,7 +193,7 @@ function buildLUT(st) {
   }
   for (let i = 1; i < N; i++) {
     const a = WT[i - 1] < WT[i] ? WT[i - 1] : WT[i];
-    const amp = (((HWq * a) / total) * 115) >> 8; // up to 0.45 of the thinner band
+    const amp = Math.floor((HWq * a * 115) / total) >> 8; // up to 0.45 of the thinner band
     let o = (amp * (st.V[64 + i] - 32768)) >> 15;
     o = o > amp ? amp : o < -amp ? -amp : o;
     bq[i] += o;
