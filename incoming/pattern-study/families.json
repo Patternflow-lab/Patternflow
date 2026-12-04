@@ -794,5 +794,10 @@
   "orrery": { "label": "오레리", "color": "#d6a437" },
   "wavemachine": { "label": "파동 기계", "color": "#3fb8ff" },
   "tropism": { "label": "굴성", "color": "#7bd34f" },
-  "gimbal": { "label": "짐벌", "color": "#22d3c5" }
+  "gimbal": { "label": "짐벌", "color": "#22d3c5" },
+  "singingbowl": { "label": "싱잉볼", "color": "#b8873a" },
+  "crochet": { "label": "코바늘뜨기", "color": "#c2415d" },
+  "phugoid": { "label": "필고이드 비행", "color": "#ff9e5e" },
+  "feather": { "label": "깃털", "color": "#3b5bdb" },
+  "windchime": { "label": "윈드차임", "color": "#9fb4c7" }
 }
