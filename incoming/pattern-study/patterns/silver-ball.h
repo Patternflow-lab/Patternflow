@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Silver Ball
 // Author:  patternflow-lab
-// Lineage: PLACEHOLDER
+// Lineage: Pinball, whose parts the table borrows (the first flippers were Gottlieb's Humpty Dumpty, 1947, year from memory); textbook impulse collisions in integers; the table, the autopilot and the drawing original, pattern round 342
 // Twin:    incoming/pattern-study/patterns/silver-ball.js (the JavaScript is the source of truth)
 //
 // The device's copy of Silver Ball, in the form Pattern Lab's C++ export writes:
@@ -20,7 +20,7 @@
 // flippers and balls into a 24 KB frame from PFMem, each from a small table
 // indexed by squared distance, so no pixel takes a root. No libm call runs
 // after setup(), nothing is allocated after it, and the statics come to about
-// 13 KB. The wave along the neon and every other clock counts physics steps.
+// 14 KB. The wave along the neon and every other clock counts physics steps.
 
 #pragma once
 #include <Arduino.h>

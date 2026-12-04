@@ -1,20 +1,26 @@
 // ===== Patternflow pattern =====
 // Title:   Silver Ball
 // Family:  pinball
-// Idea:    PLACEHOLDER
+// Idea:    A pinball table seen from above, outlined in neon, plays itself: a silver ball shot up the right-hand lane rolls down through pop bumpers and slingshots, two flippers swing at it a little late or not at all, every hit sends a flash and a ripple round the neon, and when the ball drains the next one comes up the lane, so no game runs the same way twice.
 // Author:  patternflow-lab
 // Date:    2026-12-04
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: PLACEHOLDER
+// Lineage: Pinball, whose parts the table borrows (pop bumpers, slingshots, flippers, rollover lights, the plunger lane; the first flippers were Gottlieb's Humpty Dumpty, 1947, year from memory); the collisions are the textbook circle-against-segment and circle-against-circle impulse with a restitution, in integers; the table, the autopilot and the drawing original, pattern round 342
 // Round:   342
 // ===============================
 // @matrix 64x128
 // @knobs Layout=1..5, Tilt=0..4, Kick=-1..1, Balls=1..4
 //
-// Knob 1: Layout. PLACEHOLDER
-// Knob 2: Tilt. PLACEHOLDER
-// Knob 3: Kick. PLACEHOLDER
-// Knob 4: Balls. PLACEHOLDER
+// Knob 1: Layout. Which table is played. 1, the opening, is three pop bumpers in a triangle; 2 is five bumpers set like the five on a die; 3 is one big bumper between two guide walls that cut the middle of the table into lanes, with two small bumpers above; 4 is a field of eleven small pins, quiet and glancing, that the ball ricochets through like a Galton board; 5 is a single bumper alone. Changing it rebuilds the walls and bumpers and sends every ball back to the lane.
+// Knob 2: Tilt. How the table leans. At 2, the opening, it stands level and the ball falls straight down; toward 0 the left side sinks and the ball drifts left, toward 4 the right side sinks and it drifts right, with a sideways pull at the ends a little over half of gravity. The light on the board leans with it, brighter on the low side.
+// Knob 3: Kick. How hard the bumpers and slingshots hit back. At -1 a bumper is a dead cushion that returns 45% of the ball's speed and a slingshot only nudges; at 0, the opening, a bumper adds 75 LED/s along the line of the hit and returns 65%; at 1 it adds 150 LED/s and returns 85%, so the ball is fired about and the flashes grow. Pins never kick, so in layout 4 only the slingshots and the size of the flashes answer to it.
+// Knob 4: Balls. How many balls are on the table, 1 to 4. They go up the right-hand lane one at a time, about 0.3 s apart, and each drains and comes back on its own. Balls collide and bounce apart, and with 3 or 4 the table fills with crossing tails.
+//
+// The table. A 64 by 128 board seen from above: side walls, a round ceiling, a launch lane on the right closed at the top by a one-way gate, two aprons and two slingshots above two flippers. The walls are neon running from magenta through violet to cyan, the bumpers are amber caps with a ring that spreads when they are hit, and the rollover lights come on when a ball passes and fade out slowly. There is no score and nothing is written.
+//
+// The game. Positions and velocities are integers in Q16 LED units and the physics takes a fixed 4 ms step, as many steps to a frame as the microseconds it was given add up to (at most twelve), so 30 and 60 frames a second play the same ball. A ball is a disk of 2.5 LED radius that bounces off segments, circles, flippers (with the flipper's own speed added) and other balls. The flippers are an autopilot: when a ball comes down into a flipper's zone it swings after a random delay of up to 60 ms, and one time in four it lets the ball by and looks again 0.28 s later. A ball that falls past the flippers drains with a glow along the bottom and goes back to the lane after a random wait of 0.4 to 1.9 s. A ball that stays slower than 6 LED/s for 1.5 s is nudged.
+//
+// The device twin, silver-ball.h, draws the same frames: the physics and the drawing are integer arithmetic throughout (the one square root is a bit-by-bit integer root run only when a ball touches something), every random number is one 32-bit draw, and the drawing reads tables built at load, so a .h that draws esp_random() where this draws Math.random() through rnd32 plays the same game LED for LED.
 
 const W = 64;
 const H = 128;
