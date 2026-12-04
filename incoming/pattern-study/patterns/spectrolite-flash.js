@@ -78,7 +78,7 @@ function newState() {
     cx0: new Int32Array(NF), cy0: new Int32Array(NF), ph0: new Uint16Array(NF),
     // per frame, by cell
     orx: new Int32Array(NF), ory: new Int32Array(NF), spc: new Uint8Array(NF), amp: new Uint8Array(NF),
-    cxf: new Int32Array(NF), cyf: new Int32Array(NF), phf: new Int32Array(NF), gkf: new Uint8Array(NF),
+    cxf: new Int32Array(NF), cyf: new Int32Array(NF), phf: new Int32Array(NF), gkf: new Uint16Array(NF),
     br: new Uint8Array(NF), bg: new Uint8Array(NF), bb: new Uint8Array(NF), bear: new Uint8Array(NF),
     dxt: new Int32Array(W), dyt: new Int32Array(H), gxa: new Int32Array(W), gya: new Int32Array(H),
     cap: -1, nact: 0, k1: 0, k4: 0, tx: 0, ty: 0,
@@ -188,8 +188,8 @@ function build(st) {
     st.ph0[f] = rr(st, 65536);
     st.gx[f] = rnx(st);
     st.gy[f] = rnx(st);
-    st.rx[f] = 50 + rr(st, 80);
-    st.ry[f] = 50 + rr(st, 80);
+    st.rx[f] = 90 + rr(st, 100);
+    st.ry[f] = 90 + rr(st, 100);
   }
   // spread the field evenly over the whole turn of angles, so any tilt finds the same share of grains in range
   {
@@ -276,9 +276,9 @@ export function update(dt, input, params) {
   c[11] = (c[11] + Math.imul(us, 97)) >>> 0;
   c[12] = (c[12] + Math.imul(us, 913)) >>> 0;
   c[13] = (c[13] + Math.imul(us, 589)) >>> 0;
-  c[14] = (c[14] + Math.imul(us, 70)) >>> 0;
-  c[15] = (c[15] + Math.imul(us, 52)) >>> 0;
-  c[16] = (c[16] + Math.imul(us, 31)) >>> 0;
+  c[14] = (c[14] + Math.imul(us, 131)) >>> 0;
+  c[15] = (c[15] + Math.imul(us, 81)) >>> 0;
+  c[16] = (c[16] + Math.imul(us, 61)) >>> 0;
   const S = (i) => SIN[c[i] >>> 22];
 
   // the pose of the stone: two tilts, a twist in its plane, and the lamp
@@ -286,10 +286,10 @@ export function update(dt, input, params) {
   const ty = (((S(3) * 5 + S(4) * 3 + S(5) * 2) / 10) | 0) * amp;
   const TX = (c[14] >>> 24) + (tx >> 14) + ((14 * S(12)) >> 14);
   const TY = (c[15] >>> 24) + (ty >> 14) + ((11 * S(13)) >> 14);
-  const wr = 96 + ((14 * S(16)) >> 14);
+  const wr = 96 + ((7 * S(16)) >> 14);
   st.w2 = wr * wr;
   st.rw = (16777216 / st.w2) | 0;
-  const az = (((S(6) * 3 + S(7) * 2) / 5) | 0) * 73 >> 14;
+  const az = (((S(6) * 3 + S(7) * 2) / 5) | 0) * 50 >> 14;
   const ca = SIN[(az + 256) & 1023], sa = SIN[az & 1023];
   const lx = 32 + ((24 * S(8) + 18 * S(9)) >> 14);
   const ly = 64 + ((50 * S(10) + 40 * S(11)) >> 14);
@@ -315,7 +315,7 @@ export function update(dt, input, params) {
     st.cxf[f] = st.cx0[r];
     st.cyf[f] = st.cy0[r];
     st.phf[f] = (st.ph0[r] + (TX - ox) * 2560 + (TY - oy) * 1792) & 0xffff;
-    st.gkf[f] = st.gk0[r];
+    st.gkf[f] = st.gk0[r] * 40;
     const L = st.bl[r];
     if (bear) {
       const l = 22 + L;
@@ -356,7 +356,7 @@ export function draw(display, params) {
         continue;
       }
       const g = lab[p];
-      const gv = (((st.gxa[x] * gy) >> 8) * st.gkf[g] * 40) >> 16;
+      const gv = (((st.gxa[x] * gy) >> 8) * st.gkf[g]) >> 16;
       let r = st.br[g] + ((gv * 200) >> 8), gg = st.bg[g] + ((gv * 236) >> 8), b = st.bb[g] + gv;
       const dx = ((st.dxt[x] - st.orx[g] + 128) & 255) - 128, dy = ((dyt - st.ory[g] + 128) & 255) - 128;
       const d2 = dx * dx + dy * dy;

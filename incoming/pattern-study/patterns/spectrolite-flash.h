@@ -76,7 +76,8 @@ uint16_t ph0[NF];
 int32_t orx[NF], ory[NF];
 uint8_t spc[NF], amp[NF];
 int32_t cxf[NF], cyf[NF], phf[NF];
-uint8_t gkf[NF], br[NF], bg[NF], bb[NF], bear[NF];
+uint16_t gkf[NF];
+uint8_t br[NF], bg[NF], bb[NF], bear[NF];
 int32_t dxt[W], dyt[H], gxa[W], gya[H];
 int cap = -1, nact = 0, w2 = 7056, rw = 2377;
 uint32_t clk[17] = {0x243f6a88u, 0x85a308d3u, 0x13198a2eu, 0x03707344u, 0xa4093822u, 0x299f31d0u, 0x082efa98u,
@@ -200,8 +201,8 @@ void build() {
     ph0[f] = (uint16_t)rr(65536);
     gx[f] = rnx();
     gy[f] = rnx();
-    rx[f] = (uint8_t)(50 + rr(80));
-    ry[f] = (uint8_t)(50 + rr(80));
+    rx[f] = (uint8_t)(90 + rr(100));
+    ry[f] = (uint8_t)(90 + rr(100));
   }
   // spread the field evenly over the whole turn of angles, so any tilt finds the same share of grains in range
   {
@@ -327,9 +328,9 @@ void update(float dt, const InputFrame& input) {
   clk[11] += us * 97u;
   clk[12] += us * 913u;
   clk[13] += us * 589u;
-  clk[14] += us * 70u;
-  clk[15] += us * 52u;
-  clk[16] += us * 31u;
+  clk[14] += us * 131u;
+  clk[15] += us * 81u;
+  clk[16] += us * 61u;
 #define S(i) ((int)SIN[clk[i] >> 22])
 
   // the pose of the stone: two tilts, a twist in its plane, and the lamp
@@ -337,10 +338,10 @@ void update(float dt, const InputFrame& input) {
   const int ty = ((S(3) * 5 + S(4) * 3 + S(5) * 2) / 10) * amplitude;
   const int TX = (int)(clk[14] >> 24) + (tx >> 14) + ((14 * S(12)) >> 14);
   const int TY = (int)(clk[15] >> 24) + (ty >> 14) + ((11 * S(13)) >> 14);
-  const int wr = 96 + ((14 * S(16)) >> 14);
+  const int wr = 96 + ((7 * S(16)) >> 14);
   w2 = wr * wr;
   rw = 16777216 / w2;
-  const int az = (((S(6) * 3 + S(7) * 2) / 5) * 73) >> 14;
+  const int az = (((S(6) * 3 + S(7) * 2) / 5) * 50) >> 14;
   const int ca = SIN[(az + 256) & 1023], sa = SIN[az & 1023];
   const int lx = 32 + ((24 * S(8) + 18 * S(9)) >> 14);
   const int ly = 64 + ((50 * S(10) + 40 * S(11)) >> 14);
@@ -365,7 +366,7 @@ void update(float dt, const InputFrame& input) {
     cxf[f] = cx0[r];
     cyf[f] = cy0[r];
     phf[f] = (ph0[r] + (TX - ox) * 2560 + (TY - oy) * 1792) & 0xffff;
-    gkf[f] = gk0[r];
+    gkf[f] = (uint16_t)(gk0[r] * 40);
     const int L = bl[r];
     if (be) {
       const int l = 22 + L;
@@ -411,7 +412,7 @@ void draw() {
         continue;
       }
       const int g = lab[p];
-      const int gv = (((gxa[x] * gy1) >> 8) * gkf[g] * 40) >> 16;
+      const int gv = (((gxa[x] * gy1) >> 8) * gkf[g]) >> 16;
       int r = br[g] + ((gv * 200) >> 8), gg = bg[g] + ((gv * 236) >> 8), b = bb[g] + gv;
       const int dx = ((dxt[x] - orx[g] + 128) & 255) - 128, dy = ((dyy - ory[g] + 128) & 255) - 128;
       const int d2 = dx * dx + dy * dy;
