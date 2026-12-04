@@ -8,7 +8,8 @@
  * running tiles share a few milliseconds a frame, so a screen full of heavy
  * patterns plays slower instead of locking the page.
  *
- * A tile opens a card with the knobs, the buttons and the code. The map,
+ * A tile opens a card with the knobs, the buttons and the code, and for a
+ * pattern from round 331 on its device twin, the .h, to copy or to save. The map,
  * folded at the bottom, places every pattern by two of the measures study.ts
  * took; a dot opens its card. The newest round's dots wear a white ring, and
  * the chips under the map hide a round or a family.
@@ -32,6 +33,8 @@ type Entry = {
   why: string;
   block: number;
   ramped: boolean;
+  /** patterns/<slug>.h is in the page's twins block. */
+  twin: boolean;
   layer: Omit<CodeLayer, "code">;
   matrix: { width: number; height: number };
   knobs: Knob[];
@@ -95,6 +98,20 @@ function knobNotes(code: string): string[] {
     const line = code.match(new RegExp(`^//[ \\t]*Knob ${n}:[ \\t]*(.+)$`, "m"))?.[1].trim() ?? "";
     return line.replace(/^[^.]{1,20}\.\s*/, "");
   });
+}
+
+// The device twins, patterns/<slug>.h, sit in one block after the script. A
+// card reads it the first time a .h button is pressed, once the page is in.
+let twins: Record<string, string> | null = null;
+
+function twinOf(entry: Entry): string | null {
+  if (!entry.twin) return null;
+  if (!twins) {
+    const node = document.getElementById("twins");
+    if (!node || !loaded()) return null;
+    twins = JSON.parse(node.textContent!) as Record<string, string>;
+  }
+  return twins[entry.slug] ?? null;
 }
 
 function layerOf(entry: Entry): CodeLayer | null {
@@ -296,8 +313,13 @@ function showPicks() {
   (document.getElementById("picked-clear") as HTMLButtonElement).disabled = picked.size === 0;
 }
 
-async function copyText(text: string, button: HTMLButtonElement, done: string) {
+function flash(button: HTMLButtonElement, done: string) {
   const label = button.textContent;
+  button.textContent = done;
+  setTimeout(() => (button.textContent = label), 1400);
+}
+
+async function copyText(text: string, button: HTMLButtonElement, done: string) {
   try {
     await navigator.clipboard.writeText(text);
   } catch {
@@ -308,8 +330,20 @@ async function copyText(text: string, button: HTMLButtonElement, done: string) {
     document.execCommand("copy");
     area.remove();
   }
-  button.textContent = done;
-  setTimeout(() => (button.textContent = label), 1400);
+  flash(button, done);
+}
+
+/** Hands the text over as a file named name, the way a download link does. */
+function saveText(text: string, name: string, button: HTMLButtonElement) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+  const link = el("a");
+  link.href = url;
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  flash(button, "받았어요");
 }
 
 // ── Card ────────────────────────────────────────────────────────────────────
@@ -452,7 +486,30 @@ function openCard(slug: string) {
   const look = el("button", "action");
   const showLook = () => (look.textContent = ledLook ? "LED 점" : "픽셀");
   showLook();
-  tools.append(buttons, copy, reset, restart, look);
+  tools.append(buttons, reset, restart, look);
+  // What a person takes away from the card, on a row of its own under the
+  // controls: the JavaScript for the Lab, and the .h for the panel.
+  const take = el("div", "tools");
+  take.append(copy);
+  if (entry.twin) {
+    const copyH = el("button", "action", ".h 복사");
+    const saveH = el("button", "action", ".h 받기");
+    copyH.title = `patterns/${slug}.h, 패널에서 도는 C++ 쌍둥이`;
+    saveH.title = `${slug}.h 로 내려받기`;
+    // The block comes after the script, so a card opened while the page is
+    // still arriving says so instead of handing over nothing.
+    copyH.addEventListener("click", () => {
+      const h = twinOf(entry);
+      if (h === null) flash(copyH, "아직 싣는 중");
+      else void copyText(h, copyH, "복사했어요");
+    });
+    saveH.addEventListener("click", () => {
+      const h = twinOf(entry);
+      if (h === null) flash(saveH, "아직 싣는 중");
+      else saveText(h, `${slug}.h`, saveH);
+    });
+    take.append(copyH, saveH);
+  }
   reset.addEventListener("click", () => entry.start.forEach((v, i) => setKnob(i, v)));
   restart.addEventListener("click", () => {
     r.engine = null;
@@ -484,8 +541,17 @@ function openCard(slug: string) {
     "「코드 복사」로 가져가 Lab 의 CODE 칸에 붙여 넣으면 돼요. 노브는 Lab 의 기본 노브 값 0, 2, 0, 0.06 을 이 패턴의 범위 안으로 당긴 자리에서 시작해요. 붙여 넣으면 노브는 그때 Lab 에 있던 값을 새 범위로 당긴 자리에 서니, 같은 화면을 보려면 슬라이더 값대로 Knobs 칸을 맞춰요.",
   );
 
+  if (entry.twin)
+    pasteNote.append(
+      document.createTextNode(
+        " 「.h 복사」와 「.h 받기」는 같은 패턴을 패널에서 그리는 C++ 쌍둥이 patterns/" +
+          slug +
+          ".h 를 그대로 줘요. Lab 의 To hardware 에 붙이고 Apply 를 누르면 .pfm 으로 지어 패널에 올라가요.",
+      ),
+    );
+
   const side = el("div", "card-side");
-  side.append(placed, note, error, knobBox, tools, pressNote, measured, pasteNote);
+  side.append(placed, note, error, knobBox, tools, pressNote, take, measured, pasteNote);
   const body = el("div", "card-body");
   body.append(view, side);
   root.append(head, body);

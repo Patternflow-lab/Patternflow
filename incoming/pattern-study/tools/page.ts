@@ -16,6 +16,12 @@
  * still arriving. A pattern's code is read from its block when its tile first
  * comes into view.
  *
+ * A pattern from round 331 on has its device twin beside it, patterns/<slug>.h.
+ * The twins sit in one more JSON block right after the script, read only when
+ * a card's ".h 복사" or ".h 받기" is pressed, and a pattern without a .h shows
+ * neither button. The block holds each file as it is on disk, so what the
+ * buttons hand over is the file byte for byte.
+ *
  * The one-line Korean note beside each card comes from the README's table of
  * patterns, the row that links patterns/<slug>.js. Without a row, the card
  * shows the pattern's own Idea line. The "// Knob N:" and "// Buttons:"
@@ -31,7 +37,7 @@ import type * as Esbuild from "esbuild";
 
 import { stripRampAnnotation } from "@/lib/pattern/ramp";
 
-import { loadFamilies, roundOf, STUDY } from "./lab";
+import { loadFamilies, PATTERNS, roundOf, STUDY } from "./lab";
 import type { Result } from "./study";
 
 const esbuild = createRequire(path.resolve(STUDY, "../../web/package.json"))("esbuild") as typeof Esbuild;
@@ -130,6 +136,13 @@ export function buildPage(results: Result[]): string {
   const blockOf = new Map<string, number>();
   blocks.forEach((slugs, i) => slugs.forEach((s) => blockOf.set(s, i)));
 
+  // Device twins, patterns/<slug>.h, for the patterns that have one.
+  const twins = new Map<string, string>();
+  for (const r of measured) {
+    const file = path.join(PATTERNS, `${r.pattern.slug}.h`);
+    if (fs.existsSync(file)) twins.set(r.pattern.slug, fs.readFileSync(file, "utf8"));
+  }
+
   const patterns = measured.map((r) => {
     const p = r.pattern;
     // The Lab drops the @ramp line from the code it runs. The page takes the
@@ -148,6 +161,7 @@ export function buildPage(results: Result[]): string {
       why: groupOf.get(p.slug)?.notes?.[p.slug] ?? "",
       block: blockOf.get(p.slug) ?? 0,
       ramped,
+      twin: twins.has(p.slug),
       layer: { ...layer, id: `layer-${p.slug}` },
       matrix: p.matrix,
       knobs: p.knobs,
@@ -194,5 +208,6 @@ export function buildPage(results: Result[]): string {
     .replace("/*__DATA__*/", () => inline(data))
     .replace("<!--__CODE_FIRST__-->", () => codeBlock(0))
     .replace("/*__SCRIPT__*/", () => js)
+    .replace("<!--__TWINS__-->", () => `<script type="application/json" id="twins">${inline(Object.fromEntries(twins))}</script>`)
     .replace("<!--__CODE_REST__-->", () => blocks.slice(1).map((_, i) => codeBlock(i + 1)).join("\n"));
 }
