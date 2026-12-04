@@ -16,11 +16,11 @@
 // Knob 3: Gap. How far the second floor parts from the first, 0.2 to 1, opening 0.2. It leans further than the first by a slope of 0.02 at 0.2 and 0.36 at 1, shows a fifth of its own swell at 0.2 and nearly all of it at 1, and rides above and below the first by up to a fifth of the camera's height at 1. At a low Gap the two sit within a stair of each other and fight across the whole panel; at a high one each holds wide regions of its own and the fight shrinks to curved seams.
 // Knob 4: Fold. The depth mapping, 0 to 1, opening 0.06. At 0 the buffer is the usual 1/z one, fine near and coarse far; at 1 it is a straight line in z, which crowds the stairs towards the horizon and turns the near field into one wide tie. In between the two mappings are mixed.
 //
-// The picture. A deep teal floor and a coral floor, cream where their stairs tie, and a dark ground above the horizon when the camera looks level. The camera slides and turns, the two floors lean and turn their own ways, and a swell runs over the ground they share. Light shading follows how a floor leans, how the swell faces a lamp that walks round, and two long soft shadows that drift across both floors. The clocks run from 31 s to 330 s a turn, none a multiple of another, so the picture never comes back the same.
+// The picture. A deep teal floor and a coral floor, cream where their stairs tie, and a dark ground above the horizon when the camera looks level. The camera slides and turns, the two floors lean and turn their own ways, and a swell runs over the ground they share. Light shading follows how a floor leans, how the swell faces a lamp that walks round, and two long soft shadows that drift across both floors. The clocks run from 33 s to 330 s a turn, none a multiple of another, so the picture never comes back the same.
 //
-// The buffer. Each LED looks along a ray, finds where it meets each floor and keeps w = 1/z in fixed point. A plane makes w affine in the LED, so it is stepped by adding, and the stairs of a plane without a swell are straight. The depth is cut to Bits bits; the smaller stair wins and equal stairs tie. The floors are one swelling ground, and the second one adds a swell of its own and leans a little further, both of which Gap lets grow, so at a low Gap they sit within a stair of each other nearly everywhere and the picture is all fight. Each floor also carries a slope error of its own, the interpolation a rasteriser would make, which staggers the ties. Where a stair is narrower than about four LED the edge blends towards the tie colour so it does not alias.
+// The buffer. Each LED looks along a ray, finds where it meets each floor and keeps w = 1/z in fixed point. A plane makes w affine in the LED, so it is stepped by adding, and the stairs of a plane without a swell are straight. The depth is cut to Bits bits; the smaller stair wins and equal stairs tie. The floors are one swelling ground, and the second one adds a swell of its own and leans a little further, both of which Gap lets grow, so at a low Gap they sit within a stair of each other nearly everywhere and the picture is all fight. Each floor also carries a slope error of its own, the interpolation a rasteriser would make, which staggers the ties. Where a stair is narrower than about four LED the edge blends towards the tie colour so it does not alias, decided for each run of eight LED by how steeply the depth climbs along and down it.
 //
-// The device twin, z-fight.h, draws the same frames: the swell and the shadows are worked out at every eighth LED of a row and stepped between, the reciprocals come from a table of 1024 entries, and the clocks count microseconds, so nothing in a LED costs a division or a library call.
+// The device twin, z-fight.h, draws the same frames: the swell, the shadows and the depth of both floors are worked out at every eighth LED of a row and the LEDs between take a straight line from one point to the next, the reciprocals come from a table of 1024 entries, and the clocks count microseconds, so nothing in a LED costs a division or a library call.
 
 const W = 64;
 const H = 128;
@@ -38,9 +38,9 @@ function rcp(w) {
 }
 
 // the colours: ground A, ground B, a tie, the dark beyond the far plane
-const CA0 = [0, 138, 130], CA1 = [12, 116, 164];
-const CB0 = [222, 84, 60], CB1 = [230, 72, 102];
-const CX0 = [248, 228, 178], CX1 = [248, 220, 196];
+const CA0 = [0, 138, 130], CA1 = [0, 104, 138];
+const CB0 = [222, 84, 60], CB1 = [222, 58, 104];
+const CX0 = [248, 228, 178], CX1 = [248, 212, 212];
 const BG = [10, 8, 34];
 
 // a phase in 32-bit turns to a sine or cosine in Q14, interpolated between table steps

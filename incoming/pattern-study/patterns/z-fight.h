@@ -10,12 +10,14 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. A LED is integer arithmetic. The two floors' w steps along a row by one
-// add each, the swells and the soft shadows are worked out at every eighth LED
-// of a row and stepped between, and the reciprocals the Fold mapping needs
-// come from a 1024-entry table, so there is no division after setup() and a
-// LED costs about twenty multiplies. No libm call runs after setup(), nothing
-// is allocated, and the statics come to about 7 KB. The clocks are 32-bit
-// integers that wrap by themselves.
+// add each, and the swells, the soft shadows and the depth of both floors are
+// worked out at every eighth LED of a row, with the LEDs between taking a
+// straight line from one point to the next. The reciprocals the Fold mapping
+// needs come from a 1024-entry table, so there is no division after setup().
+// A LED costs three multiplies, and eleven where a stair is narrow enough to
+// blend. No libm call runs after setup(), nothing is allocated, and the
+// statics come to about 6.5 KB. The clocks are 32-bit integers that wrap by
+// themselves.
 
 #pragma once
 #include <Arduino.h>
@@ -44,9 +46,9 @@ int16_t SIN[1024];      // Q14, 1024 steps a turn
 uint32_t RC[1024];      // 2^24 / w for a w in Q14 by its top eleven bits
 
 // the colours: ground A, ground B, a tie, the dark beyond the far plane
-const int CA0[3] = {0, 138, 130}, CA1[3] = {12, 116, 164};
-const int CB0[3] = {222, 84, 60}, CB1[3] = {230, 72, 102};
-const int CX0[3] = {248, 228, 178}, CX1[3] = {248, 220, 196};
+const int CA0[3] = {0, 138, 130}, CA1[3] = {0, 104, 138};
+const int CB0[3] = {222, 84, 60}, CB1[3] = {222, 58, 104};
+const int CX0[3] = {248, 228, 178}, CX1[3] = {248, 212, 212};
 const int BG[3] = {10, 8, 34};
 
 // the knobs as the picture reads them
