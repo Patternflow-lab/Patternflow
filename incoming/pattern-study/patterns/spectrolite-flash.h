@@ -326,8 +326,8 @@ void update(float dt, const InputFrame& input) {
   clk[9] += us * 41u;
   clk[10] += us * 23u;
   clk[11] += us * 97u;
-  clk[12] += us * 913u;
-  clk[13] += us * 589u;
+  clk[12] += us * 1263u;
+  clk[13] += us * 842u;
   clk[14] += us * 131u;
   clk[15] += us * 81u;
   clk[16] += us * 61u;
@@ -336,8 +336,8 @@ void update(float dt, const InputFrame& input) {
   // the pose of the stone: two tilts, a twist in its plane, and the lamp
   const int tx = ((S(0) * 5 + S(1) * 3 + S(2) * 2) / 10) * amplitude;
   const int ty = ((S(3) * 5 + S(4) * 3 + S(5) * 2) / 10) * amplitude;
-  const int TX = (int)(clk[14] >> 24) + (tx >> 14) + ((14 * S(12)) >> 14);
-  const int TY = (int)(clk[15] >> 24) + (ty >> 14) + ((11 * S(13)) >> 14);
+  const int TX = (int)(clk[14] >> 24) + (tx >> 14) + ((30 * S(12)) >> 14);
+  const int TY = (int)(clk[15] >> 24) + (ty >> 14) + ((22 * S(13)) >> 14);
   const int wr = 96 + ((7 * S(16)) >> 14);
   w2 = wr * wr;
   rw = 16777216 / w2;

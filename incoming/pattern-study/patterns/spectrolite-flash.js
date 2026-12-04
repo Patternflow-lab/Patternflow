@@ -18,7 +18,7 @@
 //
 // The picture. Near-black blue-grey stone, each grain a little different in grey, and over it saturated flashes. A grain is dark until the tilt lies within about 96 steps of its own lean (angle space is a square torus 256 steps across, so any tilt finds about two grains in five in range) and then it takes the colour of its own lamella spacing, blue to red up a 256 step table, shifted along the tilt so a flash opens in one colour and leaves in another. Inside a flash the lamellae are stripes three and a half to six LED apart in the grain's own direction, and they crawl as the tilt changes. A broad soft lamp gloss wanders over the polish, so no part of the stone stays plain.
 //
-// The clocks. The tilt has two axes. Each is a steady turn round the whole 256 steps (laps of 33 and 53 s, a golden-ratio pair so the turn fills the square evenly), three rocking sines (31, 47 and 72 s on one axis, 38, 54 and 113 s on the other, weights 5, 3 and 2) and a small quick wobble (4.7 and 7.3 s). On top of the pose, the stone twists in its plane over 81 and 159 s, every grain wobbles on two clocks of its own between 23 and 48 s, the flash radius breathes over 70 s, and the lamp has four clocks (44 to 187 s). None of them divides another, and the grains' own clocks keep two frames of the same pose apart.
+// The clocks. The tilt has two axes. Each is a steady turn round the whole 256 steps (laps of 33 and 53 s, a golden-ratio pair so the turn fills the square evenly), three rocking sines (31, 47 and 72 s on one axis, 38, 54 and 113 s on the other, weights 5, 3 and 2) and a quick tremor (3.4 s of 30 steps on one axis, 5.1 s of 22 on the other) that makes every flash breathe in strength and colour. On top of the pose, the stone twists in its plane over 81 and 159 s, every grain wobbles on two clocks of its own between 23 and 48 s, the flash radius breathes over 70 s, and the lamp has four clocks (44 to 187 s). None of them divides another, and the grains' own clocks keep two frames of the same pose apart.
 //
 // The twin, spectrolite-flash.h, draws the same frames: the mosaic is built once by a xorshift generator seeded with one 32-bit draw (Math.random here, esp_random() there), everything after is integer arithmetic on tables, and the clocks count microseconds as 32-bit integers.
 
@@ -274,8 +274,8 @@ export function update(dt, input, params) {
   c[9] = (c[9] + Math.imul(us, 41)) >>> 0;
   c[10] = (c[10] + Math.imul(us, 23)) >>> 0;
   c[11] = (c[11] + Math.imul(us, 97)) >>> 0;
-  c[12] = (c[12] + Math.imul(us, 913)) >>> 0;
-  c[13] = (c[13] + Math.imul(us, 589)) >>> 0;
+  c[12] = (c[12] + Math.imul(us, 1263)) >>> 0;
+  c[13] = (c[13] + Math.imul(us, 842)) >>> 0;
   c[14] = (c[14] + Math.imul(us, 131)) >>> 0;
   c[15] = (c[15] + Math.imul(us, 81)) >>> 0;
   c[16] = (c[16] + Math.imul(us, 61)) >>> 0;
@@ -284,8 +284,8 @@ export function update(dt, input, params) {
   // the pose of the stone: two tilts, a twist in its plane, and the lamp
   const tx = (((S(0) * 5 + S(1) * 3 + S(2) * 2) / 10) | 0) * amp;
   const ty = (((S(3) * 5 + S(4) * 3 + S(5) * 2) / 10) | 0) * amp;
-  const TX = (c[14] >>> 24) + (tx >> 14) + ((14 * S(12)) >> 14);
-  const TY = (c[15] >>> 24) + (ty >> 14) + ((11 * S(13)) >> 14);
+  const TX = (c[14] >>> 24) + (tx >> 14) + ((30 * S(12)) >> 14);
+  const TY = (c[15] >>> 24) + (ty >> 14) + ((22 * S(13)) >> 14);
   const wr = 96 + ((7 * S(16)) >> 14);
   st.w2 = wr * wr;
   st.rw = (16777216 / st.w2) | 0;
