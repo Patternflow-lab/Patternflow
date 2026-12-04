@@ -19,9 +19,9 @@
 // one hatch line (at most 130 points). A LED costs two byte reads and, if inked,
 // one 3072 byte colour table read, one glint read and three multiplies; the rest
 // of the frame is a bar of 4 rows and a few small sprites. The start runs the
-// machine ahead 500 ticks an update, 9 to 18 updates, before the first frame. No
-// libm call runs after setup(), which builds the sine from sinf; nothing is
-// allocated after setup() and the statics come to about 17 KB.
+// machine ahead 500 ticks an update, 13 to 25 updates, before the first frame.
+// The sine is built in setup() as an integer series, so no libm call runs at
+// all; nothing is allocated after setup() and the statics come to about 18 KB.
 
 #pragma once
 #include <Arduino.h>
@@ -42,10 +42,10 @@ constexpr int FRAME_H = 128;
 constexpr int W = 64, H = 128;
 constexpr int TICK_US = 8333;
 constexpr int MAX_STEPS = 10;
-constexpr int PX0 = 4, PW = 56, PH = 50, PITCH = 56, PY_CUR = 75;
+constexpr int PX0 = 3, PW = 58, PH = 50, PITCH = 54, PY_CUR = 77;
 constexpr int FEED_TICKS = 144, FEED_WAIT = 24;
 constexpr int WET_STEP = 14;
-constexpr int SLOWV = 4500;
+constexpr int SLOWV = 7000;
 constexpr int VMIN = 600;
 constexpr int DOCK_TICKS = 40;
 constexpr int NCOV = 832;
@@ -81,7 +81,7 @@ uint8_t* wetb = nullptr;   // wetness 0..255
 
 // the machine
 bool ready = false;
-int stage = 0, ffn = 0, ffTarget = 0;
+int stage = 0, secT = 0;
 int acc = 0, tk = 0, scroll = 0, sweep = 0, fed = 0, fp = 0, gl = 0;
 int w16 = 0, s8 = 1434, P = 1, KP = 0, KD = 0, vdraw = 0;
 int oy = 0, alg = 0, layer = -1, pen = 0, lastPen = 0, carried = 0, RXL = 0, RXR = 0, RYT = 0, RYB = 0;
@@ -296,6 +296,7 @@ static int spacingOf() {
 
 static void beginSection(int y0) {
   oy = y0;
+  secT = 0;
   RXL = (PX0 + 1) * 256;
   RXR = (PX0 + PW - 1) * 256;
   RYT = y0 * 256 + 384;
@@ -665,6 +666,7 @@ static void fetchNext() {
 
 static void tick() {
   tk++;
+  secT++;
   gl = (gl + 11) & 0xffff;
   sweepWet();
   const bool nearp = iabs(px - gx) < 98304 && iabs(py - gy) < 98304;
@@ -726,10 +728,7 @@ static void tick() {
       }
       if (fp >= FEED_TICKS) {
         fed = 0;
-        if (stage < 2) {
-          stage++;
-          if (stage == 2) ffTarget = 1200 + rndn(2400);
-        }
+        if (stage < 2) stage++;
         beginSection(PY_CUR);
         fetchNext();
       }
@@ -748,19 +747,18 @@ static void tick() {
     } else {
       dwell = 0;
     }
-    if (stage > 0 || py >= 106 * 65536) stamp(px >> 8, py >> 8, pen, clampi((dwell - 6) >> 3, 0, 3), 255);
+    if (stage > 0 || py >= 104 * 65536) stamp(px >> 8, py >> 8, pen, clampi((dwell - 5) >> 2, 0, 3), 255);
   }
 }
 
 // ---- the opening: the machine run ahead ---------------------------------------------
 
 static void runAhead() {
-  const int budget = 500;
-  for (int i = 0; i < budget; i++) {
+  for (int i = 0; i < 500; i++) {
     tick();
-    if (stage == 2) {
-      ffn++;
-      if (ffn >= ffTarget && down && mode == M_DRAW && !gdone) {
+    if (stage == 2 && down && mode == M_DRAW && !gdone) {
+      const bool inBand = py >= (PY_CUR + 4) * 65536 && py <= (PY_CUR + 40) * 65536;
+      if (secT >= 1380 && (inBand || secT >= 1800)) {
         stage = 3;
         return;
       }
@@ -781,8 +779,6 @@ static void begin() {
   carried = 0;
   pen = 0;
   stage = 0;
-  ffn = 0;
-  ffTarget = 0;
   acc = 0;
   gx = (PX0 + PW / 2) * 65536;
   gy = (PY_CUR + PH - 6) * 65536;
@@ -794,8 +790,18 @@ static void begin() {
 }
 
 void setup() {
-  for (int i = 0; i < 1024; i++)
-    SIN[i] = (int16_t)PFMath::ifloor(sinf((float)i * (TWO_PI / 1024.0f)) * 16384.0f + 0.5f);
+  for (int i = 0; i <= 256; i++) {
+    const int x = (i * 6588397) / 1024;
+    const int x2 = mulsh(x, x, 20);
+    int t = x, s = x;
+    for (int k = 3; k <= 13; k += 2) {
+      t = mulsh(t, x2, 20) / (k * (k - 1));
+      s += (k & 2) ? -t : t;
+    }
+    SIN[i] = (int16_t)((s + 32) >> 6);
+  }
+  for (int i = 257; i < 512; i++) SIN[i] = SIN[512 - i];
+  for (int i = 512; i < 1024; i++) SIN[i] = (int16_t)-SIN[i - 512];
   for (int i = 0; i <= 256; i++) SS[i] = (int16_t)((i * i * (768 - 2 * i)) >> 16);
   static const int RAD8[4] = {256, 333, 410, 486};
   for (int ri = 0; ri < 4; ri++)

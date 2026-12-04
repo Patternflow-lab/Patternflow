@@ -16,31 +16,31 @@
 // Knob 3: Inertia. How heavy the gantry and carriage are. At 0, the opening, the pen is on a stiff spring, 38 radians a second, critically damped: it lags its path by about 1 LED, corners stay sharp and strokes start and stop on the spot. At 1 the spring is 10.7 radians a second with damping 0.45, so the pen lags about 2 LED, swings several LED wide around a corner, overshoots the end of a stroke, and every start and stop dwells and leaves an ink dot up to 3.8 LED across.
 // Knob 4: Pens. How many gel pens are in rotation, 1 to 4: gold, silver, rose, teal. With one, the opening, every pass is gold. With more, each pass of a drawing is the next pen (the carriage runs to the rack at the right end of the gantry, stops 0.33 s, fetches the next pen and stops 0.33 s again) and a drawing is at least that many passes, so two pens lay two sets of rings, hatch lines at two angles or two moire sets, and four lay four.
 //
-// The machine. The paper is a 64 by 128 LED ring of rows that never moves in memory: a feed only advances the row the panel starts at and clears the rows that wrap. A drawing is a plate 56 by 50 LED with 4 LED of black card at each side and 6 between plates; two plates and part of a third fit the panel, the one at the bottom being drawn. When a drawing is done the paper waits 0.2 s, then feeds 56 LED up in 1.2 s on a smoothstep. The gantry is a steel bar 4 LED thick across the whole panel, its right end 3/8 darker where the pen rack sits (four slots, the carried pen's dark and the pens not in rotation dim), and the carriage is a 7 LED wide block on the bar above the pen.
+// The machine. The paper is a 64 by 128 LED ring of rows that never moves in memory: a feed only advances the row the panel starts at and clears the rows that wrap. A drawing is a plate 58 by 50 LED with 3 LED of black card at each side and 4 between plates; two plates and part of a third fit the panel, the one at the bottom being drawn. When a drawing is done the paper waits 0.2 s, then feeds 54 LED up in 1.2 s on a smoothstep. The gantry is a steel bar 4 LED thick across the whole panel, its right end 3/8 darker where the pen rack sits (four slots, the carried pen's dark and the pens not in rotation dim), and the carriage is a 7 LED wide block on the bar above the pen.
 //
-// The follower. A ghost head walks each stroke at the drawing speed, 14 to 32 LED a second times 0.68 to 1.0 by kind of drawing and times 1.0 to 1.6 with more pens, accelerating at 550 LED a second squared and braking to stop on the end of the stroke. The pen is a mass on a spring and damper pulled to the ghost, Q16 integers ticked 120 times a second. Between strokes the same ghost runs at 80 LED a second with the pen lifted and six faint copies of it trailing. The pen goes down within 1.5 LED of the start (or 0.4 s after the ghost is there) and lifts within 1.2 LED of the end once it is nearly still (or 0.4 s). The longer the pen stays slow with the point down, the bigger the dot it lays, from 2.0 up to 3.8 LED wide.
+// The follower. A ghost head walks each stroke at the drawing speed, 14 to 32 LED a second times 0.68 to 1.0 by kind of drawing and times 1.0 to 1.6 with more pens, accelerating at 550 LED a second squared and braking to stop on the end of the stroke. The pen is a mass on a spring and damper pulled to the ghost, Q16 integers ticked 120 times a second. Between strokes the same ghost runs at 80 LED a second with the pen lifted and six faint copies of it trailing. The pen goes down within 1.5 LED of the start (or 0.4 s after the ghost is there) and lifts within 1.2 LED of the end once it is nearly still (or 0.4 s). The longer the pen stays slow with the point down (under 12.8 LED a second), the bigger the dot it lays, from 2.0 up to 3.8 LED wide.
 //
 // The ink. Each LED of the paper holds a pen, a coverage from 1 to 15 (a later stroke wins where it covers more) and a wetness that falls from full to nothing in 2.4 s. Wet ink is pushed toward a bright tint of its pen, dry ink settles to a duller metal: gold 214 172 78, silver 150 160 178, rose 214 102 130, teal 34 170 162, on paper 14 13 17. A band of light 33 LED wide crosses the dry ink on a diagonal every 12 s and lifts it by up to 43 per cent. Each row dims toward the top, from full at row 72 down to 41 per cent at row 0, so a drawing fed up twice shows at about 45 per cent. The pen's tip carries a soft halo while it is down.
 //
 // The drawings. Four generators, never the same twice in a row. Nest: regular polygons of 3 to 8 sides about a point, each ring one spacing larger than the last and turned a little more, mitred corners clipped by the plate. Hatch: parallel lines that swing in two sine waves and fan out by 16 to 50 per cent along their length, broken by round gaps 12 to 26 LED across, one pass at a new angle for each pen. Discs: three or more overlapping discs 22 to 38 LED across, each an outline and hatching at its own angle, so where they overlap the lines of two or three discs cross. Moire: concentric arcs about two or more centres 6 to 12 LED apart, whose spacings differ by up to 16 per cent, so the sets beat. Lines are laid in plotter order, a ring or line at a time, each started at the end nearest the pen.
 //
-// The opening. The machine is run ahead before the first frame, 500 model ticks an update with feeds done at once: the first plate, the second, and then 10 to 30 s of the third (one draw from the random stream) until the pen is down mid-stroke. That takes 9 to 18 updates, 0.15 to 0.3 s at 60 fps, and the plates are laid with the knobs as they stand, so Hatch and Inertia and Pens change the opening picture. The first plate's ink is laid only near its bottom, on the rows that still show after two feeds.
+// The opening. The machine is run ahead before the first frame, 500 model ticks an update with feeds done at once: the first plate, the second, and then the third until it has been drawing for 11.5 s and the pen is down mid-stroke between rows 81 and 117 (after 15 s any row will do). That takes 14 to 25 updates, 0.25 to 0.4 s at 60 fps, and the plates are laid with the knobs as they stand, so Hatch and Inertia and Pens change the opening picture. The first plate's ink is laid only near its bottom, on the rows that still show after two feeds. Over 320 starts at eight knob settings the next feed came 10.4 s or more after the first frame.
 //
-// The device twin, pen-plotter.h, draws the same frames: every number of the model is an integer, the sine is a table, each root is an integer root, and every random number is one 32-bit draw in the same order.
+// The device twin, pen-plotter.h, draws the same frames: every number of the model is an integer, the sine is a table built from an integer series, each root is an integer root, and every random number is one 32-bit draw in the same order.
 
 const W = 64;
 const H = 128;
 const TICK_US = 8333; // 120 model ticks a second
 const MAX_STEPS = 10;
-const PX0 = 4; // the plate's left edge
-const PW = 56;
+const PX0 = 3; // the plate's left edge
+const PW = 58;
 const PH = 50;
-const PITCH = 56; // one drawing and its margins: how far a feed moves the paper
-const PY_CUR = 75; // the plate being drawn: its top row
+const PITCH = 54; // one drawing and its margins: how far a feed moves the paper
+const PY_CUR = 77; // the plate being drawn: its top row
 const FEED_TICKS = 144; // 1.2 s
 const FEED_WAIT = 24;
 const WET_STEP = 14;
-const SLOWV = 4500; // pen speed under which the pen is dwelling, Q16 LED a tick
+const SLOWV = 7000; // pen speed under which the pen is dwelling, Q16 LED a tick
 const VMIN = 600;
 const DOCK_TICKS = 40;
 const A_NEST = 0;
@@ -100,8 +100,21 @@ function isqrt(n) {
 }
 
 // sine in Q14, 1024 steps a turn
+// the sine is a Taylor series in Q20 integers, so the device builds the same table with no libm call
 const SIN = new Int32Array(1024);
-for (let i = 0; i < 1024; i++) SIN[i] = Math.round(Math.sin((i * 2 * Math.PI) / 1024) * 16384);
+for (let i = 0; i <= 256; i++) {
+  const x = idiv(i * 6588397, 1024);
+  const x2 = mulsh(x, x, 20);
+  let t = x;
+  let s = x;
+  for (let k = 3; k <= 13; k += 2) {
+    t = idiv(mulsh(t, x2, 20), k * (k - 1));
+    s += k & 2 ? -t : t;
+  }
+  SIN[i] = (s + 32) >> 6;
+}
+for (let i = 257; i < 512; i++) SIN[i] = SIN[512 - i];
+for (let i = 512; i < 1024; i++) SIN[i] = -SIN[i - 512];
 // cos and tan of pi/N for N = 3..8, Q14 and Q8
 const COSPN = [0, 0, 0, 8192, 11585, 13255, 14189, 14762, 15137];
 const TANPN = [0, 0, 0, 443, 256, 186, 148, 123, 106];
@@ -151,7 +164,7 @@ for (let i = 0; i < 120; i++) GLINT[i] = 256 + ((110 * ((16384 + SIN[(((i * 1024
 
 function newState() {
   return {
-    ready: false, stage: 0, ffn: 0, ffTarget: 0,
+    ready: false, stage: 0, secT: 0,
     acc: 0, tk: 0,
     paper: new Uint8Array(W * 128), wet: new Uint8Array(W * 128), scroll: 0, sweep: 0, fed: 0, fp: 0,
     w16: 0, s8: 1434, P: 1, KP: 0, KD: 0, vdraw: 0,
@@ -338,6 +351,7 @@ const spacingOf = (st) => {
 
 function beginSection(st, oy) {
   st.oy = oy;
+  st.secT = 0;
   st.RXL = (PX0 + 1) * 256;
   st.RXR = (PX0 + PW - 1) * 256;
   st.RYT = oy * 256 + 384;
@@ -711,6 +725,7 @@ function fetchNext(st) {
 
 function tick(st) {
   st.tk++;
+  st.secT++;
   st.gl = (st.gl + 11) & 0xffff;
   sweepWet(st);
   const near = Math.abs(st.px - st.gx) < 98304 && Math.abs(st.py - st.gy) < 98304;
@@ -772,10 +787,7 @@ function tick(st) {
       }
       if (st.fp >= FEED_TICKS) {
         st.fed = 0;
-        if (st.stage < 2) {
-          st.stage++;
-          if (st.stage === 2) st.ffTarget = 1200 + (rnd32() % 2400);
-        }
+        if (st.stage < 2) st.stage++;
         beginSection(st, PY_CUR);
         fetchNext(st);
       }
@@ -792,23 +804,25 @@ function tick(st) {
     if (sp < SLOWV) {
       if (st.dwell < 255) st.dwell++;
     } else st.dwell = 0;
-    if (st.stage > 0 || st.py >= 106 * 65536) stamp(st, st.px >> 8, st.py >> 8, st.pen, clampi((st.dwell - 6) >> 3, 0, 3), 255);
+    if (st.stage > 0 || st.py >= 104 * 65536) stamp(st, st.px >> 8, st.py >> 8, st.pen, clampi((st.dwell - 5) >> 2, 0, 3), 255);
   }
 }
 
 // ---- the opening: the machine run ahead --------------------------------------------
 
 // Three drawings hang on the paper at the start because the machine has already drawn two and
-// part of a third: ticks run in lumps of a few hundred an update, feeds instantly, until the pen
-// is in the middle of a stroke of the third. The first drawing is only wanted where it still
-// shows after two feeds, its last 14 rows, so its ink is laid only there.
+// part of a third: ticks run in lumps of 500 an update, feeds instantly, until the third has been
+// drawing for 11.5 s with the pen down mid-stroke in the middle of the plate. That is a rule and
+// not a draw from the random stream, so every start is the same kind of picture, and since a
+// drawing takes 18 s at the least the next feed is always more than 6 s away. The first drawing
+// is only wanted where it still shows after two feeds, its last rows, so its ink is laid only
+// there.
 function runAhead(st) {
-  const budget = 500;
-  for (let i = 0; i < budget; i++) {
+  for (let i = 0; i < 500; i++) {
     tick(st);
-    if (st.stage === 2) {
-      st.ffn++;
-      if (st.ffn >= st.ffTarget && st.down && st.mode === M_DRAW && !st.gdone) {
+    if (st.stage === 2 && st.down && st.mode === M_DRAW && !st.gdone) {
+      const inBand = st.py >= (PY_CUR + 4) * 65536 && st.py <= (PY_CUR + 40) * 65536;
+      if (st.secT >= 1380 && (inBand || st.secT >= 1800)) {
         st.stage = 3;
         return;
       }
@@ -829,8 +843,6 @@ function begin(st) {
   st.carried = 0;
   st.pen = 0;
   st.stage = 0;
-  st.ffn = 0;
-  st.ffTarget = 0;
   st.acc = 0;
   st.gx = (PX0 + PW / 2) * 65536;
   st.gy = (PY_CUR + PH - 6) * 65536;
