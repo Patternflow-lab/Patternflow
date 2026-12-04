@@ -14,13 +14,14 @@
 // the rings take a LED two or three multiplies in the race and about a dozen on
 // a ring edge (the distance to a circle is the difference of squared radii over
 // twice the radius, so there is no square root), the pits and rivets are small
-// sprites, and each ball is painted over its own box: a table read for the
-// surface normal and one for the mirror, nine multiplies to turn the normal
-// into the ball's own coordinates, and a few compares for its marks. A ball's
-// rotation is one 3 by 3 matrix in Q14 per frame, built from a 4096-step sine.
-// setup() builds that sine, the 32 by 32 normal and mirror tables, two colour
-// ramps and some small profiles, the only libm calls in the file. The statics
-// come to about 22 KB.
+// sprites, each ball's shadow is a 64 by 64 template read only over the rows
+// and columns where it is not clear, and each ball is painted over its own
+// box: a table read for the surface normal and one for the mirror, nine
+// multiplies to turn the normal into the ball's own coordinates, and a few
+// compares for its marks. A ball's rotation is one 3 by 3 matrix in Q14 per
+// frame, built from a 4096-step sine. setup() builds that sine, the 32 by 32
+// normal and mirror tables, the shadow, two colour ramps and some small
+// profiles, the only libm calls in the file. The statics come to about 27 KB.
 
 #pragma once
 #include <Arduino.h>
