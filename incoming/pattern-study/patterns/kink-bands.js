@@ -9,7 +9,7 @@
 // Round:   341
 // ===============================
 // @matrix 64x128
-// @knobs Obliquity=0..1, Foliation=1..5, Seeding=1..3.2, Rotation=0..1
+// @knobs Obliquity=0..1, Foliation=1..5, Seeding=1..2.4, Rotation=0..1
 //
 // Knob 1: Obliquity. How the squeeze meets the layers. At 0, the opening, it is square on: bands of both senses start in equal numbers, rise and fall against each other, cross in X-shaped conjugate pairs and the stripes zigzag. As it rises the bands of the second sense thin out and turn back to straight layers (gone by 0.85) and every new band is of the first sense, so one set of parallel bands carries the whole shortening and the stripes step across the face in a staircase.
 // Knob 2: Foliation. How fine the layering is, 1 to 5 (layers about 9 LED thick at 1, about 3.5 at 5, 7 at the opening 2). Fine layers draw each kink as a crisp zigzag of thin strokes, thick ones as a few broad slabs that swing round the hinge.
@@ -32,7 +32,7 @@ const NB = 16;
 const PRE_STEPS = 900;
 const PRE_US = 100000;
 const VQ = 12885; // conveyor 3.0 LED/s: (us * VQ) >> 16 is Q16 LED
-const GQ = 2185; // creep 0.5 LED/s
+const GQ = 3060; // creep 0.7 LED/s
 const CQ = 24159; // glints 5.5 LED/s
 const HZ0 = 39322; // hinge thickness 2.4 LED in Q14
 const LA = [92, 78, 44]; // brightness change of each channel per unit of sin(theta), Q8
@@ -148,7 +148,9 @@ function newState() {
     tOp: new Int32Array(NB),
     tWd: new Int32Array(NB),
     age: new Int32Array(NB),
-    wait: 0,
+    gap: 30 * 65536,
+    thr: -10 * 65536,
+    k3q: 1000,
     shp: new Uint32Array(SHP0),
     lastSg: 1,
     yacc: 0,
@@ -160,7 +162,6 @@ function newState() {
     wc: 16384,
     ee: 768,
     th4: 100,
-    ivl: 8000000,
     // per frame, per visible band
     nb: 0,
     BMX: new Int32Array(NB), BMY: new Int32Array(NB), BS0: new Int32Array(NB), BW: new Int32Array(NB), BHZ: new Int32Array(NB),
@@ -170,24 +171,18 @@ function newState() {
   };
 }
 
-// a new band at a weak spot, eight draws always
-function nucleate(st) {
+// a new band at a weak spot, eight draws always; the draws also fix the gap above it and the row
+// at which the band after it will start
+function nucleate(st, slot, y0) {
   const r1 = rnd32(), r2 = rnd32(), r3 = rnd32(), r4 = rnd32(), r5 = rnd32(), r6 = rnd32(), r7 = rnd32(), r8 = rnd32();
-  st.wait += fl(st.ivl * (550 + (r8 % 900)), 1000);
-  const y0 = -22 + (r1 % 54);
-  let slot = -1;
-  for (let i = 0; i < NB; i++) {
-    if (!st.act[i]) {
-      if (slot < 0) slot = i;
-    } else if (Math.abs((st.cy[i] >> 16) - y0) < 12) return;
-  }
-  if (slot < 0) return;
+  st.gap = fl(30 * 65536 * (700 + (r1 % 700)), st.k3q);
+  st.thr = (-22 + (r8 % 30)) * 65536;
   // at Obliquity 0 a band is mostly of the other sense than the last one; at 1 always the first sense
   const kb = st.k1q * 1700 > 1000000 ? 1000 : fl(st.k1q * 1700, 1000);
   const pplus = fl((st.lastSg > 0 ? 200 : 800) * (1000 - kb), 1000) + kb;
   st.act[slot] = 1;
   st.cx[slot] = r2 % 64;
-  st.cy[slot] = y0 * 65536;
+  st.cy[slot] = y0;
   st.sg[slot] = r3 % 1000 < pplus ? 1 : -1;
   st.lastSg = st.sg[slot];
   st.rth[slot] = 158 + ((r4 >>> 24) * 98 >> 8);
@@ -209,8 +204,16 @@ function step(st, us) {
       if (st.cy[i] >> 16 > 182) st.act[i] = 0;
     }
   for (let i = 0; i < 32; i++) st.shp[i] = (st.shp[i] + Math.imul(us, SHR[i])) >>> 0;
-  st.wait -= us;
-  if (st.wait <= 0) nucleate(st);
+  // the next band starts one gap above the top one, when that gap has come down to its start row
+  let slot = -1, top = 2147483647;
+  for (let i = 0; i < NB; i++) {
+    if (st.act[i]) top = st.cy[i] < top ? st.cy[i] : top;
+    else if (slot < 0) slot = i;
+  }
+  if (slot >= 0) {
+    const yn = top === 2147483647 ? st.thr : top - st.gap;
+    if (yn >= st.thr) nucleate(st, slot, yn);
+  }
 }
 
 export function setup(params) {
@@ -223,7 +226,7 @@ export function update(dt, input, params) {
   const kv = (input && input.knobValues) || [0, 2, 1, 0.06];
   const k1 = kv[0] < 0 ? 0 : kv[0] > 1 ? 1 : kv[0];
   const k2 = kv[1] < 1 ? 1 : kv[1] > 5 ? 5 : kv[1];
-  const k3 = kv[2] < 1 ? 1 : kv[2] > 3.2 ? 3.2 : kv[2];
+  const k3 = kv[2] < 1 ? 1 : kv[2] > 2.4 ? 2.4 : kv[2];
   const k4 = kv[3] < 0 ? 0 : kv[3] > 1 ? 1 : kv[3];
   st.k1q = Math.floor(k1 * 1000 + 0.5);
   const k2q = Math.floor(k2 * 1000 + 0.5);
@@ -231,7 +234,7 @@ export function update(dt, input, params) {
   const k4q = Math.floor(k4 * 1000 + 0.5);
   st.ee = fl((1400 + k2q) * 256 + 500, 1000);
   st.th4 = 72 + fl(168 * k4q + 500, 1000);
-  st.ivl = fl(8000000 * 1000, k3q);
+  st.k3q = k3q;
   st.wf = fl((800 + fl(800 * k4q, 1000)) * (1000 - fl(450 * st.k1q, 1000)), 1000);
   const w4 = fl(88 * st.k1q, 1000);
   st.ws = WSIN[w4];

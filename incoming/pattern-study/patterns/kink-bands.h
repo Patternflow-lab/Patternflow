@@ -44,7 +44,7 @@ constexpr int NB = 16;
 constexpr int PRE_STEPS = 900;
 constexpr int32_t PRE_US = 100000;
 constexpr int32_t VQ = 12885;    // conveyor 3.0 LED/s: (us * VQ) >> 16 is Q16 LED
-constexpr int32_t GQ = 2185;     // creep 0.5 LED/s
+constexpr int32_t GQ = 3060;     // creep 0.7 LED/s
 constexpr int32_t CQ = 24159;    // glints 5.5 LED/s
 constexpr int32_t HZ0 = 39322;   // hinge thickness 2.4 LED in Q14
 
@@ -71,11 +71,10 @@ bool ready = false;
 uint8_t act[NB];
 int32_t cx[NB], cy[NB], rth[NB], wt[NB], tOp[NB], tWd[NB], age[NB];
 int8_t sg[NB];
-int32_t wait = 0, lastSg = 1;
+int32_t gap = 30 * 65536, thr = -10 * 65536, k3q = 1000, lastSg = 1;
 uint32_t yacc = 0, clk = 0;
 int32_t gd = 0;
 int32_t k1q = 0, wf = 1000, ws = 0, wc = 16384, ee = 768, th4 = 100;
-int32_t ivl = 8000000;
 
 // per frame, per visible band
 int32_t BMX[NB], BMY[NB], BS0[NB], BW[NB], BHZ[NB], BK[NB], BKY[NB], BKMX[NB], BKYMX[NB], BDF[NB], BPF[NB];
@@ -161,27 +160,18 @@ void setup() {
     }
 }
 
-// a new band at a weak spot, eight draws always, in the JavaScript's order
-static void nucleate() {
+// a new band at a weak spot, eight draws always, in the JavaScript's order; the draws also
+// fix the gap above it and the row at which the band after it will start
+static void nucleate(int slot, int32_t y0) {
   const uint32_t r1 = esp_random(), r2 = esp_random(), r3 = esp_random(), r4 = esp_random();
   const uint32_t r5 = esp_random(), r6 = esp_random(), r7 = esp_random(), r8 = esp_random();
-  wait += (int32_t)(((int64_t)ivl * (int32_t)(550u + r8 % 900u)) / 1000);
-  const int y0 = -22 + (int)(r1 % 54u);
-  int slot = -1;
-  for (int i = 0; i < NB; i++) {
-    if (!act[i]) {
-      if (slot < 0) slot = i;
-    } else {
-      const int d = (cy[i] >> 16) - y0;
-      if ((d < 0 ? -d : d) < 12) return;
-    }
-  }
-  if (slot < 0) return;
+  gap = (int32_t)(((int64_t)30 * 65536 * (int32_t)(700u + r1 % 700u)) / k3q);
+  thr = (-22 + (int32_t)(r8 % 30u)) * 65536;
   const int32_t kb = k1q * 1700 > 1000000 ? 1000 : (k1q * 1700) / 1000;
   const int32_t pplus = ((lastSg > 0 ? 200 : 800) * (1000 - kb)) / 1000 + kb;
   act[slot] = 1;
   cx[slot] = (int32_t)(r2 % 64u);
-  cy[slot] = y0 * 65536;
+  cy[slot] = y0;
   sg[slot] = (int32_t)(r3 % 1000u) < pplus ? 1 : -1;
   lastSg = sg[slot];
   rth[slot] = 158 + (int32_t)(((r4 >> 24) * 98u) >> 8);
@@ -203,23 +193,31 @@ static void step(int32_t us) {
       if ((cy[i] >> 16) > 182) act[i] = 0;
     }
   for (int i = 0; i < 32; i++) shp[i] += (uint32_t)(us * SHR[i]);
-  wait -= us;
-  if (wait <= 0) nucleate();
+  // the next band starts one gap above the top one, when that gap has come down to its start row
+  int slot = -1;
+  int32_t top = 2147483647;
+  for (int i = 0; i < NB; i++) {
+    if (act[i]) top = cy[i] < top ? cy[i] : top;
+    else if (slot < 0) slot = i;
+  }
+  if (slot >= 0) {
+    const int32_t yn = top == 2147483647 ? thr : top - gap;
+    if (yn >= thr) nucleate(slot, yn);
+  }
 }
 
 // derive what the knobs mean, and on the first call run the squeeze up to now
 static void prepare() {
   const float k1 = obliquity < 0.0f ? 0.0f : obliquity > 1.0f ? 1.0f : obliquity;
   const float k2 = foliation < 1.0f ? 1.0f : foliation > 5.0f ? 5.0f : foliation;
-  const float k3 = seeding < 1.0f ? 1.0f : seeding > 3.2f ? 3.2f : seeding;
+  const float k3 = seeding < 1.0f ? 1.0f : seeding > 2.4f ? 2.4f : seeding;
   const float k4 = rotation < 0.0f ? 0.0f : rotation > 1.0f ? 1.0f : rotation;
   k1q = (int32_t)PFMath::ifloor(k1 * 1000.0f + 0.5f);
   const int32_t k2q = (int32_t)PFMath::ifloor(k2 * 1000.0f + 0.5f);
-  const int32_t k3q = (int32_t)PFMath::ifloor(k3 * 1000.0f + 0.5f);
+  k3q = (int32_t)PFMath::ifloor(k3 * 1000.0f + 0.5f);
   const int32_t k4q = (int32_t)PFMath::ifloor(k4 * 1000.0f + 0.5f);
   ee = ((1400 + k2q) * 256 + 500) / 1000;
   th4 = 72 + (168 * k4q + 500) / 1000;
-  ivl = (int32_t)(8000000000LL / k3q);
   wf = ((800 + (800 * k4q) / 1000) * (1000 - (450 * k1q) / 1000)) / 1000;
   const int32_t w4 = (88 * k1q) / 1000;
   ws = WSIN[w4];
@@ -233,7 +231,7 @@ static void prepare() {
 void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 0, &obliquity, 0.0f, 1.0f, 1.0f / 48.0f);
   PFParams::apply(input, 1, &foliation, 1.0f, 5.0f, 4.0f / 48.0f);
-  PFParams::apply(input, 2, &seeding, 1.0f, 3.2f, 2.2f / 48.0f);
+  PFParams::apply(input, 2, &seeding, 1.0f, 2.4f, 1.4f / 48.0f);
   PFParams::apply(input, 3, &rotation, 0.0f, 1.0f, 1.0f / 48.0f);
   prepare();
   step((int32_t)(dt * 1000000.0f + 0.5f));
