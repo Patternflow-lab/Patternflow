@@ -126,7 +126,7 @@ function newState() {
     fa: new Uint8Array(NFL), fd: new Int32Array(NFL), ff: new Int32Array(NFL), ft: new Int32Array(NFL),
     fx0: new Int32Array(NFL), fx1: new Int32Array(NFL), fh0: new Int32Array(NFL), fh1: new Int32Array(NFL), fhp: new Int32Array(NFL),
     fdur: new Int32Array(NFL), fprog: new Int32Array(NFL), fwr: new Int32Array(NFL), flq: new Int32Array(NFL),
-    // a fling: where each disc goes, how high, and when it leaves and lands
+    // a fling, per disc: destination and arc height, then departure and landing times
     rg: new Int32Array(ND), lv: new Int32Array(ND), lT: new Int32Array(ND), eT: new Int32Array(ND), aJ: new Int32Array(ND),
     fb: new Uint8Array(W * H * 3),
   };

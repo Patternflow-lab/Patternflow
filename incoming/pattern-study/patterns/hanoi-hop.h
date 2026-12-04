@@ -87,7 +87,7 @@ int fl[ND], sq[ND], sv[ND];
 // discs in the air
 uint8_t fa[NFL];
 int fd[NFL], ff[NFL], ft[NFL], fx0[NFL], fx1[NFL], fh0[NFL], fh1[NFL], fhp[NFL], fdur[NFL], fprog[NFL], fwr[NFL], flq[NFL];
-// a fling: where each disc goes, how high, and when it leaves and lands
+// a fling, per disc: destination and arc height, then departure and landing times
 int rg[ND], lv[ND], lT[ND], eT[ND], aJ[ND];
 
 // ---- helpers -------------------------------------------------------------------
