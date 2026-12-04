@@ -1,0 +1,601 @@
+// ===== Patternflow pattern =====
+// Title:   Focus Hunt
+// Family:  autofocus
+// Idea:    A contrast-detection autofocus loop hunts for the focus of a night scene of thirty lights at different depths, stepping the lens, measuring how sharp the picture got, going on when it rose and turning back when it fell, so every light swells into a disc the shape of the aperture and shrinks to a point again as the focus overshoots the peak, settles, and loses it when the lights drift in depth, with the whole frame breathing a little as the lens moves.
+// Author:  patternflow-lab
+// Date:    2026-12-04
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: contrast-detection autofocus, a hill climb on image sharpness that reverses on a drop and hunts about the peak (camera practice, from memory); bokeh discs in the shape of the iris with the light spread over their area, and focus breathing, the angle of view shifting with focus (optics, from memory); the lights, the loop's constants and the drawing original, pattern round 342
+// Round:   342
+// ===============================
+// @matrix 64x128
+// @knobs Blades=5..9, Reflex=0..4, Spread=-1..1, Rim=-1..1
+//
+// Knob 1: Blades. How many blades the iris has, from five to nine; every out-of-focus light is a disc of that many sides.
+// Knob 2: Reflex. How hurried the autofocus is.
+// Knob 3: Spread. How far apart in depth the lights are.
+// Knob 4: Rim. The profile of a disc, from bright in the middle at -1 through flat at 0 to a bright rim at 1.
+
+const W = 64;
+const H = 128;
+const NS = 30;
+const RQN = 360; // radius tables, in 1/16 LED
+const R0 = 384; // an in-focus light, 1.5 LED, Q8
+const GB = 8192; // radius gained per whole turn of focus, 32 LED, Q8
+const RMAX = 5632; // 22 LED
+const FLO = 2600;
+const FHI = 62900;
+const K0 = 10;
+const LOCKSTEP = 700;
+const MINSTEP = 420;
+const CXQ = 8064; // panel centre, Q8
+const CYQ = 16256;
+const SEC = 1000000;
+
+// sine in Q14, 2048 steps a turn, a fifth-order series in integers so both sides agree to the bit
+const SIN = new Int16Array(2048);
+{
+  for (let i = 0; i <= 512; i++) {
+    const x = (i * 51472) >> 9;
+    const x2 = (x * (x >> 4)) >> 11;
+    let t = 32768;
+    t = 32768 - Math.floor((x2 * (t >> 3)) / (72 * 4096));
+    t = 32768 - Math.floor((x2 * (t >> 3)) / (42 * 4096));
+    t = 32768 - Math.floor((x2 * (t >> 3)) / (20 * 4096));
+    t = 32768 - Math.floor((x2 * (t >> 3)) / (6 * 4096));
+    let v = (x * t) >> 16;
+    if (i === 512) v = 16384;
+    SIN[i] = v;
+    SIN[1024 - i] = v;
+    SIN[1024 + i] = -v;
+    if (i > 0) SIN[2048 - i] = -v;
+  }
+}
+
+function isqrt(n) {
+  let res = 0;
+  let bit = 1 << 30;
+  while (bit > n) bit >>= 2;
+  while (bit !== 0) {
+    if (n >= res + bit) {
+      n -= res + bit;
+      res = (res >> 1) + bit;
+    } else res >>= 1;
+    bit >>= 2;
+  }
+  return res;
+}
+
+// one 32-bit random draw; the twin's esp_random()
+const rnd32 = () => Math.floor(Math.random() * 4294967296);
+
+// colours of the lights: amber, cream, ice blue, rose, sodium orange
+const PAL = [
+  [255, 140, 26],
+  [255, 218, 160],
+  [112, 170, 255],
+  [255, 72, 128],
+  [255, 96, 16],
+];
+const PICK = [0, 2, 3, 0, 1, 2, 4, 0, 3, 2, 0, 3, 2, 0, 4, 3, 2, 0, 1, 3, 2, 0, 4, 3, 1, 2, 0, 3, 0, 2];
+const LAYER = [-23000, -11500, 0, 11500, 23000];
+
+// the autofocus loop's constants by Reflex, at 0, 1, 2, 3 and 4, interpolated in sixteenths
+const A_COARSE = [2000, 3600, 6200, 10400, 16000]; // first step, Q16 of the lens travel
+const A_TICK = [640000, 440000, 300000, 200000, 140000]; // one measure and move, microseconds
+const A_SHRINK = [128, 160, 184, 214, 245]; // Q8: the step kept after a turn back
+const A_EPS = [30, 22, 14, 8, 3]; // Q8: a change in contrast this small counts as none
+const A_TRIG = [112, 80, 56, 38, 24]; // Q8: the drop in contrast that sends a locked lens hunting again
+const A_HOLD = [3500000, 2400000, 1600000, 900000, 500000]; // the least time a lock is kept
+const lerp5 = (a, rr) => {
+  const i = rr >> 4 > 3 ? 3 : rr >> 4;
+  return a[i] + (((a[i + 1] - a[i]) * (rr - (i << 4))) >> 4);
+};
+
+// spread of depths by Spread, in 33 steps, Q15
+const SPT = new Int32Array(65);
+for (let i = 0; i <= 64; i++) SPT[i] = i < 32 ? 2300 + (((21300 - 2300) * i) >> 5) : 21300 + (((32768 - 21300) * (i - 32)) >> 5);
+
+// the edge softness classes, relative to the radius, Q8
+const SWN = [15, 23, 33, 49, 72, 107, 159, 230];
+const HALO = [0, 0, 0, 0, 4, 7, 10, 12];
+const LBIG = 371; // the big classes' table covers -1.45..1.45 of the radius, Q8
+const LSML = 768; // the small classes' covers -3..3
+
+const SC = new Uint8Array(RQN);
+const INVQ = new Int32Array(RQN);
+const BOXQ = new Int32Array(RQN);
+const INVA = new Int32Array(RQN);
+const AMPT = new Int32Array(RQN);
+const SHT = [new Uint8Array(4096), new Uint8Array(4096)];
+const HB = new Int32Array(256); // how many cells of the big table lie at each distance
+const SHR = new Uint8Array(4096); // the same grid as the small table, as a circle
+const RHO = [0, 0, 0, 0, 60, 140, 220, 256]; // how round each class's disc is, Q8
+const HC = [HB, HB, HB, HB, new Int32Array(256), new Int32Array(256), new Int32Array(256), new Int32Array(256)];
+const PR = new Uint16Array(8 * 256);
+const TONE = new Uint8Array(4096);
+let builtNb = 0;
+let builtRim = 99999;
+let apoth = 16384;
+
+for (let rq = 1; rq < RQN; rq++) {
+  const want = ((2867 / rq) | 0) + 13;
+  let s = 0;
+  while (s < 7 && SWN[s] * 6 < want * 5) s++;
+  SC[rq] = s;
+  const L8 = s >= 4 ? LSML : LBIG;
+  let ext = (L8 * rq) >> 4;
+  ext -= (ext >> 6) + 2;
+  BOXQ[rq] = ext;
+  INVQ[rq] = Math.floor(536870912 / (L8 * rq));
+  INVA[rq] = Math.floor(268435456 / (rq * rq));
+}
+// linear to half, then a soft shoulder to white
+for (let i = 0; i < 4096; i++) {
+  if (i < 128) TONE[i] = (i * 255) >> 8;
+  else {
+    const z = 2 * i - 256;
+    TONE[i] = 127 + Math.floor((128 * z) / (256 + z));
+  }
+}
+
+// the polygon's distance field, one table over -1.45..1.45 of the radius and one over -3..3: how far
+// each cell is from the middle in units of the way to the edge, 64 to the edge. A third table is the
+// round disc of the same area on the wide grid, which the small discs lean towards.
+function buildShape(nb) {
+  const half = (1024 + (nb >> 1)) / nb;
+  apoth = SIN[(Math.floor(half) + 512) & 2047];
+  const cs = new Int32Array(nb);
+  const sn = new Int32Array(nb);
+  for (let k = 0; k < nb; k++) {
+    const a = 512 + Math.floor((2048 * k + (nb >> 1)) / nb);
+    cs[k] = SIN[(a + 512) & 2047];
+    sn[k] = SIN[a & 2047];
+  }
+  for (let tb = 0; tb < 2; tb++) {
+    const L8 = tb ? LSML : LBIG;
+    const den = 256 * apoth;
+    const tab = SHT[tb];
+    if (tb === 0) HB.fill(0);
+    for (let cj = 0; cj < 64; cj++) {
+      const oy = 2 * cj - 63;
+      for (let ci = 0; ci < 64; ci++) {
+        const ox = 2 * ci - 63;
+        let m = -1000000000;
+        for (let k = 0; k < nb; k++) {
+          const v = ox * cs[k] + oy * sn[k];
+          if (v > m) m = v;
+        }
+        let t = Math.floor((L8 * m + (den >> 1)) / den);
+        t = t < 0 ? 0 : t > 255 ? 255 : t;
+        tab[(cj << 6) + ci] = t;
+        if (tb === 0) HB[t]++;
+      }
+    }
+  }
+  // the round disc with the polygon's area: pi r^2 = N/2 sin(2 pi / N)
+  const cN = (nb * SIN[Math.floor((2048 + (nb >> 1)) / nb)]) >> 1;
+  const rho = isqrt(cN * 5215);
+  for (let cj = 0; cj < 64; cj++) {
+    const oy = 2 * cj - 63;
+    for (let ci = 0; ci < 64; ci++) {
+      const ox = 2 * ci - 63;
+      const q = isqrt((ox * ox + oy * oy) << 10);
+      const t = Math.floor((q * 1536 + (rho >> 1)) / rho);
+      SHR[(cj << 6) + ci] = t > 255 ? 255 : t;
+    }
+  }
+  // each rounded class's own histogram
+  for (let s = 4; s < 8; s++) {
+    const h = HC[s];
+    h.fill(0);
+    for (let i = 0; i < 4096; i++) {
+      const tp = SHT[1][i];
+      h[tp + (((SHR[i] - tp) * RHO[s]) >> 8)]++;
+    }
+  }
+  builtNb = nb;
+}
+
+// the cross-section of a disc for each edge class: the profile Rim sets, times a soft edge; and the
+// amplitude that spreads a light's energy over the disc it makes
+function buildProfile(rimq) {
+  for (let s = 0; s < 8; s++) {
+    const swT = Math.floor((SWN[s] * 16384) / apoth);
+    const lo = 256 - swT;
+    const hi = 256 + swT;
+    for (let t8 = 0; t8 < 256; t8++) {
+      const tq = t8 * 4;
+      let e;
+      if (tq <= lo) e = 256;
+      else if (tq >= hi) e = 0;
+      else {
+        const x = Math.floor(((tq - lo) * 256) / (2 * swT));
+        e = 256 - ((x * x * (768 - 2 * x)) >> 16);
+      }
+      const tc = tq > 256 ? 256 : tq;
+      let I;
+      if (rimq >= 0) {
+        let x = Math.floor(((tc - 77) * 256) / 179);
+        x = x < 0 ? 0 : x > 256 ? 256 : x;
+        const ring = 31 + (((x * x * (768 - 2 * x)) >> 16) * 225 >> 8);
+        I = ((256 - rimq) * 256 + rimq * ring) >> 8;
+      } else {
+        const m = -rimq;
+        const c = 256 - ((tc * tc) >> 8);
+        const blob = (c * c) >> 8;
+        I = ((256 - m) * 256 + m * blob) >> 8;
+      }
+      // a thin bright edge, as a real iris leaves, which a centre-bright profile loses
+      let bump = 256 - ((Math.abs(tq - (256 - (swT >> 1))) * 256) / swT | 0);
+      bump = bump < 0 ? 0 : bump;
+      I = (I * (256 + ((bump * (rimq < 0 ? 110 * (256 + rimq) >> 8 : 110)) >> 8))) >> 8;
+      let w = (I * e) >> 8;
+      // the small ones glow: a faint halo past the edge, the glare of a light in focus
+      if (HALO[s] > 0 && tq > lo) {
+        const u = ((tq - lo) * 256) / 480 | 0;
+        if (u < 256) w += (HALO[s] * (256 - u) * (256 - u)) >> 16;
+      }
+      PR[s * 256 + t8] = w;
+    }
+  }
+  const aeq = new Array(8);
+  for (let s = 0; s < 8; s++) {
+    const L8 = s >= 4 ? LSML : LBIG;
+    let sum = 0;
+    for (let t8 = 0; t8 < 256; t8++) sum += HC[s][t8] * PR[s * 256 + t8];
+    aeq[s] = Math.max(1, Math.floor((sum * ((L8 * L8) >> 6)) / 256));
+  }
+  for (let rq = 1; rq < RQN; rq++) {
+    const s = SC[rq];
+    let a = Math.floor((K0 * 67108864 * (rq * isqrt(isqrt(rq << 12) << 8))) / (aeq[s] * rq * rq));
+    // a light in focus is blown out: up to four times as bright inside 3 LED
+    if (rq < 48) a += Math.floor((a * (48 - rq)) / 8);
+    AMPT[rq] = a;
+  }
+  builtRim = rimq;
+}
+
+function newState() {
+  return {
+    ready: false,
+    rng: 1,
+    rr: 32,
+    sp15: 21300,
+    // the lights
+    x0: new Int32Array(NS),
+    y0: new Int32Array(NS),
+    ax: new Int32Array(NS),
+    ay: new Int32Array(NS),
+    br: new Int32Array(NS),
+    col: new Uint8Array(NS),
+    bd: new Int32Array(NS),
+    thr: new Int32Array(NS),
+    pD: new Uint32Array(NS),
+    pX: new Uint32Array(NS),
+    pY: new Uint32Array(NS),
+    pO: new Uint32Array(NS),
+    wD: new Int32Array(NS),
+    wX: new Int32Array(NS),
+    wY: new Int32Array(NS),
+    wO: new Int32Array(NS),
+    u: new Int32Array(NS),
+    lv: new Int32Array(NS),
+    sx: new Int32Array(NS),
+    sy: new Int32Array(NS),
+    g1: 0, g2: 0, g3: 0, g4: 0, g5: 0, g6: 0,
+    // the lens and its loop
+    f0: 0, tgt: 0, tk: 0, tickLen: 300000, glide: 200000,
+    mode: 0, dir: 1, step: 6000, co: 0, cref: 0, hold: 0, age: 0,
+  };
+}
+
+function rnd(st) {
+  let x = st.rng;
+  x ^= x << 13;
+  x ^= x >>> 17;
+  x ^= x << 5;
+  st.rng = x >>> 0;
+  return st.rng;
+}
+
+// where each light stands in depth and how bright it is now, from its clocks
+function depths(st) {
+  const uC = 32768 + ((SIN[st.g1 >>> 21] * 11000) >> 14) + ((SIN[st.g2 >>> 21] * 6500) >> 14);
+  for (let i = 0; i < NS; i++) {
+    const off = st.bd[i] + ((SIN[st.pD[i] >>> 21] * 7800) >> 14);
+    let u = uC + ((off * st.sp15) >> 15);
+    u = u < 0 ? 0 : u > 65535 ? 65535 : u;
+    st.u[i] = u;
+    let l = ((SIN[st.pO[i] >>> 21] - st.thr[i]) * 3) >> 6;
+    st.lv[i] = l < 0 ? 0 : l > 256 ? 256 : l;
+  }
+}
+
+function places(st) {
+  const gx = ((SIN[st.g3 >>> 21] * 560) >> 14) + ((SIN[st.g4 >>> 21] * 330) >> 14);
+  const gy = ((SIN[st.g5 >>> 21] * 900) >> 14) + ((SIN[st.g6 >>> 21] * 420) >> 14);
+  for (let i = 0; i < NS; i++) {
+    st.sx[i] = st.x0[i] + ((SIN[st.pX[i] >>> 21] * st.ax[i]) >> 14) + gx;
+    st.sy[i] = st.y0[i] + ((SIN[st.pY[i] >>> 21] * st.ay[i]) >> 14) + gy;
+  }
+}
+
+// the sharpness the loop reads: each lit light's brightness squared over its disc's area, summed
+function contrast(st, f) {
+  depths(st);
+  let c = 0;
+  for (let i = 0; i < NS; i++) {
+    const l = st.lv[i];
+    if (l < 16) continue;
+    const b = (st.br[i] * l) >> 8;
+    let d = st.u[i] - f;
+    if (d < 0) d = -d;
+    let r = R0 + ((d * GB) >> 16);
+    if (r > RMAX) r = RMAX;
+    c += b * b * INVA[r >> 4];
+  }
+  return c;
+}
+
+function startSearch(st, cn) {
+  st.mode = 0;
+  st.dir = rnd(st) & 1 ? 1 : -1;
+  st.step = (lerp5(A_COARSE, st.rr) * (192 + (rnd(st) & 127))) >> 8;
+  st.co = cn;
+}
+
+function afTick(st) {
+  const rr = st.rr;
+  st.f0 = st.tgt;
+  const cn = contrast(st, st.f0);
+  const eps = lerp5(A_EPS, rr);
+  if (st.mode === 0) {
+    if (cn * 256 > st.co * (256 + eps)) {
+      // sharper: on in the same direction
+    } else if (cn * 256 < st.co * (256 - eps)) {
+      st.dir = -st.dir;
+      st.step = Math.max(MINSTEP, (st.step * lerp5(A_SHRINK, rr)) >> 8);
+    } else {
+      st.step = Math.max(MINSTEP, (st.step * lerp5(A_SHRINK, rr)) >> 8);
+    }
+    st.co = cn;
+    if (st.step <= LOCKSTEP) {
+      st.mode = 1;
+      st.cref = cn;
+      st.age = 0;
+      st.hold = (lerp5(A_HOLD, rr) * (192 + (rnd(st) & 127))) >> 8;
+    }
+  } else {
+    st.age += st.tickLen;
+    st.hold -= st.tickLen;
+    if (cn > st.cref) st.cref = cn;
+    else st.cref -= Math.floor(st.cref / 256);
+    if ((st.hold <= 0 && cn * 256 < st.cref * (256 - lerp5(A_TRIG, rr))) || st.age > lerp5(A_HOLD, rr) * 4) startSearch(st, cn);
+  }
+  let t = st.f0;
+  if (st.mode === 0) {
+    t = st.f0 + st.dir * st.step;
+    if (t < FLO || t > FHI) {
+      t = t < FLO ? FLO : FHI;
+      if (t === st.f0) {
+        st.dir = -st.dir;
+        t = st.f0 + st.dir * st.step;
+      }
+    }
+  }
+  st.tgt = t;
+  st.tickLen = (lerp5(A_TICK, rr) * (218 + (rnd(st) & 79))) >> 8;
+  st.glide = (st.tickLen * 166) >> 8;
+}
+
+function advance(st, us) {
+  st.g1 = (st.g1 + Math.imul(us, 127)) >>> 0;
+  st.g2 = (st.g2 + Math.imul(us, 71)) >>> 0;
+  st.g3 = (st.g3 + Math.imul(us, 83)) >>> 0;
+  st.g4 = (st.g4 + Math.imul(us, 131)) >>> 0;
+  st.g5 = (st.g5 + Math.imul(us, 71)) >>> 0;
+  st.g6 = (st.g6 + Math.imul(us, 109)) >>> 0;
+  for (let i = 0; i < NS; i++) {
+    st.pD[i] = (st.pD[i] + Math.imul(us, st.wD[i])) >>> 0;
+    st.pX[i] = (st.pX[i] + Math.imul(us, st.wX[i])) >>> 0;
+    st.pY[i] = (st.pY[i] + Math.imul(us, st.wY[i])) >>> 0;
+    st.pO[i] = (st.pO[i] + Math.imul(us, st.wO[i])) >>> 0;
+  }
+  st.tk += us;
+  while (st.tk >= st.tickLen) {
+    st.tk -= st.tickLen;
+    afTick(st);
+  }
+}
+
+function lens(st) {
+  let s = Math.floor((st.tk * 256) / st.glide);
+  s = s > 256 ? 256 : s;
+  const e = (s * s * (768 - 2 * s)) >> 16;
+  return st.f0 + (((st.tgt - st.f0) * e) >> 8);
+}
+
+function prime(st) {
+  st.rng = rnd32() | 1;
+  for (let i = 0; i < NS; i++) {
+    const gx = i % 5;
+    const gy = (i / 5) | 0;
+    st.x0[i] = (((gx * 2 + 1) * 64 * 256) / 10) | 0;
+    st.x0[i] += (rnd(st) & 1791) - 896;
+    st.y0[i] = (((gy * 2 + 1) * 128 * 256) / 12) | 0;
+    st.y0[i] += (rnd(st) & 3071) - 1536;
+    st.ax[i] = 700 + (rnd(st) & 1023);
+    st.ay[i] = 900 + (rnd(st) & 1279);
+    st.br[i] = 140 + (rnd(st) % 245);
+    st.col[i] = PICK[i];
+    st.bd[i] = LAYER[rnd(st) % 5] + (rnd(st) % 5001) - 2500;
+    // two lights in five put themselves out for part of a slow cycle
+    st.thr[i] = rnd(st) % 5 < 2 ? (rnd(st) % 11468) - 4096 : -32768;
+    st.pD[i] = rnd(st);
+    st.pX[i] = rnd(st);
+    st.pY[i] = rnd(st);
+    st.pO[i] = rnd(st);
+    st.wD[i] = 40 + (rnd(st) % 101);
+    st.wX[i] = 50 + (rnd(st) % 121);
+    st.wY[i] = 55 + (rnd(st) % 126);
+    st.wO[i] = 22 + (rnd(st) % 49);
+  }
+  // deal the colours out at random, the same thirty each time
+  for (let i = NS - 1; i > 0; i--) {
+    const j = rnd(st) % (i + 1);
+    const c = st.col[i];
+    st.col[i] = st.col[j];
+    st.col[j] = c;
+  }
+  st.g1 = rnd(st);
+  st.g2 = rnd(st);
+  st.g3 = rnd(st);
+  st.g4 = rnd(st);
+  st.g5 = rnd(st);
+  st.g6 = rnd(st);
+  st.f0 = 14000;
+  st.tgt = 14000;
+  st.tk = 0;
+  st.co = contrast(st, st.f0);
+  startSearch(st, st.co);
+  st.dir = 1;
+  st.tickLen = lerp5(A_TICK, st.rr);
+  st.glide = (st.tickLen * 166) >> 8;
+  st.tgt = st.f0 + st.step;
+  st.ready = true;
+  // thirty seconds of the loop, so the picture opens mid-hunt
+  for (let i = 0; i < 900; i++) advance(st, 33333);
+}
+
+export function setup(params) {
+  params.st = newState();
+}
+
+export function update(dt, input, params) {
+  if (!params.st) params.st = newState();
+  const st = params.st;
+  const kv = (input && input.knobValues) || [5, 2, 0, 0.06];
+  let nb = Math.floor(kv[0] + 0.5);
+  nb = nb < 3 ? 3 : nb > 9 ? 9 : nb;
+  let rr = Math.floor(kv[1] * 16 + 0.5);
+  rr = rr < 0 ? 0 : rr > 64 ? 64 : rr;
+  let si = Math.floor(kv[2] * 32 + 0.5) + 32;
+  si = si < 0 ? 0 : si > 64 ? 64 : si;
+  let rimq = Math.floor(kv[3] * 256 + 0.5);
+  rimq = rimq < -256 ? -256 : rimq > 256 ? 256 : rimq;
+  st.rr = rr;
+  st.sp15 = SPT[si];
+  if (nb !== builtNb) {
+    buildShape(nb);
+    buildProfile(rimq);
+  } else if (rimq !== builtRim) buildProfile(rimq);
+  if (!st.ready) prime(st);
+  let us = Math.round(dt * 1e6);
+  us = us < 0 ? 0 : us > 100000 ? 100000 : us;
+  advance(st, us);
+}
+
+const rowR = new Int32Array(W);
+const rowG = new Int32Array(W);
+const rowB = new Int32Array(W);
+const aYA = new Int32Array(NS);
+const aYB = new Int32Array(NS);
+const aXA = new Int32Array(NS);
+const aXB = new Int32Array(NS);
+const aCX = new Int32Array(NS);
+const aCY = new Int32Array(NS);
+const aIV = new Int32Array(NS);
+const aSC = new Int32Array(NS);
+const aKR = new Int32Array(NS);
+const aKG = new Int32Array(NS);
+const aKB = new Int32Array(NS);
+
+export function draw(display, params) {
+  if (!params.st || !params.st.ready) update(0, null, params);
+  const st = params.st;
+  depths(st);
+  places(st);
+  const f = lens(st);
+  const sc = 4096 + (((f - 32768) * 286) >> 16);
+  let n = 0;
+  for (let i = 0; i < NS; i++) {
+    const l = st.lv[i];
+    if (l < 6) continue;
+    let d = st.u[i] - f;
+    if (d < 0) d = -d;
+    let r = R0 + ((d * GB) >> 16);
+    if (r > RMAX) r = RMAX;
+    r = (r * sc) >> 12;
+    let rq = r >> 4;
+    rq = rq >= RQN ? RQN - 1 : rq;
+    const amp = (((st.br[i] * l) >> 8) * AMPT[rq]) >> 10;
+    const cx = CXQ + (((st.sx[i] - CXQ) * sc) >> 12);
+    const cy = CYQ + (((st.sy[i] - CYQ) * sc) >> 12);
+    const ext = BOXQ[rq];
+    const xa = Math.max(0, (cx - ext + 255) >> 8);
+    const xb = Math.min(W - 1, (cx + ext - 1) >> 8);
+    const ya = Math.max(0, (cy - ext + 255) >> 8);
+    const yb = Math.min(H - 1, (cy + ext - 1) >> 8);
+    if (xb < xa || yb < ya) continue;
+    const p = PAL[st.col[i]];
+    aYA[n] = ya;
+    aYB[n] = yb;
+    aXA[n] = xa;
+    aXB[n] = xb;
+    aCX[n] = cx;
+    aCY[n] = cy;
+    aIV[n] = INVQ[rq];
+    aSC[n] = SC[rq];
+    aKR[n] = (p[0] * amp * 257) >> 16;
+    aKG[n] = (p[1] * amp * 257) >> 16;
+    aKB[n] = (p[2] * amp * 257) >> 16;
+    n++;
+  }
+  for (let y = 0; y < H; y++) {
+    const br0 = 7 + (y >> 5);
+    const bg0 = 6 + (y >> 6);
+    const bb0 = 14 - (y >> 4);
+    rowR.fill(br0);
+    rowG.fill(bg0);
+    rowB.fill(bb0);
+    for (let j = 0; j < n; j++) {
+      if (y < aYA[j] || y > aYB[j]) continue;
+      const iv = aIV[j];
+      const s = aSC[j];
+      const sh = SHT[s >= 4 ? 1 : 0];
+      const row = ((((((y << 8) - aCY[j]) * iv) >> 8) >> 12) + 32) << 6;
+      let tx = (((aXA[j] << 8) - aCX[j]) * iv) >> 8;
+      const pr = s << 8;
+      const kr = aKR[j], kg = aKG[j], kb = aKB[j];
+      const rho = RHO[s];
+      if (rho === 0) {
+        for (let x = aXA[j]; x <= aXB[j]; x++) {
+          const w = PR[pr + sh[row + (tx >> 12) + 32]];
+          tx += iv;
+          if (w === 0) continue;
+          rowR[x] += (w * kr) >> 8;
+          rowG[x] += (w * kg) >> 8;
+          rowB[x] += (w * kb) >> 8;
+        }
+      } else {
+        for (let x = aXA[j]; x <= aXB[j]; x++) {
+          const k = row + (tx >> 12) + 32;
+          tx += iv;
+          const tp = sh[k];
+          const w = PR[pr + tp + (((SHR[k] - tp) * rho) >> 8)];
+          if (w === 0) continue;
+          rowR[x] += (w * kr) >> 8;
+          rowG[x] += (w * kg) >> 8;
+          rowB[x] += (w * kb) >> 8;
+        }
+      }
+    }
+    for (let x = 0; x < W; x++) {
+      const r = rowR[x] > 4095 ? 4095 : rowR[x];
+      const g = rowG[x] > 4095 ? 4095 : rowG[x];
+      const b = rowB[x] > 4095 ? 4095 : rowB[x];
+      display.setPixel(x, y, TONE[r], TONE[g], TONE[b]);
+    }
+  }
+}
