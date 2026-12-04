@@ -32,7 +32,7 @@ const NB = 16;
 const PRE_STEPS = 900;
 const PRE_US = 100000;
 const VQ = 12885; // conveyor 3.0 LED/s: (us * VQ) >> 16 is Q16 LED
-const GQ = 1311; // creep 0.3 LED/s
+const GQ = 2185; // creep 0.5 LED/s
 const CQ = 24159; // glints 5.5 LED/s
 const HZ0 = 39322; // hinge thickness 2.4 LED in Q14
 const LA = [92, 78, 44]; // brightness change of each channel per unit of sin(theta), Q8
@@ -104,6 +104,17 @@ const PROF = new Uint32Array(2048);
   }
 }
 
+// pearl shimmer: a sine over 256 steps, and for each of 32 layer ids a phase and a rate (4 to 11 s a turn)
+const SHS = new Int32Array(256);
+for (let i = 0; i < 256; i++) SHS[i] = Math.round(Math.sin((i * 2 * Math.PI) / 256) * 16384);
+const SHR = new Int32Array(32);
+const SHP0 = new Uint32Array(32);
+for (let id = 0; id < 32; id++) {
+  const h = hash32(id * 53 + 11);
+  SHR[id] = Math.floor(4295 / (4 + (h % 8)));
+  SHP0[id] = hash32(id * 77 + 3);
+}
+
 // glints: for each of 32 layer ids a ring of 128 along the layer, with streaks 3 to 7 long
 const GL = new Uint8Array(32 * 128);
 for (let id = 0; id < 32; id++)
@@ -138,6 +149,7 @@ function newState() {
     tWd: new Int32Array(NB),
     age: new Int32Array(NB),
     wait: 0,
+    shp: new Uint32Array(SHP0),
     lastSg: 1,
     yacc: 0,
     clk: 0,
@@ -179,9 +191,9 @@ function nucleate(st) {
   st.sg[slot] = r3 % 1000 < pplus ? 1 : -1;
   st.lastSg = st.sg[slot];
   st.rth[slot] = 158 + ((r4 >>> 24) * 98 >> 8);
-  st.wt[slot] = 128 + (((r5 >>> 24) * 192) >> 8);
-  st.tOp[slot] = 3000000 + (r6 >>> 24) * 23500;
-  st.tWd[slot] = 12000000 + (r7 >>> 24) * 70000;
+  st.wt[slot] = 160 + (((r5 >>> 24) * 192) >> 8);
+  st.tOp[slot] = 2500000 + (r6 >>> 24) * 17000;
+  st.tWd[slot] = 6000000 + (r7 >>> 24) * 40000;
   st.age[slot] = 0;
 }
 
@@ -196,6 +208,7 @@ function step(st, us) {
       st.age[i] += us;
       if (st.cy[i] >> 16 > 182) st.act[i] = 0;
     }
+  for (let i = 0; i < 32; i++) st.shp[i] = (st.shp[i] + Math.imul(us, SHR[i])) >>> 0;
   st.wait -= us;
   if (st.wait <= 0) nucleate(st);
 }
@@ -217,9 +230,9 @@ export function update(dt, input, params) {
   const k3q = Math.floor(k3 * 1000 + 0.5);
   const k4q = Math.floor(k4 * 1000 + 0.5);
   st.ee = fl((1400 + k2q) * 256 + 500, 1000);
-  st.th4 = 96 + fl(144 * k4q + 500, 1000);
+  st.th4 = 72 + fl(168 * k4q + 500, 1000);
   st.ivl = fl(8000000 * 1000, k3q);
-  st.wf = fl((700 + fl(600 * k4q, 1000)) * (1000 - fl(450 * st.k1q, 1000)), 1000);
+  st.wf = fl((800 + fl(800 * k4q, 1000)) * (1000 - fl(450 * st.k1q, 1000)), 1000);
   const w4 = fl(88 * st.k1q, 1000);
   st.ws = WSIN[w4];
   st.wc = WCOS[w4];
@@ -251,7 +264,7 @@ export function draw(display, params) {
     // the band's normal turned with the stack
     const mx = fl(st.wc * mx0 + st.ws * my0, 16384), my = fl(st.wc * my0 - st.ws * mx0, 16384);
     const ky = fl(2 * sh * sh, ch);
-    const wq4 = 40 + fl((fl(st.wt[b] * st.wf, 1000) - 40) * gw, 65536);
+    const wq4 = 64 + fl((fl(st.wt[b] * st.wf, 1000) - 64) * gw, 65536);
     const Wd = wq4 * 1024;
     const hz = HZ0 * 3 > Wd ? fl(Wd, 3) : HZ0;
     const n = nb++;
@@ -273,10 +286,11 @@ export function draw(display, params) {
     let hs = hi * 683;
     hs = hs > 65536 ? 65536 : hs;
     hs = fl(hs * o, 65536);
+    hs = fl(hs * (Wd >= 131072 ? 65536 : fl(Wd * 65536, 131072)), 65536);
     for (let c = 0; c < 3; c++) {
       const tilt = fl(dsin * LA[c], 16384);
-      const dark = fl((c === 0 ? -100 : c === 1 ? -90 : -70) * hs, 65536);
-      const bright = fl((c === 0 ? 80 : c === 1 ? 72 : 60) * hs, 65536);
+      const dark = fl((c === 0 ? -90 : c === 1 ? -80 : -62) * hs, 65536);
+      const bright = fl((c === 0 ? 72 : c === 1 ? 64 : 52) * hs, 65536);
       const darkA = fl((c === 0 ? 0 : c === 1 ? 2 : 6) * hs, 65536);
       const brightA = fl((c === 0 ? 14 : c === 1 ? 12 : 8) * hs, 65536);
       const h1 = sgn > 0 ? dark : bright, h3 = sgn > 0 ? bright : dark;
@@ -294,6 +308,8 @@ export function draw(display, params) {
   const zOff = (z) => (z === 3 ? 0 : z === 1 ? 4 : 8);
 
   const ee = st.ee;
+  const SHM = new Int32Array(32);
+  for (let i = 0; i < 32; i++) SHM[i] = 256 + ((44 * SHS[st.shp[i] >>> 24]) >> 14);
   const ws4 = st.ws * 4, wc4 = st.wc * 4;
   const bm0 = fl(st.ws * LA[0], 16384), bm1 = fl(st.ws * LA[1], 16384), bm2 = fl(st.ws * LA[2], 16384);
   const ysin = fl(st.yacc * st.ws, 16384), ycos = fl(st.yacc * st.wc, 16384);
@@ -384,9 +400,10 @@ export function draw(display, params) {
           const w = PROF[(T >>> 16) & 2047];
           const f = w >>> 24;
           const boost = ((GL[((f & 31) << 7) | ((S >>> 16) & 127)] * (f >> 5) * 100) >> 10);
-          let r = (((w & 255) * mR) >> 8) + aR + boost;
-          let g = ((((w >> 8) & 255) * mG) >> 8) + aG + boost;
-          let b = ((((w >> 16) & 255) * mB) >> 8) + aB + boost;
+          const m = SHM[f & 31];
+          let r = (((((w & 255) * mR) >> 8) * m) >> 8) + aR + boost;
+          let g = (((((w >> 8) & 255) * mG) >> 8) * m >> 8) + aG + boost;
+          let b = (((((w >> 16) & 255) * mB) >> 8) * m >> 8) + aB + boost;
           display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
           T = (T + dT) | 0;
           S = (S + dS) | 0;

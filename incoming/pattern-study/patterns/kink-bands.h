@@ -44,7 +44,7 @@ constexpr int NB = 16;
 constexpr int PRE_STEPS = 900;
 constexpr int32_t PRE_US = 100000;
 constexpr int32_t VQ = 12885;    // conveyor 3.0 LED/s: (us * VQ) >> 16 is Q16 LED
-constexpr int32_t GQ = 1311;     // creep 0.3 LED/s
+constexpr int32_t GQ = 2185;     // creep 0.5 LED/s
 constexpr int32_t CQ = 24159;    // glints 5.5 LED/s
 constexpr int32_t HZ0 = 39322;   // hinge thickness 2.4 LED in Q14
 
@@ -60,6 +60,10 @@ int16_t WSIN[89];   // the tilt of the whole stack, Q14, index = degrees times f
 int16_t WCOS[89];
 uint32_t PROF[2048];
 uint8_t GL[32 * 128];
+int16_t SHS[256];    // pearl shimmer: a sine over 256 steps, a phase and a rate for each of 32 layer ids
+int32_t SHR[32];
+uint32_t SHP0[32];
+uint32_t shp[32];
 const int32_t LA[3] = {92, 78, 44};
 
 // state
@@ -134,6 +138,13 @@ void setup() {
     pos += t;
     li++;
   }
+  for (int i = 0; i < 256; i++) SHS[i] = (int16_t)PFMath::ifloor(sinf((float)i * (6.28318531f / 256.0f)) * 16384.0f + 0.5f);
+  for (int id = 0; id < 32; id++) {
+    const uint32_t h = hash32((uint32_t)(id * 53 + 11));
+    SHR[id] = 4295 / (4 + (int32_t)(h % 8u));
+    SHP0[id] = hash32((uint32_t)(id * 77 + 3));
+    shp[id] = SHP0[id];
+  }
   for (int i = 0; i < 32 * 128; i++) GL[i] = 0;
   for (int id = 0; id < 32; id++)
     for (int n = 0; n < 7; n++) {
@@ -174,9 +185,9 @@ static void nucleate() {
   sg[slot] = (int32_t)(r3 % 1000u) < pplus ? 1 : -1;
   lastSg = sg[slot];
   rth[slot] = 158 + (int32_t)(((r4 >> 24) * 98u) >> 8);
-  wt[slot] = 128 + (int32_t)(((r5 >> 24) * 192u) >> 8);
-  tOp[slot] = 3000000 + (int32_t)(r6 >> 24) * 23500;
-  tWd[slot] = 12000000 + (int32_t)(r7 >> 24) * 70000;
+  wt[slot] = 160 + (int32_t)(((r5 >> 24) * 192u) >> 8);
+  tOp[slot] = 2500000 + (int32_t)(r6 >> 24) * 17000;
+  tWd[slot] = 6000000 + (int32_t)(r7 >> 24) * 40000;
   age[slot] = 0;
 }
 
@@ -191,6 +202,7 @@ static void step(int32_t us) {
       age[i] += us;
       if ((cy[i] >> 16) > 182) act[i] = 0;
     }
+  for (int i = 0; i < 32; i++) shp[i] += (uint32_t)(us * SHR[i]);
   wait -= us;
   if (wait <= 0) nucleate();
 }
@@ -206,9 +218,9 @@ static void prepare() {
   const int32_t k3q = (int32_t)PFMath::ifloor(k3 * 1000.0f + 0.5f);
   const int32_t k4q = (int32_t)PFMath::ifloor(k4 * 1000.0f + 0.5f);
   ee = ((1400 + k2q) * 256 + 500) / 1000;
-  th4 = 96 + (144 * k4q + 500) / 1000;
+  th4 = 72 + (168 * k4q + 500) / 1000;
   ivl = (int32_t)(8000000000LL / k3q);
-  wf = ((700 + (600 * k4q) / 1000) * (1000 - (450 * k1q) / 1000)) / 1000;
+  wf = ((800 + (800 * k4q) / 1000) * (1000 - (450 * k1q) / 1000)) / 1000;
   const int32_t w4 = (88 * k1q) / 1000;
   ws = WSIN[w4];
   wc = WCOS[w4];
@@ -248,7 +260,7 @@ void draw() {
     // the band's normal turned with the stack
     const int32_t mx = (wc * mx0 + ws * my0) >> 14, my = (wc * my0 - ws * mx0) >> 14;
     const int32_t ky = (2 * sh * sh) / ch;
-    const int32_t wq4 = 40 + (int32_t)(((int64_t)(wt[b] * wf / 1000 - 40) * gw) >> 16);
+    const int32_t wq4 = 64 + (int32_t)(((int64_t)(wt[b] * wf / 1000 - 64) * gw) >> 16);
     const int32_t Wd = wq4 * 1024;
     const int32_t hz = HZ0 * 3 > Wd ? Wd / 3 : HZ0;
     const int n = nb++;
@@ -270,10 +282,11 @@ void draw() {
     int32_t hs = hi * 683;
     hs = hs > 65536 ? 65536 : hs;
     hs = (int32_t)(((int64_t)hs * o) >> 16);
+    hs = (int32_t)(((int64_t)hs * (Wd >= 131072 ? 65536 : (int32_t)(((int64_t)Wd * 65536) / 131072))) >> 16);
     for (int c = 0; c < 3; c++) {
       const int32_t tilt = (dsin * LA[c]) >> 14;
-      const int32_t dark = ((c == 0 ? -100 : c == 1 ? -90 : -70) * hs) >> 16;
-      const int32_t bright = ((c == 0 ? 80 : c == 1 ? 72 : 60) * hs) >> 16;
+      const int32_t dark = ((c == 0 ? -90 : c == 1 ? -80 : -62) * hs) >> 16;
+      const int32_t bright = ((c == 0 ? 72 : c == 1 ? 64 : 52) * hs) >> 16;
       const int32_t darkA = ((c == 0 ? 0 : c == 1 ? 2 : 6) * hs) >> 16;
       const int32_t brightA = ((c == 0 ? 14 : c == 1 ? 12 : 8) * hs) >> 16;
       const int32_t h1 = sgn > 0 ? dark : bright, h3 = sgn > 0 ? bright : dark;
@@ -292,6 +305,8 @@ void draw() {
   int32_t TJ[4];
   int32_t msum[3], asum[3];
   const int32_t eeq = ee;
+  int32_t SHM[32];
+  for (int i = 0; i < 32; i++) SHM[i] = 256 + ((44 * (int32_t)SHS[shp[i] >> 24]) >> 14);
   const int32_t ws4 = ws * 4, wc4 = wc * 4;
   const int32_t bm0 = (ws * LA[0]) >> 14, bm1 = (ws * LA[1]) >> 14, bm2 = (ws * LA[2]) >> 14;
   const int64_t ysin = ((int64_t)yacc * ws) >> 14, ycos = ((int64_t)yacc * wc) >> 14;
@@ -393,9 +408,10 @@ void draw() {
           const uint32_t w = PROF[(T >> 16) & 2047];
           const uint32_t f = w >> 24;
           const int32_t boost = ((int32_t)GL[((f & 31) << 7) | ((S >> 16) & 127)] * (int32_t)(f >> 5) * 100) >> 10;
-          const int32_t r = (((int32_t)(w & 255) * mR) >> 8) + aR + boost;
-          const int32_t g = (((int32_t)((w >> 8) & 255) * mG) >> 8) + aG + boost;
-          const int32_t b = (((int32_t)((w >> 16) & 255) * mB) >> 8) + aB + boost;
+          const int32_t m = SHM[f & 31];
+          const int32_t r = (((((int32_t)(w & 255) * mR) >> 8) * m) >> 8) + aR + boost;
+          const int32_t g = (((((int32_t)((w >> 8) & 255) * mG) >> 8) * m) >> 8) + aG + boost;
+          const int32_t b = (((((int32_t)((w >> 16) & 255) * mB) >> 8) * m) >> 8) + aB + boost;
           PFCanvas::setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
           T += dT;
           S += dS;
