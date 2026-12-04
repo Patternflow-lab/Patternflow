@@ -61,7 +61,7 @@ constexpr int LSML = 768;
 // each light also leaks a veil of its own colour that no focusing takes away, on a grid of 4 LED cells
 constexpr int GW = 16;
 constexpr int GH = 32;
-constexpr int GLG = 420;  // Q8
+constexpr int GLG = 260;  // Q8
 
 // knobs, opening where the Lab opens them
 float blades = 5.0f;
@@ -83,7 +83,7 @@ static const int32_t A_HOLD[5] = {3500000, 2400000, 1600000, 900000, 500000};
 static const int16_t SWN[8] = {15, 23, 33, 49, 72, 107, 159, 230};
 static const int16_t HALO[8] = {0, 0, 0, 0, 12, 20, 28, 34};
 // three wide patches of haze behind the lights: indigo, umber, teal, each on slow clocks of its own
-static const uint8_t HZC[3][3] = {{40, 34, 104}, {90, 40, 36}, {16, 70, 86}};
+static const uint8_t HZC[3][3] = {{28, 24, 73}, {63, 28, 25}, {11, 49, 60}};
 static const uint8_t HZW[9] = {43, 30, 53, 37, 59, 27, 50, 34, 66};
 static const int16_t RHO[8] = {0, 0, 0, 0, 60, 140, 220, 256};
 

@@ -83,7 +83,7 @@ const PAL = [
 const PICK = [0, 2, 3, 0, 1, 2, 4, 0, 3, 2, 0, 3, 2, 0, 4, 3, 2, 0, 1, 3, 2, 0, 4, 3, 1, 2, 0, 3, 0, 2];
 const LAYER = [-23000, -11500, 0, 11500, 23000];
 // the sky glow behind the lights: three wide soft patches of haze (indigo, umber, teal) that drift on slow clocks of their own
-const HZC = [[40, 34, 104], [90, 40, 36], [16, 70, 86]];
+const HZC = [[28, 24, 73], [63, 28, 25], [11, 49, 60]];
 const HZW = [43, 30, 53, 37, 59, 27, 50, 34, 66];
 const BUMP = new Int32Array(64);
 for (let i = 0; i < 64; i++) BUMP[i] = ((64 - i) * (64 - i)) >> 4;
@@ -526,7 +526,7 @@ const hG = new Int32Array(3);
 const hB = new Int32Array(3);
 const hX = new Int32Array(3 * GW);
 // halation: each light leaks a veil of its own colour that no focusing takes away, on a grid of 4 LED cells
-const GLG = 420; // Q8
+const GLG = 260;
 const gA = [new Int32Array(GW * GH), new Int32Array(GW * GH), new Int32Array(GW * GH)];
 const gT = new Int32Array(GW * GH);
 const gU = [new Int32Array(2 * W), new Int32Array(2 * W), new Int32Array(2 * W)];
