@@ -17,15 +17,21 @@
 // events into the small boxes they cover, copies the edge into a one-LED
 // border, and takes each LED's slope across two neighbours to a lighting
 // table of 48 by 48 entries and its tint and dryness to an albedo table.
-// Never more than 24 events are live (14 bubbles and 10 clots), a box is at
-// most 41 LED across, and a ring walks only the annulus its train covers.
-// Buffers from PFMem in setup(), 112 KB: the height field (a 32 KB block, 17 KB of it the field), the damp,
-// the crust and the albedo index (8 KB each), the crust texture (16 KB), the
-// drift texture, the tint and the grain (8 KB each) and the swell (16 KB).
-// While the tables are cut, the height field is the sum buffer and the damp,
-// the crust and the grain are the first three textures' scratch. Statics come
-// to 21 KB. Every clock is a 32-bit integer in microseconds, and the
-// first update plays eight seconds of the vents so the panel opens mature.
+// An LED with no crust and no damp skips most of that arithmetic. Never more
+// than 24 events are live (14 bubbles and 10 clots), a box is at most 41 LED
+// across, a ring walks only the annulus its train covers, and a profile's
+// squared radius is divided once a stamp, not once a LED. The damp that
+// darkens the clay is laid down every second frame by bubbles and clots and
+// every fourth by the vents. Worst case is Vents 8, Body 1, Crust 1, about
+// 16 ms on the board; the opening is about 11 ms.
+// Buffers from PFMem in setup(), 112 KB: the height field (a 32 KB block, 17
+// KB of it the field), the damp, the crust and the albedo index (8 KB each),
+// the crust texture (16 KB), the drift texture, the tint and the grain (8 KB
+// each) and the swell (16 KB). While the tables are cut, the height field is
+// the sum buffer and the damp, the crust and the grain are the first
+// textures' scratch. Statics come to 23 KB. Every clock is a 32-bit integer
+// in microseconds, and the first update plays eight seconds of the vents so
+// the panel opens mature, which costs that one frame about 0.1 to 0.2 s.
 
 #pragma once
 #include <Arduino.h>
@@ -551,7 +557,7 @@ void stampRing(int cx, int cy, int rf, int lw, int lamK, int amp) {
 }
 
 // wet patch: the clay is dark and glossy where the damp is high; the smooth noise roughens its edge
-void stampWet(int cx, int cy, int rw, int val) {
+void stampWet(int cx, int cy, int rw, int val, int sub) {
   const int K = (rw >> 4) + 4;
   const int K2 = K * K;
   const int y0 = cy - K < 0 ? 0 : cy - K;
@@ -567,13 +573,14 @@ void stampWet(int cx, int cy, int rw, int val) {
       const int i = y * FRAME_W + x;
       int w = ((rw - RT[r2] + ((N2[i] - 128) >> 1)) * val) >> 6;
       if (w > val) w = val;
+      w -= sub;
       if (w <= 0) continue;
       if (Wt[i] < w) Wt[i] = (uint8_t)w;
     }
   }
 }
 
-void wetBubbles() {
+void wetBubbles(int sub) {
   for (int i = 0; i < NB; i++) {
     const Bub& b = bub[i];
     if (!b.on) continue;
@@ -587,21 +594,21 @@ void wetBubbles() {
     } else {
       continue;
     }
-    stampWet(b.x, b.y, rw, 190);
+    stampWet(b.x, b.y, rw, 190, sub);
   }
   for (int i = 0; i < ND; i++) {
     const Drp& d = drp[i];
     if (!d.on || d.age < d.Tf || d.age >= d.Tf + 300000) continue;
-    stampWet((d.x1 + 8) >> 4, (d.y1 + 8) >> 4, ((d.rd * 384) >> 8) + 130, 255);
+    stampWet((d.x1 + 8) >> 4, (d.y1 + 8) >> 4, ((d.rd * 384) >> 8) + 130, 255, sub);
   }
 }
 
 // the vents that are open are holes in the crust, and a burst breaks the crust round it
-// hc counts frames: the vents are laid down every fourth, the bubbles and clots every second, and the damp loses a step a frame between
-void wetAll(int hc) {
+// hc counts frames: the vents are laid down every fourth, the bubbles and clots every second, and the damp loses a step a frame between. sub is how many steps old the damp laid down is already
+void wetAll(int hc, int sub) {
   if (hc == 0)
-    for (int v = 0; v < nv; v++) stampWet(VX[v], VY[v], 160, 196);
-  if ((hc & 1) == 0) wetBubbles();
+    for (int v = 0; v < nv; v++) stampWet(VX[v], VY[v], 160, 196, sub);
+  if ((hc & 1) == 0) wetBubbles(sub);
 }
 
 void addBubble(const Bub& b) {
@@ -776,11 +783,10 @@ void update(float dt, const InputFrame& input) {
   if (!ready) {
     ready = 1;
     // eight seconds of the vents already going, with the patches they left
+    // (the damp laid down at step i has lost 240 - i steps by the end, so it goes in already that much paler)
     for (int i = 0; i < 240; i++) {
       step(STEP_US);
-      wetAll(i & 3);
-      for (int k = 0; k < CN; k++)
-        if (Wt[k]) Wt[k]--;
+      if ((i & 3) == 0) wetAll(0, 240 - i);
     }
   }
 
@@ -807,7 +813,7 @@ void draw() {
     return;
   }
   hc = (hc + 1) & 3;
-  wetAll(hc);
+  wetAll(hc, 0);
 
   // the crust and the dryness: two textures drifting past each other against a threshold
   const int o1x = (int)(c1x >> 26);

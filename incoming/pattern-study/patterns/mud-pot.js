@@ -494,10 +494,10 @@ export function update(dt, input, params) {
   if (!st.ready) {
     st.ready = 1;
     // eight seconds of the vents already going, with the patches they left
+    // (the damp laid down at step i has lost 240 - i steps by the end, so it goes in already that much paler)
     for (let i = 0; i < 240; i++) {
       step(st, STEP_US);
-      wetAll(st, i & 3);
-      for (let k = 0; k < N; k++) if (st.Wt[k]) st.Wt[k]--;
+      if ((i & 3) === 0) wetAll(st, 0, 240 - i);
     }
   }
 
@@ -591,7 +591,7 @@ function stampRing(st, cx, cy, rf, lw, lamK, amp) {
 }
 
 // wet patch: the clay is dark and glossy where W is high; the smooth noise roughens its edge
-function stampWet(st, cx, cy, rw, val) {
+function stampWet(st, cx, cy, rw, val, sub) {
   const Wt = st.Wt;
   const K = (rw >> 4) + 4;
   const K2 = K * K;
@@ -608,6 +608,7 @@ function stampWet(st, cx, cy, rw, val) {
       const i = y * W + x;
       let w = ((rw - RT[r2] + ((N2[i] - 128) >> 1)) * val) >> 6;
       if (w > val) w = val;
+      w -= sub;
       if (w <= 0) continue;
       if (Wt[i] < w) Wt[i] = w;
     }
@@ -616,7 +617,7 @@ function stampWet(st, cx, cy, rw, val) {
 
 const smoothstep = (m) => (m * m * (768 - 2 * m)) >> 16;
 
-function wetBubbles(st) {
+function wetBubbles(st, sub) {
   for (let i = 0; i < NB; i++) {
     const b = st.bub[i];
     if (!b.on) continue;
@@ -627,20 +628,20 @@ function wetBubbles(st) {
       rw = (b.R * (77 + ((179 * e) >> 8))) >> 8;
     } else if (b.age < b.Ts + 1000000) rw = (b.R * 320) >> 8;
     else continue;
-    stampWet(st, b.x, b.y, rw, 190);
+    stampWet(st, b.x, b.y, rw, 190, sub);
   }
   for (let i = 0; i < ND; i++) {
     const d = st.drp[i];
     if (!d.on || d.age < d.Tf || d.age >= d.Tf + 300000) continue;
-    stampWet(st, (d.x1 + 8) >> 4, (d.y1 + 8) >> 4, ((d.rd * 384) >> 8) + 130, 255);
+    stampWet(st, (d.x1 + 8) >> 4, (d.y1 + 8) >> 4, ((d.rd * 384) >> 8) + 130, 255, sub);
   }
 }
 
 // the vents that are open are holes in the crust, and a burst breaks the crust round it
-// hc counts frames: the vents are laid down every fourth, the bubbles and clots every second, and the damp loses a step a frame between
-function wetAll(st, hc) {
-  if (hc === 0) for (let v = 0; v < st.nv; v++) stampWet(st, VX[v], VY[v], 160, 196);
-  if ((hc & 1) === 0) wetBubbles(st);
+// hc counts frames: the vents are laid down every fourth, the bubbles and clots every second, and the damp loses a step a frame between. sub is how many steps old the damp laid down is already
+function wetAll(st, hc, sub) {
+  if (hc === 0) for (let v = 0; v < st.nv; v++) stampWet(st, VX[v], VY[v], 160, 196, sub);
+  if ((hc & 1) === 0) wetBubbles(st, sub);
 }
 
 function addBubble(st, b) {
@@ -757,7 +758,7 @@ export function draw(display, params) {
   const AI = st.AI;
 
   st.hc = (st.hc + 1) & 3;
-  wetAll(st, st.hc);
+  wetAll(st, st.hc, 0);
 
   // the crust and the dryness: two textures drifting past each other against a threshold
   const o1x = st.c1x >>> 26;
