@@ -55,6 +55,10 @@ constexpr int CXQ = 8064;
 constexpr int CYQ = 16256;
 constexpr int LBIG = 371;
 constexpr int LSML = 768;
+// each light also leaks a veil of its own colour that no focusing takes away, on a grid of 4 LED cells
+constexpr int GW = 16;
+constexpr int GH = 32;
+constexpr int GLG = 420;  // Q8
 
 // knobs, opening where the Lab opens them
 float blades = 5.0f;
@@ -76,8 +80,8 @@ static const int32_t A_HOLD[5] = {3500000, 2400000, 1600000, 900000, 500000};
 static const int16_t SWN[8] = {15, 23, 33, 49, 72, 107, 159, 230};
 static const int16_t HALO[8] = {0, 0, 0, 0, 12, 20, 28, 34};
 // three wide patches of haze behind the lights: indigo, umber, teal, each on slow clocks of its own
-static const uint8_t HZC[3][3] = {{34, 28, 92}, {78, 34, 30}, {14, 62, 74}};
-static const uint8_t HZW[9] = {27, 19, 33, 23, 37, 17, 31, 21, 41};
+static const uint8_t HZC[3][3] = {{40, 34, 104}, {90, 40, 36}, {16, 70, 86}};
+static const uint8_t HZW[9] = {43, 30, 53, 37, 59, 27, 50, 34, 66};
 static const int16_t RHO[8] = {0, 0, 0, 0, 60, 140, 220, 256};
 
 int32_t SPT[65];
@@ -117,7 +121,10 @@ bool ready = false;
 
 // the lights on show this frame
 int32_t aYA[NS], aYB[NS], aXA[NS], aXB[NS], aCX[NS], aCY[NS], aIV[NS], aSC[NS], aKR[NS], aKG[NS], aKB[NS];
-int32_t hCX[3], hCY[3], hR[3], hG[3], hB[3], hX[3 * W];
+int32_t hCX[3], hCY[3], hR[3], hG[3], hB[3], hX[3 * GW];
+int32_t* GR = nullptr;  // three grids and a scratch one, from PFMem
+int32_t gU[3][2 * W];
+int16_t gC0[W], gC1[W], gFX[W];
 int32_t rowR[W], rowG[W], rowB[W];
 
 inline uint32_t rnd() {
@@ -483,6 +490,14 @@ void setup() {
   SHS = (uint8_t*)PFMem::alloc(4096);
   SHR = (uint8_t*)PFMem::alloc(4096);
   TONE = (uint8_t*)PFMem::alloc(4096);
+  GR = (int32_t*)PFMem::alloc(4 * GW * GH * (int)sizeof(int32_t));
+  for (int x = 0; x < W; x++) {
+    const int u = x * 64 - 96;
+    const int i0 = u >> 8;
+    gC0[x] = (int16_t)(i0 < 0 ? 0 : i0);
+    gC1[x] = (int16_t)(i0 + 1 > GW - 1 ? GW - 1 : i0 + 1);
+    gFX[x] = (int16_t)(u & 255);
+  }
   if (TONE) {
     // linear to half, then a soft shoulder to white
     for (int i = 0; i < 4096; i++) {
@@ -496,12 +511,37 @@ void setup() {
   }
 }
 
+// three passes of 1-2-1 along x and then y, nothing coming in from outside the grid
+void blurGrid(int32_t* a) {
+  int32_t* t = GR + 3 * GW * GH;
+  for (int pass = 0; pass < 3; pass++) {
+    for (int j = 0; j < GH; j++)
+      for (int i = 0; i < GW; i++) {
+        const int k = j * GW + i;
+        t[k] = ((i > 0 ? a[k - 1] : 0) + 2 * a[k] + (i < GW - 1 ? a[k + 1] : 0)) >> 2;
+      }
+    for (int j = 0; j < GH; j++)
+      for (int i = 0; i < GW; i++) {
+        const int k = j * GW + i;
+        a[k] = ((j > 0 ? t[k - GW] : 0) + 2 * t[k] + (j < GH - 1 ? t[k + GW] : 0)) >> 2;
+      }
+  }
+}
+
+inline void upRow(const int32_t* a, int j, int32_t* out) {
+  const int32_t* b = a + j * GW;
+  for (int x = 0; x < W; x++) {
+    const int c0 = b[gC0[x]];
+    out[x] = c0 + (((b[gC1[x]] - c0) * gFX[x]) >> 8);
+  }
+}
+
 void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 0, &blades, 5.0f, 16.0f, 11.0f / 48.0f);
   PFParams::apply(input, 1, &reflex, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &spread, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &rim, -1.0f, 1.0f, 2.0f / 48.0f);
-  if (!SHB || !SHS || !SHR || !TONE) return;
+  if (!SHB || !SHS || !SHR || !TONE || !GR) return;
   int nb = PFMath::ifloor(blades + 0.5f);
   nb = nb < 3 ? 3 : nb > 16 ? 16 : nb;
   int r16 = PFMath::ifloor(reflex * 16.0f + 0.5f);
@@ -526,7 +566,7 @@ void update(float dt, const InputFrame& input) {
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (!ready || !SHB) {
+  if (!ready || !SHB || !GR) {
     PFCanvas::present();
     return;
   }
@@ -535,6 +575,7 @@ void draw() {
   const int f = lens();
   const int sc = 4096 + (((f - 32768) * 286) >> 16);
   int n = 0;
+  for (int k = 0; k < 3 * GW * GH; k++) GR[k] = 0;
   for (int i = 0; i < NS; i++) {
     const int l = lv[i];
     if (l < 6) continue;
@@ -559,6 +600,24 @@ void draw() {
     yb = yb > H - 1 ? H - 1 : yb;
     if (xb < xa || yb < ya) continue;
     const uint8_t* p = PAL[col[i]];
+    const int gv = (br[i] * l) >> 8;
+    const int gu = (cx >> 2) - 128;
+    const int gw = (cy >> 2) - 128;
+    const int gi0 = gu >> 8;
+    const int gfx = gu & 255;
+    const int gj0 = gw >> 8;
+    const int gfy = gw & 255;
+    for (int dj = 0; dj < 2; dj++)
+      for (int di = 0; di < 2; di++) {
+        const int gi = gi0 + di;
+        const int gj = gj0 + dj;
+        if (gi < 0 || gi >= GW || gj < 0 || gj >= GH) continue;
+        const int wq = ((di ? gfx : 256 - gfx) * (dj ? gfy : 256 - gfy)) >> 8;
+        const int k = gj * GW + gi;
+        GR[k] += (((p[0] * gv) >> 4) * wq) >> 8;
+        GR[GW * GH + k] += (((p[1] * gv) >> 4) * wq) >> 8;
+        GR[2 * GW * GH + k] += (((p[2] * gv) >> 4) * wq) >> 8;
+      }
     aYA[n] = ya;
     aYB[n] = yb;
     aXA[n] = xa;
@@ -574,42 +633,63 @@ void draw() {
     aKB[n] = ((p[2] + (((255 - p[2]) * tint) >> 8)) * amp * 257) >> 16;
     n++;
   }
-  // the haze: where each patch stands, how strong, and its profile along x for this frame
+  // the haze: where each patch stands, how strong, and its profile across the grid's columns for this frame
   for (int k = 0; k < 3; k++) {
     hCX[k] = 8192 + ((SIN[hp[3 * k] >> 21] * 6000) >> 14);
     hCY[k] = 16384 + ((SIN[hp[3 * k + 1] >> 21] * 12000) >> 14);
-    const int a = 160 + ((SIN[hp[3 * k + 2] >> 21] * 96) >> 14);
+    const int a = 136 + ((SIN[hp[3 * k + 2] >> 21] * 120) >> 14);
     hR[k] = (HZC[k][0] * a) >> 8;
     hG[k] = (HZC[k][1] * a) >> 8;
     hB[k] = (HZC[k][2] * a) >> 8;
-    for (int x = 0; x < W; x++) {
-      int d = (x << 8) - hCX[k];
+    for (int i = 0; i < GW; i++) {
+      int d = i * 1024 + 512 - hCX[k];
       d = d < 0 ? -d : d;
       const int q = (d * 481) >> 16;
-      hX[k * W + x] = q > 63 ? 4096 : q * q;
+      hX[k * GW + i] = q > 63 ? 4096 : q * q;
     }
   }
-  for (int y = 0; y < H; y++) {
-    for (int x = 0; x < W; x++) {
-      rowR[x] = 6;
-      rowG[x] = 6;
-      rowB[x] = 10;
-    }
-    for (int k = 0; k < 3; k++) {
-      int d = (y << 8) - hCY[k];
+  // the glow gets its blur and its gain, the haze is laid in on the same grid, and the lens never sees either
+  for (int c = 0; c < 3; c++) {
+    int32_t* a = GR + c * GW * GH;
+    blurGrid(a);
+    for (int k = 0; k < GW * GH; k++) a[k] = (a[k] * GLG) >> 8;
+  }
+  for (int k = 0; k < 3; k++)
+    for (int j = 0; j < GH; j++) {
+      int d = j * 1024 + 512 - hCY[k];
       d = d < 0 ? -d : d;
       const int q = (d * 315) >> 16;
       if (q > 63) continue;
       const int v2 = q * q;
-      const int32_t* hx = hX + k * W;
-      for (int x = 0; x < W; x++) {
-        const int t = hx[x] + v2;
+      for (int i = 0; i < GW; i++) {
+        const int t = hX[k * GW + i] + v2;
         if (t >= 4096) continue;
         const int w = BUMP[t >> 6];
-        rowR[x] += (w * hR[k]) >> 8;
-        rowG[x] += (w * hG[k]) >> 8;
-        rowB[x] += (w * hB[k]) >> 8;
+        const int m = j * GW + i;
+        GR[m] += (w * hR[k]) >> 4;
+        GR[GW * GH + m] += (w * hG[k]) >> 4;
+        GR[2 * GW * GH + m] += (w * hB[k]) >> 4;
       }
+    }
+  int gKey = -99;
+  for (int y = 0; y < H; y++) {
+    const int gv0 = y * 64 - 96;
+    const int gj = gv0 >> 8;
+    const int gfy = gv0 & 255;
+    if (gj != gKey) {
+      gKey = gj;
+      const int ra = gj < 0 ? 0 : gj;
+      const int rb = gj + 1 > GH - 1 ? GH - 1 : gj + 1;
+      for (int c = 0; c < 3; c++) {
+        upRow(GR + c * GW * GH, ra, gU[c]);
+        upRow(GR + c * GW * GH, rb, gU[c] + W);
+      }
+    }
+    for (int x = 0; x < W; x++) {
+      const int v0 = gU[0][x], v1 = gU[1][x], v2 = gU[2][x];
+      rowR[x] = 6 + ((v0 + (((gU[0][W + x] - v0) * gfy) >> 8)) >> 4);
+      rowG[x] = 6 + ((v1 + (((gU[1][W + x] - v1) * gfy) >> 8)) >> 4);
+      rowB[x] = 10 + ((v2 + (((gU[2][W + x] - v2) * gfy) >> 8)) >> 4);
     }
     for (int j = 0; j < n; j++) {
       if (y < aYA[j] || y > aYB[j]) continue;

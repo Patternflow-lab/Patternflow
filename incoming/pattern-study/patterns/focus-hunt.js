@@ -80,8 +80,8 @@ const PAL = [
 const PICK = [0, 2, 3, 0, 1, 2, 4, 0, 3, 2, 0, 3, 2, 0, 4, 3, 2, 0, 1, 3, 2, 0, 4, 3, 1, 2, 0, 3, 0, 2];
 const LAYER = [-23000, -11500, 0, 11500, 23000];
 // the sky glow behind the lights: three wide soft patches of haze (indigo, umber, teal) that drift on slow clocks of their own
-const HZC = [[34, 28, 92], [78, 34, 30], [14, 62, 74]];
-const HZW = [27, 19, 33, 23, 37, 17, 31, 21, 41];
+const HZC = [[40, 34, 104], [90, 40, 36], [16, 70, 86]];
+const HZW = [43, 30, 53, 37, 59, 27, 50, 34, 66];
 const BUMP = new Int32Array(64);
 for (let i = 0; i < 64; i++) BUMP[i] = ((64 - i) * (64 - i)) >> 4;
 
@@ -508,12 +508,50 @@ export function update(dt, input, params) {
   advance(st, us);
 }
 
+const GW = 16;
+const GH = 32;
 const hCX = new Int32Array(3);
 const hCY = new Int32Array(3);
 const hR = new Int32Array(3);
 const hG = new Int32Array(3);
 const hB = new Int32Array(3);
-const hX = new Int32Array(3 * W);
+const hX = new Int32Array(3 * GW);
+// halation: each light leaks a veil of its own colour that no focusing takes away, on a grid of 4 LED cells
+const GLG = 420; // Q8
+const gA = [new Int32Array(GW * GH), new Int32Array(GW * GH), new Int32Array(GW * GH)];
+const gT = new Int32Array(GW * GH);
+const gU = [new Int32Array(2 * W), new Int32Array(2 * W), new Int32Array(2 * W)];
+const gC0 = new Int32Array(W);
+const gC1 = new Int32Array(W);
+const gFX = new Int32Array(W);
+for (let x = 0; x < W; x++) {
+  const u = x * 64 - 96;
+  const i0 = u >> 8;
+  gC0[x] = i0 < 0 ? 0 : i0;
+  gC1[x] = i0 + 1 > GW - 1 ? GW - 1 : i0 + 1;
+  gFX[x] = u & 255;
+}
+function blurGrid(a) {
+  for (let pass = 0; pass < 3; pass++) {
+    for (let j = 0; j < GH; j++)
+      for (let i = 0; i < GW; i++) {
+        const k = j * GW + i;
+        gT[k] = ((i > 0 ? a[k - 1] : 0) + 2 * a[k] + (i < GW - 1 ? a[k + 1] : 0)) >> 2;
+      }
+    for (let j = 0; j < GH; j++)
+      for (let i = 0; i < GW; i++) {
+        const k = j * GW + i;
+        a[k] = ((j > 0 ? gT[k - GW] : 0) + 2 * gT[k] + (j < GH - 1 ? gT[k + GW] : 0)) >> 2;
+      }
+  }
+}
+function upRow(a, j, out, off) {
+  const b = j * GW;
+  for (let x = 0; x < W; x++) {
+    const c0 = a[b + gC0[x]];
+    out[off + x] = c0 + (((a[b + gC1[x]] - c0) * gFX[x]) >> 8);
+  }
+}
 const rowR = new Int32Array(W);
 const rowG = new Int32Array(W);
 const rowB = new Int32Array(W);
@@ -537,6 +575,9 @@ export function draw(display, params) {
   const f = lens(st);
   const sc = 4096 + (((f - 32768) * 286) >> 16);
   let n = 0;
+  gA[0].fill(0);
+  gA[1].fill(0);
+  gA[2].fill(0);
   for (let i = 0; i < NS; i++) {
     const l = st.lv[i];
     if (l < 6) continue;
@@ -557,6 +598,24 @@ export function draw(display, params) {
     const yb = Math.min(H - 1, (cy + ext - 1) >> 8);
     if (xb < xa || yb < ya) continue;
     const p = PAL[st.col[i]];
+    const gv = (st.br[i] * l) >> 8;
+    const gu = (cx >> 2) - 128;
+    const gw = (cy >> 2) - 128;
+    const gi0 = gu >> 8;
+    const gfx = gu & 255;
+    const gj0 = gw >> 8;
+    const gfy = gw & 255;
+    for (let dj = 0; dj < 2; dj++)
+      for (let di = 0; di < 2; di++) {
+        const gi = gi0 + di;
+        const gj = gj0 + dj;
+        if (gi < 0 || gi >= GW || gj < 0 || gj >= GH) continue;
+        const wq = ((di ? gfx : 256 - gfx) * (dj ? gfy : 256 - gfy)) >> 8;
+        const k = gj * GW + gi;
+        gA[0][k] += (((p[0] * gv) >> 4) * wq) >> 8;
+        gA[1][k] += (((p[1] * gv) >> 4) * wq) >> 8;
+        gA[2][k] += (((p[2] * gv) >> 4) * wq) >> 8;
+      }
     aYA[n] = ya;
     aYB[n] = yb;
     aXA[n] = xa;
@@ -572,39 +631,63 @@ export function draw(display, params) {
     aKB[n] = ((p[2] + (((255 - p[2]) * tint) >> 8)) * amp * 257) >> 16;
     n++;
   }
-  // the haze: where each patch stands, how strong, and its profile along x for this frame
+  // the haze: where each patch stands, how strong, and its profile across the grid's columns for this frame
   for (let k = 0; k < 3; k++) {
     hCX[k] = 8192 + ((SIN[st.hp[3 * k] >>> 21] * 6000) >> 14);
     hCY[k] = 16384 + ((SIN[st.hp[3 * k + 1] >>> 21] * 12000) >> 14);
-    const a = 160 + ((SIN[st.hp[3 * k + 2] >>> 21] * 96) >> 14);
+    const a = 136 + ((SIN[st.hp[3 * k + 2] >>> 21] * 120) >> 14);
     hR[k] = (HZC[k][0] * a) >> 8;
     hG[k] = (HZC[k][1] * a) >> 8;
     hB[k] = (HZC[k][2] * a) >> 8;
-    for (let x = 0; x < W; x++) {
-      let d = (x << 8) - hCX[k];
+    for (let i = 0; i < GW; i++) {
+      let d = i * 1024 + 512 - hCX[k];
       d = d < 0 ? -d : d;
       const q = (d * 481) >> 16;
-      hX[k * W + x] = q > 63 ? 4096 : q * q;
+      hX[k * GW + i] = q > 63 ? 4096 : q * q;
     }
   }
-  for (let y = 0; y < H; y++) {
-    rowR.fill(6);
-    rowG.fill(6);
-    rowB.fill(10);
-    for (let k = 0; k < 3; k++) {
-      let d = (y << 8) - hCY[k];
+  // the glow gets its blur and its gain, the haze is laid in on the same grid, and the lens never sees either
+  for (let c = 0; c < 3; c++) {
+    blurGrid(gA[c]);
+    const a = gA[c];
+    for (let k = 0; k < GW * GH; k++) a[k] = (a[k] * GLG) >> 8;
+  }
+  for (let k = 0; k < 3; k++)
+    for (let j = 0; j < GH; j++) {
+      let d = j * 1024 + 512 - hCY[k];
       d = d < 0 ? -d : d;
       const q = (d * 315) >> 16;
       if (q > 63) continue;
       const v2 = q * q;
-      for (let x = 0; x < W; x++) {
-        const t = hX[k * W + x] + v2;
+      for (let i = 0; i < GW; i++) {
+        const t = hX[k * GW + i] + v2;
         if (t >= 4096) continue;
         const w = BUMP[t >> 6];
-        rowR[x] += (w * hR[k]) >> 8;
-        rowG[x] += (w * hG[k]) >> 8;
-        rowB[x] += (w * hB[k]) >> 8;
+        const m = j * GW + i;
+        gA[0][m] += (w * hR[k]) >> 4;
+        gA[1][m] += (w * hG[k]) >> 4;
+        gA[2][m] += (w * hB[k]) >> 4;
       }
+    }
+  let gKey = -99;
+  for (let y = 0; y < H; y++) {
+    const gv0 = y * 64 - 96;
+    const gj = gv0 >> 8;
+    const gfy = gv0 & 255;
+    if (gj !== gKey) {
+      gKey = gj;
+      const ra = gj < 0 ? 0 : gj;
+      const rb = gj + 1 > GH - 1 ? GH - 1 : gj + 1;
+      for (let c = 0; c < 3; c++) {
+        upRow(gA[c], ra, gU[c], 0);
+        upRow(gA[c], rb, gU[c], W);
+      }
+    }
+    for (let x = 0; x < W; x++) {
+      const v0 = gU[0][x], v1 = gU[1][x], v2 = gU[2][x];
+      rowR[x] = 6 + ((v0 + (((gU[0][W + x] - v0) * gfy) >> 8)) >> 4);
+      rowG[x] = 6 + ((v1 + (((gU[1][W + x] - v1) * gfy) >> 8)) >> 4);
+      rowB[x] = 10 + ((v2 + (((gU[2][W + x] - v2) * gfy) >> 8)) >> 4);
     }
     for (let j = 0; j < n; j++) {
       if (y < aYA[j] || y > aYB[j]) continue;
