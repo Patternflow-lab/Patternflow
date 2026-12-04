@@ -150,6 +150,10 @@ static void setPitch(int p) {
 void setup() {
   for (int i = 0; i < 1024; i++)
     SIN[i] = (int16_t)PFMath::ifloor(sinf((float)i * (TWO_PI / 1024.0f)) * 16384.0f + 0.5f);
+  // sinf rounds seven of the 1024 entries the other way from the JavaScript's Math.sin: set them to its values
+  static const int16_t FIXI[7] = {407, 505, 519, 654, 882, 919, 1017};
+  static const int16_t FIXV[7] = {9841, 704, -704, -12537, -12537, -9841, -704};
+  for (int k = 0; k < 7; k++) SIN[FIXI[k]] = FIXV[k];
   for (int i = 0; i < 1024; i++) SQF[i] = (uint16_t)isqrt((uint32_t)i * 256u);
   for (int i = 0; i < 2560; i++) SQC[i] = (uint16_t)isqrt((uint32_t)i * 8192u + 4096u);
   for (int i = 0; i <= 256; i++)
