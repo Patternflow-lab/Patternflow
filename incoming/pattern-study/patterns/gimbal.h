@@ -12,11 +12,11 @@
 // depth-brightness tables, five soft profiles and a 45 by 45 lit ball, and
 // takes a 24 KB frame from PFMem. A frame is one quaternion step per 16.7 ms
 // of dt (about forty multiplies and a few integer arctangents), four matrix
-// products, then about 400 soft line segments and a dozen beads, each touching
+// products, then about 250 long soft lines (each stepped along its longer axis, one profile lookup a LED across), a few short ones and a dozen beads, each touching
 // a 5 by 5 block of LEDs with eight multiplies a LED, and one copy of the
 // frame to the canvas. No libm call runs after setup(), nothing is allocated
-// after it, and the statics come to about 22 KB. The first update runs 13 s of
-// the rig ahead (about 800 steps, a few tens of milliseconds, once) so the
+// after it, and the statics come to about 22 KB. The first update runs 19 s of
+// the rig ahead (about 1150 steps, a few tens of milliseconds, once) so the
 // comet is already drawn at the opening.
 
 #pragma once
