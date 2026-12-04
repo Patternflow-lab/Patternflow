@@ -14,7 +14,7 @@
 // Knob 1: Obliquity. How the squeeze meets the layers. At 0, the opening, it comes square on: bands of both senses start, mostly one after the other of the opposite sense, the stripes zigzag and the stack stands upright. As it rises the whole stack tilts, up to 22 degrees at 1, and the bands of the second sense thin out (gone at 0.6) while every new band is of the first sense (by 0.6), so the stripes step across the face in one staircase. The bands also narrow, to 55 percent at 1.
 // Knob 2: Foliation. How fine the layering is, 1 to 5. A layer is 9 LED thick on average at 1, 6 at the opening 2 and 3 at 5. Fine layers draw each kink as a crisp zigzag of thin strokes, thick ones as a few broad slabs that swing round the hinge.
 // Knob 3: Seeding. How close new bands start, 1 to 2.4. The next band starts a gap above the top one, 21 to 42 LED at 1 and 9 to 18 at 2.4, so one starts about every 10 s at the opening and every 4 s at the top. Six bands are alive at the opening, four of them on the panel, and 14 of the 16 slots at 2.4, ten on the panel, where bands cross each other often.
-// Knob 4: Rotation. How far each kink turns the layers. Each band takes a random 62 to 100 percent of the angle: 18 degrees at 0, 20 at the opening 0.06 and 60 at 1, and the boundary tilts half of that off the horizontal. The bands also widen with it, from 8 to 18 LED across at 0 to 16 to 35 at 1.
+// Knob 4: Rotation. How far each kink turns the layers. Each band takes a random 62 to 100 percent of the angle: 27 degrees at 0, 29 at the opening 0.06 and 60 at 1, and the boundary tilts half of that off the horizontal. The bands also widen with it, from 8 to 18 LED across at 0 to 16 to 35 at 1.
 //
 // The picture. The rock face is lit from the left with a low warm light. Layers of pearl, cream, rose-grey and pale blue-grey stand in vertical stripes of uneven thickness, each with a bright lit edge on its left, a few thin graphite layers between them, and mica glints that slide along the layers. Each of 32 layers also breathes in brightness by 17 percent, over 4 to 11 s. Inside a kink band the layers lean over by the band's angle: a band of the first sense faces the light and is brighter, one of the second sense turns away and goes darker and cooler. Along each boundary runs a hinge line 2.4 LED thick, a cold blue-grey shadow on one side of a band and a catch of bright light on the other.
 //
@@ -148,7 +148,7 @@ function newState() {
     tOp: new Int32Array(NB),
     tWd: new Int32Array(NB),
     age: new Int32Array(NB),
-    gap: 30 * 65536,
+    gap: 24 * 65536,
     thr: -10 * 65536,
     k3q: 1000,
     shp: new Uint32Array(SHP0),
@@ -175,7 +175,7 @@ function newState() {
 // at which the band after it will start
 function nucleate(st, slot, y0) {
   const r1 = rnd32(), r2 = rnd32(), r3 = rnd32(), r4 = rnd32(), r5 = rnd32(), r6 = rnd32(), r7 = rnd32(), r8 = rnd32();
-  st.gap = fl(30 * 65536 * (700 + (r1 % 700)), st.k3q);
+  st.gap = fl(24 * 65536 * (700 + (r1 % 700)), st.k3q);
   st.thr = (-22 + (r8 % 30)) * 65536;
   // at Obliquity 0 a band is mostly of the other sense than the last one; at 1 always the first sense
   const kb = st.k1q * 1700 > 1000000 ? 1000 : fl(st.k1q * 1700, 1000);
@@ -233,7 +233,7 @@ export function update(dt, input, params) {
   const k3q = Math.floor(k3 * 1000 + 0.5);
   const k4q = Math.floor(k4 * 1000 + 0.5);
   st.ee = fl((1400 + k2q) * 256 + 500, 1000);
-  st.th4 = 72 + fl(168 * k4q + 500, 1000);
+  st.th4 = 110 + fl(130 * k4q + 500, 1000);
   st.k3q = k3q;
   st.wf = fl((800 + fl(800 * k4q, 1000)) * (1000 - fl(450 * st.k1q, 1000)), 1000);
   const w4 = fl(88 * st.k1q, 1000);

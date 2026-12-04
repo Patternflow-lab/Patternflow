@@ -73,7 +73,7 @@ bool ready = false;
 uint8_t act[NB];
 int32_t cx[NB], cy[NB], rth[NB], wt[NB], tOp[NB], tWd[NB], age[NB];
 int8_t sg[NB];
-int32_t gap = 30 * 65536, thr = -10 * 65536, k3q = 1000, lastSg = 1;
+int32_t gap = 24 * 65536, thr = -10 * 65536, k3q = 1000, lastSg = 1;
 uint32_t yacc = 0, clk = 0;
 int32_t gd = 0;
 int32_t k1q = 0, wf = 1000, ws = 0, wc = 16384, ee = 768, th4 = 100;
@@ -167,7 +167,7 @@ void setup() {
 static void nucleate(int slot, int32_t y0) {
   const uint32_t r1 = esp_random(), r2 = esp_random(), r3 = esp_random(), r4 = esp_random();
   const uint32_t r5 = esp_random(), r6 = esp_random(), r7 = esp_random(), r8 = esp_random();
-  gap = (int32_t)(((int64_t)30 * 65536 * (int32_t)(700u + r1 % 700u)) / k3q);
+  gap = (int32_t)(((int64_t)24 * 65536 * (int32_t)(700u + r1 % 700u)) / k3q);
   thr = (-22 + (int32_t)(r8 % 30u)) * 65536;
   const int32_t kb = k1q * 1700 > 1000000 ? 1000 : (k1q * 1700) / 1000;
   const int32_t pplus = ((lastSg > 0 ? 200 : 800) * (1000 - kb)) / 1000 + kb;
@@ -219,7 +219,7 @@ static void prepare() {
   k3q = (int32_t)PFMath::ifloor(k3 * 1000.0f + 0.5f);
   const int32_t k4q = (int32_t)PFMath::ifloor(k4 * 1000.0f + 0.5f);
   ee = ((1400 + k2q) * 256 + 500) / 1000;
-  th4 = 72 + (168 * k4q + 500) / 1000;
+  th4 = 110 + (130 * k4q + 500) / 1000;
   wf = ((800 + (800 * k4q) / 1000) * (1000 - (450 * k1q) / 1000)) / 1000;
   const int32_t w4 = (88 * k1q) / 1000;
   ws = WSIN[w4];
