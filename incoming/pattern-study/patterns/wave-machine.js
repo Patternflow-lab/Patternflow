@@ -36,7 +36,6 @@ const C2 = F(90);
 const G0 = F(0.1);
 const GS = F(4);
 const SPONGE = 11;
-const HAND_W = F(3.5);
 const HAND_W2 = F(12.25);
 const HAND_2W = F(7);
 const MED_GAIN = F(9);
@@ -57,12 +56,12 @@ for (let i = 0; i < 1025; i++) SINF[i] = SIN[i & 1023] / 16384;
 const MEDP = new Float32Array(N);
 const SPQ = new Float32Array(N);
 for (let i = 0; i < N; i++) {
-  let u = (i - 14) / 8;
-  u = u < 0 ? 0 : u > 1 ? 1 : u;
-  MEDP[i] = F(u * u * (3 - 2 * u));
-  let q = (i - (N - SPONGE) + 1) / SPONGE;
+  let t = (i - 14) * 32;
+  t = t < 0 ? 0 : t > 256 ? 256 : t;
+  MEDP[i] = ((t * t * (768 - 2 * t)) >> 16) / 256;
+  let q = i - (N - SPONGE) + 1;
   q = q < 0 ? 0 : q;
-  SPQ[i] = F(q * q);
+  SPQ[i] = F((q * q) / (SPONGE * SPONGE));
 }
 
 // one 32-bit random draw; the twin's esp_random()
@@ -82,6 +81,7 @@ function newState() {
     p1: 0x2545f491, p2: 0x6c8e9cf5, inc1: 0, inc2: 0, a1: 0, a2: 0,
     ready: false,
     fb: new Uint8Array(W * H * 3),
+    hq: new Int32Array(N), dd: new Int32Array(N), nr: new Uint8Array(N),
   };
 }
 
@@ -199,8 +199,8 @@ for (let i = 0; i < N; i++) {
 const WIRE = [36, 46, 88];
 const BG = [];
 for (let y = 0; y < H; y++) {
-  const d = Math.abs(y - 63.5) / 64;
-  BG.push([3 + Math.floor(2 * (1 - d)), 4 + Math.floor(3 * (1 - d)), 11 + Math.floor(8 * (1 - d))]);
+  const e = 128 - Math.abs(2 * y - 127);
+  BG.push([3 + ((e * 2) >> 7), 4 + ((e * 3) >> 7), 11 + ((e * 8) >> 7)]);
 }
 
 // the bead: a sphere lit from the upper left with a soft rim and a faint halo, at four quarter LED offsets;
@@ -301,7 +301,7 @@ function drawScene(st) {
       }
     }
   }
-  const hq = new Int32Array(N), dd = new Int32Array(N), nr = new Uint8Array(N);
+  const hq = st.hq, dd = st.dd, nr = st.nr;
   for (let i = 0; i < N; i++) {
     const a = F(th[i] * INV_TURN);
     const fl = Math.floor(a);
