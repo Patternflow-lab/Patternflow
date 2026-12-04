@@ -50,6 +50,7 @@ constexpr int STEP_US = 33333;
 constexpr int NB = 14;  // bubbles
 constexpr int ND = 10;  // clots
 constexpr int BASE0 = 85;
+constexpr int DM0 = (BASE0 * 255) >> 8;  // and the same with no damp on it
 constexpr int EDGE_GAIN = 7;
 
 static const int VX[8] = {20, 44, 46, 16, 30, 11, 53, 32};
@@ -92,7 +93,7 @@ struct Drp {
 Bub bub[NB];
 Drp drp[ND];
 int ux[64], uy[64];
-int ready = 0, ac = 0, af = 0, bq = 32, nv = 2, c8 = 85, sp = 19;
+int ready = 0, hc = 0, ac = 0, af = 0, bq = 32, nv = 2, c8 = 85, sp = 19;
 int vWait[8];
 int simWait = 0, stepAcc = 0, steps = 0;
 uint32_t c1x = 0, c1y = 0x3c6ef372u, c2x = 0x510e527fu, c2y = 0x9b05688cu, c3x = 0x1f83d9abu, c3y = 0x5be0cd19u;
@@ -367,8 +368,8 @@ int launch(int mini, int x, int y) {
     b.Tju = 100000;
   } else {
     const int fR = 205 + (int)(((rA >> 24) * 102u) >> 8);
-    R = (lerpQ(96, 256, bq) * fR) >> 8;
-    if (R > 272) R = 272;
+    R = (lerpQ(96, 232, bq) * fR) >> 8;
+    if (R > 252) R = 252;
     b.Ts = (lerpQ(900000, 3000000, bq) * fT) >> 8;
     b.Tcol = lerpQ(130000, 520000, bq);
     b.Tfill = lerpQ(1500000, 3600000, bq);
@@ -484,16 +485,18 @@ void step(int us) {
 
 // ---- drawing ----
 
-// the squared edge distance over the radius, Q8, along one axis: entry k+K is LED k from the centre
+// the squared edge distance over the radius, Q8, along one axis: entry k+K is LED k from the centre; kk/rsq is taken once, in Q12
 void fillAxis(int* arr, int K, int frac, int rsq, int kk) {
+  const int m = (kk << 12) / rsq;
   for (int k = -K; k <= K; k++) {
     const int d = k * 16 - frac;
-    arr[k + K] = (d * d * kk) / rsq;
+    arr[k + K] = (d * d * m) >> 12;
   }
 }
 
 // add amp times a profile into the field, over the box of half-width K round (cx, cy), gated by the crust
 void stamp(int cx, int cy, int K, const int16_t* tab, int amp) {
+  if (amp > -2 && amp < 2) return;
   const int y0 = cy - K < 0 ? 0 : cy - K;
   const int y1 = cy + K > FRAME_H - 1 ? FRAME_H - 1 : cy + K;
   const int x0 = cx - K < 0 ? 0 : cx - K;
@@ -550,16 +553,17 @@ void stampRing(int cx, int cy, int rf, int lw, int lamK, int amp) {
 // wet patch: the clay is dark and glossy where the damp is high; the smooth noise roughens its edge
 void stampWet(int cx, int cy, int rw, int val) {
   const int K = (rw >> 4) + 4;
+  const int K2 = K * K;
   const int y0 = cy - K < 0 ? 0 : cy - K;
   const int y1 = cy + K > FRAME_H - 1 ? FRAME_H - 1 : cy + K;
-  const int x0 = cx - K < 0 ? 0 : cx - K;
-  const int x1 = cx + K > FRAME_W - 1 ? FRAME_W - 1 : cx + K;
   for (int y = y0; y <= y1; y++) {
     const int dy = y - cy;
+    const int xo = ISQ[K2 - dy * dy];
+    const int x0 = cx - xo < 0 ? 0 : cx - xo;
+    const int x1 = cx + xo > FRAME_W - 1 ? FRAME_W - 1 : cx + xo;
     for (int x = x0; x <= x1; x++) {
       const int dx = x - cx;
       const int r2 = dx * dx + dy * dy;
-      if (r2 >= 1024) continue;
       const int i = y * FRAME_W + x;
       int w = ((rw - RT[r2] + ((N2[i] - 128) >> 1)) * val) >> 6;
       if (w > val) w = val;
@@ -593,9 +597,11 @@ void wetBubbles() {
 }
 
 // the vents that are open are holes in the crust, and a burst breaks the crust round it
-void wetAll() {
-  for (int v = 0; v < nv; v++) stampWet(VX[v], VY[v], 160, 190);
-  wetBubbles();
+// hc counts frames: the vents are laid down every fourth, the bubbles and clots every second, and the damp loses a step a frame between
+void wetAll(int hc) {
+  if (hc == 0)
+    for (int v = 0; v < nv; v++) stampWet(VX[v], VY[v], 160, 196);
+  if ((hc & 1) == 0) wetBubbles();
 }
 
 void addBubble(const Bub& b) {
@@ -660,7 +666,8 @@ void addBubble(const Bub& b) {
     const int rf = b.R0 + ((b.L * se) >> 8);
     const int fade = ((256 - s) * (256 - s)) >> 8;
     const int ramp = s < 24 ? (s * 256) / 24 : 256;
-    stampRing(b.x, b.y, rf, b.lw, b.lamK, (b.Ar * ((fade * ramp) >> 8)) >> 8);
+    const int amp = (b.Ar * ((fade * ramp) >> 8)) >> 8;
+    if (amp >= 2) stampRing(b.x, b.y, rf, b.lw, b.lamK, amp);
   }
 }
 
@@ -699,7 +706,8 @@ void addDrop(const Drp& d) {
     const int rf = ((rc * 205) >> 8) + ((100 * se) >> 8);
     const int fade = ((256 - s) * (256 - s)) >> 8;
     const int ramp = s < 24 ? (s * 256) / 24 : 256;
-    stampRing(cx, cy, rf, 72, 26214, (24 * ((fade * ramp) >> 8)) >> 8);
+    const int amp = (24 * ((fade * ramp) >> 8)) >> 8;
+    if (amp >= 2) stampRing(cx, cy, rf, 72, 26214, amp);
   }
 }
 
@@ -729,6 +737,7 @@ void setup() {
   for (int i = 0; i < NB; i++) bub[i].on = 0;
   for (int i = 0; i < ND; i++) drp[i].on = 0;
   ready = 0;
+  hc = 0;
   ac = 0;
   af = 0;
   bq = 32;
@@ -769,7 +778,7 @@ void update(float dt, const InputFrame& input) {
     // eight seconds of the vents already going, with the patches they left
     for (int i = 0; i < 240; i++) {
       step(STEP_US);
-      wetAll();
+      wetAll(i & 3);
       for (int k = 0; k < CN; k++)
         if (Wt[k]) Wt[k]--;
     }
@@ -797,7 +806,8 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  wetAll();
+  hc = (hc + 1) & 3;
+  wetAll(hc);
 
   // the crust and the dryness: two textures drifting past each other against a threshold
   const int o1x = (int)(c1x >> 26);
@@ -820,9 +830,20 @@ void draw() {
       const int p1 = N1[r1 + ((x + o1x) & 63)];
       const int n2 = N2[r2 + ((x + o2x) & 63)];
       const int n = (3 * (p1 & 255) + n2) >> 2;
+      const int w = Wt[i];
+      const int rv = RLF[r3 + ((x + o3x) & 63)];
+      if (n <= thr && w == 0) {
+        // open, dry-as-ever mud: no crust and no damp
+        CR[i] = 0;
+        const int rn0 = RN[i] - 128;
+        int q0 = DM0 + (((n2 - 128) * bl) >> 8) + (rn0 >> 5);
+        q0 = q0 < 0 ? 0 : q0 > 255 ? 255 : q0;
+        AI[i] = (uint8_t)(TN[i] | (q0 >> 4));
+        HF[hrow + x] = (int16_t)(((((int)(int8_t)(rv & 255)) * ac + (rv >> 8) * af) >> 8));
+        continue;
+      }
       int cc = n > thr ? (n - thr) * EDGE_GAIN : 0;
       cc = cc > 255 ? 255 : cc;
-      const int w = Wt[i];
       Wt[i] = (uint8_t)(w > nsteps ? w - nsteps : 0);
       const int ccp = (cc * (255 - w)) >> 8;
       CR[i] = (uint8_t)ccp;
@@ -835,7 +856,6 @@ void draw() {
       int qd = dry + (rn >> 5);
       qd = qd < 0 ? 0 : qd > 255 ? 255 : qd;
       AI[i] = (uint8_t)(TN[i] | (qd >> 4));
-      const int rv = RLF[r3 + ((x + o3x) & 63)];
       const int rl = (((((int)(int8_t)(rv & 255)) * ac + (rv >> 8) * af) >> 8) * (256 - ccp)) >> 8;
       HF[hrow + x] = (int16_t)(((rn * ccp) >> 12) + ((ccp * 40) >> 8) - ((cm * 16) >> 8) + rl);
     }

@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Body=-1..1, Vents=1..8, Crust=-0.5..1, Spatter=0..0.2
 //
-// Knob 1: Body. How thick the mud is. At -1 it is thin: bubbles of 6 LED radius swell in under a second and burst into a crater that fills in 1.5 s, a ring of two or three crests runs out, and up to ten clots fly. At 0, the opening, the domes are 11 LED in radius and take 2 s. At 1 it is stiff: domes of 16 LED stand for 3 s, collapse bluntly, shed one broad ring that crawls out over 3.3 s, and throw six heavy clots at most. Body also sets how lumpy the clay lies between bursts and how mottled it is with damp and dry.
+// Knob 1: Body. How thick the mud is. At -1 it is thin: bubbles of 6 LED radius swell in under a second and burst into a crater that fills in 1.5 s, a ring of two or three crests runs out, and up to ten clots fly. At 0, the opening, the domes are 11 LED in radius and take 2 s. At 1 it is stiff: domes of 14 LED stand for 3 s, collapse bluntly, shed one broad ring that crawls out over 3.3 s, and throw six heavy clots at most. Body also sets how lumpy the clay lies between bursts and how mottled it is with damp and dry.
 // Knob 2: Vents. How many of eight fixed vents are open, one to eight. At 1 the one vent swells and bursts again and again in the same place; at 2, the opening, two alternate; at 8 the whole panel is in turn, and rings from neighbours cross.
 // Knob 3: Crust. How much of the surface has dried to a pale plate. At -0.5 the whole pot is wet mud; at 0, the opening, a third of it is crust; at 1 the plates cover nearly all of it. A ring dies on crust, a bubble can swell only where the crust is open, and each burst breaks the crust round it, which then creeps back over six to eight seconds.
 // Knob 4: Spatter. How many clots a burst throws and how far. At 0 there are domes, craters and rings only. At 0.06, the opening, two clots land within 12 LED. At 0.2 up to ten fly as far as 30 LED, and every one leaves a crater, a ring and a dark wet patch that dries over about eight seconds.
@@ -31,6 +31,7 @@ const STEP_US = 33333;
 const NB = 14; // bubbles, the big ones at the vents and the small ones that simmer round them
 const ND = 10; // clots
 const BASE0 = 85; // how dry ordinary mud is, of 255
+const DM0 = (BASE0 * 255) >> 8; // and the same with no damp on it
 const EDGE_GAIN = 7;
 
 // vents: where a bubble can rise, in the order Vents opens them
@@ -301,7 +302,7 @@ function newState() {
   const drp = [];
   for (let i = 0; i < ND; i++) drp.push({ on: 0, x0: 0, y0: 0, x1: 0, y1: 0, age: 0, Tf: 0, rd: 0, Tdf: 0, Trd: 0 });
   return {
-    ready: 0, ac: 0, af: 0, bq: 32, nv: 2, c8: 85, sp: 19,
+    ready: 0, hc: 0, ac: 0, af: 0, bq: 32, nv: 2, c8: 85, sp: 19,
     H: new Int16Array(PW * PH), Wt: new Uint8Array(N), CR: new Uint8Array(N), AI: new Uint8Array(N),
     ux: new Int32Array(64), uy: new Int32Array(64),
     vWait: new Int32Array(8), simWait: 0, bub, drp,
@@ -346,8 +347,8 @@ function launch(st, mini, x, y) {
     b.Tju = 100000;
   } else {
     const fR = 205 + (((rA >>> 24) * 102) >> 8);
-    R = (lerpQ(96, 256, bq) * fR) >> 8;
-    if (R > 272) R = 272;
+    R = (lerpQ(96, 232, bq) * fR) >> 8;
+    if (R > 252) R = 252;
     b.Ts = (lerpQ(900000, 3000000, bq) * fT) >> 8;
     b.Tcol = lerpQ(130000, 520000, bq);
     b.Tfill = lerpQ(1500000, 3600000, bq);
@@ -495,7 +496,7 @@ export function update(dt, input, params) {
     // eight seconds of the vents already going, with the patches they left
     for (let i = 0; i < 240; i++) {
       step(st, STEP_US);
-      wetAll(st);
+      wetAll(st, i & 3);
       for (let k = 0; k < N; k++) if (st.Wt[k]) st.Wt[k]--;
     }
   }
@@ -518,16 +519,18 @@ export function update(dt, input, params) {
 
 // ---- drawing ----
 
-// the squared edge distance over the radius, Q8, along one axis: entry k+K is LED k from the centre
+// the squared edge distance over the radius, Q8, along one axis: entry k+K is LED k from the centre; kk/rsq is taken once, in Q12
 function fillAxis(arr, K, frac, rsq, kk) {
+  const m = ((kk << 12) / rsq) | 0;
   for (let k = -K; k <= K; k++) {
     const d = k * 16 - frac;
-    arr[k + K] = ((d * d * kk) / rsq) | 0;
+    arr[k + K] = (d * d * m) >> 12;
   }
 }
 
 // add amp times a profile into the field, over the box of half-width K round (cx, cy), gated by the crust
 function stamp(st, cx, cy, K, tab, amp) {
+  if (amp > -2 && amp < 2) return;
   const Hh = st.H;
   const CR = st.CR;
   const ux = st.ux;
@@ -591,16 +594,17 @@ function stampRing(st, cx, cy, rf, lw, lamK, amp) {
 function stampWet(st, cx, cy, rw, val) {
   const Wt = st.Wt;
   const K = (rw >> 4) + 4;
+  const K2 = K * K;
   const y0 = cy - K < 0 ? 0 : cy - K;
   const y1 = cy + K > H - 1 ? H - 1 : cy + K;
-  const x0 = cx - K < 0 ? 0 : cx - K;
-  const x1 = cx + K > W - 1 ? W - 1 : cx + K;
   for (let y = y0; y <= y1; y++) {
     const dy = y - cy;
+    const xo = ISQ[K2 - dy * dy];
+    const x0 = cx - xo < 0 ? 0 : cx - xo;
+    const x1 = cx + xo > W - 1 ? W - 1 : cx + xo;
     for (let x = x0; x <= x1; x++) {
       const dx = x - cx;
       const r2 = dx * dx + dy * dy;
-      if (r2 >= 1024) continue;
       const i = y * W + x;
       let w = ((rw - RT[r2] + ((N2[i] - 128) >> 1)) * val) >> 6;
       if (w > val) w = val;
@@ -633,9 +637,10 @@ function wetBubbles(st) {
 }
 
 // the vents that are open are holes in the crust, and a burst breaks the crust round it
-function wetAll(st) {
-  for (let v = 0; v < st.nv; v++) stampWet(st, VX[v], VY[v], 160, 190);
-  wetBubbles(st);
+// hc counts frames: the vents are laid down every fourth, the bubbles and clots every second, and the damp loses a step a frame between
+function wetAll(st, hc) {
+  if (hc === 0) for (let v = 0; v < st.nv; v++) stampWet(st, VX[v], VY[v], 160, 196);
+  if ((hc & 1) === 0) wetBubbles(st);
 }
 
 function addBubble(st, b) {
@@ -698,7 +703,8 @@ function addBubble(st, b) {
     const rf = b.R0 + ((b.L * se) >> 8);
     const fade = ((256 - s) * (256 - s)) >> 8;
     const ramp = s < 24 ? ((s * 256) / 24) | 0 : 256;
-    stampRing(st, b.x, b.y, rf, b.lw, b.lamK, (b.Ar * ((fade * ramp) >> 8)) >> 8);
+    const amp = (b.Ar * ((fade * ramp) >> 8)) >> 8;
+    if (amp >= 2) stampRing(st, b.x, b.y, rf, b.lw, b.lamK, amp);
   }
 }
 
@@ -737,7 +743,8 @@ function addDrop(st, d) {
     const rf = ((rc * 205) >> 8) + ((100 * se) >> 8);
     const fade = ((256 - s) * (256 - s)) >> 8;
     const ramp = s < 24 ? ((s * 256) / 24) | 0 : 256;
-    stampRing(st, cx, cy, rf, 72, 26214, (24 * ((fade * ramp) >> 8)) >> 8);
+    const amp = (24 * ((fade * ramp) >> 8)) >> 8;
+    if (amp >= 2) stampRing(st, cx, cy, rf, 72, 26214, amp);
   }
 }
 
@@ -749,7 +756,8 @@ export function draw(display, params) {
   const CR = st.CR;
   const AI = st.AI;
 
-  wetAll(st);
+  st.hc = (st.hc + 1) & 3;
+  wetAll(st, st.hc);
 
   // the crust and the dryness: two textures drifting past each other against a threshold
   const o1x = st.c1x >>> 26;
@@ -774,9 +782,20 @@ export function draw(display, params) {
       const p1 = N1[r1 + ((x + o1x) & 63)];
       const n2 = N2[r2 + ((x + o2x) & 63)];
       const n = (3 * (p1 & 255) + n2) >> 2;
+      const w = Wt[i];
+      const rv = RLF[r3 + ((x + o3x) & 63)];
+      if (n <= thr && w === 0) {
+        // open, dry-as-ever mud: no crust and no damp
+        CR[i] = 0;
+        const rn = RN[i] - 128;
+        let q = DM0 + (((n2 - 128) * bl) >> 8) + (rn >> 5);
+        q = q < 0 ? 0 : q > 255 ? 255 : q;
+        AI[i] = TN[i] | (q >> 4);
+        Hh[hrow + x] = (((rv << 24) >> 24) * ac + (rv >> 8) * af) >> 8;
+        continue;
+      }
       let cc = n > thr ? (n - thr) * EDGE_GAIN : 0;
       cc = cc > 255 ? 255 : cc;
-      const w = Wt[i];
       Wt[i] = w > steps ? w - steps : 0;
       const ccp = (cc * (255 - w)) >> 8;
       CR[i] = ccp;
@@ -789,7 +808,6 @@ export function draw(display, params) {
       let q = dry + (rn >> 5);
       q = q < 0 ? 0 : q > 255 ? 255 : q;
       AI[i] = TN[i] | (q >> 4);
-      const rv = RLF[r3 + ((x + o3x) & 63)];
       const rl = (((((rv << 24) >> 24) * ac + (rv >> 8) * af) >> 8) * (256 - ccp)) >> 8;
       Hh[hrow + x] = ((rn * ccp) >> 12) + ((ccp * 40) >> 8) - ((cm * 16) >> 8) + rl;
     }
