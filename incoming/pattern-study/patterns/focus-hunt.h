@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Focus Hunt
 // Author:  patternflow-lab
-// Lineage: contrast-detection autofocus, a hill climb on image sharpness that reverses on a drop and hunts about the peak (camera practice, from memory); bokeh discs in the shape of the iris with the light spread over their area, and focus breathing, the angle of view shifting with focus (optics, from memory); the lights, the loop's constants and the drawing original, pattern round 342
+// Lineage: contrast-detection autofocus, a hill climb on image sharpness that reverses on a drop and hunts about the peak (camera practice, from memory); bokeh discs in the shape of the iris, and focus breathing, the angle of view shifting with focus (optics, from memory); automatic exposure holding a mean level (camera practice, from memory); the lights, the loop's constants and the drawing original, pattern round 342
 // Twin:    incoming/pattern-study/patterns/focus-hunt.js (the JavaScript is the source of truth)
 //
 // The device's copy of Focus Hunt, in the form Pattern Lab's C++ export writes:
@@ -10,18 +10,21 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. A frame is thirty lights, each drawn as a splat over its own bounding
-// box into one row of 64 accumulators at a time, so no frame buffer exists.
-// A light costs a table read for the shape, a table read for the profile and
-// three multiply-adds a LED it covers: about 6000 LEDs of box on average at
-// the opening, 34000 at the worst I met (every light out of focus at the
-// widest Spread), and the whole frame is then 8192 tone-table reads. The
-// shape tables (the polygon's distance field on two grids and the round one)
-// and the tone curve come from PFMem, 16 KB, built once in setup() and again
-// for the polygon when Blades changes; the profile and the amplitudes are
-// rebuilt when Rim does, about 2500 integer steps. No libm call runs after
-// setup(), nothing is allocated, the statics come to about 21 KB, and the
-// loop that hunts for focus, the lights' clocks and every division are
-// integers, so the autofocus makes the same decisions as the JavaScript.
+// box into one row of 64 accumulators at a time, so no frame buffer exists. A
+// light costs a table read for the shape, a table read for the profile and
+// three multiply-adds a LED it covers. Counted on the JavaScript twin, the
+// boxes come to 11,600 LEDs a frame at the opening (29,500 at the worst
+// frame) and 17,000 to 19,000 with Spread up (45,000 at the worst), more than
+// the 8192 LEDs because they overlap. On top of that sit 8192 tone-table
+// reads, three interpolations a LED and a haze and veil pass of about 25,000
+// integer steps on a 16 by 32 grid. The shape tables (the polygon's distance field on two grids and the
+// round one), the tone curve and that grid come from PFMem, 24 KB, built once
+// in setup(); the polygon is built again when Blades changes, 130,000 integer
+// steps at 16 blades, and the profile and the amplitudes when Rim does, about
+// 2500. No libm call runs after setup(), nothing is allocated, the statics
+// come to about 23 KB, and the loop that hunts for focus, the lights' clocks,
+// the exposure and every division are integers, so the autofocus makes the
+// same decisions as the JavaScript.
 
 #pragma once
 #include <Arduino.h>
@@ -275,7 +278,7 @@ void buildProfile(int rimq) {
   for (int rq = 1; rq < RQN; rq++) {
     const int s = SC[rq];
     int a = (int)(((int64_t)K0 * 67108864 * ((int64_t)rq * isqrt(rq << 12))) / (aeq[s] * rq * rq));
-    // a light in focus is blown out: up to four times as bright inside 3 LED
+    // a light in focus is blown out: up to twice as bright inside 3 LED
     if (rq < 48) a += (a * (48 - rq)) / 8;
     AMPT[rq] = a;
   }

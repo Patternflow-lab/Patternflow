@@ -1,20 +1,32 @@
 // ===== Patternflow pattern =====
 // Title:   Focus Hunt
 // Family:  autofocus
-// Idea:    A contrast-detection autofocus loop hunts for the focus of a night scene of thirty lights at different depths, stepping the lens, measuring how sharp the picture got, going on when it rose and turning back when it fell, so every light swells into a disc the shape of the aperture and shrinks to a point again as the focus overshoots the peak, settles, and loses it when the lights drift in depth, with the whole frame breathing a little as the lens moves.
+// Idea:    A contrast-detection autofocus loop hunts for the focus of a night scene of thirty lights at different depths: it goes on while the picture gets sharper and turns back when it does not, so the lights swell into discs the shape of the aperture, shrink to points as the lens overshoots the peak and swell again when they drift in depth, with the whole frame breathing a little as the lens moves.
 // Author:  patternflow-lab
 // Date:    2026-12-04
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: contrast-detection autofocus, a hill climb on image sharpness that reverses on a drop and hunts about the peak (camera practice, from memory); bokeh discs in the shape of the iris with the light spread over their area, and focus breathing, the angle of view shifting with focus (optics, from memory); the lights, the loop's constants and the drawing original, pattern round 342
+// Lineage: contrast-detection autofocus, a hill climb on image sharpness that reverses on a drop and hunts about the peak (camera practice, from memory); bokeh discs in the shape of the iris, and focus breathing, the angle of view shifting with focus (optics, from memory); automatic exposure holding a mean level (camera practice, from memory); the lights, the loop's constants and the drawing original, pattern round 342
 // Round:   342
 // ===============================
 // @matrix 64x128
 // @knobs Blades=5..16, Reflex=0..4, Spread=-1..1, Rim=-1..1
 //
-// Knob 1: Blades. How many blades the iris has, from five to nine; every out-of-focus light is a disc of that many sides.
-// Knob 2: Reflex. How hurried the autofocus is.
-// Knob 3: Spread. How far apart in depth the lights are.
-// Knob 4: Rim. The profile of a disc, from bright in the middle at -1 through flat at 0 to a bright rim at 1.
+// Knob 1: Blades. How many blades the iris has, a pentagon at 5, the opening, and almost a circle past 13. Every light that is out of focus is a disc of that many sides, so the knob changes the outline of everything at once. The count is rounded to a whole blade.
+// Knob 2: Reflex. How hurried the autofocus is. It measures about every 0.64 s at 0 and every 0.14 s at 4 (0.30 s at the opening), and its first step is 3% of the lens travel at 0 and 24% at 4. A step that does not help is cut to half at 0 and to 96% at 4, so the low end settles in a step or two and the high end keeps hunting for many seconds before it locks. A lock is held for 3.5 s at 0 and 0.5 s at 4, and it is given up when the sharpness drops 44% below its best at 0 and 9% at 4.
+// Knob 3: Spread. How far apart in depth the lights are. At -1 the depths differ by a fifth of what they do at 1, so one focus brings all thirty to points together and the picture is a field of small lights; at 0, the opening, by two thirds; at 1 the lights stand in five layers of depth and the picture is never sharp all over.
+// Knob 4: Rim. How a disc's light is spread across it. At 0 it is flat, at 1 the middle falls to an eighth and the light gathers at the rim as it does in a lens with a bright edge, at -1 it peaks in the middle and fades to nothing at the edge. The light in a disc is the same all the way, so the knob moves it and does not add any. The opening, 0.06, is flat with a thin bright edge.
+//
+// The picture. Thirty lights shaken loose from a grid of five by six, on a ground that is never quite black: amber, cream, ice blue, rose and orange, dealt out at random from the same thirty each time. Each light has a brightness of its own and sways about its place on clocks of 24 to 86 s. Three in five put themselves out for part of a cycle of 18 to 72 s. Behind them three patches of haze, indigo, umber and teal, drift on clocks of 65 to 159 s, and each light leaks a veil of its own colour that the lens does not focus away. The haze and the veil are laid on a grid of 4 LED cells and drawn up to the panel by interpolation.
+//
+// The lens. One number, the focus, glides to its next target over two thirds of each tick. At every tick the loop adds up how sharp the lights are, each light's brightness squared over the area of its disc, which is large while the lights are small and bright and falls as they swell. It does not see the haze or the veil. If the sum rose by more than the dead band it steps on the same way. If it fell, it turns round and shortens the step. If it did not change, it shortens the step. Under 1% of the travel it locks, and when the sharpness falls away from its best, which happens as the depths drift, it starts over from a coarse step in a random direction. The whole scene drifts in depth on two clocks of 34 s and 60 s and each light on a clock of its own, so the best focus never stays where it was.
+//
+// The disc. A light's radius is 2.5 LED in focus and grows by 32 LED for every turn of the lens it is away from the focus, to at most 22 LED. Its light is not conserved: the brightness falls as the radius to the power -0.5, so a disc ten times wider is a third as bright and still shows, and inside 3 LED a light is up to twice as bright, which blows a sharp one out to white. The frame scales about its centre by up to 3.2% either way as the focus moves, as a lens does when it breathes.
+//
+// The exposure. A slow gain on the whole frame, from 0.35 to 2.5, follows the mean level of the last frame towards 88 of 255, over a few seconds. The lens does not see it. Without it a scene locked in focus was a quarter as bright as the same scene swollen into discs, and the four quarters of a 900 s run differed by 13% at the lowest knobs.
+//
+// The first frame. The clocks and the loop run 30 s of panel time (900 steps of 33 ms) with the knobs as they stand on the first update, so the opening is already mid-hunt, whatever the knobs.
+//
+// The device twin, focus-hunt.h, draws the same frames. Each light is a splat over its own bounding box, one row of 64 accumulators at a time, so no frame buffer exists. A 64 by 64 table gives every cell's distance to the polygon's edge, built from an integer sine whenever Blades changes, so no angle is computed at draw time, and a 256 step profile table, rebuilt when Rim changes, turns the distance into a brightness. Small discs are blended towards a round one of the same area so that a 3 LED light does not turn into a lopsided speck. The clocks count microseconds, every random number is one 32-bit draw, and the loop that hunts for focus is all integers, so a .h that draws esp_random() where this draws Math.random() makes the same decisions, frame for frame.
 
 const W = 64;
 const H = 128;
@@ -257,7 +269,7 @@ function buildProfile(rimq) {
   for (let rq = 1; rq < RQN; rq++) {
     const s = SC[rq];
     let a = Math.floor((K0 * 67108864 * (rq * isqrt(rq << 12))) / (aeq[s] * rq * rq));
-    // a light in focus is blown out: up to four times as bright inside 3 LED
+    // a light in focus is blown out: up to twice as bright inside 3 LED
     if (rq < 48) a += Math.floor((a * (48 - rq)) / 8);
     AMPT[rq] = a;
   }
