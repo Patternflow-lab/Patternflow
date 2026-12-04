@@ -50,8 +50,6 @@ const L_SGROW = [10, 6, 0]; // and a far seed
 const L_RESP = [150, 205, 256]; // how far a gust moves it, Q8
 const L_HAZE = [96, 24, 0]; // how far it fades towards the light, Q8
 const L_BR = [236, 248, 256];
-const L_HALO = [0, 0, 0]; // the glow round a wing, Q8
-const L_GHOST = [0, 0, 0]; // the disc a spinning wing sweeps, Q8
 // wing types: maple, ash, double maple, elm
 const T_CS = [144, 122, 138, 148]; // LED a cell at the near layer, Q8
 const T_SPIN = [256, 380, 218, 0]; // spin against the layer's, Q8
@@ -118,6 +116,7 @@ function newState() {
     BK: new Int32Array(257),
     ROW: new Int32Array(H * 3), HM: new Int32Array(W),
     FB: new Uint8Array(W * H * 3),
+    LUM: new Uint8Array((W * H) >> 1),
   };
 }
 
@@ -664,32 +663,46 @@ function disc(st, cx, cy, rx, ry, amp, tr, tg, tb) {
   }
 }
 
-// a shaft of light from a gap above the panel: a wedge opening downwards as wide as the cone angle says, the same light spread thinner as it widens
+// a shaft of light from a gap above the panel: a wedge opening downwards as wide as the cone angle says, the same light spread thinner as it widens.
+// The shafts are summed in one plane at half the rows, and a pass at the end puts that light on the frame.
 function beam(st, cx, r, amp) {
-  const FB = st.FB;
+  const LUM = st.LUM;
   const half = st.beta >> 1;
   const tq = ((SIN[half & 1023] * 256) / SIN[(half + 256) & 1023]) | 0;
   const cxq = cx >> 4;
   const hw0 = (r >> 2) + 48;
-  for (let y = 0; y < H; y++) {
-    const dy = (y << 4) + 8;
+  for (let y2 = 0; y2 < H >> 1; y2++) {
+    const dy = (y2 << 5) + 16;
     const hw = hw0 + ((dy * tq * 3) >> 9);
     const fade = 236 - ((dy * 9) >> 7);
-    const gain = (2 * hw0 * fade / (hw0 + hw)) | 0;
+    const gm = (((2 * hw0 * fade) / (hw0 + hw) | 0) * amp) >> 8;
     const edge = 48 + (hw >> 2);
     const ek = (65536 / edge) | 0;
     let x0 = (cxq - hw - edge) >> 4, x1 = (cxq + hw + edge) >> 4;
     x0 = x0 < 0 ? 0 : x0;
     x1 = x1 > W - 1 ? W - 1 : x1;
-    let o = (y * W + x0) * 3;
-    for (let x = x0; x <= x1; x++, o += 3) {
+    let o = y2 * W + x0;
+    for (let x = x0; x <= x1; x++, o++) {
       let dx = (x << 4) + 8 - cxq;
       dx = dx < 0 ? -dx : dx;
       const e = hw + edge - dx;
       if (e <= 0) continue;
       let a = (e * ek) >> 8;
       a = a > 256 ? 256 : a;
-      a = (((a * gain) >> 8) * amp) >> 8;
+      const v = LUM[o] + ((a * gm) >> 8);
+      LUM[o] = v > 255 ? 255 : v;
+    }
+  }
+}
+
+function shafts(st) {
+  const LUM = st.LUM, FB = st.FB;
+  let o = 0;
+  for (let y = 0; y < H; y++) {
+    let l = (y >> 1) * W;
+    for (let x = 0; x < W; x++, o += 3, l++) {
+      const a = LUM[l];
+      if (a === 0) continue;
       let v = FB[o] + ((255 * a) >> 8);
       FB[o] = v > 255 ? 255 : v;
       v = FB[o + 1] + ((236 * a) >> 8);
@@ -707,6 +720,7 @@ function bokeh(st) {
   // a heavier shower shakes more gaps open
   const nb = 8 + (((st.count - 6) * 16) / 30 | 0);
   const ns = nb >> 1;
+  st.LUM.fill(0);
   for (let k = 0; k < nb; k++) {
     const sx = SIN[(Math.imul(clk, st.BF1[k]) + st.BP1[k]) >>> 22];
     const sy = SIN[(Math.imul(clk, st.BF2[k]) + st.BP2[k]) >>> 22];
@@ -718,6 +732,7 @@ function bokeh(st) {
     disc(st, cx, cy, st.BR[k], st.BR[k], amp, BTINT[tint], BTINT[tint + 1], BTINT[tint + 2]);
     if (k < ns) beam(st, cx, st.BR[k], ((amp * 14) / (ns + 2)) | 0);
   }
+  shafts(st);
 }
 
 // one sample of one wing
@@ -756,15 +771,6 @@ function drawFruit(st, i) {
   const mu = (SIN[wph] * wa) >> 14;
   const lz = -((st.VX[i] * 7) >> 9);
   const phq = st.PH[i] >>> 22;
-  // a back-lit wing glows into the air round it
-  disc(st, sxq, syq, (cs0 * 21) >> 4, (cs0 * 21) >> 4, L_HALO[lay], 255, 232, 120);
-  if (type !== 3) {
-    // the swept cone ghosts in the air: a ring of the wing's tips, flat when the cone is low, lifted and narrow when it is high
-    const sb = SIN[st.beta & 1023], cb = SIN[(st.beta + 256) & 1023];
-    const rx = (((((cs0 * 30) >> 4) * cb) >> 14) * 13) >> 4;
-    const lift = (((cs0 * 30 * sb) >> 14) * CE) >> 14;
-    disc(st, sxq, syq - ((lift * 3) >> 2), rx, (rx * SE) >> 14, L_GHOST[lay], 255, 204, 84);
-  }
   if (type === 3) {
     // an elm wafer flutters: it tilts to one side and the other and swings the opposite way
     const amp = 114 + ((st.beta * 150) >> 8);
