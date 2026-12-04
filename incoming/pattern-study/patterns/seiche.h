@@ -157,11 +157,11 @@ void rebuildDepth(float depth) {
 // line, the foam under it and the glow over it
 void buildLUT() {
   const int HWq = PFMath::ifloor(HW * 256.0f + 0.5f);
-  // as many bands as asked for, but none under 2 LED thick
+  // as many bands as asked for, but none under 2.4 LED thick
   int N = curN, total = 0, thin = 99;
   for (int i = 0; i < N; i++) total += WT[i];
   for (int i = 0; i < N; i++) thin = thin < WT[i] ? thin : WT[i];
-  while (N > 2 && HWq * thin < 512 * total) {
+  while (N > 2 && HWq * thin < 614 * total) {
     N--;
     total -= WT[N];
     thin = 99;
@@ -303,8 +303,8 @@ void stepWater() {
       int n = ((int)((r >> (10 * c)) & 1023u) - 512) * 2;
       int v = WV[i + c];
       if (i + c >= 36 && i + c < 64) {
-        n = (n * 3) >> 1;
-        v += n - ((v - 32768) >> 10);
+        n = n * 2;
+        v += n - ((v - 32768) >> 9);
       } else {
         v += n - ((v - 32768) >> 11);
       }
@@ -530,7 +530,7 @@ void draw() {
   const int phase = (int)(fl >> 24);
 
   // the light grid, this frame
-  for (int i = 0; i < 28; i++) GR[i] = ((WV[36 + i] - 32768) * 160) >> 15;
+  for (int i = 0; i < 28; i++) GR[i] = ((WV[36 + i] - 32768) * 200) >> 15;
 
   int yFirst = PFMath::ifloor(ys0 - sumA * sc) - 21;
   yFirst = yFirst < 0 ? 0 : yFirst;

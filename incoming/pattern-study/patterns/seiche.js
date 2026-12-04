@@ -11,18 +11,18 @@
 // @matrix 64x128
 // @knobs Mode=1..5, Depth=0.9..2.4, Strata=4..12, Wind=-1..1
 //
-// Knob 1: Mode. Which standing wave the water rocks in. At 1, the opening, the fundamental: the whole body tips from one end to the other with one still line down the middle. At 2 there are two humps and two still lines, at 5 five humps. Between whole numbers two neighbouring modes rock together, each at its share, so the picture glides from one pattern to the next. Every mode keeps ringing in the background, so turning the knob shows each at its current swing at once; the neighbours of the chosen mode sound faintly at about a quarter.
-// Knob 2: Depth. How deep the water is, in quarters of the tank's width: 0.8 is a shallow tank 24 LED deep, 2 at the opening 60 LED, 3 is 90 LED. Shallow, the waves are slow (a swing of the fundamental takes about 12 s at 0.8, 6.7 s at 2), the bands tilt as a whole and slide sideways a long way; deep, the motion hugs the surface, the lower bands stay flat and the shorter modes ring faster.
-// Knob 3: Strata. How many bands of dye the water holds, 4 at the opening and 12 at most, each in its own colour and in uneven thickness (11 LED thick at 12 with the water 90 LED deep, never under 2). More bands cut the water into finer stripes and show more of how it bends.
-// Knob 4: Wind. A steady wind along the tank, from -1 (blowing left) to 1 (blowing right), 0.06 at the opening. It piles the water against the downwind end and the surface stands tilted, up to 10 LED up at one end and down at the other. Turn it back and the tilted water is let go and rocks, mostly in the fundamental, until it settles level again.
+// Knob 1: Mode. Which standing wave the water rocks in, 1 to 5. At 1, the opening, the fundamental: the whole body tips from one end to the other with one still line down the middle. At 2 there are two humps and two still lines, at 5 five humps. Between whole numbers two neighbouring modes rock together, each at its share, so the picture glides from one pattern to the next. Every mode keeps ringing in the background, so turning the knob shows each at its current swing at once; the neighbours of the chosen mode show at about a quarter.
+// Knob 2: Depth. How deep the water stands, 0.9 to 2.4: 39 LED, 86 LED at the opening, 103 LED. Shallow, the waves are slow (a swing of the fundamental takes 9.5 s at 0.9, 7.2 s at 2) and the bands tilt as a whole and slide a long way sideways; deep, the motion hugs the surface, the lower bands stay flat and mode 2 swings in 4.6 s.
+// Knob 3: Strata. How many bands of dye the water holds, 4 at the opening and 12 at most, each in its own colour and in uneven thickness (the thinnest 5 LED at 12 bands in the deepest water). A band is never left under 2.4 LED: in shallow water the last ones are given up, so 0.9 holds 10 at most. More bands cut the water into finer stripes and show more of how it bends.
+// Knob 4: Wind. A steady wind along the tank, from -1 (blowing left) to 1 (blowing right), 0.06 at the opening. It piles the water against the downwind end, and the surface at the two ends stands 11 to 14 LED off its rest level at the extremes. Turn it back and the tilted water is let go and rocks, mostly in the fundamental, until it settles level again.
 //
-// The picture. A glass tank seen from the side, the panel's width: two LED walls and a floor in pale steel, dark air above and the water below, laid down in bands of dye (coral, indigo, cream, teal, ochre, plum, aqua, violet, rose, pine, sand, night) with soft edges, darker with depth. The surface is a bright line two LED thick with a pale foam under it and a faint glow over it. Above each still line of a sounding mode a thin light climbs from the water.
+// The picture. A glass tank seen from the side, the panel's width: two LED walls and a floor in steel blue, dark air above and the water below, laid down in bands of dye (coral, indigo, cream, teal, ochre, plum, aqua, violet, rose, pine, sand, night) with soft edges, darker with depth. The surface is a bright line two LED thick with a pale foam under it and a faint glow over it. Above each still line of a sounding mode a thin light climbs from the water. The dye does not stand still: each band swings between two hues, the edges between bands drift, streaks of lighter and darker dye creep along each band at a pace of their own, and a coarse grid of light moves over the water.
 //
-// The water. Each of six modes is a damped oscillator, w^2 = g k tanh(k h) with k = n pi / L, so the periods are not whole multiples of each other and the picture does not come round again. A mode's surface is a cos(k x), and the water below it moves by the exact linear field: up and down by a sinh(k (z + h)) / sinh(k h) profile, to and fro by a cosh(k (z + h)) / sinh(k h) one, so the motion dies away with depth and is purely sideways under a still line. Every LED is coloured by the dye that is there: the label it would have at rest, found from the displacement at the place the water came from. The tank is drawn twice as deep as its true shape, which is why the sideways slide is half the vertical.
+// The water. Each of six modes is a damped oscillator, w^2 = g k tanh(k h) with k = n pi / L, so the periods are not whole multiples of each other and the picture does not come round again. A mode's surface is a cos(k x), and the water below it moves by the exact linear field: up and down by a sinh(k (z + h)) / sinh(k h) profile, to and fro by a cosh(k (z + h)) / sinh(k h) one, so the motion dies away with depth and is purely sideways under a still line. Every LED is coloured by the dye that is there: the label it would have at rest, found from the displacement at the place the water came from. The water is drawn four times as high as the dispersion relation has it, so the bands bend through the whole column, and the sideways slide is divided by four to match.
 //
-// The pushes. About every 2.4 to 11.6 s a paddle at a random place along the tank, or a gust from one side, gives the modes a kick of random strength: a paddle excites each mode by the value of its cosine at that place, a gust the odd modes, mostly the first. The modes lose about a third of their swing every ten seconds, the higher ones faster, and the kicks are sized so each settles at about the same swing. The sum of all the swings is held to a surface slope of 0.7 and a depth in which no band folds over.
+// The pushes. About every 2.4 to 11.6 s a paddle at a random place along the tank, or a gust from one side, gives the modes a kick of random strength: a paddle excites each mode by the value of its cosine at that place, a gust the odd modes, mostly the first. The first mode loses its swing by a factor of e in 30 s, the sixth in 5.5 s, and the kicks are sized so each settles at about the same swing. The swings are held so that together they come to no more than 36 percent of the depth, the surface slope stays under 1 and no band folds over.
 //
-// The device twin, seiche.h, draws the same frames: the cosine and sine of every mode along the tank are tables of Q14 integers built at load, the depth profiles are Q12 tables rebuilt when Depth moves (from two exponentials a mode, not a sinh a row), the colours are a table indexed by the label in quarter LED, and the time is microseconds in 16.666 ms steps. Each kick is four 32-bit draws, so a .h that draws esp_random() where this draws Math.random() matches it.
+// The device twin, seiche.h, draws the same frames: the cosine and sine of every mode along the tank are tables of Q14 integers built at load, the depth profiles are Q12 tables rebuilt when Depth moves (from two exponentials a mode, not a sinh a row), the colours are a table indexed by the label in quarter LED, and the time is microseconds in 16.666 ms steps. The first update draws one 32-bit number for the dyes and then runs 60 s of water; each kick is four more, so a .h that draws esp_random() where this draws Math.random() matches it.
 
 const W = 64;
 const H = 128;
@@ -167,11 +167,11 @@ function rebuildDepth(st, depth) {
 function buildLUT(st) {
   const HWq = Math.floor(st.HW * 256 + 0.5);
   const bq = st.bq;
-  // as many bands as asked for, but none under 2 LED thick
+  // as many bands as asked for, but none under 2.4 LED thick
   let N = st.N, total = 0, thin = 99;
   for (let i = 0; i < N; i++) total += WT[i];
   for (let i = 0; i < N; i++) thin = thin < WT[i] ? thin : WT[i];
-  while (N > 2 && HWq * thin < 512 * total) {
+  while (N > 2 && HWq * thin < 614 * total) {
     N--;
     total -= WT[N];
     thin = 99;
@@ -305,9 +305,9 @@ function step(st) {
       let n = (((r >>> (10 * c)) & 1023) - 512) * 2;
       let v = st.V[i + c];
       if (i + c >= 36 && i + c < 64) {
-        // the light changes faster: about 17 s
-        n = (n * 3) >> 1;
-        v += n - ((v - 32768) >> 10);
+        // the light changes faster: about 8 s
+        n = n * 2;
+        v += n - ((v - 32768) >> 9);
       } else v += n - ((v - 32768) >> 11);
       st.V[i + c] = v < 0 ? 0 : v > 65535 ? 65535 : v;
     }
@@ -428,7 +428,7 @@ export function draw(display, params) {
 
   // the light grid, this frame
   const GR = st.GR, RV = st.RV;
-  for (let i = 0; i < 28; i++) GR[i] = ((st.V[36 + i] - 32768) * 160) >> 15;
+  for (let i = 0; i < 28; i++) GR[i] = ((st.V[36 + i] - 32768) * 200) >> 15;
 
   const yFirst = Math.max(0, Math.floor(st.ys0 - sumA * sc) - 21);
   const sv = [0, 0, 0, 0, 0, 0], dh = [0, 0, 0, 0, 0, 0];
