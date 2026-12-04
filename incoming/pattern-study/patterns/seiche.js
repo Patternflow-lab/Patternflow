@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Seiche
 // Family:  seiche
-// Idea:    Wind has dropped on a closed tank of water laid down in bands of dye, and the whole body of it rocks end to end in standing waves that obey the real dispersion relation, so the surface tips up on one side and down on the other while every band bends with the water that carries it, deep bands barely, and under the still lines of the wave the bands only slide sideways.
+// Idea:    Wind has dropped on a closed tank of water laid down in bands of dye, and the whole body rocks end to end in standing waves that obey the real dispersion relation, so each band bends with the water that carries it, the deep ones barely, and under a still line of a wave a band only slides sideways.
 // Author:  patternflow-lab
 // Date:    2026-12-04
 // SPDX-License-Identifier: CC-BY-SA-4.0
