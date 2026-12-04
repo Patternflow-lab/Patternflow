@@ -9,7 +9,7 @@
 // Round:   341
 // ===============================
 // @matrix 64x128
-// @knobs Dome=0..1, Rocking=1..3, Fracture=0..1, Lamellae=0.75..1
+// @knobs Dome=0..1, Rocking=1..3, Fracture=0..1, Inclusions=0..0.6
 //
 // Knob 1: Dome. The shape of the polished face. At 0, the opening, it is a flat slab of grains that lean every which way, so each grain flashes at its own moment as the stone rocks and the sparks hop about; turned up the face rises into a cabochon, the angle of the surface changes from the middle to the edge, the grains lean less and the flash becomes a front of colour, blue on its near side and red on its far, that sweeps across the dome and breaks into grains at its edge.
 // Knob 2: Rocking. How wide the stone is rocked, from a 40 step swing at 1 to a 120 step swing at 3 (one flash is 44 steps across): 2 at the opening. A small rock keeps the same grains flashing and fading in place, a wide one runs through all of them and the colours climb from blue to red inside each as it passes.
@@ -27,7 +27,7 @@ const H = 128;
 const NP = 8192;
 const NF = 200; // cells of the mosaic
 const NEMAX = 720; // walls between cells
-const NCK = 18; // cleavage cracks
+const NCK = 14; // cleavage cracks
 
 const SIN = new Int16Array(1024); // Q14, 1024 steps a turn
 for (let i = 0; i < 1024; i++) SIN[i] = Math.round(Math.sin((i * 2 * Math.PI) / 1024) * 16384);
@@ -210,7 +210,7 @@ function build(st) {
     let x = rr(st, W) << 8, y = rr(st, H) << 8;
     const fam = rr(st, 2);
     let a = (a0 + (fam ? 245 : 0) + rr(st, 41) - 20) & 1023;
-    const len = 14 + rr(st, 32), drift = rr(st, 3) - 1;
+    const len = 12 + rr(st, 30), drift = rr(st, 7) - 3;
     for (let s = 0; s < len; s++) {
       const cs = SIN[(a + 256) & 1023], sn = SIN[a & 1023], xi = x >> 8, yi = y >> 8;
       mark(st, xi, yi, k + 1);
@@ -218,7 +218,7 @@ function build(st) {
       else mark(st, xi + 1, yi, k + 1);
       x += cs >> 6;
       y += sn >> 6;
-      if (s % 5 === 4) a = (a + drift) & 1023;
+      if (s % 4 === 3) a = (a + drift) & 1023;
     }
   }
   st.ready = true;
@@ -248,15 +248,15 @@ export function update(dt, input, params) {
   if (!params.st) params.st = newState();
   const st = params.st;
   if (!st.ready) build(st);
-  const kv = (input && input.knobValues) || [0, 2, 0, 0.75];
+  const kv = (input && input.knobValues) || [0, 2, 0, 0.06];
   const k1 = kv[0] < 0 ? 0 : kv[0] > 1 ? 1 : kv[0];
   const k2 = kv[1] < 1 ? 1 : kv[1] > 3 ? 3 : kv[1];
   const k3 = kv[2] < 0 ? 0 : kv[2] > 1 ? 1 : kv[2];
-  const k4 = kv[3] < 0.75 ? 0.75 : kv[3] > 1 ? 1 : kv[3];
+  const k4 = kv[3] < 0 ? 0 : kv[3] > 0.6 ? 0.6 : kv[3];
   const dk = Math.floor(k1 * 256);
   const amp = Math.floor(k2 * 40 + 0.5);
   const cap = 1 + Math.floor((1 - k3) * 4 + 0.5);
-  st.nact = 2 + Math.floor(k3 * 16 + 0.5);
+  st.nact = 2 + Math.floor(k3 * 12 + 0.5);
   const thr4 = Math.floor(k4 * 256);
   if (cap !== st.cap) merge(st, cap);
 
@@ -308,7 +308,7 @@ export function update(dt, input, params) {
     const ox = ((ox0 * ca - oy0 * sa) >> 14) + ((aw * SIN[st.gx[r] >>> 22]) >> 14), oy = ((ox0 * sa + oy0 * ca) >> 14) + ((aw * SIN[st.gy[r] >>> 22]) >> 14);
     st.orx[f] = ox;
     st.ory[f] = oy;
-    const bear = st.rnk[r] < thr4 ? 1 : 0;
+    const bear = st.rnk[r] < thr4 ? 0 : 1;
     st.bear[f] = bear;
     st.spc[f] = st.spc0[r];
     st.amp[f] = bear ? st.amp0[r] : 90;
@@ -323,9 +323,9 @@ export function update(dt, input, params) {
       st.bg[f] = (l * 235) >> 8;
       st.bb[f] = (l * 287) >> 8;
     } else {
-      const l = 36 + L;
-      st.br[f] = (l * 232) >> 8;
-      st.bg[f] = (l * 244) >> 8;
+      const l = 34 + L;
+      st.br[f] = (l * 240) >> 8;
+      st.bg[f] = (l * 248) >> 8;
       st.bb[f] = l;
     }
   }
@@ -373,9 +373,9 @@ export function draw(display, params) {
         } else {
           const q2 = q * 2 > 255 ? 255 : q * 2;
           const a = (PROF[q2] * st.amp[g]) >> 8;
-          r += (150 * a) >> 8;
-          gg += (175 * a) >> 8;
-          b += (215 * a) >> 8;
+          r += (165 * a) >> 8;
+          gg += (178 * a) >> 8;
+          b += (196 * a) >> 8;
         }
       }
       display.setPixel(x, y, r > 255 ? 255 : r, gg > 255 ? 255 : gg, b > 255 ? 255 : b);
