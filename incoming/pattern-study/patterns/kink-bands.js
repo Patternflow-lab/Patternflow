@@ -35,7 +35,7 @@ const VQ = 12885; // conveyor 3.0 LED/s: (us * VQ) >> 16 is Q16 LED
 const GQ = 1311; // creep 0.3 LED/s
 const CQ = 24159; // glints 5.5 LED/s
 const HZ0 = 39322; // hinge thickness 2.4 LED in Q14
-const LA = [120, 102, 58]; // brightness change of each channel per unit of sin(theta), Q8
+const LA = [92, 78, 44]; // brightness change of each channel per unit of sin(theta), Q8
 
 // half-angle sine and cosine in Q14, index = half-angle in 1/8 degree (up to 30 degrees)
 const HSIN = new Int32Array(241);
@@ -48,6 +48,15 @@ for (let i = 0; i <= 240; i++) {
 
 const fl = (a, b) => Math.floor(a / b);
 
+// the tilt of the whole stack, Obliquity: sine and cosine in Q14, index = degrees times four, up to 22
+const WSIN = new Int32Array(89);
+const WCOS = new Int32Array(89);
+for (let i = 0; i <= 88; i++) {
+  const a = ((i / 4) * Math.PI) / 180;
+  WSIN[i] = Math.round(Math.sin(a) * 16384);
+  WCOS[i] = Math.round(Math.cos(a) * 16384);
+}
+
 const hash32 = (n) => {
   n = Math.imul(n ^ (n >>> 16), 0x7feb352d);
   n = Math.imul(n ^ (n >>> 15), 0x846ca68b);
@@ -59,11 +68,11 @@ const hash32 = (n) => {
 const PROF = new Uint32Array(2048);
 {
   const BASE = [
-    [190, 192, 199], // pearl
-    [212, 206, 190], // cream
-    [158, 136, 142], // rose-grey
-    [84, 86, 96], // graphite
-    [164, 174, 190], // pale blue-grey
+    [182, 184, 192], // pearl
+    [204, 198, 184], // cream
+    [152, 130, 137], // rose-grey
+    [80, 82, 92], // graphite
+    [158, 168, 184], // pale blue-grey
   ];
   let pos = 0;
   let li = 0;
@@ -134,6 +143,9 @@ function newState() {
     clk: 0,
     gd: 0,
     k1q: 0,
+    wf: 1000,
+    ws: 0,
+    wc: 16384,
     ee: 768,
     th4: 100,
     ivl: 8000000,
@@ -159,7 +171,8 @@ function nucleate(st) {
   }
   if (slot < 0) return;
   // at Obliquity 0 a band is mostly of the other sense than the last one; at 1 always the first sense
-  const pplus = fl((st.lastSg > 0 ? 200 : 800) * (1000 - st.k1q), 1000) + st.k1q;
+  const kb = st.k1q * 1700 > 1000000 ? 1000 : fl(st.k1q * 1700, 1000);
+  const pplus = fl((st.lastSg > 0 ? 200 : 800) * (1000 - kb), 1000) + kb;
   st.act[slot] = 1;
   st.cx[slot] = r2 % 64;
   st.cy[slot] = y0 * 65536;
@@ -206,6 +219,10 @@ export function update(dt, input, params) {
   st.ee = fl((1400 + k2q) * 256 + 500, 1000);
   st.th4 = 96 + fl(144 * k4q + 500, 1000);
   st.ivl = fl(8000000 * 1000, k3q);
+  st.wf = fl((700 + fl(600 * k4q, 1000)) * (1000 - fl(450 * st.k1q, 1000)), 1000);
+  const w4 = fl(88 * st.k1q, 1000);
+  st.ws = WSIN[w4];
+  st.wc = WCOS[w4];
   if (!st.ready) {
     st.ready = true;
     for (let i = 0; i < PRE_STEPS; i++) step(st, PRE_US);
@@ -218,7 +235,7 @@ export function draw(display, params) {
   const st = params.st;
 
   // each band this frame
-  const minor = st.k1q >= 850 ? 0 : fl((850 - st.k1q) * 65536, 850);
+  const minor = st.k1q >= 600 ? 0 : fl((600 - st.k1q) * 65536, 600);
   let nb = 0;
   for (let b = 0; b < NB; b++) {
     if (!st.act[b]) continue;
@@ -229,10 +246,12 @@ export function draw(display, params) {
     hi = fl(hi * amp, 65536);
     if (hi < 1) continue;
     const sh = HSIN[hi], ch = HCOS[hi], sgn = st.sg[b];
-    const mx = sgn * sh, my = ch;
-    const kap = 2 * mx;
+    const mx0 = sgn * sh, my0 = ch;
+    const kap = 2 * mx0;
+    // the band's normal turned with the stack
+    const mx = fl(st.wc * mx0 + st.ws * my0, 16384), my = fl(st.wc * my0 - st.ws * mx0, 16384);
     const ky = fl(2 * sh * sh, ch);
-    const wq4 = 40 + fl((st.wt[b] - 40) * gw, 65536);
+    const wq4 = 40 + fl((fl(st.wt[b] * st.wf, 1000) - 40) * gw, 65536);
     const Wd = wq4 * 1024;
     const hz = HZ0 * 3 > Wd ? fl(Wd, 3) : HZ0;
     const n = nb++;
@@ -248,12 +267,14 @@ export function draw(display, params) {
     st.BDF[n] = fl(kap * Wd, 4096);
     st.BPF[n] = fl(ky * Wd, 4096);
     // shading: tilt of the layers, and the hinge lines scaled by how far the band has opened
-    const stheta = sgn * fl(2 * sh * ch, 16384);
+    const sth = sgn * fl(2 * sh * ch, 16384);
+    const cm1 = -fl(2 * sh * sh, 16384);
+    const dsin = fl(st.ws * cm1 + st.wc * sth, 16384);
     let hs = hi * 683;
     hs = hs > 65536 ? 65536 : hs;
     hs = fl(hs * o, 65536);
     for (let c = 0; c < 3; c++) {
-      const tilt = fl(stheta * LA[c], 16384);
+      const tilt = fl(dsin * LA[c], 16384);
       const dark = fl((c === 0 ? -100 : c === 1 ? -90 : -70) * hs, 65536);
       const bright = fl((c === 0 ? 80 : c === 1 ? 72 : 60) * hs, 65536);
       const darkA = fl((c === 0 ? 0 : c === 1 ? 2 : 6) * hs, 65536);
@@ -273,6 +294,9 @@ export function draw(display, params) {
   const zOff = (z) => (z === 3 ? 0 : z === 1 ? 4 : 8);
 
   const ee = st.ee;
+  const ws4 = st.ws * 4, wc4 = st.wc * 4;
+  const bm0 = fl(st.ws * LA[0], 16384), bm1 = fl(st.ws * LA[1], 16384), bm2 = fl(st.ws * LA[2], 16384);
+  const ysin = fl(st.yacc * st.ws, 16384), ycos = fl(st.yacc * st.wc, 16384);
   const AN = new Int32Array(NB), AU = new Int32Array(NB), ZN = new Int32Array(NB);
   const CT = new Int32Array(NB), CS = new Int32Array(NB), CP = new Int32Array(NB), CSP = new Int32Array(NB);
   const ECOL = new Int32Array(64 + 8), EK = new Int32Array(64 + 8), ED = new Int32Array(64 + 8);
@@ -297,7 +321,7 @@ export function draw(display, params) {
     }
     // running sums at column 0
     let A = 0, B = 0, SL = 0, SP = 0;
-    msum[0] = msum[1] = msum[2] = 256;
+    msum[0] = 256 + bm0; msum[1] = 256 + bm1; msum[2] = 256 + bm2;
     asum[0] = asum[1] = asum[2] = 0;
     let ne = 0;
     for (let k = 0; k < na; k++) {
@@ -315,7 +339,7 @@ export function draw(display, params) {
             c = fl(t - ua + mx - 1, mx);
             d = 1;
           }
-        } else if (ua >= t) {
+        } else if (mx < 0 && ua >= t) {
           c = fl(ua - t, -mx) + 1;
           d = -1;
         }
@@ -347,14 +371,15 @@ export function draw(display, params) {
       const nextc = e < ne ? ECOL[e] : 64;
       if (nextc > cur) {
         // emit columns cur .. nextc - 1
-        const phi = (cur << 16) + phi0 - A - SL * cur;
-        const psi = (y << 16) + psi0 + B + SP * cur;
-        const dphi = 65536 - SL;
-        let T = fl((phi - st.gd) * ee, 256) | 0;
+        const phi = cur * wc4 - y * ws4 + phi0 - A - SL * cur;
+        const psi = cur * ws4 + y * wc4 + psi0 + B + SP * cur;
+        const dphi = wc4 - SL;
+        let T = fl((phi - st.gd + ysin) * ee, 256) | 0;
         const dT = fl(dphi * ee, 256) | 0;
-        let S = (psi - st.yacc + st.clk) | 0;
-        const dS = SP;
-        const mR = msum[0], mG = msum[1], mB = msum[2], aR = asum[0], aG = asum[1], aB = asum[2];
+        let S = (psi - ycos + st.clk) | 0;
+        const dS = ws4 + SP;
+        const mR = msum[0] < 0 ? 0 : msum[0], mG = msum[1] < 0 ? 0 : msum[1], mB = msum[2] < 0 ? 0 : msum[2];
+        const aR = asum[0], aG = asum[1], aB = asum[2];
         for (let x = cur; x < nextc; x++) {
           const w = PROF[(T >>> 16) & 2047];
           const f = w >>> 24;
