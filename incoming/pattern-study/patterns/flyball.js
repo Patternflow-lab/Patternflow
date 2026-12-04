@@ -12,19 +12,19 @@
 // @knobs Droop=2.4..8, Lag=0..4, Load=3..7, Heft=0..1
 //
 // Knob 1: Droop. How far the engine may sag before the governor is at the end of its throw, 2.4 to 8, opening 2.4. It sets the lever: the fulcrum post stands 17.4 LED from the left edge at 2.4 and slides to 12.5 at 8, so the valve end of the lever moves 0.69 of the collar's travel at 2.4 and 0.21 at 8, and the loop gain is 2.5 over Droop. A belt thrown on at 2.4 sags the engine 2.3 percent (3 LED on the chart) and closes the arms 4 degrees. At 8 the same belt sags it 6.8 percent (9 LED) and closes them 13 degrees. From 5 up the loop does not hunt at Load 3 even with Lag 4 and Heft 1, and at Load 7 and Droop 8 the valve cannot make the step up: the arms sit on their inner stop and the engine runs 22 percent slow.
-// Knob 2: Lag. Slack and delay between the collar and the valve, 0 to 4, opening 2. A unit is 0.14 s of delay (0.28 s at the opening, 0.56 s at 4) and 3 LED of slot in the valve end of the lever, which is 3 LED long at 0, 9 at the opening and 15 at 4, and its plate swells from 2.5 LED round to 4. The pin rides in the slot, and the signal has to cross the slack at every turn. At the opening a belt step dips the speed 4.9 percent and it settles at 1.8. At 2.5 it still settles. From 3 the loop hunts with no belt at all, 21 percent peak to peak at a period of 2.9 s, and at 4 29 percent at 3.5 s with the arms slamming into their stops a sixth of the time.
-// Knob 3: Load. The size of the belts, 3 to 7, opening 3. A belt is that many LED thick, and it wraps the half of the flywheel's rim it touches in a leather arc as wide, so the wheel's outline is 15 LED in radius at 3 and 19 at 7. Each step of the load (a belt on or off) is 0.03 of the engine's full load times Load, which at Droop 2.4 and Lag 0 sags the engine 2.3 percent at 3 and 5.4 at 7, 3 and 7 LED on the chart.
-// Knob 4: Heft. The mass of the balls, 0 to 1, opening 0.06. The balls grow from 3.5 LED in radius to 5.25, the copper arms from 2.5 LED thick to 4, and the arms' own swing slows from a period of 1.3 s to 2.9 s at the same damping. At Lag 2 the loop settles up to 0.2 and hunts from 0.3, 16 percent peak to peak, and at 1 it swings 35 percent over 3.6 s with the arms on their stops 15 percent of the time.
+// Knob 2: Lag. Slack and delay between the collar and the valve, 0 to 4, opening 2. A unit is 0.14 s of delay (0.28 s at the opening, 0.56 s at 4) and 3 LED of slot in the valve end of the lever, which is 3 LED long at 0, 9 at the opening and 15 at 4, and its plate swells from 2.5 LED in radius to 4. The pin rides in the slot, and the signal has to cross the slack at every turn. At the opening a belt step rings a swing or two and settles. From 2.7 the loop starts to hunt with no belt at all and from 2.85 it never stops: a swing of 22 percent peak to peak every 2.9 s at 3, and at 4 about 25 percent every 3.5 s with the arms on their stops 15 percent of the time.
+// Knob 3: Load. The size of the belts, 3 to 7, opening 3. A belt is that many LED thick, and it wraps the half of the flywheel's rim it touches in a leather arc as wide, so the wheel's outline is 15 LED in radius at 3 and 19 at 7. Each belt adds a drag of 0.03 times Load against the 0.5 of steam the engine needs at its setpoint, which at Droop 2.4 and Lag 0 sags the engine 2.3 percent at 3 and 5.4 at 7, 3 and 7 LED on the chart.
+// Knob 4: Heft. The mass of the balls, 0 to 1, opening 0.06. The balls grow from 3.5 LED in radius to 5.25, the copper arms from 2.5 LED thick to 4, and the arms' own swing slows from a period of 1.3 s to 2.9 s at the same damping. At Lag 2 the loop settles up to 0.25 and hunts from 0.3, every 2.7 s at 0.5, and at 1 it swings 37 percent over 3.6 s with the arms on their stops 15 percent of the time. At 1 even Lag 0 hunts, every 2.8 s.
 //
 // The picture. An engine room seen from the front. At the top the governor: a spindle with a brass hub, two red enamel balls on copper arms, and brass links to a collar. Under it a steam pipe with a dark bore and dashes of steam in it, a butterfly valve in its housing at the left, a gauge on a riser at the right, and a grey lever on a post that joins the collar's hanger to the valve's rod. Below the pipe a flywheel with six teal spokes stands in the light of a furnace at the lower left, which flickers on clocks of 1.30 and 0.71 s. The bottom third is cream paper with a dark blue ink trace and a red pen. Every part is at least two LED thick and nothing is lettered.
 //
-// The loop. Whole numbers in Q20, stepped 100 times a second. Steam from the chest pulls the engine's speed up, and the belts and the friction pull it down. The balls follow a second order lag toward the angle that speed would hold them at, where the cosine falls by 2.4 per unit of speed, and stop at 75 and 12 degrees from the spindle; at the setpoint they hang at 51.7. The collar's cosine goes through a delay line of up to 56 steps and across the slack to the valve, which eases into its stops as 1.5 x minus 2 x cubed. The steam chest takes 0.12 s to follow the valve and the engine follows the chest. The gauge reads the chest and the butterfly turns with the valve.
+// The loop. Whole numbers in Q20, stepped 100 times a second. Steam from the chest pulls the engine's speed up, and the belts and the friction pull it down. The balls follow a second order lag toward the angle that speed would hold them at, where the cosine falls by 2.4 per unit of speed, and stop at 75 and 12 degrees from the spindle; at the setpoint they hang at 51.7. The collar's cosine goes through a delay line of up to 56 steps and across the slack to the valve, which eases into its stops as 1.5 x minus 2 x cubed. The steam chest takes 0.12 s to follow the valve and the engine follows the chest. The gauge reads the chest and the butterfly turns with the valve. The fire's draught swells and falls on two clocks of 37.0 and 23.3 s, so the steam an open valve passes is 0.86 to 1.14 of its size, the furnace's light follows it, and the engine never settles to the same place twice.
 //
 // The belts. The picture opens with one belt on the right of the flywheel. Every 6 to 25 s, drawn at random, the load changes: from one belt a coin throws a second on from the left or the first off, and from two belts or none the next event brings it back to one. The very first event is always the second belt, so the picture opens with a step on the chart. A belt slides on or off in 0.6 s and its cleats creep at the engine's speed.
 //
-// The chart. Engine speed goes into a 512 entry history every 50 ms. The paper shows the last 15 s in 60 columns of 0.25 s and scrolls in sixteenths of a column, with a rule every 4 s. The setpoint is the rust line at row 108, one percent of speed is 1.3 LED, and the trace is 3 LED thick, so it can swing 11 percent either way before it meets the edge of the paper. The loop is first run 40 s ahead, 4000 steps, with the first load event 30 to 36 s in, so the chart opens holding a step.
+// The chart. Engine speed goes into a 512 entry history every 50 ms. The paper shows the last 15 s in 60 columns of 0.25 s, the trace read between samples so that it slides and does not step, with a rule every 4 s. The setpoint is the rust line at row 108, one percent of speed is 1.3 LED, and the trace is 3 LED thick, so it can swing 11 percent either way before it meets the edge of the paper. The loop is first run 40 s ahead, 4000 steps, with the first load event 30 to 36 s in, so the chart opens holding a step.
 //
-// The device twin, flyball.h, draws the same frames: the loop is integers with 64 bit products, the sine and the sphere's shading come from integer tables, nothing in a LED costs a library call, and each load event draws one or two 32 bit numbers, so a .h that draws esp_random() where this draws Math.random() matches it frame for frame.
+// The device twin, flyball.h, draws the same frames: the loop is integers with 64 bit products, the sine and the sphere's shading come from integer tables, nothing in a LED costs a library call, and every random number is a 32 bit draw (one or two for a load event, one for each of the draught's clocks at the start), so a .h that draws esp_random() where this draws Math.random() matches it frame for frame.
 
 const W = 64;
 const H = 128;
@@ -138,7 +138,7 @@ function newState() {
     w: ONE, c: C0, cv: 0, head: 0, bk: 0, yr: 0, s: HALF, v: HALF, q: ONE, nt: 1, tl: 0,
     ring: new Int32Array(64).fill(C0),
     chart: new Int16Array(512).fill(4096), ch: 0,
-    phi: 0, fw: 0, bp: 0, stm: 0, g1: 0x1234567, g2: 0x7654321,
+    phi: 0, fw: 0, bp: 0, stm: 0, g1: 0x1234567, g2: 0x7654321, p1: 0, p2: 0, sup: ONE,
     kv: 0, rho: 0, nd: 0, sl: 0, wa2: 0, za: 0, dL: 0, belt: 2, slot: 0,
     fb: new Uint8Array(W * H * 3),
   };
@@ -181,8 +181,12 @@ function step(st) {
   // the valve eases into its stops: 1.5 x - 2 x^3
   st.v = HALF + mulq(1572864, st.yr) - 2 * mulq(mulq(st.yr, st.yr), st.yr);
 
+  // the fire's draught swells and falls on two clocks of 37.0 and 23.3 s: the steam an open valve passes is 0.86 to 1.14 of its size
+  st.p1 = (st.p1 + 1160000) >>> 0;
+  st.p2 = (st.p2 + 1843000) >>> 0;
+  st.sup = ONE + 6 * SIN[st.p1 >>> 22] + 3 * SIN[st.p2 >>> 22];
   // steam chest, then the engine
-  st.s += mulq(st.v - st.s, ALPHA);
+  st.s += mulq(mulq(st.v, st.sup) - st.s, ALPHA);
   st.w += mulq(st.s - load - mulq(FRIC, st.w), KE);
   st.w = st.w < WMIN ? WMIN : st.w > WMAX ? WMAX : st.w;
 
@@ -227,6 +231,8 @@ export function update(dt, input, params) {
   if (!st.ready) {
     st.ready = true;
     st.tl = 30000000 + (rnd32() >>> 16) * 92;
+    st.p1 = rnd32();
+    st.p2 = rnd32();
     for (let i = 0; i < 4000; i++) step(st);
   }
 
@@ -484,7 +490,7 @@ export function draw(display, params) {
   ball(HX, HY, 36, 3, 256);
 
   // the furnace's light
-  const fk = 205 + ((SIN[st.g1 >>> 22] * 30) >> 14) + ((SIN[st.g2 >>> 22] * 20) >> 14);
+  const fk = ((205 + ((SIN[st.g1 >>> 22] * 30) >> 14) + ((SIN[st.g2 >>> 22] * 20) >> 14)) * st.sup) >> 20;
   for (let y = 56; y < 90; y++)
     for (let x = 0; x < W; x++) {
       const g = (GL[(y - 56) * 64 + x] * fk) >> 8;

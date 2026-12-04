@@ -10,20 +10,20 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. The governor is a loop of integers in Q20 stepped 100 times a second,
-// three or four steps a frame: the engine, the steam chest, a delay line of
-// the collar signal, the slack, the valve and the balls as a second order lag,
-// each a few multiplies, and the load events each draw two or three 32-bit
-// numbers. The first update runs the loop 40 s ahead once, 4000 steps, so the
-// chart already holds a load step. A frame is a 64 by 128 picture laid in a
-// 24 KB buffer from PFMem: a few rows of background, then about forty round
-// bars, spheres and rings, each a loop over its own box with one multiply pair
-// a LED and a divide only on its soft edge, the furnace's light as a 34 row
-// table scaled by two sines, and the chart's 60 columns read from a 512 entry
-// history. Tables setup() builds: a 1024-step sine and a sphere profile made
-// of integers, a 1025-entry arm table, seven 32-step material ramps and the
-// furnace table, about 8 KB. No libm call runs after setup() (nor in it),
-// nothing is allocated after it, and the clocks are 32-bit integers that wrap
-// by themselves.
+// one or two steps a frame: the balls as a second order lag, a delay line and
+// slack for the collar's signal, the valve, the steam chest fed through two
+// sines of the fire's draught, and the engine, each a few multiplies. Each load
+// event draws one or two 32-bit numbers. The first update runs the loop 40 s
+// ahead, 4000 steps, so the chart already holds a load step. A frame is a 64 by
+// 128 picture laid in a 24 KB buffer from PFMem: a few rows of background, then
+// about forty round bars, spheres and rings, each a loop over its own box with
+// a multiply pair a LED (two divides more for a sphere's normal) and one divide
+// on its soft edge, the furnace's light as a 34 row table scaled by one number,
+// and the chart's 60 columns read from a 512 entry history. setup() builds a
+// 1024-step sine and a sphere profile out of integers, a 1025-entry arm table,
+// seven 32-step material ramps and the furnace table, about 10 KB in all. No
+// libm call runs in setup() or after it, nothing is allocated after it, and
+// the clocks are 32-bit integers that wrap by themselves.
 
 #pragma once
 #include <Arduino.h>
@@ -100,7 +100,8 @@ int nt = 1, head = 0, ch = 0;
 int32_t tl = 0;
 int32_t dline[64];
 int16_t chart[512];
-uint32_t phi = 0, fw = 0, bp = 0, stm = 0, g1 = 0x1234567u, g2 = 0x7654321u;
+uint32_t phi = 0, fw = 0, bp = 0, stm = 0, g1 = 0x1234567u, g2 = 0x7654321u, p1 = 0, p2 = 0;
+int32_t sup = ONE;
 int32_t kvg = 0, rho = 0, wa2 = 0, za = 0, dL = 0, sl = 0;
 int nd = 0, belt = 2, slot = 0, h256 = 0;
 uint8_t* fb = nullptr;  // the frame being built, 64 by 128 by 3, from PFMem
@@ -175,8 +176,12 @@ void step() {
   // the valve eases into its stops: 1.5 x - 2 x^3
   v = HALF + mulq(1572864, yr) - 2 * mulq(mulq(yr, yr), yr);
 
+  // the fire's draught swells and falls on two clocks of 37.0 and 23.3 s
+  p1 += 1160000u;
+  p2 += 1843000u;
+  sup = ONE + 6 * SIN[p1 >> 22] + 3 * SIN[p2 >> 22];
   // steam chest, then the engine
-  s += mulq(v - s, ALPHA);
+  s += mulq(mulq(v, sup) - s, ALPHA);
   w += mulq(s - ld - mulq(FRIC, w), KE);
   w = w < WMIN ? WMIN : w > WMAX ? WMAX : w;
 
@@ -242,7 +247,7 @@ void setup() {
   nt = 1; head = 0; ch = 0; tl = 0;
   for (int i = 0; i < 64; i++) dline[i] = C0;
   for (int i = 0; i < 512; i++) chart[i] = 4096;
-  phi = 0; fw = 0; bp = 0; stm = 0; g1 = 0x1234567u; g2 = 0x7654321u;
+  phi = 0; fw = 0; bp = 0; stm = 0; g1 = 0x1234567u; g2 = 0x7654321u; p1 = 0; p2 = 0; sup = ONE;
 }
 
 void update(float dt, const InputFrame& input) {
@@ -268,6 +273,8 @@ void update(float dt, const InputFrame& input) {
   if (!ready) {
     ready = true;
     tl = 30000000 + (int32_t)(esp_random() >> 16) * 92;
+    p1 = esp_random();
+    p2 = esp_random();
     for (int i = 0; i < 4000; i++) step();
   }
 
@@ -599,7 +606,7 @@ void draw() {
   ball(HX, HY, 36, 3, 256);
 
   // the furnace's light
-  const int fk = 205 + ((SIN[g1 >> 22] * 30) >> 14) + ((SIN[g2 >> 22] * 20) >> 14);
+  const int fk = ((205 + ((SIN[g1 >> 22] * 30) >> 14) + ((SIN[g2 >> 22] * 20) >> 14)) * sup) >> 20;
   for (int y = 56; y < 90; y++)
     for (int x = 0; x < W; x++) {
       const int g = (GL[(y - 56) * 64 + x] * fk) >> 8;
