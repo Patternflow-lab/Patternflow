@@ -60,8 +60,8 @@ const SIN = new Int16Array(2048);
 }
 
 // where the mills start, how they drift (Q10 a step), how far and how fast they wobble, how their size swells
-const X0 = [32768, 12288, 52224, 20480, 43008, 7168];
-const Y0 = [49152, 108544, 20480, 82944, 118784, 14336];
+const X0 = [32768, 30720, 12288, 52224, 14336, 50176];
+const Y0 = [32768, 98304, 65536, 65536, 8192, 122880];
 const VX = [12, -10, 8, -14, 6, -8];
 const VY = [18, 14, -16, 12, -20, 10];
 const WA = [6144, 5120, 7168, 4096, 6144, 5120];
@@ -174,6 +174,7 @@ function newState() {
     alane: new Int16Array(NA), adir: new Int8Array(NA), alock: new Uint8Array(NA), aage: new Uint16Array(NA),
     cnt: new Int32Array(NS), quota: new Int32Array(NS),
     dx: new Int32Array(NS), dy: new Int32Array(NS), cx: new Int32Array(NS), cy: new Int32Array(NS),
+    ox: new Int32Array(NS), oy: new Int32Array(NS),
     pa: new Uint32Array(NS), pb: new Uint32Array(NS), pq: new Uint32Array(NS), pr: new Uint32Array(NS),
     R10: new Int32Array(NS), NL: new Int32Array(NS), ff: new Int32Array(NS),
     rng: 0, bp: 0, acc: 0, dpos: 0, dacc: 0, tick: 0,
@@ -210,12 +211,36 @@ function slots(st) {
     st.pb[k] = (st.pb[k] + PB[k]) >>> 0;
     st.pq[k] = (st.pq[k] + PQ[k]) >>> 0;
     st.pr[k] = (st.pr[k] + PR[k]) >>> 0;
-    st.cx[k] = (st.dx[k] + ((SIN[st.pa[k] >>> 21] * WA[k]) >> 14)) & XM;
-    st.cy[k] = (st.dy[k] + ((SIN[st.pb[k] >>> 21] * WB[k]) >> 14)) & YM;
     const c = st.cnt[k];
     st.R10[k] = RT[c];
     st.NL[k] = NLT[c];
     st.ff[k] = Math.floor((SPD0 * 2608) / RT[c]);
+  }
+  // two rings that overlap push their centres apart, and the push fades over about eight seconds
+  for (let i = 0; i < NS; i++) {
+    for (let j = i + 1; j < NS; j++) {
+      if (st.cnt[i] < 8 || st.cnt[j] < 8) continue;
+      const ddx = ((st.cx[i] - st.cx[j] + 32768) & XM) - 32768;
+      const ddy = ((st.cy[i] - st.cy[j] + 65536) & YM) - 65536;
+      const aq = ddx < 0 ? -ddx : ddx, bq = ddy < 0 ? -ddy : ddy;
+      let d = aq > bq ? aq + ((bq * 3) >> 3) : bq + ((aq * 3) >> 3);
+      const lim = ((st.R10[i] + st.R10[j]) * 3) >> 2;
+      if (d < lim) {
+        if (d < 1) d = 1;
+        const push = (lim - d) >> 8;
+        const nx = ((ddx * push) / d) | 0, ny = ((ddy * push) / d) | 0; // truncated, as an integer divide
+        st.ox[i] += nx;
+        st.oy[i] += ny;
+        st.ox[j] -= nx;
+        st.oy[j] -= ny;
+      }
+    }
+  }
+  for (let k = 0; k < NS; k++) {
+    st.ox[k] -= st.ox[k] >> 9;
+    st.oy[k] -= st.oy[k] >> 9;
+    st.cx[k] = (st.dx[k] + ((SIN[st.pa[k] >>> 21] * WA[k]) >> 14) + st.ox[k]) & XM;
+    st.cy[k] = (st.dy[k] + ((SIN[st.pb[k] >>> 21] * WB[k]) >> 14) + st.oy[k]) & YM;
   }
   quotas(st);
 }
@@ -247,8 +272,8 @@ function place(st, i, mode, k, rn) {
 function prime(st) {
   st.rng = rnd32() | 1;
   for (let k = 0; k < NS; k++) {
-    st.dx[k] = (X0[k] + (rnd(st) & 16383) - 8192) & XM;
-    st.dy[k] = (Y0[k] + (rnd(st) & 32767) - 16384) & YM;
+    st.dx[k] = (X0[k] + (rnd(st) & 8191) - 4096) & XM;
+    st.dy[k] = (Y0[k] + (rnd(st) & 16383) - 8192) & YM;
     st.pa[k] = Math.imul(k + 1, 0x2545f491) >>> 0;
     st.pb[k] = Math.imul(k + 3, 0x9e3779b1) >>> 0;
     st.pq[k] = Math.imul(k + 5, 0x7f4a7c15) >>> 0;

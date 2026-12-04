@@ -60,8 +60,8 @@ float breakout = 0.06f;
 
 int16_t SIN[2048];  // Q14, 2048 steps a turn
 
-static const int32_t X0[NS] = {32768, 12288, 52224, 20480, 43008, 7168};
-static const int32_t Y0[NS] = {49152, 108544, 20480, 82944, 118784, 14336};
+static const int32_t X0[NS] = {32768, 30720, 12288, 52224, 14336, 50176};
+static const int32_t Y0[NS] = {32768, 98304, 65536, 65536, 8192, 122880};
 static const int32_t VX[NS] = {12, -10, 8, -14, 6, -8};
 static const int32_t VY[NS] = {18, 14, -16, 12, -20, 10};
 static const int32_t WA[NS] = {6144, 5120, 7168, 4096, 6144, 5120};
@@ -92,7 +92,7 @@ uint8_t am[NA], aslot[NA], alock[NA];
 int8_t adir[NA];
 uint16_t aage[NA];
 int32_t cnt[NS], quota[NS];
-int32_t dx[NS], dy[NS], cx[NS], cy[NS];
+int32_t dx[NS], dy[NS], cx[NS], cy[NS], ox[NS], oy[NS];
 uint32_t pa[NS], pb[NS], pq[NS], pr[NS];
 int32_t R10[NS], NL[NS], ff[NS];
 int32_t colA[W], colB[W];
@@ -227,12 +227,36 @@ inline void slots() {
     pb[k] += PB[k];
     pq[k] += PQ[k];
     pr[k] += PR[k];
-    cx[k] = (dx[k] + ((SIN[pa[k] >> 21] * WA[k]) >> 14)) & XM;
-    cy[k] = (dy[k] + ((SIN[pb[k] >> 21] * WB[k]) >> 14)) & YM;
     const int c = cnt[k];
     R10[k] = RT[c];
     NL[k] = NLT[c];
     ff[k] = (SPD0 * 2608) / RT[c];
+  }
+  // two rings that overlap push their centres apart, and the push fades over about eight seconds
+  for (int i = 0; i < NS; i++) {
+    for (int j = i + 1; j < NS; j++) {
+      if (cnt[i] < 8 || cnt[j] < 8) continue;
+      const int ddx = ((cx[i] - cx[j] + 32768) & XM) - 32768;
+      const int ddy = ((cy[i] - cy[j] + 65536) & YM) - 65536;
+      const int aq = ddx < 0 ? -ddx : ddx, bq = ddy < 0 ? -ddy : ddy;
+      int d = aq > bq ? aq + ((bq * 3) >> 3) : bq + ((aq * 3) >> 3);
+      const int lim = ((R10[i] + R10[j]) * 3) >> 2;
+      if (d < lim) {
+        if (d < 1) d = 1;
+        const int push = (lim - d) >> 8;
+        const int nx = (ddx * push) / d, ny = (ddy * push) / d;
+        ox[i] += nx;
+        oy[i] += ny;
+        ox[j] -= nx;
+        oy[j] -= ny;
+      }
+    }
+  }
+  for (int k = 0; k < NS; k++) {
+    ox[k] -= ox[k] >> 9;
+    oy[k] -= oy[k] >> 9;
+    cx[k] = (dx[k] + ((SIN[pa[k] >> 21] * WA[k]) >> 14) + ox[k]) & XM;
+    cy[k] = (dy[k] + ((SIN[pb[k] >> 21] * WB[k]) >> 14) + oy[k]) & YM;
   }
   quotas();
 }
@@ -413,8 +437,8 @@ void step() {
 void prime() {
   rng = esp_random() | 1u;
   for (int k = 0; k < NS; k++) {
-    dx[k] = (X0[k] + (int)(rnd() & 16383) - 8192) & XM;
-    dy[k] = (Y0[k] + (int)(rnd() & 32767) - 16384) & YM;
+    dx[k] = (X0[k] + (int)(rnd() & 8191) - 4096) & XM;
+    dy[k] = (Y0[k] + (int)(rnd() & 16383) - 8192) & YM;
     pa[k] = (uint32_t)(k + 1) * 0x2545f491u;
     pb[k] = (uint32_t)(k + 3) * 0x9e3779b1u;
     pq[k] = (uint32_t)(k + 5) * 0x7f4a7c15u;
