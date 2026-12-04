@@ -9,12 +9,13 @@
 // into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. A LED is integer arithmetic: the two floors' depth steps along the row
-// by adding a constant, so the part of each hit that changes per LED is one
-// add, and what is left is two integer divisions for the hit distances, a
-// handful of table reads for the swell and about thirty multiplies. No libm call
-// runs after setup(), nothing is allocated, and the statics come to about 3 KB.
-// The clocks are 32-bit integers that wrap by themselves.
+// Cost. A LED is integer arithmetic. The two floors' w steps along a row by one
+// add each, the swells and the soft shadows are worked out at every eighth LED
+// of a row and stepped between, and the reciprocals the Fold mapping needs
+// come from a 1024-entry table, so there is no division after setup() and a
+// LED costs about twenty multiplies. No libm call runs after setup(), nothing
+// is allocated, and the statics come to about 7 KB. The clocks are 32-bit
+// integers that wrap by themselves.
 
 #pragma once
 #include <Arduino.h>
@@ -53,8 +54,8 @@ const int BG[3] = {10, 8, 34};
 int bitsI = 4, n12 = 1556, g12 = 819, f12 = 246;
 
 // the clocks, turns in 32 bits
-uint32_t cY1, cY2, cP, cR, cOx, cOz, cTA, cTB, cWa1, cWa2, cWb1, cWb2, cPa1, cPa2, cPb1, cPb2;
-uint32_t cEA, cEB, cOf, cH, cPu, cPv, cL, cCa, cCb, cCx, cMA, cMB;
+uint32_t cY1, cY2, cP, cR, cOx, cOz, cTA, cTB, cWa1, cWa2, cWb1, cPa1, cPa2, cPb1;
+uint32_t cEA, cEB, cOf, cH, cPu, cPv, cL, cCa, cCb, cCx, cMA, cMB, cSd1, cSd2, cSp1, cSp2;
 
 // the stair numbers of the row above, for the edge test
 int32_t prevA[FRAME_W];
@@ -78,11 +79,11 @@ void setup() {
   for (int i = 0; i < 1024; i++)
     SIN[i] = (int16_t)PFMath::ifloor(sinf((float)i * (TWO_PI / 1024.0f)) * 16384.0f + 0.5f);
   for (int i = 0; i < 1024; i++) RC[i] = (uint32_t)(17179869184ULL / (uint64_t)(1024 + i));
-  cY1 = 0xdae155aeu; cY2 = 0x8001a135u; cP = 0x20ec4110u; cR = 0x64eaa12fu; cOx = 0x9628dcc2u; cOz = 0xb3697539u;
-  cTA = 0xd00f9d44u; cTB = 0x618707d3u; cWa1 = 0xc1036b16u; cWa2 = 0xdb6c277du; cWb1 = 0x53ddc2b8u; cWb2 = 0xde3f26b7u;
-  cPa1 = 0x76efd4aau; cPa2 = 0x99f27c01u; cPb1 = 0xc740a56cu; cPb2 = 0x442c61dbu;
-  cEA = 0xf0102d7eu; cEB = 0x50af76c5u; cOf = 0x35a1c9e7u; cH = 0x7a3d91c5u; cPu = 0x2f6b8d04u; cPv = 0xb70e3c59u;
-  cL = 0x4e91b23au; cCa = 0x0c7d5e19u; cCb = 0xd1a2603fu; cCx = 0x8f3b17c6u; cMA = 0x1b8c4f02u; cMB = 0xc3e6a771u;
+  cY1 = 0x518095d2u; cY2 = 0x3d2a3b09u; cP = 0xeefa88d4u; cR = 0x8e605e23u; cOx = 0x0e40ad26u; cOz = 0xa36ae24du;
+  cTA = 0x388c1f48u; cTB = 0xfe0b3a07u; cWa1 = 0x46ceafbau; cWa2 = 0x581bfbd1u; cWb1 = 0x739902fcu; cPa1 = 0x5d00822bu;
+  cPa2 = 0xdf85b18eu; cPb1 = 0x31d58b95u; cEA = 0x7b7167f0u; cEB = 0xd70ada8fu; cOf = 0xd30806a2u; cH = 0xcc4dd599u;
+  cPu = 0x7b6ec224u; cPv = 0x97ed2733u; cL = 0x451342f6u; cCa = 0xf51d5dddu; cCb = 0x8ce7c598u; cCx = 0x08c68c17u;
+  cMA = 0x78943a8au; cMB = 0x22c2e861u; cSd1 = 0x5a64664cu; cSd2 = 0xd1b66d3bu; cSp1 = 0x3cfb015eu; cSp2 = 0x79e77925u;
   for (int x = 0; x < FRAME_W; x++) {
     prevA[x] = 0;
     prevB[x] = 0;
@@ -115,11 +116,9 @@ void update(float dt, const InputFrame& input) {
   cWa1 += us * 29u;
   cWa2 += us * 37u;
   cWb1 -= us * 31u;
-  cWb2 += us * 43u;
   cPa1 += us * 83u;
   cPa2 -= us * 71u;
   cPb1 += us * 109u;
-  cPb2 -= us * 89u;
   cEA += us * 23u;
   cEB -= us * 19u;
   cOf += us * 21u;
@@ -132,6 +131,10 @@ void update(float dt, const InputFrame& input) {
   cCx += us * 55u;
   cMA += us * 33u;
   cMB -= us * 39u;
+  cSd1 += us * 17u;
+  cSd2 -= us * 13u;
+  cSp1 += us * 73u;
+  cSp2 -= us * 79u;
 }
 
 void draw() {
@@ -176,12 +179,13 @@ void draw() {
   const int ry0 = (sp << 6) - 63 * hXy + 127 * hYy;
   const int rz0 = (fz << 6) - 63 * hXz + 127 * hYz;
 
-  // the two planes, each through the point the panel's middle looks at, tilted its own way
-  const int tl = 1311 + ((5734 * g12) >> 12);
+  // the two planes, each through the point the panel's middle looks at, the second leaning a little further than the first
+  const int tlA = (3600 * (12288 + (sinq(cMA) >> 2))) >> 14;
+  const int tlD = ((100 + ((((5800 * g12) >> 12) * g12) >> 12)) * (12288 + (sinq(cMB) >> 2))) >> 14;
   const int oh = 16384 + (sinq(cH) >> 2);
-  const int tlA = (tl * (12288 + (sinq(cMA) >> 2))) >> 14, tlB = (tl * (12288 + (sinq(cMB) >> 2))) >> 14;
   const int sxA = (tlA * cosq(cTA)) >> 14, szA = (tlA * sinq(cTA)) >> 14;
-  const int sxB = (tlB * cosq(cTB)) >> 14, szB = (tlB * sinq(cTB)) >> 14;
+  const int sxB = sxA + ((tlD * cosq(cTB)) >> 14), szB = szA + ((tlD * sinq(cTB)) >> 14);
+  const int kg = 900 + ((((g12 * g12) >> 12) * 3) >> 2);
   const int cB = (((((g12 * g12) >> 12) * 3277) >> 12) * sinq(cOf)) >> 14;
   const int pu = (sinq(cPu) * 6554) >> 14, pv = (sinq(cPv) * 14000) >> 14;
   const int pfx = fx + ((pu * rtx) >> 14) - ((pv * upx) >> 14);
@@ -205,44 +209,52 @@ void draw() {
   const int dWAy = (int)(((int64_t)dAy * invA) >> 12), dWBy = (int)(((int64_t)dBy * invB) >> 12);
   int rowWA = (int)(((int64_t)rowDA * invA) >> 12), rowWB = (int)(((int64_t)rowDB * invB) >> 12);
 
-  // the swell on each plane: two waves, each running its own way
+  // the swell: two waves on the ground both floors share and one more on the second floor
   const int kA1x = (66560 * cosq(cWa1)) >> 14, kA1z = (66560 * sinq(cWa1)) >> 14;
   const int kA2x = (38400 * cosq(cWa2)) >> 14, kA2z = (38400 * sinq(cWa2)) >> 14;
   const int kB1x = (53760 * cosq(cWb1)) >> 14, kB1z = (53760 * sinq(cWb1)) >> 14;
-  const int kB2x = (46080 * cosq(cWb2)) >> 14, kB2z = (46080 * sinq(cWb2)) >> 14;
-  const int oA1 = (int)(cPa1 >> 22), oA2 = (int)(cPa2 >> 22), oB1 = (int)(cPb1 >> 22), oB2 = (int)(cPb2 >> 22);
+  const int oA1 = (int)(cPa1 >> 22), oA2 = (int)(cPa2 >> 22), oB1 = (int)(cPb1 >> 22);
   const int LX = (cosq(cL) * 9830) >> 14, LZ = (sinq(cL) * 9830) >> 14;
   const int lA1 = (kA1x * LX + kA1z * LZ) >> 14, lA2 = (kA2x * LX + kA2z * LZ) >> 14;
-  const int lB1 = (kB1x * LX + kB1z * LZ) >> 14, lB2 = (kB2x * LX + kB2z * LZ) >> 14;
   const int tdA = 236 - (((sxA * LX + szA * LZ) >> 14) >> 6), tdB = 236 - (((sxB * LX + szB * LZ) >> 14) >> 6);
+  // broad soft shadows drifting over both floors
+  const int kS1x = (26000 * cosq(cSd1)) >> 14, kS1z = (26000 * sinq(cSd1)) >> 14;
+  const int kS2x = (17000 * cosq(cSd2)) >> 14, kS2z = (17000 * sinq(cSd2)) >> 14;
+  const int oS1 = (int)(cSp1 >> 22), oS2 = (int)(cSp2 >> 22);
 
-  // what the swell does to w (a factor of 1 + g) and to the light (u), worked out at every eighth LED of a row and
-  // stepped between: far off the swells are finer than a LED, so they fade out between 5 and 16 units
+  // what the swell does to w (a factor of 1 + g) and what the light does to the colour (u), worked out at every eighth
+  // LED of a row and stepped between
   int gA = 0, gB = 0, uA = 0, uB = 0;
   auto lattice = [&](int rx, int ry, int rz, int WpA, int WpB) {
     gA = 0; gB = 0; uA = 0; uB = 0;
     if ((ry >> 6) < 256) return;
     const int Wm = WpA >= 256 ? WpA : WpB;
+    int far = (Wm - 400) >> 2;
+    if (far <= 0) return;
+    far = far > 256 ? 256 : far;
+    const int tw = rcp(Wm);
+    const int X6 = ox6 + ((tw * (rx >> 6)) >> 18), Z6 = oz6 + ((tw * (rz >> 6)) >> 18);
+    const int ps1 = ((X6 * kS1x + Z6 * kS1z) >> 14) + oS1, ps2 = ((X6 * kS2x + Z6 * kS2z) >> 14) + oS2;
+    const int sd = (34 + (((SIN[ps1 & 1023] + (SIN[ps2 & 1023] >> 1)) * 22) >> 14)) * far >> 8;
+    uA = sd; uB = sd;
     int fade = (Wm - 1000) >> 3;
     if (fade <= 0) return;
     fade = fade > 256 ? 256 : fade;
-    const int tw = rcp(Wm);
-    const int X6 = ox6 + ((tw * (rx >> 6)) >> 18), Z6 = oz6 + ((tw * (rz >> 6)) >> 18);
     const int pa1 = ((X6 * kA1x + Z6 * kA1z) >> 14) + oA1;
     const int pa2 = ((X6 * kA2x + Z6 * kA2z) >> 14) + oA2;
     const int pb1 = ((X6 * kB1x + Z6 * kB1z) >> 14) + oB1;
-    const int pb2 = ((X6 * kB2x + Z6 * kB2z) >> 14) + oB2;
     const int hA = (((SIN[pa1 & 1023] + ((SIN[pa2 & 1023] * 9830) >> 14)) * 2600) >> 14) * fade >> 8;
-    const int hB = (((SIN[pb1 & 1023] + ((SIN[pb2 & 1023] * 8192) >> 14)) * 2600) >> 14) * fade >> 8;
+    const int hB = hA + ((((((SIN[pb1 & 1023] * 2600) >> 14) * fade >> 8) * kg) >> 12));
     gA = hA + ((hA * hA) >> 14);
     gB = hB + ((hB * hB) >> 14);
-    uA = (((((SIN[(pa1 + 256) & 1023] * lA1) >> 14) + (((SIN[(pa2 + 256) & 1023] * lA2) >> 14) * 9830 >> 14)) * fade >> 8) >> 9);
-    uB = (((((SIN[(pb1 + 256) & 1023] * lB1) >> 14) + (((SIN[(pb2 + 256) & 1023] * lB2) >> 14) * 8192 >> 14)) * fade >> 8) >> 9);
+    const int sl = (((((SIN[(pa1 + 256) & 1023] * lA1) >> 14) + (((SIN[(pa2 + 256) & 1023] * lA2) >> 14) * 9830 >> 14)) * fade >> 8) >> 9);
+    uA += sl;
+    uB += sl;
   };
 
   // what each plane's interpolation gets wrong: a slope of its own
-  const int exA = sinq(cEA) >> 4, eyA = sinq(cEA * 3u) >> 5;
-  const int exB = sinq(cEB) >> 4, eyB = sinq(cEB * 3u) >> 5;
+  const int exA = sinq(cEA) >> 3, eyA = sinq(cEA * 3u) >> 4;
+  const int exB = sinq(cEB) >> 3, eyB = sinq(cEB * 3u) >> 4;
 
   int rowRx = rx0, rowRy = ry0, rowRz = rz0;
 
@@ -278,8 +290,8 @@ void draw() {
           }
           if (aA != NONE || aB != NONE) {
             int shA = 236, shB = 236;
-            if (aA != NONE) { shA = tdA - (uAq >> 3); shA = shA < 176 ? 176 : shA > 256 ? 256 : shA; }
-            if (aB != NONE) { shB = tdB - (uBq >> 3); shB = shB < 176 ? 176 : shB > 256 ? 256 : shB; }
+            if (aA != NONE) { shA = tdA - (uAq >> 3); shA = shA < 150 ? 150 : shA > 256 ? 256 : shA; }
+            if (aB != NONE) { shB = tdB - (uBq >> 3); shB = shB < 150 ? 150 : shB > 256 ? 256 : shB; }
             int sh;
             if (aB == NONE || (aA != NONE && (aA >> 8) < (aB >> 8))) { r = CA[0]; g = CA[1]; b = CA[2]; sh = shA; }
             else if (aA == NONE || (aB >> 8) < (aA >> 8)) { r = CB[0]; g = CB[1]; b = CB[2]; sh = shB; }

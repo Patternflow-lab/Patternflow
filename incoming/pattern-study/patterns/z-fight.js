@@ -1,20 +1,26 @@
 // ===== Patternflow pattern =====
 // Title:   Z-Fight
 // Family:  zbuffer
-// Idea:    work in progress
+// Idea:    Two floors lie almost on top of each other under a wandering camera, and every LED asks a depth buffer of only a few bits which of the two is nearer, so the stairs of one floor cut across the stairs of the other in curved bands, teal where one wins, coral where the other does and cream where the two stairs tie.
 // Author:  patternflow-lab
 // Date:    2026-12-04
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: work in progress
+// Lineage: z-fighting, the flicker of two nearly coincident surfaces in a depth buffer, with the hyperbolic 1/z depth mapping and the linear W-buffer as its alternative (the names and the mappings from memory); the tilted floors, the wandering pivot, the swell on each floor and the drawing original, pattern round 342
 // Round:   342
 // ===============================
 // @matrix 64x128
 // @knobs Bits=4..8, Near=0.5..4, Gap=0.2..1, Fold=0..1
 //
-// Knob 1: Bits. work in progress
-// Knob 2: Near. work in progress
-// Knob 3: Gap. work in progress
-// Knob 4: Fold. work in progress
+// Knob 1: Bits. How many bits the depth buffer keeps, 4 to 8, rounded: 16 stairs at the opening 4 and 256 at 8. With few stairs the two floors fight in wide curved bands; with many each floor holds its own region and the fight shrinks to a thin seam where they cross.
+// Knob 2: Near. The near plane, 0.5 to 4, opening 2: 0.095 to 0.76 times the camera's height. Raised, it clips the floor right in front of the camera and the stairs crowd into what is left.
+// Knob 3: Gap. How far the two floors part, 0.2 to 1, opening 0.2. Each leans by a slope of 0.15 at 0.2 and 0.43 at 1, and the second floor is lifted above and sunk below the first by up to a fifth of the camera's height at 1, so a low Gap lays them nearly flat on each other and a high one cuts them into wedges.
+// Knob 4: Fold. The depth mapping, 0 to 1, opening 0.06. At 0 the buffer is the usual 1/z one, fine near and coarse far; at 1 it is a straight line in z, which crowds the stairs towards the horizon and turns the near field into one wide tie. In between the two mappings are mixed.
+//
+// The picture. A deep teal floor and a coral floor, cream where their stairs tie, and a dark ground above the horizon. The camera slides and turns, each floor leans and turns its own way, and each carries two slow swells that bend the stairs. Light shading follows how a floor leans and how its swell faces a lamp that walks round. The clocks run from 33 s to 226 s a turn, none a multiple of another, so the picture never comes back the same.
+//
+// The buffer. Each LED looks along a ray, finds where it meets each floor and keeps w = 1/z in fixed point. A plane makes w affine in the LED, so it is stepped by adding, and the stairs of a plane without a swell are straight. The depth is cut to Bits bits; the smaller stair wins and equal stairs tie. Each floor also carries a slope error of its own, the interpolation a rasteriser would make, which is what staggers the ties. Where a stair is narrower than about four LED the edge blends towards the tie colour so it does not alias.
+//
+// The device twin, z-fight.h, draws the same frames: the swells are worked out at every eighth LED of a row and stepped between, the reciprocals come from a table of 1024 entries, and the clocks count microseconds, so nothing in a LED costs a division or a library call.
 
 const W = 64;
 const H = 128;
@@ -49,9 +55,11 @@ const cosq = (ph) => sinq((ph + 0x40000000) >>> 0);
 
 function newState() {
   return {
-    cY1: 0xdae155ae, cY2: 0x8001a135, cP: 0x20ec4110, cR: 0x64eaa12f, cOx: 0x9628dcc2, cOz: 0xb3697539,
-    cTA: 0xd00f9d44, cTB: 0x618707d3, cWa1: 0xc1036b16, cWa2: 0xdb6c277d, cWb1: 0x53ddc2b8, cWb2: 0xde3f26b7,
-    cPa1: 0x76efd4aa, cPa2: 0x99f27c01, cPb1: 0xc740a56c, cPb2: 0x442c61db, cEA: 0xf0102d7e, cEB: 0x50af76c5, cOf: 0x35a1c9e7, cH: 0x7a3d91c5, cPu: 0x2f6b8d04, cPv: 0xb70e3c59, cL: 0x4e91b23a, cCa: 0x0c7d5e19, cCb: 0xd1a2603f, cCx: 0x8f3b17c6, cMA: 0x1b8c4f02, cMB: 0xc3e6a771,
+    cY1: 0x518095d2, cY2: 0x3d2a3b09, cP: 0xeefa88d4, cR: 0x8e605e23, cOx: 0x0e40ad26, cOz: 0xa36ae24d,
+    cTA: 0x388c1f48, cTB: 0xfe0b3a07, cWa1: 0x46ceafba, cWa2: 0x581bfbd1, cWb1: 0x739902fc, cPa1: 0x5d00822b,
+    cPa2: 0xdf85b18e, cPb1: 0x31d58b95, cEA: 0x7b7167f0, cEB: 0xd70ada8f, cOf: 0xd30806a2, cH: 0xcc4dd599,
+    cPu: 0x7b6ec224, cPv: 0x97ed2733, cL: 0x451342f6, cCa: 0xf51d5ddd, cCb: 0x8ce7c598, cCx: 0x08c68c17,
+    cMA: 0x78943a8a, cMB: 0x22c2e861, cSd1: 0x5a64664c, cSd2: 0xd1b66d3b, cSp1: 0x3cfb015e, cSp2: 0x79e77925,
     prevA: new Int32Array(W), prevB: new Int32Array(W),
     kv: [4, 2, 0.2, 0.06],
   };
@@ -78,11 +86,9 @@ export function update(dt, input, params) {
   st.cWa1 = (st.cWa1 + Math.imul(us, 29)) >>> 0;
   st.cWa2 = (st.cWa2 + Math.imul(us, 37)) >>> 0;
   st.cWb1 = (st.cWb1 - Math.imul(us, 31)) >>> 0;
-  st.cWb2 = (st.cWb2 + Math.imul(us, 43)) >>> 0;
   st.cPa1 = (st.cPa1 + Math.imul(us, 83)) >>> 0;
   st.cPa2 = (st.cPa2 - Math.imul(us, 71)) >>> 0;
   st.cPb1 = (st.cPb1 + Math.imul(us, 109)) >>> 0;
-  st.cPb2 = (st.cPb2 - Math.imul(us, 89)) >>> 0;
   st.cEA = (st.cEA + Math.imul(us, 23)) >>> 0;
   st.cEB = (st.cEB - Math.imul(us, 19)) >>> 0;
   st.cOf = (st.cOf + Math.imul(us, 21)) >>> 0;
@@ -95,6 +101,10 @@ export function update(dt, input, params) {
   st.cCx = (st.cCx + Math.imul(us, 55)) >>> 0;
   st.cMA = (st.cMA + Math.imul(us, 33)) >>> 0;
   st.cMB = (st.cMB - Math.imul(us, 39)) >>> 0;
+  st.cSd1 = (st.cSd1 + Math.imul(us, 17)) >>> 0;
+  st.cSd2 = (st.cSd2 - Math.imul(us, 13)) >>> 0;
+  st.cSp1 = (st.cSp1 + Math.imul(us, 73)) >>> 0;
+  st.cSp2 = (st.cSp2 - Math.imul(us, 79)) >>> 0;
 }
 
 export function draw(display, params) {
@@ -152,11 +162,12 @@ export function draw(display, params) {
   const rz0 = (fz << 6) - 63 * hXz + 127 * hYz;
 
   // ---- the two planes, each through the point the panel's middle looks at, tilted its own way
-  const tl = 1311 + ((5734 * g12) >> 12);
+  const tlA = (3600 * (12288 + (sinq(st.cMA) >> 2))) >> 14;
+  const tlD = ((100 + ((((5800 * g12) >> 12) * g12) >> 12)) * (12288 + (sinq(st.cMB) >> 2))) >> 14;
   const oh = 16384 + (sinq(st.cH) >> 2); // the camera's height, 0.75 to 1.25
-  const tlA = (tl * (12288 + (sinq(st.cMA) >> 2))) >> 14, tlB = (tl * (12288 + (sinq(st.cMB) >> 2))) >> 14;
   const sxA = (tlA * cosq(st.cTA)) >> 14, szA = (tlA * sinq(st.cTA)) >> 14;
-  const sxB = (tlB * cosq(st.cTB)) >> 14, szB = (tlB * sinq(st.cTB)) >> 14;
+  const sxB = sxA + ((tlD * cosq(st.cTB)) >> 14), szB = szA + ((tlD * sinq(st.cTB)) >> 14);
+  const kg = 900 + ((((g12 * g12) >> 12) * 3) >> 2); // how much of the second floor's own swell shows: a fifth of it at Gap 0.2, nearly all at 1
   const cB = (((((g12 * g12) >> 12) * 3277) >> 12) * sinq(st.cOf)) >> 14;
   // the point where the planes cross at Gap 0 wanders over the panel: the ray through it, in Q14
   const pu = (sinq(st.cPu) * 6554) >> 14, pv = (sinq(st.cPv) * 14000) >> 14;
@@ -182,47 +193,55 @@ export function draw(display, params) {
   const dWAy = Math.floor((dAy * invA) / 4096), dWBy = Math.floor((dBy * invB) / 4096);
   let rowWA = Math.floor((rowDA * invA) / 4096), rowWB = Math.floor((rowDB * invB) / 4096);
 
-  // ---- the swell on each plane: two waves, each running its own way
+  // ---- the swell: two waves on the ground both floors share and one more on the second floor, each running its own way
   const kA1x = (66560 * cosq(st.cWa1)) >> 14, kA1z = (66560 * sinq(st.cWa1)) >> 14;
   const kA2x = (38400 * cosq(st.cWa2)) >> 14, kA2z = (38400 * sinq(st.cWa2)) >> 14;
   const kB1x = (53760 * cosq(st.cWb1)) >> 14, kB1z = (53760 * sinq(st.cWb1)) >> 14;
-  const kB2x = (46080 * cosq(st.cWb2)) >> 14, kB2z = (46080 * sinq(st.cWb2)) >> 14;
-  const oA1 = st.cPa1 >>> 22, oA2 = st.cPa2 >>> 22, oB1 = st.cPb1 >>> 22, oB2 = st.cPb2 >>> 22;
+  const oA1 = st.cPa1 >>> 22, oA2 = st.cPa2 >>> 22, oB1 = st.cPb1 >>> 22;
   // a lamp low over the floor that walks round: how steeply each swell climbs towards it, and how the planes themselves lean to it
   const LX = (cosq(st.cL) * 9830) >> 14, LZ = (sinq(st.cL) * 9830) >> 14;
   const lA1 = (kA1x * LX + kA1z * LZ) >> 14, lA2 = (kA2x * LX + kA2z * LZ) >> 14;
-  const lB1 = (kB1x * LX + kB1z * LZ) >> 14, lB2 = (kB2x * LX + kB2z * LZ) >> 14;
   const tdA = 236 - (((sxA * LX + szA * LZ) >> 14) >> 6), tdB = 236 - (((sxB * LX + szB * LZ) >> 14) >> 6);
+  // broad soft shadows drifting over both floors: two long waves of light, the same on either floor
+  const kS1x = (26000 * cosq(st.cSd1)) >> 14, kS1z = (26000 * sinq(st.cSd1)) >> 14;
+  const kS2x = (17000 * cosq(st.cSd2)) >> 14, kS2z = (17000 * sinq(st.cSd2)) >> 14;
+  const oS1 = st.cSp1 >>> 22, oS2 = st.cSp2 >>> 22;
 
-  // what the swell does to w (a factor of 1 + g) and to the light (u), worked out at every eighth LED of a row and
-  // stepped between: far off the swells are finer than a LED, so they fade out between 5 and 16 units
+  // what the swell does to w (a factor of 1 + g) and what the light does to the colour (u), worked out at every eighth
+  // LED of a row and stepped between: far off the swells are finer than a LED, so they fade out between 5 and 16 units
   let gA = 0, gB = 0, uA = 0, uB = 0;
   const lattice = (rx, ry, rz, WpA, WpB) => {
     gA = 0; gB = 0; uA = 0; uB = 0;
     if ((ry >> 6) < 256) return;
     const Wm = WpA >= 256 ? WpA : WpB;
+    let far = (Wm - 400) >> 2; // the shadows thin out beyond 40 units
+    if (far <= 0) return;
+    far = far > 256 ? 256 : far;
+    const tw = rcp(Wm); // where the ray meets plane A (plane B where A is out of reach), in Q6
+    const X6 = ox6 + ((tw * (rx >> 6)) >> 18), Z6 = oz6 + ((tw * (rz >> 6)) >> 18);
+    const ps1 = ((X6 * kS1x + Z6 * kS1z) >> 14) + oS1, ps2 = ((X6 * kS2x + Z6 * kS2z) >> 14) + oS2;
+    const sd = (34 + (((SIN[ps1 & 1023] + (SIN[ps2 & 1023] >> 1)) * 22) >> 14)) * far >> 8;
+    uA = sd; uB = sd;
     let fade = (Wm - 1000) >> 3;
     if (fade <= 0) return;
     fade = fade > 256 ? 256 : fade;
-    const tw = rcp(Wm); // where the ray meets plane A (plane B where A is out of reach), in Q6
-    const X6 = ox6 + ((tw * (rx >> 6)) >> 18), Z6 = oz6 + ((tw * (rz >> 6)) >> 18);
     const pa1 = ((X6 * kA1x + Z6 * kA1z) >> 14) + oA1;
     const pa2 = ((X6 * kA2x + Z6 * kA2z) >> 14) + oA2;
     const pb1 = ((X6 * kB1x + Z6 * kB1z) >> 14) + oB1;
-    const pb2 = ((X6 * kB2x + Z6 * kB2z) >> 14) + oB2;
-    // the swell lifts the plane by h of its height: w grows, z shrinks
+    // both floors are the same swelling ground, the second with a swell of its own that Gap lets grow
     const hA = (((SIN[pa1 & 1023] + ((SIN[pa2 & 1023] * 9830) >> 14)) * 2600) >> 14) * fade >> 8;
-    const hB = (((SIN[pb1 & 1023] + ((SIN[pb2 & 1023] * 8192) >> 14)) * 2600) >> 14) * fade >> 8;
+    const hB = hA + ((((((SIN[pb1 & 1023] * 2600) >> 14) * fade >> 8) * kg) >> 12));
     gA = hA + ((hA * hA) >> 14);
     gB = hB + ((hB * hB) >> 14);
-    // how lit each plane is: the slope of its swell towards the lamp
-    uA = (((((SIN[(pa1 + 256) & 1023] * lA1) >> 14) + (((SIN[(pa2 + 256) & 1023] * lA2) >> 14) * 9830 >> 14)) * fade >> 8) >> 9);
-    uB = (((((SIN[(pb1 + 256) & 1023] * lB1) >> 14) + (((SIN[(pb2 + 256) & 1023] * lB2) >> 14) * 8192 >> 14)) * fade >> 8) >> 9);
+    // how lit the ground is: the slope of its swell towards the lamp
+    const sl = (((((SIN[(pa1 + 256) & 1023] * lA1) >> 14) + (((SIN[(pa2 + 256) & 1023] * lA2) >> 14) * 9830 >> 14)) * fade >> 8) >> 9);
+    uA += sl;
+    uB += sl;
   };
 
   // ---- what each plane's interpolation gets wrong: a slope of its own
-  const exA = sinq(st.cEA) >> 4, eyA = sinq((st.cEA * 3) >>> 0) >> 5;
-  const exB = sinq(st.cEB) >> 4, eyB = sinq((st.cEB * 3) >>> 0) >> 5;
+  const exA = sinq(st.cEA) >> 3, eyA = sinq((st.cEA * 3) >>> 0) >> 4;
+  const exB = sinq(st.cEB) >> 3, eyB = sinq((st.cEB * 3) >>> 0) >> 4;
 
   const prevA = st.prevA, prevB = st.prevB;
   let rowRx = rx0, rowRy = ry0, rowRz = rz0;
@@ -260,8 +279,8 @@ export function draw(display, params) {
           if (aA !== NONE || aB !== NONE) {
             // how lit each surface is: the plane's lean minus the slope of its swell
             let shA = 236, shB = 236;
-            if (aA !== NONE) { shA = tdA - (uAq >> 3); shA = shA < 176 ? 176 : shA > 256 ? 256 : shA; }
-            if (aB !== NONE) { shB = tdB - (uBq >> 3); shB = shB < 176 ? 176 : shB > 256 ? 256 : shB; }
+            if (aA !== NONE) { shA = tdA - (uAq >> 3); shA = shA < 150 ? 150 : shA > 256 ? 256 : shA; }
+            if (aB !== NONE) { shB = tdB - (uBq >> 3); shB = shB < 150 ? 150 : shB > 256 ? 256 : shB; }
             let sh;
             if (aB === NONE || (aA !== NONE && (aA >> 8) < (aB >> 8))) { r = CA[0]; g = CA[1]; b = CA[2]; sh = shA; }
             else if (aA === NONE || (aB >> 8) < (aA >> 8)) { r = CB[0]; g = CB[1]; b = CB[2]; sh = shB; }
