@@ -1,0 +1,338 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Pattern: Z-Fight
+// Author:  patternflow-lab
+// Lineage: z-fighting and the depth buffer's hyperbolic 1/z mapping, with the linear W-buffer as its alternative (names and mappings from memory); the tilted floors, the wandering pivot, the swell and the drawing original, pattern round 342
+// Twin:    incoming/pattern-study/patterns/z-fight.js (the JavaScript is the source of truth)
+//
+// The device's copy of Z-Fight, in the form Pattern Lab's C++ export writes:
+// one namespace with NAME, KNOB_LABELS, setup(), update() and draw(). Paste it
+// into Pattern Lab's To hardware and Apply, or build it with
+// firmware/toolchain/port_preset.py and build_module.py into a .pfm.
+//
+// Cost. A LED is integer arithmetic: the two floors' depth steps along the row
+// by adding a constant, so the part of each hit that changes per LED is one
+// add, and what is left is two integer divisions for the hit distances, a
+// handful of table reads for the swell and about thirty multiplies. No libm call
+// runs after setup(), nothing is allocated, and the statics come to about 3 KB.
+// The clocks are 32-bit integers that wrap by themselves.
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
+#include "src/core_encoders.h"
+#include "src/core_canvas.h"
+#include "src/core_params.h"
+#include "src/core_math.h"
+
+namespace ZFight {
+const char* NAME = "Z-Fight";
+const char* const KNOB_LABELS[4] = {"Bits", "Near", "Gap", "Fold"};
+constexpr bool ABSOLUTE_READY = true;
+
+constexpr int FRAME_W = 64;
+constexpr int FRAME_H = 128;
+constexpr int NONE = -0x40000000;
+
+// knobs, opening where the Lab opens them pulled into their ranges
+float bitsK = 4.0f;
+float nearK = 2.0f;
+float gapK = 0.2f;
+float foldK = 0.06f;
+
+int16_t SIN[1024];      // Q14, 1024 steps a turn
+uint32_t RC[1024];      // 2^24 / w for a w in Q14 by its top eleven bits
+
+// the colours: ground A, ground B, a tie, the dark beyond the far plane
+const int CA0[3] = {0, 124, 120}, CA1[3] = {12, 104, 150};
+const int CB0[3] = {226, 82, 58}, CB1[3] = {232, 70, 104};
+const int CX0[3] = {255, 236, 184}, CX1[3] = {255, 226, 200};
+const int BG[3] = {10, 8, 34};
+
+// the knobs as the picture reads them
+int bitsI = 4, n12 = 1556, g12 = 819, f12 = 246;
+
+// the clocks, turns in 32 bits
+uint32_t cY1, cY2, cP, cR, cOx, cOz, cTA, cTB, cWa1, cWa2, cWb1, cWb2, cPa1, cPa2, cPb1, cPb2;
+uint32_t cEA, cEB, cOf, cH, cPu, cPv, cL, cCa, cCb, cCx, cMA, cMB;
+
+// the stair numbers of the row above, for the edge test
+int32_t prevA[FRAME_W];
+int32_t prevB[FRAME_W];
+
+// a phase in 32-bit turns to a sine or cosine in Q14, interpolated between table steps
+inline int sinq(uint32_t ph) {
+  const int i = (int)(ph >> 22), f = (int)((ph >> 6) & 0xffffu);
+  const int a = SIN[i];
+  return a + (((SIN[(i + 1) & 1023] - a) * f) >> 16);
+}
+inline int cosq(uint32_t ph) { return sinq(ph + 0x40000000u); }
+
+// 2^24 / w for a w of 256 or more, no division
+inline int rcp(int w) {
+  const int e = 31 - __builtin_clz((uint32_t)w);
+  return (int)(RC[(((uint32_t)w << (31 - e)) >> 21) & 1023u] >> e);
+}
+
+void setup() {
+  for (int i = 0; i < 1024; i++)
+    SIN[i] = (int16_t)PFMath::ifloor(sinf((float)i * (TWO_PI / 1024.0f)) * 16384.0f + 0.5f);
+  for (int i = 0; i < 1024; i++) RC[i] = (uint32_t)(17179869184ULL / (uint64_t)(1024 + i));
+  cY1 = 0xdae155aeu; cY2 = 0x8001a135u; cP = 0x20ec4110u; cR = 0x64eaa12fu; cOx = 0x9628dcc2u; cOz = 0xb3697539u;
+  cTA = 0xd00f9d44u; cTB = 0x618707d3u; cWa1 = 0xc1036b16u; cWa2 = 0xdb6c277du; cWb1 = 0x53ddc2b8u; cWb2 = 0xde3f26b7u;
+  cPa1 = 0x76efd4aau; cPa2 = 0x99f27c01u; cPb1 = 0xc740a56cu; cPb2 = 0x442c61dbu;
+  cEA = 0xf0102d7eu; cEB = 0x50af76c5u; cOf = 0x35a1c9e7u; cH = 0x7a3d91c5u; cPu = 0x2f6b8d04u; cPv = 0xb70e3c59u;
+  cL = 0x4e91b23au; cCa = 0x0c7d5e19u; cCb = 0xd1a2603fu; cCx = 0x8f3b17c6u; cMA = 0x1b8c4f02u; cMB = 0xc3e6a771u;
+  for (int x = 0; x < FRAME_W; x++) {
+    prevA[x] = 0;
+    prevB[x] = 0;
+  }
+}
+
+void update(float dt, const InputFrame& input) {
+  PFParams::apply(input, 0, &bitsK, 4.0f, 8.0f, 4.0f / 48.0f);
+  PFParams::apply(input, 1, &nearK, 0.5f, 4.0f, 3.5f / 48.0f);
+  PFParams::apply(input, 2, &gapK, 0.2f, 1.0f, 0.8f / 48.0f);
+  PFParams::apply(input, 3, &foldK, 0.0f, 1.0f, 1.0f / 48.0f);
+  int b = PFMath::ifloor(bitsK + 0.5f);
+  bitsI = b < 4 ? 4 : b > 8 ? 8 : b;
+  const float nv = nearK < 0.5f ? 0.5f : nearK > 4.0f ? 4.0f : nearK;
+  n12 = PFMath::ifloor(nv * 778.0f + 0.5f);
+  const float gv = gapK < 0.2f ? 0.2f : gapK > 1.0f ? 1.0f : gapK;
+  g12 = PFMath::ifloor(gv * 4096.0f + 0.5f);
+  const float fv = foldK < 0.0f ? 0.0f : foldK > 1.0f ? 1.0f : foldK;
+  f12 = PFMath::ifloor(fv * 4096.0f + 0.5f);
+
+  const uint32_t us = (uint32_t)(dt * 1000000.0f + 0.5f);
+  cY1 += us * 61u;
+  cY2 += us * 131u;
+  cP += us * 53u;
+  cR += us * 41u;
+  cOx += us * 101u;
+  cOz += us * 67u;
+  cTA += us * 57u;
+  cTB -= us * 47u;
+  cWa1 += us * 29u;
+  cWa2 += us * 37u;
+  cWb1 -= us * 31u;
+  cWb2 += us * 43u;
+  cPa1 += us * 83u;
+  cPa2 -= us * 71u;
+  cPb1 += us * 109u;
+  cPb2 -= us * 89u;
+  cEA += us * 23u;
+  cEB -= us * 19u;
+  cOf += us * 21u;
+  cH += us * 27u;
+  cPu += us * 49u;
+  cPv -= us * 59u;
+  cL += us * 25u;
+  cCa += us * 35u;
+  cCb -= us * 45u;
+  cCx += us * 55u;
+  cMA += us * 33u;
+  cMB -= us * 39u;
+}
+
+void draw() {
+  PFCanvas::setFrame(FRAME_W, FRAME_H);
+  const int H = FRAME_H;
+  const int S = 1 << bitsI;
+
+  // the colours drift slowly between two shades each, on clocks of their own
+  const int wa = (sinq(cCa) + 16384) >> 7, wb = (sinq(cCb) + 16384) >> 7, wx = (sinq(cCx) + 16384) >> 7;
+  int CA[3], CB[3], CX[3];
+  for (int c = 0; c < 3; c++) {
+    CA[c] = CA0[c] + (((CA1[c] - CA0[c]) * wa) >> 8);
+    CB[c] = CB0[c] + (((CB1[c] - CB0[c]) * wb) >> 8);
+    CX[c] = CX0[c] + (((CX1[c] - CX0[c]) * wx) >> 8);
+  }
+
+  // the depth buffer: w = 1/z in Q14 from 1/far to 1/near, a straight line in w or in z, Fold between
+  const int WLO = 273;
+  const int WHI = 67108864 / n12;
+  const int NT = n12 >> 2;
+  const int KL = (int)(((int64_t)S * 16384 * 4096) / (245760 - n12));
+  // d = (1 - Fold) * the straight line in w + Fold * the straight line in z, each share folded into its constants
+  const int CS = ((S << 8) * (4096 - f12)) >> 12;
+  const int BH = ((int)(((int64_t)S * 256 * 16384) / WHI) * (4096 - f12)) >> 12;
+  const int KF = (KL * f12) >> 12;
+
+  // the camera
+  const uint32_t yaw = (uint32_t)sinq(cY1) * 37550u + (uint32_t)sinq(cY2) * 18775u;
+  const uint32_t pit = 581030484u + (uint32_t)sinq(cP) * 5841u;
+  const uint32_t rol = (uint32_t)sinq(cR) * 4172u;
+  const int ox6 = (sinq(cOx) * 160) >> 14;
+  const int oz6 = (sinq(cOz) * 96) >> 14;
+  const int cy = cosq(yaw), sy = sinq(yaw), cp = cosq(pit), sp = sinq(pit), cr = cosq(rol), sr = sinq(rol);
+  const int fx = (sy * cp) >> 14, fz = (cy * cp) >> 14;
+  const int r0x = cy, r0z = -sy;
+  const int u0x = (sp * sy) >> 14, u0y = cp, u0z = (sp * cy) >> 14;
+  const int rtx = (r0x * cr + u0x * sr) >> 14, rty = -((u0y * sr) >> 14), rtz = (r0z * cr + u0z * sr) >> 14;
+  const int upx = (-r0x * sr + u0x * cr) >> 14, upy = -((u0y * cr) >> 14), upz = (-r0z * sr + u0z * cr) >> 14;
+  const int hXx = (rtx * 64) / 124, hXy = (rty * 64) / 124, hXz = (rtz * 64) / 124;
+  const int hYx = (upx * 64) / 124, hYy = (upy * 64) / 124, hYz = (upz * 64) / 124;
+  const int rx0 = (fx << 6) - 63 * hXx + 127 * hYx;
+  const int ry0 = (sp << 6) - 63 * hXy + 127 * hYy;
+  const int rz0 = (fz << 6) - 63 * hXz + 127 * hYz;
+
+  // the two planes, each through the point the panel's middle looks at, tilted its own way
+  const int tl = 1311 + ((5734 * g12) >> 12);
+  const int oh = 16384 + (sinq(cH) >> 2);
+  const int tlA = (tl * (12288 + (sinq(cMA) >> 2))) >> 14, tlB = (tl * (12288 + (sinq(cMB) >> 2))) >> 14;
+  const int sxA = (tlA * cosq(cTA)) >> 14, szA = (tlA * sinq(cTA)) >> 14;
+  const int sxB = (tlB * cosq(cTB)) >> 14, szB = (tlB * sinq(cTB)) >> 14;
+  const int cB = (((((g12 * g12) >> 12) * 3277) >> 12) * sinq(cOf)) >> 14;
+  const int pu = (sinq(cPu) * 6554) >> 14, pv = (sinq(cPv) * 14000) >> 14;
+  const int pfx = fx + ((pu * rtx) >> 14) - ((pv * upx) >> 14);
+  const int pfz = fz + ((pu * rtz) >> 14) - ((pv * upz) >> 14);
+  int pfy = sp + ((pu * rty) >> 14) - ((pv * upy) >> 14);
+  pfy = pfy < 3277 ? 3277 : pfy;
+  const int tc = (oh * 16384) / pfy;
+  int nA = oh + ((tc * ((sxA * pfx + szA * pfz) >> 14)) >> 14);
+  int nB = oh - cB + ((tc * ((sxB * pfx + szB * pfz) >> 14)) >> 14);
+  nA = nA < 6554 ? 6554 : nA;
+  nB = nB < 6554 ? 6554 : nB;
+  const int invA = 268435456 / nA, invB = 268435456 / nB;
+  const int dAx = 2 * hXy + ((sxA * 2 * hXx + szA * 2 * hXz) >> 14);
+  const int dBx = 2 * hXy + ((sxB * 2 * hXx + szB * 2 * hXz) >> 14);
+  const int dAy = -2 * hYy + ((sxA * -2 * hYx + szA * -2 * hYz) >> 14);
+  const int dBy = -2 * hYy + ((sxB * -2 * hYx + szB * -2 * hYz) >> 14);
+  const int rowDA = ry0 + ((sxA * (rx0 >> 6) + szA * (rz0 >> 6)) >> 8);
+  const int rowDB = ry0 + ((sxB * (rx0 >> 6) + szB * (rz0 >> 6)) >> 8);
+  // w is D over N, affine in the LED as well: kept in Q22 and stepped by adding
+  const int dWAx = (int)(((int64_t)dAx * invA) >> 12), dWBx = (int)(((int64_t)dBx * invB) >> 12);
+  const int dWAy = (int)(((int64_t)dAy * invA) >> 12), dWBy = (int)(((int64_t)dBy * invB) >> 12);
+  int rowWA = (int)(((int64_t)rowDA * invA) >> 12), rowWB = (int)(((int64_t)rowDB * invB) >> 12);
+
+  // the swell on each plane: two waves, each running its own way
+  const int kA1x = (66560 * cosq(cWa1)) >> 14, kA1z = (66560 * sinq(cWa1)) >> 14;
+  const int kA2x = (38400 * cosq(cWa2)) >> 14, kA2z = (38400 * sinq(cWa2)) >> 14;
+  const int kB1x = (53760 * cosq(cWb1)) >> 14, kB1z = (53760 * sinq(cWb1)) >> 14;
+  const int kB2x = (46080 * cosq(cWb2)) >> 14, kB2z = (46080 * sinq(cWb2)) >> 14;
+  const int oA1 = (int)(cPa1 >> 22), oA2 = (int)(cPa2 >> 22), oB1 = (int)(cPb1 >> 22), oB2 = (int)(cPb2 >> 22);
+  const int LX = (cosq(cL) * 9830) >> 14, LZ = (sinq(cL) * 9830) >> 14;
+  const int lA1 = (kA1x * LX + kA1z * LZ) >> 14, lA2 = (kA2x * LX + kA2z * LZ) >> 14;
+  const int lB1 = (kB1x * LX + kB1z * LZ) >> 14, lB2 = (kB2x * LX + kB2z * LZ) >> 14;
+  const int tdA = 236 - (((sxA * LX + szA * LZ) >> 14) >> 6), tdB = 236 - (((sxB * LX + szB * LZ) >> 14) >> 6);
+
+  // what the swell does to w (a factor of 1 + g) and to the light (u), worked out at every eighth LED of a row and
+  // stepped between: far off the swells are finer than a LED, so they fade out between 5 and 16 units
+  int gA = 0, gB = 0, uA = 0, uB = 0;
+  auto lattice = [&](int rx, int ry, int rz, int WpA, int WpB) {
+    gA = 0; gB = 0; uA = 0; uB = 0;
+    if ((ry >> 6) < 256) return;
+    const int Wm = WpA >= 256 ? WpA : WpB;
+    int fade = (Wm - 1000) >> 3;
+    if (fade <= 0) return;
+    fade = fade > 256 ? 256 : fade;
+    const int tw = rcp(Wm);
+    const int X6 = ox6 + ((tw * (rx >> 6)) >> 18), Z6 = oz6 + ((tw * (rz >> 6)) >> 18);
+    const int pa1 = ((X6 * kA1x + Z6 * kA1z) >> 14) + oA1;
+    const int pa2 = ((X6 * kA2x + Z6 * kA2z) >> 14) + oA2;
+    const int pb1 = ((X6 * kB1x + Z6 * kB1z) >> 14) + oB1;
+    const int pb2 = ((X6 * kB2x + Z6 * kB2z) >> 14) + oB2;
+    const int hA = (((SIN[pa1 & 1023] + ((SIN[pa2 & 1023] * 9830) >> 14)) * 2600) >> 14) * fade >> 8;
+    const int hB = (((SIN[pb1 & 1023] + ((SIN[pb2 & 1023] * 8192) >> 14)) * 2600) >> 14) * fade >> 8;
+    gA = hA + ((hA * hA) >> 14);
+    gB = hB + ((hB * hB) >> 14);
+    uA = (((((SIN[(pa1 + 256) & 1023] * lA1) >> 14) + (((SIN[(pa2 + 256) & 1023] * lA2) >> 14) * 9830 >> 14)) * fade >> 8) >> 9);
+    uB = (((((SIN[(pb1 + 256) & 1023] * lB1) >> 14) + (((SIN[(pb2 + 256) & 1023] * lB2) >> 14) * 8192 >> 14)) * fade >> 8) >> 9);
+  };
+
+  // what each plane's interpolation gets wrong: a slope of its own
+  const int exA = sinq(cEA) >> 4, eyA = sinq(cEA * 3u) >> 5;
+  const int exB = sinq(cEB) >> 4, eyB = sinq(cEB * 3u) >> 5;
+
+  int rowRx = rx0, rowRy = ry0, rowRz = rz0;
+
+  for (int y = 0; y < H; y++) {
+    int rx = rowRx, ry = rowRy, rz = rowRz, WA = rowWA, WB = rowWB;
+    int eA = (y - 64) * eyA - 32 * exA, eB = (y - 64) * eyB - 32 * exB;
+    int leftA = NONE, leftB = NONE;
+    lattice(rx, ry, rz, WA >> 8, WB >> 8);
+    int g0A = gA, g0B = gB, u0A = uA, u0B = uB;
+    for (int blk = 0; blk < 8; blk++) {
+      const int rxN = rx + 16 * hXx, rzN = rz + 16 * hXz;
+      lattice(rxN, ry + 16 * hXy, rzN, (WA + 8 * dWAx) >> 8, (WB + 8 * dWBx) >> 8);
+      const int dgA = gA - g0A, dgB = gB - g0B, duA = uA - u0A, duB = uB - u0B;
+      int gAq = g0A << 3, gBq = g0B << 3, uAq = u0A << 3, uBq = u0B << 3;
+      g0A = gA; g0B = gB; u0A = uA; u0B = uB;
+      for (int i = 0; i < 8; i++) {
+        const int x = blk * 8 + i;
+        int r = BG[0], g = BG[1], b = BG[2];
+        int aA = NONE, aB = NONE;
+        if ((ry >> 6) >= 256) {
+          const int WpA = WA >> 8, WpB = WB >> 8;
+          const int WA2 = WpA + ((WpA * (gAq >> 3)) >> 14);
+          const int WB2 = WpB + ((WpB * (gBq >> 3)) >> 14);
+          if (WA2 >= WLO && WA2 <= WHI) {
+            int d = CS - ((WA2 * BH) >> 14);
+            if (KF > 0) d += (((rcp(WA2) - NT) >> 2) * KF) >> 14;
+            aA = d + (eA >> 8);
+          }
+          if (WB2 >= WLO && WB2 <= WHI) {
+            int d = CS - ((WB2 * BH) >> 14);
+            if (KF > 0) d += (((rcp(WB2) - NT) >> 2) * KF) >> 14;
+            aB = d + (eB >> 8);
+          }
+          if (aA != NONE || aB != NONE) {
+            int shA = 236, shB = 236;
+            if (aA != NONE) { shA = tdA - (uAq >> 3); shA = shA < 176 ? 176 : shA > 256 ? 256 : shA; }
+            if (aB != NONE) { shB = tdB - (uBq >> 3); shB = shB < 176 ? 176 : shB > 256 ? 256 : shB; }
+            int sh;
+            if (aB == NONE || (aA != NONE && (aA >> 8) < (aB >> 8))) { r = CA[0]; g = CA[1]; b = CA[2]; sh = shA; }
+            else if (aA == NONE || (aB >> 8) < (aA >> 8)) { r = CB[0]; g = CB[1]; b = CB[2]; sh = shB; }
+            else { r = CX[0]; g = CX[1]; b = CX[2]; sh = (shA + shB) >> 1; }
+            if (aA != NONE && aB != NONE) {
+              int gr = 0;
+              if (leftA != NONE) { const int q = aA - leftA; gr = q < 0 ? -q : q; }
+              if (prevA[x] != NONE) { const int q = aA - prevA[x]; const int p = q < 0 ? -q : q; gr = p > gr ? p : gr; }
+              if (leftB != NONE) { const int q = aB - leftB; const int p = q < 0 ? -q : q; gr = p > gr ? p : gr; }
+              if (prevB[x] != NONE) { const int q = aB - prevB[x]; const int p = q < 0 ? -q : q; gr = p > gr ? p : gr; }
+              int m = ((gr - 56) * 667) >> 8;
+              m = m < 0 ? 0 : m > 256 ? 256 : m;
+              if (m > 0) {
+                const int dl = aB - aA;
+                int s = dl < 0 ? -dl : dl;
+                s = s > 256 ? 256 : s;
+                const int sw = dl > 0 ? shA : shB;
+                const int shT = (shA + shB) >> 1;
+                const int r2 = CX[0] + ((s * ((dl > 0 ? CA[0] : CB[0]) - CX[0])) >> 8);
+                const int g2 = CX[1] + ((s * ((dl > 0 ? CA[1] : CB[1]) - CX[1])) >> 8);
+                const int b2 = CX[2] + ((s * ((dl > 0 ? CA[2] : CB[2]) - CX[2])) >> 8);
+                r += (m * (r2 - r)) >> 8;
+                g += (m * (g2 - g)) >> 8;
+                b += (m * (b2 - b)) >> 8;
+                sh += (m * (shT + ((s * (sw - shT)) >> 8) - sh)) >> 8;
+              }
+            }
+            r = (r * sh) >> 8;
+            g = (g * sh) >> 8;
+            b = (b * sh) >> 8;
+          }
+        }
+        prevA[x] = aA;
+        prevB[x] = aB;
+        leftA = aA;
+        leftB = aB;
+        PFCanvas::setPixel(x, y, r, g, b);
+        ry += 2 * hXy;
+        WA += dWAx;
+        WB += dWBx;
+        eA += exA;
+        eB += exB;
+        gAq += dgA; gBq += dgB; uAq += duA; uBq += duB;
+      }
+      rx = rxN;
+      rz = rzN;
+    }
+    rowRx -= 2 * hYx;
+    rowRy -= 2 * hYy;
+    rowRz -= 2 * hYz;
+    rowWA += dWAy;
+    rowWB += dWBy;
+  }
+  PFCanvas::present();
+}
+}  // namespace ZFight
