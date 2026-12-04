@@ -21,7 +21,7 @@
 // table read and three lattice blends a LED. Turning Bowl or Rows rebuilds
 // the stand, the 8192-cell map and the seats, once per step of the knob: it
 // costs about five frames' time, in the one frame where the step lands. Worst
-// case is every knob up: 542 seats and up to six live fronts, about 9.2 ms on
+// case is every knob up: 542 seats and up to six live fronts, about 8.7 ms on
 // the board. The first frame also runs the 600 steps that bring the fronts
 // to where a running panel would have them.
 // Buffers from PFMem in setup(), 16 KB: the map of cells. Statics come to
