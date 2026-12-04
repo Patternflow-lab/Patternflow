@@ -804,5 +804,10 @@
   "sparkler": { "label": "불꽃 막대", "color": "#ffa51f" },
   "medusa": { "label": "해파리 추진", "color": "#9b6bff" },
   "oobleck": { "label": "녹말 반죽", "color": "#c9d8e8" },
-  "hoberman": { "label": "호버먼 고리", "color": "#e0b030" }
+  "hoberman": { "label": "호버먼 고리", "color": "#e0b030" },
+  "reedmeter": { "label": "진동 리드 주파수계", "color": "#d4a84b" },
+  "magiceye": { "label": "매직 아이", "color": "#37f08a" },
+  "canallock": { "label": "운하 갑문", "color": "#3a8f9c" },
+  "chairlift": { "label": "체어리프트", "color": "#7aa8e8" },
+  "hanoi": { "label": "하노이 탑", "color": "#e8506b" }
 }
