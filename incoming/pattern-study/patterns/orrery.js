@@ -45,15 +45,14 @@ for (let i = 0; i < 513; i++) SQ[i] = Math.round(Math.sqrt(i / 256) * 256);
 // the arctangent of i / 256 in 1/1024 of a turn (0 to 128)
 const AT = new Uint8Array(257);
 for (let i = 0; i < 257; i++) AT[i] = Math.round((Math.atan(i / 256) * 1024) / (2 * Math.PI));
-// a gear's rim radius for a tooth count, in half LED: the pitch is 3.4 LED a tooth, the tooth stands 1 LED above the rim
-const RB2 = new Int32Array(24);
-for (let i = 0; i < 24; i++) RB2[i] = Math.round(2 * ((i * 3.4) / (2 * Math.PI) - 0.5));
+// a gear's rim radius for a tooth count, in half LED: the pitch is 3.4 LED a tooth and the tooth stands 1 LED above the rim, so 2 (N 3.4 / 2 pi - 0.5) rounded
+const RB2 = Int32Array.of(-1, 0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 21, 22, 23, 24);
 // the ground, a row at a time, ink teal darkening downwards
 const GROUND = new Uint8Array(H * 3);
 for (let y = 0; y < H; y++) {
-  GROUND[y * 3] = Math.round(8 - (4 * y) / 127);
-  GROUND[y * 3 + 1] = Math.round(24 - (12 * y) / 127);
-  GROUND[y * 3 + 2] = Math.round(32 - (16 * y) / 127);
+  GROUND[y * 3] = 8 - (((4 * y + 63) / 127) | 0);
+  GROUND[y * 3 + 1] = 24 - (((12 * y + 63) / 127) | 0);
+  GROUND[y * 3 + 2] = 32 - (((16 * y + 63) / 127) | 0);
 }
 // the sun's warm light on the wall: by squared distance in half LED, 8 to the step
 const HALO = new Uint8Array(1152);
@@ -95,8 +94,7 @@ const SUNCOL = new Uint8Array(257 * 3);
     let s = 0;
     while (s < 2 && i > stops[s + 1][0]) s++;
     const a = stops[s], b = stops[s + 1];
-    const t = (i - a[0]) / (b[0] - a[0]);
-    for (let k = 0; k < 3; k++) SUNCOL[i * 3 + k] = Math.round(a[k + 1] + (b[k + 1] - a[k + 1]) * t);
+    for (let k = 0; k < 3; k++) SUNCOL[i * 3 + k] = a[k + 1] + ((((b[k + 1] - a[k + 1]) * (i - a[0])) / (b[0] - a[0])) | 0);
   }
 }
 
