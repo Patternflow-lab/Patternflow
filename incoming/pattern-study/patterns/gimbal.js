@@ -31,11 +31,11 @@ const SIN = new Int16Array(4096);
 for (let i = 0; i < 4096; i++) SIN[i] = Math.round(Math.sin((i * 2 * Math.PI) / 4096) * 16384);
 const ATAN = new Int32Array(1026);
 for (let i = 0; i < 1026; i++) ATAN[i] = Math.round((Math.atan(i / 1024) / (2 * Math.PI)) * 65536);
-const SIN48 = new Int16Array(48);
-const COS48 = new Int16Array(48);
-for (let i = 0; i < 48; i++) {
-  SIN48[i] = Math.round(Math.sin((i * 2 * Math.PI) / 48) * 16384);
-  COS48[i] = Math.round(Math.cos((i * 2 * Math.PI) / 48) * 16384);
+const SIN40 = new Int16Array(40);
+const COS40 = new Int16Array(40);
+for (let i = 0; i < 40; i++) {
+  SIN40[i] = Math.round(Math.sin((i * 2 * Math.PI) / 40) * 16384);
+  COS40[i] = Math.round(Math.cos((i * 2 * Math.PI) / 40) * 16384);
 }
 const SIN96 = new Int16Array(96);
 const COS96 = new Int16Array(96);
@@ -174,7 +174,7 @@ function newState() {
   return {
     ready: false, rings: 3, lock16: 0, trailLen: 8, swayQ: 154, base: 0, b0: 0,
     q: [Q, 0, 0, 0],
-    ph: [0xe45b6412, 0xd6da6668, 0xf7b3a38a, 0x51b068e1, 0x5e144ff0, 0x198b762c, 0x274870c1, 0x53e9cada],
+    ph: [0x40c03ad9, 0x76674f78, 0x9785fd42, 0xa732aa8d, 0x10730e41, 0x31e4ad0d, 0x9468976b, 0x60212d8b],
     spin: 0, aHold: 0,
     tgt: [0, 0, 0, 0], ang: [0, 0, 0, 0], vel: [0, 0, 0, 0],
     pres: [0, 65536, 65536, 65536], rad: [28 * 16, 28 * 16, 21 * 16, 14 * 16], rotor: 8 * 16,
@@ -260,7 +260,7 @@ function step(st, us, first) {
   // angular velocity (Q16 rad/s, body frame) and the faint pull back
   const e = st.q[0] < 0 ? -1 : 1;
   const w = [0, 0, 0];
-  const sw = fl((st.swayQ * (224 + ((32 * cosq(st.ph[6])) >> 14))) / 256);
+  const sw = fl((st.swayQ * (208 + ((48 * cosq(st.ph[6])) >> 14))) / 256);
   for (let i = 0; i < 3; i++) {
     const w1 = fl((fl((OM1[i] * sw) / 256) * cosq(st.ph[i])) / 16384);
     const w2 = fl((fl((OM2[i] * sw) / 256) * cosq(st.ph[3 + i])) / 16384);
@@ -503,7 +503,7 @@ const CX16 = 512, CY16 = 592;
 function drawRig(st, fb) {
   const M = chain(st);
   const colsOf = [[1, 2], [2, 1], [1, 0], [0, 2]];
-  const vx = new Int32Array(49), vy = new Int32Array(49), vb = new Int32Array(49);
+  const vx = new Int32Array(41), vy = new Int32Array(41), vb = new Int32Array(41);
   for (let s = 0; s < 4; s++) {
     const pr = st.pres[s];
     if (pr <= 0) continue;
@@ -514,14 +514,14 @@ function drawRig(st, fb) {
     const B = vview(VRIG, Mi[cb], Mi[3 + cb], Mi[6 + cb]);
     const A0 = (r * A[0]) >> 7, A1 = (r * A[1]) >> 7, A2 = (r * A[2]) >> 7;
     const B0 = (r * B[0]) >> 7, B1 = (r * B[1]) >> 7, B2 = (r * B[2]) >> 7;
-    for (let j = 0; j < 48; j++) {
-      const c = COS48[j], sn = SIN48[j];
+    for (let j = 0; j < 40; j++) {
+      const c = COS40[j], sn = SIN40[j];
       persp((A0 * c + B0 * sn) >> 21, (A1 * c + B1 * sn) >> 21, (A2 * c + B2 * sn) >> 21);
       vx[j] = PX; vy[j] = PY; vb[j] = (PB * (pr >> 8)) >> 8;
     }
-    vx[48] = vx[0]; vy[48] = vy[0]; vb[48] = vb[0];
+    vx[40] = vx[0]; vy[40] = vy[0]; vb[40] = vb[0];
     const col = RING_COL[s];
-    for (let j = 0; j < 48; j++) lseg(fb, vx[j], vy[j], vx[j + 1], vy[j + 1], vb[j], vb[j + 1], col[0], col[1], col[2], P1WIDE, 28);
+    for (let j = 0; j < 40; j++) lseg(fb, vx[j], vy[j], vx[j + 1], vy[j + 1], vb[j], vb[j + 1], col[0], col[1], col[2], P1WIDE, 28);
   }
   // axles and beads where a ring hangs on the next
   const stubs = (axis, rIn, rOut, bright, col) => {
@@ -558,14 +558,14 @@ function drawRig(st, fb) {
   const sp = st.spin;
   const E10 = (rho * ve1[0]) >> 7, E11 = (rho * ve1[1]) >> 7, E12 = (rho * ve1[2]) >> 7;
   const E20 = (rho * ve2[0]) >> 7, E21 = (rho * ve2[1]) >> 7, E22 = (rho * ve2[2]) >> 7;
-  const rimx = new Int32Array(25), rimy = new Int32Array(25), rimb = new Int32Array(25);
-  for (let j = 0; j < 24; j++) {
-    const cj = COS96[j * 4], sj = SIN96[j * 4];
+  const rimx = new Int32Array(17), rimy = new Int32Array(17), rimb = new Int32Array(17);
+  for (let j = 0; j < 16; j++) {
+    const cj = COS96[j * 6], sj = SIN96[j * 6];
     persp((E10 * cj + E20 * sj) >> 21, (E11 * cj + E21 * sj) >> 21, (E12 * cj + E22 * sj) >> 21);
     rimx[j] = PX; rimy[j] = PY; rimb[j] = PB;
   }
-  rimx[24] = rimx[0]; rimy[24] = rimy[0]; rimb[24] = rimb[0];
-  for (let j = 0; j < 24; j++) lseg(fb, rimx[j], rimy[j], rimx[j + 1], rimy[j + 1], rimb[j], rimb[j + 1], 250, 226, 190, P1WIDE, 28);
+  rimx[16] = rimx[0]; rimy[16] = rimy[0]; rimb[16] = rimb[0];
+  for (let j = 0; j < 16; j++) lseg(fb, rimx[j], rimy[j], rimx[j + 1], rimy[j + 1], rimb[j], rimb[j + 1], 250, 226, 190, P1WIDE, 28);
   persp(0, 0, 0);
   const hx = PX, hy = PY, hb = PB;
   for (let j = 0; j < 4; j++) {
@@ -573,6 +573,20 @@ function drawRig(st, fb) {
     const cj = cosq(ph), sj = sinq(ph);
     persp((E10 * cj + E20 * sj) >> 21, (E11 * cj + E21 * sj) >> 21, (E12 * cj + E22 * sj) >> 21);
     seg(fb, hx, hy, PX, PY, hb, PB, 230, 200, 160, PTHIN);
+  }
+  // the nose's last positions again, on the shell it moves over inside the inner ring, every second sample
+  {
+    const Ls = st.rad[3] - 24;
+    let lx = 0, ly = 0, lb = 0, have = false;
+    for (let a = 0; a < st.trailLen; a += 3) {
+      const idx = (st.head - 1 - a) & 127;
+      const v = vview(VRIG, st.trail[idx * 3], st.trail[idx * 3 + 1], st.trail[idx * 3 + 2]);
+      persp((Ls * v[0]) >> 14, (Ls * v[1]) >> 14, (Ls * v[2]) >> 14);
+      const ta = fl((a * 255) / st.trailLen);
+      const bb = (PB * (60 + ((((255 - ta) * (255 - ta)) >> 8) * 120 >> 8))) >> 8;
+      if (have) lseg(fb, lx, ly, PX, PY, lb, bb, 200 - ((200 * ta) >> 8), 255 - ((65 * ta) >> 8), 40 + ((130 * ta) >> 8), P1THIN, 28);
+      lx = PX; ly = PY; lb = bb; have = true;
+    }
   }
   // the shaft, pinned in the inner ring, and the nose
   const L = st.rad[3] - 24;
@@ -618,11 +632,11 @@ function drawGlobe(st, fb) {
   const len = st.trailLen;
   let last = null;
   last = null;
-  for (let a = 0; a < len; a++) {
+  for (let a = 0; a < len; a += 2) {
     const idx = (st.head - 1 - a) & 127;
     const p = gp(st.trail[idx * 3], st.trail[idx * 3 + 1], st.trail[idx * 3 + 2]);
     if (last) {
-      const ta = fl(((a - 1) * 255) / len), tb = fl((a * 255) / len);
+      const ta = fl(((a - 2) * 255) / len), tb = fl((a * 255) / len);
       const ba = 110 + ((((255 - ta) * (255 - ta)) >> 8) * 145 >> 8);
       const bb = 110 + ((((255 - tb) * (255 - tb)) >> 8) * 145 >> 8);
       const cr = 200 - ((200 * ta) >> 8), cg = 255 - ((65 * ta) >> 8), cbb = 40 + ((130 * ta) >> 8);
@@ -646,7 +660,7 @@ export function draw(display, params) {
     fb[i * 3 + 1] = 6;
     fb[i * 3 + 2] = 14;
   }
-  const yaw = (334053012 + sinq(st.ph[7]) * 7282) >>> 0;
+  const yaw = (334053012 + sinq(st.ph[7]) * 21845) >>> 0;
   VRIG = viewQ(yaw, 4516, 15749);
   VGLOBE = viewQ(yaw, 7182, 14726);
   drawGlobe(st, fb);

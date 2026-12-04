@@ -46,7 +46,7 @@ float sway = 0.06f;
 
 int16_t SIN[4096];  // Q14, 4096 steps a turn
 int16_t ATAN[1026]; // atan(i/1024) in 65536ths of a turn
-int16_t SIN96[96], COS96[96], SIN48[48], COS48[48];
+int16_t SIN96[96], COS96[96], SIN40[40], COS40[40];
 int32_t VRIG[9], VGLOBE[9];
 int32_t PERSP[1024];
 int32_t BRI[128];
@@ -68,7 +68,7 @@ constexpr int32_t Q = 67108864;
 bool ready = false;
 int nrings = 3, trailLen = 8, swayQ = 141, base16 = 0, b0 = 0;
 int32_t q[4] = {Q, 0, 0, 0};
-uint32_t ph[8] = {0xe45b6412u, 0xd6da6668u, 0xf7b3a38au, 0x51b068e1u, 0x5e144ff0u, 0x198b762cu, 0x274870c1u, 0x53e9cadau};
+uint32_t ph[8] = {0x40c03ad9u, 0x76674f78u, 0x9785fd42u, 0xa732aa8du, 0x10730e41u, 0x31e4ad0du, 0x9468976bu, 0x60212d8bu};
 uint32_t spin = 0;
 int aHold = 0;
 uint32_t tgt[4] = {0, 0, 0, 0}, ang[4] = {0, 0, 0, 0};
@@ -179,9 +179,9 @@ void setup() {
     SIN96[i] = (int16_t)PFMath::ifloor(sinf((float)i * (TWO_PI / 96.0f)) * 16384.0f + 0.5f);
     COS96[i] = (int16_t)PFMath::ifloor(cosf((float)i * (TWO_PI / 96.0f)) * 16384.0f + 0.5f);
   }
-  for (int i = 0; i < 48; i++) {
-    SIN48[i] = (int16_t)PFMath::ifloor(sinf((float)i * (TWO_PI / 48.0f)) * 16384.0f + 0.5f);
-    COS48[i] = (int16_t)PFMath::ifloor(cosf((float)i * (TWO_PI / 48.0f)) * 16384.0f + 0.5f);
+  for (int i = 0; i < 40; i++) {
+    SIN40[i] = (int16_t)PFMath::ifloor(sinf((float)i * (TWO_PI / 40.0f)) * 16384.0f + 0.5f);
+    COS40[i] = (int16_t)PFMath::ifloor(cosf((float)i * (TWO_PI / 40.0f)) * 16384.0f + 0.5f);
   }
   for (int i = 0; i < 1024; i++) PERSP[i] = PFMath::ifloor(4096.0f * 240.0f / (240.0f + (float)(i - 512) / 16.0f) + 0.5f);
   for (int i = 0; i < 128; i++) BRI[i] = PFMath::ifloor(255.0f - 203.0f * powf((float)i / 127.0f, 0.85f) + 0.5f);
@@ -299,7 +299,7 @@ static void step(int32_t us, bool first) {
   b0 += (int)fd((int64_t)bd * us, 600000);
   const int e = q[0] < 0 ? -1 : 1;
   int64_t wd[3];
-  const int sw = (int)fd((int64_t)swayQ * (224 + ((32 * cosq(ph[6])) >> 14)), 256);
+  const int sw = (int)fd((int64_t)swayQ * (208 + ((48 * cosq(ph[6])) >> 14)), 256);
   for (int i = 0; i < 3; i++) {
     const int64_t w1 = fd(fd((int64_t)OM1[i] * sw, 256) * cosq(ph[i]), 16384);
     const int64_t w2 = fd(fd((int64_t)OM2[i] * sw, 256) * cosq(ph[3 + i]), 16384);
@@ -552,7 +552,7 @@ static void drawRig() {
   int M[4][9];
   chain(M);
   static const int colsOf[4][2] = {{1, 2}, {2, 1}, {1, 0}, {0, 2}};
-  static int vx[49], vy[49], vb[49];
+  static int vx[41], vy[41], vb[41];
   for (int s = 0; s < 4; s++) {
     const int pr = pres[s];
     if (pr <= 0) continue;
@@ -564,17 +564,17 @@ static void drawRig() {
     vview(VRIG, Mi[cb], Mi[3 + cb], Mi[6 + cb], B);
     const int A0 = (r * A[0]) >> 7, A1 = (r * A[1]) >> 7, A2 = (r * A[2]) >> 7;
     const int B0 = (r * B[0]) >> 7, B1 = (r * B[1]) >> 7, B2 = (r * B[2]) >> 7;
-    for (int j = 0; j < 48; j++) {
-      const int c = COS48[j], sn = SIN48[j];
+    for (int j = 0; j < 40; j++) {
+      const int c = COS40[j], sn = SIN40[j];
       persp((A0 * c + B0 * sn) >> 21, (A1 * c + B1 * sn) >> 21, (A2 * c + B2 * sn) >> 21);
       vx[j] = PX;
       vy[j] = PY;
       vb[j] = (PB * (pr >> 8)) >> 8;
     }
-    vx[48] = vx[0];
-    vy[48] = vy[0];
-    vb[48] = vb[0];
-    for (int j = 0; j < 48; j++) lseg(vx[j], vy[j], vx[j + 1], vy[j + 1], vb[j], vb[j + 1], RING_COL[s][0], RING_COL[s][1], RING_COL[s][2], P1WIDE, 28);
+    vx[40] = vx[0];
+    vy[40] = vy[0];
+    vb[40] = vb[0];
+    for (int j = 0; j < 40; j++) lseg(vx[j], vy[j], vx[j + 1], vy[j + 1], vb[j], vb[j + 1], RING_COL[s][0], RING_COL[s][1], RING_COL[s][2], P1WIDE, 28);
   }
   const int p0 = pres[0] >> 8, p1 = pres[1] >> 8, p2 = pres[2] >> 8, p3 = pres[3] >> 8;
   stubs(0, 16384, 0, rad[0], rad[0], p0);
@@ -602,18 +602,18 @@ static void drawRig() {
   const int rho = rotor;
   const int E10 = (rho * ve1[0]) >> 7, E11 = (rho * ve1[1]) >> 7, E12 = (rho * ve1[2]) >> 7;
   const int E20 = (rho * ve2[0]) >> 7, E21 = (rho * ve2[1]) >> 7, E22 = (rho * ve2[2]) >> 7;
-  int rimx[25], rimy[25], rimb[25];
-  for (int j = 0; j < 24; j++) {
-    const int cj = COS96[j * 4], sj = SIN96[j * 4];
+  int rimx[17], rimy[17], rimb[17];
+  for (int j = 0; j < 16; j++) {
+    const int cj = COS96[j * 6], sj = SIN96[j * 6];
     persp((E10 * cj + E20 * sj) >> 21, (E11 * cj + E21 * sj) >> 21, (E12 * cj + E22 * sj) >> 21);
     rimx[j] = PX;
     rimy[j] = PY;
     rimb[j] = PB;
   }
-  rimx[24] = rimx[0];
-  rimy[24] = rimy[0];
-  rimb[24] = rimb[0];
-  for (int j = 0; j < 24; j++) lseg(rimx[j], rimy[j], rimx[j + 1], rimy[j + 1], rimb[j], rimb[j + 1], 250, 226, 190, P1WIDE, 28);
+  rimx[16] = rimx[0];
+  rimy[16] = rimy[0];
+  rimb[16] = rimb[0];
+  for (int j = 0; j < 16; j++) lseg(rimx[j], rimy[j], rimx[j + 1], rimy[j + 1], rimb[j], rimb[j + 1], 250, 226, 190, P1WIDE, 28);
   persp(0, 0, 0);
   const int hx = PX, hy = PY, hb = PB;
   for (int j = 0; j < 4; j++) {
@@ -621,6 +621,24 @@ static void drawRig() {
     const int cj = cosq(pj), sj = sinq(pj);
     persp((E10 * cj + E20 * sj) >> 21, (E11 * cj + E21 * sj) >> 21, (E12 * cj + E22 * sj) >> 21);
     seg(hx, hy, PX, PY, hb, PB, 230, 200, 160, PTHIN);
+  }
+  {
+    const int Ls = rad[3] - 24;
+    int lx = 0, ly = 0, lb = 0;
+    bool have = false;
+    for (int a = 0; a < trailLen; a += 3) {
+      const int idx = (head - 1 - a) & 127;
+      int v[3];
+      vview(VRIG, trailBuf[idx * 3], trailBuf[idx * 3 + 1], trailBuf[idx * 3 + 2], v);
+      persp((Ls * v[0]) >> 14, (Ls * v[1]) >> 14, (Ls * v[2]) >> 14);
+      const int ta = (int)fd((int64_t)a * 255, trailLen);
+      const int bb = (PB * (60 + (((((255 - ta) * (255 - ta)) >> 8) * 120) >> 8))) >> 8;
+      if (have) lseg(lx, ly, PX, PY, lb, bb, 200 - ((200 * ta) >> 8), 255 - ((65 * ta) >> 8), 40 + ((130 * ta) >> 8), P1THIN, 28);
+      lx = PX;
+      ly = PY;
+      lb = bb;
+      have = true;
+    }
   }
   const int L = rad[3] - 24;
   persp(-((L * vn[0]) >> 14), -((L * vn[1]) >> 14), -((L * vn[2]) >> 14));
@@ -663,12 +681,12 @@ static void drawGlobe() {
   const int len = trailLen;
   int last[3];
   bool have = false;
-  for (int a = 0; a < len; a++) {
+  for (int a = 0; a < len; a += 2) {
     const int idx = (head - 1 - a) & 127;
     int p[3];
     gp(trailBuf[idx * 3], trailBuf[idx * 3 + 1], trailBuf[idx * 3 + 2], p);
     if (have) {
-      const int ta = (int)fd((int64_t)(a - 1) * 255, len), tb = (int)fd((int64_t)a * 255, len);
+      const int ta = (int)fd((int64_t)(a - 2) * 255, len), tb = (int)fd((int64_t)a * 255, len);
       const int ba = 110 + (((((255 - ta) * (255 - ta)) >> 8) * 145) >> 8);
       const int bb = 110 + (((((255 - tb) * (255 - tb)) >> 8) * 145) >> 8);
       const int cr = 200 - ((200 * ta) >> 8), cg = 255 - ((65 * ta) >> 8), cbb = 40 + ((130 * ta) >> 8);
@@ -699,7 +717,7 @@ void draw() {
     fb[i * 3 + 1] = 6;
     fb[i * 3 + 2] = 14;
   }
-  const uint32_t yaw = 334053012u + (uint32_t)(sinq(ph[7]) * 7282);
+  const uint32_t yaw = 334053012u + (uint32_t)(sinq(ph[7]) * 21845);
   viewQ(VRIG, yaw, 4516, 15749);
   viewQ(VGLOBE, yaw, 7182, 14726);
   drawGlobe();
