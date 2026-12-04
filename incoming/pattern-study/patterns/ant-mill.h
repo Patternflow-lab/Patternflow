@@ -50,7 +50,6 @@ constexpr int SPD0 = 260;
 constexpr int SENSE = 4096;
 constexpr int TMAX = 200;
 constexpr int SCOUT_MAX = 900;
-constexpr int DEP = 5;
 constexpr int MILL = 0, SCOUT = 1, RAID = 2;
 
 // knobs, opening where the Lab opens them
@@ -63,8 +62,8 @@ int16_t SIN[2048];  // Q14, 2048 steps a turn
 
 static const int32_t X0[NS] = {32768, 12288, 52224, 20480, 43008, 7168};
 static const int32_t Y0[NS] = {49152, 108544, 20480, 82944, 118784, 14336};
-static const int32_t VX[NS] = {6, -5, 4, -7, 3, -4};
-static const int32_t VY[NS] = {9, 7, -8, 6, -10, 5};
+static const int32_t VX[NS] = {12, -10, 8, -14, 6, -8};
+static const int32_t VY[NS] = {18, 14, -16, 12, -20, 10};
 static const int32_t WA[NS] = {6144, 5120, 7168, 4096, 6144, 5120};
 static const int32_t WB[NS] = {3072, 4096, 2048, 5120, 3072, 4096};
 static const uint32_t PA[NS] = {1745921u, 1523038u, 1350618u, 1213267u, 1068399u, 1008208u};
@@ -77,6 +76,7 @@ static const int32_t FLO[NS] = {80, 0, 0, 0, 0, 0};
 static const int32_t SPIN[NS] = {1, -1, 1, -1, 1, -1};
 
 int32_t DECT[33];
+int32_t DEPT[33];
 int16_t RT[NA + 1];
 uint8_t NLT[NA + 1];
 uint8_t FC[256 * 3];
@@ -100,7 +100,7 @@ int32_t colA[W], colB[W];
 uint32_t rng = 1;
 int bp = 0, tick = 0, dpos = 0;
 int32_t acc = 0, dacc = 0;
-int mill256 = 512, phi = 284, dec = 0, share256 = 31, churn = 52;
+int mill256 = 512, phi = 284, dec = 0, depq = 272, share256 = 45, churn = 52;
 bool primed = false;
 uint32_t oA = 0x1c3a5f21u, oB = 0x6a09e667u, oC = 0x3c6ef372u;
 
@@ -166,6 +166,11 @@ void setup() {
   for (int i = 0; i < 33; i++) {
     DECT[i] = v;
     v = (v * 230) >> 8;
+  }
+  v = 1000;
+  for (int i = 0; i < 33; i++) {
+    DEPT[i] = v;
+    v = (v * 236) >> 8;
   }
   for (int c = 0; c <= NA; c++) {
     int r = 4608 + ((isqrt(c << 20) * 1178) >> 10);
@@ -345,13 +350,13 @@ void step() {
       const int r = F[((((Y + ((SIN[hr] * SENSE) >> 14)) & YM) >> 10) << 6) + (((X + ((SIN[(hr + 512) & 2047] * SENSE) >> 14)) & XM) >> 10)];
       int p = ((r - l) * 6) >> 4;
       p = p < -48 ? -48 : p > 48 ? 48 : p;
-      turn += mode == MILL ? p : mode == SCOUT ? (p * 3) >> 2 : p >> 1;
+      turn += mode == MILL ? p : mode == SCOUT ? p : p >> 1;
     }
 
     const uint32_t rn = rnd();
     const int k = aslot[i];
     if (mode == SCOUT) {
-      turn += (int)((rn >> 8) & 15) - 8;
+      turn += (int)((rn >> 8) & 7) - 4;
     } else {
       const int ddx0 = ((X - cx[k] + 32768) & XM) - 32768;
       const int ddy0 = ((Y - cy[k] + 65536) & YM) - 65536;
@@ -391,7 +396,7 @@ void step() {
 
     // the scent: a 2 by 2 splat, every eighth step
     if (((tick + i) & 7) == 0) {
-      const int dep = mode == MILL ? DEP : mode == SCOUT ? DEP + 4 : DEP + 8;
+      const int dep = (depq * (mode == MILL ? 4 : mode == SCOUT ? 7 : 10) + (int)((rn >> 14) & 255)) >> 8;
       const int x0 = ((X - 512) & XM) >> 10, y0 = ((Y - 512) & YM) >> 10;
       const int x1 = (x0 + 1) & 63, y1 = (y0 + 1) & 127;
       const int r0i = y0 << 6, r1i = y1 << 6;
@@ -455,7 +460,8 @@ void update(float dt, const InputFrame& input) {
   int li = PFMath::ifloor((lg + 1.0f) * 16.0f);
   li = li < 0 ? 0 : li > 32 ? 32 : li;
   dec = DECT[li];
-  share256 = 24 + PFMath::ifloor(bo * 100.0f);
+  depq = DEPT[li];
+  share256 = 40 + PFMath::ifloor(bo * 90.0f);
   churn = 40 + PFMath::ifloor(bo * 200.0f);
   if (!primed) prime();
 

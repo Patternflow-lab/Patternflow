@@ -62,8 +62,8 @@ const SIN = new Int16Array(2048);
 // where the mills start, how they drift (Q10 a step), how far and how fast they wobble, how their size swells
 const X0 = [32768, 12288, 52224, 20480, 43008, 7168];
 const Y0 = [49152, 108544, 20480, 82944, 118784, 14336];
-const VX = [6, -5, 4, -7, 3, -4];
-const VY = [9, 7, -8, 6, -10, 5];
+const VX = [12, -10, 8, -14, 6, -8];
+const VY = [18, 14, -16, 12, -20, 10];
 const WA = [6144, 5120, 7168, 4096, 6144, 5120];
 const WB = [3072, 4096, 2048, 5120, 3072, 4096];
 const PA = [1745921, 1523038, 1350618, 1213267, 1068399, 1008208];
@@ -82,6 +82,15 @@ const DECT = new Int32Array(33);
   for (let i = 0; i < 33; i++) {
     DECT[i] = v;
     v = (v * 230) >> 8;
+  }
+}
+// the scent an ant leaves in a splat, in 1/64: fifteen at Linger -1 down to one at 1, so a long-lasting trail does not wash the whole floor
+const DEPT = new Int32Array(33);
+{
+  let v = 1000;
+  for (let i = 0; i < 33; i++) {
+    DEPT[i] = v;
+    v = (v * 236) >> 8;
   }
 }
 // a mill's ring radius and half-width in Q10 from the ants it holds
@@ -168,7 +177,7 @@ function newState() {
     pa: new Uint32Array(NS), pb: new Uint32Array(NS), pq: new Uint32Array(NS), pr: new Uint32Array(NS),
     R10: new Int32Array(NS), NL: new Int32Array(NS), ff: new Int32Array(NS),
     rng: 0, bp: 0, acc: 0, dpos: 0, dacc: 0, tick: 0,
-    mill256: 512, phi: 284, dec: 0, share256: 31, churn: 52, churn: 51,
+    mill256: 512, phi: 284, dec: 0, depq: 272, share256: 45, churn: 52,
     oA: 0x1c3a5f21, oB: 0x6a09e667, oC: 0x3c6ef372,
   };
 }
@@ -364,13 +373,13 @@ function step(st) {
       const r = F[((((Y + ((SIN[hr] * SENSE) >> 14)) & YM) >> 10) << 6) + (((X + ((SIN[(hr + 512) & 2047] * SENSE) >> 14)) & XM) >> 10)];
       let p = ((r - l) * 6) >> 4;
       p = p < -48 ? -48 : p > 48 ? 48 : p;
-      turn += mode === MILL ? p : mode === SCOUT ? (p * 3) >> 2 : p >> 1;
+      turn += mode === MILL ? p : mode === SCOUT ? p : p >> 1;
     }
 
     const rn = rnd(st);
     const k = as[i];
     if (mode === SCOUT) {
-      turn += ((rn >>> 8) & 15) - 8;
+      turn += ((rn >>> 8) & 7) - 4;
     } else {
       const ddx0 = ((X - st.cx[k] + 32768) & XM) - 32768;
       const ddy0 = ((Y - st.cy[k] + 65536) & YM) - 65536;
@@ -409,7 +418,7 @@ function step(st) {
 
     // the scent: a 2 by 2 splat, every eighth step (2 LED apart, so the trail has no gaps)
     if (((st.tick + i) & 7) === 0) {
-      const dep = mode === MILL ? DEP : mode === SCOUT ? DEP + 4 : DEP + 8;
+      const dep = (st.depq * (mode === MILL ? 4 : mode === SCOUT ? 7 : 10) + ((rn >>> 14) & 255)) >> 8;
       const x0 = ((X - 512) & XM) >> 10, y0 = ((Y - 512) & YM) >> 10;
       const x1 = (x0 + 1) & 63, y1 = (y0 + 1) & 127;
       const r0i = y0 << 6, r1i = y1 << 6;
@@ -440,7 +449,8 @@ export function update(dt, input, params) {
   let li = Math.floor((linger + 1) * 16);
   li = li < 0 ? 0 : li > 32 ? 32 : li;
   st.dec = DECT[li];
-  st.share256 = 24 + Math.floor(breakout * 100);
+  st.depq = DEPT[li];
+  st.share256 = 40 + Math.floor(breakout * 90);
   st.churn = 40 + Math.floor(breakout * 200);
   if (!st.primed) prime(st);
 
