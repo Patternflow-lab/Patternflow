@@ -10,18 +10,21 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. No call into libm runs anywhere, setup() included: the sine is a
-// table of 4096 Q14 steps from an odd polynomial, and every circle, disc and
-// bar is drawn in 1/8 LED fixed point, the circles a row at a time with an
-// integer square root (a power-of-two guess and three Newton steps) once a
-// row, never once a LED. The layers are one 32-bit word a LED, which setup()
-// takes from PFMem once: plate line, shadow, rete alpha and rete class. The
-// composing pass takes two LEDs a step, x and 63 - x, which share a band (found
-// by walking in from the edge past each altitude circle's chord) and a sector
-// (five compares against the bearing circles), reads one packed pane colour for
-// each, and opens the layer word only where it is not zero. A colour is one
-// word, 0xRRGGBB, and a blend multiplies red and blue together. The statics
-// come to about 14 KB and the layer to 32 KB. The clocks are 32-bit integers
-// that wrap by themselves, 120 panes with three each.
+// table of 4096 Q14 steps from an odd polynomial, the square root of a row's
+// span is a table of 256 steps (RSQ, built in setup() with integers) and a
+// line between them, and every circle, disc and bar is drawn in 1/8 LED fixed
+// point. A circle takes that root once a row and, per LED, one table read of
+// its alpha by the distance from the ring, with no root and no divide. The
+// layers are one 32-bit word a LED, which setup() takes from PFMem once:
+// plate line, shadow, rete alpha and rete class. The composing pass takes two
+// LEDs a step, x and 63 - x, which share a band (found by walking in from the
+// edge past each altitude circle's chord) and a sector (five compares against
+// the bearing circles), reads a pane colour for each as two words, red with
+// blue and green alone, and brasses it from a table of the brass times each
+// alpha, with no branch. It opens the rest of the layer word only where the
+// rete or its shadow is. The statics come to about 18 KB and the layer to
+// 32 KB. The clocks are 32-bit integers that wrap by themselves, 120 panes
+// with three each.
 
 #pragma once
 #include <Arduino.h>
@@ -55,13 +58,17 @@ float alt = 12.0f;
 
 int16_t SIN[4097];  // Q14, 4096 steps a turn
 uint8_t EDG[17];    // the soft edge of a line, 255 at 1 LED inside, 0 at 1 LED outside
+uint8_t AT[17];     // EDG times the amplitude of the shape being drawn, over 256
+int atAmp = -1;
 uint8_t RAMP[3 * 256 * 3];
 uint8_t PR1[NCELL], PR2[NCELL], PR3[NCELL], PTA[NCELL], PTB[NCELL];
 uint32_t pa[NCELL], pb[NCELL], pc[NCELL];
-uint32_t PCK[NCELL];
+uint32_t PRB[NCELL + 1], PG[NCELL + 1];  // a pane colour, red and blue in one word and green alone; the last is the limb
+uint32_t TRB[256], TG[256];                 // the brass times an alpha, the same two ways
 int32_t SX[NS], SY[NS], BOW[NS], BUL[NS], HUBF[NS];
 int32_t ACY[16], ACR[16], QB[16];
-int32_t HX2[32], CS1[32], CS2[32];
+int32_t HX2[32];
+int32_t TH[5][32];   // for each LED of the left half, where the row constant must fall for each sector line
 
 uint32_t* OV = nullptr;  // the layers, a word a LED
 uint8_t* OVB = nullptr;  // the same, by the byte
@@ -71,7 +78,6 @@ uint32_t rt = 0x13579bdfu, m1 = 0x6a09e667u, m2 = 0x3c6ef372u;
 uint32_t sn = 0x510e527fu, m3 = 0x1f83d9abu;
 int phiQ = 0, epsQ = 0, altQ = 0, nfQ = 0;
 
-constexpr uint32_t BRASSP = (184u << 16) | (152u << 8) | 80u;
 constexpr uint8_t LIMB[3] = {40, 28, 13};
 // rete classes: 0 arm, 1 ring, 2 pointer, 3 sun, 4 hub
 constexpr uint32_t RCOLP[5] = {(214u << 16) | (122u << 8) | 48u, (244u << 16) | (182u << 8) | 70u, (255u << 16) | (232u << 8) | 168u, (255u << 16) | (246u << 8) | 214u, (246u << 16) | (184u << 8) | 72u};
@@ -99,12 +105,34 @@ inline int isq(int n) {
   return x;
 }
 
+// the edge table for one amplitude: AT[u] is the alpha at e = u - 8, and everything inside is AT[0]
+inline void setAmp(int amp) {
+  if (amp == atAmp) return;
+  atAmp = amp;
+  for (int u = 0; u <= 16; u++) AT[u] = (uint8_t)((EDG[u] * amp) >> 8);
+}
+
+// square root for the spans of a row: a table of 256 steps over the top byte of the number and a
+// straight line between two steps. It is the floor of the true root or one less, for every number
+// to 6e8. The callers add a unit of margin, so a span never loses the LED at its edge.
+uint32_t RSQ[258];
+inline int rsq(int n) {
+  if (n < 2) return n;
+  const int s = __builtin_clz((uint32_t)n) & ~1;
+  const uint32_t m = (uint32_t)n << s;
+  const uint32_t i = m >> 24, f = (m >> 16) & 255u;
+  const uint32_t r = RSQ[i] + (((RSQ[i + 1] - RSQ[i]) * f) >> 8);
+  return (int)(r >> (s >> 1));
+}
+
 // One LED of a drawn shape. The layer is one 32-bit word a LED: byte 0 the plate
 // line, 1 the shadow, 2 the rete's alpha, 3 the rete's class. MODE 0 is a plate
 // line, 1 an arc of the grid (a quarter as bright outside the horizon), 2 the
 // rete, which keeps its own alpha and class and throws a shadow one LED down
 // and to the right.
 int gHy = 0, gHr2 = 0;
+int HXP[FRAME_W];       // (x * 8 + 4 - PX) squared
+int HYR[FRAME_H];       // the horizon radius squared less (y * 8 + 4 - gHy) squared
 
 template <int MODE>
 inline void put(int x, int y, int v, int cls) {
@@ -118,10 +146,9 @@ inline void put(int x, int y, int v, int cls) {
     return;
   }
   if (MODE == 1) {
-    const int dx = x * 8 + 4 - PX, dy = y * 8 + 4 - gHy;
-    if (dx * dx + dy * dy >= gHr2) v >>= 2;
+    if (HXP[x] >= HYR[y]) v >>= 2;
   }
-  if (v > o[0]) o[0] = (uint8_t)v;
+  o[0] = (uint8_t)(v > o[0] ? v : o[0]);
 }
 
 // one circle line: xc, yc, R, half-width in Q3, the edge softened by 2^soft
@@ -141,15 +168,24 @@ void circ(int cls, int xc, int yc, int R, int hw, int soft, int amp) {
     if (nx * nx + ny * ny > ro2) return;
   }
   const int inv = 16777216 / (2 * R);
+  const uint32_t DD = (uint32_t)(128 * inv);
+  setAmp(amp);
+  // the alpha for |e| = 0 .. lim - 1, the distance from the ring's middle; at lim and beyond there is none
+  const int lim = hw + (8 << soft);
+  uint8_t AE[48];
+  for (int a = 0; a < lim; a++) {
+    const int u = (a - hw) >> soft;
+    AE[a] = AT[u < -8 ? 0 : u + 8];
+  }
   const int ya = imax(0, ((yc - ro) >> 3) - 1), yb = imin(FRAME_H - 1, ((yc + ro) >> 3) + 1);
   for (int y = ya; y <= yb; y++) {
     const int dy = y * 8 + 4 - yc;
     const int dy2 = dy * dy;
     if (dy2 > ro2) continue;
-    const int ho = isq(ro2 - dy2);
+    const int ho = rsq(ro2 - dy2) + 1;
     int s0 = xc - ho, s1 = xc + ho, t0 = 1, t1 = 0;
     if (dy2 < ri2) {
-      const int hi = isq(ri2 - dy2);
+      const int hi = imax(0, rsq(ri2 - dy2) - 1);
       s1 = xc - hi;
       t0 = xc + hi;
       t1 = xc + ho;
@@ -158,12 +194,17 @@ void circ(int cls, int xc, int yc, int R, int hw, int soft, int amp) {
       const int a = pass ? t0 : s0, b = pass ? t1 : s1;
       if (pass && t0 > t1) break;
       const int x0 = imax(0, (a + 3) >> 3), x1 = imin(FRAME_W - 1, (b - 4) >> 3);
+      if (x0 > x1) continue;
+      // (dx*dx + dy2 - R2) * inv, stepped a LED at a time: the value, its first difference, the second
+      const int dx0 = x0 * 8 + 4 - xc;
+      uint32_t E = (uint32_t)((dx0 * dx0 + dy2 - R2) * inv);
+      uint32_t D = (uint32_t)((16 * dx0 + 64) * inv);
       for (int x = x0; x <= x1; x++) {
-        const int dx = x * 8 + 4 - xc;
-        int e = ((dx * dx + dy2 - R2) * inv) >> 24;
+        int e = (int32_t)E >> 24;
+        E += D;
+        D += DD;
         if (e < 0) e = -e;
-        e = (e - hw) >> soft;
-        if (e < 8) put<MODE>(x, y, ((e <= -8 ? 255 : EDG[e + 8]) * amp) >> 8, cls);
+        if (e < lim) put<MODE>(x, y, AE[e], cls);
       }
     }
   }
@@ -176,17 +217,24 @@ void disc(int cls, int xc, int yc, int r, int soft, int amp) {
   const int R2 = r * r;
   const int inv = 16777216 / (2 * r);
   const int reach2 = reach * reach;
+  const uint32_t DD = (uint32_t)(128 * inv);
+  setAmp(amp);
   const int ya = imax(0, ((yc - reach) >> 3) - 1), yb = imin(FRAME_H - 1, ((yc + reach) >> 3) + 1);
   for (int y = ya; y <= yb; y++) {
     const int dy = y * 8 + 4 - yc;
     const int dy2 = dy * dy;
     if (dy2 > reach2) continue;
-    const int ho = isq(reach2 - dy2);
+    const int ho = rsq(reach2 - dy2) + 1;
     const int x0 = imax(0, (xc - ho + 3) >> 3), x1 = imin(FRAME_W - 1, (xc + ho - 4) >> 3);
+    if (x0 > x1) continue;
+    const int dx0 = x0 * 8 + 4 - xc;
+    uint32_t E = (uint32_t)((dx0 * dx0 + dy2 - R2) * inv);
+    uint32_t D = (uint32_t)((16 * dx0 + 64) * inv);
     for (int x = x0; x <= x1; x++) {
-      const int dx = x * 8 + 4 - xc;
-      const int e = (((dx * dx + dy2 - R2) * inv) >> 24) >> soft;
-      if (e < 8) put<MODE>(x, y, ((e <= -8 ? 255 : EDG[e + 8]) * amp) >> 8, cls);
+      const int e = ((int32_t)E >> 24) >> soft;
+      E += D;
+      D += DD;
+      if (e < 8) put<MODE>(x, y, AT[e < -8 ? 0 : e + 8], cls);
     }
   }
 }
@@ -201,6 +249,7 @@ void seg(int cls, int ax, int ay, int bx, int by, int hw0, int hw1, int amp) {
   // wholly outside the frame, with the reach of the line: nothing to draw
   const int rch = (((hw0 > hw1 ? hw0 : hw1) + 8) * 3 >> 1) + 8;
   if (imax(ax, bx) < -rch || imin(ax, bx) > FRAME_W * 8 + rch || imax(ay, by) < -rch || imin(ay, by) > FRAME_H * 8 + rch) return;
+  setAmp(amp);
   if (adx >= ady) {
     if (dx < 0) {
       int t = ax; ax = bx; bx = t;
@@ -226,7 +275,7 @@ void seg(int cls, int ax, int ay, int bx, int by, int hw0, int hw1, int amp) {
         int v = py * 8 + 4 - yl;
         if (v < 0) v = -v;
         const int e = ((v * cf) >> 12) - hw;
-        if (e < 8) put<MODE>(px, py, ((e <= -8 ? 255 : EDG[e + 8]) * amp) >> 8, cls);
+        if (e < 8) put<MODE>(px, py, AT[e < -8 ? 0 : e + 8], cls);
       }
     }
   } else {
@@ -254,36 +303,28 @@ void seg(int cls, int ax, int ay, int bx, int by, int hw0, int hw1, int amp) {
         int v = px * 8 + 4 - xl;
         if (v < 0) v = -v;
         const int e = ((v * cf) >> 12) - hw;
-        if (e < 8) put<MODE>(px, py, ((e <= -8 ? 255 : EDG[e + 8]) * amp) >> 8, cls);
+        if (e < 8) put<MODE>(px, py, AT[e < -8 ? 0 : e + 8], cls);
       }
     }
   }
 }
 
-// a colour is one word, 0xRRGGBB. Red and blue go through a multiply together, green alone.
-// mix moves col toward tcol by a/256, shade scales it by k/256.
-inline uint32_t mix(uint32_t col, uint32_t tcol, uint32_t a) {
-  const uint32_t na = 256u - a;
-  const uint32_t rb = (((col & 0xff00ffu) * na + (tcol & 0xff00ffu) * a) >> 8) & 0xff00ffu;
-  const uint32_t g = ((((col >> 8) & 255u) * na + ((tcol >> 8) & 255u) * a) >> 8) & 255u;
-  return rb | (g << 8);
-}
-inline uint32_t shade(uint32_t col, uint32_t k) {
-  const uint32_t rb = (((col & 0xff00ffu) * k) >> 8) & 0xff00ffu;
-  const uint32_t g = ((((col >> 8) & 255u) * k) >> 8) & 255u;
-  return rb | (g << 8);
-}
-
-// one LED of the picture: the pane colour, then the brass over it, the rete's shadow, the rete
-inline void emit(int x, int y, uint32_t col) {
-  const int i = y * FRAME_W + x;
-  if (OV[i]) {
-    const uint8_t* o = OVB + (i << 2);
-    if (o[0]) col = mix(col, BRASSP, o[0]);
-    if (o[1]) col = shade(col, 256u - (((uint32_t)o[1] * 3u) >> 3));
-    if (o[2]) col = mix(col, RCOLP[o[3]], o[2]);
+// one LED of the picture: the pane colour, then the brass over it, the rete's shadow, the rete.
+// The colour travels as two words, red and blue together and green alone, and ends as bytes.
+__attribute__((always_inline)) inline void emit(int x, int y, uint32_t rb, uint32_t g, const uint32_t* ov) {
+  const uint32_t w = ov[y * FRAME_W + x];
+  const uint32_t a0 = w & 255u;
+  rb = ((rb * (256u - a0) + TRB[a0]) >> 8) & 0xff00ffu;
+  g = ((g * (256u - a0) + TG[a0]) >> 8) & 255u;
+  if (w >> 8) {
+    const uint32_t k = 256u - ((((w >> 8) & 255u) * 3u) >> 3);
+    rb = ((rb * k) >> 8) & 0xff00ffu;
+    g = ((g * k) >> 8) & 255u;
+    const uint32_t a2 = (w >> 16) & 255u, c = RCOLP[w >> 24];
+    rb = ((rb * (256u - a2) + (c & 0xff00ffu) * a2) >> 8) & 0xff00ffu;
+    g = ((g * (256u - a2) + ((c >> 8) & 255u) * a2) >> 8) & 255u;
   }
-  PFCanvas::setPixel(x, y, (uint8_t)(col >> 16), (uint8_t)(col >> 8), (uint8_t)col);
+  PFCanvas::setPixel(x, y, (uint8_t)(rb >> 16), (uint8_t)g, (uint8_t)rb);
 }
 
 void setup() {
@@ -298,6 +339,32 @@ void setup() {
     if (s > 16384) s = 16384;
     SIN[i] = (int16_t)(q >= 2 ? -s : s);
   }
+  for (int i = 0; i <= 255; i++) {
+    uint32_t n = (uint32_t)i << 24, r = 0, bit = 1u << 30;
+    while (bit > n) bit >>= 2;
+    while (bit) {
+      if (n >= r + bit) {
+        n -= r + bit;
+        r = (r >> 1) + bit;
+      } else {
+        r >>= 1;
+      }
+      bit >>= 2;
+    }
+    RSQ[i] = r;
+  }
+  RSQ[256] = 65536u;
+  RSQ[257] = 65536u;
+  for (int x = 0; x < FRAME_W; x++) {
+    const int d = x * 8 + 4 - PX;
+    HXP[x] = d * d;
+  }
+  for (int a = 0; a < 256; a++) {
+    TRB[a] = ((184u * (uint32_t)a) << 16) | (80u * (uint32_t)a);
+    TG[a] = 152u * (uint32_t)a;
+  }
+  PRB[NCELL] = ((uint32_t)LIMB[0] << 16) | LIMB[2];
+  PG[NCELL] = LIMB[1];
   for (int u = 0; u <= 16; u++) EDG[u] = (uint8_t)(255 - ((255 * u * u * (48 - 2 * u)) >> 12));
 
   // three ramps from level to colour: blue to teal, indigo to violet, teal to green
@@ -421,6 +488,10 @@ void draw() {
   const int rh = q3(rh12);
   gHy = yhc;
   gHr2 = rh * rh;
+  for (int y = 0; y < FRAME_H; y++) {
+    const int dy = y * 8 + 4 - gHy;
+    HYR[y] = gHr2 - dy * dy;
+  }
   circ<0>(0, PX, yhc, rh, 10, 0, 235);
   ACY[0] = yhc;
   ACR[0] = rh;
@@ -563,7 +634,8 @@ void draw() {
     const int r = RAMP[ia] + (((RAMP[ib] - RAMP[ia]) * tn) >> 14);
     const int g = RAMP[ia + 1] + (((RAMP[ib + 1] - RAMP[ia + 1]) * tn) >> 14);
     const int b = RAMP[ia + 2] + (((RAMP[ib + 2] - RAMP[ia + 2]) * tn) >> 14);
-    PCK[c] = (uint32_t)((r << 16) | (g << 8) | b);
+    PRB[c] = (uint32_t)((r << 16) | b);
+    PG[c] = (uint32_t)g;
   }
   // bearing sectors: the pencil of circles through zenith and nadir cuts the sky where k = d cot(A)
   const int t1 = (dzn * 7094) >> 12, t2 = (dzn * 2365) >> 12;
@@ -574,10 +646,14 @@ void draw() {
     const int d = x * 8 + 4 - PX;
     HX2[x] = d * d;
     const int ad = d < 0 ? -d : d;
-    CS1[x] = 2 * ad * t1;
-    CS2[x] = 2 * ad * t2;
+    const int c1 = 2 * ad * t1, c2 = 2 * ad * t2;
+    TH[0][x] = c1 - d * d;
+    TH[1][x] = c2 - d * d;
+    TH[2][x] = -d * d;
+    TH[3][x] = -c2 - d * d;
+    TH[4][x] = -c1 - d * d;
   }
-  constexpr uint32_t LIMBP = ((uint32_t)LIMB[0] << 16) | ((uint32_t)LIMB[1] << 8) | LIMB[2];
+  const uint32_t* const ov = OV;
   for (int y = 0; y < FRAME_H; y++) {
     const int dp = y * 8 + 4 - PY;
     const int lq = rl2 - dp * dp;
@@ -590,20 +666,18 @@ void draw() {
     int bj = -1;
     for (int x = 0; x < 32; x++) {
       const int h2 = HX2[x];
-      uint32_t cl, cr;
+      int cl, cr;
       if (h2 > lq) {
-        cl = cr = LIMBP;
+        cl = cr = NCELL;
       } else {
         while (bj < nal && h2 < QB[bj + 1]) bj++;
-        const int num = h2 + rzn;
-        const int c1 = CS1[x], c2 = CS2[x];
-        const int k = (num < c1 ? 1 : 0) + (num < c2 ? 1 : 0) + (num < 0 ? 1 : 0) + (num < -c2 ? 1 : 0) + (num < -c1 ? 1 : 0);
+        const int k = (rzn < TH[0][x] ? 1 : 0) + (rzn < TH[1][x] ? 1 : 0) + (rzn < TH[2][x] ? 1 : 0) + (rzn < TH[3][x] ? 1 : 0) + (rzn < TH[4][x] ? 1 : 0);
         const int base = (bj >= 0 ? bj : NB) * NSEC;
-        cr = PCK[base + k];
-        cl = PCK[base + 11 - k];
+        cr = base + k;
+        cl = base + 11 - k;
       }
-      emit(x, y, cl);
-      emit(63 - x, y, cr);
+      emit(x, y, PRB[cl], PG[cl], ov);
+      emit(63 - x, y, PRB[cr], PG[cr], ov);
     }
   }
   PFCanvas::present();
