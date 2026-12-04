@@ -24,7 +24,7 @@
 //
 // The feed. Coins are owed to the deck at a rate that falls as the deck fills and stops at the number the Pour knob names. Each drop releases the coins of the Pour knob 92 ms apart, each from a random slot of the three, and they fall for a quarter of a second onto the back of the shelf, large at first and shrinking as they land. Nothing in the picture repeats: the shelf turns in 2.32 s, the three neon tubes in 4.6 s, 7.8 s and 5.3 s, their flicker in 6.8 s, and the drops are random.
 //
-// The device twin, coin-pusher.h, draws the same frames: the model is integers and every random number is one 32-bit draw in the same order, so a .h that draws esp_random() where this draws Math.random() matches it frame for frame. The deck is seeded with the count minus 8 coins (92 at the opening) and settled over the first 8 updates.
+// The device twin, coin-pusher.h, draws the same frames: the model is integers and every random number is one 32-bit draw in the same order, so a .h that draws esp_random() where this draws Math.random() matches it frame for frame. The deck is seeded with the count minus 8 coins (92 at the opening) and settled over the first 32 updates.
 
 const W = 64;
 const H = 128;
@@ -51,8 +51,8 @@ const MAXCORR = 128; // most a coin is moved by one touch, Q8
 const LOSSK = 12; // what one touch costs a pushed speed, in quarters of the deck's friction
 const VMAX = 32000; // fastest coin, Q16 a step
 const VEMAX = 44000; // fastest shelf, Q16 a step
-const PRE_UPDATES = 8;
-const PRE_STEPS = 24;
+const PRE_UPDATES = 32;
+const PRE_STEPS = 6;
 const REL_STEPS = 11;
 const FALL_STEPS = 30;
 const PAY_FALL = 40;
