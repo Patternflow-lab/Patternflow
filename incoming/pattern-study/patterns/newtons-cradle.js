@@ -12,15 +12,15 @@
 // @knobs Balls=3..7, Lift=0..1, Contact=0..1, Heft=-1..1
 //
 // Knob 1: Balls. How many balls hang in the row: 3 at the opening, up to 7. Three balls are about 12 LED across in a row 36 LED wide, seven about 7 LED across in a row 50 LED wide, so the row always fills the middle of the panel and the swing keeps room at the sides. A new count hangs a new row, and the hand lifts it at once.
-// Knob 2: Lift. What the hand does: how many balls it raises and how high. At 0 it takes one ball a tenth of the way out to the panel edge; at 1, the opening, it takes up to half the row (two of the three balls at the opening) and raises the end ball until it nearly touches the edge of the panel. The first lift after a change follows the knob exactly. Later lifts draw the count at random between one ball and the most the knob allows, leaning toward the most. Turning Lift lets go of the balls held, damps the swing in a second or two and lifts again at the new setting.
+// Knob 2: Lift. What the hand does: how many balls it raises and how high. At 0 it takes one ball about a third of the way out to the panel edge, enough to see it swing; at 1, the opening, it takes up to half the row (two of the three balls at the opening) and raises the end ball nearly to the edge of the panel. Every lift draws its height within a quarter either way of what the knob says, so no two swings are the same size. The first lift after a change takes the most balls the knob allows. Later lifts draw the count at random between one ball and that most, leaning toward the most. Turning Lift lets go of the balls held, damps the swing in a second or two and lifts again at the new setting.
 // Knob 3: Contact. How stiff the balls are where they touch, on a log scale of 1300 to 1. At 0, the opening, they are hard steel: one ball in and one out, with a bright flash at every touch and the middle balls left still. Halfway the contact is resin and the pulse smears, so the balls beside the one struck move a little as well. At 1 it is felt: the lifted balls sink into the row and a soft lump of balls slides to the far end and back. It also turns the steel to felt and the wire to cord, and dims the table's mirror.
 // Knob 4: Heft. How the mass runs along the row, from -1, the left end heavy, to 1, the right end heavy, with 0.06 at the opening, nearly level. At the ends of the range the heavy end is four times the mass of the light end, and the balls are drawn larger and darker as they get heavier. A heavy ball sent into light ones throws several of them out ahead of it, and light balls hitting a heavy one bounce back off it.
 //
-// The picture. A pale steel bar across the top, a plank wall of walnut and umber lit by a lamp at the upper left, and below row 76 a polished table that gives back a soft mirror of the balls and strings. Each ball hangs on two strings that make a V from the bar, one lit by the lamp and one in shade, each throwing a short shadow on the wall. The balls are shaded from a 48 by 48 sphere in which the lamp is a soft box high on the left, with a small sharp highlight inside it and a dim rim light from the lower right. A hard touch puts a short flash across the contact that fades in about 0.15 s, larger for big balls and deep hits. The lamp breathes by a few per cent on two clocks of its own, so no frame comes back.
+// The picture. A pale steel bar across the top, a plank wall of walnut and umber lit by a lamp at the upper left, and below row 76 a polished table that gives back a soft mirror of the balls and strings. Each ball hangs on two strings that make a V from the bar, one lit by the lamp and one in shade, each throwing a short shadow on the wall. The balls are shaded from a 48 by 48 sphere in which the lamp is a soft box high on the left, with a small sharp highlight inside it and a dim rim light from the lower right. A hard touch puts a short flash across the contact that fades in about 0.15 s, larger for big balls and deep hits. Nine slow clocks, from 42 s to 187 s, move the light: how bright and how warm the room is, where the lamp stands along the wall and how high, how strong its glow is, the polish of the table, the tone of the bar and of the table, and the brightness of the balls and strings. No period is a multiple of another, so a row at rest does not look the same twice.
 //
-// The model. Every ball is a pendulum with a period of 1.4 s that swings along an arc, so it rises as it moves out. The balls push on each other with the Hertz law, a force that grows as the overlap to the power 1.5, in 2048 fixed steps a second, with a small loss that grows with how fast the two are closing and a little air drag. The hand lifts over 0.7 s, holds for 0.35 s and lets go. When no ball has swung more than a LED or two for 0.35 s, or after 40 s whatever the swing, the hand comes back: three draws, the side, the number of balls and a spread of 8 per cent on the height. At the opening the row rings for about 30 s before the hand comes back, and with five or seven balls for 15 to 25 s.
+// The model. Every ball is a pendulum with a period of 1.4 s that swings along an arc, so it rises as it moves out. The balls push on each other with the Hertz law, a force that grows as the overlap to the power 1.5, in 2048 fixed steps a second, with a small loss that grows with how fast the two are closing and a little air drag. The hand lifts over 0.7 s, holds for 0.35 s and lets go. When no ball has swung more than a LED or two for 0.35 s plus a rest of 0 to 4 s, or after 40 s whatever the swing, the hand comes back: three draws, the side, the number of balls and a spread of 25 per cent on the height. The rest is one more draw, made when the hand lets go. At the opening the row rings for about 30 s before the hand comes back, and with five or seven balls for 15 to 25 s.
 //
-// The device twin, newtons-cradle.h, draws the same frames. The model and the drawing are integers throughout: a product that could pass 32 bits is taken in 64 and shifted down with a floor, the sphere sprites and the ramps from tone to colour are built at load from integers, and the one table that needs Math.exp, the stiffness by Contact, is written into the .h as numbers. Time counts in microseconds, a frame longer than 0.1 s is clipped, and each random number is one 32-bit draw.
+// The device twin, newtons-cradle.h, draws the same frames. The model and the drawing are integers throughout: a product that could pass 32 bits is taken in 64 and shifted down with a floor, the sphere sprites and the ramps from tone to colour are built at load from integers, and the one table that needs Math.exp, the stiffness by Contact, is written into the .h as numbers. The nine clocks of the light are 32-bit counters that add a fixed step a microsecond. Time counts in microseconds, a frame longer than 0.1 s is clipped, and each random number is one 32-bit draw.
 
 const W = 64;
 const H = 128;
@@ -50,6 +50,9 @@ const QUIET_STEPS = 720;
 const SWING_CAP = 81920;
 const WROW = [0, 0, 0, 36, 42, 46, 48, 50]; // the row's width in LED by ball count
 const HOR = 76; // the table's far edge
+// nine slow clocks that move the light: each adds its number to a 32-bit counter every microsecond, so the periods run from 42 s to 187 s and none divides another
+const CLK = [101, -67, 52, -29, 37, 23, -43, 59, 31];
+const CL0 = [0x7c0a3f91, 0x14c2b6e5, 0x3e7d19b3, 0x5a6e03c1, 0x69b84d27, 0x74d1e0a9, 0x72386cf5, 0x64a9c13b, 0x6c5d7e81];
 const YC = 58 * 256;
 const YATT = 9 * 256;
 const YP = HOR * 256;
@@ -69,7 +72,7 @@ function newState() {
     u: new Int32Array(8), v: new Int32Array(8), mass: new Int32Array(8), invm: new Int32Array(8), rr: new Int32Array(8),
     rad: new Int32Array(8), cen: new Int32Array(8), pin: new Uint8Array(8), us: new Int32Array(8), ut: new Int32Array(8),
     glow: new Int32Array(8), dpk: new Int32Array(8),
-    c1: 0x2545f491, c2: 0x7a3c1b55,
+    cl: Uint32Array.from(CL0), rest: 0,
   };
 }
 
@@ -148,9 +151,9 @@ function beginLift(st, lq, instant) {
   const count = instant ? cmax : cmax - Math.floor((cmax * (pick >>> 16) * (pick >>> 16)) / 4294967296);
   const jit = (rnd32() >>> 24) - 128;
   const room = (64 - WROW[n]) * 128 + 256;
-  let u0 = (room * (26 + ((lq * 230) >> 8))) >> 8;
-  u0 = (u0 * (256 + ((jit * 20) >> 7))) >> 8;
-  if (u0 > room) u0 = room;
+  let u0 = (room * (77 + ((lq * 166) >> 8))) >> 8;
+  u0 = (u0 * (256 + ((jit * 64) >> 7))) >> 8;
+  if (u0 > room) u0 = 2 * room - u0;
   const target = (side ? 1 : -1) * (u0 << 8);
   for (let i = 0; i < n; i++) {
     const lifted = side ? i >= n - count : i < count;
@@ -181,6 +184,7 @@ function release(st) {
   st.tick = 0;
   st.quiet = 0;
   st.swing = 0;
+  st.rest = (rnd32() >>> 20) * 2;
 }
 
 function rebuild(st, n, lq) {
@@ -227,8 +231,7 @@ export function update(dt, input, params) {
 
   let us = Math.round(dt * 1e6);
   us = us > 100000 ? 100000 : us < 0 ? 0 : us;
-  st.c1 = (st.c1 + Math.imul(us, 101)) >>> 0;
-  st.c2 = (st.c2 - Math.imul(us, 67)) >>> 0;
+  for (let i = 0; i < 9; i++) st.cl[i] = st.cl[i] + Math.imul(us, CLK[i]);
 
   st.acc += us * RATE;
   let steps = 0;
@@ -268,19 +271,20 @@ export function update(dt, input, params) {
     }
     const room = (64 - WROW[st.n]) * 128 + 256;
     const lift = st.liftUsed;
-    const u0 = (room * (26 + ((lift * 230) >> 8))) >> 8;
+    const u0 = (room * (77 + ((lift * 166) >> 8))) >> 8;
     const th = 115 + ((u0 * 31) >> 8);
     if (mx < th * th) st.quiet += steps;
     else st.quiet = 0;
-    if (st.quiet >= QUIET_STEPS || st.swing > SWING_CAP) beginLift(st, lq, false);
+    if (st.quiet >= QUIET_STEPS + (st.settle ? 0 : st.rest) || st.swing > SWING_CAP) beginLift(st, lq, false);
   }
 }
 
 // ---- the picture: tables built from integers only
 const BAR = [104, 92, 78, 206, 184, 150, 190, 168, 136, 154, 134, 108, 116, 100, 82, 78, 66, 54, 50, 42, 34];
 const ROW = new Uint8Array(H * 3); // a row of the wall, the bar or the table
-const GLX = new Uint8Array(W); // the lamp's glow across
-const GLY = new Uint8Array(H); // and down
+const GLX = new Uint8Array(128); // the lamp's glow across, centred on 64 so the lamp can stand anywhere
+const GLY = new Uint8Array(H); // and down, for the bar and the table
+const GLW = new Uint8Array(72); // and down the wall, by the distance from the lamp
 const PL = new Uint8Array(W); // the wall's planks, a brightness for each column
 const REFL = new Uint8Array(H); // how much of the scene the table gives back, by row
 const SP = 48;
@@ -328,7 +332,6 @@ const bump = (d, r) => {
     ROW[y * 3] = r; ROW[y * 3 + 1] = g; ROW[y * 3 + 2] = b;
     let gy;
     if (y < 10) gy = 150;
-    else if (y < HOR) gy = bump(y > 20 ? y - 20 : 20 - y, 70);
     else if (y < HOR + 2) gy = 0;
     else gy = (bump(y > HOR + 12 ? y - HOR - 12 : HOR + 12 - y, 30) * 110) >> 8;
     GLY[y] = gy > 255 ? 255 : gy;
@@ -337,9 +340,12 @@ const bump = (d, r) => {
   for (let x = 0; x < W; x++) {
     const pk = [248, 232, 255, 240][x >> 4];
     PL[x] = (x & 15) === 0 ? (pk * 205) >> 8 : pk;
-    const g = bump(x > 10 ? x - 10 : 10 - x, 46);
+  }
+  for (let x = 0; x < 128; x++) {
+    const g = bump(x > 64 ? x - 64 : 64 - x, 46);
     GLX[x] = g > 255 ? 255 : g;
   }
+  for (let d = 0; d < 72; d++) GLW[d] = bump(d, 70);
   // the ramps: a tone 0..255 to a colour, piecewise linear between stops
   const steel = [0, 20, 16, 16, 40, 46, 40, 40, 90, 84, 86, 92, 140, 132, 134, 140, 190, 196, 188, 170, 230, 250, 226, 178, 255, 255, 248, 228];
   const felt = [0, 24, 15, 10, 60, 62, 40, 28, 120, 104, 72, 48, 180, 142, 100, 66, 230, 180, 128, 86, 255, 206, 150, 104];
@@ -568,18 +574,28 @@ export function draw(display, params) {
     material(st);
   }
   // the wall, the bar and the table under the lamp, which breathes a little
-  const rk = 256 - ((st.ck * 160) >> 8); // a felt-lined table gives back less
+  // each clock moves one thing: osc(i, a) is 0 to a-1 and slow
+  const osc = (i, a) => (tri(st.cl[i] >>> 24) * a) >> 7;
+  const ex = 214 + osc(0, 42); // the room's light
+  const wm = osc(1, 24); // how much blue and green it loses
+  const bk = 226 + osc(6, 30); // the bar
+  const tt = 216 + osc(7, 40); // the table's tone
+  const bs = 226 + osc(8, 30); // balls and strings
+  // a felt-lined table gives back less, and a polish that comes and goes on its own clock
+  const rk = ((256 - ((st.ck * 160) >> 8)) * (170 + osc(4, 86))) >> 8;
   const tk = 256 - ((st.ck * 56) >> 8); // and is darker
-  const lamp = 216 + ((tri(st.c1 >>> 24) * 20) >> 8) + ((tri(st.c2 >>> 24) * 16) >> 8);
+  const lamp = 168 + osc(5, 80);
+  const lo = 60 - osc(2, 20); // the lamp stands 4 to 23 LED from the left, an offset into GLX
+  const ly = 14 + osc(3, 12); // and how high, row 14 to 25
   const gr = (60 * lamp) >> 8, gg = (34 * lamp) >> 8, gb = (12 * lamp) >> 8;
   for (let y = 0; y < H; y++) {
     const tab = y > HOR + 1;
     const r0 = tab ? (ROW[y * 3] * tk) >> 8 : ROW[y * 3], g0 = tab ? (ROW[y * 3 + 1] * tk) >> 8 : ROW[y * 3 + 1], b0 = tab ? (ROW[y * 3 + 2] * tk) >> 8 : ROW[y * 3 + 2];
-    const wy = tab ? (GLY[y] * rk) >> 8 : GLY[y];
     const wall = y >= 10 && y < HOR;
+    const wy = tab ? (GLY[y] * rk) >> 8 : wall ? GLW[y > ly ? y - ly : ly - y] : GLY[y];
     let p = y * W * 3;
     for (let x = 0; x < W; x++, p += 3) {
-      const g = (GLX[x] * wy) >> 8;
+      const g = (GLX[x + lo] * wy) >> 8;
       const pk = wall ? PL[x] : 256;
       fb[p] = ((r0 * pk) >> 8) + ((g * gr) >> 8);
       fb[p + 1] = ((g0 * pk) >> 8) + ((g * gg) >> 8);
@@ -600,8 +616,8 @@ export function draw(display, params) {
     strand(fb, st.cen[i] + hs + 768, YATT + 512, CX[i] + 768, top + 512, 0, 0, 0, 2, 0);
   }
   // wire of steel at hard contacts, cord at soft ones: a lit strand and one in shade
-  const lr = 214 - ((14 * st.ck) >> 8), lg = 202 - ((48 * st.ck) >> 8), lb = 180 - ((74 * st.ck) >> 8);
-  const dr = 132 - ((18 * st.ck) >> 8), dg = 126 - ((38 * st.ck) >> 8), db = 116 - ((52 * st.ck) >> 8);
+  const lr = ((214 - ((14 * st.ck) >> 8)) * bs) >> 8, lg = ((202 - ((48 * st.ck) >> 8)) * bs) >> 8, lb = ((180 - ((74 * st.ck) >> 8)) * bs) >> 8;
+  const dr = ((132 - ((18 * st.ck) >> 8)) * bs) >> 8, dg = ((126 - ((38 * st.ck) >> 8)) * bs) >> 8, db = ((116 - ((52 * st.ck) >> 8)) * bs) >> 8;
   // the table's mirror: strings, then balls
   for (let i = 0; i < n; i++) {
     const hs = (st.rad[i] * 56) >> 8;
@@ -609,7 +625,7 @@ export function draw(display, params) {
     strand(fb, st.cen[i] - hs, YATT, CX[i], top, lr, lg, lb, 1, rk);
     strand(fb, st.cen[i] + hs, YATT, CX[i], top, dr, dg, db, 1, rk);
   }
-  for (let i = 0; i < n; i++) ball(fb, CX[i], 2 * YP - CY[i], st.rad[i], 256 - (((st.mass[i] - 256) * 90) >> 8), (150 * rk) >> 8, true);
+  for (let i = 0; i < n; i++) ball(fb, CX[i], 2 * YP - CY[i], st.rad[i], ((256 - (((st.mass[i] - 256) * 90) >> 8)) * bs) >> 8, (150 * rk) >> 8, true);
   // the strings, a lit one and one in shade
   for (let i = 0; i < n; i++) {
     const hs = (st.rad[i] * 56) >> 8;
@@ -617,7 +633,7 @@ export function draw(display, params) {
     strand(fb, st.cen[i] - hs, YATT, CX[i], top, lr, lg, lb, 0, 0);
     strand(fb, st.cen[i] + hs, YATT, CX[i], top, dr, dg, db, 0, 0);
   }
-  for (let i = 0; i < n; i++) ball(fb, CX[i], CY[i], st.rad[i], 256 - (((st.mass[i] - 256) * 90) >> 8), 256, false);
+  for (let i = 0; i < n; i++) ball(fb, CX[i], CY[i], st.rad[i], ((256 - (((st.mass[i] - 256) * 90) >> 8)) * bs) >> 8, 256, false);
   for (let i = 0; i < n - 1; i++) {
     const g = st.glow[i] >> 8;
     if (g < 8) continue;
@@ -625,8 +641,13 @@ export function draw(display, params) {
     const a8 = isqrt(((ri * rj) / (ri + rj) | 0) * (st.dpk[i] >> 8));
     flash(fb, ((CX[i] + ri + CX[i + 1] - rj) >> 1), (CY[i] + CY[i + 1]) >> 1, 150 + a8, 300 + ((a8 * 3) >> 1), g);
   }
+  // the room's light and warmth over the whole frame, the bar and the table each with a tone of their own
   for (let y = 0; y < H; y++) {
+    const rf = y < 10 ? bk : y > HOR + 1 ? tt : 256;
+    const fr = (ex * rf) >> 8;
+    const fg = (((ex * (256 - (wm >> 1))) >> 8) * rf) >> 8;
+    const fl = (((ex * (256 - wm)) >> 8) * rf) >> 8;
     let p = y * W * 3;
-    for (let x = 0; x < W; x++, p += 3) display.setPixel(x, y, fb[p], fb[p + 1], fb[p + 2]);
+    for (let x = 0; x < W; x++, p += 3) display.setPixel(x, y, (fb[p] * fr) >> 8, (fb[p + 1] * fg) >> 8, (fb[p + 2] * fl) >> 8);
   }
 }
