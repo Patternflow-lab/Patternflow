@@ -181,7 +181,7 @@ const COL = new Uint8Array(256 * 3);
     [84, 228, 208, 142],
     [110, 216, 168, 76],
     [140, 194, 116, 50],
-    [168, 176, 66, 122],
+    [168, 160, 62, 106],
     [204, 122, 62, 192],
     [238, 52, 102, 236],
     [255, 70, 150, 255],
@@ -201,13 +201,14 @@ for (let i = 0; i < 1024; i++) {
   const t = i << 4;
   TC[i] = t < 2400 ? ((t * 150) / 2400) | 0 : 150 + isqrt((((t - 2400) * 79) / 100) | 0);
 }
-// the torches' four path clocks and the flicker clock: 2^32 / period in microseconds, periods of primes in seconds
+// the torches' four path clocks, the flicker clock and the breathing clock: 2^32 / period in microseconds, periods of primes in seconds
+const PS = 6;
 const RATE = new Int32Array([
-  148, 100, 64, 44, 1300, // 29 43 67 97
-  139, 91, 60, 43, 1390, // 31 47 71 101
-  116, 81, 59, 42, 1480, // 37 53 73 103
-  105, 73, 54, 40, 1570, // 41 59 79 107
-  70, 52, 48, 39, 1660, // 61 83 89 109
+  148, 100, 64, 44, 1300, 116, // 29 43 67 97 and 37 s for the breath
+  139, 91, 60, 43, 1390, 105, // 31 47 71 101, 41
+  116, 81, 59, 42, 1480, 91, // 37 53 73 103, 47
+  105, 73, 54, 40, 1570, 81, // 41 59 79 107, 53
+  70, 52, 48, 39, 1660, 73, // 61 83 89 109, 59
 ]);
 
 // one 32-bit random draw; the twin's esp_random()
@@ -229,15 +230,16 @@ function newState() {
     dw: new Uint8Array(N),
     age: new Int32Array(N).fill(4000),
     amp: new Uint8Array(N),
-    ph: new Uint32Array(NT * 5),
+    ph: new Uint32Array(NT * PS),
     tl: new Int32Array(NT),
     tgap: new Int32Array(NT),
     thold: new Int32Array(NT),
     tlen: new Int32Array(NT),
     m16: new Int32Array(NT),
+    sk: new Int32Array(NT).fill(10),
     acc: 0,
     q1: 0, q2: 0, q3: 16, q4: -1,
-    loR: 150, kappa: 0, kd: 2, R2: 625,
+    loR: 150, kappa: 0, kd: 2, rad: 24,
     br: new Int32Array(N), bg: new Int32Array(N), bb: new Int32Array(N), sel: new Uint8Array(N),
     fw: new Int32Array(N), rr: new Int32Array(N), ra: new Int32Array(N),
   };
@@ -245,7 +247,8 @@ function newState() {
 
 // a torch lights again: new phases for its path, a dark gap, then 22 to 48 s of flame
 function relight(st, k) {
-  for (let i = 0; i < 4; i++) st.ph[k * 5 + i] = rnd32();
+  for (let i = 0; i < 4; i++) st.ph[k * PS + i] = rnd32();
+  st.ph[k * PS + 5] = rnd32();
   const gap = 300000 + (rnd32() >>> 22) * 1200;
   const hold = 22000000 + (rnd32() >>> 20) * 6350;
   st.tgap[k] = gap;
@@ -283,11 +286,11 @@ function knobs(st, kv) {
   const q3 = clampi(Math.floor(kv[2] * 16 + 0.5), 16, 80);
   const q4 = clampi(Math.floor(kv[3] * 64 + 0.5), 0, 64);
   st.q3 = q3;
-  st.loR = 150 - ((q1 * 88) >> 6);
+  st.loR = 150 - (((q1 < 0 ? 88 : 111) * q1) >> 6);
   st.kappa = (q2 * q2 * KAPPA) >> 12;
   st.kd = 1 + ((q2 * 4) >> 6);
   const r = 24 - (((q3 - 16) * 11) >> 6);
-  st.R2 = r * r;
+  st.rad = r;
   if (q4 !== st.q4 && st.ready) {
     st.q4 = q4;
     flaws(st);
@@ -305,7 +308,7 @@ function step(st) {
   for (let k = 0; k < NT; k++) {
     st.tl[k] += STEP_US;
     if (st.tl[k] >= st.tlen[k]) relight(st, k);
-    for (let i = 0; i < 5; i++) st.ph[k * 5 + i] = (st.ph[k * 5 + i] + Math.imul(STEP_US, RATE[k * 5 + i])) >>> 0;
+    for (let i = 0; i < PS; i++) st.ph[k * PS + i] = (st.ph[k * PS + i] + Math.imul(STEP_US, RATE[k * PS + i])) >>> 0;
     const tgt = clampi(st.q3 - 16 * k, 0, 16) * 4096;
     st.m16[k] += clampi(tgt - st.m16[k], -lim, lim);
     const t = st.tl[k];
@@ -319,10 +322,12 @@ function step(st) {
     else env = 256 - smooth(((t - t3) * 256 / RAMP_US) | 0);
     const a = ((st.m16[k] >> 8) * env) >> 8;
     if (a <= 0) continue;
-    const pw = (((PW * a) >> 8) * (224 + ((32 * SIN[st.ph[k * 5 + 4] >>> 22]) >> 14))) >> 8;
-    const px = 32 + ((20 * SIN[st.ph[k * 5] >>> 22]) >> 14) + ((8 * SIN[st.ph[k * 5 + 1] >>> 22]) >> 14);
-    const py = 64 + ((44 * SIN[st.ph[k * 5 + 2] >>> 22]) >> 14) + ((16 * SIN[st.ph[k * 5 + 3] >>> 22]) >> 14);
-    const R2 = st.R2;
+    const pw = (((PW * a) >> 8) * (224 + ((32 * SIN[st.ph[k * PS + 4] >>> 22]) >> 14))) >> 8;
+    const px = 32 + ((20 * SIN[st.ph[k * PS] >>> 22]) >> 14) + ((8 * SIN[st.ph[k * PS + 1] >>> 22]) >> 14);
+    const py = 64 + ((44 * SIN[st.ph[k * PS + 2] >>> 22]) >> 14) + ((16 * SIN[st.ph[k * PS + 3] >>> 22]) >> 14);
+    // the flame breathes, 16% wider and narrower
+    const rk = (st.rad * (256 + ((41 * SIN[st.ph[k * PS + 5] >>> 22]) >> 14))) >> 8;
+    const R2 = rk * rk;
     for (let c = 0; c < N; c++) {
       const dx = CX[c] - px;
       const dy = CY[c] - py;
@@ -330,6 +335,16 @@ function step(st) {
       if (d2 >= R2) continue;
       const q = (((R2 - d2) << 12) / R2) | 0;
       heat[c] += ((((pw * ((q * q) >> 12)) >> 12) * (T_MAX - T[c])) >> 14);
+    }
+    // an ember thrown off the flame lands on a dome round it and warms it by 0.3 to 0.7 of a switching temperature
+    if (--st.sk[k] <= 0) {
+      const r = rnd32();
+      st.sk[k] = 12 + (r >>> 27);
+      const sx = clampi(px + (((((r & 63) - 32) * st.rad) * 5) >> 7), 0, W - 1);
+      const sy = clampi(py + (((((r >>> 6) & 63) - 32) * st.rad * 5) >> 7), 0, H - 1);
+      const d = DOME[sy * W + sx];
+      const v = T[d] + 700 + ((r >>> 16) & 1023);
+      T[d] = v > T_MAX ? T_MAX : v;
     }
   }
 
@@ -377,7 +392,7 @@ function burning(st) {
   for (let k = 0; k < NT; k++) {
     if (st.q3 - 16 * k < 16) continue;
     const t = st.tl[k] - st.tgap[k] - RAMP_US;
-    if (t >= 6000000 && t < st.thold[k] - 3000000) return true;
+    if (t >= 14000000 && t < st.thold[k] - 3000000) return true;
   }
   return false;
 }
@@ -390,11 +405,11 @@ function begin(st) {
   for (let k = 0; k < NT; k++) {
     relight(st, k);
     st.tl[k] = (st.tlen[k] >> 12) * (rnd32() >>> 20);
-    st.ph[k * 5 + 4] = rnd32();
+    st.ph[k * PS + 4] = rnd32();
     st.m16[k] = clampi(st.q3 - 16 * k, 0, 16) * 4096;
   }
   for (let i = 0; i < PRE_STEPS; i++) step(st);
-  // and on until a torch that is wanted has been burning for 6 s, so the plate opens with a flame on it and a road behind
+  // and on until a torch that is wanted has been burning for 14 s, so the plate opens with a flame on it and a road behind
   for (let i = 0; i < 3000 && !burning(st); i++) step(st);
   st.age.fill(4000);
   st.acc = 0;

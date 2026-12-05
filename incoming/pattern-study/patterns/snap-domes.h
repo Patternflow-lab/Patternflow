@@ -52,6 +52,7 @@ constexpr int REFRACT = 8;
 constexpr int SNAP_MS = 90;
 constexpr int COOL = 14;
 constexpr int PW = 100;
+constexpr int PS = 6;
 constexpr int KAPPA = 700;
 constexpr int T_MAX = 16383;
 constexpr int HARD = 30000;
@@ -112,12 +113,13 @@ uint16_t FL[32];         // a click's flash by age in 16 ms
 uint16_t RP[16];         // a ring's profile by distance in eighths of a LED
 uint8_t COL[256 * 3];    // the temperature of steel as colour
 uint8_t TC[1024];        // temperature to colour step, by T >> 4
-static const int32_t RATE[NT * 5] = {
-    148, 100, 64, 44, 1300,  // 29 43 67 97
-    139, 91, 60, 43, 1390,   // 31 47 71 101
-    116, 81, 59, 42, 1480,   // 37 53 73 103
-    105, 73, 54, 40, 1570,   // 41 59 79 107
-    70, 52, 48, 39, 1660,    // 61 83 89 109
+// four path clocks, the flicker clock and the breathing clock of each torch: 2^32 / period in microseconds
+static const int32_t RATE[NT * PS] = {
+    148, 100, 64, 44, 1300, 116,  // 29 43 67 97 and 37 s for the breath
+    139, 91, 60, 43, 1390, 105,   // 31 47 71 101, 41
+    116, 81, 59, 42, 1480, 91,    // 37 53 73 103, 47
+    105, 73, 54, 40, 1570, 81,    // 41 59 79 107, 53
+    70, 52, 48, 39, 1660, 73,     // 61 83 89 109, 59
 };
 
 // ---------------------------------------------------------------- state
@@ -130,11 +132,11 @@ int16_t kick[N], heat[N], hi[N];
 uint8_t jt[N], kind[N], sg[N], dw[N], amp[N];
 uint32_t hh[N];
 int16_t age[N];
-uint32_t ph[NT * 5];
-int32_t tl[NT], tgap[NT], thold[NT], tlen[NT], m16[NT];
+uint32_t ph[NT * PS];
+int32_t tl[NT], tgap[NT], thold[NT], tlen[NT], m16[NT], sk[NT];
 int32_t acc = 0;
 int q3 = 16, q4 = -1;
-int loR = 150, kappa = 0, kd = 2, R2 = 625;
+int loR = 150, kappa = 0, kd = 2, rad = 24;
 uint8_t dBr[N], dBg[N], dBb[N], dSel[N];
 uint16_t dFw[N], dRr[N], dRa[N];
 
@@ -244,7 +246,7 @@ void setup() {
     RP[i] = (uint16_t)(i < 8 ? (v * v) >> 8 : 0);
   }
   static const int K[9][4] = {{0, 96, 108, 130},   {48, 134, 144, 162}, {84, 228, 208, 142}, {110, 216, 168, 76}, {140, 194, 116, 50},
-                              {168, 176, 66, 122}, {204, 122, 62, 192}, {238, 52, 102, 236}, {255, 70, 150, 255}};
+                              {168, 160, 62, 106}, {204, 122, 62, 192}, {238, 52, 102, 236}, {255, 70, 150, 255}};
   for (int i = 0; i < 256; i++) {
     int k = 0;
     while (k < 7 && i >= K[k + 1][0]) k++;
@@ -268,6 +270,7 @@ void setup() {
     dw[c] = 0;
     age[c] = 4000;
   }
+  for (int k = 0; k < NT; k++) sk[k] = 10;
   acc = 0;
   q3 = 16;
   q4 = -1;
@@ -275,7 +278,8 @@ void setup() {
 
 // a torch lights again: new phases for its path, a dark gap, then 22 to 48 s of flame
 static void relight(int k) {
-  for (int i = 0; i < 4; i++) ph[k * 5 + i] = esp_random();
+  for (int i = 0; i < 4; i++) ph[k * PS + i] = esp_random();
+  ph[k * PS + 5] = esp_random();
   const int gap = 300000 + (int)(esp_random() >> 22) * 1200;
   const int hold = 22000000 + (int)(esp_random() >> 20) * 6350;
   tgap[k] = gap;
@@ -315,7 +319,7 @@ static void step() {
   for (int k = 0; k < NT; k++) {
     tl[k] += STEP_US;
     if (tl[k] >= tlen[k]) relight(k);
-    for (int i = 0; i < 5; i++) ph[k * 5 + i] += (uint32_t)STEP_US * (uint32_t)RATE[k * 5 + i];
+    for (int i = 0; i < PS; i++) ph[k * PS + i] += (uint32_t)STEP_US * (uint32_t)RATE[k * PS + i];
     const int tgt = clampi(q3 - 16 * k, 0, 16) * 4096;
     m16[k] += clampi(tgt - m16[k], -lim, lim);
     const int t = tl[k];
@@ -329,9 +333,12 @@ static void step() {
     else env = 256 - smooth(((t - t3) * 256) / RAMP_US);
     const int a = ((m16[k] >> 8) * env) >> 8;
     if (a <= 0) continue;
-    const int pwk = (((PW * a) >> 8) * (224 + ((32 * SIN[ph[k * 5 + 4] >> 22]) >> 14))) >> 8;
-    const int px = 32 + ((20 * SIN[ph[k * 5] >> 22]) >> 14) + ((8 * SIN[ph[k * 5 + 1] >> 22]) >> 14);
-    const int py = 64 + ((44 * SIN[ph[k * 5 + 2] >> 22]) >> 14) + ((16 * SIN[ph[k * 5 + 3] >> 22]) >> 14);
+    const int pwk = (((PW * a) >> 8) * (224 + ((32 * SIN[ph[k * PS + 4] >> 22]) >> 14))) >> 8;
+    const int px = 32 + ((20 * SIN[ph[k * PS] >> 22]) >> 14) + ((8 * SIN[ph[k * PS + 1] >> 22]) >> 14);
+    const int py = 64 + ((44 * SIN[ph[k * PS + 2] >> 22]) >> 14) + ((16 * SIN[ph[k * PS + 3] >> 22]) >> 14);
+    // the flame breathes, 16% wider and narrower
+    const int rk = (rad * (256 + ((41 * SIN[ph[k * PS + 5] >> 22]) >> 14))) >> 8;
+    const int R2 = rk * rk;
     for (int c = 0; c < N; c++) {
       const int dx = CX[c] - px;
       const int dy = CY[c] - py;
@@ -339,6 +346,16 @@ static void step() {
       if (d2 >= R2) continue;
       const int q = ((R2 - d2) << 12) / R2;
       heat[c] = (int16_t)(heat[c] + ((((pwk * ((q * q) >> 12)) >> 12) * (T_MAX - T[c])) >> 14));
+    }
+    // an ember thrown off the flame lands on a dome round it and warms it by 0.3 to 0.7 of a switching temperature
+    if (--sk[k] <= 0) {
+      const uint32_t r = esp_random();
+      sk[k] = 12 + (int)(r >> 27);
+      const int sx = clampi(px + (((((int)(r & 63u) - 32) * rad) * 5) >> 7), 0, W - 1);
+      const int sy = clampi(py + (((((int)((r >> 6) & 63u) - 32) * rad) * 5) >> 7), 0, H - 1);
+      const int d = DOME[sy * W + sx];
+      const int v = T[d] + 700 + (int)((r >> 16) & 1023u);
+      T[d] = (int16_t)(v > T_MAX ? T_MAX : v);
     }
   }
 
@@ -382,12 +399,12 @@ static void step() {
   T2 = tmp;
 }
 
-// a torch that is wanted has burned for 6 s and has 3 s or more left
+// a torch that is wanted has burned for 14 s and has 3 s or more left
 static bool burning() {
   for (int k = 0; k < NT; k++) {
     if (q3 - 16 * k < 16) continue;
     const int t = tl[k] - tgap[k] - RAMP_US;
-    if (t >= 6000000 && t < thold[k] - 3000000) return true;
+    if (t >= 14000000 && t < thold[k] - 3000000) return true;
   }
   return false;
 }
@@ -401,7 +418,7 @@ static void begin() {
     relight(k);
     const uint32_t r = esp_random() >> 20;
     tl[k] = (tlen[k] >> 12) * (int)r;
-    ph[k * 5 + 4] = esp_random();
+    ph[k * PS + 4] = esp_random();
     m16[k] = clampi(q3 - 16 * k, 0, 16) * 4096;
   }
   for (int i = 0; i < PRE_STEPS; i++) step();
@@ -420,11 +437,10 @@ void update(float dt, const InputFrame& input) {
   const int k3 = clampi(PFMath::ifloor(torch * 16.0f + 0.5f), 16, 80);
   const int k4 = clampi(PFMath::ifloor(flaw * 64.0f + 0.5f), 0, 64);
   q3 = k3;
-  loR = 150 - ((k1 * 88) >> 6);
+  loR = 150 - (((k1 < 0 ? 88 : 111) * k1) >> 6);
   kappa = (k2 * k2 * KAPPA) >> 12;
   kd = 1 + ((k2 * 4) >> 6);
-  const int r = 24 - (((k3 - 16) * 11) >> 6);
-  R2 = r * r;
+  rad = 24 - (((k3 - 16) * 11) >> 6);
   if (k4 != q4 && ready) {
     q4 = k4;
     flaws();
