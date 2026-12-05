@@ -51,7 +51,7 @@ constexpr int RAMP_US = 3000000;
 constexpr int REFRACT = 8;
 constexpr int SNAP_MS = 90;
 constexpr int COOL = 14;
-constexpr int PW = 66;
+constexpr int PW = 100;
 constexpr int KAPPA = 700;
 constexpr int T_MAX = 16383;
 constexpr int HARD = 30000;
@@ -134,7 +134,7 @@ uint32_t ph[NT * 5];
 int32_t tl[NT], tgap[NT], thold[NT], tlen[NT], m16[NT];
 int32_t acc = 0;
 int q3 = 16, q4 = -1;
-int loR = 150, kappa = 0, kd = 2, R2 = 625, pw = PW;
+int loR = 150, kappa = 0, kd = 2, R2 = 625;
 uint8_t dBr[N], dBg[N], dBb[N], dSel[N];
 uint16_t dFw[N], dRr[N], dRa[N];
 
@@ -329,7 +329,7 @@ static void step() {
     else env = 256 - smooth(((t - t3) * 256) / RAMP_US);
     const int a = ((m16[k] >> 8) * env) >> 8;
     if (a <= 0) continue;
-    const int pwk = (((pw * a) >> 8) * (224 + ((32 * SIN[ph[k * 5 + 4] >> 22]) >> 14))) >> 8;
+    const int pwk = (((PW * a) >> 8) * (224 + ((32 * SIN[ph[k * 5 + 4] >> 22]) >> 14))) >> 8;
     const int px = 32 + ((20 * SIN[ph[k * 5] >> 22]) >> 14) + ((8 * SIN[ph[k * 5 + 1] >> 22]) >> 14);
     const int py = 64 + ((44 * SIN[ph[k * 5 + 2] >> 22]) >> 14) + ((16 * SIN[ph[k * 5 + 3] >> 22]) >> 14);
     for (int c = 0; c < N; c++) {
@@ -425,7 +425,6 @@ void update(float dt, const InputFrame& input) {
   kd = 1 + ((k2 * 4) >> 6);
   const int r = 24 - (((k3 - 16) * 11) >> 6);
   R2 = r * r;
-  pw = (PW * 24) / r;
   if (k4 != q4 && ready) {
     q4 = k4;
     flaws();

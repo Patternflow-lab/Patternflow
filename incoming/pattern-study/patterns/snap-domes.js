@@ -37,7 +37,7 @@ const RAMP_US = 3000000;
 const REFRACT = 8; // steps a dome cannot click again after it clicks
 const SNAP_MS = 90;
 const COOL = 14; // 4096ths of its temperature a dome cools by a step
-const PW = 66; // the heat a torch gives a dome at its centre in a step, at full power
+const PW = 100; // the heat a torch gives a dome at its centre in a step, at full power
 const KAPPA = 700;
 const T_MAX = 16383;
 const HARD = 30000;
@@ -237,7 +237,7 @@ function newState() {
     m16: new Int32Array(NT),
     acc: 0,
     q1: 0, q2: 0, q3: 16, q4: -1,
-    loR: 150, kappa: 0, kd: 2, R2: 625, pw: PW,
+    loR: 150, kappa: 0, kd: 2, R2: 625,
     br: new Int32Array(N), bg: new Int32Array(N), bb: new Int32Array(N), sel: new Uint8Array(N),
     fw: new Int32Array(N), rr: new Int32Array(N), ra: new Int32Array(N),
   };
@@ -288,7 +288,6 @@ function knobs(st, kv) {
   st.kd = 1 + ((q2 * 4) >> 6);
   const r = 24 - (((q3 - 16) * 11) >> 6);
   st.R2 = r * r;
-  st.pw = ((PW * 24) / r) | 0; // a narrow flame gives up more heat to the plate round it, so it burns hotter
   if (q4 !== st.q4 && st.ready) {
     st.q4 = q4;
     flaws(st);
@@ -320,7 +319,7 @@ function step(st) {
     else env = 256 - smooth(((t - t3) * 256 / RAMP_US) | 0);
     const a = ((st.m16[k] >> 8) * env) >> 8;
     if (a <= 0) continue;
-    const pw = (((st.pw * a) >> 8) * (224 + ((32 * SIN[st.ph[k * 5 + 4] >>> 22]) >> 14))) >> 8;
+    const pw = (((PW * a) >> 8) * (224 + ((32 * SIN[st.ph[k * 5 + 4] >>> 22]) >> 14))) >> 8;
     const px = 32 + ((20 * SIN[st.ph[k * 5] >>> 22]) >> 14) + ((8 * SIN[st.ph[k * 5 + 1] >>> 22]) >> 14);
     const py = 64 + ((44 * SIN[st.ph[k * 5 + 2] >>> 22]) >> 14) + ((16 * SIN[st.ph[k * 5 + 3] >>> 22]) >> 14);
     const R2 = st.R2;
