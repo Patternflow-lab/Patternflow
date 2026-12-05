@@ -12,13 +12,13 @@
 // @knobs Spin=1.25..3.6, Hoops=3..6, Friction=0.2..6, Cant=0.06..0.4
 //
 // Knob 1: Spin. Where the shaft is driven, as a multiple of the biggest hoop's critical speed, from 1.25 (the opening) to 3.6. Each hoop has its own critical speed, lower for a bigger hoop, and below it the bead rests at the bottom; above it the bead climbs to the latitude where cos(angle) is the square of critical over actual speed. At 1.25 the biggest hoop's bead is up and the small ones rest, drifting up and down the stack as the speed wanders; at 3.6 every bead rides near the equator inside a bright ghost sphere. The shaft takes a few seconds to follow the knob.
-// Knob 2: Hoops. How many hoops are on the shaft, 3 to 6, and 3 when it opens. Radii all differ, the biggest at the bottom, and shrink with the count so the stack fits the panel: three hoops of 24, 18 and 13 LED radius, six of 15 down to 8, so six give the thresholds close together and the beads lift off in quick order. The hoops slide to their new places.
+// Knob 2: Hoops. How many hoops are on the shaft, 3 to 6, and 3 when it opens. Radii all differ, the biggest at the bottom, and shrink with the count so the stack fits the panel: three hoops of 25, 20 and 14 LED radius, six of 18 down to 10, so six give the thresholds close together and the beads lift off in quick order. The hoops slide to their new places.
 // Knob 3: Friction. The damping of each bead, 0.2 a second at the opening to 6. Low, the beads overshoot, ring and slosh round their latitude for long and the lit band their path leaves is a wide belt of rings; high, they settle at once, sit still on one clean ring and lift off slowly near the threshold.
 // Knob 4: Cant. The tilt of the shaft from vertical, in radians, 0.06 (the opening, a sharp bifurcation) to 0.4. A tilted shaft leans the whole stack on the panel, and gravity gains a part that turns with each hoop, so the beads lean to one side, climb gradually instead of lifting off and swing round once a turn.
 //
-// The picture. A steel shaft down the middle of a deep navy ground with a faint glow, a collar on it at each hoop. Each hoop is a wire circle in a plane through the shaft, seen from a little above, so it is an ellipse that tumbles as the azimuth advances. The wire is the bright line with fading earlier phases behind it, a faint ghost sphere (a disc with a bright rim) stands behind each, and the bead is a warm white disc with a halo that is smaller and dimmer when it is behind the shaft. Under each bead its path is drawn as warm rings at the latitudes it has lately visited. Cool cyan to violet for the hoops, warm for the beads.
+// The picture. A steel shaft down the middle of a deep navy ground whose faint glow wanders across the panel and drifts between blue and violet, a collar on the shaft at each hoop. Each hoop is a wire circle in a plane through the shaft, seen from a little above, so it is an ellipse that tumbles as the azimuth advances. The wire is the bright line with fading earlier phases behind it, a faint ghost sphere (a disc with a bright rim) stands behind each, and the bead is a warm white disc with a halo that is smaller and dimmer when it is behind the shaft. Under each bead its path is drawn as warm rings at the latitudes it has lately visited. Cool cyan to violet for the hoops, warm for the beads. Every 9 to 26 s each hoop picks a new size, height, place on the colour ramp and ghost brightness at random and glides there, and breathes a little besides on a slow clock of its own.
 //
-// The motion. Per hoop the angle from the bottom obeys theta'' = sin(theta) (W^2 cos(theta) - g/R cos(eps)) + (g/R) cos(theta) sin(eps) cos(phi) - friction theta', where W is the shaft's speed, eps the cant and phi the hoop's azimuth: gravity along the tilted shaft and the part of it across the shaft that turns with the hoop. It is stepped at 250 a second in single precision. The shaft follows the knob with a lag of 2.6 s and three slow swells of about 23, 41 and 67 s, so it is never the same twice, and gusts at random times kick one bead. The first update runs ten seconds of it in forty steps.
+// The motion. Per hoop the angle from the bottom obeys theta'' = sin(theta) (W^2 cos(theta) - g/R cos(eps)) + (g/R) cos(theta) sin(eps) cos(phi) - friction theta', where W is the shaft's speed, eps the cant and phi the hoop's azimuth: gravity along the tilted shaft and the part of it across the shaft that turns with the hoop. It is stepped at 250 a second in single precision. The shaft follows the knob with a lag of 2.6 s and three slow swells of about 23, 41 and 67 s that move it by up to 29 percent, so it is never the same twice, and gusts at random times kick one bead. The first update runs ten seconds of it in forty steps.
 //
 // The device twin, bead-hoop.h, draws the same frames: the float model is written in the same order of operations (every step rounded to single precision here with Math.fround), the tables are integer (a sine from Bhaskara's rational formula), the clocks count microseconds and every random number is one 32-bit draw.
 
@@ -147,11 +147,11 @@ function target(st) {
   st.omT = F(F(st.spin * WC1) * m);
 }
 
-// each hoop breathes a tenth in size, on a clock of its own: 23, 41, 67, 98, 53 and 31 s
+// each hoop breathes about 8 percent in size, on a clock of its own: 23, 41, 67, 98, 53 and 31 s
 function breathe(st) {
   const ck = [st.c1, st.c2, st.c3, st.c4, st.c5, st.c6];
   for (let i = 0; i < NMAX; i++) {
-    const mm = 16384 + ((SIN[((ck[i] >>> 22) + OFF[i]) & 1023] * 1640) >> 14);
+    const mm = 16384 + ((SIN[((ck[i] >>> 22) + OFF[i]) & 1023] * 1300) >> 14);
     st.br[i] = F(mm * INV14);
   }
 }
@@ -159,7 +159,7 @@ function breathe(st) {
 // every 9 to 26 s a hoop picks a new size, height, place on the colour ramp and ghost brightness at random, and glides there
 function pick(st, i) {
   const r1 = rnd32(), r2 = rnd32(), r3 = rnd32();
-  st.rst[i] = F(F(0.88) + F(F(0.24) * F((r1 & 0xffff) * INV16)));
+  st.rst[i] = F(F(0.8) + F(F(0.24) * F((r1 & 0xffff) * INV16)));
   st.ryt[i] = F(F(F(((r1 >>> 16) & 0xffff) * INV16) - 0.5) * 6);
   st.rnt[i] = F(F(F((r2 & 0xffff) * INV16) - 0.5) * 220);
   st.rgt[i] = F(F(0.6) + F(F(0.6) * F((r3 & 0xffff) * INV16)));
@@ -543,10 +543,11 @@ export function draw(display, params) {
   const pidx = Math.floor(F(st.ph * K_IDX));
   const ts = clampi(Math.floor(F(om * 9)), 0, 100);
 
-  // the ground and its glow, which wanders on two slow clocks
-  const cxi = 32 + ((SIN[st.c4 >>> 22] * 6) >> 14);
-  const cyi = 64 + ((SIN[st.c5 >>> 22] * 9) >> 14);
+  // the ground and its glow, which wanders across the panel on two slow clocks and shifts in colour on three more
+  const cxi = 32 + ((SIN[st.c4 >>> 22] * 14) >> 14);
+  const cyi = 64 + ((SIN[st.c5 >>> 22] * 22) >> 14);
   const gk = 110 + (gs >> 1);
+  const gr0 = 14 + ((SIN[st.c3 >>> 22] * 12) >> 14), gg0 = 36 + ((SIN[st.c2 >>> 22] * 18) >> 14), gb0 = 84 + ((SIN[st.c6 >>> 22] * 30) >> 14);
   for (let y = 0; y < H; y++) {
     const dy = y - cyi;
     const dy2 = dy * dy;
@@ -556,9 +557,9 @@ export function draw(display, params) {
       let gi = (dx * dx + dy2) >> 5;
       gi = gi > 255 ? 255 : gi;
       const gl = GLOW[gi] * gk;
-      fb[p] = 2 + ((gl * 14) >> 16);
-      fb[p + 1] = 4 + ((gl * 36) >> 16);
-      fb[p + 2] = 12 + ((gl * 84) >> 16);
+      fb[p] = 2 + ((gl * gr0) >> 16);
+      fb[p + 1] = 4 + ((gl * gg0) >> 16);
+      fb[p + 2] = 12 + ((gl * gb0) >> 16);
     }
   }
 
@@ -625,7 +626,7 @@ export function draw(display, params) {
     stroke(NV, 255, 160, 48, (((gk2 * rk) >> 8) * 230) >> 8, 24);
 
     // the wire: earlier phases fading behind the live one
-    for (let t = 2; t >= 1; t--) {
+    for (let t = st.n > 4 ? 1 : 2; t >= 1; t--) {
       wire(hy, rq, (p0 - t * ts) & 1023);
       stroke(NV, cr, cg, cb, (((gk2 * TK[t - 1]) >> 8) * 240) >> 8, 24);
     }

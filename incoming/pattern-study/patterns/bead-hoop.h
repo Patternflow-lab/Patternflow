@@ -17,11 +17,14 @@
 // setup(), and the float expressions are written in the order the JavaScript
 // rounds them in. The picture is built in a 24 KB frame from PFMem and copied
 // out through setPixel: the ground costs a table read a LED, the ghost spheres
-// are discs worked out by distance squared and a profile table, and every wire,
-// ring and shaft is a chain of soft dots a LED apart, each a table read a LED
-// over a 4 by 4 box, about 2000 to 3500 dots a frame at the dearest. Nothing is
-// allocated after setup(), and the statics come to about 7 KB. The clocks are
-// 32-bit integers that wrap by themselves.
+// are discs worked out by distance squared with a profile table for the fill
+// and one for the rim, and every wire, ring and the shaft is a soft line walked
+// one LED at a time along its long axis, three to four rows wide, with no
+// distance test and no libm. A frame is about 0.09 ms on a PC at the opening
+// and 0.13 at the dearest (six hoops, top spin), which the study scales to
+// about 12 and 17 ms on the board. Nothing is allocated after setup(), and the
+// statics come to about 7 KB. The clocks are 32-bit integers that wrap by
+// themselves.
 
 #pragma once
 #include <Arduino.h>
@@ -157,11 +160,11 @@ static inline void target() {
   omT = (spin * WC1) * m;
 }
 
-// each hoop breathes a tenth in size, on a clock of its own: 23, 41, 67, 98, 53 and 31 s
+// each hoop breathes about 8 percent in size, on a clock of its own: 23, 41, 67, 98, 53 and 31 s
 static inline void breathe() {
   const uint32_t ck[NMAX] = {c1, c2, c3, c4, c5, c6};
   for (int i = 0; i < NMAX; i++) {
-    const int mm = 16384 + ((SIN[(int)((ck[i] >> 22) + (uint32_t)OFF[i]) & 1023] * 1640) >> 14);
+    const int mm = 16384 + ((SIN[(int)((ck[i] >> 22) + (uint32_t)OFF[i]) & 1023] * 1300) >> 14);
     br[i] = (float)mm * INV14;
   }
 }
@@ -171,7 +174,7 @@ static inline void pick(int i) {
   const uint32_t r1 = esp_random();
   const uint32_t r2 = esp_random();
   const uint32_t r3 = esp_random();
-  rst[i] = 0.88f + (0.24f * ((float)(r1 & 0xffffu) * INV16));
+  rst[i] = 0.8f + (0.24f * ((float)(r1 & 0xffffu) * INV16));
   ryt[i] = (((float)((r1 >> 16) & 0xffffu) * INV16) - 0.5f) * 6.0f;
   rnt[i] = (((float)(r2 & 0xffffu) * INV16) - 0.5f) * 220.0f;
   rgt[i] = 0.6f + (0.6f * ((float)(r3 & 0xffffu) * INV16));
@@ -553,10 +556,11 @@ void draw() {
   const int pidx = PFMath::ifloor(ph * K_IDX);
   const int ts = clampi(PFMath::ifloor(om * 9.0f), 0, 100);
 
-  // the ground and its glow, which wanders on two slow clocks
-  const int cxi = 32 + ((SIN[c4 >> 22] * 6) >> 14);
-  const int cyi = 64 + ((SIN[c5 >> 22] * 9) >> 14);
+  // the ground and its glow, which wanders across the panel on two slow clocks and shifts in colour on three more
+  const int cxi = 32 + ((SIN[c4 >> 22] * 14) >> 14);
+  const int cyi = 64 + ((SIN[c5 >> 22] * 22) >> 14);
   const int gk = 110 + (gs >> 1);
+  const int gr0 = 14 + ((SIN[c3 >> 22] * 12) >> 14), gg0 = 36 + ((SIN[c2 >> 22] * 18) >> 14), gb0 = 84 + ((SIN[c6 >> 22] * 30) >> 14);
   for (int y = 0; y < H; y++) {
     const int dy = y - cyi;
     const int dy2 = dy * dy;
@@ -566,9 +570,9 @@ void draw() {
       int gi = (dx * dx + dy2) >> 5;
       gi = gi > 255 ? 255 : gi;
       const int gl2 = GLOW[gi] * gk;
-      fb[p] = (uint8_t)(2 + ((gl2 * 14) >> 16));
-      fb[p + 1] = (uint8_t)(4 + ((gl2 * 36) >> 16));
-      fb[p + 2] = (uint8_t)(12 + ((gl2 * 84) >> 16));
+      fb[p] = (uint8_t)(2 + ((gl2 * gr0) >> 16));
+      fb[p + 1] = (uint8_t)(4 + ((gl2 * gg0) >> 16));
+      fb[p + 2] = (uint8_t)(12 + ((gl2 * gb0) >> 16));
     }
   }
 
@@ -635,7 +639,7 @@ void draw() {
     stroke(NV, 255, 160, 48, (((gk2 * rk) >> 8) * 230) >> 8, 24);
 
     // the wire: earlier phases fading behind the live one
-    for (int t = 2; t >= 1; t--) {
+    for (int t = nHoops > 4 ? 1 : 2; t >= 1; t--) {
       wire(hy, rq, (p0 - t * ts) & 1023);
       stroke(NV, cr, cg, cb, (((gk2 * TK[t - 1]) >> 8) * 240) >> 8, 24);
     }
