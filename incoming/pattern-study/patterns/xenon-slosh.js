@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Xenon Slosh
 // Family:  reactorcore
-// Idea:    A reactor core seen from above, eight by sixteen fuel assemblies glowing blue-white with the neutron flux, in which iodine decays into xenon where the flux burns hottest, so the poisoned hot spot gives way to the cooler half and the power sloshes back and forth across the lattice, pinned or broken up by the dark control rods.
+// Idea:    A reactor core from above, eight by sixteen fuel assemblies glowing blue-white with the neutron flux, where iodine decays into xenon under the hottest assembly and the poisoned hot spot gives way to the cooler half, so the power sloshes across the lattice round the dark control rods.
 // Author:  patternflow-lab
 // Date:    2026-12-05
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,16 +11,16 @@
 // @matrix 64x128
 // @knobs Rods=-1..5, Poison=0..4, Reach=-1..1, Tilt=0..1
 //
-// Knob 1: Rods. Which control rods are in, as a bank number from -1 to 5, rounded. At -1 there are none and the flux runs free; the opening, 0, is four rods on the long edges; 1 adds a rod to each side of the core (12), 2 closes the ring of every second assembly round the edge (22), 3 adds a second ring (36), 4 a third (50) and 5 is a checker, every second assembly in the lattice (64). A rod is a dark square with a thin amber rim and a cross-hatch inside; a bank change slides the rods in or out over 1.2 s, and the flux has to find its way round them.
-// Knob 2: Poison. How hard xenon-135 works against the flux, 0 to 4, opening at 2. At 0 there is no feedback and the core sits as one steady hill of light. From about 1.4 the hill starts to rock; at the opening it sloshes end to end in about 30 s; at 4 the swings run to a single hot spot of up to seven times the mean flux that jumps about, leaving dead dark patches behind it.
-// Knob 3: Reach. How far a neutron carries from one assembly to the next, the diffusion length, -1 to 1, opening at 0. At -1 it is a sixteenth of what it is at 1, and every assembly lives on its own, so the lattice breaks into independent hot cells that take over from one another; at 0 a few assemblies glow together; at 1 the whole core is one smooth hill.
-// Knob 4: Tilt. The direction the core is lopsided, as an angle round the full circle, 0 to 1, opening at 0.06 (22 degrees below the right-hand side). The fuel is richer on that side, and the core starts with its power piled up there, so the slosh starts toward it and runs along that axis. The direction wanders by up to 50 degrees on clocks of 53 and 130 s.
+// Knob 1: Rods. Which control rods are in, as a bank number from -1 to 5, rounded. At -1 there are none and the flux runs free. The opening, 0, is four rods, two on each long edge. Each step adds more, 12, 22, 36 and 50, and at 5 every second assembly in the lattice holds a rod (64). A rod is a dark square with a thin amber rim and a cross-hatch inside. A bank change slides the rods in or out over about 1.3 s, and the flux has to find its way round them.
+// Knob 2: Poison. How hard xenon-135 works against the flux, 0 to 4, opening at 2. Below about 1.6 the hill barely moves and only the tilt drifts it. From 1.8 it sloshes from one half of the core to the other in about 30 s; at the opening a fifth of the assemblies are dark on average, and three in five at the worst swing. At 4 the flux piles up to 7.5 times the mean in a few assemblies while more than half the core is dark behind it.
+// Knob 3: Reach. How far a neutron carries from one assembly to the next, the diffusion length, -1 to 1, opening at 0. At -1 it is a sixteenth of what it is at 1, and neighbours differ by half the mean flux, so the lattice breaks into patches of hot and dark assemblies that still slosh together. At 1 the core is one smooth hill and neighbours differ by a fifth.
+// Knob 4: Tilt. The direction the core is lopsided, as an angle round the full circle, 0 to 1, opening at 0.06, which is 22 degrees below the right-hand side; a quarter turn is the bottom, a half turn the left, three quarters the top. The fuel is richer on that side, so the slosh runs along that axis, and the core starts with its power piled up there. The direction wanders by up to 50 degrees on clocks of 53 and 130 s.
 //
-// The picture. Each assembly is an 8 by 8 LED tile with a dim line round it, so the lattice reads as 8 across and 16 down. The flux is a field on the 128 assemblies, drawn smoothly: each LED takes a blend of the four assemblies nearest it, and the hottest assemblies spill a little light into their neighbours. Black, deep blue, cyan, then blue-white where the flux is highest; a cold assembly never goes fully black, because a core still glows from its decay heat.
+// The picture. Each assembly is an 8 by 8 LED tile with a dim line round it, so the lattice reads as 8 across and 16 down. The flux is a field on the 128 assemblies, drawn smoothly: each LED takes a blend of the four assemblies nearest it, and the hottest assemblies spill a little light into their neighbours. Each assembly also flickers on its own, a slow random walk of about a fifth of its brightness. Black, deep blue, cyan, then blue-white where the flux is highest. A cold assembly keeps a faint deep blue, so the lattice still shows where the flux is gone.
 //
-// The model. Three numbers per assembly: flux, iodine-135 and xenon-135. Iodine follows the flux and decays into xenon (rates 0.23 and 0.18 a second, a real core's about three thousand times speeded up); xenon is also made directly (8%) and burned up by the flux (1.1 a second a unit of flux). Each assembly's reactivity is its enrichment tilt, minus its rod, minus Poison times its xenon above the steady value, minus a fuel temperature term; the flux grows where reactivity is high and spreads to its four neighbours, and the whole is held to a fixed total power, with the edge assemblies leaking. Rods twitch at random (two at a time, in or out by up to three quarters for 1.6 to 4 s every 2.4 to 8 s), the tilt direction and size, the xenon yield and the neutron source drift on clocks of 53, 130, 79, 61, 97 and 172 s, and the core never settles.
+// The model. Three numbers per assembly: flux, iodine-135 and xenon-135. Iodine follows the flux and decays into xenon at rates of 0.23 and 0.18 a second, about eight thousand times a real core's. Xenon is also made directly (8% of the flux) and burnt up by the flux (1.1 a second a unit of flux). An assembly's reactivity is its enrichment tilt, minus its rod, minus Poison times its xenon above the steady value, minus a small fuel temperature term. The flux grows where reactivity is high and spreads to its four neighbours, the edge assemblies leak, and the mean growth is taken off every assembly so the total power stays near a set value. That value (by up to 39%), the tilt direction and size, Poison itself (by up to 20%) and the neutron source drift on eight clocks of 53, 61, 79, 97, 113, 130, 172 and 252 s, none dividing another. Two rods twitch at a time, a rod that was in pulled out by about three quarters and an empty place pushed in by 60%, for 1.6 to 4 s every 2.4 to 8 s; at Rods -1 they stay put.
 //
-// The state is 128 cells, run at 25 steps a second; the opening runs 500 steps (20 s of core time) at the knob values before the first frame so every knob shows at once. Every number is an integer: the draws are 32-bit (128 for the opening noise, 2 for the first twitch waits, then 3 for each twitch), the clocks count microseconds, and the device twin, xenon-slosh.h, draws the same frames.
+// The state is 128 cells, run at 25 steps a second. The first update runs 500 steps (20 s of core time) at the knob values before the first frame, so every knob shows at once. Every number is an integer. The draws are 32-bit: 128 for the opening noise, 2 for the first twitch waits, then 32 a step for the flicker and 3 for each twitch. The clocks count microseconds, and the twin, xenon-slosh.h, draws the same frames.
 
 const W = 64;
 const H = 128;
@@ -43,13 +43,14 @@ const A_XEN = 459; // xenon decay, 0.175 a second
 const A_BURN = 2937; // xenon burnt by the flux, 1.12 a second a unit of flux
 const C_FEED = 3143; // xenon made from iodine, scaled so the steady state is 1.0
 const EPS = 5243; // xenon made directly, 0.08 of the iodine
-const BETA = 367; // fuel temperature, flux against itself
+const BETA = 700; // fuel temperature, flux against itself
 const ROD_H = 14680; // a rod's worth at full insertion
 const KAP_UNIT = 1248; // one unit of Poison
 const TILT_H = 700; // enrichment tilt, mean
 const S_H = 73; // neutron source
 const ROD_STEP = 8; // rod travel a step, of 255
 const FL_KICK = 2; // shimmer, a kick a step
+const NT = 2; // rods twitching at a time
 
 const clampi = (v, a, b) => (v < a ? a : v > b ? b : v);
 
@@ -104,7 +105,7 @@ for (let ly = 0; ly < 8; ly++)
     CLS[ly * 8 + lx] = edge ? 0 : rim ? 1 : (lx - ly + 6) % 3 === 0 ? 2 : 3;
   }
 
-// the bank a rod first goes in at, on 8 by 16 assemblies; '.' is none, and the pattern turns through half a turn
+// the bank a rod first goes in at, on 8 by 16 assemblies; '.' is none, and the same turned half a round
 const BANKS = [
   "2.1.1.2.", ".3.3.3.1", "1.4.4.3.", ".3.5.4.2", "0.4.5.3.", ".3.5.4.0", "2.5.5.4.", ".4.5.5.2",
   "2.5.5.4.", ".4.5.5.2", "0.4.5.3.", ".3.5.4.0", "2.4.5.3.", ".3.4.4.1", "1.3.3.3.", ".2.1.1.2",
@@ -132,7 +133,7 @@ function newState() {
     phi: new Int32Array(N), iod: new Int32Array(N), xen: new Int32Array(N), g: new Int32Array(N),
     fl: new Int16Array(N),
     ins: new Int16Array(N), base: new Uint8Array(N), ov: new Int16Array(N).fill(-1),
-    tCell: new Int16Array(2), tHold: new Int16Array(2), tWait: new Int16Array(2),
+    tCell: new Int16Array(NT), tHold: new Int16Array(NT), tWait: new Int16Array(NT),
     TX: new Int32Array(NX), TY: new Int32Array(NY),
     v: new Int16Array(N), hot: new Int16Array(N), h1: new Uint8Array(NY * W),
     lvl: -99, kap: 0, dh: 0, a0: 0, acc: 0,
@@ -166,7 +167,7 @@ function tick(st) {
   const amp = TILT_H + ((250 * SIN[st.c3 >>> 22]) >> 14);
   for (let i = 0; i < NX; i++) st.TX[i] = ((((PXQ[i] * cs) >> 8) * amp) >> 14);
   for (let i = 0; i < NY; i++) st.TY[i] = ((((PYQ[i] * sn) >> 8) * amp) >> 14);
-  // the xenon yield and the source drift
+  // the strength of Poison and the source drift
   const kap = (st.kap * (256 + ((30 * SIN[st.c4 >>> 22]) >> 14) + ((22 * SIN[st.c5 >>> 22]) >> 14))) >> 8;
   const src = (S_H * (256 + ((128 * SIN[st.c6 >>> 22]) >> 14))) >> 8;
   const dh = st.dh;
@@ -210,7 +211,7 @@ function tick(st) {
     // iodine follows the flux
     const I = iod[i] + (((p - iod[i]) * A_IOD + 32768) >> 16);
     iod[i] = I < 0 ? 0 : I;
-    // xenon: made from iodine and directly, decays, and is burnt by the flux
+    // xenon: made from iodine and from the flux, it decays, the flux burns it
     const feed = I + (((p >> 4) * EPS) >> 12);
     const x = xen[i];
     const burn = ((p >> 4) * (x >> 4)) >> 8;
@@ -224,7 +225,7 @@ function tick(st) {
     ins[i] += d > ROD_STEP ? ROD_STEP : d < -ROD_STEP ? -ROD_STEP : d;
   }
   // twitches: two at a time, each a rod pushed in or pulled out for a while
-  for (let s = 0; s < 2; s++) {
+  for (let s = 0; s < NT; s++) {
     if (st.tHold[s] > 0) {
       if (--st.tHold[s] === 0) st.ov[st.tCell[s]] = -1;
     } else if (--st.tWait[s] <= 0) {
@@ -254,7 +255,7 @@ function open(st) {
       st.xen[i] = 65536 + ((((a >>> 8) & 255) - 128) * 51);
       st.ins[i] = st.base[i];
     }
-  for (let s = 0; s < 2; s++) st.tWait[s] = 25 + (((rnd32() >>> 16) * 100) >>> 16);
+  for (let s = 0; s < NT; s++) st.tWait[s] = 25 + (((rnd32() >>> 16) * 100) >>> 16);
   for (let t = 0; t < PRE_TICKS; t++) tick(st);
   st.ready = true;
 }

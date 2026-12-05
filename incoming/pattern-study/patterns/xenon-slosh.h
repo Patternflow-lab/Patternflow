@@ -12,7 +12,7 @@
 // Cost. The core is 128 cells of three integers (flux, iodine, xenon) stepped
 // 25 times a second: a step is a four-neighbour sum, a handful of shifted
 // products and one 64-bit division for the whole core, plus 32 random draws
-// for the shimmer, so it costs well under a millisecond on the board and the
+// for the shimmer, so a step costs well under a millisecond on the board and the
 // first update runs 500 of them (20 s of core time) so the opening has history.
 // A frame never touches the state. It turns the 128 fluxes into brightness with
 // one 256 entry table, spills the hottest into their neighbours, blends the
@@ -22,7 +22,8 @@
 // the hatching, from a 64 entry class table. No libm call runs after setup()
 // (the sine is Bhaskara's rational formula in 64-bit integers, the colour
 // tables are integer ramps), nothing is allocated, and the statics come to
-// about 7 KB. The clocks are 32-bit microsecond counts that wrap by themselves.
+// about 9 KB. The frame is the whole cost, about 3 ms on the board.
+// The clocks are 32-bit microsecond counts that wrap by themselves.
 
 #pragma once
 #include <Arduino.h>
@@ -60,7 +61,7 @@ constexpr int A_XEN = 459;
 constexpr int A_BURN = 2937;
 constexpr int C_FEED = 3143;
 constexpr int EPS = 5243;
-constexpr int BETA = 367;
+constexpr int BETA = 700;
 constexpr int ROD_H = 14680;
 constexpr int KAP_UNIT = 1248;
 constexpr int TILT_H = 700;
@@ -179,7 +180,7 @@ static void tick() {
   const int amp = TILT_H + ((250 * SIN[c3 >> 22]) >> 14);
   for (int i = 0; i < NX; i++) TX[i] = (((PXQ[i] * cs) >> 8) * amp) >> 14;
   for (int i = 0; i < NY; i++) TY[i] = (((PYQ[i] * sn) >> 8) * amp) >> 14;
-  // the xenon yield and the source drift
+  // the strength of Poison and the source drift
   const int kapT = (kap * (256 + ((30 * SIN[c4 >> 22]) >> 14) + ((22 * SIN[c5 >> 22]) >> 14))) >> 8;
   const int src = (S_H * (256 + ((128 * SIN[c6 >> 22]) >> 14))) >> 8;
 
@@ -222,7 +223,7 @@ static void tick() {
     // iodine follows the flux
     const int I = iod[i] + (((p - iod[i]) * A_IOD + 32768) >> 16);
     iod[i] = I < 0 ? 0 : I;
-    // xenon: made from iodine and directly, decays, and is burnt by the flux
+    // xenon: made from iodine and from the flux, it decays, the flux burns it
     const int feed = I + (((p >> 4) * EPS) >> 12);
     const int x = xen[i];
     const int burn = ((p >> 4) * (x >> 4)) >> 8;
