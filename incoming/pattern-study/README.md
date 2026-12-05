@@ -23988,6 +23988,7 @@ Flock, Harmonograph, Big Type 은 처음 화면이 빨강이에요.
 npx tsx ../incoming/pattern-study/tools/study.ts            # 검사, 재기, index.html 다시 짓기
 npx tsx ../incoming/pattern-study/tools/study.ts --check    # 아무것도 쓰지 않고, 패턴이나 index.html 이 어긋나면 실패
 npx tsx ../incoming/pattern-study/tools/study.ts --check --gaps   # 거기에 지도 21장의 빈 칸까지
+npx tsx ../incoming/pattern-study/tools/work.ts <slug>      # 작품 하나가 끝 기준에 닿았는지(ROUND.md 「작품 바퀴」)
 npx tsc --noEmit -p ../incoming/pattern-study/tools         # 도구의 타입 검사
 ```
 
