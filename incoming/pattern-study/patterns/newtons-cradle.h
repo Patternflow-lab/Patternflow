@@ -14,7 +14,8 @@
 // two velocity updates, a pendulum two multiplies. No libm call runs at all,
 // nothing is allocated after setup(), and the statics come to about 20 KB. The
 // picture is built in a 24 KB frame from PFMem and copied out. A LED of the
-// wall is three multiplies and a table read; a ball is drawn by testing the
+// wall is a table read and three blends, and a last pass of three multiplies
+// carries the room's light over the whole frame; a ball is drawn by testing the
 // LEDs of its bounding box (about 15 by 15 for three balls, 6 by 6 for seven),
 // two table reads and three blends for each LED it covers, and the same again
 // for its reflection. The balls are shaded from two 48 by 48 sprites, polished
@@ -51,6 +52,9 @@ constexpr int HOLD_STEPS = 720;
 constexpr int QUIET_STEPS = 720;
 constexpr int SWING_CAP = 81920;
 constexpr int HOR = 76;
+// nine slow clocks that move the light, periods of 42 to 187 s
+constexpr int CLK[9] = {101, -67, 52, -29, 37, 23, -43, 59, 31};
+constexpr uint32_t CL0[9] = {0x7c0a3f91u, 0x14c2b6e5u, 0x3e7d19b3u, 0x5a6e03c1u, 0x69b84d27u, 0x74d1e0a9u, 0x72386cf5u, 0x64a9c13bu, 0x6c5d7e81u};
 constexpr int YC = 58 * 256;
 constexpr int YATT = 9 * 256;
 constexpr int YP = HOR * 256;
@@ -85,8 +89,9 @@ float kContact = 0.0f;
 float kHeft = 0.06f;
 
 uint8_t ROW[H * 3];
-uint8_t GLX[W];
+uint8_t GLX[128];
 uint8_t GLY[H];
+uint8_t GLW[72];
 uint8_t PL[W];
 uint8_t REFL[H];
 uint8_t BC[SPN * SPN];
@@ -102,11 +107,11 @@ uint8_t* fb = nullptr;  // the frame being built, from PFMem
 int32_t CX[8], CY[8];
 
 // the model
-int n = 0, hq = 0, ck = -1, mq = -1, liftUsed = 0, phase = PH_SWING, tick = 0, quiet = 0, swing = 0, acc = 0, settle = 0;
+int n = 0, hq = 0, ck = -1, mq = -1, liftUsed = 0, phase = PH_SWING, tick = 0, quiet = 0, swing = 0, acc = 0, settle = 0, rest = 0;
 int Kq = 0, lam = 0;
 int32_t u[8], v[8], mass[8], invm[8], rr[8], rad[8], cen[8], us0[8], ut[8], glow[8], dpk[8];
 uint8_t pin[8];
-uint32_t c1 = 0x2545f491u, c2 = 0x7a3c1b55u;
+uint32_t cl[9];
 
 static inline int32_t mulS(int32_t a, int32_t b, int k) { return (int32_t)(((int64_t)a * (int64_t)b) >> k); }
 static inline uint32_t rnd32() { return esp_random(); }
@@ -146,10 +151,9 @@ static void ramp(uint8_t* out, const uint8_t* s, int len) {
 
 void setup() {
   if (!fb) fb = (uint8_t*)PFMem::alloc(W * H * 3);
-  n = 0; hq = 0; ck = -1; mq = -1; liftUsed = 0; phase = PH_SWING; tick = 0; quiet = 0; swing = 0; acc = 0; settle = 0;
+  n = 0; hq = 0; ck = -1; mq = -1; liftUsed = 0; phase = PH_SWING; tick = 0; quiet = 0; swing = 0; acc = 0; settle = 0; rest = 0;
   Kq = 0; lam = 0;
-  c1 = 0x2545f491u;
-  c2 = 0x7a3c1b55u;
+  for (int i = 0; i < 9; i++) cl[i] = CL0[i];
   for (int i = 0; i < 8; i++) {
     u[i] = v[i] = mass[i] = invm[i] = rr[i] = rad[i] = cen[i] = us0[i] = ut[i] = glow[i] = dpk[i] = 0;
     pin[i] = 0;
@@ -181,7 +185,6 @@ void setup() {
     ROW[y * 3] = (uint8_t)r; ROW[y * 3 + 1] = (uint8_t)g; ROW[y * 3 + 2] = (uint8_t)b;
     int gy;
     if (y < 10) gy = 150;
-    else if (y < HOR) gy = bump(y > 20 ? y - 20 : 20 - y, 70);
     else if (y < HOR + 2) gy = 0;
     else gy = (bump(y > HOR + 12 ? y - HOR - 12 : HOR + 12 - y, 30) * 110) >> 8;
     GLY[y] = (uint8_t)(gy > 255 ? 255 : gy);
@@ -190,9 +193,12 @@ void setup() {
   for (int x = 0; x < W; x++) {
     const int pk = PLANK[x >> 4];
     PL[x] = (uint8_t)((x & 15) == 0 ? (pk * 205) >> 8 : pk);
-    const int g = bump(x > 10 ? x - 10 : 10 - x, 46);
+  }
+  for (int x = 0; x < 128; x++) {
+    const int g = bump(x > 64 ? x - 64 : 64 - x, 46);
     GLX[x] = (uint8_t)(g > 255 ? 255 : g);
   }
+  for (int d = 0; d < 72; d++) GLW[d] = (uint8_t)bump(d, 70);
   ramp(RS, STEEL, 28);
   ramp(RF, FELT, 24);
   // the ball sprites: the body and the highlight of a unit sphere on a 48 by 48 grid, lit from the upper left
@@ -320,9 +326,9 @@ static void beginLift(int lq, bool instant) {
   const int count = instant ? cmax : cmax - (int)(((uint64_t)cmax * (uint64_t)(pick >> 16) * (uint64_t)(pick >> 16)) >> 32);
   const int jit = (int)(rnd32() >> 24) - 128;
   const int room = (64 - WROW[n]) * 128 + 256;
-  int u0 = (room * (26 + ((lq * 230) >> 8))) >> 8;
-  u0 = (u0 * (256 + ((jit * 20) >> 7))) >> 8;
-  if (u0 > room) u0 = room;
+  int u0 = (room * (77 + ((lq * 166) >> 8))) >> 8;
+  u0 = (u0 * (256 + ((jit * 64) >> 7))) >> 8;
+  if (u0 > room) u0 = 2 * room - u0;
   const int target = (side ? 1 : -1) * (u0 << 8);
   for (int i = 0; i < n; i++) {
     const bool lifted = side ? i >= n - count : i < count;
@@ -353,6 +359,7 @@ static void releaseBalls() {
   tick = 0;
   quiet = 0;
   swing = 0;
+  rest = (int)(rnd32() >> 20) * 2;
 }
 
 static void rebuild(int count, int lq) {
@@ -395,8 +402,7 @@ void update(float dt, const InputFrame& input) {
 
   uint32_t us = (uint32_t)(dt * 1000000.0f + 0.5f);
   us = us > 100000u ? 100000u : us;
-  c1 += us * 101u;
-  c2 -= us * 67u;
+  for (int i = 0; i < 9; i++) cl[i] += (uint32_t)((int32_t)us * CLK[i]);
 
   acc += (int)us * MODEL_HZ;
   int steps = 0;
@@ -435,11 +441,11 @@ void update(float dt, const InputFrame& input) {
       if (a2 > mx) mx = a2;
     }
     const int room = (64 - WROW[n]) * 128 + 256;
-    const int u0 = (room * (26 + ((liftUsed * 230) >> 8))) >> 8;
+    const int u0 = (room * (77 + ((liftUsed * 166) >> 8))) >> 8;
     const int th = 115 + ((u0 * 31) >> 8);
     if (mx < th * th) quiet += steps;
     else quiet = 0;
-    if (quiet >= QUIET_STEPS || swing > SWING_CAP) beginLift(lq, false);
+    if (quiet >= QUIET_STEPS + (settle ? 0 : rest) || swing > SWING_CAP) beginLift(lq, false);
   }
 }
 
@@ -583,6 +589,9 @@ static inline int tri(int p) {
   return (t * t * (768 - 2 * t)) >> 16;
 }
 
+// clock i as a slow wave, 0 to a - 1
+static inline int osc(int i, int a) { return (tri((int)(cl[i] >> 24)) * a) >> 7; }
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (n == 0 || !fb) {
@@ -594,20 +603,27 @@ void draw() {
     material();
   }
   // the wall, the bar and the table under the lamp, which breathes a little
-  const int rk = 256 - ((ck * 160) >> 8);
+  const int ex = 214 + osc(0, 42);
+  const int wm = osc(1, 24);
+  const int bk = 226 + osc(6, 30);
+  const int tt = 216 + osc(7, 40);
+  const int bs = 226 + osc(8, 30);
+  const int rk = ((256 - ((ck * 160) >> 8)) * (170 + osc(4, 86))) >> 8;
   const int tk = 256 - ((ck * 56) >> 8);
-  const int lamp = 216 + ((tri((int)(c1 >> 24)) * 20) >> 8) + ((tri((int)(c2 >> 24)) * 16) >> 8);
+  const int lamp = 168 + osc(5, 80);
+  const int lo = 60 - osc(2, 20);
+  const int ly = 14 + osc(3, 12);
   const int gr = (60 * lamp) >> 8, gg = (34 * lamp) >> 8, gb = (12 * lamp) >> 8;
   for (int y = 0; y < H; y++) {
     const bool tab = y > HOR + 1;
     const int r0 = tab ? (ROW[y * 3] * tk) >> 8 : ROW[y * 3];
     const int g0 = tab ? (ROW[y * 3 + 1] * tk) >> 8 : ROW[y * 3 + 1];
     const int b0 = tab ? (ROW[y * 3 + 2] * tk) >> 8 : ROW[y * 3 + 2];
-    const int wy = tab ? (GLY[y] * rk) >> 8 : GLY[y];
     const bool wall = y >= 10 && y < HOR;
+    const int wy = tab ? (GLY[y] * rk) >> 8 : wall ? GLW[y > ly ? y - ly : ly - y] : GLY[y];
     int p = y * W * 3;
     for (int x = 0; x < W; x++, p += 3) {
-      const int g = (GLX[x] * wy) >> 8;
+      const int g = (GLX[x + lo] * wy) >> 8;
       const int pk = wall ? PL[x] : 256;
       fb[p] = (uint8_t)(((r0 * pk) >> 8) + ((g * gr) >> 8));
       fb[p + 1] = (uint8_t)(((g0 * pk) >> 8) + ((g * gg) >> 8));
@@ -628,8 +644,8 @@ void draw() {
     drawStrand((int)cen[i] + hs + 768, YATT + 512, CX[i] + 768, top + 512, 0, 0, 0, 2, 0);
   }
   // wire of steel at hard contacts, cord at soft ones: a lit strand and one in shade
-  const int lr = 214 - ((14 * ck) >> 8), lg = 202 - ((48 * ck) >> 8), lb = 180 - ((74 * ck) >> 8);
-  const int dr = 132 - ((18 * ck) >> 8), dg = 126 - ((38 * ck) >> 8), db = 116 - ((52 * ck) >> 8);
+  const int lr = ((214 - ((14 * ck) >> 8)) * bs) >> 8, lg = ((202 - ((48 * ck) >> 8)) * bs) >> 8, lb = ((180 - ((74 * ck) >> 8)) * bs) >> 8;
+  const int dr = ((132 - ((18 * ck) >> 8)) * bs) >> 8, dg = ((126 - ((38 * ck) >> 8)) * bs) >> 8, db = ((116 - ((52 * ck) >> 8)) * bs) >> 8;
   // the table's mirror: strings, then balls
   for (int i = 0; i < n; i++) {
     const int hs = ((int)rad[i] * 56) >> 8;
@@ -637,7 +653,7 @@ void draw() {
     drawStrand((int)cen[i] - hs, YATT, CX[i], top, lr, lg, lb, 1, rk);
     drawStrand((int)cen[i] + hs, YATT, CX[i], top, dr, dg, db, 1, rk);
   }
-  for (int i = 0; i < n; i++) drawBall(CX[i], 2 * YP - CY[i], (int)rad[i], 256 - ((((int)mass[i] - 256) * 90) >> 8), (150 * rk) >> 8, true);
+  for (int i = 0; i < n; i++) drawBall(CX[i], 2 * YP - CY[i], (int)rad[i], ((256 - ((((int)mass[i] - 256) * 90) >> 8)) * bs) >> 8, (150 * rk) >> 8, true);
   // the strings, a lit one and one in shade
   for (int i = 0; i < n; i++) {
     const int hs = ((int)rad[i] * 56) >> 8;
@@ -645,7 +661,7 @@ void draw() {
     drawStrand((int)cen[i] - hs, YATT, CX[i], top, lr, lg, lb, 0, 0);
     drawStrand((int)cen[i] + hs, YATT, CX[i], top, dr, dg, db, 0, 0);
   }
-  for (int i = 0; i < n; i++) drawBall(CX[i], CY[i], (int)rad[i], 256 - ((((int)mass[i] - 256) * 90) >> 8), 256, false);
+  for (int i = 0; i < n; i++) drawBall(CX[i], CY[i], (int)rad[i], ((256 - ((((int)mass[i] - 256) * 90) >> 8)) * bs) >> 8, 256, false);
   for (int i = 0; i < n - 1; i++) {
     const int g = (int)(glow[i] >> 8);
     if (g < 8) continue;
@@ -653,9 +669,14 @@ void draw() {
     const int a8 = isqrt(((ri * rj) / (ri + rj)) * (int)(dpk[i] >> 8));
     drawFlash((CX[i] + ri + CX[i + 1] - rj) >> 1, (CY[i] + CY[i + 1]) >> 1, 150 + a8, 300 + ((a8 * 3) >> 1), g);
   }
+  // the room's light and warmth over the whole frame, the bar and the table each with a tone of their own
   for (int y = 0; y < H; y++) {
+    const int rf = y < 10 ? bk : y > HOR + 1 ? tt : 256;
+    const int fr = (ex * rf) >> 8;
+    const int fg = (((ex * (256 - (wm >> 1))) >> 8) * rf) >> 8;
+    const int fl = (((ex * (256 - wm)) >> 8) * rf) >> 8;
     int p = y * W * 3;
-    for (int x = 0; x < W; x++, p += 3) PFCanvas::setPixel(x, y, fb[p], fb[p + 1], fb[p + 2]);
+    for (int x = 0; x < W; x++, p += 3) PFCanvas::setPixel(x, y, (fb[p] * fr) >> 8, (fb[p + 1] * fg) >> 8, (fb[p + 2] * fl) >> 8);
   }
   PFCanvas::present();
 }
