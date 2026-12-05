@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Cloud Inversion
 // Family:  inversion
-// Idea:    A sea of cloud fills the valleys at dawn: ridge after ridge fades from dark to pale blue behind the fog, whose top, held down by a warm layer above, rises and falls over the ridges, spills through the saddles and rolls into billows where it shears against the clear air.
+// Idea:    A sea of cloud rises and falls among the valleys at dawn, ridge after ridge fading from dark navy to pale blue behind it, and its top, held down by a warm layer above, spills through the saddles and rolls into billows where it shears against the clear air.
 // Author:  patternflow-lab
 // Date:    2026-12-05
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,20 +11,22 @@
 // @matrix 64x128
 // @knobs Inversion=0..1, Billow=0..4, Ridges=2..6, Spill=0..1
 //
-// Knob 1: Inversion. How high the fog stands against the ridges, as a share of each ridge's own height: 28 percent at 0, the opening, up to 87 percent at 1. Low, the fog lies in the valley floors and most peaks stand clear; turning it up floods the saddles one after another, so each peak becomes an island and each ridge a chain of islands, until only the tallest summits show.
-// Knob 2: Billow. The rolling waves on the fog top, 0 to 3, opening at 2. At 0 the top is a smooth satin line. Turned up it grows asymmetric crests that lean forward, each with a bright lip and a dark underside, and slanted bands run down into the fog under them; at 3 the crests stand 2 to 5 LED tall.
-// Knob 3: Ridges. How many ridges stand one behind another, 2 to 6, opening at 2. Each has its own skyline and its own fog in perspective. Two give a pale far ridge, a wide sea of fog and a dark near ridge; six give a deeper, hazier landscape of narrow fog bands.
-// Knob 4: Spill. Fog pouring through the saddles of a ridge and down its near face into the next valley, 0 to 1, opening at 0.06. At 0 there are none; at the opening a few short tongues; at 1 hanging tongues and streamers up to 32 LED long with soft ends, on every saddle.
+// Knob 1: Inversion. How high the fog stands against each ridge's own relief: a fifth of it at 0, the opening, and four fifths at 1. Low, the fog lies in the valley floors and most peaks stand clear; turned up it floods the saddles one after another, so each peak becomes an island, until only the tallest summits show.
+// Knob 2: Billow. The rolling waves on the fog top, 0 to 4, opening at 2. At 0 the top is a smooth satin line. Turned up it grows crests with a steep face, each with a bright lip and a dark pocket under it, and stacked rolls that run down into the fog; at 4 the crests stand up to 2 LED above their troughs on the far fog and up to 8 on the near fog.
+// Knob 3: Ridges. How many ridges stand one behind another, 2 to 6 in whole steps, opening at 2. Each has its own skyline and its own fog. Two give a pale far ridge, a wide sea of fog and a dark near ridge; six give a deeper, hazier landscape of narrow fog bands.
+// Knob 4: Spill. Fog from behind a ridge pouring over its crest and down its near face, 0 to 1, opening at 0.06. At 0 there is none; at the opening a few short veils hang from the lowest saddles; at 1 long bright streamers hang from most crests.
 //
-// The picture. Indigo at the top of the panel, blue below it, then pale blue and peach at the horizon (rows 0 to 40), two thin stratus streaks, and a low sun at about row 38 that drifts sideways on clocks of 130 and 226 s and rises and sinks a little on one of 187 s; it sits behind the far ridges, so a summit can hide half of it. Each ridge is a skyline of four sines of unrelated wavelengths, stretched to the ridge's full height and built into a per-column table whenever Ridges changes. Ridges are painted from the far one, pale blue, to the near one, dark navy that stays readable, with a gold rim and a warm tint where a slope faces the sun and a blue-grey shade where it does not.
+// The sky takes the top 40 rows: indigo, blue, pale blue and peach at the horizon, the whole gradient rising and sinking by up to 7 rows on a clock of 159 s. Two thin stratus streaks and a faint cirrus drift across it. The sun, a disc about 8 LED across in a soft halo, sits near row 38 and wanders sideways on clocks of 130 and 226 s and a little up and down on one of 187 s, behind the far ridges, so a summit can hide half of it.
 //
-// The fog. Every ridge has a fog surface line per column. Its level is the Inversion share of the ridge's height plus a slow breathing on clocks of 41, 67 and 97 s (a different phase for each ridge) and a drifting noise along the line. Everything under the line is fog and hides the ground; a column whose line stands above the ridge's crest is flooded, and the fog top is the layer's top there. Fog is bright pink-white and gold toward the sun and soft blue-grey away from it, streaked along the wind by a noise that is long across and thin down, and each ridge's fog has its own scroll speed, faster for the near ones.
+// Each ridge is a skyline of five sines of unrelated wavelengths, stretched to the ridge's full relief and kept as a per-column table that is built again whenever Ridges changes. Ridges are painted from the far one, pale blue, to the near one, dark navy that stays readable, with a gold rim and a warm tint where a slope faces the sun and a blue-grey shade where it does not.
 //
-// Billows. Along each fog line a wave with a slow rise, a steep face and a flat trough runs to the right on a clock of its own for each ridge (from 1 to 3.5 LED a second). Its wavelength wanders along the line and its height swells and dies on a second noise. Under the face of each crest a dark pocket sits below a bright lip, and the fog beneath carries slanted bands that fade over ten rows.
+// Every ridge has a fog line per column: the Inversion share of the ridge's relief, a slow breathing on clocks of 41, 67 and 97 s (a different phase for each ridge) and a drifting noise along the line. Under the line the fog hides the ground; where the line stands above the crest the column is flooded and the fog top is the layer's top. The fog is pink-white and gold toward the sun and blue-grey away from it, hazier for the far ridges, and streaked by a noise that is long across and thin down.
 //
-// Spill. The lowest saddles of each ridge (up to three) send a tongue of the fog behind it down the near face. A tongue is a bell of columns around the saddle whose length is cut into fingers by a noise, grows and shrinks on two clocks of 56 and 33 s with a phase for each saddle, and fades out over five rows at its end.
+// Billows are a wave with a slow rise, a steep face and a flat trough, running to the right along each fog line, faster for the near ridges (1.7 LED a second for the far one, 5.2 for the near). The wavelength, 14 LED far and 24 near, wanders along the line and the height swells and dies on a second noise.
 //
-// Nothing is accumulated: every clock is a 32-bit microsecond count, so a knob acts at once and the picture only comes back by chance. The device twin, cloud-inversion.h, draws the same frames: every table is built with integer arithmetic (a sine from Bhaskara's rational formula, hashed value noise), so a .h compiled where this runs matches it LED for LED.
+// Spill is a tongue of the fog behind a ridge, hanging from a crest that stands above its own fog line. Its length follows the height of the crest over the fog, the lowest saddles get the longest, a noise cuts it into fingers, and it grows and shrinks on clocks of 56 and 33 s with a phase for each ridge.
+//
+// Nothing builds up: every clock is a 32-bit microsecond count, so a knob acts on the next frame, and the clocks (34 to 390 s) are unrelated, so the picture comes back only by chance. The device twin, cloud-inversion.h, draws the same frames: every table is built with integer arithmetic (a sine from Bhaskara's rational formula, hashed value noise), so a .h compiled where this runs matches it LED for LED.
 
 const W = 64;
 const H = 128;
@@ -188,7 +190,7 @@ function newState() {
     mist: new Uint8Array(NMAX * 3),
     c41: 0x1d000000, c67: 0x62000000, c97: 0x8b000000,
     cSX: 0x2c000000, cSX2: 0xb3000000, cSY: 0x70000000, cWm: 0x41000000, cSL: 0x55000000,
-    cS1: 0x20000000, cS2: 0x91000000, cT1: 0x3a000000, cT2: 0xc4000000,
+    cDw: 0x0c000000, cS1: 0x20000000, cS2: 0x91000000, cT1: 0x3a000000, cT2: 0xc4000000,
     sA: 0x12000000, sB: 0x68000000, sT: 0x7e000000,
     cb: new Uint32Array(NMAX).map((_, i) => (0x1f3a5b79 * (i + 1)) >>> 0),
   };
@@ -286,6 +288,7 @@ export function update(dt, input, params) {
   st.cSY = add(st.cSY, 23);
   st.cWm = add(st.cWm, 34);
   st.cSL = add(st.cSL, 15);
+  st.cDw = add(st.cDw, 27);
   st.cS1 = add(st.cS1, 11);
   st.cS2 = add(st.cS2, 17);
   st.cT1 = add(st.cT1, 77);
@@ -318,6 +321,7 @@ export function draw(display, params) {
   const sunY = 38 + ((3 * SIN[st.cSY >>> 22]) >> 14);
   const warm = 170 + ((60 * SIN[st.cWm >>> 22]) >> 14);
   const slI = st.cSL >>> 22;
+  const dsh = (7 * SIN[st.cDw >>> 22]) >> 14; // the dawn colours rise and sink a little
   for (let x = 0; x < W; x++) {
     const dx = Math.abs(x - sunX);
     const a = dx * 5 > 255 ? 255 : dx * 5;
@@ -413,15 +417,19 @@ export function draw(display, params) {
           if (bq > 0) {
             // the streaks ride the billows: wavy under the crests, and they sharpen as Billow rises
             const ph = PHI[o], bs = BS[o];
-            const w = (BILL[ph] * ROLR[d6]) >> 8;
+            const rr = ROLR[d6];
+            const w = (BILL[ph] * rr) >> 8;
             ty += (w * ((bs * 6) >> 8)) >> 8;
             ts = 4 + ((bs * 26) >> 8);
-            // stacked rolls: every nine rows a bright lip over a dark underside, each roll's edge following the wave
-            const kb = (d6 * 57) >> 9;
-            const disp = (BILL[(ph + kb * 150) & 1023] * ((bs * ROLA[kb]) >> 8)) >> 8;
-            sh += (PROL[(d6 + disp + 27) % 9] * ((bs * ROLR[d6]) >> 8)) >> 8;
-            sh += (LIPW[ph] * LIPR[dr] >> 8) * bs >> 10;
-            sh -= (CAVD[ph] * CAVR[dr] >> 8) * bs >> 10;
+            // stacked rolls: every nine rows a bright lip over a dark underside, each roll's edge following the wave;
+            // they end sixty rows down, the lip after three rows and the pocket after seven
+            if (rr) {
+              const kb = (d6 * 57) >> 9;
+              const disp = (BILL[(ph + kb * 150) & 1023] * ((bs * ROLA[kb]) >> 8)) >> 8;
+              sh += (PROL[(d6 + disp + 27) % 9] * ((bs * rr) >> 8)) >> 8;
+            }
+            if (dr < 3) sh += (LIPW[ph] * LIPR[dr] >> 8) * bs >> 10;
+            if (dr < 7) sh -= (CAVD[ph] * CAVR[dr] >> 8) * bs >> 10;
           }
           const tex = TEXF[((x + sxo[i]) & 63) + ((ty & 31) << 6)];
           sh += ((tex - 128) * ts) >> 7;
@@ -478,7 +486,8 @@ export function draw(display, params) {
       }
       if (wleft > 0) {
         // sky: the row's colour, the sun's glow and the stratus
-        let r = SKYC[y * 3], g = SKYC[y * 3 + 1], b = SKYC[y * 3 + 2];
+        const ys = clampi(y + dsh, 0, H - 1) * 3;
+        let r = SKYC[ys], g = SKYC[ys + 1], b = SKYC[ys + 2];
         const dx = x - sunX, dy = y - sunY;
         const d2 = dx * dx + dy * dy;
         if (d2 < 512) {

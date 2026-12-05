@@ -95,6 +95,7 @@ uint8_t LIPR[32];
 uint8_t CAVR[32];
 uint8_t ROLR[64];
 uint8_t SUNP[256];
+int8_t PRM[96];         // PROL repeated every nine rows
 uint8_t CIR[48];
 uint8_t MISTW[16];
 uint8_t GLOW[256];
@@ -119,7 +120,7 @@ int16_t pot[NMAX * W];
 uint8_t terr[NMAX * 8 * 32 * 3];
 uint8_t fogp[NMAX * 64 * 3];
 uint8_t mist[NMAX * 3];
-uint32_t c41, c67, c97, cSX, cSX2, cSY, cWm, cSL, cS1, cS2, cT1, cT2, sA, sB, sT;
+uint32_t c41, c67, c97, cSX, cSX2, cSY, cWm, cSL, cDw, cS1, cS2, cT1, cT2, sA, sB, sT;
 uint32_t cb[NMAX];
 
 // per frame
@@ -159,7 +160,7 @@ static void resetState() {
   bq = 128;
   spq = 15;
   c41 = 0x1d000000u; c67 = 0x62000000u; c97 = 0x8b000000u;
-  cSX = 0x2c000000u; cSX2 = 0xb3000000u; cSY = 0x70000000u; cWm = 0x41000000u; cSL = 0x55000000u;
+  cSX = 0x2c000000u; cSX2 = 0xb3000000u; cSY = 0x70000000u; cWm = 0x41000000u; cSL = 0x55000000u; cDw = 0x0c000000u;
   cS1 = 0x20000000u; cS2 = 0x91000000u; cT1 = 0x3a000000u; cT2 = 0xc4000000u;
   sA = 0x12000000u; sB = 0x68000000u; sT = 0x7e000000u;
   for (int i = 0; i < NMAX; i++) cb[i] = 0x1f3a5b79u * (uint32_t)(i + 1);
@@ -261,6 +262,7 @@ void setup() {
     LIPR[d] = (uint8_t)(d < 2 ? (d == 0 ? 255 : 150) : d == 2 ? 50 : 0);
     CAVR[d] = (uint8_t)(d < 2 ? 0 : d < 7 ? (255 * smooth(((7 - d) * 256) / 5)) >> 8 : 0);
   }
+  for (int k = 0; k < 96; k++) PRM[k] = (int8_t)PROL[k % 9];
   for (int i = 0; i < 256; i++) SUNP[i] = (uint8_t)((255 * smooth(256 - i)) >> 8);
   for (int y = 0; y < 48; y++) {
     int v = 255;
@@ -307,6 +309,7 @@ void update(float dt, const InputFrame& input) {
   cSY += us * 23u;
   cWm += us * 34u;
   cSL += us * 15u;
+  cDw += us * 27u;
   cS1 += us * 11u;
   cS2 += us * 17u;
   cT1 += us * 77u;
@@ -331,6 +334,7 @@ void draw() {
   const int sunY = 38 + ((3 * SIN[cSY >> 22]) >> 14);
   const int warm = 170 + ((60 * SIN[cWm >> 22]) >> 14);
   const int slI = (int)(cSL >> 22);
+  const int dsh = (7 * SIN[cDw >> 22]) >> 14;
   for (int x = 0; x < W; x++) {
     const int dx = x > sunX ? x - sunX : sunX - x;
     const int a = dx * 5 > 255 ? 255 : dx * 5;
@@ -428,14 +432,18 @@ void draw() {
           int ty = d6 + i * 7, ts = 4;
           if (bq > 0) {
             const int ph = PHI[o], bs = BS[o];
-            const int w = (BILL[ph] * ROLR[d6]) >> 8;
+            const int rr = ROLR[d6];
+            const int w = (BILL[ph] * rr) >> 8;
             ty += (w * ((bs * 6) >> 8)) >> 8;
             ts = 4 + ((bs * 26) >> 8);
-            const int kb = (d6 * 57) >> 9;
-            const int disp = (BILL[(ph + kb * 150) & 1023] * ((bs * ROLA[kb]) >> 8)) >> 8;
-            sh += (PROL[(d6 + disp + 27) % 9] * ((bs * ROLR[d6]) >> 8)) >> 8;
-            sh += ((LIPW[ph] * LIPR[dr] >> 8) * bs) >> 10;
-            sh -= ((CAVD[ph] * CAVR[dr] >> 8) * bs) >> 10;
+            // the slanted rolls end sixty rows down, the lip after three rows and the pocket after seven
+            if (rr) {
+              const int kb = (d6 * 57) >> 9;
+              const int disp = (BILL[(ph + kb * 150) & 1023] * ((bs * ROLA[kb]) >> 8)) >> 8;
+              sh += (PRM[d6 + disp + 27] * ((bs * rr) >> 8)) >> 8;
+            }
+            if (dr < 3) sh += ((LIPW[ph] * LIPR[dr] >> 8) * bs) >> 10;
+            if (dr < 7) sh -= ((CAVD[ph] * CAVR[dr] >> 8) * bs) >> 10;
           }
           const int tex = TEXF[((x + sxo[i]) & 63) + ((ty & 31) << 6)];
           sh += ((tex - 128) * ts) >> 7;
@@ -491,7 +499,8 @@ void draw() {
       }
       if (wleft > 0) {
         // sky: the row's colour, the sun's glow and the stratus
-        int r = SKYC[y * 3], g = SKYC[y * 3 + 1], b = SKYC[y * 3 + 2];
+        const int ys = clampi(y + dsh, 0, H - 1) * 3;
+        int r = SKYC[ys], g = SKYC[ys + 1], b = SKYC[ys + 2];
         const int dx = x - sunX, dy = y - sunY;
         const int d2 = dx * dx + dy * dy;
         if (d2 < 512) {
@@ -534,7 +543,7 @@ void draw() {
         }
         ar += r * wleft; ag += g * wleft; ab += b * wleft;
       }
-      PFCanvas::setPixel(x, y, (uint8_t)clampi(ar >> 8, 0, 255), (uint8_t)clampi(ag >> 8, 0, 255), (uint8_t)clampi(ab >> 8, 0, 255));
+      PFCanvas::setPixel(x, y, (uint8_t)(ar >> 8), (uint8_t)(ag >> 8), (uint8_t)(ab >> 8));
     }
   }
   PFCanvas::present();
