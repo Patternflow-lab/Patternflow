@@ -44,6 +44,7 @@ const LAGO = F(0.0015384615); // 0.004 / 2.6: the shaft follows its target
 const LAYK = F(0.0066666668); // 0.004 / 0.6: the hoops slide to their places
 const BANDK = F(0.00000065); // a band edge relaxes toward the bead with a 1.5 s lag
 const EKK = F(0.0000005); // the swing's energy is averaged over 2 s
+const RK = F(0.0013333334); // 0.004 / 3: a hoop glides to its new size, height and tint over 3 s
 const WMAX = F(30);
 const KMIN = F(0.25);
 const KSPAN = F(0.95);
@@ -127,7 +128,11 @@ function newState() {
     ready: false, acc: 0, n: 3,
     spin: F(1.25), fric: F(0.2), cant: F(0.06), sE: 0, cE: 1,
     om: 0, omT: 0, ph: 0, gust: 0,
-    c1: 0x2f1a9c35, c2: 0x7b3e0d12, c3: 0x41c8e6a7, c4: 0x13579bdf, c5: 0x9e3779b9,
+    c1: 0x2f1a9c35, c2: 0x7b3e0d12, c3: 0x41c8e6a7, c4: 0x13579bdf, c5: 0x9e3779b9, c6: 0x5bd1e995,
+    br: new Float32Array(NMAX), tm: new Int32Array(NMAX),
+    rs: new Float32Array(NMAX).fill(1), rst: new Float32Array(NMAX).fill(1),
+    ry: new Float32Array(NMAX), ryt: new Float32Array(NMAX), rn: new Float32Array(NMAX), rnt: new Float32Array(NMAX),
+    rg: new Float32Array(NMAX).fill(1), rgt: new Float32Array(NMAX).fill(1),
     th: new Float32Array(NMAX), w: new Float32Array(NMAX),
     Rl: new Float32Array(NMAX), Yl: new Float32Array(NMAX), gl: new Float32Array(NMAX),
     lo: new Float32Array(NMAX), hi: new Float32Array(NMAX), ek: new Float32Array(NMAX),
@@ -137,9 +142,28 @@ function newState() {
 
 // the shaft's target speed: the knob times three slow swells
 function target(st) {
-  const mi = 4096 + ((SIN[st.c1 >>> 22] * 300) >> 14) + ((SIN[st.c2 >>> 22] * 230) >> 14) + ((SIN[st.c3 >>> 22] * 190) >> 14);
+  const mi = 4096 + ((SIN[st.c1 >>> 22] * 520) >> 14) + ((SIN[st.c2 >>> 22] * 380) >> 14) + ((SIN[st.c3 >>> 22] * 300) >> 14);
   const m = F(mi * F(1 / 4096));
   st.omT = F(F(st.spin * WC1) * m);
+}
+
+// each hoop breathes a tenth in size, on a clock of its own: 23, 41, 67, 98, 53 and 31 s
+function breathe(st) {
+  const ck = [st.c1, st.c2, st.c3, st.c4, st.c5, st.c6];
+  for (let i = 0; i < NMAX; i++) {
+    const mm = 16384 + ((SIN[((ck[i] >>> 22) + OFF[i]) & 1023] * 1640) >> 14);
+    st.br[i] = F(mm * INV14);
+  }
+}
+
+// every 9 to 26 s a hoop picks a new size, height, place on the colour ramp and ghost brightness at random, and glides there
+function pick(st, i) {
+  const r1 = rnd32(), r2 = rnd32(), r3 = rnd32();
+  st.rst[i] = F(F(0.88) + F(F(0.24) * F((r1 & 0xffff) * INV16)));
+  st.ryt[i] = F(F(F(((r1 >>> 16) & 0xffff) * INV16) - 0.5) * 6);
+  st.rnt[i] = F(F(F((r2 & 0xffff) * INV16) - 0.5) * 220);
+  st.rgt[i] = F(F(0.6) + F(F(0.6) * F((r3 & 0xffff) * INV16)));
+  st.tm[i] = 9000000 + (r2 >>> 16) * 260;
 }
 
 // a gust: one bead gets a kick of random size and sign, and the next gust is drawn
@@ -164,11 +188,18 @@ function step(st) {
   const pidx = Math.floor(F(st.ph * K_IDX));
   const fric = st.fric, sE = st.sE, cE = st.cE;
   for (let i = 0; i < NMAX; i++) {
+    st.tm[i] -= STEP_US;
+    if (st.tm[i] <= 0) pick(st, i);
+    st.rs[i] = F(st.rs[i] + F(F(st.rst[i] - st.rs[i]) * RK));
+    st.ry[i] = F(st.ry[i] + F(F(st.ryt[i] - st.ry[i]) * RK));
+    st.rn[i] = F(st.rn[i] + F(F(st.rnt[i] - st.rn[i]) * RK));
+    st.rg[i] = F(st.rg[i] + F(F(st.rgt[i] - st.rg[i]) * RK));
+    const bf = F(st.br[i] * st.rs[i]);
     let rt = 0, yt = st.Yl[i], gt = st.gl[i];
     if (i < n) {
-      rt = RTAB[n * NMAX + i];
-      yt = YTAB[n * NMAX + i];
-      gt = GTAB[n * NMAX + i];
+      rt = F(RTAB[n * NMAX + i] * bf);
+      yt = F(YTAB[n * NMAX + i] + st.ry[i]);
+      gt = F(GTAB[n * NMAX + i] / bf);
       if (st.Rl[i] < 0.5) {
         st.Yl[i] = yt;
         st.gl[i] = gt;
@@ -203,7 +234,9 @@ function advance(st, us) {
   st.c3 = (st.c3 + Math.imul(us, 64)) >>> 0;
   st.c4 = (st.c4 + Math.imul(us, 44)) >>> 0;
   st.c5 = (st.c5 + Math.imul(us, 81)) >>> 0;
+  st.c6 = (st.c6 + Math.imul(us, 137)) >>> 0;
   target(st);
+  breathe(st);
   st.acc += us;
   while (st.acc >= STEP_US) {
     st.acc -= STEP_US;
@@ -243,6 +276,7 @@ function init(st) {
   }
   st.ph = F(F(rnd32() >>> 8) * F(TWO_PI / 16777216));
   st.gust = 400000 + (rnd32() % 900000);
+  for (let i = 0; i < NMAX; i++) st.tm[i] = 300000 + (rnd32() % 3000000);
   target(st);
   st.om = st.omT;
   for (let i = 0; i < NMAX; i++) {
@@ -555,11 +589,12 @@ export function draw(display, params) {
     const rq = Math.floor(F(Rl * 16));
     const hy = Math.floor(F(st.Yl[i] * 16)) - 1024;
     const fade = Rl >= 6 ? 256 : Math.floor(F(Rl * FADEK));
-    const pt = clampi(Math.floor(F(F(st.Yl[i] - 8) * F(255 / 112))), 0, 255);
+    const pt = clampi(Math.floor(F(F(st.Yl[i] - 8) * F(255 / 112))) + Math.floor(st.rn[i]), 0, 255);
     const cr = PAL[pt * 3], cg = PAL[pt * 3 + 1], cb = PAL[pt * 3 + 2];
     const wr = cr + (((255 - cr) * 90) >> 8), wg = cg + (((255 - cg) * 90) >> 8), wb = cb + (((255 - cb) * 90) >> 8);
     const p0 = (pidx + OFF[i]) & 1023;
-    const gk2 = (gs * fade) >> 8;
+    const gsi = (gs * Math.floor(F(st.rg[i] * 256))) >> 8;
+    const gk2 = (gsi * fade) >> 8;
 
     // how much the bead has been swinging: the swing lights its ghost sphere
     const a0 = Math.floor(F(st.th[i] * K_IDX));
@@ -573,7 +608,7 @@ export function draw(display, params) {
     view(0, hy);
     const rs = (rq * SCL) >> 14;
     disc(vX, vY, rs, cr, cg, cb,
-      (((((gs + 120) * fade) >> 8) * 175 >> 8) * (8 + ((wob * 248) >> 8))) >> 8,
+      (((((gsi + 120) * fade) >> 8) * 175 >> 8) * (8 + ((wob * 248) >> 8))) >> 8,
       (((gk2 * 200) >> 8) * (96 + ((wob * 160) >> 8))) >> 8);
 
     // where the bead has lately been: a belt of rings from its lowest to its highest latitude, the live ring brightest
@@ -582,7 +617,7 @@ export function draw(display, params) {
       for (let j = 0; j < 2; j++) {
         const rj = ring(hy, rq, alo + spread * j);
         const rkj = rj >= 96 ? 256 : (rj * 256 / 96) | 0;
-        stroke(NV, 255, 140, 36, (((((((rkj * bg) >> 8) * (96 + (gs >> 1))) >> 8) * fade) >> 8) * 190) >> 8, 32);
+        stroke(NV, 255, 140, 36, (((((((rkj * bg) >> 8) * (96 + (gsi >> 1))) >> 8) * fade) >> 8) * 190) >> 8, 32);
       }
     }
     const rr = ring(hy, rq, a0);

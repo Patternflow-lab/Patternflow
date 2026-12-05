@@ -60,6 +60,7 @@ constexpr float LAGO = 0.0015384615f;  // 0.004 / 2.6: the shaft follows its tar
 constexpr float LAYK = 0.0066666668f;  // 0.004 / 0.6: the hoops slide to their places
 constexpr float BANDK = 0.00000065f;  // a band edge relaxes toward the bead with a 1.5 s lag
 constexpr float EKK = 0.0000005f;  // the swing's energy is averaged over 2 s
+constexpr float RK = 0.0013333334f;  // 0.004 / 3: a hoop glides to its new size, height and tint over 3 s
 constexpr float WMAX = 30.0f;
 constexpr float KMIN = 0.25f;
 constexpr float KSPAN = 0.95f;
@@ -91,8 +92,9 @@ bool ready = false;
 int acc = 0, nHoops = 3, gustUs = 0;
 float spin = 1.25f, fric = 0.2f, cant = 0.06f, sE = 0.0f, cE = 1.0f;
 float om = 0.0f, omT = 0.0f, ph = 0.0f;
-uint32_t c1 = 0x2f1a9c35u, c2 = 0x7b3e0d12u, c3 = 0x41c8e6a7u, c4 = 0x13579bdfu, c5 = 0x9e3779b9u;
-float th[NMAX], wv[NMAX], Rl[NMAX], Yl[NMAX], gl[NMAX], lo[NMAX], hi[NMAX], ek[NMAX];
+uint32_t c1 = 0x2f1a9c35u, c2 = 0x7b3e0d12u, c3 = 0x41c8e6a7u, c4 = 0x13579bdfu, c5 = 0x9e3779b9u, c6 = 0x5bd1e995u;
+float br[NMAX], rs[NMAX], rst[NMAX], ry[NMAX], ryt[NMAX], rn[NMAX], rnt[NMAX], rg[NMAX], rgt[NMAX], th[NMAX], wv[NMAX], Rl[NMAX], Yl[NMAX], gl[NMAX], lo[NMAX], hi[NMAX], ek[NMAX];
+int tm[NMAX];  // microseconds until a hoop picks its next size, height and tint
 int WOB[NMAX];  // each bead's swing, 0..256, as the hoop loop works it out for the bead loop
 
 float gSn = 0.0f, gCs = 1.0f;
@@ -150,9 +152,30 @@ static inline void sinCos(float x) {
 
 // the shaft's target speed: the knob times three slow swells
 static inline void target() {
-  const int mi = 4096 + ((SIN[c1 >> 22] * 300) >> 14) + ((SIN[c2 >> 22] * 230) >> 14) + ((SIN[c3 >> 22] * 190) >> 14);
+  const int mi = 4096 + ((SIN[c1 >> 22] * 520) >> 14) + ((SIN[c2 >> 22] * 380) >> 14) + ((SIN[c3 >> 22] * 300) >> 14);
   const float m = (float)mi * (1.0f / 4096.0f);
   omT = (spin * WC1) * m;
+}
+
+// each hoop breathes a tenth in size, on a clock of its own: 23, 41, 67, 98, 53 and 31 s
+static inline void breathe() {
+  const uint32_t ck[NMAX] = {c1, c2, c3, c4, c5, c6};
+  for (int i = 0; i < NMAX; i++) {
+    const int mm = 16384 + ((SIN[(int)((ck[i] >> 22) + (uint32_t)OFF[i]) & 1023] * 1640) >> 14);
+    br[i] = (float)mm * INV14;
+  }
+}
+
+// every 9 to 26 s a hoop picks a new size, height, place on the colour ramp and ghost brightness at random, and glides there
+static inline void pick(int i) {
+  const uint32_t r1 = esp_random();
+  const uint32_t r2 = esp_random();
+  const uint32_t r3 = esp_random();
+  rst[i] = 0.88f + (0.24f * ((float)(r1 & 0xffffu) * INV16));
+  ryt[i] = (((float)((r1 >> 16) & 0xffffu) * INV16) - 0.5f) * 6.0f;
+  rnt[i] = (((float)(r2 & 0xffffu) * INV16) - 0.5f) * 220.0f;
+  rgt[i] = 0.6f + (0.6f * ((float)(r3 & 0xffffu) * INV16));
+  tm[i] = 9000000 + (int)(r2 >> 16) * 260;
 }
 
 // a gust: one bead gets a kick of random size and sign, and the next gust is drawn
@@ -178,11 +201,18 @@ static inline void step() {
   if (ph >= TWOPI_F) ph = ph - TWOPI_F;
   const int pidx = PFMath::ifloor(ph * K_IDX);
   for (int i = 0; i < NMAX; i++) {
+    tm[i] -= STEP_US;
+    if (tm[i] <= 0) pick(i);
+    rs[i] = rs[i] + ((rst[i] - rs[i]) * RK);
+    ry[i] = ry[i] + ((ryt[i] - ry[i]) * RK);
+    rn[i] = rn[i] + ((rnt[i] - rn[i]) * RK);
+    rg[i] = rg[i] + ((rgt[i] - rg[i]) * RK);
+    const float bf = br[i] * rs[i];
     float rt = 0.0f, yt = Yl[i], gt = gl[i];
     if (i < n) {
-      rt = RTAB[n * NMAX + i];
-      yt = YTAB[n * NMAX + i];
-      gt = GTAB[n * NMAX + i];
+      rt = RTAB[n * NMAX + i] * bf;
+      yt = YTAB[n * NMAX + i] + ry[i];
+      gt = GTAB[n * NMAX + i] / bf;
       if (Rl[i] < 0.5f) {
         Yl[i] = yt;
         gl[i] = gt;
@@ -217,7 +247,9 @@ static inline void advance(int us) {
   c3 += (uint32_t)us * 64u;
   c4 += (uint32_t)us * 44u;
   c5 += (uint32_t)us * 81u;
+  c6 += (uint32_t)us * 137u;
   target();
+  breathe();
   acc += us;
   while (acc >= STEP_US) {
     acc -= STEP_US;
@@ -271,6 +303,17 @@ static inline void init() {
   }
   ph = (float)(esp_random() >> 8) * (TWOPI_F / 16777216.0f);
   gustUs = 400000 + (int)(esp_random() % 900000u);
+  for (int i = 0; i < NMAX; i++) {
+    tm[i] = 300000 + (int)(esp_random() % 3000000u);
+    rs[i] = 1.0f;
+    rst[i] = 1.0f;
+    ry[i] = 0.0f;
+    ryt[i] = 0.0f;
+    rn[i] = 0.0f;
+    rnt[i] = 0.0f;
+    rg[i] = 1.0f;
+    rgt[i] = 1.0f;
+  }
   target();
   om = omT;
   for (int i = 0; i < NMAX; i++) {
@@ -556,11 +599,12 @@ void draw() {
     const int rq = PFMath::ifloor(R * 16.0f);
     const int hy = PFMath::ifloor(Yl[i] * 16.0f) - 1024;
     const int fade = R >= 6.0f ? 256 : PFMath::ifloor(R * FADEK);
-    const int pt = clampi(PFMath::ifloor((Yl[i] - 8.0f) * (255.0f / 112.0f)), 0, 255);
+    const int pt = clampi(PFMath::ifloor((Yl[i] - 8.0f) * (255.0f / 112.0f)) + PFMath::ifloor(rn[i]), 0, 255);
     const int cr = PAL[pt * 3], cg = PAL[pt * 3 + 1], cb = PAL[pt * 3 + 2];
     const int wr = cr + (((255 - cr) * 90) >> 8), wg = cg + (((255 - cg) * 90) >> 8), wb = cb + (((255 - cb) * 90) >> 8);
     const int p0 = (pidx + OFF[i]) & 1023;
-    const int gk2 = (gs * fade) >> 8;
+    const int gsi = (gs * PFMath::ifloor(rg[i] * 256.0f)) >> 8;
+    const int gk2 = (gsi * fade) >> 8;
 
     // how much the bead has been swinging: the swing lights its ghost sphere
     const int a0 = PFMath::ifloor(th[i] * K_IDX);
@@ -574,7 +618,7 @@ void draw() {
     view(0, hy);
     const int rs = (rq * SCL) >> 14;
     disc(vX, vY, rs, cr, cg, cb,
-         (((((gs + 120) * fade) >> 8) * 175 >> 8) * (8 + ((wob * 248) >> 8))) >> 8,
+         (((((gsi + 120) * fade) >> 8) * 175 >> 8) * (8 + ((wob * 248) >> 8))) >> 8,
          (((gk2 * 200) >> 8) * (96 + ((wob * 160) >> 8))) >> 8);
 
     // where the bead has lately been: a belt of rings from its lowest to its highest latitude, the live ring brightest
@@ -583,7 +627,7 @@ void draw() {
       for (int j = 0; j < 2; j++) {
         const int rj = ring(hy, rq, alo + spread * j);
         const int rkj = rj >= 96 ? 256 : (rj * 256 / 96);
-        stroke(NV, 255, 140, 36, (((((((rkj * bg) >> 8) * (96 + (gs >> 1))) >> 8) * fade) >> 8) * 190) >> 8, 32);
+        stroke(NV, 255, 140, 36, (((((((rkj * bg) >> 8) * (96 + (gsi >> 1))) >> 8) * fade) >> 8) * 190) >> 8, 32);
       }
     }
     const int rr = ring(hy, rq, a0);
