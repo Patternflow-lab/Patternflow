@@ -51,7 +51,8 @@ constexpr int NB = 5;
 constexpr int KEEP = 2560;  // ticks of 16.384 ms an LED keeps its stamp, 41.9 s
 constexpr int32_t PRE_US = 33333;
 constexpr int PRE_STEPS = 840;
-constexpr int MARG = 2560;
+constexpr int MARG = 3072;
+constexpr int PUSH = 5200;
 constexpr int GAIN = 300;
 constexpr int SLOPE = 2;
 
@@ -280,20 +281,22 @@ void pen(int b, int32_t us) {
   int x = px[b], y = py[b];
   const int a = (int)(hd[b] >> 22);
   const int c = SIN[(a + 256) & 1023], sn = SIN[a];
-  const int mx = x < (W << 8) - x ? x : (W << 8) - x;
-  const int my = y < (H << 8) - y ? y : (H << 8) - y;
-  const int md = mx < my ? mx : my;
-  if (md < MARG) {
-    const int dxc = (W << 7) - x, dyc = (H << 7) - y;
-    const int ax = dxc < 0 ? -dxc : dxc, ay = dyc < 0 ? -dyc : dyc;
-    int nd = (ax > ay ? ax : ay) + ((ax > ay ? ay : ax) >> 1);
-    if (nd == 0) nd = 1;
-    const int cs = (c * dxc + sn * dyc) / nd;  // cosine of the angle to the middle, about Q14
-    if (cs < 9830) {
-      const int w = cs < 2048 ? 7782 : 9830 - cs;
-      const int dep = MARG - md > MARG / 2 ? MARG / 2 : MARG - md;
-      const int push = ((dep * 4300) / (MARG / 2) * w) / 7782;
-      om += (c * dyc - sn * dxc >= 0) ? push : -push;
+  // within MARG of a wall, turn away from it unless already heading well inward
+  const int gl = x < MARG ? (MARG - x < MARG / 2 ? MARG - x : MARG / 2) : 0;
+  const int rx = (W << 8) - x;
+  const int gr = rx < MARG ? (MARG - rx < MARG / 2 ? MARG - rx : MARG / 2) : 0;
+  const int gt = y < MARG ? (MARG - y < MARG / 2 ? MARG - y : MARG / 2) : 0;
+  const int ry = (H << 8) - y;
+  const int gb = ry < MARG ? (MARG - ry < MARG / 2 ? MARG - ry : MARG / 2) : 0;
+  const int ix = gl - gr, iy = gt - gb;
+  if (ix != 0 || iy != 0) {
+    const int ax = ix < 0 ? -ix : ix, ay = iy < 0 ? -iy : iy;
+    const int nd = (ax > ay ? ax : ay) + ((ax > ay ? ay : ax) >> 1);
+    const int cs = (c * ix + sn * iy) / nd;  // cosine of the heading to the way in, about Q14
+    if (cs < 12288) {
+      const int w = cs < 5734 ? 6554 : 12288 - cs;
+      const int push = (((nd > MARG / 2 ? MARG / 2 : nd) * PUSH) / (MARG / 2) * w) / 6554;
+      om += (c * iy - sn * ix >= 0) ? push : -push;
     }
   }
   hd[b] += (uint32_t)(om * (int32_t)us);

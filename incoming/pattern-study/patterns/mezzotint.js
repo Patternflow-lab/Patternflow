@@ -33,7 +33,8 @@ const NB = 5;
 const KEEP = 2560; // ticks of 16.384 ms an LED keeps its stamp, 41.9 s
 const PRE_US = 33333;
 const PRE_STEPS = 840;
-const MARG = 2560;
+const MARG = 3072;
+const PUSH = 5200;
 const GAIN = 300;
 const SLOPE = 2;
 
@@ -320,17 +321,20 @@ function pen(s, b, us) {
   let px = s.px[b], py = s.py[b];
   const a = s.hd[b] >>> 22;
   const c = SIN[(a + 256) & 1023], sn = SIN[a];
-  const md = Math.min(Math.min(px, (W << 8) - px), Math.min(py, (H << 8) - py));
-  if (md < MARG) {
-    const dxc = (W << 7) - px, dyc = (H << 7) - py;
-    const ax = dxc < 0 ? -dxc : dxc, ay = dyc < 0 ? -dyc : dyc;
+  // within MARG of a wall, turn away from it unless already heading well inward
+  const gl = px < MARG ? Math.min(MARG - px, MARG >> 1) : 0;
+  const gr = (W << 8) - px < MARG ? Math.min(MARG - ((W << 8) - px), MARG >> 1) : 0;
+  const gt = py < MARG ? Math.min(MARG - py, MARG >> 1) : 0;
+  const gb = (H << 8) - py < MARG ? Math.min(MARG - ((H << 8) - py), MARG >> 1) : 0;
+  const ix = gl - gr, iy = gt - gb;
+  if (ix !== 0 || iy !== 0) {
+    const ax = ix < 0 ? -ix : ix, ay = iy < 0 ? -iy : iy;
     const nd = (ax > ay ? ax : ay) + ((ax > ay ? ay : ax) >> 1);
-    const cs = ((c * dxc + sn * dyc) / (nd || 1)) | 0; // cosine of the angle to the middle, about Q14
-    if (cs < 9830) {
-      const w = cs < 2048 ? 7782 : 9830 - cs;
-      const dep = MARG - md > MARG / 2 ? MARG / 2 : MARG - md;
-      const push = Math.floor((Math.floor((dep * 4300) / (MARG / 2)) * w) / 7782);
-      om += c * dyc - sn * dxc >= 0 ? push : -push;
+    const cs = ((c * ix + sn * iy) / nd) | 0; // cosine of the heading to the way in, about Q14
+    if (cs < 12288) {
+      const w = cs < 5734 ? 6554 : 12288 - cs;
+      const push = Math.floor((Math.floor(((nd > MARG >> 1 ? MARG >> 1 : nd) * PUSH) / (MARG >> 1)) * w) / 6554);
+      om += c * iy - sn * ix >= 0 ? push : -push;
     }
   }
   s.hd[b] = s.hd[b] + Math.imul(om, us);
