@@ -44,7 +44,8 @@ const REPO = path.resolve(STUDY, "../..");
 const SKETCH = path.join(REPO, "firmware/patternflow");
 const PORTER = path.join(REPO, "firmware/toolchain/port_preset.py");
 const HOST = path.join(STUDY, "tools/twin_host.cpp");
-const ORIGIN = path.join(SKETCH, "presets/preset_origin.h");
+/** Origin, the preset every frame estimate is scaled by. */
+export const ORIGIN = path.join(SKETCH, "presets/preset_origin.h");
 
 /** Origin built as a module, one board, A-B-B-A in one boot (firmware/patternflow/abi/pf_module.h). */
 export const ORIGIN_BOARD_MS = 9.81;

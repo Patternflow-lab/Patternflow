@@ -834,5 +834,10 @@
   "snapdome": { "label": "스냅 돔", "color": "#8fa3b5" },
   "tapereel": { "label": "릴 테이프", "color": "#c49a6c" },
   "flytrap": { "label": "파리지옥", "color": "#7fcf4a" },
-  "regatta": { "label": "요트 경주", "color": "#4f8ef0" }
+  "regatta": { "label": "요트 경주", "color": "#4f8ef0" },
+  "swingspring": { "label": "스프링 진자", "color": "#e0a45c" },
+  "spincoat": { "label": "스핀 코팅", "color": "#7fd1c9" },
+  "liftbank": { "label": "엘리베이터 군관리", "color": "#e6d26a" },
+  "brilliantcut": { "label": "브릴리언트 컷", "color": "#d2e2ff" },
+  "sidewinder": { "label": "모래 위 뱀 걸음", "color": "#c98b5e" }
 }
