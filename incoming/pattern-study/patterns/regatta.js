@@ -1,28 +1,39 @@
 // ===== Patternflow pattern =====
 // Title:   Regatta
 // Family:  regatta
-// Idea:    Seen from straight above, a fleet of dinghies beats up a teal course against a wind that swings left and right, each boat tacking on its own reading of the shifts and the polar curve of its hull, rounds the orange windward mark, flies a red, yellow or magenta spinnaker down the run and round the gate to start again, while dark puffs drift down the sea and speed up and heel every boat they cross.
+// Idea:    Seen from straight above, a fleet of yachts beats up a teal course against a wind that swings left and right, each boat tacking on its own reading of the shifts, rounds the orange windward mark, flies a red, yellow or magenta spinnaker down the run and round the gate to climb again, while dark puffs drift down the sea and speed up and heel every boat they cross, and each boat drags a long white wake.
 // Author:  patternflow-lab
 // Date:    2026-12-05
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 352; the oscillating-shift beat of dinghy racing (lifts, headers and tacking on the laylines) and the polar speed curve of a sailing hull
+// Lineage: the windward-leeward yacht race (the oscillating-shift beat of lifts, headers and tacks, and the polar speed curve of a hull); the boat agents, the wind and puff fields and the drawing original, pattern round 352
 // Round:   352
 // ===============================
 // @matrix 64x128
 // @knobs Fleet=-5..6, Shift=0..4, Puffs=-1..1, Course=0..1
 //
-// Knob 1: Fleet. Boats.
-// Knob 2: Shift. Wind.
-// Knob 3: Puffs. Puffs.
-// Knob 4: Course. Marks.
+// Knob 1: Fleet. How many yachts are on the water, three at -5, eight at the opening 0 and fourteen at 6. All fourteen always sail the course. A boat the knob adds fades in over a second wherever its race has put it, and one it takes away fades out and sails on unseen, so turning the knob brings boats in from every part of the course and never a new start. Three boats leave open water and plain wakes; fourteen cross each other's wakes and crowd the marks.
+// Knob 2: Shift. How far the wind swings left and right, not at all at 0, 17 degrees either way at the opening 2 and 34 degrees at 4. The swing is three swells of 12, 28 and 41 s that cross the course, so two boats side by side feel different winds. At 0 the wind stands still and the boats tack up in a tight column in short, regular zigzags; at 4 each boat leans to its own side and picks its tacks from the shifts it sees, and the fleet spreads across the whole width of the course.
+// Knob 3: Puffs. How much of the sea lies under dark-blue puffs, and how dark: none at -1, about a quarter of the sea at the opening 0 and over half at 1, where the middle of a puff is nearly black. A boat in a puff sails up to half as fast again and heels, its hull narrowing by almost a third. At -1 the sea is plain teal and every boat holds its own speed; at 1 the boats in the dark pull away from the boats in the light, and the lead changes hands as the puffs drift through.
+// Knob 4: Course. Where the marks stand. At 0, and nearly so at the opening 0.06, one orange mark sits at the top and a gate of two at the bottom, and the fleet beats up, runs down and beats up again. From 0.22 a second mark fades in at the right; from 0.3 the boats round it too, so after the top mark they reach across the course before they run to the gate. At 1 the top mark has come down to 24 LED from the edge and over to the left, the other stands at the far right, and the course is a triangle.
+//
+// The picture. A teal sea seen from straight above, with two ripple tables running down it with the wind at 1.5 and 0.9 LED a second and dark-blue puffs lying over them. A yacht is a white hull about 3 LED wide and 7 long with a pale mainsail and a shadow on the water, drawn from its coverage in 256ths of an LED so that it turns smoothly. Its wake is one byte buffer at half resolution (32 by 64), laid from the stern and faded a column in four a step; where it is bright enough it breaks into foam against a fixed noise, and where it is faint it is gone. The marks are orange. After the top mark a yacht hoists a spinnaker, red, yellow or magenta by boat, that stands out ahead of the bow and curves to one side, and it comes down again at the gate.
+//
+// The yachts. Each steers by the wind where it will be: it reads the wind direction 3 to 26 LED ahead of its bow, works out which tack points nearer its mark, and stays on the tack it is on until the other is better by a margin of its own, and for 2 to 4.5 s after every tack. It leans a little to its own side of the course, further out the further it is from the mark and the more Shift swings the wind. Its speed is a polar curve of the angle to the wind (almost nothing head to wind, 59 percent at 42 degrees, the top at 105 degrees, 63 percent dead downwind) times its hull's factor (88 to 113 percent), times the puff it sits in (up to 155 percent), times a boost it takes from its last mark (80 to 119 percent) that dies away over about 17 s. The tack angle is 40 to 47 degrees by boat, and on the run it gybes at 148 to 160.
+//
+// The marks. A boat aims at a point 3.6 to 4.8 LED beside the mark, on the side its turn will not carry it into, and turns on when it is within 2.4 to 4.3 LED of that point. Every rounding draws it new numbers for its trim, its margin, its lookahead, its lean and its boost, and picks the left or right gate mark by where it is, with some noise. One boat in sixteen leaves a mark slow, at five eighths of its speed.
+//
+// The wind and the puffs. The wind direction is three plane waves of 66 to 180 LED across, each on its own clock (12, 28 and 41 s), and the puffs are three more (12, 23 and 102 s), summed and passed through a smoothstep whose threshold Puffs sets. No clock divides another, so the field does not come round to where it was.
+//
+// The device twin, regatta.h, draws the same frames: positions are Q10 integers, headings are 2048 steps a turn, speeds are Q16, every table (a sine series, an arctangent, the polar, the sail and hull shapes, the sea palette, two ripples and the puff curve) is built at load from integers, and the sea, the wake and the foam are byte arrays, so a .h that draws esp_random() where this draws Math.random() matches it frame for frame. The sim steps at 60 a second whatever the frame rate, and the first update runs 50 s of it before the first frame.
 
 const W = 64;
 const H = 128;
-const NB = 14;
+const NB = 14; // yachts
 const STEP_US = 16666;
-const PRIME = 3000;
-const PEAK = 7000;
+const PRIME = 3000; // steps run before the first frame, 50 s
+const PEAK = 7000; // speed at the top of the polar, 6.4 LED a second before hull, puff and boost
 
+// sine in Q14, 2048 steps a turn, from a fifth-order series in integers so both sides agree to the bit
 const SIN = new Int16Array(2048);
 {
   for (let i = 0; i <= 512; i++) {
@@ -150,23 +161,23 @@ const SEA = new Uint8Array(16 * 32 * 3);
       SEA[o + 2] = B > 255 ? 255 : B;
     }
 }
-// the foam breaks up by a fixed noise
-const NZ = new Uint8Array(256);
+// the foam breaks up by a fixed noise: the wake must be brighter than this at an LED to show there, over a 16 by 16 tile
+const FT = new Uint8Array(256);
 for (let i = 0; i < 256; i++) {
   let h = (Math.imul(i, 374761393) + 668265263) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
-  NZ[i] = ((h ^ (h >>> 16)) >>> 0) & 127;
+  FT[i] = 28 + (((((h ^ (h >>> 16)) >>> 0) & 127) * 3) >> 2);
 }
 // a mark: coverage and a bright core, by squared distance in 1/256 LED / 512
 const MC = new Uint8Array(1480);
 const MS = new Uint8Array(1480);
 for (let i = 0; i < 1480; i++) {
-  const d = Math.sqrt(i * 512) / 256;
-  let c = ((2.3 - d) * 256 + 128) | 0;
+  const d16 = isqrt(i * 131072); // distance in 1/4096 LED
+  let c = ((9421 + 2048 - d16) / 16) | 0;
   c = c < 0 ? 0 : c > 256 ? 256 : c;
-  const halo = ((3.5 - d) * 40) | 0;
+  const halo = (((14336 - d16) * 40) / 4096) | 0;
   MC[i] = c > 255 ? 255 : c > halo ? c : halo < 0 ? 0 : halo;
-  let sh = ((1.2 - d) * 255) | 0;
+  const sh = (((4915 - d16) * 255) / 4096) | 0;
   MS[i] = sh < 0 ? 0 : sh > 255 ? 255 : sh;
 }
 const GAIN = new Uint16Array(257);
@@ -200,6 +211,7 @@ function newState() {
   };
 }
 
+// the wind's direction off the mean at a point (Q10 LED), in 2048ths of a turn, as three swells summed
 function windDir(st, xq, yq) {
   const w = st.w;
   const a1 = ((xq * WX[0] + yq * WY[0]) >> 14) - (w[0] >>> 21);
@@ -209,6 +221,7 @@ function windDir(st, xq, yq) {
   return (s * st.amp) >> 14;
 }
 
+// how deep a puff lies at a point, 0..255: three plane waves through the puff curve
 function puffAt(st, xq, yq) {
   const q = st.q;
   const a1 = ((xq * PX[0] + yq * PY[0]) >> 10) - (q[0] >>> 17);
@@ -218,6 +231,7 @@ function puffAt(st, xq, yq) {
   return st.lut[(f + 49152) >> 9];
 }
 
+// the puff curve: a smoothstep on the sum of the waves, its threshold and its depth from Puffs
 function buildLut(st, ui) {
   const thr = 150 - ((58 * ui) >> 8);
   const g = GAIN[ui];
@@ -230,6 +244,7 @@ function buildLut(st, ui) {
   }
 }
 
+// the marks, from Course: the windward mark slides down and left, and a second fades in from 0.22
 function marks(st) {
   const c = st.c256;
   st.m0x = (8192 - 20 * c) << 2;
@@ -256,6 +271,7 @@ function aim(st, i, leg, s) {
   }
 }
 
+// a boat's new numbers after a rounding
 function reroll(st, i, x) {
   const r = rnd32();
   const r2 = rnd32();
@@ -273,6 +289,7 @@ function reroll(st, i, x) {
   if (r3 >>> 28 === 0) st.bsp[i] = (st.bsp[i] * 5) >> 3;
 }
 
+// every sixth step: where the boat is bound, which tack it is on, what heading it wants
 function decide(st, i) {
   const x = st.bx[i];
   const y = st.by[i];
@@ -303,7 +320,9 @@ function decide(st, i) {
   // each boat leans to its own side of the course, further out the further it is from the mark, and the more the wind swings
   const dxT = st.tx - x;
   const dyT = y - st.ty;
-  let off = ((dxT < 0 ? -dxT : dxT) > (dyT < 0 ? -dyT : dyT) ? (dxT < 0 ? -dxT : dxT) : dyT < 0 ? -dyT : dyT) * 460 >> 10;
+  const adx = dxT < 0 ? -dxT : dxT;
+  const ady = dyT < 0 ? -dyT : dyT;
+  let off = ((adx > ady ? adx : ady) * 460) >> 10;
   off = off > 24576 ? 24576 : off;
   off = ((((off * st.bbias[i]) >> 8) * st.amp) / 128) | 0;
   const betaV = atan2q(dxT + off, dyT);
@@ -336,6 +355,7 @@ function decide(st, i) {
   st.block[i] = st.block[i] > 6 ? st.block[i] - 6 : 0;
 }
 
+// one corner of the bilinear deposit into the wake buffer
 function splat(st, cx, cy, w, d) {
   if (cx < 0 || cx > 31 || cy < 0 || cy > 63) return;
   const v = (d * (w > 128 ? 256 : w << 1)) >> 8;
@@ -343,6 +363,7 @@ function splat(st, cx, cy, w, d) {
   if (st.wake[o] < v) st.wake[o] = v;
 }
 
+// every step: turn towards the wanted heading, speed from the polar, trim, heel and the wake
 function move(st, i) {
   let th = st.bth[i];
   const d = wrap(st.bdes[i] - th);
@@ -460,6 +481,7 @@ function prime(st) {
   for (let x = 0; x < W; x++) seaColumn(st, x);
 }
 
+// one column of the sea layer: the puff depth and the two ripples, through the palette
 function seaColumn(st, x) {
   const sea = st.sea;
   const q = st.q;
@@ -526,14 +548,13 @@ function under(st, x, y) {
   const o = (x * 128 + y) * 3;
   let r = st.sea[o], g = st.sea[o + 1], b = st.sea[o + 2];
   const w = st.wake[(x >> 1) * 64 + (y >> 1)];
-  if (w) {
-    let a = (w - 28 - ((NZ[((x & 15) << 4) | (y & 15)] * 3) >> 2)) * 4;
-    if (a > 0) {
-      a = a > 255 ? 190 : (a * 190) >> 8;
-      r += ((222 - r) * a) >> 8;
-      g += ((240 - g) * a) >> 8;
-      b += ((248 - b) * a) >> 8;
-    }
+  const t = FT[((x & 15) << 4) | (y & 15)];
+  if (w > t) {
+    let a = (w - t) * 4;
+    a = a > 255 ? 190 : (a * 190) >> 8;
+    r += ((222 - r) * a) >> 8;
+    g += ((240 - g) * a) >> 8;
+    b += ((248 - b) * a) >> 8;
   }
   st.bgr = r;
   st.bgg = g;
@@ -679,21 +700,16 @@ export function draw(display, params) {
   if (!params.st || !params.st.primed) update(0, null, params);
   const st = params.st;
   const sea = st.sea;
+  // the sea, with foam where the wake is bright enough to show
   for (let x = 0; x < W; x++)
     for (let y = 0; y < H; y++) {
-      const o = (x * 128 + y) * 3;
-      display.setPixel(x, y, sea[o], sea[o + 1], sea[o + 2]);
-    }
-  // foam
-  for (let cx = 0; cx < 32; cx++)
-    for (let cy = 0; cy < 64; cy++) {
-      if (st.wake[cx * 64 + cy] === 0) continue;
-      for (let dx = 0; dx < 2; dx++)
-        for (let dy = 0; dy < 2; dy++) {
-          const x = cx * 2 + dx, y = cy * 2 + dy;
-          under(st, x, y);
-          display.setPixel(x, y, st.bgr, st.bgg, st.bgb);
-        }
+      if (st.wake[(x >> 1) * 64 + (y >> 1)] <= FT[((x & 15) << 4) | (y & 15)]) {
+        const o = (x * 128 + y) * 3;
+        display.setPixel(x, y, sea[o], sea[o + 1], sea[o + 2]);
+      } else {
+        under(st, x, y);
+        display.setPixel(x, y, st.bgr, st.bgg, st.bgb);
+      }
     }
   drawMark(display, st, st.m0x, st.m0y, 255);
   if (st.m1a > 0) drawMark(display, st, st.m1x, st.m1y, st.m1a);
