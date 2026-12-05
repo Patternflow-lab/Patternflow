@@ -9,9 +9,9 @@
 // Round:   350
 // ===============================
 // @matrix 64x128
-// @knobs Spin=1.25..3, Hoops=3..6, Friction=0.2..6, Cant=0.06..0.4
+// @knobs Spin=1.25..3.6, Hoops=3..6, Friction=0.2..6, Cant=0.06..0.4
 //
-// Knob 1: Spin. Where the shaft is driven, as a multiple of the biggest hoop's critical speed, from 1.25 (the opening) to 3. Each hoop has its own critical speed, lower for a bigger hoop, and below it the bead rests at the bottom; above it the bead climbs to the latitude where cos(angle) is the square of critical over actual speed. At 1.25 the biggest hoop's bead is up and the small ones rest, drifting up and down the stack as the speed wanders; at 3 every bead rides near the equator inside a bright ghost sphere. The shaft takes a few seconds to follow the knob.
+// Knob 1: Spin. Where the shaft is driven, as a multiple of the biggest hoop's critical speed, from 1.25 (the opening) to 3.6. Each hoop has its own critical speed, lower for a bigger hoop, and below it the bead rests at the bottom; above it the bead climbs to the latitude where cos(angle) is the square of critical over actual speed. At 1.25 the biggest hoop's bead is up and the small ones rest, drifting up and down the stack as the speed wanders; at 3.6 every bead rides near the equator inside a bright ghost sphere. The shaft takes a few seconds to follow the knob.
 // Knob 2: Hoops. How many hoops are on the shaft, 3 to 6, and 3 when it opens. Radii all differ, the biggest at the bottom, and shrink with the count so the stack fits the panel: three hoops of 24, 18 and 13 LED radius, six of 15 down to 8, so six give the thresholds close together and the beads lift off in quick order. The hoops slide to their new places.
 // Knob 3: Friction. The damping of each bead, 0.2 a second at the opening to 6. Low, the beads overshoot, ring and slosh round their latitude for long and the lit band their path leaves is a wide belt of rings; high, they settle at once, sit still on one clean ring and lift off slowly near the threshold.
 // Knob 4: Cant. The tilt of the shaft from vertical, in radians, 0.06 (the opening, a sharp bifurcation) to 0.4. A tilted shaft leans the whole stack on the panel, and gravity gains a part that turns with each hoop, so the beads lean to one side, climb gradually instead of lifting off and swing round once a turn.
@@ -79,7 +79,7 @@ const GTAB = new Float32Array(7 * NMAX);
     }
   }
 }
-const TK = [150, 100, 62, 36]; // how bright each earlier phase of the wire is
+const TK = [150, 88]; // how bright each earlier phase of the wire is
 const OFF = [0, 391, 782, 149, 540, 931]; // each hoop's azimuth, apart by the golden angle
 
 // the profile of a splat, by distance squared over radius squared in 1/256: a smooth step from 256 to 0
@@ -91,6 +91,9 @@ for (let i = 0; i < 256; i++) {
 // the ghost sphere's fill: dim in the middle, brighter toward the rim
 const FILL = new Uint8Array(256);
 for (let i = 0; i < 256; i++) FILL[i] = 22 + ((i * i * 150) >> 16) + ((i * 40) >> 8);
+// the ghost sphere's rim, by how far in from the edge, 0 at the edge to 255 where the band ends: a hump near the edge
+const RIMT = new Uint8Array(256);
+for (let i = 0; i < 256; i++) RIMT[i] = (i * (255 - i) * 4) >> 8;
 // the glow behind everything, by distance squared in steps of 32
 const GLOW = new Uint8Array(256);
 for (let i = 0; i < 256; i++) {
@@ -211,7 +214,7 @@ function advance(st, us) {
 // the knobs, as floats in their ranges, and what follows from them for the model
 function prep(st, kv) {
   const k0 = F(kv[0]), k1 = F(kv[1]), k2 = F(kv[2]), k3 = F(kv[3]);
-  st.spin = k0 < 1.25 ? F(1.25) : k0 > 3 ? F(3) : k0;
+  st.spin = k0 < 1.25 ? F(1.25) : k0 > 3.6 ? F(3.6) : k0;
   st.n = clampi(Math.floor(F(k1 + 0.5)), 3, 6);
   st.fric = k2 < 0.2 ? F(0.2) : k2 > 6 ? F(6) : k2;
   st.cant = k3 < 0.06 ? F(0.06) : k3 > 0.4 ? F(0.4) : k3;
@@ -335,10 +338,13 @@ function splat(xq, yq, rq, cr, cg, cb, k, mode) {
   }
 }
 
-// a ghost sphere's fill: a disc at (xq, yq) Q4, screened over what is there so overlaps do not clip to white
-function disc(xq, yq, rq, cr, cg, cb, k) {
+// a ghost sphere: a disc at (xq, yq) Q4 filled at strength k with a rim of strength kr in the outer rw Q4, screened over what is there so overlaps do not clip to white
+function disc(xq, yq, rq, cr, cg, cb, k, kr) {
   const r2 = rq * rq;
   const ir = (16777216 / r2) | 0;
+  const ri = rq > 48 ? rq - 48 : 0;
+  const band = r2 - ri * ri;
+  const irb = (16777216 / band) | 0;
   let x0 = (xq - rq) >> 4, x1 = (xq + rq) >> 4, y0 = (yq - rq) >> 4, y1 = (yq + rq) >> 4;
   x0 = x0 < 0 ? 0 : x0;
   y0 = y0 < 0 ? 0 : y0;
@@ -352,38 +358,106 @@ function disc(xq, yq, rq, cr, cg, cb, k) {
       const dx = (x << 4) + 8 - xq;
       const d2 = dx * dx + dy2;
       if (d2 >= r2) continue;
-      const a = (FILL[(d2 * ir) >> 16] * k) >> 8;
+      let a = (FILL[(d2 * ir) >> 16] * k) >> 8;
+      const e2 = r2 - d2;
+      if (e2 < band) a += (RIMT[(e2 * irb) >> 16] * kr) >> 8;
+      a = a > 255 ? 255 : a;
       const r = (cr * a) >> 8, g = (cg * a) >> 8, b = (cb * a) >> 8;
-      FB[p] += r - ((FB[p] * r) >> 8);
-      FB[p + 1] += g - ((FB[p + 1] * g) >> 8);
-      FB[p + 2] += b - ((FB[p + 2] * b) >> 8);
+      FB[p] += (r * (255 - FB[p])) >> 8;
+      FB[p + 1] += (g * (255 - FB[p + 1])) >> 8;
+      FB[p + 2] += (b * (255 - FB[p + 2])) >> 8;
     }
   }
 }
 
 const WOB = new Int32Array(NMAX); // each bead's swing, 0..256, as the hoop loop works it out for the bead loop
-const VX = new Int32Array(65);
-const VY = new Int32Array(65);
-const VS = new Int32Array(65);
-// the closed polyline in VX, VY (Q4 screen) with its depth shade in VS, drawn as dots 2^stp Q4 apart
-function polyline(count, cr, cg, cb, k, rq, stp) {
+const NV = 32; // vertices round a hoop
+const VX = new Int32Array(NV + 1);
+const VY = new Int32Array(NV + 1);
+const VS = new Int32Array(NV + 1);
+// a soft line of half width hw Q4 along the polyline VX, VY (count segments) with the depth shade of each in VS: one LED step along the long axis, a few rows across, the brighter wins
+function stroke(count, cr, cg, cb, k, hw) {
+  const ihw = (65536 / hw) | 0;
   for (let s = 0; s < count; s++) {
-    const x0 = VX[s], y0 = VY[s];
-    const dx = VX[s + 1] - x0, dy = VY[s + 1] - y0;
-    const ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
-    let m = ((ax > ay ? ax : ay) + (1 << stp) - 1) >> stp;
-    m = m < 1 ? 1 : m;
+    let x0 = VX[s], y0 = VY[s], x1 = VX[s + 1], y1 = VY[s + 1];
     const kk = (k * VS[s]) >> 8;
-    for (let j = 0; j < m; j++) splat(x0 + (((dx * j) / m) | 0), y0 + (((dy * j) / m) | 0), rq, cr, cg, cb, kk, 0);
+    const pr = (cr * kk) >> 8, pg = (cg * kk) >> 8, pb = (cb * kk) >> 8;
+    if ((pr | pg | pb) === 0) continue;
+    let dx = x1 - x0, dy = y1 - y0;
+    const ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
+    if (ax === 0 && ay === 0) continue;
+    if (ax >= ay) {
+      if (dx < 0) {
+        let t = x0; x0 = x1; x1 = t;
+        t = y0; y0 = y1; y1 = t;
+        dx = -dx;
+        dy = -dy;
+      }
+      const sl = ((dy * 4096) / dx) | 0;
+      const cf = 256 - ((((ay << 8) / ax | 0) * 75) >> 8);
+      const reach = ((hw << 8) / cf) | 0;
+      let xa = (x0 + 7) >> 4, xb = (x1 - 8) >> 4;
+      xa = xa < 0 ? 0 : xa;
+      xb = xb > W - 1 ? W - 1 : xb;
+      for (let x = xa; x <= xb; x++) {
+        const yc = y0 + ((sl * (((x << 4) + 8) - x0)) >> 12);
+        let ya = (yc - reach) >> 4, yb = (yc + reach) >> 4;
+        ya = ya < 0 ? 0 : ya;
+        yb = yb > H - 1 ? H - 1 : yb;
+        for (let y = ya; y <= yb; y++) {
+          let d = ((y << 4) + 8) - yc;
+          d = d < 0 ? -d : d;
+          const dp = (d * cf) >> 8;
+          if (dp >= hw) continue;
+          const w = PROF[(dp * ihw) >> 8];
+          const p = (y * W + x) * 3;
+          const r = (pr * w) >> 8, g = (pg * w) >> 8, b = (pb * w) >> 8;
+          if (r > FB[p]) FB[p] = r;
+          if (g > FB[p + 1]) FB[p + 1] = g;
+          if (b > FB[p + 2]) FB[p + 2] = b;
+        }
+      }
+    } else {
+      if (dy < 0) {
+        let t = x0; x0 = x1; x1 = t;
+        t = y0; y0 = y1; y1 = t;
+        dx = -dx;
+        dy = -dy;
+      }
+      const sl = ((dx * 4096) / dy) | 0;
+      const cf = 256 - ((((ax << 8) / ay | 0) * 75) >> 8);
+      const reach = ((hw << 8) / cf) | 0;
+      let ya = (y0 + 7) >> 4, yb = (y1 - 8) >> 4;
+      ya = ya < 0 ? 0 : ya;
+      yb = yb > H - 1 ? H - 1 : yb;
+      for (let y = ya; y <= yb; y++) {
+        const xc = x0 + ((sl * (((y << 4) + 8) - y0)) >> 12);
+        let xa = (xc - reach) >> 4, xb = (xc + reach) >> 4;
+        xa = xa < 0 ? 0 : xa;
+        xb = xb > W - 1 ? W - 1 : xb;
+        for (let x = xa; x <= xb; x++) {
+          let d = ((x << 4) + 8) - xc;
+          d = d < 0 ? -d : d;
+          const dp = (d * cf) >> 8;
+          if (dp >= hw) continue;
+          const w = PROF[(dp * ihw) >> 8];
+          const p = (y * W + x) * 3;
+          const r = (pr * w) >> 8, g = (pg * w) >> 8, b = (pb * w) >> 8;
+          if (r > FB[p]) FB[p] = r;
+          if (g > FB[p + 1]) FB[p + 1] = g;
+          if (b > FB[p + 2]) FB[p + 2] = b;
+        }
+      }
+    }
   }
 }
 
-// the wire of a hoop of radius rq (Q4) at azimuth index p, 64 vertices
+// the wire of a hoop of radius rq (Q4) at azimuth index p, 32 vertices
 function wire(hy, rq, p) {
   const sp = SIN[p & 1023], cp = SIN[(p + 256) & 1023];
   const zk = ((80 << 12) / rq) | 0;
-  for (let k = 0; k < 64; k++) {
-    const a = k * 16;
+  for (let k = 0; k < NV; k++) {
+    const a = k * 32;
     const sa = SIN[a], ca = SIN[(a + 256) & 1023];
     const t1 = (rq * sa) >> 14;
     const xq = (t1 * cp) >> 14;
@@ -394,18 +468,18 @@ function wire(hy, rq, p) {
     VY[k] = vY;
     VS[k] = 176 + ((zq * zk) >> 12);
   }
-  VX[64] = VX[0];
-  VY[64] = VY[0];
+  VX[NV] = VX[0];
+  VY[NV] = VY[0];
 }
 
-// the circle a bead at latitude index a sweeps round the shaft, 64 vertices
+// the circle a bead at latitude index a sweeps round the shaft, 32 vertices
 function ring(hy, rq, a) {
   const t1 = (rq * SIN[a & 1023]) >> 14;
   const r = t1 < 0 ? -t1 : t1;
   const cy = (((rq * SIN[(a + 256) & 1023]) >> 14) * CPS) >> 14;
   const zk = ((80 << 12) / (r < 16 ? 16 : r)) | 0;
-  for (let k = 0; k < 64; k++) {
-    const q = k * 16;
+  for (let k = 0; k < NV; k++) {
+    const q = k * 32;
     const xq = (r * SIN[(q + 256) & 1023]) >> 14;
     const zq = (r * SIN[q]) >> 14;
     view(xq, hy + cy + ((zq * SPS) >> 14));
@@ -413,8 +487,8 @@ function ring(hy, rq, a) {
     VY[k] = vY;
     VS[k] = 176 + ((zq * zk) >> 12);
   }
-  VX[64] = VX[0];
-  VY[64] = VY[0];
+  VX[NV] = VX[0];
+  VY[NV] = VY[0];
   return r;
 }
 
@@ -430,10 +504,10 @@ export function draw(display, params) {
   EC = SIN[(ea + 256) & 1023];
   SCL = 16384 - Math.floor(F(st.cant * 8192));
   // how bright the ghosts are: grows with the shaft's speed
-  let gs = Math.floor(F(110 + F(F(F(om * INVWC) - 1) * 80)));
+  let gs = Math.floor(F(64 + F(F(F(om * INVWC) - 1) * 100)));
   gs = clampi(gs, 60, 256);
   const pidx = Math.floor(F(st.ph * K_IDX));
-  const ts = clampi(Math.floor(F(om * 6.5)), 0, 64);
+  const ts = clampi(Math.floor(F(om * 9)), 0, 100);
 
   // the ground and its glow, which wanders on two slow clocks
   const cxi = 32 + ((SIN[st.c4 >>> 22] * 6) >> 14);
@@ -460,17 +534,19 @@ export function draw(display, params) {
     const x0 = vX, y0 = vY;
     view(0, 56 * 16);
     const dx = vX - x0, dy = vY - y0;
-    const m = 120;
-    for (let j = 0; j <= m; j++) {
-      const k = 190 + ((SIN[(pidx + j * 37) & 1023] * 60) >> 14);
-      splat(x0 + (((dx * j) / m) | 0), y0 + (((dy * j) / m) | 0), 24, 150, 168, 198, k, 0);
+    for (let j = 0; j <= NV; j++) {
+      VX[j] = x0 + (((dx * j) / NV) | 0);
+      VY[j] = y0 + (((dy * j) / NV) | 0);
+      VS[j] = 190 + ((SIN[(pidx + j * 150) & 1023] * 60) >> 14);
     }
-    for (let j = 0; j <= m; j++) {
-      const k = 120 + ((SIN[(pidx + j * 37 + 90) & 1023] * 70) >> 14);
-      splat(x0 + (((dx * j) / m) | 0) - 5, y0 + (((dy * j) / m) | 0), 14, 214, 226, 244, k, 0);
+    stroke(NV, 150, 168, 198, 256, 26);
+    for (let j = 0; j <= NV; j++) {
+      VX[j] -= 5;
+      VS[j] = 120 + ((SIN[(pidx + j * 150 + 90) & 1023] * 70) >> 14);
     }
+    stroke(NV, 214, 226, 244, 256, 14);
     splat(x0, y0, 40, 170, 186, 214, 230, 0);
-    splat(vX, vY, 44, 170, 186, 214, 230, 0);
+    splat(x0 + dx, y0 + dy, 44, 170, 186, 214, 230, 0);
   }
 
   for (let i = 0; i < NMAX; i++) {
@@ -493,43 +569,33 @@ export function draw(display, params) {
     const wob = clampi(Math.floor(F(st.ek[i] * 512)), 0, 256);
     WOB[i] = wob;
 
-    // the ghost sphere: a disc and a bright rim
+    // the ghost sphere: a disc with a bright rim, the hoop seen face on
     view(0, hy);
     const rs = (rq * SCL) >> 14;
-    disc(vX, vY, rs, cr, cg, cb, (((((gs + 120) * fade) >> 8) * 175 >> 8) * (8 + ((wob * 248) >> 8))) >> 8);
-    // the rim is the hoop seen face on
-    for (let k = 0; k < 64; k++) {
-      const a = k * 16;
-      view((rq * SIN[a]) >> 14, hy + ((rq * SIN[(a + 256) & 1023]) >> 14));
-      VX[k] = vX;
-      VY[k] = vY;
-      VS[k] = 256;
-    }
-    VX[64] = VX[0];
-    VY[64] = VY[0];
-    polyline(64, cr, cg, cb, (((gk2 * 200) >> 8) * (96 + ((wob * 160) >> 8))) >> 8, 22, 4);
+    disc(vX, vY, rs, cr, cg, cb,
+      (((((gs + 120) * fade) >> 8) * 175 >> 8) * (8 + ((wob * 248) >> 8))) >> 8,
+      (((gk2 * 200) >> 8) * (96 + ((wob * 160) >> 8))) >> 8);
 
     // where the bead has lately been: a belt of rings from its lowest to its highest latitude, the live ring brightest
     if (spread > 4) {
       const bg = wob;
-      for (let j = 0; j < 5; j++) {
-        const rj = ring(hy, rq, alo + ((spread * j) >> 2));
+      for (let j = 0; j < 2; j++) {
+        const rj = ring(hy, rq, alo + spread * j);
         const rkj = rj >= 96 ? 256 : (rj * 256 / 96) | 0;
-        polyline(64, 255, 140, 36, (((((((rkj * bg) >> 8) * (96 + (gs >> 1))) >> 8) * fade) >> 8) * 150) >> 8, 44, 5);
+        stroke(NV, 255, 140, 36, (((((((rkj * bg) >> 8) * (96 + (gs >> 1))) >> 8) * fade) >> 8) * 190) >> 8, 32);
       }
     }
     const rr = ring(hy, rq, a0);
     const rk = rr >= 96 ? 256 : (rr * 256 / 96) | 0;
-    polyline(64, 255, 160, 48, (((gk2 * rk) >> 8) * 230) >> 8, 22, 4);
+    stroke(NV, 255, 160, 48, (((gk2 * rk) >> 8) * 230) >> 8, 24);
 
     // the wire: earlier phases fading behind the live one
-    for (let t = 4; t >= 1; t--) {
+    for (let t = 2; t >= 1; t--) {
       wire(hy, rq, (p0 - t * ts) & 1023);
-      polyline(64, cr, cg, cb, (((gk2 * TK[t - 1]) >> 8) * 240) >> 8, 24, 4);
+      stroke(NV, cr, cg, cb, (((gk2 * TK[t - 1]) >> 8) * 240) >> 8, 24);
     }
     wire(hy, rq, p0);
-    polyline(64, cr, cg, cb, (fade * 70) >> 8, 52, 5);
-    polyline(64, wr, wg, wb, (fade * 235) >> 8, 26, 4);
+    stroke(NV, wr, wg, wb, (fade * 235) >> 8, 28);
   }
 
   // beads
