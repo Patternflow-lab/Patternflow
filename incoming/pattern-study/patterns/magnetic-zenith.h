@@ -28,7 +28,7 @@ constexpr int FRAME_H = 128;
 constexpr int W = 64;
 constexpr int H = 128;
 constexpr int NR = 288;
-constexpr int NV = 9;
+constexpr int LEN = 96;
 constexpr int FQ = 76;
 constexpr int Z0 = 900;
 constexpr int NS = 48;
@@ -51,13 +51,15 @@ uint8_t VN2[128];
 uint8_t BUMP[256];     // a patch of brightness, by distance over its width
 uint8_t BE[256];       // a break-up over its eleven seconds
 uint8_t TONE[4096];    // piled-up light to the 8-bit step
+int PRQ[64 * 3];       // the light along a ray by LEDs from its lower edge
+int PRD[64];           // the red a high ceiling adds there
+int PRO[64 * 3];       // this frame's
+int FLM[128];          // this frame's flames along a ray
 
-static const int UK[NV] = {0, 6, 16, 32, 56, 88, 130, 190, 256};
-static const int PROQ[NV][3] = {{140, 90, 140}, {130, 255, 150}, {70, 235, 110}, {40, 185, 90}, {28, 135, 76}, {20, 86, 60}, {14, 50, 46}, {8, 18, 26}, {0, 0, 0}};
-static const int PROR[NV][3] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}, {20, 0, 0}, {50, -20, 0}, {90, -30, 0}, {120, -30, 0}, {100, -16, 0}, {0, 0, 0}};
 static const int PHIK[5] = {250, 340, 470, 640, 1024};
 static const int RADK[5] = {3200, 2700, 2200, 1300, 600};
 static const int THMK[5] = {200, 480, 700, 1250, 2025};
+static const int NRAYK[5] = {110, 130, 170, 230, 288};
 
 // ---------------------------------------------------------------- state
 bool inited = false;
@@ -70,8 +72,6 @@ uint32_t sph[NS];
 uint8_t sbr[NS];
 uint16_t* acc = nullptr;  // the light of the frame being built, from PFMem
 
-int ZS[NV], ZC[NV], ZK[NV], PRO[NV * 3];
-int vu[NV], vv[NV], vok[NV], vr[NV], vg[NV], vb[NV];
 
 static int hsh(int a, int b) {
   uint32_t h = (uint32_t)a * 374761393u + (uint32_t)b * 668265263u;
@@ -119,6 +119,27 @@ void setup() {
       BE[i] = (uint8_t)smooth((i * 256) / 24);
     } else {
       BE[i] = (uint8_t)((((o * o) >> 8) * 255) >> 8);
+    }
+  }
+  {
+    int e = 65536;
+    for (int j = 0; j < 64; j++) {
+      int r, g, b;
+      if (j == 0) {
+        r = 150; g = 100; b = 170;
+      } else if (j == 1) {
+        r = 130; g = 200; b = 150;
+      } else {
+        if (j >= 4) e -= (e * 3600) >> 16;
+        g = j == 2 ? 235 : (255 * e) >> 16;
+        const int m = j < 40 ? j : 40;
+        r = (g * (115 - m * 2)) >> 8;
+        b = (g * (150 + m * 2)) >> 8;
+      }
+      PRQ[j * 3] = r;
+      PRQ[j * 3 + 1] = g;
+      PRQ[j * 3 + 2] = b;
+      PRD[j] = clampi((j - 10) * 7, 0, 200);
     }
   }
   {
@@ -186,73 +207,75 @@ void update(float dt, const InputFrame& input) {
 }
 
 // ---------------------------------------------------------------- draw
-static void seg(int au, int av, int ar, int ag, int ab, int bu, int bv, int br, int bg, int bb, int dz) {
+static int kf(const int* t, int g) { return g >= 256 ? t[4] : t[g >> 6] + (((t[(g >> 6) + 1] - t[g >> 6]) * (g & 63)) >> 6); }
+
+// one ray: a straight line on the panel from its lower edge up, carrying the light of PRO
+static void ray(int au, int av, int bu, int bv, int amp, int ro, int lcap) {
   const int du = bu - au, dv = bv - av;
   const int adu = iabs(du), adv = iabs(dv);
   const int major = adu > adv ? adu : adv;
   const int n = (major + 255) >> 8;
-  if (n == 0 || n > 700) return;
+  if (n == 0 || n > 900) return;
   if ((au < -512 && bu < -512) || (au > 16896 && bu > 16896) || (av < -512 && bv < -512) || (av > 33280 && bv > 33280)) return;
-  int wt = (dz * 256) / (n * 40);
-  if (wt > 700) wt = 700;
+  const int L = n < lcap ? n : lcap;
+  const int jt = L > 20 ? L - 20 : 0;
   const int su = (du * 256) / n, sv = (dv * 256) / n;
-  const int sr = ((br - ar) * 256) / n, sg = ((bg - ag) * 256) / n, sb = ((bb - ab) * 256) / n;
   int pu = au * 256 + (su >> 1), pv = av * 256 + (sv >> 1);
-  int cr = ar * 256 + (sr >> 1), cg = ag * 256 + (sg >> 1), cb = ab * 256 + (sb >> 1);
   const bool vert = adv >= adu;
-  for (int j = 0; j < n; j++) {
+  for (int j = 0; j < L; j++) {
     const int qu = pu >> 8, qv = pv >> 8;
     int x, y, fx;
+    bool ok;
     if (vert) {
       y = qv >> 8;
       const int m = qu - 128;
       x = m >> 8;
       fx = m & 255;
+      ok = y >= 0 && y < H && x >= -1 && x < W;
     } else {
       x = qu >> 8;
       const int m = qv - 128;
       y = m >> 8;
       fx = m & 255;
+      ok = x >= 0 && x < W && y >= -1 && y < H;
     }
-    const int r = ((cr >> 8) * wt) >> 8, g = ((cg >> 8) * wt) >> 8, b = ((cb >> 8) * wt) >> 8;
-    if (vert) {
-      if (y >= 0 && y < H) {
-        if (x >= 0 && x < W) {
-          const int p = (y * W + x) * 3, w = 256 - fx;
-          acc[p] += (uint16_t)((r * w) >> 8);
-          acc[p + 1] += (uint16_t)((g * w) >> 8);
-          acc[p + 2] += (uint16_t)((b * w) >> 8);
+    if (ok) {
+      int am = (amp * FLM[(j * 5 + ro) & 127]) >> 8;
+      if (j >= jt) am = (am * ((L - j) * 12)) >> 8;
+      const int q = (j < 63 ? j : 63) * 3;
+      const int r = (PRO[q] * am) >> 8, g = (PRO[q + 1] * am) >> 8, b = (PRO[q + 2] * am) >> 8;
+      const int r1 = (r * (256 - fx)) >> 8, g1 = (g * (256 - fx)) >> 8, b1 = (b * (256 - fx)) >> 8;
+      int p = (y * W + x) * 3;
+      if (vert) {
+        if (x >= 0) {
+          acc[p] += (uint16_t)r1;
+          acc[p + 1] += (uint16_t)g1;
+          acc[p + 2] += (uint16_t)b1;
         }
-        if (x + 1 >= 0 && x + 1 < W) {
-          const int p = (y * W + x + 1) * 3;
-          acc[p] += (uint16_t)((r * fx) >> 8);
-          acc[p + 1] += (uint16_t)((g * fx) >> 8);
-          acc[p + 2] += (uint16_t)((b * fx) >> 8);
+        if (x + 1 < W) {
+          p += 3;
+          acc[p] += (uint16_t)(r - r1);
+          acc[p + 1] += (uint16_t)(g - g1);
+          acc[p + 2] += (uint16_t)(b - b1);
         }
-      }
-    } else if (x >= 0 && x < W) {
-      if (y >= 0 && y < H) {
-        const int p = (y * W + x) * 3, w = 256 - fx;
-        acc[p] += (uint16_t)((r * w) >> 8);
-        acc[p + 1] += (uint16_t)((g * w) >> 8);
-        acc[p + 2] += (uint16_t)((b * w) >> 8);
-      }
-      if (y + 1 >= 0 && y + 1 < H) {
-        const int p = ((y + 1) * W + x) * 3;
-        acc[p] += (uint16_t)((r * fx) >> 8);
-        acc[p + 1] += (uint16_t)((g * fx) >> 8);
-        acc[p + 2] += (uint16_t)((b * fx) >> 8);
+      } else {
+        if (y >= 0) {
+          acc[p] += (uint16_t)r1;
+          acc[p + 1] += (uint16_t)g1;
+          acc[p + 2] += (uint16_t)b1;
+        }
+        if (y + 1 < H) {
+          p += W * 3;
+          acc[p] += (uint16_t)(r - r1);
+          acc[p + 1] += (uint16_t)(g - g1);
+          acc[p + 2] += (uint16_t)(b - b1);
+        }
       }
     }
     pu += su;
     pv += sv;
-    cr += sr;
-    cg += sg;
-    cb += sb;
   }
 }
-
-static int kf(const int* t, int g) { return g >= 256 ? t[4] : t[g >> 6] + (((t[(g >> 6) + 1] - t[g >> 6]) * (g & 63)) >> 6); }
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
@@ -268,16 +291,20 @@ void draw() {
   const int sP = SIN[phi & 4095], cP = SIN[(phi + 1024) & 4095];
   const int R0 = kf(RADK, g);
   const int thm = kf(THMK, g);
-  const int nray = 130 + ((158 * (g < 128 ? g : 128)) >> 7);
+  const int nray = kf(NRAYK, g);
   const int zt = 2200 + ((ce * 3600) >> 8);
-  for (int k = 0; k < NV; k++) {
-    const int z = Z0 + (((zt - Z0) * UK[k]) >> 8);
-    ZK[k] = z;
-    ZS[k] = (z * sP) >> 14;
-    ZC[k] = (z * cP) >> 14;
-    const int red = clampi((ce - 150) * 2 + (s >> 3), 0, 256);
-    for (int c = 0; c < 3; c++) PRO[k * 3 + c] = clampi(PROQ[k][c] + ((PROR[k][c] * red) >> 8), 0, 255);
+  const int lcap = 36 + ((ce * 60) >> 8);
+  const int zs0 = (Z0 * sP) >> 14, zc0 = (Z0 * cP) >> 14, zs1 = (zt * sP) >> 14, zc1 = (zt * cP) >> 14;
+  const int red = clampi((ce - 150) * 2 + (s >> 3), 0, 256);
+  for (int j = 0; j < 64; j++) {
+    const int ad = (PRD[j] * red) >> 8;
+    PRO[j * 3] = clampi(PRQ[j * 3] + ad, 0, 255);
+    PRO[j * 3 + 1] = clampi(PRQ[j * 3 + 1] - (ad >> 2), 0, 255);
+    PRO[j * 3 + 2] = PRQ[j * 3 + 2];
   }
+  const int fl = (int)(cL >> 20);
+  const int fa = 40 + ((s * 90) >> 8);
+  for (int q = 0; q < 128; q++) FLM[q] = 256 + ((SIN[(fl + q * 32) & 4095] * fa) >> 14);
   // the folds
   const int burst = bage >= 0 ? BE[imin(255, bage / 43000)] : 0;
   const int famp = 28 + ((fo * 70) >> 8) + ((s * 30) >> 8) + ((burst * 30) >> 8);
@@ -291,8 +318,6 @@ void draw() {
   const int c3 = (NR >> 1) + ((SIN[(cB3 >> 20) & 4095u] * 90) >> 14);
   const int o1 = (int)(cD1 >> 17), o2 = (int)(cD2 >> 17);
   const int pp = (int)(cPl >> 20);
-  const int fl = (int)(cL >> 20);
-  const int fa = 40 + ((s * 90) >> 8);
   const int gain = 260 + ((s * 200) >> 8) + ((burst * 150) >> 8);
   const int surgeC = bage >= 0 ? (int)(((int64_t)bage * NR) / 5000000) : -999;
 
@@ -308,20 +333,11 @@ void draw() {
     const int X = ((rr * sT) >> 14) + ((tx * cT) >> 14);
     const int Y = ((rr * cT) >> 14) - ((tx * sT) >> 14);
     const int a = (Y * cP) >> 14, b = (Y * sP) >> 14;
+    const int cf0 = a + zs0, cf1 = a + zs1;
+    if (cf0 < 240 || cf1 < 240) continue;
     const int fx = FQ * 256 * X;
-    int any = 0;
-    for (int k = 0; k < NV; k++) {
-      const int cf = a + ZS[k];
-      if (cf < 240) {
-        vok[k] = 0;
-        continue;
-      }
-      vok[k] = 1;
-      any++;
-      vu[k] = 8192 + fx / cf;
-      vv[k] = 16384 - (FQ * 256 * (ZC[k] - b)) / cf;
-    }
-    if (any < 2) continue;
+    const int u0 = 8192 + fx / cf0, v0 = 16384 - (FQ * 256 * (zc0 - b)) / cf0;
+    const int u1 = 8192 + fx / cf1, v1 = 16384 - (FQ * 256 * (zc1 - b)) / cf1;
 
     // brightness of this ray
     int env = 100 + ((BUMP[clampi((iabs(i - c1) * 256) / 44, 0, 255)] * 130) >> 8) + ((BUMP[clampi((iabs(i - c2) * 256) / 60, 0, 255)] * 110) >> 8) + ((BUMP[clampi((iabs(i - c3) * 256) / 34, 0, 255)] * 90) >> 8);
@@ -330,17 +346,7 @@ void draw() {
     const int stri = 30 + (((sa * 3 + sb) * 225) >> 10);
     const int pulse = 200 + ((SIN[(pp + i * 23) & 4095] * (30 + ((s * 90) >> 8))) >> 14);
     const int amp = (((env * stri) >> 8) * ((pulse * gain) >> 8)) >> 8;
-    for (int k = 0; k < NV; k++) {
-      const int m = k == 0 ? 256 : 256 + ((SIN[(fl + i * 29 - k * 290) & 4095] * fa) >> 14);
-      const int am = (amp * m) >> 8;
-      vr[k] = (am * PRO[k * 3]) >> 8;
-      vg[k] = (am * PRO[k * 3 + 1]) >> 8;
-      vb[k] = (am * PRO[k * 3 + 2]) >> 8;
-    }
-    for (int k = 0; k < NV - 1; k++) {
-      if (!vok[k] || !vok[k + 1]) continue;
-      seg(vu[k], vv[k], vr[k], vg[k], vb[k], vu[k + 1], vv[k + 1], vr[k + 1], vg[k + 1], vb[k + 1], ZK[k + 1] - ZK[k]);
-    }
+    ray(u0, v0, u1, v1, amp, (i * 29) & 127, lcap);
   }
 
   // ---- the stars
@@ -368,11 +374,21 @@ void draw() {
   // ---- the sky, and what shows: one pass of 1-2-1 across
   for (int y = 0, p = 0; y < FRAME_H; y++) {
     const int sk = 3 + (y >> 5);
+    const int skr = sk >> 1, skb = sk * 3;
+    int lr = acc[p], lg = acc[p + 1], lb = acc[p + 2];
+    int cr = lr, cg = lg, cb = lb;
     for (int x = 0; x < FRAME_W; x++, p += 3) {
-      const int l = x > 0 ? p - 3 : p, r2 = x < W - 1 ? p + 3 : p;
-      const int ar = ((int)acc[l] + 2 * (int)acc[p] + (int)acc[r2]) >> 2, ag = ((int)acc[l + 1] + 2 * (int)acc[p + 1] + (int)acc[r2 + 1]) >> 2, ab = ((int)acc[l + 2] + 2 * (int)acc[p + 2] + (int)acc[r2 + 2]) >> 2;
-      const int r = TONE[imin(4095, ar)], gg = TONE[imin(4095, ag)], bb = TONE[imin(4095, ab)];
-      PFCanvas::setPixel(x, y, imin(255, r + (sk >> 1)), imin(255, gg + sk), imin(255, bb + sk * 3));
+      int nr = cr, ng = cg, nb = cb;
+      if (x < W - 1) {
+        nr = acc[p + 3];
+        ng = acc[p + 4];
+        nb = acc[p + 5];
+      }
+      const int ar = (lr + 2 * cr + nr) >> 2, ag = (lg + 2 * cg + ng) >> 2, ab = (lb + 2 * cb + nb) >> 2;
+      const int r = TONE[ar < 4095 ? ar : 4095], gg = TONE[ag < 4095 ? ag : 4095], bb = TONE[ab < 4095 ? ab : 4095];
+      PFCanvas::setPixel(x, y, imin(255, r + skr), imin(255, gg + sk), imin(255, bb + skb));
+      lr = cr; lg = cg; lb = cb;
+      cr = nr; cg = ng; cb = nb;
     }
   }
   PFCanvas::present();

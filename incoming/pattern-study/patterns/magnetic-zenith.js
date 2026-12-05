@@ -19,7 +19,7 @@
 const W = 64;
 const H = 128;
 const NR = 288; // rays in the sheet
-const NV = 9; // vertices on each ray
+const LEN = 96; // most LEDs a ray is followed for
 const FQ = 76; // focal length in LEDs, 80 degrees from top to bottom
 const Z0 = 900; // altitude of the lower edge
 
@@ -67,15 +67,34 @@ for (let i = 0; i < 256; i++) {
     BE[i] = (((o * o) >> 8) * 255) >> 8;
   }
 }
-// where on a ray each vertex sits, as a share of its height
-const UK = [0, 6, 16, 32, 56, 88, 130, 190, 256];
-// the colour at each vertex, Q8, red then green then blue: the quiet end, and what the red ceiling adds
-const PROQ = [[140, 90, 140], [130, 255, 150], [70, 235, 110], [40, 185, 90], [28, 135, 76], [20, 86, 60], [14, 50, 46], [8, 18, 26], [0, 0, 0]];
-const PROR = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [20, 0, 0], [50, -20, 0], [90, -30, 0], [120, -30, 0], [100, -16, 0], [0, 0, 0]];
+// the light along a ray by how many LEDs it is from the lower edge, Q8: a bright thin
+// edge, then green dying away to teal. The red that a high ceiling adds grows with the distance.
+const PRQ = new Int32Array(64 * 3);
+const PRD = new Int32Array(64);
+{
+  let e = 65536;
+  for (let j = 0; j < 64; j++) {
+    let r, g, b;
+    if (j === 0) { r = 150; g = 100; b = 170; }
+    else if (j === 1) { r = 130; g = 200; b = 150; }
+    else {
+      if (j >= 4) e -= (e * 3600) >> 16;
+      g = j === 2 ? 235 : (255 * e) >> 16;
+      const m = j < 40 ? j : 40;
+      r = (g * (115 - m * 2)) >> 8;
+      b = (g * (150 + m * 2)) >> 8;
+    }
+    PRQ[j * 3] = r;
+    PRQ[j * 3 + 1] = g;
+    PRQ[j * 3 + 2] = b;
+    PRD[j] = clampi((j - 10) * 7, 0, 200);
+  }
+}
 // where the camera stands, by Gaze in steps of 64: pitch (4096 a turn), ring radius, half the span of the sheet round it
 const PHIK = [250, 340, 470, 640, 1024];
 const RADK = [3200, 2700, 2200, 1300, 600];
 const THMK = [200, 480, 700, 1250, 2025];
+const NRAYK = [110, 130, 170, 230, 288];
 
 // the tone curve: light that piled up in a LED to the 8-bit step it is shown at
 const TONE = new Uint8Array(4096);
@@ -164,74 +183,73 @@ export function update(dt, input, params) {
 }
 
 // ---------------------------------------------------------------- draw
-const ZS = new Int32Array(NV), ZC = new Int32Array(NV), ZK = new Int32Array(NV);
-const PRO = new Int32Array(NV * 3);
-const vu = new Int32Array(NV), vv = new Int32Array(NV), vok = new Int32Array(NV);
-const vr = new Int32Array(NV), vg = new Int32Array(NV), vb = new Int32Array(NV);
+const PRO = new Int32Array(64 * 3); // this frame's light along a ray
+const FLM = new Int32Array(128); // this frame's flames along a ray
 
-function seg(acc, au, av, ar, ag, ab, bu, bv, br, bg, bb, dz) {
+// one ray: a straight line on the panel from its lower edge up, carrying the light of PRO
+function ray(acc, au, av, bu, bv, amp, ro, lcap) {
   const du = bu - au, dv = bv - av;
   const adu = du < 0 ? -du : du, adv = dv < 0 ? -dv : dv;
   const major = adu > adv ? adu : adv;
   const n = (major + 255) >> 8;
-  if (n === 0 || n > 700) return;
+  if (n === 0 || n > 900) return;
   if ((au < -512 && bu < -512) || (au > 16896 && bu > 16896) || (av < -512 && bv < -512) || (av > 33280 && bv > 33280)) return;
-  let wt = Math.trunc((dz * 256) / (n * 40));
-  if (wt > 700) wt = 700;
+  const L = n < lcap ? n : lcap;
+  const jt = L > 20 ? L - 20 : 0;
   const su = Math.trunc((du * 256) / n), sv = Math.trunc((dv * 256) / n);
-  const sr = Math.trunc(((br - ar) * 256) / n), sg = Math.trunc(((bg - ag) * 256) / n), sb = Math.trunc(((bb - ab) * 256) / n);
   let pu = au * 256 + (su >> 1), pv = av * 256 + (sv >> 1);
-  let cr = ar * 256 + (sr >> 1), cg = ag * 256 + (sg >> 1), cb = ab * 256 + (sb >> 1);
   const vert = adv >= adu;
-  for (let j = 0; j < n; j++) {
+  for (let j = 0; j < L; j++) {
     const qu = pu >> 8, qv = pv >> 8; // Q8 LED coordinates
-    let x, y, fx;
+    let x, y, fx, ok;
     if (vert) {
       y = qv >> 8;
       const m = qu - 128;
       x = m >> 8;
       fx = m & 255;
+      ok = y >= 0 && y < H && x >= -1 && x < W;
     } else {
       x = qu >> 8;
       const m = qv - 128;
       y = m >> 8;
       fx = m & 255;
+      ok = x >= 0 && x < W && y >= -1 && y < H;
     }
-    const r = ((cr >> 8) * wt) >> 8, g = ((cg >> 8) * wt) >> 8, b = ((cb >> 8) * wt) >> 8;
-    if (vert) {
-      if (y >= 0 && y < H) {
-        if (x >= 0 && x < W) {
-          const p = (y * W + x) * 3, w = 256 - fx;
-          acc[p] += (r * w) >> 8;
-          acc[p + 1] += (g * w) >> 8;
-          acc[p + 2] += (b * w) >> 8;
+    if (ok) {
+      let am = (amp * FLM[(j * 5 + ro) & 127]) >> 8;
+      if (j >= jt) am = (am * ((L - j) * 12)) >> 8;
+      const q = (j < 63 ? j : 63) * 3;
+      const r = (PRO[q] * am) >> 8, g = (PRO[q + 1] * am) >> 8, b = (PRO[q + 2] * am) >> 8;
+      const r1 = (r * (256 - fx)) >> 8, g1 = (g * (256 - fx)) >> 8, b1 = (b * (256 - fx)) >> 8;
+      let p = (y * W + x) * 3;
+      if (vert) {
+        if (x >= 0) {
+          acc[p] += r1;
+          acc[p + 1] += g1;
+          acc[p + 2] += b1;
         }
-        if (x + 1 >= 0 && x + 1 < W) {
-          const p = (y * W + x + 1) * 3;
-          acc[p] += (r * fx) >> 8;
-          acc[p + 1] += (g * fx) >> 8;
-          acc[p + 2] += (b * fx) >> 8;
+        if (x + 1 < W) {
+          p += 3;
+          acc[p] += r - r1;
+          acc[p + 1] += g - g1;
+          acc[p + 2] += b - b1;
         }
-      }
-    } else if (x >= 0 && x < W) {
-      if (y >= 0 && y < H) {
-        const p = (y * W + x) * 3, w = 256 - fx;
-        acc[p] += (r * w) >> 8;
-        acc[p + 1] += (g * w) >> 8;
-        acc[p + 2] += (b * w) >> 8;
-      }
-      if (y + 1 >= 0 && y + 1 < H) {
-        const p = ((y + 1) * W + x) * 3;
-        acc[p] += (r * fx) >> 8;
-        acc[p + 1] += (g * fx) >> 8;
-        acc[p + 2] += (b * fx) >> 8;
+      } else {
+        if (y >= 0) {
+          acc[p] += r1;
+          acc[p + 1] += g1;
+          acc[p + 2] += b1;
+        }
+        if (y + 1 < H) {
+          p += W * 3;
+          acc[p] += r - r1;
+          acc[p + 1] += g - g1;
+          acc[p + 2] += b - b1;
+        }
       }
     }
     pu += su;
     pv += sv;
-    cr += sr;
-    cg += sg;
-    cb += sb;
   }
 }
 
@@ -248,16 +266,20 @@ export function draw(display, params) {
   const sP = SIN[phi & 4095], cP = SIN[(phi + 1024) & 4095];
   const R0 = kf(RADK);
   const thm = kf(THMK);
-  const nray = 130 + ((158 * (g < 128 ? g : 128)) >> 7);
+  const nray = kf(NRAYK);
   const zt = 2200 + ((ce * 3600) >> 8);
-  for (let k = 0; k < NV; k++) {
-    const z = Z0 + (((zt - Z0) * UK[k]) >> 8);
-    ZK[k] = z;
-    ZS[k] = (z * sP) >> 14;
-    ZC[k] = (z * cP) >> 14;
-    const red = clampi((ce - 150) * 2 + (s >> 3), 0, 256); // how much red the ceiling and the storm let up
-    for (let c = 0; c < 3; c++) PRO[k * 3 + c] = clampi(PROQ[k][c] + ((PROR[k][c] * red) >> 8), 0, 255);
+  const lcap = 36 + ((ce * 60) >> 8);
+  const zs0 = (Z0 * sP) >> 14, zc0 = (Z0 * cP) >> 14, zs1 = (zt * sP) >> 14, zc1 = (zt * cP) >> 14;
+  const red = clampi((ce - 150) * 2 + (s >> 3), 0, 256); // how much red the ceiling and the storm let up
+  for (let j = 0; j < 64; j++) {
+    const ad = (PRD[j] * red) >> 8;
+    PRO[j * 3] = clampi(PRQ[j * 3] + ad, 0, 255);
+    PRO[j * 3 + 1] = clampi(PRQ[j * 3 + 1] - (ad >> 2), 0, 255);
+    PRO[j * 3 + 2] = PRQ[j * 3 + 2];
   }
+  const fl = st.cL >>> 20;
+  const fa = 40 + ((s * 90) >> 8);
+  for (let q = 0; q < 128; q++) FLM[q] = 256 + ((SIN[(fl + q * 32) & 4095] * fa) >> 14);
   // the folds
   const burst = st.bage >= 0 ? BE[Math.min(255, Math.floor(st.bage / 43000))] : 0;
   const famp = 28 + ((fo * 70) >> 8) + ((s * 30) >> 8) + ((burst * 30) >> 8);
@@ -271,8 +293,6 @@ export function draw(display, params) {
   const c3 = (NR >> 1) + ((SIN[(st.cB3 >>> 20) & 4095] * 90) >> 14);
   const o1 = st.cD1 >>> 17, o2 = st.cD2 >>> 17;
   const pp = st.cP >>> 20;
-  const fl = st.cL >>> 20;
-  const fa = 40 + ((s * 90) >> 8);
   const gain = 260 + ((s * 200) >> 8) + ((burst * 150) >> 8);
   const surgeC = st.bage >= 0 ? Math.trunc((st.bage * NR) / 5000000) : -999;
 
@@ -288,20 +308,11 @@ export function draw(display, params) {
     const X = ((rr * sT) >> 14) + ((tx * cT) >> 14);
     const Y = ((rr * cT) >> 14) - ((tx * sT) >> 14);
     const a = (Y * cP) >> 14, b = (Y * sP) >> 14;
+    const cf0 = a + zs0, cf1 = a + zs1;
+    if (cf0 < 240 || cf1 < 240) continue;
     const fx = FQ * 256 * X;
-    let any = 0;
-    for (let k = 0; k < NV; k++) {
-      const cf = a + ZS[k];
-      if (cf < 240) {
-        vok[k] = 0;
-        continue;
-      }
-      vok[k] = 1;
-      any++;
-      vu[k] = 8192 + Math.trunc(fx / cf);
-      vv[k] = 16384 - Math.trunc((FQ * 256 * (ZC[k] - b)) / cf);
-    }
-    if (any < 2) continue;
+    const u0 = 8192 + Math.trunc(fx / cf0), v0 = 16384 - Math.trunc((FQ * 256 * (zc0 - b)) / cf0);
+    const u1 = 8192 + Math.trunc(fx / cf1), v1 = 16384 - Math.trunc((FQ * 256 * (zc1 - b)) / cf1);
 
     // brightness of this ray
     let env = 100 + ((BUMP[clampi((Math.abs(i - c1) * 256) / 44 | 0, 0, 255)] * 130) >> 8) + ((BUMP[clampi((Math.abs(i - c2) * 256) / 60 | 0, 0, 255)] * 110) >> 8) + ((BUMP[clampi((Math.abs(i - c3) * 256) / 34 | 0, 0, 255)] * 90) >> 8);
@@ -310,18 +321,7 @@ export function draw(display, params) {
     const stri = 30 + (((sa * 3 + sb) * 225) >> 10);
     const pulse = 200 + ((SIN[(pp + i * 23) & 4095] * (30 + ((s * 90) >> 8))) >> 14);
     const amp = (((env * stri) >> 8) * ((pulse * gain) >> 8)) >> 8;
-    for (let k = 0; k < NV; k++) {
-      // flames: brighter places run up the ray
-      const m = k === 0 ? 256 : 256 + ((SIN[(fl + i * 29 - k * 290) & 4095] * fa) >> 14);
-      const am = (amp * m) >> 8;
-      vr[k] = (am * PRO[k * 3]) >> 8;
-      vg[k] = (am * PRO[k * 3 + 1]) >> 8;
-      vb[k] = (am * PRO[k * 3 + 2]) >> 8;
-    }
-    for (let k = 0; k < NV - 1; k++) {
-      if (!vok[k] || !vok[k + 1]) continue;
-      seg(acc, vu[k], vv[k], vr[k], vg[k], vb[k], vu[k + 1], vv[k + 1], vr[k + 1], vg[k + 1], vb[k + 1], ZK[k + 1] - ZK[k]);
-    }
+    ray(acc, u0, v0, u1, v1, amp, (i * 29) & 127, lcap);
   }
 
   // ---- the stars
@@ -339,21 +339,31 @@ export function draw(display, params) {
       const x1 = px + (m & 1), y1 = py + (m >> 1);
       if (x1 < 0 || x1 >= W || y1 < 0 || y1 >= H) continue;
       const w = (((m & 1) ? fx : 256 - fx) * ((m >> 1) ? fy : 256 - fy)) >> 8;
-      const p = (y1 * W + x1) * 3, a = (br * w) >> 8;
-      acc[p] += a;
-      acc[p + 1] += a;
-      acc[p + 2] += a + (a >> 2);
+      const p = (y1 * W + x1) * 3, aa = (br * w) >> 8;
+      acc[p] += aa;
+      acc[p + 1] += aa;
+      acc[p + 2] += aa + (aa >> 2);
     }
   }
 
   // ---- the sky, and what shows: one pass of 1-2-1 across, so the rays glow into each other
   for (let y = 0, p = 0; y < H; y++) {
     const sk = 3 + (y >> 5);
+    const skr = sk >> 1, skb = sk * 3;
+    let lr = acc[p], lg = acc[p + 1], lb = acc[p + 2];
+    let cr = lr, cg = lg, cb = lb;
     for (let x = 0; x < W; x++, p += 3) {
-      const l = x > 0 ? p - 3 : p, r2 = x < W - 1 ? p + 3 : p;
-      const ar = (acc[l] + 2 * acc[p] + acc[r2]) >> 2, ag = (acc[l + 1] + 2 * acc[p + 1] + acc[r2 + 1]) >> 2, ab = (acc[l + 2] + 2 * acc[p + 2] + acc[r2 + 2]) >> 2;
-      const r = TONE[Math.min(4095, ar)], gg = TONE[Math.min(4095, ag)], bb = TONE[Math.min(4095, ab)];
-      display.setPixel(x, y, Math.min(255, r + (sk >> 1)), Math.min(255, gg + sk), Math.min(255, bb + sk * 3));
+      let nr = cr, ng = cg, nb = cb;
+      if (x < W - 1) {
+        nr = acc[p + 3];
+        ng = acc[p + 4];
+        nb = acc[p + 5];
+      }
+      const ar = (lr + 2 * cr + nr) >> 2, ag = (lg + 2 * cg + ng) >> 2, ab = (lb + 2 * cb + nb) >> 2;
+      const r = TONE[ar < 4095 ? ar : 4095], gg = TONE[ag < 4095 ? ag : 4095], bb = TONE[ab < 4095 ? ab : 4095];
+      display.setPixel(x, y, Math.min(255, r + skr), Math.min(255, gg + sk), Math.min(255, bb + skb));
+      lr = cr; lg = cg; lb = cb;
+      cr = nr; cg = ng; cb = nb;
     }
   }
 }
