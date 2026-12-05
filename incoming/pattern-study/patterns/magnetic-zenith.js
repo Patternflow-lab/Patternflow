@@ -267,8 +267,8 @@ export function draw(display, params) {
   const R0 = kf(RADK);
   const thm = kf(THMK);
   const nray = kf(NRAYK);
-  const zt = 2200 + ((ce * 3600) >> 8);
-  const lcap = 36 + ((ce * 60) >> 8);
+  const zt = 2200 + ((ce * 3600) >> 8) + ((s * 900) >> 8);
+  const lcap = 30 + ((ce * 76) >> 8) + ((s * 14) >> 8);
   const zs0 = (Z0 * sP) >> 14, zc0 = (Z0 * cP) >> 14, zs1 = (zt * sP) >> 14, zc1 = (zt * cP) >> 14;
   const red = clampi((ce - 150) * 2 + (s >> 3), 0, 256); // how much red the ceiling and the storm let up
   for (let j = 0; j < 64; j++) {
@@ -282,7 +282,7 @@ export function draw(display, params) {
   for (let q = 0; q < 128; q++) FLM[q] = 256 + ((SIN[(fl + q * 32) & 4095] * fa) >> 14);
   // the folds
   const burst = st.bage >= 0 ? BE[Math.min(255, Math.floor(st.bage / 43000))] : 0;
-  const famp = 28 + ((fo * 70) >> 8) + ((s * 30) >> 8) + ((burst * 30) >> 8);
+  const famp = 16 + ((fo * 110) >> 8) + ((s * 30) >> 8) + ((burst * 30) >> 8);
   const lq = 330 + ((fo * 560) >> 8);
   const ph1 = st.cF1 >>> 20, ph2 = st.cF2 >>> 20, ph3 = st.cF3 >>> 20;
   const a1 = famp, a2 = (famp * 150) >> 8, a3 = (famp * 90) >> 8;
@@ -293,7 +293,7 @@ export function draw(display, params) {
   const c3 = (NR >> 1) + ((SIN[(st.cB3 >>> 20) & 4095] * 90) >> 14);
   const o1 = st.cD1 >>> 17, o2 = st.cD2 >>> 17;
   const pp = st.cP >>> 20;
-  const gain = 260 + ((s * 200) >> 8) + ((burst * 150) >> 8);
+  const gain = 340 + ((s * 340) >> 8) + ((burst * 150) >> 8);
   const surgeC = st.bage >= 0 ? Math.trunc((st.bage * NR) / 5000000) : -999;
 
   for (let n = 0; n < nray; n++) {
@@ -315,7 +315,7 @@ export function draw(display, params) {
     const u1 = 8192 + Math.trunc(fx / cf1), v1 = 16384 - Math.trunc((FQ * 256 * (zc1 - b)) / cf1);
 
     // brightness of this ray
-    let env = 100 + ((BUMP[clampi((Math.abs(i - c1) * 256) / 44 | 0, 0, 255)] * 130) >> 8) + ((BUMP[clampi((Math.abs(i - c2) * 256) / 60 | 0, 0, 255)] * 110) >> 8) + ((BUMP[clampi((Math.abs(i - c3) * 256) / 34 | 0, 0, 255)] * 90) >> 8);
+    let env = 100 + ((s * 60) >> 8) + ((BUMP[clampi((Math.abs(i - c1) * 256) / 44 | 0, 0, 255)] * 130) >> 8) + ((BUMP[clampi((Math.abs(i - c2) * 256) / 60 | 0, 0, 255)] * 110) >> 8) + ((BUMP[clampi((Math.abs(i - c3) * 256) / 34 | 0, 0, 255)] * 90) >> 8);
     if (surgeC > -999) env += (BUMP[clampi((Math.abs(i - surgeC) * 256) / 26 | 0, 0, 255)] * burst) >> 8;
     const sa = vn(VN1, i * 64 + o1), sb = vn(VN2, i * 170 + o2);
     const stri = 30 + (((sa * 3 + sb) * 225) >> 10);

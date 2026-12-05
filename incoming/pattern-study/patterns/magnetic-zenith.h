@@ -292,8 +292,8 @@ void draw() {
   const int R0 = kf(RADK, g);
   const int thm = kf(THMK, g);
   const int nray = kf(NRAYK, g);
-  const int zt = 2200 + ((ce * 3600) >> 8);
-  const int lcap = 36 + ((ce * 60) >> 8);
+  const int zt = 2200 + ((ce * 3600) >> 8) + ((s * 900) >> 8);
+  const int lcap = 30 + ((ce * 76) >> 8) + ((s * 14) >> 8);
   const int zs0 = (Z0 * sP) >> 14, zc0 = (Z0 * cP) >> 14, zs1 = (zt * sP) >> 14, zc1 = (zt * cP) >> 14;
   const int red = clampi((ce - 150) * 2 + (s >> 3), 0, 256);
   for (int j = 0; j < 64; j++) {
@@ -307,7 +307,7 @@ void draw() {
   for (int q = 0; q < 128; q++) FLM[q] = 256 + ((SIN[(fl + q * 32) & 4095] * fa) >> 14);
   // the folds
   const int burst = bage >= 0 ? BE[imin(255, bage / 43000)] : 0;
-  const int famp = 28 + ((fo * 70) >> 8) + ((s * 30) >> 8) + ((burst * 30) >> 8);
+  const int famp = 16 + ((fo * 110) >> 8) + ((s * 30) >> 8) + ((burst * 30) >> 8);
   const int lq = 330 + ((fo * 560) >> 8);
   const int ph1 = (int)(cF1 >> 20), ph2 = (int)(cF2 >> 20), ph3 = (int)(cF3 >> 20);
   const int a1 = famp, a2 = (famp * 150) >> 8, a3 = (famp * 90) >> 8;
@@ -318,7 +318,7 @@ void draw() {
   const int c3 = (NR >> 1) + ((SIN[(cB3 >> 20) & 4095u] * 90) >> 14);
   const int o1 = (int)(cD1 >> 17), o2 = (int)(cD2 >> 17);
   const int pp = (int)(cPl >> 20);
-  const int gain = 260 + ((s * 200) >> 8) + ((burst * 150) >> 8);
+  const int gain = 340 + ((s * 340) >> 8) + ((burst * 150) >> 8);
   const int surgeC = bage >= 0 ? (int)(((int64_t)bage * NR) / 5000000) : -999;
 
   for (int n = 0; n < nray; n++) {
@@ -340,7 +340,7 @@ void draw() {
     const int u1 = 8192 + fx / cf1, v1 = 16384 - (FQ * 256 * (zc1 - b)) / cf1;
 
     // brightness of this ray
-    int env = 100 + ((BUMP[clampi((iabs(i - c1) * 256) / 44, 0, 255)] * 130) >> 8) + ((BUMP[clampi((iabs(i - c2) * 256) / 60, 0, 255)] * 110) >> 8) + ((BUMP[clampi((iabs(i - c3) * 256) / 34, 0, 255)] * 90) >> 8);
+    int env = 100 + ((s * 60) >> 8) + ((BUMP[clampi((iabs(i - c1) * 256) / 44, 0, 255)] * 130) >> 8) + ((BUMP[clampi((iabs(i - c2) * 256) / 60, 0, 255)] * 110) >> 8) + ((BUMP[clampi((iabs(i - c3) * 256) / 34, 0, 255)] * 90) >> 8);
     if (surgeC > -999) env += (BUMP[clampi((iabs(i - surgeC) * 256) / 26, 0, 255)] * burst) >> 8;
     const int sa = vn(VN1, i * 64 + o1), sb = vn(VN2, i * 170 + o2);
     const int stri = 30 + (((sa * 3 + sb) * 225) >> 10);
