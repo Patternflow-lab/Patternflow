@@ -1,0 +1,586 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Pattern: Bead Hoop
+// Author:  patternflow-lab
+// Lineage: the bead on a rotating hoop, the textbook pitchfork bifurcation (no named author, the equation of motion is standard); the stack of hoops, the shaft's inertia and tilt, the gusts and the drawing original, pattern round 350
+// Twin:    incoming/pattern-study/patterns/bead-hoop.js (the JavaScript is the source of truth)
+//
+// The device's copy of Bead Hoop, in the form Pattern Lab's C++ export writes:
+// one namespace with NAME, KNOB_LABELS, setup(), update() and draw(). Paste it
+// into Pattern Lab's To hardware and Apply, or build it with
+// firmware/toolchain/port_preset.py and build_module.py into a .pfm.
+//
+// Cost. The model is six beads on hoops, single precision, 250 steps a second:
+// a step is a few multiplies a bead and two table reads with a lerp for the
+// sine and cosine of its angle (a 1024 step sine, linear between steps), so a
+// 60 fps frame runs four steps, about 150 float operations a bead. The sine is
+// built with integers (Bhaskara's rational formula) so no libm runs after
+// setup(), and the float expressions are written in the order the JavaScript
+// rounds them in. The picture is built in a 24 KB frame from PFMem and copied
+// out through setPixel: the ground costs a table read a LED, the ghost spheres
+// are discs worked out by distance squared and a profile table, and every wire,
+// ring and shaft is a chain of soft dots a LED apart, each a table read a LED
+// over a 4 by 4 box, about 2000 to 3500 dots a frame at the dearest. Nothing is
+// allocated after setup(), and the statics come to about 7 KB. The clocks are
+// 32-bit integers that wrap by themselves.
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
+#include "src/core_encoders.h"
+#include "src/core_canvas.h"
+#include "src/core_params.h"
+#include "src/core_math.h"
+
+namespace BeadHoop {
+const char* NAME = "Bead Hoop";
+const char* const KNOB_LABELS[4] = {"Spin", "Hoops", "Friction", "Cant"};
+constexpr bool ABSOLUTE_READY = true;
+
+constexpr int FRAME_W = 64;
+constexpr int FRAME_H = 128;
+constexpr int W = 64;
+constexpr int H = 128;
+constexpr int NMAX = 6;
+constexpr int STEP_US = 4000;  // 250 model steps a second
+constexpr float HS = 0.004f;
+constexpr int MAXUS = 100000;
+constexpr int PRE_CHUNKS = 40;
+constexpr int PRE_US = 250000;
+
+constexpr float WC1 = 3.0f;  // critical speed of the biggest hoop, rad/s
+constexpr float INVWC = 0.33333334f;
+constexpr float TWOPI_F = 6.2831855f;
+constexpr float PI_F = 3.1415927f;
+constexpr float K_IDX = 162.97466f;  // table steps a radian
+constexpr float INV14 = 1.0f / 16384.0f;
+constexpr float INV16 = 1.0f / 65536.0f;
+constexpr float FADEK = 42.6f;  // a hoop under 6 LED fades in as it grows
+constexpr float LAGO = 0.0015384615f;  // 0.004 / 2.6: the shaft follows its target
+constexpr float LAYK = 0.0066666668f;  // 0.004 / 0.6: the hoops slide to their places
+constexpr float BANDK = 0.00000065f;  // a band edge relaxes toward the bead with a 1.5 s lag
+constexpr float EKK = 0.0000005f;  // the swing's energy is averaged over 2 s
+constexpr float WMAX = 30.0f;
+constexpr float KMIN = 0.25f;
+constexpr float KSPAN = 0.95f;
+
+constexpr int CPS = 15651;  // cos and sin of the 0.3 rad the panel is looked at from above, Q14
+constexpr int SPS = 4842;
+
+// knobs, opening where the Lab opens them
+float spinK = 1.25f;
+float hoopsK = 3.0f;
+float fricK = 0.2f;
+float cantK = 0.06f;
+
+int16_t SIN[1024];  // Q14, 1024 steps a turn
+float YTAB[7 * NMAX];  // layout of n hoops from the top: hub, radius, g/R
+float RTAB[7 * NMAX];
+float GTAB[7 * NMAX];
+uint16_t PROF[256];
+uint8_t FILL[256];
+uint8_t GLOW[256];
+uint8_t PAL[256 * 3];
+const int TK[4] = {150, 100, 62, 36};  // how bright each earlier phase of the wire is
+const int OFF[6] = {0, 391, 782, 149, 540, 931};  // each hoop's azimuth, apart by the golden angle
+
+uint8_t* fb = nullptr;  // the frame being built, from PFMem
+
+bool ready = false;
+int acc = 0, nHoops = 3, gustUs = 0;
+float spin = 1.25f, fric = 0.2f, cant = 0.06f, sE = 0.0f, cE = 1.0f;
+float om = 0.0f, omT = 0.0f, ph = 0.0f;
+uint32_t c1 = 0x2f1a9c35u, c2 = 0x7b3e0d12u, c3 = 0x41c8e6a7u, c4 = 0x13579bdfu, c5 = 0x9e3779b9u;
+float th[NMAX], wv[NMAX], Rl[NMAX], Yl[NMAX], gl[NMAX], lo[NMAX], hi[NMAX], ek[NMAX];
+int WOB[NMAX];  // each bead's swing, 0..256, as the hoop loop works it out for the bead loop
+
+float gSn = 0.0f, gCs = 1.0f;
+int EC = 16384, ES = 0, SCL = 16384;
+int vX = 0, vY = 0;
+int VX[65], VY[65], VS[65];
+
+static inline int clampi(int v, int a, int b) { return v < a ? a : v > b ? b : v; }
+
+void setup() {
+  for (int i = 0; i < 512; i++) {
+    const int q = i * (512 - i);
+    const int v = (int)(((int64_t)262144 * q) / (1310720 - 4 * q));
+    SIN[i] = (int16_t)v;
+    SIN[i + 512] = (int16_t)(-v);
+  }
+  static const float RBIG[7] = {0.0f, 0.0f, 0.0f, 25.0f, 22.0f, 20.0f, 18.0f};
+  for (int n = 3; n <= 6; n++) {
+    const float sp = 112.0f / (float)n;
+    for (int i = 0; i < n; i++) {
+      const float f = 1.0f - (0.42f * ((float)(n - 1 - i) / (float)(n - 1)));
+      YTAB[n * NMAX + i] = 8.0f + (((float)i + 0.5f) * sp);
+      RTAB[n * NMAX + i] = RBIG[n] * f;
+      GTAB[n * NMAX + i] = (WC1 * WC1) / f;
+    }
+  }
+  for (int i = 0; i < 256; i++) {
+    const int u = 256 - i;
+    PROF[i] = (uint16_t)((u * u * (768 - 2 * u)) >> 16);
+    FILL[i] = (uint8_t)(22 + ((i * i * 150) >> 16) + ((i * 40) >> 8));
+    int g = 256 - ((i * 5) >> 2);
+    g = g < 0 ? 0 : g;
+    const int v = (g * g * (768 - 2 * g)) >> 16;
+    GLOW[i] = (uint8_t)(v > 255 ? 255 : v);
+  }
+  static const int PA[3] = {176, 86, 255}, PB[3] = {24, 204, 255};
+  for (int i = 0; i < 256; i++)
+    for (int c = 0; c < 3; c++) PAL[i * 3 + c] = (uint8_t)(PA[c] + (((PB[c] - PA[c]) * i) / 255));
+  if (!fb) fb = (uint8_t*)PFMem::alloc(W * H * 3);
+  ready = false;
+}
+
+// sine and cosine of an angle in radians, from the table and linear between its steps
+static inline void sinCos(float x) {
+  const float f = x * K_IDX;
+  const int i = PFMath::ifloor(f);
+  const float fr = f - (float)i;
+  const int s0 = SIN[i & 1023], s1 = SIN[(i + 1) & 1023];
+  const int c0 = SIN[(i + 256) & 1023], c1v = SIN[(i + 257) & 1023];
+  gSn = ((float)s0 + ((float)(s1 - s0) * fr)) * INV14;
+  gCs = ((float)c0 + ((float)(c1v - c0) * fr)) * INV14;
+}
+
+// the shaft's target speed: the knob times three slow swells
+static inline void target() {
+  const int mi = 4096 + ((SIN[c1 >> 22] * 300) >> 14) + ((SIN[c2 >> 22] * 230) >> 14) + ((SIN[c3 >> 22] * 190) >> 14);
+  const float m = (float)mi * (1.0f / 4096.0f);
+  omT = (spin * WC1) * m;
+}
+
+// a gust: one bead gets a kick of random size and sign, and the next gust is drawn
+static inline void kick() {
+  const uint32_t r1 = esp_random();
+  const uint32_t r2 = esp_random();
+  const uint32_t r3 = esp_random();
+  const int i = (int)(r1 % (uint32_t)nHoops);
+  const float u = (float)(r2 & 0xffffu) * INV16;
+  const float mag = KMIN + (KSPAN * u);
+  wv[i] = wv[i] + (((r2 >> 16) & 1u) ? -mag : mag);
+  gustUs = 120000 + (int)(r3 % 400000u);
+}
+
+static inline void step() {
+  gustUs -= STEP_US;
+  if (gustUs <= 0) kick();
+  const int n = nHoops;
+  om = om + ((omT - om) * LAGO);
+  const float o = om;
+  const float om2 = o * o;
+  ph = ph + (o * HS);
+  if (ph >= TWOPI_F) ph = ph - TWOPI_F;
+  const int pidx = PFMath::ifloor(ph * K_IDX);
+  for (int i = 0; i < NMAX; i++) {
+    float rt = 0.0f, yt = Yl[i], gt = gl[i];
+    if (i < n) {
+      rt = RTAB[n * NMAX + i];
+      yt = YTAB[n * NMAX + i];
+      gt = GTAB[n * NMAX + i];
+      if (Rl[i] < 0.5f) {
+        Yl[i] = yt;
+        gl[i] = gt;
+      }
+    }
+    Rl[i] = Rl[i] + ((rt - Rl[i]) * LAYK);
+    Yl[i] = Yl[i] + ((yt - Yl[i]) * LAYK);
+    gl[i] = gl[i] + ((gt - gl[i]) * LAYK);
+
+    const float gr = gl[i];
+    sinCos(th[i]);
+    const float s = gSn, c = gCs;
+    const float cphi = (float)SIN[(pidx + OFF[i] + 256) & 1023] * INV14;
+    const float a1 = (c * om2) - (gr * cE);
+    const float sa = s * a1;
+    const float tl = ((gr * sE) * cphi) * c;
+    const float ac = (sa + tl) - (fric * wv[i]);
+    float w = wv[i] + (ac * HS);
+    w = w > WMAX ? WMAX : w < -WMAX ? -WMAX : w;
+    wv[i] = w;
+    float t = th[i] + (w * HS);
+    if (t > PI_F) t = t - TWOPI_F;
+    else if (t < -PI_F) t = t + TWOPI_F;
+    th[i] = t;
+  }
+}
+
+// run the model for us microseconds: the slow clocks, the target, then fixed steps
+static inline void advance(int us) {
+  c1 += (uint32_t)us * 187u;
+  c2 += (uint32_t)us * 105u;
+  c3 += (uint32_t)us * 64u;
+  c4 += (uint32_t)us * 44u;
+  c5 += (uint32_t)us * 81u;
+  target();
+  acc += us;
+  while (acc >= STEP_US) {
+    acc -= STEP_US;
+    step();
+  }
+}
+
+// the knobs, as floats in their ranges, and what follows from them for the model
+static inline void prep() {
+  const float k0 = spinK, k1 = hoopsK, k2 = fricK, k3 = cantK;
+  spin = k0 < 1.25f ? 1.25f : k0 > 3.0f ? 3.0f : k0;
+  nHoops = clampi(PFMath::ifloor(k1 + 0.5f), 3, 6);
+  fric = k2 < 0.2f ? 0.2f : k2 > 6.0f ? 6.0f : k2;
+  cant = k3 < 0.06f ? 0.06f : k3 > 0.4f ? 0.4f : k3;
+  sinCos(cant);
+  sE = gSn;
+  cE = gCs;
+}
+
+// the edges of the band each bead has lately swept, and the energy of its swing
+static inline void track(int us) {
+  const float kb = (float)us * BANDK;
+  const float ke = (float)us * EKK;
+  for (int i = 0; i < NMAX; i++) {
+    const float t = th[i];
+    if (t < lo[i]) lo[i] = t;
+    else lo[i] = lo[i] + ((t - lo[i]) * kb);
+    if (t > hi[i]) hi[i] = t;
+    else hi[i] = hi[i] - ((hi[i] - t) * kb);
+    ek[i] = ek[i] + (((wv[i] * wv[i]) - ek[i]) * ke);
+  }
+}
+
+static inline void init() {
+  const int n = nHoops;
+  for (int i = 0; i < NMAX; i++) {
+    const uint32_t r = esp_random();
+    const float u = (float)(r & 0xffffu) * INV16;
+    const float a = 0.05f + (0.08f * u);
+    th[i] = ((r >> 16) & 1u) ? -a : a;
+    wv[i] = 0.0f;
+    if (i < n) {
+      Rl[i] = RTAB[n * NMAX + i];
+      Yl[i] = YTAB[n * NMAX + i];
+      gl[i] = GTAB[n * NMAX + i];
+    } else {
+      Rl[i] = 0.0f;
+      Yl[i] = 64.0f;
+      gl[i] = WC1 * WC1;
+    }
+  }
+  ph = (float)(esp_random() >> 8) * (TWOPI_F / 16777216.0f);
+  gustUs = 400000 + (int)(esp_random() % 900000u);
+  target();
+  om = omT;
+  for (int i = 0; i < NMAX; i++) {
+    lo[i] = th[i];
+    hi[i] = th[i];
+    ek[i] = 0.0f;
+  }
+  // ten seconds of it before the first frame, in forty steps
+  for (int k = 0; k < PRE_CHUNKS; k++) {
+    advance(PRE_US);
+    track(PRE_US);
+  }
+  ready = true;
+}
+
+void update(float dt, const InputFrame& input) {
+  PFParams::apply(input, 0, &spinK, 1.25f, 3.0f, 1.75f / 48.0f);
+  PFParams::apply(input, 1, &hoopsK, 3.0f, 6.0f, 3.0f / 48.0f);
+  PFParams::apply(input, 2, &fricK, 0.2f, 6.0f, 5.8f / 48.0f);
+  PFParams::apply(input, 3, &cantK, 0.06f, 0.4f, 0.34f / 48.0f);
+  prep();
+  if (!ready) init();
+  int us = (int)(dt * 1000000.0f + 0.5f);
+  us = us > MAXUS ? MAXUS : us < 0 ? 0 : us;
+  advance(us);
+  track(us);
+}
+
+// ---------------------------------------------------------------- drawing
+
+// a point in Q4 LED from the middle of the panel, on the screen after the shaft's tilt
+static inline void view(int xq, int yq) {
+  const int u = (xq * EC - yq * ES) >> 14;
+  const int v = (yq * EC + xq * ES) >> 14;
+  vX = 512 + ((u * SCL) >> 14);
+  vY = 1024 + ((v * SCL) >> 14);
+}
+
+// a soft round dot at (xq, yq) Q4 with radius rq Q4 in colour (cr, cg, cb) at strength k (0..256); mode 0 keeps the brighter, 1 adds, 2 keeps the brighter with a flat top
+static void splat(int xq, int yq, int rq, int cr, int cg, int cb, int k, int mode) {
+  const int r2 = rq * rq;
+  const int ir = 16777216 / r2;
+  int x0 = (xq - rq) >> 4, x1 = (xq + rq) >> 4, y0 = (yq - rq) >> 4, y1 = (yq + rq) >> 4;
+  x0 = x0 < 0 ? 0 : x0;
+  y0 = y0 < 0 ? 0 : y0;
+  x1 = x1 > W - 1 ? W - 1 : x1;
+  y1 = y1 > H - 1 ? H - 1 : y1;
+  for (int y = y0; y <= y1; y++) {
+    const int dy = (y << 4) + 8 - yq;
+    const int dy2 = dy * dy;
+    int p = (y * W + x0) * 3;
+    for (int x = x0; x <= x1; x++, p += 3) {
+      const int dx = (x << 4) + 8 - xq;
+      const int d2 = dx * dx + dy2;
+      if (d2 >= r2) continue;
+      int w = PROF[(d2 * ir) >> 16];
+      if (mode == 2) w = w > 127 ? 256 : w * 2;
+      const int a = (w * k) >> 8;
+      const int r = (cr * a) >> 8, g = (cg * a) >> 8, b = (cb * a) >> 8;
+      if (mode != 1) {
+        if (r > fb[p]) fb[p] = (uint8_t)r;
+        if (g > fb[p + 1]) fb[p + 1] = (uint8_t)g;
+        if (b > fb[p + 2]) fb[p + 2] = (uint8_t)b;
+      } else {
+        const int rr = fb[p] + r, gg = fb[p + 1] + g, bb = fb[p + 2] + b;
+        fb[p] = (uint8_t)(rr > 255 ? 255 : rr);
+        fb[p + 1] = (uint8_t)(gg > 255 ? 255 : gg);
+        fb[p + 2] = (uint8_t)(bb > 255 ? 255 : bb);
+      }
+    }
+  }
+}
+
+// a ghost sphere's fill: a disc at (xq, yq) Q4, screened over what is there so overlaps do not clip to white
+static void disc(int xq, int yq, int rq, int cr, int cg, int cb, int k) {
+  const int r2 = rq * rq;
+  const int ir = 16777216 / r2;
+  int x0 = (xq - rq) >> 4, x1 = (xq + rq) >> 4, y0 = (yq - rq) >> 4, y1 = (yq + rq) >> 4;
+  x0 = x0 < 0 ? 0 : x0;
+  y0 = y0 < 0 ? 0 : y0;
+  x1 = x1 > W - 1 ? W - 1 : x1;
+  y1 = y1 > H - 1 ? H - 1 : y1;
+  for (int y = y0; y <= y1; y++) {
+    const int dy = (y << 4) + 8 - yq;
+    const int dy2 = dy * dy;
+    int p = (y * W + x0) * 3;
+    for (int x = x0; x <= x1; x++, p += 3) {
+      const int dx = (x << 4) + 8 - xq;
+      const int d2 = dx * dx + dy2;
+      if (d2 >= r2) continue;
+      const int a = (FILL[(d2 * ir) >> 16] * k) >> 8;
+      const int r = (cr * a) >> 8, g = (cg * a) >> 8, b = (cb * a) >> 8;
+      fb[p] = (uint8_t)(fb[p] + r - ((fb[p] * r) >> 8));
+      fb[p + 1] = (uint8_t)(fb[p + 1] + g - ((fb[p + 1] * g) >> 8));
+      fb[p + 2] = (uint8_t)(fb[p + 2] + b - ((fb[p + 2] * b) >> 8));
+    }
+  }
+}
+
+// the closed polyline in VX, VY (Q4 screen) with its depth shade in VS, drawn as dots 2^stp Q4 apart
+static void polyline(int count, int cr, int cg, int cb, int k, int rq, int stp) {
+  for (int s = 0; s < count; s++) {
+    const int x0 = VX[s], y0 = VY[s];
+    const int dx = VX[s + 1] - x0, dy = VY[s + 1] - y0;
+    const int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
+    int m = ((ax > ay ? ax : ay) + (1 << stp) - 1) >> stp;
+    m = m < 1 ? 1 : m;
+    const int kk = (k * VS[s]) >> 8;
+    for (int j = 0; j < m; j++) splat(x0 + ((dx * j) / m), y0 + ((dy * j) / m), rq, cr, cg, cb, kk, 0);
+  }
+}
+
+// the wire of a hoop of radius rq (Q4) at azimuth index p, 64 vertices
+static void wire(int hy, int rq, int p) {
+  const int sp = SIN[p & 1023], cp = SIN[(p + 256) & 1023];
+  const int zk = (80 << 12) / rq;
+  for (int k = 0; k < 64; k++) {
+    const int a = k * 16;
+    const int sa = SIN[a], ca = SIN[(a + 256) & 1023];
+    const int t1 = (rq * sa) >> 14;
+    const int xq = (t1 * cp) >> 14;
+    const int zq = (t1 * sp) >> 14;
+    const int yq = ((((rq * ca) >> 14) * CPS) >> 14) + ((zq * SPS) >> 14);
+    view(xq, hy + yq);
+    VX[k] = vX;
+    VY[k] = vY;
+    VS[k] = 176 + ((zq * zk) >> 12);
+  }
+  VX[64] = VX[0];
+  VY[64] = VY[0];
+}
+
+// the circle a bead at latitude index a sweeps round the shaft, 64 vertices
+static int ring(int hy, int rq, int a) {
+  const int t1 = (rq * SIN[a & 1023]) >> 14;
+  const int r = t1 < 0 ? -t1 : t1;
+  const int cy = (((rq * SIN[(a + 256) & 1023]) >> 14) * CPS) >> 14;
+  const int zk = (80 << 12) / (r < 16 ? 16 : r);
+  for (int k = 0; k < 64; k++) {
+    const int q = k * 16;
+    const int xq = (r * SIN[(q + 256) & 1023]) >> 14;
+    const int zq = (r * SIN[q]) >> 14;
+    view(xq, hy + cy + ((zq * SPS) >> 14));
+    VX[k] = vX;
+    VY[k] = vY;
+    VS[k] = 176 + ((zq * zk) >> 12);
+  }
+  VX[64] = VX[0];
+  VY[64] = VY[0];
+  return r;
+}
+
+void draw() {
+  PFCanvas::setFrame(FRAME_W, FRAME_H);
+  if (!ready || !fb) {
+    PFCanvas::present();
+    return;
+  }
+
+  const int ea = PFMath::ifloor(cant * K_IDX);
+  ES = SIN[ea & 1023];
+  EC = SIN[(ea + 256) & 1023];
+  SCL = 16384 - PFMath::ifloor(cant * 8192.0f);
+  // how bright the ghosts are: grows with the shaft's speed
+  int gs = PFMath::ifloor(110.0f + (((om * INVWC) - 1.0f) * 80.0f));
+  gs = clampi(gs, 60, 256);
+  const int pidx = PFMath::ifloor(ph * K_IDX);
+  const int ts = clampi(PFMath::ifloor(om * 6.5f), 0, 64);
+
+  // the ground and its glow, which wanders on two slow clocks
+  const int cxi = 32 + ((SIN[c4 >> 22] * 6) >> 14);
+  const int cyi = 64 + ((SIN[c5 >> 22] * 9) >> 14);
+  const int gk = 110 + (gs >> 1);
+  for (int y = 0; y < H; y++) {
+    const int dy = y - cyi;
+    const int dy2 = dy * dy;
+    int p = y * W * 3;
+    for (int x = 0; x < W; x++, p += 3) {
+      const int dx = x - cxi;
+      int gi = (dx * dx + dy2) >> 5;
+      gi = gi > 255 ? 255 : gi;
+      const int gl2 = GLOW[gi] * gk;
+      fb[p] = (uint8_t)(2 + ((gl2 * 14) >> 16));
+      fb[p + 1] = (uint8_t)(4 + ((gl2 * 36) >> 16));
+      fb[p + 2] = (uint8_t)(12 + ((gl2 * 84) >> 16));
+    }
+  }
+
+  // the shaft, with a bar of light that turns down it
+  {
+    view(0, -56 * 16);
+    const int x0 = vX, y0 = vY;
+    view(0, 56 * 16);
+    const int dx = vX - x0, dy = vY - y0;
+    const int m = 120;
+    for (int j = 0; j <= m; j++) {
+      const int k = 190 + ((SIN[(pidx + j * 37) & 1023] * 60) >> 14);
+      splat(x0 + ((dx * j) / m), y0 + ((dy * j) / m), 24, 150, 168, 198, k, 0);
+    }
+    for (int j = 0; j <= m; j++) {
+      const int k = 120 + ((SIN[(pidx + j * 37 + 90) & 1023] * 70) >> 14);
+      splat(x0 + ((dx * j) / m) - 5, y0 + ((dy * j) / m), 14, 214, 226, 244, k, 0);
+    }
+    splat(x0, y0, 40, 170, 186, 214, 230, 0);
+    splat(vX, vY, 44, 170, 186, 214, 230, 0);
+  }
+
+  for (int i = 0; i < NMAX; i++) {
+    const float R = Rl[i];
+    if (R < 2.5f) continue;
+    const int rq = PFMath::ifloor(R * 16.0f);
+    const int hy = PFMath::ifloor(Yl[i] * 16.0f) - 1024;
+    const int fade = R >= 6.0f ? 256 : PFMath::ifloor(R * FADEK);
+    const int pt = clampi(PFMath::ifloor((Yl[i] - 8.0f) * (255.0f / 112.0f)), 0, 255);
+    const int cr = PAL[pt * 3], cg = PAL[pt * 3 + 1], cb = PAL[pt * 3 + 2];
+    const int wr = cr + (((255 - cr) * 90) >> 8), wg = cg + (((255 - cg) * 90) >> 8), wb = cb + (((255 - cb) * 90) >> 8);
+    const int p0 = (pidx + OFF[i]) & 1023;
+    const int gk2 = (gs * fade) >> 8;
+
+    // how much the bead has been swinging: the swing lights its ghost sphere
+    const int a0 = PFMath::ifloor(th[i] * K_IDX);
+    const int alo = PFMath::ifloor(lo[i] * K_IDX);
+    const int ahi = PFMath::ifloor(hi[i] * K_IDX);
+    const int spread = ahi - alo;
+    const int wob = clampi(PFMath::ifloor(ek[i] * 512.0f), 0, 256);
+    WOB[i] = wob;
+
+    // the ghost sphere: a disc and a bright rim
+    view(0, hy);
+    const int rs = (rq * SCL) >> 14;
+    disc(vX, vY, rs, cr, cg, cb, (((((gs + 120) * fade) >> 8) * 175 >> 8) * (8 + ((wob * 248) >> 8))) >> 8);
+    // the rim is the hoop seen face on
+    for (int k = 0; k < 64; k++) {
+      const int a = k * 16;
+      view((rq * SIN[a]) >> 14, hy + ((rq * SIN[(a + 256) & 1023]) >> 14));
+      VX[k] = vX;
+      VY[k] = vY;
+      VS[k] = 256;
+    }
+    VX[64] = VX[0];
+    VY[64] = VY[0];
+    polyline(64, cr, cg, cb, (((gk2 * 200) >> 8) * (96 + ((wob * 160) >> 8))) >> 8, 22, 4);
+
+    // where the bead has lately been: a belt of rings from its lowest to its highest latitude, the live ring brightest
+    if (spread > 4) {
+      const int bg = wob;
+      for (int j = 0; j < 5; j++) {
+        const int rj = ring(hy, rq, alo + ((spread * j) >> 2));
+        const int rkj = rj >= 96 ? 256 : (rj * 256 / 96);
+        polyline(64, 255, 140, 36, (((((((rkj * bg) >> 8) * (96 + (gs >> 1))) >> 8) * fade) >> 8) * 150) >> 8, 44, 5);
+      }
+    }
+    const int rr = ring(hy, rq, a0);
+    const int rk = rr >= 96 ? 256 : (rr * 256 / 96);
+    polyline(64, 255, 160, 48, (((gk2 * rk) >> 8) * 230) >> 8, 22, 4);
+
+    // the wire: earlier phases fading behind the live one
+    for (int t = 4; t >= 1; t--) {
+      wire(hy, rq, (p0 - t * ts) & 1023);
+      polyline(64, cr, cg, cb, (((gk2 * TK[t - 1]) >> 8) * 240) >> 8, 24, 4);
+    }
+    wire(hy, rq, p0);
+    polyline(64, cr, cg, cb, (fade * 70) >> 8, 52, 5);
+    polyline(64, wr, wg, wb, (fade * 235) >> 8, 26, 4);
+  }
+
+  // beads
+  for (int i = 0; i < NMAX; i++) {
+    const float R = Rl[i];
+    if (R < 2.5f) continue;
+    const int rq = PFMath::ifloor(R * 16.0f);
+    const int hy = PFMath::ifloor(Yl[i] * 16.0f) - 1024;
+    const int fade = R >= 6.0f ? 256 : PFMath::ifloor(R * FADEK);
+    const int a = PFMath::ifloor(th[i] * K_IDX) & 1023;
+    const int sa = SIN[a], ca = SIN[(a + 256) & 1023];
+    for (int t = 3; t >= 0; t--) {
+      const int p = (pidx + OFF[i] - t * ts) & 1023;
+      const int sp = SIN[p], cp = SIN[(p + 256) & 1023];
+      const int t1 = (rq * sa) >> 14;
+      const int xq = (t1 * cp) >> 14;
+      const int zq = (t1 * sp) >> 14;
+      const int yq = ((((rq * ca) >> 14) * CPS) >> 14) + ((zq * SPS) >> 14);
+      view(xq, hy + yq);
+      const int zn = (sa * sp) >> 14;  // depth, -16384 behind to 16384 in front
+      const int sz = 46 + ((zn * 8) >> 14);
+      const int sh = 214 + ((zn * 42) >> 14);
+      if (t == 0) {
+        splat(vX, vY, 96 + ((WOB[i] * 40) >> 8), 255, 110, 20, (fade * (50 + ((WOB[i] * 90) >> 8)) * sh >> 8) >> 8, 1);
+        splat(vX, vY, sz + 14, 255, 150, 40, (fade * sh) >> 8, 2);
+        splat(vX, vY, sz, 255, 214, 120, (fade * sh) >> 8, 2);
+        splat(vX, vY, sz - 20, 255, 250, 226, (fade * sh) >> 8, 2);
+      } else {
+        splat(vX, vY, sz, 255, 170, 70, (((fade * sh) >> 8) * (96 >> t)) >> 8, 0);
+      }
+    }
+  }
+
+  // the collars
+  for (int i = 0; i < NMAX; i++) {
+    const float R = Rl[i];
+    if (R < 2.5f) continue;
+    const int hy = PFMath::ifloor(Yl[i] * 16.0f) - 1024;
+    const int fade = R >= 6.0f ? 256 : PFMath::ifloor(R * FADEK);
+    for (int q = -1; q <= 1; q++) {
+      view(q * 20, hy);
+      splat(vX, vY, 27, 220, 230, 246, fade, 0);
+    }
+  }
+
+  for (int y = 0; y < FRAME_H; y++) {
+    int p = y * W * 3;
+    for (int x = 0; x < FRAME_W; x++, p += 3) PFCanvas::setPixel(x, y, fb[p], fb[p + 1], fb[p + 2]);
+  }
+  PFCanvas::present();
+}
+}  // namespace BeadHoop
