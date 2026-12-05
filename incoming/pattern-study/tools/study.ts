@@ -30,6 +30,9 @@
  * started bringing ten patterns, and index.html is where the patterns are
  * looked at. Since the rounds turned to crafting one piece at a time, each
  * piece's folder under craft/ keeps one sheet per round that look.ts drew.
+ * From 5 December a round crafts one pattern again, a piece held to the rules
+ * above and more: works/<slug>/ keeps its notes and a sheet per round, and
+ * work.ts says whether it is finished.
  */
 import fs from "node:fs";
 import { createRequire } from "node:module";
