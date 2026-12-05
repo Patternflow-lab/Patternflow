@@ -59,13 +59,18 @@ int FLM[128];          // this frame's flames along a ray
 static const int PHIK[5] = {250, 340, 470, 640, 1024};
 static const int RADK[5] = {3200, 2700, 2200, 1300, 600};
 static const int THMK[5] = {200, 480, 700, 1250, 2025};
-static const int NRAYK[5] = {110, 130, 170, 230, 288};
+static const int NRAYK[5] = {110, 124, 144, 220, 288};
+
+// twenty-five slow lamps along the sheet, each on a beat of its own, so no two minutes of it look alike
+static const int SEGR[25] = {4, 8, 3, 8, 3, 9, 7, 9, 8, 4, 3, 5, 4, 7, 8, 3, 7, 6, 7, 4, 5, 9, 8, 5, 6};
+static const int SEGO[25] = {3930, 1371, 2328, 1832, 2959, 4047, 3447, 1974, 3913, 2298, 1380, 89, 96, 1888, 862, 2886, 3791, 2557, 3070, 2096, 1534, 778, 757, 3017, 303};
+static int SEG[25];
 
 // ---------------------------------------------------------------- state
 bool inited = false;
-int gq = 128, sq = 128, cq = 128, fq = 15;
+int gq = 128, sq = 128, cq = 128, fq = 106;
 uint32_t cF1 = 0x1a000000u, cF2 = 0x6c000000u, cF3 = 0xb4000000u, cB1 = 0x20000000u, cB2 = 0x81000000u, cB3 = 0xd2000000u;
-uint32_t cD1 = 0x55000000u, cD2 = 0x0c000000u, cPl = 0x38000000u, cG = 0x77000000u, cL = 0x42000000u;
+uint32_t cD1 = 0x55000000u, cD2 = 0x0c000000u, cPl = 0x38000000u, cG = 0x77000000u, cL = 0x42000000u, cA = 0x3c000000u, cH = 0x93000000u, cS = 0x5e000000u;
 int bwait = 14000000, bage = -1;
 int16_t sx[NS], sy[NS], sz[NS];
 uint32_t sph[NS];
@@ -175,7 +180,7 @@ void update(float dt, const InputFrame& input) {
   gq = PFMath::ifloor((gaze + 1.0f) * 128.0f + 0.5f);
   sq = PFMath::ifloor(storm * 64.0f + 0.5f);
   cq = PFMath::ifloor((ceiling + 1.0f) * 128.0f + 0.5f);
-  fq = PFMath::ifloor(folds * 256.0f + 0.5f);
+  fq = PFMath::ifloor(96.0f + folds * 160.0f + 0.5f);
 
   const uint32_t us = (uint32_t)(dt * 1000000.0f + 0.5f);
   const uint32_t uq = (us * (uint32_t)(170 + ((sq * 170) >> 8))) / 256u;
@@ -190,6 +195,9 @@ void update(float dt, const InputFrame& input) {
   cPl += uq * 1380u;
   cG += uq * 97u;
   cL += uq * 2900u;
+  cA += uq * 100u;
+  cH -= uq * 81u;
+  cS += uq * 48u;
 
   // break-ups
   if (bage >= 0) {
@@ -210,6 +218,7 @@ void update(float dt, const InputFrame& input) {
 static int kf(const int* t, int g) { return g >= 256 ? t[4] : t[g >> 6] + (((t[(g >> 6) + 1] - t[g >> 6]) * (g & 63)) >> 6); }
 
 // one ray: a straight line on the panel from its lower edge up, carrying the light of PRO
+static uint8_t ROWHIT[H];  // the rows a ray or a star touched this frame; the others show only sky
 static void ray(int au, int av, int bu, int bv, int amp, int ro, int lcap) {
   const int du = bu - au, dv = bv - av;
   const int adu = iabs(du), adv = iabs(dv);
@@ -240,6 +249,11 @@ static void ray(int au, int av, int bu, int bv, int amp, int ro, int lcap) {
       ok = x >= 0 && x < W && y >= -1 && y < H;
     }
     if (ok) {
+      if (vert) ROWHIT[y] = 1;
+      else {
+        ROWHIT[y < 0 ? 0 : y] = 1;
+        if (y + 1 < H) ROWHIT[y + 1] = 1;
+      }
       int am = (amp * FLM[(j * 5 + ro) & 127]) >> 8;
       if (j >= jt) am = (am * ((L - j) * 12)) >> 8;
       const int q = (j < 63 ? j : 63) * 3;
@@ -284,13 +298,15 @@ void draw() {
     return;
   }
   memset(acc, 0, W * H * 3 * 2);
+  memset(ROWHIT, 0, H);
   const int g = gq, s = sq, ce = cq, fo = fq;
 
   // ---- the camera and the ring the curtain stands on
-  const int phi = kf(PHIK, g);
+  const int phi = kf(PHIK, g) + ((SIN[(cH >> 20) & 4095u] * 28) >> 14);
   const int sP = SIN[phi & 4095], cP = SIN[(phi + 1024) & 4095];
   const int R0 = kf(RADK, g);
   const int thm = kf(THMK, g);
+  const int pan = (SIN[(cA >> 20) & 4095u] * 80) >> 14;
   const int nray = kf(NRAYK, g);
   const int zt = 2200 + ((ce * 3600) >> 8) + ((s * 900) >> 8);
   const int lcap = 30 + ((ce * 76) >> 8) + ((s * 14) >> 8);
@@ -303,7 +319,7 @@ void draw() {
     PRO[j * 3 + 2] = PRQ[j * 3 + 2];
   }
   const int fl = (int)(cL >> 20);
-  const int fa = 40 + ((s * 90) >> 8);
+  const int fa = 80 + ((s * 100) >> 8);
   for (int q = 0; q < 128; q++) FLM[q] = 256 + ((SIN[(fl + q * 32) & 4095] * fa) >> 14);
   // the folds
   const int burst = bage >= 0 ? BE[imin(255, bage / 43000)] : 0;
@@ -317,15 +333,18 @@ void draw() {
   const int c2 = (NR >> 1) + ((SIN[(cB2 >> 20) & 4095u] * 110) >> 14);
   const int c3 = (NR >> 1) + ((SIN[(cB3 >> 20) & 4095u] * 90) >> 14);
   const int o1 = (int)(cD1 >> 17), o2 = (int)(cD2 >> 17);
+  const int cs = (int)(cS >> 20);
+  for (int k = 0; k < 25; k++) SEG[k] = 256 + ((SIN[(cs * SEGR[k] + SEGO[k]) & 4095] * 230) >> 14);
   const int pp = (int)(cPl >> 20);
-  const int gain = 340 + ((s * 340) >> 8) + ((burst * 150) >> 8);
+  const int gain = 330 + ((s * 340) >> 8) + ((ce * 70) >> 8) + ((burst * 150) >> 8);
   const int surgeC = bage >= 0 ? (int)(((int64_t)bage * NR) / 5000000) : -999;
 
   for (int n = 0; n < nray; n++) {
     const int i = (n * (NR - 1)) / (nray - 1);
-    const int th = -thm + (2 * thm * n) / (nray - 1);
+    const int thU = -thm + (2 * thm * n) / (nray - 1);
+    const int th = thU + pan;
     const int sT = SIN[th & 4095], cT = SIN[(th + 1024) & 4095];
-    const int arg = (((R0 * th) >> 6) * lq) >> 10;
+    const int arg = (((R0 * thU) >> 6) * lq) >> 10;
     const int fr = (a1 * SIN[(arg + ph1) & 4095] + a2 * SIN[(arg * 2 + ph2) & 4095]) >> 14;
     const int tg = (a3 * SIN[(((arg * 3) >> 1) + ph3) & 4095]) >> 14;
     const int rr = R0 + ((R0 * fr) >> 8);
@@ -341,12 +360,15 @@ void draw() {
 
     // brightness of this ray
     int env = 100 + ((s * 60) >> 8) + ((BUMP[clampi((iabs(i - c1) * 256) / 44, 0, 255)] * 130) >> 8) + ((BUMP[clampi((iabs(i - c2) * 256) / 60, 0, 255)] * 110) >> 8) + ((BUMP[clampi((iabs(i - c3) * 256) / 34, 0, 255)] * 90) >> 8);
+    const int lq8 = (i * 6144) / NR, lk = lq8 >> 8;
+    env = (env * (SEG[lk] + (((SEG[lk + 1] - SEG[lk]) * (lq8 & 255)) >> 8))) >> 8;
     if (surgeC > -999) env += (BUMP[clampi((iabs(i - surgeC) * 256) / 26, 0, 255)] * burst) >> 8;
     const int sa = vn(VN1, i * 64 + o1), sb = vn(VN2, i * 170 + o2);
     const int stri = 30 + (((sa * 3 + sb) * 225) >> 10);
     const int pulse = 200 + ((SIN[(pp + i * 23) & 4095] * (30 + ((s * 90) >> 8))) >> 14);
     const int amp = (((env * stri) >> 8) * ((pulse * gain) >> 8)) >> 8;
-    ray(u0, v0, u1, v1, amp, (i * 29) & 127, lcap);
+    if (amp < 12) continue;
+    ray(u0, v0, u1, v1, amp, (i * 7) & 127, lcap);
   }
 
   // ---- the stars
@@ -364,6 +386,7 @@ void draw() {
       const int x1 = px + (m & 1), y1 = py + (m >> 1);
       if (x1 < 0 || x1 >= W || y1 < 0 || y1 >= H) continue;
       const int w = ((((m & 1) ? fx : 256 - fx)) * (((m >> 1) ? fy : 256 - fy))) >> 8;
+      ROWHIT[y1] = 1;
       const int p = (y1 * W + x1) * 3, aa = (br * w) >> 8;
       acc[p] += (uint16_t)aa;
       acc[p + 1] += (uint16_t)aa;
@@ -375,6 +398,11 @@ void draw() {
   for (int y = 0, p = 0; y < FRAME_H; y++) {
     const int sk = 3 + (y >> 5);
     const int skr = sk >> 1, skb = sk * 3;
+    if (!ROWHIT[y]) {
+      for (int x = 0; x < FRAME_W; x++) PFCanvas::setPixel(x, y, (uint8_t)skr, (uint8_t)sk, (uint8_t)skb);
+      p += W * 3;
+      continue;
+    }
     int lr = acc[p], lg = acc[p + 1], lb = acc[p + 2];
     int cr = lr, cg = lg, cb = lb;
     for (int x = 0; x < FRAME_W; x++, p += 3) {
