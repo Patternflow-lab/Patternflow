@@ -72,8 +72,7 @@ for (let i = 0; i < 512; i++) {
   SIN[i + 512] = -v;
 }
 // acos(i / 64) in Q12 radians
-const ACOS = new Int16Array(65);
-for (let i = 0; i <= 64; i++) ACOS[i] = Math.round(Math.acos(i / 64) * 4096);
+const ACOS = new Int16Array([6434, 6370, 6306, 6242, 6178, 6114, 6049, 5985, 5921, 5856, 5791, 5726, 5661, 5596, 5531, 5465, 5399, 5333, 5266, 5199, 5132, 5065, 4997, 4928, 4859, 4790, 4720, 4650, 4579, 4508, 4436, 4363, 4289, 4215, 4140, 4064, 3987, 3909, 3830, 3750, 3669, 3586, 3502, 3416, 3329, 3240, 3149, 3056, 2960, 2862, 2761, 2657, 2549, 2437, 2321, 2199, 2070, 1934, 1788, 1630, 1456, 1259, 1027, 725, 0]);
 // the arm angle that opens the pin for each eighth of Pin, in hundredths of a degree
 const PINB = new Int16Array([10150, 10500, 10850, 11200, 11550, 11900, 12250, 12600, 12950, 13400, 13850, 14800, 17500, 20500, 23500, 25300, 27500]);
 
@@ -159,6 +158,22 @@ const TH = new Uint8Array(NT);
     TH[i] = 3 + ((s >>> 20) % 3);
   }
 }
+// the first stars, high in the sky: where they stand and where each is in its twinkle
+const NS = 12;
+const SXT = new Uint8Array(NS);
+const SYT = new Uint8Array(NS);
+const SPT = new Uint16Array(NS);
+{
+  let s = 777;
+  for (let i = 0; i < NS; i++) {
+    s = (Math.imul(s, 1103515245) + 12345) >>> 0;
+    SXT[i] = 2 + ((s >>> 16) % 60);
+    s = (Math.imul(s, 1103515245) + 12345) >>> 0;
+    SYT[i] = 2 + ((s >>> 16) % 46);
+    s = (Math.imul(s, 1103515245) + 12345) >>> 0;
+    SPT[i] = (s >>> 16) & 1023;
+  }
+}
 // the comet: colour and strength by age in 16 ms samples
 const TC = new Uint8Array(NTAIL * 3);
 const TS = new Uint8Array(NTAIL);
@@ -170,22 +185,22 @@ const TS = new Uint8Array(NTAIL);
     while (k < 3 && s >= KP[k + 1]) k++;
     const u = s - KP[k], sp = KP[k + 1] - KP[k];
     for (let c = 0; c < 3; c++) TC[s * 3 + c] = KK[k][c] + (((KK[k + 1][c] - KK[k][c]) * u) / sp | 0);
-    const a = 1 - s / NTAIL;
-    TS[s] = Math.floor(255 * a * (1.3 - 0.3 * a));
+    const A = Math.floor(((NTAIL - s) * 4096) / NTAIL);
+    TS[s] = ((((255 * A) >> 4) * (5325 - ((1229 * A) >> 12))) >> 20);
   }
 }
 // how bright a ghost arc is by its age, in 128 ms steps after the comet is gone
 const GHA = new Uint8Array(256);
 for (let i = 0; i < 256; i++) {
-  const a = 1 - i / 210;
-  GHA[i] = a <= 0 ? 0 : Math.floor(176 * a * a);
+  const u = 260 - i;
+  GHA[i] = Math.floor((220 * u * u) / 67600);
 }
 // the comet's stamps: 7 by 7 weights for a big, a middle and a small head, flat in the middle and soft at the rim
 const KL = new Uint8Array(49);
 const KM = new Uint8Array(49);
 const KS = new Uint8Array(49);
 {
-  const R2 = [Math.round(3.6 * 3.6 * 16), Math.round(2.6 * 2.6 * 16), Math.round(1.7 * 1.7 * 16)];
+  const R2 = [207, 108, 46];
   const KK = [KL, KM, KS];
   for (let k = 0; k < 3; k++) {
     const ir = (16777216 / R2[k]) | 0;
@@ -200,8 +215,8 @@ const KS = new Uint8Array(49);
 // a glow along the comet: 9 by 9 weights, soft all through
 const KG = new Uint8Array(81);
 {
-  const R2 = 4.6 * 4.6 * 16;
-  const ir = (16777216 / R2) | 0;
+  const R2 = 339;
+  const ir = 49554;
   for (let j = 0; j < 9; j++)
     for (let i = 0; i < 9; i++) {
       const d2 = ((i - 4) * (i - 4) + (j - 4) * (j - 4)) * 16;
@@ -309,11 +324,11 @@ function massive(st, m) {
 function load(st) {
   const r1 = rnd32(), r2 = rnd32(), r3 = rnd32();
   st.rS = F(F(2) + F(F(1.3) * F((r1 & 0xffff) * INV16)));
-  st.jM = F(F(0.9) + F(F(0.2) * F((r1 >>> 16) * INV16)));
-  st.jP = F(F(F((r2 & 0xffff) * INV16) - F(0.5)) * F(0.14));
-  st.gust = F(F(F((r2 >>> 16) * INV16) - F(0.5)) * F(12));
-  st.hold = 600000 + (r3 & 0xffff) * 14;
-  st.rwUs = 2400000 + (r3 >>> 16) * 12;
+  st.jM = F(F(0.84) + F(F(0.32) * F((r1 >>> 16) * INV16)));
+  st.jP = F(F(F((r2 & 0xffff) * INV16) - F(0.5)) * F(0.22));
+  st.gust = F(F(F((r2 >>> 16) * INV16) - F(0.5)) * F(18));
+  st.hold = 600000 + (r3 & 0xffff) * 36;
+  st.rwUs = 2400000 + (r3 >>> 16) * 18;
   st.loadT = 0;
 }
 
@@ -351,10 +366,10 @@ function windVis(st) {
 function impact(st) {
   const xl = F(PX + st.fx);
   const v = F(Math.sqrt(F(F(st.fvx * st.fvx) + F(st.fvy * st.fvy))));
-  let R = F(F(3) + F(F(0.7 * st.rS) + F(0.035 * v)));
+  let R = F(F(3) + F(F(F(0.7) * st.rS) + F(F(0.035) * v)));
   R = R > 9 ? F(9) : R;
-  let D = F(F(0.9) + F(0.022 * v));
-  D = D < 1.2 ? F(1.2) : D > 3.8 ? F(3.8) : D;
+  let D = F(F(0.9) + F(F(0.022) * v));
+  D = D < F(1.2) ? F(1.2) : D > F(3.8) ? F(3.8) : D;
   const dq = Math.floor(F(D * 256));
   const ir = F(16 / R);
   const x0 = Math.floor(F(xl - R)), x1 = Math.floor(F(xl + R));
@@ -633,9 +648,9 @@ function advance(st, us) {
   st.c5 = (st.c5 + Math.imul(us, 137)) >>> 0;
   st.c6 = (st.c6 + Math.imul(us, 64)) >>> 0;
   const wq = Math.floor(F(windVis(st) * 256));
-  st.cph[0] = (st.cph[0] + (((2 + ((wq * 128) >> 16)) * us) >> 12)) | 0;
-  st.cph[1] = (st.cph[1] + (((3 + ((wq * 190) >> 16)) * us) >> 12)) | 0;
-  st.cph[2] = (st.cph[2] + (((1 + ((wq * 90) >> 16)) * us) >> 12)) | 0;
+  st.cph[0] = (st.cph[0] + (((2 + ((wq * 190) >> 16)) * us) >> 12)) | 0;
+  st.cph[1] = (st.cph[1] + (((3 + ((wq * 280) >> 16)) * us) >> 12)) | 0;
+  st.cph[2] = (st.cph[2] + (((1 + ((wq * 130) >> 16)) * us) >> 12)) | 0;
   st.acc += us;
   while (st.acc >= STEP_US) {
     st.acc -= STEP_US;
@@ -873,6 +888,12 @@ export function draw(display, params) {
     }
   }
 
+  // ---- stars, each twinkling on its own beat
+  for (let i = 0; i < NS; i++) {
+    const a = 70 + (((SIN[(((st.c5 >>> 22) * (9 + (i & 3) * 3)) + SPT[i]) & 1023] + 16384) * 90) >> 15);
+    over((SYT[i] * W + SXT[i]) * 3, 226, 214, 255, a);
+  }
+
   // ---- three streaks of cloud, dark on top and lit orange underneath
   for (let i = 0; i < 3; i++) {
     const hw = 14 + i * 4;
@@ -967,7 +988,7 @@ export function draw(display, params) {
       const sa = age0 - j;
       if (sa < NTAIL) {
         const x = st.pxq[base + j] >> 4, y = st.pyq[base + j] >> 4;
-        if (sa < 64 && (sa & 3) === 0) halo(x, y, 255, 120, 56, (TS[sa] * 70) >> 8);
+        if (sa < 64 && (sa & 3) === 0) halo(x, y, 255, 120, 56, (TS[sa] * 110) >> 8);
         if (sa >= 20 && (sa & 1) === 1) continue;
         stamp(sa < 10 ? KL : sa < 36 ? KM : KS, x, y, TC[sa * 3], TC[sa * 3 + 1], TC[sa * 3 + 2], TS[sa]);
       } else if ((j & 3) === 0) {
@@ -1003,6 +1024,34 @@ export function draw(display, params) {
   line(pxq, pyq, fxq2, gyq, 40, 22, 26, 256, 2);
   line(fxq + 3 * 16 + 6, gyq - 10 * 16, fxq2 - 3 * 16 - 6, gyq - 10 * 16, 40, 22, 26, 256, 1);
   line(fxq - 16, gyq - 4, fxq2 + 16, gyq - 4, 34, 18, 24, 256, 2);
+
+  // the pennant on the mast above the axle: it hangs in a calm and streams out downwind, waving
+  {
+    const mxq = pxq, myq = (PY - 10) * 16 + 8;
+    line(pxq, pyq, mxq, myq, 52, 36, 40, 256, 0);
+    const wl = Math.floor(windVis(st));
+    const aw = (wl < 0 ? -wl : wl) > 18 ? 18 : (wl < 0 ? -wl : wl);
+    const sx = (wl < 0 ? -aw : aw) * 14 >> 4;
+    const sy = 12 - ((aw * 5) >> 4);
+    let fx = mxq, fy = myq;
+    for (let k = 0; k < 12; k++) {
+      const wv = (SIN[((st.c5 >>> 22) + k * 70) & 1023] * 7) >> 14;
+      fx += sx + wv;
+      fy += sy + (k > 0 ? wv : 0);
+      const u = k * 21;
+      const xi = fx >> 4, yi = fy >> 4;
+      const sz = k < 4 ? 3 : k < 8 ? 2 : 1;
+      for (let dj = 0; dj < sz; dj++)
+        for (let di = 0; di < sz; di++) {
+          const xx = xi + di, yy = yi + dj;
+          if (xx < 0 || xx >= W || yy < 0 || yy >= H) continue;
+          const p = (yy * W + xx) * 3;
+          fb[p] = 255 - (u >> 3);
+          fb[p + 1] = 214 - ((u * 120) >> 8);
+          fb[p + 2] = 140 - ((u * 80) >> 8);
+        }
+    }
+  }
 
   // the catch: a stake in the ground under the tip, and the ring that holds the tip down
   if (st.ph === 0) {
@@ -1073,8 +1122,8 @@ export function draw(display, params) {
     if (scy > (PY * 16 + 8) + toQ(F(HP - st.rS))) scy = (PY * 16 + 8) + toQ(F(HP - st.rS));
   }
   if (st.ph === 0 && st.loadT < 350000) {
-    const u = (350000 - st.loadT) / 350000;
-    scy -= Math.floor(u * u * 18 * 16);
+    const u = F((350000 - st.loadT) / 350000);
+    scy -= Math.floor(F(F(F(u * u) * 18) * 16));
   }
   line(tipx, tipy, scx, scy, 70, 44, 34, st.ph < 3 ? 256 : 200, 1);
   // the pin on the arm's tip, tilted as the knob says
@@ -1086,7 +1135,8 @@ export function draw(display, params) {
   }
   if (st.fly) {
     const wX = toQ(F(PX + st.fx)), wY = toQ(F(PY - st.fy));
-    glow(wX, wY, 128, 255, 150, 60, 120);
+    glow(wX, wY, 240, 255, 130, 60, 90);
+    glow(wX, wY, 128, 255, 160, 70, 150);
     blob(wX, wY, rq + 18, 255, 150, 60, 230, 1);
     blob(wX, wY, rq, 255, 236, 190, 256, 1);
     blob(wX - (rq >> 2), wY - (rq >> 2), rq >> 1, 255, 252, 236, 220, 1);
