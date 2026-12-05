@@ -323,7 +323,7 @@ void draw() {
   for (int q = 0; q < 128; q++) FLM[q] = 256 + ((SIN[(fl + q * 32) & 4095] * fa) >> 14);
   // the folds
   const int burst = bage >= 0 ? BE[imin(255, bage / 43000)] : 0;
-  const int famp = 16 + ((fo * 110) >> 8) + ((s * 30) >> 8) + ((burst * 30) >> 8);
+  const int famp = ((16 + ((fo * 110) >> 8) + ((s * 30) >> 8) + ((burst * 30) >> 8)) * (g < 128 ? 256 : 256 - (((g - 128) * 120) >> 7))) >> 8;
   const int lq = 330 + ((fo * 560) >> 8);
   const int ph1 = (int)(cF1 >> 20), ph2 = (int)(cF2 >> 20), ph3 = (int)(cF3 >> 20);
   const int a1 = famp, a2 = (famp * 150) >> 8, a3 = (famp * 90) >> 8;

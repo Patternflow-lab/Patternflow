@@ -298,7 +298,8 @@ export function draw(display, params) {
   for (let q = 0; q < 128; q++) FLM[q] = 256 + ((SIN[(fl + q * 32) & 4095] * fa) >> 14);
   // the folds
   const burst = st.bage >= 0 ? BE[Math.min(255, Math.floor(st.bage / 43000))] : 0;
-  const famp = 16 + ((fo * 110) >> 8) + ((s * 30) >> 8) + ((burst * 30) >> 8);
+  // overhead the folds stop reading as petals: from half Gaze up they fade to half
+  const famp = ((16 + ((fo * 110) >> 8) + ((s * 30) >> 8) + ((burst * 30) >> 8)) * (g < 128 ? 256 : 256 - (((g - 128) * 120) >> 7))) >> 8;
   const lq = 330 + ((fo * 560) >> 8);
   const ph1 = st.cF1 >>> 20, ph2 = st.cF2 >>> 20, ph3 = st.cF3 >>> 20;
   const a1 = famp, a2 = (famp * 150) >> 8, a3 = (famp * 90) >> 8;
