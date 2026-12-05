@@ -14,9 +14,9 @@
 // Knob 1: Traps. How many traps stand in the bog: 1 to 6, 3 at the opening 0 (the knob runs -2 to 3, one trap at -2). A new count lays the bog out again and lets it run for a minute and a half, so it opens mixed: one trap is 27 LED long, six are 15, and each trap lies at its own angle.
 // Knob 2: Memory. How long a touch is remembered: the charge leaks away with a time constant of 2 s at 0, 8.9 s at the opening 2 and 40 s at 4. Short, one midge touching twice in a row does not shut a trap and the traps stay open and twitch; long, a slow walk is enough and the traps spend most of their time shut.
 // Knob 3: Hairs. How much charge shuts a trap, in touches: one touch at -1 (every trap is always shutting), two at the opening 0, four at 2, where a trap needs four touches in a quick run and mostly only twitches. A trap's charge counts each touch as 1 and shuts at the count minus a half.
-// Knob 4: Midges. How many midges are on the wing: 6 at -1, 28 at the opening 0.06 and 48 at 1. Few, a trap waits a long time for a visitor; many, the traps shut as soon as they reopen and the shut ones hold a pile of fading prey.
+// Knob 4: Midges. How many midges are on the wing: 10 at -1, 30 at the opening 0.06 and 48 at 1. Few, a trap waits a long time for a visitor; many, the traps shut as soon as they reopen and the shut ones hold a pile of fading prey.
 //
-// The picture. The panel looks straight down on a bog floor of dark brown and olive peat with patches of moss. Each trap is two lobes hinged at the base of a leaf: open, they are a V of two ovals, red inside with a lime rim, a fringe of cilia and three trigger hairs on each lobe; shut, they are one narrow lens with a seam of cilia that interlock at the tip. The leaf stalk lies behind the hinge.
+// The picture. The panel looks straight down on a bog floor of dark brown and olive peat with patches of moss. Each trap is two lobes hinged at the base of a leaf: open, they are a V of two ovals, red inside with a lime rim, a fringe of cilia and three trigger hairs on each lobe; shut, they are one narrow lens with a seam of cilia that interlock at the tip. The leaf stalk lies behind the hinge. Light drifts over the bog in slow bands that take 37 to 89 s to cross, and each lobe breathes a little on its own clock, so the picture is never the same twice in a minute.
 //
 // The count. Each trap keeps a charge. A touch on a trigger hair adds 1 and the charge leaks away with the Memory time, so two touches shut a trap only if the second comes soon after the first. The tips of the hairs glow lime and brighter as the charge climbs, and a trap close to its limit holds its breath: the rim brightens and the lobes draw in a little. Every touch makes the trap twitch, a quick narrowing that relaxes in a second. A trap that is not shut also gets a drop of dew now and then, a false touch with a blue-white flash, 10 to 50 s apart.
 //
@@ -187,10 +187,11 @@ for (let y = 0; y < H; y++)
 function newState() {
   return {
     ready: false, n: 0, nmid: 0, tau: 8944000, th: 98304,
+    c1: 0x2545f491, c2: 0x9b05688c, c3: 0x510e527f, c4: 0xc3a5c85c,
     tx: new Int32Array(NT), ty: new Int32Array(NT), tax: new Int32Array(NT), tL: new Int32Array(NT),
     mode: new Int32Array(NT), ov: new Int32Array(NT), tw: new Int32Array(NT), chg: new Int32Array(NT),
     tT: new Int32Array(NT), tDig: new Int32Array(NT), tRe: new Int32Array(NT),
-    tPh: new Uint32Array(NT), tPi: new Uint32Array(NT), tSf: new Int32Array(NT),
+    tPh: new Uint32Array(NT), tPi: new Uint32Array(NT), tBr: new Uint32Array(NT), tBi: new Uint32Array(NT), tSf: new Int32Array(NT),
     tDew: new Int32Array(NT), tDewA: new Int32Array(NT), tDewH: new Int32Array(NT), prey: new Int32Array(NT),
     dcx: new Int32Array(NT), dcy: new Int32Array(NT), dr2: new Int32Array(NT),
     tens: new Int32Array(NT), eff: new Int32Array(NT), rho: new Int32Array(NT),
@@ -263,7 +264,7 @@ function geom(st, i) {
     tens = (tens * tens) >> 8;
   }
   st.tens[i] = tens;
-  const e = clampi(st.ov[i] - st.tw[i] - ((tens * 24) >> 8), 0, 255);
+  const e = clampi(st.ov[i] - st.tw[i] - ((tens * 24) >> 8) - (((SIN[st.tBr[i] >>> 22] + 16384) * 26) >> 15), 0, 255);
   st.eff[i] = e;
   const rho = (RHO_MAX * (e + 1)) >> 8;
   st.rho[i] = rho;
@@ -316,6 +317,8 @@ function layout(st) {
     st.tT[i] = 0;
     st.tSf[i] = 0;
     st.tPh[i] = 0;
+    st.tBr[i] = rnd32();
+    st.tBi[i] = Math.floor(4294967296 / (9000000 + rr(7000000)));
     st.prey[i] = 0;
     st.tDew[i] = 3000000 + rr(25000000);
     st.tDewA[i] = 1000000000;
@@ -371,6 +374,7 @@ function trapStep(st, i, us) {
   }
   if (st.tDewA[i] < 1000000000) st.tDewA[i] += us;
   st.tPh[i] = (st.tPh[i] + Math.imul(st.tPi[i], us)) >>> 0;
+  st.tBr[i] = (st.tBr[i] + Math.imul(st.tBi[i], us)) >>> 0;
   st.tDew[i] -= us;
   if (st.tDew[i] <= 0) {
     st.tDew[i] = 10000000 + rr(40000000);
@@ -521,7 +525,7 @@ export function update(dt, input, params) {
   const fr = Math.floor((pos - k0) * 256);
   st.tau = TAU[k0] + (((TAU[k0 + 1] - TAU[k0]) * fr) >> 8);
   st.th = Math.floor((1.5 + hv) * 65536);
-  st.nmid = Math.floor(6 + 21 * (mv + 1) + 0.5);
+  st.nmid = Math.floor(10 + 19 * (mv + 1) + 0.5);
   if (!st.ready || n !== st.n) {
     const first = !st.ready;
     st.n = n;
@@ -531,6 +535,10 @@ export function update(dt, input, params) {
     st.ready = true;
   }
   const us = Math.min(US_CAP, Math.round(dt * 1e6));
+  st.c1 = (st.c1 + Math.imul(us, 116)) >>> 0;
+  st.c2 = (st.c2 + Math.imul(us, 81)) >>> 0;
+  st.c3 = (st.c3 + Math.imul(us, 60)) >>> 0;
+  st.c4 = (st.c4 + Math.imul(us, 48)) >>> 0;
   stepSim(st, us);
 }
 
@@ -541,6 +549,8 @@ const SEAM = [120, 184, 64];
 const PET = [34, 76, 24];
 const PETV = [66, 118, 38];
 const LIM = new Int32Array(129);
+const SHX = new Int32Array(W);
+const SHY = new Int32Array(H);
 
 function put(display, x, y, r, g, b) {
   if (x < 0 || y < 0 || x >= W || y >= H) return;
@@ -568,7 +578,8 @@ function drawTrap(st, i, display) {
   let fr = 200 + ((tens * 55) >> 8);
   if (mode === DIGEST) {
     const p = (SIN[st.tPh[i] >>> 22] + 16384) >> 7;
-    fi = 110 + ((p * 145) >> 8);
+    const gl = 150 + Math.floor((st.tT[i] * 105) / st.tDig[i]);
+    fi = (gl * (110 + ((p * 145) >> 8))) >> 8;
     fr = 190;
   } else if (mode === REOPEN) {
     fi = 150 + ((st.ov[i] * 105) >> 8);
@@ -652,11 +663,21 @@ function drawTrap(st, i, display) {
 export function draw(display, params) {
   if (!params.st || !params.st.ready) update(0, null, params);
   const st = params.st;
-  for (let y = 0, p = 0; y < H; y++)
+  // light drifting over the floor: broad bands across and down, on four clocks of 37, 53, 71 and 89 s
+  const a1 = st.c1 >>> 22;
+  const a2 = st.c2 >>> 22;
+  const a3 = st.c3 >>> 22;
+  const a4 = st.c4 >>> 22;
+  for (let x = 0; x < W; x++) SHX[x] = (16 * SIN[(a1 + 7 * x) & 1023] + 12 * SIN[(a2 - 4 * x) & 1023]) >> 14;
+  for (let y = 0; y < H; y++) SHY[y] = (16 * SIN[(a3 + 5 * y) & 1023] + 12 * SIN[(a4 - 2 * y) & 1023]) >> 14;
+  for (let y = 0, p = 0; y < H; y++) {
+    const fy = 256 + SHY[y];
     for (let x = 0; x < W; x++) {
       const k = BGI[p++] * 3;
-      display.setPixel(x, y, BGC[k], BGC[k + 1], BGC[k + 2]);
+      const f = fy + SHX[x];
+      display.setPixel(x, y, (BGC[k] * f) >> 8, (BGC[k + 1] * f) >> 8, (BGC[k + 2] * f) >> 8);
     }
+  }
   const n = st.n;
   for (let i = 0; i < n; i++) drawTrap(st, i, display);
   for (let i = 0; i < n; i++) {

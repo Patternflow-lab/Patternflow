@@ -17,12 +17,12 @@
 // trap paints only the LEDs of its own box: one table read for the distance
 // and one for the angle, one compare against the lobe's reach at that angle
 // (a 129-entry table the trap rebuilds each frame from its opening), and a
-// palette read for what the compare lets through. Six traps at 15 LED cover
-// about 5,800 LEDs, one at 27 about 3,000. The state (48 midges, six traps and
+// palette read for what the compare lets through. Six traps at 15 LED visit
+// at most 7,350 LEDs, one at 27 at most 3,500. The state (48 midges, six traps and
 // their 36 hairs) is a few hundred integers, stepped once a frame: each midge
 // is a move and a handful of compares, each trap a leak and a timer. No libm
 // call runs after setup(), nothing is allocated, and the statics come to about
-// 21 KB. The first frame, and the first after Traps changes, runs the count
+// 23 KB. The first frame, and the first after Traps changes, runs the count
 // for 90 s at 10 steps a second, about 900 steps of the same code. The clocks
 // are 32-bit integers.
 
@@ -92,6 +92,9 @@ int32_t TAU[34];
 uint8_t BGI[W * H];
 uint8_t BGC[33 * 3];
 int32_t LIM[129];
+int32_t SHX[W];
+int32_t SHY[H];
+uint32_t c1 = 0x2545f491u, c2 = 0x9b05688cu, c3 = 0x510e527fu, c4 = 0xc3a5c85cu;
 
 bool ready = false;
 int nTrap = 0, nMid = 0;
@@ -100,7 +103,7 @@ int32_t tau = 8944000, th = 98304;
 int tx[NT], ty[NT], tax[NT], tL[NT];
 int tmode[NT], tov[NT], ttw[NT], tchg[NT];
 int tT[NT], tDig[NT], tRe[NT];
-uint32_t tPh[NT], tPi[NT];
+uint32_t tPh[NT], tPi[NT], tBr[NT], tBi[NT];
 int tSf[NT], tDew[NT], tDewA[NT], tDewH[NT], tprey[NT];
 int dcx[NT], dcy[NT], dr2[NT];
 int ttens[NT], teff[NT], trho[NT];
@@ -295,7 +298,7 @@ static void geom(int i) {
     tens = (tens * tens) >> 8;
   }
   ttens[i] = tens;
-  const int e = clampi(tov[i] - ttw[i] - ((tens * 24) >> 8), 0, 255);
+  const int e = clampi(tov[i] - ttw[i] - ((tens * 24) >> 8) - (((SIN[tBr[i] >> 22] + 16384) * 26) >> 15), 0, 255);
   teff[i] = e;
   const int rho = (RHO_MAX * (e + 1)) >> 8;
   trho[i] = rho;
@@ -348,6 +351,9 @@ static void layout() {
     tT[i] = 0;
     tSf[i] = 0;
     tPh[i] = 0;
+    tBr[i] = rnd32();
+    const int brp = 9000000 + rr(7000000);
+    tBi[i] = (uint32_t)(4294967296ULL / (uint64_t)brp);
     tprey[i] = 0;
     tDew[i] = 3000000 + rr(25000000);
     tDewA[i] = 1000000000;
@@ -413,6 +419,7 @@ static void trapStep(int i, int us) {
   }
   if (tDewA[i] < 1000000000) tDewA[i] += us;
   tPh[i] += tPi[i] * (uint32_t)us;
+  tBr[i] += tBi[i] * (uint32_t)us;
   tDew[i] -= us;
   if (tDew[i] <= 0) {
     tDew[i] = 10000000 + rr(40000000);
@@ -565,7 +572,7 @@ void update(float dt, const InputFrame& input) {
   const int fr = (int)((pos - (float)k0) * 256.0f);
   tau = TAU[k0] + (((TAU[k0 + 1] - TAU[k0]) * fr) >> 8);
   th = (int32_t)((1.5f + hairs) * 65536.0f);
-  nMid = PFMath::ifloor(6.0f + 21.0f * (midges + 1.0f) + 0.5f);
+  nMid = PFMath::ifloor(10.0f + 19.0f * (midges + 1.0f) + 0.5f);
   if (!ready || n != nTrap) {
     const bool first = !ready;
     nTrap = n;
@@ -577,6 +584,10 @@ void update(float dt, const InputFrame& input) {
   }
   uint32_t us = (uint32_t)(dt * 1000000.0f + 0.5f);
   if (us > (uint32_t)US_CAP) us = (uint32_t)US_CAP;
+  c1 += us * 116u;
+  c2 += us * 81u;
+  c3 += us * 60u;
+  c4 += us * 48u;
   stepSim((int)us);
 }
 
@@ -603,7 +614,8 @@ static void drawTrap(int i) {
   int fr = 200 + ((tens * 55) >> 8);
   if (mode == DIGEST) {
     const int p = (SIN[tPh[i] >> 22] + 16384) >> 7;
-    fi = 110 + ((p * 145) >> 8);
+    const int gl = 150 + (int)(((int64_t)tT[i] * 105) / tDig[i]);
+    fi = (gl * (110 + ((p * 145) >> 8))) >> 8;
     fr = 190;
   } else if (mode == REOPEN) {
     fi = 150 + ((tov[i] * 105) >> 8);
@@ -700,11 +712,18 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  for (int y = 0, p = 0; y < H; y++)
+  // light drifting over the floor: broad bands across and down, on four clocks of 37, 53, 71 and 89 s
+  const int a1 = (int)(c1 >> 22), a2 = (int)(c2 >> 22), a3 = (int)(c3 >> 22), a4 = (int)(c4 >> 22);
+  for (int x = 0; x < W; x++) SHX[x] = (16 * SIN[(a1 + 7 * x) & 1023] + 12 * SIN[(a2 - 4 * x) & 1023]) >> 14;
+  for (int y = 0; y < H; y++) SHY[y] = (16 * SIN[(a3 + 5 * y) & 1023] + 12 * SIN[(a4 - 2 * y) & 1023]) >> 14;
+  for (int y = 0, p = 0; y < H; y++) {
+    const int fy = 256 + SHY[y];
     for (int x = 0; x < W; x++) {
       const int k = BGI[p++] * 3;
-      PFCanvas::setPixel(x, y, BGC[k], BGC[k + 1], BGC[k + 2]);
+      const int f = fy + SHX[x];
+      PFCanvas::setPixel(x, y, (uint8_t)((BGC[k] * f) >> 8), (uint8_t)((BGC[k + 1] * f) >> 8), (uint8_t)((BGC[k + 2] * f) >> 8));
     }
+  }
   const int n = nTrap;
   for (int i = 0; i < n; i++) drawTrap(i);
   for (int i = 0; i < n; i++) {
