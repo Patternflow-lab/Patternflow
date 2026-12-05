@@ -51,7 +51,7 @@ constexpr int RMAX8 = 36 * 256;  // range at 45 degrees, Q8 LED
 constexpr int T45 = 58 * 256;    // flight time at 45 degrees and full speed, Q8 steps
 constexpr int RET_US = 122880;   // the snap back
 constexpr int TICK_US = 49152;   // a tick's move
-constexpr int DRY_STEPS = 18;    // the wetness falls by one every 18 steps
+constexpr int DRY_STEPS = 16;    // the wetness falls by one every 16 steps
 constexpr int SPLASH = 6;        // steps a splash lives
 
 const int HX[NH] = {24, 41, 25};
@@ -129,9 +129,9 @@ void setup() {
     SIN[i] = q == 0 ? QS[j] : q == 1 ? QS[256 - j] : q == 2 ? -QS[j] : -QS[256 - j];
   }
   // colour by wetness: dry straw, damp, emerald, deep emerald, a mint sheen on the wettest
-  static const int D[3] = {230, 210, 154}, E1[3] = {6, 126, 64}, E2[3] = {0, 86, 50}, SH[3] = {170, 255, 215};
+  static const int D[3] = {230, 210, 154}, E1[3] = {6, 114, 60}, E2[3] = {0, 74, 46}, SH[3] = {170, 255, 215};
   for (int w = 0; w < 256; w++) {
-    const int t1 = smooth(w, 6, 120), t2 = smooth(w, 120, 215), t3 = smooth(w, 165, 250);
+    const int t1 = smooth(w, 6, 120), t2 = smooth(w, 120, 215), t3 = smooth(w, 175, 250);
     for (int c = 0; c < 3; c++) {
       int v = D[c] + (((E1[c] - D[c]) * t1) >> 8);
       v += ((E2[c] - v) * t2) >> 8;
@@ -207,7 +207,7 @@ static int heading(int h) {
   const int disp = from[h] + (((to[h] - from[h]) * s) >> 8);
   const int k = h * 2;
   const int centre = BASE[h] + ((SIN[ch[k] >> 22] * 9000) >> 14) + ((SIN[ch[k + 1] >> 22] * 5000) >> 14);
-  return full ? disp : centre + disp - (arc >> 1);
+  return centre + disp - (full ? 0 : arc >> 1);
 }
 
 // A new droplet. The JavaScript's two Math.random() draws, in the same order, as 32-bit draws.
@@ -327,7 +327,7 @@ void update(float dt, const InputFrame& input) {
   arc = (int)(arcDeg * 182.0444f + 0.5f);
   bk = (int)(breakup * 256.0f);
   rate = (((26 << 8) + 24 * bk) * 1074) >> 8;
-  amp = 100 - ((20 * bk) >> 8);
+  amp = 100 - ((45 * bk) >> 8);
   if (!ready) {
     ready = true;
     for (int h = 0; h < NH; h++) {
@@ -420,8 +420,8 @@ void draw() {
       const int m = (MOW[((x + 2 * y) >> 1) & 15] * (256 + ((gx[x] * gyv) >> 11))) >> 8;
       const int c = w * 3;
       int r = (COL[c] * m) >> 8, g = (COL[c + 1] * m) >> 8, b = (COL[c + 2] * m) >> 8;
-      if (w >= 175) {
-        const int sh = (GLINT[((x * 3 + y * 2 + (gph >> 2)) >> 3) & 31] * (w - 170)) >> 8;
+      if (w >= 185) {
+        const int sh = (GLINT[((x * 3 + y * 2 + (gph >> 2)) >> 3) & 31] * (w - 180)) >> 7;
         r += sh; g += sh; b += sh;
       }
       fb[p] = (uint8_t)(r > 255 ? 255 : r);

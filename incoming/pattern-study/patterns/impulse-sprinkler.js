@@ -11,16 +11,16 @@
 // @matrix 64x128
 // @knobs Elevation=24..66, Ratchet=0.2..60, Arc=180..360, Breakup=0..1
 //
-// Knob 1: Elevation. The nozzle angle in degrees, 20 when it opens, 70 at the top. A jet of fixed speed lands at v squared times sin(2 theta) over g, so the ring is at its widest, 34 LED, at 45 degrees and the same 22 LED at both ends: 20 degrees is a flat fast streak that lands after 0.5 s, 70 a slow high lob that glints at its top and lands after 1.2 s. Turning it moves the wet ring in and out.
-// Knob 2: Ratchet. The degrees a head turns at each tick, 1 at the bottom and 2 when it opens, 24 at the top. Small steps sweep a smooth wet fan; large ones leave separate spokes of wet turf with dry grass between them, a comb of rays (at 24 degrees and a full circle, fifteen spokes).
-// Knob 3: Arc. The angle each head sweeps before it whips back, 135 degrees when it opens, 360 at the top. A part circle wets a wedge and the return throws no water; from 358 degrees up a head never turns back and wets a full ring. Each wedge's middle wanders round on its own slow clock, so wedges from different heads cross and overlap.
-// Knob 4: Breakup. How far the jet breaks into droplets, 0.06 when it opens. At 0 the jet is whole and every droplet lands at full range, one tight ring; at 1 the speeds spread so droplets land all along the radius, filling the disc round the head, and the head throws twice as many.
+// Knob 1: Elevation. The nozzle angle in degrees, 24 when it opens, 66 at the top. A jet of fixed speed lands at v squared times sin(2 theta) over g, so the ring is at its widest, 33 to 38 LED depending on the head, at 45 degrees and some 27 LED at both ends: 24 degrees is a flat fast streak that lands after 0.5 s, 66 a slow high lob of separate dots that glint at the top of their flight and land after 1.2 s. Turning it moves the wet rings in and out.
+// Knob 2: Ratchet. The degrees a head turns at each tick, 0.2 at the bottom, 2 when it opens, 60 at the top. A fraction of a degree and the head hardly turns, so a short wet comet trails it; a few degrees sweep a smooth wet fan; large steps leave separate spokes of wet turf with dry grass between them, a comb of rays (at 60 degrees and a full circle, six spokes a head).
+// Knob 3: Arc. The angle each head sweeps before it whips back, 180 degrees when it opens, 360 at the top. A part circle wets a wedge and the return throws no water; from 357 degrees up a head never turns back and wets a full ring. Each head's wedge, or its comb of spokes, wanders round on two slow clocks of its own, so wedges from different heads cross and overlap.
+// Knob 4: Breakup. How far the jet breaks into droplets, 0.06 when it opens. At 0 the jet is whole and every droplet lands at full range, one tight ring; at 1 the speeds spread so droplets land all along the radius, filling the disc round the head, and the head throws nearly twice as many, each wetting a little less.
 //
-// The picture. A lawn from above, 64 by 128 LED, with the heads at (23, 23), (42, 63) and (26, 104), each reaching a different share of the range so the rings do not match. Dry grass is pale straw-gold with faint diagonal mowing stripes, wet grass is deep emerald, and very wet turf gets a mint sheen that drifts slowly across it. A droplet in flight is white-cyan with a short streak and shows its height as brightness; where it lands it leaves a quick splash and wets a patch of two to three LED.
+// The picture. A lawn from above, 64 by 128 LED, with the heads at (24, 26), (41, 64) and (25, 102), each reaching a different share of the range so the rings do not match. Dry grass is pale straw-gold with faint diagonal mowing stripes and a warm glow that follows the sun across it, wet grass is deep emerald, and very wet turf, where a fresh landing or two sweeps overlap, goes mint with a highlight that drifts slowly over it. A droplet in flight is white-cyan with a short streak and shows its height as brightness; where it lands it leaves a quick splash and wets a patch two to three LED in radius. Each head is a dark disc with a light arm that points where the jet goes.
 //
-// The model. Heads tick every 0.19, 0.23 and 0.29 s (each tick a little early or late), each head's wedge centre drifts on two slow clocks of its own, and a shared wind that changes on clocks of 84 and 91 s carries every droplet sideways while it flies. A droplet flies on a straight path seen from above, in whole numbers, and lands after 2 v sin(theta) / g; its height is the parabola over that time. The wetness is one byte a LED. A landing raises it toward 255 with a soft kernel; every 0.2 s it falls by one, a little more where the sun stands, and the sun wanders across the lawn on clocks of 105 and 72 s. Drying is straight down rather than a slow exponential, so wet edges stay sharp and a spoke dries from its thin end. The opening has 60 s of history: the first update runs 3664 model steps of 1/61 s with no drawing.
+// The model. Heads tick every 0.19, 0.23 and 0.29 s (each tick a little early or late), each head's centre of sweep drifts on two slow clocks of its own (98 and 41 s, 67 and 116 s, 81 and 61 s), and a shared wind on clocks of 84 and 91 s carries every droplet sideways while it flies. A droplet flies on a straight path seen from above, in whole numbers, and lands after 2 v sin(theta) / g; its height is the parabola over that time. The wetness is one byte a LED. A landing raises it toward 255 with a soft kernel; every 0.26 s it falls by one, so a full wetness lasts 67 s, and by one more now and then near the sun, which wanders over the lawn on clocks of 105 and 72 s. Drying is straight down rather than a slow exponential, so wet edges stay sharp and a spoke dries from its thin end. The opening has 60 s of history: the first update runs 3664 model steps of 1/61 s with no drawing, at the knobs in force.
 //
-// Device twin: impulse-sprinkler.h draws the same frames. Everything is whole numbers on a 1024 step sine (carried as a quarter table of numbers so the twin and this file match to the LED), one 8 KB wetness field, one 24 KB frame and a pool of 160 droplets; each droplet costs two 32-bit random draws, each tick one.
+// Device twin: impulse-sprinkler.h draws the same frames, to the LED. Everything is whole numbers on a 1024 step sine (carried as a quarter table of numbers so the twin and this file agree), one 8 KB wetness field, one 24 KB frame and a pool of 160 droplets; each droplet costs two 32-bit random draws, each tick one.
 
 const W = 64;
 const H = 128;
@@ -39,7 +39,7 @@ const RMAX8 = 36 * 256; // range at 45 degrees, Q8 LED
 const T45 = 58 * 256; // flight time at 45 degrees and full speed, Q8 steps
 const RET_US = 122880; // the snap back
 const TICK_US = 49152; // a tick's move
-const DRY_STEPS = 18; // the wetness falls by one every 18 steps
+const DRY_STEPS = 16; // the wetness falls by one every 16 steps
 const SPLASH = 6; // steps a splash lives
 
 const clampi = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -66,9 +66,9 @@ function smooth(w, a, b) {
 // colour by wetness: dry straw, damp, emerald, deep emerald, a mint sheen on the wettest
 const COL = new Uint8Array(256 * 3);
 {
-  const D = [230, 210, 154], E1 = [6, 126, 64], E2 = [0, 86, 50], SH = [170, 255, 215];
+  const D = [230, 210, 154], E1 = [6, 114, 60], E2 = [0, 74, 46], SH = [170, 255, 215];
   for (let w = 0; w < 256; w++) {
-    const t1 = smooth(w, 6, 120), t2 = smooth(w, 120, 215), t3 = smooth(w, 165, 250);
+    const t1 = smooth(w, 6, 120), t2 = smooth(w, 120, 215), t3 = smooth(w, 175, 250);
     for (let c = 0; c < 3; c++) {
       let v = D[c] + (((E1[c] - D[c]) * t1) >> 8);
       v += ((E2[c] - v) * t2) >> 8;
@@ -89,7 +89,7 @@ function newState() {
     ready: false, acc: 0,
     wet: new Uint8Array(W * H), fb: new Uint8Array(W * H * 3),
     // the knobs, as whole numbers
-    elev: 68, rq: 364, arc: 24576, bk: 15, rate: 0, amp: 0,
+    elev: 68, rq: 364, arc: 32768, bk: 15, rate: 0, amp: 0,
     // heads
     tick: [0, 0, 0], pos: [0, 0, 0], from: [0, 0, 0], to: [0, 0, 0], animT: [0, 0, 0], animD: [1, 1, 1],
     ret: [false, false, false], sacc: [0, 0, 0],
@@ -165,7 +165,7 @@ function heading(st, h) {
   const disp = st.from[h] + (((st.to[h] - st.from[h]) * s) >> 8);
   const k = h * 2;
   const centre = BASE[h] + ((SIN[st.ch[k] >>> 22] * 9000) >> 14) + ((SIN[st.ch[k + 1] >>> 22] * 5000) >> 14);
-  return full ? disp : centre + disp - (st.arc >> 1);
+  return centre + disp - (full ? 0 : st.arc >> 1);
 }
 
 function launch(st, h, phi, wx, wy) {
@@ -286,7 +286,7 @@ function retune(st, kv) {
   st.arc = Math.floor(ar * 182.0444 + 0.5);
   st.bk = Math.floor(bk * 256);
   st.rate = (((26 << 8) + 24 * st.bk) * 1074) >> 8;
-  st.amp = 100 - ((20 * st.bk) >> 8);
+  st.amp = 100 - ((45 * st.bk) >> 8);
 }
 
 export function setup(params) {
@@ -386,8 +386,8 @@ export function draw(display, params) {
       const m = (MOW[((x + 2 * y) >> 1) & 15] * (256 + ((st.gx[x] * gyv) >> 11))) >> 8;
       const c = w * 3;
       let r = (COL[c] * m) >> 8, g = (COL[c + 1] * m) >> 8, b = (COL[c + 2] * m) >> 8;
-      if (w >= 175) {
-        const sh = (GLINT[((x * 3 + y * 2 + (gph >> 2)) >> 3) & 31] * (w - 170)) >> 8;
+      if (w >= 185) {
+        const sh = (GLINT[((x * 3 + y * 2 + (gph >> 2)) >> 3) & 31] * (w - 180)) >> 7;
         r += sh; g += sh; b += sh;
       }
       if (r > 255) r = 255;
