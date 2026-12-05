@@ -21937,7 +21937,7 @@ Trebuchet 과 Snap Domes 와 Flytrap Count 와 Regatta 는 첫 프레임에 미�
 
 ## 353판
 
-351바퀴가 한 판에 다섯을 더했어요. 판 번호는 바퀴 번호에 2 를 더한 353이고 작업 글이 정해 준 수예요. 시작할 때 dev 의 가장 큰 판은 352판이었어요. 열린 PR 은 이 PR 말고 #371, #394, #398, #428, #442, #443, #471, #648 이고, 353판을 맡은 것은 없었어요. 그 가운데 `patterns/` 에 새 파일을 싣는 것은 #394, #428, #471 이고, 아홉 개(`braided-river.js`, `gyre-rings.js`, `kuppers-lortz-domains.js`, `concentric.js`, `dashes.js`, `split.js`, `cleft.js`, `halfstep.js`, `rejoin.js`)는 이번 다섯의 이름과 겹치지 않아요. #648 은 ROUND.md 와 `tools/` 를 고치는 PR 이고 아직 dev 에 없어서, 이 바퀴는 dev 의 ROUND.md 대로 돌았어요.
+351바퀴가 한 판에 다섯을 더했어요. 판 번호는 바퀴 번호에 2 를 더한 353이고 작업 글이 정해 준 수예요. 시작할 때 dev 의 가장 큰 판은 352판이었어요. 열린 PR 은 이 PR 말고 #371, #394, #398, #428, #442, #443, #471, #648 이고, 353판을 맡은 것은 없었어요. 그 가운데 `patterns/` 에 새 파일을 싣는 것은 #394, #428, #471 이고, 아홉 개(`braided-river.js`, `gyre-rings.js`, `kuppers-lortz-domains.js`, `concentric.js`, `dashes.js`, `split.js`, `cleft.js`, `halfstep.js`, `rejoin.js`)는 이번 다섯의 이름과 겹치지 않아요. #648 은 ROUND.md 와 `tools/` 를 고치는 PR 이었고 시작할 때 dev 에 없었어요. 이 바퀴가 도는 동안 dev(`f47e20a`)에 들어갔어요. 새 ROUND.md 는 그때 이미 돌던 바퀴가 시작할 때 읽은 파일대로 다섯을 만들고 끝내라고 해서, 이 바퀴는 다섯으로 끝냈어요. 그 파일과 `tools/` 를 dev 에서 받아 합친 뒤 다섯을 `study.ts --only` 로 다시 쟀고 시간 칸 말고는 같았어요.
 
 앞 바퀴들의 댓글을 읽었어요. 12월 3일 뒤에 올라온 댓글은 저장소 전체에서 여전히 두 개이고, 둘 다 MEMBER 인 hub 가 #626 과 #635 에 남긴 이어받기 알림이에요. 세션이 끊겨 이어받았다는 글이라 이 바퀴가 따를 것은 없었어요. 줄 댓글과 리뷰는 하나도 없었어요.
 
