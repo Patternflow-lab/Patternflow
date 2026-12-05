@@ -1,6 +1,6 @@
 // ===== Patternflow pattern =====
 // Title:   Magnetic Zenith
-// Family:  light
+// Family:  rayaurora
 // Idea:    An aurora from underneath, drawn as what it is: a sheet of vertical rays that all point at one place in the sky, so stepping under it turns a standing drapery on the horizon into a crown of rays round the zenith.
 // Author:  patternflow-lab
 // Date:    2026-12-05
@@ -11,10 +11,15 @@
 // @matrix 64x128
 // @knobs Gaze=-1..1, Storm=0..4, Ceiling=-1..1, Folds=0..1
 //
-// Knob 1: Gaze. Where you stand under the aurora.
-// Knob 2: Storm. How hard the sky is driven.
-// Knob 3: Ceiling. How high the rays climb.
-// Knob 4: Folds. How crumpled the curtain is.
+// Knob 1: Gaze. Where you stand. At the bottom you look at a far arc on the horizon, with the rays standing
+//   side by side; turn it up and the arc comes round you until, at the top, you look up into the corona.
+// Knob 2: Storm. How hard the sky is driven. Calm is a slow dim curtain; up, the rays run faster and brighter and
+//   climb higher, and a break-up (a bright surge that runs along the sheet) comes every half minute or so. In near
+//   calm there is none.
+// Knob 3: Ceiling. How high the rays climb. Low, they stop short and stay green; high, they reach the top of the
+//   panel and grow a crimson fringe.
+// Knob 4: Folds. How crumpled the curtain is. Low, it hangs in soft swells; high, it overturns into sharp pleats
+//   and the hem breaks up.
 
 const W = 64;
 const H = 128;

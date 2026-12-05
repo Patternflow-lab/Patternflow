@@ -7,7 +7,17 @@
 // The device's copy of Magnetic Zenith, in the form Pattern Lab's C++ export
 // writes: one namespace with NAME, KNOB_LABELS, setup(), update() and draw().
 //
-// Cost. To be measured.
+// Cost. A frame is 144 rays at the opening (110 at the far arc, 264 under the
+// crown), each a vertical line in space whose two ends are projected through
+// the camera with two integer divisions apiece, then walked as one straight
+// line of at most 75 steps at the opening (120 with Ceiling and Storm at the
+// top): a table read for the light, one for the flames, three multiplies and a
+// two tap blend into a 48 KB accumulator from PFMem. Rays dimmer than 12 are
+// not drawn. The rows no ray or star touched show only the sky, so the last
+// pass of a 1-2-1 blur and the tone table runs on the rest, and 48 stars cost
+// about 0.4 ms. No libm call runs after setup(), nothing is allocated after it,
+// and the statics come to 16.7 KB. On this PC the estimate is 7.6 ms at the
+// opening and 11.4 ms with every knob at its top.
 
 #pragma once
 #include <Arduino.h>
