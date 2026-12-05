@@ -92,6 +92,9 @@ for (let i = 0; i < 256; i++) {
 // the ghost sphere's fill: dim in the middle, brighter toward the rim
 const FILL = new Uint8Array(256);
 for (let i = 0; i < 256; i++) FILL[i] = 22 + ((i * i * 150) >> 16) + ((i * 40) >> 8);
+// 2^24 over a segment's length in Q4, so a slope is a multiply and not a division
+const RCP = new Int32Array(256);
+for (let i = 1; i < 256; i++) RCP[i] = (16777216 / i) | 0;
 // the ghost sphere's rim, by how far in from the edge, 0 at the edge to 255 where the band ends: a hump near the edge
 const RIMT = new Uint8Array(256);
 for (let i = 0; i < 256; i++) RIMT[i] = (i * (255 - i) * 4) >> 8;
@@ -372,7 +375,10 @@ function splat(xq, yq, rq, cr, cg, cb, k, mode) {
   }
 }
 
-// a ghost sphere: a disc at (xq, yq) Q4 filled at strength k with a rim of strength kr in the outer rw Q4, screened over what is there so overlaps do not clip to white
+const DF = new Uint8Array(64 * 3); // a disc's fill colour by how far out, in 64 steps
+const DR = new Uint8Array(64 * 3); // and its rim colour by how far in from the edge
+const DXQ = new Int32Array(W);
+// a ghost sphere: a disc at (xq, yq) Q4 filled at strength k with a rim of strength kr in the outer 48 Q4, screened over what is there so overlaps do not clip to white
 function disc(xq, yq, rq, cr, cg, cb, k, kr) {
   const r2 = rq * rq;
   const ir = (16777216 / r2) | 0;
@@ -384,19 +390,39 @@ function disc(xq, yq, rq, cr, cg, cb, k, kr) {
   y0 = y0 < 0 ? 0 : y0;
   x1 = x1 > W - 1 ? W - 1 : x1;
   y1 = y1 > H - 1 ? H - 1 : y1;
+  for (let i = 0; i < 64; i++) {
+    const af = (FILL[i * 4 + 2] * k) >> 8;
+    const ar = (RIMT[i * 4 + 2] * kr) >> 8;
+    DF[i * 3] = (cr * af) >> 8;
+    DF[i * 3 + 1] = (cg * af) >> 8;
+    DF[i * 3 + 2] = (cb * af) >> 8;
+    DR[i * 3] = (cr * ar) >> 8;
+    DR[i * 3 + 1] = (cg * ar) >> 8;
+    DR[i * 3 + 2] = (cb * ar) >> 8;
+  }
+  for (let x = x0; x <= x1; x++) {
+    const dx = (x << 4) + 8 - xq;
+    DXQ[x] = dx * dx;
+  }
   for (let y = y0; y <= y1; y++) {
     const dy = (y << 4) + 8 - yq;
     const dy2 = dy * dy;
     let p = (y * W + x0) * 3;
     for (let x = x0; x <= x1; x++, p += 3) {
-      const dx = (x << 4) + 8 - xq;
-      const d2 = dx * dx + dy2;
+      const d2 = DXQ[x] + dy2;
       if (d2 >= r2) continue;
-      let a = (FILL[(d2 * ir) >> 16] * k) >> 8;
+      const q = ((d2 * ir) >> 18) * 3;
+      let r = DF[q], g = DF[q + 1], b = DF[q + 2];
       const e2 = r2 - d2;
-      if (e2 < band) a += (RIMT[(e2 * irb) >> 16] * kr) >> 8;
-      a = a > 255 ? 255 : a;
-      const r = (cr * a) >> 8, g = (cg * a) >> 8, b = (cb * a) >> 8;
+      if (e2 < band) {
+        const u = ((e2 * irb) >> 18) * 3;
+        r += DR[u];
+        g += DR[u + 1];
+        b += DR[u + 2];
+        r = r > 255 ? 255 : r;
+        g = g > 255 ? 255 : g;
+        b = b > 255 ? 255 : b;
+      }
       FB[p] += (r * (255 - FB[p])) >> 8;
       FB[p + 1] += (g * (255 - FB[p + 1])) >> 8;
       FB[p + 2] += (b * (255 - FB[p + 2])) >> 8;
@@ -404,14 +430,45 @@ function disc(xq, yq, rq, cr, cg, cb, k, kr) {
   }
 }
 
+const GRD = new Uint8Array(256 * 3); // the ground's colour by distance from the glow, worked out once a frame
+const DX2 = new Int32Array(W);
 const WOB = new Int32Array(NMAX); // each bead's swing, 0..256, as the hoop loop works it out for the bead loop
 const NV = 32; // vertices round a hoop
 const VX = new Int32Array(NV + 1);
 const VY = new Int32Array(NV + 1);
 const VS = new Int32Array(NV + 1);
-// a soft line of half width hw Q4 along the polyline VX, VY (count segments) with the depth shade of each in VS: one LED step along the long axis, a few rows across, the brighter wins
-function stroke(count, cr, cg, cb, k, hw) {
+// the weights of a soft line across the rows it touches, for each half width (14, 24, 28 and 32 Q4), each of four slopes (the line is thinner across the rows as it tilts) and each of 16 places of its centre inside a row: the first row, how many rows, then their weights
+const SWD = [14, 24, 28, 32];
+const SCF = [247, 229, 210, 191]; // about 256 times the cosine of the slope, taken in the middle of each quarter of the way from flat to 45 degrees
+const STW = new Uint8Array(4 * 4 * 16 * 8);
+for (let hi = 0; hi < 4; hi++) {
+  const hw = SWD[hi];
   const ihw = (65536 / hw) | 0;
+  for (let ci = 0; ci < 4; ci++) {
+    for (let f = 0; f < 16; f++) {
+      const t = ((hi * 4 + ci) * 16 + f) * 8;
+      let first = -1, last = -1;
+      const wv = [0, 0, 0, 0, 0, 0, 0, 0];
+      for (let j = -4; j < 4; j++) {
+        let d = j * 16 + 8 - f;
+        d = d < 0 ? -d : d;
+        const dp = (d * SCF[ci]) >> 8;
+        let w = dp >= hw ? 0 : PROF[(dp * ihw) >> 8];
+        w = w > 255 ? 255 : w < 30 ? 0 : w;
+        wv[j + 4] = w;
+        if (w > 0) {
+          if (first < 0) first = j + 4;
+          last = j + 4;
+        }
+      }
+      STW[t] = first;
+      STW[t + 1] = last - first + 1;
+      for (let k = 0; k < last - first + 1 && k < 6; k++) STW[t + 2 + k] = wv[first + k];
+    }
+  }
+}
+// a soft line of width index hi along the polyline VX, VY (count segments) with the depth shade of each in VS: one LED step along the long axis, the weights of its rows from the table, the brighter wins
+function stroke(count, cr, cg, cb, k, hi) {
   for (let s = 0; s < count; s++) {
     let x0 = VX[s], y0 = VY[s], x1 = VX[s + 1], y1 = VY[s + 1];
     const kk = (k * VS[s]) >> 8;
@@ -427,23 +484,21 @@ function stroke(count, cr, cg, cb, k, hw) {
         dx = -dx;
         dy = -dy;
       }
-      const sl = ((dy * 4096) / dx) | 0;
-      const cf = 256 - ((((ay << 8) / ax | 0) * 75) >> 8);
-      const reach = ((hw << 8) / cf) | 0;
+      const rc = ax < 256 ? RCP[ax] : (16777216 / ax) | 0;
+      const sl = (dy * rc) >> 12;
+      const tb0 = (hi * 4 + (ay >= ax ? 3 : ((ay * rc) >> 22))) * 128;
       let xa = (x0 + 7) >> 4, xb = (x1 - 8) >> 4;
       xa = xa < 0 ? 0 : xa;
       xb = xb > W - 1 ? W - 1 : xb;
       for (let x = xa; x <= xb; x++) {
         const yc = y0 + ((sl * (((x << 4) + 8) - x0)) >> 12);
-        let ya = (yc - reach) >> 4, yb = (yc + reach) >> 4;
-        ya = ya < 0 ? 0 : ya;
-        yb = yb > H - 1 ? H - 1 : yb;
-        for (let y = ya; y <= yb; y++) {
-          let d = ((y << 4) + 8) - yc;
-          d = d < 0 ? -d : d;
-          const dp = (d * cf) >> 8;
-          if (dp >= hw) continue;
-          const w = PROF[(dp * ihw) >> 8];
+        const tb = tb0 + (yc & 15) * 8;
+        const yb = (yc >> 4) + STW[tb] - 4;
+        const n = STW[tb + 1];
+        for (let j = 0; j < n; j++) {
+          const y = yb + j;
+          if (y < 0 || y >= H) continue;
+          const w = STW[tb + 2 + j];
           const p = (y * W + x) * 3;
           const r = (pr * w) >> 8, g = (pg * w) >> 8, b = (pb * w) >> 8;
           if (r > FB[p]) FB[p] = r;
@@ -458,23 +513,21 @@ function stroke(count, cr, cg, cb, k, hw) {
         dx = -dx;
         dy = -dy;
       }
-      const sl = ((dx * 4096) / dy) | 0;
-      const cf = 256 - ((((ax << 8) / ay | 0) * 75) >> 8);
-      const reach = ((hw << 8) / cf) | 0;
+      const rc = ay < 256 ? RCP[ay] : (16777216 / ay) | 0;
+      const sl = (dx * rc) >> 12;
+      const tb0 = (hi * 4 + ((ax * rc) >> 22)) * 128;
       let ya = (y0 + 7) >> 4, yb = (y1 - 8) >> 4;
       ya = ya < 0 ? 0 : ya;
       yb = yb > H - 1 ? H - 1 : yb;
       for (let y = ya; y <= yb; y++) {
         const xc = x0 + ((sl * (((y << 4) + 8) - y0)) >> 12);
-        let xa = (xc - reach) >> 4, xb = (xc + reach) >> 4;
-        xa = xa < 0 ? 0 : xa;
-        xb = xb > W - 1 ? W - 1 : xb;
-        for (let x = xa; x <= xb; x++) {
-          let d = ((x << 4) + 8) - xc;
-          d = d < 0 ? -d : d;
-          const dp = (d * cf) >> 8;
-          if (dp >= hw) continue;
-          const w = PROF[(dp * ihw) >> 8];
+        const tb = tb0 + (xc & 15) * 8;
+        const xs = (xc >> 4) + STW[tb] - 4;
+        const n = STW[tb + 1];
+        for (let j = 0; j < n; j++) {
+          const x = xs + j;
+          if (x < 0 || x >= W) continue;
+          const w = STW[tb + 2 + j];
           const p = (y * W + x) * 3;
           const r = (pr * w) >> 8, g = (pg * w) >> 8, b = (pb * w) >> 8;
           if (r > FB[p]) FB[p] = r;
@@ -486,12 +539,13 @@ function stroke(count, cr, cg, cb, k, hw) {
   }
 }
 
-// the wire of a hoop of radius rq (Q4) at azimuth index p, 32 vertices
-function wire(hy, rq, p) {
+// the wire of a hoop of radius rq (Q4) at azimuth index p, nv vertices
+function wire(hy, rq, p, nv) {
   const sp = SIN[p & 1023], cp = SIN[(p + 256) & 1023];
   const zk = ((80 << 12) / rq) | 0;
-  for (let k = 0; k < NV; k++) {
-    const a = k * 32;
+  const sk = 1024 / nv;
+  for (let k = 0; k < nv; k++) {
+    const a = k * sk;
     const sa = SIN[a], ca = SIN[(a + 256) & 1023];
     const t1 = (rq * sa) >> 14;
     const xq = (t1 * cp) >> 14;
@@ -502,18 +556,19 @@ function wire(hy, rq, p) {
     VY[k] = vY;
     VS[k] = 176 + ((zq * zk) >> 12);
   }
-  VX[NV] = VX[0];
-  VY[NV] = VY[0];
+  VX[nv] = VX[0];
+  VY[nv] = VY[0];
 }
 
-// the circle a bead at latitude index a sweeps round the shaft, 32 vertices
-function ring(hy, rq, a) {
+// the circle a bead at latitude index a sweeps round the shaft, nv vertices
+function ring(hy, rq, a, nv) {
   const t1 = (rq * SIN[a & 1023]) >> 14;
   const r = t1 < 0 ? -t1 : t1;
   const cy = (((rq * SIN[(a + 256) & 1023]) >> 14) * CPS) >> 14;
   const zk = ((80 << 12) / (r < 16 ? 16 : r)) | 0;
-  for (let k = 0; k < NV; k++) {
-    const q = k * 32;
+  const sk = 1024 / nv;
+  for (let k = 0; k < nv; k++) {
+    const q = k * sk;
     const xq = (r * SIN[(q + 256) & 1023]) >> 14;
     const zq = (r * SIN[q]) >> 14;
     view(xq, hy + cy + ((zq * SPS) >> 14));
@@ -521,8 +576,8 @@ function ring(hy, rq, a) {
     VY[k] = vY;
     VS[k] = 176 + ((zq * zk) >> 12);
   }
-  VX[NV] = VX[0];
-  VY[NV] = VY[0];
+  VX[nv] = VX[0];
+  VY[nv] = VY[0];
   return r;
 }
 
@@ -548,18 +603,24 @@ export function draw(display, params) {
   const cyi = 64 + ((SIN[st.c5 >>> 22] * 22) >> 14);
   const gk = 110 + (gs >> 1);
   const gr0 = 14 + ((SIN[st.c3 >>> 22] * 12) >> 14), gg0 = 36 + ((SIN[st.c2 >>> 22] * 18) >> 14), gb0 = 84 + ((SIN[st.c6 >>> 22] * 30) >> 14);
+  for (let i = 0; i < 256; i++) {
+    const gl = GLOW[i] * gk;
+    GRD[i * 3] = 2 + ((gl * gr0) >> 16);
+    GRD[i * 3 + 1] = 4 + ((gl * gg0) >> 16);
+    GRD[i * 3 + 2] = 12 + ((gl * gb0) >> 16);
+  }
+  for (let x = 0; x < W; x++) DX2[x] = (x - cxi) * (x - cxi);
   for (let y = 0; y < H; y++) {
     const dy = y - cyi;
     const dy2 = dy * dy;
     let p = y * W * 3;
     for (let x = 0; x < W; x++, p += 3) {
-      const dx = x - cxi;
-      let gi = (dx * dx + dy2) >> 5;
+      let gi = (DX2[x] + dy2) >> 5;
       gi = gi > 255 ? 255 : gi;
-      const gl = GLOW[gi] * gk;
-      fb[p] = 2 + ((gl * gr0) >> 16);
-      fb[p + 1] = 4 + ((gl * gg0) >> 16);
-      fb[p + 2] = 12 + ((gl * gb0) >> 16);
+      const q = gi * 3;
+      fb[p] = GRD[q];
+      fb[p + 1] = GRD[q + 1];
+      fb[p + 2] = GRD[q + 2];
     }
   }
 
@@ -574,12 +635,12 @@ export function draw(display, params) {
       VY[j] = y0 + (((dy * j) / NV) | 0);
       VS[j] = 190 + ((SIN[(pidx + j * 150) & 1023] * 60) >> 14);
     }
-    stroke(NV, 150, 168, 198, 256, 26);
+    stroke(NV, 150, 168, 198, 256, 1);
     for (let j = 0; j <= NV; j++) {
       VX[j] -= 5;
       VS[j] = 120 + ((SIN[(pidx + j * 150 + 90) & 1023] * 70) >> 14);
     }
-    stroke(NV, 214, 226, 244, 256, 14);
+    stroke(NV, 214, 226, 244, 256, 0);
     splat(x0, y0, 40, 170, 186, 214, 230, 0);
     splat(x0 + dx, y0 + dy, 44, 170, 186, 214, 230, 0);
   }
@@ -594,6 +655,7 @@ export function draw(display, params) {
     const cr = PAL[pt * 3], cg = PAL[pt * 3 + 1], cb = PAL[pt * 3 + 2];
     const wr = cr + (((255 - cr) * 90) >> 8), wg = cg + (((255 - cg) * 90) >> 8), wb = cb + (((255 - cb) * 90) >> 8);
     const p0 = (pidx + OFF[i]) & 1023;
+    const nv = rq < 288 ? 16 : 32; // a hoop under 18 LED is a 16-gon
     const gsi = (gs * Math.floor(F(st.rg[i] * 256))) >> 8;
     const gk2 = (gsi * fade) >> 8;
 
@@ -615,23 +677,24 @@ export function draw(display, params) {
     // where the bead has lately been: a belt of rings from its lowest to its highest latitude, the live ring brightest
     if (spread > 4) {
       const bg = wob;
-      for (let j = 0; j < 2; j++) {
-        const rj = ring(hy, rq, alo + spread * j);
+      const small = rq < 320; // a hoop under 20 LED gets one ring, in the middle of the band
+      for (let j = 0; j < (small ? 1 : 2); j++) {
+        const rj = ring(hy, rq, small ? alo + (spread >> 1) : alo + spread * j, nv);
         const rkj = rj >= 96 ? 256 : (rj * 256 / 96) | 0;
-        stroke(NV, 255, 140, 36, (((((((rkj * bg) >> 8) * (96 + (gsi >> 1))) >> 8) * fade) >> 8) * 190) >> 8, 32);
+        stroke(nv, 255, 140, 36, (((((((rkj * bg) >> 8) * (96 + (gsi >> 1))) >> 8) * fade) >> 8) * 190) >> 8, small ? 1 : 2);
       }
     }
-    const rr = ring(hy, rq, a0);
+    const rr = ring(hy, rq, a0, nv);
     const rk = rr >= 96 ? 256 : (rr * 256 / 96) | 0;
-    stroke(NV, 255, 160, 48, (((gk2 * rk) >> 8) * 230) >> 8, 24);
+    stroke(nv, 255, 160, 48, (((gk2 * rk) >> 8) * 230) >> 8, 1);
 
     // the wire: earlier phases fading behind the live one
     for (let t = st.n > 4 ? 1 : 2; t >= 1; t--) {
-      wire(hy, rq, (p0 - t * ts) & 1023);
-      stroke(NV, cr, cg, cb, (((gk2 * TK[t - 1]) >> 8) * 240) >> 8, 24);
+      wire(hy, rq, (p0 - t * ts) & 1023, nv);
+      stroke(nv, cr, cg, cb, (((gk2 * TK[t - 1]) >> 8) * 240) >> 8, 1);
     }
-    wire(hy, rq, p0);
-    stroke(NV, wr, wg, wb, (fade * 235) >> 8, 28);
+    wire(hy, rq, p0, nv);
+    stroke(nv, wr, wg, wb, (fade * 235) >> 8, rq < 256 ? 1 : 2);
   }
 
   // beads
@@ -643,7 +706,7 @@ export function draw(display, params) {
     const fade = Rl >= 6 ? 256 : Math.floor(F(Rl * FADEK));
     const a = Math.floor(F(st.th[i] * K_IDX)) & 1023;
     const sa = SIN[a], ca = SIN[(a + 256) & 1023];
-    for (let t = 3; t >= 0; t--) {
+    for (let t = st.n > 4 ? 1 : 2; t >= 0; t--) {
       const p = (pidx + OFF[i] - t * ts) & 1023;
       const sp = SIN[p], cp = SIN[(p + 256) & 1023];
       const t1 = (rq * sa) >> 14;
@@ -655,7 +718,7 @@ export function draw(display, params) {
       const sz = 46 + ((zn * 8) >> 14);
       const sh = 214 + ((zn * 42) >> 14);
       if (t === 0) {
-        splat(vX, vY, 96 + ((WOB[i] * 40) >> 8), 255, 110, 20, (fade * (50 + ((WOB[i] * 90) >> 8)) * sh >> 8) >> 8, 1);
+        splat(vX, vY, 72 + ((WOB[i] * 24) >> 8), 255, 110, 20, (fade * (50 + ((WOB[i] * 90) >> 8)) * sh >> 8) >> 8, 1);
         splat(vX, vY, sz + 14, 255, 150, 40, (fade * sh) >> 8, 2);
         splat(vX, vY, sz, 255, 214, 120, (fade * sh) >> 8, 2);
         splat(vX, vY, sz - 20, 255, 250, 226, (fade * sh) >> 8, 2);

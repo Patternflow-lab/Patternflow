@@ -16,15 +16,16 @@
 // built with integers (Bhaskara's rational formula) so no libm runs after
 // setup(), and the float expressions are written in the order the JavaScript
 // rounds them in. The picture is built in a 24 KB frame from PFMem and copied
-// out through setPixel: the ground costs a table read a LED, the ghost spheres
-// are discs worked out by distance squared with a profile table for the fill
-// and one for the rim, and every wire, ring and the shaft is a soft line walked
-// one LED at a time along its long axis, three to four rows wide, with no
-// distance test and no libm. A frame is about 0.09 ms on a PC at the opening
-// and 0.13 at the dearest (six hoops, top spin), which the study scales to
-// about 12 and 17 ms on the board. Nothing is allocated after setup(), and the
-// statics come to about 7 KB. The clocks are 32-bit integers that wrap by
-// themselves.
+// out through setPixel: the ground is a colour table worked out once a frame
+// and read a LED, the ghost spheres are discs worked out by distance squared
+// with a 64 step colour table for the fill and one for the rim, and every
+// wire, ring and the shaft is a soft line walked one LED at a time along its
+// long axis, two to four rows wide, the weights of the rows read from a table
+// by slope and place in the row, with no distance test, no libm and a slope
+// from a reciprocal table (a hoop under 18 LED is a 16-gon). A frame is about 0.064 ms on a PC at the
+// opening and 0.08 at the dearest, which the study scales to about 8 and 10.5
+// ms on the board. Nothing is allocated after setup(), and the statics come to
+// about 11 KB. The clocks are 32-bit integers that wrap by themselves.
 
 #pragma once
 #include <Arduino.h>
@@ -83,6 +84,12 @@ float RTAB[7 * NMAX];
 float GTAB[7 * NMAX];
 uint16_t PROF[256];
 uint8_t FILL[256];
+uint8_t STW[4 * 4 * 16 * 8];  // the weights of a soft line across the rows it touches, by half width, slope and place of its centre in a row: the first row, how many rows, then their weights
+const int SWD[4] = {14, 24, 28, 32};  // the half widths, Q4
+const int SCF[4] = {247, 229, 210, 191};  // about 256 times the cosine of the slope, taken in the middle of each quarter of the way from flat to 45 degrees
+int32_t RCP[256];  // 2^24 over a segment's length in Q4, so a slope is a multiply and not a division
+uint8_t GRD[256 * 3];  // the ground's colour by distance from the glow, worked out once a frame
+int DX2[W];
 uint8_t RIMT[256];  // the ghost sphere's rim, by how far in from the edge: a hump near the edge
 uint8_t GLOW[256];
 uint8_t PAL[256 * 3];
@@ -130,10 +137,37 @@ void setup() {
     PROF[i] = (uint16_t)((u * u * (768 - 2 * u)) >> 16);
     FILL[i] = (uint8_t)(22 + ((i * i * 150) >> 16) + ((i * 40) >> 8));
     RIMT[i] = (uint8_t)((i * (255 - i) * 4) >> 8);
+    RCP[i] = i > 0 ? 16777216 / i : 0;
     int g = 256 - ((i * 5) >> 2);
     g = g < 0 ? 0 : g;
     const int v = (g * g * (768 - 2 * g)) >> 16;
     GLOW[i] = (uint8_t)(v > 255 ? 255 : v);
+  }
+  for (int hi = 0; hi < 4; hi++) {
+    const int hw = SWD[hi];
+    const int ihw = 65536 / hw;
+    for (int ci = 0; ci < 4; ci++) {
+      for (int f = 0; f < 16; f++) {
+        const int t = ((hi * 4 + ci) * 16 + f) * 8;
+        int first = -1, last = -1;
+        int wv[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+        for (int j = -4; j < 4; j++) {
+          int d = j * 16 + 8 - f;
+          d = d < 0 ? -d : d;
+          const int dp = (d * SCF[ci]) >> 8;
+          int w = dp >= hw ? 0 : PROF[(dp * ihw) >> 8];
+          w = w > 255 ? 255 : w < 30 ? 0 : w;
+          wv[j + 4] = w;
+          if (w > 0) {
+            if (first < 0) first = j + 4;
+            last = j + 4;
+          }
+        }
+        STW[t] = (uint8_t)first;
+        STW[t + 1] = (uint8_t)(last - first + 1);
+        for (int k = 0; k < last - first + 1 && k < 6; k++) STW[t + 2 + k] = (uint8_t)wv[first + k];
+      }
+    }
   }
   static const int PA[3] = {176, 86, 255}, PB[3] = {24, 204, 255};
   for (int i = 0; i < 256; i++)
@@ -390,6 +424,9 @@ static void splat(int xq, int yq, int rq, int cr, int cg, int cb, int k, int mod
   }
 }
 
+uint8_t DF[64 * 3];  // a disc's fill colour by how far out, in 64 steps
+uint8_t DR[64 * 3];  // and its rim colour by how far in from the edge
+int DXQ[W];
 // a ghost sphere: a disc at (xq, yq) Q4 filled at strength k with a rim of strength kr in the outer 48 Q4, screened over what is there so overlaps do not clip to white
 static void disc(int xq, int yq, int rq, int cr, int cg, int cb, int k, int kr) {
   const int r2 = rq * rq;
@@ -402,19 +439,39 @@ static void disc(int xq, int yq, int rq, int cr, int cg, int cb, int k, int kr) 
   y0 = y0 < 0 ? 0 : y0;
   x1 = x1 > W - 1 ? W - 1 : x1;
   y1 = y1 > H - 1 ? H - 1 : y1;
+  for (int i = 0; i < 64; i++) {
+    const int af = (FILL[i * 4 + 2] * k) >> 8;
+    const int ar = (RIMT[i * 4 + 2] * kr) >> 8;
+    DF[i * 3] = (uint8_t)((cr * af) >> 8);
+    DF[i * 3 + 1] = (uint8_t)((cg * af) >> 8);
+    DF[i * 3 + 2] = (uint8_t)((cb * af) >> 8);
+    DR[i * 3] = (uint8_t)((cr * ar) >> 8);
+    DR[i * 3 + 1] = (uint8_t)((cg * ar) >> 8);
+    DR[i * 3 + 2] = (uint8_t)((cb * ar) >> 8);
+  }
+  for (int x = x0; x <= x1; x++) {
+    const int dx = (x << 4) + 8 - xq;
+    DXQ[x] = dx * dx;
+  }
   for (int y = y0; y <= y1; y++) {
     const int dy = (y << 4) + 8 - yq;
     const int dy2 = dy * dy;
     int p = (y * W + x0) * 3;
     for (int x = x0; x <= x1; x++, p += 3) {
-      const int dx = (x << 4) + 8 - xq;
-      const int d2 = dx * dx + dy2;
+      const int d2 = DXQ[x] + dy2;
       if (d2 >= r2) continue;
-      int a = (FILL[(d2 * ir) >> 16] * k) >> 8;
+      const int q = ((d2 * ir) >> 18) * 3;
+      int r = DF[q], g = DF[q + 1], b = DF[q + 2];
       const int e2 = r2 - d2;
-      if (e2 < band) a += (RIMT[(e2 * irb) >> 16] * kr) >> 8;
-      a = a > 255 ? 255 : a;
-      const int r = (cr * a) >> 8, g = (cg * a) >> 8, b = (cb * a) >> 8;
+      if (e2 < band) {
+        const int u = ((e2 * irb) >> 18) * 3;
+        r += DR[u];
+        g += DR[u + 1];
+        b += DR[u + 2];
+        r = r > 255 ? 255 : r;
+        g = g > 255 ? 255 : g;
+        b = b > 255 ? 255 : b;
+      }
       fb[p] = (uint8_t)(fb[p] + ((r * (255 - fb[p])) >> 8));
       fb[p + 1] = (uint8_t)(fb[p + 1] + ((g * (255 - fb[p + 1])) >> 8));
       fb[p + 2] = (uint8_t)(fb[p + 2] + ((b * (255 - fb[p + 2])) >> 8));
@@ -422,9 +479,8 @@ static void disc(int xq, int yq, int rq, int cr, int cg, int cb, int k, int kr) 
   }
 }
 
-// a soft line of half width hw Q4 along the polyline VX, VY (count segments) with the depth shade of each in VS: one LED step along the long axis, a few rows across, the brighter wins
-static void stroke(int count, int cr, int cg, int cb, int k, int hw) {
-  const int ihw = 65536 / hw;
+// a soft line of width index hi along the polyline VX, VY (count segments) with the depth shade of each in VS: one LED step along the long axis, the weights of its rows from the table, the brighter wins
+static void stroke(int count, int cr, int cg, int cb, int k, int hi) {
   for (int s = 0; s < count; s++) {
     int x0 = VX[s], y0 = VY[s], x1 = VX[s + 1], y1 = VY[s + 1];
     const int kk = (k * VS[s]) >> 8;
@@ -440,23 +496,21 @@ static void stroke(int count, int cr, int cg, int cb, int k, int hw) {
         dx = -dx;
         dy = -dy;
       }
-      const int sl = (dy * 4096) / dx;
-      const int cf = 256 - ((((ay << 8) / ax) * 75) >> 8);
-      const int reach = (hw << 8) / cf;
+      const int rc = ax < 256 ? RCP[ax] : 16777216 / ax;
+      const int sl = (dy * rc) >> 12;
+      const int tb0 = (hi * 4 + (ay >= ax ? 3 : ((ay * rc) >> 22))) * 128;
       int xa = (x0 + 7) >> 4, xb = (x1 - 8) >> 4;
       xa = xa < 0 ? 0 : xa;
       xb = xb > W - 1 ? W - 1 : xb;
       for (int x = xa; x <= xb; x++) {
         const int yc = y0 + ((sl * (((x << 4) + 8) - x0)) >> 12);
-        int ya = (yc - reach) >> 4, yb = (yc + reach) >> 4;
-        ya = ya < 0 ? 0 : ya;
-        yb = yb > H - 1 ? H - 1 : yb;
-        for (int y = ya; y <= yb; y++) {
-          int d = ((y << 4) + 8) - yc;
-          d = d < 0 ? -d : d;
-          const int dp = (d * cf) >> 8;
-          if (dp >= hw) continue;
-          const int w = PROF[(dp * ihw) >> 8];
+        const int tb = tb0 + (yc & 15) * 8;
+        const int yb = (yc >> 4) + STW[tb] - 4;
+        const int n = STW[tb + 1];
+        for (int j = 0; j < n; j++) {
+          const int y = yb + j;
+          if (y < 0 || y >= H) continue;
+          const int w = STW[tb + 2 + j];
           const int p = (y * W + x) * 3;
           const int r = (pr * w) >> 8, g = (pg * w) >> 8, b = (pb * w) >> 8;
           if (r > fb[p]) fb[p] = (uint8_t)r;
@@ -471,23 +525,21 @@ static void stroke(int count, int cr, int cg, int cb, int k, int hw) {
         dx = -dx;
         dy = -dy;
       }
-      const int sl = (dx * 4096) / dy;
-      const int cf = 256 - ((((ax << 8) / ay) * 75) >> 8);
-      const int reach = (hw << 8) / cf;
+      const int rc = ay < 256 ? RCP[ay] : 16777216 / ay;
+      const int sl = (dx * rc) >> 12;
+      const int tb0 = (hi * 4 + ((ax * rc) >> 22)) * 128;
       int ya = (y0 + 7) >> 4, yb = (y1 - 8) >> 4;
       ya = ya < 0 ? 0 : ya;
       yb = yb > H - 1 ? H - 1 : yb;
       for (int y = ya; y <= yb; y++) {
         const int xc = x0 + ((sl * (((y << 4) + 8) - y0)) >> 12);
-        int xa = (xc - reach) >> 4, xb = (xc + reach) >> 4;
-        xa = xa < 0 ? 0 : xa;
-        xb = xb > W - 1 ? W - 1 : xb;
-        for (int x = xa; x <= xb; x++) {
-          int d = ((x << 4) + 8) - xc;
-          d = d < 0 ? -d : d;
-          const int dp = (d * cf) >> 8;
-          if (dp >= hw) continue;
-          const int w = PROF[(dp * ihw) >> 8];
+        const int tb = tb0 + (xc & 15) * 8;
+        const int xs = (xc >> 4) + STW[tb] - 4;
+        const int n = STW[tb + 1];
+        for (int j = 0; j < n; j++) {
+          const int x = xs + j;
+          if (x < 0 || x >= W) continue;
+          const int w = STW[tb + 2 + j];
           const int p = (y * W + x) * 3;
           const int r = (pr * w) >> 8, g = (pg * w) >> 8, b = (pb * w) >> 8;
           if (r > fb[p]) fb[p] = (uint8_t)r;
@@ -499,12 +551,13 @@ static void stroke(int count, int cr, int cg, int cb, int k, int hw) {
   }
 }
 
-// the wire of a hoop of radius rq (Q4) at azimuth index p, 32 vertices
-static void wire(int hy, int rq, int p) {
+// the wire of a hoop of radius rq (Q4) at azimuth index p, nv vertices
+static void wire(int hy, int rq, int p, int nv) {
   const int sp = SIN[p & 1023], cp = SIN[(p + 256) & 1023];
   const int zk = (80 << 12) / rq;
-  for (int k = 0; k < NV; k++) {
-    const int a = k * 32;
+  const int sk = 1024 / nv;
+  for (int k = 0; k < nv; k++) {
+    const int a = k * sk;
     const int sa = SIN[a], ca = SIN[(a + 256) & 1023];
     const int t1 = (rq * sa) >> 14;
     const int xq = (t1 * cp) >> 14;
@@ -515,18 +568,19 @@ static void wire(int hy, int rq, int p) {
     VY[k] = vY;
     VS[k] = 176 + ((zq * zk) >> 12);
   }
-  VX[NV] = VX[0];
-  VY[NV] = VY[0];
+  VX[nv] = VX[0];
+  VY[nv] = VY[0];
 }
 
-// the circle a bead at latitude index a sweeps round the shaft, 32 vertices
-static int ring(int hy, int rq, int a) {
+// the circle a bead at latitude index a sweeps round the shaft, nv vertices
+static int ring(int hy, int rq, int a, int nv) {
   const int t1 = (rq * SIN[a & 1023]) >> 14;
   const int r = t1 < 0 ? -t1 : t1;
   const int cy = (((rq * SIN[(a + 256) & 1023]) >> 14) * CPS) >> 14;
   const int zk = (80 << 12) / (r < 16 ? 16 : r);
-  for (int k = 0; k < NV; k++) {
-    const int q = k * 32;
+  const int sk = 1024 / nv;
+  for (int k = 0; k < nv; k++) {
+    const int q = k * sk;
     const int xq = (r * SIN[(q + 256) & 1023]) >> 14;
     const int zq = (r * SIN[q]) >> 14;
     view(xq, hy + cy + ((zq * SPS) >> 14));
@@ -534,8 +588,8 @@ static int ring(int hy, int rq, int a) {
     VY[k] = vY;
     VS[k] = 176 + ((zq * zk) >> 12);
   }
-  VX[NV] = VX[0];
-  VY[NV] = VY[0];
+  VX[nv] = VX[0];
+  VY[nv] = VY[0];
   return r;
 }
 
@@ -561,18 +615,24 @@ void draw() {
   const int cyi = 64 + ((SIN[c5 >> 22] * 22) >> 14);
   const int gk = 110 + (gs >> 1);
   const int gr0 = 14 + ((SIN[c3 >> 22] * 12) >> 14), gg0 = 36 + ((SIN[c2 >> 22] * 18) >> 14), gb0 = 84 + ((SIN[c6 >> 22] * 30) >> 14);
+  for (int i = 0; i < 256; i++) {
+    const int gl2 = GLOW[i] * gk;
+    GRD[i * 3] = (uint8_t)(2 + ((gl2 * gr0) >> 16));
+    GRD[i * 3 + 1] = (uint8_t)(4 + ((gl2 * gg0) >> 16));
+    GRD[i * 3 + 2] = (uint8_t)(12 + ((gl2 * gb0) >> 16));
+  }
+  for (int x = 0; x < W; x++) DX2[x] = (x - cxi) * (x - cxi);
   for (int y = 0; y < H; y++) {
     const int dy = y - cyi;
     const int dy2 = dy * dy;
     int p = y * W * 3;
     for (int x = 0; x < W; x++, p += 3) {
-      const int dx = x - cxi;
-      int gi = (dx * dx + dy2) >> 5;
+      int gi = (DX2[x] + dy2) >> 5;
       gi = gi > 255 ? 255 : gi;
-      const int gl2 = GLOW[gi] * gk;
-      fb[p] = (uint8_t)(2 + ((gl2 * gr0) >> 16));
-      fb[p + 1] = (uint8_t)(4 + ((gl2 * gg0) >> 16));
-      fb[p + 2] = (uint8_t)(12 + ((gl2 * gb0) >> 16));
+      const int q = gi * 3;
+      fb[p] = GRD[q];
+      fb[p + 1] = GRD[q + 1];
+      fb[p + 2] = GRD[q + 2];
     }
   }
 
@@ -587,12 +647,12 @@ void draw() {
       VY[j] = y0 + ((dy * j) / NV);
       VS[j] = 190 + ((SIN[(pidx + j * 150) & 1023] * 60) >> 14);
     }
-    stroke(NV, 150, 168, 198, 256, 26);
+    stroke(NV, 150, 168, 198, 256, 1);
     for (int j = 0; j <= NV; j++) {
       VX[j] -= 5;
       VS[j] = 120 + ((SIN[(pidx + j * 150 + 90) & 1023] * 70) >> 14);
     }
-    stroke(NV, 214, 226, 244, 256, 14);
+    stroke(NV, 214, 226, 244, 256, 0);
     splat(x0, y0, 40, 170, 186, 214, 230, 0);
     splat(x0 + dx, y0 + dy, 44, 170, 186, 214, 230, 0);
   }
@@ -607,6 +667,7 @@ void draw() {
     const int cr = PAL[pt * 3], cg = PAL[pt * 3 + 1], cb = PAL[pt * 3 + 2];
     const int wr = cr + (((255 - cr) * 90) >> 8), wg = cg + (((255 - cg) * 90) >> 8), wb = cb + (((255 - cb) * 90) >> 8);
     const int p0 = (pidx + OFF[i]) & 1023;
+    const int nv = rq < 288 ? 16 : 32;  // a hoop under 18 LED is a 16-gon
     const int gsi = (gs * PFMath::ifloor(rg[i] * 256.0f)) >> 8;
     const int gk2 = (gsi * fade) >> 8;
 
@@ -628,23 +689,24 @@ void draw() {
     // where the bead has lately been: a belt of rings from its lowest to its highest latitude, the live ring brightest
     if (spread > 4) {
       const int bg = wob;
-      for (int j = 0; j < 2; j++) {
-        const int rj = ring(hy, rq, alo + spread * j);
+      const bool small = rq < 320;  // a hoop under 20 LED gets one ring, in the middle of the band
+      for (int j = 0; j < (small ? 1 : 2); j++) {
+        const int rj = ring(hy, rq, small ? alo + (spread >> 1) : alo + spread * j, nv);
         const int rkj = rj >= 96 ? 256 : (rj * 256 / 96);
-        stroke(NV, 255, 140, 36, (((((((rkj * bg) >> 8) * (96 + (gsi >> 1))) >> 8) * fade) >> 8) * 190) >> 8, 32);
+        stroke(nv, 255, 140, 36, (((((((rkj * bg) >> 8) * (96 + (gsi >> 1))) >> 8) * fade) >> 8) * 190) >> 8, small ? 1 : 2);
       }
     }
-    const int rr = ring(hy, rq, a0);
+    const int rr = ring(hy, rq, a0, nv);
     const int rk = rr >= 96 ? 256 : (rr * 256 / 96);
-    stroke(NV, 255, 160, 48, (((gk2 * rk) >> 8) * 230) >> 8, 24);
+    stroke(nv, 255, 160, 48, (((gk2 * rk) >> 8) * 230) >> 8, 1);
 
     // the wire: earlier phases fading behind the live one
     for (int t = nHoops > 4 ? 1 : 2; t >= 1; t--) {
-      wire(hy, rq, (p0 - t * ts) & 1023);
-      stroke(NV, cr, cg, cb, (((gk2 * TK[t - 1]) >> 8) * 240) >> 8, 24);
+      wire(hy, rq, (p0 - t * ts) & 1023, nv);
+      stroke(nv, cr, cg, cb, (((gk2 * TK[t - 1]) >> 8) * 240) >> 8, 1);
     }
-    wire(hy, rq, p0);
-    stroke(NV, wr, wg, wb, (fade * 235) >> 8, 28);
+    wire(hy, rq, p0, nv);
+    stroke(nv, wr, wg, wb, (fade * 235) >> 8, rq < 256 ? 1 : 2);
   }
 
   // beads
@@ -656,7 +718,7 @@ void draw() {
     const int fade = R >= 6.0f ? 256 : PFMath::ifloor(R * FADEK);
     const int a = PFMath::ifloor(th[i] * K_IDX) & 1023;
     const int sa = SIN[a], ca = SIN[(a + 256) & 1023];
-    for (int t = 3; t >= 0; t--) {
+    for (int t = nHoops > 4 ? 1 : 2; t >= 0; t--) {
       const int p = (pidx + OFF[i] - t * ts) & 1023;
       const int sp = SIN[p], cp = SIN[(p + 256) & 1023];
       const int t1 = (rq * sa) >> 14;
@@ -668,7 +730,7 @@ void draw() {
       const int sz = 46 + ((zn * 8) >> 14);
       const int sh = 214 + ((zn * 42) >> 14);
       if (t == 0) {
-        splat(vX, vY, 96 + ((WOB[i] * 40) >> 8), 255, 110, 20, (fade * (50 + ((WOB[i] * 90) >> 8)) * sh >> 8) >> 8, 1);
+        splat(vX, vY, 72 + ((WOB[i] * 24) >> 8), 255, 110, 20, (fade * (50 + ((WOB[i] * 90) >> 8)) * sh >> 8) >> 8, 1);
         splat(vX, vY, sz + 14, 255, 150, 40, (fade * sh) >> 8, 2);
         splat(vX, vY, sz, 255, 214, 120, (fade * sh) >> 8, 2);
         splat(vX, vY, sz - 20, 255, 250, 226, (fade * sh) >> 8, 2);
