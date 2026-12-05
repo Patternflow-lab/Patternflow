@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Wimshurst
 // Family:  wimshurst
-// Idea:    Two counter-rotating discs of foil sectors seen face-on grow charge from nothing through crossed neutraliser bars, the front disc in bright amber and ice-blue wedges with the back disc ghosting through its gaps, while two combs pour that charge into a pair of glass jars below until a violet-white spark snaps across the brass gap, the jars empty, the discs fade and the build-up begins again, sometimes the other way round.
+// Idea:    Two counter-rotating discs of foil sectors grow amber and ice-blue charge out of a trace, two combs pour it into a pair of glass jars, and when the jars differ enough a violet-white spark snaps across the brass gap, the build-up begins again and now and then runs the other way round.
 // Author:  patternflow-lab
 // Date:    2026-12-05
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -9,16 +9,16 @@
 // Round:   351
 // ===============================
 // @matrix 64x128
-// @knobs Sectors=8..24, Crossbar=-75..75, Gap=9..30, Jars=0..1
+// @knobs Sectors=8..24, Crossbar=-45..45, Gap=9..30, Jars=0..1
 //
-// Knob 1: Sectors. How many foil sectors each disc carries, 6 when it opens up to 24. Six gives wide wedges that hand charge on slowly, twenty-four a fine ring of slats where each brush finds a new sector every 0.1 s. Changing it clears the discs and the build-up starts again from a trace.
-// Knob 2: Crossbar. The angle in degrees at which the two neutraliser bars are swung from the symmetric position, where they cross as an X at plus and minus 45 degrees about the comb axis (2 at the opening, minus 50 to 50). The charged halves of the discs are split along the bars, so turning it swings the lobes round. Past about 35 degrees either way a comb sits between a bar and the next bar and strips the charge before it can induce, the machine no longer starts and the discs only ghost with traces.
-// Knob 3: Gap. The length of the spark gap in LED between the brass balls, 9 when it opens up to 30. The jars must charge until the voltage across the gap, 26 a LED, breaks it down: a short gap snaps often with a small straight spark that hardly dents the discs, a long one waits many seconds and then throws a long arc with up to three forks that blacks the discs out.
-// Knob 4: Jars. The capacity of the two Leyden jars, a little under 12 units when it opens, 140 at 1. A small pair fills in a tenth of a second, so sparks stutter one behind the next while the discs stay lit; a large pair fills over many seconds, the discs sit near full charge the whole time, and each spark carries the energy of the whole jar.
+// Knob 1: Sectors. How many foil sectors each disc carries, 8 at the opening and up to 24. Eight gives broad wedges that pass charge on slowly; at 24 a brush meets a fresh sector every 0.08 s and the disc is a ring of slats. Changing it empties the discs, and the build-up starts again from a trace.
+// Knob 2: Crossbar. The angle in degrees that both neutraliser bars are swung from the symmetric position, -45 to 45 and 2 at the opening. The bars cross as an X 40 degrees wide and the charged halves of the discs are split along them, so turning it swings the lobes round the disc. Towards either end the combs pick up less from the lobes and the sparks slow down, to about a minute apart at 45 with the longest gap and the biggest jars.
+// Knob 3: Gap. The length of the spark gap between the brass balls in LED, 9 at the opening and up to 30. A short gap breaks down at a tenth of the corona cap, snaps about every 0.8 s with a small straight spark, and leaves about two fifths of the charge on the discs. A long gap needs nearly a third of the cap, waits around 11 s with the biggest jars, then throws a long arc with up to three forks that blacks the discs out.
+// Knob 4: Jars. The capacity of the two Leyden jars, 0 to 1 and 0.06 at the opening, which is 26 units at 0 and 190 at 1 on a ladder of eight steps, each about 30 percent above the last. A small pair fills in a fraction of a second, so sparks follow one another every 0.8 s while the discs stay lit; a large pair takes over 10 s to fill, the discs sit near half their charge cap the whole time, and each spark carries the energy of a full jar.
 //
-// The picture. The upper 64 LED is the machine seen face-on: the front disc's sectors (outer 17 LED of a disc 57 LED across) glow amber where positive and ice-blue where negative, as bright as the charge on that sector, with the back disc's sectors showing dimmer through the gaps between them and turning the other way. Two thin lines cross at the centre, the front neutraliser bright and the rear one fainter, a small glow at each brush where charge is moving, and a short comb at each side of the rim that flares as it collects. Below, a glass jar at each edge fills from the bottom in the colour of its charge, a brass rod runs from each to a brass ball, and the gap between the balls is where the spark appears, a jagged white line with a violet halo that decays over a third of a second and strikes a second time a moment later. A faint violet corona stands on the balls as the voltage nears breakdown. No frame, no table.
+// The picture. The discs stand in the upper half, centred on LED (32, 34), a ring of foil 17 LED deep and 57 LED across. The front disc's sectors glow amber where positive and ice-blue where negative, as bright as the charge on that sector, and the back disc shows through the gaps at 47 percent, turning the other way. Two thin lines cross at the centre, the front bar bright and the rear one fainter, with a small glow at each end where a brush sits and charge is moving. A short comb stands at each side of the rim and lights with the charge it collects. Below, a glass jar 10 LED wide at each edge fills from the floor in the colour of its charge, a brass wire runs from each jar to a brass ball on row 84, and the gap between the balls is where the spark appears: a jagged white line of 16 segments with a violet halo that decays over about 0.4 s and strikes a second time 0.1 s later. A faint violet corona stands on the balls as the voltage nears breakdown. No frame and no table.
 //
-// The model. N sectors a disc, each carrying an integer charge up to about 1000. The front disc turns one way at 0.50 turn a second and the back disc the other at 0.43, each on a hand that surges by a tenth on slow clocks (47, 83, 61 and 109 s), so the discs never keep one phase. A neutraliser bar joins the two sectors under its two brushes: they share their charge and then split apart by an induction gain of 2.2 times the difference of the two sectors of the other disc that face them, so a trace on one disc is answered, opposite in sign, on the other, and each loop of two inductions multiplies it by 4.8 less leakage (1/64 a step) and the corona cap, which wanders between 760 and 1000. A comb takes a quarter of the difference between its sector's charge and the potential of its jar each step. The jar voltage is charge over capacity, the gap breaks down when the two jars differ by more than 26 times the gap length times a draw between 0.8 and 1.2, and the spark leaves each jar a draw between 0 and 15 percent of its charge, strips every sector down by an amount that grows with the energy (capacity times gap squared), and one time in three turns what is left the other way round so the next build-up has the other polarity. Traces of 24 to 79 units fall on random sectors about eight times a second, which is all the seed a dead machine ever gets.
+// The model. N sectors a disc, each holding a whole-number charge capped near 880; the cap wanders between 760 and 1000 on two slow clocks. The front disc turns at 0.50 turn a second and the back disc the other way at 0.43, each on a speed that surges by about a tenth on clocks of 47, 83, 61 and 109 s, so the discs never keep one phase. A bar joins the two sectors under its brushes: they pool their charge and split it again, shifted by 2.2 times the difference of the two sectors of the other disc that face them, so a trace on one disc is answered with the opposite sign on the other, and each loop of two answers multiplies it by about 4.8 before leakage (1/64 a step) and the cap. The bars stand 70 degrees either side of the comb axis, so the charge settles into two lobes split along them, and the left comb takes one sign from both discs and the right comb the other. A comb moves a quarter of the gap between its sector's charge and its jar's potential each step. Sectors hand a share of their difference to both neighbours, 1/36 at 8 sectors and 1/10 from 15 up, which flattens any alternating pattern. The gap breaks down when the two jars differ by 0.10 to 0.31 of the cap, set by the gap length, times a draw from 0.8 to 1.2. A spark leaves each jar 0 to 15 percent of its charge, takes the discs down to a share that falls as the energy (capacity times gap squared) rises, locks the gap for 0.43 to 0.93 s, and one time in five turns what is left the other way round. Traces of 40 to 179 units fall on random sectors about eight times a second, which is all the seed a stalled machine gets.
 //
 // Device twin: wimshurst.h draws the same frames, to the LED. Everything is whole numbers on a quarter-table sine, a 256 step palette and a table of the LED in the discs with their angle and radius; the model steps 1/61 s, every random number is one 32-bit draw, and the clocks count microseconds.
 
@@ -35,7 +35,7 @@ const GAM = 12743; // each bar's angle from the comb axis at the symmetric posit
 const SY0 = 62; // the spark's rows start here
 const SH = H - SY0;
 const YG = 84; // the gap's row
-const BALL = 2.6; // brass ball radius, LED
+const BALL8 = 666; // brass ball radius, Q8 LED (2.6)
 const JY0 = 88, JY1 = 121; // jar glass rows
 const JXL = 3, JXR = 51, JW = 10; // jar glass columns
 
@@ -123,12 +123,12 @@ function newState() {
     g: 563, qm: 1000, jit: 256, lock: 0, flash: 0,
     flow: new Int32Array(6), // brush activity
     // the spark
-    live: 0, restrike: -1, spol: 1,
+    live: 0, restrike: -1,
     px: new Int32Array(17), py: new Int32Array(17),
     nb: 0, bx: new Int32Array(9), by: new Int32Array(9),
     core: new Uint8Array(W * SH), halo: new Uint8Array(W * SH),
     fb: new Uint8Array(W * H * 3),
-    fillL: 0, fillR: 0, vthr: 1,
+    vthr: 1,
   };
 }
 
@@ -172,11 +172,10 @@ function creep(Q, T, N, dv) {
   }
 }
 
-function fire(st, V) {
+function fire(st) {
   const N = st.N, C = st.cap;
   const r1 = rnd32(), r2 = rnd32(), r3 = rnd32();
   st.jit = 205 + (((r1 >>> 24) * 102) >> 8);
-  st.spol = V > 0 ? 1 : -1;
   // the jars keep a few percent, the discs keep less the more energy the spark carried
   const resJ = (r2 >>> 24) * 38 >> 8;
   st.JL = ((st.JL * resJ) / 256) | 0;
@@ -265,7 +264,7 @@ function seg(st, x0, y0, x1, y1, a, ha) {
     for (let k = 0; k < 4; k++) {
       const px = xi + (k & 1), py = yi + (k >> 1);
       if (px < 0 || px >= W || py < SY0 || py >= H) continue;
-      const w = ((k & 1 ? fx : 16 - fx) * (k >> 1 ? fy : 16 - fy) * a) >> 8;
+      const w = Math.min(255, ((k & 1 ? fx : 16 - fx) * (k >> 1 ? fy : 16 - fy) * a) >> 8);
       const i = (py - SY0) * W + px;
       if (w > st.core[i]) st.core[i] = w;
     }
@@ -363,16 +362,16 @@ function step(st) {
   if (st.lock > 0) st.lock--;
   else {
     const V = st.JR - st.JL;
-    const c = 416 + (((st.gq - 144) * 51) >> 4); // 0.10 of the cap at 9 LED, 0.36 at 30
+    const c = 416 + (((st.gq - 144) * 40) >> 4); // 0.10 of the cap at 9 LED, 0.31 at 30
     const vb = ((((st.qm * c) >> 12)) * st.jit) >> 8;
     st.vthr = vb * st.cap;
-    if (Math.abs(V) >= st.vthr) fire(st, V);
+    if (Math.abs(V) >= st.vthr) fire(st);
   }
 }
 
 function retune(st, kv) {
   const N = clampi(Math.floor(kv[0] + 0.5), 6, NMAX);
-  const deg = kv[1] < -75 ? -75 : kv[1] > 75 ? 75 : kv[1];
+  const deg = kv[1] < -45 ? -45 : kv[1] > 45 ? 45 : kv[1];
   const gap = kv[2] < 9 ? 9 : kv[2] > 30 ? 30 : kv[2];
   const jars = kv[3] < 0 ? 0 : kv[3] > 1 ? 1 : kv[3];
   st.dq = Math.floor(deg * 182.0444 + 0.5);
@@ -425,8 +424,8 @@ export function draw(display, params) {
   // each sector's colour this frame
   const ca = new Int32Array(NMAX * 3), cb = new Int32Array(NMAX * 3);
   for (let i = 0; i < N; i++) {
-    const ia = 128 + clampi((st.QA[i] * 130) >> 10, -127, 127) ;
-    const ib = 128 + clampi((st.QB[i] * 130) >> 10, -127, 127) ;
+    const ia = 128 + clampi((st.QA[i] * 130) >> 10, -127, 127);
+    const ib = 128 + clampi((st.QB[i] * 130) >> 10, -127, 127);
     for (let c = 0; c < 3; c++) {
       ca[i * 3 + c] = PAL[ia * 3 + c];
       cb[i * 3 + c] = (PAL[ib * 3 + c] * 120) >> 8;
@@ -434,7 +433,7 @@ export function draw(display, params) {
   }
 
   // arc scale: LED along a sector's width, per unit of 65536, times r8
-  const K = Math.floor((2 * Math.PI * 32 * 256) / N + 0.5);
+  const K = ((51472 + (N >> 1)) / N) | 0;
   for (let e = 0; e < DISC_N; e++) {
     const ang = DISC_ANG[e], r8 = DISC_R8[e], ra = DISC_RA[e];
     const pA = ((ang - pa) & 65535) * N, pB = ((ang + pb) & 65535) * N;
@@ -468,11 +467,11 @@ export function draw(display, params) {
   // the hub
   glow(fb, CX * 256, CY * 256, 2 * 256 + 128, 220, 200, 160, 150);
   // the combs on the rim, at the right and the left
-  const jl = st.JL / st.cap, jr = st.JR / st.cap;
+  const jl = (st.JL / st.cap) | 0, jr = (st.JR / st.cap) | 0;
   for (let s = 0; s < 2; s++) {
     const x = s ? 1 : 62;
     const pot = s ? jl : jr;
-    const k = 128 + clampi(Math.abs(pot) > 0 ? ((pot * 130) >> 10) : 0, -127, 127);
+    const k = 128 + clampi((pot * 130) >> 10, -127, 127);
     const cr = PAL[k * 3], cg = PAL[k * 3 + 1], cb = PAL[k * 3 + 2];
     for (let dy = -3; dy <= 3; dy++) {
       const p = ((CY + dy) * W + x) * 3;
@@ -482,7 +481,7 @@ export function draw(display, params) {
         fb[q] = 120 + (cr >> 1); fb[q + 1] = 126 + (cg >> 1); fb[q + 2] = 140 + (cb >> 1);
       }
     }
-    glow(fb, (x + 0.5) * 256, CY * 256 + 128, 4 * 256, cr, cg, cb, Math.min(255, (Math.abs(pot) * 255) / 500 | 0));
+    glow(fb, (x + 0.5) * 256, CY * 256 + 128, 4 * 256, cr, cg, cb, Math.min(255, ((Math.abs(pot) * 255) / 500) | 0));
   }
 
   // below: the jars, the rods, the brass balls and the gap
@@ -491,23 +490,23 @@ export function draw(display, params) {
   const fR = half > 0 ? Math.min(256, (Math.abs(st.JR) * 256) / half | 0) : 0;
   jar(fb, JXL, st.JL, fL, st.flash);
   jar(fb, JXR, st.JR, fR, st.flash);
-  const gapLED = st.gq / 16;
-  const bxL = (32 - gapLED / 2 - BALL) * 256, bxR = (32 + gapLED / 2 + BALL) * 256;
+  const tipL = 8192 - st.gq * 8, tipR = 8192 + st.gq * 8; // the ball surfaces facing the gap, Q8
+  const bxL = tipL - BALL8, bxR = tipR + BALL8;
   const byc = YG * 256 + 128;
-  rod(fb, JXL + 4, JXL + 5, bxL >> 8, st.flash);
-  rod(fb, JXR + 4, JXR + 5, bxR >> 8, st.flash);
-  ball(fb, bxL | 0, byc, st.flash);
-  ball(fb, bxR | 0, byc, st.flash);
+  rod(fb, JXL + 4, bxL >> 8, st.flash);
+  rod(fb, JXR + 4, bxR >> 8, st.flash);
+  ball(fb, bxL, byc, st.flash);
+  ball(fb, bxR, byc, st.flash);
   // corona on the balls as the voltage nears breakdown, a flash as it breaks
   const ratio = st.vthr > 0 ? Math.min(256, (Math.abs(st.JR - st.JL) * 256) / st.vthr | 0) : 0;
   if (ratio > 150) {
     const c = ((ratio - 150) * (ratio - 150)) >> 6;
-    glow(fb, (32 - gapLED / 2) * 256 | 0, byc, 4 * 256, 150, 80, 255, Math.min(255, c));
-    glow(fb, (32 + gapLED / 2) * 256 | 0, byc, 4 * 256, 150, 80, 255, Math.min(255, c));
+    glow(fb, tipL, byc, 4 * 256, 150, 80, 255, Math.min(255, c));
+    glow(fb, tipR, byc, 4 * 256, 150, 80, 255, Math.min(255, c));
   }
   if (st.flash > 8) {
-    glow(fb, (32 - gapLED / 2) * 256 | 0, byc, 4 * 256, 170, 120, 255, st.flash >> 2);
-    glow(fb, (32 + gapLED / 2) * 256 | 0, byc, 4 * 256, 170, 120, 255, st.flash >> 2);
+    glow(fb, tipL, byc, 4 * 256, 170, 120, 255, st.flash >> 2);
+    glow(fb, tipR, byc, 4 * 256, 170, 120, 255, st.flash >> 2);
   }
   // the spark itself
   if (st.live) {
@@ -593,7 +592,7 @@ function jar(fb, x0, J, f, flash) {
       } else {
         const cov = clampi(hh - ri * 256, 0, 256);
         if (cov > 0) {
-          const v = 40 + (((ri * 87) / hin) | 0) + (cov < 256 ? 0 : 0);
+          const v = 40 + (((ri * 87) / hin) | 0);
           const k = 128 + sgn * clampi(v, 0, 127);
           const sh = SHADE[x - x0 - 1];
           r = (PAL[k * 3] * sh * cov) >> 16;
@@ -616,7 +615,7 @@ function jar(fb, x0, J, f, flash) {
 }
 
 // the brass wire from a jar's knob up to the gap's row and along it to a ball
-function rod(fb, xk, xk2, xb, flash) {
+function rod(fb, xk, xb, flash) {
   const lo = Math.min(xk, xb), hi = Math.max(xk, xb);
   for (let y = YG; y < JY0; y++) put(fb, xk, y, 84, 60, 22, flash);
   for (let x = lo; x <= hi; x++) put(fb, x, YG, 84, 60, 22, flash);
@@ -632,7 +631,7 @@ function put(fb, x, y, r, g, b, flash) {
 
 // a brass ball of radius 2.6 LED, lit from the upper left
 function ball(fb, cx8, cy8, flash) {
-  const r8 = (BALL * 256) | 0;
+  const r8 = BALL8;
   const r2 = (r8 * r8) >> 8;
   const iv = ((128 << 16) / r8) | 0;
   const x0 = Math.max(0, (cx8 - r8 - 256) >> 8), x1 = Math.min(W - 1, (cx8 + r8 + 256) >> 8);
