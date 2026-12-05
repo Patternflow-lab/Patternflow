@@ -19,9 +19,9 @@
 // every frame, because the ripples are what moves fast. A sky LED is a
 // gradient, a glow, two reads of the cloud lattice and a few blends; a ground
 // LED is five table reads (cell height, tint, edge distance, edge direction,
-// ridge profile), one more lattice read where the cells have melted into haze,
-// and one mirror lookup into the sky rows of the store. No division runs per
-// LED in draw().
+// ridge profile), two lattice reads for the level the water stands at there,
+// one more where the cells have melted into haze, and one mirror lookup into
+// the sky rows of the store. No division runs per LED in draw().
 //
 // The ground tables are the dear part: for each LED of the ground rows a
 // search over nine jittered sites for the nearest, and the same nine again for
@@ -30,7 +30,7 @@
 // Cells changes they are rebuilt BUILD_ROWS rows per update, from the horizon
 // down, so the hitch is five rows, 4 to 5 ms by the study's scale (0.035 ms on
 // a PC against Origin's 0.077 ms and 9.8 ms on the board), where the whole
-// table in one frame would be about 70. The new cells grow down the panel in
+// table in one frame would be about 65. The new cells grow down the panel in
 // 15 updates, a quarter of a second at 60 frames a second.
 //
 // Memory: 50 KB from PFMem in setup(), none after (cell height, tint, edge
@@ -62,6 +62,7 @@ constexpr int FOC = 48;
 constexpr int MAXG = 3;
 constexpr int BUILD_ROWS = 5;
 constexpr int EBK = 60;   // how far a cell's height moves its water level
+constexpr int WAMP = 76;  // how far the water's level moves across the flat, +-30 level steps
 constexpr int MIRG = 228; // how much of the water's own colour the mirror keeps
 
 // knobs, opening where the Lab opens them
@@ -114,7 +115,7 @@ int d12 = 0, rq = 0, D12 = 246;
 uint16_t haze[NG], hazeF[NG], iwRow[NG];
 int hillH[W];
 int pal[P_NP];
-uint32_t cW1, cW2, cA, cB, cC, cD, cT1, cT2, cG, cR1, cR2, cR3;
+uint32_t cW1, cW2, cW3, cW4, cA, cB, cC, cD, cT1, cT2, cG, cR1, cR2, cR3;
 int wait = 3000000;
 int gOn[MAXG], gX[MAXG], gY[MAXG], gVX[MAXG], gVY[MAXG], gIX[MAXG], gIY[MAXG], gAge[MAXG], gDur[MAXG], gStr[MAXG], gEnv[MAXG];
 int sxs[9], szs[9], sd2[9];
@@ -320,7 +321,7 @@ void setup() {
   d12 = 0;
   rq = 0;
   D12 = 246;
-  cW1 = 0x13579bdfu; cW2 = 0x7a3c91e5u; cA = 0x2468ace0u; cB = 0x9d2c5680u; cC = 0x4f1bbd17u; cD = 0xc3a5e3a1u;
+  cW1 = 0x13579bdfu; cW2 = 0x7a3c91e5u; cW3 = 0x2f6b9a1du; cW4 = 0xd1e4b7c3u; cA = 0x2468ace0u; cB = 0x9d2c5680u; cC = 0x4f1bbd17u; cD = 0xc3a5e3a1u;
   cT1 = 0x5bd1e995u; cT2 = 0xa1b2c3d4u; cG = 0x6a09e667u; cR1 = 0; cR2 = 0x8000000u; cR3 = 0x30000000u;
   wait = 3000000;
   for (int g = 0; g < MAXG; g++) {
@@ -363,6 +364,8 @@ void update(float dt, const InputFrame& input) {
   const uint32_t us = (uint32_t)(dt * 1000000.0f + 0.5f);
   cW1 += us * 81u;
   cW2 += us * 48u;
+  cW3 += us * 6u;
+  cW4 -= us * 5u;
   cA += us * 3u;
   cB += us * 2u;
   cC += us * 5u;
@@ -477,9 +480,9 @@ static void skyRow(int y) {
 }
 
 // ground constants for the frame
-int gWlev, gHr, gIwk, gSlg, gCrg, gSeamK, gShK, gSlk, gRq, gTripA, gTripB, gTripC;
+int gUW, gVW, gWlev, gHr, gIwk, gSlg, gCrg, gSeamK, gShK, gSlk, gRq, gTripA, gTripB, gTripC;
 // and for the row being drawn
-int rJ, rLux, rLuy, rSRow, rUkF, rVF, rLumRow, rHz, rHzf, rIw, rAer, rFr, rEbase, rCovFar;
+int rJ, rLux, rLuy, rSRow, rUkF, rVF, rUkW, rVW, rLumRow, rHz, rHzf, rIw, rAer, rFr, rEbase, rCovFar;
 
 static void groundRow(int j) {
   const int R2 = 2 * j + 1;
@@ -494,6 +497,8 @@ static void groundRow(int j) {
   rLux = (lsx * 64) / lm;
   rLuy = (lsy * 64) / lm;
   rSRow = imin(255, (ellQ8 * lm) >> 13);
+  rUkW = 210000 / (R2 + 6);
+  rVW = 24000000 / (R2 + 14);
   rUkF = 100000 / (R2 + 10);
   rVF = 48000000 / (R2 + 24);
   rLumRow = (pal[P_LUM] * (214 + ((42 * j) / (NG - 1)))) >> 8;
@@ -514,7 +519,9 @@ static inline uint32_t groundLed(int x, int w) {
   // the ground's height and where the water stands on it
   const int eb = ge[i];
   const int E = rEbase + (((eb + (((128 - eb) * hzf) >> 8)) * EBK) >> 8) + ((((RH[qi] * gHr) >> 8) * (256 - hz)) >> 8);
-  const int dl = gWlev - E;
+  const int xw = (2 * x - 63) * rUkW;
+  const int nw = (vnoise(xw + 0x350000 + gUW, rVW + 0x90000 + gVW) * 160 + vnoise(((xw * 3) >> 1) + 0x1c0000 - gVW, ((rVW * 3) >> 1) + 0x4d0000 - gUW) * 96) >> 8;
+  const int dl = gWlev + (((nw - 128) * WAMP) >> 8) - E;
   int wet = dl <= 0 ? 0 : dl >= 31 ? 255 : WT[dl];
   // the light on the crust
   const int ndl = (nx * rLux + ny * rLuy) >> 6;
@@ -535,7 +542,7 @@ static inline uint32_t groundLed(int x, int w) {
   // cells melt into haze with distance
   int cov = rCovFar;
   if (hzf > 0) {
-    const int nf = vnoise(((2 * x - 63) * rUkF) + 0x7a0000, rVF + 0x170000);
+    const int nf = vnoise(((2 * x - 63) * rUkF) + 0x7a0000 + gUW, rVF + 0x170000 + gVW);
     cov = clampi(rCovFar + (((nf - 128) * 56) >> 6), 0, 255);
   }
   wet += ((cov - wet) * hzf) >> 8;
@@ -619,6 +626,8 @@ void draw() {
   // ---------------------------------------------------------------- ground
   const int WK = d12 < 0 ? 6 + ((38 * (d12 + 4096)) >> 12) : 44 + ((156 * d12) >> 12);
   gWlev = WK + ((SIN[cW1 >> 22] * 14) >> 14) + ((SIN[cW2 >> 22] * 10) >> 14);
+  gUW = (int)(cW3 >> 10);
+  gVW = (int)(cW4 >> 10);
   gHr = 18 + ((rq * 130) >> 8);
   gIwk = 120 + ((rq * 320) >> 8);
   gSlg = 40 + ((rq * 340) >> 8);

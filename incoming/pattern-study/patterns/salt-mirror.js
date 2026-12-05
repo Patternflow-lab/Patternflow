@@ -11,20 +11,20 @@
 // @matrix 64x128
 // @knobs Depth=-1..1, Cells=1..4, Relief=0..1, Dusk=-1..1
 //
-// Knob 1: Depth. How much water stands on the flat. At -1 it is a film: the crust shows through nearly everywhere, ridges and cell floors together, and only the far rows keep a patchy sheen. At 0, the opening, the water stands in the cell floors and the ridges rise out of it as a net of dry lines, with the horizon a clear mirror. At 1 the water covers the crust and the ground is the sky's reflection, dark and deep, with faint seams under it. The level also breathes a few LED up and down on clocks of 53 and 89 s.
-// Knob 2: Cells. How big the polygons of the crust are: 1 makes cells twice as wide as at the opening, a few big plates in the foreground with a smooth far field; 2, the opening, puts about 4 cells across the feet; 4 makes them half as wide, a fine net that melts into haze after a short distance. Changing it rebuilds the ground tables at once.
-// Knob 3: Relief. How high the ridges between the cells stand. At 0, the opening, they are low and their flanks barely catch the light; at 1 they are tall, wide, and throw long shadows on the side away from the sun, so the field turns into a hard pattern of lit and shaded facets. Taller ridges also stay dry under deeper water.
+// Knob 1: Depth. How much water stands on the flat. At -1 it is a film: the crust shows through nearly everywhere, ridges and cell floors together, and only the far rows keep a patchy sheen. At 0, the opening, the water stands in the cell floors and the ridges rise out of it as a net of dry lines, with the horizon a clear mirror. At 1 the water covers the crust and the ground is the sky's reflection, dark and deep, with faint seams under it. The level breathes up and down on clocks of 53 and 89 s, and it is not level across the flat: two layers of slow noise lift it in some cells and drop it in their neighbours, so pools fill and drain here and there.
+// Knob 2: Cells. How big the polygons of the crust are: 1 makes cells twice as wide as at the opening, a few big plates in the foreground with a smooth far field; 2, the opening, puts about 4 cells across the feet; 4 makes them half as wide, a fine net that melts into haze after a short distance. Changing it rebuilds the ground from the horizon down in about a quarter of a second.
+// Knob 3: Relief. How high the ridges between the cells stand. At 0, the opening, they are low and their flanks barely catch the light; at 1 they are tall and wide, and they throw long shadows on the side away from the sun, so the field turns into a hard pattern of lit and shaded facets. Taller ridges also stay dry under deeper water.
 // Knob 4: Dusk. The height of the sun, which moves the light and the shadows as well as the colours. At -1 it is blue hour, the sun below the horizon, the sky deep navy and the crust cold and nearly unlit; at 0.06, the opening, the sun sits on the horizon in a sunset of magenta and orange and the ridges are lit from the left, with short shadows to the right; towards 0.45 it is golden hour with the sun higher and the light across the cells; at 1 it is afternoon, the sun high, a blue sky with white clouds and a pale, bright crust with short shadows.
 //
 // The picture. A sky of three colours with a glow and a sun disc, two octaves of value noise for clouds that run across it, lit from below, and a low range of hills on the horizon. The ground is seen in perspective from standing height: row j under the horizon is a depth of 96/(j + 1/2), and the crust is a jittered grid of cells whose edges are ridges. The mirror is the sky buffer read upside down, with ripples laid on it, and how much of it shows depends on the row (all at the horizon, a third at the feet) and on the water over the crust.
 //
-// The ground tables. For each LED of the ground rows, buildRows keeps the cell's height and tint, the distance to the nearest cell edge and that edge's direction on the screen. A ridge's height, its steepness, its light and its shadow all come from the edge distance, read through small profile tables. Rows where a cell is under about 5 LED wide are left to haze. The tables are built whole when the pattern opens. When Cells changes they are rebuilt BUILD_ROWS = 5 rows per update from the horizon down, 15 updates in all, so the hitch is the cost of 5 rows, 4 to 5 ms on the S3 by the study's own scale (0.035 ms on a PC where Origin's frame is 0.077 ms and the board's is 9.8), where the whole table in one frame would cost about 60. The new cells grow down the panel in a quarter of a second at the panel's 60 frames a second.
+// The ground tables. For each LED of the ground rows, buildRows keeps the cell's height and tint, the distance to the nearest cell edge and that edge's direction on the screen. A ridge's height, its steepness, its light and its shadow all come from the edge distance, read through small profile tables. Rows where a cell is under about 5 LED wide are left to haze. The tables are built whole when the pattern opens. When Cells changes they are rebuilt BUILD_ROWS = 5 rows per update from the horizon down, 15 updates in all, so the hitch is the cost of 5 rows, 4 to 5 ms on the S3 by the study's own scale (0.035 ms on a PC where Origin's frame is 0.077 ms and the board's is 9.8), where the whole table in one frame would cost about 65. The new cells grow down the panel in a quarter of a second at the panel's 60 frames a second.
 //
 // Redrawing. The sky and the crust change slowly, so a frame redraws every eighth row of each, a different eighth each frame, into a frame store and copies the rest from it. A row is redrawn at once when a knob that reaches it has moved (Dusk: all, Depth and Relief: the ground) or when Cells has just rebuilt it. The LEDs a gust covers are worked out afresh every frame over the stored crust, since the ripples are what moves fast.
 //
 // Gusts. A gust is an ellipse of ruffled water that drifts over the mirror for 7 to 16 s and breaks the sky in it: it shifts where each LED reads the sky and brightens the ripple crests with the glow. Up to three at once, each drawn at random (position, size, strength, length, drift), a new one every 5 to 20 s.
 //
-// Clocks. Water 53 s and 89 s, cloud cover 72 s and 113 s, the glow 98 s, the cloud drift on four slow accumulators of 14, 18, 24 and 36 minutes, and three ripple phases that turn in 2.5, 3.8 and 8.9 s. None divide each other, and the gusts are random, so the picture does not return.
+// Clocks. Water 53 s and 89 s, cloud cover 72 s and 113 s, the glow 98 s, the cloud drift on four slow accumulators of 14, 18, 24 and 36 minutes, two lattice drifts that slide the patchy water level across the flat in 12 and 14 minutes, and three ripple phases that turn in 2.5, 3.8 and 8.9 s. None divide each other, and the gusts are random, so the picture does not return.
 //
 // Integers only: clocks count microseconds in 32 bits, tables are built at load with integer formulas, and every random number is one 32-bit draw, so the .h draws the same frames to the LED.
 
@@ -36,6 +36,7 @@ const FOC = 48; // focal length in LED: a camera at standing height, 77 degrees 
 const MAXG = 3; // gusts at once
 const BUILD_ROWS = 5; // ground rows rebuilt in one update after Cells changes
 const EBK = 60; // how far a cell's height moves its water level
+const WAMP = 76; // how far the water's level moves across the flat, +-30 level steps
 const MIRG = 228; // how much of the water's own colour the mirror keeps
 
 // ---------------------------------------------------------------- tables
@@ -135,7 +136,7 @@ function newState() {
     fc: 0, lD: -99999, ld: -99999, lr: -1,
     pal: new Int32Array(P_NP),
     // 32-bit clocks
-    cW1: 0x13579bdf, cW2: 0x7a3c91e5, cA: 0x2468ace0, cB: 0x9d2c5680, cC: 0x4f1bbd17, cD: 0xc3a5e3a1,
+    cW1: 0x13579bdf, cW2: 0x7a3c91e5, cW3: 0x2f6b9a1d, cW4: 0xd1e4b7c3, cA: 0x2468ace0, cB: 0x9d2c5680, cC: 0x4f1bbd17, cD: 0xc3a5e3a1,
     cT1: 0x5bd1e995, cT2: 0xa1b2c3d4, cG: 0x6a09e667, cR1: 0, cR2: 0x8000000, cR3: 0x30000000,
     wait: 3000000,
     gOn: new Int32Array(MAXG), gX: new Int32Array(MAXG), gY: new Int32Array(MAXG), gVX: new Int32Array(MAXG), gVY: new Int32Array(MAXG),
@@ -296,6 +297,8 @@ export function update(dt, input, params) {
   const add = (a, k) => (a + Math.imul(us, k)) >>> 0;
   st.cW1 = add(st.cW1, 81);
   st.cW2 = add(st.cW2, 48);
+  st.cW3 = add(st.cW3, 6);
+  st.cW4 = add(st.cW4, -5);
   st.cA = add(st.cA, 3);
   st.cB = add(st.cB, 2);
   st.cC = add(st.cC, 5);
@@ -416,9 +419,9 @@ function skyRow(st, y) {
 }
 
 // ground constants for the frame
-let gWlev = 0, gHr = 0, gIwk = 0, gSlg = 0, gCrg = 0, gSeamK = 0, gShK = 0, gSlk = 0, gRq = 0, gTripA = 0, gTripB = 0, gTripC = 0;
+let gUW = 0, gVW = 0, gWlev = 0, gHr = 0, gIwk = 0, gSlg = 0, gCrg = 0, gSeamK = 0, gShK = 0, gSlk = 0, gRq = 0, gTripA = 0, gTripB = 0, gTripC = 0;
 // and for the row being drawn
-let rJ = 0, rLux = 0, rLuy = 0, rSRow = 0, rUkF = 0, rVF = 0, rLumRow = 0, rHz = 0, rHzf = 0, rIw = 0, rAer = 0, rFr = 0, rEbase = 0, rCovFar = 0;
+let rJ = 0, rLux = 0, rLuy = 0, rSRow = 0, rUkF = 0, rVF = 0, rLumRow = 0, rHz = 0, rHzf = 0, rIw = 0, rAer = 0, rFr = 0, rEbase = 0, rCovFar = 0, rUkW = 0, rVW = 0;
 
 function groundRow(st, j) {
   const pal = st.pal;
@@ -435,6 +438,8 @@ function groundRow(st, j) {
   rLux = Math.trunc((lsx * 64) / lm);
   rLuy = Math.trunc((lsy * 64) / lm);
   rSRow = Math.min(255, (ellQ8 * lm) >> 13);
+  rUkW = Math.floor(210000 / (R2 + 6));
+  rVW = Math.floor(24000000 / (R2 + 14));
   rUkF = Math.floor(100000 / (R2 + 10));
   rVF = Math.floor(48000000 / (R2 + 24));
   rLumRow = (pal[P_LUM] * (214 + ((42 * j) / (NG - 1) | 0))) >> 8;
@@ -456,7 +461,9 @@ function groundLed(st, x, w) {
   // the ground's height and where the water stands on it
   const eb = st.ge[i];
   const E = rEbase + (((eb + (((128 - eb) * hzf) >> 8)) * EBK) >> 8) + ((((RH[qi] * gHr) >> 8) * (256 - hz)) >> 8);
-  const dl = gWlev - E;
+  const xw = (2 * x - 63) * rUkW;
+  const nw = (vnoise(xw + 0x350000 + gUW, rVW + 0x90000 + gVW) * 160 + vnoise(((xw * 3) >> 1) + 0x1c0000 - gVW, ((rVW * 3) >> 1) + 0x4d0000 - gUW) * 96) >> 8;
+  const dl = gWlev + (((nw - 128) * WAMP) >> 8) - E;
   let wet = dl <= 0 ? 0 : dl >= 31 ? 255 : WT[dl];
   // the light on the crust
   const ndl = (nx * rLux + ny * rLuy) >> 6;
@@ -477,7 +484,7 @@ function groundLed(st, x, w) {
   // cells melt into haze with distance
   let cov = rCovFar;
   if (hzf > 0) {
-    const nf = vnoise(((2 * x - 63) * rUkF) + 0x7a0000, rVF + 0x170000);
+    const nf = vnoise(((2 * x - 63) * rUkF) + 0x7a0000 + gUW, rVF + 0x170000 + gVW);
     cov = clampi(rCovFar + (((nf - 128) * 56) >> 6), 0, 255);
   }
   wet += ((cov - wet) * hzf) >> 8;
@@ -553,6 +560,7 @@ export function draw(display, params) {
   const d12 = st.d12, rq = st.rq;
   const WK = d12 < 0 ? 6 + ((38 * (d12 + 4096)) >> 12) : 44 + ((156 * d12) >> 12);
   gWlev = WK + ((SIN[st.cW1 >>> 22] * 14) >> 14) + ((SIN[st.cW2 >>> 22] * 10) >> 14);
+  gUW = st.cW3 >>> 10; gVW = st.cW4 >>> 10;
   gHr = 18 + ((rq * 130) >> 8); // ridge height
   gIwk = 120 + ((rq * 320) >> 8); // wider ridges as the relief grows
   gSlg = 40 + ((rq * 340) >> 8); // how hard the ridge flanks catch the light
