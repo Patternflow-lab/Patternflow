@@ -12,15 +12,15 @@
 // @knobs Pin=-1..1, Ballast=1..3.5, Sling=-1..1, Breeze=-1..1
 //
 // Knob 1: Pin. The arm angle at which the pin lets the sling go, from -1, a pin that opens early (the stone climbs almost straight up and back and drops behind the frame), through 0, the opening, where the stone leaves at about 60 degrees and lands in the middle of the far field, to about 0.45, where it skims out of the panel, and on to 1, a pin that holds too long (the stone is flung low and ploughs into the ground in front of the frame, and at the very end is thrown back over it). It sets the shape of the arc more than any other knob.
-// Knob 2: Ballast. The counterweight, 1 to 3.5 and 2 at the opening. The box really grows (6 LED wide at 1, 8.6 at 2, 12 at 3.5), the arm falls harder and swings through a different pose, and the stone leaves faster: from a low lob that comes down by the frame to a high one that drops at the right edge. Every throw also draws its own load, a few percent either way.
+// Knob 2: Ballast. The counterweight, 1 to 3.5 and 2 at the opening. The box really grows (6 LED wide at 1, 8.6 at 2, 12 at 3.5), the arm falls harder and swings through a different pose, and the stone leaves faster: from a low lob that comes down by the frame to a high one that drops at the right edge. Every throw also draws its own load, up to 16 percent either way.
 // Knob 3: Sling. The sling's length, 6 LED at -1, 13 at the opening and 20 at 1. A short sling rides straight with the arm and throws a plain arc; a long one trails far behind, drags on the ground longer and whips round at the top, so the stone leaves higher and much faster.
-// Knob 4: Breeze. The wind, from -1 (against the throw, 20 LED a second) to 1 (with it), 0.06 at the opening. It pushes the stone along its arc, so the comet tail and the ghost arcs of the last throws curve its way, and it blows the dust and lays the grass over. Each throw adds a gust of its own, up to 5 LED a second either way.
+// Knob 4: Breeze. The wind, from -1 (against the throw, 30 LED a second) to 1 (with it), 0.06 at the opening. It pushes the stone along its arc, so the comet tail and the ghost arcs of the last throws curve its way, and it blows the dust, lays the grass over, streams the pennant on the mast and sends the clouds across the sky at up to 35 LED a second. Each throw adds a gust of its own, up to 9 LED a second either way.
 //
-// The picture. A low sun sits behind the far ridges at the left, so the frame and the long arm stand in black against amber, and the sky climbs through rose and magenta to violet at the top. Three streaks of cloud drift across it with undersides lit orange, and slow clocks of 211 and 337 s shift the whole sky between two dusks. A tall A-frame carries the axle; the arm is a 22 LED lever with the sling and stone on the long end and a hinged box on the 10 LED short end that swings like a pendulum as the arm moves. The stone and its tail are cream and orange. The path it flew stays lit for a second and a quarter, then holds as a dotted arc that fades over about 27 s. Craters are notches cut in the ground's lit edge. Grass tufts stand along it in warm gold, bend with the wind, and grow back over a crater in about 80 s.
+// The picture. A low sun sits behind the far ridges at the left, so the frame and the long arm stand in black against amber, and the sky climbs through rose and magenta to a deep violet at the top, where twelve stars twinkle. Four streaks of cloud drift across it with undersides lit orange, and slow clocks of 215 and 330 s shift the whole sky between two dusks. A tall A-frame carries the axle; the arm is a 22 LED lever with the sling and stone on the long end and a hinged box on the 10 LED short end that swings like a pendulum as the arm moves. A pennant on a short mast above the axle hangs in a calm and streams downwind. The stone glows cream and orange inside a wide bloom and trails a comet. The path it flew stays lit for 1.4 s, then holds as a dotted arc that fades over about 29 s. Craters are notches cut in the ground's lit edge. Dark grass tufts with lit tips stand along it, bend with the wind, and grow back over a crater in a minute or two.
 //
-// The throw. A catch holds the arm down. When it lets go the box falls and the arm turns about the axle. The long end lifts the sling, which first drags the stone along the ground (the stone slides under the rope until the rope is 50 degrees off the ground, then lifts) and then swings round as a free pendulum on the arm's tip. Arm angle b and sling angle g obey the two Lagrange equations of the arm (moment of inertia I) and the sling (length L, stone mass m). The stone flies with gravity, drag and the wind. After the release the arm swings on for a second as a damped pendulum with an empty sling, a winch wraps it back over 2.4 to 3.2 s, and the next stone is dropped in. The first throw starts 0.3 s in, after two earlier throws have been run at once so that their ghost arcs and craters are already there.
+// The throw. A catch holds the arm down. When it lets go the box falls and the arm turns about the axle. The long end lifts the sling, which first drags the stone along the ground (the stone slides under the rope until the rope is 50 degrees off the ground, then lifts) and then swings round as a free pendulum on the arm's tip. Arm angle b and sling angle g obey the two Lagrange equations of the arm (moment of inertia I) and the sling (length L, stone mass m). The stone flies with gravity, drag and the wind. After the release the arm swings on for a second as a damped pendulum with an empty sling, a winch wraps it back over 2.4 to 3.6 s, and the next stone is dropped in. The first throw starts 0.35 s in, after three earlier throws have been run at once so that their ghost arcs and craters are already there.
 //
-// What never repeats. Each throw draws its stone (2 to 3.3 LED across, so its mass), the load on the counterweight, the pin's own jitter (2.5 degrees either way), a gust, and how long the machine rests and winds. Craters pile up and heal over minutes, grass grows back at its own rate, and the sky and the clouds keep their own slow clocks.
+// What never repeats. Each throw draws its stone (2 to 3.3 LED in radius, so its mass), the load on the counterweight, the pin's own jitter (6 degrees either way), a gust, and how long the machine rests (0.6 to 3 s) and winds. Craters pile up and heal over minutes, grass grows back at its own rate, and the sky and the clouds keep their own slow clocks.
 //
 // The device twin, trebuchet.h, draws the same frames: the model is written in the same order of operations (every step rounded to single precision here with Math.fround), the tables are integer, the clocks count microseconds and every random number is one 32-bit draw.
 
@@ -115,13 +115,13 @@ for (let hi = 0; hi < 4; hi++) {
     }
   }
 }
-// the sky by row, at two dusks, from keys at rows 0, 28, 54, 76, 92, 104, 112 and 118
+// the sky by row, at two dusks, from keys at rows 0, 30, 58, 80, 94, 104, 112 and 118
 const SKYA = new Uint8Array(H * 3);
 const SKYB = new Uint8Array(H * 3);
 {
   const KY = [0, 30, 58, 80, 94, 104, 112, 118];
   const KA = [[10, 4, 32], [20, 8, 50], [38, 14, 70], [70, 22, 82], [150, 44, 82], [236, 100, 60], [255, 160, 80], [255, 184, 100]];
-  const KB = [[8, 6, 38], [14, 10, 56], [28, 16, 78], [56, 22, 92], [124, 42, 92], [224, 92, 66], [255, 146, 90], [255, 172, 108]];
+  const KB = [[6, 6, 36], [10, 12, 52], [20, 18, 70], [42, 26, 84], [112, 36, 92], [206, 56, 68], [246, 108, 84], [255, 146, 110]];
   for (let y = 0; y < H; y++) {
     let k = 0;
     while (k < 6 && y >= KY[k + 1]) k++;
@@ -259,7 +259,7 @@ function newState() {
     dx: new Float32Array(ND), dy: new Float32Array(ND), dvx: new Float32Array(ND), dvy: new Float32Array(ND), dl: new Int32Array(ND), dm: new Int32Array(ND), dsz: new Uint8Array(ND), dn: 0, dragUs: 0, dragN: 0,
     // slow clocks, 32-bit microsecond counters
     c1: 0x2f1a9c35, c2: 0x7b3e0d12, c3: 0x41c8e6a7, c4: 0x13579bdf, c5: 0x9e3779b9, c6: 0x5bd1e995,
-    cph: new Int32Array(3),
+    cph: new Int32Array(4),
     fb: new Uint8Array(W * H * 3),
   };
 }
@@ -641,8 +641,8 @@ function step(st) {
 
 // run the model for us microseconds: the slow clocks, then fixed steps
 function advance(st, us) {
-  st.c1 = (st.c1 + Math.imul(us, 20)) >>> 0;
-  st.c2 = (st.c2 + Math.imul(us, 13)) >>> 0;
+  st.c1 = (st.c1 + Math.imul(us, 28)) >>> 0;
+  st.c2 = (st.c2 + Math.imul(us, 19)) >>> 0;
   st.c3 = (st.c3 + Math.imul(us, 44)) >>> 0;
   st.c4 = (st.c4 + Math.imul(us, 81)) >>> 0;
   st.c5 = (st.c5 + Math.imul(us, 137)) >>> 0;
@@ -651,6 +651,7 @@ function advance(st, us) {
   st.cph[0] = (st.cph[0] + (((2 + ((wq * 190) >> 16)) * us) >> 12)) | 0;
   st.cph[1] = (st.cph[1] + (((3 + ((wq * 280) >> 16)) * us) >> 12)) | 0;
   st.cph[2] = (st.cph[2] + (((1 + ((wq * 130) >> 16)) * us) >> 12)) | 0;
+  st.cph[3] = (st.cph[3] + (((2 + ((wq * 230) >> 16)) * us) >> 12)) | 0;
   st.acc += us;
   while (st.acc >= STEP_US) {
     st.acc -= STEP_US;
@@ -894,13 +895,13 @@ export function draw(display, params) {
     over((SYT[i] * W + SXT[i]) * 3, 226, 214, 255, a);
   }
 
-  // ---- three streaks of cloud, dark on top and lit orange underneath
-  for (let i = 0; i < 3; i++) {
-    const hw = 14 + i * 4;
+  // ---- four streaks of cloud, dark on top and lit orange underneath
+  for (let i = 0; i < 4; i++) {
+    const hw = 14 + ((i * 5) & 7) + (i >> 1) * 2;
     const span = W + 2 * hw;
     let xc = ((st.cph[i] >> 8) % span);
     xc = (xc < 0 ? xc + span : xc) - hw;
-    const yc = 30 + i * 17 + ((SIN[(st.cph[i] >> 9) & 1023] * 2) >> 14);
+    const yc = 24 + i * 16 + ((SIN[(st.cph[i] >> 9) & 1023] * 2) >> 14);
     for (let j = -3; j <= 3; j++) {
       const y = yc + j;
       const al = CLA[j + 3];
@@ -915,8 +916,10 @@ export function draw(display, params) {
   }
 
   // ---- the sun behind the far ridge, and the ridges, the hills and the ground
-  glow(17 * 16 + 8, 108 * 16, 260, 255, 140, 60, 70);
-  blob(17 * 16 + 8, 108 * 16, 100, 255, 228, 150, 256, 1);
+  const sunx = 17 * 16 + 8 + ((SIN[st.c4 >>> 22] * 56) >> 14);
+  const suny = 108 * 16 + ((SIN[st.c6 >>> 22] * 28) >> 14);
+  glow(sunx, suny, 260, 255, 140, 60, 70 + ((SIN[(st.c4 >>> 22) * 3 & 1023] * 24) >> 14));
+  blob(sunx, suny, 100, 255, 228, 150, 256, 1);
   const ter = st.terr;
   for (let x = 0; x < W; x++) {
     let y = RDG[x];

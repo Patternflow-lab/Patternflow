@@ -9,7 +9,23 @@
 // into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// COST_PLACEHOLDER
+// Cost. The model is a double pendulum (the arm and the sling) with a hinged
+// box and a stone in the air, single precision, 250 steps a second. A step is a
+// few dozen float operations and three or four sines and cosines, read from a
+// 1024 step table with a lerp between steps. The table is built with integers
+// (Bhaskara's rational formula), so no libm runs in a frame except one sqrtf for
+// a landing and one for each puff of drag dust, and the float expressions are
+// written in the order the JavaScript rounds them in. The picture is built in a
+// 24 KB frame from PFMem and copied out through setPixel: the sky is a colour
+// table read by row and mixed by two slow clocks, the ridges and hills are
+// column tables, every rod and rope is a soft line walked one LED at a time with
+// the weights of its rows read from a table, the comet is 7 by 7 stamps and 9 by
+// 9 halos, the stone's bloom is two additive discs and the dust is at most 32
+// grains. A frame is about 0.03 ms on a PC at the opening and 0.04 at the
+// dearest, which the study scales to about 3.5 and 5 ms on the board. The first
+// frame also runs three throws at once, about 0.2 ms, so that it opens with ghost
+// arcs and craters. Nothing is allocated after setup(), and the statics come to
+// about 13 KB. The clocks are 32-bit integers that wrap by themselves.
 
 #pragma once
 #include <Arduino.h>
@@ -136,7 +152,7 @@ uint8_t dsz[ND];
 int dn = 0, dragUs = 0, dragN = 0;
 // slow clocks, 32-bit microsecond counters
 uint32_t c1 = 0x2f1a9c35u, c2 = 0x7b3e0d12u, c3 = 0x41c8e6a7u, c4 = 0x13579bdfu, c5 = 0x9e3779b9u, c6 = 0x5bd1e995u;
-int32_t cph[3];
+int32_t cph[4];
 
 static inline int clampi(int v, int a, int b) { return v < a ? a : v > b ? b : v; }
 static inline uint32_t rnd32() { return esp_random(); }
@@ -174,7 +190,7 @@ static void reset() {
     gr[x] = 0;
   }
   for (int i = 0; i < ND; i++) dl[i] = 0;
-  for (int i = 0; i < 3; i++) cph[i] = 0;
+  for (int i = 0; i < 4; i++) cph[i] = 0;
   c1 = 0x2f1a9c35u;
   c2 = 0x7b3e0d12u;
   c3 = 0x41c8e6a7u;
@@ -224,7 +240,7 @@ void setup() {
   {
     static const int KY[8] = {0, 30, 58, 80, 94, 104, 112, 118};
     static const int KA[8][3] = {{10, 4, 32}, {20, 8, 50}, {38, 14, 70}, {70, 22, 82}, {150, 44, 82}, {236, 100, 60}, {255, 160, 80}, {255, 184, 100}};
-    static const int KB[8][3] = {{8, 6, 38}, {14, 10, 56}, {28, 16, 78}, {56, 22, 92}, {124, 42, 92}, {224, 92, 66}, {255, 146, 90}, {255, 172, 108}};
+    static const int KB[8][3] = {{6, 6, 36}, {10, 12, 52}, {20, 18, 70}, {42, 26, 84}, {112, 36, 92}, {206, 56, 68}, {246, 108, 84}, {255, 146, 110}};
     for (int y = 0; y < H; y++) {
       int k = 0;
       while (k < 6 && y >= KY[k + 1]) k++;
@@ -690,8 +706,8 @@ static void step() {
 
 // run the model for us microseconds: the slow clocks, then fixed steps
 static inline void advance(int us) {
-  c1 += (uint32_t)us * 20u;
-  c2 += (uint32_t)us * 13u;
+  c1 += (uint32_t)us * 28u;
+  c2 += (uint32_t)us * 19u;
   c3 += (uint32_t)us * 44u;
   c4 += (uint32_t)us * 81u;
   c5 += (uint32_t)us * 137u;
@@ -700,6 +716,7 @@ static inline void advance(int us) {
   cph[0] = (int32_t)((uint32_t)cph[0] + (uint32_t)(((2 + ((wq * 190) >> 16)) * us) >> 12));
   cph[1] = (int32_t)((uint32_t)cph[1] + (uint32_t)(((3 + ((wq * 280) >> 16)) * us) >> 12));
   cph[2] = (int32_t)((uint32_t)cph[2] + (uint32_t)(((1 + ((wq * 130) >> 16)) * us) >> 12));
+  cph[3] = (int32_t)((uint32_t)cph[3] + (uint32_t)(((2 + ((wq * 230) >> 16)) * us) >> 12));
   acc += us;
   while (acc >= STEP_US) {
     acc -= STEP_US;
@@ -942,13 +959,13 @@ void draw() {
     over((SYT[i] * W + SXT[i]) * 3, 226, 214, 255, a);
   }
 
-  // ---- three streaks of cloud, dark on top and lit orange underneath
-  for (int i = 0; i < 3; i++) {
-    const int hw = 14 + i * 4;
+  // ---- four streaks of cloud, dark on top and lit orange underneath
+  for (int i = 0; i < 4; i++) {
+    const int hw = 14 + ((i * 5) & 7) + (i >> 1) * 2;
     const int span = W + 2 * hw;
     int xc = (cph[i] >> 8) % span;
     xc = (xc < 0 ? xc + span : xc) - hw;
-    const int yc = 30 + i * 17 + ((SIN[(cph[i] >> 9) & 1023] * 2) >> 14);
+    const int yc = 24 + i * 16 + ((SIN[(cph[i] >> 9) & 1023] * 2) >> 14);
     for (int j = -3; j <= 3; j++) {
       const int y = yc + j;
       const int al = CLA[j + 3];
@@ -963,8 +980,10 @@ void draw() {
   }
 
   // ---- the sun behind the far ridge, and the ridges, the hills and the ground
-  glow(17 * 16 + 8, 108 * 16, 260, 255, 140, 60, 70);
-  blob(17 * 16 + 8, 108 * 16, 100, 255, 228, 150, 256, 1);
+  const int sunx = 17 * 16 + 8 + ((SIN[c4 >> 22] * 56) >> 14);
+  const int suny = 108 * 16 + ((SIN[c6 >> 22] * 28) >> 14);
+  glow(sunx, suny, 260, 255, 140, 60, 70 + ((SIN[((c4 >> 22) * 3) & 1023] * 24) >> 14));
+  blob(sunx, suny, 100, 255, 228, 150, 256, 1);
   for (int x = 0; x < W; x++) {
     int y = RDG[x];
     int p = (y * W + x) * 3;
