@@ -16,16 +16,18 @@
 // Gaussian and levels it again; that is about 0.4 million multiplies and runs
 // only on the frame where Burr crosses into another of its twelve steps. A
 // frame is then one update and one pass over the plate. The burnishers cost a
-// disc of at most about 250 LEDs each (a profile read, an ink-return read and
-// two compares per LED), five at most. The pass over the plate reads one byte
-// per LED and stops there for the 80 to 95 percent that is black; a burnished
-// LED costs an age, one multiply and a table read for the ink, a multiply for
-// the gain, a compare with its threshold and a palette read. No libm runs after
-// setup(), nothing is allocated after it, and the statics come to about 13 KB.
-// The clock is a 32-bit count of microseconds that wraps by itself, and every
-// burnisher has its own xorshift stream seeded from five esp_random() draws.
-// The first update runs 28 s of burnishing at the knobs it finds, in 840 steps,
-// so the plate is not empty when it opens.
+// disc of at most about 370 LEDs each (a profile read, an ink-return read and
+// two compares per LED, over a box of 530), five at most. The pass over the
+// plate reads one byte per LED and stops there for the 50 to 95 percent that
+// is black; a burnished LED costs an age, one multiply and a table read for
+// the ink, a multiply for the gain, a compare with its threshold and a palette
+// read. No libm runs after setup(), nothing is allocated after it, and the
+// statics come to 14 KB. The board estimate is 1.4 ms at the opening and 3.5 ms
+// with five hands. The clock is a 32-bit count of microseconds that wraps by
+// itself, and every burnisher has its own xorshift stream seeded from five
+// esp_random() draws. The first update runs 28 s of burnishing at the knobs it
+// finds, in 840 steps, so the plate is not empty when it opens; that one frame
+// takes a fraction of a second, and so does the frame where Burr crosses a step.
 
 #pragma once
 #include <Arduino.h>
