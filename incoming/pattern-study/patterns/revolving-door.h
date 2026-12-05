@@ -451,7 +451,7 @@ void step() {
     if (dx * dx + dy * dy < ENTER2 && !tryEnter(i)) waiting++;
   }
 
-  // walkers inside: walk towards the wing ahead, push, and leave when the opposite mouth is reached
+  // walkers inside: each walks towards the wing ahead and pushes it, and leaves at the opposite mouth
   int32_t push = 0;
   int hold = 0;
   const int32_t om0 = om;

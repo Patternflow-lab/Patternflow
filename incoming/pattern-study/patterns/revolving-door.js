@@ -378,7 +378,7 @@ function step(st) {
     if (dx * dx + dy * dy < ENTER2 && !tryEnter(st, i)) waiting++;
   }
 
-  // walkers inside: walk towards the wing ahead, push, and leave when the opposite mouth is reached
+  // walkers inside: each walks towards the wing ahead and pushes it, and leaves at the opposite mouth
   let push = 0, hold = 0;
   const om = st.om;
   for (let i = 0; i < MAXW; i++) {
