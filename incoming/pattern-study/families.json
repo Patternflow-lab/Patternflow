@@ -819,5 +819,10 @@
   "wankel": { "label": "로터리 엔진", "color": "#e8744f" },
   "tornado": { "label": "토네이도", "color": "#8f9a7a" },
   "spawning": { "label": "산호 산란", "color": "#ff9fb8" },
-  "waterwheel": { "label": "물레방아", "color": "#3fb7c9" }
+  "waterwheel": { "label": "물레방아", "color": "#3fb7c9" },
+  "sprinkler": { "label": "임펄스 스프링클러", "color": "#7ad36b" },
+  "revolvingdoor": { "label": "회전문", "color": "#f2a65a" },
+  "inversion": { "label": "구름바다", "color": "#a8c8e8" },
+  "saltmirror": { "label": "소금 평원", "color": "#f0b8d8" },
+  "beadhoop": { "label": "회전 고리 구슬", "color": "#5fe0d0" }
 }
