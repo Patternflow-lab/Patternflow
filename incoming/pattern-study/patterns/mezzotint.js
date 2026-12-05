@@ -33,9 +33,9 @@ const NB = 5;
 const KEEP = 2560; // ticks of 16.384 ms an LED keeps its stamp, 41.9 s
 const PRE_US = 33333;
 const PRE_STEPS = 840;
-const MARG = 4096;
-const GAIN = 280;
-const SLOPE = 3;
+const MARG = 2560;
+const GAIN = 300;
+const SLOPE = 2;
 
 // sine in Q14, 1024 steps a turn, Bhaskara's rational formula on integers
 const SIN = new Int32Array(1024);
@@ -72,13 +72,13 @@ for (let k = 0; k < 256; k++) {
   const v = 256 - u3;
   RET[k] = (255 * v * v) >> 16;
 }
-// steps of ink return a tick, for 65 Wipe settings from 28 s to 1 s the whole way
+// steps of ink return a tick, for 65 Wipe settings from 20 s to 1.6 s the whole way
 const RATEQ = new Int32Array(65);
 {
-  let te = 1708 * 256;
+  let te = 1220 * 256;
   for (let i = 0; i < 65; i++) {
     RATEQ[i] = Math.floor(268435456 / te);
-    te = Math.floor((te * 62213) / 65536);
+    te = Math.floor((te * 63000) / 65536);
   }
 }
 // the colours by tone: black, a faint brown, warm brown, parchment, ivory
@@ -229,12 +229,30 @@ function next(s, b) {
   return s.rs[b];
 }
 
-// the pen comes down: a place, a heading, a speed, a length and the clocks of its curve
+// how deep the burnish at LED i stands now
+function depthAt(s, i) {
+  if (s.pk[i] === 0) return 0;
+  const k = (((((s.clk >>> 14) & 0xffff) - s.st[i]) & 0xffff) * RATEQ[s.wi]) >> 12;
+  return k < 256 ? (s.pk[i] * RET[k]) >> 8 : 0;
+}
+
+// the pen comes down on the darkest of six places drawn: a heading, a speed, a length and the clocks of its curve
 function begin(s, b) {
-  s.px[b] = 1024 + (next(s, b) % 14336);
-  s.py[b] = 1024 + (next(s, b) % 30720);
+  let bx = 0, by = 0, low = 1000;
+  for (let c = 0; c < 6; c++) {
+    const x = 1024 + (next(s, b) % 14336);
+    const y = 1024 + (next(s, b) % 30720);
+    const d = depthAt(s, ((y >> 8) << 6) + (x >> 8));
+    if (d < low) {
+      low = d;
+      bx = x;
+      by = y;
+    }
+  }
+  s.px[b] = bx;
+  s.py[b] = by;
   s.hd[b] = next(s, b);
-  s.vq[b] = 3584 + (next(s, b) % 3584);
+  s.vq[b] = 4608 + (next(s, b) % 4096);
   s.tl[b] = 3000000 + (next(s, b) % 5000000);
   s.om0[b] = (((next(s, b) % 2001) - 1000) * 7 / 10) | 0;
   s.a1[b] = 350 + (next(s, b) % 450);
@@ -292,7 +310,7 @@ function pen(s, b, us) {
   s.ts[b] += us;
   if (s.ts[b] >= s.tl[b]) {
     s.mode[b] = 0;
-    s.idle[b] = 150000 + (next(s, b) % 1000000);
+    s.idle[b] = 150000 + (next(s, b) % (1000000 + 800000 * (s.n - 1)));
     return;
   }
   // turn rate: a bias, two sine clocks and a push back from an edge
@@ -311,7 +329,7 @@ function pen(s, b, us) {
     if (cs < 9830) {
       const w = cs < 2048 ? 7782 : 9830 - cs;
       const dep = MARG - md > MARG / 2 ? MARG / 2 : MARG - md;
-      const push = Math.floor((Math.floor((dep * 3400) / (MARG / 2)) * w) / 7782);
+      const push = Math.floor((Math.floor((dep * 4300) / (MARG / 2)) * w) / 7782);
       om += c * dyc - sn * dxc >= 0 ? push : -push;
     }
   }
@@ -329,10 +347,11 @@ function pen(s, b, us) {
   p = p > 255 ? 255 : p;
   p += (((p * (256 - p)) >> 8) * s.kq[b]) >> 15;
   p = p < 0 ? 0 : p > 255 ? 255 : p;
-  const e = ENV[p];
-  const rmax = (s.wf[b] * (352 + ((s.pq * 1700) >> 8))) >> 8;
-  const R = (((230 + (((rmax - 230) * e) >> 8)) * (232 + s.edge * 10)) >> 8);
-  const d0 = ((200 + ((s.pq * 56) >> 8)) * (100 + ((e * 155) >> 8))) >> 8;
+  const e0 = ENV[p];
+  const e = (e0 * (512 - e0)) >> 8; // fuller than a sine: thin only near the two ends
+  const rmax = (s.wf[b] * (512 + ((((s.pq * (512 - s.pq)) >> 8) * 1100) >> 8))) >> 8;
+  const R = (((230 + (((rmax - 230) * e) >> 8)) * (200 + s.edge * 24)) >> 8);
+  const d0 = (((((200 + ((s.pq * 56) >> 8)) * (100 + ((e * 155) >> 8))) >> 8) * (256 - s.edge * 8)) >> 8);
   stamp(s, px, py, R, d0);
 }
 

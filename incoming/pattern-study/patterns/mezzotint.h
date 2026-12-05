@@ -51,9 +51,9 @@ constexpr int NB = 5;
 constexpr int KEEP = 2560;  // ticks of 16.384 ms an LED keeps its stamp, 41.9 s
 constexpr int32_t PRE_US = 33333;
 constexpr int PRE_STEPS = 840;
-constexpr int MARG = 4096;
-constexpr int GAIN = 280;
-constexpr int SLOPE = 3;
+constexpr int MARG = 2560;
+constexpr int GAIN = 300;
+constexpr int SLOPE = 2;
 
 // knobs, opening where the Lab opens them
 float burr = 0.0f;
@@ -189,12 +189,30 @@ inline uint32_t nextB(int b) {
   return v;
 }
 
-// the pen comes down: a place, a heading, a speed, a length and the clocks of its curve
+// how deep the burnish at LED i stands now
+inline int depthAt(int i) {
+  if (PK[i] == 0) return 0;
+  const int k = ((((int)((clk >> 14) & 0xffffu) - (int)ST[i]) & 0xffff) * RATEQ[wi]) >> 12;
+  return k < 256 ? (PK[i] * RET[k]) >> 8 : 0;
+}
+
+// the pen comes down on the darkest of six places drawn: a heading, a speed, a length and the clocks of its curve
 void begin(int b) {
-  px[b] = 1024 + (int)(nextB(b) % 14336u);
-  py[b] = 1024 + (int)(nextB(b) % 30720u);
+  int bx = 0, by = 0, low = 1000;
+  for (int c = 0; c < 6; c++) {
+    const int x = 1024 + (int)(nextB(b) % 14336u);
+    const int y = 1024 + (int)(nextB(b) % 30720u);
+    const int d = depthAt(((y >> 8) << 6) + (x >> 8));
+    if (d < low) {
+      low = d;
+      bx = x;
+      by = y;
+    }
+  }
+  px[b] = bx;
+  py[b] = by;
   hd[b] = nextB(b);
-  vq[b] = 3584 + (int)(nextB(b) % 3584u);
+  vq[b] = 4608 + (int)(nextB(b) % 4096u);
   tl[b] = 3000000 + (int)(nextB(b) % 5000000u);
   om0[b] = (((int)(nextB(b) % 2001u) - 1000) * 7) / 10;
   a1[b] = 350 + (int)(nextB(b) % 450u);
@@ -252,7 +270,7 @@ void pen(int b, int32_t us) {
   ts[b] += us;
   if (ts[b] >= tl[b]) {
     mode[b] = 0;
-    idle[b] = 150000 + (int)(nextB(b) % 1000000u);
+    idle[b] = 150000 + (int)(nextB(b) % (uint32_t)(1000000 + 800000 * (nb - 1)));
     return;
   }
   // turn rate: a bias, two sine clocks and a push back from an edge
@@ -274,7 +292,7 @@ void pen(int b, int32_t us) {
     if (cs < 9830) {
       const int w = cs < 2048 ? 7782 : 9830 - cs;
       const int dep = MARG - md > MARG / 2 ? MARG / 2 : MARG - md;
-      const int push = ((dep * 3400) / (MARG / 2) * w) / 7782;
+      const int push = ((dep * 4300) / (MARG / 2) * w) / 7782;
       om += (c * dyc - sn * dxc >= 0) ? push : -push;
     }
   }
@@ -292,10 +310,11 @@ void pen(int b, int32_t us) {
   p = p > 255 ? 255 : p;
   p += (((p * (256 - p)) >> 8) * kq[b]) >> 15;
   p = p < 0 ? 0 : p > 255 ? 255 : p;
-  const int e = ENV[p];
-  const int rmax = (wf[b] * (352 + ((pq * 1700) >> 8))) >> 8;
-  const int R = (((230 + (((rmax - 230) * e) >> 8)) * (232 + edge * 10)) >> 8);
-  const int d0 = ((200 + ((pq * 56) >> 8)) * (100 + ((e * 155) >> 8))) >> 8;
+  const int e0 = ENV[p];
+  const int e = (e0 * (512 - e0)) >> 8;  // fuller than a sine: thin only near the two ends
+  const int rmax = (wf[b] * (512 + ((((pq * (512 - pq)) >> 8) * 1100) >> 8))) >> 8;
+  const int R = (((230 + (((rmax - 230) * e) >> 8)) * (200 + edge * 24)) >> 8);
+  const int d0 = (((((200 + ((pq * 56) >> 8)) * (100 + ((e * 155) >> 8))) >> 8) * (256 - edge * 8)) >> 8);
   stamp(x, y, R, d0);
 }
 
@@ -333,10 +352,10 @@ void setup() {
     RET[k] = (uint8_t)((255 * v * v) >> 16);
   }
   {
-    int64_t te = (int64_t)1708 * 256;
+    int64_t te = (int64_t)1220 * 256;
     for (int i = 0; i < 65; i++) {
       RATEQ[i] = (int32_t)(268435456 / te);
-      te = (te * 62213) / 65536;
+      te = (te * 63000) / 65536;
     }
   }
   {
