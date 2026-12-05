@@ -829,5 +829,10 @@
   "mezzotint": { "label": "메조틴트", "color": "#d9c9a6" },
   "polefigure": { "label": "극점도", "color": "#ff5a2e" },
   "sastrugi": { "label": "눈 능선", "color": "#bcd9ec" },
-  "wimshurst": { "label": "윔셔스트 기전기", "color": "#b06bff" }
+  "wimshurst": { "label": "윔셔스트 기전기", "color": "#b06bff" },
+  "trebuchet": { "label": "투석기", "color": "#d9703a" },
+  "snapdome": { "label": "스냅 돔", "color": "#8fa3b5" },
+  "tapereel": { "label": "릴 테이프", "color": "#c49a6c" },
+  "flytrap": { "label": "파리지옥", "color": "#7fcf4a" },
+  "regatta": { "label": "요트 경주", "color": "#4f8ef0" }
 }
