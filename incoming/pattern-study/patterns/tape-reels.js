@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Tape Reels
 // Family:  tapereel
-// Idea:    Two open reels stand one above the other on a charcoal deck and pass a brown tape down through a head block at a constant speed, so the reel paying out shrinks and spins faster while the one taking up swells and slows, with a loop of slack hanging between two guides, white leader and splices going round, now and then a fast wind that blurs the spokes, and a reversal where the tape runs out.
+// Idea:    Two open reels stand one above the other on a charcoal deck and pass a brown tape down through a head block at a constant speed, so the reel paying out shrinks and spins faster while the one taking up swells and slows, with a loop of slack hanging between two guides, white leader and splices going round, highlights that drift over the metal, now and then a fast wind that blurs the spokes, and a reversal where the tape runs out.
 // Author:  patternflow-lab
 // Date:    2026-12-05
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -12,11 +12,11 @@
 // @knobs Tape=-1..1, Slack=0..4, Spokes=3..8, Shuttle=0..1
 //
 // Knob 1: Tape. How thick the tape is, -1 to 1, 0 at the opening. The length of tape is fixed, so thickness is how much pack it makes: the two packs together stand 126 LED squared above the hubs' squared radius at -1 and 412 at 1, and a pack's radius is the square root of the hub's square plus its share. At -1 one reel holds at most a 13.8 LED radius, a thin band round the hub; at 1 the full reel is 21.8 LED in radius inside a 23.5 LED flange and the other is bare hub. The layers round the pack are drawn 4.4 LED apart at -1 and 6.4 at 1, and a thick tape swells and shrinks its reels faster for the same length passed.
-// Knob 2: Slack. The tape's sag, 0 to 4, 2 at the opening. At 0 the tape runs straight between the left guide and the guide before the head, 22 LED apart. Above 0 it hangs between them in a loop that sways, 8 LED deep per unit, 32 LED at 4 where it drops across the lower reel. Slack also winds the packs loose: their layers wobble in radius round each reel by 0.4 LED at 0 and 3.4 at 4, and the wobble turns with the reel, so a slack tape shows its rotation in the packs as well as the spokes. A fast wind pulls the loop half taut.
-// Knob 3: Spokes. How many spokes each reel has, 3 to 8, 3 at the opening. Three broad ribs leave wide triangular windows on the tape; eight narrow ones leave slots. Every spoke turns with its reel, and in a fast wind the spokes smear into a pale disc, more finely the more there are.
+// Knob 2: Slack. The tape's sag, 0 to 4, 2 at the opening. At 0 the tape runs straight between the left guide and the guide before the head, 22 LED apart. Above 0 it hangs between them in a loop that sways, 8 LED deep per unit, 32 LED at 4 where it drops across the lower reel. Slack also winds the packs loose: their layers wobble in radius round each reel by 0.4 LED at 0 and 3.9 at 4, and the wobble turns with the reel, so a slack tape shows its rotation in the packs as well as the spokes. A fast wind pulls the loop half taut.
+// Knob 3: Spokes. How many spokes each reel has, 3 to 8, 3 at the opening. Three ribs, 4 to 8 LED wide, leave wide triangular windows on the tape; eight, 2 LED wide, leave slots. Every spoke turns with its reel, and in a fast wind the spokes smear into a pale disc, more finely the more there are.
 // Knob 4: Shuttle. How often and how long the fast winds come, 0 to 1, 0.06 at the opening. At 0 the tape runs at one speed all the time. At 0.06 a fast wind comes about every two minutes and runs one to three seconds at 4 to 6 times speed; at 1 one comes every 4 seconds or so and runs 5 to 12 seconds at 10 to 12 times, so the reels swell and shrink in front of you. A wind may go either way. The gaps, lengths and speeds are drawn at random.
 //
-// The picture. A charcoal deck, two aluminium reels with a bright rim and spokes, a brown tape pack seen edge on in each, built of soft concentric bands. The tape leaves the top reel on its left, goes under the guide posts, over the head block, between the pinch roller and the capstan and round a post on the right to the lower reel. The head block glows amber where the tape reads it, in a signal that never repeats, and goes dark while the tape is lifted off in a fast wind. Three splices lie along the tape at random places: white leader tape as a thin pale ring in the pack where it was wound, and as a white run in the tape with a small silver splice patch when it passes the heads.
+// The picture. A charcoal deck, two aluminium reels with a bright rim and spokes, a brown tape pack seen edge on in each, built of soft concentric bands. The tape leaves the top reel on its left, goes under the guide posts, over the head block, between the pinch roller and the capstan and round a post on the right to the lower reel. Three lights stand round the deck and each leaves a soft highlight that slides slowly round the rims, the spokes, the hubs and the packs, one a turn in 107 s, one back the other way in 67 s and a lamp on one side in 143 s, so the shine over the metal is never the same twice. The head block glows amber where the tape reads it, in a signal that never repeats, and goes dark while the tape is lifted off in a fast wind. Three splices lie along the tape at random places: white leader tape as a thin pale ring in the pack where it was wound, and as a white run in the tape with a small silver splice patch when it passes the heads.
 //
 // The kinematics. The tape moves at a constant speed v (36 LED a second at normal speed), so a reel's angular speed is v over its pack radius r, and r grows or shrinks so that area is kept: r squared is the hub's squared plus a share of the tape, in integers. At Tape 1 a full reel turns 0.26 times a second and an empty one 0.7, and the two pass each other at the middle of the tape. A run of tape takes 140 to 300 s at normal speed, chosen at random with the tape's start, its three splices and the clocks; at the end the deck stops and runs the other way, so the two reels swap roles.
 //
@@ -61,11 +61,15 @@ for (let qy = 0; qy < 27; qy++)
     QA[qy * 27 + qx] = Math.round((Math.atan2(dy, dx) * 1024) / (2 * Math.PI));
   }
 
-// the light on brushed metal, from the upper left: two lobes opposite each other, Q7 around 128
+// the light on brushed metal: two lights that each leave two lobes opposite each other, and a lamp on one side, Q7 around 128
 const GLQ = new Uint8Array(1024);
+const GL1 = new Uint8Array(1024);
+const GLK = 150;
 for (let i = 0; i < 1024; i++) {
   const c = Math.cos(((i - 640) * 4 * Math.PI) / 1024) * 0.5 + 0.5;
-  GLQ[i] = Math.round(100 + 58 * c * c);
+  GLQ[i] = Math.round(80 + 80 * c * c);
+  const d = Math.cos(((i - 640) * 2 * Math.PI) / 1024) * 0.5 + 0.5;
+  GL1[i] = Math.round(20 + 60 * d);
 }
 
 // the wobble of a loosely wound pack: three harmonics round the reel, each twisting with the radius
@@ -102,7 +106,7 @@ for (let i = 0; i < 50; i++) PROFD[i] = PROF[Math.min(39, Math.round(Math.sqrt(i
 // the colours a mask byte stands for: tone in bits 5 and 6, alpha in the low five
 const TA = new Uint8Array(128), TR = new Uint8Array(128), TG = new Uint8Array(128), TB = new Uint8Array(128);
 {
-  const TONE = [[160, 102, 68], [238, 234, 222], [186, 192, 204], [160, 102, 68]];
+  const TONE = [[126, 84, 62], [238, 234, 222], [186, 192, 204], [126, 84, 62]];
   for (let m = 0; m < 128; m++) {
     const a5 = m & 31, tone = (m >> 5) & 3;
     const a8 = (a5 << 3) | (a5 >> 2);
@@ -164,7 +168,7 @@ function newState() {
     k2q: 512, nsp: 3, k4q: 15,
     atot: 0, ip: 0,
     spl: new Int32Array(NSPL),
-    c1: 0, c2: 0, c3: 0, s1: 0, s2: 0, s3: 0, g1: 0, g2: 0, g3: 0, capA: 0,
+    c1: 0, c2: 0, c3: 0, s1: 0, s2: 0, s3: 0, g1: 0, g2: 0, g3: 0, l1: 0, l2: 0, l3: 0, capA: 0,
     wampQ: 20, sag: 0, ret: 0, glow: 0,
     pal: [new Uint8Array(PN * 3), new Uint8Array(PN * 3)], palKey: [[-1], [-1]],
     hw: new Uint8Array(32), sk: new Uint8Array(32), hwN: 0,
@@ -259,6 +263,9 @@ function step(st, us) {
   st.g1 = (st.g1 + Math.imul(us, 13314)) >>> 0;
   st.g2 = (st.g2 + Math.imul(us, 5584)) >>> 0;
   st.g3 = (st.g3 + Math.imul(us, 1589)) >>> 0;
+  st.l1 = (st.l1 + Math.imul(us, 40)) >>> 0;
+  st.l2 = (st.l2 - Math.imul(us, 64)) >>> 0;
+  st.l3 = (st.l3 + Math.imul(us, 30)) >>> 0;
   st.capA = (st.capA + (st.dir > 0 ? 1 : -1) * Math.imul(us, 9449)) >>> 0;
 }
 
@@ -278,6 +285,9 @@ function init(st, kv) {
   st.g3 = rnd32();
   st.aT = rnd32();
   st.aB = rnd32();
+  st.l1 = rnd32();
+  st.l2 = rnd32();
+  st.l3 = rnd32();
   knobs(st, kv);
   schedule(st);
   packs(st);
@@ -316,7 +326,7 @@ export function update(dt, input, params) {
   const tens = Math.min(256, Math.max(0, am - 300) >> 2);
   const sl = Math.floor((st.k2q * (512 - tens)) / 512); // 0..1024
   st.sag = sl;
-  st.wampQ = 6 + ((sl * 12) >> 8);
+  st.wampQ = 6 + ((sl * 14) >> 8);
   st.ret = Math.min(256, Math.max(0, Math.abs(am - 256) - 48));
   const g = ((SIN[st.g1 >>> 22] + 16384) >> 6) * 3 + ((SIN[st.g2 >>> 22] + 16384) >> 6) * 2 + ((SIN[st.g3 >>> 22] + 16384) >> 6); // 0..3072
   const sig = 50 + ((g * 267) >> 12);
@@ -398,7 +408,7 @@ function buildTape(st) {
   const T1 = tangent(32, 29, rT, 6.0, 66.0);
   const T2 = tangent(32, 99, rB, 61.4, 66.0);
   let n = 0;
-  const bow = (st.sag * 1.6) / 256; // the long spans buckle sideways a little when slack
+  const bow = (st.sag * 2.0) / 256; // the long spans buckle sideways a little when slack
   PX[n] = T1[0]; PY[n++] = T1[1];
   PX[n] = (T1[0] + 6.0) / 2 - bow * 1.0 * (1 + st.s2 / 16384 * 0.3); PY[n++] = (T1[1] + 66.0) / 2 + bow * 0.3;
   PX[n] = 6.0; PY[n++] = 66.0;
@@ -473,7 +483,7 @@ function buildPal(st, reel) {
         const dr = Math.abs(idx - rings[k]);
         if (dr < 18) {
           const q = (18 - dr) / 18;
-          const wq = q * q * (3 - 2 * q) * 0.9;
+          const wq = q * q * (3 - 2 * q) * 0.75;
           pr += (236 - pr) * wq; pg += (232 - pg) * wq; pb += (218 - pb) * wq;
         }
       }
@@ -492,7 +502,7 @@ function buildSpokes(st) {
     const r = Math.max(b, 4);
     const t = clampi((r - 8) / 16, 0, 1);
     // broad wedges for few spokes, slim for many; they fuse into the hub
-    const hwIn = 20 + 3 * n, hwOut = 38 - n;
+    const hwIn = Math.floor((72 * (20 + 3 * n) + 50) / 100), hwOut = Math.floor((72 * (38 - n) + 50) / 100);
     st.hw[b] = clampi(Math.round(hwIn + (hwOut - hwIn) * t), 0, 127);
     st.sk[b] = clampi(Math.round((5.2 * r) / n), 2, 90);
   }
@@ -508,6 +518,7 @@ export function draw(display, params) {
   const N = st.nsp;
   const wamp = st.wampQ;
   const aiT = st.aT >>> 22, aiB = st.aB >>> 22;
+  const o1 = st.l1 >>> 22, o2 = st.l2 >>> 22, o3 = st.l3 >>> 22; // where the three lights stand
   const bhT = Math.min(127, Math.max(0, ((st.blurT * N) >> 3) - 5)), bhB = Math.min(127, Math.max(0, ((st.blurB * N) >> 3) - 5));
 
   // the hardware between the reels, in floats: it is a thousand LEDs
@@ -634,14 +645,14 @@ export function draw(display, params) {
           r += ((TR[m & 127] - r) * al) >> 8; g += ((TG[m & 127] - g) * al) >> 8; b += ((TB[m & 127] - b) * al) >> 8;
         }
       } else if (rho >= RIM_IN) {
-        const i3 = (rho - RIM_IN) * 3, gl = GLQ[a];
+        const i3 = (rho - RIM_IN) * 3, gl = GLQ[(a + o1) & 1023] + GLQ[(a + o2) & 1023] + GL1[(a + o3) & 1023] - GLK;
         r = (RIMC[i3] * gl) >> 7; g = (RIMC[i3 + 1] * gl) >> 7; b = (RIMC[i3 + 2] * gl) >> 7;
         if (m & 0x80) {
           const al = TA[m & 127];
           r += ((TR[m & 127] - r) * al) >> 8; g += ((TG[m & 127] - g) * al) >> 8; b += ((TB[m & 127] - b) * al) >> 8;
         }
       } else if (rho < HUB) {
-        const i3 = rho * 3, gl = GLQ[a];
+        const i3 = rho * 3, gl = GLQ[(a + o1) & 1023] + GLQ[(a + o2) & 1023] + GL1[(a + o3) & 1023] - GLK;
         r = (HUBC[i3] * gl) >> 7; g = (HUBC[i3 + 1] * gl) >> 7; b = (HUBC[i3 + 2] * gl) >> 7;
         if (rho > 60 && rho < 104) {
           // three screws on the hub, turning with it
@@ -661,7 +672,7 @@ export function draw(display, params) {
         const ar = (a - ai) & 1023;
         let idx = rho + ((WT[((ar >> 3) << 5) + (rho >> 4)] * wamp) >> 7);
         idx = idx < PL0 ? PL0 : idx > PL0 + PN - 1 ? PL0 + PN - 1 : idx;
-        const j3 = (idx - PL0) * 3, gl = GLQ[a];
+        const j3 = (idx - PL0) * 3, gl = GLQ[(a + o1) & 1023] + GLQ[(a + o2) & 1023] + GL1[(a + o3) & 1023] - GLK;
         r = (pal[j3] * gl) >> 7; g = (pal[j3 + 1] * gl) >> 7; b = (pal[j3 + 2] * gl) >> 7;
         if (m & 31 && !(m & 0x80)) {
           const al = TA[m & 127];

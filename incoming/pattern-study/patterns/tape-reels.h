@@ -15,14 +15,15 @@
 // the splices come out the same on every board. A frame draws each reel from
 // a 27 by 27 quadrant of radius and angle that setup() builds once, so a LED in
 // a pack costs one table read for its place round the reel, one for the
-// wobble, one read of the pack's palette along the radius and the spoke test:
-// a few adds, shifts and two reads, no divide. The palette is rebuilt in
+// wobble, one read of the pack's palette along the radius, three for the
+// lights that slide over the metal and the spoke test: adds, shifts and a few
+// reads, no divide. The palette is rebuilt in
 // floats only when a pack has grown by a sixteenth of a LED or a ring has moved,
 // every thirty frames or so at normal speed. The tape is a soft line stepped
 // along its long axis into a 64 by 92 mask, and the hardware between the reels,
 // a thousand LEDs, is tested in floats against a dozen circles and boxes.
 // No libm call runs after setup(), nothing is allocated, and the statics come
-// to about 21 KB. The clocks are 32-bit integers that wrap by themselves.
+// to about 23 KB. The clocks are 32-bit integers that wrap by themselves.
 
 #pragma once
 #include <Arduino.h>
@@ -58,6 +59,7 @@ constexpr int MY1 = 108;
 constexpr int NSPL = 3;
 constexpr float LEAD = 11.0f;
 constexpr int CY[2] = {29, 99};
+constexpr int GLK = 150;
 
 // knobs, opening where the Lab opens them
 float tapeK = 0.0f;
@@ -69,6 +71,7 @@ int16_t SIN[1024];
 uint16_t QR[27 * 27];
 uint16_t QA[27 * 27];
 uint8_t GLQ[1024];
+uint8_t GL1[1024];
 int8_t WT[128 * 32];
 uint8_t STR[256];
 uint8_t SHP[256];
@@ -102,7 +105,7 @@ int blurT = 0, blurB = 0, rT = 0, rB = 0;
 int k2q = 512, nsp = 3, k4q = 15;
 int32_t atot = 0, ip = 0;
 int32_t spl[NSPL];
-uint32_t c1 = 0, c2 = 0, c3 = 0, g1 = 0, g2 = 0, g3 = 0, capA = 0;
+uint32_t c1 = 0, c2 = 0, c3 = 0, g1 = 0, g2 = 0, g3 = 0, l1 = 0, l2 = 0, l3 = 0, capA = 0;
 int s1 = 0, s2 = 0, s3 = 0;
 int wampQ = 20, sag = 0, ret = 0, glow = 0;
 
@@ -145,7 +148,9 @@ void setup() {
     }
   for (int i = 0; i < 1024; i++) {
     const float c = cosf((float)(i - 640) * (4.0f * PI / 1024.0f)) * 0.5f + 0.5f;
-    GLQ[i] = (uint8_t)roundi(100.0f + 58.0f * c * c);
+    GLQ[i] = (uint8_t)roundi(80.0f + 80.0f * c * c);
+    const float d = cosf((float)(i - 640) * (2.0f * PI / 1024.0f)) * 0.5f + 0.5f;
+    GL1[i] = (uint8_t)roundi(20.0f + 60.0f * d);
   }
   for (int a = 0; a < 128; a++)
     for (int r = 0; r < 32; r++) {
@@ -173,7 +178,7 @@ void setup() {
     PROFD[i] = PROF[k > 39 ? 39 : k];
   }
   // what a mask byte stands for: tone in bits 5 and 6, alpha in the low five
-  static const int TONE[4][3] = {{160, 102, 68}, {238, 234, 222}, {186, 192, 204}, {160, 102, 68}};
+  static const int TONE[4][3] = {{126, 84, 62}, {238, 234, 222}, {186, 192, 204}, {126, 84, 62}};
   for (int mm = 0; mm < 128; mm++) {
     const int a5 = mm & 31, tone = (mm >> 5) & 3;
     const int a8 = (a5 << 3) | (a5 >> 2);
@@ -308,6 +313,9 @@ void step(int32_t us) {
   g1 += uu * 13314u;
   g2 += uu * 5584u;
   g3 += uu * 1589u;
+  l1 += uu * 40u;
+  l2 -= uu * 64u;
+  l3 += uu * 30u;
   if (dir > 0) capA += uu * 9449u;
   else capA -= uu * 9449u;
 }
@@ -347,6 +355,9 @@ void initState() {
   g3 = esp_random();
   aT = esp_random();
   aB = esp_random();
+  l1 = esp_random();
+  l2 = esp_random();
+  l3 = esp_random();
   applyKnobs();
   schedule();
   packs();
@@ -369,7 +380,7 @@ void update(float dt, const InputFrame& input) {
   const int tens = tn > 256 ? 256 : tn;
   const int sl = (k2q * (512 - tens)) / 512;
   sag = sl;
-  wampQ = 6 + ((sl * 12) >> 8);
+  wampQ = 6 + ((sl * 14) >> 8);
   const int dm = (am > 256 ? am - 256 : 256 - am) - 48;
   ret = dm < 0 ? 0 : dm > 256 ? 256 : dm;
   const int g = ((SIN[g1 >> 22] + 16384) >> 6) * 3 + ((SIN[g2 >> 22] + 16384) >> 6) * 2 + ((SIN[g3 >> 22] + 16384) >> 6);
@@ -460,7 +471,7 @@ void buildTape() {
   tangent(32.0f, 29.0f, fT, 6.0f, 66.0f, &t1x, &t1y);
   tangent(32.0f, 99.0f, fB, 61.4f, 66.0f, &t2x, &t2y);
   int n = 0;
-  const float bow = ((float)sag * 1.6f) / 256.0f;
+  const float bow = ((float)sag * 2.0f) / 256.0f;
   PX[n] = t1x; PY[n++] = t1y;
   PX[n] = (t1x + 6.0f) / 2.0f - bow * 1.0f * (1.0f + (float)s2 / 16384.0f * 0.3f); PY[n++] = (t1y + 66.0f) / 2.0f + bow * 0.3f;
   PX[n] = 6.0f; PY[n++] = 66.0f;
@@ -542,7 +553,7 @@ void buildPal(int reel) {
         const int dr = idx > rings[k] ? idx - rings[k] : rings[k] - idx;
         if (dr < 18) {
           const float q = (float)(18 - dr) / 18.0f;
-          const float wq = q * q * (3.0f - 2.0f * q) * 0.9f;
+          const float wq = q * q * (3.0f - 2.0f * q) * 0.75f;
           pr += (236.0f - pr) * wq; pg += (232.0f - pg) * wq; pb += (218.0f - pb) * wq;
         }
       }
@@ -563,7 +574,7 @@ void buildSpokes() {
     const int r = b > 4 ? b : 4;
     const float t = clampf((float)(r - 8) / 16.0f, 0.0f, 1.0f);
     // broad wedges for few spokes, slim for many; they fuse into the hub
-    const int hwIn = 20 + 3 * n, hwOut = 38 - n;
+    const int hwIn = (72 * (20 + 3 * n) + 50) / 100, hwOut = (72 * (38 - n) + 50) / 100;
     HW[b] = (uint8_t)clampi(roundi((float)hwIn + (float)(hwOut - hwIn) * t), 0, 127);
     SK[b] = (uint8_t)clampi((52 * r + 5 * n) / (10 * n), 2, 90);
   }
@@ -586,6 +597,7 @@ void draw() {
   const int N = nsp;
   const int wamp = wampQ;
   const int aiT = (int)(aT >> 22), aiB = (int)(aB >> 22);
+  const int o1 = (int)(l1 >> 22), o2 = (int)(l2 >> 22), o3 = (int)(l3 >> 22);  // where the three lights stand
   const int bhT = clampi(((blurT * N) >> 3) - 5, 0, 127), bhB = clampi(((blurB * N) >> 3) - 5, 0, 127);
 
   // the hardware between the reels, in floats: it is a thousand LEDs
@@ -702,11 +714,11 @@ void draw() {
       if (rho >= RIM_OUT) {
         if (mk & 31) mix(r, g, b, mk);
       } else if (rho >= RIM_IN) {
-        const int i3 = (rho - RIM_IN) * 3, gl = GLQ[a];
+        const int i3 = (rho - RIM_IN) * 3, gl = GLQ[(a + o1) & 1023] + GLQ[(a + o2) & 1023] + GL1[(a + o3) & 1023] - GLK;
         r = (RIMC[i3] * gl) >> 7; g = (RIMC[i3 + 1] * gl) >> 7; b = (RIMC[i3 + 2] * gl) >> 7;
         if (mk & 0x80) mix(r, g, b, mk);
       } else if (rho < HUB) {
-        const int i3 = rho * 3, gl = GLQ[a];
+        const int i3 = rho * 3, gl = GLQ[(a + o1) & 1023] + GLQ[(a + o2) & 1023] + GL1[(a + o3) & 1023] - GLK;
         r = (HUBC[i3] * gl) >> 7; g = (HUBC[i3 + 1] * gl) >> 7; b = (HUBC[i3 + 2] * gl) >> 7;
         if (rho > 60 && rho < 104) {
           // three screws on the hub, turning with it
@@ -723,7 +735,7 @@ void draw() {
         const int ar = (a - ai) & 1023;
         int idx = rho + ((WT[((ar >> 3) << 5) + (rho >> 4)] * wamp) >> 7);
         idx = idx < PL0 ? PL0 : idx > PL0 + PN - 1 ? PL0 + PN - 1 : idx;
-        const int j3 = (idx - PL0) * 3, gl = GLQ[a];
+        const int j3 = (idx - PL0) * 3, gl = GLQ[(a + o1) & 1023] + GLQ[(a + o2) & 1023] + GL1[(a + o3) & 1023] - GLK;
         r = (pal[j3] * gl) >> 7; g = (pal[j3 + 1] * gl) >> 7; b = (pal[j3 + 2] * gl) >> 7;
         if ((mk & 31) && !(mk & 0x80)) mix(r, g, b, mk);
         // the spokes
