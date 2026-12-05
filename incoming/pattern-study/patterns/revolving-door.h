@@ -351,7 +351,7 @@ void spawn() {
   wtn[i] = (uint8_t)((r3 >> 4) & 3u);
   ww8[i] = (uint8_t)((r3 >> 8) & 255u);
   wrin[i] = 2944 + (int)((r3 >> 16) & 255u) * 7;
-  wpend[i] = (r3 >> 24) < 9u ? 1 : 0;
+  wpend[i] = (r3 >> 24) < 4u ? 1 : 0;
   wte[i] = te;
   wtx[i] = CXQ + ((GR * cs) >> 14);
   wty[i] = CYQ + ((GR * sn) >> 14);
