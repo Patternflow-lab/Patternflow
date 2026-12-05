@@ -824,5 +824,10 @@
   "revolvingdoor": { "label": "회전문", "color": "#f2a65a" },
   "inversion": { "label": "구름바다", "color": "#a8c8e8" },
   "saltmirror": { "label": "소금 평원", "color": "#f0b8d8" },
-  "beadhoop": { "label": "회전 고리 구슬", "color": "#5fe0d0" }
+  "beadhoop": { "label": "회전 고리 구슬", "color": "#5fe0d0" },
+  "reactorcore": { "label": "원자로 노심", "color": "#38b6ff" },
+  "mezzotint": { "label": "메조틴트", "color": "#d9c9a6" },
+  "polefigure": { "label": "극점도", "color": "#ff5a2e" },
+  "sastrugi": { "label": "눈 능선", "color": "#bcd9ec" },
+  "wimshurst": { "label": "윔셔스트 기전기", "color": "#b06bff" }
 }
