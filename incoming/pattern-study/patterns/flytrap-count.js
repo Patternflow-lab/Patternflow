@@ -22,7 +22,7 @@
 //
 // The snap. At the limit the lobes sweep together in 0.1 s with a pale flash and the veins lit. A midge walking on the trap at that moment is caught and fades inside. The shut trap pulses crimson for 20 to 50 s, then opens again over 6 to 10 s. Every length is drawn at random, so no two traps shut together for long.
 //
-// The midges. Each flies in straight flights of random direction whose lengths follow a power law (the chance a flight outlasts t falls as 1/t, from 0.25 s to 5 s), so a midge dithers in one place and now and then crosses the panel. Over an open trap it lands about half the time, walks slowly for 3 to 10 s and brushes the hairs it passes. A midge that leaves the panel comes back in from a random edge, and one that is caught is replaced the same way, so the number on the wing stays what Midges says.
+// The midges. Each flies in straight flights of random direction whose lengths follow a power law (the chance a flight outlasts t falls as 1/t, from 0.25 s to 5 s), so a midge dithers in one place and now and then crosses the panel. Over an open trap it lands one time in five, walks slowly for 2 to 8 s and brushes the hairs it passes. A midge that leaves the panel comes back in from a random edge, and one that is caught is replaced the same way, so the number on the wing stays what Midges says.
 //
 // The device twin, flytrap-count.h, draws the same frames: all state is integer, the sine is Bhaskara's rational formula, the trap's polar table is built with integer roots and an integer arctangent, the clocks count microseconds, and every random number is one 32-bit draw, so a .h that draws esp_random() where this draws Math.random() matches it frame for frame.
 
@@ -538,8 +538,9 @@ export function update(dt, input, params) {
 const RIM = [132, 214, 52];
 const CIL = [176, 246, 72];
 const SEAM = [120, 184, 64];
-const PET = [44, 98, 28];
-const PETV = [88, 150, 44];
+const PET = [34, 76, 24];
+const PETV = [66, 118, 38];
+const LIM = new Int32Array(129);
 
 function put(display, x, y, r, g, b) {
   if (x < 0 || y < 0 || x >= W || y >= H) return;
@@ -556,7 +557,7 @@ function drawTrap(st, i, display) {
   const mode = st.mode[i];
   const tens = st.tens[i];
   const sf = st.tSf[i];
-  const lim = new Int32Array(129);
+  const lim = LIM;
   for (let t = 0; t <= 128; t++) {
     const d = t > rho ? t - rho : rho - t;
     lim[t] = d <= 64 ? (Lq * EGG[d]) >> 8 : 0;
@@ -675,8 +676,7 @@ export function draw(display, params) {
         const py = st.ty[i] + ((sax * f) >> 14) + ((cax * lat) >> 14) - 1;
         const r = 120 + (((235 - 120) * fade) >> 8);
         const g = 10 + (((205 - 10) * fade) >> 8);
-        const b = 40 + (((40 - 40) * fade) >> 8);
-        for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) put(display, px + dx, py + dy, r, g, b);
+        for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) put(display, px + dx, py + dy, r, g, 40);
       }
     }
     // trigger hairs
@@ -708,8 +708,12 @@ export function draw(display, params) {
       const g = (230 * f) >> 8;
       const b = (255 * f) >> 8;
       for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) put(display, px - 1 + dx, py - 1 + dy, r, g, b);
-      if (st.tDewA[i] < 150000)
-        for (let q = 0; q < 4; q++) put(display, px + (q === 0 ? -3 : q === 1 ? 2 : 0) , py + (q === 2 ? -3 : q === 3 ? 2 : 0), r >> 1, g >> 1, b >> 1);
+      if (st.tDewA[i] < 150000) {
+        put(display, px - 3, py, r >> 1, g >> 1, b >> 1);
+        put(display, px + 2, py, r >> 1, g >> 1, b >> 1);
+        put(display, px, py - 3, r >> 1, g >> 1, b >> 1);
+        put(display, px, py + 2, r >> 1, g >> 1, b >> 1);
+      }
     }
   }
   for (let m = 0; m < NM; m++) {
