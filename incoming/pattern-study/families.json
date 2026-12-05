@@ -814,5 +814,10 @@
   "lenticularprint": { "label": "렌티큘러 인쇄", "color": "#d84fd8" },
   "galileothermo": { "label": "갈릴레오 온도계", "color": "#c8e04a" },
   "plotter": { "label": "펜 플로터", "color": "#f0d9a0" },
-  "tweezers": { "label": "광학 집게", "color": "#6fe0ff" }
+  "tweezers": { "label": "광학 집게", "color": "#6fe0ff" },
+  "cradle": { "label": "뉴턴의 요람", "color": "#a9b8c9" },
+  "wankel": { "label": "로터리 엔진", "color": "#e8744f" },
+  "tornado": { "label": "토네이도", "color": "#8f9a7a" },
+  "spawning": { "label": "산호 산란", "color": "#ff9fb8" },
+  "waterwheel": { "label": "물레방아", "color": "#3fb7c9" }
 }
