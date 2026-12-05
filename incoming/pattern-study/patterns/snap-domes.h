@@ -12,17 +12,19 @@
 // Cost. The plate is 153 domes and moves 25 times a second, a step costing
 // about a thousand integer operations: six neighbour reads and a few adds per
 // dome, and for each lit torch one squared distance and, inside its radius,
-// one division per dome. A frame costs the LEDs. Each of the 8192 reads which
-// dome it belongs to and where in it (two byte tables setup() builds from the
-// lattice), then one brightness and one glint from tables of the five dome
-// shapes (a spherical cap lit from the upper left, built with an integer square
-// root), and colours itself with six multiplies; a dome that has just clicked
-// adds a flash and a ring read from two short tables. The temperature colour is
-// a 256 step table and a 1024 step table that bends the hot end. No libm call
-// runs after setup(), nothing is allocated, and the statics come to about 25 KB.
-// The sine is Bhaskara's rational formula, the clocks count microseconds in
-// 32-bit integers, and the plate's first minute is made in one go on the first
-// update, about 1500 steps, once, when the pattern opens.
+// one division per dome, and now and then an ember, one random draw. A frame
+// costs the LEDs. Each of the 8192 reads which dome it belongs to and where in
+// it (two byte tables setup() builds from the lattice), then one brightness
+// and one glint from tables of the five dome shapes (a spherical cap lit from
+// the upper left, built with an integer square root), and colours itself with
+// six multiplies; a dome that has just clicked adds a flash and a ring read
+// from two short tables. The temperature colour is a 256 step table and a 1024
+// step table that bends the hot end. No libm call runs after setup(), nothing
+// is allocated, and the statics come to about 29 KB. The sine is Bhaskara's
+// rational formula, the clocks count microseconds in 32-bit integers, and the
+// plate's first minute is made in one go on the first update, 1500 steps and
+// then more until a torch has burned for 14 s, once, when the pattern opens;
+// the board holds that frame for a third of a second.
 
 #pragma once
 #include <Arduino.h>
@@ -136,7 +138,7 @@ uint32_t ph[NT * PS];
 int32_t tl[NT], tgap[NT], thold[NT], tlen[NT], m16[NT], sk[NT];
 int32_t acc = 0;
 int q3 = 16, q4 = -1;
-int loR = 150, kappa = 0, kd = 2, rad = 24;
+int loR = 90, kappa = 0, kd = 2, rad = 24;
 uint8_t dBr[N], dBg[N], dBb[N], dSel[N];
 uint16_t dFw[N], dRr[N], dRa[N];
 
@@ -437,9 +439,9 @@ void update(float dt, const InputFrame& input) {
   const int k3 = clampi(PFMath::ifloor(torch * 16.0f + 0.5f), 16, 80);
   const int k4 = clampi(PFMath::ifloor(flaw * 64.0f + 0.5f), 0, 64);
   q3 = k3;
-  loR = 150 - (((k1 < 0 ? 88 : 111) * k1) >> 6);
+  loR = 90 - (((k1 < 0 ? 148 : 70) * k1) >> 6);
   kappa = (k2 * k2 * KAPPA) >> 12;
-  kd = 1 + ((k2 * 4) >> 6);
+  kd = 1 + ((k2 * 10) >> 6);
   rad = 24 - (((k3 - 16) * 11) >> 6);
   if (k4 != q4 && ready) {
     q4 = k4;

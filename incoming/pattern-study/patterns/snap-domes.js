@@ -11,18 +11,18 @@
 // @matrix 64x128
 // @knobs Hysteresis=-1..1, Coupling=0..4, Torch=1..5, Flaw=0..1
 //
-// Knob 1: Hysteresis. How far below its switching temperature a dome has to cool before it clicks back, -1 to 1 and 0 when it opens. At -1 it clicks back within 7% of the temperature it went at, so a dome follows the torch, bulging as the flame comes and dishing again as it leaves, and the plate keeps no road; at 0 it returns at 58%, and each torch trails a road about as long as the torch crosses in twenty seconds; at 1 it returns at 24%, the plate has to cool to near cold before a dome lets go, and the bulged domes stand in big slow clumps that fill most of the panel under three torches.
-// Knob 2: Coupling. How much heat a dome shares with its neighbours, 0 to 4 and 2 when it opens. Each click pushes a kick of heat into all six neighbours, from none at 0 to 16% of the switching temperature at 4, and the heat also seeps from dome to dome. At 0 the domes click one by one where the flame is; at 2 a click takes along the domes already warm round it; at 4 an avalanche runs through the whole warm halo of a torch in under a second.
-// Knob 3: Torch. How many torches wander under the plate and how wide each one is, 1 to 5 and 1 when it opens. One torch is a broad flame heating a patch 50 LED across; five are narrow ones heating patches 26 LED across, so five roads cross, share heat and click each other on. A fraction brings the next torch up slowly over two seconds.
-// Knob 4: Flaw. The share of flawed domes, 0 to 1 and 0.06 when it opens. A weak dome switches at 55% of the temperature of a sound one, so it clicks first and starts an avalanche; a hard dome never clicks, so it stands dished in through any heat and the avalanche goes round it. At 0.06 there are about three of each; at 1 a third of the plate is weak and three in ten are hard, and the avalanches start everywhere and stop at the hard domes.
+// Knob 1: Hysteresis. How far below its switching temperature a dome has to cool before it clicks back, -1 to 1 and 0 when it opens. At -1 it clicks back at 82 to 93% of the temperature it went at, a second or two after the flame has left it, so a dome follows the torch and the plate keeps no road; at 0 it returns at 31 to 35%, about twelve seconds after the flame, and each torch trails a road of bulged domes behind it; at 1 it returns at 7 to 8%, the plate has to cool for half a minute before a dome lets go, and the bulged domes stand in big slow clumps.
+// Knob 2: Coupling. How much heat a dome shares with its neighbours, 0 to 4 and 2 when it opens. Each click pushes a kick of heat into all six neighbours, from none at 0 to 29% of the switching temperature at 4, and the heat also seeps from dome to dome eleven times faster at 4 than at 0. At 0 the domes click one by one where the flame is; at 2 a click takes along the domes already warm round it; at 4 an avalanche runs through the whole warm halo of a torch in under a second and the halo is wide.
+// Knob 3: Torch. How many torches wander under the plate and how wide each one is, 1 to 5 and 1 when it opens. One torch is a broad flame heating a patch 48 LED across; five are narrow ones heating patches 26 LED across, so five roads cross, share heat and click each other on. A fraction brings the next torch up slowly over two seconds.
+// Knob 4: Flaw. The share of flawed domes, 0 to 1 and 0.06 when it opens. A weak dome switches at 55% of the temperature of a sound one, so it clicks first and starts an avalanche; a hard dome never clicks, so it stands dished in through any heat and the avalanche goes round it. At 0.06 there are about three weak and two hard; at 1 a third of the plate is weak and three in ten are hard, and the avalanches start everywhere and stop at the hard domes.
 //
 // The picture. The panel looks straight down at a steel plate with 153 domes on it in 18 staggered rows, 8 or 9 to a row, each about 8 LED across, touching its neighbours with a thin dark gap at the corners. A dome is a shaded spherical cap with the light at the upper left: bulged, it is bright at the upper left with a small glint and dark at the lower right; dished in, it is the other way about, dark at the upper left and bright at the lower right. The colour is the temperature of the dome by the tempering colours of steel: cold is a grey-blue silver, then pale straw, dark straw, bronze, purple and blue at the hottest, by a 256 step table. So a cold plate is silver dishes, and where a torch has been the bulged domes stand bronze and purple and cool back through straw to silver.
 //
-// The click. A dome clicks over the moment its temperature reaches its own switching temperature, which is hashed from the seed and varies 9% either way from dome to dome. It flattens for 0.09 s, flashes white and sends a thin white ring out from its middle past its rim, and it adds one kick of heat to each of its six neighbours. A dome that clicks back flashes less. A dome that has just clicked cannot click again for 0.32 s.
+// The click. A dome clicks over the moment its temperature reaches its own switching temperature, which is hashed from the seed and varies 8% either way from dome to dome. It flattens for 0.09 s, flashes white and sends a thin white ring out from its middle past its rim, and it adds one kick of heat to each of its six neighbours. A dome that clicks back flashes less. A dome that has just clicked cannot click again for 0.32 s.
 //
-// The heat. Each dome keeps one temperature. Every 0.04 s a dome takes a share of the difference to each of its six neighbours, cools by about 12% a second, takes the kicks of the clicks of the last step and the heat of the torches. Clicks are found for all the domes before any heat moves, so an avalanche runs one ring of domes a step and never faster along one direction of the plate.
+// The heat. Each dome keeps one temperature. Every 0.04 s a dome takes a share of the difference to each of its six neighbours, cools by about 8% a second, takes the kicks of the clicks of the last step and the heat of the torches. Clicks are found for all the domes before any heat moves, so an avalanche runs one ring of domes a step and never faster along one direction of the plate.
 //
-// The torches. A torch is a heat source whose power falls off with the square of the distance from its centre. It travels along a path made of four sines with slow periods that no two share (29, 43, 67 and 97 s for the first torch, other primes for the others), burns for 22 to 48 s, goes out over 3 s, and after 1 to 4 s dark lights again in another place with new phases drawn at random, so no road is ever walked twice. The power flickers by 12% with a period near 3 s. The plate has already been heated for 60 s when it opens, so the first frame is a plate with its roads on it.
+// The torches. A torch is a heat source whose power falls off with the square of the distance from its centre. It travels along a path made of four sines with slow periods that no two share (29, 43, 67 and 97 s for the first torch, other primes for the others), burns for 22 to 48 s, goes out over 3 s, and after 0.3 to 1.5 s dark lights again in another place with new phases drawn at random, so no road is ever walked twice. The power flickers by 12% with a period near 3 s, and the flame breathes 16% wider and narrower with a period of 37 to 59 s. Every half second to two seconds an ember leaves the flame, lands on a dome near it and warms it by 0.3 to 0.7 of a switching temperature, so the edge of a road is ragged. The plate has already been heated for a minute when it opens, and on until a torch has burned for 14 s, so the first frame is a plate with a flame on it and its road behind.
 //
 // The device twin, snap-domes.h, draws the same frames: every number is an integer, the sine is Bhaskara's rational formula, the shading tables are built with an integer square root, the clocks count microseconds and every random number is one 32-bit draw, so a .h that draws esp_random() where this draws Math.random() matches it frame for frame.
 
@@ -239,7 +239,7 @@ function newState() {
     sk: new Int32Array(NT).fill(10),
     acc: 0,
     q1: 0, q2: 0, q3: 16, q4: -1,
-    loR: 150, kappa: 0, kd: 2, rad: 24,
+    loR: 90, kappa: 0, kd: 2, rad: 24,
     br: new Int32Array(N), bg: new Int32Array(N), bb: new Int32Array(N), sel: new Uint8Array(N),
     fw: new Int32Array(N), rr: new Int32Array(N), ra: new Int32Array(N),
   };
@@ -286,9 +286,9 @@ function knobs(st, kv) {
   const q3 = clampi(Math.floor(kv[2] * 16 + 0.5), 16, 80);
   const q4 = clampi(Math.floor(kv[3] * 64 + 0.5), 0, 64);
   st.q3 = q3;
-  st.loR = 150 - (((q1 < 0 ? 88 : 111) * q1) >> 6);
+  st.loR = 90 - (((q1 < 0 ? 148 : 70) * q1) >> 6);
   st.kappa = (q2 * q2 * KAPPA) >> 12;
-  st.kd = 1 + ((q2 * 4) >> 6);
+  st.kd = 1 + ((q2 * 10) >> 6);
   const r = 24 - (((q3 - 16) * 11) >> 6);
   st.rad = r;
   if (q4 !== st.q4 && st.ready) {
