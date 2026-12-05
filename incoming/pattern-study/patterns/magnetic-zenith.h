@@ -59,7 +59,7 @@ int FLM[128];          // this frame's flames along a ray
 static const int PHIK[5] = {250, 340, 470, 640, 1024};
 static const int RADK[5] = {3200, 2700, 2200, 1300, 600};
 static const int THMK[5] = {200, 480, 700, 1250, 2025};
-static const int NRAYK[5] = {110, 124, 144, 220, 288};
+static const int NRAYK[5] = {110, 124, 144, 210, 264};
 
 // twenty-five slow lamps along the sheet, each on a beat of its own, so no two minutes of it look alike
 static const int SEGR[25] = {4, 8, 3, 8, 3, 9, 7, 9, 8, 4, 3, 5, 4, 7, 8, 3, 7, 6, 7, 4, 5, 9, 8, 5, 6};
@@ -144,7 +144,7 @@ void setup() {
       PRQ[j * 3] = r;
       PRQ[j * 3 + 1] = g;
       PRQ[j * 3 + 2] = b;
-      PRD[j] = clampi((j - 10) * 7, 0, 200);
+      PRD[j] = j < 40 ? clampi((j - 10) * 6, 0, 180) : 180 - (j - 40) * 2;
     }
   }
   {
@@ -336,7 +336,7 @@ void draw() {
   const int cs = (int)(cS >> 20);
   for (int k = 0; k < 25; k++) SEG[k] = 256 + ((SIN[(cs * SEGR[k] + SEGO[k]) & 4095] * 230) >> 14);
   const int pp = (int)(cPl >> 20);
-  const int gain = 330 + ((s * 340) >> 8) + ((ce * 70) >> 8) + ((burst * 150) >> 8);
+  const int gain = 300 + ((s * 340) >> 8) + ((ce * 130) >> 8) + ((burst * 150) >> 8);
   const int surgeC = bage >= 0 ? (int)(((int64_t)bage * NR) / 5000000) : -999;
 
   for (int n = 0; n < nray; n++) {

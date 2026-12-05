@@ -87,14 +87,14 @@ const PRD = new Int32Array(64);
     PRQ[j * 3] = r;
     PRQ[j * 3 + 1] = g;
     PRQ[j * 3 + 2] = b;
-    PRD[j] = clampi((j - 10) * 7, 0, 200);
+    PRD[j] = j < 40 ? clampi((j - 10) * 6, 0, 180) : 180 - (j - 40) * 2;
   }
 }
 // where the camera stands, by Gaze in steps of 64: pitch (4096 a turn), ring radius, half the span of the sheet round it
 const PHIK = [250, 340, 470, 640, 1024];
 const RADK = [3200, 2700, 2200, 1300, 600];
 const THMK = [200, 480, 700, 1250, 2025];
-const NRAYK = [110, 124, 144, 220, 288];
+const NRAYK = [110, 124, 144, 210, 264];
 
 // twenty-five slow lamps along the sheet, each on a beat of its own, so no two minutes of it look alike
 const SEGR = [4, 8, 3, 8, 3, 9, 7, 9, 8, 4, 3, 5, 4, 7, 8, 3, 7, 6, 7, 4, 5, 9, 8, 5, 6];
@@ -311,7 +311,7 @@ export function draw(display, params) {
   const cs = st.cS >>> 20;
   for (let k = 0; k < 25; k++) SEG[k] = 256 + ((SIN[(cs * SEGR[k] + SEGO[k]) & 4095] * 230) >> 14);
   const pp = st.cP >>> 20;
-  const gain = 330 + ((s * 340) >> 8) + ((ce * 70) >> 8) + ((burst * 150) >> 8);
+  const gain = 300 + ((s * 340) >> 8) + ((ce * 130) >> 8) + ((burst * 150) >> 8);
   const surgeC = st.bage >= 0 ? Math.trunc((st.bage * NR) / 5000000) : -999;
 
   for (let n = 0; n < nray; n++) {
