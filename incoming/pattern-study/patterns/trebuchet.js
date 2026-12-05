@@ -56,7 +56,7 @@ const WMAXF = F(40);
 const NPATH = 4;
 const PLEN = 160;
 const NTAIL = 88;
-const ND = 28; // dust grains at most
+const ND = 32; // dust grains at most
 const NT = 14; // grass tufts
 const SIM_PRE = 3; // throws run at once before the first frame
 
@@ -120,9 +120,9 @@ for (let hi = 0; hi < 4; hi++) {
 const SKYA = new Uint8Array(H * 3);
 const SKYB = new Uint8Array(H * 3);
 {
-  const KY = [0, 28, 54, 76, 92, 104, 112, 118];
-  const KA = [[14, 6, 46], [30, 12, 70], [60, 20, 94], [108, 32, 104], [184, 58, 86], [246, 112, 58], [255, 168, 84], [255, 188, 104]];
-  const KB = [[10, 8, 54], [22, 14, 78], [48, 22, 106], [88, 30, 116], [160, 52, 98], [240, 100, 66], [255, 152, 92], [255, 176, 110]];
+  const KY = [0, 30, 58, 80, 94, 104, 112, 118];
+  const KA = [[10, 4, 32], [20, 8, 50], [38, 14, 70], [70, 22, 82], [150, 44, 82], [236, 100, 60], [255, 160, 80], [255, 184, 100]];
+  const KB = [[8, 6, 38], [14, 10, 56], [28, 16, 78], [56, 22, 92], [124, 42, 92], [224, 92, 66], [255, 146, 90], [255, 172, 108]];
   for (let y = 0; y < H; y++) {
     let k = 0;
     while (k < 6 && y >= KY[k + 1]) k++;
@@ -372,7 +372,7 @@ function impact(st) {
   const g0 = Math.floor(F(xl - F(R + 1))), g1 = Math.floor(F(xl + F(R + 1)));
   for (let xi = g0; xi <= g1; xi++) if (xi >= 0 && xi < W) st.gr[xi] = 0;
   // dust: up to 22 grains thrown up and out, carried by the wind
-  const n = clampi(8 + Math.floor(F(v * F(0.125))), 8, 22);
+  const n = clampi(10 + Math.floor(F(v * F(0.15))), 10, 24);
   const yg = F(GY - F(st.terr[clampi(Math.floor(xl), 0, W - 1)] * F(-1 / 256)));
   for (let k = 0; k < n; k++) {
     const r1 = rnd32(), r2 = rnd32();
@@ -454,7 +454,7 @@ function step(st) {
     // the stone slides under the rope until the rope is 50 degrees off the ground, kicking up a little dust
     const hh = F(F(HP - st.rS) - F(L1 * cB));
     st.dragUs += STEP_US;
-    if (st.dragUs >= 40000 && st.dragN < 8) {
+    if (st.dragUs >= 40000 && st.dragN < 6) {
       st.dragUs = 0;
       st.dragN++;
       const cg = F(hh * st.invLs);
@@ -633,9 +633,9 @@ function advance(st, us) {
   st.c5 = (st.c5 + Math.imul(us, 137)) >>> 0;
   st.c6 = (st.c6 + Math.imul(us, 64)) >>> 0;
   const wq = Math.floor(F(windVis(st) * 256));
-  st.cph[0] = (st.cph[0] + (((60 + ((wq * 9) >> 8)) * us) >> 12)) | 0;
-  st.cph[1] = (st.cph[1] + (((95 + ((wq * 14) >> 8)) * us) >> 12)) | 0;
-  st.cph[2] = (st.cph[2] + (((45 + ((wq * 7) >> 8)) * us) >> 12)) | 0;
+  st.cph[0] = (st.cph[0] + (((2 + ((wq * 128) >> 16)) * us) >> 12)) | 0;
+  st.cph[1] = (st.cph[1] + (((3 + ((wq * 190) >> 16)) * us) >> 12)) | 0;
+  st.cph[2] = (st.cph[2] + (((1 + ((wq * 90) >> 16)) * us) >> 12)) | 0;
   st.acc += us;
   while (st.acc >= STEP_US) {
     st.acc -= STEP_US;
@@ -662,12 +662,12 @@ function init(st, kv) {
       guard++;
     }
   }
+  // the first frame finds the arm wound down and the stone going in; the catch lets go 0.35 s later
   load(st);
   derive(st, kv);
   rewound(st);
-  st.hold = 300000;
-  st.loadT = 350000;
-  st.dragUs = 0;
+  st.hold = 0;
+  st.loadT = 0;
   st.ready = true;
 }
 
