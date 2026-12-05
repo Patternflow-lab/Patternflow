@@ -158,7 +158,7 @@ for (let iy = 0; iy < 12; iy++)
       const s4 = (s2 * s2) >> 8;
       const s8 = (s4 * s4) >> 8;
       const s16 = (s8 * s8) >> 8;
-      DF[sel * 144 + loc] = (diffuse * cov + GAPV * (256 - cov)) >> 8;
+      DF[sel * 144 + loc] = Math.min(255, (diffuse * cov + GAPV * (256 - cov)) >> 8);
       SP[sel * 144 + loc] = (((s16 * 217) >> 8) * cov) >> 8;
     }
   }
