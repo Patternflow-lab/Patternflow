@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Lee Wave
 // Author:  patternflow-lab
-// Lineage: trapped lee waves downwind of a ridge, each cloud layer condensing where the lifted streamline crosses its saturation level (lenticular clouds, Scorer 1949, year from memory); nacreous clouds lit by the sun below the horizon; the picture original, pattern round 354
+// Lineage: trapped lee waves downwind of a ridge, each cloud layer condensing where the lifted air crosses its saturation level (lenticular clouds, Scorer 1949, year from memory); nacreous clouds lit by the sun below the horizon; the picture original, pattern round 354
 // Twin:    incoming/pattern-study/patterns/lee-wave.js (the JavaScript is the source of truth)
 //
 // The device's copy of Lee Wave, in the form Pattern Lab's C++ export writes:

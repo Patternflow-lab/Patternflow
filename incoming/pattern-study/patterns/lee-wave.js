@@ -5,7 +5,7 @@
 // Author:  patternflow-lab
 // Date:    2026-12-06
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: trapped lee waves downwind of a ridge, each cloud layer condensing where the lifted streamline crosses its saturation level (lenticular clouds, Scorer 1949, year from memory); nacreous clouds lit by the sun below the horizon; the picture original, pattern round 354
+// Lineage: trapped lee waves downwind of a ridge, each cloud layer condensing where the lifted air crosses its saturation level (lenticular clouds, Scorer 1949, year from memory); nacreous clouds lit by the sun below the horizon; the picture original, pattern round 354
 // Round:   356
 // ===============================
 // @matrix 64x128
