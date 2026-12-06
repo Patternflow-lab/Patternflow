@@ -187,8 +187,8 @@ void setup() {
     static const Pt pal[] = {{0, 0, 0, 0},       {12, 26, 7, 0},      {40, 110, 34, 4},   {90, 225, 92, 14},
                              {150, 255, 150, 44}, {210, 255, 205, 110}, {255, 255, 245, 205}};
     ramp(PAL, 256, pal, 7);
-    static const Pt night[] = {{0, 104, 56, 26}, {1, 62, 76, 112}, {2, 22, 74, 60}, {3, 16, 86, 46}, {5, 12, 62, 34},
-                               {7, 30, 32, 20},  {10, 26, 10, 10}, {14, 10, 6, 12}, {24, 3, 3, 9},    {63, 0, 0, 4}};
+    static const Pt night[] = {{0, 104, 56, 26}, {1, 62, 76, 112}, {2, 22, 74, 60}, {3, 16, 70, 44}, {4, 12, 40, 26},
+                               {6, 22, 20, 14},  {9, 20, 9, 9}, {13, 9, 5, 11}, {24, 3, 3, 9},    {63, 0, 0, 4}};
     ramp(NIGHT, 64, night, 10);
     static const Pt dawnp[] = {{0, 255, 232, 176}, {1, 255, 170, 76}, {3, 245, 104, 52}, {6, 196, 72, 84}, {10, 120, 62, 136},
                                {16, 54, 64, 176},  {26, 26, 46, 138}, {40, 12, 26, 84},  {63, 3, 8, 30}};
@@ -496,13 +496,13 @@ static void cityPass() {
   } else {
     dmin = 99999;
   }
-  const int dmax = 24 * 256;
+  const int dmax = 20 * 256;
   const int sd0 = sdA, sd1 = sdA + 1, sd2 = sdB, sd3 = sdB + 1, sd4 = sdA + 2, sd5 = sdA + 3;
   const int kNear = imax(0, (dmin - 128 + fracV8) / 256);
   const int ubase = (camU >> 8) - 64 + 4096;
   int cur = 0;
   int prevK = -9;
-  for (int k = kNear; k < 32; k++) {
+  for (int k = kNear; k < 28; k++) {
     const int dqq = k * 256 + 128 - fracV8;
     if (dqq < dmin) continue;
     if (dqq > dmax) break;
@@ -633,7 +633,7 @@ static void farRow(int d, int s) {
   const int iv = (int)(((camV >> 8) + (uint32_t)d) >> 8);
   const int sd0 = sdA, sd1 = sdA + 1, sd2 = sdB;
   // fades in over the last eighth of the nearer lights
-  const int rmp = d > 20 * 256 ? ((d - 20 * 256) >> 5) : 0;
+  const int rmp = d > 16 * 256 ? ((d - 16 * 256) >> 5) : 0;
   int amp = rmp > 64 ? 64 : rmp;
   if (d > 70 * 256) amp = (amp * (256 - (d > 130 * 256 ? 160 : ((d - 70 * 256) * 160) / (60 * 256)))) >> 8;
   int prev = 0;
@@ -770,7 +770,7 @@ void draw() {
       } else {
         memset(VV, 128, W + 1);
       }
-      if (d > 20 * 256) {
+      if (d > 16 * 256) {
         if (y - farY >= 2) {
           farRow(d, s);
           farY = y;

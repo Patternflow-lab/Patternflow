@@ -124,11 +124,11 @@ ramp(NIGHT, 64, [
   [0, 104, 56, 26],
   [1, 62, 76, 112],
   [2, 22, 74, 60],
-  [3, 16, 86, 46],
-  [5, 12, 62, 34],
-  [7, 30, 32, 20],
-  [10, 26, 10, 10],
-  [14, 10, 6, 12],
+  [3, 16, 70, 44],
+  [4, 12, 40, 26],
+  [6, 22, 20, 14],
+  [9, 20, 9, 9],
+  [13, 9, 5, 11],
   [24, 3, 3, 9],
   [63, 0, 0, 4],
 ]);
@@ -540,13 +540,13 @@ function cityPass(st) {
     const nb = 65536 - Math.trunc((tp * trb) / 65536);
     dmin = Math.max(256, Math.trunc((HC * nb) / dnb) - 768);
   } else dmin = 99999;
-  const dmax = 24 * 256;
+  const dmax = 20 * 256;
   const sd0 = st.sdA, sd1 = (st.sdA + 1) | 0, sd2 = st.sdB, sd3 = (st.sdB + 1) | 0, sd4 = (st.sdA + 2) | 0, sd5 = (st.sdA + 3) | 0;
   const kNear = Math.max(0, ((dmin - 128 + fracV8) / 256) | 0);
   const ubase = (st.camU >> 8) - 64 + 4096;
   let cur = 0;
   let prevK = -9;
-  for (let k = kNear; k < 32; k++) {
+  for (let k = kNear; k < 28; k++) {
     const dq = k * 256 + 128 - fracV8;
     if (dq < dmin) continue;
     if (dq > dmax) break;
@@ -661,7 +661,7 @@ function farRow(st, d, s) {
   const iv = ((st.camV >>> 8) + d) >>> 8;
   const sd0 = st.sdA, sd1 = (st.sdA + 1) | 0, sd2 = st.sdB;
   // fades in over the last eighth of the nearer lights
-  const rmp = d > 20 * 256 ? ((d - 20 * 256) >> 5) : 0;
+  const rmp = d > 16 * 256 ? ((d - 16 * 256) >> 5) : 0;
   let amp = rmp > 64 ? 64 : rmp;
   if (d > 70 * 256) amp = (amp * (256 - (d > 130 * 256 ? 160 : ((d - 70 * 256) * 160) / (60 * 256) | 0))) >> 8;
   let prev = 0;
@@ -784,7 +784,7 @@ export function draw(display, params) {
       } else {
         VV.fill(128);
       }
-      if (d > 20 * 256) {
+      if (d > 16 * 256) {
         if (y - farY >= 2) {
           farRow(st, d, s);
           farY = y;
