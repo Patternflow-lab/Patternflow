@@ -209,7 +209,7 @@ void build() {
   for (int i = 0; i <= 256; i++) EASE[i] = (int16_t)((16384 - SIN[(2 * i + 256) & 1023]) >> 1);
   for (int y = 0; y < FRAME_H; y++) {
     DEP0[y] = (int16_t)(y < YS ? 8 * (YS - y) + 10 : 10);
-    RIBS[y] = (int16_t)(34 + (y * 90) / YS);
+    RIBS[y] = (int16_t)(84 + (y * 70) / YS);
     const int dy = y - 62;
     GAU[y] = (int16_t)(ex255(dy * dy, 49) + (ex255(dy * dy, 49) >> 8));
     int c = 0;

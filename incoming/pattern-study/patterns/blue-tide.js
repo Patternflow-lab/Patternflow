@@ -121,7 +121,7 @@ function buildWaves(l0) {
 function build() {
   for (let y = 0; y < H; y++) {
     DEP0[y] = y < YS ? 8 * (YS - y) + 10 : 10;
-    RIBS[y] = 34 + Math.floor((y * 90) / YS);
+    RIBS[y] = 84 + Math.floor((y * 70) / YS);
     const dy = y - 62;
     GAU[y] = ex255(dy * dy, 49) + (ex255(dy * dy, 49) >> 8);
     let c = 0;
