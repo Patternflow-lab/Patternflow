@@ -85,7 +85,7 @@ const GLX = new Int32Array(24), GLY = new Int32Array(24), GLB = new Int32Array(2
 // balloons
 const BA = new Int32Array(NB); // 0 free, 1 filling on the ground, 2 flying, 3 leaving
 const BCLS = new Int32Array(NB), BW = new Int32Array(NB);
-const BX = new Int32Array(NB), BY = new Int32Array(NB), BVX = new Int32Array(NB), BYT = new Int32Array(NB);
+const BX = new Int32Array(NB), BY = new Int32Array(NB), BVX = new Int32Array(NB), BYT = new Int32Array(NB), BVT = new Int32Array(NB), BDEC = new Int32Array(NB);
 const BSC = new Int32Array(NB); // swell, Q16 of full size
 const BHUE = new Int32Array(NB), BOFF1 = new Int32Array(NB), BOFF2 = new Int32Array(NB), BPT = new Int32Array(NB);
 const BPH = new Int32Array(NB), BTH = new Int32Array(NB), BSPD = new Int32Array(NB);
@@ -262,8 +262,17 @@ function spawn(i, initial) {
   BAGE[i] = 0;
   BFADE[i] = 255;
   const mag = cls === 0 ? 2 + rr(3) : cls === 1 ? 3 + rr(4) : 5 + rr(5);
-  const dir = rr(2) ? 1 : -1;
+  let dir = rr(2) ? 1 : -1;
+  if (!initial) {
+    // a new one comes in on the side with fewer balloons
+    let nl = 0, nr = 0;
+    for (let j = 0; j < NB; j++) if (BA[j] === 1 || BA[j] === 2) { if ((BX[j] >> 8) < 32) nl++; else nr++; }
+    if (nl < nr) dir = 1;
+    else if (nr < nl) dir = -1;
+  }
   BVX[i] = dir * mag;
+  BVT[i] = BVX[i];
+  BDEC[i] = 0;
   BYT[i] = (cls === 0 ? 94 + rr(10) : cls === 1 ? 62 + rr(34) : 60 + rr(50)) << 8;
   if (fill) {
     BA[i] = 1;
@@ -271,12 +280,30 @@ function spawn(i, initial) {
     BX[i] = (10 + rr(44)) << 8;
     BY[i] = (RY + 6) << 8;
     BVX[i] = (rr(2) ? 1 : -1) * (1 + rr(2));
+    BVT[i] = BVX[i];
     BBT[i] = 5;
   } else {
     BA[i] = 2;
     BSC[i] = 65536;
     BY[i] = BYT[i];
-    if (initial) BX[i] = (6 + rr(52)) << 8;
+    if (initial) {
+      // lay the opening out so the big ones do not stack: take the column furthest from the balloons already up
+      const wi = (BW[i] * st.m3) >> 8;
+      const c0 = rr(8);
+      let bx = 32, bs = -1000;
+      for (let k = 0; k < 8; k++) {
+        const c = 6 + ((c0 + k) & 7) * 7;
+        let sc = 99;
+        for (let j = 0; j < NB; j++) {
+          if (BA[j] !== 2) continue;
+          const dj = (BX[j] >> 8) - c;
+          const e = (dj < 0 ? -dj : dj) - ((BW[j] * st.m3) >> 8) - wi;
+          if (e < sc) sc = e;
+        }
+        if (sc > bs) { bs = sc; bx = c; }
+      }
+      BX[i] = (bx + rr(5) - 2) << 8;
+    }
     else {
       const wm = ((BW[i] * st.m3) >> 8) + 3;
       BX[i] = dir > 0 ? -wm << 8 : (W + wm) << 8;
@@ -336,7 +363,18 @@ function step() {
         continue;
       }
     }
+    // the drift eases to its target; at the edge of the panel a balloon more often turns back than leaves
+    if ((age & 15) === 0) {
+      if (BVX[i] < BVT[i]) BVX[i]++;
+      else if (BVX[i] > BVT[i]) BVX[i]--;
+    }
     const x = BX[i] >> 8;
+    if (!BDEC[i]) {
+      if ((x < 0 && BVT[i] < 0) || (x > W - 1 && BVT[i] > 0)) {
+        BDEC[i] = 1;
+        if (rr(100) < 70) BVT[i] = -BVT[i];
+      }
+    } else if (x > 8 && x < W - 9) BDEC[i] = 0;
     const wm = ((BW[i] * st.m3) >> 8) + 4;
     if ((x < -wm && BVX[i] < 0) || (x > W + wm && BVX[i] > 0)) {
       BA[i] = 0;

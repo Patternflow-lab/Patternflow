@@ -66,7 +66,7 @@ int16_t STX[20], STY[20], STB[20], STP[20];
 int16_t GLX[24], GLY[24], GLB[24], GLP[24];
 
 int32_t BA[NB], BCLS[NB], BW[NB];
-int32_t BX[NB], BY[NB], BVX[NB], BYT[NB];
+int32_t BX[NB], BY[NB], BVX[NB], BYT[NB], BVT[NB], BDEC[NB];
 int32_t BSC[NB];
 int32_t BHUE[NB], BOFF1[NB], BOFF2[NB], BPT[NB];
 int32_t BPH[NB], BTH[NB], BSPD[NB];
@@ -245,8 +245,20 @@ void spawn(int i, bool initial) {
   BAGE[i] = 0;
   BFADE[i] = 255;
   const int mag = cls == 0 ? 2 + rr(3) : cls == 1 ? 3 + rr(4) : 5 + rr(5);
-  const int dir = rr(2) ? 1 : -1;
+  int dir = rr(2) ? 1 : -1;
+  if (!initial) {
+    int nl = 0, nr = 0;
+    for (int j = 0; j < NB; j++)
+      if (BA[j] == 1 || BA[j] == 2) {
+        if ((BX[j] >> 8) < 32) nl++;
+        else nr++;
+      }
+    if (nl < nr) dir = 1;
+    else if (nr < nl) dir = -1;
+  }
   BVX[i] = dir * mag;
+  BVT[i] = BVX[i];
+  BDEC[i] = 0;
   BYT[i] = (cls == 0 ? 94 + rr(10) : cls == 1 ? 62 + rr(34) : 60 + rr(50)) << 8;
   if (fill) {
     BA[i] = 1;
@@ -258,12 +270,30 @@ void spawn(int i, bool initial) {
       const int sm = 1 + rr(2);
       BVX[i] = sg * sm;
     }
+    BVT[i] = BVX[i];
     BBT[i] = 5;
   } else {
     BA[i] = 2;
     BSC[i] = 65536;
     BY[i] = BYT[i];
-    if (initial) BX[i] = (6 + rr(52)) << 8;
+    if (initial) {
+      const int wi = (BW[i] * m3) >> 8;
+      const int c0 = rr(8);
+      int bx = 32, bs = -1000;
+      for (int k = 0; k < 8; k++) {
+        const int c = 6 + ((c0 + k) & 7) * 7;
+        int sc = 99;
+        for (int j = 0; j < NB; j++) {
+          if (BA[j] != 2) continue;
+          const int dj = (BX[j] >> 8) - c;
+          const int e = (dj < 0 ? -dj : dj) - ((BW[j] * m3) >> 8) - wi;
+          if (e < sc) sc = e;
+        }
+        if (sc > bs) { bs = sc; bx = c; }
+      }
+      const int jt = rr(5);
+      BX[i] = (bx + jt - 2) * 256;
+    }
     else {
       const int wm = ((BW[i] * m3) >> 8) + 3;
       BX[i] = dir > 0 ? -(wm * 256) : (FRAME_W + wm) * 256;
@@ -319,7 +349,17 @@ void step() {
         continue;
       }
     }
+    if ((age & 15) == 0) {
+      if (BVX[i] < BVT[i]) BVX[i]++;
+      else if (BVX[i] > BVT[i]) BVX[i]--;
+    }
     const int x = BX[i] >> 8;
+    if (!BDEC[i]) {
+      if ((x < 0 && BVT[i] < 0) || (x > FRAME_W - 1 && BVT[i] > 0)) {
+        BDEC[i] = 1;
+        if (rr(100) < 70) BVT[i] = -BVT[i];
+      }
+    } else if (x > 8 && x < FRAME_W - 9) BDEC[i] = 0;
     const int wm = ((BW[i] * m3) >> 8) + 4;
     if ((x < -wm && BVX[i] < 0) || (x > FRAME_W + wm && BVX[i] > 0)) {
       BA[i] = 0;
