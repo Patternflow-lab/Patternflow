@@ -771,7 +771,7 @@ void draw() {
         memset(VV, 128, W + 1);
       }
       if (d > 16 * 256) {
-        if (y - farY >= 2) {
+        if (y - farY >= 3) {
           farRow(d, s);
           farY = y;
         }

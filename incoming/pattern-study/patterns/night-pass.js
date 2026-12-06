@@ -785,7 +785,7 @@ export function draw(display, params) {
         VV.fill(128);
       }
       if (d > 16 * 256) {
-        if (y - farY >= 2) {
+        if (y - farY >= 3) {
           farRow(st, d, s);
           farY = y;
         }
