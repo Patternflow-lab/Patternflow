@@ -431,28 +431,33 @@ function pass(st, display) {
   const y1 = Math.min(H - 1, (py + st.rb) >> 2);
   const x0 = Math.max(0, (px - st.rb) >> 2);
   const x1 = Math.min(W - 1, (px + st.rb) >> 2);
+  const cq4 = cq * 4;
+  const sq4 = sq * 4;
   const lkr = st.lkr;
   const lkg = st.lkg;
   const lkb = st.lkb;
   for (let y = 0; y < H; y++) {
     const dy4 = y * 4 + 2 - py;
-    const dyc = dy4 * cq;
-    const dys = dy4 * sq;
-    const inY = y >= y0 && y <= y1;
+    let ux = (2 - px) * cq + dy4 * sq;
+    let vx = dy4 * cq - (2 - px) * sq;
+    // the beam's box: a row in it, and the xn LEDs of the row from xa
+    const xa = y >= y0 && y <= y1 ? x0 : 0;
+    const xn = y >= y0 && y <= y1 ? x1 + 1 - x0 : 0;
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
       const w = wm[i];
       let e = e0;
-      if (inY && x >= x0 && x <= x1) {
-        const dx4 = x * 4 + 2 - px;
-        const u = (dx4 * cq + dys) >> 8;
-        const v = (dyc - dx4 * sq) >> 8;
+      if (((x - xa) >>> 0) < xn) {
+        const u = ux >> 8;
+        const v = vx >> 8;
         const q = ((u * u * ia) >> 16) + ((v * v * ib) >> 16);
         if (q < 1024) {
           const b = (BM[q] * i0) >> 8;
           if (b > e) e = b;
         }
       }
+      ux += cq4;
+      vx -= sq4;
       let p = ph[i];
       const m = w >> 4;
       if (adv && (e > 0 || p > 0)) {

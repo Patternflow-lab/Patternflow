@@ -11,11 +11,12 @@
 // grade, and a byte for the phosphor's glow. Rows are made when the wall
 // slides, a crystal at a time from the nearest of nine hashed points. Each
 // frame builds four 256-entry tables from the knobs, one entry for each
-// mineral and grade, so an LED does one beam test (two multiplies and two
-// squares, and only inside the beam's box), a few table reads and three
-// multiplies for its colour. An LED outside the beam with no glow left does
-// one table read for its room light. No libm call runs after setup() and
-// nothing is allocated after it. The statics come to about 19 KB.
+// mineral and grade, so an LED does one beam test (two squares and two
+// multiplies, only inside the beam's box, with the beam's coordinates
+// stepped along the row by adds), a few table reads and three multiplies for
+// its colour. An LED outside the beam with no glow left does one table read
+// for its room light. No libm call runs after setup() and nothing is
+// allocated after it. The statics come to about 28 KB.
 
 #pragma once
 #include <Arduino.h>
@@ -293,27 +294,32 @@ static void pass(bool emit) {
   const int e0 = fe;
   const int y0 = imax(0, (py - rb) >> 2);
   const int y1 = imin(H - 1, (py + rb) >> 2);
+  const int cq4 = cq * 4;
+  const int sq4 = sq * 4;
   const int x0 = imax(0, (px - rb) >> 2);
   const int x1 = imin(W - 1, (px + rb) >> 2);
   for (int y = 0; y < H; y++) {
     const int dy4 = y * 4 + 2 - py;
-    const int dyc = dy4 * cq;
-    const int dys = dy4 * sq;
-    const bool inY = y >= y0 && y <= y1;
+    int ux = (2 - px) * cq + dy4 * sq;
+    int vx = dy4 * cq - (2 - px) * sq;
+    // the beam's box: a row in it, and the xn LEDs of the row from xa
+    const int xa = (y >= y0 && y <= y1) ? x0 : 0;
+    const unsigned xn = (y >= y0 && y <= y1) ? (unsigned)(x1 + 1 - x0) : 0u;
     for (int x = 0; x < W; x++) {
       const int i = y * W + x;
       const int w = WM[i];
       int e = e0;
-      if (inY && x >= x0 && x <= x1) {
-        const int dx4 = x * 4 + 2 - px;
-        const int u = (dx4 * cq + dys) >> 8;
-        const int v = (dyc - dx4 * sq) >> 8;
+      if ((unsigned)(x - xa) < xn) {
+        const int u = ux >> 8;
+        const int v = vx >> 8;
         const int q = ((u * u * ia) >> 16) + ((v * v * ib) >> 16);
         if (q < 1024) {
           const int b = (BM[q] * i0) >> 8;
           if (b > e) e = b;
         }
       }
+      ux += cq4;
+      vx -= sq4;
       int p = PHO[i];
       const int m = w >> 4;
       if (adv && (e > 0 || p > 0)) {
