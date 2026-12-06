@@ -77,8 +77,9 @@ static int invW = 5000, invH = 5000, cwm = 2816, ni = 8, nj = 14;
 static int kxq = 82, kyq = 41;
 static int hx = 0, hy = 0, hsx = 0, hsy = 0, fq = 128, bam = 72, wm = -1;
 static int DV2[3 * GI];
+static int XQ[W];
 // which patch a LED belongs to, and how far it is from the seam: from PFMem in
-// setup(), refreshed eight rows a frame
+// setup(), refreshed two rows a frame
 static uint16_t* OWN = nullptr;
 static uint8_t* E8 = nullptr;
 static int gk = -1, gd = -2, fc = 0;
@@ -264,11 +265,12 @@ void draw() {
     }
   }
 
-  // which patch each LED belongs to: all of them when the mosaic has changed, else eight rows a frame
+  // which patch each LED belongs to: all of them when the mosaic has changed, else two rows a frame.
+  // The seeds drift a few units a second, a LED is twenty units wide, so a row can wait a whole turn of sixty-four frames
   const bool full = gk != gd;
   gd = gk;
-  const int ya = full ? 0 : (fc & 15) * 8;
-  const int yb = full ? H : ya + 8;
+  const int ya = full ? 0 : (fc & 63) * 2;
+  const int yb = full ? H : ya + 2;
   for (int y = ya; y < yb; y++) {
     const int V = (y * invH) >> 8;
     const int cj = V >> 8;
@@ -299,40 +301,53 @@ void draw() {
     }
   }
 
+  for (int x = 0; x < W; x++) XQ[x] = (((x - 32) * kxq) >> 4) - hx;
   for (int y = 0; y < H; y++) {
     const int V = (y * invH) >> 8;
     const int Nyr = ((y - 64) * kyq) >> 4;
     const int Ny = Nyr - hy;
     const int sy = Nyr - hsy;
     const int sy4 = 4 * sy * sy;
+    const int yo = y * W;
+    // along a row the same patch holds for a dozen LEDs, and all that is about the patch is read once
+    int cl = -1, sx0 = 0, dxr = 0, gxa = 0, ey = 0, ey2 = 0, ep = 0, ltc = 0, br = 0, bg = 0, bb = 0;
     for (int x = 0; x < W; x++) {
       const int U = (x * invW) >> 8;
-      const int c1 = OWN[y * W + x];
-      const int du = U - SX[c1], dv = V - SY[c1];
-      const int ex = (((x - 32) * kxq) >> 4) + DX[c1] + ((GXA[c1] * du) >> 8) - hx;
-      const int ey = Ny + DY[c1] + ((GYA[c1] * dv) >> 8);
-      const int m = ex * ex + ey * ey;
-      // the body itself, each patch a little different
-      const int bs = BSC[c1];
-      int r = (bR * bs) >> 8, g = (bG * bs) >> 8, b = (bB * bs) >> 8;
+      const int c1 = OWN[yo + x];
+      if (c1 != cl) {
+        cl = c1;
+        sx0 = SX[c1];
+        dxr = DX[c1];
+        gxa = GXA[c1];
+        ey = Ny + DY[c1] + ((GYA[c1] * (V - SY[c1])) >> 8);
+        ey2 = ey * ey;
+        ep = ey * 154;
+        ltc = LTC[c1];
+        // the body itself, each patch a little different
+        const int bs = BSC[c1];
+        br = (bR * bs) >> 8; bg = (bG * bs) >> 8; bb = (bB * bs) >> 8;
+      }
+      const int ex = XQ[x] + dxr + ((gxa * (U - sx0)) >> 8);
+      const int m = ex * ex + ey2;
+      int r = br, g = bg, b = bb;
       if (m < 16384) {
         // and glowing round the flash
         const int bw = (BUMP[m >> 6] * bam) >> 8;
         r += (bw * 70) >> 8; g += (bw * 90) >> 8; b += (bw * 130) >> 8;
       }
-      if (m < 60000) {
+      if (m < 38200) {
         const int idx = (m * fq) >> 14;
         if (idx < 256) {
-          const int I = (BUMP[idx] * SEAM[E8[y * W + x]]) >> 8;
-          const int ps = (ex * 205 + ey * 154) >> 8;
-          int li = LTC[c1] - ((ps * 300) >> 8);
+          const int I = (BUMP[idx] * SEAM[E8[yo + x]]) >> 8;
+          const int ps = (ex * 205 + ep) >> 8;
+          int li = ltc - ((ps * 300) >> 8);
           li = li < 0 ? 0 : (li > 255 ? 255 : li);
           r += (PW[li * 3] * I) >> 8; g += (PW[li * 3 + 1] * I) >> 8; b += (PW[li * 3 + 2] * I) >> 8;
         }
       }
       // and the polish's glint, over everything
       if (sy4 < 1024) {
-        const int sx = (((x - 32) * kxq) >> 4) - hsx;
+        const int sx = XQ[x] + hx - hsx;
         const int ms = (sx * sx + sy4) >> 2;
         if (ms < 256) {
           const int gb = BUMP[ms];

@@ -103,6 +103,7 @@ function newState() {
     // and where each has got to this frame
     SX: new Int16Array(NC), SY: new Int16Array(NC), DX: new Int16Array(NC), DY: new Int16Array(NC),
     DV2: new Int32Array(3 * GI),
+    XQ: new Int32Array(W),
     OWN: new Uint16Array(W * H), // which patch a LED belongs to, and how far it is from the seam, refreshed a band at a time
     E8: new Uint8Array(W * H),
     BSC: new Uint8Array(NC), LTC: new Uint8Array(NC), // each patch's body shade and its colour's place in the spectrum
@@ -243,7 +244,7 @@ export function draw(display, params) {
   const invW = st.invW, invH = st.invH, kxq = st.kxq, kyq = st.kyq, hx = st.hx, hy = st.hy;
   const T = st.T | 0;
   const fq = st.fq, bam = st.bam, cwm = st.cwm;
-  const DV2 = st.DV2, PW = st.PW, OWN = st.OWN, E8 = st.E8, BSC = st.BSC, LTC = st.LTC;
+  const DV2 = st.DV2, PW = st.PW, OWN = st.OWN, E8 = st.E8, BSC = st.BSC, LTC = st.LTC, XQ = st.XQ;
   const bR = st.bR, bG = st.bG, bB = st.bB, hsx = st.hsx, hsy = st.hsy, sgl = st.sgl;
   const ni = st.ni, nj = st.nj;
 
@@ -261,11 +262,12 @@ export function draw(display, params) {
     }
   }
 
-  // which patch each LED belongs to: all of them when the mosaic has changed, else eight rows a frame
+  // which patch each LED belongs to: all of them when the mosaic has changed, else two rows a frame.
+  // The seeds drift a few units a second, a LED is twenty units wide, so a row can wait a whole turn of sixty-four frames
   const full = st.gk !== st.gd;
   st.gd = st.gk;
-  const ya = full ? 0 : (st.fc & 15) * 8;
-  const yb = full ? H : ya + 8;
+  const ya = full ? 0 : (st.fc & 63) * 2;
+  const yb = full ? H : ya + 2;
   for (let y = ya; y < yb; y++) {
     const V = (y * invH) >> 8;
     const cj = V >> 8;
@@ -296,40 +298,53 @@ export function draw(display, params) {
     }
   }
 
+  for (let x = 0; x < W; x++) XQ[x] = (((x - 32) * kxq) >> 4) - hx;
   for (let y = 0; y < H; y++) {
     const V = (y * invH) >> 8;
     const Nyr = ((y - 64) * kyq) >> 4;
     const Ny = Nyr - hy;
     const sy = Nyr - hsy;
     const sy4 = 4 * sy * sy;
+    const yo = y * W;
+    // along a row the same patch holds for a dozen LEDs, and all that is about the patch is read once
+    let cl = -1, sx0 = 0, dxr = 0, gxa = 0, ey = 0, ey2 = 0, ep = 0, ltc = 0, br = 0, bg = 0, bb = 0;
     for (let x = 0; x < W; x++) {
       const U = (x * invW) >> 8;
-      const c1 = OWN[y * W + x];
-      const du = U - SX[c1], dv = V - SY[c1];
-      const ex = (((x - 32) * kxq) >> 4) + DX[c1] + ((GXA[c1] * du) >> 8) - hx;
-      const ey = Ny + DY[c1] + ((GYA[c1] * dv) >> 8);
-      const m = ex * ex + ey * ey;
-      // the body itself, each patch a little different
-      const bs = BSC[c1];
-      let r = (bR * bs) >> 8, g = (bG * bs) >> 8, b = (bB * bs) >> 8;
+      const c1 = OWN[yo + x];
+      if (c1 !== cl) {
+        cl = c1;
+        sx0 = SX[c1];
+        dxr = DX[c1];
+        gxa = GXA[c1];
+        ey = Ny + DY[c1] + ((GYA[c1] * (V - SY[c1])) >> 8);
+        ey2 = ey * ey;
+        ep = ey * 154;
+        ltc = LTC[c1];
+        // the body itself, each patch a little different
+        const bs = BSC[c1];
+        br = (bR * bs) >> 8; bg = (bG * bs) >> 8; bb = (bB * bs) >> 8;
+      }
+      const ex = XQ[x] + dxr + ((gxa * (U - sx0)) >> 8);
+      const m = ex * ex + ey2;
+      let r = br, g = bg, b = bb;
       if (m < 16384) {
         // and glowing round the flash
         const bw = (BUMP[m >> 6] * bam) >> 8;
         r += (bw * 70) >> 8; g += (bw * 90) >> 8; b += (bw * 130) >> 8;
       }
-      if (m < 60000) {
+      if (m < 38200) {
         const idx = (m * fq) >> 14;
         if (idx < 256) {
-          const I = (BUMP[idx] * SEAM[E8[y * W + x]]) >> 8;
-          const ps = (ex * 205 + ey * 154) >> 8;
-          let li = LTC[c1] - ((ps * 300) >> 8);
+          const I = (BUMP[idx] * SEAM[E8[yo + x]]) >> 8;
+          const ps = (ex * 205 + ep) >> 8;
+          let li = ltc - ((ps * 300) >> 8);
           li = li < 0 ? 0 : li > 255 ? 255 : li;
           r += (PW[li * 3] * I) >> 8; g += (PW[li * 3 + 1] * I) >> 8; b += (PW[li * 3 + 2] * I) >> 8;
         }
       }
       // and the polish's glint, over everything
       if (sy4 < 1024) {
-        const sx = (((x - 32) * kxq) >> 4) - hsx;
+        const sx = XQ[x] + hx - hsx;
         const ms = (sx * sx + sy4) >> 2;
         if (ms < 256) {
           const gb = BUMP[ms];
