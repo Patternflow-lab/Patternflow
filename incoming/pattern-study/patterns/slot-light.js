@@ -89,6 +89,16 @@ for (let i = 0; i < 128; i++) {
   PROF[i] = (t * t) >> 6;
 }
 
+// the bright rim a wall has at its edge, by layer and the depth 0..3
+const EG = new Uint8Array(16);
+for (let k = 0; k < 4; k++) for (let d = 0; d < 4; d++) EG[k * 4 + d] = d < 3 ? (3 - d) * (k + 1) * 6 : 0;
+// the sand floor's strata, Q8
+const ALBG = new Uint16Array(256);
+for (let i = 0; i < 256; i++) ALBG[i] = 205 + (ALBT[i] >> 2);
+// the tables a frame makes for itself: the strata at this contrast, and a light's way to a colour of the ramp
+const ALBC = new Uint8Array(256), ALBF = new Uint8Array(256);
+const TRI = new Uint16Array(600), TRF = new Uint16Array(256);
+
 // the shade a wall takes by its depth, Q8, flat past 15 LEDs
 const SH = new Uint8Array(16);
 for (let i = 0; i < 16; i++) SH[i] = 255 - (i * 8 > 120 ? 120 : i * 8);
@@ -393,6 +403,15 @@ export function draw(display, params) {
   const sky = [214, 230, 255];
   const wamp4 = wamp >> 2, con4 = con >> 2;
   const warm2 = warm + 20 > 255 ? 255 : warm + 20;
+  for (let i = 0; i < 256; i++) {
+    ALBC[i] = 255 - ((ALBT[i] * con) >> 8);
+    ALBF[i] = 255 - ((ALBT[i] * con4) >> 8);
+    TRF[i] = ((i * warm2) >> 8) * 3;
+  }
+  for (let i = 0; i < 600; i++) {
+    const l = (i * exp) >> 8;
+    TRI[i] = (((l > 255 ? 255 : l) * warm) >> 8) * 3;
+  }
   for (let k = 0; k < NL; k++) CS[k] = (scy * CUK[k]) >> 6;
   for (let y = 0; y < H; y++) {
     const rb = y * NL;
@@ -454,19 +473,15 @@ export function draw(display, params) {
       if (fr && y >= 113 + ((dxc * dxc) >> 6)) {
         // the sand floor
         const ph = (y * 22 + ((SIN[(x * 43 + y * 9) & 4095] * 30) >> 14)) & 255;
-        const alb = 205 + (ALBT[ph] >> 2);
-        let L = ((150 + ((gl * 5) >> 2) - dxc - ((y - 113) >> 1)) * alb) >> 8;
-        L = (L * exp) >> 8;
-        if (L > 255) L = 255;
-        const ri = ((L * warm) >> 8) * 3;
+        const L = ((150 + ((gl * 5) >> 2) - dxc - ((y - 113) >> 1)) * ALBG[ph]) >> 8;
+        const ri = TRI[L];
         r = RAMP[ri]; g = RAMP[ri + 1]; b = RAMP[ri + 2];
       } else if (k < 0) {
         // the far wall at the end of the passage, banded across
         const ph = (fph + ((SIN[(x * 29 + fsx) & 4095] * wamp4) >> 14)) & 255;
-        const alb = 255 - ((ALBT[ph] * con4) >> 8);
-        let L = (((fL + (gl >> 1)) * alb) >> 8);
+        let L = (((fL + (gl >> 1)) * ALBF[ph]) >> 8);
         if (L > 255) L = 255;
-        const ri = ((L * warm2) >> 8) * 3;
+        const ri = TRF[L];
         r = RAMP[ri]; g = RAMP[ri + 1]; b = RAMP[ri + 2];
         if (sw > 0) {
           r = (r * (256 - sw) + sky[0] * sw) >> 8;
@@ -477,12 +492,9 @@ export function draw(display, params) {
         // a wall: bands that run with the edge, bent by the swirl of the rock
         const wr = SIN[(WB[k] + d * 59) & 4095];
         const ph = (d * CS[k] + PB[k] + ((wr * wamp) >> 14)) & 255;
-        const alb = 255 - ((ALBT[ph] * con) >> 8);
         const sh = SH[d > 15 ? 15 : d];
-        let L = (((AH[k] * sh) >> 8) + gl + (d < 3 ? (3 - d) * (k + 1) * 6 : 0)) * alb >> 8;
-        L = (L * exp) >> 8;
-        if (L > 255) L = 255;
-        const ri = ((L * warm) >> 8) * 3;
+        const L = (((AH[k] * sh) >> 8) + gl + EG[k * 4 + (d > 3 ? 3 : d)]) * ALBC[ph] >> 8;
+        const ri = TRI[L];
         r = RAMP[ri]; g = RAMP[ri + 1]; b = RAMP[ri + 2];
       }
       RB[x * 3] = r; RB[x * 3 + 1] = g; RB[x * 3 + 2] = b;
