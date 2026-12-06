@@ -7,14 +7,19 @@
 // The device's copy of Gel Shadows, in the form Pattern Lab's C++ export
 // writes: one namespace with NAME, KNOB_LABELS, setup(), update() and draw().
 //
-// Cost. A frame is up to 36 shadows (12 columns, three lamps), each cut
-// into pieces 8 LEDs long that carry a box of their own, and the pixels in a
-// box cost one integer distance, one table read and one multiply. Then one
-// pass over all 8192 LEDs: three pool reads, three shadow reads, the floor,
-// the three bulbs where a lamp is near and the tone table. The columns' tops
-// are masks painted before it, so a LED inside one pays a second blend. No
-// libm call runs after setup(), nothing is allocated after it, and the
-// statics come to 20 KB beside 57 KB from PFMem.
+// Cost. What is left of each lamp's light is kept in a grid of every second
+// LED across and down, 33 by 65 cells a lamp, so a shadow is painted a quarter
+// as often as the LEDs it covers. A shadow is cut into pieces 16 LEDs long, and
+// each piece is walked only along the band it fills, row by row. A frame is 21
+// shadows at the opening (seven columns, three lamps) and 36 with every column
+// up. Then one pass over the
+// 8192 LEDs reads the pools every fourth LED and straight between, takes the
+// grid at every second LED and the middle of two cells for the LEDs between,
+// and multiplies by the floor. The columns' tops are masks painted before it
+// and blended in on the rows they are on, and the bulbs only on the rows a
+// lamp is on. No libm call runs after setup(), nothing is allocated after it,
+// and the statics come to 23 KB beside 38 KB from PFMem. On this PC the
+// estimate is 7.9 ms at the opening and 10.2 ms with the column knob at its top.
 
 #pragma once
 #include <Arduino.h>
