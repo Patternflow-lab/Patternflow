@@ -553,7 +553,7 @@ export function draw(display, params) {
           sunl = (sunl * sv) >> 8;
           let lr = 96 + ((sunr * sunl * 300) >> 16), lg = 104 + ((sung * sunl * 300) >> 16), lb = 128 + ((sunb * sunl * 300) >> 16);
           const fm = FM[x];
-          lr = (((208 + gm) * lr) >> 8) * fm >> 8; lg = (((178 + gm) * lg) >> 8) * fm >> 8; lb = (((138 + gm) * lb) >> 8) * fm >> 8;
+          lr = (((224 + gm) * lr) >> 8) * fm >> 8; lg = (((184 + gm) * lg) >> 8) * fm >> 8; lb = (((132 + gm) * lb) >> 8) * fm >> 8;
           // the spot
           const xc2 = xc2q >> 14;
           const eta2 = eta2q >> 14;
