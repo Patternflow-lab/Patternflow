@@ -12,16 +12,16 @@
 // Cost. setup() builds the tables once: a sine, an easing curve, the lens
 // profile u*exp(-u*u) from an integer exponential, the Sun's disc and glow by
 // squared radius, the sky and sea by scene row, soft noise for the clouds, a
-// glitter field, and two rings of ice. A 33 ms step moves a dozen wandering
+// glitter field, and two rings of ice. A 33 ms step moves fifteen wandering
 // values, then for each of 128 rows works out the scene row that each of red,
-// green and blue looks at (three lenses, one table read and a multiply each).
-// A frame then paints each colour of each row on its own. A row with nothing
-// in it, which is most of the sky and the dark sea, is one value written 64
-// times. A row that meets the Sun, a cloud streak, the ice or the sea costs
-// per LED a few table reads, the Sun's one squared radius, and a few blends.
-// The copy to the panel skips an LED whose channels are all under 20. No libm
-// call runs, nothing is allocated after setup(), and the statics come to about
-// 22 KB beside the 24 KB frame from PFMem.
+// green and blue looks at (four lenses, one table read and a multiply each).
+// A frame draws a row at a time. The green row decides where the clouds, the
+// ripples, the glitter, the floes and the edges of the ice are, so those are
+// worked out once for the three colours; the Sun and the sky keep a row each.
+// A row with nothing in it, which is most of the sky and the dark sea, is one
+// value written 64 times. The copy to the panel skips an LED whose channels
+// are all under 20. No libm call runs, nothing is allocated, and the statics
+// come to about 24 KB.
 
 #pragma once
 #include <Arduino.h>
