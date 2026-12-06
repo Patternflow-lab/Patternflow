@@ -855,5 +855,6 @@
   "lighthouse": { "label": "안개 속 등대", "color": "#f4dd9a" },
   "prominence": { "label": "태양 홍염", "color": "#ff6a4d" },
   "tidalflat": { "label": "갯벌 밀물", "color": "#d49a52" },
-  "bamboo": { "label": "대나무 숲", "color": "#9bd45a" }
+  "bamboo": { "label": "대나무 숲", "color": "#9bd45a" },
+  "embers": { "label": "숯불 침대", "color": "#a8321a" }
 }
