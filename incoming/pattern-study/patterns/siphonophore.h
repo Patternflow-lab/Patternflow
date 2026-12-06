@@ -40,7 +40,7 @@ constexpr int NC = 8;           // cormidia, the feeding units
 constexpr int NT = 14;          // tentacles, two on each of the first seven cormidia
 constexpr int TK = 10;          // a tentacle is drawn through TK + 1 nodes
 constexpr int NS = 72;          // flecks of marine snow
-constexpr int NSP = 16;         // clouds of glowing plankton alive at most
+constexpr int NSP = 12;         // clouds of glowing plankton alive at most
 constexpr int PNY = 8 * 256;    // the float
 constexpr int NY0 = 16 * 256;   // the first bell
 constexpr int BP = 1536;        // the pitch of the bells, 6 LEDs
@@ -244,9 +244,18 @@ static void stepSim() {
   spA += 6 + (qK >> 3) + (v >> 2);
   while (spA >= 256) {
     spA -= 256;
+    int i = spH;
+    int n = 0;
+    while (n < NSP && PAs[i] < PLs[i]) {
+      i = i + 1 == NSP ? 0 : i + 1;
+      n++;
+    }
+    if (n == NSP) {
+      spA = 255;
+      break;
+    }
     const uint32_t r = rnd();
     const uint32_t r2 = rnd();
-    const int i = spH;
     spH = i + 1 == NSP ? 0 : i + 1;
     PXs[i] = (int32_t)((r >> 4) % (uint32_t)(W * 256));
     PYs[i] = (int32_t)((r2 >> 4) % (uint32_t)(H * 256));
@@ -347,6 +356,34 @@ static void ell(int X, int Y, int hw, int hh, const uint8_t* tbl, int asym, int 
         if (t > 255) t = 255;
       }
       add((y * W + x) * 3, (r * t) >> 8, (g * t) >> 8, (b * t) >> 8);
+    }
+  }
+}
+
+// a big soft ellipse shaded two LEDs across and two down at a time, for the plankton
+static void ell2(int X, int Y, int hw, int hh, const uint8_t* tbl, int r, int g, int b) {
+  const int rx = (hw * 333) >> 8, ry = (hh * 333) >> 8;
+  int x0 = ((X - rx) >> 8) & ~1, x1 = ((X + rx) >> 8) | 1, y0 = ((Y - ry) >> 8) & ~1, y1 = ((Y + ry) >> 8) | 1;
+  if (x0 < 0) x0 = 0;
+  if (y0 < 0) y0 = 0;
+  if (x1 > W - 1) x1 = W - 1;
+  if (y1 > H - 1) y1 = H - 1;
+  const int iw = 16777216 / hw, ih = 16777216 / hh;
+  for (int y = y0; y < y1; y += 2) {
+    const int v = ((((y << 8) + 128) - Y) * ih) >> 16;
+    const int v2 = v * v;
+    for (int x = x0; x < x1; x += 2) {
+      const int u = ((((x << 8) + 128) - X) * iw) >> 16;
+      const int idx = (u * u + v2) >> 11;
+      if (idx > 63) continue;
+      const int t = tbl[idx];
+      if (t == 0) continue;
+      const int cr = (r * t) >> 8, cg = (g * t) >> 8, cb = (b * t) >> 8;
+      const int i = (y * W + x) * 3;
+      add(i, cr, cg, cb);
+      add(i + 3, cr, cg, cb);
+      add(i + W * 3, cr, cg, cb);
+      add(i + W * 3 + 3, cr, cg, cb);
     }
   }
 }
@@ -503,7 +540,7 @@ void draw() {
     if (a >= l) continue;
     const int e = a < l - a ? a : l - a;
     const int amp = (((e * PIs[i]) >> 8) * PKs[i]) >> 8;
-    if (amp > 0) ell(PXs[i], PYs[i], PRs[i], PRs[i], BLOB, 0, (amp * 30) >> 8, (amp * 120) >> 8, (amp * 230) >> 8);
+    if (amp > 0) ell2(PXs[i], PYs[i], PRs[i], PRs[i], BLOB, (amp * 30) >> 8, (amp * 120) >> 8, (amp * 230) >> 8);
   }
 
   // the stem
@@ -618,9 +655,9 @@ void draw() {
         seg(xp - 64, yp, x - 64, y, lr, lg, lb);
         seg(xp + 64, yp, x + 64, y, lr, lg, lb);
       }
-      if (k > 0 && (k & 1) == 1) {
+      if (k == 3 || k == 7) {
         const int gl = (lf * (256 - ((tq * 80) >> 8))) >> 8;
-        ell(x, y, 896, 896, BLOB, 0, (gl * 10) >> 8, (gl * 30) >> 8, (gl * 54) >> 8);
+        ell(x, y, 1024, 1024, BLOB, 0, (gl * 16) >> 8, (gl * 46) >> 8, (gl * 80) >> 8);
       }
       if (k > 1 && (k & 1) == 1) {
         const int bl = (lf * (225 + ((SIN[(ph + 0x40000000u) >> 20] * 30) >> 14))) >> 8;

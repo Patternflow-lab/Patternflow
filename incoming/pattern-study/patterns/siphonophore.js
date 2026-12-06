@@ -31,7 +31,7 @@ const NC = 8; // cormidia, the feeding units
 const NT = 14; // tentacles, two on each of the first seven cormidia
 const TK = 10; // a tentacle is drawn through TK + 1 nodes
 const NS = 72; // flecks of marine snow
-const NSP = 16; // clouds of glowing plankton alive at most
+const NSP = 12; // clouds of glowing plankton alive at most
 const PNY = 8 * 256; // the float
 const NY0 = 16 * 256; // the first bell
 const BP = 1536; // the pitch of the bells, 6 LEDs
@@ -275,8 +275,17 @@ function stepSim(st) {
   st.spA += 6 + (st.q >> 3) + (vel >> 2);
   while (st.spA >= 256) {
     st.spA -= 256;
+    let i = st.spH;
+    let n = 0;
+    while (n < NSP && st.PAs[i] < st.PLs[i]) {
+      i = i + 1 === NSP ? 0 : i + 1;
+      n++;
+    }
+    if (n === NSP) {
+      st.spA = 255;
+      break;
+    }
     const r = rnd(st), r2 = rnd(st);
-    const i = st.spH;
     st.spH = i + 1 === NSP ? 0 : i + 1;
     st.PXs[i] = (r >>> 4) % (W * 256);
     st.PYs[i] = (r2 >>> 4) % (H * 256);
@@ -411,6 +420,34 @@ function ell(FB, X, Y, hw, hh, tbl, asym, r, g, b) {
   }
 }
 
+// a big soft ellipse shaded two LEDs across and two down at a time, for the plankton
+function ell2(FB, X, Y, hw, hh, tbl, r, g, b) {
+  const rx = (hw * 333) >> 8, ry = (hh * 333) >> 8;
+  let x0 = ((X - rx) >> 8) & ~1, x1 = ((X + rx) >> 8) | 1, y0 = ((Y - ry) >> 8) & ~1, y1 = ((Y + ry) >> 8) | 1;
+  if (x0 < 0) x0 = 0;
+  if (y0 < 0) y0 = 0;
+  if (x1 > W - 1) x1 = W - 1;
+  if (y1 > H - 1) y1 = H - 1;
+  const iw = Math.floor(16777216 / hw), ih = Math.floor(16777216 / hh);
+  for (let y = y0; y < y1; y += 2) {
+    const v = ((((y << 8) + 128) - Y) * ih) >> 16;
+    const v2 = v * v;
+    for (let x = x0; x < x1; x += 2) {
+      const u = ((((x << 8) + 128) - X) * iw) >> 16;
+      const idx = (u * u + v2) >> 11;
+      if (idx > 63) continue;
+      const t = tbl[idx];
+      if (t === 0) continue;
+      const cr = (r * t) >> 8, cg = (g * t) >> 8, cb = (b * t) >> 8;
+      const i = (y * W + x) * 3;
+      add(FB, i, cr, cg, cb);
+      add(FB, i + 3, cr, cg, cb);
+      add(FB, i + W * 3, cr, cg, cb);
+      add(FB, i + W * 3 + 3, cr, cg, cb);
+    }
+  }
+}
+
 // each bell, zooid and tentacle has its own slow swell of light, 100 to 255 of 255
 function swell(ph) {
   return 178 + ((SIN[ph >>> 20] * 77) >> 14);
@@ -471,7 +508,7 @@ export function draw(display, params) {
     if (a >= l) continue;
     const e = a < l - a ? a : l - a;
     const amp = (((e * st.PIs[i]) >> 8) * st.PKs[i]) >> 8;
-    if (amp > 0) ell(FB, st.PXs[i], st.PYs[i], st.PRs[i], st.PRs[i], BLOB, 0, (amp * 30) >> 8, (amp * 120) >> 8, (amp * 230) >> 8);
+    if (amp > 0) ell2(FB, st.PXs[i], st.PYs[i], st.PRs[i], st.PRs[i], BLOB, (amp * 30) >> 8, (amp * 120) >> 8, (amp * 230) >> 8);
   }
 
   // the stem
@@ -586,9 +623,9 @@ export function draw(display, params) {
         seg(FB, xp - 64, yp, x - 64, y, lr, lg, lb);
         seg(FB, xp + 64, yp, x + 64, y, lr, lg, lb);
       }
-      if (k > 0 && (k & 1) === 1) {
+      if (k === 3 || k === 7) {
         const gl = (lf * (256 - ((tq * 80) >> 8))) >> 8;
-        ell(FB, x, y, 896, 896, BLOB, 0, (gl * 10) >> 8, (gl * 30) >> 8, (gl * 54) >> 8);
+        ell(FB, x, y, 1024, 1024, BLOB, 0, (gl * 16) >> 8, (gl * 46) >> 8, (gl * 80) >> 8);
       }
       if (k > 1 && (k & 1) === 1) {
         const bl = (lf * (225 + ((SIN[((ph + 0x40000000) >>> 0) >>> 20] * 30) >> 14))) >> 8;
