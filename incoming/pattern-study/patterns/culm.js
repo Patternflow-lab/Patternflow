@@ -74,8 +74,7 @@ const LEAN = new Int16Array(NC); // lean over the whole height, Q4
 const CUR = new Int16Array(NC); // wobble amplitude, Q4
 const CPH = new Uint16Array(NC);
 const CFQ = new Uint8Array(NC);
-const SP = new Uint8Array(NC); // rows between joints
-const OFF = new Uint8Array(NC);
+const NODEM = new Uint32Array(NC * 4); // a bit a row: this row is a joint
 const W2 = new Int32Array(NC); // omega squared, Q8
 const CZ = new Int32Array(NC); // damping, Q8
 const TPH = new Uint16Array(NC); // the stem's own turn in the breath
@@ -83,11 +82,9 @@ const D = new Int32Array(NC); // tip displacement, Q8 LEDs
 const V = new Int32Array(NC); // its speed, Q8 LEDs a second
 const P = new Int16Array(NC); // how far on this stem is, 0..255, this frame
 const TIP = new Int32Array(NC); // tip displacement as drawn, Q4
-const NPH = new Int32Array(NC); // joint counter while drawing
 
 const BEND = new Int16Array(H); // how a stem bends by row, 0 at the foot to 256 at the top
 const TAPER = new Int16Array(H); // width by row
-const RIMP = new Uint8Array(257); // rim light by distance from the stem's middle
 const RCP = new Int32Array(256); // reciprocal for the fan of beams
 const RHW = new Int32Array(1024); // reciprocal of a half width in Q4, Q16
 const GLT = new Uint8Array(1024); // glare by squared distance over 16
@@ -96,14 +93,19 @@ const BEAM2 = new Uint8Array(256);
 const HR = new Uint8Array(256);
 const HG = new Uint8Array(256);
 const HB = new Uint8Array(256);
-const ROWB = new Int16Array(H);
 const DX2 = new Int32Array(W);
-const BGI = new Uint8Array(W);
-const BGR = new Uint8Array(W);
-const BGG = new Uint8Array(W);
-const BGB = new Uint8Array(W);
 const ROW = new Int32Array(W * 3);
+const COL = new Int32Array(12); // a stem's four band colours on this row
 const FOG = new Int32Array(NL);
+const FB = new Uint8Array(W * H * 3); // what the panel gets every frame
+const BGFB = new Uint8Array(W * H * 3); // the haze and the far ranks, a row at a time
+
+// the band lightness across a stem, shadow edge to lit edge, and the rim on the lit edge
+const LTB = [34, 92, 160, 232];
+const NF = 49; // stems 0..48 are the three far ranks, drawn into BGFB; the rest are drawn over it
+
+// per-frame values the row functions read
+let SX = 0, SY = 0, GK = 0, BK = 0, BP1 = 0, BP2 = 0, RDY2 = 0, RRCP = 0, RRB = 0;
 
 let rs = 1;
 const rnd = () => {
@@ -152,20 +154,21 @@ function build(seed) {
   let c = 0;
   for (let l = 0; l < NL; l++) {
     const n = LN[l];
-    const sp = (1216 / n) | 0;
+    const gap = (1216 / n) | 0;
     for (let k = 0; k < n; k++) {
       LY[c] = l;
-      const jm = (sp * 7 / 10) | 0;
+      const jm = (gap * 7 / 10) | 0;
       const jit = (rnd() % jm) - (jm >> 1);
-      BX[c] = -40 + k * sp + (sp >> 1) + jit;
+      BX[c] = -40 + k * gap + (gap >> 1) + jit;
       WQ[c] = LW[l] + (rnd() % (LW[l] >> 2)) - (LW[l] >> 3);
       RK[c] = vdc(k) + (l * 29) % 31;
       LEAN[c] = (rnd() % 120) - 60;
       CUR[c] = 4 + (rnd() % (6 + l * 2));
       CPH[c] = rnd() & 1023;
       CFQ[c] = 3 + (rnd() % 4);
-      SP[c] = 11 + l * 2 + (rnd() % 9);
-      OFF[c] = rnd() % 30;
+      const sp = 11 + l * 2 + (rnd() % 9);
+      const off = rnd() % 30;
+      for (let y = 0; y < H; y++) if ((off + y) % sp < 1 + (l >> 1)) NODEM[c * 4 + (y >> 5)] |= 1 << (y & 31);
       const fi = rnd() % 16;
       W2[c] = 2048 + fi * 280;
       CZ[c] = 170 + fi * 9;
@@ -180,11 +183,6 @@ function build(seed) {
     const q = (u / 127) | 0;
     BEND[y] = (q * q) >> 8;
     TAPER[y] = 232 + ((y * 48) >> 7);
-  }
-  for (let i = 0; i <= 256; i++) {
-    const t = i < 130 ? 0 : ((i - 130) * 256) / 126;
-    const s = (t * t * (768 - 2 * t)) >> 17;
-    RIMP[i] = s > 255 ? 255 : s;
   }
   for (let i = 0; i < 256; i++) RCP[i] = i > 0 ? Math.floor(65536 / i) : 65536;
   for (let i = 1; i < 1024; i++) RHW[i] = Math.floor(65536 / i);
@@ -221,7 +219,7 @@ function newState() {
     sun1: 0x20000000, sun2: 0x70000000, hz1: 0x10000000, hz2: 0x90000000,
     g0: 0x30000000, g1: 0x80000000, g2: 0xc0000000, e0: 0x10000000, e1: 0x60000000, e2: 0xa0000000,
     tb: 0, bm1: 0, bm2: 0x40000000,
-    acc: 0, pal: -1,
+    acc: 0, pal: -1, fr: 0, primed: false,
     grove: 256, gust: 128, haze: 128, sun: 15,
   };
 }
@@ -230,6 +228,9 @@ export function setup(params) {
   params.st = newState();
   build(rnd32());
   params.st.built = true;
+  // the stems start already swaying: the wind is run for a few seconds before the first frame
+  params.st.gust = 128;
+  for (let i = 0; i < 500; i++) step(params.st);
 }
 
 // one physics step of 8 ms: the wind at each stem, then its oscillator
@@ -257,7 +258,7 @@ function step(st) {
     const breath = 30 + ((SIN[(tb + TPH[c]) & 1023] * 18) >> 14);
     const wind = ((g * 3) >> 3) + breath;
     // the displacement the wind would hold the stem at, Q8 LEDs, then the force that holds it there
-    const target = (gk * wind) >> 3;
+    const target = (gk * wind) >> 5;
     const force = (W2[c] * target) >> 8;
     const a = force - ((W2[c] * D[c]) >> 8) - ((CZ[c] * V[c]) >> 8);
     V[c] += (a * 131) >> 14;
@@ -293,11 +294,109 @@ export function update(dt, input, params) {
   st.bm1 = (st.bm1 + Math.imul(us, 7)) >>> 0;
   st.bm2 = (st.bm2 - Math.imul(us, 5)) >>> 0;
 
+  st.fr = (st.fr + 1) | 0;
   st.acc += us;
   if (st.acc > 8 * STEP_US) st.acc = 8 * STEP_US;
   while (st.acc >= STEP_US) {
     step(st);
     st.acc -= STEP_US;
+  }
+}
+
+// the haze's brightness index at column x of the row set up by rowSetup()
+function lumAt(x) {
+  let gi = (DX2[x] + RDY2) >> 4;
+  gi = gi > 1023 ? 1023 : gi;
+  const gl = (GLT[gi] * GK) >> 8;
+  const rc = (((x - SX) * RRCP) >> 7) & 255;
+  const bm = (BEAM[(rc + BP1) & 255] + BEAM2[(rc * 3 + BP2) & 255]) >> 1;
+  const bmv = ((bm - 96) * BK * (gl + 40)) >> 16;
+  const lum = RRB + gl + (bmv > 0 ? bmv : bmv >> 1);
+  return lum < 0 ? 0 : lum > 255 ? 255 : lum;
+}
+
+function rowSetup(y) {
+  const dy = y - SY;
+  RDY2 = dy * dy;
+  const ady = (dy < 0 ? -dy : dy) + 16;
+  RRCP = RCP[ady > 255 ? 255 : ady];
+  let b = 150 - ((y * 56) >> 7) + ((ST_HZK * 36) >> 8);
+  const m = y - 108;
+  if (m > -20 && m < 20) b += 20 - (m < 0 ? -m : m);
+  if (y > 116) b -= (y - 116) * 4;
+  RRB = b;
+}
+let ST_HZK = 0;
+
+// paint the stems c0 up to c1 on row y over ROW, back to front
+function paintStems(y, c0, c1) {
+  for (let c = c0; c < c1; c++) {
+    const p = P[c];
+    if (p === 0) continue;
+    const l = LY[c];
+    const node = (NODEM[c * 4 + (y >> 5)] >>> (y & 31)) & 1;
+    const cx = BX[c] + ((LEAN[c] * (127 - y)) >> 7) + ((CUR[c] * SIN[(y * CFQ[c] + CPH[c]) & 1023]) >> 14) + ((TIP[c] * BEND[y]) >> 8);
+    let hw = (WQ[c] * TAPER[y]) >> 9;
+    hw = (hw * (192 + (p >> 2))) >> 8;
+    if (node) hw += 3 + l;
+    const soft = LS[l];
+    let x0 = (cx - hw - soft) >> 4;
+    let x1 = (cx + hw + soft) >> 4;
+    if (x0 < 0) x0 = 0;
+    if (x1 > W - 1) x1 = W - 1;
+    if (x1 < x0) continue;
+    // the haze behind the stem's middle sets its rim and its fog
+    const lum = lumAt(cx < 0 ? 0 : cx > 1023 ? 63 : cx >> 4);
+    const hr = HR[lum], hg = HG[lum], hb = HB[lum];
+    const rimK = (lum + 40 > 255 ? 255 : lum + 40);
+    const fog = FOG[l];
+    const lit = LIT[l], shd = SHD[l];
+    const sideR = SX * 16 > cx;
+    for (let k = 0; k < 4; k++) {
+      const kk = sideR ? k : 3 - k;
+      const lt = LTB[kk];
+      let r = shd[0] + (((lit[0] - shd[0]) * lt) >> 8);
+      let g = shd[1] + (((lit[1] - shd[1]) * lt) >> 8);
+      let b = shd[2] + (((lit[2] - shd[2]) * lt) >> 8);
+      if (node) {
+        r += 16;
+        g += 22;
+        b += 6;
+      }
+      const rim = kk === 3 ? (200 * rimK) >> 8 : kk === 0 ? (24 * rimK) >> 8 : 0;
+      r += ((hr - r) * rim) >> 8;
+      g += ((hg - g) * rim) >> 8;
+      b += ((hb - b) * rim) >> 8;
+      COL[k * 3] = r + (((hr - r) * fog) >> 8);
+      COL[k * 3 + 1] = g + (((hg - g) * fog) >> 8);
+      COL[k * 3 + 2] = b + (((hb - b) * fog) >> 8);
+    }
+    const ihw = RHW[hw > 1023 ? 1023 : hw];
+    const is = IS[l];
+    const edge = hw - soft;
+    for (let x = x0; x <= x1; x++) {
+      const d = (x << 4) + 8 - cx;
+      const ad = d < 0 ? -d : d;
+      let a;
+      if (ad <= edge) a = p;
+      else {
+        a = ((hw + soft - ad) * is) >> 8;
+        if (a <= 0) continue;
+        a = ((a > 255 ? 255 : a) * p) >> 8;
+      }
+      let t = ((d + hw) * ihw) >> 9;
+      t = t < 0 ? 0 : t > 255 ? 255 : t;
+      const o = x * 3, q = (t >> 6) * 3;
+      if (a >= 255) {
+        ROW[o] = COL[q];
+        ROW[o + 1] = COL[q + 1];
+        ROW[o + 2] = COL[q + 2];
+      } else {
+        ROW[o] += ((COL[q] - ROW[o]) * a) >> 8;
+        ROW[o + 1] += ((COL[q + 1] - ROW[o + 1]) * a) >> 8;
+        ROW[o + 2] += ((COL[q + 2] - ROW[o + 2]) * a) >> 8;
+      }
+    }
   }
 }
 
@@ -307,18 +406,20 @@ export function draw(display, params) {
 
   // the sun's place and the air this frame
   const sunH = st.sun;
-  const sx = 32 + ((SIN[st.sun1 >>> 22] * 10) >> 14) + ((SIN[st.sun2 >>> 22] * 6) >> 14);
-  const sy = 62 - ((150 * sunH) >> 8);
+  SX = 32 + ((SIN[st.sun1 >>> 22] * 10) >> 14) + ((SIN[st.sun2 >>> 22] * 6) >> 14);
+  SY = 62 - ((150 * sunH) >> 8);
   const hz = st.haze + ((SIN[st.hz1 >>> 22] * 22) >> 14) + ((SIN[st.hz2 >>> 22] * 14) >> 14);
   const hzk = hz < 0 ? 0 : hz > 256 ? 256 : hz;
+  ST_HZK = hzk;
   const fogScale = 90 + ((hzk * 330) >> 8);
   for (let l = 0; l < NL; l++) {
     const f = (LF[l] * fogScale) >> 8;
     FOG[l] = f > 240 ? 240 : f;
   }
-  const glareK = 120 + ((hzk * 100) >> 8);
-  const beamK = 40 + ((hzk * 190) >> 8);
-  const bp1 = st.bm1 >>> 22, bp2 = st.bm2 >>> 22;
+  GK = 120 + ((hzk * 100) >> 8);
+  BK = 40 + ((hzk * 190) >> 8);
+  BP1 = st.bm1 >>> 22;
+  BP2 = st.bm2 >>> 22;
 
   // the haze palette: low sun to high sun, built again only when the sun knob moves
   if (st.pal !== sunH) {
@@ -335,118 +436,46 @@ export function draw(display, params) {
       HB[i] = lerp(ab, tbl, ss);
     }
   }
-  // the row baseline: brighter high up, a lift of ground mist low down
-  for (let y = 0; y < H; y++) {
-    let b = 150 - ((y * 56) >> 7) + ((hzk * 36) >> 8);
-    const m = y - 108;
-    if (m > -20 && m < 20) b += (20 - (m < 0 ? -m : m));
-    if (y > 116) b -= (y - 116) * 4;
-    ROWB[y] = b;
-  }
   for (let x = 0; x < W; x++) {
-    const d = x - sx;
+    const d = x - SX;
     DX2[x] = d * d;
   }
-
-  // presence by stem and the joint counters
   for (let c = 0; c < NC; c++) {
     let p = (st.grove - RK[c]) * 4;
     p = p < 0 ? 0 : p > 255 ? 255 : p;
     P[c] = p;
     TIP[c] = (D[c] * LA[LY[c]]) >> 12;
-    NPH[c] = OFF[c];
   }
 
+  // a frame refreshes a quarter of the rows for the near stems and an eighth for the haze and the far ones;
+  // the panel gets the whole picture every frame from FB, and the first frame draws every row
+  const all = !st.primed;
+  const fp = st.fr & 7, np = st.fr & 3;
   for (let y = 0; y < H; y++) {
-    const dy = y - sy;
-    const dy2 = dy * dy;
-    const ady = (dy < 0 ? -dy : dy) + 16;
-    const rcp = RCP[ady > 255 ? 255 : ady];
-    const rb = ROWB[y];
-    // background: the haze lit by the sun
-    for (let x = 0; x < W; x++) {
-      let gi = (DX2[x] + dy2) >> 4;
-      gi = gi > 1023 ? 1023 : gi;
-      const gl = (GLT[gi] * glareK) >> 8;
-      const rc = (((x - sx) * rcp) >> 7) & 255;
-      const bm = (BEAM[(rc + bp1) & 255] + BEAM2[(rc * 3 + bp2) & 255]) >> 1;
-      const bmv = ((bm - 96) * beamK * (gl + 40)) >> 16;
-      let lum = rb + gl + (bmv > 0 ? bmv : bmv >> 1);
-      lum = lum < 0 ? 0 : lum > 255 ? 255 : lum;
-      BGI[x] = lum;
-      const r = HR[lum], g = HG[lum], b = HB[lum];
-      BGR[x] = r;
-      BGG[x] = g;
-      BGB[x] = b;
-      ROW[x * 3] = r;
-      ROW[x * 3 + 1] = g;
-      ROW[x * 3 + 2] = b;
-    }
-    // the stems, back to front
-    for (let c = 0; c < NC; c++) {
-      let ph = NPH[c] + 1;
-      const sp = SP[c];
-      if (ph >= sp) ph = 0;
-      NPH[c] = ph;
-      const p = P[c];
-      if (p === 0) continue;
-      const l = LY[c];
-      const node = ph < 1 + (l >> 1);
-      let cx = BX[c] + ((LEAN[c] * (127 - y)) >> 7) + ((CUR[c] * SIN[(y * CFQ[c] + CPH[c]) & 1023]) >> 14) + ((TIP[c] * BEND[y]) >> 8);
-      let hw = (WQ[c] * TAPER[y]) >> 9;
-      hw = (hw * (192 + (p >> 2))) >> 8;
-      if (node) hw += 3 + l;
-      const soft = LS[l];
-      let x0 = (cx - hw - soft) >> 4;
-      let x1 = (cx + hw + soft) >> 4;
-      if (x0 < 0) x0 = 0;
-      if (x1 > W - 1) x1 = W - 1;
-      if (x1 < x0) continue;
-      const ihw = RHW[hw > 1023 ? 1023 : hw];
-      const is = IS[l];
-      const fog = FOG[l];
-      const lit = LIT[l], shd = SHD[l];
-      const sideR = sx * 16 > cx;
-      for (let x = x0; x <= x1; x++) {
-        const d = (x << 4) + 8 - cx;
-        const ad = d < 0 ? -d : d;
-        let a = ((hw + soft - ad) * is) >> 8;
-        a = a > 255 ? 255 : a;
-        if (a <= 0) continue;
-        a = (a * p) >> 8;
-        let au = (ad * ihw) >> 8;
-        au = au > 256 ? 256 : au;
-        const toward = (d > 0) === sideR;
-        let rim = RIMP[au];
-        rim = toward ? rim : (rim * 40) >> 8;
-        const bi = BGI[x];
-        rim = (rim * (bi + 40 > 255 ? 255 : bi + 40)) >> 8;
-        const lt = 128 + (toward ? au >> 1 : -(au >> 1));
-        let r = shd[0] + (((lit[0] - shd[0]) * lt) >> 8);
-        let g = shd[1] + (((lit[1] - shd[1]) * lt) >> 8);
-        let b = shd[2] + (((lit[2] - shd[2]) * lt) >> 8);
-        if (node) {
-          r += 16;
-          g += 22;
-          b += 6;
-        }
-        const hr = BGR[x], hg = BGG[x], hb = BGB[x];
-        r += ((hr - r) * rim) >> 8;
-        g += ((hg - g) * rim) >> 8;
-        b += ((hb - b) * rim) >> 8;
-        r += ((hr - r) * fog) >> 8;
-        g += ((hg - g) * fog) >> 8;
-        b += ((hb - b) * fog) >> 8;
-        const o = x * 3;
-        ROW[o] += ((r - ROW[o]) * a) >> 8;
-        ROW[o + 1] += ((g - ROW[o + 1]) * a) >> 8;
-        ROW[o + 2] += ((b - ROW[o + 2]) * a) >> 8;
+    const doFar = all || (y & 7) === fp;
+    const doNear = all || (y & 3) === np;
+    if (!doFar && !doNear) continue;
+    rowSetup(y);
+    const ro = y * W * 3;
+    if (doFar) {
+      for (let x = 0; x < W; x++) {
+        const lum = lumAt(x);
+        ROW[x * 3] = HR[lum];
+        ROW[x * 3 + 1] = HG[lum];
+        ROW[x * 3 + 2] = HB[lum];
       }
+      paintStems(y, 0, NF);
+      for (let i = 0; i < W * 3; i++) BGFB[ro + i] = ROW[i] > 255 ? 255 : ROW[i] < 0 ? 0 : ROW[i];
     }
-    for (let x = 0; x < W; x++) {
-      const o = x * 3;
-      const r = ROW[o], g = ROW[o + 1], b = ROW[o + 2];
-      display.setPixel(x, y, r > 255 ? 255 : r < 0 ? 0 : r, g > 255 ? 255 : g < 0 ? 0 : g, b > 255 ? 255 : b < 0 ? 0 : b);
+    if (doNear) {
+      if (!doFar) for (let i = 0; i < W * 3; i++) ROW[i] = BGFB[ro + i];
+      paintStems(y, NF, NC);
+      for (let i = 0; i < W * 3; i++) FB[ro + i] = ROW[i] > 255 ? 255 : ROW[i] < 0 ? 0 : ROW[i];
     }
+  }
+  st.primed = true;
+  for (let y = 0; y < H; y++) {
+    let f = y * W * 3;
+    for (let x = 0; x < W; x++, f += 3) display.setPixel(x, y, FB[f], FB[f + 1], FB[f + 2]);
   }
 }
