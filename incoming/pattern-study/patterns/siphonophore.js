@@ -292,7 +292,7 @@ function stepSim(st) {
     const life = 90 + (r & 63) + ((r2 & 63) << 1);
     st.PAs[i] = 0;
     st.PLs[i] = life;
-    st.PKs[i] = 60 + ((r >>> 24) & 63);
+    st.PKs[i] = 84 + ((r >>> 24) & 63);
     st.PRs[i] = 1280 + ((r2 >>> 24) * 12);
     st.PIs[i] = Math.floor(65536 / (life >> 1));
   }
@@ -389,6 +389,25 @@ function seg(FB, x0, y0, x1, y1, r, g, b) {
     x += sx;
     y += sy2;
   }
+}
+
+// a soft line, a dab every LED and half a dab at each end, so the line is as bright as the one above
+function seg1(FB, x0, y0, x1, y1, r, g, b) {
+  const dx = x1 - x0, dy = y1 - y0;
+  const ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
+  let n = ((ax > ay ? ax : ay) + 255) >> 8;
+  if (n < 1) n = 1;
+  if (n > 40) n = 40;
+  const sx = Math.trunc(dx / n), sy2 = Math.trunc(dy / n);
+  const hr = r >> 1, hg = g >> 1, hb = b >> 1;
+  let x = x0, y = y0;
+  dab(FB, x, y, hr, hg, hb);
+  for (let k = 1; k < n; k++) {
+    x += sx;
+    y += sy2;
+    dab(FB, x, y, r, g, b);
+  }
+  dab(FB, x1, y1, hr, hg, hb);
 }
 
 // an ellipse shaded by a table of the squared distance, hw and hh half its width and height, Q8
@@ -598,7 +617,7 @@ export function draw(display, params) {
     const swA = (len * 26) >> 8;
     const swC = swA + cs * 6;
     const tj = st.tp[t];
-    const sw = swell((tj + 0xaaaaaaaa) >>> 0);
+    const sw = 128 + (swell((tj + 0xaaaaaaaa) >>> 0) >> 1);
     let xp = 0, yp = 0;
     for (let k = 0; k <= TK; k++) {
       const tq = k * 25; // 0..250
@@ -608,7 +627,7 @@ export function draw(display, params) {
       const y = ya + ((len * tq) >> 8) + ((st.tr * tq) >> 8);
       if (x < 768) x = 768;
       if (x > 62 * 256 - 768) x = 62 * 256 - 768;
-      const lf = (lampF(st, y) * sw) >> 8;
+      const lf = (((144 + (lampF(st, y) >> 1)) * sw) >> 8);
       // the flash: bright at the front, a trail behind it out to the tip
       const kq = k * 256;
       let fl = 0;
@@ -618,14 +637,13 @@ export function draw(display, params) {
         if (fl < 0) fl = 0;
       }
       if (k > 0) {
-        const sl = (lf * (256 - ((tq * 80) >> 8))) >> 8;
+        const sl = (((lf * (256 - ((tq * 80) >> 8))) >> 8) * (96 + tq)) >> 8;
         const lr = ((70 * sl) >> 8) + ((70 * fl) >> 8), lg = ((165 * sl) >> 8) + ((190 * fl) >> 8), lb = ((255 * sl) >> 8) + ((255 * fl) >> 8);
-        seg(FB, xp - 64, yp, x - 64, y, lr, lg, lb);
-        seg(FB, xp + 64, yp, x + 64, y, lr, lg, lb);
+        seg1(FB, xp, yp, x, y, lr * 2, lg * 2, lb * 2);
       }
       if (k === 3 || k === 7) {
         const gl = (lf * (256 - ((tq * 80) >> 8))) >> 8;
-        ell(FB, x, y, 1024, 1024, BLOB, 0, (gl * 16) >> 8, (gl * 46) >> 8, (gl * 80) >> 8);
+        ell(FB, x, y, 1024, 1024, BLOB, 0, (gl * 22) >> 8, (gl * 64) >> 8, (gl * 112) >> 8);
       }
       if (k > 1 && (k & 1) === 1) {
         const bl = (lf * (225 + ((SIN[((ph + 0x40000000) >>> 0) >>> 20] * 30) >> 14))) >> 8;
