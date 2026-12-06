@@ -452,6 +452,7 @@ export function draw(display, params) {
     const wd = bw + ((hy - y) >> 5) + (fw >> 4);
     const bx0 = inBeam ? xb - wd + 1 : 1000, bx1 = inBeam ? xb + wd - 1 : -1000;
     const env = ENV[y];
+    const bf = (hy - y + 1) * 32 > 256 ? 256 : (hy - y + 1) * 32; // the shaft thins out over its last eight rows
     const gpr = dy2 < 1024;
     const fr = y >= 113;
     // the far wall's light on this row
@@ -519,6 +520,7 @@ export function draw(display, params) {
       let hz = (env * (96 + nz)) >> 8;
       hz = (hz * PROF[u]) >> 8;
       hz = (hz * bi * clk) >> 13;
+      hz = (hz * bf) >> 8;
       if (hz > 255) hz = 255;
       const br = (hz * 255) >> 8, bg = (hz * 224) >> 8, bb = (hz * 160) >> 8;
       RB[x * 3] = 255 - (((255 - RB[x * 3]) * (255 - br)) >> 8);

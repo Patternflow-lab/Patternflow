@@ -442,6 +442,7 @@ void draw() {
     const int wd = bw + ((hy - y) >> 5) + (fw >> 4);
     const int bx0 = inBeam ? xb - wd + 1 : 1000, bx1 = inBeam ? xb + wd - 1 : -1000;
     const int env = ENV[y];
+    const int bf = (hy - y + 1) * 32 > 256 ? 256 : (hy - y + 1) * 32;
     const bool gpr = dy2 < 1024;
     const bool fr = y >= 113;
     const int fL0 = y < 14 ? 255 - y * 8 : 143 - (((y - 14) * 70) >> 6);
@@ -509,6 +510,7 @@ void draw() {
       int hz = (env * (96 + nz)) >> 8;
       hz = (hz * PROF[u]) >> 8;
       hz = (hz * bi * clk) >> 13;
+      hz = (hz * bf) >> 8;
       if (hz > 255) hz = 255;
       const int br = (hz * 255) >> 8, bg = (hz * 224) >> 8, bb = (hz * 160) >> 8;
       RB[x * 3] = (uint8_t)(255 - (((255 - RB[x * 3]) * (255 - br)) >> 8));
