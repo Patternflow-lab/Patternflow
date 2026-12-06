@@ -103,7 +103,7 @@ bool built = false;
 int acc = 0;
 int age = 0;
 int wf[NW], wt[NW], wk[NW], wd[NW];
-int hk = 15, lsc = 143, lay = 64, sk = 0, gw = 0, mean = 2304, icek = 128;
+int hk = 15, lsc = 143, lay = 64, sk = 0, gw = 0, fdm = 0, fth = 256, mean = 2304, icek = 128;
 int of1 = 0, of2 = 0, ofc = 0;
 int far_[3], near_[3], rim_[3], cd_[4][3], cl_[4][3], sea_[3], glit_[3], gcol_[3], tc_[3] = {256, 256, 256};
 int gs = 256, ysq = 0, xsq = 0, palHk = -1;
@@ -314,6 +314,8 @@ void setKnobs(float k1, float k2, float k3, float k4) {
 }
 
 void iceStep() {
+  fdm = icek > 40 ? ((icek - 40) * 70) >> 8 : 0;
+  fth = icek > 40 ? 256 - (((icek - 40) * 225) >> 8) : 256;
   for (int i = 0; i < 128; i++) {
     int v = icek - RKF[i];
     v = v < 0 ? 0 : v > 63 ? 63 : v;
@@ -450,6 +452,8 @@ void setup() {
   lay = 64;
   sk = 0;
   gw = 0;
+  fdm = 0;
+  fth = 256;
   mean = 2304;
   icek = 128;
   of1 = 0;
@@ -536,6 +540,10 @@ void chanRow(int c, int y) {
   const int seaw = sea ? (sdepth < 40 ? ((40 - sdepth) * 6) : 0) : 0;
   const int wph = WAVP[si];
   const int sc = sea_[c];
+  const bool fl = sea && sdepth < fdm;
+  const int kx = 768 - sdepth * 8;
+  const int fyi = ((si >> 1) * 37) & 255;
+  const int fofs = of2 >> 8;
   for (int x = 0; x < FRAME_W; x++) {
     const int xx = x + sh;
     int v = base;
@@ -598,6 +606,14 @@ void chanRow(int c, int y) {
           v += (pg * glc) >> 10;
           const int thr = 170 + ad * 7 - gw;
           if (nz > thr) v += ((((nz - thr) * glc) >> 6) * gs) >> 8;
+        }
+      }
+      if (fl) {
+        const int a = NZC[((((xx + fofs) * kx) >> 8) + fyi) & 255] - fth;
+        if (a > 0) {
+          const int al = a > 64 ? 256 : a * 4;
+          const int col = farc + ((rimc * LITX[ad > 63 ? 63 : ad]) >> 9);
+          v += ((col - v) * al) >> 8;
         }
       }
     }

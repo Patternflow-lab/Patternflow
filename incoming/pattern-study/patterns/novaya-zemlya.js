@@ -289,6 +289,8 @@ function newState() {
     lay: 64,
     sk: 0,
     gw: 0,
+    fdm: 0,
+    fth: 256,
     mean: 2304,
     icek: 128,
     of1: 0,
@@ -456,6 +458,8 @@ function step() {
 
 function iceStep() {
   const st = S;
+  st.fdm = st.icek > 40 ? ((st.icek - 40) * 70) >> 8 : 0; // how far down the sea the floes reach
+  st.fth = st.icek > 40 ? 256 - (((st.icek - 40) * 225) >> 8) : 256; // and how much of it they take
   for (let i = 0; i < 128; i++) {
     let v = st.icek - RKF[i];
     v = v < 0 ? 0 : v > 63 ? 63 : v;
@@ -568,6 +572,10 @@ function chanRow(c, y) {
   const seaw = sea ? (sdepth < 40 ? ((40 - sdepth) * 6) : 0) : 0;
   const wph = WAVP[si];
   const sc = st.sea[c];
+  const fl = sea && sdepth < st.fdm;
+  const kx = 768 - sdepth * 8;
+  const fyi = ((si >> 1) * 37) & 255;
+  const fofs = st.of2 >> 8;
   for (let x = 0; x < W; x++) {
     const xx = x + sh;
     let v = base;
@@ -627,6 +635,14 @@ function chanRow(c, y) {
           v += (pg * glc) >> 10;
           const thr = 170 + ad * 7 - st.gw;
           if (nz > thr) v += ((((nz - thr) * glc) >> 6) * st.gs) >> 8;
+        }
+      }
+      if (fl) {
+        const a = NZC[((((xx + fofs) * kx) >> 8) + fyi) & 255] - st.fth;
+        if (a > 0) {
+          const al = a > 64 ? 256 : a * 4;
+          const col = farc + ((rimc * LITX[ad > 63 ? 63 : ad]) >> 9);
+          v += ((col - v) * al) >> 8;
         }
       }
     }
