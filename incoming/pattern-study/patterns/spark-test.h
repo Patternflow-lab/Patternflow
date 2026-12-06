@@ -38,8 +38,8 @@ constexpr int NP = 1800;  // sparks alive at once
 constexpr int STEP_US = 16667;  // the sparks are moved sixty times a second whatever the frame rate is
 constexpr int FLOORY = 118;  // the floor row
 constexpr int FLOORQ = FLOORY * 256;
-constexpr int XMIN = 3 * 256;
-constexpr int XMAX = 16 * 256;
+constexpr int XMIN = 5 * 256;
+constexpr int XMAX = 14 * 256;
 constexpr int KY = 14;  // the row of the first cut
 
 // knobs, opening where the Lab opens them
@@ -171,12 +171,12 @@ static void burst(int i) {
     const int j = np++;
     const uint32_t r1 = rnd(), r2 = rnd();
     const int a = (int)(r1 & 4095u);
-    const int sp = 210 + (int)((r1 >> 12) & 127u) + (int)((r1 >> 19) & 127u);
+    const int sp = 250 + (int)((r1 >> 12) & 127u) + (int)((r1 >> 19) & 127u);
     VX[j] = (int16_t)(vx + ((sp * SIN[a]) >> 14));
     VY[j] = (int16_t)(vy + ((sp * SIN[(a + 1024) & 4095]) >> 14));
     PX[j] = x;
     PY[j] = y;
-    const int life = 10 + (int)(r2 & 7u) + (int)((r2 >> 3) & 7u);
+    const int life = 14 + (int)(r2 & 7u) + (int)((r2 >> 3) & 7u);
     PL[j] = (uint8_t)life;
     PH[j] = (uint16_t)(255 << 4);
     PC[j] = (uint16_t)((195 << 4) / life);
@@ -418,7 +418,7 @@ void update(float dt, const InputFrame& input) {
     const int pb = ((sK - 40) * 328) >> 8;
     pbk = sK <= 40 ? 0 : (pb < 230 ? pb : 230);
   }
-  nf = 3 + ((sK * 8) >> 8);
+  nf = 3 + ((sK * 5) >> 8);
   h0k = 238 + ((sK * 17) >> 8);
   lifek = 95 - ((sK * 40) >> 8);
   chunkP = 14 + ((256 - wq) >> 3);

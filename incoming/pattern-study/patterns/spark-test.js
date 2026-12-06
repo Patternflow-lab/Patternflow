@@ -27,8 +27,8 @@ const NP = 1800; // sparks alive at once
 const STEP_US = 16667; // the sparks are moved sixty times a second whatever the frame rate is
 const FLOORY = 118; // the floor row
 const FLOORQ = FLOORY * 256;
-const XMIN = 3 * 256;
-const XMAX = 16 * 256;
+const XMIN = 5 * 256;
+const XMAX = 14 * 256;
 const KY = 14; // the row of the first cut
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
@@ -188,12 +188,12 @@ function burst(st, i) {
     const j = st.np++;
     const r1 = rnd(st), r2 = rnd(st);
     const a = r1 & 4095;
-    const sp = 210 + (r1 >>> 12 & 127) + ((r1 >>> 19 & 127));
+    const sp = 250 + (r1 >>> 12 & 127) + ((r1 >>> 19 & 127));
     st.VX[j] = vx + ((sp * SIN[a]) >> 14);
     st.VY[j] = vy + ((sp * SIN[(a + 1024) & 4095]) >> 14);
     st.PX[j] = x;
     st.PY[j] = y;
-    const life = 10 + (r2 & 7) + ((r2 >>> 3) & 7);
+    const life = 14 + (r2 & 7) + ((r2 >>> 3) & 7);
     st.PL[j] = life;
     st.PH[j] = 255 << 4;
     st.PC[j] = Math.floor((195 << 4) / life);
@@ -386,7 +386,7 @@ export function update(dt, input, params) {
   st.vb = 400 + ((wq * 300) >> 8);
   st.rate = (260 + ((pq * 800) >> 8)) * (180 + ((s * 100) >> 8)) >> 8;
   st.pb = s <= 40 ? 0 : Math.min(230, ((s - 40) * 328) >> 8);
-  st.nf = 3 + ((s * 8) >> 8);
+  st.nf = 3 + ((s * 5) >> 8);
   st.h0 = 238 + ((s * 17) >> 8);
   st.life = 95 - ((s * 40) >> 8);
   st.chunkP = 14 + ((256 - wq) >> 3);
