@@ -74,7 +74,7 @@ const RIDGE = new Int32Array(W);
 const RH = [6, 9, 13]; // halo radius by size class
 const HAL = [new Int32Array(14), new Int32Array(14), new Int32Array(14)];
 const FLM = new Int32Array(256 * 3); // flame colour by how far down
-const SEQ = [0, 1, 0, 1, 0, 1, 0, 1, 0, 2, 0, 2, 0, 2, 0, 2, 0, 1, 2, 1, 0, 1, 2, 1, 0, 3, 1, 3, 0, 3, 1, 3];
+const SEQ = [0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 2, 3, 0, 3, 2, 3, 1, 3, 0, 3, 1, 3, 0, 3, 0, 1, 3, 1, 0, 1, 3, 1];
 const CB = [150, 205, 256]; // how bright the cloth is by size class
 const WSH = [1, 2, 4];
 const FB = new Uint8Array(W * H * 3);
@@ -183,7 +183,7 @@ function build() {
 }
 
 function newState() {
-  return { built: false, mc: 0, acc: 0, age: 0, G: 10, dq: 128, k3q: 128, m3: 256, target: 7, hk: 15, amb: 18, sp: 60, kl: 0, chain: 3000 };
+  return { built: false, acc: 0, age: 0, G: 10, dq: 128, k3q: 128, m3: 256, target: 7, hk: 15, amb: 18, sp: 60, kl: 0, chain: 3000 };
 }
 
 function setKnobs(st, kv) {
@@ -379,7 +379,6 @@ export function update(dt, input, params) {
   const kv = (input && input.knobValues) || [0, 2, 0, 0.06];
   setKnobs(st, kv);
   const us = Math.round(dt * 1e6);
-  st.mc = (st.mc + us) >>> 0;
   st.acc += us;
   if (st.acc > 8 * STEP_US) st.acc = 8 * STEP_US;
   while (st.acc >= STEP_US) {
@@ -537,4 +536,3 @@ export function draw(display, params) {
     }
   }
 }
-export function _dbg() { return Array.from(BA).map((a, i) => a ? [i, a, BCLS[i], BW[i], BX[i] >> 8, BY[i] >> 8, BG[i] >> 8, BSC[i] >> 8, BHUE[i]] : null).filter(Boolean); }
