@@ -99,6 +99,7 @@ const PAL = new Int32Array(256); // red, green and blue packed, and bit 24 set w
 const SHP = new Uint8Array(128); // the swash edge: glow by the row's distance past the edge
 const SWT = new Uint8Array(256); // how far the wash has run, by its age
 const WMK = new Uint8Array(64); // how much of a row is water, by distance past the edge
+const TONE = new Uint8Array(512); // light summed from the layers, eased so the surf keeps its foam
 
 function buildWaves(l0) {
   // wavelength by row from the open sea (l0, Q3 LEDs) to the beach, and the phase that adds up from it
@@ -119,6 +120,7 @@ function buildWaves(l0) {
 }
 
 function build() {
+  for (let g = 0; g < 512; g++) TONE[g] = g <= 170 ? g : 170 + Math.floor((85 * (g - 170)) / (g - 85));
   for (let y = 0; y < H; y++) {
     DEP0[y] = y < YS ? 8 * (YS - y) + 10 : 10;
     RIBS[y] = 84 + Math.floor((y * 70) / YS);
@@ -537,7 +539,7 @@ export function draw(display, params) {
         const wl = WET[x] - (y << 4);
         if (dyq > 0 && wl > 0) G += ((wl > 64 ? 64 : wl) * (96 + (NZ[((y * 3) & 63) * 64 + x] >> 1))) >> 7;
       }
-      G = G > 255 ? 255 : G;
+      G = TONE[G > 511 ? 511 : G];
       // single plankton, in cells of two by two
       const cx = x >> 1;
       if (SPR[cx] < DENX[G >> 3]) {

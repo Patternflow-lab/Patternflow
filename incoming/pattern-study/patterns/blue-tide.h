@@ -72,6 +72,7 @@ uint32_t PAL[256];  // red, green and blue packed, and bit 24 set when the LED i
 uint8_t SHP[128];
 uint8_t SWT[256];
 uint8_t WMK[64];
+uint8_t TONE[512];
 
 const int STOPS[7][4] = {
     {0, 0, 0, 0}, {20, 0, 4, 24}, {50, 0, 26, 96}, {100, 0, 80, 200}, {160, 30, 170, 255}, {215, 150, 235, 255}, {255, 235, 255, 255},
@@ -207,6 +208,7 @@ void build() {
     SIN[i + 512] = (int16_t)(-q);
   }
   for (int i = 0; i <= 256; i++) EASE[i] = (int16_t)((16384 - SIN[(2 * i + 256) & 1023]) >> 1);
+  for (int g = 0; g < 512; g++) TONE[g] = (uint8_t)(g <= 170 ? g : 170 + (85 * (g - 170)) / (g - 85));
   for (int y = 0; y < FRAME_H; y++) {
     DEP0[y] = (int16_t)(y < YS ? 8 * (YS - y) + 10 : 10);
     RIBS[y] = (int16_t)(84 + (y * 70) / YS);
@@ -521,7 +523,7 @@ void draw() {
           const int wl = WET[x] - (y << 4);
           if (dyq > 0 && wl > 0) G += ((wl > 64 ? 64 : wl) * (96 + (NZ[((y * 3) & 63) * 64 + x] >> 1))) >> 7;
         }
-        G = G > 255 ? 255 : G;
+        G = TONE[G > 511 ? 511 : G];
         // single plankton, in cells of two by two
         const int cx = x >> 1;
         if ((int)SPR[cx] < DENX[G >> 3]) {
