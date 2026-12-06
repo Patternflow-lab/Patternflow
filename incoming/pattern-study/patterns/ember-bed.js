@@ -79,7 +79,7 @@ const DIRY = [0, 181, 256, 181, 0, -181, -256, -181];
 const GA = [0, 0], GD = [0, 0], GP0 = [0, 0], GV = [0, 0], GAMP = [0, 0];
 const GCX = [new Int32Array(W), new Int32Array(W)];
 const GRY = [new Int32Array(H), new Int32Array(H)];
-const CH = new Int32Array(W), CACC = new Int32Array(W);
+const CH = new Int32Array(W), CACC = new Int32Array(W), CT = new Int32Array(W);
 
 // sparks
 const SPX = new Int32Array(NSP), SPY = new Int32Array(NSP), SVX = new Int32Array(NSP), SVY = new Int32Array(NSP);
@@ -319,8 +319,8 @@ function build(seed) {
     const f = y < YB ? 90 : y < 70 ? 90 + Math.floor(((y - YB) * 150) / 40) : 240 + Math.floor(((y - 70) * 16) / 57);
     FF[y] = f > 256 ? 256 : f;
     let hf = 255;
-    for (let k = 0; k < YB - 1 - y; k++) hf = (hf * 219) >> 8;
-    HFALL[y] = y < YB && hf >= 12 ? hf : 0;
+    for (let k = 0; k < YB - 1 - y; k++) hf = (hf * 228) >> 8;
+    HFALL[y] = y < YB && hf >= 16 ? hf : 0;
   }
   let g = 255;
   for (let i = 0; i < GN; i++) {
@@ -559,15 +559,18 @@ function bedPixel(x, y) {
   h = (h * f) >> 8;
   if (h > 255) h = 255;
   let r = PRR[h], g = PRG[h], b = PRB[h];
-  const t = AB[c] - tx;
+  const t = AB[c] - tx + ((NZ[((x * 5 + 7) & 31) | (((y * 5) & 31) << 5)] - 128) >> 3);
   if (t > 0 && h < 255) {
     const al = (((t >= 64 ? 255 : t * 4) * (255 - h)) >> 8);
     if (al > 0) {
       let lum = ((LUMC[c] + (h >> 1)) * f) >> 8;
-      lum = lum > 255 ? 255 : lum;
-      r += ((lum - r) * al) >> 8;
-      g += ((((lum * 232) >> 8) - g) * al) >> 8;
-      b += ((((lum * 205) >> 8) - b) * al) >> 8;
+      lum += (NZ[((x * 3) & 31) | (((y * 3) & 31) << 5)] - 128) >> 1;
+      lum = lum < 0 ? 0 : lum > 255 ? 255 : lum;
+      let ar = lum + ((s * TG[c]) >> 11);
+      ar = ar > 255 ? 255 : ar;
+      r += ((ar - r) * al) >> 8;
+      g += ((((lum * 244) >> 8) - g) * al) >> 8;
+      b += ((((lum * 226) >> 8) - b) * al) >> 8;
     }
   }
   PRr = r;
@@ -577,8 +580,8 @@ function bedPixel(x, y) {
 }
 
 function smokePixel(x, y, ox1, oy1, ox2, oy2) {
-  const base = (CH[x] * HFALL[y]) >> 8;
-  const n = (NZ[(((x * 3 + ox1) & 31) | (((y * 3 + oy1) & 31) << 5))] + NZ[(((x * 5 + ox2) & 31) | (((y * 5 + oy2) & 31) << 5))]) >> 1;
+  const base = (CH[x] * HFALL[y]) >> 7;
+  const n = (NZ[(((x * 4 + ox1) & 31) | (((y * 2 + oy1) & 31) << 5))] + NZ[(((x * 7 + ox2) & 31) | (((y * 3 + oy2) & 31) << 5))]) >> 1;
   let h = (base * (70 + ((n * 186) >> 8))) >> 8;
   if (h > 255) h = 255;
   PRr = PRR[h];
@@ -619,10 +622,8 @@ export function draw(display, params) {
       if (y < YB + 8) CACC[x] += h;
       if (PRr | PRg | PRb) display.setPixel(x, y, PRr, PRg, PRb);
     }
-  for (let x = 0; x < W; x++) {
-    const a = CACC[x > 0 ? x - 1 : 0], b = CACC[x], c = CACC[x < W - 1 ? x + 1 : W - 1];
-    CH[x] = (a + 2 * b + c) >> 4;
-  }
+  for (let x = 0; x < W; x++) CT[x] = (CACC[x > 0 ? x - 1 : 0] + 2 * CACC[x] + CACC[x < W - 1 ? x + 1 : W - 1]) >> 2;
+  for (let x = 0; x < W; x++) CH[x] = (CT[x > 0 ? x - 1 : 0] + 2 * CT[x] + CT[x < W - 1 ? x + 1 : W - 1]) >> 4;
   const t8 = mcv >>> 12;
   const oy1 = (t8 * 3) >> 5, ox1 = (t8 >> 7) & 31, oy2 = (t8 * 5) >> 6, ox2 = 31 - ((t8 >> 7) & 31);
   for (let y = 0; y < YB; y++) {

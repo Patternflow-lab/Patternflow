@@ -90,7 +90,7 @@ static const int DIRY[8] = {0, 181, 256, 181, 0, -181, -256, -181};
 int GA[2], GD[2], GP0[2], GV[2], GAMP[2];
 int32_t GCX[2][FRAME_W];
 int32_t GRY[2][FRAME_H];
-int32_t CH[FRAME_W], CACC[FRAME_W];
+int32_t CH[FRAME_W], CACC[FRAME_W], CT[FRAME_W];
 
 int32_t SPX[NSP], SPY[NSP], SVX[NSP], SVY[NSP];
 int32_t SPL[NSP], SPL0[NSP], SPB0[NSP];
@@ -353,8 +353,8 @@ void build(uint32_t seed) {
     const int f = y < YB ? 90 : y < 70 ? 90 + ((y - YB) * 150) / 40 : 240 + ((y - 70) * 16) / 57;
     FF[y] = f > 256 ? 256 : f;
     int hf = 255;
-    for (int k = 0; k < YB - 1 - y; k++) hf = (hf * 219) >> 8;
-    HFALL[y] = (uint8_t)(y < YB && hf >= 12 ? hf : 0);
+    for (int k = 0; k < YB - 1 - y; k++) hf = (hf * 228) >> 8;
+    HFALL[y] = (uint8_t)(y < YB && hf >= 16 ? hf : 0);
   }
   int g = 255;
   for (int i = 0; i < GN; i++) {
@@ -585,15 +585,18 @@ inline __attribute__((always_inline)) int bedPixel(int x, int y, int& pr, int& p
   h = (h * f) >> 8;
   if (h > 255) h = 255;
   int r = PRR[h], g = PRG[h], b = PRB[h];
-  const int t = (int)AB[c] - tx;
+  const int t = (int)AB[c] - tx + ((NZ[((x * 5 + 7) & 31) | (((y * 5) & 31) << 5)] - 128) >> 3);
   if (t > 0 && h < 255) {
     const int al = (((t >= 64 ? 255 : t * 4) * (255 - h)) >> 8);
     if (al > 0) {
       int lum = ((LUMC[c] + (h >> 1)) * f) >> 8;
-      lum = lum > 255 ? 255 : lum;
-      r += ((lum - r) * al) >> 8;
-      g += ((((lum * 232) >> 8) - g) * al) >> 8;
-      b += ((((lum * 205) >> 8) - b) * al) >> 8;
+      lum += (NZ[((x * 3) & 31) | (((y * 3) & 31) << 5)] - 128) >> 1;
+      lum = lum < 0 ? 0 : lum > 255 ? 255 : lum;
+      int ar = lum + ((s * TG[c]) >> 11);
+      ar = ar > 255 ? 255 : ar;
+      r += ((ar - r) * al) >> 8;
+      g += ((((lum * 244) >> 8) - g) * al) >> 8;
+      b += ((((lum * 226) >> 8) - b) * al) >> 8;
     }
   }
   pr = r;
@@ -603,8 +606,8 @@ inline __attribute__((always_inline)) int bedPixel(int x, int y, int& pr, int& p
 }
 
 inline __attribute__((always_inline)) void smokePixel(int x, int y, int ox1, int oy1, int ox2, int oy2, int& pr, int& pg, int& pb) {
-  const int base = (CH[x] * HFALL[y]) >> 8;
-  const int n = (NZ[(((x * 3 + ox1) & 31) | (((y * 3 + oy1) & 31) << 5))] + NZ[(((x * 5 + ox2) & 31) | (((y * 5 + oy2) & 31) << 5))]) >> 1;
+  const int base = (CH[x] * HFALL[y]) >> 7;
+  const int n = (NZ[(((x * 4 + ox1) & 31) | (((y * 2 + oy1) & 31) << 5))] + NZ[(((x * 7 + ox2) & 31) | (((y * 3 + oy2) & 31) << 5))]) >> 1;
   int h = (base * (70 + ((n * 186) >> 8))) >> 8;
   if (h > 255) h = 255;
   pr = PRR[h];
@@ -649,10 +652,8 @@ void draw() {
       if (y < YB + 8) CACC[x] += h;
       if (pr | pg | pb) PFCanvas::setPixel(x, y, pr, pg, pb);
     }
-  for (int x = 0; x < FRAME_W; x++) {
-    const int a = CACC[x > 0 ? x - 1 : 0], b = CACC[x], c = CACC[x < FRAME_W - 1 ? x + 1 : FRAME_W - 1];
-    CH[x] = (a + 2 * b + c) >> 4;
-  }
+  for (int x = 0; x < FRAME_W; x++) CT[x] = (CACC[x > 0 ? x - 1 : 0] + 2 * CACC[x] + CACC[x < FRAME_W - 1 ? x + 1 : FRAME_W - 1]) >> 2;
+  for (int x = 0; x < FRAME_W; x++) CH[x] = (CT[x > 0 ? x - 1 : 0] + 2 * CT[x] + CT[x < FRAME_W - 1 ? x + 1 : FRAME_W - 1]) >> 4;
   const int t8 = (int)(mcv >> 12);
   const int oy1 = (t8 * 3) >> 5, ox1 = (t8 >> 7) & 31, oy2 = (t8 * 5) >> 6, ox2 = 31 - ((t8 >> 7) & 31);
   for (int y = 0; y < YB; y++) {
