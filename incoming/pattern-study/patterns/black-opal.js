@@ -106,6 +106,7 @@ function newState() {
     XQ: new Int32Array(W),
     OWN: new Uint16Array(W * H), // which patch a LED belongs to, and how far it is from the seam, refreshed a band at a time
     E8: new Uint8Array(W * H),
+    CG: new Int8Array(NC), // how far its colour runs across a patch, whichever way the dome and the strain tilt it
     BSC: new Uint8Array(NC), LTC: new Uint8Array(NC), // each patch's body shade and its colour's place in the spectrum
     gk: -1, gd: -2, fc: 0,
     PW: new Uint8Array(256 * 3), // the spectrum, paler as the body goes milky
@@ -133,6 +134,8 @@ export function setup(params) {
     st.LAM[c] = (h2 >>> 16) & 255;
     st.BSC[c] = 160 + (st.LAM[c] >> 2);
     st.LTC[c] = LAMT[st.LAM[c]];
+    const cv = h2 >>> 24, cm = 40 + (((cv & 127) * 64) >> 7);
+    st.CG[c] = (cv & 128) ? -cm : cm;
     st.RA[c] = 60 + (h3 % 100);
     st.RB[c] = 55 + ((h3 >>> 8) % 100);
     st.PA[c] = (h3 >>> 16) & 255;
@@ -244,7 +247,7 @@ export function draw(display, params) {
   const invW = st.invW, invH = st.invH, kxq = st.kxq, kyq = st.kyq, hx = st.hx, hy = st.hy;
   const T = st.T | 0;
   const fq = st.fq, bam = st.bam, cwm = st.cwm;
-  const DV2 = st.DV2, PW = st.PW, OWN = st.OWN, E8 = st.E8, BSC = st.BSC, LTC = st.LTC, XQ = st.XQ;
+  const DV2 = st.DV2, PW = st.PW, OWN = st.OWN, E8 = st.E8, BSC = st.BSC, LTC = st.LTC, CG = st.CG, XQ = st.XQ;
   const bR = st.bR, bG = st.bG, bB = st.bB, hsx = st.hsx, hsy = st.hsy, sgl = st.sgl;
   const ni = st.ni, nj = st.nj;
 
@@ -307,7 +310,7 @@ export function draw(display, params) {
     const sy4 = 4 * sy * sy;
     const yo = y * W;
     // along a row the same patch holds for a dozen LEDs, and all that is about the patch is read once
-    let cl = -1, sx0 = 0, dxr = 0, gxa = 0, ey = 0, ey2 = 0, ep = 0, ltc = 0, br = 0, bg = 0, bb = 0;
+    let cl = -1, sx0 = 0, dxr = 0, gxa = 0, cg = 0, ey = 0, ey2 = 0, ep = 0, ltc = 0, br = 0, bg = 0, bb = 0;
     for (let x = 0; x < W; x++) {
       const U = (x * invW) >> 8;
       const c1 = OWN[yo + x];
@@ -320,6 +323,7 @@ export function draw(display, params) {
         ey2 = ey * ey;
         ep = ey * 154;
         ltc = LTC[c1];
+        cg = CG[c1];
         // the body itself, each patch a little different
         const bs = BSC[c1];
         br = (bR * bs) >> 8; bg = (bG * bs) >> 8; bb = (bB * bs) >> 8;
@@ -337,7 +341,7 @@ export function draw(display, params) {
         if (idx < 256) {
           const I = (BUMP[idx] * SEAM[E8[yo + x]]) >> 8;
           const ps = (ex * 205 + ep) >> 8;
-          let li = ltc - ((ps * 300) >> 8);
+          let li = ltc - ((ps * 300) >> 8) + ((cg * (U - sx0)) >> 8);
           li = li < 0 ? 0 : li > 255 ? 255 : li;
           r += (PW[li * 3] * I) >> 8; g += (PW[li * 3 + 1] * I) >> 8; b += (PW[li * 3 + 2] * I) >> 8;
         }

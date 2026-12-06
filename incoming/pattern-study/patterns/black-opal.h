@@ -70,7 +70,7 @@ static uint32_t T = 0;  // microseconds, wraps
 static uint32_t ph[8];
 static uint32_t seed = 0;
 static uint8_t JX[NC], JY[NC], D0X[NC], D0Y[NC], LAM[NC], RA[NC], RB[NC], PA[NC], PB[NC];
-static int8_t GXA[NC], GYA[NC];
+static int8_t GXA[NC], GYA[NC], CG[NC];  // CG: how far a patch's colour runs across it, whichever way the dome and the strain tilt it
 static uint8_t BSC[NC], LTC[NC];  // each patch's body shade and its colour's place in the spectrum
 static int16_t SX[NC], SY[NC], DX[NC], DY[NC];
 static int invW = 5000, invH = 5000, cwm = 2816, ni = 8, nj = 14;
@@ -139,6 +139,8 @@ void setup() {
     LAM[c] = (uint8_t)((h2 >> 16) & 255u);
     BSC[c] = (uint8_t)(160 + (LAM[c] >> 2));
     LTC[c] = LAMT[LAM[c]];
+    const int cv = (int)(h2 >> 24), cm = 40 + (((cv & 127) * 64) >> 7);
+    CG[c] = (int8_t)((cv & 128) ? -cm : cm);
     RA[c] = (uint8_t)(60u + (h3 % 100u));
     RB[c] = (uint8_t)(55u + ((h3 >> 8) % 100u));
     PA[c] = (uint8_t)((h3 >> 16) & 255u);
@@ -310,7 +312,7 @@ void draw() {
     const int sy4 = 4 * sy * sy;
     const int yo = y * W;
     // along a row the same patch holds for a dozen LEDs, and all that is about the patch is read once
-    int cl = -1, sx0 = 0, dxr = 0, gxa = 0, ey = 0, ey2 = 0, ep = 0, ltc = 0, br = 0, bg = 0, bb = 0;
+    int cl = -1, sx0 = 0, dxr = 0, gxa = 0, cg = 0, ey = 0, ey2 = 0, ep = 0, ltc = 0, br = 0, bg = 0, bb = 0;
     for (int x = 0; x < W; x++) {
       const int U = (x * invW) >> 8;
       const int c1 = OWN[yo + x];
@@ -323,6 +325,7 @@ void draw() {
         ey2 = ey * ey;
         ep = ey * 154;
         ltc = LTC[c1];
+        cg = CG[c1];
         // the body itself, each patch a little different
         const int bs = BSC[c1];
         br = (bR * bs) >> 8; bg = (bG * bs) >> 8; bb = (bB * bs) >> 8;
@@ -340,7 +343,7 @@ void draw() {
         if (idx < 256) {
           const int I = (BUMP[idx] * SEAM[E8[yo + x]]) >> 8;
           const int ps = (ex * 205 + ep) >> 8;
-          int li = ltc - ((ps * 300) >> 8);
+          int li = ltc - ((ps * 300) >> 8) + ((cg * (U - sx0)) >> 8);
           li = li < 0 ? 0 : (li > 255 ? 255 : li);
           r += (PW[li * 3] * I) >> 8; g += (PW[li * 3 + 1] * I) >> 8; b += (PW[li * 3 + 2] * I) >> 8;
         }
