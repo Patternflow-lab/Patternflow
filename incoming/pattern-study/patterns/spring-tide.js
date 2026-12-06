@@ -278,7 +278,7 @@ function newState() {
   return {
     built: false,
     tide: 0x1e000000,
-    aA: 0x40000000, aB: 0x90000000, cA: 0x20000000, cB: 0xb0000000, r1: 0, r2: 0x55555555, r3: 0xaaaaaaaa,
+    aA: 0x40000000, aB: 0x10000000, cA: 0x20000000, cB: 0xb0000000, r1: 0, r2: 0x55555555, r3: 0xaaaaaaaa, sk: 0x70000000,
     inc: 256, ra: 70, sun: 0, wind: 64,
   };
 }
@@ -304,13 +304,14 @@ export function update(dt, input, params) {
 
   const us = Math.round(dt * 1e6);
   st.tide = (st.tide + Math.imul(us, 54)) >>> 0;
-  st.aA = (st.aA + Math.imul(us, 22)) >>> 0;
-  st.aB = (st.aB + Math.imul(us, 38)) >>> 0;
-  st.cA = (st.cA + Math.imul(us, 29)) >>> 0;
-  st.cB = (st.cB - Math.imul(us, 17)) >>> 0;
+  st.aA = (st.aA + Math.imul(us, 11)) >>> 0;
+  st.aB = (st.aB + Math.imul(us, 17)) >>> 0;
+  st.cA = (st.cA + Math.imul(us, 50)) >>> 0;
+  st.cB = (st.cB - Math.imul(us, 31)) >>> 0;
   st.r1 = (st.r1 + Math.imul(us, 1311)) >>> 0;
   st.r2 = (st.r2 - Math.imul(us, 977)) >>> 0;
   st.r3 = (st.r3 + Math.imul(us, 733)) >>> 0;
+  st.sk = (st.sk + Math.imul(us, 25)) >>> 0;
 }
 
 // the sky in row y, three stops by the sun
@@ -334,11 +335,14 @@ export function draw(display, params) {
   const wind = st.wind;
   const amp = wind - 80; // 0 on a mirror, 176 at the top of the knob
   const thr = 41000 - amp * 60;
-  const light = st.sun < 0 ? 170 + (((st.sun + 256) * 86) >> 8) : 256 + ((st.sun * 60) >> 8);
+  // the sun drifts about the knob's place on a clock of its own, 172 s a swing
+  let sun = st.sun + ((SIN[st.sk >>> 22] * 64) >> 14);
+  sun = sun < -256 ? -256 : sun > 256 ? 256 : sun;
+  const light = sun < 0 ? 170 + (((sun + 256) * 86) >> 8) : 256 + ((sun * 60) >> 8);
 
   // the sky by row
   {
-    const s = st.sun;
+    const s = sun;
     const lo = s < 0 ? 0 : 1;
     const t = s < 0 ? s + 256 : s;
     for (let y = 0; y < H; y++) {
@@ -376,7 +380,7 @@ export function draw(display, params) {
     // glare of the low sun spreads up from the foot
     const glare = 255 - ((127 - y) * 2 > 255 ? 255 : (127 - y) * 2);
     const gl0 = (glare * glare) >> 8;
-    const gaRow = gl0 > 0 ? (gl0 * (256 - ((st.sun + 256) >> 2))) >> 9 : 0;
+    const gaRow = gl0 > 0 ? (gl0 * (256 - ((sun + 256) >> 2))) >> 9 : 0;
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
       let b = ramp0 + FN[fnRow + (x >> 1)] - ((cut[i] * inc) >> 8);
@@ -385,8 +389,8 @@ export function draw(display, params) {
       const d = LV[lg] - b;
 
       // cloud shadow
-      const pc = (SIN[(x * 9 + y * 5 + cA) & 1023] * SIN[(x * -7 + y * 6 + cB) & 1023]) >> 14;
-      const shade = pc > 0 ? 256 - (pc >> 8) : 256;
+      const pc = (SIN[(x * 14 + y * 8 + cA) & 1023] * SIN[(x * -11 + y * 10 + cB) & 1023]) >> 14;
+      const shade = 256 - (pc >> 7);
 
       let r, g, bl;
       if (d > 0) {

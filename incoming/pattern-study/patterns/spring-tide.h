@@ -82,8 +82,8 @@ struct Creek {
 };
 Creek queue[100];
 
-uint32_t tideClk = 0x1e000000u, aA = 0x40000000u, aB = 0x90000000u, cA = 0x20000000u, cB = 0xb0000000u;
-uint32_t r1 = 0u, r2 = 0x55555555u, r3 = 0xaaaaaaaau;
+uint32_t tideClk = 0x1e000000u, aA = 0x40000000u, aB = 0x10000000u, cA = 0x20000000u, cB = 0xb0000000u;
+uint32_t r1 = 0u, r2 = 0x55555555u, r3 = 0xaaaaaaaau, sk = 0x70000000u;
 int inc = 256, raBase = 70, sun = 0, wind = 64;
 bool built = false;
 
@@ -334,13 +334,14 @@ void update(float dt, const InputFrame& input) {
 
   const uint32_t us = (uint32_t)(dt * 1000000.0f + 0.5f);
   tideClk += us * 54u;
-  aA += us * 22u;
-  aB += us * 38u;
-  cA += us * 29u;
-  cB -= us * 17u;
+  aA += us * 11u;
+  aB += us * 17u;
+  cA += us * 50u;
+  cB -= us * 31u;
   r1 += us * 1311u;
   r2 -= us * 977u;
   r3 += us * 733u;
+  sk += us * 25u;
 }
 
 void draw() {
@@ -357,12 +358,15 @@ void draw() {
   const int ra = (raBase * A) >> 8;
   const int cAi = (int)(cA >> 22), cBi = (int)(cB >> 22);
   const int pw1 = (int)(r1 >> 22), pw2 = (int)(r2 >> 22), pw3 = (int)(r3 >> 22);
-  const int light = sun < 0 ? 170 + (((sun + 256) * 86) >> 8) : 256 + ((sun * 60) >> 8);
+  // the sun drifts about the knob's place on a clock of its own, 172 s a swing
+  int sunE = sun + ((SIN[sk >> 22] * 64) >> 14);
+  sunE = sunE < -256 ? -256 : sunE > 256 ? 256 : sunE;
+  const int light = sunE < 0 ? 170 + (((sunE + 256) * 86) >> 8) : 256 + ((sunE * 60) >> 8);
 
   // the sky by row
   {
-    const int lo = sun < 0 ? 0 : 1;
-    const int t = sun < 0 ? sun + 256 : sun;
+    const int lo = sunE < 0 ? 0 : 1;
+    const int t = sunE < 0 ? sunE + 256 : sunE;
     for (int y = 0; y < FRAME_H; y++) {
       const bool up = y < 48;
       const int stop = up ? 2 : 1;
@@ -399,7 +403,7 @@ void draw() {
     // glare of the low sun spreads up from the foot
     const int glare = 255 - ((127 - y) * 2 > 255 ? 255 : (127 - y) * 2);
     const int gl0 = (glare * glare) >> 8;
-    const int gaRow = gl0 > 0 ? (gl0 * (256 - ((sun + 256) >> 2))) >> 9 : 0;
+    const int gaRow = gl0 > 0 ? (gl0 * (256 - ((sunE + 256) >> 2))) >> 9 : 0;
     for (int x = 0; x < FRAME_W; x++) {
       const int i = y * FRAME_W + x;
       int b = ramp0 + FN[fnRow + (x >> 1)] - ((cut[i] * inc) >> 8);
@@ -408,8 +412,8 @@ void draw() {
       const int d = LV[lg] - b;
 
       // cloud shadow
-      const int pc = (SIN[(x * 9 + y * 5 + cAi) & 1023] * SIN[(x * -7 + y * 6 + cBi) & 1023]) >> 14;
-      const int shade = pc > 0 ? 256 - (pc >> 8) : 256;
+      const int pc = (SIN[(x * 14 + y * 8 + cAi) & 1023] * SIN[(x * -11 + y * 10 + cBi) & 1023]) >> 14;
+      const int shade = 256 - (pc >> 7);
 
       int r, g, bl;
       if (d > 0) {
