@@ -249,7 +249,7 @@ function build() {
   for (let k = 1; k < 256; k++) RSC[k] = Math.floor(65536 / (k * k));
   for (let k = 0; k < 256; k++) {
     const u = 256 - k; // 1 at the centre
-    BLOB[k] = (u * u) >> 8;
+    BLOB[k] = u === 256 ? 255 : (u * u) >> 8;
   }
   // stroke footprints
   let cnt = 0;

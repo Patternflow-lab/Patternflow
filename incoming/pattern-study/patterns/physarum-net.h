@@ -300,7 +300,7 @@ void build() {
     const int b = 40 + ((isqrt((k * 16 + 8) << 8) * 130) >> 10);
     BR0[k] = (uint8_t)(b > 255 ? 255 : b);
     const int u = 256 - k;
-    BLOB[k] = (uint8_t)((u * u) >> 8);
+    BLOB[k] = (uint8_t)(u == 256 ? 255 : (u * u) >> 8);
   }
   RSC[0] = 0;
   for (int k = 1; k < 256; k++) RSC[k] = 65536 / (k * k);
