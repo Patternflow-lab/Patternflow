@@ -469,6 +469,7 @@ function swell(P, lam, hw, x, D, rib) {
   return G;
 }
 
+const GA = new Int32Array(W); // both swells' glow on every second column
 const SPR = new Uint8Array(32); // this cell pair's draw
 const SPB = new Uint8Array(32); // and how much light it adds now
 const DENX = new Int32Array(32);
@@ -521,16 +522,19 @@ export function draw(display, params) {
         SPB[cx] = (ENV8[(tick + o) & 7] * 150) >> 8;
       }
     }
-    for (let x = 0; x < W; x++) {
+    // the swells are drawn on every second column and the columns between take the mean of their neighbours
+    for (let x = 0; x < W; x += 2) {
       let D = dbase + ((CHX[x] * ck) >> 8);
       if (D < 8) D = 8;
       // past the wash the sand shows no sea, so the swells are not asked
+      const dq = swashRow ? (y << 4) - EDG[x] : -1000;
+      let g = dq < 40 ? swell(baseA - kxA * x - WCX[x], lamA, hwA, x, D, rib) : 0;
+      if (useB && dq < 40) g += swellB(baseB - kxB * x - (WCX[(x + 21) & 63] >> 1), lamB, hwB, x, D, rib >> 1);
+      GA[x] = g;
+    }
+    for (let x = 0; x < W; x++) {
       const dyq = swashRow ? (y << 4) - EDG[x] : -1000;
-      let G = 0;
-      if (dyq < 40) {
-        G = swell(baseA - kxA * x - WCX[x], lamA, hwA, x, D, rib);
-        if (useB) G += swellB(baseB - kxB * x - (WCX[(x + 21) & 63] >> 1), lamB, hwB, x, D, rib >> 1);
-      }
+      let G = (x & 1) === 0 ? GA[x] : (GA[x - 1] + GA[x < W - 1 ? x + 1 : x - 1]) >> 1;
       if (swashRow) {
         const wi = dyq < -16 ? 0 : dyq > 47 ? 63 : dyq + 16;
         G = (G * WMK[wi]) >> 8;

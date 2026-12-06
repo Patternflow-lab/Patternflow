@@ -66,6 +66,7 @@ uint8_t NZ[4096];
 uint8_t TMP[4096];
 uint8_t OFX[32];
 uint8_t OFY[64];
+int32_t GA[FRAME_W];
 uint8_t SPR[32];
 uint8_t SPB[32];
 int DENX[32];
@@ -507,16 +508,19 @@ void draw() {
           SPB[cx] = (uint8_t)((ENV8[(tick + (uint32_t)o) & 7u] * 150) >> 8);
         }
       }
-      for (int x = 0; x < FRAME_W; x++) {
+      // the swells are drawn on every second column and the columns between take the mean of their neighbours
+      for (int x = 0; x < FRAME_W; x += 2) {
         int D = dbase + ((CHX[x] * ck) >> 8);
         if (D < 8) D = 8;
         // past the wash the sand shows no sea, so the swells are not asked
+        const int dq = swashRow ? (y << 4) - EDG[x] : -1000;
+        int g = dq < 40 ? swell(baseA - kxA * x - WCX[x], lamA, hq0, x, D, rib) : 0;
+        if (useB && dq < 40) g += swellB(baseB - kxB * x - (WCX[(x + 21) & 63] >> 1), lamB, hq1, x, D, rib >> 1);
+        GA[x] = g;
+      }
+      for (int x = 0; x < FRAME_W; x++) {
         const int dyq = swashRow ? (y << 4) - EDG[x] : -1000;
-        int G = 0;
-        if (dyq < 40) {
-          G = swell(baseA - kxA * x - WCX[x], lamA, hq0, x, D, rib);
-          if (useB) G += swellB(baseB - kxB * x - (WCX[(x + 21) & 63] >> 1), lamB, hq1, x, D, rib >> 1);
-        }
+        int G = (x & 1) == 0 ? GA[x] : (GA[x - 1] + GA[x < FRAME_W - 1 ? x + 1 : x - 1]) >> 1;
         if (swashRow) {
           const int wi = dyq < -16 ? 0 : dyq > 47 ? 63 : dyq + 16;
           G = (G * WMK[wi]) >> 8;
