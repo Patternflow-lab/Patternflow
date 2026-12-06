@@ -72,6 +72,7 @@ const CMT = new Uint8Array(256), SPT = new Uint8Array(256); // by the LED's nois
 const PRR = new Uint8Array(256), PRG = new Uint8Array(256), PRB = new Uint8Array(256); // black-body ramp
 const SPR = new Uint8Array(256), SPG = new Uint8Array(256), SPB = new Uint8Array(256); // sparks by brightness
 const CWR = new Int32Array(H), CWR2 = new Int32Array(H), FF = new Int32Array(H), HFALL = new Int32Array(H);
+const HZR = new Uint8Array(H); // the mist the far rows sit in
 const GPROF = new Uint8Array(GN);
 const NZ = new Uint8Array(1024); // smoke noise tile, 32 by 32
 const DIRX = [256, 181, 0, -181, -256, -181, 0, 181];
@@ -340,6 +341,7 @@ function build(seed) {
     let hf = 255;
     for (let k = 0; k < YB - 1 - y; k++) hf = (hf * 228) >> 8;
     HFALL[y] = y < YB && hf >= 24 ? hf : 0;
+    HZR[y] = y >= YB && y < 50 ? Math.floor((36 * (50 - y)) / 20) : 0;
   }
   let g = 255;
   for (let i = 0; i < GN; i++) {
@@ -557,7 +559,7 @@ function bedPixel(x, y) {
   const hs = ((SPT[tx] * FT[c]) >> 8) - 135;
   if (hs > 0) h += hs;
   const f = FF[y];
-  h = (h * f) >> 8;
+  h = ((h * f) >> 8) + HZR[y];
   if (h > 255) h = 255;
   let r = PRR[h], g = PRG[h], b = PRB[h];
   const t = AB[c] - tx;
@@ -618,7 +620,7 @@ export function draw(display, params) {
   for (let y = YB; y < H; y++)
     for (let x = 0; x < W; x++) {
       const h = bedPixel(x, y);
-      if (y < YB + 8) CACC[x] += h;
+      if (y < YB + 8) CACC[x] += h > HZR[y] ? h - HZR[y] : 0;
       if (PRr | PRg | PRb) display.setPixel(x, y, PRr, PRg, PRb);
     }
   for (let x = 0; x < W; x++) CT[x] = (CACC[x > 0 ? x - 1 : 0] + 2 * CACC[x] + CACC[x < W - 1 ? x + 1 : W - 1]) >> 2;

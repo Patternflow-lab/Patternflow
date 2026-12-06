@@ -82,7 +82,7 @@ uint8_t CMT[256], SPT[256];  // by the LED's noise: how far the cracks show, how
 uint8_t PRR[256], PRG[256], PRB[256];
 uint8_t SPR[256], SPG[256], SPB[256];
 uint16_t CWR[FRAME_H], CWR2[FRAME_H], FF[FRAME_H];
-uint8_t HFALL[FRAME_H];
+uint8_t HFALL[FRAME_H], HZR[FRAME_H];  // the mist the far rows sit in
 uint8_t GPROF[GN];
 uint8_t NZ[1024];
 static const int DIRX[8] = {256, 181, 0, -181, -256, -181, 0, 181};
@@ -359,6 +359,7 @@ void build(uint32_t seed) {
     int hf = 255;
     for (int k = 0; k < YB - 1 - y; k++) hf = (hf * 228) >> 8;
     HFALL[y] = (uint8_t)(y < YB && hf >= 24 ? hf : 0);
+    HZR[y] = (uint8_t)(y >= YB && y < 50 ? (36 * (50 - y)) / 20 : 0);
   }
   int g = 255;
   for (int i = 0; i < GN; i++) {
@@ -583,7 +584,7 @@ inline __attribute__((always_inline)) int bedPixel(int x, int y, int& pr, int& p
   const int hs = ((SPT[tx] * FT[c]) >> 8) - 135;
   if (hs > 0) h += hs;
   const int f = FF[y];
-  h = (h * f) >> 8;
+  h = ((h * f) >> 8) + HZR[y];
   if (h > 255) h = 255;
   int r = PRR[h], g = PRG[h], b = PRB[h];
   const int t = (int)AB[c] - tx;
@@ -648,7 +649,7 @@ void draw() {
     for (int x = 0; x < FRAME_W; x++) {
       int pr, pg, pb;
       const int h = bedPixel(x, y, pr, pg, pb);
-      if (y < YB + 8) CACC[x] += h;
+      if (y < YB + 8) CACC[x] += h > HZR[y] ? h - HZR[y] : 0;
       if (pr | pg | pb) PFCanvas::setPixel(x, y, pr, pg, pb);
     }
   for (int x = 0; x < FRAME_W; x++) CT[x] = (CACC[x > 0 ? x - 1 : 0] + 2 * CACC[x] + CACC[x < FRAME_W - 1 ? x + 1 : FRAME_W - 1]) >> 2;
