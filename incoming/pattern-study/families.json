@@ -851,5 +851,6 @@
   "opal": { "label": "오팔 유색", "color": "#4de3b8" },
   "sparktest": { "label": "그라인더 불꽃 시험", "color": "#ffb02e" },
   "lensball": { "label": "렌즈볼", "color": "#ffc46b" },
-  "siphonophore": { "label": "관해파리", "color": "#46c2e8" }
+  "siphonophore": { "label": "관해파리", "color": "#46c2e8" },
+  "lighthouse": { "label": "안개 속 등대", "color": "#f4dd9a" }
 }
