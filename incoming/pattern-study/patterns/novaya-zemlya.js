@@ -29,7 +29,7 @@ const H = 128;
 const STEP_US = 33333;
 const HS = 70; // the horizon row of the scene
 const HSQ = HS << 8;
-const R2MAX = 500; // the Sun's glow reaches 22 LEDs
+const R2MAX = 400; // the Sun's glow reaches 20 LEDs
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
 const SIN = new Int32Array(1024);
@@ -246,7 +246,7 @@ function build() {
   x = rr(8);
   while (x < 128) {
     const w = 5 + rr(12);
-    const h = (9 + rr(16)) * 256;
+    const h = (9 + rr(15)) * 256;
     const kind = rr(3); // 0 tabular, 1 pinnacle, 2 notched
     const rk = 30 + rr(190);
     for (let i = 0; i < w; i++) {
@@ -426,7 +426,7 @@ function step() {
       DD[y] += (d * (16384 - EASE[wi])) >> 14;
     }
     // and one lens as wide as the sky, which pulls the warm band out over the whole picture
-    const ampG = (((31 * 256 * st.lay) >> 8) * (128 + (wv(14) >> 1))) >> 8;
+    const ampG = (((33 * 256 * st.lay) >> 8) * (128 + (wv(14) >> 1))) >> 8;
     const invG = Math.floor(4194304 / 9216);
     for (let y = 0; y < H; y++) {
       const ud = y * 256 + 128 - c4;
@@ -570,20 +570,19 @@ function rowPrep(y) {
         CA[x] = (NZC[((xx >> 1) + cof) & 255] * rowBand) >> 8;
       }
     }
-    const lim = HSQ - 25 * 256;
+    const lim = HSQ - 24 * 256;
     if (SR[0][y] > lim || SR[1][y] > lim || SR[2][y] > lim) {
       pIce = true;
       const o1 = st.of1 >> 8;
       const o2 = st.of2 >> 8;
-      for (let x = 0; x < W; x++) {
-        HFV[x] = HFE[(x + sh + o1) & 127];
-        HNV[x] = HNE[(x + sh + o2) & 127];
-      }
+      for (let x = 0; x < W; x++) HFV[x] = HFE[(x + sh + o1) & 127];
+      if (SR[0][y] > HSQ - 7 * 256 || SR[1][y] > HSQ - 7 * 256 || SR[2][y] > HSQ - 7 * 256)
+        for (let x = 0; x < W; x++) HNV[x] = HNE[(x + sh + o2) & 127];
     }
     return;
   }
   const sdepth = si - HS;
-  const seaw = sdepth < 32 ? (32 - sdepth) * 7 : 0;
+  const seaw = sdepth < 26 ? (26 - sdepth) * 9 : 0;
   const wph = WAVP[si];
   pRip = seaw > 0;
   pFlo = sdepth < st.fdm;
@@ -654,7 +653,7 @@ function rowDraw(display, y) {
     const dy4 = (s - st.ysq) >> 4;
     Rdy[c] = dy4;
     Rfs[c] = !sea && dy4 < 448 && dy4 > -448 ? 1 : 0;
-    Rfo[c] = !sea && s > HSQ - 25 * 256 ? 1 : 0;
+    Rfo[c] = !sea && s > HSQ - 24 * 256 ? 1 : 0;
     if (Rfs[c] || Rfo[c]) busy = true;
   }
   if (!busy) {
@@ -731,18 +730,21 @@ function rowDraw(display, y) {
           v += (((col > 255 ? 255 : col) - v) * cv) >> 8;
         }
       }
-      const hn = HNV[x];
-      if (hn > 0) {
-        const d = s - (HSQ - hn);
-        if (d > 0) {
-          const cv = d > 256 ? 256 : d;
-          let col = nearc;
-          if (d < 340) col += ((340 - d) * rimc) >> 10;
-          v += (((col > 255 ? 255 : col) - v) * cv) >> 8;
-        }
-      }
       RV[x] = v;
     }
+    if (s > HSQ - 7 * 256)
+      for (let x = 0; x < W; x++) {
+        const hn = HNV[x];
+        if (hn > 0) {
+          const d = s - (HSQ - hn);
+          if (d > 0) {
+            const cv = d > 256 ? 256 : d;
+            let col = nearc;
+            if (d < 340) col += ((340 - d) * rimc) >> 10;
+            RV[x] += (((col > 255 ? 255 : col) - RV[x]) * cv) >> 8;
+          }
+        }
+      }
   }
   if (sea) {
     const s0 = st.sea[0],

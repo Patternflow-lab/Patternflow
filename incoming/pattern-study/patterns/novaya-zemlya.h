@@ -42,7 +42,7 @@ constexpr int FRAME_H = 128;
 constexpr int STEP_US = 33333;
 constexpr int HS = 70;
 constexpr int HSQ = HS << 8;
-constexpr int R2MAX = 500;
+constexpr int R2MAX = 400;
 constexpr int NW = 15;
 
 // knobs, opening where the Lab opens them
@@ -247,7 +247,7 @@ void build() {
   int x = rr(8);
   while (x < 128) {
     const int w = 5 + rr(12);
-    const int h = (9 + rr(16)) * 256;
+    const int h = (9 + rr(15)) * 256;
     const int kind = rr(3);
     const int rk = 30 + rr(190);
     for (int i = 0; i < w; i++) {
@@ -404,7 +404,7 @@ void step() {
       const int d = (amp4 * SIN[((ud * kp) >> 16) & 1023]) >> 14;
       DD[y] += (d * (16384 - EASE[wi])) >> 14;
     }
-    const int ampG = (((31 * 256 * lay) >> 8) * (128 + (wv(14) >> 1))) >> 8;
+    const int ampG = (((33 * 256 * lay) >> 8) * (128 + (wv(14) >> 1))) >> 8;
     const int invG = 4194304 / 9216;
     for (int y = 0; y < FRAME_H; y++) {
       const int ud = y * 256 + 128 - c4;
@@ -534,20 +534,19 @@ void rowPrep(int y) {
         CA[x] = (NZC[((xx >> 1) + cof) & 255] * rowBand) >> 8;
       }
     }
-    const int lim = HSQ - 25 * 256;
+    const int lim = HSQ - 24 * 256;
     if (SR[0][y] > lim || SR[1][y] > lim || SR[2][y] > lim) {
       pIce = true;
       const int o1 = of1 >> 8;
       const int o2 = of2 >> 8;
-      for (int x = 0; x < FRAME_W; x++) {
-        HFV[x] = HFE[(x + sh + o1) & 127];
-        HNV[x] = HNE[(x + sh + o2) & 127];
-      }
+      for (int x = 0; x < FRAME_W; x++) HFV[x] = HFE[(x + sh + o1) & 127];
+      if (SR[0][y] > HSQ - 7 * 256 || SR[1][y] > HSQ - 7 * 256 || SR[2][y] > HSQ - 7 * 256)
+        for (int x = 0; x < FRAME_W; x++) HNV[x] = HNE[(x + sh + o2) & 127];
     }
     return;
   }
   const int sdepth = si - HS;
-  const int seaw = sdepth < 32 ? (32 - sdepth) * 7 : 0;
+  const int seaw = sdepth < 26 ? (26 - sdepth) * 9 : 0;
   const int wph = WAVP[si];
   pRip = seaw > 0;
   pFlo = sdepth < fdm;
@@ -610,7 +609,7 @@ void rowDraw(int y) {
     const int dy4 = (s - ysq) >> 4;
     Rdy[c] = dy4;
     Rfs[c] = !sea && dy4 < 448 && dy4 > -448;
-    Rfo[c] = !sea && s > HSQ - 25 * 256;
+    Rfo[c] = !sea && s > HSQ - 24 * 256;
     if (Rfs[c] || Rfo[c]) busy = true;
   }
   if (!busy) {
@@ -681,18 +680,21 @@ void rowDraw(int y) {
           v += (((col > 255 ? 255 : col) - v) * cv) >> 8;
         }
       }
-      const int hn = HNV[x];
-      if (hn > 0) {
-        const int d = s - (HSQ - hn);
-        if (d > 0) {
-          const int cv = d > 256 ? 256 : d;
-          int col = nearc;
-          if (d < 340) col += ((340 - d) * rimc) >> 10;
-          v += (((col > 255 ? 255 : col) - v) * cv) >> 8;
-        }
-      }
       RV[x] = v;
     }
+    if (s > HSQ - 7 * 256)
+      for (int x = 0; x < FRAME_W; x++) {
+        const int hn = HNV[x];
+        if (hn > 0) {
+          const int d = s - (HSQ - hn);
+          if (d > 0) {
+            const int cv = d > 256 ? 256 : d;
+            int col = nearc;
+            if (d < 340) col += ((340 - d) * rimc) >> 10;
+            RV[x] += (((col > 255 ? 255 : col) - RV[x]) * cv) >> 8;
+          }
+        }
+      }
   }
   if (sea) {
     const int s0 = sea_[0], s1 = sea_[1], s2 = sea_[2];
