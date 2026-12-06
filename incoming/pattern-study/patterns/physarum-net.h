@@ -485,8 +485,8 @@ void tick(bool live) {
   }
   for (int k = 0; k < NW; k++) {
     WPH[k] = (WPH[k] + WPHV[k]) & 0xfffff;
-    wsum += 48;
-    ssum += SIN[WPH[k] >> 10] * 48;
+    wsum += 34;
+    ssum += SIN[WPH[k] >> 10] * 34;
   }
   const int mean = wsum > 0 ? ssum / wsum : 0;
   for (int k = 0; k < NFOOD; k++) INJ[FNODE[k]] = 0;
@@ -496,7 +496,7 @@ void tick(bool live) {
     const int s = SIN[PH[k] >> 10] - mean;
     INJ[FNODE[k]] += ((s * FS[k]) >> 8) * 150;
   }
-  for (int k = 0; k < NW; k++) INJ[WNODE[k]] += (((SIN[WPH[k] >> 10] - mean) * 48) >> 8) * 150;
+  for (int k = 0; k < NW; k++) INJ[WNODE[k]] += (((SIN[WPH[k] >> 10] - mean) * 34) >> 8) * 150;
   for (int sw = 0; sw < SWEEPS; sw++) {
     for (int n = 0; n < NN; n++) {
       int sum = 3;
@@ -527,7 +527,7 @@ void tick(bool live) {
       key = ((e - 2) << 3) | ((m >> (e - 3)) & 7);
     }
     const int target = (t0[key] * (256 - bl) + t1[key] * bl) >> 8;
-    int dv = D[e] + ((target - D[e]) >> (target < D[e] ? rsh - 1 : rsh));
+    int dv = D[e] + ((target - D[e]) >> rsh);
     if (dv < DMIN) dv = DMIN;
     D[e] = (int16_t)dv;
     G[e] = (int16_t)((dv * LQ[e]) >> 8);
@@ -709,7 +709,7 @@ void draw() {
   for (int n = 0; n < NN; n++) {
     const int v = BV[n];
     if (v < 40) continue;
-    const int a = (v * 205) >> 8;
+    const int a = (v * 230) >> 8;
     const int par = (n >> 4) & 1;
     const int ax = NXQ[n] >> 4, ay = NYQ[n] >> 4;
     for (int q = BFS[par]; q < BFS[par + 1]; q++) {

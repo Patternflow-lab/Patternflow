@@ -441,8 +441,8 @@ function tick(live) {
   }
   for (let k = 0; k < NW; k++) {
     WPH[k] = (WPH[k] + WPHV[k]) & 0xfffff;
-    wsum += 48;
-    ssum += SIN[WPH[k] >> 10] * 48;
+    wsum += 34;
+    ssum += SIN[WPH[k] >> 10] * 34;
   }
   const mean = wsum > 0 ? Math.trunc(ssum / wsum) : 0;
   for (let k = 0; k < NFOOD; k++) INJ[FNODE[k]] = 0;
@@ -452,7 +452,7 @@ function tick(live) {
     const s = SIN[PH[k] >> 10] - mean;
     INJ[FNODE[k]] += ((s * FS[k]) >> 8) * 150;
   }
-  for (let k = 0; k < NW; k++) INJ[WNODE[k]] += (((SIN[WPH[k] >> 10] - mean) * 48) >> 8) * 150;
+  for (let k = 0; k < NW; k++) INJ[WNODE[k]] += (((SIN[WPH[k] >> 10] - mean) * 34) >> 8) * 150;
   // relax the pressures
   for (let sw = 0; sw < SWEEPS; sw++) {
     for (let n = 0; n < NN; n++) {
@@ -483,7 +483,7 @@ function tick(live) {
       key = ((e - 2) << 3) | ((m >> (e - 3)) & 7);
     }
     const target = (t0[key] * (256 - bl) + t1[key] * bl) >> 8;
-    let dv = D[e] + ((target - D[e]) >> (target < D[e] ? rsh - 1 : rsh));
+    let dv = D[e] + ((target - D[e]) >> rsh);
     if (dv < DMIN) dv = DMIN;
     D[e] = dv;
     G[e] = (dv * LQ[e]) >> 8;
@@ -637,7 +637,7 @@ export function draw(display, params) {
   for (let n = 0; n < NN; n++) {
     const v = BV[n];
     if (v < 40) continue;
-    const a = (v * 205) >> 8;
+    const a = (v * 230) >> 8;
     const par = (n >> 4) & 1;
     const ax = NXQ[n] >> 4, ay = NYQ[n] >> 4;
     for (let q = BFS[par]; q < BFS[par + 1]; q++) {
