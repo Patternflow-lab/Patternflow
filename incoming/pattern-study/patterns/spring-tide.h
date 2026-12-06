@@ -83,7 +83,7 @@ struct Creek {
 Creek queue[100];
 
 uint32_t tideClk = 0x1e000000u, aA = 0x40000000u, aB = 0x10000000u, cA = 0x20000000u, cB = 0xb0000000u;
-uint32_t r1 = 0u, r2 = 0x55555555u, r3 = 0xaaaaaaaau, sk = 0x70000000u;
+uint32_t r1 = 0u, r2 = 0x55555555u, r3 = 0xaaaaaaaau, sk = 0x70000000u, dm = 0u;
 int inc = 256, raBase = 70, sun = 0, wind = 64;
 bool built = false;
 
@@ -328,7 +328,7 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 2, &sunK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &windK, 0.0f, 1.0f, 1.0f / 48.0f);
   inc = (int)(256.0f + incision * 166.0f);
-  raBase = (int)(50.0f + (range - 1.0f) * 50.0f);
+  raBase = (int)(30.0f + (range - 1.0f) * 75.0f);
   sun = PFMath::ifloor(sunK * 256.0f);
   wind = (int)(80.0f + windK * 176.0f);
 
@@ -342,6 +342,7 @@ void update(float dt, const InputFrame& input) {
   r2 -= us * 977u;
   r3 += us * 733u;
   sk += us * 25u;
+  dm += us * 7u;
 }
 
 void draw() {
@@ -382,17 +383,19 @@ void draw() {
     }
   }
 
+  // the water's datum rides up and down 20 units on a clock of 613 s, a surge that outlasts three tides
+  const int dat = (20 * SIN[dm >> 22]) >> 14;
   // the tide at each of the 256 lags, once, so a LED reads three numbers and does no interpolating
   for (int l = 0; l < 256; l++) {
     const int phx = (ph - l * LAGPH) & 0xffff;
     const int ti = phx >> 6, fr = phx & 63;
     const int s0 = TIDE[ti], s1 = TIDE[(ti + 1) & 1023];
-    LV[l] = (int16_t)(LM + ((ra * (s0 + (((s1 - s0) * fr) >> 6))) >> 8));
+    LV[l] = (int16_t)(LM + dat + ((ra * (s0 + (((s1 - s0) * fr) >> 6))) >> 8));
     LIM[l] = (int16_t)(s1 > s0 ? ((s1 - s0) * ra) >> 4 : 0);
     const int pp = (phx - DAMPLAG) & 0xffff;
     const int pi = pp >> 6, pf = pp & 63;
     const int q0 = TIDE[pi], q1 = TIDE[(pi + 1) & 1023];
-    PL[l] = (int16_t)(LM + ((ra * (q0 + (((q1 - q0) * pf) >> 6))) >> 8));
+    PL[l] = (int16_t)(LM + dat + ((ra * (q0 + (((q1 - q0) * pf) >> 6))) >> 8));
   }
 
   for (int y = 0; y < FRAME_H; y++) {

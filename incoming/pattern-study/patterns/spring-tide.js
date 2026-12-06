@@ -278,7 +278,7 @@ function newState() {
   return {
     built: false,
     tide: 0x1e000000,
-    aA: 0x40000000, aB: 0x10000000, cA: 0x20000000, cB: 0xb0000000, r1: 0, r2: 0x55555555, r3: 0xaaaaaaaa, sk: 0x70000000,
+    aA: 0x40000000, aB: 0x10000000, cA: 0x20000000, cB: 0xb0000000, r1: 0, r2: 0x55555555, r3: 0xaaaaaaaa, sk: 0x70000000, dm: 0,
     inc: 256, ra: 70, sun: 0, wind: 64,
   };
 }
@@ -298,7 +298,7 @@ export function update(dt, input, params) {
   const k3 = kv[2] < -1 ? -1 : kv[2] > 1 ? 1 : kv[2];
   const k4 = kv[3] < 0 ? 0 : kv[3] > 1 ? 1 : kv[3];
   st.inc = Math.floor(256 + k1 * 166);
-  st.ra = Math.floor(50 + (k2 - 1) * 50);
+  st.ra = Math.floor(30 + (k2 - 1) * 75);
   st.sun = Math.floor(k3 * 256);
   st.wind = Math.floor(80 + k4 * 176);
 
@@ -312,6 +312,7 @@ export function update(dt, input, params) {
   st.r2 = (st.r2 - Math.imul(us, 977)) >>> 0;
   st.r3 = (st.r3 + Math.imul(us, 733)) >>> 0;
   st.sk = (st.sk + Math.imul(us, 25)) >>> 0;
+  st.dm = (st.dm + Math.imul(us, 7)) >>> 0;
 }
 
 // the sky in row y, three stops by the sun
@@ -359,17 +360,19 @@ export function draw(display, params) {
     }
   }
 
+  // the water's datum rides up and down 20 units on a clock of 613 s, a surge that outlasts three tides
+  const dat = (20 * SIN[st.dm >>> 22]) >> 14;
   // the tide at each of the 256 lags, once, so a LED reads three numbers and does no interpolating
   for (let l = 0; l < 256; l++) {
     const phx = (ph - l * LAGPH) & 0xffff;
     const ti = phx >> 6, fr = phx & 63;
     const s0 = TIDE[ti], s1 = TIDE[(ti + 1) & 1023];
-    LV[l] = LM + ((ra * (s0 + (((s1 - s0) * fr) >> 6))) >> 8);
+    LV[l] = LM + dat + ((ra * (s0 + (((s1 - s0) * fr) >> 6))) >> 8);
     LIM[l] = s1 > s0 ? ((s1 - s0) * ra) >> 4 : 0;
     const pp = (phx - DAMPLAG) & 0xffff;
     const pi = pp >> 6, pf = pp & 63;
     const q0 = TIDE[pi], q1 = TIDE[(pi + 1) & 1023];
-    PL[l] = LM + ((ra * (q0 + (((q1 - q0) * pf) >> 6))) >> 8);
+    PL[l] = LM + dat + ((ra * (q0 + (((q1 - q0) * pf) >> 6))) >> 8);
   }
 
   for (let y = 0; y < H; y++) {
