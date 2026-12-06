@@ -44,8 +44,8 @@ constexpr int HC16 = 104858;
 constexpr int XL16 = 235930;  // a lamp's way off the road's middle, 3.6 m, Q16
 constexpr int XL8 = 922;
 constexpr int ZMIN = 78643;   // the nearest a flake lives, 1.2 m, Q16
-constexpr int KAP = 72;       // the lens opening, Q8
-constexpr int BUD = 9000;     // LEDs the flakes may visit in a frame
+constexpr int KAP = 100;      // the lens opening, Q8
+constexpr int BUD = 6500;     // LEDs the flakes may visit in a frame
 
 // knobs, opening where the Lab opens them
 float snow = 0.0f;
@@ -375,7 +375,7 @@ void draw() {
 #define NIGHT(a, b) ((a) + ((((b) - (a)) * dq) >> 8))
 
   // the focus, as an inverse distance Q12
-  const int invZf = fq < 128 ? 1640 - ((fq * 1128) >> 7) : 512 - (((fq - 128) * 452) >> 7);
+  const int invZf = fq < 128 ? 2560 - ((fq * 1741) >> 7) : 819 - (((fq - 128) * 682) >> 7);
 
   // the sky, one colour a row
   int SKY[(YH + 1) * 3];
@@ -417,6 +417,7 @@ void draw() {
       }
       continue;
     }
+    if (y > 72 && (y & 1)) continue;
     const int den = y * 16 + 8 - YH * 16;
     const int zq = (FL * HC8 * 16) / den;
     int j = (sigma * zq) >> 15;
@@ -434,8 +435,13 @@ void draw() {
       }
     }
     const int dX = (zq * 65536) / FL;
+    // the lens: tracks and unevenness go soft on the rows that are out of focus
+    const int zig = 1048576 / zq;
+    const int dfg = zig > invZf ? zig - invZf : invZf - zig;
+    const int bl = clampi((((KAP * FL * dfg) >> 16) - 8) * 6, 0, 256);
+    const int keep = 256 - ((bl * 190) >> 8);
     // the snow's unevenness shows near, and is gone by nine metres
-    const int amt = clampi(((2304 - zq) * 118) >> 10, 0, 118);
+    const int amt = (clampi(((2304 - zq) * 118) >> 10, 0, 118) * keep) >> 8;
     const int zw = zq + ((int32_t)cam >> 8);
     const int tv = (zw >> 5) & 63, tf = zw & 31;
     for (int x = 0; x < W; x += 2) {
@@ -465,7 +471,7 @@ void draw() {
       // two tracks in the snow
       const int td = tq0 - 230;
       if (td > -40 && td < 40) {
-        const int dep = 70 - (((td < 0 ? -td : td) * 70) >> 6);
+        const int dep = ((70 - (((td < 0 ? -td : td) * 70) >> 6)) * keep) >> 8;
         r = (r * (256 - dep)) >> 8;
         g = (g * (256 - dep)) >> 8;
         b = (b * (256 - dep)) >> 8;
@@ -484,6 +490,14 @@ void draw() {
     row[63 * 3] = row[62 * 3];
     row[63 * 3 + 1] = row[62 * 3 + 1];
     row[63 * 3 + 2] = row[62 * 3 + 2];
+  }
+
+  // the snow's odd rows nearer than the middle take the mean of the two beside them
+  for (int y = 73; y < H; y += 2) {
+    uint16_t* row = A + y * W * 3;
+    const uint16_t* up = row - W * 3;
+    const uint16_t* dn = y == H - 1 ? up : row + W * 3;
+    for (int q = 0; q < W * 3; q++) row[q] = (uint16_t)((up[q] + dn[q]) >> 1);
   }
 
   // the lamps: halo and veil, then the bulb as a disc
@@ -554,7 +568,7 @@ void draw() {
     int rd = r0 + coc;
     if (rd > 200) rd = 200;
     const int f = (r0 * r0 * 256) / (rd * rd);
-    const int pwr = (amp * ISQ[f > 256 ? 256 : f]) >> 8;
+    const int pwr = (amp * ISQ[ISQ[f > 256 ? 256 : f]]) >> 8;
     disc(LX[k], LY[k], rd, (pwr * 600) >> 8, (pwr * 520) >> 8, (pwr * 340) >> 8);
   }
 

@@ -31,8 +31,8 @@ const HC16 = 104858; // and Q16
 const XL16 = 235930; // a lamp's way off the road's middle, 3.6 m, Q16
 const XL8 = 922; // and Q8
 const ZMIN = 78643; // the nearest a flake lives, 1.2 m, Q16
-const KAP = 72; // the lens opening, Q8
-const BUD = 9000; // LEDs the flakes may visit in a frame
+const KAP = 100; // the lens opening, Q8
+const BUD = 6500; // LEDs the flakes may visit in a frame
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const clampi = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -381,7 +381,7 @@ export function draw(display, params) {
   const night = (a, b) => a + (((b - a) * dq) >> 8);
 
   // the focus, as an inverse distance Q12
-  const invZf = fq < 128 ? 1640 - ((fq * 1128) >> 7) : 512 - (((fq - 128) * 452) >> 7);
+  const invZf = fq < 128 ? 2560 - ((fq * 1741) >> 7) : 819 - (((fq - 128) * 682) >> 7);
 
   // the sky, one colour a row
   const SKY = new Int32Array((YH + 1) * 3);
@@ -422,6 +422,7 @@ export function draw(display, params) {
       }
       continue;
     }
+    if (y > 72 && (y & 1)) continue;
     const den = y * 16 + 8 - YH * 16;
     const zq = Math.trunc((FL * HC8 * 16) / den);
     let j = (sigma * zq) >> 15;
@@ -433,8 +434,13 @@ export function draw(display, params) {
       if (dzq > -2048 && dzq < 2048) act.push([st.LS[k] * XL8, dzq * dzq, LN[k]]);
     }
     const dX = Math.trunc((zq * 65536) / FL);
+    // the lens: tracks and unevenness go soft on the rows that are out of focus
+    const zig = Math.trunc(1048576 / zq);
+    const dfg = zig > invZf ? zig - invZf : invZf - zig;
+    const bl = clampi((((KAP * FL * dfg) >> 16) - 8) * 6, 0, 256);
+    const keep = 256 - ((bl * 190) >> 8);
     // the snow's unevenness shows near, and is gone by nine metres
-    const amt = clampi(((2304 - zq) * 118) >> 10, 0, 118);
+    const amt = (clampi(((2304 - zq) * 118) >> 10, 0, 118) * keep) >> 8;
     const zw = zq + (st.cam >> 8);
     const tv = (zw >> 5) & 63, tf = zw & 31;
     for (let x = 0; x < W; x += 2) {
@@ -465,7 +471,7 @@ export function draw(display, params) {
       const tq = xq < 0 ? -xq : xq;
       const td = tq - 230;
       if (td > -40 && td < 40) {
-        const dep = 70 - ((td < 0 ? -td : td) * 70 >> 6);
+        const dep = ((70 - (((td < 0 ? -td : td) * 70) >> 6)) * keep) >> 8;
         r = (r * (256 - dep)) >> 8;
         g = (g * (256 - dep)) >> 8;
         b = (b * (256 - dep)) >> 8;
@@ -484,6 +490,13 @@ export function draw(display, params) {
     A[row + 63 * 3] = A[row + 62 * 3];
     A[row + 63 * 3 + 1] = A[row + 62 * 3 + 1];
     A[row + 63 * 3 + 2] = A[row + 62 * 3 + 2];
+  }
+
+  // the snow's odd rows nearer than the middle take the mean of the two beside them
+  for (let y = 73; y < H; y += 2) {
+    const row = y * W * 3;
+    const up = row - W * 3, dn = y === H - 1 ? up : row + W * 3;
+    for (let q = 0; q < W * 3; q++) A[row + q] = (A[up + q] + A[dn + q]) >> 1;
   }
 
   // the lamps: halo and veil, then the bulb as a disc
@@ -554,7 +567,7 @@ export function draw(display, params) {
     let rd = r0 + coc;
     if (rd > 200) rd = 200;
     const f = Math.trunc((r0 * r0 * 256) / (rd * rd));
-    const pw = (amp * ISQ[f > 256 ? 256 : f]) >> 8;
+    const pw = (amp * ISQ[ISQ[f > 256 ? 256 : f]]) >> 8;
     disc(A, LX[k], LY[k], rd, (pw * 600) >> 8, (pw * 520) >> 8, (pw * 340) >> 8);
   }
 
