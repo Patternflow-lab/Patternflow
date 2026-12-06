@@ -185,8 +185,8 @@ function stepSim(st) {
   m[9] = (m[9] + 2890000) >>> 0;
   m[10] = (m[10] + 1390000) >>> 0;
   m[11] = (m[11] + 1010000) >>> 0;
-  st.th = (st.th + 3000000 + ((SIN[m[8] >>> 20] * 1100000) >> 14)) >>> 0;
-  for (let t = 0; t < NT; t++) st.tp[t] = (st.tp[t] + 2300000 + t * 260000 + ((SIN[m[9] >>> 20] * 500000) >> 14)) >>> 0;
+  st.th = (st.th + 3000000 + ((SIN[m[8] >>> 20] * 4296) >> 6)) >>> 0;
+  for (let t = 0; t < NT; t++) st.tp[t] = (st.tp[t] + 2300000 + t * 260000 + ((SIN[m[9] >>> 20] * 1953) >> 6)) >>> 0;
   // four wanderers that go to a new place now and then and never come back the same way
   for (let w = 0; w < 4; w++) {
     if (--st.WR[w] <= 0) {
