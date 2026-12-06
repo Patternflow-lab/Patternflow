@@ -231,7 +231,7 @@ void update(float dt, const InputFrame& input) {
   patch = 120 + ((eq * 60) >> 8);
   ambk = 200 + ((eq * 110) >> 8);
   warm = 215 + ((eq * 40) >> 8);
-  fog = (aq * aq) >> 9;
+  fog = aq > 128 ? ((aq - 128) * (aq - 128)) >> 7 : 0;
   evamp = 60 + ((aq * 195) >> 8);
   bhaze = 4 + ((aq * 40) >> 8);
   ngr = 10 + ((aq * 34) >> 8);

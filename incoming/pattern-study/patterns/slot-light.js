@@ -240,7 +240,7 @@ export function update(dt, input, params) {
   st.patch = 120 + ((eq * 60) >> 8);
   st.ambk = 200 + ((eq * 110) >> 8);
   st.warm = 215 + ((eq * 40) >> 8);
-  st.fog = (aq * aq) >> 9;
+  st.fog = aq > 128 ? ((aq - 128) * (aq - 128)) >> 7 : 0; // the air is clear to the middle of the knob
   st.evamp = 60 + ((aq * 195) >> 8);
   st.bhaze = 4 + ((aq * 40) >> 8);
   st.ngr = 10 + ((aq * 34) >> 8);
