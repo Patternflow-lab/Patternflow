@@ -43,7 +43,7 @@ constexpr int FRAME_H = 128;
 constexpr int STEP_US = 33333;
 constexpr int HS = 70;
 constexpr int HSQ = HS << 8;
-constexpr int R2MAX = 784;
+constexpr int R2MAX = 500;
 constexpr int NW = 15;
 
 // knobs, opening where the Lab opens them
@@ -58,6 +58,7 @@ int16_t GU[256];
 uint8_t COV[R2MAX];
 uint8_t DISC[3][R2MAX];
 uint8_t GLOW[3][R2MAX];
+int16_t HXT[R2MAX + 1];
 uint8_t GRAD[3][FRAME_H];
 int16_t CLB[16];
 int16_t NZC[256];
@@ -203,9 +204,10 @@ void build() {
     for (int c = 0; c < 3; c++) DISC[c][r2] = (uint8_t)(cen[c] + (((limb[c] - cen[c]) * p) >> 8));
     int g = (96 * 256) / (256 + ((r2 * 256) >> 5));
     g += (40 * 256) / (256 + ((r2 * 256) >> 8));
-    g = (g * (R2MAX - r2)) >> 9;
+    g = (g * (R2MAX - r2) * 3) / (R2MAX * 2);
     for (int c = 0; c < 3; c++) GLOW[c][r2] = (uint8_t)(g > 255 ? 255 : g);
   }
+  for (int k = 0; k <= R2MAX; k++) HXT[k] = (int16_t)isqrt(k << 8);
   for (int k = 0; k < 16; k++) CLB[k] = (int16_t)(k <= 10 ? (SIN[(k * 512) / 10] >> 6) : 0);
   // soft noise: random then three boxes
   int raw[256], tmp[256];
@@ -496,9 +498,101 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
+// what the three colours of a row share: the green's row decides where the clouds, the ripples, the glitter and the floes are,
+// so only the Sun, the ice and the sky's own colours are told apart by colour
+int LX[FRAME_W];
+int CA[FRAME_W];
+int HFV[FRAME_W];
+int HNV[FRAME_W];
+int RPT[FRAME_W];
+int GLV[FRAME_W];
+int FA[FRAME_W];
+int RV[FRAME_W];
+bool pSea = false, pIce = false, pRip = false, pFlo = false;
+int pBi = -1, pGlo = 0, pGhi = 0;
+
+void rowPrep(int y) {
+  const bool sea = SR[1][y] >= HSQ;
+  int si = SR[1][y] >> 8;
+  if (sea) {
+    if (si < HS) si = HS;
+  } else if (si >= HS) si = HS - 1;
+  pSea = sea;
+  const int sh = SHX[y];
+  const int xsi = xsq >> 4;
+  pBi = -1;
+  pIce = false;
+  pRip = false;
+  pGlo = 0;
+  pGhi = 0;
+  pFlo = false;
+  if (!sea) {
+    for (int b = 0; b < 4; b++)
+      if (si >= CT[b] && si < CT[b] + 11) pBi = b;
+    if (pBi >= 0) {
+      const int rowBand = (CLB[si - CT[pBi]] * CAL[pBi]) >> 8;
+      const int cof = ((ofc * CSP[pBi]) >> 18) + CPH[pBi];
+      for (int x = 0; x < FRAME_W; x++) {
+        const int xx = x + sh;
+        const int ad = xx > xsi ? xx - xsi : xsi - xx;
+        LX[x] = LITX[ad > 63 ? 63 : ad];
+        CA[x] = (NZC[((xx >> 1) + cof) & 255] * rowBand) >> 8;
+      }
+    }
+    const int lim = HSQ - 30 * 256;
+    if (SR[0][y] > lim || SR[1][y] > lim || SR[2][y] > lim) {
+      pIce = true;
+      const int o1 = of1 >> 8;
+      const int o2 = of2 >> 8;
+      for (int x = 0; x < FRAME_W; x++) {
+        HFV[x] = HFE[(x + sh + o1) & 127];
+        HNV[x] = HNE[(x + sh + o2) & 127];
+      }
+    }
+    return;
+  }
+  const int sdepth = si - HS;
+  const int seaw = sdepth < 40 ? (40 - sdepth) * 6 : 0;
+  const int wph = WAVP[si];
+  pRip = seaw > 0;
+  pFlo = sdepth < fdm;
+  const int pw = 3 + (sdepth >> 2) + gw;
+  const int kx = 768 - sdepth * 8;
+  const int fyi = ((si >> 1) * 37) & 255;
+  const int fofs = of2 >> 8;
+  const int rowN = ((si + (age >> 1)) & 127) << 6;
+  const int ph = age >> 3;
+  const int ag = age >> 4;
+  if (gs > 0) {
+    pGlo = xsi - sh - pw;
+    pGhi = xsi - sh + pw + 1;
+    if (pGlo < 0) pGlo = 0;
+    if (pGhi > FRAME_W) pGhi = FRAME_W;
+  }
+  for (int x = 0; x < FRAME_W; x++) {
+    const int xx = x + sh;
+    const int ad = xx > xsi ? xx - xsi : xsi - xx;
+    const int lit = LITX[ad > 63 ? 63 : ad];
+    LX[x] = lit;
+    if (pRip) RPT[x] = ((NZC[(xx * 3 + wph + ph) & 255] * seaw) >> 8) * lit;
+    if (x >= pGlo && x < pGhi) {
+      if (ad < pw) {
+        const int nz = NZ2[rowN | (((xx >> 1) + ag) & 63)];
+        const int pg = (PATH[ad * 2 > 63 ? 63 : ad * 2] * gs) >> 8;
+        const int thr = 170 + ad * 7 - gw;
+        GLV[x] = (pg << 4) + (nz > thr ? (nz - thr) * gs : 0);
+      } else GLV[x] = 0;
+    }
+    if (pFlo) {
+      const int a = NZC[((((xx + fofs) * kx) >> 8) + fyi) & 255] - fth;
+      FA[x] = a <= 0 ? 0 : a > 64 ? 256 : a * 4;
+    }
+  }
+}
+
 void chanRow(int c, int y) {
   const int s = SR[c][y];
-  const bool sea = SR[1][y] >= HSQ;
+  const bool sea = pSea;
   int si = s >> 8;
   if (sea) {
     if (si < HS) si = HS;
@@ -512,111 +606,93 @@ void chanRow(int c, int y) {
   uint8_t* row = FB + y * FRAME_W * 3 + c;
   const int dy4 = (s - ysq) >> 4;
   const bool fSun = !sea && dy4 < 448 && dy4 > -448;
-  int bi = -1;
-  if (!sea)
-    for (int b = 0; b < 4; b++)
-      if (si >= CT[b] && si < CT[b] + 11) bi = b;
   const bool fO = !sea && s > HSQ - 30 * 256;
-  const bool fG = sea;
-  if (!(fSun || bi >= 0 || fO || fG)) {
+  if (!(fSun || pBi >= 0 || fO || sea)) {
     for (int x = 0; x < FRAME_W; x++) row[x * 3] = (uint8_t)base;
     return;
   }
+  for (int x = 0; x < FRAME_W; x++) RV[x] = base;
   const int sh = SHX[y];
-  const int xs4 = xsq;
-  const int tcc = tc_[c];
-  const int farc = far_[c], nearc = near_[c], rimc = rim_[c];
-  const int glc = glit_[c];
-  const int xsi = xs4 >> 4;
-  const int gcc = gcol_[c];
-  int rowBand = 0, cdk = 0, clt = 0, cof = 0;
-  if (bi >= 0) {
-    rowBand = (CLB[si - CT[bi]] * CAL[bi]) >> 8;
-    cdk = cd_[bi][c];
-    clt = cl_[bi][c];
-    cof = ((ofc * CSP[bi]) >> 18) + CPH[bi];
-  }
-  const int sdepth = si - HS;
-  const int seaw = sea ? (sdepth < 40 ? ((40 - sdepth) * 6) : 0) : 0;
-  const int wph = WAVP[si];
-  const int sc = sea_[c];
-  const bool fl = sea && sdepth < fdm;
-  const int kx = 768 - sdepth * 8;
-  const int fyi = ((si >> 1) * 37) & 255;
-  const int fofs = of2 >> 8;
-  for (int x = 0; x < FRAME_W; x++) {
-    const int xx = x + sh;
-    int v = base;
-    if (!sea) {
-      if (fSun) {
-        const int dx4 = xx * 16 + 8 - xs4;
+  if (fSun) {
+    const int xs4 = xsq;
+    const int tcc = tc_[c];
+    const int gcc = gcol_[c];
+    const int rem = R2MAX - ((dy4 * dy4) >> 8);
+    if (rem > 0) {
+      const int half = HXT[rem];
+      int lo = ((xs4 - half - 8) >> 4) - sh - 1;
+      int hi = ((xs4 + half - 8) >> 4) - sh + 2;
+      if (lo < 0) lo = 0;
+      if (hi > FRAME_W) hi = FRAME_W;
+      for (int x = lo; x < hi; x++) {
+        const int dx4 = (x + sh) * 16 + 8 - xs4;
         const int r2 = (dx4 * dx4 + dy4 * dy4) >> 8;
         if (r2 < R2MAX) {
-          v += (GLOW[c][r2] * gcc) >> 8;
+          int v = base + ((GLOW[c][r2] * gcc) >> 8);
           const int disc = (DISC[c][r2] * tcc) >> 8;
           v += ((disc - v) * COV[r2]) >> 8;
-        }
-      }
-      if (bi >= 0) {
-        const int n = NZC[((xx >> 1) + cof) & 255];
-        const int al = (n * rowBand) >> 8;
-        if (al > 0) {
-          const int ax = xx - xsi;
-          const int lit = LITX[(ax < 0 ? -ax : ax) > 63 ? 63 : (ax < 0 ? -ax : ax)];
-          const int col = cdk + (((clt - cdk) * lit) >> 8);
-          v += ((col - v) * al) >> 8;
-        }
-      }
-      if (fO) {
-        const int hf = HFE[(xx + (of1 >> 8)) & 127];
-        if (hf > 0) {
-          const int d = s - (HSQ - hf);
-          if (d > 0) {
-            const int cv = d > 256 ? 256 : d;
-            int col = farc;
-            if (d < 400) col += ((400 - d) * rimc) >> 9;
-            v += (((col > 255 ? 255 : col) - v) * cv) >> 8;
-          }
-        }
-        const int hn = HNE[(xx + (of2 >> 8)) & 127];
-        if (hn > 0) {
-          const int d = s - (HSQ - hn);
-          if (d > 0) {
-            const int cv = d > 256 ? 256 : d;
-            int col = nearc;
-            if (d < 340) col += ((340 - d) * rimc) >> 10;
-            v += (((col > 255 ? 255 : col) - v) * cv) >> 8;
-          }
-        }
-      }
-    } else {
-      const int ax = xx - xsi;
-      const int ad = ax < 0 ? -ax : ax;
-      if (seaw > 0) {
-        const int n = NZC[((xx * 3) + wph + (age >> 3)) & 255];
-        const int lit = LITX[ad > 63 ? 63 : ad];
-        v += (((n * seaw) >> 8) * ((lit * sc) >> 8)) >> 9;
-      }
-      if (gs > 0) {
-        const int pw = 3 + (sdepth >> 2) + gw;
-        if (ad < pw) {
-          const int nz = NZ2[(((si + (age >> 1)) & 127) << 6) | (((xx >> 1) + (age >> 4)) & 63)];
-          const int pi = ad * 2 > 63 ? 63 : ad * 2;
-          const int pg = (PATH[pi] * gs) >> 8;
-          v += (pg * glc) >> 10;
-          const int thr = 170 + ad * 7 - gw;
-          if (nz > thr) v += ((((nz - thr) * glc) >> 6) * gs) >> 8;
-        }
-      }
-      if (fl) {
-        const int a = NZC[((((xx + fofs) * kx) >> 8) + fyi) & 255] - fth;
-        if (a > 0) {
-          const int al = a > 64 ? 256 : a * 4;
-          const int col = farc + ((rimc * LITX[ad > 63 ? 63 : ad]) >> 9);
-          v += ((col - v) * al) >> 8;
+          RV[x] = v;
         }
       }
     }
+  }
+  if (pBi >= 0) {
+    const int cdk = cd_[pBi][c];
+    const int clt = cl_[pBi][c];
+    for (int x = 0; x < FRAME_W; x++) {
+      const int al = CA[x];
+      if (al > 0) {
+        const int col = cdk + (((clt - cdk) * LX[x]) >> 8);
+        RV[x] += ((col - RV[x]) * al) >> 8;
+      }
+    }
+  }
+  if (fO) {
+    const int farc = far_[c], nearc = near_[c], rimc = rim_[c];
+    for (int x = 0; x < FRAME_W; x++) {
+      int v = RV[x];
+      const int hf = HFV[x];
+      if (hf > 0) {
+        const int d = s - (HSQ - hf);
+        if (d > 0) {
+          const int cv = d > 256 ? 256 : d;
+          int col = farc;
+          if (d < 400) col += ((400 - d) * rimc) >> 9;
+          v += (((col > 255 ? 255 : col) - v) * cv) >> 8;
+        }
+      }
+      const int hn = HNV[x];
+      if (hn > 0) {
+        const int d = s - (HSQ - hn);
+        if (d > 0) {
+          const int cv = d > 256 ? 256 : d;
+          int col = nearc;
+          if (d < 340) col += ((340 - d) * rimc) >> 10;
+          v += (((col > 255 ? 255 : col) - v) * cv) >> 8;
+        }
+      }
+      RV[x] = v;
+    }
+  }
+  if (sea) {
+    const int sc = sea_[c];
+    const int glc = glit_[c];
+    if (pRip)
+      for (int x = 0; x < FRAME_W; x++) RV[x] += (RPT[x] * sc) >> 17;
+    for (int x = pGlo; x < pGhi; x++) RV[x] += (GLV[x] * glc) >> 14;
+    if (pFlo) {
+      const int farc = far_[c], rimc = rim_[c];
+      for (int x = 0; x < FRAME_W; x++) {
+        const int a = FA[x];
+        if (a > 0) {
+          const int col = farc + ((rimc * LX[x]) >> 9);
+          RV[x] += ((col - RV[x]) * a) >> 8;
+        }
+      }
+    }
+  }
+  for (int x = 0; x < FRAME_W; x++) {
+    const int v = RV[x];
     row[x * 3] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
   }
 }
@@ -627,8 +703,10 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  for (int y = 0; y < FRAME_H; y++)
+  for (int y = 0; y < FRAME_H; y++) {
+    rowPrep(y);
     for (int c = 0; c < 3; c++) chanRow(c, y);
+  }
   for (int y = 0; y < FRAME_H; y++) {
     const uint8_t* row = FB + y * FRAME_W * 3;
     for (int x = 0; x < FRAME_W; x++) {

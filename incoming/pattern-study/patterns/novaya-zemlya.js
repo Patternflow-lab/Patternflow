@@ -29,7 +29,7 @@ const H = 128;
 const STEP_US = 33333;
 const HS = 70; // the horizon row of the scene
 const HSQ = HS << 8;
-const R2MAX = 784; // the Sun's glow reaches 28 LEDs
+const R2MAX = 500; // the Sun's glow reaches 22 LEDs
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
 const SIN = new Int32Array(1024);
@@ -82,6 +82,7 @@ const GRAD = [new Uint8Array(H), new Uint8Array(H), new Uint8Array(H)]; // sky a
 const CLB = new Int32Array(16); // a cloud streak's profile
 const NZC = new Int32Array(256); // soft noise along a cloud
 const NZ2 = new Uint8Array(64 * 128); // glitter
+const HXT = new Int32Array(R2MAX + 1); // half the width of the glow at a row, in Q4 LEDs, by what is left of the squared radius
 const LITX = new Int32Array(64); // how much the sun lights the cloud, by distance across
 const PATH = new Int32Array(64); // the glitter road's glow across
 const HBF = new Int32Array(128); // far bergs, full height Q8
@@ -200,9 +201,10 @@ function build() {
     // a glow that falls by the square of the radius, and a broad one
     let g = Math.floor((96 * 256) / (256 + ((r2 * 256) >> 5)));
     g += Math.floor((40 * 256) / (256 + ((r2 * 256) >> 8)));
-    g = (g * (R2MAX - r2)) >> 9;
+    g = Math.floor((g * (R2MAX - r2) * 3) / (R2MAX * 2));
     for (let c = 0; c < 3; c++) GLOW[c][r2] = g > 255 ? 255 : g;
   }
+  for (let k = 0; k <= R2MAX; k++) HXT[k] = isqrt(k << 8);
   // a cloud streak, 11 rows, a half sine
   for (let k = 0; k < 16; k++) CLB[k] = k <= 10 ? SIN[Math.floor((k * 512) / 10)] >> 6 : 0;
   // soft noise: random then three boxes
@@ -524,128 +526,210 @@ function buildWaves() {
   for (let i = 0; i < H; i++) WAVP[i] = rr(256);
 }
 
+// what the three colours of a row share: the green's row decides where the clouds, the ripples, the glitter and the floes are,
+// so only the Sun, the ice and the sky's own colours are told apart by colour
+const LX = new Int32Array(W); // how much the Sun lights each LED, by distance across
+const CA = new Int32Array(W); // the cloud streak's alpha
+const HFV = new Int32Array(W); // the far ice and the near ice standing at each LED
+const HNV = new Int32Array(W);
+const RPT = new Int32Array(W); // sea ripples
+const GLV = new Int32Array(W); // the glitter road
+const FA = new Int32Array(W); // floes
+const RV = new Int32Array(W); // the row being made, one colour, not clamped yet
+let pSea = false,
+  pBi = -1,
+  pIce = false,
+  pRip = false,
+  pGlo = 0,
+  pGhi = 0,
+  pFlo = false;
+
+function rowPrep(y) {
+  const st = S;
+  const sea = SR[1][y] >= HSQ;
+  let si = SR[1][y] >> 8;
+  if (sea) {
+    if (si < HS) si = HS;
+  } else if (si >= HS) si = HS - 1;
+  pSea = sea;
+  const sh = SHX[y];
+  const xsi = st.xsq >> 4;
+  pBi = -1;
+  pIce = false;
+  pRip = false;
+  pGlo = 0;
+  pGhi = 0;
+  pFlo = false;
+  if (!sea) {
+    for (let b = 0; b < 4; b++) if (si >= CT[b] && si < CT[b] + 11) pBi = b;
+    if (pBi >= 0) {
+      const rowBand = (CLB[si - CT[pBi]] * CAL[pBi]) >> 8;
+      const cof = ((st.ofc * CSP[pBi]) >> 18) + CPH[pBi];
+      for (let x = 0; x < W; x++) {
+        const xx = x + sh;
+        const ad = xx > xsi ? xx - xsi : xsi - xx;
+        LX[x] = LITX[ad > 63 ? 63 : ad];
+        CA[x] = (NZC[((xx >> 1) + cof) & 255] * rowBand) >> 8;
+      }
+    }
+    const lim = HSQ - 30 * 256;
+    if (SR[0][y] > lim || SR[1][y] > lim || SR[2][y] > lim) {
+      pIce = true;
+      const o1 = st.of1 >> 8;
+      const o2 = st.of2 >> 8;
+      for (let x = 0; x < W; x++) {
+        HFV[x] = HFE[(x + sh + o1) & 127];
+        HNV[x] = HNE[(x + sh + o2) & 127];
+      }
+    }
+    return;
+  }
+  const sdepth = si - HS;
+  const seaw = sdepth < 40 ? (40 - sdepth) * 6 : 0;
+  const wph = WAVP[si];
+  pRip = seaw > 0;
+  pFlo = sdepth < st.fdm;
+  const pw = 3 + (sdepth >> 2) + st.gw;
+  const fth = st.fth;
+  const kx = 768 - sdepth * 8;
+  const fyi = ((si >> 1) * 37) & 255;
+  const fofs = st.of2 >> 8;
+  const rowN = ((si + (st.age >> 1)) & 127) << 6;
+  const ph = st.age >> 3;
+  const ag = st.age >> 4;
+  if (st.gs > 0) {
+    pGlo = xsi - sh - pw;
+    pGhi = xsi - sh + pw + 1;
+    if (pGlo < 0) pGlo = 0;
+    if (pGhi > W) pGhi = W;
+  }
+  for (let x = 0; x < W; x++) {
+    const xx = x + sh;
+    const ad = xx > xsi ? xx - xsi : xsi - xx;
+    const lit = LITX[ad > 63 ? 63 : ad];
+    LX[x] = lit;
+    if (pRip) RPT[x] = ((NZC[(xx * 3 + wph + ph) & 255] * seaw) >> 8) * lit;
+    if (x >= pGlo && x < pGhi) {
+      if (ad < pw) {
+        const nz = NZ2[rowN | (((xx >> 1) + ag) & 63)];
+        const pg = (PATH[ad * 2 > 63 ? 63 : ad * 2] * st.gs) >> 8;
+        const thr = 170 + ad * 7 - st.gw;
+        GLV[x] = (pg << 4) + (nz > thr ? (nz - thr) * st.gs : 0);
+      } else GLV[x] = 0;
+    }
+    if (pFlo) {
+      const a = NZC[((((xx + fofs) * kx) >> 8) + fyi) & 255] - fth;
+      FA[x] = a <= 0 ? 0 : a > 64 ? 256 : a * 4;
+    }
+  }
+}
+
 function chanRow(c, y) {
   const st = S;
   const s = SR[c][y];
-  const sea = SR[1][y] >= HSQ;
+  const sea = pSea;
   let si = s >> 8;
   if (sea) {
     if (si < HS) si = HS;
   } else if (si >= HS) si = HS - 1;
   let gi = si;
   if (!sea) {
-    gi += S.sk;
+    gi += st.sk;
     gi = gi < 0 ? 0 : gi > HS - 1 ? HS - 1 : gi;
   }
   const base = GRAD[c][gi];
   const o0 = y * W * 3 + c;
   const dy4 = (s - st.ysq) >> 4;
   const fSun = !sea && dy4 < 448 && dy4 > -448;
-  let bi = -1;
-  if (!sea) for (let b = 0; b < 4; b++) if (si >= CT[b] && si < CT[b] + 11) bi = b;
   const fO = !sea && s > HSQ - 30 * 256;
-  const fG = sea;
-  if (!(fSun || bi >= 0 || fO || fG)) {
+  if (!(fSun || pBi >= 0 || fO || sea)) {
     for (let x = 0; x < W; x++) FB[o0 + x * 3] = base;
     return;
   }
+  for (let x = 0; x < W; x++) RV[x] = base;
   const sh = SHX[y];
-  const xs4 = st.xsq;
-  const tcc = st.tc[c];
-  const farc = st.far[c],
-    nearc = st.near[c],
-    rimc = st.rim[c];
-  const glc = st.glit[c];
-  const xsi = xs4 >> 4;
-  const gcc = st.gcol[c];
-  let rowBand = 0,
-    cdk = 0,
-    clt = 0,
-    cof = 0;
-  if (bi >= 0) {
-    rowBand = (CLB[si - CT[bi]] * CAL[bi]) >> 8;
-    cdk = st.cd[bi][c];
-    clt = st.cl[bi][c];
-    cof = ((st.ofc * CSP[bi]) >> 18) + CPH[bi];
-  }
-  const sdepth = si - HS;
-  const seaw = sea ? (sdepth < 40 ? ((40 - sdepth) * 6) : 0) : 0;
-  const wph = WAVP[si];
-  const sc = st.sea[c];
-  const fl = sea && sdepth < st.fdm;
-  const kx = 768 - sdepth * 8;
-  const fyi = ((si >> 1) * 37) & 255;
-  const fofs = st.of2 >> 8;
-  for (let x = 0; x < W; x++) {
-    const xx = x + sh;
-    let v = base;
-    if (!sea) {
-      if (fSun) {
-        const dx4 = xx * 16 + 8 - xs4;
+  if (fSun) {
+    const xs4 = st.xsq;
+    const tcc = st.tc[c];
+    const gcc = st.gcol[c];
+    const rem = R2MAX - ((dy4 * dy4) >> 8);
+    if (rem > 0) {
+      const half = HXT[rem];
+      let lo = ((xs4 - half - 8) >> 4) - sh - 1;
+      let hi = ((xs4 + half - 8) >> 4) - sh + 2;
+      if (lo < 0) lo = 0;
+      if (hi > W) hi = W;
+      for (let x = lo; x < hi; x++) {
+        const dx4 = (x + sh) * 16 + 8 - xs4;
         const r2 = (dx4 * dx4 + dy4 * dy4) >> 8;
         if (r2 < R2MAX) {
-          v += (GLOW[c][r2] * gcc) >> 8;
+          let v = base + ((GLOW[c][r2] * gcc) >> 8);
           const disc = (DISC[c][r2] * tcc) >> 8;
           v += ((disc - v) * COV[r2]) >> 8;
-        }
-      }
-      if (bi >= 0) {
-        const n = NZC[((xx >> 1) + cof) & 255];
-        const al = (n * rowBand) >> 8;
-        if (al > 0) {
-          const lit = LITX[Math.min(63, Math.abs(xx - xsi))];
-          const col = cdk + (((clt - cdk) * lit) >> 8);
-          v += ((col - v) * al) >> 8;
-        }
-      }
-      if (fO) {
-        const hf = HFE[(xx + (st.of1 >> 8)) & 127];
-        if (hf > 0) {
-          const d = s - (HSQ - hf);
-          if (d > 0) {
-            const cv = d > 256 ? 256 : d;
-            let col = farc;
-            if (d < 400) col += ((400 - d) * rimc) >> 9;
-            v += (((col > 255 ? 255 : col) - v) * cv) >> 8;
-          }
-        }
-        const hn = HNE[(xx + (st.of2 >> 8)) & 127];
-        if (hn > 0) {
-          const d = s - (HSQ - hn);
-          if (d > 0) {
-            const cv = d > 256 ? 256 : d;
-            let col = nearc;
-            if (d < 340) col += ((340 - d) * rimc) >> 10;
-            v += (((col > 255 ? 255 : col) - v) * cv) >> 8;
-          }
-        }
-      }
-    } else {
-      const ad = Math.abs(xx - xsi);
-      if (seaw > 0) {
-        const n = NZC[((xx * 3) + wph + (st.age >> 3)) & 255];
-        const lit = LITX[ad > 63 ? 63 : ad];
-        v += (((n * seaw) >> 8) * ((lit * sc) >> 8)) >> 9;
-      }
-      if (st.gs > 0) {
-        const pw = 3 + (sdepth >> 2) + st.gw;
-        if (ad < pw) {
-          const nz = NZ2[(((si + (st.age >> 1)) & 127) << 6) | (((xx >> 1) + (st.age >> 4)) & 63)];
-          const pg = (PATH[Math.min(63, ad * 2)] * st.gs) >> 8;
-          v += (pg * glc) >> 10;
-          const thr = 170 + ad * 7 - st.gw;
-          if (nz > thr) v += ((((nz - thr) * glc) >> 6) * st.gs) >> 8;
-        }
-      }
-      if (fl) {
-        const a = NZC[((((xx + fofs) * kx) >> 8) + fyi) & 255] - st.fth;
-        if (a > 0) {
-          const al = a > 64 ? 256 : a * 4;
-          const col = farc + ((rimc * LITX[ad > 63 ? 63 : ad]) >> 9);
-          v += ((col - v) * al) >> 8;
+          RV[x] = v;
         }
       }
     }
+  }
+  if (pBi >= 0) {
+    const cdk = st.cd[pBi][c];
+    const clt = st.cl[pBi][c];
+    for (let x = 0; x < W; x++) {
+      const al = CA[x];
+      if (al > 0) {
+        const col = cdk + (((clt - cdk) * LX[x]) >> 8);
+        RV[x] += ((col - RV[x]) * al) >> 8;
+      }
+    }
+  }
+  if (fO) {
+    const farc = st.far[c],
+      nearc = st.near[c],
+      rimc = st.rim[c];
+    for (let x = 0; x < W; x++) {
+      let v = RV[x];
+      const hf = HFV[x];
+      if (hf > 0) {
+        const d = s - (HSQ - hf);
+        if (d > 0) {
+          const cv = d > 256 ? 256 : d;
+          let col = farc;
+          if (d < 400) col += ((400 - d) * rimc) >> 9;
+          v += (((col > 255 ? 255 : col) - v) * cv) >> 8;
+        }
+      }
+      const hn = HNV[x];
+      if (hn > 0) {
+        const d = s - (HSQ - hn);
+        if (d > 0) {
+          const cv = d > 256 ? 256 : d;
+          let col = nearc;
+          if (d < 340) col += ((340 - d) * rimc) >> 10;
+          v += (((col > 255 ? 255 : col) - v) * cv) >> 8;
+        }
+      }
+      RV[x] = v;
+    }
+  }
+  if (sea) {
+    const sc = st.sea[c];
+    const glc = st.glit[c];
+    if (pRip) for (let x = 0; x < W; x++) RV[x] += (RPT[x] * sc) >> 17;
+    for (let x = pGlo; x < pGhi; x++) RV[x] += (GLV[x] * glc) >> 14;
+    if (pFlo) {
+      const farc = st.far[c],
+        rimc = st.rim[c];
+      for (let x = 0; x < W; x++) {
+        const a = FA[x];
+        if (a > 0) {
+          const col = farc + ((rimc * LX[x]) >> 9);
+          RV[x] += ((col - RV[x]) * a) >> 8;
+        }
+      }
+    }
+  }
+  for (let x = 0; x < W; x++) {
+    const v = RV[x];
     FB[o0 + x * 3] = v < 0 ? 0 : v > 255 ? 255 : v;
   }
 }
@@ -653,7 +737,10 @@ function chanRow(c, y) {
 export function draw(display, params) {
   if (!params.st || !params.st.built) update(0, null, params);
   S = params.st;
-  for (let y = 0; y < H; y++) for (let c = 0; c < 3; c++) chanRow(c, y);
+  for (let y = 0; y < H; y++) {
+    rowPrep(y);
+    for (let c = 0; c < 3; c++) chanRow(c, y);
+  }
   for (let y = 0; y < H; y++) {
     const o0 = y * W * 3;
     for (let x = 0; x < W; x++) {
