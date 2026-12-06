@@ -31,12 +31,23 @@ const LM = 52; // the middle water level, in bed units (0 sea floor, 255 high ma
 const LAGPH = 82; // Q16 of the tide's phase in 0.1 s: 80 s a cycle
 const DAMPLAG = 4100; // how long ago the damp sheen looks back, Q16 of a cycle: about 6 s
 
-// sine in Q14, 1024 steps a turn
+// sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers (within 0.2%),
+// so that the table is the same bit for bit on the device and in the browser
 const SIN = new Int32Array(1024);
-for (let i = 0; i < 1024; i++) SIN[i] = Math.round(Math.sin((i * 2 * Math.PI) / 1024) * 16384);
-// distance in quarter LEDs from a squared distance in LEDs
+for (let i = 0; i < 512; i++) {
+  const v = i * (512 - i);
+  const q = Math.floor((v * 262144) / (1310720 - 4 * v));
+  SIN[i] = q;
+  SIN[i + 512] = -q;
+}
+// distance in quarter LEDs from a squared distance in LEDs: round(sqrt(16 n)) by integers
 const SQ = new Uint8Array(512);
-for (let i = 0; i < 512; i++) SQ[i] = Math.min(255, Math.round(Math.sqrt(i) * 4));
+for (let n = 0; n < 512; n++) {
+  let k = 0;
+  while ((k + 1) * (k + 1) <= 16 * n) k++;
+  if (16 * n - k * k > k) k++;
+  SQ[n] = k > 255 ? 255 : k;
+}
 // a bank's profile, 255 at the foot of the slope to 0 at its top, in 64 steps
 const BANK = new Uint8Array(65);
 for (let i = 0; i <= 64; i++) BANK[i] = 255 - (((i * i * (192 - 2 * i) * 255) / 262144) | 0);
@@ -134,9 +145,7 @@ function build(seed) {
     }
     TIDE[i] = s;
   }
-  // the creeks
-  cut.fill(0);
-  lag.fill(255);
+  // the creeks: grown again from the generator's next draws until the tree is neither bare nor a thicket
   let rs = seed >>> 0 || 1;
   const rnd = () => {
     rs ^= rs << 13; rs >>>= 0;
@@ -144,6 +153,11 @@ function build(seed) {
     rs ^= rs << 5; rs >>>= 0;
     return rs;
   };
+  let reach = 0;
+  for (let attempt = 0; attempt < 8; attempt++) {
+  cut.fill(0);
+  lag.fill(255);
+  reach = 0;
   const queue = [];
   let qi = 0;
   const x0 = 22 + (rnd() % 20);
@@ -212,19 +226,22 @@ function build(seed) {
           if (ax >= 0 && ax < W && ay >= 0 && ay < H && cut[ay * W + ax] > 60) {
             let mine = false;
             for (const t of trail) if ((t[0] - ax) * (t[0] - ax) + (t[1] - ay) * (t[1] - ay) < 30) { mine = true; break; }
-            if (!mine) { splat(px, py, s, o); break; }
+            if (!mine) { splat(px, py, s, o); reach++; break; }
           }
         }
         splat(px, py, s, o);
+        reach++;
         trail.push([px, py]);
         if (trail.length > 14) trail.shift();
       }
-      if (o < 4 && steps > 6 && rnd() % PROB[o] === 0 && queue.length < 200) {
+      if (o < 4 && steps > 6 && rnd() % PROB[o] === 0 && queue.length < 100) {
         const side = (rnd() & 1) ? 1 : -1;
         const off = o === 1 ? 110 + (rnd() % 90) : 80 + (rnd() % 60);
         queue.push({ ph: rnd() & 1023, x, y, h: (h + side * off) & 1023, o: o + 1, left: LEN[o + 1] - (rnd() % 12), s });
       }
     }
+  }
+  if (reach >= 750 && reach <= 1400) break;
   }
   // the flood spreads over the flats from the creeks, 0.3 s a LED across, 0.4 on the diagonal
   const relax = (i, j, c) => {
@@ -257,7 +274,7 @@ function newState() {
   return {
     built: false,
     tide: 0x1e000000,
-    aA: 0x40000000, aB: 0x90000000, cA: 0x20000000, cB: 0xb0000000, r1: 0, r2: 0x55555555,
+    aA: 0x40000000, aB: 0x90000000, cA: 0x20000000, cB: 0xb0000000, r1: 0, r2: 0x55555555, r3: 0xaaaaaaaa,
     inc: 256, ra: 70, sun: 0, wind: 64,
   };
 }
@@ -279,7 +296,7 @@ export function update(dt, input, params) {
   st.inc = Math.floor(256 + k1 * 166);
   st.ra = Math.floor(50 + (k2 - 1) * 50);
   st.sun = Math.floor(k3 * 256);
-  st.wind = Math.floor(k4 * 256);
+  st.wind = Math.floor(80 + k4 * 176);
 
   const us = Math.round(dt * 1e6);
   st.tide = (st.tide + Math.imul(us, 54)) >>> 0;
@@ -287,16 +304,17 @@ export function update(dt, input, params) {
   st.aB = (st.aB + Math.imul(us, 38)) >>> 0;
   st.cA = (st.cA + Math.imul(us, 29)) >>> 0;
   st.cB = (st.cB - Math.imul(us, 17)) >>> 0;
-  st.r1 = (st.r1 + Math.imul(us, 537)) >>> 0;
-  st.r2 = (st.r2 - Math.imul(us, 416)) >>> 0;
+  st.r1 = (st.r1 + Math.imul(us, 1311)) >>> 0;
+  st.r2 = (st.r2 - Math.imul(us, 977)) >>> 0;
+  st.r3 = (st.r3 + Math.imul(us, 733)) >>> 0;
 }
 
 // the sky in row y, three stops by the sun
 const SKY = [
   // sun at -1, 0, 1: foot, middle, head
-  [[255, 92, 64], [150, 56, 110], [28, 26, 78]],
-  [[255, 170, 70], [230, 110, 90], [70, 70, 150]],
-  [[230, 238, 245], [170, 205, 235], [96, 150, 220]],
+  [[255, 96, 56], [168, 44, 104], [34, 20, 90]],
+  [[255, 188, 72], [255, 118, 70], [140, 60, 150]],
+  [[255, 244, 226], [120, 196, 255], [40, 120, 245]],
 ];
 
 export function draw(display, params) {
@@ -308,7 +326,7 @@ export function draw(display, params) {
   const A = 150 + ((70 * SIN[st.aA >>> 22]) >> 14) + ((36 * SIN[st.aB >>> 22]) >> 14);
   const ra = (st.ra * A) >> 8;
   const cA = st.cA >>> 22, cB = st.cB >>> 22;
-  const p1 = st.r1 >>> 23, p2 = st.r2 >>> 23;
+  const pw1 = st.r1 >>> 22, pw2 = st.r2 >>> 22, pw3 = st.r3 >>> 22;
   const wind = st.wind;
   const light = st.sun < 0 ? 170 + (((st.sun + 256) * 86) >> 8) : 256 + ((st.sun * 60) >> 8);
 
@@ -334,6 +352,7 @@ export function draw(display, params) {
   for (let y = 0; y < H; y++) {
     const sr = SKR[y * 3], sg = SKR[y * 3 + 1], sb = SKR[y * 3 + 2];
     const ramp0 = RAMP[y];
+    const wx1 = (y * 110 + pw1) & 1023, wx2 = (y * 82 + pw2) & 1023, wx3 = (y * -68 + pw3) & 1023;
     const fnRow = (y >> 1) * (W >> 1);
     // glare of the low sun spreads up from the foot
     const glare = 255 - ((127 - y) * 2 > 255 ? 255 : (127 - y) * 2);
@@ -370,12 +389,14 @@ export function draw(display, params) {
           const c2 = -ck > 80 ? 255 : (-ck * 255) / 80 | 0;
           sr0 = sr - ((sr * c2) >> 10); sg0 = sg - ((sg * c2) >> 9); sb0 = sb - ((sb * c2) >> 10);
         }
-        const kd = 256 - (dd > 160 ? 160 : dd);
+        const kd = 256 - (((dd > 160 ? 160 : dd) * 5) >> 3);
         const kk = (shade * kd) >> 8;
         sr0 = (sr0 * kk) >> 8; sg0 = (sg0 * kk) >> 8; sb0 = (sb0 * kk) >> 8;
-        r += ((sr0 - r) * refl) >> 8;
-        g += ((sg0 - g) * refl) >> 8;
-        bl += ((sb0 - bl) * refl) >> 8;
+        // shallow water shows the mud through it, deep water holds the sky
+        const rf = (refl * (dd > 14 ? 14 : dd) * 73) >> 10;
+        r += ((sr0 - r) * rf) >> 8;
+        g += ((sg0 - g) * rf) >> 8;
+        bl += ((sb0 - bl) * rf) >> 8;
         // a gold glare where the low sun is, on the water at the foot
         const gl0 = (glare * glare) >> 8;
         if (gl0 > 0) {
@@ -389,22 +410,22 @@ export function draw(display, params) {
           const f = ((lim - dd) * 255 / lim) | 0;
           r += ((255 - r) * f) >> 8; g += ((236 - g) * f) >> 8; bl += ((200 - bl) * f) >> 8;
         }
-        // glints
-        const q1 = (x * 16 + p1) & 511, q2 = (x * 24 + p2) & 511;
-        const a1 = RIP[((y & 31) << 5) + (q1 >> 4)], a2 = RIP[(((y * 3) & 31) << 5) + (q2 >> 4)];
-        const v = (a1 * a2) >> 8;
-        const thr = 190 - (wind >> 2);
-        if (v > thr) {
-          const gl = ((v - thr) * (wind + 40) * glare) >> 14;
-          const g2 = gl > 255 ? 255 : gl;
-          r += ((255 - r) * g2) >> 8; g += ((240 - g) * g2) >> 8; bl += ((210 - bl) * g2) >> 8;
+        // glints: where three travelling waves crest together
+        if (wind > 0) {
+          const sum = SIN[(wx1 + x * 23) & 1023] + SIN[(wx2 - x * 31) & 1023] + SIN[(wx3 + x * 14) & 1023];
+          const thr = 38000 - wind * 22;
+          if (sum > thr) {
+            const gl = ((sum - thr) * ((wind >> 1) + 96) * glare) >> 21;
+            const g2 = gl > 255 ? 255 : gl;
+            r += ((255 - r) * g2) >> 8; g += ((240 - g) * g2) >> 8; bl += ((210 - bl) * g2) >> 8;
+          }
         }
       } else {
         const bi = b * 3;
         const tex = RIP[((y + 7) & 31) * 32 + ((x + 5) & 31)] - 128;
         const k = (light * shade) >> 8;
         r = (DRY[bi] * k) >> 8; g = (DRY[bi + 1] * k) >> 8; bl = (DRY[bi + 2] * k) >> 8;
-        const m = 256 + (tex >> 2);
+        const m = 256 + (tex >> 2) + (SIN[(b * 19) & 1023] >> 9);
         r = (r * m) >> 8; g = (g * m) >> 8; bl = (bl * m) >> 8;
         // damp sheen: at the water's edge, and where the water stood a few seconds ago
         const dry = -d;
