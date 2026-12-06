@@ -136,7 +136,7 @@ function newState() {
     bp: new Uint32Array([0x10000000, 0x80000000, 0x30000000, 0xe0000000, 0x55000000, 0x20000000, 0xa0000000, 0x66000000, 0xc0000000, 0x04000000]),
     bx: new Int32Array(5), by: new Int32Array(5), bi: new Int32Array(5), bs: new Int32Array(5),
     shipOn: 0, shipX: 0, shipDir: 1, shipOff: 14, shipAcc: 0, shipUs: 45000000,
-    FB: new Uint8Array(W * H * 3),
+    FB: new Uint8Array(W * H * 3), OUT: new Uint8Array(W * H * 3), primed: 0, fc: 0,
   };
 }
 
@@ -225,7 +225,7 @@ export function update(dt, input, params) {
   const tq = (st.tanq * (256 + ((SIN[(st.bq[4] >>> 20) & 4095] * 70) >> 14))) >> 8;
   // the ellipse the beams sweep is not quite fixed: the lantern sways on its tower
   const fx = FPX + ((SIN[(st.bq[6] >>> 20) & 4095] * 14) >> 14);
-  const pe = st.perch + ((SIN[(st.bq[5] >>> 20) & 4095] * 9) >> 14);
+  const pe = clampi(st.perch + ((SIN[(st.bq[5] >>> 20) & 4095] * 9) >> 14), 5, 200);
   for (let i = 0; i < 4; i++) {
     if (i >= n) { st.BGAIN[i] = 0; continue; }
     const a = (a0 + ((i * 4096 / n) | 0) + ((SIN[(st.bp[i] >>> 20) & 4095] * 330) >> 14)) & 4095; // each panel sits a little off true
@@ -273,7 +273,10 @@ export function update(dt, input, params) {
   const FG = st.FG;
   const wx = (p[1] >>> 16) * 3, wy = (p[2] >>> 20);
   const yh = st.yh;
+  // the fog moves slowly, so every other row of the grid is made in a frame
+  const fa = st.primed ? 1 : 0;
   for (let j = 0; j < 65; j++) {
+    if (fa && ((j + st.fc) & 1)) continue;
     const y = j * 2;
     for (let i = 0; i < 33; i++) {
       const x = i * 2;
@@ -324,6 +327,8 @@ export function draw(display, params) {
   const BUX = st.BUX, BUY = st.BUY, BKAP = st.BKAP, BGAIN = st.BGAIN;
   const W0 = 20;
 
+  // a LED is shaded every second frame in the air and every fourth over the water, and keeps what it had between
+  const fc = st.fc;
   for (let y = 0; y < H; y++) {
     const ry = y - LY;
     const sea = y >= yh;
@@ -337,7 +342,8 @@ export function draw(display, params) {
       const t = clampi(y - yh, 0, 40);
       br = 2; bg = 6 + (t >> 4); bb = 14 + (t >> 3);
     }
-    for (let x = 0; x < W; x++) {
+    const xs = !st.primed ? 1 : sea ? 4 : 2;
+    for (let x = !st.primed ? 0 : sea ? ((y << 1) + fc) & 3 : (y + fc) & 1; x < W; x += xs) {
       const rx = x - LX;
       const fogv = fogAt(FG, x, y);
       let r = br, g = bg, b = bb;
@@ -417,6 +423,12 @@ export function draw(display, params) {
     }
   }
 
+  st.primed = 1;
+  st.fc = (fc + 1) & 3;
+  // the layer that stays between frames is copied before the stars, tower, ship and lantern room go over it
+  const O = st.OUT;
+  O.set(FB);
+
   // stars, only where the air is clear
   const sv = (clear * clear) >> 8;
   if (sv > 4) {
@@ -425,9 +437,9 @@ export function draw(display, params) {
       const tw = 200 + (SIN[((p[4] >>> 20) + STP[i] * 16) & 4095] >> 7);
       const bri = (((STB[i] * tw) >> 8) * sv) >> 8;
       const f = (STY[i] * W + STX[i]) * 3;
-      FB[f] = clampi(FB[f] + ((bri * 200) >> 8), 0, 255);
-      FB[f + 1] = clampi(FB[f + 1] + ((bri * 220) >> 8), 0, 255);
-      FB[f + 2] = clampi(FB[f + 2] + bri, 0, 255);
+      O[f] = clampi(O[f] + ((bri * 200) >> 8), 0, 255);
+      O[f + 1] = clampi(O[f + 1] + ((bri * 220) >> 8), 0, 255);
+      O[f + 2] = clampi(O[f + 2] + bri, 0, 255);
     }
   }
 
@@ -444,21 +456,21 @@ export function draw(display, params) {
       if (cov === 0) continue;
       const f = (y * W + x) * 3;
       const haze = (phi * 7) >> 8;
-      FB[f] = (FB[f] * (255 - cov) + haze * cov) >> 8;
-      FB[f + 1] = (FB[f + 1] * (255 - cov) + (haze + 2) * cov) >> 8;
-      FB[f + 2] = (FB[f + 2] * (255 - cov) + (haze + 4) * cov) >> 8;
+      O[f] = (O[f] * (255 - cov) + haze * cov) >> 8;
+      O[f + 1] = (O[f + 1] * (255 - cov) + (haze + 2) * cov) >> 8;
+      O[f + 2] = (O[f + 2] * (255 - cov) + (haze + 4) * cov) >> 8;
     }
   }
   // the lantern lights the top of the tower, and the gallery under it
   for (let y = topT; y < topT + 22 && y < yh; y++) {
     for (let x = LX - 7; x <= LX + 7; x++) {
       const f = (y * W + x) * 3;
-      if (FB[f] > 40) continue;
+      if (O[f] > 40) continue;
       const d2 = (x - LX) * (x - LX) + (y - LY) * (y - LY);
       const tl = GLOWT[clampi((d2 * 45) >> 8, 0, 1023)] >> 2;
-      FB[f] = clampi(FB[f] + ((tl * 230) >> 8), 0, 255);
-      FB[f + 1] = clampi(FB[f + 1] + ((tl * 170) >> 8), 0, 255);
-      FB[f + 2] = clampi(FB[f + 2] + ((tl * 100) >> 8), 0, 255);
+      O[f] = clampi(O[f] + ((tl * 230) >> 8), 0, 255);
+      O[f + 1] = clampi(O[f + 1] + ((tl * 170) >> 8), 0, 255);
+      O[f + 2] = clampi(O[f + 2] + ((tl * 100) >> 8), 0, 255);
     }
   }
   // a ship
@@ -468,9 +480,9 @@ export function draw(display, params) {
     const put = (x, y, rr, gg, bb, k) => {
       if (x < 0 || x >= W || y < 0 || y >= H) return;
       const f = (y * W + x) * 3;
-      FB[f] = (FB[f] * (255 - k) + rr * k) >> 8;
-      FB[f + 1] = (FB[f + 1] * (255 - k) + gg * k) >> 8;
-      FB[f + 2] = (FB[f + 2] * (255 - k) + bb * k) >> 8;
+      O[f] = (O[f] * (255 - k) + rr * k) >> 8;
+      O[f + 1] = (O[f + 1] * (255 - k) + gg * k) >> 8;
+      O[f + 2] = (O[f + 2] * (255 - k) + bb * k) >> 8;
     };
     for (let i = -4; i <= 4; i++) put(sx + i, sy, 2, 3, 6, 235);
     for (let i = -3; i <= 4 - (dir < 0 ? 1 : 0) - (dir > 0 ? 0 : 0); i++) put(sx + i * dir, sy - 1, 2, 3, 6, 235);
@@ -487,23 +499,23 @@ export function draw(display, params) {
       const f = (y * W + x) * 3;
       const bar = x === LX - 2 || x === LX + 2;
       const k = bar ? 90 : 255;
-      FB[f] = (255 * k) >> 8; FB[f + 1] = (232 * k) >> 8; FB[f + 2] = (170 * k) >> 8;
+      O[f] = (255 * k) >> 8; O[f + 1] = (232 * k) >> 8; O[f + 2] = (170 * k) >> 8;
     }
   }
   for (let y = LY - 8; y < LY - 4; y++) {
     const hw = 1 + (y - (LY - 8)) * 1;
     for (let x = LX - hw; x <= LX + hw; x++) {
       const f = (y * W + x) * 3;
-      FB[f] = 4; FB[f + 1] = 6; FB[f + 2] = 10;
+      O[f] = 4; O[f + 1] = 6; O[f + 2] = 10;
     }
   }
   for (let x = LX - 5; x <= LX + 5; x++) {
     const f = ((LY + 4) * W + x) * 3;
-    FB[f] = 5; FB[f + 1] = 7; FB[f + 2] = 11;
+    O[f] = 5; O[f + 1] = 7; O[f + 2] = 11;
   }
 
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const f = (y * W + x) * 3;
-    display.setPixel(x, y, FB[f], FB[f + 1], FB[f + 2]);
+    display.setPixel(x, y, O[f], O[f + 1], O[f + 2]);
   }
 }
