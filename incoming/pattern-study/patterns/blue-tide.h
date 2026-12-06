@@ -78,7 +78,7 @@ const int STOPS[7][4] = {
 };
 
 // what wanders: init, low, high, shortest and longest stay in steps
-const int NW = 8;
+const int NW = 12;
 const int WI[NW][5] = {
     {0, -14, 14, 600, 1500},
     {0, -50, 50, 500, 1300},
@@ -88,11 +88,15 @@ const int WI[NW][5] = {
     {256, 150, 256, 600, 1500},
     {48, 36, 72, 800, 1800},
     {220, 150, 256, 700, 1700},
+    {192, 100, 290, 600, 1500},
+    {192, 100, 290, 700, 1700},
+    {256, 120, 400, 500, 1400},
+    {256, 120, 400, 600, 1600},
 };
 
 bool built = false;
 int acc = 0;
-uint32_t tick = 0, sa = 0, sb = 0, pa = 0, pb = 0;
+uint32_t tick = 0, sa = 0, sb = 0, pa = 0, pb = 0, wpc = 0, wpr = 0, wpd = 0, wpe = 0;
 int wf[NW], wt[NW], wk[NW], wd[NW];
 int hk = 15, k1q = 128, k2q = 128, k3q = 128, fa = 364, fb = 455, lamK = -1, palHk = -1;
 int tA = 0, tB = 0, kxA = 0, kxB = 0, hwA = 100, hwB = 60, rich = 256;
@@ -316,12 +320,20 @@ void step() {
   const int s1 = (u * v) >> 15;
   const int s2 = (s1 * s1) >> 15;
   const int hbase = 28 + ((k1q * 150) >> 8);
-  const int setf = 150 + ((s2 * 106) >> 15);
+  const int setf = 185 + ((s2 * 71) >> 15);
   hwA = (hbase * setf) >> 8;
   hwB = (hwA * wv(3)) >> 8;
   rich = wv(5);
   kxA = 36 + (((k3q - 128) * 70) >> 7) + wv(0);
   kxB = -((kxA * 3) >> 2) + wv(1);
+  wpc += (uint32_t)wv(8);
+  wpr += (uint32_t)wv(9);
+  wpd += (uint32_t)wv(10);
+  wpe += (uint32_t)wv(11);
+  const int wcp = (int)(wpc >> 8);
+  const int wrp = (int)(wpr >> 8);
+  const int wdp = (int)(wpd >> 8);
+  const int wep = (int)(wpe >> 8);
   // the sandbar, cut by the rips
   const int per = wv(6);
   const int chd = wv(7);
@@ -334,9 +346,9 @@ void step() {
     const int m8 = m >> 5;
     const int ch = (m8 * chd) >> 8;
     CHX[x] = ch;
-    WCX[x] = SIN[((x << 3) + (int)((tick * 3u) >> 2)) & 1023] >> 5;
+    WCX[x] = (SIN[((x << 3) + wcp) & 1023] >> 4) + (SIN[((x * 20) + wdp) & 1023] >> 4);
   }
-  for (int y = 0; y < FRAME_H; y++) WRY[y] = SIN[((y * 5) + (int)(tick >> 2) * 3) & 1023] >> 5;
+  for (int y = 0; y < FRAME_H; y++) WRY[y] = (SIN[((y * 5) + wrp) & 1023] >> 4) + (SIN[((y * 13) + wep) & 1023] >> 4);
   // the swash
   const int ps = (tA - PHIA[YS]) & 4095;
   for (int x = 0; x < FRAME_W; x++) {
@@ -367,7 +379,7 @@ void setup() {
   lamK = -1;
   palHk = -1;
   tick = 0;
-  sa = sb = pa = pb = 0;
+  sa = sb = pa = pb = wpc = wpr = wpd = wpe = 0;
   tA = tB = kxA = kxB = 0;
   hwA = 100;
   hwB = 60;
@@ -386,6 +398,10 @@ void setup() {
   pb = rnd();
   sa = rnd() & 0xfffffu;
   sb = rnd() & 0xfffffu;
+  wpc = rnd();
+  wpr = rnd();
+  wpd = rnd();
+  wpe = rnd();
   for (int i = 0; i < NW; i++) {
     wf[i] = WI[i][1] + rr(WI[i][2] - WI[i][1]);
     wt[i] = WI[i][1] + rr(WI[i][2] - WI[i][1]);

@@ -243,6 +243,10 @@ const WI = [
   [256, 150, 256, 600, 1500], // 5 how rich the plankton are, Q8
   [48, 36, 72, 800, 1800], // 6 how far apart the rip channels are, LEDs
   [220, 150, 256, 700, 1700], // 7 how deep the rip channels are, Q8
+  [192, 100, 290, 600, 1500], // 8 how fast the wide bend along the shore turns, Q8 per step
+  [192, 100, 290, 700, 1700], // 9 how fast the wide bend across the swell turns
+  [256, 120, 400, 500, 1400], // 10 the tighter bend along the shore
+  [256, 120, 400, 600, 1600], // 11 the tighter bend across the swell
 ];
 const NW = WI.length;
 
@@ -280,6 +284,10 @@ function newState() {
     hwB: 60,
     rich: 256,
     palHk: -1,
+    wc: 0,
+    wr: 0,
+    wd: 0,
+    we: 0,
   };
 }
 
@@ -333,6 +341,10 @@ export function setup(params) {
   S.pb = rnd();
   S.sa = rnd() & 0xfffff;
   S.sb = rnd() & 0xfffff;
+  S.wc = rnd();
+  S.wr = rnd();
+  S.wd = rnd();
+  S.we = rnd();
   for (let i = 0; i < NW; i++) {
     const w = S.w[i];
     w.f = WI[i][1] + rr(WI[i][2] - WI[i][1]);
@@ -362,13 +374,21 @@ function step() {
   const s1 = (u * v) >> 15; // 0..32768
   const s2 = (s1 * s1) >> 15;
   const hbase = 28 + ((st.k1q * 150) >> 8);
-  const setf = 150 + ((s2 * 106) >> 15);
+  const setf = 185 + ((s2 * 71) >> 15);
   st.hwA = (hbase * setf) >> 8;
   st.hwB = (st.hwA * wv(3)) >> 8;
   st.rich = wv(5);
   // angle
   st.kxA = 36 + (((st.k3q - 128) * 70) >> 7) + wv(0);
   st.kxB = -((st.kxA * 3) >> 2) + wv(1);
+  st.wc = (st.wc + wv(8)) >>> 0;
+  st.wr = (st.wr + wv(9)) >>> 0;
+  const wcp = st.wc >>> 8;
+  const wrp = st.wr >>> 8;
+  st.wd = (st.wd + wv(10)) >>> 0;
+  st.we = (st.we + wv(11)) >>> 0;
+  const wdp = st.wd >>> 8;
+  const wep = st.we >>> 8;
   // the sandbar, cut by the rips
   const per = wv(6);
   const chd = wv(7);
@@ -381,9 +401,9 @@ function step() {
     const m8 = m >> 5; // 0..256
     const ch = (m8 * chd) >> 8;
     CHX[x] = ch;
-    WCX[x] = SIN[((x << 3) + ((tick * 3) >> 2)) & 1023] >> 5;
+    WCX[x] = (SIN[((x << 3) + wcp) & 1023] >> 4) + (SIN[((x * 20) + wdp) & 1023] >> 4);
   }
-  for (let y = 0; y < H; y++) WRY[y] = SIN[((y * 5) + (tick >> 2) * 3) & 1023] >> 5;
+  for (let y = 0; y < H; y++) WRY[y] = (SIN[((y * 5) + wrp) & 1023] >> 4) + (SIN[((y * 13) + wep) & 1023] >> 4);
   // the swash
   const ps = (st.tA - PHIA[YS]) & 4095;
   for (let x = 0; x < W; x++) {
