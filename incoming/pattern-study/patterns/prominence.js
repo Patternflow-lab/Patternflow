@@ -134,12 +134,12 @@ for (let i = 0; i < 24; i++) FLH[i] = Math.floor(255 / (1 + (i * i) / 14) + 0.5)
 const SPP = new Uint8Array(256);
 for (let i = 0; i < 256; i++) {
   const u = i / 255;
-  SPP[i] = Math.floor(255 * Math.pow(4 * u * (1 - u), 0.8) + 0.5);
+  SPP[i] = i < 170 ? Math.floor(255 * Math.pow(4 * (i / 170) * (1 - i / 170), 0.8) + 0.5) : 0;
 }
 // a spicule's width in the columns of its pair, and its own height and speed
 const SPH = new Uint8Array(32), SPR = new Uint8Array(32), SPO = new Uint8Array(32);
 for (let i = 0; i < 32; i++) {
-  SPH[i] = 5 + (hsh(i, 41) % 9);
+  SPH[i] = 3 + (hsh(i, 41) % 8);
   SPR[i] = 20 + (hsh(i, 77) % 55);
   SPO[i] = hsh(i, 5);
 }
@@ -210,8 +210,8 @@ function rnd(st) {
 }
 
 // where each slot's family sits among the others: a big arch, a middle one, small ones
-const SLOT_A = [282, 232, 176, 208, 150]; // multipliers on the span, Q8
-const SLOT_H = [256, 190, 120, 160, 98]; // and on the height, Q8
+const SLOT_A = [300, 190, 128, 166, 104]; // multipliers on the span, Q8
+const SLOT_H = [290, 168, 92, 132, 70]; // and on the height, Q8
 
 function spawn(st, i, kSpan) {
   const r = rnd(st), r2 = rnd(st);
@@ -280,7 +280,7 @@ function derive(st) {
     h += (h * s1) >> 17;
     let x = st.sX[i] + ((s2 * 22) >> 14);
     let g = st.sG[i];
-    let twAmp = 4 + ((tw * 44) >> 8); // sixteenths of a LED
+    let twAmp = 8 + ((tw * 72) >> 8); // sixteenths of a LED
     let turn = st.sTurn[i];
     const t = st.sT[i];
     if (m === 2) {
@@ -632,14 +632,14 @@ export function draw(display, params) {
       const n1 = NET[((y + oy1) & 63) * 64 + ((x + ox1) & 63)];
       const n2 = NET[((y * 2 + oy2) & 63) * 64 + ((x * 2 + ox2) & 63)];
       let v = (n1 * 160 + n2 * 96) >> 8; // 0..255
-      v = 40 + ((v * 120) >> 8);
-      const dk = 256 - Math.min(d * 9, 150);
+      v = 100 + ((((v * v) >> 8) * 260) >> 8);
+      const dk = 256 - Math.min(d * 6, 120);
       E[y * W + x] = (((v * dk) >> 8) * st.discK) >> 8;
     }
     for (let i = 1; i < 32; i++) {
       const y = lr - i;
       if (y < 0) break;
-      E[y * W + x] += (HAZE[i] * st.hazeK) >> 8;
+      E[y * W + x] += (HAZE[i] * st.hazeK) >> 9;
     }
   }
   // the spicules, a pair of columns each
@@ -653,8 +653,9 @@ export function draw(display, params) {
       for (let i = 0; i <= hs; i++) {
         const y = lr - i;
         if (y < 0) break;
-        const f = hs > 0 ? 255 - ((i * 255 / (hs + 1)) | 0) : 255;
-        const v = (f * (c === 0 ? 5 : 4) * (110 + (SPO[gi] >> 2))) >> 9;
+        const f0 = hs > 0 ? 255 - ((i * 255 / (hs + 1)) | 0) : 255;
+        const f = (f0 * f0) >> 8;
+        const v = (f * (c === 0 ? 4 : 3) * (90 + (SPO[gi] >> 3))) >> 9;
         E[y * W + x] += v;
       }
     }
@@ -674,7 +675,7 @@ export function draw(display, params) {
           if (x < 0 || x >= W) continue;
           const q = (dx * dx + 4 * dy * dy) >> 2;
           if (q >= 64) continue;
-          E[y * W + x] += (PLG[q] * g * 56) >> 14;
+          E[y * W + x] += (PLG[q] * g * 30) >> 14;
         }
       }
     }
@@ -688,7 +689,7 @@ export function draw(display, params) {
       const aj = (a0) => a0 + ((tj * st.spread) >> 8);
       const hj = (st.dH[i] * (256 + ((tj * 70) >> 8))) >> 8;
       const gt = (st.sGt[i * NT + j] * st.dG[i]) >> 8;
-      const gg = (gt * st.gainK) >> 8;
+      const gg = (gt * st.gainK * 410) >> 16;
       const tph = (st.sPh[i * NT + j] + (p[1] >>> 20)) & 4095;
       const fph = (p[0] >>> 20) + st.sPh[i * NT + j] * 3;
       drawThread(st, st.dX[i], st.dY[i], aj(st.dAL[i]), aj(st.dAR[i]), Math.max(hj, 96), st.dTw[i], st.dTn[i], tph, gg, fph);
