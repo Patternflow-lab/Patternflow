@@ -76,8 +76,10 @@ static const uint32_t LBV[3] = {41, 57, 29};
 static const int SURGE[13] = {0, 63, 127, 191, 255, 255, 255, 255, 255, 255, 170, 85, 0};
 static const int FLK[16] = {0, 256, 0, 0, 256, 0, 256, 256, 0, 256, 256, 256, 256, 256, 256, 256};
 
+// what is left of each lamp's light is kept for every second LED across, so a shadow is painted half as often
+constexpr int VS = 33;  // cells in a row: 32 and one past the edge, so the last LED has two to lie between
 constexpr int SEGL = 256;
-constexpr int AMAX = 1000;
+constexpr int AMAX = 720;
 constexpr int W0 = 10;
 constexpr int WK = 28;
 
@@ -156,7 +158,7 @@ void setup() {
     }
   }
   for (int k = 0; k < NCOL; k++) IR[k] = 65536 / CR[k];
-  if (!V) V = (uint8_t*)PFMem::alloc(W * H * 3);
+  if (!V) V = (uint8_t*)PFMem::alloc(VS * H * 3);
   if (!MK) MK = (uint8_t*)PFMem::alloc(W * H);
   if (!MC) MC = (uint16_t*)PFMem::alloc(W * H * 2);
   if (!MD) MD = (uint8_t*)PFMem::alloc(W * H);
@@ -300,7 +302,7 @@ static void shadow(uint8_t* v, int tm, int ccx, int ccy, int r, int ph, int llx,
       ymin = ccy + ty - rm;
       ymax = ccy + ty + rm;
     }
-    const int x0 = clampi(xmin >> 4, 0, W - 1), x1 = clampi((xmax >> 4) + 1, 0, W - 1);
+    const int x0 = clampi(xmin >> 4, 0, W), x1 = clampi((xmax >> 4) + 1, 0, W);
     const int y0 = clampi(ymin >> 4, 0, H - 1), y1 = clampi((ymax >> 4) + 1, 0, H - 1);
     if (xmax < 0 || xmin > W * 16 || ymax < 0 || ymin > H * 16) continue;
     // a shadow that runs mostly down the panel is painted along the band it fills, not the box round it
@@ -313,8 +315,11 @@ static void shadow(uint8_t* v, int tm, int ccx, int ccy, int r, int ph, int llx,
     const bool slab = aax >= 4096;
     int sl0 = 0, sl1 = 0, ky = 0;
     if (slab) {
-      const int n0 = ((first ? -(rm + 8) : ulo) * 16384) / ax;
-      const int n1 = ((last ? A + rm + 8 : uhi) * 16384) / ax;
+      // the first piece starts as far behind the column as its disc reaches, the last ends as far past the top's
+      const int lo = single ? A - R2 - W0 - 8 : first ? -(r + W0 + 8) : ulo;
+      const int hi = last ? A + R2 + W0 + ((WK * A) >> 8) + 8 : uhi;
+      const int n0 = (lo * 16384) / ax;
+      const int n1 = (hi * 16384) / ax;
       sl0 = (n0 < n1 ? n0 : n1) - 16;
       sl1 = (n0 < n1 ? n1 : n0) + 16;
       ky = (ay * 65536) / ax;
@@ -336,11 +341,12 @@ static void shadow(uint8_t* v, int tm, int ccx, int ccy, int r, int ph, int llx,
         if (sb < xb) xb = sb;
         if (xa > xb) continue;
       }
+      xa += xa & 1;
       int dx = (xa << 4) + 8 - ccx;
       int ua = dx * ax + dy * ay;
       int va = dy * ax - dx * ay;
-      int p = y * W + xa;
-      for (int x = xa; x <= xb; x++, p++, dx += 16, ua += 16 * ax, va -= 16 * ay) {
+      int p = y * VS + (xa >> 1);
+      for (int x = xa; x <= xb; x += 2, p++, dx += 32, ua += 32 * ax, va -= 32 * ay) {
         const int u = ua >> 14;
         if (u < ulo || u >= uhi) continue;
         int d, w;
@@ -375,7 +381,7 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  memset(V, 255, W * H * 3);
+  memset(V, 255, VS * H * 3);
   memset(MK, 0, W * H);
   const int n = nc;
 
@@ -398,7 +404,7 @@ void draw() {
     for (int k = 0; k < n; k++) {
       const bool glass = GRK[k] < ng;
       const int tm = glass ? 256 - GT[GCOL[k]][i] : 256;
-      shadow(V + i * W * H, tm, cx[k], cy[k], CR[k], CH[k], lx[i], ly[i], lh[i]);
+      shadow(V + i * VS * H, tm, cx[k], cy[k], CR[k], CH[k], lx[i], ly[i], lh[i]);
     }
   }
   // the columns' own tops
@@ -436,7 +442,7 @@ void draw() {
   const uint16_t* e2 = etg[2];
   const int i0 = inv[0], i1 = inv[1], i2 = inv[2];
   const int wf0 = lg[0], wf1 = lg[1], wf2 = lg[2];
-  const int W2 = W * H;
+  const int W2 = VS * H;
   int P0[17], P1[17], P2[17];
   for (int y = 0; y < H; y++) {
     const int Y = (y << 4) + 8;
@@ -461,9 +467,14 @@ void draw() {
         const int X = (x << 4) + 8;
         const int a0 = t0 >> 2, a1 = t1 >> 2, a2 = t2 >> 2;
         const int fl = FL[p];
-        int r = (a0 * V[p] * fl) >> 16;
-        int g = (a1 * V[p + W2] * fl) >> 16;
-        int b = (a2 * V[p + 2 * W2] * fl) >> 16;
+        const int c = y * VS + (x >> 1);
+        const int h = x & 1;
+        const int v0 = h ? (V[c] + V[c + 1] + 1) >> 1 : V[c];
+        const int v1 = h ? (V[c + W2] + V[c + W2 + 1] + 1) >> 1 : V[c + W2];
+        const int v2 = h ? (V[c + 2 * W2] + V[c + 2 * W2 + 1] + 1) >> 1 : V[c + 2 * W2];
+        int r = (a0 * v0 * fl) >> 16;
+        int g = (a1 * v1 * fl) >> 16;
+        int b = (a2 * v2 * fl) >> 16;
         const int mk = MK[p];
         if (mk) {
           const int k = mk - 1, cov = MC[p], rr = MD[p];
