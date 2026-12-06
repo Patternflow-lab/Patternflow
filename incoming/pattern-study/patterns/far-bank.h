@@ -210,7 +210,10 @@ static uint32_t lcg() {
 
 static void spawn(int k, bool mid) {
   const uint32_t r = lcg();
-  const bool ferry = tq > 100 && (int)(lcg() & 255u) < (tq - 100) * 2;
+  int nf = 0;  // two ferries at most on the river at a time
+  for (int j = 0; j < NBT; j++)
+    if (ba[j] && bt[j]) nf++;
+  const bool ferry = nf < 2 && tq > 100 && (int)(lcg() & 255u) < (tq - 100) * 2;
   const int dir = (r & 1u) ? 1 : -1;
   const int yb = ferry ? Y0 + 34 + (int)(lcg() % 26u) : Y0 + 8 + (int)(lcg() % 44u);
   const int len = ferry ? 18 + ((yb - Y0) >> 3) : 5 + ((yb - Y0) >> 3);

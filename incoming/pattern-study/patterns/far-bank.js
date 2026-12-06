@@ -216,7 +216,9 @@ export function update(dt, input, params) {
   };
   const spawn = (k, mid) => {
     const r = lcg();
-    const ferry = st.tq > 100 && (lcg() & 255) < (st.tq - 100) * 2;
+    let nf = 0; // two ferries at most on the river at a time
+    for (let j = 0; j < NBT; j++) if (st.ba[j] && st.bt[j]) nf++;
+    const ferry = nf < 2 && st.tq > 100 && (lcg() & 255) < (st.tq - 100) * 2;
     const dir = r & 1 ? 1 : -1;
     const yb = ferry ? Y0 + 34 + (lcg() % 26) : Y0 + 8 + (lcg() % 44);
     const len = ferry ? 18 + ((yb - Y0) >> 3) : 5 + ((yb - Y0) >> 3);
