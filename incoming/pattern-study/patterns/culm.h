@@ -56,8 +56,8 @@ static const int LS[NL] = {8, 10, 14, 20, 28, 48};
 static const int LA[NL] = {90, 140, 205, 282, 384, 560};
 static const int LF[NL] = {110, 84, 58, 36, 20, 8};
 int IS[NL];
-static const int LIT[NL][3] = {{58, 120, 64}, {44, 100, 48}, {30, 78, 34}, {20, 54, 24}, {12, 34, 16}, {6, 18, 8}};
-static const int SHD[NL][3] = {{20, 50, 30}, {14, 38, 22}, {8, 26, 14}, {5, 16, 9}, {3, 9, 5}, {1, 4, 2}};
+static const int LIT[NL][3] = {{40, 86, 46}, {30, 70, 34}, {20, 52, 24}, {13, 36, 16}, {8, 24, 10}, {4, 12, 6}};
+static const int SHD[NL][3] = {{12, 30, 18}, {9, 22, 13}, {6, 16, 9}, {4, 11, 6}, {2, 7, 4}, {1, 3, 2}};
 
 int16_t BX[NC];
 int16_t WQ[NC];
@@ -82,6 +82,7 @@ int32_t RCP[256];
 int32_t RHW[1024];
 uint8_t GLT[1024];
 uint8_t BEAM[256];
+uint8_t LEAFT[1024];
 uint8_t BEAM2[256];
 uint8_t HR[256];
 uint8_t HG[256];
@@ -96,12 +97,13 @@ static uint8_t* BGFB = nullptr;  // the haze and the far ranks, a row at a time,
 static const int LTB[4] = {34, 92, 160, 232};
 constexpr int NF = 49;
 
+int LJX = 0;
 int SX = 0, SY = 0, GK = 0, BK = 0, BP1 = 0, BP2 = 0, RDY2 = 0, RRCP = 0, RRB = 0, ST_HZK = 0;
 
 static const int HAZE[3][7][4] = {
-  {{0, 3, 7, 4}, {50, 14, 34, 14}, {100, 70, 92, 36}, {150, 170, 160, 60}, {200, 235, 200, 100}, {235, 255, 236, 160}, {255, 255, 250, 220}},
-  {{0, 3, 9, 8}, {50, 12, 38, 28}, {100, 48, 100, 40}, {150, 130, 160, 40}, {200, 220, 205, 80}, {235, 255, 238, 160}, {255, 255, 252, 230}},
-  {{0, 3, 10, 12}, {50, 10, 44, 40}, {100, 36, 110, 76}, {150, 100, 170, 84}, {200, 190, 222, 130}, {235, 238, 248, 190}, {255, 255, 255, 240}},
+  {{0, 3, 7, 4}, {50, 12, 28, 12}, {100, 52, 70, 28}, {150, 128, 128, 52}, {200, 208, 184, 96}, {235, 250, 228, 160}, {255, 255, 250, 222}},
+  {{0, 3, 9, 8}, {50, 10, 32, 24}, {100, 40, 84, 40}, {150, 104, 138, 52}, {200, 190, 200, 96}, {235, 248, 240, 170}, {255, 255, 252, 232}},
+  {{0, 3, 10, 12}, {50, 9, 38, 34}, {100, 30, 96, 64}, {150, 84, 152, 80}, {200, 168, 214, 130}, {235, 230, 246, 196}, {255, 255, 255, 242}},
 };
 
 // the state: clocks in microseconds as 32-bit integers, the knobs as integers
@@ -208,6 +210,22 @@ void build(uint32_t seed) {
       tbl2[i] = (uint8_t)(v > 255 ? 255 : v);
     }
   }
+  for (int i = 0; i < 1024; i++) LEAFT[i] = (uint8_t)(rnd() & 255u);
+  for (int pass = 0; pass < 2; pass++) {
+    uint8_t tmp[1024];
+    for (int y = 0; y < 32; y++)
+      for (int x = 0; x < 32; x++) {
+        int sum = 0;
+        for (int dy = -1; dy <= 1; dy++)
+          for (int dx = -1; dx <= 1; dx++) sum += LEAFT[((y + dy) & 31) * 32 + ((x + dx) & 31)];
+        tmp[y * 32 + x] = (uint8_t)(sum / 9);
+      }
+    for (int i = 0; i < 1024; i++) LEAFT[i] = tmp[i];
+  }
+  for (int i = 0; i < 1024; i++) {
+    const int v = 128 + (LEAFT[i] - 128) * 5;
+    LEAFT[i] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
+  }
 }
 
 // one physics step of 8 ms: the wind at each stem, then its oscillator
@@ -310,11 +328,19 @@ void rowSetup(int y) {
   RDY2 = dy * dy;
   const int ady = (dy < 0 ? -dy : dy) + 16;
   RRCP = RCP[ady > 255 ? 255 : ady];
-  int b = 150 - ((y * 56) >> 7) + ((ST_HZK * 36) >> 8);
+  int b = 128 - ((y * 56) >> 7) + ((ST_HZK * 36) >> 8);
   const int m = y - 108;
   if (m > -20 && m < 20) b += 20 - (m < 0 ? -m : m);
   if (y > 116) b -= (y - 116) * 4;
   RRB = b;
+}
+
+int leafAt(int lum, int x, int y) {
+  const int v = LEAFT[(((y * 7) >> 3) & 31) * 32 + ((((x * 7) >> 3) + LJX) & 31)];
+  int cov = (v - (120 + ((y * 5) >> 1))) * 5;
+  if (cov <= 0) return lum;
+  cov = cov > 255 ? 255 : cov;
+  return lum - ((lum * cov) >> 9) - (cov >> 3);
 }
 
 void paintStems(int y, int c0, int c1) {
@@ -400,13 +426,14 @@ void draw() {
   const int hzr = haze + ((SIN[hz1 >> 22] * 22) >> 14) + ((SIN[hz2 >> 22] * 14) >> 14);
   const int hzk = hzr < 0 ? 0 : hzr > 256 ? 256 : hzr;
   ST_HZK = hzk;
-  const int fogScale = 90 + ((hzk * 330) >> 8);
+  const int fogScale = 40 + ((hzk * 420) >> 8);
   for (int l = 0; l < NL; l++) {
     const int f = (LF[l] * fogScale) >> 8;
     FOG[l] = f > 240 ? 240 : f;
   }
-  GK = 120 + ((hzk * 100) >> 8);
-  BK = 40 + ((hzk * 190) >> 8);
+  GK = 70 + ((hzk * 190) >> 8);
+  BK = 10 + ((hzk * 290) >> 8);
+  LJX = (SIN[tbClk >> 22] * gust) >> 17;
   BP1 = (int)(bm1 >> 22);
   BP2 = (int)(bm2 >> 22);
 
@@ -445,7 +472,9 @@ void draw() {
     const int ro = y * FRAME_W * 3;
     if (doFar) {
       for (int x = 0; x < FRAME_W; x++) {
-        const int lum = lumAt(x);
+        int lum = lumAt(x);
+        if (y < 50) lum = leafAt(lum < 0 ? 0 : lum, x, y);
+        lum = lum < 0 ? 0 : lum;
         ROW[x * 3] = HR[lum];
         ROW[x * 3 + 1] = HG[lum];
         ROW[x * 3 + 2] = HB[lum];

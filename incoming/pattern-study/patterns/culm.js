@@ -50,20 +50,20 @@ const IS = [0, 0, 0, 0, 0, 0]; // 32768 / softness, by rank
 for (let l = 0; l < NL; l++) IS[l] = Math.floor(32768 / LS[l]);
 // a stem's lit side and its shadow side by rank
 const LIT = [
-  [58, 120, 64],
-  [44, 100, 48],
-  [30, 78, 34],
-  [20, 54, 24],
-  [12, 34, 16],
-  [6, 18, 8],
+  [40, 86, 46],
+  [30, 70, 34],
+  [20, 52, 24],
+  [13, 36, 16],
+  [8, 24, 10],
+  [4, 12, 6],
 ];
 const SHD = [
-  [20, 50, 30],
-  [14, 38, 22],
-  [8, 26, 14],
-  [5, 16, 9],
-  [3, 9, 5],
-  [1, 4, 2],
+  [12, 30, 18],
+  [9, 22, 13],
+  [6, 16, 9],
+  [4, 11, 6],
+  [2, 7, 4],
+  [1, 3, 2],
 ];
 
 const BX = new Int16Array(NC); // base centre, Q4 LEDs
@@ -89,6 +89,7 @@ const RCP = new Int32Array(256); // reciprocal for the fan of beams
 const RHW = new Int32Array(1024); // reciprocal of a half width in Q4, Q16
 const GLT = new Uint8Array(1024); // glare by squared distance over 16
 const BEAM = new Uint8Array(256);
+const LEAFT = new Uint8Array(1024); // a 32 by 32 tile of leaf and gap, 0..255
 const BEAM2 = new Uint8Array(256);
 const HR = new Uint8Array(256);
 const HG = new Uint8Array(256);
@@ -105,6 +106,7 @@ const LTB = [34, 92, 160, 232];
 const NF = 49; // stems 0..48 are the three far ranks, drawn into BGFB; the rest are drawn over it
 
 // per-frame values the row functions read
+let LJX = 0;
 let SX = 0, SY = 0, GK = 0, BK = 0, BP1 = 0, BP2 = 0, RDY2 = 0, RRCP = 0, RRB = 0;
 
 let rs = 1;
@@ -133,9 +135,9 @@ function stopAt(stops, i) {
 
 // the haze palette by the sun: low, middle, high
 const HAZE = [
-  [[0, 3, 7, 4], [50, 14, 34, 14], [100, 70, 92, 36], [150, 170, 160, 60], [200, 235, 200, 100], [235, 255, 236, 160], [255, 255, 250, 220]],
-  [[0, 3, 9, 8], [50, 12, 38, 28], [100, 48, 100, 40], [150, 130, 160, 40], [200, 220, 205, 80], [235, 255, 238, 160], [255, 255, 252, 230]],
-  [[0, 3, 10, 12], [50, 10, 44, 40], [100, 36, 110, 76], [150, 100, 170, 84], [200, 190, 222, 130], [235, 238, 248, 190], [255, 255, 255, 240]],
+  [[0, 3, 7, 4], [50, 12, 28, 12], [100, 52, 70, 28], [150, 128, 128, 52], [200, 208, 184, 96], [235, 250, 228, 160], [255, 255, 250, 222]],
+  [[0, 3, 9, 8], [50, 10, 32, 24], [100, 40, 84, 40], [150, 104, 138, 52], [200, 190, 200, 96], [235, 248, 240, 170], [255, 255, 252, 232]],
+  [[0, 3, 10, 12], [50, 9, 38, 34], [100, 30, 96, 64], [150, 84, 152, 80], [200, 168, 214, 130], [235, 230, 246, 196], [255, 255, 255, 242]],
 ];
 
 function vdc(k) {
@@ -210,6 +212,23 @@ function build(seed) {
       const v = a + (((b - a) * s) >> 8);
       tbl[i] = v > 255 ? 255 : v;
     }
+  }
+  // the leaf tile: noise blurred twice and stretched, so the leaves are blobs of three or four cells
+  for (let i = 0; i < 1024; i++) LEAFT[i] = rnd() & 255;
+  for (let pass = 0; pass < 2; pass++) {
+    const tmp = new Uint8Array(1024);
+    for (let y = 0; y < 32; y++)
+      for (let x = 0; x < 32; x++) {
+        let sum = 0;
+        for (let dy = -1; dy <= 1; dy++)
+          for (let dx = -1; dx <= 1; dx++) sum += LEAFT[((y + dy) & 31) * 32 + ((x + dx) & 31)];
+        tmp[y * 32 + x] = (sum / 9) | 0;
+      }
+    for (let i = 0; i < 1024; i++) LEAFT[i] = tmp[i];
+  }
+  for (let i = 0; i < 1024; i++) {
+    const v = 128 + (LEAFT[i] - 128) * 5;
+    LEAFT[i] = v < 0 ? 0 : v > 255 ? 255 : v;
   }
 }
 
@@ -320,13 +339,22 @@ function rowSetup(y) {
   RDY2 = dy * dy;
   const ady = (dy < 0 ? -dy : dy) + 16;
   RRCP = RCP[ady > 255 ? 255 : ady];
-  let b = 150 - ((y * 56) >> 7) + ((ST_HZK * 36) >> 8);
+  let b = 128 - ((y * 56) >> 7) + ((ST_HZK * 36) >> 8);
   const m = y - 108;
   if (m > -20 && m < 20) b += 20 - (m < 0 ? -m : m);
   if (y > 116) b -= (y - 116) * 4;
   RRB = b;
 }
 let ST_HZK = 0;
+
+// the canopy over the top of the panel: leaves darken the haze, thick at the top and gone by row 50
+function leafAt(lum, x, y) {
+  const v = LEAFT[(((y * 7) >> 3) & 31) * 32 + ((((x * 7) >> 3) + LJX) & 31)];
+  let cov = (v - (120 + ((y * 5) >> 1))) * 5;
+  if (cov <= 0) return lum;
+  cov = cov > 255 ? 255 : cov;
+  return lum - ((lum * cov) >> 9) - (cov >> 3);
+}
 
 // paint the stems c0 up to c1 on row y over ROW, back to front
 function paintStems(y, c0, c1) {
@@ -411,13 +439,14 @@ export function draw(display, params) {
   const hz = st.haze + ((SIN[st.hz1 >>> 22] * 22) >> 14) + ((SIN[st.hz2 >>> 22] * 14) >> 14);
   const hzk = hz < 0 ? 0 : hz > 256 ? 256 : hz;
   ST_HZK = hzk;
-  const fogScale = 90 + ((hzk * 330) >> 8);
+  const fogScale = 40 + ((hzk * 420) >> 8);
   for (let l = 0; l < NL; l++) {
     const f = (LF[l] * fogScale) >> 8;
     FOG[l] = f > 240 ? 240 : f;
   }
-  GK = 120 + ((hzk * 100) >> 8);
-  BK = 40 + ((hzk * 190) >> 8);
+  GK = 70 + ((hzk * 190) >> 8);
+  BK = 10 + ((hzk * 290) >> 8);
+  LJX = (SIN[st.tb >>> 22] * st.gust) >> 17;
   BP1 = st.bm1 >>> 22;
   BP2 = st.bm2 >>> 22;
 
@@ -459,7 +488,9 @@ export function draw(display, params) {
     const ro = y * W * 3;
     if (doFar) {
       for (let x = 0; x < W; x++) {
-        const lum = lumAt(x);
+        let lum = lumAt(x);
+        if (y < 50) lum = leafAt(lum < 0 ? 0 : lum, x, y);
+        lum = lum < 0 ? 0 : lum;
         ROW[x * 3] = HR[lum];
         ROW[x * 3 + 1] = HG[lum];
         ROW[x * 3 + 2] = HB[lum];
