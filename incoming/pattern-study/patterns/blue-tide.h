@@ -105,6 +105,7 @@ int32_t WCX[FRAME_W];
 int32_t WRY[FRAME_H];
 int32_t EDG[FRAME_W];
 int32_t SWI[FRAME_W];
+int32_t WET[FRAME_W];  // how far down the wash has wetted the sand, Q4 rows
 
 uint32_t rs = 1;
 inline uint32_t rnd() {
@@ -357,6 +358,8 @@ void step() {
     const int fing = NZ[(ux >> 2) * 64 + x] - 128;
     const int wob = (SIN[(int)(((uint32_t)(x * 19) + tick * 5u) & 1023u)] >> 10) + ((NZ[(int)((tick >> 3) & 63u) * 64 + x] - 128) >> 4);
     EDG[x] = (YS << 4) + (((hwA + 60) * 2 * sw) >> 8) + ((fing * sw) >> 8) + wob;
+    const int dry = WET[x] - ((tick & 3u) == 0u ? 1 : 0);
+    WET[x] = EDG[x] > dry ? EDG[x] : dry;
     SWI[x] = 24 + ((sw * 231) >> 8);
   }
 }
@@ -393,6 +396,7 @@ void setup() {
   lamK = k2q;
   buildWaves(448 - k2q);
   built = true;
+  for (int x = 0; x < FRAME_W; x++) WET[x] = 0;
   tick = (uint32_t)rr(60000);
   pa = rnd();
   pb = rnd();
@@ -408,7 +412,7 @@ void setup() {
     wk[i] = rr(300);
     wd[i] = WI[i][3] + rr(WI[i][4] - WI[i][3]);
   }
-  for (int i = 0; i < 30; i++) step();
+  for (int i = 0; i < 240; i++) step(); // a full wash, so the sand is already wet
 }
 
 void update(float dt, const InputFrame& input) {
@@ -514,6 +518,8 @@ void draw() {
           int si = (dyq + 64) >> 1;
           si = si < 0 ? 0 : si > 127 ? 127 : si;
           G += (SHP[si] * SWI[x]) >> 8;
+          const int wl = WET[x] - (y << 4);
+          if (dyq > 0 && wl > 0) G += ((wl > 64 ? 64 : wl) * (96 + (NZ[((y * 3) & 63) * 64 + x] >> 1))) >> 7;
         }
         G = G > 255 ? 255 : G;
         // single plankton, in cells of two by two

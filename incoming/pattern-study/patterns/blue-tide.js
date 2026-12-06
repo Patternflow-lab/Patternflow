@@ -256,6 +256,7 @@ const WCX = new Int32Array(W);
 const WRY = new Int32Array(H);
 const EDG = new Int32Array(W);
 const SWI = new Int32Array(W);
+const WET = new Int32Array(W); // how far down the wash has wetted the sand, Q4 rows
 
 function newState() {
   const w = [];
@@ -336,6 +337,7 @@ export function setup(params) {
   S.lamK = S.k2q;
   buildWaves(448 - S.k2q);
   S.built = true;
+  WET.fill(0);
   S.tick = rr(60000);
   S.pa = rnd();
   S.pb = rnd();
@@ -352,7 +354,7 @@ export function setup(params) {
     w.k = rr(300);
     w.d = WI[i][3] + rr(WI[i][4] - WI[i][3]);
   }
-  for (let i = 0; i < 30; i++) step();
+  for (let i = 0; i < 240; i++) step(); // a full wash, so the sand is already wet
 }
 
 function step() {
@@ -412,6 +414,8 @@ function step() {
     const fing = NZ[(ux >> 2) * 64 + x] - 128;
     const wob = (SIN[((x * 19) + tick * 5) & 1023] >> 10) + ((NZ[((tick >> 3) & 63) * 64 + x] - 128) >> 4);
     EDG[x] = (YS << 4) + (((st.hwA + 60) * 2 * sw) >> 8) + ((fing * sw) >> 8) + wob;
+    const dry = WET[x] - ((tick & 3) === 0 ? 1 : 0); // the sand dries a sixteenth of a row every fourth step
+    WET[x] = EDG[x] > dry ? EDG[x] : dry;
     SWI[x] = 24 + ((sw * 231) >> 8);
   }
 }
@@ -529,6 +533,9 @@ export function draw(display, params) {
         let si = (dyq + 64) >> 1;
         si = si < 0 ? 0 : si > 127 ? 127 : si;
         G += (SHP[si] * SWI[x]) >> 8;
+        // wet sand the wash left behind, a sheen that dries from the bottom up
+        const wl = WET[x] - (y << 4);
+        if (dyq > 0 && wl > 0) G += ((wl > 64 ? 64 : wl) * (96 + (NZ[((y * 3) & 63) * 64 + x] >> 1))) >> 7;
       }
       G = G > 255 ? 255 : G;
       // single plankton, in cells of two by two
