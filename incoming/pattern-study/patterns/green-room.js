@@ -543,7 +543,9 @@ export function draw(display, params) {
         r = PW[L * 3]; g = PW[L * 3 + 1]; b = PW[L * 3 + 2];
       }
       if (woh > 0) {
-        r += ((255 - r) * woh) >> 9; g += ((255 - g) * woh) >> 9; b += ((255 - b) * woh) >> 9;
+        // the closeout is white water: a foam that streams past, not a flat wash
+        const wf = (woh * (96 + (TEXC[((((y + (fl >> 8)) & 63) << 6) | (x & 63))] >> 1))) >> 7;
+        r += ((255 - r) * wf) >> 9; g += ((255 - g) * wf) >> 9; b += ((255 - b) * wf) >> 9;
       }
       const o = i * 3;
       FB[o] = r > 255 ? 255 : r; FB[o + 1] = g > 255 ? 255 : g; FB[o + 2] = b > 255 ? 255 : b;
