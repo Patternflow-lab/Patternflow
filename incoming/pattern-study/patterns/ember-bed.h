@@ -71,8 +71,8 @@ int32_t TC[NID];  // temperature, Q8 of 0..255
 int32_t AC[NID];  // ash, Q8 of 0..255
 uint8_t WID[NID];  // how far a collapse has opened the cracks, 0..255
 uint16_t HF[NID];  // the heap's share of this lump this frame, Q8
-uint8_t TF[NID], CZE[NID], FT[NID], LUMC[NID];  // this frame, per lump
-uint16_t CWC[NID], TG[NID], AB[NID];
+uint8_t TF[NID], CZE[NID], CWB[NID], FT[NID], LUMC[NID];  // this frame, per lump
+uint16_t TG[NID], AB[NID];
 int16_t NBA[NID];
 uint8_t NBN[NID];
 uint8_t NBL[NID * 10];  // the lumps each lump touches
@@ -189,6 +189,8 @@ static const int SPARK[6][4] = {
 
 void build(uint32_t seed) {
   SEED = seed;
+  for (int y = 0; y < 32; y++)
+    for (int x = 0; x < 32; x++) NZ[y * 32 + x] = (uint8_t)((tnoise(x, y, 3) * 3 + tnoise(x, y, 2)) >> 2);
   int vacc = 0;
   for (int y = 0; y < FRAME_H; y++) {
     const int d = y - HZ;
@@ -203,6 +205,25 @@ void build(uint32_t seed) {
     const int t = y < YB ? 0 : y - YB;
     CWR[y] = (uint16_t)(256 - (t * 100) / 97);
     CWR2[y] = (uint16_t)(256 - (t * 60) / 97);
+  }
+  int a1 = 158, b1 = 97, a2 = 150, b2 = 105;
+  for (int i = 0; i < 256; i++) {
+    if (i < 6) {
+      SEAM1[i] = 255;
+      SEAM2[i] = 255;
+    } else {
+      SEAM1[i] = (uint8_t)(a1 + b1 > 255 ? 255 : a1 + b1);
+      a1 = (a1 * 200) >> 8;
+      b1 = (b1 * 235) >> 8;
+      SEAM2[i] = (uint8_t)(a2 + b2 > 255 ? 255 : a2 + b2);
+      a2 = (a2 * 185) >> 8;
+      b2 = (b2 * 218) >> 8;
+    }
+  }
+  for (int i = 0; i < 256; i++) {
+    const int cm = (i - 90) * 4;
+    CMT[i] = (uint8_t)(cm < 40 ? 40 : cm > 255 ? 255 : cm);
+    SPT[i] = (uint8_t)((i * 3 + 255) >> 2);
   }
   int32_t* const CSX = TC;  // the sums of x and y, in arrays that setup() fills afterwards
   int32_t* const CSY = AC;
@@ -277,8 +298,10 @@ void build(uint32_t seed) {
       d1 = d1 < 0 ? 0 : d1 > 255 ? 255 : d1;
       int d2 = dk + (((n2 - 128) * 8) >> 7);
       d2 = d2 < 0 ? 0 : d2 > 255 ? 255 : d2;
-      const int tx = (n1 * 3 + n2) >> 2;
-      MAP[y * FRAME_W + x] = (uint32_t)a | ((uint32_t)((d1 * CWR[y]) >> 8) << 8) | ((uint32_t)((d2 * CWR2[y]) >> 8) << 16) | ((uint32_t)tx << 24);
+      int tx = ((n1 * 3 + n2) >> 2) + ((NZ[((x * 5 + 7) & 31) | (((y * 5) & 31) << 5)] - 128) >> 3);
+      tx = tx < 0 ? 0 : tx > 255 ? 255 : tx;
+      const int s1 = (SEAM1[(d1 * CWR[y]) >> 8] * CMT[tx]) >> 8, s2 = SEAM2[(d2 * CWR2[y]) >> 8];
+      MAP[y * FRAME_W + x] = (uint32_t)a | ((uint32_t)s1 << 8) | ((uint32_t)s2 << 16) | ((uint32_t)tx << 24);
       CNT[a]++;
       CSX[a] += x;
       CSY[a] += y;
@@ -318,20 +341,6 @@ void build(uint32_t seed) {
     CZC[c] = 120 + (int)(hash2((int32_t)(seed ^ 0x7777u), c) % 136u);
     FALLC[c] = 3 + (int)(hash2((int32_t)(seed ^ 0x8888u), c) % 5u);
   }
-  int a1 = 158, b1 = 97, a2 = 150, b2 = 105;
-  for (int i = 0; i < 256; i++) {
-    if (i < 6) {
-      SEAM1[i] = 255;
-      SEAM2[i] = 255;
-    } else {
-      SEAM1[i] = (uint8_t)(a1 + b1 > 255 ? 255 : a1 + b1);
-      a1 = (a1 * 200) >> 8;
-      b1 = (b1 * 235) >> 8;
-      SEAM2[i] = (uint8_t)(a2 + b2 > 255 ? 255 : a2 + b2);
-      a2 = (a2 * 185) >> 8;
-      b2 = (b2 * 218) >> 8;
-    }
-  }
   for (int i = 0; i < 256; i++) {
     stopAt(HEAT, 10, i);
     // under 14 of 255 the panel is dark, so the ramp starts at black and the frame skips the write
@@ -344,17 +353,12 @@ void build(uint32_t seed) {
     SPG[i] = (uint8_t)tg;
     SPB[i] = (uint8_t)tbl;
   }
-  for (int i = 0; i < 256; i++) {
-    const int cm = (i - 90) * 4;
-    CMT[i] = (uint8_t)(cm < 40 ? 40 : cm > 255 ? 255 : cm);
-    SPT[i] = (uint8_t)((i * 3 + 255) >> 2);
-  }
   for (int y = 0; y < FRAME_H; y++) {
     const int f = y < YB ? 90 : y < 70 ? 90 + ((y - YB) * 150) / 40 : 240 + ((y - 70) * 16) / 57;
     FF[y] = f > 256 ? 256 : f;
     int hf = 255;
     for (int k = 0; k < YB - 1 - y; k++) hf = (hf * 228) >> 8;
-    HFALL[y] = (uint8_t)(y < YB && hf >= 16 ? hf : 0);
+    HFALL[y] = (uint8_t)(y < YB && hf >= 24 ? hf : 0);
   }
   int g = 255;
   for (int i = 0; i < GN; i++) {
@@ -366,8 +370,6 @@ void build(uint32_t seed) {
       if (g < 1) g = 0;
     }
   }
-  for (int y = 0; y < 32; y++)
-    for (int x = 0; x < 32; x++) NZ[y * 32 + x] = (uint8_t)((tnoise(x, y, 3) * 3 + tnoise(x, y, 2)) >> 2);
 }
 
 void step();
@@ -566,8 +568,7 @@ void update(float dt, const InputFrame& input) {
 inline __attribute__((always_inline)) int bedPixel(int x, int y, int& pr, int& pg, int& pb) {
   const uint32_t m = MAP[y * FRAME_W + x];
   const int c = (int)(m & 255u), tx = (int)(m >> 24);
-  const int e1 = (((int)((m >> 8) & 255u)) * CWC[c]) >> 8;
-  int s = ((SEAM1[e1] * CMT[tx]) >> 8) + ((SEAM2[(m >> 16) & 255u] * CZE[c]) >> 8);
+  int s = (int)((m >> 8) & 255u) + ((((int)((m >> 16) & 255u)) * CZE[c]) >> 8) + CWB[c];
   if (s > 255) s = 255;
   int gl = 0;
   if (GA[0]) {
@@ -585,16 +586,14 @@ inline __attribute__((always_inline)) int bedPixel(int x, int y, int& pr, int& p
   h = (h * f) >> 8;
   if (h > 255) h = 255;
   int r = PRR[h], g = PRG[h], b = PRB[h];
-  const int t = (int)AB[c] - tx + ((NZ[((x * 5 + 7) & 31) | (((y * 5) & 31) << 5)] - 128) >> 3);
+  const int t = (int)AB[c] - tx;
   if (t > 0 && h < 255) {
     const int al = (((t >= 64 ? 255 : t * 4) * (255 - h)) >> 8);
     if (al > 0) {
       int lum = ((LUMC[c] + (h >> 1)) * f) >> 8;
-      lum += (NZ[((x * 3) & 31) | (((y * 3) & 31) << 5)] - 128) >> 1;
+      lum += (128 - tx) >> 1;
       lum = lum < 0 ? 0 : lum > 255 ? 255 : lum;
-      int ar = lum + ((s * TG[c]) >> 11);
-      ar = ar > 255 ? 255 : ar;
-      r += ((ar - r) * al) >> 8;
+      r += ((lum - r) * al) >> 8;
       g += ((((lum * 244) >> 8) - g) * al) >> 8;
       b += ((((lum * 226) >> 8) - b) * al) >> 8;
     }
@@ -630,7 +629,7 @@ void draw() {
     int af = ((((AC[c] >> 8) * crustI) >> 7) * (384 - dq)) >> 8;
     af = af > 255 ? 255 : af;
     AB[c] = (uint16_t)(af <= 0 ? 0 : af < 32 ? (af * 23) >> 3 : af + 60);
-    CWC[c] = (uint16_t)(256 - ((WID[c] * 150) >> 8));
+    CWB[c] = (uint8_t)((WID[c] * 100) >> 8);
     CZE[c] = (uint8_t)((crz * CZC[c]) >> 8);
     TG[c] = (uint16_t)(TF[c] + 12);
     FT[c] = (uint8_t)((FAC[c] * TF[c]) >> 8);

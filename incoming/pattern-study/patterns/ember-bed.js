@@ -52,7 +52,7 @@ const ISX = new Int32Array(H); // bed units per LED across, Q12
 const QR = new Int32Array(H); // foreshortening down the panel, Q8
 const VR = new Int32Array(H); // how far down the bed the row is, bed units Q12
 let SEED = 0;
-const MAP = new Uint32Array(W * H); // per LED: lump id, distance to a lump crack, to a check crack, noise
+const MAP = new Uint32Array(W * H); // per LED: lump id, the lump crack's glow, the check crack's glow, noise
 const CNT = new Int32Array(NID), CSX = new Int32Array(NID), CSY = new Int32Array(NID);
 const CX = new Int32Array(NID), CY = new Int32Array(NID); // lump centre, LEDs
 const BASE = new Int32Array(NID), RA = new Int32Array(NID), RB = new Int32Array(NID);
@@ -62,7 +62,7 @@ const TC = new Int32Array(NID); // temperature, Q8 of 0..255
 const AC = new Int32Array(NID); // ash, Q8 of 0..255
 const WID = new Int32Array(NID); // how far a collapse has opened the cracks, 0..255
 const HF = new Int32Array(NID); // the heap's share of this lump this frame, Q8
-const TF = new Int32Array(NID), CWC = new Int32Array(NID), CZE = new Int32Array(NID); // this frame, per lump
+const TF = new Int32Array(NID), CWB = new Int32Array(NID), CZE = new Int32Array(NID); // this frame, per lump
 const TG = new Int32Array(NID), FT = new Int32Array(NID), AB = new Int32Array(NID), LUMC = new Int32Array(NID);
 const NBA = new Int32Array(NID), NBN = new Int32Array(NID);
 const NBL = new Uint8Array(NID * 10); // the lumps each lump touches
@@ -171,6 +171,43 @@ function build(seed) {
     CWR2[y] = 256 - Math.floor((t * 60) / 97);
   }
   SEED = seed;
+  // smoke noise tile, wrapping
+  for (let y = 0; y < 32; y++)
+    for (let x = 0; x < 32; x++) {
+      const f = (px, py, s) => {
+        const ix = px >> s, iy = py >> s;
+        const m = (1 << s) - 1;
+        let fx = ((px & m) << 8) >> s, fy = ((py & m) << 8) >> s;
+        fx = (((fx * fx) >> 8) * (768 - 2 * fx)) >> 8;
+        fy = (((fy * fy) >> 8) * (768 - 2 * fy)) >> 8;
+        const w = 32 >> s;
+        const v = (jx, jy) => hash2(seed ^ 0xa5a5, (jx % w) * 64 + (jy % w)) & 255;
+        const t0 = v(ix, iy) + (((v(ix + 1, iy) - v(ix, iy)) * fx) >> 8);
+        const t1 = v(ix, iy + 1) + (((v(ix + 1, iy + 1) - v(ix, iy + 1)) * fx) >> 8);
+        return t0 + (((t1 - t0) * fy) >> 8);
+      };
+      NZ[y * 32 + x] = (f(x, y, 3) * 3 + f(x, y, 2)) >> 2;
+    }
+  // tables
+  let a1 = 158, b1 = 97, a2 = 150, b2 = 105;
+  for (let i = 0; i < 256; i++) {
+    if (i < 6) {
+      SEAM1[i] = 255;
+      SEAM2[i] = 255;
+    } else {
+      SEAM1[i] = a1 + b1 > 255 ? 255 : a1 + b1;
+      a1 = (a1 * 200) >> 8;
+      b1 = (b1 * 235) >> 8;
+      SEAM2[i] = a2 + b2 > 255 ? 255 : a2 + b2;
+      a2 = (a2 * 185) >> 8;
+      b2 = (b2 * 218) >> 8;
+    }
+  }
+  for (let i = 0; i < 256; i++) {
+    const cm = (i - 90) * 4;
+    CMT[i] = cm < 40 ? 40 : cm > 255 ? 255 : cm;
+    SPT[i] = (i * 3 + 255) >> 2;
+  }
   CNT.fill(0);
   CSX.fill(0);
   CSY.fill(0);
@@ -242,8 +279,10 @@ function build(seed) {
       d1 = d1 < 0 ? 0 : d1 > 255 ? 255 : d1;
       let d2 = dk + (((n2 - 128) * 8) >> 7);
       d2 = d2 < 0 ? 0 : d2 > 255 ? 255 : d2;
-      const tx = (n1 * 3 + n2) >> 2;
-      MAP[y * W + x] = (a | (((d1 * CWR[y]) >> 8) << 8) | (((d2 * CWR2[y]) >> 8) << 16) | (tx << 24)) >>> 0;
+      let tx = ((n1 * 3 + n2) >> 2) + ((NZ[((x * 5 + 7) & 31) | (((y * 5) & 31) << 5)] - 128) >> 3);
+      tx = tx < 0 ? 0 : tx > 255 ? 255 : tx;
+      const s1 = (SEAM1[(d1 * CWR[y]) >> 8] * CMT[tx]) >> 8, s2 = SEAM2[(d2 * CWR2[y]) >> 8];
+      MAP[y * W + x] = (a | (s1 << 8) | (s2 << 16) | (tx << 24)) >>> 0;
       CNT[a]++;
       CSX[a] += x;
       CSY[a] += y;
@@ -283,21 +322,6 @@ function build(seed) {
     CZC[c] = 120 + (hash2(seed ^ 0x7777, c) % 136);
     FALLC[c] = 3 + (hash2(seed ^ 0x8888, c) % 5);
   }
-  // tables
-  let a1 = 158, b1 = 97, a2 = 150, b2 = 105;
-  for (let i = 0; i < 256; i++) {
-    if (i < 6) {
-      SEAM1[i] = 255;
-      SEAM2[i] = 255;
-    } else {
-      SEAM1[i] = a1 + b1 > 255 ? 255 : a1 + b1;
-      a1 = (a1 * 200) >> 8;
-      b1 = (b1 * 235) >> 8;
-      SEAM2[i] = a2 + b2 > 255 ? 255 : a2 + b2;
-      a2 = (a2 * 185) >> 8;
-      b2 = (b2 * 218) >> 8;
-    }
-  }
   for (let i = 0; i < 256; i++) {
     stopAt(HEAT, i);
     // under 14 of 255 the panel is dark, so the ramp starts at black and the frame skips the write
@@ -310,17 +334,12 @@ function build(seed) {
     SPG[i] = tg;
     SPB[i] = tb;
   }
-  for (let i = 0; i < 256; i++) {
-    const cm = (i - 90) * 4;
-    CMT[i] = cm < 40 ? 40 : cm > 255 ? 255 : cm;
-    SPT[i] = (i * 3 + 255) >> 2;
-  }
   for (let y = 0; y < H; y++) {
     const f = y < YB ? 90 : y < 70 ? 90 + Math.floor(((y - YB) * 150) / 40) : 240 + Math.floor(((y - 70) * 16) / 57);
     FF[y] = f > 256 ? 256 : f;
     let hf = 255;
     for (let k = 0; k < YB - 1 - y; k++) hf = (hf * 228) >> 8;
-    HFALL[y] = y < YB && hf >= 16 ? hf : 0;
+    HFALL[y] = y < YB && hf >= 24 ? hf : 0;
   }
   let g = 255;
   for (let i = 0; i < GN; i++) {
@@ -331,23 +350,6 @@ function build(seed) {
       if (g < 1) g = 0;
     }
   }
-  // smoke noise tile, wrapping
-  for (let y = 0; y < 32; y++)
-    for (let x = 0; x < 32; x++) {
-      const f = (px, py, s) => {
-        const ix = px >> s, iy = py >> s;
-        const m = (1 << s) - 1;
-        let fx = ((px & m) << 8) >> s, fy = ((py & m) << 8) >> s;
-        fx = (((fx * fx) >> 8) * (768 - 2 * fx)) >> 8;
-        fy = (((fy * fy) >> 8) * (768 - 2 * fy)) >> 8;
-        const w = 32 >> s;
-        const v = (jx, jy) => hash2(seed ^ 0xa5a5, (jx % w) * 64 + (jy % w)) & 255;
-        const t0 = v(ix, iy) + (((v(ix + 1, iy) - v(ix, iy)) * fx) >> 8);
-        const t1 = v(ix, iy + 1) + (((v(ix + 1, iy + 1) - v(ix, iy + 1)) * fx) >> 8);
-        return t0 + (((t1 - t0) * fy) >> 8);
-      };
-      NZ[y * 32 + x] = (f(x, y, 3) * 3 + f(x, y, 2)) >> 2;
-    }
 }
 
 function newState() {
@@ -540,8 +542,7 @@ let PRr = 0, PRg = 0, PRb = 0;
 function bedPixel(x, y) {
   const m = MAP[y * W + x];
   const c = m & 255, tx = m >>> 24;
-  const e1 = (((m >>> 8) & 255) * CWC[c]) >> 8;
-  let s = ((SEAM1[e1] * CMT[tx]) >> 8) + ((SEAM2[(m >>> 16) & 255] * CZE[c]) >> 8);
+  let s = ((m >>> 8) & 255) + ((((m >>> 16) & 255) * CZE[c]) >> 8) + CWB[c];
   if (s > 255) s = 255;
   let gl = 0;
   if (GA[0]) {
@@ -559,16 +560,14 @@ function bedPixel(x, y) {
   h = (h * f) >> 8;
   if (h > 255) h = 255;
   let r = PRR[h], g = PRG[h], b = PRB[h];
-  const t = AB[c] - tx + ((NZ[((x * 5 + 7) & 31) | (((y * 5) & 31) << 5)] - 128) >> 3);
+  const t = AB[c] - tx;
   if (t > 0 && h < 255) {
     const al = (((t >= 64 ? 255 : t * 4) * (255 - h)) >> 8);
     if (al > 0) {
       let lum = ((LUMC[c] + (h >> 1)) * f) >> 8;
-      lum += (NZ[((x * 3) & 31) | (((y * 3) & 31) << 5)] - 128) >> 1;
+      lum += (128 - tx) >> 1;
       lum = lum < 0 ? 0 : lum > 255 ? 255 : lum;
-      let ar = lum + ((s * TG[c]) >> 11);
-      ar = ar > 255 ? 255 : ar;
-      r += ((ar - r) * al) >> 8;
+      r += ((lum - r) * al) >> 8;
       g += ((((lum * 244) >> 8) - g) * al) >> 8;
       b += ((((lum * 226) >> 8) - b) * al) >> 8;
     }
@@ -602,7 +601,7 @@ export function draw(display, params) {
     let af = (((AC[c] >> 8) * st.crust) >> 7) * (384 - st.dq) >> 8;
     af = af > 255 ? 255 : af;
     AB[c] = af <= 0 ? 0 : af < 32 ? (af * 23) >> 3 : af + 60;
-    CWC[c] = 256 - ((WID[c] * 150) >> 8);
+    CWB[c] = (WID[c] * 100) >> 8;
     CZE[c] = (st.crz * CZC[c]) >> 8;
     TG[c] = TF[c] + 12;
     FT[c] = (FAC[c] * TF[c]) >> 8;
