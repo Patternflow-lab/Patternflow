@@ -119,8 +119,9 @@ const LXV = [97, 61, 131]; // each lamp's way round, per microsecond
 const LYV = [73, 113, 53];
 const LBV = [41, 57, 29];
 
-// what is left of each lamp's light is kept for every second LED across, so a shadow is painted half as often
+// what is left of each lamp's light is kept for every second LED across and down, so a shadow is painted a quarter as often
 const VS = 33; // cells in a row: 32 and one past the edge, so the last LED has two to lie between
+const VR = 65; // and rows of them: 64 and one past the edge
 const SEGL = 256; // a shadow is painted in pieces this long, Q4, so each piece has a box of its own
 const AMAX = 720; // the longest a shadow runs, Q4; a lamp hung low would throw it across the panel
 const W0 = 10; // the softest an edge is, Q4
@@ -139,7 +140,7 @@ function newState() {
     kw: 60000000, kage: -1, kwho: 0,
     lx: new Int32Array(3), ly: new Int32Array(3), lh: new Int32Array(3), lg: new Int32Array(3),
     cx: new Int32Array(NCOL), cy: new Int32Array(NCOL),
-    V: new Uint8Array(VS * H * 3),
+    V: new Uint8Array(VS * VR * 3),
     MK: new Uint8Array(W * H), MC: new Uint16Array(W * H), MD: new Uint8Array(W * H),
     ux: new Int32Array(NCOL * 3), uy: new Int32Array(NCOL * 3),
   };
@@ -296,7 +297,7 @@ function shadow(V, off, tm, cx, cy, r, ph, lx, ly, hl) {
       ymax = cy + ty + rm;
     }
     const x0 = clampi(xmin >> 4, 0, W), x1 = clampi((xmax >> 4) + 1, 0, W);
-    const y0 = clampi(ymin >> 4, 0, H - 1), y1 = clampi((ymax >> 4) + 1, 0, H - 1);
+    const y0 = clampi(ymin >> 4, 0, H), y1 = clampi((ymax >> 4) + 1, 0, H);
     if (xmax < 0 || xmin > W * 16 || ymax < 0 || ymin > H * 16) continue;
     // a shadow that runs mostly down the panel is painted along the band it fills, not the box round it
     const aay = ay < 0 ? -ay : ay;
@@ -317,7 +318,7 @@ function shadow(V, off, tm, cx, cy, r, ph, lx, ly, hl) {
       sl1 = (n0 < n1 ? n1 : n0) + 16;
       ky = Math.trunc((ay * 65536) / ax);
     }
-    for (let y = y0; y <= y1; y++) {
+    for (let y = y0 + (y0 & 1); y <= y1; y += 2) {
       const dy = (y << 4) + 8 - cy;
       let xa = x0, xb = x1;
       if (band) {
@@ -338,7 +339,7 @@ function shadow(V, off, tm, cx, cy, r, ph, lx, ly, hl) {
       let dx = (xa << 4) + 8 - cx;
       let ua = dx * ax + dy * ay;
       let va = dy * ax - dx * ay;
-      let p = off + y * VS + (xa >> 1);
+      let p = off + (y >> 1) * VS + (xa >> 1);
       for (let x = xa; x <= xb; x += 2, p++, dx += 32, ua += 32 * ax, va -= 32 * ay) {
         const u = ua >> 14;
         if (u < ulo || u >= uhi) continue;
@@ -396,7 +397,7 @@ export function draw(display, params) {
     for (let k = 0; k < n; k++) {
       const glass = GRK[k] < st.ng;
       const tm = glass ? 256 - GT[GCOL[k]][i] : 256;
-      shadow(V, i * VS * H, tm, st.cx[k], st.cy[k], CR[k], CH[k], st.lx[i], st.ly[i], st.lh[i]);
+      shadow(V, i * VS * VR, tm, st.cx[k], st.cy[k], CR[k], CH[k], st.lx[i], st.ly[i], st.lh[i]);
     }
   }
   // the columns' own tops
@@ -431,7 +432,7 @@ export function draw(display, params) {
   const e0 = etg[0], e1 = etg[1], e2 = etg[2];
   const i0 = inv[0], i1 = inv[1], i2 = inv[2];
   const wf0 = st.lg[0], wf1 = st.lg[1], wf2 = st.lg[2];
-  const W2 = VS * H;
+  const W2 = VS * VR;
   const P0 = new Int32Array(17), P1 = new Int32Array(17), P2 = new Int32Array(17);
   const L0 = new Int32Array(33), L1 = new Int32Array(33), L2 = new Int32Array(33);
   for (let y = 0; y < H; y++) {
@@ -454,10 +455,14 @@ export function draw(display, params) {
       const a0 = h ? P0[q] + ((P0[q + 1] - P0[q]) >> 1) : P0[q];
       const a1 = h ? P1[q] + ((P1[q + 1] - P1[q]) >> 1) : P1[q];
       const a2 = h ? P2[q] + ((P2[q + 1] - P2[q]) >> 1) : P2[q];
-      const vc = y * VS + c;
-      L0[c] = (a0 * V[vc]) >> 8;
-      L1[c] = (a1 * V[vc + W2]) >> 8;
-      L2[c] = (a2 * V[vc + 2 * W2]) >> 8;
+      // a row between two rows of cells takes the middle of them
+      const vc = (y >> 1) * VS + c, vd = (y & 1) * VS;
+      const w0 = vd ? (V[vc] + V[vc + vd] + 1) >> 1 : V[vc];
+      const w1 = vd ? (V[vc + W2] + V[vc + W2 + vd] + 1) >> 1 : V[vc + W2];
+      const w2 = vd ? (V[vc + 2 * W2] + V[vc + 2 * W2 + vd] + 1) >> 1 : V[vc + 2 * W2];
+      L0[c] = (a0 * w0) >> 8;
+      L1[c] = (a1 * w1) >> 8;
+      L2[c] = (a2 * w2) >> 8;
     }
     for (let x = 0; x < W; x++) {
       const p = y * W + x;

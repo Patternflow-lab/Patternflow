@@ -77,8 +77,9 @@ static const uint32_t LBV[3] = {41, 57, 29};
 static const int SURGE[13] = {0, 63, 127, 191, 255, 255, 255, 255, 255, 255, 170, 85, 0};
 static const int FLK[16] = {0, 256, 0, 0, 256, 0, 256, 256, 0, 256, 256, 256, 256, 256, 256, 256};
 
-// what is left of each lamp's light is kept for every second LED across, so a shadow is painted half as often
+// what is left of each lamp's light is kept for every second LED across and down, so a shadow is painted a quarter as often
 constexpr int VS = 33;  // cells in a row: 32 and one past the edge, so the last LED has two to lie between
+constexpr int VR = 65;  // and rows of them: 64 and one past the edge
 constexpr int SEGL = 256;
 constexpr int AMAX = 720;
 constexpr int W0 = 10;
@@ -159,7 +160,7 @@ void setup() {
     }
   }
   for (int k = 0; k < NCOL; k++) IR[k] = 65536 / CR[k];
-  if (!V) V = (uint8_t*)PFMem::alloc(VS * H * 3);
+  if (!V) V = (uint8_t*)PFMem::alloc(VS * VR * 3);
   if (!MK) MK = (uint8_t*)PFMem::alloc(W * H);
   if (!MC) MC = (uint16_t*)PFMem::alloc(W * H * 2);
   if (!MD) MD = (uint8_t*)PFMem::alloc(W * H);
@@ -304,7 +305,7 @@ static void shadow(uint8_t* v, int tm, int ccx, int ccy, int r, int ph, int llx,
       ymax = ccy + ty + rm;
     }
     const int x0 = clampi(xmin >> 4, 0, W), x1 = clampi((xmax >> 4) + 1, 0, W);
-    const int y0 = clampi(ymin >> 4, 0, H - 1), y1 = clampi((ymax >> 4) + 1, 0, H - 1);
+    const int y0 = clampi(ymin >> 4, 0, H), y1 = clampi((ymax >> 4) + 1, 0, H);
     if (xmax < 0 || xmin > W * 16 || ymax < 0 || ymin > H * 16) continue;
     // a shadow that runs mostly down the panel is painted along the band it fills, not the box round it
     const int aay = ay < 0 ? -ay : ay;
@@ -325,7 +326,7 @@ static void shadow(uint8_t* v, int tm, int ccx, int ccy, int r, int ph, int llx,
       sl1 = (n0 < n1 ? n1 : n0) + 16;
       ky = (ay * 65536) / ax;
     }
-    for (int y = y0; y <= y1; y++) {
+    for (int y = y0 + (y0 & 1); y <= y1; y += 2) {
       const int dy = (y << 4) + 8 - ccy;
       int xa = x0, xb = x1;
       if (band) {
@@ -346,7 +347,7 @@ static void shadow(uint8_t* v, int tm, int ccx, int ccy, int r, int ph, int llx,
       int dx = (xa << 4) + 8 - ccx;
       int ua = dx * ax + dy * ay;
       int va = dy * ax - dx * ay;
-      int p = y * VS + (xa >> 1);
+      int p = (y >> 1) * VS + (xa >> 1);
       for (int x = xa; x <= xb; x += 2, p++, dx += 32, ua += 32 * ax, va -= 32 * ay) {
         const int u = ua >> 14;
         if (u < ulo || u >= uhi) continue;
@@ -382,7 +383,7 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  memset(V, 255, VS * H * 3);
+  memset(V, 255, VS * VR * 3);
   memset(MK, 0, W * H);
   for (int y = 0; y < H; y++) {
     MX0[y] = W;
@@ -409,7 +410,7 @@ void draw() {
     for (int k = 0; k < n; k++) {
       const bool glass = GRK[k] < ng;
       const int tm = glass ? 256 - GT[GCOL[k]][i] : 256;
-      shadow(V + i * VS * H, tm, cx[k], cy[k], CR[k], CH[k], lx[i], ly[i], lh[i]);
+      shadow(V + i * VS * VR, tm, cx[k], cy[k], CR[k], CH[k], lx[i], ly[i], lh[i]);
     }
   }
   // the columns' own tops
@@ -449,7 +450,7 @@ void draw() {
   const uint16_t* e2 = etg[2];
   const int i0 = inv[0], i1 = inv[1], i2 = inv[2];
   const int wf0 = lg[0], wf1 = lg[1], wf2 = lg[2];
-  const int W2 = VS * H;
+  const int W2 = VS * VR;
   int P0[17], P1[17], P2[17];
   int L0[33], L1[33], L2[33];
   for (int y = 0; y < H; y++) {
@@ -472,10 +473,14 @@ void draw() {
       const int a0 = h ? P0[q] + ((P0[q + 1] - P0[q]) >> 1) : P0[q];
       const int a1 = h ? P1[q] + ((P1[q + 1] - P1[q]) >> 1) : P1[q];
       const int a2 = h ? P2[q] + ((P2[q + 1] - P2[q]) >> 1) : P2[q];
-      const int vc = y * VS + c;
-      L0[c] = (a0 * V[vc]) >> 8;
-      L1[c] = (a1 * V[vc + W2]) >> 8;
-      L2[c] = (a2 * V[vc + 2 * W2]) >> 8;
+      // a row between two rows of cells takes the middle of them
+      const int vc = (y >> 1) * VS + c, vd = (y & 1) * VS;
+      const int w0 = vd ? (V[vc] + V[vc + vd] + 1) >> 1 : V[vc];
+      const int w1 = vd ? (V[vc + W2] + V[vc + W2 + vd] + 1) >> 1 : V[vc + W2];
+      const int w2 = vd ? (V[vc + 2 * W2] + V[vc + 2 * W2 + vd] + 1) >> 1 : V[vc + 2 * W2];
+      L0[c] = (a0 * w0) >> 8;
+      L1[c] = (a1 * w1) >> 8;
+      L2[c] = (a2 * w2) >> 8;
     }
     int RB0[W], RB1[W], RB2[W];
     const uint8_t* flr = FL + y * W;
