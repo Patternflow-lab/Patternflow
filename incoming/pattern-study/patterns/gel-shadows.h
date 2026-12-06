@@ -54,6 +54,7 @@ uint8_t BG[96];       // the bulb of a lamp by 1/32 of the squared distance
 uint8_t FL[W * H];    // the floor, Q8
 int32_t IR[NCOL];     // 65536 over a column's radius
 uint16_t etg[3][256]; // this frame's pools, one a lamp
+int MX0[H], MX1[H];   // the first and last LED of a row that a column's top covers
 
 // ---------------------------------------------------------------- the room
 static const int OCX[NCOL] = {44, 16, 36, 14, 48, 26, 30, 52, 10, 50, 22, 40};
@@ -383,6 +384,10 @@ void draw() {
   }
   memset(V, 255, VS * H * 3);
   memset(MK, 0, W * H);
+  for (int y = 0; y < H; y++) {
+    MX0[y] = W;
+    MX1[y] = -1;
+  }
   const int n = nc;
 
   // each lamp's pool, by height: Q8 light by 32 times the squared distance in pool radii
@@ -429,6 +434,8 @@ void draw() {
         if (cov > 256) cov = 256;
         const int p = y * W + x;
         MK[p] = (uint8_t)(k + 1);
+        if (x < MX0[y]) MX0[y] = x;
+        if (x > MX1[y]) MX1[y] = x;
         MC[p] = (uint16_t)cov;
         const int rr = (len * ir) >> 8;
         MD[p] = (uint8_t)(rr > 255 ? 255 : rr);
@@ -458,79 +465,90 @@ void draw() {
       P2[q] = e2[j2 > 255 ? 255 : j2];
     }
     const bool bulbRow = dy0 < 2560 || dy1 < 2560 || dy2 < 2560;
+    // the floor under the lamps' light: a row's three pools and what is left of them
+    int AB0[W], AB1[W], AB2[W], RB0[W], RB1[W], RB2[W];
     for (int q = 0; q < 16; q++) {
       int t0 = P0[q] * 4, t1 = P1[q] * 4, t2 = P2[q] * 4;
       const int s0 = P0[q + 1] - P0[q], s1 = P1[q + 1] - P1[q], s2 = P2[q + 1] - P2[q];
       for (int sx = 0; sx < 4; sx++, t0 += s0, t1 += s1, t2 += s2) {
         const int x = q * 4 + sx;
-        const int p = y * W + x;
-        const int X = (x << 4) + 8;
         const int a0 = t0 >> 2, a1 = t1 >> 2, a2 = t2 >> 2;
-        const int fl = FL[p];
+        const int fl = FL[y * W + x];
         const int c = y * VS + (x >> 1);
         const int h = x & 1;
         const int v0 = h ? (V[c] + V[c + 1] + 1) >> 1 : V[c];
         const int v1 = h ? (V[c + W2] + V[c + W2 + 1] + 1) >> 1 : V[c + W2];
         const int v2 = h ? (V[c + 2 * W2] + V[c + 2 * W2 + 1] + 1) >> 1 : V[c + 2 * W2];
-        int r = (a0 * v0 * fl) >> 16;
-        int g = (a1 * v1 * fl) >> 16;
-        int b = (a2 * v2 * fl) >> 16;
-        const int mk = MK[p];
-        if (mk) {
-          const int k = mk - 1, cov = MC[p], rr = MD[p];
-          int tr, tg, tb;
-          if (GRK[k] < ng) {
-            // glass: the pool seen through it, brighter toward its thick rim
-            const int* T = GT[GCOL[k]];
-            const int rim = 256 + ((rr * rr * rr) >> 17);
-            tr = (((a0 * T[0]) >> 8) * rim) >> 8;
-            tg = (((a1 * T[1]) >> 8) * rim) >> 8;
-            tb = (((a2 * T[2]) >> 8) * rim) >> 8;
-          } else {
-            // stone: dark, with a crescent of each lamp's colour on the side that faces it
-            const int dx = X - cx[k], dy = Y - cy[k];
-            const int ir = IR[k];
-            const int u3 = k * 3;
-            int f0 = (((dx * ux[u3] + dy * uy[u3]) >> 14) * ir) >> 8;
-            int f1 = (((dx * ux[u3 + 1] + dy * uy[u3 + 1]) >> 14) * ir) >> 8;
-            int f2 = (((dx * ux[u3 + 2] + dy * uy[u3 + 2]) >> 14) * ir) >> 8;
-            const int ro = (rr * rr) >> 8;
-            f0 = f0 > 0 ? (((f0 * f0) >> 8) * ro) >> 8 : 0;
-            f1 = f1 > 0 ? (((f1 * f1) >> 8) * ro) >> 8 : 0;
-            f2 = f2 > 0 ? (((f2 * f2) >> 8) * ro) >> 8 : 0;
-            tr = (a0 * (24 + f0)) >> 8;
-            tg = (a1 * (24 + f1)) >> 8;
-            tb = (a2 * (24 + f2)) >> 8;
-          }
-          r = (r * (256 - cov) + tr * cov) >> 8;
-          g = (g * (256 - cov) + tg * cov) >> 8;
-          b = (b * (256 - cov) + tb * cov) >> 8;
-        }
-        // the bulbs, on the few rows a lamp's bulb is on
-        if (bulbRow) {
-          const int d20 = (X - lx0) * (X - lx0) + dy0, d21 = (X - lx1) * (X - lx1) + dy1, d22 = (X - lx2) * (X - lx2) + dy2;
-          if (d20 < 2560) {
-            const int q2 = (BG[d20 >> 5] * wf0) >> 8;
-            r += q2;
-            g += (q2 * 150) >> 8;
-            b += (q2 * 150) >> 8;
-          }
-          if (d21 < 2560) {
-            const int q2 = (BG[d21 >> 5] * wf1) >> 8;
-            g += q2;
-            r += (q2 * 150) >> 8;
-            b += (q2 * 150) >> 8;
-          }
-          if (d22 < 2560) {
-            const int q2 = (BG[d22 >> 5] * wf2) >> 8;
-            b += q2;
-            r += (q2 * 150) >> 8;
-            g += (q2 * 150) >> 8;
-          }
-        }
-        PFCanvas::setPixel(x, y, TONE[r], TONE[g], TONE[b]);
+        AB0[x] = a0;
+        AB1[x] = a1;
+        AB2[x] = a2;
+        RB0[x] = (a0 * v0 * fl) >> 16;
+        RB1[x] = (a1 * v1 * fl) >> 16;
+        RB2[x] = (a2 * v2 * fl) >> 16;
       }
     }
+    // the columns' tops, on the rows they are on
+    for (int x = MX0[y]; x <= MX1[y]; x++) {
+      const int mk = MK[y * W + x];
+      if (!mk) continue;
+      const int p = y * W + x;
+      const int X = (x << 4) + 8;
+      const int a0 = AB0[x], a1 = AB1[x], a2 = AB2[x];
+      const int k = mk - 1, cov = MC[p], rr = MD[p];
+      int tr, tg, tb;
+      if (GRK[k] < ng) {
+        // glass: the pool seen through it, brighter toward its thick rim
+        const int* T = GT[GCOL[k]];
+        const int rim = 256 + ((rr * rr * rr) >> 17);
+        tr = (((a0 * T[0]) >> 8) * rim) >> 8;
+        tg = (((a1 * T[1]) >> 8) * rim) >> 8;
+        tb = (((a2 * T[2]) >> 8) * rim) >> 8;
+      } else {
+        // stone: dark, with a crescent of each lamp's colour on the side that faces it
+        const int dx = X - cx[k], dy = Y - cy[k];
+        const int ir = IR[k];
+        const int u3 = k * 3;
+        int f0 = (((dx * ux[u3] + dy * uy[u3]) >> 14) * ir) >> 8;
+        int f1 = (((dx * ux[u3 + 1] + dy * uy[u3 + 1]) >> 14) * ir) >> 8;
+        int f2 = (((dx * ux[u3 + 2] + dy * uy[u3 + 2]) >> 14) * ir) >> 8;
+        const int ro = (rr * rr) >> 8;
+        f0 = f0 > 0 ? (((f0 * f0) >> 8) * ro) >> 8 : 0;
+        f1 = f1 > 0 ? (((f1 * f1) >> 8) * ro) >> 8 : 0;
+        f2 = f2 > 0 ? (((f2 * f2) >> 8) * ro) >> 8 : 0;
+        tr = (a0 * (24 + f0)) >> 8;
+        tg = (a1 * (24 + f1)) >> 8;
+        tb = (a2 * (24 + f2)) >> 8;
+      }
+      RB0[x] = (RB0[x] * (256 - cov) + tr * cov) >> 8;
+      RB1[x] = (RB1[x] * (256 - cov) + tg * cov) >> 8;
+      RB2[x] = (RB2[x] * (256 - cov) + tb * cov) >> 8;
+    }
+    // the bulbs, on the few rows a lamp's bulb is on
+    if (bulbRow) {
+      for (int x = 0; x < W; x++) {
+        const int X = (x << 4) + 8;
+        const int d20 = (X - lx0) * (X - lx0) + dy0, d21 = (X - lx1) * (X - lx1) + dy1, d22 = (X - lx2) * (X - lx2) + dy2;
+        if (d20 < 2560) {
+          const int q2 = (BG[d20 >> 5] * wf0) >> 8;
+          RB0[x] += q2;
+          RB1[x] += (q2 * 150) >> 8;
+          RB2[x] += (q2 * 150) >> 8;
+        }
+        if (d21 < 2560) {
+          const int q2 = (BG[d21 >> 5] * wf1) >> 8;
+          RB1[x] += q2;
+          RB0[x] += (q2 * 150) >> 8;
+          RB2[x] += (q2 * 150) >> 8;
+        }
+        if (d22 < 2560) {
+          const int q2 = (BG[d22 >> 5] * wf2) >> 8;
+          RB2[x] += q2;
+          RB0[x] += (q2 * 150) >> 8;
+          RB1[x] += (q2 * 150) >> 8;
+        }
+      }
+    }
+    for (int x = 0; x < W; x++) PFCanvas::setPixel(x, y, TONE[RB0[x]], TONE[RB1[x]], TONE[RB2[x]]);
   }
   PFCanvas::present();
 }
