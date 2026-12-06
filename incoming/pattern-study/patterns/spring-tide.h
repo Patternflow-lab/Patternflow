@@ -12,11 +12,12 @@
 // Cost. setup() draws the flat once: a tree of creeks grown from one 32-bit
 // random draw and splatted into a cut map and a flood-lag map, a chamfer pass
 // that spreads the lag over the flats, a tide table, two palettes and a
-// ripple tile, all integers, about 50 ms. After setup() a LED reads three
-// bytes (cut, lag, the flat's noise), one tide table entry and its neighbour,
-// and one palette entry, then does a handful of shifts: no libm call runs,
-// nothing is allocated, and the statics come to about 28 KB. The clocks are
-// 32-bit integers in microseconds that wrap by themselves.
+// ripple tile, all integers. Each frame draw() first reads the tide at each of
+// the 256 lags into three small tables, so a LED reads three bytes (cut, lag,
+// the flat's noise), looks the water level up by its lag, and does a handful
+// of shifts and one palette entry: no libm call runs, nothing is allocated,
+// and the statics come to about 30 KB. The clocks are 32-bit integers in
+// microseconds that wrap by themselves.
 
 #pragma once
 #include <Arduino.h>
@@ -410,6 +411,7 @@ void draw() {
     const int gaRow = gl0 > 0 ? (gl0 * (256 - ((sunE + 256) >> 2))) >> 9 : 0;
     // the row's sky as the water sees it, with the glare of the low sun mixed in
     const int gr = sr + (((255 - sr) * gaRow) >> 9), gg = sg + (((184 - sg) * gaRow) >> 9), gb = sb + (((104 - sb) * gaRow) >> 9);
+    int shade = 256;
     for (int x = 0; x < FRAME_W; x++) {
       const int i = y * FRAME_W + x;
       int b = ramp0 + FN[fnRow + (x >> 1)] - ((cut[i] * inc) >> 8);
@@ -417,9 +419,11 @@ void draw() {
       const int lg = lag[i];
       const int d = LV[lg] - b;
 
-      // cloud shadow
-      const int pc = (SIN[(x * 14 + y * 8 + cAi) & 1023] * SIN[(x * -11 + y * 10 + cBi) & 1023]) >> 14;
-      const int shade = 256 - (pc >> 8) - ((pc > 0 ? pc : 0) >> 8);
+      // cloud light and shadow, smooth enough to read every second LED
+      if ((x & 1) == 0) {
+        const int pc = (SIN[(x * 14 + y * 8 + cAi) & 1023] * SIN[(x * -11 + y * 10 + cBi) & 1023]) >> 14;
+        shade = 256 - (pc >> 8) - ((pc > 0 ? pc : 0) >> 8);
+      }
 
       int r, g, bl;
       if (d > 0) {

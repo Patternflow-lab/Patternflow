@@ -12,15 +12,15 @@
 // @knobs Incision=-1..1, Range=1..3, Sun=-1..1, Wind=0..1
 //
 // Knob 1: Incision. How deep the creeks are cut into the flat. At -1 the channels are shallow scratches and the water comes in as a sheet over the whole flat; at 0, the opening, the trunk and its branches hold the water at low tide and the flats stand between them; at 1 the creeks are gorges that stay full while the bars stay dry.
-// Knob 2: Range. How far the tide runs, from neap at 1 to spring at 3: at 1 the water swings about 35 units either side of its middle and only the creeks fill and empty, at 2, the opening, about 70, and at 3 the flats drain to the mud and the flood ends over the marsh.
-// Knob 3: Sun. The height of the sun: at -1 it has just set and the sky is rose over violet, at 0, the opening, it is amber over rose over blue, at 1 it is high and the flat is pale blue and cream.
-// Knob 4: Wind. How rough the water is: from 0 a mirror that holds the sky, to 1 where ripples run across it and the sun breaks into glints and the foam is torn.
+// Knob 2: Range. How far the tide runs, from neap at 1 to spring at 3: at 1 the water swings a few units either side of its middle and only the creeks fill and empty, at 2, the opening, the flood covers the flats and leaves the marsh, and at 3 it reaches the marsh at the top and the ebb drains the flats to bare mud. Two slow clocks make each tide higher or lower than the last.
+// Knob 3: Sun. The height of the sun: at -1 it has just set and the sky is rose over violet, at 0, the opening, it is amber over rose over violet, at 1 it is high and the flat is pale blue and cream. The sun wanders a little about the knob's place on a clock of its own.
+// Knob 4: Wind. How rough the water is: from 0 a mirror that holds the sky, to 1 where ripples run across it, the reflection breaks up and darkens, and the sun breaks into glints.
 //
-// The tide. The water is a table of one cycle, 80 s: a fast flood that begins with a jump and rings in a few whelps, a round top, and a long ebb into a low-water pause. A spot on the flat is not at the cycle's phase but at the phase it was a moment ago: how long ago is a time the flood takes to reach it, 0.08 s a LED along a creek and 0.3 s a LED across the flat, so the front runs up the channels and then reaches over the bars from their edges. The range of each cycle follows two slow clocks (195 and 113 s), so no two tides reach the same height.
+// The tide. The water is a table of one cycle, 80 s: a fast flood that begins with a jump and rings in a few whelps, a round top, and a long ebb into a low-water pause. A spot on the flat is not at the cycle's phase but at the phase it was a moment ago: how long ago is a time the flood takes to reach it, 0.08 s a LED along a creek and 0.3 s a LED across the flat, so the front runs up the channels and then reaches over the bars from their edges. The range of each cycle follows two slow clocks (390 and 253 s) and the water's datum rides a third (613 s), so no two tides reach the same height.
 //
 // The flat. A ramp of mud that rises from the sea at the foot of the panel to marsh at the head, with two scales of low noise on it, and a tree of creeks grown from the mouth: a trunk that follows a guide line in S-bends, and branches that leave it at 30 to 50 degrees, bend upstream and join whatever channel they meet. The tree is drawn once at load from a single 32-bit draw, so every start is a different flat, and only integer arithmetic is used.
 //
-// The light. The sky is three stops in rows, and the water and the wet mud mirror the row's sky, so amber sits at the foot and blue at the head. Cloud shadows pass over the flat on two clocks. The mud keeps a damp sheen for a few seconds after the water leaves it.
+// The light. The sky is three stops in rows, and the water and the wet mud mirror the row's sky, so amber sits at the foot and blue at the head. Cloud shadows and the light between them pass over the flat on two clocks, and the same streaks lift and dim the sky in the water. The mud keeps a damp sheen for a few seconds after the water leaves it.
 //
 // The device twin, spring-tide.h, draws the same frames: the tide is a table, every clock is a 32-bit integer in microseconds, and the one random draw is made by esp_random() where this draws Math.random().
 
@@ -387,6 +387,7 @@ export function draw(display, params) {
     const gaRow = gl0 > 0 ? (gl0 * (256 - ((sun + 256) >> 2))) >> 9 : 0;
     // the row's sky as the water sees it, with the glare of the low sun mixed in
     const gr = sr + (((255 - sr) * gaRow) >> 9), gg = sg + (((184 - sg) * gaRow) >> 9), gb = sb + (((104 - sb) * gaRow) >> 9);
+    let shade = 256;
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
       let b = ramp0 + FN[fnRow + (x >> 1)] - ((cut[i] * inc) >> 8);
@@ -394,9 +395,11 @@ export function draw(display, params) {
       const lg = lag[i];
       const d = LV[lg] - b;
 
-      // cloud shadow
-      const pc = (SIN[(x * 14 + y * 8 + cA) & 1023] * SIN[(x * -11 + y * 10 + cB) & 1023]) >> 14;
-      const shade = 256 - (pc >> 8) - ((pc > 0 ? pc : 0) >> 8);
+      // cloud light and shadow, smooth enough to read every second LED
+      if ((x & 1) === 0) {
+        const pc = (SIN[(x * 14 + y * 8 + cA) & 1023] * SIN[(x * -11 + y * 10 + cB) & 1023]) >> 14;
+        shade = 256 - (pc >> 8) - ((pc > 0 ? pc : 0) >> 8);
+      }
 
       let r, g, bl;
       if (d > 0) {
