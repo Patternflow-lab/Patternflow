@@ -1,0 +1,339 @@
+// ===== Patternflow pattern =====
+// Title:   Lee Wave
+// Family:  leewave
+// Idea:    A mountain at dusk throws a standing wave into the wind, and where the air is lifted high enough its moisture condenses into stacked lens clouds that hold their place while the wind streams through them, the low ones lit orange from below and the two highest glowing mother-of-pearl.
+// Author:  patternflow-lab
+// Date:    2026-12-06
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: trapped lee waves downwind of a ridge, each cloud layer condensing where the lifted streamline crosses its saturation level (lenticular clouds, Scorer 1949, year from memory); nacreous clouds lit by the sun below the horizon; the picture original, pattern round 354
+// Round:   356
+// ===============================
+// @matrix 64x128
+// @knobs Wind=-1..1, Moisture=0..4, Ridge=-1..1, Dusk=-1..1
+//
+// Knob 1: Wind. How fast the air crosses the ridge. Light wind makes short waves and many small lenses;
+//   at the top the waves are long, a few big lenses lie across the panel and the streaks run fast.
+// Knob 2: Moisture. How damp the air is. Dry, only the highest layers cloud; damp, every layer fills in,
+//   the lenses fatten and join, and the lowest ones wrap the peak.
+// Knob 3: Ridge. How high the mountain is. A low range gives a shallow wave; a tall peak lifts the lenses into
+//   arches, breaks the lowest one into a ragged roll behind it and pushes the wave up to the pearl layers.
+// Knob 4: Dusk. How far the sun is below the horizon. Just set, the low lenses burn orange from below;
+//   deeper, the shadow of the Earth climbs and only the pearl layers still shine; at night they go out too.
+
+const W = 64;
+const H = 128;
+const NL = 7; // cloud layers, the top two are the pearl ones
+
+const clampi = (v, a, b) => (v < a ? a : v > b ? b : v);
+
+// ---------------------------------------------------------------- tables
+const SIN = new Int16Array(4096); // Q14, 4096 steps a turn (Bhaskara's rational formula)
+for (let i = 0; i < 2048; i++) {
+  const q = i * (2048 - i);
+  const v = Math.floor((262144 * q) / (20971520 - 4 * q));
+  SIN[i] = v;
+  SIN[i + 2048] = -v;
+}
+
+function hsh(a, b) {
+  let h = (Math.imul(a, 374761393) + Math.imul(b, 668265263)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  return h & 255;
+}
+
+// smoothstep over 256 steps, 0..255
+const SM = new Uint8Array(257);
+for (let i = 0; i <= 256; i++) SM[i] = Math.min(255, (i * i * (768 - 2 * i)) >> 16);
+
+// the lift of the air by phase of the wave (256 steps a turn): up fast on the windward side, down slowly
+// and frayed on the lee side, so a lens has a sharp upwind edge and a long soft tail
+const LENS = new Uint8Array(256);
+for (let k = 0; k < 256; k++) {
+  const RISE = 72;
+  if (k < RISE) LENS[k] = SM[(k * 256) / RISE | 0];
+  else {
+    const s = ((k - RISE) * 256) / (256 - RISE) | 0; // 0..255 down the lee side
+    const o = 256 - s;
+    LENS[k] = Math.min(255, (o * o * 255) >> 16);
+  }
+}
+
+// how dense a lens is by how far you are across it from the top (0) to the bottom (255): thin at both edges
+const BELL = new Uint8Array(256);
+for (let u = 0; u < 256; u++) {
+  const e = (u - 128) * 2; // -256..254
+  const e2 = (e * e) >> 8; // 0..256
+  const e4 = (e2 * e2) >> 8;
+  BELL[u] = clampi(255 - e4, 0, 255);
+}
+
+// 65536 / thickness, for turning a row inside a lens into 0..255 across it
+const RCP = new Int32Array(256);
+for (let t = 1; t < 256; t++) RCP[t] = Math.floor(65536 / t);
+
+// streaks: value noise stretched along the wind, three scales, wrapping every 256 LEDs by 64 rows
+const FIB = new Uint8Array(64 * 256);
+{
+  const vn = (cw, ch, seed, x, y) => {
+    const nx = 256 / cw, ny = 64 / ch;
+    const ix = (x / cw) | 0, iy = (y / ch) | 0;
+    const fx = ((x % cw) * 256) / cw | 0, fy = ((y % ch) * 256) / ch | 0;
+    const sx = SM[fx];
+    const a = hsh(ix % nx + seed, iy % ny), b = hsh((ix + 1) % nx + seed, iy % ny);
+    const c = hsh(ix % nx + seed, (iy + 1) % ny), d = hsh((ix + 1) % nx + seed, (iy + 1) % ny);
+    const top = a + (((b - a) * sx) >> 8), bot = c + (((d - c) * sx) >> 8);
+    return top + (((bot - top) * fy) >> 8);
+  };
+  for (let y = 0; y < 64; y++) {
+    for (let x = 0; x < 256; x++) {
+      const a = vn(32, 4, 11, x, y), b = vn(16, 2, 53, x, y), c = vn(8, 1, 97, x, y);
+      const f = (a * 5 + b * 3 + c * 2) / 10 | 0;
+      FIB[y * 256 + x] = clampi(((f - 128) * 17 >> 3) + 128, 0, 255);
+    }
+  }
+}
+
+// a pastel spectrum for the pearl layers: pink, gold, green, cyan, blue, violet and round again
+const PAL = new Uint8Array(256 * 3);
+{
+  const tri = (p) => {
+    p &= 255;
+    return p < 128 ? p * 2 : (255 - p) * 2;
+  };
+  for (let i = 0; i < 256; i++) {
+    PAL[i * 3] = 80 + ((tri(i) * 175) >> 8);
+    PAL[i * 3 + 1] = 80 + ((tri(i + 85) * 175) >> 8);
+    PAL[i * 3 + 2] = 80 + ((tri(i + 170) * 175) >> 8);
+  }
+}
+
+// the ridge: a big peak and a lesser one with a rough edge, 0..255
+const PEAK = new Uint8Array(W);
+for (let x = 0; x < W; x++) {
+  const d1 = x < 24 ? 24 - x : x - 24;
+  const d2 = x < 52 ? 52 - x : x - 52;
+  const a = clampi(255 - d1 * 10, 0, 255);
+  const b = clampi(170 - d2 * 12, 0, 255);
+  const base = a > b ? a : b;
+  PEAK[x] = clampi(base + (hsh(x, 77) >> 4) - 8, 0, 255);
+}
+
+// ---------------------------------------------------------------- layers
+const YC = [90, 77, 64, 51, 39, 26, 13]; // where each layer rests
+const LAMM = [256, 328, 214, 371, 288, 246, 409]; // each layer's wavelength against the first, Q8
+const AB = [300, 310, 320, 330, 340, 250, 260]; // how hard the wave lifts each layer, Q4 LEDs
+const DEF = [150, 135, 120, 105, 90, 52, 46]; // how far a layer is from saturation, Q4 LEDs
+const PH0 = [300, 2100, 1100, 3300, 700, 2500, 1700]; // where each layer's wave starts, of 4096
+const DRIFT = [5, -3, 4, -6, 3, 7, -5]; // how fast each wave creeps, Q32 steps a microsecond
+const SPD = [34, 40, 46, 52, 58, 70, 82]; // how fast the streaks cross, Q24 LEDs a microsecond
+const TMAX = 190; // thickest lens, Q4 LEDs
+
+// the sky by row, twilight and night, 7 keys from the top to the bottom of the panel
+const TWR = new Uint8Array(H), TWG = new Uint8Array(H), TWB = new Uint8Array(H);
+const NTR = new Uint8Array(H), NTG = new Uint8Array(H), NTB = new Uint8Array(H);
+{
+  const KY = [0, 30, 60, 85, 100, 112, 127];
+  const tr = [6, 14, 40, 120, 220, 255, 90], tg = [10, 24, 36, 55, 100, 150, 40], tb = [34, 80, 104, 110, 100, 60, 30];
+  const nr = [1, 2, 4, 8, 14, 18, 8], ng = [2, 3, 6, 8, 10, 12, 6], nb = [8, 12, 20, 26, 24, 18, 10];
+  for (let y = 0; y < H; y++) {
+    let k = 0;
+    while (k < 5 && y >= KY[k + 1]) k++;
+    const t = ((y - KY[k]) * 256) / (KY[k + 1] - KY[k]) | 0;
+    TWR[y] = tr[k] + (((tr[k + 1] - tr[k]) * t) >> 8);
+    TWG[y] = tg[k] + (((tg[k + 1] - tg[k]) * t) >> 8);
+    TWB[y] = tb[k] + (((tb[k + 1] - tb[k]) * t) >> 8);
+    NTR[y] = nr[k] + (((nr[k + 1] - nr[k]) * t) >> 8);
+    NTG[y] = ng[k] + (((ng[k + 1] - ng[k]) * t) >> 8);
+    NTB[y] = nb[k] + (((nb[k + 1] - nb[k]) * t) >> 8);
+  }
+}
+
+// ---------------------------------------------------------------- state
+function newState() {
+  return {
+    init: false, wq: 128, mq: 128, rq: 128, dq: 136,
+    wph: new Uint32Array(NL), adv: new Uint32Array(NL),
+    br: new Uint32Array(NL), tc: 0, tS: 0x5a000000,
+    thq: new Int32Array(NL * W), top16: new Int32Array(NL * W), bot16: new Int32Array(NL * W), phs: new Int32Array(NL * W),
+    ridge: new Int32Array(W),
+    skr: new Int32Array(H), skg: new Int32Array(H), skb: new Int32Array(H),
+    lcr: new Int32Array(H), lcg: new Int32Array(H), lcb: new Int32Array(H), lit: new Int32Array(H), glo: new Int32Array(H),
+  };
+}
+
+export function setup(params) {
+  params.st = newState();
+  for (let i = 0; i < NL; i++) {
+    params.st.wph[i] = (PH0[i] << 20) >>> 0;
+    params.st.adv[i] = (i * 0x23456789) >>> 0;
+    params.st.br[i] = (i * 0x1d2a3b4c) >>> 0;
+  }
+}
+
+export function update(dt, input, params) {
+  if (!params.st) setup(params);
+  const st = params.st;
+  const kv = (input && input.knobValues) || [0, 2, 0, 0.06];
+  const v0 = kv[0] < -1 ? -1 : kv[0] > 1 ? 1 : kv[0];
+  const v1 = kv[1] < 0 ? 0 : kv[1] > 4 ? 4 : kv[1];
+  const v2 = kv[2] < -1 ? -1 : kv[2] > 1 ? 1 : kv[2];
+  const v3 = kv[3] < -1 ? -1 : kv[3] > 1 ? 1 : kv[3];
+  st.wq = Math.floor((v0 + 1) * 128 + 0.5);
+  st.mq = Math.floor(v1 * 64 + 0.5);
+  st.rq = Math.floor((v2 + 1) * 128 + 0.5);
+  st.dq = Math.floor((v3 + 1) * 128 + 0.5);
+  const us = Math.round(dt * 1e6);
+  const wind = 90 + (st.wq >> 1); // streak speed, 90..218 of 256
+  for (let i = 0; i < NL; i++) {
+    st.wph[i] = (st.wph[i] + Math.imul(us, DRIFT[i] * 40)) >>> 0;
+    st.adv[i] = (st.adv[i] + Math.imul(us, (SPD[i] * wind) >> 8)) >>> 0;
+    st.br[i] = (st.br[i] + Math.imul(us, 90 + i * 23)) >>> 0;
+  }
+  st.tc = (st.tc + Math.imul(us, 311)) >>> 0;
+  st.tS = (st.tS + Math.imul(us, 3000)) >>> 0;
+  st.init = true;
+}
+
+export function draw(display, params) {
+  if (!params.st) setup(params);
+  const st = params.st;
+  const wq = st.wq, mq = st.mq, rq = st.rq, dq = st.dq;
+
+  // ---- the shadow of the Earth climbs the sky as the sun sinks: rows above it are in sunlight
+  const ST = 128 - ((dq * 100) >> 8) - ((dq * dq * 52) >> 16);
+  const dsky = clampi(((dq - 40) * 256) / 216 | 0, 0, 256); // twilight to night
+  const hw = clampi(256 - ((dq * 3) >> 1), 0, 256); // the glow on the horizon
+  for (let y = 0; y < H; y++) {
+    const q = ST - y; // rows above the shadow line
+    st.lit[y] = clampi((q * 256) / 12 | 0, 0, 256);
+    // the colour of the light on a cloud: deep orange at the shadow line, gold, then white up high
+    let r, g, b;
+    if (q <= 0) {
+      r = 90; g = 30; b = 60;
+    } else if (q < 14) {
+      const t = (q * 256) / 14 | 0;
+      r = 255; g = 60 + ((t * 70) >> 8); b = 30 + ((t * 20) >> 8);
+    } else if (q < 46) {
+      const t = ((q - 14) * 256) / 32 | 0;
+      r = 255; g = 130 + ((t * 80) >> 8); b = 50 + ((t * 100) >> 8);
+    } else {
+      const t = clampi(((q - 46) * 256) / 60 | 0, 0, 256);
+      r = 255 - ((t * 20) >> 8); g = 210 + ((t * 25) >> 8); b = 150 + ((t * 105) >> 8);
+    }
+    st.lcr[y] = r; st.lcg[y] = g; st.lcb[y] = b;
+    // the warm light the horizon sends up under the low clouds
+    st.glo[y] = (hw * clampi(((y - 36) * 256) / 70 | 0, 0, 256)) >> 8;
+    st.skr[y] = TWR[y] + (((NTR[y] - TWR[y]) * dsky) >> 8);
+    st.skg[y] = TWG[y] + (((NTG[y] - TWG[y]) * dsky) >> 8);
+    st.skb[y] = TWB[y] + (((NTB[y] - TWB[y]) * dsky) >> 8);
+  }
+
+  // ---- the ridge
+  const rr = 14 + ((rq * 26) >> 8);
+  for (let x = 0; x < W; x++) st.ridge[x] = 118 - ((rr * PEAK[x]) >> 8);
+
+  // ---- the layers: for every column, where the lens is and how thick
+  const lamBase = 14 * 16 + ((wq * 62 * 16) >> 8); // Q4 LEDs
+  const rf = 80 + ((rq * 176) >> 8); // how hard the ridge lifts, Q8
+  const mo = (mq * 120) >> 8; // moisture, Q4 LEDs
+  for (let i = 0; i < NL; i++) {
+    const lam = (lamBase * LAMM[i]) >> 8; // Q4 LEDs
+    const k8 = Math.floor(16777216 / lam); // phase per LED, Q8 of 4096ths of a turn
+    const ph = st.wph[i] >>> 20;
+    const bs = SIN[(st.br[i] >>> 20) & 4095];
+    const A = (((AB[i] * rf) >> 8) * (256 + (bs >> 8))) >> 8;
+    const arch = AB[i] >> 4;
+    const mi = i < 5 ? mo : mo >> 2;
+    const o = i * W;
+    const yc16 = YC[i] * 16;
+    for (let x = 0; x < W; x++) {
+      const th = (((k8 * (x - 32)) >> 8) + ph) & 4095;
+      st.phs[o + x] = th;
+      let T = ((LENS[th >> 4] * A) >> 8) + mi - DEF[i];
+      if (T > TMAX) T = TMAX;
+      if (T < 0) T = 0;
+      st.thq[o + x] = T;
+      const eta = (SIN[(th + 1024) & 4095] * arch) >> 14;
+      const c = yc16 - eta;
+      st.top16[o + x] = c - (T >> 1);
+      st.bot16[o + x] = c + (T >> 1);
+    }
+  }
+
+  // ---- paint
+  const starS = clampi(30 + ((dq * 150) >> 8), 0, 255);
+  for (let y = 0; y < H; y++) {
+    const lt = st.lit[y];
+    const gl = st.glo[y];
+    for (let x = 0; x < W; x++) {
+      let r = st.skr[y], g = st.skg[y], b = st.skb[y];
+      // stars
+      if (y < 60) {
+        const h = hsh(x * 3 + 1, y * 5 + 2);
+        if (h > 253) {
+          const tw = 150 + (SIN[((st.tS >>> 20) * (1 + (h & 3)) + x * 97 + y * 53) & 4095] >> 7);
+          const s = (starS * tw) >> 8;
+          r += s >> 1; g += s >> 1; b += s;
+        }
+      }
+      // the layers
+      for (let i = 0; i < NL; i++) {
+        const yc = YC[i];
+        if (y < yc - 11 || y > yc + 11) continue;
+        const o = i * W + x;
+        const T = st.thq[o];
+        if (T === 0) continue;
+        const y16 = y << 4;
+        const t16 = st.top16[o], b16 = st.bot16[o];
+        const lo = y16 > t16 ? y16 : t16;
+        const hi = y16 + 16 < b16 ? y16 + 16 : b16;
+        const ov = hi - lo;
+        if (ov <= 0) continue;
+        const tt = T > 255 ? 255 : T;
+        let u = (((lo + hi) - 2 * t16) * RCP[tt]) >> 9;
+        u = u < 0 ? 0 : u > 255 ? 255 : u;
+        const xi = (st.adv[i] >>> 16) + x * 256; // Q8 LEDs
+        const xr = (xi >> 8) & 255, fr = xi & 255;
+        const row = ((y + i * 17) & 63) * 256;
+        const f0 = FIB[row + xr], f1 = FIB[row + ((xr + 1) & 255)];
+        const f = f0 + (((f1 - f0) * fr) >> 8);
+        const b0 = BELL[u];
+        let dens = ((b0 * (150 + (f >> 1))) >> 8) + (b0 >> 2);
+        dens = (dens * (ov * 16 > 255 ? 255 : ov * 16)) >> 8;
+        if (dens > 255) dens = 255;
+        if (dens <= 0) continue;
+        let cr, cg, cb;
+        if (i < 5) {
+          // lit from below by the low sun, in shadow otherwise
+          const sh = (u * u) >> 8; // brighter toward the bottom of the lens
+          const li = ((50 + ((sh * 205) >> 8)) * lt) >> 8;
+          const gg = (gl * sh) >> 8;
+          cr = ((st.lcr[y] * li) >> 8) + ((gg * 150) >> 8) + 16;
+          cg = ((st.lcg[y] * li) >> 8) + ((gg * 64) >> 8) + 13;
+          cb = ((st.lcb[y] * li) >> 8) + ((gg * 28) >> 8) + 34;
+        } else {
+          const idx = ((st.phs[o] >> 3) + (f >> 1) + u + (st.tc >>> 24)) & 255;
+          const li = ((170 + (f >> 2)) * lt) >> 8;
+          cr = (((PAL[idx * 3] * 200 + 255 * 56) >> 8) * li) >> 8;
+          cg = (((PAL[idx * 3 + 1] * 200 + 255 * 56) >> 8) * li) >> 8;
+          cb = (((PAL[idx * 3 + 2] * 200 + 255 * 56) >> 8) * li) >> 8;
+        }
+        r += ((cr - r) * dens) >> 8;
+        g += ((cg - g) * dens) >> 8;
+        b += ((cb - b) * dens) >> 8;
+      }
+      // the mountain
+      const rt = st.ridge[x];
+      if (y >= rt) {
+        r = 2; g = 3; b = 6;
+        if (y === rt || y === rt + 1) {
+          const rl = clampi(256 - dq, 0, 256);
+          r += (rl * 60) >> 8; g += (rl * 24) >> 8; b += (rl * 34) >> 8;
+        }
+      }
+      if (r < 20 && g < 20 && b < 20) continue;
+      display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
+    }
+  }
+}
