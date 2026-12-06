@@ -458,7 +458,7 @@ void draw() {
   int o0, o1, o2;
   // the picture of the sky that fills the ball
   for (int j = 0; j < 64; j++) {
-    if (!all && (j & 3) != phase) continue;
+    if (!all && (j & 7) != (frame & 7)) continue;
     for (int i = 0; i < 64; i++) {
       const int k = j * 64 + i;
       if (REL[k] == 32767) continue;

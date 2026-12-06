@@ -431,8 +431,9 @@ function envAt(st, az, el, o) {
 let o = null;
 
 // ---------------------------------------------------------------- draw
-// A frame refreshes a quarter of the picture: the rows whose number matches the frame's, mod 4. The panel gets the
-// whole of it every frame from a copy kept here, and the first frame draws every row.
+// A frame refreshes a quarter of the picture: the rows whose number matches the frame's, mod 4 (an eighth of the
+// sky picture inside the ball). The panel gets the whole of it every frame from a copy kept here, and the first
+// frame draws every row.
 export function draw(display, params) {
   if (!params.st) update(0, null, params);
   const st = params.st;
@@ -441,7 +442,7 @@ export function draw(display, params) {
   const phase = st.frame & 3, all = !st.primed;
   // the picture of the sky that fills the ball
   for (let j = 0; j < 64; j++) {
-    if (!all && (j & 3) !== phase) continue;
+    if (!all && (j & 7) !== (st.frame & 7)) continue;
     for (let i = 0; i < 64; i++) {
       const k = j * 64 + i;
       if (REL[k] === 32767) continue;
