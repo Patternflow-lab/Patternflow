@@ -14,11 +14,13 @@
 // sky and the ridge. It then fills the sky with balloons and runs three
 // hundred 20 ms steps. A frame paints the sky and the field into a 24 KB
 // buffer from PFMem, then each balloon from far to near: its halo, one add
-// per LED around the cloth; its cloth, where an LED costs one reciprocal
+// per LED in a ring around the cloth, each distance stepped out once for the
+// left side and the right; its cloth, where an LED costs one reciprocal
 // multiply, one arcsine read, one panel pick and three multiplies; and a few
-// LEDs of flame. The balloons step in integers, a few hundred operations. No
+// LEDs of flame. The copy to the panel skips an LED whose channels are all
+// under 20, which the panel shows dark anyway. The balloons step in integers, a few hundred operations. No
 // libm call runs, nothing is allocated after setup(), and the statics come to
-// about 9 KB.
+// about 12.6 KB.
 
 #pragma once
 #include <Arduino.h>
