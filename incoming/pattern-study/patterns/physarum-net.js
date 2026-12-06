@@ -93,10 +93,13 @@ const BR0 = new Int32Array(256); // base brightness by D >> 4
 const PAL = new Int32Array(768); // the colour ramp at this hue
 const BLOB = new Int32Array(256); // a soft round bump by squared distance
 const RQ = [7, 10, 13, 17, 22, 28, 35, 43]; // stroke radius in 1/16 LED
+const HA = [0, 14, 26, 36, 42, 45, 45, 45]; // halo strength by width
 const FPX = new Int32Array(14000), FPY = new Int32Array(14000), FPC = new Int32Array(14000);
 const FPS = new Int32Array(6 * NCLS + 1);
-const FB = new Uint8Array(W * H * 3);
-const BB = new Uint8Array(W * H); // the body's glow, one channel, tinted when it is copied out
+const BFX = new Int32Array(160), BFY = new Int32Array(160), BFV = new Int32Array(160), BFS = new Int32Array(3); // the body's blob round a node, for the two row parities
+const FB = new Uint16Array(W * H * 3); // sums of adds, clamped when it goes out to the panel
+const BB = new Uint16Array(W * H); // the body's glow, one channel, tinted when it is copied out
+const RSC = new Int32Array(256); // 65536 over the square of a blob's radius, for the radii a blob has
 
 // the flakes
 const FNODE = new Int32Array(NFOOD), FST = new Int32Array(NFOOD), FS = new Int32Array(NFOOD), FAGE = new Int32Array(NFOOD);
@@ -134,7 +137,7 @@ function setKnobs(st, kv) {
 function buildPalette(hk) {
   if (hueSet === hk) return;
   hueSet = hk;
-  const stops = [[0, 0, 0, 0], [40, 60, 20, 0], [90, 150, 70, 5], [150, 235, 150, 10], [210, 255, 215, 60], [255, 255, 250, 200]];
+  const stops = [[0, 0, 0, 0], [40, 60, 20, 0], [90, 150, 70, 5], [150, 235, 150, 10], [210, 255, 215, 60], [255, 255, 240, 150]];
   const ang = ((hk - 15) & 255) * 4; // 1024 steps; the opening, 15, is no turn
   const c = SIN[(ang + 256) & 1023] >> 6;
   const s = SIN[ang & 1023] >> 6; // Q8
@@ -242,6 +245,7 @@ function build() {
     const b = 40 + ((isqrt((k * 16 + 8) << 8) * 130) >> 10);
     BR0[k] = b > 255 ? 255 : b;
   }
+  for (let k = 1; k < 256; k++) RSC[k] = Math.floor(65536 / (k * k));
   for (let k = 0; k < 256; k++) {
     const u = 256 - k; // 1 at the centre
     BLOB[k] = (u * u) >> 8;
@@ -282,7 +286,7 @@ function build() {
           let halo = 0;
           if (dist >= R - 8 && dist < R + HX) {
             const f = dist <= R ? 256 : (((R + HX - dist) * 256) / HX | 0);
-            halo = (((f * f) >> 8) * 45) >> 8;
+            halo = (((f * f) >> 8) * HA[w]) >> 8;
           }
           const v = core > halo ? core : halo;
           if (v >= 8 && cnt < 14000) {
@@ -296,6 +300,26 @@ function build() {
     }
   }
   FPS[6 * NCLS] = cnt;
+  // the body's blob round a node, radius 56 in 1/16 LED
+  let bc = 0;
+  for (let par = 0; par < 2; par++) {
+    BFS[par] = bc;
+    const sc = Math.floor(65536 / (56 * 56));
+    for (let py = -5; py <= 6; py++) {
+      for (let px = -5; px <= 6; px++) {
+        const dx = px * 16 + 8 - 8, dy = py * 16 + 8 - par * 8;
+        const k = (dx * dx + dy * dy) * sc >> 8;
+        if (k >= 256) continue;
+        const v = BLOB[k];
+        if (v < 6) continue;
+        BFX[bc] = px;
+        BFY[bc] = py;
+        BFV[bc] = v;
+        bc++;
+      }
+    }
+  }
+  BFS[2] = bc;
 }
 
 function pickNode() {
@@ -564,36 +588,14 @@ export function update(dt, input, params) {
 
 function addPx(x, y, r, g, b) {
   const o = (y * W + x) * 3;
-  let v = FB[o] + r;
-  FB[o] = v > 255 ? 255 : v;
-  v = FB[o + 1] + g;
-  FB[o + 1] = v > 255 ? 255 : v;
-  v = FB[o + 2] + b;
-  FB[o + 2] = v > 255 ? 255 : v;
-}
-
-// the same blob as one channel of the body's glow
-function bodyBlob(xq, yq, rq, a) {
-  const sc = Math.floor(65536 / (rq * rq));
-  const x0 = (xq - rq) >> 4, x1 = (xq + rq) >> 4, y0 = (yq - rq) >> 4, y1 = (yq + rq) >> 4;
-  for (let y = y0; y <= y1; y++) {
-    if (y < 0 || y >= H) continue;
-    const dy = y * 16 + 8 - yq;
-    for (let x = x0; x <= x1; x++) {
-      if (x < 0 || x >= W) continue;
-      const dx = x * 16 + 8 - xq;
-      const k = (dx * dx + dy * dy) * sc >> 8;
-      if (k >= 256) continue;
-      const o = y * W + x;
-      const v = BB[o] + ((a * BLOB[k]) >> 8);
-      BB[o] = v > 255 ? 255 : v;
-    }
-  }
+  FB[o] += r;
+  FB[o + 1] += g;
+  FB[o + 2] += b;
 }
 
 // a soft round blob of radius rq (1/16 LED) centred on (xq, yq) in 1/16 LED
 function blob(xq, yq, rq, cr, cg, cb) {
-  const sc = Math.floor(65536 / (rq * rq)); // d2 * sc >> 8 gives 0..256 at the edge
+  const sc = RSC[rq]; // d2 * sc >> 8 gives 0..256 at the edge
   const x0 = (xq - rq) >> 4, x1 = (xq + rq) >> 4, y0 = (yq - rq) >> 4, y1 = (yq + rq) >> 4;
   for (let y = y0; y <= y1; y++) {
     if (y < 0 || y >= H) continue;
@@ -623,7 +625,15 @@ export function draw(display, params) {
   for (let n = 0; n < NN; n++) {
     const v = BV[n];
     if (v < 36) continue;
-    bodyBlob(NXQ[n], NYQ[n], 56, (v * 150) >> 8);
+    const a = (v * 150) >> 8;
+    const par = (n >> 4) & 1;
+    const ax = NXQ[n] >> 4, ay = NYQ[n] >> 4;
+    for (let q = BFS[par]; q < BFS[par + 1]; q++) {
+      const x = ax + BFX[q], y = ay + BFY[q];
+      if (x < 0 || x >= W || y < 0 || y >= H) continue;
+      const o = y * W + x;
+      BB[o] += (a * BFV[q]) >> 8;
+    }
   }
   for (let e = 0; e < NE; e++) {
     if (EB[e] < 0) continue;
@@ -638,20 +648,30 @@ export function draw(display, params) {
     // the swell
     const ph = ((((EMX[e] * ca + EMY[e] * sa) * 22) >> 8) - wph) & 1023;
     const sw = (SIN[ph] * beat) >> 8; // Q14 times 0..256 >> 8
-    wc += (sw * 2) >> 14;
+    wc += (sw * 3) >> 14;
     if (wc < 0) wc = 0;
     if (wc > NCLS - 1) wc = NCLS - 1;
-    let bri = BR0[dk] + ((lv * 70) >> 8) + ((sw * 50) >> 14);
+    let bri = BR0[dk] + ((lv * 130) >> 8) + ((sw * 80) >> 14);
     bri = bri < 0 ? 0 : bri > 255 ? 255 : bri;
     const cr = PAL[bri * 3], cg = PAL[bri * 3 + 1], cb = PAL[bri * 3 + 2];
     const t = ET[e];
     const fs = FPS[t * NCLS + wc], fe = FPS[t * NCLS + wc + 1];
     const ax = EAX[e], ay = EAY[e];
-    for (let q = fs; q < fe; q++) {
-      const x = ax + FPX[q], y = ay + FPY[q];
-      if (x < 0 || x >= W || y < 0 || y >= H) continue;
-      const v = FPC[q];
-      addPx(x, y, (cr * v) >> 8, (cg * v) >> 8, (cb * v) >> 8);
+    if (ax >= 8 && ax < W - 12 && ay >= 8 && ay < H - 12) {
+      for (let q = fs; q < fe; q++) {
+        const o = ((ay + FPY[q]) * W + ax + FPX[q]) * 3;
+        const v = FPC[q];
+        FB[o] += (cr * v) >> 8;
+        FB[o + 1] += (cg * v) >> 8;
+        FB[o + 2] += (cb * v) >> 8;
+      }
+    } else {
+      for (let q = fs; q < fe; q++) {
+        const x = ax + FPX[q], y = ay + FPY[q];
+        if (x < 0 || x >= W || y < 0 || y >= H) continue;
+        const v = FPC[q];
+        addPx(x, y, (cr * v) >> 8, (cg * v) >> 8, (cb * v) >> 8);
+      }
     }
   }
   // the beads
@@ -662,7 +682,7 @@ export function draw(display, params) {
       const fq = FL[e];
       const fa = fq < 0 ? -fq : fq;
       let lv = fa >> FSH;
-      if (lv < 14 || D[e] < 120) continue;
+      if (lv < 18 || D[e] < 300) continue;
       if (lv > 255) lv = 255;
       let a = lv * 3 + 40;
       a = ((a > 255 ? 255 : a) * (beat + 64)) >> 8;
@@ -672,7 +692,7 @@ export function draw(display, params) {
       const sx = EAX[e] * 16 + 8, sy = EAY[e] * 16 + par * 8;
       const vx = d === 0 ? 64 : d === 1 ? -32 : 32;
       const vy = d === 0 ? 0 : 56;
-      const rq = 22 + (RADC[D[e] >> 4] << 1);
+      const rq = 26 + (RADC[D[e] >> 4] << 1);
       for (let b = 0; b < 2; b++) {
         let f = ((bphi + b * 32768) & 0xffff) >> 8; // 0..255
         if (fq < 0) f = 255 - f;
@@ -716,7 +736,8 @@ export function draw(display, params) {
     const o0 = y * W * 3;
     for (let x = 0; x < W; x++) {
       const o = o0 + x * 3;
-      const bd = BB[y * W + x];
+      let bd = BB[y * W + x];
+      if (bd > 255) bd = 255;
       let r = FB[o] + ((hr * bd) >> 8), g = FB[o + 1] + ((hg * bd) >> 8), b = FB[o + 2] + ((hb * bd) >> 8);
       r = r > 255 ? 255 : r;
       g = g > 255 ? 255 : g;

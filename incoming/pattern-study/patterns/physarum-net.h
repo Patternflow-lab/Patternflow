@@ -65,6 +65,7 @@ float hueK = 0.06f;
 int16_t SIN[1024];  // Q14, 1024 steps a turn
 
 static const int RQ[NCLS] = {7, 10, 13, 17, 22, 28, 35, 43};
+static const int HA[NCLS] = {0, 14, 26, 36, 42, 45, 45, 45};
 
 // the lattice and the net, from PFMem
 static int16_t* ADJN = nullptr;
@@ -96,8 +97,12 @@ static int8_t* FPX = nullptr;
 static int8_t* FPY = nullptr;
 static uint8_t* FPC = nullptr;
 static int32_t* FPS = nullptr;  // 6 * NCLS + 1
-static uint8_t* FB = nullptr;
-static uint8_t* BB = nullptr;
+static int8_t BFX[160], BFY[160];
+static uint8_t BFV[160];
+static int BFS[3];
+static uint16_t* FB = nullptr;
+static uint16_t* BB = nullptr;
+static int RSC[256];
 
 int FNODE[NFOOD], FST[NFOOD], FS[NFOOD], FAGE[NFOOD];
 int PH[NFOOD], PHV[NFOOD];
@@ -153,7 +158,7 @@ void setKnobs(float k1, float k2, float k3, float k4) {
 void buildPalette(int h) {
   if (hueSet == h) return;
   hueSet = h;
-  static const int stops[6][4] = {{0, 0, 0, 0}, {40, 60, 20, 0}, {90, 150, 70, 5}, {150, 235, 150, 10}, {210, 255, 215, 60}, {255, 255, 250, 200}};
+  static const int stops[6][4] = {{0, 0, 0, 0}, {40, 60, 20, 0}, {90, 150, 70, 5}, {150, 235, 150, 10}, {210, 255, 215, 60}, {255, 255, 240, 150}};
   const int ang = ((h - 15) & 255) * 4;
   const int c = SIN[(ang + 256) & 1023] >> 6;
   const int s = SIN[ang & 1023] >> 6;
@@ -210,8 +215,8 @@ bool allocAll() {
   FPY = (int8_t*)PFMem::alloc(FPCAP);
   FPC = (uint8_t*)PFMem::alloc(FPCAP);
   FPS = (int32_t*)PFMem::alloc((6 * NCLS + 1) * sizeof(int32_t));
-  FB = (uint8_t*)PFMem::alloc(FRAME_W * FRAME_H * 3);
-  BB = (uint8_t*)PFMem::alloc(FRAME_W * FRAME_H);
+  FB = (uint16_t*)PFMem::alloc(FRAME_W * FRAME_H * 3 * 2);
+  BB = (uint16_t*)PFMem::alloc(FRAME_W * FRAME_H * 2);
   return ADJN && ADJE && DEG && EA && EB && ET && EAX && EAY && EMX && EMY && NXQ && NYQ && D && FL && LQ && G && P && INJ && BS && BV &&
          TAB && RADC && BR0 && PAL && BLOB && FPX && FPY && FPC && FPS && FB && BB;
 }
@@ -294,6 +299,8 @@ void build() {
     const int u = 256 - k;
     BLOB[k] = (uint8_t)((u * u) >> 8);
   }
+  RSC[0] = 0;
+  for (int k = 1; k < 256; k++) RSC[k] = 65536 / (k * k);
   int cnt = 0;
   for (int t = 0; t < 6; t++) {
     const int d = t >> 1, par = t & 1;
@@ -328,7 +335,7 @@ void build() {
           int halo = 0;
           if (dist >= R - 8 && dist < R + HX) {
             const int f = dist <= R ? 256 : (((R + HX - dist) * 256) / HX);
-            halo = (((f * f) >> 8) * 45) >> 8;
+            halo = (((f * f) >> 8) * HA[w]) >> 8;
           }
           const int v = core > halo ? core : halo;
           if (v >= 8 && cnt < FPCAP) {
@@ -342,6 +349,25 @@ void build() {
     }
   }
   FPS[6 * NCLS] = cnt;
+  int bc = 0;
+  for (int par = 0; par < 2; par++) {
+    BFS[par] = bc;
+    const int sc = 65536 / (56 * 56);
+    for (int py = -5; py <= 6; py++) {
+      for (int px = -5; px <= 6; px++) {
+        const int dx = px * 16 + 8 - 8, dy = py * 16 + 8 - par * 8;
+        const int k = ((dx * dx + dy * dy) * sc) >> 8;
+        if (k >= 256) continue;
+        const int v = BLOB[k];
+        if (v < 6) continue;
+        BFX[bc] = (int8_t)px;
+        BFY[bc] = (int8_t)py;
+        BFV[bc] = (uint8_t)v;
+        bc++;
+      }
+    }
+  }
+  BFS[2] = bc;
 }
 
 int pickNode() {
@@ -634,35 +660,14 @@ void update(float dt, const InputFrame& input) {
 }
 
 inline void addPx(int x, int y, int r, int g, int b) {
-  uint8_t* p = FB + (y * FRAME_W + x) * 3;
-  int v = p[0] + r;
-  p[0] = (uint8_t)(v > 255 ? 255 : v);
-  v = p[1] + g;
-  p[1] = (uint8_t)(v > 255 ? 255 : v);
-  v = p[2] + b;
-  p[2] = (uint8_t)(v > 255 ? 255 : v);
-}
-
-void bodyBlob(int xq, int yq, int rq, int a) {
-  const int sc = 65536 / (rq * rq);
-  const int x0 = (xq - rq) >> 4, x1 = (xq + rq) >> 4, y0 = (yq - rq) >> 4, y1 = (yq + rq) >> 4;
-  for (int y = y0; y <= y1; y++) {
-    if (y < 0 || y >= FRAME_H) continue;
-    const int dy = y * 16 + 8 - yq;
-    for (int x = x0; x <= x1; x++) {
-      if (x < 0 || x >= FRAME_W) continue;
-      const int dx = x * 16 + 8 - xq;
-      const int k = ((dx * dx + dy * dy) * sc) >> 8;
-      if (k >= 256) continue;
-      uint8_t* o = BB + y * FRAME_W + x;
-      const int v = *o + ((a * BLOB[k]) >> 8);
-      *o = (uint8_t)(v > 255 ? 255 : v);
-    }
-  }
+  uint16_t* p = FB + (y * FRAME_W + x) * 3;
+  p[0] = (uint16_t)(p[0] + r);
+  p[1] = (uint16_t)(p[1] + g);
+  p[2] = (uint16_t)(p[2] + b);
 }
 
 void blob(int xq, int yq, int rq, int cr, int cg, int cb) {
-  const int sc = 65536 / (rq * rq);
+  const int sc = RSC[rq];
   const int x0 = (xq - rq) >> 4, x1 = (xq + rq) >> 4, y0 = (yq - rq) >> 4, y1 = (yq + rq) >> 4;
   for (int y = y0; y <= y1; y++) {
     if (y < 0 || y >= FRAME_H) continue;
@@ -693,7 +698,14 @@ void draw() {
   for (int n = 0; n < NN; n++) {
     const int v = BV[n];
     if (v < 36) continue;
-    bodyBlob(NXQ[n], NYQ[n], 56, (v * 150) >> 8);
+    const int a = (v * 150) >> 8;
+    const int par = (n >> 4) & 1;
+    const int ax = NXQ[n] >> 4, ay = NYQ[n] >> 4;
+    for (int q = BFS[par]; q < BFS[par + 1]; q++) {
+      const int x = ax + BFX[q], y = ay + BFY[q];
+      if (x < 0 || x >= FRAME_W || y < 0 || y >= FRAME_H) continue;
+      BB[y * FRAME_W + x] = (uint16_t)(BB[y * FRAME_W + x] + ((a * BFV[q]) >> 8));
+    }
   }
   for (int e = 0; e < NE; e++) {
     if (EB[e] < 0) continue;
@@ -707,20 +719,31 @@ void draw() {
     if (lv > 255) lv = 255;
     const int ph = ((((EMX[e] * ca + EMY[e] * sa) * 22) >> 8) - wp) & 1023;
     const int sw = (SIN[ph] * beat) >> 8;
-    wc += (sw * 2) >> 14;
+    wc += (sw * 3) >> 14;
     if (wc < 0) wc = 0;
     if (wc > NCLS - 1) wc = NCLS - 1;
-    int bri = BR0[dk] + ((lv * 70) >> 8) + ((sw * 50) >> 14);
+    int bri = BR0[dk] + ((lv * 130) >> 8) + ((sw * 80) >> 14);
     bri = bri < 0 ? 0 : bri > 255 ? 255 : bri;
     const int cr = PAL[bri * 3], cg = PAL[bri * 3 + 1], cb = PAL[bri * 3 + 2];
     const int t = ET[e];
     const int fs = FPS[t * NCLS + wc], fe = FPS[t * NCLS + wc + 1];
     const int ax = EAX[e], ay = EAY[e];
-    for (int q = fs; q < fe; q++) {
-      const int x = ax + FPX[q], y = ay + FPY[q];
-      if (x < 0 || x >= FRAME_W || y < 0 || y >= FRAME_H) continue;
-      const int v = FPC[q];
-      addPx(x, y, (cr * v) >> 8, (cg * v) >> 8, (cb * v) >> 8);
+    if (ax >= 8 && ax < FRAME_W - 12 && ay >= 8 && ay < FRAME_H - 12) {
+      uint16_t* base = FB + (ay * FRAME_W + ax) * 3;
+      for (int q = fs; q < fe; q++) {
+        uint16_t* o = base + (FPY[q] * FRAME_W + FPX[q]) * 3;
+        const int v = FPC[q];
+        o[0] = (uint16_t)(o[0] + ((cr * v) >> 8));
+        o[1] = (uint16_t)(o[1] + ((cg * v) >> 8));
+        o[2] = (uint16_t)(o[2] + ((cb * v) >> 8));
+      }
+    } else {
+      for (int q = fs; q < fe; q++) {
+        const int x = ax + FPX[q], y = ay + FPY[q];
+        if (x < 0 || x >= FRAME_W || y < 0 || y >= FRAME_H) continue;
+        const int v = FPC[q];
+        addPx(x, y, (cr * v) >> 8, (cg * v) >> 8, (cb * v) >> 8);
+      }
     }
   }
   if (beat > 24) {
@@ -730,7 +753,7 @@ void draw() {
       const int fq = FL[e];
       const int fa = fq < 0 ? -fq : fq;
       int lv = fa >> FSH;
-      if (lv < 14 || D[e] < 120) continue;
+      if (lv < 18 || D[e] < 300) continue;
       if (lv > 255) lv = 255;
       int a = lv * 3 + 40;
       a = ((a > 255 ? 255 : a) * (beat + 64)) >> 8;
@@ -740,7 +763,7 @@ void draw() {
       const int sx = EAX[e] * 16 + 8, sy = EAY[e] * 16 + par * 8;
       const int vx = d == 0 ? 64 : d == 1 ? -32 : 32;
       const int vy = d == 0 ? 0 : 56;
-      const int rq = 22 + (RADC[D[e] >> 4] << 1);
+      const int rq = 26 + (RADC[D[e] >> 4] << 1);
       for (int b = 0; b < 2; b++) {
         int f = ((bphi + b * 32768) & 0xffff) >> 8;
         if (fq < 0) f = 255 - f;
@@ -776,10 +799,11 @@ void draw() {
   }
   const int hr = PAL[100 * 3], hg = PAL[100 * 3 + 1], hb = PAL[100 * 3 + 2];
   for (int y = 0; y < FRAME_H; y++) {
-    const uint8_t* row = FB + y * FRAME_W * 3;
+    const uint16_t* row = FB + y * FRAME_W * 3;
     for (int x = 0; x < FRAME_W; x++) {
-      const uint8_t* p = row + x * 3;
-      const int bd = BB[y * FRAME_W + x];
+      const uint16_t* p = row + x * 3;
+      int bd = BB[y * FRAME_W + x];
+      if (bd > 255) bd = 255;
       int r = p[0] + ((hr * bd) >> 8), g = p[1] + ((hg * bd) >> 8), b = p[2] + ((hb * bd) >> 8);
       r = r > 255 ? 255 : r;
       g = g > 255 ? 255 : g;
