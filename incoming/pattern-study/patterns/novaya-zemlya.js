@@ -382,7 +382,7 @@ function step() {
   st.tc[0] = 256;
   st.tc[1] = 150 + ((wsun * 106) >> 8);
   st.tc[2] = 70 + ((wsun * 170) >> 8);
-  st.sk = ((elev - 144) * 20) >> 8; // the sky's warm band follows the Sun up and down
+  st.sk = ((elev - 144) * 12) >> 8; // the sky's warm band follows the Sun up and down
   const g2 = elev < 0 ? 0 : elev > 640 ? 640 : elev;
   st.gw = (g2 * 12) >> 9; // a higher Sun lays a wider road
   st.gs = elev + 80;

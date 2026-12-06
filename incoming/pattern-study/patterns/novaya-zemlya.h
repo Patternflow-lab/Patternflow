@@ -363,7 +363,7 @@ void step() {
   tc_[0] = 256;
   tc_[1] = 150 + ((wsun * 106) >> 8);
   tc_[2] = 70 + ((wsun * 170) >> 8);
-  sk = ((elev - 144) * 20) >> 8;
+  sk = ((elev - 144) * 12) >> 8;
   const int g2 = elev < 0 ? 0 : elev > 640 ? 640 : elev;
   gw = (g2 * 12) >> 9;
   gs = elev + 80;
