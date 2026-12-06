@@ -417,7 +417,7 @@ function step() {
     const sw = SWT[ux];
     const fing = NZ[(ux >> 2) * 64 + x] - 128;
     const wob = (SIN[((x * 19) + tick * 5) & 1023] >> 10) + ((NZ[((tick >> 3) & 63) * 64 + x] - 128) >> 4);
-    EDG[x] = (YS << 4) + (((st.hwA + 60) * 2 * sw) >> 8) + ((fing * sw) >> 8) + wob;
+    EDG[x] = (YS << 4) + (((st.hwA + 60) * 2 * sw) >> 8) + ((fing * sw) >> 9) + wob;
     const dry = WET[x] - ((tick & 3) === 0 ? 1 : 0); // the sand dries a sixteenth of a row every fourth step
     WET[x] = EDG[x] > dry ? EDG[x] : dry;
     SWI[x] = 24 + ((sw * 231) >> 8);

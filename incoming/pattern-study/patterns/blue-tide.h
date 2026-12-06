@@ -363,7 +363,7 @@ void step() {
     const int sw = SWT[ux];
     const int fing = NZ[(ux >> 2) * 64 + x] - 128;
     const int wob = (SIN[(int)(((uint32_t)(x * 19) + tick * 5u) & 1023u)] >> 10) + ((NZ[(int)((tick >> 3) & 63u) * 64 + x] - 128) >> 4);
-    EDG[x] = (YS << 4) + (((hwA + 60) * 2 * sw) >> 8) + ((fing * sw) >> 8) + wob;
+    EDG[x] = (YS << 4) + (((hwA + 60) * 2 * sw) >> 8) + ((fing * sw) >> 9) + wob;
     const int dry = WET[x] - ((tick & 3u) == 0u ? 1 : 0);
     WET[x] = EDG[x] > dry ? EDG[x] : dry;
     SWI[x] = 24 + ((sw * 231) >> 8);
