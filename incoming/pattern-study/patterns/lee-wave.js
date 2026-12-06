@@ -192,7 +192,7 @@ function newState() {
   return {
     init: false, wq: 128, mq: 128, rq: 128, dq: 136,
     wph: new Uint32Array(NL), adv: new Uint32Array(NL),
-    br: new Uint32Array(NL), tc: 0, tS: 0x5a000000,
+    br: new Uint32Array(NL), tc: 0, tS: 0x5a000000, evs: 61000000, evm: 39000000, mcnt: 0,
     thq: new Int32Array(NL * W), top16: new Int32Array(NL * W), bot16: new Int32Array(NL * W), phs: new Int32Array(NL * W),
     ridge: new Int32Array(W), far: new Int32Array(W),
     skr: new Int32Array(H), skg: new Int32Array(H), skb: new Int32Array(H),
@@ -230,6 +230,13 @@ export function update(dt, input, params) {
   }
   st.tc = (st.tc + Math.imul(us, 311)) >>> 0;
   st.tS = (st.tS + Math.imul(us, 3000)) >>> 0;
+  st.evs += us; // a swell every 97 s
+  if (st.evs >= 97000000) st.evs -= 97000000;
+  st.evm += us; // a falling star every 41 s
+  if (st.evm >= 41000000) {
+    st.evm -= 41000000;
+    st.mcnt = (st.mcnt + 1) & 255;
+  }
   st.init = true;
 }
 
@@ -237,6 +244,8 @@ export function draw(display, params) {
   if (!params.st) setup(params);
   const st = params.st;
   const wq = st.wq, mq = st.mq, rq = st.rq, dq = st.dq;
+  // every 97 s the wave swells for 14 s: the lenses thicken, rise and the pearl clouds flare
+  const sg = st.evs < 14000000 ? SIN[((st.evs / 54688) | 0) << 3] >> 6 : 0; // 0..255
 
   // ---- the shadow of the Earth climbs the sky as the sun sinks: rows above it are in sunlight
   const ST = 128 - ((dq * 100) >> 8) - ((dq * dq * 52) >> 16);
@@ -277,13 +286,13 @@ export function draw(display, params) {
   // ---- the layers: for every column, where the lens is and how thick
   const lamBase = 14 * 16 + ((wq * 62 * 16) >> 8); // Q4 LEDs
   const rf = 80 + ((rq * 176) >> 8); // how hard the ridge lifts, Q8
-  const mo = (mq * 120) >> 8; // moisture, Q4 LEDs
+  const mo = ((mq * 120) >> 8) + ((sg * 44) >> 8); // moisture, Q4 LEDs, and the swell
   for (let i = 0; i < NL; i++) {
     const lam = (lamBase * LAMM[i]) >> 8; // Q4 LEDs
     const k8 = Math.floor(16777216 / lam); // phase per LED, Q8 of 4096ths of a turn
     const ph = st.wph[i] >>> 20;
     const bs = SIN[(st.br[i] >>> 20) & 4095];
-    const A = (((AB[i] * rf) >> 8) * (256 + (bs >> 8))) >> 8;
+    const A = (((((AB[i] * rf) >> 8) * (256 + (bs >> 8))) >> 8) * (256 + ((sg * 110) >> 8))) >> 8;
     const arch = AB[i] >> 4;
     const mi = i < 5 ? mo : mo >> 2;
     const o = i * W;
@@ -313,6 +322,31 @@ export function draw(display, params) {
 
   // ---- paint
   const starS = clampi(30 + ((dq * 150) >> 8), 0, 255);
+  // a thin moon comes up behind the clouds when the night is deep, and lights them silver
+  const mst = clampi(((dq - 165) * 256) / 65 | 0, 0, 256);
+  const mx16 = 47 * 16, my16 = (30 - ((mst * 10) >> 8)) * 16;
+  // a falling star: 1.1 s every 41 s, down one side of the sky
+  const mOn = st.evm < 1100000;
+  let mbx0 = 0, mbx1 = -1, mby0 = 0, mby1 = -1, mEnv = 0;
+  const mpx = [0, 0, 0, 0, 0, 0, 0, 0], mpy = [0, 0, 0, 0, 0, 0, 0, 0];
+  if (mOn) {
+    const t = (st.evm / 4297) | 0; // 0..255 over the fall
+    const dirx = hsh(st.mcnt, 3) & 1 ? 1 : -1;
+    const tx = dirx * 26 * 16, ty = 14 * 16;
+    const hx = (12 + (hsh(st.mcnt, 1) % 40)) * 16 + ((tx * t) >> 8);
+    const hy = (3 + (hsh(st.mcnt, 2) % 22)) * 16 + ((ty * t) >> 8);
+    let xa = hx, xb = hx, ya = hy, yb = hy;
+    for (let k = 0; k < 8; k++) {
+      mpx[k] = hx - ((tx * k * 14) >> 8);
+      mpy[k] = hy - ((ty * k * 14) >> 8);
+      if (mpx[k] < xa) xa = mpx[k];
+      if (mpx[k] > xb) xb = mpx[k];
+      if (mpy[k] < ya) ya = mpy[k];
+      if (mpy[k] > yb) yb = mpy[k];
+    }
+    mbx0 = (xa >> 4) - 2; mbx1 = (xb >> 4) + 2; mby0 = (ya >> 4) - 2; mby1 = (yb >> 4) + 2;
+    mEnv = (t < 32 ? t * 8 : t > 224 ? (255 - t) * 8 : 255) * (starS + 70) >> 8;
+  }
   for (let y = 0; y < H; y++) {
     const lt = st.lit[y];
     const gl = st.glo[y];
@@ -325,6 +359,35 @@ export function draw(display, params) {
           const tw = 150 + (SIN[((st.tS >>> 20) * (1 + (h & 3)) + x * 97 + y * 53) & 4095] >> 7);
           const s = (starS * tw) >> 8;
           r += s >> 1; g += s >> 1; b += s;
+        }
+      }
+      if (mOn && x >= mbx0 && x <= mbx1 && y >= mby0 && y <= mby1) {
+        let w = 0;
+        for (let k = 0; k < 8; k++) {
+          const dx = x * 16 + 8 - mpx[k], dy = y * 16 + 8 - mpy[k];
+          const d2 = dx * dx + dy * dy;
+          if (d2 < 576) {
+            const wk = (((576 - d2) * (256 - k * 30)) >> 9) * mEnv >> 8;
+            if (wk > w) w = wk;
+          }
+        }
+        if (w > 255) w = 255;
+        r += ((250 - r) * w) >> 8; g += ((246 - g) * w) >> 8; b += ((236 - b) * w) >> 8;
+      }
+      if (mst > 0 && x > 31 && y > 8 && y < 52) {
+        const dx = x * 16 + 8 - mx16, dy = y * 16 + 8 - my16;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < 50176) {
+          const h = (((50176 - d2) >> 9) * mst) >> 8; // the haze round the moon
+          r += (h * 3) >> 4; g += (h * 4) >> 4; b += (h * 6) >> 4;
+          const c1 = clampi(128 + (((6889 - d2) * 205) >> 11), 0, 255);
+          if (c1 > 0) {
+            // a crescent: the disc less a second disc pushed toward the lit side
+            const ex = dx - 40, ey = dy + 20;
+            const c2 = clampi(128 + (((5476 - (ex * ex + ey * ey)) * 205) >> 11), 0, 255);
+            const cc = (((c1 * (256 - c2)) >> 8) * mst) >> 8;
+            r += ((236 - r) * cc) >> 8; g += ((238 - g) * cc) >> 8; b += ((226 - b) * cc) >> 8;
+          }
         }
       }
       // the layers
@@ -378,13 +441,15 @@ export function draw(display, params) {
           const gg = (gl * sh) >> 8;
           // a cloud already in the Earth's shadow keeps a pale cool rim on its top, from the sky overhead
           const sk = u < 90 ? (((90 - u) * 3) * (256 - lt)) >> 8 : 0;
-          cr = ((st.lcr[y] * li) >> 8) + ((gg * 150) >> 8) + 16 + ((sk * 70) >> 8);
-          cg = ((st.lcg[y] * li) >> 8) + ((gg * 64) >> 8) + 13 + ((sk * 92) >> 8);
-          cb = ((st.lcb[y] * li) >> 8) + ((gg * 28) >> 8) + 34 + ((sk * 134) >> 8);
+          const ml = (mst * (256 - lt)) >> 8; // moonlight on the part that sunlight has left
+          const mb = (ml * (170 - (u >> 2))) >> 8;
+          cr = ((st.lcr[y] * li) >> 8) + ((gg * 150) >> 8) + 16 + ((sk * 70) >> 8) + ((mb * 44) >> 8);
+          cg = ((st.lcg[y] * li) >> 8) + ((gg * 64) >> 8) + 13 + ((sk * 92) >> 8) + ((mb * 52) >> 8);
+          cb = ((st.lcb[y] * li) >> 8) + ((gg * 28) >> 8) + 34 + ((sk * 134) >> 8) + ((mb * 70) >> 8);
         } else {
           // mother-of-pearl: the colour runs smoothly across the lens and slowly along it, with a pale sheen
           const idx = ((st.phs[o] >> 3) - (st.adv[i] >>> 24) + (f >> 3) + (u >> 1) + (st.tc >>> 26)) & 255;
-          const li = ((176 + (f >> 2)) * lt) >> 8;
+          const li = (((176 + (f >> 2)) * lt) >> 8) + ((mst * 64) >> 8) + ((sg * lt) >> 10);
           cr = (((PAL[idx * 3] * 190 + 255 * 66) >> 8) * li) >> 8;
           cg = (((PAL[idx * 3 + 1] * 190 + 255 * 66) >> 8) * li) >> 8;
           cb = (((PAL[idx * 3 + 2] * 190 + 255 * 66) >> 8) * li) >> 8;
