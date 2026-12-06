@@ -46,8 +46,9 @@ const LW = [30, 44, 62, 86, 118, 172];
 const LS = [8, 10, 14, 20, 28, 48];
 const LA = [90, 140, 205, 282, 384, 560];
 const LF = [110, 84, 58, 36, 20, 8];
-const IS = [0, 0, 0, 0, 0, 0]; // 32768 / softness, by rank
-for (let l = 0; l < NL; l++) IS[l] = Math.floor(32768 / LS[l]);
+const LSH = [40, 34, 24, 12, 4, 0]; // the softness the haze adds, by rank, in Q4 at full haze
+const SOFT = [0, 0, 0, 0, 0, 0]; // edge softness this frame
+const IS = [0, 0, 0, 0, 0, 0]; // 32768 / softness this frame, by rank
 // a stem's lit side and its shadow side by rank
 const LIT = [
   [40, 86, 46],
@@ -384,7 +385,7 @@ function paintStems(y, c0, c1) {
     let hw = (WQ[c] * TAPER[y]) >> 9;
     hw = (hw * (192 + (p >> 2))) >> 8;
     if (node) hw += 3 + l;
-    const soft = LS[l];
+    const soft = SOFT[l];
     let x0 = (cx - hw - soft) >> 4;
     let x1 = (cx + hw + soft) >> 4;
     if (x0 < 0) x0 = 0;
@@ -460,6 +461,8 @@ export function draw(display, params) {
   for (let l = 0; l < NL; l++) {
     const f = (LF[l] * fogScale) >> 8;
     FOG[l] = f > 240 ? 240 : f;
+    SOFT[l] = LS[l] + ((hzk * LSH[l]) >> 8);
+    IS[l] = (32768 / SOFT[l]) | 0;
   }
   GK = 70 + ((hzk * 190) >> 8);
   BK = 10 + ((hzk * 290) >> 8);

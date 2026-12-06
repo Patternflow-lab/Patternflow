@@ -55,6 +55,8 @@ static const int LW[NL] = {30, 44, 62, 86, 118, 172};
 static const int LS[NL] = {8, 10, 14, 20, 28, 48};
 static const int LA[NL] = {90, 140, 205, 282, 384, 560};
 static const int LF[NL] = {110, 84, 58, 36, 20, 8};
+static const int LSH[NL] = {40, 34, 24, 12, 4, 0};
+int SOFT[NL];
 int IS[NL];
 static const int LIT[NL][3] = {{40, 86, 46}, {30, 70, 34}, {20, 52, 24}, {13, 36, 16}, {8, 24, 10}, {4, 12, 6}};
 static const int SHD[NL][3] = {{12, 30, 18}, {9, 22, 13}, {6, 16, 9}, {4, 11, 6}, {2, 7, 4}, {1, 3, 2}};
@@ -279,7 +281,6 @@ void setup() {
     SIN[i] = (int16_t)q;
     SIN[i + 512] = (int16_t)(-q);
   }
-  for (int l = 0; l < NL; l++) IS[l] = 32768 / LS[l];
   if (!FB) FB = (uint8_t*)PFMem::alloc(FRAME_W * FRAME_H * 3);
   if (!BGFB) BGFB = (uint8_t*)PFMem::alloc(FRAME_W * FRAME_H * 3);
   build(esp_random());
@@ -369,7 +370,7 @@ void paintStems(int y, int c0, int c1) {
     int hw = (WQ[c] * TAPER[y]) >> 9;
     hw = (hw * (192 + (p >> 2))) >> 8;
     if (node) hw += 3 + l;
-    const int soft = LS[l];
+    const int soft = SOFT[l];
     int x0 = (cx - hw - soft) >> 4;
     int x1 = (cx + hw + soft) >> 4;
     if (x0 < 0) x0 = 0;
@@ -446,6 +447,8 @@ void draw() {
   for (int l = 0; l < NL; l++) {
     const int f = (LF[l] * fogScale) >> 8;
     FOG[l] = f > 240 ? 240 : f;
+    SOFT[l] = LS[l] + ((hzk * LSH[l]) >> 8);
+    IS[l] = 32768 / SOFT[l];
   }
   GK = 70 + ((hzk * 190) >> 8);
   BK = 10 + ((hzk * 290) >> 8);
