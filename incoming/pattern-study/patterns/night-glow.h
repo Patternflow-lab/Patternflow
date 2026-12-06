@@ -58,7 +58,7 @@ const int RH[3] = {6, 9, 13};
 int16_t HAL[3][14];
 int16_t FLM[256 * 3];
 const int8_t SEQ[32] = {0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 2, 3, 0, 3, 2, 3, 1, 3, 0, 3, 1, 3, 0, 3, 0, 1, 3, 1, 0, 1, 3, 1};
-const int CB[3] = {150, 205, 256};
+const int CB[3] = {190, 220, 256};
 const int WSH[3] = {1, 2, 4};
 const int WAMP[3] = {4, 8, 10};
 static uint8_t* FB = nullptr;  // the frame as it is built, from PFMem
