@@ -316,10 +316,11 @@ export function draw(display, params) {
   }
 
   // ---- the moon: where it stands, its colour, and how much of a glitter path it lays on the water
-  const mmy = Y0 + 8 - ((mq * (Y0 - 4)) >> 8);
+  const mrise = (mq * (512 - mq)) >> 9; // it climbs fast at first, then slows toward the top of the sky
+  const mmy = Y0 + 8 - ((mrise * (Y0 - 4)) >> 7);
   const pcol = [255 - ((mq * 20) >> 8), 190 + ((mq * 50) >> 8), 120 + ((mq * 135) >> 8)];
   const pdr = Y0 - 1 - mmy; // the row of water its mirror image falls on
-  const pam = clampi((mq - 60) * 3, 0, 256);
+  const pam = clampi((mq - 24) * 4, 0, 256);
 
   // ---- the lights
   L.fill(0);
