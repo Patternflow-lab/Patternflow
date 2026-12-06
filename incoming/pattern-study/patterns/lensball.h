@@ -115,6 +115,12 @@ static uint8_t SKR[256 * 3];
 static uint8_t BAK[18 * 34 * 3];
 static uint16_t SHD[18 * 19];
 static int16_t FM[64];
+static int32_t RV[18], RV3[54];
+static int32_t GX2[W];
+static int16_t RC[W];
+static int IZ = 200, QCUTX = 1;
+static bool primed = false;
+static uint8_t* FB = nullptr;  // the picture the panel gets every frame, from PFMem
 
 void setup() {
   for (int i = 0; i < 2048; i++) {
@@ -184,6 +190,15 @@ void setup() {
     if (q < 0.0f) q = 0.0f;
     RIMG[i] = (uint8_t)PFMath::ifloor(255.0f * q * q + 0.5f);
   }
+  IZ = 200;
+  while (IZ > 0 && CPROF[IZ - 1] == 0) IZ--;
+  QCUTX = 1;
+  while (((QCUTX * QCUTX) >> 8) < IZ * 8) QCUTX++;
+  for (int x = 0; x < W; x++) {
+    const int gx = x * 16 - 504;
+    GX2[x] = gx * gx;
+    RC[x] = (int16_t)((SIN[(gx * 5) & 4095] >> 7) + (int)hsh(x >> 3, 7) * 5);
+  }
   for (int k = 1; k < 257; k++) {
     const float e = ((float)(k * 4 + 2) * 6.28318530718f) / 4096.0f;
     int c = PFMath::ifloor(((float)R / tanf(e)) * 16.0f + 0.5f);
@@ -208,6 +223,7 @@ void setup() {
   if (!RAZ) RAZ = (int16_t*)PFMem::alloc(4096 * sizeof(int16_t));
   if (!REL) REL = (int16_t*)PFMem::alloc(4096 * sizeof(int16_t));
   if (!ENVB) ENVB = (uint8_t*)PFMem::alloc(64 * 64 * 3);
+  if (!FB) FB = (uint8_t*)PFMem::alloc(W * H * 3);
   if (BCOV && BRI && BCA && BSA && DTAB && RAZ && REL && ENVB) {
     for (int j = 0; j < BX; j++) {
       for (int i = 0; i < BX; i++) {
@@ -257,6 +273,7 @@ void setup() {
     }
   }
   inited = false;
+  primed = false;
   pa[0] = 0x21000000u; pa[1] = 0x9a000000u; pa[2] = 0x55000000u; pa[3] = 0xc0000000u;
   wnd = 0; wnd2 = 0; frame = 0;
   ni = 23; se = 392; sa = -170; wsa = -170; pan = 0; haze = 128; warm = 128;
@@ -432,19 +449,26 @@ static void envAt(int az, int el, int& oR, int& oG, int& oB) {
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (!inited || !ENVB || !BCOV || !BRI || !BCA || !BSA || !DTAB || !RAZ || !REL) {
+  if (!inited || !ENVB || !FB || !BCOV || !BRI || !BCA || !BSA || !DTAB || !RAZ || !REL) {
     PFCanvas::present();
     return;
   }
+  const int phase = frame & 3;
+  const bool all = !primed;
   int o0, o1, o2;
   // the picture of the sky that fills the ball
-  for (int k = 0; k < 4096; k++) {
-    if (REL[k] == 32767) continue;
-    envAt(RAZ[k] + pan, REL[k], o0, o1, o2);
-    ENVB[k * 3] = (uint8_t)o0; ENVB[k * 3 + 1] = (uint8_t)o1; ENVB[k * 3 + 2] = (uint8_t)o2;
+  for (int j = 0; j < 64; j++) {
+    if (!all && (j & 3) != phase) continue;
+    for (int i = 0; i < 64; i++) {
+      const int k = j * 64 + i;
+      if (REL[k] == 32767) continue;
+      envAt(RAZ[k] + pan, REL[k], o0, o1, o2);
+      ENVB[k * 3] = (uint8_t)o0; ENVB[k * 3 + 1] = (uint8_t)o1; ENVB[k * 3 + 2] = (uint8_t)o2;
+    }
   }
   // and the blurred sky outside it, one sample to every 4 by 4 LEDs
   for (int j = 0; j < 34; j++) {
+    if (!all && (j & 3) != phase) continue;
     for (int i = 0; i < 18; i++) {
       const int xs = i * 4 - 2, ys = j * 4 - 2;
       const int az = (xs * 2 - 63) * 3;
@@ -459,6 +483,7 @@ void draw() {
   const int dep = 110 + ((255 - haze) >> 1);
   const int cpn = SIN[(pan + 1024) & 4095], spn = SIN[pan & 4095];
   for (int j = 0; j < 19; j++) {
+    if (!all && (j & 3) != phase) continue;
     const int ys = SHORE + j * 4 - 2;
     const int gzq = ((ys * 16 + 8 - YG0 * 16) * 914) >> 8;
     for (int i = 0; i < 18; i++) {
@@ -481,91 +506,122 @@ void draw() {
   const int trr = 300 - (ni - 3) * 3, tbb = trr - ((ni - 3) >> 1), tgg = trr - ((ni - 3) >> 2);
   const int ndr = (ni - dsp) * 64, ndg = ni * 64, ndb = (ni + dsp) * 64;
   const int ca = SIN[(sa + 1024) & 4095], sn = SIN[sa & 4095];
+  int irmin = irq[0];
+  if (irq[1] < irmin) irmin = irq[1];
+  if (irq[2] < irmin) irmin = irq[2];
+  const int skh = (sunk2 * hk) >> 8;
+  const int X0 = -504 - (xc >> 1), Xc0 = -504 - xc;
   for (int y = 0; y < H; y++) {
+    if (!all && (y & 3) != phase) continue;
+    int gz = 0, rb = 0, gz2 = 0, xiq = 0, etaq = 0, xc2q = 0, eta2q = 0;
+    if (y < SHORE) {
+      const int jy = (y + 2) >> 2, fyy = ((y + 2) & 3) * 4;
+      for (int i = 0; i < 54; i++) RV3[i] = BAK[jy * 54 + i] * (16 - fyy) + BAK[jy * 54 + 54 + i] * fyy;
+    } else {
+      gz = ((y * 16 + 8 - YG0 * 16) * 914) >> 8;
+      rb = gz * 12;
+      gz2 = gz * gz;
+      const int dZ = gz - (zc >> 1), dZc = gz - zc;
+      xiq = X0 * ca + dZ * sn;
+      etaq = -X0 * sn + dZ * ca;
+      xc2q = Xc0 * ca + dZc * sn;
+      eta2q = -Xc0 * sn + dZc * ca;
+      const int sj = (y - SHORE + 2) >> 2, sfy = ((y - SHORE + 2) & 3) * 4;
+      for (int i = 0; i < 18; i++) RV[i] = SHD[sj * 18 + i] * (16 - sfy) + SHD[sj * 18 + 18 + i] * sfy;
+    }
+    const int bj = y - 16;
     for (int x = 0; x < W; x++) {
-      int cr, cg, cb;
-      if (y < SHORE) {
-        const int bx = (x + 2) >> 2, fx = ((x + 2) & 3) * 4;
-        const int jy = (y + 2) >> 2, fyy = ((y + 2) & 3) * 4;
-        const int k00 = (jy * 18 + bx) * 3, k10 = k00 + 3, k01 = k00 + 18 * 3, k11 = k01 + 3;
-        int v[3];
-        for (int c = 0; c < 3; c++) {
-          const int t = BAK[k00 + c] * (16 - fx) + BAK[k10 + c] * fx;
-          const int u = BAK[k01 + c] * (16 - fx) + BAK[k11 + c] * fx;
-          v[c] = (t * (16 - fyy) + u * fyy) >> 8;
+      int cov = 0, kb = 0;
+      if (bj >= 0 && bj < BX) {
+        const int bi = x - 4;
+        if (bi >= 0 && bi < BX) {
+          kb = bj * BX + bi;
+          cov = BCOV[kb];
         }
-        cr = v[0]; cg = v[1]; cb = v[2];
-      } else {
-        const int gx = x * 16 + 8 - 512;
-        const int gz = ((y * 16 + 8 - YG0 * 16) * 914) >> 8;
-        const int gr = (int)hsh(x, y);
-        const int rip = SIN[((gz * 12) + (SIN[(gx * 5) & 4095] >> 7) + ((int)hsh(x >> 3, 7) * 5)) & 4095] >> 10;
-        const int gm = (gr >> 4) - 8 + rip;
-        int dX = gx - (xc >> 1), dZ = gz - (zc >> 1);
-        const int xi = (dX * ca + dZ * sn) >> 14;
-        const int eta = (-dX * sn + dZ * ca) >> 14;
-        const int xa = (xi * iap) >> 8, ea = (eta * iab) >> 8;
-        int q = (xa * xa + ea * ea) >> 8;
-        int shd = SHPROF[q > 255 ? 255 : q];
-        dX = gx; dZ = gz;
-        q = (dX * dX + dZ * dZ) / 160;
-        q = (q * 256) >> 8;
-        const int cst = SHPROF[q > 255 ? 255 : q];
-        shd = shd + (((255 - shd) * cst) >> 8);
-        int sunl = (((((sunk2 * hk) >> 8) * (256 - ((shd * shk) >> 8))) >> 8) * sine) >> 8;
-        {
-          const int sx = (x + 2) >> 2, sfx = ((x + 2) & 3) * 4;
-          const int sj = (y - SHORE + 2) >> 2, sfy = ((y - SHORE + 2) & 3) * 4;
-          const int s00 = sj * 18 + sx;
-          const int tt = SHD[s00] * (16 - sfx) + SHD[s00 + 1] * sfx, uu = SHD[s00 + 18] * (16 - sfx) + SHD[s00 + 19] * sfx;
-          sunl = (sunl * ((tt * (16 - sfy) + uu * sfy) >> 8)) >> 8;
-        }
-        int lr = 96 + ((sunr * sunl * 300) >> 16), lg = 104 + ((sung * sunl * 300) >> 16), lb = 128 + ((sunb * sunl * 300) >> 16);
-        const int fm = FM[x];
-        lr = (((208 + gm) * lr) >> 8) * fm >> 8; lg = (((178 + gm) * lg) >> 8) * fm >> 8; lb = (((138 + gm) * lb) >> 8) * fm >> 8;
-        int sp[3];
-        const int dXc = gx - xc, dZc = gz - zc;
-        const int xc2 = (dXc * ca + dZc * sn) >> 14;
-        const int eta2 = (-dXc * sn + dZc * ca) >> 14;
-        for (int c = 0; c < 3; c++) {
-          const int ir = irq[c];
-          const int qx = (xc2 * ir) >> 8;
-          const int qy = (((eta2 * ir) >> 8) * sine) >> 8;
-          int q2 = (qx * qx + qy * qy) >> 8;
-          q2 = q2 > 1599 ? 1599 : q2;
-          sp[c] = (pk[c] * CPROF[q2 >> 3]) >> 8;
-        }
-        cr = TONE[clampi(lr + ((sp[0] * sunr * sunk) >> 16), 0, 1023)];
-        cg = TONE[clampi(lg + ((sp[1] * sung * sunk) >> 16), 0, 1023)];
-        cb = TONE[clampi(lb + ((sp[2] * sunb * sunk) >> 16), 0, 1023)];
       }
-      const int bi = x - 4, bj = y - 16;
-      if (bi >= 0 && bi < BX && bj >= 0 && bj < BX) {
-        const int k = bj * BX + bi;
-        const int cov = BCOV[k];
-        if (cov) {
-          const int ri = BRI[k], cax = BCA[k], sax = BSA[k];
-          int bv[3];
-          for (int c = 0; c < 3; c++) {
-            const int dq = DTAB[(c == 0 ? ndr : c == 1 ? ndg : ndb) + ri];
-            const int u = 504 - ((cax * dq) >> 7), v = 504 - ((sax * dq) >> 7);
-            const int i0 = clampi(u >> 4, 0, 62), j0 = clampi(v >> 4, 0, 62);
-            const int fx = u & 15, fy2 = v & 15;
-            const int k0 = (j0 * 64 + i0) * 3 + c;
-            const int a = ENVB[k0], bq = ENVB[k0 + 3], cq = ENVB[k0 + 192], dq2 = ENVB[k0 + 195];
-            const int t = a * (16 - fx) + bq * fx, u2 = cq * (16 - fx) + dq2 * fx;
-            bv[c] = (t * (16 - fy2) + u2 * fy2) >> 8;
+      int cr = 0, cg = 0, cb = 0;
+      if (cov < 255) {
+        if (y < SHORE) {
+          const int bx = (x + 2) >> 2, fx = ((x + 2) & 3) * 4;
+          const int k0 = bx * 3;
+          cr = ((16 - fx) * RV3[k0] + fx * RV3[k0 + 3]) >> 8;
+          cg = ((16 - fx) * RV3[k0 + 1] + fx * RV3[k0 + 4]) >> 8;
+          cb = ((16 - fx) * RV3[k0 + 2] + fx * RV3[k0 + 5]) >> 8;
+        } else {
+          const int gr = NZ[(y & 63) * 64 + x];
+          const int rip = SIN[(rb + RC[x]) & 4095] >> 10;
+          const int gm = (gr >> 4) - 8 + rip;
+          const int xa = ((xiq >> 14) * iap) >> 8, ea = ((etaq >> 14) * iab) >> 8;
+          xiq += 16 * ca; etaq -= 16 * sn;
+          const int q = (xa * xa + ea * ea) >> 8;
+          int shd = SHPROF[q > 255 ? 255 : q];
+          const int d2 = GX2[x] + gz2;
+          if (d2 < 40800) {
+            const int cst = SHPROF[d2 / 160];
+            shd = shd + (((255 - shd) * cst) >> 8);
           }
-          int br = (bv[0] * VIG[ri] * trr) >> 16, bg = (bv[1] * VIG[ri] * tgg) >> 16, bb = (bv[2] * VIG[ri] * tbb) >> 16;
-          const int rg = RIMG[ri];
-          br += (rg * 90) >> 8; bg += (rg * 80) >> 8; bb += (rg * 70) >> 8;
-          br = br > 255 ? 255 : br; bg = bg > 255 ? 255 : bg; bb = bb > 255 ? 255 : bb;
+          const int sx = (x + 2) >> 2, sfx = ((x + 2) & 3) * 4;
+          const int sv = ((16 - sfx) * RV[sx] + sfx * RV[sx + 1]) >> 8;
+          int sunl = (((skh * (256 - ((shd * shk) >> 8))) >> 8) * sine) >> 8;
+          sunl = (sunl * sv) >> 8;
+          int lr = 96 + ((sunr * sunl * 300) >> 16), lg = 104 + ((sung * sunl * 300) >> 16), lb = 128 + ((sunb * sunl * 300) >> 16);
+          const int fm = FM[x];
+          lr = (((208 + gm) * lr) >> 8) * fm >> 8; lg = (((178 + gm) * lg) >> 8) * fm >> 8; lb = (((138 + gm) * lb) >> 8) * fm >> 8;
+          const int xc2 = xc2q >> 14;
+          const int eta2 = eta2q >> 14;
+          xc2q += 16 * ca; eta2q -= 16 * sn;
+          int sp0 = 0, sp1 = 0, sp2 = 0;
+          if ((((xc2 < 0 ? -xc2 : xc2) * irmin) >> 8) < QCUTX) {
+            int spv[3];
+            for (int c = 0; c < 3; c++) {
+              const int ir = irq[c];
+              const int qx = (xc2 * ir) >> 8;
+              const int qy = (((eta2 * ir) >> 8) * sine) >> 8;
+              int q2 = (qx * qx + qy * qy) >> 8;
+              q2 = q2 > 1599 ? 1599 : q2;
+              spv[c] = (pk[c] * CPROF[q2 >> 3]) >> 8;
+            }
+            sp0 = spv[0]; sp1 = spv[1]; sp2 = spv[2];
+          }
+          cr = TONE[clampi(lr + ((sp0 * sunr * sunk) >> 16), 0, 1023)];
+          cg = TONE[clampi(lg + ((sp1 * sung * sunk) >> 16), 0, 1023)];
+          cb = TONE[clampi(lb + ((sp2 * sunb * sunk) >> 16), 0, 1023)];
+        }
+      }
+      if (cov) {
+        const int ri = BRI[kb], cax = BCA[kb], sax = BSA[kb];
+        int bv[3];
+        for (int c = 0; c < 3; c++) {
+          const int dq = DTAB[(c == 0 ? ndr : c == 1 ? ndg : ndb) + ri];
+          const int u = 504 - ((cax * dq) >> 7), v = 504 - ((sax * dq) >> 7);
+          const int i0 = clampi(u >> 4, 0, 62), j0 = clampi(v >> 4, 0, 62);
+          const int fx = u & 15, fy2 = v & 15;
+          const int k0 = (j0 * 64 + i0) * 3 + c;
+          const int a = ENVB[k0], bq = ENVB[k0 + 3], cq = ENVB[k0 + 192], dq2 = ENVB[k0 + 195];
+          const int t = a * (16 - fx) + bq * fx, u2 = cq * (16 - fx) + dq2 * fx;
+          bv[c] = (t * (16 - fy2) + u2 * fy2) >> 8;
+        }
+        int br = (bv[0] * VIG[ri] * trr) >> 16, bg = (bv[1] * VIG[ri] * tgg) >> 16, bb = (bv[2] * VIG[ri] * tbb) >> 16;
+        const int rg = RIMG[ri];
+        br += (rg * 90) >> 8; bg += (rg * 80) >> 8; bb += (rg * 70) >> 8;
+        br = br > 255 ? 255 : br; bg = bg > 255 ? 255 : bg; bb = bb > 255 ? 255 : bb;
+        if (cov == 255) {
+          cr = br; cg = bg; cb = bb;
+        } else {
           cr = cr + (((br - cr) * cov) >> 8);
           cg = cg + (((bg - cg) * cov) >> 8);
           cb = cb + (((bb - cb) * cov) >> 8);
         }
       }
-      PFCanvas::setPixel(x, y, clampi(cr, 0, 255), clampi(cg, 0, 255), clampi(cb, 0, 255));
+      const int f = (y * W + x) * 3;
+      FB[f] = (uint8_t)clampi(cr, 0, 255); FB[f + 1] = (uint8_t)clampi(cg, 0, 255); FB[f + 2] = (uint8_t)clampi(cb, 0, 255);
+    }
+  }
+  primed = true;
+  for (int y = 0; y < H; y++) {
+    for (int x = 0; x < W; x++) {
+      const int f = (y * W + x) * 3;
+      PFCanvas::setPixel(x, y, FB[f], FB[f + 1], FB[f + 2]);
     }
   }
   PFCanvas::present();

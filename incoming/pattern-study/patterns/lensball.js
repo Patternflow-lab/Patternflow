@@ -185,6 +185,18 @@ for (let i = 0; i < 256; i++) {
   const w = Math.max(0, 1 - i / 256);
   SHPROF[i] = Math.floor(255 * w * w * (3 - 2 * w) + 0.5);
 }
+// where the spot's profile has gone to zero: a LED farther than this from it, across, takes nothing from it
+let IZ = 200;
+while (IZ > 0 && CPROF[IZ - 1] === 0) IZ--;
+let QCUTX = 1;
+while (((QCUTX * QCUTX) >> 8) < IZ * 8) QCUTX++;
+// the sand's columns: where each LED lies across, squared, and the ripple that does not move
+const GX2 = new Int32Array(W), RC = new Int16Array(W);
+for (let x = 0; x < W; x++) {
+  const gx = x * 16 - 504;
+  GX2[x] = gx * gx;
+  RC[x] = (SIN[(gx * 5) & 4095] >> 7) + hsh(x >> 3, 7) * 5;
+}
 // rim: how much the front of the glass shows its surroundings, by radius step
 const VIG = new Uint8Array(64), RIMG = new Uint8Array(64);
 for (let i = 0; i < 64; i++) {
@@ -226,6 +238,10 @@ function newState() {
     o: new Int32Array(3),
     FM: new Int16Array(64),
     SHD: new Uint16Array(18 * 19),
+    FB: new Uint8Array(W * H * 3),
+    RV: new Int32Array(18),
+    RV3: new Int32Array(54),
+    primed: false,
   };
 }
 
@@ -415,34 +431,42 @@ function envAt(st, az, el, o) {
 let o = null;
 
 // ---------------------------------------------------------------- draw
+// A frame refreshes a quarter of the picture: the rows whose number matches the frame's, mod 4. The panel gets the
+// whole of it every frame from a copy kept here, and the first frame draws every row.
 export function draw(display, params) {
   if (!params.st) update(0, null, params);
   const st = params.st;
   o = st.o;
-  const ENVB = st.ENVB, BAK = st.BAK;
+  const ENVB = st.ENVB, BAK = st.BAK, SHD = st.SHD, FB = st.FB, RV = st.RV, RV3 = st.RV3, FM = st.FM;
+  const phase = st.frame & 3, all = !st.primed;
   // the picture of the sky that fills the ball
-  for (let k = 0; k < 4096; k++) {
-    if (REL[k] === 32767) continue;
-    envAt(st, RAZ[k] + st.pan, REL[k], o);
-    ENVB[k * 3] = o[0]; ENVB[k * 3 + 1] = o[1]; ENVB[k * 3 + 2] = o[2];
+  for (let j = 0; j < 64; j++) {
+    if (!all && (j & 3) !== phase) continue;
+    for (let i = 0; i < 64; i++) {
+      const k = j * 64 + i;
+      if (REL[k] === 32767) continue;
+      envAt(st, RAZ[k] + st.pan, REL[k], o);
+      ENVB[k * 3] = o[0]; ENVB[k * 3 + 1] = o[1]; ENVB[k * 3 + 2] = o[2];
+    }
   }
   // and the blurred sky outside it, one sample to every 4 x 4 LEDs
   for (let j = 0; j < 34; j++) {
+    if (!all && (j & 3) !== phase) continue;
     for (let i = 0; i < 18; i++) {
       const xs = i * 4 - 2, ys = j * 4 - 2;
-      const az = (xs - 31.5) * DPL | 0;
-      const el = ((HZ - ys - 0.5) * DPL) | 0;
+      const az = (xs * 2 - 63) * 3;
+      const el = (2 * (HZ - ys) - 1) * 3;
       envAt(st, az + st.pan, clampi(el, -1000, 1000), o);
       const k = (j * 18 + i) * 3;
       BAK[k] = o[0]; BAK[k + 1] = o[1]; BAK[k + 2] = o[2];
     }
   }
   // cloud shadows drifting over the sand, one sample to every 4 x 4 LEDs
-  const SHD = st.SHD;
   const wb = (st.wnd >>> 20) * 3 >> 1;
   const dep = 110 + ((255 - st.haze) >> 1);
   const cpn = SIN[(st.pan + 1024) & 4095], spn = SIN[st.pan & 4095];
   for (let j = 0; j < 19; j++) {
+    if (!all && (j & 3) !== phase) continue;
     const ys = SHORE + j * 4 - 2;
     const gzq = ((ys * 16 + 8 - YG0 * 16) * 914) >> 8;
     for (let i = 0; i < 18; i++) {
@@ -456,7 +480,6 @@ export function draw(display, params) {
     }
   }
   // the sand is brighter on the sun's side
-  const FM = st.FM;
   for (let x = 0; x < W; x++) {
     const az = (((x * 2 - 63) * DPL) >> 1) + st.pan;
     const da = ((az - st.wsa + 2048) & 4095) - 2048;
@@ -466,100 +489,124 @@ export function draw(display, params) {
   const ni = st.ni;
   const trr = 300 - (ni - 3) * 3, tbb = trr - ((ni - 3) >> 1), tgg = trr - ((ni - 3) >> 2);
   const ndr = (ni - st.dsp) * 64, ndg = ni * 64, ndb = (ni + st.dsp) * 64;
-  const ca = SIN[(st.sa + 1024) & 4095], sa = SIN[st.sa & 4095];
-  const shR = 0;
+  const ca = SIN[(st.sa + 1024) & 4095], sn = SIN[st.sa & 4095];
+  const irmin = Math.min(st.irq[0], st.irq[1], st.irq[2]);
+  const skh = (st.sunk2 * st.hk) >> 8;
+  const X0 = -504 - (st.xc >> 1), Xc0 = -504 - st.xc;
+  const sunr = st.sunr, sung = st.sung, sunb = st.sunb;
   for (let y = 0; y < H; y++) {
-    const by = y >> 2, fy = (y & 3) * 4 + 2 >> 0;
+    if (!all && (y & 3) !== phase) continue;
+    let gz = 0, rb = 0, gz2 = 0, xiq = 0, etaq = 0, xc2q = 0, eta2q = 0;
+    if (y < SHORE) {
+      const jy = (y + 2) >> 2, fyy = ((y + 2) & 3) * 4;
+      for (let i = 0; i < 54; i++) RV3[i] = BAK[jy * 54 + i] * (16 - fyy) + BAK[jy * 54 + 54 + i] * fyy;
+    } else {
+      gz = ((y * 16 + 8 - YG0 * 16) * 914) >> 8;
+      rb = gz * 12;
+      gz2 = gz * gz;
+      const dZ = gz - (st.zc >> 1), dZc = gz - st.zc;
+      xiq = X0 * ca + dZ * sn;
+      etaq = -X0 * sn + dZ * ca;
+      xc2q = Xc0 * ca + dZc * sn;
+      eta2q = -Xc0 * sn + dZc * ca;
+      const sj = (y - SHORE + 2) >> 2, sfy = ((y - SHORE + 2) & 3) * 4;
+      for (let i = 0; i < 18; i++) RV[i] = SHD[sj * 18 + i] * (16 - sfy) + SHD[sj * 18 + 18 + i] * sfy;
+    }
+    const bj = y - 16;
     for (let x = 0; x < W; x++) {
-      // the sky or sand behind
-      let cr, cg, cb;
-      if (y < SHORE) {
-        const bx = (x + 2) >> 2, fx = ((x + 2) & 3) * 4;
-        const jy = (y + 2) >> 2, fyy = ((y + 2) & 3) * 4;
-        const k00 = (jy * 18 + bx) * 3, k10 = k00 + 3, k01 = k00 + 18 * 3, k11 = k01 + 3;
-        for (let c = 0; c < 3; c++) {
-          const t = BAK[k00 + c] * (16 - fx) + BAK[k10 + c] * fx;
-          const u = BAK[k01 + c] * (16 - fx) + BAK[k11 + c] * fx;
-          const v = (t * (16 - fyy) + u * fyy) >> 8;
-          if (c === 0) cr = v; else if (c === 1) cg = v; else cb = v;
+      let cov = 0, kb = 0;
+      if (bj >= 0 && bj < BX) {
+        const bi = x - 4;
+        if (bi >= 0 && bi < BX) {
+          kb = bj * BX + bi;
+          cov = BCOV[kb];
         }
-      } else {
-        // sand
-        const gx = x * 16 + 8 - 512;
-        const gz = (((y * 16 + 8 - YG0 * 16) * 914) >> 8);
-        const gr = hsh(x, y);
-        const rip = SIN[((gz * 12) + (SIN[(gx * 5) & 4095] >> 7) + (hsh(x >> 3, 7) * 5)) & 4095] >> 10; // -16..16
-        const gm = (gr >> 4) - 8 + rip;
-        // the ball's shadow, a long ellipse that lies away from the sun, and a dark patch where it touches
-        let dX = gx - (st.xc >> 1), dZ = gz - (st.zc >> 1);
-        let xi = (dX * ca + dZ * sa) >> 14;
-        let eta = (-dX * sa + dZ * ca) >> 14;
-        let q = ((((xi * st.iap) >> 8) * ((xi * st.iap) >> 8)) + (((eta * st.iab) >> 8) * ((eta * st.iab) >> 8))) >> 8;
-        let shd = SHPROF[q > 255 ? 255 : q];
-        dX = gx; dZ = gz;
-        q = ((dX * dX + dZ * dZ) / 160) >> 0;
-        q = (q * 256) >> 8;
-        const cst = SHPROF[q > 255 ? 255 : q];
-        shd = shd + (((255 - shd) * cst) >> 8);
-        // the light the sand has: the sky's cool light everywhere, the sun's warm light outside the shadow
-        let sunl = (((((st.sunk2 * st.hk) >> 8) * (256 - ((shd * st.shk) >> 8))) >> 8) * st.sine) >> 8; // 0..256
-        {
-          const sx = (x + 2) >> 2, sfx = ((x + 2) & 3) * 4;
-          const sj = (y - SHORE + 2) >> 2, sfy = ((y - SHORE + 2) & 3) * 4;
-          const s00 = sj * 18 + sx;
-          const tt = SHD[s00] * (16 - sfx) + SHD[s00 + 1] * sfx, uu = SHD[s00 + 18] * (16 - sfx) + SHD[s00 + 19] * sfx;
-          sunl = (sunl * ((tt * (16 - sfy) + uu * sfy) >> 8)) >> 8;
-        }
-        let lr = 96 + ((st.sunr * sunl * 300) >> 16), lg = 104 + ((st.sung * sunl * 300) >> 16), lb = 128 + ((st.sunb * sunl * 300) >> 16);
-        const fm = FM[x];
-        lr = (((208 + gm) * lr) >> 8) * fm >> 8; lg = (((178 + gm) * lg) >> 8) * fm >> 8; lb = (((138 + gm) * lb) >> 8) * fm >> 8;
-        // the spot
-        let sr = 0, sg = 0, sb = 0;
-        for (let c = 0; c < 3; c++) {
-          const dXc = gx - st.xc, dZc = gz - st.zc;
-          const xc2 = (dXc * ca + dZc * sa) >> 14;
-          const eta2 = (-dXc * sa + dZc * ca) >> 14;
-          const ir = st.irq[c];
-          const qx = (xc2 * ir) >> 8;
-          const qy = (((eta2 * ir) >> 8) * st.sine) >> 8;
-          let q2 = (qx * qx + qy * qy) >> 8;
-          q2 = q2 > 1599 ? 1599 : q2;
-          const val = (st.pk[c] * CPROF[q2 >> 3]) >> 8;
-          if (c === 0) sr = val; else if (c === 1) sg = val; else sb = val;
-        }
-        cr = TONE[clampi(lr + ((sr * st.sunr * st.sunk) >> 16), 0, 1023)];
-        cg = TONE[clampi(lg + ((sg * st.sung * st.sunk) >> 16), 0, 1023)];
-        cb = TONE[clampi(lb + ((sb * st.sunb * st.sunk) >> 16), 0, 1023)];
       }
-      // the ball
-      const bi = x - 4, bj = y - 16;
-      if (bi >= 0 && bi < BX && bj >= 0 && bj < BX) {
-        const k = bj * BX + bi;
-        const cov = BCOV[k];
-        if (cov) {
-          const ri = BRI[k], cax = BCA[k], sax = BSA[k];
-          let br = 0, bg = 0, bb = 0;
-          for (let c = 0; c < 3; c++) {
-            const dq = DTAB[(c === 0 ? ndr : c === 1 ? ndg : ndb) + ri];
-            const u = 504 - ((cax * dq) >> 7), v = 504 - ((sax * dq) >> 7);
-            const i0 = clampi(u >> 4, 0, 62), j0 = clampi(v >> 4, 0, 62);
-            const fx = u & 15, fy2 = v & 15;
-            const k0 = (j0 * 64 + i0) * 3 + c;
-            const a = ENVB[k0], bq = ENVB[k0 + 3], cq = ENVB[k0 + 192], dq2 = ENVB[k0 + 195];
-            const t = a * (16 - fx) + bq * fx, u2 = cq * (16 - fx) + dq2 * fx;
-            const val = (t * (16 - fy2) + u2 * fy2) >> 8;
-            if (c === 0) br = val; else if (c === 1) bg = val; else bb = val;
+      let cr = 0, cg = 0, cb = 0;
+      if (cov < 255) {
+        if (y < SHORE) {
+          const bx = (x + 2) >> 2, fx = ((x + 2) & 3) * 4;
+          const k0 = bx * 3;
+          cr = ((16 - fx) * RV3[k0] + fx * RV3[k0 + 3]) >> 8;
+          cg = ((16 - fx) * RV3[k0 + 1] + fx * RV3[k0 + 4]) >> 8;
+          cb = ((16 - fx) * RV3[k0 + 2] + fx * RV3[k0 + 5]) >> 8;
+        } else {
+          // sand
+          const gr = NZ[(y & 63) * 64 + x];
+          const rip = SIN[(rb + RC[x]) & 4095] >> 10; // -16..16
+          const gm = (gr >> 4) - 8 + rip;
+          // the ball's shadow, a long ellipse that lies away from the sun, and a dark patch where it touches
+          const xa = ((xiq >> 14) * st.iap) >> 8, ea = ((etaq >> 14) * st.iab) >> 8;
+          xiq += 16 * ca; etaq -= 16 * sn;
+          const q = (xa * xa + ea * ea) >> 8;
+          let shd = SHPROF[q > 255 ? 255 : q];
+          const d2 = GX2[x] + gz2;
+          if (d2 < 40800) {
+            const cst = SHPROF[(d2 / 160) | 0];
+            shd = shd + (((255 - shd) * cst) >> 8);
           }
-          br = (br * VIG[ri] * trr) >> 16; bg = (bg * VIG[ri] * tgg) >> 16; bb = (bb * VIG[ri] * tbb) >> 16;
-          const rg = RIMG[ri];
-          br += (rg * 90) >> 8; bg += (rg * 80) >> 8; bb += (rg * 70) >> 8;
-          br = br > 255 ? 255 : br; bg = bg > 255 ? 255 : bg; bb = bb > 255 ? 255 : bb;
+          // the light the sand has: the sky's cool light everywhere, the sun's warm light outside the shadow
+          const sx = (x + 2) >> 2, sfx = ((x + 2) & 3) * 4;
+          const sv = ((16 - sfx) * RV[sx] + sfx * RV[sx + 1]) >> 8;
+          let sunl = (((skh * (256 - ((shd * st.shk) >> 8))) >> 8) * st.sine) >> 8;
+          sunl = (sunl * sv) >> 8;
+          let lr = 96 + ((sunr * sunl * 300) >> 16), lg = 104 + ((sung * sunl * 300) >> 16), lb = 128 + ((sunb * sunl * 300) >> 16);
+          const fm = FM[x];
+          lr = (((208 + gm) * lr) >> 8) * fm >> 8; lg = (((178 + gm) * lg) >> 8) * fm >> 8; lb = (((138 + gm) * lb) >> 8) * fm >> 8;
+          // the spot
+          const xc2 = xc2q >> 14;
+          const eta2 = eta2q >> 14;
+          xc2q += 16 * ca; eta2q -= 16 * sn;
+          let sr = 0, sg = 0, sb = 0;
+          if (((xc2 < 0 ? -xc2 : xc2) * irmin >> 8) < QCUTX) {
+            for (let c = 0; c < 3; c++) {
+              const ir = st.irq[c];
+              const qx = (xc2 * ir) >> 8;
+              const qy = (((eta2 * ir) >> 8) * st.sine) >> 8;
+              let q2 = (qx * qx + qy * qy) >> 8;
+              q2 = q2 > 1599 ? 1599 : q2;
+              const val = (st.pk[c] * CPROF[q2 >> 3]) >> 8;
+              if (c === 0) sr = val; else if (c === 1) sg = val; else sb = val;
+            }
+          }
+          cr = TONE[clampi(lr + ((sr * sunr * st.sunk) >> 16), 0, 1023)];
+          cg = TONE[clampi(lg + ((sg * sung * st.sunk) >> 16), 0, 1023)];
+          cb = TONE[clampi(lb + ((sb * sunb * st.sunk) >> 16), 0, 1023)];
+        }
+      }
+      if (cov) {
+        const ri = BRI[kb], cax = BCA[kb], sax = BSA[kb];
+        let br = 0, bg = 0, bb = 0;
+        for (let c = 0; c < 3; c++) {
+          const dq = DTAB[(c === 0 ? ndr : c === 1 ? ndg : ndb) + ri];
+          const u = 504 - ((cax * dq) >> 7), v = 504 - ((sax * dq) >> 7);
+          const i0 = clampi(u >> 4, 0, 62), j0 = clampi(v >> 4, 0, 62);
+          const fx = u & 15, fy2 = v & 15;
+          const k0 = (j0 * 64 + i0) * 3 + c;
+          const a = ENVB[k0], bq = ENVB[k0 + 3], cq = ENVB[k0 + 192], dq2 = ENVB[k0 + 195];
+          const t = a * (16 - fx) + bq * fx, u2 = cq * (16 - fx) + dq2 * fx;
+          const val = (t * (16 - fy2) + u2 * fy2) >> 8;
+          if (c === 0) br = val; else if (c === 1) bg = val; else bb = val;
+        }
+        br = (br * VIG[ri] * trr) >> 16; bg = (bg * VIG[ri] * tgg) >> 16; bb = (bb * VIG[ri] * tbb) >> 16;
+        const rg = RIMG[ri];
+        br += (rg * 90) >> 8; bg += (rg * 80) >> 8; bb += (rg * 70) >> 8;
+        br = br > 255 ? 255 : br; bg = bg > 255 ? 255 : bg; bb = bb > 255 ? 255 : bb;
+        if (cov === 255) {
+          cr = br; cg = bg; cb = bb;
+        } else {
           cr = cr + (((br - cr) * cov) >> 8);
           cg = cg + (((bg - cg) * cov) >> 8);
           cb = cb + (((bb - cb) * cov) >> 8);
         }
       }
-      display.setPixel(x, y, clampi(cr, 0, 255), clampi(cg, 0, 255), clampi(cb, 0, 255));
+      const f = (y * W + x) * 3;
+      FB[f] = clampi(cr, 0, 255); FB[f + 1] = clampi(cg, 0, 255); FB[f + 2] = clampi(cb, 0, 255);
     }
+  }
+  st.primed = true;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const f = (y * W + x) * 3;
+    display.setPixel(x, y, FB[f], FB[f + 1], FB[f + 2]);
   }
 }
