@@ -134,6 +134,7 @@ function newState() {
     FG: new Uint8Array(33 * 65),
     bp: new Uint32Array([0x10000000, 0x80000000, 0x30000000, 0xe0000000, 0x55000000, 0x20000000, 0xa0000000, 0x66000000, 0xc0000000, 0x04000000]),
     bx: new Int32Array(5), by: new Int32Array(5), bi: new Int32Array(5), bs: new Int32Array(5),
+    shipOn: 0, shipX: 0, shipDir: 1, shipOff: 14, shipAcc: 0, shipUs: 45000000,
     FB: new Uint8Array(W * H * 3),
   };
 }
@@ -184,6 +185,24 @@ export function update(dt, input, params) {
   }
   st.mood += (st.moodT - st.mood) >> 6;
 
+  // a ship every minute or two, crossing the sea at a walking pace
+  if (st.shipOn) {
+    st.shipAcc += us * 141;
+    const mv8 = (st.shipAcc / 1000000) | 0;
+    st.shipAcc -= mv8 * 1000000;
+    st.shipX += st.shipDir * mv8;
+    if (st.shipX < -3000 || st.shipX > 67 * 256 + 2048) { st.shipOn = 0; st.shipUs = 60000000 + (((rnd(st) >>> 6) & 0xffffff) % 60000000); }
+  } else {
+    st.shipUs -= us;
+    if (st.shipUs <= 0) {
+      const r = rnd(st);
+      st.shipOn = 1;
+      st.shipDir = (r & 1) ? 1 : -1;
+      st.shipX = st.shipDir > 0 ? -3 * 256 : 67 * 256;
+      st.shipOff = 9 + ((r >>> 8) & 15);
+      st.shipAcc = 0;
+    }
+  }
   st.phi = clampi(24 + ((fq * 190) >> 8) + ((st.mood * 110) >> 8), 6, 300);
   st.perch = 8 + ((pq * 70) >> 8);
   st.ly = 60 - (st.perch >> 1);
@@ -203,7 +222,7 @@ export function update(dt, input, params) {
   let flare = 0;
   for (let i = 0; i < 4; i++) {
     if (i >= n) { st.BGAIN[i] = 0; continue; }
-    const a = (a0 + ((i * 4096 / n) | 0)) & 4095;
+    const a = (a0 + ((i * 4096 / n) | 0) + ((SIN[(st.bp[i] >>> 20) & 4095] * 330) >> 14)) & 4095; // each panel sits a little off true
     const sf = SIN[a], cf = SIN[(a + 1024) & 4095]; // sin and cos of the beam's bearing
     const dxs = (FPX * cf) >> 6, dys = (st.perch * sf) >> 6; // the picture's direction, Q8
     const n8 = isqrt(dxs * dxs + dys * dys);
@@ -299,6 +318,7 @@ export function draw(display, params) {
   for (let y = 0; y < H; y++) {
     const ry = y - LY;
     const sea = y >= yh;
+    const fa = sea ? 150 : 256;
     // the sky's and the sea's own colours at this row
     let br, bg, bb;
     if (!sea) {
@@ -313,8 +333,8 @@ export function draw(display, params) {
       const fogv = fogAt(FG, x, y);
       let r = br, g = bg, b = bb;
       // fog's own faint blue-grey, brighter where it is thick
-      const amb = ((((fogv * fogv) >> 8) + (fogv >> 2)) * (phi + 10)) >> 8;
-      r += (amb * 100) >> 8; g += (amb * 190) >> 8; b += (amb * 250) >> 8;
+      const amb = (((((fogv * fogv) >> 8) + (fogv >> 2)) * (phi + 10)) >> 8) * fa >> 8;
+      r += (amb * 66) >> 8; g += (amb * 124) >> 8; b += (amb * 162) >> 8;
       // the lantern's glow in the fog
       const d2 = rx * rx + ry * ry;
       const gi = (d2 * gs) >> 8;
@@ -371,13 +391,13 @@ export function draw(display, params) {
         const ax = x - LX < 0 ? LX - x : x - LX;
         if (ax < pw * 3 && wavy > 0) {
           const f = (255 - ((ax * 255) / (pw * 3) | 0));
-          const gl = (((f * f) >> 8) * wavy * clear) >> 14;
+          const gl = (((f * f) >> 8) * wavy * clear) >> 15;
           r += (gl * 240) >> 8; g += (gl * 190) >> 8; b += (gl * 120) >> 8;
         }
         const ax2 = x - mx < 0 ? mx - x : x - mx;
         if (ax2 < pw * 3 && wavy > 0) {
           const f2 = 255 - ((ax2 * 255) / (pw * 3) | 0);
-          const gl2 = (((((f2 * f2) >> 8) * wavy * clear) >> 14) * mv) >> 8;
+          const gl2 = (((((f2 * f2) >> 8) * wavy * clear) >> 15) * mv) >> 8;
           r += (gl2 * 150) >> 8; g += (gl2 * 190) >> 8; b += (gl2 * 255) >> 8;
         }
         const sw = wavy > 0 ? wavy >> 4 : 0;
@@ -419,6 +439,38 @@ export function draw(display, params) {
       FB[f + 1] = (FB[f + 1] * (255 - cov) + (haze + 2) * cov) >> 8;
       FB[f + 2] = (FB[f + 2] * (255 - cov) + (haze + 4) * cov) >> 8;
     }
+  }
+  // the lantern lights the top of the tower, and the gallery under it
+  for (let y = topT; y < topT + 22 && y < yh; y++) {
+    for (let x = LX - 7; x <= LX + 7; x++) {
+      const f = (y * W + x) * 3;
+      if (FB[f] > 40) continue;
+      const d2 = (x - LX) * (x - LX) + (y - LY) * (y - LY);
+      const tl = GLOWT[clampi((d2 * 45) >> 8, 0, 1023)] >> 2;
+      FB[f] = clampi(FB[f] + ((tl * 230) >> 8), 0, 255);
+      FB[f + 1] = clampi(FB[f + 1] + ((tl * 170) >> 8), 0, 255);
+      FB[f + 2] = clampi(FB[f + 2] + ((tl * 100) >> 8), 0, 255);
+    }
+  }
+  // a ship
+  if (st.shipOn) {
+    const vis = clampi(330 - phi * 2, 30, 256);
+    const sx = st.shipX >> 8, sy = yh + st.shipOff, dir = st.shipDir;
+    const put = (x, y, rr, gg, bb, k) => {
+      if (x < 0 || x >= W || y < 0 || y >= H) return;
+      const f = (y * W + x) * 3;
+      FB[f] = (FB[f] * (255 - k) + rr * k) >> 8;
+      FB[f + 1] = (FB[f + 1] * (255 - k) + gg * k) >> 8;
+      FB[f + 2] = (FB[f + 2] * (255 - k) + bb * k) >> 8;
+    };
+    for (let i = -4; i <= 4; i++) put(sx + i, sy, 2, 3, 6, 235);
+    for (let i = -3; i <= 4 - (dir < 0 ? 1 : 0) - (dir > 0 ? 0 : 0); i++) put(sx + i * dir, sy - 1, 2, 3, 6, 235);
+    put(sx - dir * 2, sy - 2, 2, 3, 6, 235); put(sx - dir * 1, sy - 2, 2, 3, 6, 235);
+    put(sx - dir * 2, sy - 3, 2, 3, 6, 235);
+    put(sx, sy - 2, 2, 3, 6, 235); put(sx, sy - 3, 2, 3, 6, 235); put(sx, sy - 4, 2, 3, 6, 235);
+    put(sx, sy - 5, 255, 238, 190, vis);
+    put(sx + dir * 4, sy - 1, dir > 0 ? 40 : 255, dir > 0 ? 255 : 40, 40, vis);
+    put(sx + dir * 4, sy - 2, dir > 0 ? 10 : 80, dir > 0 ? 80 : 10, 10, vis >> 1);
   }
   // the lantern room: glass, two bars, a roof
   for (let y = LY - 4; y <= LY + 3; y++) {
