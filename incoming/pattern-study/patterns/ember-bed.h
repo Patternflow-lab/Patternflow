@@ -57,29 +57,32 @@ float coreK = 0.06f;
 
 int16_t SIN[1024];  // Q14, 1024 steps a turn
 
-int32_t ISX[FRAME_H];
-int32_t QR[FRAME_H];
+int16_t ISX[FRAME_H];
+uint8_t QR[FRAME_H];
 int32_t VR[FRAME_H];
 uint32_t SEED = 0;
 static uint32_t* MAP = nullptr;  // per LED: lump id, distance to a lump crack, to a check crack, noise; from PFMem
-int32_t CNT[NID], CSX[NID], CSY[NID];
-int16_t CX[NID], CY[NID];
-int32_t BASE[NID], RA[NID], RB[NID];
+int16_t CNT[NID];
+int16_t CX[NID], CY[NID];  // lump centre, LEDs
+uint8_t BASE[NID], RA[NID], FAC[NID], CZC[NID], FALLC[NID];
+uint16_t RB[NID], FQ[NID];
 uint32_t PA[NID], PB[NID], FPH[NID];
-int32_t FQ[NID];
-int32_t CZC[NID], FALLC[NID], FAC[NID];
-int32_t TC[NID];
-int32_t AC[NID];
-int32_t WID[NID];
-int32_t HF[NID];
-int32_t TF[NID], AF[NID], CWC[NID], CZE[NID], AMBF[NID];
-int32_t NBA[NID], NBN[NID];
-uint8_t NBL[NID * 10];
+int32_t TC[NID];  // temperature, Q8 of 0..255
+int32_t AC[NID];  // ash, Q8 of 0..255
+uint8_t WID[NID];  // how far a collapse has opened the cracks, 0..255
+uint16_t HF[NID];  // the heap's share of this lump this frame, Q8
+uint8_t TF[NID], CZE[NID], FT[NID], LUMC[NID];  // this frame, per lump
+uint16_t CWC[NID], TG[NID], AB[NID];
+int16_t NBA[NID];
+uint8_t NBN[NID];
+uint8_t NBL[NID * 10];  // the lumps each lump touches
 uint8_t CAND[NID];
 uint8_t SEAM1[256], SEAM2[256];
+uint8_t CMT[256], SPT[256];  // by the LED's noise: how far the cracks show, how hard the skin glows
 uint8_t PRR[256], PRG[256], PRB[256];
 uint8_t SPR[256], SPG[256], SPB[256];
-int32_t CWR[FRAME_H], CWR2[FRAME_H], FF[FRAME_H], HFALL[FRAME_H];
+uint16_t CWR[FRAME_H], CWR2[FRAME_H], FF[FRAME_H];
+uint8_t HFALL[FRAME_H];
 uint8_t GPROF[GN];
 uint8_t NZ[1024];
 static const int DIRX[8] = {256, 181, 0, -181, -256, -181, 0, 181};
@@ -197,7 +200,12 @@ void build(uint32_t seed) {
       VR[y] = vacc + (dv >> 1);
       vacc += dv;
     }
+    const int t = y < YB ? 0 : y - YB;
+    CWR[y] = (uint16_t)(256 - (t * 100) / 97);
+    CWR2[y] = (uint16_t)(256 - (t * 60) / 97);
   }
+  int32_t* const CSX = TC;  // the sums of x and y, in arrays that setup() fills afterwards
+  int32_t* const CSY = AC;
   for (int c = 0; c < NID; c++) {
     CNT[c] = 0;
     CSX[c] = 0;
@@ -270,7 +278,7 @@ void build(uint32_t seed) {
       int d2 = dk + (((n2 - 128) * 8) >> 7);
       d2 = d2 < 0 ? 0 : d2 > 255 ? 255 : d2;
       const int tx = (n1 * 3 + n2) >> 2;
-      MAP[y * FRAME_W + x] = (uint32_t)a | ((uint32_t)d1 << 8) | ((uint32_t)d2 << 16) | ((uint32_t)tx << 24);
+      MAP[y * FRAME_W + x] = (uint32_t)a | ((uint32_t)((d1 * CWR[y]) >> 8) << 8) | ((uint32_t)((d2 * CWR2[y]) >> 8) << 16) | ((uint32_t)tx << 24);
       CNT[a]++;
       CSX[a] += x;
       CSY[a] += y;
@@ -326,6 +334,8 @@ void build(uint32_t seed) {
   }
   for (int i = 0; i < 256; i++) {
     stopAt(HEAT, 10, i);
+    // under 14 of 255 the panel is dark, so the ramp starts at black and the frame skips the write
+    if (tr < 14 && tg < 14 && tbl < 14) tr = tg = tbl = 0;
     PRR[i] = (uint8_t)tr;
     PRG[i] = (uint8_t)tg;
     PRB[i] = (uint8_t)tbl;
@@ -334,15 +344,17 @@ void build(uint32_t seed) {
     SPG[i] = (uint8_t)tg;
     SPB[i] = (uint8_t)tbl;
   }
+  for (int i = 0; i < 256; i++) {
+    const int cm = (i - 90) * 4;
+    CMT[i] = (uint8_t)(cm < 40 ? 40 : cm > 255 ? 255 : cm);
+    SPT[i] = (uint8_t)((i * 3 + 255) >> 2);
+  }
   for (int y = 0; y < FRAME_H; y++) {
-    const int t = y < YB ? 0 : y - YB;
-    CWR[y] = 256 - (t * 100) / 97;
-    CWR2[y] = 256 - (t * 60) / 97;
     const int f = y < YB ? 90 : y < 70 ? 90 + ((y - YB) * 150) / 40 : 240 + ((y - 70) * 16) / 57;
     FF[y] = f > 256 ? 256 : f;
     int hf = 255;
     for (int k = 0; k < YB - 1 - y; k++) hf = (hf * 219) >> 8;
-    HFALL[y] = y < YB ? hf : 0;
+    HFALL[y] = (uint8_t)(y < YB && hf >= 12 ? hf : 0);
   }
   int g = 255;
   for (int i = 0; i < GN; i++) {
@@ -483,6 +495,9 @@ void step() {
     int tb = BASE[c] + ((w * 60) >> 14);
     tb = (tb * HF[c]) >> 8;
     if (tb > 255) tb = 255;
+    // a steady draught feeds the bed, no draught lets it sink
+    const int dd = dq - 128;
+    tb += dd >= 0 ? ((255 - tb) * dd) >> 9 : -((tb * -dd) >> 9);
     const int g = gustAt(CX[c], CY[c]);
     // the draught: a long swell crossing the bed, brighter where it crests
     const int dw = SIN[((uint32_t)(mcv * 1200u) + (uint32_t)(CX[c] * 3 + CY[c] * 2) * 11534336u) >> 22];
@@ -499,8 +514,9 @@ void step() {
     AC[c] = dA > 0 ? A + (dA >> 9) : A + ((dA * 6) >> 8);
     if (g > 40) AC[c] -= g * 4;
     if (AC[c] < 0) AC[c] = 0;
-    if (WID[c] > 0) WID[c] -= WID[c] > 128 ? 1 : 2;
-    if (WID[c] < 0) WID[c] = 0;
+    int wd = WID[c];
+    if (wd > 0) wd -= wd > 128 ? 1 : 2;
+    WID[c] = (uint8_t)(wd < 0 ? 0 : wd);
     if (g > 150 && (rnd() & 15u) == 0u && tn > 120) spawn(c, 1, 0);
   }
   for (int s = 0; s < NSP; s++) {
@@ -546,20 +562,12 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
-int PRr = 0, PRg = 0, PRb = 0;
-
-// the colour of one LED of the bed, into PRr, PRg and PRb
-int bedPixel(int x, int y) {
+// the colour of one LED of the bed, into r, g and b, and its heat
+inline __attribute__((always_inline)) int bedPixel(int x, int y, int& pr, int& pg, int& pb) {
   const uint32_t m = MAP[y * FRAME_W + x];
-  const int c = (int)(m & 255u), d1 = (int)((m >> 8) & 255u), d2 = (int)((m >> 16) & 255u), tx = (int)(m >> 24);
-  const int T = TF[c];
-  int e1 = (((d1 * CWR[y]) >> 8) * CWC[c]) >> 8;
-  if (e1 > 255) e1 = 255;
-  int e2 = (d2 * CWR2[y]) >> 8;
-  if (e2 > 255) e2 = 255;
-  int cm = (tx - 90) * 4;
-  cm = cm < 40 ? 40 : cm > 256 ? 256 : cm;
-  int s = ((SEAM1[e1] * cm) >> 8) + ((SEAM2[e2] * CZE[c]) >> 8);
+  const int c = (int)(m & 255u), tx = (int)(m >> 24);
+  const int e1 = (((int)((m >> 8) & 255u)) * CWC[c]) >> 8;
+  int s = ((SEAM1[e1] * CMT[tx]) >> 8) + ((SEAM2[(m >> 16) & 255u] * CZE[c]) >> 8);
   if (s > 255) s = 255;
   int gl = 0;
   if (GA[0]) {
@@ -570,44 +578,38 @@ int bedPixel(int x, int y) {
     const int dl = GP0[1] - ((GCX[1][x] + GRY[1][y]) >> 4);
     if (dl >= 0 && dl < GN) gl += (GPROF[dl] * GAMP[1]) >> 8;
   }
-  int h = (s * (T + gl + 12)) >> 8;
-  const int sp = ((((tx * 3 + 255) >> 2) * FAC[c]) >> 8);
-  const int hs = ((sp * T) >> 8) - 135;
+  int h = (s * (TG[c] + gl)) >> 8;
+  const int hs = ((SPT[tx] * FT[c]) >> 8) - 135;
   if (hs > 0) h += hs;
   const int f = FF[y];
   h = (h * f) >> 8;
   if (h > 255) h = 255;
   int r = PRR[h], g = PRG[h], b = PRB[h];
-  const int A = AF[c];
-  if (A > 0) {
-    int al = ((A + 60 - tx) * 4);
-    al = al < 0 ? 0 : al > 255 ? 255 : al;
-    al = (al * (A > 31 ? 255 : A * 8)) >> 8;
-    al = (al * (255 - h)) >> 8;
+  const int t = (int)AB[c] - tx;
+  if (t > 0 && h < 255) {
+    const int al = (((t >= 64 ? 255 : t * 4) * (255 - h)) >> 8);
     if (al > 0) {
-      int lum = 46 + ((AMBF[c] * 5) >> 3) + (h >> 1);
-      lum = (lum * f) >> 8;
+      int lum = ((LUMC[c] + (h >> 1)) * f) >> 8;
       lum = lum > 255 ? 255 : lum;
-      const int ar = lum, ag = (lum * 232) >> 8, ab = (lum * 205) >> 8;
-      r = (r * (256 - al) + ar * al) >> 8;
-      g = (g * (256 - al) + ag * al) >> 8;
-      b = (b * (256 - al) + ab * al) >> 8;
+      r += ((lum - r) * al) >> 8;
+      g += ((((lum * 232) >> 8) - g) * al) >> 8;
+      b += ((((lum * 205) >> 8) - b) * al) >> 8;
     }
   }
-  PRr = r;
-  PRg = g;
-  PRb = b;
+  pr = r;
+  pg = g;
+  pb = b;
   return h;
 }
 
-void smokePixel(int x, int y, int ox1, int oy1, int ox2, int oy2) {
+inline __attribute__((always_inline)) void smokePixel(int x, int y, int ox1, int oy1, int ox2, int oy2, int& pr, int& pg, int& pb) {
   const int base = (CH[x] * HFALL[y]) >> 8;
   const int n = (NZ[(((x * 3 + ox1) & 31) | (((y * 3 + oy1) & 31) << 5))] + NZ[(((x * 5 + ox2) & 31) | (((y * 5 + oy2) & 31) << 5))]) >> 1;
   int h = (base * (70 + ((n * 186) >> 8))) >> 8;
   if (h > 255) h = 255;
-  PRr = PRR[h];
-  PRg = PRG[h];
-  PRb = PRB[h];
+  pr = PRR[h];
+  pg = PRG[h];
+  pb = PRB[h];
 }
 
 void draw() {
@@ -622,15 +624,18 @@ void draw() {
     const int fl = (SIN[(uint32_t)(mcv * (uint32_t)FQ[c] + FPH[c]) >> 22] * 22) >> 14;
     t += (t * fl) >> 8;
     TF[c] = t < 0 ? 0 : t > 255 ? 255 : t;
-    const int af = ((AC[c] >> 8) * crustI) >> 7;
-    AF[c] = af > 255 ? 255 : af;
-    CWC[c] = 256 - ((WID[c] * 150) >> 8);
-    CZE[c] = (crz * CZC[c]) >> 8;
-    NBA[c] = TF[c] * 2;
+    int af = ((((AC[c] >> 8) * crustI) >> 7) * (384 - dq)) >> 8;
+    af = af > 255 ? 255 : af;
+    AB[c] = (uint16_t)(af <= 0 ? 0 : af < 32 ? (af * 23) >> 3 : af + 60);
+    CWC[c] = (uint16_t)(256 - ((WID[c] * 150) >> 8));
+    CZE[c] = (uint8_t)((crz * CZC[c]) >> 8);
+    TG[c] = (uint16_t)(TF[c] + 12);
+    FT[c] = (uint8_t)((FAC[c] * TF[c]) >> 8);
+    NBA[c] = (int16_t)(TF[c] * 2);
   }
   for (int c = 0; c < NID; c++)
-    for (int j = 0; j < NBN[c]; j++) NBA[c] += TF[NBL[c * 10 + j]];
-  for (int c = 0; c < NID; c++) AMBF[c] = NBA[c] / (2 + NBN[c]);
+    for (int j = 0; j < NBN[c]; j++) NBA[c] = (int16_t)(NBA[c] + TF[NBL[c * 10 + j]]);
+  for (int c = 0; c < NID; c++) LUMC[c] = (uint8_t)(46 + (((NBA[c] / (2 + NBN[c])) * 5) >> 3));
   for (int s = 0; s < 2; s++) {
     if (!GA[s]) continue;
     for (int x = 0; x < FRAME_W; x++) GCX[s][x] = DIRX[GD[s]] * (x - 32);
@@ -639,9 +644,10 @@ void draw() {
   for (int x = 0; x < FRAME_W; x++) CACC[x] = 0;
   for (int y = YB; y < FRAME_H; y++)
     for (int x = 0; x < FRAME_W; x++) {
-      const int h = bedPixel(x, y);
+      int pr, pg, pb;
+      const int h = bedPixel(x, y, pr, pg, pb);
       if (y < YB + 8) CACC[x] += h;
-      PFCanvas::setPixel(x, y, PRr, PRg, PRb);
+      if (pr | pg | pb) PFCanvas::setPixel(x, y, pr, pg, pb);
     }
   for (int x = 0; x < FRAME_W; x++) {
     const int a = CACC[x > 0 ? x - 1 : 0], b = CACC[x], c = CACC[x < FRAME_W - 1 ? x + 1 : FRAME_W - 1];
@@ -649,11 +655,14 @@ void draw() {
   }
   const int t8 = (int)(mcv >> 12);
   const int oy1 = (t8 * 3) >> 5, ox1 = (t8 >> 7) & 31, oy2 = (t8 * 5) >> 6, ox2 = 31 - ((t8 >> 7) & 31);
-  for (int y = 0; y < YB; y++)
+  for (int y = 0; y < YB; y++) {
+    if (!HFALL[y]) continue;
     for (int x = 0; x < FRAME_W; x++) {
-      smokePixel(x, y, ox1, oy1, ox2, oy2);
-      PFCanvas::setPixel(x, y, PRr, PRg, PRb);
+      int pr, pg, pb;
+      smokePixel(x, y, ox1, oy1, ox2, oy2, pr, pg, pb);
+      if (pr | pg | pb) PFCanvas::setPixel(x, y, pr, pg, pb);
     }
+  }
   for (int s = 0; s < NSP; s++) {
     if (SPL[s] <= 0) continue;
     const int life = (SPL[s] * 255) / SPL0[s];
@@ -670,9 +679,10 @@ void draw() {
         const int wgt = (((k & 1) ? fx : 256 - fx) * ((k >> 1) ? fy : 256 - fy)) >> 8;
         const int a = (tb2 * wgt) >> 8;
         if (a <= 0) continue;
-        if (oy >= YB) bedPixel(ox, oy);
-        else smokePixel(ox, oy, ox1, oy1, ox2, oy2);
-        const int r = PRr + ((SPR[idx] * a) >> 8), g = PRg + ((SPG[idx] * a) >> 8), b = PRb + ((SPB[idx] * a) >> 8);
+        int pr, pg, pb;
+        if (oy >= YB) bedPixel(ox, oy, pr, pg, pb);
+        else smokePixel(ox, oy, ox1, oy1, ox2, oy2, pr, pg, pb);
+        const int r = pr + ((SPR[idx] * a) >> 8), g = pg + ((SPG[idx] * a) >> 8), b = pb + ((SPB[idx] * a) >> 8);
         PFCanvas::setPixel(ox, oy, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
       }
     }

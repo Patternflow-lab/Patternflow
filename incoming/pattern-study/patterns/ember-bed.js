@@ -62,11 +62,13 @@ const TC = new Int32Array(NID); // temperature, Q8 of 0..255
 const AC = new Int32Array(NID); // ash, Q8 of 0..255
 const WID = new Int32Array(NID); // how far a collapse has opened the cracks, 0..255
 const HF = new Int32Array(NID); // the heap's share of this lump this frame, Q8
-const TF = new Int32Array(NID), AF = new Int32Array(NID), CWC = new Int32Array(NID), CZE = new Int32Array(NID), AMBF = new Int32Array(NID);
+const TF = new Int32Array(NID), CWC = new Int32Array(NID), CZE = new Int32Array(NID); // this frame, per lump
+const TG = new Int32Array(NID), FT = new Int32Array(NID), AB = new Int32Array(NID), LUMC = new Int32Array(NID);
 const NBA = new Int32Array(NID), NBN = new Int32Array(NID);
 const NBL = new Uint8Array(NID * 10); // the lumps each lump touches
 const CAND = new Uint8Array(NID);
 const SEAM1 = new Uint8Array(256), SEAM2 = new Uint8Array(256);
+const CMT = new Uint8Array(256), SPT = new Uint8Array(256); // by the LED's noise: how far the cracks show, how hard the skin glows
 const PRR = new Uint8Array(256), PRG = new Uint8Array(256), PRB = new Uint8Array(256); // black-body ramp
 const SPR = new Uint8Array(256), SPG = new Uint8Array(256), SPB = new Uint8Array(256); // sparks by brightness
 const CWR = new Int32Array(H), CWR2 = new Int32Array(H), FF = new Int32Array(H), HFALL = new Int32Array(H);
@@ -164,6 +166,9 @@ function build(seed) {
       VR[y] = vacc + (dv >> 1);
       vacc += dv;
     }
+    const t = y < YB ? 0 : y - YB;
+    CWR[y] = 256 - Math.floor((t * 100) / 97);
+    CWR2[y] = 256 - Math.floor((t * 60) / 97);
   }
   SEED = seed;
   CNT.fill(0);
@@ -238,7 +243,7 @@ function build(seed) {
       let d2 = dk + (((n2 - 128) * 8) >> 7);
       d2 = d2 < 0 ? 0 : d2 > 255 ? 255 : d2;
       const tx = (n1 * 3 + n2) >> 2;
-      MAP[y * W + x] = (a | (d1 << 8) | (d2 << 16) | (tx << 24)) >>> 0;
+      MAP[y * W + x] = (a | (((d1 * CWR[y]) >> 8) << 8) | (((d2 * CWR2[y]) >> 8) << 16) | (tx << 24)) >>> 0;
       CNT[a]++;
       CSX[a] += x;
       CSY[a] += y;
@@ -295,6 +300,8 @@ function build(seed) {
   }
   for (let i = 0; i < 256; i++) {
     stopAt(HEAT, i);
+    // under 14 of 255 the panel is dark, so the ramp starts at black and the frame skips the write
+    if (tr < 14 && tg < 14 && tb < 14) tr = tg = tb = 0;
     PRR[i] = tr;
     PRG[i] = tg;
     PRB[i] = tb;
@@ -303,15 +310,17 @@ function build(seed) {
     SPG[i] = tg;
     SPB[i] = tb;
   }
+  for (let i = 0; i < 256; i++) {
+    const cm = (i - 90) * 4;
+    CMT[i] = cm < 40 ? 40 : cm > 255 ? 255 : cm;
+    SPT[i] = (i * 3 + 255) >> 2;
+  }
   for (let y = 0; y < H; y++) {
-    const t = y < YB ? 0 : y - YB;
-    CWR[y] = 256 - Math.floor((t * 100) / 97);
-    CWR2[y] = 256 - Math.floor((t * 60) / 97);
     const f = y < YB ? 90 : y < 70 ? 90 + Math.floor(((y - YB) * 150) / 40) : 240 + Math.floor(((y - 70) * 16) / 57);
     FF[y] = f > 256 ? 256 : f;
     let hf = 255;
     for (let k = 0; k < YB - 1 - y; k++) hf = (hf * 219) >> 8;
-    HFALL[y] = y < YB ? hf : 0;
+    HFALL[y] = y < YB && hf >= 12 ? hf : 0;
   }
   let g = 255;
   for (let i = 0; i < GN; i++) {
@@ -453,6 +462,9 @@ function step(st) {
     let tb = BASE[c] + ((w * 60) >> 14);
     tb = (tb * HF[c]) >> 8;
     if (tb > 255) tb = 255;
+    // a steady draught feeds the bed, no draught lets it sink
+    const dd = dq - 128;
+    tb += dd >= 0 ? ((255 - tb) * dd) >> 9 : -((tb * -dd) >> 9);
     const g = gustAt(CX[c], CY[c]);
     // the draught: a long swell crossing the bed, brighter where it crests
     const dw = SIN[(Math.imul(mcv, 1200) + Math.imul(CX[c] * 3 + CY[c] * 2, 11534336)) >>> 22];
@@ -527,15 +539,9 @@ let PRr = 0, PRg = 0, PRb = 0;
 // the colour of one LED of the bed, into PRr, PRg and PRb
 function bedPixel(x, y) {
   const m = MAP[y * W + x];
-  const c = m & 255, d1 = (m >>> 8) & 255, d2 = (m >>> 16) & 255, tx = m >>> 24;
-  const T = TF[c];
-  let e1 = (((d1 * CWR[y]) >> 8) * CWC[c]) >> 8;
-  if (e1 > 255) e1 = 255;
-  let e2 = (d2 * CWR2[y]) >> 8;
-  if (e2 > 255) e2 = 255;
-  let cm = (tx - 90) * 4;
-  cm = cm < 40 ? 40 : cm > 256 ? 256 : cm;
-  let s = ((SEAM1[e1] * cm) >> 8) + ((SEAM2[e2] * CZE[c]) >> 8);
+  const c = m & 255, tx = m >>> 24;
+  const e1 = (((m >>> 8) & 255) * CWC[c]) >> 8;
+  let s = ((SEAM1[e1] * CMT[tx]) >> 8) + ((SEAM2[(m >>> 16) & 255] * CZE[c]) >> 8);
   if (s > 255) s = 255;
   let gl = 0;
   if (GA[0]) {
@@ -546,28 +552,22 @@ function bedPixel(x, y) {
     const dl = GP0[1] - ((GCX[1][x] + GRY[1][y]) >> 4);
     if (dl >= 0 && dl < GN) gl += (GPROF[dl] * GAMP[1]) >> 8;
   }
-  let h = (s * (T + gl + 12)) >> 8;
-  const sp = ((((tx * 3 + 255) >> 2) * FAC[c]) >> 8);
-  const hs = ((sp * T) >> 8) - 135;
+  let h = (s * (TG[c] + gl)) >> 8;
+  const hs = ((SPT[tx] * FT[c]) >> 8) - 135;
   if (hs > 0) h += hs;
   const f = FF[y];
   h = (h * f) >> 8;
   if (h > 255) h = 255;
   let r = PRR[h], g = PRG[h], b = PRB[h];
-  const A = AF[c];
-  if (A > 0) {
-    let al = ((A + 60 - tx) * 4);
-    al = al < 0 ? 0 : al > 255 ? 255 : al;
-    al = (al * (A > 31 ? 255 : A * 8)) >> 8;
-    al = (al * (255 - h)) >> 8;
+  const t = AB[c] - tx;
+  if (t > 0 && h < 255) {
+    const al = (((t >= 64 ? 255 : t * 4) * (255 - h)) >> 8);
     if (al > 0) {
-      let lum = 46 + ((AMBF[c] * 5) >> 3) + (h >> 1);
-      lum = (lum * f) >> 8;
+      let lum = ((LUMC[c] + (h >> 1)) * f) >> 8;
       lum = lum > 255 ? 255 : lum;
-      const ar = lum, ag = (lum * 232) >> 8, ab = (lum * 205) >> 8;
-      r = (r * (256 - al) + ar * al) >> 8;
-      g = (g * (256 - al) + ag * al) >> 8;
-      b = (b * (256 - al) + ab * al) >> 8;
+      r += ((lum - r) * al) >> 8;
+      g += ((((lum * 232) >> 8) - g) * al) >> 8;
+      b += ((((lum * 205) >> 8) - b) * al) >> 8;
     }
   }
   PRr = r;
@@ -596,14 +596,17 @@ export function draw(display, params) {
     const fl = (SIN[(Math.imul(mcv, FQ[c]) + FPH[c]) >>> 22] * 22) >> 14;
     t += (t * fl) >> 8;
     TF[c] = t < 0 ? 0 : t > 255 ? 255 : t;
-    const af = ((AC[c] >> 8) * st.crust) >> 7;
-    AF[c] = af > 255 ? 255 : af;
+    let af = (((AC[c] >> 8) * st.crust) >> 7) * (384 - st.dq) >> 8;
+    af = af > 255 ? 255 : af;
+    AB[c] = af <= 0 ? 0 : af < 32 ? (af * 23) >> 3 : af + 60;
     CWC[c] = 256 - ((WID[c] * 150) >> 8);
     CZE[c] = (st.crz * CZC[c]) >> 8;
+    TG[c] = TF[c] + 12;
+    FT[c] = (FAC[c] * TF[c]) >> 8;
     NBA[c] = TF[c] * 2;
   }
   for (let c = 0; c < NID; c++) for (let j = 0; j < NBN[c]; j++) NBA[c] += TF[NBL[c * 10 + j]];
-  for (let c = 0; c < NID; c++) AMBF[c] = Math.floor(NBA[c] / (2 + NBN[c]));
+  for (let c = 0; c < NID; c++) LUMC[c] = 46 + (((Math.floor(NBA[c] / (2 + NBN[c]))) * 5) >> 3);
   for (let s = 0; s < 2; s++) {
     if (!GA[s]) continue;
     for (let x = 0; x < W; x++) GCX[s][x] = DIRX[GD[s]] * (x - 32);
@@ -614,7 +617,7 @@ export function draw(display, params) {
     for (let x = 0; x < W; x++) {
       const h = bedPixel(x, y);
       if (y < YB + 8) CACC[x] += h;
-      display.setPixel(x, y, PRr, PRg, PRb);
+      if (PRr | PRg | PRb) display.setPixel(x, y, PRr, PRg, PRb);
     }
   for (let x = 0; x < W; x++) {
     const a = CACC[x > 0 ? x - 1 : 0], b = CACC[x], c = CACC[x < W - 1 ? x + 1 : W - 1];
@@ -622,11 +625,13 @@ export function draw(display, params) {
   }
   const t8 = mcv >>> 12;
   const oy1 = (t8 * 3) >> 5, ox1 = (t8 >> 7) & 31, oy2 = (t8 * 5) >> 6, ox2 = 31 - ((t8 >> 7) & 31);
-  for (let y = 0; y < YB; y++)
+  for (let y = 0; y < YB; y++) {
+    if (!HFALL[y]) continue;
     for (let x = 0; x < W; x++) {
       smokePixel(x, y, ox1, oy1, ox2, oy2);
-      display.setPixel(x, y, PRr, PRg, PRb);
+      if (PRr | PRg | PRb) display.setPixel(x, y, PRr, PRg, PRb);
     }
+  }
   // sparks, over the picture
   for (let s = 0; s < NSP; s++) {
     if (SPL[s] <= 0) continue;
