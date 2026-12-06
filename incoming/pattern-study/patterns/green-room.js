@@ -402,7 +402,7 @@ export function draw(display, params) {
   const w0 = wander(t, 0, 11000, hs), w1 = wander(t, 1, 9000, hs), w2 = wander(t, 2, 8000, hs);
   const w3 = wander(t, 3, 12000, hs), w4 = wander(t, 4, 13000, hs), w5 = wander(t, 5, 14000, hs);
   const w6 = wander(t, 6, 7000, hs), w7 = wander(t, 7, 15000, hs), w9 = wander(t, 9, 10000, hs);
-  const w10 = wander(t, 10, 9000, hs), w11 = wander(t, 11, 16000, hs), w12 = wander(t, 12, 12000, hs);
+  const w11 = wander(t, 11, 16000, hs), w12 = wander(t, 12, 12000, hs);
   const roll = w2 - 128;
   const SZ = 214 + ((w0 * 48) >> 8);
   const EC = (w3 - 128) >> 2;
@@ -431,7 +431,6 @@ export function draw(display, params) {
   }
   const sxh = -10 + ((w7 - 128) >> 3), syh = -2 + ((w4 - 128) >> 5);
   const hy = 10 + ((w4 - 128) >> 5);
-  const GN = 220 + ((w10 * 72) >> 8);
   const HZ = (w12 - 128) >> 2;
   const RF = cs >= 128 ? 0 : Math.min(255, (128 - cs) * 2);
   const fl = st.fl >>> 14;
@@ -524,7 +523,7 @@ export function draw(display, params) {
         let thk = thp + (((tex - 128) * (20 + ((cs * 230) >> 8))) >> 8) + (((w1v - 128) * AW1) >> 8) + (((w2v - 128) * AW2) >> 8) + ((ring * (10 + (cs >> 1))) >> 7);
         thk = thk < 0 ? 0 : thk > 255 ? 255 : thk;
         // the tube is dark near the glass and lit toward the mouth
-        const df = ((60 + ((sq * 196) >> 12)) * GN) >> 8;
+        const df = 60 + ((sq * 196) >> 12);
         let L = (lg * EXPT[thk]) >> 8;
         // streaks: converging lines that meander a little along the tube
         const mw = SIN[((sq >> 4) + (fl >> 6)) & 1023] >> 12;

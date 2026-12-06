@@ -423,7 +423,7 @@ void draw() {
   const int w0 = wander(t, 0, 11000u, hs), w1 = wander(t, 1, 9000u, hs), w2 = wander(t, 2, 8000u, hs);
   const int w3 = wander(t, 3, 12000u, hs), w4 = wander(t, 4, 13000u, hs), w5 = wander(t, 5, 14000u, hs);
   const int w6 = wander(t, 6, 7000u, hs), w7 = wander(t, 7, 15000u, hs), w9 = wander(t, 9, 10000u, hs);
-  const int w10 = wander(t, 10, 9000u, hs), w11 = wander(t, 11, 16000u, hs), w12 = wander(t, 12, 12000u, hs);
+  const int w11 = wander(t, 11, 16000u, hs), w12 = wander(t, 12, 12000u, hs);
   const int roll = w2 - 128;
   const int SZ = 214 + ((w0 * 48) >> 8);
   const int EC = (w3 - 128) >> 2;
@@ -452,7 +452,6 @@ void draw() {
   }
   const int sxh = -10 + ((w7 - 128) >> 3), syh = -2 + ((w4 - 128) >> 5);
   const int hy = 10 + ((w4 - 128) >> 5);
-  const int GN = 220 + ((w10 * 72) >> 8);
   const int HZ = (w12 - 128) >> 2;
   const int RF = cs >= 128 ? 0 : ((128 - cs) * 2 > 255 ? 255 : (128 - cs) * 2);
   const int fl = (int)(flClk >> 14);
@@ -552,7 +551,7 @@ void draw() {
         const int ring = (rz < 128 ? rz : 255 - rz) - 64;
         int thk = thp + (((tex - 128) * (20 + ((cs * 230) >> 8))) >> 8) + (((w1v - 128) * AW1) >> 8) + (((w2v - 128) * AW2) >> 8) + ((ring * (10 + (cs >> 1))) >> 7);
         thk = thk < 0 ? 0 : thk > 255 ? 255 : thk;
-        const int df = ((60 + ((sq * 196) >> 12)) * GN) >> 8;
+        const int df = 60 + ((sq * 196) >> 12);
         int L = (lg * EXPT[thk]) >> 8;
         const int mw = SIN[((sq >> 4) + (fl >> 6)) & 1023] >> 12;
         const int sk = STK[(((a + ((sq * 300) >> 12)) >> 4) + mw) & 255];
