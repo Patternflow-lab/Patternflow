@@ -413,7 +413,7 @@ void draw() {
       if (d > 0) {
         const int dd = d > 255 ? 255 : d;
         const int wi = dd * 3;
-        const int refl = 190 - (wind >> 2);
+        const int refl = 235 - (wind >> 2);
         r = WAT[wi]; g = WAT[wi + 1]; bl = WAT[wi + 2];
         // the sky in the water: the row's colour, with streaks of cloud lit gold and left violet
         const int cx = x + (cAi >> 3), cf = (cx & 3) * 64;
@@ -427,7 +427,7 @@ void draw() {
           const int c2 = -ck > 80 ? 255 : (-ck * 255) / 80;
           sr0 = sr - ((sr * c2) >> 10); sg0 = sg - ((sg * c2) >> 9); sb0 = sb - ((sb * c2) >> 10);
         }
-        const int kd = 256 - (((dd > 160 ? 160 : dd) * 5) >> 3);
+        const int kd = 256 - (((dd > 200 ? 200 : dd) * 5) >> 3);
         const int kk = (shade * kd) >> 8;
         sr0 = (sr0 * kk) >> 8; sg0 = (sg0 * kk) >> 8; sb0 = (sb0 * kk) >> 8;
         // shallow water shows the mud through it, deep water holds the sky
