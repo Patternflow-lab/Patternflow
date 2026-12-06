@@ -22,16 +22,16 @@
 
 const W = 64;
 const H = 128;
-const YH = 44; // the horizon row
+const YH = 56; // the horizon row
 const FL = 56; // the focal length, in LEDs
 const NL = 6; // lamps
-const NFM = 224; // flakes at the most
+const NFM = 288; // flakes at the most
 const HC8 = 410; // the camera's height, Q8 metres
 const HC16 = 104858; // and Q16
 const XL16 = 235930; // a lamp's way off the road's middle, 3.6 m, Q16
 const XL8 = 922; // and Q8
 const ZMIN = 78643; // the nearest a flake lives, 1.2 m, Q16
-const KAP = 108; // the lens opening, Q8
+const KAP = 72; // the lens opening, Q8
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const clampi = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -56,7 +56,7 @@ const TX = new Uint32Array(256);
 }
 
 // the light a lamp puts on the snow by sixteenths of a squared metre of distance along the ground
-const PL = new Uint16Array(512);
+const PL = new Uint16Array(1024);
 {
   const isqrt = (n) => {
     let r = 0;
@@ -71,13 +71,13 @@ const PL = new Uint16Array(512);
     }
     return r;
   };
-  const raw = new Int32Array(512);
-  for (let i = 0; i < 512; i++) {
-    const t = 1024 + i * 13;
+  const raw = new Int32Array(1024);
+  for (let i = 0; i < 1024; i++) {
+    const t = 1024 + i * 2;
     raw[i] = Math.trunc(Math.trunc((1 << 28) / t) * 32 / isqrt(t * 16));
   }
-  const tail = raw[511];
-  for (let i = 0; i < 512; i++) PL[i] = Math.trunc(((raw[i] - tail) * 300) / (raw[0] - tail));
+  const tail = raw[1023];
+  for (let i = 0; i < 1024; i++) PL[i] = Math.trunc(((raw[i] - tail) * 300) / (raw[0] - tail));
 }
 
 // a lamp's halo and the veil round it, by sixteenths of the squared distance in halo radii
@@ -88,7 +88,47 @@ for (let i = 0; i < 256; i++) GL[i] = Math.trunc(60000 / (256 + i * 70)) + Math.
 const RIM = new Uint16Array(256);
 for (let j = 0; j < 256; j++) {
   const u = (j * j) >> 8;
-  RIM[j] = 190 + ((u * u) >> 9);
+  RIM[j] = 215 + ((u * u) >> 10);
+}
+
+// the square root of a light share, so a blurred flake keeps some of its light: sqrt(256 * f) for f in 0..256
+const ISQ = new Uint16Array(257);
+for (let i = 0; i <= 256; i++) {
+  let r = 0;
+  let b = 1 << 16;
+  let n = i * 256;
+  while (b > n) b >>= 2;
+  while (b) {
+    if (n >= r + b) {
+      n -= r + b;
+      r = (r >> 1) + b;
+    } else r >>= 1;
+    b >>= 2;
+  }
+  ISQ[i] = r;
+}
+
+function hsh(a, b) {
+  let h = (Math.imul(a, 374761393) + Math.imul(b, 668265263)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  return h & 255;
+}
+
+// the snow's own unevenness, a tile of 64 by 64 texels, each an eighth of a metre
+const TEX = new Uint8Array(64 * 64);
+{
+  const CN = new Uint8Array(9 * 9);
+  for (let j = 0; j < 9; j++) for (let i = 0; i < 9; i++) CN[j * 9 + i] = hsh(i & 7, (j & 7) + 40);
+  for (let y = 0; y < 64; y++) {
+    for (let x = 0; x < 64; x++) {
+      const i = x >> 3, j = y >> 3, fx = (x & 7) * 32, fy = (y & 7) * 32;
+      const a = CN[j * 9 + i], b = CN[j * 9 + i + 1], c = CN[(j + 1) * 9 + i], d = CN[(j + 1) * 9 + i + 1];
+      const top = a * 256 + (b - a) * fx, bot = c * 256 + (d - c) * fx;
+      const coarse = (top * 256 + (bot - top) * fy) >> 16;
+      TEX[y * 64 + x] = (coarse * 3 + hsh(x, y + 90)) >> 2;
+    }
+  }
 }
 
 // the tone curve: light that piled up in a LED, Q8 and up to eight times, to the 8-bit step it is shown at
@@ -109,7 +149,7 @@ function newState() {
     pa: 0x31000000, pv: 0x5a000000, pw: 0x93000000, pg: 0x11000000,
     gage: -1, gwait: 18000000, gamp: 0,
     fage: -1, fwait: 50000000, fwho: 0,
-    nfl: 140,
+    nfl: 140, cam: 0,
     LZ: new Int32Array(NL), LS: new Int32Array(NL), LG: new Int32Array(NL), LH: new Int32Array(NL),
     LF: new Int32Array(NL),
     FX: new Int32Array(NFM), FY: new Int32Array(NFM), FZ: new Int32Array(NFM), FV: new Int32Array(NFM),
@@ -122,12 +162,13 @@ function newState() {
 function spawnFlake(st, i, initial) {
   const a = rnd32(), b = rnd32(), c = rnd32(), d = rnd32();
   const u = a >>> 20;
-  const s = (u * u) >> 12;
+  const s = (((u * u) >> 12) * u) >> 12;
   const z = ZMIN + ((6348 * s) >> 4);
   const hw = ((z * 36) >> 6) + 98304;
+  const ym = HC16 + z + 39322;
   st.FZ[i] = z;
   st.FX[i] = ((2 * hw) >> 12) * ((a >>> 8) & 4095) - hw;
-  st.FY[i] = initial ? 144 * (b >>> 20) : 537395 + 16 * (b >>> 20);
+  st.FY[i] = initial ? (ym >> 12) * (b >>> 20) : ym - 16 * (b >>> 20);
   st.FV[i] = 150 + ((b >>> 8) & 127);
   st.FS[i] = 180 + ((c >>> 20) % 150);
   st.FB[i] = 210 + ((c >>> 8) & 63);
@@ -180,7 +221,7 @@ export function update(dt, input, params) {
   st.wq = Math.floor(v1 * 64 + 0.5);
   st.fq = Math.floor((v2 + 1) * 128 + 0.5);
   st.dq = Math.floor(v3 * 256 + 0.5);
-  st.nfl = 56 + ((st.sq * 168) >> 8);
+  st.nfl = 90 + ((st.sq * 170) >> 8);
 
   const us = Math.round(dt * 1e6);
   const tk = us >>> 8;
@@ -243,6 +284,7 @@ export function update(dt, input, params) {
 
   const vcam = 45 + ((SIN[(st.pv >>> 20) & 4095] * 28) >> 14) + ((SIN[(st.pw >>> 20) & 4095] * 17) >> 14);
   const dz = (vcam * tk * 67) >> 10;
+  st.cam += dz;
   // find the farthest lamp, then move them all
   let zf = 0, sf = 1;
   for (let k = 0; k < NL; k++) {
@@ -375,18 +417,37 @@ export function draw(display, params) {
     const act = [];
     for (let k = 0; k < NL; k++) {
       const dzq = zq - (st.LZ[k] >> 8);
-      if (dzq > -1433 && dzq < 1433) act.push([st.LS[k] * XL8, dzq * dzq, LN[k]]);
+      if (dzq > -2048 && dzq < 2048) act.push([st.LS[k] * XL8, dzq * dzq, LN[k]]);
     }
     const dX = Math.trunc((zq * 65536) / FL);
+    // the snow's unevenness shows near, and is gone by nine metres
+    const amt = clampi(((2304 - zq) * 70) >> 10, 0, 70);
+    const zw = zq + (st.cam >> 8);
+    const tv = (zw >> 5) & 63, tf = zw & 31;
     for (let x = 0; x < W; x++) {
       const xq = ((2 * x - 63) * dX) >> 17;
       let e = 0;
       for (let a = 0; a < act.length; a++) {
         const dx = xq - act[a][0];
         const idx = (dx * dx + act[a][1]) >> 12;
-        if (idx < 512) e += (PL[idx] * act[a][2]) >> 8;
+        if (idx < 1024) e += (PL[idx] * act[a][2]) >> 8;
       }
-      let r = ((e * 256) >> 8) + amr, g = ((e * 176) >> 8) + amg, b = ((e * 98) >> 8) + amb;
+      let tm = 256;
+      if (amt) {
+        const xw = xq + 8192;
+        const tu = (xw >> 5) & 63, tg = xw & 31;
+        const t0 = TEX[tv * 64 + tu], t1 = TEX[tv * 64 + ((tu + 1) & 63)];
+        const t2 = TEX[((tv + 1) & 63) * 64 + tu], t3 = TEX[((tv + 1) & 63) * 64 + ((tu + 1) & 63)];
+        const top = t0 * 32 + (t1 - t0) * tg, bot = t2 * 32 + (t3 - t2) * tg;
+        const tx = (top * 32 + (bot - top) * tf) >> 10;
+        tm = 256 + (((tx - 128) * amt) >> 7);
+      }
+      const tq0 = xq < 0 ? -xq : xq;
+      const vd = tq0 - 1178;
+      const vk = vd > 0 ? 256 - clampi((vd * 90) >> 8, 0, 110) : 256;
+      const tmv = (tm * vk) >> 8;
+      e = (e * tmv) >> 8;
+      let r = ((e * 256) >> 8) + ((amr * tmv) >> 8), g = ((e * 176) >> 8) + ((amg * tmv) >> 8), b = ((e * 98) >> 8) + ((amb * tmv) >> 8);
       // two tracks in the snow
       const tq = xq < 0 ? -xq : xq;
       const td = tq - 230;
@@ -430,7 +491,40 @@ export function draw(display, params) {
         A[p + 2] += (g * 62) >> 8;
       }
     }
-    // the bulb: sharp, or an out-of-focus disc with the same light spread over its area
+  }
+
+  // the poles, dark against the light behind them
+  for (let k = 0; k < NL; k++) {
+    const z16 = st.LZ[k];
+    if (z16 < 144179 || z16 > 4500000) continue;
+    const px = 512 + Math.trunc((FL * 16 * st.LS[k] * 262144) / z16);
+    const w = Math.max(14, Math.trunc(6460000 / z16));
+    const ytop = LY[k] >> 4;
+    const ybase = (YH * 16 + Math.trunc((FL * 16 * HC16) / z16)) >> 4;
+    const x0 = clampi((px - w - 16) >> 4, 0, W - 1), x1 = clampi((px + w + 16) >> 4, 0, W - 1);
+    const y0 = clampi(ytop, 0, H - 1), y1 = clampi(ybase, 0, H - 1);
+    const iw = Math.trunc(65536 / (w + 8));
+    for (let x = x0; x <= x1; x++) {
+      let dx = (x << 4) + 8 - px;
+      dx = dx < 0 ? -dx : dx;
+      const cov = 256 - ((dx * iw) >> 8);
+      if (cov <= 0) continue;
+      const keep = 256 - ((205 * cov) >> 8);
+      for (let y = y0; y <= y1; y++) {
+        const p = (y * W + x) * 3;
+        A[p] = (A[p] * keep) >> 8;
+        A[p + 1] = (A[p + 1] * keep) >> 8;
+        A[p + 2] = (A[p + 2] * keep) >> 8;
+      }
+    }
+  }
+
+  // the bulbs: sharp, or an out-of-focus disc with the same light spread over its area
+  for (let k = 0; k < NL; k++) {
+    const z16 = st.LZ[k];
+    if (z16 < 144179) continue;
+    if (Math.trunc(76300000 / z16) < 24) continue;
+    const amp = (LN[k] * LT[k]) >> 8;
     const zi = Math.trunc(268435456 / z16);
     const df = zi > invZf ? zi - invZf : invZf - zi;
     const coc = (KAP * FL * df) >> 16;
@@ -438,8 +532,8 @@ export function draw(display, params) {
     let rd = r0 + coc;
     if (rd > 200) rd = 200;
     const f = Math.trunc((r0 * r0 * 256) / (rd * rd));
-    const pw = (amp * f) >> 8;
-    disc(A, lx, ly, rd, (pw * 600) >> 8, (pw * 520) >> 8, (pw * 340) >> 8);
+    const pw = (amp * ISQ[f > 256 ? 256 : f]) >> 8;
+    disc(A, LX[k], LY[k], rd, (pw * 600) >> 8, (pw * 520) >> 8, (pw * 340) >> 8);
   }
 
   // the flakes
@@ -467,31 +561,32 @@ export function draw(display, params) {
     const zi = Math.trunc(268435456 / z16);
     const df = zi > invZf ? zi - invZf : invZf - zi;
     const coc = (KAP * FL * df) >> 16;
-    const r0 = Math.max(8, Math.trunc(((3523584 * st.FS[i]) >> 8) / z16));
+    const r0 = Math.max(11, Math.trunc(((3523584 * st.FS[i]) >> 8) / z16));
     let rd = r0 > coc ? r0 : coc;
     if (rd > 200) rd = 200;
     if (sx < -rd - 200 || sx > W * 16 + rd + 200 || sy < -rd || sy > H * 16 + rd) {
       st.PX[i] = -100000;
       continue;
     }
-    const f = Math.trunc((r0 * r0 * 256) / (rd * rd));
+    const f0 = Math.trunc((r0 * r0 * 256) / (rd * rd));
+    const f = (f0 + ISQ[f0 > 256 ? 256 : f0]) >> 1;
     const lw = (L * st.FB[i]) >> 8;
-    let cr = (((lw * 256) >> 8) + amr * 2) * f >> 8;
-    let cg = (((lw * 176) >> 8) + amg * 2) * f >> 8;
-    let cb = (((lw * 98) >> 8) + amb * 2) * f >> 8;
+    const cr = ((((lw * 700) >> 8) + amr * 2) * f) >> 8;
+    const cg = ((((lw * 480) >> 8) + amg * 2) * f) >> 8;
+    const cb = ((((lw * 260) >> 8) + amb * 2) * f) >> 8;
     // moving fast, a flake is a streak: spread it over the way it came this frame
     let n = 1;
     const px = st.PX[i], py = st.PY[i];
+    const sdx = px > -100000 ? (sx - px) * 3 : 0, sdy = px > -100000 ? (sy - py) * 3 : 0;
     if (px > -100000) {
-      const mv = alen(sx - px, sy - py);
-      n = 1 + Math.trunc(mv / (rd + 8));
-      if (n > 4) n = 4;
+      n = 1 + Math.trunc(alen(sdx, sdy) / (rd + 8));
+      if (n > 6) n = 6;
     }
     if (n === 1) disc(A, sx, sy, rd, cr, cg, cb);
     else {
       const wr = Math.trunc(cr / n), wg = Math.trunc(cg / n), wb = Math.trunc(cb / n);
       for (let m = 0; m < n; m++) {
-        disc(A, sx - Math.trunc(((sx - px) * m) / n), sy - Math.trunc(((sy - py) * m) / n), rd, wr, wg, wb);
+        disc(A, sx - Math.trunc((sdx * m) / n), sy - Math.trunc((sdy * m) / n), rd, wr, wg, wb);
       }
     }
     st.PX[i] = sx;
