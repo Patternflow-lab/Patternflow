@@ -216,7 +216,7 @@ export function update(dt, input, params) {
   };
   const spawn = (k, mid) => {
     const r = lcg();
-    const ferry = st.tq > 150 && (lcg() & 255) < (st.tq - 150) * 2;
+    const ferry = st.tq > 100 && (lcg() & 255) < (st.tq - 100) * 2;
     const dir = r & 1 ? 1 : -1;
     const yb = ferry ? Y0 + 34 + (lcg() % 26) : Y0 + 8 + (lcg() % 44);
     const len = ferry ? 18 + ((yb - Y0) >> 3) : 5 + ((yb - Y0) >> 3);
@@ -305,9 +305,9 @@ export function draw(display, params) {
   const wash = (mq * mq) >> 9; // the moon's wash, 0..128
   for (let y = 0; y < Y0; y++) {
     const gp = (GLP[y] * glow) >> 8, mw = (MWP[y] * wash) >> 8;
-    st.skr[y] = ((gp * 120) >> 8) + ((mw * 8) >> 8) + 1;
-    st.skg[y] = ((gp * 54) >> 8) + ((mw * 16) >> 8) + 2;
-    st.skb[y] = ((gp * 34) >> 8) + ((mw * 34) >> 8) + 6;
+    st.skr[y] = ((gp * 120) >> 8) + ((mw * 9) >> 8) + 1;
+    st.skg[y] = ((gp * 54) >> 8) + ((mw * 20) >> 8) + 2;
+    st.skb[y] = ((gp * 34) >> 8) + ((mw * 50) >> 8) + 6;
   }
   top.fill(Y0);
   for (let i = 0; i < NBUILT; i++) {
@@ -427,7 +427,7 @@ export function draw(display, params) {
   const pA = st.tA >>> 20, pB = st.tB >>> 20, pC = st.tC >>> 20, pD = st.tD >>> 20, pE = st.tE >>> 20;
   const fon = clampi(285 - ((cq * 255) >> 8), 24, 256); // the share of the surface that is facing the right way
   const thr = -800 + ((cq * 1200) >> 8);
-  const amp = 70 + ((cq * 560) >> 8); // sideways shake, Q8 LEDs
+  const amp = 30 + ((cq * 760) >> 8); // sideways shake, Q8 LEDs
   for (let d = 0; d < NWR; d++) {
     st.pa[d] = (ZP[0][d] - pA) & 4095;
     st.pb[d] = (ZP[1][d] - pB) & 4095;
@@ -437,7 +437,7 @@ export function draw(display, params) {
     const fd = clampi(40 + d * 16, 40, 256); // the ripples are fine and faint toward the far bank
     st.fd[d] = fd;
     st.ad[d] = (amp * fd) >> 8;
-    st.ar[d] = clampi(150 + ((cq * 70) >> 8) + ((d * 30) >> 6), 0, 248);
+    st.ar[d] = clampi(130 + ((cq * 110) >> 8) + ((d * 30) >> 6), 0, 248);
     st.gf[d] = (255 * fon * (256 - fd)) >> 16;
   }
 
@@ -517,7 +517,7 @@ export function draw(display, params) {
       const dyw = y - st.by[k];
       const adw = dyw < 0 ? -dyw : dyw;
       const smax = st.bt[k] ? 46 : 30;
-      const wmax = st.bt[k] ? 230 : 170;
+      const wmax = st.bt[k] ? 255 : 200;
       const sx0 = cx - dir * (len >> 1);
       if (adw <= 1) {
         for (let s = 0; s < smax; s++) {
@@ -575,9 +575,9 @@ export function draw(display, params) {
       let r = (((S[q0] + (((S[q1] - S[q0]) * f) >> 8)) * g) >> 8);
       let gg = (((S[q0 + 1] + (((S[q1 + 1] - S[q0 + 1]) * f) >> 8)) * g) >> 8);
       let b = (((S[q0 + 2] + (((S[q1 + 2] - S[q0 + 2]) * f) >> 8)) * g) >> 8);
-      r = TONE[r > 4095 ? 4095 : r] + ((sr * bk) >> 8) + ((wv * 56) >> 8);
-      gg = TONE[gg > 4095 ? 4095 : gg] + ((sg * bk) >> 8) + ((wv * 62) >> 8);
-      b = TONE[b > 4095 ? 4095 : b] + ((sb * bk) >> 8) + ((wv * 80) >> 8);
+      r = TONE[r > 4095 ? 4095 : r] + ((sr * bk) >> 8) + ((wv * 84) >> 8);
+      gg = TONE[gg > 4095 ? 4095 : gg] + ((sg * bk) >> 8) + ((wv * 92) >> 8);
+      b = TONE[b > 4095 ? 4095 : b] + ((sb * bk) >> 8) + ((wv * 112) >> 8);
       if (r < 20 && gg < 20 && b < 20) continue;
       display.setPixel(x, y, r > 255 ? 255 : r, gg > 255 ? 255 : gg, b > 255 ? 255 : b);
     }

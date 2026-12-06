@@ -209,7 +209,7 @@ static uint32_t lcg() {
 
 static void spawn(int k, bool mid) {
   const uint32_t r = lcg();
-  const bool ferry = tq > 150 && (int)(lcg() & 255u) < (tq - 150) * 2;
+  const bool ferry = tq > 100 && (int)(lcg() & 255u) < (tq - 100) * 2;
   const int dir = (r & 1u) ? 1 : -1;
   const int yb = ferry ? Y0 + 34 + (int)(lcg() % 26u) : Y0 + 8 + (int)(lcg() % 44u);
   const int len = ferry ? 18 + ((yb - Y0) >> 3) : 5 + ((yb - Y0) >> 3);
@@ -336,9 +336,9 @@ void draw() {
   const int wash = (mq * mq) >> 9;
   for (int y = 0; y < Y0; y++) {
     const int gp = (GLP[y] * glow) >> 8, mw = (MWP[y] * wash) >> 8;
-    skr[y] = ((gp * 120) >> 8) + ((mw * 8) >> 8) + 1;
-    skg[y] = ((gp * 54) >> 8) + ((mw * 16) >> 8) + 2;
-    skb[y] = ((gp * 34) >> 8) + ((mw * 34) >> 8) + 6;
+    skr[y] = ((gp * 120) >> 8) + ((mw * 9) >> 8) + 1;
+    skg[y] = ((gp * 54) >> 8) + ((mw * 20) >> 8) + 2;
+    skb[y] = ((gp * 34) >> 8) + ((mw * 50) >> 8) + 6;
   }
   for (int x = 0; x < W; x++) top[x] = Y0;
   for (int i = 0; i < NBUILT; i++) {
@@ -447,7 +447,7 @@ void draw() {
   const int pA = (int)(tA >> 20), pB = (int)(tB >> 20), pC = (int)(tC >> 20), pD = (int)(tD >> 20), pE = (int)(tE >> 20);
   const int fon = clampi(285 - ((cq * 255) >> 8), 24, 256);
   const int thr = -800 + ((cq * 1200) >> 8);
-  const int amp = 70 + ((cq * 560) >> 8);
+  const int amp = 30 + ((cq * 760) >> 8);
   for (int d = 0; d < NWR; d++) {
     pa[d] = (ZP[0][d] - pA) & 4095;
     pb[d] = (ZP[1][d] - pB) & 4095;
@@ -457,7 +457,7 @@ void draw() {
     const int f = clampi(40 + d * 16, 40, 256);
     fd[d] = f;
     ad[d] = (amp * f) >> 8;
-    ar[d] = clampi(150 + ((cq * 70) >> 8) + ((d * 30) >> 6), 0, 248);
+    ar[d] = clampi(130 + ((cq * 110) >> 8) + ((d * 30) >> 6), 0, 248);
     gf[d] = (255 * fon * (256 - f)) >> 16;
   }
 
@@ -557,7 +557,7 @@ void draw() {
       const int dyw = y - by[k];
       const int adw = dyw < 0 ? -dyw : dyw;
       const int smax = bt[k] ? 46 : 30;
-      const int wmax = bt[k] ? 230 : 170;
+      const int wmax = bt[k] ? 255 : 200;
       const int sx0 = cx - dir * (len >> 1);
       if (adw <= 1) {
         for (int s = 0; s < smax; s++) {
@@ -697,9 +697,9 @@ void draw() {
         int r = (((s0r + ((((int)Sr[q1] - s0r) * f) >> 8)) * g) >> 8);
         int gg = (((s0g + ((((int)Sr[q1 + 1] - s0g) * f) >> 8)) * g) >> 8);
         int bz = (((s0b + ((((int)Sr[q1 + 2] - s0b) * f) >> 8)) * g) >> 8);
-        r = TONE[r > 4095 ? 4095 : r] + ((sr * bk) >> 8) + ((wv * 56) >> 8);
-        gg = TONE[gg > 4095 ? 4095 : gg] + ((sg * bk) >> 8) + ((wv * 62) >> 8);
-        bz = TONE[bz > 4095 ? 4095 : bz] + ((sbb * bk) >> 8) + ((wv * 80) >> 8);
+        r = TONE[r > 4095 ? 4095 : r] + ((sr * bk) >> 8) + ((wv * 84) >> 8);
+        gg = TONE[gg > 4095 ? 4095 : gg] + ((sg * bk) >> 8) + ((wv * 92) >> 8);
+        bz = TONE[bz > 4095 ? 4095 : bz] + ((sbb * bk) >> 8) + ((wv * 112) >> 8);
         if (r < 20 && gg < 20 && bz < 20) return;
         PFCanvas::setPixel(x, y, (uint8_t)imin(255, r), (uint8_t)imin(255, gg), (uint8_t)imin(255, bz));
       };
