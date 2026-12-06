@@ -1,11 +1,11 @@
 // ===== Patternflow pattern =====
 // Title:   Prominence
-// Family:  celestial
+// Family:  prominence
 // Idea:    Magnetic arches of glowing plasma stand on the edge of the Sun, each a bundle of threads that braid, shiver and rain bright knots down both legs, until one lifts, twists, tears away and leaves a white-hot ribbon pair and a new arcade of small loops growing where it stood.
 // Author:  patternflow-lab
 // Date:    2026-12-06
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: solar prominences and coronal rain seen in hydrogen-alpha light (Angelo Secchi, 1860s; Robert Wilson, 1910s, years from memory), the kink instability of a twisted flux rope (Martin Kruskal and Martin Schwarzschild, 1954; Tibor Török and Bernhard Kliem, 2005, years from memory), post-flare loops, drawn as quadratic B-spline strokes into one emission buffer that a colour table reads
+// Lineage: solar prominences and coronal rain seen in hydrogen-alpha light (Angelo Secchi's drawings of prominences, 1860s, year from memory), the kink instability of a twisted flux rope (Martin Kruskal and Martin Schwarzschild, 1954; Tibor Török and Bernhard Kliem, 2005, years from memory), post-flare loops, drawn as quadratic B-spline strokes into one emission buffer that a colour table reads
 // Round:   367
 // ===============================
 // @matrix 64x128
@@ -14,9 +14,9 @@
 // Knob 1: Span. How far apart the arches plant their feet. At the bottom they are tall narrow hedges of threads, a
 //   few LEDs across and most of the panel high, and there are five of them; in the middle they are classic arches;
 //   at the top two wide low arcades span the panel.
-// Knob 2: Twist. How much the threads braid. At the bottom the arches are calm and rarely let go; in the middle the
-//   threads cross each other and an arch breaks away about once a minute; at the top the arches are tight ropes that
-//   kink and erupt every half minute, with a harder lift.
+// Knob 2: Twist. How much the threads braid. At the bottom the arches are calm and one lets go about every two
+//   minutes; in the middle the threads cross each other and an arch breaks away about once a minute; at the top the
+//   arches are tight ropes that kink and erupt as soon as the last arcade has grown, about every 48 seconds.
 // Knob 3: Rain. How much cool plasma drains. At the bottom none falls; in the middle bright knots slide off the top
 //   and down both legs and splash on the limb; at the top it streams.
 // Knob 4: Heat. Which light the Sun is seen in. At the bottom it is hydrogen-alpha, crimson and thick with a fringe of

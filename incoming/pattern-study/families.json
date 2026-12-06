@@ -852,5 +852,6 @@
   "sparktest": { "label": "그라인더 불꽃 시험", "color": "#ffb02e" },
   "lensball": { "label": "렌즈볼", "color": "#ffc46b" },
   "siphonophore": { "label": "관해파리", "color": "#46c2e8" },
-  "lighthouse": { "label": "안개 속 등대", "color": "#f4dd9a" }
+  "lighthouse": { "label": "안개 속 등대", "color": "#f4dd9a" },
+  "prominence": { "label": "태양 홍염", "color": "#ff6a4d" }
 }
