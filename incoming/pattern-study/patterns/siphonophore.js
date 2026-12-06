@@ -617,6 +617,7 @@ export function draw(display, params) {
     let cs = st.cs[t];
     if (cs < cb) cs = cb;
     const len = (L * (256 - ((cs * 150) >> 8))) >> 8;
+    const fs = len >= 9728 ? 256 : 80 + Math.trunc((len * 176) / 9728); // a short tentacle glows and beads dimmer
     const swA = (len * 26) >> 8;
     const swC = swA + cs * 6;
     const tj = st.tp[t];
@@ -645,11 +646,11 @@ export function draw(display, params) {
         seg1(FB, xp, yp, x, y, lr * 2, lg * 2, lb * 2);
       }
       if (k === 3 || k === 7) {
-        const gl = (lf * (256 - ((tq * 80) >> 8))) >> 8;
+        const gl = (((lf * fs) >> 8) * (256 - ((tq * 80) >> 8))) >> 8;
         ell(FB, x, y, 1024, 1024, BLOB, 0, (gl * 22) >> 8, (gl * 64) >> 8, (gl * 112) >> 8);
       }
       if (k > 1 && (k & 1) === 1) {
-        const bl = (lf * (225 + ((SIN[((ph + 0x40000000) >>> 0) >>> 20] * 30) >> 14))) >> 8;
+        const bl = (((lf * fs) >> 8) * (225 + ((SIN[((ph + 0x40000000) >>> 0) >>> 20] * 30) >> 14))) >> 8;
         dab(FB, x, y, (255 * bl) >> 8, (110 * bl) >> 8, (22 * bl) >> 8);
         dab(FB, x, y + 128, (255 * bl) >> 9, (110 * bl) >> 9, (22 * bl) >> 9);
         if (fl > 0) dab(FB, x, y, (140 * fl) >> 8, (225 * fl) >> 8, (255 * fl) >> 8);

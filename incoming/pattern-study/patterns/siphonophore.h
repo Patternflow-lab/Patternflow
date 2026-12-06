@@ -649,6 +649,7 @@ void draw() {
     int cs = CS[t];
     if (cs < cb) cs = cb;
     const int len = (L * (256 - ((cs * 150) >> 8))) >> 8;
+    const int fs = len >= 9728 ? 256 : 80 + (len * 176) / 9728;  // a short tentacle glows and beads dimmer
     const int swA = (len * 26) >> 8;
     const int swC = swA + cs * 6;
     const uint32_t tj = tp[t];
@@ -677,11 +678,11 @@ void draw() {
         seg1(xp, yp, x, y, lr * 2, lg * 2, lb * 2);
       }
       if (k == 3 || k == 7) {
-        const int gl = (lf * (256 - ((tq * 80) >> 8))) >> 8;
+        const int gl = (((lf * fs) >> 8) * (256 - ((tq * 80) >> 8))) >> 8;
         ell(x, y, 1024, 1024, BLOB, 0, (gl * 22) >> 8, (gl * 64) >> 8, (gl * 112) >> 8);
       }
       if (k > 1 && (k & 1) == 1) {
-        const int bl = (lf * (225 + ((SIN[(ph + 0x40000000u) >> 20] * 30) >> 14))) >> 8;
+        const int bl = (((lf * fs) >> 8) * (225 + ((SIN[(ph + 0x40000000u) >> 20] * 30) >> 14))) >> 8;
         dab(x, y, (255 * bl) >> 8, (110 * bl) >> 8, (22 * bl) >> 8);
         dab(x, y + 128, (255 * bl) >> 9, (110 * bl) >> 9, (22 * bl) >> 9);
         if (fl > 0) dab(x, y, (140 * fl) >> 8, (225 * fl) >> 8, (255 * fl) >> 8);
