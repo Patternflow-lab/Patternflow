@@ -20,7 +20,7 @@
 // range and the ridge are only walked from the first row they reach. The sine
 // table (8 KB) and the streak noise (16 KB) come from PFMem in setup(). No libm
 // call runs after setup(), nothing is allocated after it, and the statics come
-// to 21.7 KB. On this PC the estimate is 7.4 ms at the opening and 10.6 ms with
+// to 21.7 KB. On this PC the estimate is 7.5 ms at the opening and 10.8 ms with
 // every knob at its top.
 
 #pragma once
