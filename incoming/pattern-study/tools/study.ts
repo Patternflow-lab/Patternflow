@@ -1,11 +1,20 @@
 /**
  * The pattern study's one command. From web/:
  *
- *   npx tsx ../incoming/pattern-study/tools/study.ts            check, measure, write index.html
- *   npx tsx ../incoming/pattern-study/tools/study.ts --check    write nothing; fail on a pattern or a stale index.html
- *   ... study.ts --only ripple-tank,moire    just those (index.html is left alone)
+ *   npx tsx ../incoming/pattern-study/tools/study.ts            check, measure what changed, write index.html and measured.jsonl
+ *   npx tsx ../incoming/pattern-study/tools/study.ts --check    write nothing; fail on a pattern, a stale index.html or a stale measured.jsonl
+ *   ... study.ts --only ripple-tank,moire    just those, measured afresh (index.html and measured.jsonl are left alone)
  *   ... study.ts --check --gaps              and the empty cells of every map, the
  *                                           ones the page draws dashed
+ *   ... study.ts --all                       measure every pattern again, not just the changed ones
+ *   ... study.ts --jobs 4                    measure in four processes at once
+ *
+ * A pattern is measured again when its .js or .h changed since measured.jsonl
+ * took it, or when the tools that measure changed (measured.ts says which).
+ * The rest come from measured.jsonl, so a round that adds one pattern measures
+ * one. --all measures all 1,910 again; that took 2 hours 20 minutes in one
+ * process, so when more than eight patterns need measuring the default is a
+ * process per CPU. --check --all is the check that trusts nothing kept.
  *
  * A pattern passes when the Lab reads all four knobs and the frame from its
  * code, the frame is the panel standing up (64 wide, 128 tall), it runs eight seconds in the Lab engine without throwing (and three more
@@ -43,42 +52,30 @@ import type * as TS from "typescript";
 import { isStockPanelFrame, parseMatrixAnnotation } from "@/lib/pattern/matrix";
 import { parseRampAnnotation } from "@/lib/pattern/ramp";
 
-import { kindOf, KNOB_RULES_FROM, nameKey, patternKnobProblems, plainOf, roundKnobProblems, SHAPE_FLOOR, shapeResponse, type KnobReading } from "./knobs";
+import { kindOf, KNOB_RULES_FROM, patternKnobProblems, plainOf, roundKnobProblems, SHAPE_FLOOR, type KnobReading } from "./knobs";
 import { AXES, emptyCells } from "./map";
-import { FAMILIES_FILE, listPatterns, loadFamilies, loadPattern, PATTERNS, roundOf, run, STUDY, type Family, type Frame, type Pattern } from "./lab";
-import { difference, measure, thirds, type Measures } from "./measure";
-import {
-  buildTwin,
-  FRAME_CEIL_MS,
-  GAP_CEIL,
-  LIBM_CEIL,
-  libmPerFrame,
-  ORIGIN_BOARD_MS,
-  originHostMs,
-  runGap,
-  runTwin,
-  type TwinBuild,
-  type TwinReport,
-} from "./twin";
+import { FAMILIES_FILE, listPatterns, loadFamilies, loadPattern, PATTERNS, roundOf, STUDY, type Family, type Pattern } from "./lab";
+import type { Measures } from "./measure";
+import { defaultJobs, holds, measureAll, MEASURED_FILE, readMeasured, twinFile, writeMeasured, type Measured, type TwinLine } from "./measured";
 
 const args = process.argv.slice(2);
 const checkOnly = args.includes("--check");
 const withGaps = args.includes("--gaps");
+const again = args.includes("--all");
 const onlyArg = args.indexOf("--only");
 const only = onlyArg >= 0 ? (args[onlyArg + 1] ?? "").split(",").filter(Boolean) : null;
+const jobsArg = args.indexOf("--jobs");
+const jobs = jobsArg >= 0 ? Number(args[jobsArg + 1]) : null;
+if (jobs !== null && !(Number.isInteger(jobs) && jobs >= 1)) {
+  console.log(`--jobs takes a whole number of processes, not ${args[jobsArg + 1] ?? "nothing"}`);
+  process.exit(1);
+}
 // An old round's notes still say --shots. Running on past it would let a
 // round believe the pictures were made.
-for (const flag of args.filter((a) => a.startsWith("--") && !["--check", "--gaps", "--only"].includes(a))) {
+for (const flag of args.filter((a) => a.startsWith("--") && !["--check", "--gaps", "--only", "--all", "--jobs"].includes(a))) {
   console.log(flag === "--shots" ? "--shots is gone: the study keeps no GIFs now. Open index.html to look." : `unknown flag ${flag}`);
   process.exit(1);
 }
-
-const FPS = 30;
-// A knob whose settings all stay this close to each other, frame for frame,
-// is a knob the person turning it would not see.
-const KNOB_FLOOR = 0.012;
-const LIT_FLOOR = 0.03;
-const MOTION_FLOOR = 0.004;
 
 // This folder has no node_modules of its own: typescript is web/'s.
 const ts = createRequire(path.resolve(STUDY, "../../web/package.json"))("typescript") as typeof TS;
@@ -169,32 +166,18 @@ export type Result = {
   knobResponse: number[];
   /** How far each knob moves the form of the picture rather than its colour (knobs.ts). */
   knobShape: number[];
-  twin: Twin | null;
+  twin: TwinLine | null;
   ms: number;
+  /** What measured.ts measured, this run or an earlier one. */
+  measured: Measured;
+  /** Taken from measured.jsonl rather than measured this run. */
+  kept: boolean;
 };
 
-/** What the device twin did, for the line study.ts prints under the table. */
-export type Twin = {
-  build: TwinBuild;
-  report: TwinReport | null;
-  /** Block gap to the JavaScript over the first second at the opening knobs. */
-  gap: number;
-  /** The worst gap at any knob's five settings. */
-  worstGap: number;
-  response: number[];
-  boardMs: number | null;
-};
-
-function framesOf(pattern: Pattern, knobs: number[], seconds: number, from: number, presses?: [number, number][]) {
-  const frames: Frame[] = [];
-  const result = run(pattern, { knobs, seconds, from, presses, onFrame: (f) => frames.push(f) });
-  return { frames, ...result };
-}
-
-function study(slug: string): Result {
+/** What the pattern's file says about it, read without running it. These are checked on every run. */
+function fileProblems(pattern: Pattern): string[] {
   const problems: string[] = [];
-  const pattern = loadPattern(slug);
-  const { code } = pattern;
+  const { code, slug } = pattern;
 
   const knobLine = pattern.layer.knobsAnnotationRaw;
   if (!knobLine) problems.push("no @knobs line");
@@ -224,157 +207,28 @@ function study(slug: string): Result {
   pattern.knobs.forEach((knob, i) => {
     if (!(pattern.start[i] >= knob.min && pattern.start[i] <= knob.max)) problems.push(`K${i + 1} starts outside its range`);
   });
+  if (roundOf(code) >= KNOB_RULES_FROM && !twinFile(slug))
+    problems.push(`no patterns/${slug}.h: from round ${KNOB_RULES_FROM} a pattern brings its device twin`);
+  return problems;
+}
 
-  const gated = roundOf(code) >= KNOB_RULES_FROM;
-  const hFile = path.join(PATTERNS, `${slug}.h`);
-  if (gated && !fs.existsSync(hFile)) problems.push(`no patterns/${slug}.h: from round ${KNOB_RULES_FROM} a pattern brings its device twin`);
-  // A pattern with a twin keeps its first two seconds too: the twin is compared over the first.
-  const early = fs.existsSync(hFile) ? 0 : 2;
-  const all = framesOf(pattern, pattern.start, 8, early);
-  const main = { ...all, frames: all.frames.filter((f) => f.t >= 2 - 1e-9) };
-  if (main.error) {
-    problems.push(`throws at the start knobs: ${main.error.split("\n")[0]}`);
-    return { pattern, problems, measures: null, thirds: [], knobResponse: [], knobShape: [], twin: null, ms: main.ms };
-  }
-  for (const [name, knobs] of [
-    ["minimum", pattern.knobs.map((k) => k.min)],
-    ["maximum", pattern.knobs.map((k) => k.max)],
-  ] as const) {
-    const corner = run(pattern, { knobs: [...knobs], seconds: 3, presses: [[1, 0], [1.5, 1], [2, 2], [2.5, 3]] });
-    if (corner.error) problems.push(`throws with every knob at its ${name}: ${corner.error.split("\n")[0]}`);
-  }
-
-  const measures = measure(main.frames, pattern.matrix.width, pattern.matrix.height, FPS);
-  if (measures.coverage < LIT_FLOOR) problems.push(`lights ${(measures.coverage * 100).toFixed(1)}% of the panel`);
-  if (measures.motion < MOTION_FLOOR) problems.push(`hardly moves (${measures.motion.toFixed(4)})`);
-
-  // Each knob alone, at five points across its range, three seconds each from
-  // a fresh start and compared over the last second frame against frame. The
-  // ends alone are not enough: a hue knob is the same colour at 0 and 1.
-  const stops = [0, 0.25, 0.5, 0.75, 1];
-  const knobShape: number[] = [];
-  const knobFirst: Frame[][][] = [];
-  const knobResponse = pattern.knobs.map((knob, k) => {
-    const full = stops.map((u) => {
-      const knobs = [...pattern.start];
-      knobs[k] = knob.min + (knob.max - knob.min) * u;
-      return framesOf(pattern, knobs, 3, early).frames;
-    });
-    knobFirst.push(full.map((frames) => frames.filter((f) => f.t < 1 + 1e-9)));
-    const runs = full.map((frames) => frames.filter((f) => f.t >= 2 - 1e-9));
-    knobShape.push(shapeResponse(runs));
-    let response = 0;
-    for (let a = 0; a < runs.length; a++)
-      for (let b = a + 1; b < runs.length; b++) {
-        const n = Math.min(runs[a].length, runs[b].length);
-        let sum = 0;
-        for (let i = 0; i < n; i++) sum += difference(runs[a][i].rgb, runs[b][i].rgb);
-        response = Math.max(response, sum / Math.max(1, n));
-      }
-    if (response < KNOB_FLOOR) problems.push(`K${k + 1} ${knob.name} barely changes the picture (${response.toFixed(4)})`);
-    return response;
-  });
-
-  if (gated) {
-    const readings: KnobReading[] = pattern.knobs.map((knob, i) => ({ name: knob.name, kind: kindOf(knob.name), shape: knobShape[i] }));
+/**
+ * A pattern's file read, then what its runs measured: the problems in the
+ * order the study has always printed them, file, runs, knob rules, twin.
+ */
+function resultOf(pattern: Pattern, measured: Measured, kept: boolean): Result {
+  const problems = [...fileProblems(pattern), ...measured.problems];
+  if (measured.measures && roundOf(pattern.code) >= KNOB_RULES_FROM) {
+    const readings: KnobReading[] = pattern.knobs.map((knob, i) => ({ name: knob.name, kind: kindOf(knob.name), shape: measured.knobShape[i] }));
     problems.push(...patternKnobProblems(readings));
     readings.forEach((k, i) => {
       if (!plainOf(k) || k.kind) return;
       problems.push(`K${i + 1} ${k.name} moves the form ${k.shape.toFixed(3)}, under ${SHAPE_FLOOR}: it recolours the picture, so it is a colour knob and is named one, or it changes what is drawn`);
     });
   }
-
-  let twin: Twin | null = null;
-  if (fs.existsSync(hFile)) {
-    const start = all.frames.filter((f) => f.t < 1 + 1e-9);
-    twin = studyTwin(pattern, hFile, start, knobFirst, problems);
-  }
-
-  return { pattern, problems, measures, thirds: thirds(main.frames, pattern.matrix.width, pattern.matrix.height), knobResponse, knobShape, twin, ms: main.ms };
-}
-
-/**
- * patterns/<slug>.h against patterns/<slug>.js (twin.ts): the same first
- * second at the opening and at each knob's five settings, each knob changing
- * the twin's picture too, and what it costs the board.
- */
-function studyTwin(pattern: Pattern, hFile: string, start: Frame[], knobFirst: Frame[][][], problems: string[]): Twin {
-  const { width: w, height: h } = pattern.matrix;
-  const build = buildTwin(hFile, pattern.slug);
-  problems.push(...build.problems.map((p) => `twin: ${p}`));
-  const twin: Twin = { build, report: null, gap: 1, worstGap: 1, response: [], boardMs: null };
-  if (!build.exe) return twin;
-  const exe = build.exe;
-
-  const opening = runTwin(exe, pattern, { seconds: 1, knobs: null });
-  if (opening.error) {
-    problems.push(`twin: ${opening.error}`);
-    return twin;
-  }
-  twin.gap = runGap(start, opening.frames, w, h);
-  if (twin.gap > GAP_CEIL) problems.push(`twin: draws ${twin.gap.toFixed(3)} away from the JavaScript over the first second at the opening knobs, over ${GAP_CEIL}: setup() opens the knobs elsewhere, or it draws another picture`);
-
-  const at = pattern.knobs.map((k, i) => (pattern.start[i] - k.min) / (k.max - k.min || 1));
-  const stops = [0, 0.25, 0.5, 0.75, 1];
-  let worst = { gap: 0, where: "" };
-  twin.response = pattern.knobs.map((knob, k) => {
-    const runs: Frame[][] = [];
-    stops.forEach((u, s) => {
-      const knobs = [...at];
-      knobs[k] = u;
-      const r = runTwin(exe, pattern, { seconds: 3, knobs });
-      if (r.error) {
-        problems.push(`twin: with K${k + 1} ${knob.name} at ${u}: ${r.error}`);
-        return;
-      }
-      const gap = runGap(knobFirst[k][s], r.frames.filter((f) => f.t < 1 + 1e-9), w, h);
-      if (gap > worst.gap) worst = { gap, where: `K${k + 1} ${knob.name} at ${(knob.min + (knob.max - knob.min) * u).toFixed(2)}` };
-      runs.push(r.frames.filter((f) => f.t >= 2 - 1e-9));
-    });
-    let response = 0;
-    for (let a = 0; a < runs.length; a++)
-      for (let b = a + 1; b < runs.length; b++) {
-        const n = Math.min(runs[a].length, runs[b].length);
-        let sum = 0;
-        for (let i = 0; i < n; i++) sum += difference(runs[a][i].rgb, runs[b][i].rgb);
-        response = Math.max(response, sum / Math.max(1, n));
-      }
-    if (response < KNOB_FLOOR) problems.push(`twin: K${k + 1} ${knob.name} barely changes the twin's picture (${response.toFixed(4)}): PFParams does not reach it`);
-    return response;
-  });
-  twin.worstGap = worst.gap;
-  if (worst.gap > GAP_CEIL) problems.push(`twin: draws ${worst.gap.toFixed(3)} away from the JavaScript with ${worst.where}, over ${GAP_CEIL}: its range or its mapping is not the JavaScript's`);
-
-  for (const [name, u] of [["minimum", 0], ["maximum", 1]] as const) {
-    const r = runTwin(exe, pattern, { seconds: 3, knobs: [u, u, u, u], out: false, presses: [[1, 0], [1.5, 1], [2, 2], [2.5, 3]] });
-    if (r.error) problems.push(`twin: with every knob at its ${name}: ${r.error}`);
-  }
-
-  const timed = runTwin(exe, pattern, { seconds: 10, knobs: null, out: false });
-  const report = (twin.report = timed.report);
-  if (timed.error || !report) {
-    problems.push(`twin: ${timed.error ?? "no report"}`);
-    return twin;
-  }
-  if (report.name !== pattern.title) problems.push(`twin: NAME is "${report.name}", the Title is "${pattern.title}"`);
-  report.labels.forEach((label, i) => {
-    if (nameKey(label) !== nameKey(pattern.knobs[i]?.name ?? "")) problems.push(`twin: KNOB_LABELS[${i}] is "${label}", @knobs names K${i + 1} ${pattern.knobs[i]?.name}`);
-  });
-  if (report.frame[0] !== w || report.frame[1] !== h)
-    problems.push(`twin: draws a ${report.frame[0]}x${report.frame[1]} frame, @matrix is ${w}x${h}: PFCanvas::setFrame(${w}, ${h}) is the first line of draw()`);
-  if (report.unpresented) problems.push(`twin: ${report.unpresented} frames without PFCanvas::present()`);
-  if (report.frameAllocs) problems.push(`twin: allocates ${report.frameAllocs} times after setup() (${report.frameBytes} bytes): setup() allocates, once`);
-  const libm = libmPerFrame(report);
-  if (libm > LIBM_CEIL)
-    problems.push(
-      `twin: calls libm ${libm.toFixed(0)} times a frame (${Object.entries(report.libm).map(([f, n]) => `${f} ${(n / report.frames).toFixed(0)}`).join(", ")}), over ${LIBM_CEIL}: a table built in setup() or PFMath's fast forms`,
-    );
-  const origin = originHostMs();
-  if (origin) {
-    twin.boardMs = (report.msMedian / origin) * ORIGIN_BOARD_MS;
-    if (twin.boardMs > FRAME_CEIL_MS) problems.push(`twin: a frame would take about ${twin.boardMs.toFixed(1)} ms on the board, over ${FRAME_CEIL_MS}`);
-  } else problems.push("twin: Origin did not build, so there is no frame time to compare with");
-  return twin;
+  problems.push(...measured.twinProblems);
+  const { measures, thirds, knobResponse, knobShape, twin, ms } = measured;
+  return { pattern, problems, measures, thirds, knobResponse, knobShape, twin, ms, measured, kept };
 }
 
 /**
@@ -409,9 +263,27 @@ function printGaps(results: Result[]) {
     }
 }
 
+
+/** The numbers a pattern measures every time the same, timings left out. */
+const numbersOf = (m: Measured) =>
+  JSON.stringify([m.measures, m.thirds, m.knobResponse, m.knobShape, m.twin && [m.twin.gap, m.twin.worstGap, m.twin.response]]);
+const passed = (m: Measured) => !m.problems.length && !m.twinProblems.length && Boolean(m.measures);
+
+const clock = (ms: number) => `${Math.floor(ms / 60000)}m ${String(Math.round((ms % 60000) / 1000)).padStart(2, "0")}s`;
+
 async function main() {
   const slugs = only ?? listPatterns();
-  const results = slugs.map(study);
+  const patterns = slugs.map(loadPattern);
+  const before = readMeasured();
+  // --only and --all measure every pattern they cover; a plain run, what measured.jsonl does not hold.
+  const todo = only || again ? patterns : patterns.filter((p) => !holds(before.get(p.slug), p));
+  const started = Date.now();
+  const fresh = new Map((await measureAll(todo, jobs ?? defaultJobs(todo.length))).map((m) => [m.slug, m]));
+  const measuring = Date.now() - started;
+  const results = patterns.map((p) => {
+    const m = fresh.get(p.slug);
+    return m ? resultOf(p, m, false) : resultOf(p, before.get(p.slug) as Measured, true);
+  });
 
   const pad = (s: string, n: number) => s.padEnd(n);
   // thirds: the share of the top, middle and bottom third lit, in whole
@@ -435,27 +307,31 @@ async function main() {
   if (withGaps && !only) printGaps(results);
 
   for (const r of results.filter((r) => r.twin)) {
-    const t = r.twin as Twin;
+    const t = r.twin as TwinLine;
     const rep = t.report;
     console.log(
       `twin ${r.pattern.slug.padEnd(22)}gap ${t.gap.toFixed(3)} (worst knob setting ${t.worstGap.toFixed(3)})  knobs ${t.response.map((v) => v.toFixed(2)).join(" ")}  ` +
         (rep
-          ? `libm ${libmPerFrame(rep).toFixed(1)}/frame  allocs ${rep.setupAllocs} in setup (${(rep.setupBytes / 1024).toFixed(1)} KB), ${rep.frameAllocs} after  ` +
-            `statics ${(t.build.staticBytes / 1024).toFixed(1)} KB  board ~${t.boardMs === null ? "?" : t.boardMs.toFixed(1)} ms (PC ${rep.msMedian.toFixed(3)} ms, Origin ${originHostMs()?.toFixed(3) ?? "?"} ms)  `
+          ? `libm ${rep.libm.toFixed(1)}/frame  allocs ${rep.setupAllocs} in setup (${(rep.setupBytes / 1024).toFixed(1)} KB), ${rep.frameAllocs} after  ` +
+            `statics ${(t.staticBytes / 1024).toFixed(1)} KB  board ~${t.boardMs === null ? "?" : t.boardMs.toFixed(1)} ms (PC ${rep.msMedian.toFixed(3)} ms, Origin ${t.originMs?.toFixed(3) ?? "?"} ms)  `
           : "") +
-        `warnings ${t.build.warnings.length}`,
+        `warnings ${t.warningCount}`,
     );
-    for (const w of t.build.warnings.slice(0, 5)) console.log(`  ${w}`);
+    for (const w of t.warnings) console.log(`  ${w}`);
   }
 
-  // A round's knobs, across its patterns. A pattern this run did not study is read by its names alone.
+  // A round's knobs, across its patterns. A pattern this run did not cover is
+  // read by its names, and by the shapes measured.jsonl holds for it if any.
+  const covered = new Map(results.map((r) => [r.pattern.slug, r]));
   const rounds = new Map<number, { slug: string; knobs: KnobReading[] }[]>();
   for (const slug of listPatterns()) {
-    const studied = results.find((r) => r.pattern.slug === slug);
+    const studied = covered.get(slug);
     const round = roundOf(studied?.pattern.code ?? fs.readFileSync(path.join(PATTERNS, `${slug}.js`), "utf8"));
     if (round < KNOB_RULES_FROM) continue;
     const p = studied?.pattern ?? loadPattern(slug);
-    const knobs = p.knobs.map((k, i) => ({ name: k.name, kind: kindOf(k.name), shape: studied?.knobShape[i] ?? Infinity }));
+    const known = before.get(slug);
+    const shapes = studied?.knobShape ?? (holds(known, p) ? known.knobShape : []);
+    const knobs = p.knobs.map((k, i) => ({ name: k.name, kind: kindOf(k.name), shape: shapes[i] ?? Infinity }));
     rounds.set(round, [...(rounds.get(round) ?? []), { slug, knobs }]);
   }
   const roundFailures = [...rounds].flatMap(([round, patterns]) => roundKnobProblems(round, patterns));
@@ -464,29 +340,58 @@ async function main() {
   const failed = results.filter((r) => r.problems.length);
   for (const r of failed) for (const p of r.problems) console.log(`FAIL ${r.pattern.slug}: ${p}`);
   for (const p of familyFailures) console.log(`FAIL ${familyFile}: ${p}`);
+  console.log(`measured ${fresh.size} in ${clock(measuring)}, ${results.length - fresh.size} from measured.jsonl`);
   console.log(`${results.length - failed.length} of ${results.length} patterns pass`);
 
-  // The page builder is optional while the study is being set up.
+  // measured.jsonl and index.html, when the run covered every pattern.
+  const staleFailures: string[] = [];
   let shelfFailures: string[] = [];
-  if (!only && fs.existsSync(path.join(STUDY, "tools", "page.ts"))) {
-    const pagePath = path.join(STUDY, "index.html");
-    const { buildPage, shelfProblems, SHELF_FILE } = await import("./page");
-    shelfFailures = shelfProblems(listPatterns());
-    for (const p of shelfFailures) console.log(`FAIL ${path.relative(STUDY, SHELF_FILE)}: ${p}`);
-    const html = buildPage(results);
+  if (!only) {
+    // A pattern measured again with the numbers it had keeps its old line, timings and all, so --all leaves an unchanged file unchanged.
+    const keep = results.map((r) => {
+      const known = before.get(r.pattern.slug);
+      return !r.kept && known && holds(known, r.pattern) && passed(r.measured) && numbersOf(known) === numbersOf(r.measured) ? known : r.measured;
+    });
+    const drifted = results.filter((r) => {
+      const known = before.get(r.pattern.slug);
+      return !r.kept && known && holds(known, r.pattern) && numbersOf(known) !== numbersOf(r.measured);
+    });
+    const lines = (ms: Iterable<Measured>) => [...ms].filter(passed).map((m) => `${m.slug} ${m.key} ${m.tools}`).sort().join("\n");
+    const file = path.relative(STUDY, MEASURED_FILE);
     if (checkOnly) {
-      const current = fs.existsSync(pagePath) ? fs.readFileSync(pagePath, "utf8") : "";
-      if (current !== html) {
-        console.log("FAIL index.html is not what the patterns build: run study.ts without --check");
-        process.exit(1);
-      }
-      console.log("index.html is up to date");
+      for (const r of drifted.slice(0, 10)) staleFailures.push(`${file} holds other numbers for ${r.pattern.slug} than it measures now`);
+      if (drifted.length > 10) staleFailures.push(`${file} holds other numbers for ${drifted.length - 10} more`);
+      if (lines(keep) !== lines(before.values())) staleFailures.push(`${file} is not what the patterns measure: run study.ts without --check`);
+      for (const p of staleFailures) console.log(`FAIL ${p}`);
+      if (!staleFailures.length) console.log(`${file} is up to date`);
     } else {
-      fs.writeFileSync(pagePath, html);
-      console.log(`wrote index.html (${(html.length / 1024).toFixed(0)} KB)`);
+      writeMeasured(keep);
+      console.log(`wrote ${file} (${keep.filter(passed).length} patterns)`);
+      if (drifted.length)
+        console.log(`${drifted.length} patterns measured other numbers than ${file} held, ${drifted.slice(0, 5).map((r) => r.pattern.slug).join(", ")}${drifted.length > 5 ? ", …" : ""}: the Lab engine changed?`);
+    }
+
+    // The page builder is optional while the study is being set up.
+    if (fs.existsSync(path.join(STUDY, "tools", "page.ts"))) {
+      const pagePath = path.join(STUDY, "index.html");
+      const { buildPage, shelfProblems, SHELF_FILE } = await import("./page");
+      shelfFailures = shelfProblems(listPatterns());
+      for (const p of shelfFailures) console.log(`FAIL ${path.relative(STUDY, SHELF_FILE)}: ${p}`);
+      const html = buildPage(results);
+      if (checkOnly) {
+        const current = fs.existsSync(pagePath) ? fs.readFileSync(pagePath, "utf8") : "";
+        if (current !== html) {
+          console.log("FAIL index.html is not what the patterns build: run study.ts without --check");
+          process.exit(1);
+        }
+        console.log("index.html is up to date");
+      } else {
+        fs.writeFileSync(pagePath, html);
+        console.log(`wrote index.html (${(html.length / 1024).toFixed(0)} KB)`);
+      }
     }
   }
-  if (failed.length || familyFailures.length || shelfFailures.length || roundFailures.length) process.exit(1);
+  if (failed.length || familyFailures.length || shelfFailures.length || roundFailures.length || staleFailures.length) process.exit(1);
 }
 
 void main();
