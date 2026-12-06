@@ -262,7 +262,7 @@ function newState() {
     fl: 0, hs: 0,
     hollow: 128, lip: 128, chop: 128, sun: 15,
     pal: -1, fr: 0, primed: false,
-    ev: 0, evc: 9000, evd: 1, amp: 0, closeout: 0, pinch: 0, flash: 0, wo: 0,
+    ev: 0, evc: 9000, evd: 1, amp: 0, closeout: 0, la: 0, lk: 0, pinch: 0, flash: 0, wo: 0,
   };
 }
 
@@ -305,6 +305,8 @@ function step(st) {
       st.amp = 120 + (rnd() % 120);
       st.closeout = rnd() % 5 === 0 ? 1 : 0;
       if (st.closeout) st.amp = 236;
+      st.la = rnd() & 4095;
+      st.lk = 90 + (rnd() % 166);
     }
   } else if (st.ev === 1) {
     const f = 256 - Math.floor(((st.evc < 0 ? 0 : st.evc) * 256) / st.evd);
@@ -397,15 +399,17 @@ export function draw(display, params) {
   }
 
   const t = st.tms, hs = st.hs;
-  const w0 = wander(t, 0, 29000, hs), w1 = wander(t, 1, 23000, hs), w2 = wander(t, 2, 17000, hs);
-  const w3 = wander(t, 3, 31000, hs), w4 = wander(t, 4, 37000, hs), w5 = wander(t, 5, 41000, hs);
-  const w9 = wander(t, 9, 27000, hs);
-  const roll = (w2 - 128) >> 1;
-  const SZ = 232 + ((w0 * 24) >> 8);
+  const w0 = wander(t, 0, 11000, hs), w1 = wander(t, 1, 9000, hs), w2 = wander(t, 2, 8000, hs);
+  const w3 = wander(t, 3, 12000, hs), w4 = wander(t, 4, 13000, hs), w5 = wander(t, 5, 14000, hs);
+  const w6 = wander(t, 6, 7000, hs), w7 = wander(t, 7, 15000, hs), w9 = wander(t, 9, 10000, hs);
+  const w10 = wander(t, 10, 9000, hs), w11 = wander(t, 11, 16000, hs), w12 = wander(t, 12, 12000, hs);
+  const roll = w2 - 128;
+  const SZ = 214 + ((w0 * 48) >> 8);
   const EC = (w3 - 128) >> 2;
   const EF = (w9 - 128) >> 3;
   const PP = st.pinch;
   const HK = st.hollow;
+  const LB = (st.pinch * st.lk) >> 8;
   const LD = ((st.lip * (230 + (w1 >> 2))) >> 8);
   const rg = t >>> 9;
   const rg2 = t >>> 8;
@@ -418,18 +422,23 @@ export function draw(display, params) {
     const lip = (((LIPB[i] * LD) >> 8) * rag) >> 8;
     r = (r * (256 - lip)) >> 8;
     r = (r * (256 + ((EC * COSA[i]) >> 14) + ((EF * SINA[i]) >> 14))) >> 8;
-    r = (r * (256 + (((NZ1[(i * 3 + rg2) & 255] - 128) * cs) >> 11))) >> 8;
+    r = (r * (256 + (((NZ1[(i * 3 + rg2) & 255] - 128) * cs) >> 10))) >> 8;
+    r = (r * (276 - ((cs * 48) >> 8))) >> 8;
     r = (r * (256 - PP)) >> 8;
     RMQ[i] = r < 20 ? 20 : r;
     THP[i] = 120 - ((100 * gb(a, 1650, 520)) >> 8) + ((34 * gb(a, 3072, 600)) >> 8);
-    LGT[i] = 100 + ((150 * gb(a, 1500 + ((w5 - 128) << 1), 800)) >> 8) + ((st.wo * 60) >> 8);
+    LGT[i] = 100 + ((150 * gb(a, 1500 + ((w5 - 128) << 1), 800)) >> 8) + ((60 * gb(a, 3072 + ((w11 - 128) << 2), 900)) >> 8) + ((LB * gb(a, st.la, 700)) >> 8) + ((st.wo * 60) >> 8);
   }
-  const sxh = -10 + ((w5 - 128) >> 3), syh = -2 + ((w4 - 128) >> 4);
-  const hy = 10 + ((w4 - 128) >> 4);
+  const sxh = -10 + ((w7 - 128) >> 3), syh = -2 + ((w4 - 128) >> 5);
+  const hy = 10 + ((w4 - 128) >> 5);
+  const GN = 220 + ((w10 * 72) >> 8);
+  const HZ = (w12 - 128) >> 2;
+  const RF = cs >= 128 ? 0 : Math.min(255, (128 - cs) * 2);
   const fl = st.fl >>> 14;
-  const wedge1 = (t >>> 6) & 255;
-  const wedge2 = (-(t >>> 7)) & 255;
+  const wedge1 = ((t >>> 6) + (w6 << 1)) & 255;
+  const wedge2 = ((-(t >>> 7)) + (w7 << 1)) & 255;
   const woh = st.wo;
+  const AW1 = 60 + ((cs * 240) >> 8), AW2 = 20 + ((cs * 160) >> 8);
   const all = !st.primed;
   const ph = st.fr;
   for (let y = 0; y < H; y++) {
@@ -452,7 +461,7 @@ export function draw(display, params) {
           let k = 255 - (hg > 70 ? 255 : (hg * hg) >> 5) - (hg > 70 ? 0 : hg);
           const cl = TEXC[(((hg >> 2) & 63) << 6) | (((dxh >> 3) + (fl >> 10)) & 63)];
           k += (cl - 128) >> 4;
-          k = k + (gl >> 1);
+          k = k + (gl >> 1) + HZ;
           k = k < 0 ? 0 : k > 255 ? 255 : k;
           r = PS[k * 3]; g = PS[k * 3 + 1]; b = PS[k * 3 + 2];
           if (gl > 100) {
@@ -471,12 +480,21 @@ export function draw(display, params) {
           const pq = ((dxh - sxh) * (dxh - sxh)) >> 5;
           const pathw = pq > 255 ? 0 : PATHW[pq];
           if (gs > 140) k += ((gs - 140) * (30 + pathw)) >> 6;
-          k += gl >> 2;
+          k += (gl >> 2) + (HZ >> 1);
           k = k < 0 ? 0 : k > 255 ? 255 : k;
           r = PE[k * 3]; g = PE[k * 3 + 1]; b = PE[k * 3 + 2];
           if (k > 230) {
             const q = (k - 230) * 3;
             r += q; g += q; b += q >> 1;
+          }
+          // glass water mirrors the sky
+          if (RF > 0) {
+            let k2 = 255 - (dep > 70 ? 255 : (dep * dep) >> 5) - (dep > 70 ? 0 : dep);
+            k2 += ((bw - 128) >> 2) + HZ;
+            k2 = k2 < 0 ? 0 : k2 > 255 ? 255 : k2;
+            r += (((PS[k2 * 3] * 200) >> 8) - r) * RF >> 8;
+            g += (((PS[k2 * 3 + 1] * 200) >> 8) - g) * RF >> 8;
+            b += (((PS[k2 * 3 + 2] * 200) >> 8) - b) * RF >> 8;
           }
         }
         // the edge of the mouth is a bright line where thin water meets the day
@@ -487,7 +505,7 @@ export function draw(display, params) {
         }
       } else {
         const sq = s;
-        const ti = (a >> 6) & 63;
+        const ti = ((a >> 6) + (w6 >> 2)) & 63;
         const zq = ((sq * 14) >> 4) + (fl >> 1);
         const tzi = (zq >> 8) & 63, tzf = zq & 255;
         const tf = (a & 63) << 2;
@@ -502,20 +520,22 @@ export function draw(display, params) {
         const w1v = NZ1[(wa + wedge1) & 255], w2v = NZ1[((wa * 2) + wedge2) & 255];
         const rz = (zq + NZ1[(a >> 4) & 255] * 2) & 255;
         const ring = (rz < 128 ? rz : 255 - rz) - 64;
-        let thk = thp + (((tex - 128) * (20 + ((cs * 230) >> 8))) >> 8) + (((w1v - 128) * 90) >> 8) + (((w2v - 128) * 50) >> 8) + ((ring * (10 + (cs >> 1))) >> 7);
+        let thk = thp + (((tex - 128) * (20 + ((cs * 230) >> 8))) >> 8) + (((w1v - 128) * AW1) >> 8) + (((w2v - 128) * AW2) >> 8) + ((ring * (10 + (cs >> 1))) >> 7);
         thk = thk < 0 ? 0 : thk > 255 ? 255 : thk;
         // the tube is dark near the glass and lit toward the mouth
-        const df = 60 + ((sq * 196) >> 12);
+        const df = ((60 + ((sq * 196) >> 12)) * GN) >> 8;
         let L = (lg * EXPT[thk]) >> 8;
         // streaks: converging lines that meander a little along the tube
         const mw = SIN[((sq >> 4) + (fl >> 6)) & 1023] >> 12;
         const sk = STK[(((a + ((sq * 300) >> 12)) >> 4) + mw) & 255];
-        L += (sk * lg * (96 + cs)) >> 18;
+        L += (sk * lg * (330 - cs)) >> 18;
         const fsw = FLR[idx];
         if (fsw > 8) {
           const sk2 = STK[((((a * 3) + ((sq * 500) >> 12)) >> 4) + mw + wedge1) & 255];
           L += (fsw * (((sk2 * 3) >> 2) + (sq >> 5) + ((ring + 64) >> 2))) >> 9;
         }
+        L += ((TEXF[(((zq >> 5) & 63) << 6) | ((a >> 5) & 63)] - 128) * cs) >> 10;
+        if (L < 0) L = 0;
         L = 22 + ((L * df) >> 8);
         if (sq > 3500) L += ((sq - 3500) * lg) >> 12;
         if (L > 255) L = 255;

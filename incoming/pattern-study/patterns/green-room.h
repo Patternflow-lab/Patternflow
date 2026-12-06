@@ -95,6 +95,7 @@ int hollow = 128, lip = 128, chop = 128, sunI = 15;
 int palSun = -1;
 int fr3 = 0;
 bool primed = false;
+int lobeA = 0, lobeK = 0;
 int ev = 0, evc = 9000, evd = 1, amp = 0, closeout = 0, pinch = 0, flash = 0, wo = 0;
 
 static uint32_t rs = 1u;
@@ -303,6 +304,8 @@ void step() {
       amp = 120 + (int)(rnd() % 120u);
       closeout = (rnd() % 5u) == 0u ? 1 : 0;
       if (closeout) amp = 236;
+      lobeA = (int)(rnd() & 4095u);
+      lobeK = 90 + (int)(rnd() % 166u);
     }
   } else if (ev == 1) {
     const int f = 256 - (((evc < 0 ? 0 : evc) * 256) / evd);
@@ -417,15 +420,17 @@ void draw() {
   }
 
   const uint32_t t = tms;
-  const int w0 = wander(t, 0, 29000u, hs), w1 = wander(t, 1, 23000u, hs), w2 = wander(t, 2, 17000u, hs);
-  const int w3 = wander(t, 3, 31000u, hs), w4 = wander(t, 4, 37000u, hs), w5 = wander(t, 5, 41000u, hs);
-  const int w9 = wander(t, 9, 27000u, hs);
-  const int roll = (w2 - 128) >> 1;
-  const int SZ = 232 + ((w0 * 24) >> 8);
+  const int w0 = wander(t, 0, 11000u, hs), w1 = wander(t, 1, 9000u, hs), w2 = wander(t, 2, 8000u, hs);
+  const int w3 = wander(t, 3, 12000u, hs), w4 = wander(t, 4, 13000u, hs), w5 = wander(t, 5, 14000u, hs);
+  const int w6 = wander(t, 6, 7000u, hs), w7 = wander(t, 7, 15000u, hs), w9 = wander(t, 9, 10000u, hs);
+  const int w10 = wander(t, 10, 9000u, hs), w11 = wander(t, 11, 16000u, hs), w12 = wander(t, 12, 12000u, hs);
+  const int roll = w2 - 128;
+  const int SZ = 214 + ((w0 * 48) >> 8);
   const int EC = (w3 - 128) >> 2;
   const int EF = (w9 - 128) >> 3;
   const int PP = pinch;
   const int HK = hollow;
+  const int LB = (pinch * lobeK) >> 8;
   const int LD = ((lip * (230 + (w1 >> 2))) >> 8);
   const int rg = (int)(t >> 9);
   const int rg2 = (int)(t >> 8);
@@ -438,18 +443,23 @@ void draw() {
     const int lp = (((LIPB[i] * LD) >> 8) * rag) >> 8;
     r = (r * (256 - lp)) >> 8;
     r = (r * (256 + ((EC * COSA[i]) >> 14) + ((EF * SINA[i]) >> 14))) >> 8;
-    r = (r * (256 + (((NZ1[(i * 3 + rg2) & 255] - 128) * cs) >> 11))) >> 8;
+    r = (r * (256 + (((NZ1[(i * 3 + rg2) & 255] - 128) * cs) >> 10))) >> 8;
+    r = (r * (276 - ((cs * 48) >> 8))) >> 8;
     r = (r * (256 - PP)) >> 8;
     RMQ[i] = r < 20 ? 20 : r;
     THP[i] = 120 - ((100 * gb(a, 1650, 520)) >> 8) + ((34 * gb(a, 3072, 600)) >> 8);
-    LGT[i] = 100 + ((150 * gb(a, 1500 + ((w5 - 128) << 1), 800)) >> 8) + ((wo * 60) >> 8);
+    LGT[i] = 100 + ((150 * gb(a, 1500 + ((w5 - 128) << 1), 800)) >> 8) + ((60 * gb(a, 3072 + ((w11 - 128) << 2), 900)) >> 8) + ((LB * gb(a, lobeA, 700)) >> 8) + ((wo * 60) >> 8);
   }
-  const int sxh = -10 + ((w5 - 128) >> 3), syh = -2 + ((w4 - 128) >> 4);
-  const int hy = 10 + ((w4 - 128) >> 4);
+  const int sxh = -10 + ((w7 - 128) >> 3), syh = -2 + ((w4 - 128) >> 5);
+  const int hy = 10 + ((w4 - 128) >> 5);
+  const int GN = 220 + ((w10 * 72) >> 8);
+  const int HZ = (w12 - 128) >> 2;
+  const int RF = cs >= 128 ? 0 : ((128 - cs) * 2 > 255 ? 255 : (128 - cs) * 2);
   const int fl = (int)(flClk >> 14);
-  const int wedge1 = (int)((t >> 6) & 255u);
-  const int wedge2 = (int)((0u - (t >> 7)) & 255u);
+  const int wedge1 = (int)(((t >> 6) + (uint32_t)(w6 << 1)) & 255u);
+  const int wedge2 = (int)(((0u - (t >> 7)) + (uint32_t)(w7 << 1)) & 255u);
   const int woh = wo;
+  const int AW1 = 60 + ((cs * 240) >> 8), AW2 = 20 + ((cs * 160) >> 8);
   const bool all = !primed;
   const int ph = fr3;
   for (int y = 0; y < FRAME_H; y++) {
@@ -471,7 +481,7 @@ void draw() {
           int k = 255 - (hg > 70 ? 255 : (hg * hg) >> 5) - (hg > 70 ? 0 : hg);
           const int cl = TEXC[(((hg >> 2) & 63) << 6) | (((dxh >> 3) + (fl >> 10)) & 63)];
           k += (cl - 128) >> 4;
-          k = k + (gl >> 1);
+          k = k + (gl >> 1) + HZ;
           k = k < 0 ? 0 : k > 255 ? 255 : k;
           r = PS[k * 3];
           g = PS[k * 3 + 1];
@@ -496,7 +506,7 @@ void draw() {
           const int pq = ((dxh - sxh) * (dxh - sxh)) >> 5;
           const int pathw = pq > 255 ? 0 : PATHW[pq];
           if (gs > 140) k += ((gs - 140) * (30 + pathw)) >> 6;
-          k += gl >> 2;
+          k += (gl >> 2) + (HZ >> 1);
           k = k < 0 ? 0 : k > 255 ? 255 : k;
           r = PE[k * 3];
           g = PE[k * 3 + 1];
@@ -506,6 +516,14 @@ void draw() {
             r += q;
             g += q;
             b += q >> 1;
+          }
+          if (RF > 0) {
+            int k2 = 255 - (dep > 70 ? 255 : (dep * dep) >> 5) - (dep > 70 ? 0 : dep);
+            k2 += ((bw - 128) >> 2) + HZ;
+            k2 = k2 < 0 ? 0 : k2 > 255 ? 255 : k2;
+            r += (((PS[k2 * 3] * 200) >> 8) - r) * RF >> 8;
+            g += (((PS[k2 * 3 + 1] * 200) >> 8) - g) * RF >> 8;
+            b += (((PS[k2 * 3 + 2] * 200) >> 8) - b) * RF >> 8;
           }
         }
         const int e = s - 4096;
@@ -517,7 +535,7 @@ void draw() {
         }
       } else {
         const int sq = s;
-        const int ti = (a >> 6) & 63;
+        const int ti = ((a >> 6) + (w6 >> 2)) & 63;
         const int zq = ((sq * 14) >> 4) + (fl >> 1);
         const int tzi = (zq >> 8) & 63, tzf = zq & 255;
         const int tf = (a & 63) << 2;
@@ -531,18 +549,20 @@ void draw() {
         const int w1v = NZ1[(wa + wedge1) & 255], w2v = NZ1[((wa * 2) + wedge2) & 255];
         const int rz = (zq + NZ1[(a >> 4) & 255] * 2) & 255;
         const int ring = (rz < 128 ? rz : 255 - rz) - 64;
-        int thk = thp + (((tex - 128) * (20 + ((cs * 230) >> 8))) >> 8) + (((w1v - 128) * 90) >> 8) + (((w2v - 128) * 50) >> 8) + ((ring * (10 + (cs >> 1))) >> 7);
+        int thk = thp + (((tex - 128) * (20 + ((cs * 230) >> 8))) >> 8) + (((w1v - 128) * AW1) >> 8) + (((w2v - 128) * AW2) >> 8) + ((ring * (10 + (cs >> 1))) >> 7);
         thk = thk < 0 ? 0 : thk > 255 ? 255 : thk;
-        const int df = 60 + ((sq * 196) >> 12);
+        const int df = ((60 + ((sq * 196) >> 12)) * GN) >> 8;
         int L = (lg * EXPT[thk]) >> 8;
         const int mw = SIN[((sq >> 4) + (fl >> 6)) & 1023] >> 12;
         const int sk = STK[(((a + ((sq * 300) >> 12)) >> 4) + mw) & 255];
-        L += (sk * lg * (96 + cs)) >> 18;
+        L += (sk * lg * (330 - cs)) >> 18;
         const int fsw = FLR[idx];
         if (fsw > 8) {
           const int sk2 = STK[((((a * 3) + ((sq * 500) >> 12)) >> 4) + mw + wedge1) & 255];
           L += (fsw * (((sk2 * 3) >> 2) + (sq >> 5) + ((ring + 64) >> 2))) >> 9;
         }
+        L += ((TEXF[(((zq >> 5) & 63) << 6) | ((a >> 5) & 63)] - 128) * cs) >> 10;
+        if (L < 0) L = 0;
         L = 22 + ((L * df) >> 8);
         if (sq > 3500) L += ((sq - 3500) * lg) >> 12;
         if (L > 255) L = 255;
