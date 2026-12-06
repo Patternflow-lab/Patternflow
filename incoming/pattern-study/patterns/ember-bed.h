@@ -431,7 +431,7 @@ void spawn(int c, int n, int hot) {
     SVY[s] = -(130 + (int)((r >> 15) & 127u) + (hot ? 90 : 0));
     SPL0[s] = 70 + (int)((r >> 22) % 90u);
     SPL[s] = SPL0[s];
-    SPB0[s] = 170 + (int)((r >> 26) & 63u);
+    SPB0[s] = 200 + (int)((r >> 26) & 55u);
   }
 }
 
@@ -487,8 +487,8 @@ void step() {
       c = c + 1 >= NID ? 0 : c + 1;
       tries++;
     }
-    if (tries < 24) spawn(c, 1 + (int)((r >> 12) & 1u), 0);
-    pt = 25 + (int)((r >> 14) % 130u) + ((256 - dq) >> 1);
+    if (tries < 24) spawn(c, 2 + (int)((r >> 12) & 1u), 0);
+    pt = 10 + (int)((r >> 14) % 70u) + ((256 - dq) >> 1);
   }
   const uint32_t mcv = mc;
   for (int c = 0; c < NID; c++) {
@@ -637,7 +637,7 @@ void draw() {
   }
   for (int c = 0; c < NID; c++)
     for (int j = 0; j < NBN[c]; j++) NBA[c] = (int16_t)(NBA[c] + TF[NBL[c * 10 + j]]);
-  for (int c = 0; c < NID; c++) LUMC[c] = (uint8_t)(46 + (((NBA[c] / (2 + NBN[c])) * 5) >> 3));
+  for (int c = 0; c < NID; c++) LUMC[c] = (uint8_t)(24 + (((NBA[c] / (2 + NBN[c])) * 3) >> 3));
   for (int s = 0; s < 2; s++) {
     if (!GA[s]) continue;
     for (int x = 0; x < FRAME_W; x++) GCX[s][x] = DIRX[GD[s]] * (x - 32);

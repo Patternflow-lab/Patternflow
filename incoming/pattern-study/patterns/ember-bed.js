@@ -397,7 +397,7 @@ function spawn(st, c, n, hot) {
     SVY[s] = -(130 + ((r >>> 15) & 127) + (hot ? 90 : 0));
     SPL0[s] = 70 + ((r >>> 22) % 90);
     SPL[s] = SPL0[s];
-    SPB0[s] = 170 + ((r >>> 26) & 63);
+    SPB0[s] = 200 + ((r >>> 26) & 55);
   }
 }
 
@@ -454,8 +454,8 @@ function step(st) {
       c = c + 1 >= NID ? 0 : c + 1;
       tries++;
     }
-    if (tries < 24) spawn(st, c, 1 + ((r >>> 12) & 1), 0);
-    st.pt = 25 + ((r >>> 14) % 130) + ((256 - dq) >> 1);
+    if (tries < 24) spawn(st, c, 2 + ((r >>> 12) & 1), 0);
+    st.pt = 10 + ((r >>> 14) % 70) + ((256 - dq) >> 1);
   }
   const mcv = st.mc;
   for (let c = 0; c < NID; c++) {
@@ -608,7 +608,7 @@ export function draw(display, params) {
     NBA[c] = TF[c] * 2;
   }
   for (let c = 0; c < NID; c++) for (let j = 0; j < NBN[c]; j++) NBA[c] += TF[NBL[c * 10 + j]];
-  for (let c = 0; c < NID; c++) LUMC[c] = 46 + (((Math.floor(NBA[c] / (2 + NBN[c]))) * 5) >> 3);
+  for (let c = 0; c < NID; c++) LUMC[c] = 24 + (((Math.floor(NBA[c] / (2 + NBN[c]))) * 3) >> 3);
   for (let s = 0; s < 2; s++) {
     if (!GA[s]) continue;
     for (let x = 0; x < W; x++) GCX[s][x] = DIRX[GD[s]] * (x - 32);
