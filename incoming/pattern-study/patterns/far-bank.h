@@ -41,6 +41,8 @@ constexpr int NWR = H - Y0;
 constexpr int NB = 20;
 constexpr int NBT = 6;
 constexpr int NJ = 160;
+constexpr int MX = 40;  // the moon's column
+constexpr int NWD = (W + 31) >> 5;
 
 // knobs, opening where the Lab opens them
 float chop = 0.0f;
@@ -56,7 +58,7 @@ int16_t SIN[4096];  // Q14, 4096 steps a turn
 int32_t ZP[5][NWR + 1];
 static const int ZL0[5] = {40, 56, 72, 48, 64};
 static const int ZLS[5] = {3, 4, 2, 5, 3};
-int32_t XA[W], XB[W], XC[W], XQ[W], XR[W];
+int32_t XA[W + 1], XB[W + 1], XC[W + 1], XQ[W + 1], XR[W + 1];
 uint16_t BWT[256];
 uint8_t TONE[4096];
 uint8_t MOONT[160];
@@ -128,7 +130,7 @@ void setup() {
     ZP[k][0] = 0;
     for (int d = 0; d < NWR; d++) ZP[k][d + 1] = ZP[k][d] + 65536 / (ZL0[k] + d * ZLS[k]);
   }
-  for (int x = 0; x < W; x++) {
+  for (int x = 0; x <= W; x++) {
     XA[x] = x * 110;
     XB[x] = x * -170;
     XC[x] = x * 60;
@@ -148,12 +150,12 @@ void setup() {
     }
   }
   for (int r2 = 0; r2 < 160; r2++) {
-    if (r2 <= 6) {
+    if (r2 <= 14) {
       MOONT[r2] = 255;
-    } else if (r2 <= 12) {
-      MOONT[r2] = (uint8_t)(255 - (r2 - 6) * 22);
+    } else if (r2 <= 26) {
+      MOONT[r2] = (uint8_t)(255 - (r2 - 14) * 17);
     } else {
-      const int t = r2 - 8;
+      const int t = r2 - 20;
       MOONT[r2] = (uint8_t)(12000 / (80 + t * t));
     }
   }
@@ -345,6 +347,12 @@ void draw() {
       if (t < top[x]) top[x] = (uint8_t)t;
   }
 
+  // ---- the moon: where it stands, its colour, and how much of a glitter path it lays on the water
+  const int mmy = Y0 + 8 - ((mq * (Y0 - 4)) >> 8);
+  const int pcol[3] = {255 - ((mq * 20) >> 8), 190 + ((mq * 50) >> 8), 120 + ((mq * 135) >> 8)};
+  const int pdr = Y0 - 1 - mmy;  // the row of water its mirror image falls on
+  const int pam = clampi((mq - 60) * 3, 0, 256);
+
   // ---- the lights
   for (int q = 0; q < W * Y0 * 3; q++) L[q] = 0;
   for (int y = 0; y < Y0; y++) lrow[y] = 0;
@@ -359,9 +367,8 @@ void draw() {
     }
   }
   {
-    const int my = Y0 + 8 - ((mq * (Y0 - 4)) >> 8), mx = 40;
-    const int m = mq;
-    const int cr = 255 - ((m * 20) >> 8), cg = 190 + ((m * 50) >> 8), cb = 120 + ((m * 135) >> 8);
+    const int my = mmy, mx = MX;
+    const int cr = pcol[0], cg = pcol[1], cb = pcol[2];
     for (int y = my - 11; y <= my + 11; y++) {
       if (y < 0 || y >= Y0) continue;
       for (int x = mx - 11; x <= mx + 11; x++) {
@@ -463,7 +470,8 @@ void draw() {
     const int o = d * W * 3, po = (d - 1) * W * 3;
     const bool hasIn = m >= 0 && lrow[m];
     const bool hasPrev = d > 0 && act[d - 1];
-    if (!hasIn && !hasPrev && !jcnt[d]) {
+    const bool pathd = pam > 0 && d <= pdr;
+    if (!hasIn && !hasPrev && !jcnt[d] && !pathd) {
       act[d] = 0;
       continue;
     }
@@ -505,6 +513,22 @@ void draw() {
         }
       }
     }
+    // the moon's glitter path, from the horizon down to the moon's own mirror image, wider toward the eye
+    if (pathd) {
+      const int hw = 1 + (d >> 4);
+      const int amt = (pam * (d + 6)) / (pdr + 6);
+      for (int c = 0; c < 3; c++) {
+        const int v = (((amt * pcol[c]) >> 8) * bw) >> 7;
+        for (int u = -hw; u <= hw; u++) {
+          const int xx = MX + u;
+          if (xx < 0 || xx >= W) continue;
+          const int q = o + xx * 3 + c;
+          const int nv = S[q] + (v * (hw + 1 - (u < 0 ? -u : u))) / (hw + 1);
+          S[q] = (uint16_t)(nv > 4095 ? 4095 : nv);
+          any |= nv;
+        }
+      }
+    }
     act[d] = any != 0;
   }
 
@@ -526,6 +550,7 @@ void draw() {
     const int o = d * W * 3;
     const int sr = m >= 0 ? skr[m] : 1, sg = m >= 0 ? skg[m] : 2, sbb = m >= 0 ? skb[m] : 6;
     bool wany = false;
+    int wlo = W, whi = -1;
     for (int k = 0; k < NBT; k++) {
       if (!ba[k]) continue;
       const int cx = bx[k] >> 8, len = bl[k], dir = bd[k];
@@ -543,7 +568,11 @@ void draw() {
             for (int q = 0; q < W; q++) wk[q] = 0;
             wany = true;
           }
-          if (v > wk[x]) wk[x] = (uint8_t)v;
+          if (v > wk[x]) {
+            wk[x] = (uint8_t)v;
+            if (x < wlo) wlo = x;
+            if (x > whi) whi = x;
+          }
         }
       } else {
         const int s = (adw * 213) >> 6;
@@ -557,7 +586,11 @@ void draw() {
               for (int q = 0; q < W; q++) wk[q] = 0;
               wany = true;
             }
-            if (v > wk[x]) wk[x] = (uint8_t)v;
+            if (v > wk[x]) {
+              wk[x] = (uint8_t)v;
+              if (x < wlo) wlo = x;
+              if (x > whi) whi = x;
+            }
           }
         }
       }
@@ -566,45 +599,114 @@ void draw() {
     const bool baseLo = ((sr * 150) >> 8) < 20 && ((sg * 150) >> 8) < 20 && ((sbb * 150) >> 8) < 20;
     if (!actd && baseLo && !wany) continue;
     const uint16_t* Sr = actd ? S + o : zrow;
-    const bool usedil = actd && baseLo && !wany;
-    uint8_t dil[W];
-    if (usedil) {
-      int cnt = 0;
-      for (int x = 0; x <= 3; x++) cnt += (Sr[x * 3] | Sr[x * 3 + 1] | Sr[x * 3 + 2]) != 0;
-      for (int x = 0; x < W; x++) {
-        dil[x] = cnt > 0;
-        if (x + 4 < W) cnt += (Sr[(x + 4) * 3] | Sr[(x + 4) * 3 + 1] | Sr[(x + 4) * 3 + 2]) != 0;
-        if (x - 3 >= 0) cnt -= (Sr[(x - 3) * 3] | Sr[(x - 3) * 3 + 1] | Sr[(x - 3) * 3 + 2]) != 0;
+    // the LEDs of this row worth working out, a bit each: all of them where the mirrored sky is lit,
+    // and otherwise only where the smear or a wake can reach 20
+    uint32_t Dw[NWD];
+    for (int w = 0; w < NWD; w++) Dw[w] = 0xffffffffu;
+    const int bm[3] = {(sr * 150) >> 8, (sg * 150) >> 8, (sbb * 150) >> 8};
+    // the sideways shake moves a tap by at most a_d/256 of a LED, so only that far round a bright tap is lit
+    const int rl = (a_d + 255) >> 8, rr = (a_d >> 8) + 1;
+    if (baseLo) {
+      uint32_t sw[NWD];
+      for (int w = 0; w < NWD; w++) sw[w] = 0;
+      if (actd) {
+        // a LED can only light where the smear is bright enough to reach 20 through the tone curve at the
+        // strongest glint this row can have, so the dark tail of a long smear is passed over too
+        const int gmax = g_f + f_d;
+        int tc[3];
+        for (int c = 0; c < 3; c++) {
+          int lo = 0, hi = 4096;
+          while (lo < hi) {
+            const int mid = (lo + hi) >> 1;
+            const int e = (mid * gmax) >> 8;
+            if (TONE[e > 4095 ? 4095 : e] + bm[c] >= 20) hi = mid;
+            else lo = mid + 1;
+          }
+          tc[c] = lo;
+        }
+        for (int w = 0; w < NWD; w++) {
+          uint32_t acc = 0;
+          const uint16_t* sp = Sr + w * 96;
+          for (int i = 0; i < 32 && w * 32 + i < W; i++, sp += 3) acc |= (uint32_t)((sp[0] >= tc[0]) | (sp[1] >= tc[1]) | (sp[2] >= tc[2])) << i;
+          sw[w] = acc;
+        }
+        for (int w = 0; w < NWD; w++) Dw[w] = sw[w];
+        for (int j = 1; j <= rr; j++)
+          for (int w = 0; w < NWD; w++) Dw[w] |= (sw[w] >> j) | (w < NWD - 1 ? sw[w + 1] << (32 - j) : 0u);
+        for (int j = 1; j <= rl; j++)
+          for (int w = 0; w < NWD; w++) Dw[w] |= (sw[w] << j) | (w > 0 ? sw[w - 1] >> (32 - j) : 0u);
+      } else {
+        for (int w = 0; w < NWD; w++) Dw[w] = 0;
       }
+      // under a wake the LEDs the wake touches are worked out whatever the smear is
+      for (int x = wlo; x <= whi; x++) Dw[x >> 5] |= 1u << (x & 31);
+      uint32_t anyd = 0;
+      for (int w = 0; w < NWD; w++) anyd |= Dw[w];
+      if (!anyd) continue;
     }
-    for (int x = 0; x < W; x++) {
-      if (usedil && !dil[x]) continue;
-      const int v = (SIN[(qa + XA[x]) & 4095] + SIN[(qb + XB[x]) & 4095] + SIN[(qc + XC[x]) & 4095]) >> 6;
-      const int gs = clampi(((v - thr) * 3) >> 1, 0, 255);
-      const int wv = wany ? wk[x] : 0;
-      int g = g_f + ((gs * f_d) >> 8);
-      int dx = ((SIN[(qq + XQ[x]) & 4095] + SIN[(qr + XR[x]) & 4095]) * a_d) >> 15;
-      if (wv) {
-        g = g + ((wv * 3) >> 2);
-        if (g > 300) g = 300;
-        dx += (SIN[(qq * 3 + XQ[x] * 2) & 4095] * wv) >> 12;
+    // the glint gate is sampled every 4 LEDs and the sideways shake every 2, and laid between linearly
+    const int SENT = 0x7fffffff;
+    int gvs[(W >> 2) + 1], exs[(W >> 1) + 1];
+    for (int h = 0; h <= (W >> 2); h++) gvs[h] = SENT;
+    for (int h = 0; h <= (W >> 1); h++) exs[h] = SENT;
+    for (int b = 0; b < (W >> 2); b++) {
+      const int xb = b << 2;
+      if (!((Dw[b >> 3] >> ((b & 7) << 2)) & 15u)) continue;
+      if (gvs[b] == SENT) gvs[b] = (SIN[(qa + XA[xb]) & 4095] + SIN[(qb + XB[xb]) & 4095] + SIN[(qc + XC[xb]) & 4095]) >> 6;
+      gvs[b + 1] = (SIN[(qa + XA[xb + 4]) & 4095] + SIN[(qb + XB[xb + 4]) & 4095] + SIN[(qc + XC[xb + 4]) & 4095]) >> 6;
+      const int g0 = gvs[b], g1 = gvs[b + 1];
+      if (baseLo && actd && !(wany && (wk[xb] | wk[xb + 1] | wk[xb + 2] | wk[xb + 3]))) {
+        // the brightest this block can be: the strongest smear its taps reach, at the strongest gate it has
+        const int ga = g0 > g1 ? g0 : g1;
+        const int gbm = g_f + ((clampi(((ga - thr) * 3) >> 1, 0, 255) * f_d) >> 8);
+        const int t0 = xb - rl < 0 ? 0 : xb - rl, t1 = xb + 3 + rr > W - 1 ? W - 1 : xb + 3 + rr;
+        int m0 = 0, m1 = 0, m2 = 0;
+        for (int t = t0; t <= t1; t++) {
+          if (Sr[t * 3] > m0) m0 = Sr[t * 3];
+          if (Sr[t * 3 + 1] > m1) m1 = Sr[t * 3 + 1];
+          if (Sr[t * 3 + 2] > m2) m2 = Sr[t * 3 + 2];
+        }
+        const int e0 = (m0 * gbm) >> 8, e1 = (m1 * gbm) >> 8, e2 = (m2 * gbm) >> 8;
+        if (TONE[e0 > 4095 ? 4095 : e0] + bm[0] < 20 && TONE[e1 > 4095 ? 4095 : e1] + bm[1] < 20 && TONE[e2 > 4095 ? 4095 : e2] + bm[2] < 20) continue;
       }
-      int xs = (x << 8) + dx;
-      if (xs < 0) xs = 0;
-      if (xs > (W - 1) * 256 - 1) xs = (W - 1) * 256 - 1;
-      const int i0 = xs >> 8, f = xs & 255;
-      const int q0 = i0 * 3, q1 = q0 + 3;
-      const int k0 = (m >= 0 && m >= top[i0]) ? 1 : 0, k1 = (m >= 0 && m >= top[i0 + 1]) ? 1 : 0;
-      const int sk = (k0 * (256 - f) + k1 * f);
-      const int bk = ((256 - sk) * 150) >> 8;
-      int r = ((((Sr[q0] * (256 - f) + Sr[q1] * f) >> 8) * g) >> 8);
-      int gg = ((((Sr[q0 + 1] * (256 - f) + Sr[q1 + 1] * f) >> 8) * g) >> 8);
-      int b = ((((Sr[q0 + 2] * (256 - f) + Sr[q1 + 2] * f) >> 8) * g) >> 8);
-      r = TONE[r > 4095 ? 4095 : r] + ((sr * bk) >> 8) + ((wv * 56) >> 8);
-      gg = TONE[gg > 4095 ? 4095 : gg] + ((sg * bk) >> 8) + ((wv * 62) >> 8);
-      b = TONE[b > 4095 ? 4095 : b] + ((sbb * bk) >> 8) + ((wv * 80) >> 8);
-      if (r < 20 && gg < 20 && b < 20) continue;
-      PFCanvas::setPixel(x, y, (uint8_t)imin(255, r), (uint8_t)imin(255, gg), (uint8_t)imin(255, b));
+      if (exs[2 * b] == SENT) exs[2 * b] = ((SIN[(qq + XQ[xb]) & 4095] + SIN[(qr + XR[xb]) & 4095]) * a_d) >> 15;
+      exs[2 * b + 1] = ((SIN[(qq + XQ[xb + 2]) & 4095] + SIN[(qr + XR[xb + 2]) & 4095]) * a_d) >> 15;
+      exs[2 * b + 2] = ((SIN[(qq + XQ[xb + 4]) & 4095] + SIN[(qr + XR[xb + 4]) & 4095]) * a_d) >> 15;
+      const int nb = (Dw[b >> 3] >> ((b & 7) << 2)) & 15;
+      const int e0 = exs[2 * b], e1 = exs[2 * b + 1], e2 = exs[2 * b + 2];
+      auto px = [&](int k, int dx) __attribute__((always_inline)) {
+        const int x = xb + k;
+        const int v = g0 + (((g1 - g0) * k) >> 2);
+        const int gs = clampi(((v - thr) * 3) >> 1, 0, 255);
+        const int wv = wany ? wk[x] : 0;
+        int g = g_f + ((gs * f_d) >> 8);
+        if (wv) {
+          g = g + ((wv * 3) >> 2);
+          if (g > 300) g = 300;
+          dx += (SIN[(qq * 3 + XQ[x] * 2) & 4095] * wv) >> 12;
+        }
+        int xs = (x << 8) + dx;
+        if (xs < 0) xs = 0;
+        if (xs > (W - 1) * 256 - 1) xs = (W - 1) * 256 - 1;
+        const int i0 = xs >> 8, f = xs & 255;
+        const int q0 = i0 * 3, q1 = q0 + 3;
+        const int k0 = (m >= 0 && m >= top[i0]) ? 1 : 0, k1 = (m >= 0 && m >= top[i0 + 1]) ? 1 : 0;
+        const int sk = k0 * (256 - f) + k1 * f;
+        const int bk = ((256 - sk) * 150) >> 8;
+        const int s0r = Sr[q0], s0g = Sr[q0 + 1], s0b = Sr[q0 + 2];
+        int r = (((s0r + ((((int)Sr[q1] - s0r) * f) >> 8)) * g) >> 8);
+        int gg = (((s0g + ((((int)Sr[q1 + 1] - s0g) * f) >> 8)) * g) >> 8);
+        int bz = (((s0b + ((((int)Sr[q1 + 2] - s0b) * f) >> 8)) * g) >> 8);
+        r = TONE[r > 4095 ? 4095 : r] + ((sr * bk) >> 8) + ((wv * 56) >> 8);
+        gg = TONE[gg > 4095 ? 4095 : gg] + ((sg * bk) >> 8) + ((wv * 62) >> 8);
+        bz = TONE[bz > 4095 ? 4095 : bz] + ((sbb * bk) >> 8) + ((wv * 80) >> 8);
+        if (r < 20 && gg < 20 && bz < 20) return;
+        PFCanvas::setPixel(x, y, (uint8_t)imin(255, r), (uint8_t)imin(255, gg), (uint8_t)imin(255, bz));
+      };
+      if (nb & 1) px(0, e0);
+      if (nb & 2) px(1, (e0 + e1) >> 1);
+      if (nb & 4) px(2, e1);
+      if (nb & 8) px(3, (e1 + e2) >> 1);
     }
   }
 

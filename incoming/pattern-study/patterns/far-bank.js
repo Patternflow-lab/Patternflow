@@ -53,8 +53,8 @@ for (let k = 0; k < 5; k++) {
   for (let d = 0; d < NWR; d++) ZP[k][d + 1] = ZP[k][d] + Math.floor(65536 / (ZL0[k] + d * ZLS[k]));
 }
 // across the river, in 4096ths of a turn a LED
-const XA = new Int32Array(W), XB = new Int32Array(W), XC = new Int32Array(W), XQ = new Int32Array(W), XR = new Int32Array(W);
-for (let x = 0; x < W; x++) {
+const XA = new Int32Array(W + 1), XB = new Int32Array(W + 1), XC = new Int32Array(W + 1), XQ = new Int32Array(W + 1), XR = new Int32Array(W + 1);
+for (let x = 0; x <= W; x++) {
   XA[x] = x * 110;
   XB[x] = x * -170;
   XC[x] = x * 60;
@@ -64,6 +64,7 @@ for (let x = 0; x < W; x++) {
 
 // the input weight of the smear by its decay: a long smear is fed less per row, but not as little as
 // conserving the light would, so the long columns of a rough night stay bright
+const MX = 40; // the moon's column
 const BWT = new Uint16Array(256);
 const isq = (n) => {
   let r = 0;
@@ -89,10 +90,10 @@ const TONE = new Uint8Array(4096);
 // the moon and its halo by squared distance in LEDs
 const MOONT = new Uint8Array(160);
 for (let r2 = 0; r2 < 160; r2++) {
-  if (r2 <= 6) MOONT[r2] = 255;
-  else if (r2 <= 12) MOONT[r2] = 255 - (r2 - 6) * 22;
+  if (r2 <= 14) MOONT[r2] = 255;
+  else if (r2 <= 26) MOONT[r2] = 255 - (r2 - 14) * 17;
   else {
-    const t = r2 - 8;
+    const t = r2 - 20;
     MOONT[r2] = Math.floor(12000 / (80 + t * t));
   }
 }
@@ -170,7 +171,7 @@ function newState() {
     rs: 0x2545f491, wait: 3000000,
     bx: new Int32Array(NBT), bv: new Int32Array(NBT), by: new Int32Array(NBT), bd: new Int32Array(NBT),
     bl: new Int32Array(NBT), bt: new Int32Array(NBT), ba: new Uint8Array(NBT),
-    wk: new Uint8Array(W), dk: new Int32Array(64), nd: 0, jm: new Int32Array(NJ), jx: new Int32Array(NJ), jy: new Int32Array(NJ), jc: new Uint8Array(NJ * 3), nj: 0,
+    wk: new Uint8Array(W), gvs: new Int32Array((W >> 2) + 1), exs: new Int32Array((W >> 1) + 1), dk: new Int32Array(64), nd: 0, jm: new Int32Array(NJ), jx: new Int32Array(NJ), jy: new Int32Array(NJ), jc: new Uint8Array(NJ * 3), nj: 0,
   };
 }
 
@@ -314,6 +315,12 @@ export function draw(display, params) {
     for (let x = BX[i]; x < BX[i] + BWD[i]; x++) if (t < top[x]) top[x] = t;
   }
 
+  // ---- the moon: where it stands, its colour, and how much of a glitter path it lays on the water
+  const mmy = Y0 + 8 - ((mq * (Y0 - 4)) >> 8);
+  const pcol = [255 - ((mq * 20) >> 8), 190 + ((mq * 50) >> 8), 120 + ((mq * 135) >> 8)];
+  const pdr = Y0 - 1 - mmy; // the row of water its mirror image falls on
+  const pam = clampi((mq - 60) * 3, 0, 256);
+
   // ---- the lights
   L.fill(0);
   const starVis = clampi(256 - ((wash * 3) >> 1) - ((glow * 110) >> 8), 0, 256);
@@ -327,9 +334,8 @@ export function draw(display, params) {
     }
   }
   {
-    const my = Y0 + 8 - ((mq * (Y0 - 4)) >> 8), mx = 40;
-    const m = mq;
-    const cr = 255 - ((m * 20) >> 8), cg = 190 + ((m * 50) >> 8), cb = 120 + ((m * 135) >> 8);
+    const my = mmy, mx = MX;
+    const cr = pcol[0], cg = pcol[1], cb = pcol[2];
     for (let y = my - 11; y <= my + 11; y++) {
       if (y < 0 || y >= Y0) continue;
       for (let x = mx - 11; x <= mx + 11; x++) {
@@ -469,6 +475,21 @@ export function draw(display, params) {
         }
       }
     }
+    // the moon's glitter path, from the horizon down to the moon's own mirror image, wider toward the eye
+    if (pam > 0 && d <= pdr) {
+      const hw = 1 + (d >> 4);
+      const amt = Math.floor((pam * (d + 6)) / (pdr + 6));
+      for (let c = 0; c < 3; c++) {
+        const v = (((amt * pcol[c]) >> 8) * bw) >> 7;
+        for (let u = -hw; u <= hw; u++) {
+          const xx = MX + u;
+          if (xx < 0 || xx >= W) continue;
+          const q = o + xx * 3 + c;
+          const nv = S[q] + Math.floor((v * (hw + 1 - (u < 0 ? -u : u))) / (hw + 1));
+          S[q] = nv > 4095 ? 4095 : nv;
+        }
+      }
+    }
   }
 
   // ---- show: the bank, then the water with the waves laid over the smear
@@ -520,12 +541,23 @@ export function draw(display, params) {
         }
       }
     }
+    // the glint gate is sampled every 4 LEDs and the sideways shake every 2, and laid between linearly
+    const gvs = st.gvs, exs = st.exs;
+    for (let h = 0; h <= W >> 2; h++) {
+      const x = h * 4;
+      gvs[h] = (SIN[(pa + XA[x]) & 4095] + SIN[(pb + XB[x]) & 4095] + SIN[(pc + XC[x]) & 4095]) >> 6;
+    }
+    for (let h = 0; h <= W >> 1; h++) {
+      const x = h * 2;
+      exs[h] = ((SIN[(pq + XQ[x]) & 4095] + SIN[(pr + XR[x]) & 4095]) * ad) >> 15;
+    }
     for (let x = 0; x < W; x++) {
-      const v = (SIN[(pa + XA[x]) & 4095] + SIN[(pb + XB[x]) & 4095] + SIN[(pc + XC[x]) & 4095]) >> 6;
+      const g0 = gvs[x >> 2], g1 = gvs[(x >> 2) + 1];
+      const v = g0 + (((g1 - g0) * (x & 3)) >> 2);
       const gs = clampi(((v - thr) * 3) >> 1, 0, 255);
       const wv = wany ? wk[x] : 0;
       let g = gf + ((gs * fd) >> 8);
-      let dx = ((SIN[(pq + XQ[x]) & 4095] + SIN[(pr + XR[x]) & 4095]) * ad) >> 15;
+      let dx = (x & 1) ? (exs[x >> 1] + exs[(x >> 1) + 1]) >> 1 : exs[x >> 1];
       if (wv) {
         g = g + ((wv * 3) >> 2);
         if (g > 300) g = 300;
@@ -538,11 +570,11 @@ export function draw(display, params) {
       const q0 = o + i0 * 3, q1 = q0 + 3;
       // the dark bank mirrored too, over the mirrored sky
       const k0 = m >= 0 && m >= top[i0] ? 1 : 0, k1 = m >= 0 && m >= top[i0 + 1] ? 1 : 0;
-      const sk = (k0 * (256 - f) + k1 * f) >> 0; // 0..256 of the bank
+      const sk = k0 * (256 - f) + k1 * f; // 0..256 of the bank
       const bk = (256 - sk) * 150 >> 8; // the sky shows through at 0.6, less where the bank stands
-      let r = ((((S[q0] * (256 - f) + S[q1] * f) >> 8) * g) >> 8);
-      let gg = ((((S[q0 + 1] * (256 - f) + S[q1 + 1] * f) >> 8) * g) >> 8);
-      let b = ((((S[q0 + 2] * (256 - f) + S[q1 + 2] * f) >> 8) * g) >> 8);
+      let r = (((S[q0] + (((S[q1] - S[q0]) * f) >> 8)) * g) >> 8);
+      let gg = (((S[q0 + 1] + (((S[q1 + 1] - S[q0 + 1]) * f) >> 8)) * g) >> 8);
+      let b = (((S[q0 + 2] + (((S[q1 + 2] - S[q0 + 2]) * f) >> 8)) * g) >> 8);
       r = TONE[r > 4095 ? 4095 : r] + ((sr * bk) >> 8) + ((wv * 56) >> 8);
       gg = TONE[gg > 4095 ? 4095 : gg] + ((sg * bk) >> 8) + ((wv * 62) >> 8);
       b = TONE[b > 4095 ? 4095 : b] + ((sb * bk) >> 8) + ((wv * 80) >> 8);
