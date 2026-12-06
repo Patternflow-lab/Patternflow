@@ -483,7 +483,9 @@ void draw() {
         const int wr = SIN[(WB[k] + d * 59) & 4095];
         const int ph = (d * CS[k] + PB[k] + ((wr * wamp) >> 14)) & 255;
         const int sh = SH[d > 15 ? 15 : d];
-        const int L = (((AH[k] * sh) >> 8) + glw + EG[k * 4 + (d > 3 ? 3 : d)]) * ALBC[ph] >> 8;
+        const int al = ALBC[ph];
+        const int al2 = glw ? al + (((255 - al) * glw) >> 8) : al;
+        const int L = (((AH[k] * sh) >> 8) + glw + EG[k * 4 + (d > 3 ? 3 : d)]) * al2 >> 8;
         const int ri = TRI[L];
         r = RAMP[ri]; g = RAMP[ri + 1]; b = RAMP[ri + 2];
       }

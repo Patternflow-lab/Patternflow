@@ -494,7 +494,9 @@ export function draw(display, params) {
         const wr = SIN[(WB[k] + d * 59) & 4095];
         const ph = (d * CS[k] + PB[k] + ((wr * wamp) >> 14)) & 255;
         const sh = SH[d > 15 ? 15 : d];
-        const L = (((AH[k] * sh) >> 8) + gl + EG[k * 4 + (d > 3 ? 3 : d)]) * ALBC[ph] >> 8;
+        const al = ALBC[ph];
+        const al2 = gl ? al + (((255 - al) * gl) >> 8) : al;
+        const L = (((AH[k] * sh) >> 8) + gl + EG[k * 4 + (d > 3 ? 3 : d)]) * al2 >> 8;
         const ri = TRI[L];
         r = RAMP[ri]; g = RAMP[ri + 1]; b = RAMP[ri + 2];
       }
