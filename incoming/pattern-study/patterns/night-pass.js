@@ -58,6 +58,31 @@ function vn(iu, iv, sp, seed) {
   return (top * 256 + (bot - top) * tv) >> 16;
 }
 
+// the same noise with the four corner hashes of the last lattice cell kept in C, for a row of cells that shares them
+function vnc(C, iu, iv, sp, seed) {
+  const i0 = (iu / sp) | 0;
+  const j0 = (iv / sp) | 0;
+  if (C[0] !== i0 || C[1] !== j0) {
+    C[0] = i0;
+    C[1] = j0;
+    C[2] = hs(i0, j0, seed) >>> 24;
+    C[3] = hs(i0 + 1, j0, seed) >>> 24;
+    C[4] = hs(i0, j0 + 1, seed) >>> 24;
+    C[5] = hs(i0 + 1, j0 + 1, seed) >>> 24;
+  }
+  const fu = iu - i0 * sp;
+  const fv = iv - j0 * sp;
+  let tu = (((fu * 2 + 1) * 256) / (2 * sp)) | 0;
+  let tv = (((fv * 2 + 1) * 256) / (2 * sp)) | 0;
+  tu = (tu * tu * (768 - 2 * tu)) >> 16;
+  tv = (tv * tv * (768 - 2 * tv)) >> 16;
+  const a = C[2], b = C[3], c = C[4], d = C[5];
+  const top = a * 256 + (b - a) * tu;
+  const bot = c * 256 + (d - c) * tu;
+  return (top * 256 + (bot - top) * tv) >> 16;
+}
+const NC = [new Int32Array(6), new Int32Array(6), new Int32Array(6), new Int32Array(6)];
+
 // ---------------------------------------------------------------- tables
 const SIN = new Int16Array(4096); // Q14, 4096 steps a turn
 for (let i = 0; i < 2048; i++) {
@@ -249,6 +274,17 @@ const CT3 = new Uint8Array(8 * 8);
 }
 const CTS = [CT0, CT1, CT2, CT3];
 
+// the stars: one bit a LED, the sparse few LEDs whose hash falls under 2
+const STB = new Uint8Array((W * H) >> 3);
+for (let y = 0; y < H; y++) {
+  for (let x = 0; x < W; x++) {
+    if ((hs(x, y, 777) >>> 24) < 2) STB[(y * W + x) >> 3] |= 1 << ((y * W + x) & 7);
+  }
+}
+
+// cloud density by the noise at this frame's cover
+const CLC = new Uint8Array(256);
+
 // the bends of the limb: it falls away toward both sides, in rows
 const CURV = new Uint8Array(W);
 for (let x = 0; x < W; x++) {
@@ -274,8 +310,8 @@ function newState() {
     Ib: new Uint8Array(W * H),
     Fa: new Uint8Array(W * H),
     Ca: new Uint8Array(W * H),
-    stripA: new Uint8Array(64),
-    stripB: new Uint8Array(64),
+    stripA: new Uint8Array(65),
+    stripB: new Uint8Array(65),
     VV: new Uint8Array(W + 1),
   };
 }
@@ -318,26 +354,45 @@ const ryOf = (rx, rat) => {
   return v > 4000 ? 4000 : v;
 };
 
-// add one light into a buffer: centre and radii Q4
-function disc(A, cx, cy, rx, ry, lut, wt) {
+// add one light into a buffer: centre and radii Q4. A broad soft light is worked out once for each block of
+// 2 or 4 LEDs a side (sh 1 or 2) at the block's centre, so a halo as wide as the panel costs a fraction of its area.
+const CX = new Int32Array(W);
+function disc(A, cx, cy, rx, ry, lut, wt, sh) {
   if (wt <= 0) return;
-  const x0 = clampi((cx - rx) >> 4, 0, W - 1), x1 = clampi((cx + rx) >> 4, 0, W - 1);
-  const y0 = clampi((cy - ry) >> 4, 0, H - 1), y1 = clampi((cy + ry) >> 4, 0, H - 1);
+  // a light that misses the panel costs nothing, and its distances stay inside 32 bits
+  if (cx + rx < 0 || cx - rx >= W * 16 || cy + ry < 0 || cy - ry >= H * 16) return;
+  const bs = 1 << sh, bh = 8 << sh;
+  const x0 = (clampi((cx - rx) >> 4, 0, W - 1) >> sh) << sh, x1 = clampi((cx + rx) >> 4, 0, W - 1);
+  const y0 = (clampi((cy - ry) >> 4, 0, H - 1) >> sh) << sh, y1 = clampi((cy + ry) >> 4, 0, H - 1);
   const ix = Math.trunc(268435456 / (rx * rx));
   const iy = Math.trunc(268435456 / (ry * ry));
-  for (let y = y0; y <= y1; y++) {
-    const dy = (y << 4) + 8 - cy;
+  let n = 0;
+  for (let x = x0; x <= x1; x += bs) {
+    const dx = (x << 4) + bh - cx;
+    CX[n++] = (dx * dx * ix) >> 4;
+  }
+  for (let y = y0; y <= y1; y += bs) {
+    const dy = (y << 4) + bh - cy;
     const ty = (dy * dy * iy) >> 4;
-    for (let x = x0; x <= x1; x++) {
-      const dx = (x << 4) + 8 - cx;
-      const idx = (((dx * dx * ix) >> 4) + ty) >> 16;
+    let i = 0;
+    for (let x = x0; x <= x1; x += bs, i++) {
+      const idx = (CX[i] + ty) >> 16;
       if (idx > 255) continue;
-      const p = y * W + x;
-      const v = A[p] + ((lut[idx] * wt) >> 8);
-      A[p] = v > 255 ? 255 : v;
+      const add = (lut[idx] * wt) >> 8;
+      if (add === 0) continue;
+      for (let yy = y; yy < y + bs; yy++) {
+        for (let xx = x; xx < x + bs; xx++) {
+          const p = yy * W + xx;
+          const v = A[p] + add;
+          A[p] = v > 255 ? 255 : v;
+        }
+      }
     }
   }
 }
+
+// a block size for a light of these radii
+const shFor = (rx, ry) => (rx >= 800 && ry >= 400 ? 2 : rx >= 96 && ry >= 64 ? 1 : 0);
 
 export function update(dt, input, params) {
   if (!params.st) params.st = newState();
@@ -352,7 +407,7 @@ export function update(dt, input, params) {
   st.sq = Math.floor(v1 * 64 + 0.5);
   st.gq = Math.floor((v2 + 1) * 128 + 0.5);
   st.dq = Math.floor(v3 * 256 + 0.5);
-  const us = Math.round(dt * 1e6);
+  const us = Math.min(Math.round(dt * 1e6), 200000);
   const tk = us >>> 8;
   const add = (a, k) => (a + Math.imul(us, k)) >>> 0;
   st.pk = add(st.pk, 13);
@@ -445,6 +500,7 @@ function line(A, x0, y0, x1, y1, w) {
   const adx = dx < 0 ? -dx : dx, ady = dy < 0 ? -dy : dy;
   const n = (adx > ady ? adx : ady) >> 4;
   if (n < 1 || n > 90) return;
+  if ((x0 < -512 && x1 < -512) || (x0 > 1536 && x1 > 1536) || (y0 < -512 && y1 < -512) || (y0 > 2560 && y1 > 2560)) return;
   const sx = Math.trunc((dx * 256) / n), sy = Math.trunc((dy * 256) / n);
   let px = x0 * 256 - 2048, py = y0 * 256 - 2048;
   for (let k = 0; k <= n; k++) {
@@ -482,13 +538,13 @@ function cityPass(st) {
     const nb = 65536 - Math.trunc((tp * trb) / 65536);
     dmin = Math.max(256, Math.trunc((HC * nb) / dnb) - 768);
   } else dmin = 99999;
-  const dmax = 56 * 256;
+  const dmax = 24 * 256;
   const sd0 = st.sdA, sd1 = (st.sdA + 1) | 0, sd2 = st.sdB, sd3 = (st.sdB + 1) | 0, sd4 = (st.sdA + 2) | 0, sd5 = (st.sdA + 3) | 0;
   const kNear = Math.max(0, ((dmin - 128 + fracV8) / 256) | 0);
   const ubase = (st.camU >> 8) - 64 + 4096;
   let cur = 0;
   let prevK = -9;
-  for (let k = kNear; k < 70; k++) {
+  for (let k = kNear; k < 32; k++) {
     const dq = k * 256 + 128 - fracV8;
     if (dq < dmin) continue;
     if (dq > dmax) break;
@@ -501,18 +557,19 @@ function cityPass(st) {
     const u1 = ((st.camU + wl) >> 8) + 1;
     const pv = cur ^ 1;
     const havePrev = prevK === k - 1;
+    for (let q = 0; q < 4; q++) NC[q][0] = -1;
     nOk[cur].fill(0);
     let leftOk = false, leftX = 0, leftY = 0, leftW = 0;
     for (let iu = u0; iu <= u1; iu++) {
       const ua = iu + 4096;
       const ni = ua - ubase;
-      const n = (vn(ua, iv, 9, sd0) * 3 + vn(ua, iv, 4, sd1)) >> 2;
+      const n = (vnc(NC[0], ua, iv, 9, sd0) * 3 + vnc(NC[1], ua, iv, 4, sd1)) >> 2;
       const pn = PN[n];
       if (pn === 0) { leftOk = false; continue; }
       const h = hs(ua, iv, sd4);
       const b0 = h >>> 24;
       if (b0 >= (pn > 127 ? 255 : pn * 2)) { leftOk = false; continue; }
-      const m = (vn(ua, iv, 5, sd2) * 3 + vn(ua, iv, 2, sd3)) >> 2;
+      const m = (vnc(NC[2], ua, iv, 5, sd2) * 3 + vnc(NC[3], ua, iv, 2, sd3)) >> 2;
       const p = (pn * PM[m]) >> 8;
       if (b0 >= p * 2) { leftOk = false; continue; }
       const b1 = (h >>> 16) & 255;
@@ -529,8 +586,8 @@ function cityPass(st) {
         nW[cur][ni] = nw;
       }
       // roads to the node on the left and the node nearer the camera
-      if (leftOk && (hs(ua, iv, sd5) >>> 24) < 120) line(Ia, leftX, leftY, P.x, P.y, ((leftW + nw) * 3) >> 3);
-      if (havePrev && ni >= 0 && ni < NODE && nOk[pv][ni] && (hs(ua, iv, sd5 + 1) >>> 24) < 120) {
+      if (leftOk && (hs(ua, iv, sd5) >>> 24) < 100) line(Ia, leftX, leftY, P.x, P.y, ((leftW + nw) * 3) >> 3);
+      if (havePrev && ni >= 0 && ni < NODE && nOk[pv][ni] && (hs(ua, iv, sd5 + 1) >>> 24) < 100) {
         line(Ia, nX[pv][ni], nY[pv][ni], P.x, P.y, ((nW[pv][ni] + nw) * 3) >> 3);
       }
       leftOk = true; leftX = P.x; leftY = P.y; leftW = nw;
@@ -560,8 +617,8 @@ function cityPass(st) {
         wg = (wg * ryg) / 24 | 0;
         ryg = 24;
       }
-      disc(Ib, P.x, P.y, rxg, ryg, GLO, wg);
-      disc(Ia, P.x, P.y, rxc, ryc, COR, wc);
+      disc(Ib, P.x, P.y, rxg, ryg, GLO, wg, shFor(rxg, ryg));
+      disc(Ia, P.x, P.y, rxc, ryc, COR, wc, shFor(rxc >> 1, ryc >> 1));
     }
     prevK = k;
     cur = pv;
@@ -575,7 +632,8 @@ function flashPass(st) {
     if (proj(st, st.su[i], st.sd[i])) {
       const rx = Math.min(4000, Math.trunc((st.sr[i] * 4 * 1024) / P.s));
       const rat = Math.trunc((HC * st.sqp) / P.g);
-      disc(st.Ca, P.x, P.y, Math.max(rx, 48), Math.max(ryOf(rx, rat), 32), GLO, 200);
+      const rxa = Math.max(rx, 48), rya = Math.max(ryOf(rx, rat), 32);
+      disc(st.Ca, P.x, P.y, rxa, rya, GLO, 200, shFor(rxa, rya));
     }
     if (st.sage[i] < 0) continue;
     const amp = FLE[st.spat[i] * 72 + (st.sage[i] >> 14)];
@@ -584,23 +642,25 @@ function flashPass(st) {
     const rx = Math.min(1300, Math.trunc((st.sfr[i] * 1024) / P.s));
     const rat = Math.trunc((HC * st.sqp) / P.g);
     const ry = ryOf(rx, rat);
-    disc(st.Fa, P.x, P.y, Math.max(rx * 3, 40), Math.max(ry * 3, 28), GLO, amp);
-    disc(st.Fa, P.x, P.y, Math.max(rx, 24), Math.max(ry, 16), COR, amp);
+    const rxh = Math.max(rx * 3, 40), ryh = Math.max(ry * 3, 28);
+    disc(st.Fa, P.x, P.y, rxh, ryh, GLO, amp, shFor(rxh, ryh));
+    disc(st.Fa, P.x, P.y, Math.max(rx, 24), Math.max(ry, 16), COR, amp, 0);
   }
 }
 
-// the lights too far to tell apart, as a glow along the horizon: the town density sampled every 4 LEDs
-function farPass(st, y, d, s) {
-  const B = st.Ib;
+// the lights too far to tell apart, as a glow along the horizon: the town density sampled every 8 LEDs for one row
+// into FW, and drawn on that row and the one below it
+const FW = new Uint8Array(W);
+function farRow(st, d, s) {
   const iv = ((st.camV >>> 8) + d) >>> 8;
-  const sd0 = st.sdA, sd1 = (st.sdA + 1) | 0, sd2 = st.sdB, sd3 = (st.sdB + 1) | 0;
+  const sd0 = st.sdA, sd1 = (st.sdA + 1) | 0, sd2 = st.sdB;
   // fades in over the last eighth of the nearer lights
-  const ramp = d > 44 * 256 ? ((d - 44 * 256) >> 5) : 0;
-  let amp = ramp > 64 ? 64 : ramp;
+  const rmp = d > 20 * 256 ? ((d - 20 * 256) >> 5) : 0;
+  let amp = rmp > 64 ? 64 : rmp;
   if (d > 70 * 256) amp = (amp * (256 - (d > 130 * 256 ? 160 : ((d - 70 * 256) * 160) / (60 * 256) | 0))) >> 8;
   let prev = 0;
-  for (let k = 0; k <= 16; k++) {
-    const x = k === 16 ? 63 : k * 4;
+  for (let k = 0; k <= 8; k++) {
+    const x = k === 8 ? 63 : k * 8;
     const u = st.camU + (((2 * x - 63) * s) >> 7);
     const iu = (u >> 8) + 4096;
     let sum = 0;
@@ -611,19 +671,11 @@ function farPass(st, y, d, s) {
     }
     const v = (sum * amp) >> 17;
     if (k > 0) {
-      const x0 = k === 16 ? 60 : (k - 1) * 4;
+      const x0 = (k - 1) * 8;
       const span = x - x0;
-      for (let j = 1; j <= span; j++) {
-        const xx = x0 + j;
-        const w = prev + (((v - prev) * j) / span | 0);
-        const p = y * W + xx;
-        const t = B[p] + w;
-        B[p] = t > 255 ? 255 : t;
-      }
+      for (let j = 1; j <= span; j++) FW[x0 + j] = prev + ((((v - prev) * j) / span) | 0);
     } else {
-      const p = y * W;
-      const t = B[p] + v;
-      B[p] = t > 255 ? 255 : t;
+      FW[0] = v;
     }
     prev = v;
   }
@@ -644,7 +696,6 @@ export function draw(display, params) {
   const tp = st.tp;
   const yhRow = ((st.yhQ8 - 128) >> 8) + 1;
   const cover = (cqe - 128) >> 1;
-  const DMAX = 56 * 256;
 
   // the sky above the limb, by rows above it: night and dawn blended
   const SKY = new Uint8Array(64 * 3);
@@ -655,8 +706,10 @@ export function draw(display, params) {
   const dterm = (60 - ((dqe * 46) >> 8)) * 256;
 
   const A = st.Ia, B = st.Ib, F = st.Fa, CA = st.Ca, VV = st.VV;
+  for (let i = 0; i < 256; i++) CLC[i] = CLT[clampi(i + cover, 0, 255)];
   const TRB = 512;
   const ph1 = st.pg >>> 20, ph2 = st.ph >>> 20;
+  let farY = -9;
   for (let y = 0; y < H; y++) {
     const tr = (2 * y - 127) * TRB;
     const dn = tp + tr;
@@ -677,49 +730,65 @@ export function draw(display, params) {
       const dnext = dn2 <= 0 ? d : Math.min(60000, Math.trunc((HC * (65536 - Math.trunc((tp * tr2) / 65536))) / dn2));
       const vstep = Math.abs(dnext - d) << 8;
       const vabs = (st.camV + (d << 8)) >>> 0;
-      // layer A: 2 texels a cell; layer B: 3
-      for (let L = 0; L < 2; L++) {
-        const sc = L === 0 ? 2 : 3;
-        const strip = L === 0 ? st.stripA : st.stripB;
-        const wu = L === 0 ? st.wuA : st.wuB;
-        const wv = L === 0 ? st.wvA : st.wvB;
-        const step = su16 * sc;
-        const vs = vstep * sc;
-        const m = step > vs ? step : vs;
-        const lv = m < 98304 ? 0 : m < 196608 ? 1 : m < 393216 ? 2 : 3;
-        if (L === 0) {
-          const cm = m < 393216 ? 256 : m > 1572864 ? 0 : 256 - Math.trunc(((m - 393216) * 256) / 1179648);
-          const cd = d < 14000 ? 256 : d > 36000 ? 0 : 256 - Math.trunc(((d - 14000) * 256) / 22000);
-          con = cm < cd ? cm : cd;
+      // the cloud's contrast fades with the texels' size on the panel and with distance; far rows are flat
+      const mA = su16 * 2 > vstep * 2 ? su16 * 2 : vstep * 2;
+      const cm = mA < 393216 ? 256 : mA > 1572864 ? 0 : 256 - Math.trunc(((mA - 393216) * 256) / 1179648);
+      const cd = d < 14000 ? 256 : d > 36000 ? 0 : 256 - Math.trunc(((d - 14000) * 256) / 22000);
+      con = cm < cd ? cm : cd;
+      if (con > 0) {
+        // layer A: 2 texels a cell; layer B: 3
+        for (let L = 0; L < 2; L++) {
+          const sc = L === 0 ? 2 : 3;
+          const strip = L === 0 ? st.stripA : st.stripB;
+          const wu = L === 0 ? st.wuA : st.wuB;
+          const wv = L === 0 ? st.wvA : st.wvB;
+          const step = su16 * sc;
+          const vs = vstep * sc;
+          const m = step > vs ? step : vs;
+          const lv = m < 98304 ? 0 : m < 196608 ? 1 : m < 393216 ? 2 : 3;
+          const tv = (Math.imul(vabs, sc) + wv) & 4194303;
+          const tex = CTS[lv];
+          const sz = 64 >> lv;
+          const r0 = (tv >> (16 + lv)) & (sz - 1);
+          const r1 = (r0 + 1) & (sz - 1);
+          const fr = (tv >> (8 + lv)) & 255;
+          for (let i = 0; i < sz; i++) {
+            const a = tex[r0 * sz + i], b = tex[r1 * sz + i];
+            strip[i] = a + (((b - a) * fr) >> 8);
+          }
+          strip[sz] = strip[0];
+          const tu0 = (Math.imul(st.camU << 8, sc) + wu - ((step * 63) >> 1)) & 4194303;
+          if (L === 0) { tuA0 = tu0; stepA = step; lvlA = lv; } else { tuB0 = tu0; stepB = step; lvlB = lv; }
         }
-        const tv = (Math.imul(vabs, sc) + wv) & 4194303;
-        const tex = CTS[lv];
-        const sz = 64 >> lv;
-        const r0 = (tv >> (16 + lv)) & (sz - 1);
-        const r1 = (r0 + 1) & (sz - 1);
-        const fr = (tv >> (8 + lv)) & 255;
-        for (let i = 0; i < sz; i++) {
-          const a = tex[r0 * sz + i], b = tex[r1 * sz + i];
-          strip[i] = a + (((b - a) * fr) >> 8);
+        // the noise the clouds take, every other LED and the last, the ones between averaged
+        const szA = 64 >> lvlA, szB = 64 >> lvlB;
+        for (let x = 0; x < W; x = x === 62 ? 63 : x + 2) {
+          const iA = (tuA0 + x * stepA) & 4194303;
+          const ia = (iA >> (16 + lvlA)) & (szA - 1);
+          const a0 = st.stripA[ia], a1 = st.stripA[ia + 1];
+          const va = a0 + (((a1 - a0) * ((iA >> (8 + lvlA)) & 255)) >> 8);
+          const iB = (tuB0 + x * stepB) & 4194303;
+          const ib = (iB >> (16 + lvlB)) & (szB - 1);
+          const b0 = st.stripB[ib], b1 = st.stripB[ib + 1];
+          const vb = b0 + (((b1 - b0) * ((iB >> (8 + lvlB)) & 255)) >> 8);
+          VV[x] = 128 + ((((va * 5 + vb * 3) >> 3) - 128) * con >> 8);
         }
-        const tu0 = (Math.imul(st.camU << 8, sc) + wu - ((step * 63) >> 1)) & 4194303;
-        if (L === 0) { tuA0 = tu0; stepA = step; lvlA = lv; } else { tuB0 = tu0; stepB = step; lvlB = lv; }
+        for (let x = 1; x < 63; x += 2) VV[x] = (VV[x - 1] + VV[x + 1] + 1) >> 1;
+        VV[W] = VV[W - 1];
+      } else {
+        VV.fill(128);
       }
-      if (d > 44 * 256) farPass(st, y, d, s);
-      // the noise the clouds take, a LED at a time
-      const szA = 64 >> lvlA, szB = 64 >> lvlB;
-      for (let x = 0; x < W; x++) {
-        const iA = (tuA0 + x * stepA) & 4194303;
-        const ia = (iA >> (16 + lvlA)) & (szA - 1);
-        const a0 = st.stripA[ia], a1 = st.stripA[(ia + 1) & (szA - 1)];
-        const va = a0 + (((a1 - a0) * ((iA >> (8 + lvlA)) & 255)) >> 8);
-        const iB = (tuB0 + x * stepB) & 4194303;
-        const ib = (iB >> (16 + lvlB)) & (szB - 1);
-        const b0 = st.stripB[ib], b1 = st.stripB[(ib + 1) & (szB - 1)];
-        const vb = b0 + (((b1 - b0) * ((iB >> (8 + lvlB)) & 255)) >> 8);
-        VV[x] = 128 + ((((va * 5 + vb * 3) >> 3) - 128) * con >> 8);
+      if (d > 20 * 256) {
+        if (y - farY >= 2) {
+          farRow(st, d, s);
+          farY = y;
+        }
+        const fb = y * W;
+        for (let x = 0; x < W; x++) {
+          const t = B[fb + x] + FW[x];
+          B[fb + x] = t > 255 ? 255 : t;
+        }
       }
-      VV[W] = VV[W - 1];
     }
     // the day side: how far this row is into it, and its colour
     let sunw = 0;
@@ -742,21 +811,24 @@ export function draw(display, params) {
     const hg = ((hzf * 18) >> 8) + ((hwarm * 46) >> 8);
     const hb = ((hzf * 30) >> 8) + ((hwarm * 26) >> 8);
     const row = y * W;
+    const allSky = y < yhRow, allGround = y >= yhRow + 4;
     for (let x = 0; x < W; x++) {
       const yh = yhRow + CURV[x];
-      if (y < yh) {
+      if (allSky || (!allGround && y < yh)) {
         // sky: the airglow ripples a little in height as gravity waves cross it
         let ys = yh - 1 - y;
-        ys += ((SIN[(x * 96 + ph1) & 4095] + SIN[(x * 37 + ph2) & 4095]) * 3) >> 16;
-        if (ys < 0) ys = 0;
+        if (ys < 66) {
+          ys += ((SIN[(x * 96 + ph1) & 4095] + SIN[(x * 37 + ph2) & 4095]) * 3) >> 16;
+          if (ys < 0) ys = 0;
+        }
         let r = 0, gg = 0, b = 0;
         if (ys < 64) {
           r = SKY[ys * 3]; gg = SKY[ys * 3 + 1]; b = SKY[ys * 3 + 2];
         }
         // stars
         if (starK > 0 && ys > 5) {
-          const h = hs(x, y, 777) >>> 24;
-          if (h < 2) {
+          const bi = row + x;
+          if ((STB[bi >> 3] >> (bi & 7)) & 1) {
             const sv = (((hs(x, y, 778) >>> 24) * 130) >> 8) + 60;
             const sk = (sv * starK) >> 8;
             r += (sk * 220) >> 8; gg += (sk * 230) >> 8; b += sk;
@@ -768,21 +840,29 @@ export function draw(display, params) {
       // ground
       const p0 = row + x;
       const vv = VV[x];
-      let c = CLT[clampi(vv + cover, 0, 255)];
+      let c = CLC[vv];
       c += CA[p0];
       if (c > 255) c = 255;
       const sh = (vv - VV[x + 1]) * 2;
       const bright = clampi(60 + vv + sh, 60, 255);
       const cb = (c * bright) >> 8;
       const p = p0;
-      const kc = 256 - ((c * 170) >> 8);
-      const kg = 96 + ((c * 160) >> 8);
-      let lum = (A[p] * kc + B[p] * kg) >> 8;
-      if (lum > 255) lum = 255;
-      if (sunw > 0) lum = (lum * (256 - sunw)) >> 8;
-      let r = PAL[lum * 3] + ((cb * mr) >> 8) + hr;
-      let gg = PAL[lum * 3 + 1] + ((cb * mg) >> 8) + hg;
-      let b = PAL[lum * 3 + 2] + ((cb * mb) >> 8) + hb;
+      let r, gg, b;
+      const ap = A[p], bp = B[p];
+      if ((ap | bp) !== 0) {
+        const kc = 256 - ((c * 170) >> 8);
+        const kg = 96 + ((c * 160) >> 8);
+        let lum = (ap * kc + bp * kg) >> 8;
+        if (lum > 255) lum = 255;
+        if (sunw > 0) lum = (lum * (256 - sunw)) >> 8;
+        r = PAL[lum * 3] + ((cb * mr) >> 8) + hr;
+        gg = PAL[lum * 3 + 1] + ((cb * mg) >> 8) + hg;
+        b = PAL[lum * 3 + 2] + ((cb * mb) >> 8) + hb;
+      } else {
+        r = ((cb * mr) >> 8) + hr;
+        gg = ((cb * mg) >> 8) + hg;
+        b = ((cb * mb) >> 8) + hb;
+      }
       const f = F[p];
       if (f > 0) {
         const lit = (c * f) >> 8;
