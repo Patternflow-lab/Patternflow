@@ -617,10 +617,12 @@ void draw() {
   for (int i = 0; i < 20; i++) {
     const int b = (STB[i] * (192 + ((SIN[((a8 * 3 >> 1) + STP[i]) & 1023] * 64) >> 14))) >> 8;
     addPx(STX[i], STY[i], b >> 1, b >> 1, b);
+    if (STX[i] + 1 < FRAME_W) addPx(STX[i] + 1, STY[i], b >> 2, b >> 2, b >> 1);
   }
   for (int i = 0; i < 24; i++) {
     const int b = (GLB[i] * (200 + ((SIN[((a8 * 7 >> 1) + GLP[i]) & 1023] * 56) >> 14))) >> 8;
     addPx(GLX[i], GLY[i], b, (b * 150) >> 8, (b * 60) >> 8);
+    if (GLX[i] + 1 < FRAME_W) addPx(GLX[i] + 1, GLY[i], (b * 180) >> 8, (b * 90) >> 8, (b * 30) >> 8);
   }
   for (int c = 0; c < 3; c++)
     for (int i = 0; i < NB; i++)

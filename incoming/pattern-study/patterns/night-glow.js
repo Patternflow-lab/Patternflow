@@ -591,10 +591,12 @@ export function draw(display, params) {
   for (let i = 0; i < 20; i++) {
     const b = (STB[i] * (192 + ((SIN[((a8 * 3 >> 1) + STP[i]) & 1023] * 64) >> 14))) >> 8;
     addPx(STX[i], STY[i], b >> 1, b >> 1, b);
+    if (STX[i] + 1 < W) addPx(STX[i] + 1, STY[i], b >> 2, b >> 2, b >> 1); // two LEDs wide, so it is a dash and not a lone dot
   }
   for (let i = 0; i < 24; i++) {
     const b = (GLB[i] * (200 + ((SIN[((a8 * 7 >> 1) + GLP[i]) & 1023] * 56) >> 14))) >> 8;
     addPx(GLX[i], GLY[i], b, (b * 150) >> 8, (b * 60) >> 8);
+    if (GLX[i] + 1 < W) addPx(GLX[i] + 1, GLY[i], (b * 180) >> 8, (b * 90) >> 8, (b * 30) >> 8);
   }
   // the balloons, far to near
   for (let c = 0; c < 3; c++) for (let i = 0; i < NB; i++) if (BA[i] && BCLS[i] === c) drawBalloon(i);
