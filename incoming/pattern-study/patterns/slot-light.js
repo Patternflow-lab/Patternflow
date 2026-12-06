@@ -152,7 +152,7 @@ function newState() {
     sc: 0, // the scroll, 2^20 of a Q4 LED
     sd: new Uint32Array([0x13000000, 0x67000000, 0xb2000000]),
     nw: new Uint32Array([0, 0]), // where the haze has got to
-    cu: 40, wamp: 40, con: 120, nf: 256, slope: 40, hx: 20, hy: 90, bw: 6,
+    fog: 0, cu: 40, wamp: 40, con: 120, nf: 256, slope: 40, hx: 20, hy: 90, bw: 6,
     suni: 150, patch: 180, ambk: 90, warm: 235, evamp: 120, bhaze: 20, ngr: 20, gapmin: 60000000, gapspan: 50000000,
     ev: new Int32Array([-1, -1]),
     evt: 9000000,
@@ -211,6 +211,7 @@ export function update(dt, input, params) {
   st.patch = 120 + ((eq * 60) >> 8);
   st.ambk = 200 + ((eq * 110) >> 8);
   st.warm = 215 + ((eq * 40) >> 8);
+  st.fog = (aq * aq) >> 9;
   st.evamp = 60 + ((aq * 195) >> 8);
   st.bhaze = 4 + ((aq * 40) >> 8);
   st.ngr = 10 + ((aq * 34) >> 8);
@@ -349,7 +350,7 @@ export function draw(display, params) {
     const fx = gx & 15, fy = gy & 15;
     const xbg = hx + (((hy - y0) * slope) >> 8);
     const ax = x0 - xbg < 0 ? xbg - x0 : x0 - xbg;
-    const wd = bw + ((hy - y0) >> 5);
+    const wd = bw + ((hy - y0) >> 5) + (st.fog >> 4);
     if (ax >= wd) continue;
     const u = ((ax * 127) / wd) | 0;
     const lit = (PROF[u] * bi * clk) >> 16;
@@ -372,6 +373,7 @@ export function draw(display, params) {
     const inBeam = y >= yt && y <= hy;
     const xb = hx + (((hy - y) * slope) >> 8);
     const env = ENV[y];
+    const fw = st.fog;
     for (let x = 0; x < W; x++) {
       // which layer's wall this is, and how far into it
       let k = -1, d = 0, k0 = 0;
@@ -428,10 +430,18 @@ export function draw(display, params) {
         const ri = ((L * warm) >> 8) * 3;
         r = RAMP[ri]; g = RAMP[ri + 1]; b = RAMP[ri + 2];
       }
+      // sand in the air: a warm fog, hottest by the shaft, over everything but the nearest wall
+      if (fw && k !== 0) {
+        const pr = 100 - ((x - xb < 0 ? xb - x : x - xb) << 2);
+        const fi = (150 + (pr > 0 ? pr >> 1 : 0)) * 3;
+        r = (r * (256 - fw) + RAMP[fi] * fw) >> 8;
+        g = (g * (256 - fw) + RAMP[fi + 1] * fw) >> 8;
+        b = (b * (256 - fw) + RAMP[fi + 2] * fw) >> 8;
+      }
       // the shaft, in front of everything but the nearest wall
       if (inBeam && (k !== 0)) {
         const ax = x - xb < 0 ? xb - x : x - xb;
-        const wd = bw + ((hy - y) >> 5);
+        const wd = bw + ((hy - y) >> 5) + (st.fog >> 4);
         if (ax < wd) {
           const u = (ax * 127) / wd | 0;
           const nz = (NZ[((y * 1 - (wny >> 3)) & 63) * 64 + ((x + (wnx >> 4)) & 63)] + NZ[((((y * 2 - (wny >> 2)) >> 0) & 63) * 64) + (((x * 2) + (wnx >> 3)) & 63)]) >> 1;
