@@ -104,6 +104,7 @@ static uint8_t ALONG[4 * 128];
 static uint8_t FG[33 * 65];
 static int bx[5], by[5], bi[5], bs[5];
 static int shipOn, shipX, shipDir, shipOff, shipAcc, shipUs;
+static int RX2[W], MX2[W];  // the squared column distances to the lantern and to the moon, made once a frame
 static uint8_t* FB = nullptr;  // the shaded layer that stays from frame to frame, from PFMem
 static uint8_t* OB = nullptr;  // the same with the stars, tower, ship and lantern room over it, from PFMem
 static bool primed = false;
@@ -183,16 +184,9 @@ void setup() {
 }
 
 static inline int fogAt(int x, int y) {
-  const int i = x >> 1, j = y >> 1;
-  const int k = j * 33 + i;
-  const int a = FG[k];
-  if (x & 1) {
-    const int b = FG[k + 1];
-    if (y & 1) return (a + b + FG[k + 33] + FG[k + 34]) >> 2;
-    return (a + b) >> 1;
-  }
-  if (y & 1) return (a + FG[k + 33]) >> 1;
-  return a;
+  const int k = (y >> 1) * 33 + (x >> 1);
+  const int ox = x & 1, oy = (y & 1) * 33;
+  return (FG[k] + FG[k + ox] + FG[k + oy] + FG[k + ox + oy]) >> 2;  // the same as the four cases, written once
 }
 
 void update(float dt, const InputFrame& input) {
@@ -287,6 +281,8 @@ void update(float dt, const InputFrame& input) {
     const int gfq = 256 + ((SIN[(BQ_PH[i] >> 20) & 4095] * 100) >> 14);
     BGAIN[i] = (((((ph * (phi + 20)) >> 8) * (110 + ((tanq * 3) >> 2))) >> 8) * gfq) >> 8;
     uint8_t* al = ALONG;
+    // a beam's fall along its length is remade every fourth frame, a different beam each frame
+    if (primed && ((fcnt + i) & 3)) continue;
     for (int k = 0; k < 128; k++) {
       int den = n8 * 64 - k * sf;
       if (den < 2048) den = 2048;
@@ -359,11 +355,13 @@ void draw() {
   const int wsea = (int)(P[1] >> 16) * 2;
   const int mvf = clampi(phi, 40, 200);
   const int W0 = 20;
+  for (int x = 0; x < W; x++) { RX2[x] = (x - LX) * (x - LX); MX2[x] = (x - mx) * (x - mx); }
 
   // a LED is shaded every fourth frame and keeps what it had between
   const int fc = fcnt;
   for (int y = 0; y < H; y++) {
     const int ry = y - LY;
+    const int ry2 = ry * ry, mdy2 = (y - my) * (y - my);
     const bool sea = y >= yh;
     const int fa = sea ? 150 : 256;
     // the sky's and the sea's own colours at this row
@@ -384,7 +382,7 @@ void draw() {
       const int amb = (((((fogv * fogv) >> 8) + (fogv >> 2)) * (phi + 10)) >> 8) * fa >> 8;
       r += (amb * 66) >> 8; g += (amb * 124) >> 8; b += (amb * 162) >> 8;
       // the lantern's glow in the fog
-      const int d2 = rx * rx + ry * ry;
+      const int d2 = RX2[x] + ry2;
       const int gi = (d2 * gs) >> 8;
       if (gi < 1024) {
         const int gg = (((GLOWT[gi] * (phi + 50) * glowK) >> 16) * (110 + fogv)) >> 8;
@@ -392,8 +390,7 @@ void draw() {
       }
       // the moon, through the fog, and the fog it lights
       {
-        const int mdx = x - mx, mdy = y - my;
-        const int mi = mdx * mdx + mdy * mdy;
+        const int mi = MX2[x] + mdy2;
         if (!sea && mi < 1024) {
           const int mg = (MOONT[mi] * mv) >> 8;
           r += (mg * 110) >> 8; g += (mg * 128) >> 8; b += (mg * 160) >> 8;

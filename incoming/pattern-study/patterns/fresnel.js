@@ -243,6 +243,8 @@ export function update(dt, input, params) {
     const gfq = 256 + ((SIN[(st.bq[i] >>> 20) & 4095] * 100) >> 14);
     st.BGAIN[i] = (((((ph * (st.phi + 20)) >> 8) * (110 + ((st.tanq * 3) >> 2))) >> 8) * gfq) >> 8;
     const al = st.ALONG;
+    // a beam's fall along its length is remade every fourth frame, a different beam each frame
+    if (st.primed && ((st.fc + i) & 3)) continue;
     for (let k = 0; k < 128; k++) {
       let den = n8 * 64 - k * sf;
       if (den < 2048) den = 2048;
