@@ -237,7 +237,7 @@ function newState() {
   return {
     init: false,
     lq: 128, bq: 128, aq: 128, dq: 15,
-    p1: 0, p2: 0, p3: 0, p4: 0, p5: 0, p6: 0, p7: 0, p8: 0, p9: 0,
+    p1: 0, p2: 0, p3: 0, p4: 0, p5: 0, p6: 0, p7: 0, p8: 0, p9: 0, pa: 0, pb: 0,
     px: 128, py: 256, cq: 0, sq: 0, ia: 1, ib: 1, i0: 255, rb: 40,
     top: 0, pan: -1, panLen: 0, panDir: 1, panDone: 0, pw: 0,
     fa: -1, fw: 0, fe: 0, fv: 0,
@@ -269,6 +269,8 @@ function init(st) {
   st.p7 = 0;
   st.p8 = 0x6000000;
   st.p9 = 0x3100000;
+  st.pa = 0x5c00000;
+  st.pb = 0xa100000;
   for (let y = 0; y < H; y++) genRow(st, st.top + y, y);
   st.init = true;
   // the beam has been moving a while: let the phosphor remember where
@@ -289,16 +291,20 @@ function advance(st, us) {
   st.p7 = add(st.p7, 13000);
   st.p8 = add(st.p8, 97);
   st.p9 = add(st.p9, 227);
+  st.pa = add(st.pa, 89);
+  st.pb = add(st.pb, 263);
   st.us = us;
   st.fresh = true;
   // where the beam is, in quarter LEDs, and how it leans
   const S = SIN;
-  st.px = 128 + ((S[st.p1 >>> 20] * 72 + S[st.p2 >>> 20] * 36 + S[st.p3 >>> 20] * 16) >> 14) + ((S[st.p7 >>> 20] * 2) >> 14);
-  st.py = 256 + ((S[st.p4 >>> 20] * 150 + S[st.p5 >>> 20] * 72 + S[st.p6 >>> 20] * 30) >> 14) + ((S[(st.p7 >>> 20) + 700 & 4095] * 2) >> 14);
+  st.px = 128 + ((S[st.p1 >>> 20] * 52 + S[st.p2 >>> 20] * 24 + S[st.p3 >>> 20] * 12) >> 14) + ((S[st.p7 >>> 20] * 2) >> 14);
+  st.py = 256 + ((S[st.p4 >>> 20] * 112 + S[st.p5 >>> 20] * 50 + S[st.p6 >>> 20] * 22) >> 14) + ((S[(st.p7 >>> 20) + 700 & 4095] * 2) >> 14);
   const a = 512 + ((S[st.p8 >>> 20] * 400) >> 14);
   st.cq = S[(a + 1024) & 4095] >> 6;
   st.sq = S[a & 4095] >> 6;
-  const r4 = 36 + ((st.bq * 80) >> 8) + ((st.bq * st.bq * 64) >> 16);
+  // the lamp drifts nearer and farther from the wall
+  const wob = 256 + ((S[st.pa >>> 20] * 56 + S[st.pb >>> 20] * 30) >> 14);
+  const r4 = ((36 + ((st.bq * 80) >> 8) + ((st.bq * st.bq * 64) >> 16)) * wob) >> 8;
   const r1 = (r4 * 333) >> 8;
   const r2 = (r4 * 218) >> 8;
   st.ia = Math.floor((255 * 65536) / (r1 * r1));
@@ -370,14 +376,14 @@ export function update(dt, input, params) {
     }
     if (st.pan >= D && st.panDone >= st.panLen) {
       st.pan = -1;
-      st.pw = 20000000 + frac(rnd32(), 30000000);
+      st.pw = 5000000 + frac(rnd32(), 11000000);
     }
   } else {
     st.pw -= us;
     if (st.pw <= 0) {
       const a = rnd32();
       st.panLen = 80 + frac(a, 160);
-      st.panDir = (a & 1) !== 0 ? 1 : -1;
+      st.panDir = 1;
       st.panDone = 0;
       st.pan = 0;
     }

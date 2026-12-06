@@ -114,7 +114,7 @@ uint8_t AMB[256 * 3];
 // ---------------------------------------------------------------- state
 bool inited = false;
 int lq = 128, bq = 128, aq = 128, dq = 15;
-uint32_t p1 = 0, p2 = 0, p3 = 0, p4 = 0, p5 = 0, p6 = 0, p7 = 0, p8 = 0, p9 = 0;
+uint32_t p1 = 0, p2 = 0, p3 = 0, p4 = 0, p5 = 0, p6 = 0, p7 = 0, p8 = 0, p9 = 0, pa = 0, pb = 0;
 int px = 128, py = 256, cq = 0, sq = 0, ia = 1, ib = 1, i0 = 255, rb = 40;
 int top = 0, pan = -1, panLen = 0, panDir = 1, panDone = 0, pw = 0;
 int fa = -1, fw = 0, fe = 0, fv = 0;
@@ -264,14 +264,18 @@ static void advance(int us) {
   p7 += (uint32_t)us * 13000u;
   p8 += (uint32_t)us * 97u;
   p9 += (uint32_t)us * 227u;
+  pa += (uint32_t)us * 89u;
+  pb += (uint32_t)us * 263u;
   fresh = true;
   // where the beam is, in quarter LEDs, and how it leans
-  px = 128 + ((SIN[p1 >> 20] * 72 + SIN[p2 >> 20] * 36 + SIN[p3 >> 20] * 16) >> 14) + ((SIN[p7 >> 20] * 2) >> 14);
-  py = 256 + ((SIN[p4 >> 20] * 150 + SIN[p5 >> 20] * 72 + SIN[p6 >> 20] * 30) >> 14) + ((SIN[((p7 >> 20) + 700u) & 4095u] * 2) >> 14);
+  px = 128 + ((SIN[p1 >> 20] * 52 + SIN[p2 >> 20] * 24 + SIN[p3 >> 20] * 12) >> 14) + ((SIN[p7 >> 20] * 2) >> 14);
+  py = 256 + ((SIN[p4 >> 20] * 112 + SIN[p5 >> 20] * 50 + SIN[p6 >> 20] * 22) >> 14) + ((SIN[((p7 >> 20) + 700u) & 4095u] * 2) >> 14);
   const int a = 512 + ((SIN[p8 >> 20] * 400) >> 14);
   cq = SIN[(a + 1024) & 4095] >> 6;
   sq = SIN[a & 4095] >> 6;
-  const int r4 = 36 + ((bq * 80) >> 8) + ((bq * bq * 64) >> 16);
+  // the lamp drifts nearer and farther from the wall
+  const int wob = 256 + ((SIN[pa >> 20] * 56 + SIN[pb >> 20] * 30) >> 14);
+  const int r4 = ((36 + ((bq * 80) >> 8) + ((bq * bq * 64) >> 16)) * wob) >> 8;
   const int r1 = (r4 * 333) >> 8;
   const int r2 = (r4 * 218) >> 8;
   ia = (255 * 65536) / (r1 * r1);
@@ -350,6 +354,8 @@ static void init() {
   p7 = 0;
   p8 = 0x6000000u;
   p9 = 0x3100000u;
+  pa = 0x5c00000u;
+  pb = 0xa100000u;
   pan = -1;
   fa = -1;
   fe = 0;
@@ -415,14 +421,14 @@ void update(float dt, const InputFrame& input) {
     }
     if (pan >= D && panDone >= panLen) {
       pan = -1;
-      pw = 20000000 + frac(esp_random(), 30000000);
+      pw = 5000000 + frac(esp_random(), 11000000);
     }
   } else {
     pw -= us;
     if (pw <= 0) {
       const uint32_t a = esp_random();
       panLen = 80 + frac(a, 160);
-      panDir = (a & 1u) != 0 ? 1 : -1;
+      panDir = 1;
       panDone = 0;
       pan = 0;
     }
