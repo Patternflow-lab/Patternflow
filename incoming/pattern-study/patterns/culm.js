@@ -113,6 +113,9 @@ const NF = 49; // stems 0..48 are the three far ranks, drawn into BGFB; the rest
 // per-frame values the row functions read
 let LJX = 0;
 let PM = 0;
+// the leaf fall: ten leaves that let go one after another once every 148 seconds and drift down through the grove
+const NLF = 10;
+const LX = new Int32Array(NLF), LR = new Int32Array(NLF), LP = new Int32Array(NLF);
 let SX = 0, SY = 0, GK = 0, BK = 0, BP1 = 0, BP2 = 0, RDY2 = 0, RRCP = 0, RRB = 0;
 
 let rs = 1;
@@ -243,6 +246,11 @@ function build(seed) {
     PA0[i] = ((rnd() & 1023) << 22) >>> 0;
     PB0[i] = ((rnd() & 1023) << 22) >>> 0;
   }
+  for (let i = 0; i < NLF; i++) {
+    LX[i] = 4 + (rnd() % 56);
+    LR[i] = i * 120 + (rnd() % 90);
+    LP[i] = rnd() & 1023;
+  }
 }
 
 function newState() {
@@ -250,7 +258,7 @@ function newState() {
     built: false,
     sun1: 0x20000000, sun2: 0x70000000, hz1: 0x10000000, hz2: 0x90000000,
     g0: 0x30000000, g1: 0x80000000, g2: 0xc0000000, e0: 0x10000000, e1: 0x60000000, e2: 0xa0000000,
-    tb: 0, bm1: 0, bm2: 0x40000000, mc: 0,
+    tb: 0, bm1: 0, bm2: 0x40000000, mc: 0, lf: 0xf1f00000,
     acc: 0, pal: -1, fr: 0, primed: false,
     grove: 256, gust: 128, haze: 128, sun: 15,
   };
@@ -326,6 +334,7 @@ export function update(dt, input, params) {
   st.bm1 = (st.bm1 + Math.imul(us, 7)) >>> 0;
   st.bm2 = (st.bm2 - Math.imul(us, 5)) >>> 0;
   st.mc = (st.mc + us) >>> 0;
+  st.lf = (st.lf + Math.imul(us, 29)) >>> 0;
 
   st.fr = (st.fr + 1) | 0;
   st.acc += us;
@@ -534,5 +543,24 @@ export function draw(display, params) {
   for (let y = 0; y < H; y++) {
     let f = y * W * 3;
     for (let x = 0; x < W; x++, f += 3) display.setPixel(x, y, FB[f], FB[f + 1], FB[f + 2]);
+  }
+  // the leaf fall: a dark leaf with a bright glint, over the picture and not in it
+  const u = st.lf >>> 18;
+  for (let i = 0; i < NLF; i++) {
+    const a = (u - LR[i]) & 16383;
+    if (a >= 1500) continue;
+    const ly = (a * 85) >> 10;
+    const lx = LX[i] + ((SIN[(a * 3 + LP[i]) & 1023] * (4 + (i & 3))) >> 14) + ((a * st.gust) >> 14);
+    const wide = (a >> 5) & 1;
+    const lw = wide ? 3 : 2, lh = wide ? 2 : 3;
+    for (let dy = 0; dy < lh; dy++)
+      for (let dx = 0; dx < lw; dx++) {
+        const px = lx + dx, py = ly + dy;
+        if (px < 0 || px >= W || py < 0 || py >= H) continue;
+        if (dx === lw - 1 && dy === lh - 1) continue;
+        const f = (py * W + px) * 3;
+        if (dx === 0 && dy === 0) display.setPixel(px, py, Math.min(255, (FB[f] >> 1) + 70), Math.min(255, (FB[f + 1] >> 1) + 80), (FB[f + 2] >> 1) + 10);
+        else display.setPixel(px, py, FB[f] >> 2, FB[f + 1] >> 2, FB[f + 2] >> 2);
+      }
   }
 }

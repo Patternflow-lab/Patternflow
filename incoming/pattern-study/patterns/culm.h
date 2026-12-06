@@ -91,6 +91,9 @@ int32_t NV[9];
 uint32_t MA[81], MB[81], PA0[81], PB0[81];
 uint32_t mc = 0u;
 int PM = 0;
+constexpr int NLF = 10;
+int32_t LX[NLF], LR[NLF], LP[NLF];
+uint32_t lf = 0xf1f00000u;
 uint8_t HR[256];
 uint8_t HG[256];
 uint8_t HB[256];
@@ -239,6 +242,11 @@ void build(uint32_t seed) {
     PA0[i] = (rnd() & 1023u) << 22;
     PB0[i] = (rnd() & 1023u) << 22;
   }
+  for (int i = 0; i < NLF; i++) {
+    LX[i] = 4 + (int)(rnd() % 56u);
+    LR[i] = i * 120 + (int)(rnd() % 90u);
+    LP[i] = (int)(rnd() & 1023u);
+  }
 }
 
 // one physics step of 8 ms: the wind at each stem, then its oscillator
@@ -315,6 +323,7 @@ void update(float dt, const InputFrame& input) {
   bm1 += us * 7u;
   bm2 -= us * 5u;
   mc += us;
+  lf += us * 29u;
 
   fr++;
   acc += (int)us;
@@ -518,6 +527,28 @@ void draw() {
   for (int y = 0; y < FRAME_H; y++) {
     int f = y * FRAME_W * 3;
     for (int x = 0; x < FRAME_W; x++, f += 3) PFCanvas::setPixel(x, y, FB[f], FB[f + 1], FB[f + 2]);
+  }
+  const int u = (int)(lf >> 18);
+  for (int i = 0; i < NLF; i++) {
+    const int a = (u - LR[i]) & 16383;
+    if (a >= 1500) continue;
+    const int ly = (a * 85) >> 10;
+    const int lx = LX[i] + ((SIN[(a * 3 + LP[i]) & 1023] * (4 + (i & 3))) >> 14) + ((a * gust) >> 14);
+    const int wide = (a >> 5) & 1;
+    const int lw = wide ? 3 : 2, lh = wide ? 2 : 3;
+    for (int dy = 0; dy < lh; dy++)
+      for (int dx = 0; dx < lw; dx++) {
+        const int px = lx + dx, py = ly + dy;
+        if (px < 0 || px >= FRAME_W || py < 0 || py >= FRAME_H) continue;
+        if (dx == lw - 1 && dy == lh - 1) continue;
+        const int f = (py * FRAME_W + px) * 3;
+        if (dx == 0 && dy == 0) {
+          const int r = (FB[f] >> 1) + 70, g = (FB[f + 1] >> 1) + 80, b = (FB[f + 2] >> 1) + 10;
+          PFCanvas::setPixel(px, py, r > 255 ? 255 : r, g > 255 ? 255 : g, b);
+        } else {
+          PFCanvas::setPixel(px, py, FB[f] >> 2, FB[f + 1] >> 2, FB[f + 2] >> 2);
+        }
+      }
   }
   PFCanvas::present();
 }
