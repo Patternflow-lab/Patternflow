@@ -210,13 +210,13 @@ void update(float dt, const InputFrame& input) {
   ph[5] += (uint32_t)ue * 328u;
   ph[6] += (uint32_t)ue * 105u;
   ph[7] += (uint32_t)ue * 70u;
-  const int hxr = (90 * SIN[ph[0] >> 20] + 60 * SIN[ph[1] >> 20] + 25 * SIN[ph[2] >> 20]) >> 14;
-  const int hyr = (140 * SIN[ph[3] >> 20] + 60 * SIN[ph[4] >> 20] + 20 * SIN[ph[5] >> 20]) >> 14;
+  const int hxr = (90 * SIN[ph[0] >> 20] + 60 * SIN[ph[1] >> 20] + 25 * SIN[ph[2] >> 20]) >> 12;  // positions run in quarters of a unit, so the sum of a few slow terms steps a quarter at a time
+  const int hyr = (140 * SIN[ph[3] >> 20] + 60 * SIN[ph[4] >> 20] + 20 * SIN[ph[5] >> 20]) >> 12;
   hx = (hxr * amp) >> 8;
   hy = (hyr * amp) >> 8;
   // the glint the polish throws, on a path of its own
-  hsx = (150 * SIN[ph[6] >> 20]) >> 14;
-  hsy = (190 * SIN[ph[7] >> 20]) >> 14;
+  hsx = (150 * SIN[ph[6] >> 20]) >> 12;
+  hsy = (190 * SIN[ph[7] >> 20]) >> 12;
 
   // now and then the stone is rocked and the flash runs across it
   evt -= ue;
@@ -224,8 +224,8 @@ void update(float dt, const InputFrame& input) {
     evk++;
     const uint32_t hh = hsh((uint32_t)evk, seed ^ 0x1b873593u);
     const int a = (int)(hh & 4095u);
-    evx = (SIN[(a + 1024) & 4095] * 190) >> 14;
-    evy = (SIN[a] * 190) >> 14;
+    evx = (SIN[(a + 1024) & 4095] * 190) >> 12;
+    evy = (SIN[a] * 190) >> 12;
     eve = 0;
     evt = 45000000 + (int)(((int64_t)(hh >> 8) * 70000000) / 16777216);
   }
@@ -262,8 +262,8 @@ void draw() {
       const int db = SIN[((uint32_t)tI * (ra + 53u) + pa + 0x2a000000u) >> 20];
       SX[c] = (int16_t)(((ci - 1) << 8) + 40 + ((JX[c] * 176) >> 8) + ((sa * 18) >> 14));
       SY[c] = (int16_t)(((cj - 1) << 8) + 40 + ((JY[c] * 176) >> 8) + ((sb * 18) >> 14));
-      DX[c] = (int16_t)((((int)D0X[c] - 128) * 282 >> 8) + ((da * 82) >> 14));
-      DY[c] = (int16_t)((((int)D0Y[c] - 128) * 282 >> 8) + ((db * 82) >> 14));
+      DX[c] = (int16_t)((((int)D0X[c] - 128) * 282 >> 6) + ((da * 82) >> 12));
+      DY[c] = (int16_t)((((int)D0Y[c] - 128) * 282 >> 6) + ((db * 82) >> 12));
     }
   }
 
@@ -303,10 +303,10 @@ void draw() {
     }
   }
 
-  for (int x = 0; x < W; x++) XQ[x] = (((x - 32) * kxq) >> 4) - hx;
+  for (int x = 0; x < W; x++) XQ[x] = (((x - 32) * kxq) >> 2) - hx;
   for (int y = 0; y < H; y++) {
     const int V = (y * invH) >> 8;
-    const int Nyr = ((y - 64) * kyq) >> 4;
+    const int Nyr = ((y - 64) * kyq) >> 2;
     const int Ny = Nyr - hy;
     const int sy = Nyr - hsy;
     const int sy4 = 4 * sy * sy;
@@ -321,7 +321,7 @@ void draw() {
         sx0 = SX[c1];
         dxr = DX[c1];
         gxa = GXA[c1];
-        ey = Ny + DY[c1] + ((GYA[c1] * (V - SY[c1])) >> 8);
+        ey = Ny + DY[c1] + ((GYA[c1] * (V - SY[c1])) >> 6);
         ey2 = ey * ey;
         ep = ey * 154;
         ltc = LTC[c1];
@@ -330,28 +330,27 @@ void draw() {
         const int bs = BSC[c1];
         br = (bR * bs) >> 8; bg = (bG * bs) >> 8; bb = (bB * bs) >> 8;
       }
-      const int ex = XQ[x] + dxr + ((gxa * (U - sx0)) >> 8);
+      const int ex = XQ[x] + dxr + ((gxa * (U - sx0)) >> 6);
       const int m = ex * ex + ey2;
       int r = br, g = bg, b = bb;
-      if (m < 16384) {
+      if (m < 262144) {
         // and glowing round the flash
-        const int bw = (BUMP[m >> 6] * bam) >> 8;
+        const int bw = (BUMP[m >> 10] * bam) >> 8;
         r += (bw * 70) >> 8; g += (bw * 90) >> 8; b += (bw * 130) >> 8;
       }
-      if (m < 38200) {
-        const int idx = (m * fq) >> 14;
+      if (m < 611200) {
+        const int idx = (m * fq) >> 18;
         if (idx < 256) {
           const int I = (BUMP[idx] * SEAM[E8[yo + x]]) >> 8;
-          const int ps = (ex * 205 + ep) >> 8;
-          int li = ltc - ((ps * 300) >> 8) + ((cg * (U - sx0)) >> 8);
+          int li = ltc - (((ex * 205 + ep) * 300) >> 18) + ((cg * (U - sx0)) >> 8);
           li = li < 0 ? 0 : (li > 255 ? 255 : li);
           r += (PW[li * 3] * I) >> 8; g += (PW[li * 3 + 1] * I) >> 8; b += (PW[li * 3 + 2] * I) >> 8;
         }
       }
       // and the polish's glint, over everything
-      if (sy4 < 1024) {
+      if (sy4 < 16384) {
         const int sx = XQ[x] + hx - hsx;
-        const int ms = (sx * sx + sy4) >> 2;
+        const int ms = (sx * sx + sy4) >> 6;
         if (ms < 256) {
           const int gb = BUMP[ms];
           const int gl = (((gb * gb) >> 8) * sgl) >> 8;

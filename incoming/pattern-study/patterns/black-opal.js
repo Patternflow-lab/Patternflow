@@ -207,13 +207,13 @@ export function update(dt, input, params) {
   st.ph[6] = add(st.ph[6], 105);
   st.ph[7] = add(st.ph[7], 70);
   const sn = (i) => SIN[st.ph[i] >>> 20];
-  const hxr = (90 * sn(0) + 60 * sn(1) + 25 * sn(2)) >> 14;
-  const hyr = (140 * sn(3) + 60 * sn(4) + 20 * sn(5)) >> 14;
+  const hxr = (90 * sn(0) + 60 * sn(1) + 25 * sn(2)) >> 12; // positions run in quarters of a unit, so the sum of a few slow terms steps a quarter at a time
+  const hyr = (140 * sn(3) + 60 * sn(4) + 20 * sn(5)) >> 12;
   st.hx = (hxr * amp) >> 8;
   st.hy = (hyr * amp) >> 8;
   // the glint the polish throws, on a path of its own
-  st.hsx = (150 * sn(6)) >> 14;
-  st.hsy = (190 * sn(7)) >> 14;
+  st.hsx = (150 * sn(6)) >> 12;
+  st.hsy = (190 * sn(7)) >> 12;
 
   // now and then the stone is rocked and the flash runs across it
   st.evt -= ue;
@@ -221,8 +221,8 @@ export function update(dt, input, params) {
     st.evk++;
     const hh = hsh(st.evk, st.seed ^ 0x1b873593);
     const a = hh & 4095;
-    st.evx = (SIN[(a + 1024) & 4095] * 190) >> 14;
-    st.evy = (SIN[a] * 190) >> 14;
+    st.evx = (SIN[(a + 1024) & 4095] * 190) >> 12;
+    st.evy = (SIN[a] * 190) >> 12;
     st.eve = 0;
     st.evt = 45000000 + Math.floor(((hh >>> 8) * 70000000) / 16777216);
   }
@@ -260,8 +260,8 @@ export function draw(display, params) {
       const da = SIN[(Math.imul(T, rb + 37) + pb + 0x55000000) >>> 20], db = SIN[(Math.imul(T, ra + 53) + pa + 0x2a000000) >>> 20];
       SX[c] = ((ci - 1) << 8) + 40 + ((JX[c] * 176) >> 8) + ((sa * 18) >> 14);
       SY[c] = ((cj - 1) << 8) + 40 + ((JY[c] * 176) >> 8) + ((sb * 18) >> 14);
-      DX[c] = (((D0X[c] - 128) * 282) >> 8) + ((da * 82) >> 14);
-      DY[c] = (((D0Y[c] - 128) * 282) >> 8) + ((db * 82) >> 14);
+      DX[c] = (((D0X[c] - 128) * 282) >> 6) + ((da * 82) >> 12);
+      DY[c] = (((D0Y[c] - 128) * 282) >> 6) + ((db * 82) >> 12);
     }
   }
 
@@ -301,10 +301,10 @@ export function draw(display, params) {
     }
   }
 
-  for (let x = 0; x < W; x++) XQ[x] = (((x - 32) * kxq) >> 4) - hx;
+  for (let x = 0; x < W; x++) XQ[x] = (((x - 32) * kxq) >> 2) - hx;
   for (let y = 0; y < H; y++) {
     const V = (y * invH) >> 8;
-    const Nyr = ((y - 64) * kyq) >> 4;
+    const Nyr = ((y - 64) * kyq) >> 2;
     const Ny = Nyr - hy;
     const sy = Nyr - hsy;
     const sy4 = 4 * sy * sy;
@@ -319,7 +319,7 @@ export function draw(display, params) {
         sx0 = SX[c1];
         dxr = DX[c1];
         gxa = GXA[c1];
-        ey = Ny + DY[c1] + ((GYA[c1] * (V - SY[c1])) >> 8);
+        ey = Ny + DY[c1] + ((GYA[c1] * (V - SY[c1])) >> 6);
         ey2 = ey * ey;
         ep = ey * 154;
         ltc = LTC[c1];
@@ -328,28 +328,27 @@ export function draw(display, params) {
         const bs = BSC[c1];
         br = (bR * bs) >> 8; bg = (bG * bs) >> 8; bb = (bB * bs) >> 8;
       }
-      const ex = XQ[x] + dxr + ((gxa * (U - sx0)) >> 8);
+      const ex = XQ[x] + dxr + ((gxa * (U - sx0)) >> 6);
       const m = ex * ex + ey2;
       let r = br, g = bg, b = bb;
-      if (m < 16384) {
+      if (m < 262144) {
         // and glowing round the flash
-        const bw = (BUMP[m >> 6] * bam) >> 8;
+        const bw = (BUMP[m >> 10] * bam) >> 8;
         r += (bw * 70) >> 8; g += (bw * 90) >> 8; b += (bw * 130) >> 8;
       }
-      if (m < 38200) {
-        const idx = (m * fq) >> 14;
+      if (m < 611200) {
+        const idx = (m * fq) >> 18;
         if (idx < 256) {
           const I = (BUMP[idx] * SEAM[E8[yo + x]]) >> 8;
-          const ps = (ex * 205 + ep) >> 8;
-          let li = ltc - ((ps * 300) >> 8) + ((cg * (U - sx0)) >> 8);
+          let li = ltc - ((((ex * 205 + ep) * 300) >> 18)) + ((cg * (U - sx0)) >> 8);
           li = li < 0 ? 0 : li > 255 ? 255 : li;
           r += (PW[li * 3] * I) >> 8; g += (PW[li * 3 + 1] * I) >> 8; b += (PW[li * 3 + 2] * I) >> 8;
         }
       }
       // and the polish's glint, over everything
-      if (sy4 < 1024) {
+      if (sy4 < 16384) {
         const sx = XQ[x] + hx - hsx;
-        const ms = (sx * sx + sy4) >> 2;
+        const ms = (sx * sx + sy4) >> 6;
         if (ms < 256) {
           const gb = BUMP[ms];
           const gl = (((gb * gb) >> 8) * sgl) >> 8;
