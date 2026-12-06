@@ -22,7 +22,7 @@
 //
 // The draught. One or two gusts at a time cross the bed along one of eight directions. A gust has a sharp front and a long tail; it lights the cracks at once and warms every lump it passes, so a bright band runs over the bed and leaves an afterglow that fades over a few seconds.
 //
-// The rare things. Every half minute or so one big lump collapses: it goes white-hot, its whole top glows, the lumps around it warm up, and it throws a handful of sparks that rise, slow, and cool through yellow and orange to red. Smaller sparks pop from hot lumps between the collapses. Above the bed a smoke of two noises rises and is lit from below by the heat of the far rows.
+// The rare things. Every half minute or so one big lump collapses: it goes white-hot, its whole top glows, the lumps around it warm up, and it throws a handful of sparks that rise and cool through yellow and orange to red. Smaller sparks pop from hot lumps between the collapses. Above the bed a smoke of two noises rises and is lit from below by the heat of the far rows.
 //
 // The device twin, ember-bed.h, draws the same frames: every clock is a 32-bit integer in microseconds, the lumps step in fixed 20 ms steps in integers, and the one random draw is made by esp_random() where this draws Math.random().
 
