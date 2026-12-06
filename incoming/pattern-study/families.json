@@ -840,5 +840,6 @@
   "liftbank": { "label": "엘리베이터 군관리", "color": "#e6d26a" },
   "brilliantcut": { "label": "브릴리언트 컷", "color": "#d2e2ff" },
   "sidewinder": { "label": "모래 위 뱀 걸음", "color": "#c98b5e" },
-  "rayaurora": { "label": "오로라 광선 시트", "color": "#58e0a8" }
+  "rayaurora": { "label": "오로라 광선 시트", "color": "#58e0a8" },
+  "nightwater": { "label": "밤 물가 반영", "color": "#f0a45c" }
 }
