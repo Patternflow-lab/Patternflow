@@ -60,6 +60,7 @@ int16_t FLM[256 * 3];
 const int8_t SEQ[32] = {0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 2, 3, 0, 3, 2, 3, 1, 3, 0, 3, 1, 3, 0, 3, 0, 1, 3, 1, 0, 1, 3, 1};
 const int CB[3] = {150, 205, 256};
 const int WSH[3] = {1, 2, 4};
+const int WAMP[3] = {4, 8, 10};
 static uint8_t* FB = nullptr;  // the frame as it is built, from PFMem
 int16_t STX[20], STY[20], STB[20], STP[20];
 int16_t GLX[24], GLY[24], GLB[24], GLP[24];
@@ -215,7 +216,7 @@ void spawn(int i, bool initial) {
   BW[i] = cls == 0 ? 5 + rr(3) : cls == 1 ? 9 + rr(4) : 15 + rr(6);
   BHUE[i] = rr(256);
   BPT[i] = rr(4);
-  BOFF1[i] = 40 + rr(90);
+  BOFF1[i] = 22 + (rr(90) >> 1);
   BOFF2[i] = 90 + rr(120);
   BPH[i] = rr(1024);
   BTH[i] = rr(65536);
@@ -252,7 +253,7 @@ void spawn(int i, bool initial) {
     BY[i] = BYT[i];
     if (initial) BX[i] = (6 + rr(52)) << 8;
     else {
-      const int wm = ((BW[i] * 400) >> 8) + 6;
+      const int wm = ((BW[i] * m3) >> 8) + 3;
       BX[i] = dir > 0 ? -(wm * 256) : (FRAME_W + wm) * 256;
     }
   }
@@ -293,7 +294,8 @@ void step() {
       }
     } else if (a == 2) {
       const int bob = (SIN[(((age * 3) >> 4) + BPH[i]) & 1023] * 768) >> 14;
-      const int tgt = BYT[i] + bob - ((BHL[i] * 1024) >> 16);
+      const int wander = (SIN[((((age * 5) >> 6) + BPH[i] * 3) & 1023)] * WAMP[cls]) >> 6;
+      const int tgt = BYT[i] + bob + wander - ((BHL[i] * 1024) >> 16);
       int dy = (tgt - BY[i]) >> 6;
       dy = dy > 8 ? 8 : dy < -8 ? -8 : dy;
       BY[i] += dy;
@@ -306,7 +308,7 @@ void step() {
       }
     }
     const int x = BX[i] >> 8;
-    const int wm = ((BW[i] * 400) >> 8) + 8;
+    const int wm = ((BW[i] * m3) >> 8) + 4;
     if ((x < -wm && BVX[i] < 0) || (x > FRAME_W + wm && BVX[i] > 0)) {
       BA[i] = 0;
       continue;
@@ -425,14 +427,14 @@ void drawBalloon(int i) {
   const int ym = (BY[i] + 128) >> 8;
   const int top = ym - Hh;
   const int h0 = (BHUE[i] + hk) & 255;
-  const int h1 = (h0 + BOFF1[i]) & 255, h2 = (h0 + BOFF2[i]) & 255;
+  const int h1 = (h0 + BOFF1[i]) & 255, h2 = (h0 + ((BOFF2[i] - 90) >> 3) - 6) & 255;
   COLR[0] = HUE[h0 * 3]; COLG[0] = HUE[h0 * 3 + 1]; COLB[0] = HUE[h0 * 3 + 2];
   COLR[1] = HUE[h1 * 3]; COLG[1] = HUE[h1 * 3 + 1]; COLB[1] = HUE[h1 * 3 + 2];
   COLR[2] = 255; COLG[2] = 214; COLB[2] = 150;
-  COLR[3] = (HUE[h2 * 3] * 90) >> 8; COLG[3] = (HUE[h2 * 3 + 1] * 90) >> 8; COLB[3] = (HUE[h2 * 3 + 2] * 90) >> 8;
+  COLR[3] = (HUE[h2 * 3] * 105) >> 8; COLG[3] = (HUE[h2 * 3 + 1] * 105) >> 8; COLB[3] = (HUE[h2 * 3 + 2] * 105) >> 8;
   {
     const int R = RH[cls];
-    const int ha = ((amb + ((gl * 3) >> 2)) * bsf) >> 8;
+    const int ha = (((amb >> 1) + (gl >> 1)) * bsf) >> 8;
     const int ar = (COLR[0] + COLR[1] + 255) / 3, ag = (COLG[0] + COLG[1] + 190) / 3, ab = (COLB[0] + COLB[1] + 120) / 3;
     const int hr = (ar * ha) >> 8, hg = (ag * ha) >> 8, hb = (ab * ha) >> 8;
     const int16_t* hal = HAL[cls];
@@ -455,7 +457,7 @@ void drawBalloon(int i) {
       }
     }
   }
-  const int pt = BPT[i] * 8, th = BTH[i] >> 6;
+  const int pt = BPT[i] * 8, th = BTH[i] >> 6, ambc = amb + (amb >> 1);
   const int ya = top < 0 ? 0 : top, yb = ym > FRAME_H - 1 ? FRAME_H - 1 : ym;
   for (int y = ya; y <= yb; y++) {
     const int v = ((y - top) * 255) / Hh;
@@ -472,7 +474,7 @@ void drawBalloon(int i) {
       const int phi = u < 0 ? -ASQ[au] : ASQ[au];
       const int idx = (((phi + th) & 1023) * G) >> 10;
       const int slot = SEQ[pt + (idx & 7)];
-      const int lum = (((amb + ((gl * lv) >> 8)) * LE[au]) >> 8) * bsf >> 8;
+      const int lum = (((ambc + ((gl * lv) >> 8)) * LE[au]) >> 8) * bsf >> 8;
       const int core = ((((gl * gl) >> 8) * cv >> 8) * (256 - au) >> 8) * bsf >> 8;
       const int r = ((COLR[slot] * lum) >> 8) + ((core * 255) >> 8);
       const int g = ((COLG[slot] * lum) >> 8) + ((core * 200) >> 8);

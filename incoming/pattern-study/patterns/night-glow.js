@@ -77,6 +77,7 @@ const FLM = new Int32Array(256 * 3); // flame colour by how far down
 const SEQ = [0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 2, 3, 0, 3, 2, 3, 1, 3, 0, 3, 1, 3, 0, 3, 0, 1, 3, 1, 0, 1, 3, 1];
 const CB = [150, 205, 256]; // how bright the cloth is by size class
 const WSH = [1, 2, 4];
+const WAMP = [4, 8, 10]; // how far a balloon wanders up and down over minutes, LEDs
 const FB = new Uint8Array(W * H * 3);
 const STX = new Int32Array(20), STY = new Int32Array(20), STB = new Int32Array(20), STP = new Int32Array(20);
 const GLX = new Int32Array(24), GLY = new Int32Array(24), GLB = new Int32Array(24), GLP = new Int32Array(24);
@@ -234,7 +235,7 @@ function spawn(i, initial) {
   BW[i] = cls === 0 ? 5 + rr(3) : cls === 1 ? 9 + rr(4) : 15 + rr(6);
   BHUE[i] = rr(256);
   BPT[i] = rr(4);
-  BOFF1[i] = 40 + rr(90);
+  BOFF1[i] = 22 + (rr(90) >> 1);
   BOFF2[i] = 90 + rr(120);
   BPH[i] = rr(1024);
   BTH[i] = rr(65536);
@@ -263,7 +264,7 @@ function spawn(i, initial) {
     BY[i] = BYT[i];
     if (initial) BX[i] = (6 + rr(52)) << 8;
     else {
-      const wm = ((BW[i] * 400) >> 8) + 6;
+      const wm = ((BW[i] * st.m3) >> 8) + 3;
       BX[i] = dir > 0 ? -wm << 8 : (W + wm) << 8;
     }
   }
@@ -308,7 +309,8 @@ function step() {
       }
     } else if (a === 2) {
       const bob = (SIN[((((age * 3) >> 4) + BPH[i]) & 1023)] * 768) >> 14;
-      const tgt = BYT[i] + bob - ((BHL[i] * 1024) >> 16);
+      const wander = (SIN[((((age * 5) >> 6) + BPH[i] * 3) & 1023)] * WAMP[cls]) >> 6;
+      const tgt = BYT[i] + bob + wander - ((BHL[i] * 1024) >> 16);
       let dy = (tgt - BY[i]) >> 6;
       dy = dy > 8 ? 8 : dy < -8 ? -8 : dy;
       BY[i] += dy;
@@ -321,7 +323,7 @@ function step() {
       }
     }
     const x = BX[i] >> 8;
-    const wm = ((BW[i] * 400) >> 8) + 8;
+    const wm = ((BW[i] * st.m3) >> 8) + 4;
     if ((x < -wm && BVX[i] < 0) || (x > W + wm && BVX[i] > 0)) {
       BA[i] = 0;
       continue;
@@ -411,15 +413,15 @@ function drawBalloon(i) {
   const top = ym - Hh;
   // colours of the four panels
   const h0 = (BHUE[i] + st.hk) & 255;
-  const h1 = (h0 + BOFF1[i]) & 255, h2 = (h0 + BOFF2[i]) & 255;
+  const h1 = (h0 + BOFF1[i]) & 255, h2 = (h0 + ((BOFF2[i] - 90) >> 3) - 6) & 255;
   COLR[0] = HUE[h0 * 3]; COLG[0] = HUE[h0 * 3 + 1]; COLB[0] = HUE[h0 * 3 + 2];
   COLR[1] = HUE[h1 * 3]; COLG[1] = HUE[h1 * 3 + 1]; COLB[1] = HUE[h1 * 3 + 2];
   COLR[2] = 255; COLG[2] = 214; COLB[2] = 150;
-  COLR[3] = (HUE[h2 * 3] * 90) >> 8; COLG[3] = (HUE[h2 * 3 + 1] * 90) >> 8; COLB[3] = (HUE[h2 * 3 + 2] * 90) >> 8;
+  COLR[3] = (HUE[h2 * 3] * 105) >> 8; COLG[3] = (HUE[h2 * 3 + 1] * 105) >> 8; COLB[3] = (HUE[h2 * 3 + 2] * 105) >> 8;
   // halo
   {
     const R = RH[cls];
-    const ha = (((st.amb + ((gl * 3) >> 2)) * bsf) >> 8);
+    const ha = ((((st.amb >> 1) + (gl >> 1)) * bsf) >> 8);
     const ar = (COLR[0] + COLR[1] + 255) / 3 | 0, ag = (COLG[0] + COLG[1] + 190) / 3 | 0, ab = (COLB[0] + COLB[1] + 120) / 3 | 0;
     const hr = (ar * ha) >> 8, hg = (ag * ha) >> 8, hb = (ab * ha) >> 8;
     const hal = HAL[cls];
@@ -443,7 +445,7 @@ function drawBalloon(i) {
     }
   }
   // cloth
-  const G = st.G, pt = BPT[i] * 8, th = BTH[i] >> 6, amb = st.amb;
+  const G = st.G, pt = BPT[i] * 8, th = BTH[i] >> 6, amb = st.amb + (st.amb >> 1);
   const ya = top < 0 ? 0 : top, yb = ym > H - 1 ? H - 1 : ym;
   for (let y = ya; y <= yb; y++) {
     const v = Math.floor(((y - top) * 255) / Hh);
