@@ -842,5 +842,6 @@
   "sidewinder": { "label": "모래 위 뱀 걸음", "color": "#c98b5e" },
   "rayaurora": { "label": "오로라 광선 시트", "color": "#58e0a8" },
   "nightwater": { "label": "밤 물가 반영", "color": "#f0a45c" },
-  "leewave": { "label": "산악파 구름", "color": "#b79bff" }
+  "leewave": { "label": "산악파 구름", "color": "#b79bff" },
+  "gelshadow": { "label": "색유리 그림자", "color": "#ff6ad5" }
 }
