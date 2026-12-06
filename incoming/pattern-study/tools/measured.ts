@@ -37,7 +37,7 @@ export const MEASURED_FILE = path.join(STUDY, "measured.jsonl");
 
 /**
  * The files the numbers come from. An edit to one, a comment included,
- * measures every pattern again: about 50 minutes on four CPUs.
+ * measures every pattern again: 42 minutes for 1,909 on four CPUs.
  */
 const MEASURING = ["runs.ts", "lab.ts", "measure.ts", "knobs.ts", "twin.ts", "twin_host.cpp"];
 
@@ -96,8 +96,8 @@ const minutes = (ms: number) => `${Math.floor(ms / 60000)}m ${String(Math.floor(
  * Measure these patterns, in `jobs` child processes when there is more than
  * one. The patterns with a twin wait until the children are done and are
  * measured here one at a time: the board estimate is the twin's frame time
- * over Origin's, and with four processes keeping the PC busy it came out
- * 16.3 ms for a Magnetic Zenith measured at 9.7 ms the run before.
+ * over Origin's, and with four processes keeping the PC busy two runs gave
+ * Magnetic Zenith 16.3 and 9.7 ms. Alone it measured 7.4 ms.
  */
 export async function measureAll(patterns: Pattern[], jobs: number): Promise<Measured[]> {
   if (!patterns.length) return [];

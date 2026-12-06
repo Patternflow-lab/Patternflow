@@ -487,7 +487,7 @@ python3 firmware/toolchain/build_module.py --out /tmp/tide /tmp/tide/tide-pool
 
 ### 증거
 
-`web/` 에서 돌려요. `--check` 는 모든 패턴을 돌려요. 47개에 1분 50초였고, 패턴 수만큼 늘어요.
+`web/` 에서 돌려요. `study.ts` 는 `measured.jsonl` 이 잰 뒤로 `.js` 나 `.h` 가 바뀐 패턴만 다시 재고, 나머지 값은 그 파일에서 가져와요. 354판 Magnetic Zenith 를 1,909개 위에 더할 때 `index.html` 을 쓰기까지 10초, `--check --gaps` 가 6.5초였어요. 표 아래 `measured 1 in 0m 03s, 1909 from measured.jsonl` 줄이 몇 개를 쟀는지 말해요. 모든 패턴을 다시 재는 `--all` 은 1,909개에 4코어로 42분이라 바퀴는 쓰지 않아요. 재는 도구(`tools/measured.ts` 의 `MEASURING`)가 바뀌면 기본 실행도 모든 패턴을 다시 재요. 그때는 저절로 코어마다 프로세스 하나씩 나눠 재요. `measured.jsonl` 이 merge 에서 겹치면 어느 쪽을 골라도 돼요. 그다음 `study.ts` 를 돌리면 맞지 않는 줄만 다시 재요.
 
 ```sh
 npm ci                                                                  # 설치 스크립트에서 서면 --ignore-scripts

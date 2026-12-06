@@ -12,9 +12,11 @@
  * A pattern is measured again when its .js or .h changed since measured.jsonl
  * took it, or when the tools that measure changed (measured.ts names them).
  * The rest come from measured.jsonl, so a round that adds one pattern measures
- * one. --all measures all 1,910 again; that took 2 hours 20 minutes in one
- * process, so when more than eight patterns need measuring the default is a
- * process per CPU. --check --all is the check that trusts nothing kept.
+ * one: Magnetic Zenith added to the other 1,909 took 10 seconds, index.html
+ * written. --all measures every pattern again. That took 2 hours 20 minutes
+ * in one process, so when more than eight patterns need measuring the default
+ * is a process per CPU, and 1,909 took 42 minutes on four. --check --all is
+ * the check that trusts nothing kept.
  *
  * A pattern passes when the Lab reads all four knobs and the frame from its
  * code, the frame is the panel standing up (64 wide, 128 tall), it runs eight seconds in the Lab engine without throwing (and three more
