@@ -451,6 +451,7 @@ void draw() {
   const int wf0 = lg[0], wf1 = lg[1], wf2 = lg[2];
   const int W2 = VS * H;
   int P0[17], P1[17], P2[17];
+  int L0[33], L1[33], L2[33];
   for (int y = 0; y < H; y++) {
     const int Y = (y << 4) + 8;
     const int dy0 = (Y - ly0) * (Y - ly0), dy1 = (Y - ly1) * (Y - ly1), dy2 = (Y - ly2) * (Y - ly2);
@@ -465,27 +466,27 @@ void draw() {
       P2[q] = e2[j2 > 255 ? 255 : j2];
     }
     const bool bulbRow = dy0 < 2560 || dy1 < 2560 || dy2 < 2560;
-    // the floor under the lamps' light: a row's three pools and what is left of them
-    int AB0[W], AB1[W], AB2[W], RB0[W], RB1[W], RB2[W];
-    for (int q = 0; q < 16; q++) {
-      int t0 = P0[q] * 4, t1 = P1[q] * 4, t2 = P2[q] * 4;
-      const int s0 = P0[q + 1] - P0[q], s1 = P1[q + 1] - P1[q], s2 = P2[q + 1] - P2[q];
-      for (int sx = 0; sx < 4; sx++, t0 += s0, t1 += s1, t2 += s2) {
-        const int x = q * 4 + sx;
-        const int a0 = t0 >> 2, a1 = t1 >> 2, a2 = t2 >> 2;
-        const int fl = FL[y * W + x];
-        const int c = y * VS + (x >> 1);
-        const int h = x & 1;
-        const int v0 = h ? (V[c] + V[c + 1] + 1) >> 1 : V[c];
-        const int v1 = h ? (V[c + W2] + V[c + W2 + 1] + 1) >> 1 : V[c + W2];
-        const int v2 = h ? (V[c + 2 * W2] + V[c + 2 * W2 + 1] + 1) >> 1 : V[c + 2 * W2];
-        AB0[x] = a0;
-        AB1[x] = a1;
-        AB2[x] = a2;
-        RB0[x] = (a0 * v0 * fl) >> 16;
-        RB1[x] = (a1 * v1 * fl) >> 16;
-        RB2[x] = (a2 * v2 * fl) >> 16;
-      }
+    // the light on the floor, read at every second LED across: a pool and what is left of it
+    for (int c = 0; c <= 32; c++) {
+      const int q = c >> 1, h = c & 1;
+      const int a0 = h ? P0[q] + ((P0[q + 1] - P0[q]) >> 1) : P0[q];
+      const int a1 = h ? P1[q] + ((P1[q + 1] - P1[q]) >> 1) : P1[q];
+      const int a2 = h ? P2[q] + ((P2[q + 1] - P2[q]) >> 1) : P2[q];
+      const int vc = y * VS + c;
+      L0[c] = (a0 * V[vc]) >> 8;
+      L1[c] = (a1 * V[vc + W2]) >> 8;
+      L2[c] = (a2 * V[vc + 2 * W2]) >> 8;
+    }
+    int RB0[W], RB1[W], RB2[W];
+    const uint8_t* flr = FL + y * W;
+    for (int c = 0; c < 32; c++) {
+      const int x = c * 2;
+      RB0[x] = (L0[c] * flr[x]) >> 8;
+      RB1[x] = (L1[c] * flr[x]) >> 8;
+      RB2[x] = (L2[c] * flr[x]) >> 8;
+      RB0[x + 1] = (((L0[c] + L0[c + 1] + 1) >> 1) * flr[x + 1]) >> 8;
+      RB1[x + 1] = (((L1[c] + L1[c + 1] + 1) >> 1) * flr[x + 1]) >> 8;
+      RB2[x + 1] = (((L2[c] + L2[c + 1] + 1) >> 1) * flr[x + 1]) >> 8;
     }
     // the columns' tops, on the rows they are on
     for (int x = MX0[y]; x <= MX1[y]; x++) {
@@ -493,7 +494,10 @@ void draw() {
       if (!mk) continue;
       const int p = y * W + x;
       const int X = (x << 4) + 8;
-      const int a0 = AB0[x], a1 = AB1[x], a2 = AB2[x];
+      const int q4 = x >> 2, sx = x & 3;
+      const int a0 = P0[q4] + (((P0[q4 + 1] - P0[q4]) * sx) >> 2);
+      const int a1 = P1[q4] + (((P1[q4 + 1] - P1[q4]) * sx) >> 2);
+      const int a2 = P2[q4] + (((P2[q4 + 1] - P2[q4]) * sx) >> 2);
       const int k = mk - 1, cov = MC[p], rr = MD[p];
       int tr, tg, tb;
       if (GRK[k] < ng) {
