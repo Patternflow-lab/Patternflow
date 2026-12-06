@@ -97,6 +97,10 @@ uint8_t wk[W];
 int32_t dk[64];
 int nd = 0;
 int32_t jm[NJ], jx[NJ], jy[NJ];
+uint8_t lrow[Y0];   // 1 where a row of the lights holds anything
+uint8_t act[NWR];   // 1 where a row of the smear holds anything
+int8_t jcnt[NWR];   // vessel lights that land in a row of the smear
+uint16_t zrow[W * 3 + 3];
 uint8_t jc[NJ * 3];
 int nj = 0;
 
@@ -297,6 +301,7 @@ static void windows() {
 
 static void put(uint8_t* U, int x, int y, int r, int g, int b) {
   if (x < 0 || x >= W || y < 0 || y >= Y0) return;
+  lrow[y] = 1;
   const int p = (y * W + x) * 3;
   U[p] = (uint8_t)imin(255, U[p] + r);
   U[p + 1] = (uint8_t)imin(255, U[p + 1] + g);
@@ -342,6 +347,7 @@ void draw() {
 
   // ---- the lights
   for (int q = 0; q < W * Y0 * 3; q++) L[q] = 0;
+  for (int y = 0; y < Y0; y++) lrow[y] = 0;
   const int starVis = clampi(256 - ((wash * 3) >> 1) - ((glow * 110) >> 8), 0, 256);
   if (starVis > 8) {
     const int ph = (int)(tS >> 20);
@@ -369,6 +375,7 @@ void draw() {
     }
   }
   for (int n = 0; n < nw; n++) {
+    lrow[wys[n]] = 1;
     const int p = (wys[n] * W + wxs[n]) * 3;
     L[p] = wcs[n * 3];
     L[p + 1] = wcs[n * 3 + 1];
@@ -447,45 +454,67 @@ void draw() {
     gf[d] = (255 * fon * (256 - f)) >> 16;
   }
 
+  for (int d = 0; d < NWR; d++) jcnt[d] = 0;
+  for (int j = 0; j < nj; j++)
+    if (jm[j] >= 0 && jm[j] < NWR) jcnt[jm[j]]++;
   for (int d = 0; d < NWR; d++) {
     const int a = ar[d], bw = BWT[a];
     const int m = Y0 - 1 - d;
     const int o = d * W * 3, po = (d - 1) * W * 3;
-    if (m < 0) {
-      for (int q = 0; q < W * 3; q++) S[o + q] = (uint16_t)(d == 0 ? 0 : (S[po + q] * a) >> 8);
+    const bool hasIn = m >= 0 && lrow[m];
+    const bool hasPrev = d > 0 && act[d - 1];
+    if (!hasIn && !hasPrev && !jcnt[d]) {
+      act[d] = 0;
       continue;
     }
-    const int um = m * W * 3;
-    for (int x = 0; x < W; x++) {
-      const int xl = x > 0 ? x - 1 : 0, xr = x < W - 1 ? x + 1 : W - 1;
-      for (int c = 0; c < 3; c++) {
-        const int f = (L[um + xl * 3 + c] + 6 * L[um + x * 3 + c] + L[um + xr * 3 + c]) >> 3;
-        const int prev = d > 0 ? S[po + x * 3 + c] : 0;
-        const int v = ((prev * a) >> 8) + ((f * bw) >> 7);
-        S[o + x * 3 + c] = (uint16_t)(v > 4095 ? 4095 : v);
+    int any = 0;
+    if (m < 0) {
+      for (int q = 0; q < W * 3; q++) {
+        const int v = hasPrev ? (S[po + q] * a) >> 8 : 0;
+        S[o + q] = (uint16_t)v;
+        any |= v;
       }
-    }
-    for (int j = 0; j < nj; j++) {
-      if (jm[j] != d) continue;
-      const int x = jx[j];
-      for (int c = 0; c < 3; c++) {
-        const int v = (jc[j * 3 + c] * bw) >> 7;
-        for (int u = -1; u <= 1; u++) {
-          const int xx = x + u;
-          if (xx < 0 || xx >= W) continue;
-          const int q = o + xx * 3 + c;
-          const int nv = S[q] + ((v * (u == 0 ? 6 : 1)) >> 3);
-          S[q] = (uint16_t)(nv > 4095 ? 4095 : nv);
+    } else {
+      const int um = m * W * 3;
+      for (int x = 0; x < W; x++) {
+        const int xl = x > 0 ? x - 1 : 0, xr = x < W - 1 ? x + 1 : W - 1;
+        for (int c = 0; c < 3; c++) {
+          const int f = (L[um + xl * 3 + c] + 6 * L[um + x * 3 + c] + L[um + xr * 3 + c]) >> 3;
+          const int prev = hasPrev ? S[po + x * 3 + c] : 0;
+          int v = ((prev * a) >> 8) + ((f * bw) >> 7);
+          if (v > 4095) v = 4095;
+          S[o + x * 3 + c] = (uint16_t)v;
+          any |= v;
         }
       }
     }
+    if (jcnt[d]) {
+      for (int j = 0; j < nj; j++) {
+        if (jm[j] != d) continue;
+        const int x = jx[j];
+        for (int c = 0; c < 3; c++) {
+          const int v = (jc[j * 3 + c] * bw) >> 7;
+          for (int u = -1; u <= 1; u++) {
+            const int xx = x + u;
+            if (xx < 0 || xx >= W) continue;
+            const int q = o + xx * 3 + c;
+            const int nv = S[q] + ((v * (u == 0 ? 6 : 1)) >> 3);
+            S[q] = (uint16_t)(nv > 4095 ? 4095 : nv);
+            any |= nv;
+          }
+        }
+      }
+    }
+    act[d] = any != 0;
   }
 
   // ---- show: the bank, then the water with the waves laid over the smear
-  for (int y = 0, p = 0; y < Y0; y++) {
-    for (int x = 0; x < W; x++, p += 3) {
+  for (int y = 0; y < Y0; y++) {
+    if (skr[y] < 20 && skg[y] < 20 && skb[y] < 20 && !lrow[y]) continue;
+    for (int x = 0, p = y * W * 3; x < W; x++, p += 3) {
       const bool dark = y >= top[x];
       const int r = (dark ? 2 : skr[y]) + L[p], g = (dark ? 2 : skg[y]) + L[p + 1], b = (dark ? 4 : skb[y]) + L[p + 2];
+      if (r < 20 && g < 20 && b < 20) continue;
       PFCanvas::setPixel(x, y, (uint8_t)imin(255, r), (uint8_t)imin(255, g), (uint8_t)imin(255, b));
     }
   }
@@ -533,7 +562,23 @@ void draw() {
         }
       }
     }
+    const bool actd = act[d] != 0;
+    const bool baseLo = ((sr * 150) >> 8) < 20 && ((sg * 150) >> 8) < 20 && ((sbb * 150) >> 8) < 20;
+    if (!actd && baseLo && !wany) continue;
+    const uint16_t* Sr = actd ? S + o : zrow;
+    const bool usedil = actd && baseLo && !wany;
+    uint8_t dil[W];
+    if (usedil) {
+      int cnt = 0;
+      for (int x = 0; x <= 3; x++) cnt += (Sr[x * 3] | Sr[x * 3 + 1] | Sr[x * 3 + 2]) != 0;
+      for (int x = 0; x < W; x++) {
+        dil[x] = cnt > 0;
+        if (x + 4 < W) cnt += (Sr[(x + 4) * 3] | Sr[(x + 4) * 3 + 1] | Sr[(x + 4) * 3 + 2]) != 0;
+        if (x - 3 >= 0) cnt -= (Sr[(x - 3) * 3] | Sr[(x - 3) * 3 + 1] | Sr[(x - 3) * 3 + 2]) != 0;
+      }
+    }
     for (int x = 0; x < W; x++) {
+      if (usedil && !dil[x]) continue;
       const int v = (SIN[(qa + XA[x]) & 4095] + SIN[(qb + XB[x]) & 4095] + SIN[(qc + XC[x]) & 4095]) >> 6;
       const int gs = clampi(((v - thr) * 3) >> 1, 0, 255);
       const int wv = wany ? wk[x] : 0;
@@ -548,16 +593,17 @@ void draw() {
       if (xs < 0) xs = 0;
       if (xs > (W - 1) * 256 - 1) xs = (W - 1) * 256 - 1;
       const int i0 = xs >> 8, f = xs & 255;
-      const int q0 = o + i0 * 3, q1 = q0 + 3;
+      const int q0 = i0 * 3, q1 = q0 + 3;
       const int k0 = (m >= 0 && m >= top[i0]) ? 1 : 0, k1 = (m >= 0 && m >= top[i0 + 1]) ? 1 : 0;
       const int sk = (k0 * (256 - f) + k1 * f);
       const int bk = ((256 - sk) * 150) >> 8;
-      int r = ((((S[q0] * (256 - f) + S[q1] * f) >> 8) * g) >> 8);
-      int gg = ((((S[q0 + 1] * (256 - f) + S[q1 + 1] * f) >> 8) * g) >> 8);
-      int b = ((((S[q0 + 2] * (256 - f) + S[q1 + 2] * f) >> 8) * g) >> 8);
+      int r = ((((Sr[q0] * (256 - f) + Sr[q1] * f) >> 8) * g) >> 8);
+      int gg = ((((Sr[q0 + 1] * (256 - f) + Sr[q1 + 1] * f) >> 8) * g) >> 8);
+      int b = ((((Sr[q0 + 2] * (256 - f) + Sr[q1 + 2] * f) >> 8) * g) >> 8);
       r = TONE[r > 4095 ? 4095 : r] + ((sr * bk) >> 8) + ((wv * 56) >> 8);
       gg = TONE[gg > 4095 ? 4095 : gg] + ((sg * bk) >> 8) + ((wv * 62) >> 8);
       b = TONE[b > 4095 ? 4095 : b] + ((sbb * bk) >> 8) + ((wv * 80) >> 8);
+      if (r < 20 && gg < 20 && b < 20) continue;
       PFCanvas::setPixel(x, y, (uint8_t)imin(255, r), (uint8_t)imin(255, gg), (uint8_t)imin(255, b));
     }
   }
@@ -568,7 +614,7 @@ void draw() {
       if (y < 0 || y >= H) continue;
       for (int x = dk[q]; x <= dk[q + 1]; x++) {
         if (x < 0 || x >= W) continue;
-        PFCanvas::setPixel(x, y, 2, 2, 5);
+        PFCanvas::setPixel(x, y, 0, 0, 0);
       }
     }
   }

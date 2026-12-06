@@ -442,16 +442,16 @@ export function draw(display, params) {
     const o = d * W * 3, po = (d - 1) * W * 3;
     if (m < 0) {
       for (let q = 0; q < W * 3; q++) S[o + q] = d === 0 ? 0 : (S[po + q] * a) >> 8;
-      continue;
-    }
-    const um = m * W * 3;
-    for (let x = 0; x < W; x++) {
-      const xl = x > 0 ? x - 1 : 0, xr = x < W - 1 ? x + 1 : W - 1;
-      for (let c = 0; c < 3; c++) {
-        const f = (L[um + xl * 3 + c] + 6 * L[um + x * 3 + c] + L[um + xr * 3 + c]) >> 3;
-        const prev = d > 0 ? S[po + x * 3 + c] : 0;
-        const v = ((prev * a) >> 8) + ((f * bw) >> 7);
-        S[o + x * 3 + c] = v > 4095 ? 4095 : v;
+    } else {
+      const um = m * W * 3;
+      for (let x = 0; x < W; x++) {
+        const xl = x > 0 ? x - 1 : 0, xr = x < W - 1 ? x + 1 : W - 1;
+        for (let c = 0; c < 3; c++) {
+          const f = (L[um + xl * 3 + c] + 6 * L[um + x * 3 + c] + L[um + xr * 3 + c]) >> 3;
+          const prev = d > 0 ? S[po + x * 3 + c] : 0;
+          const v = ((prev * a) >> 8) + ((f * bw) >> 7);
+          S[o + x * 3 + c] = v > 4095 ? 4095 : v;
+        }
       }
     }
     // the vessels' own lights, mirrored about their own waterline
@@ -476,6 +476,7 @@ export function draw(display, params) {
     for (let x = 0; x < W; x++, p += 3) {
       const dark = y >= top[x];
       const r = (dark ? 2 : st.skr[y]) + L[p], g = (dark ? 2 : st.skg[y]) + L[p + 1], b = (dark ? 4 : st.skb[y]) + L[p + 2];
+      if (r < 20 && g < 20 && b < 20) continue; // under 20 the panel shows nothing, so nothing is written
       display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
     }
   }
@@ -545,6 +546,7 @@ export function draw(display, params) {
       r = TONE[r > 4095 ? 4095 : r] + ((sr * bk) >> 8) + ((wv * 56) >> 8);
       gg = TONE[gg > 4095 ? 4095 : gg] + ((sg * bk) >> 8) + ((wv * 62) >> 8);
       b = TONE[b > 4095 ? 4095 : b] + ((sb * bk) >> 8) + ((wv * 80) >> 8);
+      if (r < 20 && gg < 20 && b < 20) continue;
       display.setPixel(x, y, r > 255 ? 255 : r, gg > 255 ? 255 : gg, b > 255 ? 255 : b);
     }
   }
@@ -555,7 +557,7 @@ export function draw(display, params) {
       if (y < 0 || y >= H) continue;
       for (let x = st.dk[q]; x <= st.dk[q + 1]; x++) {
         if (x < 0 || x >= W) continue;
-        display.setPixel(x, y, 2, 2, 5);
+        display.setPixel(x, y, 0, 0, 0);
       }
     }
   }
