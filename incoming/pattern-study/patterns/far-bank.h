@@ -100,6 +100,7 @@ int32_t dk[64];
 int nd = 0;
 int32_t jm[NJ], jx[NJ], jy[NJ];
 uint8_t lrow[Y0];   // 1 where a row of the lights holds anything
+uint32_t lbits[Y0][NWD];  // and which columns of it
 uint8_t act[NWR];   // 1 where a row of the smear holds anything
 int8_t jcnt[NWR];   // vessel lights that land in a row of the smear
 uint16_t zrow[W * 3 + 3];
@@ -304,6 +305,7 @@ static void windows() {
 static void put(uint8_t* U, int x, int y, int r, int g, int b) {
   if (x < 0 || x >= W || y < 0 || y >= Y0) return;
   lrow[y] = 1;
+  lbits[y][x >> 5] |= 1u << (x & 31);
   const int p = (y * W + x) * 3;
   U[p] = (uint8_t)imin(255, U[p] + r);
   U[p + 1] = (uint8_t)imin(255, U[p + 1] + g);
@@ -355,7 +357,10 @@ void draw() {
 
   // ---- the lights
   for (int q = 0; q < W * Y0 * 3; q++) L[q] = 0;
-  for (int y = 0; y < Y0; y++) lrow[y] = 0;
+  for (int y = 0; y < Y0; y++) {
+    lrow[y] = 0;
+    for (int w = 0; w < NWD; w++) lbits[y][w] = 0;
+  }
   const int starVis = clampi(256 - ((wash * 3) >> 1) - ((glow * 110) >> 8), 0, 256);
   if (starVis > 8) {
     const int ph = (int)(tS >> 20);
@@ -383,6 +388,7 @@ void draw() {
   }
   for (int n = 0; n < nw; n++) {
     lrow[wys[n]] = 1;
+    lbits[wys[n]][wxs[n] >> 5] |= 1u << (wxs[n] & 31);
     const int p = (wys[n] * W + wxs[n]) * 3;
     L[p] = wcs[n * 3];
     L[p + 1] = wcs[n * 3 + 1];
@@ -476,23 +482,66 @@ void draw() {
       continue;
     }
     int any = 0;
-    if (m < 0) {
+    uint16_t* ds = S + o;
+    const uint16_t* ps = hasPrev ? S + po : zrow;
+    if (!hasIn) {
+      // nothing is fed in on this row, so the smear only decays
       for (int q = 0; q < W * 3; q++) {
-        const int v = hasPrev ? (S[po + q] * a) >> 8 : 0;
-        S[o + q] = (uint16_t)v;
+        const int v = (ps[q] * a) >> 8;
+        ds[q] = (uint16_t)v;
         any |= v;
       }
     } else {
-      const int um = m * W * 3;
-      for (int x = 0; x < W; x++) {
-        const int xl = x > 0 ? x - 1 : 0, xr = x < W - 1 ? x + 1 : W - 1;
-        for (int c = 0; c < 3; c++) {
-          const int f = (L[um + xl * 3 + c] + 6 * L[um + x * 3 + c] + L[um + xr * 3 + c]) >> 3;
-          const int prev = hasPrev ? S[po + x * 3 + c] : 0;
-          int v = ((prev * a) >> 8) + ((f * bw) >> 7);
-          if (v > 4095) v = 4095;
-          S[o + x * 3 + c] = (uint16_t)v;
+      const uint8_t* lr = L + m * W * 3;
+      // the columns whose blur holds light, and how many
+      uint32_t lm[NWD];
+      int ncol = 0;
+      for (int w = 0; w < NWD; w++) {
+        const uint32_t u = lbits[m][w];
+        lm[w] = u | (u << 1) | (u >> 1) | (w > 0 ? lbits[m][w - 1] >> 31 : 0u) | (w < NWD - 1 ? lbits[m][w + 1] << 31 : 0u);
+        ncol += __builtin_popcount(lm[w]);
+      }
+      if (ncol < 24) {
+        // a few lights: decay the whole row, then take the blur only where it is not nothing
+        for (int q = 0; q < W * 3; q++) {
+          const int v = (ps[q] * a) >> 8;
+          ds[q] = (uint16_t)v;
           any |= v;
+        }
+        for (int w = 0; w < NWD; w++) {
+          uint32_t u = lm[w];
+          while (u) {
+            const int x = (w << 5) + __builtin_ctz(u);
+            u &= u - 1;
+            if (x >= W) continue;
+            const int xl = x > 0 ? x - 1 : 0, xr = x < W - 1 ? x + 1 : x;
+            for (int c = 0; c < 3; c++) {
+              const int f = (lr[xl * 3 + c] + 6 * lr[x * 3 + c] + lr[xr * 3 + c]) >> 3;
+              int v = ((ps[x * 3 + c] * a) >> 8) + ((f * bw) >> 7);
+              if (v > 4095) v = 4095;
+              ds[x * 3 + c] = (uint16_t)v;
+              any |= v;
+            }
+          }
+        }
+      } else {
+        int l0 = lr[0], l1 = lr[1], l2 = lr[2];
+        int c0 = l0, c1 = l1, c2 = l2;
+        for (int x = 0; x < W; x++) {
+          const int xr = x < W - 1 ? (x + 1) * 3 : x * 3;
+          const int r0 = lr[xr], r1 = lr[xr + 1], r2 = lr[xr + 2];
+          int v0 = ((ps[x * 3] * a) >> 8) + ((((l0 + 6 * c0 + r0) >> 3) * bw) >> 7);
+          int v1 = ((ps[x * 3 + 1] * a) >> 8) + ((((l1 + 6 * c1 + r1) >> 3) * bw) >> 7);
+          int v2 = ((ps[x * 3 + 2] * a) >> 8) + ((((l2 + 6 * c2 + r2) >> 3) * bw) >> 7);
+          if (v0 > 4095) v0 = 4095;
+          if (v1 > 4095) v1 = 4095;
+          if (v2 > 4095) v2 = 4095;
+          ds[x * 3] = (uint16_t)v0;
+          ds[x * 3 + 1] = (uint16_t)v1;
+          ds[x * 3 + 2] = (uint16_t)v2;
+          any |= v0 | v1 | v2;
+          l0 = c0; l1 = c1; l2 = c2;
+          c0 = r0; c1 = r1; c2 = r2;
         }
       }
     }
