@@ -78,7 +78,7 @@ int COLR[4], COLG[4], COLB[4];
 bool built = false;
 int acc = 0;
 int age = 0;
-int G = 10, dq = 128, k3q = 128, m3 = 256, target = 7, hk = 15, amb = 18, sp = 60, kl = 0, chain = 3000;
+int G = 11, dq = 128, k3q = 128, m3 = 256, target = 7, hk = 15, amb = 18, sp = 60, kl = 0, chain = 3000;
 
 uint32_t rs = 1;
 inline uint32_t rnd() {
@@ -185,7 +185,7 @@ void setKnobs(float k1, float k2, float k3, float k4) {
   k2 = k2 < 0.0f ? 0.0f : k2 > 4.0f ? 4.0f : k2;
   k3 = k3 < -1.0f ? -1.0f : k3 > 1.0f ? 1.0f : k3;
   k4 = k4 < 0.0f ? 0.0f : k4 > 1.0f ? 1.0f : k4;
-  G = 4 + PFMath::ifloor((k1 + 1.0f) * 6.0f);
+  G = 3 + PFMath::ifloor((k1 + 1.0f) * 8.0f);
   dq = PFMath::ifloor(k2 * 64.0f);
   k3q = PFMath::ifloor((k3 + 1.0f) * 128.0f);
   hk = PFMath::ifloor(k4 * 256.0f) & 255;
@@ -369,7 +369,7 @@ void setup() {
   built = false;
   acc = 0;
   age = 0;
-  G = 10;
+  G = 11;
   dq = 128;
   k3q = 128;
   m3 = 256;
@@ -422,7 +422,7 @@ void drawBalloon(int i) {
   const int bsf = (CB[cls] * fade) >> 8;
   const int Wb = (BW[i] * m3 * (BSC[i] >> 8)) >> 16;
   if (Wb < 2) return;
-  const int Hh = (Wb * 307) >> 7;
+  const int Hh = (Wb * (240 + G * 7)) >> 7;
   const int cx = (BX[i] + 128) >> 8;
   const int ym = (BY[i] + 128) >> 8;
   const int top = ym - Hh;
@@ -431,7 +431,7 @@ void drawBalloon(int i) {
   COLR[0] = HUE[h0 * 3]; COLG[0] = HUE[h0 * 3 + 1]; COLB[0] = HUE[h0 * 3 + 2];
   COLR[1] = HUE[h1 * 3]; COLG[1] = HUE[h1 * 3 + 1]; COLB[1] = HUE[h1 * 3 + 2];
   COLR[2] = 255; COLG[2] = 214; COLB[2] = 150;
-  COLR[3] = (HUE[h2 * 3] * 105) >> 8; COLG[3] = (HUE[h2 * 3 + 1] * 105) >> 8; COLB[3] = (HUE[h2 * 3 + 2] * 105) >> 8;
+  COLR[3] = (HUE[h2 * 3] * 82) >> 8; COLG[3] = (HUE[h2 * 3 + 1] * 82) >> 8; COLB[3] = (HUE[h2 * 3 + 2] * 82) >> 8;
   {
     const int R = RH[cls];
     const int ha = (((amb >> 1) + (gl >> 1)) * bsf) >> 8;
@@ -457,6 +457,8 @@ void drawBalloon(int i) {
       }
     }
   }
+  const int gcap = ((Wb * 3) >> 2) + 3;
+  const int Gb = G > gcap ? gcap : G;
   const int pt = BPT[i] * 8, th = BTH[i] >> 6, ambc = amb + (amb >> 1);
   const int ya = top < 0 ? 0 : top, yb = ym > FRAME_H - 1 ? FRAME_H - 1 : ym;
   for (int y = ya; y <= yb; y++) {
@@ -472,9 +474,14 @@ void drawBalloon(int i) {
       int au = u < 0 ? -u : u;
       if (au > 255) au = 255;
       const int phi = u < 0 ? -ASQ[au] : ASQ[au];
-      const int idx = (((phi + th) & 1023) * G) >> 10;
+      const int tt = ((phi + th) & 1023) * Gb;
+      const int idx = tt >> 10;
+      int fq = tt & 1023;
+      if (fq > 512) fq = 1024 - fq;
+      const int seam = fq < 128 ? 256 - (((128 - fq) * 3) >> 1) : 256;
       const int slot = SEQ[pt + (idx & 7)];
-      const int lum = (((ambc + ((gl * lv) >> 8)) * LE[au]) >> 8) * bsf >> 8;
+      const int lum0 = (((ambc + ((gl * lv) >> 8)) * LE[au]) >> 8) * bsf >> 8;
+      const int lum = (lum0 * seam) >> 8;
       const int core = ((((gl * gl) >> 8) * cv >> 8) * (256 - au) >> 8) * bsf >> 8;
       const int r = ((COLR[slot] * lum) >> 8) + ((core * 255) >> 8);
       const int g = ((COLG[slot] * lum) >> 8) + ((core * 200) >> 8);

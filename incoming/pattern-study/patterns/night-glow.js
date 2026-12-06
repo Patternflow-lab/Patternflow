@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Gores=-1..1, Burn=0..4, Fleet=-1..1, Hue=0..1
 //
-// Knob 1: Gores. How many cloth panels run up the envelope. At -1 there are four broad ones; at 0, the opening, ten; at 1 sixteen thin ones.
+// Knob 1: Gores. How many cloth panels run up the envelope, and so how it is cut: a few broad panels make a round pumpkin, many thin ones a tall pear. At -1 there are three broad ones; at 0, the opening, eleven; at 1 nineteen thin ones, fewer on the smallest balloons.
 // Knob 2: Burn. How often the burners fire. At 0 they almost never do and the balloons hang as dark shapes against the glow of the field; at 2, the opening, each one fires every dozen seconds or so; at 4 the sky is on fire, with a burner firing every few seconds and a sweep of fire crossing the field every half minute.
 // Knob 3: Fleet. How many balloons are up and how big. At -1 one huge balloon fills the panel; at 0, the opening, seven of three sizes; at 1 sixteen small ones crowd the sky.
 // Knob 4: Hue. Where the colours of the cloth start on the wheel. Each balloon keeps its own two colours, cream and a dark panel, and the knob turns them all together.
@@ -184,7 +184,7 @@ function build() {
 }
 
 function newState() {
-  return { built: false, acc: 0, age: 0, G: 10, dq: 128, k3q: 128, m3: 256, target: 7, hk: 15, amb: 18, sp: 60, kl: 0, chain: 3000 };
+  return { built: false, acc: 0, age: 0, G: 11, dq: 128, k3q: 128, m3: 256, target: 7, hk: 15, amb: 18, sp: 60, kl: 0, chain: 3000 };
 }
 
 function setKnobs(st, kv) {
@@ -192,7 +192,7 @@ function setKnobs(st, kv) {
   const k2 = kv[1] < 0 ? 0 : kv[1] > 4 ? 4 : kv[1];
   const k3 = kv[2] < -1 ? -1 : kv[2] > 1 ? 1 : kv[2];
   const k4 = kv[3] < 0 ? 0 : kv[3] > 1 ? 1 : kv[3];
-  st.G = 4 + Math.floor((k1 + 1) * 6);
+  st.G = 3 + Math.floor((k1 + 1) * 8);
   st.dq = Math.floor(k2 * 64);
   st.k3q = Math.floor((k3 + 1) * 128);
   st.hk = Math.floor(k4 * 256) & 255;
@@ -407,7 +407,7 @@ function drawBalloon(i) {
   const bsf = (CB[cls] * fade) >> 8;
   const Wb = (BW[i] * st.m3 * (BSC[i] >> 8)) >> 16;
   if (Wb < 2) return;
-  const Hh = (Wb * 307) >> 7;
+  const Hh = (Wb * (240 + st.G * 7)) >> 7;
   const cx = (BX[i] + 128) >> 8;
   const ym = (BY[i] + 128) >> 8;
   const top = ym - Hh;
@@ -417,7 +417,7 @@ function drawBalloon(i) {
   COLR[0] = HUE[h0 * 3]; COLG[0] = HUE[h0 * 3 + 1]; COLB[0] = HUE[h0 * 3 + 2];
   COLR[1] = HUE[h1 * 3]; COLG[1] = HUE[h1 * 3 + 1]; COLB[1] = HUE[h1 * 3 + 2];
   COLR[2] = 255; COLG[2] = 214; COLB[2] = 150;
-  COLR[3] = (HUE[h2 * 3] * 105) >> 8; COLG[3] = (HUE[h2 * 3 + 1] * 105) >> 8; COLB[3] = (HUE[h2 * 3 + 2] * 105) >> 8;
+  COLR[3] = (HUE[h2 * 3] * 82) >> 8; COLG[3] = (HUE[h2 * 3 + 1] * 82) >> 8; COLB[3] = (HUE[h2 * 3 + 2] * 82) >> 8;
   // halo
   {
     const R = RH[cls];
@@ -445,7 +445,8 @@ function drawBalloon(i) {
     }
   }
   // cloth
-  const G = st.G, pt = BPT[i] * 8, th = BTH[i] >> 6, amb = st.amb + (st.amb >> 1);
+  const gcap = ((Wb * 3) >> 2) + 3;
+  const G = st.G > gcap ? gcap : st.G, pt = BPT[i] * 8, th = BTH[i] >> 6, amb = st.amb + (st.amb >> 1);
   const ya = top < 0 ? 0 : top, yb = ym > H - 1 ? H - 1 : ym;
   for (let y = ya; y <= yb; y++) {
     const v = Math.floor(((y - top) * 255) / Hh);
@@ -460,9 +461,14 @@ function drawBalloon(i) {
       let au = u < 0 ? -u : u;
       if (au > 255) au = 255;
       const phi = u < 0 ? -ASQ[au] : ASQ[au];
-      const idx = (((phi + th) & 1023) * G) >> 10;
+      const tt = ((phi + th) & 1023) * G;
+      const idx = tt >> 10;
+      let fq = tt & 1023;
+      if (fq > 512) fq = 1024 - fq;
+      const seam = fq < 128 ? 256 - (((128 - fq) * 3) >> 1) : 256;
       const slot = SEQ[pt + (idx & 7)];
-      const lum = (((amb + ((gl * lv) >> 8)) * LE[au]) >> 8) * bsf >> 8;
+      const lum0 = (((amb + ((gl * lv) >> 8)) * LE[au]) >> 8) * bsf >> 8;
+      const lum = (lum0 * seam) >> 8;
       const core = ((((gl * gl) >> 8) * cv >> 8) * (256 - au) >> 8) * bsf >> 8;
       let r = ((COLR[slot] * lum) >> 8) + ((core * 255) >> 8);
       let g = ((COLG[slot] * lum) >> 8) + ((core * 200) >> 8);
