@@ -466,7 +466,8 @@ void drawBalloon(int i) {
     int wy = (PROF[v] * Wb) >> 8;
     if (wy < 1) wy = 1;
     const int iw = 65536 / wy;
-    const int lv = LV[v], cv = CV[v];
+    const int lrow = ((ambc + ((gl * LV[v]) >> 8)) * bsf) >> 8;
+    const int crow = ((((gl * gl) >> 8) * CV[v]) >> 8) * bsf >> 8;
     const int xa = cx - wy < 0 ? 0 : cx - wy, xb = cx + wy > FRAME_W - 1 ? FRAME_W - 1 : cx + wy;
     uint8_t* row = FB + y * FRAME_W * 3;
     for (int x = xa; x <= xb; x++) {
@@ -480,9 +481,8 @@ void drawBalloon(int i) {
       if (fq > 512) fq = 1024 - fq;
       const int seam = fq < 128 ? 256 - (((128 - fq) * 3) >> 1) : 256;
       const int slot = SEQ[pt + (idx & 7)];
-      const int lum0 = (((ambc + ((gl * lv) >> 8)) * LE[au]) >> 8) * bsf >> 8;
-      const int lum = (lum0 * seam) >> 8;
-      const int core = ((((gl * gl) >> 8) * cv >> 8) * (256 - au) >> 8) * bsf >> 8;
+      const int lum = (((lrow * LE[au]) >> 8) * seam) >> 8;
+      const int core = (crow * (256 - au)) >> 8;
       const int r = ((COLR[slot] * lum) >> 8) + ((core * 255) >> 8);
       const int g = ((COLG[slot] * lum) >> 8) + ((core * 200) >> 8);
       const int b = ((COLB[slot] * lum) >> 8) + ((core * 120) >> 8);
@@ -522,7 +522,22 @@ void draw() {
   }
   for (int y = 0; y < FRAME_H; y++) {
     uint8_t* row = FB + y * FRAME_W * 3;
-    const uint8_t sr = (uint8_t)SKYR[y], sg = (uint8_t)SKYG[y], sb = (uint8_t)SKYB[y];
+    const uint32_t sr = (uint32_t)SKYR[y], sg = (uint32_t)SKYG[y], sb = (uint32_t)SKYB[y];
+    if (y < 100 || y >= 107) {
+      // above the ridge or well below it the whole row is one colour: four LEDs are three words
+      const uint32_t cr = y < 100 ? sr : (uint32_t)GRR[y], cg = y < 100 ? sg : (uint32_t)GRG[y], cb = y < 100 ? sb : (uint32_t)GRB[y];
+      const uint32_t w0 = cr | (cg << 8) | (cb << 16) | (cr << 24);
+      const uint32_t w1 = cg | (cb << 8) | (cr << 16) | (cg << 24);
+      const uint32_t w2 = cb | (cr << 8) | (cg << 16) | (cb << 24);
+      uint32_t* r32 = (uint32_t*)row;
+      for (int k = 0; k < FRAME_W / 4; k++) {
+        r32[0] = w0;
+        r32[1] = w1;
+        r32[2] = w2;
+        r32 += 3;
+      }
+      continue;
+    }
     const uint8_t gr = (uint8_t)GRR[y], gg = (uint8_t)GRG[y], gb = (uint8_t)GRB[y];
     for (int x = 0; x < FRAME_W; x++) {
       uint8_t* p = row + x * 3;
@@ -531,9 +546,9 @@ void draw() {
         p[1] = gg;
         p[2] = gb;
       } else {
-        p[0] = sr;
-        p[1] = sg;
-        p[2] = sb;
+        p[0] = (uint8_t)sr;
+        p[1] = (uint8_t)sg;
+        p[2] = (uint8_t)sb;
       }
     }
   }
@@ -553,7 +568,7 @@ void draw() {
     const uint8_t* row = FB + y * FRAME_W * 3;
     for (int x = 0; x < FRAME_W; x++) {
       const uint8_t* p = row + x * 3;
-      if (p[0] | p[1] | p[2]) PFCanvas::setPixel(x, y, p[0], p[1], p[2]);
+      if (p[0] > 19 || p[1] > 19 || p[2] > 19) PFCanvas::setPixel(x, y, p[0], p[1], p[2]);
     }
   }
   PFCanvas::present();

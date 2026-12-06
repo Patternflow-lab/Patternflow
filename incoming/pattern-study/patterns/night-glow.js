@@ -453,7 +453,8 @@ function drawBalloon(i) {
     let wy = (PROF[v] * Wb) >> 8;
     if (wy < 1) wy = 1;
     const iw = Math.floor(65536 / wy);
-    const lv = LV[v], cv = CV[v];
+    const lrow = ((amb + ((gl * LV[v]) >> 8)) * bsf) >> 8;
+    const crow = ((((gl * gl) >> 8) * CV[v]) >> 8) * bsf >> 8;
     const xa = cx - wy < 0 ? 0 : cx - wy, xb = cx + wy > W - 1 ? W - 1 : cx + wy;
     const o0 = y * W * 3;
     for (let x = xa; x <= xb; x++) {
@@ -467,9 +468,8 @@ function drawBalloon(i) {
       if (fq > 512) fq = 1024 - fq;
       const seam = fq < 128 ? 256 - (((128 - fq) * 3) >> 1) : 256;
       const slot = SEQ[pt + (idx & 7)];
-      const lum0 = (((amb + ((gl * lv) >> 8)) * LE[au]) >> 8) * bsf >> 8;
-      const lum = (lum0 * seam) >> 8;
-      const core = ((((gl * gl) >> 8) * cv >> 8) * (256 - au) >> 8) * bsf >> 8;
+      const lum = (((lrow * LE[au]) >> 8) * seam) >> 8;
+      const core = (crow * (256 - au)) >> 8;
       let r = ((COLR[slot] * lum) >> 8) + ((core * 255) >> 8);
       let g = ((COLG[slot] * lum) >> 8) + ((core * 200) >> 8);
       let b = ((COLB[slot] * lum) >> 8) + ((core * 120) >> 8);
@@ -540,7 +540,7 @@ export function draw(display, params) {
     for (let x = 0; x < W; x++) {
       const o = o0 + x * 3;
       const r = FB[o], g = FB[o + 1], b = FB[o + 2];
-      if (r | g | b) display.setPixel(x, y, r, g, b);
+      if (r > 19 || g > 19 || b > 19) display.setPixel(x, y, r, g, b);
     }
   }
 }
