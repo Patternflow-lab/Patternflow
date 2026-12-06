@@ -256,14 +256,14 @@ static void tables(int us) {
 }
 
 static void advance(int us) {
-  p1 += (uint32_t)us * 195u;
-  p2 += (uint32_t)us * 480u;
-  p3 += (uint32_t)us * 1070u;
-  p4 += (uint32_t)us * 122u;
-  p5 += (uint32_t)us * 307u;
-  p6 += (uint32_t)us * 715u;
+  p1 += (uint32_t)us * 300u;
+  p2 += (uint32_t)us * 720u;
+  p3 += (uint32_t)us * 1500u;
+  p4 += (uint32_t)us * 190u;
+  p5 += (uint32_t)us * 470u;
+  p6 += (uint32_t)us * 1050u;
   p7 += (uint32_t)us * 13000u;
-  p8 += (uint32_t)us * 97u;
+  p8 += (uint32_t)us * 180u;
   p9 += (uint32_t)us * 227u;
   pa += (uint32_t)us * 89u;
   pb += (uint32_t)us * 263u;
@@ -271,7 +271,7 @@ static void advance(int us) {
   // where the beam is, in quarter LEDs, and how it leans
   px = 128 + ((SIN[p1 >> 20] * 52 + SIN[p2 >> 20] * 24 + SIN[p3 >> 20] * 12) >> 14) + ((SIN[p7 >> 20] * 2) >> 14);
   py = 256 + ((SIN[p4 >> 20] * 112 + SIN[p5 >> 20] * 50 + SIN[p6 >> 20] * 22) >> 14) + ((SIN[((p7 >> 20) + 700u) & 4095u] * 2) >> 14);
-  const int a = 512 + ((SIN[p8 >> 20] * 400) >> 14);
+  const int a = 512 + ((SIN[p8 >> 20] * 700) >> 14);
   cq = SIN[(a + 1024) & 4095] >> 6;
   sq = SIN[a & 4095] >> 6;
   // the lamp drifts nearer and farther from the wall

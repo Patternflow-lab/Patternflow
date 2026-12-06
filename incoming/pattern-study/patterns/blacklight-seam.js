@@ -282,14 +282,14 @@ function init(st) {
 
 function advance(st, us) {
   const add = (a, k) => (a + Math.imul(us, k)) >>> 0;
-  st.p1 = add(st.p1, 195);
-  st.p2 = add(st.p2, 480);
-  st.p3 = add(st.p3, 1070);
-  st.p4 = add(st.p4, 122);
-  st.p5 = add(st.p5, 307);
-  st.p6 = add(st.p6, 715);
+  st.p1 = add(st.p1, 300);
+  st.p2 = add(st.p2, 720);
+  st.p3 = add(st.p3, 1500);
+  st.p4 = add(st.p4, 190);
+  st.p5 = add(st.p5, 470);
+  st.p6 = add(st.p6, 1050);
   st.p7 = add(st.p7, 13000);
-  st.p8 = add(st.p8, 97);
+  st.p8 = add(st.p8, 180);
   st.p9 = add(st.p9, 227);
   st.pa = add(st.pa, 89);
   st.pb = add(st.pb, 263);
@@ -299,7 +299,7 @@ function advance(st, us) {
   const S = SIN;
   st.px = 128 + ((S[st.p1 >>> 20] * 52 + S[st.p2 >>> 20] * 24 + S[st.p3 >>> 20] * 12) >> 14) + ((S[st.p7 >>> 20] * 2) >> 14);
   st.py = 256 + ((S[st.p4 >>> 20] * 112 + S[st.p5 >>> 20] * 50 + S[st.p6 >>> 20] * 22) >> 14) + ((S[(st.p7 >>> 20) + 700 & 4095] * 2) >> 14);
-  const a = 512 + ((S[st.p8 >>> 20] * 400) >> 14);
+  const a = 512 + ((S[st.p8 >>> 20] * 700) >> 14);
   st.cq = S[(a + 1024) & 4095] >> 6;
   st.sq = S[a & 4095] >> 6;
   // the lamp drifts nearer and farther from the wall
