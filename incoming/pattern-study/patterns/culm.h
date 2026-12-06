@@ -105,6 +105,7 @@ static uint8_t* FB = nullptr;    // what the panel gets every frame, from PFMem
 static uint8_t* BGFB = nullptr;  // the haze and the far ranks, a row at a time, from PFMem
 
 static const int LTB[4] = {34, 92, 160, 232};
+static const int RIMT[4] = {24, 0, 0, 200};
 constexpr int NF = 49;
 
 int LJX = 0;
@@ -391,10 +392,10 @@ void paintStems(int y, int c0, int c1) {
     const int fog = FOG[l];
     const int* lit = LIT[l];
     const int* shd = SHD[l];
-    const bool sideR = SX * 16 > cx;
+    int sw = 128 + (SX * 16 - cx) * 2;
+    sw = sw < 0 ? 0 : sw > 256 ? 256 : sw;
     for (int k = 0; k < 4; k++) {
-      const int kk = sideR ? k : 3 - k;
-      const int lt = LTB[kk];
+      const int lt = LTB[3 - k] + (((LTB[k] - LTB[3 - k]) * sw) >> 8);
       int r = shd[0] + (((lit[0] - shd[0]) * lt) >> 8);
       int g = shd[1] + (((lit[1] - shd[1]) * lt) >> 8);
       int b = shd[2] + (((lit[2] - shd[2]) * lt) >> 8);
@@ -403,7 +404,7 @@ void paintStems(int y, int c0, int c1) {
         g += 22;
         b += 6;
       }
-      const int rim = kk == 3 ? (200 * rimK) >> 8 : kk == 0 ? (24 * rimK) >> 8 : 0;
+      const int rim = (((RIMT[k] * sw + RIMT[3 - k] * (256 - sw)) >> 8) * rimK) >> 8;
       r += ((hr - r) * rim) >> 8;
       g += ((hg - g) * rim) >> 8;
       b += ((hb - b) * rim) >> 8;

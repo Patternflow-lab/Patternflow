@@ -108,6 +108,7 @@ const BGFB = new Uint8Array(W * H * 3); // the haze and the far ranks, a row at 
 
 // the band lightness across a stem, shadow edge to lit edge, and the rim on the lit edge
 const LTB = [34, 92, 160, 232];
+const RIMT = [24, 0, 0, 200];
 const NF = 49; // stems 0..48 are the three far ranks, drawn into BGFB; the rest are drawn over it
 
 // per-frame values the row functions read
@@ -406,10 +407,11 @@ function paintStems(y, c0, c1) {
     const rimK = (lum + 40 > 255 ? 255 : lum + 40);
     const fog = FOG[l];
     const lit = LIT[l], shd = SHD[l];
-    const sideR = SX * 16 > cx;
+    // which side is lit turns over smoothly across four LEDs either side of the sun, so a stem that sways through it does not flip in one frame
+    let sw = 128 + (SX * 16 - cx) * 2;
+    sw = sw < 0 ? 0 : sw > 256 ? 256 : sw;
     for (let k = 0; k < 4; k++) {
-      const kk = sideR ? k : 3 - k;
-      const lt = LTB[kk];
+      const lt = LTB[3 - k] + (((LTB[k] - LTB[3 - k]) * sw) >> 8);
       let r = shd[0] + (((lit[0] - shd[0]) * lt) >> 8);
       let g = shd[1] + (((lit[1] - shd[1]) * lt) >> 8);
       let b = shd[2] + (((lit[2] - shd[2]) * lt) >> 8);
@@ -418,7 +420,7 @@ function paintStems(y, c0, c1) {
         g += 22;
         b += 6;
       }
-      const rim = kk === 3 ? (200 * rimK) >> 8 : kk === 0 ? (24 * rimK) >> 8 : 0;
+      const rim = (((RIMT[k] * sw + RIMT[3 - k] * (256 - sw)) >> 8) * rimK) >> 8;
       r += ((hr - r) * rim) >> 8;
       g += ((hg - g) * rim) >> 8;
       b += ((hb - b) * rim) >> 8;
