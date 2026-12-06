@@ -8,11 +8,14 @@
 // one namespace with NAME, KNOB_LABELS, setup(), update() and draw().
 //
 // Cost. Once a frame every patch of the mosaic that is in view gets its seed
-// and lattice for this instant (four sine reads, at most 720 patches). A LED
-// then compares nine seeds, takes the nearest, and reads its colour from a
-// 256 entry spectrum and its brightness from a 256 entry bump. No libm call
-// runs after setup(), nothing is allocated after it, and the statics come to
-// about 23 KB.
+// and lattice for this instant (four sine reads, at most 720 patches). Which
+// patch a LED belongs to is the costly part, nine seeds compared, so two rows
+// a frame are redone and the rest wait. All of them are redone in the frame
+// the Cells knob moves the mosaic. The owner and its distance from the seam
+// sit in two buffers taken from PFMem in setup(). A LED then reads its patch.
+// Its colour comes from a 256 entry spectrum and its brightness from a 256
+// entry bump. No libm call runs after setup(). Nothing is allocated after it.
+// The statics come to about 26 KB.
 
 #pragma once
 #include <Arduino.h>
