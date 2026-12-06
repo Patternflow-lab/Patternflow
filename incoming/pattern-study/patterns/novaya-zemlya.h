@@ -584,7 +584,7 @@ void rowPrep(int y) {
   }
 }
 
-int Rs[3], Rbase[3], Rdy[3];
+int Rbase[3], Rdy[3];
 bool Rfs[3], Rfo[3];
 int RVS[3][FRAME_W];
 
@@ -604,12 +604,11 @@ void rowDraw(int y) {
       gi += sk;
       gi = gi < 0 ? 0 : gi > HS - 1 ? HS - 1 : gi;
     }
-    Rs[c] = s;
     Rbase[c] = GRAD[c][gi];
     const int dy4 = (s - ysq) >> 4;
     Rdy[c] = dy4;
     Rfs[c] = !sea && dy4 < 448 && dy4 > -448;
-    Rfo[c] = !sea && s > HSQ - 24 * 256;
+    Rfo[c] = !sea && SR[1][y] > HSQ - 24 * 256;
     if (Rfs[c] || Rfo[c]) busy = true;
   }
   if (!busy) {
@@ -666,7 +665,7 @@ void rowDraw(int y) {
   for (int c = 0; c < 3; c++) {
     if (!Rfo[c]) continue;
     int* RV = RVS[c];
-    const int s = Rs[c];
+    const int s = SR[1][y];
     const int farc = far_[c], nearc = near_[c], rimc = rim_[c];
     for (int x = 0; x < FRAME_W; x++) {
       int v = RV[x];

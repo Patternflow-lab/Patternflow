@@ -621,8 +621,7 @@ function rowPrep(y) {
   }
 }
 
-const Rs = new Int32Array(3); // each colour's scene row, sky colour, Sun offset and flags for the row in hand
-const Rbase = new Int32Array(3);
+const Rbase = new Int32Array(3); // each colour's sky colour, Sun offset and flags for the row in hand
 const Rdy = new Int32Array(3);
 const Rfs = new Int32Array(3);
 const Rfo = new Int32Array(3);
@@ -648,12 +647,11 @@ function rowDraw(display, y) {
       gi += st.sk;
       gi = gi < 0 ? 0 : gi > HS - 1 ? HS - 1 : gi;
     }
-    Rs[c] = s;
     Rbase[c] = GRAD[c][gi];
     const dy4 = (s - st.ysq) >> 4;
     Rdy[c] = dy4;
     Rfs[c] = !sea && dy4 < 448 && dy4 > -448 ? 1 : 0;
-    Rfo[c] = !sea && s > HSQ - 24 * 256 ? 1 : 0;
+    Rfo[c] = !sea && SR[1][y] > HSQ - 24 * 256 ? 1 : 0;
     if (Rfs[c] || Rfo[c]) busy = true;
   }
   if (!busy) {
@@ -714,7 +712,7 @@ function rowDraw(display, y) {
   for (let c = 0; c < 3; c++) {
     if (!Rfo[c]) continue;
     const RV = RVS[c];
-    const s = Rs[c];
+    const s = SR[1][y];
     const farc = st.far[c],
       nearc = st.near[c],
       rimc = st.rim[c];
