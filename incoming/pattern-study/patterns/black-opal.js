@@ -77,7 +77,7 @@ for (let i = 0; i < 256; i++) BUMP[i] = ((256 - i) * (256 - i) * 255) >> 16;
 const SEAM = new Uint16Array(16);
 for (let i = 0; i < 16; i++) {
   const t = i > 8 ? 8 : i; // a smoothstep over the first LED
-  SEAM[i] = 30 + ((((t * t * (24 - 2 * t)) >> 1) * 226) >> 8);
+  SEAM[i] = 6 + ((((t * t * (24 - 2 * t)) >> 1) * 250) >> 8);
 }
 
 // the colour a patch is made of, by its number: more green and blue than red

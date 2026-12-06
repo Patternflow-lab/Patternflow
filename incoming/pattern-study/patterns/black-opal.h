@@ -108,7 +108,7 @@ void setup() {
   for (int i = 0; i < 256; i++) BUMP[i] = (uint8_t)(((256 - i) * (256 - i) * 255) >> 16);
   for (int i = 0; i < 16; i++) {
     const int t = i > 8 ? 8 : i;
-    SEAM[i] = (uint16_t)(30 + ((((t * t * (24 - 2 * t)) >> 1) * 226) >> 8));
+    SEAM[i] = (uint16_t)(6 + ((((t * t * (24 - 2 * t)) >> 1) * 250) >> 8));
   }
   for (int i = 0; i < 256; i++) LAMT[i] = (uint8_t)(40 + ((i * i) >> 9) + ((i * 51) >> 8));
 
