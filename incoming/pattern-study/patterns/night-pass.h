@@ -77,7 +77,7 @@ int cq = 128, sq = 128, gq = 128, dq = 15;
 int cqe = 128, dqe = 15;
 uint32_t camV = 0;
 int camU = 0;
-uint32_t pk = 0, pj = 0, pd = 0, pe = 0, pu = 0, pu2 = 0, pv = 0, pg = 0, ph = 0;
+uint32_t pk = 0, pj = 0, pd = 0, pe = 0, pu = 0, pu2 = 0, pv = 0, pg = 0, ph = 0, pf = 0, pw3 = 0, pw4 = 0;
 int wuA = 0, wvA = 0, wuB = 0, wvB = 0;
 int sdA = 0, sdB = 0;
 int yhQ8 = 0, tp = 0, cp = 0, sqp = 0, hctp = 0;
@@ -212,9 +212,8 @@ void setup() {
     const int q = (i * i) >> 8;
     PM[i] = (uint8_t)(150 + ((q * 105) >> 8));
     const int u2 = (i * i) >> 8;
-    const int u4 = (u2 * u2) >> 8;
-    const int u5 = (u4 * i) >> 8;
-    RAD[i] = (uint8_t)(58 + ((u5 * 150) >> 8));
+    const int u3 = (u2 * i) >> 8;
+    RAD[i] = (uint8_t)(58 + ((u3 * 110) >> 8));
     BRT[i] = (uint8_t)(120 + ((u2 * 130) >> 8));
   }
   {
@@ -372,22 +371,25 @@ void update(float dt, const InputFrame& input) {
   if (usu > 200000u) usu = 200000u;
   const int us = (int)usu;
   const int tk = (int)(usu >> 8);
-  pk += usu * 13u;
-  pj += usu * 29u;
-  pd += usu * 11u;
-  pe += usu * 23u;
+  pk += usu * 31u;
+  pj += usu * 53u;
+  pd += usu * 34u;
+  pe += usu * 61u;
   pu += usu * 11u;
   pu2 += usu * 7u;
   pv += usu * 19u;
   pg += usu * 48u;
   ph += usu * 31u;
+  pf += usu * 2900u;
+  pw3 += usu * 17u;
+  pw4 += usu * 41u;
 
   // the weather and the light wander by a sixth of the range either way over minutes
-  cqe = clampi(cq + ((SIN[(pk >> 20) & 4095u] * 36 + SIN[(pj >> 20) & 4095u] * 24) >> 14), 0, 256);
-  dqe = clampi(dq + ((SIN[(pd >> 20) & 4095u] * 34 + SIN[(pe >> 20) & 4095u] * 20) >> 14), 0, 256);
+  cqe = clampi(cq + ((SIN[(pk >> 20) & 4095u] * 44 + SIN[(pj >> 20) & 4095u] * 32 + SIN[(pw3 >> 20) & 4095u] * 24) >> 14), 0, 256);
+  dqe = clampi(dq + ((SIN[(pd >> 20) & 4095u] * 40 + SIN[(pe >> 20) & 4095u] * 26 + SIN[(pw4 >> 20) & 4095u] * 20) >> 14), 0, 256);
 
   // the track: forward at a pace that breathes, sideways in a slow S
-  const int vc = 2300 + ((SIN[(pv >> 20) & 4095u] * 320) >> 14);
+  const int vc = 3600 + ((SIN[(pv >> 20) & 4095u] * 500) >> 14);
   const int dv16 = (vc * tk * 67) >> 14;
   camV += (uint32_t)dv16;
   const int cuNew = (SIN[(pu >> 20) & 4095u] * 3 + SIN[(pu2 >> 20) & 4095u] * 2) >> 6;
@@ -410,7 +412,7 @@ void update(float dt, const InputFrame& input) {
   hctp = d64((int64_t)HC * tp, 65536);
 
   // the storms
-  const int nst = sq == 0 ? 0 : 1 + ((sq * 2) >> 8);
+  const int nst = sq == 0 ? 0 : sq <= 160 ? 1 : sq <= 224 ? 2 : 3;
   const int rate = 7000000 - sq * 20000;
   for (int i = 0; i < NS; i++) {
     if (sact[i]) {
@@ -602,10 +604,14 @@ static void flashPass() {
     if (!sact[i]) continue;
     // the storm's own cloud: a tall anvil that stands over the deck whatever the cover
     if (proj(su[i], sd[i])) {
-      const int rx = imin(4000, d64((int64_t)sr[i] * 4 * 1024, PSq));
+      const int ks = 128 + sq;  // the cells grow with the knob
+      const int rx = imin(4000, d64((int64_t)sr[i] * 9 * 512 * ks, (int64_t)PSq * 256));
       const int rat = d64((int64_t)HC * sqp, PGq);
       const int rxa = imax(rx, 48), rya = imax(ryOf(rx, rat), 32);
-      disc(Ca, PXq, PYq, rxa, rya, GLO, 200, shFor(rxa, rya));
+      disc(Ca, PXq, PYq, rxa, rya, GLO, 220, shFor(rxa, rya));
+      // the cell glows from inside between the flashes, a slow breathing and a quick flutter
+      const int amb = ((28 + (((SIN[((pf >> 20) + (uint32_t)(i * 1365)) & 4095u] + 16384) * 40) >> 15) + (((SIN[((pf >> 18) + (uint32_t)(i * 700)) & 4095u] + 16384) * 28) >> 15)) * ks) >> 8;
+      disc(Fa, PXq, PYq, rxa, rya, GLO, amb, shFor(rxa, rya));
     }
     if (sage[i] < 0) continue;
     const int amp = FLE[spat[i] * 72 + (sage[i] >> 14)];
@@ -616,7 +622,7 @@ static void flashPass() {
     const int ry = ryOf(rx, rat);
     const int rxh = imax(rx * 3, 40), ryh = imax(ry * 3, 28);
     disc(Fa, PXq, PYq, rxh, ryh, GLO, amp, shFor(rxh, ryh));
-    disc(Fa, PXq, PYq, imax(rx, 24), imax(ry, 16), COR, amp, 0);
+    disc(Fa, PXq, PYq, imax(rx >> 1, 24), imax(ry >> 1, 16), COR, (amp * 3) >> 2, 0);
   }
 }
 
@@ -757,7 +763,7 @@ void draw() {
           const int ib = (int)((iB >> (16 + lvlB)) & (uint32_t)(szB - 1));
           const int b0 = stripB[ib], b1 = stripB[ib + 1];
           const int vb = b0 + (((b1 - b0) * (int)((iB >> (8 + lvlB)) & 255u)) >> 8);
-          VV[x] = (uint8_t)(128 + (((((va * 5 + vb * 3) >> 3) - 128) * con) >> 8));
+          VV[x] = (uint8_t)clampi(128 + (((((va * 5 + vb * 3) >> 3) - 128) * con * 3) >> 9), 0, 255);
         }
         for (int x = 1; x < 63; x += 2) VV[x] = (uint8_t)((VV[x - 1] + VV[x + 1] + 1) >> 1);
         VV[W] = VV[W - 1];
@@ -856,8 +862,8 @@ void draw() {
       }
       const int f = F[p];
       if (f > 0) {
-        const int lit = (c * f) >> 8;
-        const int hot = (f * f) >> 8;
+        const int lit = (cb * f * 3) >> 10;
+        const int hot = (f * f) >> 9;
         r += ((lit * 200) >> 8) + ((hot * 220) >> 8);
         gg += ((lit * 190) >> 8) + ((hot * 210) >> 8);
         b += lit + hot;

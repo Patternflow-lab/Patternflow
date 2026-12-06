@@ -193,9 +193,8 @@ const RAD = new Uint8Array(256);
 const BRT = new Uint8Array(256);
 for (let b = 0; b < 256; b++) {
   const u2 = (b * b) >> 8;
-  const u4 = (u2 * u2) >> 8;
-  const u5 = (u4 * b) >> 8;
-  RAD[b] = 58 + ((u5 * 150) >> 8);
+  const u3 = (u2 * b) >> 8;
+  RAD[b] = 58 + ((u3 * 110) >> 8);
   BRT[b] = 120 + ((u2 * 130) >> 8);
 }
 
@@ -299,7 +298,7 @@ function newState() {
     cq: 128, sq: 128, gq: 128, dq: 15,
     cqe: 128, dqe: 15,
     camV: 0, camU: 0,
-    pk: 0, pj: 0, pd: 0, pe: 0, pu: 0, pu2: 0, pv: 0, pg: 0, ph: 0,
+    pk: 0, pj: 0, pd: 0, pe: 0, pu: 0, pu2: 0, pv: 0, pg: 0, ph: 0, pf: 0, pw3: 0, pw4: 0,
     wuA: 0, wvA: 0, wuB: 0, wvB: 0,
     seed: 0, sdA: 0, sdB: 0,
     yhQ8: 0, tp: 0, cp: 0, sqp: 0, hctp: 0,
@@ -410,22 +409,25 @@ export function update(dt, input, params) {
   const us = Math.min(Math.round(dt * 1e6), 200000);
   const tk = us >>> 8;
   const add = (a, k) => (a + Math.imul(us, k)) >>> 0;
-  st.pk = add(st.pk, 13);
-  st.pj = add(st.pj, 29);
-  st.pd = add(st.pd, 11);
-  st.pe = add(st.pe, 23);
+  st.pk = add(st.pk, 31);
+  st.pj = add(st.pj, 53);
+  st.pd = add(st.pd, 34);
+  st.pe = add(st.pe, 61);
   st.pu = add(st.pu, 11);
   st.pu2 = add(st.pu2, 7);
   st.pv = add(st.pv, 19);
   st.pg = add(st.pg, 48);
   st.ph = add(st.ph, 31);
+  st.pf = add(st.pf, 2900);
+  st.pw3 = add(st.pw3, 17);
+  st.pw4 = add(st.pw4, 41);
 
   // the weather and the light wander by a sixth of the range either way over minutes
-  st.cqe = clampi(st.cq + ((SIN[(st.pk >>> 20) & 4095] * 36 + SIN[(st.pj >>> 20) & 4095] * 24) >> 14), 0, 256);
-  st.dqe = clampi(st.dq + ((SIN[(st.pd >>> 20) & 4095] * 34 + SIN[(st.pe >>> 20) & 4095] * 20) >> 14), 0, 256);
+  st.cqe = clampi(st.cq + ((SIN[(st.pk >>> 20) & 4095] * 44 + SIN[(st.pj >>> 20) & 4095] * 32 + SIN[(st.pw3 >>> 20) & 4095] * 24) >> 14), 0, 256);
+  st.dqe = clampi(st.dq + ((SIN[(st.pd >>> 20) & 4095] * 40 + SIN[(st.pe >>> 20) & 4095] * 26 + SIN[(st.pw4 >>> 20) & 4095] * 20) >> 14), 0, 256);
 
   // the track: forward at a pace that breathes, sideways in a slow S
-  const vc = 2300 + ((SIN[(st.pv >>> 20) & 4095] * 320) >> 14);
+  const vc = 3600 + ((SIN[(st.pv >>> 20) & 4095] * 500) >> 14);
   const dv16 = (vc * tk * 67) >> 14;
   st.camV = (st.camV + dv16) >>> 0;
   const cuNew = (SIN[(st.pu >>> 20) & 4095] * 3 + SIN[(st.pu2 >>> 20) & 4095] * 2) >> 6;
@@ -448,7 +450,7 @@ export function update(dt, input, params) {
   st.hctp = Math.trunc((HC * st.tp) / 65536);
 
   // the storms
-  const nst = st.sq === 0 ? 0 : 1 + ((st.sq * 2) >> 8);
+  const nst = st.sq === 0 ? 0 : st.sq <= 160 ? 1 : st.sq <= 224 ? 2 : 3;
   const rate = 7000000 - st.sq * 20000;
   for (let i = 0; i < NS; i++) {
     if (st.sact[i]) {
@@ -630,10 +632,14 @@ function flashPass(st) {
     if (!st.sact[i]) continue;
     // the storm's own cloud: a tall anvil that stands over the deck whatever the cover
     if (proj(st, st.su[i], st.sd[i])) {
-      const rx = Math.min(4000, Math.trunc((st.sr[i] * 4 * 1024) / P.s));
+      const ks = 128 + st.sq; // the cells grow with the knob
+      const rx = Math.min(4000, Math.trunc((st.sr[i] * 9 * 512 * ks) / (P.s * 256)));
       const rat = Math.trunc((HC * st.sqp) / P.g);
       const rxa = Math.max(rx, 48), rya = Math.max(ryOf(rx, rat), 32);
-      disc(st.Ca, P.x, P.y, rxa, rya, GLO, 200, shFor(rxa, rya));
+      disc(st.Ca, P.x, P.y, rxa, rya, GLO, 220, shFor(rxa, rya));
+      // the cell glows from inside between the flashes, a slow breathing and a quick flutter
+      const amb = ((28 + (((SIN[((st.pf >>> 20) + i * 1365) & 4095] + 16384) * 40) >> 15) + (((SIN[((st.pf >>> 18) + i * 700) & 4095] + 16384) * 28) >> 15)) * ks) >> 8;
+      disc(st.Fa, P.x, P.y, rxa, rya, GLO, amb, shFor(rxa, rya));
     }
     if (st.sage[i] < 0) continue;
     const amp = FLE[st.spat[i] * 72 + (st.sage[i] >> 14)];
@@ -644,7 +650,7 @@ function flashPass(st) {
     const ry = ryOf(rx, rat);
     const rxh = Math.max(rx * 3, 40), ryh = Math.max(ry * 3, 28);
     disc(st.Fa, P.x, P.y, rxh, ryh, GLO, amp, shFor(rxh, ryh));
-    disc(st.Fa, P.x, P.y, Math.max(rx, 24), Math.max(ry, 16), COR, amp, 0);
+    disc(st.Fa, P.x, P.y, Math.max(rx >> 1, 24), Math.max(ry >> 1, 16), COR, (amp * 3) >> 2, 0);
   }
 }
 
@@ -771,7 +777,7 @@ export function draw(display, params) {
           const ib = (iB >> (16 + lvlB)) & (szB - 1);
           const b0 = st.stripB[ib], b1 = st.stripB[ib + 1];
           const vb = b0 + (((b1 - b0) * ((iB >> (8 + lvlB)) & 255)) >> 8);
-          VV[x] = 128 + ((((va * 5 + vb * 3) >> 3) - 128) * con >> 8);
+          VV[x] = clampi(128 + (((((va * 5 + vb * 3) >> 3) - 128) * con * 3) >> 9), 0, 255);
         }
         for (let x = 1; x < 63; x += 2) VV[x] = (VV[x - 1] + VV[x + 1] + 1) >> 1;
         VV[W] = VV[W - 1];
@@ -865,8 +871,8 @@ export function draw(display, params) {
       }
       const f = F[p];
       if (f > 0) {
-        const lit = (c * f) >> 8;
-        const hot = (f * f) >> 8;
+        const lit = (cb * f * 3) >> 10;
+        const hot = (f * f) >> 9;
         r += ((lit * 200) >> 8) + ((hot * 220) >> 8);
         gg += ((lit * 190) >> 8) + ((hot * 210) >> 8);
         b += lit + hot;
