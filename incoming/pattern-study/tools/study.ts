@@ -10,7 +10,7 @@
  *   ... study.ts --jobs 4                    measure in four processes at once
  *
  * A pattern is measured again when its .js or .h changed since measured.jsonl
- * took it, or when the tools that measure changed (measured.ts says which).
+ * took it, or when the tools that measure changed (measured.ts names them).
  * The rest come from measured.jsonl, so a round that adds one pattern measures
  * one. --all measures all 1,910 again; that took 2 hours 20 minutes in one
  * process, so when more than eight patterns need measuring the default is a
@@ -56,7 +56,8 @@ import { kindOf, KNOB_RULES_FROM, patternKnobProblems, plainOf, roundKnobProblem
 import { AXES, emptyCells } from "./map";
 import { FAMILIES_FILE, listPatterns, loadFamilies, loadPattern, PATTERNS, roundOf, STUDY, type Family, type Pattern } from "./lab";
 import type { Measures } from "./measure";
-import { defaultJobs, holds, measureAll, MEASURED_FILE, readMeasured, twinFile, writeMeasured, type Measured, type TwinLine } from "./measured";
+import { defaultJobs, holds, measureAll, MEASURED_FILE, passed, readMeasured, writeMeasured, type Measured } from "./measured";
+import { twinFile, type TwinLine } from "./runs";
 
 const args = process.argv.slice(2);
 const checkOnly = args.includes("--check");
@@ -267,7 +268,6 @@ function printGaps(results: Result[]) {
 /** The numbers a pattern measures every time the same, timings left out. */
 const numbersOf = (m: Measured) =>
   JSON.stringify([m.measures, m.thirds, m.knobResponse, m.knobShape, m.twin && [m.twin.gap, m.twin.worstGap, m.twin.response]]);
-const passed = (m: Measured) => !m.problems.length && !m.twinProblems.length && Boolean(m.measures);
 
 const clock = (ms: number) => `${Math.floor(ms / 60000)}m ${String(Math.round((ms % 60000) / 1000)).padStart(2, "0")}s`;
 
