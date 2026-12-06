@@ -184,7 +184,7 @@ static void spawnFlake(int i, bool initial) {
   const int s = (((u * u) >> 12) * u) >> 12;
   const int z = ZMIN + ((6348 * s) >> 4);
   const int hw = ((z * 36) >> 6) + 98304;
-  const int ym = HC16 + z + 39322;
+  const int ym = HC16 + z + 98304;
   FZ[i] = z;
   FX[i] = ((2 * hw) >> 12) * (int)((a >> 8) & 4095u) - hw;
   FY[i] = initial ? (ym >> 12) * (int)(b >> 20) : ym - 16 * (int)(b >> 20);
@@ -250,7 +250,7 @@ void update(float dt, const InputFrame& input) {
   pk += usu * 17u;
   pj += usu * 37u;
   // the weather: how thick the air is wanders by a fifth of the knob's range either way, over minutes
-  sqe = clampi(sq + ((SIN[(pk >> 20) & 4095u] * 34 + SIN[(pj >> 20) & 4095u] * 26) >> 14), 0, 256);
+  sqe = clampi(sq + ((SIN[(pk >> 20) & 4095u] * 48 + SIN[(pj >> 20) & 4095u] * 36) >> 14), 0, 256);
   nfl = 90 + ((sqe * 170) >> 8);
   pa += usu * 29u;
   pv += usu * 13u;
@@ -395,7 +395,7 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  const int sigma = 49 + ((sqe * sqe * 420) >> 16);
+  const int sigma = 49 + ((sqe * sqe * 500) >> 16);
 #define NIGHT(a, b) ((a) + ((((b) - (a)) * dq) >> 8))
 
   // the focus, as an inverse distance Q12
@@ -423,7 +423,7 @@ void draw() {
     int j = (sigma * zq) >> 15;
     if (j > 255) j = 255;
     LT[k] = (int)(TX[j] >> 8);
-    const int br = 256 + ((SIN[((pa >> 20) + (uint32_t)(k * 701)) & 4095u] * 8) >> 14);
+    const int br = 256 + ((SIN[((pa >> 20) * (uint32_t)(k + 2) + (uint32_t)(k * 701)) & 4095u] * 40) >> 14);
     LN[k] = (((LG[k] * LF[k]) >> 8) * br) >> 8;
     LX[k] = 512 + d64((int64_t)(FL * 16 * LS[k]) * XL16, z16);
     LY[k] = YH * 16 + d64((int64_t)(FL * 16) * (HC16 - LH[k]), z16);
@@ -648,9 +648,16 @@ void draw() {
     const int f0 = (r0 * r0 * 256) / (rd * rd);
     const int f = (f0 + ISQ[ISQ[f0 > 256 ? 256 : f0]]) >> 1;
     const int lw = (L * FB[i]) >> 8;
-    const int cr = ((((lw * 700) >> 8) + amr * 2) * f) >> 8;
-    const int cg = ((((lw * 480) >> 8) + amg * 2) * f) >> 8;
-    const int cb = ((((lw * 260) >> 8) + amb * 2) * f) >> 8;
+    // a flake fades as it lands on the snow and as it comes up to the lens
+    const int fyf = FY[i] < 32768 ? (FY[i] * 256) >> 15 : 256;
+    const int fzf = z16 < 131072 ? ((z16 - ZMIN) * 256) / 52429 : 256;
+    // and thins into the fog with distance, as the lamps do
+    int jf = (sigma * (z16 >> 8)) >> 15;
+    if (jf > 255) jf = 255;
+    const int fd = ((fyf < fzf ? fyf : fzf) * (int)(TX[jf] >> 8)) >> 8;
+    const int cr = (((((lw * 700) >> 8) + amr * 4 + amb * 2) * f) >> 8) * fd >> 8;
+    const int cg = (((((lw * 480) >> 8) + amg * 4 + amb * 2) * f) >> 8) * fd >> 8;
+    const int cb = (((((lw * 260) >> 8) + amb * 6) * f) >> 8) * fd >> 8;
     // moving fast, a flake is a streak: spread it over the way it came this frame
     int n = 1;
     const int px = PX[i], py = PY[i];
