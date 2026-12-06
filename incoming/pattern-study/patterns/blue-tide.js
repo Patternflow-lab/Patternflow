@@ -91,11 +91,11 @@ const CHY = new Int32Array(H); // how much deeper a rip channel is, by row, Q4 L
 const BORE = new Uint8Array(256); // glow of a broken wave by distance behind the crest, 1/8 LED, 32 ahead of it
 const SWL = new Uint8Array(256); // glow of a swell that has not broken
 const NZ = new Uint8Array(4096); // foam, 64 x 64 and soft
-const OFX = new Uint8Array(W);
-const OFY = new Uint8Array(H);
+const OFX = new Uint8Array(32); // plankton clock offsets by 2 x 2 cell
+const OFY = new Uint8Array(64);
 const ENV8 = [255, 205, 160, 120, 85, 55, 32, 14];
 const DENS = new Uint8Array(32);
-const PAL = [new Uint8Array(256), new Uint8Array(256), new Uint8Array(256)];
+const PAL = new Int32Array(256); // red, green and blue packed, and bit 24 set when the LED is bright enough to show
 const SHP = new Uint8Array(128); // the swash edge: glow by the row's distance past the edge
 const SWT = new Uint8Array(256); // how far the wash has run, by its age
 const WMK = new Uint8Array(64); // how much of a row is water, by distance past the edge
@@ -159,8 +159,8 @@ function build() {
     if (raw[i] > hi) hi = raw[i];
   }
   for (let i = 0; i < 4096; i++) NZ[i] = Math.floor(((raw[i] - lo) * 255) / (hi - lo + 1));
-  for (let i = 0; i < W; i++) OFX[i] = rr(256);
-  for (let i = 0; i < H; i++) OFY[i] = rr(256);
+  for (let i = 0; i < 32; i++) OFX[i] = rr(256);
+  for (let i = 0; i < 64; i++) OFY[i] = rr(256);
   for (let i = 0; i < 32; i++) DENS[i] = 3 + i * 2;
   // the swash: a wash runs up fast and back slowly
   for (let u = 0; u < 256; u++) {
@@ -227,7 +227,9 @@ function buildPalette(hk) {
       k1 = rot[j + 1];
     const span = k1[0] - k0[0];
     const t = Math.floor(((g - k0[0]) * 256) / span);
-    for (let c = 0; c < 3; c++) PAL[c][g] = k0[1 + c] + (((k1[1 + c] - k0[1 + c]) * t) >> 8);
+    const c3 = [0, 0, 0];
+    for (let c = 0; c < 3; c++) c3[c] = k0[1 + c] + (((k1[1 + c] - k0[1 + c]) * t) >> 8);
+    PAL[g] = c3[0] | (c3[1] << 8) | (c3[2] << 16) | (c3[0] > 19 || c3[1] > 19 || c3[2] > 19 ? 1 << 24 : 0);
   }
 }
 
@@ -245,7 +247,6 @@ const WI = [
 const NW = WI.length;
 
 let S = null;
-const BARX = new Int32Array(W);
 const CHX = new Int32Array(W);
 const WCX = new Int32Array(W);
 const WRY = new Int32Array(H);
@@ -372,7 +373,6 @@ function step() {
   const per = wv(6);
   const chd = wv(7);
   const off = wv(2);
-  const BH = 240;
   for (let x = 0; x < W; x++) {
     const ph = Math.floor((((x << 4) + off) * 1024) / (per << 4));
     const c14 = SIN[(ph + 256) & 1023];
@@ -381,7 +381,6 @@ function step() {
     const m8 = m >> 5; // 0..256
     const ch = (m8 * chd) >> 8;
     CHX[x] = ch;
-    BARX[x] = (BH * (256 - ch)) >> 8;
     WCX[x] = SIN[((x << 3) + ((tick * 3) >> 2)) & 1023] >> 5;
   }
   for (let y = 0; y < H; y++) WRY[y] = SIN[((y * 5) + (tick >> 2) * 3) & 1023] >> 5;
@@ -426,17 +425,39 @@ function swell(P, lam, hw, x, D, rib) {
   const psiu = ((P + 1024) & 4095) - 1024;
   let idx = ((psiu * lam) >> 12) + 32;
   idx = idx < 0 ? 0 : idx > 255 ? 255 : idx;
+  // nothing to draw: no ribbon here and the wave cannot break at this depth
+  if (SWL[idx] === 0 && D >= ((hw * 280) >> 8)) return 0;
   const nz = NZ[((n * 7) & 63) * 64 + ((x + n * 11) & 63)];
   const amp = 90 + ((nz * 190) >> 8); // Q8
   const hh = (hw * amp) >> 8;
   const raw = hh - D;
-  let bb = raw > 0 ? raw * 4 : 0;
+  if (raw <= 0) return (SWL[idx] * ((amp * rib) >> 8)) >> 8;
+  let bb = raw * 4;
   bb = bb > 255 ? 255 : bb;
   const fo = NZ[(((idx >> 5) + n * 5) & 63) * 64 + ((x + n * 13) & 63)];
   let G = (BORE[idx] * bb) >> 8;
   G = (G * (130 + ((fo * 126) >> 8))) >> 8;
   G += (((SWL[idx] * (256 - bb)) >> 8) * ((amp * rib) >> 8)) >> 8;
   return G;
+}
+
+const SPR = new Uint8Array(32); // this cell pair's draw
+const SPB = new Uint8Array(32); // and how much light it adds now
+const DENX = new Int32Array(32);
+
+// the second swell, plainer: its crests are all one size and the foam is not told apart
+function swellB(P, lam, hw, x, D, rib) {
+  const psiu = ((P + 1024) & 4095) - 1024;
+  let idx = ((psiu * lam) >> 12) + 32;
+  idx = idx < 0 ? 0 : idx > 255 ? 255 : idx;
+  if (SWL[idx] === 0 && D >= ((hw * 280) >> 8)) return 0;
+  const amp = 110 + ((NZ[x] * 140) >> 8);
+  const raw = ((hw * amp) >> 8) - D;
+  const rb = (SWL[idx] * ((amp * rib) >> 8)) >> 8;
+  if (raw <= 0) return rb;
+  let bb = raw * 4;
+  bb = bb > 255 ? 255 : bb;
+  return ((BORE[idx] * bb) >> 8) + ((rb * (256 - bb)) >> 8);
 }
 
 export function draw(display, params) {
@@ -451,22 +472,32 @@ export function draw(display, params) {
   const hwA = st.hwA * 3;
   const hwB = st.hwB * 3;
   const rich = st.rich;
+  for (let i = 0; i < 32; i++) DENX[i] = (((DENS[i] * 220) >> 8) * rich) >> 8;
   for (let y = 0; y < H; y++) {
     const baseA = tA - PHIA[y] - WRY[y];
     const baseB = tB - PHIB[y] - WRY[(y * 3 + 37) & 127];
     const lamA = LAMA[y];
     const lamB = LAMB[y];
-    const dep0 = DEP0[y];
-    const gau = GAU[y];
-    const chy = CHY[y];
-    const ofy = OFY[y];
+    const bhg = (240 * GAU[y]) >> 8; // the bar's height in this row
+    const dbase = DEP0[y] - bhg;
+    const ck = bhg + CHY[y];
+    const useB = y >= 60;
     const swashRow = y >= YS - 14;
+    const rib = RIBS[y];
+    if ((y & 1) === 0) {
+      const ofy = OFY[y >> 1];
+      for (let cx = 0; cx < 32; cx++) {
+        const o = (OFX[cx] + ofy) & 7;
+        const h = hsh(cx, y >> 1, (tick + o) >> 3);
+        SPR[cx] = (h >> 8) & 255;
+        SPB[cx] = (ENV8[(tick + o) & 7] * 150) >> 8;
+      }
+    }
     for (let x = 0; x < W; x++) {
-      let D = dep0 - ((BARX[x] * gau) >> 8) + ((CHX[x] * chy) >> 8);
+      let D = dbase + ((CHX[x] * ck) >> 8);
       if (D < 8) D = 8;
-      const rib = RIBS[y];
       let G = swell(baseA - kxA * x - WCX[x], lamA, hwA, x, D, rib);
-      G += swell(baseB - kxB * x - (WCX[(x + 21) & 63] >> 1), lamB, hwB, x + 29, D, rib >> 1);
+      if (useB) G += swellB(baseB - kxB * x - (WCX[(x + 21) & 63] >> 1), lamB, hwB, x, D, rib >> 1);
       if (swashRow) {
         const dyq = (y << 4) - EDG[x];
         const wi = dyq < -16 ? 0 : dyq > 47 ? 63 : dyq + 16;
@@ -477,19 +508,13 @@ export function draw(display, params) {
       }
       G = G > 255 ? 255 : G;
       // single plankton, in cells of two by two
-      const o = (OFX[x] + ofy) & 7;
-      const slot = (tick + o) >> 3;
-      const e = (tick + o) & 7;
-      const h = hsh(x >> 1, y >> 1, slot);
-      const dens = (((DENS[G >> 3] * 220) >> 8) * rich) >> 8;
-      if (((h >> 8) & 255) < dens) {
-        G += (ENV8[e] * 150) >> 8;
+      const cx = x >> 1;
+      if (SPR[cx] < DENX[G >> 3]) {
+        G += SPB[cx];
         G = G > 255 ? 255 : G;
       }
-      const r = PAL[0][G],
-        g = PAL[1][G],
-        b = PAL[2][G];
-      if (r > 19 || g > 19 || b > 19) display.setPixel(x, y, r, g, b);
+      const pv = PAL[G];
+      if (pv >> 24) display.setPixel(x, y, pv & 255, (pv >> 8) & 255, (pv >> 16) & 255);
     }
   }
 }

@@ -61,11 +61,14 @@ uint8_t BORE[256];
 uint8_t SWL[256];
 uint8_t NZ[4096];
 uint8_t TMP[4096];
-uint8_t OFX[FRAME_W];
-uint8_t OFY[FRAME_H];
+uint8_t OFX[32];
+uint8_t OFY[64];
+uint8_t SPR[32];
+uint8_t SPB[32];
+int DENX[32];
 const uint8_t ENV8[8] = {255, 205, 160, 120, 85, 55, 32, 14};
 uint8_t DENS[32];
-uint8_t PAL[3][256];
+uint32_t PAL[256];  // red, green and blue packed, and bit 24 set when the LED is bright enough to show
 uint8_t SHP[128];
 uint8_t SWT[256];
 uint8_t WMK[64];
@@ -93,7 +96,6 @@ uint32_t tick = 0, sa = 0, sb = 0, pa = 0, pb = 0;
 int wf[NW], wt[NW], wk[NW], wd[NW];
 int hk = 15, k1q = 128, k2q = 128, k3q = 128, fa = 364, fb = 455, lamK = -1, palHk = -1;
 int tA = 0, tB = 0, kxA = 0, kxB = 0, hwA = 100, hwB = 60, rich = 256;
-int32_t BARX[FRAME_W];
 int32_t CHX[FRAME_W];
 int32_t WCX[FRAME_W];
 int32_t WRY[FRAME_H];
@@ -169,7 +171,9 @@ void buildPalette(int h) {
     while (j < 5 && g >= rot[j + 1][0]) j++;
     const int span = rot[j + 1][0] - rot[j][0];
     const int t = ((g - rot[j][0]) * 256) / span;
-    for (int c = 0; c < 3; c++) PAL[c][g] = (uint8_t)(rot[j][1 + c] + (((rot[j + 1][1 + c] - rot[j][1 + c]) * t) >> 8));
+    int c3[3];
+    for (int c = 0; c < 3; c++) c3[c] = rot[j][1 + c] + (((rot[j + 1][1 + c] - rot[j][1 + c]) * t) >> 8);
+    PAL[g] = (uint32_t)(c3[0] | (c3[1] << 8) | (c3[2] << 16) | (c3[0] > 19 || c3[1] > 19 || c3[2] > 19 ? 1 << 24 : 0));
   }
 }
 
@@ -235,8 +239,8 @@ void build() {
     if (NZ[i] > hi) hi = NZ[i];
   }
   for (int i = 0; i < 4096; i++) NZ[i] = (uint8_t)(((NZ[i] - lo) * 255) / (hi - lo + 1));
-  for (int i = 0; i < FRAME_W; i++) OFX[i] = (uint8_t)rr(256);
-  for (int i = 0; i < FRAME_H; i++) OFY[i] = (uint8_t)rr(256);
+  for (int i = 0; i < 32; i++) OFX[i] = (uint8_t)rr(256);
+  for (int i = 0; i < 64; i++) OFY[i] = (uint8_t)rr(256);
   for (int i = 0; i < 32; i++) DENS[i] = (uint8_t)(3 + i * 2);
   // the swash: a wash runs up fast and back slowly
   for (int u = 0; u < 256; u++) {
@@ -322,7 +326,6 @@ void step() {
   const int per = wv(6);
   const int chd = wv(7);
   const int off = wv(2);
-  const int BH = 240;
   for (int x = 0; x < FRAME_W; x++) {
     const int ph = ((((x << 4) + off) * 1024) / (per << 4));
     const int c14 = SIN[(ph + 256) & 1023];
@@ -331,7 +334,6 @@ void step() {
     const int m8 = m >> 5;
     const int ch = (m8 * chd) >> 8;
     CHX[x] = ch;
-    BARX[x] = (BH * (256 - ch)) >> 8;
     WCX[x] = SIN[((x << 3) + (int)((tick * 3u) >> 2)) & 1023] >> 5;
   }
   for (int y = 0; y < FRAME_H; y++) WRY[y] = SIN[((y * 5) + (int)(tick >> 2) * 3) & 1023] >> 5;
@@ -423,11 +425,14 @@ inline int swell(int P, int lam, int hw, int x, int D, int rib) {
   const int psiu = ((P + 1024) & 4095) - 1024;
   int idx = ((psiu * lam) >> 12) + 32;
   idx = idx < 0 ? 0 : idx > 255 ? 255 : idx;
+  // nothing to draw: no ribbon here and the wave cannot break at this depth
+  if (SWL[idx] == 0 && D >= ((hw * 280) >> 8)) return 0;
   const int nz = NZ[((n * 7) & 63) * 64 + ((x + n * 11) & 63)];
   const int amp = 90 + ((nz * 190) >> 8);
   const int hh = (hw * amp) >> 8;
   const int raw = hh - D;
-  int bb = raw > 0 ? raw * 4 : 0;
+  if (raw <= 0) return (SWL[idx] * ((amp * rib) >> 8)) >> 8;
+  int bb = raw * 4;
   bb = bb > 255 ? 255 : bb;
   const int fo = NZ[(((idx >> 5) + n * 5) & 63) * 64 + ((x + n * 13) & 63)];
   int G = (BORE[idx] * bb) >> 8;
@@ -436,27 +441,52 @@ inline int swell(int P, int lam, int hw, int x, int D, int rib) {
   return G;
 }
 
+// the second swell, plainer: its crests are all one size and the foam is not told apart
+inline int swellB(int P, int lam, int hw, int x, int D, int rib) {
+  const int psiu = ((P + 1024) & 4095) - 1024;
+  int idx = ((psiu * lam) >> 12) + 32;
+  idx = idx < 0 ? 0 : idx > 255 ? 255 : idx;
+  if (SWL[idx] == 0 && D >= ((hw * 280) >> 8)) return 0;
+  const int amp = 110 + ((NZ[x] * 140) >> 8);
+  const int raw = ((hw * amp) >> 8) - D;
+  const int rb = (SWL[idx] * ((amp * rib) >> 8)) >> 8;
+  if (raw <= 0) return rb;
+  int bb = raw * 4;
+  bb = bb > 255 ? 255 : bb;
+  return ((BORE[idx] * bb) >> 8) + ((rb * (256 - bb)) >> 8);
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (built) {
     const int hq0 = hwA * 3;
     const int hq1 = hwB * 3;
+    for (int i = 0; i < 32; i++) DENX[i] = (((DENS[i] * 220) >> 8) * rich) >> 8;
     for (int y = 0; y < FRAME_H; y++) {
       const int baseA = tA - PHIA[y] - WRY[y];
       const int baseB = tB - PHIB[y] - WRY[(y * 3 + 37) & 127];
       const int lamA = LAMA[y];
       const int lamB = LAMB[y];
-      const int dep0 = DEP0[y];
-      const int gau = GAU[y];
-      const int chy = CHY[y];
-      const int ofy = OFY[y];
+      const int bhg = (240 * GAU[y]) >> 8;
+      const int dbase = DEP0[y] - bhg;
+      const int ck = bhg + CHY[y];
+      const bool useB = y >= 60;
       const bool swashRow = y >= YS - 14;
       const int rib = RIBS[y];
+      if ((y & 1) == 0) {
+        const int ofy = OFY[y >> 1];
+        for (int cx = 0; cx < 32; cx++) {
+          const int o = (OFX[cx] + ofy) & 7;
+          const uint32_t h = hsh((uint32_t)cx, (uint32_t)(y >> 1), (tick + (uint32_t)o) >> 3);
+          SPR[cx] = (uint8_t)((h >> 8) & 255u);
+          SPB[cx] = (uint8_t)((ENV8[(tick + (uint32_t)o) & 7u] * 150) >> 8);
+        }
+      }
       for (int x = 0; x < FRAME_W; x++) {
-        int D = dep0 - ((BARX[x] * gau) >> 8) + ((CHX[x] * chy) >> 8);
+        int D = dbase + ((CHX[x] * ck) >> 8);
         if (D < 8) D = 8;
         int G = swell(baseA - kxA * x - WCX[x], lamA, hq0, x, D, rib);
-        G += swell(baseB - kxB * x - (WCX[(x + 21) & 63] >> 1), lamB, hq1, x + 29, D, rib >> 1);
+        if (useB) G += swellB(baseB - kxB * x - (WCX[(x + 21) & 63] >> 1), lamB, hq1, x, D, rib >> 1);
         if (swashRow) {
           const int dyq = (y << 4) - EDG[x];
           const int wi = dyq < -16 ? 0 : dyq > 47 ? 63 : dyq + 16;
@@ -467,17 +497,13 @@ void draw() {
         }
         G = G > 255 ? 255 : G;
         // single plankton, in cells of two by two
-        const int o = (OFX[x] + ofy) & 7;
-        const uint32_t slot = (tick + (uint32_t)o) >> 3;
-        const int e = (int)((tick + (uint32_t)o) & 7u);
-        const uint32_t h = hsh((uint32_t)(x >> 1), (uint32_t)(y >> 1), slot);
-        const int dens = (((DENS[G >> 3] * 220) >> 8) * rich) >> 8;
-        if (((h >> 8) & 255u) < (uint32_t)dens) {
-          G += (ENV8[e] * 150) >> 8;
+        const int cx = x >> 1;
+        if ((int)SPR[cx] < DENX[G >> 3]) {
+          G += SPB[cx];
           G = G > 255 ? 255 : G;
         }
-        const int r = PAL[0][G], g = PAL[1][G], b = PAL[2][G];
-        if (r > 19 || g > 19 || b > 19) PFCanvas::setPixel(x, y, (uint8_t)r, (uint8_t)g, (uint8_t)b);
+        const uint32_t pv = PAL[G];
+        if (pv >> 24) PFCanvas::setPixel(x, y, (uint8_t)(pv & 255u), (uint8_t)((pv >> 8) & 255u), (uint8_t)((pv >> 16) & 255u));
       }
     }
   }
