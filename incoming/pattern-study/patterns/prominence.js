@@ -236,7 +236,7 @@ function spawn(st, i, kSpan) {
     st.sSp[i * NT + j] = tj + ((hsh(i * 8 + j, 17) >> 3) - 16);
   }
   // the feet go where the others are not: the best of six tries
-  const aq = 80 + ((st.spanS * 368) >> 8);
+  const aq = 112 + ((st.spanS * 336) >> 8);
   const a = (aq * st.sRa[i]) >> 8;
   let best = 0, bestD = -1;
   for (let k = 0; k < 6; k++) {
@@ -267,8 +267,8 @@ function addFlash(st, x, e, rad) {
 
 // the arch's drawn size, from the knobs and its own multipliers
 function derive(st) {
-  const aq = 80 + ((st.spanS * 368) >> 8); // 5 to 28 LEDs of half span
-  const hq = 1152 - (((aq - 80) * 3) >> 1);
+  const aq = 112 + ((st.spanS * 336) >> 8); // 7 to 28 LEDs of half span
+  const hq = 1024 - (((aq - 112) * 3) >> 1);
   const tw = st.twS; // 0..256
   for (let i = 0; i < NA; i++) {
     const m = st.sMode[i];
@@ -289,17 +289,17 @@ function derive(st) {
       const e = (s * s) >> 8;
       h += (h * e * 300) >> 16;
       a += (a * e) >> 9;
-      twAmp += (twAmp * e * 3) >> 8;
+      twAmp = Math.min(90, twAmp + ((twAmp * e * 2) >> 8));
       turn += (e * 40) >> 8;
-      g = g + ((e * 150) >> 8);
+      g = g + ((e * 330) >> 8);
     } else if (m === 3) {
       const s = Math.min(256, Math.floor((t * 256) / (3500000)));
       const e = (s * s) >> 8;
       h = h * 3 + (h * e * 6) / 256;
       a += (a * (s + e)) >> 9;
-      twAmp += (twAmp * 3) + (e >> 2);
+      twAmp = 90;
       turn += 40 + (s >> 3);
-      g = clampi(400 - ((s * 400) >> 8), 0, 400);
+      g = clampi(600 - ((s * 600) >> 8), 0, 600);
     } else if (m === 4) {
       const s = Math.min(256, Math.floor((t * 256) / (12 * SECOND)));
       h = ((st.sEx[i] * (256 - (((256 - s) * (256 - s)) >> 8))) >> 8) + 40;
@@ -307,6 +307,7 @@ function derive(st) {
       twAmp = 6;
       turn = 60;
     }
+    if (m === 1 && h > 1150) h = 1150;
     if (h > 30000) h = 30000;
     const lean = st.sLean[i];
     st.dAL[i] = (a * (256 - lean)) >> 8;
@@ -386,7 +387,12 @@ function step(st, us, kSpan, kTwist, kRain, kHeat) {
         st.sWait[i] = 1500000 + (rnd(st) >>> 12) % 5000000;
       }
     } else if (m === 2) {
-      if (st.sT[i] >= st.sLife[i]) { st.sMode[i] = 3; st.sT[i] = 0; }
+      if (st.sT[i] >= st.sLife[i]) {
+        st.sMode[i] = 3;
+        st.sT[i] = 0;
+        addFlash(st, st.dX[i] - st.dAL[i], 900, 9);
+        addFlash(st, st.dX[i] + st.dAR[i], 900, 9);
+      }
     } else if (m === 3) {
       if (st.sT[i] >= 3500000) {
         // it has gone: a ribbon of white at each foot, and an arcade where it stood
@@ -442,7 +448,7 @@ function step(st, us, kSpan, kTwist, kRain, kHeat) {
   // the rain: knots leave the top of a thread and run down a leg
   const hot = st.heatS;
   const kq = st.rainS; // 0..256
-  let rateMilli = kq < 128 ? (kq * 1000) >> 7 : 1000 + (((kq - 128) * 1800) >> 7);
+  let rateMilli = kq < 128 ? (kq * 1400) >> 7 : 1400 + (((kq - 128) * 2600) >> 7);
   rateMilli = (rateMilli * (256 - ((hot * 170) >> 8))) >> 8;
   st.bAcc += Math.imul(us >> 4, rateMilli);
   const need = 1000 * (SECOND >> 4);
@@ -567,6 +573,7 @@ function drawThread(st, xc, yb, aL, aR, Hh, am, turn, tph, g, fph) {
     for (let y = yb >> 4; y >= 0; y--) {
       const dyq = yb - (y << 4);
       if (dyq < 0) continue;
+      if (dyq > Hh) break;
       const ui = Math.min(255, (dyq * 255 / Hh) | 0);
       if (ui > ust) break;
       const sg = SIGU[ui];
@@ -702,12 +709,12 @@ export function draw(display, params) {
     if (sl < 0) continue;
     const g = (st.dG[sl] * st.gainK) >> 8;
     beadXY(st, sl, st.bTh[b], st.bPos[b], xy);
-    splat2(E, xy[0], xy[1], (g * 520) >> 8);
+    splat2(E, xy[0], xy[1], (g * 1150) >> 8);
     const sgn = st.bVel[b] > 0 ? -1 : 1;
     const sp = Math.min(60, Math.abs(st.bVel[b]) >> 7);
     for (let k = 1; k <= 4; k++) {
       beadXY(st, sl, st.bTh[b], st.bPos[b] + sgn * k * (sp * 16 + 90) * 1, xy);
-      splat2(E, xy[0], xy[1], (g * (300 >> k)) >> 8);
+      splat2(E, xy[0], xy[1], (g * (700 >> k)) >> 8);
     }
   }
   // the flashes along the limb
