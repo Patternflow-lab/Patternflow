@@ -413,7 +413,7 @@ function step() {
   // the swash
   const ps = (st.tA - PHIA[YS]) & 4095;
   for (let x = 0; x < W; x++) {
-    const ux = ((ps - ((st.kxA * x) >> 2) - WCX[x]) & 4095) >> 4;
+    const ux = ((ps - ((st.kxA * x) >> 2) - (WCX[x] >> 2)) & 4095) >> 4;
     const sw = SWT[ux];
     const fing = NZ[(ux >> 2) * 64 + x] - 128;
     const wob = (SIN[((x * 19) + tick * 5) & 1023] >> 10) + ((NZ[((tick >> 3) & 63) * 64 + x] - 128) >> 4);
