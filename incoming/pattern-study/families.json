@@ -857,5 +857,6 @@
   "tidalflat": { "label": "갯벌 밀물", "color": "#d49a52" },
   "bamboo": { "label": "대나무 숲", "color": "#9bd45a" },
   "embers": { "label": "숯불 침대", "color": "#a8321a" },
-  "balloonglow": { "label": "열기구 야간 점화", "color": "#ffb04a" }
+  "balloonglow": { "label": "열기구 야간 점화", "color": "#ffb04a" },
+  "slimemold": { "label": "점균 관 그물", "color": "#e6d21c" }
 }
