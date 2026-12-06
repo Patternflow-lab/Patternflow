@@ -592,6 +592,15 @@ export function draw(display, params) {
         br = (br * VIG[ri] * trr) >> 16; bg = (bg * VIG[ri] * tgg) >> 16; bb = (bb * VIG[ri] * tbb) >> 16;
         const rg = RIMG[ri];
         br += (rg * 90) >> 8; bg += (rg * 80) >> 8; bb += (rg * 70) >> 8;
+        {
+          // a soft window glint high on the left of the glass
+          const gdx = (x - 4) * 2 - 42 + (st.pan >> 6), gdy = bj * 2 - 38;
+          const gq = (gdx * gdx * 2 + gdy * gdy * 3) >> 3;
+          if (gq < 255) {
+            const gl = (((255 - gq) * (255 - gq)) >> 9);
+            br += (gl * 230) >> 8; bg += (gl * 235) >> 8; bb += (gl * 255) >> 8;
+          }
+        }
         br = br > 255 ? 255 : br; bg = bg > 255 ? 255 : bg; bb = bb > 255 ? 255 : bb;
         if (cov === 255) {
           cr = br; cg = bg; cb = bb;
