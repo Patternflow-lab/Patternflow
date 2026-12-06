@@ -107,6 +107,8 @@ const CV = [14, 19, 11, 23, 17, 13, 21, 15, 25, 12, 18, 16]; // how fast it goes
 const CO = [300, 1900, 3100, 800, 2400, 3700, 1200, 2700, 600, 3400, 1500, 2200]; // where on its round it starts
 const GRK = [3, 0, 7, 5, 10, 2, 8, 1, 11, 4, 9, 6]; // the glass goes to the columns in this order
 const GCOL = [0, 3, 1, 4, 2, 5, 3, 1, 5, 0, 4, 2]; // which glass: red, green, blue, cyan, magenta, yellow
+const IR = new Int32Array(NCOL); // 65536 over a column's radius, so a pixel divides by nothing
+for (let k = 0; k < NCOL; k++) IR[k] = Math.trunc(65536 / CR[k]);
 // what a glass lets each lamp through, red lamp, green lamp, blue lamp
 const GT = [
   [230, 26, 22], [24, 228, 34], [26, 40, 236], [22, 226, 232], [232, 26, 226], [234, 226, 26],
@@ -357,7 +359,7 @@ export function draw(display, params) {
   // the columns' own tops
   for (let k = 0; k < n; k++) {
     const r = CR[k] + 16, cx = st.cx[k], cy = st.cy[k];
-    const ir = Math.trunc(65536 / CR[k]);
+    const ir = IR[k];
     for (let i = 0; i < 3; i++) {
       const dxl = st.lx[i] - cx, dyl = st.ly[i] - cy;
       const D = isqrt(dxl * dxl + dyl * dyl) || 1;
@@ -418,7 +420,7 @@ export function draw(display, params) {
         } else {
           // stone: dark, with a crescent of each lamp's colour on the side that faces it
           const dx = X - st.cx[k], dy = Y - st.cy[k];
-          const ir = Math.trunc(65536 / CR[k]);
+          const ir = IR[k];
           const q = k * 3;
           let f0 = (((dx * UX[q] + dy * UY[q]) >> 14) * ir) >> 8;
           let f1 = (((dx * UX[q + 1] + dy * UY[q + 1]) >> 14) * ir) >> 8;
