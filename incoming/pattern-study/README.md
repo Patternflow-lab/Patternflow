@@ -22609,7 +22609,7 @@ Swinging Spring 과 Spin Coat 와 Lift Bank 와 Sidewinder Tracks 는 첫 프레
 | 쌍둥이의 가장 큰 어긋남 | 0.005 | 0.0000 |
 | libm 과 `setup()` 뒤 할당 | 0, 0 | 0, 0 |
 | 열 때 기기 프레임 추정 | 8 ms | 6.9 ms |
-| 열한 자리 가운데 가장 무거운 | 12 ms | 7.7 ms |
+| 열한 자리 가운데 가장 무거운 | 12 ms | 7.5 ms |
 
 ## 지도
 
