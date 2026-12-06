@@ -27,7 +27,7 @@ const W = 64;
 const H = 128;
 const NA = 5; // arch slots
 const NT = 6; // threads in a slot, at most
-const NB = 14; // rain knots
+const NB = 24; // rain knots
 const NF = 8; // flashes on the limb
 const SECOND = 1000000;
 
@@ -40,6 +40,11 @@ for (let i = 0; i < 2048; i++) {
   const v = Math.floor((262144 * q) / (20971520 - 4 * q));
   SIN[i] = v;
   SIN[i + 2048] = -v;
+}
+
+// t over life in 1/256, kept inside 32 bits
+function ratio(t, life) {
+  return Math.min(256, (((t >> 8) * 256) / (life >> 8)) | 0);
 }
 
 function isqrt(n) {
@@ -86,9 +91,8 @@ for (let i = 0; i < 256; i++) {
 // quadratic B-spline weights for a sample 0 to 15 sixteenths past the middle of a LED minus a half
 const QW0 = new Uint8Array(16), QW1 = new Uint8Array(16), QW2 = new Uint8Array(16);
 for (let d = 0; d < 16; d++) {
-  const dd = (d - 8) / 16;
-  const w0 = Math.floor(256 * 0.5 * (0.5 - dd) * (0.5 - dd) + 0.5);
-  const w2 = Math.floor(256 * 0.5 * (0.5 + dd) * (0.5 + dd) + 0.5);
+  const w0 = (128 * (16 - d) * (16 - d) + 128) >> 8;
+  const w2 = (128 * d * d + 128) >> 8;
   QW0[d] = w0;
   QW2[d] = w2;
   QW1[d] = 256 - w0 - w2 > 255 ? 255 : 256 - w0 - w2;
@@ -123,19 +127,16 @@ const NET = new Uint8Array(64 * 64);
 }
 // the haze above the limb, by rows above it
 const HAZE = new Uint8Array(32);
-for (let i = 0; i < 32; i++) HAZE[i] = Math.floor(255 / (1 + (i * i) / 20) + 0.5);
+for (let i = 0; i < 32; i++) HAZE[i] = Math.floor((255 * 20 * 2 + 20 + i * i) / (2 * (20 + i * i)));
 // the glow at a foot, by (dx^2 + (2 dy)^2) / 4
 const PLG = new Uint8Array(64);
-for (let i = 0; i < 64; i++) PLG[i] = Math.floor(255 * (1 - i / 64) * (1 - i / 64) + 0.5);
+for (let i = 0; i < 64; i++) PLG[i] = (255 * (64 - i) * (64 - i) * 2 + 4096) >> 13;
 // a flash along the limb, by distance
 const FLH = new Uint8Array(24);
-for (let i = 0; i < 24; i++) FLH[i] = Math.floor(255 / (1 + (i * i) / 14) + 0.5);
+for (let i = 0; i < 24; i++) FLH[i] = Math.floor((255 * 14 * 2 + 14 + i * i) / (2 * (14 + i * i)));
 // a spicule's profile over its life, 0..255: up and down
 const SPP = new Uint8Array(256);
-for (let i = 0; i < 256; i++) {
-  const u = i / 255;
-  SPP[i] = i < 170 ? Math.floor(255 * Math.pow(4 * (i / 170) * (1 - i / 170), 0.8) + 0.5) : 0;
-}
+for (let i = 0; i < 170; i++) SPP[i] = isqrt(Math.floor((4 * i * (170 - i) * 255) / 28900) * 255);
 // a spicule's width in the columns of its pair, and its own height and speed
 const SPH = new Uint8Array(32), SPR = new Uint8Array(32), SPO = new Uint8Array(32);
 for (let i = 0; i < 32; i++) {
@@ -190,7 +191,7 @@ function newState() {
     // what a frame is drawn from, made once in update
     dX: new Int32Array(NA), dY: new Int32Array(NA), dAL: new Int32Array(NA), dAR: new Int32Array(NA), dH: new Int32Array(NA),
     dTw: new Int32Array(NA), dG: new Int32Array(NA), dTn: new Int32Array(NA), dNt: new Uint8Array(NA),
-    spread: 0, hotK: 0, gainK: 256, discK: 256, hazeK: 0, spK: 256,
+    spread: 0, thrK: 0, gainK: 256, discK: 256, hazeK: 0, spK: 256,
     E: new Uint16Array(W * H), PAL: new Uint8Array(1024 * 3),
   };
   return st;
@@ -285,7 +286,7 @@ function derive(st) {
     const t = st.sT[i];
     if (m === 2) {
       // the rise: slow at first, then faster, the threads wind tighter and the arch heats
-      const s = Math.min(256, Math.floor((t * 256) / st.sLife[i]));
+      const s = ratio(t, st.sLife[i]);
       const e = (s * s) >> 8;
       h += (h * e * 300) >> 16;
       a += (a * e) >> 9;
@@ -293,15 +294,15 @@ function derive(st) {
       turn += (e * 40) >> 8;
       g = g + ((e * 330) >> 8);
     } else if (m === 3) {
-      const s = Math.min(256, Math.floor((t * 256) / (3500000)));
+      const s = ratio(t, 3500000);
       const e = (s * s) >> 8;
-      h = h * 3 + (h * e * 6) / 256;
+      h = h * 3 + ((h * e * 6) >> 8);
       a += (a * (s + e)) >> 9;
       twAmp = 90;
       turn += 40 + (s >> 3);
       g = clampi(600 - ((s * 600) >> 8), 0, 600);
     } else if (m === 4) {
-      const s = Math.min(256, Math.floor((t * 256) / (12 * SECOND)));
+      const s = ratio(t, 12 * SECOND);
       h = ((st.sEx[i] * (256 - (((256 - s) * (256 - s)) >> 8))) >> 8) + 40;
       a = (a * 190) >> 8;
       twAmp = 6;
@@ -347,6 +348,8 @@ function step(st, us, kSpan, kTwist, kRain, kHeat) {
   st.discK = 256 - ((heat * 205) >> 8);
   st.hazeK = 40 + ((heat * 190) >> 8);
   st.spK = 256 - ((heat * 200) >> 8);
+  // cool plasma that drains lights the legs, and a tight rope runs hotter: about 1.3 to 2.9 of a thread's own value
+  st.thrK = 230 + ((st.rainS * 540) >> 8) + ((Math.min(256, st.twS) * 110) >> 8);
 
   p[0] = (p[0] + Math.imul(us, 1887)) >>> 0; // the flow along the threads
   p[1] = (p[1] + Math.imul(us, 1048)) >>> 0; // the braid turning
@@ -358,7 +361,6 @@ function step(st, us, kSpan, kTwist, kRain, kHeat) {
   const want = clampi(5 - (((st.spanS * 3) / 256) | 0), 2, 5);
   // the eruption clock
   st.erUs -= us;
-  const rate = 256 + ((st.twS * 5) >> 1); // twist 0..256 -> 256..896: its minutes shrink
   let erOn = 0;
   for (let i = 0; i < NA; i++) if (st.sMode[i] >= 2) erOn = 1;
 
@@ -376,9 +378,9 @@ function step(st, us, kSpan, kTwist, kRain, kHeat) {
       // fade in over six seconds, out over five at the end of its life or when the span wants fewer
       const t = st.sT[i];
       let tg = 256;
-      if (t < 6 * SECOND) tg = Math.floor((t * 256) / (6 * SECOND));
+      if (t < 6 * SECOND) tg = ratio(t, 6 * SECOND);
       const lifeEnd = st.sLife[i] - 5 * SECOND;
-      if (t > lifeEnd) tg = Math.max(0, Math.floor(((st.sLife[i] - t) * 256) / (5 * SECOND)));
+      if (t > lifeEnd) tg = Math.max(0, ratio(st.sLife[i] - t, 5 * SECOND));
       if (i >= want) tg = 0;
       if (st.sG[i] < tg) st.sG[i] = Math.min(tg, st.sG[i] + ((us * 256) / (6 * SECOND) | 0) + 1);
       else if (st.sG[i] > tg) st.sG[i] = Math.max(tg, st.sG[i] - ((us * 256) / (2 * SECOND) | 0) - 1);
@@ -396,17 +398,15 @@ function step(st, us, kSpan, kTwist, kRain, kHeat) {
     } else if (m === 3) {
       if (st.sT[i] >= 3500000) {
         // it has gone: a ribbon of white at each foot, and an arcade where it stood
-        const a = Math.max(st.dAL[i], st.dAR[i]);
         addFlash(st, st.dX[i] - st.dAL[i], 1023, 9);
         addFlash(st, st.dX[i] + st.dAR[i], 1023, 9);
         st.sMode[i] = 4;
         st.sT[i] = 0;
         st.sEx[i] = ((st.sRh[i] * 700) >> 8) + 120;
         st.sG[i] = 600;
-        void a;
       }
     } else if (m === 4) {
-      st.sG[i] = Math.max(0, 600 - Math.floor((st.sT[i] * 600) / (30 * SECOND)));
+      st.sG[i] = Math.max(0, 600 - ((ratio(st.sT[i], 30 * SECOND) * 600) >> 8));
       if (st.sT[i] >= 30 * SECOND) {
         st.sMode[i] = 0;
         st.sWait[i] = 2000000 + (rnd(st) >>> 12) % 6000000;
@@ -429,12 +429,12 @@ function step(st, us, kSpan, kTwist, kRain, kHeat) {
         st.sLife[pick] = 13 * SECOND - ((st.twS * 32000) >> 8) * 1;
         for (let b = 0; b < NB; b++) if (st.bSl[b] === pick) st.bSl[b] = -1;
         const r2 = rnd(st);
-        const mean = 24 * SECOND + (((256 - Math.min(256, st.twS)) * (256 - Math.min(256, st.twS)) * 1900) >> 0);
-        st.erUs = ((mean * (154 + ((r2 >>> 8) & 205))) >> 8) | 0;
+        const tq = 256 - Math.min(256, st.twS);
+        const mean = 24 * SECOND + tq * tq * 1900;
+        st.erUs = (mean >> 8) * (154 + ((r2 >>> 8) & 205));
       } else st.erUs = 2 * SECOND;
     } else st.erUs = 2 * SECOND;
   }
-  void rate;
 
   // the flashes die down
   for (let i = 0; i < NF; i++) {
@@ -448,7 +448,7 @@ function step(st, us, kSpan, kTwist, kRain, kHeat) {
   // the rain: knots leave the top of a thread and run down a leg
   const hot = st.heatS;
   const kq = st.rainS; // 0..256
-  let rateMilli = kq < 128 ? (kq * 1400) >> 7 : 1400 + (((kq - 128) * 2600) >> 7);
+  let rateMilli = kq < 128 ? (kq * 1400) >> 7 : 1400 + (((kq - 128) * 4200) >> 7);
   rateMilli = (rateMilli * (256 - ((hot * 170) >> 8))) >> 8;
   st.bAcc += Math.imul(us >> 4, rateMilli);
   const need = 1000 * (SECOND >> 4);
@@ -487,10 +487,10 @@ function step(st, us, kSpan, kTwist, kRain, kHeat) {
     v -= ((v >> 8) * us) / 7812 | 0;
     v = clampi(v, -42000, 42000);
     st.bVel[b] = v;
-    st.bPos[b] += ((v * us) / SECOND) | 0;
+    st.bPos[b] += (((v >> 4) * us) / 62500) | 0;
     if (st.bPos[b] < 500 || st.bPos[b] > 65036) {
       const right = st.bPos[b] < 32768;
-      addFlash(st, right ? st.dX[sl] + st.dAR[sl] : st.dX[sl] - st.dAL[sl], (210 * st.sG[sl]) >> 8, 4);
+      addFlash(st, right ? st.dX[sl] + st.dAR[sl] : st.dX[sl] - st.dAL[sl], (420 * st.sG[sl]) >> 8, 4);
       st.bSl[b] = -1;
     }
   }
@@ -515,7 +515,7 @@ export function update(dt, input, params) {
     for (let i = 0; i < NA; i++) { st.sMode[i] = 0; st.sWait[i] = 0; }
     for (let k = 0; k < 600; k++) step(st, 33333, v0, v1, v2, v3);
   }
-  const us = Math.round(dt * 1e6);
+  const us = Math.min(66666, Math.round(dt * 1e6));
   step(st, us, v0, v1, v2, v3);
   const hq = (st.heatS * 64 + 128) >> 8;
   if (hq !== st.hq) { st.hq = hq; buildPal(st.PAL, hq); }
@@ -605,7 +605,6 @@ function drawThread(st, xc, yb, aL, aR, Hh, am, turn, tph, g, fph) {
 }
 
 function beadXY(st, sl, thr, pos, out) {
-  const nt = st.dNt[sl];
   const tj = st.sSp[sl * NT + thr];
   const idx = (pos >> 5) & 4095;
   const sn = SIN[idx], cs = SIN[(idx + 1024) & 4095];
@@ -618,7 +617,6 @@ function beadXY(st, sl, thr, pos, out) {
   const o = (st.dTw[sl] * SIN[psi]) >> 14;
   out[0] = st.dX[sl] + ((aj * cs) >> 14) + ((o * cs) >> 14);
   out[1] = st.dY[sl] - ((hj * sn) >> 14) - ((o * sn) >> 14);
-  void nt;
 }
 
 export function draw(display, params) {
@@ -651,7 +649,7 @@ export function draw(display, params) {
   }
   // the spicules, a pair of columns each
   for (let gi = 0; gi < 32; gi++) {
-    const ph = ((ts * SPR[gi]) / 1000000 | 0) + SPO[gi]; // 0.. turns of 256
+    const ph = (((ts >>> 10) * SPR[gi]) / 977 | 0) + SPO[gi]; // 256 to a turn
     const prof = SPP[ph & 255];
     const hs = ((SPH[gi] * st.spK) >> 8) * prof >> 8;
     for (let c = 0; c < 2; c++) {
@@ -696,7 +694,7 @@ export function draw(display, params) {
       const aj = (a0) => a0 + ((tj * st.spread) >> 8);
       const hj = (st.dH[i] * (256 + ((tj * 70) >> 8))) >> 8;
       const gt = (st.sGt[i * NT + j] * st.dG[i]) >> 8;
-      const gg = (gt * st.gainK * 410) >> 16;
+      const gg = (((gt * st.gainK) >> 8) * st.thrK) >> 7;
       const tph = (st.sPh[i * NT + j] + (p[1] >>> 20)) & 4095;
       const fph = (p[0] >>> 20) + st.sPh[i * NT + j] * 3;
       drawThread(st, st.dX[i], st.dY[i], aj(st.dAL[i]), aj(st.dAR[i]), Math.max(hj, 96), st.dTw[i], st.dTn[i], tph, gg, fph);
@@ -709,7 +707,7 @@ export function draw(display, params) {
     if (sl < 0) continue;
     const g = (st.dG[sl] * st.gainK) >> 8;
     beadXY(st, sl, st.bTh[b], st.bPos[b], xy);
-    splat2(E, xy[0], xy[1], (g * 1150) >> 8);
+    splat2(E, xy[0], xy[1], (g * 1400) >> 8);
     const sgn = st.bVel[b] > 0 ? -1 : 1;
     const sp = Math.min(60, Math.abs(st.bVel[b]) >> 7);
     for (let k = 1; k <= 4; k++) {
