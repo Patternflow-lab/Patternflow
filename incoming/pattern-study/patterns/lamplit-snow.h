@@ -129,7 +129,7 @@ void setup() {
   }
   {
     const int tail = plRaw(1023), top = plRaw(0);
-    for (int i = 0; i < 1024; i++) PL[i] = (uint16_t)(((plRaw(i) - tail) * 280) / (top - tail));
+    for (int i = 0; i < 1024; i++) PL[i] = (uint16_t)(((plRaw(i) - tail) * 115) / (top - tail));
   }
   for (int i = 0; i < 256; i++) GL[i] = (uint16_t)(60000 / (256 + i * 70) + 9000 / (300 + i * 6));
   for (int j = 0; j < 256; j++) {
@@ -407,9 +407,9 @@ void draw() {
     const int t = (y * 256) / YH;
     const int tt = (t * t) >> 8;
     const int hz = ((sigma - 49) * 40) >> 8;
-    SKY[y * 3] = NIGHT(4, 14) + (((NIGHT(46, 150) + hz - NIGHT(4, 14)) * tt) >> 8);
-    SKY[y * 3 + 1] = NIGHT(6, 30) + (((NIGHT(34, 110) + hz - NIGHT(6, 30)) * tt) >> 8);
-    SKY[y * 3 + 2] = NIGHT(18, 84) + (((NIGHT(38, 118) + hz - NIGHT(18, 84)) * tt) >> 8);
+    SKY[y * 3] = NIGHT(4, 14) + (((NIGHT(46, 190) + hz - NIGHT(4, 14)) * tt) >> 8);
+    SKY[y * 3 + 1] = NIGHT(6, 30) + (((NIGHT(34, 130) + hz - NIGHT(6, 30)) * tt) >> 8);
+    SKY[y * 3 + 2] = NIGHT(18, 84) + (((NIGHT(38, 150) + hz - NIGHT(18, 84)) * tt) >> 8);
   }
   const int amr = NIGHT(13, 60), amg = NIGHT(20, 84), amb = NIGHT(40, 130);
   const int hzr = SKY[YH * 3], hzg = SKY[YH * 3 + 1], hzb = SKY[YH * 3 + 2];
@@ -491,7 +491,7 @@ void draw() {
       const int vk = vd > 0 ? 256 - clampi((vd * 90) >> 8, 0, 110) : 256;
       const int tmv = (tm * vk) >> 8;
       e = (e * tmv) >> 8;
-      int r = ((e * 256) >> 8) + ((amr * tmv) >> 9), g = ((e * 176) >> 8) + ((amg * tmv) >> 9), b = ((e * 98) >> 8) + ((amb * tmv) >> 9);
+      int r = ((e * 256) >> 8) + ((amr * tmv) >> 10), g = ((e * 176) >> 8) + ((amg * tmv) >> 10), b = ((e * 98) >> 8) + ((amb * tmv) >> 10);
       // two tracks in the snow
       const int td = tq0 - 230;
       if (td > -40 && td < 40) {
@@ -655,9 +655,9 @@ void draw() {
     int jf = (sigma * (z16 >> 8)) >> 15;
     if (jf > 255) jf = 255;
     const int fd = ((fyf < fzf ? fyf : fzf) * (int)(TX[jf] >> 8)) >> 8;
-    const int cr = (((((lw * 700) >> 8) + amr * 4 + amb * 2) * f) >> 8) * fd >> 8;
-    const int cg = (((((lw * 480) >> 8) + amg * 4 + amb * 2) * f) >> 8) * fd >> 8;
-    const int cb = (((((lw * 260) >> 8) + amb * 6) * f) >> 8) * fd >> 8;
+    const int cr = (((((lw * 700) >> 8) + amr * 7 + amb * 2) * f) >> 8) * fd >> 8;
+    const int cg = (((((lw * 480) >> 8) + amg * 7 + amb * 2) * f) >> 8) * fd >> 8;
+    const int cb = (((((lw * 260) >> 8) + amb * 9) * f) >> 8) * fd >> 8;
     // moving fast, a flake is a streak: spread it over the way it came this frame
     int n = 1;
     const int px = PX[i], py = PY[i];

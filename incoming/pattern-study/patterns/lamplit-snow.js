@@ -78,7 +78,7 @@ const PL = new Uint16Array(1024);
     raw[i] = Math.trunc(Math.trunc(Math.trunc((1 << 28) / t) * 32 / isqrt(t * 16)) * 1024 / t);
   }
   const tail = raw[1023];
-  for (let i = 0; i < 1024; i++) PL[i] = Math.trunc(((raw[i] - tail) * 280) / (raw[0] - tail));
+  for (let i = 0; i < 1024; i++) PL[i] = Math.trunc(((raw[i] - tail) * 115) / (raw[0] - tail));
 }
 
 // a lamp's halo and the veil round it, by sixteenths of the squared distance in halo radii
@@ -411,9 +411,9 @@ export function draw(display, params) {
     const t = Math.trunc((y * 256) / YH);
     const tt = (t * t) >> 8;
     const hz = ((sigma - 49) * 40) >> 8;
-    SKY[y * 3] = night(4, 14) + (((night(46, 150) + hz - night(4, 14)) * tt) >> 8);
-    SKY[y * 3 + 1] = night(6, 30) + (((night(34, 110) + hz - night(6, 30)) * tt) >> 8);
-    SKY[y * 3 + 2] = night(18, 84) + (((night(38, 118) + hz - night(18, 84)) * tt) >> 8);
+    SKY[y * 3] = night(4, 14) + (((night(46, 190) + hz - night(4, 14)) * tt) >> 8);
+    SKY[y * 3 + 1] = night(6, 30) + (((night(34, 130) + hz - night(6, 30)) * tt) >> 8);
+    SKY[y * 3 + 2] = night(18, 84) + (((night(38, 150) + hz - night(18, 84)) * tt) >> 8);
   }
   const amr = night(13, 60), amg = night(20, 84), amb = night(40, 130);
   const hzr = SKY[YH * 3], hzg = SKY[YH * 3 + 1], hzb = SKY[YH * 3 + 2];
@@ -488,7 +488,7 @@ export function draw(display, params) {
       const vk = vd > 0 ? 256 - clampi((vd * 90) >> 8, 0, 110) : 256;
       const tmv = (tm * vk) >> 8;
       e = (e * tmv) >> 8;
-      let r = ((e * 256) >> 8) + ((amr * tmv) >> 9), g = ((e * 176) >> 8) + ((amg * tmv) >> 9), b = ((e * 98) >> 8) + ((amb * tmv) >> 9);
+      let r = ((e * 256) >> 8) + ((amr * tmv) >> 10), g = ((e * 176) >> 8) + ((amg * tmv) >> 10), b = ((e * 98) >> 8) + ((amb * tmv) >> 10);
       // two tracks in the snow
       const tq = xq < 0 ? -xq : xq;
       const td = tq - 230;
@@ -653,9 +653,9 @@ export function draw(display, params) {
     let jf = (sigma * (z16 >> 8)) >> 15;
     if (jf > 255) jf = 255;
     const fd = ((fyf < fzf ? fyf : fzf) * (TX[jf] >> 8)) >> 8;
-    const cr = (((((lw * 700) >> 8) + amr * 4 + amb * 2) * f) >> 8) * fd >> 8;
-    const cg = (((((lw * 480) >> 8) + amg * 4 + amb * 2) * f) >> 8) * fd >> 8;
-    const cb = (((((lw * 260) >> 8) + amb * 6) * f) >> 8) * fd >> 8;
+    const cr = (((((lw * 700) >> 8) + amr * 7 + amb * 2) * f) >> 8) * fd >> 8;
+    const cg = (((((lw * 480) >> 8) + amg * 7 + amb * 2) * f) >> 8) * fd >> 8;
+    const cb = (((((lw * 260) >> 8) + amb * 9) * f) >> 8) * fd >> 8;
     // moving fast, a flake is a streak: spread it over the way it came this frame
     let n = 1;
     const px = st.PX[i], py = st.PY[i];
