@@ -485,10 +485,14 @@ void draw() {
       for (int x = 0; x < FRAME_W; x++) {
         int D = dbase + ((CHX[x] * ck) >> 8);
         if (D < 8) D = 8;
-        int G = swell(baseA - kxA * x - WCX[x], lamA, hq0, x, D, rib);
-        if (useB) G += swellB(baseB - kxB * x - (WCX[(x + 21) & 63] >> 1), lamB, hq1, x, D, rib >> 1);
+        // past the wash the sand shows no sea, so the swells are not asked
+        const int dyq = swashRow ? (y << 4) - EDG[x] : -1000;
+        int G = 0;
+        if (dyq < 40) {
+          G = swell(baseA - kxA * x - WCX[x], lamA, hq0, x, D, rib);
+          if (useB) G += swellB(baseB - kxB * x - (WCX[(x + 21) & 63] >> 1), lamB, hq1, x, D, rib >> 1);
+        }
         if (swashRow) {
-          const int dyq = (y << 4) - EDG[x];
           const int wi = dyq < -16 ? 0 : dyq > 47 ? 63 : dyq + 16;
           G = (G * WMK[wi]) >> 8;
           int si = (dyq + 64) >> 1;

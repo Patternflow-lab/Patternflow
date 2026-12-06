@@ -496,10 +496,14 @@ export function draw(display, params) {
     for (let x = 0; x < W; x++) {
       let D = dbase + ((CHX[x] * ck) >> 8);
       if (D < 8) D = 8;
-      let G = swell(baseA - kxA * x - WCX[x], lamA, hwA, x, D, rib);
-      if (useB) G += swellB(baseB - kxB * x - (WCX[(x + 21) & 63] >> 1), lamB, hwB, x, D, rib >> 1);
+      // past the wash the sand shows no sea, so the swells are not asked
+      const dyq = swashRow ? (y << 4) - EDG[x] : -1000;
+      let G = 0;
+      if (dyq < 40) {
+        G = swell(baseA - kxA * x - WCX[x], lamA, hwA, x, D, rib);
+        if (useB) G += swellB(baseB - kxB * x - (WCX[(x + 21) & 63] >> 1), lamB, hwB, x, D, rib >> 1);
+      }
       if (swashRow) {
-        const dyq = (y << 4) - EDG[x];
         const wi = dyq < -16 ? 0 : dyq > 47 ? 63 : dyq + 16;
         G = (G * WMK[wi]) >> 8;
         let si = (dyq + 64) >> 1;
