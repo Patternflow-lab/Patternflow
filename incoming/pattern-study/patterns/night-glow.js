@@ -229,7 +229,21 @@ function spawn(i, initial) {
   let cls;
   const r = rr(100);
   if (st.target <= 2) cls = 2;
-  else cls = r < 30 ? 0 : r < 75 ? 1 : 2;
+  else {
+    cls = r < 30 ? 0 : r < 75 ? 1 : 2;
+    // keep the sky balanced: a size that already has its share gives way to the one furthest below its own
+    let n0 = 0, n1 = 0, n2 = 0;
+    for (let j = 0; j < NB; j++) {
+      if (BA[j] === 1 || BA[j] === 2) {
+        if (BCLS[j] === 0) n0++;
+        else if (BCLS[j] === 1) n1++;
+        else n2++;
+      }
+    }
+    const t = st.target;
+    const d0 = Math.floor((t * 30 + 50) / 100) - n0, d1 = Math.floor((t * 45 + 50) / 100) - n1, d2 = Math.floor((t * 25 + 50) / 100) - n2;
+    if ((cls === 0 ? d0 : cls === 1 ? d1 : d2) <= 0) cls = d2 >= d1 && d2 >= d0 ? 2 : d1 >= d0 ? 1 : 0;
+  }
   const fill = !initial && cls < 2 && rr(100) < 50 ? 1 : 0;
   BCLS[i] = cls;
   BW[i] = cls === 0 ? 5 + rr(3) : cls === 1 ? 9 + rr(4) : 15 + rr(6);
@@ -346,7 +360,7 @@ function step() {
         BCH[i] = 1;
       }
     }
-    st.chain = Math.floor(((2400 + rr(2400)) * 128) / (st.dq + 32));
+    st.chain = Math.floor(((3000 + rr(1200)) * 128) / (st.dq + 32));
   }
   // coming and going
   if (nact < st.target) {
@@ -412,16 +426,20 @@ function drawBalloon(i) {
   const ym = (BY[i] + 128) >> 8;
   const top = ym - Hh;
   // colours of the four panels
-  const h0 = (BHUE[i] + st.hk) & 255;
+  // the colours roll slowly round the wheel, each balloon at its own rate and way, a turn in a minute to two
+  const hd = ((st.age * (64 + (BPH[i] & 63))) >> 10) * (BSPD[i] < 0 ? -1 : 1);
+  const h0 = (BHUE[i] + st.hk + hd) & 255;
   const h1 = (h0 + BOFF1[i]) & 255, h2 = (h0 + ((BOFF2[i] - 90) >> 3) - 6) & 255;
   COLR[0] = HUE[h0 * 3]; COLG[0] = HUE[h0 * 3 + 1]; COLB[0] = HUE[h0 * 3 + 2];
   COLR[1] = HUE[h1 * 3]; COLG[1] = HUE[h1 * 3 + 1]; COLB[1] = HUE[h1 * 3 + 2];
   COLR[2] = 255; COLG[2] = 214; COLB[2] = 150;
   COLR[3] = (HUE[h2 * 3] * 82) >> 8; COLG[3] = (HUE[h2 * 3 + 1] * 82) >> 8; COLB[3] = (HUE[h2 * 3 + 2] * 82) >> 8;
+  // each balloon breathes on its own clock, 45 to 94 seconds a breath
+  const br = 256 + ((SIN[(((st.age * (14 + (BHUE[i] & 15))) >> 6) + BPH[i] * 5) & 1023] * 80) >> 14);
   // halo
   {
     const R = RH[cls];
-    const ha = ((((st.amb >> 1) + (gl >> 1)) * bsf) >> 8);
+    const ha = ((((st.amb * br * 5) >> 11) + (gl >> 1)) * bsf) >> 8;
     const ar = (COLR[0] + COLR[1] + 255) / 3 | 0, ag = (COLG[0] + COLG[1] + 190) / 3 | 0, ab = (COLB[0] + COLB[1] + 120) / 3 | 0;
     const hr = (ar * ha) >> 8, hg = (ag * ha) >> 8, hb = (ab * ha) >> 8;
     const hal = HAL[cls];
@@ -432,21 +450,28 @@ function drawBalloon(i) {
       if (y < top) { wy = 0; dyy = top - y; }
       else if (y > ym) { wy = wEnd; dyy = y - ym; }
       else { wy = (PROF[Math.floor(((y - top) * 255) / Hh)] * Wb) >> 8; dyy = 0; }
-      const xa = cx - wy - R < 0 ? 0 : cx - wy - R, xb = cx + wy + R > W - 1 ? W - 1 : cx + wy + R;
-      for (let x = xa; x <= xb; x++) {
-        let dx = (x < cx ? cx - x : x - cx) - wy;
-        if (dx <= 0 && dyy === 0) continue;
-        if (dx < 0) dx = 0;
-        const d = dx > dyy ? dx + (dyy >> 1) : dyy + (dx >> 1);
-        if (d >= R) continue;
-        const a = hal[d];
-        addPx(x, y, (hr * a) >> 8, (hg * a) >> 8, (hb * a) >> 8);
+      if (dyy >= R) continue;
+      // the widest step out from the cloth whose distance is still under R, then one pass per step, left and right together
+      const dh = dyy >> 1;
+      const dxm = dyy + dh < R ? R - 1 - dh : 2 * (R - 1 - dyy) + 1;
+      if (dyy > 0) {
+        const a = hal[dyy];
+        const pr = (hr * a) >> 8, pg = (hg * a) >> 8, pb = (hb * a) >> 8;
+        const xs = cx - wy < 0 ? 0 : cx - wy, xe = cx + wy > W - 1 ? W - 1 : cx + wy;
+        for (let x = xs; x <= xe; x++) addPx(x, y, pr, pg, pb);
+      }
+      for (let dx = 1; dx <= dxm; dx++) {
+        const a = hal[dx > dyy ? dx + dh : dyy + (dx >> 1)];
+        const pr = (hr * a) >> 8, pg = (hg * a) >> 8, pb = (hb * a) >> 8;
+        const xl = cx - wy - dx, xr = cx + wy + dx;
+        if (xl >= 0 && xl < W) addPx(xl, y, pr, pg, pb);
+        if (xr >= 0 && xr < W) addPx(xr, y, pr, pg, pb);
       }
     }
   }
   // cloth
   const gcap = ((Wb * 3) >> 2) + 3;
-  const G = st.G > gcap ? gcap : st.G, pt = BPT[i] * 8, th = BTH[i] >> 6, amb = st.amb + (st.amb >> 1);
+  const G = st.G > gcap ? gcap : st.G, pt = BPT[i] * 8, th = BTH[i] >> 6, amb = ((st.amb + (st.amb >> 1) + (st.amb >> 2)) * br) >> 8;
   const ya = top < 0 ? 0 : top, yb = ym > H - 1 ? H - 1 : ym;
   for (let y = ya; y <= yb; y++) {
     const v = Math.floor(((y - top) * 255) / Hh);

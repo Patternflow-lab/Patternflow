@@ -209,7 +209,19 @@ void spawn(int i, bool initial) {
   int cls;
   const int r = rr(100);
   if (target <= 2) cls = 2;
-  else cls = r < 30 ? 0 : r < 75 ? 1 : 2;
+  else {
+    cls = r < 30 ? 0 : r < 75 ? 1 : 2;
+    int n0 = 0, n1 = 0, n2 = 0;
+    for (int j = 0; j < NB; j++) {
+      if (BA[j] == 1 || BA[j] == 2) {
+        if (BCLS[j] == 0) n0++;
+        else if (BCLS[j] == 1) n1++;
+        else n2++;
+      }
+    }
+    const int d0 = (target * 30 + 50) / 100 - n0, d1 = (target * 45 + 50) / 100 - n1, d2 = (target * 25 + 50) / 100 - n2;
+    if ((cls == 0 ? d0 : cls == 1 ? d1 : d2) <= 0) cls = d2 >= d1 && d2 >= d0 ? 2 : d1 >= d0 ? 1 : 0;
+  }
   int fill = 0;
   if (!initial && cls < 2) fill = rr(100) < 50 ? 1 : 0;
   BCLS[i] = cls;
@@ -330,7 +342,7 @@ void step() {
         BCH[i] = 1;
       }
     }
-    chain = ((2400 + rr(2400)) * 128) / (dq + 32);
+    chain = ((3000 + rr(1200)) * 128) / (dq + 32);
   }
   if (nact < target) {
     sp--;
@@ -426,15 +438,17 @@ void drawBalloon(int i) {
   const int cx = (BX[i] + 128) >> 8;
   const int ym = (BY[i] + 128) >> 8;
   const int top = ym - Hh;
-  const int h0 = (BHUE[i] + hk) & 255;
+  const int hd = ((age * (64 + (BPH[i] & 63))) >> 10) * (BSPD[i] < 0 ? -1 : 1);
+  const int h0 = (BHUE[i] + hk + hd) & 255;
   const int h1 = (h0 + BOFF1[i]) & 255, h2 = (h0 + ((BOFF2[i] - 90) >> 3) - 6) & 255;
   COLR[0] = HUE[h0 * 3]; COLG[0] = HUE[h0 * 3 + 1]; COLB[0] = HUE[h0 * 3 + 2];
   COLR[1] = HUE[h1 * 3]; COLG[1] = HUE[h1 * 3 + 1]; COLB[1] = HUE[h1 * 3 + 2];
   COLR[2] = 255; COLG[2] = 214; COLB[2] = 150;
   COLR[3] = (HUE[h2 * 3] * 82) >> 8; COLG[3] = (HUE[h2 * 3 + 1] * 82) >> 8; COLB[3] = (HUE[h2 * 3 + 2] * 82) >> 8;
+  const int br = 256 + ((SIN[(((age * (14 + (BHUE[i] & 15))) >> 6) + BPH[i] * 5) & 1023] * 80) >> 14);
   {
     const int R = RH[cls];
-    const int ha = (((amb >> 1) + (gl >> 1)) * bsf) >> 8;
+    const int ha = ((((amb * br * 5) >> 11) + (gl >> 1)) * bsf) >> 8;
     const int ar = (COLR[0] + COLR[1] + 255) / 3, ag = (COLG[0] + COLG[1] + 190) / 3, ab = (COLB[0] + COLB[1] + 120) / 3;
     const int hr = (ar * ha) >> 8, hg = (ag * ha) >> 8, hb = (ab * ha) >> 8;
     const int16_t* hal = HAL[cls];
@@ -445,21 +459,27 @@ void drawBalloon(int i) {
       if (y < top) { wy = 0; dyy = top - y; }
       else if (y > ym) { wy = wEnd; dyy = y - ym; }
       else { wy = (PROF[((y - top) * 255) / Hh] * Wb) >> 8; dyy = 0; }
-      const int xa = cx - wy - R < 0 ? 0 : cx - wy - R, xb = cx + wy + R > FRAME_W - 1 ? FRAME_W - 1 : cx + wy + R;
-      for (int x = xa; x <= xb; x++) {
-        int dx = (x < cx ? cx - x : x - cx) - wy;
-        if (dx <= 0 && dyy == 0) continue;
-        if (dx < 0) dx = 0;
-        const int d = dx > dyy ? dx + (dyy >> 1) : dyy + (dx >> 1);
-        if (d >= R) continue;
-        const int a = hal[d];
-        addPx(x, y, (hr * a) >> 8, (hg * a) >> 8, (hb * a) >> 8);
+      if (dyy >= R) continue;
+      const int dh = dyy >> 1;
+      const int dxm = dyy + dh < R ? R - 1 - dh : 2 * (R - 1 - dyy) + 1;
+      if (dyy > 0) {
+        const int a = hal[dyy];
+        const int pr = (hr * a) >> 8, pg = (hg * a) >> 8, pb = (hb * a) >> 8;
+        const int xs = cx - wy < 0 ? 0 : cx - wy, xe = cx + wy > FRAME_W - 1 ? FRAME_W - 1 : cx + wy;
+        for (int x = xs; x <= xe; x++) addPx(x, y, pr, pg, pb);
+      }
+      for (int dx = 1; dx <= dxm; dx++) {
+        const int a = hal[dx > dyy ? dx + dh : dyy + (dx >> 1)];
+        const int pr = (hr * a) >> 8, pg = (hg * a) >> 8, pb = (hb * a) >> 8;
+        const int xl = cx - wy - dx, xr = cx + wy + dx;
+        if (xl >= 0 && xl < FRAME_W) addPx(xl, y, pr, pg, pb);
+        if (xr >= 0 && xr < FRAME_W) addPx(xr, y, pr, pg, pb);
       }
     }
   }
   const int gcap = ((Wb * 3) >> 2) + 3;
   const int Gb = G > gcap ? gcap : G;
-  const int pt = BPT[i] * 8, th = BTH[i] >> 6, ambc = amb + (amb >> 1);
+  const int pt = BPT[i] * 8, th = BTH[i] >> 6, ambc = ((amb + (amb >> 1) + (amb >> 2)) * br) >> 8;
   const int ya = top < 0 ? 0 : top, yb = ym > FRAME_H - 1 ? FRAME_H - 1 : ym;
   for (int y = ya; y <= yb; y++) {
     const int v = ((y - top) * 255) / Hh;
