@@ -69,6 +69,10 @@ const WAT = new Uint8Array(256 * 3); // water by depth
 const DRY = new Uint8Array(256 * 3); // dry mud by height
 const RIP = new Uint8Array(32 * 32); // ripples and mud grain, 0..255
 const SKR = new Uint8Array(H * 3); // the sky in each row, this frame
+// the tide as each flood-lag value sees it, this frame: the water level, the foam limit, the level a moment ago
+const LV = new Int16Array(256);
+const LIM = new Int16Array(256);
+const PL = new Int16Array(256);
 
 // one 32-bit random draw; the twin's esp_random()
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
@@ -349,6 +353,19 @@ export function draw(display, params) {
     }
   }
 
+  // the tide at each of the 256 lags, once, so a LED reads three numbers and does no interpolating
+  for (let l = 0; l < 256; l++) {
+    const phx = (ph - l * LAGPH) & 0xffff;
+    const ti = phx >> 6, fr = phx & 63;
+    const s0 = TIDE[ti], s1 = TIDE[(ti + 1) & 1023];
+    LV[l] = LM + ((ra * (s0 + (((s1 - s0) * fr) >> 6))) >> 8);
+    LIM[l] = s1 > s0 ? ((s1 - s0) * ra) >> 4 : 0;
+    const pp = (phx - DAMPLAG) & 0xffff;
+    const pi = pp >> 6, pf = pp & 63;
+    const q0 = TIDE[pi], q1 = TIDE[(pi + 1) & 1023];
+    PL[l] = LM + ((ra * (q0 + (((q1 - q0) * pf) >> 6))) >> 8);
+  }
+
   for (let y = 0; y < H; y++) {
     const sr = SKR[y * 3], sg = SKR[y * 3 + 1], sb = SKR[y * 3 + 2];
     const ramp0 = RAMP[y];
@@ -356,16 +373,14 @@ export function draw(display, params) {
     const fnRow = (y >> 1) * (W >> 1);
     // glare of the low sun spreads up from the foot
     const glare = 255 - ((127 - y) * 2 > 255 ? 255 : (127 - y) * 2);
+    const gl0 = (glare * glare) >> 8;
+    const gaRow = gl0 > 0 ? (gl0 * (256 - ((st.sun + 256) >> 2))) >> 9 : 0;
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
       let b = ramp0 + FN[fnRow + (x >> 1)] - ((cut[i] * inc) >> 8);
       b = b < 0 ? 0 : b > 255 ? 255 : b;
-      const phx = (ph - lag[i] * LAGPH) & 0xffff;
-      const ti = phx >> 6, fr = phx & 63;
-      const s0 = TIDE[ti], s1 = TIDE[(ti + 1) & 1023];
-      const S = s0 + (((s1 - s0) * fr) >> 6);
-      const level = LM + ((ra * S) >> 8);
-      const d = level - b;
+      const lg = lag[i];
+      const d = LV[lg] - b;
 
       // cloud shadow
       const pc = (SIN[(x * 9 + y * 5 + cA) & 1023] * SIN[(x * -7 + y * 6 + cB) & 1023]) >> 14;
@@ -398,15 +413,12 @@ export function draw(display, params) {
         g += ((sg0 - g) * rf) >> 8;
         bl += ((sb0 - bl) * rf) >> 8;
         // a gold glare where the low sun is, on the water at the foot
-        const gl0 = (glare * glare) >> 8;
-        if (gl0 > 0) {
-          const ga = (gl0 * (256 - ((st.sun + 256) >> 2))) >> 9;
-          r += ((255 - r) * ga) >> 9; g += ((200 - g) * ga) >> 9; bl += ((120 - bl) * ga) >> 9;
+        if (gaRow > 0) {
+          r += ((255 - r) * gaRow) >> 9; g += ((200 - g) * gaRow) >> 9; bl += ((120 - bl) * gaRow) >> 9;
         }
         // foam where the front has just come in: the time since it arrived is the depth over the rate of rise
-        const rise = s1 - s0;
-        const lim = (rise * ra) >> 4;
-        if (rise > 0 && dd < lim) {
+        const lim = LIM[lg];
+        if (dd < lim) {
           const f = ((lim - dd) * 255 / lim) | 0;
           r += ((255 - r) * f) >> 8; g += ((236 - g) * f) >> 8; bl += ((200 - bl) * f) >> 8;
         }
@@ -429,16 +441,18 @@ export function draw(display, params) {
         r = (r * m) >> 8; g = (g * m) >> 8; bl = (bl * m) >> 8;
         // damp sheen: at the water's edge, and where the water stood a few seconds ago
         const dry = -d;
-        const pp = (phx - DAMPLAG) & 0xffff;
-        const pi = pp >> 6, pf = pp & 63;
-        const q0 = TIDE[pi], q1 = TIDE[(pi + 1) & 1023];
-        const past = LM + ((ra * (q0 + (((q1 - q0) * pf) >> 6))) >> 8) - b;
-        let wet = ((past + 20) * 255 / 56) | 0;
-        wet = wet < 0 ? 0 : wet > 255 ? 255 : wet;
-        wet = (wet * 190) >> 8;
-        let sh = dry < 16 ? ((16 - dry) * 255 / 16) | 0 : 0;
-        sh = (sh * sh) >> 8;
-        if (wet > sh) sh = wet;
+        const past = PL[lg] - b;
+        let sh = 0;
+        if (dry < 16) {
+          sh = ((16 - dry) * 255 / 16) | 0;
+          sh = (sh * sh) >> 8;
+        }
+        if (past > -20) {
+          let wet = ((past + 20) * 255 / 56) | 0;
+          wet = wet > 255 ? 255 : wet;
+          wet = (wet * 190) >> 8;
+          if (wet > sh) sh = wet;
+        }
         if (sh > 0) {
           const sr0 = (sr * shade) >> 9, sg0 = (sg * shade) >> 9, sb0 = (sb * shade) >> 9;
           r += ((sr0 - r) * sh) >> 8; g += ((sg0 - g) * sh) >> 8; bl += ((sb0 - bl) * sh) >> 8;
