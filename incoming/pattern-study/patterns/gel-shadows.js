@@ -114,7 +114,7 @@ const GT = [
   [230, 26, 22], [24, 228, 34], [26, 40, 236], [22, 226, 232], [232, 26, 226], [234, 226, 26],
 ];
 // lamp gain, Q8: the green is the brightest LED and the blue the dimmest
-const LG = [700, 540, 820];
+const LG = [560, 430, 650];
 const LXV = [97, 61, 131]; // each lamp's way round, per microsecond
 const LYV = [73, 113, 53];
 const LBV = [41, 57, 29];

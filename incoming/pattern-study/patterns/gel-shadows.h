@@ -70,7 +70,7 @@ static const int GCOL[NCOL] = {0, 3, 1, 4, 2, 5, 1, 3, 5, 0, 4, 2};
 static const int GT[6][3] = {
   {230, 26, 22}, {24, 228, 34}, {26, 40, 236}, {22, 226, 232}, {232, 26, 226}, {234, 226, 26},
 };
-static const int LG[3] = {700, 540, 820};
+static const int LG[3] = {560, 430, 650};
 static const uint32_t LXV[3] = {97, 61, 131};
 static const uint32_t LYV[3] = {73, 113, 53};
 static const uint32_t LBV[3] = {41, 57, 29};
