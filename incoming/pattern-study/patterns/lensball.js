@@ -316,7 +316,7 @@ export function update(dt, input, params) {
   st.zc = (cot * ca) >> 14;
   st.sine = (256 * 256) / isn | 0;
   st.iap = (65536 / (R * 16 * 0.95)) | 0;
-  st.iab = (65536 / ((cot >> 1) + R * 16 * 0.9)) | 0;
+  st.iab = (655360 / ((cot >> 1) * 10 + R * 16 * 11 / 2)) | 0;
   for (let c = 0; c < 3; c++) {
     const fh = FH[clampi(st.ni + (c - 1) * st.dsp, 0, NI - 1)];
     let rh = ((Math.abs(isn - fh)) * 256 / fh) | 0; // Q8 of the spot's radius in balls
@@ -329,7 +329,7 @@ export function update(dt, input, params) {
   const dsun = cloudDens(st, st.wsa, st.se);
   st.dsp = 1 + (st.ni >> 4);
   st.hk = 256 - ((hq * 120) >> 8);
-  st.shk = clampi(st.ni * 11 - 30, 0, 225);
+  st.shk = clampi(st.ni * 8 - 20, 0, 150);
   const want = (((255 - ((hq * 150) >> 8)) * (255 - ((dsun * 90) >> 8))) >> 8);
   st.sunk += (want - st.sunk) >> 3;
   st.sunk2 = 255 - ((255 - st.sunk) >> 3);

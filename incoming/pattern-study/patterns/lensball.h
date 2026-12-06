@@ -354,7 +354,7 @@ void update(float dt, const InputFrame& input) {
   zc = (cot * ca) >> 14;
   sine = (256 * 256) / isn;
   iap = 6553600 / (R * 16 * 95);
-  iab = 655360 / (((cot >> 1) * 10) + R * 16 * 9);
+  iab = 655360 / (((cot >> 1) * 10) + (R * 16 * 11) / 2);
   for (int c = 0; c < 3; c++) {
     const int fh = FH[clampi(ni + (c - 1) * dsp, 0, NI - 1)];
     int rh = (iabs(isn - fh) * 256) / fh;
@@ -366,7 +366,7 @@ void update(float dt, const InputFrame& input) {
   const int dsun = cloudDens(wsa, se);
   dsp = 1 + (ni >> 4);
   hk = 256 - ((hq * 120) >> 8);
-  shk = clampi(ni * 11 - 30, 0, 225);
+  shk = clampi(ni * 8 - 20, 0, 150);
   const int want = (((255 - ((hq * 150) >> 8)) * (255 - ((dsun * 90) >> 8))) >> 8);
   sunk += (want - sunk) >> 3;
   sunk2 = 255 - ((255 - sunk) >> 3);
