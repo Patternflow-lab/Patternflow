@@ -335,7 +335,7 @@ function build() {
 function pickNode() {
   let best = -1, bd = -1;
   for (let c = 0; c < 10; c++) {
-    const i = 2 + rr(NX - 4), j = 3 + rr(NY - 6);
+    const i = 1 + rr(NX - 2), j = 2 + rr(NY - 4);
     const n = j * NX + i;
     let md = 1 << 30;
     for (let k = 0; k < NFOOD; k++) {

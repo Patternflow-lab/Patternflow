@@ -382,7 +382,7 @@ void build() {
 int pickNode() {
   int best = -1, bd = -1;
   for (int c = 0; c < 10; c++) {
-    const int i = 2 + rr(NX - 4), j = 3 + rr(NY - 6);
+    const int i = 1 + rr(NX - 2), j = 2 + rr(NY - 4);
     const int n = j * NX + i;
     int md = 1 << 30;
     for (int k = 0; k < NFOOD; k++) {
