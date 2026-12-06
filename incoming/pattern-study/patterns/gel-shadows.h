@@ -57,16 +57,16 @@ uint16_t etg[3][256]; // this frame's pools, one a lamp
 int MX0[H], MX1[H];   // the first and last LED of a row that a column's top covers
 
 // ---------------------------------------------------------------- the room
-static const int OCX[NCOL] = {44, 16, 36, 14, 48, 26, 30, 52, 10, 50, 22, 40};
-static const int OCY[NCOL] = {58, 40, 92, 82, 22, 112, 20, 100, 14, 78, 62, 120};
-static const int ORX[NCOL] = {6, 5, 7, 4, 5, 6, 4, 3, 3, 4, 5, 5};
-static const int ORY[NCOL] = {9, 8, 10, 7, 6, 8, 6, 5, 4, 7, 8, 5};
-static const int CR[NCOL] = {112, 88, 100, 76, 94, 82, 70, 112, 62, 88, 76, 100};
-static const int CH[NCOL] = {304, 256, 288, 224, 272, 320, 208, 272, 224, 288, 256, 240};
-static const int CV[NCOL] = {14, 19, 11, 23, 17, 13, 21, 15, 25, 12, 18, 16};
-static const int CO[NCOL] = {300, 1900, 3100, 800, 2400, 3700, 1200, 2700, 600, 3400, 1500, 2200};
-static const int GRK[NCOL] = {3, 0, 7, 5, 10, 2, 8, 1, 11, 4, 9, 6};
-static const int GCOL[NCOL] = {0, 3, 1, 4, 2, 5, 3, 1, 5, 0, 4, 2};
+static const int OCX[NCOL] = {44, 16, 36, 14, 48, 26, 52, 30, 10, 50, 22, 40};
+static const int OCY[NCOL] = {58, 40, 92, 82, 22, 112, 100, 20, 14, 78, 62, 120};
+static const int ORX[NCOL] = {6, 5, 7, 4, 5, 6, 3, 4, 3, 4, 5, 5};
+static const int ORY[NCOL] = {9, 8, 10, 7, 6, 8, 5, 6, 4, 7, 8, 5};
+static const int CR[NCOL] = {112, 88, 100, 76, 94, 82, 112, 70, 62, 88, 76, 100};
+static const int CH[NCOL] = {304, 256, 288, 224, 272, 320, 272, 208, 224, 288, 256, 240};
+static const int CV[NCOL] = {14, 19, 11, 23, 17, 13, 15, 21, 25, 12, 18, 16};
+static const int CO[NCOL] = {300, 1900, 3100, 800, 2400, 3700, 2700, 1200, 600, 3400, 1500, 2200};
+static const int GRK[NCOL] = {3, 0, 7, 5, 10, 2, 1, 8, 11, 4, 9, 6};
+static const int GCOL[NCOL] = {0, 3, 1, 4, 2, 5, 1, 3, 5, 0, 4, 2};
 static const int GT[6][3] = {
   {230, 26, 22}, {24, 228, 34}, {26, 40, 236}, {22, 226, 232}, {232, 26, 226}, {234, 226, 26},
 };
@@ -87,7 +87,7 @@ constexpr int WK = 28;
 
 // ---------------------------------------------------------------- state
 bool inited = false;
-int nc = 8, ng = 4, sq = 128, hq = 128;
+int nc = 7, ng = 4, sq = 128, hq = 128;
 uint32_t px[3] = {0x10000000u, 0x6a000000u, 0xb8000000u};
 uint32_t py[3] = {0x35000000u, 0x81000000u, 0xd0000000u};
 uint32_t pb[3] = {0x20000000u, 0x77000000u, 0xc1000000u};
@@ -173,7 +173,7 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 3, &gels, -1.0f, 1.0f, 2.0f / 48.0f);
 
   const int cq = PFMath::ifloor((columns + 1.0f) * 128.0f + 0.5f);
-  nc = 3 + ((cq * 9 + 128) >> 8);
+  nc = 3 + ((cq * 9 + 64) >> 8);
   sq = PFMath::ifloor(spread * 64.0f + 0.5f);
   hq = PFMath::ifloor((hang + 1.0f) * 128.0f + 0.5f);
   ng = (PFMath::ifloor((gels + 1.0f) * 128.0f + 0.5f) * 11) >> 8;

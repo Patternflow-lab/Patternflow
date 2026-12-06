@@ -97,16 +97,16 @@ const FL = new Uint8Array(W * H);
 
 // ---------------------------------------------------------------- the room
 // columns: where each orbits (LEDs), how far it strays, its radius and its height (LEDs), the glass it is
-const OCX = [44, 16, 36, 14, 48, 26, 30, 52, 10, 50, 22, 40];
-const OCY = [58, 40, 92, 82, 22, 112, 20, 100, 14, 78, 62, 120];
-const ORX = [6, 5, 7, 4, 5, 6, 4, 3, 3, 4, 5, 5];
-const ORY = [9, 8, 10, 7, 6, 8, 6, 5, 4, 7, 8, 5];
-const CR = [112, 88, 100, 76, 94, 82, 70, 112, 62, 88, 76, 100]; // radius, Q4
-const CH = [304, 256, 288, 224, 272, 320, 208, 272, 224, 288, 256, 240]; // height, Q4
-const CV = [14, 19, 11, 23, 17, 13, 21, 15, 25, 12, 18, 16]; // how fast it goes round, per microsecond
-const CO = [300, 1900, 3100, 800, 2400, 3700, 1200, 2700, 600, 3400, 1500, 2200]; // where on its round it starts
-const GRK = [3, 0, 7, 5, 10, 2, 8, 1, 11, 4, 9, 6]; // the glass goes to the columns in this order
-const GCOL = [0, 3, 1, 4, 2, 5, 3, 1, 5, 0, 4, 2]; // which glass: red, green, blue, cyan, magenta, yellow
+const OCX = [44, 16, 36, 14, 48, 26, 52, 30, 10, 50, 22, 40];
+const OCY = [58, 40, 92, 82, 22, 112, 100, 20, 14, 78, 62, 120];
+const ORX = [6, 5, 7, 4, 5, 6, 3, 4, 3, 4, 5, 5];
+const ORY = [9, 8, 10, 7, 6, 8, 5, 6, 4, 7, 8, 5];
+const CR = [112, 88, 100, 76, 94, 82, 112, 70, 62, 88, 76, 100]; // radius, Q4
+const CH = [304, 256, 288, 224, 272, 320, 272, 208, 224, 288, 256, 240]; // height, Q4
+const CV = [14, 19, 11, 23, 17, 13, 15, 21, 25, 12, 18, 16]; // how fast it goes round, per microsecond
+const CO = [300, 1900, 3100, 800, 2400, 3700, 2700, 1200, 600, 3400, 1500, 2200]; // where on its round it starts
+const GRK = [3, 0, 7, 5, 10, 2, 1, 8, 11, 4, 9, 6]; // the glass goes to the columns in this order
+const GCOL = [0, 3, 1, 4, 2, 5, 1, 3, 5, 0, 4, 2]; // which glass: red, green, blue, cyan, magenta, yellow
 const IR = new Int32Array(NCOL); // 65536 over a column's radius, so a pixel divides by nothing
 for (let k = 0; k < NCOL; k++) IR[k] = Math.trunc(65536 / CR[k]);
 // what a glass lets each lamp through, red lamp, green lamp, blue lamp
@@ -130,7 +130,7 @@ const WK = 28; // how much softer a shadow gets per LED of length, Q8
 // ---------------------------------------------------------------- state
 function newState() {
   return {
-    init: false, nc: 8, ng: 4, sq: 128, hq: 128,
+    init: false, nc: 7, ng: 4, sq: 128, hq: 128,
     px: new Uint32Array([0x10000000, 0x6a000000, 0xb8000000]),
     py: new Uint32Array([0x35000000, 0x81000000, 0xd0000000]),
     pb: new Uint32Array([0x20000000, 0x77000000, 0xc1000000]),
@@ -163,7 +163,7 @@ export function update(dt, input, params) {
   const v2 = kv[2] < -1 ? -1 : kv[2] > 1 ? 1 : kv[2];
   const v3 = kv[3] < -1 ? -1 : kv[3] > 1 ? 1 : kv[3];
   const cq = Math.floor((v0 + 1) * 128 + 0.5);
-  st.nc = 3 + ((cq * 9 + 128) >> 8);
+  st.nc = 3 + ((cq * 9 + 64) >> 8);
   st.sq = Math.floor(v1 * 64 + 0.5);
   st.hq = Math.floor((v2 + 1) * 128 + 0.5);
   st.ng = (Math.floor((v3 + 1) * 128 + 0.5) * 11) >> 8;
