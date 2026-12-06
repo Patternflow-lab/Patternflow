@@ -325,7 +325,7 @@ export function update(dt, input, params) {
     st.irq[c] = (65536 / st.rq[c]) | 0;
     st.pk[c] = clampi(((65536 * 20) / (rh * rh)) | 0, 40, 4000);
   }
-  // the sun's strength on the sand: less in haze, less under cloud, and it takes a second to follow
+  // the sun's strength on the sand falls in haze and under cloud, and it follows that a second late
   const dsun = cloudDens(st, st.wsa, st.se);
   st.dsp = 1 + (st.ni >> 4);
   st.hk = 256 - ((hq * 120) >> 8);
