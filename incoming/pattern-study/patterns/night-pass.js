@@ -36,19 +36,8 @@ function hs(a, b, s) {
   return h >>> 0;
 }
 
-function isqrt(n) {
-  let r = 0;
-  let b = 1 << 30;
-  while (b > n) b >>= 2;
-  while (b) {
-    if (n >= r + b) {
-      n -= r + b;
-      r = (r >> 1) + b;
-    } else r >>= 1;
-    b >>= 2;
-  }
-  return r;
-}
+// the integer square root, exact below 2^52
+const isqrt = (n) => Math.floor(Math.sqrt(n));
 
 // value noise on a lattice of sp cells, 0..255
 function vn(iu, iv, sp, seed) {
@@ -165,10 +154,10 @@ const PM = new Uint8Array(256);
 for (let i = 0; i < 256; i++) {
   let v;
   if (i < 104) v = 2;
-  else if (i < 124) v = 2 + (((i - 104) * 190) / 20) | 0;
-  else if (i < 150) v = 192 - (((i - 124) * 40) / 26) | 0;
-  else if (i < 200) v = 152 - (((i - 150) * 112) / 50) | 0;
-  else v = 40 - (((i - 200) * 16) / 55) | 0;
+  else if (i < 124) v = 2 + Math.trunc(((i - 104) * 190) / 20);
+  else if (i < 150) v = 192 - Math.trunc(((i - 124) * 40) / 26);
+  else if (i < 200) v = 152 - Math.trunc(((i - 150) * 112) / 50);
+  else v = 40 - Math.trunc(((i - 200) * 16) / 55);
   PN[i] = v;
   const q = (i * i) >> 8;
   PM[i] = 150 + ((q * 105) >> 8);
@@ -278,13 +267,13 @@ function newState() {
     wuA: 0, wvA: 0, wuB: 0, wvB: 0,
     seed: 0, sdA: 0, sdB: 0,
     yhQ8: 0, tp: 0, cp: 0, sqp: 0, hctp: 0,
-    SA: new Uint8Array(0),
     sact: new Int32Array(NS), su: new Int32Array(NS), sd: new Int32Array(NS), sr: new Int32Array(NS),
     sw: new Int32Array(NS), sage: new Int32Array(NS), spat: new Int32Array(NS),
     sfu: new Int32Array(NS), sfd: new Int32Array(NS), sfr: new Int32Array(NS), sbur: new Int32Array(NS),
     Ia: new Uint8Array(W * H),
     Ib: new Uint8Array(W * H),
     Fa: new Uint8Array(W * H),
+    Ca: new Uint8Array(W * H),
     stripA: new Uint8Array(64),
     stripB: new Uint8Array(64),
     VV: new Uint8Array(W + 1),
@@ -322,6 +311,12 @@ function proj(st, u, d) {
   P.g = g;
   return true;
 }
+
+// the vertical radius that goes with a horizontal one, both Q4, at most 250 LEDs
+const ryOf = (rx, rat) => {
+  const v = Math.trunc((rx * rat) / 65536);
+  return v > 4000 ? 4000 : v;
+};
 
 // add one light into a buffer: centre and radii Q4
 function disc(A, cx, cy, rx, ry, lut, wt) {
@@ -393,7 +388,7 @@ export function update(dt, input, params) {
   st.yhQ8 = -6144 + st.gq * 124;
   st.tp = (16256 - st.yhQ8) * 4;
   const one = 65536 + Math.trunc((st.tp * st.tp) / 65536);
-  st.sqp = isqrt(one * 65536) | 0;
+  st.sqp = isqrt(one * 65536);
   st.cp = Math.trunc(4294967296 / st.sqp);
   st.hctp = Math.trunc((HC * st.tp) / 65536);
 
@@ -410,9 +405,9 @@ export function update(dt, input, params) {
       const a = rnd32();
       const b = rnd32();
       st.sact[i] = 1;
-      st.sd[i] = (14 + ((a >>> 8) % 26)) * 256;
+      st.sd[i] = (7 + ((a >>> 8) % 17)) * 256;
       st.su[i] = ((((a >>> 20) & 4095) - 2048) * st.sd[i]) >> 12;
-      st.sr[i] = 320 + ((b >>> 8) % 320);
+      st.sr[i] = 480 + ((b >>> 8) % 400);
       st.sage[i] = -1;
       st.sw[i] = 400000 + ((b >>> 4) & 1023) * 1000 + (i === 0 ? 0 : 1500000);
       st.sbur[i] = 0;
@@ -430,7 +425,7 @@ export function update(dt, input, params) {
         st.spat[i] = (a >>> 4) & 3;
         st.sfu[i] = ((((a >>> 8) & 4095) - 2048) * st.sr[i]) >> 12;
         st.sfd[i] = ((((a >>> 20) & 4095) - 2048) * st.sr[i]) >> 12;
-        st.sfr[i] = 280 + ((b >>> 8) & 255);
+        st.sfr[i] = 400 + ((b >>> 8) & 255);
         if (st.sbur[i] > 0) {
           st.sbur[i]--;
           st.sw[i] = 250000 + ((b >>> 20) & 1023) * 500;
@@ -521,8 +516,8 @@ function cityPass(st) {
       const p = (pn * PM[m]) >> 8;
       if (b0 >= p * 2) { leftOk = false; continue; }
       const b1 = (h >>> 16) & 255;
-      const cu = iu * 256 + 40 + ((((h >>> 8) & 255) * 176) >> 8) - st.camU;
-      const cd = dq - 128 + 40 + (((h & 255) * 176) >> 8);
+      const cu = iu * 256 + 8 + ((((h >>> 8) & 255) * 240) >> 8) - st.camU;
+      const cd = dq - 128 + 8 + (((h & 255) * 240) >> 8);
       if (!proj(st, cu, cd)) { leftOk = false; continue; }
       const town = b0 < p;
       const brt = town ? BRT[b1] : 70;
@@ -534,19 +529,19 @@ function cityPass(st) {
         nW[cur][ni] = nw;
       }
       // roads to the node on the left and the node nearer the camera
-      if (leftOk && (hs(ua, iv, sd5) >>> 24) < 170) line(Ia, leftX, leftY, P.x, P.y, ((leftW + nw) * 3) >> 3);
-      if (havePrev && ni >= 0 && ni < NODE && nOk[pv][ni] && (hs(ua, iv, sd5 + 1) >>> 24) < 170) {
+      if (leftOk && (hs(ua, iv, sd5) >>> 24) < 120) line(Ia, leftX, leftY, P.x, P.y, ((leftW + nw) * 3) >> 3);
+      if (havePrev && ni >= 0 && ni < NODE && nOk[pv][ni] && (hs(ua, iv, sd5 + 1) >>> 24) < 120) {
         line(Ia, nX[pv][ni], nY[pv][ni], P.x, P.y, ((nW[pv][ni] + nw) * 3) >> 3);
       }
       leftOk = true; leftX = P.x; leftY = P.y; leftW = nw;
       if (!town) continue;
       // the core and the halo, each at least about a LED wide, dimmed by the area they lose
       const rad = RAD[b1];
-      let rxc = Math.trunc((rad * 1024) / P.s);
+      let rxc = Math.min(1300, Math.trunc((rad * 1024) / P.s));
       let rxg = rxc * 3;
       const rat = Math.trunc((HC * st.sqp) / P.g);
-      let ryc = (rxc * rat) >> 16;
-      let ryg = (rxg * rat) >> 16;
+      let ryc = ryOf(rxc, rat);
+      let ryg = ryOf(rxg, rat);
       let wc = brt;
       let wg = brt >> 2;
       if (rxc < 20) {
@@ -575,15 +570,22 @@ function cityPass(st) {
 
 function flashPass(st) {
   for (let i = 0; i < NS; i++) {
-    if (!st.sact[i] || st.sage[i] < 0) continue;
+    if (!st.sact[i]) continue;
+    // the storm's own cloud: a tall anvil that stands over the deck whatever the cover
+    if (proj(st, st.su[i], st.sd[i])) {
+      const rx = Math.min(4000, Math.trunc((st.sr[i] * 4 * 1024) / P.s));
+      const rat = Math.trunc((HC * st.sqp) / P.g);
+      disc(st.Ca, P.x, P.y, Math.max(rx, 48), Math.max(ryOf(rx, rat), 32), GLO, 200);
+    }
+    if (st.sage[i] < 0) continue;
     const amp = FLE[st.spat[i] * 72 + (st.sage[i] >> 14)];
     if (amp === 0) continue;
     if (!proj(st, st.su[i] + st.sfu[i], st.sd[i] + st.sfd[i])) continue;
-    const rx = Math.trunc((st.sfr[i] * 1024) / P.s);
+    const rx = Math.min(1300, Math.trunc((st.sfr[i] * 1024) / P.s));
     const rat = Math.trunc((HC * st.sqp) / P.g);
-    const ry = (rx * rat) >> 16;
-    disc(st.Fa, P.x, P.y, Math.max(rx * 3, 40), Math.max(ry * 3, 28), GLO, amp >> 1);
-    disc(st.Fa, P.x, P.y, Math.max(rx, 24), Math.max(ry, 16), COR, amp >> 1);
+    const ry = ryOf(rx, rat);
+    disc(st.Fa, P.x, P.y, Math.max(rx * 3, 40), Math.max(ry * 3, 28), GLO, amp);
+    disc(st.Fa, P.x, P.y, Math.max(rx, 24), Math.max(ry, 16), COR, amp);
   }
 }
 
@@ -633,6 +635,7 @@ export function draw(display, params) {
   st.Ia.fill(0);
   st.Ib.fill(0);
   st.Fa.fill(0);
+  st.Ca.fill(0);
   cityPass(st);
   flashPass(st);
 
@@ -651,27 +654,27 @@ export function draw(display, params) {
   // where the sun's day begins on the ground: beyond this forward distance, Q8 cells
   const dterm = (60 - ((dqe * 46) >> 8)) * 256;
 
-  const A = st.Ia, B = st.Ib, F = st.Fa, VV = st.VV;
+  const A = st.Ia, B = st.Ib, F = st.Fa, CA = st.Ca, VV = st.VV;
   const TRB = 512;
   const ph1 = st.pg >>> 20, ph2 = st.ph >>> 20;
   for (let y = 0; y < H; y++) {
     const tr = (2 * y - 127) * TRB;
     const dn = tp + tr;
     // the ground's row geometry
-    let d = 30720;
+    let d = 60000;
     if (dn > 0) {
       const nn = 65536 - Math.trunc((tp * tr) / 65536);
-      d = Math.min(30720, Math.trunc((HC * nn) / dn));
+      d = Math.min(60000, Math.trunc((HC * nn) / dn));
     }
     const g = d + st.hctp;
     const s = Math.trunc((st.cp * g) / 65536);
     const isGround = y >= yhRow;
-    let tuA0 = 0, stepA = 0, lvlA = 0, tuB0 = 0, stepB = 0, lvlB = 0;
+    let tuA0 = 0, stepA = 0, lvlA = 0, tuB0 = 0, stepB = 0, lvlB = 0, con = 256;
     if (isGround) {
       const su16 = s * 4;
       const tr2 = (2 * (y + 1) - 127) * TRB;
       const dn2 = tp + tr2;
-      const dnext = dn2 <= 0 ? d : Math.min(30720, Math.trunc((HC * (65536 - Math.trunc((tp * tr2) / 65536))) / dn2));
+      const dnext = dn2 <= 0 ? d : Math.min(60000, Math.trunc((HC * (65536 - Math.trunc((tp * tr2) / 65536))) / dn2));
       const vstep = Math.abs(dnext - d) << 8;
       const vabs = (st.camV + (d << 8)) >>> 0;
       // layer A: 2 texels a cell; layer B: 3
@@ -684,6 +687,11 @@ export function draw(display, params) {
         const vs = vstep * sc;
         const m = step > vs ? step : vs;
         const lv = m < 98304 ? 0 : m < 196608 ? 1 : m < 393216 ? 2 : 3;
+        if (L === 0) {
+          const cm = m < 393216 ? 256 : m > 1572864 ? 0 : 256 - Math.trunc(((m - 393216) * 256) / 1179648);
+          const cd = d < 14000 ? 256 : d > 36000 ? 0 : 256 - Math.trunc(((d - 14000) * 256) / 22000);
+          con = cm < cd ? cm : cd;
+        }
         const tv = (Math.imul(vabs, sc) + wv) & 4194303;
         const tex = CTS[lv];
         const sz = 64 >> lv;
@@ -709,7 +717,7 @@ export function draw(display, params) {
         const ib = (iB >> (16 + lvlB)) & (szB - 1);
         const b0 = st.stripB[ib], b1 = st.stripB[(ib + 1) & (szB - 1)];
         const vb = b0 + (((b1 - b0) * ((iB >> (8 + lvlB)) & 255)) >> 8);
-        VV[x] = (va * 5 + vb * 3) >> 3;
+        VV[x] = 128 + ((((va * 5 + vb * 3) >> 3) - 128) * con >> 8);
       }
       VV[W] = VV[W - 1];
     }
@@ -758,12 +766,15 @@ export function draw(display, params) {
         continue;
       }
       // ground
+      const p0 = row + x;
       const vv = VV[x];
-      const c = CLT[clampi(vv + cover, 0, 255)];
+      let c = CLT[clampi(vv + cover, 0, 255)];
+      c += CA[p0];
+      if (c > 255) c = 255;
       const sh = (vv - VV[x + 1]) * 2;
       const bright = clampi(60 + vv + sh, 60, 255);
       const cb = (c * bright) >> 8;
-      const p = row + x;
+      const p = p0;
       const kc = 256 - ((c * 170) >> 8);
       const kg = 96 + ((c * 160) >> 8);
       let lum = (A[p] * kc + B[p] * kg) >> 8;
@@ -775,7 +786,7 @@ export function draw(display, params) {
       const f = F[p];
       if (f > 0) {
         const lit = (c * f) >> 8;
-        const hot = (f * f) >> 9;
+        const hot = (f * f) >> 8;
         r += ((lit * 200) >> 8) + ((hot * 220) >> 8);
         gg += ((lit * 190) >> 8) + ((hot * 210) >> 8);
         b += lit + hot;
