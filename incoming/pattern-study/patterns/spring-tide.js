@@ -129,7 +129,7 @@ function build(seed) {
     }
   // the water by depth, and the mud by height
   ramp(WAT, [[0, 214, 156, 84], [12, 150, 112, 74], [36, 58, 78, 92], [80, 20, 42, 80], [150, 8, 24, 64], [255, 4, 14, 48]]);
-  ramp(DRY, [[0, 44, 32, 30], [50, 58, 42, 34], [100, 72, 52, 36], [140, 60, 54, 32], [175, 40, 52, 28], [255, 22, 44, 26]]);
+  ramp(DRY, [[0, 70, 48, 40], [50, 88, 60, 44], [100, 106, 72, 48], [140, 92, 76, 42], [175, 58, 72, 36], [255, 30, 58, 34]]);
   // the tide: a jump that rings, a round top and a long ebb
   const FI = 276;
   for (let i = 0; i < 1024; i++) {
@@ -297,8 +297,8 @@ export function update(dt, input, params) {
   const k2 = kv[1] < 1 ? 1 : kv[1] > 3 ? 3 : kv[1];
   const k3 = kv[2] < -1 ? -1 : kv[2] > 1 ? 1 : kv[2];
   const k4 = kv[3] < 0 ? 0 : kv[3] > 1 ? 1 : kv[3];
-  st.inc = Math.floor(256 + k1 * 166);
-  st.ra = Math.floor(20 + (k2 - 1) * 90);
+  st.inc = Math.floor(256 + k1 * 180);
+  st.ra = Math.floor(14 + (k2 - 1) * 100);
   st.sun = Math.floor(k3 * 256);
   st.wind = Math.floor(80 + k4 * 176);
 
@@ -319,7 +319,7 @@ export function update(dt, input, params) {
 const SKY = [
   // sun at -1, 0, 1: foot, middle, head
   [[255, 96, 56], [168, 44, 104], [34, 20, 90]],
-  [[255, 188, 72], [255, 118, 70], [140, 60, 150]],
+  [[255, 168, 64], [255, 112, 70], [140, 60, 150]],
   [[255, 244, 226], [120, 196, 255], [40, 120, 245]],
 ];
 
@@ -386,7 +386,7 @@ export function draw(display, params) {
     const gl0 = (glare * glare) >> 8;
     const gaRow = gl0 > 0 ? (gl0 * (256 - ((sun + 256) >> 2))) >> 9 : 0;
     // the row's sky as the water sees it, with the glare of the low sun mixed in
-    const gr = sr + (((255 - sr) * gaRow) >> 9), gg = sg + (((200 - sg) * gaRow) >> 9), gb = sb + (((120 - sb) * gaRow) >> 9);
+    const gr = sr + (((255 - sr) * gaRow) >> 9), gg = sg + (((184 - sg) * gaRow) >> 9), gb = sb + (((104 - sb) * gaRow) >> 9);
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
       let b = ramp0 + FN[fnRow + (x >> 1)] - ((cut[i] * inc) >> 8);
@@ -396,7 +396,7 @@ export function draw(display, params) {
 
       // cloud shadow
       const pc = (SIN[(x * 14 + y * 8 + cA) & 1023] * SIN[(x * -11 + y * 10 + cB) & 1023]) >> 14;
-      const shade = 256 - (pc >> 7);
+      const shade = 256 - (pc >> 8) - ((pc > 0 ? pc : 0) >> 8);
 
       let r, g, bl;
       if (d > 0) {

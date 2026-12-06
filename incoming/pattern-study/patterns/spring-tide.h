@@ -71,7 +71,7 @@ static const int PROB[5] = {0, 13, 22, 18, 0};
 
 static const int SKY[3][3][3] = {
   {{255, 96, 56}, {168, 44, 104}, {34, 20, 90}},
-  {{255, 188, 72}, {255, 118, 70}, {140, 60, 150}},
+  {{255, 168, 64}, {255, 112, 70}, {140, 60, 150}},
   {{255, 244, 226}, {120, 196, 255}, {40, 120, 245}},
 };
 
@@ -180,7 +180,7 @@ void build(uint32_t seed) {
     }
   // the water by depth, and the mud by height
   static const int WSTOPS[6][4] = {{0, 214, 156, 84}, {12, 150, 112, 74}, {36, 58, 78, 92}, {80, 20, 42, 80}, {150, 8, 24, 64}, {255, 4, 14, 48}};
-  static const int DSTOPS[6][4] = {{0, 44, 32, 30}, {50, 58, 42, 34}, {100, 72, 52, 36}, {140, 60, 54, 32}, {175, 40, 52, 28}, {255, 22, 44, 26}};
+  static const int DSTOPS[6][4] = {{0, 70, 48, 40}, {50, 88, 60, 44}, {100, 106, 72, 48}, {140, 92, 76, 42}, {175, 58, 72, 36}, {255, 30, 58, 34}};
   ramp(WAT, WSTOPS, 6);
   ramp(DRY, DSTOPS, 6);
   // the tide: a jump that rings, a round top and a long ebb
@@ -327,8 +327,8 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 1, &range, 1.0f, 3.0f, 2.0f / 48.0f);
   PFParams::apply(input, 2, &sunK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &windK, 0.0f, 1.0f, 1.0f / 48.0f);
-  inc = (int)(256.0f + incision * 166.0f);
-  raBase = (int)(20.0f + (range - 1.0f) * 90.0f);
+  inc = (int)(256.0f + incision * 180.0f);
+  raBase = (int)(14.0f + (range - 1.0f) * 100.0f);
   sun = PFMath::ifloor(sunK * 256.0f);
   wind = (int)(80.0f + windK * 176.0f);
 
@@ -409,7 +409,7 @@ void draw() {
     const int gl0 = (glare * glare) >> 8;
     const int gaRow = gl0 > 0 ? (gl0 * (256 - ((sunE + 256) >> 2))) >> 9 : 0;
     // the row's sky as the water sees it, with the glare of the low sun mixed in
-    const int gr = sr + (((255 - sr) * gaRow) >> 9), gg = sg + (((200 - sg) * gaRow) >> 9), gb = sb + (((120 - sb) * gaRow) >> 9);
+    const int gr = sr + (((255 - sr) * gaRow) >> 9), gg = sg + (((184 - sg) * gaRow) >> 9), gb = sb + (((104 - sb) * gaRow) >> 9);
     for (int x = 0; x < FRAME_W; x++) {
       const int i = y * FRAME_W + x;
       int b = ramp0 + FN[fnRow + (x >> 1)] - ((cut[i] * inc) >> 8);
@@ -419,7 +419,7 @@ void draw() {
 
       // cloud shadow
       const int pc = (SIN[(x * 14 + y * 8 + cAi) & 1023] * SIN[(x * -11 + y * 10 + cBi) & 1023]) >> 14;
-      const int shade = 256 - (pc >> 7);
+      const int shade = 256 - (pc >> 8) - ((pc > 0 ? pc : 0) >> 8);
 
       int r, g, bl;
       if (d > 0) {
