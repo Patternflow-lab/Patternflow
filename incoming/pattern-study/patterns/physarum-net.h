@@ -52,7 +52,7 @@ constexpr int SWEEPS = 3;
 constexpr int NW = 24;
 constexpr int NCLS = 8;
 constexpr int DMIN = 6;
-constexpr int DVIS = 80;
+constexpr int DVIS = 100;
 constexpr int FSH = 1;
 constexpr int FPCAP = 14000;
 
@@ -342,7 +342,7 @@ void build() {
             halo = (((f * f) >> 8) * HA[w]) >> 8;
           }
           const int v = core > halo ? core : halo;
-          if (v >= 8 && cnt < FPCAP) {
+          if (v >= 26 && cnt < FPCAP) {
             if (px < FBX0[w]) FBX0[w] = px;
             if (px > FBX1[w]) FBX1[w] = px;
             if (py < FBY0[w]) FBY0[w] = py;
@@ -708,7 +708,7 @@ void draw() {
   for (int i = 0; i < FRAME_W * FRAME_H; i++) BB[i] = 0;
   for (int n = 0; n < NN; n++) {
     const int v = BV[n];
-    if (v < 40) continue;
+    if (v < 48) continue;
     const int a = (v * 230) >> 8;
     const int par = (n >> 4) & 1;
     const int ax = NXQ[n] >> 4, ay = NYQ[n] >> 4;
@@ -764,7 +764,7 @@ void draw() {
       const int fq = FL[e];
       const int fa = fq < 0 ? -fq : fq;
       int lv = fa >> FSH;
-      if (lv < 48 || D[e] < 500) continue;
+      if (lv < 60 || D[e] < 500) continue;
       if (lv > 255) lv = 255;
       int a = lv * 3 + 40;
       a = ((a > 255 ? 255 : a) * (beat + 64)) >> 8;

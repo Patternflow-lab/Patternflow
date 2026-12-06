@@ -40,7 +40,7 @@ const SWEEPS = 3;
 const NW = 24; // weak sources: the pores of the body, small flows that grow the thin twigs
 const NCLS = 8;
 const DMIN = 6;
-const DVIS = 80;
+const DVIS = 100;
 const FSH = 1; // flux (Q8) to table index
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
@@ -294,7 +294,7 @@ function build() {
             halo = (((f * f) >> 8) * HA[w]) >> 8;
           }
           const v = core > halo ? core : halo;
-          if (v >= 8 && cnt < 14000) {
+          if (v >= 26 && cnt < 14000) {
             if (px < FBX0[w]) FBX0[w] = px;
             if (px > FBX1[w]) FBX1[w] = px;
             if (py < FBY0[w]) FBY0[w] = py;
@@ -636,7 +636,7 @@ export function draw(display, params) {
   BB.fill(0);
   for (let n = 0; n < NN; n++) {
     const v = BV[n];
-    if (v < 40) continue;
+    if (v < 48) continue;
     const a = (v * 230) >> 8;
     const par = (n >> 4) & 1;
     const ax = NXQ[n] >> 4, ay = NYQ[n] >> 4;
@@ -695,7 +695,7 @@ export function draw(display, params) {
       const fq = FL[e];
       const fa = fq < 0 ? -fq : fq;
       let lv = fa >> FSH;
-      if (lv < 48 || D[e] < 500) continue;
+      if (lv < 60 || D[e] < 500) continue;
       if (lv > 255) lv = 255;
       let a = lv * 3 + 40;
       a = ((a > 255 ? 255 : a) * (beat + 64)) >> 8;
