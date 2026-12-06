@@ -352,7 +352,8 @@ static void seg1(int x0, int y0, int x1, int y1, int r, int g, int b) {
 
 // an ellipse shaded by a table of the squared distance, hw and hh half its width and height, Q8
 static void ell(int X, int Y, int hw, int hh, const uint8_t* tbl, int asym, int r, int g, int b) {
-  const int rx = (hw * 333) >> 8, ry = (hh * 333) >> 8;
+  const int rf = asym ? 300 : 290;  // the bell table is empty past 1.15 radii, and the blob is under 20 of 255 past 1.1
+  const int rx = (hw * rf) >> 8, ry = (hh * rf) >> 8;
   int x0 = (X - rx) >> 8, x1 = (X + rx) >> 8, y0 = (Y - ry) >> 8, y1 = (Y + ry) >> 8;
   if (x0 < 0) x0 = 0;
   if (y0 < 0) y0 = 0;
@@ -381,7 +382,7 @@ static void ell(int X, int Y, int hw, int hh, const uint8_t* tbl, int asym, int 
 
 // a big soft ellipse shaded two LEDs across and two down at a time, for the plankton
 static void ell2(int X, int Y, int hw, int hh, const uint8_t* tbl, int r, int g, int b) {
-  const int rx = (hw * 333) >> 8, ry = (hh * 333) >> 8;
+  const int rx = (hw * 290) >> 8, ry = (hh * 290) >> 8;
   int x0 = ((X - rx) >> 8) & ~1, x1 = ((X + rx) >> 8) | 1, y0 = ((Y - ry) >> 8) & ~1, y1 = ((Y + ry) >> 8) | 1;
   if (x0 < 0) x0 = 0;
   if (y0 < 0) y0 = 0;
@@ -523,7 +524,7 @@ void draw() {
     if (hs > 0) {
       const int hwid = 8 + (stir >> 5);
       const int hiw = 16384 / hwid;
-      for (int y = 6; y < H; y++) {
+      for (int y = 6; y < H; y += 2) {
         const int yq = y * 256;
         stemAt(yq);
         const int xc = (px + 128) >> 8;
@@ -537,7 +538,9 @@ void draw() {
           int i = (d * hiw) >> 8;
           if (i > 63) i = 63;
           const int a = (BUMP[i] * s) >> 8;
-          add((y * W + x) * 3, a >> 3, (a * 5) >> 3, a);
+          const int o = (y * W + x) * 3;
+          add(o, a >> 3, (a * 5) >> 3, a);
+          add(o + W * 3, a >> 3, (a * 5) >> 3, a);
         }
       }
     }

@@ -412,7 +412,8 @@ function seg1(FB, x0, y0, x1, y1, r, g, b) {
 
 // an ellipse shaded by a table of the squared distance, hw and hh half its width and height, Q8
 function ell(FB, X, Y, hw, hh, tbl, asym, r, g, b) {
-  const rx = (hw * 333) >> 8, ry = (hh * 333) >> 8;
+  const rf = asym ? 300 : 290; // the bell table is empty past 1.15 radii, and the blob is under 20 of 255 past 1.1
+  const rx = (hw * rf) >> 8, ry = (hh * rf) >> 8;
   let x0 = (X - rx) >> 8, x1 = (X + rx) >> 8, y0 = (Y - ry) >> 8, y1 = (Y + ry) >> 8;
   if (x0 < 0) x0 = 0;
   if (y0 < 0) y0 = 0;
@@ -441,7 +442,7 @@ function ell(FB, X, Y, hw, hh, tbl, asym, r, g, b) {
 
 // a big soft ellipse shaded two LEDs across and two down at a time, for the plankton
 function ell2(FB, X, Y, hw, hh, tbl, r, g, b) {
-  const rx = (hw * 333) >> 8, ry = (hh * 333) >> 8;
+  const rx = (hw * 290) >> 8, ry = (hh * 290) >> 8;
   let x0 = ((X - rx) >> 8) & ~1, x1 = ((X + rx) >> 8) | 1, y0 = ((Y - ry) >> 8) & ~1, y1 = ((Y + ry) >> 8) | 1;
   if (x0 < 0) x0 = 0;
   if (y0 < 0) y0 = 0;
@@ -491,7 +492,7 @@ export function draw(display, params) {
     if (hs > 0) {
       const hwid = 8 + (stir >> 5);
       const hiw = Math.floor(16384 / hwid);
-      for (let y = 6; y < H; y++) {
+      for (let y = 6; y < H; y += 2) {
         const yq = y * 256;
         stemAt(st, yq);
         const xc = (st.px + 128) >> 8;
@@ -505,7 +506,9 @@ export function draw(display, params) {
           let i = (d * hiw) >> 8;
           if (i > 63) i = 63;
           const a = (BUMP[i] * s) >> 8;
-          add(FB, (y * W + x) * 3, a >> 3, (a * 5) >> 3, a);
+          const o = (y * W + x) * 3;
+          add(FB, o, a >> 3, (a * 5) >> 3, a);
+          add(FB, o + W * 3, a >> 3, (a * 5) >> 3, a);
         }
       }
     }
