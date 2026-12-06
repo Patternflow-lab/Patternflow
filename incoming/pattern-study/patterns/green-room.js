@@ -523,7 +523,7 @@ export function draw(display, params) {
         let thk = thp + (((tex - 128) * (20 + ((cs * 230) >> 8))) >> 8) + (((w1v - 128) * AW1) >> 8) + (((w2v - 128) * AW2) >> 8) + ((ring * (10 + (cs >> 1))) >> 7);
         thk = thk < 0 ? 0 : thk > 255 ? 255 : thk;
         // the tube is dark near the glass and lit toward the mouth
-        const df = 60 + ((sq * 196) >> 12);
+        const df = 96 + ((sq * 160) >> 12);
         let L = (lg * EXPT[thk]) >> 8;
         // streaks: converging lines that meander a little along the tube
         const mw = SIN[((sq >> 4) + (fl >> 6)) & 1023] >> 12;

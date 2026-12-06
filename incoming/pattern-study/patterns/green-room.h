@@ -551,7 +551,7 @@ void draw() {
         const int ring = (rz < 128 ? rz : 255 - rz) - 64;
         int thk = thp + (((tex - 128) * (20 + ((cs * 230) >> 8))) >> 8) + (((w1v - 128) * AW1) >> 8) + (((w2v - 128) * AW2) >> 8) + ((ring * (10 + (cs >> 1))) >> 7);
         thk = thk < 0 ? 0 : thk > 255 ? 255 : thk;
-        const int df = 60 + ((sq * 196) >> 12);
+        const int df = 96 + ((sq * 160) >> 12);
         int L = (lg * EXPT[thk]) >> 8;
         const int mw = SIN[((sq >> 4) + (fl >> 6)) & 1023] >> 12;
         const int sk = STK[(((a + ((sq * 300) >> 12)) >> 4) + mw) & 255];
