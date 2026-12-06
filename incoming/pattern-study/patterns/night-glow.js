@@ -116,6 +116,7 @@ function build() {
     const c = v < 110 ? 0 : v - 110;
     CV[v] = Math.floor((c * c * 255) / 21025);
     LE[v] = 256 - ((v * v) >> 9);
+    if (v > 231) LE[v] = (LE[v] * (256 - (v - 231) * 8)) >> 8; // a dark rim, so a balloon in front reads against the one behind
   }
   // the wheel
   for (let h = 0; h < 256; h++) {

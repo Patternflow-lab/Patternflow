@@ -120,6 +120,7 @@ void build() {
     const int c = v < 110 ? 0 : v - 110;
     CV[v] = (int16_t)((c * c * 255) / 21025);
     LE[v] = (int16_t)(256 - ((v * v) >> 9));
+    if (v > 231) LE[v] = (int16_t)((LE[v] * (256 - (v - 231) * 8)) >> 8);
   }
   for (int h = 0; h < 256; h++) {
     const int s = h * 6, seg = s >> 8, f = s & 255;
