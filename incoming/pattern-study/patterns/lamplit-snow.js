@@ -32,6 +32,7 @@ const XL16 = 235930; // a lamp's way off the road's middle, 3.6 m, Q16
 const XL8 = 922; // and Q8
 const ZMIN = 78643; // the nearest a flake lives, 1.2 m, Q16
 const KAP = 72; // the lens opening, Q8
+const BUD = 9000; // LEDs the flakes may visit in a frame
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const clampi = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -77,7 +78,7 @@ const PL = new Uint16Array(1024);
     raw[i] = Math.trunc(Math.trunc((1 << 28) / t) * 32 / isqrt(t * 16));
   }
   const tail = raw[1023];
-  for (let i = 0; i < 1024; i++) PL[i] = Math.trunc(((raw[i] - tail) * 300) / (raw[0] - tail));
+  for (let i = 0; i < 1024; i++) PL[i] = Math.trunc(((raw[i] - tail) * 360) / (raw[0] - tail));
 }
 
 // a lamp's halo and the veil round it, by sixteenths of the squared distance in halo radii
@@ -191,6 +192,17 @@ export function setup(params) {
   params.st = newState();
 }
 
+// the lamp that is the r-th nearest the camera
+function nthNearest(st, r) {
+  let best = 0;
+  for (let k = 0; k < NL; k++) {
+    let rank = 0;
+    for (let j = 0; j < NL; j++) if (st.LZ[j] < st.LZ[k] || (st.LZ[j] === st.LZ[k] && j < k)) rank++;
+    if (rank === r) best = k;
+  }
+  return best;
+}
+
 const LZ0 = [491520, 1441792, 2424832, 3407872, 4390912, 5373952];
 const GUST = new Uint16Array(8); // the gust's shape by the second: 0..256
 GUST[0] = 0; GUST[1] = 170; GUST[2] = 256; GUST[3] = 256; GUST[4] = 220; GUST[5] = 130; GUST[6] = 50; GUST[7] = 0;
@@ -277,7 +289,7 @@ export function update(dt, input, params) {
   if (st.fwait <= 0) {
     if (st.fage < 0) {
       st.fage = 0;
-      st.fwho = (rnd32() >>> 8) % 3;
+      st.fwho = nthNearest(st, (rnd32() >>> 8) % 3);
     }
     st.fwait = 60000000 + Math.floor(((rnd32() >>> 8) * 80000000) / 16777216);
   }
@@ -296,6 +308,7 @@ export function update(dt, input, params) {
   }
   for (let k = 0; k < NL; k++) {
     if (st.LZ[k] < 144179) {
+      if (k === st.fwho) st.fage = -1;
       spawnLamp(st, k, zf, sf);
       zf = st.LZ[k];
       sf = st.LS[k];
@@ -360,7 +373,7 @@ function disc(A, cx, cy, r, cr, cg, cb) {
 }
 
 export function draw(display, params) {
-  if (!params.st) update(0, null, params);
+  if (!params.st || !params.st.init) update(0, null, params);
   const st = params.st;
   const A = st.A;
   const dq = st.dq, sq = st.sq, fq = st.fq;
@@ -421,10 +434,10 @@ export function draw(display, params) {
     }
     const dX = Math.trunc((zq * 65536) / FL);
     // the snow's unevenness shows near, and is gone by nine metres
-    const amt = clampi(((2304 - zq) * 70) >> 10, 0, 70);
+    const amt = clampi(((2304 - zq) * 118) >> 10, 0, 118);
     const zw = zq + (st.cam >> 8);
     const tv = (zw >> 5) & 63, tf = zw & 31;
-    for (let x = 0; x < W; x++) {
+    for (let x = 0; x < W; x += 2) {
       const xq = ((2 * x - 63) * dX) >> 17;
       let e = 0;
       for (let a = 0; a < act.length; a++) {
@@ -447,7 +460,7 @@ export function draw(display, params) {
       const vk = vd > 0 ? 256 - clampi((vd * 90) >> 8, 0, 110) : 256;
       const tmv = (tm * vk) >> 8;
       e = (e * tmv) >> 8;
-      let r = ((e * 256) >> 8) + ((amr * tmv) >> 8), g = ((e * 176) >> 8) + ((amg * tmv) >> 8), b = ((e * 98) >> 8) + ((amb * tmv) >> 8);
+      let r = ((e * 256) >> 8) + ((amr * tmv) >> 9), g = ((e * 176) >> 8) + ((amg * tmv) >> 9), b = ((e * 98) >> 8) + ((amb * tmv) >> 9);
       // two tracks in the snow
       const tq = xq < 0 ? -xq : xq;
       const td = tq - 230;
@@ -462,6 +475,15 @@ export function draw(display, params) {
       A[p + 1] = (g * T + hzg * (256 - T)) >> 8;
       A[p + 2] = (b * T + hzb * (256 - T)) >> 8;
     }
+    for (let x = 1; x < W - 1; x += 2) {
+      const p = row + x * 3;
+      A[p] = (A[p - 3] + A[p + 3]) >> 1;
+      A[p + 1] = (A[p - 2] + A[p + 4]) >> 1;
+      A[p + 2] = (A[p - 1] + A[p + 5]) >> 1;
+    }
+    A[row + 63 * 3] = A[row + 62 * 3];
+    A[row + 63 * 3 + 1] = A[row + 62 * 3 + 1];
+    A[row + 63 * 3 + 2] = A[row + 62 * 3 + 2];
   }
 
   // the lamps: halo and veil, then the bulb as a disc
@@ -536,7 +558,8 @@ export function draw(display, params) {
     disc(A, LX[k], LY[k], rd, (pw * 600) >> 8, (pw * 520) >> 8, (pw * 340) >> 8);
   }
 
-  // the flakes
+  // the flakes, as many as the frame has time for
+  let bud = BUD;
   for (let i = 0; i < st.nfl; i++) {
     const z16 = st.FZ[i];
     const ph = st.FP[i] >>> 20;
@@ -544,6 +567,16 @@ export function draw(display, params) {
     const xx = st.FX[i] + wob;
     const sx = 512 + Math.trunc((FL * 16 * xx) / z16);
     const sy = YH * 16 + Math.trunc((FL * 16 * (HC16 - st.FY[i])) / z16);
+    const zi = Math.trunc(268435456 / z16);
+    const df = zi > invZf ? zi - invZf : invZf - zi;
+    const coc = (KAP * FL * df) >> 16;
+    const r0 = Math.max(11, Math.trunc(((3523584 * st.FS[i]) >> 8) / z16));
+    let rd = r0 > coc ? r0 : coc;
+    if (rd > 144) rd = 144;
+    if (sx < -rd - 200 || sx > W * 16 + rd + 200 || sy < -rd || sy > H * 16 + rd) {
+      st.PX[i] = -100000;
+      continue;
+    }
     // the light each lamp puts on it
     let L = 0;
     for (let k = 0; k < NL; k++) {
@@ -558,16 +591,6 @@ export function draw(display, params) {
       if (up) l = (l * 90) >> 8;
       L += (l * LN[k]) >> 8;
     }
-    const zi = Math.trunc(268435456 / z16);
-    const df = zi > invZf ? zi - invZf : invZf - zi;
-    const coc = (KAP * FL * df) >> 16;
-    const r0 = Math.max(11, Math.trunc(((3523584 * st.FS[i]) >> 8) / z16));
-    let rd = r0 > coc ? r0 : coc;
-    if (rd > 200) rd = 200;
-    if (sx < -rd - 200 || sx > W * 16 + rd + 200 || sy < -rd || sy > H * 16 + rd) {
-      st.PX[i] = -100000;
-      continue;
-    }
     const f0 = Math.trunc((r0 * r0 * 256) / (rd * rd));
     const f = (f0 + ISQ[f0 > 256 ? 256 : f0]) >> 1;
     const lw = (L * st.FB[i]) >> 8;
@@ -580,8 +603,15 @@ export function draw(display, params) {
     const sdx = px > -100000 ? (sx - px) * 3 : 0, sdy = px > -100000 ? (sy - py) * 3 : 0;
     if (px > -100000) {
       n = 1 + Math.trunc(alen(sdx, sdy) / (rd + 8));
-      if (n > 6) n = 6;
+      if (n > 4) n = 4;
     }
+    const vis = ((((rd + 12) * 2) >> 4) + 1) * ((((rd + 12) * 2) >> 4) + 1) * n;
+    if (vis > bud) {
+      st.PX[i] = sx;
+      st.PY[i] = sy;
+      continue;
+    }
+    bud -= vis;
     if (n === 1) disc(A, sx, sy, rd, cr, cg, cb);
     else {
       const wr = Math.trunc(cr / n), wg = Math.trunc(cg / n), wb = Math.trunc(cb / n);
