@@ -12,15 +12,18 @@
 // Cost. setup() builds the tables once: a sine, an easing curve, the
 // wavelength and phase of two swells by row, the sandbar and the rip channel
 // ramp by row, the glow of a broken wave and of an unbroken one by distance
-// from the crest, soft foam, the swash edge, and a colour ramp. The wavelength
-// tables are built again when Period turns. A 33 ms step moves eight wandering
-// values, works out the two swell phases, the height of the swell, the
-// sandbar across the panel and the edge of the wash. A frame draws every LED
-// the same way: for each swell one phase, a crest number, one table read for
-// the glow at that distance, two for the foam and the crest's size, and a
-// depth test against the sandbar; the plankton are one hash. No libm call
-// runs, nothing is allocated after setup(), and the statics come to about
-// 17 KB.
+// from the crest, soft foam, the swash edge, a tone curve and a colour ramp.
+// The wavelength tables are built again when Period turns and the colour ramp
+// when Hue turns. setup() also runs 240 steps, so the sand is already wet. A
+// 33 ms step moves twelve wandering values, turns four bends, works out the
+// two swell phases, the height of the swell, the sandbar across the panel,
+// the edge of the wash and how far down the sand is wet. A frame draws every
+// LED the same way: a phase, a crest number, one table read for the glow at
+// that distance, two for the foam and the crest's size, and a depth test
+// against the sandbar. The second swell is plainer and draws from row 60 down;
+// no swell is drawn on dry sand. The plankton are one hash for each two by
+// two LEDs. No libm call runs, nothing is allocated after setup(), and the
+// statics come to about 19 KB.
 
 #pragma once
 #include <Arduino.h>

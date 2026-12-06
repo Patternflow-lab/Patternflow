@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Blue Tide
 // Family:  ocean
-// Idea:    Swell rolls onto a dark beach at night and every place the water is thrown about lights up electric blue, so the picture is the breaking itself: a crest that ignites where the sea shoals over a sandbar, a bright bore that dies away behind it, open channels where the waves pass through unlit, and a lacy edge that runs up the sand and back.
+// Idea:    Swell rolls onto a dark beach at night and every place the water is thrown about lights up electric blue, so the picture is the breaking itself: a crest that ignites where the sea shoals over a sandbar, a bright bore that dies away behind it, rip channels where the waves come in unbroken, and a lacy edge that runs up the sand and back and leaves it wet.
 // Author:  patternflow-lab
 // Date:    2026-12-06
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,14 +11,16 @@
 // @matrix 64x128
 // @knobs Swell=-1..1, Period=0..4, Angle=-1..1, Hue=0..1
 //
-// Knob 1: Swell. How big the waves are. At -1 they are ankle high and light only a thin line at the water's edge; at 0, the opening, they break over the sandbar and again on the beach; at 1 the surf zone is wide and the whole lower half is broken white-blue water.
-// Knob 2: Period. How far apart the crests are, and how fast they come. At 0 a long lazy swell, 56 LEDs between crests far out, one or two on the panel at a time; at 2, the opening, 40 LEDs; at 4 a short steep chop, 24 LEDs between crests and twice as many on the panel, and they come in nearly twice as fast.
-// Knob 3: Angle. Which way the swell comes from. At -1 the crests come in from the left at about 35 degrees and the surf runs along the beach; at 0, the opening, they come straight in with a slow drift; at 1 they come from the right.
+// Knob 1: Swell. How big the waves are. At -1 the sea is nearly flat: faint ribbons run in and a thin line lights at the water's edge; at 0, the opening, they break over the sandbar and again on the beach; at 1 the surf zone is wide and the whole lower half is broken water.
+// Knob 2: Period. How far apart the crests are, and how fast they come. At 0 a long lazy swell, 48 LEDs between crests at the top of the panel, two or three on the panel at a time; at 2, the opening, 34 LEDs; at 4 a short steep chop, 20 LEDs apart, coming about one and a half times as often.
+// Knob 3: Angle. Which way the swell comes from. At -1 the crests come in from the right, about 15 degrees off straight; at 0, the opening, from the left at about 17 degrees, drifting a little; at 1 from the left at about 40 degrees, and the surf runs along the beach.
 // Knob 4: Hue. The colour of the plankton. At 0.06, the opening, electric blue; 0.25 is teal, 0.5 is green.
 //
-// The sea. A beach seen from above with the water at the top of the panel and the sand at the bottom. Every row has a wavelength, 25 LEDs far out and 9 at the shore (the sea gets shallower, the waves slow and crowd), and a phase that is the sum of the rows above it. A crest is where the phase of the wave, which grows with time and falls with the row and the column, comes to a whole number. The columns tilt it by a fixed rate per LED: that is Snell's law, and it is why a slanted swell bends to meet the shore.
+// The sea. A beach seen from above with the water at the top of the panel and the sand at the bottom. Every row has a wavelength, 34 LEDs at the top and 12 at the shore at the opening (the sea gets shallower, the waves slow and crowd), and a phase that is the sum of the rows above it. A crest is where the phase of the wave, which grows with time and falls with the row and the column, comes to a whole number. The columns tilt it by a fixed rate per LED: that is Snell's law, and it is why a slanted swell bends to meet the shore.
 //
-// The light. The plankton flash where the water is sheared, so the glow is the breaking. The depth is a straight slope with a bar across it, cut by the rips. Where the wave height beats the depth the wave breaks, and from there to the beach the glow stays on and fades behind each crest: bright at the front, a long tail behind. Unbroken swell shows as a faint ribbon. A flicker of single plankton lights anywhere the water is lit, more of them where it is brighter.
+// The light. The plankton flash where the water is sheared, so the glow is the breaking. The depth is a straight slope with a bar across it, cut by rip channels that drift along the beach on their own. Where the wave height beats the depth the wave breaks, and from there to the beach the glow stays on and fades behind each crest: bright at the front, a long tail behind. Unbroken swell shows as a ribbon. Behind the wash the sand stays wet and dries from the bottom up. A flicker of single plankton lights anywhere the water is lit, more of them where it is brighter. The layers are added and eased so the surf keeps its foam, and only the plankton reach white.
+//
+// Nothing here repeats. Four slow bends, each turning at a speed of its own, carry the crest lines about, and the set of big waves comes and goes on two slow clocks, so no minute of the sea is a copy of an earlier one.
 //
 // The device twin, blue-tide.h, draws the same frames: every clock is a 32-bit integer, the world steps in fixed 33 ms steps in integers, and the one random draw is made by esp_random() where this draws Math.random().
 
