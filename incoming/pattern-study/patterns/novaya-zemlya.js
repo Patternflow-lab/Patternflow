@@ -1,0 +1,609 @@
+// ===== Patternflow pattern =====
+// Title:   Novaya Zemlya
+// Family:  mirage
+// Idea:    The midnight Sun sits on a polar horizon seen through three layers of cold and warm air that stretch it into a vase, stack it into slices or lift it back up from below the sea, while the pack ice and its bergs on the horizon are pulled into towers and turned upside down, and the colours of every edge split because blue light bends more than red.
+// Author:  patternflow-lab
+// Date:    2026-12-06
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: original, pattern round 371; the Novaya Zemlya effect, named for the Sun that Willem Barentsz's crew saw two weeks too early there in 1597, where a duct of cold air bends light round the curve of the sea; the view rows are mapped to source rows by three smooth lenses of air and each colour takes its own lens strength, so the upper rim of the Sun goes blue-green
+// Round:   373
+// ===============================
+// @matrix 64x128
+// @knobs Layers=-1..1, Sun=0..4, Ice=-1..1, Hue=0..1
+//
+// Knob 1: Layers. How hard the air bends the light. At -1 the air is nearly even: the Sun is a flattened disc and the horizon is straight. At 0, the opening, one layer sits on the horizon and two above it, each strong enough now and then to stretch what is behind it into a vertical wall. At 1 all three are at full strength and often fold the picture over: slices of the Sun, upside-down bergs, a bright seam where two images meet.
+// Knob 2: Sun. How high the Sun rides. At 0 it is below the horizon most of the time and only the layers lift its upper edge into view; at 2, the opening, it hangs on the horizon and sinks into it and rises again every half minute or so; at 4 it stays well above, round and white.
+// Knob 3: Ice. How much pack ice stands on the horizon. At -1 the sea is open; at 0, the opening, a few floes and bergs; at 1 a crowded line of tall tabular bergs, some of them as tall as the Sun.
+// Knob 4: Hue. Where the colours of the sky and the ice sit on the wheel. At 0.06, the opening, the sky runs from indigo to rose to gold; the Sun's colour follows.
+//
+// The view. A telephoto of the horizon: the panel's rows are the elevation of what the eye sees, and the horizon of a flat world would be row 70. Each row of the panel looks at a row of the real scene, and in plain air the two are the same. Three smooth lenses of air, each a bump u*exp(-u*u) of its own height, thickness and strength, push the row looked at up or down, so where the lens is strong the rows look at the same scene row (it stretches into a wall) or look at it the wrong way round (it turns over). The lenses wander over tens of seconds and each strength rises and falls at its own times, mostly weak and now and then at its full size.
+//
+// The colours. Blue light is bent harder than red, so the red, green and blue of an LED each look at their own scene row: where the lens is strong the three differ by a row or two and every edge takes a coloured fringe, blue-green above the Sun and red below it.
+//
+// The scene. A low Sun with a limb-darkened disc and a wide glow, two thin cloud streaks lit from below, a faint high haze, the sea with a gold glitter road under the Sun, and two rings of ice on the horizon, tall far bergs hazed with violet and low near floes in black, each with a lit rim. The ice slides along the horizon at its own pace and the boat turns the Sun from side to side.
+//
+// The device twin, novaya-zemlya.h, draws the same frames: every clock is a 32-bit integer, the world steps in fixed 33 ms steps in integers, and the one random draw is made by esp_random() where this draws Math.random().
+
+const W = 64;
+const H = 128;
+const STEP_US = 33333;
+const HS = 70; // the horizon row of the scene
+const HSQ = HS << 8;
+const R2MAX = 784; // the Sun's glow reaches 28 LEDs
+
+// sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
+const SIN = new Int32Array(1024);
+for (let i = 0; i < 512; i++) {
+  const v = i * (512 - i);
+  const q = Math.floor((v * 262144) / (1310720 - 4 * v));
+  SIN[i] = q;
+  SIN[i + 512] = -q;
+}
+const EASE = new Int32Array(257); // 0 to 16384, a half cosine
+for (let i = 0; i <= 256; i++) EASE[i] = (16384 - SIN[(2 * i + 256) & 1023]) >> 1;
+
+function isqrt(n) {
+  let r = 0,
+    b = 1 << 30;
+  while (b > n) b >>= 2;
+  while (b) {
+    if (n >= r + b) {
+      n -= r + b;
+      r = (r >> 1) + b;
+    } else r >>= 1;
+    b >>= 2;
+  }
+  return r;
+}
+
+// exp(-x) with x in Q12, in Q14: (1 / (1 + x/64)) ^ 64 by six squarings
+function expneg(xq) {
+  const a = xq >> 6;
+  let v = Math.floor((4096 * 65536) / (4096 + a));
+  for (let i = 0; i < 6; i++) v = Math.floor((v * v) / 65536);
+  return v >> 2;
+}
+
+let rs = 1;
+const rnd = () => {
+  rs = (rs ^ (rs << 13)) >>> 0;
+  rs = (rs ^ (rs >>> 17)) >>> 0;
+  rs = (rs ^ (rs << 5)) >>> 0;
+  return rs;
+};
+const rnd32 = () => Math.floor(Math.random() * 4294967296);
+const rr = (n) => (rnd() >>> 8) % n;
+
+const GU = new Int32Array(256); // u*exp(-u*u) in Q14 at u = i/64
+const COV = new Uint8Array(R2MAX); // the Sun's disc, how much of an LED it covers, by squared radius
+const DISC = [new Uint8Array(R2MAX), new Uint8Array(R2MAX), new Uint8Array(R2MAX)]; // its colour, limb darkened
+const GLOW = [new Uint8Array(R2MAX), new Uint8Array(R2MAX), new Uint8Array(R2MAX)]; // its glow, added
+const GRAD = [new Uint8Array(H), new Uint8Array(H), new Uint8Array(H)]; // sky and sea by scene row
+const CLB = new Int32Array(16); // a cloud streak's profile
+const NZC = new Int32Array(256); // soft noise along a cloud
+const NZ2 = new Uint8Array(64 * 128); // glitter
+const LITX = new Int32Array(64); // how much the sun lights the cloud, by distance across
+const PATH = new Int32Array(64); // the glitter road's glow across
+const HBF = new Int32Array(128); // far bergs, full height Q8
+const RKF = new Int32Array(128);
+const HBN = new Int32Array(128); // near floes
+const RKN = new Int32Array(128);
+const HFE = new Int32Array(128); // what the Ice knob lets stand
+const HNE = new Int32Array(128);
+
+// what wanders: init, low, high, shortest and longest stay in steps
+const WI = [
+  [0, -8 * 256, 8 * 256, 500, 1300], // 0 the Sun's height around the knob's, rows
+  [32 * 16, 26 * 16, 38 * 16, 400, 1100], // 1 the Sun's place across, Q4 LEDs
+  [(HS - 3) * 256, (HS - 7) * 256, (HS + 1) * 256, 400, 1000], // 2 lens 0 height, rows
+  [(HS - 13) * 256, (HS - 21) * 256, (HS - 7) * 256, 450, 1100], // 3 lens 1
+  [(HS - 30) * 256, (HS - 44) * 256, (HS - 18) * 256, 500, 1200], // 4 lens 2
+  [1280, 1024, 2304, 400, 1000], // 5 lens 0 thickness, rows
+  [1792, 1280, 2816, 450, 1100], // 6 lens 1
+  [2560, 1792, 3584, 500, 1200], // 7 lens 2
+  [230, 0, 256, 350, 1100], // 8 lens 0 strength
+  [170, 0, 256, 350, 1100], // 9 lens 1
+  [120, 0, 256, 350, 1100], // 10 lens 2
+  [256, 128, 384, 600, 1500], // 11 the drift of the ice and the clouds
+];
+const NW = WI.length;
+const AMAX = [14 * 256, 22 * 256, 26 * 256]; // the strongest lens, rows
+
+let S = null;
+const FB = new Uint8Array(W * H * 3);
+const SR = [new Int32Array(H), new Int32Array(H), new Int32Array(H)]; // the scene row each colour of each row looks at
+const SHX = new Int32Array(H);
+const DD = new Int32Array(H);
+
+function hrot(r, g, b, a) {
+  // rotate a colour about the grey axis by a / 1024 of a turn, in YIQ
+  const y = (77 * r + 150 * g + 29 * b) >> 8;
+  const i = (153 * r - 70 * g - 82 * b) >> 8;
+  const q = (54 * r - 134 * g + 80 * b) >> 8;
+  const c = SIN[(a + 256) & 1023];
+  const s = SIN[a & 1023];
+  const i2 = (i * c - q * s) >> 14;
+  const q2 = (i * s + q * c) >> 14;
+  let R = y + ((245 * i2 + 159 * q2) >> 8);
+  let G = y + ((-70 * i2 - 166 * q2) >> 8);
+  let B = y + ((-283 * i2 + 436 * q2) >> 8);
+  R = R < 0 ? 0 : R > 255 ? 255 : R;
+  G = G < 0 ? 0 : G > 255 ? 255 : G;
+  B = B < 0 ? 0 : B > 255 ? 255 : B;
+  return [R, G, B];
+}
+
+const SKYA = [
+  [0, 12, 10, 50],
+  [22, 56, 24, 92],
+  [44, 150, 50, 108],
+  [58, 238, 100, 72],
+  [69, 255, 166, 62],
+  [70, 112, 60, 76],
+  [78, 44, 38, 84],
+  [96, 12, 26, 64],
+  [127, 5, 12, 36],
+];
+
+function buildPalette(hk) {
+  const a = ((hk - 15) * 4) & 1023;
+  const rot = SKYA.map((k) => [k[0], ...hrot(k[1], k[2], k[3], a)]);
+  for (let y = 0; y < H; y++) {
+    let j = 0;
+    while (j < rot.length - 2 && y >= rot[j + 1][0]) j++;
+    const k0 = rot[j],
+      k1 = rot[j + 1];
+    const span = k1[0] - k0[0];
+    const t = span ? ((y - k0[0]) * 256) / span : 0;
+    for (let c = 0; c < 3; c++) GRAD[c][y] = k0[1 + c] + (((k1[1 + c] - k0[1 + c]) * Math.floor(t)) >> 8);
+  }
+  S.far = hrot(74, 54, 108, a);
+  S.near = hrot(20, 18, 48, a);
+  S.rim = hrot(255, 196, 120, a);
+  const CD = [
+    [92, 44, 84],
+    [70, 34, 96],
+    [50, 28, 100],
+    [34, 22, 84],
+  ];
+  const CL = [
+    [255, 130, 70],
+    [236, 110, 110],
+    [200, 90, 150],
+    [150, 70, 170],
+  ];
+  for (let b = 0; b < 4; b++) {
+    S.cd[b] = hrot(CD[b][0], CD[b][1], CD[b][2], a);
+    S.cl[b] = hrot(CL[b][0], CL[b][1], CL[b][2], a);
+  }
+  S.sea = hrot(190, 90, 70, a);
+  S.glit = hrot(255, 200, 110, a);
+}
+
+function build() {
+  for (let i = 0; i < 256; i++) GU[i] = (i * expneg(i * i)) >> 6;
+  // the Sun: a disc of radius 8 and a glow
+  const RD = 9;
+  const cen = [255, 250, 222],
+    limb = [255, 176, 70];
+  for (let r2 = 0; r2 < R2MAX; r2++) {
+    const rq = isqrt(r2 << 8);
+    let cv = (RD * 16 + 8 - rq) * 16;
+    COV[r2] = cv < 0 ? 0 : cv > 255 ? 255 : cv;
+    let p = Math.floor((r2 * 256) / (RD * RD));
+    if (p > 256) p = 256;
+    p = (p * p) >> 8;
+    for (let c = 0; c < 3; c++) DISC[c][r2] = cen[c] + (((limb[c] - cen[c]) * p) >> 8);
+    // a glow that falls by the square of the radius, and a broad one
+    let g = Math.floor((96 * 256) / (256 + ((r2 * 256) >> 5)));
+    g += Math.floor((40 * 256) / (256 + ((r2 * 256) >> 8)));
+    g = (g * (R2MAX - r2)) >> 9;
+    for (let c = 0; c < 3; c++) GLOW[c][r2] = g > 255 ? 255 : g;
+  }
+  // a cloud streak, 11 rows, a half sine
+  for (let k = 0; k < 16; k++) CLB[k] = k <= 10 ? SIN[Math.floor((k * 512) / 10)] >> 6 : 0;
+  // soft noise: random then three boxes
+  const raw = new Int32Array(256);
+  for (let i = 0; i < 256; i++) raw[i] = rr(256);
+  for (let pass = 0; pass < 3; pass++) {
+    const tmp = new Int32Array(256);
+    for (let i = 0; i < 256; i++) tmp[i] = (raw[(i + 255) & 255] + raw[i] * 2 + raw[(i + 1) & 255]) >> 2;
+    raw.set(tmp);
+  }
+  let lo = 255,
+    hi = 0;
+  for (let i = 0; i < 256; i++) {
+    if (raw[i] < lo) lo = raw[i];
+    if (raw[i] > hi) hi = raw[i];
+  }
+  for (let i = 0; i < 256; i++) {
+    const nn = Math.floor(((raw[i] - lo) * 256) / (hi - lo + 1));
+    const t = Math.floor(((nn - 70) * 256) / 130);
+    NZC[i] = t < 0 ? 0 : t > 256 ? 256 : t;
+  }
+  for (let i = 0; i < 64 * 128; i++) NZ2[i] = rr(256);
+  for (let i = 0; i < 64; i++) {
+    LITX[i] = Math.floor((256 * 256) / (256 + i * i * 2));
+    PATH[i] = Math.floor((200 * 64) / (64 + i * i));
+  }
+  buildWaves();
+  // ice: a far shelf with bergs, and near floes, on rings of 128
+  HBF.fill(0);
+  RKF.fill(255);
+  let x = 0;
+  // the shelf: a ragged low cliff all the way round
+  let hh0 = 3 * 256;
+  for (let i = 0; i < 128; i++) {
+    hh0 += (rr(5) - 2) * 90;
+    hh0 = hh0 < 1 * 256 ? 256 : hh0 > 7 * 256 ? 7 * 256 : hh0;
+    HBF[i] = hh0;
+    RKF[i] = 10 + (i % 3) * 8;
+  }
+  x = rr(8);
+  while (x < 128) {
+    const w = 5 + rr(12);
+    const h = (9 + rr(26)) * 256;
+    const kind = rr(3); // 0 tabular, 1 pinnacle, 2 notched
+    const rk = 30 + rr(190);
+    for (let i = 0; i < w; i++) {
+      let hh = h;
+      if (kind === 1) hh = Math.floor((h * (w - Math.abs(2 * i - w + 1))) / w);
+      else if (kind === 2 && i >= (w >> 1) - 1 && i <= (w >> 1) + 1) hh = h >> 1;
+      else hh = h - ((i & 1) * 128);
+      if (hh > HBF[(x + i) & 127]) {
+        HBF[(x + i) & 127] = hh;
+        RKF[(x + i) & 127] = rk;
+      }
+    }
+    x += w + 2 + rr(12);
+  }
+  HBN.fill(0);
+  RKN.fill(255);
+  x = rr(6);
+  while (x < 128) {
+    const w = 3 + rr(8);
+    const h = (2 + rr(5)) * 256;
+    const rk = rr(200);
+    for (let i = 0; i < w; i++) {
+      const hh = i === 0 || i === w - 1 ? h >> 1 : h - ((rr(3) - 1) * 80);
+      HBN[(x + i) & 127] = hh;
+      RKN[(x + i) & 127] = rk;
+    }
+    x += w + 1 + rr(7);
+  }
+}
+
+function newState() {
+  const w = [];
+  for (let i = 0; i < NW; i++) w.push({ f: WI[i][0], t: WI[i][0], k: 0, d: 400 });
+  return {
+    built: false,
+    acc: 0,
+    age: 0,
+    w,
+    hk: 15,
+    lsc: 143,
+    mean: 2304,
+    icek: 128,
+    of1: 0,
+    of2: 0,
+    ofc: 0,
+    far: [0, 0, 0],
+    near: [0, 0, 0],
+    rim: [0, 0, 0],
+    cd: [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]],
+    cl: [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]],
+    sea: [0, 0, 0],
+    glit: [0, 0, 0],
+    gcol: [0, 0, 0],
+    tc: [256, 256, 256],
+    gs: 256,
+    ysq: 0,
+    xsq: 0,
+    palHk: -1,
+  };
+}
+
+function pickEnv() {
+  const r = rr(100);
+  if (r < 50) return 10 + rr(50);
+  if (r < 85) return 90 + rr(90);
+  return 190 + rr(66);
+}
+
+function wander() {
+  const st = S;
+  for (let i = 0; i < NW; i++) {
+    const w = st.w[i];
+    w.k++;
+    if (w.k >= w.d) {
+      w.f = w.t;
+      w.t = i >= 8 && i <= 10 ? pickEnv() : WI[i][1] + rr(WI[i][2] - WI[i][1]);
+      w.k = 0;
+      w.d = WI[i][3] + rr(WI[i][4] - WI[i][3]);
+    }
+  }
+}
+
+function wv(i) {
+  const w = S.w[i];
+  const e = EASE[Math.floor((w.k * 256) / w.d)];
+  return w.f + (((w.t - w.f) * e) >> 14);
+}
+
+function setKnobs(st, kv) {
+  const k1 = kv[0] < -1 ? -1 : kv[0] > 1 ? 1 : kv[0];
+  const k2 = kv[1] < 0 ? 0 : kv[1] > 4 ? 4 : kv[1];
+  const k3 = kv[2] < -1 ? -1 : kv[2] > 1 ? 1 : kv[2];
+  const k4 = kv[3] < 0 ? 0 : kv[3] > 1 ? 1 : kv[3];
+  const q1 = Math.floor((k1 + 1) * 128);
+  st.lsc = 50 + ((q1 * 206) >> 8);
+  st.mean = Math.floor(k2 * 1792) - 1280;
+  st.icek = Math.floor((k3 + 1) * 128);
+  st.hk = Math.floor(k4 * 256) & 255;
+}
+
+export function setup(params) {
+  params.st = newState();
+  S = params.st;
+  const seed = rnd32();
+  rs = seed | 1;
+  build();
+  setKnobs(S, [0, 2, 0, 0.06]);
+  buildPalette(S.hk);
+  S.palHk = S.hk;
+  S.built = true;
+  iceStep();
+  pickOffsets();
+  for (let i = 0; i < 90; i++) step();
+}
+
+function step() {
+  const st = S;
+  st.age++;
+  wander();
+  // the Sun
+  const sunRow = HSQ - (st.mean + wv(0)); // scene row Q8 of its centre
+  st.ysq = sunRow;
+  st.xsq = wv(1);
+  const elev = (HSQ - sunRow) >> 4; // Q4 rows above the horizon
+  let wsun = elev + 32; // 0 at -2 rows, 256 at 14 rows
+  wsun = wsun < 0 ? 0 : wsun > 256 ? 256 : wsun;
+  st.tc[0] = 256;
+  st.tc[1] = 150 + ((wsun * 106) >> 8);
+  st.tc[2] = 70 + ((wsun * 170) >> 8);
+  st.gs = elev + 80;
+  st.gs = st.gs < 0 ? 0 : st.gs > 256 ? 256 : st.gs;
+  st.gcol[0] = (256 * st.tc[0]) >> 8;
+  st.gcol[1] = (150 * st.tc[1]) >> 8;
+  st.gcol[2] = (60 * st.tc[2]) >> 8;
+  // the lenses
+  const eye = (SIN[(st.age * 5) & 1023] * 90) >> 14; // the boat's heave, Q8 rows
+  const dk = 22 + ((st.lsc * 30) >> 8);
+  const disp = [256 - dk, 256, 256 + dk];
+  for (let y = 0; y < H; y++) DD[y] = 0;
+  for (let j = 0; j < 3; j++) {
+    const a = wv(2 + j);
+    const w = wv(5 + j);
+    const env = wv(8 + j);
+    const amp = (((AMAX[j] * st.lsc) >> 8) * env) >> 8;
+    const inv = Math.floor(4194304 / w);
+    for (let y = 0; y < H; y++) {
+      const ud = y * 256 + 128 - a;
+      const au = ud < 0 ? -ud : ud;
+      let idx = (au * inv) >> 16;
+      if (idx > 255) idx = 255;
+      const d = (amp * GU[idx]) >> 14;
+      DD[y] += ud < 0 ? d : -d;
+    }
+  }
+  const shamp = 1 + ((st.lsc * 3) >> 8);
+  for (let y = 0; y < H; y++) {
+    const base = y * 256 + 128 + eye;
+    for (let c = 0; c < 3; c++) {
+      let s = base + ((DD[y] * disp[c]) >> 8);
+      s = s < 0 ? 0 : s > H * 256 - 1 ? H * 256 - 1 : s;
+      SR[c][y] = s;
+    }
+    const near = y > HS ? y - HS : HS - y;
+    const env = near > 40 ? 0 : 40 - near;
+    const sh = SIN[(y * 97 + st.age * 71) & 1023] + SIN[(y * 61 + 1024 - ((st.age * 53) & 1023)) & 1023];
+    SHX[y] = (sh * ((shamp * env) >> 3)) >> 18;
+  }
+  iceStep();
+  const dr = wv(11);
+  st.of1 = (st.of1 + ((dr * 3) >> 7)) & 0x7fff;
+  st.of2 = (st.of2 + ((dr * 8) >> 7)) & 0x7fff;
+  st.ofc = (st.ofc + dr) & 0x3ffffff;
+}
+
+function iceStep() {
+  const st = S;
+  for (let i = 0; i < 128; i++) {
+    let v = st.icek - RKF[i];
+    v = v < 0 ? 0 : v > 63 ? 63 : v;
+    HFE[i] = (HBF[i] * v) >> 6;
+    v = st.icek - RKN[i];
+    v = v < 0 ? 0 : v > 63 ? 63 : v;
+    HNE[i] = (HBN[i] * v) >> 6;
+  }
+}
+
+// where the rings stand at the opening: a gap in the far ice under the Sun
+function pickOffsets() {
+  let best = 1 << 30,
+    bo = 0;
+  for (let o = 0; o < 128; o++) {
+    let sum = 0;
+    for (let x = 20; x <= 44; x++) sum += HFE[(x + o) & 127];
+    if (sum < best) {
+      best = sum;
+      bo = o;
+    }
+  }
+  S.of1 = bo << 8;
+  best = 1 << 30;
+  bo = 0;
+  for (let o = 0; o < 128; o++) {
+    let sum = 0;
+    for (let x = 24; x <= 40; x++) sum += HNE[(x + o) & 127];
+    if (sum < best) {
+      best = sum;
+      bo = o;
+    }
+  }
+  S.of2 = bo << 8;
+}
+
+export function update(dt, input, params) {
+  if (!params.st || !params.st.built) setup(params);
+  S = params.st;
+  const st = S;
+  const kv = (input && input.knobValues) || [0, 2, 0, 0.06];
+  setKnobs(st, kv);
+  if (st.palHk !== st.hk) {
+    buildPalette(st.hk);
+    st.palHk = st.hk;
+  }
+  const us = Math.round(dt * 1e6);
+  st.acc += us;
+  if (st.acc > 8 * STEP_US) st.acc = 8 * STEP_US;
+  while (st.acc >= STEP_US) {
+    step();
+    st.acc -= STEP_US;
+  }
+}
+
+const CT = [HS - 19, HS - 33, HS - 50, HS - 63]; // top row of each cloud streak, eleven rows each
+const CAL = [210, 190, 170, 130]; // how thick each streak is
+const CSP = [24, 17, 11, 7]; // how fast each drifts, by the common drift
+const CPH = [31, 77, 140, 203];
+const WAVP = new Int32Array(H); // sea ripples: where each row's pattern starts
+function buildWaves() {
+  for (let i = 0; i < H; i++) WAVP[i] = rr(256);
+}
+
+function chanRow(c, y) {
+  const st = S;
+  const s = SR[c][y];
+  const sea = SR[1][y] >= HSQ;
+  let si = s >> 8;
+  if (sea) {
+    if (si < HS) si = HS;
+  } else if (si >= HS) si = HS - 1;
+  const base = GRAD[c][si];
+  const o0 = y * W * 3 + c;
+  const dy4 = (s - st.ysq) >> 4;
+  const fSun = !sea && dy4 < 448 && dy4 > -448;
+  let bi = -1;
+  if (!sea) for (let b = 0; b < 4; b++) if (si >= CT[b] && si < CT[b] + 11) bi = b;
+  const fO = !sea && s > HSQ - 30 * 256;
+  const fG = sea;
+  if (!(fSun || bi >= 0 || fO || fG)) {
+    for (let x = 0; x < W; x++) FB[o0 + x * 3] = base;
+    return;
+  }
+  const sh = SHX[y];
+  const xs4 = st.xsq;
+  const tcc = st.tc[c];
+  const farc = st.far[c],
+    nearc = st.near[c],
+    rimc = st.rim[c];
+  const glc = st.glit[c];
+  const xsi = xs4 >> 4;
+  const gcc = st.gcol[c];
+  let rowBand = 0,
+    cdk = 0,
+    clt = 0,
+    cof = 0;
+  if (bi >= 0) {
+    rowBand = (CLB[si - CT[bi]] * CAL[bi]) >> 8;
+    cdk = st.cd[bi][c];
+    clt = st.cl[bi][c];
+    cof = ((st.ofc * CSP[bi]) >> 18) + CPH[bi];
+  }
+  const sdepth = si - HS;
+  const seaw = sea ? (sdepth < 40 ? ((40 - sdepth) * 6) : 0) : 0;
+  const wph = WAVP[si];
+  const sc = st.sea[c];
+  for (let x = 0; x < W; x++) {
+    const xx = x + sh;
+    let v = base;
+    if (!sea) {
+      if (fSun) {
+        const dx4 = xx * 16 + 8 - xs4;
+        const r2 = (dx4 * dx4 + dy4 * dy4) >> 8;
+        if (r2 < R2MAX) {
+          v += (GLOW[c][r2] * gcc) >> 8;
+          const disc = (DISC[c][r2] * tcc) >> 8;
+          v += ((disc - v) * COV[r2]) >> 8;
+        }
+      }
+      if (bi >= 0) {
+        const n = NZC[((xx >> 1) + cof) & 255];
+        const al = (n * rowBand) >> 8;
+        if (al > 0) {
+          const lit = LITX[Math.min(63, Math.abs(xx - xsi))];
+          const col = cdk + (((clt - cdk) * lit) >> 8);
+          v += ((col - v) * al) >> 8;
+        }
+      }
+      if (fO) {
+        const hf = HFE[(xx + (st.of1 >> 8)) & 127];
+        if (hf > 0) {
+          const d = s - (HSQ - hf);
+          if (d > 0) {
+            const cv = d > 256 ? 256 : d;
+            let col = farc;
+            if (d < 400) col += ((400 - d) * rimc) >> 9;
+            v += (((col > 255 ? 255 : col) - v) * cv) >> 8;
+          }
+        }
+        const hn = HNE[(xx + (st.of2 >> 8)) & 127];
+        if (hn > 0) {
+          const d = s - (HSQ - hn);
+          if (d > 0) {
+            const cv = d > 256 ? 256 : d;
+            let col = nearc;
+            if (d < 340) col += ((340 - d) * rimc) >> 10;
+            v += (((col > 255 ? 255 : col) - v) * cv) >> 8;
+          }
+        }
+      }
+    } else {
+      const ad = Math.abs(xx - xsi);
+      if (seaw > 0) {
+        const n = NZC[((xx * 3) + wph + (st.age >> 3)) & 255];
+        const lit = LITX[ad > 63 ? 63 : ad];
+        v += (((n * seaw) >> 8) * ((lit * sc) >> 8)) >> 9;
+      }
+      if (st.gs > 0) {
+        const pw = 3 + (sdepth >> 2);
+        if (ad < pw) {
+          const nz = NZ2[(((si + (st.age >> 1)) & 127) << 6) | (((xx >> 1) + (st.age >> 4)) & 63)];
+          const pg = (PATH[Math.min(63, ad * 2)] * st.gs) >> 8;
+          v += (pg * glc) >> 10;
+          const thr = 170 + ad * 7;
+          if (nz > thr) v += ((((nz - thr) * glc) >> 6) * st.gs) >> 8;
+        }
+      }
+    }
+    FB[o0 + x * 3] = v < 0 ? 0 : v > 255 ? 255 : v;
+  }
+}
+
+export function draw(display, params) {
+  if (!params.st || !params.st.built) update(0, null, params);
+  S = params.st;
+  for (let y = 0; y < H; y++) for (let c = 0; c < 3; c++) chanRow(c, y);
+  for (let y = 0; y < H; y++) {
+    const o0 = y * W * 3;
+    for (let x = 0; x < W; x++) {
+      const o = o0 + x * 3;
+      const r = FB[o],
+        g = FB[o + 1],
+        b = FB[o + 2];
+      if (r > 19 || g > 19 || b > 19) display.setPixel(x, y, r, g, b);
+    }
+  }
+}
