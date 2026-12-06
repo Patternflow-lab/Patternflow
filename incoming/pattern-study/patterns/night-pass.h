@@ -13,7 +13,7 @@
 // the roads as one-LED lines into two 8-bit sums. The clouds are two scrolling
 // tiles read a row at a time through four mip levels, and each LED does one
 // blend of them. No libm call runs after setup(), nothing is allocated after
-// it, and the statics come to about 21 KB beside 32 KB from PFMem.
+// it, and the statics come to about 24 KB beside 32 KB from PFMem.
 
 #pragma once
 #include <Arduino.h>
