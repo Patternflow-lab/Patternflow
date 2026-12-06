@@ -64,11 +64,11 @@ for (let j = 0; j < 256; j++) ET[j] = Math.floor(261120 / ((32 + j) * (32 + j)))
 // how wide a shadow's soft edge is by its half width in 1/8 LED: 128 / that width, Q8
 const RW = new Int32Array(96);
 for (let i = 0; i < 96; i++) RW[i] = Math.floor(32768 / (i * 2 < 4 ? 4 : i * 2));
-// the tone curve: light that piled up in a LED, Q8 and up to four times, to the 8-bit step it is shown at
-const TONE = new Uint8Array(1024);
+// the tone curve: light that piled up in a LED, Q8 and up to eight times, to the 8-bit step it is shown at
+const TONE = new Uint8Array(2048);
 {
   let e = 65536;
-  for (let i = 0; i < 1024; i++) {
+  for (let i = 0; i < 2048; i++) {
     TONE[i] = (255 * (65536 - e)) >> 16;
     e -= (e * 26) >> 12;
   }
@@ -101,7 +101,7 @@ const OCX = [44, 16, 36, 14, 48, 26, 30, 52, 10, 50, 22, 40];
 const OCY = [58, 40, 92, 82, 22, 112, 20, 100, 14, 78, 62, 120];
 const ORX = [6, 5, 7, 4, 5, 6, 4, 3, 3, 4, 5, 5];
 const ORY = [9, 8, 10, 7, 6, 8, 6, 5, 4, 7, 8, 5];
-const CR = [72, 56, 64, 48, 60, 52, 44, 72, 40, 56, 48, 64]; // radius, Q4
+const CR = [112, 88, 100, 76, 94, 82, 70, 112, 62, 88, 76, 100]; // radius, Q4
 const CH = [304, 256, 288, 224, 272, 320, 208, 272, 224, 288, 256, 240]; // height, Q4
 const CV = [14, 19, 11, 23, 17, 13, 21, 15, 25, 12, 18, 16]; // how fast it goes round, per microsecond
 const CO = [300, 1900, 3100, 800, 2400, 3700, 1200, 2700, 600, 3400, 1500, 2200]; // where on its round it starts
@@ -119,7 +119,8 @@ const LXV = [97, 61, 131]; // each lamp's way round, per microsecond
 const LYV = [73, 113, 53];
 const LBV = [41, 57, 29];
 
-const SEGL = 128; // a shadow is painted in pieces this long, Q4, so each piece has a box of its own
+const SEGL = 256; // a shadow is painted in pieces this long, Q4, so each piece has a box of its own
+const AMAX = 1000; // the longest a shadow runs, Q4; a lamp hung low would throw it across the panel
 const W0 = 10; // the softest an edge is, Q4
 const WK = 28; // how much softer a shadow gets per LED of length, Q8
 
@@ -242,8 +243,12 @@ function shadow(V, off, tm, cx, cy, r, ph, lx, ly, hl) {
   let hd = hl - ph;
   if (hd < 48) hd = 48;
   const m8 = Math.trunc((ph << 8) / hd);
-  const A = (m8 * D) >> 8;
-  const R2 = r + ((r * m8) >> 8);
+  let A = (m8 * D) >> 8;
+  let R2 = r + ((r * m8) >> 8);
+  if (A > AMAX) {
+    R2 = r + Math.trunc(((R2 - r) * AMAX) / A);
+    A = AMAX;
+  }
   let ax, ay;
   if (D < 8) {
     ax = 0;
@@ -270,7 +275,8 @@ function shadow(V, off, tm, cx, cy, r, ph, lx, ly, hl) {
       e1 = last ? A + R2 : uhi;
     }
     const wm = W0 + ((WK * (e1 > 0 ? e1 : 0)) >> 8);
-    const rm = R2 + wm;
+    // how wide this piece is at its widest: the column's radius where it ends, the top disc's at the far end
+    const rm = (single || last ? R2 : r + ((kk * (e1 > 0 ? e1 : 0)) >> 14)) + wm;
     // the four corners of this piece's box, round the axis
     let xmin = 1000000, xmax = -1000000, ymin = 1000000, ymax = -1000000;
     for (let c = 0; c < 4; c++) {
@@ -290,13 +296,44 @@ function shadow(V, off, tm, cx, cy, r, ph, lx, ly, hl) {
     const x0 = clampi(xmin >> 4, 0, W - 1), x1 = clampi((xmax >> 4) + 1, 0, W - 1);
     const y0 = clampi(ymin >> 4, 0, H - 1), y1 = clampi((ymax >> 4) + 1, 0, H - 1);
     if (xmax < 0 || xmin > W * 16 || ymax < 0 || ymin > H * 16) continue;
+    // a shadow that runs mostly down the panel is painted along the band it fills, not the box round it
+    const aay = ay < 0 ? -ay : ay;
+    const band = aay >= 4096;
+    const hx = band ? Math.trunc((rm * 16384) / aay) + 1 : 0;
+    const kx = band ? Math.trunc((ax * 65536) / ay) : 0;
+    // and one that runs mostly across is painted between the two ends of its piece
+    const aax = ax < 0 ? -ax : ax;
+    const slab = aax >= 4096;
+    let sl0 = 0, sl1 = 0, ky = 0;
+    if (slab) {
+      const n0 = Math.trunc(((first ? -(rm + 8) : ulo) * 16384) / ax);
+      const n1 = Math.trunc(((last ? A + rm + 8 : uhi) * 16384) / ax);
+      sl0 = (n0 < n1 ? n0 : n1) - 16;
+      sl1 = (n0 < n1 ? n1 : n0) + 16;
+      ky = Math.trunc((ay * 65536) / ax);
+    }
     for (let y = y0; y <= y1; y++) {
       const dy = (y << 4) + 8 - cy;
-      let dx = (x0 << 4) + 8 - cx;
+      let xa = x0, xb = x1;
+      if (band) {
+        const dxc = (dy * kx) >> 16;
+        const bl = (cx + dxc - hx - 8) >> 4, br = ((cx + dxc + hx - 8) >> 4) + 1;
+        if (bl > xa) xa = bl;
+        if (br < xb) xb = br;
+        if (xa > xb) continue;
+      }
+      if (slab) {
+        const sk = (dy * ky) >> 16;
+        const sa = (cx + sl0 - sk - 8) >> 4, sb = ((cx + sl1 - sk - 8) >> 4) + 1;
+        if (sa > xa) xa = sa;
+        if (sb < xb) xb = sb;
+        if (xa > xb) continue;
+      }
+      let dx = (xa << 4) + 8 - cx;
       let ua = dx * ax + dy * ay;
       let va = dy * ax - dx * ay;
-      let p = off + y * W + x0;
-      for (let x = x0; x <= x1; x++, p++, dx += 16, ua += 16 * ax, va -= 16 * ay) {
+      let p = off + y * W + xa;
+      for (let x = xa; x <= xb; x++, p++, dx += 16, ua += 16 * ax, va -= 16 * ay) {
         const u = ua >> 14;
         if (u < ulo || u >= uhi) continue;
         let d, w;
@@ -389,74 +426,88 @@ export function draw(display, params) {
   const i0 = inv[0], i1 = inv[1], i2 = inv[2];
   const wf0 = st.lg[0], wf1 = st.lg[1], wf2 = st.lg[2];
   const W2 = W * H;
+  const P0 = new Int32Array(17), P1 = new Int32Array(17), P2 = new Int32Array(17);
   for (let y = 0; y < H; y++) {
     const Y = (y << 4) + 8;
     const dy0 = (Y - ly0) * (Y - ly0), dy1 = (Y - ly1) * (Y - ly1), dy2 = (Y - ly2) * (Y - ly2);
-    for (let x = 0; x < W; x++) {
-      const p = y * W + x;
-      const X = (x << 4) + 8;
-      const ddx0 = X - lx0, ddx1 = X - lx1, ddx2 = X - lx2;
-      const d20 = ddx0 * ddx0 + dy0, d21 = ddx1 * ddx1 + dy1, d22 = ddx2 * ddx2 + dy2;
-      let j0 = (((d20 >> 6) * i0) >> 14), j1 = (((d21 >> 6) * i1) >> 14), j2 = (((d22 >> 6) * i2) >> 14);
-      if (j0 > 255) j0 = 255;
-      if (j1 > 255) j1 = 255;
-      if (j2 > 255) j2 = 255;
-      const a0 = e0[j0], a1 = e1[j1], a2 = e2[j2];
-      const fl = FL[p];
-      let r = (((a0 * V[p]) >> 8) * fl) >> 8;
-      let g = (((a1 * V[p + W2]) >> 8) * fl) >> 8;
-      let b = (((a2 * V[p + 2 * W2]) >> 8) * fl) >> 8;
-      const mk = MK[p];
-      if (mk) {
-        const k = mk - 1, cov = MC[p], rr = MD[p];
-        let tr, tg, tb;
-        if (GRK[k] < st.ng) {
-          // glass: the pool seen through it, brighter toward its thick rim
-          const T = GT[GCOL[k]];
-          const rim = 256 + ((rr * rr * rr) >> 17);
-          tr = (((a0 * T[0]) >> 8) * rim) >> 8;
-          tg = (((a1 * T[1]) >> 8) * rim) >> 8;
-          tb = (((a2 * T[2]) >> 8) * rim) >> 8;
-        } else {
-          // stone: dark, with a crescent of each lamp's colour on the side that faces it
-          const dx = X - st.cx[k], dy = Y - st.cy[k];
-          const ir = IR[k];
-          const q = k * 3;
-          let f0 = (((dx * UX[q] + dy * UY[q]) >> 14) * ir) >> 8;
-          let f1 = (((dx * UX[q + 1] + dy * UY[q + 1]) >> 14) * ir) >> 8;
-          let f2 = (((dx * UX[q + 2] + dy * UY[q + 2]) >> 14) * ir) >> 8;
-          const ro = (rr * rr) >> 8;
-          f0 = f0 > 0 ? (((f0 * f0) >> 8) * ro) >> 8 : 0;
-          f1 = f1 > 0 ? (((f1 * f1) >> 8) * ro) >> 8 : 0;
-          f2 = f2 > 0 ? (((f2 * f2) >> 8) * ro) >> 8 : 0;
-          tr = (a0 * (24 + f0)) >> 8;
-          tg = (a1 * (24 + f1)) >> 8;
-          tb = (a2 * (24 + f2)) >> 8;
+    // each pool is read every fourth LED and drawn straight between
+    for (let q = 0; q <= 16; q++) {
+      const X = (q << 6) + 8;
+      let j0 = ((((X - lx0) * (X - lx0) + dy0) >> 6) * i0) >> 14;
+      let j1 = ((((X - lx1) * (X - lx1) + dy1) >> 6) * i1) >> 14;
+      let j2 = ((((X - lx2) * (X - lx2) + dy2) >> 6) * i2) >> 14;
+      P0[q] = e0[j0 > 255 ? 255 : j0];
+      P1[q] = e1[j1 > 255 ? 255 : j1];
+      P2[q] = e2[j2 > 255 ? 255 : j2];
+    }
+    const bulbRow = dy0 < 2560 || dy1 < 2560 || dy2 < 2560;
+    for (let q = 0; q < 16; q++) {
+      let t0 = P0[q] * 4, t1 = P1[q] * 4, t2 = P2[q] * 4;
+      const s0 = P0[q + 1] - P0[q], s1 = P1[q + 1] - P1[q], s2 = P2[q + 1] - P2[q];
+      for (let sx = 0; sx < 4; sx++, t0 += s0, t1 += s1, t2 += s2) {
+        const x = q * 4 + sx;
+        const p = y * W + x;
+        const X = (x << 4) + 8;
+        const a0 = t0 >> 2, a1 = t1 >> 2, a2 = t2 >> 2;
+        const fl = FL[p];
+        let r = (a0 * V[p] * fl) >> 16;
+        let g = (a1 * V[p + W2] * fl) >> 16;
+        let b = (a2 * V[p + 2 * W2] * fl) >> 16;
+        const mk = MK[p];
+        if (mk) {
+          const k = mk - 1, cov = MC[p], rr = MD[p];
+          let tr, tg, tb;
+          if (GRK[k] < st.ng) {
+            // glass: the pool seen through it, brighter toward its thick rim
+            const T = GT[GCOL[k]];
+            const rim = 256 + ((rr * rr * rr) >> 17);
+            tr = (((a0 * T[0]) >> 8) * rim) >> 8;
+            tg = (((a1 * T[1]) >> 8) * rim) >> 8;
+            tb = (((a2 * T[2]) >> 8) * rim) >> 8;
+          } else {
+            // stone: dark, with a crescent of each lamp's colour on the side that faces it
+            const dx = X - st.cx[k], dy = Y - st.cy[k];
+            const ir = IR[k];
+            const q = k * 3;
+            let f0 = (((dx * UX[q] + dy * UY[q]) >> 14) * ir) >> 8;
+            let f1 = (((dx * UX[q + 1] + dy * UY[q + 1]) >> 14) * ir) >> 8;
+            let f2 = (((dx * UX[q + 2] + dy * UY[q + 2]) >> 14) * ir) >> 8;
+            const ro = (rr * rr) >> 8;
+            f0 = f0 > 0 ? (((f0 * f0) >> 8) * ro) >> 8 : 0;
+            f1 = f1 > 0 ? (((f1 * f1) >> 8) * ro) >> 8 : 0;
+            f2 = f2 > 0 ? (((f2 * f2) >> 8) * ro) >> 8 : 0;
+            tr = (a0 * (24 + f0)) >> 8;
+            tg = (a1 * (24 + f1)) >> 8;
+            tb = (a2 * (24 + f2)) >> 8;
+          }
+          r = (r * (256 - cov) + tr * cov) >> 8;
+          g = (g * (256 - cov) + tg * cov) >> 8;
+          b = (b * (256 - cov) + tb * cov) >> 8;
         }
-        r = (r * (256 - cov) + tr * cov) >> 8;
-        g = (g * (256 - cov) + tg * cov) >> 8;
-        b = (b * (256 - cov) + tb * cov) >> 8;
+        // the bulbs, on the few rows a lamp's bulb is on
+        if (bulbRow) {
+          const d20 = (X - lx0) * (X - lx0) + dy0, d21 = (X - lx1) * (X - lx1) + dy1, d22 = (X - lx2) * (X - lx2) + dy2;
+          if (d20 < 2560) {
+            const q = (BG[d20 >> 5] * wf0) >> 8;
+            r += q;
+            g += (q * 150) >> 8;
+            b += (q * 150) >> 8;
+          }
+          if (d21 < 2560) {
+            const q = (BG[d21 >> 5] * wf1) >> 8;
+            g += q;
+            r += (q * 150) >> 8;
+            b += (q * 150) >> 8;
+          }
+          if (d22 < 2560) {
+            const q = (BG[d22 >> 5] * wf2) >> 8;
+            b += q;
+            r += (q * 150) >> 8;
+            g += (q * 150) >> 8;
+          }
+        }
+        display.setPixel(x, y, TONE[r], TONE[g], TONE[b]);
       }
-      // the bulbs
-      if (d20 < 2560) {
-        const q = (BG[d20 >> 5] * wf0) >> 8;
-        r += q;
-        g += (q * 150) >> 8;
-        b += (q * 150) >> 8;
-      }
-      if (d21 < 2560) {
-        const q = (BG[d21 >> 5] * wf1) >> 8;
-        g += q;
-        r += (q * 150) >> 8;
-        b += (q * 150) >> 8;
-      }
-      if (d22 < 2560) {
-        const q = (BG[d22 >> 5] * wf2) >> 8;
-        b += q;
-        r += (q * 150) >> 8;
-        g += (q * 150) >> 8;
-      }
-      display.setPixel(x, y, TONE[r < 1023 ? r : 1023], TONE[g < 1023 ? g : 1023], TONE[b < 1023 ? b : 1023]);
     }
   }
 }

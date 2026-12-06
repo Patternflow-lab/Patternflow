@@ -49,7 +49,7 @@ static inline int imin(int a, int b) { return a < b ? a : b; }
 int16_t SIN[4096];    // Q14, 4096 steps a turn
 uint16_t ET[256];     // the light of one lamp on the floor by 32 times the squared distance in pool radii
 int32_t RW[96];       // how wide a shadow's soft edge is by its half width in 1/8 LED
-uint8_t TONE[1024];   // light that piled up in a LED to the 8-bit step it is shown at
+uint8_t TONE[2048];   // light that piled up in a LED to the 8-bit step it is shown at
 uint8_t BG[96];       // the bulb of a lamp by 1/32 of the squared distance
 uint8_t FL[W * H];    // the floor, Q8
 int32_t IR[NCOL];     // 65536 over a column's radius
@@ -60,7 +60,7 @@ static const int OCX[NCOL] = {44, 16, 36, 14, 48, 26, 30, 52, 10, 50, 22, 40};
 static const int OCY[NCOL] = {58, 40, 92, 82, 22, 112, 20, 100, 14, 78, 62, 120};
 static const int ORX[NCOL] = {6, 5, 7, 4, 5, 6, 4, 3, 3, 4, 5, 5};
 static const int ORY[NCOL] = {9, 8, 10, 7, 6, 8, 6, 5, 4, 7, 8, 5};
-static const int CR[NCOL] = {72, 56, 64, 48, 60, 52, 44, 72, 40, 56, 48, 64};
+static const int CR[NCOL] = {112, 88, 100, 76, 94, 82, 70, 112, 62, 88, 76, 100};
 static const int CH[NCOL] = {304, 256, 288, 224, 272, 320, 208, 272, 224, 288, 256, 240};
 static const int CV[NCOL] = {14, 19, 11, 23, 17, 13, 21, 15, 25, 12, 18, 16};
 static const int CO[NCOL] = {300, 1900, 3100, 800, 2400, 3700, 1200, 2700, 600, 3400, 1500, 2200};
@@ -76,7 +76,8 @@ static const uint32_t LBV[3] = {41, 57, 29};
 static const int SURGE[13] = {0, 63, 127, 191, 255, 255, 255, 255, 255, 255, 170, 85, 0};
 static const int FLK[16] = {0, 256, 0, 0, 256, 0, 256, 256, 0, 256, 256, 256, 256, 256, 256, 256};
 
-constexpr int SEGL = 128;
+constexpr int SEGL = 256;
+constexpr int AMAX = 1000;
 constexpr int W0 = 10;
 constexpr int WK = 28;
 
@@ -131,7 +132,7 @@ void setup() {
   for (int i = 0; i < 96; i++) RW[i] = 32768 / (i * 2 < 4 ? 4 : i * 2);
   {
     int e = 65536;
-    for (int i = 0; i < 1024; i++) {
+    for (int i = 0; i < 2048; i++) {
       TONE[i] = (uint8_t)((255 * (65536 - e)) >> 16);
       e -= (e * 26) >> 12;
     }
@@ -250,8 +251,12 @@ static void shadow(uint8_t* v, int tm, int ccx, int ccy, int r, int ph, int llx,
   int hd = hl - ph;
   if (hd < 48) hd = 48;
   const int m8 = (ph << 8) / hd;
-  const int A = (m8 * D) >> 8;
-  const int R2 = r + ((r * m8) >> 8);
+  int A = (m8 * D) >> 8;
+  int R2 = r + ((r * m8) >> 8);
+  if (A > AMAX) {
+    R2 = r + ((R2 - r) * AMAX) / A;
+    A = AMAX;
+  }
   int ax, ay;
   if (D < 8) {
     ax = 0;
@@ -278,7 +283,8 @@ static void shadow(uint8_t* v, int tm, int ccx, int ccy, int r, int ph, int llx,
       e1 = last ? A + R2 : uhi;
     }
     const int wm = W0 + ((WK * (e1 > 0 ? e1 : 0)) >> 8);
-    const int rm = R2 + wm;
+    // how wide this piece is at its widest: the column's radius where it ends, the top disc's at the far end
+    const int rm = (single || last ? R2 : r + ((kk * (e1 > 0 ? e1 : 0)) >> 14)) + wm;
     int xmin = 1000000, xmax = -1000000, ymin = 1000000, ymax = -1000000;
     for (int c = 0; c < 4; c++) {
       const int u = (c & 1) ? e1 : e0, vv = (c & 2) ? rm : -rm;
@@ -297,13 +303,44 @@ static void shadow(uint8_t* v, int tm, int ccx, int ccy, int r, int ph, int llx,
     const int x0 = clampi(xmin >> 4, 0, W - 1), x1 = clampi((xmax >> 4) + 1, 0, W - 1);
     const int y0 = clampi(ymin >> 4, 0, H - 1), y1 = clampi((ymax >> 4) + 1, 0, H - 1);
     if (xmax < 0 || xmin > W * 16 || ymax < 0 || ymin > H * 16) continue;
+    // a shadow that runs mostly down the panel is painted along the band it fills, not the box round it
+    const int aay = ay < 0 ? -ay : ay;
+    const bool band = aay >= 4096;
+    const int hx = band ? (rm * 16384) / aay + 1 : 0;
+    const int kx = band ? (ax * 65536) / ay : 0;
+    // and one that runs mostly across is painted between the two ends of its piece
+    const int aax = ax < 0 ? -ax : ax;
+    const bool slab = aax >= 4096;
+    int sl0 = 0, sl1 = 0, ky = 0;
+    if (slab) {
+      const int n0 = ((first ? -(rm + 8) : ulo) * 16384) / ax;
+      const int n1 = ((last ? A + rm + 8 : uhi) * 16384) / ax;
+      sl0 = (n0 < n1 ? n0 : n1) - 16;
+      sl1 = (n0 < n1 ? n1 : n0) + 16;
+      ky = (ay * 65536) / ax;
+    }
     for (int y = y0; y <= y1; y++) {
       const int dy = (y << 4) + 8 - ccy;
-      int dx = (x0 << 4) + 8 - ccx;
+      int xa = x0, xb = x1;
+      if (band) {
+        const int dxc = (dy * kx) >> 16;
+        const int bl = (ccx + dxc - hx - 8) >> 4, br = ((ccx + dxc + hx - 8) >> 4) + 1;
+        if (bl > xa) xa = bl;
+        if (br < xb) xb = br;
+        if (xa > xb) continue;
+      }
+      if (slab) {
+        const int sk = (dy * ky) >> 16;
+        const int sa = (ccx + sl0 - sk - 8) >> 4, sb = ((ccx + sl1 - sk - 8) >> 4) + 1;
+        if (sa > xa) xa = sa;
+        if (sb < xb) xb = sb;
+        if (xa > xb) continue;
+      }
+      int dx = (xa << 4) + 8 - ccx;
       int ua = dx * ax + dy * ay;
       int va = dy * ax - dx * ay;
-      int p = y * W + x0;
-      for (int x = x0; x <= x1; x++, p++, dx += 16, ua += 16 * ax, va -= 16 * ay) {
+      int p = y * W + xa;
+      for (int x = xa; x <= xb; x++, p++, dx += 16, ua += 16 * ax, va -= 16 * ay) {
         const int u = ua >> 14;
         if (u < ulo || u >= uhi) continue;
         int d, w;
@@ -400,74 +437,88 @@ void draw() {
   const int i0 = inv[0], i1 = inv[1], i2 = inv[2];
   const int wf0 = lg[0], wf1 = lg[1], wf2 = lg[2];
   const int W2 = W * H;
+  int P0[17], P1[17], P2[17];
   for (int y = 0; y < H; y++) {
     const int Y = (y << 4) + 8;
     const int dy0 = (Y - ly0) * (Y - ly0), dy1 = (Y - ly1) * (Y - ly1), dy2 = (Y - ly2) * (Y - ly2);
-    for (int x = 0; x < W; x++) {
-      const int p = y * W + x;
-      const int X = (x << 4) + 8;
-      const int ddx0 = X - lx0, ddx1 = X - lx1, ddx2 = X - lx2;
-      const int d20 = ddx0 * ddx0 + dy0, d21 = ddx1 * ddx1 + dy1, d22 = ddx2 * ddx2 + dy2;
-      int j0 = (((d20 >> 6) * i0) >> 14), j1 = (((d21 >> 6) * i1) >> 14), j2 = (((d22 >> 6) * i2) >> 14);
-      if (j0 > 255) j0 = 255;
-      if (j1 > 255) j1 = 255;
-      if (j2 > 255) j2 = 255;
-      const int a0 = e0[j0], a1 = e1[j1], a2 = e2[j2];
-      const int fl = FL[p];
-      int r = (((a0 * V[p]) >> 8) * fl) >> 8;
-      int g = (((a1 * V[p + W2]) >> 8) * fl) >> 8;
-      int b = (((a2 * V[p + 2 * W2]) >> 8) * fl) >> 8;
-      const int mk = MK[p];
-      if (mk) {
-        const int k = mk - 1, cov = MC[p], rr = MD[p];
-        int tr, tg, tb;
-        if (GRK[k] < ng) {
-          // glass: the pool seen through it, brighter toward its thick rim
-          const int* T = GT[GCOL[k]];
-          const int rim = 256 + ((rr * rr * rr) >> 17);
-          tr = (((a0 * T[0]) >> 8) * rim) >> 8;
-          tg = (((a1 * T[1]) >> 8) * rim) >> 8;
-          tb = (((a2 * T[2]) >> 8) * rim) >> 8;
-        } else {
-          // stone: dark, with a crescent of each lamp's colour on the side that faces it
-          const int dx = X - cx[k], dy = Y - cy[k];
-          const int ir = IR[k];
-          const int q = k * 3;
-          int f0 = (((dx * ux[q] + dy * uy[q]) >> 14) * ir) >> 8;
-          int f1 = (((dx * ux[q + 1] + dy * uy[q + 1]) >> 14) * ir) >> 8;
-          int f2 = (((dx * ux[q + 2] + dy * uy[q + 2]) >> 14) * ir) >> 8;
-          const int ro = (rr * rr) >> 8;
-          f0 = f0 > 0 ? (((f0 * f0) >> 8) * ro) >> 8 : 0;
-          f1 = f1 > 0 ? (((f1 * f1) >> 8) * ro) >> 8 : 0;
-          f2 = f2 > 0 ? (((f2 * f2) >> 8) * ro) >> 8 : 0;
-          tr = (a0 * (24 + f0)) >> 8;
-          tg = (a1 * (24 + f1)) >> 8;
-          tb = (a2 * (24 + f2)) >> 8;
+    // each pool is read every fourth LED and drawn straight between
+    for (int q = 0; q <= 16; q++) {
+      const int X = (q << 6) + 8;
+      int j0 = ((((X - lx0) * (X - lx0) + dy0) >> 6) * i0) >> 14;
+      int j1 = ((((X - lx1) * (X - lx1) + dy1) >> 6) * i1) >> 14;
+      int j2 = ((((X - lx2) * (X - lx2) + dy2) >> 6) * i2) >> 14;
+      P0[q] = e0[j0 > 255 ? 255 : j0];
+      P1[q] = e1[j1 > 255 ? 255 : j1];
+      P2[q] = e2[j2 > 255 ? 255 : j2];
+    }
+    const bool bulbRow = dy0 < 2560 || dy1 < 2560 || dy2 < 2560;
+    for (int q = 0; q < 16; q++) {
+      int t0 = P0[q] * 4, t1 = P1[q] * 4, t2 = P2[q] * 4;
+      const int s0 = P0[q + 1] - P0[q], s1 = P1[q + 1] - P1[q], s2 = P2[q + 1] - P2[q];
+      for (int sx = 0; sx < 4; sx++, t0 += s0, t1 += s1, t2 += s2) {
+        const int x = q * 4 + sx;
+        const int p = y * W + x;
+        const int X = (x << 4) + 8;
+        const int a0 = t0 >> 2, a1 = t1 >> 2, a2 = t2 >> 2;
+        const int fl = FL[p];
+        int r = (a0 * V[p] * fl) >> 16;
+        int g = (a1 * V[p + W2] * fl) >> 16;
+        int b = (a2 * V[p + 2 * W2] * fl) >> 16;
+        const int mk = MK[p];
+        if (mk) {
+          const int k = mk - 1, cov = MC[p], rr = MD[p];
+          int tr, tg, tb;
+          if (GRK[k] < ng) {
+            // glass: the pool seen through it, brighter toward its thick rim
+            const int* T = GT[GCOL[k]];
+            const int rim = 256 + ((rr * rr * rr) >> 17);
+            tr = (((a0 * T[0]) >> 8) * rim) >> 8;
+            tg = (((a1 * T[1]) >> 8) * rim) >> 8;
+            tb = (((a2 * T[2]) >> 8) * rim) >> 8;
+          } else {
+            // stone: dark, with a crescent of each lamp's colour on the side that faces it
+            const int dx = X - cx[k], dy = Y - cy[k];
+            const int ir = IR[k];
+            const int u3 = k * 3;
+            int f0 = (((dx * ux[u3] + dy * uy[u3]) >> 14) * ir) >> 8;
+            int f1 = (((dx * ux[u3 + 1] + dy * uy[u3 + 1]) >> 14) * ir) >> 8;
+            int f2 = (((dx * ux[u3 + 2] + dy * uy[u3 + 2]) >> 14) * ir) >> 8;
+            const int ro = (rr * rr) >> 8;
+            f0 = f0 > 0 ? (((f0 * f0) >> 8) * ro) >> 8 : 0;
+            f1 = f1 > 0 ? (((f1 * f1) >> 8) * ro) >> 8 : 0;
+            f2 = f2 > 0 ? (((f2 * f2) >> 8) * ro) >> 8 : 0;
+            tr = (a0 * (24 + f0)) >> 8;
+            tg = (a1 * (24 + f1)) >> 8;
+            tb = (a2 * (24 + f2)) >> 8;
+          }
+          r = (r * (256 - cov) + tr * cov) >> 8;
+          g = (g * (256 - cov) + tg * cov) >> 8;
+          b = (b * (256 - cov) + tb * cov) >> 8;
         }
-        r = (r * (256 - cov) + tr * cov) >> 8;
-        g = (g * (256 - cov) + tg * cov) >> 8;
-        b = (b * (256 - cov) + tb * cov) >> 8;
+        // the bulbs, on the few rows a lamp's bulb is on
+        if (bulbRow) {
+          const int d20 = (X - lx0) * (X - lx0) + dy0, d21 = (X - lx1) * (X - lx1) + dy1, d22 = (X - lx2) * (X - lx2) + dy2;
+          if (d20 < 2560) {
+            const int q2 = (BG[d20 >> 5] * wf0) >> 8;
+            r += q2;
+            g += (q2 * 150) >> 8;
+            b += (q2 * 150) >> 8;
+          }
+          if (d21 < 2560) {
+            const int q2 = (BG[d21 >> 5] * wf1) >> 8;
+            g += q2;
+            r += (q2 * 150) >> 8;
+            b += (q2 * 150) >> 8;
+          }
+          if (d22 < 2560) {
+            const int q2 = (BG[d22 >> 5] * wf2) >> 8;
+            b += q2;
+            r += (q2 * 150) >> 8;
+            g += (q2 * 150) >> 8;
+          }
+        }
+        PFCanvas::setPixel(x, y, TONE[r], TONE[g], TONE[b]);
       }
-      // the bulbs
-      if (d20 < 2560) {
-        const int q = (BG[d20 >> 5] * wf0) >> 8;
-        r += q;
-        g += (q * 150) >> 8;
-        b += (q * 150) >> 8;
-      }
-      if (d21 < 2560) {
-        const int q = (BG[d21 >> 5] * wf1) >> 8;
-        g += q;
-        r += (q * 150) >> 8;
-        b += (q * 150) >> 8;
-      }
-      if (d22 < 2560) {
-        const int q = (BG[d22 >> 5] * wf2) >> 8;
-        b += q;
-        r += (q * 150) >> 8;
-        g += (q * 150) >> 8;
-      }
-      PFCanvas::setPixel(x, y, TONE[r < 1023 ? r : 1023], TONE[g < 1023 ? g : 1023], TONE[b < 1023 ? b : 1023]);
     }
   }
   PFCanvas::present();
