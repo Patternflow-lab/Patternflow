@@ -36,7 +36,7 @@ const SY2 = 7; // node spacing down, in half LEDs
 const X20 = 3; // node 0's x in half LEDs
 const Y20 = 6;
 const NFOOD = 13; // slots; at most eleven alive and two dying
-const SWEEPS = 10;
+const SWEEPS = 4;
 const NW = 24; // weak sources: the pores of the body, small flows that grow the thin twigs
 const NCLS = 8;
 const DMIN = 6;
@@ -87,7 +87,7 @@ const P = new Int32Array(NN), INJ = new Int32Array(NN);
 const BS = new Int32Array(NN), BV = new Int32Array(NN); // how much tube leaves each node, and that spread to its neighbours
 
 // the tables
-const TAB = [new Int32Array(512), new Int32Array(512), new Int32Array(512)]; // flux to target conductivity: x^2, x^1.25, x^0.75
+const TAB = [new Int32Array(192), new Int32Array(192), new Int32Array(192)]; // flux to target conductivity: x^2, x^1.25, x^0.75
 const RADC = new Int32Array(256); // width class by D >> 4
 const BR0 = new Int32Array(256); // base brightness by D >> 4
 const PAL = new Int32Array(768); // the colour ramp at this hue
@@ -96,6 +96,7 @@ const RQ = [7, 10, 13, 17, 22, 28, 35, 43]; // stroke radius in 1/16 LED
 const FPX = new Int32Array(14000), FPY = new Int32Array(14000), FPC = new Int32Array(14000);
 const FPS = new Int32Array(6 * NCLS + 1);
 const FB = new Uint8Array(W * H * 3);
+const BB = new Uint8Array(W * H); // the body's glow, one channel, tinted when it is copied out
 
 // the flakes
 const FNODE = new Int32Array(NFOOD), FST = new Int32Array(NFOOD), FS = new Int32Array(NFOOD), FAGE = new Int32Array(NFOOD);
@@ -214,9 +215,16 @@ function build() {
       }
     }
   }
-  // flux to target conductivity, Q12: the flux is x = index^2 / 65536 units, then x^mu / (1 + x^mu) for mu = 2, 1.25 and 0.75
-  for (let k = 0; k < 512; k++) {
-    const xq = (k * k) >> 4; // x in Q12
+  // flux to target conductivity, Q12. The key is the flux in a coarse log scale: m = |D * dP| >> 4, below 8 itself, above it
+  // the octave and the top three bits under the leading one. The flux is x = m / 65536 units, then x^mu / (1 + x^mu) for mu = 2, 1.25 and 0.75
+  for (let k = 0; k < 192; k++) {
+    let m = k;
+    if (k >= 8) {
+      const e = (k >> 3) + 2;
+      m = ((8 + (k & 7)) << (e - 3)) + (e > 3 ? 1 << (e - 4) : 0);
+    }
+    let xq = m >> 4; // x in Q12: m / 65536 * 4096
+    if (xq > 16380) xq = 16380; // x of 4 and over is the same
     const sq = isqrt(xq << 12); // x^0.5
     const s4 = isqrt(sq << 12); // x^0.25
     const a = (xq * xq) >> 12; // x^2
@@ -277,7 +285,7 @@ function build() {
             halo = (((f * f) >> 8) * 45) >> 8;
           }
           const v = core > halo ? core : halo;
-          if (v >= 5 && cnt < 14000) {
+          if (v >= 8 && cnt < 14000) {
             FPX[cnt] = px;
             FPY[cnt] = py;
             FPC[cnt] = v;
@@ -428,21 +436,26 @@ function tick(live) {
   }
   // the tubes follow the flux
   const t0 = TAB[st.mi], t1 = TAB[st.mi + 1], bl = st.bl;
-  const rsh = live ? 8 : 5;
-  for (let e = 0; e < NE; e++) {
+  const rsh = live ? 7 : 4; // half the tubes a step, so twice the rate
+  for (let e = st.age & 1; e < NE; e += 2) {
     if (EB[e] < 0) continue;
     const fq = (G[e] * (P[EA[e]] - P[EB[e]])) >> 12;
     FL[e] = fq;
     const f20 = G[e] * (P[EA[e]] - P[EB[e]]);
-    let idx = isqrt((f20 < 0 ? -f20 : f20) >> 4);
-    if (idx > 511) idx = 511;
-    const target = (t0[idx] * (256 - bl) + t1[idx] * bl) >> 8;
+    const m = (f20 < 0 ? -f20 : f20) >> 4;
+    let key = m;
+    if (m >= 8) {
+      const e = 31 - Math.clz32(m);
+      key = ((e - 2) << 3) | ((m >> (e - 3)) & 7);
+    }
+    const target = (t0[key] * (256 - bl) + t1[key] * bl) >> 8;
     let dv = D[e] + ((target - D[e]) >> rsh);
     if (dv < DMIN) dv = DMIN;
     D[e] = dv;
     G[e] = (dv * LQ[e]) >> 8;
   }
-  // the body: the cytoplasm that lies round the thick tubes
+  // the body: the cytoplasm that lies round the thick tubes, every fourth step
+  if ((st.age & 3) === 0) {
   for (let n = 0; n < NN; n++) {
     let m = 0;
     const b = n * 6, dg = DEG[n];
@@ -458,6 +471,7 @@ function tick(live) {
     const b = n * 6, dg = DEG[n];
     for (let q = 0; q < dg; q++) sum += BS[ADJN[b + q]];
     BV[n] = Math.trunc(sum / (3 + dg));
+  }
   }
   // the clocks
   st.phi = (st.phi + 2730) & 0xffff;
@@ -558,6 +572,25 @@ function addPx(x, y, r, g, b) {
   FB[o + 2] = v > 255 ? 255 : v;
 }
 
+// the same blob as one channel of the body's glow
+function bodyBlob(xq, yq, rq, a) {
+  const sc = Math.floor(65536 / (rq * rq));
+  const x0 = (xq - rq) >> 4, x1 = (xq + rq) >> 4, y0 = (yq - rq) >> 4, y1 = (yq + rq) >> 4;
+  for (let y = y0; y <= y1; y++) {
+    if (y < 0 || y >= H) continue;
+    const dy = y * 16 + 8 - yq;
+    for (let x = x0; x <= x1; x++) {
+      if (x < 0 || x >= W) continue;
+      const dx = x * 16 + 8 - xq;
+      const k = (dx * dx + dy * dy) * sc >> 8;
+      if (k >= 256) continue;
+      const o = y * W + x;
+      const v = BB[o] + ((a * BLOB[k]) >> 8);
+      BB[o] = v > 255 ? 255 : v;
+    }
+  }
+}
+
 // a soft round blob of radius rq (1/16 LED) centred on (xq, yq) in 1/16 LED
 function blob(xq, yq, rq, cr, cg, cb) {
   const sc = Math.floor(65536 / (rq * rq)); // d2 * sc >> 8 gives 0..256 at the edge
@@ -586,14 +619,11 @@ export function draw(display, params) {
   const ca = SIN[((st.theta >> 10) + 256) & 1023] >> 6, sa = SIN[(st.theta >> 10) & 1023] >> 6;
   const wph = st.wph >> 10;
   const bphi = st.phi;
-  {
-    const hr = PAL[100 * 3], hg = PAL[100 * 3 + 1], hb = PAL[100 * 3 + 2];
-    for (let n = 0; n < NN; n++) {
-      const v = BV[n];
-      if (v < 24) continue;
-      const a = (v * 150) >> 8;
-      blob(NXQ[n], NYQ[n], 64, (hr * a) >> 8, (hg * a) >> 8, (hb * a) >> 8);
-    }
+  BB.fill(0);
+  for (let n = 0; n < NN; n++) {
+    const v = BV[n];
+    if (v < 36) continue;
+    bodyBlob(NXQ[n], NYQ[n], 56, (v * 150) >> 8);
   }
   for (let e = 0; e < NE; e++) {
     if (EB[e] < 0) continue;
@@ -680,12 +710,17 @@ export function draw(display, params) {
       }
     }
   }
-  // out to the panel
+  // out to the panel, the body's glow tinted on the way
+  const hr = PAL[100 * 3], hg = PAL[100 * 3 + 1], hb = PAL[100 * 3 + 2];
   for (let y = 0; y < H; y++) {
     const o0 = y * W * 3;
     for (let x = 0; x < W; x++) {
       const o = o0 + x * 3;
-      const r = FB[o], g = FB[o + 1], b = FB[o + 2];
+      const bd = BB[y * W + x];
+      let r = FB[o] + ((hr * bd) >> 8), g = FB[o + 1] + ((hg * bd) >> 8), b = FB[o + 2] + ((hb * bd) >> 8);
+      r = r > 255 ? 255 : r;
+      g = g > 255 ? 255 : g;
+      b = b > 255 ? 255 : b;
       if (r > 19 || g > 19 || b > 19) display.setPixel(x, y, r, g, b);
     }
   }

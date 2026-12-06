@@ -48,7 +48,7 @@ constexpr int SY2 = 7;
 constexpr int X20 = 3;
 constexpr int Y20 = 6;
 constexpr int NFOOD = 13;
-constexpr int SWEEPS = 10;
+constexpr int SWEEPS = 4;
 constexpr int NW = 24;
 constexpr int NCLS = 8;
 constexpr int DMIN = 6;
@@ -87,7 +87,7 @@ static int32_t* P = nullptr;
 static int32_t* INJ = nullptr;
 static uint8_t* BS = nullptr;
 static uint8_t* BV = nullptr;
-static int16_t* TAB = nullptr;  // 3 x 512
+static int16_t* TAB = nullptr;  // 3 x 192
 static uint8_t* RADC = nullptr;
 static uint8_t* BR0 = nullptr;
 static uint8_t* PAL = nullptr;  // 256 x 3
@@ -97,6 +97,7 @@ static int8_t* FPY = nullptr;
 static uint8_t* FPC = nullptr;
 static int32_t* FPS = nullptr;  // 6 * NCLS + 1
 static uint8_t* FB = nullptr;
+static uint8_t* BB = nullptr;
 
 int FNODE[NFOOD], FST[NFOOD], FS[NFOOD], FAGE[NFOOD];
 int PH[NFOOD], PHV[NFOOD];
@@ -200,7 +201,7 @@ bool allocAll() {
   INJ = (int32_t*)PFMem::alloc(NN * sizeof(int32_t));
   BS = (uint8_t*)PFMem::alloc(NN);
   BV = (uint8_t*)PFMem::alloc(NN);
-  TAB = (int16_t*)PFMem::alloc(3 * 512 * sizeof(int16_t));
+  TAB = (int16_t*)PFMem::alloc(3 * 192 * sizeof(int16_t));
   RADC = (uint8_t*)PFMem::alloc(256);
   BR0 = (uint8_t*)PFMem::alloc(256);
   PAL = (uint8_t*)PFMem::alloc(768);
@@ -210,8 +211,9 @@ bool allocAll() {
   FPC = (uint8_t*)PFMem::alloc(FPCAP);
   FPS = (int32_t*)PFMem::alloc((6 * NCLS + 1) * sizeof(int32_t));
   FB = (uint8_t*)PFMem::alloc(FRAME_W * FRAME_H * 3);
+  BB = (uint8_t*)PFMem::alloc(FRAME_W * FRAME_H);
   return ADJN && ADJE && DEG && EA && EB && ET && EAX && EAY && EMX && EMY && NXQ && NYQ && D && FL && LQ && G && P && INJ && BS && BV &&
-         TAB && RADC && BR0 && PAL && BLOB && FPX && FPY && FPC && FPS && FB;
+         TAB && RADC && BR0 && PAL && BLOB && FPX && FPY && FPC && FPS && FB && BB;
 }
 
 void build() {
@@ -266,16 +268,22 @@ void build() {
       }
     }
   }
-  for (int k = 0; k < 512; k++) {
-    const int xq = (k * k) >> 4;
+  for (int k = 0; k < 192; k++) {
+    int m = k;
+    if (k >= 8) {
+      const int e = (k >> 3) + 2;
+      m = ((8 + (k & 7)) << (e - 3)) + (e > 3 ? 1 << (e - 4) : 0);
+    }
+    int xq = m >> 4;
+    if (xq > 16380) xq = 16380;
     const int sq = isqrt(xq << 12);
     const int s4 = isqrt(sq << 12);
     const int a = (xq * xq) >> 12;
     const int b = (xq * s4) >> 12;
     const int c = (sq * s4) >> 12;
     TAB[k] = (int16_t)((4095 * a) / (4096 + a));
-    TAB[512 + k] = (int16_t)((4095 * b) / (4096 + b));
-    TAB[1024 + k] = (int16_t)((4095 * c) / (4096 + c));
+    TAB[192 + k] = (int16_t)((4095 * b) / (4096 + b));
+    TAB[384 + k] = (int16_t)((4095 * c) / (4096 + c));
   }
   for (int k = 0; k < 256; k++) {
     const int r4 = isqrt(isqrt((k * 16 + 8) << 12));
@@ -323,7 +331,7 @@ void build() {
             halo = (((f * f) >> 8) * 45) >> 8;
           }
           const int v = core > halo ? core : halo;
-          if (v >= 5 && cnt < FPCAP) {
+          if (v >= 8 && cnt < FPCAP) {
             FPX[cnt] = (int8_t)px;
             FPY[cnt] = (int8_t)py;
             FPC[cnt] = (uint8_t)v;
@@ -469,37 +477,43 @@ void tick(bool live) {
       P[n] = p;
     }
   }
-  const int16_t* t0 = TAB + mi * 512;
-  const int16_t* t1 = TAB + (mi + 1) * 512;
-  const int rsh = live ? 8 : 5;
-  for (int e = 0; e < NE; e++) {
+  const int16_t* t0 = TAB + mi * 192;
+  const int16_t* t1 = TAB + (mi + 1) * 192;
+  const int rsh = live ? 7 : 4;
+  for (int e = age & 1; e < NE; e += 2) {
     if (EB[e] < 0) continue;
     const int f20 = (int)G[e] * (P[EA[e]] - P[EB[e]]);
     int fq = f20 >> 12;
     FL[e] = (int16_t)(fq < -1023 ? -1023 : fq > 1023 ? 1023 : fq);
-    int idx = isqrt((f20 < 0 ? -f20 : f20) >> 4);
-    if (idx > 511) idx = 511;
-    const int target = (t0[idx] * (256 - bl) + t1[idx] * bl) >> 8;
+    const int m = (f20 < 0 ? -f20 : f20) >> 4;
+    int key = m;
+    if (m >= 8) {
+      const int e = 31 - __builtin_clz((unsigned)m);
+      key = ((e - 2) << 3) | ((m >> (e - 3)) & 7);
+    }
+    const int target = (t0[key] * (256 - bl) + t1[key] * bl) >> 8;
     int dv = D[e] + ((target - D[e]) >> rsh);
     if (dv < DMIN) dv = DMIN;
     D[e] = (int16_t)dv;
     G[e] = (int16_t)((dv * LQ[e]) >> 8);
   }
-  for (int n = 0; n < NN; n++) {
-    int m = 0;
-    const int b = n * 6, dg = DEG[n];
-    for (int q = 0; q < dg; q++) {
-      const int dd = D[ADJE[b + q]];
-      if (dd > m) m = dd;
+  if ((age & 3) == 0) {
+    for (int n = 0; n < NN; n++) {
+      int m = 0;
+      const int b = n * 6, dg = DEG[n];
+      for (int q = 0; q < dg; q++) {
+        const int dd = D[ADJE[b + q]];
+        if (dd > m) m = dd;
+      }
+      m >>= 3;
+      BS[n] = (uint8_t)(m > 255 ? 255 : m);
     }
-    m >>= 3;
-    BS[n] = (uint8_t)(m > 255 ? 255 : m);
-  }
-  for (int n = 0; n < NN; n++) {
-    int sum = BS[n] * 3;
-    const int b = n * 6, dg = DEG[n];
-    for (int q = 0; q < dg; q++) sum += BS[ADJN[b + q]];
-    BV[n] = (uint8_t)(sum / (3 + dg));
+    for (int n = 0; n < NN; n++) {
+      int sum = BS[n] * 3;
+      const int b = n * 6, dg = DEG[n];
+      for (int q = 0; q < dg; q++) sum += BS[ADJN[b + q]];
+      BV[n] = (uint8_t)(sum / (3 + dg));
+    }
   }
   phi = (phi + 2730) & 0xffff;
   wph = (wph + 2913) & 0xfffff;
@@ -629,6 +643,24 @@ inline void addPx(int x, int y, int r, int g, int b) {
   p[2] = (uint8_t)(v > 255 ? 255 : v);
 }
 
+void bodyBlob(int xq, int yq, int rq, int a) {
+  const int sc = 65536 / (rq * rq);
+  const int x0 = (xq - rq) >> 4, x1 = (xq + rq) >> 4, y0 = (yq - rq) >> 4, y1 = (yq + rq) >> 4;
+  for (int y = y0; y <= y1; y++) {
+    if (y < 0 || y >= FRAME_H) continue;
+    const int dy = y * 16 + 8 - yq;
+    for (int x = x0; x <= x1; x++) {
+      if (x < 0 || x >= FRAME_W) continue;
+      const int dx = x * 16 + 8 - xq;
+      const int k = ((dx * dx + dy * dy) * sc) >> 8;
+      if (k >= 256) continue;
+      uint8_t* o = BB + y * FRAME_W + x;
+      const int v = *o + ((a * BLOB[k]) >> 8);
+      *o = (uint8_t)(v > 255 ? 255 : v);
+    }
+  }
+}
+
 void blob(int xq, int yq, int rq, int cr, int cg, int cb) {
   const int sc = 65536 / (rq * rq);
   const int x0 = (xq - rq) >> 4, x1 = (xq + rq) >> 4, y0 = (yq - rq) >> 4, y1 = (yq + rq) >> 4;
@@ -657,14 +689,11 @@ void draw() {
   const int ca = SIN[((theta >> 10) + 256) & 1023] >> 6, sa = SIN[(theta >> 10) & 1023] >> 6;
   const int wp = wph >> 10;
   const int bphi = phi;
-  {
-    const int hr = PAL[100 * 3], hg = PAL[100 * 3 + 1], hb = PAL[100 * 3 + 2];
-    for (int n = 0; n < NN; n++) {
-      const int v = BV[n];
-      if (v < 24) continue;
-      const int a = (v * 150) >> 8;
-      blob(NXQ[n], NYQ[n], 64, (hr * a) >> 8, (hg * a) >> 8, (hb * a) >> 8);
-    }
+  for (int i = 0; i < FRAME_W * FRAME_H; i++) BB[i] = 0;
+  for (int n = 0; n < NN; n++) {
+    const int v = BV[n];
+    if (v < 36) continue;
+    bodyBlob(NXQ[n], NYQ[n], 56, (v * 150) >> 8);
   }
   for (int e = 0; e < NE; e++) {
     if (EB[e] < 0) continue;
@@ -745,11 +774,17 @@ void draw() {
       }
     }
   }
+  const int hr = PAL[100 * 3], hg = PAL[100 * 3 + 1], hb = PAL[100 * 3 + 2];
   for (int y = 0; y < FRAME_H; y++) {
     const uint8_t* row = FB + y * FRAME_W * 3;
     for (int x = 0; x < FRAME_W; x++) {
       const uint8_t* p = row + x * 3;
-      if (p[0] > 19 || p[1] > 19 || p[2] > 19) PFCanvas::setPixel(x, y, p[0], p[1], p[2]);
+      const int bd = BB[y * FRAME_W + x];
+      int r = p[0] + ((hr * bd) >> 8), g = p[1] + ((hg * bd) >> 8), b = p[2] + ((hb * bd) >> 8);
+      r = r > 255 ? 255 : r;
+      g = g > 255 ? 255 : g;
+      b = b > 255 ? 255 : b;
+      if (r > 19 || g > 19 || b > 19) PFCanvas::setPixel(x, y, r, g, b);
     }
   }
   PFCanvas::present();
