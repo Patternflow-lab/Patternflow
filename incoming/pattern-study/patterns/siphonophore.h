@@ -9,12 +9,13 @@
 //
 // Cost. The colony is moved in 1/60 s steps, a frame running as many steps as the
 // time since the last one holds. A step moves 7 bells, 14 tentacle fronts, 72 flecks
-// of snow and up to 16 plankton clouds, a few hundred integer operations. A frame
+// of snow and up to 12 plankton clouds, a few hundred integer operations. A frame
 // clears a 24576 byte colour buffer and draws into it: the stem as 117 short lines,
-// 7 bells and 8 zooids as shaded ellipses, 14 tentacles as two lines a node each,
-// and the plankton clouds as large soft ellipses. Then one pass writes the 8192 LEDs.
-// No libm call runs after setup(). Nothing is allocated after it. The colour buffer
-// comes from PFMem in setup(), 24 KB, and the statics are 10 KB.
+// 7 bells and 8 zooids as shaded ellipses, 14 tentacles as a line a node with a dab
+// a LED along it, and the plankton clouds as soft ellipses shaded two LEDs across
+// and two down at a time. Then one pass writes the 8192 LEDs. No libm call runs after
+// setup(). Nothing is allocated after it. The colour buffer comes from PFMem in
+// setup(), 24 KB, and the statics are 10.5 KB.
 
 #pragma once
 #include <Arduino.h>

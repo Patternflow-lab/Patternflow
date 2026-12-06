@@ -12,10 +12,10 @@
 // @knobs Pulse=-1..1, Reach=0..4, Coil=-1.5..2.5, Stir=-1..1
 //
 // Knob 1: Pulse. How the swimming bells fire. At the bottom the colony drifts and only the top pair twitches every
-//   few seconds. In the middle a wave runs down five bells about every three seconds. At the top every bell
-//   slams shut at once, about once a second, and the colony shoots upward, stretches and draws itself in.
+//   few seconds. In the middle a wave runs down three bells about every three seconds. At the top five bells
+//   slam shut at once, about once a second, and the colony shoots upward, stretches and draws itself in.
 // Knob 2: Reach. How far the tentacles are let out. At the bottom they hang as short curls under each feeding
-//   zooid. In the middle a dozen of them trail about forty LEDs. At the top they stream to the bottom edge in a
+//   zooid. In the middle fourteen of them trail about forty LEDs. At the top they stream to the bottom edge in a
 //   wide fan.
 // Knob 3: Coil. The shape of the feeding stem. At the bottom it hangs in a long shallow S. Turned up it winds
 //   into a tighter and wider helix, and the zooids ride round it, bright when near and dim on the far side.
