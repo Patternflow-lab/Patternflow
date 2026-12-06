@@ -850,5 +850,6 @@
   "slotlight": { "label": "슬롯 협곡 햇살", "color": "#ff7a3d" },
   "opal": { "label": "오팔 유색", "color": "#4de3b8" },
   "sparktest": { "label": "그라인더 불꽃 시험", "color": "#ffb02e" },
-  "lensball": { "label": "렌즈볼", "color": "#ffc46b" }
+  "lensball": { "label": "렌즈볼", "color": "#ffc46b" },
+  "siphonophore": { "label": "관해파리", "color": "#46c2e8" }
 }
