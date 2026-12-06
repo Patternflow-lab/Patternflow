@@ -96,7 +96,7 @@ function newState() {
     spawnAcc: 0,
     evt: 3000, eve: -1,
     // the knobs, this frame
-    s: 128, pq: 128, wq: 128, aq: 135,
+    s: 128, pq: 128, wq: 128, aq: 135, dk: 64,
   };
 }
 
@@ -265,9 +265,10 @@ function stepSim(st) {
   }
 
   // everything cools a little
+  const dk = st.dk;
   for (let i = 0; i < W * H; i++) {
     const v = HB[i];
-    if (v) HB[i] = v - (v >> 2) - 1;
+    if (v) HB[i] = v - ((v * dk) >> 8) - 1;
   }
   for (let x = 0; x < W; x++) {
     const f = FG[x];
@@ -390,6 +391,7 @@ export function update(dt, input, params) {
   st.h0 = 238 + ((s * 17) >> 8);
   st.life = 95 - ((s * 40) >> 8);
   st.chunkP = 14 + ((256 - wq) >> 3);
+  st.dk = 40 + (((s < 128 ? s : 128) * 24) >> 7); // plain iron keeps its trails hot a little longer
 
   const us = Math.round(dt * 1e6);
   st.acc += us;

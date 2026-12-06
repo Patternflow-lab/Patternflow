@@ -87,7 +87,7 @@ static int sy = KY * 256;
 static int spawnAcc = 0;
 static int evt = 3000, eve = -1;
 static int sK = 128, pq = 128, wq = 128, aq = 135;
-static int a0 = 0, vb = 0, rate = 0, pbk = 0, nf = 0, h0k = 0, lifek = 0, chunkP = 0;
+static int a0 = 0, vb = 0, rate = 0, pbk = 0, nf = 0, h0k = 0, lifek = 0, chunkP = 0, dk = 64;
 
 static uint32_t rnd() {
   uint32_t x = xs;
@@ -246,9 +246,10 @@ static void stepSim() {
   }
 
   // everything cools a little
+  const int dkk = dk;
   for (int i = 0; i < W * H; i++) {
     const int v = HB[i];
-    if (v) HB[i] = (uint8_t)(v - (v >> 2) - 1);
+    if (v) HB[i] = (uint8_t)(v - ((v * dkk) >> 8) - 1);
   }
   for (int x = 0; x < W; x++) {
     const int f = FG[x];
@@ -396,7 +397,7 @@ void setup() {
   sy = KY * 256;
   spawnAcc = 0;
   evt = 3000; eve = -1;
-  sK = 128; pq = 128; wq = 128; aq = 135;
+  sK = 128; pq = 128; wq = 128; aq = 135; dk = 64;
   xs = esp_random() | 1u;
 }
 
@@ -422,6 +423,7 @@ void update(float dt, const InputFrame& input) {
   h0k = 238 + ((sK * 17) >> 8);
   lifek = 95 - ((sK * 40) >> 8);
   chunkP = 14 + ((256 - wq) >> 3);
+  dk = 40 + (((sK < 128 ? sK : 128) * 24) >> 7);
 
   const int us = (int)(dt * 1000000.0f + 0.5f);
   acc += us;
