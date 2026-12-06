@@ -252,7 +252,7 @@ void build() {
   for (int i = 0; i < 4096; i++) NZ[i] = (uint8_t)(((NZ[i] - lo) * 255) / (hi - lo + 1));
   for (int i = 0; i < 32; i++) OFX[i] = (uint8_t)rr(256);
   for (int i = 0; i < 64; i++) OFY[i] = (uint8_t)rr(256);
-  for (int i = 0; i < 32; i++) DENS[i] = (uint8_t)(3 + i * 2);
+  for (int i = 0; i < 32; i++) DENS[i] = (uint8_t)(8 + i * 2);
   // the swash: a wash runs up fast and back slowly
   for (int u = 0; u < 256; u++) {
     int v = 0;

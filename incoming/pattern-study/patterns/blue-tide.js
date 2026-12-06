@@ -165,7 +165,7 @@ function build() {
   for (let i = 0; i < 4096; i++) NZ[i] = Math.floor(((raw[i] - lo) * 255) / (hi - lo + 1));
   for (let i = 0; i < 32; i++) OFX[i] = rr(256);
   for (let i = 0; i < 64; i++) OFY[i] = rr(256);
-  for (let i = 0; i < 32; i++) DENS[i] = 3 + i * 2;
+  for (let i = 0; i < 32; i++) DENS[i] = 8 + i * 2;
   // the swash: a wash runs up fast and back slowly
   for (let u = 0; u < 256; u++) {
     let v = 0;
