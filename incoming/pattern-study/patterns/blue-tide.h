@@ -231,8 +231,8 @@ void build() {
       SWL[i] = (uint8_t)ex255(d * d * 2, 324);
     } else {
       const int a = ex255(d, 20);
-      const int b = ex255(d, 70);
-      BORE[i] = (uint8_t)((a * 140 + b * 115) >> 8);
+      const int b = ex255(d, 44);
+      BORE[i] = (uint8_t)((a * 150 + b * 100) >> 8);
       SWL[i] = (uint8_t)ex255(d * d, 324);
     }
   }

@@ -141,8 +141,8 @@ function build() {
       SWL[i] = ex255(d * d * 2, 324);
     } else {
       const a = ex255(d, 20);
-      const b = ex255(d, 70);
-      BORE[i] = (a * 140 + b * 115) >> 8;
+      const b = ex255(d, 44);
+      BORE[i] = (a * 150 + b * 100) >> 8;
       SWL[i] = ex255(d * d, 324);
     }
   }
