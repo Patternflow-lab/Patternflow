@@ -218,7 +218,7 @@ function spawn(st, i, kSpan) {
   const r = rnd(st), r2 = rnd(st);
   st.sMode[i] = 1;
   st.sT[i] = 0;
-  st.sLife[i] = 52 * SECOND + (((r >>> 8) & 0xffff) * 1200);
+  st.sLife[i] = 34 * SECOND + (((r >>> 8) & 0xffff) * 580);
   st.sRa[i] = SLOT_A[i] * (205 + ((r >>> 4) & 100)) >> 8;
   st.sRh[i] = SLOT_H[i] * (215 + ((r >>> 12) & 82)) >> 8;
   st.sLean[i] = ((r2 >>> 4) & 255) - 128;
@@ -227,8 +227,8 @@ function spawn(st, i, kSpan) {
   st.sG[i] = 0;
   st.sSw1[i] = r;
   st.sSw2[i] = r2;
-  st.sR1[i] = 70 + ((r2 >>> 20) & 63);
-  st.sR2[i] = 110 + ((r >>> 20) & 95);
+  st.sR1[i] = 100 + ((r2 >>> 20) & 90);
+  st.sR2[i] = 150 + ((r >>> 20) & 127);
   const nt = st.sNt[i];
   for (let j = 0; j < NT; j++) {
     st.sPh[i * NT + j] = (hsh(i * 16 + j, (r >>> 3) & 255) << 4) & 4095;
@@ -278,9 +278,13 @@ function derive(st) {
     let h = (hq * st.sRh[i]) >> 8;
     // the sway: the apex breathes and the whole arch drifts a little
     const s1 = SIN[(st.sSw1[i] >>> 20) & 4095], s2 = SIN[(st.sSw2[i] >>> 20) & 4095];
-    h += (h * s1) >> 17;
-    let x = st.sX[i] + ((s2 * 22) >> 14);
+    h += (h * s1) >> 16;
+    a += (a * s2) >> 16;
+    // the feet creep the way the arch leans, a little more than a LED in ten seconds
+    let x = st.sX[i] + ((s2 * 66) >> 14) + (m === 1 ? (st.sLean[i] * (st.sT[i] >> 12)) >> 14 : 0);
     let g = st.sG[i];
+    // and in its calm life an arch brightens and dims over half a minute on its own
+    if (m === 1) g = (g * (256 + (s1 >> 8))) >> 8;
     let twAmp = 8 + ((tw * 72) >> 8); // sixteenths of a LED
     let turn = st.sTurn[i];
     const t = st.sT[i];
@@ -424,6 +428,7 @@ function step(st, us, kSpan, kTwist, kRain, kHeat) {
         if (st.sMode[i] === 1 && st.sT[i] > 12 * SECOND && st.sG[i] >= 250 && i < 3) { pick = i; break; }
       }
       if (pick >= 0) {
+        st.sX[pick] += (st.sLean[pick] * (st.sT[pick] >> 12)) >> 14; // it keeps where it has crept to
         st.sMode[pick] = 2;
         st.sT[pick] = 0;
         st.sLife[pick] = 13 * SECOND - ((st.twS * 32000) >> 8) * 1;
@@ -639,7 +644,9 @@ export function draw(display, params) {
       let v = (n1 * 160 + n2 * 96) >> 8; // 0..255
       v = 100 + ((((v * v) >> 8) * 260) >> 8);
       const dk = 256 - Math.min(d * 6, 120);
-      E[y * W + x] = (((v * dk) >> 8) * st.discK) >> 8;
+      // bright patches drift over the disc on two slow waves that never line up
+      const wv = 256 + ((SIN[(x * 56 + y * 24 + (p[2] >>> 19)) & 4095] * 80) >> 14) + ((SIN[(x * 30 - y * 40 + (p[3] >>> 18)) & 4095] * 60) >> 14);
+      E[y * W + x] = (((((v * dk) >> 8) * st.discK) >> 8) * wv) >> 8;
     }
     for (let i = 1; i < 32; i++) {
       const y = lr - i;

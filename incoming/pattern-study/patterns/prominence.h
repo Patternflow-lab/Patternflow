@@ -238,7 +238,7 @@ static void spawn(int i) {
   const uint32_t r2 = rnd();
   sMode[i] = 1;
   sT[i] = 0;
-  sLife[i] = 52 * SECOND + (int)((r >> 8) & 0xffffu) * 1200;
+  sLife[i] = 34 * SECOND + (int)((r >> 8) & 0xffffu) * 580;
   sRa[i] = (SLOT_A[i] * (205 + (int)((r >> 4) & 100u))) >> 8;
   sRh[i] = (SLOT_H[i] * (215 + (int)((r >> 12) & 82u))) >> 8;
   sLean[i] = (int)((r2 >> 4) & 255u) - 128;
@@ -247,8 +247,8 @@ static void spawn(int i) {
   sG[i] = 0;
   sSw1[i] = r;
   sSw2[i] = r2;
-  sR1[i] = 70 + (int)((r2 >> 20) & 63u);
-  sR2[i] = 110 + (int)((r >> 20) & 95u);
+  sR1[i] = 100 + (int)((r2 >> 20) & 90u);
+  sR2[i] = 150 + (int)((r >> 20) & 127u);
   const int nt = sNt[i];
   for (int j = 0; j < NT; j++) {
     sPh[i * NT + j] = (uint16_t)((hsh(i * 16 + j, (int)((r >> 3) & 255u)) << 4) & 4095u);
@@ -297,9 +297,13 @@ static void derive() {
     int a = (aq * sRa[i]) >> 8;
     int h = (hq * sRh[i]) >> 8;
     const int s1 = SIN[(sSw1[i] >> 20) & 4095], s2 = SIN[(sSw2[i] >> 20) & 4095];
-    h += (h * s1) >> 17;
-    int x = sX[i] + ((s2 * 22) >> 14);
+    h += (h * s1) >> 16;
+    a += (a * s2) >> 16;
+    // the feet creep the way the arch leans, a little more than a LED in ten seconds
+    int x = sX[i] + ((s2 * 66) >> 14) + (m == 1 ? (sLean[i] * (sT[i] >> 12)) >> 14 : 0);
     int g = sG[i];
+    // and in its calm life an arch brightens and dims over half a minute on its own
+    if (m == 1) g = (g * (256 + (s1 >> 8))) >> 8;
     int twAmp = 8 + ((tw * 72) >> 8);
     int turn = sTurn[i];
     const int t = sT[i];
@@ -435,6 +439,7 @@ static void step(int us, float kS, float kT, float kR, float kH) {
         if (sMode[i] == 1 && sT[i] > 12 * SECOND && sG[i] >= 250 && i < 3) { pick = i; break; }
       }
       if (pick >= 0) {
+        sX[pick] += (sLean[pick] * (sT[pick] >> 12)) >> 14;  // it keeps where it has crept to
         sMode[pick] = 2;
         sT[pick] = 0;
         sLife[pick] = 13 * SECOND - ((twS * 32000) >> 8);
@@ -652,7 +657,9 @@ void draw() {
       int v = (n1 * 160 + n2 * 96) >> 8;
       v = 100 + ((((v * v) >> 8) * 260) >> 8);
       const int dk = 256 - imin(d * 6, 120);
-      E[y * W + x] = (uint16_t)((((v * dk) >> 8) * discK) >> 8);
+      // bright patches drift over the disc on two slow waves that never line up
+      const int wv = 256 + ((SIN[(x * 56 + y * 24 + (int)(pp[2] >> 19)) & 4095] * 80) >> 14) + ((SIN[(x * 30 - y * 40 + (int)(pp[3] >> 18)) & 4095] * 60) >> 14);
+      E[y * W + x] = (uint16_t)(((((v * dk) >> 8) * discK >> 8) * wv) >> 8);
     }
     for (int i = 1; i < 32; i++) {
       const int y = lr - i;
