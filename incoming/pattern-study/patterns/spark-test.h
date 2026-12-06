@@ -38,9 +38,9 @@ constexpr int NP = 1800;  // sparks alive at once
 constexpr int STEP_US = 16667;  // the sparks are moved sixty times a second whatever the frame rate is
 constexpr int FLOORY = 118;  // the floor row
 constexpr int FLOORQ = FLOORY * 256;
-constexpr int XMIN = 4 * 256;
-constexpr int XMAX = 30 * 256;
-constexpr int KY = 14;  // the row of the plate's edge, where the cut runs
+constexpr int XMIN = 3 * 256;
+constexpr int XMAX = 16 * 256;
+constexpr int KY = 14;  // the row of the first cut
 
 // knobs, opening where the Lab opens them
 float kSteel = 0.0f;
@@ -74,10 +74,15 @@ static uint8_t* PL = nullptr;
 static uint8_t* PT = nullptr;
 static uint8_t* PB = nullptr;
 static uint8_t* HB = nullptr;
-static uint8_t KB[W];
+static uint8_t KBL[3 * W];  // the glowing edge of the last three cuts
+static uint8_t KR[3] = {KY, 255, 255};
+static int kl = 0, cut = KY, cutT = 1800, sy0 = KY * 256, stp = 0;
+static bool lifted = false;
 static uint8_t FG[W];
 static int sx = 10 * 256, svx = 0, svt = 56, dirT = 360;
 static uint32_t ph0 = 0x10000000u, ph1 = 0x66000000u;
+static uint32_t mp[6] = {0x00000000u, 0x40000000u, 0x80000000u, 0xc0000000u, 0x20000000u, 0x90000000u};
+static int aOff = 0, vMul = 256, rMul = 256;
 static int sy = KY * 256;
 static int spawnAcc = 0;
 static int evt = 3000, eve = -1;
@@ -131,8 +136,8 @@ static void spawnSpark(int kind) {
   const uint32_t r1 = rnd(), r2 = rnd(), r3 = rnd();
   const int tri = (int)(r1 & 0xffffu) + (int)(r1 >> 16) - 65535;
   const int spread = 260 + ((pq * 80) >> 8);
-  const int a = a0 + ((tri * spread) >> 16);
-  int sp = (vb * (200 + (int)(r2 & 127u))) >> 8;
+  const int a = a0 + aOff + ((tri * spread) >> 16);
+  int sp = (((vb * vMul) >> 8) * (200 + (int)(r2 & 127u))) >> 8;
   if (kind == 1) sp = (sp * (130 + (int)((r2 >> 8) & 63u))) >> 8;
   if (eve >= 0) sp = (sp * 288) >> 8;
   VX[i] = (int16_t)(((sp * SIN[a & 4095]) >> 14) + svx);
@@ -191,6 +196,19 @@ static void kill(int i) {
 }
 
 static void stepSim() {
+  stp++;
+  // every minute or so the wheel slides down the plate to a new line, and the edge it leaves glows
+  cutT--;
+  if (cutT <= 0) {
+    cutT = 1500 + (int)(rnd() % 2400u);
+    cut = 10 + ((cut - 10 + 8 + (int)(rnd() % 14u)) % 26);
+    kl = (kl + 1) % 3;
+    KR[kl] = (uint8_t)cut;
+    memset(KBL + kl * W, 0, W);
+  }
+  const int ty = cut * 256;
+  sy0 += (ty - sy0) >> 5;
+  lifted = (ty - sy0 > 384) || (sy0 - ty > 384);
   // the wheel moves along the plate
   dirT--;
   if (dirT <= 0) {
@@ -203,7 +221,17 @@ static void stepSim() {
   sx += svx;
   ph0 += 9000000u;
   ph1 += 21000000u;
-  sy = KY * 256 + ((SIN[ph0 >> 20] * 300) >> 14) + ((SIN[ph1 >> 20] * 120) >> 14);
+  sy = sy0 + ((SIN[ph0 >> 20] * 300) >> 14) + ((SIN[ph1 >> 20] * 120) >> 14);
+  // the hand: six slow motions that never line up, so the jet is never quite where it was
+  mp[0] += 2309000u;
+  mp[1] += 1352000u;
+  mp[2] += 1747000u;
+  mp[3] += 980000u;
+  mp[4] += 2650000u;
+  mp[5] += 1180000u;
+  aOff = (SIN[mp[0] >> 20] * 40 + SIN[mp[1] >> 20] * 24) >> 14;
+  vMul = 256 + ((SIN[mp[2] >> 20] * 40 + SIN[mp[3] >> 20] * 20) >> 14);
+  rMul = 256 + ((SIN[mp[4] >> 20] * 28 + SIN[mp[5] >> 20] * 16) >> 14);
 
   // now and then the wheel bites and the jet thickens
   evt--;
@@ -223,18 +251,24 @@ static void stepSim() {
     if (v) HB[i] = (uint8_t)(v - (v >> 2) - 1);
   }
   for (int x = 0; x < W; x++) {
-    const int k = KB[x];
-    if (k) KB[x] = (uint8_t)(k - (k >> 5) - 1);
     const int f = FG[x];
     if (f) FG[x] = (uint8_t)(f - (f >> 4) - 1);
   }
+  if ((stp & 1) == 0) {
+    for (int i = 0; i < 3 * W; i++) {
+      const int k = KBL[i];
+      if (k) KBL[i] = (uint8_t)(k - (k >> 6) - 1);
+    }
+  }
   // the cut itself
-  {
+  if (!lifted) {
     const int cx = sx >> 8;
     for (int d = -1; d <= 1; d++) {
       const int x = cx + d;
-      if (x >= 0 && x < W) KB[x] = (uint8_t)(170 - ((d < 0 ? -d : d) * 20));
+      if (x >= 0 && x < W) KBL[kl * W + x] = (uint8_t)(130 - ((d < 0 ? -d : d) * 20));
     }
+  }
+  {
     const uint32_t fr = rnd();
     const int ch = 200 + (int)(fr & 55u);
     dab(sx, sy, ch);
@@ -245,7 +279,7 @@ static void stepSim() {
   }
 
   // new sparks
-  spawnAcc += (rate * surge) >> 8;
+  spawnAcc += (((rate * rMul) >> 8) * surge) >> 8;
   while (spawnAcc >= 256) {
     spawnAcc -= 256;
     const uint32_t r = rnd();
@@ -350,11 +384,15 @@ void setup() {
   inited = false;
   acc = 0;
   np = 0;
-  memset(KB, 0, sizeof(KB));
+  memset(KBL, 0, sizeof(KBL));
+  KR[0] = KY; KR[1] = 255; KR[2] = 255;
+  kl = 0; cut = KY; cutT = 1800; sy0 = KY * 256; stp = 0; lifted = false;
   memset(FG, 0, sizeof(FG));
   if (HB) memset(HB, 0, W * H);
   sx = 10 * 256; svx = 0; svt = 56; dirT = 360;
   ph0 = 0x10000000u; ph1 = 0x66000000u;
+  mp[0] = 0x00000000u; mp[1] = 0x40000000u; mp[2] = 0x80000000u; mp[3] = 0xc0000000u; mp[4] = 0x20000000u; mp[5] = 0x90000000u;
+  aOff = 0; vMul = 256; rMul = 256;
   sy = KY * 256;
   spawnAcc = 0;
   evt = 3000; eve = -1;
@@ -409,12 +447,15 @@ void draw() {
   }
   for (int y = 0; y < H; y++) {
     const int yo = y * W;
-    const int kerf = y == KY ? 256 : (y == KY + 1 ? 140 : 0);
     const int fd = y - FLOORY;
+    int kll = -1, kerf = 0;
+    for (int l = 0; l < 3; l++) {
+      if (y == KR[l]) { kll = l; kerf = 256; } else if (y == KR[l] + 1) { kll = l; kerf = 140; }
+    }
     for (int x = 0; x < W; x++) {
       int h = HB[yo + x];
-      if (kerf) {
-        const int kk = (KB[x] * kerf) >> 8;
+      if (kll >= 0) {
+        const int kk = (KBL[kll * W + x] * kerf) >> 8;
         if (kk > h) h = kk;
       }
       int r = PAL[h * 3], g = PAL[h * 3 + 1], b = PAL[h * 3 + 2];

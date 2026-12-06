@@ -27,9 +27,9 @@ const NP = 1800; // sparks alive at once
 const STEP_US = 16667; // the sparks are moved sixty times a second whatever the frame rate is
 const FLOORY = 118; // the floor row
 const FLOORQ = FLOORY * 256;
-const XMIN = 4 * 256;
-const XMAX = 30 * 256;
-const KY = 14; // the row of the plate's edge, where the cut runs
+const XMIN = 3 * 256;
+const XMAX = 16 * 256;
+const KY = 14; // the row of the first cut
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const clampi = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -83,10 +83,14 @@ function newState() {
     PH: new Uint16Array(NP), PC: new Uint16Array(NP),
     PD: new Uint8Array(NP), PL: new Uint8Array(NP), PT: new Uint8Array(NP), PB: new Uint8Array(NP),
     HB: new Uint8Array(W * H),
-    KB: new Uint8Array(W),
+    KBL: new Uint8Array(3 * W), // the glowing edge of the last three cuts
+    KR: new Uint8Array([KY, 255, 255]),
+    kl: 0, cut: KY, cutT: 1800, sy0: KY * 256, stp: 0, lifted: false,
     FG: new Uint8Array(W),
     sx: 10 * 256, svx: 0, svt: 56, dirT: 360,
     ph0: 0x10000000, ph1: 0x66000000,
+    m: new Uint32Array([0x00000000, 0x40000000, 0x80000000, 0xc0000000, 0x20000000, 0x90000000]),
+    aOff: 0, vMul: 256, rMul: 256,
     sy: KY * 256,
     spawnAcc: 0,
     evt: 3000, eve: -1,
@@ -148,8 +152,8 @@ function spawnSpark(st, kind) {
   const r1 = rnd(st), r2 = rnd(st), r3 = rnd(st);
   const tri = (r1 & 0xffff) + (r1 >>> 16) - 65535;
   const spread = 260 + ((st.pq * 80) >> 8);
-  const a = st.a0 + ((tri * spread) >> 16);
-  let sp = (st.vb * (200 + (r2 & 127))) >> 8;
+  const a = st.a0 + st.aOff + ((tri * spread) >> 16);
+  let sp = (((st.vb * st.vMul) >> 8) * (200 + (r2 & 127))) >> 8;
   if (kind === 1) sp = (sp * (130 + ((r2 >>> 8) & 63))) >> 8;
   if (st.eve >= 0) sp = (sp * 288) >> 8;
   st.VX[i] = ((sp * SIN[a & 4095]) >> 14) + st.svx;
@@ -208,7 +212,20 @@ function kill(st, i) {
 }
 
 function stepSim(st) {
-  const { HB, KB, FG } = st;
+  const { HB, KBL, KR, FG } = st;
+  st.stp++;
+  // every minute or so the wheel slides down the plate to a new line, and the edge it leaves glows
+  st.cutT--;
+  if (st.cutT <= 0) {
+    st.cutT = 1500 + (rnd(st) % 2400);
+    st.cut = 10 + ((st.cut - 10 + 8 + (rnd(st) % 14)) % 26);
+    st.kl = (st.kl + 1) % 3;
+    KR[st.kl] = st.cut;
+    KBL.fill(0, st.kl * W, st.kl * W + W);
+  }
+  const ty = st.cut * 256;
+  st.sy0 += (ty - st.sy0) >> 5;
+  st.lifted = Math.abs(ty - st.sy0) > 384;
   // the wheel moves along the plate
   st.dirT--;
   if (st.dirT <= 0) {
@@ -221,7 +238,18 @@ function stepSim(st) {
   st.sx += st.svx;
   st.ph0 = (st.ph0 + 9000000) >>> 0;
   st.ph1 = (st.ph1 + 21000000) >>> 0;
-  st.sy = KY * 256 + ((SIN[st.ph0 >>> 20] * 300) >> 14) + ((SIN[st.ph1 >>> 20] * 120) >> 14);
+  st.sy = st.sy0 + ((SIN[st.ph0 >>> 20] * 300) >> 14) + ((SIN[st.ph1 >>> 20] * 120) >> 14);
+  // the hand: six slow motions that never line up, so the jet is never quite where it was
+  const m = st.m;
+  m[0] = (m[0] + 2309000) >>> 0;
+  m[1] = (m[1] + 1352000) >>> 0;
+  m[2] = (m[2] + 1747000) >>> 0;
+  m[3] = (m[3] + 980000) >>> 0;
+  m[4] = (m[4] + 2650000) >>> 0;
+  m[5] = (m[5] + 1180000) >>> 0;
+  st.aOff = (SIN[m[0] >>> 20] * 40 + SIN[m[1] >>> 20] * 24) >> 14;
+  st.vMul = 256 + ((SIN[m[2] >>> 20] * 40 + SIN[m[3] >>> 20] * 20) >> 14);
+  st.rMul = 256 + ((SIN[m[4] >>> 20] * 28 + SIN[m[5] >>> 20] * 16) >> 14);
 
   // now and then the wheel bites and the jet thickens
   st.evt--;
@@ -241,18 +269,24 @@ function stepSim(st) {
     if (v) HB[i] = v - (v >> 2) - 1;
   }
   for (let x = 0; x < W; x++) {
-    const k = KB[x];
-    if (k) KB[x] = k - (k >> 5) - 1;
     const f = FG[x];
     if (f) FG[x] = f - (f >> 4) - 1;
   }
+  if ((st.stp & 1) === 0) {
+    for (let i = 0; i < 3 * W; i++) {
+      const k = KBL[i];
+      if (k) KBL[i] = k - (k >> 6) - 1;
+    }
+  }
   // the cut itself
-  {
+  if (!st.lifted) {
     const cx = st.sx >> 8;
     for (let d = -1; d <= 1; d++) {
       const x = cx + d;
-      if (x >= 0 && x < W) KB[x] = 170 - ((d < 0 ? -d : d) * 20);
+      if (x >= 0 && x < W) KBL[st.kl * W + x] = 130 - ((d < 0 ? -d : d) * 20);
     }
+  }
+  {
     const fr = rnd(st);
     const ch = 200 + (fr & 55);
     dab(HB, st.sx, st.sy, ch);
@@ -263,7 +297,7 @@ function stepSim(st) {
   }
 
   // new sparks
-  st.spawnAcc += (st.rate * surge) >> 8;
+  st.spawnAcc += (((st.rate * st.rMul) >> 8) * surge) >> 8;
   while (st.spawnAcc >= 256) {
     st.spawnAcc -= 256;
     const r = rnd(st);
@@ -376,15 +410,18 @@ export function update(dt, input, params) {
 export function draw(display, params) {
   if (!params.st) update(0, null, params);
   const st = params.st;
-  const { HB, KB, FG } = st;
+  const { HB, KBL, KR, FG } = st;
   for (let y = 0; y < H; y++) {
     const yo = y * W;
-    const kerf = y === KY ? 256 : y === KY + 1 ? 140 : 0;
     const fd = y - FLOORY;
+    let kl = -1, kerf = 0;
+    for (let l = 0; l < 3; l++) {
+      if (y === KR[l]) { kl = l; kerf = 256; } else if (y === KR[l] + 1) { kl = l; kerf = 140; }
+    }
     for (let x = 0; x < W; x++) {
       let h = HB[yo + x];
-      if (kerf) {
-        const kk = (KB[x] * kerf) >> 8;
+      if (kl >= 0) {
+        const kk = (KBL[kl * W + x] * kerf) >> 8;
         if (kk > h) h = kk;
       }
       let r = PAL[h * 3], g = PAL[h * 3 + 1], b = PAL[h * 3 + 2];
