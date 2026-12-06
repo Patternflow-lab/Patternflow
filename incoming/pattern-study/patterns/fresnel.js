@@ -132,6 +132,7 @@ function newState() {
     BUX: new Int32Array(4), BUY: new Int32Array(4), BKAP: new Int32Array(4), BGAIN: new Int32Array(4),
     ALONG: new Uint8Array(4 * 128),
     FG: new Uint8Array(33 * 65),
+    bq: new Uint32Array([0x30000000, 0x90000000, 0xd0000000, 0x60000000, 0x00000000, 0x45000000, 0xb0000000]),
     bp: new Uint32Array([0x10000000, 0x80000000, 0x30000000, 0xe0000000, 0x55000000, 0x20000000, 0xa0000000, 0x66000000, 0xc0000000, 0x04000000]),
     bx: new Int32Array(5), by: new Int32Array(5), bi: new Int32Array(5), bs: new Int32Array(5),
     shipOn: 0, shipX: 0, shipDir: 1, shipOff: 14, shipAcc: 0, shipUs: 45000000,
@@ -220,21 +221,27 @@ export function update(dt, input, params) {
   const n = st.npan;
   const a0 = (p[0] >>> 20) & 4095;
   let flare = 0;
+  // the lens breathes a little in width, and each panel's glass clouds and clears on its own
+  const tq = (st.tanq * (256 + ((SIN[(st.bq[4] >>> 20) & 4095] * 70) >> 14))) >> 8;
+  // the ellipse the beams sweep is not quite fixed: the lantern sways on its tower
+  const fx = FPX + ((SIN[(st.bq[6] >>> 20) & 4095] * 14) >> 14);
+  const pe = st.perch + ((SIN[(st.bq[5] >>> 20) & 4095] * 9) >> 14);
   for (let i = 0; i < 4; i++) {
     if (i >= n) { st.BGAIN[i] = 0; continue; }
     const a = (a0 + ((i * 4096 / n) | 0) + ((SIN[(st.bp[i] >>> 20) & 4095] * 330) >> 14)) & 4095; // each panel sits a little off true
     const sf = SIN[a], cf = SIN[(a + 1024) & 4095]; // sin and cos of the beam's bearing
-    const dxs = (FPX * cf) >> 6, dys = (st.perch * sf) >> 6; // the picture's direction, Q8
+    const dxs = (fx * cf) >> 6, dys = (pe * sf) >> 6; // the picture's direction, Q8
     const n8 = isqrt(dxs * dxs + dys * dys);
     st.BUX[i] = ((dxs << 10) / n8) | 0;
     st.BUY[i] = ((dys << 10) / n8) | 0;
     // Henyey-Greenstein: a beam that points at you is seen almost head on
     const g = sf < 0 ? -sf : 0;
     const g2 = (g * g) >> 14, g4 = (g2 * g2) >> 14;
-    st.BKAP[i] = ((((FPX * st.tanq * 256) / n8) | 0) * (256 + ((g2 * 500) >> 14))) >> 8;
+    st.BKAP[i] = ((((FPX * tq * 256) / n8) | 0) * (256 + ((g2 * 500) >> 14))) >> 8;
     const ph = 170 + ((g2 * 110) >> 14) + ((g4 * 250) >> 14);
     if (g4 > flare) flare = g4;
-    st.BGAIN[i] = (((ph * (st.phi + 20)) >> 8) * (110 + ((st.tanq * 3) >> 2))) >> 8;
+    const gfq = 256 + ((SIN[(st.bq[i] >>> 20) & 4095] * 100) >> 14);
+    st.BGAIN[i] = (((((ph * (st.phi + 20)) >> 8) * (110 + ((st.tanq * 3) >> 2))) >> 8) * gfq) >> 8;
     const al = st.ALONG;
     for (let k = 0; k < 128; k++) {
       let den = n8 * 64 - k * sf;
@@ -252,6 +259,8 @@ export function update(dt, input, params) {
   // five banks of thicker fog that wander over the panel on their own slow ways
   const BR = [31, 47, 23, 53, 37, 61, 29, 43, 41, 59];
   for (let k = 0; k < 10; k++) st.bp[k] = (st.bp[k] + Math.imul(us, BR[k])) >>> 0;
+  const BQ = [253, 187, 148, 116, 100, 79, 61];
+  for (let k = 0; k < 7; k++) st.bq[k] = (st.bq[k] + Math.imul(us, BQ[k])) >>> 0;
   for (let k = 0; k < 5; k++) {
     const sa = SIN[(st.bp[2 * k] >>> 20) & 4095], sb = SIN[(st.bp[2 * k + 1] >>> 20) & 4095];
     st.bx[k] = 32 + ((sa * 38) >> 14);
