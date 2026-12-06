@@ -138,7 +138,7 @@
 
 - `patterns/<slug>.js` 와 `patterns/<slug>.h`. 새 작품이면 새로 내고, 이으면 고쳐요.
 - `works/<slug>/note.md` 와 `works/<slug>/sheet-<판>.png` 한 장.
-- 다시 지은 `index.html` 과 `README.md`, 새 갈래를 열면 `families.json` 한 줄.
+- 다시 지은 `index.html` 과 `measured.jsonl`, `README.md`, 새 갈래를 열면 `families.json` 한 줄.
 
 `git diff --stat origin/dev -- incoming/pattern-study` 에도 이것만 보여요. 작품 파일은 Aquarium 의 25 KB 보다 커져도 되고, 그러면 「가정」에 까닭을 적어요.
 
@@ -347,7 +347,7 @@ PR 하나에 새 패턴 셋 안팎이에요. 이미 있는 패턴과 같은 생�
 
 ### 나눠 만들기
 
-새 패턴을 여러 일꾼에게 나눠 맡겨도 돼요. 본체가 먼저 패턴마다 slug 와 갈래, 주제를 정해요. 새 갈래 줄을 `families.json` 에 넣어 커밋하고, 그 커밋에서 일꾼 규칙의 `git worktree` 길로 일꾼마다 폴더를 만들어요. 맡은 일꾼은 제 `patterns/<slug>.js` 만 고쳐요. `README.md` 와 `index.html` 은 일꾼 둘이 같이 고치면 겹치는 파일이라, 본체가 다 합친 뒤에 한 번 고쳐요.
+새 패턴을 여러 일꾼에게 나눠 맡겨도 돼요. 본체가 먼저 패턴마다 slug 와 갈래, 주제를 정해요. 새 갈래 줄을 `families.json` 에 넣어 커밋하고, 그 커밋에서 일꾼 규칙의 `git worktree` 길로 일꾼마다 폴더를 만들어요. 맡은 일꾼은 제 `patterns/<slug>.js` 만 고쳐요. `README.md` 와 `index.html`, `measured.jsonl` 은 일꾼 둘이 같이 고치면 겹치는 파일이라, 본체가 다 합친 뒤에 한 번 고쳐요. 일꾼이 돌리는 `--only` 는 `measured.jsonl` 을 건드리지 않아요.
 
 worktree 에는 `web/node_modules` 가 없어요. 1.2 GB 라서 `npm ci` 를 다시 돌리지 말고 본체의 것을 링크로 이어요. `web/.gitignore` 의 `/node_modules` 가 링크도 가려서 `git status` 에 뜨지 않아요.
 
@@ -474,7 +474,7 @@ python3 firmware/toolchain/build_module.py --out /tmp/tide /tmp/tide/tide-pool
 
 ### 하는 것
 
-`patterns/` 의 새 파일(331판부터는 `.js` 와 `.h` 둘씩)과 글이 고치라고 한 파일, 다시 지은 `index.html`, `README.md`, 새 갈래를 열 때의 `families.json` 줄이에요.
+`patterns/` 의 새 파일(331판부터는 `.js` 와 `.h` 둘씩)과 글이 고치라고 한 파일, 다시 지은 `index.html` 과 `measured.jsonl`, `README.md`, 새 갈래를 열 때의 `families.json` 줄이에요.
 
 ### 안 하는 것
 
@@ -487,18 +487,18 @@ python3 firmware/toolchain/build_module.py --out /tmp/tide /tmp/tide/tide-pool
 
 ### 증거
 
-`web/` 에서 돌려요. `--check` 는 모든 패턴을 돌려요. 47개에 1분 50초였고, 패턴 수만큼 늘어요.
+`web/` 에서 돌려요. `study.ts` 는 `measured.jsonl` 이 잰 뒤로 `.js` 나 `.h` 가 바뀐 패턴만 다시 재고, 나머지 값은 그 파일에서 가져와요. 354판 Magnetic Zenith 를 1,909개 위에 더할 때 `index.html` 을 쓰기까지 10초, `--check --gaps` 가 6.5초였어요. 표 아래 `measured 1 in 0m 03s, 1909 from measured.jsonl` 줄이 몇 개를 쟀는지 말해요. 모든 패턴을 다시 재는 `--all` 은 1,909개에 4코어로 42분이라 바퀴는 쓰지 않아요. 재는 도구(`tools/measured.ts` 의 `MEASURING`)가 바뀌면 기본 실행도 모든 패턴을 다시 재요. 그때는 저절로 코어마다 프로세스 하나씩 나눠 재요. `measured.jsonl` 이 merge 에서 겹치면 어느 쪽을 골라도 돼요. 그다음 `study.ts` 를 돌리면 맞지 않는 줄만 다시 재요.
 
 ```sh
 npm ci                                                                  # 설치 스크립트에서 서면 --ignore-scripts
 npx tsx ../incoming/pattern-study/tools/study.ts --only tide-pool       # 만드는 동안, 그 패턴만
-npx tsx ../incoming/pattern-study/tools/study.ts                        # 새 패턴이 다 들어가면 한 번: index.html
+npx tsx ../incoming/pattern-study/tools/study.ts                        # 새 패턴이 다 들어가면 한 번: 바뀐 패턴만 재고 index.html
 npx tsx ../incoming/pattern-study/tools/study.ts --check --gaps         # 마지막: 아무것도 쓰지 않고 검사
 ```
 
-`--check` 의 표에서 이번 새 패턴의 줄과 331판부터는 그 아래 `twin` 줄, 끝 두 줄 `N of N patterns pass`, `index.html is up to date` 를 「증거」에 붙여요. 주제 1 로 만든 패턴은 겨눈 지도의 `--gaps` 줄을 만들기 전과 뒤로 붙여요. 뒤는 새 패턴이 다 들어간 다음에 재요. 다른 새 패턴이 축 끝을 늘이면 칸이 움직여요. 고른 칸이 줄에서 빠졌으면 새 패턴이 거기 선 거예요. 빠지지 않았으면 그림이나 노브 범위를 고쳐 다시 재요. 주제 4 로 만든 패턴은 표의 `thirds` 칸이 증거예요. 주제 8 의 패턴은 「창작자 방향」의 되풀이와 채움 값(recur, 채움, 마지막 4분의 1, 900초)을 같이 붙여요.
+`--check` 의 표에서 이번 새 패턴의 줄과 331판부터는 그 아래 `twin` 줄, 끝 세 줄 `N of N patterns pass`, `measured.jsonl is up to date`, `index.html is up to date` 를 「증거」에 붙여요. 주제 1 로 만든 패턴은 겨눈 지도의 `--gaps` 줄을 만들기 전과 뒤로 붙여요. 뒤는 새 패턴이 다 들어간 다음에 재요. 다른 새 패턴이 축 끝을 늘이면 칸이 움직여요. 고른 칸이 줄에서 빠졌으면 새 패턴이 거기 선 거예요. 빠지지 않았으면 그림이나 노브 범위를 고쳐 다시 재요. 주제 4 로 만든 패턴은 표의 `thirds` 칸이 증거예요. 주제 8 의 패턴은 「창작자 방향」의 되풀이와 채움 값(recur, 채움, 마지막 4분의 1, 900초)을 같이 붙여요.
 
-`git diff --stat origin/dev -- incoming/pattern-study` 에는 `patterns/` 의 이번 `.js` 와 `.h` 와 `README.md`, `index.html` 만 보여야 해요. 새 갈래를 열었으면 `families.json` 도 보여요.
+`git diff --stat origin/dev -- incoming/pattern-study` 에는 `patterns/` 의 이번 `.js` 와 `.h` 와 `README.md`, `index.html`, `measured.jsonl` 만 보여야 해요. 새 갈래를 열었으면 `families.json` 도 보여요.
 
 PR 의 GitHub 검사(`Drift checks` 도)가 빨가면 2분 점검이 머지하지 않아요. 그 바퀴가 고쳐요.
 
