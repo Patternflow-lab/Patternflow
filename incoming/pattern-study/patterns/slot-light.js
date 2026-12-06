@@ -89,6 +89,10 @@ for (let i = 0; i < 128; i++) {
   PROF[i] = (t * t) >> 6;
 }
 
+// the shade a wall takes by its depth, Q8, flat past 15 LEDs
+const SH = new Uint8Array(16);
+for (let i = 0; i < 16; i++) SH[i] = 255 - (i * 8 > 120 ? 120 : i * 8);
+
 // where the passage pinches by row: narrow at the sky, full below
 const PINCH = new Uint16Array(H);
 for (let y = 0; y < H; y++) {
@@ -164,6 +168,10 @@ function newState() {
     XL: new Int16Array(H * NL), XR: new Int16Array(H * NL),
     ENV: new Uint8Array(H),
     GM: new Uint8Array(W * H),
+    GR: new Uint8Array(H), // the rows a grain has touched this frame
+    KS: new Uint8Array(W), DS: new Uint8Array(W), // a row's layer and depth into it
+    RB: new Uint8Array(W * 3), // and its colours before they go to the panel
+    WB: new Int32Array(NL), PB: new Int32Array(NL), AH: new Int32Array(NL), CS: new Int32Array(NL),
   };
 }
 
@@ -296,6 +304,7 @@ export function draw(display, params) {
   const scy = st.cu, wamp = st.wamp, con = st.con, nf = st.nf;
   const hx = st.hx, hy = st.hy, slope = st.slope, bw = st.bw;
   const XL = st.XL, XR = st.XR, ENV = st.ENV;
+  const KS = st.KS, DS = st.DS, RB = st.RB, GR = st.GR, WB = st.WB, PB = st.PB, AH = st.AH, CS = st.CS;
   const wnx = st.nw[0] >>> 20, wny = st.nw[1] >>> 20;
   const yt = 4;
   const clk = st.clk;
@@ -340,6 +349,7 @@ export function draw(display, params) {
 
   const bi = st.suni, patchk = st.patch;
   const ambk = st.ambk, warm = st.warm;
+  const fw = st.fog;
   // the grains are splashed into a map of light first, and each LED takes what is on it
   const GM = st.GM;
   for (let i = 0; i < NG; i++) {
@@ -350,10 +360,12 @@ export function draw(display, params) {
     const fx = gx & 15, fy = gy & 15;
     const xbg = hx + (((hy - y0) * slope) >> 8);
     const ax = x0 - xbg < 0 ? xbg - x0 : x0 - xbg;
-    const wd = bw + ((hy - y0) >> 5) + (st.fog >> 4);
+    const wd = bw + ((hy - y0) >> 5) + (fw >> 4);
     if (ax >= wd) continue;
     const u = ((ax * 127) / wd) | 0;
     const lit = (PROF[u] * bi * clk) >> 16;
+    GR[y0] = 1;
+    GR[y0 + 1] = 1;
     for (let q = 0; q < 4; q++) {
       const wx = q & 1 ? fx : 16 - fx, wy = q & 2 ? fy : 16 - fy;
       const a = (wx * wy * lit) >> 8;
@@ -364,36 +376,67 @@ export function draw(display, params) {
   }
 
   const sky = [214, 230, 255];
+  const wamp4 = wamp >> 2, con4 = con >> 2;
+  const warm2 = warm + 20 > 255 ? 255 : warm + 20;
+  for (let k = 0; k < NL; k++) CS[k] = (scy * CUK[k]) >> 6;
   for (let y = 0; y < H; y++) {
     const rb = y * NL;
     const dy2 = (y - hy) * (y - hy) * 3;
     const hf = (HF[y] * ambk) >> 8;
     const Y = (y << 4) + off;
+    // which layer each LED of the row is in, and how far into it. The nearest wins.
+    KS.fill(255);
+    let xl = 0;
+    for (let q = 0; q < NL; q++) {
+      const e = XL[rb + q];
+      for (; xl < e && xl < W; xl++) {
+        KS[xl] = q;
+        DS[xl] = e - xl;
+      }
+    }
+    let xr = W - 1, prm = 1000;
+    for (let q = 0; q < NL; q++) {
+      const e = XR[rb + q];
+      if (e < prm) {
+        prm = e;
+        for (; xr > e; xr--) {
+          if (KS[xr] > q) {
+            KS[xr] = q;
+            DS[xr] = xr - e;
+          }
+        }
+      }
+    }
+    for (let k = 0; k < NL; k++) {
+      WB[k] = (Y >> 1) * 5 + k * 600;
+      PB[k] = ((Y * 3) >> 4) + k * 70;
+      AH[k] = (AMB[k] * hf) >> 8;
+    }
     // the beam on this row
     const inBeam = y >= yt && y <= hy;
     const xb = hx + (((hy - y) * slope) >> 8);
+    const wd = bw + ((hy - y) >> 5) + (fw >> 4);
+    const bx0 = inBeam ? xb - wd + 1 : 1000, bx1 = inBeam ? xb + wd - 1 : -1000;
     const env = ENV[y];
-    const fw = st.fog;
+    const gpr = dy2 < 1024;
+    const fr = y >= 113;
+    // the far wall's light on this row
+    const fL0 = y < 14 ? 255 - y * 8 : 143 - (((y - 14) * 70) >> 6);
+    const fL = (fL0 * (200 + (clk >> 3))) >> 8;
+    const sw = y < 40 ? 200 - y * 5 : 0;
+    const fph = y * scy, fsx = (Y >> 1) * 3;
     for (let x = 0; x < W; x++) {
-      // which layer's wall this is, and how far into it
-      let k = -1, d = 0, k0 = 0;
-      for (let q = 0; q < NL; q++) {
-        if (x < XL[rb + q]) {
-          k = q;
-          d = XL[rb + q] - x;
-          break;
-        }
-        if (x > XR[rb + q]) {
-          k = q;
-          d = x - XR[rb + q];
-          break;
-        }
-      }
+      const k = KS[x] === 255 ? -1 : KS[x];
+      const d = DS[x];
       let r, g, b;
-      const gi = ((x - hx) * (x - hx) * 2 + dy2) >> 2;
-      const gl = (GL[gi > 255 ? 255 : gi] * patchk) >> 8;
-      const dxc = x - 32 < 0 ? 32 - x : x - 32;
-      if (y >= 113 + ((dxc * dxc) >> 6)) {
+      let gl = 0;
+      if (gpr) {
+        const t = (x - hx) * (x - hx) * 2 + dy2;
+        if (t < 1024) gl = (GL[t >> 2] * patchk) >> 8;
+      }
+      let dxc = 0;
+      if (fr) dxc = x - 32 < 0 ? 32 - x : x - 32;
+      if (fr && y >= 113 + ((dxc * dxc) >> 6)) {
         // the sand floor
         const ph = (y * 22 + ((SIN[(x * 43 + y * 9) & 4095] * 30) >> 14)) & 255;
         const alb = 205 + (ALBT[ph] >> 2);
@@ -404,15 +447,12 @@ export function draw(display, params) {
         r = RAMP[ri]; g = RAMP[ri + 1]; b = RAMP[ri + 2];
       } else if (k < 0) {
         // the far wall at the end of the passage, banded across
-        const ph = (y * scy + ((SIN[(x * 29 + (Y >> 1) * 3) & 4095] * (wamp >> 2)) >> 14)) & 255;
-        const alb = 255 - ((ALBT[ph] * (con >> 2)) >> 8);
-        let L = y < 14 ? 255 - y * 8 : 143 - (((y - 14) * 70) >> 6);
-        L = (L * (200 + (clk >> 3))) >> 8;
-        L = (((L + (gl >> 1)) * alb) >> 8);
+        const ph = (fph + ((SIN[(x * 29 + fsx) & 4095] * wamp4) >> 14)) & 255;
+        const alb = 255 - ((ALBT[ph] * con4) >> 8);
+        let L = (((fL + (gl >> 1)) * alb) >> 8);
         if (L > 255) L = 255;
-        const ri = ((L * (warm + 20 > 255 ? 255 : warm + 20)) >> 8) * 3;
+        const ri = ((L * warm2) >> 8) * 3;
         r = RAMP[ri]; g = RAMP[ri + 1]; b = RAMP[ri + 2];
-        const sw = y < 40 ? 200 - y * 5 : 0;
         if (sw > 0) {
           r = (r * (256 - sw) + sky[0] * sw) >> 8;
           g = (g * (256 - sw) + sky[1] * sw) >> 8;
@@ -420,51 +460,56 @@ export function draw(display, params) {
         }
       } else {
         // a wall: bands that run with the edge, bent by the swirl of the rock
-        const wr = SIN[((Y >> 1) * 5 + d * 59 + k * 600) & 4095];
-        const ph = (d * ((scy * CUK[k]) >> 6) + ((Y * 3) >> 4) + ((wr * wamp) >> 14) + k * 70) & 255;
+        const wr = SIN[(WB[k] + d * 59) & 4095];
+        const ph = (d * CS[k] + PB[k] + ((wr * wamp) >> 14)) & 255;
         const alb = 255 - ((ALBT[ph] * con) >> 8);
-        const sh = 255 - (d * 8 > 120 ? 120 : d * 8);
-        let L = (((((AMB[k] * hf) >> 8) * sh) >> 8) + gl + (d < 3 ? (3 - d) * (k + 1) * 6 : 0)) * alb >> 8;
+        const sh = SH[d > 15 ? 15 : d];
+        let L = (((AH[k] * sh) >> 8) + gl + (d < 3 ? (3 - d) * (k + 1) * 6 : 0)) * alb >> 8;
         L = (L * exp) >> 8;
         if (L > 255) L = 255;
         const ri = ((L * warm) >> 8) * 3;
         r = RAMP[ri]; g = RAMP[ri + 1]; b = RAMP[ri + 2];
       }
-      // sand in the air: a warm fog, hottest by the shaft, over everything but the nearest wall
-      if (fw && k !== 0) {
+      RB[x * 3] = r; RB[x * 3 + 1] = g; RB[x * 3 + 2] = b;
+    }
+    // sand in the air: a warm fog, hottest by the shaft, over everything but the nearest wall
+    if (fw) {
+      for (let x = 0; x < W; x++) {
+        if (KS[x] === 0) continue;
         const pr = 100 - ((x - xb < 0 ? xb - x : x - xb) << 2);
         const fi = (150 + (pr > 0 ? pr >> 1 : 0)) * 3;
-        r = (r * (256 - fw) + RAMP[fi] * fw) >> 8;
-        g = (g * (256 - fw) + RAMP[fi + 1] * fw) >> 8;
-        b = (b * (256 - fw) + RAMP[fi + 2] * fw) >> 8;
+        RB[x * 3] = (RB[x * 3] * (256 - fw) + RAMP[fi] * fw) >> 8;
+        RB[x * 3 + 1] = (RB[x * 3 + 1] * (256 - fw) + RAMP[fi + 1] * fw) >> 8;
+        RB[x * 3 + 2] = (RB[x * 3 + 2] * (256 - fw) + RAMP[fi + 2] * fw) >> 8;
       }
-      // the shaft, in front of everything but the nearest wall
-      if (inBeam && (k !== 0)) {
-        const ax = x - xb < 0 ? xb - x : x - xb;
-        const wd = bw + ((hy - y) >> 5) + (st.fog >> 4);
-        if (ax < wd) {
-          const u = (ax * 127) / wd | 0;
-          const nz = (NZ[((y * 1 - (wny >> 3)) & 63) * 64 + ((x + (wnx >> 4)) & 63)] + NZ[((((y * 2 - (wny >> 2)) >> 0) & 63) * 64) + (((x * 2) + (wnx >> 3)) & 63)]) >> 1;
-          let hz = (env * (96 + nz)) >> 8;
-          hz = (hz * PROF[u]) >> 8;
-          hz = (hz * bi * clk) >> 13;
-          if (hz > 255) hz = 255;
-          const br = (hz * 255) >> 8, bg = (hz * 224) >> 8, bb = (hz * 160) >> 8;
-          r = 255 - (((255 - r) * (255 - br)) >> 8);
-          g = 255 - (((255 - g) * (255 - bg)) >> 8);
-          b = 255 - (((255 - b) * (255 - bb)) >> 8);
-        }
-      }
-      const gm = GM[y * W + x];
-      if (gm) {
-        GM[y * W + x] = 0;
-        if (k !== 0) {
-          r = 255 - (((255 - r) * (255 - gm)) >> 8);
-          g = 255 - (((255 - g) * (255 - ((gm * 232) >> 8))) >> 8);
-          b = 255 - (((255 - b) * (255 - ((gm * 190) >> 8))) >> 8);
-        }
-      }
-      display.setPixel(x, y, r, g, b);
     }
+    // the shaft, in front of everything but the nearest wall
+    for (let x = bx0 < 0 ? 0 : bx0, xz = bx1 > W - 1 ? W - 1 : bx1; x <= xz; x++) {
+      if (KS[x] === 0) continue;
+      const ax = x - xb < 0 ? xb - x : x - xb;
+      const u = (ax * 127) / wd | 0;
+      const nz = (NZ[((y * 1 - (wny >> 3)) & 63) * 64 + ((x + (wnx >> 4)) & 63)] + NZ[((((y * 2 - (wny >> 2)) >> 0) & 63) * 64) + (((x * 2) + (wnx >> 3)) & 63)]) >> 1;
+      let hz = (env * (96 + nz)) >> 8;
+      hz = (hz * PROF[u]) >> 8;
+      hz = (hz * bi * clk) >> 13;
+      if (hz > 255) hz = 255;
+      const br = (hz * 255) >> 8, bg = (hz * 224) >> 8, bb = (hz * 160) >> 8;
+      RB[x * 3] = 255 - (((255 - RB[x * 3]) * (255 - br)) >> 8);
+      RB[x * 3 + 1] = 255 - (((255 - RB[x * 3 + 1]) * (255 - bg)) >> 8);
+      RB[x * 3 + 2] = 255 - (((255 - RB[x * 3 + 2]) * (255 - bb)) >> 8);
+    }
+    if (GR[y]) {
+      for (let x = 0; x < W; x++) {
+        const gm = GM[y * W + x];
+        if (!gm) continue;
+        GM[y * W + x] = 0;
+        if (KS[x] === 0) continue;
+        RB[x * 3] = 255 - (((255 - RB[x * 3]) * (255 - gm)) >> 8);
+        RB[x * 3 + 1] = 255 - (((255 - RB[x * 3 + 1]) * (255 - ((gm * 232) >> 8))) >> 8);
+        RB[x * 3 + 2] = 255 - (((255 - RB[x * 3 + 2]) * (255 - ((gm * 190) >> 8))) >> 8);
+      }
+    }
+    for (let x = 0; x < W; x++) display.setPixel(x, y, RB[x * 3], RB[x * 3 + 1], RB[x * 3 + 2]);
+    GR[y] = 0;
   }
 }

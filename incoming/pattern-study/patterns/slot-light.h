@@ -101,6 +101,10 @@ static uint16_t gp[NG];
 static int16_t XL[H * NL], XR[H * NL];
 static uint8_t ENV[H];
 static uint8_t GM[W * H];
+static uint8_t GR[H];     // the rows a grain has touched this frame
+static uint8_t KS[W], DS[W];  // a row's layer and its depth into it
+static uint8_t RB[W * 3];     // and its colours before they go to the panel
+static uint8_t SH[16];    // the shade a wall takes by depth, flat past 15 LEDs
 
 void setup() {
   for (int i = 0; i < 2048; i++) {
@@ -169,6 +173,8 @@ void setup() {
   clt = 70000000;
   clk = 256;
   memset(GM, 0, sizeof(GM));
+  memset(GR, 0, sizeof(GR));
+  for (int i = 0; i < 16; i++) SH[i] = (uint8_t)(255 - (i * 8 > 120 ? 120 : i * 8));
 }
 
 static void spawn(int i, bool anywhere) {
@@ -338,6 +344,7 @@ void draw() {
   }
 
   const int bi = suni, patchk = patch;
+  const int fw = fog;
   // the grains are splashed into a map of light first, and each LED takes what is on it
   for (int i = 0; i < NG; i++) {
     if (gl[i] <= 0) continue;
@@ -347,10 +354,12 @@ void draw() {
     const int fx = px & 15, fy = py & 15;
     const int xbg = hx + (((hy - y0) * slope) >> 8);
     const int ax = iabs(x0 - xbg);
-    const int wd = bw + ((hy - y0) >> 5) + (fog >> 4);
+    const int wd = bw + ((hy - y0) >> 5) + (fw >> 4);
     if (ax >= wd) continue;
     const int u = (ax * 127) / wd;
     const int lit = (PROF[u] * bi * clk) >> 16;
+    GR[y0] = 1;
+    GR[y0 + 1] = 1;
     for (int q = 0; q < 4; q++) {
       const int wx = (q & 1) ? fx : 16 - fx, wy = (q & 2) ? fy : 16 - fy;
       const int a = (wx * wy * lit) >> 8;
@@ -360,34 +369,66 @@ void draw() {
     }
   }
 
+  const int wamp4 = wamp >> 2, con4 = con >> 2;
+  const int warm2 = warm + 20 > 255 ? 255 : warm + 20;
+  int WB[NL], PB[NL], AH[NL], CS[NL];
+  for (int k = 0; k < NL; k++) CS[k] = (scy * CUK[k]) >> 6;
   for (int y = 0; y < H; y++) {
     const int rb = y * NL;
     const int dy2 = (y - hy) * (y - hy) * 3;
     const int hf = (HF[y] * ambk) >> 8;
     const int Y = (y << 4) + off;
-    const bool inBeam = y >= yt && y <= hy;
-    const int xb = hx + (((hy - y) * slope) >> 8);
-    const int env = ENV[y];
-    const int fw = fog;
-    for (int x = 0; x < W; x++) {
-      int k = -1, d = 0;
-      for (int q = 0; q < NL; q++) {
-        if (x < XL[rb + q]) {
-          k = q;
-          d = XL[rb + q] - x;
-          break;
-        }
-        if (x > XR[rb + q]) {
-          k = q;
-          d = x - XR[rb + q];
-          break;
+    // which layer each LED of the row is in, and how far into it. The nearest wins.
+    memset(KS, 255, sizeof(KS));
+    int xl = 0;
+    for (int q = 0; q < NL; q++) {
+      const int e = XL[rb + q];
+      for (; xl < e && xl < W; xl++) {
+        KS[xl] = (uint8_t)q;
+        DS[xl] = (uint8_t)(e - xl);
+      }
+    }
+    int xr = W - 1, prm = 1000;
+    for (int q = 0; q < NL; q++) {
+      const int e = XR[rb + q];
+      if (e < prm) {
+        prm = e;
+        for (; xr > e; xr--) {
+          if (KS[xr] > q) {
+            KS[xr] = (uint8_t)q;
+            DS[xr] = (uint8_t)(xr - e);
+          }
         }
       }
+    }
+    for (int k = 0; k < NL; k++) {
+      WB[k] = (Y >> 1) * 5 + k * 600;
+      PB[k] = ((Y * 3) >> 4) + k * 70;
+      AH[k] = (AMB[k] * hf) >> 8;
+    }
+    const bool inBeam = y >= yt && y <= hy;
+    const int xb = hx + (((hy - y) * slope) >> 8);
+    const int wd = bw + ((hy - y) >> 5) + (fw >> 4);
+    const int bx0 = inBeam ? xb - wd + 1 : 1000, bx1 = inBeam ? xb + wd - 1 : -1000;
+    const int env = ENV[y];
+    const bool gpr = dy2 < 1024;
+    const bool fr = y >= 113;
+    const int fL0 = y < 14 ? 255 - y * 8 : 143 - (((y - 14) * 70) >> 6);
+    const int fL = (fL0 * (200 + (clk >> 3))) >> 8;
+    const int sw = y < 40 ? 200 - y * 5 : 0;
+    const int fph = y * scy, fsx = (Y >> 1) * 3;
+    for (int x = 0; x < W; x++) {
+      const int k = KS[x] == 255 ? -1 : KS[x];
+      const int d = DS[x];
       int r, g, b;
-      const int gi = ((x - hx) * (x - hx) * 2 + dy2) >> 2;
-      const int glw = (GL[gi > 255 ? 255 : gi] * patchk) >> 8;
-      const int dxc = iabs(x - 32);
-      if (y >= 113 + ((dxc * dxc) >> 6)) {
+      int glw = 0;
+      if (gpr) {
+        const int t = (x - hx) * (x - hx) * 2 + dy2;
+        if (t < 1024) glw = (GL[t >> 2] * patchk) >> 8;
+      }
+      int dxc = 0;
+      if (fr) dxc = iabs(x - 32);
+      if (fr && y >= 113 + ((dxc * dxc) >> 6)) {
         // the sand floor
         const int ph = (y * 22 + ((SIN[(x * 43 + y * 9) & 4095] * 30) >> 14)) & 255;
         const int alb = 205 + (ALBT[ph] >> 2);
@@ -398,15 +439,12 @@ void draw() {
         r = RAMP[ri]; g = RAMP[ri + 1]; b = RAMP[ri + 2];
       } else if (k < 0) {
         // the far wall at the end of the passage, banded across
-        const int ph = (y * scy + ((SIN[(x * 29 + (Y >> 1) * 3) & 4095] * (wamp >> 2)) >> 14)) & 255;
-        const int alb = 255 - ((ALBT[ph] * (con >> 2)) >> 8);
-        int L = y < 14 ? 255 - y * 8 : 143 - (((y - 14) * 70) >> 6);
-        L = (L * (200 + (clk >> 3))) >> 8;
-        L = (((L + (glw >> 1)) * alb) >> 8);
+        const int ph = (fph + ((SIN[(x * 29 + fsx) & 4095] * wamp4) >> 14)) & 255;
+        const int alb = 255 - ((ALBT[ph] * con4) >> 8);
+        int L = (((fL + (glw >> 1)) * alb) >> 8);
         if (L > 255) L = 255;
-        const int ri = ((L * (warm + 20 > 255 ? 255 : warm + 20)) >> 8) * 3;
+        const int ri = ((L * warm2) >> 8) * 3;
         r = RAMP[ri]; g = RAMP[ri + 1]; b = RAMP[ri + 2];
-        const int sw = y < 40 ? 200 - y * 5 : 0;
         if (sw > 0) {
           r = (r * (256 - sw) + SKY[0] * sw) >> 8;
           g = (g * (256 - sw) + SKY[1] * sw) >> 8;
@@ -414,53 +452,58 @@ void draw() {
         }
       } else {
         // a wall: bands that run with the edge, bent by the swirl of the rock
-        const int wr = SIN[((Y >> 1) * 5 + d * 59 + k * 600) & 4095];
-        const int ph = (d * ((scy * CUK[k]) >> 6) + ((Y * 3) >> 4) + ((wr * wamp) >> 14) + k * 70) & 255;
+        const int wr = SIN[(WB[k] + d * 59) & 4095];
+        const int ph = (d * CS[k] + PB[k] + ((wr * wamp) >> 14)) & 255;
         const int alb = 255 - ((ALBT[ph] * con) >> 8);
-        const int sh = 255 - (d * 8 > 120 ? 120 : d * 8);
-        int L = (((((AMB[k] * hf) >> 8) * sh) >> 8) + glw + (d < 3 ? (3 - d) * (k + 1) * 6 : 0)) * alb >> 8;
+        const int sh = SH[d > 15 ? 15 : d];
+        int L = (((AH[k] * sh) >> 8) + glw + (d < 3 ? (3 - d) * (k + 1) * 6 : 0)) * alb >> 8;
         L = (L * ex) >> 8;
         if (L > 255) L = 255;
         const int ri = ((L * warm) >> 8) * 3;
         r = RAMP[ri]; g = RAMP[ri + 1]; b = RAMP[ri + 2];
       }
-      // sand in the air: a warm fog, hottest by the shaft, over everything but the nearest wall
-      if (fw && k != 0) {
+      RB[x * 3] = (uint8_t)r; RB[x * 3 + 1] = (uint8_t)g; RB[x * 3 + 2] = (uint8_t)b;
+    }
+    // sand in the air: a warm fog, hottest by the shaft, over everything but the nearest wall
+    if (fw) {
+      for (int x = 0; x < W; x++) {
+        if (KS[x] == 0) continue;
         const int pr = 100 - (iabs(x - xb) << 2);
         const int fi = (150 + (pr > 0 ? pr >> 1 : 0)) * 3;
-        r = (r * (256 - fw) + RAMP[fi] * fw) >> 8;
-        g = (g * (256 - fw) + RAMP[fi + 1] * fw) >> 8;
-        b = (b * (256 - fw) + RAMP[fi + 2] * fw) >> 8;
+        RB[x * 3] = (uint8_t)((RB[x * 3] * (256 - fw) + RAMP[fi] * fw) >> 8);
+        RB[x * 3 + 1] = (uint8_t)((RB[x * 3 + 1] * (256 - fw) + RAMP[fi + 1] * fw) >> 8);
+        RB[x * 3 + 2] = (uint8_t)((RB[x * 3 + 2] * (256 - fw) + RAMP[fi + 2] * fw) >> 8);
       }
-      // the shaft, in front of everything but the nearest wall
-      if (inBeam && k != 0) {
-        const int ax = iabs(x - xb);
-        const int wd = bw + ((hy - y) >> 5) + (fog >> 4);
-        if (ax < wd) {
-          const int u = (ax * 127) / wd;
-          const int nz = (NZ[((y - (wny >> 3)) & 63) * 64 + ((x + (wnx >> 4)) & 63)] +
-                          NZ[((((y * 2 - (wny >> 2))) & 63) * 64) + (((x * 2) + (wnx >> 3)) & 63)]) >> 1;
-          int hz = (env * (96 + nz)) >> 8;
-          hz = (hz * PROF[u]) >> 8;
-          hz = (hz * bi * clk) >> 13;
-          if (hz > 255) hz = 255;
-          const int br = (hz * 255) >> 8, bg = (hz * 224) >> 8, bb = (hz * 160) >> 8;
-          r = 255 - (((255 - r) * (255 - br)) >> 8);
-          g = 255 - (((255 - g) * (255 - bg)) >> 8);
-          b = 255 - (((255 - b) * (255 - bb)) >> 8);
-        }
-      }
-      const int gm = GM[y * W + x];
-      if (gm) {
-        GM[y * W + x] = 0;
-        if (k != 0) {
-          r = 255 - (((255 - r) * (255 - gm)) >> 8);
-          g = 255 - (((255 - g) * (255 - ((gm * 232) >> 8))) >> 8);
-          b = 255 - (((255 - b) * (255 - ((gm * 190) >> 8))) >> 8);
-        }
-      }
-      PFCanvas::setPixel(x, y, (uint8_t)r, (uint8_t)g, (uint8_t)b);
     }
+    // the shaft, in front of everything but the nearest wall
+    for (int x = bx0 < 0 ? 0 : bx0, xz = bx1 > W - 1 ? W - 1 : bx1; x <= xz; x++) {
+      if (KS[x] == 0) continue;
+      const int ax = iabs(x - xb);
+      const int u = (ax * 127) / wd;
+      const int nz = (NZ[((y - (wny >> 3)) & 63) * 64 + ((x + (wnx >> 4)) & 63)] +
+                      NZ[((((y * 2 - (wny >> 2))) & 63) * 64) + (((x * 2) + (wnx >> 3)) & 63)]) >> 1;
+      int hz = (env * (96 + nz)) >> 8;
+      hz = (hz * PROF[u]) >> 8;
+      hz = (hz * bi * clk) >> 13;
+      if (hz > 255) hz = 255;
+      const int br = (hz * 255) >> 8, bg = (hz * 224) >> 8, bb = (hz * 160) >> 8;
+      RB[x * 3] = (uint8_t)(255 - (((255 - RB[x * 3]) * (255 - br)) >> 8));
+      RB[x * 3 + 1] = (uint8_t)(255 - (((255 - RB[x * 3 + 1]) * (255 - bg)) >> 8));
+      RB[x * 3 + 2] = (uint8_t)(255 - (((255 - RB[x * 3 + 2]) * (255 - bb)) >> 8));
+    }
+    if (GR[y]) {
+      for (int x = 0; x < W; x++) {
+        const int gm = GM[y * W + x];
+        if (!gm) continue;
+        GM[y * W + x] = 0;
+        if (KS[x] == 0) continue;
+        RB[x * 3] = (uint8_t)(255 - (((255 - RB[x * 3]) * (255 - gm)) >> 8));
+        RB[x * 3 + 1] = (uint8_t)(255 - (((255 - RB[x * 3 + 1]) * (255 - ((gm * 232) >> 8))) >> 8));
+        RB[x * 3 + 2] = (uint8_t)(255 - (((255 - RB[x * 3 + 2]) * (255 - ((gm * 190) >> 8))) >> 8));
+      }
+    }
+    for (int x = 0; x < W; x++) PFCanvas::setPixel(x, y, RB[x * 3], RB[x * 3 + 1], RB[x * 3 + 2]);
+    GR[y] = 0;
   }
   PFCanvas::present();
 }
