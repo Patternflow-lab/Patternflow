@@ -848,5 +848,6 @@
   "nightpass": { "label": "궤도의 밤", "color": "#e8863a" },
   "uvmineral": { "label": "자외선 광물", "color": "#a24dff" },
   "slotlight": { "label": "슬롯 협곡 햇살", "color": "#ff7a3d" },
-  "opal": { "label": "오팔 유색", "color": "#4de3b8" }
+  "opal": { "label": "오팔 유색", "color": "#4de3b8" },
+  "sparktest": { "label": "그라인더 불꽃 시험", "color": "#ffb02e" }
 }
