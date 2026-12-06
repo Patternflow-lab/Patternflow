@@ -248,7 +248,7 @@ static void tables(int us) {
     if (rf > 255) rf = 255;
     FLT[w] = (uint8_t)((rf * GR[g]) >> 8);
     const int pg = (((rf * PGN[m]) >> 8) * GR[g]) >> 8;
-    PGT[w] = (uint8_t)imin(255, (pg * ag) >> 7);
+    PGT[w] = (uint8_t)imin(255, (pg * ag) >> 6);
     DECT[w] = (uint8_t)dc[TCL[m]];
     LKT[w] = (uint8_t)((RLT[m] * SH[g]) >> 8);
     for (int c = 0; c < 3; c++) AMB[w * 3 + c] = (uint8_t)((((DCOL[m * 3 + c] * day) >> 8) * SH[g]) >> 8);

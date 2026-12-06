@@ -338,7 +338,7 @@ function tables(st, us) {
     if (rf > 255) rf = 255;
     FLT[w] = (rf * GR[g]) >> 8;
     const pg = (((rf * PGN[m]) >> 8) * GR[g]) >> 8;
-    PGT[w] = Math.min(255, (pg * ag) >> 7);
+    PGT[w] = Math.min(255, (pg * ag) >> 6);
     DECT[w] = dc[TCL[m]];
     LKT[w] = (RLT[m] * SH[g]) >> 8;
     for (let c = 0; c < 3; c++) AMB[w * 3 + c] = (((DCOL[m * 3 + c] * day) >> 8) * SH[g]) >> 8;
