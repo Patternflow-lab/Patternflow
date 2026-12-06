@@ -287,6 +287,8 @@ function newState() {
     hk: 15,
     lsc: 143,
     lay: 64,
+    sk: 0,
+    gw: 0,
     mean: 2304,
     icek: 128,
     of1: 0,
@@ -343,7 +345,7 @@ function setKnobs(st, kv) {
   const q1 = Math.floor((k1 + 1) * 128);
   st.lsc = 30 + ((q1 * 226) >> 8);
   st.lay = (q1 * q1) >> 8;
-  st.mean = Math.floor(k2 * 1792) - 1280;
+  st.mean = k2 <= 2 ? Math.floor(k2 * 1920) - 1536 : 2304 + Math.floor((k2 - 2) * 3968);
   st.icek = Math.floor((k3 + 1) * 128);
   st.hk = Math.floor(k4 * 256) & 255;
 }
@@ -377,6 +379,9 @@ function step() {
   st.tc[0] = 256;
   st.tc[1] = 150 + ((wsun * 106) >> 8);
   st.tc[2] = 70 + ((wsun * 170) >> 8);
+  st.sk = ((elev - 144) * 20) >> 8; // the sky's warm band follows the Sun up and down
+  const g2 = elev < 0 ? 0 : elev > 640 ? 640 : elev;
+  st.gw = (g2 * 12) >> 9; // a higher Sun lays a wider road
   st.gs = elev + 80;
   st.gs = st.gs < 0 ? 0 : st.gs > 256 ? 256 : st.gs;
   st.gcol[0] = (256 * st.tc[0]) >> 8;
@@ -523,7 +528,12 @@ function chanRow(c, y) {
   if (sea) {
     if (si < HS) si = HS;
   } else if (si >= HS) si = HS - 1;
-  const base = GRAD[c][si];
+  let gi = si;
+  if (!sea) {
+    gi += S.sk;
+    gi = gi < 0 ? 0 : gi > HS - 1 ? HS - 1 : gi;
+  }
+  const base = GRAD[c][gi];
   const o0 = y * W * 3 + c;
   const dy4 = (s - st.ysq) >> 4;
   const fSun = !sea && dy4 < 448 && dy4 > -448;
@@ -610,12 +620,12 @@ function chanRow(c, y) {
         v += (((n * seaw) >> 8) * ((lit * sc) >> 8)) >> 9;
       }
       if (st.gs > 0) {
-        const pw = 3 + (sdepth >> 2);
+        const pw = 3 + (sdepth >> 2) + st.gw;
         if (ad < pw) {
           const nz = NZ2[(((si + (st.age >> 1)) & 127) << 6) | (((xx >> 1) + (st.age >> 4)) & 63)];
           const pg = (PATH[Math.min(63, ad * 2)] * st.gs) >> 8;
           v += (pg * glc) >> 10;
-          const thr = 170 + ad * 7;
+          const thr = 170 + ad * 7 - st.gw;
           if (nz > thr) v += ((((nz - thr) * glc) >> 6) * st.gs) >> 8;
         }
       }

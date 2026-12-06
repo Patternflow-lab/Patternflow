@@ -103,7 +103,7 @@ bool built = false;
 int acc = 0;
 int age = 0;
 int wf[NW], wt[NW], wk[NW], wd[NW];
-int hk = 15, lsc = 143, lay = 64, mean = 2304, icek = 128;
+int hk = 15, lsc = 143, lay = 64, sk = 0, gw = 0, mean = 2304, icek = 128;
 int of1 = 0, of2 = 0, ofc = 0;
 int far_[3], near_[3], rim_[3], cd_[4][3], cl_[4][3], sea_[3], glit_[3], gcol_[3], tc_[3] = {256, 256, 256};
 int gs = 256, ysq = 0, xsq = 0, palHk = -1;
@@ -308,7 +308,7 @@ void setKnobs(float k1, float k2, float k3, float k4) {
   const int q1 = PFMath::ifloor((k1 + 1.0f) * 128.0f);
   lsc = 30 + ((q1 * 226) >> 8);
   lay = (q1 * q1) >> 8;
-  mean = PFMath::ifloor(k2 * 1792.0f) - 1280;
+  mean = k2 <= 2.0f ? PFMath::ifloor(k2 * 1920.0f) - 1536 : 2304 + PFMath::ifloor((k2 - 2.0f) * 3968.0f);
   icek = PFMath::ifloor((k3 + 1.0f) * 128.0f);
   hk = PFMath::ifloor(k4 * 256.0f) & 255;
 }
@@ -361,6 +361,9 @@ void step() {
   tc_[0] = 256;
   tc_[1] = 150 + ((wsun * 106) >> 8);
   tc_[2] = 70 + ((wsun * 170) >> 8);
+  sk = ((elev - 144) * 20) >> 8;
+  const int g2 = elev < 0 ? 0 : elev > 640 ? 640 : elev;
+  gw = (g2 * 12) >> 9;
   gs = elev + 80;
   gs = gs < 0 ? 0 : gs > 256 ? 256 : gs;
   gcol_[0] = (256 * tc_[0]) >> 8;
@@ -445,6 +448,8 @@ void setup() {
   hk = 15;
   lsc = 143;
   lay = 64;
+  sk = 0;
+  gw = 0;
   mean = 2304;
   icek = 128;
   of1 = 0;
@@ -494,7 +499,12 @@ void chanRow(int c, int y) {
   if (sea) {
     if (si < HS) si = HS;
   } else if (si >= HS) si = HS - 1;
-  const int base = GRAD[c][si];
+  int gi = si;
+  if (!sea) {
+    gi += sk;
+    gi = gi < 0 ? 0 : gi > HS - 1 ? HS - 1 : gi;
+  }
+  const int base = GRAD[c][gi];
   uint8_t* row = FB + y * FRAME_W * 3 + c;
   const int dy4 = (s - ysq) >> 4;
   const bool fSun = !sea && dy4 < 448 && dy4 > -448;
@@ -580,13 +590,13 @@ void chanRow(int c, int y) {
         v += (((n * seaw) >> 8) * ((lit * sc) >> 8)) >> 9;
       }
       if (gs > 0) {
-        const int pw = 3 + (sdepth >> 2);
+        const int pw = 3 + (sdepth >> 2) + gw;
         if (ad < pw) {
           const int nz = NZ2[(((si + (age >> 1)) & 127) << 6) | (((xx >> 1) + (age >> 4)) & 63)];
           const int pi = ad * 2 > 63 ? 63 : ad * 2;
           const int pg = (PATH[pi] * gs) >> 8;
           v += (pg * glc) >> 10;
-          const int thr = 170 + ad * 7;
+          const int thr = 170 + ad * 7 - gw;
           if (nz > thr) v += ((((nz - thr) * glc) >> 6) * gs) >> 8;
         }
       }
