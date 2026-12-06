@@ -12,12 +12,12 @@
 // Cost. setup() places the stems from one 32-bit random draw, builds the
 // sine, bend, joint, reciprocal, glare and beam tables, takes two 24 KB
 // pictures from PFMem and runs the wind for a few seconds, all integers. A
-// frame refreshes a quarter of the rows for the near stems and an eighth for
+// frame refreshes a quarter of the rows for the near stems and a sixteenth for
 // the haze and the far ranks, and the panel gets the whole picture every frame
-// from the first of them. A refreshed row is a haze read per LED (one glare
+// from the two pictures. A refreshed row is a haze read per LED (one glare
 // read, two beam reads, one palette entry), then each stem that reaches the
 // row paints a few band colours it mixed once. No libm call runs, nothing is
-// allocated after setup(), and the statics come to about 8 KB. The oscillators
+// allocated after setup(), and the statics come to about 18 KB. The oscillators
 // step in fixed 8 ms steps of integer arithmetic and the clocks are 32-bit
 // integers in microseconds that wrap by themselves.
 
@@ -485,9 +485,9 @@ void draw() {
   }
 
   const bool all = !primed;
-  const int fp = fr & 7, np = fr & 3;
+  const int fp = fr & 15, np = fr & 3;
   for (int y = 0; y < FRAME_H; y++) {
-    const bool doFar = all || (y & 7) == fp;
+    const bool doFar = all || (y & 15) == fp;
     const bool doNear = all || (y & 3) == np;
     if (!doFar && !doNear) continue;
     rowSetup(y);

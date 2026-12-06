@@ -16,11 +16,11 @@
 // Knob 3: Haze. How much air stands between the ranks. At -1 the air is clear, the far ranks are as dark as the near ones and the sun is a hard disc; at 0, the opening, the far ranks go gold-green and the glare spreads; at 1 the haze is thick and the sunbeams show between the stems.
 // Knob 4: Sun. How high the sun stands behind the grove. At 0 it hangs low, orange, a disc in the stems; at 0.06, the opening, it sits a hand above the middle; at 1 it is overhead, beyond the top of the panel, and pale light falls in shafts between the stems.
 //
-// The grove. Forty-nine stems in six ranks, from sixteen thin ones at the back to three wide ones at the front, placed once at load from one 32-bit draw. Each has its own lean, a slow wobble, a spacing of joints and a natural period of swing. Knob 1 turns stems on by a rank of their own, so the set thins evenly.
+// The grove. Sixty-four stems in six ranks, from twenty-two thin ones at the back to three wide ones at the front, placed once at load from one 32-bit draw. Each has its own lean, a slow wobble, a spacing of joints and a natural period of swing. Knob 1 turns stems on by a rank of their own, so the set thins evenly.
 //
 // The wind. Three gust fronts cross the panel left to right on clocks of 60, 80 and 116 seconds, each with its own slow strength, so now and then two meet and the grove bends further than any one of them would send it. Each stem is a damped oscillator and rings back after a front passes. A faint breath runs through all of them out of step.
 //
-// The light. A glare table around the sun, two layers of fan-shaped beams drifting on their own clocks, and a haze palette from deep green through gold to white. A stem is its dark body, a rim that takes its colour from the haze behind it, and the haze mixed in by rank, so the far stems are pale and the near ones black.
+// The light. A glare table around the sun, two layers of fan-shaped beams drifting on their own clocks, a haze palette from deep green through gold to white, and a mist of 81 nodes on a nine by nine grid that each swing on two rates of their own between 13 and 85 seconds a turn, so the light between the stems drifts in patches and no two frames a minute apart are alike. A stem is its dark body, a rim that takes its colour from the haze behind it, and the haze mixed in by rank, so the far stems are pale and the near ones black.
 //
 // The device twin, culm.h, draws the same frames: every clock is a 32-bit integer in microseconds, the oscillators step in fixed 8 ms steps in integers, and the one random draw is made by esp_random() where this draws Math.random().
 
@@ -499,12 +499,12 @@ export function draw(display, params) {
     TIP[c] = (D[c] * LA[LY[c]]) >> 12;
   }
 
-  // a frame refreshes a quarter of the rows for the near stems and an eighth for the haze and the far ones;
+  // a frame refreshes a quarter of the rows for the near stems and a sixteenth for the haze and the far ones;
   // the panel gets the whole picture every frame from FB, and the first frame draws every row
   const all = !st.primed;
-  const fp = st.fr & 7, np = st.fr & 3;
+  const fp = st.fr & 15, np = st.fr & 3;
   for (let y = 0; y < H; y++) {
-    const doFar = all || (y & 7) === fp;
+    const doFar = all || (y & 15) === fp;
     const doNear = all || (y & 3) === np;
     if (!doFar && !doNear) continue;
     rowSetup(y);
