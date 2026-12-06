@@ -278,7 +278,7 @@ function newState() {
   return {
     built: false,
     tide: 0x1e000000,
-    aA: 0x40000000, aB: 0x10000000, cA: 0x20000000, cB: 0xb0000000, r1: 0, r2: 0x55555555, r3: 0xaaaaaaaa, sk: 0x70000000, dm: 0,
+    aA: 0x40000000, aB: 0x10000000, cA: 0x20000000, cB: 0xb0000000, r1: 0, r2: 0x55555555, r3: 0xaaaaaaaa, sk: 0x70000000, dm: 0x20000000,
     inc: 256, ra: 70, sun: 0, wind: 64,
   };
 }
@@ -298,7 +298,7 @@ export function update(dt, input, params) {
   const k3 = kv[2] < -1 ? -1 : kv[2] > 1 ? 1 : kv[2];
   const k4 = kv[3] < 0 ? 0 : kv[3] > 1 ? 1 : kv[3];
   st.inc = Math.floor(256 + k1 * 166);
-  st.ra = Math.floor(30 + (k2 - 1) * 75);
+  st.ra = Math.floor(20 + (k2 - 1) * 90);
   st.sun = Math.floor(k3 * 256);
   st.wind = Math.floor(80 + k4 * 176);
 
@@ -306,8 +306,8 @@ export function update(dt, input, params) {
   st.tide = (st.tide + Math.imul(us, 54)) >>> 0;
   st.aA = (st.aA + Math.imul(us, 11)) >>> 0;
   st.aB = (st.aB + Math.imul(us, 17)) >>> 0;
-  st.cA = (st.cA + Math.imul(us, 50)) >>> 0;
-  st.cB = (st.cB - Math.imul(us, 31)) >>> 0;
+  st.cA = (st.cA + Math.imul(us, 62)) >>> 0;
+  st.cB = (st.cB - Math.imul(us, 37)) >>> 0;
   st.r1 = (st.r1 + Math.imul(us, 1311)) >>> 0;
   st.r2 = (st.r2 - Math.imul(us, 977)) >>> 0;
   st.r3 = (st.r3 + Math.imul(us, 733)) >>> 0;
@@ -336,6 +336,7 @@ export function draw(display, params) {
   const wind = st.wind;
   const amp = wind - 80; // 0 on a mirror, 176 at the top of the knob
   const thr = 41000 - amp * 60;
+  const refl = 235 - ((amp * 5) >> 3); // how much of the sky the water holds
   // the sun drifts about the knob's place on a clock of its own, 172 s a swing
   let sun = st.sun + ((SIN[st.sk >>> 22] * 64) >> 14);
   sun = sun < -256 ? -256 : sun > 256 ? 256 : sun;
@@ -360,8 +361,8 @@ export function draw(display, params) {
     }
   }
 
-  // the water's datum rides up and down 20 units on a clock of 613 s, a surge that outlasts three tides
-  const dat = (20 * SIN[st.dm >>> 22]) >> 14;
+  // the water's datum rides up and down 14 units on a clock of 613 s, a surge that outlasts three tides
+  const dat = (14 * SIN[st.dm >>> 22]) >> 14;
   // the tide at each of the 256 lags, once, so a LED reads three numbers and does no interpolating
   for (let l = 0; l < 256; l++) {
     const phx = (ph - l * LAGPH) & 0xffff;
@@ -384,6 +385,8 @@ export function draw(display, params) {
     const glare = 255 - ((127 - y) * 2 > 255 ? 255 : (127 - y) * 2);
     const gl0 = (glare * glare) >> 8;
     const gaRow = gl0 > 0 ? (gl0 * (256 - ((sun + 256) >> 2))) >> 9 : 0;
+    // the row's sky as the water sees it, with the glare of the low sun mixed in
+    const gr = sr + (((255 - sr) * gaRow) >> 9), gg = sg + (((200 - sg) * gaRow) >> 9), gb = sb + (((120 - sb) * gaRow) >> 9);
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
       let b = ramp0 + FN[fnRow + (x >> 1)] - ((cut[i] * inc) >> 8);
@@ -399,7 +402,6 @@ export function draw(display, params) {
       if (d > 0) {
         const dd = d > 255 ? 255 : d;
         const wi = dd * 3;
-        const refl = 235 - ((amp * 5) >> 3);
         r = WAT[wi]; g = WAT[wi + 1]; bl = WAT[wi + 2];
         // the sky in the water: the row's colour, with streaks of cloud lit gold and left violet
         const cx = x + (cA >> 3), cf = (cx & 3) * 64;
@@ -408,27 +410,16 @@ export function draw(display, params) {
         // ripples: three waves travelling at different angles, bent by the cloud noise, break the reflection up as the wind comes on
         const wb = ck << 2;
         const sum = SIN[(wx1 + x * 23 + wb) & 1023] + SIN[(wx2 - x * 31 + wb) & 1023] + SIN[(wx3 + x * 14 - wb) & 1023];
-        let sr0, sg0, sb0;
-        if (ck > 0) {
-          const c2 = ck > 80 ? 255 : (ck * 255) / 80 | 0;
-          sr0 = sr + (((255 - sr) * c2) >> 9); sg0 = sg + (((190 - sg) * c2) >> 9); sb0 = sb + (((110 - sb) * c2) >> 9);
-        } else {
-          const c2 = -ck > 80 ? 255 : (-ck * 255) / 80 | 0;
-          sr0 = sr - ((sr * c2) >> 10); sg0 = sg - ((sg * c2) >> 9); sb0 = sb - ((sb * c2) >> 10);
-        }
+        // cloud streaks lift or dim the reflection, as the ripples do
         const kd = 256 - (((dd > 200 ? 200 : dd) * 5) >> 3);
-        let kk = ((shade * kd) >> 8) + (((sum >> 7) * amp) >> 8);
+        let kk = ((shade * kd) >> 8) + (((sum >> 7) * amp) >> 8) + ck + (ck >> 1);
         kk = kk < 90 ? 90 : kk;
-        sr0 = (sr0 * kk) >> 8; sg0 = (sg0 * kk) >> 8; sb0 = (sb0 * kk) >> 8;
+        const sr0 = (gr * kk) >> 8, sg0 = (gg * kk) >> 8, sb0 = (gb * kk) >> 8;
         // shallow water shows the mud through it, deep water holds the sky
         const rf = (refl * (dd > 14 ? 14 : dd) * 73) >> 10;
         r += ((sr0 - r) * rf) >> 8;
         g += ((sg0 - g) * rf) >> 8;
         bl += ((sb0 - bl) * rf) >> 8;
-        // a gold glare where the low sun is, on the water at the foot
-        if (gaRow > 0) {
-          r += ((255 - r) * gaRow) >> 9; g += ((200 - g) * gaRow) >> 9; bl += ((120 - bl) * gaRow) >> 9;
-        }
         // foam where the front has just come in: the time since it arrived is the depth over the rate of rise
         const lim = LIM[lg];
         if (dd < lim) {

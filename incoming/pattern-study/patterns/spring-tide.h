@@ -83,7 +83,7 @@ struct Creek {
 Creek queue[100];
 
 uint32_t tideClk = 0x1e000000u, aA = 0x40000000u, aB = 0x10000000u, cA = 0x20000000u, cB = 0xb0000000u;
-uint32_t r1 = 0u, r2 = 0x55555555u, r3 = 0xaaaaaaaau, sk = 0x70000000u, dm = 0u;
+uint32_t r1 = 0u, r2 = 0x55555555u, r3 = 0xaaaaaaaau, sk = 0x70000000u, dm = 0x20000000u;
 int inc = 256, raBase = 70, sun = 0, wind = 64;
 bool built = false;
 
@@ -328,7 +328,7 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 2, &sunK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &windK, 0.0f, 1.0f, 1.0f / 48.0f);
   inc = (int)(256.0f + incision * 166.0f);
-  raBase = (int)(30.0f + (range - 1.0f) * 75.0f);
+  raBase = (int)(20.0f + (range - 1.0f) * 90.0f);
   sun = PFMath::ifloor(sunK * 256.0f);
   wind = (int)(80.0f + windK * 176.0f);
 
@@ -336,8 +336,8 @@ void update(float dt, const InputFrame& input) {
   tideClk += us * 54u;
   aA += us * 11u;
   aB += us * 17u;
-  cA += us * 50u;
-  cB -= us * 31u;
+  cA += us * 62u;
+  cB -= us * 37u;
   r1 += us * 1311u;
   r2 -= us * 977u;
   r3 += us * 733u;
@@ -354,6 +354,7 @@ void draw() {
   const int ph = (int)(tideClk >> 16);
   const int amp = wind - 80;  // 0 on a mirror, 176 at the top of the knob
   const int thr = 41000 - amp * 60;
+  const int refl = 235 - ((amp * 5) >> 3);  // how much of the sky the water holds
   // this frame's range: two slow clocks
   const int A = 150 + ((70 * SIN[aA >> 22]) >> 14) + ((36 * SIN[aB >> 22]) >> 14);
   const int ra = (raBase * A) >> 8;
@@ -383,8 +384,8 @@ void draw() {
     }
   }
 
-  // the water's datum rides up and down 20 units on a clock of 613 s, a surge that outlasts three tides
-  const int dat = (20 * SIN[dm >> 22]) >> 14;
+  // the water's datum rides up and down 14 units on a clock of 613 s, a surge that outlasts three tides
+  const int dat = (14 * SIN[dm >> 22]) >> 14;
   // the tide at each of the 256 lags, once, so a LED reads three numbers and does no interpolating
   for (int l = 0; l < 256; l++) {
     const int phx = (ph - l * LAGPH) & 0xffff;
@@ -407,6 +408,8 @@ void draw() {
     const int glare = 255 - ((127 - y) * 2 > 255 ? 255 : (127 - y) * 2);
     const int gl0 = (glare * glare) >> 8;
     const int gaRow = gl0 > 0 ? (gl0 * (256 - ((sunE + 256) >> 2))) >> 9 : 0;
+    // the row's sky as the water sees it, with the glare of the low sun mixed in
+    const int gr = sr + (((255 - sr) * gaRow) >> 9), gg = sg + (((200 - sg) * gaRow) >> 9), gb = sb + (((120 - sb) * gaRow) >> 9);
     for (int x = 0; x < FRAME_W; x++) {
       const int i = y * FRAME_W + x;
       int b = ramp0 + FN[fnRow + (x >> 1)] - ((cut[i] * inc) >> 8);
@@ -422,7 +425,6 @@ void draw() {
       if (d > 0) {
         const int dd = d > 255 ? 255 : d;
         const int wi = dd * 3;
-        const int refl = 235 - ((amp * 5) >> 3);
         r = WAT[wi]; g = WAT[wi + 1]; bl = WAT[wi + 2];
         // the sky in the water: the row's colour, with streaks of cloud lit gold and left violet
         const int cx = x + (cAi >> 3), cf = (cx & 3) * 64;
@@ -431,27 +433,16 @@ void draw() {
         // ripples: three waves travelling at different angles, bent by the cloud noise, break the reflection up as the wind comes on
         const int wb = ck << 2;
         const int sum = SIN[(wx1 + x * 23 + wb) & 1023] + SIN[(wx2 - x * 31 + wb) & 1023] + SIN[(wx3 + x * 14 - wb) & 1023];
-        int sr0, sg0, sb0;
-        if (ck > 0) {
-          const int c2 = ck > 80 ? 255 : (ck * 255) / 80;
-          sr0 = sr + (((255 - sr) * c2) >> 9); sg0 = sg + (((190 - sg) * c2) >> 9); sb0 = sb + (((110 - sb) * c2) >> 9);
-        } else {
-          const int c2 = -ck > 80 ? 255 : (-ck * 255) / 80;
-          sr0 = sr - ((sr * c2) >> 10); sg0 = sg - ((sg * c2) >> 9); sb0 = sb - ((sb * c2) >> 10);
-        }
+        // cloud streaks lift or dim the reflection, as the ripples do
         const int kd = 256 - (((dd > 200 ? 200 : dd) * 5) >> 3);
-        int kk = ((shade * kd) >> 8) + (((sum >> 7) * amp) >> 8);
+        int kk = ((shade * kd) >> 8) + (((sum >> 7) * amp) >> 8) + ck + (ck >> 1);
         kk = kk < 90 ? 90 : kk;
-        sr0 = (sr0 * kk) >> 8; sg0 = (sg0 * kk) >> 8; sb0 = (sb0 * kk) >> 8;
+        const int sr0 = (gr * kk) >> 8, sg0 = (gg * kk) >> 8, sb0 = (gb * kk) >> 8;
         // shallow water shows the mud through it, deep water holds the sky
         const int rf = (refl * (dd > 14 ? 14 : dd) * 73) >> 10;
         r += ((sr0 - r) * rf) >> 8;
         g += ((sg0 - g) * rf) >> 8;
         bl += ((sb0 - bl) * rf) >> 8;
-        // a gold glare where the low sun is, on the water at the foot
-        if (gaRow > 0) {
-          r += ((255 - r) * gaRow) >> 9; g += ((200 - g) * gaRow) >> 9; bl += ((120 - bl) * gaRow) >> 9;
-        }
         // foam where the front has just come in: the time since it arrived is the depth over the rate of rise
         const int lim = LIM[lg];
         if (dd < lim) {
