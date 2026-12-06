@@ -527,7 +527,7 @@ void tick(bool live) {
       key = ((e - 2) << 3) | ((m >> (e - 3)) & 7);
     }
     const int target = (t0[key] * (256 - bl) + t1[key] * bl) >> 8;
-    int dv = D[e] + ((target - D[e]) >> rsh);
+    int dv = D[e] + ((target - D[e]) >> (target < D[e] ? rsh - 1 : rsh));
     if (dv < DMIN) dv = DMIN;
     D[e] = (int16_t)dv;
     G[e] = (int16_t)((dv * LQ[e]) >> 8);

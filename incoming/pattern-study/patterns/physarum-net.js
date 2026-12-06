@@ -483,7 +483,7 @@ function tick(live) {
       key = ((e - 2) << 3) | ((m >> (e - 3)) & 7);
     }
     const target = (t0[key] * (256 - bl) + t1[key] * bl) >> 8;
-    let dv = D[e] + ((target - D[e]) >> rsh);
+    let dv = D[e] + ((target - D[e]) >> (target < D[e] ? rsh - 1 : rsh));
     if (dv < DMIN) dv = DMIN;
     D[e] = dv;
     G[e] = (dv * LQ[e]) >> 8;
