@@ -12,17 +12,17 @@
 // @knobs Craze=-1..1, Draft=0..4, Crust=-1..1, Core=-1..1
 //
 // Knob 1: Craze. How finely the lumps have checked. At -1 only the big cracks between lumps glow; at 0, the opening, a second net of hair cracks runs through the lumps that are hot; at 1 every lump is crazed like alligator skin and the whole bed glows in small plates.
-// Knob 2: Draft. How much air moves over the bed. At 0 the bed sits in still air and only the slow clocks of the lumps move it; at 2, the opening, a gust crosses every twelve seconds or so; at 4 gusts follow one another every few seconds, bright and wide, and strip the ash.
+// Knob 2: Draft. How much air moves over the bed. At 0 the bed sits in still air, sinks a little and goes grey under its ash; at 2, the opening, a slow swell crosses the bed and a gust follows every twelve seconds or so; at 4 the bed is fed and glows, the ash is blown thin, and a gust crosses every five to eight seconds.
 // Knob 3: Crust. How much ash lies on the lumps. At -1 the bed is bare and every lump shows its heat; at 0, the opening, the cooler lumps are half under grey ash; at 1 the bed is buried and only the cracks and the hottest lumps show red.
 // Knob 4: Core. Where the heat sits. At -1 the middle has burned out and a ring of lumps round it is still alight; at 0.06, the opening, the bed burns about evenly with a warm middle; at 1 the middle is a hot heap and the lumps toward the edge are cold and grey.
 //
-// The bed. The panel looks down on a heap of charcoal tilted away from the viewer, the near lumps about fourteen LEDs across and the far ones five. About a hundred lumps are cut in the plane of the bed by one 32-bit draw, a Voronoi net in integers, and the distance of every LED to the nearest crack is stored once, so the cracks keep their width in LEDs and thin out in the distance. A second, finer net checks the lumps, and a smooth noise wobbles the edges and blotches the tops.
+// The bed. The panel looks down on a heap of charcoal tilted away from the viewer, the near lumps up to about twenty LEDs across and the far ones four or five. About eighty lumps are cut in the plane of the bed by one 32-bit draw, a Voronoi net in integers, and how much every LED glows from its nearest crack is stored once, so the cracks keep their width in LEDs and thin out in the distance. A second, finer net checks the lumps, and a smooth noise wobbles the edges and blotches the tops.
 //
 // The heat. Each lump has a temperature that rises quickly and falls slowly, a resting heat of its own, two slow clocks of its own between 13 and 91 seconds that nudge it, and a flicker of about a second. A black-body ramp turns the temperature into a colour, deep red through orange and yellow to white, and the heat shows in the cracks first, then as patches on the lump's top. Ash comes back on a lump that stays cool and is blown off by a gust.
 //
 // The draught. One or two gusts at a time cross the bed along one of eight directions. A gust has a sharp front and a long tail; it lights the cracks at once and warms every lump it passes, so a bright band runs over the bed and leaves an afterglow that fades over a few seconds.
 //
-// The rare things. Every half minute or so one big lump collapses: it goes white-hot, its cracks open wide, the lumps around it warm up, and it throws a handful of sparks that rise, slow, and cool through yellow and orange to red. Smaller sparks pop from hot lumps between the collapses. Above the bed a smoke of two noises rises and is lit from below by the heat of the far rows.
+// The rare things. Every half minute or so one big lump collapses: it goes white-hot, its whole top glows, the lumps around it warm up, and it throws a handful of sparks that rise, slow, and cool through yellow and orange to red. Smaller sparks pop from hot lumps between the collapses. Above the bed a smoke of two noises rises and is lit from below by the heat of the far rows.
 //
 // The device twin, ember-bed.h, draws the same frames: every clock is a 32-bit integer in microseconds, the lumps step in fixed 20 ms steps in integers, and the one random draw is made by esp_random() where this draws Math.random().
 
@@ -610,7 +610,7 @@ export function draw(display, params) {
     NBA[c] = TF[c] * 2;
   }
   for (let c = 0; c < NID; c++) for (let j = 0; j < NBN[c]; j++) NBA[c] += TF[NBL[c * 10 + j]];
-  for (let c = 0; c < NID; c++) LUMC[c] = 24 + (((Math.floor(NBA[c] / (2 + NBN[c]))) * 3) >> 3);
+  for (let c = 0; c < NID; c++) LUMC[c] = 24 + (((Math.floor(NBA[c] / (2 + NBN[c]))) * 3) >> 3) + ((st.crust * st.crust) >> 10);
   for (let s = 0; s < 2; s++) {
     if (!GA[s]) continue;
     for (let x = 0; x < W; x++) GCX[s][x] = DIRX[GD[s]] * (x - 32);

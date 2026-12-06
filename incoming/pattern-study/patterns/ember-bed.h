@@ -9,17 +9,18 @@
 // into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. setup() cuts the lumps from one 32-bit random draw: for each of the
-// 5,000 or so LEDs of the bed it finds the nearest site of a jittered net in
-// the tilted plane, the distance to the nearest crack, the same for a finer
-// net, and a smooth noise, in integers, and packs the four bytes into one
-// 32-bit word of a 32 KB map from PFMem. It also builds the crack, black-body,
-// spark, gust and smoke tables and runs four hundred 20 ms steps. A frame
-// then reads one word per LED, two table reads for the cracks, a multiply or
-// two for the heat, one palette entry and, on an ashy lump, a blend; the
+// Cost. setup() cuts the lumps from one 32-bit random draw. For each of the
+// 6,272 LEDs of the bed it finds the nearest site of a jittered net in the
+// tilted plane and how far the nearest crack is, does the same for a finer
+// net, adds a smooth noise, turns the distances into two glow bytes, and packs
+// the lump number, the two glows and the noise into one 32-bit word of a 32 KB
+// map from PFMem. It also builds the black-body, spark, gust and smoke tables
+// and runs four hundred 20 ms steps. A frame then reads one word per LED,
+// scales one glow by the lump's craze, adds the other, multiplies by the
+// lump's heat, reads one palette entry and, on an ashy lump, blends. The
 // lumps, the gusts and the sparks are a few hundred steps of integer
 // arithmetic, nothing a frame can feel. No libm call runs, nothing is
-// allocated after setup(), and the statics come to about 14 KB.
+// allocated after setup(), and the statics come to about 23 KB.
 
 #pragma once
 #include <Arduino.h>
@@ -638,7 +639,7 @@ void draw() {
   }
   for (int c = 0; c < NID; c++)
     for (int j = 0; j < NBN[c]; j++) NBA[c] = (int16_t)(NBA[c] + TF[NBL[c * 10 + j]]);
-  for (int c = 0; c < NID; c++) LUMC[c] = (uint8_t)(24 + (((NBA[c] / (2 + NBN[c])) * 3) >> 3));
+  for (int c = 0; c < NID; c++) LUMC[c] = (uint8_t)(24 + (((NBA[c] / (2 + NBN[c])) * 3) >> 3) + ((crustI * crustI) >> 10));
   for (int s = 0; s < 2; s++) {
     if (!GA[s]) continue;
     for (int x = 0; x < FRAME_W; x++) GCX[s][x] = DIRX[GD[s]] * (x - 32);
