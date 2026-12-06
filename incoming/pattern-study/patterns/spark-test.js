@@ -47,14 +47,14 @@ for (let i = 0; i < 2048; i++) {
 const HK = [
   [0, 0, 0, 0],
   [22, 0, 0, 0],
-  [34, 80, 4, 0],
-  [64, 215, 30, 0],
-  [100, 255, 80, 0],
-  [140, 255, 150, 10],
-  [180, 255, 205, 60],
-  [215, 255, 235, 130],
-  [240, 255, 248, 200],
-  [255, 255, 255, 235],
+  [34, 90, 4, 0],
+  [60, 235, 35, 0],
+  [90, 255, 95, 0],
+  [130, 255, 170, 20],
+  [170, 255, 215, 80],
+  [210, 255, 240, 160],
+  [245, 255, 250, 215],
+  [255, 255, 255, 240],
 ];
 const PAL = new Uint8Array(256 * 3);
 for (let s = 0; s < HK.length - 1; s++) {
@@ -170,7 +170,7 @@ function spawnSpark(st, kind) {
   }
   st.PL[i] = life;
   st.PH[i] = h0 << 4;
-  st.PC[i] = Math.floor(((h0 - (kind === 1 ? 70 : 120)) << 4) / life);
+  st.PC[i] = Math.floor(((h0 - (kind === 1 ? 70 : 150)) << 4) / life);
   st.PT[i] = kind;
 }
 
@@ -242,7 +242,7 @@ function stepSim(st) {
   }
   for (let x = 0; x < W; x++) {
     const k = KB[x];
-    if (k) KB[x] = k - (k >> 7) - 1;
+    if (k) KB[x] = k - (k >> 5) - 1;
     const f = FG[x];
     if (f) FG[x] = f - (f >> 4) - 1;
   }
@@ -251,7 +251,7 @@ function stepSim(st) {
     const cx = st.sx >> 8;
     for (let d = -1; d <= 1; d++) {
       const x = cx + d;
-      if (x >= 0 && x < W) KB[x] = 235 - ((d < 0 ? -d : d) * 20);
+      if (x >= 0 && x < W) KB[x] = 170 - ((d < 0 ? -d : d) * 20);
     }
     const fr = rnd(st);
     const ch = 200 + (fr & 55);
@@ -352,7 +352,7 @@ export function update(dt, input, params) {
   st.rate = (260 + ((pq * 800) >> 8)) * (180 + ((s * 100) >> 8)) >> 8;
   st.pb = s <= 40 ? 0 : Math.min(230, ((s - 40) * 328) >> 8);
   st.nf = 3 + ((s * 8) >> 8);
-  st.h0 = 232 + ((s * 23) >> 8);
+  st.h0 = 238 + ((s * 17) >> 8);
   st.life = 95 - ((s * 40) >> 8);
   st.chunkP = 14 + ((256 - wq) >> 3);
 

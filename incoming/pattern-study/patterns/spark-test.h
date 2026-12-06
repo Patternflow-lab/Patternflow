@@ -54,8 +54,8 @@ static uint8_t PAL[256 * 3];
 static uint8_t FLG[16];
 
 static const int HK[10][4] = {
-    {0, 0, 0, 0},      {22, 0, 0, 0},      {34, 80, 4, 0},     {64, 215, 30, 0},    {100, 255, 80, 0},
-    {140, 255, 150, 10}, {180, 255, 205, 60}, {215, 255, 235, 130}, {240, 255, 248, 200}, {255, 255, 255, 235},
+    {0, 0, 0, 0},      {22, 0, 0, 0},      {34, 90, 4, 0},     {60, 235, 35, 0},    {90, 255, 95, 0},
+    {130, 255, 170, 20}, {170, 255, 215, 80}, {210, 255, 240, 160}, {245, 255, 250, 215}, {255, 255, 255, 240},
 };
 
 // ---------------------------------------------------------------- state
@@ -153,7 +153,7 @@ static void spawnSpark(int kind) {
   }
   PL[i] = (uint8_t)life;
   PH[i] = (uint16_t)(h0 << 4);
-  PC[i] = (uint16_t)(((h0 - (kind == 1 ? 70 : 120)) << 4) / life);
+  PC[i] = (uint16_t)(((h0 - (kind == 1 ? 70 : 150)) << 4) / life);
   PT[i] = (uint8_t)kind;
 }
 
@@ -224,7 +224,7 @@ static void stepSim() {
   }
   for (int x = 0; x < W; x++) {
     const int k = KB[x];
-    if (k) KB[x] = (uint8_t)(k - (k >> 7) - 1);
+    if (k) KB[x] = (uint8_t)(k - (k >> 5) - 1);
     const int f = FG[x];
     if (f) FG[x] = (uint8_t)(f - (f >> 4) - 1);
   }
@@ -233,7 +233,7 @@ static void stepSim() {
     const int cx = sx >> 8;
     for (int d = -1; d <= 1; d++) {
       const int x = cx + d;
-      if (x >= 0 && x < W) KB[x] = (uint8_t)(235 - ((d < 0 ? -d : d) * 20));
+      if (x >= 0 && x < W) KB[x] = (uint8_t)(170 - ((d < 0 ? -d : d) * 20));
     }
     const uint32_t fr = rnd();
     const int ch = 200 + (int)(fr & 55u);
@@ -381,7 +381,7 @@ void update(float dt, const InputFrame& input) {
     pbk = sK <= 40 ? 0 : (pb < 230 ? pb : 230);
   }
   nf = 3 + ((sK * 8) >> 8);
-  h0k = 232 + ((sK * 23) >> 8);
+  h0k = 238 + ((sK * 17) >> 8);
   lifek = 95 - ((sK * 40) >> 8);
   chunkP = 14 + ((256 - wq) >> 3);
 
