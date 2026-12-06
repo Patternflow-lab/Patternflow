@@ -56,6 +56,7 @@ static uint8_t PROF[128];
 static uint16_t PINCH[H];
 static uint16_t HF[H];
 static uint8_t NZ[64 * 64];
+static uint8_t NK[1024];  // knots of the canyon's bends
 static uint8_t DEC[64];
 
 static const int RK[8][4] = {
@@ -64,11 +65,9 @@ static const int RK[8][4] = {
 };
 static const int CLD[15] = {256, 190, 110, 70, 55, 55, 55, 55, 55, 55, 70, 120, 190, 240, 256};
 
-static const int PF1[NL] = {12, 12, 12, 12};
-static const int PP1[NL] = {0, 160, 320, 480};
+static const int PN1[NL] = {0, 56, 112, 168};
 static const int PA1[NL] = {96, 72, 52, 34};
-static const int PF2[NL] = {28, 28, 28, 28};
-static const int PP2[NL] = {1500, 1580, 1660, 1740};
+static const int PN2[NL] = {0, 11, 23, 34};
 static const int PA2[NL] = {50, 38, 28, 18};
 static const int WF[NL] = {14, 18, 12, 16};
 static const int HWQ[NL] = {384, 280, 184, 104};
@@ -84,8 +83,17 @@ static uint32_t hsh(int a, int b) {
 }
 
 // ---------------------------------------------------------------- state
+// 0..255 along the canyon at yq Q4 LEDs, a knot every 1 << sh of them, smoothly between
+static int vnoise(int yq, int sh, int mul, int add) {
+  const int i = yq >> sh;
+  const int f = ((yq & ((1 << sh) - 1)) << 8) >> sh;
+  const int sm = (f * f * (768 - 2 * f)) >> 16;
+  const int a = NK[(i * mul + add) & 1023], b = NK[((i + 1) * mul + add) & 1023];
+  return a + (((b - a) * sm) >> 8);
+}
+
 static bool inited = false;
-static uint32_t sc = 0;
+static uint32_t sc = 0, sch = 0;
 static uint32_t sd[3] = {0x13000000u, 0x67000000u, 0xb2000000u};
 static uint32_t nw[2] = {0, 0};
 static int fog = 0, cu = 40, wamp = 40, con = 120, nf = 256, slope = 40, hx = 20, hy = 90, bw = 6;
@@ -159,12 +167,13 @@ void setup() {
       }
     }
   }
+  for (int i = 0; i < 1024; i++) NK[i] = (uint8_t)hsh(i, 91);
   for (int i = 0; i < 64; i++) {
     const int g = (255 * 6) / (6 + i);
     DEC[i] = (uint8_t)((g * (64 - i)) >> 6);
   }
   inited = false;
-  sc = 0;
+  sc = 0; sch = 0;
   sd[0] = 0x13000000u; sd[1] = 0x67000000u; sd[2] = 0xb2000000u;
   nw[0] = 0; nw[1] = 0;
   ev[0] = -1; ev[1] = -1;
@@ -223,7 +232,11 @@ void update(float dt, const InputFrame& input) {
   gapspan = gapmin / 2;
 
   const uint32_t us = (uint32_t)(dt * 1000000.0f + 0.5f);
-  sc += us;
+  {
+    const uint32_t nsc = sc + us * 12u;
+    if (nsc < sc) sch++;
+    sc = nsc;
+  }
   sd[0] += us * 7u;
   sd[1] += us * 11u;
   sd[2] += us * 5u;
@@ -300,7 +313,8 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  const int off = (int)((sc >> 20) & 4095u);
+  const int yo = (int)(sch * 4096u + (sc >> 20));
+  const int off = yo & 8191;
   const int scy = cu;
   const int wnx = (int)(nw[0] >> 20), wny = (int)(nw[1] >> 20);
   const int yt = 4;
@@ -323,12 +337,13 @@ void draw() {
   // the edges of every layer
   for (int y = 0; y < H; y++) {
     const int Y = (y << 4) + off;
+    const int Yn = (y << 4) + yo;
     int pl = -1, pr = 100;
     for (int k = 0; k < NL; k++) {
-      const int pa = SIN[(((Y * PF1[k]) >> 2) + PP1[k]) & 4095];
-      const int pb = SIN[(((Y * PF2[k]) >> 2) + PP2[k]) & 4095];
+      const int pa = vnoise(Yn + PN1[k], 9, 1, 0) - 128;
+      const int pb = vnoise(Yn + PN2[k], 8, 5, 333) - 128;
       const int pw = SIN[(((Y * 36) >> 2) + k * 777) & 4095];
-      const int path = (pa * PA1[k] + pb * PA2[k]) >> 14;
+      const int path = (pa * PA1[k] * 5 + pb * PA2[k] * 5) >> 9;
       const int hw = (((HWQ[k] * nf) >> 8) * PINCH[y]) >> 8;
       const int wob = (pw * WF[k]) >> 14;
       int l = (512 + path - hw + wob) >> 4;

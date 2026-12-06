@@ -101,6 +101,18 @@ for (let y = 0; y < H; y++) {
 }
 
 // the light from the top down the walls, Q8
+// knots of the canyon's bends
+const NK = new Uint8Array(1024);
+for (let i = 0; i < 1024; i++) NK[i] = hsh(i, 91);
+// 0..255 along the canyon at yq Q4 LEDs, a knot every 1 << sh of them, smoothly between
+function vnoise(yq, sh, mul, add) {
+  const i = yq >> sh;
+  const f = ((yq & ((1 << sh) - 1)) << 8) >> sh;
+  const sm = (f * f * (768 - 2 * f)) >> 16;
+  const a = NK[(i * mul + add) & 1023], b = NK[((i + 1) * mul + add) & 1023];
+  return a + (((b - a) * sm) >> 8);
+}
+
 const HF = new Uint16Array(H);
 for (let y = 0; y < H; y++) HF[y] = 330 - ((y * 170) >> 7);
 
@@ -134,13 +146,11 @@ for (let i = 0; i < 64; i++) {
 const CLD = [256, 190, 110, 70, 55, 55, 55, 55, 55, 55, 70, 120, 190, 240, 256];
 
 // ---------------------------------------------------------------- the canyon
-// each layer's centre line: two sines of the way along the canyon (frequencies multiples of 4 so the scroll wraps),
-// phase, and size in Q4 LEDs; the half width of its gap in Q4 LEDs
-const PF1 = [12, 12, 12, 12];
-const PP1 = [0, 160, 320, 480];
+// each layer's centre line: two bends of the way along the canyon, the long one every 32 LEDs and the short every 16,
+// each a value noise on a table that takes 11 hours to come round, and their size in Q4 LEDs; the half width of its gap in Q4 LEDs
+const PN1 = [0, 56, 112, 168]; // how far down the canyon each layer's bends sit from the first, Q4 LEDs
 const PA1 = [96, 72, 52, 34];
-const PF2 = [28, 28, 28, 28];
-const PP2 = [1500, 1580, 1660, 1740];
+const PN2 = [0, 11, 23, 34];
 const PA2 = [50, 38, 28, 18];
 const WF = [14, 18, 12, 16]; // the roughness of the edge, Q4 LEDs
 const HWQ = [384, 280, 184, 104];
@@ -154,6 +164,7 @@ function newState() {
   return {
     init: false,
     sc: 0, // the scroll, 2^20 of a Q4 LED
+    sch: 0, // and how many times it has come round
     sd: new Uint32Array([0x13000000, 0x67000000, 0xb2000000]),
     nw: new Uint32Array([0, 0]), // where the haze has got to
     fog: 0, cu: 40, wamp: 40, con: 120, nf: 256, slope: 40, hx: 20, hy: 90, bw: 6,
@@ -228,7 +239,9 @@ export function update(dt, input, params) {
 
   const us = Math.round(dt * 1e6);
   const add = (a, k) => (a + Math.imul(us, k)) >>> 0;
-  st.sc = add(st.sc, 1);
+  const nsc = add(st.sc, 12);
+  if (nsc < st.sc) st.sch++;
+  st.sc = nsc;
   st.sd[0] = add(st.sd[0], 7);
   st.sd[1] = add(st.sd[1], 11);
   st.sd[2] = add(st.sd[2], 5);
@@ -300,7 +313,8 @@ export function update(dt, input, params) {
 export function draw(display, params) {
   if (!params.st) update(0, null, params);
   const st = params.st;
-  const off = (st.sc >>> 20) & 4095;
+  const yo = st.sch * 4096 + (st.sc >>> 20);
+  const off = yo & 8191;
   const scy = st.cu, wamp = st.wamp, con = st.con, nf = st.nf;
   const hx = st.hx, hy = st.hy, slope = st.slope, bw = st.bw;
   const XL = st.XL, XR = st.XR, ENV = st.ENV;
@@ -327,12 +341,13 @@ export function draw(display, params) {
   // the edges of every layer
   for (let y = 0; y < H; y++) {
     const Y = (y << 4) + off;
+    const Yn = (y << 4) + yo;
     let pl = -1, pr = 100;
     for (let k = 0; k < NL; k++) {
-      const pa = SIN[(((Y * PF1[k]) >> 2) + PP1[k]) & 4095];
-      const pb = SIN[(((Y * PF2[k]) >> 2) + PP2[k]) & 4095];
+      const pa = vnoise(Yn + PN1[k], 9, 1, 0) - 128;
+      const pb = vnoise(Yn + PN2[k], 8, 5, 333) - 128;
       const pw = SIN[(((Y * 36) >> 2) + k * 777) & 4095];
-      const path = (pa * PA1[k] + pb * PA2[k]) >> 14;
+      const path = (pa * PA1[k] * 5 + pb * PA2[k] * 5) >> 9;
       const hw = (((HWQ[k] * nf) >> 8) * PINCH[y]) >> 8;
       const wob = (pw * WF[k]) >> 14;
       let l = (512 + path - hw + wob) >> 4;
