@@ -476,10 +476,10 @@ export function draw(display, params) {
           let k = 150 - (dep > 40 ? 70 : dep * 2);
           const bw = TEXC[((((dep * dep) >> 3) + (fl >> 9)) & 63) << 6 | ((dxh >> 3) & 63)];
           k += (bw - 128) >> 2;
-          const gs = TEXF[((((dep * 3) + (fl >> 8)) & 63) << 6) | (((dxh + 128) >> 2) & 63)];
+          const gs = TEXF[((((dep * 3) + (fl >> 8)) & 63) << 6) | (((dxh + 128) >> 1) & 63)];
           const pq = ((dxh - sxh) * (dxh - sxh)) >> 5;
           const pathw = pq > 255 ? 0 : PATHW[pq];
-          if (gs > 140) k += ((gs - 140) * (30 + pathw)) >> 6;
+          if (gs > 140) k += ((gs - 140) * (30 + pathw)) >> 7;
           k += (gl >> 2) + (HZ >> 1);
           k = k < 0 ? 0 : k > 255 ? 255 : k;
           r = PE[k * 3]; g = PE[k * 3 + 1]; b = PE[k * 3 + 2];
