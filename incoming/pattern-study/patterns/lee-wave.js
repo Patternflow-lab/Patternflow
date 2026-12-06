@@ -13,12 +13,15 @@
 //
 // Knob 1: Wind. How fast the air crosses the ridge. Light wind makes short waves and many small lenses;
 //   at the top the waves are long, a few big lenses lie across the panel and the streaks run fast.
-// Knob 2: Moisture. How damp the air is. Dry, only the highest layers cloud; damp, every layer fills in,
-//   the lenses fatten and join, and the lowest ones wrap the peak.
-// Knob 3: Ridge. How high the mountain is. A low range gives a shallow wave; a tall peak lifts the lenses into
-//   arches, breaks the lowest one into a ragged roll behind it and pushes the wave up to the pearl layers.
+// Knob 2: Moisture. How damp the air is. Dry, only the highest layers cloud; damp, every layer fills in
+//   and the lenses fatten and join.
+// Knob 3: Ridge. How high the mountain is. A low range gives a shallow wave; a tall peak lifts the lenses
+//   into arches and sends the wave up to the pearl layers.
 // Knob 4: Dusk. How far the sun is below the horizon. Just set, the low lenses burn orange from below;
-//   deeper, the shadow of the Earth climbs and only the pearl layers still shine; at night they go out too.
+//   deeper, the shadow of the Earth climbs and only the pearl layers still shine; at night they fade to a
+//   glimmer and a thin moon comes up behind them and lights every lens silver.
+// Now and then: every 97 s the wave swells for 14 s (the lenses thicken and rise, the pearl layers flare),
+//   and every 41 s a falling star crosses the upper sky for a second.
 
 const W = 64;
 const H = 128;
@@ -92,6 +95,10 @@ for (let u = 0; u < 256; u++) {
   PLATE[u] = 255 - ((tri * 34) >> 8);
 }
 
+// the bell and the plates together
+const BP = new Uint8Array(256);
+for (let u = 0; u < 256; u++) BP[u] = (BELL[u] * PLATE[u]) >> 8;
+
 // 65536 / thickness, for turning a row inside a lens into 0..255 across it
 const RCP = new Int32Array(256);
 for (let t = 1; t < 256; t++) RCP[t] = Math.floor(65536 / t);
@@ -157,6 +164,20 @@ const PEAK = new Uint8Array(W), FAR = new Uint8Array(W);
 // a few lit windows at the foot of the range
 const VLX = [5, 11, 14, 31, 37, 44, 52, 58];
 const VLY = [124, 122, 125, 123, 125, 121, 124, 122];
+// the stars, in the top 60 rows, row by row: the column of each, and 1 + the way it twinkles
+const STARX = [], STARK = [];
+const STARI = new Int16Array(61); // where each row's stars start in the lists
+for (let y = 0; y < 60; y++) {
+  STARI[y] = STARX.length;
+  for (let x = 0; x < W; x++) {
+    const h = hsh(x * 3 + 1, y * 5 + 2);
+    if (h > 253) {
+      STARX.push(x);
+      STARK.push(1 + (h & 3));
+    }
+  }
+}
+STARI[60] = STARX.length;
 
 // ---------------------------------------------------------------- layers
 const YC = [90, 77, 64, 51, 39, 26, 13]; // where each layer rests
@@ -195,6 +216,7 @@ function newState() {
     br: new Uint32Array(NL), tc: 0, tS: 0x5a000000, evs: 61000000, evm: 39000000, mcnt: 0,
     thq: new Int32Array(NL * W), top16: new Int32Array(NL * W), bot16: new Int32Array(NL * W), phs: new Int32Array(NL * W),
     ridge: new Int32Array(W), far: new Int32Array(W),
+    xs: new Int32Array(NL), xe: new Int32Array(NL), rb: new Int32Array(W), gb: new Int32Array(W), bb: new Int32Array(W),
     skr: new Int32Array(H), skg: new Int32Array(H), skb: new Int32Array(H),
     lcr: new Int32Array(H), lcg: new Int32Array(H), lcb: new Int32Array(H), lit: new Int32Array(H), glo: new Int32Array(H),
   };
@@ -271,32 +293,38 @@ export function draw(display, params) {
     st.lcr[y] = r; st.lcg[y] = g; st.lcb[y] = b;
     // the warm light the horizon sends up under the low clouds
     st.glo[y] = (hw * clampi(((y - 36) * 256) / 70 | 0, 0, 256)) >> 8;
-    st.skr[y] = TWR[y] + (((NTR[y] - TWR[y]) * dsky) >> 8);
-    st.skg[y] = TWG[y] + (((NTG[y] - TWG[y]) * dsky) >> 8);
-    st.skb[y] = TWB[y] + (((NTB[y] - TWB[y]) * dsky) >> 8);
+    // damp air hazes the lower sky, and the haze goes out with the light
+    const mist = (((mq * clampi(((y - 56) * 256) / 60 | 0, 0, 256)) >> 8) * (288 - dsky)) >> 8;
+    st.skr[y] = TWR[y] + (((NTR[y] - TWR[y]) * dsky) >> 8) + ((mist * 30) >> 8);
+    st.skg[y] = TWG[y] + (((NTG[y] - TWG[y]) * dsky) >> 8) + ((mist * 36) >> 8);
+    st.skb[y] = TWB[y] + (((NTB[y] - TWB[y]) * dsky) >> 8) + ((mist * 46) >> 8);
   }
 
   // ---- the ridge
   const rr = 14 + ((rq * 26) >> 8);
+  let fMin = H, rMin = H; // the first rows either range reaches
   for (let x = 0; x < W; x++) {
     st.ridge[x] = 16 * 118 - ((rr * 16 * PEAK[x]) >> 8); // Q4 LEDs
     st.far[x] = 16 * 113 - ((((rr >> 1) + 10) * 16 * FAR[x]) >> 8);
+    if ((st.far[x] >> 4) < fMin) fMin = st.far[x] >> 4;
+    if ((st.ridge[x] >> 4) < rMin) rMin = st.ridge[x] >> 4;
   }
 
   // ---- the layers: for every column, where the lens is and how thick
   const lamBase = 14 * 16 + ((wq * 62 * 16) >> 8); // Q4 LEDs
   const rf = 80 + ((rq * 176) >> 8); // how hard the ridge lifts, Q8
-  const mo = ((mq * 120) >> 8) + ((sg * 44) >> 8); // moisture, Q4 LEDs, and the swell
+  const mo = ((mq * 180) >> 8) + ((sg * 44) >> 8); // moisture, Q4 LEDs, and the swell
   for (let i = 0; i < NL; i++) {
     const lam = (lamBase * LAMM[i]) >> 8; // Q4 LEDs
     const k8 = Math.floor(16777216 / lam); // phase per LED, Q8 of 4096ths of a turn
     const ph = st.wph[i] >>> 20;
     const bs = SIN[(st.br[i] >>> 20) & 4095];
-    const A = (((((AB[i] * rf) >> 8) * (256 + (bs >> 8))) >> 8) * (256 + ((sg * 110) >> 8))) >> 8;
+    const A = (((((((AB[i] * rf) >> 8) * (256 + (bs >> 8))) >> 8) * (256 + ((sg * 110) >> 8))) >> 8) * (192 + (wq >> 1))) >> 8;
     const arch = AB[i] >> 4;
     const mi = i < 5 ? mo : mo >> 2;
     const o = i * W;
     const yc16 = YC[i] * 16;
+    let xs = W, xe = -1; // the first and last column with any cloud in it
     for (let x = 0; x < W; x++) {
       const th = (((k8 * (x - 32)) >> 8) + ph) & 4095;
       st.phs[o + x] = th;
@@ -313,11 +341,17 @@ export function draw(display, params) {
       }
       T = RND[T];
       st.thq[o + x] = T;
+      if (T > 0) {
+        if (x < xs) xs = x;
+        xe = x;
+      }
       const eta = (SIN[(th + 1024) & 4095] * arch) >> 14;
       const c = yc16 - eta;
       st.top16[o + x] = c - ((T * 158) >> 8); // the top is a dome and the underside is flatter
       st.bot16[o + x] = c + ((T * 98) >> 8);
     }
+    st.xs[i] = xs;
+    st.xe[i] = xe;
   }
 
   // ---- paint
@@ -347,21 +381,27 @@ export function draw(display, params) {
     mbx0 = (xa >> 4) - 2; mbx1 = (xb >> 4) + 2; mby0 = (ya >> 4) - 2; mby1 = (yb >> 4) + 2;
     mEnv = (t < 32 ? t * 8 : t > 224 ? (255 - t) * 8 : 255) * (starS + 70) >> 8;
   }
+  const rb = st.rb, gb = st.gb, bb = st.bb;
+  const tSq = st.tS >>> 20;
+  const tcq = st.tc >>> 26;
   for (let y = 0; y < H; y++) {
     const lt = st.lit[y];
     const gl = st.glo[y];
+    const y16 = y << 4;
+    const sr = st.skr[y], sgc = st.skg[y], sbc = st.skb[y];
     for (let x = 0; x < W; x++) {
-      let r = st.skr[y], g = st.skg[y], b = st.skb[y];
-      // stars
-      if (y < 60) {
-        const h = hsh(x * 3 + 1, y * 5 + 2);
-        if (h > 253) {
-          const tw = 150 + (SIN[((st.tS >>> 20) * (1 + (h & 3)) + x * 97 + y * 53) & 4095] >> 7);
-          const s = (starS * tw) >> 8;
-          r += s >> 1; g += s >> 1; b += s;
-        }
-      }
-      if (mOn && x >= mbx0 && x <= mbx1 && y >= mby0 && y <= mby1) {
+      rb[x] = sr; gb[x] = sgc; bb[x] = sbc;
+    }
+    // stars
+    for (let k = STARI[y < 60 ? y : 60]; k < STARI[y < 60 ? y + 1 : 60]; k++) {
+      const x = STARX[k];
+      const tw = 150 + (SIN[(tSq * STARK[k] + x * 97 + y * 53) & 4095] >> 7);
+      const s = (starS * tw) >> 8;
+      rb[x] += s >> 1; gb[x] += s >> 1; bb[x] += s;
+    }
+    // the falling star
+    if (mOn && y >= mby0 && y <= mby1) {
+      for (let x = mbx0 < 0 ? 0 : mbx0; x <= mbx1 && x < W; x++) {
         let w = 0;
         for (let k = 0; k < 8; k++) {
           const dx = x * 16 + 8 - mpx[k], dy = y * 16 + 8 - mpy[k];
@@ -372,32 +412,37 @@ export function draw(display, params) {
           }
         }
         if (w > 255) w = 255;
-        r += ((250 - r) * w) >> 8; g += ((246 - g) * w) >> 8; b += ((236 - b) * w) >> 8;
+        rb[x] += ((250 - rb[x]) * w) >> 8; gb[x] += ((246 - gb[x]) * w) >> 8; bb[x] += ((236 - bb[x]) * w) >> 8;
       }
-      if (mst > 0 && x > 31 && y > 8 && y < 52) {
+    }
+    // the moon
+    if (mst > 0 && y > 8 && y < 52) {
+      for (let x = 32; x < W; x++) {
         const dx = x * 16 + 8 - mx16, dy = y * 16 + 8 - my16;
         const d2 = dx * dx + dy * dy;
         if (d2 < 50176) {
           const h = (((50176 - d2) >> 9) * mst) >> 8; // the haze round the moon
-          r += (h * 3) >> 4; g += (h * 4) >> 4; b += (h * 6) >> 4;
+          rb[x] += (h * 3) >> 4; gb[x] += (h * 4) >> 4; bb[x] += (h * 6) >> 4;
           const c1 = clampi(128 + (((6889 - d2) * 205) >> 11), 0, 255);
           if (c1 > 0) {
             // a crescent: the disc less a second disc pushed toward the lit side
             const ex = dx - 40, ey = dy + 20;
             const c2 = clampi(128 + (((5476 - (ex * ex + ey * ey)) * 205) >> 11), 0, 255);
             const cc = (((c1 * (256 - c2)) >> 8) * mst) >> 8;
-            r += ((236 - r) * cc) >> 8; g += ((238 - g) * cc) >> 8; b += ((226 - b) * cc) >> 8;
+            rb[x] += ((236 - rb[x]) * cc) >> 8; gb[x] += ((238 - gb[x]) * cc) >> 8; bb[x] += ((226 - bb[x]) * cc) >> 8;
           }
         }
       }
-      // the layers
-      for (let i = 0; i < NL; i++) {
-        const yc = YC[i];
-        if (y < yc - 11 || y > yc + 11) continue;
+    }
+    // the layers, the far ones first; the ones that reach this row are next to each other
+    for (let i = 0; i < NL; i++) {
+      const yc = YC[i];
+      if (y < yc - 11 || y > yc + 11) continue;
+      const xe = st.xe[i];
+      for (let x = st.xs[i]; x <= xe; x++) {
         const o = i * W + x;
         const T = st.thq[o];
         if (T === 0) continue;
-        const y16 = y << 4;
         const t16 = st.top16[o], b16 = st.bot16[o];
         const lo = y16 > t16 ? y16 : t16;
         const hi = y16 + 16 < b16 ? y16 + 16 : b16;
@@ -407,13 +452,13 @@ export function draw(display, params) {
             // a soft glow round a pearl lens, only a few rows deep
             const pc = y16 + 8;
             const dd = pc < t16 ? t16 - pc : pc - b16;
-            if (dd < 40) {
+            if (dd < 40 && T > 12) {
               const hv = (((40 - dd) * (40 - dd)) >> 3) * (T > 120 ? 120 : T) >> 8;
-              const hidx = ((st.phs[o] >> 3) - (st.adv[i] >>> 24) + (st.tc >>> 26)) & 255;
+              const hidx = ((st.phs[o] >> 3) - (st.adv[i] >>> 24) + tcq) & 255;
               const hl = (hv * lt) >> 8;
-              r += ((((PAL[hidx * 3] * 150 + 255 * 100) >> 8) - r) * hl) >> 8;
-              g += ((((PAL[hidx * 3 + 1] * 150 + 255 * 100) >> 8) - g) * hl) >> 8;
-              b += ((((PAL[hidx * 3 + 2] * 150 + 255 * 100) >> 8) - b) * hl) >> 8;
+              rb[x] += ((((PAL[hidx * 3] * 150 + 255 * 100) >> 8) - rb[x]) * hl) >> 8;
+              gb[x] += ((((PAL[hidx * 3 + 1] * 150 + 255 * 100) >> 8) - gb[x]) * hl) >> 8;
+              bb[x] += ((((PAL[hidx * 3 + 2] * 150 + 255 * 100) >> 8) - bb[x]) * hl) >> 8;
             }
           }
           continue;
@@ -426,12 +471,11 @@ export function draw(display, params) {
         const row = ((y + i * 17) & 63) * 256;
         const f0 = FIB[row + xr], f1 = FIB[row + ((xr + 1) & 255)];
         const f = f0 + (((f1 - f0) * fr) >> 8);
-        const b0 = BELL[u];
+        const b0 = BP[u];
         let dens = ((b0 * (190 + ((f * 66) >> 8))) >> 8) + (b0 >> 3);
-        dens = (dens * PLATE[u]) >> 8;
         dens = (dens * (ov * 16 > 255 ? 255 : ov * 16)) >> 8;
         if (dens > 255) dens = 255;
-        if (dens <= 0) continue;
+        if (dens < 6) continue;
         let cr, cg, cb;
         if (i < 5) {
           // lit from below by the low sun, in shadow otherwise
@@ -439,52 +483,71 @@ export function draw(display, params) {
           const rim = u > 190 ? (u - 190) * 3 : 0; // a bright lower edge
           const li = ((86 + ((sh * 130) >> 8) + rim + ((f - 128) >> 1)) * lt) >> 8;
           const gg = (gl * sh) >> 8;
-          // a cloud already in the Earth's shadow keeps a pale cool rim on its top, from the sky overhead
-          const sk = u < 90 ? (((90 - u) * 3) * (256 - lt)) >> 8 : 0;
-          const ml = (mst * (256 - lt)) >> 8; // moonlight on the part that sunlight has left
-          const mb = (ml * (170 - (u >> 2))) >> 8;
-          cr = ((st.lcr[y] * li) >> 8) + ((gg * 150) >> 8) + 16 + ((sk * 70) >> 8) + ((mb * 44) >> 8);
-          cg = ((st.lcg[y] * li) >> 8) + ((gg * 64) >> 8) + 13 + ((sk * 92) >> 8) + ((mb * 52) >> 8);
-          cb = ((st.lcb[y] * li) >> 8) + ((gg * 28) >> 8) + 34 + ((sk * 134) >> 8) + ((mb * 70) >> 8);
+          cr = ((st.lcr[y] * li) >> 8) + ((gg * 150) >> 8) + 16;
+          cg = ((st.lcg[y] * li) >> 8) + ((gg * 64) >> 8) + 13;
+          cb = ((st.lcb[y] * li) >> 8) + ((gg * 28) >> 8) + 34;
+          if (lt < 256) {
+            // a cloud already in the Earth's shadow keeps a pale cool rim on its top, from the sky overhead
+            const sk = u < 90 ? (((90 - u) * 3) * (256 - lt)) >> 8 : 0;
+            const ml = (mst * (256 - lt)) >> 8; // moonlight on the part that sunlight has left
+            const mb = (ml * (170 - (u >> 2))) >> 8;
+            cr += ((sk * 70) >> 8) + ((mb * 44) >> 8);
+            cg += ((sk * 92) >> 8) + ((mb * 52) >> 8);
+            cb += ((sk * 134) >> 8) + ((mb * 70) >> 8);
+          }
         } else {
           // mother-of-pearl: the colour runs smoothly across the lens and slowly along it, with a pale sheen
-          const idx = ((st.phs[o] >> 3) - (st.adv[i] >>> 24) + (f >> 3) + (u >> 1) + (st.tc >>> 26)) & 255;
+          const idx = ((st.phs[o] >> 3) - (st.adv[i] >>> 24) + (f >> 3) + (u >> 1) + tcq) & 255;
           const li = (((176 + (f >> 2)) * lt) >> 8) + ((mst * 64) >> 8) + ((sg * lt) >> 10);
           cr = (((PAL[idx * 3] * 190 + 255 * 66) >> 8) * li) >> 8;
           cg = (((PAL[idx * 3 + 1] * 190 + 255 * 66) >> 8) * li) >> 8;
           cb = (((PAL[idx * 3 + 2] * 190 + 255 * 66) >> 8) * li) >> 8;
         }
-        r += ((cr - r) * dens) >> 8;
-        g += ((cg - g) * dens) >> 8;
-        b += ((cb - b) * dens) >> 8;
+        rb[x] += ((cr - rb[x]) * dens) >> 8;
+        gb[x] += ((cg - gb[x]) * dens) >> 8;
+        bb[x] += ((cb - bb[x]) * dens) >> 8;
       }
-      // the far range, hazy, then the near ridge
-      const y16 = y << 4;
-      const fc = clampi(y16 + 16 - st.far[x], 0, 16) * 16; // how much of this LED the far range covers
-      if (fc > 0) {
-        const hz = 256 - dsky;
-        const fr = 10 + ((r * 70) >> 8) + ((hz * 8) >> 8), fg = 12 + ((g * 70) >> 8) + ((hz * 6) >> 8), fb = 22 + ((b * 80) >> 8) + ((hz * 10) >> 8);
-        r += ((fr - r) * fc) >> 8; g += ((fg - g) * fc) >> 8; b += ((fb - b) * fc) >> 8;
-      }
-      const rt = st.ridge[x];
-      const mc = clampi(y16 + 16 - rt, 0, 16) * 16;
-      if (mc > 0) {
-        let mr = 2, mg = 3, mb = 6;
-        if (y16 - rt < 32) {
-          // the rim of the near ridge catches the glow on the horizon
-          const rl = (hw * (256 - (y16 - rt) * 8)) >> 8;
-          mr += (rl * 70) >> 8; mg += (rl * 28) >> 8; mb += (rl * 30) >> 8;
+    }
+    // the far range, hazy, then the near ridge
+    if (y >= fMin) {
+      const hz = 256 - dsky;
+      for (let x = 0; x < W; x++) {
+        const fc = clampi(y16 + 16 - st.far[x], 0, 16) * 16; // how much of this LED the far range covers
+        if (fc > 0) {
+          const r = rb[x], g = gb[x], b = bb[x];
+          const fr = 10 + ((r * 70) >> 8) + ((hz * 8) >> 8), fg = 12 + ((g * 70) >> 8) + ((hz * 6) >> 8), fb = 22 + ((b * 80) >> 8) + ((hz * 10) >> 8);
+          rb[x] = r + (((fr - r) * fc) >> 8); gb[x] = g + (((fg - g) * fc) >> 8); bb[x] = b + (((fb - b) * fc) >> 8);
         }
-        r += ((mr - r) * mc) >> 8; g += ((mg - g) * mc) >> 8; b += ((mb - b) * mc) >> 8;
       }
-      if (y >= 118) {
-        for (let k = 0; k < 8; k++) {
-          if (VLX[k] === x && VLY[k] === y) {
-            const tw = 150 + (SIN[((st.tS >>> 20) * (1 + (k & 3)) + k * 517) & 4095] >> 7);
-            r = 190 * tw >> 8; g = 120 * tw >> 8; b = 40 * tw >> 8;
+    }
+    if (y >= rMin) {
+      for (let x = 0; x < W; x++) {
+        const rt = st.ridge[x];
+        const mc = clampi(y16 + 16 - rt, 0, 16) * 16;
+        if (mc > 0) {
+          let mr = 2, mg = 3, mb = 6;
+          if (y16 - rt < 32) {
+            // the rim of the near ridge catches the glow on the horizon
+            const rl = (hw * (256 - (y16 - rt) * 8)) >> 8;
+            mr += (rl * 70) >> 8; mg += (rl * 28) >> 8; mb += (rl * 30) >> 8;
           }
+          const r = rb[x], g = gb[x], b = bb[x];
+          rb[x] = r + (((mr - r) * mc) >> 8); gb[x] = g + (((mg - g) * mc) >> 8); bb[x] = b + (((mb - b) * mc) >> 8);
         }
       }
+    }
+    // a few lit windows at the foot of the range
+    if (y >= 118) {
+      for (let k = 0; k < 8; k++) {
+        if (VLY[k] === y) {
+          const x = VLX[k];
+          const tw = 150 + (SIN[(tSq * (1 + (k & 3)) + k * 517) & 4095] >> 7);
+          rb[x] = 190 * tw >> 8; gb[x] = 120 * tw >> 8; bb[x] = 40 * tw >> 8;
+        }
+      }
+    }
+    for (let x = 0; x < W; x++) {
+      const r = rb[x], g = gb[x], b = bb[x];
       if (r < 20 && g < 20 && b < 20) continue;
       display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
     }
