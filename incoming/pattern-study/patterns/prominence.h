@@ -365,7 +365,7 @@ static void step(int us, float kS, float kT, float kR, float kH) {
   if (iabs(heatT - heatS) < 8) heatS = heatT;
   const int heat = heatS;
   spread = 36 - ((heat * 18) >> 8);
-  gainK = 256 + ((heat * 70) >> 8);
+  gainK = 256 - ((heat * 50) >> 8);
   discK = 256 - ((heat * 205) >> 8);
   hazeK = 40 + ((heat * 190) >> 8);
   spK = 256 - ((heat * 200) >> 8);

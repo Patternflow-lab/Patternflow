@@ -348,7 +348,7 @@ function step(st, us, kSpan, kTwist, kRain, kHeat) {
   if (Math.abs(heatT - st.heatS) < 8) st.heatS = heatT;
   const heat = st.heatS; // 0..256
   st.spread = 36 - ((heat * 18) >> 8);
-  st.gainK = 256 + ((heat * 70) >> 8);
+  st.gainK = 256 - ((heat * 50) >> 8);
   st.discK = 256 - ((heat * 205) >> 8);
   st.hazeK = 40 + ((heat * 190) >> 8);
   st.spK = 256 - ((heat * 200) >> 8);
