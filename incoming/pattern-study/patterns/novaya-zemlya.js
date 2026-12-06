@@ -114,7 +114,6 @@ const NW = WI.length;
 const AMAX = [14 * 256, 22 * 256, 26 * 256]; // the strongest lens, rows
 
 let S = null;
-const FB = new Uint8Array(W * H * 3);
 const SR = [new Int32Array(H), new Int32Array(H), new Int32Array(H)]; // the scene row each colour of each row looks at
 const SHX = new Int32Array(H);
 const DD = new Int32Array(H);
@@ -247,7 +246,7 @@ function build() {
   x = rr(8);
   while (x < 128) {
     const w = 5 + rr(12);
-    const h = (9 + rr(26)) * 256;
+    const h = (9 + rr(16)) * 256;
     const kind = rr(3); // 0 tabular, 1 pinnacle, 2 notched
     const rk = 30 + rr(190);
     for (let i = 0; i < w; i++) {
@@ -427,7 +426,7 @@ function step() {
       DD[y] += (d * (16384 - EASE[wi])) >> 14;
     }
     // and one lens as wide as the sky, which pulls the warm band out over the whole picture
-    const ampG = (((28 * 256 * st.lay) >> 8) * (128 + (wv(14) >> 1))) >> 8;
+    const ampG = (((31 * 256 * st.lay) >> 8) * (128 + (wv(14) >> 1))) >> 8;
     const invG = Math.floor(4194304 / 9216);
     for (let y = 0; y < H; y++) {
       const ud = y * 256 + 128 - c4;
@@ -460,7 +459,7 @@ function step() {
 
 function iceStep() {
   const st = S;
-  st.fdm = st.icek > 40 ? ((st.icek - 40) * 70) >> 8 : 0; // how far down the sea the floes reach
+  st.fdm = st.icek > 90 ? ((st.icek - 90) * 90) >> 8 : 0; // how far down the sea the floes reach
   st.fth = st.icek > 40 ? 256 - (((st.icek - 40) * 225) >> 8) : 256; // and how much of it they take
   for (let i = 0; i < 128; i++) {
     let v = st.icek - RKF[i];
@@ -535,7 +534,6 @@ const HNV = new Int32Array(W);
 const RPT = new Int32Array(W); // sea ripples
 const GLV = new Int32Array(W); // the glitter road
 const FA = new Int32Array(W); // floes
-const RV = new Int32Array(W); // the row being made, one colour, not clamped yet
 let pSea = false,
   pBi = -1,
   pIce = false,
@@ -572,7 +570,7 @@ function rowPrep(y) {
         CA[x] = (NZC[((xx >> 1) + cof) & 255] * rowBand) >> 8;
       }
     }
-    const lim = HSQ - 30 * 256;
+    const lim = HSQ - 25 * 256;
     if (SR[0][y] > lim || SR[1][y] > lim || SR[2][y] > lim) {
       pIce = true;
       const o1 = st.of1 >> 8;
@@ -585,7 +583,7 @@ function rowPrep(y) {
     return;
   }
   const sdepth = si - HS;
-  const seaw = sdepth < 40 ? (40 - sdepth) * 6 : 0;
+  const seaw = sdepth < 32 ? (32 - sdepth) * 7 : 0;
   const wph = WAVP[si];
   pRip = seaw > 0;
   pFlo = sdepth < st.fdm;
@@ -624,31 +622,54 @@ function rowPrep(y) {
   }
 }
 
-function chanRow(c, y) {
+const Rs = new Int32Array(3); // each colour's scene row, sky colour, Sun offset and flags for the row in hand
+const Rbase = new Int32Array(3);
+const Rdy = new Int32Array(3);
+const Rfs = new Int32Array(3);
+const Rfo = new Int32Array(3);
+const RVS = [RV0(), RV0(), RV0()];
+function RV0() {
+  return new Int32Array(W);
+}
+
+function rowDraw(display, y) {
   const st = S;
-  const s = SR[c][y];
+  rowPrep(y);
   const sea = pSea;
-  let si = s >> 8;
-  if (sea) {
-    if (si < HS) si = HS;
-  } else if (si >= HS) si = HS - 1;
-  let gi = si;
-  if (!sea) {
-    gi += st.sk;
-    gi = gi < 0 ? 0 : gi > HS - 1 ? HS - 1 : gi;
+  const sh = SHX[y];
+  let busy = sea || pBi >= 0;
+  for (let c = 0; c < 3; c++) {
+    const s = SR[c][y];
+    let si = s >> 8;
+    if (sea) {
+      if (si < HS) si = HS;
+    } else if (si >= HS) si = HS - 1;
+    let gi = si;
+    if (!sea) {
+      gi += st.sk;
+      gi = gi < 0 ? 0 : gi > HS - 1 ? HS - 1 : gi;
+    }
+    Rs[c] = s;
+    Rbase[c] = GRAD[c][gi];
+    const dy4 = (s - st.ysq) >> 4;
+    Rdy[c] = dy4;
+    Rfs[c] = !sea && dy4 < 448 && dy4 > -448 ? 1 : 0;
+    Rfo[c] = !sea && s > HSQ - 25 * 256 ? 1 : 0;
+    if (Rfs[c] || Rfo[c]) busy = true;
   }
-  const base = GRAD[c][gi];
-  const o0 = y * W * 3 + c;
-  const dy4 = (s - st.ysq) >> 4;
-  const fSun = !sea && dy4 < 448 && dy4 > -448;
-  const fO = !sea && s > HSQ - 30 * 256;
-  if (!(fSun || pBi >= 0 || fO || sea)) {
-    for (let x = 0; x < W; x++) FB[o0 + x * 3] = base;
+  if (!busy) {
+    const r = Rbase[0],
+      g = Rbase[1],
+      b = Rbase[2];
+    if (r > 19 || g > 19 || b > 19) for (let x = 0; x < W; x++) display.setPixel(x, y, r, g, b);
     return;
   }
-  for (let x = 0; x < W; x++) RV[x] = base;
-  const sh = SHX[y];
-  if (fSun) {
+  for (let c = 0; c < 3; c++) RVS[c].fill(Rbase[c]);
+  for (let c = 0; c < 3; c++) {
+    if (!Rfs[c]) continue;
+    const RV = RVS[c];
+    const base = Rbase[c];
+    const dy4 = Rdy[c];
     const xs4 = st.xsq;
     const tcc = st.tc[c];
     const gcc = st.gcol[c];
@@ -671,18 +692,30 @@ function chanRow(c, y) {
       }
     }
   }
+  const A = RVS[0],
+    B = RVS[1],
+    C = RVS[2];
   if (pBi >= 0) {
-    const cdk = st.cd[pBi][c];
-    const clt = st.cl[pBi][c];
+    const d0 = st.cd[pBi][0],
+      d1 = st.cd[pBi][1],
+      d2 = st.cd[pBi][2];
+    const t0 = st.cl[pBi][0] - d0,
+      t1 = st.cl[pBi][1] - d1,
+      t2 = st.cl[pBi][2] - d2;
     for (let x = 0; x < W; x++) {
       const al = CA[x];
       if (al > 0) {
-        const col = cdk + (((clt - cdk) * LX[x]) >> 8);
-        RV[x] += ((col - RV[x]) * al) >> 8;
+        const lit = LX[x];
+        A[x] += ((d0 + ((t0 * lit) >> 8) - A[x]) * al) >> 8;
+        B[x] += ((d1 + ((t1 * lit) >> 8) - B[x]) * al) >> 8;
+        C[x] += ((d2 + ((t2 * lit) >> 8) - C[x]) * al) >> 8;
       }
     }
   }
-  if (fO) {
+  for (let c = 0; c < 3; c++) {
+    if (!Rfo[c]) continue;
+    const RV = RVS[c];
+    const s = Rs[c];
     const farc = st.far[c],
       nearc = st.near[c],
       rimc = st.rim[c];
@@ -712,43 +745,53 @@ function chanRow(c, y) {
     }
   }
   if (sea) {
-    const sc = st.sea[c];
-    const glc = st.glit[c];
-    if (pRip) for (let x = 0; x < W; x++) RV[x] += (RPT[x] * sc) >> 17;
-    for (let x = pGlo; x < pGhi; x++) RV[x] += (GLV[x] * glc) >> 14;
+    const s0 = st.sea[0],
+      s1 = st.sea[1],
+      s2 = st.sea[2];
+    const g0 = st.glit[0],
+      g1 = st.glit[1],
+      g2 = st.glit[2];
+    if (pRip)
+      for (let x = 0; x < W; x++) {
+        const t = RPT[x];
+        A[x] += (t * s0) >> 17;
+        B[x] += (t * s1) >> 17;
+        C[x] += (t * s2) >> 17;
+      }
+    for (let x = pGlo; x < pGhi; x++) {
+      const g = GLV[x];
+      A[x] += (g * g0) >> 14;
+      B[x] += (g * g1) >> 14;
+      C[x] += (g * g2) >> 14;
+    }
     if (pFlo) {
-      const farc = st.far[c],
-        rimc = st.rim[c];
+      const f0 = st.far[0],
+        f1 = st.far[1],
+        f2 = st.far[2];
+      const m0 = st.rim[0],
+        m1 = st.rim[1],
+        m2 = st.rim[2];
       for (let x = 0; x < W; x++) {
         const a = FA[x];
         if (a > 0) {
-          const col = farc + ((rimc * LX[x]) >> 9);
-          RV[x] += ((col - RV[x]) * a) >> 8;
+          const lit = LX[x];
+          A[x] += ((f0 + ((m0 * lit) >> 9) - A[x]) * a) >> 8;
+          B[x] += ((f1 + ((m1 * lit) >> 9) - B[x]) * a) >> 8;
+          C[x] += ((f2 + ((m2 * lit) >> 9) - C[x]) * a) >> 8;
         }
       }
     }
   }
   for (let x = 0; x < W; x++) {
-    const v = RV[x];
-    FB[o0 + x * 3] = v < 0 ? 0 : v > 255 ? 255 : v;
+    const r = A[x] < 0 ? 0 : A[x] > 255 ? 255 : A[x];
+    const g = B[x] < 0 ? 0 : B[x] > 255 ? 255 : B[x];
+    const b = C[x] < 0 ? 0 : C[x] > 255 ? 255 : C[x];
+    if (r > 19 || g > 19 || b > 19) display.setPixel(x, y, r, g, b);
   }
 }
 
 export function draw(display, params) {
   if (!params.st || !params.st.built) update(0, null, params);
   S = params.st;
-  for (let y = 0; y < H; y++) {
-    rowPrep(y);
-    for (let c = 0; c < 3; c++) chanRow(c, y);
-  }
-  for (let y = 0; y < H; y++) {
-    const o0 = y * W * 3;
-    for (let x = 0; x < W; x++) {
-      const o = o0 + x * 3;
-      const r = FB[o],
-        g = FB[o + 1],
-        b = FB[o + 2];
-      if (r > 19 || g > 19 || b > 19) display.setPixel(x, y, r, g, b);
-    }
-  }
+  for (let y = 0; y < H; y++) rowDraw(display, y);
 }

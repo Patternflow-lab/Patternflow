@@ -31,7 +31,6 @@
 #include "src/core_canvas.h"
 #include "src/core_params.h"
 #include "src/core_math.h"
-#include "src/core_mem.h"
 
 namespace NovayaZemlya {
 const char* NAME = "Novaya Zemlya";
@@ -70,7 +69,6 @@ uint8_t WAVP[FRAME_H];
 int32_t SR[3][FRAME_H];
 int16_t SHX[FRAME_H];
 int32_t DD[FRAME_H];
-static uint8_t* FB = nullptr;  // the frame as it is built, from PFMem
 
 // what wanders: init, low, high, shortest and longest stay in steps
 const int WI[NW][5] = {
@@ -249,7 +247,7 @@ void build() {
   int x = rr(8);
   while (x < 128) {
     const int w = 5 + rr(12);
-    const int h = (9 + rr(26)) * 256;
+    const int h = (9 + rr(16)) * 256;
     const int kind = rr(3);
     const int rk = 30 + rr(190);
     for (int i = 0; i < w; i++) {
@@ -316,7 +314,7 @@ void setKnobs(float k1, float k2, float k3, float k4) {
 }
 
 void iceStep() {
-  fdm = icek > 40 ? ((icek - 40) * 70) >> 8 : 0;
+  fdm = icek > 90 ? ((icek - 90) * 90) >> 8 : 0;
   fth = icek > 40 ? 256 - (((icek - 40) * 225) >> 8) : 256;
   for (int i = 0; i < 128; i++) {
     int v = icek - RKF[i];
@@ -406,7 +404,7 @@ void step() {
       const int d = (amp4 * SIN[((ud * kp) >> 16) & 1023]) >> 14;
       DD[y] += (d * (16384 - EASE[wi])) >> 14;
     }
-    const int ampG = (((28 * 256 * lay) >> 8) * (128 + (wv(14) >> 1))) >> 8;
+    const int ampG = (((31 * 256 * lay) >> 8) * (128 + (wv(14) >> 1))) >> 8;
     const int invG = 4194304 / 9216;
     for (int y = 0; y < FRAME_H; y++) {
       const int ud = y * 256 + 128 - c4;
@@ -438,8 +436,6 @@ void step() {
 }
 
 void setup() {
-  if (!FB) FB = (uint8_t*)PFMem::alloc(FRAME_W * FRAME_H * 3);
-  if (!FB) return;
   built = false;
   acc = 0;
   age = 0;
@@ -483,7 +479,7 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 1, &sunK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &iceK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &hueK, 0.0f, 1.0f, 1.0f / 48.0f);
-  if (!built || !FB) return;
+  if (!built) return;
   setKnobs(layersK, sunK, iceK, hueK);
   if (palHk != hk) {
     buildPalette(hk);
@@ -507,7 +503,6 @@ int HNV[FRAME_W];
 int RPT[FRAME_W];
 int GLV[FRAME_W];
 int FA[FRAME_W];
-int RV[FRAME_W];
 bool pSea = false, pIce = false, pRip = false, pFlo = false;
 int pBi = -1, pGlo = 0, pGhi = 0;
 
@@ -539,7 +534,7 @@ void rowPrep(int y) {
         CA[x] = (NZC[((xx >> 1) + cof) & 255] * rowBand) >> 8;
       }
     }
-    const int lim = HSQ - 30 * 256;
+    const int lim = HSQ - 25 * 256;
     if (SR[0][y] > lim || SR[1][y] > lim || SR[2][y] > lim) {
       pIce = true;
       const int o1 = of1 >> 8;
@@ -552,7 +547,7 @@ void rowPrep(int y) {
     return;
   }
   const int sdepth = si - HS;
-  const int seaw = sdepth < 40 ? (40 - sdepth) * 6 : 0;
+  const int seaw = sdepth < 32 ? (32 - sdepth) * 7 : 0;
   const int wph = WAVP[si];
   pRip = seaw > 0;
   pFlo = sdepth < fdm;
@@ -590,30 +585,47 @@ void rowPrep(int y) {
   }
 }
 
-void chanRow(int c, int y) {
-  const int s = SR[c][y];
+int Rs[3], Rbase[3], Rdy[3];
+bool Rfs[3], Rfo[3];
+int RVS[3][FRAME_W];
+
+void rowDraw(int y) {
+  rowPrep(y);
   const bool sea = pSea;
-  int si = s >> 8;
-  if (sea) {
-    if (si < HS) si = HS;
-  } else if (si >= HS) si = HS - 1;
-  int gi = si;
-  if (!sea) {
-    gi += sk;
-    gi = gi < 0 ? 0 : gi > HS - 1 ? HS - 1 : gi;
+  const int sh = SHX[y];
+  bool busy = sea || pBi >= 0;
+  for (int c = 0; c < 3; c++) {
+    const int s = SR[c][y];
+    int si = s >> 8;
+    if (sea) {
+      if (si < HS) si = HS;
+    } else if (si >= HS) si = HS - 1;
+    int gi = si;
+    if (!sea) {
+      gi += sk;
+      gi = gi < 0 ? 0 : gi > HS - 1 ? HS - 1 : gi;
+    }
+    Rs[c] = s;
+    Rbase[c] = GRAD[c][gi];
+    const int dy4 = (s - ysq) >> 4;
+    Rdy[c] = dy4;
+    Rfs[c] = !sea && dy4 < 448 && dy4 > -448;
+    Rfo[c] = !sea && s > HSQ - 25 * 256;
+    if (Rfs[c] || Rfo[c]) busy = true;
   }
-  const int base = GRAD[c][gi];
-  uint8_t* row = FB + y * FRAME_W * 3 + c;
-  const int dy4 = (s - ysq) >> 4;
-  const bool fSun = !sea && dy4 < 448 && dy4 > -448;
-  const bool fO = !sea && s > HSQ - 30 * 256;
-  if (!(fSun || pBi >= 0 || fO || sea)) {
-    for (int x = 0; x < FRAME_W; x++) row[x * 3] = (uint8_t)base;
+  if (!busy) {
+    const int r = Rbase[0], g = Rbase[1], b = Rbase[2];
+    if (r > 19 || g > 19 || b > 19)
+      for (int x = 0; x < FRAME_W; x++) PFCanvas::setPixel(x, y, (uint8_t)r, (uint8_t)g, (uint8_t)b);
     return;
   }
-  for (int x = 0; x < FRAME_W; x++) RV[x] = base;
-  const int sh = SHX[y];
-  if (fSun) {
+  for (int c = 0; c < 3; c++)
+    for (int x = 0; x < FRAME_W; x++) RVS[c][x] = Rbase[c];
+  for (int c = 0; c < 3; c++) {
+    if (!Rfs[c]) continue;
+    int* RV = RVS[c];
+    const int base = Rbase[c];
+    const int dy4 = Rdy[c];
     const int xs4 = xsq;
     const int tcc = tc_[c];
     const int gcc = gcol_[c];
@@ -636,18 +648,26 @@ void chanRow(int c, int y) {
       }
     }
   }
+  int* A = RVS[0];
+  int* B = RVS[1];
+  int* C = RVS[2];
   if (pBi >= 0) {
-    const int cdk = cd_[pBi][c];
-    const int clt = cl_[pBi][c];
+    const int d0 = cd_[pBi][0], d1 = cd_[pBi][1], d2 = cd_[pBi][2];
+    const int t0 = cl_[pBi][0] - d0, t1 = cl_[pBi][1] - d1, t2 = cl_[pBi][2] - d2;
     for (int x = 0; x < FRAME_W; x++) {
       const int al = CA[x];
       if (al > 0) {
-        const int col = cdk + (((clt - cdk) * LX[x]) >> 8);
-        RV[x] += ((col - RV[x]) * al) >> 8;
+        const int lit = LX[x];
+        A[x] += ((d0 + ((t0 * lit) >> 8) - A[x]) * al) >> 8;
+        B[x] += ((d1 + ((t1 * lit) >> 8) - B[x]) * al) >> 8;
+        C[x] += ((d2 + ((t2 * lit) >> 8) - C[x]) * al) >> 8;
       }
     }
   }
-  if (fO) {
+  for (int c = 0; c < 3; c++) {
+    if (!Rfo[c]) continue;
+    int* RV = RVS[c];
+    const int s = Rs[c];
     const int farc = far_[c], nearc = near_[c], rimc = rim_[c];
     for (int x = 0; x < FRAME_W; x++) {
       int v = RV[x];
@@ -675,44 +695,47 @@ void chanRow(int c, int y) {
     }
   }
   if (sea) {
-    const int sc = sea_[c];
-    const int glc = glit_[c];
+    const int s0 = sea_[0], s1 = sea_[1], s2 = sea_[2];
+    const int g0 = glit_[0], g1 = glit_[1], g2 = glit_[2];
     if (pRip)
-      for (int x = 0; x < FRAME_W; x++) RV[x] += (RPT[x] * sc) >> 17;
-    for (int x = pGlo; x < pGhi; x++) RV[x] += (GLV[x] * glc) >> 14;
+      for (int x = 0; x < FRAME_W; x++) {
+        const int t = RPT[x];
+        A[x] += (t * s0) >> 17;
+        B[x] += (t * s1) >> 17;
+        C[x] += (t * s2) >> 17;
+      }
+    for (int x = pGlo; x < pGhi; x++) {
+      const int g = GLV[x];
+      A[x] += (g * g0) >> 14;
+      B[x] += (g * g1) >> 14;
+      C[x] += (g * g2) >> 14;
+    }
     if (pFlo) {
-      const int farc = far_[c], rimc = rim_[c];
+      const int f0 = far_[0], f1 = far_[1], f2 = far_[2];
+      const int m0 = rim_[0], m1 = rim_[1], m2 = rim_[2];
       for (int x = 0; x < FRAME_W; x++) {
         const int a = FA[x];
         if (a > 0) {
-          const int col = farc + ((rimc * LX[x]) >> 9);
-          RV[x] += ((col - RV[x]) * a) >> 8;
+          const int lit = LX[x];
+          A[x] += ((f0 + ((m0 * lit) >> 9) - A[x]) * a) >> 8;
+          B[x] += ((f1 + ((m1 * lit) >> 9) - B[x]) * a) >> 8;
+          C[x] += ((f2 + ((m2 * lit) >> 9) - C[x]) * a) >> 8;
         }
       }
     }
   }
   for (int x = 0; x < FRAME_W; x++) {
-    const int v = RV[x];
-    row[x * 3] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
+    const int r = A[x] < 0 ? 0 : A[x] > 255 ? 255 : A[x];
+    const int g = B[x] < 0 ? 0 : B[x] > 255 ? 255 : B[x];
+    const int b = C[x] < 0 ? 0 : C[x] > 255 ? 255 : C[x];
+    if (r > 19 || g > 19 || b > 19) PFCanvas::setPixel(x, y, (uint8_t)r, (uint8_t)g, (uint8_t)b);
   }
 }
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (!built || !FB) {
-    PFCanvas::present();
-    return;
-  }
-  for (int y = 0; y < FRAME_H; y++) {
-    rowPrep(y);
-    for (int c = 0; c < 3; c++) chanRow(c, y);
-  }
-  for (int y = 0; y < FRAME_H; y++) {
-    const uint8_t* row = FB + y * FRAME_W * 3;
-    for (int x = 0; x < FRAME_W; x++) {
-      const uint8_t* p = row + x * 3;
-      if (p[0] > 19 || p[1] > 19 || p[2] > 19) PFCanvas::setPixel(x, y, p[0], p[1], p[2]);
-    }
+  if (built) {
+    for (int y = 0; y < FRAME_H; y++) rowDraw(y);
   }
   PFCanvas::present();
 }
