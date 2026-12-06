@@ -207,7 +207,7 @@ export function update(dt, input, params) {
   st.perch = 8 + ((pq * 70) >> 8);
   st.ly = 60 - (st.perch >> 1);
   st.yh = st.ly + st.perch;
-  st.tanq = 5 + ((lq * 135) >> 8);
+  st.tanq = 3 + ((lq * 217) >> 8);
   // the moon wanders over the sky on slow cycles that never meet
   p[6] = (p[6] + Math.imul(us, 5)) >>> 0;
   p[7] = (p[7] + Math.imul(us, 7)) >>> 0;
@@ -234,7 +234,7 @@ export function update(dt, input, params) {
     st.BKAP[i] = ((((FPX * st.tanq * 256) / n8) | 0) * (256 + ((g2 * 500) >> 14))) >> 8;
     const ph = 170 + ((g2 * 110) >> 14) + ((g4 * 250) >> 14);
     if (g4 > flare) flare = g4;
-    st.BGAIN[i] = (((ph * (st.phi + 20)) >> 8) * (41000 / (st.tanq + 130) | 0)) >> 8;
+    st.BGAIN[i] = (((ph * (st.phi + 20)) >> 8) * (110 + ((st.tanq * 3) >> 2))) >> 8;
     const al = st.ALONG;
     for (let k = 0; k < 128; k++) {
       let den = n8 * 64 - k * sf;
