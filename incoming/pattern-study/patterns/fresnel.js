@@ -24,7 +24,7 @@
 const W = 64;
 const H = 128;
 const LX = 32; // the lantern's column
-const LY = 46; // and row
+const LY0 = 46; // and row, for a middle perch
 const FPX = 48; // across the view a beam moves this many LEDs while it travels the tower's distance
 
 const clampi = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -78,9 +78,23 @@ for (let i = 0; i < 128; i++) {
 const GLOWT = new Uint8Array(1024);
 for (let i = 0; i < 1024; i++) GLOWT[i] = Math.floor(255 / (1 + i / 9) + 0.5);
 
+// a fog bank's cross-section by distance squared over radius squared in 1/64: 0 to 63
+const BANK = new Uint8Array(64);
+for (let i = 0; i < 64; i++) BANK[i] = Math.floor(255 * (1 - i / 64) * (1 - i / 64) + 0.5);
+
 // 4194304 / w for the beam's width in 1/16 LED
 const INVW = new Int32Array(1024);
 for (let w = 0; w < 1024; w++) INVW[w] = w < 8 ? 524288 : Math.floor(4194304 / w);
+
+// the broad glow of the lit fog round the lantern, by distance squared / 4
+const GLOWB = new Uint8Array(1024);
+for (let i = 0; i < 1024; i++) GLOWB[i] = Math.floor(255 / Math.pow(1 + i / 90, 1.15) + 0.5);
+// the moonlight in the fog by distance squared / 8
+const MOONF = new Uint8Array(1024);
+for (let i = 0; i < 1024; i++) MOONF[i] = Math.floor(255 / Math.pow(1 + i / 36, 1.25) + 0.5);
+// the moon: a bright disc and its glow by distance squared
+const MOONT = new Uint8Array(1024);
+for (let i = 0; i < 1024; i++) MOONT[i] = i < 10 ? 255 : Math.floor(255 / Math.pow(1 + (i - 10) / 16, 1.3) + 0.5);
 
 const TONE = new Uint8Array(1024);
 for (let i = 0; i < 1024; i++) TONE[i] = Math.floor(255 * (1 - Math.exp(-i / 190)) + 0.5);
@@ -111,13 +125,15 @@ for (let i = 0; i < NSTAR; i++) {
 // ---------------------------------------------------------------- state
 function newState() {
   return {
-    p: new Uint32Array([0x30000000, 0x11000000, 0x77000000, 0x40000000, 0x09000000, 0xc0000000]),
+    p: new Uint32Array([0xbb000000, 0x11000000, 0x77000000, 0x40000000, 0x09000000, 0xc0000000, 0xc8000000, 0x23000000]),
     rs: 0x2f6e2b1d,
     mood: 0, moodT: 0, moodUs: 6000000,
-    npan: 2, phi: 124, perch: 42, yh: LY + 42, flare: 0, sigma: 500, tanq: 30,
+    npan: 2, phi: 124, perch: 42, ly: LY0, yh: LY0 + 42, mx: 32, my: 16, mv: 60, flare: 0, sigma: 500, tanq: 30,
     BUX: new Int32Array(4), BUY: new Int32Array(4), BKAP: new Int32Array(4), BGAIN: new Int32Array(4),
     ALONG: new Uint8Array(4 * 128),
     FG: new Uint8Array(33 * 65),
+    bp: new Uint32Array([0x10000000, 0x80000000, 0x30000000, 0xe0000000, 0x55000000, 0x20000000, 0xa0000000, 0x66000000, 0xc0000000, 0x04000000]),
+    bx: new Int32Array(5), by: new Int32Array(5), bi: new Int32Array(5), bs: new Int32Array(5),
     FB: new Uint8Array(W * H * 3),
   };
 }
@@ -153,7 +169,7 @@ export function update(dt, input, params) {
   const base = Math.imul(us, 314);
   const wf = ((SIN[(p[2] >>> 20) & 4095] * 3) >> 4) + ((SIN[(p[3] >>> 20) & 4095] * 3) >> 5);
   p[0] = (p[0] + base + (Math.imul(base >> 10, wf) >> 4)) >>> 0; // the lens, one turn in 13.7 s, a little uneven
-  p[1] = (p[1] + Math.imul(us, 57)) >>> 0; // the fog's drift
+  p[1] = (p[1] + us) >>> 0; // the fog's drift
   p[2] = (p[2] + Math.imul(us, 23)) >>> 0;
   p[3] = (p[3] + Math.imul(us, 41)) >>> 0;
   p[4] = (p[4] + Math.imul(us, 190)) >>> 0; // stars
@@ -168,10 +184,17 @@ export function update(dt, input, params) {
   }
   st.mood += (st.moodT - st.mood) >> 6;
 
-  st.phi = clampi(24 + ((fq * 190) >> 8) + ((st.mood * 70) >> 8), 6, 300);
-  st.perch = 22 + ((pq * 40) >> 8);
-  st.yh = LY + st.perch;
-  st.tanq = 11 + ((lq * 43) >> 8);
+  st.phi = clampi(24 + ((fq * 190) >> 8) + ((st.mood * 110) >> 8), 6, 300);
+  st.perch = 8 + ((pq * 70) >> 8);
+  st.ly = 60 - (st.perch >> 1);
+  st.yh = st.ly + st.perch;
+  st.tanq = 5 + ((lq * 135) >> 8);
+  // the moon wanders over the sky on slow cycles that never meet
+  p[6] = (p[6] + Math.imul(us, 5)) >>> 0;
+  p[7] = (p[7] + Math.imul(us, 7)) >>> 0;
+  st.mx = 32 + ((SIN[(p[6] >>> 20) & 4095] * 24) >> 14) + ((SIN[(p[7] >>> 20) * 3 & 4095] * 7) >> 14);
+  st.my = 17 + ((SIN[(p[7] >>> 20) & 4095] * 9) >> 14);
+  st.mv = clampi(330 - ((st.phi * 5) >> 1), 36, 256);
   st.sigma = 40 + st.phi * 4;
 
   // each beam: its direction in the picture, its gain, its fall along its length
@@ -190,9 +213,9 @@ export function update(dt, input, params) {
     const g = sf < 0 ? -sf : 0;
     const g2 = (g * g) >> 14, g4 = (g2 * g2) >> 14;
     st.BKAP[i] = ((((FPX * st.tanq * 256) / n8) | 0) * (256 + ((g2 * 500) >> 14))) >> 8;
-    const ph = 60 + ((g2 * 150) >> 14) + ((g4 * 330) >> 14);
+    const ph = 170 + ((g2 * 110) >> 14) + ((g4 * 250) >> 14);
     if (g4 > flare) flare = g4;
-    st.BGAIN[i] = (ph * (st.phi + 20)) >> 8;
+    st.BGAIN[i] = (((ph * (st.phi + 20)) >> 8) * (41000 / (st.tanq + 130) | 0)) >> 8;
     const al = st.ALONG;
     for (let k = 0; k < 128; k++) {
       let den = n8 * 64 - k * sf;
@@ -207,20 +230,37 @@ export function update(dt, input, params) {
   }
   st.flare = flare;
 
+  // five banks of thicker fog that wander over the panel on their own slow ways
+  const BR = [31, 47, 23, 53, 37, 61, 29, 43, 41, 59];
+  for (let k = 0; k < 10; k++) st.bp[k] = (st.bp[k] + Math.imul(us, BR[k])) >>> 0;
+  for (let k = 0; k < 5; k++) {
+    const sa = SIN[(st.bp[2 * k] >>> 20) & 4095], sb = SIN[(st.bp[2 * k + 1] >>> 20) & 4095];
+    st.bx[k] = 32 + ((sa * 38) >> 14);
+    st.by[k] = (k * 21 + 14) + ((sb * 24) >> 14);
+    const rr = 13 + (((sa + sb + 32768) * 11) >> 16);
+    st.bi[k] = (65536 * 64 / (rr * rr)) | 0; // 64 / r squared in Q16
+    st.bs[k] = 95 + ((sb * 45) >> 14);
+  }
   // the fog, one sample to every 2 x 2 LEDs, banks that drift along and curl a little
   const FG = st.FG;
-  const wx = (p[1] >>> 16) * 3, wy = (p[2] >>> 16);
+  const wx = (p[1] >>> 16) * 3, wy = (p[2] >>> 20);
   const yh = st.yh;
   for (let j = 0; j < 65; j++) {
     const y = j * 2;
     for (let i = 0; i < 33; i++) {
       const x = i * 2;
+      const n0 = vn2(x * 5 + (wx >> 1) + 2000, y * 9 + (wy >> 1) + 700);
       const n1 = vn2(x * 11 + wx, y * 22 + wy);
       const n2 = vn2(x * 26 - (wx >> 1) + 900, y * 40 - wy + 300);
-      let v = (n1 * 170 + n2 * 86) >> 8;
+      let v = (n0 * 120 + n1 * 90 + n2 * 46) >> 8;
       // thickest at the water, thinner up in the sky
       const hg = 255 - clampi(((yh - y) * 255) / 110 | 0, 0, 200);
       v = ((v - 60) * 3) >> 1;
+      for (let k = 0; k < 5; k++) {
+        const bdx = x - st.bx[k], bdy = (y - st.by[k]) * 2;
+        const q = ((bdx * bdx + bdy * bdy) * st.bi[k]) >> 16;
+        if (q < 64) v += (BANK[q] * st.bs[k]) >> 8;
+      }
       v = (v * hg) >> 8;
       FG[j * 33 + i] = clampi(v, 0, 255);
     }
@@ -245,13 +285,14 @@ export function draw(display, params) {
   if (!params.st) update(0, null, params);
   const st = params.st;
   const FB = st.FB, FG = st.FG, ALONG = st.ALONG;
-  const n = st.npan, phi = st.phi, yh = st.yh, perch = st.perch;
+  const n = st.npan, phi = st.phi, yh = st.yh, perch = st.perch, LY = st.ly, mx = st.mx, my = st.my, mv = st.mv;
   const p = st.p;
   const flare = st.flare;
-  const glowK = 256 + ((flare * 1400) >> 14);
-  const gs = 560 - phi - ((flare * 330) >> 14);
+  const glowK = 256 + ((flare * 500) >> 14);
+  const gs = 560 - phi - ((flare * 200) >> 14);
   const clear = clampi(256 - ((phi * 9) >> 2), 0, 256);
   const wsea = (p[1] >>> 16) * 2;
+  const mvf = clampi(phi, 40, 200);
   const BUX = st.BUX, BUY = st.BUY, BKAP = st.BKAP, BGAIN = st.BGAIN;
   const W0 = 20;
 
@@ -272,14 +313,35 @@ export function draw(display, params) {
       const fogv = fogAt(FG, x, y);
       let r = br, g = bg, b = bb;
       // fog's own faint blue-grey, brighter where it is thick
-      const amb = (fogv * (phi + 10)) >> 8;
-      r += (amb * 40) >> 8; g += (amb * 78) >> 8; b += (amb * 104) >> 8;
+      const amb = ((((fogv * fogv) >> 8) + (fogv >> 2)) * (phi + 10)) >> 8;
+      r += (amb * 100) >> 8; g += (amb * 190) >> 8; b += (amb * 250) >> 8;
       // the lantern's glow in the fog
       const d2 = rx * rx + ry * ry;
       const gi = (d2 * gs) >> 8;
       if (gi < 1024) {
         const gg = (((GLOWT[gi] * (phi + 50) * glowK) >> 16) * (110 + fogv)) >> 8;
         r += (gg * 240) >> 8; g += (gg * 190) >> 8; b += (gg * 120) >> 8;
+      }
+      // the moon, through the fog, and the fog it lights
+      {
+        const mdx = x - mx, mdy = y - my;
+        const mi = mdx * mdx + mdy * mdy;
+        if (!sea && mi < 1024) {
+          const mg = (MOONT[mi] * mv) >> 8;
+          r += (mg * 110) >> 8; g += (mg * 128) >> 8; b += (mg * 160) >> 8;
+        }
+        const mj = mi >> 3;
+        if (mj < 1024) {
+          const ml = (((MOONF[mj] * fogv) >> 8) * (mvf + 60)) >> 8;
+          r += (ml * 230) >> 8; g += (ml * 300) >> 8; b += (ml * 400) >> 8;
+        }
+      }
+      {
+        const gj = d2 >> 2;
+        if (gj < 1024) {
+          const gb = (((GLOWB[gj] * (phi + 30)) >> 8) * (40 + fogv)) >> 8;
+          r += (gb * 190) >> 8; g += (gb * 150) >> 8; b += (gb * 95) >> 8;
+        }
       }
       // the beams
       for (let i = 0; i < n; i++) {
@@ -295,7 +357,7 @@ export function draw(display, params) {
         const q = (av * INVW[w]) >> 16; // 1/64 of the width
         const pr = ((q < 64 ? CORE[q] * 150 : 0) + SKIRT[q >> 1] * 106) >> 8;
         let bi = (pr * ALONG[i * 128 + k]) >> 8;
-        bi = (bi * BGAIN[i]) >> 5;
+        bi = (bi * BGAIN[i]) >> 4;
         bi = (bi * (50 + ((fogv * 330) >> 8))) >> 8;
         r += (bi * 255) >> 8; g += (bi * 214) >> 8; b += (bi * 150) >> 8;
       }
@@ -311,6 +373,12 @@ export function draw(display, params) {
           const f = (255 - ((ax * 255) / (pw * 3) | 0));
           const gl = (((f * f) >> 8) * wavy * clear) >> 14;
           r += (gl * 240) >> 8; g += (gl * 190) >> 8; b += (gl * 120) >> 8;
+        }
+        const ax2 = x - mx < 0 ? mx - x : x - mx;
+        if (ax2 < pw * 3 && wavy > 0) {
+          const f2 = 255 - ((ax2 * 255) / (pw * 3) | 0);
+          const gl2 = (((((f2 * f2) >> 8) * wavy * clear) >> 14) * mv) >> 8;
+          r += (gl2 * 150) >> 8; g += (gl2 * 190) >> 8; b += (gl2 * 255) >> 8;
         }
         const sw = wavy > 0 ? wavy >> 4 : 0;
         r += sw >> 1; g += sw; b += sw + (sw >> 1);
