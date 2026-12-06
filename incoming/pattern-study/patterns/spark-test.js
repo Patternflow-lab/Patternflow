@@ -87,6 +87,7 @@ function newState() {
     KR: new Uint8Array([KY, 255, 255]),
     kl: 0, cut: KY, cutT: 1800, sy0: KY * 256, stp: 0, lifted: false,
     FG: new Uint8Array(W),
+    GS: new Uint8Array(W), // the floor glow spread sideways, made each frame
     sx: 10 * 256, svx: 0, svt: 56, dirT: 360,
     ph0: 0x10000000, ph1: 0x66000000,
     m: new Uint32Array([0x00000000, 0x40000000, 0x80000000, 0xc0000000, 0x20000000, 0x90000000]),
@@ -341,7 +342,7 @@ function stepSim(st) {
     if (y1 >= FLOORQ && t !== 3) {
       // lands on the floor
       const fx = x1 >> 8;
-      const fgv = FG[fx] + 40;
+      const fgv = FG[fx] + 80;
       FG[fx] = fgv > 255 ? 255 : fgv;
       const r = rnd(st);
       if (t === 2 || (r & 3) !== 0 || -vy < 0) {
@@ -410,7 +411,11 @@ export function update(dt, input, params) {
 export function draw(display, params) {
   if (!params.st) update(0, null, params);
   const st = params.st;
-  const { HB, KBL, KR, FG } = st;
+  const { HB, KBL, KR, FG, GS } = st;
+  for (let x = 0; x < W; x++) {
+    const a = FG[x < 2 ? 0 : x - 2], b = FG[x < 1 ? 0 : x - 1], c = FG[x], d = FG[x > W - 2 ? W - 1 : x + 1], e = FG[x > W - 3 ? W - 1 : x + 2];
+    GS[x] = ((a + 2 * b + 3 * c + 2 * d + e) * 57) >> 9;
+  }
   for (let y = 0; y < H; y++) {
     const yo = y * W;
     const fd = y - FLOORY;
@@ -426,8 +431,8 @@ export function draw(display, params) {
       }
       let r = PAL[h * 3], g = PAL[h * 3 + 1], b = PAL[h * 3 + 2];
       if (fd >= 0 && fd < 10) {
-        const gl = (FG[x] * FLG[fd]) >> 8;
-        r += (gl * 200) >> 8; g += (gl * 60) >> 8;
+        const gl = (GS[x] * FLG[fd]) >> 8;
+        r += (gl * 255) >> 8; g += (gl * 110) >> 8;
       }
       display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
     }

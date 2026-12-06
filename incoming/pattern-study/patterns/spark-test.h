@@ -322,7 +322,7 @@ static void stepSim() {
     if (y1 >= FLOORQ && t != 3) {
       // lands on the floor
       const int fx = x1 >> 8;
-      const int fgv = FG[fx] + 40;
+      const int fgv = FG[fx] + 80;
       FG[fx] = (uint8_t)(fgv > 255 ? 255 : fgv);
       const uint32_t r = rnd();
       if (t == 2 || (r & 3u) != 0 || -vy < 0) {
@@ -445,6 +445,11 @@ void draw() {
     PFCanvas::present();
     return;
   }
+  uint8_t GS[W];  // the floor glow spread sideways
+  for (int x = 0; x < W; x++) {
+    const int a = FG[x < 2 ? 0 : x - 2], b = FG[x < 1 ? 0 : x - 1], c = FG[x], d = FG[x > W - 2 ? W - 1 : x + 1], e = FG[x > W - 3 ? W - 1 : x + 2];
+    GS[x] = (uint8_t)(((a + 2 * b + 3 * c + 2 * d + e) * 57) >> 9);
+  }
   for (int y = 0; y < H; y++) {
     const int yo = y * W;
     const int fd = y - FLOORY;
@@ -460,9 +465,9 @@ void draw() {
       }
       int r = PAL[h * 3], g = PAL[h * 3 + 1], b = PAL[h * 3 + 2];
       if (fd >= 0 && fd < 10) {
-        const int gl = (FG[x] * FLG[fd]) >> 8;
-        r += (gl * 200) >> 8;
-        g += (gl * 60) >> 8;
+        const int gl = (GS[x] * FLG[fd]) >> 8;
+        r += (gl * 255) >> 8;
+        g += (gl * 110) >> 8;
       }
       PFCanvas::setPixel(x, y, (uint8_t)(r > 255 ? 255 : r), (uint8_t)(g > 255 ? 255 : g), (uint8_t)(b > 255 ? 255 : b));
     }
