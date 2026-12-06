@@ -91,13 +91,6 @@ static int isqrt(int n) {
   return r;
 }
 
-static inline int fdiv(int a, int b) {  // floor of a / b
-  int q = a / b;
-  if ((a % b != 0) && ((a < 0) != (b < 0))) q--;
-  return q;
-}
-static inline int cdiv(int a, int b) { return -fdiv(-a, b); }
-
 // ---------------------------------------------------------------- state
 static bool inited = false;
 static uint32_t P[8];
@@ -320,10 +313,10 @@ void update(float dt, const InputFrame& input) {
   }
   // the fog, one sample to every 2 x 2 LEDs, banks that drift along and curl a little
   const int wx = (int)(P[1] >> 16) * 3, wy = (int)(P[2] >> 20);
-  // the fog moves slowly, so every other row of the grid is made in a frame
+  // the fog moves slowly, so one row in four of the grid is made in a frame
   const bool half = primed;
   for (int j = 0; j < 65; j++) {
-    if (half && ((j + fcnt) & 1)) continue;
+    if (half && ((j + fcnt) & 3)) continue;
     const int y = j * 2;
     for (int i = 0; i < 33; i++) {
       const int x = i * 2;
@@ -367,34 +360,12 @@ void draw() {
   const int mvf = clampi(phi, 40, 200);
   const int W0 = 20;
 
-  // a LED is shaded every second frame in the air and every fourth over the water, and keeps what it had between
+  // a LED is shaded every fourth frame and keeps what it had between
   const int fc = fcnt;
   for (int y = 0; y < H; y++) {
     const int ry = y - LY;
     const bool sea = y >= yh;
     const int fa = sea ? 150 : 256;
-    // where in this row each beam can reach: the half plane in front of the lantern and the wedge, a little wide
-    int blo[4], bhi[4];
-    for (int i = 0; i < n; i++) {
-      int lo = 0, hi = W - 1;
-      const int ux = BUX[i], uy = BUY[i], ka = BKAP[i];
-      const int ca = 64 - ry * uy;
-      if (ux > 0) lo = clampi(LX + cdiv(ca, ux), lo, W);
-      else if (ux < 0) hi = clampi(LX + fdiv(ca, ux), -1, hi);
-      else if (ca > 0) hi = -1;
-      const int cc = 331776;
-      const int a1 = -64 * uy - ka * ux, b1 = ry * (64 * ux - ka * uy);
-      const int a2 = 64 * uy - ka * ux, b2 = ry * (-64 * ux - ka * uy);
-      const int m1 = cc - b1, m2 = cc - b2;
-      if (a1 > 0) hi = clampi(LX + cdiv(m1, a1) - 1, -1, hi);
-      else if (a1 < 0) lo = clampi(LX + fdiv(m1, a1) + 1, lo, W);
-      else if (m1 <= 0) hi = -1;
-      if (a2 > 0) hi = clampi(LX + cdiv(m2, a2) - 1, -1, hi);
-      else if (a2 < 0) lo = clampi(LX + fdiv(m2, a2) + 1, lo, W);
-      else if (m2 <= 0) hi = -1;
-      blo[i] = lo;
-      bhi[i] = hi;
-    }
     // the sky's and the sea's own colours at this row
     int br, bg, bb;
     if (!sea) {
@@ -404,8 +375,8 @@ void draw() {
       const int t = clampi(y - yh, 0, 40);
       br = 2; bg = 6 + (t >> 4); bb = 14 + (t >> 3);
     }
-    const int xs = !primed ? 1 : sea ? 4 : 2;
-    for (int x = !primed ? 0 : sea ? (((y << 1) + fc) & 3) : ((y + fc) & 1); x < W; x += xs) {
+    const int xs = primed ? 4 : 1;
+    for (int x = primed ? (((y << 1) + fc) & 3) : 0; x < W; x += xs) {
       const int rx = x - LX;
       const int fogv = fogAt(x, y);
       int r = br, g = bg, b = bb;
@@ -442,7 +413,6 @@ void draw() {
       }
       // the beams
       for (int i = 0; i < n; i++) {
-        if (x < blo[i] || x > bhi[i]) continue;
         const int ux = BUX[i], uy = BUY[i];
         const int u = (rx * ux + ry * uy) >> 6;  // Q4
         if (u <= 0) continue;

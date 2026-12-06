@@ -273,10 +273,10 @@ export function update(dt, input, params) {
   const FG = st.FG;
   const wx = (p[1] >>> 16) * 3, wy = (p[2] >>> 20);
   const yh = st.yh;
-  // the fog moves slowly, so every other row of the grid is made in a frame
+  // the fog moves slowly, so one row in four of the grid is made in a frame
   const fa = st.primed ? 1 : 0;
   for (let j = 0; j < 65; j++) {
-    if (fa && ((j + st.fc) & 1)) continue;
+    if (fa && ((j + st.fc) & 3)) continue;
     const y = j * 2;
     for (let i = 0; i < 33; i++) {
       const x = i * 2;
@@ -327,7 +327,7 @@ export function draw(display, params) {
   const BUX = st.BUX, BUY = st.BUY, BKAP = st.BKAP, BGAIN = st.BGAIN;
   const W0 = 20;
 
-  // a LED is shaded every second frame in the air and every fourth over the water, and keeps what it had between
+  // a LED is shaded every fourth frame and keeps what it had between
   const fc = st.fc;
   for (let y = 0; y < H; y++) {
     const ry = y - LY;
@@ -342,8 +342,8 @@ export function draw(display, params) {
       const t = clampi(y - yh, 0, 40);
       br = 2; bg = 6 + (t >> 4); bb = 14 + (t >> 3);
     }
-    const xs = !st.primed ? 1 : sea ? 4 : 2;
-    for (let x = !st.primed ? 0 : sea ? ((y << 1) + fc) & 3 : (y + fc) & 1; x < W; x += xs) {
+    const xs = st.primed ? 4 : 1;
+    for (let x = st.primed ? ((y << 1) + fc) & 3 : 0; x < W; x += xs) {
       const rx = x - LX;
       const fogv = fogAt(FG, x, y);
       let r = br, g = bg, b = bb;
