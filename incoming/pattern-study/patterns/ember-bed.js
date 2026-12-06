@@ -103,10 +103,10 @@ function hash2(a, b) {
 }
 
 // the site of a cell of the lump net and of the finer net, in Q12 bed units
-const s1u = (iu, iv) => (iu - 6) * 4096 + 500 + (hash2(SEED ^ 0x1234, iu * NV + iv) % 3100);
-const s1v = (iu, iv) => (iv - 1) * 4096 + 500 + (hash2(SEED ^ 0x5678, iu * NV + iv) % 3100);
-const s2u = (iu, iv) => (iu - 11) * 2048 + 260 + (hash2(SEED ^ 0x2345, iu * NV2 + iv) % 1530);
-const s2v = (iu, iv) => (iv - 1) * 2048 + 260 + (hash2(SEED ^ 0x6789, iu * NV2 + iv) % 1530);
+const s1u = (iu, iv) => (iu - 6) * 4096 + 200 + (hash2(SEED ^ 0x1234, iu * NV + iv) % 3700);
+const s1v = (iu, iv) => (iv - 1) * 4096 + 200 + (hash2(SEED ^ 0x5678, iu * NV + iv) % 3700);
+const s2u = (iu, iv) => (iu - 11) * 2048 + 110 + (hash2(SEED ^ 0x2345, iu * NV2 + iv) % 1830);
+const s2v = (iu, iv) => (iv - 1) * 2048 + 110 + (hash2(SEED ^ 0x6789, iu * NV2 + iv) % 1830);
 
 function isqrt(n) {
   let r = 0, b = 1 << 30;

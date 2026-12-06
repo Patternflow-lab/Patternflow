@@ -118,10 +118,10 @@ inline uint32_t hash2(int32_t a, int32_t b) {
 }
 
 // the site of a cell of the lump net and of the finer net, in Q12 bed units
-inline int s1u(int iu, int iv) { return (iu - 6) * 4096 + 500 + (int)(hash2((int32_t)(SEED ^ 0x1234u), iu * NV + iv) % 3100u); }
-inline int s1v(int iu, int iv) { return (iv - 1) * 4096 + 500 + (int)(hash2((int32_t)(SEED ^ 0x5678u), iu * NV + iv) % 3100u); }
-inline int s2u(int iu, int iv) { return (iu - 11) * 2048 + 260 + (int)(hash2((int32_t)(SEED ^ 0x2345u), iu * NV2 + iv) % 1530u); }
-inline int s2v(int iu, int iv) { return (iv - 1) * 2048 + 260 + (int)(hash2((int32_t)(SEED ^ 0x6789u), iu * NV2 + iv) % 1530u); }
+inline int s1u(int iu, int iv) { return (iu - 6) * 4096 + 200 + (int)(hash2((int32_t)(SEED ^ 0x1234u), iu * NV + iv) % 3700u); }
+inline int s1v(int iu, int iv) { return (iv - 1) * 4096 + 200 + (int)(hash2((int32_t)(SEED ^ 0x5678u), iu * NV + iv) % 3700u); }
+inline int s2u(int iu, int iv) { return (iu - 11) * 2048 + 110 + (int)(hash2((int32_t)(SEED ^ 0x2345u), iu * NV2 + iv) % 1830u); }
+inline int s2v(int iu, int iv) { return (iv - 1) * 2048 + 110 + (int)(hash2((int32_t)(SEED ^ 0x6789u), iu * NV2 + iv) % 1830u); }
 
 uint32_t isqrt(uint32_t n) {
   uint32_t r = 0, b = 1u << 30;
