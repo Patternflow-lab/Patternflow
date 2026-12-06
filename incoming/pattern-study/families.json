@@ -843,5 +843,6 @@
   "rayaurora": { "label": "오로라 광선 시트", "color": "#58e0a8" },
   "nightwater": { "label": "밤 물가 반영", "color": "#f0a45c" },
   "leewave": { "label": "산악파 구름", "color": "#b79bff" },
-  "gelshadow": { "label": "색유리 그림자", "color": "#ff6ad5" }
+  "gelshadow": { "label": "색유리 그림자", "color": "#ff6ad5" },
+  "snowlamp": { "label": "가로등 눈길", "color": "#7fb4ff" }
 }
