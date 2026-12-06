@@ -68,6 +68,30 @@ for (let u = 0; u < 256; u++) {
   BELL[u] = clampi(255 - e4, 0, 255);
 }
 
+// a lens is thick in the middle and blunt at the tips, not a diamond: thickness TMAX * (0.65 * sqrt(x) + 0.35 * x)
+const TMAX = 190; // thickest lens, Q4 LEDs
+const RND = new Uint8Array(TMAX + 1);
+{
+  const isq = (n) => {
+    let r = 0;
+    while ((r + 1) * (r + 1) <= n) r++;
+    return r;
+  };
+  for (let t = 0; t <= TMAX; t++) {
+    const x = (t * 65536) / TMAX | 0; // 0..65536
+    const sx = isq(x * 65536); // sqrt(x), 0..65536
+    RND[t] = Math.min(TMAX, (TMAX * ((sx * 166 + x * 90) >> 8)) >> 16);
+  }
+}
+
+// a lens is a stack of thin plates: the density dips a little between three of them from top to bottom
+const PLATE = new Uint8Array(256);
+for (let u = 0; u < 256; u++) {
+  const p = (u * 3) & 255;
+  const tri = p < 128 ? p * 2 : (255 - p) * 2; // 0..254
+  PLATE[u] = 255 - ((tri * 34) >> 8);
+}
+
 // 65536 / thickness, for turning a row inside a lens into 0..255 across it
 const RCP = new Int32Array(256);
 for (let t = 1; t < 256; t++) RCP[t] = Math.floor(65536 / t);
@@ -108,16 +132,31 @@ const PAL = new Uint8Array(256 * 3);
   }
 }
 
-// the ridge: a big peak and a lesser one with a rough edge, 0..255
-const PEAK = new Uint8Array(W);
-for (let x = 0; x < W; x++) {
-  const d1 = x < 24 ? 24 - x : x - 24;
-  const d2 = x < 52 ? 52 - x : x - 52;
-  const a = clampi(255 - d1 * 10, 0, 255);
-  const b = clampi(170 - d2 * 12, 0, 255);
-  const base = a > b ? a : b;
-  PEAK[x] = clampi(base + (hsh(x, 77) >> 4) - 8, 0, 255);
+// the ridge: a big peak, a lesser one and a far range behind them, each 0..255 and smoothed
+const PEAK = new Uint8Array(W), FAR = new Uint8Array(W);
+{
+  const raw = new Int32Array(W + 4), far = new Int32Array(W + 4);
+  for (let x = 0; x < W + 4; x++) {
+    const xx = x - 2;
+    const d1 = xx < 24 ? 24 - xx : xx - 24;
+    const d2 = xx < 52 ? 52 - xx : xx - 52;
+    const d3 = xx < 6 ? 6 - xx : xx - 6;
+    const a = clampi(255 - d1 * 9, 0, 255);
+    const b = clampi(176 - d2 * 11, 0, 255);
+    const c = clampi(110 - d3 * 9, 0, 255);
+    raw[x] = Math.max(a, b, c) + (hsh(xx, 77) >> 3) - 14;
+    const e1 = xx < 42 ? 42 - xx : xx - 42;
+    const e2 = xx < 12 ? 12 - xx : xx - 12;
+    far[x] = Math.max(clampi(200 - e1 * 7, 0, 255), clampi(150 - e2 * 8, 0, 255)) + (hsh(xx, 31) >> 3) - 10;
+  }
+  for (let x = 0; x < W; x++) {
+    PEAK[x] = clampi((raw[x + 1] + raw[x + 2] * 2 + raw[x + 3]) >> 2, 0, 255);
+    FAR[x] = clampi((far[x + 1] + far[x + 2] * 2 + far[x + 3]) >> 2, 0, 255);
+  }
 }
+// a few lit windows at the foot of the range
+const VLX = [5, 11, 14, 31, 37, 44, 52, 58];
+const VLY = [124, 122, 125, 123, 125, 121, 124, 122];
 
 // ---------------------------------------------------------------- layers
 const YC = [90, 77, 64, 51, 39, 26, 13]; // where each layer rests
@@ -127,18 +166,17 @@ const DEF = [150, 135, 120, 105, 90, 52, 46]; // how far a layer is from saturat
 const PH0 = [300, 2100, 1100, 3300, 700, 2500, 1700]; // where each layer's wave starts, of 4096
 const DRIFT = [5, -3, 4, -6, 3, 7, -5]; // how fast each wave creeps, Q32 steps a microsecond
 const SPD = [34, 40, 46, 52, 58, 70, 82]; // how fast the streaks cross, Q24 LEDs a microsecond
-const TMAX = 190; // thickest lens, Q4 LEDs
 
 // the sky by row, twilight and night, 7 keys from the top to the bottom of the panel
 const TWR = new Uint8Array(H), TWG = new Uint8Array(H), TWB = new Uint8Array(H);
 const NTR = new Uint8Array(H), NTG = new Uint8Array(H), NTB = new Uint8Array(H);
 {
-  const KY = [0, 30, 60, 85, 100, 112, 127];
-  const tr = [6, 14, 40, 120, 220, 255, 90], tg = [10, 24, 36, 55, 100, 150, 40], tb = [34, 80, 104, 110, 100, 60, 30];
-  const nr = [1, 2, 4, 8, 14, 18, 8], ng = [2, 3, 6, 8, 10, 12, 6], nb = [8, 12, 20, 26, 24, 18, 10];
+  const KY = [0, 28, 56, 78, 92, 104, 116, 127];
+  const tr = [6, 12, 24, 44, 120, 236, 255, 110], tg = [10, 22, 52, 92, 120, 128, 120, 40], tb = [38, 84, 128, 146, 128, 64, 30, 20];
+  const nr = [1, 2, 4, 8, 12, 16, 18, 8], ng = [2, 3, 6, 8, 10, 12, 12, 6], nb = [8, 12, 20, 26, 26, 22, 18, 10];
   for (let y = 0; y < H; y++) {
     let k = 0;
-    while (k < 5 && y >= KY[k + 1]) k++;
+    while (k < 6 && y >= KY[k + 1]) k++;
     const t = ((y - KY[k]) * 256) / (KY[k + 1] - KY[k]) | 0;
     TWR[y] = tr[k] + (((tr[k + 1] - tr[k]) * t) >> 8);
     TWG[y] = tg[k] + (((tg[k + 1] - tg[k]) * t) >> 8);
@@ -156,7 +194,7 @@ function newState() {
     wph: new Uint32Array(NL), adv: new Uint32Array(NL),
     br: new Uint32Array(NL), tc: 0, tS: 0x5a000000,
     thq: new Int32Array(NL * W), top16: new Int32Array(NL * W), bot16: new Int32Array(NL * W), phs: new Int32Array(NL * W),
-    ridge: new Int32Array(W),
+    ridge: new Int32Array(W), far: new Int32Array(W),
     skr: new Int32Array(H), skg: new Int32Array(H), skb: new Int32Array(H),
     lcr: new Int32Array(H), lcg: new Int32Array(H), lcb: new Int32Array(H), lit: new Int32Array(H), glo: new Int32Array(H),
   };
@@ -186,7 +224,7 @@ export function update(dt, input, params) {
   const us = Math.round(dt * 1e6);
   const wind = 90 + (st.wq >> 1); // streak speed, 90..218 of 256
   for (let i = 0; i < NL; i++) {
-    st.wph[i] = (st.wph[i] + Math.imul(us, DRIFT[i] * 40)) >>> 0;
+    st.wph[i] = (st.wph[i] + Math.imul(us, DRIFT[i] * 12)) >>> 0;
     st.adv[i] = (st.adv[i] + Math.imul(us, (SPD[i] * wind) >> 8)) >>> 0;
     st.br[i] = (st.br[i] + Math.imul(us, 90 + i * 23)) >>> 0;
   }
@@ -231,7 +269,10 @@ export function draw(display, params) {
 
   // ---- the ridge
   const rr = 14 + ((rq * 26) >> 8);
-  for (let x = 0; x < W; x++) st.ridge[x] = 118 - ((rr * PEAK[x]) >> 8);
+  for (let x = 0; x < W; x++) {
+    st.ridge[x] = 16 * 118 - ((rr * 16 * PEAK[x]) >> 8); // Q4 LEDs
+    st.far[x] = 16 * 113 - ((((rr >> 1) + 10) * 16 * FAR[x]) >> 8);
+  }
 
   // ---- the layers: for every column, where the lens is and how thick
   const lamBase = 14 * 16 + ((wq * 62 * 16) >> 8); // Q4 LEDs
@@ -250,14 +291,23 @@ export function draw(display, params) {
     for (let x = 0; x < W; x++) {
       const th = (((k8 * (x - 32)) >> 8) + ph) & 4095;
       st.phs[o + x] = th;
-      let T = ((LENS[th >> 4] * A) >> 8) + mi - DEF[i];
+      const lk = th >> 4;
+      let T = ((LENS[lk] * A) >> 8) + mi - DEF[i];
       if (T > TMAX) T = TMAX;
       if (T < 0) T = 0;
+      if (T > 0 && lk > 80) {
+        // the lee tail frays into strands that the wind carries off: thinner between them, never cut
+        const nz = FIB[((i * 9 + 5) & 63) * 256 + ((x - (st.adv[i] >>> 24)) & 255)];
+        const wm = (lk < 150 ? lk - 80 : 70) * 2; // 0..140
+        T = (T * (256 - wm + ((nz * wm) >> 7))) >> 8;
+        if (T > TMAX) T = TMAX;
+      }
+      T = RND[T];
       st.thq[o + x] = T;
       const eta = (SIN[(th + 1024) & 4095] * arch) >> 14;
       const c = yc16 - eta;
-      st.top16[o + x] = c - (T >> 1);
-      st.bot16[o + x] = c + (T >> 1);
+      st.top16[o + x] = c - ((T * 158) >> 8); // the top is a dome and the underside is flatter
+      st.bot16[o + x] = c + ((T * 98) >> 8);
     }
   }
 
@@ -289,17 +339,33 @@ export function draw(display, params) {
         const lo = y16 > t16 ? y16 : t16;
         const hi = y16 + 16 < b16 ? y16 + 16 : b16;
         const ov = hi - lo;
-        if (ov <= 0) continue;
+        if (ov <= 0) {
+          if (i >= 5) {
+            // a soft glow round a pearl lens, only a few rows deep
+            const pc = y16 + 8;
+            const dd = pc < t16 ? t16 - pc : pc - b16;
+            if (dd < 40) {
+              const hv = (((40 - dd) * (40 - dd)) >> 3) * (T > 120 ? 120 : T) >> 8;
+              const hidx = ((st.phs[o] >> 3) - (st.adv[i] >>> 24) + (st.tc >>> 26)) & 255;
+              const hl = (hv * lt) >> 8;
+              r += ((((PAL[hidx * 3] * 150 + 255 * 100) >> 8) - r) * hl) >> 8;
+              g += ((((PAL[hidx * 3 + 1] * 150 + 255 * 100) >> 8) - g) * hl) >> 8;
+              b += ((((PAL[hidx * 3 + 2] * 150 + 255 * 100) >> 8) - b) * hl) >> 8;
+            }
+          }
+          continue;
+        }
         const tt = T > 255 ? 255 : T;
         let u = (((lo + hi) - 2 * t16) * RCP[tt]) >> 9;
         u = u < 0 ? 0 : u > 255 ? 255 : u;
-        const xi = (st.adv[i] >>> 16) + x * 256; // Q8 LEDs
+        const xi = x * 256 - (st.adv[i] >>> 16); // Q8 LEDs, the streaks travel with the wind, left to right
         const xr = (xi >> 8) & 255, fr = xi & 255;
         const row = ((y + i * 17) & 63) * 256;
         const f0 = FIB[row + xr], f1 = FIB[row + ((xr + 1) & 255)];
         const f = f0 + (((f1 - f0) * fr) >> 8);
         const b0 = BELL[u];
-        let dens = ((b0 * (150 + (f >> 1))) >> 8) + (b0 >> 2);
+        let dens = ((b0 * (190 + ((f * 66) >> 8))) >> 8) + (b0 >> 3);
+        dens = (dens * PLATE[u]) >> 8;
         dens = (dens * (ov * 16 > 255 ? 255 : ov * 16)) >> 8;
         if (dens > 255) dens = 255;
         if (dens <= 0) continue;
@@ -307,29 +373,51 @@ export function draw(display, params) {
         if (i < 5) {
           // lit from below by the low sun, in shadow otherwise
           const sh = (u * u) >> 8; // brighter toward the bottom of the lens
-          const li = ((50 + ((sh * 205) >> 8)) * lt) >> 8;
+          const rim = u > 190 ? (u - 190) * 3 : 0; // a bright lower edge
+          const li = ((86 + ((sh * 130) >> 8) + rim + ((f - 128) >> 1)) * lt) >> 8;
           const gg = (gl * sh) >> 8;
-          cr = ((st.lcr[y] * li) >> 8) + ((gg * 150) >> 8) + 16;
-          cg = ((st.lcg[y] * li) >> 8) + ((gg * 64) >> 8) + 13;
-          cb = ((st.lcb[y] * li) >> 8) + ((gg * 28) >> 8) + 34;
+          // a cloud already in the Earth's shadow keeps a pale cool rim on its top, from the sky overhead
+          const sk = u < 90 ? (((90 - u) * 3) * (256 - lt)) >> 8 : 0;
+          cr = ((st.lcr[y] * li) >> 8) + ((gg * 150) >> 8) + 16 + ((sk * 70) >> 8);
+          cg = ((st.lcg[y] * li) >> 8) + ((gg * 64) >> 8) + 13 + ((sk * 92) >> 8);
+          cb = ((st.lcb[y] * li) >> 8) + ((gg * 28) >> 8) + 34 + ((sk * 134) >> 8);
         } else {
-          const idx = ((st.phs[o] >> 3) + (f >> 1) + u + (st.tc >>> 24)) & 255;
-          const li = ((170 + (f >> 2)) * lt) >> 8;
-          cr = (((PAL[idx * 3] * 200 + 255 * 56) >> 8) * li) >> 8;
-          cg = (((PAL[idx * 3 + 1] * 200 + 255 * 56) >> 8) * li) >> 8;
-          cb = (((PAL[idx * 3 + 2] * 200 + 255 * 56) >> 8) * li) >> 8;
+          // mother-of-pearl: the colour runs smoothly across the lens and slowly along it, with a pale sheen
+          const idx = ((st.phs[o] >> 3) - (st.adv[i] >>> 24) + (f >> 3) + (u >> 1) + (st.tc >>> 26)) & 255;
+          const li = ((176 + (f >> 2)) * lt) >> 8;
+          cr = (((PAL[idx * 3] * 190 + 255 * 66) >> 8) * li) >> 8;
+          cg = (((PAL[idx * 3 + 1] * 190 + 255 * 66) >> 8) * li) >> 8;
+          cb = (((PAL[idx * 3 + 2] * 190 + 255 * 66) >> 8) * li) >> 8;
         }
         r += ((cr - r) * dens) >> 8;
         g += ((cg - g) * dens) >> 8;
         b += ((cb - b) * dens) >> 8;
       }
-      // the mountain
+      // the far range, hazy, then the near ridge
+      const y16 = y << 4;
+      const fc = clampi(y16 + 16 - st.far[x], 0, 16) * 16; // how much of this LED the far range covers
+      if (fc > 0) {
+        const hz = 256 - dsky;
+        const fr = 10 + ((r * 70) >> 8) + ((hz * 8) >> 8), fg = 12 + ((g * 70) >> 8) + ((hz * 6) >> 8), fb = 22 + ((b * 80) >> 8) + ((hz * 10) >> 8);
+        r += ((fr - r) * fc) >> 8; g += ((fg - g) * fc) >> 8; b += ((fb - b) * fc) >> 8;
+      }
       const rt = st.ridge[x];
-      if (y >= rt) {
-        r = 2; g = 3; b = 6;
-        if (y === rt || y === rt + 1) {
-          const rl = clampi(256 - dq, 0, 256);
-          r += (rl * 60) >> 8; g += (rl * 24) >> 8; b += (rl * 34) >> 8;
+      const mc = clampi(y16 + 16 - rt, 0, 16) * 16;
+      if (mc > 0) {
+        let mr = 2, mg = 3, mb = 6;
+        if (y16 - rt < 32) {
+          // the rim of the near ridge catches the glow on the horizon
+          const rl = (hw * (256 - (y16 - rt) * 8)) >> 8;
+          mr += (rl * 70) >> 8; mg += (rl * 28) >> 8; mb += (rl * 30) >> 8;
+        }
+        r += ((mr - r) * mc) >> 8; g += ((mg - g) * mc) >> 8; b += ((mb - b) * mc) >> 8;
+      }
+      if (y >= 118) {
+        for (let k = 0; k < 8; k++) {
+          if (VLX[k] === x && VLY[k] === y) {
+            const tw = 150 + (SIN[((st.tS >>> 20) * (1 + (k & 3)) + k * 517) & 4095] >> 7);
+            r = 190 * tw >> 8; g = 120 * tw >> 8; b = 40 * tw >> 8;
+          }
         }
       }
       if (r < 20 && g < 20 && b < 20) continue;
