@@ -44,7 +44,7 @@ constexpr int HC16 = 104858;
 constexpr int XL16 = 235930;  // a lamp's way off the road's middle, 3.6 m, Q16
 constexpr int XL8 = 922;
 constexpr int ZMIN = 78643;   // the nearest a flake lives, 1.2 m, Q16
-constexpr int KAP = 140;      // the lens opening, Q8
+constexpr int KAP = 100;      // the lens opening, Q8
 constexpr int BUD = 6500;     // LEDs the flakes may visit in a frame
 
 // knobs, opening where the Lab opens them
@@ -66,7 +66,7 @@ uint16_t RIM[256];    // a disc is brighter at its rim
 uint16_t ISQ[257];    // the square root of a light share
 uint8_t TEX[64 * 64]; // the snow's own unevenness
 uint8_t VT[64 * 64];  // ribbons of drifting snow
-uint8_t TONE[2048];   // light that piled up in a LED to the 8-bit step it is shown at
+uint8_t TONE[1024];   // light that piled up in a LED to the 8-bit step it is shown at
 
 static const int LZ0[NL] = {327680, 1048576, 1769472, 2490368, 3211264, 3932160};
 static const int GUST[8] = {0, 170, 256, 256, 220, 130, 50, 0};
@@ -80,8 +80,8 @@ int fage = -1, fwait = 50000000, fwho = 0;
 uint32_t cam = 0, wph = 0, pk = 0x4c000000u, pj = 0xa7000000u;
 int ws = 0, sqe = 128;
 int32_t LZ[NL], LS[NL], LG[NL], LH[NL], LF[NL];
-int32_t FX[NFM], FY[NFM], FZ[NFM], PX[NFM], PY[NFM];
-int16_t FV[NFM], FR[NFM], FA[NFM], FS[NFM], FB[NFM];
+int32_t FX[NFM], FY[NFM], FZ[NFM];
+int16_t FV[NFM], FR[NFM], FA[NFM], FS[NFM], FB[NFM], PX[NFM], PY[NFM];
 uint32_t FP[NFM];
 uint16_t* A = nullptr;  // W * H * 3 sums, Q8
 
@@ -167,7 +167,7 @@ void setup() {
   }
   {
     int e = 65536;
-    for (int i = 0; i < 2048; i++) {
+    for (int i = 0; i < 1024; i++) {
       TONE[i] = (uint8_t)((255 * (65536 - e)) >> 16);
       e -= (e * 26) >> 12;
     }
@@ -194,7 +194,7 @@ static void spawnFlake(int i, bool initial) {
   FP[i] = c;
   FR[i] = 1000 + (int)((((d >> 20) * 2000u) >> 12));
   FA[i] = 10 + (int)(((((d >> 8) & 2047u) * 35u) >> 11));
-  PX[i] = -100000;
+  PX[i] = -30000;
 }
 
 static void spawnLamp(int k, int zFar) {
@@ -606,9 +606,9 @@ void draw() {
     const int coc = (KAP * FL * df) >> 16;
     const int r0 = imax(16, 11700000 / z16);
     int rd = r0 + coc;
-    if (rd > 200) rd = 200;
+    if (rd > 300) rd = 300;
     const int f = (r0 * r0 * 256) / (rd * rd);
-    const int pwr = (amp * ISQ[ISQ[f > 256 ? 256 : f]]) >> 8;
+    const int pwr = (amp * (ISQ[ISQ[f > 256 ? 256 : f]] * 3 + 256)) >> 10;
     disc(LX[k], LY[k], rd, (pwr * 600) >> 8, (pwr * 520) >> 8, (pwr * 340) >> 8);
   }
 
@@ -628,7 +628,7 @@ void draw() {
     int rd = r0 > coc ? r0 : coc;
     if (rd > 144) rd = 144;
     if (sx < -rd - 200 || sx > W * 16 + rd + 200 || sy < -rd || sy > H * 16 + rd) {
-      PX[i] = -100000;
+      PX[i] = -30000;
       continue;
     }
     // the light each lamp puts on it
@@ -654,8 +654,8 @@ void draw() {
     // moving fast, a flake is a streak: spread it over the way it came this frame
     int n = 1;
     const int px = PX[i], py = PY[i];
-    const int sdx = px > -100000 ? (sx - px) * 3 : 0, sdy = px > -100000 ? (sy - py) * 3 : 0;
-    if (px > -100000) {
+    const int sdx = px > -30000 ? (sx - px) * 3 : 0, sdy = px > -30000 ? (sy - py) * 3 : 0;
+    if (px > -30000) {
       n = 1 + alen(sdx, sdy) / (rd + 8);
       if (n > 4) n = 4;
     }
@@ -680,9 +680,9 @@ void draw() {
     const uint16_t* row = A + y * W * 3;
     for (int x = 0; x < W; x++) {
       int r = row[x * 3], g = row[x * 3 + 1], b = row[x * 3 + 2];
-      if (r > 2047) r = 2047;
-      if (g > 2047) g = 2047;
-      if (b > 2047) b = 2047;
+      if (r > 1023) r = 1023;
+      if (g > 1023) g = 1023;
+      if (b > 1023) b = 1023;
       PFCanvas::setPixel(x, y, TONE[r], TONE[g], TONE[b]);
     }
   }

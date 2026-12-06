@@ -31,7 +31,7 @@ const HC16 = 104858; // and Q16
 const XL16 = 235930; // a lamp's way off the road's middle, 3.6 m, Q16
 const XL8 = 922; // and Q8
 const ZMIN = 78643; // the nearest a flake lives, 1.2 m, Q16
-const KAP = 140; // the lens opening, Q8
+const KAP = 100; // the lens opening, Q8
 const BUD = 6500; // LEDs the flakes may visit in a frame
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
@@ -148,11 +148,11 @@ const VT = new Uint8Array(64 * 64);
   }
 }
 
-// the tone curve: light that piled up in a LED, Q8 and up to eight times, to the 8-bit step it is shown at
-const TONE = new Uint8Array(2048);
+// the tone curve: light that piled up in a LED, Q8 and up to four times, to the 8-bit step it is shown at
+const TONE = new Uint8Array(1024);
 {
   let e = 65536;
-  for (let i = 0; i < 2048; i++) {
+  for (let i = 0; i < 1024; i++) {
     TONE[i] = (255 * (65536 - e)) >> 16;
     e -= (e * 26) >> 12;
   }
@@ -192,7 +192,7 @@ function spawnFlake(st, i, initial) {
   st.FP[i] = c >>> 0;
   st.FR[i] = 1000 + (((d >>> 20) * 2000) >> 12);
   st.FA[i] = 10 + ((((d >>> 8) & 2047) * 35) >> 11);
-  st.PX[i] = -100000;
+  st.PX[i] = -30000;
 }
 
 function spawnLamp(st, k, zFar) {
@@ -604,9 +604,9 @@ export function draw(display, params) {
     const coc = (KAP * FL * df) >> 16;
     const r0 = Math.max(16, Math.trunc(11700000 / z16));
     let rd = r0 + coc;
-    if (rd > 200) rd = 200;
+    if (rd > 300) rd = 300;
     const f = Math.trunc((r0 * r0 * 256) / (rd * rd));
-    const pw = (amp * ISQ[ISQ[f > 256 ? 256 : f]]) >> 8;
+    const pw = (amp * (ISQ[ISQ[f > 256 ? 256 : f]] * 3 + 256)) >> 10;
     disc(A, LX[k], LY[k], rd, (pw * 600) >> 8, (pw * 520) >> 8, (pw * 340) >> 8);
   }
 
@@ -626,7 +626,7 @@ export function draw(display, params) {
     let rd = r0 > coc ? r0 : coc;
     if (rd > 144) rd = 144;
     if (sx < -rd - 200 || sx > W * 16 + rd + 200 || sy < -rd || sy > H * 16 + rd) {
-      st.PX[i] = -100000;
+      st.PX[i] = -30000;
       continue;
     }
     // the light each lamp puts on it
@@ -652,8 +652,8 @@ export function draw(display, params) {
     // moving fast, a flake is a streak: spread it over the way it came this frame
     let n = 1;
     const px = st.PX[i], py = st.PY[i];
-    const sdx = px > -100000 ? (sx - px) * 3 : 0, sdy = px > -100000 ? (sy - py) * 3 : 0;
-    if (px > -100000) {
+    const sdx = px > -30000 ? (sx - px) * 3 : 0, sdy = px > -30000 ? (sy - py) * 3 : 0;
+    if (px > -30000) {
       n = 1 + Math.trunc(alen(sdx, sdy) / (rd + 8));
       if (n > 4) n = 4;
     }
@@ -679,9 +679,9 @@ export function draw(display, params) {
     for (let x = 0; x < W; x++) {
       const p = (y * W + x) * 3;
       let r = A[p], g = A[p + 1], b = A[p + 2];
-      if (r > 2047) r = 2047;
-      if (g > 2047) g = 2047;
-      if (b > 2047) b = 2047;
+      if (r > 1023) r = 1023;
+      if (g > 1023) g = 1023;
+      if (b > 1023) b = 1023;
       display.setPixel(x, y, TONE[r], TONE[g], TONE[b]);
     }
   }
