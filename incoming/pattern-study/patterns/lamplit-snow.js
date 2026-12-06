@@ -31,7 +31,7 @@ const HC16 = 104858; // and Q16
 const XL16 = 235930; // a lamp's way off the road's middle, 3.6 m, Q16
 const XL8 = 922; // and Q8
 const ZMIN = 78643; // the nearest a flake lives, 1.2 m, Q16
-const KAP = 100; // the lens opening, Q8
+const KAP = 140; // the lens opening, Q8
 const BUD = 6500; // LEDs the flakes may visit in a frame
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
@@ -75,10 +75,10 @@ const PL = new Uint16Array(1024);
   const raw = new Int32Array(1024);
   for (let i = 0; i < 1024; i++) {
     const t = 1024 + i * 2;
-    raw[i] = Math.trunc(Math.trunc((1 << 28) / t) * 32 / isqrt(t * 16));
+    raw[i] = Math.trunc(Math.trunc(Math.trunc((1 << 28) / t) * 32 / isqrt(t * 16)) * 1024 / t);
   }
   const tail = raw[1023];
-  for (let i = 0; i < 1024; i++) PL[i] = Math.trunc(((raw[i] - tail) * 360) / (raw[0] - tail));
+  for (let i = 0; i < 1024; i++) PL[i] = Math.trunc(((raw[i] - tail) * 280) / (raw[0] - tail));
 }
 
 // a lamp's halo and the veil round it, by sixteenths of the squared distance in halo radii
@@ -132,6 +132,22 @@ const TEX = new Uint8Array(64 * 64);
   }
 }
 
+// ribbons of drifting snow: long across, short down, a tile of 64 by 64 texels
+const VT = new Uint8Array(64 * 64);
+{
+  const CV = new Uint8Array(5 * 33);
+  for (let j = 0; j < 33; j++) for (let i = 0; i < 5; i++) CV[j * 5 + i] = hsh(i & 3, (j & 31) + 70);
+  for (let y = 0; y < 64; y++) {
+    for (let x = 0; x < 64; x++) {
+      const i = x >> 4, j = y >> 1, fx = (x & 15) * 16, fy = (y & 1) * 128;
+      const a = CV[j * 5 + i], b = CV[j * 5 + i + 1], c = CV[(j + 1) * 5 + i], d = CV[(j + 1) * 5 + i + 1];
+      const top = a * 256 + (b - a) * fx, bot = c * 256 + (d - c) * fx;
+      const v = (top * 256 + (bot - top) * fy) >> 16;
+      VT[y * 64 + x] = (v * v) >> 8;
+    }
+  }
+}
+
 // the tone curve: light that piled up in a LED, Q8 and up to eight times, to the 8-bit step it is shown at
 const TONE = new Uint8Array(2048);
 {
@@ -150,7 +166,7 @@ function newState() {
     pa: 0x31000000, pv: 0x5a000000, pw: 0x93000000, pg: 0x11000000,
     gage: -1, gwait: 18000000, gamp: 0,
     fage: -1, fwait: 50000000, fwho: 0,
-    nfl: 140, cam: 0,
+    nfl: 140, cam: 0, ws: 0, wph: 0, sqe: 128, pk: 0x4c000000, pj: 0xa7000000,
     LZ: new Int32Array(NL), LS: new Int32Array(NL), LG: new Int32Array(NL), LH: new Int32Array(NL),
     LF: new Int32Array(NL),
     FX: new Int32Array(NFM), FY: new Int32Array(NFM), FZ: new Int32Array(NFM), FV: new Int32Array(NFM),
@@ -179,11 +195,11 @@ function spawnFlake(st, i, initial) {
   st.PX[i] = -100000;
 }
 
-function spawnLamp(st, k, zFar, sideFar) {
+function spawnLamp(st, k, zFar) {
   const a = rnd32(), b = rnd32();
-  st.LZ[k] = zFar + 917504 + ((a >>> 8) % 524288);
-  st.LS[k] = -sideFar;
-  st.LG[k] = 236 + ((b >>> 8) & 31);
+  st.LZ[k] = zFar + 622592 + ((a >>> 8) % 425984);
+  st.LS[k] = (b >>> 3) & 1 ? 1 : -1;
+  st.LG[k] = 130 + ((b >>> 8) % 120);
   st.LH[k] = 419430 + ((((b >>> 16) & 255) - 128) * 24);
   st.LF[k] = 256;
 }
@@ -203,7 +219,7 @@ function nthNearest(st, r) {
   return best;
 }
 
-const LZ0 = [491520, 1441792, 2424832, 3407872, 4390912, 5373952];
+const LZ0 = [327680, 1048576, 1769472, 2490368, 3211264, 3932160];
 const GUST = new Uint16Array(8); // the gust's shape by the second: 0..256
 GUST[0] = 0; GUST[1] = 170; GUST[2] = 256; GUST[3] = 256; GUST[4] = 220; GUST[5] = 130; GUST[6] = 50; GUST[7] = 0;
 
@@ -211,8 +227,8 @@ function init(st) {
   for (let k = 0; k < NL; k++) {
     const a = rnd32();
     st.LZ[k] = LZ0[k] + ((a >>> 8) % 131072);
-    st.LS[k] = k & 1 ? 1 : -1;
-    st.LG[k] = 236 + ((a >>> 4) & 31);
+    st.LS[k] = (a >>> 3) & 1 ? 1 : -1;
+    st.LG[k] = 130 + ((a >>> 4) % 120);
     st.LH[k] = 419430 + (((a >>> 24) - 128) * 24);
     st.LF[k] = 256;
   }
@@ -233,11 +249,14 @@ export function update(dt, input, params) {
   st.wq = Math.floor(v1 * 64 + 0.5);
   st.fq = Math.floor((v2 + 1) * 128 + 0.5);
   st.dq = Math.floor(v3 * 256 + 0.5);
-  st.nfl = 90 + ((st.sq * 170) >> 8);
-
   const us = Math.round(dt * 1e6);
   const tk = us >>> 8;
   const add = (a, k) => (a + Math.imul(us, k)) >>> 0;
+  st.pk = add(st.pk, 17);
+  st.pj = add(st.pj, 37);
+  // the weather: how thick the air is wanders by a fifth of the knob's range either way, over minutes
+  st.sqe = clampi(st.sq + ((SIN[(st.pk >>> 20) & 4095] * 34 + SIN[(st.pj >>> 20) & 4095] * 26) >> 14), 0, 256);
+  st.nfl = 90 + ((st.sqe * 170) >> 8);
   st.pa = add(st.pa, 29);
   st.pv = add(st.pv, 13);
   st.pw = add(st.pw, 31);
@@ -266,6 +285,11 @@ export function update(dt, input, params) {
   const gust = (st.gamp * genv) >> 8;
   const base = (st.wq - 128) * 6;
   const sway = SIN[(st.pg >>> 20) & 4095];
+  // how hard the air carries snow along, and where the ribbons it draws have got to
+  const wv = base + gust;
+  const wa = wv < 0 ? -wv : wv;
+  st.ws = clampi((wa * 3) >> 3, 0, 256);
+  st.wph = (st.wph + ((wv * tk * 5) >> 10)) >>> 0;
 
   // the lamp that gutters, and the lamps going by
   if (st.fage >= 0) {
@@ -294,24 +318,22 @@ export function update(dt, input, params) {
     st.fwait = 60000000 + Math.floor(((rnd32() >>> 8) * 80000000) / 16777216);
   }
 
-  const vcam = 45 + ((SIN[(st.pv >>> 20) & 4095] * 28) >> 14) + ((SIN[(st.pw >>> 20) & 4095] * 17) >> 14);
+  const vcam = 220 + ((SIN[(st.pv >>> 20) & 4095] * 60) >> 14) + ((SIN[(st.pw >>> 20) & 4095] * 40) >> 14);
   const dz = (vcam * tk * 67) >> 10;
   st.cam += dz;
   // find the farthest lamp, then move them all
-  let zf = 0, sf = 1;
+  let zf = 0;
   for (let k = 0; k < NL; k++) {
     st.LZ[k] -= dz;
     if (st.LZ[k] > zf) {
       zf = st.LZ[k];
-      sf = st.LS[k];
     }
   }
   for (let k = 0; k < NL; k++) {
     if (st.LZ[k] < 144179) {
       if (k === st.fwho) st.fage = -1;
-      spawnLamp(st, k, zf, sf);
+      spawnLamp(st, k, zf);
       zf = st.LZ[k];
-      sf = st.LS[k];
     }
   }
 
@@ -377,7 +399,7 @@ export function draw(display, params) {
   const st = params.st;
   const A = st.A;
   const dq = st.dq, sq = st.sq, fq = st.fq;
-  const sigma = 49 + ((sq * sq * 258) >> 16);
+  const sigma = 49 + ((st.sqe * st.sqe * 420) >> 16);
   const night = (a, b) => a + (((b - a) * dq) >> 8);
 
   // the focus, as an inverse distance Q12
@@ -438,7 +460,7 @@ export function draw(display, params) {
     const zig = Math.trunc(1048576 / zq);
     const dfg = zig > invZf ? zig - invZf : invZf - zig;
     const bl = clampi((((KAP * FL * dfg) >> 16) - 8) * 6, 0, 256);
-    const keep = 256 - ((bl * 190) >> 8);
+    const keep = 256 - ((bl * 110) >> 8);
     // the snow's unevenness shows near, and is gone by nine metres
     const amt = (clampi(((2304 - zq) * 118) >> 10, 0, 118) * keep) >> 8;
     const zw = zq + (st.cam >> 8);
@@ -497,6 +519,23 @@ export function draw(display, params) {
     const row = y * W * 3;
     const up = row - W * 3, dn = y === H - 1 ? up : row + W * 3;
     for (let q = 0; q < W * 3; q++) A[row + q] = (A[up + q] + A[dn + q]) >> 1;
+  }
+
+  // snow in the wind: ribbons of it streaming across the whole street
+  if (st.ws > 0) {
+    const ws = st.ws;
+    for (let y = 0; y < H; y++) {
+      const vr = (y >> 1) * 64;
+      const row = y * W * 3;
+      for (let x = 0; x < W; x++) {
+        const u = (((x << 8) + st.wph) >> 9) & 63;
+        const d = (VT[vr + u] * ws) >> 8;
+        const p = row + x * 3;
+        A[p] += (d * 56) >> 8;
+        A[p + 1] += (d * 64) >> 8;
+        A[p + 2] += (d * 90) >> 8;
+      }
+    }
   }
 
   // the lamps: halo and veil, then the bulb as a disc
@@ -605,7 +644,7 @@ export function draw(display, params) {
       L += (l * LN[k]) >> 8;
     }
     const f0 = Math.trunc((r0 * r0 * 256) / (rd * rd));
-    const f = (f0 + ISQ[f0 > 256 ? 256 : f0]) >> 1;
+    const f = (f0 + ISQ[ISQ[f0 > 256 ? 256 : f0]]) >> 1;
     const lw = (L * st.FB[i]) >> 8;
     const cr = ((((lw * 700) >> 8) + amr * 2) * f) >> 8;
     const cg = ((((lw * 480) >> 8) + amg * 2) * f) >> 8;

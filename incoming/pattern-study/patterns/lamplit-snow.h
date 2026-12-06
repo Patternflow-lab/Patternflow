@@ -44,7 +44,7 @@ constexpr int HC16 = 104858;
 constexpr int XL16 = 235930;  // a lamp's way off the road's middle, 3.6 m, Q16
 constexpr int XL8 = 922;
 constexpr int ZMIN = 78643;   // the nearest a flake lives, 1.2 m, Q16
-constexpr int KAP = 100;      // the lens opening, Q8
+constexpr int KAP = 140;      // the lens opening, Q8
 constexpr int BUD = 6500;     // LEDs the flakes may visit in a frame
 
 // knobs, opening where the Lab opens them
@@ -65,9 +65,10 @@ uint16_t GL[256];     // a lamp's halo and veil by the squared distance in halo 
 uint16_t RIM[256];    // a disc is brighter at its rim
 uint16_t ISQ[257];    // the square root of a light share
 uint8_t TEX[64 * 64]; // the snow's own unevenness
+uint8_t VT[64 * 64];  // ribbons of drifting snow
 uint8_t TONE[2048];   // light that piled up in a LED to the 8-bit step it is shown at
 
-static const int LZ0[NL] = {491520, 1441792, 2424832, 3407872, 4390912, 5373952};
+static const int LZ0[NL] = {327680, 1048576, 1769472, 2490368, 3211264, 3932160};
 static const int GUST[8] = {0, 170, 256, 256, 220, 130, 50, 0};
 
 // ---------------------------------------------------------------- state
@@ -76,7 +77,8 @@ int sq = 128, wq = 128, fq = 128, dq = 15, nfl = 140;
 uint32_t pa = 0x31000000u, pv = 0x5a000000u, pw = 0x93000000u, pg = 0x11000000u;
 int gage = -1, gwait = 18000000, gamp = 0;
 int fage = -1, fwait = 50000000, fwho = 0;
-uint32_t cam = 0;
+uint32_t cam = 0, wph = 0, pk = 0x4c000000u, pj = 0xa7000000u;
+int ws = 0, sqe = 128;
 int32_t LZ[NL], LS[NL], LG[NL], LH[NL], LF[NL];
 int32_t FX[NFM], FY[NFM], FZ[NFM], PX[NFM], PY[NFM];
 int16_t FV[NFM], FR[NFM], FA[NFM], FS[NFM], FB[NFM];
@@ -107,7 +109,8 @@ static int isqrt(int n) {
 
 static int plRaw(int i) {
   const int t = 1024 + i * 2;
-  return ((1 << 28) / t) * 32 / isqrt(t * 16);
+  const int r = ((1 << 28) / t) * 32 / isqrt(t * 16);
+  return r * 1024 / t;
 }
 
 void setup() {
@@ -126,7 +129,7 @@ void setup() {
   }
   {
     const int tail = plRaw(1023), top = plRaw(0);
-    for (int i = 0; i < 1024; i++) PL[i] = (uint16_t)(((plRaw(i) - tail) * 360) / (top - tail));
+    for (int i = 0; i < 1024; i++) PL[i] = (uint16_t)(((plRaw(i) - tail) * 280) / (top - tail));
   }
   for (int i = 0; i < 256; i++) GL[i] = (uint16_t)(60000 / (256 + i * 70) + 9000 / (300 + i * 6));
   for (int j = 0; j < 256; j++) {
@@ -145,6 +148,20 @@ void setup() {
         const int top = a * 256 + (b - a) * fx, bot = c * 256 + (d - c) * fx;
         const int coarse = (top * 256 + (bot - top) * fy) >> 16;
         TEX[y * 64 + x] = (uint8_t)((coarse * 3 + hsh(x, y + 90)) >> 2);
+      }
+    }
+  }
+  {
+    uint8_t CV[5 * 33];
+    for (int j = 0; j < 33; j++)
+      for (int i = 0; i < 5; i++) CV[j * 5 + i] = (uint8_t)hsh(i & 3, (j & 31) + 70);
+    for (int y = 0; y < 64; y++) {
+      for (int x = 0; x < 64; x++) {
+        const int i = x >> 4, j = y >> 1, fx = (x & 15) * 16, fy = (y & 1) * 128;
+        const int a = CV[j * 5 + i], b = CV[j * 5 + i + 1], c = CV[(j + 1) * 5 + i], d = CV[(j + 1) * 5 + i + 1];
+        const int top = a * 256 + (b - a) * fx, bot = c * 256 + (d - c) * fx;
+        const int v = (top * 256 + (bot - top) * fy) >> 16;
+        VT[y * 64 + x] = (uint8_t)((v * v) >> 8);
       }
     }
   }
@@ -180,12 +197,12 @@ static void spawnFlake(int i, bool initial) {
   PX[i] = -100000;
 }
 
-static void spawnLamp(int k, int zFar, int sideFar) {
+static void spawnLamp(int k, int zFar) {
   const uint32_t a = esp_random();
   const uint32_t b = esp_random();
-  LZ[k] = zFar + 917504 + (int)((a >> 8) % 524288u);
-  LS[k] = -sideFar;
-  LG[k] = 236 + (int)((b >> 8) & 31u);
+  LZ[k] = zFar + 622592 + (int)((a >> 8) % 425984u);
+  LS[k] = ((b >> 3) & 1u) ? 1 : -1;
+  LG[k] = 130 + (int)((b >> 8) % 120u);
   LH[k] = 419430 + ((int)((b >> 16) & 255u) - 128) * 24;
   LF[k] = 256;
 }
@@ -194,8 +211,8 @@ static void init() {
   for (int k = 0; k < NL; k++) {
     const uint32_t a = esp_random();
     LZ[k] = LZ0[k] + (int)((a >> 8) % 131072u);
-    LS[k] = (k & 1) ? 1 : -1;
-    LG[k] = 236 + (int)((a >> 4) & 31u);
+    LS[k] = ((a >> 3) & 1u) ? 1 : -1;
+    LG[k] = 130 + (int)((a >> 4) % 120u);
     LH[k] = 419430 + ((int)(a >> 24) - 128) * 24;
     LF[k] = 256;
   }
@@ -226,11 +243,15 @@ void update(float dt, const InputFrame& input) {
   wq = PFMath::ifloor(wind * 64.0f + 0.5f);
   fq = PFMath::ifloor((focus + 1.0f) * 128.0f + 0.5f);
   dq = PFMath::ifloor(dusk * 256.0f + 0.5f);
-  nfl = 90 + ((sq * 170) >> 8);
 
   const uint32_t usu = (uint32_t)(dt * 1000000.0f + 0.5f);
   const int us = (int)usu;
   const int tk = (int)(usu >> 8);
+  pk += usu * 17u;
+  pj += usu * 37u;
+  // the weather: how thick the air is wanders by a fifth of the knob's range either way, over minutes
+  sqe = clampi(sq + ((SIN[(pk >> 20) & 4095u] * 34 + SIN[(pj >> 20) & 4095u] * 26) >> 14), 0, 256);
+  nfl = 90 + ((sqe * 170) >> 8);
   pa += usu * 29u;
   pv += usu * 13u;
   pw += usu * 31u;
@@ -259,6 +280,11 @@ void update(float dt, const InputFrame& input) {
   const int gust = (gamp * genv) >> 8;
   const int base = (wq - 128) * 6;
   const int sway = SIN[(pg >> 20) & 4095u];
+  // how hard the air carries snow along, and where the ribbons it draws have got to
+  const int wv = base + gust;
+  const int wa = wv < 0 ? -wv : wv;
+  ws = clampi((wa * 3) >> 3, 0, 256);
+  wph += (uint32_t)((wv * tk * 5) >> 10);
 
   // the lamp that gutters, and the lamps going by
   if (fage >= 0) {
@@ -287,24 +313,22 @@ void update(float dt, const InputFrame& input) {
     fwait = 60000000 + (int)(((uint64_t)(esp_random() >> 8) * 80000000ull) >> 24);
   }
 
-  const int vcam = 45 + ((SIN[(pv >> 20) & 4095u] * 28) >> 14) + ((SIN[(pw >> 20) & 4095u] * 17) >> 14);
+  const int vcam = 220 + ((SIN[(pv >> 20) & 4095u] * 60) >> 14) + ((SIN[(pw >> 20) & 4095u] * 40) >> 14);
   const int dz = (vcam * tk * 67) >> 10;
   cam += (uint32_t)dz;
   // find the farthest lamp, then move them all
-  int zf = 0, sf = 1;
+  int zf = 0;
   for (int k = 0; k < NL; k++) {
     LZ[k] -= dz;
     if (LZ[k] > zf) {
       zf = LZ[k];
-      sf = LS[k];
     }
   }
   for (int k = 0; k < NL; k++) {
     if (LZ[k] < 144179) {
       if (k == fwho) fage = -1;
-      spawnLamp(k, zf, sf);
+      spawnLamp(k, zf);
       zf = LZ[k];
-      sf = LS[k];
     }
   }
 
@@ -371,7 +395,7 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  const int sigma = 49 + ((sq * sq * 258) >> 16);
+  const int sigma = 49 + ((sqe * sqe * 420) >> 16);
 #define NIGHT(a, b) ((a) + ((((b) - (a)) * dq) >> 8))
 
   // the focus, as an inverse distance Q12
@@ -439,7 +463,7 @@ void draw() {
     const int zig = 1048576 / zq;
     const int dfg = zig > invZf ? zig - invZf : invZf - zig;
     const int bl = clampi((((KAP * FL * dfg) >> 16) - 8) * 6, 0, 256);
-    const int keep = 256 - ((bl * 190) >> 8);
+    const int keep = 256 - ((bl * 110) >> 8);
     // the snow's unevenness shows near, and is gone by nine metres
     const int amt = (clampi(((2304 - zq) * 118) >> 10, 0, 118) * keep) >> 8;
     const int zw = zq + ((int32_t)cam >> 8);
@@ -498,6 +522,22 @@ void draw() {
     const uint16_t* up = row - W * 3;
     const uint16_t* dn = y == H - 1 ? up : row + W * 3;
     for (int q = 0; q < W * 3; q++) row[q] = (uint16_t)((up[q] + dn[q]) >> 1);
+  }
+
+  // snow in the wind: ribbons of it streaming across the whole street
+  if (ws > 0) {
+    for (int y = 0; y < H; y++) {
+      const uint8_t* vr = VT + (y >> 1) * 64;
+      uint16_t* row = A + y * W * 3;
+      for (int x = 0; x < W; x++) {
+        const int u = (int)((((uint32_t)(x << 8) + wph) >> 9) & 63u);
+        const int d = (vr[u] * ws) >> 8;
+        uint16_t* p = row + x * 3;
+        p[0] = (uint16_t)(p[0] + ((d * 56) >> 8));
+        p[1] = (uint16_t)(p[1] + ((d * 64) >> 8));
+        p[2] = (uint16_t)(p[2] + ((d * 90) >> 8));
+      }
+    }
   }
 
   // the lamps: halo and veil, then the bulb as a disc
@@ -606,7 +646,7 @@ void draw() {
       L += (l * LN[k]) >> 8;
     }
     const int f0 = (r0 * r0 * 256) / (rd * rd);
-    const int f = (f0 + ISQ[f0 > 256 ? 256 : f0]) >> 1;
+    const int f = (f0 + ISQ[ISQ[f0 > 256 ? 256 : f0]]) >> 1;
     const int lw = (L * FB[i]) >> 8;
     const int cr = ((((lw * 700) >> 8) + amr * 2) * f) >> 8;
     const int cg = ((((lw * 480) >> 8) + amg * 2) * f) >> 8;
