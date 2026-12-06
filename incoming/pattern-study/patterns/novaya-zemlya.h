@@ -44,7 +44,7 @@ constexpr int STEP_US = 33333;
 constexpr int HS = 70;
 constexpr int HSQ = HS << 8;
 constexpr int R2MAX = 784;
-constexpr int NW = 12;
+constexpr int NW = 15;
 
 // knobs, opening where the Lab opens them
 float layersK = 0.0f;
@@ -85,6 +85,9 @@ const int WI[NW][5] = {
     {170, 0, 256, 350, 1100},
     {120, 0, 256, 350, 1100},
     {256, 128, 384, 600, 1500},
+    {(HS - 6) * 256, (HS - 16) * 256, (HS + 2) * 256, 500, 1200},
+    {22 * 256, 16 * 256, 30 * 256, 450, 1100},
+    {180, 60, 256, 400, 1100},
 };
 const int AMAX[3] = {14 * 256, 22 * 256, 26 * 256};
 const int SKYA[9][4] = {
@@ -100,7 +103,7 @@ bool built = false;
 int acc = 0;
 int age = 0;
 int wf[NW], wt[NW], wk[NW], wd[NW];
-int hk = 15, lsc = 143, mean = 2304, icek = 128;
+int hk = 15, lsc = 143, lay = 64, mean = 2304, icek = 128;
 int of1 = 0, of2 = 0, ofc = 0;
 int far_[3], near_[3], rim_[3], cd_[4][3], cl_[4][3], sea_[3], glit_[3], gcol_[3], tc_[3] = {256, 256, 256};
 int gs = 256, ysq = 0, xsq = 0, palHk = -1;
@@ -303,7 +306,8 @@ void setKnobs(float k1, float k2, float k3, float k4) {
   k3 = k3 < -1.0f ? -1.0f : k3 > 1.0f ? 1.0f : k3;
   k4 = k4 < 0.0f ? 0.0f : k4 > 1.0f ? 1.0f : k4;
   const int q1 = PFMath::ifloor((k1 + 1.0f) * 128.0f);
-  lsc = 50 + ((q1 * 206) >> 8);
+  lsc = 30 + ((q1 * 226) >> 8);
+  lay = (q1 * q1) >> 8;
   mean = PFMath::ifloor(k2 * 1792.0f) - 1280;
   icek = PFMath::ifloor((k3 + 1.0f) * 128.0f);
   hk = PFMath::ifloor(k4 * 256.0f) & 255;
@@ -381,6 +385,31 @@ void step() {
       DD[y] += ud < 0 ? d : -d;
     }
   }
+  {
+    const int c4 = wv(12);
+    const int per = wv(13);
+    const int amp4 = (((12 * 256 * lay) >> 8) * wv(14)) >> 8;
+    const int kp = 67108864 / per;
+    const int iw = 4194304 / 11264;
+    for (int y = 0; y < FRAME_H; y++) {
+      const int ud = y * 256 + 128 - c4;
+      const int au = ud < 0 ? -ud : ud;
+      int wi = (au * iw) >> 14;
+      if (wi > 256) wi = 256;
+      const int d = (amp4 * SIN[((ud * kp) >> 16) & 1023]) >> 14;
+      DD[y] += (d * (16384 - EASE[wi])) >> 14;
+    }
+    const int ampG = (((28 * 256 * lay) >> 8) * (128 + (wv(14) >> 1))) >> 8;
+    const int invG = 4194304 / 9216;
+    for (int y = 0; y < FRAME_H; y++) {
+      const int ud = y * 256 + 128 - c4;
+      const int au = ud < 0 ? -ud : ud;
+      int idx = (au * invG) >> 16;
+      if (idx > 255) idx = 255;
+      const int d = (ampG * GU[idx]) >> 14;
+      DD[y] += ud < 0 ? d : -d;
+    }
+  }
   const int shamp = 1 + ((lsc * 3) >> 8);
   for (int y = 0; y < FRAME_H; y++) {
     const int base = y * 256 + 128 + eye;
@@ -415,6 +444,7 @@ void setup() {
   }
   hk = 15;
   lsc = 143;
+  lay = 64;
   mean = 2304;
   icek = 128;
   of1 = 0;

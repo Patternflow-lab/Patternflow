@@ -105,6 +105,9 @@ const WI = [
   [170, 0, 256, 350, 1100], // 9 lens 1
   [120, 0, 256, 350, 1100], // 10 lens 2
   [256, 128, 384, 600, 1500], // 11 the drift of the ice and the clouds
+  [(HS - 6) * 256, (HS - 16) * 256, (HS + 2) * 256, 500, 1200], // 12 where the stack stands, rows
+  [22 * 256, 16 * 256, 30 * 256, 450, 1100], // 13 the stack's period, rows
+  [180, 60, 256, 400, 1100], // 14 the stack's strength
 ];
 const NW = WI.length;
 const AMAX = [14 * 256, 22 * 256, 26 * 256]; // the strongest lens, rows
@@ -283,6 +286,7 @@ function newState() {
     w,
     hk: 15,
     lsc: 143,
+    lay: 64,
     mean: 2304,
     icek: 128,
     of1: 0,
@@ -337,7 +341,8 @@ function setKnobs(st, kv) {
   const k3 = kv[2] < -1 ? -1 : kv[2] > 1 ? 1 : kv[2];
   const k4 = kv[3] < 0 ? 0 : kv[3] > 1 ? 1 : kv[3];
   const q1 = Math.floor((k1 + 1) * 128);
-  st.lsc = 50 + ((q1 * 206) >> 8);
+  st.lsc = 30 + ((q1 * 226) >> 8);
+  st.lay = (q1 * q1) >> 8;
   st.mean = Math.floor(k2 * 1792) - 1280;
   st.icek = Math.floor((k3 + 1) * 128);
   st.hk = Math.floor(k4 * 256) & 255;
@@ -394,6 +399,33 @@ function step() {
       let idx = (au * inv) >> 16;
       if (idx > 255) idx = 255;
       const d = (amp * GU[idx]) >> 14;
+      DD[y] += ud < 0 ? d : -d;
+    }
+  }
+  // the stack: erect and inverted copies one above another, which the Layers knob brings in
+  {
+    const c4 = wv(12);
+    const per = wv(13);
+    const amp4 = (((12 * 256 * st.lay) >> 8) * wv(14)) >> 8;
+    const kp = Math.floor(67108864 / per);
+    const iw = Math.floor(4194304 / 11264);
+    for (let y = 0; y < H; y++) {
+      const ud = y * 256 + 128 - c4;
+      const au = ud < 0 ? -ud : ud;
+      let wi = (au * iw) >> 14;
+      if (wi > 256) wi = 256;
+      const d = (amp4 * SIN[((ud * kp) >> 16) & 1023]) >> 14;
+      DD[y] += (d * (16384 - EASE[wi])) >> 14;
+    }
+    // and one lens as wide as the sky, which pulls the warm band out over the whole picture
+    const ampG = (((28 * 256 * st.lay) >> 8) * (128 + (wv(14) >> 1))) >> 8;
+    const invG = Math.floor(4194304 / 9216);
+    for (let y = 0; y < H; y++) {
+      const ud = y * 256 + 128 - c4;
+      const au = ud < 0 ? -ud : ud;
+      let idx = (au * invG) >> 16;
+      if (idx > 255) idx = 255;
+      const d = (ampG * GU[idx]) >> 14;
       DD[y] += ud < 0 ? d : -d;
     }
   }
