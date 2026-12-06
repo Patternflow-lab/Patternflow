@@ -7,7 +7,21 @@
 // The device's copy of Lee Wave, in the form Pattern Lab's C++ export writes:
 // one namespace with NAME, KNOB_LABELS, setup(), update() and draw().
 //
-// Cost. COSTPLACEHOLDER
+// Cost. A frame goes down the panel a row at a time. A row starts as the sky
+// colour of that row, three 64 entry fills, and the 25 stars, the moon and the
+// falling star add to it where they are. The seven cloud layers are built once
+// a frame, a column each: the phase of the wave, the thickness of the lens
+// from one table read (and one read of the streak noise in the lee tail), and
+// the top and bottom of the lens. A layer then paints only between its first
+// and last cloudy column, and in each column only the rows that column can
+// reach, from a table of 448 row pairs. A cloud LED reads the streak noise
+// twice, takes the density from a table and does about thirty integer
+// multiplies for the light. Clouds dimmer than 6 are not drawn, and the far
+// range and the ridge are only walked from the first row they reach. The sine
+// table (8 KB) and the streak noise (16 KB) come from PFMem in setup(). No libm
+// call runs after setup(), nothing is allocated after it, and the statics come
+// to 21.7 KB. On this PC the estimate is 7.4 ms at the opening and 10.6 ms with
+// every knob at its top.
 
 #pragma once
 #include <Arduino.h>
@@ -107,6 +121,7 @@ uint32_t tc = 0, tS = 0x5a000000u;
 int evs = 61000000, evm = 39000000, mcnt = 0;
 int thq[NL * W], top16[NL * W], bot16[NL * W], phs[NL * W];
 int ridge[W], farr[W];
+int ry0[NL * W], ry1[NL * W];  // the rows each column's cloud can touch
 int xs[NL], xe[NL];  // the first and last column with any cloud in it, by layer
 int rb[W], gb[W], bb[W];  // the row being painted
 int skr[H], skg[H], skb[H], lcr[H], lcg[H], lcb[H], lit[H], glo[H];
@@ -358,6 +373,13 @@ void draw() {
       const int c = yc16 - eta;
       top16[o + x] = c - ((T * 158) >> 8);
       bot16[o + x] = c + ((T * 98) >> 8);
+      if (T > 0) {
+        ry0[o + x] = (top16[o + x] - (i >= 5 ? 64 : 0)) >> 4;
+        ry1[o + x] = (bot16[o + x] + (i >= 5 ? 48 : 15)) >> 4;
+      } else {
+        ry0[o + x] = 1;
+        ry1[o + x] = 0;
+      }
     }
     xs[i] = cxs;
     xe[i] = cxe;
@@ -452,8 +474,8 @@ void draw() {
       const int advQ = (int)(adv[i] >> 16);
       for (int x = xs[i]; x <= cxe; x++) {
         const int o = i * W + x;
+        if (y < ry0[o] || y > ry1[o]) continue;
         const int T = thq[o];
-        if (T == 0) continue;
         const int t16 = top16[o], b16 = bot16[o];
         const int lo = y16 > t16 ? y16 : t16;
         const int hi = y16 + 16 < b16 ? y16 + 16 : b16;

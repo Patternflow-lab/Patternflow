@@ -216,7 +216,7 @@ function newState() {
     br: new Uint32Array(NL), tc: 0, tS: 0x5a000000, evs: 61000000, evm: 39000000, mcnt: 0,
     thq: new Int32Array(NL * W), top16: new Int32Array(NL * W), bot16: new Int32Array(NL * W), phs: new Int32Array(NL * W),
     ridge: new Int32Array(W), far: new Int32Array(W),
-    xs: new Int32Array(NL), xe: new Int32Array(NL), rb: new Int32Array(W), gb: new Int32Array(W), bb: new Int32Array(W),
+    ry0: new Int32Array(NL * W), ry1: new Int32Array(NL * W), xs: new Int32Array(NL), xe: new Int32Array(NL), rb: new Int32Array(W), gb: new Int32Array(W), bb: new Int32Array(W),
     skr: new Int32Array(H), skg: new Int32Array(H), skb: new Int32Array(H),
     lcr: new Int32Array(H), lcg: new Int32Array(H), lcb: new Int32Array(H), lit: new Int32Array(H), glo: new Int32Array(H),
   };
@@ -349,6 +349,14 @@ export function draw(display, params) {
       const c = yc16 - eta;
       st.top16[o + x] = c - ((T * 158) >> 8); // the top is a dome and the underside is flatter
       st.bot16[o + x] = c + ((T * 98) >> 8);
+      // the rows this column's cloud (and a pearl lens's glow) can touch; none where there is no cloud
+      if (T > 0) {
+        st.ry0[o + x] = (st.top16[o + x] - (i >= 5 ? 64 : 0)) >> 4;
+        st.ry1[o + x] = (st.bot16[o + x] + (i >= 5 ? 48 : 15)) >> 4;
+      } else {
+        st.ry0[o + x] = 1;
+        st.ry1[o + x] = 0;
+      }
     }
     st.xs[i] = xs;
     st.xe[i] = xe;
@@ -441,8 +449,8 @@ export function draw(display, params) {
       const xe = st.xe[i];
       for (let x = st.xs[i]; x <= xe; x++) {
         const o = i * W + x;
+        if (y < st.ry0[o] || y > st.ry1[o]) continue;
         const T = st.thq[o];
-        if (T === 0) continue;
         const t16 = st.top16[o], b16 = st.bot16[o];
         const lo = y16 > t16 ? y16 : t16;
         const hi = y16 + 16 < b16 ? y16 + 16 : b16;
