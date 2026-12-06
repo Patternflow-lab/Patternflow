@@ -332,6 +332,8 @@ export function draw(display, params) {
   const cA = st.cA >>> 22, cB = st.cB >>> 22;
   const pw1 = st.r1 >>> 22, pw2 = st.r2 >>> 22, pw3 = st.r3 >>> 22;
   const wind = st.wind;
+  const amp = wind - 80; // 0 on a mirror, 176 at the top of the knob
+  const thr = 41000 - amp * 60;
   const light = st.sun < 0 ? 170 + (((st.sun + 256) * 86) >> 8) : 256 + ((st.sun * 60) >> 8);
 
   // the sky by row
@@ -390,12 +392,15 @@ export function draw(display, params) {
       if (d > 0) {
         const dd = d > 255 ? 255 : d;
         const wi = dd * 3;
-        const refl = 235 - (wind >> 2);
+        const refl = 235 - ((amp * 5) >> 3);
         r = WAT[wi]; g = WAT[wi + 1]; bl = WAT[wi + 2];
         // the sky in the water: the row's colour, with streaks of cloud lit gold and left violet
         const cx = x + (cA >> 3), cf = (cx & 3) * 64;
         const k0 = RIP[(((y + 13) & 31) << 5) + ((cx >> 2) & 31)], k1 = RIP[(((y + 13) & 31) << 5) + (((cx >> 2) + 1) & 31)];
         const ck = (k0 + (((k1 - k0) * cf) >> 8)) - 128;
+        // ripples: three waves travelling at different angles, bent by the cloud noise, break the reflection up as the wind comes on
+        const wb = ck << 2;
+        const sum = SIN[(wx1 + x * 23 + wb) & 1023] + SIN[(wx2 - x * 31 + wb) & 1023] + SIN[(wx3 + x * 14 - wb) & 1023];
         let sr0, sg0, sb0;
         if (ck > 0) {
           const c2 = ck > 80 ? 255 : (ck * 255) / 80 | 0;
@@ -405,7 +410,8 @@ export function draw(display, params) {
           sr0 = sr - ((sr * c2) >> 10); sg0 = sg - ((sg * c2) >> 9); sb0 = sb - ((sb * c2) >> 10);
         }
         const kd = 256 - (((dd > 200 ? 200 : dd) * 5) >> 3);
-        const kk = (shade * kd) >> 8;
+        let kk = ((shade * kd) >> 8) + (((sum >> 7) * amp) >> 8);
+        kk = kk < 90 ? 90 : kk;
         sr0 = (sr0 * kk) >> 8; sg0 = (sg0 * kk) >> 8; sb0 = (sb0 * kk) >> 8;
         // shallow water shows the mud through it, deep water holds the sky
         const rf = (refl * (dd > 14 ? 14 : dd) * 73) >> 10;
@@ -422,15 +428,11 @@ export function draw(display, params) {
           const f = ((lim - dd) * 255 / lim) | 0;
           r += ((255 - r) * f) >> 8; g += ((236 - g) * f) >> 8; bl += ((200 - bl) * f) >> 8;
         }
-        // glints: where three travelling waves crest together
-        if (wind > 0) {
-          const sum = SIN[(wx1 + x * 23) & 1023] + SIN[(wx2 - x * 31) & 1023] + SIN[(wx3 + x * 14) & 1023];
-          const thr = 38000 - wind * 22;
-          if (sum > thr) {
-            const gl = ((sum - thr) * ((wind >> 1) + 96) * glare) >> 21;
-            const g2 = gl > 255 ? 255 : gl;
-            r += ((255 - r) * g2) >> 8; g += ((240 - g) * g2) >> 8; bl += ((210 - bl) * g2) >> 8;
-          }
+        // glints: where the three waves crest together
+        if (sum > thr) {
+          const gl = ((sum - thr) * ((wind >> 1) + 96) * glare) >> 21;
+          const g2 = gl > 255 ? 255 : gl;
+          r += ((255 - r) * g2) >> 8; g += ((240 - g) * g2) >> 8; bl += ((210 - bl) * g2) >> 8;
         }
       } else {
         const bi = b * 3;

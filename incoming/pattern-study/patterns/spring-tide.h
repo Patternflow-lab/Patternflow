@@ -350,6 +350,8 @@ void draw() {
     return;
   }
   const int ph = (int)(tideClk >> 16);
+  const int amp = wind - 80;  // 0 on a mirror, 176 at the top of the knob
+  const int thr = 41000 - amp * 60;
   // this frame's range: two slow clocks
   const int A = 150 + ((70 * SIN[aA >> 22]) >> 14) + ((36 * SIN[aB >> 22]) >> 14);
   const int ra = (raBase * A) >> 8;
@@ -413,12 +415,15 @@ void draw() {
       if (d > 0) {
         const int dd = d > 255 ? 255 : d;
         const int wi = dd * 3;
-        const int refl = 235 - (wind >> 2);
+        const int refl = 235 - ((amp * 5) >> 3);
         r = WAT[wi]; g = WAT[wi + 1]; bl = WAT[wi + 2];
         // the sky in the water: the row's colour, with streaks of cloud lit gold and left violet
         const int cx = x + (cAi >> 3), cf = (cx & 3) * 64;
         const int k0 = RIP[(((y + 13) & 31) << 5) + ((cx >> 2) & 31)], k1 = RIP[(((y + 13) & 31) << 5) + (((cx >> 2) + 1) & 31)];
         const int ck = (k0 + (((k1 - k0) * cf) >> 8)) - 128;
+        // ripples: three waves travelling at different angles, bent by the cloud noise, break the reflection up as the wind comes on
+        const int wb = ck << 2;
+        const int sum = SIN[(wx1 + x * 23 + wb) & 1023] + SIN[(wx2 - x * 31 + wb) & 1023] + SIN[(wx3 + x * 14 - wb) & 1023];
         int sr0, sg0, sb0;
         if (ck > 0) {
           const int c2 = ck > 80 ? 255 : (ck * 255) / 80;
@@ -428,7 +433,8 @@ void draw() {
           sr0 = sr - ((sr * c2) >> 10); sg0 = sg - ((sg * c2) >> 9); sb0 = sb - ((sb * c2) >> 10);
         }
         const int kd = 256 - (((dd > 200 ? 200 : dd) * 5) >> 3);
-        const int kk = (shade * kd) >> 8;
+        int kk = ((shade * kd) >> 8) + (((sum >> 7) * amp) >> 8);
+        kk = kk < 90 ? 90 : kk;
         sr0 = (sr0 * kk) >> 8; sg0 = (sg0 * kk) >> 8; sb0 = (sb0 * kk) >> 8;
         // shallow water shows the mud through it, deep water holds the sky
         const int rf = (refl * (dd > 14 ? 14 : dd) * 73) >> 10;
@@ -445,15 +451,11 @@ void draw() {
           const int f = ((lim - dd) * 255) / lim;
           r += ((255 - r) * f) >> 8; g += ((236 - g) * f) >> 8; bl += ((200 - bl) * f) >> 8;
         }
-        // glints: where three travelling waves crest together
-        if (wind > 0) {
-          const int sum = SIN[(wx1 + x * 23) & 1023] + SIN[(wx2 - x * 31) & 1023] + SIN[(wx3 + x * 14) & 1023];
-          const int thr = 38000 - wind * 22;
-          if (sum > thr) {
-            const int gl = ((sum - thr) * ((wind >> 1) + 96) * glare) >> 21;
-            const int g2 = gl > 255 ? 255 : gl;
-            r += ((255 - r) * g2) >> 8; g += ((240 - g) * g2) >> 8; bl += ((210 - bl) * g2) >> 8;
-          }
+        // glints: where the three waves crest together
+        if (sum > thr) {
+          const int gl = ((sum - thr) * ((wind >> 1) + 96) * glare) >> 21;
+          const int g2 = gl > 255 ? 255 : gl;
+          r += ((255 - r) * g2) >> 8; g += ((240 - g) * g2) >> 8; bl += ((210 - bl) * g2) >> 8;
         }
       } else {
         const int bi = b * 3;
