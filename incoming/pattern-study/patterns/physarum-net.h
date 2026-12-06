@@ -12,14 +12,14 @@
 // Cost. setup() builds the tables once from PFMem: the lattice and its
 // adjacency, three flux tables, the stroke footprints (six tube directions
 // by eight widths, each a list of LED offsets and coverages), a soft blob and
-// the colour ramp. The net steps in 33 ms integer steps: ten Gauss-Seidel
-// sweeps over 576 nodes of six neighbours, then one pass over 1,728 tubes
-// that reads a square root and a table, and a smoothing of the body over the
-// nodes, about 60,000 operations a step. A frame clears a 24 KB buffer, adds
+// the colour ramp. The net steps in 33 ms integer steps: three Gauss-Seidel
+// sweeps over 576 nodes of six neighbours, then one pass over half of the
+// 1,728 tubes that reads a log table, and every fourth step a smoothing of the
+// body over the nodes, about 60,000 operations a step. A frame clears a 48 KB buffer and a 16 KB one, adds
 // a blob per node that has body, then each live tube as one footprint, a few
 // dozen adds, then a blob per bead and per flake, and copies the LEDs that
 // are lit to the panel. No libm call runs, nothing is allocated after
-// setup(), and the statics are a few hundred bytes.
+// setup(), and the statics are 5 KB.
 
 #pragma once
 #include <Arduino.h>
