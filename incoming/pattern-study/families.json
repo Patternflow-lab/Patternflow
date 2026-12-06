@@ -847,5 +847,6 @@
   "snowlamp": { "label": "가로등 눈길", "color": "#7fb4ff" },
   "nightpass": { "label": "궤도의 밤", "color": "#e8863a" },
   "uvmineral": { "label": "자외선 광물", "color": "#a24dff" },
-  "slotlight": { "label": "슬롯 협곡 햇살", "color": "#ff7a3d" }
+  "slotlight": { "label": "슬롯 협곡 햇살", "color": "#ff7a3d" },
+  "opal": { "label": "오팔 유색", "color": "#4de3b8" }
 }
