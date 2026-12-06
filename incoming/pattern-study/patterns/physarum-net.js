@@ -36,7 +36,7 @@ const SY2 = 7; // node spacing down, in half LEDs
 const X20 = 3; // node 0's x in half LEDs
 const Y20 = 6;
 const NFOOD = 13; // slots; at most eleven alive and two dying
-const SWEEPS = 4;
+const SWEEPS = 3;
 const NW = 24; // weak sources: the pores of the body, small flows that grow the thin twigs
 const NCLS = 8;
 const DMIN = 6;
@@ -94,8 +94,9 @@ const PAL = new Int32Array(768); // the colour ramp at this hue
 const BLOB = new Int32Array(256); // a soft round bump by squared distance
 const RQ = [7, 10, 13, 17, 22, 28, 35, 43]; // stroke radius in 1/16 LED
 const HA = [0, 14, 26, 36, 42, 45, 45, 45]; // halo strength by width
-const FPX = new Int32Array(14000), FPY = new Int32Array(14000), FPC = new Int32Array(14000);
+const FPX = new Int32Array(14000), FPY = new Int32Array(14000), FPC = new Int32Array(14000), FPO = new Int32Array(14000);
 const FPS = new Int32Array(6 * NCLS + 1);
+const FBX0 = new Int32Array(NCLS), FBX1 = new Int32Array(NCLS), FBY0 = new Int32Array(NCLS), FBY1 = new Int32Array(NCLS); // how far a class's footprint reaches, over the six directions
 const BFX = new Int32Array(160), BFY = new Int32Array(160), BFV = new Int32Array(160), BFS = new Int32Array(3); // the body's blob round a node, for the two row parities
 const FB = new Uint16Array(W * H * 3); // sums of adds, clamped when it goes out to the panel
 const BB = new Uint16Array(W * H); // the body's glow, one channel, tinted when it is copied out
@@ -112,7 +113,7 @@ let hueSet = -1;
 function newState() {
   return {
     built: false, prew: false, acc: 0, age: 0, tgt: 5, mi: 1, bl: 0, beat: 128, hk: 15,
-    phi: 0, wph: 0, theta: 0, nextSwap: 0, nextCut: 0, cutAge: 9999, cax: 0, cay: 0, cbx: 0, cby: 0, rsh: 8,
+    phi: 0, wph: 0, theta: 0, mph: 0, nextSwap: 0, nextCut: 0, cutAge: 9999, cax: 0, cay: 0, cbx: 0, cby: 0, rsh: 8,
   };
 }
 
@@ -137,7 +138,7 @@ function setKnobs(st, kv) {
 function buildPalette(hk) {
   if (hueSet === hk) return;
   hueSet = hk;
-  const stops = [[0, 0, 0, 0], [40, 60, 20, 0], [90, 150, 70, 5], [150, 235, 150, 10], [210, 255, 215, 60], [255, 255, 240, 150]];
+  const stops = [[0, 0, 0, 0], [40, 60, 20, 0], [90, 150, 70, 5], [150, 235, 150, 10], [210, 255, 195, 24], [255, 255, 225, 80]];
   const ang = ((hk - 15) & 255) * 4; // 1024 steps; the opening, 15, is no turn
   const c = SIN[(ang + 256) & 1023] >> 6;
   const s = SIN[ang & 1023] >> 6; // Q8
@@ -252,6 +253,10 @@ function build() {
   }
   // stroke footprints
   let cnt = 0;
+  FBX0.fill(0);
+  FBX1.fill(0);
+  FBY0.fill(0);
+  FBY1.fill(0);
   for (let t = 0; t < 6; t++) {
     const d = t >> 1, par = t & 1;
     const ax = 8, ay = par * 8;
@@ -290,6 +295,11 @@ function build() {
           }
           const v = core > halo ? core : halo;
           if (v >= 8 && cnt < 14000) {
+            if (px < FBX0[w]) FBX0[w] = px;
+            if (px > FBX1[w]) FBX1[w] = px;
+            if (py < FBY0[w]) FBY0[w] = py;
+            if (py > FBY1[w]) FBY1[w] = py;
+            FPO[cnt] = (py * W + px) * 3;
             FPX[cnt] = px;
             FPY[cnt] = py;
             FPC[cnt] = v;
@@ -300,13 +310,13 @@ function build() {
     }
   }
   FPS[6 * NCLS] = cnt;
-  // the body's blob round a node, radius 56 in 1/16 LED
+  // the body's blob round a node, radius 48 in 1/16 LED
   let bc = 0;
   for (let par = 0; par < 2; par++) {
     BFS[par] = bc;
-    const sc = Math.floor(65536 / (56 * 56));
-    for (let py = -5; py <= 6; py++) {
-      for (let px = -5; px <= 6; px++) {
+    const sc = Math.floor(65536 / (48 * 48));
+    for (let py = -4; py <= 5; py++) {
+      for (let px = -4; px <= 5; px++) {
         const dx = px * 16 + 8 - 8, dy = py * 16 + 8 - par * 8;
         const k = (dx * dx + dy * dy) * sc >> 8;
         if (k >= 256) continue;
@@ -499,7 +509,9 @@ function tick(live) {
   }
   // the clocks
   st.phi = (st.phi + 2730) & 0xffff;
-  st.wph = (st.wph + 2913) & 0xfffff;
+  // the swell's speed drifts, so a lag of half a minute never finds the same phase
+  st.mph = (st.mph + 499) & 0xfffff;
+  st.wph = (st.wph + 2913 + ((SIN[st.mph >> 10] * 900) >> 14)) & 0xfffff;
   st.theta = (st.theta + 233) & 0xfffff;
   if (st.cutAge < 9999) st.cutAge++;
   if (!live) return;
@@ -624,8 +636,8 @@ export function draw(display, params) {
   BB.fill(0);
   for (let n = 0; n < NN; n++) {
     const v = BV[n];
-    if (v < 36) continue;
-    const a = (v * 150) >> 8;
+    if (v < 40) continue;
+    const a = (v * 205) >> 8;
     const par = (n >> 4) & 1;
     const ax = NXQ[n] >> 4, ay = NYQ[n] >> 4;
     for (let q = BFS[par]; q < BFS[par + 1]; q++) {
@@ -648,18 +660,19 @@ export function draw(display, params) {
     // the swell
     const ph = ((((EMX[e] * ca + EMY[e] * sa) * 22) >> 8) - wph) & 1023;
     const sw = (SIN[ph] * beat) >> 8; // Q14 times 0..256 >> 8
-    wc += (sw * 3) >> 14;
+    wc += (sw * 4) >> 14;
     if (wc < 0) wc = 0;
     if (wc > NCLS - 1) wc = NCLS - 1;
-    let bri = BR0[dk] + ((lv * 130) >> 8) + ((sw * 80) >> 14);
+    let bri = BR0[dk] + ((lv * 130) >> 8) + ((sw * 150) >> 14);
     bri = bri < 0 ? 0 : bri > 255 ? 255 : bri;
     const cr = PAL[bri * 3], cg = PAL[bri * 3 + 1], cb = PAL[bri * 3 + 2];
     const t = ET[e];
     const fs = FPS[t * NCLS + wc], fe = FPS[t * NCLS + wc + 1];
     const ax = EAX[e], ay = EAY[e];
-    if (ax >= 8 && ax < W - 12 && ay >= 8 && ay < H - 12) {
+    if (ax + FBX0[wc] >= 0 && ax + FBX1[wc] < W && ay + FBY0[wc] >= 0 && ay + FBY1[wc] < H) {
+      const base = (ay * W + ax) * 3;
       for (let q = fs; q < fe; q++) {
-        const o = ((ay + FPY[q]) * W + ax + FPX[q]) * 3;
+        const o = base + FPO[q];
         const v = FPC[q];
         FB[o] += (cr * v) >> 8;
         FB[o + 1] += (cg * v) >> 8;
@@ -682,7 +695,7 @@ export function draw(display, params) {
       const fq = FL[e];
       const fa = fq < 0 ? -fq : fq;
       let lv = fa >> FSH;
-      if (lv < 18 || D[e] < 300) continue;
+      if (lv < 48 || D[e] < 500) continue;
       if (lv > 255) lv = 255;
       let a = lv * 3 + 40;
       a = ((a > 255 ? 255 : a) * (beat + 64)) >> 8;
@@ -737,12 +750,16 @@ export function draw(display, params) {
     for (let x = 0; x < W; x++) {
       const o = o0 + x * 3;
       let bd = BB[y * W + x];
-      if (bd > 255) bd = 255;
-      let r = FB[o] + ((hr * bd) >> 8), g = FB[o + 1] + ((hg * bd) >> 8), b = FB[o + 2] + ((hb * bd) >> 8);
-      r = r > 255 ? 255 : r;
-      g = g > 255 ? 255 : g;
-      b = b > 255 ? 255 : b;
-      if (r > 19 || g > 19 || b > 19) display.setPixel(x, y, r, g, b);
+      let r = FB[o], g = FB[o + 1], b = FB[o + 2];
+      if (bd > 0) {
+        if (bd > 255) bd = 255;
+        r += (hr * bd) >> 8;
+        g += (hg * bd) >> 8;
+        b += (hb * bd) >> 8;
+      }
+      if (r > 19 || g > 19 || b > 19) {
+        display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
+      }
     }
   }
 }
