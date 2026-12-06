@@ -91,6 +91,10 @@ const GLT = new Uint8Array(1024); // glare by squared distance over 16
 const BEAM = new Uint8Array(256);
 const LEAFT = new Uint8Array(1024); // a 32 by 32 tile of leaf and gap, 0..255
 const BEAM2 = new Uint8Array(256);
+// the mist: a grid of nine by nine nodes, eight LEDs across and sixteen down, each swinging on two clocks of its own
+const GP = new Int32Array(81);
+const NV = new Int32Array(9);
+const MA = new Uint32Array(81), MB = new Uint32Array(81), PA0 = new Uint32Array(81), PB0 = new Uint32Array(81);
 const HR = new Uint8Array(256);
 const HG = new Uint8Array(256);
 const HB = new Uint8Array(256);
@@ -107,6 +111,7 @@ const NF = 49; // stems 0..48 are the three far ranks, drawn into BGFB; the rest
 
 // per-frame values the row functions read
 let LJX = 0;
+let PM = 0;
 let SX = 0, SY = 0, GK = 0, BK = 0, BP1 = 0, BP2 = 0, RDY2 = 0, RRCP = 0, RRB = 0;
 
 let rs = 1;
@@ -230,6 +235,13 @@ function build(seed) {
     const v = 128 + (LEAFT[i] - 128) * 5;
     LEAFT[i] = v < 0 ? 0 : v > 255 ? 255 : v;
   }
+  // each mist node gets two rates between 13 and 85 seconds a turn, so no two frames of a minute are alike
+  for (let i = 0; i < 81; i++) {
+    MA[i] = 90 + (rnd() % 230);
+    MB[i] = 50 + (rnd() % 130);
+    PA0[i] = ((rnd() & 1023) << 22) >>> 0;
+    PB0[i] = ((rnd() & 1023) << 22) >>> 0;
+  }
 }
 
 function newState() {
@@ -237,7 +249,7 @@ function newState() {
     built: false,
     sun1: 0x20000000, sun2: 0x70000000, hz1: 0x10000000, hz2: 0x90000000,
     g0: 0x30000000, g1: 0x80000000, g2: 0xc0000000, e0: 0x10000000, e1: 0x60000000, e2: 0xa0000000,
-    tb: 0, bm1: 0, bm2: 0x40000000,
+    tb: 0, bm1: 0, bm2: 0x40000000, mc: 0,
     acc: 0, pal: -1, fr: 0, primed: false,
     grove: 256, gust: 128, haze: 128, sun: 15,
   };
@@ -312,6 +324,7 @@ export function update(dt, input, params) {
   st.tb = (st.tb + Math.imul(us, 211)) >>> 0;
   st.bm1 = (st.bm1 + Math.imul(us, 7)) >>> 0;
   st.bm2 = (st.bm2 - Math.imul(us, 5)) >>> 0;
+  st.mc = (st.mc + us) >>> 0;
 
   st.fr = (st.fr + 1) | 0;
   st.acc += us;
@@ -330,11 +343,15 @@ function lumAt(x) {
   const rc = (((x - SX) * RRCP) >> 7) & 255;
   const bm = (BEAM[(rc + BP1) & 255] + BEAM2[(rc * 3 + BP2) & 255]) >> 1;
   const bmv = ((bm - 96) * BK * (gl + 40)) >> 16;
-  const lum = RRB + gl + (bmv > 0 ? bmv : bmv >> 1);
+  const fx = x & 7;
+  const pv = (NV[x >> 3] * (8 - fx) + NV[(x >> 3) + 1] * fx) >> 3;
+  const lum = RRB + gl + (bmv > 0 ? bmv : bmv >> 1) + ((pv * PM) >> 14);
   return lum < 0 ? 0 : lum > 255 ? 255 : lum;
 }
 
 function rowSetup(y) {
+  const ky = y >> 4, fy = y & 15;
+  for (let g = 0; g < 9; g++) NV[g] = (GP[ky * 9 + g] * (16 - fy) + GP[ky * 9 + 9 + g] * fy) >> 4;
   const dy = y - SY;
   RDY2 = dy * dy;
   const ady = (dy < 0 ? -dy : dy) + 16;
@@ -447,6 +464,12 @@ export function draw(display, params) {
   GK = 70 + ((hzk * 190) >> 8);
   BK = 10 + ((hzk * 290) >> 8);
   LJX = (SIN[st.tb >>> 22] * st.gust) >> 17;
+  PM = 34 + ((hzk * 90) >> 8);
+  for (let i = 0; i < 81; i++) {
+    const a = SIN[(Math.imul(st.mc, MA[i]) + PA0[i]) >>> 22];
+    const b = SIN[(Math.imul(st.mc, MB[i]) + PB0[i]) >>> 22];
+    GP[i] = (a + b) >> 1;
+  }
   BP1 = st.bm1 >>> 22;
   BP2 = st.bm2 >>> 22;
 

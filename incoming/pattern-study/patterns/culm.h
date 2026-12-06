@@ -84,6 +84,11 @@ uint8_t GLT[1024];
 uint8_t BEAM[256];
 uint8_t LEAFT[1024];
 uint8_t BEAM2[256];
+int32_t GP[81];
+int32_t NV[9];
+uint32_t MA[81], MB[81], PA0[81], PB0[81];
+uint32_t mc = 0u;
+int PM = 0;
 uint8_t HR[256];
 uint8_t HG[256];
 uint8_t HB[256];
@@ -226,6 +231,12 @@ void build(uint32_t seed) {
     const int v = 128 + (LEAFT[i] - 128) * 5;
     LEAFT[i] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
   }
+  for (int i = 0; i < 81; i++) {
+    MA[i] = 90u + (rnd() % 230u);
+    MB[i] = 50u + (rnd() % 130u);
+    PA0[i] = (rnd() & 1023u) << 22;
+    PB0[i] = (rnd() & 1023u) << 22;
+  }
 }
 
 // one physics step of 8 ms: the wind at each stem, then its oscillator
@@ -302,6 +313,7 @@ void update(float dt, const InputFrame& input) {
   tbClk += us * 211u;
   bm1 += us * 7u;
   bm2 -= us * 5u;
+  mc += us;
 
   fr++;
   acc += (int)us;
@@ -319,11 +331,15 @@ int lumAt(int x) {
   const int rc = (((x - SX) * RRCP) >> 7) & 255;
   const int bm = (BEAM[(rc + BP1) & 255] + BEAM2[(rc * 3 + BP2) & 255]) >> 1;
   const int bmv = ((bm - 96) * BK * (gl + 40)) >> 16;
-  const int lum = RRB + gl + (bmv > 0 ? bmv : bmv >> 1);
+  const int fx = x & 7;
+  const int pv = (NV[x >> 3] * (8 - fx) + NV[(x >> 3) + 1] * fx) >> 3;
+  const int lum = RRB + gl + (bmv > 0 ? bmv : bmv >> 1) + ((pv * PM) >> 14);
   return lum < 0 ? 0 : lum > 255 ? 255 : lum;
 }
 
 void rowSetup(int y) {
+  const int ky = y >> 4, fy = y & 15;
+  for (int g = 0; g < 9; g++) NV[g] = (GP[ky * 9 + g] * (16 - fy) + GP[ky * 9 + 9 + g] * fy) >> 4;
   const int dy = y - SY;
   RDY2 = dy * dy;
   const int ady = (dy < 0 ? -dy : dy) + 16;
@@ -434,6 +450,12 @@ void draw() {
   GK = 70 + ((hzk * 190) >> 8);
   BK = 10 + ((hzk * 290) >> 8);
   LJX = (SIN[tbClk >> 22] * gust) >> 17;
+  PM = 34 + ((hzk * 90) >> 8);
+  for (int i = 0; i < 81; i++) {
+    const int a = SIN[(uint32_t)(mc * MA[i] + PA0[i]) >> 22];
+    const int b = SIN[(uint32_t)(mc * MB[i] + PB0[i]) >> 22];
+    GP[i] = (a + b) >> 1;
+  }
   BP1 = (int)(bm1 >> 22);
   BP2 = (int)(bm2 >> 22);
 
