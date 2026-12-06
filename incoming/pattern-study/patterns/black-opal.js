@@ -98,13 +98,20 @@ function newState() {
     seed: 0,
     // the lattice of each cell, from its hash
     JX: new Uint8Array(NC), JY: new Uint8Array(NC), D0X: new Uint8Array(NC), D0Y: new Uint8Array(NC),
-    GXA: new Uint8Array(NC), GYA: new Uint8Array(NC), LAM: new Uint8Array(NC),
+    GXA: new Int8Array(NC), GYA: new Int8Array(NC), LAM: new Uint8Array(NC),
     RA: new Uint8Array(NC), RB: new Uint8Array(NC), PA: new Uint8Array(NC), PB: new Uint8Array(NC),
     // and where each has got to this frame
     SX: new Int16Array(NC), SY: new Int16Array(NC), DX: new Int16Array(NC), DY: new Int16Array(NC),
+    DV2: new Int32Array(3 * GI),
+    OWN: new Uint16Array(W * H), // which patch a LED belongs to, and how far it is from the seam, refreshed a band at a time
+    E8: new Uint8Array(W * H),
+    BSC: new Uint8Array(NC), LTC: new Uint8Array(NC), // each patch's body shade and its colour's place in the spectrum
+    gk: -1, gd: -2, fc: 0,
+    PW: new Uint8Array(256 * 3), // the spectrum, paler as the body goes milky
+    wm: -1,
     invW: 5000, invH: 5000, cwm: 2816, ni: 8, nj: 14,
     kxq: 82, kyq: 41,
-    hx: 0, hy: 0, hsx: 0, hsy: 0, fq: 128, bam: 72, wm: 36,
+    hx: 0, hy: 0, hsx: 0, hsy: 0, fq: 128, bam: 72,
     evt: 40000000, evk: 0, eve: -1, evx: 0, evy: 0,
     bR: 4, bG: 5, bB: 12, sgl: 100,
   };
@@ -120,9 +127,11 @@ export function setup(params) {
     st.JY[c] = (h1 >>> 8) & 255;
     st.D0X[c] = (h1 >>> 16) & 255;
     st.D0Y[c] = (h1 >>> 24) & 255;
-    st.GXA[c] = h2 & 255;
-    st.GYA[c] = (h2 >>> 8) & 255;
+    st.GXA[c] = (h2 & 255) - 128;
+    st.GYA[c] = ((h2 >>> 8) & 255) - 128;
     st.LAM[c] = (h2 >>> 16) & 255;
+    st.BSC[c] = 160 + (st.LAM[c] >> 2);
+    st.LTC[c] = LAMT[st.LAM[c]];
     st.RA[c] = 60 + (h3 % 100);
     st.RB[c] = 55 + ((h3 >>> 8) % 100);
     st.PA[c] = (h3 >>> 16) & 255;
@@ -155,6 +164,7 @@ export function update(dt, input, params) {
     st.cwm = cwq < chq ? cwq : chq;
     st.ni = Math.min(GI - 2, Math.floor((W * 256) / cwq) + 2);
     st.nj = Math.min(GJ - 2, Math.floor((H * 256) / chq) + 2);
+    st.gk = st.invW * 16384 + st.invH;
   }
   // the dome
   {
@@ -165,8 +175,12 @@ export function update(dt, input, params) {
     st.kxq = Math.floor(65536 / rxq);
     st.kyq = st.kxq >> 1;
   }
-  st.bam = (kq4 * kq4) >> 8;
-  st.wm = st.bam >> 1;
+  st.bam = (kq4 * kq4 * kq4) >> 16;
+  const wm = st.bam >> 1;
+  if (wm !== st.wm) {
+    st.wm = wm;
+    for (let i = 0; i < 768; i++) st.PW[i] = ((PAL[i] * (256 - wm)) >> 8) + ((255 * wm) >> 8);
+  }
   st.fq = 110 + (st.bam >> 1);
   st.bR = 3 + ((st.bam * 107) >> 8);
   st.bG = 4 + ((st.bam * 108) >> 8);
@@ -217,6 +231,7 @@ export function update(dt, input, params) {
   st.hx += (st.evx * evb) >> 14;
   st.hy += (st.evy * evb) >> 14;
   st.fq += (evb * 50) >> 14;
+  st.fc++;
   st.init = true;
 }
 
@@ -227,7 +242,8 @@ export function draw(display, params) {
   const { SX, SY, DX, DY, JX, JY, D0X, D0Y, GXA, GYA, LAM, RA, RB, PA, PB } = st;
   const invW = st.invW, invH = st.invH, kxq = st.kxq, kyq = st.kyq, hx = st.hx, hy = st.hy;
   const T = st.T | 0;
-  const fq = st.fq, bam = st.bam, wm = st.wm;
+  const fq = st.fq, bam = st.bam, cwm = st.cwm;
+  const DV2 = st.DV2, PW = st.PW, OWN = st.OWN, E8 = st.E8, BSC = st.BSC, LTC = st.LTC;
   const bR = st.bR, bG = st.bG, bB = st.bB, hsx = st.hsx, hsy = st.hsy, sgl = st.sgl;
   const ni = st.ni, nj = st.nj;
 
@@ -245,62 +261,83 @@ export function draw(display, params) {
     }
   }
 
-  for (let y = 0; y < H; y++) {
+  // which patch each LED belongs to: all of them when the mosaic has changed, else eight rows a frame
+  const full = st.gk !== st.gd;
+  st.gd = st.gk;
+  const ya = full ? 0 : (st.fc & 15) * 8;
+  const yb = full ? H : ya + 8;
+  for (let y = ya; y < yb; y++) {
     const V = (y * invH) >> 8;
     const cj = V >> 8;
-    const Nyr = ((y - 64) * kyq) >> 4;
-    const Ny = Nyr - hy;
-    const sy = Nyr - hsy;
+    // the seeds above, level with and below this row are each a fixed distance from it
+    for (let dj = 0; dj < 3; dj++) {
+      const row = (cj + dj) * GI;
+      for (let ci = 0; ci <= ni; ci++) {
+        const dv = V - SY[row + ci];
+        DV2[dj * GI + ci] = dv * dv;
+      }
+    }
     for (let x = 0; x < W; x++) {
       const U = (x * invW) >> 8;
       const ci = U >> 8;
       let d1 = 1 << 30, d2 = 1 << 30, c1 = 0;
       for (let dj = 0; dj < 3; dj++) {
-        const base = (cj + dj) * GI + ci;
+        const row = (cj + dj) * GI + ci;
+        const rv = dj * GI + ci;
         for (let di = 0; di < 3; di++) {
-          const c = base + di;
-          const du = U - SX[c], dv = V - SY[c];
-          const d = du * du + dv * dv;
-          if (d < d1) { d2 = d1; d1 = d; c1 = c; } else if (d < d2) d2 = d;
+          const du = U - SX[row + di];
+          const d = du * du + DV2[rv + di];
+          if (d < d1) { d2 = d1; d1 = d; c1 = row + di; } else if (d < d2) d2 = d;
         }
       }
+      const e8 = ((((d2 - d1) >> 9) * cwm) >> 13);
+      OWN[y * W + x] = c1;
+      E8[y * W + x] = e8 > 15 ? 15 : e8;
+    }
+  }
+
+  for (let y = 0; y < H; y++) {
+    const V = (y * invH) >> 8;
+    const Nyr = ((y - 64) * kyq) >> 4;
+    const Ny = Nyr - hy;
+    const sy = Nyr - hsy;
+    const sy4 = 4 * sy * sy;
+    for (let x = 0; x < W; x++) {
+      const U = (x * invW) >> 8;
+      const c1 = OWN[y * W + x];
       const du = U - SX[c1], dv = V - SY[c1];
-      const ex = (((x - 32) * kxq) >> 4) + DX[c1] + (((GXA[c1] - 128) * du) >> 8) - hx;
-      const ey = Ny + DY[c1] + (((GYA[c1] - 128) * dv) >> 8);
+      const ex = (((x - 32) * kxq) >> 4) + DX[c1] + ((GXA[c1] * du) >> 8) - hx;
+      const ey = Ny + DY[c1] + ((GYA[c1] * dv) >> 8);
       const m = ex * ex + ey * ey;
-      let I = 5;
+      // the body itself, each patch a little different
+      const bs = BSC[c1];
+      let r = (bR * bs) >> 8, g = (bG * bs) >> 8, b = (bB * bs) >> 8;
+      if (m < 16384) {
+        // and glowing round the flash
+        const bw = (BUMP[m >> 6] * bam) >> 8;
+        r += (bw * 70) >> 8; g += (bw * 90) >> 8; b += (bw * 130) >> 8;
+      }
       if (m < 60000) {
         const idx = (m * fq) >> 14;
-        if (idx < 256) I += BUMP[idx];
+        if (idx < 256) {
+          const I = (BUMP[idx] * SEAM[E8[y * W + x]]) >> 8;
+          const ps = (ex * 205 + ey * 154) >> 8;
+          let li = LTC[c1] - ((ps * 300) >> 8);
+          li = li < 0 ? 0 : li > 255 ? 255 : li;
+          r += (PW[li * 3] * I) >> 8; g += (PW[li * 3 + 1] * I) >> 8; b += (PW[li * 3 + 2] * I) >> 8;
+        }
       }
-      const ps = (ex * 205 + ey * 154) >> 8;
-      let li = LAMT[LAM[c1]] - ((ps * 300) >> 8);
-      li = li < 0 ? 0 : li > 255 ? 255 : li;
-      const e8 = ((((d2 - d1) >> 9) * st.cwm) >> 13);
-      const sm = SEAM[e8 > 15 ? 15 : e8];
-      I = (I * sm) >> 8;
-      // pale colours as the body goes milky
-      const pr = ((PAL[li * 3] * (256 - wm)) >> 8) + ((255 * wm) >> 8);
-      const pg = ((PAL[li * 3 + 1] * (256 - wm)) >> 8) + ((255 * wm) >> 8);
-      const pb = ((PAL[li * 3 + 2] * (256 - wm)) >> 8) + ((255 * wm) >> 8);
-      let r = (pr * I) >> 8, g = (pg * I) >> 8, b = (pb * I) >> 8;
-      // the body itself, each patch a little different, glowing round the flash
-      const bs = 160 + (LAM[c1] >> 2);
-      const mw = (ex * ex + ey * ey) >> 6;
-      const bw = (mw < 256 ? BUMP[mw] : 0) * bam >> 8;
-      r += ((bR * bs) >> 8) + ((bw * 70) >> 8);
-      g += ((bG * bs) >> 8) + ((bw * 90) >> 8);
-      b += ((bB * bs) >> 8) + ((bw * 130) >> 8);
       // and the polish's glint, over everything
-      const sx = (((x - 32) * kxq) >> 4) - hsx;
-      const ms = (sx * sx + 4 * sy * sy) >> 2;
-      if (ms < 256) {
-        const gb = BUMP[ms];
-        const gl = (((gb * gb) >> 8) * sgl) >> 8;
-        r += (gl * 255) >> 8; g += (gl * 244) >> 8; b += (gl * 228) >> 8;
+      if (sy4 < 1024) {
+        const sx = (((x - 32) * kxq) >> 4) - hsx;
+        const ms = (sx * sx + sy4) >> 2;
+        if (ms < 256) {
+          const gb = BUMP[ms];
+          const gl = (((gb * gb) >> 8) * sgl) >> 8;
+          r += (gl * 255) >> 8; g += (gl * 244) >> 8; b += (gl * 228) >> 8;
+        }
       }
-      r = r > 255 ? 255 : r; g = g > 255 ? 255 : g; b = b > 255 ? 255 : b;
-      display.setPixel(x, y, r, g, b);
+      display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
     }
   }
 }

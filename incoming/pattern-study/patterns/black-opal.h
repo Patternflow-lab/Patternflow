@@ -69,11 +69,20 @@ static bool inited = false;
 static uint32_t T = 0;  // microseconds, wraps
 static uint32_t ph[8];
 static uint32_t seed = 0;
-static uint8_t JX[NC], JY[NC], D0X[NC], D0Y[NC], GXA[NC], GYA[NC], LAM[NC], RA[NC], RB[NC], PA[NC], PB[NC];
+static uint8_t JX[NC], JY[NC], D0X[NC], D0Y[NC], LAM[NC], RA[NC], RB[NC], PA[NC], PB[NC];
+static int8_t GXA[NC], GYA[NC];
+static uint8_t BSC[NC], LTC[NC];  // each patch's body shade and its colour's place in the spectrum
 static int16_t SX[NC], SY[NC], DX[NC], DY[NC];
 static int invW = 5000, invH = 5000, cwm = 2816, ni = 8, nj = 14;
 static int kxq = 82, kyq = 41;
-static int hx = 0, hy = 0, hsx = 0, hsy = 0, fq = 128, bam = 72, wm = 36;
+static int hx = 0, hy = 0, hsx = 0, hsy = 0, fq = 128, bam = 72, wm = -1;
+static int DV2[3 * GI];
+// which patch a LED belongs to, and how far it is from the seam: from PFMem in
+// setup(), refreshed eight rows a frame
+static uint16_t* OWN = nullptr;
+static uint8_t* E8 = nullptr;
+static int gk = -1, gd = -2, fc = 0;
+static uint8_t PW[256 * 3];  // the spectrum, paler as the body goes milky
 static int32_t evt = 40000000;
 static int evk = 0, eve = -1, evx = 0, evy = 0;
 static int bR = 4, bG = 5, bB = 12, sgl = 100;
@@ -108,10 +117,13 @@ void setup() {
   ph[4] = 0x30000000u; ph[5] = 0x68000000u; ph[6] = 0x40000000u; ph[7] = 0x10000000u;
   invW = 5000; invH = 5000; cwm = 2816; ni = 8; nj = 14;
   kxq = 82; kyq = 41;
-  hx = 0; hy = 0; hsx = 0; hsy = 0; fq = 128; bam = 72; wm = 36;
+  hx = 0; hy = 0; hsx = 0; hsy = 0; fq = 128; bam = 72; wm = -1;
   evt = 40000000; evk = 0; eve = -1; evx = 0; evy = 0;
   bR = 4; bG = 5; bB = 12; sgl = 100;
 
+  if (!OWN) OWN = (uint16_t*)PFMem::alloc(sizeof(uint16_t) * W * H);
+  if (!E8) E8 = (uint8_t*)PFMem::alloc(W * H);
+  gk = -1; gd = -2; fc = 0;
   seed = esp_random();
   for (int c = 0; c < NC; c++) {
     const uint32_t h1 = hsh((uint32_t)(c * 2 + 1), seed);
@@ -121,9 +133,11 @@ void setup() {
     JY[c] = (uint8_t)((h1 >> 8) & 255u);
     D0X[c] = (uint8_t)((h1 >> 16) & 255u);
     D0Y[c] = (uint8_t)((h1 >> 24) & 255u);
-    GXA[c] = (uint8_t)(h2 & 255u);
-    GYA[c] = (uint8_t)((h2 >> 8) & 255u);
+    GXA[c] = (int8_t)((int)(h2 & 255u) - 128);
+    GYA[c] = (int8_t)((int)((h2 >> 8) & 255u) - 128);
     LAM[c] = (uint8_t)((h2 >> 16) & 255u);
+    BSC[c] = (uint8_t)(160 + (LAM[c] >> 2));
+    LTC[c] = LAMT[LAM[c]];
     RA[c] = (uint8_t)(60u + (h3 % 100u));
     RB[c] = (uint8_t)(55u + ((h3 >> 8) % 100u));
     PA[c] = (uint8_t)((h3 >> 16) & 255u);
@@ -154,6 +168,7 @@ void update(float dt, const InputFrame& input) {
     cwm = cwq < chq ? cwq : chq;
     ni = (GI - 2) < ((W * 256) / cwq + 2) ? (GI - 2) : ((W * 256) / cwq + 2);
     nj = (GJ - 2) < ((H * 256) / chq + 2) ? (GJ - 2) : ((H * 256) / chq + 2);
+    gk = invW * 16384 + invH;
   }
   // the dome
   {
@@ -164,8 +179,14 @@ void update(float dt, const InputFrame& input) {
     kxq = 65536 / rxq;
     kyq = kxq >> 1;
   }
-  bam = (kq4 * kq4) >> 8;
-  wm = bam >> 1;
+  bam = (kq4 * kq4 * kq4) >> 16;
+  {
+    const int w = bam >> 1;
+    if (w != wm) {
+      wm = w;
+      for (int i = 0; i < 768; i++) PW[i] = (uint8_t)(((PAL[i] * (256 - wm)) >> 8) + ((255 * wm) >> 8));
+    }
+  }
   fq = 110 + (bam >> 1);
   bR = 3 + ((bam * 107) >> 8);
   bG = 4 + ((bam * 108) >> 8);
@@ -214,12 +235,13 @@ void update(float dt, const InputFrame& input) {
   hx += (evx * evb) >> 14;
   hy += (evy * evb) >> 14;
   fq += (evb * 50) >> 14;
+  fc++;
   inited = true;
 }
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (!inited) {
+  if (!inited || !OWN || !E8) {
     PFCanvas::present();
     return;
   }
@@ -242,62 +264,83 @@ void draw() {
     }
   }
 
-  for (int y = 0; y < H; y++) {
+  // which patch each LED belongs to: all of them when the mosaic has changed, else eight rows a frame
+  const bool full = gk != gd;
+  gd = gk;
+  const int ya = full ? 0 : (fc & 15) * 8;
+  const int yb = full ? H : ya + 8;
+  for (int y = ya; y < yb; y++) {
     const int V = (y * invH) >> 8;
     const int cj = V >> 8;
-    const int Nyr = ((y - 64) * kyq) >> 4;
-    const int Ny = Nyr - hy;
-    const int sy = Nyr - hsy;
+    // the seeds above, level with and below this row are each a fixed distance from it
+    for (int dj = 0; dj < 3; dj++) {
+      const int row = (cj + dj) * GI;
+      for (int ci = 0; ci <= ni; ci++) {
+        const int dv = V - SY[row + ci];
+        DV2[dj * GI + ci] = dv * dv;
+      }
+    }
     for (int x = 0; x < W; x++) {
       const int U = (x * invW) >> 8;
       const int ci = U >> 8;
       int d1 = 1 << 30, d2 = 1 << 30, c1 = 0;
       for (int dj = 0; dj < 3; dj++) {
-        const int base = (cj + dj) * GI + ci;
+        const int row = (cj + dj) * GI + ci;
+        const int rv = dj * GI + ci;
         for (int di = 0; di < 3; di++) {
-          const int c = base + di;
-          const int du = U - SX[c], dv = V - SY[c];
-          const int d = du * du + dv * dv;
-          if (d < d1) { d2 = d1; d1 = d; c1 = c; } else if (d < d2) d2 = d;
+          const int du = U - SX[row + di];
+          const int d = du * du + DV2[rv + di];
+          if (d < d1) { d2 = d1; d1 = d; c1 = row + di; } else if (d < d2) d2 = d;
         }
       }
+      const int e8 = ((((d2 - d1) >> 9) * cwm) >> 13);
+      OWN[y * W + x] = (uint16_t)c1;
+      E8[y * W + x] = (uint8_t)(e8 > 15 ? 15 : e8);
+    }
+  }
+
+  for (int y = 0; y < H; y++) {
+    const int V = (y * invH) >> 8;
+    const int Nyr = ((y - 64) * kyq) >> 4;
+    const int Ny = Nyr - hy;
+    const int sy = Nyr - hsy;
+    const int sy4 = 4 * sy * sy;
+    for (int x = 0; x < W; x++) {
+      const int U = (x * invW) >> 8;
+      const int c1 = OWN[y * W + x];
       const int du = U - SX[c1], dv = V - SY[c1];
-      const int ex = (((x - 32) * kxq) >> 4) + DX[c1] + ((((int)GXA[c1] - 128) * du) >> 8) - hx;
-      const int ey = Ny + DY[c1] + ((((int)GYA[c1] - 128) * dv) >> 8);
+      const int ex = (((x - 32) * kxq) >> 4) + DX[c1] + ((GXA[c1] * du) >> 8) - hx;
+      const int ey = Ny + DY[c1] + ((GYA[c1] * dv) >> 8);
       const int m = ex * ex + ey * ey;
-      int I = 5;
+      // the body itself, each patch a little different
+      const int bs = BSC[c1];
+      int r = (bR * bs) >> 8, g = (bG * bs) >> 8, b = (bB * bs) >> 8;
+      if (m < 16384) {
+        // and glowing round the flash
+        const int bw = (BUMP[m >> 6] * bam) >> 8;
+        r += (bw * 70) >> 8; g += (bw * 90) >> 8; b += (bw * 130) >> 8;
+      }
       if (m < 60000) {
         const int idx = (m * fq) >> 14;
-        if (idx < 256) I += BUMP[idx];
+        if (idx < 256) {
+          const int I = (BUMP[idx] * SEAM[E8[y * W + x]]) >> 8;
+          const int ps = (ex * 205 + ey * 154) >> 8;
+          int li = LTC[c1] - ((ps * 300) >> 8);
+          li = li < 0 ? 0 : (li > 255 ? 255 : li);
+          r += (PW[li * 3] * I) >> 8; g += (PW[li * 3 + 1] * I) >> 8; b += (PW[li * 3 + 2] * I) >> 8;
+        }
       }
-      const int ps = (ex * 205 + ey * 154) >> 8;
-      int li = LAMT[LAM[c1]] - ((ps * 300) >> 8);
-      li = li < 0 ? 0 : (li > 255 ? 255 : li);
-      const int e8 = ((((d2 - d1) >> 9) * cwm) >> 13);
-      const int sm = SEAM[e8 > 15 ? 15 : e8];
-      I = (I * sm) >> 8;
-      // pale colours as the body goes milky
-      const int pr = ((PAL[li * 3] * (256 - wm)) >> 8) + ((255 * wm) >> 8);
-      const int pg = ((PAL[li * 3 + 1] * (256 - wm)) >> 8) + ((255 * wm) >> 8);
-      const int pb = ((PAL[li * 3 + 2] * (256 - wm)) >> 8) + ((255 * wm) >> 8);
-      int r = (pr * I) >> 8, g = (pg * I) >> 8, b = (pb * I) >> 8;
-      // the body itself, each patch a little different, glowing round the flash
-      const int bs = 160 + (LAM[c1] >> 2);
-      const int mw = (ex * ex + ey * ey) >> 6;
-      const int bw = ((mw < 256 ? BUMP[mw] : 0) * bam) >> 8;
-      r += ((bR * bs) >> 8) + ((bw * 70) >> 8);
-      g += ((bG * bs) >> 8) + ((bw * 90) >> 8);
-      b += ((bB * bs) >> 8) + ((bw * 130) >> 8);
       // and the polish's glint, over everything
-      const int sx = (((x - 32) * kxq) >> 4) - hsx;
-      const int ms = (sx * sx + 4 * sy * sy) >> 2;
-      if (ms < 256) {
-        const int gb = BUMP[ms];
-        const int gl = (((gb * gb) >> 8) * sgl) >> 8;
-        r += (gl * 255) >> 8; g += (gl * 244) >> 8; b += (gl * 228) >> 8;
+      if (sy4 < 1024) {
+        const int sx = (((x - 32) * kxq) >> 4) - hsx;
+        const int ms = (sx * sx + sy4) >> 2;
+        if (ms < 256) {
+          const int gb = BUMP[ms];
+          const int gl = (((gb * gb) >> 8) * sgl) >> 8;
+          r += (gl * 255) >> 8; g += (gl * 244) >> 8; b += (gl * 228) >> 8;
+        }
       }
-      r = r > 255 ? 255 : r; g = g > 255 ? 255 : g; b = b > 255 ? 255 : b;
-      PFCanvas::setPixel(x, y, (uint8_t)r, (uint8_t)g, (uint8_t)b);
+      PFCanvas::setPixel(x, y, (uint8_t)(r > 255 ? 255 : r), (uint8_t)(g > 255 ? 255 : g), (uint8_t)(b > 255 ? 255 : b));
     }
   }
   PFCanvas::present();
