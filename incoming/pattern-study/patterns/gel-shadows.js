@@ -135,7 +135,8 @@ function newState() {
     lx: new Int32Array(3), ly: new Int32Array(3), lh: new Int32Array(3), lg: new Int32Array(3),
     cx: new Int32Array(NCOL), cy: new Int32Array(NCOL),
     V: new Uint8Array(W * H * 3),
-    MK: new Uint8Array(W * H), MC: new Uint16Array(W * H),
+    MK: new Uint8Array(W * H), MC: new Uint16Array(W * H), MD: new Uint8Array(W * H),
+    ux: new Int32Array(NCOL * 3), uy: new Int32Array(NCOL * 3),
   };
 }
 
@@ -156,7 +157,7 @@ export function update(dt, input, params) {
   const v2 = kv[2] < -1 ? -1 : kv[2] > 1 ? 1 : kv[2];
   const v3 = kv[3] < -1 ? -1 : kv[3] > 1 ? 1 : kv[3];
   const cq = Math.floor((v0 + 1) * 128 + 0.5);
-  st.nc = 2 + ((cq * 8 + 128) >> 8);
+  st.nc = 3 + ((cq * 9 + 128) >> 8);
   st.sq = Math.floor(v1 * 64 + 0.5);
   st.hq = Math.floor((v2 + 1) * 128 + 0.5);
   st.ng = (Math.floor((v3 + 1) * 128 + 0.5) * 11) >> 8;
@@ -325,7 +326,7 @@ function shadow(V, off, tm, cx, cy, r, ph, lx, ly, hl) {
 export function draw(display, params) {
   if (!params.st) update(0, null, params);
   const st = params.st;
-  const V = st.V, MK = st.MK, MC = st.MC;
+  const V = st.V, MK = st.MK, MC = st.MC, MD = st.MD, UX = st.ux, UY = st.uy;
   V.fill(255);
   MK.fill(0);
   const n = st.nc;
@@ -356,17 +357,27 @@ export function draw(display, params) {
   // the columns' own tops
   for (let k = 0; k < n; k++) {
     const r = CR[k] + 16, cx = st.cx[k], cy = st.cy[k];
+    const ir = Math.trunc(65536 / CR[k]);
+    for (let i = 0; i < 3; i++) {
+      const dxl = st.lx[i] - cx, dyl = st.ly[i] - cy;
+      const D = isqrt(dxl * dxl + dyl * dyl) || 1;
+      UX[k * 3 + i] = Math.trunc((dxl * 16384) / D);
+      UY[k * 3 + i] = Math.trunc((dyl * 16384) / D);
+    }
     const x0 = clampi((cx - r) >> 4, 0, W - 1), x1 = clampi((cx + r) >> 4, 0, W - 1);
     const y0 = clampi((cy - r) >> 4, 0, H - 1), y1 = clampi((cy + r) >> 4, 0, H - 1);
     for (let y = y0; y <= y1; y++) {
       for (let x = x0; x <= x1; x++) {
-        const d = alen((x << 4) + 8 - cx, (y << 4) + 8 - cy) - CR[k];
+        const len = alen((x << 4) + 8 - cx, (y << 4) + 8 - cy);
+        const d = len - CR[k];
         let cov = 128 - (d << 3);
         if (cov <= 0) continue;
         if (cov > 256) cov = 256;
         const p = y * W + x;
         MK[p] = k + 1;
         MC[p] = cov;
+        const rr = (len * ir) >> 8;
+        MD[p] = rr > 255 ? 255 : rr;
       }
     }
   }
@@ -395,17 +406,30 @@ export function draw(display, params) {
       let b = (((a2 * V[p + 2 * W2]) >> 8) * fl) >> 8;
       const mk = MK[p];
       if (mk) {
-        const k = mk - 1, cov = MC[p];
+        const k = mk - 1, cov = MC[p], rr = MD[p];
         let tr, tg, tb;
         if (GRK[k] < st.ng) {
+          // glass: the pool seen through it, brighter toward its thick rim
           const T = GT[GCOL[k]];
-          tr = (a0 * T[0]) >> 8;
-          tg = (a1 * T[1]) >> 8;
-          tb = (a2 * T[2]) >> 8;
+          const rim = 256 + ((rr * rr * rr) >> 17);
+          tr = (((a0 * T[0]) >> 8) * rim) >> 8;
+          tg = (((a1 * T[1]) >> 8) * rim) >> 8;
+          tb = (((a2 * T[2]) >> 8) * rim) >> 8;
         } else {
-          tr = (a0 * 40) >> 8;
-          tg = (a1 * 40) >> 8;
-          tb = (a2 * 40) >> 8;
+          // stone: dark, with a crescent of each lamp's colour on the side that faces it
+          const dx = X - st.cx[k], dy = Y - st.cy[k];
+          const ir = Math.trunc(65536 / CR[k]);
+          const q = k * 3;
+          let f0 = (((dx * UX[q] + dy * UY[q]) >> 14) * ir) >> 8;
+          let f1 = (((dx * UX[q + 1] + dy * UY[q + 1]) >> 14) * ir) >> 8;
+          let f2 = (((dx * UX[q + 2] + dy * UY[q + 2]) >> 14) * ir) >> 8;
+          const ro = (rr * rr) >> 8;
+          f0 = f0 > 0 ? (((f0 * f0) >> 8) * ro) >> 8 : 0;
+          f1 = f1 > 0 ? (((f1 * f1) >> 8) * ro) >> 8 : 0;
+          f2 = f2 > 0 ? (((f2 * f2) >> 8) * ro) >> 8 : 0;
+          tr = (a0 * (24 + f0)) >> 8;
+          tg = (a1 * (24 + f1)) >> 8;
+          tb = (a2 * (24 + f2)) >> 8;
         }
         r = (r * (256 - cov) + tr * cov) >> 8;
         g = (g * (256 - cov) + tg * cov) >> 8;
