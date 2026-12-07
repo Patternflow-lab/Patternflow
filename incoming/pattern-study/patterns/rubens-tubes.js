@@ -481,6 +481,7 @@ export function draw(display, params) {
     const yb = YOFF + t * BH + FBASE;
     for (let j = 0; j < NF; j++) {
       const i = t * NF + j;
+      if (st.burn[i] === 0) continue;
       let h = st.hq[i];
       const fl = (SIN[st.p1[i] >>> 22] * 20 + SIN[st.p2[i] >>> 22] * 12) >> 14;
       h += ((h * fl) >> 8);

@@ -507,6 +507,7 @@ void draw() {
     const int yb = YOFF + t * BH + FBASE;
     for (int j = 0; j < NF; j++) {
       const int i = t * NF + j;
+      if (burn[i] == 0) continue;
       int h = hq[i];
       const int fl = (SIN[p1[i] >> 22] * 20 + SIN[p2[i] >> 22] * 12) >> 14;
       h += ((h * fl) >> 8);
