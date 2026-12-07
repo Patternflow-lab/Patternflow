@@ -282,7 +282,7 @@ function buildCone(c, C, S, rho12) {
   for (let i = 0; i < 256; i++) {
     const cc = SIN[(i * 4 + 256) & 1023];
     const ss = SIN[(i * 4) & 1023];
-    const sr10 = Math.floor((ss << 10) / S);
+    const sr10 = ((ss << 10) / S) | 0;
     const g2 = ((cc * cc) >> 18) + ((sr10 * sr10) >> 10);
     const g10 = isqrt(g2 << 10);
     RGF[c * 256 + i] = Math.floor((rxled * 65536) / (g10 < 1 ? 1 : g10));
