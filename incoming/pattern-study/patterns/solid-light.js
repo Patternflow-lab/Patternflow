@@ -159,6 +159,9 @@ const KH = new Int32Array(NC);
 const HQ = new Int32Array(NC);
 const GAIN = new Int32Array(NC);
 const YQt = new Int32Array(NC * H);
+const ACT = new Uint8Array(NC * H);
+const ROWI = new Int32Array(NC * W);
+const GBMIN = new Int32Array(NC);
 const KRt = new Int32Array(NC * H);
 const UMYt = new Int32Array(NC * H);
 const SFt = new Int32Array(NC * H);
@@ -246,10 +249,10 @@ function buildCone(c, C, S, rho12) {
       const num = k === 0 ? C + pm : C - pm;
       const g14 = Math.floor((num << 14) / a14);
       const invg = Math.floor(268435456 / g14);
-      let sn = Math.floor(((C - invg) * 16384) / pS);
+      let sn = (((C - invg) * 16384) / pS) | 0;
       sn = sn < -16384 ? -16384 : sn > 16384 ? 16384 : sn;
-      const c1 = Math.floor((t14 * 16384) / sqa);
-      const cs = Math.floor((c1 * 16384) / g14);
+      const c1 = ((t14 * 16384) / sqa) | 0;
+      const cs = ((c1 * 16384) / g14) | 0;
       const den = isqrt(s14 * s14 + EPSQ * EPSQ);
       const w8 = Math.floor((g14 * 256) / den);
       if (k === 0) {
@@ -263,6 +266,9 @@ function buildCone(c, C, S, rho12) {
       }
     }
   }
+  let gm = 1 << 30;
+  for (let i = 0; i <= 256; i++) if (GB[o + i] < gm) gm = GB[o + i];
+  GBMIN[c] = gm;
   // the two edges of the cone seen on the screen
   const sR = Math.floor((pS << 14) / C);
   const cR = isqrt(268435456 - sR * sR);
@@ -342,7 +348,7 @@ function step(st) {
   for (let c = 0; c < NC; c++) {
     const wv = wander(t, 40 + c, 9000 + c * 5000, st.hs);
     const base = c === 0 ? 746900 : -1108400;
-    st.spd[c] = Math.floor((base * (166 + ((wv * 180) >> 8))) / 256);
+    st.spd[c] = ((base * (166 + ((wv * 180) >> 8))) / 256) | 0;
     st.head[c] = (st.head[c] + st.spd[c]) >>> 0;
     const tgt = lenTarget(st, c);
     st.len[c] += ((tgt - st.len[c]) * 5) >> 10;
@@ -539,6 +545,7 @@ function prep(st) {
         KRt[yo] = 0;
         UMYt[yo] = 0;
         SFt[yo] = 0;
+        ACT[yo] = 0;
       } else {
         YQt[yo] = yq;
         KRt[yo] = Math.floor((Math.floor(Math.floor(8388608 / yq) * 2048) / um)) * 8;
@@ -546,15 +553,16 @@ function prep(st) {
         const hs2 = (yq * gs) >> 14;
         const si = (hs2 * kh) >> 16;
         SFt[yo] = si < 64 ? FS[si] : 0;
+        ACT[yo] = SFt[yo] !== 0 || ((yq * GBMIN[c]) >> 14) < hq ? 1 : 0;
       }
       let dyu = yq - CYq[c];
-      let rr = Math.floor((dyu * 4096) / ry);
+      let rr = ((dyu * 4096) / ry) | 0;
       rr = rr < -32767 ? -32767 : rr > 32767 ? 32767 : rr;
       RY2t[yo] = (rr * rr) >> 12;
     }
     for (let x = 0; x < W; x++) {
       const dxq = x * 16 + 8 - AXq[c];
-      let rr = Math.floor((dxq * 4096) / rx);
+      let rr = ((dxq * 4096) / rx) | 0;
       rr = rr < -32767 ? -32767 : rr > 32767 ? 32767 : rr;
       CX2t[c * W + x] = (rr * rr) >> 12;
     }
@@ -602,32 +610,39 @@ export function draw(display, params) {
   if (!params.st || !params.st.built) update(0, null, params);
   const st = params.st;
   prep(st);
-  const C = SIN[(st.e + 256) & 1023], S = SIN[st.e & 1023];
   const hz = st.haze;
   const depth = 30 + ((100 * hz) >> 8);
   const ox = (st.tms >>> 9) & 63;
   const oy = (-(st.tms >>> 8)) & 63;
   const fa = st.fa;
-  const heads = [st.head[0] >>> 20, st.head[1] >>> 20];
+  const hd0 = st.head[0] >>> 20, hd1 = st.head[1] >>> 20;
   for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      const pi = y * W + x;
-      const tx = TEXC[(((y + oy) & 63) << 6) | ((x + ox) & 63)];
-      const mod = 256 - (((255 - tx) * depth) >> 8);
-      let r = 0, g = 0, b = 0;
-      for (let c = 0; c < NC; c++) {
-        const yo = c * H + y;
-        let I = 0;
-        const Yq = YQt[yo];
-        const Xq = x * 16 + 8 - AXq[c];
-        if (Yq !== 0) {
-          const idx = (Xq * KRt[yo]) >> 16;
+    ROWI.fill(0);
+    for (let c = 0; c < NC; c++) {
+      const yo = c * H + y;
+      const ro = c * W;
+      const Yq = YQt[yo];
+      const axq = AXq[c];
+      const hd = c === 0 ? hd0 : hd1;
+      if (Yq !== 0 && ACT[yo] !== 0) {
+        const um = UMYt[yo];
+        let xa = (axq - um - 200) >> 4;
+        let xb = ((axq + um + 192) >> 4) + 1;
+        xa = xa < 0 ? 0 : xa;
+        xb = xb > W - 1 ? W - 1 : xb;
+        const gain = GAIN[c];
+        const kh = KH[c];
+        const hq = HQ[c];
+        const pulse = st.pa > 0 && st.ec === c;
+        const sf = SFt[yo];
+        for (let x = xa; x <= xb; x++) {
+          const Xq = x * 16 + 8 - axq;
+          const ax = Xq < 0 ? -Xq : Xq;
+          let I = 0;
+          const idx = ax <= um + 16 ? (Xq * KRt[yo]) >> 16 : 999;
           if (idx >= -128 && idx <= 128) {
             const ti = c * 257 + idx + 128;
             const hF = (Yq * GF[ti]) >> 14;
-            const kh = KH[c];
-            const hq = HQ[c];
-            const pulse = st.pa > 0 && st.ec === c;
             if (hF < hq) {
               let fs = FS[(hF * kh) >> 16];
               if (pulse) {
@@ -645,29 +660,75 @@ export function draw(display, params) {
               }
               I += (CB[ti] * fs) >> 8;
             }
-            I = (I * GAIN[c]) >> 8;
+            const tx = TEXC[(((y + oy) & 63) << 6) | ((x + ox) & 63)];
+            const mod = 256 - (((255 - tx) * depth) >> 8);
+            I = (I * gain) >> 8;
             I = (I * mod) >> 8;
           }
-          const ax = Xq < 0 ? -Xq : Xq;
-          const d = ax - UMYt[yo];
-          if (d > -144 && d < 192) I += ((HALOT[(d + 144) >> 2] * SFt[yo]) >> 8) * SILW[c * 2 + (Xq < 0 ? 1 : 0)] >> 9;
+          const d = ax - um;
+          if (d > -144 && d < 192) I += (((HALOT[(d + 144) >> 2] * sf) >> 8) * SILW[c * 2 + (Xq < 0 ? 1 : 0)]) >> 9;
+          ROWI[ro + x] = I;
         }
-        const f = CX2t[c * W + x] + RY2t[yo];
-        const fb = FBc[c];
-        if (f > 4096 - fb && f < 4096 + fb) {
-          const dyu = AYq[c] - (y * 16 + 8) - CYq[c];
-          const phi = iang(-dyu * RXq[c], Xq * RYq[c]);
-          const w = ARCP[c * 256 + (((heads[c] - phi) & 4095) >> 4)];
-          const dd = ((f - 4096) * RGF[c * 256 + (phi >> 4)]) >> 16;
-          const ad = dd < 0 ? -dd : dd;
-          if (ad < 64) I += (RINGP[ad] * w * (3 * 256 + (st.ec === c ? fa * 3 : 0))) >> 16;
-        }
-        const ti = TONE[(I >> 1) > 1023 ? 1023 : I >> 1];
-        r += PAL[c * 768 + ti * 3];
-        g += PAL[c * 768 + ti * 3 + 1];
-        b += PAL[c * 768 + ti * 3 + 2];
       }
-      const o = pi * 3;
+      // the circle on the wall: only the columns where it can be
+      const ry2 = RY2t[yo];
+      const fb = FBc[c];
+      const hiF = 4096 + fb - ry2;
+      if (hiF > 0) {
+        const loF = 4096 - fb - ry2;
+        const rxq = RXq[c];
+        const xo = (isqrt(hiF * 4096) * rxq) >> 12;
+        const xi = loF > 0 ? (isqrt(loF * 4096) * rxq) >> 12 : -1;
+        let nsp = 0;
+        let s0 = 0, e0 = 0, s1 = 0, e1 = 0;
+        if (xi < 0) {
+          s0 = ((axq - xo - 8) >> 4) - 1;
+          e0 = ((axq + xo - 8) >> 4) + 1;
+          nsp = 1;
+        } else {
+          s0 = ((axq - xo - 8) >> 4) - 1;
+          e0 = ((axq - xi - 8) >> 4) + 1;
+          s1 = ((axq + xi - 8) >> 4) - 1;
+          e1 = ((axq + xo - 8) >> 4) + 1;
+          if (s1 <= e0) {
+            e0 = e1;
+            nsp = 1;
+          } else nsp = 2;
+        }
+        for (let sp = 0; sp < nsp; sp++) {
+          let xs = sp === 0 ? s0 : s1;
+          let xe = sp === 0 ? e0 : e1;
+          xs = xs < 0 ? 0 : xs;
+          xe = xe > W - 1 ? W - 1 : xe;
+          for (let x = xs; x <= xe; x++) {
+            const f = CX2t[c * W + x] + ry2;
+            if (f > 4096 - fb && f < 4096 + fb) {
+              const Xq = x * 16 + 8 - axq;
+              const dyu = AYq[c] - (y * 16 + 8) - CYq[c];
+              const phi = iang(-dyu * rxq, Xq * RYq[c]);
+              const w = ARCP[c * 256 + (((hd - phi) & 4095) >> 4)];
+              const dd = ((f - 4096) * RGF[c * 256 + (phi >> 4)]) >> 16;
+              const ad = dd < 0 ? -dd : dd;
+              if (ad < 64) ROWI[ro + x] += (RINGP[ad] * w * (3 * 256 + (st.ec === c ? fa * 3 : 0))) >> 16;
+            }
+          }
+        }
+      }
+    }
+    let o = y * W * 3;
+    for (let x = 0; x < W; x++, o += 3) {
+      const i0 = ROWI[x], i1 = ROWI[W + x];
+      if ((i0 | i1) === 0) {
+        FB[o] = 0;
+        FB[o + 1] = 0;
+        FB[o + 2] = 0;
+        continue;
+      }
+      const t0 = TONE[(i0 >> 1) > 1023 ? 1023 : i0 >> 1];
+      const t1 = TONE[(i1 >> 1) > 1023 ? 1023 : i1 >> 1];
+      const r = PAL[t0 * 3] + PAL[768 + t1 * 3];
+      const g = PAL[t0 * 3 + 1] + PAL[768 + t1 * 3 + 1];
+      const b = PAL[t0 * 3 + 2] + PAL[768 + t1 * 3 + 2];
       FB[o] = r > 255 ? 255 : r;
       FB[o + 1] = g > 255 ? 255 : g;
       FB[o + 2] = b > 255 ? 255 : b;
