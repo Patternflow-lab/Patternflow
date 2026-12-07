@@ -667,8 +667,8 @@ void draw() {
       const int hd = c == 0 ? hd0 : hd1;
       if (Yq != 0 && ACT[yo] != 0) {
         const int um = UMYt[yo];
-        int xa = (axq - um - 200) >> 4;
-        int xb = ((axq + um + 192) >> 4) + 1;
+        int xa = (axq - um - 112) >> 4;
+        int xb = ((axq + um + 112) >> 4) + 1;
         xa = xa < 0 ? 0 : xa;
         xb = xb > FRAME_W - 1 ? FRAME_W - 1 : xb;
         if (xa < lo) lo = xa;
@@ -709,7 +709,7 @@ void draw() {
             I = (I * mod) >> 8;
           }
           const int d = ax - um;
-          if (d > -144 && d < 192) I += (((HALOT[(d + 144) >> 2] * sf) >> 8) * SILW[c * 2 + (Xq < 0 ? 1 : 0)]) >> 9;
+          if (d > -112 && d < 112) I += (((HALOT[(d + 144) >> 2] * sf) >> 8) * SILW[c * 2 + (Xq < 0 ? 1 : 0)]) >> 9;
           ROWI[ro + x] = I;
         }
       }
