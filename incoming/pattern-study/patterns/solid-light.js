@@ -495,15 +495,15 @@ function palette(st) {
 function prep(st) {
   const t = st.tms, hs = st.hs;
   const sway = wander(t, 50, 21000, hs) - 128;
-  let e = 17 + ((st.look * 148) >> 8) + (sway >> 4);
+  let e = 17 + ((st.look * 148) >> 8) + (sway >> 3);
   e = (e < 12 ? 12 : e > 170 ? 170 : e) & ~1;
   st.e = e;
   const C = SIN[(e + 256) & 1023], S = SIN[e & 1023];
   for (let c = 0; c < NC; c++) {
-    let rho = RHO0[c] + (((wander(t, 30 + c, 29000 + 11000 * c, hs) - 128) * 120) >> 7);
+    let rho = RHO0[c] + (((wander(t, 30 + c, 29000 + 11000 * c, hs) - 128) * 190) >> 7);
     rho &= ~7;
     st.rho[c] = rho;
-    st.dx[c] = ((wander(t, 60 + c, 25000 + 9000 * c, hs) - 128) * 48) >> 7;
+    st.dx[c] = ((wander(t, 60 + c, 25000 + 9000 * c, hs) - 128) * 100) >> 7;
     const key = (e << 12) + (rho >> 3);
     if (CK[c] !== key) {
       CK[c] = key;

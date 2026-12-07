@@ -554,15 +554,15 @@ static void motes(int C, int S) {
 static void prep() {
   const uint32_t t = tms;
   const int sway = wander(t, 50, 21000u, hs) - 128;
-  int e = 17 + ((look * 148) >> 8) + (sway >> 4);
+  int e = 17 + ((look * 148) >> 8) + (sway >> 3);
   e = (e < 12 ? 12 : e > 170 ? 170 : e) & ~1;
   camE = e;
   const int C = SIN[(e + 256) & 1023], S = SIN[e & 1023];
   for (int c = 0; c < NC; c++) {
-    int r = RHO0[c] + (((wander(t, 30 + c, 29000u + 11000u * (uint32_t)c, hs) - 128) * 120) >> 7);
+    int r = RHO0[c] + (((wander(t, 30 + c, 29000u + 11000u * (uint32_t)c, hs) - 128) * 190) >> 7);
     r &= ~7;
     rho[c] = r;
-    dxs[c] = ((wander(t, 60 + c, 25000u + 9000u * (uint32_t)c, hs) - 128) * 48) >> 7;
+    dxs[c] = ((wander(t, 60 + c, 25000u + 9000u * (uint32_t)c, hs) - 128) * 100) >> 7;
     const int key = (e << 12) + (r >> 3);
     if (CK[c] != key) {
       CK[c] = key;
