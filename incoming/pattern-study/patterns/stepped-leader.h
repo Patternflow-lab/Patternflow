@@ -898,12 +898,10 @@ void draw() {
     const int topY = HZ - (MHQ[m] >> 4);
     const int lm = (LG2[((HZ - 4) >> 2) * LGW + (mx >> 2)] * 64) >> 8;
     const int pb = lm > 255 ? 255 : lm;
-    if (pb > 30) {
-      for (int y = topY; y < HZ; y++) {
-        const int o = y * PW + mx;
-        const int v = (pb * 3) >> 2;
-        if (v > (BB[o] & 255)) BB[o] = (uint16_t)v;
-      }
+    for (int y = topY; y < HZ; y++) {  // the pole is always there to see, brighter when the sky lights it
+      const int o = y * PW + mx;
+      const int v = pb > 93 ? (pb * 3) >> 2 : 70;
+      if (v > (BB[o] & 255)) BB[o] = (uint16_t)v;
     }
     const int cb = 100 + (inten >> 3) + ((sinT(tms, (uint32_t)(521 + m * 67)) * 18) >> 14) + (phase == 1 ? 50 : 0);
     const int px = MXQ[m] + 8, py = (topY << 4) + 8;

@@ -717,12 +717,10 @@ export function draw(display, params) {
     const topY = HZ - (MHQ[m] >> 4);
     const lm = (LG2[((HZ - 4) >> 2) * LGW + (mx >> 2)] * 64) >> 8;
     const pb = lm > 255 ? 255 : lm;
-    if (pb > 30) {
-      for (let y = topY; y < HZ; y++) {
-        const o = y * W + mx;
-        const v = (pb * 3) >> 2;
-        if (v > (BB[o] & 255)) BB[o] = v;
-      }
+    for (let y = topY; y < HZ; y++) { // the pole is always there to see, brighter when the sky lights it
+      const o = y * W + mx;
+      const v = pb > 93 ? (pb * 3) >> 2 : 70;
+      if (v > (BB[o] & 255)) BB[o] = v;
     }
     const cb = 100 + (st.inten >> 3) + ((SIN[(Math.imul(t, 521 + m * 67) >>> 16) & 1023] * 18) >> 14) + (st.phase === 1 ? 50 : 0);
     const px = MXQ[m] + 8, py = (topY << 4) + 8;
