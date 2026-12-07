@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Mass=-1..1, Shear=0..4, Clumps=-1..1, Tint=0..1
 //
-// Knob 1: Mass. How heavy the cluster is. At -1 the ring it can make is 10 LEDs across the radius and most of the sky sits plain round it; at 0, the opening, 17; at 1, 26, so a ring would nearly fill the panel and the arcs come off the middle of every galaxy that drifts behind.
+// Knob 1: Mass. How heavy the cluster is. At -1 the ring it can make is 9 LEDs across the radius and most of the sky sits plain round it; at 0, the opening, 17; at 1, 26, so a ring would nearly fill the panel and the arcs come off the middle of every galaxy that drifts behind.
 // Knob 2: Shear. How much the cluster is stretched by the clusters round it. At 0 a galaxy right behind the core is drawn as a whole ring; at 2, the opening, the ring breaks into a cross of four images when a galaxy passes behind; at 4 the cross is wide and the arcs fold over each other.
 // Knob 3: Clumps. How many of the cluster's member galaxies pull on the light as well. At -1 none, only the one smooth halo; at 0, the opening, two and a half, each a warm blob that dents the arcs near it; at 1 five.
 // Knob 4: Tint. The colour of the galaxies behind. At 0.06, the opening, mostly blue with a few gold and pink; turning it walks the whole sky once round the colour wheel.
