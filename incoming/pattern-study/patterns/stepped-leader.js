@@ -64,15 +64,15 @@ const RT = new Uint8Array(W * 128); // rain
 const BB = new Uint16Array(W * H); // the bolt of this frame: light in the low byte, 256 when hot
 const LG = new Uint16Array(LGW * LGH); // light the strike puts into the air, per coarse cell
 const LG2 = new Uint16Array(LGW * LGH);
-const LSX = new Int16Array(11); // light sources the lake mirrors: x in Q4 and strength
-const LSA = new Int16Array(11);
+const LSX = new Int16Array(13); // light sources the lake mirrors: x in Q4 and strength
+const LSA = new Int16Array(13);
 const SKT = new Uint8Array(64); // a reflected streak across, 1 LED steps
 const CBM = new Uint8Array(64); // a storm cell's downpour across, 2 LED steps
 const RG = new Int16Array(64); // rain gain per column, from the cells
-const NC = 5;
-const CKX = [2165, 1266, 3532, 1637, 1001, 2486, 754, 1814, 2918, 1137]; // cell drift, 2^26 / period in ms
-const CKY = [754, 1814, 2918, 1099, 1523];
-const CKA = [1471, 2377, 1777, 1013, 2113];
+const NC = 7;
+const CKX = [2165, 1266, 3532, 1637, 1001, 1561, 945, 2486, 754, 1814, 2918, 1137, 3948, 809]; // cell drift, 2^26 / period in ms
+const CKY = [754, 1814, 2918, 1099, 1523, 2381, 1389];
+const CKA = [1471, 2377, 1777, 1013, 2113, 1693, 2531];
 
 // ---- the strike: segments and tips ----
 const SX0 = new Int16Array(NS);
@@ -663,7 +663,7 @@ export function draw(display, params) {
   for (let c = 0; c < NC; c++) {
     const cxq = 512 + ((SIN[(Math.imul(t, CKX[c]) >>> 16) & 1023] * 300) >> 14) + ((SIN[(Math.imul(t, CKX[c + NC]) >>> 16) & 1023] * 200) >> 14);
     const cyq = 220 + ((SIN[(Math.imul(t, CKY[c]) >>> 16) & 1023] * 150) >> 14);
-    const ca = 40 + (st.inten >> 4) + ((SIN[(Math.imul(t, CKA[c]) >>> 16) & 1023] * 45) >> 14);
+    const ca = 48 + (st.inten >> 4) + ((SIN[(Math.imul(t, CKA[c]) >>> 16) & 1023] * 45) >> 14);
     LSX[6 + c] = cxq;
     LSA[6 + c] = ca;
     const gx = cxq >> 6, gy = cyq >> 6;
@@ -679,7 +679,7 @@ export function draw(display, params) {
     for (let x = 0; x < 64; x++) {
       const k = (x * 16 + 8 - cxq) >> 5;
       const kk = k < 0 ? -k : k;
-      if (kk < 40) RG[x] += (CBM[kk] * ca) >> 6;
+      if (kk < 40) RG[x] += (CBM[kk] * ca * 3) >> 7;
     }
   }
   // flickers inside the cloud
@@ -697,7 +697,7 @@ export function draw(display, params) {
       for (let cx = gx - 3; cx <= gx + 3; cx++) {
         if (cx < 0 || cx >= LGW) continue;
         const dd = (cx - gx) * (cx - gx) + 4 * (cy - gy) * (cy - gy); // a flash inside the cloud runs sideways
-        LG[cy * LGW + cx] += (a * GKT[dd * 4 > 63 ? 63 : dd * 4]) >> 3;
+        LG[cy * LGW + cx] += (a * GKT[dd * 4 > 63 ? 63 : dd * 4]) >> 4;
       }
     }
   }
@@ -793,7 +793,7 @@ export function draw(display, params) {
         if (y < HZ + 3) m += lit >> 1;
         const rp = 150 + (SIN[(y * 89 + (t >> 3)) & 1023] >> 8) + (SIN[(x * 53 + y * 11 + (t >> 4)) & 1023] >> 8);
         let sk = 0;
-        for (let q = 0; q < 11; q++) {
+        for (let q = 0; q < 13; q++) {
           if (LSA[q] < 8) continue;
           const dxq = (x * 16 + 8 - LSX[q]) >> 3;
           const k = (dxq < 0 ? -dxq : dxq) >> 1;
