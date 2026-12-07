@@ -26,7 +26,8 @@ const DS = 20;
 const MAXN = 330;
 const PD = 104;
 const SC = [256, 205, 158, 118, 82];
-const NXO = [3, 6, 9, 12, 15];
+const NXO = [3, 7, 11, 15, 19];
+const SCR = [256, 224, 192, 160, 128];
 const Y0Q = WL * 16;
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
@@ -181,8 +182,8 @@ function histNow(st) {
 function geom(st) {
   const t = st.tms, hs = st.hs;
   const dipS = 256 - ((st.dip * 72) >> 8);
-  const pe = st.pr + ((st.pr * (256 - st.pr)) >> 9);
-  const h0 = 30 + ((66 * pe) >> 8);
+  const pe = st.pr + ((st.pr * (256 - st.pr)) >> 8);
+  const h0 = 32 + ((64 * pe) >> 8);
   const r0 = 28 + ((30 * pe) >> 8);
   const kk = 256 + (((wander(t, 11, 13000, hs) - 128) * 12) >> 7);
   const tjq = st.jn * 4;
@@ -190,7 +191,7 @@ function geom(st) {
     let hq = (((h0 * 16 * SC[j]) >> 8) * kk) >> 8;
     hq = (hq * dipS) >> 8;
     hq += ((wander(t, 20 + j, 9000 + 2300 * j, hs) - 128) * hq) >> 11;
-    let rq = (((r0 * 16 * SC[j]) >> 8) * kk) >> 8;
+    let rq = (((r0 * 16 * SCR[j]) >> 8) * kk) >> 8;
     rq = (rq * dipS) >> 8;
     rq += ((wander(t, 30 + j, 11000 + 1900 * j, hs) - 128) * rq) >> 12;
     JH4[j] = hq * 4;

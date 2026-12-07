@@ -45,7 +45,8 @@ constexpr int MAXN = 330;
 constexpr int PD = 104;
 constexpr int Y0Q = WL * 16;
 static const int SC[NJ] = {256, 205, 158, 118, 82};
-static const int NXO[NJ] = {3, 6, 9, 12, 15};
+static const int NXO[NJ] = {3, 7, 11, 15, 19};
+static const int SCR[NJ] = {256, 224, 192, 160, 128};
 
 // knobs, opening where the Lab opens them
 float pressureK = 0.0f;
@@ -180,8 +181,8 @@ static void histNow() {
 static void geom() {
   const uint32_t t = tms;
   const int dipS = 256 - ((dip * 72) >> 8);
-  const int pe = prK + ((prK * (256 - prK)) >> 9);
-  const int h0 = 30 + ((66 * pe) >> 8);
+  const int pe = prK + ((prK * (256 - prK)) >> 8);
+  const int h0 = 32 + ((64 * pe) >> 8);
   const int r0 = 28 + ((30 * pe) >> 8);
   const int kk = 256 + (((wander(t, 11, 13000, hs) - 128) * 12) >> 7);
   const int tjq = jnK * 4;
@@ -189,7 +190,7 @@ static void geom() {
     int hq = (((h0 * 16 * SC[j]) >> 8) * kk) >> 8;
     hq = (hq * dipS) >> 8;
     hq += ((wander(t, 20 + j, 9000 + 2300 * j, hs) - 128) * hq) >> 11;
-    int rq = (((r0 * 16 * SC[j]) >> 8) * kk) >> 8;
+    int rq = (((r0 * 16 * SCR[j]) >> 8) * kk) >> 8;
     rq = (rq * dipS) >> 8;
     rq += ((wander(t, 30 + j, 11000 + 1900 * j, hs) - 128) * rq) >> 12;
     JH4[j] = hq * 4;
