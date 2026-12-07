@@ -150,7 +150,7 @@ function build(seed) {
     KW[i] = Math.floor((v * (200 - i)) / 200);
   }
   EXPD[0] = 255;
-  for (let i = 1; i < 64; i++) EXPD[i] = (EXPD[i - 1] * 230) >> 8;
+  for (let i = 1; i < 64; i++) EXPD[i] = (EXPD[i - 1] * 244) >> 8;
   BETA[0] = 819;
   for (let i = 1; i < 17; i++) BETA[i] = (BETA[i - 1] * 53381) >> 16;
   for (let d = 0; d < 40; d++) REFL[d] = d < 30 ? 120 - d * 4 : 0;
@@ -461,7 +461,7 @@ function drawJet(st, j) {
     const xq = x0q + ((Rq * u16) >> 16) + ex;
     const yq = Y0Q - ((H4 * ((u16 * (65536 - u16)) >> 16)) >> 16) + ey;
     const ib = ((LH[hi] * (cumB >> 8)) >> 8);
-    const v = (((ib * EXPD[(age - tb) >> 6 > 63 ? 63 : (age - tb) >> 6]) >> 8) * wj) >> 8;
+    const v = (((ib * 3 * EXPD[(age - tb) >> 6 > 63 ? 63 : (age - tb) >> 6]) >> 9) * wj) >> 8;
     hsvTo(hueAt(tk, gel, j), 120, 255);
     dot4(xq, yq, v, CR, CG, CB);
     // a short tail, so a fast droplet is a streak

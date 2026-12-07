@@ -158,7 +158,7 @@ static void build(uint32_t seed) {
     KW[i] = (uint8_t)((v * (200 - i)) / 200);
   }
   EXPD[0] = 255;
-  for (int i = 1; i < 64; i++) EXPD[i] = (uint8_t)((EXPD[i - 1] * 230) >> 8);
+  for (int i = 1; i < 64; i++) EXPD[i] = (uint8_t)((EXPD[i - 1] * 244) >> 8);
   BETA[0] = 819;
   for (int i = 1; i < 17; i++) BETA[i] = (BETA[i - 1] * 53381) >> 16;
   for (int d = 0; d < 40; d++) REFL[d] = (uint8_t)(d < 30 ? 120 - d * 4 : 0);
@@ -486,7 +486,7 @@ static void drawJet(int j) {
     const int yq = Y0Q - ((H4 * ((u16 * (65536 - u16)) >> 16)) >> 16) + ey;
     const int ib = (LH[hi] * (cumB >> 8)) >> 8;
     const int di = (age - tb) >> 6;
-    const int v = (((ib * EXPD[di > 63 ? 63 : di]) >> 8) * wj) >> 8;
+    const int v = (((ib * 3 * EXPD[di > 63 ? 63 : di]) >> 9) * wj) >> 8;
     hsvTo(hueAt(tk, gel, j), 120, 255);
     dot4(xq, yq, v, CR, CG, CB);
     // a short tail, so a fast droplet is a streak
