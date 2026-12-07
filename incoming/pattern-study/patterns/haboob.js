@@ -306,11 +306,11 @@ export function update(dt, input, params) {
   // how much dust the outflow carries comes in gusts
   const yt = 64 - ((load * 52) >> 8) + ((SIN[(Math.imul(t, 692) >>> 16) & 1023] * 5) >> 14);
   for (let y = 0; y < H; y++) ZB[y] = y < yt ? (y - yt) * 6 : (y - yt) * 5;
-  const la = 3 + ((sun * 9) >> 8);
+  const la = 3 + ((sun * 6) >> 8);
   if (la !== st.la) {
-    st.ek = 88 + ((sun * 80) >> 8);
+    st.ek = 88 + ((sun * 36) >> 8);
     st.rk = 150 - ((sun * 80) >> 8);
-    lightTile(la, 72 + ((sun * 100) >> 8));
+    lightTile(la, 72 + ((sun * 50) >> 8));
     st.la = la;
   }
   if (sun !== st.ls) {
