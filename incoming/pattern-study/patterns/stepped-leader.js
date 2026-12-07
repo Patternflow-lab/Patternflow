@@ -597,10 +597,12 @@ export function draw(display, params) {
   BB.fill(0);
   LG.fill(0);
   // light from the strike
+  let gl = 0; // what the hot channel gives the whole sky
   for (let i = 0; i < st.ns; i++) {
     const b = segB(st, i, t);
     if (b < 6) continue;
     const hot = HOT;
+    if (hot) gl += b;
     const x0 = SX0[i], y0 = SY0[i], x1 = SX1[i], y1 = SY1[i];
     // the light it gives the air
     const mx = (x0 + x1) >> 1, my = (y0 + y1) >> 1;
@@ -736,6 +738,7 @@ export function draw(display, params) {
       }
     }
   }
+  const glob = gl >> 8 > 90 ? 90 : gl >> 8;
   const wm = 128 + ((SIN[(Math.imul(t, 1099) >>> 16) & 1023] * 120) >> 14); // the sky leans violet or blue over a minute
   const o1 = st.ox1 >> 8, o2 = st.ox2 >> 8;
   const rya = st.rya >> 8, ryb = st.ryb >> 8;
@@ -757,7 +760,7 @@ export function draw(display, params) {
       if (gx0 < 0) { gx0 = 0; fx = 0; }
       if (gx0 >= LGW - 1) { gx0 = LGW - 2; fx = 63; }
       const lg = (((LG2[r0 + gx0] * (64 - fx) + LG2[r0 + gx0 + 1] * fx) * (64 - fy) + (LG2[r1 + gx0] * (64 - fx) + LG2[r1 + gx0 + 1] * fx) * fy) >> 12);
-      let lit = (lg * 64) >> 8;
+      let lit = ((lg * 64) >> 8) + glob;
       if (lit > 255) lit = 255;
       let r = 0, g = 0, bl = 0;
       if (y < HZ) {

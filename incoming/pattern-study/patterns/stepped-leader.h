@@ -99,7 +99,7 @@ static const uint8_t* gCa = nullptr;  // the row the sky pass is on: cloud tiles
 static const uint8_t* gCb = nullptr;
 static const uint8_t* gRa = nullptr;
 static const uint8_t* gRb = nullptr;
-static int gIa0 = 0, gIb0 = 0, gRowSh = 0;
+static int gIa0 = 0, gIb0 = 0, gRowSh = 0, glob = 0;
 uint8_t RAMPM[768];  // the sky ramp leaned toward blue by this frame's amount
 int LC[LGW];  // the light grid down one row, at the cell corners
 int LGR[PW];  // and across it, times 4096
@@ -684,7 +684,7 @@ static void skyRow(int y) {
   const uint8_t* rb = gRb;
   const uint16_t* bbrow = BB + y * PW;
   for (int x = 0; x < PW; x++) {
-    int lit = LGR[x] >> 14;
+    int lit = (LGR[x] >> 14) + glob;
     if (lit > 255) lit = 255;
     int cloud = 0;
     if (IN) {
@@ -732,7 +732,7 @@ static void lakeRow(int y, int band, int wob0, int rip) {
   const uint16_t* mirror = BB + yr * PW;
   int wob = wob0;
   for (int x = 0; x < PW; x++, wob = (wob + 53) & 1023) {
-    int lit = LGR[x] >> 14;
+    int lit = (LGR[x] >> 14) + glob;
     if (lit > 255) lit = 255;
     int m = 6 + (lit >> 1);
     if (y < HZ + 3) m += lit >> 1;
@@ -776,10 +776,12 @@ void draw() {
   for (int i = 0; i < PW * PH; i++) BB[i] = 0;
   for (int i = 0; i < LGW * LGH; i++) LG[i] = 0;
   // light from the strike
+  int gl = 0;  // what the hot channel gives the whole sky
   for (int i = 0; i < ns; i++) {
     const int b = segB(i, t);
     if (b < 6) continue;
     const int hot = HOT;
+    if (hot) gl += b;
     const int x0 = SX0[i], y0 = SY0[i], x1 = SX1[i], y1 = SY1[i];
     // the light it gives the air
     const int mx = (x0 + x1) >> 1, my = (y0 + y1) >> 1;
@@ -917,6 +919,7 @@ void draw() {
       }
     }
   }
+  glob = (gl >> 8) > 90 ? 90 : (gl >> 8);
   const int wm = 128 + ((sinT(tms, 1099u) * 120) >> 14);  // the sky leans violet or blue over a minute
   // the sky ramp, already leaned toward blue by wm
   for (int i = 0; i < 768; i++) RAMPM[i] = (uint8_t)(RAMPA[i] + (((RAMPC[i] - RAMPA[i]) * wm) >> 8));
