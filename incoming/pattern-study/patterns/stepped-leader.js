@@ -797,7 +797,7 @@ export function draw(display, params) {
           if (LSA[q] < 8) continue;
           const dxq = (x * 16 + 8 - LSX[q]) >> 3;
           const k = (dxq < 0 ? -dxq : dxq) >> 1;
-          if (k < 40) sk += (LSA[q] * SKT[k]) >> 8;
+          if (k < 40) sk += (LSA[q] * SKT[k]) >> (q < 3 ? 9 : q < 6 ? 8 : 10);
         }
         m += (sk * rp) >> 8;
         if (m > 255) m = 255;
@@ -812,7 +812,7 @@ export function draw(display, params) {
           const bb = bv & 255;
           if (bb > 8) {
             const fade = 150 - ((y - HZ) * 3);
-            const w = (bb * fade) >> 9;
+            const w = (bb * fade) >> 8;
             const hot = bv & 256;
             const c = hot ? RAMPH : RAMPB;
             r += (c[w * 3] * 200) >> 8; g += (c[w * 3 + 1] * 200) >> 8; bl += (c[w * 3 + 2] * 200) >> 8;
