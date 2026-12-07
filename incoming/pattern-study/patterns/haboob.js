@@ -308,7 +308,7 @@ export function update(dt, input, params) {
   for (let y = 0; y < H; y++) ZB[y] = y < yt ? (y - yt) * 6 : (y - yt) * 5;
   const la = 3 + ((sun * 9) >> 8);
   if (la !== st.la) {
-    st.ek = 70 + ((sun * 90) >> 8);
+    st.ek = 88 + ((sun * 80) >> 8);
     st.rk = 150 - ((sun * 80) >> 8);
     lightTile(la, 72 + ((sun * 100) >> 8));
     st.la = la;
@@ -442,7 +442,7 @@ export function draw(display, params) {
         dd = dd < 0 ? 0 : dd > 255 ? 255 : dd;
         const al = ALPHA[dd];
         const rg = gi < 1024 ? 70 + ((GR[gi] * 186) >> 8) : 70;
-        let bi = 70 + (((e - 128) * ek) >> 6) + ((((RIM[dd] * rk) >> 8) * rg) >> 8) + ((HZ - y) >> 2);
+        let bi = 92 + (((e - 128) * ek) >> 6) + ((((RIM[dd] * rk) >> 8) * rg) >> 8) + ((HZ - y) >> 2);
         bi = bi < 0 ? 0 : bi > 255 ? 255 : bi;
         // behind the dust: sky, with the sun
         let br = sr, bg = sg, bb = sb;
