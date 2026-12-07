@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Link=-1..1, Swarm=1..3, Pacemaker=0..1, Moon=0..1
 //
-// Knob 1: Link. How hard the fireflies pull one another. At -1 every one keeps its own clock and the trees only twinkle; at -0.5 each tree gathers into its own beat, with no tree listening to the next; at 0, the opening, the trees listen to their neighbours and each beat runs down the banks as a wave; at 1 the lag is gone and the whole river flashes as one.
+// Knob 1: Link. How hard the fireflies pull one another. At -1 every one keeps its own clock and the trees only twinkle; at -0.5 each tree gathers into its own beat and hears the next tree only faintly; at 0, the opening, the trees listen to their neighbours and each beat runs down the banks as a wave; at 1 the lag is gone and the whole river flashes as one.
 // Knob 2: Swarm. How many fireflies are out. At 1 a few dozen, so the trees are dark between sparse flashes; at 2, the opening, a few hundred; at 3 the crowns are crowded, a quarter of them again.
 // Knob 3: Pacemaker. Where the beat starts. At 0, the opening, the farthest trees lead and each flash comes toward you; at 0.5 the trees in the middle lead and the wave spreads both ways; at 1 the nearest trees lead and each flash runs away down the river.
 // Knob 4: Moon. A moon behind the trees. At 0.06, the opening, no moon and only the Milky Way; turning it up raises a moon between the crowns, silvers the leaves, thins the stars and lays its path on the water.
@@ -715,7 +715,7 @@ export function draw(display, params) {
       if (id < NT) {
         const lum = LF[o];
         let gl = (ES[id] * lum * 16) >> 8;
-        if (gl > 225) gl = 225;
+        if (gl > 205) gl = 205;
         const tc = TCOL[id];
         lr = ((gl * tc[0]) >> 8) + ((lum * (24 + ((ml * 90) >> 8))) >> 8);
         lg = ((gl * tc[1]) >> 8) + ((lum * (56 + ((ml * 110) >> 8))) >> 8);
@@ -830,9 +830,9 @@ export function draw(display, params) {
     for (let x = 0; x < W; x++, f += 3) {
       let r = FB[f], g = FB[f + 1], b = FB[f + 2];
       if ((r | g | b) === 0) continue;
-      if (g > 200) {
+      if (g > 236) {
         // the bright cores bloom toward white
-        let bl = (g - 200) * 4;
+        let bl = (g - 236) * 10;
         bl = bl > 200 ? 200 : bl;
         r += ((255 - r) * bl) >> 9;
         g += ((255 - g) * bl) >> 9;

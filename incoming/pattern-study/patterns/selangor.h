@@ -10,7 +10,7 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. setup() builds the shore, the twelve crowns, the sky, the glow kernels
-// and 56 KB of pictures from PFMem, places 420 fireflies and runs the swarm for
+// and 75 KB of pictures from PFMem, places 420 fireflies and runs the swarm for
 // twelve seconds, all integers. Every 8 ms step walks the 420 fireflies twice,
 // once to read each tree's beat and once to move each one on, and mixes twelve
 // trees with at most ten neighbours each. A frame lights the sky (two layers of
@@ -19,7 +19,7 @@
 // read an LED) and, for each firefly that is lit, a glow of at most 13 by 13
 // LEDs with each LED reading one kernel entry; the water reads each LED under
 // the shore once. No libm call runs, nothing is allocated after setup(), and
-// the statics come to about 20 KB. The clocks are 32-bit integers that wrap by
+// the statics come to about 22 KB. The clocks are 32-bit integers that wrap by
 // themselves.
 
 #pragma once
@@ -756,7 +756,7 @@ void draw() {
       if (id < NT) {
         const int lum = LF[o];
         int gl = (ES[id] * lum * 16) >> 8;
-        if (gl > 225) gl = 225;
+        if (gl > 205) gl = 205;
         lr = ((gl * TCOL[id][0]) >> 8) + ((lum * (24 + ((ml * 90) >> 8))) >> 8);
         lg = ((gl * TCOL[id][1]) >> 8) + ((lum * (56 + ((ml * 110) >> 8))) >> 8);
         lb = ((gl * TCOL[id][2]) >> 8) + ((lum * (60 + ((ml * 150) >> 8))) >> 8);
@@ -869,9 +869,9 @@ void draw() {
     for (int x = 0; x < W; x++, f += 3) {
       int r = FB[f], g = FB[f + 1], b = FB[f + 2];
       if ((r | g | b) == 0) continue;
-      if (g > 200) {
+      if (g > 236) {
         // the bright cores bloom toward white
-        int bl = (g - 200) * 4;
+        int bl = (g - 236) * 10;
         bl = bl > 200 ? 200 : bl;
         r += ((255 - r) * bl) >> 9;
         g += ((255 - g) * bl) >> 9;
