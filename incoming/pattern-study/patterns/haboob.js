@@ -71,7 +71,7 @@ const GPH = new Int32Array(3); // where each of the three sheets of ground dust 
 const GU = [60, 90, 140]; // a LED's width along a sheet of ground dust, per sheet, Q8 entries
 const GS = [5, 12, 26]; // LEDs a second
 const GN = new Uint8Array(257); // a line of dust to cut the ground's sheets from, round the ends
-const GO = new Uint8Array(32); // where each pair of rows starts along it
+const GO = new Uint8Array(32); // where each row starts along it, slanting a little row to row
 const GVA = new Int32Array(3);
 const DX2 = new Int32Array(W);
 const GRP = new Uint8Array(W); // the dunes' skyline, rows below the horizon
@@ -248,7 +248,7 @@ export function setup(params) {
   lightTile(3, 72);
   for (let i = 0; i < 256; i++) GN[i] = (vnoise(i, 0, 12, 21) * 3 + vnoise(i, 0, 40, 22)) >> 2;
   GN[256] = GN[0];
-  for (let i = 0; i < 32; i++) GO[i] = hash(i, 7, 23) & 255;
+  for (let i = 0; i < 32; i++) GO[i] = (i * 21 + (hash(i, 7, 23) & 31)) & 255;
   for (let x = 0; x < W; x++) {
     const n = vnoise((x * 4) & 255, 40, 8, 5) - 128;
     GRP[x] = 7 + (n > 0 ? n >> 4 : n >> 5);
@@ -334,9 +334,9 @@ export function update(dt, input, params) {
     }
     for (let i = 0; i < 24; i++) {
       const f = 256 - i * 10;
-      GCR[i] = 6 + ((SKR[HZ - 1] * f) >> 11);
-      GCG[i] = 3 + ((SKG[HZ - 1] * f) >> 11);
-      GCB[i] = 2 + ((SKB[HZ - 1] * f) >> 11);
+      GCR[i] = 12 + ((SKR[HZ - 1] * f) >> 11);
+      GCG[i] = 6 + ((SKG[HZ - 1] * f) >> 11);
+      GCB[i] = 4 + ((SKB[HZ - 1] * f) >> 11);
     }
     st.ls = sun;
   }
@@ -410,14 +410,14 @@ export function draw(display, params) {
         // the ground, with a sheet of dust racing over it
         const gy = y - HZ;
         const band = gy >> 3;
-        const q = ((GPH[band] + x * GU[band]) & 0xffff) + (GO[gy >> 1] << 8);
+        const q = ((GPH[band] + x * GU[band]) & 0xffff) + (GO[gy] << 8);
         const gq = q & 0xffff;
         const gi0 = gq >> 8;
         const gf = gq & 255;
         const gn = (GN[gi0] * (256 - gf) + GN[gi0 + 1] * gf) >> 8;
         let a = (gn - 110) * 3;
         a = a < 0 ? 0 : a > 255 ? 255 : a;
-        a = (a * (70 + band * 45)) >> 8;
+        a = (a * (60 + band * 30)) >> 8;
         const ag = 256 - a;
         r = (GCR[gy] * ag + RR[150] * a) >> 8;
         g2 = (GCG[gy] * ag + RG[150] * a) >> 8;
