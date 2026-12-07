@@ -858,5 +858,6 @@
   "bamboo": { "label": "대나무 숲", "color": "#9bd45a" },
   "embers": { "label": "숯불 침대", "color": "#a8321a" },
   "balloonglow": { "label": "열기구 야간 점화", "color": "#ffb04a" },
-  "slimemold": { "label": "점균 관 그물", "color": "#e6d21c" }
+  "slimemold": { "label": "점균 관 그물", "color": "#e6d21c" },
+  "solidlight": { "label": "빛의 면", "color": "#e8dcff" }
 }
