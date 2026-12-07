@@ -60,6 +60,8 @@ uint8_t KW[200];    // the glow where light spills out
 uint8_t EXPD[64];   // a droplet's light by time since the break, 64 ms steps
 int32_t BETA[17];   // where the stream breaks, as a fraction of the flight in Q8, by Ripple
 uint8_t REFL[40];   // the reflection by depth
+uint8_t DPT[40];    // how much light is left in the water by depth
+int32_t PGX[FRAME_W];  // the light that went into the water, by column
 uint8_t LH[128];    // the lamp, every 32 ms
 uint8_t SH[128];    // the pump's gulp, the same way
 int32_t HW[FRAME_W];  // the pool's surface, Q4 LEDs
@@ -160,6 +162,7 @@ static void build(uint32_t seed) {
   BETA[0] = 819;
   for (int i = 1; i < 17; i++) BETA[i] = (BETA[i - 1] * 53381) >> 16;
   for (int d = 0; d < 40; d++) REFL[d] = (uint8_t)(d < 30 ? 120 - d * 4 : 0);
+  for (int d = 0; d < 40; d++) DPT[d] = (uint8_t)((255 * 10) / (10 + d));
 }
 
 static int lampNow() {
@@ -544,6 +547,33 @@ void draw() {
       if (x < RLO[qy]) RLO[qy] = (int16_t)x;
       if (x > RHI[qy]) RHI[qy] = (int16_t)x;
       const int rr = FB[o] + ((sr * g * wgt) >> 12), gg = FB[o + 1] + ((sg2 * g * wgt) >> 12), bb = FB[o + 2] + ((sb * g * wgt) >> 12);
+      FB[o] = (uint8_t)(rr > 255 ? 255 : rr);
+      FB[o + 1] = (uint8_t)(gg > 255 ? 255 : gg);
+      FB[o + 2] = (uint8_t)(bb > 255 ? 255 : bb);
+    }
+  }
+  // the pool lit from within by the light that went in with the jets, brightest under where they land
+  for (int x = 0; x < FRAME_W; x++) {
+    int s = 0;
+    for (int j = 0; j < NJ; j++) {
+      if (JW[j] == 0) continue;
+      const int dx = x * 16 + 8 - (JX0[j] + JR[j]);
+      s += (((LIN[j] * JW[j]) >> 8) * 1024) / (1024 + ((dx * dx) >> 4));
+    }
+    PGX[x] = s > 255 ? 255 : s;
+  }
+  const uint32_t tq = tms >> 2;
+  const int wr = ((sr * 64) >> 8) + 20, wg = ((sg2 * 102) >> 8) + 80, wb = ((sb * 77) >> 8) + 160;
+  for (int y = WL + 1; y < FRAME_H; y++) {
+    const int d = y - WL;
+    RLO[y] = 0;
+    RHI[y] = FRAME_W - 1;
+    for (int x = 0; x < FRAME_W; x++) {
+      const int m = 192 + (SIN[(x * 37 + y * 91 + (int)tq) & 1023] >> 8);
+      const int v = (((PGX[x] * DPT[d]) >> 8) * 230 >> 8) * m >> 8;
+      if (v == 0) continue;
+      const int o = (y * FRAME_W + x) * 3;
+      const int rr = FB[o] + ((wr * v) >> 8), gg = FB[o + 1] + ((wg * v) >> 8), bb = FB[o + 2] + ((wb * v) >> 8);
       FB[o] = (uint8_t)(rr > 255 ? 255 : rr);
       FB[o + 1] = (uint8_t)(gg > 255 ? 255 : gg);
       FB[o + 2] = (uint8_t)(bb > 255 ? 255 : bb);

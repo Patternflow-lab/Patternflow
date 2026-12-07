@@ -109,6 +109,8 @@ const KW = new Uint8Array(200); // the glow where light spills out
 const EXPD = new Uint8Array(64); // a droplet's light by time since the break, 64 ms steps
 const BETA = new Int32Array(17); // where the stream breaks, as a fraction of the flight in Q8, by Ripple
 const REFL = new Uint8Array(40); // the reflection by depth
+const DPT = new Uint8Array(40); // how much light is left in the water by depth
+const PGX = new Int32Array(W); // the light that went into the water, by column
 
 // ---- state ----
 const FB = new Uint8Array(W * H * 3);
@@ -152,6 +154,7 @@ function build(seed) {
   BETA[0] = 819;
   for (let i = 1; i < 17; i++) BETA[i] = (BETA[i - 1] * 53381) >> 16;
   for (let d = 0; d < 40; d++) REFL[d] = d < 30 ? 120 - d * 4 : 0;
+  for (let d = 0; d < 40; d++) DPT[d] = Math.floor((255 * 10) / (10 + d));
 }
 
 function newState() {
@@ -515,6 +518,33 @@ export function draw(display, params) {
       if (x < RLO[qy]) RLO[qy] = x;
       if (x > RHI[qy]) RHI[qy] = x;
       const rr = FB[o] + ((sr * g * wgt) >> 12), gg = FB[o + 1] + ((sg * g * wgt) >> 12), bb = FB[o + 2] + ((sb * g * wgt) >> 12);
+      FB[o] = rr > 255 ? 255 : rr;
+      FB[o + 1] = gg > 255 ? 255 : gg;
+      FB[o + 2] = bb > 255 ? 255 : bb;
+    }
+  }
+  // the pool lit from within by the light that went in with the jets, brightest under where they land
+  for (let x = 0; x < W; x++) {
+    let s = 0;
+    for (let j = 0; j < NJ; j++) {
+      if (JW[j] === 0) continue;
+      const dx = x * 16 + 8 - (JX0[j] + JR[j]);
+      s += Math.floor((((LIN[j] * JW[j]) >> 8) * 1024) / (1024 + ((dx * dx) >> 4)));
+    }
+    PGX[x] = s > 255 ? 255 : s;
+  }
+  const tq = t >>> 2;
+  const wr = ((sr * 64) >> 8) + 20, wg = ((sg * 102) >> 8) + 80, wb = ((sb * 77) >> 8) + 160;
+  for (let y = WL + 1; y < H; y++) {
+    const d = y - WL;
+    RLO[y] = 0;
+    RHI[y] = W - 1;
+    for (let x = 0; x < W; x++) {
+      const m = 192 + (SIN[(x * 37 + y * 91 + tq) & 1023] >> 8);
+      const v = (((PGX[x] * DPT[d]) >> 8) * 230 >> 8) * m >> 8;
+      if (v === 0) continue;
+      const o = (y * W + x) * 3;
+      const rr = FB[o] + ((wr * v) >> 8), gg = FB[o + 1] + ((wg * v) >> 8), bb = FB[o + 2] + ((wb * v) >> 8);
       FB[o] = rr > 255 ? 255 : rr;
       FB[o + 1] = gg > 255 ? 255 : gg;
       FB[o + 2] = bb > 255 ? 255 : bb;
