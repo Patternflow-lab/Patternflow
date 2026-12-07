@@ -90,6 +90,7 @@ int32_t burn[NT * NF], flash[NT * NF], ext[NT * NF];
 int32_t ev[NT], evc[NT], front[NT], fdir[NT];
 int32_t ex[NE], ey[NE], evx[NE], evy[NE], el[NE];
 int32_t gas[NT];
+int32_t cg[NT * 8];
 
 static uint32_t rs = 1u;
 static inline uint32_t rnd() {
@@ -184,7 +185,7 @@ static void build() {
     const int s = 32 - d;
     FALL[d] = (uint8_t)((255 * s * s) >> 10);
   }
-  for (int i = 0; i < 256; i++) GAM[i] = (uint8_t)((3 * isqrt(i * 255) + i) >> 2);
+  for (int i = 0; i < 256; i++) GAM[i] = (uint8_t)((isqrt(i * 255) + i) >> 1);
 }
 
 // the palette of every pipe for this Salt, 0 plain gas and 256 all salts
@@ -252,15 +253,32 @@ static void retune() {
       env[t * NF + j] = (e >> 6) > 255 ? 255 : (e >> 6);
     }
   }
+  // the draught over each pipe: eight gusts spread along it, each on its own clock
+  for (int t = 0; t < NT; t++) {
+    for (int k = 0; k < 8; k++) {
+      const int n = t * 8 + k;
+      cg[n] = 80 + (((wander(tms, 100u + (uint32_t)n, 20000u + (uint32_t)((n * 2111) % 18000), seed) + 256) * 340) >> 9);
+    }
+  }
   for (int t = 0; t < NT; t++) {
     for (int j = 0; j < NF; j++) {
       const int i = t * NF + j;
       const int g = GAM[env[i] > 255 ? 255 : env[i]];
       const int hmax = 35 * 256;
       const int hmin = 3 * 256;
-      // every burner has its own draught, a gain that drifts on its own clock
-      const int fg = 70 + (((wander(tms, 100u + (uint32_t)i, 22000u + (uint32_t)((i * 2111) % 18000), seed) + 256) * 380) >> 9);
-      int h = hmin + (((((((hmax - hmin) * drive * 3) >> 9) * g) >> 8) * fg) >> 8);
+      // between two gusts, and a small draught of the burner's own
+      int pos = (j * 1792) / 20;
+      int gk = pos >> 8;
+      int gf = pos & 255;
+      if (gk > 6) {
+        gk = 6;
+        gf = 256;
+      }
+      gf = (gf * gf * (768 - 2 * gf)) >> 16;
+      const int fc = lerpi(cg[t * 8 + gk], cg[t * 8 + gk + 1], gf);
+      const int fj = 217 + (((wander(tms, 200u + (uint32_t)i, 9000u + (uint32_t)((i * 1237) % 6000), seed) + 256) * 76) >> 9);
+      const int fg = (fc * fj) >> 8;
+      int h = hmin + (((((((hmax - hmin) * drive * 5) >> 9) * g) >> 8) * fg) >> 8);
       h = (h * gas[t]) >> 8;
       tg[i] = h;
     }
@@ -483,7 +501,7 @@ void draw() {
   }
 
   // flames, a little wider the more salt is in them
-  const int wf = 1024 + salt;
+  const int wf = 1024 + salt + (salt >> 2);
   const int isc = 1048576 / wf;
   for (int t = 0; t < NT; t++) {
     const int yb = YOFF + t * BH + FBASE;

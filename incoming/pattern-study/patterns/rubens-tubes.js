@@ -150,7 +150,7 @@ function build() {
     const s = 32 - d;
     FALL[d] = (255 * s * s) >> 10;
   }
-  for (let i = 0; i < 256; i++) GAM[i] = (3 * isqrt(i * 255) + i) >> 2;
+  for (let i = 0; i < 256; i++) GAM[i] = (isqrt(i * 255) + i) >> 1;
 }
 
 // the palette of every pipe for this Salt, 0 plain gas and 256 all salts
@@ -197,7 +197,7 @@ function newState() {
     burn: new Int32Array(NT * NF), flash: new Int32Array(NT * NF), ext: new Int32Array(NT * NF),
     ev: new Int32Array(NT), evc: new Int32Array(NT), evd: new Int32Array(NT), front: new Int32Array(NT), fdir: new Int32Array(NT),
     ex: new Int32Array(NE), ey: new Int32Array(NE), evx: new Int32Array(NE), evy: new Int32Array(NE), el: new Int32Array(NE),
-    gas: new Int32Array(NT),
+    gas: new Int32Array(NT), cg: new Int32Array(NT * 8),
   };
 }
 
@@ -264,15 +264,32 @@ function retune(st) {
       st.env[t * NF + j] = e >> 6 > 255 ? 255 : e >> 6;
     }
   }
+  // the draught over each pipe: eight gusts spread along it, each on its own clock
+  for (let t = 0; t < NT; t++) {
+    for (let k = 0; k < 8; k++) {
+      const n = t * 8 + k;
+      st.cg[n] = 80 + (((wander(st.tms, 100 + n, 20000 + ((n * 2111) % 18000), st.seed) + 256) * 340) >> 9);
+    }
+  }
   for (let t = 0; t < NT; t++) {
     for (let j = 0; j < NF; j++) {
       const i = t * NF + j;
       const g = GAM[st.env[i] > 255 ? 255 : st.env[i]];
       const hmax = 35 * 256;
       const hmin = 3 * 256;
-      // every burner has its own draught, a gain that drifts on its own clock
-      const fg = 70 + (((wander(st.tms, 100 + i, 22000 + ((i * 2111) % 18000), st.seed) + 256) * 380) >> 9);
-      let h = hmin + (((((((hmax - hmin) * st.drive * 3) >> 9) * g) >> 8) * fg) >> 8);
+      // between two gusts, and a small draught of the burner's own
+      let pos = Math.floor((j * 1792) / 20);
+      let gk = pos >> 8;
+      let gf = pos & 255;
+      if (gk > 6) {
+        gk = 6;
+        gf = 256;
+      }
+      gf = (gf * gf * (768 - 2 * gf)) >> 16;
+      const fc = lerp(st.cg[t * 8 + gk], st.cg[t * 8 + gk + 1], gf);
+      const fj = 217 + (((wander(st.tms, 200 + i, 9000 + ((i * 1237) % 6000), st.seed) + 256) * 76) >> 9);
+      const fg = (fc * fj) >> 8;
+      let h = hmin + (((((((hmax - hmin) * st.drive * 5) >> 9) * g) >> 8) * fg) >> 8);
       h = (h * st.gas[t]) >> 8;
       st.tg[i] = h;
     }
@@ -458,7 +475,7 @@ export function draw(display, params) {
   }
 
   // flames, a little wider the more salt is in them
-  const wf = 1024 + st.salt;
+  const wf = 1024 + st.salt + (st.salt >> 2);
   const isc = Math.floor(1048576 / wf);
   for (let t = 0; t < NT; t++) {
     const yb = YOFF + t * BH + FBASE;
