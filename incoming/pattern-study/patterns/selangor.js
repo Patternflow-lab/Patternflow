@@ -811,7 +811,7 @@ export function draw(display, params) {
       const y = ly + k;
       if (y >= H) break;
       const x = lx + ((SIN[(y * 41 + tq * 5) & 1023] * (1 + (k >> 4))) >> 14);
-      const v = (LANI[u] * (len - k)) / (len * 3) | 0;
+      const v = ((((LANI[u] * (len - k)) / (len * 2)) | 0) * (150 + (SIN[(y * 53 + tq * 6) & 1023] >> 7))) >> 8;
       for (let dx = -(sc >> 3); dx <= (sc >> 3); dx++) {
         const xx = x + dx;
         if (xx < 0 || xx >= W) continue;

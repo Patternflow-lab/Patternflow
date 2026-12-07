@@ -850,7 +850,7 @@ void draw() {
       const int y = ly + k;
       if (y >= H) break;
       const int x = lx + ((SIN[((uint32_t)(y * 41) + tq * 5u) & 1023u] * (1 + (k >> 4))) >> 14);
-      const int v = (LANI[u] * (len - k)) / (len * 3);
+      const int v = ((((LANI[u] * (len - k)) / (len * 2))) * (150 + (SIN[((uint32_t)(y * 53) + tq * 6u) & 1023u] >> 7))) >> 8;
       for (int dx = -(sc >> 3); dx <= (sc >> 3); dx++) {
         const int xx = x + dx;
         if (xx < 0 || xx >= W) continue;
