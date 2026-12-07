@@ -52,6 +52,7 @@ const CLR = new Uint8Array(512); // the hole's thinning by squared distance, ste
 const EVA = new Uint8Array(256); // the hole over its life, 32 ms steps
 
 // ---- tables that follow the knobs ----
+const PERS = new Int32Array(H); // how much wider the dust is far off, Q8
 const SUR = new Int32Array(H); // texels a LED is wide in this row, Q8
 const VR = new Int32Array(H); // texels from the horizon row to this row, Q8
 const UR = new Int32Array(H); // the sideways shear of this row, Q8
@@ -168,6 +169,7 @@ function smooth(v) {
 }
 
 function buildTables() {
+  for (let y = 0; y < H; y++) PERS[y] = y < HZ ? 256 + (((HZ - y) * 150 / HZ) | 0) : 256;
   for (let i = 0; i < 256; i++) {
     const a = smooth((((i - 70) * 256) / 140) | 0);
     ALPHA[i] = a > 255 ? 255 : a;
@@ -231,8 +233,8 @@ function newState() {
     built: false,
     tms: 0, tr: 0,
     u0: 0, v0: 0, ua: 0, va: 0, su0: 500,
-    ll: -1, lb: -1, ln: -1, ls: -1, la: -1, ek: 0, rk: 0, wd: 1,
-    sunX: 32, sunY: 52,
+    lb: -1, ls: -1, la: -1, ek: 0, rk: 0, wd: 1, sb: 500,
+    sunX: 32, sunY: 52, sg: 256,
     ev: 0, evc: 0, evt: 0, eva: 0,
   };
 }
@@ -269,37 +271,41 @@ export function update(dt, input, params) {
   const k4 = kv[3] < 0 ? 0 : kv[3] > 1 ? 1 : kv[3];
   const load = Math.floor((k1 + 1) * 128);
   const bil = Math.floor(k2 * 64);
-  const lean = Math.floor(k3 * 128);
+  const leanKnob = Math.floor(k3 * 128);
   const sun = Math.floor(k4 * 256);
   const us = Math.round(dt * 1e6);
   st.tr += us;
-  const ms = Math.floor(st.tr / 1000);
-  st.tr -= ms * 1000;
+  let ms = Math.floor(st.tr / 1000);
+  if (ms > 250) ms = 250;
+  st.tr -= Math.floor(st.tr / 1000) * 1000;
   st.tms = (st.tms + ms) >>> 0;
   const t = st.tms;
 
-  // how wide a LED is in the dust, row by row
+  // how wide a LED is in the dust, row by row, breathing a little so the wall never stands at the same size twice
   if (bil !== st.lb) {
-    const su0 = 200 + ((bil * 600) >> 8);
-    st.su0 = su0;
-    for (let y = HZ; y < H; y++) SUR[y] = su0;
-    for (let y = HZ - 1; y >= 0; y--) SUR[y] = (su0 * (256 + (((HZ - y) * 150 / HZ) | 0))) >> 8;
-    VR[HZ] = 0;
-    for (let y = HZ - 1; y >= 0; y--) VR[y] = VR[y + 1] - SUR[y];
-    for (let y = HZ + 1; y < H; y++) VR[y] = VR[y - 1] + SUR[y];
+    st.sb = 200 + ((bil * 600) >> 8);
     st.lb = bil;
   }
-  // the wind lays the wall over: the texture shears, and the top of the wall climbs on one side
-  if (lean !== st.ln) {
-    for (let y = 0; y < H; y++) UR[y] = y < HZ ? -((lean * (HZ - y) * 3) >> 2) : 0;
-    for (let x = 0; x < W; x++) ZBX[x] = ((x - 32) * lean * 5) >> 7;
-    st.ln = lean;
+  const su0 = (st.sb * (256 + ((SIN[(Math.imul(t, 849) >>> 16) & 1023] * 40) >> 14))) >> 8;
+  st.su0 = su0;
+  for (let y = 0; y < H; y++) SUR[y] = (su0 * PERS[y]) >> 8;
+  VR[HZ] = 0;
+  for (let y = HZ - 1; y >= 0; y--) VR[y] = VR[y + 1] - SUR[y];
+  for (let y = HZ + 1; y < H; y++) VR[y] = VR[y - 1] + SUR[y];
+  // the wind lays the wall over: the texture shears, two slow waves sway its rows, and the top of the wall climbs on one side
+  const lean = leanKnob + ((SIN[(Math.imul(t, 528) >>> 16) & 1023] * 32) >> 14); // the wind veers
+  for (let x = 0; x < W; x++) ZBX[x] = ((x - 32) * lean * 5) >> 7;
+  const pa = Math.imul(t, 1266) >>> 16;
+  const pb = Math.imul(t, 2165) >>> 16;
+  const wa = su0 * 3;
+  const wb = (su0 * 5) >> 2;
+  for (let y = 0; y < HZ; y++) {
+    UR[y] = -((lean * (HZ - y) * 3) >> 2) + ((SIN[(pa + y * 13) & 1023] * wa) >> 14) + ((SIN[(pb + y * 29) & 1023] * wb) >> 14);
   }
-  if (load !== st.ll) {
-    const yt = 64 - ((load * 52) >> 8);
-    for (let y = 0; y < H; y++) ZB[y] = y < yt ? (y - yt) * 6 : (y - yt) * 5;
-    st.ll = load;
-  }
+  for (let y = HZ; y < H; y++) UR[y] = 0;
+  // how much dust the outflow carries comes in gusts
+  const yt = 64 - ((load * 52) >> 8) + ((SIN[(Math.imul(t, 692) >>> 16) & 1023] * 5) >> 14);
+  for (let y = 0; y < H; y++) ZB[y] = y < yt ? (y - yt) * 6 : (y - yt) * 5;
   const la = 3 + ((sun * 9) >> 8);
   if (la !== st.la) {
     st.ek = 70 + ((sun * 90) >> 8);
@@ -336,12 +342,12 @@ export function update(dt, input, params) {
   }
 
   // the dust boils up and drifts with the wind, and the sun wanders a little
-  const su0 = st.su0;
-  st.va += 4 * su0 * 256 * ms;
+  const rise = 40 + ((SIN[(Math.imul(t, 1428) >>> 16) & 1023] * 15) >> 14); // tenths of a LED a second
+  st.va += rise * su0 * 26 * ms;
   const dv = (st.va / 1000) | 0;
   st.va -= dv * 1000;
   st.v0 = (st.v0 + dv) & 0xffffff;
-  const wind = ((SIN[(Math.imul(t, 61) >>> 16) & 1023] * 12) >> 14) + ((lean * 28) >> 7); // tenths of a LED a second
+  const wind = ((SIN[(Math.imul(t, 1002) >>> 16) & 1023] * 12) >> 14) + ((lean * 28) >> 7); // tenths of a LED a second
   st.ua += wind * su0 * 26 * ms;
   const du = (st.ua / 1000) | 0;
   st.ua -= du * 1000;
@@ -354,8 +360,9 @@ export function update(dt, input, params) {
     GVA[b] -= dg * 1000;
     GPH[b] = (GPH[b] + dg) & 0xffffff;
   }
-  st.sunX = 32 + ((SIN[(Math.imul(t, 47) >>> 16) & 1023] * 10) >> 14);
-  st.sunY = 54 - ((sun * 46) >> 8);
+  st.sunX = 32 + ((SIN[(Math.imul(t, 594) >>> 16) & 1023] * 14) >> 14);
+  st.sunY = 54 - ((sun * 46) >> 8) + ((SIN[(Math.imul(t, 945) >>> 16) & 1023] * 5) >> 14);
+  st.sg = 256 + ((SIN[(Math.imul(t, 808) >>> 16) & 1023] * 28) >> 14);
 
   // now and then a hole thins through the wall
   if (!st.ev) {
@@ -374,16 +381,6 @@ export function update(dt, input, params) {
       st.evc = 14000 + (rnd() % 26000);
     } else st.eva = EVA[i];
   }
-}
-
-// the dust at a place in the tile, bilinear, Q8 texels
-function dustAt(uq, vq) {
-  const ix = (uq >> 8) & 255, iy = (vq >> 8) & 255;
-  const ix1 = (ix + 1) & 255, iy1 = (iy + 1) & 255;
-  const fx = uq & 255, fy = vq & 255;
-  const top = (TILE[iy * TN + ix] & 255) * (256 - fx) + (TILE[iy * TN + ix1] & 255) * fx;
-  const bot = (TILE[iy1 * TN + ix] & 255) * (256 - fx) + (TILE[iy1 * TN + ix1] & 255) * fx;
-  return (top * (256 - fy) + bot * fy) >> 16;
 }
 
 export function draw(display, params) {
@@ -405,7 +402,7 @@ export function draw(display, params) {
     let uq = u0 + UR[y] - 32 * su + 256 * 4096;
     const zb = ZB[y];
     const dy2 = (y - sy) * (y - sy);
-    const sr = SKR[y], sg = SKG[y], sb = SKB[y];
+    const sr = (SKR[y] * st.sg) >> 8, sg = (SKG[y] * st.sg) >> 8, sb = (SKB[y] * st.sg) >> 8;
     const top = 0;
     for (let x = 0; x < W; x++, uq += su) {
       let r, g2, b2;
