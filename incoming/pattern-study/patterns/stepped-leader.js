@@ -12,7 +12,7 @@
 // @knobs Fork=-1..1, Jag=0..4, Wind=-1..1, Tint=0..1
 //
 // Knob 1: Fork. How readily the leader splits. At -1 it is one bare channel with the odd twig; at 0, the opening, about one step in four throws a branch; at 1 the whole cloud base is probing downward with a bush of channels.
-// Knob 2: Jag. How ragged the leader's steps are. At 0 it falls in long, nearly straight steps that go to the mast; at 2, the opening, the steps are about four LEDs and wander; at 4 they are short and frayed and the channel wanders far from a line.
+// Knob 2: Jag. How ragged the leader's steps are. At 0 it falls in long, nearly straight steps that go to the mast; at 2, the opening, the steps are about five LEDs and wander; at 4 they are short and frayed and the channel wanders far from a line.
 // Knob 3: Wind. The slant of the storm. At -1 the rain and the cloud lean left and the leader is pushed that way; at 0 the rain falls straight; at 1 everything leans right.
 // Knob 4: Tint. The colour of the discharge and the air it lights. At 0.06, the opening, violet-white over a blue-violet storm; turning it walks the whole storm once round the colour wheel.
 
