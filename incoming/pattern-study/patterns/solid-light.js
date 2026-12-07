@@ -14,7 +14,7 @@
 // Knob 1: Arc. How much of the circle the projector has drawn. At -1 a single blade of light swings round the cone; at 0, the opening, about half the cone is lit as a curtain with a bright head and a fading tail; at 1 the circle is closed and the cone is whole.
 // Knob 2: Look. Where you stand. At 0 you are level with the projector and the cones are flat wedges whose far circles are lines; at 2, the opening, you are a little above and the circles open into ellipses; at 4 you look down into the throat of the cones.
 // Knob 3: Haze. How much fog is in the room. At -1 the air is clear and only the circles on the wall, the projectors and a few glints show; at 0, the opening, the sheets show with soft edges; at 1 the room is thick, the sheets bloom and the dust is everywhere.
-// Knob 4: Tint. The colour of the projectors. At 0 a gold lamp and a pale blue one, at 0.06, the opening, still gold and blue; further round the pair goes through green and violet to red.
+// Knob 4: Tint. The colour of the projectors. At 0 a gold lamp and a pale blue one, at 0.06, the opening, still gold and blue; further round the pair goes through green and violet to red. Whatever it is set to, each lamp's hue also drifts a little on its own.
 
 const W = 64;
 const H = 128;
