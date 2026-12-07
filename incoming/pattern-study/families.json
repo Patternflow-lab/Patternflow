@@ -862,5 +862,6 @@
   "solidlight": { "label": "빛의 면", "color": "#e8dcff" },
   "lightguide": { "label": "빛이 갇혀 가는 길", "color": "#33cca4" },
   "synchrony": { "label": "함께 맞춰 뛰는 박자", "color": "#cfe85a" },
-  "stronglens": { "label": "강한 중력렌즈", "color": "#86f9a3" }
+  "stronglens": { "label": "강한 중력렌즈", "color": "#86f9a3" },
+  "mood": { "label": "분위기", "color": "#f2a65a" }
 }
