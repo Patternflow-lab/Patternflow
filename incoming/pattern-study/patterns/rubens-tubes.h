@@ -76,7 +76,7 @@ static const int SALT[NT][5][3] = {
     {{176, 146, 255}, {236, 206, 255}, {170, 108, 255}, {112, 58, 190}, {52, 24, 108}},
 };
 static const int GAS[5][3] = {{60, 100, 255}, {255, 232, 150}, {255, 150, 32}, {236, 72, 14}, {120, 16, 4}};
-static const int PAL_ROWS[5] = {128, 92, 62, 38, 20};
+static const int PAL_ROWS[6] = {140, 112, 88, 70, 56, 48};
 
 // state
 bool built = false;
@@ -265,7 +265,7 @@ static void retune() {
       const int i = t * NF + j;
       const int g = GAM[env[i] > 255 ? 255 : env[i]];
       const int hmax = 35 * 256;
-      const int hmin = 3 * 256;
+      const int hmin = 1408;
       // between two gusts, and a small draught of the burner's own
       int pos = (j * 1792) / 20;
       int gk = pos >> 8;
@@ -277,7 +277,8 @@ static void retune() {
       gf = (gf * gf * (768 - 2 * gf)) >> 16;
       const int fc = lerpi(cg[t * 8 + gk], cg[t * 8 + gk + 1], gf);
       const int fj = 217 + (((wander(tms, 200u + (uint32_t)i, 9000u + (uint32_t)((i * 1237) % 6000), seed) + 256) * 76) >> 9);
-      const int fg = (fc * fj) >> 8;
+      const int dk = drive > 128 ? 256 : drive * 2;
+      const int fg = 256 + ((((fc * fj) >> 8) - 256) * dk >> 8);
       int h = hmin + (((((((hmax - hmin) * drive * 5) >> 9) * g) >> 8) * fg) >> 8);
       h = (h * gas[t]) >> 8;
       tg[i] = h;
@@ -371,7 +372,7 @@ static void step() {
         for (int n = 0; n < NE && el[k] > 0; n++) k = k + 1 == NE ? 0 : k + 1;
         if (el[k] == 0) {
           ex[k] = (2 + 3 * j) * 256 + 128;
-          ey[k] = (YOFF + t * BH + FBASE) * 256 - hq[i];
+          ey[k] = (YOFF + t * BH + FBASE - 1) * 256 - hq[i];
           evx[k] = (int)(rnd() % 41u) - 20;
           evy[k] = -(24 + (int)(rnd() % 30u));
           el[k] = 200 + (int)(rnd() % 55u);
@@ -475,20 +476,20 @@ void draw() {
       const int o = (y * W + x) * 3;
       const int g = GLC[t * W + x] >> 6;
       int r = 4, gg = 2, b = 3;
-      if (ry >= FBASE + 1) {
-        const int row = ry - FBASE - 1;
+      if (ry >= FBASE) {
+        const int row = ry - FBASE;
         const int pr = PAL_ROWS[row];
         r = pr;
         gg = (pr * 190) >> 8;
         b = (pr * 112) >> 8;
         const int lit = g > 255 ? 255 : g;
-        r += (lit * (5 - row)) >> 4;
-        gg += (lit * (5 - row)) >> 6;
+        r += (lit * (6 - row)) >> 4;
+        gg += (lit * (6 - row)) >> 6;
         const int ht = PH[t * W + x] >> 5;
-        r += (ht * (6 - row)) >> 3;
-        gg += (ht * (6 - row)) >> 5;
+        r += (ht * (7 - row)) >> 3;
+        gg += (ht * (7 - row)) >> 5;
       } else {
-        const int dy = FBASE - ry;
+        const int dy = FBASE - 1 - ry;
         const int gl = (g * FALL[dy > 31 ? 31 : dy]) >> 11;
         r += gl;
         gg += gl >> 2;
@@ -521,7 +522,7 @@ void draw() {
       const int cxQ4 = (2 + 3 * j) * 16 + 8;
       const int rows = (hQ4 >> 4) + 1;
       for (int k = 0; k < rows; k++) {
-        const int y = yb - k;
+        const int y = yb - 1 - k;
         if (y < 0) break;
         const int d = k * 16 + 8;
         const int ty = (d * rec) >> 8;

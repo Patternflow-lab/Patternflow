@@ -276,7 +276,7 @@ function retune(st) {
       const i = t * NF + j;
       const g = GAM[st.env[i] > 255 ? 255 : st.env[i]];
       const hmax = 35 * 256;
-      const hmin = 3 * 256;
+      const hmin = 1408;
       // between two gusts, and a small draught of the burner's own
       let pos = Math.floor((j * 1792) / 20);
       let gk = pos >> 8;
@@ -288,7 +288,8 @@ function retune(st) {
       gf = (gf * gf * (768 - 2 * gf)) >> 16;
       const fc = lerp(st.cg[t * 8 + gk], st.cg[t * 8 + gk + 1], gf);
       const fj = 217 + (((wander(st.tms, 200 + i, 9000 + ((i * 1237) % 6000), st.seed) + 256) * 76) >> 9);
-      const fg = (fc * fj) >> 8;
+      const dk = st.drive > 128 ? 256 : st.drive * 2;
+      const fg = 256 + ((((fc * fj) >> 8) - 256) * dk >> 8);
       let h = hmin + (((((((hmax - hmin) * st.drive * 5) >> 9) * g) >> 8) * fg) >> 8);
       h = (h * st.gas[t]) >> 8;
       st.tg[i] = h;
@@ -413,7 +414,7 @@ function step(st) {
         for (let n = 0; n < NE && st.el[k] > 0; n++) k = k + 1 === NE ? 0 : k + 1;
         if (st.el[k] === 0) {
           st.ex[k] = (2 + 3 * j) * 256 + 128;
-          st.ey[k] = (YOFF + t * BH + FBASE) * 256 - st.hq[i];
+          st.ey[k] = (YOFF + t * BH + FBASE - 1) * 256 - st.hq[i];
           st.evx[k] = (rnd() % 41) - 20;
           st.evy[k] = -(24 + (rnd() % 30));
           st.el[k] = 200 + (rnd() % 55);
@@ -449,20 +450,20 @@ export function draw(display, params) {
       let r = 4;
       let gg = 2;
       let b = 3;
-      if (ry >= FBASE + 1) {
-        const row = ry - FBASE - 1;
-        const pr = [128, 92, 62, 38, 20][row];
+      if (ry >= FBASE) {
+        const row = ry - FBASE;
+        const pr = [140, 112, 88, 70, 56, 48][row];
         r = pr;
         gg = (pr * 190) >> 8;
         b = (pr * 112) >> 8;
         const lit = g > 255 ? 255 : g;
-        r += (lit * (5 - row)) >> 4;
-        gg += (lit * (5 - row)) >> 6;
+        r += (lit * (6 - row)) >> 4;
+        gg += (lit * (6 - row)) >> 6;
         const ht = PH[t * W + x] >> 5;
-        r += (ht * (6 - row)) >> 3;
-        gg += (ht * (6 - row)) >> 5;
+        r += (ht * (7 - row)) >> 3;
+        gg += (ht * (7 - row)) >> 5;
       } else {
-        const dy = FBASE - ry;
+        const dy = FBASE - 1 - ry;
         const gl = (g * FALL[dy > 31 ? 31 : dy]) >> 11;
         r += gl;
         gg += gl >> 2;
@@ -495,7 +496,7 @@ export function draw(display, params) {
       const cxQ4 = (2 + 3 * j) * 16 + 8;
       const rows = (hQ4 >> 4) + 1;
       for (let k = 0; k < rows; k++) {
-        const y = yb - k;
+        const y = yb - 1 - k;
         if (y < 0) break;
         const d = k * 16 + 8;
         const ty = (d * rec) >> 8; // 0 to 255 along the flame
