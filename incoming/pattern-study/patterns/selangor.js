@@ -112,6 +112,7 @@ const KOFF = new Int32Array(7);
 const KS = new Uint8Array(169 + 121 + 81 + 49 + 25 + 9);
 const MOONK = new Uint8Array(17 * 17);
 const REFL = new Uint8Array(80);
+const RTM = new Uint8Array(W); // which of the six near trees can turn over into a column
 const LANX = new Int32Array(256), LANY = new Int32Array(256);
 const LANC = new Uint8Array(256), LANI = new Uint8Array(256);
 const LANM = new Int32Array(256);
@@ -134,6 +135,8 @@ const TOM = new Int32Array(NT), DARK = new Int32Array(NT), TRS = new Int32Array(
 const ESUM = new Int32Array(NT), ES = new Int32Array(NT);
 const MCOL = new Int32Array(W);
 const CLB = new Uint8Array(W * HY); // how much cloud covers the sky at each LED, 0..255
+const MVC = new Uint8Array(W * 23); // how thick the mist is, rows 44 to 66
+const SKYB = new Uint8Array(W * HY * 3); // the sky as it looks now, clouds and moonlight in
 const LTA = new Uint8Array(6 * 7), LTB = new Uint8Array(10 * 10);
 const CXI = new Int32Array(W), CXS = new Int32Array(W);
 const CYI = new Int32Array(HY), CYS = new Int32Array(HY);
@@ -143,7 +146,7 @@ function newState() {
     built: false,
     tus: 0, tms: 0, tr: 0, acc: 0, hs: 0,
     linkQ: 128, swQ: 128, pmQ: 0, moonQ: 15, actThr: 100,
-    lt: -1, lc: 30000, side: 0, lat: 90,
+    lt: -1, lc: 30000, side: 0, lat: 90, ckey: -1, cml: -1,
   };
 }
 
@@ -263,6 +266,14 @@ function build() {
       if (hl > w) w = hl;
       MOONK[(dy + 8) * 17 + dx + 8] = w;
     }
+  }
+  for (let x = 0; x < W; x++) {
+    let m = 0;
+    for (let k = 0; k < 6; k++) {
+      const t = (k & 1) * 6 + (k >> 1);
+      if (x >= TCX[t] - TRX[t] - 2 && x <= TCX[t] + TRX[t] + 2) m |= 1 << k;
+    }
+    RTM[x] = m;
   }
   for (let d = 0; d < 80; d++) REFL[d] = d < 64 ? 205 - ((d * 110) >> 6) : 95;
   // the lantern: from 80 m to under a metre, by how far along it is
@@ -550,6 +561,40 @@ function clouds(tms) {
   cloudLayer(LTB, 10, 11, Math.imul(tms, 101) >>> 8, Math.imul(tms, 23) >>> 8, 1);
 }
 
+// the sky at every LED: dusk, Milky Way and stars, lit by the moon, behind the cloud
+function skyColors(skyK, mwK) {
+  for (let y = 0; y < HY; y++) {
+    const yy = y * 3;
+    const r0 = (SKYROW[yy] * skyK) >> 8, g0 = (SKYROW[yy + 1] * skyK) >> 8, b0 = (SKYROW[yy + 2] * skyK) >> 8;
+    for (let x = 0; x < W; x++) {
+      const o = y * W + x;
+      const add = (SKYADD[o] * mwK) >> 8;
+      const ck = 255 - CLB[o];
+      const r = ((r0 + ((add * 200) >> 8)) * ck) >> 8;
+      const g = ((g0 + ((add * 225) >> 8)) * ck) >> 8;
+      const b = ((b0 + add) * ck) >> 8;
+      SKYB[o * 3] = r > 255 ? 255 : r;
+      SKYB[o * 3 + 1] = g > 255 ? 255 : g;
+      SKYB[o * 3 + 2] = b > 255 ? 255 : b;
+    }
+  }
+}
+
+// low mist: two value-noise layers on a slow drift, thickest at the horizon
+function mist(t) {
+  const md = t >> 7;
+  for (let y = 44; y <= 66; y++) {
+    const pr = 255 - Math.abs(y - HY) * 20;
+    for (let x = 0; x < W; x++) {
+      const mi = (vn(x + md, y * 3 + 30, 12, 123) * pr) >> 8;
+      const ml2 = (vn(x * 2 + (md >> 1) + 200, y * 3, 16, 77) * pr) >> 8;
+      let v = (mi * ml2) >> 7;
+      if (v > 200) v = 200;
+      MVC[(y - 44) * W + x] = v;
+    }
+  }
+}
+
 function addSprite(cx, cy, c, v, cr, cg, cb) {
   const R = RAD[c], dim = 2 * R + 1, ko = KOFF[c];
   for (let dy = -R; dy <= R; dy++) {
@@ -589,8 +634,18 @@ export function draw(display, params) {
       MCOL[x] += (e * 256 * (TRX[t] + 3)) / (256 + dx * dx * 4) / 8 | 0;
     }
   }
-  const mdrift = tms >> 5;
-  clouds(tms);
+  const ckey = tms >> 7;
+  let fresh = false;
+  if (ckey !== st.ckey) {
+    st.ckey = ckey;
+    clouds(ckey << 7);
+    mist(ckey << 7);
+    fresh = true;
+  }
+  if (fresh || ml !== st.cml) {
+    st.cml = ml;
+    skyColors(skyK, mwK);
+  }
   // the scene above the water: sky, crowns lit by their own flashes
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
@@ -605,31 +660,19 @@ export function draw(display, params) {
       const a = AL[o];
       let sr = 0, sg = 0, sb = 0;
       if (a < 255 && y < HY) {
-        const yy = y * 3;
-        const add = (SKYADD[o] * mwK) >> 8;
-        sr = ((SKYROW[yy] * skyK) >> 8) + ((add * 200) >> 8);
-        sg = ((SKYROW[yy + 1] * skyK) >> 8) + ((add * 225) >> 8);
-        sb = ((SKYROW[yy + 2] * skyK) >> 8) + add;
-        const ck = 255 - CLB[o];
-        sr = (sr * ck) >> 8;
-        sg = (sg * ck) >> 8;
-        sb = (sb * ck) >> 8;
+        sr = SKYB[f];
+        sg = SKYB[f + 1];
+        sb = SKYB[f + 2];
       }
       const id = ID[o];
-      if (y >= 40 && y <= 66 && (id >= NT || id % 6 >= 2)) {
+      if (y >= 44 && y <= 66 && (id >= NT || id % 6 >= 2)) {
         // low mist, lit by the trees' flashes
-        const pr = 255 - Math.abs(y - HY) * 20;
-        if (pr > 0) {
-          const mi = (vn(x + mdrift, y * 3 + 30, 12, 123) * pr) >> 8;
-          const ml2 = (vn(x * 2 + (mdrift >> 1) + 200, y * 3, 16, 77) * pr) >> 8;
-          let mv = (mi * ml2) >> 7;
-          if (mv > 200) mv = 200;
-          let li = (MCOL[x] * mv) >> 8;
-          if (li > 200) li = 200;
-          sr += ((mv * 40) >> 8) + ((li * 200) >> 8);
-          sg += ((mv * 60) >> 8) + ((li * 240) >> 8);
-          sb += ((mv * 80) >> 8) + ((li * 70) >> 8);
-        }
+        const mv = MVC[(y - 44) * W + x];
+        let li = (MCOL[x] * mv) >> 8;
+        if (li > 200) li = 200;
+        sr += ((mv * 40) >> 8) + ((li * 200) >> 8);
+        sg += ((mv * 60) >> 8) + ((li * 240) >> 8);
+        sb += ((mv * 80) >> 8) + ((li * 70) >> 8);
       }
       if (id >= NT && a === 255) {
         const lum = LF[o];
@@ -682,7 +725,7 @@ export function draw(display, params) {
   // the fireflies
   for (let f = 0; f < NF; f++) {
     const pf = FPF[f];
-    if (pf < 4) continue;
+    if (pf < 8) continue;
     const t = FTR[f];
     const c = t >= 6 ? t - 6 : t;
     const ph = (tms >> 4) * 3 + FWP[f];
@@ -695,17 +738,20 @@ export function draw(display, params) {
   // the water: each tree turned over about the row it stands on, the sky about the horizon, all shaken by ripples
   const tq = tms >> 2;
   for (let y = 1; y < H; y++) {
+    let rq = 0;
     for (let x = 0; x < W; x++) {
+      if ((x & 3) === 0) rq = SIN[(y * 19 + (x >> 2) * 11 + tq) & 1023];
       const ye = YE[x];
       if (y <= ye) continue;
       const d = y - ye;
       const ra = 1 + (d >> 5);
-      let sx = x + ((SIN[(y * 19 + (x >> 2) * 11 + tq) & 1023] * (ra > 3 ? 3 : ra)) >> 14);
+      let sx = x + ((rq * (ra > 3 ? 3 : ra)) >> 14);
       sx = sx < 0 ? 0 : sx > W - 1 ? W - 1 : sx;
       let so = -1;
-      for (let k = 0; k < 6; k++) {
+      for (let cm = RTM[sx]; cm !== 0; cm &= cm - 1) {
+        const k = 31 - Math.clz32(cm & -cm);
         const t = (k & 1) * 6 + (k >> 1);
-        if (sx < TCX[t] - TRX[t] - 2 || sx > TCX[t] + TRX[t] + 2 || y <= TYB[t]) continue;
+        if (y <= TYB[t]) continue;
         const ys = 2 * TYB[t] - y;
         if (ys < 0 || ys >= H) continue;
         const q = ys * W + sx;
@@ -724,16 +770,10 @@ export function draw(display, params) {
       } else {
         let ys = 2 * HY - y;
         if (ys < 0) ys = 0;
-        const yy = ys * 3;
-        const add = (SKYADD[ys * W + sx] * mwK) >> 8;
-        r = ((SKYROW[yy] * skyK) >> 8) + ((add * 200) >> 8);
-        g = ((SKYROW[yy + 1] * skyK) >> 8) + ((add * 225) >> 8);
-        b = ((SKYROW[yy + 2] * skyK) >> 8) + add;
-        const ck = 255 - CLB[ys * W + sx];
-        r = (r * ck) >> 8;
-        g = (g * ck) >> 8;
-        b = (b * ck) >> 8;
         const mq = ys * W + sx;
+        r = SKYB[mq * 3];
+        g = SKYB[mq * 3 + 1];
+        b = SKYB[mq * 3 + 2];
         if (mq < W * H && ID[mq] < NT && AL[mq] >= 128) {
           r = 0;
           g = 0;
