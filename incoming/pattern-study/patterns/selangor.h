@@ -456,7 +456,7 @@ static void step() {
     FYT[t] = fy / ws;
   }
   // every firefly moves on in its own beat and is pulled toward what its tree hears
-  const int gk = (90 * gain) >> 8;
+  const int gk = (200 * gain) >> 8;
   const int dsc = 256 + (256 - gain) * 3;
   for (int t = 0; t < NT; t++) {
     ESUM[t] = 0;
@@ -495,7 +495,7 @@ static void step() {
 static void prep() {
   const uint32_t tnow = tms;
   const int act = 150 + ((wander(tnow, 5, 24000, hs) * 106) >> 8);
-  const int sw = 64 + ((swQ * 192) >> 8);
+  const int sw = 24 + ((swQ * 232) >> 8);
   actThr = (act * sw) >> 8;
   const int pmD8 = 1280 - 5 * pmQ;
   for (int t = 0; t < NT; t++) {
@@ -505,7 +505,8 @@ static void prep() {
     const int bump = (256 * wq) / (wq + dd * dd);
     TOM[t] = OM0 + (((wander(tnow, 20 + t, 17000, hs) - 128) * 6) >> 7) + ((bump * 8) >> 8);
     const int own = 90 + ((wander(tnow, 40 + t, 7000 + t * 500, hs) * 166) >> 8);
-    TTHR[t] = (((actThr * own) >> 8) * (80 + ((bump * 176) >> 8))) >> 8;
+    const int th = (((actThr * own) >> 8) * (80 + ((bump * 176) >> 8))) >> 8;
+    TTHR[t] = (th * (256 + swQ)) >> 8;
   }
 }
 

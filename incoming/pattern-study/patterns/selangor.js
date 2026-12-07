@@ -437,7 +437,7 @@ function step(st) {
     FYT[t] = (fy / ws) | 0;
   }
   // every firefly moves on in its own beat and is pulled toward what its tree hears
-  const gk = (90 * gain) >> 8;
+  const gk = (200 * gain) >> 8;
   const dsc = 256 + (256 - gain) * 3;
   for (let t = 0; t < NT; t++) {
     ESUM[t] = 0;
@@ -498,7 +498,7 @@ export function setup(params) {
 function prep(st) {
   const tms = st.tms;
   const act = 150 + ((wander(tms, 5, 24000, st.hs) * 106) >> 8);
-  const sw = 64 + ((st.swQ * 192) >> 8);
+  const sw = 24 + ((st.swQ * 232) >> 8);
   st.actThr = (act * sw) >> 8;
   const pmD8 = 1280 - 5 * st.pmQ;
   for (let t = 0; t < NT; t++) {
@@ -508,7 +508,8 @@ function prep(st) {
     const bump = ((256 * wq) / (wq + dd * dd)) | 0;
     TOM[t] = OM0 + (((wander(tms, 20 + t, 17000, st.hs) - 128) * 6) >> 7) + ((bump * 8) >> 8);
     const own = 90 + ((wander(tms, 40 + t, 7000 + t * 500, st.hs) * 166) >> 8);
-    TTHR[t] = (((st.actThr * own) >> 8) * (80 + ((bump * 176) >> 8))) >> 8;
+    const th = (((st.actThr * own) >> 8) * (80 + ((bump * 176) >> 8))) >> 8;
+    TTHR[t] = (th * (256 + st.swQ)) >> 8;
   }
 }
 
