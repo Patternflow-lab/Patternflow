@@ -136,7 +136,7 @@ function build() {
     TAPER[k] = k < 22 ? 255 : 255 - (((k - 22) * (k - 22) * 255) / 1764 | 0);
     // narrow blue foot, widest a seventh of the way up, a point at the tip
     let hw;
-    if (k < 8) hw = 12 + ((k * 5) >> 2);
+    if (k < 8) hw = 17 + ((k * 5) >> 3);
     else hw = 22 - (((k - 8) * (k - 8) * 20) >> 11);
     hw = hw < 5 ? 5 : hw;
     hw = (hw * 295) >> 8;
@@ -155,7 +155,7 @@ function build() {
 
 // the palette of every pipe for this Salt, 0 plain gas and 256 all salts
 function palette(st, salt) {
-  const stopsT = [0, 16, 90, 170, 255];
+  const stopsT = [0, 24, 90, 170, 255];
   for (let tb = 0; tb < NT; tb++) {
     const cols = [];
     for (let s = 0; s < 5; s++) {
@@ -164,19 +164,24 @@ function palette(st, salt) {
       cols.push(c);
     }
     for (let ty = 0; ty < 16; ty++) {
-      const t = ty * 16 + 8;
-      let s = 0;
-      while (s < 3 && t > stopsT[s + 1]) s++;
-      const span = stopsT[s + 1] - stopsT[s];
-      const f = Math.floor(((t - stopsT[s]) * 256) / span);
-      const base = [lerp(cols[s][0], cols[s + 1][0], f), lerp(cols[s][1], cols[s + 1][1], f), lerp(cols[s][2], cols[s + 1][2], f)];
+      const t0 = ty * 16 + 8;
       for (let iy = 0; iy < 32; iy++) {
         const v = iy * 8 + 4;
-        const sq = v;
-        const hot = v > 200 && t >= 16 && t < 90 ? ((v - 200) * 3) >> 1 : 0;
+        // the rim of a flame burns redder than its core
+        let t = t0;
+        if (t0 >= 16) {
+          t = t0 + (((255 - v) * 120) >> 8);
+          if (t > 255) t = 255;
+        }
+        let s = 0;
+        while (s < 3 && t > stopsT[s + 1]) s++;
+        const span = stopsT[s + 1] - stopsT[s];
+        const f = Math.floor(((t - stopsT[s]) * 256) / span);
+        const base = [lerp(cols[s][0], cols[s + 1][0], f), lerp(cols[s][1], cols[s + 1][1], f), lerp(cols[s][2], cols[s + 1][2], f)];
+        const hot = v > 200 && t0 >= 16 && t0 < 90 ? ((v - 200) * 3) >> 1 : 0;
         const o = ((tb * 16 + ty) * 32 + iy) * 3;
         for (let ch = 0; ch < 3; ch++) {
-          let c = (base[ch] * sq) >> 8;
+          let c = (base[ch] * v) >> 8;
           c += ((255 - c) * hot) >> 9;
           PAL[o + ch] = c > 255 ? 255 : c;
         }

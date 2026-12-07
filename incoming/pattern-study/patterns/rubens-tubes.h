@@ -171,7 +171,7 @@ static void build() {
   for (int k = 0; k < 64; k++) {
     TAPER[k] = (uint8_t)(k < 22 ? 255 : 255 - (((k - 22) * (k - 22) * 255) / 1764));
     int hw;
-    if (k < 8) hw = 12 + ((k * 5) >> 2);
+    if (k < 8) hw = 17 + ((k * 5) >> 3);
     else hw = 22 - (((k - 8) * (k - 8) * 20) >> 11);
     hw = hw < 5 ? 5 : hw;
     hw = (hw * 295) >> 8;
@@ -190,22 +190,28 @@ static void build() {
 
 // the palette of every pipe for this Salt, 0 plain gas and 256 all salts
 static void palette(int sl) {
-  static const int stopsT[5] = {0, 16, 90, 170, 255};
+  static const int stopsT[5] = {0, 24, 90, 170, 255};
   for (int tb = 0; tb < NT; tb++) {
     int cols[5][3];
     for (int s = 0; s < 5; s++)
       for (int ch = 0; ch < 3; ch++) cols[s][ch] = lerpi(GAS[s][ch], SALT[tb][s][ch], sl);
     for (int ty = 0; ty < 16; ty++) {
-      const int t = ty * 16 + 8;
-      int s = 0;
-      while (s < 3 && t > stopsT[s + 1]) s++;
-      const int span = stopsT[s + 1] - stopsT[s];
-      const int f = ((t - stopsT[s]) * 256) / span;
-      int base[3];
-      for (int ch = 0; ch < 3; ch++) base[ch] = lerpi(cols[s][ch], cols[s + 1][ch], f);
+      const int t0 = ty * 16 + 8;
       for (int iy = 0; iy < 32; iy++) {
         const int v = iy * 8 + 4;
-        const int hot = (v > 200 && t >= 16 && t < 90) ? ((v - 200) * 3) >> 1 : 0;
+        // the rim of a flame burns redder than its core
+        int t = t0;
+        if (t0 >= 16) {
+          t = t0 + (((255 - v) * 120) >> 8);
+          if (t > 255) t = 255;
+        }
+        int s = 0;
+        while (s < 3 && t > stopsT[s + 1]) s++;
+        const int span = stopsT[s + 1] - stopsT[s];
+        const int f = ((t - stopsT[s]) * 256) / span;
+        int base[3];
+        for (int ch = 0; ch < 3; ch++) base[ch] = lerpi(cols[s][ch], cols[s + 1][ch], f);
+        const int hot = (v > 200 && t0 >= 16 && t0 < 90) ? ((v - 200) * 3) >> 1 : 0;
         const int o = ((tb * 16 + ty) * 32 + iy) * 3;
         for (int ch = 0; ch < 3; ch++) {
           int c = (base[ch] * v) >> 8;
