@@ -96,6 +96,9 @@ const RAD = [6, 5, 4, 3, 2, 1];
 const A2 = [9, 6, 4, 2, 1, 0];
 const SCL = [80, 110, 140, 150, 80, 60];
 const WAMP = [2, 2, 1, 1, 0, 0];
+const PMIN = [48, 40, 24, 12, 8, 8];
+const PCAP = [20, 18, 14, 10, 8, 6];
+const LC = new Int32Array(NT);
 const TCOL = [
   [205, 255, 60], [190, 255, 70], [200, 255, 55], [185, 255, 75], [195, 255, 60], [180, 255, 80],
   [170, 255, 80], [185, 255, 70], [165, 255, 90], [180, 255, 75], [160, 255, 95], [175, 255, 85],
@@ -121,6 +124,7 @@ const ID = new Uint8Array(W * H);
 const AL = new Uint8Array(W * H);
 const LF = new Uint8Array(W * H);
 const SKYADD = new Uint8Array(W * H);
+const MIRT = new Uint8Array(W * H); // which tree is turned over into each LED of the water, 255 for none
 
 // ---- state ----
 const FPH = new Int32Array(NF), FDW = new Int32Array(NF);
@@ -213,6 +217,33 @@ function build() {
       }
     }
   }
+  for (let x = 0; x < W; x++) {
+    let m = 0;
+    for (let k = 0; k < 6; k++) {
+      const t = (k & 1) * 6 + (k >> 1);
+      if (x >= TCX[t] - TRX[t] - 2 && x <= TCX[t] + TRX[t] + 2) m |= 1 << k;
+    }
+    RTM[x] = m;
+  }
+  // the water: which crown, turned over about its tree's foot, shows at each LED
+  for (let y = 0; y < H; y++) {
+    for (let sx = 0; sx < W; sx++) {
+      let mt = 255;
+      for (let cm = RTM[sx]; cm !== 0; cm &= cm - 1) {
+        const k = 31 - Math.clz32(cm & -cm);
+        const t = (k & 1) * 6 + (k >> 1);
+        if (y <= TYB[t]) continue;
+        const ys = 2 * TYB[t] - y;
+        if (ys < 0 || ys >= H) continue;
+        const q = ys * W + sx;
+        if (ID[q] === t && AL[q] >= 128) {
+          mt = t;
+          break;
+        }
+      }
+      MIRT[y * W + sx] = mt;
+    }
+  }
   // the sky: dusk still lingering at the horizon, the Milky Way, a few stars
   for (let y = 0; y < HY; y++) {
     const t = ((y * 256) / HY) | 0;
@@ -266,14 +297,6 @@ function build() {
       if (hl > w) w = hl;
       MOONK[(dy + 8) * 17 + dx + 8] = w;
     }
-  }
-  for (let x = 0; x < W; x++) {
-    let m = 0;
-    for (let k = 0; k < 6; k++) {
-      const t = (k & 1) * 6 + (k >> 1);
-      if (x >= TCX[t] - TRX[t] - 2 && x <= TCX[t] + TRX[t] + 2) m |= 1 << k;
-    }
-    RTM[x] = m;
   }
   for (let d = 0; d < 80; d++) REFL[d] = d < 64 ? 205 - ((d * 110) >> 6) : 95;
   // the lantern: from 80 m to under a metre, by how far along it is
@@ -363,20 +386,7 @@ function step(st) {
       }
     }
   }
-  // where each tree is in its beat
-  for (let t = 0; t < NT; t++) {
-    ZX[t] = 0;
-    ZY[t] = 0;
-    ZN[t] = 0;
-  }
-  for (let f = 0; f < NF; f++) {
-    const t = FTR[f];
-    if (FTHR[f] >= TTHR[t]) continue;
-    const idx = FPH[f] >> 6;
-    ZX[t] += SIN[(idx + 256) & 1023];
-    ZY[t] += SIN[idx];
-    ZN[t]++;
-  }
+  // where each tree is in its beat, summed as the fireflies moved on in the step before
   for (let t = 0; t < NT; t++) {
     if (ZN[t] > 0) {
       NZX[t] = (ZX[t] / ZN[t]) | 0;
@@ -429,7 +439,12 @@ function step(st) {
   // every firefly moves on in its own beat and is pulled toward what its tree hears
   const gk = (90 * gain) >> 8;
   const dsc = 256 + (((256 - gain) * 3) >> 0);
-  for (let t = 0; t < NT; t++) ESUM[t] = 0;
+  for (let t = 0; t < NT; t++) {
+    ESUM[t] = 0;
+    ZX[t] = 0;
+    ZY[t] = 0;
+    ZN[t] = 0;
+  }
   for (let f = 0; f < NF; f++) {
     const t = FTR[f];
     const idx = FPH[f] >> 6;
@@ -440,7 +455,14 @@ function step(st) {
     }
     const ph = (FPH[f] + dph) & 65535;
     FPH[f] = ph;
-    let pf = FTHR[f] < TTHR[t] ? PROF[ph >> 8] : 0;
+    let pf = 0;
+    if (FTHR[f] < TTHR[t]) {
+      pf = PROF[ph >> 8];
+      const nx = ph >> 6;
+      ZX[t] += SIN[(nx + 256) & 1023];
+      ZY[t] += SIN[nx];
+      ZN[t]++;
+    }
     if (DARK[t] > 0) pf = (pf * (255 - DARK[t])) >> 8;
     FPF[f] = pf;
     ESUM[t] += pf;
@@ -678,9 +700,9 @@ export function draw(display, params) {
         const lum = LF[o];
         let lit = (MCOL[x] * lum) >> 10;
         if (lit > 160) lit = 160;
-        sr += ((lum * 14) >> 8) + ((lit * 200) >> 8);
-        sg += ((lum * 34) >> 8) + ((lit * 240) >> 8);
-        sb += ((lum * 34) >> 8) + ((lit * 70) >> 8);
+        sr += ((lum * 30) >> 8) + ((lit * 200) >> 8);
+        sg += ((lum * 70) >> 8) + ((lit * 240) >> 8);
+        sb += ((lum * 70) >> 8) + ((lit * 70) >> 8);
       }
       if (a === 0 || (id >= NT && a === 255)) {
         FB[f] = sr > 255 ? 255 : sr;
@@ -722,18 +744,20 @@ export function draw(display, params) {
       }
     }
   }
-  // the fireflies
+  // the fireflies, at most so many lit lamps a tree
+  LC.fill(0);
   for (let f = 0; f < NF; f++) {
     const pf = FPF[f];
-    if (pf < 8) continue;
     const t = FTR[f];
     const c = t >= 6 ? t - 6 : t;
+    if (pf < PMIN[c] || LC[t] >= PCAP[c]) continue;
+    LC[t]++;
     const ph = (tms >> 4) * 3 + FWP[f];
     const wx = (SIN[ph & 1023] * WAMP[c]) >> 14;
     const wy = (SIN[(ph + 311) & 1023] * WAMP[c]) >> 14;
     const tc = TCOL[t];
     addSprite(FX[f] + wx, FY[f] + wy, c, (pf * SCL[c]) >> 8, tc[0], tc[1], tc[2]);
-    if (c < 3) addSprite(FX[f] + wx, FY[f] + wy, c + 3, (pf * 190) >> 8, tc[0], tc[1], tc[2]);
+    if (c < 3 && pf >= 96) addSprite(FX[f] + wx, FY[f] + wy, c + 3, (pf * 190) >> 8, tc[0], tc[1], tc[2]);
   }
   // the water: each tree turned over about the row it stands on, the sky about the horizon, all shaken by ripples
   const tq = tms >> 2;
@@ -747,19 +771,8 @@ export function draw(display, params) {
       const ra = 1 + (d >> 5);
       let sx = x + ((rq * (ra > 3 ? 3 : ra)) >> 14);
       sx = sx < 0 ? 0 : sx > W - 1 ? W - 1 : sx;
-      let so = -1;
-      for (let cm = RTM[sx]; cm !== 0; cm &= cm - 1) {
-        const k = 31 - Math.clz32(cm & -cm);
-        const t = (k & 1) * 6 + (k >> 1);
-        if (y <= TYB[t]) continue;
-        const ys = 2 * TYB[t] - y;
-        if (ys < 0 || ys >= H) continue;
-        const q = ys * W + sx;
-        if (ID[q] === t && AL[q] >= 128) {
-          so = q * 3;
-          break;
-        }
-      }
+      const mt = MIRT[y * W + sx];
+      const so = mt === 255 ? -1 : ((2 * TYB[mt] - y) * W + sx) * 3;
       const m = REFL[d < 80 ? d : 79];
       const o = (y * W + x) * 3;
       let r, g, b;
@@ -774,10 +787,10 @@ export function draw(display, params) {
         r = SKYB[mq * 3];
         g = SKYB[mq * 3 + 1];
         b = SKYB[mq * 3 + 2];
-        if (mq < W * H && ID[mq] < NT && AL[mq] >= 128) {
-          r = 0;
-          g = 0;
-          b = 0;
+        if (ID[mq] < NT && AL[mq] >= 128) {
+          r = FB[mq * 3];
+          g = FB[mq * 3 + 1];
+          b = FB[mq * 3 + 2];
         }
       }
       FB[o] = (r * m * 200) >> 16;
@@ -815,10 +828,10 @@ export function draw(display, params) {
     let f = y * W * 3;
     for (let x = 0; x < W; x++, f += 3) {
       let r = FB[f], g = FB[f + 1], b = FB[f + 2];
-      const m = r > g ? (r > b ? r : b) : g > b ? g : b;
-      if (m === 0) continue;
-      if (m > 150) {
-        let bl = (m - 150) * 3;
+      if ((r | g | b) === 0) continue;
+      if (g > 200) {
+        // the bright cores bloom toward white
+        let bl = (g - 200) * 4;
         bl = bl > 200 ? 200 : bl;
         r += ((255 - r) * bl) >> 9;
         g += ((255 - g) * bl) >> 9;

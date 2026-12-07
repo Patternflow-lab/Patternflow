@@ -64,6 +64,8 @@ static const int RAD[6] = {6, 5, 4, 3, 2, 1};
 static const int A2[6] = {9, 6, 4, 2, 1, 0};
 static const int SCL[6] = {80, 110, 140, 150, 80, 60};
 static const int WAMP[6] = {2, 2, 1, 1, 0, 0};
+static const int PMIN[6] = {48, 40, 24, 12, 8, 8};
+static const int PCAP[6] = {20, 18, 14, 10, 8, 6};
 static const uint8_t TCOL[NT][3] = {
   {205, 255, 60}, {190, 255, 70}, {200, 255, 55}, {185, 255, 75}, {195, 255, 60}, {180, 255, 80},
   {170, 255, 80}, {185, 255, 70}, {165, 255, 90}, {180, 255, 75}, {160, 255, 95}, {175, 255, 85},
@@ -90,6 +92,7 @@ static uint8_t* AL = nullptr;      // how solid it is there
 static uint8_t* LF = nullptr;      // how bright a leaf
 static uint8_t* SKYADD = nullptr;  // the Milky Way and the stars
 static uint8_t* SKYB = nullptr;    // the sky as it looks now, clouds and moonlight in
+static uint8_t* MIRT = nullptr;    // which tree is turned over into each LED of the water, 255 for none
 
 // state
 int32_t FPH[NF], FDW[NF];
@@ -99,6 +102,7 @@ int32_t TFIRST[NT];
 int32_t ZX[NT], ZY[NT], ZN[NT], NZX[NT], NZY[NT], FXT[NT], FYT[NT];
 int32_t TTHR[NT], TOM[NT], DARK[NT], TRS[NT], ESUM[NT], ES[NT];
 int32_t MCOL[W];
+int32_t LC[NT];
 uint8_t CLB[W * HY];  // how much cloud covers the sky at each LED
 uint8_t MVC[W * 23];  // how thick the mist is, rows 44 to 66
 uint8_t RTM[W];       // which of the six near trees can turn over into a column
@@ -230,6 +234,33 @@ static void build() {
       }
     }
   }
+  for (int x = 0; x < W; x++) {
+    int m = 0;
+    for (int k = 0; k < 6; k++) {
+      const int t = (k & 1) * 6 + (k >> 1);
+      if (x >= TCX[t] - TRX[t] - 2 && x <= TCX[t] + TRX[t] + 2) m |= 1 << k;
+    }
+    RTM[x] = (uint8_t)m;
+  }
+  // the water: which crown, turned over about its tree's foot, shows at each LED
+  for (int y = 0; y < H; y++) {
+    for (int sx = 0; sx < W; sx++) {
+      int mt = 255;
+      for (unsigned cm = RTM[sx]; cm != 0u; cm &= cm - 1u) {
+        const int k = __builtin_ctz(cm);
+        const int t = (k & 1) * 6 + (k >> 1);
+        if (y <= TYB[t]) continue;
+        const int ys = 2 * TYB[t] - y;
+        if (ys < 0 || ys >= H) continue;
+        const int q = ys * W + sx;
+        if (ID[q] == t && AL[q] >= 128) {
+          mt = t;
+          break;
+        }
+      }
+      MIRT[y * W + sx] = (uint8_t)mt;
+    }
+  }
   // the sky: dusk still lingering at the horizon, the Milky Way, a few stars
   for (int y = 0; y < HY; y++) {
     const int t = (y * 256) / HY;
@@ -285,14 +316,6 @@ static void build() {
       if (hl > w) w = hl;
       MOONKR[(dy + 8) * 17 + dx + 8] = (uint8_t)w;
     }
-  }
-  for (int x = 0; x < W; x++) {
-    int m = 0;
-    for (int k = 0; k < 6; k++) {
-      const int t = (k & 1) * 6 + (k >> 1);
-      if (x >= TCX[t] - TRX[t] - 2 && x <= TCX[t] + TRX[t] + 2) m |= 1 << k;
-    }
-    RTM[x] = (uint8_t)m;
   }
   for (int d = 0; d < 80; d++) REFL[d] = (uint8_t)(d < 64 ? 205 - ((d * 110) >> 6) : 95);
   // the lantern: from 45 m to under a metre, by how far along it is
@@ -382,20 +405,7 @@ static void step() {
       }
     }
   }
-  // where each tree is in its beat
-  for (int t = 0; t < NT; t++) {
-    ZX[t] = 0;
-    ZY[t] = 0;
-    ZN[t] = 0;
-  }
-  for (int f = 0; f < NF; f++) {
-    const int t = FTR[f];
-    if (FTHR[f] >= TTHR[t]) continue;
-    const int idx = FPH[f] >> 6;
-    ZX[t] += SIN[(idx + 256) & 1023];
-    ZY[t] += SIN[idx];
-    ZN[t]++;
-  }
+  // where each tree is in its beat, summed as the fireflies moved on in the step before
   for (int t = 0; t < NT; t++) {
     if (ZN[t] > 0) {
       NZX[t] = ZX[t] / ZN[t];
@@ -448,7 +458,12 @@ static void step() {
   // every firefly moves on in its own beat and is pulled toward what its tree hears
   const int gk = (90 * gain) >> 8;
   const int dsc = 256 + (256 - gain) * 3;
-  for (int t = 0; t < NT; t++) ESUM[t] = 0;
+  for (int t = 0; t < NT; t++) {
+    ESUM[t] = 0;
+    ZX[t] = 0;
+    ZY[t] = 0;
+    ZN[t] = 0;
+  }
   for (int f = 0; f < NF; f++) {
     const int t = FTR[f];
     const int idx = FPH[f] >> 6;
@@ -459,7 +474,14 @@ static void step() {
     }
     const int ph = (FPH[f] + dph) & 65535;
     FPH[f] = ph;
-    int pf = FTHR[f] < TTHR[t] ? PROF[ph >> 8] : 0;
+    int pf = 0;
+    if (FTHR[f] < TTHR[t]) {
+      pf = PROF[ph >> 8];
+      const int nx = ph >> 6;
+      ZX[t] += SIN[(nx + 256) & 1023];
+      ZY[t] += SIN[nx];
+      ZN[t]++;
+    }
     if (DARK[t] > 0) pf = (pf * (255 - DARK[t])) >> 8;
     FPF[f] = (uint8_t)pf;
     ESUM[t] += pf;
@@ -494,7 +516,8 @@ void setup() {
   if (!LF) LF = (uint8_t*)PFMem::alloc(W * H);
   if (!SKYADD) SKYADD = (uint8_t*)PFMem::alloc(W * H);
   if (!SKYB) SKYB = (uint8_t*)PFMem::alloc(W * HY * 3);
-  if (!FB || !ID || !AL || !LF || !SKYADD || !SKYB) return;
+  if (!MIRT) MIRT = (uint8_t*)PFMem::alloc(W * H);
+  if (!FB || !ID || !AL || !LF || !SKYADD || !SKYB || !MIRT) return;
   linkQ = 128;
   swQ = 128;
   pmQ = 0;
@@ -718,9 +741,9 @@ void draw() {
         const int lum = LF[o];
         int lit = (MCOL[x] * lum) >> 10;
         if (lit > 160) lit = 160;
-        sr += ((lum * 14) >> 8) + ((lit * 200) >> 8);
-        sg += ((lum * 34) >> 8) + ((lit * 240) >> 8);
-        sb += ((lum * 34) >> 8) + ((lit * 70) >> 8);
+        sr += ((lum * 30) >> 8) + ((lit * 200) >> 8);
+        sg += ((lum * 70) >> 8) + ((lit * 240) >> 8);
+        sb += ((lum * 70) >> 8) + ((lit * 70) >> 8);
       }
       if (a == 0 || (id >= NT && a == 255)) {
         FB[f] = (uint8_t)(sr > 255 ? 255 : sr);
@@ -761,17 +784,19 @@ void draw() {
       }
     }
   }
-  // the fireflies
+  // the fireflies, at most so many lit lamps a tree
+  for (int t = 0; t < NT; t++) LC[t] = 0;
   for (int f = 0; f < NF; f++) {
     const int pf = FPF[f];
-    if (pf < 8) continue;
     const int t = FTR[f];
     const int c = t >= 6 ? t - 6 : t;
+    if (pf < PMIN[c] || LC[t] >= PCAP[c]) continue;
+    LC[t]++;
     const int ph = (int)(tnow >> 4) * 3 + FWP[f];
     const int wx = (SIN[ph & 1023] * WAMP[c]) >> 14;
     const int wy = (SIN[(ph + 311) & 1023] * WAMP[c]) >> 14;
     addSprite(FX[f] + wx, FY[f] + wy, c, (pf * SCL[c]) >> 8, TCOL[t][0], TCOL[t][1], TCOL[t][2]);
-    if (c < 3) addSprite(FX[f] + wx, FY[f] + wy, c + 3, (pf * 190) >> 8, TCOL[t][0], TCOL[t][1], TCOL[t][2]);
+    if (c < 3 && pf >= 96) addSprite(FX[f] + wx, FY[f] + wy, c + 3, (pf * 190) >> 8, TCOL[t][0], TCOL[t][1], TCOL[t][2]);
   }
   // the water: each tree turned over about the row it stands on, the sky about the horizon, all shaken by ripples
   const uint32_t tq = tnow >> 2;
@@ -785,19 +810,8 @@ void draw() {
       const int ra = 1 + (d >> 5);
       int sx = x + ((rq * (ra > 3 ? 3 : ra)) >> 14);
       sx = sx < 0 ? 0 : sx > W - 1 ? W - 1 : sx;
-      int so = -1;
-      for (unsigned cm = RTM[sx]; cm != 0u; cm &= cm - 1u) {
-        const int k = __builtin_ctz(cm);
-        const int t = (k & 1) * 6 + (k >> 1);
-        if (y <= TYB[t]) continue;
-        const int ys = 2 * TYB[t] - y;
-        if (ys < 0 || ys >= H) continue;
-        const int q = ys * W + sx;
-        if (ID[q] == t && AL[q] >= 128) {
-          so = q * 3;
-          break;
-        }
-      }
+      const int mt = MIRT[y * W + sx];
+      const int so = mt == 255 ? -1 : ((2 * TYB[mt] - y) * W + sx) * 3;
       const int m = REFL[d < 80 ? d : 79];
       const int o = (y * W + x) * 3;
       int r, g, b;
@@ -812,10 +826,10 @@ void draw() {
         r = SKYB[mq * 3];
         g = SKYB[mq * 3 + 1];
         b = SKYB[mq * 3 + 2];
-        if (mq < W * H && ID[mq] < NT && AL[mq] >= 128) {
-          r = 0;
-          g = 0;
-          b = 0;
+        if (ID[mq] < NT && AL[mq] >= 128) {
+          r = FB[mq * 3];
+          g = FB[mq * 3 + 1];
+          b = FB[mq * 3 + 2];
         }
       }
       FB[o] = (uint8_t)((r * m * 200) >> 16);
@@ -853,10 +867,10 @@ void draw() {
     int f = y * W * 3;
     for (int x = 0; x < W; x++, f += 3) {
       int r = FB[f], g = FB[f + 1], b = FB[f + 2];
-      const int m = r > g ? (r > b ? r : b) : g > b ? g : b;
-      if (m == 0) continue;
-      if (m > 150) {
-        int bl = (m - 150) * 3;
+      if ((r | g | b) == 0) continue;
+      if (g > 200) {
+        // the bright cores bloom toward white
+        int bl = (g - 200) * 4;
         bl = bl > 200 ? 200 : bl;
         r += ((255 - r) * bl) >> 9;
         g += ((255 - g) * bl) >> 9;
