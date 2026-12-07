@@ -18,7 +18,7 @@
 
 const W = 64;
 const H = 128;
-const NG = 360;
+const NG = 576;
 const NC = 5;
 const RC2 = 1240; // the core of the big halo squared, Q8 LEDs (2.2 LEDs)
 const RCS2 = 502; // the core of a small halo squared, Q8 (1.4 LEDs)
@@ -154,8 +154,9 @@ function build(seed) {
   SI.fill(0);
   SC.fill(0);
   for (let g = 0; g < NG; g++) {
-    const cx = (rnd() % 65536) / 256;
-    const cy = (rnd() % 65536) / 256;
+    // one galaxy to a cell of a 24 by 24 grid, so no patch of the sky is empty or crowded
+    const cx = Math.floor(((g % 24) * 65536 + (rnd() % 65536)) / 24) / 256;
+    const cy = Math.floor((Math.floor(g / 24) * 65536 + (rnd() % 65536)) / 24) / 256;
     const cls = rnd() % 100;
     let sa, amp;
     if (cls < 12) { sa = 2.8 + (rnd() % 100) / 62; amp = 190 + (rnd() % 66); }
@@ -189,7 +190,7 @@ function paintOpening() {
 
 // the faint tails of the galaxies are cut, and each texel gets its neighbours in the same word
 function pack() {
-  for (let k = 0; k < 65536; k++) if (SI[k] < 8) SI[k] = 0;
+  for (let k = 0; k < 65536; k++) if (SI[k] < 12) SI[k] = 0;
   for (let ty = 0; ty < 256; ty++) {
     const y1 = ((ty + 1) & 255) * 256;
     for (let tx = 0; tx < 256; tx++) {
@@ -423,8 +424,8 @@ export function draw(display, params) {
   const snx = st.snx, sny = st.sny, exv = st.ex, eyv = st.ey, cx = st.cx, cy = st.cy, thE = st.thE;
   const all = st.lensAll;
   st.lensAll = 0;
-  const part = st.fc & 3;
-  for (let y = 0; y < H; y++) if (all || (y & 3) === part) lensRow(st, y);
+  const part = st.fc & 7;
+  for (let y = 0; y < H; y++) if (all || (y & 7) === part) lensRow(st, y);
   glow(st);
   let k = 0;
   for (let y = 0; y < H; y++) {

@@ -9,14 +9,15 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. setup() paints 360 galaxies into a 256 by 256 sky and builds the
+// Cost. setup() paints 576 galaxies into a 256 by 256 sky and builds the
 // small tables, with libm, once. After that no libm call runs and nothing is
 // allocated. The sky is packed four neighbouring texels to a 32-bit word, so
 // the bilinear read is one load. Seven buffers come from PFMem, 440 KB in
 // all: the sky and its colour plane, the packed sky, two planes of lens
-// offsets, a glow plane and a fade plane. The statics come to about 13 KB. Where each LED's light started is worked out for a quarter of the
-// rows a frame, round robin, and for all of them in the frame a Mass, Shear
-// or Clumps knob moves; the other three quarters reuse the offsets they had.
+// offsets, a glow plane and a fade plane. The statics come to about 13 KB.
+// Where each LED's light started is worked out for an eighth of the rows a
+// frame, round robin, and for all of them in the frame a Mass, Shear or
+// Clumps knob moves; the other seven eighths reuse the offsets they had.
 // A lens row is one table read for the big halo's pull (two multiplies), two
 // for the shear, and a distance test against each small halo (a reciprocal
 // table read and two multiplies only for the few within 16 LEDs). The glow of
@@ -42,7 +43,7 @@ constexpr bool ABSOLUTE_READY = true;
 
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
-constexpr int NG = 360;
+constexpr int NG = 576;
 constexpr int NC = 5;
 constexpr int RC2 = 1240;  // the core of the big halo squared, Q8 LEDs (2.2 LEDs)
 constexpr int RCS2 = 502;  // the core of a small halo squared, Q8 (1.4 LEDs)
@@ -196,8 +197,11 @@ static void build(uint32_t seed) {
     SC[i] = 0;
   }
   for (int g = 0; g < NG; g++) {
-    const float pcx = (float)(rnd() % 65536u) / 256.0f;
-    const float pcy = (float)(rnd() % 65536u) / 256.0f;
+    // one galaxy to a cell of a 24 by 24 grid, so no patch of the sky is empty or crowded
+    const uint32_t gcx = (uint32_t)g % 24u;
+    const uint32_t gcy = (uint32_t)g / 24u;
+    const float pcx = (float)((gcx * 65536u + (rnd() % 65536u)) / 24u) / 256.0f;
+    const float pcy = (float)((gcy * 65536u + (rnd() % 65536u)) / 24u) / 256.0f;
     const uint32_t cls = rnd() % 100u;
     float sa, amp;
     if (cls < 12u) {
@@ -239,7 +243,7 @@ static void paintOpening() {
 // the faint tails of the galaxies are cut, and each texel gets its neighbours in the same word
 static void pack() {
   for (int k = 0; k < 65536; k++)
-    if (SI[k] < 8) SI[k] = 0;
+    if (SI[k] < 12) SI[k] = 0;
   for (int ty = 0; ty < 256; ty++) {
     const int y1 = ((ty + 1) & 255) * 256;
     for (int tx = 0; tx < 256; tx++) {
@@ -473,9 +477,9 @@ void draw() {
   const int age = ev ? (int)(tms - evt) : 0;
   const int all = lensAll;
   lensAll = 0;
-  const int part = fc & 3;
+  const int part = fc & 7;
   for (int y = 0; y < FRAME_H; y++)
-    if (all || (y & 3) == part) lensRow(y);
+    if (all || (y & 7) == part) lensRow(y);
   glow();
   int k = 0;
   for (int y = 0; y < FRAME_H; y++) {
