@@ -445,7 +445,7 @@ export function draw(display, params) {
         let dd = d + zb + ZBX[x];
         if (eva > 0 && gi < 1024) {
           const ci = (DX2[x] + dy2) >> 2;
-          if (ci < 512) dd -= (CLR[ci] * eva) >> 7;
+          if (ci < 512) dd -= (((CLR[ci] * eva) >> 7) * (384 - d)) >> 8;
         }
         dd = dd < 0 ? 0 : dd > 255 ? 255 : dd;
         const al = ALPHA[dd];
