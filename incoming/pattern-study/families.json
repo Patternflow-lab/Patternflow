@@ -861,5 +861,6 @@
   "slimemold": { "label": "점균 관 그물", "color": "#e6d21c" },
   "solidlight": { "label": "빛의 면", "color": "#e8dcff" },
   "lightguide": { "label": "빛이 갇혀 가는 길", "color": "#33cca4" },
-  "synchrony": { "label": "함께 맞춰 뛰는 박자", "color": "#cfe85a" }
+  "synchrony": { "label": "함께 맞춰 뛰는 박자", "color": "#cfe85a" },
+  "stronglens": { "label": "강한 중력렌즈", "color": "#86f9a3" }
 }
