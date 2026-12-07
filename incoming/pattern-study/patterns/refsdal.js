@@ -50,7 +50,7 @@ const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const T1 = new Uint16Array(1024); // 65536 over the square root of the squared distance, near
 const T2 = new Uint16Array(704); // the same, far
 const RREC = new Uint16Array(1024); // 2^22 over a squared distance plus a core
-const OCC = new Uint8Array(4096); // which 4 by 4 texel cells of the sky have light within a texel of them
+const SQ = new Uint32Array(65536); // the sky again, each texel with its right, lower and lower-right neighbours' light in one word
 const AXR = new Int32Array(W); // one row's pull from the small halos
 const AYR = new Int32Array(W);
 const LBX = new Int16Array(W * H); // where each LED's light started on the sky, Q4, before the sky's drift
@@ -187,17 +187,14 @@ function paintOpening() {
   paint(cx - 3.0 * Math.cos(0.9), cy - 3.0 * Math.sin(0.9), 1.5, 1.5, 0, 235, 13);
 }
 
-// which cells of the sky hold light: a sample at texel (x, y) reads x..x+1 and y..y+1
-function occupy() {
-  OCC.fill(0);
+// the faint tails of the galaxies are cut, and each texel gets its neighbours in the same word
+function pack() {
+  for (let k = 0; k < 65536; k++) if (SI[k] < 8) SI[k] = 0;
   for (let ty = 0; ty < 256; ty++) {
+    const y1 = ((ty + 1) & 255) * 256;
     for (let tx = 0; tx < 256; tx++) {
-      if (SI[ty * 256 + tx] === 0) continue;
-      const x0 = (tx - 1) & 255, y0 = (ty - 1) & 255;
-      OCC[(y0 >> 2) * 64 + (x0 >> 2)] = 1;
-      OCC[(y0 >> 2) * 64 + (tx >> 2)] = 1;
-      OCC[(ty >> 2) * 64 + (x0 >> 2)] = 1;
-      OCC[(ty >> 2) * 64 + (tx >> 2)] = 1;
+      const x1 = (tx + 1) & 255;
+      SQ[ty * 256 + tx] = (SI[ty * 256 + tx] | (SI[ty * 256 + x1] << 8) | (SI[y1 + tx] << 16) | (SI[y1 + x1] << 24)) >>> 0;
     }
   }
 }
@@ -243,7 +240,7 @@ export function setup(params) {
   params.st = newState();
   build(rnd32());
   paintOpening();
-  occupy();
+  pack();
   const st = params.st;
   st.evc = 9000 + (rnd() % 8000);
   st.built = true;
@@ -437,14 +434,11 @@ export function draw(display, params) {
       const ix = (ux >> 4) & 255;
       const iy = (uy >> 4) & 255;
       let r = 0, g = 0, bl = 0;
-      if (OCC[(iy >> 2) * 64 + (ix >> 2)] !== 0) {
+      const wd = SQ[iy * 256 + ix];
+      if (wd !== 0) {
         const fx = ux & 15, fy = uy & 15;
-        const k00 = iy * 256 + ix;
-        const k10 = iy * 256 + ((ix + 1) & 255);
-        const k01 = ((iy + 1) & 255) * 256 + ix;
-        const k11 = ((iy + 1) & 255) * 256 + ((ix + 1) & 255);
-        const a = SI[k00] * (16 - fx) + SI[k10] * fx;
-        const b = SI[k01] * (16 - fx) + SI[k11] * fx;
+        const a = (wd & 255) * (16 - fx) + ((wd >>> 8) & 255) * fx;
+        const b = ((wd >>> 16) & 255) * (16 - fx) + (wd >>> 24) * fx;
         let v = (a * (16 - fy) + b * fy) >> 8;
         v = (v * CFB[k]) >> 8;
         if (v > 0) {

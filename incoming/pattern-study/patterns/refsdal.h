@@ -9,16 +9,21 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. setup() paints 360 galaxies into a 256 by 256 sky (two 64 KB planes
-// from PFMem) and builds the small tables, with libm, once. After that no libm
-// call runs and nothing is allocated. A frame walks the 8192 LEDs once, and
-// each LED does one table read for the big halo's pull (two multiplies), two
-// for the shear, a distance test against each small halo (a reciprocal table
-// read and two multiplies only for the few within 16 LEDs), then one bilinear
-// read of the sky, one colour read and the palette. The flash of a star in the
-// sky costs a range test per LED and the rest only inside its 8 LEDs. The
-// statics come to about 33 KB. The clocks are 32-bit integers that wrap by
-// themselves.
+// Cost. setup() paints 360 galaxies into a 256 by 256 sky and builds the
+// small tables, with libm, once. After that no libm call runs and nothing is
+// allocated. The sky is packed four neighbouring texels to a 32-bit word, so
+// the bilinear read is one load. Seven buffers come from PFMem, 440 KB in
+// all: the sky and its colour plane, the packed sky, two planes of lens
+// offsets, a glow plane and a fade plane. The statics come to about 13 KB. Where each LED's light started is worked out for a quarter of the
+// rows a frame, round robin, and for all of them in the frame a Mass, Shear
+// or Clumps knob moves; the other three quarters reuse the offsets they had.
+// A lens row is one table read for the big halo's pull (two multiplies), two
+// for the shear, and a distance test against each small halo (a reciprocal
+// table read and two multiplies only for the few within 16 LEDs). The glow of
+// the cluster's centre and its member galaxies is a separate pass over the
+// few LEDs they reach. An LED that comes out darker than 8 of 255 is skipped.
+// The flash of a star in the sky costs a range test per LED and the rest only
+// inside its 8 LEDs. The clocks are 32-bit integers that wrap by themselves.
 
 #pragma once
 #include <Arduino.h>
@@ -57,7 +62,6 @@ int16_t SIN[1024];   // Q14, 1024 steps a turn
 uint16_t T1[1024];   // 65536 over the square root of the squared distance, near
 uint16_t T2[704];    // the same, far
 uint16_t RREC[1024]; // 2^22 over a squared distance plus a core
-uint8_t OCC[4096];   // which 4 by 4 texel cells of the sky have light within a texel of them
 int32_t AXR[FRAME_W];  // one row's pull from the small halos
 int32_t AYR[FRAME_W];
 uint8_t FGT[FGN];    // the warm glow of the cluster's central galaxy by squared distance
@@ -88,6 +92,7 @@ static const int MH[NC] = {360, 400, 310, 340, 290};
 
 static uint8_t* SI = nullptr;  // the sky behind the cluster, a torus 256 texels across: light
 static uint8_t* SC = nullptr;  // and which of the sixteen colours
+static uint32_t* SQ = nullptr; // the sky again, each texel with its right, lower and lower-right neighbours' light in one word
 static int16_t* LBX = nullptr;   // where each LED's light started on the sky, Q4, before the sky's drift
 static int16_t* LBY = nullptr;
 static uint16_t* FGB = nullptr;  // the warm glow of the cluster's galaxies, by LED
@@ -231,17 +236,15 @@ static void paintOpening() {
   paint(pcx - 3.0f * cosf(0.9f), pcy - 3.0f * sinf(0.9f), 1.5f, 1.5f, 0.0f, 235.0f, 13);
 }
 
-// which cells of the sky hold light: a sample at texel (x, y) reads x..x+1 and y..y+1
-static void occupy() {
-  for (int i = 0; i < 4096; i++) OCC[i] = 0;
+// the faint tails of the galaxies are cut, and each texel gets its neighbours in the same word
+static void pack() {
+  for (int k = 0; k < 65536; k++)
+    if (SI[k] < 8) SI[k] = 0;
   for (int ty = 0; ty < 256; ty++) {
+    const int y1 = ((ty + 1) & 255) * 256;
     for (int tx = 0; tx < 256; tx++) {
-      if (SI[ty * 256 + tx] == 0) continue;
-      const int x0 = (tx - 1) & 255, y0 = (ty - 1) & 255;
-      OCC[(y0 >> 2) * 64 + (x0 >> 2)] = 1;
-      OCC[(y0 >> 2) * 64 + (tx >> 2)] = 1;
-      OCC[(ty >> 2) * 64 + (x0 >> 2)] = 1;
-      OCC[(ty >> 2) * 64 + (tx >> 2)] = 1;
+      const int x1 = (tx + 1) & 255;
+      SQ[ty * 256 + tx] = (uint32_t)SI[ty * 256 + tx] | ((uint32_t)SI[ty * 256 + x1] << 8) | ((uint32_t)SI[y1 + tx] << 16) | ((uint32_t)SI[y1 + x1] << 24);
     }
   }
 }
@@ -267,14 +270,15 @@ void setup() {
   }
   if (!SI) SI = (uint8_t*)PFMem::alloc(65536);
   if (!SC) SC = (uint8_t*)PFMem::alloc(65536);
+  if (!SQ) SQ = (uint32_t*)PFMem::alloc(65536 * 4);
   if (!LBX) LBX = (int16_t*)PFMem::alloc(FRAME_W * FRAME_H * 2);
   if (!LBY) LBY = (int16_t*)PFMem::alloc(FRAME_W * FRAME_H * 2);
   if (!FGB) FGB = (uint16_t*)PFMem::alloc(FRAME_W * FRAME_H * 2);
   if (!CFB) CFB = (uint8_t*)PFMem::alloc(FRAME_W * FRAME_H);
-  if (!SI || !SC || !LBX || !LBY || !FGB || !CFB) return;
+  if (!SI || !SC || !SQ || !LBX || !LBY || !FGB || !CFB) return;
   build(esp_random());
   paintOpening();
-  occupy();
+  pack();
   tms = 0u;
   tr = 0u;
   ox = 1600;
@@ -298,7 +302,7 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 1, &shearK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &clumpsK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &tintK, 0.0f, 1.0f, 1.0f / 48.0f);
-  if (!built || !SI || !SC || !LBX || !LBY || !FGB || !CFB) return;
+  if (!built || !SI || !SC || !SQ || !LBX || !LBY || !FGB || !CFB) return;
   thE = 160 + ((PFMath::ifloor((massK + 1.0f) * 128.0f) * 320) >> 8);
   gam = PFMath::ifloor(shearK * 410.0f);
   cs = PFMath::ifloor((clumpsK + 1.0f) * 128.0f);
@@ -462,7 +466,7 @@ static void glow() {
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (!built || !SI || !SC || !LBX || !LBY || !FGB || !CFB) {
+  if (!built || !SI || !SC || !SQ || !LBX || !LBY || !FGB || !CFB) {
     PFCanvas::present();
     return;
   }
@@ -481,14 +485,11 @@ void draw() {
       const int ix = (ux >> 4) & 255;
       const int iy = (uy >> 4) & 255;
       int r = 0, g = 0, bl = 0;
-      if (OCC[(iy >> 2) * 64 + (ix >> 2)] != 0) {
+      const uint32_t wd = SQ[iy * 256 + ix];
+      if (wd != 0u) {
         const int fx = ux & 15, fy = uy & 15;
-        const int k00 = iy * 256 + ix;
-        const int k10 = iy * 256 + ((ix + 1) & 255);
-        const int k01 = ((iy + 1) & 255) * 256 + ix;
-        const int k11 = ((iy + 1) & 255) * 256 + ((ix + 1) & 255);
-        const int a = SI[k00] * (16 - fx) + SI[k10] * fx;
-        const int b = SI[k01] * (16 - fx) + SI[k11] * fx;
+        const int a = (int)(wd & 255u) * (16 - fx) + (int)((wd >> 8) & 255u) * fx;
+        const int b = (int)((wd >> 16) & 255u) * (16 - fx) + (int)(wd >> 24) * fx;
         int v = (a * (16 - fy) + b * fy) >> 8;
         v = (v * CFB[k]) >> 8;
         if (v > 0) {
