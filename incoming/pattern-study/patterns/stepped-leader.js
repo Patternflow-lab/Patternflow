@@ -61,6 +61,7 @@ const RAMPC = new Uint8Array(768); // the same air a shade toward blue, that the
 const CLA = new Uint8Array(1024 * 56); // cloud, lower and ragged
 const CLB = new Uint8Array(768 * 56); // cloud, high and broad
 const RT = new Uint8Array(W * 128); // rain
+const LRP = new Uint8Array(64 * 32); // water glints: short dashes across, one row high
 const BB = new Uint16Array(W * H); // the bolt of this frame: light in the low byte, 256 when hot
 const LG = new Uint16Array(LGW * LGH); // light the strike puts into the air, per coarse cell
 const LG2 = new Uint16Array(LGW * LGH);
@@ -255,6 +256,19 @@ function build(seed) {
       const f = j < 2 ? (j + 1) * 90 : len - j < 3 ? (len - j) * 100 : 256;
       const w = (v * (f > 256 ? 256 : f)) >> 8;
       if (w > RT[k]) RT[k] = w;
+    }
+  }
+  // glints on the lake
+  LRP.fill(0);
+  for (let n = 0; n < 120; n++) {
+    const x0 = rnd() & 63;
+    const row = rnd() & 31;
+    const len = 3 + (rnd() % 7);
+    const a = 110 + (rnd() % 146);
+    for (let j = 0; j < len; j++) {
+      const k = row * 64 + ((x0 + j) & 63);
+      const w = (a * (j === 0 || j === len - 1 ? 150 : 256)) >> 8;
+      if (w > LRP[k]) LRP[k] = w;
     }
   }
 }
@@ -740,6 +754,7 @@ export function draw(display, params) {
   }
   const glob = gl >> 8 > 90 ? 90 : gl >> 8;
   const wm = 128 + ((SIN[(Math.imul(t, 1099) >>> 16) & 1023] * 120) >> 14); // the sky leans violet or blue over a minute
+  const lx = t >> 10;
   const o1 = st.ox1 >> 8, o2 = st.ox2 >> 8;
   const rya = st.rya >> 8, ryb = st.ryb >> 8;
   const slant = (st.wind * 40) >> 7; // 1/256 LED across per row
@@ -751,6 +766,7 @@ export function draw(display, params) {
     if (gy0 >= LGH - 1) { gy0 = LGH - 2; fy = 63; }
     const r0 = gy0 * LGW, r1 = r0 + LGW;
     // the cloud shears and rolls: each row slides by its own slow wave
+    const lrow = ((y - HZ + (t >> 9)) & 31) * 64;
     const sw1 = 1024 + ((SIN[((y * 29) + (t >> 5)) & 1023] * 10) >> 14);
     const sw2 = 768 + ((SIN[((y * 43) + 300 - (t >> 6)) & 1023] * 8) >> 14);
     for (let x = 0; x < W; x++) {
@@ -790,7 +806,7 @@ export function draw(display, params) {
         // the lake: it takes the light and mirrors the bolt
         let m = 6 + (lit >> 1);
         if (y < HZ + 3) m += lit >> 1;
-        const rp = 150 + (SIN[(y * 89 + (t >> 3)) & 1023] >> 8) + (SIN[(x * 53 + y * 11 + (t >> 4)) & 1023] >> 8);
+        const rp = 40 + ((LRP[lrow + ((x + lx) & 63)] * 5) >> 2); // the glints drift
         let sk = 0;
         for (let q = 0; q < 13; q++) {
           if (LSA[q] < 8) continue;

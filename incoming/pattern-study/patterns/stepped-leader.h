@@ -88,6 +88,7 @@ uint8_t RAMPB[768];  // cold: the leader and the streamers
 uint8_t RAMPA[768];  // the air the strike lights
 uint8_t RAMPC[768];  // the same air a shade toward blue, that the sky leans to
 uint8_t RT[PW * PH];  // rain
+uint8_t LRP[64 * 32];  // water glints: short dashes across, one row high
 uint16_t LG[LGW * LGH];  // light the strike puts into the air, per coarse cell
 uint16_t LG2[LGW * LGH];
 int16_t LSX[13];  // light sources the lake mirrors: x in Q4 and strength
@@ -320,6 +321,19 @@ static void build(uint32_t seed) {
       const int f = j < 2 ? (j + 1) * 90 : len - j < 3 ? (len - j) * 100 : 256;
       const int w = (v * (f > 256 ? 256 : f)) >> 8;
       if (w > RT[k]) RT[k] = (uint8_t)w;
+    }
+  }
+  // glints on the lake
+  for (int i = 0; i < 64 * 32; i++) LRP[i] = 0;
+  for (int n = 0; n < 120; n++) {
+    const int x0 = (int)(rnd() & 63u);
+    const int row = (int)(rnd() & 31u);
+    const int len = 3 + (int)(rnd() % 7u);
+    const int a = 110 + (int)(rnd() % 146u);
+    for (int j = 0; j < len; j++) {
+      const int k = row * 64 + ((x0 + j) & 63);
+      const int w = (a * (j == 0 || j == len - 1 ? 150 : 256)) >> 8;
+      if (w > LRP[k]) LRP[k] = (uint8_t)w;
     }
   }
 }
@@ -724,19 +738,17 @@ static void skyRow(int y) {
 }
 
 // one row of lake: it takes the light and mirrors the bolt
-static void lakeRow(int y, int band, int wob0, int rip) {
+static void lakeRow(int y, int lrow, int lx, int rip) {
   const int yr = 2 * HZ - y;
   const int fade = 150 - ((y - HZ) * 3);
-  const int rp0 = 150 + band;
   const uint16_t* bbrow = BB + y * PW;
   const uint16_t* mirror = BB + yr * PW;
-  int wob = wob0;
-  for (int x = 0; x < PW; x++, wob = (wob + 53) & 1023) {
+  for (int x = 0; x < PW; x++) {
     int lit = (LGR[x] >> 14) + glob;
     if (lit > 255) lit = 255;
     int m = 6 + (lit >> 1);
     if (y < HZ + 3) m += lit >> 1;
-    m += (SKC[x] * (rp0 + (SIN[wob] >> 8))) >> 8;
+    m += (SKC[x] * (40 + ((LRP[lrow + ((x + lx) & 63)] * 5) >> 2))) >> 8;  // the glints drift
     if (m > 255) m = 255;
     const uint8_t* rp = RAMPM + m * 3;
     int r = rp[0], g = rp[1], bl = rp[2];
@@ -938,7 +950,7 @@ void draw() {
   const int ryaa = (int)(rya >> 8), rybb = (int)(ryb >> 8);
   const int cum = ((int)(ox2 >> 11) + 200) % 768;
   const int slant = (windV * 40) >> 7;  // 1/256 LED across per row
-  const int tq5 = t >> 5, tq6 = t >> 6, tq3 = t >> 3, tq4 = t >> 4;
+  const int tq5 = t >> 5, tq6 = t >> 6, tq4 = t >> 4;
   for (int y = 0; y < PH; y++) {
     const int gyq = y * 16 + 8 - 32;
     int gy0 = gyq >> 6;
@@ -983,7 +995,7 @@ void draw() {
       if (y < 56) skyRow<true>(y);
       else skyRow<false>(y);
     } else {
-      lakeRow(y, SIN[(y * 89 + tq3) & 1023] >> 8, (y * 11 + tq4) & 1023, (SIN[((y * 37) + tq4) & 1023] * 2) >> 14);
+      lakeRow(y, ((y - HZ + (t >> 9)) & 31) * 64, t >> 10, (SIN[((y * 37) + tq4) & 1023] * 2) >> 14);
     }
   }
   PFCanvas::present();
