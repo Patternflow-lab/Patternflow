@@ -1,20 +1,20 @@
 // ===== Patternflow pattern =====
 // Title:   Haboob
 // Family:  duststorm
-// Idea:    A wall of desert dust a thunderstorm's cold outflow has lifted stands across the whole panel with the sun low behind it, so the thin dust at its billowing top and edges glows amber and cream while the thick body stays umber, the billows boil upward, and now and then a hole thins through the wall and the sun burns through it.
+// Idea:    A wall of desert dust a thunderstorm's cold outflow has lifted stands across the whole panel with the sun low behind it, so the thin dust at its billowing top and edges glows amber and cream while the thick body stays umber, the billows boil upward, sheets of dust race over the ground at three speeds, and now and then a hole thins through the wall and the sun burns through it.
 // Author:  patternflow-lab
 // Date:    2026-12-07
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: The haboob, the wall of dust a collapsing thunderstorm throws out ahead of itself (the word is Arabic, from habb, to blow; from memory), lit from behind the way thin dust always is: it scatters forward, so it is bright where it is thin and dark where the sun has to cross a lot of it; original, pattern round 380
+// Lineage: The haboob, the wall of dust a collapsing thunderstorm throws out ahead of itself (the word is Arabic, from habb, to blow; from memory), lit from behind the way thin dust always is: it scatters forward, so it glows where it is thin and the sun's side of every billow is bright; original, pattern round 380
 // Round:   382
 // ===============================
 // @matrix 64x128
 // @knobs Load=-1..1, Billow=0..4, Lean=-1..1, Sun=0..1
 //
 // Knob 1: Load. How much dust the outflow carries. At -1 the wall is a low brown bank along the horizon with plain sky above it; at 0, the opening, its top billows about a third of the way down the panel; at 1 it fills the panel to the top edge and almost no sky is left.
-// Knob 2: Billow. How big the billows are. At 0 a few huge lobes fill the panel; at 2, the opening, they are about ten LEDs across with finer curds on them; at 4 the whole wall is curdled in small pieces.
-// Knob 3: Lean. Which way the wind shears the wall. At -1 the top of the wall is dragged to the left of its foot and the dust streams left; at 0 it stands straight and the dust only boils; at 1 it leans and streams right.
-// Knob 4: Sun. How high the sun stands behind the wall. At 0.06, the opening, it sits low behind the thick part and only the thin edges glow; turning it up lifts it into the sky above the wall, where it throws a hard rim of light along the top of every billow.
+// Knob 2: Billow. How big the billows are. At 0 a few huge lobes fill the panel; at 2, the opening, the biggest are thirty LEDs across and a ring of smaller ones sits on each rim; at 4 the whole wall is curdled in small pieces.
+// Knob 3: Lean. Which way the wind lays the wall over. At -1 its top is higher on the left, the billows are sheared left and the dust streams left; at 0 it stands level and the dust only boils; at 1 it is higher on the right and streams right.
+// Knob 4: Sun. How high the sun stands behind the wall. At 0.06, the opening, it sits low behind the top of the wall and only the thin edges glow; turning it up lifts it into the sky above, where it lights the upper side of every billow in cream.
 
 const W = 64;
 const H = 128;
@@ -43,24 +43,35 @@ const rnd32 = () => Math.floor(Math.random() * 4294967296);
 // ---- tables that never change ----
 const DT = new Uint8Array(TM); // the dust, a torus 256 texels across
 const TILE = new Uint32Array(TM); // the dust in the low byte, its relief in bits 16 to 23
+const PUFF = new Uint8Array(1024); // a ball of dust seen side on: thickness by squared distance over the radius squared
 const ALPHA = new Uint8Array(256); // how much of what is behind a dust of this thickness hides
 const RIM = new Uint8Array(256); // the glow thin dust has at its edges, by thickness
 const GL = new Uint8Array(1024); // the sun and its halo by squared distance, steps of 2
+const GR = new Uint8Array(1024); // how far the sun's light reaches along the dust's edges, same steps
 const CLR = new Uint8Array(512); // the hole's thinning by squared distance, steps of 4
-const GR = new Uint8Array(1024); // how far the sun's light reaches along the dust's edges, by squared distance, steps of 2
 const EVA = new Uint8Array(256); // the hole over its life, 32 ms steps
 
 // ---- tables that follow the knobs ----
 const SUR = new Int32Array(H); // texels a LED is wide in this row, Q8
-const VR = new Int32Array(H); // rows of texels from the horizon to this row, Q8
+const VR = new Int32Array(H); // texels from the horizon row to this row, Q8
 const UR = new Int32Array(H); // the sideways shear of this row, Q8
 const ZB = new Int32Array(H); // how much thicker this row is than the picture alone makes it
+const ZBX = new Int32Array(W); // and this column, for the wall's lean
 const SKR = new Int32Array(H); // the sky behind, by row
 const SKG = new Int32Array(H);
 const SKB = new Int32Array(H);
-const RR = new Int32Array(256); // dust colour by the light left
+const RR = new Int32Array(256); // dust colour by the light on it
 const RG = new Int32Array(256);
 const RB = new Int32Array(256);
+const GCR = new Int32Array(24); // the ground under the horizon
+const GCG = new Int32Array(24);
+const GCB = new Int32Array(24);
+const GPH = new Int32Array(3); // where each of the three sheets of ground dust has got to, Q8 texels
+const GU = [60, 90, 140]; // a LED's width along a sheet of ground dust, per sheet, Q8 entries
+const GS = [5, 12, 26]; // LEDs a second
+const GN = new Uint8Array(257); // a line of dust to cut the ground's sheets from, round the ends
+const GO = new Uint8Array(32); // where each pair of rows starts along it
+const GVA = new Int32Array(3);
 const DX2 = new Int32Array(W);
 const GRP = new Uint8Array(W); // the dunes' skyline, rows below the horizon
 
@@ -88,8 +99,6 @@ function vnoise(tx, ty, P, s) {
   return (top * (256 - fy) + bot * fy) >> 16;
 }
 
-const PUFF = new Uint8Array(1024); // a ball of dust seen side on: thickness by squared distance over the radius squared
-
 function isqrt(v) {
   let r = 0;
   while ((r + 1) * (r + 1) <= v) r++;
@@ -112,7 +121,8 @@ function puff(cx, cy, R, amp) {
 }
 
 function buildTile() {
-  for (let i = 0; i < 1024; i++) PUFF[i] = isqrt(((1024 - i) * 65025) >> 10);
+  // half a hemisphere and half a cone: round in the middle, soft at the rim
+  for (let i = 0; i < 1024; i++) PUFF[i] = (isqrt(((1024 - i) * 65025) >> 10) + (((1024 - i) * 255) >> 10)) >> 1;
   // a thin haze to start from, so the gaps between the balls are not clear air
   for (let ty = 0; ty < TN; ty++) {
     for (let tx = 0; tx < TN; tx++) {
@@ -120,7 +130,7 @@ function buildTile() {
       DT[ty * TN + tx] = (n * 90) >> 8;
     }
   }
-  // big balls on a jittered grid; round each one's rim, a ring of middling balls; round those, small ones
+  // big balls on a jittered grid, and a ring of middling balls round the rim of each
   for (let g = 0; g < 25; g++) {
     const cx = (g % 5) * 51 + (rnd() % 51);
     const cy = ((g / 5) | 0) * 51 + (rnd() % 51);
@@ -152,49 +162,47 @@ function lightTile(a, k) {
   }
 }
 
+function smooth(v) {
+  v = v < 0 ? 0 : v > 256 ? 256 : v;
+  return (v * v * (768 - 2 * v)) >> 16;
+}
+
 function buildTables() {
   for (let i = 0; i < 256; i++) {
-    let t = ((i - 70) * 256) / 140 | 0;
-    t = t < 0 ? 0 : t > 256 ? 256 : t;
-    const a = (t * t * (768 - 2 * t)) >> 16;
+    const a = smooth((((i - 70) * 256) / 140) | 0);
     ALPHA[i] = a > 255 ? 255 : a;
   }
   for (let i = 0; i < 256; i++) {
-    let up = ((i - 50) * 256) / 90 | 0;
-    up = up < 0 ? 0 : up > 256 ? 256 : up;
-    let dn = ((i - 140) * 256) / 100 | 0;
-    dn = dn < 0 ? 0 : dn > 256 ? 256 : dn;
-    const u = (up * up * (768 - 2 * up)) >> 16;
-    const d = (dn * dn * (768 - 2 * dn)) >> 16;
-    RIM[i] = ((u * (256 - d)) >> 8) > 255 ? 255 : (u * (256 - d)) >> 8;
+    const u = smooth((((i - 50) * 256) / 90) | 0);
+    const d = smooth((((i - 140) * 256) / 100) | 0);
+    const r = (u * (256 - d)) >> 8;
+    RIM[i] = r > 255 ? 255 : r;
   }
   for (let i = 0; i < 1024; i++) {
     const d2 = i * 2;
     let disc = 0;
     if (d2 < 10) disc = 255;
     else if (d2 < 26) disc = ((26 - d2) * 255) >> 4;
-    const halo = (255 * 900) / (900 + d2 * 9) | 0;
+    const halo = ((255 * 900) / (900 + d2 * 9)) | 0;
     const g = disc + ((halo * halo) >> 9);
     GL[i] = g > 255 ? 255 : g;
+    GR[i] = ((255 * 600) / (600 + 2 * i)) | 0;
   }
-  for (let i = 0; i < 1024; i++) GR[i] = ((255 * 600) / (600 + 2 * i)) | 0;
   for (let i = 0; i < 512; i++) {
-    const d2 = i * 4;
-    let t = ((520 - d2) * 256) / 520 | 0;
-    t = t < 0 ? 0 : t > 256 ? 256 : t;
-    CLR[i] = (t * t * (768 - 2 * t)) >> 16 > 255 ? 255 : (t * t * (768 - 2 * t)) >> 16;
+    const c = smooth((((520 - i * 4) * 256) / 520) | 0);
+    CLR[i] = c > 255 ? 255 : c;
   }
   for (let i = 0; i < 256; i++) {
     let v;
-    if (i < 48) { const t = (i * 256) / 48 | 0; v = (t * t * (768 - 2 * t)) >> 16; }
+    if (i < 48) v = smooth(((i * 256) / 48) | 0);
     else if (i < 160) v = 256;
-    else { const t = ((256 - i) * 256) / 96 | 0; v = (t * t * (768 - 2 * t)) >> 16; }
+    else v = smooth((((256 - i) * 256) / 96) | 0);
     EVA[i] = v > 255 ? 255 : v;
   }
 }
 
 let CR = 0, CG = 0, CB = 0;
-// piecewise linear through keys [light, r, g, b] ascending
+// piecewise linear through keys [x, r, g, b] ascending
 function ramp(keys, x) {
   if (x <= keys[0][0]) { CR = keys[0][1]; CG = keys[0][2]; CB = keys[0][3]; return; }
   for (let i = 1; i < keys.length; i++) {
@@ -212,20 +220,19 @@ function ramp(keys, x) {
 }
 
 // the dust, low sun and high sun
-const DLOW = [[0, 12, 6, 4], [70, 70, 28, 12], [140, 170, 74, 22], [200, 250, 140, 44], [255, 255, 214, 130]];
-const DHIGH = [[0, 20, 12, 8], [70, 92, 54, 28], [140, 190, 118, 52], [200, 244, 184, 98], [255, 255, 236, 180]];
-// the sky, low sun and high sun, by row from the top (0) to the horizon (1) in 256 steps
-const SLOW = [[0, 62, 34, 26], [96, 176, 94, 40], [256, 248, 152, 60]];
-const SHIGH = [[0, 54, 46, 62], [96, 150, 122, 110], [256, 232, 184, 124]];
+const DLOW = [[0, 14, 7, 4], [70, 84, 34, 14], [140, 196, 92, 28], [200, 255, 158, 52], [255, 255, 222, 140]];
+const DHIGH = [[0, 22, 13, 8], [70, 104, 60, 30], [140, 206, 128, 56], [200, 250, 192, 104], [255, 255, 240, 190]];
+// the sky, low sun and high sun, by row from the top (0) to the horizon (256)
+const SLOW = [[0, 70, 38, 28], [96, 184, 100, 42], [256, 252, 156, 62]];
+const SHIGH = [[0, 60, 50, 68], [96, 156, 128, 114], [256, 236, 188, 128]];
 
 function newState() {
   return {
     built: false,
     tms: 0, tr: 0,
-    u0: 0, v0: 0, ua: 0, va: 0,
-    load: 128, bil: 128, lean: 0, sun: 15,
-    ll: -1, lb: -1, ln: -1, ls: -1, la: -1, ek: 0, rk: 0,
-    sunX: 32, sunY: 92,
+    u0: 0, v0: 0, ua: 0, va: 0, su0: 500,
+    ll: -1, lb: -1, ln: -1, ls: -1, la: -1, ek: 0, rk: 0, wd: 1,
+    sunX: 32, sunY: 52,
     ev: 0, evc: 0, evt: 0, eva: 0,
   };
 }
@@ -237,13 +244,17 @@ export function setup(params) {
   buildTables();
   buildTile();
   lightTile(3, 72);
+  for (let i = 0; i < 256; i++) GN[i] = (vnoise(i, 0, 12, 21) * 3 + vnoise(i, 0, 40, 22)) >> 2;
+  GN[256] = GN[0];
+  for (let i = 0; i < 32; i++) GO[i] = hash(i, 7, 23) & 255;
   for (let x = 0; x < W; x++) {
     const n = vnoise((x * 4) & 255, 40, 8, 5) - 128;
-    GRP[x] = 3 + (n > 0 ? n >> 4 : n >> 5) + 4;
+    GRP[x] = 7 + (n > 0 ? n >> 4 : n >> 5);
   }
   const st = params.st;
   st.u0 = (rnd() & 0xffff) << 8;
   st.v0 = (rnd() & 0xffff) << 8;
+  for (let b = 0; b < 3; b++) GPH[b] = (rnd() & 0xffff) << 8;
   st.evc = 9000 + (rnd() % 8000);
   st.built = true;
 }
@@ -267,21 +278,21 @@ export function update(dt, input, params) {
   st.tms = (st.tms + ms) >>> 0;
   const t = st.tms;
 
-  // the rows: how wide a LED is in the dust, how it shears, how thick the wall is
+  // how wide a LED is in the dust, row by row
   if (bil !== st.lb) {
     const su0 = 200 + ((bil * 600) >> 8);
     st.su0 = su0;
-    let v = 0;
-    for (let y = HZ; y < H; y++) { SUR[y] = su0; }
+    for (let y = HZ; y < H; y++) SUR[y] = su0;
     for (let y = HZ - 1; y >= 0; y--) SUR[y] = (su0 * (256 + (((HZ - y) * 150 / HZ) | 0))) >> 8;
     VR[HZ] = 0;
     for (let y = HZ - 1; y >= 0; y--) VR[y] = VR[y + 1] - SUR[y];
     for (let y = HZ + 1; y < H; y++) VR[y] = VR[y - 1] + SUR[y];
     st.lb = bil;
-    v = 0;
   }
+  // the wind lays the wall over: the texture shears, and the top of the wall climbs on one side
   if (lean !== st.ln) {
     for (let y = 0; y < H; y++) UR[y] = y < HZ ? -((lean * (HZ - y) * 3) >> 2) : 0;
+    for (let x = 0; x < W; x++) ZBX[x] = ((x - 32) * lean * 5) >> 7;
     st.ln = lean;
   }
   if (load !== st.ll) {
@@ -315,6 +326,12 @@ export function update(dt, input, params) {
       SKG[y] = lg + (((CG - lg) * sun) >> 8);
       SKB[y] = lb + (((CB - lb) * sun) >> 8);
     }
+    for (let i = 0; i < 24; i++) {
+      const f = 256 - i * 10;
+      GCR[i] = 6 + ((SKR[HZ - 1] * f) >> 11);
+      GCG[i] = 3 + ((SKG[HZ - 1] * f) >> 11);
+      GCB[i] = 2 + ((SKB[HZ - 1] * f) >> 11);
+    }
     st.ls = sun;
   }
 
@@ -329,6 +346,14 @@ export function update(dt, input, params) {
   const du = (st.ua / 1000) | 0;
   st.ua -= du * 1000;
   st.u0 = (st.u0 + du) & 0xffffff;
+  // three sheets of dust race over the ground, the nearest fastest, all the way the wind blows
+  st.wd = wind < 0 ? -1 : 1;
+  for (let b = 0; b < 3; b++) {
+    GVA[b] += st.wd * GS[b] * GU[b] * ms;
+    const dg = (GVA[b] / 1000) | 0;
+    GVA[b] -= dg * 1000;
+    GPH[b] = (GPH[b] + dg) & 0xffffff;
+  }
   st.sunX = 32 + ((SIN[(Math.imul(t, 47) >>> 16) & 1023] * 10) >> 14);
   st.sunY = 54 - ((sun * 46) >> 8);
 
@@ -351,6 +376,16 @@ export function update(dt, input, params) {
   }
 }
 
+// the dust at a place in the tile, bilinear, Q8 texels
+function dustAt(uq, vq) {
+  const ix = (uq >> 8) & 255, iy = (vq >> 8) & 255;
+  const ix1 = (ix + 1) & 255, iy1 = (iy + 1) & 255;
+  const fx = uq & 255, fy = vq & 255;
+  const top = (TILE[iy * TN + ix] & 255) * (256 - fx) + (TILE[iy * TN + ix1] & 255) * fx;
+  const bot = (TILE[iy1 * TN + ix] & 255) * (256 - fx) + (TILE[iy1 * TN + ix1] & 255) * fx;
+  return (top * (256 - fy) + bot * fy) >> 16;
+}
+
 export function draw(display, params) {
   if (!params.st || !params.st.built) update(0, null, params);
   const st = params.st;
@@ -371,44 +406,59 @@ export function draw(display, params) {
     const zb = ZB[y];
     const dy2 = (y - sy) * (y - sy);
     const sr = SKR[y], sg = SKG[y], sb = SKB[y];
+    const top = 0;
     for (let x = 0; x < W; x++, uq += su) {
-      const ix = (uq >> 8) & 255;
-      const ix1 = (ix + 1) & 255;
-      const fx = uq & 255;
-      const w00 = TILE[r0 + ix], w10 = TILE[r0 + ix1], w01 = TILE[r1 + ix], w11 = TILE[r1 + ix1];
-      const dTop = (w00 & 255) * (256 - fx) + (w10 & 255) * fx;
-      const dBot = (w01 & 255) * (256 - fx) + (w11 & 255) * fx;
-      const eTop = ((w00 >>> 16) & 255) * (256 - fx) + ((w10 >>> 16) & 255) * fx;
-      const eBot = ((w01 >>> 16) & 255) * (256 - fx) + ((w11 >>> 16) & 255) * fx;
-      const d = (dTop * (256 - fy) + dBot * fy) >> 16;
-      const e = (eTop * (256 - fy) + eBot * fy) >> 16;
-      const gi = (DX2[x] + dy2) >> 1;
-      let dd = d + zb;
-      if (eva > 0 && gi < 1024) {
-        const ci = (DX2[x] + dy2) >> 2;
-        if (ci < 512) dd -= (CLR[ci] * eva) >> 7;
-      }
-      dd = dd < 0 ? 0 : dd > 255 ? 255 : dd;
-      const al = ALPHA[dd];
-      const rg = gi < 1024 ? 70 + ((GR[gi] * 186) >> 8) : 70;
-      let bi = 60 + (((e - 128) * ek) >> 6) + ((((RIM[dd] * rk) >> 8) * rg) >> 8);
-      bi = bi < 0 ? 0 : bi > 255 ? 255 : bi;
-      // behind the dust: sky, with the sun
-      let br = sr, bg = sg, bb = sb;
-      if (gi < 1024) {
-        const g = GL[gi];
-        br += (g * 255) >> 8;
-        bg += (g * 236) >> 8;
-        bb += (g * 190) >> 8;
-      }
-      const ag = 256 - al;
-      let r = (br * ag + RR[bi] * al) >> 8;
-      let g2 = (bg * ag + RG[bi] * al) >> 8;
-      let b2 = (bb * ag + RB[bi] * al) >> 8;
+      let r, g2, b2;
       if (y >= HZ + GRP[x]) {
-        r = 30;
-        g2 = 14;
-        b2 = 8;
+        // the ground, with a sheet of dust racing over it
+        const gy = y - HZ;
+        const band = gy >> 3;
+        const q = ((GPH[band] + x * GU[band]) & 0xffff) + (GO[gy >> 1] << 8);
+        const gq = q & 0xffff;
+        const gi0 = gq >> 8;
+        const gf = gq & 255;
+        const gn = (GN[gi0] * (256 - gf) + GN[gi0 + 1] * gf) >> 8;
+        let a = (gn - 110) * 3;
+        a = a < 0 ? 0 : a > 255 ? 255 : a;
+        a = (a * (70 + band * 45)) >> 8;
+        const ag = 256 - a;
+        r = (GCR[gy] * ag + RR[150] * a) >> 8;
+        g2 = (GCG[gy] * ag + RG[150] * a) >> 8;
+        b2 = (GCB[gy] * ag + RB[150] * a) >> 8;
+      } else {
+        const ix = (uq >> 8) & 255;
+        const ix1 = (ix + 1) & 255;
+        const fx = uq & 255;
+        const w00 = TILE[r0 + ix], w10 = TILE[r0 + ix1], w01 = TILE[r1 + ix], w11 = TILE[r1 + ix1];
+        const dTop = (w00 & 255) * (256 - fx) + (w10 & 255) * fx;
+        const dBot = (w01 & 255) * (256 - fx) + (w11 & 255) * fx;
+        const eTop = ((w00 >>> 16) & 255) * (256 - fx) + ((w10 >>> 16) & 255) * fx;
+        const eBot = ((w01 >>> 16) & 255) * (256 - fx) + ((w11 >>> 16) & 255) * fx;
+        const d = (dTop * (256 - fy) + dBot * fy) >> 16;
+        const e = (eTop * (256 - fy) + eBot * fy) >> 16;
+        const gi = (DX2[x] + dy2) >> 1;
+        let dd = d + zb + ZBX[x];
+        if (eva > 0 && gi < 1024) {
+          const ci = (DX2[x] + dy2) >> 2;
+          if (ci < 512) dd -= (CLR[ci] * eva) >> 7;
+        }
+        dd = dd < 0 ? 0 : dd > 255 ? 255 : dd;
+        const al = ALPHA[dd];
+        const rg = gi < 1024 ? 70 + ((GR[gi] * 186) >> 8) : 70;
+        let bi = 70 + (((e - 128) * ek) >> 6) + ((((RIM[dd] * rk) >> 8) * rg) >> 8) + ((HZ - y) >> 2);
+        bi = bi < 0 ? 0 : bi > 255 ? 255 : bi;
+        // behind the dust: sky, with the sun
+        let br = sr, bg = sg, bb = sb;
+        if (gi < 1024) {
+          const gl = GL[gi];
+          br += (gl * 255) >> 8;
+          bg += (gl * 236) >> 8;
+          bb += (gl * 190) >> 8;
+        }
+        const ag = 256 - al;
+        r = (br * ag + RR[bi] * al) >> 8;
+        g2 = (bg * ag + RG[bi] * al) >> 8;
+        b2 = (bb * ag + RB[bi] * al) >> 8;
       }
       const m = r > g2 ? (r > b2 ? r : b2) : g2 > b2 ? g2 : b2;
       if (m < 8) continue;
