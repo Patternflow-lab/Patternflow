@@ -113,7 +113,8 @@ bool built = false;
 uint32_t tr = 0u, tms = 0u, hs = 0u;
 int acc = 0;
 int arc = 128, look = 128, haze = 128, tint = 15;
-int palTint = -1;
+int palTint = -1, palKey = -1;
+int hdr[NC];
 int camE = 100;
 uint32_t head[NC];
 int32_t spd[NC];
@@ -454,6 +455,7 @@ void setup() {
   tms = 20000u + (rnd() % 20000u);
   built = true;
   palTint = -1;
+  palKey = -1;
   evc = 12000 + (int)(rnd() % 20000u);
   for (int i = 0; i < 400; i++) step();
 }
@@ -484,7 +486,7 @@ void update(float dt, const InputFrame& input) {
 static void palette() {
   const int h0 = (100 + (tint * 1380) / 256) % 1536;
   for (int c = 0; c < NC; c++) {
-    const int h = (h0 + c * 700) % 1536;
+    const int h = (h0 + c * 700 + hdr[c] + 1536) % 1536;
     int col[3];
     hsv(h, c == 0 ? 215 : 190, 255, col);
     const int white[3] = {255, 252, 244};
@@ -627,8 +629,15 @@ static void prep() {
       CX2t[c * FRAME_W + x] = (rr * rr) >> 12;
     }
   }
-  if (palTint != tint) {
+  // each cone's hue wanders a little, so the room is never quite the colour it was
+  const int hr0 = (((wander(t, 72, 19000u, hs) - 128) * 140) >> 7) & ~7;
+  const int hr1 = (((wander(t, 73, 23000u, hs) - 128) * 140) >> 7) & ~7;
+  const int hk = (hr0 + 256) * 512 + (hr1 + 256);
+  if (palTint != tint || palKey != hk) {
     palTint = tint;
+    palKey = hk;
+    hdr[0] = hr0;
+    hdr[1] = hr1;
     palette();
   }
   motes(C, S);

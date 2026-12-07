@@ -322,7 +322,7 @@ function newState() {
     built: false,
     tus: 0, tms: 0, tr: 0, acc: 0, fl: 0, hs: 0,
     arc: 128, look: 128, haze: 128, tint: 15,
-    pal: -1, e: 100,
+    pal: -1, e: 100, hdr: new Int32Array(NC), hrk: -1,
     head: new Uint32Array(NC),
     spd: new Int32Array(NC),
     len: new Int32Array(NC), // Q16 of a turn
@@ -468,7 +468,7 @@ export function update(dt, input, params) {
 function palette(st) {
   const h0 = (100 + Math.floor((st.tint * 1380) / 256)) % 1536;
   for (let c = 0; c < NC; c++) {
-    const h = (h0 + c * 700) % 1536;
+    const h = (h0 + c * 700 + st.hdr[c] + 1536) % 1536;
     const col = hsv(h, c === 0 ? 215 : 190, 255);
     const white = [255, 252, 244];
     const stops = [
@@ -569,8 +569,15 @@ function prep(st) {
       CX2t[c * W + x] = (rr * rr) >> 12;
     }
   }
-  if (st.pal !== st.tint) {
+  // each cone's hue wanders a little, so the room is never quite the colour it was
+  const hr0 = (((wander(t, 72, 19000, hs) - 128) * 140) >> 7) & ~7;
+  const hr1 = (((wander(t, 73, 23000, hs) - 128) * 140) >> 7) & ~7;
+  const hk = (hr0 + 256) * 512 + (hr1 + 256);
+  if (st.pal !== st.tint || st.hrk !== hk) {
     st.pal = st.tint;
+    st.hrk = hk;
+    st.hdr[0] = hr0;
+    st.hdr[1] = hr1;
     palette(st);
   }
   motes(st, C, S);
