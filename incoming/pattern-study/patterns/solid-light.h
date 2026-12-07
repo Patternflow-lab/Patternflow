@@ -89,6 +89,8 @@ int32_t AXq[NC], AYq[NC], CYq[NC], RXq[NC], RYq[NC], FBc[NC], KH[NC], HQ[NC], GA
 int16_t YQt[NC * FRAME_H];
 uint8_t ACT[NC * FRAME_H];
 int32_t ROWI[NC * FRAME_W];
+int16_t RLO[FRAME_H];  // first and last column written in each row of FB
+int16_t RHI[FRAME_H];
 int32_t GBMIN[NC];
 int32_t KRt[NC * FRAME_H];
 int16_t UMYt[NC * FRAME_H];
@@ -644,8 +646,10 @@ void draw() {
   const int oy = (int)((0u - (tms >> 8)) & 63u);
   const int faK = fa;
   const int hd0 = (int)(head[0] >> 20), hd1 = (int)(head[1] >> 20);
+  for (int i = 0; i < FRAME_W * FRAME_H * 3; i++) FB[i] = 0;
   for (int y = 0; y < FRAME_H; y++) {
     for (int i = 0; i < NC * FRAME_W; i++) ROWI[i] = 0;
+    int lo = FRAME_W, hi = -1;
     for (int c = 0; c < NC; c++) {
       const int yo = c * FRAME_H + y;
       const int ro = c * FRAME_W;
@@ -658,6 +662,8 @@ void draw() {
         int xb = ((axq + um + 192) >> 4) + 1;
         xa = xa < 0 ? 0 : xa;
         xb = xb > FRAME_W - 1 ? FRAME_W - 1 : xb;
+        if (xa < lo) lo = xa;
+        if (xb > hi) hi = xb;
         const int gain = GAIN[c];
         const int kh = KH[c];
         const int hq = HQ[c];
@@ -725,17 +731,23 @@ void draw() {
             nsp = 2;
           }
         }
+        int lx = -9, lphi = 0;
         for (int sp = 0; sp < nsp; sp++) {
           int xs = sp == 0 ? s0 : s1;
           int xe = sp == 0 ? e0 : e1;
           xs = xs < 0 ? 0 : xs;
           xe = xe > FRAME_W - 1 ? FRAME_W - 1 : xe;
+          if (xs < lo) lo = xs;
+          if (xe > hi) hi = xe;
           for (int x = xs; x <= xe; x++) {
             const int f = CX2t[c * FRAME_W + x] + ry2;
             if (f > 4096 - fb && f < 4096 + fb) {
               const int Xq = x * 16 + 8 - axq;
               const int dyu = AYq[c] - (y * 16 + 8) - CYq[c];
-              const int phi = iang(-dyu * rxq, Xq * RYq[c]);
+              // the LED to the right of one just worked out takes its angle
+              const int phi = (x & 1) != 0 && x == lx + 1 ? lphi : iang(-dyu * rxq, Xq * RYq[c]);
+              lx = x;
+              lphi = phi;
               const int w = ARCP[c * 256 + (((hd - phi) & 4095) >> 4)];
               const int dd = ((f - 4096) * RGF[c * 256 + (phi >> 4)]) >> 16;
               const int ad = dd < 0 ? -dd : dd;
@@ -745,15 +757,12 @@ void draw() {
         }
       }
     }
-    int o = y * FRAME_W * 3;
-    for (int x = 0; x < FRAME_W; x++, o += 3) {
+    RLO[y] = (int16_t)lo;
+    RHI[y] = (int16_t)hi;
+    int o = (y * FRAME_W + (lo < 0 ? 0 : lo)) * 3;
+    for (int x = lo; x <= hi; x++, o += 3) {
       const int i0 = ROWI[x], i1 = ROWI[FRAME_W + x];
-      if ((i0 | i1) == 0) {
-        FB[o] = 0;
-        FB[o + 1] = 0;
-        FB[o + 2] = 0;
-        continue;
-      }
+      if ((i0 | i1) == 0) continue;
       const int t0 = TONE[(i0 >> 1) > 1023 ? 1023 : i0 >> 1];
       const int t1 = TONE[(i1 >> 1) > 1023 ? 1023 : i1 >> 1];
       const int r = PAL[t0 * 3] + PAL[768 + t1 * 3];
@@ -779,6 +788,8 @@ void draw() {
         v = v > 255 ? 255 : v;
         const int o = (y * FRAME_W + x) * 3;
         const int p = c * 768 + v * 3;
+        if (x < RLO[y]) RLO[y] = (int16_t)x;
+        if (x > RHI[y]) RHI[y] = (int16_t)x;
         const int r = FB[o] + PAL[p], g = FB[o + 1] + PAL[p + 1], b = FB[o + 2] + PAL[p + 2];
         FB[o] = (uint8_t)(r > 255 ? 255 : r);
         FB[o + 1] = (uint8_t)(g > 255 ? 255 : g);
@@ -800,6 +811,8 @@ void draw() {
         const int wgt = ((k & 1 ? fx : 16 - fx) * (k >> 1 ? fy : 16 - fy));
         const int o = (qy * FRAME_W + qx) * 3;
         const int p = c * 768 + v * 3;
+        if (qx < RLO[qy]) RLO[qy] = (int16_t)qx;
+        if (qx > RHI[qy]) RHI[qy] = (int16_t)qx;
         const int r = FB[o] + ((PAL[p] * wgt * 2) >> 8), g = FB[o + 1] + ((PAL[p + 1] * wgt * 2) >> 8), b = FB[o + 2] + ((PAL[p + 2] * wgt * 2) >> 8);
         FB[o] = (uint8_t)(r > 255 ? 255 : r);
         FB[o + 1] = (uint8_t)(g > 255 ? 255 : g);
@@ -808,8 +821,9 @@ void draw() {
     }
   }
   for (int y = 0; y < FRAME_H; y++) {
-    int f = y * FRAME_W * 3;
-    for (int x = 0; x < FRAME_W; x++, f += 3) PFCanvas::setPixel(x, y, FB[f], FB[f + 1], FB[f + 2]);
+    int f = (y * FRAME_W + RLO[y]) * 3;
+    for (int x = RLO[y]; x <= RHI[y]; x++, f += 3)
+      if ((FB[f] | FB[f + 1] | FB[f + 2]) != 0) PFCanvas::setPixel(x, y, FB[f], FB[f + 1], FB[f + 2]);
   }
   PFCanvas::present();
 }

@@ -161,6 +161,8 @@ const GAIN = new Int32Array(NC);
 const YQt = new Int32Array(NC * H);
 const ACT = new Uint8Array(NC * H);
 const ROWI = new Int32Array(NC * W);
+const RLO = new Int32Array(H); // first and last column written in each row of FB
+const RHI = new Int32Array(H);
 const GBMIN = new Int32Array(NC);
 const KRt = new Int32Array(NC * H);
 const UMYt = new Int32Array(NC * H);
@@ -616,8 +618,10 @@ export function draw(display, params) {
   const oy = (-(st.tms >>> 8)) & 63;
   const fa = st.fa;
   const hd0 = st.head[0] >>> 20, hd1 = st.head[1] >>> 20;
+  FB.fill(0);
   for (let y = 0; y < H; y++) {
     ROWI.fill(0);
+    let lo = W, hi = -1;
     for (let c = 0; c < NC; c++) {
       const yo = c * H + y;
       const ro = c * W;
@@ -630,6 +634,8 @@ export function draw(display, params) {
         let xb = ((axq + um + 192) >> 4) + 1;
         xa = xa < 0 ? 0 : xa;
         xb = xb > W - 1 ? W - 1 : xb;
+        if (xa < lo) lo = xa;
+        if (xb > hi) hi = xb;
         const gain = GAIN[c];
         const kh = KH[c];
         const hq = HQ[c];
@@ -695,17 +701,23 @@ export function draw(display, params) {
             nsp = 1;
           } else nsp = 2;
         }
+        let lx = -9, lphi = 0;
         for (let sp = 0; sp < nsp; sp++) {
           let xs = sp === 0 ? s0 : s1;
           let xe = sp === 0 ? e0 : e1;
           xs = xs < 0 ? 0 : xs;
           xe = xe > W - 1 ? W - 1 : xe;
+          if (xs < lo) lo = xs;
+          if (xe > hi) hi = xe;
           for (let x = xs; x <= xe; x++) {
             const f = CX2t[c * W + x] + ry2;
             if (f > 4096 - fb && f < 4096 + fb) {
               const Xq = x * 16 + 8 - axq;
               const dyu = AYq[c] - (y * 16 + 8) - CYq[c];
-              const phi = iang(-dyu * rxq, Xq * RYq[c]);
+              // the LED to the right of one just worked out takes its angle
+              const phi = (x & 1) !== 0 && x === lx + 1 ? lphi : iang(-dyu * rxq, Xq * RYq[c]);
+              lx = x;
+              lphi = phi;
               const w = ARCP[c * 256 + (((hd - phi) & 4095) >> 4)];
               const dd = ((f - 4096) * RGF[c * 256 + (phi >> 4)]) >> 16;
               const ad = dd < 0 ? -dd : dd;
@@ -715,15 +727,12 @@ export function draw(display, params) {
         }
       }
     }
-    let o = y * W * 3;
-    for (let x = 0; x < W; x++, o += 3) {
+    RLO[y] = lo;
+    RHI[y] = hi;
+    let o = (y * W + (lo < 0 ? 0 : lo)) * 3;
+    for (let x = lo; x <= hi; x++, o += 3) {
       const i0 = ROWI[x], i1 = ROWI[W + x];
-      if ((i0 | i1) === 0) {
-        FB[o] = 0;
-        FB[o + 1] = 0;
-        FB[o + 2] = 0;
-        continue;
-      }
+      if ((i0 | i1) === 0) continue;
       const t0 = TONE[(i0 >> 1) > 1023 ? 1023 : i0 >> 1];
       const t1 = TONE[(i1 >> 1) > 1023 ? 1023 : i1 >> 1];
       const r = PAL[t0 * 3] + PAL[768 + t1 * 3];
@@ -749,6 +758,8 @@ export function draw(display, params) {
         v = v > 255 ? 255 : v;
         const o = (y * W + x) * 3;
         const p = c * 768 + v * 3;
+        if (x < RLO[y]) RLO[y] = x;
+        if (x > RHI[y]) RHI[y] = x;
         const r = FB[o] + PAL[p], g = FB[o + 1] + PAL[p + 1], b = FB[o + 2] + PAL[p + 2];
         FB[o] = r > 255 ? 255 : r;
         FB[o + 1] = g > 255 ? 255 : g;
@@ -770,6 +781,8 @@ export function draw(display, params) {
         const wgt = ((k & 1 ? fx : 16 - fx) * (k >> 1 ? fy : 16 - fy));
         const o = (qy * W + qx) * 3;
         const p = c * 768 + v * 3;
+        if (qx < RLO[qy]) RLO[qy] = qx;
+        if (qx > RHI[qy]) RHI[qy] = qx;
         const r = FB[o] + ((PAL[p] * wgt * 2) >> 8), g = FB[o + 1] + ((PAL[p + 1] * wgt * 2) >> 8), b = FB[o + 2] + ((PAL[p + 2] * wgt * 2) >> 8);
         FB[o] = r > 255 ? 255 : r;
         FB[o + 1] = g > 255 ? 255 : g;
@@ -778,7 +791,7 @@ export function draw(display, params) {
     }
   }
   for (let y = 0; y < H; y++) {
-    let f = y * W * 3;
-    for (let x = 0; x < W; x++, f += 3) display.setPixel(x, y, FB[f], FB[f + 1], FB[f + 2]);
+    let f = (y * W + RLO[y]) * 3;
+    for (let x = RLO[y]; x <= RHI[y]; x++, f += 3) if ((FB[f] | FB[f + 1] | FB[f + 2]) !== 0) display.setPixel(x, y, FB[f], FB[f + 1], FB[f + 2]);
   }
 }
