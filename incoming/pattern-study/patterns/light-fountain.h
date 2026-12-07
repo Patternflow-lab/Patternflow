@@ -563,7 +563,11 @@ void draw() {
     PGX[x] = s > 255 ? 255 : s;
   }
   const uint32_t tq = tms >> 2;
-  const int wr = ((sr * 64) >> 8) + 20, wg = ((sg2 * 102) >> 8) + 80, wb = ((sb * 77) >> 8) + 160;
+  // the teal of the water gives way to the lamp's own colour as Tint rises
+  const int gq = ((gelI * gelI) >> 8) > 256 ? 256 : ((gelI * gelI) >> 8);
+  const int wr = ((((sr * 64) >> 8) + 20) * (256 - gq) + ((sr * 230) >> 8) * gq) >> 8;
+  const int wg = ((((sg2 * 102) >> 8) + 80) * (256 - gq) + ((sg2 * 230) >> 8) * gq) >> 8;
+  const int wb = ((((sb * 77) >> 8) + 160) * (256 - gq) + ((sb * 230) >> 8) * gq) >> 8;
   for (int y = WL + 1; y < FRAME_H; y++) {
     const int d = y - WL;
     RLO[y] = 0;

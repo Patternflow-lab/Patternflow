@@ -534,7 +534,11 @@ export function draw(display, params) {
     PGX[x] = s > 255 ? 255 : s;
   }
   const tq = t >>> 2;
-  const wr = ((sr * 64) >> 8) + 20, wg = ((sg * 102) >> 8) + 80, wb = ((sb * 77) >> 8) + 160;
+  // the teal of the water gives way to the lamp's own colour as Tint rises
+  const gq = Math.min(256, (st.gel * st.gel) >> 8);
+  const wr = ((((sr * 64) >> 8) + 20) * (256 - gq) + ((sr * 230) >> 8) * gq) >> 8;
+  const wg = ((((sg * 102) >> 8) + 80) * (256 - gq) + ((sg * 230) >> 8) * gq) >> 8;
+  const wb = ((((sb * 77) >> 8) + 160) * (256 - gq) + ((sb * 230) >> 8) * gq) >> 8;
   for (let y = WL + 1; y < H; y++) {
     const d = y - WL;
     RLO[y] = 0;
