@@ -57,15 +57,22 @@ const PLP = new Uint8Array(24); // a dart leader's kick by age
 const RAMPH = new Uint8Array(768); // hot: white through pink to red
 const RAMPB = new Uint8Array(768); // cold: the leader and the streamers
 const RAMPA = new Uint8Array(768); // the air the strike lights
+const RAMPC = new Uint8Array(768); // the same air a shade toward blue, that the sky leans to
 const CLA = new Uint8Array(1024 * 56); // cloud, lower and ragged
 const CLB = new Uint8Array(768 * 56); // cloud, high and broad
 const RT = new Uint8Array(W * 128); // rain
 const BB = new Uint16Array(W * H); // the bolt of this frame: light in the low byte, 256 when hot
 const LG = new Uint16Array(LGW * LGH); // light the strike puts into the air, per coarse cell
 const LG2 = new Uint16Array(LGW * LGH);
-const LSX = new Int16Array(5); // light sources the lake mirrors: x in Q4 and strength
-const LSA = new Int16Array(5);
-const SKT = new Uint8Array(64); // a reflected streak across, 1/2 LED steps
+const LSX = new Int16Array(11); // light sources the lake mirrors: x in Q4 and strength
+const LSA = new Int16Array(11);
+const SKT = new Uint8Array(64); // a reflected streak across, 1 LED steps
+const CBM = new Uint8Array(64); // a storm cell's downpour across, 2 LED steps
+const RG = new Int16Array(64); // rain gain per column, from the cells
+const NC = 5;
+const CKX = [2165, 1266, 3532, 1637, 1001, 2486, 754, 1814, 2918, 1137]; // cell drift, 2^26 / period in ms
+const CKY = [754, 1814, 2918, 1099, 1523];
+const CKA = [1471, 2377, 1777, 1013, 2113];
 
 // ---- the strike: segments and tips ----
 const SX0 = new Int16Array(NS);
@@ -157,6 +164,8 @@ function setPalette(st) {
     k = lerpKeys(AIRK, i);
     hsvTo(dh(k[0]) + sh, k[1], k[2]);
     RAMPA[i * 3] = CR; RAMPA[i * 3 + 1] = CG; RAMPA[i * 3 + 2] = CB;
+    hsvTo(dh(k[0] - 30) + sh, k[1], k[2]);
+    RAMPC[i * 3] = CR; RAMPC[i * 3 + 1] = CG; RAMPC[i * 3 + 2] = CB;
   }
   st.pal = st.hue;
 }
@@ -207,8 +216,9 @@ function build(seed) {
     GKT[i] = f > 0 ? Math.floor(255 * f * f + 0.5) : 0;
   }
   for (let i = 0; i < 64; i++) {
-    const f = 1 - i / 40;
+    const f = 1 - i / 14;
     SKT[i] = f > 0 ? Math.floor(255 * f * f + 0.5) : 0;
+    CBM[i] = Math.floor(255 * Math.exp(-((i * i) / 32)) + 0.5);
   }
   for (let i = 0; i < 64; i++) LDP[i] = Math.floor(84 + 171 * Math.exp(-(i * 32) / 90) + 0.5);
   for (let i = 0; i < 32; i++) STP[i] = Math.floor(150 * Math.exp(-(i * 32) / 110) + 0.5);
@@ -260,7 +270,7 @@ function newState() {
     pocket: 0, tgm: 0, tgx: 0, tgy: 0, y0: 0, tc: 0, rk: [0, 0, 0], ra: [0, 0, 0], nr: 0,
     icT: 0, icX: 0, icY: 0, icA: 0, icD: 0, icT2: 0, icX2: 0, icY2: 0, icA2: 0, icD2: 0,
     inten: 128, lead: 0, stream: [0, 0, 0],
-    icT0: [-9999, -9999], icX: [0, 0], icY: [0, 0], icA: [0, 0], icD: [200, 200], icNext: 900,
+    icT0: [-9999, -9999, -9999], icX: [0, 0, 0], icY: [0, 0, 0], icA: [0, 0, 0], icD: [200, 200, 200], icNext: 900,
   };
 }
 
@@ -437,15 +447,15 @@ function world(st, ms) {
   // the storm swells and ebbs
   st.inten = 128 + ((SIN[(Math.imul(t, 447) >>> 16) & 1023] * 70) >> 14) + ((SIN[(Math.imul(t, 289) >>> 16) & 1023] * 45) >> 14);
   if (t >= st.icNext) {
-    const e = st.icT0[0] + st.icD[0] <= t ? 0 : st.icT0[1] + st.icD[1] <= t ? 1 : -1;
+    const e = st.icT0[0] + st.icD[0] <= t ? 0 : st.icT0[1] + st.icD[1] <= t ? 1 : st.icT0[2] + st.icD[2] <= t ? 2 : -1;
     if (e >= 0) {
       st.icT0[e] = t;
       st.icX[e] = rnd() & 1023;
-      st.icY[e] = (rnd() & 3) === 0 ? 1000 + (rnd() % 480) : 160 + (rnd() % 560);
-      st.icA[e] = 90 + (rnd() % 120);
-      st.icD[e] = 320 + (rnd() % 800);
+      st.icY[e] = 100 + (rnd() % 460);
+      st.icA[e] = 150 + (rnd() % 170);
+      st.icD[e] = 400 + (rnd() % 1000);
     }
-    st.icNext = t + 300 + ((255 - st.inten) * 3) + (rnd() % 1100);
+    st.icNext = t + 200 + ((255 - st.inten) * 2) + (rnd() % 600);
   }
   if (st.phase === 0) {
     if (t >= st.next) startLeader(st, t);
@@ -648,8 +658,32 @@ export function draw(display, params) {
       }
     }
   }
+  // storm cells: slow wandering glows in the cloud, each with a downpour under it
+  for (let x = 0; x < 64; x++) RG[x] = 40;
+  for (let c = 0; c < NC; c++) {
+    const cxq = 512 + ((SIN[(Math.imul(t, CKX[c]) >>> 16) & 1023] * 300) >> 14) + ((SIN[(Math.imul(t, CKX[c + NC]) >>> 16) & 1023] * 200) >> 14);
+    const cyq = 220 + ((SIN[(Math.imul(t, CKY[c]) >>> 16) & 1023] * 150) >> 14);
+    const ca = 40 + (st.inten >> 4) + ((SIN[(Math.imul(t, CKA[c]) >>> 16) & 1023] * 45) >> 14);
+    LSX[6 + c] = cxq;
+    LSA[6 + c] = ca;
+    const gx = cxq >> 6, gy = cyq >> 6;
+    for (let cy = gy - 4; cy <= gy + 4; cy++) {
+      if (cy < 0 || cy >= LGH) continue;
+      for (let cx = gx - 4; cx <= gx + 4; cx++) {
+        if (cx < 0 || cx >= LGW) continue;
+        const dd = (cx - gx) * (cx - gx) + (cy - gy) * (cy - gy);
+        if (dd > 24) continue;
+        LG[cy * LGW + cx] += (ca * GKT[(dd * 5) >> 1]) >> 5;
+      }
+    }
+    for (let x = 0; x < 64; x++) {
+      const k = (x * 16 + 8 - cxq) >> 5;
+      const kk = k < 0 ? -k : k;
+      if (kk < 40) RG[x] += (CBM[kk] * ca) >> 6;
+    }
+  }
   // flickers inside the cloud
-  for (let e = 0; e < 2; e++) {
+  for (let e = 0; e < 3; e++) {
     const age = t - st.icT0[e];
     LSA[3 + e] = 0;
     if (age < 0 || age >= st.icD[e]) continue;
@@ -658,11 +692,11 @@ export function draw(display, params) {
     LSX[3 + e] = st.icX[e];
     LSA[3 + e] = a;
     const gx = st.icX[e] >> 6, gy = st.icY[e] >> 6;
-    for (let cy = gy - 2; cy <= gy + 2; cy++) {
+    for (let cy = gy - 1; cy <= gy + 1; cy++) {
       if (cy < 0 || cy >= LGH) continue;
-      for (let cx = gx - 2; cx <= gx + 2; cx++) {
+      for (let cx = gx - 3; cx <= gx + 3; cx++) {
         if (cx < 0 || cx >= LGW) continue;
-        const dd = (cx - gx) * (cx - gx) + (cy - gy) * (cy - gy);
+        const dd = (cx - gx) * (cx - gx) + 4 * (cy - gy) * (cy - gy); // a flash inside the cloud runs sideways
         LG[cy * LGW + cx] += (a * GKT[dd * 4 > 63 ? 63 : dd * 4]) >> 3;
       }
     }
@@ -706,6 +740,7 @@ export function draw(display, params) {
       }
     }
   }
+  const wm = 128 + ((SIN[(Math.imul(t, 1099) >>> 16) & 1023] * 120) >> 14); // the sky leans violet or blue over a minute
   const o1 = st.ox1 >> 8, o2 = st.ox2 >> 8;
   const rya = st.rya >> 8, ryb = st.ryb >> 8;
   const slant = (st.wind * 40) >> 7; // 1/256 LED across per row
@@ -716,6 +751,9 @@ export function draw(display, params) {
     if (gy0 < 0) { gy0 = 0; fy = 0; }
     if (gy0 >= LGH - 1) { gy0 = LGH - 2; fy = 63; }
     const r0 = gy0 * LGW, r1 = r0 + LGW;
+    // the cloud shears and rolls: each row slides by its own slow wave
+    const sw1 = 1024 + ((SIN[((y * 29) + (t >> 5)) & 1023] * 10) >> 14);
+    const sw2 = 768 + ((SIN[((y * 43) + 300 - (t >> 6)) & 1023] * 8) >> 14);
     for (let x = 0; x < W; x++) {
       const gxq = x * 16 + 8 - 32;
       let gx0 = gxq >> 6;
@@ -730,8 +768,8 @@ export function draw(display, params) {
         // cloud
         let v = 0;
         if (y < 56) {
-          const a = CLA[y * 1024 + ((x + o1) & 1023)];
-          const b = CLB[y * 768 + ((x + o2) % 768)];
+          const a = CLA[y * 1024 + ((x + o1 + sw1) & 1023)];
+          const b = CLB[y * 768 + ((x + o2 + sw2) % 768)];
           v = a > b ? a : (b * 3) >> 2;
         }
         // rain
@@ -740,19 +778,22 @@ export function draw(display, params) {
         const rf = RT[((y * 3 + ryb + 37) & 127) * W + ((rx + 23) & 63)];
         const cu = CLB[(((y >> 2) + 8) & 31) * 768 + (((x >> 1) + (st.ox2 >> 11) + 200) % 768)];
         let air = (((rn * 3 + rf * 2) >> 3) * (64 + (cu >> 1))) >> 8;
+        air = (air * RG[x]) >> 7;
+        if (air > 255) air = 255;
         // material times light
         const cloud = (v * (190 + (lit >> 1))) >> 8;
-        const rain = (air * (100 + lit)) >> 8;
-        let m = cloud + rain + (lit >> 3);
+        const rain = (air * (90 + lit + (lit >> 1))) >> 8;
+        let m = cloud + rain + (lit >> 2);
         if (m > 255) m = 255;
         r = RAMPA[m * 3]; g = RAMPA[m * 3 + 1]; bl = RAMPA[m * 3 + 2];
+        r += ((RAMPC[m * 3] - r) * wm) >> 8; g += ((RAMPC[m * 3 + 1] - g) * wm) >> 8; bl += ((RAMPC[m * 3 + 2] - bl) * wm) >> 8;
       } else {
         // the lake: it takes the light and mirrors the bolt
         let m = 6 + (lit >> 1);
         if (y < HZ + 3) m += lit >> 1;
-        const rp = 128 + (SIN[(y * 47 + x * 5 + (t >> 4)) & 1023] >> 7);
+        const rp = 150 + (SIN[(y * 89 + (t >> 3)) & 1023] >> 8) + (SIN[(x * 53 + y * 11 + (t >> 4)) & 1023] >> 8);
         let sk = 0;
-        for (let q = 0; q < 5; q++) {
+        for (let q = 0; q < 11; q++) {
           if (LSA[q] < 8) continue;
           const dxq = (x * 16 + 8 - LSX[q]) >> 3;
           const k = (dxq < 0 ? -dxq : dxq) >> 1;
@@ -761,6 +802,7 @@ export function draw(display, params) {
         m += (sk * rp) >> 8;
         if (m > 255) m = 255;
         r = RAMPA[m * 3]; g = RAMPA[m * 3 + 1]; bl = RAMPA[m * 3 + 2];
+        r += ((RAMPC[m * 3] - r) * wm) >> 8; g += ((RAMPC[m * 3 + 1] - g) * wm) >> 8; bl += ((RAMPC[m * 3 + 2] - bl) * wm) >> 8;
         const yr = 2 * HZ - y;
         if (yr > 0) {
           const rip = (SIN[((y * 37) + (t >> 4)) & 1023] * 2) >> 14;
