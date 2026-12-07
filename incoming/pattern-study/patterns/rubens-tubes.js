@@ -66,9 +66,9 @@ const KER = [1, 3, 6, 8, 6, 3, 1]; // light spread along a pipe
 const RATIO = [256, 335, 194]; // each pipe's lowest mode against the first, Q8
 const SALT = [
   // base, core, mid, tip, end colours of a salt flame: copper, strontium, potassium
-  [[96, 206, 255], [196, 255, 204], [72, 232, 92], [30, 172, 82], [10, 92, 52]],
-  [[150, 104, 255], [255, 176, 168], [255, 44, 54], [204, 18, 42], [100, 6, 26]],
-  [[176, 146, 255], [244, 214, 255], [194, 124, 255], [134, 74, 232], [70, 32, 142]],
+  [[96, 206, 255], [176, 255, 196], [56, 190, 76], [22, 120, 58], [8, 56, 34]],
+  [[150, 104, 255], [255, 160, 150], [250, 40, 50], [170, 12, 34], [76, 4, 20]],
+  [[176, 146, 255], [236, 206, 255], [170, 108, 255], [112, 58, 190], [52, 24, 108]],
 ];
 const GAS = [[60, 100, 255], [255, 232, 150], [255, 150, 32], [236, 72, 14], [120, 16, 4]];
 const PAL = new Uint8Array(NT * 16 * 32 * 3); // tube, height up the flame, brightness
@@ -139,6 +139,7 @@ function build() {
     if (k < 8) hw = 12 + ((k * 5) >> 2);
     else hw = 22 - (((k - 8) * (k - 8) * 20) >> 11);
     hw = hw < 5 ? 5 : hw;
+    hw = (hw * 295) >> 8;
     HWT[k] = hw;
     INVHW[k] = Math.floor(65536 / hw);
   }
@@ -456,7 +457,9 @@ export function draw(display, params) {
     }
   }
 
-  // flames
+  // flames, a little wider the more salt is in them
+  const wf = 1024 + st.salt;
+  const isc = Math.floor(1048576 / wf);
   for (let t = 0; t < NT; t++) {
     const yb = YOFF + t * BH + FBASE;
     for (let j = 0; j < NF; j++) {
@@ -482,8 +485,8 @@ export function draw(display, params) {
         const tt = ty >> 2;
         const sway = (swing * ((ty * ty) >> 8)) >> 8;
         const cq = cxQ4 + sway;
-        const hw = HWT[tt];
-        const inv = INVHW[tt];
+        const hw = (HWT[tt] * wf) >> 10;
+        const inv = (INVHW[tt] * isc) >> 10;
         const ix = (cq - 16 * 2) >> 4;
         const tap = TAPER[tt];
         for (let x = ix; x <= ix + 4; x++) {

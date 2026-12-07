@@ -71,9 +71,9 @@ int32_t EXL[NE];
 static const int KER[7] = {1, 3, 6, 8, 6, 3, 1};
 static const int RATIO[NT] = {256, 335, 194};
 static const int SALT[NT][5][3] = {
-    {{96, 206, 255}, {196, 255, 204}, {72, 232, 92}, {30, 172, 82}, {10, 92, 52}},
-    {{150, 104, 255}, {255, 176, 168}, {255, 44, 54}, {204, 18, 42}, {100, 6, 26}},
-    {{176, 146, 255}, {244, 214, 255}, {194, 124, 255}, {134, 74, 232}, {70, 32, 142}},
+    {{96, 206, 255}, {176, 255, 196}, {56, 190, 76}, {22, 120, 58}, {8, 56, 34}},
+    {{150, 104, 255}, {255, 160, 150}, {250, 40, 50}, {170, 12, 34}, {76, 4, 20}},
+    {{176, 146, 255}, {236, 206, 255}, {170, 108, 255}, {112, 58, 190}, {52, 24, 108}},
 };
 static const int GAS[5][3] = {{60, 100, 255}, {255, 232, 150}, {255, 150, 32}, {236, 72, 14}, {120, 16, 4}};
 static const int PAL_ROWS[5] = {128, 92, 62, 38, 20};
@@ -173,6 +173,7 @@ static void build() {
     if (k < 8) hw = 12 + ((k * 5) >> 2);
     else hw = 22 - (((k - 8) * (k - 8) * 20) >> 11);
     hw = hw < 5 ? 5 : hw;
+    hw = (hw * 295) >> 8;
     HWT[k] = (uint8_t)hw;
     INVHW[k] = (uint16_t)(65536 / hw);
   }
@@ -481,7 +482,9 @@ void draw() {
     }
   }
 
-  // flames
+  // flames, a little wider the more salt is in them
+  const int wf = 1024 + salt;
+  const int isc = 1048576 / wf;
   for (int t = 0; t < NT; t++) {
     const int yb = YOFF + t * BH + FBASE;
     for (int j = 0; j < NF; j++) {
@@ -507,8 +510,8 @@ void draw() {
         const int tt = ty >> 2;
         const int sway = (swing * ((ty * ty) >> 8)) >> 8;
         const int cq = cxQ4 + sway;
-        const int hw = HWT[tt];
-        const int inv = INVHW[tt];
+        const int hw = (HWT[tt] * wf) >> 10;
+        const int inv = (INVHW[tt] * isc) >> 10;
         const int ix = (cq - 16 * 2) >> 4;
         const int tap = TAPER[tt];
         for (int x = ix; x <= ix + 4; x++) {
