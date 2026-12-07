@@ -545,7 +545,7 @@ void draw() {
     if (y + 1 >= 0 && y + 1 < H && SPK[(y + 1) * W + x] < (b >> 1)) SPK[(y + 1) * W + x] = (uint8_t)(b >> 1);
   }
   // the hot air the light comes up through
-  hza = 90 + ((draft * 180) >> 8);
+  hza = 120 + ((draft * 180) >> 8);
   p1 = f1 >> 12;
   p2 = f2 >> 12;
   o1x = (32 + ((SIN[hx >> 22] * 6) >> 14)) & 63;

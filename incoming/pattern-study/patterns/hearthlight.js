@@ -479,7 +479,7 @@ export function draw(display, params) {
     if (y + 1 >= 0 && y + 1 < H && SPK[(y + 1) * W + x] < (b >> 1)) SPK[(y + 1) * W + x] = b >> 1;
   }
   // the hot air the light comes up through
-  const hza = 90 + ((st.draft * 180) >> 8);
+  const hza = 120 + ((st.draft * 180) >> 8);
   GR.p1 = st.f1 >> 12;
   GR.p2 = st.f2 >> 12;
   GR.o1x = (32 + ((SIN[st.hx >>> 22] * 6) >> 14)) & 63;
