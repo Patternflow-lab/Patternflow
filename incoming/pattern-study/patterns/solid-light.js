@@ -535,7 +535,7 @@ function prep(st) {
     SILW[c * 2] = ARCP[ao + (((head - SILA[c * 2]) & 4095) >> 4)];
     SILW[c * 2 + 1] = ARCP[ao + (((head - SILA[c * 2 + 1]) & 4095) >> 4)];
     // haze lifts the sheets; the one that is surging is a touch brighter
-    GAIN[c] = 60 + ((196 * st.haze) >> 8);
+    GAIN[c] = 40 + ((290 * st.haze) >> 8);
     const um = UMt[c];
     const gs = GSIL[c];
     const kh = KH[c];
@@ -578,7 +578,7 @@ function prep(st) {
 
 // where each mote is on the screen and how brightly each cone's sheet lights it
 function motes(st, C, S) {
-  const nm = 24 + (((NM - 24) * st.haze) >> 8);
+  const nm = 6 + (((NM - 6) * st.haze) >> 8);
   const heads = [st.head[0] >>> 20, st.head[1] >>> 20];
   for (let i = 0; i < NM; i++) {
     MGI[i * 2] = 0;
@@ -603,7 +603,7 @@ function motes(st, C, S) {
       v = (v * FS[((yr >> 4) * KH[c]) >> 16]) >> 8;
       let tw = 150 + (SIN[((st.tms >>> 5) + MPH[i] * 3) & 1023] >> 7);
       tw = tw < 20 ? 20 : tw;
-      MGI[i * 2 + c] = (v * tw * 3) >> 8;
+      MGI[i * 2 + c] = (v * tw * 5) >> 8;
     }
   }
 }
@@ -613,7 +613,7 @@ export function draw(display, params) {
   const st = params.st;
   prep(st);
   const hz = st.haze;
-  const depth = 30 + ((100 * hz) >> 8);
+  const depth = 20 + ((170 * hz) >> 8);
   const ox = (st.tms >>> 9) & 63;
   const oy = (-(st.tms >>> 8)) & 63;
   const fa = st.fa;
@@ -667,7 +667,7 @@ export function draw(display, params) {
               I += (CB[ti] * fs) >> 8;
             }
             const tx = TEXC[(((y + oy) & 63) << 6) | ((x + ox) & 63)];
-            const mod = 256 - (((255 - tx) * depth) >> 8);
+            const mod = 256 + (((tx - 128) * depth) >> 8);
             I = (I * gain) >> 8;
             I = (I * mod) >> 8;
           }

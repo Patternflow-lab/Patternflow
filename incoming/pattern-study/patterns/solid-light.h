@@ -521,7 +521,7 @@ static void palette() {
 
 // where each mote is on the screen and how brightly each cone's sheet lights it
 static void motes(int C, int S) {
-  const int nm = 24 + (((NM - 24) * haze) >> 8);
+  const int nm = 6 + (((NM - 6) * haze) >> 8);
   const int h0 = (int)(head[0] >> 20), h1 = (int)(head[1] >> 20);
   for (int i = 0; i < NM; i++) {
     MGI[i * 2] = 0;
@@ -546,7 +546,7 @@ static void motes(int C, int S) {
       v = (v * FS[((yr >> 4) * KH[c]) >> 16]) >> 8;
       int tw = 150 + (SIN[((tms >> 5) + (uint32_t)MPH[i] * 3u) & 1023u] >> 7);
       tw = tw < 20 ? 20 : tw;
-      MGI[i * 2 + c] = (v * tw * 3) >> 8;
+      MGI[i * 2 + c] = (v * tw * 5) >> 8;
     }
   }
 }
@@ -593,7 +593,7 @@ static void prep() {
     }
     SILW[c * 2] = ARCP[ao + (((hd - SILA[c * 2]) & 4095) >> 4)];
     SILW[c * 2 + 1] = ARCP[ao + (((hd - SILA[c * 2 + 1]) & 4095) >> 4)];
-    GAIN[c] = 60 + ((196 * haze) >> 8);
+    GAIN[c] = 40 + ((290 * haze) >> 8);
     const int um = UMt[c];
     const int gs = GSIL[c];
     const int kh = KH[c];
@@ -641,7 +641,7 @@ void draw() {
     return;
   }
   prep();
-  const int depth = 30 + ((100 * haze) >> 8);
+  const int depth = 20 + ((170 * haze) >> 8);
   const int ox = (int)((tms >> 9) & 63u);
   const int oy = (int)((0u - (tms >> 8)) & 63u);
   const int faK = fa;
@@ -695,7 +695,7 @@ void draw() {
               I += (CB[ti] * fs) >> 8;
             }
             const int tx = TEXC[(((y + oy) & 63) << 6) | ((x + ox) & 63)];
-            const int mod = 256 - (((255 - tx) * depth) >> 8);
+            const int mod = 256 + (((tx - 128) * depth) >> 8);
             I = (I * gain) >> 8;
             I = (I * mod) >> 8;
           }
