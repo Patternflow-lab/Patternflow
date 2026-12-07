@@ -810,7 +810,7 @@ void draw() {
     }
     // the bolt itself
     const int len = lenQ(x1 - x0, y1 - y0);
-    const int n = (len >> 3) + 1;
+    const int n = (len / 24) + 1;
     const uint8_t* tbl = SKD[i] == 0 ? BRT : BRB;
     const int lim = SKD[i] == 0 ? BRN0 : BRN1;  // the table is zero from here on, so a pixel past it changes nothing
     for (int s = 0; s <= n; s++) {

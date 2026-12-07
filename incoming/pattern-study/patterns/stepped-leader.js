@@ -633,7 +633,7 @@ export function draw(display, params) {
     }
     // the bolt itself
     const len = lenQ(x1 - x0, y1 - y0);
-    const n = (len >> 3) + 1;
+    const n = (len / 24 | 0) + 1;
     const tbl = SKD[i] === 0 ? BRT : BRB;
     const bl = SKD[i] === 2 ? b : b;
     for (let s = 0; s <= n; s++) {
