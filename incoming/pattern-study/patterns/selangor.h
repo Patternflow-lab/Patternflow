@@ -505,7 +505,7 @@ static void prep() {
     const int bump = (256 * wq) / (wq + dd * dd);
     TOM[t] = OM0 + (((wander(tnow, 20 + t, 17000, hs) - 128) * 6) >> 7) + ((bump * 8) >> 8);
     const int own = 90 + ((wander(tnow, 40 + t, 7000 + t * 500, hs) * 166) >> 8);
-    TTHR[t] = (((actThr * own) >> 8) * (140 + ((bump * 116) >> 8))) >> 8;
+    TTHR[t] = (((actThr * own) >> 8) * (80 + ((bump * 176) >> 8))) >> 8;
   }
 }
 
@@ -754,8 +754,8 @@ void draw() {
       int lr = 0, lg = 0, lb = 0;
       if (id < NT) {
         const int lum = LF[o];
-        int gl = (ES[id] * lum * 12) >> 8;
-        if (gl > 215) gl = 215;
+        int gl = (ES[id] * lum * 16) >> 8;
+        if (gl > 225) gl = 225;
         lr = ((gl * TCOL[id][0]) >> 8) + ((lum * (24 + ((ml * 90) >> 8))) >> 8);
         lg = ((gl * TCOL[id][1]) >> 8) + ((lum * (56 + ((ml * 110) >> 8))) >> 8);
         lb = ((gl * TCOL[id][2]) >> 8) + ((lum * (60 + ((ml * 150) >> 8))) >> 8);
