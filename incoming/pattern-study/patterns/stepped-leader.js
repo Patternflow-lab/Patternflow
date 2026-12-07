@@ -268,7 +268,6 @@ function newState() {
     ox1: 0, ox2: 0, rya: 0, ryb: 0, // cloud and rain offsets, Q8
     phase: 0, next: 0, ns: 0, nt: 0,
     pocket: 0, tgm: 0, tgx: 0, tgy: 0, y0: 0, tc: 0, rk: [0, 0, 0], ra: [0, 0, 0], nr: 0,
-    icT: 0, icX: 0, icY: 0, icA: 0, icD: 0, icT2: 0, icX2: 0, icY2: 0, icA2: 0, icD2: 0,
     inten: 128, lead: 0, stream: [0, 0, 0],
     icT0: [-9999, -9999, -9999], icX: [0, 0, 0], icY: [0, 0, 0], icA: [0, 0, 0], icD: [200, 200, 200], icNext: 900,
   };
@@ -280,8 +279,6 @@ export function setup(params) {
   const st = params.st;
   st.ox1 = rnd() & 0xffffff;
   st.ox2 = rnd() & 0xffffff;
-  st.icT = 600;
-  st.icT2 = 2200;
   st.built = 1;
 }
 
@@ -544,6 +541,7 @@ export function update(dt, input, params) {
   const vc = 770 + st.wind * 4; // Q8 LEDs a second
   st.ox1 += (vc * ms) / 1000 | 0;
   st.ox2 -= ((vc * 5 / 8 | 0) * ms) / 1000 | 0;
+  if (st.ox2 < 1572864) st.ox2 += 12582912; // keeps the high cloud's column positive: a multiple of its 768 LEDs
   st.rya += (9000 * ms) / 1000 | 0;
   st.ryb += (4600 * ms) / 1000 | 0;
   world(st, ms);
