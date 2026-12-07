@@ -73,6 +73,7 @@ const GS = [5, 12, 26]; // LEDs a second
 const GN = new Uint8Array(257); // a line of dust to cut the ground's sheets from, round the ends
 const GO = new Uint8Array(32); // where each row starts along it, slanting a little row to row
 const GVA = new Int32Array(3);
+const FB = new Uint8Array(W * H * 3); // the last frame's rows, three bytes a LED, nothing where the panel stays dark
 const DX2 = new Int32Array(W);
 const GRP = new Uint8Array(W); // the dunes' skyline, rows below the horizon
 
@@ -236,6 +237,7 @@ function newState() {
     lb: -1, ls: -1, la: -1, ek: 0, rk: 0, wd: 1, sb: 500,
     sunX: 32, sunY: 52, sg: 256,
     ev: 0, evc: 0, evt: 0, eva: 0,
+    fc: 0, all: 1,
   };
 }
 
@@ -280,6 +282,7 @@ export function update(dt, input, params) {
   st.tr -= Math.floor(st.tr / 1000) * 1000;
   st.tms = (st.tms + ms) >>> 0;
   const t = st.tms;
+  st.fc = (st.fc + 1) & 65535;
 
   // how wide a LED is in the dust, row by row, breathing a little so the wall never stands at the same size twice
   if (bil !== st.lb) {
@@ -391,8 +394,13 @@ export function draw(display, params) {
   const sx = st.sunX, sy = st.sunY;
   const eva = st.eva;
   const ek = st.ek, rk = st.rk;
+  // half the rows are cut afresh a frame, the other half stay as they were: the dust moves a tenth of a LED between frames
+  const part = st.fc & 1;
+  const full = st.all;
+  st.all = 0;
   for (let x = 0; x < W; x++) DX2[x] = (x - sx) * (x - sx);
   for (let y = 0; y < H; y++) {
+    if (!full && (y & 1) !== part) continue;
     const su = SUR[y];
     const vq = v0 + VR[y] + 256 * 4096;
     const iy = (vq >> 8) & 255;
@@ -403,7 +411,6 @@ export function draw(display, params) {
     const zb = ZB[y];
     const dy2 = (y - sy) * (y - sy);
     const sr = (SKR[y] * st.sg) >> 8, sg = (SKG[y] * st.sg) >> 8, sb = (SKB[y] * st.sg) >> 8;
-    const top = 0;
     for (let x = 0; x < W; x++, uq += su) {
       let r, g2, b2;
       if (y >= HZ + GRP[x]) {
@@ -427,12 +434,13 @@ export function draw(display, params) {
         const ix1 = (ix + 1) & 255;
         const fx = uq & 255;
         const w00 = TILE[r0 + ix], w10 = TILE[r0 + ix1], w01 = TILE[r1 + ix], w11 = TILE[r1 + ix1];
-        const dTop = (w00 & 255) * (256 - fx) + (w10 & 255) * fx;
-        const dBot = (w01 & 255) * (256 - fx) + (w11 & 255) * fx;
-        const eTop = ((w00 >>> 16) & 255) * (256 - fx) + ((w10 >>> 16) & 255) * fx;
-        const eBot = ((w01 >>> 16) & 255) * (256 - fx) + ((w11 >>> 16) & 255) * fx;
-        const d = (dTop * (256 - fy) + dBot * fy) >> 16;
-        const e = (eTop * (256 - fy) + eBot * fy) >> 16;
+        // the dust and its relief ride one word, 16 bits each, so one multiply blends both
+        const top = ((w00 << 8) + Math.imul(w10 - w00, fx)) >>> 0;
+        const bot = ((w01 << 8) + Math.imul(w11 - w01, fx)) >>> 0;
+        const dTop = top & 0xffff, dBot = bot & 0xffff;
+        const eTop = top >>> 16, eBot = bot >>> 16;
+        const d = ((dTop << 8) + (dBot - dTop) * fy) >> 16;
+        const e = ((eTop << 8) + (eBot - eTop) * fy) >> 16;
         const gi = (DX2[x] + dy2) >> 1;
         let dd = d + zb + ZBX[x];
         if (eva > 0 && gi < 1024) {
@@ -441,25 +449,54 @@ export function draw(display, params) {
         }
         dd = dd < 0 ? 0 : dd > 255 ? 255 : dd;
         const al = ALPHA[dd];
-        const rg = gi < 1024 ? 70 + ((GR[gi] * 186) >> 8) : 70;
-        let bi = 92 + (((e - 128) * ek) >> 6) + ((((RIM[dd] * rk) >> 8) * rg) >> 8) + ((HZ - y) >> 2);
-        bi = bi < 0 ? 0 : bi > 255 ? 255 : bi;
-        // behind the dust: sky, with the sun
-        let br = sr, bg = sg, bb = sb;
-        if (gi < 1024) {
-          const gl = GL[gi];
-          br += (gl * 255) >> 8;
-          bg += (gl * 236) >> 8;
-          bb += (gl * 190) >> 8;
+        if (al !== 255) {
+          // behind the dust: sky, with the sun
+          let br = sr, bg = sg, bb = sb;
+          if (gi < 1024) {
+            const gl = GL[gi];
+            br += (gl * 255) >> 8;
+            bg += (gl * 236) >> 8;
+            bb += (gl * 190) >> 8;
+          }
+          if (al === 0) {
+            r = br;
+            g2 = bg;
+            b2 = bb;
+          } else {
+            const rg = gi < 1024 ? 70 + ((GR[gi] * 186) >> 8) : 70;
+            let bi = 92 + (((e - 128) * ek) >> 6) + ((((RIM[dd] * rk) >> 8) * rg) >> 8) + ((HZ - y) >> 2);
+            bi = bi < 0 ? 0 : bi > 255 ? 255 : bi;
+            const ag = 256 - al;
+            r = (br * ag + RR[bi] * al) >> 8;
+            g2 = (bg * ag + RG[bi] * al) >> 8;
+            b2 = (bb * ag + RB[bi] * al) >> 8;
+          }
+        } else {
+          const rg = gi < 1024 ? 70 + ((GR[gi] * 186) >> 8) : 70;
+          let bi = 92 + (((e - 128) * ek) >> 6) + ((((RIM[dd] * rk) >> 8) * rg) >> 8) + ((HZ - y) >> 2);
+          bi = bi < 0 ? 0 : bi > 255 ? 255 : bi;
+          r = RR[bi];
+          g2 = RG[bi];
+          b2 = RB[bi];
         }
-        const ag = 256 - al;
-        r = (br * ag + RR[bi] * al) >> 8;
-        g2 = (bg * ag + RG[bi] * al) >> 8;
-        b2 = (bb * ag + RB[bi] * al) >> 8;
       }
       const m = r > g2 ? (r > b2 ? r : b2) : g2 > b2 ? g2 : b2;
-      if (m < 8) continue;
-      display.setPixel(x, y, r > 255 ? 255 : r, g2 > 255 ? 255 : g2, b2 > 255 ? 255 : b2);
+      const o = (y * W + x) * 3;
+      if (m < 8) {
+        FB[o] = 0;
+        FB[o + 1] = 0;
+        FB[o + 2] = 0;
+      } else {
+        FB[o] = r > 255 ? 255 : r;
+        FB[o + 1] = g2 > 255 ? 255 : g2;
+        FB[o + 2] = b2 > 255 ? 255 : b2;
+      }
+    }
+  }
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const o = (y * W + x) * 3;
+      if (FB[o] | FB[o + 1] | FB[o + 2]) display.setPixel(x, y, FB[o], FB[o + 1], FB[o + 2]);
     }
   }
 }
