@@ -431,8 +431,8 @@ static int lenQ(int dx, int dy) {
 
 static void stepLeaderTip(int i, int32_t now) {
   const int jk = jagV >> 2;  // 0..64
-  const int L0 = 96 - ((56 * jk) >> 6);
-  const int J = 14 + ((70 * jk) >> 6);
+  const int L0 = 120 - ((80 * jk) >> 6);
+  const int J = 10 + ((90 * jk) >> 6);
   int th = TH[i];
   const int x = TX[i], y = TY[i];
   if (TK[i] == 0) {
@@ -459,7 +459,7 @@ static void stepLeaderTip(int i, int32_t now) {
   if (s < 0) { TA[i] = 0; nt--; return; }
   TX[i] = (int16_t)nx; TY[i] = (int16_t)ny; TH[i] = (int16_t)th; TP[i] = (int16_t)s;
   TL[i]--;
-  TT[i] = now + 150 + L0 * 3 + (int)(rnd() % 140u);
+  TT[i] = now + 260 + L0 * 4 + (int)(rnd() % 160u);
   // a branch
   if (TD[i] < 3 && ns < NS - 30) {
     const int pb = 6 + ((forkV * 130) >> 8) + (inten >> 5) - (TD[i] * 28);
@@ -471,7 +471,8 @@ static void stepLeaderTip(int i, int32_t now) {
       addTip(nx, ny, bh, at, life, s, 1, 0, TD[i] + 1);
     }
   }
-  if (TL[i] <= 0 || ny >= HZ * 16 - 4) {
+  // the trunk is left standing when it lands, for the ground check below
+  if (TL[i] <= 0 || (ny >= HZ * 16 - 4 && TK[i] != 0)) {
     TA[i] = 0;
     nt--;
   }
@@ -511,7 +512,8 @@ static void connect(int li, int sj, int32_t now) {
     int nch = 0;
     for (int s = TP[sj]; s >= 0 && nch < NS; s = SPR[s]) chain[nch++] = s;
     acc = MHQ[m] >> 3;
-    for (int k = nch - 1; k >= 0; k--) order[no++] = chain[k];
+    // the stroke runs up through the streamer, so it stops being one
+    for (int k = nch - 1; k >= 0; k--) { SKD[chain[k]] = 0; order[no++] = chain[k]; }
     const int br = addSeg(TX[li], TY[li], TX[sj], TY[sj], TP[li], 0, now);
     if (br >= 0) order[no++] = br;
   } else {
@@ -569,7 +571,7 @@ static void world(int ms) {
     for (int m = 0; m < NM; m++) {
       int has = 0;
       for (int i = 0; i < NT; i++) if (TA[i] && TK[i] == 2 && TM[i] == m) has = 1;
-      if (has || stream[m] > 0) continue;
+      if (has || sub(t, stream[m]) < 0 || ns > NS - 64) continue;
       const int mx = MXQ[m], my = HZ * 16 - MHQ[m];
       for (int i = 0; i < NT; i++) {
         if (!TA[i] || TK[i] == 2) continue;
@@ -577,7 +579,7 @@ static void world(int ms) {
         if (dy > -720) {
           if (dx * dx + dy * dy < 720 * 720) {
             addTip(mx, my, 512, t + 40, 12, -1, 2, m, 0);
-            stream[m] = 1;
+            stream[m] = t + 1500;  // the next one waits for this one to burn out
             break;
           }
         }
@@ -612,7 +614,7 @@ static void world(int ms) {
       ns = 0;
       nt = 0;
       for (int i = 0; i < NT; i++) TA[i] = 0;
-      stream[0] = stream[1] = stream[2] = 0;
+      stream[0] = stream[1] = stream[2] = t - 5000;
       nextT = t + 2400 + ((255 - inten) * 14) + (int)(rnd() % 2600u);
     }
   }
@@ -636,7 +638,7 @@ void update(float dt, const InputFrame& input) {
   if (!pre) {
     pre = true;
     startLeader((int32_t)tms);
-    for (int i = 0; i < 110; i++) world(33);
+    for (int i = 0; i < 40; i++) world(33);
   }
   // the clouds and the rain drift with the wind
   const int vc = 770 + windV * 4;  // Q8 LEDs a second

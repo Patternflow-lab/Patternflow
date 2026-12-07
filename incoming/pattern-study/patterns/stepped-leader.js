@@ -346,8 +346,8 @@ function lenQ(dx, dy) {
 
 function stepLeaderTip(st, i, now) {
   const jagK = st.jag >> 2; // 0..64
-  const L0 = 96 - ((56 * jagK) >> 6);
-  const J = 14 + ((70 * jagK) >> 6);
+  const L0 = 120 - ((80 * jagK) >> 6);
+  const J = 10 + ((90 * jagK) >> 6);
   let th = TH[i];
   const x = TX[i], y = TY[i];
   if (TK[i] === 0) {
@@ -374,7 +374,7 @@ function stepLeaderTip(st, i, now) {
   if (s < 0) { TA[i] = 0; st.nt--; return; }
   TX[i] = nx; TY[i] = ny; TH[i] = th; TP[i] = s;
   TL[i]--;
-  TT[i] = now + 150 + L0 * 3 + (rnd() % 140);
+  TT[i] = now + 260 + L0 * 4 + (rnd() % 160);
   // a branch
   if (TD[i] < 3 && st.ns < NS - 30) {
     const pb = 6 + ((st.fork * 130) >> 8) + (st.inten >> 5) - (TD[i] * 28);
@@ -384,7 +384,8 @@ function stepLeaderTip(st, i, now) {
       addTip(st, nx, ny, bh, now + 150 + (rnd() % 160), 3 + (rnd() % 7), s, 1, 0, TD[i] + 1);
     }
   }
-  if (TL[i] <= 0 || ny >= HZ * 16 - 4) {
+  // the trunk is left standing when it lands, for the ground check below
+  if (TL[i] <= 0 || (ny >= HZ * 16 - 4 && TK[i] !== 0)) {
     TA[i] = 0;
     st.nt--;
   }
@@ -421,7 +422,8 @@ function connect(st, li, sj, now) {
     const chain = [];
     for (let s = TP[sj]; s >= 0; s = SPR[s]) chain.push(s);
     acc = MHQ[m] >> 3;
-    for (let k = chain.length - 1; k >= 0; k--) order.push(chain[k]);
+    // the stroke runs up through the streamer, so it stops being one
+    for (let k = chain.length - 1; k >= 0; k--) { SKD[chain[k]] = 0; order.push(chain[k]); }
     const br = addSeg(st, TX[li], TY[li], TX[sj], TY[sj], TP[li], 0, now);
     if (br >= 0) order.push(br);
   } else {
@@ -480,7 +482,7 @@ function world(st, ms) {
     for (let m = 0; m < NM; m++) {
       let has = 0;
       for (let i = 0; i < NT; i++) if (TA[i] && TK[i] === 2 && TM[i] === m) has = 1;
-      if (has || st.stream[m] > 0) continue;
+      if (has || ((t - st.stream[m]) | 0) < 0 || st.ns > NS - 64) continue;
       const mx = MXQ[m], my = HZ * 16 - MHQ[m];
       for (let i = 0; i < NT; i++) {
         if (!TA[i] || TK[i] === 2) continue;
@@ -488,7 +490,7 @@ function world(st, ms) {
         if (dy > -720 && dy < 0 || (dy >= 0)) {
           if (dx * dx + dy * dy < 720 * 720) {
             addTip(st, mx, my, 512, t + 40, 12, -1, 2, m, 0);
-            st.stream[m] = 1;
+            st.stream[m] = (t + 1500) >>> 0; // the next one waits for this one to burn out
             break;
           }
         }
@@ -523,7 +525,7 @@ function world(st, ms) {
       st.ns = 0;
       st.nt = 0;
       TA.fill(0);
-      st.stream[0] = st.stream[1] = st.stream[2] = 0;
+      st.stream[0] = st.stream[1] = st.stream[2] = (t - 5000) >>> 0;
       st.next = t + 2400 + (((255 - st.inten) * 14) | 0) + (rnd() % 2600);
     }
   }
@@ -549,7 +551,7 @@ export function update(dt, input, params) {
   if (!st.pre) {
     st.pre = 1;
     startLeader(st, st.tms);
-    for (let i = 0; i < 110; i++) world(st, 33);
+    for (let i = 0; i < 40; i++) world(st, 33);
   }
   // the clouds and the rain drift with the wind
   const vc = 770 + st.wind * 4; // Q8 LEDs a second
