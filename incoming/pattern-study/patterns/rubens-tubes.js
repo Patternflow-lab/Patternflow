@@ -1,22 +1,22 @@
 // ===== Patternflow pattern =====
 // Title:   Rubens Tubes
 // Family:  acoustics
-// Idea:    Four brass gas pipes lie one above another with a row of twenty-one small flames along each, and a loudspeaker tunes through their resonances so that a flame stands tall where the sound pressure swings and sinks to a bead where it does not, each pipe finding its own standing wave and nodes sliding along it as the pitch moves, until now and then a flame row is blown out in a ripple and relit by a front of fire running along the pipe.
+// Idea:    Three brass gas pipes lie one above another with a row of twenty-one small flames along each, and a loudspeaker tunes through their resonances so that a flame stands tall where the sound pressure swings and sinks low where it does not, each pipe finding its own standing wave with its nodes sliding along it as the pitch moves, until now and then a row is blown out and relit by a front of fire running along the pipe.
 // Author:  patternflow-lab
 // Date:    2026-12-07
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: the flame tube that makes a standing sound wave visible, flames burning from holes along a gas pipe and rising where the pressure is high (Heinrich Rubens, 1905); the resonance of a pipe closed at both ends at n half-wavelengths; flame-test colours of sodium, copper, strontium and potassium salts; the drawing original, pattern round 376
+// Lineage: the flame tube that makes a standing sound wave visible, flames burning from holes along a gas pipe and rising where the pressure is high (Heinrich Rubens, 1905); the resonance of a pipe closed at both ends at n half-wavelengths; flame-test colours of copper, strontium and potassium salts; the drawing original, pattern round 376
 // Round:   376
 // ===============================
 // @matrix 64x128
 // @knobs Tuning=-3..3, Drive=0..4, Wool=0..1, Tint=0..1
 //
-// Knob 1: Tuning. Where the loudspeaker's pitch sits, in whole modes of the first pipe: 4.6 at 0, the opening, 1.6 at -3 where every pipe holds one or two long humps of fire and 7.6 at 3 where they carry seven or eight narrow ones. The pitch also wanders about 2 modes either way on clocks of 9.3, 17.1 and 41 s, so the knob moves the middle of the wandering and not a fixed note.
-// Knob 2: Drive. How loud the speaker plays, 0.5 at the opening. At 0 the speaker is silent and each row is a low steady flame, at 1 flames at the antinodes leap to the top of their band, throw embers and the rows are blown out every 15 to 30 s.
-// Knob 3: Wool. What the far end of each pipe does to the sound. At 0 it is a rigid cap and the wave stands, with flames dead at the nodes; towards 1 a plug of glass wool takes the sound in, the nodes fill and the humps travel along the pipe instead.
-// Knob 4: Tint. What burns. At 0 it is plain gas, a blue foot under yellow and orange in every pipe; towards 1 each pipe takes a different salt, sodium yellow, copper green, strontium red and potassium lilac.
+// Knob 1: Tuning. Where the loudspeaker's pitch sits, in whole modes of the top pipe: 4.6 at 0, the opening, 1.6 at -3 where each pipe holds one or two long humps of fire and 7.6 at 3 where they carry seven or eight narrow ones. The pitch also wanders up to 1.8 modes either way on clocks of 9.3, 17.1 and 41 s and every pipe is detuned a little from the others, so the knob moves the middle of the wandering and not a fixed note.
+// Knob 2: Drive. How loud the speaker plays. At 0 it is silent and each pipe carries a row of low steady flames. The louder it plays the higher the flames at the antinodes leap and the more embers they throw. From about 0.25 the pipes are blown out one at a time and relit by a front running along them, each pipe every 50 to 120 s at the opening and every 37 to 88 s at 4.
+// Knob 3: Wool. What the far end of each pipe does to the sound. At 0 it is a rigid cap and the wave stands, with flames low at the nodes; towards 1 a plug of glass wool takes the sound in, the nodes fill and the humps travel along the pipe instead.
+// Knob 4: Tint. What burns. At 0 it is plain gas, a blue foot under cream, orange and red in every pipe; towards 1 each pipe takes a salt, copper green in the top pipe, strontium red in the middle one and potassium lilac in the bottom one, and the flames swell by a third. The opening, 0.06, is plain gas to the eye.
 //
-// The picture. A pipe is 5 LED thick and 64 long at the foot of a band 32 LED high, four bands down the panel, with 21 flames along it every third LED. A flame is a teardrop 3 LED wide that tapers to a point, blue at the foot and yellow, orange then red above, drawn into a dark ground, and light from the flames warms the brass beside it.
+// The picture. A pipe is 6 LED thick and 64 long at the foot of a band 42 LED high, three bands down the panel, with 21 flames along it every third LED. A flame is a teardrop 3 LED wide that tapers to a point, blue at the foot and cream, orange then red above with a redder rim, drawn into a dark ground, and light from the flames warms the brass beside it.
 //
 // The device twin, rubens-tubes.h, draws the same frames: the clocks count microseconds, the dynamics step every 8 ms, and everything else is integer arithmetic on tables built at load.
 

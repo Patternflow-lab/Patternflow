@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Rubens Tubes
 // Author:  patternflow-lab
-// Lineage: the flame tube that makes a standing sound wave visible, flames burning from holes along a gas pipe and rising where the pressure is high (Heinrich Rubens, 1905); the resonance of a pipe closed at both ends at n half-wavelengths; flame-test colours of sodium, copper, strontium and potassium salts; the drawing original, pattern round 376
+// Lineage: the flame tube that makes a standing sound wave visible, flames burning from holes along a gas pipe and rising where the pressure is high (Heinrich Rubens, 1905); the resonance of a pipe closed at both ends at n half-wavelengths; flame-test colours of copper, strontium and potassium salts; the drawing original, pattern round 376
 // Twin:    incoming/pattern-study/patterns/rubens-tubes.js (the JavaScript is the source of truth)
 //
 // The device's copy of Rubens Tubes, in the form Pattern Lab's C++ export writes:
@@ -15,7 +15,7 @@
 // it covers from a width table, a taper table and a palette, adds the embers,
 // and writes the picture out. The pipe and glow pass is one table read per LED.
 // No libm call runs, nothing is allocated after setup(), and the statics come
-// to about 11 KB. The clocks are 32-bit integers that wrap by themselves and
+// to about 14 KB. The clocks are 32-bit integers that wrap by themselves and
 // the dynamics step in fixed 8 ms steps.
 
 #pragma once
