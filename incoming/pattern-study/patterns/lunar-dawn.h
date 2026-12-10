@@ -110,6 +110,8 @@ static uint8_t LV[512];
 // the Earth: how far its centre stands above the Moon's edge, its column, and what the ground drew on the edge's own row
 static int eh = 0, ehAcc = 0, ex = 0;
 static int32_t limb[W];
+// how far the Moon's edge droops at each column, in 256ths of a row
+static int32_t DR[W];
 
 // the sine of an angle in 1/262144 of a turn, interpolated
 static inline int sinA(int a8) {
@@ -382,6 +384,10 @@ static void horizon() {
     else hi = m;
   }
   dip = hi;
+  // a sphere's edge is not straight through this lens: it falls away from the middle column by the square of the
+  // distance, times the tangent of the dip, over twice the focal length
+  const int tq = (sinA(hi) << 10) / cosA(hi);
+  for (int x = 0; x < W; x++) DR[x] = ((2 * x - 63) * (2 * x - 63) * tq * 298) >> 20;
 }
 
 // pitch: straight down at 0; at 2 the horizon stands 22.5 degrees above the optical axis
@@ -702,7 +708,9 @@ static int shade(bool show) {
     const int su = SU[y];
     const int isu = ISU[y];
     const int mu = MU[y];
-    const int cv = y == yH ? cov : 256;
+    // the top three rows of ground are the ones the drooping edge cuts
+    const bool edge = yH > 0 && y - yH < 3;
+    const int cb = (y - yH) * 256 + cov;
     const int dE = (su * 9659) >> 16;  // the Sun sinks this much from one LED to the next, Q20 rad
     const int E0 = e20 + ((63 * dE) >> 1);
     const int dS = (dE * ce10) >> 10;
@@ -778,7 +786,15 @@ static int shade(bool show) {
           if (idx > 1023) idx = 1023;
         }
         int v = TONE[idx];
-        if (cv != 256) v = (v * cv) >> 8;
+        bool part = false;
+        if (edge) {
+          const int c = cb - DR[x];
+          if (c < 256) {
+            if (c <= 0) continue;
+            v = (v * c) >> 8;
+            part = true;
+          }
+        }
         if (v > 0) {
           sum += v * v;
           lit++;
@@ -786,7 +802,7 @@ static int shade(bool show) {
           const int g = (v * tg) >> 8;
           const int b = (v * tb) >> 8;
           // the Moon's edge shares its row with the sky, and the Earth may stand in the rest of it
-          if (cv != 256) limb[x] = (r << 16) | (g << 8) | b;
+          if (part) limb[x] = (r << 16) | (g << 8) | b;
           if (show) PFCanvas::setPixel(x, y, (uint8_t)r, (uint8_t)g, (uint8_t)b);
         }
       }
@@ -965,16 +981,17 @@ static void earth() {
   int xa = (xc - rx - 128) >> 8;
   int xb = (xc + rx + 128) >> 8;
   if (ya < 0) ya = 0;
-  if (yb > yH) yb = yH;
+  if (yb > yH + 2) yb = yH + 2;
   if (yb > H - 1) yb = H - 1;
   if (xa < 0) xa = 0;
   if (xb > W - 1) xb = W - 1;
   for (int y = ya; y <= yb; y++) {
     for (int x = xa; x <= xb; x++) {
       int acc = 0;
+      const int lx = line + DR[x];
       for (int j = 0; j < 4; j++) {
         const int yy = (y << 8) + j * 64 - 96;
-        if (yy >= line) break;
+        if (yy >= lx) break;
         const int py = ((yy - yc) * iry) >> 8;
         for (int i = 0; i < 4; i++) {
           const int px = (((x << 8) + i * 64 - 96 - xc) * irx) >> 8;
@@ -990,7 +1007,7 @@ static void earth() {
       int r = (v * 176) >> 8;
       int g = (v * 212) >> 8;
       int b = v;
-      if (y == yH) {
+      if ((y << 8) + 128 > lx) {
         const int c = limb[x];
         r += c >> 16;
         g += (c >> 8) & 255;

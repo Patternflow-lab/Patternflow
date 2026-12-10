@@ -286,6 +286,8 @@ function newState() {
     // the Earth: how far its centre stands above the Moon's edge, its column, and what the ground drew on the edge's own row
     eh: 0, ehAcc: 0, ex: 0,
     limb: new Int32Array(W),
+    // how far the Moon's edge droops at each column, in 256ths of a row
+    DR: new Int32Array(W),
   };
   st.LK.fill(0x7fffffff);
   return st;
@@ -329,6 +331,10 @@ function horizon(st) {
     else hi = m;
   }
   st.dip = hi;
+  // a sphere's edge is not straight through this lens: it falls away from the middle column by the square of the
+  // distance, times the tangent of the dip, over twice the focal length
+  const tq = Math.floor((sinA(hi) << 10) / cosA(hi));
+  for (let x = 0; x < W; x++) st.DR[x] = ((2 * x - 63) * (2 * x - 63) * tq * 298) >> 20;
 }
 
 // pitch: straight down at 0; at 2 the horizon stands 22.5 degrees above the optical axis
@@ -654,13 +660,16 @@ function shade(st, display) {
   let hr = st.hr;
   let hq = st.hq;
   const limb = st.limb;
+  const DR = st.DR;
   let sum = 0;
   let lit = 0;
   for (let y = yH; y < H; y++) {
     const su = st.SU[y];
     const isu = st.ISU[y];
     const mu = st.MU[y];
-    const cov = y === yH ? st.cov : 256;
+    // the top three rows of ground are the ones the drooping edge cuts
+    const edge = yH > 0 && y - yH < 3;
+    const cb = (y - yH) * 256 + st.cov;
     const dE = (su * 9659) >> 16; // the Sun sinks this much from one LED to the next, Q20 rad
     const E0 = st.e20 + ((63 * dE) >> 1);
     const dS = (dE * ce10) >> 10;
@@ -733,7 +742,15 @@ function shade(st, display) {
           if (idx > 1023) idx = 1023;
         }
         let v = TONE[idx];
-        if (cov !== 256) v = (v * cov) >> 8;
+        let part = false;
+        if (edge) {
+          const c = cb - DR[x];
+          if (c < 256) {
+            if (c <= 0) continue;
+            v = (v * c) >> 8;
+            part = true;
+          }
+        }
         if (v > 0) {
           sum += v * v;
           lit++;
@@ -741,7 +758,7 @@ function shade(st, display) {
           const g = (v * tg) >> 8;
           const b = (v * tb) >> 8;
           // the Moon's edge shares its row with the sky, and the Earth may stand in the rest of it
-          if (cov !== 256) limb[x] = (r << 16) | (g << 8) | b;
+          if (part) limb[x] = (r << 16) | (g << 8) | b;
           if (display) display.setPixel(x, y, r, g, b);
         }
       }
@@ -921,16 +938,17 @@ function earth(st, display) {
   let xa = (xc - rx - 128) >> 8;
   let xb = (xc + rx + 128) >> 8;
   if (ya < 0) ya = 0;
-  if (yb > yH) yb = yH;
+  if (yb > yH + 2) yb = yH + 2;
   if (yb > H - 1) yb = H - 1;
   if (xa < 0) xa = 0;
   if (xb > W - 1) xb = W - 1;
   for (let y = ya; y <= yb; y++) {
     for (let x = xa; x <= xb; x++) {
       let acc = 0;
+      const lx = line + st.DR[x];
       for (let j = 0; j < 4; j++) {
         const yy = (y << 8) + j * 64 - 96;
-        if (yy >= line) break;
+        if (yy >= lx) break;
         const py = ((yy - yc) * iry) >> 8;
         for (let i = 0; i < 4; i++) {
           const px = (((x << 8) + i * 64 - 96 - xc) * irx) >> 8;
@@ -946,7 +964,7 @@ function earth(st, display) {
       let r = (v * 176) >> 8;
       let g = (v * 212) >> 8;
       let b = v;
-      if (y === yH) {
+      if ((y << 8) + 128 > lx) {
         const c = st.limb[x];
         r += c >> 16;
         g += (c >> 8) & 255;
