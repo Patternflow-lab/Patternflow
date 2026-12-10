@@ -9,10 +9,10 @@
 // Round:   389
 // ===============================
 // @matrix 64x128
-// @knobs Vent=-1..1, Wind=0..4, Cone=-1..1, Ash=0..1
+// @knobs Vent=-1..1, Moon=0..4, Cone=-1..1, Ash=0..1
 //
 // Knob 1: Vent. How hard the vent works. At -1 it breathes out a few slow lumps now and then; at 0 it throws a dozen bombs every four seconds or so; at 1 it is a fire fountain that never stops and throws them to the top of the panel.
-// Knob 2: Wind. Which way the plume leans. At 0 a strong wind drags it far to the left; at 2 the air is still and it stands straight up; at 4 a strong wind drags it far to the right.
+// Knob 2: Moon. How much moon there is. At 0 there is none and the sky is black with stars; at 2 a half moon lights the sky blue and silvers the sea; at 4 a full moon washes the stars out and throws a glitter path across the water.
 // Knob 3: Cone. The shape of the mountain. At -1 it is a narrow steep cone with a slit of a crater and the sea in both corners; at 0 it is a broad cone; at 1 it is a flat shield whose wide crater holds a lake of lava.
 // Knob 4: Ash. How much ash the vent makes. At 0 the plume is a thin steam and the stars are out; at 0.5 it is a thick brown column lit orange from beneath; at 1 it hides the sky and lightning runs inside it.
 
@@ -28,6 +28,8 @@ const NBM = 24; // bombs in the biggest one
 const NBT = EV * NBM;
 const LIFE = 9500; // an explosion is over after this many ms
 const RSEED = 4242;
+const MX = 46; // the moon
+const MY = 17;
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
 const SIN = new Int32Array(1024);
@@ -119,7 +121,7 @@ for (let i = 0; i <= 256; i++) {
 }
 // how much of the crater's glow reaches up the plume, Q8, by height
 const PLF = new Int32Array(RIM + 1);
-for (let h = 0; h <= RIM; h++) PLF[h] = Math.floor((256 * 60) / (60 + h * h));
+for (let h = 0; h <= RIM; h++) PLF[h] = Math.floor((256 * 500) / (500 + h * h));
 // how far a lava tongue has run of its whole length, Q8, 512 ms a step
 const EASE = new Int32Array(128);
 for (let i = 0; i < 128; i++) {
@@ -149,15 +151,15 @@ const NZ = new Uint8Array(4096);
     for (let x = 0; x < 64; x++) NZ[y * 64 + x] = (oct(x, y, 3, 11) * 160 + oct(x, y, 2, 23) * 96) >> 8;
 })();
 
-// the sky, the stars
+// the sky, which the moon lights, and the stars
 const SKR = new Int32Array(H);
 const SKG = new Int32Array(H);
 const SKB = new Int32Array(H);
-(function () {
+function buildSky(m) {
   const sy = [0, 60, 100, 112];
-  const r = [2, 6, 22, 30];
-  const g = [3, 6, 16, 22];
-  const b = [8, 14, 30, 34];
+  const r = [2 + ((m * 8) >> 8), 6 + ((m * 18) >> 8), 34 + ((m * 26) >> 8), 44 + ((m * 22) >> 8)];
+  const g = [3 + ((m * 13) >> 8), 6 + ((m * 28) >> 8), 20 + ((m * 62) >> 8), 30 + ((m * 56) >> 8)];
+  const b = [8 + ((m * 34) >> 8), 14 + ((m * 58) >> 8), 40 + ((m * 70) >> 8), 48 + ((m * 66) >> 8)];
   for (let s = 0; s < 3; s++) {
     const n = sy[s + 1] - sy[s];
     for (let i = 0; i < n; i++) {
@@ -167,11 +169,11 @@ const SKB = new Int32Array(H);
     }
   }
   for (let y = 112; y < H; y++) {
-    SKR[y] = 30;
-    SKG[y] = 22;
-    SKB[y] = 34;
+    SKR[y] = r[3];
+    SKG[y] = g[3];
+    SKB[y] = b[3];
   }
-})();
+}
 const NST = 44;
 const STX = new Int32Array(NST);
 const STY = new Int32Array(NST);
@@ -217,7 +219,7 @@ function newState() {
     tr: 0,
     tms: 0,
     seed: 0,
-    vq: 128, wq: 0, cq: 128, aq: 15, cqb: -1,
+    vq: 128, wq: 0, mq: 128, mqb: -1, cq: 128, aq: 15, cqb: -1,
     ei: 0, evK: 0, nextEv: 0, nextMajor: 0,
     evT: new Int32Array(EV), evS: new Int32Array(EV), evN: new Int32Array(EV),
     bDL: new Int32Array(NBT), bX0: new Int32Array(NBT), bY0: new Int32Array(NBT),
@@ -246,7 +248,7 @@ function spawn(st, t0, major) {
   st.ei = e + 1 === EV ? 0 : e + 1;
   const k = ++st.evK;
   const hh = hash(k, 3, st.seed);
-  const nb = major ? NBM : 4 + ((st.vq * 8) >> 8) + (hh & 3);
+  const nb = major ? NBM : 8 + ((st.vq * 10) >> 8) + (hh & 3);
   st.evT[e] = t0 | 0;
   st.evN[e] = nb;
   let s = 100 + ((st.vq * 60) >> 8) + ((hh >> 4) & 31);
@@ -320,9 +322,13 @@ export function update(dt, input, params) {
   const k3 = kv[2] < -1 ? -1 : kv[2] > 1 ? 1 : kv[2];
   const k4 = kv[3] < 0 ? 0 : kv[3] > 1 ? 1 : kv[3];
   st.vq = Math.floor((k1 + 1) * 128);
-  st.wq = Math.floor((k2 - 2) * 128);
+  st.mq = Math.floor(k2 * 64);
   const cq = Math.floor((k3 + 1) * 128);
   st.aq = Math.floor(k4 * 256);
+  if (st.mq !== st.mqb) {
+    st.mqb = st.mq;
+    buildSky(st.mq);
+  }
   if (cq !== st.cqb) {
     st.cqb = cq;
     st.cq = cq;
@@ -334,6 +340,7 @@ export function update(dt, input, params) {
   st.tr -= Math.floor(st.tr / 1000) * 1000;
   st.tms = (st.tms + ms) >>> 0;
   const t = st.tms;
+  st.wq = ((SIN[phase(t, 531)] * 3 + SIN[phase(t, 1171)] * 2) * 25) >> 13;
   if (st.first) {
     st.first = false;
     // the vent has been at it for a while already
@@ -344,7 +351,7 @@ export function update(dt, input, params) {
     st.nextMajor = (t + 26000 + (hash(1, 9, st.seed) % 20000)) >>> 0;
   }
   const dv = 256 - st.vq;
-  const ivl = 600 + ((dv * dv * 15400) >> 16);
+  const ivl = 500 + ((dv * dv * 13000) >> 16);
   if (((t - st.nextEv) | 0) >= 0) {
     spawn(st, t, false);
     st.nextEv = (t + (((ivl * (60 + (hash(st.evK, 9, st.seed) % 80))) / 100) | 0)) >>> 0;
@@ -367,6 +374,7 @@ const PLI = new Int32Array(RIM);
 const RFR = new Int32Array(W);
 const RFG = new Int32Array(W);
 const RFB = new Int32Array(W);
+const TRL = [256, 205, 155, 108, 70, 38];
 const FLM = new Int32Array(6);
 const FLH = new Int32Array(6);
 const FLA = new Int32Array(6);
@@ -433,8 +441,8 @@ export function draw(display, params) {
       const tl = st.bTL[o];
       if (tau < tl) {
         // in the air
-        for (let i = 0; i < 4; i++) {
-          const ti = tau - i * 72;
+        for (let i = 0; i < 6; i++) {
+          const ti = tau - i * 44;
           if (ti < 0) break;
           const xq = st.bX0[o] + ((st.bVX[o] * ti) >> 10);
           let yq = st.bY0[o] - ((st.bVY[o] * ti) >> 10) + ((ti * ti) >> 7);
@@ -444,7 +452,7 @@ export function draw(display, params) {
           if (yq > yl) yq = yl;
           let h2 = ((ti * st.bHT[o]) >> 14) + i * 2;
           if (h2 > 159) h2 = 159;
-          const amp = i === 0 ? 256 : i === 1 ? 170 : i === 2 ? 100 : 50;
+          const amp = TRL[i];
           heatSplat(em, xq, yq, TT[h2], amp);
           if (i === 0 && st.bSZ[o]) {
             heatSplat(em, xq + 256, yq, TT[h2], 90);
@@ -482,15 +490,15 @@ export function draw(display, params) {
   }
 
   // the plume, row by row above the vent
-  const dwA = 28 + ((aq * 190) >> 8);
+  const dwA = 70 + ((aq * 150) >> 8);
   for (let y = 0; y < RIM; y++) {
     const h = RIM - y;
     let xc = CXQ + ((wq * h * h * 21) >> 11);
     xc += (SIN[(phase(t, 1291) + h * 17) & 1023] * (h * 15)) >> 14;
     xc += (SIN[(phase(t, 2377) + h * 9) & 1023] * (h * 9)) >> 14;
-    let hw = 560 + h * 66 + ((aq * h * 22) >> 8);
+    let hw = 1300 + h * 60 + ((aq * h * 22) >> 8);
     hw = (hw * (256 + ((SIN[(phase(t, 2087) + h * 41) & 1023] * 46) >> 14))) >> 8;
-    let lit = ((20 + (vq >> 3)) * PLF[h]) >> 8;
+    let lit = ((90 + (vq >> 2)) * PLF[h]) >> 8;
     let al = dwA - ((h * h) >> 5);
     if (al < 24) al = 24;
     for (let a = 0; a < na; a++) {
@@ -522,7 +530,8 @@ export function draw(display, params) {
   // the stars
   const stb = st.stb;
   stb.fill(0);
-  const starA = 256 - ((aq * 210) >> 8);
+  const mq = st.mq;
+  const starA = (((256 - ((mq * 200) >> 8)) * (256 - ((aq * 210) >> 8))) >> 8);
   for (let i = 0; i < NST; i++) {
     const tw = 70 + ((hash(i, t >> 8, 7) & 3) * 28);
     stb[STY[i] * W + STX[i]] = (tw * starA) >> 8;
@@ -555,8 +564,8 @@ export function draw(display, params) {
         const m = FLM[f];
         const hwq = m < 0 ? RHL[y] : RHR[y];
         let xq = CXQ + ((m * hwq) >> 8);
-        xq += (SIN[(FLP[f] + r * 23) & 1023] * FLA[f]) >> 13;
-        let inten = 130 + (FLH[f] - r < 4 ? 100 : 0) + (r < 8 ? 90 : 0) - ((r * 2) >> 1);
+        xq += (SIN[(FLP[f] + r * 23) & 1023] * FLA[f]) >> 6;
+        let inten = 96 + (FLH[f] - r < 5 ? 130 : 0) + (r < 10 ? 100 - r * 8 : 0);
         inten = (inten * FLB[f]) >> 8;
         const xi = xq >> 8, fr = xq & 255;
         const flk = 192 + (hash(xi, y >> 1, tk + f) & 63);
@@ -579,10 +588,24 @@ export function draw(display, params) {
         if (xs < 0) xs = 0;
         if (xs > 63) xs = 63;
         const fd = (14 - dw) < 0 ? 0 : (14 - dw) * 16;
+        const cdx = xs > CX ? xs - CX : CX - xs;
+        const cg = cdx < 10 ? (glow * (100 - cdx * 10)) >> 8 : 0;
         const sh = 150 + (SIN[(Math.imul(x, 53) + Math.imul(dw, 71) - (t >> 2)) & 1023] >> 7);
-        r = 2 + (((RFR[xs] * fd) >> 8) * sh >> 8);
-        g = 5 + (((RFG[xs] * fd) >> 8) * sh >> 8);
-        b = 11 + (((RFB[xs] * fd) >> 8) * sh >> 8);
+        let gl = 0;
+        {
+          const adx = x > MX ? x - MX : MX - x;
+          const wd = 3 + (dw >> 1);
+          if (adx < wd) {
+            const sk = (((wd - adx) << 8) / wd) | 0;
+            const sp = (hash(x, y, t >> 7) & 255) < 90 ? 255 : 0;
+            gl = ((((sk >> 1) + ((sp * sk) >> 8)) * mq) >> 8) * (fd + 40) >> 8;
+          }
+        }
+        const sw = 6 + (wv >> 11);
+        const rf = (14 - dw) * 5 + 10; // the sky in the water, fading down
+        r = 3 + ((SKR[WATER - 1] * rf) >> 8) + (sw >> 1) + ((((RFR[xs] + cg) * fd) >> 8) * sh >> 8) + ((gl * 200) >> 8);
+        g = 6 + ((SKG[WATER - 1] * rf) >> 8) + sw + ((((RFG[xs] + (cg >> 2)) * fd) >> 8) * sh >> 8) + ((gl * 225) >> 8);
+        b = 14 + ((SKB[WATER - 1] * rf) >> 8) + (sw << 1) + (((RFB[xs] * fd) >> 8) * sh >> 8) + gl;
       } else if (y >= sx) {
         // the ground
         const dx = x - CX;
@@ -591,12 +614,12 @@ export function draw(display, params) {
         const lit = (glow * fl) >> 8;
         const tex = 150 + (hash(x, y, 5) & 63);
         const lt = (lit * tex) >> 8;
-        r = 7 + ((lt * 210) >> 8);
-        g = 5 + ((lt * 80) >> 8);
-        b = 8 + ((lt * 22) >> 8);
+        r = 3 + ((mq * 6) >> 8) + ((lt * 210) >> 8);
+        g = 2 + ((mq * 9) >> 8) + ((lt * 80) >> 8);
+        b = 4 + ((mq * 14) >> 8) + ((lt * 22) >> 8);
         // the crater floor
         if (y < RIM + 4 && x >= CX - HWD && x <= CX + HWD) {
-          const tp = 120 + (glow >> 2) + (hash(x, y, tk) & 31);
+          const tp = 40 + ((glow * 3) >> 3) + (hash(x, y, tk) & 31);
           const tq = tp > 255 ? 255 : tp;
           r = PR[tq];
           g = PG[tq];
@@ -614,6 +637,32 @@ export function draw(display, params) {
         r = SKR[y];
         g = SKG[y];
         b = SKB[y];
+        if (aq > 0) {
+          const nv = noise(Math.imul(x, 30) + (t >> 5), Math.imul(y, 30) + (t >> 6));
+          const vl = (aq * (nv + 30)) >> 9;
+          const vm = 256 - vl;
+          r = (r * vm) >> 8;
+          g = (g * vm) >> 8;
+          b = (b * vm) >> 8;
+        }
+        if (y < 40 && x > MX - 22) {
+          const mdx = x - MX, mdy = y - MY;
+          const d2 = mdx * mdx + mdy * mdy;
+          if (d2 < 400) {
+            const hl = ((400 - d2) * (400 - d2)) >> 10;
+            const hv = (hl * mq) >> 9;
+            r += (hv * 70) >> 8;
+            g += (hv * 95) >> 8;
+            b += (hv * 140) >> 8;
+            if (d2 < 20) {
+              const dv = d2 <= 9 ? 256 : (20 - d2) * 23;
+              const mv = (dv * mq) >> 8;
+              r += ((236 - r) * mv) >> 8;
+              g += ((236 - g) * mv) >> 8;
+              b += ((214 - b) * mv) >> 8;
+            }
+          }
+        }
         if (y < RIM) {
           const i = y * W + x;
           const sb = stb[i];
@@ -629,15 +678,15 @@ export function draw(display, params) {
             const n1 = noise(ux, vy);
             const n2 = noise(ux * 2 + 5000, vy * 2 + 3000);
             const nn = (n1 * 154 + n2 * 102) >> 8;
-            let c = nn * 3 - 150;
+            let c = (nn - 90) * 5;
             c = c < 0 ? 0 : c > 255 ? 255 : c;
-            al = (((PAL_[y] * ed) >> 8) * (96 + (c >> 1))) >> 8;
+            al = (((PAL_[y] * ed) >> 8) * (40 + ((c * 216) >> 8))) >> 8;
             if (al > 255) al = 255;
             const ll = (PLI[y] * (160 + ((256 - uq) >> 1))) >> 8;
             const lq = ll > 255 ? 255 : ll;
-            const pr = 16 + ((PR[lq] * 190) >> 8);
-            const pg = 14 + ((PG[lq] * 190) >> 8);
-            const pb = 18 + ((PB[lq] * 190) >> 8);
+            const pr = 14 + ((PR[lq] * 230) >> 8);
+            const pg = 12 + ((PG[lq] * 230) >> 8);
+            const pb = 16 + ((PB[lq] * 230) >> 8);
             r = (r * (256 - al) + pr * al) >> 8;
             g = (g * (256 - al) + pg * al) >> 8;
             b = (b * (256 - al) + pb * al) >> 8;
@@ -652,11 +701,13 @@ export function draw(display, params) {
           const ddx = x - CX;
           if (y > RIM - 14 && ddx > -14 && ddx < 14) {
             const d2 = (ddx * ddx + dy * dy) >> 3;
-            const fl = FALL[d2 > 1399 ? 1399 : d2];
-            const lt = (glow * fl) >> 9;
-            r += (lt * 120) >> 8;
-            g += (lt * 40) >> 8;
-            b += (lt * 8) >> 8;
+            if (d2 < 24) {
+              const fl = ((FALL[d2] - FALL[24]) * 683) >> 8;
+              const lt = (glow * fl) >> 9;
+              r += (lt * 120) >> 8;
+              g += (lt * 40) >> 8;
+              b += (lt * 8) >> 8;
+            }
           }
         }
       }
