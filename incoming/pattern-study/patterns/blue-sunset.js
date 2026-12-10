@@ -629,7 +629,7 @@ export function update(dt, input, params) {
   st.gain = k3s <= -4000 ? 0 : k3s <= 0 ? 2 : 2 + ((k3s * 2) >> 12);
   // rays: the deck's shadows in the dust, read along the densest of three far rows of the deck through the Sun,
   // less their mean, so the shadows and the light between them share out the glow and do not dim it
-  st.rays = st.gain > 0 ? 56 + ((k3s * 48) >> 12) : 0;
+  st.rays = st.gain > 0 ? (k3s < 0 ? 32 + ((k3s * 32) >> 12) : 32 + ((k3s * 72) >> 12)) : 0;
   const su = st.scroll >>> 8;
   const RAY = st.RAY;
   const RAW = st.RAW;
