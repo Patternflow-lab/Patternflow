@@ -143,8 +143,8 @@ const decay = (n, ratio) => {
 };
 const BT = decay(128, 239); // a bolt's glow by the squared distance to it, 8 steps an LED squared
 const FALL = decay(64, 205); // the light a flash gives a billow, by its squared distance (64 steps = 1 LED squared)
-const MAGF = decay(128, 248); // the vent's glow up the column
-const HEAT = decay(256, 252); // fresh ash cools in the first seconds, 64 ms a step
+const MAGF = decay(128, 250); // the vent's glow up the column
+const HEAT = decay(256, 253); // fresh ash cools in the first seconds, 64 ms a step
 const HALO = decay(256, 250);
 const VGT = decay(64, 232);
 const RF = decay(32, 218);
@@ -309,6 +309,8 @@ function newState() {
     nextV: 0,
     bk: 0,
     hn: 0,
+    dr: 0,
+    vb: 256,
   };
 }
 
@@ -359,7 +361,7 @@ function stepLobes(st, ms) {
     const seed = LSEED[i];
     const ph = (((age * 5 + seed * 131) >> 5) & 1023) | 0;
     const sw = (SIN[ph] * 520) >> 14;
-    let wind = (wS * 3072) >> 10;
+    let wind = ((wS + st.dr) * 3072) >> 10;
     let wsc = (h / 30) | 0;
     wsc = wsc < 0 ? 0 : wsc > 256 ? 256 : wsc;
     wind = (wind * wsc) >> 8;
@@ -535,7 +537,7 @@ function stepBolts(st, t) {
   }
   if (((t - st.nextV) | 0) >= 0) {
     fireBolt(st, t, 0);
-    const base = ((1200 >> (c >> 10)) * (1024 - ((c & 1023) >> 1))) >> 10;
+    const base = ((3000 >> (c >> 10)) * (1024 - ((c & 1023) >> 1))) >> 10;
     const iv = (base * (128 + (rnd() & 255))) >> 8;
     st.nextV = (t + iv) >>> 0;
   }
@@ -555,8 +557,11 @@ function step(st, ms) {
   let hn = (((40 * 256 + ((u * 60 * 256) >> 11)) * (256 - ((aw * 60) >> 10))) >> 8) | 0;
   hn = (hn * (256 + (pulse >> 9))) >> 8;
   st.hn = hn;
+  // two slow swings of the wind, and the vent breathing on a 70 second turn
+  st.dr = ((SIN[phase(t, 683)] * 5 + SIN[phase(t, 1531)] * 3) * 380) >> 17;
+  st.vb = 256 + ((SIN[phase(t, 960)] * 90) >> 14);
   st.spAcc += ms;
-  const iv = 520 - ((u * 220) >> 11);
+  const iv = (((520 - ((u * 220) >> 11)) * (320 - (st.vb >> 2))) >> 8) | 0;
   while (st.spAcc >= st.spIv) {
     st.spAcc -= st.spIv;
     spawn(st);
@@ -632,7 +637,8 @@ export function draw(display, params) {
   }
   fg = fg > 255 ? 255 : fg;
   // background: sky, stars, island, sea
-  const haloK = (mg * 150) >> 8;
+  const vb = st.vb;
+  const haloK = (mg * 190 * vb) >> 16;
   const hsR = (MCr * haloK) >> 8;
   const hsG = (MCg * haloK) >> 8;
   const hsB = (MCb * haloK) >> 8;
@@ -666,8 +672,9 @@ export function draw(display, params) {
     const dyv = cy < VY ? VY - cy : cy - VY;
     const dv = dxv > dyv ? dxv + (dyv >> 1) : dyv + (dxv >> 1);
     const hi = age >> 6;
-    let fm = (HEAT[hi > 255 ? 255 : hi] * 192 + MAGF[dv > 127 ? 127 : dv] * 64) >> 8;
-    const mb = mg * 3 > 255 ? 255 : mg * 3;
+    const dvs = (dv * (352 - mg)) >> 8;
+    let fm = (HEAT[hi > 255 ? 255 : hi] * 128 + MAGF[dvs > 127 ? 127 : dvs] * 128) >> 8;
+    const mb = (mg * 2 * vb) >> 8;
     fm = (fm * mb) >> 8;
     fm = (fm * (200 + (LSEED[i] & 63))) >> 8;
     const hv = HEAT[hi > 255 ? 255 : hi];
@@ -696,6 +703,7 @@ export function draw(display, params) {
     let la = 235;
     const left = LMODE[i] === 1 ? LLIFE[i] - age : 99999;
     if (left < 3000) la = (235 * left) / 3000 | 0;
+    const mw = hot >= 256 ? 0 : 256 - hot;
     const hoR = (hot * MCr) >> 8;
     const hoG = (hot * MCg) >> 8;
     const hoB = (hot * MCb) >> 8;
@@ -750,10 +758,10 @@ export function draw(display, params) {
         const gm = 70 + ((g * 186) >> 8);
         const lbm = (lb * gm) >> 8;
         const tgm = (tgv * gm) >> 8;
-        const mom = (mo * (150 + (g >> 1))) >> 8;
-        const cr = cl255(AMr + ((lbm * fmR) >> 8) + ((tgm * (ffR + hoR)) >> 8) + ((mom * 62) >> 8));
-        const cg = cl255(AMg + ((lbm * fmG) >> 8) + ((tgm * (ffG + hoG)) >> 8) + ((mom * 74) >> 8));
-        const cb = cl255(AMb + ((lbm * fmB) >> 8) + ((tgm * (ffB + hoB)) >> 8) + ((mom * 104) >> 8));
+        const mom = (((mo * (150 + (g >> 1))) >> 8) * mw) >> 8;
+        const cr = cl255(AMr + ((lbm * fmR) >> 8) + ((tgm * (ffR + hoR)) >> 8) + ((mom * 84) >> 8));
+        const cg = cl255(AMg + ((lbm * fmG) >> 8) + ((tgm * (ffG + hoG)) >> 8) + ((mom * 100) >> 8));
+        const cb = cl255(AMb + ((lbm * fmB) >> 8) + ((tgm * (ffB + hoB)) >> 8) + ((mom * 140) >> 8));
         const w = (a * (256 - cv)) >> 8;
         const k = (row + x) * 3;
         ACC[k] += (cr * w) >> 8;
@@ -804,7 +812,7 @@ export function draw(display, params) {
       } else {
         const ax = x < VX ? VX - x : x - VX;
         const rp = hash(y, (x + (sh >> 1)) >> 1, 9) & 255;
-        const rf = (RF[ax > 31 ? 31 : ax] * (110 + rp) * mg) >> 16;
+        const rf = (((RF[ax > 31 ? 31 : ax] * (110 + rp) * mg) >> 16) * vb) >> 8;
         r = 2 + ((rf * MCr) >> 8) + (flr >> 3);
         g = 4 + ((rf * MCg) >> 8) + (flg >> 3);
         b = 11 + ((rf * MCb) >> 8) + (flb >> 3);
@@ -821,7 +829,7 @@ export function draw(display, params) {
   }
   // the crater
   {
-    const vg = (((70 + ((mg * 185) >> 8)) * (200 + (hash((t >> 5) | 0, 3, 5) & 55))) >> 8) | 0;
+    const vg = (((((70 + ((mg * 185) >> 8)) * (200 + (hash((t >> 5) | 0, 3, 5) & 55))) >> 8) | 0) * vb) >> 8;
     for (let dy = -9; dy <= 9; dy++) {
       const y = VY + 1 + dy;
       for (let dx = -12; dx <= 12; dx++) {

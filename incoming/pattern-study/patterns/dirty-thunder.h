@@ -203,8 +203,8 @@ static void buildTables() {
   }
   decay(BT, 128, 239);
   decay(FALL, 64, 205);
-  decay(MAGF, 128, 248);
-  decay(HEAT, 256, 252);
+  decay(MAGF, 128, 250);
+  decay(HEAT, 256, 253);
   decay(HALO, 256, 250);
   decay(VGT, 64, 232);
   decay(RF, 32, 218);
@@ -289,6 +289,8 @@ static int spAcc = 0, spIv = 400;
 static uint32_t nextB = 0u, nextV = 0u;
 static int bk = 0;
 static int hn = 0;
+static int dr = 0;
+static int vb = 256;
 
 static void spawn() {
   const int u = vS + 1024;
@@ -324,7 +326,7 @@ static void stepLobes(int ms) {
     const int seed = LSEED[i];
     const int ph = ((age * 5 + seed * 131) >> 5) & 1023;
     const int sw = (SIN[ph] * 520) >> 14;
-    int wind = (wS * 3072) >> 10;
+    int wind = ((wS + dr) * 3072) >> 10;
     int wsc = h / 30;
     wsc = wsc < 0 ? 0 : wsc > 256 ? 256 : wsc;
     wind = (wind * wsc) >> 8;
@@ -496,7 +498,7 @@ static void stepBolts(uint32_t t) {
   }
   if ((int32_t)(t - nextV) >= 0) {
     fireBolt(t, 0);
-    const int base = ((1200 >> (c >> 10)) * (1024 - ((c & 1023) >> 1))) >> 10;
+    const int base = ((3000 >> (c >> 10)) * (1024 - ((c & 1023) >> 1))) >> 10;
     const int iv = (base * (128 + (int)(rnd() & 255u))) >> 8;
     nextV = t + (uint32_t)iv;
   }
@@ -516,8 +518,11 @@ static void step(int ms) {
   int h = ((40 * 256 + ((u * 60 * 256) >> 11)) * (256 - ((aw * 60) >> 10))) >> 8;
   h = (h * (256 + (pulse >> 9))) >> 8;
   hn = h;
+  // two slow swings of the wind, and the vent breathing on a 70 second turn
+  dr = ((SIN[phase(t, 683u)] * 5 + SIN[phase(t, 1531u)] * 3) * 380) >> 17;
+  vb = 256 + ((SIN[phase(t, 960u)] * 90) >> 14);
   spAcc += ms;
-  const int iv = 520 - ((u * 220) >> 11);
+  const int iv = ((520 - ((u * 220) >> 11)) * (320 - (vb >> 2))) >> 8;
   while (spAcc >= spIv) {
     spAcc -= spIv;
     spawn();
@@ -564,6 +569,8 @@ void setup() {
   nextV = 0u;
   bk = 0;
   hn = 0;
+  dr = 0;
+  vb = 256;
   built = true;
 }
 
@@ -631,7 +638,7 @@ void draw() {
     fg += (inten * (k == 2 ? 120 : k == 1 ? 36 : 10)) >> 8;
   }
   fg = fg > 255 ? 255 : fg;
-  const int haloK = (mg * 150) >> 8;
+  const int haloK = (mg * 190 * vb) >> 16;
   const int hsR = (MCr * haloK) >> 8;
   const int hsG = (MCg * haloK) >> 8;
   const int hsB = (MCb * haloK) >> 8;
@@ -662,8 +669,9 @@ void draw() {
     const int dyv = cy < VY ? VY - cy : cy - VY;
     const int dv = dxv > dyv ? dxv + (dyv >> 1) : dyv + (dxv >> 1);
     const int hi = age >> 6;
-    int fm = (HEAT[hi > 255 ? 255 : hi] * 192 + MAGF[dv > 127 ? 127 : dv] * 64) >> 8;
-    const int mb = mg * 3 > 255 ? 255 : mg * 3;
+    const int dvs = (dv * (352 - mg)) >> 8;
+    int fm = (HEAT[hi > 255 ? 255 : hi] * 128 + MAGF[dvs > 127 ? 127 : dvs] * 128) >> 8;
+    const int mb = (mg * 2 * vb) >> 8;
     fm = (fm * mb) >> 8;
     fm = (fm * (200 + (LSEED[i] & 63))) >> 8;
     const int hv = HEAT[hi > 255 ? 255 : hi];
@@ -692,6 +700,7 @@ void draw() {
     int la = 235;
     const int left = LMODE[i] == 1 ? LLIFE[i] - age : 99999;
     if (left < 3000) la = (235 * left) / 3000;
+    const int mw = hot >= 256 ? 0 : 256 - hot;
     const int hoR = (hot * MCr) >> 8;
     const int hoG = (hot * MCg) >> 8;
     const int hoB = (hot * MCb) >> 8;
@@ -746,10 +755,10 @@ void draw() {
         const int gm = 70 + ((g * 186) >> 8);
         const int lbm = (lb * gm) >> 8;
         const int tgm = (tgv * gm) >> 8;
-        const int mom = (mo * (150 + (g >> 1))) >> 8;
-        const int cr = cl255(AMr + ((lbm * fmR) >> 8) + ((tgm * (ffR + hoR)) >> 8) + ((mom * 62) >> 8));
-        const int cg = cl255(AMg + ((lbm * fmG) >> 8) + ((tgm * (ffG + hoG)) >> 8) + ((mom * 74) >> 8));
-        const int cb = cl255(AMb + ((lbm * fmB) >> 8) + ((tgm * (ffB + hoB)) >> 8) + ((mom * 104) >> 8));
+        const int mom = (((mo * (150 + (g >> 1))) >> 8) * mw) >> 8;
+        const int cr = cl255(AMr + ((lbm * fmR) >> 8) + ((tgm * (ffR + hoR)) >> 8) + ((mom * 84) >> 8));
+        const int cg = cl255(AMg + ((lbm * fmG) >> 8) + ((tgm * (ffG + hoG)) >> 8) + ((mom * 100) >> 8));
+        const int cb = cl255(AMb + ((lbm * fmB) >> 8) + ((tgm * (ffB + hoB)) >> 8) + ((mom * 140) >> 8));
         const int w = (a * (256 - cv)) >> 8;
         const int k = (row + x) * 3;
         ACC[k] += (int16_t)((cr * w) >> 8);
@@ -798,7 +807,7 @@ void draw() {
       } else {
         const int ax = x < VX ? VX - x : x - VX;
         const int rp = (int)(hashv(y, (x + (sh >> 1)) >> 1, 9) & 255u);
-        const int rf = (RF[ax > 31 ? 31 : ax] * (110 + rp) * mg) >> 16;
+        const int rf = (((RF[ax > 31 ? 31 : ax] * (110 + rp) * mg) >> 16) * vb) >> 8;
         r = 2 + ((rf * MCr) >> 8) + (flr >> 3);
         g = 4 + ((rf * MCg) >> 8) + (flg >> 3);
         b = 11 + ((rf * MCb) >> 8) + (flb >> 3);
@@ -815,7 +824,7 @@ void draw() {
   }
   // the crater
   {
-    const int vg = ((70 + ((mg * 185) >> 8)) * (200 + (int)(hashv((int)(t >> 5), 3, 5) & 55u))) >> 8;
+    const int vg = ((((70 + ((mg * 185) >> 8)) * (200 + (int)(hashv((int)(t >> 5), 3, 5) & 55u))) >> 8) * vb) >> 8;
     for (int dy = -9; dy <= 9; dy++) {
       const int y = VY + 1 + dy;
       for (int dx = -12; dx <= 12; dx++) {
