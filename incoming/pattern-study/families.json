@@ -870,5 +870,6 @@
   "starlings": { "label": "찌르레기 떼", "color": "#c9602e" },
   "strombolian": { "label": "스트롬볼리식 분화", "color": "#e8501c" },
   "grotto": { "label": "동굴 불빛", "color": "#7ff0d6" },
-  "whirlfire": { "label": "불꽃 소용돌이", "color": "#7a8cff" }
+  "whirlfire": { "label": "불꽃 소용돌이", "color": "#7a8cff" },
+  "contrejour": { "label": "역광", "color": "#f2c97d" }
 }
