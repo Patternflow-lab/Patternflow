@@ -208,6 +208,19 @@ for (let c = 0; c < NCLS; c++)
     RMR[c * 64 + i] = knot(RM[c], 2, v, 1);
   }
 
+// unrest per class: gain (Q8) and shift at -1, then at +1. At -1 the South Equatorial Belt fades to a
+// zone and the Red Spot deepens; at +1 the belts darken, their bright plumes and the festoons stand out
+const UNR = [
+  200, 12, 300, -16, // polar
+  130, 42, 430, -42, // temperate
+  140, 62, 480, -64, // north equatorial belt
+  130, 22, 520, -64, // equatorial zone
+  48, 150, 500, -72, // south equatorial belt
+  256, 0, 290, -12, // Red Spot rows
+  150, 42, 440, -42, // south temperate belt
+  200, 16, 360, -18, // pearls
+];
+
 // shading by the cosine of the Sun's angle (Q14 over 16): visible, close to Lambert; methane, softer
 const SHV = new Int32Array(1025);
 const SHM = new Int32Array(1025);
@@ -530,31 +543,13 @@ export function update(dt, input, params) {
   st.ssz = (st.sx * st.cb) >> 14;
   // the light: visible to methane
   st.m8 = st.k3s >> 4;
-  // unrest: per class, a gain about the row mean (Q8) and a shift
+  // unrest: per class, a gain about the row mean (Q8) and a shift, from the -1 and +1 ends
   const u = st.k4s; // Q12, -4096..4096
   for (let c = 0; c < NCLS; c++) {
-    let g = 256 + ((u * 40) >> 12);
-    let sh = 0;
-    if (c === SEB) {
-      if (u < 0) {
-        g = 256 + ((u * 180) >> 12);
-        sh = (-u * 110) >> 12;
-      } else {
-        g = 256 + ((u * 130) >> 12);
-        sh = -((u * 36) >> 12);
-      }
-    } else if (c === NEB) {
-      g = 256 + ((u * 90) >> 12);
-      sh = -((u * 16) >> 12);
-    } else if (c === EZ) {
-      g = 256 + ((u * 140) >> 12);
-      sh = -((u * 12) >> 12);
-    } else if (c === GRS) {
-      g = 256;
-      sh = (-u * 10) >> 12;
-    }
-    st.gainc[c] = g;
-    st.shiftc[c] = sh;
+    const j = c * 4 + (u < 0 ? 0 : 2);
+    const au = u < 0 ? -u : u;
+    st.gainc[c] = 256 + (((UNR[j] - 256) * au) >> 12);
+    st.shiftc[c] = (UNR[j + 1] * au) >> 12;
   }
   // the ramps for this mix of visible and methane light
   const m8 = st.m8;
