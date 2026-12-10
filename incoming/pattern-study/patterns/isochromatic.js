@@ -80,6 +80,7 @@ const SMO = new Int32Array(257); // a clamp's slide, Q12
 const BEL = new Int32Array(257); // how far a clamp slackens in the middle of a slide, Q8
 const CRE = new Int32Array(256); // how the plastic creeps back after a slide, Q8, 16 ms a step
 const REL = new Int32Array(320); // a clamp's let-go and tightening, Q8, 16 ms a step
+const GSQ = new Int32Array(256); // the swell when every clamp is tightened at once, Q8, 32 ms a step
 const BRATE = [9873, 7421, 12011, 8317, 6803, 10459, 7919, 11273];
 const BPH = [0, 311, 702, 119, 512, 901, 233, 620];
 const ERATE = [1428, 1100, 945, 1266, 808, 1002, 1137, 849]; // the slow swell each clamp's breathing rides, 47 to 83 s a turn
@@ -147,6 +148,15 @@ function buildCurves() {
   for (let i = 0; i < 256; i++) {
     CRE[i] = (90 * (256 - i) * (256 - i)) >> 16;
   }
+  for (let i = 0; i < 256; i++) {
+    if (i < 80) {
+      const x = ((i * 256) / 80) | 0;
+      GSQ[i] = (x * x * (768 - 2 * x)) >> 16;
+    } else {
+      const x = 256 - ((((i - 80) * 256) / 176) | 0);
+      GSQ[i] = (x * x * (768 - 2 * x)) >> 16;
+    }
+  }
   for (let i = 0; i < 320; i++) {
     if (i < 10) REL[i] = 256 - ((i * 256) / 10 | 0);
     else if (i < 100) REL[i] = 0;
@@ -199,6 +209,7 @@ function newState() {
     tms: 0, tr: 0,
     phA: 0, phq: -1,
     evc: 4200,
+    gvc: 52000, gon: 0, g0: 0,
     pos: new Int32Array(NL),
     hop: new Uint8Array(NL),
     hf: new Int32Array(NL),
@@ -297,6 +308,20 @@ export function update(dt, input, params) {
     st.evc = 6000 + (rnd() % 8000);
   }
 
+  // now and then every clamp is tightened at once and the rings rush in toward the tips
+  st.gvc -= ms;
+  if (st.gvc <= 0 && !st.gon) {
+    st.gon = 1;
+    st.g0 = t;
+    st.gvc = 60000 + (rnd() % 60000);
+  }
+  let gb = 0;
+  if (st.gon) {
+    const ag = (t - st.g0) >>> 5;
+    if (ag >= 256) st.gon = 0;
+    else gb = (GSQ[ag] * 190) >> 8;
+  }
+
   const AN = (14 + ((g * 34) >> 8)) * 575;
   for (let i = 0; i < NL; i++) {
     let wn = n256 - 256 * i;
@@ -331,6 +356,7 @@ export function update(dt, input, params) {
       if (ar >= 5120) st.rel[i] = 0;
       else m = (m * REL[ar >> 4]) >> 8;
     }
+    m = (m * (256 + gb)) >> 8;
     let a = (((AN * m) >> 8) * wn) >> 8;
     if (a > 40000) a = 40000;
     st.amp[i] = a;

@@ -59,6 +59,7 @@ int32_t SMO[257];    // a clamp's slide, Q12
 int32_t BEL[257];    // how far a clamp slackens in the middle of a slide, Q8
 int32_t CRE[256];    // how the plastic creeps back after a slide, Q8, 16 ms a step
 int32_t REL[320];    // a clamp's let-go and tightening, Q8, 16 ms a step
+int32_t GSQ[256];    // the swell when every clamp is tightened at once, Q8, 32 ms a step
 static const int BRATE[NL] = {9873, 7421, 12011, 8317, 6803, 10459, 7919, 11273};
 static const int BPH[NL] = {0, 311, 702, 119, 512, 901, 233, 620};
 static const int ERATE[NL] = {1428, 1100, 945, 1266, 808, 1002, 1137, 849};  // the slow swell each clamp's breathing rides, 47 to 83 s a turn
@@ -168,6 +169,15 @@ static void buildCurves() {
     BEL[i] = (s * s) >> 20;
   }
   for (int i = 0; i < 256; i++) CRE[i] = (90 * (256 - i) * (256 - i)) >> 16;
+  for (int i = 0; i < 256; i++) {
+    if (i < 80) {
+      const int x = (i * 256) / 80;
+      GSQ[i] = (x * x * (768 - 2 * x)) >> 16;
+    } else {
+      const int x = 256 - (((i - 80) * 256) / 176);
+      GSQ[i] = (x * x * (768 - 2 * x)) >> 16;
+    }
+  }
   for (int i = 0; i < 320; i++) {
     if (i < 10) {
       REL[i] = 256 - ((i * 256) / 10);
@@ -220,6 +230,9 @@ static void buildF(int ph) {
 static uint32_t tms = 0u, tr = 0u, phA = 0u;
 static int phq = -1;
 static int evc = 4200;
+static int gvc = 52000;
+static bool gon = false;
+static uint32_t g0 = 0u;
 static int pos[NL];
 static uint8_t hop[NL];
 static int hf[NL], ht[NL], hd[NL];
@@ -254,6 +267,9 @@ void setup() {
   phA = 0u;
   phq = -1;
   evc = 4200;
+  gvc = 52000;
+  gon = false;
+  g0 = 0u;
   for (int i = 0; i < NL; i++) {
     pos[i] = POS0[i];
     hop[i] = 0;
@@ -329,6 +345,20 @@ void update(float dt, const InputFrame& input) {
     evc = 6000 + (int)(rnd() % 8000u);
   }
 
+  // now and then every clamp is tightened at once and the rings rush in toward the tips
+  gvc -= (int)ms;
+  if (gvc <= 0 && !gon) {
+    gon = true;
+    g0 = t;
+    gvc = 60000 + (int)(rnd() % 60000u);
+  }
+  int gb = 0;
+  if (gon) {
+    const uint32_t ag = (t - g0) >> 5;
+    if (ag >= 256u) gon = false;
+    else gb = (GSQ[ag] * 190) >> 8;
+  }
+
   const int AN = (14 + ((g * 34) >> 8)) * 575;
   for (int i = 0; i < NL; i++) {
     int wn = n256 - 256 * i;
@@ -363,6 +393,7 @@ void update(float dt, const InputFrame& input) {
       if (ar >= 5120u) rel[i] = 0;
       else m = (m * REL[ar >> 4]) >> 8;
     }
+    m = (m * (256 + gb)) >> 8;
     int a = (((AN * m) >> 8) * wn) >> 8;
     if (a > 40000) a = 40000;
     amp[i] = a;
