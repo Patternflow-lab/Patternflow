@@ -789,7 +789,8 @@ export function update(dt, input, params) {
   // altitude: 110 km down to 30 km
   const ab = 1920 + ((5120 * (((1024 - t4) * (1024 - t4)) >> 10)) >> 10);
   st.alt = ab + ((((ab >> 4) * w5) >> 14) >> 1);
-  st.bias = t3 >> 2;
+  // the knob leans the provinces toward mare or highland, gently near the middle so each quarter turn is another ground
+  st.bias = (t3 * (t3 < 0 ? -t3 : t3)) >> 12;
   // the orbit: 1.7 km a second at 30 km, and the clock runs up to 2.4 times as fast from higher up
   const vr = 7130 + (((st.alt - 1920) * 1884) >> 10);
   st.vacc += ms * vr;

@@ -851,7 +851,8 @@ void update(float dt, const InputFrame& input) {
   // altitude: 110 km down to 30 km
   const int ab = 1920 + ((5120 * (((1024 - t4) * (1024 - t4)) >> 10)) >> 10);
   alt = ab + ((((ab >> 4) * w5) >> 14) >> 1);
-  bias = t3 >> 2;
+  // the knob leans the provinces toward mare or highland, gently near the middle so each quarter turn is another ground
+  bias = (t3 * (t3 < 0 ? -t3 : t3)) >> 12;
   // the orbit: 1.7 km a second at 30 km, and the clock runs up to 2.4 times as fast from higher up
   const int vr = 7130 + (((alt - 1920) * 1884) >> 10);
   vacc += ms * vr;
