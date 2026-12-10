@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Firefall
 // Family:  cascade
-// Idea:    A thin waterfall drops the whole height of a dark cliff while the low sun reaches only the water, so the fall burns gold and orange against blue rock, the wind writes its gusts into the ribbon as kinks that run down it at the speed of the water, the flow comes in thicker and thinner stretches that fall with it, cloud shadows cut the glow into pieces, and the spray at the foot catches the light.
+// Idea:    A thin waterfall drops the whole height of a dark cliff in the last light of the day, so the fall burns gold and orange against blue rock, the wind writes its gusts into the ribbon as kinks that run down it at the speed of the water, the flow comes in thicker and thinner stretches that fall with it, gaps in the clouds throw patches of sun onto the cliff that drift across it and cut the glow on the water into lit and shadowed stretches, and the spray at the foot catches the light.
 // Author:  patternflow-lab
 // Date:    2026-12-10
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,10 +11,10 @@
 // @matrix 64x128
 // @knobs Wind=-1..1, Flow=0..4, Sunline=-1..1, Tiers=0..1
 //
-// Knob 1: Wind. Which way the wind blows and how hard. At -1 it blows from the right and lays the whole fall over to the left, with violent gusts; at 0, the opening, a light breeze sways the ribbon both ways; at 1 it blows from the left.
-// Knob 2: Flow. How much water goes over. At 0 it is a thread that frays into spray before it lands; at 2, the opening, a ribbon some five LEDs wide at the top that spreads as it falls; at 4 a curtain that reaches the foot in one piece and fills the pool with mist.
-// Knob 3: Sunline. How far down the sun reaches. At -1 the fall is a pale blue ghost with only its top lip lit; at 0, the opening, the sun lights it down to the last fifteen rows; at 1 it lights all of it and the cliff face and sky turn red as well.
-// Knob 4: Tiers. How many drops the water takes. At 0.06, the opening, one sheer fall; turning it up breaks the fall at one, two, three and four ledges where it lands, spreads sideways and drops again.
+// Knob 1: Wind. Which way the wind blows and how hard. At -1 it blows from the right and lays the whole fall over to the left, with violent gusts, and drags the cloud shadows left across the cliff; at 0, the opening, a light breeze sways the ribbon both ways; at 1 it blows from the left.
+// Knob 2: Flow. How much water goes over. At 0 it is a thread that frays into spray before it lands; at 2, the opening, a ribbon some five LEDs wide at the top that spreads as it falls; at 4 a curtain that reaches the foot in one piece, throws a glow on the rock beside it and fills the pool with mist.
+// Knob 3: Sunline. How far down the sun reaches. At -1 the fall is a pale blue ghost with only its top lip lit and the cliff stays blue; at 0, the opening, the sun's edge sits just below the foot of the fall and wobbles across it, and the sun breaks through the clouds onto patches of the cliff; at 1 it lights all of the fall and the whole cliff face, a dim copper, and the sky turns red as well.
+// Knob 4: Tiers. How many drops the water takes. At 0.06, the opening, one sheer fall; turning it up breaks the fall at one, two, three and four ledges where it lands, spreads sideways and drops again, and each landing throws a veil of spray over the rock.
 
 const W = 64;
 const H = 128;
@@ -396,8 +396,8 @@ export function update(dt, input, params) {
   st.cf = (st.cf + 1) & 3;
   for (let gy = 0; gy <= 32 && grid; gy++) {
     for (let gx = 0; gx <= 16; gx++) {
-      const n1 = samp2(gx * 900 + cphA + lean * 20, gy * 720 + cphC);
-      const n2 = samp2(gx * 1400 + 1024 - cphB + lean * 32, gy * 1100 + 4096 + (cphA >> 1));
+      const n1 = samp2(gx * 900 + cphA - lean * 20, gy * 720 + cphC);
+      const n2 = samp2(gx * 1400 + 1024 - cphB - lean * 32, gy * 1100 + 4096 + (cphA >> 1));
       const v = ((n1 * 3 + n2 * 2) / 5) | 0;
       let d = (v - thr) * 6;
       d = d < 0 ? 0 : d > 255 ? 255 : d;

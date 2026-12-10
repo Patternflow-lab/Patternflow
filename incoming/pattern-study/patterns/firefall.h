@@ -19,9 +19,11 @@
 // the water. A frame then does a few table reads per row (place, width,
 // thickness, where the sun reaches, which streaks it reads) and per LED a
 // table read for the rock, and in the ribbon's width four more for the
-// streaks. The mist at the foot is worked out in the last 38 rows only. All
-// arithmetic is integer and the clocks are 32-bit integers that wrap by
-// themselves.
+// streaks. The mist at the foot is worked out in the last 38 rows only, and a
+// ledge's spray in the rows around it. The clouds are two noise fields read at
+// a point every four LEDs, one frame in four, and each row interpolates that
+// grid once so an LED only reads the result. All arithmetic is integer and the
+// clocks are 32-bit integers that wrap by themselves.
 
 #pragma once
 #include <Arduino.h>
@@ -454,8 +456,8 @@ void update(float dt, const InputFrame& input) {
   cf = (cf + 1) & 3;
   for (int gy = 0; gy <= 32 && grid; gy++) {
     for (int gx = 0; gx <= 16; gx++) {
-      const int n1 = samp2(gx * 900 + cphA + lean * 20, gy * 720 + cphC);
-      const int n2 = samp2(gx * 1400 + 1024 - cphB + lean * 32, gy * 1100 + 4096 + (cphA >> 1));
+      const int n1 = samp2(gx * 900 + cphA - lean * 20, gy * 720 + cphC);
+      const int n2 = samp2(gx * 1400 + 1024 - cphB - lean * 32, gy * 1100 + 4096 + (cphA >> 1));
       const int v = (n1 * 3 + n2 * 2) / 5;
       int d = (v - thr) * 6;
       d = d < 0 ? 0 : d > 255 ? 255 : d;
