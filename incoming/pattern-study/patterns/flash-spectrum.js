@@ -290,7 +290,8 @@ function newState() {
     ml: new Int32Array(NEM * PR), gCa: 256, gHe: 256, gFe: 256, gBa: 256, gC: 256, ext: 0,
     cs: new Int32Array(W), sh: new Int32Array(W), sp: new Int32Array(W), flx: new Int32Array(W),
     gsp: new Int32Array(2), gds: new Int32Array(2), grr: new Int32Array(2), gbs: new Int32Array(2),
-    glr: new Int32Array(PR), cor: new Int32Array(PR), fdop: 0,
+    glr: new Int32Array(PR), cor: new Int32Array(PR), corF: new Int32Array(PR), fdop: 0,
+    ai: new Int32Array(6), atf: new Int32Array(6), akk: new Int32Array(6), wR: new Int32Array(6), wG: new Int32Array(6), wB: new Int32Array(6),
     jc: 0, cC8: new Int32Array(3), cE8: new Int32Array(3), cHp: new Int32Array(3),
   };
 }
@@ -886,23 +887,56 @@ export function draw(display, params) {
   const tt = st.tt;
   const pb = st.pb;
   const pv = st.pv;
+  const ml = st.ml;
   const hsA = st.hs;
   const lx16 = st.lx16;
   const lxs16 = st.lxs16;
   const am = st.am;
+  const gC = st.gC;
   const dimv = 256 - ((st.haze * 30) >> 8);
+  const corF = st.corF;
+  for (let r = 0; r < PR; r++) corF[r] = (st.cor[r] * st.gFe) >> 8;
+  const ai = st.ai;
+  const atf = st.atf;
+  const akk = st.akk;
+  const wR = st.wR;
+  const wG = st.wG;
+  const wB = st.wB;
   for (let y = 0; y < H; y++) {
     const bc = B0 + 4 * y + 2;
-    const cr = st.rowR[y];
-    const cg = st.rowG[y];
-    const cbl = st.rowB[y];
-    const u = st.rowU[y];
     const nl = st.rowN[y];
     const yc = y * 256 + 128;
+    // the thin cloud and the air's reddening, worked into the row's colours once
     const dimy = (dimv * (256 - ((st.ext * st.rowE[y]) >> 8))) >> 8;
+    const cr = (st.rowR[y] * dimy) >> 8;
+    const cg = (st.rowG[y] * dimy) >> 8;
+    const cbl = (st.rowB[y] * dimy) >> 8;
+    const pR = (st.pureR[y] * dimy) >> 8;
+    const pG = (st.pureG[y] * dimy) >> 8;
+    const pB = (st.pureB[y] * dimy) >> 8;
+    const u = st.rowU[y];
     let tel = tt[bc];
     tel = 4096 - (((4096 - tel) * am) >> 8);
     const tFix = ts[bc];
+    // the lines this row sees through the slit, each with its colour as the slit and the air pass it
+    let na = 0;
+    for (let k = 0; k < nl; k++) {
+      const i = st.rowL[y * 6 + k];
+      const tf = yc - st.yi8[i];
+      const at = tf < 0 ? -tf : tf;
+      if (at >> 2 >= 1024) continue;
+      const sw = st.swt[at >> 2];
+      if (sw === 0) continue;
+      let kk = 16 + (tf >> 8);
+      kk = kk < 0 ? 0 : kk > PT - 1 ? PT - 1 : kk;
+      ai[na] = i;
+      atf[na] = tf;
+      akk[na] = kk;
+      wR[na] = (((EMR[i] * sw) >> 8) * dimy) >> 8;
+      wG[na] = (((EMG[i] * sw) >> 8) * dimy) >> 8;
+      wB[na] = (((EMB[i] * sw) >> 8) * dimy) >> 8;
+      na++;
+    }
     for (let x = 0; x < W; x++) {
       const dd16 = lx16 - x * 16 - 8;
       let r = 0;
@@ -921,7 +955,7 @@ export function draw(display, params) {
         const spv = st.sp[x];
         if (spv > 0) tv -= (spv * (tv - ((tv * tv) >> 12))) >> 8;
         let v = (((iv * tv) >> 12) * tel) >> 12;
-        v = (((v * cov) >> 4) * dimy) >> 8;
+        if (cov < 16) v = (v * cov) >> 4;
         r += (cr * v) >> 8;
         g += (cg * v) >> 8;
         bl += (cbl * v) >> 8;
@@ -966,40 +1000,34 @@ export function draw(display, params) {
         if (r16 < 40) {
           const fv = ((40 - r16) * 230) / 40 | 0;
           const v = (fv * (4096 - tFix)) >> 12;
-          sr += (st.pureR[y] * v) >> 8;
-          sg += (st.pureG[y] * v) >> 8;
-          sb += (st.pureB[y] * v) >> 8;
+          sr += (pR * v) >> 8;
+          sg += (pG * v) >> 8;
+          sb += (pB * v) >> 8;
         }
-        for (let k = 0; k < nl; k++) {
-          const i = st.rowL[y * 6 + k];
-          let tf = yc - st.yi8[i];
-          const at = tf < 0 ? -tf : tf;
-          if (at >> 2 >= 1024) continue;
-          const sw = st.swt[at >> 2];
-          if (sw === 0) continue;
-          let e;
+        const r8 = r16 * 16;
+        // the chromosphere: a bright layer two LEDs thick
+        const c0 = r8 < 400 ? gC : r8 < 640 ? ((640 - r8) * gC) / 240 | 0 : 0;
+        for (let a = 0; a < na; a++) {
+          const i = ai[a];
           const fam = EM0[i * 5 + 4];
-          let kk = 16 + (tf >> 8);
-          kk = kk < 0 ? 0 : kk > PT - 1 ? PT - 1 : kk;
+          let e;
           if (fam === 1) {
-            e = (((st.cor[rr] * st.gFe) >> 8) * st.ml[i * PR + rr]) >> 8;
+            e = (corF[rr] * ml[i * PR + rr]) >> 8;
           } else {
+            let kk = akk[a];
             const vv = pv[rr * PT + kk];
             if (vv !== 0) {
-              tf -= (vv * st.kd[i]) >> 8;
+              const tf = atf[a] - ((vv * st.kd[i]) >> 8);
               kk = 16 + (tf >> 8);
               kk = kk < 0 ? 0 : kk > PT - 1 ? PT - 1 : kk;
             }
             let p = (pb[rr * PT + kk] * (16 - fr) + pb[(rr + 1) * PT + kk] * fr) >> 4;
-            p = (p * st.ml[i * PR + rr]) >> 8;
+            p = (p * ml[i * PR + rr]) >> 8;
             if (fam === 2) p = (p * st.gCa) >> 8;
             else if (fam === 3) p = (p * st.gHe) >> 8;
             else if (i !== NEM - 2) p = (p * st.gBa) >> 8;
-            // the chromosphere: a bright layer two LEDs thick and the spicules above it
-            const r8 = r16 * 16;
-            let c = 0;
-            if (r8 < 400) c = st.gC;
-            else if (r8 < 640) c = ((640 - r8) * st.gC) / 240 | 0;
+            // and the spicules above it
+            let c = c0;
             const hsv = hsA[kk];
             if (r8 < 512 + hsv) {
               const s = (((512 + hsv - r8) * 190) / (hsv + 256)) | 0;
@@ -1007,14 +1035,18 @@ export function draw(display, params) {
             }
             e = (EM0[i * 5 + 1] * (p > 400 ? 400 : p) + EM0[i * 5 + 2] * c) >> 8;
           }
-          e = (e * sw) >> 8;
-          sr += (EMR[i] * e) >> 8;
-          sg += (EMG[i] * e) >> 8;
-          sb += (EMB[i] * e) >> 8;
+          sr += (wR[a] * e) >> 8;
+          sg += (wG[a] * e) >> 8;
+          sb += (wB[a] * e) >> 8;
         }
-        r += (((sr * cs16) >> 4) * dimy) >> 8;
-        g += (((sg * cs16) >> 4) * dimy) >> 8;
-        bl += (((sb * cs16) >> 4) * dimy) >> 8;
+        if (cs16 < 16) {
+          sr = (sr * cs16) >> 4;
+          sg = (sg * cs16) >> 4;
+          sb = (sb * cs16) >> 4;
+        }
+        r += sr;
+        g += sg;
+        bl += sb;
       }
       display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, bl > 255 ? 255 : bl);
     }
