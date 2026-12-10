@@ -9,11 +9,11 @@
 // Round:   387
 // ===============================
 // @matrix 64x128
-// @knobs Height=-1..1, Pool=0..4, Fluid=-1..1, Lamp=-1..1
+// @knobs Height=-1..1, Pool=0..4, Gel=-1..1, Lamp=-1..1
 //
 // Knob 1: Height. How far the drop fell. At -1 it lands gently and the pool only rings and tosses up a short column; at 0, the opening, a clean crown stands with a few fingers and beads; at 1 a tall, wide crown throws a ring of beads far out.
 // Knob 2: Pool. How deep the milk is. At 0 a film lets the crown spread wide and low with no column; at 2, the opening, a medium pool; at 4 a deep one throws a tall column that sheds a drop from its tip.
-// Knob 3: Fluid. What the liquid is like. At -1 it is cream, with a thick smooth crown, few fat beads and a slow pace; at 0, the opening, milk; at 1 it is water-thin, with many fine fingers, small beads and a quick crown.
+// Knob 3: Gel. The lights behind the splash. At -1 they are nearly out and the splash stands in the dark; at 0, the opening, two gels turn slowly round a wheel of colours; at 1 they burn brighter and their colours sit a third of the way round the wheel.
 // Knob 4: Lamp. Where the light is. At -1 it stands by the camera and the splash is lit flat; at 0, the opening, it is to the left and the crown is modelled with a shadow on its right; at 1 it is behind the splash, which glows from within with a bright rim, and its reflection runs down the pool.
 
 const W = 64;
@@ -112,13 +112,14 @@ const FL = new Int32Array(NFM);
 const FP = new Int32Array(NFM);
 
 // what the knobs make of the picture, set once a frame
-let E = 128, DP = 128, FLU = 128;
+let E = 128, DP = 128, FLU = 128, GI = 256, GOFF = 0;
 let LX = 0, LY = 0, LZ = 128, BL = 0, FGW = 0;
 let CRM = 0, CZM = 0, CTC = 1000, CLF = 0, CRB = 0, CRR = 0, CZR = 0, CU = 0;
 let JZM = 0, JTL = 1000, JR0 = 0, JT0 = 500;
 let CR = 0, CG = 0, CB = 0;
 let PY = YH; // the far edge of the pool this frame
 let FILM = 0; // how much of the pool's surface is a milky film, 0 to 200
+let CAS = 256; // how opaque the crown's wall is, Q8: a thin liquid lets the light through
 
 function hash(x, y, s) {
   let h = Math.imul(x, 0x27d4eb2d) ^ Math.imul(y, 0x165667b1) ^ Math.imul(s, 0x9e3779b1);
@@ -214,7 +215,7 @@ function newState() {
     built: false,
     tms: 0, tr: 0,
     dropOn: 0, dropT0: 0, dropTf: 1000, dropA: 1400, dropX: 0, nextRel: 0,
-    evOn: 0, evT0: 0, evA: 1400, evX: 0, evRot: 0, evK: 256, evJ: 256, evNF: 10, evMask: 0, evF1: 0, evF2: 0, evPin: 0, evRip: 0,
+    evOn: 0, evT0: 0, evA: 1400, evX: 0, evN: 0, evRot: 0, evK: 256, evJ: 256, evFl: 128, evNF: 10, evMask: 0, evF1: 0, evF2: 0, evPin: 0, evRip: 0,
     rpn: 0, dpn: 0,
     bgN: 0, bgOn: 0,
   };
@@ -258,7 +259,7 @@ export function setup(params) {
   st.dropA = 1500 + (rnd() % 300);
   st.dropX = 0;
   st.dropTf = 940;
-  st.dropT0 = 1840 - 940;
+  st.dropT0 = 1650 - 940;
   st.nextRel = 1 << 30;
   st.built = true;
 }
@@ -266,11 +267,12 @@ export function setup(params) {
 // the crown, fingers and column this frame, from the splash's own time
 function crownGeom(st, t) {
   const a = st.evA;
-  CRM = ((a * (666 + ((E * 717) >> 8))) >> 8);
+  CRM = ((a * (597 + ((E * 855) >> 8))) >> 8);
   CRM = (CRM * (300 - ((DP * 130) >> 8))) >> 8;
   if (CRM > 28 * 256) CRM = 28 * 256;
-  CZM = (CRM * (150 + ((E * 330) >> 8))) >> 8;
+  CZM = (CRM * (120 + ((E * 380) >> 8))) >> 8;
   CZM = (CZM * (190 + ((DP * 140) >> 8))) >> 8;
+  if (CZM > 60 * 256) CZM = 60 * 256;
   CTC = ((900 + ((E * 700) >> 8)) * (360 - ((FLU * 160) >> 8))) >> 8;
   CTC = (CTC * st.evK) >> 8;
   let ef = ((E - 30) * 256 / 110) | 0;
@@ -340,11 +342,13 @@ export function update(dt, input, params) {
   E = 128 + Math.floor(k1 * 127);
   E = E < 1 ? 1 : E > 255 ? 255 : E;
   DP = Math.floor(k2 * 64);
-  FLU = 128 + Math.floor(k3 * 127);
-  FLU = FLU < 0 ? 0 : FLU > 255 ? 255 : FLU;
+  FLU = st.evFl;
+  GI = k3 < 0 ? 256 + Math.floor(k3 * 192) : 256 + Math.floor(k3 * 144);
+  GOFF = Math.floor(k3 * 80);
   // a film of milk covers a strip of the table, a deep pool the lower third of the picture
   PY = 104 - ((DP * 26) >> 8);
   FILM = ((((((256 - DP) * (256 - DP)) >> 8) * (256 - DP)) >> 8) * 200) >> 8;
+  CAS = FLU > 128 ? 256 - (((FLU - 128) * 165) >> 7) : 256;
   for (let y = PY; y < H; y++) {
     YM[y] = PY - (((y - PY) * 282) >> 8);
     FRS[y] = 236 - (((y - PY) * 86) / (H - 1 - PY) | 0);
@@ -379,6 +383,10 @@ export function update(dt, input, params) {
     st.evRot = rnd() & 1023;
     st.evK = 222 + (rnd() % 69);
     st.evJ = 205 + (rnd() % 100);
+    st.evFl = 40 + (rnd() % 176);
+    if (st.evN === 0) { st.evK = 256; st.evJ = 256; st.evFl = 128; } // the first splash is plain milk
+    st.evN = (st.evN + 1) | 0;
+    FLU = st.evFl;
     st.evNF = 7 + ((FLU * 18) >> 8);
     for (let i = 0; i < NFM; i++) {
       FJ[i] = rnd() & 255;
@@ -446,10 +454,10 @@ export function update(dt, input, params) {
   const by0 = 30 + ((nz1(ph >>> 1, 95) * 50) >> 8);
   const by1 = 36 + ((nz1(ph >>> 1, 96) * 50) >> 8);
   // the two gels turn round the wheel, one in 88 seconds and one in 132, so no two minutes of it look alike
-  const ga = Math.imul(t, 48806) >>> 24;
-  const gb = ((Math.imul(t, 32537) >>> 24) + 96) & 255;
-  BCR[0] = (GR[ga] * 165) >> 8; BCG[0] = (GG[ga] * 165) >> 8; BCB[0] = (GB[ga] * 165) >> 8;
-  BCR[1] = (GR[gb] * 145) >> 8; BCG[1] = (GG[gb] * 145) >> 8; BCB[1] = (GB[gb] * 145) >> 8;
+  const ga = ((Math.imul(t, 48806) >>> 24) + GOFF) & 255;
+  const gb = ((Math.imul(t, 32537) >>> 24) + 128 + GOFF) & 255;
+  BCR[0] = (((GR[ga] * 165) >> 8) * GI) >> 8; BCG[0] = (((GG[ga] * 165) >> 8) * GI) >> 8; BCB[0] = (((GB[ga] * 165) >> 8) * GI) >> 8;
+  BCR[1] = (((GR[gb] * 145) >> 8) * GI) >> 8; BCG[1] = (((GG[gb] * 145) >> 8) * GI) >> 8; BCB[1] = (((GB[gb] * 145) >> 8) * GI) >> 8;
   BCR[2] = (BL * 190) >> 8; BCG[2] = (BL * 150) >> 8; BCB[2] = (BL * 120) >> 8;
   const r2a = 46 * 46, r2b = 50 * 50;
   for (let x = 0; x < W; x++) {
@@ -667,7 +675,7 @@ export function draw(display, params) {
   }
   const cx0 = st.evX;
   // reflections first, dim and upside down
-  if (nc > 0) ringHalf(cx0, nc, RZ, RH, RA, 0, 1, 62, 150, 100);
+  if (nc > 0) ringHalf(cx0, nc, RZ, RH, RA, 0, 1, 62, 150, (100 * CAS) >> 8);
   if (nj > 0) ringHalf(cx0, nj, JZ, JH, JA, 0, 1, 52, 120, 100);
   if (st.dropOn) {
     const age = ((t - st.dropT0) | 0);
@@ -689,7 +697,7 @@ export function draw(display, params) {
     sphere(x, YCQ + z + ((QV * y) >> 8), DPR[k], 256, 100, 1);
   }
   if (st.evOn) {
-    if (nc > 0) ringHalf(cx0, nc, RZ, RH, RA, 1, 0, 84, 170, 256);
+    if (nc > 0) ringHalf(cx0, nc, RZ, RH, RA, 1, 0, 84, 170, CAS);
     if (nj > 0) {
       ringHalf(cx0, nj, JZ, JH, JA, 1, 0, 52, 120, 256);
       ringHalf(cx0, nj, JZ, JH, JA, 0, 0, 52, 120, 256);
@@ -697,7 +705,7 @@ export function draw(display, params) {
     } else if (st.evOn && ((t - st.evT0 - JT0) | 0) > 0 && ((t - st.evT0 - JT0) | 0) < JTL && jzt > 0) {
       sphere(cx0, YCQ - (jzt >> 1), jzt >> 1, 256, 250, 0);
     }
-    if (nc > 0) ringHalf(cx0, nc, RZ, RH, RA, 0, 0, 62, 150, 256);
+    if (nc > 0) ringHalf(cx0, nc, RZ, RH, RA, 0, 0, 62, 150, CAS);
     // the rim, a lip of beads, and the fingers
     if (nc > 0 && CZR >= 160) {
       let nr = CRR >> 6;

@@ -34,7 +34,7 @@
 
 namespace MilkDropCoronet {
 const char* NAME = "Milk-Drop Coronet";
-const char* const KNOB_LABELS[4] = {"Height", "Pool", "Fluid", "Lamp"};
+const char* const KNOB_LABELS[4] = {"Height", "Pool", "Gel", "Lamp"};
 constexpr bool ABSOLUTE_READY = true;
 
 constexpr int FRAME_W = 64;
@@ -54,7 +54,7 @@ constexpr int GRAV = 68352;  // gravity, Q8 LEDs a second squared
 // knobs, opening where the Lab opens them
 float heightK = 0.0f;
 float poolK = 2.0f;
-float fluidK = 0.0f;
+float gelK = 0.0f;
 float lampK = 0.06f;
 
 int16_t SIN[1024];  // Q14, 1024 steps a turn
@@ -135,20 +135,21 @@ struct State {
   int built;
   int32_t tms, tr;
   int dropOn, dropT0, dropTf, dropA, dropX, nextRel;
-  int evOn, evT0, evA, evX, evRot, evK, evJ, evNF, evMask, evF1, evF2, evPin;
+  int evN, evOn, evT0, evA, evX, evRot, evK, evJ, evFl, evNF, evMask, evF1, evF2, evPin;
   int rpn, dpn;
   int bgN, bgOn;
 };
 static State st;
 
 // what the knobs make of the picture, set once a frame
-static int E = 128, DP = 128, FLU = 128;
+static int E = 128, DP = 128, FLU = 128, GI = 256, GOFF = 0;
 static int LX = 0, LY = 0, LZ = 128, BL = 0, FGW = 0;
 static int CRM = 0, CZM = 0, CTC = 1000, CLF = 0, CRB = 0, CRR = 0, CZR = 0, CU = 0;
 static int JZM = 0, JTL = 1000, JR0 = 0, JT0 = 500;
 static int CR = 0, CG = 0, CB = 0;
 static int PY = YH;  // the far edge of the pool this frame
 static int FILM = 0;  // how much of the pool's surface is a milky film, 0 to 200
+static int CAS = 256;  // how opaque the crown's wall is, Q8: a thin liquid lets the light through
 
 static const int MILK[6][4] = {{0, 8, 8, 16}, {60, 56, 56, 82}, {120, 150, 146, 164}, {180, 226, 216, 218}, {230, 255, 246, 230}, {255, 255, 254, 244}};
 static const int GEL[7][4] = {{0, 0, 110, 140}, {42, 16, 52, 190}, {84, 100, 34, 180}, {126, 190, 26, 120}, {168, 214, 128, 30}, {212, 90, 160, 40}, {255, 0, 110, 140}};  // a wheel: it ends where it starts
@@ -309,11 +310,12 @@ void setup() {
   for (int i = 0; i < 8; i++) rnd();
   buildTables();
   st.tms = 0;
+  st.evFl = 128;
   st.dropOn = 1;
   st.dropA = 1500 + (int)(rnd() % 300u);
   st.dropX = 0;
   st.dropTf = 940;
-  st.dropT0 = 1840 - 940;
+  st.dropT0 = 1650 - 940;
   st.nextRel = 1 << 30;
   st.built = 1;
 }
@@ -321,11 +323,12 @@ void setup() {
 // the crown, fingers and column this frame, from the splash's own time
 static void crownGeom(int t) {
   const int a = st.evA;
-  CRM = (a * (666 + ((E * 717) >> 8))) >> 8;
+  CRM = (a * (597 + ((E * 855) >> 8))) >> 8;
   CRM = (CRM * (300 - ((DP * 130) >> 8))) >> 8;
   if (CRM > 28 * 256) CRM = 28 * 256;
-  CZM = (CRM * (150 + ((E * 330) >> 8))) >> 8;
+  CZM = (CRM * (120 + ((E * 380) >> 8))) >> 8;
   CZM = (CZM * (190 + ((DP * 140) >> 8))) >> 8;
+  if (CZM > 60 * 256) CZM = 60 * 256;
   CTC = ((900 + ((E * 700) >> 8)) * (360 - ((FLU * 160) >> 8))) >> 8;
   CTC = (CTC * st.evK) >> 8;
   int ef = ((E - 30) * 256) / 110;
@@ -382,7 +385,7 @@ static void bgRows(int y0);
 void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 0, &heightK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 1, &poolK, 0.0f, 4.0f, 4.0f / 48.0f);
-  PFParams::apply(input, 2, &fluidK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 2, &gelK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &lampK, -1.0f, 1.0f, 2.0f / 48.0f);
   if (!st.built || !AP || !SP || !BG) return;
   const int us = (int)(dt * 1000000.0f + 0.5f);
@@ -396,11 +399,13 @@ void update(float dt, const InputFrame& input) {
   E = 128 + PFMath::ifloor(heightK * 127.0f);
   E = E < 1 ? 1 : E > 255 ? 255 : E;
   DP = PFMath::ifloor(poolK * 64.0f);
-  FLU = 128 + PFMath::ifloor(fluidK * 127.0f);
-  FLU = FLU < 0 ? 0 : FLU > 255 ? 255 : FLU;
+  FLU = st.evFl;
+  GI = gelK < 0.0f ? 256 + PFMath::ifloor(gelK * 192.0f) : 256 + PFMath::ifloor(gelK * 144.0f);
+  GOFF = PFMath::ifloor(gelK * 80.0f);
   // a film of milk covers a strip of the table, a deep pool the lower third of the picture
   PY = 104 - ((DP * 26) >> 8);
   FILM = ((((((256 - DP) * (256 - DP)) >> 8) * (256 - DP)) >> 8) * 200) >> 8;
+  CAS = FLU > 128 ? 256 - (((FLU - 128) * 165) >> 7) : 256;
   for (int y = PY; y < H; y++) {
     YM[y] = PY - (((y - PY) * 282) >> 8);
     FRS[y] = 236 - (((y - PY) * 86) / (H - 1 - PY));
@@ -435,6 +440,14 @@ void update(float dt, const InputFrame& input) {
     st.evRot = (int)(rnd() & 1023u);
     st.evK = 222 + (int)(rnd() % 69u);
     st.evJ = 205 + (int)(rnd() % 100u);
+    st.evFl = 40 + (int)(rnd() % 176u);
+    if (st.evN == 0) {  // the first splash is plain milk
+      st.evK = 256;
+      st.evJ = 256;
+      st.evFl = 128;
+    }
+    st.evN++;
+    FLU = st.evFl;
     st.evNF = 7 + ((FLU * 18) >> 8);
     for (int i = 0; i < NFM; i++) {
       FJ[i] = (int)(rnd() & 255u);
@@ -505,14 +518,14 @@ void update(float dt, const InputFrame& input) {
   const int by0 = 30 + ((nz1(ph >> 1, 95) * 50) >> 8);
   const int by1 = 36 + ((nz1(ph >> 1, 96) * 50) >> 8);
   // the two gels turn round the wheel, one in 88 seconds and one in 132, so no two minutes of it look alike
-  const int ga = (int)(((uint32_t)t * 48806u) >> 24);
-  const int gb = (int)((((uint32_t)t * 32537u) >> 24) + 96u) & 255;
-  BCR[0] = (GR[ga] * 165) >> 8;
-  BCG[0] = (GG[ga] * 165) >> 8;
-  BCB[0] = (GB[ga] * 165) >> 8;
-  BCR[1] = (GR[gb] * 145) >> 8;
-  BCG[1] = (GG[gb] * 145) >> 8;
-  BCB[1] = (GB[gb] * 145) >> 8;
+  const int ga = (int)((((uint32_t)t * 48806u) >> 24) + (uint32_t)GOFF) & 255;
+  const int gb = (int)((((uint32_t)t * 32537u) >> 24) + 128u + (uint32_t)GOFF) & 255;
+  BCR[0] = (((GR[ga] * 165) >> 8) * GI) >> 8;
+  BCG[0] = (((GG[ga] * 165) >> 8) * GI) >> 8;
+  BCB[0] = (((GB[ga] * 165) >> 8) * GI) >> 8;
+  BCR[1] = (((GR[gb] * 145) >> 8) * GI) >> 8;
+  BCG[1] = (((GG[gb] * 145) >> 8) * GI) >> 8;
+  BCB[1] = (((GB[gb] * 145) >> 8) * GI) >> 8;
   BCR[2] = (BL * 190) >> 8;
   BCG[2] = (BL * 150) >> 8;
   BCB[2] = (BL * 120) >> 8;
@@ -746,7 +759,7 @@ void draw() {
   }
   const int cx0 = st.evX;
   // reflections first, dim and upside down
-  if (nc > 0) ringHalf(cx0, nc, RZ, RH, RA, 0, 1, 62, 150, 100);
+  if (nc > 0) ringHalf(cx0, nc, RZ, RH, RA, 0, 1, 62, 150, (100 * CAS) >> 8);
   if (nj > 0) ringHalf(cx0, nj, JZ, JH, JA, 0, 1, 52, 120, 100);
   if (st.dropOn) {
     const int age = sub32(t, st.dropT0);
@@ -768,7 +781,7 @@ void draw() {
     sphere(x, YCQ + z + ((QV * y) >> 8), DPR[k], 256, 100, 1);
   }
   if (st.evOn) {
-    if (nc > 0) ringHalf(cx0, nc, RZ, RH, RA, 1, 0, 84, 170, 256);
+    if (nc > 0) ringHalf(cx0, nc, RZ, RH, RA, 1, 0, 84, 170, CAS);
     if (nj > 0) {
       ringHalf(cx0, nj, JZ, JH, JA, 1, 0, 52, 120, 256);
       ringHalf(cx0, nj, JZ, JH, JA, 0, 0, 52, 120, 256);
@@ -776,7 +789,7 @@ void draw() {
     } else if (st.evOn && sub32(sub32(t, st.evT0), JT0) > 0 && sub32(sub32(t, st.evT0), JT0) < JTL && jzt > 0) {
       sphere(cx0, YCQ - (jzt >> 1), jzt >> 1, 256, 250, 0);
     }
-    if (nc > 0) ringHalf(cx0, nc, RZ, RH, RA, 0, 0, 62, 150, 256);
+    if (nc > 0) ringHalf(cx0, nc, RZ, RH, RA, 0, 0, 62, 150, CAS);
     // the rim, a lip of beads, and the fingers
     if (nc > 0 && CZR >= 160) {
       int nr = CRR >> 6;
