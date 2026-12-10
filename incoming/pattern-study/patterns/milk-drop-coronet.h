@@ -43,7 +43,7 @@ constexpr int W = 64;
 constexpr int H = 128;
 constexpr int CXQ = 32 * 256;  // the middle column, Q8 LEDs
 constexpr int YCQ = 106 * 256;  // the row the splash sits on, Q8
-constexpr int YH = 93;  // the far edge of the pool
+constexpr int YH = 93;  // where the backdrop's wash settles, and where the far edge of the pool is at the opening
 constexpr int QV = 46;  // sine of the camera's tilt, Q8
 constexpr int ND = 48;  // droplets
 constexpr int NR = 10;  // ripples
@@ -145,6 +145,8 @@ static int LX = 0, LY = 0, LZ = 128, BL = 0;
 static int CRM = 0, CZM = 0, CTC = 1000, CLF = 0, CRB = 0, CRR = 0, CZR = 0, CU = 0;
 static int JZM = 0, JTL = 1000, JR0 = 0, JT0 = 500;
 static int CR = 0, CG = 0, CB = 0;
+static int PY = YH;  // the far edge of the pool this frame
+static int FILM = 0;  // how much of the pool's surface is a milky film, 0 to 200
 
 static const int MILK[6][4] = {{0, 8, 8, 16}, {60, 56, 56, 82}, {120, 150, 146, 164}, {180, 226, 216, 218}, {230, 255, 246, 230}, {255, 255, 254, 244}};
 static const int GEL[7][4] = {{0, 0, 110, 140}, {42, 16, 52, 190}, {84, 100, 34, 180}, {126, 190, 26, 120}, {168, 214, 128, 30}, {212, 90, 160, 40}, {255, 0, 110, 140}};  // a wheel: it ends where it starts
@@ -249,20 +251,17 @@ static void buildTables() {
     GG[i] = (uint8_t)CG;
     GB[i] = (uint8_t)CB;
   }
-  for (int y = YH; y < H; y++) {
-    YM[y] = YH - (((y - YH) * 282) >> 8);
-    FRS[y] = 236 - (((y - YH) * 86) / 34);
-  }
 }
 
+// a ring on the pool: a deeper pool runs it faster and higher, a thin liquid lets it ring on
 static void addRipple(int xq, int yq, int amp, int spd, int life, int t0) {
   const int k = st.rpn;
   st.rpn = (st.rpn + 1) % NR;
   RPX[k] = xq;
   RPY[k] = yq;
-  RPA[k] = amp;
-  RPC[k] = spd;
-  RPL[k] = life;
+  RPA[k] = (amp * (150 + ((DP * 212) >> 8))) >> 8;
+  RPC[k] = (spd * (140 + ((DP * 232) >> 8))) >> 8;
+  RPL[k] = (life * (150 + ((FLU * 212) >> 8))) >> 8;
   RPT[k] = t0;
 }
 
@@ -310,7 +309,7 @@ void setup() {
   st.dropA = 1500 + (int)(rnd() % 300u);
   st.dropX = 0;
   st.dropTf = 940;
-  st.dropT0 = 1500 - 940;
+  st.dropT0 = 1840 - 940;
   st.nextRel = 1 << 30;
   st.built = 1;
 }
@@ -319,15 +318,16 @@ void setup() {
 static void crownGeom(int t) {
   const int a = st.evA;
   CRM = (a * (666 + ((E * 717) >> 8))) >> 8;
-  CRM = (CRM * (277 - ((DP * 72) >> 8))) >> 8;
+  CRM = (CRM * (300 - ((DP * 130) >> 8))) >> 8;
   if (CRM > 28 * 256) CRM = 28 * 256;
   CZM = (CRM * (141 + ((E * 218) >> 8))) >> 8;
-  CZM = (CZM * (282 - ((DP * 64) >> 8))) >> 8;
-  CTC = ((900 + ((E * 700) >> 8)) * (320 - ((FLU * 100) >> 8))) >> 8;
+  CZM = (CZM * (190 + ((DP * 140) >> 8))) >> 8;
+  CTC = ((900 + ((E * 700) >> 8)) * (360 - ((FLU * 160) >> 8))) >> 8;
   CTC = (CTC * st.evK) >> 8;
   int ef = ((E - 30) * 256) / 110;
   ef = ef < 0 ? 0 : ef > 256 ? 256 : ef;
   CLF = (((CZM * ef) >> 8) * 115) >> 8;
+  CLF = (CLF * (200 + ((FLU * 110) >> 8))) >> 8;
   const int tau = sub32(t, st.evT0);
   CU = (tau * 256) / CTC;
   const int u = CU < 0 ? 0 : CU > 256 ? 256 : CU;
@@ -341,7 +341,7 @@ static void crownGeom(int t) {
   CRR = ropen - ((((ropen * cfq) >> 8) * 77) >> 8);
   const int b1 = (a * 269) >> 8;
   CRB = b1 + (((((CRM * 140) >> 8) - b1) * sg) >> 8);
-  JTL = ((1100 + ((DP * 500) >> 8)) * (320 - ((FLU * 80) >> 8))) >> 8;
+  JTL = ((1100 + ((DP * 500) >> 8)) * (340 - ((FLU * 120) >> 8))) >> 8;
   JTL = (JTL * st.evK) >> 8;
   JT0 = CTC >> 1;
   const int f = 64 + ((((DP * 2355) >> 8) * (102 + ((E * 154) >> 8))) >> 8);
@@ -394,6 +394,13 @@ void update(float dt, const InputFrame& input) {
   DP = PFMath::ifloor(poolK * 64.0f);
   FLU = 128 + PFMath::ifloor(fluidK * 127.0f);
   FLU = FLU < 0 ? 0 : FLU > 255 ? 255 : FLU;
+  // a film of milk covers a strip of the table, a deep pool the lower third of the picture
+  PY = 104 - ((DP * 26) >> 8);
+  FILM = ((((((256 - DP) * (256 - DP)) >> 8) * (256 - DP)) >> 8) * 200) >> 8;
+  for (int y = PY; y < H; y++) {
+    YM[y] = PY - (((y - PY) * 282) >> 8);
+    FRS[y] = 236 - (((y - PY) * 86) / (H - 1 - PY));
+  }
   const int la = PFMath::ifloor(lampK * 128.0f);
   const int ci = la <= 0 ? 156 + ((la * 156) >> 7) : 156 + ((la * 355) >> 7);
   const int ai = ci & 1023;
@@ -836,7 +843,9 @@ void draw() {
   }
 
   for (int y = 0; y < H; y++) {
-    const bool pool = y >= YH;
+    const bool pool = y >= PY;
+    const int fw = (y - PY) * 40;
+    const int film = (FILM * (fw > 256 ? 256 : fw)) >> 8;  // the film thins out towards the far edge
     if (pool) {
       for (int x = 0; x < W; x++) HR[x] = 0;
       for (int k = 0; k < na; k++) {
@@ -890,6 +899,9 @@ void draw() {
           g += hl;
           b += hl;
         }
+        r += (film * 110) >> 8;
+        g += (film * 108) >> 8;
+        b += (film * 122) >> 8;
       }
       const int i = y * 64 + x;
       const int a = AP[i];

@@ -20,7 +20,7 @@ const W = 64;
 const H = 128;
 const CXQ = 32 * 256; // the middle column, Q8 LEDs
 const YCQ = 106 * 256; // the row the splash sits on, Q8
-const YH = 93; // the far edge of the pool
+const YH = 93; // where the backdrop's wash settles, and where the far edge of the pool is at the opening
 const QV = 46; // sine of the camera's tilt, Q8
 const ND = 48; // droplets
 const NR = 10; // ripples
@@ -115,6 +115,8 @@ let LX = 0, LY = 0, LZ = 128, BL = 0;
 let CRM = 0, CZM = 0, CTC = 1000, CLF = 0, CRB = 0, CRR = 0, CZR = 0, CU = 0;
 let JZM = 0, JTL = 1000, JR0 = 0, JT0 = 500;
 let CR = 0, CG = 0, CB = 0;
+let PY = YH; // the far edge of the pool this frame
+let FILM = 0; // how much of the pool's surface is a milky film, 0 to 200
 
 function hash(x, y, s) {
   let h = Math.imul(x, 0x27d4eb2d) ^ Math.imul(y, 0x165667b1) ^ Math.imul(s, 0x9e3779b1);
@@ -201,10 +203,6 @@ function buildTables() {
     ramp(MILK, i); MR[i] = CR; MG[i] = CG; MB[i] = CB;
     ramp(GEL, i); GR[i] = CR; GG[i] = CG; GB[i] = CB;
   }
-  for (let y = YH; y < H; y++) {
-    YM[y] = YH - (((y - YH) * 282) >> 8);
-    FRS[y] = 236 - (((y - YH) * 86) / 34 | 0);
-  }
 }
 
 function newState() {
@@ -218,10 +216,16 @@ function newState() {
   };
 }
 
+// a ring on the pool: a deeper pool runs it faster and higher, a thin liquid lets it ring on
 function addRipple(st, xq, yq, amp, spd, life, t0) {
   const k = st.rpn;
   st.rpn = (st.rpn + 1) % NR;
-  RPX[k] = xq; RPY[k] = yq; RPA[k] = amp; RPC[k] = spd; RPL[k] = life; RPT[k] = t0;
+  RPX[k] = xq;
+  RPY[k] = yq;
+  RPA[k] = (amp * (150 + ((DP * 212) >> 8))) >> 8;
+  RPC[k] = (spd * (140 + ((DP * 232) >> 8))) >> 8;
+  RPL[k] = (life * (150 + ((FLU * 212) >> 8))) >> 8;
+  RPT[k] = t0;
 }
 
 function addDroplet(st, x, y, z, vx, vy, vz, r, t0) {
@@ -250,7 +254,7 @@ export function setup(params) {
   st.dropA = 1500 + (rnd() % 300);
   st.dropX = 0;
   st.dropTf = 940;
-  st.dropT0 = 1500 - 940;
+  st.dropT0 = 1840 - 940;
   st.nextRel = 1 << 30;
   st.built = true;
 }
@@ -259,15 +263,16 @@ export function setup(params) {
 function crownGeom(st, t) {
   const a = st.evA;
   CRM = ((a * (666 + ((E * 717) >> 8))) >> 8);
-  CRM = (CRM * (277 - ((DP * 72) >> 8))) >> 8;
+  CRM = (CRM * (300 - ((DP * 130) >> 8))) >> 8;
   if (CRM > 28 * 256) CRM = 28 * 256;
   CZM = (CRM * (141 + ((E * 218) >> 8))) >> 8;
-  CZM = (CZM * (282 - ((DP * 64) >> 8))) >> 8;
-  CTC = ((900 + ((E * 700) >> 8)) * (320 - ((FLU * 100) >> 8))) >> 8;
+  CZM = (CZM * (190 + ((DP * 140) >> 8))) >> 8;
+  CTC = ((900 + ((E * 700) >> 8)) * (360 - ((FLU * 160) >> 8))) >> 8;
   CTC = (CTC * st.evK) >> 8;
   let ef = ((E - 30) * 256 / 110) | 0;
   ef = ef < 0 ? 0 : ef > 256 ? 256 : ef;
   CLF = (((CZM * ef) >> 8) * 115) >> 8;
+  CLF = (CLF * (200 + ((FLU * 110) >> 8))) >> 8;
   const tau = ((t - st.evT0) | 0);
   CU = ((tau * 256) / CTC) | 0;
   const u = CU < 0 ? 0 : CU > 256 ? 256 : CU;
@@ -281,7 +286,7 @@ function crownGeom(st, t) {
   CRR = ropen - ((((ropen * cfq) >> 8) * 77) >> 8);
   const b1 = (a * 269) >> 8;
   CRB = b1 + ((((CRM * 140) >> 8) - b1) * sg >> 8);
-  JTL = ((1100 + ((DP * 500) >> 8)) * (320 - ((FLU * 80) >> 8))) >> 8;
+  JTL = ((1100 + ((DP * 500) >> 8)) * (340 - ((FLU * 120) >> 8))) >> 8;
   JTL = (JTL * st.evK) >> 8;
   JT0 = CTC >> 1;
   let f = 64 + (((((DP * 2355) >> 8) * (102 + ((E * 154) >> 8))) >> 8));
@@ -333,6 +338,13 @@ export function update(dt, input, params) {
   DP = Math.floor(k2 * 64);
   FLU = 128 + Math.floor(k3 * 127);
   FLU = FLU < 0 ? 0 : FLU > 255 ? 255 : FLU;
+  // a film of milk covers a strip of the table, a deep pool the lower third of the picture
+  PY = 104 - ((DP * 26) >> 8);
+  FILM = ((((((256 - DP) * (256 - DP)) >> 8) * (256 - DP)) >> 8) * 200) >> 8;
+  for (let y = PY; y < H; y++) {
+    YM[y] = PY - (((y - PY) * 282) >> 8);
+    FRS[y] = 236 - (((y - PY) * 86) / (H - 1 - PY) | 0);
+  }
   const la = Math.floor(k4 * 128);
   const ci = la <= 0 ? 156 + ((la * 156) >> 7) : 156 + ((la * 355) >> 7);
   const ai = ci & 1023;
@@ -752,7 +764,9 @@ export function draw(display, params) {
   }
 
   for (let y = 0; y < H; y++) {
-    const pool = y >= YH;
+    const pool = y >= PY;
+    const fw = (y - PY) * 40;
+    const film = (FILM * (fw > 256 ? 256 : fw)) >> 8; // the film thins out towards the far edge
     if (pool) {
       for (let x = 0; x < W; x++) HR[x] = 0;
       for (let k = 0; k < na; k++) {
@@ -800,6 +814,7 @@ export function draw(display, params) {
         const sl = x > 0 ? h - HR[x - 1] : 0;
         const hl = ((sl * -LX) >> 8) >> 1;
         if (hl > 0) { r += hl; g += hl; b += hl; }
+        r += (film * 110) >> 8; g += (film * 108) >> 8; b += (film * 122) >> 8;
       }
       const i = y * 64 + x;
       const a = AP[i];
