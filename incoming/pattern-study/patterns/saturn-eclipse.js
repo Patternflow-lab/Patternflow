@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Tilt=-1..1, Phase=0..4, Density=-1..1, Roll=-1..1
 //
-// Knob 1: Tilt. How far the rings are opened to you. At -1 they are seen nearly edge on, a thin line through the planet where only the faint rings glow; at 0 they open about twenty degrees; at 1 they are wide ellipses and the dense B ring starts to glow.
+// Knob 1: Tilt. How far the rings are opened to you. At -1 they are seen nearly edge on, a thin line through the planet where only the faint rings glow; at 0 they open about fifteen degrees; at 1 they are wide ellipses and the dense B ring starts to glow.
 // Knob 2: Phase. How far the Sun is from straight behind the planet. At 0 it is exactly behind, the planet is black, the shadow covers the near rings and the rim is a thin even line; at 2 a thin crescent shows and the shadow has slid; at 4 the crescent is fat and the shadow lets the near rings cross the planet.
 // Knob 3: Density. How much ring material there is. At -1 the rings are thin and it is the dense B ring that glows; at 0 the B ring is dark and the A and C rings and the Cassini Division glow; at 1 only the thinnest parts glow and the A ring goes dark too.
 // Knob 4: Roll. Which way the system is turned in the frame. At -1 the rings run across the panel at about thirty five degrees from the horizontal; at 0 they run from top to bottom; at 1 they lean the other way.
@@ -169,15 +169,12 @@ function tauAt(rm) {
 // the ring's optical depth by r squared / 256, blurred about half an LED
 const TAU = new Int32Array(NIDX);
 const SQS = new Int32Array(NIDX);
-const RKB = new Uint8Array(NIDX);
 const OMQ = new Int32Array(NTX);
 (function () {
   for (let i = 0; i < NIDX; i++) {
     const rq3 = isqrt(i * 256 + 128);
     const rm = Math.floor((rq3 * 1000) / 176);
     SQS[i] = isqrt(Math.max(0, i * 256 + 128 - R2));
-    const k = (i - IMIN) >> 3;
-    RKB[i] = k < 0 ? 0 : k > NTX - 1 ? NTX - 1 : k;
     if (i >= IMIN - 20 && i < IMAX + 20) {
       let s = 0;
       for (let j = -4; j <= 4; j++) s += tauAt(rm + j * 5);
@@ -449,10 +446,10 @@ export function update(dt, input, params) {
     st.nextCl = (t + 2500 + (h % 6000)) >>> 0;
   }
   // the camera: tilt, roll and the Sun's phase and bearing
-  let tA = 2200 + (((st.k1s + 4096) * 19500) >> 13) + st.dT; // 3 to 30 degrees
+  let tA = 2200 + (((st.k1s + 4096) * 17500) >> 13) + st.dT; // 3 to 27 degrees
   if (tA < 1500) tA = 1500;
   const rA = 65536 + (((st.k4s * 40000) >> 12)) + st.dR; // roll about the vertical
-  let aA = 1500 + st.k2s * 7 + st.dA; // 2 to 41 degrees
+  let aA = 1500 + st.k2s * 8 + st.dA; // 2 to 47 degrees
   if (aA < 600) aA = 600;
   st.sT = sinA(tA);
   st.cT = cosA(tA);
@@ -624,7 +621,7 @@ export function draw(display, params) {
             if (idx < HZ && gv >= 48 && sh > 40) {
               // the streaks, two layers shearing at the Kepler rate of their radius
               const th = atan2q(v, a);
-              const k = RKB[idx];
+              const k = idx - IMIN >= NTX * 8 ? NTX - 1 : (idx - IMIN) >> 3;
               const om = st.om[k];
               let tt = (th - st.s0[k]) & 1023;
               let col = tt >> 2;
@@ -688,20 +685,23 @@ export function draw(display, params) {
       }
       if (inDisk) {
         const z = ZT[pr2 >> 6];
-        const tp = (a * cP + bp * sP) >> 14;
-        const li = (sA * tp - cA * z) >> 14;
-        let lb = li > 0 ? (li * 1400) >> 8 : 0;
-        if (z < 20) {
-          let dw = (tp * 93) >> 6;
-          dw = dw > 256 ? 256 : dw < -256 ? -256 : dw;
-          const e = (((20 - z) * 12) * (96 + ((dw + 256) >> 2))) >> 8;
-          if (e > lb) lb = e;
-        }
-        if (lb > 0) {
-          lb = lb > 255 ? 255 : lb;
-          r += PR[lb];
-          g += PG[lb];
-          bl += PB[lb];
+        // deep in the disk and away from the Sun's side nothing is lit, so the sums are skipped
+        if (z < 20 || cA * z < sA * (R8 + 4)) {
+          const tp = (a * cP + bp * sP) >> 14;
+          const li = (sA * tp - cA * z) >> 14;
+          let lb = li > 0 ? (li * 1400) >> 8 : 0;
+          if (z < 20) {
+            let dw = (tp * 93) >> 6;
+            dw = dw > 256 ? 256 : dw < -256 ? -256 : dw;
+            const e = (((20 - z) * 12) * (96 + ((dw + 256) >> 2))) >> 8;
+            if (e > lb) lb = e;
+          }
+          if (lb > 0) {
+            lb = lb > 255 ? 255 : lb;
+            r += PR[lb];
+            g += PG[lb];
+            bl += PB[lb];
+          }
         }
       } else {
         const di = pr2 >> 6;

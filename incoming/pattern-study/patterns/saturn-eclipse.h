@@ -66,7 +66,6 @@ static int32_t RCP[520];
 static uint8_t GTB[1024];
 static int16_t TAUT[NI];
 static int16_t SQS[NI];
-static uint8_t RKB[NI];
 static int32_t OMQ[NTX];
 static int16_t TNR[NI], TNG[NI], TNB[NI];
 static uint8_t RNR[256], RNG[256], RNB[256], PLR[256], PLG[256], PLB[256];
@@ -253,8 +252,6 @@ static void buildTables() {
     const int rq3 = isqrt(i * 256 + 128);
     const int rm = (rq3 * 1000) / 176;
     SQS[n] = (int16_t)isqrt(i * 256 + 128 - R2 > 0 ? i * 256 + 128 - R2 : 0);
-    const int k = (i - IMIN) >> 3;
-    RKB[n] = (uint8_t)(k < 0 ? 0 : k > NTX - 1 ? NTX - 1 : k);
     int s = 0;
     for (int j = -4; j <= 4; j++) s += tauAt(rm + j * 5);
     TAUT[n] = (int16_t)(s / 9);
@@ -471,10 +468,10 @@ void update(float dt, const InputFrame& input) {
     nextCl = t + 2500u + (h % 6000u);
   }
   // the camera: tilt, roll and the Sun's phase and bearing
-  int tA = 2200 + (((k1s + 4096) * 19500) >> 13) + dT;
+  int tA = 2200 + (((k1s + 4096) * 17500) >> 13) + dT;
   if (tA < 1500) tA = 1500;
   const int rA = 65536 + ((k4s * 40000) >> 12) + dR;
-  int aA = 1500 + k2s * 7 + dA;
+  int aA = 1500 + k2s * 8 + dA;
   if (aA < 600) aA = 600;
   sT = sinA(tA);
   cT = cosA(tA);
@@ -630,7 +627,7 @@ void draw() {
             if (idx < HZ && gv >= 48 && sh > 40) {
               // the streaks, two layers shearing at the Kepler rate of their radius
               const int th = atan2q(v, a);
-              const int k = RKB[n];
+              const int k = n >= NTX * 8 ? NTX - 1 : n >> 3;
               const int om = OMQ[k];
               int tt = (th - SH0[k]) & 1023;
               int col = tt >> 2;
@@ -693,20 +690,23 @@ void draw() {
       }
       if (inDisk) {
         const int z = ZDT[pr2 >> 6];
-        const int tp = (a * cP + bp * sP) >> 14;
-        const int li = (sA * tp - cA * z) >> 14;
-        int lb = li > 0 ? (li * 1400) >> 8 : 0;
-        if (z < 20) {
-          int dw = (tp * 93) >> 6;
-          dw = dw > 256 ? 256 : dw < -256 ? -256 : dw;
-          const int e = (((20 - z) * 12) * (96 + ((dw + 256) >> 2))) >> 8;
-          if (e > lb) lb = e;
-        }
-        if (lb > 0) {
-          lb = lb > 255 ? 255 : lb;
-          r += PLR[lb];
-          g += PLG[lb];
-          bl += PLB[lb];
+        // deep in the disk and away from the Sun's side nothing is lit, so the sums are skipped
+        if (z < 20 || cA * z < sA * (R8 + 4)) {
+          const int tp = (a * cP + bp * sP) >> 14;
+          const int li = (sA * tp - cA * z) >> 14;
+          int lb = li > 0 ? (li * 1400) >> 8 : 0;
+          if (z < 20) {
+            int dw = (tp * 93) >> 6;
+            dw = dw > 256 ? 256 : dw < -256 ? -256 : dw;
+            const int e = (((20 - z) * 12) * (96 + ((dw + 256) >> 2))) >> 8;
+            if (e > lb) lb = e;
+          }
+          if (lb > 0) {
+            lb = lb > 255 ? 255 : lb;
+            r += PLR[lb];
+            g += PLG[lb];
+            bl += PLB[lb];
+          }
         }
       } else {
         const int di = pr2 >> 6;
