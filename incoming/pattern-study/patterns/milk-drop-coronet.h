@@ -101,6 +101,8 @@ int32_t DYB[3 * H];  // and down
 int32_t BCR[3];  // each blob's colour
 int32_t BCG[3];
 int32_t BCB[3];
+int32_t DXF[W];  // the lamp's glare on the pool, squared distance across and down in Q16
+int32_t DYF[H];
 int32_t YM[H];  // the row of the backdrop a pool row reflects
 int32_t FRS[H];  // how much of the backdrop a pool row reflects, Q8
 int32_t HR[W];  // the pool's height across the row being drawn
@@ -141,7 +143,7 @@ static State st;
 
 // what the knobs make of the picture, set once a frame
 static int E = 128, DP = 128, FLU = 128;
-static int LX = 0, LY = 0, LZ = 128, BL = 0;
+static int LX = 0, LY = 0, LZ = 128, BL = 0, FGW = 0;
 static int CRM = 0, CZM = 0, CTC = 1000, CLF = 0, CRB = 0, CRR = 0, CZR = 0, CU = 0;
 static int JZM = 0, JTL = 1000, JR0 = 0, JT0 = 500;
 static int CR = 0, CG = 0, CB = 0;
@@ -237,6 +239,8 @@ static void buildTables() {
     }
     WAV[i] = (int16_t)v;
   }
+  for (int x = 0; x < W; x++) DXF[x] = (((x - 32) * (x - 32)) << 16) / (54 * 54);
+  for (int y = 0; y < H; y++) DYF[y] = (((y - 120) * (y - 120)) << 16) / (26 * 26);
   for (int i = 0; i < 1407; i++) SQT[i] = (uint16_t)isqrt((i << 6) + 32);
   for (int dy = 0; dy < 41; dy++) {
     for (int dx = 0; dx < 64; dx++) DT2[dy * 64 + dx] = (uint16_t)isqrt(dx * dx * 256 + dy * dy * 7921);
@@ -320,7 +324,7 @@ static void crownGeom(int t) {
   CRM = (a * (666 + ((E * 717) >> 8))) >> 8;
   CRM = (CRM * (300 - ((DP * 130) >> 8))) >> 8;
   if (CRM > 28 * 256) CRM = 28 * 256;
-  CZM = (CRM * (141 + ((E * 218) >> 8))) >> 8;
+  CZM = (CRM * (150 + ((E * 330) >> 8))) >> 8;
   CZM = (CZM * (190 + ((DP * 140) >> 8))) >> 8;
   CTC = ((900 + ((E * 700) >> 8)) * (360 - ((FLU * 160) >> 8))) >> 8;
   CTC = (CTC * st.evK) >> 8;
@@ -410,6 +414,9 @@ void update(float dt, const InputFrame& input) {
   int bt = ((ci - 280) * 256) / 200;
   bt = bt < 0 ? 0 : bt > 256 ? 256 : bt;
   BL = (bt * bt * (768 - 2 * bt)) >> 16;
+  int ft = ((120 - ci) * 256) / 120;
+  ft = ft < 0 ? 0 : ft > 256 ? 256 : ft;
+  FGW = (ft * ft * (768 - 2 * ft)) >> 16;
 
   // the drop is let go, falls and lands
   if (!st.dropOn && sub32(t, st.nextRel) >= 0) {
@@ -513,12 +520,12 @@ void update(float dt, const InputFrame& input) {
   for (int x = 0; x < W; x++) {
     DXB[x] = (((x - bx0) * (x - bx0)) << 16) / r2a;
     DXB[64 + x] = (((x - bx1) * (x - bx1)) << 16) / r2b;
-    DXB[128 + x] = (((x - 32) * (x - 32)) << 16) / (26 * 26);
+    DXB[128 + x] = (((x - 32) * (x - 32)) << 16) / (34 * 34);
   }
   for (int y = 0; y < H; y++) {
     DYB[y] = (((y - by0) * (y - by0)) << 16) / r2a;
     DYB[128 + y] = (((y - by1) * (y - by1)) << 16) / r2b;
-    DYB[256 + y] = (((y - 78) * (y - 78)) << 16) / (40 * 40);
+    DYB[256 + y] = (((y - 78) * (y - 78)) << 16) / (46 * 46);
     const int f = y < YH ? (y * 256) / YH : 256;
     const int f2 = (f * f) >> 8;
     ROWR[y] = 4 + (((26 + (BCR[0] >> 2)) * f2) >> 8);
@@ -884,16 +891,16 @@ void draw() {
         b = BG[bi + 2];
       } else {
         const int h = HR[x];
-        int by = YM[y] + ((h * 5) >> 8);
+        int by = YM[y] + ((h * 8) >> 8);
         by = by < 0 ? 0 : by > H - 1 ? H - 1 : by;
         const int bi = (by * W + x) * 3;
         const int fr = FRS[y];
-        const int gain = 256 + ((h * 3) >> 2);
+        const int gain = 256 + h;
         r = (((BG[bi] * fr) >> 8) * gain >> 8) + (((256 - fr) * 14) >> 8);
         g = (((BG[bi + 1] * fr) >> 8) * gain >> 8) + (((256 - fr) * 16) >> 8);
         b = (((BG[bi + 2] * fr) >> 8) * gain >> 8) + (((256 - fr) * 24) >> 8);
         const int sl = x > 0 ? h - HR[x - 1] : 0;
-        const int hl = ((sl * -LX) >> 8) >> 1;
+        const int hl = (sl * -LX) >> 8;
         if (hl > 0) {
           r += hl;
           g += hl;
@@ -902,6 +909,15 @@ void draw() {
         r += (film * 110) >> 8;
         g += (film * 108) >> 8;
         b += (film * 122) >> 8;
+        if (FGW > 0) {
+          const int tq = (DXF[x] + DYF[y]) >> 8;
+          if (tq < 256) {
+            const int gw = (FGW * BLOBT[tq]) >> 8;
+            r += (gw * 240) >> 8;
+            g += (gw * 226) >> 8;
+            b += (gw * 202) >> 8;
+          }
+        }
       }
       const int i = y * 64 + x;
       const int a = AP[i];

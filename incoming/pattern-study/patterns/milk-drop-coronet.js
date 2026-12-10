@@ -80,6 +80,8 @@ const BCR = new Int32Array(3); // each blob's colour
 const BCG = new Int32Array(3);
 const BCB = new Int32Array(3);
 const BG = new Uint8Array(W * H * 3); // the backdrop, a strip of it made each frame
+const DXF = new Int32Array(W); // the lamp's glare on the pool, squared distance across and down in Q16
+const DYF = new Int32Array(H);
 const YM = new Int32Array(H); // the row of the backdrop a pool row reflects
 const FRS = new Int32Array(H); // how much of the backdrop a pool row reflects, Q8
 const HR = new Int32Array(W); // the pool's height across the row being drawn
@@ -111,7 +113,7 @@ const FP = new Int32Array(NFM);
 
 // what the knobs make of the picture, set once a frame
 let E = 128, DP = 128, FLU = 128;
-let LX = 0, LY = 0, LZ = 128, BL = 0;
+let LX = 0, LY = 0, LZ = 128, BL = 0, FGW = 0;
 let CRM = 0, CZM = 0, CTC = 1000, CLF = 0, CRB = 0, CRR = 0, CZR = 0, CU = 0;
 let JZM = 0, JTL = 1000, JR0 = 0, JT0 = 500;
 let CR = 0, CG = 0, CB = 0;
@@ -195,6 +197,8 @@ function buildTables() {
     }
     WAV[i] = v;
   }
+  for (let x = 0; x < W; x++) DXF[x] = (((x - 32) * (x - 32)) << 16) / (54 * 54) | 0;
+  for (let y = 0; y < H; y++) DYF[y] = (((y - 120) * (y - 120)) << 16) / (26 * 26) | 0;
   for (let i = 0; i < 1407; i++) SQT[i] = isqrt((i << 6) + 32);
   for (let dy = 0; dy < 41; dy++) {
     for (let dx = 0; dx < 64; dx++) DT2[dy * 64 + dx] = isqrt(dx * dx * 256 + dy * dy * 7921);
@@ -265,7 +269,7 @@ function crownGeom(st, t) {
   CRM = ((a * (666 + ((E * 717) >> 8))) >> 8);
   CRM = (CRM * (300 - ((DP * 130) >> 8))) >> 8;
   if (CRM > 28 * 256) CRM = 28 * 256;
-  CZM = (CRM * (141 + ((E * 218) >> 8))) >> 8;
+  CZM = (CRM * (150 + ((E * 330) >> 8))) >> 8;
   CZM = (CZM * (190 + ((DP * 140) >> 8))) >> 8;
   CTC = ((900 + ((E * 700) >> 8)) * (360 - ((FLU * 160) >> 8))) >> 8;
   CTC = (CTC * st.evK) >> 8;
@@ -354,6 +358,9 @@ export function update(dt, input, params) {
   let bt = (((ci - 280) * 256) / 200) | 0;
   bt = bt < 0 ? 0 : bt > 256 ? 256 : bt;
   BL = (bt * bt * (768 - 2 * bt)) >> 16;
+  let ft = (((120 - ci) * 256) / 120) | 0;
+  ft = ft < 0 ? 0 : ft > 256 ? 256 : ft;
+  FGW = (ft * ft * (768 - 2 * ft)) >> 16;
 
   // the drop is let go, falls and lands
   if (!st.dropOn && ((t - st.nextRel) | 0) >= 0) {
@@ -448,12 +455,12 @@ export function update(dt, input, params) {
   for (let x = 0; x < W; x++) {
     DXB[x] = (((x - bx0) * (x - bx0)) << 16) / r2a | 0;
     DXB[64 + x] = (((x - bx1) * (x - bx1)) << 16) / r2b | 0;
-    DXB[128 + x] = (((x - 32) * (x - 32)) << 16) / (26 * 26) | 0;
+    DXB[128 + x] = (((x - 32) * (x - 32)) << 16) / (34 * 34) | 0;
   }
   for (let y = 0; y < H; y++) {
     DYB[y] = (((y - by0) * (y - by0)) << 16) / r2a | 0;
     DYB[128 + y] = (((y - by1) * (y - by1)) << 16) / r2b | 0;
-    DYB[256 + y] = (((y - 78) * (y - 78)) << 16) / (40 * 40) | 0;
+    DYB[256 + y] = (((y - 78) * (y - 78)) << 16) / (46 * 46) | 0;
     const f = y < YH ? ((y * 256) / YH) | 0 : 256;
     const f2 = (f * f) >> 8;
     ROWR[y] = 4 + (((26 + (BCR[0] >> 2)) * f2) >> 8);
@@ -803,17 +810,24 @@ export function draw(display, params) {
         r = BG[bi]; g = BG[bi + 1]; b = BG[bi + 2];
       } else {
         const h = HR[x];
-        let by = YM[y] + ((h * 5) >> 8);
+        let by = YM[y] + ((h * 8) >> 8);
         by = by < 0 ? 0 : by > H - 1 ? H - 1 : by;
         const bi = (by * W + x) * 3;
         const fr = FRS[y];
-        const gain = 256 + ((h * 3) >> 2);
+        const gain = 256 + h;
         r = (((BG[bi] * fr) >> 8) * gain >> 8) + (((256 - fr) * 14) >> 8);
         g = (((BG[bi + 1] * fr) >> 8) * gain >> 8) + (((256 - fr) * 16) >> 8);
         b = (((BG[bi + 2] * fr) >> 8) * gain >> 8) + (((256 - fr) * 24) >> 8);
         const sl = x > 0 ? h - HR[x - 1] : 0;
-        const hl = ((sl * -LX) >> 8) >> 1;
+        const hl = (sl * -LX) >> 8;
         if (hl > 0) { r += hl; g += hl; b += hl; }
+        if (FGW > 0) {
+          const tq = (DXF[x] + DYF[y]) >> 8;
+          if (tq < 256) {
+            const gw = (FGW * BLOBT[tq]) >> 8;
+            r += (gw * 240) >> 8; g += (gw * 226) >> 8; b += (gw * 202) >> 8;
+          }
+        }
         r += (film * 110) >> 8; g += (film * 108) >> 8; b += (film * 122) >> 8;
       }
       const i = y * 64 + x;
