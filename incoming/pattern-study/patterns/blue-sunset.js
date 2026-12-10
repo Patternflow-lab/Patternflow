@@ -237,6 +237,8 @@ function newState() {
     INVR: new Int32Array(H),
     RFY: new Int32Array(H),
     RAY: new Int32Array(512),
+    RAW: new Int32Array(512),
+    VL: new Int32Array(32),
     rays: 0,
     thr: 255,
     gain: 0,
@@ -624,21 +626,22 @@ export function update(dt, input, params) {
   st.rays = st.gain > 0 ? 56 + ((k3s * 30) >> 12) : 0;
   const su = st.scroll >>> 8;
   const RAY = st.RAY;
-  for (let i = 0; i < 512; i++) RAY[i] = 0;
+  const RAW = st.RAW;
+  for (let i = 0; i < 512; i++) RAW[i] = 0;
   for (let k = 0; k < 3; k++) {
     const wr = 384 + k * 512 + (st.wsc >> 8);
     const o0 = ((wr >> 8) % NW) * NU;
     const o1 = (((wr >> 8) + 1) % NW) * NU;
     const fr = wr & 255;
     for (let i = 0; i < 512; i++) {
-      const u = su + (i - 256) * 40;
-      const d = (deck(st.CT, u - 160, o0, o1, fr) + 2 * deck(st.CT, u, o0, o1, fr) + deck(st.CT, u + 160, o0, o1, fr)) >> 2;
-      if (d > RAY[i]) RAY[i] = d;
+      const d = deck(st.CT, su + (i - 256) * 40, o0, o1, fr);
+      if (d > RAW[i]) RAW[i] = d;
     }
   }
   let mean = 0;
   for (let i = 0; i < 512; i++) {
-    let s = (RAY[i] - st.thr + 50) * 3;
+    const d = (RAW[i < 4 ? 0 : i - 4] + 2 * RAW[i] + RAW[i > 507 ? 511 : i + 4]) >> 2;
+    let s = (d - st.thr + 50) * 3;
     s = s < 0 ? 0 : s > 255 ? 255 : s;
     RAY[i] = s;
     if (i >= 128 && i < 384) mean += s;
@@ -672,6 +675,7 @@ export function draw(display, params) {
   const SKY = st.SKY;
   const CT = st.CT;
   const RAY = st.RAY;
+  const VL = st.VL;
   const rim = st.rim;
   const stc = st.stc;
   const sy = st.sy;
@@ -687,13 +691,25 @@ export function draw(display, params) {
     const rfy = inv > 0 ? st.RFY[y] : 0;
     const sky = y < HZ;
     const edge = sky && y >= st.rimTop;
-    // the cloud deck on this row
     const hw = sky && gain > 0 ? HWC[y] : 0;
-    const wz = WZ[y] + wo;
-    const o0 = ((wz >> 8) % NW) * NU;
-    const o1 = (((wz >> 8) + 1) % NW) * NU;
-    const fw = wz & 255;
+    // the cloud deck on this row: its two texture rows blended once over the texels the row crosses
     const du = DU[y];
+    const ub = (su + ((-32 * du) >> 8)) >> 8;
+    let cloudy = false;
+    if (hw > 0) {
+      const wz = WZ[y] + wo;
+      const o0 = ((wz >> 8) % NW) * NU;
+      const o1 = (((wz >> 8) + 1) % NW) * NU;
+      const fw = wz & 255;
+      const n = ((su + ((31 * du) >> 8)) >> 8) - ub + 2;
+      for (let k = 0; k < n; k++) {
+        const t = (ub + k) & (NU - 1);
+        const a = CT[o0 + t];
+        const v = a + (((CT[o1 + t] - a) * fw) >> 8);
+        VL[k] = v;
+        if (v > thr) cloudy = true;
+      }
+    }
     // stars and the Sun on this row, added up by column first
     let mlo = 0;
     let mhi = 0;
@@ -789,8 +805,11 @@ export function draw(display, params) {
           }
         }
         // the cloud deck, lit by its own lobe toward the Sun and laid over the sky as light
-        if (hw > 0) {
-          let c = (deck(CT, su + (((x - 32) * du) >> 8), o0, o1, fw) - thr) * gain;
+        if (cloudy) {
+          const u = su + (((x - 32) * du) >> 8);
+          const i = (u >> 8) - ub;
+          const a = VL[i];
+          let c = (a + (((VL[i + 1] - a) * (u & 255)) >> 8) - thr) * gain;
           if (c > 0) {
             if (c > 255) c = 255;
             c = (c * hw) >> 8;

@@ -95,6 +95,8 @@ static uint32_t CLT[NB];
 static int32_t INVR[H];
 static uint8_t RFY[H];
 static int16_t RAY[512];
+static int16_t RAW[512];
+static int VL[32];
 static int rays = 0, thr = 255, gain = 0, sy = 0, rimTop = HZ;
 static int sunR = 0, sunG = 0, sunB = 0;
 static int sunw[9];
@@ -562,21 +564,21 @@ void update(float dt, const InputFrame& input) {
   gain = k3s <= -4000 ? 0 : 2;
   rays = gain > 0 ? 56 + ((k3s * 30) >> 12) : 0;
   const int su = (int)(scroll >> 8);
-  for (int i = 0; i < 512; i++) RAY[i] = 0;
+  for (int i = 0; i < 512; i++) RAW[i] = 0;
   for (int k = 0; k < 3; k++) {
     const int wr = 384 + k * 512 + (wsc >> 8);
     const int o0 = ((wr >> 8) % NW) * NU;
     const int o1 = (((wr >> 8) + 1) % NW) * NU;
     const int fr = wr & 255;
     for (int i = 0; i < 512; i++) {
-      const int u = su + (i - 256) * 40;
-      const int d = (deck(u - 160, o0, o1, fr) + 2 * deck(u, o0, o1, fr) + deck(u + 160, o0, o1, fr)) >> 2;
-      if (d > RAY[i]) RAY[i] = (int16_t)d;
+      const int d = deck(su + (i - 256) * 40, o0, o1, fr);
+      if (d > RAW[i]) RAW[i] = (int16_t)d;
     }
   }
   int mean = 0;
   for (int i = 0; i < 512; i++) {
-    int s = (RAY[i] - thr + 50) * 3;
+    const int d = (RAW[i < 4 ? 0 : i - 4] + 2 * RAW[i] + RAW[i > 507 ? 511 : i + 4]) >> 2;
+    int s = (d - thr + 50) * 3;
     s = s < 0 ? 0 : s > 255 ? 255 : s;
     RAY[i] = (int16_t)s;
     if (i >= 128 && i < 384) mean += s;
@@ -620,11 +622,23 @@ void draw() {
     const bool skyRow = y < HZ;
     const bool edge = skyRow && y >= rimTop;
     const int hw = skyRow && gain > 0 ? HWC[y] : 0;
-    const int wz = WZ[y] + wo;
-    const int o0 = ((wz >> 8) % NW) * NU;
-    const int o1 = (((wz >> 8) + 1) % NW) * NU;
-    const int fw = wz & 255;
     const int du = DU[y];
+    const int ub = (su + ((-32 * du) >> 8)) >> 8;
+    bool cloudy = false;
+    if (hw > 0) {
+      const int wz = WZ[y] + wo;
+      const int o0 = ((wz >> 8) % NW) * NU;
+      const int o1 = (((wz >> 8) + 1) % NW) * NU;
+      const int fw = wz & 255;
+      const int n = ((su + ((31 * du) >> 8)) >> 8) - ub + 2;
+      for (int k = 0; k < n; k++) {
+        const int t = (ub + k) & (NU - 1);
+        const int a = CT[o0 + t];
+        const int v = a + (((CT[o1 + t] - a) * fw) >> 8);
+        VL[k] = v;
+        if (v > thr) cloudy = true;
+      }
+    }
     uint32_t mlo = 0u;
     uint32_t mhi = 0u;
     for (int s = 0; s <= NS; s++) {
@@ -716,8 +730,11 @@ void draw() {
             if (bl > 255) bl = 255;
           }
         }
-        if (hw > 0) {
-          int c = (deck(su + (((x - 32) * du) >> 8), o0, o1, fw) - thr) * gain;
+        if (cloudy) {
+          const int u = su + (((x - 32) * du) >> 8);
+          const int i = (u >> 8) - ub;
+          const int a = VL[i];
+          int c = (a + (((VL[i + 1] - a) * (u & 255)) >> 8) - thr) * gain;
           if (c > 0) {
             if (c > 255) c = 255;
             c = (c * hw) >> 8;
