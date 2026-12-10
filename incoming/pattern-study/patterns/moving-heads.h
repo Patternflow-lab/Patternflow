@@ -9,18 +9,18 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integers and the picture is a function of the clock,
-// so the only state is the smoothed knobs and the times of the last hit and
-// blackout. setup() builds the sine, the hue wheel, a beam's cross section,
-// the skirt of lit smoke, a floor spot, the tone curve and two 64 by 64
-// tiles of smoke. A frame works out twelve lights' targets, widths and
-// colours (a handful of table reads each) and then walks the rows. A row
-// asks each beam that crosses it for its centre and width, adds a core and a
-// skirt a few LEDs wide to two row buffers, adds the floor spots and the
-// lenses that touch the row, and ends with one pass over the 64 LEDs that
-// multiplies the skirt by the smoke, adds the lit haze and the hit, and
-// runs the tone curve. No libm call runs after setup() and nothing is
-// allocated.
+// Cost. Everything is integers. The state is the smoothed knobs, the times
+// and shape of the last hit and blackout, and a few slow drifts and
+// per-light offsets that pick a new target at random times. setup() builds
+// the sine, the hue wheel, a beam's cross section, the skirt of lit smoke,
+// a floor spot, the tone curve and two 64 by 64 tiles of smoke. A frame
+// works out twelve lights' targets, widths and colours (a handful of table
+// reads each) and then walks the rows. A row asks each beam that crosses
+// it for its centre and width, adds a core and a skirt a few LEDs wide to
+// two row buffers, adds the floor spots and the lenses that touch the row,
+// and ends with one pass over the 64 LEDs that multiplies the skirt by the
+// smoke, adds the lit haze and the hit, and runs the tone curve. No libm
+// call runs after setup() and nothing is allocated.
 
 #pragma once
 #include <Arduino.h>

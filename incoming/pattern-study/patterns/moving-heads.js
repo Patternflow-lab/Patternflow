@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Moving Heads
 // Family:  stage
-// Idea:    Seven moving-head lights on a truss along the top of the panel throw hard-edged beams of blue and amber down through stage haze to hot oval spots on a glossy black floor, swinging in travelling waves, pulling into a cone or crossing in a weave, splitting in three through a prism when the energy peaks, until a blinder hit washes the lit smoke white and the whole rig drops to one lone beam.
+// Idea:    Seven moving-head lights on a truss along the top of the panel, and five more behind them, throw hard-edged beams of blue and amber down through stage haze to hot oval spots on a glossy black floor, swinging in travelling waves, pulling into a cone or crossing in a weave, splitting in three through a prism when the energy peaks, until a blinder hit washes the lit smoke white or the rig dims to one or two lone beams in another colour.
 // Author:  patternflow-lab
 // Date:    2026-12-10
 // SPDX-License-Identifier: CC-BY-SA-4.0
