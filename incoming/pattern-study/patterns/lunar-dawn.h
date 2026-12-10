@@ -774,12 +774,12 @@ static int shade(bool show) {
         if (a > 4095) a = 4095;
         const int B = (((mu0 * RCP[a]) >> 12) * light) >> 8;  // Lommel-Seeliger, Q14
         const int l0 = la[x];
-        // steep ground is fresher and brighter: under a high Sun every wall is a pale ring
+        // steep ground is fresher and up to twice as bright: under a high Sun every wall is a bright ring
         const int sy = ((rup[x + 1] - row[x + 1]) * isv) >> 8;
-        int steep = (((slope < 0 ? -slope : slope) + (sy < 0 ? -sy : sy)) * 3) >> 8;
-        if (steep > 120) steep = 120;
+        int steep = (((slope < 0 ? -slope : slope) + (sy < 0 ? -sy : sy)) * 6) >> 8;
+        if (steep > 240) steep = 240;
         int al = a0 + ((da * fx) >> 3) + l0 + (((lb[x] - l0) * f) >> 8) + steep;
-        if (al > 440) al = 440;
+        if (al > 560) al = 560;
         int idx = (((B * al) >> 8) * g) >> 12;
         if (idx > 511) {
           idx = 511 + ((idx - 511) >> 3);
@@ -821,10 +821,11 @@ static int shade(bool show) {
   return sum / n;
 }
 
-// the exposure follows the mean square level of the lit LEDs: a few bright slopes are not burned out to lift a dark plain,
-// and a plain under a high Sun is as bright as a wall at dawn
+// the exposure follows the mean square level of the lit LEDs: a few bright slopes are not burned out to lift a dark plain.
+// A high Sun is metered lower, as a camera stops down at noon: from four degrees up the level falls, to two thirds at fifty,
+// so a plain under a high Sun is a grey with room above it for rings and rays
 static void meter(int sq, int ms) {
-  const int target = 22528;
+  const int target = 22528 - ((12400 * ss((((e20 - 73000) >> 10) * 5) >> 2)) >> 10);
   int g = gain;
   if (ms >= 1000) {
     int r = sq < 1 ? 262144 : (target * 4096) / sq;

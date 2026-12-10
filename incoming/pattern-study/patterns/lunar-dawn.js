@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Sun=0..1, Pitch=0..2, Terrain=-1..1, Descent=0..1
 //
-// Knob 1: Sun. How high the Sun stands over the ground under you. At 0 it is 0.4 of a degree up, the sunrise line runs down the right of the panel and shadows are tens of LEDs long; at 0.5 it is four degrees up and each crater holds a short shadow; at 1 it is fifty degrees up, the shadows are gone, every crater wall is a pale ring and the youngest craters wear rays. It breathes by up to half on clocks of 47 s and 113 s.
+// Knob 1: Sun. How high the Sun stands over the ground under you. At 0 it is 0.4 of a degree up, the sunrise line runs down the right of the panel and shadows are tens of LEDs long; at 0.5 it is four degrees up and each crater holds a short shadow; at 1 it is fifty degrees up, the shadows are gone, the plain is a grey held at two thirds of the dawn's level, every crater wall is a bright ring on it and the youngest craters wear rays. It breathes by up to half on clocks of 47 s and 113 s.
 // Knob 2: Pitch. Where the camera points. At 0 it looks straight down and the ground is a map that scrolls; at 1 it looks ahead and the craters far up the panel flatten into ellipses; at 2 the Moon's edge stands across the upper panel under a black sky.
 // Knob 3: Terrain. What kind of ground the orbit crosses. At -1 it is all mare, a dark plain with small bowls and rings drowned in lava; at 0 maria and highlands take turns; at 1 it is all highland, craters on craters and pale.
 // Knob 4: Descent. How far the orbit has come down. At 0 it is 110 km up and the view is wide; at 0.5 it is 50 km; at 1 it is 30 km, the horizon is closer and the craters pass large. Lower than that a Sun this low leaves the panel to one white wall and its shadow. The clock runs up to 2.4 times as fast from higher up, so the ground streams at every height.
@@ -730,12 +730,12 @@ function shade(st, display) {
         if (a > 4095) a = 4095;
         const B = (((mu0 * RCP[a]) >> 12) * light) >> 8; // Lommel-Seeliger, Q14
         const la = LA[base + x];
-        // steep ground is fresher and brighter: under a high Sun every wall is a pale ring
+        // steep ground is fresher and up to twice as bright: under a high Sun every wall is a bright ring
         const sy = ((hq[x + 1] - hr[x + 1]) * isv) >> 8;
-        let steep = (((slope < 0 ? -slope : slope) + (sy < 0 ? -sy : sy)) * 3) >> 8;
-        if (steep > 120) steep = 120;
+        let steep = (((slope < 0 ? -slope : slope) + (sy < 0 ? -sy : sy)) * 6) >> 8;
+        if (steep > 240) steep = 240;
         let al = a0 + ((da * fx) >> 3) + la + (((LB[base + x] - la) * f8) >> 8) + steep;
-        if (al > 440) al = 440;
+        if (al > 560) al = 560;
         let idx = (((B * al) >> 8) * gain) >> 12;
         if (idx > 511) {
           idx = 511 + ((idx - 511) >> 3);
@@ -887,10 +887,11 @@ export function update(dt, input, params) {
   st.fresh = true;
 }
 
-// the exposure follows the mean square level of the lit LEDs: a few bright slopes are not burned out to lift a dark plain,
-// and a plain under a high Sun is as bright as a wall at dawn
+// the exposure follows the mean square level of the lit LEDs: a few bright slopes are not burned out to lift a dark plain.
+// A high Sun is metered lower, as a camera stops down at noon: from four degrees up the level falls, to two thirds at fifty,
+// so a plain under a high Sun is a grey with room above it for rings and rays
 function meter(st, sq, ms) {
-  const target = 22528;
+  const target = 22528 - ((12400 * ss((((st.e20 - 73000) >> 10) * 5) >> 2)) >> 10);
   let g = st.gain;
   if (ms >= 1000) {
     let r = sq < 1 ? 262144 : Math.floor((target * 4096) / sq);
