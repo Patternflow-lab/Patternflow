@@ -237,7 +237,7 @@ static void buildTables() {
     const int led = i >> 2;
     A1[i] = (int16_t)(led < 8 ? 0 : led < 20 ? ((i - 32) * 256) / 48 : led <= 34 ? 256 : led >= 80 ? 110 : 256 - ((led - 34) * 146) / 46);
     A2[i] = (int16_t)(led <= 14 ? 0 : led >= 62 ? 256 : ((led - 14) * 256) / 48);
-    DEP[i] = (int16_t)(led <= 22 ? 256 : led >= 82 ? 118 : 256 - ((led - 22) * 138) / 60);
+    DEP[i] = (int16_t)(led <= 22 ? 256 : led >= 82 ? 178 : 256 - ((led - 22) * 78) / 60);
   }
   for (int f = 0; f < 256; f++) {
     FACE[f] = (uint8_t)(250 - ((f * 215) >> 8));
