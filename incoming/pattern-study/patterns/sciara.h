@@ -171,8 +171,8 @@ static void buildTables() {
     const int s = 256 - ((i * i) >> 8);
     EDG[i] = (int16_t)((s * s) >> 8);
   }
-  for (int h = 0; h <= RIM; h++) PLF[h] = (int16_t)((256 * 150) / (150 + h * h));
-  for (int h = 0; h <= RIM; h++) PLG[h] = (int16_t)((256 * 14) / (14 + h));
+  for (int h = 0; h <= RIM; h++) PLF[h] = (int16_t)((256 * 40) / (40 + h * h));
+  for (int h = 0; h <= RIM; h++) PLG[h] = (int16_t)((256 * 10) / (10 + h));
   for (int i = 0; i < 512; i++) TC[i] = (int16_t)((175 * i) / (i + 90));
   for (int i = 0; i < 128; i++) {
     const int u = i > 88 ? 88 : i;
@@ -590,7 +590,7 @@ void draw() {
     int xc = CXQ + ((wq * h * (h + 20) * 16) >> 11);
     xc += (SIN[(phase(t, 1291) + h * 17) & 1023] * (h * 15)) >> 14;
     xc += (SIN[(phase(t, 2377) + h * 9) & 1023] * (h * 9)) >> 14;
-    int hw = 700 + h * 45 + h * h + ((aq * h * 22) >> 8);
+    int hw = 1000 + h * 35 + h * h + ((aq * h * 22) >> 8);
     hw = (hw * (256 + ((SIN[(phase(t, 2087) + h * 41) & 1023] * 46) >> 14))) >> 8;
     int lit = ((60 + (vq >> 1)) * PLF[h]) >> 8;
     int al = dwA - ((h * h) >> 5);
@@ -598,8 +598,8 @@ void draw() {
     for (int a = 0; a < na; a++) {
       const int e = ACT[a];
       const int age = AGE[a];
-      const int ta = age - h * 45;
-      if (ta >= 0 && ta < 6000) lit += (((evS[e] * PU[ta >> 5]) >> 8) * PLG[h]) >> 8;
+      const int ta = age - h * 28;
+      if (ta >= 0 && ta < 6000) lit += (((((evS[e] * PU[ta >> 5]) >> 8) * PLG[h]) >> 8) * (ta >= 270 ? 256 : (ta * 243) >> 8)) >> 8;
       const int hb = (age * 21) >> 10;
       const int rb = 3 + (age > 4000 ? 4000 : age) / 512;
       const int dh = h > hb ? h - hb : hb - h;
