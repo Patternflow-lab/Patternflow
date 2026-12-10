@@ -73,7 +73,7 @@ const GLY = new Int32Array(H); // and its height by row, Q8
 const SUNX = 17;
 for (let x = 0; x < W; x++) {
   const d = Math.abs(x - SUNX);
-  GLX[x] = Math.floor(256 / (1 + (d * d) / 180));
+  GLX[x] = (46080 / (180 + d * d)) | 0;
 }
 const RIDGE = new Int32Array(W); // how high the reeds and trees stand over the horizon
 for (let x = 0; x < W; x++) {
@@ -91,13 +91,13 @@ for (let y = 0; y < 20; y++)
   for (let x = 0; x < 20; x++) {
     const dx = 2 * x - 19, dy = 2 * y - 19; // twice the distance from the middle, in LEDs
     const d2 = dx * dx + dy * dy; // the disc is 8 LEDs in radius, its edge 1 LED wide
-    MOON[y * 20 + x] = d2 <= 196 ? 255 : d2 >= 324 ? 0 : Math.floor(((324 - d2) * 255) / 128);
+    MOON[y * 20 + x] = d2 <= 196 ? 255 : d2 >= 324 ? 0 : (((324 - d2) * 255) / 128) | 0;
   }
 const HALO = new Int32Array(1600); // and a glow round it, 40 LEDs across, from MX - 10, MY - 10
 for (let y = 0; y < 40; y++)
   for (let x = 0; x < 40; x++) {
     const dx = 2 * x - 39, dy = 2 * y - 39;
-    HALO[y * 40 + x] = Math.floor(200 / (1 + (dx * dx + dy * dy) / 280));
+    HALO[y * 40 + x] = (56000 / (280 + dx * dx + dy * dy)) | 0;
   }
 const STX = new Int32Array(24); // stars for blue hour
 const STY = new Int32Array(24);
@@ -132,7 +132,7 @@ function buildSky(dq) {
     let s = 0;
     while (s < 4 && y >= STOPY[s + 1]) s++;
     const y0 = STOPY[s], y1 = STOPY[s + 1];
-    const f = y >= y1 ? 256 : y <= y0 ? 0 : Math.floor(((y - y0) * 256) / (y1 - y0));
+    const f = y >= y1 ? 256 : y <= y0 ? 0 : (((y - y0) * 256) / (y1 - y0)) | 0;
     const c = [0, 0, 0];
     for (let k = 0; k < 3; k++) {
       const a0 = SK0[s * 3 + k], b0 = SK0[(s + 1) * 3 + k];
@@ -145,7 +145,7 @@ function buildSky(dq) {
     SKG[y] = c[1];
     SKB[y] = c[2];
     const dh = HZ - y;
-    GLY[y] = dh < 0 ? 0 : Math.floor(256 / (1 + (dh * dh) / 300));
+    GLY[y] = dh < 0 ? 0 : (76800 / (300 + dh * dh)) | 0;
   }
 }
 
@@ -154,13 +154,10 @@ for (let z = 0; z < 64; z++) ALP[z] = 230 - ((z * 80) >> 6);
 // a bird's footprint: four taps a side that always sum to 256, for 16 positions between two LEDs
 const WBK = new Int32Array(64);
 for (let k = 0; k < 16; k++) {
-  const t = (k + 0.5) / 16;
-  const w0 = ((1 - t) * (1 - t) * (1 - t)) / 6;
-  const w1 = (3 * t * t * t - 6 * t * t + 4) / 6;
-  const w2 = (-3 * t * t * t + 3 * t * t + 3 * t + 1) / 6;
-  WBK[k * 4] = Math.round(w0 * 256);
-  WBK[k * 4 + 1] = Math.round(w1 * 256);
-  WBK[k * 4 + 2] = Math.round(w2 * 256);
+  const u = 2 * k + 1; // the position in 32nds of an LED
+  WBK[k * 4] = ((31 - 2 * k) * (31 - 2 * k) * (31 - 2 * k) + 384) / 768 | 0;
+  WBK[k * 4 + 1] = (3 * u * u * u - 192 * u * u + 131072 + 384) / 768 | 0;
+  WBK[k * 4 + 2] = (-3 * u * u * u + 96 * u * u + 3072 * u + 32768 + 384) / 768 | 0;
   WBK[k * 4 + 3] = 256 - WBK[k * 4] - WBK[k * 4 + 1] - WBK[k * 4 + 2];
 }
 // the body is thickest in the middle and tapers to both ends: 0..255 along 1024 steps
@@ -169,7 +166,7 @@ for (let s = 0; s < 1024; s++) ENV[s] = isqrt(4 * s * (1023 - s)) >> 2;
 // the fright's shape in time: a quick rise and a slow fall, 240 steps of 10 ms
 const PUL = new Int32Array(240);
 for (let i = 0; i < 240; i++) {
-  const p = i < 20 ? Math.floor((i * 255) / 20) : Math.floor(((239 - i) * 255) / 219);
+  const p = i < 20 ? ((i * 255) / 20) | 0 : (((239 - i) * 255) / 219) | 0;
   const q = (p * (512 - p)) >> 8;
   PUL[i] = q > 255 ? 255 : q;
 }
