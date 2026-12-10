@@ -152,8 +152,8 @@ function ramp(keys, x) {
 }
 
 // the wall, at dusk and at noon, by brightness
-const WDUSK = [[0, 3, 4, 14], [50, 30, 32, 66], [105, 96, 90, 128], [150, 168, 136, 140], [195, 232, 168, 120], [230, 255, 208, 134], [255, 255, 240, 180]];
-const WNOON = [[0, 4, 6, 18], [50, 32, 42, 82], [105, 100, 112, 160], [150, 160, 170, 205], [195, 212, 216, 236], [230, 244, 244, 250], [255, 255, 255, 255]];
+const WDUSK = [[0, 3, 4, 14], [50, 38, 40, 78], [105, 104, 96, 134], [150, 168, 136, 140], [195, 232, 168, 120], [230, 255, 208, 134], [255, 255, 240, 180]];
+const WNOON = [[0, 4, 6, 18], [50, 40, 50, 92], [105, 108, 118, 166], [150, 160, 170, 205], [195, 212, 216, 236], [230, 244, 244, 250], [255, 255, 255, 255]];
 // the sky, by how far out from the zenith to the rim
 const SDUSK = [[0, 6, 10, 40], [110, 22, 40, 110], [200, 70, 100, 190], [255, 160, 170, 225]];
 const SNOON = [[0, 12, 36, 120], [110, 36, 90, 200], [200, 96, 156, 235], [255, 190, 215, 248]];
@@ -223,17 +223,20 @@ function buildTables() {
     const n = (hash(i >> 1, 5, 41) & 255);
     STK[i] = n > 190 ? Math.min(255, (n - 190) * 4) : 0;
   }
-  // three flashes of one bolt: a hard first, a weaker second and a third that hangs
+  // three flashes of one bolt, each rising over 40 ms and dying over 160 or more, so no frame is a lone blink
   for (let i = 0; i < 128; i++) {
     let e = 0;
-    const p = [[0, 14, 255], [22, 12, 170], [44, 30, 210]];
+    const p = [[0, 10, 40, 255], [32, 8, 36, 175], [76, 10, 50, 215]];
     for (let q = 0; q < 3; q++) {
       const a = i - p[q][0];
-      if (a >= 0 && a < p[q][1]) {
-        const v = p[q][1] - a;
-        const w = (v * v * p[q][2]) / (p[q][1] * p[q][1]) | 0;
-        if (w > e) e = w;
+      if (a < 0) continue;
+      let w = 0;
+      if (a < p[q][1]) w = (p[q][3] * a / p[q][1]) | 0;
+      else if (a < p[q][1] + p[q][2]) {
+        const v = p[q][1] + p[q][2] - a;
+        w = (v * v * p[q][3] / (p[q][2] * p[q][2])) | 0;
       }
+      if (w > e) e = w;
     }
     ENV[i] = e;
   }
@@ -248,7 +251,7 @@ function newState() {
     sk: -1, sg: 256,
     ev: 0, evc: 0, evt: 0, evj: 0, evr: 0, eve: 0,
     sunX: 32, sunY: 44,
-    gain: 256,
+    gain: 256, vsc: 128,
     R16: 352,
     all: 1,
   };
@@ -367,6 +370,7 @@ export function update(dt, input, params) {
     }
   }
 
+  st.vsc = 64 + ((ti * 128) >> 8); // coarse billows with big terraces, fine with thin ones
   // a terrace table walked outward from the rim
   const w0 = 152 - ((ti * 128) >> 8);
   const cc = 52 - ((ti * 36) >> 8);
@@ -404,7 +408,7 @@ export function update(dt, input, params) {
       st.evr = (R16 >> 2) + 12 + (rnd() % 150);
       for (let q = 0; q < TBL; q++) {
         const d = q > st.evr ? q - st.evr : st.evr - q;
-        FLR[q] = d < 37 ? GVT[(d * 7) >> 2] : 0;
+        FLR[q] = d < 56 ? GVT[(d * 9) >> 3] : 0;
       }
     }
   }
@@ -434,6 +438,7 @@ export function draw(display, params) {
   for (let x = 0; x < W; x++) { const d = x * 16 + 8 - sx; DX2[x] = d * d; }
   const eve = st.eve;
   const voff = (st.tms * 2) >>> 10; // the cloud climbs outward a cell every half second
+  const vsc = st.vsc;
   for (let y = 0; y < H; y++) {
     const dyy = y * 16 + 8 - sy;
     const dy2 = dyy * dyy;
@@ -451,8 +456,13 @@ export function draw(display, params) {
       const k = TIERK[rq];
       const f = TIERF[rq];
       const gi = (DX2[x] + dy2) >> 9;
-      const wd = TILE[((((rq >> 1) - voff) & 127) << 7) + (((w >> 3) + CUR[rq]) & 127)];
-      const h = wd & 255, gr = (wd >> 8) & 255, gt = (wd >> 16) & 255;
+      const tu = (w >> 3) + CUR[rq];
+      const trow = ((((rq * vsc) >> 8) - voff) & 127) << 7;
+      const wd = TILE[trow + (tu & 127)];
+      const wd1 = TILE[trow + ((tu + 1) & 127)];
+      const tf = w & 7;
+      const h = ((wd & 255) * (8 - tf) + (wd1 & 255) * tf) >> 3;
+      const gr = (wd >> 8) & 255, gt = (wd >> 16) & 255;
       let r, g2, b2;
       if (k === 255) {
         const s = f;
@@ -475,7 +485,7 @@ export function draw(display, params) {
         b = (b * (130 + (h >> 1))) >> 8;
         b += (((gr - 128) * LR[j] + (gt - 128) * LT[j]) >> 5);
         // rain hangs in shafts down the far wall
-        const sw = rq < 100 ? 0 : rq > 240 ? 130 : ((rq - 100) * 130) / 140 | 0;
+        const sw = rq < 100 ? 0 : rq > 240 ? 80 : ((rq - 100) * 80) / 140 | 0;
         b = (b * (256 - ((STK[w >> 2] * sw) >> 8))) >> 8;
         b = (b * e) >> 8;
         const lp = (LIP[f] * (150 + (h >> 1))) >> 8;
@@ -484,7 +494,7 @@ export function draw(display, params) {
         b = 30 + (((b > 0 ? b : 0) * DEP[rq]) >> 8);
         if (eve) {
           const fl = (FLJ[j] * FLR[rq]) >> 8;
-          if (fl) b += (fl * (60 + (h >> 1))) >> 8;
+          if (fl) b += (fl * (110 + (h >> 1))) >> 8;
         }
         b = b < 0 ? 0 : b > 255 ? 255 : b;
         r = RR[b];
@@ -500,9 +510,10 @@ export function draw(display, params) {
       if (eve) {
         const fl = (FLJ[j] * FLR[rq]) >> 8;
         if (fl) {
-          r += (fl * 150) >> 8;
-          g2 += (fl * 170) >> 8;
-          b2 += (fl * 255) >> 8;
+          const fh = (fl * (96 + (h >> 1))) >> 8;
+          r += (fh * 190) >> 8;
+          g2 += (fh * 215) >> 8;
+          b2 += (fh * 255) >> 8;
         }
       }
       const m = r > g2 ? (r > b2 ? r : b2) : g2 > b2 ? g2 : b2;
