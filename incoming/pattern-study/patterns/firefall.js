@@ -240,7 +240,7 @@ function buildTables() {
 function newState() {
   return {
     built: false,
-    tms: 0, tr: 0, tq8: 0, n: 0,
+    tms: 0, tr: 0, fr: 0, n: 0,
     wS: 80, wLean: 0,
     gNext: 0, gStart: 0, gDur: 0, gAmp: 0,
     sNext: 0, sStart: 0, sDur: 0, sAmp: 0,
@@ -307,7 +307,7 @@ export function setup(params) {
   st.gNext = 1040 + (rnd() % 120);
   st.sNext = 1200 + (rnd() % 300);
   st.n = 904;
-  st.tq8 = 1000 << 8;
+  st.fr = 0;
   for (let n = 905; n <= 1000; n++) {
     st.n = n;
     pushSample(st, n);
@@ -353,13 +353,15 @@ export function update(dt, input, params) {
   st.nT = nT;
 
   // the wind and the flow are sampled sixteen times a second
-  st.tq8 += (ms * 1049) >> 8;
-  while ((st.tq8 >> 8) > st.n) {
+  const acc = st.fr + ((ms * 1049) >> 8);
+  const steps = acc >> 8;
+  st.fr = acc & 255;
+  for (let k = 0; k < steps; k++) {
     st.n++;
     pushSample(st, st.n);
   }
   const n = st.n;
-  const fr = st.tq8 & 255; // how far into the newest sample the clock is
+  const fr = st.fr; // how far into the newest sample the clock is
   PW[0] = 0;
   for (let j = 0; j < NS; j++) PW[j + 1] = PW[j] + WR[(n - j) & 127];
   const w0 = WR[n & 127];
@@ -423,7 +425,7 @@ export function update(dt, input, params) {
       dn = dn > 255 ? 255 : dn < 0 ? 0 : dn;
       if (b - y <= 8) dn = (dn * ((b - y) * 28 + 32)) >> 8;
       DEN[y] = dn;
-      const s8 = st.tq8 - IDXQ[d] + TTM[i] + (1 << 22);
+      const s8 = (n << 8) + fr - IDXQ[d] + TTM[i];
       TR0[y] = ((s8 >> 8) & 511) * 64;
       TR1[y] = (((s8 >> 8) + 1) & 511) * 64;
       TFR[y] = s8 & 255;

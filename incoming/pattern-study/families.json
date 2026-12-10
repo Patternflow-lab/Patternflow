@@ -864,5 +864,6 @@
   "synchrony": { "label": "함께 맞춰 뛰는 박자", "color": "#cfe85a" },
   "stronglens": { "label": "강한 중력렌즈", "color": "#86f9a3" },
   "duststorm": { "label": "먼지 폭풍 벽", "color": "#b8754a" },
-  "reentry": { "label": "대기권 재진입", "color": "#ff9a52" }
+  "reentry": { "label": "대기권 재진입", "color": "#ff9a52" },
+  "cascade": { "label": "폭포", "color": "#5fb4d8" }
 }
