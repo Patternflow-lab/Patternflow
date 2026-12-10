@@ -380,6 +380,9 @@ void update(float dt, const InputFrame& input) {
   const int pr = en > 170 ? ((en - 170) * 4 > 256 ? 256 : (en - 170) * 4) : 0;
   const int spq = (pr * 1280) >> 8;  // the prism's spread, Q8 LEDs
 
+  // how far each head wanders: little when the sweep is low, less when the beams are held in a cone or a weave
+  const int wsc = 32 + ((swS * 224) >> 11);
+  const int aimw = 256 - (((aim < 0 ? -aim : aim) * 150) >> 10);
   int tr_ = 0, tg_ = 0, tb_ = 0, tot = 0;
   for (int i = 0; i < NF; i++) {
     const bool back = i >= NFF;
@@ -398,7 +401,7 @@ void update(float dt, const InputFrame& input) {
     const int pp2 = back ? pPan2 + 300 : pPan2;
     const int sa = back ? (ampx * 190) >> 8 : ampx;
     const int sw = ((SIN[(pp + c * dph) & 1023] * sa) >> 14) + ((SIN[(pp2 - c * (dph >> 1)) & 1023] * (sa >> 2)) >> 14);
-    const int wx = ((SIN[phase(t, (uint32_t)(521 + i * 131))] * 2800) >> 14) + scX[i];  // each head wanders on its own
+    const int wx = (((((SIN[phase(t, (uint32_t)(521 + i * 131))] * 2800) >> 14) + scX[i]) * wsc >> 8) * aimw) >> 8;  // each head wanders on its own
     const int txq = bx + sw + wx + (lone ? (dkX * dw) >> 8 : 0);
     const int tyw = ((SIN[(pTilt + c * dph * 2) & 1023] * 2048) >> 14) + ((SIN[(pTilt2 + c * 60) & 1023] * 768) >> 14) + rwC[4] + ((SIN[phase(t, (uint32_t)(457 + i * 71))] * 1000) >> 14) + (lone ? (dkY * dw) >> 8 : 0);
     const int tyq = back ? 90 * 256 + (tyw >> 1) : 108 * 256 + tyw;

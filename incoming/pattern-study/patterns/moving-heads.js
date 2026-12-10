@@ -405,6 +405,9 @@ export function update(dt, input, params) {
   const pr = en > 170 ? ((en - 170) * 4 > 256 ? 256 : (en - 170) * 4) : 0;
   const spq = (pr * 1280) >> 8; // the prism's spread, Q8 LEDs
 
+  // how far each head wanders: little when the sweep is low, less when the beams are held in a cone or a weave
+  const wsc = 32 + ((st.swS * 224) >> 11);
+  const aimw = 256 - (((aim < 0 ? -aim : aim) * 150) >> 10);
   let tr = 0;
   let tg = 0;
   let tb = 0;
@@ -426,7 +429,7 @@ export function update(dt, input, params) {
     const pp2 = back ? pPan2 + 300 : pPan2;
     const sa = back ? (ampx * 190) >> 8 : ampx;
     const sw = ((SIN[(pp + c * dph) & 1023] * sa) >> 14) + ((SIN[(pp2 - c * (dph >> 1)) & 1023] * (sa >> 2)) >> 14);
-    const wx = ((SIN[phase(t, 521 + i * 131)] * 2800) >> 14) + st.scX[i]; // each head wanders on its own
+    const wx = (((((SIN[phase(t, 521 + i * 131)] * 2800) >> 14) + st.scX[i]) * wsc >> 8) * aimw) >> 8; // each head wanders on its own
     const txq = bx + sw + wx + (lone ? (st.dkX * dw) >> 8 : 0);
     const tyw = ((SIN[(pTilt + c * dph * 2) & 1023] * 2048) >> 14) + ((SIN[(pTilt2 + c * 60) & 1023] * 768) >> 14) + st.rwC[4] + ((SIN[phase(t, 457 + i * 71)] * 1000) >> 14) + (lone ? (st.dkY * dw) >> 8 : 0);
     const tyq = back ? 90 * 256 + (tyw >> 1) : 108 * 256 + tyw;
