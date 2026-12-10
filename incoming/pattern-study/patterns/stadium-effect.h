@@ -9,19 +9,22 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. setup() cuts the panel into polar coordinates once, no libm: for every
-// LED the distance from the middle of the eye and the angle round it, packed
-// into one 32-bit word, and a 128 by 128 cloud tile with the slope of the cloud
-// beside its density. Both come from PFMem, 96 KB. A frame first works out,
-// per angle round the ring (256 of them), how the sun lights the wall, how the
-// near and the far terraces are pushed in and out by sums of sines, and the
-// notches of the vortices, and per radius (470 quarter-LED cells) which
-// terrace a distance falls in and how far across it. Then per LED: one packed
-// read, two table reads that push the radius by the waves, one terrace read,
-// two tile reads blended along the ring, and the colour from a 256-step table.
-// A lightning sector adds one read. No libm call runs after setup(), nothing
-// is allocated, and the statics come to about 20 KB. The clocks are 32-bit
-// integers that wrap by themselves.
+// Cost. setup() cuts the panel into polar coordinates once, with no libm: for
+// every LED the distance from the middle of the eye and the angle round it,
+// packed in one 32-bit word, and a 128 by 128 cloud tile that carries the
+// slope of the cloud beside its density. A frame first works out, for each of
+// 256 angles round the ring, how the sun lights the wall, how the near and the
+// far terraces are pushed in and out by sums of sines and where the vortices
+// notch the rim, and for each of 470 quarter-LED radii which terrace it falls
+// in, how far across, and which tile row it reads. It then shades one LED in
+// three, on a slanted lattice that steps along each frame, and shows the other
+// two thirds as they were one or two frames ago; while lightning is up it
+// shades them all. A shaded LED does one packed read, two table reads that
+// push its radius by the waves, two tile reads blended along the ring and a
+// colour from a 256-step table. No libm call runs after setup() and nothing is
+// allocated. PFMem gives 128.5 KB (positions 32, cloud tile 64.5, last colours
+// 32) and the statics come to 23.5 KB. The clocks are 32-bit integers that
+// wrap by themselves.
 
 #pragma once
 #include <Arduino.h>

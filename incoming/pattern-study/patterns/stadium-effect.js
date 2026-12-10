@@ -12,7 +12,7 @@
 // @knobs Flare=-1..1, Tiers=0..4, Sun=-1..1, Churn=0..1
 //
 // Knob 1: Flare. How wide the eye opens above you. At -1 it is a small round porthole of sky with the wall closing in; at 0, the opening, the eye is twenty-two LEDs across its radius; at 1 the sky fills the panel's width and only a sliver of wall is left.
-// Knob 2: Tiers. How the wall is stepped. At 0 a few huge ledges of cloud; at 2, the opening, about six terraces; at 4 a dozen thin layers.
+// Knob 2: Tiers. How the wall is stepped. At 0 five wide ledges of cloud, the first fourteen LEDs across; at 2, the opening, seven terraces; at 4 sixteen thin layers.
 // Knob 3: Sun. Where the sun stands. At -1 it is behind the wall and only the rim on its side glows; at 0 it hangs in the sky near the rim and lights the far side of the wall in gold; at 1 it is overhead, the sky pales and the whole wall is lit evenly.
 // Knob 4: Churn. How violent the wall is. At 0 one vortex creeps round the rim and lightning comes every forty to fifty seconds; at 1 five vortices race round it, the terraces are ragged, and lightning lights a sector of the wall every twelve to eighteen seconds.
 
