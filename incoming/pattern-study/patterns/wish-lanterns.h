@@ -875,8 +875,10 @@ void draw() {
       bg0 += 1;
     }
     if (y >= HZ && ca > 0) {
+      // ripples crowd together toward the horizon and open out toward the viewer
+      const int py = 12288 / (y - HZ + 6);
       for (int x = 0; x < W; x++) {
-        const int m = 256 + ((SIN[(x * 45 + y * 61 + rpp) & 1023] * ca) >> 14);
+        const int m = 256 + ((SIN[(x * 30 + py + rpp) & 1023] * ca) >> 14);
         rr[x] = (br0 * m) >> 8;
         gg[x] = (bg0 * m) >> 8;
         bb[x] = (bb0 * m) >> 8;

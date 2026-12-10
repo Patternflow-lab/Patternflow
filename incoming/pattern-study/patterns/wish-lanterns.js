@@ -813,8 +813,10 @@ export function draw(display, params) {
       bg0 += 1;
     }
     if (y >= HZ && ca > 0) {
+      // ripples crowd together toward the horizon and open out toward the viewer
+      const py = (12288 / (y - HZ + 6)) | 0;
       for (let x = 0; x < W; x++) {
-        const m = 256 + ((SIN[(x * 45 + y * 61 + rp) & 1023] * ca) >> 14);
+        const m = 256 + ((SIN[(x * 30 + py + rp) & 1023] * ca) >> 14);
         rr[x] = (br0 * m) >> 8;
         gg[x] = (bg0 * m) >> 8;
         bb[x] = (bb0 * m) >> 8;
