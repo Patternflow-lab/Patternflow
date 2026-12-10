@@ -127,6 +127,7 @@ static uint32_t nextK[2];
 static int32_t jrow[H];
 static int32_t sx[W];
 static int32_t shx[W];
+static int32_t zlc[W];
 static int32_t yp[4 * W];
 
 // the sine of an angle in 1/65536 of a turn, interpolated
@@ -570,10 +571,15 @@ void draw() {
     }
   }
   const int R2 = R * R;
+  const int lk = 80 - ((k3s * 48) >> 12);
   for (int x = 0; x < W; x++) {
     const int X = x * 16 + 8 - cx16;
     sx[x] = isqrt(R2 - X * X);
     shx[x] = (X * slope) >> 12;
+    // the lane is a lens: the sight line crosses less of the outer disk the farther it is from the axis, and more dust keeps it dark farther out
+    int zc = ZL - ((ZL * ((X * X) >> 6) * lk) >> 16);
+    if (zc < (ZL >> 2)) zc = ZL >> 2;
+    zlc[x] = zc;
   }
   // the far face is seen through the dust that hangs round the disk
   const int fext = ((sd < 0 ? -sd : sd) * 100) >> 14;
@@ -600,7 +606,7 @@ void draw() {
   int by1 = -1;
   for (int i = 0; i < NR; i++) {
     const int hh = (S12[i] * HR) >> 12;
-    if (hh + reach + 2 * soft < ZL) {
+    if (hh + reach + 2 * soft < (ZL >> 2)) {
       pvalid = false;  // the whole ring is behind the lane
       fvalid = false;
       continue;
@@ -698,7 +704,7 @@ void draw() {
           int tB = 256;
           if (!clear) {
             const int u = hh + sgn * (((sxv - (side == 0 ? dq : -dq)) * td) >> 12);
-            int j = (((u - ZL) * sinv) >> 8) + 96;
+            int j = (((u - zlc[px]) * sinv) >> 8) + 96;
             if (j < 68) continue;
             if (j > 255) j = 255;
             tR = TTR[j];
