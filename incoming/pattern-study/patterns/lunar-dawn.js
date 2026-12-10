@@ -87,7 +87,7 @@ for (let y = 0; y < H; y++) {
 
 // one over a sum of cosines in Q10, for the Lommel-Seeliger ratio
 const RCP = new Int32Array(4096);
-for (let a = 0; a < 4096; a++) RCP[a] = a < 16 ? 65535 : Math.floor(1048576 / a);
+for (let a = 0; a < 4096; a++) RCP[a] = a < 17 ? 65535 : Math.floor(1048576 / a);
 
 // the exposure curve: 1023 in, 255 out, with a soft shoulder
 const TONE = new Int32Array(1024);
@@ -222,7 +222,8 @@ function newState() {
     HT: new Int32Array(W * H),
     AL: new Int32Array(W * H),
     PV: new Int32Array(9 * 17),
-    sum: 0,
+    ms: 0,
+    fresh: false,
   };
 }
 
@@ -478,8 +479,8 @@ function terrain(st) {
   }
 }
 
-// light the height field row by row from the Sun's side, write the levels if asked, and return the sum of their squares
-function shade(st, out) {
+// light the height field row by row from the Sun's side, write the LEDs if a display is given, and return the sum of the squares of their levels
+function shade(st, display) {
   const HT = st.HT;
   const AL = st.AL;
   const yH = st.yH;
@@ -491,17 +492,7 @@ function shade(st, out) {
   const PV = st.PV;
   let sum = 0;
   for (let y = 0; y < H; y++) {
-    let o = y * W * 3;
-    if (y < yH) {
-      if (out)
-        for (let x = 0; x < W; x++) {
-          out[o] = 0;
-          out[o + 1] = 0;
-          out[o + 2] = 0;
-          o += 3;
-        }
-      continue;
-    }
+    if (y < yH) continue;
     const su = st.SU[y];
     const isu = st.ISU[y];
     const mu = st.MU[y];
@@ -517,11 +508,6 @@ function shade(st, out) {
     const ks = Math.floor(65536 / soft);
     let zc = 0;
     let M = -BIG;
-    if (E < 0) {
-      // the row starts on the night side: the shadow of the Moon's own curve stands this high over it
-      const e14 = E >> 6;
-      M = (((e14 * e14) >> 12) * RM) >> 3;
-    }
     const gy = y >> 3;
     const fy = y & 7;
     let i = y * W;
@@ -563,20 +549,16 @@ function shade(st, out) {
       E -= dE;
       S -= dS;
       sum += v * v;
-      if (out) {
-        // highlands a warm pale grey, maria cooler
-        out[o] = (v * (236 + ((pv * 19) >> 8))) >> 8;
-        out[o + 1] = (v * (240 + ((pv * 6) >> 8))) >> 8;
-        out[o + 2] = (v * (250 - ((pv * 28) >> 8))) >> 8;
-        o += 3;
-      }
+      // highlands a warm pale grey, maria cooler
+      if (display && v > 0) display.setPixel(x, y, (v * (236 + ((pv * 19) >> 8))) >> 8, (v * (240 + ((pv * 6) >> 8))) >> 8, (v * (250 - ((pv * 28) >> 8))) >> 8);
       i++;
     }
   }
   return sum;
 }
 
-function frame(st, out) {
+// the ground under the camera for this frame
+function world(st) {
   st.HT.fill(0);
   st.AL.fill(0);
   terrain(st);
@@ -591,10 +573,7 @@ function frame(st, out) {
       st.PV[gy * 9 + gx] = yH >= H ? 0 : province(st, (st.u0 + (((2 * x - 63) * st.SU[y]) >> 7)) | 0, (st.v0 + st.V[y]) | 0);
     }
   }
-  return shade(st, out);
 }
-
-const OUT = new Uint8Array(W * H * 3);
 
 export function update(dt, input, params) {
   if (!params.st || !params.st.built) setup(params);
@@ -651,17 +630,15 @@ export function update(dt, input, params) {
     st.gPit = st.pit;
     st.gAlt = st.alt;
   }
+  world(st);
   if (st.first) {
     st.first = false;
     // meter the scene before the first frame
     st.gain = 700;
-    for (let n = 0; n < 5; n++) {
-      const sum = frame(st, OUT);
-      meter(st, sum, 1000);
-    }
+    for (let n = 0; n < 5; n++) meter(st, shade(st, null), 1000);
   }
-  st.sum = frame(st, OUT);
-  meter(st, st.sum, ms);
+  st.ms = ms;
+  st.fresh = true;
 }
 
 // the exposure follows the scene's mean square level, so a few bright slopes are not burned out to lift a dark plain
@@ -675,17 +652,18 @@ function meter(st, sum2, ms) {
   } else {
     let err = (target - sum2) >> 14;
     if (err < -2816) err = -2816;
-    g += (g * err * ms) >> 22;
+    g += (((g * err) >> 8) * ms) >> 14;
   }
   st.gain = g < 24 ? 24 : g > 6000 ? 6000 : g;
 }
 
 export function draw(display, params) {
   if (!params.st || !params.st.built) update(0, null, params);
-  let o = 0;
-  for (let y = 0; y < H; y++)
-    for (let x = 0; x < W; x++) {
-      display.setPixel(x, y, OUT[o], OUT[o + 1], OUT[o + 2]);
-      o += 3;
-    }
+  const st = params.st;
+  const sum = shade(st, display);
+  // the meter reads the frame it has just shown, once
+  if (st.fresh) {
+    st.fresh = false;
+    meter(st, sum, st.ms);
+  }
 }
