@@ -1,0 +1,765 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Pattern: Dark Lane
+// Author:  patternflow-lab
+// Lineage: LINEAGE_PLACEHOLDER
+// Twin:    incoming/pattern-study/patterns/dark-lane.js (the JavaScript is the source of truth)
+//
+// The device's copy of Dark Lane, in the form Pattern Lab's C++ export
+// writes: one namespace with NAME, KNOB_LABELS, setup(), update() and draw().
+// Paste it into Pattern Lab's To hardware and Apply, or build it with
+// firmware/toolchain/port_preset.py and build_module.py into a .pfm.
+//
+// COST_PLACEHOLDER
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
+#include "src/core_encoders.h"
+#include "src/core_canvas.h"
+#include "src/core_params.h"
+#include "src/core_math.h"
+#include "src/core_mem.h"
+
+namespace DarkLane {
+const char* NAME = "Dark Lane";
+const char* const KNOB_LABELS[4] = {"Tilt", "Flare", "Dust", "Accretion"};
+constexpr bool ABSOLUTE_READY = true;
+
+constexpr int FRAME_W = 64;
+constexpr int FRAME_H = 128;
+constexpr int W = FRAME_W;
+constexpr int H = FRAME_H;
+constexpr int NR = 64;   // rings each lit face is cut into
+constexpr int RD = 480;  // the disk's radius in sixteenths of an LED, at zoom 1
+constexpr int NL = 128;  // steps of 50 ms kept of the star's brightness
+constexpr int NS = 12;   // rays that go round each face: six of shadow, six of light
+constexpr int NT = 64;   // rows of 100 ms kept of what the star sends out, by direction
+constexpr int NA = 128;  // directions a row is cut into
+constexpr int NK = 20;   // knots kept in one jet
+constexpr int KEND = 78 * 64;  // a knot this far out (Q6 LEDs) is dropped
+
+// knobs, opening where the Lab opens them
+float tiltK = 0.0f;
+float flareK = 2.0f;
+float dustK = 0.0f;
+float accK = 0.06f;
+
+// tables, built once
+static int16_t SIN[1024];
+static int32_t EX[1024];
+static int16_t ASN[1025];
+static int16_t PH[256];
+static int16_t TTR[256];  // 256 where nothing is in the way
+static int16_t TTB[256];
+static uint8_t TM[1024];
+static int16_t BM1[256];
+static int16_t BM2[256];
+static int16_t BM3[256];
+static int16_t S12[NR];
+static int16_t RA[NR];
+static int16_t RQ[NR];
+static int16_t BS[NR];
+static int16_t WB[NR];
+static int32_t RCL[256];
+static int16_t XP[40];
+static uint8_t JCR[256];
+static uint8_t JCG[256];
+static uint8_t JCB[256];
+static uint8_t SG[800];
+// how fast each ray goes round, in 1/16777216 of a turn a millisecond: from 9 to 33 seconds a turn
+static const int16_t SPD[2 * NS] = {1525, 987, 621, 1130, 1790, 705, 1290, 799, 541, 880, 1410, 660, 1863, 1047, 733, 1349, 579, 1611, 927, 1213, 513, 1471, 841, 1699};
+static bool tabled = false;
+
+// frame-sized buffers, from PFMem: the red and the blue light a LED has gathered, and what the star sent out
+static uint16_t* BR = nullptr;
+static uint16_t* BB = nullptr;
+static uint8_t* TX = nullptr;
+
+// state
+static bool built = false;
+static bool first = true;
+static uint32_t tr = 0;
+static uint32_t tms = 0;
+static int seedv = 0;
+static int k1s = 0, k2s = 0, k3s = 0, k4s = 0;
+static int ep = 0;
+static uint32_t nextEp = 0;
+static int dT = 0, dS = 0, dX = 0, dY = 0, dZ = 0;
+static int tdT = 0, tdS = 0, tdX = 0, tdY = 0, tdZ = 0;
+static int phb = 0;
+static int32_t sp[2 * NS];
+static int16_t az[512];
+static int lacc = 0;
+static int16_t lh[2 * NL];
+static int lhead = 0;
+static int thead = 0;
+static int32_t trow[NA];
+static uint32_t bT = 0;
+static int bAmp = 0;
+static int bF = 0;
+static uint32_t nextB = 0;
+static int kn[2];
+static int32_t kp[2 * NK];
+static int32_t kv[2 * NK];
+static int32_t kh[2 * NK];
+static int32_t km[2 * NK];
+static uint32_t nextK[2];
+static int32_t jrow[H];
+static int32_t sx[W];
+static int32_t shx[W];
+static int32_t yp[4 * W];
+static int16_t stp[4 * W];
+
+// the sine of an angle in 1/65536 of a turn, interpolated
+static inline int sinA(int a) {
+  const int i = (a >> 6) & 1023;
+  const int f = a & 63;
+  const int s0 = SIN[i];
+  const int s1 = SIN[(i + 1) & 1023];
+  return s0 + (((s1 - s0) * f) >> 6);
+}
+static inline int cosA(int a) {
+  return sinA(a + 16384);
+}
+
+static inline uint32_t hashv(int x, int y, int s) {
+  uint32_t h = ((uint32_t)x * 0x27d4eb2du) ^ ((uint32_t)y * 0x165667b1u) ^ ((uint32_t)s * 0x9e3779b1u);
+  h = (h ^ (h >> 15)) * 0x85ebca6bu;
+  h = (h ^ (h >> 13)) * 0xc2b2ae35u;
+  return h ^ (h >> 16);
+}
+
+static int isqrt(int n) {
+  if (n <= 0) return 0;
+  int x = 1;
+  while (x * x <= n) x <<= 1;
+  int lo = x >> 1;
+  int hi = x;
+  while (hi - lo > 1) {
+    const int m = (lo + hi) >> 1;
+    if (m * m <= n) lo = m;
+    else hi = m;
+  }
+  return lo;
+}
+
+// a 1-D value noise, 0 to 255, with lattice spacing sp
+static int vn1(uint32_t x, uint32_t spc, int seed) {
+  const uint32_t i = x / spc;
+  const int f = (int)(((x - i * spc) * 256u) / spc);
+  const int s = (((f * f) >> 8) * (768 - 2 * f)) >> 8;
+  const int a = (int)(hashv((int)i, 5, seed) & 255u);
+  const int b = (int)(hashv((int)(i + 1u), 5, seed) & 255u);
+  return a + (((b - a) * s) >> 8);
+}
+
+static void ramp(uint8_t* orr, uint8_t* og, uint8_t* ob, const int* st, int n, const int* cr, const int* cg, const int* cb) {
+  for (int s = 0; s + 1 < n; s++) {
+    const int w = st[s + 1] - st[s];
+    for (int i = 0; i < w; i++) {
+      orr[st[s] + i] = (uint8_t)(cr[s] + ((cr[s + 1] - cr[s]) * i) / w);
+      og[st[s] + i] = (uint8_t)(cg[s] + ((cg[s + 1] - cg[s]) * i) / w);
+      ob[st[s] + i] = (uint8_t)(cb[s] + ((cb[s + 1] - cb[s]) * i) / w);
+    }
+  }
+  orr[255] = (uint8_t)cr[n - 1];
+  og[255] = (uint8_t)cg[n - 1];
+  ob[255] = (uint8_t)cb[n - 1];
+}
+
+static void buildTables() {
+  if (tabled) return;
+  // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
+  for (int i = 0; i < 512; i++) {
+    const int v = i * (512 - i);
+    const int q = (int)(((int64_t)v * 262144) / (1310720 - 4 * v));
+    SIN[i] = (int16_t)q;
+    SIN[i + 512] = (int16_t)(-q);
+  }
+  // e to the minus i/64 in Q16
+  EX[0] = 65536;
+  for (int i = 0; i < 1023; i++) EX[i + 1] = (int32_t)(((uint64_t)EX[i] * 64520u) / 65536u);
+  // the arc sine of i/1024 in 1/65536 of a turn, found by walking the sine
+  {
+    int a = 0;
+    for (int k = 0; k <= 1024; k++) {
+      const int target = k * 16;
+      while (a < 16384 && sinA(a + 1) <= target) a++;
+      ASN[k] = (int16_t)a;
+    }
+  }
+  // Henyey-Greenstein with g = 0.45 by the cosine of the scattering angle, Q8
+  for (int i = 0; i < 256; i++) {
+    const int den = 4925 - ((3686 * (i - 128)) >> 7);
+    const int sq = isqrt(den * 4096);
+    PH[i] = (int16_t)(3425000000u / (uint32_t)(den * sq));
+  }
+  // what gets out past the outer disk, by how far above the lane's edge the ray leaves it
+  for (int j = 0; j < 256; j++) {
+    int tq;
+    if (j >= 96) {
+      const int e = (j - 96) * 4;
+      tq = EX[e > 1023 ? 1023 : e] >> 10;
+    } else {
+      tq = 4194304 / EX[(96 - j) * 4];
+    }
+    const int tb = (tq * 9) >> 2;
+    TTR[j] = (int16_t)(EX[tq > 1023 ? 1023 : tq] >> 8);
+    TTB[j] = (int16_t)(EX[tb > 1023 ? 1023 : tb] >> 8);
+  }
+  // the tone curve
+  for (int i = 0; i < 1024; i++) {
+    const int e = (i * 63) >> 8;
+    TM[i] = (uint8_t)((255 * (65536 - EX[e > 1023 ? 1023 : e])) >> 16);
+  }
+  // the beam round the star by angle off its axis: a broad lobe, a narrow one, and a ray's
+  for (int i = 0; i < 256; i++) {
+    const int c = (16384 + SIN[(i * 4 + 256) & 1023]) >> 7;
+    const int c2 = (c * c) >> 8;
+    const int c4 = (c2 * c2) >> 8;
+    const int c8 = (c4 * c4) >> 8;
+    const int c16 = (c8 * c8) >> 8;
+    BM1[i] = (int16_t)((c2 * c) >> 8);
+    BM2[i] = (int16_t)((c8 * c4) >> 8);
+    BM3[i] = (int16_t)((((c16 * c8) >> 8) * ((c16 * c8) >> 8)) >> 8);
+  }
+  // the rings of the lit surface, evenly spaced in height
+  for (int i = 0; i < NR; i++) {
+    const int s12 = ((2 * i + 1) * 4096) / (2 * NR);
+    const int q1 = isqrt(s12 * 4096);
+    const int q2 = isqrt(q1 * 4096);
+    S12[i] = (int16_t)s12;
+    RA[i] = (int16_t)((q1 * q2) >> 12);
+    RQ[i] = (int16_t)q1;
+    int f = 380000 / (1200 + s12);
+    if (s12 > 2662) {
+      const int e = ((4096 - s12) * 256) / 1434;
+      f = (f * (((e * e) >> 8) * (768 - 2 * e))) >> 16;
+    }
+    BS[i] = (int16_t)f;
+    WB[i] = (int16_t)(60 + ((s12 * 460) >> 12));
+  }
+  RCL[0] = 0;
+  for (int i = 1; i < 256; i++) RCL[i] = 65536 / i;
+  // the jet across its width, and its colour by brightness
+  for (int i = 0; i < 40; i++) {
+    const int e = (i * i * 64) / 150;
+    XP[i] = (int16_t)(EX[e > 1023 ? 1023 : e] >> 8);
+  }
+  {
+    const int st[5] = {0, 40, 120, 200, 255};
+    const int cr[5] = {0, 0, 8, 90, 215};
+    const int cg[5] = {0, 58, 178, 240, 255};
+    const int cb[5] = {0, 30, 96, 170, 225};
+    ramp(JCR, JCG, JCB, st, 5, cr, cg, cb);
+  }
+  // the star's glare by squared distance
+  for (int i = 0; i < 800; i++) SG[i] = (uint8_t)((255 * 14) / (14 + i));
+  tabled = true;
+}
+
+void setup() {
+  buildTables();
+  if (!BR) BR = (uint16_t*)PFMem::alloc((size_t)W * H * 2 * sizeof(uint16_t) + (size_t)2 * NT * NA);
+  if (!BR) return;
+  BB = BR + W * H;
+  TX = (uint8_t*)(BB + W * H);
+  seedv = (int)((esp_random() >> 7) & 0xffffu);
+  tms = 40000u + (hashv(3, 1, seedv) & 8191u);
+  first = true;
+  tr = 0u;
+  k1s = k2s = k3s = k4s = 0;
+  ep = 0;
+  nextEp = 0u;
+  dT = dS = dX = dY = dZ = 0;
+  tdT = tdS = tdX = tdY = tdZ = 0;
+  phb = 0;
+  for (int k = 0; k < 2 * NS; k++) sp[k] = 0;
+  for (int i = 0; i < 512; i++) az[i] = 0;
+  lacc = 0;
+  for (int i = 0; i < 2 * NL; i++) lh[i] = 0;
+  lhead = 0;
+  thead = 0;
+  for (int i = 0; i < 2 * NT * NA; i++) TX[i] = 0;
+  bT = 0u;
+  bAmp = 0;
+  bF = 0;
+  nextB = 0u;
+  kn[0] = kn[1] = 0;
+  for (int i = 0; i < 2 * NK; i++) kp[i] = kv[i] = kh[i] = km[i] = 0;
+  nextK[0] = nextK[1] = 0u;
+  built = true;
+}
+
+static void pickEpoch() {
+  const uint32_t h = hashv(ep, 77, seedv);
+  // every target is kept sixteen times finer than it is used, so the slow approach does not stall
+  tdT = ((int)(h & 255u) - 128) * 90;
+  tdS = ((int)((h >> 8) & 255u) - 128) * 90;
+  const uint32_t h2 = hashv(ep, 78, seedv);
+  tdX = ((int)(h2 & 255u) - 128) * 6;
+  tdY = ((int)((h2 >> 8) & 255u) - 128) * 5;
+  tdZ = ((int)((h2 >> 16) & 255u) - 128) * 5;
+}
+
+static void launch(int s, uint32_t t, int hot) {
+  const int n = kn[s];
+  if (n >= NK) return;
+  const int o = s * NK + n;
+  const int ac = 256 + (k4s >> 4);
+  const int nz = vn1(t + (uint32_t)(s * 7777), 1400u, seedv + 31 + s) - 128;
+  const int jt = (int)(hashv((int)t, 11 + s, seedv) & 255u) - 128;
+  const int vr = 40 + ((ac * 90) >> 9);
+  int v = 1440 + ((1440 * (((nz * vr) >> 7) + ((jt * vr) >> 9))) >> 8);
+  if (hot) v += 500;
+  kp[o] = 0;
+  kv[o] = v;
+  kh[o] = hot ? 900 : 200 + ((ac * 260) >> 9);
+  km[o] = hot ? 3 : 1;
+  kn[s] = n + 1;
+}
+
+// the clock's own things: the view's wander, the star's light and the jets
+static void advance(int ms) {
+  tms += (uint32_t)ms;
+  const uint32_t t = tms;
+  const int ac = 256 + (k4s >> 4);
+  if ((int32_t)(t - nextEp) >= 0) {
+    ep++;
+    pickEpoch();
+    nextEp = t + 7000u + (hashv(ep, 79, seedv) % 7000u);
+  }
+  dT += ((tdT - dT) * ms) / 3500;
+  dS += ((tdS - dS) * ms) / 3500;
+  dX += ((tdX - dX) * ms) / 3500;
+  dY += ((tdY - dY) * ms) / 3500;
+  dZ += ((tdZ - dZ) * ms) / 3500;
+  // the beam turns once in about eight seconds, faster and slower
+  const int wob = vn1(t, 5200u, seedv + 3) - 128;
+  phb = (phb + ms * (2100 + ((2100 * wob) >> 8))) & 0xffffff;
+  for (int k = 0; k < 2 * NS; k++) {
+    const int wk = vn1(t, (uint32_t)(4100 + k * 700), seedv + 50 + k) - 128;
+    sp[k] = (sp[k] + ms * (SPD[k] + ((SPD[k] * wk) >> 9))) & 0xffffff;
+  }
+  // bursts
+  if ((int32_t)(t - nextB) >= 0) {
+    const uint32_t h = hashv((int)t, 21, seedv);
+    bT = t;
+    bAmp = ((90 + (int)(h & 255u)) * ac) >> 8;
+    bF = 1 + (int)((h >> 20) % 3u);
+    nextB = t + 2200u + (uint32_t)(((int)((h >> 8) % 6000u) * (768 - ac)) >> 9);
+    launch(0, t, 1);
+    launch(1, t, 1);
+  }
+  // the brightness of the star's two hot spots, a step every 50 ms
+  lacc += ms;
+  while (lacc >= 50) {
+    lacc -= 50;
+    int add = 0;
+    const int ba = (int32_t)(t - bT);
+    if (ba >= 0 && ba < 6000) {
+      int env;
+      if (ba < 150) {
+        env = (ba * 256) / 150;
+      } else {
+        const int e = ((ba - 150) * 64) / 700;
+        env = EX[e > 1023 ? 1023 : e] >> 8;
+      }
+      add = (bAmp * env) >> 8;
+    }
+    lhead = (lhead + 1) & (NL - 1);
+    for (int f = 0; f < 2; f++) {
+      const int fl = vn1(t, 900u, seedv + 5 + f) - 128;
+      int L = 256 + ((fl * (50 + (ac >> 2))) >> 7);
+      if ((bF >> f) & 1) L += add;
+      lh[f * NL + lhead] = (int16_t)(L < 60 ? 60 : L > 1023 ? 1023 : L);
+    }
+    // every other step, what each pole sends out by direction
+    if ((lhead & 1) == 0) {
+      thead = (thead + 1) & (NT - 1);
+      int gk = (ac * 294) >> 8;
+      if (gk > 420) gk = 420;
+      for (int f = 0; f < 2; f++) {
+        for (int a = 0; a < NA; a++) trow[a] = 128;
+        for (int k = 0; k < NS; k++) {
+          const int kk = f * NS + k;
+          int g = vn1(t, (uint32_t)(3000 + (kk % 6) * 500), seedv + 60 + kk) - 60;
+          if (g <= 0) continue;
+          g = (g * gk) >> 7;
+          const int spk = sp[kk] >> 16;
+          if (k & 1) {
+            if (g > 255) g = 255;
+            for (int a = 0; a < NA; a++) trow[a] = (trow[a] * (256 + ((g * BM3[(2 * a - spk) & 255]) >> 8))) >> 8;
+          } else {
+            if (g > 150) g = 150;
+            for (int a = 0; a < NA; a++) trow[a] = (trow[a] * (256 - ((g * BM3[(2 * a - spk) & 255]) >> 8))) >> 8;
+          }
+        }
+        uint8_t* out = TX + (f * NT + thead) * NA;
+        for (int a = 0; a < NA; a++) out[a] = (uint8_t)(trow[a] > 255 ? 255 : trow[a]);
+      }
+    }
+  }
+  // the jets: knots fly, cool, and stick where a faster one catches a slower
+  for (int s = 0; s < 2; s++) {
+    const int o = s * NK;
+    int n = kn[s];
+    for (int j = 0; j < n; j++) {
+      kp[o + j] += (kv[o + j] * ms) >> 10;
+      kh[o + j] -= (kh[o + j] * ms) / 2600;
+    }
+    for (int j = 1; j < n; j++) {
+      if (kp[o + j] + 48 >= kp[o + j - 1]) {
+        const int m1 = km[o + j - 1];
+        const int m2 = km[o + j];
+        const int dv = kv[o + j] - kv[o + j - 1];
+        const int m = m1 + m2;
+        kv[o + j - 1] = (kv[o + j - 1] * m1 + kv[o + j] * m2) / m;
+        const int hh = (kh[o + j - 1] > kh[o + j] ? kh[o + j - 1] : kh[o + j]) + ((dv * dv) >> 9) + 60;
+        kh[o + j - 1] = hh > 1023 ? 1023 : hh;
+        km[o + j - 1] = m > 12 ? 12 : m;
+        for (int q = j; q + 1 < n; q++) {
+          kp[o + q] = kp[o + q + 1];
+          kv[o + q] = kv[o + q + 1];
+          kh[o + q] = kh[o + q + 1];
+          km[o + q] = km[o + q + 1];
+        }
+        n--;
+        j--;
+      }
+    }
+    while (n > 0 && kp[o] > KEND) {
+      for (int q = 0; q + 1 < n; q++) {
+        kp[o + q] = kp[o + q + 1];
+        kv[o + q] = kv[o + q + 1];
+        kh[o + q] = kh[o + q + 1];
+        km[o + q] = km[o + q + 1];
+      }
+      n--;
+    }
+    kn[s] = n;
+    if ((int32_t)(t - nextK[s]) >= 0) {
+      launch(s, t, 0);
+      const uint32_t h = hashv((int)t, 41 + s, seedv);
+      nextK[s] = t + 240u + (uint32_t)(((int)(h % 700u) * (640 - ac)) >> 9);
+    }
+  }
+}
+
+void update(float dt, const InputFrame& input) {
+  PFParams::apply(input, 0, &tiltK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 1, &flareK, 0.0f, 4.0f, 4.0f / 48.0f);
+  PFParams::apply(input, 2, &dustK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 3, &accK, -1.0f, 1.0f, 2.0f / 48.0f);
+  if (!built || !BR) return;
+  const uint32_t us = (uint32_t)(dt * 1000000.0f + 0.5f);
+  tr += us;
+  uint32_t msu = tr / 1000u;
+  if (msu > 250u) msu = 250u;
+  tr -= (tr / 1000u) * 1000u;
+  const int ms = (int)msu;
+  const int t1 = PFMath::ifloor(tiltK * 4096.0f);
+  const int t2 = PFMath::ifloor(flareK * 1024.0f);
+  const int t3 = PFMath::ifloor(dustK * 4096.0f);
+  const int t4 = PFMath::ifloor(accK * 4096.0f);
+  if (first) {
+    first = false;
+    k1s = t1;
+    k2s = t2;
+    k3s = t3;
+    k4s = t4;
+    const uint32_t t = tms;
+    nextEp = t + 9000u;
+    pickEpoch();
+    dT = tdT;
+    dS = tdS;
+    dX = tdX;
+    dY = tdY;
+    dZ = tdZ;
+    phb = (int)(hashv(1, 2, seedv) & 0xffffu) << 8;
+    for (int k = 0; k < 2 * NS; k++) sp[k] = (int)(hashv(k, 4, seedv) & 0xffffu) << 8;
+    nextB = t + 1500u;
+    nextK[0] = t;
+    nextK[1] = t + 130u;
+    for (int i = 0; i < 2 * NL; i++) lh[i] = 256;
+    // eight seconds run ahead, so the jets are full and the light is on the walls
+    const uint32_t keepEp = nextEp;
+    nextEp = t + 100000u;
+    for (int i = 0; i < 160; i++) advance(50);
+    nextEp = keepEp + 8000u;
+  } else {
+    k1s += ((t1 - k1s) * ms) / 300;
+    k2s += ((t2 - k2s) * ms) / 300;
+    k3s += ((t3 - k3s) * ms) / 300;
+    k4s += ((t4 - k4s) * ms) / 300;
+    advance(ms);
+  }
+}
+
+void draw() {
+  PFCanvas::setFrame(FRAME_W, FRAME_H);
+  if (!built || !BR || first) {
+    PFCanvas::present();
+    return;
+  }
+  for (int i = 0; i < W * H; i++) {
+    BR[i] = 0;
+    BB[i] = 0;
+  }
+  const uint32_t t = tms;
+  const int ac = 256 + (k4s >> 4);
+  // the view
+  int dl = k1s < 0 ? 1456 + ((k1s * 1456) >> 12) : 1456 + ((k1s * 3277) >> 12);
+  dl += dT >> 4;
+  const int sd = sinA(dl);
+  const int cd = cosA(dl);
+  const int td = (sd * 4096) / cd;
+  const int zm = 256 + (dZ >> 4);
+  const int cx16 = 512 + (dX >> 4);
+  const int cy16 = 1024 + (dY >> 4);
+  const int slope = dS >> 4;
+  const int R = (RD * zm) >> 8;
+  const int fl = 115 + ((k2s * 640) >> 12);
+  const int HR = (R * fl) >> 8;
+  const int mix = k2s >> 4;
+  const int zl = 76 + ((k3s * 64) >> 12);
+  const int wbk = 256 - ((k3s * 100) >> 12);
+  const int ZL = ((HR < R ? HR : R) * zl) >> 8;
+  const int soft = 6 + ((ZL * (40 - (k3s >> 8))) >> 8);
+  const int sinv = 4096 / soft;
+  const int amb = ac < 256 ? 300 - ((ac * 190) >> 8) : 110 - (((ac - 256) * 50) >> 8);
+  const int g1 = ac < 256 ? (ac * 40) >> 8 : 40 + (((ac - 256) * 200) >> 8);
+  const int g2 = ac < 256 ? 0 : ((ac - 256) * 900) >> 8;
+  for (int sg = 0; sg < 2; sg++) {
+    const int pbi = ((phb >> 16) + sg * 128) & 255;
+    for (int a = 0; a < 256; a++) {
+      const int bi = (a - pbi) & 255;
+      az[sg * 256 + a] = (int16_t)(amb + ((g1 * BM1[bi] + g2 * BM2[bi]) >> 8));
+    }
+  }
+  const int R2 = R * R;
+  for (int x = 0; x < W; x++) {
+    const int X = x * 16 + 8 - cx16;
+    sx[x] = isqrt(R2 - X * X);
+    shx[x] = (X * slope) >> 12;
+  }
+  // the far face is seen through the dust that hangs round the disk
+  const int fext = ((sd < 0 ? -sd : sd) * 100) >> 14;
+  const int fextb = (fext * 9) >> 2;
+  const int mulR = EX[fext > 1023 ? 1023 : fext] >> 8;
+  const int mulB = EX[fextb > 1023 ? 1023 : fextb] >> 8;
+  const int farFace = sd < 0 ? 0 : 1;
+  const int wbFar = (mulB * 256) / (mulR > 0 ? mulR : 1);
+  for (int i = 0; i < 4 * W; i++) stp[i] = 0;
+  const int drift = (int)(t / 90u);
+  const int reach = (2 * R * (td < 0 ? -td : td)) >> 12;
+  for (int i = 0; i < NR; i++) {
+    const int hh = (S12[i] * HR) >> 12;
+    if (hh + reach + 2 * soft < ZL) continue;
+    int r = (R * (RA[i] + (((RQ[i] - RA[i]) * mix) >> 8))) >> 12;
+    if (r < 12) r = 12;
+    const int rho = isqrt(r * r + hh * hh);
+    const int rcp = 67108864 / r;
+    const int acap = (rcp * 31) >> 12;
+    const int Ai = ((r * cd) >> 6) / rho;
+    const int Ci = ((hh * sd) >> 6) / rho;
+    int lagi = (rho * 24) >> 8;
+    if (lagi > NL - 2) lagi = NL - 2;
+    const int li = (lhead - lagi) & (NL - 1);
+    int band = 256 + (((vn1((uint32_t)((i * 64 - drift) & 0xffffff), 520u, seedv + 9) - 128) * 110) >> 7);
+    if (band < 120) band = 120;
+    const int fr0 = (((BS[i] * r) >> 5) * band) >> 8;
+    const int wb0 = (WB[i] * wbk) >> 8;
+    const int lag = (rho * 450) >> 4;
+    const int bq = (r * sd) >> 14;
+    int pxa = (cx16 - r) >> 4;
+    int pxb = (cx16 + r - 1) >> 4;
+    if (pxa < 0) pxa = 0;
+    if (pxb > W - 1) pxb = W - 1;
+    for (int sg = 0; sg < 2; sg++) {
+      const int sgn = sg == 0 ? 1 : -1;
+      const int z = sgn * hh;
+      const int Yc = (z * cd) >> 14;
+      const int Cs = sgn * Ci;
+      const int16_t* azf = az + sg * 256;
+      const uint8_t* txf = TX + (sg * NT + ((thead - (lagi >> 1)) & (NT - 1))) * NA;
+      int frl = (fr0 * lh[sg * NL + li]) >> 8;
+      int wb = wb0;
+      if (sg == farFace) {
+        frl = (frl * mulR) >> 8;
+        wb = (wb * wbFar) >> 8;
+      }
+      const int ko = sg * 2 * W;
+      int XL = pxa * 16 - cx16;
+      if (XL < -r) XL = -r;
+      int aL = XL < 0 ? -ASN[(-XL * rcp) >> 16] : ASN[(XL * rcp) >> 16];
+      for (int px = pxa; px <= pxb; px++) {
+        int XR = px * 16 + 16 - cx16;
+        if (XR > r) XR = r;
+        const int aR = XR < 0 ? -ASN[(-XR * rcp) >> 16] : ASN[(XR * rcp) >> 16];
+        int arc = aR - aL;
+        const int pm = (aL + aR) >> 1;
+        aL = aR;
+        if (arc <= 0) continue;
+        if (arc > acap) arc = acap;
+        const int q = cosA(pm);
+        const int dq = (r * q) >> 14;
+        const int bqq = (bq * q) >> 14;
+        int e0 = (frl * arc) >> 12;
+        if (e0 > 2047) e0 = 2047;
+        const int sxv = sx[px];
+        const int shv = shx[px];
+        const int aq = (Ai * q) >> 14;
+        for (int side = 0; side < 2; side++) {
+          // where this piece of the ring is on the panel, and where the ring below it was in this column
+          const int Y = side == 0 ? Yc - bqq : Yc + bqq;
+          const int y1 = cy16 - Y - shv;
+          const int k = ko + side * W + px;
+          const bool had = stp[k] == i + 1;
+          const int y0 = yp[k];
+          yp[k] = y1;
+          stp[k] = (int16_t)(i + 2);
+          const int d = side == 0 ? dq : -dq;
+          const int zex = z + (((sxv - d) * td) >> 12);
+          const int u = sgn * zex;
+          int j = (((u - ZL) * sinv) >> 8) + 96;
+          if (j < 68) continue;
+          if (j > 255) j = 255;
+          const int tR = TTR[j];
+          if (tR == 0) continue;
+          int ci = ((side == 0 ? aq : -aq) + Cs + 256) >> 1;
+          ci = ci < 0 ? 0 : ci > 255 ? 255 : ci;
+          const int ph = side == 0 ? pm : 32768 - pm;
+          const int bm = (azf[((ph + lag) >> 8) & 255] * txf[(ph >> 9) & 127]) >> 7;
+          int e = (((e0 * PH[ci]) >> 8) * bm) >> 8;
+          if (e > 1023) e = 1023;
+          const int eR = (e * tR) >> 8;
+          int eB = (((e * TTB[j]) >> 8) * wb) >> 8;
+          if (eB > 2047) eB = 2047;
+          const int ya = y0 < y1 ? y0 : y1;
+          const int yb = y0 < y1 ? y1 : y0;
+          const int len = yb - ya;
+          if (had && len < 256) {
+            // the strip of surface between the two rings, spread evenly over the rows it covers
+            const int ra = ya >> 4;
+            const int rb = len == 0 ? ra : (yb - 1) >> 4;
+            if (ra == rb) {
+              if (ra >= 0 && ra < H) {
+                BR[ra * W + px] = (uint16_t)(BR[ra * W + px] + eR);
+                BB[ra * W + px] = (uint16_t)(BB[ra * W + px] + eB);
+              }
+            } else {
+              const int rc = RCL[len];
+              for (int row = ra; row <= rb; row++) {
+                if (row < 0 || row >= H) continue;
+                const int w = row == ra ? 16 - (ya & 15) : row == rb ? yb - (rb << 4) : 16;
+                BR[row * W + px] = (uint16_t)(BR[row * W + px] + ((eR * w * rc) >> 16));
+                BB[row * W + px] = (uint16_t)(BB[row * W + px] + ((eB * w * rc) >> 16));
+              }
+            }
+          } else {
+            const int ys = y1 - 8;
+            const int row = ys >> 4;
+            const int f = ys & 15;
+            if (row >= 0 && row < H) {
+              BR[row * W + px] = (uint16_t)(BR[row * W + px] + ((eR * (16 - f)) >> 4));
+              BB[row * W + px] = (uint16_t)(BB[row * W + px] + ((eB * (16 - f)) >> 4));
+            }
+            if (row + 1 >= 0 && row + 1 < H) {
+              BR[(row + 1) * W + px] = (uint16_t)(BR[(row + 1) * W + px] + ((eR * f) >> 4));
+              BB[(row + 1) * W + px] = (uint16_t)(BB[(row + 1) * W + px] + ((eB * f) >> 4));
+            }
+          }
+        }
+      }
+    }
+  }
+  // the jets, a brightness for each row
+  for (int y = 0; y < H; y++) jrow[y] = 0;
+  for (int s = 0; s < 2; s++) {
+    const int o = s * NK;
+    const int n = kn[s];
+    for (int j = 0; j < n; j++) {
+      const int off = ((((kp[o + j] >> 2) * cd) >> 14) * zm) >> 8;
+      const int yc = s == 0 ? cy16 - off : cy16 + off;
+      const int hgt = kh[o + j] + km[o + j] * 14;
+      const int len = 40 + km[o + j] * 6;
+      const int r0 = (yc - len) >> 4;
+      const int r1 = (yc + len) >> 4;
+      for (int y = r0; y <= r1; y++) {
+        if (y < 0 || y >= H) continue;
+        int w = y * 16 + 8 - yc;
+        if (w < 0) w = -w;
+        w = len - w;
+        if (w > 0) jrow[y] += (hgt * w) / len;
+      }
+    }
+  }
+  const int starU = (R * (td < 0 ? -td : td)) >> 12;
+  int sj = (((starU - ZL) * sinv) >> 8) + 96;
+  sj = sj < 0 ? 0 : sj > 255 ? 255 : sj;
+  const int L0 = lh[lhead];
+  const int starR = (TTR[sj] * L0) >> 8;
+  const int starB = (TTB[sj] * L0) >> 8;
+  const uint32_t wph = t * 13u;
+  for (int y = 0; y < H; y++) {
+    // this row of the jet: where its axis is, how much the lane lets through, how bright
+    const int yrel = cy16 - (y * 16 + 8);
+    const int zax = (yrel * 16384) / cd;
+    const int rt = (R * td) >> 12;
+    const int uj = (yrel < 0 ? -zax : zax) + (yrel < 0 ? -rt : rt);
+    int jj = (((uj - ZL) * sinv) >> 8) + 96;
+    jj = jj < 0 ? 0 : jj > 255 ? 255 : jj;
+    const int ady = yrel < 0 ? -yrel : yrel;
+    int base = ady < 1200 ? ((1200 - ady) * (60 + (ac >> 1))) >> 9 : 0;
+    if (yrel < 0) base = (base * 160) >> 8;
+    int jv = jrow[y];
+    if (yrel < 0) jv = (jv * 176) >> 8;
+    jv = ((jv + base) * TTR[jj]) >> 8;
+    const int jx16 = cx16 - ((yrel * slope) >> 12) + ((((ady * 6) >> 8) * sinA((int)((wph - (uint32_t)(ady * 40)) & 65535u))) >> 14);
+    const int jl = (jx16 - 40) >> 4;
+    const int sdy = y * 16 + 8 - cy16;
+    const bool starRow = starR > 4 && sdy > -110 && sdy < 110;
+    const int ro = y * W;
+    for (int x = 0; x < W; x++) {
+      const int vr = BR[ro + x];
+      const int vb = BB[ro + x];
+      int r = 0;
+      int g = 0;
+      int b = 0;
+      if ((vr | vb) != 0) {
+        const int vg = (vr * 150 + vb * 106) >> 8;
+        r = TM[vr > 1023 ? 1023 : vr];
+        g = TM[vg > 1023 ? 1023 : vg];
+        b = TM[vb > 1023 ? 1023 : vb];
+      }
+      if (jv > 0 && x >= jl && x < jl + 6) {
+        int dx = x * 16 + 8 - jx16;
+        if (dx < 0) dx = -dx;
+        if (dx < 40) {
+          int v = (jv * XP[dx]) >> 10;
+          if (v > 255) v = 255;
+          r += JCR[v];
+          g += JCG[v];
+          b += JCB[v];
+        }
+      }
+      if (starRow) {
+        const int dx = x * 16 + 8 - cx16;
+        if (dx > -110 && dx < 110) {
+          const int q = (dx * dx + sdy * sdy) >> 4;
+          if (q < 800) {
+            const int gl = SG[q];
+            r += (gl * starR) >> 8;
+            g += (gl * (starR * 3 + starB)) >> 10;
+            b += (gl * starB) >> 8;
+          }
+        }
+      }
+      PFCanvas::setPixel(x, y, (uint8_t)(r > 255 ? 255 : r), (uint8_t)(g > 255 ? 255 : g), (uint8_t)(b > 255 ? 255 : b));
+    }
+  }
+  PFCanvas::present();
+}
+}  // namespace DarkLane

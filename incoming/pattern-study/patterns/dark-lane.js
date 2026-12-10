@@ -207,7 +207,7 @@ function newState() {
     kn: new Int32Array(2), kp: new Int32Array(2 * NK), kv: new Int32Array(2 * NK), kh: new Int32Array(2 * NK), km: new Int32Array(2 * NK), nextK: new Int32Array(2),
     // per frame
     BR: new Uint16Array(W * H), BB: new Uint16Array(W * H),
-    jrow: new Int32Array(2 * H), sx: new Int32Array(W), shx: new Int32Array(W),
+    jrow: new Int32Array(H), sx: new Int32Array(W), shx: new Int32Array(W),
     yp: new Int32Array(4 * W), stp: new Int32Array(4 * W),
   };
 }
@@ -236,7 +236,7 @@ function launch(st, s, t, hot) {
   if (n >= NK) return;
   const o = s * NK + n;
   const ac = 256 + (st.k4s >> 4); // 0 to 512
-  const nz = vn1(t + s * 7777, 1400, st.seed + 31 + s) - 128;
+  const nz = vn1((t + s * 7777) >>> 0, 1400, st.seed + 31 + s) - 128;
   const jt = (hash(t, 11 + s, st.seed) & 255) - 128;
   const vr = 40 + ((ac * 90) >> 9); // how far the speed strays, of 256
   let v = 1440 + ((1440 * (((nz * vr) >> 7) + ((jt * vr) >> 9))) >> 8);
@@ -560,7 +560,8 @@ export function draw(display, params) {
           let e = (((e0 * PH[ci]) >> 8) * bm) >> 8;
           if (e > 1023) e = 1023;
           const eR = (e * tR) >> 8;
-          const eB = (((e * TTB[j]) >> 8) * wb) >> 8;
+          let eB = (((e * TTB[j]) >> 8) * wb) >> 8;
+          if (eB > 2047) eB = 2047;
           const ya = y0 < y1 ? y0 : y1;
           const yb = y0 < y1 ? y1 : y0;
           const len = yb - ya;
