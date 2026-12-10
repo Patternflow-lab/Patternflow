@@ -254,7 +254,7 @@ function newState() {
     gNext: 0, gStart: 0, gDur: 0, gAmp: 0,
     sNext: 0, sStart: 0, sDur: 0, sAmp: 0,
     nT: 1, lt: -1,
-    fa: 156, tm: 100, rockLit: 0, skyWarm: 128, xi: 8192, mstr: 128, mwx: 2400, minv: 7000, mx: 0, mdx: 0, spw: 2400, spi: 7000, cf: 0,
+    fa: 156, tm: 100, rockLit: 0, skyWarm: 128, xi: 8192, mstr: 128, mwx: 2400, minv: 7000, mx: 0, mdx: 0, spw: 2400, spi: 7000, cf: 0, hg: 252,
   };
 }
 
@@ -360,6 +360,7 @@ export function update(dt, input, params) {
   st.wS = S;
   st.wLean = lean;
   st.fa = fa;
+  st.hg = 96 + fa; // the glow on the rock grows with the flow
   st.nT = nT;
 
   // the wind and the flow are sampled sixteen times a second
@@ -482,8 +483,8 @@ export function update(dt, input, params) {
   // the mist where the water lands
   st.xi = XC[YB - 1];
   const fb = FR[n & 127];
-  let ms2 = (fa * 2 * (fb > 128 ? fb : 128)) >> 8;
-  ms2 = ms2 > 255 ? 255 : ms2;
+  let ms2 = (fa * 3 * (fb > 128 ? fb : 128)) >> 9;
+  ms2 = ms2 > 400 ? 400 : ms2;
   st.mstr = ms2;
   st.mwx = 900 + fa * 12;
   st.minv = ((1 << 24) / st.mwx) | 0;
@@ -498,7 +499,8 @@ export function update(dt, input, params) {
   for (let y = 0; y < H; y++) { SPS[y] = 0; LSH[y] = 256; }
   st.spw = 2400 + fa * 10;
   st.spi = ((1 << 24) / st.spw) | 0;
-  const sps = (ms2 * 250) >> 8;
+  let sps = (ms2 * 300) >> 8;
+  if (sps > 260) sps = 260;
   for (let i = 1; i < nT; i++) {
     const a = Y0 + ((i * LEN) / nT | 0);
     const sx = XC[a - 2];
@@ -560,7 +562,7 @@ export function draw(display, params) {
       }
     }
     const t0 = TR0[y], t1 = TR1[y], tf = TFR[y];
-    const hdn = (dn0 * light) >> 8;
+    const hdn = (((dn0 * light) >> 8) * st.hg) >> 8;
     const lsh = LSH[y];
     for (let x = 0; x < W; x++) {
       let r, g, b;
@@ -655,10 +657,10 @@ export function draw(display, params) {
             nzx = x & 62; // the mist's grain is wider than two LEDs, so a pair shares one read
             nzv = samp2(nzx * 100 + st.mdx + 5000, y * 100 + 20000 - st.mx);
           }
-          let c = nzv * 2 - 70;
+          let c = nzv * 3 - 250;
           c = c < 0 ? 0 : c > 255 ? 255 : c;
           const e2 = e < 128 ? e * 2 : 256;
-          const core = e2 < 256 ? (MST[e2] * 110) >> 8 : 0;
+          const core = e2 < 256 ? (MST[e2] * 70) >> 8 : 0;
           let m = ((((MST[e] * c) >> 8) + core) * st.mstr) >> 8;
           if (m > 255) m = 255;
           if (m > 0) {

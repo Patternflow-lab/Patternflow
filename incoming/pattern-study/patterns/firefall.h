@@ -132,7 +132,7 @@ int gNext = 0, gStart = 0, gDur = 0, gAmp = 0;
 int sNext = 0, sStart = 0, sDur = 0, sAmp = 0;
 int nT = 1;
 int rockLit = 0, skyWarm = 128;
-int xi = 8192, mstr = 128, mwx = 2400, minv = 7000, mx = 0, mdx = 0, spw = 2400, spi = 7000, cf = 0;
+int xi = 8192, mstr = 128, mwx = 2400, minv = 7000, mx = 0, mdx = 0, spw = 2400, spi = 7000, cf = 0, hg = 252;
 
 static int CR = 0, CG = 0, CB = 0;
 
@@ -421,6 +421,7 @@ void update(float dt, const InputFrame& input) {
   wS = S;
   wLean = lean;
   nT = nTiers;
+  hg = 96 + fa;  // the glow on the rock grows with the flow
 
   // the wind and the flow are sampled sixteen times a second
   const int acc = clkFr + ((ms * 1049) >> 8);
@@ -541,8 +542,8 @@ void update(float dt, const InputFrame& input) {
   // the mist where the water lands
   xi = XC[YB - 1];
   const int fb = FR[n & 127];
-  int ms2 = (fa * 2 * (fb > 128 ? fb : 128)) >> 8;
-  ms2 = ms2 > 255 ? 255 : ms2;
+  int ms2 = (fa * 3 * (fb > 128 ? fb : 128)) >> 9;
+  ms2 = ms2 > 400 ? 400 : ms2;
   mstr = ms2;
   mwx = 900 + fa * 12;
   minv = (1 << 24) / mwx;
@@ -560,7 +561,8 @@ void update(float dt, const InputFrame& input) {
   }
   spw = 2400 + fa * 10;
   spi = (1 << 24) / spw;
-  const int sps = (ms2 * 250) >> 8;
+  int sps = (ms2 * 300) >> 8;
+  if (sps > 260) sps = 260;
   for (int i = 1; i < nT; i++) {
     const int a = Y0 + ((i * LEN) / nT);
     const int sx = XC[a - 2];
@@ -623,7 +625,7 @@ void draw() {
       }
     }
     const int t0 = TR0[y], t1 = TR1[y], tf = TFR[y];
-    const int hdn = (dn0 * light) >> 8;
+    const int hdn = (((dn0 * light) >> 8) * hg) >> 8;
     const int lsh = LSH[y];
     for (int x = 0; x < FRAME_W; x++) {
       int r, g, b;
@@ -728,10 +730,10 @@ void draw() {
             nzx = x & 62;  // the mist's grain is wider than two LEDs, so a pair shares one read
             nzv = samp2(nzx * 100 + mdx + 5000, y * 100 + 20000 - mx);
           }
-          int c = nzv * 2 - 70;
+          int c = nzv * 3 - 250;
           c = c < 0 ? 0 : c > 255 ? 255 : c;
           const int e2 = e < 128 ? e * 2 : 256;
-          const int core = e2 < 256 ? (MST[e2] * 110) >> 8 : 0;
+          const int core = e2 < 256 ? (MST[e2] * 70) >> 8 : 0;
           int m = ((((MST[e] * c) >> 8) + core) * mstr) >> 8;
           if (m > 255) m = 255;
           if (m > 0) {
