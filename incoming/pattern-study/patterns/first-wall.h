@@ -22,7 +22,7 @@
 // grid of depth against angle. The heat is stamped from the bursts' own
 // clocks, so it keeps no state. No libm call runs after setup() and nothing
 // is allocated. PFMem gives the 8192 LEDs' tables (16, 16, 8 and 8 KB), the
-// two 32 KB maps and the 16 KB heat grid.
+// two 32 KB maps, the 16 KB heat grid and the 8 KB the glow is read across.
 
 #pragma once
 #include <Arduino.h>
@@ -126,6 +126,7 @@ static int fzAt(int zq) {
 }
 
 static int ZS[NSM], RZ[NSM], KZ[NSM], FZ[NSM], GJ[NSM];
+static int INV[256];  // 65536 over the number of splats a segment takes
 static int ZG[NZR + 1];
 
 static int zrow(int z) {
@@ -158,7 +159,8 @@ static uint8_t FRR[256], FRG[256], FRB[256];
 static int PR[256], PG[256], PB[256];
 static int WR[256], WG[256], WB[256];
 static int LPS[256];
-static int GB[GW * GH], GT[GW * GH], GRW[GH * W];
+static int GB[GW * GH], GT[GW * GH];
+static int32_t* GRW = nullptr;  // the glow across, 32 rows of 64, from PFMem
 static int HX0[W], HX1[W], HXF[W];
 
 static void ramp(uint8_t* o_r, uint8_t* o_g, uint8_t* o_b, const int* st, const int* cr, const int* cg, const int* cb, int n) {
@@ -192,6 +194,7 @@ static void buildTables() {
     SIN[i] = (int16_t)q;
     SIN[i + 512] = (int16_t)(-q);
   }
+  for (int n = 1; n < 256; n++) INV[n] = 65536 / n;
   RC = SIN[(ROLLI + 256) & 1023];
   RS = SIN[ROLLI & 1023];
   {
@@ -337,7 +340,8 @@ void setup() {
   if (!E1) E1 = (int32_t*)PFMem::alloc((size_t)NPX * 4);
   if (!E2) E2 = (int32_t*)PFMem::alloc((size_t)NPX * 4);
   if (!HM) HM = (uint8_t*)PFMem::alloc((size_t)NZR * 256);
-  if (!PSI || !ZQ || !ALB || !ZRW || !E1 || !E2 || !HM) return;
+  if (!GRW) GRW = (int32_t*)PFMem::alloc((size_t)GH * W * 4);
+  if (!PSI || !ZQ || !ALB || !ZRW || !E1 || !E2 || !HM || !GRW) return;
   buildTables();
   rs = esp_random() | 1u;
   for (int i = 0; i < 8; i++) rnd();
@@ -543,7 +547,7 @@ static void segment(int px4, int py4, int pa, int x4, int y4, int a, int z, int3
   const int ccy = cy < 0 ? 0 : cy > H - 1 ? H - 1 : cy;
   if (z > (int)ZQ[ccy * W + ccx] + 150) return;
   const int n = (d >> 4) + 1;
-  const int inv = 65536 / n;
+  const int inv = INV[n];
   for (int q = 0; q < n; q++) {
     const int f = ((q * 2 + 1) * inv) >> 9;
     splat(px4 + ((ax * f) >> 8), py4 + ((ay * f) >> 8), pa + (((a - pa) * f) >> 8), e);
@@ -629,7 +633,7 @@ void draw() {
       const int y4 = PYA16 - ((syo * RC - sxo * RS) >> 14);
       const int a = (amp * FZ[j]) >> 7;
       if (j > 0) segment(px4, py4, pa, x4, y4, a, z, E1);
-      glow(x4, y4, a >> 3);
+      if ((j & 1) == 0) glow(x4, y4, a >> 2);
       px4 = x4;
       py4 = y4;
       pa = a;

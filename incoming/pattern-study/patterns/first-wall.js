@@ -106,6 +106,9 @@ const RZ = new Int32Array(NSM);
 const KZ = new Int32Array(NSM);
 const FZ = new Int32Array(NSM);
 const GJ = new Int32Array(NSM);
+// 65536 over the number of splats a segment takes, for the sixteenth of an LED it spans
+const INV = new Int32Array(256);
+for (let n = 1; n < 256; n++) INV[n] = (65536 / n) | 0;
 (function () {
   let z = 307 * 64;
   for (let j = 0; j < NSM; j++) {
@@ -381,7 +384,7 @@ function segment(px4, py4, pa, x4, y4, a, z, e) {
   const ccy = cy < 0 ? 0 : cy > H - 1 ? H - 1 : cy;
   if (z > ZQ[ccy * W + ccx] + 150) return;
   const n = (d >> 4) + 1;
-  const inv = (65536 / n) | 0;
+  const inv = INV[n];
   for (let q = 0; q < n; q++) {
     const f = ((q * 2 + 1) * inv) >> 9;
     splat(px4 + ((ax * f) >> 8), py4 + ((ay * f) >> 8), pa + (((a - pa) * f) >> 8), e);
@@ -592,7 +595,7 @@ export function draw(display, params) {
       const y4 = PYA16 - ((syo * RC - sxo * RS) >> 14);
       const a = (amp * FZ[j]) >> 7;
       if (j > 0) segment(px4, py4, pa, x4, y4, a, z, E1);
-      glow(x4, y4, a >> 3);
+      if ((j & 1) === 0) glow(x4, y4, a >> 2);
       px4 = x4;
       py4 = y4;
       pa = a;
