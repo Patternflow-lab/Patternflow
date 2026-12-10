@@ -456,8 +456,7 @@ export function update(dt, input, params) {
   // dust: the anti-sun direction r and the lag along the orbit l on the screen, and the inverse that takes a LED back to (X, Y)
   // the lag along the orbit seen from E above the plane: its part across the anti-sun line shrinks with sin E,
   // its part back toward the sun (the comet is moving away from the sun, gamma = 24 degrees) stays
-  const ea = 228 - ((st.k1s * 216) >> 12);
-  const sE = SIN[ea];
+  const sE = 16384 - ((st.k1s * 15237) >> 12); // sin E falls evenly from 1 to sin 4 degrees
   const rx = SIN[AR];
   const ry = -SIN[(AR + 256) & 1023];
   const pa = (sE * 14975) >> 14; // cos gamma sin E

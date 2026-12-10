@@ -489,8 +489,7 @@ void update(float dt, const InputFrame& input) {
   hx = 18 * 16 + ((k4s * 5 * 16) >> 12);
   hy = 106 * 16 - ((k4s * 40 * 16) >> 12);
   // the lag along the orbit seen from E above the plane
-  const int ea = 228 - ((k1s * 216) >> 12);
-  const int sE = SIN[ea];
+  const int sE = 16384 - ((k1s * 15237) >> 12);  // sin E falls evenly from 1 to sin 4 degrees
   const int rx = SIN[AR];
   const int ry = -SIN[(AR + 256) & 1023];
   const int pa = (sE * 14975) >> 14;
