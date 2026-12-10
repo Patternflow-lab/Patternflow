@@ -183,7 +183,16 @@ static void buildTables(int32_t* tmp) {
     NINV[y] = (int16_t)(134217728 / nh8);
   }
   for (int a = 0; a < 4096; a++) RCP[a] = (uint16_t)(a < 17 ? 65535 : 1048576 / a);
-  for (int i = 0; i < 1024; i++) TONE[i] = (uint8_t)((255 * i * 1323) / (1023 * (i + 300)));
+  // the exposure curve: a soft shoulder up to 171, then 26 levels for each doubling in steps of eight
+  for (int i = 0; i < 1024; i++) {
+    if (i < 512) TONE[i] = (uint8_t)(((int64_t)255 * i * 4907) / (4607 * (i + 300)));
+    else {
+      const int v = 511 + (i - 511) * 8;
+      const int e = v < 1022 ? 0 : v < 2044 ? 1 : v < 4088 ? 2 : 3;
+      const int lg = e * 256 + ((v - (511 << e)) * 256) / (511 << e);
+      TONE[i] = (uint8_t)(171 + (84 * lg) / 800);
+    }
+  }
   for (int p = 0; p < 256; p++) {
     ALBT[p] = (int16_t)(118 + ((138 * ss((p - 64) * 8)) >> 10));
     TR[p] = (uint8_t)(236 + ((p * 19) >> 8));
@@ -724,7 +733,10 @@ static int shade(bool show) {
         int al = a0 + ((da * fx) >> 3) + l0 + (((lb[x] - l0) * f) >> 8) + steep;
         if (al > 440) al = 440;
         int idx = (((B * al) >> 8) * g) >> 12;
-        if (idx > 1023) idx = 1023;
+        if (idx > 511) {
+          idx = 511 + ((idx - 511) >> 3);
+          if (idx > 1023) idx = 1023;
+        }
         int v = TONE[idx];
         if (cv != 256) v = (v * cv) >> 8;
         if (v > 0) {

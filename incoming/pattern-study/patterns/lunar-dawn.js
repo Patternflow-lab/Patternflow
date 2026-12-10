@@ -89,9 +89,18 @@ for (let y = 0; y < H; y++) {
 const RCP = new Int32Array(4096);
 for (let a = 0; a < 4096; a++) RCP[a] = a < 17 ? 65535 : Math.floor(1048576 / a);
 
-// the exposure curve: 1023 in, 255 out, with a soft shoulder
-const TONE = new Int32Array(1024);
-for (let i = 0; i < 1024; i++) TONE[i] = Math.floor((255 * i * 1323) / (1023 * (i + 300)));
+// the exposure curve, 255 out: a soft shoulder up to 171, then 26 levels for each doubling in steps of eight,
+// so a wall that faces the Sun keeps its shape at fifty times the brightness of the plain
+const TONE = new Uint8Array(1024);
+for (let i = 0; i < 1024; i++) {
+  if (i < 512) TONE[i] = Math.floor((255 * i * 4907) / (4607 * (i + 300)));
+  else {
+    const v = 511 + (i - 511) * 8;
+    const e = v < 1022 ? 0 : v < 2044 ? 1 : v < 4088 ? 2 : 3;
+    const lg = e * 256 + Math.floor(((v - (511 << e)) * 256) / (511 << e));
+    TONE[i] = 171 + Math.floor((84 * lg) / 800);
+  }
+}
 
 // how bright the ground is by province, Q8, with the mare's shore drawn in: maria reflect less than half of what highlands do
 const ALBT = new Int32Array(256);
@@ -681,7 +690,10 @@ function shade(st, display) {
         let al = a0 + ((da * fx) >> 3) + la + (((LB[base + x] - la) * f8) >> 8) + steep;
         if (al > 440) al = 440;
         let idx = (((B * al) >> 8) * gain) >> 12;
-        if (idx > 1023) idx = 1023;
+        if (idx > 511) {
+          idx = 511 + ((idx - 511) >> 3);
+          if (idx > 1023) idx = 1023;
+        }
         let v = TONE[idx];
         if (cov !== 256) v = (v * cov) >> 8;
         if (v > 0) {
