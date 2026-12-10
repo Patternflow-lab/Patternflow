@@ -203,7 +203,9 @@ const ZRW = new Uint8Array(NPX);
       const cz = 256 - (zh >> 5);
       gr = (gr * (cz < 0 ? 0 : cz)) >> 8;
       const base = 150 + (hash(col, row, 17) & 63) - 32;
-      let al = (base * (255 - ((gr * 217) >> 8))) >> 8;
+      // each tile catches a little more light along its far lip
+      const bev = ((fv * 44) >> 10) - 22;
+      let al = ((base + bev) * (255 - ((gr * 217) >> 8))) >> 8;
       al = al < 0 ? 0 : al > 255 ? 255 : al;
       ALB[i] = al;
     }
