@@ -9,12 +9,12 @@
 // Round:   394
 // ===============================
 // @matrix 64x128
-// @knobs Twist=-1..1, Squeeze=0..4, Edge=-1..1, Gas=0..1
+// @knobs Twist=-1..1, Squeeze=0..4, Edge=-1..1, Spectrum=0..1
 //
 // Knob 1: Twist. How tightly the field lines wind round the plasma. At -1 the strands run nearly straight and fan out from one point; at 0 they wind into a vortex; at 1 they coil tight.
 // Knob 2: Squeeze. How wide the plasma is. At 0 it is a thin rope; at 2 it fills half the bore; at 4 it nearly reaches the tiles.
 // Knob 3: Edge. How restless the plasma's edge is. At -1 a burst comes every quarter minute; at 0 every few seconds; at 1 the edge never rests.
-// Knob 4: Gas. What the plasma is made of, which sets its colour: hydrogen pink, helium peach, neon red-orange, argon violet.
+// Knob 4: Spectrum. What the plasma is made of, which sets its colour: hydrogen pink, helium peach, neon red-orange, argon violet.
 
 const W = 64;
 const H = 128;
@@ -38,7 +38,7 @@ const NFS = 10;
 const GW = 16;
 const GH = 32;
 const CYCLE = 140000;
-const DLEN = 17000;
+const DLEN = 16000;
 
 const SIN = new Int32Array(1024);
 for (let i = 0; i < 512; i++) {
@@ -305,6 +305,7 @@ function newState() {
     flash: 0,
     dsAge: -1,
     dsK: 0,
+    ep: 0,
   };
 }
 
@@ -453,22 +454,26 @@ export function update(dt, input, params) {
   let flash = 0;
   if (ds >= 0) {
     if (ds < 3500) {
-      kink = (ds * 120) / 3500 | 0;
-      pf = 256 + ((ds * 90) / 3500 | 0);
+      kink = ((ds * 120) / 3500) | 0;
+      pf = 256 + (((ds * 90) / 3500) | 0);
     } else if (ds < 3800) {
       flash = 256;
-      pf = 346 - (((ds - 3500) * 346) / 300 | 0);
+      pf = 346 - ((((ds - 3500) * 256) / 300) | 0);
       kink = 120;
-    } else if (ds < 9000) {
-      flash = ds < 4200 ? 256 - (((ds - 3800) * 256) / 400 | 0) : 0;
-      pf = 0;
+      rps = 1024 - ((((ds - 3500) * 560) / 300) | 0);
+    } else if (ds < 5000) {
+      flash = ds < 4200 ? 256 - ((((ds - 3800) * 256) / 400) | 0) : 0;
+      pf = 90;
+      rps = 464;
+      kink = 120 - ((((ds - 3800) * 120) / 1200) | 0);
     } else {
-      const u = ((ds - 9000) * 256) / 8000 | 0;
-      const e = (u * u) >> 8;
-      pf = e;
-      rps = 200 + ((e * 824) >> 8);
+      const u = (((ds - 5000) * 256) / 11000) | 0;
+      const e = (u * (512 - u)) >> 8;
+      pf = 90 + ((e * 166) >> 8);
+      rps = 464 + ((e * 560) >> 8);
     }
   }
+  st.ep = ds >= 3650 ? dk + 1 : dk;
   st.pf = pf;
   st.rps = rps;
   st.kink = kink;
@@ -484,7 +489,9 @@ export function draw(display, params) {
   GB.fill(0);
   HM.fill(0);
   {
-    const p = st.gsS * 3;
+    let p = st.gsS * 3 + ((SIN[phase(t, 157)] * 300) >> 14);
+    if (p < 0) p = 0;
+    if (p > 3071) p = 3071;
     let lo = p >> 10;
     if (lo > 2) lo = 2;
     const fr = (p - (lo << 10)) >> 2;
@@ -501,11 +508,12 @@ export function draw(display, params) {
     }
   }
   const pf = st.pf;
-  const rp = (((205 + ((st.sqS * 150) >> 10)) * st.rps) >> 10);
-  const twi = 142 + ((st.twS * 118) >> 10) + ((SIN[phase(t, 477)] * 12) >> 14);
-  const spin = phase(t, 3000) + ((SIN[phase(t, 713)] * 40) >> 14);
-  const pcx = (SIN[phase(t, 1100)] * 70) >> 14;
-  const pcy = (SIN[phase(t, 1500)] * 100) >> 14;
+  const wob = (SIN[phase(t, 211)] >> 6) + (SIN[phase(t, 331)] >> 7);
+  const rp = ((((205 + ((st.sqS * 150) >> 10)) * st.rps) >> 10) * (1024 + wob)) >> 10;
+  const twi = 142 + ((st.twS * 118) >> 10) + ((SIN[phase(t, 477)] * 50) >> 14) + ((SIN[phase(t, 191)] * 30) >> 14);
+  const pcx = ((SIN[phase(t, 1100)] * 200) >> 14) + ((SIN[phase(t, 733)] * 130) >> 14);
+  const pcy = ((SIN[phase(t, 1500)] * 260) >> 14) + ((SIN[phase(t, 619)] * 160) >> 14);
+  const rip = ((st.edS + 1024) * 60) >> 11;
   const kink = st.kink;
   // the strikes of the bursts, as heat on the wall
   for (let e = 0; e < NEV; e++) {
@@ -522,8 +530,8 @@ export function draw(display, params) {
   }
   // the strands
   for (let k = 0; k < NST; k++) {
-    const h = hash(k, 3, st.seed);
-    const th0 = ((h & 1023) + spin) & 1023;
+    const h = hash(k, 3, st.seed + st.ep * 7919);
+    const th0 = ((h & 1023) + phase(t, 1700 + ((h >>> 12) & 2047)) + (SIN[phase(t, 713)] >> 8)) & 1023;
     const fr = 230 + ((h >>> 10) & 281);
     const rho = (rp * fr) >> 9;
     const amp = ((70 + ((h >>> 20) & 127)) * (230 + (SIN[phase(t, 1100 + k * 37)] >> 10)) * pf) >> 16;
@@ -534,7 +542,7 @@ export function draw(display, params) {
     let pz = 0;
     for (let j = 0; j < NSM; j++) {
       const z = ZS[j];
-      const th = (th0 + ((twi * z) >> 10) + ((kink * SIN[(z * 3 + k * 61 + phase(t, 900)) & 1023]) >> 14)) & 1023;
+      const th = (th0 + (((twi + (((h >>> 5) & 31) - 16)) * z) >> 10) + ((kink * SIN[(z * 3 + k * 61 + phase(t, 900)) & 1023]) >> 14) + ((rip * SIN[((z >> 1) + k * 97 + phase(t, 1700 + k * 29)) & 1023]) >> 14)) & 1023;
       const ux = ((rho * SIN[(th + 256) & 1023]) >> 14) + pcx;
       const uy = ((((rho * SIN[th]) >> 14) * BB) >> 10) + pcy + ((kink * 3) >> 1);
       const xr = ux - CXQ - KZ[j];
