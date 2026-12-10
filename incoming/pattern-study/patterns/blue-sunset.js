@@ -90,12 +90,12 @@ const rnd = () => {
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const rr = (n) => rnd() % n;
 
+
 // per bin of distance from the Sun: the cosine of the angle, the broad lobe of light scattered more than once,
-// the ice clouds' lobe and how much a ray shows
+// and the ice clouds' lobe
 const COSB = new Int32Array(NB);
 const MS = new Int32Array(NB);
 const ICE = new Int32Array(NB);
-const RF = new Int32Array(NB);
 for (let b = 0; b < NB; b++) {
   // the bin's middle is r^2 = 2^((8b+4)/256) in Q4 LED^2, the angle r/2 degrees, 1.4222 sine steps a LED
   const th = lin(b * 4 - 380, 4);
@@ -103,10 +103,6 @@ for (let b = 0; b < NB; b++) {
   COSB[b] = c;
   MS[b] = lin(lhg(8192, c), 10);
   ICE[b] = (lin(lhg(26214, c), 10) * 3 + lin(lhg(9830, c), 10)) >> 2;
-  const r = lin(b * 4 + 2 - 512, 4); // the distance in LEDs, Q4
-  let f = r < 80 ? 0 : r < 256 ? ((r - 80) * 255) / 176 | 0 : 255;
-  if (r > 640) f = r > 1760 ? 0 : (f * (1760 - r)) / 1120 | 0;
-  RF[b] = f;
 }
 
 // per row: the elevation in Q8 degrees, the air mass in Q8, where the cloud deck lies and how wide a LED is on it
@@ -176,6 +172,30 @@ for (let k = 0; k < NRAT; k++) RAT[k] = lin(-((k * 4 * 218) >> 8), 8);
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
+// a colour given as the log2 (Q8) of each channel, toned and packed as 0xBBGGRR
+function tl(lr, lg, lb) {
+  const lm = lr > lg ? (lr > lb ? lr : lb) : lg > lb ? lg : lb;
+  let it = (lm >> 2) - 200;
+  it = it < 0 ? 0 : it >= NT ? NT - 1 : it;
+  const v = TONE[it];
+  let kr = (lm - lr) >> 2;
+  let kg = (lm - lg) >> 2;
+  let kb = (lm - lb) >> 2;
+  kr = kr >= NRAT ? NRAT - 1 : kr;
+  kg = kg >= NRAT ? NRAT - 1 : kg;
+  kb = kb >= NRAT ? NRAT - 1 : kb;
+  return ((v * RAT[kr]) >> 8) | (((v * RAT[kg]) >> 8) << 8) | (((v * RAT[kb]) >> 8) << 16);
+}
+
+// the bin of distance from the Sun of the LED at (x, y)
+function binOf(x, y, sy) {
+  const dxq = x * 16 + 8 - SX;
+  const dyq = y * 16 + 8 - sy;
+  const r2 = (dxq * dxq + dyq * dyq) >> 4;
+  const b = r2 > 0 ? log2q(r2) >> 3 : 0;
+  return b >= NB ? NB - 1 : b;
+}
+
 function newState() {
   return {
     built: false,
@@ -186,11 +206,8 @@ function newState() {
     k2s: 0,
     k3s: 0,
     k4s: 0,
-    // slow wanders, Q16 phases of 1024-step turns
-    ph1: 0,
-    ph2: 0,
+    // the wind's gusts, a Q16 phase of a 1024-step turn
     ph3: 0,
-    ph4: 0,
     // the cloud deck
     CT: new Uint8Array(NU * NW),
     scroll: 0,
@@ -206,33 +223,30 @@ function newState() {
     bkw: new Int32Array(NBD),
     blf: new Int32Array(NBD),
     bag: new Int32Array(NBD),
-    // the colour lobes, kept until the dust's size moves
-    hgKey: -1,
-    HR: new Int32Array(NB),
-    HG: new Int32Array(NB),
-    HB: new Int32Array(NB),
-    PR: new Int32Array(NB),
-    PG: new Int32Array(NB),
-    PB: new Int32Array(NB),
-    RR: new Int32Array(H),
-    RG: new Int32Array(H),
-    RB: new Int32Array(H),
+    // the sky as it stands for the knobs where they are: kept until Dust, Dusk or Fines moves
+    c1: 0,
+    c2: 0,
+    c4: 0,
+    SKY: new Int32Array(W * H),
+    LPR: new Int32Array(NB),
+    LPG: new Int32Array(NB),
+    LPB: new Int32Array(NB),
+    LRR: new Int32Array(H),
+    LRG: new Int32Array(H),
+    LRB: new Int32Array(H),
+    CLT: new Int32Array(NB),
     INVR: new Int32Array(H),
+    RFY: new Int32Array(H),
     RAY: new Int32Array(512),
     rays: 0,
-    clR: 0,
-    clG: 0,
-    clB: 0,
     thr: 255,
     gain: 0,
     sy: 0,
+    rimTop: HZ,
     sunR: 0,
     sunG: 0,
     sunB: 0,
     sunw: new Int32Array(9),
-    dvR: 0,
-    dvG: 0,
-    dvB: 0,
     rim: new Int32Array(W),
     // stars
     sx: new Int32Array(NS),
@@ -333,27 +347,177 @@ function spawnDevil(st, d) {
   st.dph[d] = rr(1024);
 }
 
+// everything Dust, Dusk and Fines decide: the dust, the Sun, the light by row and colour, and the sky per LED, toned
+function sky(st, k1s, k2s, k4s) {
+  // the dust: optical depth in log2 Q8, 0.7 where it opens, four times less or 2.8 times more at the ends
+  const tauL = -132 + ((k1s * (k1s < 0 ? 512 : 384)) >> 12);
+  // the size of the dust: how the extinction leans with colour (Angstrom exponent, Q8)
+  const alpha = k4s <= 0 ? (-77 * (4096 + k4s)) >> 12 : -77 + ((486 * k4s) >> 12);
+  const tauR = lin(tauL - ((alpha * 62) >> 8), 8);
+  const tauG = lin(tauL, 8);
+  const tauB = lin(tauL + ((alpha * 74) >> 8), 8);
+  // asymmetry and single-scattering albedo by colour, from coarse grit through Mars to fine smoke
+  const f4 = k4s < 0 ? -k4s : k4s;
+  const gR = k4s < 0 ? 21627 + (((26870 - 21627) * f4) >> 12) : 21627 + (((11469 - 21627) * f4) >> 12);
+  const gB = k4s < 0 ? 26870 + (((26870 - 26870) * f4) >> 12) : 26870 + (((16384 - 26870) * f4) >> 12);
+  const gG = (gR + gB) >> 1;
+  const oR = k4s < 0 ? 248 + (((232 - 248) * f4) >> 12) : 248 + (((236 - 248) * f4) >> 12);
+  const oG = k4s < 0 ? 230 + (((225 - 230) * f4) >> 12) : 230 + (((241 - 230) * f4) >> 12);
+  const oB = k4s < 0 ? 205 + (((214 - 205) * f4) >> 12) : 205 + (((251 - 205) * f4) >> 12);
+  // light scattered once by each colour's lobe, and more than once: a broad lobe that grows with the dust
+  // and reddens by the albedo again. Green lies between red and blue, so the blue goes over to the ochre
+  // through grey and not through green
+  const qR = (gR >> 6) << 6;
+  const qB = (gB >> 6) << 6;
+  const beta = 256 - lin(-((tauG * 222) >> 8), 8);
+  const mR = (oR * oR) >> 8;
+  const mG = (oG * oG) >> 8;
+  const mB = (oB * oB) >> 8;
+  for (let b = 0; b < NB; b++) {
+    const c = COSB[b];
+    const hr = lin(lhg(qR, c), 10);
+    const hb = lin(lhg(qB, c), 10);
+    const hg = (hr + hb) >> 1;
+    const ms2 = MS[b];
+    st.LPR[b] = log2q((((256 - beta) * hr + beta * ((ms2 * mR) >> 8)) >> 8) + 1);
+    st.LPG[b] = log2q((((256 - beta) * hg + beta * ((ms2 * mG) >> 8)) >> 8) + 1);
+    st.LPB[b] = log2q((((256 - beta) * hb + beta * ((ms2 * mB) >> 8)) >> 8) + 1);
+  }
+
+  // the Sun's elevation, Q8 degrees: 9 up at 0, just over the rim at 2, 9.4 down at 4
+  const es = 2304 - ((k2s * 666) >> 10) - ((k2s * k2s) >> 13);
+  const sy = HZ * 16 - (es >> 3);
+  st.sy = sy;
+  const dep = es < 0 ? -es : 0;
+  // air mass toward the Sun, Q8
+  let msun = 5691;
+  if (es > 0) {
+    const iq = (es * 8) / 45 | 0;
+    msun = (4194304 / (sinq4(iq) + 737)) | 0;
+  }
+  const meff = (msun * 115) >> 8;
+  // light scattered forward is not lost: the sunbeam thins by the scaled depth tau(1 - albedo g)
+  const tsR = (tauR * (256 - ((oR * gR) >> 15))) >> 8;
+  const tsG = (tauG * (256 - ((oG * gG) >> 15))) >> 8;
+  const tsB = (tauB * (256 - ((oB * gB) >> 15))) >> 8;
+  // the eye half follows the light down
+  const lX = ((((tsG * meff) >> 8) * 369 * 180) >> 16) + ((dep * 110) >> 8) + EXPO;
+  const lOR = log2q(oR) - 2048;
+  const lOG = log2q(oG) - 2048;
+  const lOB = log2q(oB) - 2048;
+  // per row the light by colour, as log2 Q8 of a Q12 value, less the Q10 of the lobes
+  for (let y = 0; y < HZ; y++) {
+    const mv = MV[y];
+    const ev = EV[y];
+    // light that reaches you from high up came down a shorter way
+    const my = (meff * (256 - ((MUV[y] * 140) >> 14))) >> 8;
+    const lT = (dep * 120) >> 8;
+    let lS = 0;
+    if (dep > 0) {
+      const num = ev + 102;
+      const den = ((dep * 90) >> 8) + 51;
+      if (num < den) lS = log2q(num) - log2q(den);
+    }
+    const xR = (tauR * mv) >> 8;
+    const xG = (tauG * mv) >> 8;
+    const xB = (tauB * mv) >> 8;
+    const lR = lOR - ((((tsR * my) >> 8) * 369) >> 8) - lT + log2q(32768 - lin(-((xR * 259) >> 8), 15) + 1) - 3840 - (((xR > 1536 ? 1536 : xR) * 60) >> 8) + lS + lX;
+    const lG = lOG - ((((tsG * my) >> 8) * 369) >> 8) - lT + log2q(32768 - lin(-((xG * 259) >> 8), 15) + 1) - 3840 - (((xG > 1536 ? 1536 : xG) * 60) >> 8) + lS + lX;
+    const lB = lOB - ((((tsB * my) >> 8) * 369) >> 8) - lT + log2q(32768 - lin(-((xB * 259) >> 8), 15) + 1) - 3840 - (((xB > 1536 ? 1536 : xB) * 60) >> 8) + lS + lX;
+    st.LRR[y] = (lR > 512 ? 512 : lR) + 512;
+    st.LRG[y] = (lG > 512 ? 512 : lG) + 512;
+    st.LRB[y] = (lB > 512 ? 512 : lB) + 512;
+  }
+  // the plain under the horizon gives back a little of the glow, less the nearer you look
+  for (let y = HZ; y < H; y++) {
+    const f = (y - HZ) * 90 + 900;
+    st.LRR[y] = st.LRR[HZ - 1] - f;
+    st.LRG[y] = st.LRG[HZ - 1] - f;
+    st.LRB[y] = st.LRB[HZ - 1] - f;
+  }
+  // the sky per LED, the far rim as dark as the plain at the horizon and its edge shared across the LED
+  const SKY = st.SKY;
+  const rim = st.rim;
+  for (let y = 0; y < H; y++) {
+    const lrr = st.LRR[y];
+    const lrg = st.LRG[y];
+    const lrb = st.LRB[y];
+    const py = y * 16;
+    for (let x = 0; x < W; x++) {
+      const b = binOf(x, y, sy);
+      let p = tl(st.LPR[b] + lrr, st.LPG[b] + lrg, st.LPB[b] + lrb);
+      if (y < HZ) {
+        const cov = rim[x] - py >= 16 ? 16 : rim[x] - py <= 0 ? 0 : rim[x] - py;
+        if (cov < 16) {
+          const q = tl(st.LPR[b] + st.LRR[HZ], st.LPG[b] + st.LRG[HZ], st.LPB[b] + st.LRB[HZ]);
+          p =
+            (((p & 255) * cov + (q & 255) * (16 - cov)) >> 4) |
+            (((((p >> 8) & 255) * cov + ((q >> 8) & 255) * (16 - cov)) >> 4) << 8) |
+            (((((p >> 16) & 255) * cov + ((q >> 16) & 255) * (16 - cov)) >> 4) << 16);
+        }
+      }
+      SKY[y * W + x] = p;
+    }
+  }
+  // the Sun's disc: what gets straight through the whole air mass
+  const lDR = -((((tauR * msun) >> 8) * 369) >> 8) + lX + 6900;
+  const lDG = -((((tauG * msun) >> 8) * 369) >> 8) + lX + 6900;
+  const lDB = -((((tauB * msun) >> 8) * 369) >> 8) + lX + 6900;
+  const vis = es > -96;
+  st.sunR = vis ? lin(lDR > 5632 ? 5632 : lDR, 0) : 0;
+  st.sunG = vis ? lin(lDG > 5632 ? 5632 : lDG, 0) : 0;
+  st.sunB = vis ? lin(lDB > 5632 ? 5632 : lDB, 0) : 0;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const ex = ((SX >> 4) + dx) * 16 + 8 - SX;
+      const ey = ((sy >> 4) + dy) * 16 + 8 - sy;
+      const d2 = (ex * ex + ey * ey) >> 4;
+      st.sunw[(dy + 1) * 3 + dx + 1] = d2 < 1024 ? lin(-d2 * 40, 8) : 0;
+    }
+  }
+  // stars show through what the sky leaves dark
+  st.stv = es > 768 ? 0 : es < -768 ? 256 : ((768 - es) * 256) / 1536 | 0;
+  // the clouds are high, lit until the Sun is 10 degrees down, white with the dust's tint and toned by bin
+  let lc = lX + CLX - ((((tsG * meff) >> 8) * 120) >> 8);
+  if (dep > 1792) lc -= (dep - 1792) * 2;
+  const clR = lin(lc > 768 ? 768 : lc, 12);
+  const clG = (clR * 250) >> 8;
+  const clB = (clR * 246) >> 8;
+  for (let b = 0; b < NB; b++) {
+    const lit = ICE[b];
+    st.CLT[b] = tl(log2q(((lit * clR) >> 12) + 1), log2q(((lit * clG) >> 12) + 1), log2q(((lit * clB) >> 12) + 1));
+  }
+  // rays: 1/distance above the Sun for the angle, and how much a ray shows by that distance
+  for (let y = 0; y < H; y++) {
+    const dy = sy - (y * 16 + 8);
+    st.INVR[y] = dy >= 32 ? (1048576 / dy) | 0 : 0;
+    let f = dy < 80 ? 0 : dy < 256 ? ((dy - 80) * 255) / 176 | 0 : 255;
+    if (dy > 640) f = dy > 1760 ? 0 : (f * (1760 - dy)) / 1120 | 0;
+    st.RFY[y] = f;
+  }
+}
+
 export function setup(params) {
   const st = newState();
   params.st = st;
   rs = (rnd32() | 1) >>> 0;
   for (let i = 0; i < 8; i++) rnd();
   st.tms = 30000 + (rnd() & 8191);
-  st.ph1 = rnd() & 0x3ffffff;
-  st.ph2 = rnd() & 0x3ffffff;
   st.ph3 = rnd() & 0x3ffffff;
-  st.ph4 = rnd() & 0x3ffffff;
   // the crater rim: low, far hills a few rows over the horizon
   const p1 = rr(1024);
   const p2 = rr(1024);
   const p3 = rr(1024);
+  let top = HZ * 16;
   for (let x = 0; x < W; x++) {
     let h = 40;
     h += (SIN[(p1 + x * 7) & 1023] * 22) >> 14;
     h += (SIN[(p2 + x * 19) & 1023] * 10) >> 14;
     h += (SIN[(p3 + x * 53) & 1023] * 4) >> 14;
     st.rim[x] = HZ * 16 - h;
+    if (st.rim[x] < top) top = st.rim[x];
   }
+  st.rimTop = top >> 4;
   // stars: the Earth up and to the left of the Sun, a few others high up
   for (let s = 0; s < NS; s++) {
     let x;
@@ -413,8 +577,10 @@ export function update(dt, input, params) {
   const t2 = Math.floor(k2 * 1024);
   const t3 = Math.floor(k3 * 4096);
   const t4 = Math.floor(k4 * 4096);
+  let fresh = false;
   if (st.first) {
     st.first = false;
+    fresh = true;
     st.k1s = t1;
     st.k2s = t2;
     st.k3s = t3;
@@ -425,153 +591,20 @@ export function update(dt, input, params) {
     st.k3s += (((t3 - st.k3s) * ms) / 300) | 0;
     st.k4s += (((t4 - st.k4s) * ms) / 300) | 0;
   }
-  const k1s = st.k1s;
-  const k2s = st.k2s;
   const k3s = st.k3s;
-  const k4s = st.k4s;
+  if (fresh || st.k1s !== st.c1 || st.k2s !== st.c2 || st.k4s !== st.c4) {
+    st.c1 = st.k1s;
+    st.c2 = st.k2s;
+    st.c4 = st.k4s;
+    sky(st, st.k1s, st.k2s, st.k4s);
+  }
 
-  // slow wanders: 71 s and 113 s in the dust, 47 s in the wind
-  st.ph1 = (st.ph1 + ms * 945) & 0x3ffffff;
-  st.ph2 = (st.ph2 + ms * 594) & 0x3ffffff;
+  // the cloud deck: the wind gusts between 4 and 12 Q16 texels a ms over 47 s, a new column on the far side as each one passes
   st.ph3 = (st.ph3 + ms * 1428) & 0x3ffffff;
-  st.ph4 = (st.ph4 + ms * 389) & 0x3ffffff;
-  const w1 = SIN[(st.ph1 >> 16) & 1023];
-  const w2 = SIN[(st.ph2 >> 16) & 1023];
-  const w3 = SIN[(st.ph3 >> 16) & 1023];
-
-  // the dust: optical depth in log2 Q8, 0.7 where it opens, four times less or more at the ends
-  const tauL = -132 + ((k1s * (k1s < 0 ? 512 : 384)) >> 12) + ((w1 * 30) >> 14) + ((w2 * 20) >> 14);
-  // the size of the dust: how the extinction leans with colour (Angstrom exponent, Q8)
-  const alpha = k4s <= 0 ? (-77 * (4096 + k4s)) >> 12 : -77 + ((486 * k4s) >> 12);
-  const tLR = tauL - ((alpha * 62) >> 8);
-  const tLG = tauL;
-  const tLB = tauL + ((alpha * 74) >> 8);
-  const tauR = lin(tLR, 8);
-  const tauG = lin(tLG, 8);
-  const tauB = lin(tLB, 8);
-  // asymmetry and single-scattering albedo by colour, from coarse grit through Mars to fine smoke
-  const f4 = k4s < 0 ? -k4s : k4s;
-  const gR = k4s < 0 ? 21627 + (((26870 - 21627) * f4) >> 12) : 21627 + (((11469 - 21627) * f4) >> 12);
-  const gB = k4s < 0 ? 26870 + (((26870 - 26870) * f4) >> 12) : 26870 + (((16384 - 26870) * f4) >> 12);
-  const gG = (gR + gB) >> 1;
-  const oR = k4s < 0 ? 248 + (((232 - 248) * f4) >> 12) : 248 + (((236 - 248) * f4) >> 12);
-  const oG = k4s < 0 ? 230 + (((225 - 230) * f4) >> 12) : 230 + (((241 - 230) * f4) >> 12);
-  const oB = k4s < 0 ? 205 + (((214 - 205) * f4) >> 12) : 205 + (((251 - 205) * f4) >> 12);
-  const key = (gR >> 6) * 1024 + (gB >> 6);
-  if (key !== st.hgKey) {
-    st.hgKey = key;
-    const qR = (gR >> 6) << 6;
-    const qB = (gB >> 6) << 6;
-    for (let b = 0; b < NB; b++) {
-      const c = COSB[b];
-      const hr = lin(lhg(qR, c), 10);
-      const hb = lin(lhg(qB, c), 10);
-      st.HR[b] = hr;
-      st.HB[b] = hb;
-      // green between the two, so the blue goes over to the ochre through grey and not through green
-      st.HG[b] = (hr + hb) >> 1;
-    }
-  }
-  // light scattered more than once: a broad lobe that grows with the dust and reddens by the albedo again
-  const beta = 256 - lin(-((tauG * 222) >> 8), 8);
-  const mR = (oR * oR) >> 8;
-  const mG = (oG * oG) >> 8;
-  const mB = (oB * oB) >> 8;
-  for (let b = 0; b < NB; b++) {
-    const ms2 = MS[b];
-    st.PR[b] = ((256 - beta) * st.HR[b] + beta * ((ms2 * mR) >> 8)) >> 8;
-    st.PG[b] = ((256 - beta) * st.HG[b] + beta * ((ms2 * mG) >> 8)) >> 8;
-    st.PB[b] = ((256 - beta) * st.HB[b] + beta * ((ms2 * mB) >> 8)) >> 8;
-  }
-
-  // the Sun's elevation, Q8 degrees: 9 up at 0, just over the rim at 2, 9.4 down at 4
-  const es = 2304 - ((k2s * 666) >> 10) - ((k2s * k2s) >> 13);
-  st.sy = HZ * 16 - (es >> 3);
-  const dep = es < 0 ? -es : 0;
-  // air mass toward the Sun, Q8
-  let msun = 5691;
-  if (es > 0) {
-    const iq = (es * 8) / 45 | 0;
-    msun = (4194304 / (sinq4(iq) + 737)) | 0;
-  }
-  const meff = (msun * 115) >> 8;
-  // light scattered forward is not lost: the sunbeam thins by the scaled depth tau(1 - albedo g)
-  const sR = 256 - ((oR * gR) >> 15);
-  const sG = 256 - ((oG * gG) >> 15);
-  const sB = 256 - ((oB * gB) >> 15);
-  const tsR = (tauR * sR) >> 8;
-  const tsG = (tauG * sG) >> 8;
-  const tsB = (tauB * sB) >> 8;
-  // the eye half follows the light down
-  const lX = ((((tsG * meff) >> 8) * 369 * 180) >> 16) + ((dep * 110) >> 8) + EXPO;
-  const lOR = log2q(oR) - 2048;
-  const lOG = log2q(oG) - 2048;
-  const lOB = log2q(oB) - 2048;
-  for (let y = 0; y < HZ; y++) {
-    const mv = MV[y];
-    const ev = EV[y];
-    // light that reaches you from high up came down a shorter way
-    const my = (meff * (256 - ((MUV[y] * 140) >> 14))) >> 8;
-    const lTR = -((((tsR * my) >> 8) * 369) >> 8) - ((dep * 120) >> 8);
-    const lTG = -((((tsG * my) >> 8) * 369) >> 8) - ((dep * 120) >> 8);
-    const lTB = -((((tsB * my) >> 8) * 369) >> 8) - ((dep * 120) >> 8);
-    let lS = 0;
-    if (dep > 0) {
-      const num = ev + 102;
-      const den = ((dep * 90) >> 8) + 51;
-      if (num < den) lS = log2q(num) - log2q(den);
-    }
-    const xR = (tauR * mv) >> 8;
-    const xG = (tauG * mv) >> 8;
-    const xB = (tauB * mv) >> 8;
-    const vR = log2q(32768 - lin(-((xR * 259) >> 8), 15) + 1) - 3840;
-    const eR = xR > 1536 ? 1536 : xR;
-    const eG = xG > 1536 ? 1536 : xG;
-    const eB = xB > 1536 ? 1536 : xB;
-    const vG = log2q(32768 - lin(-((xG * 259) >> 8), 15) + 1) - 3840;
-    const vB = log2q(32768 - lin(-((xB * 259) >> 8), 15) + 1) - 3840;
-    const lR = lOR + lTR + vR - ((eR * 60) >> 8) + lS + lX;
-    const lG = lOG + lTG + vG - ((eG * 60) >> 8) + lS + lX;
-    const lB = lOB + lTB + vB - ((eB * 60) >> 8) + lS + lX;
-    st.RR[y] = lin(lR > 512 ? 512 : lR, 12);
-    st.RG[y] = lin(lG > 512 ? 512 : lG, 12);
-    st.RB[y] = lin(lB > 512 ? 512 : lB, 12);
-  }
-  // the plain under the horizon gives back a little of the glow, less the nearer you look
-  for (let y = HZ; y < H; y++) {
-    const f = lin(-(y - HZ) * 90 - 900, 8);
-    st.RR[y] = (st.RR[HZ - 1] * f) >> 8;
-    st.RG[y] = (st.RG[HZ - 1] * f) >> 8;
-    st.RB[y] = (st.RB[HZ - 1] * f) >> 8;
-  }
-  // the Sun's disc: what gets straight through the whole air mass
-  const lDR = -((((tauR * msun) >> 8) * 369) >> 8) + lX + 6900;
-  const lDG = -((((tauG * msun) >> 8) * 369) >> 8) + lX + 6900;
-  const lDB = -((((tauB * msun) >> 8) * 369) >> 8) + lX + 6900;
-  const vis = es > -96;
-  st.sunR = vis ? lin(lDR > 5632 ? 5632 : lDR, 0) : 0;
-  st.sunG = vis ? lin(lDG > 5632 ? 5632 : lDG, 0) : 0;
-  st.sunB = vis ? lin(lDB > 5632 ? 5632 : lDB, 0) : 0;
-  for (let dy = -1; dy <= 1; dy++) {
-    for (let dx = -1; dx <= 1; dx++) {
-      const ex = ((SX >> 4) + dx) * 16 + 8 - SX;
-      const ey = ((st.sy >> 4) + dy) * 16 + 8 - st.sy;
-      const d2 = (ex * ex + ey * ey) >> 4;
-      st.sunw[(dy + 1) * 3 + dx + 1] = d2 < 1024 ? lin(-d2 * 40, 8) : 0;
-    }
-  }
-  // dust devils catch the same lobes, a little more strongly than the sky near the ground
-  st.dvR = st.RR[HZ - 1];
-  st.dvG = st.RG[HZ - 1];
-  st.dvB = st.RB[HZ - 1];
-  // stars show through what the sky leaves dark
-  st.stv = es > 768 ? 0 : es < -768 ? 256 : ((768 - es) * 256) / 1536 | 0;
-
-  // the cloud deck: the wind gusts between 4 and 12 Q16 texels a ms, a new column on the far side as each one passes
-  const vu = 8 + ((w3 * 4) >> 14);
+  const vu = 8 + ((SIN[(st.ph3 >> 16) & 1023] * 4) >> 14);
   const sc0 = st.scroll >>> 16;
   st.scroll = (st.scroll + ms * vu) >>> 0;
-  let sc1 = st.scroll >>> 16;
+  const sc1 = st.scroll >>> 16;
   let n = (sc1 - sc0) & 0xffff;
   while (n-- > 0) {
     st.col = (st.col + 1) & (NU - 1);
@@ -581,12 +614,6 @@ export function update(dt, input, params) {
   st.thr = 150 - ((k3s * 120) >> 12);
   if (st.thr > 255) st.thr = 255;
   st.gain = k3s <= -4000 ? 0 : 2;
-  // the clouds are high, lit until the Sun is 10 degrees down, the light white with the dust's tint
-  let lc = lX + CLX - ((((tsG * meff) >> 8) * 120) >> 8);
-  if (dep > 1792) lc -= (dep - 1792) * 2;
-  st.clR = lin(lc > 768 ? 768 : lc, 12);
-  st.clG = (st.clR * 250) >> 8;
-  st.clB = (st.clR * 246) >> 8;
   // rays: the deck's shadows in the dust, read along the far edge of the deck through the Sun
   st.rays = st.gain > 0 ? 56 + ((k3s * 30) >> 12) : 0;
   const o0 = 2 * NU;
@@ -598,10 +625,6 @@ export function update(dt, input, params) {
     let s = (d - st.thr + 50) * 3;
     s = s < 0 ? 0 : s > 255 ? 255 : s;
     st.RAY[i] = (s * st.rays) >> 8;
-  }
-  for (let y = 0; y < H; y++) {
-    const dy = st.sy - (y * 16 + 8);
-    st.INVR[y] = dy >= 32 ? (1048576 / dy) | 0 : 0;
   }
 
   // dust devils: grow, walk, fade; a new one every 18 to 55 s
@@ -627,9 +650,7 @@ export function update(dt, input, params) {
 export function draw(display, params) {
   if (!params.st || !params.st.built) update(0, null, params);
   const st = params.st;
-  const PR = st.PR;
-  const PG = st.PG;
-  const PB = st.PB;
+  const SKY = st.SKY;
   const CT = st.CT;
   const RAY = st.RAY;
   const rim = st.rim;
@@ -638,16 +659,16 @@ export function draw(display, params) {
   const thr = st.thr;
   const gain = st.gain;
   const su = st.scroll >>> 8;
+  const lhr = st.LRR[HZ - 1];
+  const lhg2 = st.LRG[HZ - 1];
+  const lhb = st.LRB[HZ - 1];
   for (let y = 0; y < H; y++) {
-    const dyq = y * 16 + 8 - sy;
-    const dy2 = dyq * dyq;
-    const RRy = st.RR[y];
-    const RGy = st.RG[y];
-    const RBy = st.RB[y];
     const inv = st.INVR[y];
+    const rfy = inv > 0 ? st.RFY[y] : 0;
     const sky = y < HZ;
+    const edge = sky && y >= st.rimTop;
     // the cloud deck on this row
-    const hw = sky ? HWC[y] : 0;
+    const hw = sky && gain > 0 ? HWC[y] : 0;
     const wz = WZ[y];
     const o0 = (wz >> 8) * NU;
     const o1 = ((wz >> 8) + 1 > NW - 1 ? NW - 1 : (wz >> 8) + 1) * NU;
@@ -719,63 +740,58 @@ export function draw(display, params) {
       dvv[d] = vv;
       dvOn |= 1 << d;
     }
+    const row = y * W;
     for (let x = 0; x < W; x++) {
-      const dxq = x * 16 + 8 - SX;
-      const r2 = (dxq * dxq + dy2) >> 4;
-      let b = r2 > 0 ? log2q(r2) >> 3 : 0;
-      if (b >= NB) b = NB - 1;
-      let r = (PR[b] * RRy) >> 10;
-      let g = (PG[b] * RGy) >> 10;
-      let bl = (PB[b] * RBy) >> 10;
-      // under the rim the plain, with the rim's edge shared across the LED
-      const rg = rim[x];
-      const py = y * 16;
-      let cov = sky ? (rg - py >= 16 ? 16 : rg - py <= 0 ? 0 : rg - py) : 0;
+      const p = SKY[row + x];
+      let r = p & 255;
+      let g = (p >> 8) & 255;
+      let bl = (p >> 16) & 255;
+      let cov = 16;
+      if (!sky) cov = 0;
+      else if (edge) {
+        const c = rim[x] - y * 16;
+        cov = c >= 16 ? 16 : c <= 0 ? 0 : c;
+      }
       if (cov > 0) {
         // rays: the clouds' shadows fanned out from the Sun
-        if (inv > 0 && RF[b] > 0) {
-          let q = (dxq * inv) >> 14;
+        if (rfy > 0) {
+          let q = ((x * 16 + 8 - SX) * inv) >> 14;
           q = q < -512 ? -512 : q > 512 ? 512 : q;
-          const sh = (RAY[ATN[q + 512] + 256] * RF[b]) >> 8;
-          const m = 256 - sh;
-          r = (r * m) >> 8;
-          g = (g * m) >> 8;
-          bl = (bl * m) >> 8;
+          const sh = (RAY[ATN[q + 512] + 256] * rfy) >> 8;
+          if (sh > 0) {
+            const m = 256 - sh;
+            r = (r * m) >> 8;
+            g = (g * m) >> 8;
+            bl = (bl * m) >> 8;
+          }
         }
-        // the cloud deck
-        if (hw > 0 && gain > 0) {
-          const d = deck(CT, su + (((x - 32) * du) >> 8), o0, o1, fw);
-          let c = (d - thr) * gain;
+        // the cloud deck, lit by its own lobe toward the Sun and laid over the sky as light
+        if (hw > 0) {
+          let c = (deck(CT, su + (((x - 32) * du) >> 8), o0, o1, fw) - thr) * gain;
           if (c > 0) {
             if (c > 255) c = 255;
             c = (c * hw) >> 8;
-            const lit = ICE[b];
-            r += (c * ((lit * st.clR) >> 12)) >> 8;
-            g += (c * ((lit * st.clG) >> 12)) >> 8;
-            bl += (c * ((lit * st.clB) >> 12)) >> 8;
+            const cl = st.CLT[binOf(x, y, sy)];
+            const lr = (c * (cl & 255)) >> 8;
+            const lg = (c * ((cl >> 8) & 255)) >> 8;
+            const lb = (c * ((cl >> 16) & 255)) >> 8;
+            r += (lr * (255 - r)) >> 8;
+            g += (lg * (255 - g)) >> 8;
+            bl += (lb * (255 - bl)) >> 8;
           }
         }
         // stars and the Sun, only where the sky shows
         if (x < 32 ? (mlo >>> x) & 1 : (mhi >>> (x - 32)) & 1) {
-          r += stc[x * 3];
-          g += stc[x * 3 + 1];
-          bl += stc[x * 3 + 2];
+          const s = tl(log2q(stc[x * 3] + 1), log2q(stc[x * 3 + 1] + 1), log2q(stc[x * 3 + 2] + 1));
+          const sr = ((s & 255) * cov) >> 4;
+          const sg = (((s >> 8) & 255) * cov) >> 4;
+          const sb = (((s >> 16) & 255) * cov) >> 4;
+          r += (sr * (255 - r)) >> 8;
+          g += (sg * (255 - g)) >> 8;
+          bl += (sb * (255 - bl)) >> 8;
         }
-        if (cov < 16) {
-          const gr = (PR[b] * st.RR[HZ]) >> 10;
-          const gg = (PG[b] * st.RG[HZ]) >> 10;
-          const gb = (PB[b] * st.RB[HZ]) >> 10;
-          r = (r * cov + gr * (16 - cov)) >> 4;
-          g = (g * cov + gg * (16 - cov)) >> 4;
-          bl = (bl * cov + gb * (16 - cov)) >> 4;
-        }
-      } else if (sky) {
-        // the far rim, as dark as the plain at the horizon
-        r = (PR[b] * st.RR[HZ]) >> 10;
-        g = (PG[b] * st.RG[HZ]) >> 10;
-        bl = (PB[b] * st.RB[HZ]) >> 10;
       }
-      // dust devils: forward-scattering columns, lit by the same lobes, dimming what is behind
+      // dust devils: forward-scattering columns, lit like the sky at the horizon, dimming what is behind
       if (dvOn) {
         for (let d = 0; d < ND; d++) {
           if (!((dvOn >> d) & 1)) continue;
@@ -786,30 +802,22 @@ export function draw(display, params) {
           const vv = dvv[d];
           const ag = st.dage[d];
           const lf = st.dlife[d];
-          let env = ag < 4000 ? (ag * 256) / 4000 | 0 : lf - ag < 6000 ? ((lf - ag) * 256) / 6000 | 0 : 256;
+          const env = ag < 4000 ? (ag * 256) / 4000 | 0 : lf - ag < 6000 ? ((lf - ag) * 256) / 6000 | 0 : 256;
           const vert = vv < 32 ? 160 + vv * 3 : 256 - ((vv * vv) >> 8);
           const band = 176 + ((80 * SIN[((st.dph[d] >> 2) - vv * 9 + k * 5) & 1023]) >> 14);
           const den = (((BUMP[k] * vert) >> 8) * band * env) >> 16;
           if (den <= 0) continue;
-          r = ((r * (256 - (den >> 1))) >> 8) + ((((PR[b] * st.dvR) >> 10) * den) >> 8);
-          g = ((g * (256 - (den >> 1))) >> 8) + ((((PG[b] * st.dvG) >> 10) * den) >> 8);
-          bl = ((bl * (256 - (den >> 1))) >> 8) + ((((PB[b] * st.dvB) >> 10) * den) >> 8);
+          const b = binOf(x, y, sy);
+          const dv = tl(st.LPR[b] + lhr, st.LPG[b] + lhg2, st.LPB[b] + lhb);
+          r = ((r * (256 - (den >> 1))) >> 8) + (((dv & 255) * den) >> 8);
+          g = ((g * (256 - (den >> 1))) >> 8) + ((((dv >> 8) & 255) * den) >> 8);
+          bl = ((bl * (256 - (den >> 1))) >> 8) + ((((dv >> 16) & 255) * den) >> 8);
+          if (r > 255) r = 255;
+          if (g > 255) g = 255;
+          if (bl > 255) bl = 255;
         }
       }
-      const lr = log2q(r + 1);
-      const lg = log2q(g + 1);
-      const lb = log2q(bl + 1);
-      const lm = lr > lg ? (lr > lb ? lr : lb) : lg > lb ? lg : lb;
-      let it = (lm >> 2) - 200;
-      it = it < 0 ? 0 : it >= NT ? NT - 1 : it;
-      const v = TONE[it];
-      let kr = (lm - lr) >> 2;
-      let kg = (lm - lg) >> 2;
-      let kb = (lm - lb) >> 2;
-      kr = kr >= NRAT ? NRAT - 1 : kr;
-      kg = kg >= NRAT ? NRAT - 1 : kg;
-      kb = kb >= NRAT ? NRAT - 1 : kb;
-      display.setPixel(x, y, (v * RAT[kr]) >> 8, (v * RAT[kg]) >> 8, (v * RAT[kb]) >> 8);
+      display.setPixel(x, y, r, g, bl);
     }
   }
 }

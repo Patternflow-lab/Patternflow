@@ -60,13 +60,13 @@ constexpr int TSLOPE = 480;
 
 float dustK = 0.0f, duskK = 2.0f, cloudsK = 0.0f, finesK = 0.06f;  // where the Lab opens them
 
+
 static int16_t SIN[1024];
 static int32_t EXPF[257];
 static uint8_t LG[256];
 static int16_t COSB[NB];
 static int16_t MS[NB];
 static uint16_t ICE[NB];
-static uint8_t RF[NB];
 static int16_t EV[H], MV[H], WZ[H], DU[H], HWC[H], MUV[H];
 static int16_t ATN[1025];
 static int16_t BUMP[65];
@@ -78,22 +78,25 @@ static bool first = true;
 static uint32_t tr = 0u;
 static uint32_t tms = 0u;
 static int k1s = 0, k2s = 0, k3s = 0, k4s = 0;
-static int ph1 = 0, ph2 = 0, ph3 = 0, ph4 = 0;
+static int ph3 = 0;
 // the cloud deck
 static uint8_t CT[NU * NW];
 static uint32_t scroll = 0u;
 static int col = 0;
 static int bwc[NBD], bdw[NBD], bam[NBD], bdr[NBD], bkw[NBD], blf[NBD], bag[NBD];
 static uint32_t brp[NBD], brk[NBD], bfp[NBD], bfk[NBD];
-// the colour lobes and the light by row
-static int hgKey = -1;
-static uint16_t HR[NB], HG[NB], HB[NB], PR[NB], PG[NB], PB[NB];
-static int32_t RR[H], RG[H], RB[H], INVR[H];
+// the sky as it stands for the knobs where they are, kept until Dust, Dusk or Fines moves
+static int c1 = 0, c2 = 0, c4 = 0;
+static uint32_t* SKY = nullptr;  // W * H, 0xBBGGRR, from PFMem
+static int16_t LPR[NB], LPG[NB], LPB[NB];
+static int16_t LRR[H], LRG[H], LRB[H];
+static uint32_t CLT[NB];
+static int32_t INVR[H];
+static uint8_t RFY[H];
 static uint8_t RAY[512];
-static int rays = 0, clR = 0, clG = 0, clB = 0, thr = 255, gain = 0, sy = 0;
+static int rays = 0, thr = 255, gain = 0, sy = 0, rimTop = HZ;
 static int sunR = 0, sunG = 0, sunB = 0;
 static int sunw[9];
-static int dvR = 0, dvG = 0, dvB = 0;
 static int rim[W];
 // stars
 static int sx[NS], syy[NS], sm[NS], sc[NS];
@@ -137,6 +140,28 @@ static inline int lhg(int g, int c) {
   const int den = 32768 + g2 - ((2 * g * c) >> 14);
   return log2q((uint32_t)(32768 - g2)) - 3840 - ((3 * (log2q((uint32_t)den) - 3840)) >> 1);
 }
+// a colour given as the log2 (Q8) of each channel, toned and packed as 0xBBGGRR
+static inline uint32_t tl(int lr, int lg, int lb) {
+  const int lm = lr > lg ? (lr > lb ? lr : lb) : lg > lb ? lg : lb;
+  int it = (lm >> 2) - 200;
+  it = it < 0 ? 0 : it >= NT ? NT - 1 : it;
+  const int v = TONE[it];
+  int kr = (lm - lr) >> 2;
+  int kg = (lm - lg) >> 2;
+  int kb = (lm - lb) >> 2;
+  kr = kr >= NRAT ? NRAT - 1 : kr;
+  kg = kg >= NRAT ? NRAT - 1 : kg;
+  kb = kb >= NRAT ? NRAT - 1 : kb;
+  return (uint32_t)((v * RAT[kr]) >> 8) | ((uint32_t)((v * RAT[kg]) >> 8) << 8) | ((uint32_t)((v * RAT[kb]) >> 8) << 16);
+}
+// the bin of distance from the Sun of the LED at (x, y)
+static inline int binOf(int x, int y, int syq) {
+  const int dxq = x * 16 + 8 - SX;
+  const int dyq = y * 16 + 8 - syq;
+  const int r2 = (dxq * dxq + dyq * dyq) >> 4;
+  const int b = r2 > 0 ? log2q((uint32_t)r2) >> 3 : 0;
+  return b >= NB ? NB - 1 : b;
+}
 
 static void buildTables() {
   for (int i = 0; i < 512; i++) {
@@ -161,10 +186,6 @@ static void buildTables() {
     COSB[b] = (int16_t)c;
     MS[b] = (int16_t)lin(lhg(8192, c), 10);
     ICE[b] = (uint16_t)((lin(lhg(26214, c), 10) * 3 + lin(lhg(9830, c), 10)) >> 2);
-    const int r = lin(b * 4 + 2 - 512, 4);
-    int f = r < 80 ? 0 : r < 256 ? ((r - 80) * 255) / 176 : 255;
-    if (r > 640) f = r > 1760 ? 0 : (f * (1760 - r)) / 1120;
-    RF[b] = (uint8_t)f;
   }
   for (int y = 0; y < H; y++) {
     const int ev = (HZ - y) * 128 - 64;
@@ -288,29 +309,159 @@ static void spawnDevil(int d) {
   dph[d] = rr(1024);
 }
 
+// everything Dust, Dusk and Fines decide: the dust, the Sun, the light by row and colour, and the sky per LED, toned
+static void sky(int ka, int kb, int kd) {
+  const int tauL = -132 + ((ka * (ka < 0 ? 512 : 384)) >> 12);
+  const int alpha = kd <= 0 ? (-77 * (4096 + kd)) >> 12 : -77 + ((486 * kd) >> 12);
+  const int tauR = lin(tauL - ((alpha * 62) >> 8), 8);
+  const int tauG = lin(tauL, 8);
+  const int tauB = lin(tauL + ((alpha * 74) >> 8), 8);
+  const int f4 = kd < 0 ? -kd : kd;
+  const int gR = kd < 0 ? 21627 + (((26870 - 21627) * f4) >> 12) : 21627 + (((11469 - 21627) * f4) >> 12);
+  const int gB = kd < 0 ? 26870 + (((26870 - 26870) * f4) >> 12) : 26870 + (((16384 - 26870) * f4) >> 12);
+  const int gG = (gR + gB) >> 1;
+  const int oR = kd < 0 ? 248 + (((232 - 248) * f4) >> 12) : 248 + (((236 - 248) * f4) >> 12);
+  const int oG = kd < 0 ? 230 + (((225 - 230) * f4) >> 12) : 230 + (((241 - 230) * f4) >> 12);
+  const int oB = kd < 0 ? 205 + (((214 - 205) * f4) >> 12) : 205 + (((251 - 205) * f4) >> 12);
+  const int qR = (gR >> 6) << 6;
+  const int qB = (gB >> 6) << 6;
+  const int beta = 256 - lin(-((tauG * 222) >> 8), 8);
+  const int mR = (oR * oR) >> 8;
+  const int mG = (oG * oG) >> 8;
+  const int mB = (oB * oB) >> 8;
+  for (int b = 0; b < NB; b++) {
+    const int c = COSB[b];
+    const int hr = lin(lhg(qR, c), 10);
+    const int hb = lin(lhg(qB, c), 10);
+    const int hg = (hr + hb) >> 1;
+    const int ms2 = MS[b];
+    LPR[b] = (int16_t)log2q((uint32_t)((((256 - beta) * hr + beta * ((ms2 * mR) >> 8)) >> 8) + 1));
+    LPG[b] = (int16_t)log2q((uint32_t)((((256 - beta) * hg + beta * ((ms2 * mG) >> 8)) >> 8) + 1));
+    LPB[b] = (int16_t)log2q((uint32_t)((((256 - beta) * hb + beta * ((ms2 * mB) >> 8)) >> 8) + 1));
+  }
+
+  const int es = 2304 - ((kb * 666) >> 10) - ((kb * kb) >> 13);
+  sy = HZ * 16 - (es >> 3);
+  const int dep = es < 0 ? -es : 0;
+  int msun = 5691;
+  if (es > 0) {
+    const int iq = (es * 8) / 45;
+    msun = 4194304 / (sinq4(iq) + 737);
+  }
+  const int meff = (msun * 115) >> 8;
+  const int tsR = (tauR * (256 - ((oR * gR) >> 15))) >> 8;
+  const int tsG = (tauG * (256 - ((oG * gG) >> 15))) >> 8;
+  const int tsB = (tauB * (256 - ((oB * gB) >> 15))) >> 8;
+  const int lX = ((((tsG * meff) >> 8) * 369 * 180) >> 16) + ((dep * 110) >> 8) + EXPO;
+  const int lOR = log2q((uint32_t)oR) - 2048;
+  const int lOG = log2q((uint32_t)oG) - 2048;
+  const int lOB = log2q((uint32_t)oB) - 2048;
+  for (int y = 0; y < HZ; y++) {
+    const int mv = MV[y];
+    const int ev = EV[y];
+    const int my = (meff * (256 - ((MUV[y] * 140) >> 14))) >> 8;
+    const int lT = (dep * 120) >> 8;
+    int lS = 0;
+    if (dep > 0) {
+      const int num = ev + 102;
+      const int den = ((dep * 90) >> 8) + 51;
+      if (num < den) lS = log2q((uint32_t)num) - log2q((uint32_t)den);
+    }
+    const int xR = (tauR * mv) >> 8;
+    const int xG = (tauG * mv) >> 8;
+    const int xB = (tauB * mv) >> 8;
+    const int lR = lOR - ((((tsR * my) >> 8) * 369) >> 8) - lT + log2q((uint32_t)(32768 - lin(-((xR * 259) >> 8), 15) + 1)) - 3840 - (((xR > 1536 ? 1536 : xR) * 60) >> 8) + lS + lX;
+    const int lG = lOG - ((((tsG * my) >> 8) * 369) >> 8) - lT + log2q((uint32_t)(32768 - lin(-((xG * 259) >> 8), 15) + 1)) - 3840 - (((xG > 1536 ? 1536 : xG) * 60) >> 8) + lS + lX;
+    const int lB = lOB - ((((tsB * my) >> 8) * 369) >> 8) - lT + log2q((uint32_t)(32768 - lin(-((xB * 259) >> 8), 15) + 1)) - 3840 - (((xB > 1536 ? 1536 : xB) * 60) >> 8) + lS + lX;
+    LRR[y] = (int16_t)((lR > 512 ? 512 : lR) + 512);
+    LRG[y] = (int16_t)((lG > 512 ? 512 : lG) + 512);
+    LRB[y] = (int16_t)((lB > 512 ? 512 : lB) + 512);
+  }
+  for (int y = HZ; y < H; y++) {
+    const int f = (y - HZ) * 90 + 900;
+    LRR[y] = (int16_t)(LRR[HZ - 1] - f);
+    LRG[y] = (int16_t)(LRG[HZ - 1] - f);
+    LRB[y] = (int16_t)(LRB[HZ - 1] - f);
+  }
+  if (SKY) {
+    for (int y = 0; y < H; y++) {
+      const int lrr = LRR[y];
+      const int lrg = LRG[y];
+      const int lrb = LRB[y];
+      const int py = y * 16;
+      for (int x = 0; x < W; x++) {
+        const int b = binOf(x, y, sy);
+        uint32_t p = tl(LPR[b] + lrr, LPG[b] + lrg, LPB[b] + lrb);
+        if (y < HZ) {
+          const int cov = rim[x] - py >= 16 ? 16 : rim[x] - py <= 0 ? 0 : rim[x] - py;
+          if (cov < 16) {
+            const uint32_t q = tl(LPR[b] + LRR[HZ], LPG[b] + LRG[HZ], LPB[b] + LRB[HZ]);
+            p = ((((p & 255u) * (uint32_t)cov + (q & 255u) * (uint32_t)(16 - cov)) >> 4)) |
+                ((((((p >> 8) & 255u) * (uint32_t)cov + ((q >> 8) & 255u) * (uint32_t)(16 - cov)) >> 4)) << 8) |
+                ((((((p >> 16) & 255u) * (uint32_t)cov + ((q >> 16) & 255u) * (uint32_t)(16 - cov)) >> 4)) << 16);
+          }
+        }
+        SKY[y * W + x] = p;
+      }
+    }
+  }
+  const int lDR = -((((tauR * msun) >> 8) * 369) >> 8) + lX + 6900;
+  const int lDG = -((((tauG * msun) >> 8) * 369) >> 8) + lX + 6900;
+  const int lDB = -((((tauB * msun) >> 8) * 369) >> 8) + lX + 6900;
+  const bool vis = es > -96;
+  sunR = vis ? lin(lDR > 5632 ? 5632 : lDR, 0) : 0;
+  sunG = vis ? lin(lDG > 5632 ? 5632 : lDG, 0) : 0;
+  sunB = vis ? lin(lDB > 5632 ? 5632 : lDB, 0) : 0;
+  for (int dy = -1; dy <= 1; dy++) {
+    for (int dx = -1; dx <= 1; dx++) {
+      const int ex = ((SX >> 4) + dx) * 16 + 8 - SX;
+      const int ey = ((sy >> 4) + dy) * 16 + 8 - sy;
+      const int d2 = (ex * ex + ey * ey) >> 4;
+      sunw[(dy + 1) * 3 + dx + 1] = d2 < 1024 ? lin(-d2 * 40, 8) : 0;
+    }
+  }
+  stv = es > 768 ? 0 : es < -768 ? 256 : ((768 - es) * 256) / 1536;
+  int lc = lX + CLX - ((((tsG * meff) >> 8) * 120) >> 8);
+  if (dep > 1792) lc -= (dep - 1792) * 2;
+  const int clR = lin(lc > 768 ? 768 : lc, 12);
+  const int clG = (clR * 250) >> 8;
+  const int clB = (clR * 246) >> 8;
+  for (int b = 0; b < NB; b++) {
+    const int lit = ICE[b];
+    CLT[b] = tl(log2q((uint32_t)(((lit * clR) >> 12) + 1)), log2q((uint32_t)(((lit * clG) >> 12) + 1)), log2q((uint32_t)(((lit * clB) >> 12) + 1)));
+  }
+  for (int y = 0; y < H; y++) {
+    const int dy = sy - (y * 16 + 8);
+    INVR[y] = dy >= 32 ? 1048576 / dy : 0;
+    int f = dy < 80 ? 0 : dy < 256 ? ((dy - 80) * 255) / 176 : 255;
+    if (dy > 640) f = dy > 1760 ? 0 : (f * (1760 - dy)) / 1120;
+    RFY[y] = (uint8_t)f;
+  }
+}
+
 void setup() {
   buildTables();
+  if (!SKY) SKY = (uint32_t*)PFMem::alloc(W * H * sizeof(uint32_t));
   first = true;
   tr = 0u;
   k1s = k2s = k3s = k4s = 0;
-  hgKey = -1;
   rs = esp_random() | 1u;
   for (int i = 0; i < 8; i++) rnd();
   tms = 30000u + (rnd() & 8191u);
-  ph1 = (int)(rnd() & 0x3ffffffu);
-  ph2 = (int)(rnd() & 0x3ffffffu);
   ph3 = (int)(rnd() & 0x3ffffffu);
-  ph4 = (int)(rnd() & 0x3ffffffu);
   const int p1 = rr(1024);
   const int p2 = rr(1024);
   const int p3 = rr(1024);
+  int top = HZ * 16;
   for (int x = 0; x < W; x++) {
     int h = 40;
     h += (SIN[(p1 + x * 7) & 1023] * 22) >> 14;
     h += (SIN[(p2 + x * 19) & 1023] * 10) >> 14;
     h += (SIN[(p3 + x * 53) & 1023] * 4) >> 14;
     rim[x] = HZ * 16 - h;
+    if (rim[x] < top) top = rim[x];
   }
+  rimTop = top >> 4;
   for (int s = 0; s < NS; s++) {
     int x;
     int y;
@@ -371,8 +522,10 @@ void update(float dt, const InputFrame& input) {
   const int t2 = PFMath::ifloor(k2 * 1024.0f);
   const int t3 = PFMath::ifloor(k3 * 4096.0f);
   const int t4 = PFMath::ifloor(k4 * 4096.0f);
+  bool fresh = false;
   if (first) {
     first = false;
+    fresh = true;
     k1s = t1;
     k2s = t2;
     k3s = t3;
@@ -383,130 +536,15 @@ void update(float dt, const InputFrame& input) {
     k3s += ((t3 - k3s) * ms) / 300;
     k4s += ((t4 - k4s) * ms) / 300;
   }
+  if (fresh || k1s != c1 || k2s != c2 || k4s != c4) {
+    c1 = k1s;
+    c2 = k2s;
+    c4 = k4s;
+    sky(k1s, k2s, k4s);
+  }
 
-  ph1 = (ph1 + ms * 945) & 0x3ffffff;
-  ph2 = (ph2 + ms * 594) & 0x3ffffff;
   ph3 = (ph3 + ms * 1428) & 0x3ffffff;
-  ph4 = (ph4 + ms * 389) & 0x3ffffff;
-  const int w1 = SIN[(ph1 >> 16) & 1023];
-  const int w2 = SIN[(ph2 >> 16) & 1023];
-  const int w3 = SIN[(ph3 >> 16) & 1023];
-
-  const int tauL = -132 + ((k1s * (k1s < 0 ? 512 : 384)) >> 12) + ((w1 * 30) >> 14) + ((w2 * 20) >> 14);
-  const int alpha = k4s <= 0 ? (-77 * (4096 + k4s)) >> 12 : -77 + ((486 * k4s) >> 12);
-  const int tLR = tauL - ((alpha * 62) >> 8);
-  const int tLG = tauL;
-  const int tLB = tauL + ((alpha * 74) >> 8);
-  const int tauR = lin(tLR, 8);
-  const int tauG = lin(tLG, 8);
-  const int tauB = lin(tLB, 8);
-  const int f4 = k4s < 0 ? -k4s : k4s;
-  const int gR = k4s < 0 ? 21627 + (((26870 - 21627) * f4) >> 12) : 21627 + (((11469 - 21627) * f4) >> 12);
-  const int gB = k4s < 0 ? 26870 + (((26870 - 26870) * f4) >> 12) : 26870 + (((16384 - 26870) * f4) >> 12);
-  const int gG = (gR + gB) >> 1;
-  const int oR = k4s < 0 ? 248 + (((232 - 248) * f4) >> 12) : 248 + (((236 - 248) * f4) >> 12);
-  const int oG = k4s < 0 ? 230 + (((225 - 230) * f4) >> 12) : 230 + (((241 - 230) * f4) >> 12);
-  const int oB = k4s < 0 ? 205 + (((214 - 205) * f4) >> 12) : 205 + (((251 - 205) * f4) >> 12);
-  const int key = (gR >> 6) * 1024 + (gB >> 6);
-  if (key != hgKey) {
-    hgKey = key;
-    const int qR = (gR >> 6) << 6;
-    const int qB = (gB >> 6) << 6;
-    for (int b = 0; b < NB; b++) {
-      const int c = COSB[b];
-      const int hr = lin(lhg(qR, c), 10);
-      const int hb = lin(lhg(qB, c), 10);
-      HR[b] = (uint16_t)hr;
-      HB[b] = (uint16_t)hb;
-      HG[b] = (uint16_t)((hr + hb) >> 1);
-    }
-  }
-  const int beta = 256 - lin(-((tauG * 222) >> 8), 8);
-  const int mR = (oR * oR) >> 8;
-  const int mG = (oG * oG) >> 8;
-  const int mB = (oB * oB) >> 8;
-  for (int b = 0; b < NB; b++) {
-    const int ms2 = MS[b];
-    PR[b] = (uint16_t)(((256 - beta) * HR[b] + beta * ((ms2 * mR) >> 8)) >> 8);
-    PG[b] = (uint16_t)(((256 - beta) * HG[b] + beta * ((ms2 * mG) >> 8)) >> 8);
-    PB[b] = (uint16_t)(((256 - beta) * HB[b] + beta * ((ms2 * mB) >> 8)) >> 8);
-  }
-
-  const int es = 2304 - ((k2s * 666) >> 10) - ((k2s * k2s) >> 13);
-  sy = HZ * 16 - (es >> 3);
-  const int dep = es < 0 ? -es : 0;
-  int msun = 5691;
-  if (es > 0) {
-    const int iq = (es * 8) / 45;
-    msun = 4194304 / (sinq4(iq) + 737);
-  }
-  const int meff = (msun * 115) >> 8;
-  const int sR = 256 - ((oR * gR) >> 15);
-  const int sG = 256 - ((oG * gG) >> 15);
-  const int sB = 256 - ((oB * gB) >> 15);
-  const int tsR = (tauR * sR) >> 8;
-  const int tsG = (tauG * sG) >> 8;
-  const int tsB = (tauB * sB) >> 8;
-  const int lX = ((((tsG * meff) >> 8) * 369 * 180) >> 16) + ((dep * 110) >> 8) + EXPO;
-  const int lOR = log2q((uint32_t)oR) - 2048;
-  const int lOG = log2q((uint32_t)oG) - 2048;
-  const int lOB = log2q((uint32_t)oB) - 2048;
-  for (int y = 0; y < HZ; y++) {
-    const int mv = MV[y];
-    const int ev = EV[y];
-    const int my = (meff * (256 - ((MUV[y] * 140) >> 14))) >> 8;
-    const int lTR = -((((tsR * my) >> 8) * 369) >> 8) - ((dep * 120) >> 8);
-    const int lTG = -((((tsG * my) >> 8) * 369) >> 8) - ((dep * 120) >> 8);
-    const int lTB = -((((tsB * my) >> 8) * 369) >> 8) - ((dep * 120) >> 8);
-    int lS = 0;
-    if (dep > 0) {
-      const int num = ev + 102;
-      const int den = ((dep * 90) >> 8) + 51;
-      if (num < den) lS = log2q((uint32_t)num) - log2q((uint32_t)den);
-    }
-    const int xR = (tauR * mv) >> 8;
-    const int xG = (tauG * mv) >> 8;
-    const int xB = (tauB * mv) >> 8;
-    const int vR = log2q((uint32_t)(32768 - lin(-((xR * 259) >> 8), 15) + 1)) - 3840;
-    const int eR = xR > 1536 ? 1536 : xR;
-    const int eG = xG > 1536 ? 1536 : xG;
-    const int eB = xB > 1536 ? 1536 : xB;
-    const int vG = log2q((uint32_t)(32768 - lin(-((xG * 259) >> 8), 15) + 1)) - 3840;
-    const int vB = log2q((uint32_t)(32768 - lin(-((xB * 259) >> 8), 15) + 1)) - 3840;
-    const int lR = lOR + lTR + vR - ((eR * 60) >> 8) + lS + lX;
-    const int lG = lOG + lTG + vG - ((eG * 60) >> 8) + lS + lX;
-    const int lB = lOB + lTB + vB - ((eB * 60) >> 8) + lS + lX;
-    RR[y] = lin(lR > 512 ? 512 : lR, 12);
-    RG[y] = lin(lG > 512 ? 512 : lG, 12);
-    RB[y] = lin(lB > 512 ? 512 : lB, 12);
-  }
-  for (int y = HZ; y < H; y++) {
-    const int f = lin(-(y - HZ) * 90 - 900, 8);
-    RR[y] = (RR[HZ - 1] * f) >> 8;
-    RG[y] = (RG[HZ - 1] * f) >> 8;
-    RB[y] = (RB[HZ - 1] * f) >> 8;
-  }
-  const int lDR = -((((tauR * msun) >> 8) * 369) >> 8) + lX + 6900;
-  const int lDG = -((((tauG * msun) >> 8) * 369) >> 8) + lX + 6900;
-  const int lDB = -((((tauB * msun) >> 8) * 369) >> 8) + lX + 6900;
-  const bool vis = es > -96;
-  sunR = vis ? lin(lDR > 5632 ? 5632 : lDR, 0) : 0;
-  sunG = vis ? lin(lDG > 5632 ? 5632 : lDG, 0) : 0;
-  sunB = vis ? lin(lDB > 5632 ? 5632 : lDB, 0) : 0;
-  for (int dy = -1; dy <= 1; dy++) {
-    for (int dx = -1; dx <= 1; dx++) {
-      const int ex = ((SX >> 4) + dx) * 16 + 8 - SX;
-      const int ey = ((sy >> 4) + dy) * 16 + 8 - sy;
-      const int d2 = (ex * ex + ey * ey) >> 4;
-      sunw[(dy + 1) * 3 + dx + 1] = d2 < 1024 ? lin(-d2 * 40, 8) : 0;
-    }
-  }
-  dvR = RR[HZ - 1];
-  dvG = RG[HZ - 1];
-  dvB = RB[HZ - 1];
-  stv = es > 768 ? 0 : es < -768 ? 256 : ((768 - es) * 256) / 1536;
-
-  const int vu = 8 + ((w3 * 4) >> 14);
+  const int vu = 8 + ((SIN[(ph3 >> 16) & 1023] * 4) >> 14);
   const uint32_t sc0 = scroll >> 16;
   scroll += (uint32_t)(ms * vu);
   const uint32_t sc1 = scroll >> 16;
@@ -518,11 +556,6 @@ void update(float dt, const InputFrame& input) {
   thr = 150 - ((k3s * 120) >> 12);
   if (thr > 255) thr = 255;
   gain = k3s <= -4000 ? 0 : 2;
-  int lc = lX + CLX - ((((tsG * meff) >> 8) * 120) >> 8);
-  if (dep > 1792) lc -= (dep - 1792) * 2;
-  clR = lin(lc > 768 ? 768 : lc, 12);
-  clG = (clR * 250) >> 8;
-  clB = (clR * 246) >> 8;
   rays = gain > 0 ? 56 + ((k3s * 30) >> 12) : 0;
   const int o0 = 2 * NU;
   const int o1 = 3 * NU;
@@ -533,10 +566,6 @@ void update(float dt, const InputFrame& input) {
     int s = (d - thr + 50) * 3;
     s = s < 0 ? 0 : s > 255 ? 255 : s;
     RAY[i] = (uint8_t)((s * rays) >> 8);
-  }
-  for (int y = 0; y < H; y++) {
-    const int dy = sy - (y * 16 + 8);
-    INVR[y] = dy >= 32 ? 1048576 / dy : 0;
   }
 
   for (int d = 0; d < ND; d++) {
@@ -560,20 +589,20 @@ void update(float dt, const InputFrame& input) {
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (!built) {
+  if (!built || !SKY) {
     PFCanvas::present();
     return;
   }
   const int su = (int)(scroll >> 8);
+  const int lhr = LRR[HZ - 1];
+  const int lhgr = LRG[HZ - 1];
+  const int lhb = LRB[HZ - 1];
   for (int y = 0; y < FRAME_H; y++) {
-    const int dyq = y * 16 + 8 - sy;
-    const int dy2 = dyq * dyq;
-    const int RRy = RR[y];
-    const int RGy = RG[y];
-    const int RBy = RB[y];
     const int inv = INVR[y];
-    const bool sky = y < HZ;
-    const int hw = sky ? HWC[y] : 0;
+    const int rfy = inv > 0 ? RFY[y] : 0;
+    const bool skyRow = y < HZ;
+    const bool edge = skyRow && y >= rimTop;
+    const int hw = skyRow && gain > 0 ? HWC[y] : 0;
     const int wz = WZ[y];
     const int o0 = (wz >> 8) * NU;
     const int o1 = ((wz >> 8) + 1 > NW - 1 ? NW - 1 : (wz >> 8) + 1) * NU;
@@ -643,56 +672,53 @@ void draw() {
       dvv[d] = vv;
       dvOn |= 1 << d;
     }
+    const uint32_t* row = SKY + y * W;
     for (int x = 0; x < FRAME_W; x++) {
-      const int dxq = x * 16 + 8 - SX;
-      const int r2 = (dxq * dxq + dy2) >> 4;
-      int b = r2 > 0 ? log2q((uint32_t)r2) >> 3 : 0;
-      if (b >= NB) b = NB - 1;
-      int r = (PR[b] * RRy) >> 10;
-      int g = (PG[b] * RGy) >> 10;
-      int bl = (PB[b] * RBy) >> 10;
-      const int rg = rim[x];
-      const int py = y * 16;
-      const int cov = sky ? (rg - py >= 16 ? 16 : rg - py <= 0 ? 0 : rg - py) : 0;
+      const uint32_t p = row[x];
+      int r = (int)(p & 255u);
+      int g = (int)((p >> 8) & 255u);
+      int bl = (int)((p >> 16) & 255u);
+      int cov = 16;
+      if (!skyRow) cov = 0;
+      else if (edge) {
+        const int c = rim[x] - y * 16;
+        cov = c >= 16 ? 16 : c <= 0 ? 0 : c;
+      }
       if (cov > 0) {
-        if (inv > 0 && RF[b] > 0) {
-          int q = (dxq * inv) >> 14;
+        if (rfy > 0) {
+          int q = ((x * 16 + 8 - SX) * inv) >> 14;
           q = q < -512 ? -512 : q > 512 ? 512 : q;
-          const int sh = (RAY[ATN[q + 512] + 256] * RF[b]) >> 8;
-          const int m = 256 - sh;
-          r = (r * m) >> 8;
-          g = (g * m) >> 8;
-          bl = (bl * m) >> 8;
+          const int sh = (RAY[ATN[q + 512] + 256] * rfy) >> 8;
+          if (sh > 0) {
+            const int m = 256 - sh;
+            r = (r * m) >> 8;
+            g = (g * m) >> 8;
+            bl = (bl * m) >> 8;
+          }
         }
-        if (hw > 0 && gain > 0) {
-          const int d = deck(su + (((x - 32) * du) >> 8), o0, o1, fw);
-          int c = (d - thr) * gain;
+        if (hw > 0) {
+          int c = (deck(su + (((x - 32) * du) >> 8), o0, o1, fw) - thr) * gain;
           if (c > 0) {
             if (c > 255) c = 255;
             c = (c * hw) >> 8;
-            const int lit = ICE[b];
-            r += (c * ((lit * clR) >> 12)) >> 8;
-            g += (c * ((lit * clG) >> 12)) >> 8;
-            bl += (c * ((lit * clB) >> 12)) >> 8;
+            const uint32_t cl = CLT[binOf(x, y, sy)];
+            const int lr = (c * (int)(cl & 255u)) >> 8;
+            const int lg = (c * (int)((cl >> 8) & 255u)) >> 8;
+            const int lb = (c * (int)((cl >> 16) & 255u)) >> 8;
+            r += (lr * (255 - r)) >> 8;
+            g += (lg * (255 - g)) >> 8;
+            bl += (lb * (255 - bl)) >> 8;
           }
         }
         if (x < 32 ? (mlo >> x) & 1u : (mhi >> (x - 32)) & 1u) {
-          r += stc[x * 3];
-          g += stc[x * 3 + 1];
-          bl += stc[x * 3 + 2];
+          const uint32_t s = tl(log2q((uint32_t)(stc[x * 3] + 1)), log2q((uint32_t)(stc[x * 3 + 1] + 1)), log2q((uint32_t)(stc[x * 3 + 2] + 1)));
+          const int sr = ((int)(s & 255u) * cov) >> 4;
+          const int sg = ((int)((s >> 8) & 255u) * cov) >> 4;
+          const int sb = ((int)((s >> 16) & 255u) * cov) >> 4;
+          r += (sr * (255 - r)) >> 8;
+          g += (sg * (255 - g)) >> 8;
+          bl += (sb * (255 - bl)) >> 8;
         }
-        if (cov < 16) {
-          const int gr = (PR[b] * RR[HZ]) >> 10;
-          const int gg = (PG[b] * RG[HZ]) >> 10;
-          const int gb = (PB[b] * RB[HZ]) >> 10;
-          r = (r * cov + gr * (16 - cov)) >> 4;
-          g = (g * cov + gg * (16 - cov)) >> 4;
-          bl = (bl * cov + gb * (16 - cov)) >> 4;
-        }
-      } else if (sky) {
-        r = (PR[b] * RR[HZ]) >> 10;
-        g = (PG[b] * RG[HZ]) >> 10;
-        bl = (PB[b] * RB[HZ]) >> 10;
       }
       if (dvOn) {
         for (int d = 0; d < ND; d++) {
@@ -709,25 +735,17 @@ void draw() {
           const int band = 176 + ((80 * SIN[((dph[d] >> 2) - vv * 9 + k * 5) & 1023]) >> 14);
           const int den = (((BUMP[k] * vert) >> 8) * band * env) >> 16;
           if (den <= 0) continue;
-          r = ((r * (256 - (den >> 1))) >> 8) + ((((PR[b] * dvR) >> 10) * den) >> 8);
-          g = ((g * (256 - (den >> 1))) >> 8) + ((((PG[b] * dvG) >> 10) * den) >> 8);
-          bl = ((bl * (256 - (den >> 1))) >> 8) + ((((PB[b] * dvB) >> 10) * den) >> 8);
+          const int b = binOf(x, y, sy);
+          const uint32_t dv = tl(LPR[b] + lhr, LPG[b] + lhgr, LPB[b] + lhb);
+          r = ((r * (256 - (den >> 1))) >> 8) + (((int)(dv & 255u) * den) >> 8);
+          g = ((g * (256 - (den >> 1))) >> 8) + (((int)((dv >> 8) & 255u) * den) >> 8);
+          bl = ((bl * (256 - (den >> 1))) >> 8) + (((int)((dv >> 16) & 255u) * den) >> 8);
+          if (r > 255) r = 255;
+          if (g > 255) g = 255;
+          if (bl > 255) bl = 255;
         }
       }
-      const int lr = log2q((uint32_t)(r + 1));
-      const int lg = log2q((uint32_t)(g + 1));
-      const int lb = log2q((uint32_t)(bl + 1));
-      const int lm = lr > lg ? (lr > lb ? lr : lb) : lg > lb ? lg : lb;
-      int it = (lm >> 2) - 200;
-      it = it < 0 ? 0 : it >= NT ? NT - 1 : it;
-      const int v = TONE[it];
-      int kr = (lm - lr) >> 2;
-      int kg = (lm - lg) >> 2;
-      int kb = (lm - lb) >> 2;
-      kr = kr >= NRAT ? NRAT - 1 : kr;
-      kg = kg >= NRAT ? NRAT - 1 : kg;
-      kb = kb >= NRAT ? NRAT - 1 : kb;
-      PFCanvas::setPixel(x, y, (uint8_t)((v * RAT[kr]) >> 8), (uint8_t)((v * RAT[kg]) >> 8), (uint8_t)((v * RAT[kb]) >> 8));
+      PFCanvas::setPixel(x, y, (uint8_t)r, (uint8_t)g, (uint8_t)bl);
     }
   }
   PFCanvas::present();
