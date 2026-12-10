@@ -12,16 +12,20 @@
 // Cost. Everything is integers. setup() builds the tables once: the sine,
 // the heat palette, how a bomb cools, how an explosion's light rises and
 // dies, how far a rolling bomb has gone, the fall of the vent's light with
-// distance, the plume's soft edge and a tiling value noise. A frame keeps a
-// ring of 24 recent explosions. Each has up to 24 bombs whose launch,
-// landing, roll and arrival at the sea were settled when it went off, so
-// drawing a bomb is a parabola in its age, six taps for its tail, and no
-// search. The bombs and the flashes of steam go into an emission map that
-// the one pass over the panel adds to the sky, the plume, the mountain and
-// the sea. The plume is worked out once a row, the lava tongues once a row,
-// and the pass reads two taps of noise for a plume LED and one for the ash
-// veil. No libm call runs after setup() and nothing is allocated. PFMem
-// gives the 32 KB emission map and the 25 KB of bomb state in setup().
+// distance, the plume's soft edge and the shoulder its light climbs the
+// palette by, a tiling value noise and a 1 KB grain. A frame keeps a ring of
+// 24 recent explosions. Each has up to 24 bombs whose launch, landing, roll
+// and arrival at the sea were settled when it went off, so drawing a bomb is
+// a parabola in its age, six taps for its tail, and no search. The bombs and
+// the flashes of steam go into an emission map that the one pass over the
+// panel adds to the sky, the plume, the mountain and the sea, and a list of
+// the cells a frame wrote clears it for the next. The moon is cut once for
+// each setting of the Moon knob. The plume and the lava tongues are worked
+// out once a row. The ash veil is sampled nine times a row and eased
+// between, and only when Ash is high enough to show. The pass reads one tap
+// of noise and a nearest second tap for a plume LED. No libm call runs after
+// setup() and nothing is allocated. PFMem gives the 32 KB emission map and
+// the 25 KB of bomb state in setup().
 
 #pragma once
 #include <Arduino.h>
@@ -682,6 +686,13 @@ void draw() {
       }
     }
     const int dy = y - RIM;
+    // the plume's noise: one row of the tile, eased between its two lines once for the whole row
+    const int pvy = y * 85 + (int)(((int32_t)(t * 19u)) >> 4);
+    const int nr0 = ((pvy >> 8) & 63) << 6;
+    const int nr1 = (((pvy >> 8) + 1) & 63) << 6;
+    const int nfv = pvy & 255;
+    const int nr2 = (((pvy * 2 + 3000) >> 8) & 63) << 6;
+    int nci = -1, nc0 = 0, nc1 = 0;
     // what the sea holds the same along a whole row
     const int dw = y - WATER;
     const int fd = dw >= 14 ? 0 : (14 - dw) * 16;
@@ -781,9 +792,16 @@ void draw() {
             const int ea = (PAL_[y] * ed) >> 8;
             if (ea > 6) {
               const int ux = x * 85 + (int)(((int32_t)(t * 3u)) >> 6);
-              const int vy = y * 85 + (int)(((int32_t)(t * 19u)) >> 4);
-              const int n1 = noise(ux, vy);
-              const int n2 = NZ[((((vy * 2 + 3000) >> 8) & 63) << 6) + (((ux * 2 + 5000) >> 8) & 63)];
+              const int ni = (ux >> 8) & 63;
+              if (ni != nci) {
+                if (nci >= 0 && ni == ((nci + 1) & 63)) nc0 = nc1;
+                else nc0 = NZ[nr0 + ni] + (((NZ[nr1 + ni] - NZ[nr0 + ni]) * nfv) >> 8);
+                const int nk = (ni + 1) & 63;
+                nc1 = NZ[nr0 + nk] + (((NZ[nr1 + nk] - NZ[nr0 + nk]) * nfv) >> 8);
+                nci = ni;
+              }
+              const int n1 = nc0 + (((nc1 - nc0) * (ux & 255)) >> 8);
+              const int n2 = NZ[nr2 + (((ux * 2 + 5000) >> 8) & 63)];
               const int nn = (n1 * 154 + n2 * 102) >> 8;
               int c = (nn - 90) * 5;
               c = c < 0 ? 0 : c > 255 ? 255 : c;

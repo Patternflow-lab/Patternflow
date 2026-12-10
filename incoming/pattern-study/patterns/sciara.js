@@ -11,10 +11,10 @@
 // @matrix 64x128
 // @knobs Vent=-1..1, Moon=0..4, Cone=-1..1, Ash=0..1
 //
-// Knob 1: Vent. How hard the vent works. At -1 it breathes out a few slow lumps now and then; at 0 it throws a dozen bombs every four seconds or so; at 1 it is a fire fountain that never stops and throws them to the top of the panel.
+// Knob 1: Vent. How hard the vent works. At -1 it spits seven bombs or so every six seconds and the mountain stays dark; at 0 it throws fourteen every two seconds; at 1 it is a fire fountain, twenty-one every 0.7 seconds, that lights the whole cone and the sky above the crater.
 // Knob 2: Moon. How much moon there is. At 0 there is none and the sky is black with stars; at 2 a half moon lights the sky blue and silvers the sea; at 4 a full moon washes the stars out and throws a glitter path across the water.
-// Knob 3: Cone. The shape of the mountain. At -1 it is a narrow steep cone with a slit of a crater and the sea in both corners; at 0 it is a broad cone; at 1 it is a flat shield whose wide crater holds a lake of lava.
-// Knob 4: Ash. How much ash the vent makes. At 0 the plume is a thin steam and the stars are out; at 0.5 it is a thick brown column lit orange from beneath; at 1 it hides the sky and lightning runs inside it.
+// Knob 3: Cone. The shape of the mountain. At -1 it is a narrow steep cone with a slit of a crater and the sea in both corners; at 0 it is a broad cone; at 1 it is a flat shield with a wide crater.
+// Knob 4: Ash. How much ash the vent makes. At 0 the plume is a thin smoke and the stars are out; at 0.5 the smoke is thick and the sky near the vent turns brown; at 1 the stars are gone and the whole sky above the crater glows orange, lit from the vent.
 
 const W = 64;
 const H = 128;
@@ -634,6 +634,13 @@ export function draw(display, params) {
       }
     }
     const dy = y - RIM;
+    // the plume's noise: one row of the tile, eased between its two lines once for the whole row
+    const pvy = y * 85 + ((t * 19) >> 4);
+    const nr0 = ((pvy >> 8) & 63) << 6;
+    const nr1 = (((pvy >> 8) + 1) & 63) << 6;
+    const nfv = pvy & 255;
+    const nr2 = ((((pvy * 2 + 3000) >> 8) & 63) << 6);
+    let nci = -1, nc0 = 0, nc1 = 0;
     // what the sea holds the same along a whole row
     const dw = y - WATER;
     const fd = dw >= 14 ? 0 : (14 - dw) * 16;
@@ -737,9 +744,16 @@ export function draw(display, params) {
             if (ea > 6) {
               // noise, climbing with the plume
               const ux = x * 85 + ((t * 3) >> 6);
-              const vy = y * 85 + ((t * 19) >> 4);
-              const n1 = noise(ux, vy);
-              const n2 = NZ[((((vy * 2 + 3000) >> 8) & 63) << 6) + (((ux * 2 + 5000) >> 8) & 63)];
+              const ni = (ux >> 8) & 63;
+              if (ni !== nci) {
+                if (nci >= 0 && ni === ((nci + 1) & 63)) nc0 = nc1;
+                else nc0 = NZ[nr0 + ni] + (((NZ[nr1 + ni] - NZ[nr0 + ni]) * nfv) >> 8);
+                const nk = (ni + 1) & 63;
+                nc1 = NZ[nr0 + nk] + (((NZ[nr1 + nk] - NZ[nr0 + nk]) * nfv) >> 8);
+                nci = ni;
+              }
+              const n1 = nc0 + (((nc1 - nc0) * (ux & 255)) >> 8);
+              const n2 = NZ[nr2 + (((ux * 2 + 5000) >> 8) & 63)];
               const nn = (n1 * 154 + n2 * 102) >> 8;
               let c = (nn - 90) * 5;
               c = c < 0 ? 0 : c > 255 ? 255 : c;
