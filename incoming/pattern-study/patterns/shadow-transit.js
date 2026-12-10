@@ -20,10 +20,10 @@ const W = 64;
 const H = 128;
 const NLAT = 96; // texture rows, pole to pole
 const NLON = 128; // texture columns round the planet
-const RE8 = 232; // the equatorial radius in eighths of an LED, 29 LEDs
+const RE8 = 226; // the equatorial radius in eighths of an LED at the middle of the drift, 28 LEDs
 const NCLS = 8;
 const NMOON = 4;
-const HRATE = 900; // Jupiter milliseconds a real millisecond: an hour in four seconds
+const HRATE = 720; // Jupiter milliseconds a real millisecond: an hour in five seconds
 const EXAG = 12; // the winds against the spin, sped up
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
@@ -224,6 +224,19 @@ const UNR = [
   200, 16, 360, -18, // pearls
 ];
 
+// The spacecraft's drift: Sun, tilt, roll, exposure and size, each a slow wave. A turn of 1024 takes
+// 2^30 / k ms: 83, 124, 62, 41 and 113 s. The planet turns once in 49.6 s, and none of these comes
+// back near where it was after one to four turns, so the same face never meets the same view.
+const DK = [12937, 8659, 17318, 26188, 9502];
+const DA = [7000, 5120, 9600, 24, 128];
+const DPH = [768, 0, 0, 0, 0];
+// the weather's rates per class, chosen the same way: 31 to 125 seconds
+const WKK = [34637, 30246, 25873, 17896, 13094, 8874, 8556, 12707];
+// the longitude wave per class: waves round the planet and size
+const LONG = [1, 20, 1, 30, 2, 26, 3, 18, 1, 40, 1, 0, 1, 36, 2, 20];
+// how far each class's level wanders with the weather
+const WA = [21, 36, 45, 30, 48, 12, 39, 27];
+
 // shading by the cosine of the Sun's angle (Q14 over 16): visible, close to Lambert; methane, softer
 const SHV = new Int32Array(1025);
 const SHM = new Int32Array(1025);
@@ -294,9 +307,8 @@ function newState() {
     tr: 0,
     tms: 0,
     k1s: 0, k2s: 0, k3s: 0, k4s: 0,
-    ep: 0, nextEp: 0,
-    dS: 0, dT: 0, dR: 0, dX: 0, dY: 0,
-    tS: 0, tT: 0, tR: 0, tX: 0, tY: 0,
+    t0: 0, re8: RE8, ex: 256,
+    wD: new Int32Array(NCLS),
     // per frame
     cb: 16384, sb: 0, sx: 16384, sy: 0, cr: 16384, sr: 0, invb: 16384, cx8: 256, cy8: 512,
     m8: 0, ramp: new Int32Array(NCLS * 64 * 3), gainc: new Int32Array(NCLS), shiftc: new Int32Array(NCLS),
@@ -346,7 +358,9 @@ function buildTexture(st) {
     for (let c = 0; c < NLON; c++) {
       // the band edges wander a degree or two north and south along the belt
       const lw = l + (((vn(c, r, 16, 6, s + 31) - 128) * 30) >> 7) + (((vn(c, r, 4, 2, s + 32) - 128) * 12) >> 7);
-      const base = baseAt(lw);
+      // each belt is darker over some longitudes than others: one or two waves round the planet
+      const lk = LONG[cl * 2];
+      const base = baseAt(lw) + ((SIN[(c * lk * 8 + (hash(k, 7, s) & 1023)) & 1023] * LONG[cl * 2 + 1]) >> 14);
       let v;
       if (cl === POLAR) {
         v = base + (((vn(c, r, 8, 2, s + 11) - 128) * amp) >> 7) + (((vn(c, r, 4, 1, s + 12) - 128) * amp) >> 8);
@@ -468,16 +482,6 @@ export function setup(params) {
   st.built = true;
 }
 
-function pickEpoch(st) {
-  const h = hash(st.ep, 77, st.seed);
-  st.tS = ((h & 255) - 128) * 56; // a8: about +-10 degrees of Sun
-  st.tT = (((h >>> 8) & 255) - 128) * 40; // about +-7 degrees of tilt
-  st.tR = (((h >>> 16) & 255) - 128) * 52; // about +-9 degrees of roll
-  const h2 = hash(st.ep, 78, st.seed);
-  st.tX = (h2 & 255) - 128; // sixteenths of an eighth of a LED
-  st.tY = (((h2 >>> 8) & 255) - 128) * 10;
-}
-
 export function update(dt, input, params) {
   if (!params.st || !params.st.built) setup(params);
   const st = params.st;
@@ -502,25 +506,22 @@ export function update(dt, input, params) {
     st.k2s = t2;
     st.k3s = t3;
     st.k4s = t4;
-    st.nextEp = (t + 9000) >>> 0;
+    st.t0 = t;
   } else {
     st.k1s += (((t1 - st.k1s) * ms) / 300) | 0;
     st.k2s += (((t2 - st.k2s) * ms) / 300) | 0;
     st.k3s += (((t3 - st.k3s) * ms) / 300) | 0;
     st.k4s += (((t4 - st.k4s) * ms) / 300) | 0;
-    st.dS += (((st.tS - st.dS) * ms) / 4000) | 0;
-    st.dT += (((st.tT - st.dT) * ms) / 4000) | 0;
-    st.dR += (((st.tR - st.dR) * ms) / 4000) | 0;
-    st.dX += (((st.tX - st.dX) * ms) / 4000) | 0;
-    st.dY += (((st.tY - st.dY) * ms) / 4000) | 0;
   }
-  if (((t - st.nextEp) | 0) >= 0) {
-    st.ep++;
-    pickEpoch(st);
-    st.nextEp = (t + 8000 + (hash(st.ep, 79, st.seed) % 6000)) >>> 0;
-  }
+  // the spacecraft drifts, and the belts darken and fade, each on a slow wave of its own
+  const dt0 = (t - st.t0) >>> 0;
+  const wv = (j) => (SIN[((Math.imul(DK[j], dt0) >>> 20) + DPH[j]) & 1023] * DA[j]) >> 14;
+  const dS = wv(0) + DA[0];
+  const dT = wv(1);
+  const dR = wv(2);
+  for (let c = 0; c < NCLS; c++) st.wD[c] = (SIN[((Math.imul(WKK[c], dt0) >>> 20) + c * 131) & 1023] * WA[c]) >> 10;
   // the Sun: 12 to 140 degrees from behind you
-  let aS = 8738 + ((st.k1s * 93207) >> 12) + st.dS;
+  let aS = 8738 + ((st.k1s * 93207) >> 12) + dS;
   if (aS < 2200) aS = 2200;
   if (aS > 109000) aS = 109000;
   st.sx = cosA(aS);
@@ -528,7 +529,7 @@ export function update(dt, input, params) {
   st.e1x = -st.sy;
   st.e1y = st.sx;
   // your latitude above the equator
-  let aT = ((st.k2s * 728) >> 6) + st.dT;
+  let aT = ((st.k2s * 728) >> 6) + dT;
   if (aT > 51000) aT = 51000;
   if (aT < -51000) aT = -51000;
   st.cb = cosA(aT);
@@ -536,10 +537,10 @@ export function update(dt, input, params) {
   // the flattening seen from that latitude: 1/(1 - 0.0649 cos^2)
   const c2 = (st.cb * st.cb) >> 14;
   st.invb = Math.floor((16384 * 16384) / (16384 - ((c2 * 1063) >> 14)));
-  st.cr = cosA(st.dR);
-  st.sr = sinA(st.dR);
-  st.cx8 = 256 + (st.dX >> 4);
-  st.cy8 = 512 + (st.dY >> 4);
+  st.cr = cosA(dR);
+  st.sr = sinA(dR);
+  st.ex = 256 + wv(3);
+  st.re8 = RE8 + (wv(4) >> 4);
   // the Sun in screen terms for the moons' own shading
   st.ssx = st.sy;
   st.ssy = -((st.sx * st.sb) >> 14);
@@ -552,7 +553,7 @@ export function update(dt, input, params) {
     const j = c * 4 + (u < 0 ? 0 : 2);
     const au = u < 0 ? -u : u;
     st.gainc[c] = 256 + (((UNR[j] - 256) * au) >> 12);
-    st.shiftc[c] = (UNR[j + 1] * au) >> 12;
+    st.shiftc[c] = ((UNR[j + 1] * au) >> 12) + (st.wD[c] >> 4);
   }
   // the ramps for this mix of visible and methane light
   const m8 = st.m8;
@@ -611,12 +612,12 @@ export function update(dt, input, params) {
       const su = py;
       const sv = -((px * st.sb) >> 14);
       // to LED coordinates through the roll
-      const dx8 = (((su * st.cr - sv * st.sr) >> 14) * RE8) >> 14;
-      const dy8 = (((su * st.sr + sv * st.cr) >> 14) * RE8) >> 14;
+      const dx8 = (((su * st.cr - sv * st.sr) >> 14) * st.re8) >> 14;
+      const dy8 = (((su * st.sr + sv * st.cr) >> 14) * st.re8) >> 14;
       const ex = st.cx8 + dx8;
       const ey = st.cy8 - dy8;
       const mu0 = ps; // the Sun's height there
-      let half = ((rp * RE8) >> 14) * 3; // eighths
+      let half = ((rp * st.re8) >> 14) * 3; // eighths
       if (mu0 < 8000) half = (((half * 16384) / (mu0 < 2000 ? 2000 : mu0)) | 0) >> 1;
       half += 24;
       st.shX0[m] = (ex - half) >> 3;
@@ -642,22 +643,24 @@ export function draw(display, params) {
     const mv = st.mv[m];
     if (mu > -22000 && mu < 22000 && mv > -40000 && mv < 40000 && st.mvis[m] > 0) near.push(m);
   }
-  const step = (8 * 64 * 16384) / RE8 | 0;
+  const re8 = st.re8;
+  const step = (8 * 64 * 16384) / re8 | 0;
   const du = (step * cr) >> 14;
   const dv = -((step * sr) >> 14);
   for (let y = 0; y < H; y++) {
     const dy8 = st.cy8 - (y * 8 + 4);
     const dx80 = 4 - st.cx8;
     // U, V in Q20 of the radius, after the roll
-    let U = (((dx80 * cr + dy8 * sr) >> 8) * 16384) / RE8 | 0;
-    let V = (((-dx80 * sr + dy8 * cr) >> 8) * 16384) / RE8 | 0;
+    let U = (((dx80 * cr + dy8 * sr) >> 8) * 16384) / re8 | 0;
+    let V = (((-dx80 * sr + dy8 * cr) >> 8) * 16384) / re8 | 0;
     let shRow = 0;
     for (let m = 0; m < NMOON; m++) if (st.shOn[m] && y >= st.shY0[m] && y <= st.shY1[m]) shRow |= 1 << m;
     for (let x = 0; x < W; x++, U += du, V += dv) {
       const u = U >> 6;
       const v0 = V >> 6;
       const v = (v0 * invb) >> 14;
-      const ri = (u * u + v * v) >> 18;
+      // far from the planet the squares would overflow; nothing there but the moons
+      const ri = u > 20000 || u < -20000 || v > 20000 || v < -20000 ? 2048 : (u * u + v * v) >> 18;
       let r = 0, g = 0, b = 0;
       let planet = 0; // coverage, 0..256
       if (ri < 1060) {
@@ -689,7 +692,7 @@ export function draw(display, params) {
           tv = tv < 0 ? 0 : tv > 255 ? 255 : tv;
           const mi = mu0 >> 4;
           const shade = (SHV[mi] * (256 - m8) + ((SHM[mi] * LBM[z >> 4]) >> 8) * m8) >> 8;
-          let f = (shade * planet) >> 8;
+          let f = (((shade * planet) >> 8) * st.ex) >> 8;
           // moon shadows
           if (shRow) {
             for (let m = 0; m < NMOON; m++) {
@@ -735,7 +738,7 @@ export function draw(display, params) {
         if (mu0 < 0) mu0 = 0;
         const lit = (mu0 * st.mvis[m]) >> 8;
         const al = (lit * 230 + 26 * 256) >> 8; // a little earthshine of Jupiter on the night side
-        const k = (al * (st.mvis[m] > 0 ? 256 : 0)) >> 8;
+        const k = (al * st.ex) >> 8;
         let mr = (MC[m * 3] * k) >> 8, mg = (MC[m * 3 + 1] * k) >> 8, mb = (MC[m * 3 + 2] * k) >> 8;
         if (m8 > 0) {
           const lum = (mr * 77 + mg * 150 + mb * 29) >> 8;
