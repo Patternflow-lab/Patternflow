@@ -83,7 +83,8 @@ int32_t XC[FRAME_H];  // where the ribbon is in this row, Q8 LEDs
 int32_t HW[FRAME_H];  // its half width, Q8
 int32_t INV[FRAME_H];
 int32_t DEN[FRAME_H];  // how much water there is in this row
-int32_t LGT[FRAME_H];  // how much sun reaches this row
+int32_t LGT[FRAME_H];  // how much sun reaches the water in this row, after the clouds
+int32_t LBR[FRAME_H];  // how far the sun's edge has let the cliff light up in this row, before the clouds
 int32_t DG[17 * 33];  // where the clouds let the sun onto the cliff, a point every four LEDs, 0 to 255
 int32_t VG[33];  // the cloud field down the fall's column, a point every four rows
 int32_t RW[17];  // the DG row for the row being drawn
@@ -131,7 +132,7 @@ int gNext = 0, gStart = 0, gDur = 0, gAmp = 0;
 int sNext = 0, sStart = 0, sDur = 0, sAmp = 0;
 int nT = 1;
 int rockLit = 0, skyWarm = 128;
-int xi = 8192, mstr = 128, mwx = 2400, minv = 7000, mx = 0, mdx = 0, spw = 2400, spi = 7000;
+int xi = 8192, mstr = 128, mwx = 2400, minv = 7000, mx = 0, mdx = 0, spw = 2400, spi = 7000, cf = 0;
 
 static int CR = 0, CG = 0, CB = 0;
 
@@ -310,7 +311,7 @@ static void pushSample(int n) {
   const int n2 = nz1((uint32_t)n * 1138u, 42);
   const int n3 = nz1((uint32_t)n * 9300u, 43);
   const int n4 = nz1((uint32_t)n * 90u, 44);  // the breeze's own slow turning, a lull and a lean every minute or so
-  WR[n & 127] = wLean + (((n1 - 128) * wS) >> 8) + (((n2 - 128) * wS) >> 9) + (((n3 - 128) * wS) >> 10) + (((n4 - 128) * wS) >> 8) + g;
+  WR[n & 127] = wLean + (((n1 - 128) * wS) >> 8) + (((n2 - 128) * wS) >> 9) + (((n3 - 128) * wS) >> 10) + (((n4 - 128) * 80) >> 8) + g;
   // surges in the flow
   if (sDur == 0 && n >= sNext) {
     sStart = n;
@@ -374,6 +375,7 @@ void setup() {
   xi = 8192;
   mstr = 128;
   mwx = 2400;
+  cf = 0;
   minv = 7000;
   mx = 0;
   mdx = 0;
@@ -440,14 +442,16 @@ void update(float dt, const InputFrame& input) {
   else tm = 120 + ((s3 * 40) >> 7);
   tm += (SIN[(t * 61u >> 16) & 1023u] * 8) >> 14;
   tm += (SIN[(t * 97u >> 16) & 1023u] * 5) >> 14;
-  rockLit = 200 + (s3 > 0 ? (s3 * 55) >> 7 : (s3 * 200) >> 7);
+  rockLit = 200 + (s3 > 0 ? -((s3 * 100) >> 7) : (s3 * 200) >> 7);
   skyWarm = 80 + (((s3 + 128) * 170) >> 8);
   const int cphA = (int)(t * 4800u >> 16);  // a texel in three and a half seconds
   const int cphB = (int)(t * 6600u >> 16);
   const int cphC = (int)(t * 3000u >> 16);
   // clouds: two drifting fields, read every four LEDs. The sun lands on the cliff where they thin.
   const int thr = 128 - ((s3 * 54) >> 7);
-  for (int gy = 0; gy <= 32; gy++) {
+  const bool grid = (cf & 3) == 0;  // the clouds creep, so the field is read one frame in four
+  cf = (cf + 1) & 3;
+  for (int gy = 0; gy <= 32 && grid; gy++) {
     for (int gx = 0; gx <= 16; gx++) {
       const int n1 = samp2(gx * 900 + cphA + lean * 20, gy * 720 + cphC);
       const int n2 = samp2(gx * 1400 + 1024 - cphB + lean * 32, gy * 1100 + 4096 + (cphA >> 1));
@@ -466,13 +470,15 @@ void update(float dt, const InputFrame& input) {
     int cn = (100 - cv) * 8;
     cn = cn < 0 ? 0 : cn > 255 ? 255 : cn;
     LGT[y] = (lb * (256 - ((cn * 235) >> 8))) >> 8;
+    LBR[y] = lb;
   }
 
   // the rows: where the water is, how wide, how thick, and which bit of the streak table it reads
   for (int y = 0; y < FRAME_H; y++) RK[y] = 0;
-  const int hwBase = 170 + fa * 2;
+  const int hwBase = 150 + fa * 3;
   const int hwSlope = 6 + (fa >> 5);
   const int brk = ((256 - fa) * 3) >> 1;
+  const int dnf = fa + (fa < 156 ? ((156 - fa) * 100) >> 7 : 0);  // a thin fall still shines
   for (int i = 0; i < nT; i++) {
     const int a = Y0 + ((i * LEN) / nT);
     const int b = Y0 + (((i + 1) * LEN) / nT);
@@ -499,7 +505,7 @@ void update(float dt, const InputFrame& input) {
       const int hw = hwBase + ((d * hwSlope * 256) >> 8) + (fe > 256 ? ((fe - 256) * 3) : 0);
       HW[y] = hw;
       INV[y] = (1 << 24) / hw;
-      int dn = (fa * fe) >> 8;
+      int dn = (dnf * fe) >> 8;
       dn = (dn * (256 - ((d * brk) >> 8))) >> 8;
       dn = dn > 255 ? 255 : dn < 0 ? 0 : dn;
       if (b - y <= 8) dn = (dn * ((b - y) * 28 + 32)) >> 8;
@@ -584,8 +590,8 @@ void draw() {
     const int hw = HW[y];
     const int inv = INV[y];
     const int dn0 = DEN[y];
-    const int lr = (light * rockLit) >> 8;
-    int nzx = -1, nzv = 0, qx = -1, qv = 0;
+    const int lr = (LBR[y] * rockLit) >> 8;
+    int nzx = -1, nzv = 0, qx = -1, qv = 0, skx = -1, skv = 0;
     const int sp = SPS[y];
     int slo = 64, shi = -1;  // the columns a ledge's spray can reach in this row
     int vr = 0, vg = 0, vb = 0;  // and its colour in this row's light
@@ -621,10 +627,14 @@ void draw() {
     const int lsh = LSH[y];
     for (int x = 0; x < FRAME_W; x++) {
       int r, g, b;
-      if (y < RIM[x]) {
+      if (y < Y0 && y < RIM[x]) {  // no cliff top reaches below the lip's row
         // sky
         const int sy = y < 40 ? y : 39;
-        const int sn = 120 + (samp2(x * 70 + (mx >> 3), y * 150 + 2000) >> 1);
+        if ((x & 62) != skx) {
+          skx = x & 62;
+          skv = samp2(skx * 70 + (mx >> 3), y * 150 + 2000);
+        }
+        const int sn = 120 + (skv >> 1);
         r = (SKR[sy] * sn) >> 8;
         g = (SKG[sy] * sn) >> 8;
         b = (SKB[sy] * sn) >> 8;
@@ -656,10 +666,12 @@ void draw() {
           // glow on the rock
           if (a < 5120) {
             const int h = (HAL[a >> 7] * hdn) >> 9;
-            const int hr = (h * (96 + (lum >> 1))) >> 8;
-            r += hr;
-            g += (hr * 115) >> 8;
-            b += (hr * 28) >> 8;
+            if (h > 0) {
+              const int hr = (h * (96 + (lum >> 1))) >> 8;
+              r += hr;
+              g += (hr * 115) >> 8;
+              b += (hr * 28) >> 8;
+            }
           }
           if (rk == 2) {
             const int lo = (LDA[y] < LDB[y] ? LDA[y] : LDB[y]) - 512;
