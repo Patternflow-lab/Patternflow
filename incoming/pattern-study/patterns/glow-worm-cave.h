@@ -13,13 +13,14 @@
 // of rock, the two colour ramps, the glow at the far end of the cave, and for
 // every pixel above the horizon where it lies on the arch of the roof) and
 // takes 55 KB of PFMem for the two colour maps and those pixel tables. A
-// frame walks four layers of hashed cells, about 800 cells, and for each
-// worm that is lit does one projection with a few divisions, then lays its
-// core and its pool of rock into the maps with two table reads a LED and a
-// bilinear read of the rock tile. The rock over the roof, the glow and the
-// river (the top half of the map read back upside down, shaken by two ripples)
-// are one pass each over the map. No libm call runs after setup() and nothing
-// is allocated.
+// frame walks four layers of hashed cells, a few hundred of them lit, and for
+// each worm that is lit does one projection with a few divisions, then lays
+// its pool of light into a map half the panel's size and its bright core into
+// the full-size maps. One pass over the roof reads the pools back with
+// bilinear weights, lays the rock tile over them in perspective and adds the
+// glow; the river is the top of the map read back upside down, shaken by two
+// ripples; one pass turns the maps into colour. No libm call runs after
+// setup() and nothing is allocated.
 
 #pragma once
 #include <Arduino.h>

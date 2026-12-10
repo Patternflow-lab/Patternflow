@@ -11,8 +11,8 @@
 // @matrix 64x128
 // @knobs Colony=-1..1, Hush=0..4, Stream=-1..1, Fed=0..1
 //
-// Knob 1: Colony. How many glow-worms the ceiling holds. At -1 a few dozen sit far apart in dark rock; at 0 about a hundred and twenty; at 1 they pack the roof in clouds and chains.
-// Knob 2: Hush. How often the cave is startled. At 0 nothing ever frightens the colony; at 2 a noise goes through about every twenty seconds; at 4 one comes every five and the dark has hardly lifted before the next.
+// Knob 1: Colony. How many glow-worms the ceiling holds. At -1 about thirty sit far apart in dark rock; at 0 about a hundred and eighty; at 1 about three hundred and sixty pack the roof, each with a smaller pool of light.
+// Knob 2: Hush. How quiet the colony is. At 0 every worm is lit and nothing frightens it; at 2 about a sixth are resting and a noise goes through about every twenty seconds; at 4 more than half are resting and a noise comes every five.
 // Knob 3: Stream. How fast the river takes the boat. At -1 it barely moves and the water is a still black glass; at 0 it glides; at 1 the lights rush past and the reflections tear into streaks.
 // Knob 4: Fed. How well fed the colony is. At 0 the worms are hungry, bright, with wide pools of lit rock; at 1 they are sated, small and dim.
 
