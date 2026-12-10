@@ -175,6 +175,22 @@ WALL[0] = 40;
 WALL[1] = 150;
 WALL[2] = 70;
 WALL[3] = 0;
+// puffs of brightness climbing the column, each its own width, speed, sign and side: a raised cosine
+const NPF = 10;
+const PGL = new Int32Array(H);
+const PGR = new Int32Array(H);
+const BUMP = new Int32Array(64);
+for (let i = 0; i < 64; i++) BUMP[i] = (16384 + SIN[(i * 8 + 256) & 1023]) >> 7;
+// a slow swell on the water, a gain at every corner of an 8 LED grid of 9 by 5, each two sines at frequencies picked once
+const NWN = 45;
+const WFQ = new Int32Array(NWN * 2);
+const WOF = new Int32Array(NWN * 2);
+for (let i = 0; i < NWN * 2; i++) {
+  WFQ[i] = 900 + (hash(i, 601, 7) % 4200);
+  WOF[i] = hash(i, 602, 7) & 1023;
+}
+const WGN = new Int32Array(NWN);
+const WRW = new Int32Array(9);
 // how much of the flame the water gives back, by rows below the surface
 const RFL = new Int32Array(NRF);
 for (let d = 0; d < NRF; d++) RFL[d] = Math.floor((140 * 50) / (50 + d * 7));
@@ -192,6 +208,7 @@ function newState() {
     evX: new Int32Array(NEV), evY: new Int32Array(NEV),
     ei: 0,
     rot1: 0, rot2: 0, rise1: 0, rise2: 0, pp: 0,
+    vx: 0, vh: 256, vw: 256, vb: 256, tvx: 0, tvh: 256, tvw: 256, tvb: 256,
     em: new Int32Array(NPX),
     fb: new Uint8Array(NRF * W * 3),
   };
@@ -206,6 +223,15 @@ export function setup(params) {
   st.tms = 30000 + (rnd() & 8191);
   for (let i = 0; i < NEV; i++) st.evT[i] = (st.tms - 100000) | 0;
   st.built = true;
+}
+
+// every spell stands a little differently: off to one side, taller or squat, fat or thin, brighter or dimmer
+function pick(st) {
+  const h = hash(st.evK, 31, st.seed);
+  st.tvx = ((h & 255) - 128) * 16;
+  st.tvh = 205 + ((h >>> 8) & 127);
+  st.tvw = 220 + ((h >>> 15) & 63);
+  st.tvb = 214 + ((h >>> 21) & 63);
 }
 
 function fire(st, t, kind) {
@@ -242,11 +268,20 @@ export function update(dt, input, params) {
     st.bkS = tbk;
     st.nextEv = (t + 9000 + (hash(1, 9, st.seed) % 3000)) >>> 0;
     fire(st, t - 30000, 0);
+    pick(st);
+    st.vx = st.tvx;
+    st.vh = st.tvh;
+    st.vw = st.tvw;
+    st.vb = st.tvb;
   } else {
     st.spS += ((tsp - st.spS) * ms / 300) | 0;
     st.fuS += ((tfu - st.fuS) * ms / 300) | 0;
     st.drS += ((tdr - st.drS) * ms / 300) | 0;
     st.bkS += ((tbk - st.bkS) * ms / 300) | 0;
+    st.vx += ((st.tvx - st.vx) * ms / 1500) | 0;
+    st.vh += ((st.tvh - st.vh) * ms / 1500) | 0;
+    st.vw += ((st.tvw - st.vw) * ms / 1500) | 0;
+    st.vb += ((st.tvb - st.vb) * ms / 1500) | 0;
   }
   const sp = st.spS >> 4;
   const fu = st.fuS >> 4;
@@ -256,10 +291,12 @@ export function update(dt, input, params) {
     if (st.mode === 0) {
       st.mode = 1;
       fire(st, t, 1);
+      pick(st);
       st.nextEv = (t + 18000 + (h % 22000)) >>> 0;
     } else {
       st.mode = 0;
       fire(st, t, 0);
+      pick(st);
       st.nextEv = (t + 14000 + (h % 20000) + ((fu * 40) | 0)) >>> 0;
     }
   }
@@ -287,7 +324,8 @@ const RQ = new Int32Array(H);
 const IRQ = new Int32Array(H);
 const X0 = new Int32Array(H);
 const X1 = new Int32Array(H);
-const VHT = new Int32Array(H);
+const VHL = new Int32Array(H);
+const VHS = new Int32Array(H);
 const OFR = new Int32Array(H);
 const FLO = new Int32Array(H);
 const AR1 = new Int32Array(H);
@@ -344,8 +382,8 @@ export function draw(display, params) {
   const dr = st.drS >> 4;
 
   // the flame's height and the pool's size from the knobs, between the two states
-  let hy = 34 + ((sp * 30) >> 8) + ((fu * 26) >> 8);
-  const hb = 22 + ((sp * 12) >> 8) + ((fu * 10) >> 8);
+  let hy = 30 + ((sp * 40) >> 8) + ((fu * 26) >> 8);
+  const hb = 27 + ((sp * 14) >> 8) + ((fu * 12) >> 8);
   let flare = 0;
   let flash = 0;
   for (let e = 0; e < NEV; e++) {
@@ -359,15 +397,18 @@ export function draw(display, params) {
   flash = flash > 256 ? 256 : flash;
   hy += (flare * 16) >> 8;
   let Hf = hy + (((hb - hy) * mv) >> 8);
-  const pul = (SIN[phase(t, 2711)] * 3 + SIN[phase(t, 1493)] * 2) >> 8;
+  const pul = (SIN[phase(t, 2711)] * 3 + SIN[phase(t, 1493)] * 2 + SIN[phase(t, 811)] * 2) >> 7;
   Hf += (Hf * pul) >> 12;
+  Hf = (Hf * st.vh) >> 8;
   if (Hf < 20) Hf = 20;
-  const ry = 2700 - ((sp * 1100) >> 8) + ((fu * 500) >> 8);
+  const ry = 3000 - ((sp * 1500) >> 8) + ((fu * 500) >> 8);
   const rty = (ry * (190 - (sp >> 2))) >> 8;
-  const rb = 1920 + sp;
+  const rb = 2250 + sp;
   const rtb = (rb * 92) >> 8;
-  const hot = 256 + ((fu * 40) >> 8) + ((flare * 50) >> 8) + ((flash * 120) >> 8) + ((mv * 90) >> 8);
-  const wander = (SIN[phase(t, 391)] * 5 + SIN[phase(t, 887)] * 3 + SIN[phase(t, 1531)] * 2) >> 6;
+  let hot = 256 + ((fu * 40) >> 8) + ((sp * 50) >> 8) + ((flare * 50) >> 8) + ((flash * 120) >> 8) + ((mv * 90) >> 8) + ((SIN[phase(t, 1777)] * 36 + SIN[phase(t, 4177)] * 24) >> 14);
+  hot = (hot * st.vb) >> 8;
+  const wander = (SIN[phase(t, 2311)] * 4 + SIN[phase(t, 3719)] * 3 + SIN[phase(t, 1213)] * 2) >> 6;
+  const sway = (SIN[phase(t, 3137)] * 3 + SIN[phase(t, 1913)] * 2 + SIN[phase(t, 5011)]) >> 6;
   const pa = (((700 + sp * 3) * na) + (150 * mv)) >> 8;
   const pp = (st.pp / 1000) | 0;
   const tw = 10 + ((sp * 14) >> 8);
@@ -389,6 +430,40 @@ export function draw(display, params) {
   const hcg = (70 * na + 80 * mv) >> 8;
   const hcb = (14 * na + 230 * mv) >> 8;
 
+  for (let h = 0; h <= WY; h++) {
+    PGL[h] = 256;
+    PGR[h] = 256;
+  }
+  for (let k = 0; k < NPF; k++) {
+    const hk = hash(k, 91, st.seed);
+    const per = 2600 + (hk & 2047);
+    const tt = (t + ((hk >>> 11) & 8191)) >>> 0;
+    const ep = Math.floor(tt / per);
+    const age = tt - ep * per;
+    const hj = hash(ep, k, st.seed + 9);
+    const env = SIN[((age * 512) / per) | 0] >> 6;
+    const A = ((((hj & 255) - 128) * 3 * env) >> 9);
+    const vel = 10 + ((hj >>> 8) & 15);
+    const hp = ((age * vel) / 1000) | 0;
+    const w = 6 + ((hj >>> 12) & 7) * 2;
+    const inv = ((64 * 256) / w) | 0;
+    const bias = (((((hj >>> 16) & 255) - 128) * 3) >> 1);
+    const AL = (A * (256 + bias)) >> 8;
+    const AR = (A * (256 - bias)) >> 8;
+    const lo = hp - w + 1 < 0 ? 0 : hp - w + 1;
+    const hi = hp + w - 1 > WY ? WY : hp + w - 1;
+    for (let h = lo; h <= hi; h++) {
+      const d = h > hp ? h - hp : hp - h;
+      const bm = BUMP[(d * inv) >> 8];
+      PGL[h] += (AL * bm) >> 8;
+      PGR[h] += (AR * bm) >> 8;
+    }
+  }
+
+  for (let i = 0; i < NWN; i++) {
+    WGN[i] = 256 + ((SIN[(phase(t, WFQ[i * 2]) + WOF[i * 2]) & 1023] * 90 + SIN[(phase(t, WFQ[i * 2 + 1]) + WOF[i * 2 + 1]) & 1023] * 50) >> 14);
+  }
+
   // each row of the column: where its middle is, how wide, how bright, and where to read the texture
   for (let y = 0; y < H; y++) {
     if (y > WY) {
@@ -405,10 +480,11 @@ export function draw(display, params) {
     const rbv = rtb + (((rb - rtb) * RSB[s]) >> 8);
     let R = ryv + (((rbv - ryv) * mv) >> 8);
     if (s > 256) R += ((s - 256) * R) >> 9;
+    R = (R * st.vw) >> 8;
     if (R < 256) R = 256;
-    const lean = (((dr * ((sn * sn) >> 8)) * 14) >> 8);
+    const lean = (((dr * ((sn * sn) >> 8)) * 18) >> 8) + ((sway * ((sn * sn) >> 8)) >> 8);
     const prec = (((SIN[(pp - h * 9) & 1023] * pa) >> 14) * sn) >> 8;
-    let cx = (32 << 8) + wander + lean + prec;
+    let cx = (32 << 8) + wander + st.vx + ((dr * 1200) >> 8) + lean + prec;
     cx = cx < (6 << 8) ? (6 << 8) : cx > (57 << 8) ? (57 << 8) : cx;
     CXQ[y] = cx;
     RQ[y] = R;
@@ -419,20 +495,27 @@ export function draw(display, params) {
     X0[y] = a0 < 0 ? 0 : a0;
     X1[y] = a1 > W - 1 ? W - 1 : a1;
     const vf = (VFY[s] * na + VFB[s] * mv) >> 8;
-    VHT[y] = (vf * hot) >> 8;
+    const gl = PGL[h] < 60 ? 60 : PGL[h] > 520 ? 520 : PGL[h];
+    const gr = PGR[h] < 60 ? 60 : PGR[h] > 520 ? 520 : PGR[h];
+    const vb0 = (vf * hot) >> 8;
+    const vhl = (vb0 * gl) >> 8;
+    const vhr = (vb0 * gr) >> 8;
+    VHL[y] = vhl;
+    VHS[y] = X1[y] >= X0[y] ? (((vhr - vhl) << 8) / (X1[y] - X0[y] + 1)) | 0 : 0;
     OFR[y] = (OFS[s] * na) >> 8;
     FLO[y] = FLR[s];
     AR1[y] = rot1 + tw * h;
     AR2[y] = rot2 + 2 * tw * h + 800;
     VR1[y] = h * 7 - rise1;
     VR2[y] = h * 13 - rise2;
-    const hr = (vf * R) >> 11;
+    const hr = (((vf * R) >> 11) * ((gl + gr) >> 1)) >> 8;
     HR[y] = hr > 255 ? 255 : hr;
   }
 
   // the pool on the water, and the splash of fresh fuel and the shock of a breakdown
   const bx = CXQ[WY];
-  const rpx = ((RQ[WY] * 300) >> 8) + (fu << 2);
+  let rpx = ((RQ[WY] * 300) >> 8) + (fu << 2);
+  rpx += (SIN[phase(t, 2017)] * rpx) >> 16;
   const rrx = (rpx * na + (1920 * mv)) >> 8;
   ring(em, bx, WY << 8, rrx, rrx >> 2, 150 + (fu >> 2) + ((mv * 40) >> 8), (t >> 3) & 1023, (230 * na + 60 * mv) >> 8, (150 * na + 150 * mv) >> 8, (40 * na + 255 * mv) >> 8);
   const tx = CXQ[(WY - Hf) < 0 ? 0 : WY - Hf];
@@ -489,7 +572,8 @@ export function draw(display, params) {
       const x1 = X1[y];
       const irq = IRQ[y];
       const cxq = CXQ[y];
-      const vht = VHT[y];
+      const vhl = VHL[y];
+      const vhs = VHS[y];
       const ofr = OFR[y];
       const flo = FLO[y];
       const ar1 = AR1[y];
@@ -522,7 +606,8 @@ export function draw(display, params) {
           let nzm = flo + ((nzc * (256 - flo)) >> 8) + ((ARM[((((a + ar1) * 2) >> 3)) & 255] * armamt) >> 8);
           nzm = nzm > 255 ? 255 : nzm;
           const v = nzm - ofr;
-          if (v > 0) {
+          if (v > 0 && au < 384) {
+            const vht = vhl + ((vhs * (x - x0)) >> 8);
             let T = (((v * PROF[au]) >> 8) * vht) >> 8;
             T = T > 255 ? 255 : T;
             const c = COL[T];
@@ -551,13 +636,18 @@ export function draw(display, params) {
     } else {
       const dd = y - WY;
       const refl = RFL[dd - 1];
+      const wb = (dd - 1) >> 3;
+      const wf = ((dd - 1) & 7) << 5;
+      for (let i = 0; i < 9; i++) WRW[i] = WGN[wb * 9 + i] + (((WGN[wb * 9 + 9 + i] - WGN[wb * 9 + i]) * wf) >> 8);
       for (let x = 0; x < W; x++) {
         const sh = (SIN[(x * 37 + dd * 83 + (t >> 4)) & 1023] * dd) >> 18;
         let xs = x + sh;
         xs = xs < 0 ? 0 : xs > W - 1 ? W - 1 : xs;
         const o = ((WY - dd - (WY - NRF + 1)) * W + xs) * 3;
         const md = 224 + (SIN[(dd * 61 + x * 9 - (t >> 3)) & 1023] >> 9);
-        const rf = (refl * md) >> 8;
+        const wx = x >> 3;
+        const wg = WRW[wx] + (((WRW[wx + 1] - WRW[wx]) * ((x & 7) << 5)) >> 8);
+        const rf = (((refl * md) >> 8) * wg) >> 8;
         let r = (fb[o] * rf) >> 8;
         let g = (fb[o + 1] * rf) >> 8;
         let b = (fb[o + 2] * rf) >> 8;

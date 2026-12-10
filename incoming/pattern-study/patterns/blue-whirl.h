@@ -68,6 +68,10 @@ static int16_t ARM[256];
 static int16_t HALO[64];
 static int16_t WALL[4];
 static int16_t RFL[NRF];
+constexpr int NPF = 10;   // puffs of brightness climbing the column
+constexpr int NWN = 45;   // corners of the swell's grid on the water, 9 by 5
+static int16_t BUMP[64];
+static int WFQ[NWN * 2], WOF[NWN * 2];
 
 static uint32_t rs = 1u;
 static uint32_t rnd() {
@@ -187,6 +191,11 @@ static void buildTables() {
   WALL[2] = 70;
   WALL[3] = 0;
   for (int d = 0; d < NRF; d++) RFL[d] = (int16_t)((140 * 50) / (50 + d * 7));
+  for (int i = 0; i < 64; i++) BUMP[i] = (int16_t)((16384 + SIN[(i * 8 + 256) & 1023]) >> 7);
+  for (int i = 0; i < NWN * 2; i++) {
+    WFQ[i] = 900 + (int)(hashv(i, 601, 7) % 4200u);
+    WOF[i] = (int)(hashv(i, 602, 7) & 1023u);
+  }
   tabled = true;
 }
 
@@ -200,6 +209,7 @@ static uint32_t nextEv = 0u;
 static int evK = 0, ei = 0;
 static int32_t evT[NEV], evKind[NEV], evId[NEV];
 static int rot1 = 0, rot2 = 0, rise1 = 0, rise2 = 0, ppAcc = 0;
+static int vx = 0, vh = 256, vw = 256, vb = 256, tvx = 0, tvh = 256, tvw = 256, tvb = 256;
 
 void setup() {
   buildTables();
@@ -236,7 +246,18 @@ void setup() {
   evK = 0;
   ei = 0;
   rot1 = rot2 = rise1 = rise2 = ppAcc = 0;
+  vx = tvx = 0;
+  vh = tvh = vw = tvw = vb = tvb = 256;
   built = true;
+}
+
+// every spell stands a little differently: off to one side, taller or squat, fat or thin, brighter or dimmer
+static void pick() {
+  const uint32_t h = hashv(evK, 31, seedv);
+  tvx = ((int)(h & 255u) - 128) * 16;
+  tvh = 205 + (int)((h >> 8) & 127u);
+  tvw = 220 + (int)((h >> 15) & 63u);
+  tvb = 214 + (int)((h >> 21) & 63u);
 }
 
 static void fire(uint32_t t, int kind) {
@@ -273,11 +294,20 @@ void update(float dt, const InputFrame& input) {
     bkS = tbk;
     nextEv = t + 9000u + (hashv(1, 9, seedv) % 3000u);
     fire(t - 30000u, 0);
+    pick();
+    vx = tvx;
+    vh = tvh;
+    vw = tvw;
+    vb = tvb;
   } else {
     spS += ((tsp - spS) * ms) / 300;
     fuS += ((tfu - fuS) * ms) / 300;
     drS += ((tdr - drS) * ms) / 300;
     bkS += ((tbk - bkS) * ms) / 300;
+    vx += ((tvx - vx) * ms) / 1500;
+    vh += ((tvh - vh) * ms) / 1500;
+    vw += ((tvw - vw) * ms) / 1500;
+    vb += ((tvb - vb) * ms) / 1500;
   }
   const int sp = spS >> 4;
   const int fu = fuS >> 4;
@@ -286,10 +316,12 @@ void update(float dt, const InputFrame& input) {
     if (mode == 0) {
       mode = 1;
       fire(t, 1);
+      pick();
       nextEv = t + 18000u + (h % 22000u);
     } else {
       mode = 0;
       fire(t, 0);
+      pick();
       nextEv = t + 14000u + (h % 20000u) + (uint32_t)(fu * 40);
     }
   }
@@ -314,7 +346,9 @@ void update(float dt, const InputFrame& input) {
 }
 
 // ---- drawing
-static int CXQ[H], RQ[H], IRQ[H], X0[H], X1[H], VHT[H], OFR[H], FLO[H];
+static int CXQ[H], RQ[H], IRQ[H], X0[H], X1[H], VHL[H], VHS[H], OFR[H], FLO[H];
+static int PGL[H], PGR[H];
+static int WGN[NWN], WRW[9];
 static int AR1[H], AR2[H], VR1[H], VR2[H], HR[H];
 static int COL[256];
 static int PROF[384];
@@ -365,8 +399,8 @@ void draw() {
   const int fu = fuS >> 4;
   const int dr = drS >> 4;
 
-  int hy = 34 + ((sp * 30) >> 8) + ((fu * 26) >> 8);
-  const int hb = 22 + ((sp * 12) >> 8) + ((fu * 10) >> 8);
+  int hy = 30 + ((sp * 40) >> 8) + ((fu * 26) >> 8);
+  const int hb = 27 + ((sp * 14) >> 8) + ((fu * 12) >> 8);
   int flare = 0;
   int flash = 0;
   for (int e = 0; e < NEV; e++) {
@@ -380,15 +414,18 @@ void draw() {
   flash = flash > 256 ? 256 : flash;
   hy += (flare * 16) >> 8;
   int Hf = hy + (((hb - hy) * mv) >> 8);
-  const int pul = (SIN[phase(t, 2711)] * 3 + SIN[phase(t, 1493)] * 2) >> 8;
+  const int pul = (SIN[phase(t, 2711)] * 3 + SIN[phase(t, 1493)] * 2 + SIN[phase(t, 811)] * 2) >> 7;
   Hf += (Hf * pul) >> 12;
+  Hf = (Hf * vh) >> 8;
   if (Hf < 20) Hf = 20;
-  const int ry = 2700 - ((sp * 1100) >> 8) + ((fu * 500) >> 8);
+  const int ry = 3000 - ((sp * 1500) >> 8) + ((fu * 500) >> 8);
   const int rty = (ry * (190 - (sp >> 2))) >> 8;
-  const int rb = 1920 + sp;
+  const int rb = 2250 + sp;
   const int rtb = (rb * 92) >> 8;
-  const int hot = 256 + ((fu * 40) >> 8) + ((flare * 50) >> 8) + ((flash * 120) >> 8) + ((mv * 90) >> 8);
-  const int wander = (SIN[phase(t, 391)] * 5 + SIN[phase(t, 887)] * 3 + SIN[phase(t, 1531)] * 2) >> 6;
+  int hot = 256 + ((fu * 40) >> 8) + ((sp * 50) >> 8) + ((flare * 50) >> 8) + ((flash * 120) >> 8) + ((mv * 90) >> 8) + ((SIN[phase(t, 1777)] * 36 + SIN[phase(t, 4177)] * 24) >> 14);
+  hot = (hot * vb) >> 8;
+  const int wander = (SIN[phase(t, 2311)] * 4 + SIN[phase(t, 3719)] * 3 + SIN[phase(t, 1213)] * 2) >> 6;
+  const int sway = (SIN[phase(t, 3137)] * 3 + SIN[phase(t, 1913)] * 2 + SIN[phase(t, 5011)]) >> 6;
   const int pa = (((700 + sp * 3) * na) + (150 * mv)) >> 8;
   const int pp = ppAcc / 1000;
   const int tw = 10 + ((sp * 14) >> 8);
@@ -409,6 +446,40 @@ void draw() {
   const int hcg = (70 * na + 80 * mv) >> 8;
   const int hcb = (14 * na + 230 * mv) >> 8;
 
+  for (int i = 0; i < NWN; i++) {
+    WGN[i] = 256 + ((SIN[(phase(t, (uint32_t)WFQ[i * 2]) + WOF[i * 2]) & 1023] * 90 + SIN[(phase(t, (uint32_t)WFQ[i * 2 + 1]) + WOF[i * 2 + 1]) & 1023] * 50) >> 14);
+  }
+
+  for (int h = 0; h <= WY; h++) {
+    PGL[h] = 256;
+    PGR[h] = 256;
+  }
+  for (int k = 0; k < NPF; k++) {
+    const uint32_t hk = hashv(k, 91, seedv);
+    const uint32_t per = 2600u + (hk & 2047u);
+    const uint32_t tt = t + ((hk >> 11) & 8191u);
+    const uint32_t ep = tt / per;
+    const int age = (int)(tt - ep * per);
+    const uint32_t hj = hashv((int)ep, k, seedv + 9);
+    const int env = SIN[(age * 512) / (int)per] >> 6;
+    const int A = ((((int)(hj & 255u) - 128) * 3 * env) >> 9);
+    const int vel = 10 + (int)((hj >> 8) & 15u);
+    const int hp = (age * vel) / 1000;
+    const int w = 6 + (int)((hj >> 12) & 7u) * 2;
+    const int inv = (64 * 256) / w;
+    const int bias = (((((int)((hj >> 16) & 255u)) - 128) * 3) >> 1);
+    const int AL = (A * (256 + bias)) >> 8;
+    const int AR = (A * (256 - bias)) >> 8;
+    const int lo = hp - w + 1 < 0 ? 0 : hp - w + 1;
+    const int hi = hp + w - 1 > WY ? WY : hp + w - 1;
+    for (int h = lo; h <= hi; h++) {
+      const int d = h > hp ? h - hp : hp - h;
+      const int bm = BUMP[(d * inv) >> 8];
+      PGL[h] += (AL * bm) >> 8;
+      PGR[h] += (AR * bm) >> 8;
+    }
+  }
+
   for (int y = 0; y < H; y++) {
     if (y > WY) {
       HR[y] = 0;
@@ -424,10 +495,11 @@ void draw() {
     const int rbv = rtb + (((rb - rtb) * RSB[s]) >> 8);
     int R = ryv + (((rbv - ryv) * mv) >> 8);
     if (s > 256) R += ((s - 256) * R) >> 9;
+    R = (R * vw) >> 8;
     if (R < 256) R = 256;
-    const int lean = ((dr * ((sn * sn) >> 8)) * 14) >> 8;
+    const int lean = (((dr * ((sn * sn) >> 8)) * 18) >> 8) + ((sway * ((sn * sn) >> 8)) >> 8);
     const int prec = (((SIN[(pp - h * 9) & 1023] * pa) >> 14) * sn) >> 8;
-    int cx = (32 << 8) + wander + lean + prec;
+    int cx = (32 << 8) + wander + vx + ((dr * 1200) >> 8) + lean + prec;
     cx = cx < (6 << 8) ? (6 << 8) : cx > (57 << 8) ? (57 << 8) : cx;
     CXQ[y] = cx;
     RQ[y] = R;
@@ -438,19 +510,26 @@ void draw() {
     X0[y] = a0 < 0 ? 0 : a0;
     X1[y] = a1 > W - 1 ? W - 1 : a1;
     const int vf = (VFY[s] * na + VFB[s] * mv) >> 8;
-    VHT[y] = (vf * hot) >> 8;
+    const int gl = PGL[h] < 60 ? 60 : PGL[h] > 520 ? 520 : PGL[h];
+    const int gr = PGR[h] < 60 ? 60 : PGR[h] > 520 ? 520 : PGR[h];
+    const int vb0 = (vf * hot) >> 8;
+    const int vhl = (vb0 * gl) >> 8;
+    const int vhr = (vb0 * gr) >> 8;
+    VHL[y] = vhl;
+    VHS[y] = X1[y] >= X0[y] ? ((vhr - vhl) * 256) / (X1[y] - X0[y] + 1) : 0;
     OFR[y] = (OFS[s] * na) >> 8;
     FLO[y] = FLR[s];
     AR1[y] = rotA1 + tw * h;
     AR2[y] = rotA2 + 2 * tw * h + 800;
     VR1[y] = h * 7 - riseA1;
     VR2[y] = h * 13 - riseA2;
-    const int hr = (vf * R) >> 11;
+    const int hr = (((vf * R) >> 11) * ((gl + gr) >> 1)) >> 8;
     HR[y] = hr > 255 ? 255 : hr;
   }
 
   const int bx = CXQ[WY];
-  const int rpx = ((RQ[WY] * 300) >> 8) + (fu << 2);
+  int rpx = ((RQ[WY] * 300) >> 8) + (fu << 2);
+  rpx += (SIN[phase(t, 2017)] * rpx) >> 16;
   const int rrx = (rpx * na + (1920 * mv)) >> 8;
   ring(bx, WY << 8, rrx, rrx >> 2, 150 + (fu >> 2) + ((mv * 40) >> 8), (int)((t >> 3) & 1023u), (230 * na + 60 * mv) >> 8, (150 * na + 150 * mv) >> 8, (40 * na + 255 * mv) >> 8);
   const int tx = CXQ[(WY - Hf) < 0 ? 0 : WY - Hf];
@@ -505,7 +584,8 @@ void draw() {
       const int x1 = X1[y];
       const int irq = IRQ[y];
       const int cxq = CXQ[y];
-      const int vht = VHT[y];
+      const int vhl = VHL[y];
+      const int vhs = VHS[y];
       const int ofr = OFR[y];
       const int flo = FLO[y];
       const int ar1 = AR1[y];
@@ -538,7 +618,8 @@ void draw() {
           int nzm = flo + ((nzc * (256 - flo)) >> 8) + ((ARM[(((a + ar1) * 2) >> 3) & 255] * armamt) >> 8);
           nzm = nzm > 255 ? 255 : nzm;
           const int v = nzm - ofr;
-          if (v > 0) {
+          if (v > 0 && au < 384) {
+            const int vht = vhl + ((vhs * (x - x0)) >> 8);
             int T = (((v * PROF[au]) >> 8) * vht) >> 8;
             T = T > 255 ? 255 : T;
             const int c = COL[T];
@@ -567,13 +648,18 @@ void draw() {
     } else {
       const int dd = y - WY;
       const int refl = RFL[dd - 1];
+      const int wb = (dd - 1) >> 3;
+      const int wf = ((dd - 1) & 7) << 5;
+      for (int i = 0; i < 9; i++) WRW[i] = WGN[wb * 9 + i] + (((WGN[wb * 9 + 9 + i] - WGN[wb * 9 + i]) * wf) >> 8);
       for (int x = 0; x < W; x++) {
         const int sh = (SIN[(x * 37 + dd * 83 + (int)(t >> 4)) & 1023] * dd) >> 18;
         int xs = x + sh;
         xs = xs < 0 ? 0 : xs > W - 1 ? W - 1 : xs;
         const int o = ((WY - dd - (WY - NRF + 1)) * W + xs) * 3;
         const int md = 224 + (SIN[(dd * 61 + x * 9 - (int)(t >> 3)) & 1023] >> 9);
-        const int rf = (refl * md) >> 8;
+        const int wx = x >> 3;
+        const int wg = WRW[wx] + (((WRW[wx + 1] - WRW[wx]) * ((x & 7) << 5)) >> 8);
+        const int rf = (((refl * md) >> 8) * wg) >> 8;
         int r = ((int)fb[o] * rf) >> 8;
         int g = ((int)fb[o + 1] * rf) >> 8;
         int b = ((int)fb[o + 2] * rf) >> 8;
