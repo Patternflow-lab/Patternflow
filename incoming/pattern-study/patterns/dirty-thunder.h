@@ -193,7 +193,7 @@ static void buildTables() {
   for (int y = 0; y < 64; y++) {
     for (int x = 0; x < 64; x++) HZT[y * 64 + x] = (uint8_t)((vn(x, y, 8, 8, 31, 8, 8) * 5 + vn(x, y, 4, 4, 32, 16, 16) * 3) >> 3);
   }
-  for (int y = 0; y < 128; y++) HENV[y] = (uint16_t)(y < 30 ? 90 + ((y * 166) / 30) : 256);
+  for (int y = 0; y < 128; y++) HENV[y] = (uint16_t)(y < 30 ? 90 + ((y * 166) / 30) : y < 76 ? 256 : (256 - (y - 76) * 6 > 96 ? 256 - (y - 76) * 6 : 96));
   {
     static int tmp[1024];
     int mn = 255;
@@ -790,9 +790,9 @@ void draw() {
           const int lbm = (lb * gm) >> 8;
           const int tgm = (tgv * gm) >> 8;
           const int mom = (((mo * (150 + (g >> 1))) >> 8) * mw) >> 8;
-          const int cr = cl255(AMr + ((lbm * fmR) >> 8) + ((tgm * (ffR + hoR)) >> 8) + ((mom * 84) >> 8));
-          const int cg = cl255(AMg + ((lbm * fmG) >> 8) + ((tgm * (ffG + hoG)) >> 8) + ((mom * 100) >> 8));
-          const int cb = cl255(AMb + ((lbm * fmB) >> 8) + ((tgm * (ffB + hoB)) >> 8) + ((mom * 140) >> 8));
+          const int cr = cl255(AMr + ((lbm * fmR) >> 8) + ((tgm * (ffR + hoR)) >> 8) + ((mom * 120) >> 8));
+          const int cg = cl255(AMg + ((lbm * fmG) >> 8) + ((tgm * (ffG + hoG)) >> 8) + ((mom * 140) >> 8));
+          const int cb = cl255(AMb + ((lbm * fmB) >> 8) + ((tgm * (ffB + hoB)) >> 8) + ((mom * 190) >> 8));
           const int w = (a * (256 - cv)) >> 8;
           const int k = (row + x) * 3;
           ACC[k] += (int16_t)((cr * w) >> 8);

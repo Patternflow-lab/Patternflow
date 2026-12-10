@@ -118,7 +118,7 @@ for (let ri = 0; ri < 64; ri++) {
 const HZT = new Uint8Array(64 * 64);
 const HENV = new Int32Array(128);
 for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) HZT[y * 64 + x] = (vn(x, y, 8, 8, 31, 8, 8) * 5 + vn(x, y, 4, 4, 32, 16, 16) * 3) >> 3;
-for (let y = 0; y < 128; y++) HENV[y] = y < 30 ? 90 + (((y * 166) / 30) | 0) : 256;
+for (let y = 0; y < 128; y++) HENV[y] = y < 30 ? 90 + (((y * 166) / 30) | 0) : y < 76 ? 256 : Math.max(96, 256 - (y - 76) * 6);
 const SQT = new Uint8Array(5601);
 for (let v = 0; v <= 5600; v++) SQT[v] = isqrt(v);
 // grain that roughens the edge of a billow: a 32 by 32 tile of three-octave value noise, wrapped
@@ -788,9 +788,9 @@ export function draw(display, params) {
           const lbm = (lb * gm) >> 8;
           const tgm = (tgv * gm) >> 8;
           const mom = (((mo * (150 + (g >> 1))) >> 8) * mw) >> 8;
-          const cr = cl255(AMr + ((lbm * fmR) >> 8) + ((tgm * (ffR + hoR)) >> 8) + ((mom * 84) >> 8));
-          const cg = cl255(AMg + ((lbm * fmG) >> 8) + ((tgm * (ffG + hoG)) >> 8) + ((mom * 100) >> 8));
-          const cb = cl255(AMb + ((lbm * fmB) >> 8) + ((tgm * (ffB + hoB)) >> 8) + ((mom * 140) >> 8));
+          const cr = cl255(AMr + ((lbm * fmR) >> 8) + ((tgm * (ffR + hoR)) >> 8) + ((mom * 120) >> 8));
+          const cg = cl255(AMg + ((lbm * fmG) >> 8) + ((tgm * (ffG + hoG)) >> 8) + ((mom * 140) >> 8));
+          const cb = cl255(AMb + ((lbm * fmB) >> 8) + ((tgm * (ffB + hoB)) >> 8) + ((mom * 190) >> 8));
           const w = (a * (256 - cv)) >> 8;
           const k = (row + x) * 3;
           ACC[k] += (cr * w) >> 8;
