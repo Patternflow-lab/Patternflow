@@ -161,12 +161,16 @@ function vnoise(x, y, cells, seed) {
   const bot = c * 256 + (d - c) * fx;
   return (top * 256 + (bot - top) * fy) >> 16;
 }
+// pulled apart round the middle so the smoke has clear patches and dense ones
+function clamp8(v) {
+  return v < 0 ? 0 : v > 255 ? 255 : v;
+}
 const FA = new Uint8Array(64 * 64);
 const FB = new Uint8Array(64 * 64);
 for (let y = 0; y < 64; y++) {
   for (let x = 0; x < 64; x++) {
-    FA[y * 64 + x] = (vnoise(x, y, 4, 11) * 170 + vnoise(x, y, 8, 12) * 85) >> 8;
-    FB[y * 64 + x] = (vnoise(x, y, 4, 21) * 170 + vnoise(x, y, 16, 22) * 85) >> 8;
+    FA[y * 64 + x] = clamp8(((((vnoise(x, y, 4, 11) * 170 + vnoise(x, y, 8, 12) * 85) >> 8) - 128) * 9 >> 2) + 128);
+    FB[y * 64 + x] = clamp8(((((vnoise(x, y, 4, 21) * 170 + vnoise(x, y, 16, 22) * 85) >> 8) - 128) * 9 >> 2) + 128);
   }
 }
 
@@ -192,6 +196,7 @@ function retune(st, i, t) {
   const h = hash(st.evK, 40 + i, st.seed);
   st.scT[i] = ((h >>> 8) % 8001) - 4000;
   st.scN[i] = (t + 8000 + (h % 17000)) >>> 0;
+  st.cT[i] = ((h >>> 5) & 1) !== 0 ? 256 : 0; // which of the rig's two colours the head takes up next
 }
 // the wash of a hit: warm, cool or plain white
 const WCOL = [255, 236, 205, 205, 226, 255, 255, 255, 255];
@@ -229,6 +234,8 @@ function newState() {
     scX: new Int32Array(NF),
     scT: new Int32Array(NF),
     scN: new Uint32Array(NF),
+    cf: new Int32Array(NF),
+    cT: new Int32Array(NF),
     // per frame, from update to draw
     wash: 0,
     ambR: 0,
@@ -298,6 +305,7 @@ export function setup(params) {
   for (let i = 0; i < NF; i++) {
     retune(st, i, st.tms);
     st.scX[i] = st.scT[i];
+    st.cf[i] = st.cT[i];
   }
   st.built = true;
 }
@@ -387,6 +395,7 @@ export function update(dt, input, params) {
   for (let i = 0; i < NF; i++) {
     if (((t - st.scN[i]) | 0) >= 0) retune(st, i, t);
     st.scX[i] += ((st.scT[i] - st.scX[i]) * ms / 2500) | 0;
+    st.cf[i] += ((st.cT[i] - st.cf[i]) * ms / 2000) | 0;
   }
 
   // the energy of the set, 0..256, from three slow waves that do not line up
@@ -400,8 +409,8 @@ export function update(dt, input, params) {
   const pTilt2 = phase(t, 6091);
   const pCh = phase(t, 11677) + st.rwC[3];
   const dph = 60 + ((SIN[phase(t, 521)] * 100) >> 14) + st.rwC[1];
-  const hz = st.hzS + 1024 + ((SIN[phase(t, 107)] * 350) >> 14) + ((wash * 600) >> 8); // 0..2048 and more in a hit
-  const hzc = hz > 2300 ? 2300 : hz;
+  const hz = st.hzS + 1024 + ((SIN[phase(t, 107)] * 170) >> 14) + ((SIN[phase(t, 1013)] * 200) >> 14) + ((wash * 600) >> 8); // 0..2048 and more in a hit
+  const hzc = hz < 0 ? 0 : hz > 2300 ? 2300 : hz;
   const hs = st.rwC[5]; // how far the partner hue sits from the main
   const hbase = (((st.huS * 256) >> 10) + 150) & 255;
   let aim = st.aimS + ((SIN[phase(t, 211)] * 420) >> 14) + st.rwC[0];
@@ -453,7 +462,7 @@ export function update(dt, input, params) {
     st.lit[i] = a;
     st.lox[i] = oxq;
     st.loy[i] = oyq;
-    const hue = (hbase + ((i & 1) !== 0 ? hs : back ? 14 : 0) + ((i * 13) % 9) - 4 + ((SIN[phase(t, 241 + i * 53)] * 12) >> 14) + (lone ? (((st.dkH - 128) * dw) >> 10) : 0)) & 255;
+    const hue = (hbase + ((st.cf[i] * hs) >> 8) + (back ? 14 : 0) + ((i * 13) % 9) - 4 + ((SIN[phase(t, 241 + i * 53)] * 12) >> 14) + (lone ? (((st.dkH - 128) * dw) >> 10) : 0)) & 255;
     const cr = PR[hue];
     const cg = PG[hue];
     const cb = PB[hue];

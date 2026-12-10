@@ -64,6 +64,10 @@ static int INV8[256];
 static int16_t ALT[256];
 static int16_t ALR[64];
 static int16_t TONE[1024];
+// pulled apart round the middle so the smoke has clear patches and dense ones
+static inline int clamp8(int v) {
+  return v < 0 ? 0 : v > 255 ? 255 : v;
+}
 static uint8_t FA[64 * 64];
 static uint8_t FB[64 * 64];
 
@@ -179,8 +183,8 @@ static void buildTables() {
   }
   for (int y = 0; y < 64; y++) {
     for (int x = 0; x < 64; x++) {
-      FA[y * 64 + x] = (uint8_t)((vnoise(x, y, 4, 11) * 170 + vnoise(x, y, 8, 12) * 85) >> 8);
-      FB[y * 64 + x] = (uint8_t)((vnoise(x, y, 4, 21) * 170 + vnoise(x, y, 16, 22) * 85) >> 8);
+      FA[y * 64 + x] = (uint8_t)clamp8(((((vnoise(x, y, 4, 11) * 170 + vnoise(x, y, 8, 12) * 85) >> 8) - 128) * 9 >> 2) + 128);
+      FB[y * 64 + x] = (uint8_t)clamp8(((((vnoise(x, y, 4, 21) * 170 + vnoise(x, y, 16, 22) * 85) >> 8) - 128) * 9 >> 2) + 128);
     }
   }
   tabled = true;
@@ -198,7 +202,7 @@ static int hitK = 0, htG = 256, htW = 256, wc0 = 255, wc1 = 236, wc2 = 205;
 static int dkMask = 0, dkX = 0, dkY = 0, dkH = 128, dkD = 120;
 static int rwC[6], rwT[6];
 static uint32_t rwN[6];
-static int scX[NF], scT[NF];
+static int scX[NF], scT[NF], cf[NF], cT[NF];
 static uint32_t scN[NF];
 static int washv = 0, ambR = 0, ambG = 0, ambB = 0;
 static int fxA = 0, fyA = 0, fxB = 0, fyB = 0;
@@ -233,6 +237,7 @@ static void retune(int i, uint32_t t) {
   const uint32_t h = hashv(evK, 40 + i, seedv);
   scT[i] = (int)((h >> 8) % 8001u) - 4000;
   scN[i] = t + 8000u + (h % 17000u);
+  cT[i] = ((h >> 5) & 1u) != 0u ? 256 : 0;  // which of the rig's two colours the head takes up next
 }
 // the wash of a hit: warm, cool or plain white
 static const int WCOL[9] = {255, 236, 205, 205, 226, 255, 255, 255, 255};
@@ -273,6 +278,7 @@ void setup() {
   for (int i = 0; i < NF; i++) {
     retune(i, tms);
     scX[i] = scT[i];
+    cf[i] = cT[i];
   }
   built = true;
 }
@@ -362,6 +368,7 @@ void update(float dt, const InputFrame& input) {
   for (int i = 0; i < NF; i++) {
     if ((int32_t)(t - scN[i]) >= 0) retune(i, t);
     scX[i] += ((scT[i] - scX[i]) * ms) / 2500;
+    cf[i] += ((cT[i] - cf[i]) * ms) / 2000;
   }
 
   // the energy of the set, 0..256, from three slow waves that do not line up
@@ -375,8 +382,8 @@ void update(float dt, const InputFrame& input) {
   const int pTilt2 = phase(t, 6091u);
   const int pCh = phase(t, 11677u) + rwC[3];
   const int dph = 60 + ((SIN[phase(t, 521u)] * 100) >> 14) + rwC[1];
-  const int hz = hzS + 1024 + ((SIN[phase(t, 107u)] * 350) >> 14) + ((wash * 600) >> 8);  // 0..2048 and more in a hit
-  const int hzc = hz > 2300 ? 2300 : hz;
+  const int hz = hzS + 1024 + ((SIN[phase(t, 107u)] * 170) >> 14) + ((SIN[phase(t, 1013u)] * 200) >> 14) + ((wash * 600) >> 8);  // 0..2048 and more in a hit
+  const int hzc = hz < 0 ? 0 : hz > 2300 ? 2300 : hz;
   const int hs = rwC[5];  // how far the partner hue sits from the main
   const int hbase = (((huS * 256) >> 10) + 150) & 255;
   int aim = aimS + ((SIN[phase(t, 211u)] * 420) >> 14) + rwC[0];
@@ -425,7 +432,7 @@ void update(float dt, const InputFrame& input) {
     lit[i] = a;
     lox[i] = oxq;
     loy[i] = oyq;
-    const int hue = (hbase + ((i & 1) != 0 ? hs : back ? 14 : 0) + ((i * 13) % 9) - 4 + ((SIN[phase(t, (uint32_t)(241 + i * 53))] * 12) >> 14) + (lone ? (((dkH - 128) * dw) >> 10) : 0)) & 255;
+    const int hue = (hbase + ((cf[i] * hs) >> 8) + (back ? 14 : 0) + ((i * 13) % 9) - 4 + ((SIN[phase(t, (uint32_t)(241 + i * 53))] * 12) >> 14) + (lone ? (((dkH - 128) * dw) >> 10) : 0)) & 255;
     tr_ += (int)PR[hue] * a;
     tg_ += (int)PG[hue] * a;
     tb_ += (int)PB[hue] * a;
