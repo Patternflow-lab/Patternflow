@@ -112,6 +112,7 @@ static const int CLH[6] = {1361, 2129, 1051, 1693, 1259, 2339};
 static uint8_t RB[H];
 static int16_t RWT[H];
 static int CPH[6], CPH2[6], CAM[6], COFF[6];
+static uint8_t CV[6 * W];  // each band's light across the panel, once a frame
 
 // every bird: where along the body it flies, how far from the middle of it, which way round, its wing beat
 static int16_t BS[NB];
@@ -468,6 +469,13 @@ void draw() {
     const int d = y > c0 ? y - c0 : c0 - y;
     RWT[y] = (int16_t)(d >= 8 ? 0 : 256 - d * 32);
   }
+  for (int b = 0; b < 6; b++)
+    for (int x = 0; x < W; x++) {
+      const int w1 = (((SIN[(CPH[b] + x * CLK[b]) & 1023] + 16384) >> 7) * CAM[b]) >> 8;
+      const int w2 = (SIN[(CPH2[b] - x * CLK2[b]) & 1023] + 16384) >> 7;
+      const int v = (w1 * (128 + (w2 >> 1))) >> 7;
+      CV[b * W + x] = (uint8_t)(v > 255 ? 255 : v);
+    }
   const int gcol = 256 - ((dq * 200) >> 8);
   const int starA = dq > 128 ? (dq - 128) * 2 : 0;
   for (int y = 0; y < H; y++) {
@@ -486,11 +494,7 @@ void draw() {
         g = g0 + ((gl * 70) >> 8);
         b = b0 + ((gl * 20) >> 8);
         if (cw > 0) {
-          const int w1 = (((SIN[(CPH[cb] + x * CLK[cb]) & 1023] + 16384) >> 7) * CAM[cb]) >> 8;
-          const int w2 = (SIN[(CPH2[cb] - x * CLK2[cb]) & 1023] + 16384) >> 7;
-          int v = (w1 * (128 + (w2 >> 1))) >> 7;
-          if (v > 255) v = 255;
-          const int c = (((v * cw) >> 8) * clw) >> 8;
+          const int c = (((CV[cb * W + x] * cw) >> 8) * clw) >> 8;
           r += (c * 150) >> 8;
           g += (c * 70) >> 8;
           b += (c * 60) >> 8;

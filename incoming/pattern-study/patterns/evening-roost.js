@@ -125,6 +125,7 @@ for (let y = 0; y < H; y++) {
 const CPH = new Int32Array(6);
 const CPH2 = new Int32Array(6);
 const CAM = new Int32Array(6);
+const CV = new Int32Array(6 * W); // each band's light across the panel, 0..255, once a frame
 
 function buildSky(dq) {
   // dq 0..256
@@ -443,6 +444,13 @@ export function draw(display, params) {
     const d = Math.abs(y - COFF[RB[y]]);
     RWT[y] = d >= 8 ? 0 : 256 - d * 32;
   }
+  for (let b = 0; b < 6; b++)
+    for (let x = 0; x < W; x++) {
+      const w1 = (((SIN[(CPH[b] + x * CLK[b]) & 1023] + 16384) >> 7) * CAM[b]) >> 8;
+      const w2 = (SIN[(CPH2[b] - x * CLK2[b]) & 1023] + 16384) >> 7;
+      const v = (w1 * (128 + (w2 >> 1))) >> 7;
+      CV[b * W + x] = v > 255 ? 255 : v;
+    }
   const gcol = 256 - ((dq * 200) >> 8);
   const starA = dq > 128 ? (dq - 128) * 2 : 0;
   for (let y = 0; y < H; y++) {
@@ -461,11 +469,7 @@ export function draw(display, params) {
         g = g0 + ((gl * 70) >> 8);
         b = b0 + ((gl * 20) >> 8);
         if (cw > 0) {
-          const w1 = (((SIN[(CPH[cb] + x * CLK[cb]) & 1023] + 16384) >> 7) * CAM[cb]) >> 8;
-          const w2 = (SIN[(CPH2[cb] - x * CLK2[cb]) & 1023] + 16384) >> 7;
-          let v = (w1 * (128 + (w2 >> 1))) >> 7;
-          if (v > 255) v = 255;
-          const c = (((v * cw) >> 8) * clw) >> 8;
+          const c = (((CV[cb * W + x] * cw) >> 8) * clw) >> 8;
           r += (c * 150) >> 8;
           g += (c * 70) >> 8;
           b += (c * 60) >> 8;
