@@ -28,7 +28,7 @@ const ND = 2; // dust devils at once
 const NT = 1200; // tone table, a 64th of a doubling a step
 const SX = 488; // the Sun's column, Q4
 const EXPO = -1100; // exposure, log2 Q8
-const CLX = -700; // the clouds' light over the sky's, log2 Q8
+const CLX = 1170; // the clouds' light over the sky's, log2 Q8
 const TMID = -768; // the tone's middle, log2 Q8
 const TSLOPE = 480; // its steepness, Q8 per doubling
 
@@ -102,7 +102,7 @@ for (let b = 0; b < NB; b++) {
   const c = sinq4(4096 - th);
   COSB[b] = c;
   MS[b] = lin(lhg(8192, c), 10);
-  ICE[b] = (lin(lhg(26214, c), 10) * 3 + lin(lhg(9830, c), 10)) >> 2;
+  ICE[b] = (lin(lhg(22938, c), 10) + lin(lhg(6554, c), 10) * 3) >> 2;
 }
 
 // per row: the elevation in Q8 degrees, the air mass in Q8, where the cloud deck lies and how wide a LED is on it
@@ -478,14 +478,14 @@ function sky(st, k1s, k2s, k4s) {
   // stars show through what the sky leaves dark
   st.stv = es > 768 ? 0 : es < -768 ? 256 : ((768 - es) * 256) / 1536 | 0;
   // the clouds are high, lit until the Sun is 10 degrees down, white with the dust's tint and toned by bin
-  let lc = lX + CLX - ((((tsG * meff) >> 8) * 120) >> 8);
+  let lc = lX + CLX - ((((tsG * meff) >> 8) * 460) >> 8);
   if (dep > 1792) lc -= (dep - 1792) * 2;
-  const clR = lin(lc > 768 ? 768 : lc, 12);
-  const clG = (clR * 250) >> 8;
-  const clB = (clR * 246) >> 8;
+  const cl = lin(lc > 768 ? 768 : lc, 12);
   for (let b = 0; b < NB; b++) {
-    const lit = ICE[b];
-    st.CLT[b] = tl(log2q(((lit * clR) >> 12) + 1), log2q(((lit * clG) >> 12) + 1), log2q(((lit * clB) >> 12) + 1));
+    const v = (ICE[b] * cl) >> 16;
+    const g = (v * 250) >> 8;
+    const bl = (v * 246) >> 8;
+    st.CLT[b] = (v > 255 ? 255 : v) | ((g > 255 ? 255 : g) << 8) | ((bl > 255 ? 255 : bl) << 16);
   }
   // rays: 1/distance above the Sun for the angle, and how much a ray shows by that distance
   for (let y = 0; y < H; y++) {
@@ -611,7 +611,7 @@ export function update(dt, input, params) {
     weave(st, (st.col + 64) & (NU - 1));
   }
   // how much cloud: none at -1, thin streaks at 0, a deck at 1
-  st.thr = 150 - ((k3s * 120) >> 12);
+  st.thr = 96 - ((k3s * 84) >> 12);
   if (st.thr > 255) st.thr = 255;
   st.gain = k3s <= -4000 ? 0 : 2;
   // rays: the deck's shadows in the dust, read along the far edge of the deck through the Sun

@@ -54,7 +54,7 @@ constexpr int NT = 1200;
 constexpr int NRAT = 640;
 constexpr int SX = 488;
 constexpr int EXPO = -1100;
-constexpr int CLX = -700;
+constexpr int CLX = 1170;
 constexpr int TMID = -768;
 constexpr int TSLOPE = 480;
 
@@ -185,7 +185,7 @@ static void buildTables() {
     const int c = sinq4(4096 - th);
     COSB[b] = (int16_t)c;
     MS[b] = (int16_t)lin(lhg(8192, c), 10);
-    ICE[b] = (uint16_t)((lin(lhg(26214, c), 10) * 3 + lin(lhg(9830, c), 10)) >> 2);
+    ICE[b] = (uint16_t)((lin(lhg(22938, c), 10) + lin(lhg(6554, c), 10) * 3) >> 2);
   }
   for (int y = 0; y < H; y++) {
     const int ev = (HZ - y) * 128 - 64;
@@ -421,14 +421,14 @@ static void sky(int ka, int kb, int kd) {
     }
   }
   stv = es > 768 ? 0 : es < -768 ? 256 : ((768 - es) * 256) / 1536;
-  int lc = lX + CLX - ((((tsG * meff) >> 8) * 120) >> 8);
+  int lc = lX + CLX - ((((tsG * meff) >> 8) * 460) >> 8);
   if (dep > 1792) lc -= (dep - 1792) * 2;
-  const int clR = lin(lc > 768 ? 768 : lc, 12);
-  const int clG = (clR * 250) >> 8;
-  const int clB = (clR * 246) >> 8;
+  const int cl = lin(lc > 768 ? 768 : lc, 12);
   for (int b = 0; b < NB; b++) {
-    const int lit = ICE[b];
-    CLT[b] = tl(log2q((uint32_t)(((lit * clR) >> 12) + 1)), log2q((uint32_t)(((lit * clG) >> 12) + 1)), log2q((uint32_t)(((lit * clB) >> 12) + 1)));
+    const int v = (ICE[b] * cl) >> 16;
+    const int g = (v * 250) >> 8;
+    const int bl = (v * 246) >> 8;
+    CLT[b] = (uint32_t)(v > 255 ? 255 : v) | ((uint32_t)(g > 255 ? 255 : g) << 8) | ((uint32_t)(bl > 255 ? 255 : bl) << 16);
   }
   for (int y = 0; y < H; y++) {
     const int dy = sy - (y * 16 + 8);
@@ -553,7 +553,7 @@ void update(float dt, const InputFrame& input) {
     col = (col + 1) & (NU - 1);
     weave((col + 64) & (NU - 1));
   }
-  thr = 150 - ((k3s * 120) >> 12);
+  thr = 96 - ((k3s * 84) >> 12);
   if (thr > 255) thr = 255;
   gain = k3s <= -4000 ? 0 : 2;
   rays = gain > 0 ? 56 + ((k3s * 30) >> 12) : 0;
