@@ -196,8 +196,8 @@ static int32_t hitT = 0, darkT = 0;
 static int evK = 0;
 static int hitK = 0, htG = 256, htW = 256, wc0 = 255, wc1 = 236, wc2 = 205;
 static int dkMask = 0, dkX = 0, dkY = 0, dkH = 128, dkD = 120;
-static int rwC[5], rwT[5];
-static uint32_t rwN[5];
+static int rwC[6], rwT[6];
+static uint32_t rwN[6];
 static int scX[NF], scT[NF];
 static uint32_t scN[NF];
 static int washv = 0, ambR = 0, ambG = 0, ambB = 0;
@@ -211,12 +211,19 @@ constexpr int HW = W / 2;
 static int rr[W], gg[W], bb[W];
 static int sr[HW], sg[HW], sb[HW], mr[HW], mg[HW], mb[HW], qr[HW], qg[HW], qb[HW];
 
-// slow random drifts that keep the set from coming round to the same picture: aim, wave spacing, sweep, chase, tilt
-static const int RWLO[5] = {-320, -34, 190, 0, -700};
-static const int RWSP[5] = {641, 69, 111, 1024, 1401};
+// slow random drifts that keep the set from coming round to the same picture: aim, wave spacing, sweep, chase, tilt, and
+// how far the second colour of the rig sits from the first
+static const int RWLO[6] = {-320, -34, 190, 0, -700, 0};
+static const int RWSP[6] = {641, 69, 111, 1024, 1401, 1};
 static void retarget(int k, uint32_t t) {
   evK++;
   const uint32_t h = hashv(evK, 20 + k, seedv);
+  if (k == 5) {
+    // mostly opposite, now and then a neighbour
+    rwT[5] = (h >> 8) % 3u == 0u ? 10 + (int)((h >> 12) % 80u) : 100 + (int)((h >> 12) % 21u);
+    rwN[5] = t + 12000u + (h % 18000u);
+    return;
+  }
   rwT[k] = RWLO[k] + (int)((h >> 8) % (uint32_t)RWSP[k]);
   rwN[k] = t + 5000u + (h % 9000u);
 }
@@ -259,7 +266,7 @@ void setup() {
   dkY = 0;
   dkH = 128;
   dkD = 120;
-  for (int k = 0; k < 5; k++) {
+  for (int k = 0; k < 6; k++) {
     retarget(k, tms);
     rwC[k] = rwT[k];
   }
@@ -348,7 +355,7 @@ void update(float dt, const InputFrame& input) {
   }
   const int dim = 256 - ((dw * dkD) >> 8);
   washv = wash;
-  for (int k = 0; k < 5; k++) {
+  for (int k = 0; k < 6; k++) {
     if ((int32_t)(t - rwN[k]) >= 0) retarget(k, t);
     rwC[k] += ((rwT[k] - rwC[k]) * ms) / 1800;
   }
@@ -370,14 +377,13 @@ void update(float dt, const InputFrame& input) {
   const int dph = 60 + ((SIN[phase(t, 521u)] * 100) >> 14) + rwC[1];
   const int hz = hzS + 1024 + ((SIN[phase(t, 107u)] * 350) >> 14) + ((wash * 600) >> 8);  // 0..2048 and more in a hit
   const int hzc = hz > 2300 ? 2300 : hz;
-  const int hg = SIN[phase(t, 777u)];
-  const int hs = hg < -6000 ? 114 - (((-hg - 6000) * 104) / 10384) : 114;  // how far the partner hue sits from the main
+  const int hs = rwC[5];  // how far the partner hue sits from the main
   const int hbase = (((huS * 256) >> 10) + 150) & 255;
   int aim = aimS + ((SIN[phase(t, 211u)] * 420) >> 14) + rwC[0];
   if (aim > 1024) aim = 1024;
   if (aim < -1024) aim = -1024;
   const int ampx = (((((768 + ((swS * 5120) >> 12)) * (120 + (en >> 1))) >> 8) * (256 - ((gather * 245) >> 8)) >> 8) * rwC[2]) >> 8;
-  const int pr = en > 170 ? ((en - 170) * 4 > 256 ? 256 : (en - 170) * 4) : 0;
+  const int pr = en > 150 ? ((en - 150) * 4 > 256 ? 256 : (en - 150) * 4) : 0;
   const int spq = (pr * 1280) >> 8;  // the prism's spread, Q8 LEDs
 
   // how far each head wanders: little when the sweep is low, less when the beams are held in a cone or a weave
@@ -582,7 +588,7 @@ void draw() {
         bb[x] += (kb * c) >> 8;
       }
       // the skirt of lit smoke, in blocks two lights wide, on every fourth row
-      if (!ev || b >= NB) continue;
+      if (!ev || b >= NFF * 3) continue;  // only the front lights light the smoke round their beams
       const int wsq = (hqe * sk[b]) >> 8;
       const int ws = wsq > 1408 ? 1408 : wsq;
       const int inv2 = INV8[ws >> 3];

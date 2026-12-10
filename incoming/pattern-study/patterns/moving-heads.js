@@ -170,12 +170,19 @@ for (let y = 0; y < 64; y++) {
   }
 }
 
-// slow random drifts that keep the set from coming round to the same picture: aim, wave spacing, sweep, chase, tilt
-const RWLO = [-320, -34, 190, 0, -700];
-const RWSP = [641, 69, 111, 1024, 1401];
+// slow random drifts that keep the set from coming round to the same picture: aim, wave spacing, sweep, chase, tilt, and
+// how far the second colour of the rig sits from the first
+const RWLO = [-320, -34, 190, 0, -700, 0];
+const RWSP = [641, 69, 111, 1024, 1401, 1];
 function retarget(st, k, t) {
   st.evK++;
   const h = hash(st.evK, 20 + k, st.seed);
+  if (k === 5) {
+    // mostly opposite, now and then a neighbour
+    st.rwT[5] = (h >>> 8) % 3 === 0 ? 10 + ((h >>> 12) % 80) : 100 + ((h >>> 12) % 21);
+    st.rwN[5] = (t + 12000 + (h % 18000)) >>> 0;
+    return;
+  }
   st.rwT[k] = RWLO[k] + ((h >>> 8) % RWSP[k]);
   st.rwN[k] = (t + 5000 + (h % 9000)) >>> 0;
 }
@@ -216,9 +223,9 @@ function newState() {
     dkY: 0,
     dkH: 128,
     dkD: 120,
-    rwC: new Int32Array(5),
-    rwT: new Int32Array(5),
-    rwN: new Uint32Array(5),
+    rwC: new Int32Array(6),
+    rwT: new Int32Array(6),
+    rwN: new Uint32Array(6),
     scX: new Int32Array(NF),
     scT: new Int32Array(NF),
     scN: new Uint32Array(NF),
@@ -284,7 +291,7 @@ export function setup(params) {
   st.darkT = (st.tms - 100000) | 0;
   st.nextHit = (st.tms + 12000 + (rnd() % 6000)) >>> 0;
   st.nextDark = (st.tms + 27000 + (rnd() % 9000)) >>> 0;
-  for (let k = 0; k < 5; k++) {
+  for (let k = 0; k < 6; k++) {
     retarget(st, k, st.tms);
     st.rwC[k] = st.rwT[k];
   }
@@ -373,7 +380,7 @@ export function update(dt, input, params) {
   }
   const dim = 256 - ((dw * st.dkD) >> 8);
   st.wash = wash;
-  for (let k = 0; k < 5; k++) {
+  for (let k = 0; k < 6; k++) {
     if (((t - st.rwN[k]) | 0) >= 0) retarget(st, k, t);
     st.rwC[k] += ((st.rwT[k] - st.rwC[k]) * ms / 1800) | 0;
   }
@@ -395,14 +402,13 @@ export function update(dt, input, params) {
   const dph = 60 + ((SIN[phase(t, 521)] * 100) >> 14) + st.rwC[1];
   const hz = st.hzS + 1024 + ((SIN[phase(t, 107)] * 350) >> 14) + ((wash * 600) >> 8); // 0..2048 and more in a hit
   const hzc = hz > 2300 ? 2300 : hz;
-  const hg = SIN[phase(t, 777)];
-  const hs = hg < -6000 ? 114 - ((((-hg - 6000) * 104) / 10384) | 0) : 114; // how far the partner hue sits from the main
+  const hs = st.rwC[5]; // how far the partner hue sits from the main
   const hbase = (((st.huS * 256) >> 10) + 150) & 255;
   let aim = st.aimS + ((SIN[phase(t, 211)] * 420) >> 14) + st.rwC[0];
   if (aim > 1024) aim = 1024;
   if (aim < -1024) aim = -1024;
   const ampx = ((((((768 + ((st.swS * 5120) >> 12)) * (120 + (en >> 1))) >> 8) * (256 - ((gather * 245) >> 8))) >> 8) * st.rwC[2]) >> 8;
-  const pr = en > 170 ? ((en - 170) * 4 > 256 ? 256 : (en - 170) * 4) : 0;
+  const pr = en > 150 ? ((en - 150) * 4 > 256 ? 256 : (en - 150) * 4) : 0;
   const spq = (pr * 1280) >> 8; // the prism's spread, Q8 LEDs
 
   // how far each head wanders: little when the sweep is low, less when the beams are held in a cone or a weave
@@ -622,7 +628,7 @@ export function draw(display, params) {
         bb[x] += (kb * c) >> 8;
       }
       // the skirt of lit smoke, in blocks two lights wide, on every fourth row
-      if (!ev || b >= NB) continue;
+      if (!ev || b >= NFF * 3) continue; // only the front lights light the smoke round their beams
       const wsq = (hqe * st.sk[b]) >> 8;
       const ws = wsq > 1408 ? 1408 : wsq;
       const inv2 = INV8[ws >> 3];
