@@ -121,7 +121,10 @@ for (let i = 0; i <= 256; i++) {
 }
 // how much of the crater's glow reaches up the plume, Q8, by height
 const PLF = new Int32Array(RIM + 1);
-for (let h = 0; h <= RIM; h++) PLF[h] = Math.floor((256 * 500) / (500 + h * h));
+for (let h = 0; h <= RIM; h++) PLF[h] = Math.floor((256 * 150) / (150 + h * h));
+// a blast's light thins with height, so the top of the plume is not lit like its foot
+const PLG = new Int32Array(RIM + 1);
+for (let h = 0; h <= RIM; h++) PLG[h] = Math.floor((256 * 14) / (14 + h));
 // how the plume's light climbs the heat palette: a shoulder, so the rows near the vent keep a gradient
 const TC = new Int32Array(512);
 for (let i = 0; i < 512; i++) TC[i] = Math.floor((175 * i) / (i + 90));
@@ -527,13 +530,13 @@ export function draw(display, params) {
   }
 
   // the plume, row by row above the vent
-  const dwA = 100 + ((aq * 130) >> 8);
+  const dwA = 130 + ((aq * 110) >> 8);
   for (let y = 0; y < RIM; y++) {
     const h = RIM - y;
-    let xc = CXQ + ((wq * h * h * 21) >> 11);
+    let xc = CXQ + ((wq * h * (h + 20) * 16) >> 11);
     xc += (SIN[(phase(t, 1291) + h * 17) & 1023] * (h * 15)) >> 14;
     xc += (SIN[(phase(t, 2377) + h * 9) & 1023] * (h * 9)) >> 14;
-    let hw = 1300 + h * 60 + ((aq * h * 22) >> 8);
+    let hw = 700 + h * 45 + h * h + ((aq * h * 22) >> 8);
     hw = (hw * (256 + ((SIN[(phase(t, 2087) + h * 41) & 1023] * 46) >> 14))) >> 8;
     let lit = ((60 + (vq >> 1)) * PLF[h]) >> 8;
     let al = dwA - ((h * h) >> 5);
@@ -542,7 +545,7 @@ export function draw(display, params) {
       const e = ACT[a];
       const age = AGE[a];
       const ta = age - h * 45;
-      if (ta >= 0 && ta < 6000) lit += (st.evS[e] * PU[ta >> 5]) >> 8;
+      if (ta >= 0 && ta < 6000) lit += (((st.evS[e] * PU[ta >> 5]) >> 8) * PLG[h]) >> 8;
       // the ash that rises with the blast
       const hb = (age * 21) >> 10;
       const rb = 3 + (age > 4000 ? 4000 : age) / 512 | 0;
@@ -740,13 +743,13 @@ export function draw(display, params) {
               const nn = (n1 * 154 + n2 * 102) >> 8;
               let c = (nn - 90) * 5;
               c = c < 0 ? 0 : c > 255 ? 255 : c;
-              al = (ea * (40 + ((c * 216) >> 8))) >> 8;
+              al = (ea * (80 + ((c * 176) >> 8))) >> 8;
               if (al > 255) al = 255;
               const ll = (PLI[y] * (110 + (((256 - uq) * 150) >> 8))) >> 8;
               const lq = TC[ll > 511 ? 511 : ll];
-              const pr = 14 + ((mq * 40) >> 8) + ((PR[lq] * 230) >> 8);
-              const pg = 12 + ((mq * 48) >> 8) + ((PG[lq] * 230) >> 8);
-              const pb = 16 + ((mq * 64) >> 8) + ((PB[lq] * 230) >> 8);
+              const pr = 16 + ((mq * 74) >> 8) + ((PR[lq] * 230) >> 8);
+              const pg = 14 + ((mq * 68) >> 8) + ((PG[lq] * 230) >> 8);
+              const pb = 24 + ((mq * 100) >> 8) + ((PB[lq] * 230) >> 8);
               r = (r * (256 - al) + pr * al) >> 8;
               g = (g * (256 - al) + pg * al) >> 8;
               b = (b * (256 - al) + pb * al) >> 8;

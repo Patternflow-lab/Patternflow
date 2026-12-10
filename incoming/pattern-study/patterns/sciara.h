@@ -89,6 +89,7 @@ static int16_t EXPT[128];   // how far a rolling bomb has gone of its run, Q8, 6
 static int16_t FALL[1400];  // the vent's light with distance, by d2 >> 3
 static int16_t EDG[257];    // the plume's soft edge
 static int16_t PLF[RIM + 1];
+static int16_t PLG[RIM + 1];  // a blast's light thins with height
 static int16_t TC[512];  // how the plume's light climbs the heat palette: a shoulder
 static int16_t EASE[128];   // how far a lava tongue has run, Q8, 512 ms a step
 static uint8_t NZ[4096];    // value noise that tiles over 64 by 64
@@ -170,7 +171,8 @@ static void buildTables() {
     const int s = 256 - ((i * i) >> 8);
     EDG[i] = (int16_t)((s * s) >> 8);
   }
-  for (int h = 0; h <= RIM; h++) PLF[h] = (int16_t)((256 * 500) / (500 + h * h));
+  for (int h = 0; h <= RIM; h++) PLF[h] = (int16_t)((256 * 150) / (150 + h * h));
+  for (int h = 0; h <= RIM; h++) PLG[h] = (int16_t)((256 * 14) / (14 + h));
   for (int i = 0; i < 512; i++) TC[i] = (int16_t)((175 * i) / (i + 90));
   for (int i = 0; i < 128; i++) {
     const int u = i > 88 ? 88 : i;
@@ -582,13 +584,13 @@ void draw() {
   }
 
   // the plume, row by row above the vent
-  const int dwA = 100 + ((aq * 130) >> 8);
+  const int dwA = 130 + ((aq * 110) >> 8);
   for (int y = 0; y < RIM; y++) {
     const int h = RIM - y;
-    int xc = CXQ + ((wq * h * h * 21) >> 11);
+    int xc = CXQ + ((wq * h * (h + 20) * 16) >> 11);
     xc += (SIN[(phase(t, 1291) + h * 17) & 1023] * (h * 15)) >> 14;
     xc += (SIN[(phase(t, 2377) + h * 9) & 1023] * (h * 9)) >> 14;
-    int hw = 1300 + h * 60 + ((aq * h * 22) >> 8);
+    int hw = 700 + h * 45 + h * h + ((aq * h * 22) >> 8);
     hw = (hw * (256 + ((SIN[(phase(t, 2087) + h * 41) & 1023] * 46) >> 14))) >> 8;
     int lit = ((60 + (vq >> 1)) * PLF[h]) >> 8;
     int al = dwA - ((h * h) >> 5);
@@ -597,7 +599,7 @@ void draw() {
       const int e = ACT[a];
       const int age = AGE[a];
       const int ta = age - h * 45;
-      if (ta >= 0 && ta < 6000) lit += (evS[e] * PU[ta >> 5]) >> 8;
+      if (ta >= 0 && ta < 6000) lit += (((evS[e] * PU[ta >> 5]) >> 8) * PLG[h]) >> 8;
       const int hb = (age * 21) >> 10;
       const int rb = 3 + (age > 4000 ? 4000 : age) / 512;
       const int dh = h > hb ? h - hb : hb - h;
@@ -785,13 +787,13 @@ void draw() {
               const int nn = (n1 * 154 + n2 * 102) >> 8;
               int c = (nn - 90) * 5;
               c = c < 0 ? 0 : c > 255 ? 255 : c;
-              al = (ea * (40 + ((c * 216) >> 8))) >> 8;
+              al = (ea * (80 + ((c * 176) >> 8))) >> 8;
               if (al > 255) al = 255;
               const int ll = (PLI[y] * (110 + (((256 - uq) * 150) >> 8))) >> 8;
               const int lq = TC[ll > 511 ? 511 : ll];
-              const int pr = 14 + ((mq * 40) >> 8) + ((PR[lq] * 230) >> 8);
-              const int pg = 12 + ((mq * 48) >> 8) + ((PG[lq] * 230) >> 8);
-              const int pb = 16 + ((mq * 64) >> 8) + ((PB[lq] * 230) >> 8);
+              const int pr = 16 + ((mq * 74) >> 8) + ((PR[lq] * 230) >> 8);
+              const int pg = 14 + ((mq * 68) >> 8) + ((PG[lq] * 230) >> 8);
+              const int pb = 24 + ((mq * 100) >> 8) + ((PB[lq] * 230) >> 8);
               r = (r * (256 - al) + pr * al) >> 8;
               g = (g * (256 - al) + pg * al) >> 8;
               b = (b * (256 - al) + pb * al) >> 8;
