@@ -20,8 +20,8 @@ const W = 64;
 const H = 128;
 const NPX = W * H;
 const TW = 128; // the cloud tile is a torus 128 cells across
-const TBL = 340; // radius cells of a quarter LED, out past the corners of the panel
-const ARQ = 360; // the wave and haze tables run on, because a corner LED's radius before it is pushed in or out reaches cell 353
+const TBL = 470; // radius cells of a quarter LED, out past the corners of the panel and the most the waves can push them
+const ARQ = 470; // the wave and haze tables run as far
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
 const SIN = new Int32Array(1024);
@@ -247,7 +247,7 @@ function buildTables() {
 function newState() {
   return {
     built: false,
-    tms: 0, tr: 0, fc: 0,
+    tms: 0, tr: 0, ph: 0,
     roll: 0,
     vq: [0, 0, 0, 0, 0],
     sk: -1, sg: 256,
@@ -293,7 +293,7 @@ export function update(dt, input, params) {
   st.tr -= Math.floor(st.tr / 1000) * 1000;
   st.tms = (st.tms + ms) >>> 0;
   const t = st.tms;
-  st.fc = (st.fc + 1) & 65535;
+  st.ph = st.ph === 2 ? 0 : st.ph + 1;
 
   // the camera wheels, faster and slower, never backward
   const rate = 262 * (256 + ((SIN[(Math.imul(t, 1011) >>> 16) & 1023] * 100) >> 14)) >> 8;
@@ -450,9 +450,9 @@ export function draw(display, params) {
   const eve = st.eve;
   const voff = (st.tms * 2) >>> 10; // the cloud climbs outward a cell every half second
   const vsc = st.vsc;
-  // half the LEDs are shaded a frame, in a checkerboard that swaps; the rest keep last frame's colour
-  const par = st.fc & 1;
-  const full = !st.fbv;
+  // a third of the LEDs are shaded a frame, on a slanted lattice that steps along; the rest keep their colour from one or two frames back
+  const ph = st.ph;
+  const full = !st.fbv || eve !== 0; // every LED, on the first frame and while lightning is up
   st.fbv = 1;
   const fb = st.fb;
   for (let y = 0; y < H; y++) {
@@ -460,7 +460,7 @@ export function draw(display, params) {
     const dy2 = dyy * dyy;
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
-      if (!full && ((x + y + par) & 1)) {
+      if (!full && (x + 2 * y + ph) % 3 !== 0) {
         const c0 = fb[i];
         if (c0) display.setPixel(x, y, c0 & 255, (c0 >> 8) & 255, c0 >> 16);
         continue;

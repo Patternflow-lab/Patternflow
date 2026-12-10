@@ -15,7 +15,7 @@
 // beside its density. Both come from PFMem, 96 KB. A frame first works out,
 // per angle round the ring (256 of them), how the sun lights the wall, how the
 // near and the far terraces are pushed in and out by sums of sines, and the
-// notches of the vortices, and per radius (340 quarter-LED cells) which
+// notches of the vortices, and per radius (470 quarter-LED cells) which
 // terrace a distance falls in and how far across it. Then per LED: one packed
 // read, two table reads that push the radius by the waves, one terrace read,
 // two tile reads blended along the ring, and the colour from a 256-step table.
@@ -43,8 +43,8 @@ constexpr int FRAME_H = 128;
 constexpr int NPX = FRAME_W * FRAME_H;
 constexpr int TW = 128;
 constexpr int TS = 129;  // a tile row's stride: its first cell is repeated at the end so a read one along the ring never wraps
-constexpr int TBL = 340;
-constexpr int ARQ = 360;  // the wave and haze tables run on, because a corner LED's radius before it is pushed in or out reaches cell 353
+constexpr int TBL = 470;  // radius cells of a quarter LED, out past the corners of the panel and the most the waves can push them
+constexpr int ARQ = 470;  // the wave and haze tables run as far
 
 // knobs, opening where the Lab opens them
 float flareK = 0.0f;
@@ -113,7 +113,7 @@ static uint32_t rnd() {
 // state
 bool built = false;
 bool fbv = false;
-uint32_t fc = 0u;
+int ph = 0;
 uint32_t tms = 0u, tr = 0u;
 int roll = 0;
 int vq[5] = {0, 0, 0, 0, 0};
@@ -301,7 +301,7 @@ void setup() {
   buildTile();
   tms = 0u;
   tr = 0u;
-  fc = 0u;
+  ph = 0;
   fbv = false;
   sk = -1;
   sg = 256;
@@ -335,7 +335,7 @@ void update(float dt, const InputFrame& input) {
   if (ms > 250u) ms = 250u;
   tms += ms;
   const uint32_t t = tms;
-  fc = (fc + 1u) & 65535u;
+  ph = ph == 2 ? 0 : ph + 1;
 
   // the camera wheels, faster and slower, never backward
   const int rate = (262 * (256 + ((SIN[((t * 1011u) >> 16) & 1023u] * 100) >> 14))) >> 8;
@@ -567,22 +567,33 @@ static inline uint32_t shade(const uint32_t px, const int x, const int dy2, cons
   return (uint32_t)(r > 255 ? 255 : r) | ((uint32_t)(g2 > 255 ? 255 : g2) << 8) | ((uint32_t)(b2 > 255 ? 255 : b2) << 16);
 }
 
+static inline void show(const uint32_t c, const int x, const int y) {
+  if (c) PFCanvas::setPixel(x, y, (uint8_t)(c & 255u), (uint8_t)((c >> 8) & 255u), (uint8_t)(c >> 16));
+}
+
 // One row: shade the LEDs this frame owns, then show the rest as they were.
 template <bool EV, bool NS>
-static void row(const int y, const int dy2, const int roll10, const int x0, const int xs, const bool keep) {
+static void row(const int y, const int dy2, const int roll10, const bool full) {
   const uint32_t* prow = PIX + y * FRAME_W;
   uint32_t* frow = FB + y * FRAME_W;
-  for (int x = x0; x < FRAME_W; x += xs) {
+  if (full) {
+    for (int x = 0; x < FRAME_W; x++) {
+      const uint32_t c = shade<EV, NS>(prow[x], x, dy2, roll10);
+      frow[x] = c;
+      show(c, x, y);
+    }
+    return;
+  }
+  const int x0 = (3 - ((2 * y + ph) % 3)) % 3;
+  for (int x = x0; x < FRAME_W; x += 3) {
     const uint32_t c = shade<EV, NS>(prow[x], x, dy2, roll10);
     frow[x] = c;
-    if (c) PFCanvas::setPixel(x, y, (uint8_t)(c & 255u), (uint8_t)((c >> 8) & 255u), (uint8_t)(c >> 16));
+    show(c, x, y);
   }
-  if (keep) {
-    for (int x = 1 - x0; x < FRAME_W; x += 2) {
-      const uint32_t c = frow[x];
-      if (c) PFCanvas::setPixel(x, y, (uint8_t)(c & 255u), (uint8_t)((c >> 8) & 255u), (uint8_t)(c >> 16));
-    }
-  }
+  const int o1 = x0 == 2 ? 0 : x0 + 1;
+  const int o2 = o1 == 2 ? 0 : o1 + 1;
+  for (int x = o1; x < FRAME_W; x += 3) show(frow[x], x, y);
+  for (int x = o2; x < FRAME_W; x += 3) show(frow[x], x, y);
 }
 
 void draw() {
@@ -597,22 +608,19 @@ void draw() {
     const int d = x * 16 + 8 - sx;
     DX2[x] = d * d;
   }
-  // half the LEDs are shaded a frame, in a checkerboard that swaps; the rest keep last frame's colour
-  const int par = (int)(fc & 1u);
-  const bool full = !fbv;
+  // a third of the LEDs are shaded a frame, on a slanted lattice that steps along; the rest keep their colour from one or two frames back
+  const bool full = !fbv || eve != 0;  // every LED, on the first frame and while lightning is up
   fbv = true;
   for (int y = 0; y < FRAME_H; y++) {
     const int dyy = y * 16 + 8 - sy;
     const int dy2 = dyy * dyy;
     const bool nearSun = dy2 < (349 << 9);
-    const int x0 = full ? 0 : ((y + par) & 1);
-    const int xs = full ? 1 : 2;
     if (eve) {
-      if (nearSun) row<true, true>(y, dy2, roll10, x0, xs, !full);
-      else row<true, false>(y, dy2, roll10, x0, xs, !full);
+      if (nearSun) row<true, true>(y, dy2, roll10, full);
+      else row<true, false>(y, dy2, roll10, full);
     } else {
-      if (nearSun) row<false, true>(y, dy2, roll10, x0, xs, !full);
-      else row<false, false>(y, dy2, roll10, x0, xs, !full);
+      if (nearSun) row<false, true>(y, dy2, roll10, full);
+      else row<false, false>(y, dy2, roll10, full);
     }
   }
   PFCanvas::present();
