@@ -414,7 +414,7 @@ void draw() {
       const int p = (y * 683) >> 11;
       const int psi = (int)((ph[o + 3] - (uint32_t)p * KB) >> 22) & 1023;
       const int pi = ((psi >> 2) + (SIN[thA[k]] >> 9)) & 255;
-      int g = al + (pf >> 1);
+      int g = al + ((pf * 3) >> 2);
       if (g > 256) g = 256;
       int cr = CR[pi];
       int cg = CG[pi];
@@ -440,9 +440,10 @@ void draw() {
         const int pj = (pi + 36) & 255;
         stroke(xa - sgn * inn, 260, CR[pj], CG[pj], CB[pj], amp >> 2);
       }
-      if (al > 0) {
-        stroke(xa, 520, 20, 230, 190, (al * br) >> 12);
-        stroke(xo, 520, 20, 230, 190, (al * br) >> 12);
+      const int ga = ((al * br) >> 12) + ((pf * br) >> 9);
+      if (ga > 0) {
+        stroke(xa, 520, 20, 230, 190, ga);
+        stroke(xo, 520, 20, 230, 190, ga);
       }
     }
     for (int x = 0; x < W; x++) {

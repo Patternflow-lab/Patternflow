@@ -398,7 +398,7 @@ export function draw(display, params) {
       const p = (y * 683) >> 11;
       const psi = ((st.ph[o + 3] - Math.imul(p, KB)) >>> 22) & 1023;
       const pi = ((psi >> 2) + (SIN[st.th[k]] >> 9)) & 255;
-      let g = al + (pf >> 1);
+      let g = al + ((pf * 3) >> 2);
       if (g > 256) g = 256;
       let cr = CR[pi];
       let cg = CG[pi];
@@ -425,9 +425,10 @@ export function draw(display, params) {
         const pj = (pi + 36) & 255;
         stroke(xa - sgn * inn, 260, CR[pj], CG[pj], CB[pj], amp >> 2);
       }
-      if (al > 0) {
-        stroke(xa, 520, 20, 230, 190, (al * br) >> 12);
-        stroke(xo, 520, 20, 230, 190, (al * br) >> 12);
+      const ga = ((al * br) >> 12) + ((pf * br) >> 9);
+      if (ga > 0) {
+        stroke(xa, 520, 20, 230, 190, ga);
+        stroke(xo, 520, 20, 230, 190, ga);
       }
     }
     for (let x = 0; x < W; x++) {
