@@ -17,13 +17,18 @@
 // rebuilt only when the dispersion or the slit moves: each line is laid into
 // the bins whole when it is narrower than a bin and sampled when it is wider,
 // then two box filters stand for the slit and the LED. A frame clears the
-// part of the 82 by 32 sky grid the panel can see and lays the prominence
-// into it: a sheet, fourteen threads, three loops, two surges and a row of
-// spicules, each a few multiplies a cell. Then one pass over the panel: a
-// disc LED is a row colour times the limb darkening times the spectrum at
-// its Doppler shift, a sky LED adds at most six bright lines, each read from
-// the grid at its own shift. No libm call runs after setup() and nothing is
-// allocated. PFMem gives the 30 KB the lines, the bins and the sky grid take.
+// part of the 82 by 32 sky grid the panel can see and lays into it the
+// prominences of the three stretches of limb round the slit: a sheet, six
+// threads and a loop each, two surges and a row of spicules, each a few
+// multiplies a cell. Each of the twelve bright lines gets its own mask up the
+// height, value noise read in order so that neighbouring rows share the
+// corners they hash. Then one pass over the panel. What a column holds is
+// worked out once a frame and the lines a row sees once a row, with the
+// row's dimming folded into their colours. A disc LED is a row colour times
+// the limb darkening times the spectrum at its Doppler shift; a sky LED adds
+// at most six bright lines, each read from the grid at its own shift. No libm
+// call runs after setup() and nothing is allocated. PFMem gives the 46 KB the
+// lines, the bins, the sky grid and the masks take.
 
 #pragma once
 #include <Arduino.h>
@@ -286,7 +291,8 @@ static int cs[W], shf[W], spx[W], flx[W];
 static int covx[W], dqx[W], r16x[W], rrx[W];
 static int corF[PR];
 static int glr[PR], cor[PR];
-static int gsp[2], gds[2], grr[2], gbs[2];
+static int gsp[4], gds[4], grr[4], gbs[4];
+static int qz = 256, qh = 256;
 static int jcell = 0;
 static int cC8[3], cE8[3], cHp[3];
 static int gCa = 256, gHe = 256, gFe = 256, gBa = 256, gC = 256, ext = 0;
@@ -408,6 +414,8 @@ void setup() {
   first = true;
   tr = 0u;
   k1s = k2s = k3s = k4s = 0;
+  qz = 256;
+  qh = 256;
   keyLo = keyDq = keySq = -1;
   lx16 = lxs16 = 480;
   am = 256;
@@ -584,7 +592,7 @@ static void cells(int thc8, int k4) {
     const uint32_t h = hashv(j, 51, seed);
     cC8[m] = j * LC8 + (LC8 >> 1) + (((int)((h >> 8) & 255u) - 128) * 12);
     cE8[m] = (27 + (int)((h >> 16) & 15u) + ((k4 * 10) >> 12)) * 256;
-    cHp[m] = ((30 + (int)((h >> 20) & 15u)) * (256 + ((k4 * 112) >> 12))) >> 8;
+    cHp[m] = ((((30 + (int)((h >> 20) & 15u)) * (256 + ((k4 * 160) >> 12))) >> 8) * qh) >> 8;
   }
 }
 
@@ -604,7 +612,7 @@ static void frameSky(uint32_t t, int k4, int thc8, int rlo, int rhi, int tlo, in
   const int reach8 = (16 - tlo + 3) * 256;
   // the prominence breathes: taller and shorter, brighter and fainter, each on its own slow clock
   const int gH = 180 + (((drift(t, 1700, seed + 71) + 128) * 150) >> 8);
-  const int gB = ((150 + (((drift(t, 1250, seed + 72) + 128) * 220) >> 8)) * (256 + ((k4 * 160) >> 12))) >> 8;
+  const int gB = ((((150 + (((drift(t, 1250, seed + 72) + 128) * 220) >> 8)) * (256 + ((k4 * 256) >> 12))) >> 8) * qz) >> 8;
   for (int m = 0; m < 3; m++) {
     const int j = jcell - 1 + m;
     const int cc8 = cC8[m];
@@ -792,7 +800,7 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 0, &dispK, 0.0f, 1.0f, 1.0f / 48.0f);
   PFParams::apply(input, 1, &slitK, 1.0f, 6.0f, 5.0f / 48.0f);
   PFParams::apply(input, 2, &limbK, -1.0f, 1.0f, 2.0f / 48.0f);
-  PFParams::apply(input, 3, &actK, 0.0f, 1.0f, 1.0f / 48.0f);
+  PFParams::apply(input, 3, &actK, -1.0f, 1.0f, 2.0f / 48.0f);
   if (!built || !LLAM) return;
   const uint32_t us = (uint32_t)(dt * 1000000.0f + 0.5f);
   tr += us;
@@ -841,7 +849,11 @@ void update(float dt, const InputFrame& input) {
     sq = nsq;
     buildSpectrum();
   }
-  const int k4c = k4s < 0 ? 0 : k4s > 4096 ? 4096 : k4s;
+  // below 0 the Sun goes quiet: the prominences sink lower and fade; from 0 up it grows more active
+  const int k4q = k4s < -4096 ? -4096 : k4s > 4096 ? 4096 : k4s;
+  const int k4c = k4q < 0 ? 0 : k4q;
+  qz = k4q < 0 ? 256 + ((k4q * 200) >> 12) : 256;
+  qh = k4q < 0 ? 256 + ((k4q * 130) >> 12) : 256;
   const int seed = seedv;
   // the limb: where the knob puts it, a slow wander, and the seeing's quick dance
   const int sa = 90 + ((drift(t, 800, seed + 67) * 166) >> 8) + 83;
@@ -874,7 +886,8 @@ void update(float dt, const InputFrame& input) {
   {
     gCa = 110 + (((drift(t, 1150, seed + 73) + 128) * 290) >> 8);
     gHe = 90 + (((drift(t, 1450, seed + 74) + 128) * 330) >> 8);
-    gFe = 60 + (((drift(t, 1900, seed + 75) + 128) * 400) >> 8);
+    // the green coronal line: faint at solar minimum, strong at maximum
+    gFe = ((60 + (((drift(t, 1900, seed + 75) + 128) * 400) >> 8)) * (qz + ((k4c * 160) >> 12))) >> 8;
     const int fl8 = (int)(t / 120u);
     const int sl = (thc8 >> 6) * 3;
     for (int i = 0; i < NEM; i++) {
@@ -893,7 +906,8 @@ void update(float dt, const InputFrame& input) {
     cor[r] = (50 * (int)EXPN[r * 12]) >> 15;
   }
   // along the slit on the disc: faculae near the edge, a spot where the slit crosses one, a flare now and then
-  // the two spots nearest the slit, each in its own stretch of limb, bigger and more often the more active
+  // the two spot groups nearest the slit, each in its own stretch of limb: a leader, and when the Sun is
+  // active a smaller follower trailing it, both bigger and more often the more active
   const int ja = floorDiv(thc8, LA8);
   const int j0 = thc8 - ja * LA8 < (LA8 >> 1) ? ja - 1 : ja;
   for (int g = 0; g < 2; g++) {
@@ -902,20 +916,29 @@ void update(float dt, const InputFrame& input) {
     int spa = ((k4c * 330) >> 12) - 80 + (int)((hsp >> 24) & 63u);
     spa = spa < 0 ? 0 : spa > 256 ? 256 : spa;
     const int ds8 = (5 + (int)((hsp >> 16) % 24u)) * 256;
-    const int dqs = ds8 >> 6;
-    // round on the Sun, foreshortened to a sliver across the slit this near the edge
-    const int rt8 = 3 * 256 + spa * 10;
-    int rr8 = (rt8 * (MUQ[dqs] + 90)) >> 8;
-    if (rr8 < 300) rr8 = 300;
     const int tsp8 = j * LA8 + (LA8 >> 1) + (((int)((hsp >> 8) & 255u) - 128) * 24);
-    gsp[g] = spa;
-    gds[g] = ds8;
-    grr[g] = rr8;
-    gbs[g] = ((thc8 - tsp8) * 64) / rt8;
+    const uint32_t hf = hashv(j, 85, seed);
+    int fsa = spa - 90 + (int)((hf >> 24) & 63u);
+    fsa = fsa < 0 ? 0 : fsa;
+    for (int sp = 0; sp < 2; sp++) {
+      const int a = sp == 0 ? spa : fsa;
+      const int dsx = sp == 0 ? ds8 : ds8 + (((int)((hf >> 8) & 7u) - 3) * 256);
+      const int dqs = (dsx < 0 ? 0 : dsx) >> 6;
+      // round on the Sun, foreshortened to a sliver across the slit this near the edge
+      const int rt8 = sp == 0 ? 3 * 256 + a * 10 : 2 * 256 + a * 7;
+      int rr8 = (rt8 * (MUQ[dqs > 400 ? 400 : dqs] + 90)) >> 8;
+      if (rr8 < 300) rr8 = 300;
+      const int tc8 = sp == 0 ? tsp8 : tsp8 + (12 + (int)((hf >> 16) % 8u)) * 256;
+      gsp[g * 2 + sp] = a;
+      gds[g * 2 + sp] = dsx;
+      grr[g * 2 + sp] = rr8;
+      gbs[g * 2 + sp] = ((thc8 - tc8) * 64) / rt8;
+    }
   }
   // faculae, bright where the edge is dim, thicker and brighter the more active
-  const int fk = ((48 + ((k4c * 80) >> 12)) * (100 + drift(t, 1250, seed + 78) + 128)) >> 8;
-  const int fth = 110 - ((k4c * 60) >> 12);
+  const int fk0 = ((48 + ((k4c * 140) >> 12)) * (100 + drift(t, 1250, seed + 78) + 128)) >> 8;
+  const int fk = (fk0 * qz) >> 8;
+  const int fth = 110 - ((k4c * 90) >> 12);
   const int lf = 47000;
   const uint32_t tfl = t + hashv(6, 83, seed) % (uint32_t)lf;
   const int nfl = (int)(tfl / (uint32_t)lf);
@@ -943,7 +966,7 @@ void update(float dt, const InputFrame& input) {
         const int fv = vn2(((d8 < 0 ? 0 : d8) * 43) >> 8, (thc8 >> 4) * 3, seed + 7) - fth;
         if (fv > 0) c += (((fv * fk) >> 7) * (32 * 256 - d8)) / (32 * 256);
       }
-      for (int g = 0; g < 2; g++) {
+      for (int g = 0; g < 4; g++) {
         const int bsp = gbs[g];
         if (gsp[g] <= 0 || bsp <= -72 || bsp >= 72) continue;
         const int a = ((d8 - gds[g]) * 64) / grr[g];

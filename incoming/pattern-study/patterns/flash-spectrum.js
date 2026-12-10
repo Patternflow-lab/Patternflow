@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Flash Spectrum
 // Family:  flashspectrum
-// Idea:    The edge of the Sun seen through a spectroscope whose slit runs across the limb: on the disc side a rainbow crossed by dark Fraunhofer lines and dimming toward the edge, past the edge the same lines flip bright for a moment, and the strong lines of hydrogen, calcium and helium go on into the black as bright dashes that trace the prominence standing there, which open into coloured pictures of it as the slit widens.
+// Idea:    The edge of the Sun seen through a spectroscope whose slit lies across the limb and walks slowly round it, the way Lockyer went round looking for prominences: on the disc side a rainbow crossed by dark Fraunhofer lines and dimming toward the edge, past the edge the same lines flip bright for a moment, and the strong lines of hydrogen, calcium and helium go on into the black, each holding a small coloured picture of the prominence the slit is passing and each seeing it a little differently.
 // Author:  patternflow-lab
 // Date:    2026-12-10
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -9,12 +9,12 @@
 // Round:   402
 // ===============================
 // @matrix 64x128
-// @knobs Dispersion=0..1, Slit=1..6, Limb=-1..1, Activity=0..1
+// @knobs Dispersion=0..1, Slit=1..6, Limb=-1..1, Activity=-1..1
 //
 // Knob 1: Dispersion. How far the spectrum is spread. At 0 the panel holds the whole visible spectrum from violet calcium at the top to the red oxygen band at the bottom; turning it closes in on the yellow, until at 1 the panel is four nanometres round the two dark sodium lines and the bright helium line beside them that has no dark line under it.
-// Knob 2: Slit. How wide the slit is opened. At 1 it is narrow and every line is a thin dash; at 2 it opens and the dashes are two rows tall; at 6 the dark lines blur into soft bands and every bright line becomes a picture of the prominence, one in each colour, while the scattered light off the disc floods in at the limb.
+// Knob 2: Slit. How wide the slit is opened. At 1 it is narrow and every line is a thin dash; at 2 it is open six rows and each bright line holds a small picture of the prominence, the way Huggins first saw one in 1869; at 6 the dark lines blur into soft bands, the pictures stand eighteen rows tall and the scattered light off the disc floods in at the limb.
 // Knob 3: Limb. Where the slit crosses the edge of the Sun. At -1 the whole slit lies on the disc and the panel is all rainbow, darkening and reddening to the right; at 0 the edge is a little left of the middle; at 1 the slit is off the disc and only the bright lines of the prominence and the faint green coronal line are left on black.
-// Knob 4: Activity. How active this stretch of the limb is. At 0 a quiet hedgerow prominence stands in thin threads with knots raining down them; at the middle loops arch over it and surges now and then throw a blob out, shifted in colour by its speed; at 1 flares turn the dark lines bright on the disc and a sunspot drifts through the slit.
+// Knob 4: Activity. How active the Sun is. At -1 it is near solar minimum: the prominences stand low and faint and the green coronal line all but goes. At 0 it is an ordinary day, a hedgerow of thin threads with knots raining down them. Turning it up, the prominences grow taller and brighter, loops arch over the threads, surges throw a blob out shifted in colour by its speed, faculae brighten near the edge and spots cross the slit as dark bands, a follower trailing each leader; at 1 a flare now and then turns the dark lines bright on the disc.
 
 const W = 64;
 const H = 128;
@@ -289,9 +289,10 @@ function newState() {
     pb: new Int32Array(PR * PT), pv: new Int32Array(PR * PT), hs: new Int32Array(PT),
     ml: new Int32Array(NEM * PR), gCa: 256, gHe: 256, gFe: 256, gBa: 256, gC: 256, ext: 0,
     cs: new Int32Array(W), sh: new Int32Array(W), sp: new Int32Array(W), flx: new Int32Array(W),
-    gsp: new Int32Array(2), gds: new Int32Array(2), grr: new Int32Array(2), gbs: new Int32Array(2),
+    gsp: new Int32Array(4), gds: new Int32Array(4), grr: new Int32Array(4), gbs: new Int32Array(4),
     glr: new Int32Array(PR), cor: new Int32Array(PR), corF: new Int32Array(PR), fdop: 0,
     ai: new Int32Array(6), atf: new Int32Array(6), akk: new Int32Array(6), wR: new Int32Array(6), wG: new Int32Array(6), wB: new Int32Array(6),
+    qz: 256, qh: 256,
     jc: 0, cC8: new Int32Array(3), cE8: new Int32Array(3), cHp: new Int32Array(3),
   };
 }
@@ -477,7 +478,7 @@ function cells(st, thc8, k4) {
     const h = hash(j, 51, seed);
     st.cC8[m] = j * LC8 + (LC8 >> 1) + ((((h >>> 8) & 255) - 128) * 12);
     st.cE8[m] = (27 + ((h >>> 16) & 15) + ((k4 * 10) >> 12)) * 256;
-    st.cHp[m] = ((30 + ((h >>> 20) & 15)) * (256 + ((k4 * 112) >> 12))) >> 8;
+    st.cHp[m] = ((((30 + ((h >>> 20) & 15)) * (256 + ((k4 * 160) >> 12))) >> 8) * st.qh) >> 8;
   }
 }
 
@@ -499,7 +500,7 @@ function frameSky(st, t, k4, thc8, rlo, rhi, tlo, thi) {
   const reach8 = (16 - tlo + 3) * 256;
   // the prominence breathes: taller and shorter, brighter and fainter, each on its own slow clock
   const gH = 180 + (((drift(t, 1700, seed + 71) + 128) * 150) >> 8);
-  const gB = ((150 + (((drift(t, 1250, seed + 72) + 128) * 220) >> 8)) * (256 + ((k4 * 160) >> 12))) >> 8;
+  const gB = ((((150 + (((drift(t, 1250, seed + 72) + 128) * 220) >> 8)) * (256 + ((k4 * 256) >> 12))) >> 8) * st.qz) >> 8;
   for (let m = 0; m < 3; m++) {
     const j = st.jc - 1 + m;
     const cc8 = st.cC8[m];
@@ -694,7 +695,7 @@ export function update(dt, input, params) {
   const k1 = kv[0] < 0 ? 0 : kv[0] > 1 ? 1 : kv[0];
   const k2 = kv[1] < 1 ? 1 : kv[1] > 6 ? 6 : kv[1];
   const k3 = kv[2] < -1 ? -1 : kv[2] > 1 ? 1 : kv[2];
-  const k4 = kv[3] < 0 ? 0 : kv[3] > 1 ? 1 : kv[3];
+  const k4 = kv[3] < -1 ? -1 : kv[3] > 1 ? 1 : kv[3];
   st.tr += Math.round(dt * 1e6);
   let ms = Math.floor(st.tr / 1000);
   if (ms > 250) ms = 250;
@@ -740,7 +741,11 @@ export function update(dt, input, params) {
     st.sq = sq;
     buildSpectrum(st);
   }
-  const k4s = st.k4s < 0 ? 0 : st.k4s > 4096 ? 4096 : st.k4s;
+  // below 0 the Sun goes quiet: the prominences sink lower and fade; from 0 up it grows more active
+  const k4q = st.k4s < -4096 ? -4096 : st.k4s > 4096 ? 4096 : st.k4s;
+  const k4s = k4q < 0 ? 0 : k4q;
+  st.qz = k4q < 0 ? 256 + ((k4q * 200) >> 12) : 256;
+  st.qh = k4q < 0 ? 256 + ((k4q * 130) >> 12) : 256;
   const seed = st.seed;
   // the limb: where the knob puts it, a slow wander, and the seeing's quick dance
   const sa = 90 + ((drift(t, 800, seed + 67) * 166) >> 8) + 83;
@@ -773,7 +778,8 @@ export function update(dt, input, params) {
   {
     const gCa = 110 + (((drift(t, 1150, seed + 73) + 128) * 290) >> 8);
     const gHe = 90 + (((drift(t, 1450, seed + 74) + 128) * 330) >> 8);
-    const gFe = 60 + (((drift(t, 1900, seed + 75) + 128) * 400) >> 8);
+    // the green coronal line: faint at solar minimum, strong at maximum
+    const gFe = ((60 + (((drift(t, 1900, seed + 75) + 128) * 400) >> 8)) * (st.qz + ((k4s * 160) >> 12))) >> 8;
     const fl8 = Math.floor(t / 120);
     const sl = (thc8 >> 6) * 3;
     for (let i = 0; i < NEM; i++) {
@@ -793,7 +799,8 @@ export function update(dt, input, params) {
     st.cor[r] = (50 * EXPN[r * 12]) >> 15;
   }
   // along the slit on the disc: faculae near the edge, a spot where the slit crosses one, a flare now and then
-  // the two spots nearest the slit, each in its own stretch of limb, bigger and more often the more active
+  // the two spot groups nearest the slit, each in its own stretch of limb: a leader, and when the Sun is
+  // active a smaller follower trailing it, both bigger and more often the more active
   const gsp = st.gsp;
   const gds = st.gds;
   const grr = st.grr;
@@ -806,20 +813,29 @@ export function update(dt, input, params) {
     let spa = ((k4s * 330) >> 12) - 80 + ((hsp >>> 24) & 63);
     spa = spa < 0 ? 0 : spa > 256 ? 256 : spa;
     const ds8 = (5 + ((hsp >>> 16) % 24)) * 256;
-    const dqs = ds8 >> 6;
-    // round on the Sun, foreshortened to a sliver across the slit this near the edge
-    const rt8 = 3 * 256 + spa * 10;
-    let rr8 = (rt8 * (MUQ[dqs] + 90)) >> 8;
-    if (rr8 < 300) rr8 = 300;
     const tsp8 = j * LA8 + (LA8 >> 1) + ((((hsp >>> 8) & 255) - 128) * 24);
-    gsp[g] = spa;
-    gds[g] = ds8;
-    grr[g] = rr8;
-    gbs[g] = (((thc8 - tsp8) * 64) / rt8) | 0;
+    const hf = hash(j, 85, seed);
+    let fsa = spa - 90 + ((hf >>> 24) & 63);
+    fsa = fsa < 0 ? 0 : fsa;
+    for (let s = 0; s < 2; s++) {
+      const a = s === 0 ? spa : fsa;
+      const dsx = s === 0 ? ds8 : ds8 + ((((hf >>> 8) & 7) - 3) * 256);
+      const dqs = (dsx < 0 ? 0 : dsx) >> 6;
+      // round on the Sun, foreshortened to a sliver across the slit this near the edge
+      const rt8 = s === 0 ? 3 * 256 + a * 10 : 2 * 256 + a * 7;
+      let rr8 = (rt8 * (MUQ[dqs > 400 ? 400 : dqs] + 90)) >> 8;
+      if (rr8 < 300) rr8 = 300;
+      const tc8 = s === 0 ? tsp8 : tsp8 + (12 + ((hf >>> 16) % 8)) * 256;
+      gsp[g * 2 + s] = a;
+      gds[g * 2 + s] = dsx;
+      grr[g * 2 + s] = rr8;
+      gbs[g * 2 + s] = (((thc8 - tc8) * 64) / rt8) | 0;
+    }
   }
   // faculae, bright where the edge is dim, thicker and brighter the more active
-  const fk = (((48 + ((k4s * 80) >> 12)) * (100 + drift(t, 1250, seed + 78) + 128)) >> 8);
-  const fth = 110 - ((k4s * 60) >> 12);
+  const fk0 = ((48 + ((k4s * 140) >> 12)) * (100 + drift(t, 1250, seed + 78) + 128)) >> 8;
+  const fk = (fk0 * st.qz) >> 8;
+  const fth = 110 - ((k4s * 90) >> 12);
   const lf = 47000;
   const tfl = t + (hash(6, 83, seed) % lf);
   const nfl = Math.floor(tfl / lf);
@@ -848,7 +864,7 @@ export function update(dt, input, params) {
         const fv = vn2(((d8 < 0 ? 0 : d8) * 43) >> 8, (thc8 >> 4) * 3, seed + 7) - fth;
         if (fv > 0) cs += (((fv * fk) >> 7) * (32 * 256 - d8)) / (32 * 256) | 0;
       }
-      for (let g = 0; g < 2; g++) {
+      for (let g = 0; g < 4; g++) {
         const bsp = gbs[g];
         if (gsp[g] <= 0 || bsp <= -72 || bsp >= 72) continue;
         const a = (((d8 - gds[g]) * 64) / grr[g]) | 0;
