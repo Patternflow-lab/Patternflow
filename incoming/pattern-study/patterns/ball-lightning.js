@@ -1,0 +1,499 @@
+// ===== Patternflow pattern =====
+// Title:   Ball Lightning
+// Family:  discharge
+// Idea:    A ball of light drifts between the trunks of a dark pine wood on a misty night, and because it is a real lamp in real fog every trunk it passes is lit on the side that faces it, the mist round it glows in a halo that thins with the mist, the wet ground holds its reflection, and it wanders, hangs, darts and flares as the knobs ask.
+// Author:  patternflow-lab
+// Date:    2026-12-10
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: ball lightning, the glowing sphere people report floating through rooms and woods after a storm (Kugelblitz; Arago collected accounts in 1838, from memory); here a point source in uniform fog, lighting vertical cylinders and a floor
+// Round:   385
+// ===============================
+// @matrix 64x128
+// @knobs Roam=-1..1, Mist=0..4, Charge=-1..1, Grove=-1..1
+//
+// Knob 1: Roam. How the ball moves. At -1 it hangs and bobs near where it is; at 0 it drifts on slow arcs between the trunks; at 1 it darts, stops and darts again across the whole depth of the wood.
+// Knob 2: Mist. How thick the air is. At 0 the air is clear, the trunks are crisp and the light reaches far; at 2 there is a haze round the ball; at 4 the mist is dense and the ball sits in a wide glow that hides everything past a few metres.
+// Knob 3: Charge. How much energy the ball holds. At -1 it is a small dull red ember that barely lights anything; at 0 an orange ball; at 1 a big white-blue ball that flares and spits.
+// Knob 4: Grove. How crowded the wood is. At -1 a dozen trunks stand far apart; at 0 the wood is middling; at 1 forty trunks crowd the view.
+
+const W = 64;
+const H = 128;
+const NPX = W * H;
+const CYR = 76; // the horizon sits on this row
+const FZ = 128; // focal length in half-LED steps; screen x and y are counted in halves
+const HC = 26; // the camera's height above the ground, sixteenths of a metre
+const ZMAX = 640; // how far the wood goes, 40 m
+const NTR = 40; // trunk slots
+
+// sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
+const SIN = new Int32Array(1024);
+for (let i = 0; i < 512; i++) {
+  const v = i * (512 - i);
+  const q = Math.floor((v * 262144) / (1310720 - 4 * v));
+  SIN[i] = q;
+  SIN[i + 512] = -q;
+}
+
+// e to the minus i/32 in Q16, by repeated multiplication
+const EXPT = new Int32Array(256);
+EXPT[0] = 65536;
+for (let i = 1; i < 256; i++) EXPT[i] = (EXPT[i - 1] * 63520) >>> 16;
+
+let rs = 1;
+const rnd = () => {
+  rs = (rs ^ (rs << 13)) >>> 0;
+  rs = (rs ^ (rs >>> 17)) >>> 0;
+  rs = (rs ^ (rs << 5)) >>> 0;
+  return rs;
+};
+const rnd32 = () => Math.floor(Math.random() * 4294967296);
+
+function hash(x, y, s) {
+  let h = Math.imul(x, 0x27d4eb2d) ^ Math.imul(y, 0x165667b1) ^ Math.imul(s, 0x9e3779b1);
+  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+function isqrt(v) {
+  let r = Math.floor(Math.sqrt(v));
+  while (r * r > v) r--;
+  while ((r + 1) * (r + 1) <= v) r++;
+  return r;
+}
+
+// a squared distance cut into 176 steps, eight to the octave
+function lidx(v) {
+  if (v < 8) return v;
+  const e = 31 - Math.clz32(v);
+  const i = ((e - 3) << 3) + ((v >> (e - 3)) & 7) + 8;
+  return i > 175 ? 175 : i;
+}
+const LREP = new Int32Array(176); // the squared distance each step stands for
+for (let i = 0; i < 176; i++) {
+  if (i < 8) LREP[i] = i < 1 ? 1 : i;
+  else {
+    const e3 = (i - 8) >> 3, m = (i - 8) & 7;
+    LREP[i] = ((8 + m) << e3) + ((1 << e3) >> 1);
+  }
+}
+const RQ = new Int32Array(176); // and its distance, in units
+const R3 = new Int32Array(176); // one over the cube of it, for a lamp's light on a face
+for (let i = 0; i < 176; i++) {
+  const v = LREP[i] < 16 ? 16 : LREP[i];
+  const r = isqrt(v);
+  RQ[i] = isqrt(LREP[i]);
+  R3[i] = Math.floor(1073741824 / (v * (r < 1 ? 1 : r)));
+}
+const G0 = new Int32Array(176); // and one over the distance, in sixteenths, for the haze
+for (let i = 0; i < 176; i++) {
+  const r16 = isqrt(LREP[i] * 256);
+  G0[i] = Math.floor(67108864 / (r16 < 16 ? 16 : r16));
+}
+
+// pieces that depend on the mist, rebuilt when the knob moves a step
+const EXA = new Int32Array(176); // how much of the lamp's light on a face is left after the mist between, Q16
+const GT = new Int32Array(176); // the haze round the lamp
+const ATT = new Int32Array(84); // how much of a face's own colour reaches the eye by depth, Q8
+const TM = new Int32Array(1024); // brightness out of the sum of lights
+for (let v = 0; v < 1024; v++) {
+  const o = Math.floor((v * 330) / (v + 170));
+  TM[v] = o > 255 ? 255 : o;
+}
+
+// ---- the wood ----
+const TRX = new Int32Array(NTR);
+const TRZ = new Int32Array(NTR);
+const TRR = new Int32Array(NTR);
+const TRT = new Int32Array(NTR);
+for (let j = 0; j < NTR; j++) {
+  const zf = (j * 40503 + 9001) & 65535;
+  const z = 72 + ((((zf * zf) >>> 16) * 540) >>> 16);
+  const xr = ((z * 9) >> 4) + 24;
+  const u = (hash(j, 1, 7) & 1023) - 512;
+  TRZ[j] = z;
+  TRX[j] = (u * xr) >> 9;
+  const base = 2 + (hash(j, 2, 7) & 3);
+  const far = (z >> 6) + 1;
+  TRR[j] = base > far ? base : far;
+  TRT[j] = hash(j, 3, 7) & 255;
+}
+
+const XS = new Int32Array(W);
+const YS = new Int32Array(H);
+for (let x = 0; x < W; x++) XS[x] = 2 * x - 63;
+for (let y = 0; y < H; y++) YS[y] = 2 * y + 1 - 2 * CYR;
+const ZF = new Int32Array(H); // where the ground meets the eye's ray on each row
+for (let y = 0; y < H; y++) {
+  if (YS[y] > 0) {
+    const z = Math.floor((FZ * HC) / YS[y]);
+    ZF[y] = z > ZMAX ? ZMAX : z;
+  } else ZF[y] = 32767;
+}
+const ZC = new Int32Array(W); // and the nearest trunk on each column
+const NXC = new Int32Array(W); // how it faces, Q8
+const NZC = new Int32Array(W);
+const TNC = new Int32Array(W); // its tone
+const BXC = new Int32Array(W); // where across it the bark texture reads
+const BARK = new Uint8Array(4096); // bark, 64 across by 64 round
+for (let i = 0; i < 4096; i++) {
+  const x = i & 63, y = i >> 6;
+  const a = hash(x, 0, 11) & 255; // long stripes
+  const b = hash(x >> 1, y >> 2, 12) & 255;
+  BARK[i] = (a >> 2) + (b >> 1) + 60;
+}
+const FLN = new Uint8Array(4096); // leaf litter on the floor
+for (let i = 0; i < 4096; i++) {
+  const x = i & 63, y = i >> 6;
+  const a = hash(x, y, 21) & 255;
+  const b = hash(x >> 2, y >> 2, 22) & 255;
+  FLN[i] = (a >> 2) + (b >> 1) + 60;
+}
+
+// smooth value noise, 64 by 64 on a torus, for wisps of fog and the plasma inside the ball
+const FOGN = new Uint8Array(4096);
+(function () {
+  const G = 8; // an 8 by 8 lattice of random values
+  const gv = new Int32Array(G * G);
+  for (let i = 0; i < G * G; i++) gv[i] = hash(i & 7, i >> 3, 31) & 255;
+  for (let y = 0; y < 64; y++) {
+    for (let x = 0; x < 64; x++) {
+      const gx = x * G, gy = y * G;
+      const ix = gx >> 6, iy = gy >> 6;
+      let fx = (gx & 63) << 2, fy = (gy & 63) << 2;
+      fx = (fx * fx * (768 - 2 * fx)) >> 16;
+      fy = (fy * fy * (768 - 2 * fy)) >> 16;
+      const ix1 = (ix + 1) & 7, iy1 = (iy + 1) & 7;
+      const a = gv[iy * G + ix], b = gv[iy * G + ix1], c = gv[iy1 * G + ix], d = gv[iy1 * G + ix1];
+      const top = a * (256 - fx) + b * fx, bot = c * (256 - fx) + d * fx;
+      FOGN[y * 64 + x] = (top * (256 - fy) + bot * fy) >> 16;
+    }
+  }
+})();
+const ORBT = new Int32Array(256); // the ball's brightness from its middle (0) to its rim (255)
+for (let f = 0; f < 256; f++) {
+  const e = 256 - f;
+  ORBT[f] = 620 + ((e * e * 480) >> 16) + (f > 214 ? ((f - 214) * 6) : 0);
+}
+const AMBY = new Int32Array(H); // the moonlit haze by row, brightest along the horizon
+for (let y = 0; y < H; y++) {
+  const d = y > CYR ? y - CYR : CYR - y;
+  AMBY[y] = 16 + Math.floor((60 * 484) / (484 + d * d));
+}
+const MOONT = new Int32Array(176); // the moon's glow in the haze by squared distance on the screen
+for (let i = 0; i < 176; i++) MOONT[i] = Math.floor((255 * 2500) / (2500 + LREP[i]));
+
+function rebuildColumns(nact) {
+  for (let x = 0; x < W; x++) {
+    const xs = XS[x];
+    const a = xs * xs + FZ * FZ;
+    let best = ZMAX, bj = -1, bpx = 0;
+    for (let j = 0; j < nact; j++) {
+      const b = xs * TRX[j] + FZ * TRZ[j];
+      const c = TRX[j] * TRX[j] + TRZ[j] * TRZ[j] - TRR[j] * TRR[j];
+      const disc = b * b - a * c;
+      if (disc > 0) {
+        const num = b - isqrt(disc);
+        if (num > 0) {
+          const z = Math.floor((FZ * num) / a);
+          if (z > 0 && z < best) {
+            best = z;
+            bj = j;
+          }
+        }
+      }
+    }
+    ZC[x] = best;
+    if (bj < 0) {
+      NXC[x] = 0;
+      NZC[x] = -256;
+      TNC[x] = 0;
+      BXC[x] = 0;
+    } else {
+      const px = (xs * best) >> 7;
+      const dxn = px - TRX[bj], dzn = best - TRZ[bj];
+      let nx = ((dxn * 256) / TRR[bj]) | 0;
+      let nz = ((dzn * 256) / TRR[bj]) | 0;
+      nx = nx < -256 ? -256 : nx > 256 ? 256 : nx;
+      nz = nz < -256 ? -256 : nz > 0 ? 0 : nz;
+      NXC[x] = nx;
+      NZC[x] = nz;
+      TNC[x] = TRT[bj];
+      BXC[x] = ((nx + 256) >> 3) + bj * 13;
+    }
+  }
+}
+
+// ---- colour ----
+let CR = 0, CG = 0, CB = 0;
+function ramp(keys, x) {
+  if (x <= keys[0][0]) { CR = keys[0][1]; CG = keys[0][2]; CB = keys[0][3]; return; }
+  for (let i = 1; i < keys.length; i++) {
+    if (x <= keys[i][0]) {
+      const k0 = keys[i - 1], k1 = keys[i];
+      const f = ((x - k0[0]) * 256 / (k1[0] - k0[0])) | 0;
+      CR = k0[1] + (((k1[1] - k0[1]) * f) >> 8);
+      CG = k0[2] + (((k1[2] - k0[2]) * f) >> 8);
+      CB = k0[3] + (((k1[3] - k0[3]) * f) >> 8);
+      return;
+    }
+  }
+  const k = keys[keys.length - 1];
+  CR = k[1]; CG = k[2]; CB = k[3];
+}
+// the lamp's light by brightness: a dull red ember, a gold ball, a white-blue one
+const LEMBER = [[0, 0, 0, 0], [30, 60, 6, 4], [80, 170, 24, 8], [140, 240, 70, 20], [200, 255, 130, 56], [255, 255, 210, 150]];
+const LGOLD = [[0, 0, 0, 0], [30, 64, 14, 6], [80, 190, 56, 12], [140, 255, 126, 36], [200, 255, 196, 100], [255, 255, 246, 214]];
+const LBLUE = [[0, 0, 0, 0], [30, 20, 26, 80], [80, 70, 100, 210], [140, 150, 180, 255], [200, 215, 230, 255], [255, 250, 252, 255]];
+const LR = new Int32Array(256);
+const LG = new Int32Array(256);
+const LB = new Int32Array(256);
+
+function newState() {
+  return {
+    built: false,
+    tr: 0, tms: 0, acc: 0,
+    sk: -1, mk: -1, nk: -1,
+    // the ball, Q12 units
+    lx: 40 << 12, ly: 6 << 12, lz: 200 << 12,
+    vx: 0, vy: 0, vz: 0,
+    tx: 40 << 12, ty: 6 << 12, tz: 200 << 12,
+    tt: 0,
+    sig: 0, gk: 0, ek: 0,
+    nact: 24,
+    mx: 30, my: -118, fx: 0, fy: 0,
+  };
+}
+
+export function setup(params) {
+  params.st = newState();
+  rs = (rnd32() | 1) >>> 0;
+  for (let i = 0; i < 8; i++) rnd();
+  rebuildColumns(24);
+  const st = params.st;
+  st.lx = ((rnd() & 255) - 128) << 12;
+  st.lz = (120 + (rnd() & 127)) << 12;
+  st.tx = st.lx; st.tz = st.lz;
+  st.built = true;
+}
+
+function pickTarget(st, roam, nact) {
+  // where the ball heads next; a hovering ball stays near, a darting one crosses the wood
+  const rad = roam < 0 ? 24 : roam < 128 ? 70 : 190; // sixteenths of a metre
+  let nx = (st.lx >> 12) + ((rnd() % (2 * rad + 1)) - rad);
+  let nz = (st.lz >> 12) + ((rnd() % (2 * rad + 1)) - rad);
+  nz = nz < 64 ? 64 : nz > 180 ? 180 : nz;
+  const lim = (nz * 7) >> 4;
+  nx = nx < -lim ? -lim : nx > lim ? lim : nx;
+  const hgt = 20 + (rnd() % 44); // height above the ground, units
+  st.tx = nx << 12;
+  st.tz = nz << 12;
+  st.ty = (hgt - HC) << 12;
+  st.tt = 1500 + (rnd() % 3500);
+}
+
+export function update(dt, input, params) {
+  if (!params.st || !params.st.built) setup(params);
+  const st = params.st;
+  const kv = (input && input.knobValues) || [0, 2, 0, 0.06];
+  const k1 = kv[0] < -1 ? -1 : kv[0] > 1 ? 1 : kv[0];
+  const k2 = kv[1] < 0 ? 0 : kv[1] > 4 ? 4 : kv[1];
+  const k3 = kv[2] < -1 ? -1 : kv[2] > 1 ? 1 : kv[2];
+  const k4 = kv[3] < -1 ? -1 : kv[3] > 1 ? 1 : kv[3];
+  const roam = Math.floor((k1 + 1) * 128); // 0..256
+  const mist = Math.floor(k2 * 64); // 0..256
+  const chg = Math.floor((k3 + 1) * 128); // 0..256
+  const grv = Math.floor((k4 + 1) * 128); // 0..256
+  const us = Math.round(dt * 1e6);
+  st.tr += us;
+  let ms = Math.floor(st.tr / 1000);
+  if (ms > 250) ms = 250;
+  st.tr -= Math.floor(st.tr / 1000) * 1000;
+  st.tms = (st.tms + ms) >>> 0;
+  const t = st.tms;
+
+  // the wood
+  const nact = 12 + ((grv * 28) >> 8);
+  if (nact !== st.nact) {
+    st.nact = nact;
+    rebuildColumns(nact);
+  }
+
+  // the mist
+  if ((mist >> 2) !== st.mk) {
+    st.mk = mist >> 2;
+    const sq = 6 + ((mist * mist * 110) >> 16) + (mist >> 3); // extinction a metre, Q8
+    st.sq = sq;
+    for (let i = 0; i < 176; i++) {
+      let e = (sq * RQ[i]) >> 7;
+      if (e > 255) e = 255;
+      EXA[i] = EXPT[e];
+      GT[i] = Math.floor((G0[i] * EXPT[e]) / 65536);
+    }
+    for (let i = 0; i < 84; i++) {
+      let e = (sq * (i << 3)) >> 7;
+      if (e > 255) e = 255;
+      ATT[i] = EXPT[e] >> 8;
+    }
+    st.gk = 20 + ((mist * mist * 120) >> 16);
+  }
+
+  // the ball's palette
+  if ((chg >> 2) !== st.sk) {
+    st.sk = chg >> 2;
+    for (let i = 0; i < 256; i++) {
+      let r, g, b;
+      if (chg < 128) {
+        ramp(LEMBER, i); const r0 = CR, g0 = CG, b0 = CB;
+        ramp(LGOLD, i);
+        r = r0 + (((CR - r0) * chg) >> 7); g = g0 + (((CG - g0) * chg) >> 7); b = b0 + (((CB - b0) * chg) >> 7);
+      } else {
+        ramp(LGOLD, i); const r0 = CR, g0 = CG, b0 = CB;
+        ramp(LBLUE, i);
+        const f = (chg - 128) << 1;
+        r = r0 + (((CR - r0) * f) >> 8); g = g0 + (((CG - g0) * f) >> 8); b = b0 + (((CB - b0) * f) >> 8);
+      }
+      LR[i] = r; LG[i] = g; LB[i] = b;
+    }
+  }
+
+  // the ball's motion, in steps of 8 ms
+  st.acc += ms;
+  while (st.acc >= 8) {
+    st.acc -= 8;
+    st.tt -= 8;
+    const dx = st.tx - st.lx, dy = st.ty - st.ly, dz = st.tz - st.lz;
+    if (st.tt <= 0 || (Math.abs(dx >> 12) + Math.abs(dz >> 12)) < 6) pickTarget(st, roam, st.nact);
+    const sh = roam < 64 ? 12 : roam < 192 ? 11 : 10;
+    const vmax = roam < 64 ? 40 : roam < 192 ? 110 : 330; // Q12 units a millisecond
+    let wx = dx >> sh, wy = dy >> sh, wz = dz >> sh;
+    wx = wx < -vmax ? -vmax : wx > vmax ? vmax : wx;
+    wy = wy < -vmax ? -vmax : wy > vmax ? vmax : wy;
+    wz = wz < -vmax ? -vmax : wz > vmax ? vmax : wz;
+    st.vx += (wx - st.vx) >> 5;
+    st.vy += (wy - st.vy) >> 5;
+    st.vz += (wz - st.vz) >> 5;
+    // keep off the trunks
+    const ux = st.lx >> 12, uz = st.lz >> 12;
+    for (let j = 0; j < st.nact; j++) {
+      const ex = ux - TRX[j], ez = uz - TRZ[j];
+      const lim = TRR[j] + 14;
+      if (ex > -lim && ex < lim && ez > -lim && ez < lim) {
+        const d2 = ex * ex + ez * ez;
+        if (d2 < lim * lim) {
+          st.vx += ex * 3;
+          st.vz += ez * 3;
+        }
+      }
+    }
+    st.lx += st.vx * 8;
+    st.ly += st.vy * 8;
+    st.lz += st.vz * 8;
+  }
+
+  // the moon's place in the haze, drifting
+  st.mx = ((SIN[(Math.imul(t, 211) >>> 16) & 1023] * 40) >> 14) + 30;
+  st.my = -118 + ((SIN[(Math.imul(t, 307) >>> 16) & 1023] * 14) >> 14);
+  st.fx = (t >> 7) & 0xffff;
+  st.fy = (t >> 9) & 0xffff;
+
+  // light and size of the ball
+  const br = 256 + ((SIN[(Math.imul(t, 701) >>> 16) & 1023] * 40) >> 14) + ((SIN[(Math.imul(t, 1613) >>> 16) & 1023] * 26) >> 14);
+  st.ek = (br * (170 + ((chg * 250) >> 8))) >> 8; // Q8 times
+  st.a2 = 90 + ((chg * 130) >> 8); // the ball's radius squared, units squared
+}
+
+export function draw(display, params) {
+  if (!params.st || !params.st.built) update(0, null, params);
+  const st = params.st;
+  const Lx = st.lx >> 12, Ly = st.ly >> 12, Lz = st.lz >> 12;
+  const lzc = Lz < 24 ? 24 : Lz;
+  const oxs = ((Lx * FZ) / lzc) | 0;
+  const oys = ((-Ly * FZ) / lzc) | 0;
+  const Lm = -2 * HC - Ly; // the ball's reflection in the wet ground
+  const oys2 = ((-Lm * FZ) / lzc) | 0;
+  const kq = (lzc * lzc) >> 4;
+  const a2 = st.a2;
+  const ek = st.ek;
+  const gkE = (st.gk * ek) >> 8;
+  const hgt = Ly + HC; // how high the ball floats
+  const ia2 = Math.floor(65536 / a2);
+  const ao = ATT[Lz >> 3 > 83 ? 83 : Lz >> 3];
+  for (let y = 0; y < H; y++) {
+    const ys = YS[y];
+    const zf = ZF[y];
+    const dyv = ys - oys, dyv2 = ys - oys2;
+    const rowAmb = AMBY[y];
+    for (let x = 0; x < W; x++) {
+      const xs = XS[x];
+      const zc = ZC[x];
+      let z, kind; // 0 far air, 1 trunk, 2 ground
+      if (zc < zf) { z = zc; kind = zc < ZMAX ? 1 : 0; }
+      else { z = zf; kind = zf < ZMAX ? 2 : 0; }
+      const dxv = xs - oxs;
+      const dsq = dxv * dxv + dyv * dyv;
+      let h2 = (kq * dsq) >> 10;
+      // haze round the ball, less where a face stands in front of it
+      const gl = GT[lidx(h2 + a2)];
+      const dd = z - Lz;
+      let vis = 256;
+      if (kind !== 0) {
+        if (dd < -40) vis = 40;
+        else if (dd < 40) vis = 40 + (((dd + 40) * 216) / 80 | 0);
+      }
+      const fn = FOGN[(((x * 3 + st.fx + (y >> 2)) & 63)) | (((y * 2 + st.fy) & 63) << 6)];
+      let hz = (((gl * gkE) >> 8) * vis) >> 16;
+      hz = (hz * (200 + (fn >> 2))) >> 8;
+      // light on the face
+      let sf = 0;
+      let ob = 0;
+      if (kind === 1) {
+        const px = (xs * z) >> 7;
+        const py = (-ys * z) >> 7;
+        const lx = Lx - px, ly = Ly - py, lz = Lz - z;
+        const nd = (NXC[x] * lx + NZC[x] * lz) >> 8;
+        if (nd > 0) {
+          const ix = lidx(lx * lx + ly * ly + lz * lz);
+          let dif = (nd * R3[ix]) >> 10;
+          if (dif > 4095) dif = 4095;
+          dif = (dif * EXA[ix]) >> 16;
+          const bk = BARK[((BXC[x] & 63) << 6) | ((py >> 1) & 63)];
+          const alb = 90 + (TNC[x] >> 2) + (bk >> 1);
+          sf = (((dif * ek) >> 8) * alb) >> 8;
+        }
+      } else if (kind === 2) {
+        const px = (xs * z) >> 7;
+        const lx = Lx - px, ly = hgt, lz = Lz - z;
+        const ix = lidx(lx * lx + ly * ly + lz * lz);
+        let dif = (hgt * R3[ix]) >> 10;
+        if (dif > 4095) dif = 4095;
+        dif = (dif * EXA[ix]) >> 16;
+        const fl = FLN[((px >> 2) & 63) | (((z >> 2) & 63) << 6)];
+        sf = (((dif * ek) >> 8) * (6 + (fl >> 3))) >> 8;
+        // the ball's reflection in the wet ground
+        const dsq2 = dxv * dxv + dyv2 * dyv2;
+        const h22 = (kq * dsq2) >> 10;
+        const sp = GT[lidx(h22 + a2)];
+        ob += (((sp * gkE) >> 8) * 150) >> 16;
+      }
+      // the sphere itself
+      if (h2 < a2 && dd > -12) {
+        const f = (h2 * ia2) >> 8; // 0 at the middle, 255 at the rim
+        ob += ORBT[f];
+      }
+      const at = ATT[z >> 3];
+      let lum = ((sf * at) >> 8) + hz + ((ob * ao) >> 8);
+      lum = lum < 0 ? 0 : lum > 1023 ? 1023 : lum;
+      const bo = TM[lum];
+      let r = LR[bo], g = LG[bo], b = LB[bo];
+      // the moonlit haze, by depth
+      const dxm = xs - st.mx, dym = ys - st.my;
+      const amb = (rowAmb * (256 + MOONT[lidx(dxm * dxm + dym * dym)])) >> 8;
+      r += ((amb * 20) >> 5) * (256 - at) >> 8;
+      g += ((amb * 38) >> 5) * (256 - at) >> 8;
+      b += ((amb * 52) >> 5) * (256 - at) >> 8;
+      const cr = r > 255 ? 255 : r, cg = g > 255 ? 255 : g, cb = b > 255 ? 255 : b;
+      display.setPixel(x, y, cr, cg, cb);
+    }
+  }
+}
