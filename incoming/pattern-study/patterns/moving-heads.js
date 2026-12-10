@@ -170,6 +170,25 @@ for (let y = 0; y < 64; y++) {
   }
 }
 
+// slow random drifts that keep the set from coming round to the same picture: aim, wave spacing, sweep, chase, tilt
+const RWLO = [-320, -34, 190, 0, -700];
+const RWSP = [641, 69, 111, 1024, 1401];
+function retarget(st, k, t) {
+  st.evK++;
+  const h = hash(st.evK, 20 + k, st.seed);
+  st.rwT[k] = RWLO[k] + ((h >>> 8) % RWSP[k]);
+  st.rwN[k] = (t + 5000 + (h % 9000)) >>> 0;
+}
+// where each head is told to rest for the next while, picked at random
+function retune(st, i, t) {
+  st.evK++;
+  const h = hash(st.evK, 40 + i, st.seed);
+  st.scT[i] = ((h >>> 8) % 8001) - 4000;
+  st.scN[i] = (t + 8000 + (h % 17000)) >>> 0;
+}
+// the wash of a hit: warm, cool or plain white
+const WCOL = [255, 236, 205, 205, 226, 255, 255, 255, 255];
+
 function newState() {
   return {
     built: false,
@@ -186,6 +205,23 @@ function newState() {
     nextDark: 0,
     darkT: 0,
     evK: 0,
+    hitK: 0,
+    htG: 256,
+    htW: 256,
+    wc0: 255,
+    wc1: 236,
+    wc2: 205,
+    dkMask: 0,
+    dkX: 0,
+    dkY: 0,
+    dkH: 128,
+    dkD: 120,
+    rwC: new Int32Array(5),
+    rwT: new Int32Array(5),
+    rwN: new Uint32Array(5),
+    scX: new Int32Array(NF),
+    scT: new Int32Array(NF),
+    scN: new Uint32Array(NF),
     // per frame, from update to draw
     wash: 0,
     ambR: 0,
@@ -248,6 +284,14 @@ export function setup(params) {
   st.darkT = (st.tms - 100000) | 0;
   st.nextHit = (st.tms + 12000 + (rnd() % 6000)) >>> 0;
   st.nextDark = (st.tms + 27000 + (rnd() % 9000)) >>> 0;
+  for (let k = 0; k < 5; k++) {
+    retarget(st, k, st.tms);
+    st.rwC[k] = st.rwT[k];
+  }
+  for (let i = 0; i < NF; i++) {
+    retune(st, i, st.tms);
+    st.scX[i] = st.scT[i];
+  }
   st.built = true;
 }
 
@@ -282,54 +326,82 @@ export function update(dt, input, params) {
     st.huS += ((thu - st.huS) * ms / 300) | 0;
   }
 
-  // cues: a blinder hit and a blackout come at random
+  // cues: a blinder hit and a blackout come at random, and no two look alike
   if (((t - st.nextHit) | 0) >= 0) {
     st.hitT = t | 0;
     st.evK++;
-    st.nextHit = (t + 24000 + (hash(st.evK, 5, st.seed) % 30000)) >>> 0;
+    st.hitK = st.evK;
+    const h = hash(st.evK, 5, st.seed);
+    st.nextHit = (t + 24000 + (h % 30000)) >>> 0;
+    st.htG = 150 + ((h >>> 8) % 107);
+    st.htW = 120 + ((h >>> 12) % 120);
+    const wc = ((h >>> 20) % 3) * 3;
+    st.wc0 = WCOL[wc];
+    st.wc1 = WCOL[wc + 1];
+    st.wc2 = WCOL[wc + 2];
   }
   if (((t - st.nextDark) | 0) >= 0) {
     st.darkT = t | 0;
     st.evK++;
-    st.nextDark = (t + 34000 + (hash(st.evK, 7, st.seed) % 40000)) >>> 0;
+    const h = hash(st.evK, 7, st.seed);
+    st.nextDark = (t + 34000 + (h % 40000)) >>> 0;
+    const h2 = hash(st.evK, 8, st.seed);
+    const i1 = (h >>> 8) % NF;
+    let i2 = (h >>> 14) % (NF - 1);
+    if (i2 >= i1) i2++;
+    st.dkMask = ((h >>> 20) & 3) === 0 ? 1 << i1 : (1 << i1) | (1 << i2);
+    st.dkX = (h2 % 6145) - 3072;
+    st.dkY = ((h2 >>> 13) % 1537) - 768;
+    st.dkH = (h2 >>> 23) & 255;
+    st.dkD = 90 + ((h >>> 22) % 50);
   }
   const ha = (t - st.hitT) | 0;
   let gather = 0;
   let wash = 0;
   if (ha >= 0 && ha < 2600) {
     gather = ha < 700 ? ((ha * 256) / 700) | 0 : ha < 1500 ? 256 : 256 - (((ha - 1500) * 256) / 1100 | 0);
+    gather = (gather * st.htG) >> 8;
     if (ha >= 700 && ha < 2700) {
       const lin = ha < 800 ? (((ha - 700) * 256) / 100) | 0 : 256 - (((ha - 800) * 256) / 1900 | 0);
-      wash = (lin * lin) >> 8;
+      wash = (((lin * lin) >> 8) * st.htW) >> 8;
     }
   }
   const da = (t - st.darkT) | 0;
-  let dim = 256;
+  let dw = 0;
   if (da >= 0 && da < 2650) {
-    dim = da < 250 ? 256 - ((da * 226) / 250 | 0) : da < 1650 ? 30 : 30 + (((da - 1650) * 226) / 1000 | 0);
+    dw = da < 250 ? ((da * 256) / 250) | 0 : da < 1650 ? 256 : 256 - ((((da - 1650) * 256) / 1000) | 0);
   }
+  const dim = 256 - ((dw * st.dkD) >> 8);
   st.wash = wash;
+  for (let k = 0; k < 5; k++) {
+    if (((t - st.rwN[k]) | 0) >= 0) retarget(st, k, t);
+    st.rwC[k] += ((st.rwT[k] - st.rwC[k]) * ms / 1800) | 0;
+  }
+  for (let i = 0; i < NF; i++) {
+    if (((t - st.scN[i]) | 0) >= 0) retune(st, i, t);
+    st.scX[i] += ((st.scT[i] - st.scX[i]) * ms / 2500) | 0;
+  }
 
   // the energy of the set, 0..256, from three slow waves that do not line up
-  let en = 128 + ((SIN[phase(t, 1637)] * 70 + SIN[phase(t, 1002)] * 55 + SIN[phase(t, 652)] * 40) >> 14);
+  let en = 128 + ((SIN[phase(t, 1637)] * 40 + SIN[phase(t, 1002)] * 30 + SIN[phase(t, 652)] * 24) >> 14);
   if (en < 20) en = 20;
   if (en > 256) en = 256;
 
-  const pPan = phase(t, 5600);
-  const pPan2 = phase(t, 9300);
-  const pTilt = phase(t, 3900);
-  const pTilt2 = phase(t, 6100);
-  const pCh = phase(t, 11700);
-  const dph = 60 + ((SIN[phase(t, 521)] * 100) >> 14);
-  const hz = st.hzS + 1024 + ((wash * 600) >> 8); // 0..2048 and more in a hit
+  const pPan = phase(t, 5557);
+  const pPan2 = phase(t, 9343);
+  const pTilt = phase(t, 3923);
+  const pTilt2 = phase(t, 6091);
+  const pCh = phase(t, 11677) + st.rwC[3];
+  const dph = 60 + ((SIN[phase(t, 521)] * 100) >> 14) + st.rwC[1];
+  const hz = st.hzS + 1024 + ((SIN[phase(t, 107)] * 350) >> 14) + ((wash * 600) >> 8); // 0..2048 and more in a hit
   const hzc = hz > 2300 ? 2300 : hz;
   const hg = SIN[phase(t, 777)];
   const hs = hg < -6000 ? 128 - ((((-hg - 6000) * 118) / 10384) | 0) : 128; // how far the partner hue sits from the main
   const hbase = (((st.huS * 256) >> 10) + 150) & 255;
-  let aim = st.aimS + ((SIN[phase(t, 211)] * 420) >> 14);
+  let aim = st.aimS + ((SIN[phase(t, 211)] * 420) >> 14) + st.rwC[0];
   if (aim > 1024) aim = 1024;
   if (aim < -1024) aim = -1024;
-  const ampx = (((768 + ((st.swS * 5120) >> 12)) * (120 + (en >> 1))) >> 8) * (256 - ((gather * 245) >> 8)) >> 8;
+  const ampx = ((((((768 + ((st.swS * 5120) >> 12)) * (120 + (en >> 1))) >> 8) * (256 - ((gather * 245) >> 8))) >> 8) * st.rwC[2]) >> 8;
   const pr = en > 170 ? ((en - 170) * 4 > 256 ? 256 : (en - 170) * 4) : 0;
   const spq = (pr * 1280) >> 8; // the prism's spread, Q8 LEDs
 
@@ -348,28 +420,31 @@ export function update(dt, input, params) {
     else bx = oxq + (((8192 - c * (back ? 2816 : 2176) - oxq) * aim) >> 10);
     // a hit pulls every beam straight down before it fires
     bx = bx + (((oxq - bx) * gather) >> 8);
+    if (gather > 0) bx += ((((hash(i, st.hitK, st.seed) % 2049) - 1024) * gather) >> 8);
+    const lone = ((st.dkMask >> i) & 1) !== 0;
     const pp = back ? pPan + 512 : pPan;
     const pp2 = back ? pPan2 + 300 : pPan2;
     const sa = back ? (ampx * 190) >> 8 : ampx;
     const sw = ((SIN[(pp + c * dph) & 1023] * sa) >> 14) + ((SIN[(pp2 - c * (dph >> 1)) & 1023] * (sa >> 2)) >> 14);
-    const txq = bx + sw;
-    const tyw = ((SIN[(pTilt + c * dph * 2) & 1023] * 2048) >> 14) + ((SIN[(pTilt2 + c * 60) & 1023] * 768) >> 14);
+    const wx = ((SIN[phase(t, 521 + i * 131)] * 2800) >> 14) + st.scX[i]; // each head wanders on its own
+    const txq = bx + sw + wx + (lone ? (st.dkX * dw) >> 8 : 0);
+    const tyw = ((SIN[(pTilt + c * dph * 2) & 1023] * 2048) >> 14) + ((SIN[(pTilt2 + c * 60) & 1023] * 768) >> 14) + st.rwC[4] + ((SIN[phase(t, 457 + i * 71)] * 1000) >> 14) + (lone ? (st.dkY * dw) >> 8 : 0);
     const tyq = back ? 90 * 256 + (tyw >> 1) : 108 * 256 + tyw;
     const p = tyq - FLOORY;
     // how lit this light is: the middle ones always, the rest as the energy rises
     const ac = c < 0 ? -c : c;
-    let lt = ac === 0 ? 256 : (en - ac * 28 + 40) * 4;
-    if (lt < 0) lt = 0;
-    if (lt > 256) lt = 256;
-    const ch = 160 + ((SIN[(pCh + c * 140 + (back ? 400 : 0)) & 1023] * 96) >> 14);
+    let lt = 176 + ((en * 82) >> 8) - ac * 8;
+    if (lone) lt += ((256 - lt) * dw) >> 8;
+    const ch = 160 + ((SIN[(pCh + c * (back ? 205 : 146) + (back ? 400 : 0)) & 1023] * 50) >> 14);
     let a = (lt * ch) >> 8;
-    a = (a * dim) >> 8;
+    a = (a * (230 + ((SIN[phase(t, 181 + i * 43)] * 70) >> 14))) >> 8;
+    if (!lone) a = (a * dim) >> 8;
     a = a + ((gather * 40) >> 8);
     if (back) a = (a * 118) >> 8;
     st.lit[i] = a;
     st.lox[i] = oxq;
     st.loy[i] = oyq;
-    const hue = (hbase + ((i & 1) !== 0 ? hs : back ? 14 : 0) + ((i * 13) % 9) - 4) & 255;
+    const hue = (hbase + ((i & 1) !== 0 ? hs : back ? 14 : 0) + ((i * 13) % 9) - 4 + ((SIN[phase(t, 241 + i * 53)] * 12) >> 14) + (lone ? (((st.dkH - 128) * dw) >> 10) : 0)) & 255;
     const cr = PR[hue];
     const cg = PG[hue];
     const cb = PB[hue];
@@ -465,10 +540,11 @@ export function update(dt, input, params) {
     st.ambG = 0;
     st.ambB = 0;
   }
-  st.fxA = (t >>> 9) & 63;
-  st.fyA = (t >>> 10) & 63;
-  st.fxB = (Math.imul(t >>> 8, 5) >>> 3) & 63;
-  st.fyB = (t >>> 11) & 63;
+  // the smoke drifts past itself, and its drift wanders so it never returns to the same cloud
+  st.fxA = ((t >>> 9) + ((SIN[phase(t, 97)] * 48) >> 14)) & 63;
+  st.fyA = ((t >>> 10) + ((SIN[phase(t, 131)] * 48) >> 14)) & 63;
+  st.fxB = ((Math.imul(t >>> 8, 5) >>> 3) + ((SIN[phase(t, 113)] * 48) >> 14)) & 63;
+  st.fyB = ((t >>> 11) + ((SIN[phase(t, 79)] * 48) >> 14)) & 63;
 }
 
 export function draw(display, params) {
@@ -635,9 +711,9 @@ export function draw(display, params) {
         let b = ((sb[p] * fm) >> 8) + ((st.ambB * am) >> 8);
         if (wash > 0) {
           const wa = (((wash * gy) >> 8) * fm) >> 9;
-          r += (wa * 255) >> 8;
-          g += (wa * 236) >> 8;
-          b += (wa * 205) >> 8;
+          r += (wa * st.wc0) >> 8;
+          g += (wa * st.wc1) >> 8;
+          b += (wa * st.wc2) >> 8;
         }
         mr[p] = r;
         mg[p] = g;

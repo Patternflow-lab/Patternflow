@@ -194,6 +194,12 @@ static int aimS = 0, swS = 2048, hzS = 0, huS = 61;
 static uint32_t nextHit = 0u, nextDark = 0u;
 static int32_t hitT = 0, darkT = 0;
 static int evK = 0;
+static int hitK = 0, htG = 256, htW = 256, wc0 = 255, wc1 = 236, wc2 = 205;
+static int dkMask = 0, dkX = 0, dkY = 0, dkH = 128, dkD = 120;
+static int rwC[5], rwT[5];
+static uint32_t rwN[5];
+static int scX[NF], scT[NF];
+static uint32_t scN[NF];
 static int washv = 0, ambR = 0, ambG = 0, ambB = 0;
 static int fxA = 0, fyA = 0, fxB = 0, fyB = 0;
 static int rowA[NB * 2], rowB[NB * 2], ys[NB * 2], iv[NB * 2], xs[NB * 2], xe[NB * 2];
@@ -204,6 +210,25 @@ static int lit[NF], lox[NF], loy[NF];
 constexpr int HW = W / 2;
 static int rr[W], gg[W], bb[W];
 static int sr[HW], sg[HW], sb[HW], mr[HW], mg[HW], mb[HW], qr[HW], qg[HW], qb[HW];
+
+// slow random drifts that keep the set from coming round to the same picture: aim, wave spacing, sweep, chase, tilt
+static const int RWLO[5] = {-320, -34, 190, 0, -700};
+static const int RWSP[5] = {641, 69, 111, 1024, 1401};
+static void retarget(int k, uint32_t t) {
+  evK++;
+  const uint32_t h = hashv(evK, 20 + k, seedv);
+  rwT[k] = RWLO[k] + (int)((h >> 8) % (uint32_t)RWSP[k]);
+  rwN[k] = t + 5000u + (h % 9000u);
+}
+// where each head is told to rest for the next while, picked at random
+static void retune(int i, uint32_t t) {
+  evK++;
+  const uint32_t h = hashv(evK, 40 + i, seedv);
+  scT[i] = (int)((h >> 8) % 8001u) - 4000;
+  scN[i] = t + 8000u + (h % 17000u);
+}
+// the wash of a hit: warm, cool or plain white
+static const int WCOL[9] = {255, 236, 205, 205, 226, 255, 255, 255, 255};
 
 void setup() {
   buildTables();
@@ -223,6 +248,25 @@ void setup() {
   huS = 61;
   evK = 0;
   washv = 0;
+  hitK = 0;
+  htG = 256;
+  htW = 256;
+  wc0 = 255;
+  wc1 = 236;
+  wc2 = 205;
+  dkMask = 0;
+  dkX = 0;
+  dkY = 0;
+  dkH = 128;
+  dkD = 120;
+  for (int k = 0; k < 5; k++) {
+    retarget(k, tms);
+    rwC[k] = rwT[k];
+  }
+  for (int i = 0; i < NF; i++) {
+    retune(i, tms);
+    scX[i] = scT[i];
+  }
   built = true;
 }
 
@@ -257,54 +301,82 @@ void update(float dt, const InputFrame& input) {
     huS += ((thu - huS) * ms) / 300;
   }
 
-  // cues: a blinder hit and a blackout come at random
+  // cues: a blinder hit and a blackout come at random, and no two look alike
   if ((int32_t)(t - nextHit) >= 0) {
     hitT = (int32_t)t;
     evK++;
-    nextHit = t + 24000u + (hashv(evK, 5, seedv) % 30000u);
+    hitK = evK;
+    const uint32_t h = hashv(evK, 5, seedv);
+    nextHit = t + 24000u + (h % 30000u);
+    htG = 150 + (int)((h >> 8) % 107u);
+    htW = 120 + (int)((h >> 12) % 120u);
+    const int wc = (int)((h >> 20) % 3u) * 3;
+    wc0 = WCOL[wc];
+    wc1 = WCOL[wc + 1];
+    wc2 = WCOL[wc + 2];
   }
   if ((int32_t)(t - nextDark) >= 0) {
     darkT = (int32_t)t;
     evK++;
-    nextDark = t + 34000u + (hashv(evK, 7, seedv) % 40000u);
+    const uint32_t h = hashv(evK, 7, seedv);
+    nextDark = t + 34000u + (h % 40000u);
+    const uint32_t h2 = hashv(evK, 8, seedv);
+    const int i1 = (int)((h >> 8) % (uint32_t)NF);
+    int i2 = (int)((h >> 14) % (uint32_t)(NF - 1));
+    if (i2 >= i1) i2++;
+    dkMask = ((h >> 20) & 3u) == 0u ? (1 << i1) : ((1 << i1) | (1 << i2));
+    dkX = (int)(h2 % 6145u) - 3072;
+    dkY = (int)((h2 >> 13) % 1537u) - 768;
+    dkH = (int)((h2 >> 23) & 255u);
+    dkD = 90 + (int)((h >> 22) % 50u);
   }
   const int ha = (int32_t)(t - (uint32_t)hitT);
   int gather = 0;
   int wash = 0;
   if (ha >= 0 && ha < 2600) {
     gather = ha < 700 ? (ha * 256) / 700 : ha < 1500 ? 256 : 256 - (((ha - 1500) * 256) / 1100);
+    gather = (gather * htG) >> 8;
     if (ha >= 700 && ha < 2700) {
       const int lin = ha < 800 ? ((ha - 700) * 256) / 100 : 256 - (((ha - 800) * 256) / 1900);
-      wash = (lin * lin) >> 8;
+      wash = (((lin * lin) >> 8) * htW) >> 8;
     }
   }
   const int da = (int32_t)(t - (uint32_t)darkT);
-  int dim = 256;
+  int dw = 0;
   if (da >= 0 && da < 2650) {
-    dim = da < 250 ? 256 - ((da * 226) / 250) : da < 1650 ? 30 : 30 + (((da - 1650) * 226) / 1000);
+    dw = da < 250 ? (da * 256) / 250 : da < 1650 ? 256 : 256 - (((da - 1650) * 256) / 1000);
   }
+  const int dim = 256 - ((dw * dkD) >> 8);
   washv = wash;
+  for (int k = 0; k < 5; k++) {
+    if ((int32_t)(t - rwN[k]) >= 0) retarget(k, t);
+    rwC[k] += ((rwT[k] - rwC[k]) * ms) / 1800;
+  }
+  for (int i = 0; i < NF; i++) {
+    if ((int32_t)(t - scN[i]) >= 0) retune(i, t);
+    scX[i] += ((scT[i] - scX[i]) * ms) / 2500;
+  }
 
   // the energy of the set, 0..256, from three slow waves that do not line up
-  int en = 128 + ((SIN[phase(t, 1637u)] * 70 + SIN[phase(t, 1002u)] * 55 + SIN[phase(t, 652u)] * 40) >> 14);
+  int en = 128 + ((SIN[phase(t, 1637u)] * 40 + SIN[phase(t, 1002u)] * 30 + SIN[phase(t, 652u)] * 24) >> 14);
   if (en < 20) en = 20;
   if (en > 256) en = 256;
 
-  const int pPan = phase(t, 5600u);
-  const int pPan2 = phase(t, 9300u);
-  const int pTilt = phase(t, 3900u);
-  const int pTilt2 = phase(t, 6100u);
-  const int pCh = phase(t, 11700u);
-  const int dph = 60 + ((SIN[phase(t, 521u)] * 100) >> 14);
-  const int hz = hzS + 1024 + ((wash * 600) >> 8);  // 0..2048 and more in a hit
+  const int pPan = phase(t, 5557u);
+  const int pPan2 = phase(t, 9343u);
+  const int pTilt = phase(t, 3923u);
+  const int pTilt2 = phase(t, 6091u);
+  const int pCh = phase(t, 11677u) + rwC[3];
+  const int dph = 60 + ((SIN[phase(t, 521u)] * 100) >> 14) + rwC[1];
+  const int hz = hzS + 1024 + ((SIN[phase(t, 107u)] * 350) >> 14) + ((wash * 600) >> 8);  // 0..2048 and more in a hit
   const int hzc = hz > 2300 ? 2300 : hz;
   const int hg = SIN[phase(t, 777u)];
   const int hs = hg < -6000 ? 128 - (((-hg - 6000) * 118) / 10384) : 128;  // how far the partner hue sits from the main
   const int hbase = (((huS * 256) >> 10) + 150) & 255;
-  int aim = aimS + ((SIN[phase(t, 211u)] * 420) >> 14);
+  int aim = aimS + ((SIN[phase(t, 211u)] * 420) >> 14) + rwC[0];
   if (aim > 1024) aim = 1024;
   if (aim < -1024) aim = -1024;
-  const int ampx = ((((768 + ((swS * 5120) >> 12)) * (120 + (en >> 1))) >> 8) * (256 - ((gather * 245) >> 8))) >> 8;
+  const int ampx = (((((768 + ((swS * 5120) >> 12)) * (120 + (en >> 1))) >> 8) * (256 - ((gather * 245) >> 8)) >> 8) * rwC[2]) >> 8;
   const int pr = en > 170 ? ((en - 170) * 4 > 256 ? 256 : (en - 170) * 4) : 0;
   const int spq = (pr * 1280) >> 8;  // the prism's spread, Q8 LEDs
 
@@ -320,28 +392,31 @@ void update(float dt, const InputFrame& input) {
     else bx = oxq + (((8192 - c * (back ? 2816 : 2176) - oxq) * aim) >> 10);
     // a hit pulls every beam straight down before it fires
     bx = bx + (((oxq - bx) * gather) >> 8);
+    if (gather > 0) bx += ((((int)(hashv(i, hitK, seedv) % 2049u) - 1024) * gather) >> 8);
+    const bool lone = ((dkMask >> i) & 1) != 0;
     const int pp = back ? pPan + 512 : pPan;
     const int pp2 = back ? pPan2 + 300 : pPan2;
     const int sa = back ? (ampx * 190) >> 8 : ampx;
     const int sw = ((SIN[(pp + c * dph) & 1023] * sa) >> 14) + ((SIN[(pp2 - c * (dph >> 1)) & 1023] * (sa >> 2)) >> 14);
-    const int txq = bx + sw;
-    const int tyw = ((SIN[(pTilt + c * dph * 2) & 1023] * 2048) >> 14) + ((SIN[(pTilt2 + c * 60) & 1023] * 768) >> 14);
+    const int wx = ((SIN[phase(t, (uint32_t)(521 + i * 131))] * 2800) >> 14) + scX[i];  // each head wanders on its own
+    const int txq = bx + sw + wx + (lone ? (dkX * dw) >> 8 : 0);
+    const int tyw = ((SIN[(pTilt + c * dph * 2) & 1023] * 2048) >> 14) + ((SIN[(pTilt2 + c * 60) & 1023] * 768) >> 14) + rwC[4] + ((SIN[phase(t, (uint32_t)(457 + i * 71))] * 1000) >> 14) + (lone ? (dkY * dw) >> 8 : 0);
     const int tyq = back ? 90 * 256 + (tyw >> 1) : 108 * 256 + tyw;
     const int p = tyq - FLOORY;
     // how lit this light is: the middle ones always, the rest as the energy rises
     const int ac = c < 0 ? -c : c;
-    int lt = ac == 0 ? 256 : (en - ac * 28 + 40) * 4;
-    if (lt < 0) lt = 0;
-    if (lt > 256) lt = 256;
-    const int ch = 160 + ((SIN[(pCh + c * 140 + (back ? 400 : 0)) & 1023] * 96) >> 14);
+    int lt = 176 + ((en * 82) >> 8) - ac * 8;
+    if (lone) lt += ((256 - lt) * dw) >> 8;
+    const int ch = 160 + ((SIN[(pCh + c * (back ? 205 : 146) + (back ? 400 : 0)) & 1023] * 50) >> 14);
     int a = (lt * ch) >> 8;
-    a = (a * dim) >> 8;
+    a = (a * (230 + ((SIN[phase(t, (uint32_t)(181 + i * 43))] * 70) >> 14))) >> 8;
+    if (!lone) a = (a * dim) >> 8;
     a = a + ((gather * 40) >> 8);
     if (back) a = (a * 118) >> 8;
     lit[i] = a;
     lox[i] = oxq;
     loy[i] = oyq;
-    const int hue = (hbase + ((i & 1) != 0 ? hs : back ? 14 : 0) + ((i * 13) % 9) - 4) & 255;
+    const int hue = (hbase + ((i & 1) != 0 ? hs : back ? 14 : 0) + ((i * 13) % 9) - 4 + ((SIN[phase(t, (uint32_t)(241 + i * 53))] * 12) >> 14) + (lone ? (((dkH - 128) * dw) >> 10) : 0)) & 255;
     tr_ += (int)PR[hue] * a;
     tg_ += (int)PG[hue] * a;
     tb_ += (int)PB[hue] * a;
@@ -434,10 +509,11 @@ void update(float dt, const InputFrame& input) {
     ambG = 0;
     ambB = 0;
   }
-  fxA = (int)((t >> 9) & 63u);
-  fyA = (int)((t >> 10) & 63u);
-  fxB = (int)((((t >> 8) * 5u) >> 3) & 63u);
-  fyB = (int)((t >> 11) & 63u);
+  // the smoke drifts past itself, and its drift wanders so it never returns to the same cloud
+  fxA = ((int)(t >> 9) + ((SIN[phase(t, 97u)] * 48) >> 14)) & 63;
+  fyA = ((int)(t >> 10) + ((SIN[phase(t, 131u)] * 48) >> 14)) & 63;
+  fxB = ((int)(((t >> 8) * 5u) >> 3) + ((SIN[phase(t, 113u)] * 48) >> 14)) & 63;
+  fyB = ((int)(t >> 11) + ((SIN[phase(t, 79u)] * 48) >> 14)) & 63;
 }
 
 void draw() {
@@ -595,9 +671,9 @@ void draw() {
         int b = ((sb[p] * fm) >> 8) + ((ambB * am) >> 8);
         if (wash > 0) {
           const int wa = (((wash * gy) >> 8) * fm) >> 9;
-          r += (wa * 255) >> 8;
-          g += (wa * 236) >> 8;
-          b += (wa * 205) >> 8;
+          r += (wa * wc0) >> 8;
+          g += (wa * wc1) >> 8;
+          b += (wa * wc2) >> 8;
         }
         mr[p] = r;
         mg[p] = g;
