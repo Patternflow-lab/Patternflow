@@ -107,6 +107,15 @@ for (let j = 0; j < 65; j++) {
   UI[j] = 256 - ((((u * u) >> 8) * 64) >> 8);
 }
 
+// the paper's ribs: thin dark seams a third and two thirds of the way out from the middle
+const RIB = new Int32Array(65);
+for (let j = 0; j < 65; j++) {
+  const d1 = j > 22 ? j - 22 : 22 - j;
+  const d2 = j > 44 ? j - 44 : 44 - j;
+  const d = d1 < d2 ? d1 : d2;
+  RIB[j] = d >= 3 ? 256 : 256 - (3 - d) * 28;
+}
+
 // the colour of fire by heat 0..255: deep red, orange, amber, yellow, nearly white
 const RR = new Int32Array(256);
 const RG = new Int32Array(256);
@@ -707,7 +716,7 @@ function lantern(i, y, hz, mi) {
         if (cov > 0) {
           let ui = ((adx * iw) >> 16) >> 2;
           if (ui > 64) ui = 64;
-          const sh = (ISH[vi] * UI[ui]) >> 8;
+          const sh = (((ISH[vi] * UI[ui]) >> 8) * RIB[ui]) >> 8;
           const iv = (sh * as) >> 8;
           // the flame at the mouth
           const fx = (dxq * ifx) >> 16;

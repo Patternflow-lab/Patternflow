@@ -61,6 +61,7 @@ static int16_t BELL[257];
 static int16_t WTAB[65];
 static int16_t ISH[65];
 static int16_t UI[65];
+static int16_t RIB[65];
 static uint8_t RR[256], RG[256], RB[256];
 static const int TINT[4] = {0, -55, 24, -26};
 static int16_t TONE[1024];
@@ -134,6 +135,12 @@ static void buildTables() {
   for (int j = 0; j < 65; j++) {
     const int u = j * 4;
     UI[j] = (int16_t)(256 - ((((u * u) >> 8) * 64) >> 8));
+  }
+  for (int j = 0; j < 65; j++) {
+    const int d1 = j > 22 ? j - 22 : 22 - j;
+    const int d2 = j > 44 ? j - 44 : 44 - j;
+    const int d = d1 < d2 ? d1 : d2;
+    RIB[j] = (int16_t)(d >= 3 ? 256 : 256 - (3 - d) * 28);
   }
   {
     static const int st[6] = {0, 70, 130, 190, 230, 255};
@@ -767,7 +774,7 @@ static void lantern(int i, int y) {
         if (cov > 0) {
           int ui = ((adx * iw) >> 16) >> 2;
           if (ui > 64) ui = 64;
-          const int sh = (ISH[vi] * UI[ui]) >> 8;
+          const int sh = (((ISH[vi] * UI[ui]) >> 8) * RIB[ui]) >> 8;
           const int iv = (sh * as) >> 8;
           // the flame at the mouth
           const int fx = (dxq * ifx) >> 16;
