@@ -265,7 +265,7 @@ static void buildTables() {
       WT[t * 64 + ln] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
     }
   }
-  // the cliff: streaks where water has run, blocks, and strata
+  // the cliff: streaks where water has run, laid over blocks and strata
   for (int y = 0; y < FRAME_H; y++) {
     for (int x = 0; x < FRAME_W; x++) {
       const int a = vq(x * 190, y * 21, 51);

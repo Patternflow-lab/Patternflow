@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Wind=-1..1, Flow=0..4, Sunline=-1..1, Tiers=0..1
 //
-// Knob 1: Wind. Which way the wind blows and how hard. At -1 it blows from the right and lays the whole fall over to the left, with violent gusts, and drags the cloud shadows left across the cliff; at 0, the opening, a light breeze sways the ribbon both ways; at 1 it blows from the left.
+// Knob 1: Wind. Which way the wind blows and how hard. At -1 it blows from the right in violent gusts and lays the whole fall over to the left, the cloud shadows dragged left with it; at 0, the opening, a light breeze sways the ribbon both ways; at 1 it blows from the left.
 // Knob 2: Flow. How much water goes over. At 0 it is a thread that frays into spray before it lands; at 2, the opening, a ribbon some five LEDs wide at the top that spreads as it falls; at 4 a curtain that reaches the foot in one piece, throws a glow on the rock beside it and fills the pool with mist.
 // Knob 3: Sunline. How far down the sun reaches. At -1 the fall is a pale blue ghost with only its top lip lit and the cliff stays blue; at 0, the opening, the sun's edge sits just below the foot of the fall and wobbles across it, and the sun breaks through the clouds onto patches of the cliff; at 1 it lights all of the fall and the whole cliff face, a dim copper, and the sky turns red as well.
 // Knob 4: Tiers. How many drops the water takes. At 0.06, the opening, one sheer fall; turning it up breaks the fall at one, two, three and four ledges where it lands, spreads sideways and drops again, and each landing throws a veil of spray over the rock.
@@ -224,7 +224,7 @@ function buildTables() {
       WT[t * 64 + ln] = v < 0 ? 0 : v > 255 ? 255 : v;
     }
   }
-  // the cliff: streaks where water has run, blocks, and strata
+  // the cliff: streaks where water has run, laid over blocks and strata
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const a = vq(x * 190, y * 21, 51);
