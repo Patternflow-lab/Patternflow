@@ -312,13 +312,13 @@ static void spawn(int i, int kd, int xc, bool seeded) {
 static void spawnFloater(int i, bool seeded) {
   const uint32_t h = rnd();
   const uint32_t g = rnd();
-  sc[i] = (int16_t)(70 + (int)(h % 190u));
+  sc[i] = (int16_t)(60 + (int)(h % 130u));
   const int x = seeded ? (int)((h >> 10) % 72u) - 4 : (wd >= 0 ? -9 : 73);
   sx[i] = (int32_t)(((uint32_t)x << 16) + (((h >> 6) & 255u) << 8));
   aA[i] = 0;
   vh[i] = 0;
   age[i] = 20000;
-  br[i] = (int16_t)(200 + (int)((h >> 20) % 56u));
+  br[i] = (int16_t)(160 + (int)((h >> 20) % 50u));
   tint[i] = ((h >> 26) % 3u) == 0u ? 2 : 0;
   fph[i] = rnd();
   ffq[i] = (int16_t)(60 + (int)(g % 60u));
@@ -601,7 +601,7 @@ static void prep() {
     const int yw = (HZ << 8) + CAMH * s;
     const int cy = (HZ << 8) + ((((CAMH << 8) - (aA[i] >> 8)) * s) >> 8);
     const int wq = (s * 1365) >> 8;
-    const int hq = (wq * (kind[i] == 3 ? 140 : 307)) >> 8;
+    const int hq = (wq * (kind[i] == 3 ? 100 : 307)) >> 8;
     const int ds = s > sf ? s - sf : sf - s;
     int cd = (((ds > 24 ? ds - 24 : 0) * 3400) >> 8) + (mi >> 3) + 150 + (mi >> 4);
     if (cd > 1200) cd = 1200;

@@ -280,13 +280,13 @@ function spawn(st, i, kind, xc, seeded) {
 function spawnFloater(st, i, seeded) {
   const h = rnd();
   const g = rnd();
-  st.sc[i] = 70 + (h % 190);
+  st.sc[i] = 60 + (h % 130);
   const x = seeded ? ((h >>> 10) % 72) - 4 : st.wd >= 0 ? -9 : 73;
   st.sx[i] = (x << 16) + (((h >>> 6) & 255) << 8);
   st.A[i] = 0;
   st.vh[i] = 0;
   st.age[i] = 20000;
-  st.br[i] = 200 + ((h >>> 20) % 56);
+  st.br[i] = 160 + ((h >>> 20) % 50);
   st.tint[i] = (h >>> 26) % 3 === 0 ? 2 : 0;
   st.fph[i] = rnd();
   st.ffq[i] = 60 + (g % 60);
@@ -542,7 +542,7 @@ function prep(st) {
     const yw = (HZ << 8) + CAMH * s;
     const cy = (HZ << 8) + ((((CAMH << 8) - (st.A[i] >> 8)) * s) >> 8);
     const wq = (s * 1365) >> 8;
-    const hq = (wq * (st.kind[i] === 3 ? 140 : 307)) >> 8;
+    const hq = (wq * (st.kind[i] === 3 ? 100 : 307)) >> 8;
     const ds = s > sf ? s - sf : sf - s;
     let cd = (((ds > 24 ? ds - 24 : 0) * 3400) >> 8) + (mi >> 3) + 150 + (mi >> 4);
     if (cd > 1200) cd = 1200;
