@@ -88,13 +88,6 @@ const rnd = () => {
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const rr = (n) => rnd() % n;
 
-function hash(x, y, s) {
-  let h = Math.imul(x, 0x27d4eb2d) ^ Math.imul(y, 0x165667b1) ^ Math.imul(s, 0x9e3779b1);
-  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
-  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
-  return (h ^ (h >>> 16)) >>> 0;
-}
-
 // tone: a log brightness (Q8 log2, index n stands for n*8 - 4096) to 0..255 by x^g/(1+x^g)
 const TONE = new Int32Array(1024);
 for (let n = 0; n < 1024; n++) {
@@ -156,9 +149,6 @@ for (let n = 0; n < 256; n++) {
   if (COMA[n] < 0) COMA[n] = 0;
   NUC[n] = n < 16 ? Math.floor(((16 - n) * (16 - n) * 255) / 256) : 0;
 }
-// a star's glow over its 3x3, Q8 by distance squared in sixteenths
-const SG = new Int32Array(1024);
-for (let n = 0; n < 1024; n++) SG[n] = lin(-n * 26, 8);
 
 function newState() {
   return {
@@ -364,7 +354,7 @@ export function setup(params) {
         const ex = (cx + dx) * 16 + 8 - x;
         const ey = (cy + dy) * 16 + 8 - y;
         const d2 = (ex * ex + ey * ey) >> 4;
-        st.sw[s * 9 + (dy + 1) * 3 + dx + 1] = d2 < 1024 ? SG[d2] : 0;
+        st.sw[s * 9 + (dy + 1) * 3 + dx + 1] = d2 < 1024 ? lin(-d2 * 26, 8) : 0;
       }
     }
   }
@@ -440,15 +430,15 @@ export function update(dt, input, params) {
   const lbc = -1280 + (((2048 - st.k2s) * 461) >> 10);
   st.lbLo = lbc - NLF * 8;
   // ion tail axis: leans from the anti-sun line toward the dust as the wind slows
-  const lean = 22 - ((st.k3s * 14) >> 12);
+  const lean = 24 - ((st.k3s * 20) >> 12);
   const ai = (AR + lean) & 1023;
   st.ax = SIN[ai] >> 2;
   st.ay = -SIN[(ai + 256) & 1023] >> 2;
   st.nx = -st.ay;
   st.ny = st.ax;
   st.ks = 256 + ((st.k3s * 200) >> 12);
-  st.ig = 300 + ((st.k3s * 150) >> 12);
-  st.rsk = 256 + ((st.k3s * 110) >> 12);
+  st.ig = 300 + ((st.k3s * 240) >> 12);
+  st.rsk = 256 - ((st.k3s * 120) >> 12);
   // kinks: each row sits at its distance along the direction the wind had when it left
   const ia = st.iacc;
   for (let i = 0; i < NI; i++) {
@@ -487,7 +477,7 @@ export function update(dt, input, params) {
   // stars twinkle, fade in the dusk and near the horizon
   for (let s = 0; s < NS; s++) {
     const y = st.sy[s] >> 4;
-    const ph = (st.sph[s] + Math.floor((t * st.spr[s]) / 512)) & 1023;
+    const ph = (st.sph[s] + (Math.imul(t, st.spr[s]) >>> 9)) & 1023;
     let v = st.sm[s] - st.skL[y] * 2;
     if (v < 0) v = 0;
     v = (v * (200 + (SIN[ph] >> 8))) >> 8;
