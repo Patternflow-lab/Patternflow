@@ -421,6 +421,18 @@ export function update(dt, input, params) {
   }
 }
 
+// The LEDs of one row that only the nebula lights: gathered light to colour, a dark LED left as the frame came.
+function nebulaRow(display, BRB, y, xa, xb) {
+  const ro = y * W;
+  for (let x = xa; x <= xb; x++) {
+    const vr = BRB[(ro + x) * 2];
+    const vb = BRB[(ro + x) * 2 + 1];
+    if ((vr | vb) === 0) continue;
+    const vg = (vr * 150 + vb * 106) >> 8;
+    display.setPixel(x, y, TM[vr > 1023 ? 1023 : vr], TM[vg > 1023 ? 1023 : vg], TM[vb > 1023 ? 1023 : vb]);
+  }
+}
+
 export function draw(display, params) {
   if (!params.st || !params.st.built) update(0, null, params);
   const st = params.st;
@@ -487,6 +499,11 @@ export function draw(display, params) {
   let fvalid = false; // the same for the last ring whose far side was drawn
   let fpxa = 0;
   let fpxb = -1;
+  // the box the rings are drawn in: nothing outside it is lit but the jet, so nothing outside it is looked at
+  let bx0 = W;
+  let bx1 = -1;
+  let by0 = H;
+  let by1 = -1;
   for (let i = 0; i < NR; i++) {
     const hh = (S12[i] * HR) >> 12;
     if (hh + reach + 2 * soft < ZL) {
@@ -526,6 +543,10 @@ export function draw(display, params) {
     let pxb = (cx16 + r - 1) >> 4;
     if (pxa < 0) pxa = 0;
     if (pxb > W - 1) pxb = W - 1;
+    if (pxa < bx0) bx0 = pxa;
+    if (pxb > bx1) bx1 = pxb;
+    if ((cy16 - YcU - mrg) >> 4 < by0) by0 = (cy16 - YcU - mrg) >> 4;
+    if ((cy16 - YcD + mrg) >> 4 > by1) by1 = (cy16 - YcD + mrg) >> 4;
     let XL = pxa * 16 - cx16;
     if (XL < -r) XL = -r;
     let aL = XL < 0 ? -ASN[(-XL * rcp) >> 16] : ASN[(XL * rcp) >> 16];
@@ -649,6 +670,12 @@ export function draw(display, params) {
   const starR = (TTR[sj] * L0) >> 8;
   const starB = (TTB[sj] * L0) >> 8;
   const wph = Math.imul(t, 13) >>> 0;
+  // the columns the star's glare can reach
+  let gx0 = (cx16 - 118) >> 4;
+  let gx1 = (cx16 + 118) >> 4;
+  if (gx0 < 0) gx0 = 0;
+  if (gx1 > W - 1) gx1 = W - 1;
+  // the frame comes cleared, so a dark LED is not written: each row is read over the box, the jet and the glare only
   for (let y = 0; y < H; y++) {
     // this row of the jet: where its axis is, how much the lane lets through, how bright
     const yrel = cy16 - (y * 16 + 8); // up, Q4
@@ -667,7 +694,30 @@ export function draw(display, params) {
     const sdy = y * 16 + 8 - cy16;
     const starRow = (starR > 4 && sdy > -110 && sdy < 110) ? 1 : 0;
     const ro = y * W;
-    for (let x = 0; x < W; x++) {
+    let x0 = W;
+    let x1 = -1;
+    if (y >= by0 && y <= by1) {
+      x0 = bx0;
+      x1 = bx1;
+    }
+    // the columns of this row the jet or the glare can touch; the rest is the nebula alone
+    let s0 = W;
+    let s1 = -1;
+    if (jv > 0) {
+      s0 = jl < 0 ? 0 : jl;
+      s1 = jl + 5 > W - 1 ? W - 1 : jl + 5;
+    }
+    if (starRow) {
+      if (gx0 < s0) s0 = gx0;
+      if (gx1 > s1) s1 = gx1;
+    }
+    if (s0 > s1) {
+      nebulaRow(display, BRB, y, x0, x1);
+      continue;
+    }
+    nebulaRow(display, BRB, y, x0, s0 - 1 < x1 ? s0 - 1 : x1);
+    nebulaRow(display, BRB, y, s1 + 1 > x0 ? s1 + 1 : x0, x1);
+    for (let x = s0; x <= s1; x++) {
       const vr = BRB[(ro + x) * 2];
       const vb = BRB[(ro + x) * 2 + 1];
       let r = 0;
@@ -702,7 +752,7 @@ export function draw(display, params) {
           }
         }
       }
-      display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
+      if ((r | g | b) !== 0) display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
     }
   }
 }

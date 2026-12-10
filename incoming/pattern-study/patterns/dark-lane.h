@@ -495,6 +495,18 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
+// The LEDs of one row that only the nebula lights: gathered light to colour, a dark LED left as the frame came.
+static inline void nebulaRow(int y, int xa, int xb) {
+  const uint16_t* p = BRB + (y * W + xa) * 2;
+  for (int x = xa; x <= xb; x++, p += 2) {
+    const int vr = p[0];
+    const int vb = p[1];
+    if ((vr | vb) == 0) continue;
+    const int vg = (vr * 150 + vb * 106) >> 8;
+    PFCanvas::setPixel(x, y, TM[vr > 1023 ? 1023 : vr], TM[vg > 1023 ? 1023 : vg], TM[vb > 1023 ? 1023 : vb]);
+  }
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!built || !BRB || first) {
@@ -557,6 +569,11 @@ void draw() {
   bool fvalid = false;  // the same for the last ring whose far side was drawn
   int fpxa = 0;
   int fpxb = -1;
+  // the box the rings are drawn in: nothing outside it is lit but the jet, so nothing outside it is looked at
+  int bx0 = W;
+  int bx1 = -1;
+  int by0 = H;
+  int by1 = -1;
   for (int i = 0; i < NR; i++) {
     const int hh = (S12[i] * HR) >> 12;
     if (hh + reach + 2 * soft < ZL) {
@@ -608,6 +625,10 @@ void draw() {
     int pxb = (cx16 + r - 1) >> 4;
     if (pxa < 0) pxa = 0;
     if (pxb > W - 1) pxb = W - 1;
+    if (pxa < bx0) bx0 = pxa;
+    if (pxb > bx1) bx1 = pxb;
+    if (((cy16 - YcU - mrg) >> 4) < by0) by0 = (cy16 - YcU - mrg) >> 4;
+    if (((cy16 - YcD + mrg) >> 4) > by1) by1 = (cy16 - YcD + mrg) >> 4;
     int XL = pxa * 16 - cx16;
     if (XL < -r) XL = -r;
     int aL = XL < 0 ? -ASN[(-XL * rcp) >> 16] : ASN[(XL * rcp) >> 16];
@@ -729,6 +750,12 @@ void draw() {
   const int starR = (TTR[sj] * L0) >> 8;
   const int starB = (TTB[sj] * L0) >> 8;
   const uint32_t wph = t * 13u;
+  // the columns the star's glare can reach
+  int gx0 = (cx16 - 118) >> 4;
+  int gx1 = (cx16 + 118) >> 4;
+  if (gx0 < 0) gx0 = 0;
+  if (gx1 > W - 1) gx1 = W - 1;
+  // the frame comes cleared, so a dark LED is not written: each row is read over the box, the jet and the glare only
   for (int y = 0; y < H; y++) {
     // this row of the jet: where its axis is, how much the lane lets through, how bright
     const int yrel = cy16 - (y * 16 + 8);
@@ -748,7 +775,30 @@ void draw() {
     const int sdy = y * 16 + 8 - cy16;
     const bool starRow = starR > 4 && sdy > -110 && sdy < 110;
     const int ro = y * W;
-    for (int x = 0; x < W; x++) {
+    int x0 = W;
+    int x1 = -1;
+    if (y >= by0 && y <= by1) {
+      x0 = bx0;
+      x1 = bx1;
+    }
+    // the columns of this row the jet or the glare can touch; the rest is the nebula alone
+    int s0 = W;
+    int s1 = -1;
+    if (jv > 0) {
+      s0 = jl < 0 ? 0 : jl;
+      s1 = jl + 5 > W - 1 ? W - 1 : jl + 5;
+    }
+    if (starRow) {
+      if (gx0 < s0) s0 = gx0;
+      if (gx1 > s1) s1 = gx1;
+    }
+    if (s0 > s1) {
+      nebulaRow(y, x0, x1);
+      continue;
+    }
+    nebulaRow(y, x0, s0 - 1 < x1 ? s0 - 1 : x1);
+    nebulaRow(y, s1 + 1 > x0 ? s1 + 1 : x0, x1);
+    for (int x = s0; x <= s1; x++) {
       const int vr = BRB[(ro + x) * 2];
       const int vb = BRB[(ro + x) * 2 + 1];
       int r = 0;
@@ -783,7 +833,7 @@ void draw() {
           }
         }
       }
-      PFCanvas::setPixel(x, y, (uint8_t)(r > 255 ? 255 : r), (uint8_t)(g > 255 ? 255 : g), (uint8_t)(b > 255 ? 255 : b));
+      if ((r | g | b) != 0) PFCanvas::setPixel(x, y, (uint8_t)(r > 255 ? 255 : r), (uint8_t)(g > 255 ? 255 : g), (uint8_t)(b > 255 ? 255 : b));
     }
   }
   PFCanvas::present();
