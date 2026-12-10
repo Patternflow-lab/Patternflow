@@ -557,8 +557,8 @@ void update(float dt, const InputFrame& input) {
     ly_ += vy_ * 8;
     lz_ += vz_ * 8;
     // the floor, in case a dart or a bob takes the ball down to the ground
-    if (ly_ < ((8 - HC) << 12)) {
-      ly_ = (8 - HC) << 12;
+    if (ly_ < (8 - HC) * 4096) {
+      ly_ = (8 - HC) * 4096;
       if (vy_ < 0) vy_ = 0;
     }
     // keep out of the trunks: a ball that would sit inside one is set on the edge of the ring round it, and slides

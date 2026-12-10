@@ -409,8 +409,8 @@ export function update(dt, input, params) {
     st.ly += st.vy * 8;
     st.lz += st.vz * 8;
     // the floor, in case a dart or a bob takes the ball down to the ground
-    if (st.ly < ((8 - HC) << 12)) {
-      st.ly = (8 - HC) << 12;
+    if (st.ly < (8 - HC) * 4096) {
+      st.ly = (8 - HC) * 4096;
       if (st.vy < 0) st.vy = 0;
     }
     // keep out of the trunks: a ball that would sit inside one is set on the edge of the ring round it, and slides
