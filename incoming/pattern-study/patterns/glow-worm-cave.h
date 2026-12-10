@@ -47,6 +47,10 @@ constexpr int ZMIN = 40;         // nearest a light is drawn, Q4 (16 to a unit)
 constexpr int HC = 176;          // the ceiling's height over the boat at the middle of the cave
 constexpr int EYE = 16;
 constexpr int HZW = HZ * W;
+constexpr int LW = 32;           // the pools of light are laid in a map half the panel's size, with a cell of margin all round
+constexpr int LH = 36;
+constexpr int LS = 34;
+constexpr int LR = 38;
 
 // knobs, opening where the Lab opens them
 float colonyK = 0.0f;
@@ -63,6 +67,7 @@ static int16_t CP[257];
 static uint8_t TEX[4096];
 static uint8_t PG[3072];
 static uint8_t PB[3072];
+static int32_t HF[LS * LR];
 
 static uint32_t rs = 1u;
 static uint32_t rnd() {
@@ -167,52 +172,57 @@ bool built = false;
 static uint32_t tr = 0u, tms = 0u;
 static int seedv = 0;
 static int zqv = 0, zacc = 0, vq8 = 176;
-static int pk = 250, ivl = 20000, dks = 190, rhk = 29, ampF = 250, ramp = 130, tlk = 256, ambk = 60, alq = 256;
+static int pk = 250, ivl = 20000, dks = 190, dzT = -15360, rhk = 29, ampF = 250, ramp = 130, tlk = 256, ambk = 60, alq = 256;
 static uint32_t nextEv = 7000u;
 static int evK = 0;
 static uint32_t evT[4];
 static int evX[4], evZ[4], evH[4];
 
-// one light's core and its pool of rock, put in the two colour maps; ys is how far its picture is stretched down, 256 for none
-static void splat(int sx, int sy, int R8, int rc8, int ys, int haloA, int coreA, int wd, int u0, int v0, int stp, bool rock) {
-  const int S = (R8 * R8) >> 8;
+// one light's pool of light on the roof, in the half-size map; the rock is laid over it afterwards
+static void halo(int sx, int sy, int R8, int A) {
+  const int cx = sx >> 1, cy = sy >> 1, r = R8 >> 1;
+  const int S = (r * r) >> 8;
   const int rcp = 16777216 / S;
+  int x0 = (cx - r) >> 8, x1 = (cx + r) >> 8, y0 = (cy - r) >> 8, y1 = (cy + r) >> 8;
+  if (x0 < 0) x0 = 0;
+  if (y0 < 0) y0 = 0;
+  if (x1 > LW - 1) x1 = LW - 1;
+  if (y1 > LH - 1) y1 = LH - 1;
+  for (int py = y0; py <= y1; py++) {
+    const int dy = py * 256 + 128 - cy;
+    const int dy2 = dy * dy;
+    int i = (py + 1) * LS + x0 + 1;
+    for (int px = x0; px <= x1; px++, i++) {
+      const int dx = px * 256 + 128 - cx;
+      const int d2 = (dx * dx + dy2) >> 8;
+      if (d2 < S) HF[i] += (HP[(d2 * rcp) >> 16] * A) >> 8;
+    }
+  }
+}
+
+// one light's bright core, full size, in the two colour maps
+static void core(int sx, int sy, int rc8, int coreA, int wd) {
   const int Sc = (rc8 * rc8) >> 8;
   const int rcc = 16777216 / Sc;
-  const int ry8 = (R8 * 256) / ys;
-  int y0 = (sy - ry8) >> 8, y1 = (sy + ry8) >> 8, x0 = (sx - R8) >> 8, x1 = (sx + R8) >> 8;
-  if (y0 < 0) y0 = 0;
+  int x0 = (sx - rc8) >> 8, x1 = (sx + rc8) >> 8, y0 = (sy - rc8) >> 8, y1 = (sy + rc8) >> 8;
   if (x0 < 0) x0 = 0;
-  if (y1 > H - 1) y1 = H - 1;
+  if (y0 < 0) y0 = 0;
   if (x1 > W - 1) x1 = W - 1;
+  if (y1 > H - 1) y1 = H - 1;
   for (int py = y0; py <= y1; py++) {
     const int dy = py * 256 + 128 - sy;
-    const int dys = (dy * ys) >> 8;
-    const int dy2 = dys * dys;
+    const int dy2 = dy * dy;
     for (int px = x0; px <= x1; px++) {
       const int dx = px * 256 + 128 - sx;
       const int d2 = (dx * dx + dy2) >> 8;
-      int v = 0;
-      if (d2 < S) {
-        v = HP[(d2 * rcp) >> 16];
-        if (rock) {
-          const int u = u0 + ((dx * stp) >> 8), w = v0 + ((dy * stp) >> 8);
-          const int iu = u >> 8, iw = w >> 8, fu = u & 255, fw = w & 255;
-          const int r0 = (iw & 63) << 6, r1 = ((iw + 1) & 63) << 6;
-          const int c0 = iu & 63, c1 = (iu + 1) & 63;
-          const int a = TEX[r0 + c0], b = TEX[r0 + c1], c = TEX[r1 + c0], d = TEX[r1 + c1];
-          const int top = a + (((b - a) * fu) >> 8), bot = c + (((d - c) * fu) >> 8);
-          const int tx = top + (((bot - top) * fw) >> 8);
-          v = (v * (24 + ((tx * 232) >> 8))) >> 8;
+      if (d2 < Sc) {
+        const int v = (CP[(d2 * rcc) >> 16] * coreA) >> 8;
+        if (v > 0) {
+          const int i = py * W + px;
+          const int g = (v * (256 - wd)) >> 8;
+          ag[i] = (int16_t)(ag[i] + g);
+          ab[i] = (int16_t)(ab[i] + (v - g));
         }
-        v = (v * haloA) >> 8;
-      }
-      if (d2 < Sc) v += (CP[(d2 * rcc) >> 16] * coreA) >> 8;
-      if (v > 0) {
-        const int i = py * W + px;
-        const int g = (v * (256 - wd)) >> 8;
-        ag[i] = (int16_t)(ag[i] + g);
-        ab[i] = (int16_t)(ab[i] + (v - g));
       }
     }
   }
@@ -279,6 +289,7 @@ void setup() {
   pk = 250;
   ivl = 20000;
   dks = 190;
+  dzT = -15360;
   rhk = 29;
   ampF = 250;
   ramp = 130;
@@ -309,6 +320,7 @@ void update(float dt, const InputFrame& input) {
   ramp = 60 + ((gq * 340) >> 8);
   ivl = hq == 0 ? 0 : 5000 + (((256 - hq) * (256 - hq) * 60000) >> 16);
   dks = 120 + ((hq * 136) >> 8);
+  dzT = ((hq * hq * 5) >> 4) - 20480;
   rhk = 46 - ((fq * 22) >> 8);
   ampF = 256 - ((fq * 110) >> 8);
   tlk = 330 - ((fq * 190) >> 8);
@@ -350,6 +362,7 @@ void draw() {
     ag[i] = 0;
     ab[i] = 0;
   }
+  for (int i = 0; i < LS * LR; i++) HF[i] = 0;
   const uint32_t t = tms;
   const int zq = zqv;
   const int seed = seedv;
@@ -400,8 +413,10 @@ void draw() {
           const int ph = (int)((((uint32_t)t * (uint32_t)m) >> 16) + ((h2 >> 19) & 1023u)) & 1023;
           const int wph = (wavePh + Z * 3) & 1023;
           const int f = 176 + ((SIN[ph] * 40 + SIN[wph] * 40) >> 14);
-          int al = 256;
           const uint32_t h3 = hashv(ix, iz, seed + 9 + s * 977 + bd * 131);
+          // some of the colony rests, each worm on its own slow turn
+          int al = (SIN[((int)(((uint32_t)t * (uint32_t)(700 + (int)((h3 & 31u) << 4))) >> 16) + (int)(h3 >> 18)) & 1023] - dzT) >> 4;
+          al = al < 0 ? 0 : al > 256 ? 256 : al;
           const int Xw = X + bz;
           for (int e = 0; e < 4; e++) {
             const int age = (int32_t)(t - evT[e]);
@@ -436,9 +451,8 @@ void draw() {
           wd = wd < 0 ? 0 : wd > 256 ? 256 : wd;
           int rc8 = 3 * FXQ / zr;
           rc8 = rc8 < 280 ? 280 : rc8 > 800 ? 800 : rc8;
-          const int haloA = amp >> 1;
-          const int coreA = amp * 4;
-          splat(sx, sy, R8, rc8, 256, haloA, coreA, wd, (int)(h3 & 63u) << 8, (int)((h3 >> 6) & 63u) << 8, (zr * 192) / 46, true);
+          halo(sx, sy, R8, amp >> 1);
+          core(sx, sy, rc8, amp * 4, wd);
           const int tlen = (FXQ * ((tlk * (10 + (int)((h2 >> 29) << 1))) >> 8) / zr) >> 8;
           if (tlen >= 3) strand(sx, sy, tlen > 24 ? 24 : tlen, wd, (amp >> 1) + 70, (int)((h2 >> 3) & 3u));
         }
@@ -449,14 +463,37 @@ void draw() {
   const int alAvg = alWt > 0 ? alSum / alWt : 256;
   alq += (alAvg - alq) >> 3;
   const int aml = 64 + ((alq * 192) >> 8);
-  for (int i = 0; i < HZW; i++) {
-    const int z = AZ[i];
-    if (z == 0 || z > 300) continue;
-    const int tx = TEX[((((zq + z) >> 3) & 63) << 6) | (((AX[i] + 640) >> 3) & 63)];
-    const int fz = z > 200 ? ((300 - z) * 256) / 100 : 256;
-    ag[i] = (int16_t)(ag[i] + ((((tx * fz * ambk) >> 16) * aml) >> 8));
+  // the roof, one pass: the pools of light read back from the half-size map, the rock tile laid over them in perspective, a little light on the rock from everything, and the glow at the far end
+  for (int y = 0; y < HZ; y++) {
+    const int lrow = ((y >> 1) + 1) * LS + 1;
+    const int m = (y & 1) ? LS : -LS;
+    for (int x = 0; x < W; x++) {
+      const int i = y * W + x;
+      const int li = lrow + (x >> 1);
+      const int n = (x & 1) ? 1 : -1;
+      const int lt = (9 * HF[li] + 3 * HF[li + n] + 3 * HF[li + m] + HF[li + n + m]) >> 4;
+      const int z = AZ[i];
+      int a = ag[i];
+      int b = ab[i] + ((HAZE[i] * aml) >> 8);
+      if (z != 0 && z <= 300) {
+        const int tx = TEX[((((zq + z) >> 3) & 63) << 6) | (((AX[i] + 640) >> 3) & 63)];
+        const int fz = z > 200 ? ((300 - z) * 256) / 100 : 256;
+        a += (((tx * fz * ambk) >> 16) * aml) >> 8;
+        if (lt > 0) {
+          const int v = (lt * (24 + ((tx * 232) >> 8))) >> 8;
+          int wd = ((z - 60) * 21) >> 4;
+          wd = wd < 0 ? 0 : wd > 256 ? 256 : wd;
+          const int g = (v * (256 - wd)) >> 8;
+          a += g;
+          b += v - g;
+        }
+      } else if (lt > 0) {
+        b += (lt * 140) >> 8;
+      }
+      ag[i] = (int16_t)a;
+      ab[i] = (int16_t)b;
+    }
   }
-  for (int i = 0; i < HZW; i++) ab[i] = (int16_t)(ab[i] + ((HAZE[i] * aml) >> 8));
   // the river: the roof upside down, shaken sideways and a little up and down by two sets of ripples
   for (int y = HZ + 1; y < H; y++) {
     const int k = y - HZ;
@@ -478,6 +515,10 @@ void draw() {
     for (int x = 0; x < W; x++) {
       const int i = y * W + x;
       int a = ag[i], b = ab[i];
+      if ((a | b) == 0) {
+        PFCanvas::setPixel(x, y, 0, 0, 0);
+        continue;
+      }
       a = a > 1023 ? 1023 : a;
       b = b > 1023 ? 1023 : b;
       int r = PG[a * 3] + PB[b * 3];

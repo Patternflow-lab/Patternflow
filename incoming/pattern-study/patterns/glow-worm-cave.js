@@ -27,6 +27,11 @@ const EYE = 16; // the boat's eye over the water, Q4
 // the lights sit in four layers of cells, each twice as far and twice as wide as the last, so that on the screen they are about as dense far away as near
 const BZ = [40, 90, 190, 390, 740]; // where the layers meet, Q4; they cross-fade over a ninth of the distance
 const BC = [9, 18, 36, 72]; // the width of a cell in each, Q4
+// the pools of light on the roof are laid in a map half the size of the panel, with a cell of margin all round, and read back with bilinear weights
+const LW = 32;
+const LH = 36;
+const LS = 34;
+const LR = 38;
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
 const SIN = new Int32Array(1024);
@@ -148,11 +153,12 @@ function newState() {
     seed: 0,
     tr: 0, tms: 0,
     zq: 0, zacc: 0, vq8: 176,
-    p: 250, ivl: 20000, dks: 190, rh: 29, ampF: 250, ramp: 130, tl: 256, amb: 60, alq: 256,
+    p: 250, ivl: 20000, dks: 190, dzT: -15360, rh: 29, ampF: 250, ramp: 130, tl: 256, amb: 60, alq: 256,
     nextEv: 7000, evK: 0,
     evT: [-99999, -99999, -99999, -99999], evX: [0, 0, 0, 0], evZ: [0, 0, 0, 0], evH: [0, 0, 0, 0],
     ag: new Int16Array(NPX),
     ab: new Int16Array(NPX),
+    hf: new Int32Array(LS * LR),
   };
 }
 
@@ -185,6 +191,7 @@ export function update(dt, input, params) {
   st.ramp = 60 + ((gq * 340) >> 8);
   st.ivl = hq === 0 ? 0 : 5000 + (((256 - hq) * (256 - hq) * 60000) >> 16);
   st.dks = 120 + ((hq * 136) >> 8);
+  st.dzT = ((hq * hq * 5) >> 4) - 20480;
   st.rh = 46 - ((fq * 22) >> 8);
   st.ampF = 256 - ((fq * 110) >> 8);
   st.tl = 330 - ((fq * 190) >> 8);
@@ -217,9 +224,10 @@ export function update(dt, input, params) {
 export function draw(display, params) {
   if (!params.st || !params.st.built) update(0, null, params);
   const st = params.st;
-  const ag = st.ag, ab = st.ab;
+  const ag = st.ag, ab = st.ab, hf = st.hf;
   ag.fill(0);
   ab.fill(0);
+  hf.fill(0);
   const t = st.tms;
   const zq = st.zq;
   const seed = st.seed;
@@ -228,46 +236,51 @@ export function draw(display, params) {
   const wavePh = Math.imul(t, 1393) >>> 16;
   const rh = st.rh;
 
-  // one light's core and its pool of rock, put in the two colour maps; ys is how far its picture is stretched down, 256 for none
-  function splat(sx, sy, R8, rc8, ys, haloA, coreA, wd, u0, v0, stp, rock) {
-    const S = (R8 * R8) >> 8;
+  // one light's pool of light on the roof, in the half-size map; the rock is laid over it afterwards
+  function halo(sx, sy, R8, A) {
+    const cx = sx >> 1, cy = sy >> 1, r = R8 >> 1;
+    const S = (r * r) >> 8;
     const rcp = (16777216 / S) | 0;
+    let x0 = (cx - r) >> 8, x1 = (cx + r) >> 8, y0 = (cy - r) >> 8, y1 = (cy + r) >> 8;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > LW - 1) x1 = LW - 1;
+    if (y1 > LH - 1) y1 = LH - 1;
+    for (let py = y0; py <= y1; py++) {
+      const dy = py * 256 + 128 - cy;
+      const dy2 = dy * dy;
+      let i = (py + 1) * LS + x0 + 1;
+      for (let px = x0; px <= x1; px++, i++) {
+        const dx = px * 256 + 128 - cx;
+        const d2 = (dx * dx + dy2) >> 8;
+        if (d2 < S) hf[i] += (HP[(d2 * rcp) >> 16] * A) >> 8;
+      }
+    }
+  }
+
+  // one light's bright core, full size, in the two colour maps
+  function core(sx, sy, rc8, coreA, wd) {
     const Sc = (rc8 * rc8) >> 8;
     const rcc = (16777216 / Sc) | 0;
-    const ry8 = ((R8 * 256) / ys) | 0;
-    let y0 = (sy - ry8) >> 8, y1 = (sy + ry8) >> 8, x0 = (sx - R8) >> 8, x1 = (sx + R8) >> 8;
-    if (y0 < 0) y0 = 0;
+    let x0 = (sx - rc8) >> 8, x1 = (sx + rc8) >> 8, y0 = (sy - rc8) >> 8, y1 = (sy + rc8) >> 8;
     if (x0 < 0) x0 = 0;
-    if (y1 > H - 1) y1 = H - 1;
+    if (y0 < 0) y0 = 0;
     if (x1 > W - 1) x1 = W - 1;
+    if (y1 > H - 1) y1 = H - 1;
     for (let py = y0; py <= y1; py++) {
       const dy = py * 256 + 128 - sy;
-      const dys = (dy * ys) >> 8;
-      const dy2 = dys * dys;
+      const dy2 = dy * dy;
       for (let px = x0; px <= x1; px++) {
         const dx = px * 256 + 128 - sx;
         const d2 = (dx * dx + dy2) >> 8;
-        let v = 0;
-        if (d2 < S) {
-          v = HP[(d2 * rcp) >> 16];
-          if (rock) {
-            const u = u0 + ((dx * stp) >> 8), w = v0 + ((dy * stp) >> 8);
-            const iu = u >> 8, iw = w >> 8, fu = u & 255, fw = w & 255;
-            const r0 = (iw & 63) << 6, r1 = ((iw + 1) & 63) << 6;
-            const c0 = iu & 63, c1 = (iu + 1) & 63;
-            const a = TEX[r0 + c0], b = TEX[r0 + c1], c = TEX[r1 + c0], d = TEX[r1 + c1];
-            const top = a + (((b - a) * fu) >> 8), bot = c + (((d - c) * fu) >> 8);
-            const tx = top + (((bot - top) * fw) >> 8);
-            v = (v * (24 + ((tx * 232) >> 8))) >> 8;
+        if (d2 < Sc) {
+          const v = (CP[(d2 * rcc) >> 16] * coreA) >> 8;
+          if (v > 0) {
+            const i = py * W + px;
+            const g = (v * (256 - wd)) >> 8;
+            ag[i] += g;
+            ab[i] += v - g;
           }
-          v = (v * haloA) >> 8;
-        }
-        if (d2 < Sc) v += (CP[(d2 * rcc) >> 16] * coreA) >> 8;
-        if (v > 0) {
-          const i = py * W + px;
-          const g = (v * (256 - wd)) >> 8;
-          ag[i] += g;
-          ab[i] += v - g;
         }
       }
     }
@@ -346,8 +359,10 @@ export function draw(display, params) {
           const wph = (wavePh + Z * 3) & 1023;
           const f = 176 + ((SIN[ph] * 40 + SIN[wph] * 40) >> 14);
           // the noises: each one is a sphere that grows through the cave, and a light it has passed is out for a while
-          let al = 256;
           const h3 = hash(ix, iz, seed + 9 + s * 977 + bd * 131);
+          // some of the colony rests, each worm on its own slow turn
+          let al = (SIN[((Math.imul(t, 700 + ((h3 & 31) << 4)) >>> 16) + (h3 >>> 18)) & 1023] - st.dzT) >> 4;
+          al = al < 0 ? 0 : al > 256 ? 256 : al;
           const Xw = X + bz;
           for (let e = 0; e < 4; e++) {
             const age = (t - evT[e]) | 0;
@@ -380,9 +395,8 @@ export function draw(display, params) {
           wd = wd < 0 ? 0 : wd > 256 ? 256 : wd;
           let rc8 = (3 * FXQ / zr) | 0;
           rc8 = rc8 < 280 ? 280 : rc8 > 800 ? 800 : rc8;
-          const haloA = amp >> 1;
-          const coreA = amp * 4;
-          splat(sx, sy, R8, rc8, 256, haloA, coreA, wd, (h3 & 63) << 8, ((h3 >>> 6) & 63) << 8, ((zr * 192) / 46) | 0, true);
+          halo(sx, sy, R8, amp >> 1);
+          core(sx, sy, rc8, amp * 4, wd);
           const tlen = (FXQ * (((st.tl * (10 + ((h2 >>> 29) << 1))) >> 8)) / zr) >> 8;
           if (tlen >= 3) strand(sx, sy, tlen > 24 ? 24 : tlen, wd, (amp >> 1) + 70, (h2 >>> 3) & 3);
         }
@@ -393,15 +407,35 @@ export function draw(display, params) {
   const alAvg = alWt > 0 ? (alSum / alWt) | 0 : 256;
   st.alq += (alAvg - st.alq) >> 3;
   const aml = 64 + ((st.alq * 192) >> 8);
-  // the rock, lit a little by everything: the tile of rock laid on the roof and carried by as the boat goes
-  for (let i = 0; i < NPX; i++) {
-    const z = AZ[i];
-    if (z === 0 || z > 300) continue;
-    const tx = TEX[((((zq + z) >> 3) & 63) << 6) | (((AX[i] + 640) >> 3) & 63)];
-    const fz = z > 200 ? ((300 - z) * 256) / 100 | 0 : 256;
-    ag[i] += (((tx * fz * st.amb) >> 16) * aml) >> 8;
+  // the roof, one pass: the pools of light read back from the half-size map, the rock tile laid over them in perspective and carried by as the boat goes, a little light on the rock from everything, and the glow at the far end
+  for (let y = 0; y < HZ; y++) {
+    const lrow = ((y >> 1) + 1) * LS + 1;
+    const m = y & 1 ? LS : -LS;
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      const li = lrow + (x >> 1);
+      const n = x & 1 ? 1 : -1;
+      const lt = (9 * hf[li] + 3 * hf[li + n] + 3 * hf[li + m] + hf[li + n + m]) >> 4;
+      const z = AZ[i];
+      let a = ag[i];
+      let b = ab[i] + ((HAZE[i] * aml) >> 8);
+      if (z !== 0 && z <= 300) {
+        const tx = TEX[((((zq + z) >> 3) & 63) << 6) | (((AX[i] + 640) >> 3) & 63)];
+        const fz = z > 200 ? ((300 - z) * 256) / 100 | 0 : 256;
+        a += (((tx * fz * st.amb) >> 16) * aml) >> 8;
+        if (lt > 0) {
+          const v = (lt * (24 + ((tx * 232) >> 8))) >> 8;
+          let wd = ((z - 60) * 21) >> 4;
+          wd = wd < 0 ? 0 : wd > 256 ? 256 : wd;
+          const g = (v * (256 - wd)) >> 8;
+          a += g;
+          b += v - g;
+        }
+      } else if (lt > 0) b += (lt * 140) >> 8;
+      ag[i] = a;
+      ab[i] = b;
+    }
   }
-  for (let i = 0; i < HZ * W; i++) ab[i] += (HAZE[i] * aml) >> 8;
   // the river: the roof upside down, shaken sideways and a little up and down by two sets of ripples
   for (let y = HZ + 1; y < H; y++) {
     const k = y - HZ;
@@ -423,6 +457,10 @@ export function draw(display, params) {
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
       let a = ag[i], b = ab[i];
+      if ((a | b) === 0) {
+        display.setPixel(x, y, 0, 0, 0);
+        continue;
+      }
       a = a > 1023 ? 1023 : a;
       b = b > 1023 ? 1023 : b;
       let r = PG[a * 3] + PB[b * 3];
