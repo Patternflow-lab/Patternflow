@@ -251,6 +251,7 @@ function newState() {
     PV: new Int32Array(9 * 17),
     pvn: 0,
     hr: new Int32Array(W + 2),
+    hq: new Int32Array(W + 2),
     LK: new Int32Array(512), LV: new Uint8Array(512),
   };
   st.LK.fill(0x7fffffff);
@@ -349,7 +350,7 @@ function geom(st) {
 }
 
 // lay the rows out for the camera as it is asked for now, and say how far apart two snapshots stand:
-// one row of the nearest ground, or the ground an eighth of a second covers if that is more
+// one row of the nearest ground, or the ground a sixth of a second covers if that is more
 function layout(st, w3, w4) {
   if (st.alt !== st.hAlt) {
     horizon(st);
@@ -363,7 +364,7 @@ function layout(st, w3, w4) {
   }
   st.sBias = st.bias;
   let dl = st.yH >= H ? 64 : st.SV[H - 1];
-  const far = ((7130 + (((st.alt - 960) * 1587) >> 10)) * 133) >> 16;
+  const far = ((7130 + (((st.alt - 960) * 1587) >> 10)) * 166) >> 16;
   if (dl < far) dl = far;
   if (dl < 2) dl = 2;
   st.dl = dl;
@@ -425,11 +426,12 @@ function stamp(st, buf, dU, dV, r6, irn, type, amp) {
 }
 
 // a young crater's bright halo and rays, into the albedo
-function rays(st, h, dU, dV, k, rt) {
+function rays(st, h, dU, dV, k, rt, age) {
   const q = k * 64 + rt;
   const r6 = RTAB[q];
-  stamp(st, st.bL, dU, dV, r6 * 2, IRN[q] >> 1, 4, 150);
-  if (k < 3) return;
+  stamp(st, st.bL, dU, dV, r6 * 2, IRN[q] >> 1, 4, 170);
+  // only the youngest of the larger ones still have their rays
+  if (k < 3 || age > 0) return;
   const hr = hash(h, k, 91);
   const n = 5 + (hr & 3);
   const qb = (k - 1) * 64 + 40;
@@ -439,10 +441,10 @@ function rays(st, h, dU, dV, k, rt) {
     ang = (ang + 110 + ((hr >>> (a * 3)) & 127)) & 1023;
     const cu = SIN[(ang + 256) & 1023];
     const cv = SIN[ang];
-    const len = 5 + ((hr >>> (a * 2 + 8)) & 7);
+    const len = 3 + ((hr >>> (a * 2 + 8)) & 3);
     for (let b = 0; b < len; b++) {
       const d = (r6 * (b * 7 + 14)) >> 3;
-      stamp(st, st.bL, dU + ((cu * d) >> 14), dV + ((cv * d) >> 14), rb, IRN[qb], 4, 150 - b * 11);
+      stamp(st, st.bL, dU + ((cu * d) >> 14), dV + ((cv * d) >> 14), rb, IRN[qb], 4, 190 - b * 12);
     }
   }
 }
@@ -490,7 +492,7 @@ function cell(st, k, ci, cj) {
       amp = r6 * (30 + (15 - age) * 4);
     }
     stamp(st, HT, (uc - st.u0) | 0, (vc - st.bV) | 0, r6, irn, type, amp);
-    if (type === 0 && k >= 2) rays(st, h, (uc - st.u0) | 0, (vc - st.bV) | 0, k, rt);
+    if (type === 0 && k >= 2) rays(st, h, (uc - st.u0) | 0, (vc - st.bV) | 0, k, rt, age);
   }
   if (k >= 3 && k <= 5) {
     // the highlands roll: swells and hollows a class wide
@@ -591,7 +593,7 @@ function pvRow(st, gy) {
   }
 }
 
-// light the ground row by row from the Sun's side, write the LEDs if a display is given, and return the sum of the squares of their levels
+// light the ground row by row from the Sun's side, write the LEDs if a display is given, and return the mean square level of the lit ones
 function shade(st, display) {
   const yH = st.yH;
   const e15 = st.e20 >> 5;
@@ -606,8 +608,10 @@ function shade(st, display) {
   const HB = two ? st.HB : st.HA;
   const LA = st.LA;
   const LB = two ? st.LB : st.LA;
-  const hr = st.hr;
+  let hr = st.hr;
+  let hq = st.hq;
   let sum = 0;
+  let lit = 0;
   for (let y = yH; y < H; y++) {
     const su = st.SU[y];
     const isu = st.ISU[y];
@@ -627,6 +631,11 @@ function shade(st, display) {
     let zc = 0;
     let M = -BIG;
     const base = y * W;
+    const isv = st.ISV[y] >> 6;
+    // the row above is kept for the slope toward the camera
+    const t = hq;
+    hq = hr;
+    hr = t;
     // the ground of this row, between the two snapshots, with one LED more at each end so every LED has two neighbours
     for (let x = 0; x < W; x++) {
       const a = HA[base + x];
@@ -634,6 +643,7 @@ function shade(st, display) {
     }
     hr[0] = 2 * hr[1] - hr[2];
     hr[W + 1] = 2 * hr[W] - hr[W - 1];
+    if (y === yH) for (let x = 0; x < W + 2; x++) hq[x] = hr[x];
     const gy = (y >> 3) * 9;
     const fy = y & 7;
     let p1 = (PV[gy] * (8 - fy) + PV[gy + 9] * fy) >> 3;
@@ -664,20 +674,26 @@ function shade(st, display) {
         if (a > 4095) a = 4095;
         const B = (((mu0 * RCP[a]) >> 12) * light) >> 8; // Lommel-Seeliger, Q14
         const la = LA[base + x];
-        let al = a0 + ((da * fx) >> 3) + la + (((LB[base + x] - la) * f8) >> 8);
-        if (al > 300) al = 300;
+        // steep ground is fresher and brighter: under a high Sun every wall is a pale ring
+        const sy = ((hq[x + 1] - hr[x + 1]) * isv) >> 8;
+        let steep = (((slope < 0 ? -slope : slope) + (sy < 0 ? -sy : sy)) * 3) >> 8;
+        if (steep > 120) steep = 120;
+        let al = a0 + ((da * fx) >> 3) + la + (((LB[base + x] - la) * f8) >> 8) + steep;
+        if (al > 440) al = 440;
         let idx = (((B * al) >> 8) * gain) >> 12;
         if (idx > 1023) idx = 1023;
         let v = TONE[idx];
         if (cov !== 256) v = (v * cov) >> 8;
         if (v > 0) {
           sum += v * v;
+          lit++;
           if (display) display.setPixel(x, y, (v * tr) >> 8, (v * tg) >> 8, (v * tb) >> 8);
         }
       }
     }
   }
-  return sum;
+  // the mean square level of the LEDs that are lit, which is what the exposure follows
+  return Math.floor(sum / (lit < 256 ? 256 : lit));
 }
 
 export function update(dt, input, params) {
@@ -769,7 +785,7 @@ export function update(dt, input, params) {
     let f = Math.floor(((((st.v0 - st.vA) | 0) * 65536 + st.vacc) / (span * 256)));
     if (f > 255) f = 255;
     st.f8 = f;
-    carry(st, (st.wTot * (f + 48 > 256 ? 256 : f + 48)) >> 8);
+    carry(st, (st.wTot * (f + 24 > 256 ? 256 : f + 24)) >> 8);
     st.pvn = st.pvn + 1 === 17 ? 0 : st.pvn + 1;
     pvRow(st, st.pvn);
   }
@@ -783,16 +799,17 @@ export function update(dt, input, params) {
   st.fresh = true;
 }
 
-// the exposure follows the scene's mean square level, so a few bright slopes are not burned out to lift a dark plain
-function meter(st, sum2, ms) {
-  const target = 46137344; // 22 * 256 * 8192
+// the exposure follows the mean square level of the lit LEDs: a few bright slopes are not burned out to lift a dark plain,
+// and a plain under a high Sun is as bright as a wall at dawn
+function meter(st, sq, ms) {
+  const target = 22528;
   let g = st.gain;
   if (ms >= 1000) {
-    let r = sum2 < 4096 ? 262144 : Math.floor((target * 4096) / sum2);
+    let r = sq < 1 ? 262144 : Math.floor((target * 4096) / sq);
     if (r > 262144) r = 262144;
     g = (g * isqrt(r * 4096)) >> 12;
   } else {
-    let err = (target - sum2) >> 14;
+    let err = (target - sq) >> 3;
     if (err < -2816) err = -2816;
     g += (((g * err) >> 8) * ms) >> 14;
   }
@@ -802,10 +819,10 @@ function meter(st, sum2, ms) {
 export function draw(display, params) {
   if (!params.st || !params.st.built) update(0, null, params);
   const st = params.st;
-  const sum = shade(st, display);
+  const sq = shade(st, display);
   // the meter reads the frame it has just shown, once
   if (st.fresh) {
     st.fresh = false;
-    meter(st, sum, st.ms);
+    meter(st, sq, st.ms);
   }
 }

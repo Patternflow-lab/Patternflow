@@ -395,7 +395,7 @@ static void geom() {
 }
 
 // lay the rows out for the camera as it is asked for now, and say how far apart two snapshots stand:
-// one row of the nearest ground, or the ground an eighth of a second covers if that is more
+// one row of the nearest ground, or the ground a sixth of a second covers if that is more
 static void layout(int w3, int w4) {
   if (alt != hAlt) {
     horizon();
@@ -409,7 +409,7 @@ static void layout(int w3, int w4) {
   }
   sBias = bias;
   int d = yH >= H ? 64 : SV[H - 1];
-  const int far = ((7130 + (((alt - 960) * 1587) >> 10)) * 133) >> 16;
+  const int far = ((7130 + (((alt - 960) * 1587) >> 10)) * 166) >> 16;
   if (d < far) d = far;
   if (d < 2) d = 2;
   dl = d;
@@ -470,11 +470,12 @@ static void stamp(T* buf, int dU, int dV, int r6, int irn, int type, int amp) {
 }
 
 // a young crater's bright halo and rays, into the albedo
-static void rays(uint32_t h, int dU, int dV, int k, int rt) {
+static void rays(uint32_t h, int dU, int dV, int k, int rt, int age) {
   const int q = k * 64 + rt;
   const int r6 = RTAB[q];
-  stamp(bL, dU, dV, r6 * 2, IRN[q] >> 1, 4, 150);
-  if (k < 3) return;
+  stamp(bL, dU, dV, r6 * 2, IRN[q] >> 1, 4, 170);
+  // only the youngest of the larger ones still have their rays
+  if (k < 3 || age > 0) return;
   const uint32_t hx = hashv(h, (uint32_t)k, 91u);
   const int n = 5 + (int)(hx & 3u);
   const int qb = (k - 1) * 64 + 40;
@@ -484,10 +485,10 @@ static void rays(uint32_t h, int dU, int dV, int k, int rt) {
     ang = (ang + 110 + (int)((hx >> (a * 3)) & 127u)) & 1023;
     const int cu = SIN[(ang + 256) & 1023];
     const int cv = SIN[ang];
-    const int len = 5 + (int)((hx >> (a * 2 + 8)) & 7u);
+    const int len = 3 + (int)((hx >> (a * 2 + 8)) & 3u);
     for (int b = 0; b < len; b++) {
       const int d = (r6 * (b * 7 + 14)) >> 3;
-      stamp(bL, dU + ((cu * d) >> 14), dV + ((cv * d) >> 14), rb, IRN[qb], 4, 150 - b * 11);
+      stamp(bL, dU + ((cu * d) >> 14), dV + ((cv * d) >> 14), rb, IRN[qb], 4, 190 - b * 12);
     }
   }
 }
@@ -534,7 +535,7 @@ static void cell(int k, int ci, int cj) {
       amp = r6 * (30 + (15 - age) * 4);
     }
     stamp(bH, uc - u0, vc - bV, r6, irn, type, amp);
-    if (type == 0 && k >= 2) rays(h, uc - u0, vc - bV, k, rt);
+    if (type == 0 && k >= 2) rays(h, uc - u0, vc - bV, k, rt, age);
   }
   if (k >= 3 && k <= 5) {
     // the highlands roll: swells and hollows a class wide
@@ -632,7 +633,7 @@ static void pvRow(int gy) {
   }
 }
 
-// light the ground row by row from the Sun's side, write the LEDs if asked, and return the sum of the squares of their levels
+// light the ground row by row from the Sun's side, write the LEDs if asked, and return the mean square level of the lit ones
 static int shade(bool show) {
   const int e15 = e20 >> 5;
   const int e2 = (e15 * e15) >> 15;
@@ -645,8 +646,12 @@ static int shade(bool show) {
   const int32_t* const hB = two ? HB : HA;
   const int16_t* const lA = LA;
   const int16_t* const lB = two ? LB : LA;
-  int32_t row[W + 2];
+  int32_t rowA[W + 2];
+  int32_t rowB[W + 2];
+  int32_t* row = rowA;
+  int32_t* rup = rowB;
   int sum = 0;
+  int lit = 0;
   for (int y = yH; y < H; y++) {
     const int su = SU[y];
     const int isu = ISU[y];
@@ -669,6 +674,11 @@ static int shade(bool show) {
     const int32_t* hb = hB + y * W;
     const int16_t* la = lA + y * W;
     const int16_t* lb = lB + y * W;
+    const int isv = ISV[y] >> 6;
+    // the row above is kept for the slope toward the camera
+    int32_t* const t = rup;
+    rup = row;
+    row = t;
     // the ground of this row, between the two snapshots, with one LED more at each end so every LED has two neighbours
     for (int x = 0; x < W; x++) {
       const int a = ha[x];
@@ -676,6 +686,7 @@ static int shade(bool show) {
     }
     row[0] = 2 * row[1] - row[2];
     row[W + 1] = 2 * row[W] - row[W - 1];
+    if (y == yH) for (int x = 0; x < W + 2; x++) rup[x] = row[x];
     const int gy = (y >> 3) * 9;
     const int fy = y & 7;
     int p1 = (PV[gy] * (8 - fy) + PV[gy + 9] * fy) >> 3;
@@ -706,32 +717,39 @@ static int shade(bool show) {
         if (a > 4095) a = 4095;
         const int B = (((mu0 * RCP[a]) >> 12) * light) >> 8;  // Lommel-Seeliger, Q14
         const int l0 = la[x];
-        int al = a0 + ((da * fx) >> 3) + l0 + (((lb[x] - l0) * f) >> 8);
-        if (al > 300) al = 300;
+        // steep ground is fresher and brighter: under a high Sun every wall is a pale ring
+        const int sy = ((rup[x + 1] - row[x + 1]) * isv) >> 8;
+        int steep = (((slope < 0 ? -slope : slope) + (sy < 0 ? -sy : sy)) * 3) >> 8;
+        if (steep > 120) steep = 120;
+        int al = a0 + ((da * fx) >> 3) + l0 + (((lb[x] - l0) * f) >> 8) + steep;
+        if (al > 440) al = 440;
         int idx = (((B * al) >> 8) * g) >> 12;
         if (idx > 1023) idx = 1023;
         int v = TONE[idx];
         if (cv != 256) v = (v * cv) >> 8;
         if (v > 0) {
           sum += v * v;
+          lit++;
           if (show) PFCanvas::setPixel(x, y, (uint8_t)((v * tr) >> 8), (uint8_t)((v * tg) >> 8), (uint8_t)((v * tb) >> 8));
         }
       }
     }
   }
-  return sum;
+  // the mean square level of the LEDs that are lit, which is what the exposure follows
+  return sum / (lit < 256 ? 256 : lit);
 }
 
-// the exposure follows the scene's mean square level, so a few bright slopes are not burned out to lift a dark plain
-static void meter(int sum2, int ms) {
-  const int target = 46137344;  // 22 * 256 * 8192
+// the exposure follows the mean square level of the lit LEDs: a few bright slopes are not burned out to lift a dark plain,
+// and a plain under a high Sun is as bright as a wall at dawn
+static void meter(int sq, int ms) {
+  const int target = 22528;
   int g = gain;
   if (ms >= 1000) {
-    int r = sum2 < 4096 ? 262144 : (int)(((int64_t)target * 4096) / sum2);
+    int r = sq < 1 ? 262144 : (target * 4096) / sq;
     if (r > 262144) r = 262144;
     g = (g * isqrt(r * 4096)) >> 12;
   } else {
-    int err = (target - sum2) >> 14;
+    int err = (target - sq) >> 3;
     if (err < -2816) err = -2816;
     g += (((g * err) >> 8) * ms) >> 14;
   }
@@ -828,7 +846,7 @@ void update(float dt, const InputFrame& input) {
     f = f / (span * 256);
     if (f > 255) f = 255;
     f8 = f;
-    carry((wTot * (f + 48 > 256 ? 256 : f + 48)) >> 8);
+    carry((wTot * (f + 24 > 256 ? 256 : f + 24)) >> 8);
     pvn = pvn + 1 == 17 ? 0 : pvn + 1;
     pvRow(pvn);
   }
@@ -848,11 +866,11 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  const int sum = shade(true);
+  const int sq = shade(true);
   // the meter reads the frame it has just shown, once
   if (fresh) {
     fresh = false;
-    meter(sum, msLast);
+    meter(sq, msLast);
   }
   PFCanvas::present();
 }
