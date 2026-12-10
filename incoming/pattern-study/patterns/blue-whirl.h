@@ -537,8 +537,8 @@ void draw() {
   const int rrx = (rpx * na + (1920 * mv)) >> 8;
   ring(bx, WY << 8, rrx, rrx >> 2, 150 + (fu >> 2) + ((mv * 40) >> 8), (int)((t >> 3) & 1023u), (230 * na + 60 * mv) >> 8, (150 * na + 150 * mv) >> 8, (40 * na + 255 * mv) >> 8);
   const int tx = CXQ[(WY - Hf) < 0 ? 0 : WY - Hf];
-  if (mv > 8) {
-    ring(tx, (WY - Hf) << 8, 2300 + (sp << 2), 700, (mv * 420) >> 8, (int)((t >> 2) & 1023u), 230, 160, 255);
+  if (mv > 30) {
+    ring(tx, (WY - Hf) << 8, 2300 + (sp << 2), 700, ((mv - 30) * 480) >> 8, (int)((t >> 2) & 1023u), 230, 160, 255);
   }
   for (int e = 0; e < NEV; e++) {
     const int age = (int32_t)(t - (uint32_t)evT[e]);
