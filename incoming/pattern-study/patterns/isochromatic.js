@@ -90,15 +90,17 @@ const acc = new Int32Array(W);
 let built = false;
 
 function buildBase() {
+  // u across and v in from the edge, both from the centre of an LED to the clamp's, so a row's centre is half an LED in: worked in half LEDs
   for (let u = 0; u < NB; u++) {
     for (let v = 0; v < NB; v++) {
-      const s = u * u + v * v + RC2;
+      const uu = 2 * u, vv = 2 * v + 1;
+      const s = uu * uu + vv * vv + 4 * RC2;
       const s2 = s * s;
-      const wn = WIN2 + u * u + v * v;
-      const re = divRound(v * (u * u - v * v) * KT, s2);
-      const im = divRound(2 * u * v * v * KT, s2);
-      TRE[u * NB + v] = divRound(re * WIN2, wn);
-      TIM[u * NB + v] = divRound(im * WIN2, wn);
+      const re = divRound(2 * vv * (uu * uu - vv * vv) * KT, s2);
+      const im = divRound(4 * uu * vv * vv * KT, s2);
+      const wd = 4 * WIN2 + uu * uu + vv * vv;
+      TRE[u * NB + v] = divRound(re * 4 * WIN2, wd);
+      TIM[u * NB + v] = divRound(im * 4 * WIN2, wd);
     }
   }
 }
@@ -120,6 +122,9 @@ function buildPalette() {
     r = (r * 255) >> 14;
     g = (g * 255) >> 14;
     b = (b * 255) >> 14;
+    r = (r + ((r * r) >> 8)) >> 1;
+    g = (g + ((g * g) >> 8)) >> 1;
+    b = (b + ((b * b) >> 8)) >> 1;
     PAL[i] = (r > 255 ? 255 : r) | ((g > 255 ? 255 : g) << 8) | ((b > 255 ? 255 : b) << 16);
   }
 }
@@ -151,7 +156,7 @@ function buildMoulding() {
       const n2 = vnoise(x * 33 + 71, y * 26 + 15, 19);
       const n3 = vnoise(x * 11 + 311, y * 9 + 622, 31);
       const phi = (y * 9 + ((SIN[(x * 13 + y * 3) & 1023] * 60) >> 14) + n1 * 3 + n2) & 1023;
-      const e = 70 + (n3 >> 2);
+      const e = 64 + (n3 >> 2);
       const i = y * W + x;
       RRE[i] = (e * SIN[(phi + 256) & 1023]) >> 14;
       RIM[i] = (e * SIN[phi & 1023]) >> 14;
