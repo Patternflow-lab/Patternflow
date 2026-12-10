@@ -110,9 +110,10 @@ for (let q = 0; q <= 1025; q++) {
   ATN[q] = lo >> 2;
 }
 // the reciprocal of a whole number in Q24, so that a ratio is one multiply
-const RCP = new Int32Array(2050);
-for (let i = 1; i < 2050; i++) RCP[i] = Math.floor(16777216 / i);
-// the angle of (x, y) in 1/65536 of a turn; x and y within +-16384
+const NRCP = 2112;
+const RCP = new Int32Array(NRCP);
+for (let i = 1; i < NRCP; i++) RCP[i] = Math.floor(16777216 / i);
+// the angle of (x, y) in 1/65536 of a turn; x and y within +-16700, the limb's soft edge included
 function atan2q(y, x) {
   const ax = x < 0 ? -x : x;
   const ay = y < 0 ? -y : y;
@@ -318,6 +319,7 @@ function newState() {
     shOn: new Int32Array(NMOON), shE: new Int32Array(NMOON), shU2: new Int32Array(NMOON), shP2: new Int32Array(NMOON), shInv: new Int32Array(NMOON),
     shX0: new Int32Array(NMOON), shX1: new Int32Array(NMOON), shY0: new Int32Array(NMOON), shY1: new Int32Array(NMOON),
     e1x: 0, e1y: 16384, ssx: 0, ssy: 0, ssz: 16384,
+    bx0: new Int32Array(NMOON), bx1: new Int32Array(NMOON), by0: new Int32Array(NMOON), by1: new Int32Array(NMOON),
   };
 }
 
@@ -636,26 +638,59 @@ export function draw(display, params) {
   const e1x = st.e1x, e1y = st.e1y;
   const m8 = st.m8;
   const ramp = st.ramp;
-  // the moons on the screen this frame, Q14 before the roll, and which are anywhere near
+  const re8 = st.re8;
+  // the moons on the screen this frame, Q14 before the roll, which are anywhere near, and a box round
+  // each on the panel: back through the roll to eighths of a LED, a LED and a half past its soft edge
   const near = [];
+  const bx0 = st.bx0, bx1 = st.bx1, by0 = st.by0, by1 = st.by1;
   for (let m = 0; m < NMOON; m++) {
     const mu = st.mu[m];
     const mv = st.mv[m];
-    if (mu > -22000 && mu < 22000 && mv > -40000 && mv < 40000 && st.mvis[m] > 0) near.push(m);
+    if (mu > -22000 && mu < 22000 && mv > -40000 && mv < 40000 && st.mvis[m] > 0) {
+      near.push(m);
+      const ex8 = st.cx8 + ((((mu * cr - mv * sr) >> 14) * re8) >> 14);
+      const ey8 = st.cy8 - ((((mu * sr + mv * cr) >> 14) * re8) >> 14);
+      const h8 = (((MR[m] + 282) * re8) >> 14) + 12;
+      bx0[m] = (ex8 - h8) >> 3;
+      bx1[m] = (ex8 + h8) >> 3;
+      by0[m] = (ey8 - h8) >> 3;
+      by1[m] = (ey8 + h8) >> 3;
+    }
   }
-  const re8 = st.re8;
+  // the disc reaches no farther than its soft edge, 1.0175 radii, and a LED more
+  const rb8 = ((re8 * 1042) >> 10) + 8;
   const step = (8 * 64 * 16384) / re8 | 0;
   const du = (step * cr) >> 14;
   const dv = -((step * sr) >> 14);
   for (let y = 0; y < H; y++) {
-    const dy8 = st.cy8 - (y * 8 + 4);
+    // only the LEDs the disc or a moon can reach are drawn; the rest stay as the frame starts, dark
+    const dyc = y * 8 + 4 - st.cy8;
+    let lo = W;
+    let hi = -1;
+    if (dyc > -rb8 && dyc < rb8) {
+      const hw = isqrt(rb8 * rb8 - dyc * dyc);
+      lo = ((st.cx8 - hw) >> 3) - 1;
+      hi = ((st.cx8 + hw) >> 3) + 1;
+    }
+    let mRow = 0;
+    for (let n = 0; n < near.length; n++) {
+      const m = near[n];
+      if (y < by0[m] || y > by1[m]) continue;
+      mRow |= 1 << m;
+      if (bx0[m] < lo) lo = bx0[m];
+      if (bx1[m] > hi) hi = bx1[m];
+    }
+    if (lo < 0) lo = 0;
+    if (hi > W - 1) hi = W - 1;
+    if (hi < lo) continue;
+    const dy8 = -dyc;
     const dx80 = 4 - st.cx8;
     // U, V in Q20 of the radius, after the roll
-    let U = (((dx80 * cr + dy8 * sr) >> 8) * 16384) / re8 | 0;
-    let V = (((-dx80 * sr + dy8 * cr) >> 8) * 16384) / re8 | 0;
+    let U = ((((dx80 * cr + dy8 * sr) >> 8) * 16384) / re8 | 0) + lo * du;
+    let V = ((((-dx80 * sr + dy8 * cr) >> 8) * 16384) / re8 | 0) + lo * dv;
     let shRow = 0;
     for (let m = 0; m < NMOON; m++) if (st.shOn[m] && y >= st.shY0[m] && y <= st.shY1[m]) shRow |= 1 << m;
-    for (let x = 0; x < W; x++, U += du, V += dv) {
+    for (let x = lo; x <= hi; x++, U += du, V += dv) {
       const u = U >> 6;
       const v0 = V >> 6;
       const v = (v0 * invb) >> 14;
@@ -690,7 +725,7 @@ export function draw(display, params) {
           const mean = st.rmean[rn];
           tv = mean + (((tv - mean) * st.gainc[cl]) >> 8) + st.shiftc[cl];
           tv = tv < 0 ? 0 : tv > 255 ? 255 : tv;
-          const mi = mu0 >> 4;
+          const mi = mu0 >= 16384 ? 1024 : mu0 >> 4; // past the limb the sum runs a little over one
           const shade = (SHV[mi] * (256 - m8) + ((SHM[mi] * LBM[z >> 4]) >> 8) * m8) >> 8;
           let f = (((shade * planet) >> 8) * st.ex) >> 8;
           // moon shadows
@@ -713,8 +748,9 @@ export function draw(display, params) {
         }
       }
       // the moons
-      for (let n = 0; n < near.length; n++) {
+      for (let n = 0; mRow && n < near.length; n++) {
         const m = near[n];
+        if (!(mRow & (1 << m))) continue;
         const dxm = u - st.mu[m];
         const dym = v0 - st.mv[m];
         const rr = MR[m];
