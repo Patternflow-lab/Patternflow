@@ -332,7 +332,7 @@ function advance(st, ms) {
       }
     }
   }
-  // the jets: knots fly, cool, and stick where a faster one catches a slower
+  // the jets: knots fly and cool, and a faster one sticks to the slower one it catches
   for (let s = 0; s < 2; s++) {
     const o = s * NK;
     let n = st.kn[s];

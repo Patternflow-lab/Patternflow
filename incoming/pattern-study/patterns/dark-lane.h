@@ -424,7 +424,7 @@ static void advance(int ms) {
       }
     }
   }
-  // the jets: knots fly, cool, and stick where a faster one catches a slower
+  // the jets: knots fly and cool, and a faster one sticks to the slower one it catches
   for (int s = 0; s < 2; s++) {
     const int o = s * NK;
     int n = kn[s];
