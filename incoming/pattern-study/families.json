@@ -866,5 +866,6 @@
   "duststorm": { "label": "먼지 폭풍 벽", "color": "#b8754a" },
   "reentry": { "label": "대기권 재진입", "color": "#ff9a52" },
   "cascade": { "label": "폭포", "color": "#5fb4d8" },
-  "highspeed": { "label": "고속 촬영", "color": "#e3e0d2" }
+  "highspeed": { "label": "고속 촬영", "color": "#e3e0d2" },
+  "starlings": { "label": "찌르레기 떼", "color": "#c9602e" }
 }
