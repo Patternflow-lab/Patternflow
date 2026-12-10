@@ -556,7 +556,7 @@ void draw() {
   const int HR = (R * fl) >> 8;
   const int mix = k2s >> 4;
   const int zl = 76 + ((k3s * 64) >> 12);
-  const int wbk = 256 - ((k3s * 100) >> 12);
+  const int wbk = 256 - ((k3s * 150) >> 12);  // more dust, less blue gets out: blue walls at -1, amber ones at 1
   const int ZL = ((HR < R ? HR : R) * zl) >> 8;
   const int soft = 6 + ((ZL * (40 - (k3s >> 8))) >> 8);
   const int sinv = 4096 / soft;

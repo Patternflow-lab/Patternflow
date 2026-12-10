@@ -13,7 +13,7 @@
 //
 // Knob 1: Tilt. Where you stand against the plane of the disk. At -1 you are twenty six degrees below it: the lower bowl opens into ellipses with the star a hard point at its rim, and the upper bowl is a dim brown ghost seen through the haze round the disk; at 0 you are in the plane and the two bowls face each other as equals; at 1 you are twenty six degrees above and it is the upper bowl that opens.
 // Knob 2: Flare. How steeply the disk's surface climbs. At 0 it is a flat dish and the bowls are thin bright slabs hugging the lane; at 2 the rim stands three quarters of a radius high; at 4 it stands as high as it is wide and the bowls are deep cones.
-// Knob 3: Dust. How much dust the disk holds. At -1 the lane is a few LEDs thick, its edge is soft and the star glows through it red; at 0 the lane takes a third of the bowl; at 1 it swallows more than half, the bowls are narrow rims and their inner edge is deep red.
+// Knob 3: Dust. How much dust the disk holds. At -1 the lane closes to nothing at the star, which shines through, and the walls are blue from the lane up; at 0 the lane is some ten LEDs tall with an amber rim, and the walls go white and then blue; at 1 it is twice as tall and stays dark out to the bowls' corners, and what gets past it is amber and dim.
 // Knob 4: Accretion. How hard the star is feeding. At -1 it shines evenly, the bowls are calm and the jet is a faint thread a few LEDs long; at 0 one side of each bowl is lit by a broad beam that goes round in about eight seconds, rays of light and shadow cross the walls, flickers climb them and the jet throws knots; at 1 the beam is narrow and strong, bursts come often and the jet is long, bright and crowded.
 
 const W = 64;
@@ -462,7 +462,7 @@ export function draw(display, params) {
   const HR = (R * fl) >> 8;
   const mix = st.k2s >> 4; // and how far the wall has gone from a dish to a chalice, of 256
   const zl = 76 + ((st.k3s * 64) >> 12); // the lane's half height over the disk's radius, Q8
-  const wbk = 256 - ((st.k3s * 100) >> 12); // more dust, less blue gets out
+  const wbk = 256 - ((st.k3s * 150) >> 12); // more dust, less blue gets out: blue walls at -1, amber ones at 1
   const ZL = ((HR < R ? HR : R) * zl) >> 8;
   const soft = 6 + ((ZL * (40 - (st.k3s >> 8))) >> 8); // the lane's edge, Q4: softer with less dust
   const sinv = Math.floor(4096 / soft);
