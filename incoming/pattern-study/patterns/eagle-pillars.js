@@ -256,8 +256,8 @@ const SGC = new Uint8Array(NPX);
     const a = 255 - i * 8;
     RP[i] = a < 0 ? 0 : (a * a) >> 8;
   }
-  for (let i = 0; i < 128; i++) CORE[i] = i >= 100 ? 0 : (255 * 8 / (8 + i * 3)) | 0;
-  for (let i = 0; i < 200; i++) WIDE[i] = (255 * 40 / (40 + i * 2)) | 0;
+  for (let i = 0; i < 128; i++) CORE[i] = i >= 100 ? 0 : Math.max(0, ((255 * 8 / (8 + i * 3)) | 0) - 6);
+  for (let i = 0; i < 200; i++) WIDE[i] = Math.max(0, ((255 * 40 / (40 + i * 2)) | 0) - 23);
   for (let i = 0; i < 12; i++) SPK[i] = Math.max(0, 200 - i * 20);
   // stars: a field of single LEDs and a few brighter ones with a cross
   let sr = 0x51ed27;
@@ -545,7 +545,7 @@ export function draw(display, params) {
       const wd = 3 + (r >> 3);
       const reach = r + wd + 1;
       const inv = (65536 * 4) / (2 * r + 2) | 0;
-      const wm = (768 / wd) | 0;
+      const wm = (1920 / wd) | 0;
       const lim = 2 * r * wd + wd * wd;
       const ya = Math.max(0, cy - reach);
       const yb = Math.min(H - 1, cy + reach);

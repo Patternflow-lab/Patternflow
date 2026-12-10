@@ -332,8 +332,8 @@ static void buildTables() {
     const int a = 255 - i * 8;
     RP[i] = (uint8_t)(a < 0 ? 0 : (a * a) >> 8);
   }
-  for (int i = 0; i < 128; i++) CORE[i] = (uint8_t)(i >= 100 ? 0 : (255 * 8) / (8 + i * 3));
-  for (int i = 0; i < 200; i++) WIDE[i] = (uint8_t)((255 * 40) / (40 + i * 2));
+  for (int i = 0; i < 128; i++) CORE[i] = (uint8_t)(i >= 100 ? 0 : ((255 * 8) / (8 + i * 3) > 6 ? (255 * 8) / (8 + i * 3) - 6 : 0));
+  for (int i = 0; i < 200; i++) WIDE[i] = (uint8_t)((255 * 40) / (40 + i * 2) > 23 ? (255 * 40) / (40 + i * 2) - 23 : 0);
   for (int i = 0; i < 12; i++) {
     const int v = 200 - i * 20;
     SPK[i] = (uint8_t)(v < 0 ? 0 : v);
@@ -616,7 +616,7 @@ void draw() {
       const int wd = 3 + (r >> 3);
       const int reach = r + wd + 1;
       const int inv = (65536 * 4) / (2 * r + 2);
-      const int wm = 768 / wd;
+      const int wm = 1920 / wd;
       const int lim = 2 * r * wd + wd * wd;
       const int ya = cy - reach < 0 ? 0 : cy - reach;
       const int yb = cy + reach > H - 1 ? H - 1 : cy + reach;
