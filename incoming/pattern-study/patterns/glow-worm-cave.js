@@ -154,7 +154,7 @@ function newState() {
     seed: 0,
     tr: 0, tms: 0,
     zq: 0, zacc: 0, vq8: 176,
-    p: 250, ivl: 20000, dks: 190, dzT: -15360, rh: 29, ampF: 250, ramp: 130, tl: 256, amb: 85, alq: 256,
+    p: 250, rcap: 2048, ivl: 20000, dks: 190, dzT: -15360, rh: 29, ampF: 250, ramp: 130, tl: 256, amb: 85, alq: 256,
     nextEv: 7000, evK: 0,
     evT: [-99999, -99999, -99999, -99999], evX: [0, 0, 0, 0], evZ: [0, 0, 0, 0], evH: [0, 0, 0, 0],
     ag: new Int16Array(NPX),
@@ -188,13 +188,15 @@ export function update(dt, input, params) {
   const gq = Math.floor((k3 + 1) * 128);
   const fq = Math.floor(k4 * 256);
   st.p = 70 + ((cq * 400) >> 8);
+  st.rcap = 2560 - ((cq * 1024) >> 8);
   st.vq8 = 64 + ((gq * gq * 448) >> 16);
   st.ramp = 60 + ((gq * 340) >> 8);
   st.ivl = hq === 0 ? 0 : 5000 + (((256 - hq) * (256 - hq) * 60000) >> 16);
   st.dks = 120 + ((hq * 136) >> 8);
-  st.dzT = ((hq * hq * 5) >> 4) - 20480;
-  st.rh = 46 - ((fq * 22) >> 8);
-  st.ampF = 256 - ((fq * 110) >> 8);
+  st.dzT = ((hq * hq * 6) >> 4) - 20480;
+  st.rh = 50 - ((fq * 28) >> 8);
+  st.ampF = 300 - ((fq * 220) >> 8);
+  st.amb = 110 - ((fq * 55) >> 8);
   st.tl = 330 - ((fq * 190) >> 8);
   st.tr += Math.round(dt * 1e6);
   let ms = Math.floor(st.tr / 1000);
@@ -349,7 +351,7 @@ export function draw(display, params) {
           const xr = X + bz - bc - ((sl * zr) >> 8);
           const sx = 8192 + ((FXQ * xr / zr) | 0);
           let R8 = (rh * FXQ / zr) | 0;
-          R8 = R8 > 2560 ? 2560 : R8 < 512 ? 512 : R8;
+          R8 = R8 > st.rcap ? st.rcap : R8 < 512 ? 512 : R8;
           if (sx + R8 < 0 || sx - R8 > W * 256) continue;
           const sy = HZ * 256 - ((FXQ * hq / zr) | 0);
           if (sy + R8 < 0) continue;
@@ -463,7 +465,7 @@ export function draw(display, params) {
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
       let a = ag[i], b = ab[i];
-      if ((a | b) === 0) {
+      if ((a | b) < 24) {
         display.setPixel(x, y, 0, 0, 0);
         continue;
       }

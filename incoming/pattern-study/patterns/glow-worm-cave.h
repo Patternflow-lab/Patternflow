@@ -173,7 +173,7 @@ bool built = false;
 static uint32_t tr = 0u, tms = 0u;
 static int seedv = 0;
 static int zqv = 0, zacc = 0, vq8 = 176;
-static int pk = 250, ivl = 20000, dks = 190, dzT = -15360, rhk = 29, ampF = 250, ramp = 130, tlk = 256, ambk = 85, alq = 256;
+static int pk = 250, rcap = 2048, ivl = 20000, dks = 190, dzT = -15360, rhk = 29, ampF = 250, ramp = 130, tlk = 256, ambk = 85, alq = 256;
 static uint32_t nextEv = 7000u;
 static int evK = 0;
 static uint32_t evT[4];
@@ -288,6 +288,7 @@ void setup() {
   zacc = 0;
   vq8 = 176;
   pk = 250;
+  rcap = 2048;
   ivl = 20000;
   dks = 190;
   dzT = -15360;
@@ -317,13 +318,15 @@ void update(float dt, const InputFrame& input) {
   const int gq = PFMath::ifloor((streamK + 1.0f) * 128.0f);
   const int fq = PFMath::ifloor(fedK * 256.0f);
   pk = 70 + ((cq * 400) >> 8);
+  rcap = 2560 - ((cq * 1024) >> 8);
   vq8 = 64 + ((gq * gq * 448) >> 16);
   ramp = 60 + ((gq * 340) >> 8);
   ivl = hq == 0 ? 0 : 5000 + (((256 - hq) * (256 - hq) * 60000) >> 16);
   dks = 120 + ((hq * 136) >> 8);
-  dzT = ((hq * hq * 5) >> 4) - 20480;
-  rhk = 46 - ((fq * 22) >> 8);
-  ampF = 256 - ((fq * 110) >> 8);
+  dzT = ((hq * hq * 6) >> 4) - 20480;
+  rhk = 50 - ((fq * 28) >> 8);
+  ampF = 300 - ((fq * 220) >> 8);
+  ambk = 110 - ((fq * 55) >> 8);
   tlk = 330 - ((fq * 190) >> 8);
   const uint32_t us = (uint32_t)(dt * 1000000.0f + 0.5f);
   tr += us;
@@ -404,7 +407,7 @@ void draw() {
           const int xr = X + bz - bc - ((sl * zr) >> 8);
           const int sx = 8192 + (FXQ * xr / zr);
           int R8 = rh * FXQ / zr;
-          R8 = R8 > 2560 ? 2560 : R8 < 512 ? 512 : R8;
+          R8 = R8 > rcap ? rcap : R8 < 512 ? 512 : R8;
           if (sx + R8 < 0 || sx - R8 > W * 256) continue;
           const int sy = HZ * 256 - (FXQ * hq / zr);
           if (sy + R8 < 0) continue;
@@ -521,7 +524,7 @@ void draw() {
     for (int x = 0; x < W; x++) {
       const int i = y * W + x;
       int a = ag[i], b = ab[i];
-      if ((a | b) == 0) {
+      if ((a | b) < 24) {
         PFCanvas::setPixel(x, y, 0, 0, 0);
         continue;
       }
