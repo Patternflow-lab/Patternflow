@@ -14,14 +14,16 @@
 // window, the ion tail's row, fold and brightness by distance, the coma, and
 // it runs 130 seconds of the comet so the history is full when it opens.
 // A frame steps the comet's clock (a row of the ion tail every 50 ms, a bin of
-// dust every half second), works out the screen's two inverse maps and the
-// sky by row. Then one pass over the panel. A LED in the dust wedge takes two
-// log2 (a count of leading zeros and a table), so its grain size, the time it
-// left the nucleus and its brightness are sums of logs; one 2^x for the
-// history index, two history taps, one tone read. A LED ahead of the head
-// reads the ion conveyor at its row and angle, four bytes. The coma and the
-// stars are tables in small boxes. No libm call runs after setup() and
-// nothing is allocated.
+// dust every half second) and works out the sky by row. Then one pass over
+// the panel. Which grains lie on a LED and when they left the nucleus only
+// change with Plane, Grain and Twilight, so those are kept per LED in two
+// 16 KB buffers from PFMem and worked out again only when one of the three
+// moves: two log2 per LED (a count of leading zeros and a table), the grain
+// size, the ejection time and the brightness as sums of logs, one 2^x. In the
+// pass a LED in the dust wedge reads its two words, two history taps and one
+// tone. A LED ahead of the head reads the ion conveyor at its row and angle,
+// four bytes. The coma and the stars are tables in small boxes. No libm call
+// runs after setup() and nothing is allocated after it.
 
 #pragma once
 #include <Arduino.h>
@@ -95,6 +97,13 @@ static int rTh[NR], rDt[NR], rA[NR], rAge[NR], rLife[NR], rKn[NR];
 static int sx[NS], sy[NS], sm[NS], sph[NS], spr[NS], sc[NS];
 static int16_t sw[NS * 9];
 static int16_t ridge[W];
+static int ridgeTop = 0;  // the highest the ridge reaches, Q4 rows
+static int koLo = 0, koHi = 0;  // the kinks' extremes this frame
+static int stc[W * 3];         // the stars' light on the row being drawn
+// the dust per LED: ejection time (Q4 half seconds) and grain colour, and the log brightness without the history
+static uint16_t* DT = nullptr;
+static int16_t* DL = nullptr;
+static int dk1 = -1, dk2 = -1, dk4 = -1;
 // per frame
 static int KO[NI];
 static int16_t skR[H], skG[H], skB[H], swR[H], swG[H], swB[H], exR[H], exG[H], exB[H], skL[H];
@@ -317,8 +326,45 @@ static void ionStep() {
   if (nt % 10 == 0) qStep();
 }
 
+static const int LC = 1556;  // log2 of 67.5 in Q8: tau in half seconds is Y / (c X) with c = 1/33.75 s
+static void buildDust() {
+  for (int y = 0; y < H; y++) {
+    const int v = y * 16 + 8 - hy;
+    const int u = 8 - hx;
+    int Xa = m00 * u + m01 * v;
+    int Ya = m10 * u + m11 * v;
+    const int dX = m00 * 16;
+    const int dY = m10 * 16;
+    for (int x = 0; x < W; x++) {
+      const int p = y * W + x;
+      DT[p] = 0xffff;
+      if (Xa > 0 && Ya > 0) {
+        const int lx = log2q((uint32_t)Xa) - 4096;
+        const int ly = log2q((uint32_t)Ya) - 4096;
+        const int ltb = ly - lx + LC;
+        if (ltb < 2048) {
+          const int lts = ltb - 256;
+          const int lb = lx - 2 * lts;
+          const int wi = (lb - lbLo) >> 4;
+          if (wi >= 0 && wi < NLF) {
+            DT[p] = (uint16_t)(lin(ltb, 4) | ((7 - (wi * 8) / NLF) << 12));
+            DL[p] = (int16_t)(LFT[wi] - ((lx * 3) >> 1) - 2 * lts + 4500);
+          }
+        }
+      }
+      Xa += dX;
+      Ya += dY;
+    }
+  }
+}
+
 void setup() {
   buildTables();
+  if (!DT) DT = (uint16_t*)PFMem::alloc(W * H * sizeof(uint16_t));
+  if (!DL) DL = (int16_t*)PFMem::alloc(W * H * sizeof(int16_t));
+  if (DT)
+    for (int p = 0; p < W * H; p++) DT[p] = 0xffff;
+  dk1 = dk2 = dk4 = -1;
   rs = esp_random() | 1u;
   for (int i = 0; i < 8; i++) rnd();
   seedv = (int)(rnd() & 0xffffu);
@@ -351,6 +397,9 @@ void setup() {
     y += (SIN[(p3 + x * 61) & 1023] * 6) >> 14;
     ridge[x] = (int16_t)y;
   }
+  ridgeTop = ridge[0];
+  for (int x = 1; x < W; x++)
+    if (ridge[x] < ridgeTop) ridgeTop = ridge[x];
   // stars: a few, placed away from one another
   for (int s = 0; s < NS; s++) {
     int x = 0;
@@ -395,7 +444,7 @@ void setup() {
     const int e = lin(-((x * 256) / 14), 8);
     AZ[x] = (int16_t)(40 + ((300 * e) >> 8));
   }
-  built = true;
+  built = DT != nullptr && DL != nullptr;
 }
 
 void update(float dt, const InputFrame& input) {
@@ -454,6 +503,12 @@ void update(float dt, const InputFrame& input) {
   m11 = (rx * 4096) / det;
   const int lbc = -1280 + (((2048 - k2s) * 461) >> 10);
   lbLo = lbc - NLF * 8;
+  if (k1s != dk1 || k2s != dk2 || k4s != dk4) {
+    dk1 = k1s;
+    dk2 = k2s;
+    dk4 = k4s;
+    buildDust();
+  }
   const int lean = 24 - ((k3s * 20) >> 12);
   const int ai = (AR + lean) & 1023;
   ax = SIN[ai] >> 2;
@@ -464,11 +519,16 @@ void update(float dt, const InputFrame& input) {
   ig = 300 + ((k3s * 240) >> 12);
   rsk = 256 - ((k3s * 120) >> 12);
   const int ia = iacc;
+  koLo = 1 << 30;
+  koHi = -(1 << 30);
   for (int i = 0; i < NI; i++) {
     const int a = i * 50 + ia;
     const int d16 = (a * 16) / 50 + (a * a) / 25000;
     const int ps = (PSI[(gb - i) & (NI - 1)] * ks) >> 8;
-    KO[i] = (d16 * ps) >> 12;
+    const int k = (d16 * ps) >> 12;
+    KO[i] = k;
+    if (k < koLo) koLo = k;
+    if (k > koHi) koHi = k;
   }
   cg = 256 + ((obA * 3) >> 2);
   const int dep = 13 * 256 - ((k4s * 11 * 256) >> 12);
@@ -514,15 +574,9 @@ void draw() {
   }
   const int qacc16 = (((nt % 10) * 50 + iacc) * 16) / 500;
   const int iacc16 = (iacc * 16) / 50;
-  const int LC = 1556;  // log2 of 67.5 in Q8: tau in half seconds is Y / (c X) with c = 1/33.75 s
-  int sl[NS * 2];
   for (int y = 0; y < FRAME_H; y++) {
     const int v = y * 16 + 8 - hy;
     int u = 8 - hx;
-    int Xa = m00 * u + m01 * v;
-    int Ya = m10 * u + m11 * v;
-    const int dX = m00 * 16;
-    const int dY = m10 * 16;
     int sa = ax * u + ay * v;
     int wa = nx * u + ny * v;
     const int ds = ax * 16;
@@ -532,55 +586,98 @@ void draw() {
     const int eB = exB[y];
     const int vv = v * v;
     const bool comaRow = v > -160 && v < 160;
-    int ns = 0;
+    // the ion tail reaches no column outside i0..i1: its widest fold on this row and the kinks' extremes
+    int i0 = W;
+    int i1 = -1;
+    const int saE = sa + ds * (W - 1);
+    const int sm = sa > saE ? sa : saE;
+    if (sm > 0) {
+      int sqm = sm >> 14;
+      if (sqm > NSQ - 1) sqm = NSQ - 1;
+      const int B = (252 << 20) / (RS[sqm] * rsk) + 2;
+      const int wlo = (koLo - B) * 4096;
+      const int whi = (koHi + B) * 4096 + 4095;
+      if (dw > 0) {
+        i0 = (wlo - wa) / dw - 1;
+        i1 = (whi - wa) / dw + 1;
+      } else if (dw < 0) {
+        i0 = (whi - wa) / dw - 1;
+        i1 = (wlo - wa) / dw + 1;
+      } else if (wa >= wlo && wa <= whi) {
+        i0 = 0;
+        i1 = W - 1;
+      }
+    }
+    // stars on this row, added up by column before the pass
+    uint64_t smask = 0;
     for (int s = 0; s < NS; s++) {
       const int dy = y - (sy[s] >> 4);
-      if (dy >= -1 && dy <= 1 && stv[s] > 0) {
-        sl[ns * 2] = s;
-        sl[ns * 2 + 1] = dy + 1;
-        ns++;
+      if (dy < -1 || dy > 1 || stv[s] <= 0) continue;
+      const int cx = sx[s] >> 4;
+      const int c = sc[s];
+      for (int dx = -1; dx <= 1; dx++) {
+        const int x = cx + dx;
+        if (x < 0 || x >= W) continue;
+        const int wv = (sw[s * 9 + (dy + 1) * 3 + dx + 1] * stv[s]) >> 8;
+        const int r = c == 0 ? (wv * 200) >> 8 : c == 3 ? wv : (wv * 235) >> 8;
+        const int g = c == 0 ? (wv * 220) >> 8 : c == 3 ? (wv * 226) >> 8 : (wv * 240) >> 8;
+        const int b = c == 0 ? wv : c == 3 ? (wv * 186) >> 8 : (wv * 230) >> 8;
+        if ((smask >> x) & 1u) {
+          stc[x * 3] += r;
+          stc[x * 3 + 1] += g;
+          stc[x * 3 + 2] += b;
+        } else {
+          stc[x * 3] = r;
+          stc[x * 3 + 1] = g;
+          stc[x * 3 + 2] = b;
+          smask |= (uint64_t)1 << x;
+        }
       }
     }
     const int sR = skR[y], sG = skG[y], sB = skB[y];
     const int wR = swR[y], wG = swG[y], wB = swB[y];
-    for (int x = 0; x < FRAME_W; x++) {
-      int r = sR + ((wR * AZ[x]) >> 8);
-      int g = sG + ((wG * AZ[x]) >> 8);
-      int b = sB + ((wB * AZ[x]) >> 8);
+    const bool warm = (wR | wG | wB) != 0;
+    const int py = y * 16 + 8;
+    const bool nearRidge = py > ridgeTop - 8;
+    const uint16_t* dtr = DT + y * W;
+    const int16_t* dlr = DL + y * W;
+    for (int x = 0; x < FRAME_W; x++, sa += ds, wa += dw, u += 16) {
+      // under the ridge: ground, whatever is behind it
+      const int rg = ridge[x];
+      if (nearRidge && py >= rg + 8) {
+        PFCanvas::setPixel(x, y, 1, 1, 2);
+        continue;
+      }
+      int r = sR, g = sG, b = sB;
+      if (warm) {
+        r += (wR * AZ[x]) >> 8;
+        g += (wG * AZ[x]) >> 8;
+        b += (wB * AZ[x]) >> 8;
+      }
       int cr = 0, cgg = 0, cb = 0;
-      // dust: which grain size left the nucleus how long ago to be here
-      if (Xa > 0 && Ya > 0) {
-        const int lx = log2q((uint32_t)Xa) - 4096;
-        const int ly = log2q((uint32_t)Ya) - 4096;
-        const int ltb = ly - lx + LC;
-        if (ltb < 2048) {
-          const int lts = ltb - 256;
-          const int lb = lx - 2 * lts;
-          const int wi = (lb - lbLo) >> 4;
-          if (wi >= 0 && wi < NLF) {
-            int ti16 = lin(ltb, 4) - qacc16;
-            if (ti16 < 0) ti16 = 0;
-            const int ti = ti16 >> 4;
-            if (ti < NQ - 1) {
-              const int fr = ti16 & 15;
-              int q = (LQ[(qb - ti) & (NQ - 1)] * (16 - fr) + LQ[(qb - ti - 1) & (NQ - 1)] * fr) >> 4;
-              if (ti > NQ - 40) q -= (ti - (NQ - 40)) * 48;
-              const int li = q + LFT[wi] - ((lx * 3) >> 1) - 2 * lts + 4500;
-              int n = (li + 4096) >> 3;
-              if (n > 0) {
-                if (n > 1023) n = 1023;
-                const int d = DTONE[n];
-                const int k = 7 - (wi * 8) / NLF;
-                cr += (d * DR[k]) >> 8;
-                cgg += (d * DG[k]) >> 8;
-                cb += (d * DB[k]) >> 8;
-              }
-            }
+      // dust: the history at the time this LED's grains left the nucleus
+      const int dt = dtr[x];
+      if (dt != 0xffff) {
+        int ti16 = (dt & 4095) - qacc16;
+        if (ti16 < 0) ti16 = 0;
+        const int ti = ti16 >> 4;
+        if (ti < NQ - 1) {
+          const int fr = ti16 & 15;
+          int q = (LQ[(qb - ti) & (NQ - 1)] * (16 - fr) + LQ[(qb - ti - 1) & (NQ - 1)] * fr) >> 4;
+          if (ti > NQ - 40) q -= (ti - (NQ - 40)) * 48;
+          int n = (q + dlr[x] + 4096) >> 3;
+          if (n > 0) {
+            if (n > 1023) n = 1023;
+            const int d = DTONE[n];
+            const int k = dt >> 12;
+            cr += (d * DR[k]) >> 8;
+            cgg += (d * DG[k]) >> 8;
+            cb += (d * DB[k]) >> 8;
           }
         }
       }
       // ion tail: the conveyor row at this distance and the ray bin at this angle
-      if (sa > 0) {
+      if (x >= i0 && x <= i1 && sa > 0) {
         const int sq = sa >> 14;
         if (sq < NSQ) {
           int i16 = DINV[sq] - iacc16;
@@ -617,39 +714,24 @@ void draw() {
         }
       }
       // stars
-      for (int q = 0; q < ns; q++) {
-        const int s = sl[q * 2];
-        const int dx = x - (sx[s] >> 4);
-        if (dx >= -1 && dx <= 1) {
-          const int wv = (sw[s * 9 + sl[q * 2 + 1] * 3 + dx + 1] * stv[s]) >> 8;
-          const int c = sc[s];
-          cr += c == 0 ? (wv * 200) >> 8 : c == 3 ? wv : (wv * 235) >> 8;
-          cgg += c == 0 ? (wv * 220) >> 8 : c == 3 ? (wv * 226) >> 8 : (wv * 240) >> 8;
-          cb += c == 0 ? wv : c == 3 ? (wv * 186) >> 8 : (wv * 230) >> 8;
-        }
+      if ((smask >> x) & 1u) {
+        cr += stc[x * 3];
+        cgg += stc[x * 3 + 1];
+        cb += stc[x * 3 + 2];
       }
-      r += (cr * eR) >> 8;
-      g += (cgg * eG) >> 8;
-      b += (cb * eB) >> 8;
-      // the ridge
-      const int py = y * 16 + 8;
-      const int rg = ridge[x];
-      if (py >= rg + 8) {
-        r = 1;
-        g = 1;
-        b = 2;
-      } else if (py > rg - 8) {
+      if (cr | cgg | cb) {
+        r += (cr * eR) >> 8;
+        g += (cgg * eG) >> 8;
+        b += (cb * eB) >> 8;
+      }
+      // the ridge's edge
+      if (nearRidge && py > rg - 8) {
         const int f = rg + 8 - py;
         r = 1 + (((r - 1) * f) >> 4);
         g = 1 + (((g - 1) * f) >> 4);
         b = 2 + (((b - 2) * f) >> 4);
       }
       PFCanvas::setPixel(x, y, (uint8_t)(r > 255 ? 255 : r), (uint8_t)(g > 255 ? 255 : g), (uint8_t)(b > 255 ? 255 : b));
-      Xa += dX;
-      Ya += dY;
-      sa += ds;
-      wa += dw;
-      u += 16;
     }
   }
   PFCanvas::present();

@@ -173,6 +173,10 @@ function newState() {
     ridge: new Int32Array(W),
     // per frame
     KO: new Int32Array(NI),
+    // the dust's geometry for each LED, kept until a knob moves: tau in Q4 half seconds and the grain class, and the log brightness without the history
+    DT: new Uint16Array(W * H), DL: new Int16Array(W * H), dk1: -1, dk2: -1, dk4: -1,
+    // the ridge's highest point, the kinks' extremes, the stars' light on the row being drawn
+    ridgeTop: 0, koLo: 0, koHi: 0, stc: new Int32Array(W * 3),
     skR: new Int32Array(H), skG: new Int32Array(H), skB: new Int32Array(H),
     swR: new Int32Array(H), swG: new Int32Array(H), swB: new Int32Array(H),
     exR: new Int32Array(H), exG: new Int32Array(H), exB: new Int32Array(H), skL: new Int32Array(H),
@@ -308,9 +312,45 @@ function ionStep(st) {
   if (nt % 10 === 0) qStep(st);
 }
 
+// the dust's geometry: for each LED, which grain size left the nucleus how long ago to be there
+const LC = 1556; // log2 of 67.5 in Q8: tau in half seconds is Y / (c X) with c = 1/33.75 s
+function buildDust(st) {
+  const DT = st.DT;
+  const DL = st.DL;
+  for (let y = 0; y < H; y++) {
+    const v = y * 16 + 8 - st.hy;
+    const u = 8 - st.hx;
+    let Xa = st.m00 * u + st.m01 * v;
+    let Ya = st.m10 * u + st.m11 * v;
+    const dX = st.m00 * 16;
+    const dY = st.m10 * 16;
+    for (let x = 0; x < W; x++) {
+      const p = y * W + x;
+      DT[p] = 0xffff;
+      if (Xa > 0 && Ya > 0) {
+        const lx = log2q(Xa) - 4096;
+        const ly = log2q(Ya) - 4096;
+        const ltb = ly - lx + LC;
+        if (ltb < 2048) {
+          const lts = ltb - 256;
+          const lb = lx - 2 * lts;
+          const wi = (lb - st.lbLo) >> 4;
+          if (wi >= 0 && wi < NLF) {
+            DT[p] = lin(ltb, 4) | ((7 - ((wi * 8) / NLF | 0)) << 12);
+            DL[p] = LFT[wi] - ((lx * 3) >> 1) - 2 * lts + 4500;
+          }
+        }
+      }
+      Xa += dX;
+      Ya += dY;
+    }
+  }
+}
+
 export function setup(params) {
   const st = newState();
   params.st = st;
+  st.DT.fill(0xffff);
   rs = (rnd32() | 1) >>> 0;
   for (let i = 0; i < 8; i++) rnd();
   st.seed = rnd() & 0xffff;
@@ -326,6 +366,8 @@ export function setup(params) {
     y += (SIN[(p3 + x * 61) & 1023] * 6) >> 14;
     st.ridge[x] = y;
   }
+  st.ridgeTop = st.ridge[0];
+  for (let x = 1; x < W; x++) if (st.ridge[x] < st.ridgeTop) st.ridgeTop = st.ridge[x];
   // stars: a few, placed away from one another
   for (let s = 0; s < NS; s++) {
     let x = 0;
@@ -429,6 +471,12 @@ export function update(dt, input, params) {
   // grain sizes: the window's low end in Q8 log2 of beta
   const lbc = -1280 + (((2048 - st.k2s) * 461) >> 10);
   st.lbLo = lbc - NLF * 8;
+  if (st.k1s !== st.dk1 || st.k2s !== st.dk2 || st.k4s !== st.dk4) {
+    st.dk1 = st.k1s;
+    st.dk2 = st.k2s;
+    st.dk4 = st.k4s;
+    buildDust(st);
+  }
   // ion tail axis: leans from the anti-sun line toward the dust as the wind slows
   const lean = 24 - ((st.k3s * 20) >> 12);
   const ai = (AR + lean) & 1023;
@@ -441,12 +489,19 @@ export function update(dt, input, params) {
   st.rsk = 256 - ((st.k3s * 120) >> 12);
   // kinks: each row sits at its distance along the direction the wind had when it left
   const ia = st.iacc;
+  let koLo = 1 << 30;
+  let koHi = -(1 << 30);
   for (let i = 0; i < NI; i++) {
     const a = i * 50 + ia;
     const d16 = ((a * 16) / 50 | 0) + ((a * a) / 25000 | 0);
     const ps = (st.PSI[(st.gb - i) & (NI - 1)] * st.ks) >> 8;
-    st.KO[i] = (d16 * ps) >> 12;
+    const k = (d16 * ps) >> 12;
+    st.KO[i] = k;
+    if (k < koLo) koLo = k;
+    if (k > koHi) koHi = k;
   }
+  st.koLo = koLo;
+  st.koHi = koHi;
   // coma: an outburst swells it
   st.cg = 256 + ((st.obA * 3) >> 2);
   // sky: the sun's depression in Q8 degrees and the twilight it leaves
@@ -496,28 +551,20 @@ export function draw(display, params) {
   const gb = st.gb;
   const qacc16 = ((st.nt % 10) * 50 + st.iacc) * 16 / 500 | 0;
   const iacc16 = (st.iacc * 16) / 50 | 0;
-  const m00 = st.m00;
-  const m01 = st.m01;
-  const m10 = st.m10;
-  const m11 = st.m11;
   const ax = st.ax;
   const ay = st.ay;
   const nx = st.nx;
   const ny = st.ny;
-  const lbLo = st.lbLo;
   const ig = st.ig;
   const rsk = st.rsk;
   const cg = st.cg;
   const hx = st.hx;
   const hy = st.hy;
-  const LC = 1556; // log2 of 67.5 in Q8: tau in half seconds is Y / (c X) with c = 1/33.75 s
+  const DT = st.DT;
+  const DL = st.DL;
   for (let y = 0; y < H; y++) {
     const v = y * 16 + 8 - hy;
     let u = 8 - hx;
-    let Xa = m00 * u + m01 * v;
-    let Ya = m10 * u + m11 * v;
-    const dX = m00 * 16;
-    const dY = m10 * 16;
     let sa = ax * u + ay * v;
     let wa = nx * u + ny * v;
     const ds = ax * 16;
@@ -527,57 +574,95 @@ export function draw(display, params) {
     const exB = st.exB[y];
     const vv = v * v;
     const comaRow = v > -160 && v < 160;
-    // stars on this row
-    let ns = 0;
-    const sl = [];
-    for (let s = 0; s < NS; s++) {
-      const dy = y - (st.sy[s] >> 4);
-      if (dy >= -1 && dy <= 1 && st.stv[s] > 0) {
-        sl.push(s, dy + 1);
-        ns++;
+    // the ion tail reaches no column outside i0..i1: its widest fold on this row and the kinks' extremes
+    let i0 = W;
+    let i1 = -1;
+    const saE = sa + ds * (W - 1);
+    const sm = sa > saE ? sa : saE;
+    if (sm > 0) {
+      let sqm = sm >> 14;
+      if (sqm > NSQ - 1) sqm = NSQ - 1;
+      const B = ((252 << 20) / (RS[sqm] * rsk) | 0) + 2;
+      const wlo = (st.koLo - B) * 4096;
+      const whi = (st.koHi + B) * 4096 + 4095;
+      if (dw > 0) {
+        i0 = ((wlo - wa) / dw | 0) - 1;
+        i1 = ((whi - wa) / dw | 0) + 1;
+      } else if (dw < 0) {
+        i0 = ((whi - wa) / dw | 0) - 1;
+        i1 = ((wlo - wa) / dw | 0) + 1;
+      } else if (wa >= wlo && wa <= whi) {
+        i0 = 0;
+        i1 = W - 1;
       }
     }
-    for (let x = 0; x < W; x++) {
+    // stars on this row, added up by column before the pass
+    const stc = st.stc;
+    let mlo = 0;
+    let mhi = 0;
+    for (let s = 0; s < NS; s++) {
+      const dy = y - (st.sy[s] >> 4);
+      if (dy < -1 || dy > 1 || st.stv[s] <= 0) continue;
+      const cx = st.sx[s] >> 4;
+      const sc = st.sc[s];
+      for (let dx = -1; dx <= 1; dx++) {
+        const x = cx + dx;
+        if (x < 0 || x >= W) continue;
+        const wv = (st.sw[s * 9 + (dy + 1) * 3 + dx + 1] * st.stv[s]) >> 8;
+        const r = sc === 0 ? (wv * 200) >> 8 : sc === 3 ? wv : (wv * 235) >> 8;
+        const g = sc === 0 ? (wv * 220) >> 8 : sc === 3 ? (wv * 226) >> 8 : (wv * 240) >> 8;
+        const b = sc === 0 ? wv : sc === 3 ? (wv * 186) >> 8 : (wv * 230) >> 8;
+        const on = x < 32 ? (mlo >>> x) & 1 : (mhi >>> (x - 32)) & 1;
+        if (on) {
+          stc[x * 3] += r;
+          stc[x * 3 + 1] += g;
+          stc[x * 3 + 2] += b;
+        } else {
+          stc[x * 3] = r;
+          stc[x * 3 + 1] = g;
+          stc[x * 3 + 2] = b;
+          if (x < 32) mlo |= 1 << x;
+          else mhi |= 1 << (x - 32);
+        }
+      }
+    }
+    const py = y * 16 + 8;
+    for (let x = 0; x < W; x++, sa += ds, wa += dw, u += 16) {
+      // under the ridge: ground, whatever is behind it
+      const rg = st.ridge[x];
+      if (py >= rg + 8) {
+        display.setPixel(x, y, 1, 1, 2);
+        continue;
+      }
       let r = st.skR[y] + ((st.swR[y] * st.AZ[x]) >> 8);
       let g = st.skG[y] + ((st.swG[y] * st.AZ[x]) >> 8);
       let b = st.skB[y] + ((st.swB[y] * st.AZ[x]) >> 8);
       let cr = 0;
       let cgg = 0;
       let cb = 0;
-      // dust: which grain size left the nucleus how long ago to be here
-      if (Xa > 0 && Ya > 0) {
-        const lx = log2q(Xa) - 4096;
-        const ly = log2q(Ya) - 4096;
-        const ltb = ly - lx + LC;
-        if (ltb < 2048) {
-          const lts = ltb - 256;
-          const lb = lx - 2 * lts;
-          const wi = (lb - lbLo) >> 4;
-          if (wi >= 0 && wi < NLF) {
-            let ti16 = lin(ltb, 4) - qacc16;
-            if (ti16 < 0) ti16 = 0;
-            const ti = ti16 >> 4;
-            if (ti < NQ - 1) {
-              const fr = ti16 & 15;
-              let q = (LQ[(qb - ti) & (NQ - 1)] * (16 - fr) + LQ[(qb - ti - 1) & (NQ - 1)] * fr) >> 4;
-              if (ti > NQ - 40) q -= (ti - (NQ - 40)) * 48;
-              const li = q + LFT[wi] - ((lx * 3) >> 1) - 2 * lts + 4500;
-              let n = (li + 4096) >> 3;
-              if (n > 0) {
-                if (n > 1023) n = 1023;
-                const d = DTONE[n];
-                const c = (wi * 8) / NLF | 0;
-                const k = 7 - c;
-                cr += (d * DR[k]) >> 8;
-                cgg += (d * DG[k]) >> 8;
-                cb += (d * DB[k]) >> 8;
-              }
-            }
+      // dust: the history at the time this LED's grains left the nucleus
+      const dt = DT[y * W + x];
+      if (dt !== 0xffff) {
+        let ti16 = (dt & 4095) - qacc16;
+        if (ti16 < 0) ti16 = 0;
+        const ti = ti16 >> 4;
+        if (ti < NQ - 1) {
+          const fr = ti16 & 15;
+          let q = (LQ[(qb - ti) & (NQ - 1)] * (16 - fr) + LQ[(qb - ti - 1) & (NQ - 1)] * fr) >> 4;
+          if (ti > NQ - 40) q -= (ti - (NQ - 40)) * 48;
+          let n = (q + DL[y * W + x] + 4096) >> 3;
+          if (n > 0) {
+            if (n > 1023) n = 1023;
+            const d = DTONE[n];
+            const k = dt >> 12;
+            cr += (d * DR[k]) >> 8;
+            cgg += (d * DG[k]) >> 8;
+            cb += (d * DB[k]) >> 8;
           }
         }
       }
       // ion tail: the conveyor row at this distance and the ray bin at this angle
-      if (sa > 0) {
+      if (x >= i0 && x <= i1 && sa > 0) {
         const sq = sa >> 14;
         if (sq < NSQ) {
           let i16 = DINV[sq] - iacc16;
@@ -614,39 +699,22 @@ export function draw(display, params) {
         }
       }
       // stars
-      for (let q = 0; q < ns; q++) {
-        const s = sl[q * 2];
-        const dx = x - (st.sx[s] >> 4);
-        if (dx >= -1 && dx <= 1) {
-          const wv = (st.sw[s * 9 + sl[q * 2 + 1] * 3 + dx + 1] * st.stv[s]) >> 8;
-          const sc = st.sc[s];
-          cr += sc === 0 ? (wv * 200) >> 8 : sc === 3 ? wv : (wv * 235) >> 8;
-          cgg += sc === 0 ? (wv * 220) >> 8 : sc === 3 ? (wv * 226) >> 8 : (wv * 240) >> 8;
-          cb += sc === 0 ? wv : sc === 3 ? (wv * 186) >> 8 : (wv * 230) >> 8;
-        }
+      if (x < 32 ? (mlo >>> x) & 1 : (mhi >>> (x - 32)) & 1) {
+        cr += stc[x * 3];
+        cgg += stc[x * 3 + 1];
+        cb += stc[x * 3 + 2];
       }
       r += (cr * exR) >> 8;
       g += (cgg * exG) >> 8;
       b += (cb * exB) >> 8;
-      // the ridge
-      const py = y * 16 + 8;
-      const rg = st.ridge[x];
-      if (py >= rg + 8) {
-        r = 1;
-        g = 1;
-        b = 2;
-      } else if (py > rg - 8) {
+      // the ridge's edge
+      if (py > rg - 8) {
         const f = rg + 8 - py;
         r = 1 + (((r - 1) * f) >> 4);
         g = 1 + (((g - 1) * f) >> 4);
         b = 2 + (((b - 2) * f) >> 4);
       }
       display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
-      Xa += dX;
-      Ya += dY;
-      sa += ds;
-      wa += dw;
-      u += 16;
     }
   }
 }
