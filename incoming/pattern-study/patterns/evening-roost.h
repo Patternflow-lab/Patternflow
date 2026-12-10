@@ -431,7 +431,7 @@ void draw() {
     const int ph = (BF[i] + tk * 5) & 15;
     const int flap = 12 + (ph < 8 ? ph : 15 - ph);
     int a = (ALP[zq] * flap) >> 4;
-    if (alarm > 0) a = (a * (256 + (alarm >> 1))) >> 8;
+    if (alarm > 0) a = (a * (256 + alarm)) >> 8;
     for (int j = 0; j < 4; j++) {
       const int ay = (a * WBK[ky + j]) >> 8;
       int32_t* o = cov + (iy + j - 1) * W + ix - 1;
