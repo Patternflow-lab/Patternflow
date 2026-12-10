@@ -280,7 +280,7 @@ export function update(dt, input, params) {
   const resAmp = 50 + (g >> 3);
   st.cR = (SIN[(phR + 256) & 1023] * resAmp) >> 7;
   st.sR = (SIN[phR & 1023] * resAmp) >> 7;
-  st.plate = 20 + Math.floor(k4 * 1130);
+  st.plate = Math.floor(k4 * 1130) - 40;
 
   // clamps now and then slide or let go
   st.evc -= ms;
