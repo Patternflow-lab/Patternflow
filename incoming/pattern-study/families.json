@@ -869,5 +869,6 @@
   "highspeed": { "label": "고속 촬영", "color": "#e3e0d2" },
   "starlings": { "label": "찌르레기 떼", "color": "#c9602e" },
   "strombolian": { "label": "스트롬볼리식 분화", "color": "#e8501c" },
-  "grotto": { "label": "동굴 불빛", "color": "#7ff0d6" }
+  "grotto": { "label": "동굴 불빛", "color": "#7ff0d6" },
+  "whirlfire": { "label": "불꽃 소용돌이", "color": "#7a8cff" }
 }
