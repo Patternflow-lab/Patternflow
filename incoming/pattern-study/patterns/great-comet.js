@@ -209,7 +209,7 @@ function spawnRay(st, k, center) {
 function qStep(st) {
   st.qb = (st.qb + 1) & (NQ - 1);
   if (st.nt >= st.lvlN) {
-    st.lvlT = rr(513) - 256;
+    st.lvlT = rr(257) - 128;
     st.lvlN = st.nt + 400 + rr(800);
   }
   st.lvl += (st.lvlT - st.lvl) >> 5;
@@ -225,7 +225,7 @@ function qStep(st) {
     st.spN = st.nt + 100 + rr(300);
   } else st.spA = (st.spA * 3) >> 2;
   if (st.nt >= st.obN) {
-    st.obA = 720 + rr(200);
+    st.obA = 480 + rr(160);
     st.obN = st.nt + 2000 + rr(2000);
   } else st.obA = (st.obA * 15) >> 4;
   st.LQ[st.qb] = st.lvl + fl + st.spA + st.obA;
@@ -245,13 +245,13 @@ function ionStep(st) {
     if (nt >= st.deE) {
       st.deE = 0;
       st.deN = nt + 800 + rr(1200);
-      st.psiT = rr(481) - 240;
+      st.psiT = rr(241) - 120;
       st.psi = st.psiT;
     }
   } else st.deG = st.deG < 244 ? st.deG + 12 : 256;
   // the solar wind turns now and then
   if (nt >= st.psiN) {
-    st.psiT = rr(321) - 160;
+    st.psiT = rr(161) - 80;
     st.psiN = nt + 100 + rr(400);
   }
   st.psi += ((st.psiT - st.psi) * 3) >> 5;

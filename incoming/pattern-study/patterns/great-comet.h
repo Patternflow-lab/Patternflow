@@ -227,7 +227,7 @@ static void spawnRay(int k, bool center) {
 static void qStep() {
   qb = (qb + 1) & (NQ - 1);
   if (nt >= lvlN) {
-    lvlT = rr(513) - 256;
+    lvlT = rr(257) - 128;
     lvlN = nt + 400 + rr(800);
   }
   lvl += (lvlT - lvl) >> 5;
@@ -243,7 +243,7 @@ static void qStep() {
     spN = nt + 100 + rr(300);
   } else spA = (spA * 3) >> 2;
   if (nt >= obN) {
-    obA = 720 + rr(200);
+    obA = 480 + rr(160);
     obN = nt + 2000 + rr(2000);
   } else obA = (obA * 15) >> 4;
   LQ[qb] = (int16_t)(lvl + fl + spA + obA);
@@ -262,12 +262,12 @@ static void ionStep() {
     if (nt >= deE) {
       deE = 0;
       deN = nt + 800 + rr(1200);
-      psiT = rr(481) - 240;
+      psiT = rr(241) - 120;
       psi = psiT;
     }
   } else deG = deG < 244 ? deG + 12 : 256;
   if (nt >= psiN) {
-    psiT = rr(321) - 160;
+    psiT = rr(161) - 80;
     psiN = nt + 100 + rr(400);
   }
   psi += ((psiT - psi) * 3) >> 5;
