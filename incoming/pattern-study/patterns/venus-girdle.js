@@ -119,7 +119,7 @@ function newState() {
     seed: 0,
     swS: 1024, twS: 2048, bhS: 1024, alS: 61,
     ph: new Uint32Array(NR * 5),
-    nextEv: 0, evK: 0, ei: 0, ev: 0,
+    nextEv: 0, evK: 0, ei: 0, ev: 0, tm: 256, km: 256, am: 256, ts: 0,
     evT: new Int32Array(NEV),
     cx: new Int32Array(NR * (H + 2)),
     hq: new Int32Array(NR * (H + 2)),
@@ -200,9 +200,15 @@ export function update(dt, input, params) {
   }
   // rates, Q8 hertz, and how hard each runs
   const sw = st.swS;
-  const f1 = 28 + ((sw * 80) >> 11) + ((ev * 40) >> 8);
-  const f3 = 22 + ((sw * 10) >> 11);
-  const fb = (st.bhS < 1024 ? 115 + ((st.bhS * 269) >> 10) : 384 + (((st.bhS - 1024) * 512) >> 10)) + ((ev * 160) >> 8);
+  // two slow drifts, about two and three minutes round: the swim rate wanders and the twist pitch breathes
+  const rm = 256 + ((SIN[(t >>> 7) & 1023] * 64) >> 14);
+  st.tm = 256 + ((SIN[(Math.imul(t >>> 7, 3) >>> 2) & 1023] * 100) >> 14);
+  st.km = 256 + ((SIN[(Math.imul(t >>> 7, 5) >>> 3) & 1023] * 52) >> 14);
+  st.am = 256 + ((SIN[(Math.imul(t >>> 7, 7) >>> 3) & 1023] * 44) >> 14);
+  st.ts = (SIN[(Math.imul(t >>> 7, 9) >>> 4) & 1023] * 64) >> 14;
+  const f1 = ((28 + ((sw * 80) >> 11) + ((ev * 40) >> 8)) * rm) >> 8;
+  const f3 = ((22 + ((sw * 10) >> 11)) * rm) >> 8;
+  const fb = (((st.bhS < 1024 ? 115 + ((st.bhS * 269) >> 10) : 384 + (((st.bhS - 1024) * 512) >> 10)) + ((ev * 160) >> 8)) * rm) >> 8;
   for (let r = 0; r < NR; r++) {
     const m = RFQ[r];
     const o = r * 5;
@@ -221,12 +227,12 @@ function geom(st, r, evv) {
   const isc = (65536 / sc) | 0;
   const o = r * 5;
   const sw = st.swS;
-  const A1 = 640 + ((sw * 4200) >> 11) + ((evv * 1500) >> 8);
+  const A1 = (((640 + ((sw * 4200) >> 11) + ((evv * 1500) >> 8)) * st.am) >> 8);
   const A2 = (A1 * 90) >> 8;
-  const k1q = 109 + ((sw * 84) >> 11);
+  const k1q = ((109 + ((sw * 84) >> 11)) * st.km) >> 8;
   const k2q = (k1q * 487) >> 8;
   const kwq = 52;
-  const twr = st.twS >> 4;
+  const twr = ((st.twS >> 4) * st.tm) >> 8;
   const th0 = (st.ph[o + 4] >>> 22);
   const hw0 = (2560 * sc) >> 8;
   const ph1 = st.ph[o] >>> 22;
@@ -347,6 +353,7 @@ export function draw(display, params) {
       const fg = bhs < 1024 ? 190 + ((bhs * 66) >> 10) : 256 + ((bhs - 1024) >> 3);
       const fk = (((sheen * br) >> 8) * fg) >> 8;
       const gl = (st.sp[k] * br) >> 8;
+      const fts = st.ts;
       const strie = 256 + (SIN[(y * 91 + (st.ph[o + 2] >>> 22)) & 1023] >> 9);
       let uq = ((lo << 8) + 128 - cxq) * ihm;
       const ustep = 256 * ihm;
@@ -357,9 +364,9 @@ export function draw(display, params) {
         let v = (FACE[u] * fk) >> 8;
         v = (v * strie) >> 8;
         v = (v * (200 + ((us * sgn) >> 2))) >> 8;
-        let rv = (v * 140) >> 8;
+        let rv = (v * (140 + fts)) >> 8;
         let gv = (v * 165) >> 8;
-        let bv = v;
+        let bv = (v * (256 - (fts >> 2))) >> 8;
         if (gl > 0) {
           const spv = (gl * (256 - u)) >> 9;
           rv += (spv * 200) >> 8;

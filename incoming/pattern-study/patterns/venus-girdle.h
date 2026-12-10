@@ -135,7 +135,7 @@ static int seedv = 0;
 static int swS = 1024, twS = 2048, bhS = 1024, alS = 61;
 static uint32_t ph[NR * 5];
 static uint32_t nextEv = 0u;
-static int evK = 0, ei = 0, evNow = 0;
+static int evK = 0, ei = 0, evNow = 0, tmv = 256, kmv = 256, amv = 256, tsv = 0;
 static int32_t evT[NEV];
 static int cxA[NR * (H + 2)];
 static int hqA[NR * (H + 2)];
@@ -163,6 +163,10 @@ void setup() {
   evK = 0;
   ei = 0;
   evNow = 0;
+  tmv = 256;
+  kmv = 256;
+  amv = 256;
+  tsv = 0;
   built = true;
 }
 
@@ -220,9 +224,15 @@ void update(float dt, const InputFrame& input) {
     }
   }
   const int sw = swS;
-  const int f1 = 28 + ((sw * 80) >> 11) + ((ev * 40) >> 8);
-  const int f3 = 22 + ((sw * 10) >> 11);
-  const int fb = (bhS < 1024 ? 115 + ((bhS * 269) >> 10) : 384 + (((bhS - 1024) * 512) >> 10)) + ((ev * 160) >> 8);
+  // two slow drifts, about two and three minutes round: the swim rate wanders and the twist pitch breathes
+  const int rm = 256 + ((SIN[(t >> 7) & 1023u] * 64) >> 14);
+  tmv = 256 + ((SIN[(((t >> 7) * 3u) >> 2) & 1023u] * 100) >> 14);
+  kmv = 256 + ((SIN[(((t >> 7) * 5u) >> 3) & 1023u] * 52) >> 14);
+  amv = 256 + ((SIN[(((t >> 7) * 7u) >> 3) & 1023u] * 44) >> 14);
+  tsv = (SIN[(((t >> 7) * 9u) >> 4) & 1023u] * 64) >> 14;
+  const int f1 = ((28 + ((sw * 80) >> 11) + ((ev * 40) >> 8)) * rm) >> 8;
+  const int f3 = ((22 + ((sw * 10) >> 11)) * rm) >> 8;
+  const int fb = (((bhS < 1024 ? 115 + ((bhS * 269) >> 10) : 384 + (((bhS - 1024) * 512) >> 10)) + ((ev * 160) >> 8)) * rm) >> 8;
   for (int r = 0; r < NR; r++) {
     const int m = RFQ[r];
     const int o = r * 5;
@@ -241,12 +251,12 @@ static void geom(int r, int evv) {
   const int isc = 65536 / sc;
   const int o = r * 5;
   const int sw = swS;
-  const int A1 = 640 + ((sw * 4200) >> 11) + ((evv * 1500) >> 8);
+  const int A1 = ((640 + ((sw * 4200) >> 11) + ((evv * 1500) >> 8)) * amv) >> 8;
   const int A2 = (A1 * 90) >> 8;
-  const int k1q = 109 + ((sw * 84) >> 11);
+  const int k1q = ((109 + ((sw * 84) >> 11)) * kmv) >> 8;
   const int k2q = (k1q * 487) >> 8;
   const int kwq = 52;
-  const int twr = twS >> 4;
+  const int twr = ((twS >> 4) * tmv) >> 8;
   const int th0 = (int)(ph[o + 4] >> 22);
   const int hw0 = (2560 * sc) >> 8;
   const int ph1 = (int)(ph[o] >> 22);
@@ -362,6 +372,7 @@ void draw() {
       const int fg = bhs < 1024 ? 190 + ((bhs * 66) >> 10) : 256 + ((bhs - 1024) >> 3);
       const int fk = (((sheen * br) >> 8) * fg) >> 8;
       const int gl = (spA[k] * br) >> 8;
+      const int fts = tsv;
       const int strie = 256 + (SIN[(y * 91 + (int)(ph[o + 2] >> 22)) & 1023] >> 9);
       int uq = ((lo << 8) + 128 - cxq) * ihm;
       const int ustep = 256 * ihm;
@@ -372,9 +383,9 @@ void draw() {
         int v = (FACE[u] * fk) >> 8;
         v = (v * strie) >> 8;
         v = (v * (200 + ((us * sgn) >> 2))) >> 8;
-        int rv = (v * 140) >> 8;
+        int rv = (v * (140 + fts)) >> 8;
         int gv = (v * 165) >> 8;
-        int bv = v;
+        int bv = (v * (256 - (fts >> 2))) >> 8;
         if (gl > 0) {
           const int spv = (gl * (256 - u)) >> 9;
           rv += (spv * 200) >> 8;
