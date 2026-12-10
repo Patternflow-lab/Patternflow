@@ -512,7 +512,7 @@ void draw() {
   const int hg = 256 + ((biS * 160) >> 10);
   const int slope = 40;
   const int eg = 330 + ((fl * 90) >> 10);
-  const int es = 100;
+  const int es = 170;
   const int dH = 218 + ((fl * 16) >> 10);
   const int gL = 230 + ((fl * 50) >> 10);
   // The shape of the dust, its lit rims and the gas leaving them change only when a knob moves.
@@ -565,7 +565,7 @@ void draw() {
         const int vn2 = y2 >= 0 ? (int)V[y2 * W + u2] : 0;
         const int ed = (int)Ob[i] - o1;
         int sh = (((int)V[i] - vn2) * es) >> 10;
-        sh = sh < 0 ? 0 : sh > 110 ? 110 : sh;
+        sh = sh < 0 ? 0 : sh > 140 ? 140 : sh;
         const int l = ed > 0 ? ((ed * eg) >> 8) + sh : sh;
         LIT[i] = (uint8_t)(l > 255 ? 255 : l);
       }
@@ -715,7 +715,7 @@ void draw() {
       const int hz = (HGR[g0 + x] * (16 - fy) + HGR[g1 + x] * fy) >> 4;
       int bgi = (((hz * vg) >> 8) * hg) >> 8;
       bgi = bgi > 255 ? 255 : bgi;
-      int di = 70 + (((TX[i] - 128) * kg) >> 8) + (hz >> 3) + (((int)V[i] - 100) >> 5);
+      int di = 70 + (((TX[i] - 128) * kg) >> 8) + (hz >> 3) + (((int)V[i] - 100) >> 4);
       di = di < 0 ? 0 : di > 255 ? 255 : di;
       const int fz = FZ[ZB[i]];
       const int dr = (DU[0][di] * (256 - fz) + BG[0][bgi] * fz) >> 8;

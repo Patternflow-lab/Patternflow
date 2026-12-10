@@ -441,7 +441,7 @@ export function draw(display, params) {
   const kz = 250 + ((cl * 150) >> 10);
   const slope = 40;
   const eg = 330 + ((fl * 90) >> 10);
-  const es = 100;
+  const es = 170;
   const dH = 218 + ((fl * 16) >> 10);
   const gL = 230 + ((fl * 50) >> 10);
   // The shape of the dust, its lit rims and the gas leaving them change only when a knob moves, so they are
@@ -495,7 +495,7 @@ export function draw(display, params) {
         const vn2 = y2 >= 0 ? V[y2 * W + u2] : 0;
         const ed = O[i] - o1;
         let sh = ((V[i] - vn2) * es) >> 10;
-        sh = sh < 0 ? 0 : sh > 110 ? 110 : sh;
+        sh = sh < 0 ? 0 : sh > 140 ? 140 : sh;
         let l = ed > 0 ? ((ed * eg) >> 8) + sh : sh;
         LIT[i] = l > 255 ? 255 : l;
       }
@@ -644,7 +644,7 @@ export function draw(display, params) {
       const hz = (HGR[g0 + x] * (16 - fy) + HGR[g1 + x] * fy) >> 4;
       let bgi = (((hz * vg) >> 8) * hg) >> 8;
       bgi = bgi > 255 ? 255 : bgi;
-      let di = 70 + (((TX[i] - 128) * kg) >> 8) + (hz >> 3) + ((V[i] - 100) >> 5);
+      let di = 70 + (((TX[i] - 128) * kg) >> 8) + (hz >> 3) + ((V[i] - 100) >> 4);
       di = di < 0 ? 0 : di > 255 ? 255 : di;
       const fz = FZ[ZB[i]];
       const dr = (DU[0][di] * (256 - fz) + BG[0][bgi] * fz) >> 8;
