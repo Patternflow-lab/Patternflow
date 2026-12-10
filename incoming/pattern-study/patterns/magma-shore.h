@@ -1,0 +1,756 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Pattern: Magma Shore
+// Author:  patternflow-lab
+// Lineage: the Spitzer 4.5 micron phase curve of 55 Cancri e (Demory and others, 2016): a day side near 2700 K, a night side near 1380 K and the hottest point 41 degrees east of the point under the star (from memory, not checked); the star's disc 32 degrees wide in that sky, from a ratio of orbit to star radius near 3.5, so the terminator is a band and not a line; crust plates on a lava lake, bright cracks and plates that founder, as filmed at Kilauea and Erta Ale; the rafts, the vents and the sizes are invented; original, pattern round 406
+// Twin:    incoming/pattern-study/patterns/magma-shore.js (the JavaScript is the source of truth)
+//
+// The device's copy of Magma Shore, in the form Pattern Lab's C++ export
+// writes: one namespace with NAME, KNOB_LABELS, setup(), update() and draw().
+// Paste it into Pattern Lab's To hardware and Apply, or build it with
+// firmware/toolchain/port_preset.py and build_module.py into a .pfm.
+//
+// Cost. Everything is integers. setup() builds the tables once: the sine, the
+// depth of the sphere, the arc cosine, the colour of heat, the heat of melt,
+// plate and crack by the distance from the hot spot, daylight by the star's
+// height, and a 64 by 64 tile of noise. A frame moves 128 rafts along their
+// bearings, turns all 256 sites into the view and drops each into the 4 by 4
+// LED bins its patch can reach. draw() makes one pass over the disc: a LED
+// finds its point on the planet, its distance from the hot spot by one table,
+// and the two nearest plates among the twenty at most its bin holds. No libm
+// call runs after setup() and nothing is allocated. PFMem gives the 27 KB the
+// bins, the tile, the arc cosine and the distance tables take.
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
+#include "src/core_encoders.h"
+#include "src/core_canvas.h"
+#include "src/core_params.h"
+#include "src/core_math.h"
+#include "src/core_mem.h"
+
+namespace MagmaShore {
+const char* NAME = "Magma Shore";
+const char* const KNOB_LABELS[4] = {"Orbit", "Sea", "Tide", "Rafts"};
+constexpr bool ABSOLUTE_READY = true;
+
+constexpr int FRAME_W = 64;
+constexpr int FRAME_H = 128;
+constexpr int W = FRAME_W;
+constexpr int H = FRAME_H;
+constexpr int DUH = 178;      // half an LED in Q14 of the radius: the planet is 46 LEDs in radius
+constexpr int RPX8 = 368;     // that radius in eighths of an LED
+constexpr int CXQ = 63;       // u = (2x - CXQ) * DUH
+constexpr int CYQ = 145;      // v = (CYQ - 2y) * DUH: the middle of the disc at row 72.5
+constexpr int NS = 120;       // crust plates fixed on the planet
+constexpr int NR = 128;       // rafts on the sea
+constexpr int RS10 = 285;     // a fixed plate's reach in Q10 radians
+constexpr int LIFE = 76000;   // a raft's drift from the hot spot to the shore, ms
+constexpr int W0SQ = 241592;  // where a raft is born, 0.12 of the way out, squared (Q24)
+constexpr int NP = 8;         // vents
+constexpr int NSITE = NS + NR;
+constexpr int NALL = NSITE + NP;
+constexpr int BW = 16;  // bins of 4 x 4 LEDs
+constexpr int BH = 32;
+constexpr int BCAP = 20;
+constexpr int RLIM = 17560;  // r squared (Q14) the disc and its thin glow reach
+constexpr int RAFT = 138;    // a raft's reach over the shore's distance, Q10
+constexpr int HOT = 7464;    // the hot spot, 41 degrees east of the point under the star
+constexpr int LAT = 2913;    // you sit 16 degrees north of the equator
+constexpr int ROLL = -2185;  // and the view is rolled 12 degrees
+
+// knobs, opening where the Lab opens them
+float orbitK = 0.0f;
+float seaK = 2.0f;
+float tideK = 0.0f;
+float raftsK = 0.06f;
+
+static int16_t SIN[1024];
+static int16_t ZT[1026];
+static int16_t SM[257];
+static uint8_t RAMP[256 * 3];
+static uint8_t VAP[256];
+static int16_t NIGHTW[1024];
+static int16_t THK[1024];
+static int16_t SRT[65];
+static uint8_t GLOW[64];
+static uint8_t ZF[257];
+static int16_t DAY[1025];
+static int16_t HZ[257];
+static uint8_t EVE[160], EVS[160], EVH[160];
+static uint8_t PG[64];
+static int HX = 0, HY = 0;
+static bool tabled = false;
+
+// one block from PFMem, cut into these
+static uint8_t* MEM = nullptr;
+static int16_t* ACS = nullptr;   // 2050
+static uint8_t* MOT = nullptr;   // 4096
+static uint8_t* SEAB = nullptr;  // 1024 each
+static uint8_t* PLB = nullptr;
+static uint8_t* EDB = nullptr;
+static uint8_t* SWB = nullptr;
+static uint8_t* tpl = nullptr;  // 1024 each, rebuilt every frame
+static uint8_t* ted = nullptr;
+static uint8_t* tsw = nullptr;
+static uint8_t* bins = nullptr;  // BW * BH * BCAP
+static uint8_t* bcnt = nullptr;  // BW * BH
+constexpr size_t MEM_BYTES = 2050 * 2 + 4096 + 1024 * 7 + (size_t)BW * BH * BCAP + (size_t)BW * BH;
+
+// sites: the planet's own frame, then the view's, then what the frame needs of each
+static int16_t spx[NALL], spy[NALL], spz[NALL];
+static int16_t vx[NALL], vy[NALL], vz[NALL];
+static int16_t ssize[NSITE];
+static int16_t sph[NS];
+static int32_t sinv[NSITE];
+static int16_t ddm[NSITE], rpx[NSITE];
+static uint8_t hb[NSITE], eb[NSITE], sxa[NSITE];
+static uint8_t son[NALL];
+static int32_t ev[NS];
+static int32_t rphi[NR], rage[NR];
+static int16_t rjit[NR], rjw[NR];
+static int32_t pt[NP], pdur[NP], pnext[NP];
+static int16_t pint[NP];
+static int evnext = 0;
+static bool built = false;
+static bool first = true;
+static uint32_t tr = 0u;
+static uint32_t tms = 0u;
+static int k1s = 0, k2s = 0, k3s = 0, k4s = 0;
+static int Xx = 0, Xy = 0, Xz = 0, Yx = 0, Yy = 0, Yz = 0, Ox = 0, Oy = 0, Oz = 0;
+static int invRs = 0, rs10 = 0, w1 = 0, w2 = 0, m1 = 0, m2 = 0;
+
+static uint32_t rs = 1u;
+static uint32_t rnd() {
+  rs ^= rs << 13;
+  rs ^= rs >> 17;
+  rs ^= rs << 5;
+  return rs;
+}
+
+static uint32_t hashv(int x, int y, int s) {
+  uint32_t h = (uint32_t)x * 0x27d4eb2du ^ (uint32_t)y * 0x165667b1u ^ (uint32_t)s * 0x9e3779b1u;
+  h = (h ^ (h >> 15)) * 0x85ebca6bu;
+  h = (h ^ (h >> 13)) * 0xc2b2ae35u;
+  return h ^ (h >> 16);
+}
+
+static int isqrt(int n) {
+  if (n <= 0) return 0;
+  int64_t x = 1;
+  while (x * x <= n && x < 46341) x <<= 1;
+  int64_t lo = x >> 1;
+  int64_t hi = x;
+  while (hi - lo > 1) {
+    const int64_t m = (lo + hi) >> 1;
+    if (m * m <= n) lo = m;
+    else hi = m;
+  }
+  return (int)lo;
+}
+
+// the sine of an angle in 1/65536 of a turn, interpolated
+static int sin16(int a) {
+  const int i = (a >> 6) & 1023;
+  const int f = a & 63;
+  const int s0 = SIN[i];
+  const int s1 = SIN[(i + 1) & 1023];
+  return s0 + (((s1 - s0) * f) >> 6);
+}
+static int cos16(int a) { return sin16(a + 16384); }
+
+static int knot(const int* arr, int len, int v) {
+  int k = 0;
+  while (k + 2 < len && arr[k + 2] <= v) k += 2;
+  if (k + 2 >= len) return arr[k + 1];
+  const int v0 = arr[k];
+  const int v1 = arr[k + 2];
+  return arr[k + 1] + ((arr[k + 3] - arr[k + 1]) * (v - v0)) / (v1 - v0);
+}
+
+// The colour of heat: what a surface at that heat gives off, black through deep red and orange to a
+// pale yellow. Dark steps are pure red, since a dark orange reads brown on the panel.
+static const int RK[] = {0, 0, 24, 12, 48, 40, 76, 84, 104, 140, 132, 196, 160, 236, 190, 252, 255, 255};
+static const int GK[] = {0, 0, 76, 0, 104, 8, 132, 30, 160, 66, 190, 112, 222, 164, 240, 204, 255, 236};
+static const int BK[] = {0, 0, 132, 0, 160, 2, 190, 10, 222, 36, 240, 84, 255, 168};
+// the heat of the vapour's glow at the limb by the distance from the hot spot, to the shore
+static const int VAPK[] = {0, 190, 128, 176, 205, 130, 256, 0};
+// By the distance from the hot spot over the shore's (Q8, 256 at the shore), to four times it:
+// the heat of open melt, of a plate's skin, and of the melt in a crack.
+static const int SEAK[] = {0, 255, 40, 246, 128, 222, 256, 196, 284, 140, 330, 0, 1023, 0};
+static const int PLK[] = {0, 56, 128, 46, 205, 36, 256, 28, 300, 0, 1023, 0};
+static const int EDK[] = {0, 252, 40, 244, 128, 220, 256, 192, 284, 168, 333, 138, 435, 112, 640, 94, 1023, 82};
+// Half the width of the melt between two plates, in eighths of an LED, by the same distance: near the
+// hot spot wider than any plate, so there is no crust; thin at the shore; a hairline past it.
+static const int SWK[] = {0, 240, 38, 240, 56, 60, 72, 22, 96, 9, 128, 4, 192, 2, 256, 1, 307, 0, 1023, 0};
+
+#define MS_LEN(a) ((int)(sizeof(a) / sizeof((a)[0])))
+
+static void buildTables() {
+  if (tabled) return;
+  // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
+  for (int i = 0; i < 512; i++) {
+    const int v = i * (512 - i);
+    const int q = (int)(((int64_t)v * 262144) / (1310720 - 4 * v));
+    SIN[i] = (int16_t)q;
+    SIN[i + 512] = (int16_t)(-q);
+  }
+  // z of the unit sphere by r squared (Q14) over 16, Q14
+  for (int i = 0; i <= 1024; i++) ZT[i] = (int16_t)isqrt((16384 - 16 * i) * 16384);
+  ZT[1025] = 0;
+  // the angle from an axis by its cosine (Q14, shifted up) over 16; half a turn is 16384
+  for (int i = 0; i <= 2048; i++) {
+    const int c = i * 16 - 16384;
+    int lo = 0;
+    int hi = 32768;
+    while (hi - lo > 1) {
+      const int m = (lo + hi) >> 1;
+      if (cos16(m) >= c) lo = m;
+      else hi = m;
+    }
+    ACS[i] = (int16_t)(lo >> 1);
+  }
+  ACS[2049] = ACS[2048];
+  // smoothstep over 256
+  for (int i = 0; i <= 256; i++) SM[i] = (int16_t)((i * i * (768 - 2 * i)) >> 16);
+  for (int i = 0; i < 256; i++) {
+    RAMP[i * 3] = (uint8_t)knot(RK, MS_LEN(RK), i);
+    RAMP[i * 3 + 1] = (uint8_t)knot(GK, MS_LEN(GK), i);
+    RAMP[i * 3 + 2] = (uint8_t)knot(BK, MS_LEN(BK), i);
+    VAP[i] = (uint8_t)knot(VAPK, MS_LEN(VAPK), i);
+  }
+  for (int i = 0; i < 1024; i++) {
+    SEAB[i] = (uint8_t)knot(SEAK, MS_LEN(SEAK), i);
+    PLB[i] = (uint8_t)knot(PLK, MS_LEN(PLK), i);
+    EDB[i] = (uint8_t)knot(EDK, MS_LEN(EDK), i);
+    SWB[i] = (uint8_t)knot(SWK, MS_LEN(SWK), i);
+    // how far past the shore, 0 at it and 256 from 1.3 shore radii on
+    NIGHTW[i] = (int16_t)(i <= 256 ? 0 : i >= 333 ? 256 : SM[((i - 256) * 256) / 77]);
+    // how thick the crust is by the distance from the hot spot (thin on the sea)
+    THK[i] = (int16_t)(i <= 205 ? 96 : i >= 282 ? 256 : 96 + ((160 * SM[((i - 205) * 256) / 77]) >> 8));
+  }
+  // Past a quarter turn from the hot spot the drifting rafts crowd together, since the sphere narrows:
+  // a raft's reach shrinks by the square root of sin(rho)/rho, by rho (16384 half a turn) over 256, Q8
+  for (int i = 0; i <= 64; i++) {
+    if (i == 0) {
+      SRT[i] = 256;
+      continue;
+    }
+    const int v = (sin16(i * 512) * 64) / (i * 201);
+    const int q = isqrt(v * 256);
+    SRT[i] = (int16_t)(v <= 0 ? 0 : q < 96 ? 96 : q);
+  }
+  // the glow of a crack by the distance from its middle in eighths of an LED: full to a quarter LED, gone by 2
+  for (int i = 0; i < 64; i++) GLOW[i] = (uint8_t)(i <= 1 ? 255 : i >= 11 ? 0 : 255 - ((SM[((i - 1) * 256) / 10] * 255) >> 8));
+  // a crack in thick crust lies in a groove, so near the limb you see less of it: how much is lost by z (Q14) over 64
+  for (int i = 0; i <= 256; i++) ZF[i] = (uint8_t)(i >= 128 ? 0 : 200 - ((200 * SM[i * 2]) >> 8));
+  // Daylight by the cosine of the star's height (Q14, shifted up) over 32. The star is 32 degrees wide
+  // from here, so it sets over a band: none below -0.28, all of it above 0.28.
+  for (int i = 0; i <= 1024; i++) {
+    const int c = i * 32 - 16384;
+    const int part = c <= -4587 ? 0 : c >= 4587 ? 256 : SM[((c + 4587) * 256) / 9174];
+    const int mu = c < 0 ? 0 : c;
+    DAY[i] = (int16_t)((part * (60 + ((196 * mu) >> 14))) >> 8);
+  }
+  // The star lights the rock vapour over the day side. A sight line near the limb runs through more of
+  // it: by z (Q14) over 64, about 0.16 / (z + 0.16), Q8
+  for (int i = 0; i <= 256; i++) HZ[i] = (int16_t)((41 * 256) / (i + 41));
+  // a smooth tile of noise, 64 x 64, wrapping, cells of 8
+  for (int y = 0; y < 64; y++)
+    for (int x = 0; x < 64; x++) {
+      const int gx = x >> 3;
+      const int gy = y >> 3;
+      const int wx = SM[(x & 7) * 32];
+      const int wy = SM[(y & 7) * 32];
+      const int a = (int)(hashv(gx, gy, 77) & 255u);
+      const int b = (int)(hashv((gx + 1) & 7, gy, 77) & 255u);
+      const int c = (int)(hashv(gx, (gy + 1) & 7, 77) & 255u);
+      const int d = (int)(hashv((gx + 1) & 7, (gy + 1) & 7, 77) & 255u);
+      const int top = a + (((b - a) * wx) >> 8);
+      const int bot = c + (((d - c) * wx) >> 8);
+      MOT[y * 64 + x] = (uint8_t)(top + (((bot - top) * wy) >> 8));
+    }
+  // A founder on a fixed plate by its age over 256 ms. The cracks round it flare and the melt spreads in
+  // from them for four seconds until the plate is under; then the new skin cools, fast at first.
+  {
+    int e = 0;
+    int h = 150 << 8;
+    for (int i = 0; i < 160; i++) {
+      if (i < 6) e += 20;
+      else e -= (e * 6) >> 8;
+      EVE[i] = (uint8_t)e;
+      EVS[i] = (uint8_t)(i < 16 ? i * 4 : 0);
+      if (i < 16) EVH[i] = 0;
+      else {
+        EVH[i] = (uint8_t)(h >> 8);
+        h -= (h * 9) >> 8;
+      }
+    }
+  }
+  // a vent's light round it by the squared chord: a core two LEDs wide, a halo to five
+  for (int i = 0; i < 64; i++) PG[i] = (uint8_t)(i < 3 ? 255 : (255 * 9) / (i * i));
+  HX = cos16(HOT);
+  HY = sin16(HOT);
+  tabled = true;
+}
+
+// how far out a point of the planet is over the shore's distance (Q8), with the shore's slow lobes
+static int seaOf(int x, int y, int z) {
+  const int ch = (x * HX + y * HY) >> 14;
+  const int j = ch + 16384;
+  const int i = j < 0 ? 0 : j > 32767 ? 2047 : j >> 4;
+  const int rho = ACS[i] + (((ACS[i + 1] - ACS[i]) * (j & 15)) >> 4);
+  int wq = (rho * invRs) >> 14;
+  wq += ((SIN[(((y * 5) >> 6) + w1) & 1023] + SIN[(((z * 7) >> 6) + w2) & 1023]) * 13) >> 15;
+  return wq < 0 ? 0 : wq > 1023 ? 1023 : wq;
+}
+
+void setup() {
+  if (!MEM) MEM = (uint8_t*)PFMem::alloc(MEM_BYTES);
+  if (!MEM) return;
+  ACS = (int16_t*)MEM;
+  MOT = MEM + 2050 * 2;
+  SEAB = MOT + 4096;
+  PLB = SEAB + 1024;
+  EDB = PLB + 1024;
+  SWB = EDB + 1024;
+  tpl = SWB + 1024;
+  ted = tpl + 1024;
+  tsw = ted + 1024;
+  bins = tsw + 1024;
+  bcnt = bins + BW * BH * BCAP;
+  buildTables();
+  rs = esp_random() | 1u;
+  for (int i = 0; i < 8; i++) rnd();
+  // the fixed plates: a spiral round the planet's axis, each pushed off its place a little
+  for (int k = 0; k < NS; k++) {
+    const int zq = 16384 - ((2 * k + 1) * 16384) / NS;
+    const int rxy = isqrt(268435456 - zq * zq);
+    const int ang = (k * 40503 + (int)(rnd() & 2047u)) & 65535;
+    int x = ((rxy * cos16(ang)) >> 14) + (int)(rnd() & 4095u) - 2048;
+    int y = ((rxy * sin16(ang)) >> 14) + (int)(rnd() & 4095u) - 2048;
+    int z = zq + (int)(rnd() & 4095u) - 2048;
+    const int len = isqrt(x * x + y * y + z * z);
+    x = (x * 16384) / len;
+    y = (y * 16384) / len;
+    z = (z * 16384) / len;
+    spx[k] = (int16_t)x;
+    spy[k] = (int16_t)y;
+    spz[k] = (int16_t)z;
+    ssize[k] = (int16_t)(218 + (int)(rnd() & 63u));
+    sph[k] = (int16_t)(rnd() & 1023u);
+    ev[k] = -1;
+  }
+  // rafts, each somewhere along its life already
+  for (int j = 0; j < NR; j++) {
+    rphi[j] = (j * 40503) & 65535;
+    rjit[j] = (int16_t)((int)(rnd() & 8191u) - 4096);
+    rjw[j] = (int16_t)((int)(rnd() & 511u) - 256);
+    rage[j] = (j * LIFE) / NR;
+    ssize[NS + j] = (int16_t)(196 + (int)(rnd() & 127u));
+  }
+  // vents, anywhere on the planet; only those on crust show
+  for (int p = 0; p < NP; p++) {
+    const int x = (int)(rnd() & 32767u) - 16384;
+    const int y = (int)(rnd() & 32767u) - 16384;
+    const int z = (int)(rnd() & 32767u) - 16384;
+    const int len = isqrt(x * x + y * y + z * z) + 1;
+    spx[NSITE + p] = (int16_t)((x * 16384) / len);
+    spy[NSITE + p] = (int16_t)((y * 16384) / len);
+    spz[NSITE + p] = (int16_t)((z * 16384) / len);
+    pt[p] = -1;
+    pnext[p] = 2000 + (int)(rnd() % 30000u);
+    pdur[p] = 6000;
+    pint[p] = 0;
+  }
+  evnext = 6000 + (int)(rnd() % 9000u);
+  tms = rnd() & 0xfffffu;
+  tr = 0u;
+  first = true;
+  k1s = k2s = k3s = k4s = 0;
+  for (int i = 0; i < NSITE; i++) {
+    sinv[i] = 0;
+    ddm[i] = 0;
+    rpx[i] = 0;
+    hb[i] = eb[i] = sxa[i] = 0;
+  }
+  for (int i = 0; i < NALL; i++) son[i] = 0;
+  built = true;
+}
+
+void update(float dt, const InputFrame& input) {
+  PFParams::apply(input, 0, &orbitK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 1, &seaK, 0.0f, 4.0f, 4.0f / 48.0f);
+  PFParams::apply(input, 2, &tideK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 3, &raftsK, -1.0f, 1.0f, 2.0f / 48.0f);
+  if (!built || !MEM) return;
+  const float k1 = orbitK < -1.0f ? -1.0f : orbitK > 1.0f ? 1.0f : orbitK;
+  const float k2 = seaK < 0.0f ? 0.0f : seaK > 4.0f ? 4.0f : seaK;
+  const float k3 = tideK < -1.0f ? -1.0f : tideK > 1.0f ? 1.0f : tideK;
+  const float k4 = raftsK < -1.0f ? -1.0f : raftsK > 1.0f ? 1.0f : raftsK;
+  const uint32_t us = (uint32_t)(dt * 1000000.0f + 0.5f);
+  tr += us;
+  uint32_t msu = tr / 1000u;
+  if (msu > 250u) msu = 250u;
+  tr -= (tr / 1000u) * 1000u;
+  tms += msu;
+  const int ms = (int)msu;
+  const uint32_t t = tms;
+  const int t1 = PFMath::ifloor(k1 * 4096.0f);
+  const int t2 = PFMath::ifloor(k2 * 1024.0f);
+  const int t3 = PFMath::ifloor(k3 * 4096.0f);
+  const int t4 = PFMath::ifloor(k4 * 4096.0f);
+  if (first) {
+    first = false;
+    k1s = t1;
+    k2s = t2;
+    k3s = t3;
+    k4s = t4;
+  } else {
+    k1s += ((t1 - k1s) * ms) / 300;
+    k2s += ((t2 - k2s) * ms) / 300;
+    k3s += ((t3 - k3s) * ms) / 300;
+    k4s += ((t4 - k4s) * ms) / 300;
+  }
+
+  // where you are: 22 degrees east of the point under the star, to 112 past the evening edge, to 180
+  const int lam = 20389 + ((k1s * (k1s < 0 ? 16384 : 12379)) >> 12);
+  const int cl = cos16(lam), sl = sin16(lam), cb = cos16(LAT), sb = sin16(LAT), cg = cos16(ROLL & 65535), sg = sin16(ROLL & 65535);
+  Ox = (cb * cl) >> 14;
+  Oy = (cb * sl) >> 14;
+  Oz = sb;
+  const int x0x = (sb * cl) >> 14, x0y = (sb * sl) >> 14, x0z = -cb;
+  Xx = (x0x * cg - sl * sg) >> 14;
+  Xy = (x0y * cg + cl * sg) >> 14;
+  Xz = (x0z * cg) >> 14;
+  Yx = (-x0x * sg - sl * cg) >> 14;
+  Yy = (-x0y * sg + cl * cg) >> 14;
+  Yz = (-x0z * sg) >> 14;
+
+  // the sea: its shore 30 degrees from the hot spot, to 90 where it opens, to 150
+  const int rhoS = 2731 + ((k2s * 2731) >> 10);
+  invRs = (256 * 16384) / rhoS;
+  rs10 = (rhoS * 201) >> 10;
+  // the shore's lobes and the melt's mottle drift, each on a rate of its own
+  w1 = (int)((t * 2731u) >> 16) & 1023;
+  w2 = (1023 - ((int)((t * 1913u) >> 16) & 1023)) & 1023;
+  m1 = (int)((t * 107u) >> 8);  // texels in Q8: one texel in 610 ms
+  m2 = (int)((t * 73u) >> 8);
+
+  // the tide: how hot the cracks and plates past the shore are
+  const int tg = k3s < 0 ? ((4096 + k3s) * 256) >> 12 : 256 + ((k3s * 190) >> 12);  // cracks, Q8
+  const int tp = k3s > 0 ? (k3s * 64) >> 12 : 0;                                     // plates
+  // rafts: how wide the melt between plates stands
+  const int sg4 = k4s < 0 ? 256 + ((-k4s * 1400) >> 12) : 256 - ((k4s * 200) >> 12);
+  for (int i = 0; i < 1024; i++) {
+    const int nw = NIGHTW[i];
+    const int sw = (SWB[i] * sg4) >> 8;
+    tsw[i] = (uint8_t)(sw > 255 ? 255 : sw);
+    tpl[i] = (uint8_t)(PLB[i] + ((tp * nw) >> 8));
+    int e = EDB[i];
+    e += ((((e * tg) >> 8) - e) * nw) >> 8;
+    ted[i] = (uint8_t)(e > 232 ? 232 : e);
+  }
+
+  // the fixed plates: gone where the sea is, whole from the shore on; their cracks breathe with the tide
+  const int pa = k3s < 0 ? ((4096 + k3s) * 26) >> 12 : 26 + ((k3s * 22) >> 12);
+  const int tph = (int)((t * 5417u) >> 16);
+  for (int k = 0; k < NS; k++) {
+    const int wq = seaOf(spx[k], spy[k], spz[k]);
+    const int pres = wq <= 212 ? 0 : wq >= 262 ? 256 : SM[((wq - 212) * 256) / 50];
+    int e = 0;
+    int h = 0;
+    int sx = 0;
+    if (ev[k] >= 0) {
+      ev[k] += ms;
+      const int i = ev[k] >> 8;
+      if (i >= 159 || pres == 0) ev[k] = -1;
+      else {
+        e = EVE[i];
+        h = EVH[i];
+        sx = EVS[i] + (((EVS[i + 1] - EVS[i]) * (ev[k] & 255)) >> 8);
+        if (i >= 15) sx = 0;
+      }
+    }
+    eb[k] = (uint8_t)(e + (((SIN[(sph[k] + tph) & 1023] + 16384) * pa) >> 15));
+    hb[k] = (uint8_t)h;
+    sxa[k] = (uint8_t)sx;
+    son[k] = 0;
+    if (pres > 0) {
+      const int r10 = (((RS10 * ssize[k]) >> 8) * pres) >> 8;
+      if (r10 >= 24) {
+        son[k] = 1;
+        sinv[k] = 2147483647 / (r10 * r10);
+        ddm[k] = (int16_t)(((1400 * r10 * r10) >> 17) + 1);
+        rpx[k] = (int16_t)((r10 * RPX8) >> 10);
+      }
+    }
+  }
+
+  // rafts: born at the hot spot, drifting out along their bearing, growing, going under at the shore.
+  // The melt spreads from a source, so a raft's distance squared grows evenly with its age.
+  const int swirl = ((SIN[(int)((t * 1637u) >> 16) & 1023] * 3600) >> 14) + ((SIN[(int)((t * 1002u) >> 16) & 1023] * 2600) >> 14);
+  // a small sea holds fewer rafts, each as wide as it would be on a sea a quarter turn across
+  int nact = (((rs10 * rs10) >> 8) * NR * 16) / 10100;  // rafts on, in sixteenths
+  if (nact > NR * 16) nact = NR * 16;
+  if (nact < 12 * 16) nact = 12 * 16;
+  const int grow = isqrt((NR * 16 * 65536) / nact);  // Q8
+  for (int j = 0; j < NR; j++) {
+    const int s = NS + j;
+    rage[j] += ms;
+    if (rage[j] >= LIFE) {
+      rage[j] -= LIFE;
+      rjit[j] = (int16_t)((int)(rnd() & 8191u) - 4096);
+      rjw[j] = (int16_t)((int)(rnd() & 511u) - 256);
+      ssize[s] = (int16_t)(196 + (int)(rnd() & 127u));
+    }
+    const int age = rage[j];
+    int f = (age * 4096) / LIFE + rjw[j];
+    if (f < 0) f = 0;
+    const int wj = isqrt(W0SQ + (((16777216 - W0SQ) >> 12) * f));  // Q12
+    const int rhoj = (wj * rhoS) >> 12;
+    int r10 = (((((RAFT * rs10) >> 10) * ssize[s]) >> 8) * SRT[rhoj >> 8]) >> 8;
+    r10 = (r10 * grow) >> 8;
+    const int fr = nact - ((j * 77) & 127) * 16;
+    if (fr < 16) r10 = fr <= 0 ? 0 : (r10 * fr) >> 4;
+    // the last three and a half seconds it goes under: its rim flares and it shrinks away
+    const int left = LIFE - age;
+    int e = 0;
+    if (left < 3500) {
+      const int g = (left * 256) / 3500;
+      r10 = (r10 * SM[g]) >> 8;
+      e = 255 - g;
+    }
+    eb[s] = (uint8_t)(e >> 2);
+    hb[s] = 0;
+    sxa[s] = (uint8_t)(e >> 3);
+    son[s] = 0;
+    if (r10 >= 24) {
+      const int rho16 = (rhoj * 2) & 65535;
+      const int c = cos16(rho16), sn = sin16(rho16);
+      const int phi = (rphi[j] + (rjit[j] * 600) / wj + swirl) & 65535;
+      const int ca = (sn * cos16(phi)) >> 14, cbz = (sn * sin16(phi)) >> 14;
+      spx[s] = (int16_t)((c * HX - ca * HY) >> 14);
+      spy[s] = (int16_t)((c * HY + ca * HX) >> 14);
+      spz[s] = (int16_t)cbz;
+      son[s] = 1;
+      sinv[s] = 2147483647 / (r10 * r10);
+      ddm[s] = (int16_t)(((1400 * r10 * r10) >> 17) + 1);
+      rpx[s] = (int16_t)((r10 * RPX8) >> 10);
+    }
+  }
+
+  // the view of every site
+  for (int i = 0; i < BW * BH; i++) bcnt[i] = 0;
+  for (int i = 0; i < NALL; i++) {
+    const int x = spx[i], y = spy[i], z = spz[i];
+    vx[i] = (int16_t)((x * Xx + y * Xy + z * Xz) >> 14);
+    vy[i] = (int16_t)((x * Yx + y * Yy + z * Yz) >> 14);
+    vz[i] = (int16_t)((x * Ox + y * Oy + z * Oz) >> 14);
+  }
+
+  // a plate founders: its cracks flare and melt floods it
+  evnext -= ms;
+  if (evnext <= 0) {
+    const int gap = k3s < 0 ? 16000 + ((-k3s * 40000) >> 12) : 16000 - ((k3s * 11000) >> 12);
+    evnext = gap + (int)(rnd() % (uint32_t)gap);
+    if (k3s > -3900) {
+      for (int tries = 0; tries < 8; tries++) {
+        const int k = (int)(rnd() % (uint32_t)NS);
+        if (son[k] && rpx[k] > 70 && vz[k] > 3000 && ev[k] < 0) {
+          ev[k] = 0;
+          break;
+        }
+      }
+    }
+  }
+  // vents: asleep, then a rise, a burn and a long cooling
+  for (int p = 0; p < NP; p++) {
+    const int s = NSITE + p;
+    son[s] = 0;
+    pint[p] = 0;
+    if (pt[p] < 0) {
+      pnext[p] -= ms;
+      if (pnext[p] <= 0) {
+        const int gap = k3s < 0 ? 40000 + ((-k3s * 90000) >> 12) : 40000 - ((k3s * 30000) >> 12);
+        pnext[p] = (gap >> 1) + (int)(rnd() % (uint32_t)gap);
+        pdur[p] = 4000 + (int)(rnd() % 7000u);
+        if (k3s > -3900) pt[p] = 0;
+      }
+    } else {
+      pt[p] += ms;
+      const int tt = pt[p];
+      int v;
+      if (tt < 1200) v = (tt * 255) / 1200;
+      else if (tt < 1200 + pdur[p]) v = 225 + ((SIN[(tt >> 2) & 1023] * 30) >> 14);
+      else {
+        const int d = tt - 1200 - pdur[p];
+        v = d >= 14000 ? 0 : (255 * (14000 - d)) / 14000;
+        v = (v * v) >> 8;
+        if (d >= 14000) pt[p] = -1;
+      }
+      const int wq = seaOf(spx[s], spy[s], spz[s]);
+      if (wq > 268 && v > 0) {
+        son[s] = 1;
+        pint[p] = (int16_t)v;
+      }
+    }
+  }
+
+  // The bins each site can reach. A plate's round patch is an ellipse on the screen, narrow toward
+  // the limb, so its box is the reach times the root of one less the square of that coordinate.
+  for (int i = 0; i < NALL; i++) {
+    if (!son[i]) continue;
+    const int reach8 = i < NSITE ? ((rpx[i] * 19) >> 4) + 4 : 56;
+    if (vz[i] < -(reach8 * 45 + 400)) continue;
+    // the patch's middle on the screen sits inside the site's own point by the cosine of the reach
+    const int ca = 16384 - ((reach8 * reach8 * 61) >> 10);
+    const int ax = (vx[i] * ca) >> 14, ay = (vy[i] * ca) >> 14;
+    const int rx8 = ((reach8 * isqrt(268435456 - vx[i] * vx[i])) >> 14) + 6;
+    const int ry8 = ((reach8 * isqrt(268435456 - vy[i] * vy[i])) >> 14) + 6;
+    const int cx8 = CXQ * 4 + (ax * 4) / DUH;
+    const int cy8 = CYQ * 4 - (ay * 4) / DUH;
+    int bx0 = (cx8 - rx8) >> 5, bx1 = (cx8 + rx8) >> 5, by0 = (cy8 - ry8) >> 5, by1 = (cy8 + ry8) >> 5;
+    if (bx1 < 0 || by1 < 0 || bx0 >= BW || by0 >= BH) continue;
+    if (bx0 < 0) bx0 = 0;
+    if (by0 < 0) by0 = 0;
+    if (bx1 >= BW) bx1 = BW - 1;
+    if (by1 >= BH) by1 = BH - 1;
+    for (int by = by0; by <= by1; by++)
+      for (int bx = bx0; bx <= bx1; bx++) {
+        const int b = by * BW + bx;
+        const int n = bcnt[b];
+        if (n < BCAP) {
+          bins[b * BCAP + n] = (uint8_t)i;
+          bcnt[b] = (uint8_t)(n + 1);
+        }
+      }
+  }
+}
+
+void draw() {
+  PFCanvas::setFrame(FRAME_W, FRAME_H);
+  if (!built || !MEM) {
+    PFCanvas::present();
+    return;
+  }
+  const int ma = m1 >> 8, mf = m1 & 255, mb = m2 >> 8, mg = m2 & 255;
+  for (int y = 0; y < H; y++) {
+    const int v = (CYQ - 2 * y) * DUH;
+    const int lim = RLIM * 16384 - v * v;
+    if (lim <= 0) continue;
+    const int m = isqrt(lim) / DUH;
+    int lo = (64 - m) >> 1;
+    int hi = (63 + m) >> 1;
+    if (lo < 0) lo = 0;
+    if (hi > W - 1) hi = W - 1;
+    const int brow = (y >> 2) * BW;
+    for (int x = lo; x <= hi; x++) {
+      const int u = (2 * x - CXQ) * DUH;
+      const int rr = (u * u + v * v) >> 14;
+      if (rr >= 16384) {
+        // past the limb: rock vapour over the sea glows a LED and a half out, hotter over hotter melt
+        if (rr >= RLIM) continue;
+        const int lx = (u * Xx + v * Yx) >> 14, ly = (u * Xy + v * Yy) >> 14;
+        const int lch = (lx * HX + ly * HY) >> 14;
+        const int lj = lch + 16384;
+        const int li = lj < 0 ? 0 : lj > 32767 ? 2047 : lj >> 4;
+        int lw = (ACS[li] * invRs) >> 14;
+        if (lw > 255) lw = 255;
+        const int fall = ((RLIM - rr) * 256) / (RLIM - 16384);
+        const int vh = (((VAP[lw] * fall) >> 8) * fall) >> 8;
+        const int ld = (lx + 16384) >> 5;
+        const int lday = (DAY[ld < 0 ? 0 : ld > 1024 ? 1024 : ld] * fall) >> 8;
+        if (vh < 20 && lday < 24) continue;
+        const int kk = (lday * 150) >> 8;
+        const int lr = RAMP[vh * 3] + ((kk * 250) >> 8), lg = RAMP[vh * 3 + 1] + ((kk * 226) >> 8), lb = RAMP[vh * 3 + 2] + ((kk * 190) >> 8);
+        PFCanvas::setPixel(x, y, (uint8_t)(lr > 255 ? 255 : lr), (uint8_t)(lg > 255 ? 255 : lg), (uint8_t)(lb > 255 ? 255 : lb));
+        continue;
+      }
+      const int zi = rr >> 4;
+      const int z = ZT[zi] + (((ZT[zi + 1] - ZT[zi]) * (rr & 15)) >> 4);
+      // the point of the planet under this LED, in the planet's own frame
+      const int px = (u * Xx + v * Yx + z * Ox) >> 14;
+      const int py = (u * Xy + v * Yy + z * Oy) >> 14;
+      const int pz = (u * Xz + v * Yz + z * Oz) >> 14;
+      const int ch = (px * HX + py * HY) >> 14;
+      const int j = ch + 16384;
+      const int ji = j < 0 ? 0 : j > 32767 ? 2047 : j >> 4;
+      const int rho = ACS[ji] + (((ACS[ji + 1] - ACS[ji]) * (j & 15)) >> 4);
+      int wq = (rho * invRs) >> 14;
+      wq += ((SIN[(((py * 5) >> 6) + w1) & 1023] + SIN[(((pz * 7) >> 6) + w2) & 1023]) * 13) >> 15;
+      wq = wq < 0 ? 0 : wq > 1023 ? 1023 : wq;
+      const int ix = px >> 8, iy = py >> 8, iz = pz >> 8;
+      // the two plates nearest by their own measure, and the light of any vent
+      int q1 = 4096, q2 = 4096, i1 = -1, i2 = -1, pg = 0;
+      const int b = brow + (x >> 2);
+      const int n = bcnt[b];
+      const uint8_t* bp = bins + b * BCAP;
+      for (int c = 0; c < n; c++) {
+        const int i = bp[c];
+        const int dd = 16384 - ((u * vx[i] + v * vy[i] + z * vz[i]) >> 14);
+        if (i >= NSITE) {
+          if (dd < 126) pg += (pint[i - NSITE] * PG[dd < 0 ? 0 : dd >> 1]) >> 8;
+          continue;
+        }
+        if (dd >= ddm[i]) continue;
+        int q = (dd * sinv[i]) >> 14;
+        const int nz = MOT[(((iy + i * 7) & 63) << 6) + ((iz + i * 13) & 63)] + MOT[(((ix + i * 5) & 63) << 6) + ((iy + i * 11) & 63)];
+        q += ((nz - 256) * q) >> 9;
+        if (q < q1) {
+          q2 = q1;
+          i2 = i1;
+          q1 = q;
+          i1 = i;
+        } else if (q < q2) {
+          q2 = q;
+          i2 = i;
+        }
+      }
+      int hx;
+      int crust = 0;  // how much of this LED is plate skin, 0..256
+      if (q1 >= 1024) {
+        // the melt's slow mottle: two layers sliding against each other
+        const int r0 = ((iy + ma) & 63) << 6, r1 = ((iy + ma + 1) & 63) << 6, c0 = (iz + 9) & 63;
+        const int s0 = ((ix + 21) & 63) << 6, d0 = (iy - mb) & 63, d1 = (iy - mb - 1) & 63;
+        const int mo = MOT[r0 + c0] + (((MOT[r1 + c0] - MOT[r0 + c0]) * mf) >> 8) + MOT[s0 + d0] + (((MOT[s0 + d1] - MOT[s0 + d0]) * mg) >> 8);
+        hx = SEAB[wq] - ((mo * 16) >> 8) + 16;
+      } else {
+        int e = 1024 - q1;
+        int ebb = eb[i1];
+        if (q2 < 1024) {
+          if (q2 - q1 < e) e = q2 - q1;
+          ebb = (ebb + eb[i2]) >> 1;
+        }
+        // eighths of an LED from the melt's edge into the plate
+        const int d = ((e * rpx[i1]) >> 11) - tsw[wq] - sxa[i1];
+        const int g = d <= 0 ? 255 : d > 63 ? 0 : GLOW[d];
+        const int hp = tpl[wq] + hb[i1];
+        const int he = ted[wq] + ebb;
+        const int gz = (g * (256 - ((ZF[z >> 6] * THK[wq]) >> 8))) >> 8;
+        hx = he > hp ? hp + (((he - hp) * gz) >> 8) : hp;
+        crust = 256 - g;
+      }
+      hx += pg;
+      // daylight: rock takes the star's colour and its own dull glow is lost in it; melt takes a little
+      const int di = (px + 16384) >> 5;
+      const int day = DAY[di < 0 ? 0 : di > 1024 ? 1024 : di];
+      if (day > 0 && crust > 0) hx -= (((day * crust) >> 8) * 70) >> 8;
+      hx = hx < 0 ? 0 : hx > 255 ? 255 : hx;
+      int r = RAMP[hx * 3], g2 = RAMP[hx * 3 + 1], bl = RAMP[hx * 3 + 2];
+      if (day > 0) {
+        const int al = 20 + ((crust * 84) >> 8) + ((HZ[z >> 6] * 150) >> 8);
+        const int k = (day * al) >> 8;
+        r += (k * 250) >> 8;
+        g2 += (k * 226) >> 8;
+        bl += (k * 190) >> 8;
+      }
+      PFCanvas::setPixel(x, y, (uint8_t)(r > 255 ? 255 : r), (uint8_t)(g2 > 255 ? 255 : g2), (uint8_t)(bl > 255 ? 255 : bl));
+    }
+  }
+  PFCanvas::present();
+}
+
+#undef MS_LEN
+}  // namespace MagmaShore
