@@ -22,6 +22,7 @@ const NPX = W * H;
 const HZ = 72; // the horizon: where the ceiling and the river meet, far down the cave
 const FXQ = 46 * 256; // focal length in LEDs, Q8
 const ZMIN = 40; // nearest a light is drawn, in Q4 units (16 to a unit)
+const ER = 150; // how far a noise carries, Q4
 const HC = 176; // the ceiling's height over the boat at the middle of the cave, Q4
 const EYE = 16; // the boat's eye over the water, Q4
 // the lights sit in four layers of cells, each twice as far and twice as wide as the last, so that on the screen they are about as dense far away as near
@@ -153,7 +154,7 @@ function newState() {
     seed: 0,
     tr: 0, tms: 0,
     zq: 0, zacc: 0, vq8: 176,
-    p: 250, ivl: 20000, dks: 190, dzT: -15360, rh: 29, ampF: 250, ramp: 130, tl: 256, amb: 60, alq: 256,
+    p: 250, ivl: 20000, dks: 190, dzT: -15360, rh: 29, ampF: 250, ramp: 130, tl: 256, amb: 85, alq: 256,
     nextEv: 7000, evK: 0,
     evT: [-99999, -99999, -99999, -99999], evX: [0, 0, 0, 0], evZ: [0, 0, 0, 0], evH: [0, 0, 0, 0],
     ag: new Int16Array(NPX),
@@ -186,7 +187,7 @@ export function update(dt, input, params) {
   const hq = Math.floor(k2 * 64);
   const gq = Math.floor((k3 + 1) * 128);
   const fq = Math.floor(k4 * 256);
-  st.p = 40 + ((cq * 420) >> 8);
+  st.p = 70 + ((cq * 400) >> 8);
   st.vq8 = 64 + ((gq * gq * 448) >> 16);
   st.ramp = 60 + ((gq * 340) >> 8);
   st.ivl = hq === 0 ? 0 : 5000 + (((256 - hq) * (256 - hq) * 60000) >> 16);
@@ -323,7 +324,7 @@ export function draw(display, params) {
     for (let iz = iz0; iz <= iz1; iz++)
       for (let ix = -nx; ix <= nx; ix++) {
         // the roof is patchy: some stretches are crowded and some bare
-        const pf = 70 + (((hash(ix >> 1, iz >> 1, seed + 5 + bd) & 255) * 190) >> 8);
+        const pf = 120 + (((hash(ix >> 1, iz >> 1, seed + 5 + bd) & 255) * 136) >> 8);
         for (let s = 0; s < 3; s++) {
           const h = hash(ix, iz, seed + s * 977 + bd * 131);
           let thr = ((st.p - s * 128) * pf) >> 8;
@@ -348,7 +349,7 @@ export function draw(display, params) {
           const xr = X + bz - bc - ((sl * zr) >> 8);
           const sx = 8192 + ((FXQ * xr / zr) | 0);
           let R8 = (rh * FXQ / zr) | 0;
-          R8 = R8 > 3328 ? 3328 : R8 < 512 ? 512 : R8;
+          R8 = R8 > 2560 ? 2560 : R8 < 512 ? 512 : R8;
           if (sx + R8 < 0 || sx - R8 > W * 256) continue;
           const sy = HZ * 256 - ((FXQ * hq / zr) | 0);
           if (sy + R8 < 0) continue;
@@ -369,6 +370,7 @@ export function draw(display, params) {
             if (age < 0 || age > 24000) continue;
             const dx = Xw - st.evX[e], dz = Z - st.evZ[e], dh = hq - st.evH[e];
             const d = isqrt(dx * dx + dz * dz + dh * dh);
+            if (d >= ER) continue;
             const u = age - ((d * 1000) >> 7);
             if (u < 0) continue;
             const dark = ((2500 + ((h3 >>> 5) & 8191)) * st.dks) >> 8;
@@ -379,12 +381,15 @@ export function draw(display, params) {
               const r = ((u - 160 - dark) * 109) >> 10;
               ae = (r * r * (768 - 2 * r)) >> 16;
             }
+            // the noise dies away toward the edge of its sphere, and a worm it reaches never goes quite out
+            if (d > 100) ae = 256 - (((256 - ae) * ((ER - d) * 5)) >> 8);
+            ae = ae < 44 ? 44 : ae;
             al = (al * ae) >> 8;
           }
           alSum += al * lod;
           alWt += lod;
           if (al === 0) continue;
-          const ZA = 256 - ((zr * 150) >> 10);
+          const ZA = 256 - ((zr * 100) >> 10);
           let amp = (base * f) >> 8;
           amp = (amp * ZA) >> 8;
           amp = (amp * lod) >> 8;
@@ -395,8 +400,8 @@ export function draw(display, params) {
           wd = wd < 0 ? 0 : wd > 256 ? 256 : wd;
           let rc8 = (3 * FXQ / zr) | 0;
           rc8 = rc8 < 280 ? 280 : rc8 > 800 ? 800 : rc8;
-          halo(sx, sy, R8, amp >> 1);
-          core(sx, sy, rc8, amp * 4, wd);
+          halo(sx, sy, R8, (amp * 3) >> 2);
+          core(sx, sy, rc8, amp * 5, wd);
           const tlen = (FXQ * (((st.tl * (10 + ((h2 >>> 29) << 1))) >> 8)) / zr) >> 8;
           if (tlen >= 3) strand(sx, sy, tlen > 24 ? 24 : tlen, wd, (amp >> 1) + 70, (h2 >>> 3) & 3);
         }
@@ -415,7 +420,8 @@ export function draw(display, params) {
       const i = y * W + x;
       const li = lrow + (x >> 1);
       const n = x & 1 ? 1 : -1;
-      const lt = (9 * hf[li] + 3 * hf[li + n] + 3 * hf[li + m] + hf[li + n + m]) >> 4;
+      let lt = (9 * hf[li] + 3 * hf[li + n] + 3 * hf[li + m] + hf[li + n + m]) >> 4;
+      if (lt > 160) lt = 160 + ((lt - 160) >> 1);
       const z = AZ[i];
       let a = ag[i];
       let b = ab[i] + ((HAZE[i] * aml) >> 8);

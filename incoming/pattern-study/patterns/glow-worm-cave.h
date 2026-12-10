@@ -44,6 +44,7 @@ constexpr int NPX = W * H;
 constexpr int HZ = 72;           // the horizon
 constexpr int FXQ = 46 * 256;    // focal length in LEDs, Q8
 constexpr int ZMIN = 40;         // nearest a light is drawn, Q4 (16 to a unit)
+constexpr int ER = 150;          // how far a noise carries, Q4
 constexpr int HC = 176;          // the ceiling's height over the boat at the middle of the cave
 constexpr int EYE = 16;
 constexpr int HZW = HZ * W;
@@ -172,7 +173,7 @@ bool built = false;
 static uint32_t tr = 0u, tms = 0u;
 static int seedv = 0;
 static int zqv = 0, zacc = 0, vq8 = 176;
-static int pk = 250, ivl = 20000, dks = 190, dzT = -15360, rhk = 29, ampF = 250, ramp = 130, tlk = 256, ambk = 60, alq = 256;
+static int pk = 250, ivl = 20000, dks = 190, dzT = -15360, rhk = 29, ampF = 250, ramp = 130, tlk = 256, ambk = 85, alq = 256;
 static uint32_t nextEv = 7000u;
 static int evK = 0;
 static uint32_t evT[4];
@@ -294,7 +295,7 @@ void setup() {
   ampF = 250;
   ramp = 130;
   tlk = 256;
-  ambk = 60;
+  ambk = 85;
   alq = 256;
   evK = 0;
   for (int e = 0; e < 4; e++) {
@@ -315,7 +316,7 @@ void update(float dt, const InputFrame& input) {
   const int hq = PFMath::ifloor(hushK * 64.0f);
   const int gq = PFMath::ifloor((streamK + 1.0f) * 128.0f);
   const int fq = PFMath::ifloor(fedK * 256.0f);
-  pk = 40 + ((cq * 420) >> 8);
+  pk = 70 + ((cq * 400) >> 8);
   vq8 = 64 + ((gq * gq * 448) >> 16);
   ramp = 60 + ((gq * 340) >> 8);
   ivl = hq == 0 ? 0 : 5000 + (((256 - hq) * (256 - hq) * 60000) >> 16);
@@ -379,7 +380,7 @@ void draw() {
     const int nx = (((9 * (zhi + whi)) / 10) + 70) / cw;
     for (int iz = iz0; iz <= iz1; iz++)
       for (int ix = -nx; ix <= nx; ix++) {
-        const int pf = 70 + (((int)(hashv(ix >> 1, iz >> 1, seed + 5 + bd) & 255u) * 190) >> 8);
+        const int pf = 120 + (((int)(hashv(ix >> 1, iz >> 1, seed + 5 + bd) & 255u) * 136) >> 8);
         for (int s = 0; s < 3; s++) {
           const uint32_t h = hashv(ix, iz, seed + s * 977 + bd * 131);
           int thr = ((pk - s * 128) * pf) >> 8;
@@ -403,7 +404,7 @@ void draw() {
           const int xr = X + bz - bc - ((sl * zr) >> 8);
           const int sx = 8192 + (FXQ * xr / zr);
           int R8 = rh * FXQ / zr;
-          R8 = R8 > 3328 ? 3328 : R8 < 512 ? 512 : R8;
+          R8 = R8 > 2560 ? 2560 : R8 < 512 ? 512 : R8;
           if (sx + R8 < 0 || sx - R8 > W * 256) continue;
           const int sy = HZ * 256 - (FXQ * hq / zr);
           if (sy + R8 < 0) continue;
@@ -423,6 +424,7 @@ void draw() {
             if (age < 0 || age > 24000) continue;
             const int ex = Xw - evX[e], ez = Z - evZ[e], eh = hq - evH[e];
             const int d = isqrt(ex * ex + ez * ez + eh * eh);
+            if (d >= ER) continue;
             const int u = age - ((d * 1000) >> 7);
             if (u < 0) continue;
             const int dark = ((2500 + (int)((h3 >> 5) & 8191u)) * dks) >> 8;
@@ -435,12 +437,15 @@ void draw() {
               const int r = ((u - 160 - dark) * 109) >> 10;
               ae = (r * r * (768 - 2 * r)) >> 16;
             }
+            // the noise dies away toward the edge of its sphere, and a worm it reaches never goes quite out
+            if (d > 100) ae = 256 - (((256 - ae) * ((ER - d) * 5)) >> 8);
+            ae = ae < 44 ? 44 : ae;
             al = (al * ae) >> 8;
           }
           alSum += al * lod;
           alWt += lod;
           if (al == 0) continue;
-          const int ZA = 256 - ((zr * 150) >> 10);
+          const int ZA = 256 - ((zr * 100) >> 10);
           int amp = (base * f) >> 8;
           amp = (amp * ZA) >> 8;
           amp = (amp * lod) >> 8;
@@ -451,8 +456,8 @@ void draw() {
           wd = wd < 0 ? 0 : wd > 256 ? 256 : wd;
           int rc8 = 3 * FXQ / zr;
           rc8 = rc8 < 280 ? 280 : rc8 > 800 ? 800 : rc8;
-          halo(sx, sy, R8, amp >> 1);
-          core(sx, sy, rc8, amp * 4, wd);
+          halo(sx, sy, R8, (amp * 3) >> 2);
+          core(sx, sy, rc8, amp * 5, wd);
           const int tlen = (FXQ * ((tlk * (10 + (int)((h2 >> 29) << 1))) >> 8) / zr) >> 8;
           if (tlen >= 3) strand(sx, sy, tlen > 24 ? 24 : tlen, wd, (amp >> 1) + 70, (int)((h2 >> 3) & 3u));
         }
@@ -471,7 +476,8 @@ void draw() {
       const int i = y * W + x;
       const int li = lrow + (x >> 1);
       const int n = (x & 1) ? 1 : -1;
-      const int lt = (9 * HF[li] + 3 * HF[li + n] + 3 * HF[li + m] + HF[li + n + m]) >> 4;
+      int lt = (9 * HF[li] + 3 * HF[li + n] + 3 * HF[li + m] + HF[li + n + m]) >> 4;
+      if (lt > 160) lt = 160 + ((lt - 160) >> 1);
       const int z = AZ[i];
       int a = ag[i];
       int b = ab[i] + ((HAZE[i] * aml) >> 8);
