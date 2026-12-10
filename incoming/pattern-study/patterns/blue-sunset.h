@@ -9,21 +9,22 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integers. setup() builds the tables once: the sine,
-// 2^x and log2 on eight bits of mantissa, the cosine of each of 600 bins of
-// distance from the Sun (64 to a doubling, so a LED finds its bin with one
-// count of leading zeros), the broad lobe and the ice clouds' lobe on those
-// bins, how much a ray shows at each, per row the air mass and where the
-// cloud deck lies, an arctangent by ratio, the tone and the colour ratio
-// curve, and it weaves the 128 x 32 cloud deck. A frame works out the red and
-// blue Henyey-Greenstein lobes on the 600 bins only when the dust's size
-// moves, mixes them with the broad lobe (three multiplies a bin), a light
-// factor for each colour on each of 106 sky rows, and the 512 rays from the
-// deck. In the pass a sky LED reads its bin and three lobes and multiplies
-// them by its row; a LED above the Sun reads its angle from the ratio table
-// and its ray; a LED where the deck lies reads four texels; then three log2
-// (a count of leading zeros and a table), one tone and three ratios. No
-// libm call runs after setup() and nothing is allocated after it.
+// Cost. The picture is integers; only the four knob values come in as
+// floats. setup() builds the tables once: the sine, 2^x and log2 on eight
+// bits of mantissa, the cosine of each of 600 bins of distance from the Sun
+// (64 to a doubling, so a LED finds its bin with one count of leading zeros),
+// the broad lobe and the ice clouds' lobe on those bins, per row the air mass
+// and where the cloud deck lies, an arctangent by ratio, the tone and the
+// colour ratio curve. It weaves the 128 x 48 cloud deck and takes 32 KB from
+// PFMem for the sky. When Dust, Dusk or Fines moves, the sky is worked out
+// again: the red and blue Henyey-Greenstein lobes on the 600 bins, a light
+// for each colour on each row, and the toned colour of all 8192 LEDs into
+// those 32 KB. That is about 9 ms on the board, so a frame while one of those
+// knobs turns takes about 16 ms. With the knobs still, a frame reads the deck
+// once for each of 512 ray angles on three far rows, and once a sky row blends
+// the two deck rows that row crosses; a LED then reads its sky colour, its
+// ray through the ratio table and its cloud. No libm call runs after setup()
+// and nothing is allocated after it.
 
 #pragma once
 #include <Arduino.h>

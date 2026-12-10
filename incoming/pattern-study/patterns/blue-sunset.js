@@ -13,7 +13,7 @@
 //
 // Knob 1: Dust. How much dust hangs in the air. At -1 a clear day after a storm has settled: a black sky, a small sharp blue glow and a bright Sun; at the opening an ordinary Martian evening; at 1 the start of a dust storm: the Sun is gone, the blue spreads into a wide dim dome and the whole sky turns to brown haze.
 // Knob 2: Dusk. Where the Sun stands. At 0 it is 9 degrees up in a wide pale glow; at the opening 2 it is just over the crater rim, a small white disc in the blue; at 4 it is 9 degrees under the horizon and only a blue arc and the high clouds still catch the light.
-// Knob 3: Clouds. High water-ice clouds. At -1 none; at the opening thin streaks that drift through the glow and throw a few rays; at 1 a deck of ripples that lights up white near the Sun and cuts the glow into a fan of rays.
+// Knob 3: Clouds. High water-ice clouds. At -1 none; at the opening thin streaks that drift through the glow and cut it into faint rays; at 1 a deck of ripples that lights up white near the Sun and cuts the glow into a fan of rays.
 // Knob 4: Fines. The size of the dust. At -1 coarse grit: a white glare round the Sun in a grey haze; at the opening Mars, the blue Sun in a butterscotch sky; at 1 dust so fine it scatters like air on Earth: a blue sky over an orange sunset.
 
 const W = 64;
