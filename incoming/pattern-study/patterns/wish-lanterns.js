@@ -201,6 +201,7 @@ function newState() {
     ord: new Int32Array(NL),
     zx: new Int32Array(3),
     glow: 0,
+    rp: 0,
     sx: new Int32Array(NL),
     A: new Int32Array(NL),
     sc: new Int32Array(NL),
@@ -240,11 +241,11 @@ function spawn(st, i, kind, xc, seeded) {
     s = 26 + (((((u * u) >> 10) * u) >> 10) * 250 >> 10);
   }
   let x;
-  if (kind === 2) x = xc + ((h >>> 14) % 29) - 14;
+  if (kind === 2) x = xc + ((h >>> 14) % 37) - 18;
   else if (kind === 1) x = 8 + ((h >>> 14) % 48);
   else {
     const z = (h >>> 14) % 5;
-    x = (z < 3 ? (st.zx[z] >> 8) + ((h >>> 18) % 13) - 6 : ((h >>> 18) % 77) - 6) - ((st.wiS * 14) >> 10);
+    x = (z < 3 ? (st.zx[z] >> 8) + ((h >>> 18) % 19) - 9 : ((h >>> 18) % 77) - 6) - ((st.wiS * 22) >> 10);
   }
   st.sx[i] = (x << 16) + (((h >>> 6) & 255) << 8);
   st.sc[i] = s;
@@ -306,7 +307,7 @@ function step(st, ms) {
   st.tms = (st.tms + ms) >>> 0;
   const t = st.tms;
   const cr = st.crS;
-  const tgt = 6 + (((112 * cr) >> 10) + ((((32 * cr) >> 10) * cr) >> 10));
+  const tgt = 5 + (((96 * cr) >> 10) + ((((44 * cr) >> 10) * cr) >> 10));
   // the wind: the knob, two slow wanderings and now and then a gust
   const wander = ((SIN[phase(t, 512)] * 60) >> 14) + ((SIN[phase(t, 383)] * 40) >> 14);
   if (((t - st.nextGust) | 0) >= 0) {
@@ -319,11 +320,12 @@ function step(st, ms) {
   let gs = 0;
   const ga = (t - st.gustT) | 0;
   if (ga >= 0 && ga < st.gustD) gs = (st.gust * SIN[((ga * 512) / st.gustD) | 0]) >> 14;
-  const wt = ((st.wiS * 700) >> 10) + wander + gs;
+  const wt = ((st.wiS * 900) >> 10) + wander + gs;
   st.wd += (((wt - st.wd) * ms) / 1500) | 0;
+  st.rp = (st.rp + ((st.wd * ms) >> 3)) | 0;
   // releases: a column of lanterns lifted together
   if (((t - st.nextWave) | 0) >= 0) {
-    st.wvN = 12 + ((36 * cr) >> 10) + (rnd() % 10);
+    st.wvN = 10 + ((22 * cr) >> 10) + (rnd() % 8);
     st.wvX = 10 + (rnd() % 44);
     st.wvNext = t;
     st.nextWave = (t + 60000 + (rnd() % 100000)) >>> 0;
@@ -352,7 +354,7 @@ function step(st, ms) {
     if (!st.alive[i]) continue;
     const s = st.sc[i];
     if (st.kind[i] === 3) {
-      const w = 90 + st.mam[i] + ((st.wd * 60) >> 8) + ((SIN[st.mph[i] >>> 22] * 20) >> 14);
+      const w = 90 + st.mam[i] + ((st.wd * 120) >> 8) + ((SIN[st.mph[i] >>> 22] * 20) >> 14);
       st.sx[i] += (((((w << 8) * ms / 1000) | 0) * s) >> 8);
       st.fph[i] = (st.fph[i] + Math.imul(st.ffq[i] * ms, 268435)) >>> 0;
       st.mph[i] = (st.mph[i] + Math.imul(ms, st.mst[i])) >>> 0;
@@ -442,17 +444,18 @@ export function update(dt, input, params) {
     st.wiS = twi;
     st.miS = tmi;
     for (let z = 0; z < 3; z++) st.zx[z] = (14 + z * 18) * 256;
-    const tgt = 6 + (((112 * tcr) >> 10) + ((((32 * tcr) >> 10) * tcr) >> 10));
+    const tgt = 5 + (((96 * tcr) >> 10) + ((((44 * tcr) >> 10) * tcr) >> 10));
     for (let i = 0; i < tgt; i++) spawn(st, i, 0, 0, true);
     for (let i = FLO0; i < CLOSE; i++) spawnFloater(st, i, true);
     st.nextGust = (st.tms + 10000 + (rnd() % 15000)) >>> 0;
-    st.nextWave = (st.tms + 22000 + (rnd() % 20000)) >>> 0;
+    st.nextWave = (st.tms + 400000) >>> 0;
     st.nextClose = (st.tms + 45000 + (rnd() % 30000)) >>> 0;
-    st.wd = (twi * 700) >> 10;
+    st.wd = (twi * 900) >> 10;
     st.glow = 40;
     for (let k = 0; k < 600; k++) step(st, 100);
     st.alive[CLOSE] = 0;
     st.dirty = true;
+    st.nextWave = (st.tms + 12000 + (rnd() % 16000)) >>> 0;
     st.nextClose = (st.tms + 40000 + (rnd() % 40000)) >>> 0;
   } else {
     st.crS += (((tcr - st.crS) * ms) / 400) | 0;
@@ -460,7 +463,7 @@ export function update(dt, input, params) {
     st.wiS += (((twi - st.wiS) * ms) / 400) | 0;
     st.miS += (((tmi - st.miS) * ms) / 400) | 0;
   }
-  st.sf = 24 + ((st.foS * 336) >> 10);
+  st.sf = 24 + ((((st.foS * st.foS) >> 10) * 336) >> 10);
   while (ms > 0) {
     const d = ms > 100 ? 100 : ms;
     step(st, d);
@@ -501,6 +504,9 @@ const bb = new Int32Array(W);
 function prep(st) {
   const mi = st.miS;
   const sf = st.sf;
+  const bl = st.foS > 512 ? st.foS - 512 : 512 - st.foS;
+  // the exposure breathes on two periods, 131 and 185 seconds
+  const ex = 256 + ((SIN[phase(st.tms, 512)] * 34) >> 14) + ((SIN[phase(st.tms, 363)] * 26) >> 14);
   if (st.dirty) {
     let n = 0;
     for (let i = 0; i < NL; i++) {
@@ -525,7 +531,7 @@ function prep(st) {
     const wq = (s * 1365) >> 8;
     const hq = (wq * (st.kind[i] === 3 ? 140 : 307)) >> 8;
     const ds = s > sf ? s - sf : sf - s;
-    const cd = ((ds * 1530) >> 8) + (mi >> 3) + 150 + (mi >> 4);
+    const cd = (((ds > 24 ? ds - 24 : 0) * 3400) >> 8) + (mi >> 3) + 150 + (mi >> 4);
     const rb = wq > cd ? wq + ((cd * 107) >> 8) : cd + ((wq * 107) >> 8);
     const rbv = hq > cd ? hq + ((cd * 107) >> 8) : cd + ((hq * 107) >> 8);
     let en = (((wq >> 2) * (hq >> 2) * 1024) / ((rb >> 2) * (rbv >> 2))) | 0;
@@ -537,8 +543,8 @@ function prep(st) {
     const ra = age >= 5000 ? 256 : 70 + (((age * 186) / 5000) | 0);
     const dist = 190 + ((s * 66) >> 8);
     let amp = (((((st.br[i] * ra) >> 8) * flick) >> 8) * (dist > 256 ? 256 : dist)) >> 8;
-    amp = (amp * st.fade[i]) >> 8;
-    const rh = rb + 600 + ((mi * 3) >> 2);
+    amp = (((amp * st.fade[i]) >> 8) * ex) >> 8;
+    const rh = rb + 600 + ((mi * 3) >> 2) + (bl >> 1);
     const rhv = rbv + (rh - rb);
     const kh = ((rh * 256) / rb) | 0;
     const kh2 = (kh * kh) >> 8;
@@ -556,7 +562,7 @@ function prep(st) {
     dRH[i] = rh;
     dRHV[i] = rhv;
     dIKH[i] = (65536 / kh2) | 0;
-    dAH[i] = (((amp * en) >> 8) * (36 + (mi >> 4))) >> 8;
+    dAH[i] = (((amp * en) >> 8) * (36 + (mi >> 4) + (bl >> 2))) >> 8;
     dAS[i] = amp;
     const w2 = (wq * wq) >> 8;
     dDW[i] = ((w2 * 256) / (w2 + ((cd * cd) >> 8) + 1)) | 0;
@@ -680,7 +686,7 @@ function lantern(i, y, hz, mi) {
 
 
 // the lantern's reflection on row y of the water
-function reflect(i, y, pw) {
+function reflect(i, y, pw, aw) {
   const yw = dYW[i];
   const d = (y << 8) + 128 - yw;
   if (d <= 0) return;
@@ -697,10 +703,10 @@ function reflect(i, y, pw) {
   const ry = (dyq * dIRBV[i]) >> 16;
   const ry2 = (ry * ry) >> 8;
   const dr = y - HZ;
-  const off = (SIN[(y * 47 + pw) & 1023] * (50 + dr * 5)) >> 14;
+  const off = (SIN[(y * 47 + pw) & 1023] * (((50 + dr * 5) * (256 + (aw >> 1))) >> 8)) >> 14;
   const shim = 200 + (SIN[(y * 71 + (pw >> 1) + i * 13) & 1023] >> 8);
   const fall = 150 - dr * 3 > 30 ? 150 - dr * 3 : 30;
-  const amp = (((dAR[i] * fall) >> 8) * shim) >> 8;
+  const amp = (((((dAR[i] * fall) >> 8) * shim) >> 8) * (256 - ((aw * 110) >> 10))) >> 8;
   const h0 = dH0[i] + 5;
   const ikh = dIKH[i];
   const ah = (amp * 36) >> 8;
@@ -729,10 +735,16 @@ export function draw(display, params) {
   const st = params.st;
   prep(st);
   const t = st.tms;
-  const mi = st.miS >> 2; // 0..256
+  // the air drifts on four slow periods that never meet: 150, 210, 233 and 175 seconds
+  let mi = (st.miS >> 2) + ((SIN[phase(t, 319)] * 16) >> 14);
+  if (mi < 0) mi = 0;
   const glow = st.glow;
-  const hz = 26 + (glow >> 1) + (mi >> 1);
+  const hz = (((26 + (glow >> 1) + (mi >> 1)) * (256 + ((SIN[phase(t, 447)] * 80) >> 14) + ((SIN[phase(t, 288)] * 70) >> 14))) >> 8);
   const pw = (t >>> 6) & 1023;
+  const aw = st.wiS < 0 ? -st.wiS : st.wiS;
+  const ca = ((aw * 110) >> 10) + 14 + ((SIN[phase(t, 383)] * 14) >> 14);
+  const rp = st.rp >> 8;
+  const mdr = (SIN[phase(t, 245)] * 30) >> 14;
   for (let y = 0; y < H; y++) {
     // the background: sky, haze, and the water mirroring the sky
     let yy = y;
@@ -741,7 +753,7 @@ export function draw(display, params) {
       const d = y - HZ;
       yy = HZ - 1 - d;
       if (yy < 0) yy = 0;
-      mir = 120 - d * 2;
+      mir = 256 - ((aw * 150) >> 10) - d * 3 + mdr;
       if (mir < 40) mir = 40;
     }
     const hzA = (HAZE[yy] * hz) >> 8;
@@ -752,10 +764,19 @@ export function draw(display, params) {
       bb0 += 3;
       bg0 += 1;
     }
-    for (let x = 0; x < W; x++) {
-      rr[x] = br0;
-      gg[x] = bg0;
-      bb[x] = bb0;
+    if (y >= HZ && ca > 0) {
+      for (let x = 0; x < W; x++) {
+        const m = 256 + ((SIN[(x * 45 + y * 61 + rp) & 1023] * ca) >> 14);
+        rr[x] = (br0 * m) >> 8;
+        gg[x] = (bg0 * m) >> 8;
+        bb[x] = (bb0 * m) >> 8;
+      }
+    } else {
+      for (let x = 0; x < W; x++) {
+        rr[x] = br0;
+        gg[x] = bg0;
+        bb[x] = bb0;
+      }
     }
     if (y < HZ) {
       for (let i = 0; i < NST; i++) {
@@ -771,7 +792,7 @@ export function draw(display, params) {
     for (let k = 0; k < st.nord; k++) {
       const i = st.ord[k];
       if (y >= dYT[i] && y <= dYB[i]) lantern(i, y, hz, mi);
-      if (y >= HZ && y >= dRT[i] && y <= dRU[i]) reflect(i, y, pw);
+      if (y >= HZ && y >= dRT[i] && y <= dRU[i]) reflect(i, y, pw + rp, aw);
     }
     if (y >= HZ - 6 && y < HZ) {
       // the far shore stands against the haze
