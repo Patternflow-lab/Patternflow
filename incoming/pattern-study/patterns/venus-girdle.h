@@ -443,7 +443,7 @@ void draw() {
       const int xo = cxq - hq;
       const int hs = (int)(hashv(y >> 1, (int)(t >> 7), sd + r) & 255u);
       const int spk = hs > 190 ? (hs - 190) * 3 : 0;
-      stroke(xo, 200 + ((aslope * 3) >> 3) + far * 150, 255, 150, 190, (((sheen * 120) >> 8) * br) >> 8);
+      stroke(xo, 250 + ((aslope * 3) >> 3) + far * 150, 255, 150, 190, (((sheen * 170) >> 8) * br) >> 8);
       if (spk > 0) stroke(xo - sgn * 560, 150 + far * 100, 255, 210, 230, (spk * br) >> 8);
       const int lc = 250 + ((aslope * 3) >> 3) + far * 160 + (bhs > 1024 ? (bhs - 1024) >> 3 : 0);
       stroke(xa, lc, cr, cg, cb2, amp);
