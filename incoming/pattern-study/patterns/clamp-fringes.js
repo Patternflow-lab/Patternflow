@@ -1,17 +1,17 @@
 // ===== Patternflow pattern =====
-// Title:   Isochromatic
+// Title:   Clamp Fringes
 // Family:  polarization
 // Idea:    A clear plastic sheet squeezed by clamps along its edges, seen through polarizers and a tint plate, so that every clamp raises nested rings of interference colour that crowd toward its tip, the rings crawl outward and back as the clamps tighten and let go, a clamp now and then slides to a new place or lets go altogether, and turning the analyzer swaps the blue and the yellow sides of every ring.
 // Author:  patternflow-lab
 // Date:    2026-12-10
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: Photoelasticity (David Brewster, 1816); the stress of a point load on an edge is the Flamant solution (Alberto Flamant, 1892); the tint plate is the full-wave plate of the polarizing microscope
+// Lineage: Photoelasticity (David Brewster, 1816); the stress of a point load on an edge is the Flamant solution (Alfred Flamant, 1892); the tint plate is the full-wave plate of the polarizing microscope
 // Round:   390
 // ===============================
 // @matrix 64x128
 // @knobs Clamps=-1..1, Analyzer=0..4, Order=-1..1, Plate=0..1
 //
-// Knob 1: Clamps. How many clamps squeeze the sheet. At -1 two, one on the top edge and one on the bottom; at 0, the opening, five, one more on each side; at 1 eight. A clamp past the count fades in as the number grows.
+// Knob 1: Clamps. How many clamps squeeze the sheet. At -1 two, to begin with one on the top edge and one on the bottom; at 0, the opening, five, one more on each side; at 1 eight. A clamp past the count fades in as the number grows. A clamp that lets go is set down again on another edge, so the layout does not stay.
 // Knob 2: Analyzer. Which way the polarizers face. At 0 the rings are blue on the side toward the clamp and yellow on the side across; turning it to either end swings that round until the sides trade places and black lines of equal stress direction sweep across the sheet.
 // Knob 3: Order. How hard the sheet shows its stress. At -1 the first ring stands 14 LEDs out from a clamp; at 0, the opening, 31; at 1 48, with five rings crowding a clamp.
 // Knob 4: Plate. The tint plate in the light. At 0 none, so the sheet is dark and the rings are bright on black; at 0.73 the full-wave plate turns the whole sheet magenta and sets the rings blue and yellow; at 1 a thicker plate turns it blue-green.
@@ -85,8 +85,8 @@ const BRATE = [9873, 7421, 12011, 8317, 6803, 10459, 7919, 11273];
 const BPH = [0, 311, 702, 119, 512, 901, 233, 620];
 const ERATE = [1428, 1100, 945, 1266, 808, 1002, 1137, 849]; // the slow swell each clamp's breathing rides, 47 to 83 s a turn
 const EPH = [410, 85, 770, 230, 620, 5, 950, 505];
-const EDGE = [0, 1, 2, 3, 0, 1, 2, 3]; // top, bottom, left, right
-const LEN = [64, 64, 128, 128, 64, 64, 128, 128];
+const EDGE = [0, 1, 2, 3, 0, 1, 2, 3]; // where each clamp starts: top, bottom, left, right
+const LEN = [64, 64, 128, 128]; // the length of each kind of edge
 const POS0 = [22, 41, 50, 78, 48, 13, 100, 26];
 
 const acc = new Int32Array(W);
@@ -219,11 +219,14 @@ function newState() {
     c0: new Uint32Array(NL),
     r0: new Uint32Array(NL),
     rel: new Uint8Array(NL),
+    rg: new Uint8Array(NL),
+    ed: new Uint8Array(NL),
     amp: new Int32Array(NL),
     plate: 575, cR: 0, sR: 0,
   };
   for (let i = 0; i < NL; i++) {
     st.pos[i] = POS0[i];
+    st.ed[i] = EDGE[i];
     st.c0[i] = 0;
   }
   return st;
@@ -250,7 +253,7 @@ function startEvent(st, nAct, t) {
   const kind = (rnd() >>> 8) & 7;
   if (st.hop[i] || st.rel[i]) return;
   if (kind < 6 || nAct < 3) {
-    const len = LEN[i];
+    const len = LEN[st.ed[i]];
     let to = 8 + (rnd() % (len - 16));
     const from = st.pos[i];
     if (to - from < 12 && from - to < 12) to = from + 14 < len - 8 ? from + 14 : from - 14;
@@ -261,6 +264,7 @@ function startEvent(st, nAct, t) {
     st.hd[i] = 1300 + (rnd() % 1400);
   } else {
     st.rel[i] = 1;
+    st.rg[i] = 0;
     st.r0[i] = t;
   }
 }
@@ -355,6 +359,13 @@ export function update(dt, input, params) {
       const ar = (t - st.r0[i]) >>> 0;
       if (ar >= 5120) st.rel[i] = 0;
       else m = (m * REL[ar >> 4]) >> 8;
+      if (ar >= 800 && !st.rg[i]) {
+        // while it is let go the clamp is moved: it takes hold again on another edge
+        st.rg[i] = 1;
+        const e = (st.ed[i] + 1 + (rnd() % 3)) & 3;
+        st.ed[i] = e;
+        st.pos[i] = 8 + (rnd() % (LEN[e] - 16));
+      }
     }
     m = (m * (256 + gb)) >> 8;
     let a = (((AN * m) >> 8) * wn) >> 8;
@@ -390,7 +401,7 @@ export function draw(display, params) {
     }
     for (let k = 0; k < NL; k++) {
       const a = st.amp[k];
-      if (a) addLoad(y, EDGE[k], st.pos[k], a);
+      if (a) addLoad(y, st.ed[k], st.pos[k], a);
     }
     for (let x = 0; x < W; x++) {
       let d = acc[x] >> 15;

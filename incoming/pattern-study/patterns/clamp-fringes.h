@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Pattern: Isochromatic
+// Pattern: Clamp Fringes
 // Author:  patternflow-lab
-// Lineage: Photoelasticity (David Brewster, 1816); the stress of a point load on an edge is the Flamant solution (Alberto Flamant, 1892); the tint plate is the full-wave plate of the polarizing microscope
+// Lineage: Photoelasticity (David Brewster, 1816); the stress of a point load on an edge is the Flamant solution (Alfred Flamant, 1892); the tint plate is the full-wave plate of the polarizing microscope
 // Twin:    incoming/pattern-study/patterns/isochromatic.js (the JavaScript is the source of truth)
 //
-// The device's copy of Isochromatic, in the form Pattern Lab's C++ export
+// The device's copy of Clamp Fringes, in the form Pattern Lab's C++ export
 // writes: one namespace with NAME, KNOB_LABELS, setup(), update() and draw().
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
@@ -19,8 +19,8 @@
 // then does, for each row, one pass over 64 LEDs per live clamp, each LED a
 // table read and a multiply added into a row of 32-bit sums, and one pass that
 // turns the sum into a colour with one table read. No libm call runs after
-// setup() and nothing is allocated. PFMem gives 145 KB (base 64, the two
-// turned tables 65, moulding 16) and the statics come to 9 KB. The clocks are
+// setup() and nothing is allocated. PFMem gives 144 KB (base 64, the two
+// turned tables 65, moulding 16) and the statics come to 13 KB. The clocks are
 // 32-bit integers that wrap by themselves.
 
 #pragma once
@@ -33,8 +33,8 @@
 #include "src/core_math.h"
 #include "src/core_mem.h"
 
-namespace Isochromatic {
-const char* NAME = "Isochromatic";
+namespace ClampFringes {
+const char* NAME = "Clamp Fringes";
 const char* const KNOB_LABELS[4] = {"Clamps", "Analyzer", "Order", "Plate"};
 constexpr bool ABSOLUTE_READY = true;
 
@@ -64,8 +64,8 @@ static const int BRATE[NL] = {9873, 7421, 12011, 8317, 6803, 10459, 7919, 11273}
 static const int BPH[NL] = {0, 311, 702, 119, 512, 901, 233, 620};
 static const int ERATE[NL] = {1428, 1100, 945, 1266, 808, 1002, 1137, 849};  // the slow swell each clamp's breathing rides, 47 to 83 s a turn
 static const int EPH[NL] = {410, 85, 770, 230, 620, 5, 950, 505};
-static const int EDGE[NL] = {0, 1, 2, 3, 0, 1, 2, 3};  // top, bottom, left, right
-static const int LEN[NL] = {64, 64, 128, 128, 64, 64, 128, 128};
+static const int EDGE[NL] = {0, 1, 2, 3, 0, 1, 2, 3};  // where each clamp starts: top, bottom, left, right
+static const int LEN[4] = {64, 64, 128, 128};  // the length of each kind of edge
 static const int POS0[NL] = {22, 41, 50, 78, 48, 13, 100, 26};
 
 static int16_t* TRE = nullptr;  // the stress of a unit clamp at u along its edge and v in from it, real part, [u][v]
@@ -238,6 +238,8 @@ static uint8_t hop[NL];
 static int hf[NL], ht[NL], hd[NL];
 static uint32_t h0[NL], c0[NL], r0[NL];
 static uint8_t rel[NL];
+static uint8_t rg[NL];
+static uint8_t ed[NL];
 static int amp[NL];
 static int plate = 575, cR = 0, sR = 0;
 
@@ -272,8 +274,10 @@ void setup() {
   g0 = 0u;
   for (int i = 0; i < NL; i++) {
     pos[i] = POS0[i];
+    ed[i] = (uint8_t)EDGE[i];
     hop[i] = 0;
     rel[i] = 0;
+    rg[i] = 0;
     hf[i] = ht[i] = hd[i] = 0;
     h0[i] = c0[i] = r0[i] = 0u;
     amp[i] = 0;
@@ -289,7 +293,7 @@ static void startEvent(int nAct, uint32_t t) {
   const int kind = (int)((rnd() >> 8) & 7u);
   if (hop[i] || rel[i]) return;
   if (kind < 6 || nAct < 3) {
-    const int len = LEN[i];
+    const int len = LEN[ed[i]];
     int to = 8 + (int)(rnd() % (uint32_t)(len - 16));
     const int from = pos[i];
     if (to - from < 12 && from - to < 12) to = from + 14 < len - 8 ? from + 14 : from - 14;
@@ -300,6 +304,7 @@ static void startEvent(int nAct, uint32_t t) {
     hd[i] = 1300 + (int)(rnd() % 1400u);
   } else {
     rel[i] = 1;
+    rg[i] = 0;
     r0[i] = t;
   }
 }
@@ -392,6 +397,13 @@ void update(float dt, const InputFrame& input) {
       const uint32_t ar = t - r0[i];
       if (ar >= 5120u) rel[i] = 0;
       else m = (m * REL[ar >> 4]) >> 8;
+      if (ar >= 800u && !rg[i]) {
+        // while it is let go the clamp is moved: it takes hold again on another edge
+        rg[i] = 1;
+        const int e = ((int)ed[i] + 1 + (int)(rnd() % 3u)) & 3;
+        ed[i] = (uint8_t)e;
+        pos[i] = 8 + (int)(rnd() % (uint32_t)(LEN[e] - 16));
+      }
     }
     m = (m * (256 + gb)) >> 8;
     int a = (((AN * m) >> 8) * wn) >> 8;
@@ -427,7 +439,7 @@ void draw() {
     for (int x = 0; x < FRAME_W; x++) acc[x] = (plate + ((RRE[ro + x] * cR + RIM[ro + x] * sR) >> 14)) * 32768;
     for (int k = 0; k < NL; k++) {
       const int a = amp[k];
-      if (a) addLoad(y, EDGE[k], pos[k], a);
+      if (a) addLoad(y, ed[k], pos[k], a);
     }
     for (int x = 0; x < FRAME_W; x++) {
       int d = acc[x] >> 15;
@@ -440,4 +452,4 @@ void draw() {
   }
   PFCanvas::present();
 }
-}  // namespace Isochromatic
+}  // namespace ClampFringes
