@@ -73,6 +73,7 @@ uint16_t C1T[512];  // 256 over the square root of one plus a slope squared, by 
 uint8_t BLOBT[257];  // a soft blob, by squared distance over squared radius in Q8
 uint16_t EXPT[160];  // 256 e to the minus k over 32
 int16_t WAV[256];  // a ring's profile across its width, 16ths of an LED from 4 LEDs in front to 12 behind
+uint16_t SQT[1407];  // the root of a squared distance over 64, for a ball's edge
 uint16_t DT2[64 * 41];  // distance on the pool in 16ths of an LED, by columns across and rows down
 uint16_t RIMT[257];  // how much an edge catches a lamp behind it, by the cosine of its slope
 uint8_t MR[256];  // milk by brightness
@@ -85,6 +86,7 @@ uint8_t GB[256];
 // the picture a frame builds
 static uint8_t* AP = nullptr;  // how much milk is on an LED
 static uint8_t* SP = nullptr;  // and how bright it is
+static uint8_t* BG = nullptr;  // the backdrop, a strip of it made each frame
 int32_t RZ[NRG];  // the rings of the crown, height, radius and opacity
 int32_t RH[NRG];
 int32_t RA[NRG];
@@ -133,7 +135,7 @@ struct State {
   int dropOn, dropT0, dropTf, dropA, dropX, nextRel;
   int evOn, evT0, evA, evX, evRot, evNF, evMask, evF1, evF2, evPin;
   int rpn, dpn;
-  int pa, pb;
+  int pa, pb, bgN, bgOn;
 };
 static State st;
 
@@ -233,6 +235,7 @@ static void buildTables() {
     }
     WAV[i] = (int16_t)v;
   }
+  for (int i = 0; i < 1407; i++) SQT[i] = (uint16_t)isqrt((i << 6) + 32);
   for (int dy = 0; dy < 41; dy++) {
     for (int dx = 0; dx < 64; dx++) DT2[dy * 64 + dx] = (uint16_t)isqrt(dx * dx * 256 + dy * dy * 7921);
   }
@@ -294,7 +297,8 @@ void setup() {
   }
   if (!AP) AP = (uint8_t*)PFMem::alloc((size_t)W * H);
   if (!SP) SP = (uint8_t*)PFMem::alloc((size_t)W * H);
-  if (!AP || !SP) return;
+  if (!BG) BG = (uint8_t*)PFMem::alloc((size_t)W * H * 3);
+  if (!AP || !SP || !BG) return;
   st = State();
   for (int k = 0; k < NR; k++) RPA[k] = 0;
   for (int k = 0; k < ND; k++) DON[k] = 0;
@@ -369,12 +373,14 @@ static void fingerTip(int i) {
   TPZ = CZR + ((len * 230) >> 8);
 }
 
+static void bgRows(int y0);
+
 void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 0, &heightK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 1, &poolK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &fluidK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &lampK, -1.0f, 1.0f, 2.0f / 48.0f);
-  if (!st.built || !AP || !SP) return;
+  if (!st.built || !AP || !SP || !BG) return;
   const int us = (int)(dt * 1000000.0f + 0.5f);
   st.tr += us;
   int ms = st.tr / 1000;
@@ -512,6 +518,14 @@ void update(float dt, const InputFrame& input) {
     ROWG[y] = 5 + (((32 + (BCG[0] >> 2)) * f2) >> 8);
     ROWB[y] = 10 + (((50 + (BCB[0] >> 2)) * f2) >> 8);
   }
+  // the backdrop drifts slowly, so a sixteenth of its rows is made each frame, all of them on the first
+  if (!st.bgOn) {
+    for (int k = 0; k < 8; k++) bgRows(k * 16);
+    st.bgOn = 1;
+  } else {
+    bgRows((st.bgN & 7) * 16);
+  }
+  st.bgN = add32(st.bgN, 1);
 }
 
 // one pixel of milk laid over what is there
@@ -611,7 +625,7 @@ static void sphere(int xq, int yq, int rq, int ratio, int a0, int flip) {
       const int nxn = ((px * 256 + 128 - xq) * invx) >> 16;
       const int r2 = nxn * nxn + nyn * nyn;
       if (r2 >= 90000) continue;
-      const int dist = isqrt(r2);
+      const int dist = SQT[r2 >> 6];
       int ea = (((256 - dist) * rm) >> 8) + 128;
       if (ea <= 0) continue;
       if (ea > 256) ea = 256;
@@ -646,9 +660,21 @@ static void bgAt(int x, int y) {
   CB = b > 255 ? 255 : b;
 }
 
+static void bgRows(int y0) {
+  for (int y = y0; y < y0 + 16; y++) {
+    for (int x = 0; x < W; x++) {
+      bgAt(x, y);
+      const int i = (y * W + x) * 3;
+      BG[i] = (uint8_t)CR;
+      BG[i + 1] = (uint8_t)CG;
+      BG[i + 2] = (uint8_t)CB;
+    }
+  }
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (!st.built || !AP || !SP) {
+  if (!st.built || !AP || !SP || !BG) {
     PFCanvas::present();
     return;
   }
@@ -800,10 +826,12 @@ void draw() {
     const int age = sub32(t, RPT[k]);
     if (RPA[k] <= 0 || age < 0 || age >= RPL[k]) continue;
     const int rem = 256 - ((age * 256) / RPL[k]);
+    const int am = (RPA[k] * ((rem * rem) >> 8)) >> 8;
+    if (am < 4) continue;
     AKX[na] = RPX[k] >> 8;
     AKY[na] = RPY[k] >> 8;
     ARK[na] = (RPC[k] * age) / 16000;
-    AAM[na] = (RPA[k] * ((rem * rem) >> 8)) >> 8;
+    AAM[na] = am;
     na++;
   }
 
@@ -815,30 +843,46 @@ void draw() {
         int dy = y - AKY[k];
         dy = dy < 0 ? -dy : dy;
         if (dy > 40) continue;
-        for (int x = 0; x < W; x++) {
-          int dx = x - AKX[k];
-          dx = dx < 0 ? -dx : dx;
-          if (dx > 63) continue;
-          const int i = DT2[dy * 64 + dx] - ARK[k] + 64;
-          if (i >= 0 && i < 256) HR[x] += (WAV[i] * AAM[k]) >> 8;
+        // only the columns the ring's band reaches, a sixteen-LED stretch either side of the middle
+        const int dyv = dy * 89;
+        const int hi = ARK[k] + 191;
+        if (hi <= dyv) continue;
+        const int lo = ARK[k] - 64;
+        int dxl = lo > dyv ? (isqrt(lo * lo - dyv * dyv) >> 4) - 1 : 0;
+        if (dxl < 0) dxl = 0;
+        const int dxh = (isqrt(hi * hi - dyv * dyv) >> 4) + 1;
+        const int am = AAM[k];
+        for (int s = 0; s < 2; s++) {
+          int xa = s ? AKX[k] + dxl : AKX[k] - dxh;
+          int xb = s ? AKX[k] + dxh : AKX[k] - dxl;
+          if (xa < 0) xa = 0;
+          if (xb > 63) xb = 63;
+          for (int x = xa; x <= xb; x++) {
+            int dx = x - AKX[k];
+            dx = dx < 0 ? -dx : dx;
+            const int i = DT2[dy * 64 + dx] - ARK[k] + 64;
+            if (i >= 0 && i < 256) HR[x] += (WAV[i] * am) >> 8;
+          }
         }
       }
     }
     for (int x = 0; x < W; x++) {
       int r, g, b;
       if (!pool) {
-        bgAt(x, y);
-        r = CR;
-        g = CG;
-        b = CB;
+        const int bi = (y * W + x) * 3;
+        r = BG[bi];
+        g = BG[bi + 1];
+        b = BG[bi + 2];
       } else {
         const int h = HR[x];
-        bgAt(x, YM[y] + ((h * 5) >> 8));
+        int by = YM[y] + ((h * 5) >> 8);
+        by = by < 0 ? 0 : by > H - 1 ? H - 1 : by;
+        const int bi = (by * W + x) * 3;
         const int fr = FRS[y];
         const int gain = 256 + ((h * 3) >> 2);
-        r = (((CR * fr) >> 8) * gain >> 8) + (((256 - fr) * 14) >> 8);
-        g = (((CG * fr) >> 8) * gain >> 8) + (((256 - fr) * 16) >> 8);
-        b = (((CB * fr) >> 8) * gain >> 8) + (((256 - fr) * 24) >> 8);
+        r = (((BG[bi] * fr) >> 8) * gain >> 8) + (((256 - fr) * 14) >> 8);
+        g = (((BG[bi + 1] * fr) >> 8) * gain >> 8) + (((256 - fr) * 16) >> 8);
+        b = (((BG[bi + 2] * fr) >> 8) * gain >> 8) + (((256 - fr) * 24) >> 8);
         const int sl = x > 0 ? h - HR[x - 1] : 0;
         const int hl = ((sl * -LX) >> 8) >> 1;
         if (hl > 0) {

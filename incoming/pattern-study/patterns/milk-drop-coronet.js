@@ -52,6 +52,7 @@ const C1T = new Int32Array(512); // 256 over the square root of one plus a slope
 const BLOBT = new Uint8Array(257); // a soft blob, by squared distance over squared radius in Q8
 const EXPT = new Int32Array(160); // 256 e to the minus k over 32
 const WAV = new Int32Array(256); // a ring's profile across its width, 16ths of an LED from 4 LEDs in front to 12 behind
+const SQT = new Uint16Array(1407); // the root of a squared distance over 64, for a ball's edge
 const DT2 = new Uint16Array(64 * 41); // distance on the pool in 16ths of an LED, by columns across and rows down
 const RIMT = new Int32Array(257); // how much an edge catches a lamp behind it, by the cosine of its slope
 const MR = new Uint8Array(256); // milk by brightness
@@ -78,6 +79,7 @@ const DYB = new Int32Array(3 * H); // and down
 const BCR = new Int32Array(3); // each blob's colour
 const BCG = new Int32Array(3);
 const BCB = new Int32Array(3);
+const BG = new Uint8Array(W * H * 3); // the backdrop, a strip of it made each frame
 const YM = new Int32Array(H); // the row of the backdrop a pool row reflects
 const FRS = new Int32Array(H); // how much of the backdrop a pool row reflects, Q8
 const HR = new Int32Array(W); // the pool's height across the row being drawn
@@ -191,6 +193,7 @@ function buildTables() {
     }
     WAV[i] = v;
   }
+  for (let i = 0; i < 1407; i++) SQT[i] = isqrt((i << 6) + 32);
   for (let dy = 0; dy < 41; dy++) {
     for (let dx = 0; dx < 64; dx++) DT2[dy * 64 + dx] = isqrt(dx * dx * 256 + dy * dy * 7921);
   }
@@ -211,7 +214,7 @@ function newState() {
     dropOn: 0, dropT0: 0, dropTf: 1000, dropA: 1400, dropX: 0, nextRel: 0,
     evOn: 0, evT0: 0, evA: 1400, evX: 0, evRot: 0, evNF: 10, evMask: 0, evF1: 0, evF2: 0, evPin: 0, evRip: 0,
     rpn: 0, dpn: 0,
-    pa: 0, pb: 0,
+    pa: 0, pb: 0, bgN: 0, bgOn: 0,
   };
 }
 
@@ -444,6 +447,14 @@ export function update(dt, input, params) {
     ROWG[y] = 5 + (((32 + (BCG[0] >> 2)) * f2) >> 8);
     ROWB[y] = 10 + (((50 + (BCB[0] >> 2)) * f2) >> 8);
   }
+  // the backdrop drifts slowly, so a sixteenth of its rows is made each frame, all of them on the first
+  if (!st.bgOn) {
+    for (let k = 0; k < 8; k++) bgRows(k * 16);
+    st.bgOn = 1;
+  } else {
+    bgRows((st.bgN & 7) * 16);
+  }
+  st.bgN = (st.bgN + 1) | 0;
 }
 
 // one pixel of milk laid over what is there
@@ -540,7 +551,7 @@ function sphere(xq, yq, rq, ratio, a0, flip) {
       const nxn = (((px * 256 + 128 - xq) * invx) >> 16);
       const r2 = nxn * nxn + nyn * nyn;
       if (r2 >= 90000) continue;
-      const dist = isqrt(r2);
+      const dist = SQT[r2 >> 6];
       let ea = (((256 - dist) * rm) >> 8) + 128;
       if (ea <= 0) continue;
       if (ea > 256) ea = 256;
@@ -573,6 +584,16 @@ function bgAt(x, y) {
   CR = r > 255 ? 255 : r;
   CG = g > 255 ? 255 : g;
   CB = b > 255 ? 255 : b;
+}
+
+function bgRows(y0) {
+  for (let y = y0; y < y0 + 16; y++) {
+    for (let x = 0; x < W; x++) {
+      bgAt(x, y);
+      const i = (y * W + x) * 3;
+      BG[i] = CR; BG[i + 1] = CG; BG[i + 2] = CB;
+    }
+  }
 }
 
 export function draw(display, params) {
@@ -720,10 +741,12 @@ export function draw(display, params) {
     const age = (t - RPT[k]) | 0;
     if (RPA[k] <= 0 || age < 0 || age >= RPL[k]) continue;
     const rem = 256 - (((age * 256) / RPL[k]) | 0);
+    const am = (RPA[k] * ((rem * rem) >> 8)) >> 8;
+    if (am < 4) continue;
     AKX[na] = RPX[k] >> 8;
     AKY[na] = RPY[k] >> 8;
     ARK[na] = ((RPC[k] * age) / 16000) | 0;
-    AAM[na] = (RPA[k] * ((rem * rem) >> 8)) >> 8;
+    AAM[na] = am;
     na++;
   }
 
@@ -735,28 +758,44 @@ export function draw(display, params) {
         let dy = y - AKY[k];
         dy = dy < 0 ? -dy : dy;
         if (dy > 40) continue;
-        for (let x = 0; x < W; x++) {
-          let dx = x - AKX[k];
-          dx = dx < 0 ? -dx : dx;
-          if (dx > 63) continue;
-          const i = DT2[dy * 64 + dx] - ARK[k] + 64;
-          if (i >= 0 && i < 256) HR[x] += (WAV[i] * AAM[k]) >> 8;
+        // only the columns the ring's band reaches, a sixteen-LED stretch either side of the middle
+        const dyv = dy * 89;
+        const hi = ARK[k] + 191;
+        if (hi <= dyv) continue;
+        const lo = ARK[k] - 64;
+        let dxl = lo > dyv ? (isqrt(lo * lo - dyv * dyv) >> 4) - 1 : 0;
+        if (dxl < 0) dxl = 0;
+        const dxh = (isqrt(hi * hi - dyv * dyv) >> 4) + 1;
+        const am = AAM[k];
+        for (let s = 0; s < 2; s++) {
+          let xa = s ? AKX[k] + dxl : AKX[k] - dxh;
+          let xb = s ? AKX[k] + dxh : AKX[k] - dxl;
+          if (xa < 0) xa = 0;
+          if (xb > 63) xb = 63;
+          for (let x = xa; x <= xb; x++) {
+            let dx = x - AKX[k];
+            dx = dx < 0 ? -dx : dx;
+            const i = DT2[dy * 64 + dx] - ARK[k] + 64;
+            if (i >= 0 && i < 256) HR[x] += (WAV[i] * am) >> 8;
+          }
         }
       }
     }
     for (let x = 0; x < W; x++) {
       let r, g, b;
       if (!pool) {
-        bgAt(x, y);
-        r = CR; g = CG; b = CB;
+        const bi = (y * W + x) * 3;
+        r = BG[bi]; g = BG[bi + 1]; b = BG[bi + 2];
       } else {
         const h = HR[x];
-        bgAt(x, YM[y] + ((h * 5) >> 8));
+        let by = YM[y] + ((h * 5) >> 8);
+        by = by < 0 ? 0 : by > H - 1 ? H - 1 : by;
+        const bi = (by * W + x) * 3;
         const fr = FRS[y];
         const gain = 256 + ((h * 3) >> 2);
-        r = (((CR * fr) >> 8) * gain >> 8) + (((256 - fr) * 14) >> 8);
-        g = (((CG * fr) >> 8) * gain >> 8) + (((256 - fr) * 16) >> 8);
-        b = (((CB * fr) >> 8) * gain >> 8) + (((256 - fr) * 24) >> 8);
+        r = (((BG[bi] * fr) >> 8) * gain >> 8) + (((256 - fr) * 14) >> 8);
+        g = (((BG[bi + 1] * fr) >> 8) * gain >> 8) + (((256 - fr) * 16) >> 8);
+        b = (((BG[bi + 2] * fr) >> 8) * gain >> 8) + (((256 - fr) * 24) >> 8);
         const sl = x > 0 ? h - HR[x - 1] : 0;
         const hl = ((sl * -LX) >> 8) >> 1;
         if (hl > 0) { r += hl; g += hl; b += hl; }
