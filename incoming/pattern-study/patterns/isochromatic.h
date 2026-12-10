@@ -142,6 +142,12 @@ static void buildPalette() {
     r += ((8192 - r) * mix) >> 8;
     g += ((8192 - g) * mix) >> 8;
     b += ((8192 - b) * mix) >> 8;
+    // the first order is a bluish grey, which the panel's saturation turns cyan: pull the lowest retardations toward neutral
+    const int lo = d < 400 ? (((400 - d) * 160) / 400) : 0;
+    const int av = ((r + g + b) * 21845) >> 16;
+    r += ((av - r) * lo) >> 8;
+    g += ((av - g) * lo) >> 8;
+    b += ((av - b) * lo) >> 8;
     r = (r * 255) >> 14;
     g = (g * 255) >> 14;
     b = (b * 255) >> 14;
