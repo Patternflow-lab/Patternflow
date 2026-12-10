@@ -311,31 +311,32 @@ function buildTexture(st) {
   }
   const grsC = (hash(1, 1, s) & 127) * 256; // columns in Q8
   const baC = (hash(1, 2, s) & 127) * 256;
+  // the base level and texture strength at a latitude (tenths), blended across 1.9 degrees at band edges
+  const baseAt = (l) => {
+    const k = bandOf(l);
+    let base = BANDS[k + 2];
+    const bot = BANDS[k + 1];
+    const top = BANDS[k];
+    if (l - bot < 19 && k + 5 < BANDS.length) base += ((BANDS[k + 7] - base) * (((19 - (l - bot)) * 128) / 19 | 0)) >> 8;
+    if (top - l < 19 && k >= 5) base += ((BANDS[k - 3] - base) * (((19 - (top - l)) * 128) / 19 | 0)) >> 8;
+    return base;
+  };
   for (let r = 0; r < NLAT; r++) {
     const l = lat[r];
     const k = bandOf(l);
-    // blend the base toward the next band across the last 1.9 degrees so edges are not stairs
-    let base = BANDS[k + 2];
-    let amp = BANDS[k + 4];
-    const bot = BANDS[k + 1];
-    const top = BANDS[k];
-    if (l - bot < 19 && k + 5 < BANDS.length) {
-      const w = ((19 - (l - bot)) * 128) / 19 | 0;
-      base += ((BANDS[k + 7] - base) * w) >> 8;
-    }
-    if (top - l < 19 && k >= 5) {
-      const w = ((19 - (top - l)) * 128) / 19 | 0;
-      base += ((BANDS[k - 3] - base) * w) >> 8;
-    }
+    const amp = BANDS[k + 4];
     const cl = BANDS[k + 3];
     let sum = 0;
     for (let c = 0; c < NLON; c++) {
+      // the band edges wander a degree or two north and south along the belt
+      const lw = l + (((vn(c, r, 16, 6, s + 31) - 128) * 30) >> 7) + (((vn(c, r, 4, 2, s + 32) - 128) * 12) >> 7);
+      const base = baseAt(lw);
       let v;
       if (cl === POLAR) {
         v = base + (((vn(c, r, 8, 2, s + 11) - 128) * amp) >> 7) + (((vn(c, r, 4, 1, s + 12) - 128) * amp) >> 8);
       } else {
         // streaks: long in longitude, thin in latitude
-        v = base + (((vn(c, r, 16, 2, s + 13) - 128) * amp) >> 7) + (((vn(c, r, 8, 1, s + 14) - 128) * amp) >> 8);
+        v = base + (((vn(c, r, 16, 2, s + 13) - 128) * amp * 3) >> 8) + (((vn(c, r, 8, 1, s + 14) - 128) * amp) >> 7) + (((vn(c, r, 4, 1, s + 15) - 128) * amp) >> 7);
       }
       const c8 = c * 256;
       // the Red Spot and its pale hollow
@@ -438,7 +439,9 @@ export function setup(params) {
   for (let i = 0; i < 8; i++) rnd();
   st.seed = rnd() & 0xffff;
   buildTexture(st);
-  const rot0 = rnd();
+  // turn the planet so the Red Spot is just left of the middle, coming round
+  const grsC = (hash(1, 1, st.seed) & 127) * 256;
+  const rot0 = ((((-5097 - grsC * 2) & 65535) * 65536) + (rnd() & 4095)) >>> 0;
   for (let r = 0; r < NLAT; r++) st.acc[r] = rot0;
   // Io mid-transit with its shadow on the disc, Europa's shadow beside it, the outer two anywhere
   st.mth[0] = 53687091; // 4.5 degrees
