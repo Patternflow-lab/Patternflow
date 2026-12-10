@@ -116,6 +116,7 @@ const FLR = new Int32Array(TBL); // and along the radius
 const TIERK = new Uint8Array(TBL); // which terrace each radius cell falls in, 255 for sky
 const TIERF = new Uint8Array(TBL); // how far across it, or for the sky how far out
 const TTF = new Int32Array(32);
+const FTB = new Int32Array(TBL); // a terrace's face and lip together, by radius
 const CUR = new Int32Array(TBL); // how far each radius's cloud has slid round
 const RR = new Int32Array(256); // wall colour by brightness
 const RG = new Int32Array(256);
@@ -254,6 +255,8 @@ function newState() {
     gain: 256, vsc: 128,
     R16: 352,
     all: 1,
+    fb: new Uint32Array(W * H),
+    fbv: 0,
   };
 }
 
@@ -374,25 +377,32 @@ export function update(dt, input, params) {
   // a terrace table walked outward from the rim
   const w0 = 152 - ((ti * 128) >> 8);
   const cc = 52 - ((ti * 36) >> 8);
-  let kk = 0, lo = R16, wd = w0 + ((lo * cc) >> 8), hi = lo + wd;
+  // how far across a span a radius is, by one reciprocal a span instead of a division a radius
+  const invE = (16777216 / R16) | 0;
+  let kk = 0, lo = R16, wd = w0 + ((lo * cc) >> 8), hi = lo + wd, invW = (16777216 / wd) | 0;
   for (let rq = 0; rq < TBL; rq++) {
     const r16 = rq << 2;
     if (r16 < R16) {
       TIERK[rq] = 255;
-      TIERF[rq] = ((r16 << 8) / R16) | 0;
+      TIERF[rq] = (r16 * invE) >> 16;
     } else {
       while (r16 >= hi) {
         kk++;
         lo = hi;
         wd = w0 + ((lo * cc) >> 8);
         hi = lo + wd;
+        invW = (16777216 / wd) | 0;
       }
       TIERK[rq] = kk > 31 ? 31 : kk;
-      TIERF[rq] = (((r16 - lo) << 8) / wd) | 0;
+      TIERF[rq] = ((r16 - lo) * invW) >> 16;
     }
   }
   for (let k = 0; k < 32; k++) {
     TTF[k] = TT0[k] + ((SIN[((Math.imul(t, 900 + k * 173) >>> 16) + k * 97) & 1023] * 26) >> 14);
+  }
+  for (let rq = 0; rq < TBL; rq++) {
+    const k = TIERK[rq];
+    if (k !== 255) FTB[rq] = ((FACE[TIERF[rq]] * TTF[k]) >> 8) + ((LIP[TIERF[rq]] * (k === 0 ? 256 : 128)) >> 8);
   }
   // each radius's cloud sloshes round a little, the far wall against the near
   const cph = Math.imul(t, 1100) >>> 16;
@@ -439,11 +449,21 @@ export function draw(display, params) {
   const eve = st.eve;
   const voff = (st.tms * 2) >>> 10; // the cloud climbs outward a cell every half second
   const vsc = st.vsc;
+  // half the LEDs are shaded a frame, in a checkerboard that swaps; the rest keep last frame's colour
+  const par = st.fc & 1;
+  const full = !st.fbv;
+  st.fbv = 1;
+  const fb = st.fb;
   for (let y = 0; y < H; y++) {
     const dyy = y * 16 + 8 - sy;
     const dy2 = dyy * dyy;
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
+      if (!full && ((x + y + par) & 1)) {
+        const c0 = fb[i];
+        if (c0) display.setPixel(x, y, c0 & 255, (c0 >> 8) & 255, c0 >> 16);
+        continue;
+      }
       const rho = RHO[i];
       const w = (PHI[i] - roll10) & 1023;
       const j = w >> 1;
@@ -481,15 +501,12 @@ export function draw(display, params) {
         }
       } else {
         const e = EXPO[j];
-        let b = (FACE[f] * TTF[k]) >> 8;
-        b = (b * (130 + (h >> 1))) >> 8;
+        let b = (FTB[rq] * (130 + (h >> 1))) >> 8;
         b += (((gr - 128) * LR[j] + (gt - 128) * LT[j]) >> 5);
         // rain hangs in shafts down the far wall
         const sw = rq < 100 ? 0 : rq > 240 ? 80 : ((rq - 100) * 80) / 140 | 0;
         b = (b * (256 - ((STK[w >> 2] * sw) >> 8))) >> 8;
         b = (b * e) >> 8;
-        const lp = (LIP[f] * (150 + (h >> 1))) >> 8;
-        b += ((lp * e) >> 8) * (k === 0 ? 2 : 1) >> 1;
         if (k === 0) b += (RIMG[j] * LIP[f]) >> 8;
         b = 30 + (((b > 0 ? b : 0) * DEP[rq]) >> 8);
         if (eve) {
@@ -517,7 +534,11 @@ export function draw(display, params) {
         }
       }
       const m = r > g2 ? (r > b2 ? r : b2) : g2 > b2 ? g2 : b2;
-      if (m >= 8) display.setPixel(x, y, r > 255 ? 255 : r < 0 ? 0 : r, g2 > 255 ? 255 : g2 < 0 ? 0 : g2, b2 > 255 ? 255 : b2 < 0 ? 0 : b2);
+      if (m >= 8) {
+        const cr = r > 255 ? 255 : r < 0 ? 0 : r, cg = g2 > 255 ? 255 : g2 < 0 ? 0 : g2, cb = b2 > 255 ? 255 : b2 < 0 ? 0 : b2;
+        fb[i] = cr | (cg << 8) | (cb << 16);
+        display.setPixel(x, y, cr, cg, cb);
+      } else fb[i] = 0;
     }
   }
 }
