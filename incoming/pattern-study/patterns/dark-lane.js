@@ -114,9 +114,13 @@ for (let j = 0; j < 256; j++) {
   TTB[j] = EX[Math.min(1023, (tq * 9) >> 2)] >> 8;
 }
 
-// the tone curve: 255 (1 - e^-(v/260))
-const TM = new Int32Array(1024);
-for (let i = 0; i < 1024; i++) TM[i] = (255 * (65536 - EX[Math.min(1023, (i * 63) >> 8)])) >> 16;
+// the tone curve: 293 v / (v + 299), held at 255. It starts as steep as an exponential would and keeps a long shoulder,
+// so a face the beam is pointing at does not burn out to a flat white
+const TM = new Int32Array(2048);
+for (let i = 0; i < 2048; i++) {
+  const v = Math.floor((293 * i) / (i + 299));
+  TM[i] = v > 255 ? 255 : v;
+}
 
 // the beam round the star by angle off its axis, 256 steps a turn: a broad lobe, a narrow one, and a ray's, Q8
 const BM1 = new Int32Array(256);
@@ -429,7 +433,7 @@ function nebulaRow(display, BRB, y, xa, xb) {
     const vb = BRB[(ro + x) * 2 + 1];
     if ((vr | vb) === 0) continue;
     const vg = (vr * 150 + vb * 106) >> 8;
-    display.setPixel(x, y, TM[vr > 1023 ? 1023 : vr], TM[vg > 1023 ? 1023 : vg], TM[vb > 1023 ? 1023 : vb]);
+    display.setPixel(x, y, TM[vr > 2047 ? 2047 : vr], TM[vg > 2047 ? 2047 : vg], TM[vb > 2047 ? 2047 : vb]);
   }
 }
 
@@ -727,9 +731,9 @@ export function draw(display, params) {
       let b = 0;
       if ((vr | vb) !== 0) {
         const vg = (vr * 150 + vb * 106) >> 8;
-        r = TM[vr > 1023 ? 1023 : vr];
-        g = TM[vg > 1023 ? 1023 : vg];
-        b = TM[vb > 1023 ? 1023 : vb];
+        r = TM[vr > 2047 ? 2047 : vr];
+        g = TM[vg > 2047 ? 2047 : vg];
+        b = TM[vb > 2047 ? 2047 : vb];
       }
       if (jv > 0 && x >= jl && x < jl + 6) {
         let dx = x * 16 + 8 - jx16;

@@ -72,7 +72,7 @@ static int16_t ASN[1025];
 static int16_t PH[256];
 static int16_t TTR[256];  // 256 where nothing is in the way
 static int16_t TTB[256];
-static uint8_t TM[1024];
+static uint8_t TM[2048];
 static int16_t BM1[256];
 static int16_t BM2[256];
 static int16_t BM3[256];
@@ -226,10 +226,11 @@ static void buildTables() {
     TTR[j] = (int16_t)(EX[tq > 1023 ? 1023 : tq] >> 8);
     TTB[j] = (int16_t)(EX[tb > 1023 ? 1023 : tb] >> 8);
   }
-  // the tone curve
-  for (int i = 0; i < 1024; i++) {
-    const int e = (i * 63) >> 8;
-    TM[i] = (uint8_t)((255 * (65536 - EX[e > 1023 ? 1023 : e])) >> 16);
+  // the tone curve: 293 v / (v + 299), held at 255. It starts as steep as an exponential would and keeps a long
+  // shoulder, so a face the beam is pointing at does not burn out to a flat white
+  for (int i = 0; i < 2048; i++) {
+    const int v = (293 * i) / (i + 299);
+    TM[i] = (uint8_t)(v > 255 ? 255 : v);
   }
   // the beam round the star by angle off its axis: a broad lobe, a narrow one, and a ray's
   for (int i = 0; i < 256; i++) {
@@ -523,7 +524,7 @@ static inline void nebulaRow(int y, int xa, int xb) {
     const int vb = p[1];
     if ((vr | vb) == 0) continue;
     const int vg = (vr * 150 + vb * 106) >> 8;
-    PFCanvas::setPixel(x, y, TM[vr > 1023 ? 1023 : vr], TM[vg > 1023 ? 1023 : vg], TM[vb > 1023 ? 1023 : vb]);
+    PFCanvas::setPixel(x, y, TM[vr > 2047 ? 2047 : vr], TM[vg > 2047 ? 2047 : vg], TM[vb > 2047 ? 2047 : vb]);
   }
 }
 
@@ -830,9 +831,9 @@ void draw() {
       int b = 0;
       if ((vr | vb) != 0) {
         const int vg = (vr * 150 + vb * 106) >> 8;
-        r = TM[vr > 1023 ? 1023 : vr];
-        g = TM[vg > 1023 ? 1023 : vg];
-        b = TM[vb > 1023 ? 1023 : vb];
+        r = TM[vr > 2047 ? 2047 : vr];
+        g = TM[vg > 2047 ? 2047 : vg];
+        b = TM[vb > 2047 ? 2047 : vb];
       }
       if (jv > 0 && x >= jl && x < jl + 6) {
         int dx = x * 16 + 8 - jx16;
