@@ -396,7 +396,7 @@ export function update(dt, input, params) {
   const hz = st.hzS + 1024 + ((SIN[phase(t, 107)] * 350) >> 14) + ((wash * 600) >> 8); // 0..2048 and more in a hit
   const hzc = hz > 2300 ? 2300 : hz;
   const hg = SIN[phase(t, 777)];
-  const hs = hg < -6000 ? 128 - ((((-hg - 6000) * 118) / 10384) | 0) : 128; // how far the partner hue sits from the main
+  const hs = hg < -6000 ? 114 - ((((-hg - 6000) * 104) / 10384) | 0) : 114; // how far the partner hue sits from the main
   const hbase = (((st.huS * 256) >> 10) + 150) & 255;
   let aim = st.aimS + ((SIN[phase(t, 211)] * 420) >> 14) + st.rwC[0];
   if (aim > 1024) aim = 1024;
@@ -521,13 +521,13 @@ export function update(dt, input, params) {
       // the spot
       st.spx[b] = txj;
       st.spy[b] = tyq;
-      const rx = (back ? 400 : 600) + (p >> 3) + (hzc >> 2);
+      const rx = (back ? 500 : 760) + (p >> 3) + (hzc >> 2);
       st.srx[b] = rx;
       st.sry[b] = (rx * 88) >> 8;
       st.six[b] = ((32 << 16) / rx) | 0;
       st.siy[b] = ((32 << 16) / st.sry[b]) | 0;
-      st.sxl[b] = ((rx * 9) / 5) | 0;
-      st.syl[b] = ((st.sry[b] * 9) / 5) | 0;
+      st.sxl[b] = ((rx * 8) / 5) | 0;
+      st.syl[b] = ((st.sry[b] * 8) / 5) | 0;
       st.spa[b] = (ba * 300) >> 8;
     }
   }
@@ -624,7 +624,7 @@ export function draw(display, params) {
       // the skirt of lit smoke, in blocks two lights wide, on every fourth row
       if (!ev || b >= NB) continue;
       const wsq = (hqe * st.sk[b]) >> 8;
-      const ws = wsq > 1792 ? 1792 : wsq;
+      const ws = wsq > 1408 ? 1408 : wsq;
       const inv2 = INV8[ws >> 3];
       const rs = (ws * 53) >> 5;
       let pa = (xc - rs) >> 9;
@@ -669,7 +669,7 @@ export function draw(display, params) {
         const uu = (((x * 256 + 128 - sx) * ix) >> 16);
         const r2 = uu * uu + v2;
         const idx = r2 >> 3;
-        if (idx > 410) continue;
+        if (idx > 330) continue;
         const a = (pa * SPOT[idx]) >> 8;
         rr[x] += (a * cr) >> 8;
         gg[x] += (a * cg) >> 8;

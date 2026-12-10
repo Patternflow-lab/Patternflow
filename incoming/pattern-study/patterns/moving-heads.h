@@ -371,7 +371,7 @@ void update(float dt, const InputFrame& input) {
   const int hz = hzS + 1024 + ((SIN[phase(t, 107u)] * 350) >> 14) + ((wash * 600) >> 8);  // 0..2048 and more in a hit
   const int hzc = hz > 2300 ? 2300 : hz;
   const int hg = SIN[phase(t, 777u)];
-  const int hs = hg < -6000 ? 128 - (((-hg - 6000) * 118) / 10384) : 128;  // how far the partner hue sits from the main
+  const int hs = hg < -6000 ? 114 - (((-hg - 6000) * 104) / 10384) : 114;  // how far the partner hue sits from the main
   const int hbase = (((huS * 256) >> 10) + 150) & 255;
   int aim = aimS + ((SIN[phase(t, 211u)] * 420) >> 14) + rwC[0];
   if (aim > 1024) aim = 1024;
@@ -490,13 +490,13 @@ void update(float dt, const InputFrame& input) {
       // the spot
       spx[b] = txj;
       spy[b] = tyq;
-      const int rx = (back ? 400 : 600) + (p >> 3) + (hzc >> 2);
+      const int rx = (back ? 500 : 760) + (p >> 3) + (hzc >> 2);
       srx[b] = rx;
       sry[b] = (rx * 88) >> 8;
       six[b] = (32 << 16) / rx;
       siy[b] = (32 << 16) / sry[b];
-      sxl[b] = (rx * 9) / 5;
-      syl[b] = (sry[b] * 9) / 5;
+      sxl[b] = (rx * 8) / 5;
+      syl[b] = (sry[b] * 8) / 5;
       spa[b] = (ba * 300) >> 8;
     }
   }
@@ -584,7 +584,7 @@ void draw() {
       // the skirt of lit smoke, in blocks two lights wide, on every fourth row
       if (!ev || b >= NB) continue;
       const int wsq = (hqe * sk[b]) >> 8;
-      const int ws = wsq > 1792 ? 1792 : wsq;
+      const int ws = wsq > 1408 ? 1408 : wsq;
       const int inv2 = INV8[ws >> 3];
       const int rs = (ws * 53) >> 5;
       int pa = (xc - rs) >> 9;
@@ -629,7 +629,7 @@ void draw() {
         const int uu = ((x * 256 + 128 - sx) * ix) >> 16;
         const int r2 = uu * uu + v2;
         const int idx = r2 >> 3;
-        if (idx > 410) continue;
+        if (idx > 330) continue;
         const int a = (pa * SPOT[idx]) >> 8;
         rr[x] += (a * cr) >> 8;
         gg[x] += (a * cg) >> 8;
