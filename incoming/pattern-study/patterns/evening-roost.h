@@ -99,7 +99,7 @@ static int16_t HALO[1600];  // the glow round it, 40 LEDs across, from MX - 10, 
 static int16_t ALP[64];     // how much of the light one bird takes out, by depth
 static int16_t WBK[64];     // a bird's footprint: four taps a side that sum to 256, at 16 positions
 static int16_t ENV[1024];   // the body's taper
-static uint8_t PUL[240];    // a falcon's fright in time, 10 ms steps
+static uint8_t PUL[320];    // a falcon's fright in time, 10 ms steps
 
 // the clouds: six bands lit from below
 static const int CLY[6] = {16, 30, 44, 58, 72, 86};
@@ -250,8 +250,8 @@ static void buildTables() {
     WBK[k * 4 + 3] = (int16_t)(256 - WBK[k * 4] - WBK[k * 4 + 1] - WBK[k * 4 + 2]);
   }
   for (int s = 0; s < 1024; s++) ENV[s] = (int16_t)(isqrt(4 * s * (1023 - s)) >> 2);
-  for (int i = 0; i < 240; i++) {
-    const int p = i < 20 ? ((i * 255) / 20) : (((239 - i) * 255) / 219);
+  for (int i = 0; i < 320; i++) {
+    const int p = i < 20 ? ((i * 255) / 20) : (((319 - i) * 255) / 299);
     const int q = (p * (512 - p)) >> 8;
     PUL[i] = (uint8_t)(q > 255 ? 255 : q);
   }
@@ -373,7 +373,7 @@ void draw() {
   const int wamp = (wampb * CEN[5]) >> 8;
   const int wk = (wkb * CEN[11]) >> 8;
   const int lenq = (lenb * CEN[4]) >> 8;
-  const int rk = (rkb * CEN[14]) >> 8;
+  const int rk = (((rkb * CEN[14]) >> 8) * (320 - ((nvb * 64) >> 8))) >> 8;
   const int dens = 10 + ((nvb * 360) >> 8);
   const int ef = efb;
   const int breath = 30 + ((nvb * 200) >> 8);
@@ -406,8 +406,8 @@ void draw() {
     int alarm = 0, push = 0, pushy = 0;
     for (int e = 0; e < 2; e++) {
       const int ds = s > evS[e] ? s - evS[e] : evS[e] - s;
-      const int u = (e == 0 ? e0 : e1) - 1100 - ds * 2;
-      if (u >= 0 && u < 2400) {
+      const int u = (e == 0 ? e0 : e1) - 1100 - ((ds * 3) >> 1);
+      if (u >= 0 && u < 3200) {
         const int a = (PUL[u / 10] * ef) >> 8;
         if (a > alarm) alarm = a;
         push += a * evNX[e];

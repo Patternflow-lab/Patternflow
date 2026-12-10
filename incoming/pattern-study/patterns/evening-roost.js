@@ -165,10 +165,10 @@ for (let k = 0; k < 16; k++) {
 // the body is thickest in the middle and tapers to both ends: 0..255 along 1024 steps
 const ENV = new Int32Array(1024);
 for (let s = 0; s < 1024; s++) ENV[s] = isqrt(4 * s * (1023 - s)) >> 2;
-// the fright's shape in time: a quick rise and a slow fall, 240 steps of 10 ms
-const PUL = new Int32Array(240);
-for (let i = 0; i < 240; i++) {
-  const p = i < 20 ? ((i * 255) / 20) | 0 : (((239 - i) * 255) / 219) | 0;
+// the fright's shape in time: a quick rise and a slow fall, 320 steps of 10 ms
+const PUL = new Int32Array(320);
+for (let i = 0; i < 320; i++) {
+  const p = i < 20 ? ((i * 255) / 20) | 0 : (((319 - i) * 255) / 299) | 0;
   const q = (p * (512 - p)) >> 8;
   PUL[i] = q > 255 ? 255 : q;
 }
@@ -345,7 +345,7 @@ export function draw(display, params) {
   const wamp = (st.wamp * CEN[5]) >> 8;
   const wk = (st.wk * CEN[11]) >> 8;
   const lenq = (st.len * CEN[4]) >> 8;
-  const rk = (st.rk * CEN[14]) >> 8;
+  const rk = (((st.rk * CEN[14]) >> 8) * (320 - ((st.nv * 64) >> 8))) >> 8; // a flock that is hunted draws in
   const dens = 10 + ((st.nv * 360) >> 8); // how hard the density waves bunch the birds: the more the falcons, the more on edge
   const ef = st.ef;
   const breath = 30 + ((st.nv * 200) >> 8);
@@ -381,8 +381,8 @@ export function draw(display, params) {
     // the fright: a bird is reached a while after the one the falcon was after
     let alarm = 0, push = 0, pushy = 0;
     for (let e = 0; e < 2; e++) {
-      const u = (e === 0 ? e0 : e1) - 1100 - Math.abs(s - st.evS[e]) * 2;
-      if (u >= 0 && u < 2400) {
+      const u = (e === 0 ? e0 : e1) - 1100 - ((Math.abs(s - st.evS[e]) * 3) >> 1);
+      if (u >= 0 && u < 3200) {
         const a = (PUL[(u / 10) | 0] * ef) >> 8;
         if (a > alarm) alarm = a;
         push += a * st.evNX[e];
