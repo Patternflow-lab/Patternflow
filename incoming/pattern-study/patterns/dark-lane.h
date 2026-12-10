@@ -259,7 +259,7 @@ static void buildTables() {
       f = (f * (((e * e) >> 8) * (768 - 2 * e))) >> 16;
     }
     BS[i] = (int16_t)f;
-    WB[i] = (int16_t)(60 + ((s12 * 460) >> 12));
+    WB[i] = (int16_t)(60 + ((s12 * 700) >> 12));  // amber by the lane, white a quarter of the way up, blue above
   }
   RCL[0] = 0;
   for (int i = 1; i < 256; i++) RCL[i] = 65536 / i;

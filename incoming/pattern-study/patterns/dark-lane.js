@@ -160,7 +160,7 @@ for (let i = 0; i < NR; i++) {
     f = (f * (((e * e) >> 8) * (768 - 2 * e))) >> 16;
   }
   BS[i] = f;
-  WB[i] = 60 + ((s12 * 460) >> 12);
+  WB[i] = 60 + ((s12 * 700) >> 12); // amber by the lane, white a quarter of the way up, blue above: a face the beam has left is blue, not grey
 }
 
 // 65536 over a length in sixteenths of an LED, for spreading a strip of the surface over the rows it covers
