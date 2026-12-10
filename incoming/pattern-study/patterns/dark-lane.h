@@ -298,7 +298,7 @@ static void pickEpoch() {
   const uint32_t h2 = hashv(ep, 78, seedv);
   tdX = ((int)(h2 & 255u) - 128) * 6;
   tdY = ((int)((h2 >> 8) & 255u) - 128) * 5;
-  tdZ = ((int)((h2 >> 16) & 255u) - 128) * 5;
+  tdZ = ((int)((h2 >> 16) & 255u) - 128) * 2;
 }
 
 static void launch(int s, uint32_t t, int hot) {
@@ -558,7 +558,7 @@ void draw() {
   const int mulB = EX[fextb > 1023 ? 1023 : fextb] >> 8;
   const int farFace = sd < 0 ? 0 : 1;
   const int wbFar = (mulB * 256) / (mulR > 0 ? mulR : 1);
-  const int drift = (int)(t / 90u);
+  const int drift = (int)(t / 45u);
   const int reach = (2 * R * (td < 0 ? -td : td)) >> 12;
   const int smax = (R * (slope < 0 ? -slope : slope)) >> 12;
   bool pvalid = false;  // the ring before this one: was it drawn, and over which columns
@@ -601,9 +601,13 @@ void draw() {
     if (lagi > NL - 2) lagi = NL - 2;
     const int li = (lhead - lagi) & (NL - 1);
     const int ti = ((thead - (lagi >> 1)) & (NT - 1)) * NA;
-    int band = 256 + (((vn1((uint32_t)((i * 64 - drift) & 0xffffff), 360u, seedv + 9) - 128) * 110) >> 7);
-    if (band < 120) band = 120;
-    const int fr0 = (((BS[i] * r) >> 5) * band) >> 8;
+    // ripples in the surface climb outward, each face its own: a ring is brighter or darker by up to four tenths
+    int bandF[2];
+    bandF[0] = 256 + (((vn1((uint32_t)((i * 64 - drift) & 0xffffff), 360u, seedv + 9) - 128) * 110) >> 7);
+    if (bandF[0] < 120) bandF[0] = 120;
+    bandF[1] = 256 + (((vn1((uint32_t)((i * 64 - drift + 7000) & 0xffffff), 360u, seedv + 10) - 128) * 110) >> 7);
+    if (bandF[1] < 120) bandF[1] = 120;
+    const int fr0 = (BS[i] * r) >> 5;
     const int wb0 = (WB[i] * wbk) >> 8;
     const int lag = (rho * 450) >> 4;
     // is the whole ring clear of the lane's edge, so nothing of it is dimmed?
@@ -612,7 +616,7 @@ void draw() {
     int frlF[2];
     int wbF[2];
     for (int sg = 0; sg < 2; sg++) {
-      int frl = (fr0 * lh[sg * NL + li]) >> 8;
+      int frl = (((fr0 * bandF[sg]) >> 8) * lh[sg * NL + li]) >> 8;
       int wb = wb0;
       if (sg == farFace) {
         frl = (frl * mulR) >> 8;

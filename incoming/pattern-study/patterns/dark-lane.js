@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Tilt=-1..1, Flare=0..4, Dust=-1..1, Accretion=-1..1
 //
-// Knob 1: Tilt. How far you stand above the plane of the disk. At -1 you are exactly in it and the two bowls are equal; at 0 you are five degrees up, the upper bowl is the brighter and the lower one a thin sliver; at 1 you are twenty four degrees up, the bowl opens into ellipses, the star clears the rim as a hard point and the lower bowl is gone.
+// Knob 1: Tilt. How far you stand above the plane of the disk. At -1 you are exactly in it and the two bowls are equal; at 0 you are eight degrees up and the lower bowl is seen through the haze round the disk, a little dimmer and redder; at 1 you are twenty six degrees up, the bowl opens into ellipses, the star clears the rim as a hard point and the lower bowl is gone.
 // Knob 2: Flare. How steeply the disk's surface climbs. At 0 it is a flat dish and the bowls are thin bright slabs hugging the lane; at 2 the rim stands three quarters of a radius high; at 4 it stands as high as it is wide and the bowls are deep cones.
 // Knob 3: Dust. How much dust the disk holds. At -1 the lane is a few LEDs thick, its edge is soft and the star glows through it red; at 0 the lane takes a third of the bowl; at 1 it swallows more than half, the bowls are narrow rims and their inner edge is deep red.
 // Knob 4: Accretion. How hard the star is feeding. At -1 it shines evenly, the bowls are calm and the jet is a faint thread; at 0 one side of each bowl is lit by a broad beam that goes round in about fourteen seconds, flickers climb the walls and the jet carries knots; at 1 the beam is narrow and strong, bursts come often and the jet is bright and crowded.
@@ -229,7 +229,7 @@ function pickEpoch(st) {
   const h2 = hash(st.ep, 78, st.seed);
   st.tdX = ((h2 & 255) - 128) * 6; // Q4: +-3 LEDs
   st.tdY = (((h2 >>> 8) & 255) - 128) * 5; // +-2.5 LEDs
-  st.tdZ = (((h2 >>> 16) & 255) - 128) * 5; // zoom, +-15 percent
+  st.tdZ = (((h2 >>> 16) & 255) - 128) * 2; // zoom, +-6 percent
 }
 
 function launch(st, s, t, hot) {
@@ -473,7 +473,6 @@ export function draw(display, params) {
     }
   }
   const tx = st.tx;
-  // the brightness falls as the star comes into view, so the bowls are not washed out
   const R2 = R * R;
   for (let x = 0; x < W; x++) {
     const X = x * 16 + 8 - cx16;
@@ -488,7 +487,7 @@ export function draw(display, params) {
   const wbFar = Math.floor((mulB * 256) / (mulR > 0 ? mulR : 1));
   const yp = st.yp;
   const lh = st.lh;
-  const drift = Math.floor(t / 90);
+  const drift = Math.floor(t / 45);
   const reach = (2 * R * (td < 0 ? -td : td)) >> 12; // how much higher the far side of the disk lets a ray out
   const smax = (R * (slope < 0 ? -slope : slope)) >> 12;
   let pvalid = false; // the ring before this one: was it drawn, and over which columns
@@ -531,9 +530,12 @@ export function draw(display, params) {
     if (lagi > NL - 2) lagi = NL - 2;
     const li = (st.lhead - lagi) & (NL - 1);
     const ti = ((st.thead - (lagi >> 1)) & (NT - 1)) * NA;
-    let band = 256 + (((vn1((i * 64 - drift) & 0xffffff, 360, st.seed + 9) - 128) * 110) >> 7);
-    if (band < 120) band = 120;
-    const fr0 = (((BS[i] * r) >> 5) * band) >> 8;
+    // ripples in the surface climb outward, each face its own: a ring is brighter or darker by up to four tenths
+    let bandU = 256 + (((vn1((i * 64 - drift) & 0xffffff, 360, st.seed + 9) - 128) * 110) >> 7);
+    if (bandU < 120) bandU = 120;
+    let bandD = 256 + (((vn1((i * 64 - drift + 7000) & 0xffffff, 360, st.seed + 10) - 128) * 110) >> 7);
+    if (bandD < 120) bandD = 120;
+    const fr0 = (BS[i] * r) >> 5;
     const wb0 = (WB[i] * wbk) >> 8;
     const lag = (rho * 450) >> 4;
     // is the whole ring clear of the lane's edge, so nothing of it is dimmed?
@@ -570,7 +572,7 @@ export function draw(display, params) {
       for (let sg = 0; sg < 2; sg++) {
         const sgn = sg === 0 ? 1 : -1;
         const Yc = sg === 0 ? YcU : YcD;
-        let frl = (fr0 * lh[sg * NL + li]) >> 8;
+        let frl = (((fr0 * (sg === 0 ? bandU : bandD)) >> 8) * lh[sg * NL + li]) >> 8;
         let wb = wb0;
         if (sg === farFace) {
           frl = (frl * mulR) >> 8;
