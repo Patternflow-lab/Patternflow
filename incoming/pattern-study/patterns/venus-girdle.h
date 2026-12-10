@@ -369,48 +369,6 @@ void draw() {
       int hi = ((cxq + hm) >> 8) + 1;
       if (lo < 0) lo = 0;
       if (hi > W - 1) hi = W - 1;
-      const int fg = bhs < 1024 ? 190 + ((bhs * 66) >> 10) : 256 + ((bhs - 1024) >> 3);
-      const int fk = (((sheen * br) >> 8) * fg) >> 8;
-      const int gl = (spA[k] * br) >> 8;
-      const int fts = tsv;
-      const int strie = 256 + (SIN[(y * 91 + (int)(ph[o + 2] >> 22)) & 1023] >> 9);
-      int uq = ((lo << 8) + 128 - cxq) * ihm;
-      const int ustep = 256 * ihm;
-      for (int x = lo; x <= hi; x++, uq += ustep) {
-        const int us = uq >> 16;
-        const int u = us < 0 ? -us : us;
-        if (u > 255) continue;
-        int v = (FACE[u] * fk) >> 8;
-        v = (v * strie) >> 8;
-        v = (v * (200 + ((us * sgn) >> 2))) >> 8;
-        int rv = (v * (140 + fts)) >> 8;
-        int gv = (v * 165) >> 8;
-        int bv = (v * (256 - (fts >> 2))) >> 8;
-        if (gl > 0) {
-          const int spv = (gl * (256 - u)) >> 9;
-          rv += (spv * 200) >> 8;
-          gv += (spv * 210) >> 8;
-          bv += (spv * 255) >> 8;
-        }
-        rr[x] += rv;
-        gg[x] += gv;
-        bb[x] += bv;
-        if (al > 0 && u < 230) {
-          const int sk = (int)(hashv(x + y * 64, (int)(t >> 6), sd + r) & 1023u);
-          if (sk < ((al * 3) >> 2)) {
-            const int a2 = (br * (90 + (sk & 31) * 4)) >> 8;
-            rr[x] += (a2 * 20) >> 8;
-            gg[x] += (a2 * 230) >> 8;
-            bb[x] += (a2 * 190) >> 8;
-          }
-        }
-      }
-      const int xa = cxq + hq;
-      const int xo = cxq - hq;
-      const int hs = (int)(hashv(y >> 1, (int)(t >> 7), sd + r) & 255u);
-      const int spk = hs > 190 ? (hs - 190) * 3 : 0;
-      stroke(xo, 200 + ((aslope * 3) >> 3) + far * 150, 255, 150, 190, (((sheen * 120) >> 8) * br) >> 8);
-      if (spk > 0) stroke(xo - sgn * 560, 150 + far * 100, 255, 210, 230, (spk * br) >> 8);
       const int p = (y * 683) >> 11;
       const int psi = (int)((ph[o + 3] - (uint32_t)p * KB) >> 22) & 1023;
       const int pi = ((psi >> 2) + (SIN[thA[k]] >> 9)) & 255;
@@ -431,6 +389,62 @@ void draw() {
       const int gain = bhs < 1024 ? 110 + ((bhs * 146) >> 10) : 256 + (((bhs - 1024) * 184) >> 10);
       const int flv = 70 + ((((f4 * (256 - bw)) + (f1 * bw)) * 185) >> 16);
       const int amp = (((((((flv * (200 + (sheen >> 1))) >> 8) * br) >> 8) * pm) >> 8) * gain) >> 8;
+      const int fg = bhs < 1024 ? 190 + ((bhs * 66) >> 10) : 256 + ((bhs - 1024) >> 3);
+      const int fk = (((sheen * br) >> 8) * fg) >> 8;
+      const int gl = (spA[k] * br) >> 8;
+      const int fts = tsv;
+      const int strie = 256 + (SIN[(y * 91 + (int)(ph[o + 2] >> 22)) & 1023] >> 9);
+      const int spA = amp >> 2;
+      const int pkA = fk >> 2;
+      int uq = ((lo << 8) + 128 - cxq) * ihm;
+      const int ustep = 256 * ihm;
+      for (int x = lo; x <= hi; x++, uq += ustep) {
+        const int us = uq >> 16;
+        const int u = us < 0 ? -us : us;
+        if (u > 255) continue;
+        int v = (FACE[u] * fk) >> 8;
+        v = (v * strie) >> 8;
+        v = (v * (200 + ((us * sgn) >> 2))) >> 8;
+        int rv = (v * (140 + fts)) >> 8;
+        int gv = (v * 165) >> 8;
+        int bv = (v * (256 - (fts >> 2))) >> 8;
+        if (gl > 0) {
+          const int spv = (gl * (256 - u)) >> 9;
+          rv += (spv * 200) >> 8;
+          gv += (spv * 210) >> 8;
+          bv += (spv * 255) >> 8;
+        }
+        const int tt = us * sgn;
+        if (tt > 0) {
+          const int ski = (spA * ((tt * tt) >> 8)) >> 8;
+          rv += (cr * ski) >> 8;
+          gv += (cg * ski) >> 8;
+          bv += (cb2 * ski) >> 8;
+        } else {
+          const int ski = (pkA * ((tt * tt) >> 8)) >> 8;
+          rv += (255 * ski) >> 8;
+          gv += (150 * ski) >> 8;
+          bv += (190 * ski) >> 8;
+        }
+        rr[x] += rv;
+        gg[x] += gv;
+        bb[x] += bv;
+        if (al > 0 && u < 230) {
+          const int sk = (int)(hashv(x + y * 64, (int)(t >> 6), sd + r) & 1023u);
+          if (sk < ((al * 3) >> 2)) {
+            const int a2 = (br * (90 + (sk & 31) * 4)) >> 8;
+            rr[x] += (a2 * 20) >> 8;
+            gg[x] += (a2 * 230) >> 8;
+            bb[x] += (a2 * 190) >> 8;
+          }
+        }
+      }
+      const int xa = cxq + hq;
+      const int xo = cxq - hq;
+      const int hs = (int)(hashv(y >> 1, (int)(t >> 7), sd + r) & 255u);
+      const int spk = hs > 190 ? (hs - 190) * 3 : 0;
+      stroke(xo, 200 + ((aslope * 3) >> 3) + far * 150, 255, 150, 190, (((sheen * 120) >> 8) * br) >> 8);
+      if (spk > 0) stroke(xo - sgn * 560, 150 + far * 100, 255, 210, 230, (spk * br) >> 8);
       const int lc = 250 + ((aslope * 3) >> 3) + far * 160 + (bhs > 1024 ? (bhs - 1024) >> 3 : 0);
       stroke(xa, lc, cr, cg, cb2, amp);
       stroke(xa, 200, 210, 215, 255, ((sheen * br) >> 8) >> 2);

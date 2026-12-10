@@ -345,55 +345,6 @@ export function draw(display, params) {
       const slope = (st.cx[k + 1] - st.cx[k - 1] + st.hq[k + 1] - st.hq[k - 1]) >> 1;
       const aslope = slope < 0 ? -slope : slope;
       const sgn = hq < 0 ? -1 : 1;
-      // the glass between the edges
-      let lo = ((cxq - hm) >> 8) - 1;
-      let hi = ((cxq + hm) >> 8) + 1;
-      if (lo < 0) lo = 0;
-      if (hi > W - 1) hi = W - 1;
-      const fg = bhs < 1024 ? 190 + ((bhs * 66) >> 10) : 256 + ((bhs - 1024) >> 3);
-      const fk = (((sheen * br) >> 8) * fg) >> 8;
-      const gl = (st.sp[k] * br) >> 8;
-      const fts = st.ts;
-      const strie = 256 + (SIN[(y * 91 + (st.ph[o + 2] >>> 22)) & 1023] >> 9);
-      let uq = ((lo << 8) + 128 - cxq) * ihm;
-      const ustep = 256 * ihm;
-      for (let x = lo; x <= hi; x++, uq += ustep) {
-        const us = uq >> 16;
-        const u = us < 0 ? -us : us;
-        if (u > 255) continue;
-        let v = (FACE[u] * fk) >> 8;
-        v = (v * strie) >> 8;
-        v = (v * (200 + ((us * sgn) >> 2))) >> 8;
-        let rv = (v * (140 + fts)) >> 8;
-        let gv = (v * 165) >> 8;
-        let bv = (v * (256 - (fts >> 2))) >> 8;
-        if (gl > 0) {
-          const spv = (gl * (256 - u)) >> 9;
-          rv += (spv * 200) >> 8;
-          gv += (spv * 210) >> 8;
-          bv += (spv * 255) >> 8;
-        }
-        rr[x] += rv;
-        gg[x] += gv;
-        bb[x] += bv;
-        // specks of cold light in the glass when the animal is disturbed
-        if (al > 0 && u < 230) {
-          const sk = hash(x + y * 64, t >>> 6, sd + r) & 1023;
-          if (sk < ((al * 3) >> 2)) {
-            const a2 = (br * (90 + (sk & 31) * 4)) >> 8;
-            rr[x] += (a2 * 20) >> 8;
-            gg[x] += (a2 * 230) >> 8;
-            bb[x] += (a2 * 190) >> 8;
-          }
-        }
-      }
-      const xa = cxq + hq;
-      const xo = cxq - hq;
-      // the oral edge, warm, with a fringe of sparkles
-      const hs = hash(y >> 1, t >>> 7, sd + r) & 255;
-      const spk = hs > 190 ? (hs - 190) * 3 : 0;
-      stroke(xo, 200 + ((aslope * 3) >> 3) + far * 150, 255, 150, 190, (((sheen * 120) >> 8) * br) >> 8);
-      if (spk > 0) stroke(xo - sgn * 560, 150 + far * 100, 255, 210, 230, (spk * br) >> 8);
       // the comb row: a core, a halo and a second row inside it
       const p = (y * 683) >> 11;
       const psi = ((st.ph[o + 3] - Math.imul(p, KB)) >>> 22) & 1023;
@@ -416,6 +367,70 @@ export function draw(display, params) {
       const gain = bhs < 1024 ? 110 + ((bhs * 146) >> 10) : 256 + (((bhs - 1024) * 184) >> 10);
       const flv = 70 + ((((f4 * (256 - bw)) + (f1 * bw)) * 185) >> 16);
       const amp = (((((((flv * (200 + (sheen >> 1))) >> 8) * br) >> 8) * pm) >> 8) * gain) >> 8;
+      // the glass between the edges
+      let lo = ((cxq - hm) >> 8) - 1;
+      let hi = ((cxq + hm) >> 8) + 1;
+      if (lo < 0) lo = 0;
+      if (hi > W - 1) hi = W - 1;
+      const fg = bhs < 1024 ? 190 + ((bhs * 66) >> 10) : 256 + ((bhs - 1024) >> 3);
+      const fk = (((sheen * br) >> 8) * fg) >> 8;
+      const gl = (st.sp[k] * br) >> 8;
+      const fts = st.ts;
+      const strie = 256 + (SIN[(y * 91 + (st.ph[o + 2] >>> 22)) & 1023] >> 9);
+      const spA = amp >> 2;
+      const pkA = fk >> 2;
+      let uq = ((lo << 8) + 128 - cxq) * ihm;
+      const ustep = 256 * ihm;
+      for (let x = lo; x <= hi; x++, uq += ustep) {
+        const us = uq >> 16;
+        const u = us < 0 ? -us : us;
+        if (u > 255) continue;
+        let v = (FACE[u] * fk) >> 8;
+        v = (v * strie) >> 8;
+        v = (v * (200 + ((us * sgn) >> 2))) >> 8;
+        let rv = (v * (140 + fts)) >> 8;
+        let gv = (v * 165) >> 8;
+        let bv = (v * (256 - (fts >> 2))) >> 8;
+        if (gl > 0) {
+          const spv = (gl * (256 - u)) >> 9;
+          rv += (spv * 200) >> 8;
+          gv += (spv * 210) >> 8;
+          bv += (spv * 255) >> 8;
+        }
+        // the comb's light spills into the glass on its own side, a pale pink fills the oral side
+        const tt = us * sgn;
+        if (tt > 0) {
+          const ski = (spA * ((tt * tt) >> 8)) >> 8;
+          rv += (cr * ski) >> 8;
+          gv += (cg * ski) >> 8;
+          bv += (cb2 * ski) >> 8;
+        } else {
+          const ski = (pkA * ((tt * tt) >> 8)) >> 8;
+          rv += (255 * ski) >> 8;
+          gv += (150 * ski) >> 8;
+          bv += (190 * ski) >> 8;
+        }
+        rr[x] += rv;
+        gg[x] += gv;
+        bb[x] += bv;
+        // specks of cold light in the glass when the animal is disturbed
+        if (al > 0 && u < 230) {
+          const sk = hash(x + y * 64, t >>> 6, sd + r) & 1023;
+          if (sk < ((al * 3) >> 2)) {
+            const a2 = (br * (90 + (sk & 31) * 4)) >> 8;
+            rr[x] += (a2 * 20) >> 8;
+            gg[x] += (a2 * 230) >> 8;
+            bb[x] += (a2 * 190) >> 8;
+          }
+        }
+      }
+      const xa = cxq + hq;
+      const xo = cxq - hq;
+      // the oral edge, warm, with a fringe of sparkles
+      const hs = hash(y >> 1, t >>> 7, sd + r) & 255;
+      const spk = hs > 190 ? (hs - 190) * 3 : 0;
+      stroke(xo, 200 + ((aslope * 3) >> 3) + far * 150, 255, 150, 190, (((sheen * 120) >> 8) * br) >> 8);
+      if (spk > 0) stroke(xo - sgn * 560, 150 + far * 100, 255, 210, 230, (spk * br) >> 8);
       const lc = 250 + ((aslope * 3) >> 3) + far * 160 + (bhs > 1024 ? (bhs - 1024) >> 3 : 0);
       stroke(xa, lc, cr, cg, cb2, amp);
       stroke(xa, 200, 210, 215, 255, ((sheen * br) >> 8) >> 2);
