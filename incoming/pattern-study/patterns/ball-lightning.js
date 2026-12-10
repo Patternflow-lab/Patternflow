@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Ball Lightning
 // Family:  discharge
-// Idea:    A ball of light drifts between the trunks of a dark pine wood on a misty night, and because it is a real lamp in real fog every trunk it passes is lit on the side that faces it, the mist round it glows in a halo that thins with the mist, the wet ground holds its reflection, and it wanders, hangs, darts and flares as the knobs ask.
+// Idea:    A ball of light drifts between the trunks of a dark pine wood on a misty night, and because it is a real lamp in real fog every trunk it passes is lit on the side that faces it, the mist round it glows in a halo that thins with the mist and drifts in banks, the wet ground holds its reflection, and it wanders, hangs, darts and flares as the knobs ask.
 // Author:  patternflow-lab
 // Date:    2026-12-10
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -14,7 +14,7 @@
 // Knob 1: Roam. How the ball moves. At -1 it hangs and bobs near where it is; at 0 it drifts on slow arcs between the trunks; at 1 it darts, stops and darts again across the whole depth of the wood.
 // Knob 2: Mist. How thick the air is. At 0 the air is clear, the trunks are crisp and the light reaches far; at 2 there is a haze round the ball; at 4 the mist is dense and the ball sits in a wide glow that hides everything past a few metres.
 // Knob 3: Charge. How much energy the ball holds. At -1 it is a small dull red ember that barely lights anything; at 0 an orange ball; at 1 a big white-blue ball that flares and spits.
-// Knob 4: Grove. How crowded the wood is. At -1 a dozen trunks stand far apart; at 0 the wood is middling; at 1 forty trunks crowd the view.
+// Knob 4: Grove. How crowded the wood is. At -1 a dozen thin trunks stand far apart; at 0 the wood is middling; at 1 forty thick trunks crowd the view.
 
 const W = 64;
 const H = 128;
@@ -403,11 +403,16 @@ export function update(dt, input, params) {
     wy = wy < -vmax ? -vmax : wy > vmax ? vmax : wy;
     wz = wz < -vmax ? -vmax : wz > vmax ? vmax : wz;
     st.vx += (wx - st.vx) >> 5;
-    st.vy += (wy - st.vy) >> 5;
+    st.vy += (wy - st.vy + 16) >> 5; // rounded to nearest: floored, a hovering ball kept a small downward speed it never shed
     st.vz += (wz - st.vz) >> 5;
     st.lx += st.vx * 8;
     st.ly += st.vy * 8;
     st.lz += st.vz * 8;
+    // the floor, in case a dart or a bob takes the ball down to the ground
+    if (st.ly < ((8 - HC) << 12)) {
+      st.ly = (8 - HC) << 12;
+      if (st.vy < 0) st.vy = 0;
+    }
     // keep out of the trunks: a ball that would sit inside one is set on the edge of the ring round it, and slides
     for (let j = 0; j < st.nact; j++) {
       const rmin = TRR[j] + 8;

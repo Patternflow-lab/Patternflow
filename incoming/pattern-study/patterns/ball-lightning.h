@@ -15,13 +15,17 @@
 // 64 by 64 value noise) and puts the forty trunks in the wood. When Grove or
 // Mist moves a step, the nearest trunk on each of the 64 columns is found
 // again by an exact integer cylinder hit, and the mist tables are cut again.
-// A frame then lights each LED from the ball with a few table reads: the face
-// it lands on (trunk, ground or open air), the lamp's light on that face, the
+// A frame lights one LED in three, on a slanted lattice that steps along each
+// frame, and shows the other two thirds as they were; it lights every LED on
+// the first frame, while a flare, a hiss or the stroke is up, in a box round
+// the ball and wherever a spark or the arc is. A lit LED reads the face it
+// lands on (trunk, ground or open air), the lamp's light on that face, the
 // haze round the lamp, the sphere with its turning plasma, the ground's wet
-// reflection of it, the moon's glow and the stroke. No libm call runs after
-// setup() and nothing is allocated; the two 8 KB maps the sparks and the
-// stroke go into come from PFMem in setup(). The clocks are 32-bit integers
-// that wrap by themselves.
+// reflection of it, the moon's glow behind the drifting banks of mist, and the
+// stroke, with a few table reads each. No libm call runs after setup() and
+// nothing is allocated. PFMem gives 48 KB in setup() (the spark map 8, the
+// stroke map 8 and the last colours 32) and the statics come to 29.0 KB. The
+// clocks are 32-bit integers that wrap by themselves.
 
 #pragma once
 #include <Arduino.h>
@@ -547,11 +551,16 @@ void update(float dt, const InputFrame& input) {
     wy = wy < -vmax ? -vmax : wy > vmax ? vmax : wy;
     wz = wz < -vmax ? -vmax : wz > vmax ? vmax : wz;
     vx_ += (wx - vx_) >> 5;
-    vy_ += (wy - vy_) >> 5;
+    vy_ += (wy - vy_ + 16) >> 5;  // rounded to nearest: floored, a hovering ball kept a small downward speed it never shed
     vz_ += (wz - vz_) >> 5;
     lx_ += vx_ * 8;
     ly_ += vy_ * 8;
     lz_ += vz_ * 8;
+    // the floor, in case a dart or a bob takes the ball down to the ground
+    if (ly_ < ((8 - HC) << 12)) {
+      ly_ = (8 - HC) << 12;
+      if (vy_ < 0) vy_ = 0;
+    }
     // keep out of the trunks: a ball that would sit inside one is set on the edge of the ring round it, and slides
     for (int j = 0; j < nact; j++) {
       const int rmin = TRR[j] + 8;
