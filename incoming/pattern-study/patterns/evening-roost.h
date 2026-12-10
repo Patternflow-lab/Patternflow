@@ -446,12 +446,14 @@ void draw() {
     if (u >= 0 && u < 2600) {
       const int fx = (fxs[e] + ((fvx[e] * u) / 1000)) >> 8;
       const int fy = (fys[e] + ((fvy[e] * u) / 1000)) >> 8;
-      for (int q = 0; q < 8; q++) {
-        const int qx = fx - ((fvx[e] * q) >> 14), qy = fy - ((fvy[e] * q) >> 14);
-        for (int dy = 0; dy < 2; dy++)
-          for (int dx = 0; dx < 2; dx++) {
+      // a dark dart with a long tapering tail: three LEDs across at the head, two behind
+      for (int q = 0; q < 12; q++) {
+        const int sz = q < 3 ? 3 : 2;
+        const int qx = fx - ((fvx[e] * q) >> 14) - (sz - 2), qy = fy - ((fvy[e] * q) >> 14) - (sz - 2);
+        for (int dy = 0; dy < sz; dy++)
+          for (int dx = 0; dx < sz; dx++) {
             const int X = qx + dx, Y = qy + dy;
-            if (X >= 0 && X < W && Y >= 0 && Y < HZ) cov[Y * W + X] += 255 - q * 20;
+            if (X >= 0 && X < W && Y >= 0 && Y < HZ) cov[Y * W + X] += 255 - q * 14;
           }
       }
     }

@@ -422,12 +422,14 @@ export function draw(display, params) {
     if (u >= 0 && u < 2600) {
       const fx = (st.fx[e] + (((st.fvx[e] * u) / 1000) | 0)) >> 8;
       const fy = (st.fy[e] + (((st.fvy[e] * u) / 1000) | 0)) >> 8;
-      for (let q = 0; q < 8; q++) {
-        const qx = fx - ((st.fvx[e] * q) >> 14), qy = fy - ((st.fvy[e] * q) >> 14);
-        for (let dy = 0; dy < 2; dy++)
-          for (let dx = 0; dx < 2; dx++) {
+      // a dark dart with a long tapering tail: three LEDs across at the head, two behind
+      for (let q = 0; q < 12; q++) {
+        const sz = q < 3 ? 3 : 2;
+        const qx = fx - ((st.fvx[e] * q) >> 14) - (sz - 2), qy = fy - ((st.fvy[e] * q) >> 14) - (sz - 2);
+        for (let dy = 0; dy < sz; dy++)
+          for (let dx = 0; dx < sz; dx++) {
             const X = qx + dx, Y = qy + dy;
-            if (X >= 0 && X < W && Y >= 0 && Y < HZ) cov[Y * W + X] += 255 - q * 20;
+            if (X >= 0 && X < W && Y >= 0 && Y < HZ) cov[Y * W + X] += 255 - q * 14;
           }
       }
     }
