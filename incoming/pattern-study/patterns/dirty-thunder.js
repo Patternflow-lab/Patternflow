@@ -192,6 +192,15 @@ const LV = new Uint8Array(NPX);
     }
   }
 }
+// moonlight along the ridge, strongest on the side that faces the moon
+const CM = new Uint8Array(NPX);
+for (let x = 0; x < W; x++) {
+  const base = x < VX ? 255 : 120;
+  for (let d = 0; d < 5; d++) {
+    const y = TOP[x] + d;
+    if (y < SEA) CM[y * W + x] = ((base * (5 - d)) / 5) | 0;
+  }
+}
 const SKYR = new Int32Array(H);
 const SKYG = new Int32Array(H);
 const SKYB = new Int32Array(H);
@@ -836,9 +845,10 @@ export function draw(display, params) {
           b = sb + ((hm * hsB) >> 8) + ((mn * 250) >> 8) + ((hz * hzB) >> 8);
         } else if (y < SEA) {
           const lv = LV[i];
-          r = 5 + ((hm * hlR) >> 8) + (flr >> 2);
-          g = 4 + ((hm * hlG) >> 8) + (flg >> 2);
-          b = 6 + ((hm * hlB) >> 8) + (flb >> 2);
+          const cm = CM[i];
+          r = 5 + ((hm * hlR) >> 8) + (flr >> 2) + ((cm * 36) >> 8);
+          g = 4 + ((hm * hlG) >> 8) + (flg >> 2) + ((cm * 42) >> 8);
+          b = 6 + ((hm * hlB) >> 8) + (flb >> 2) + ((cm * 64) >> 8);
           if (lv !== 0) {
             const fl = (lv * (170 + (hash(i, sh >> 2, 3) & 85)) * mg) >> 16;
             r += (fl * 255) >> 8;

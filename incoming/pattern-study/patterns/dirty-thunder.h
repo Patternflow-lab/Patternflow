@@ -141,6 +141,7 @@ static int SKYR[H], SKYG[H], SKYB[H];
 static int STX[NST], STY[NST], STB[NST], STC[NST];
 static const int STCOL[4][3] = {{255, 255, 255}, {190, 210, 255}, {255, 225, 190}, {255, 255, 255}};
 static uint8_t* HM = nullptr;    // the glow round the crater
+static uint8_t* CM = nullptr;    // moonlight along the ridge of the cone
 static uint8_t* LV = nullptr;    // lava on the face of the cone
 static uint8_t* MOONM = nullptr;  // the moon and its haze
 static uint8_t* BUF = nullptr;   // the frame, three channels, clamped
@@ -230,6 +231,14 @@ static void buildTables() {
     else if (ax <= 3) top = 103;
     else top = 103 + (((ax - 3) * 27) >> 6) + (((vn(x, 0, 5, 1, 91, 0, 0) - 128) * 3) >> 7);
     TOP[x] = top > 116 ? 116 : top;
+  }
+  memset(CM, 0, NPX);
+  for (int x = 0; x < W; x++) {
+    const int base = x < VX ? 255 : 120;
+    for (int d = 0; d < 5; d++) {
+      const int y = TOP[x] + d;
+      if (y < SEA) CM[y * W + x] = (uint8_t)((base * (5 - d)) / 5);
+    }
   }
   memset(LV, 0, NPX);
   {
@@ -547,12 +556,13 @@ static void step(int ms) {
 void setup() {
   if (!HM) HM = (uint8_t*)PFMem::alloc((size_t)NPX);
   if (!LV) LV = (uint8_t*)PFMem::alloc((size_t)NPX);
+  if (!CM) CM = (uint8_t*)PFMem::alloc((size_t)NPX);
   if (!MOONM) MOONM = (uint8_t*)PFMem::alloc((size_t)NPX);
   if (!BUF) BUF = (uint8_t*)PFMem::alloc((size_t)NPX * 3);
   if (!BIM) BIM = (uint8_t*)PFMem::alloc((size_t)NPX);
   if (!COV) COV = (uint8_t*)PFMem::alloc((size_t)NPX);
   if (!ACC) ACC = (int16_t*)PFMem::alloc((size_t)NPX * 3 * 2);
-  if (!HM || !LV || !MOONM || !BUF || !BIM || !COV || !ACC) return;
+  if (!HM || !LV || !CM || !MOONM || !BUF || !BIM || !COV || !ACC) return;
   buildTables();
   if (!tabled) return;
   memset(BIM, 0, NPX);
@@ -836,9 +846,10 @@ void draw() {
           b = sb + ((hm * hsB) >> 8) + ((mn * 250) >> 8) + ((hz * hzB) >> 8);
         } else if (y < SEA) {
           const int lv = LV[i];
-          r = 5 + ((hm * hlR) >> 8) + (flr >> 2);
-          g = 4 + ((hm * hlG) >> 8) + (flg >> 2);
-          b = 6 + ((hm * hlB) >> 8) + (flb >> 2);
+          const int cm = CM[i];
+          r = 5 + ((hm * hlR) >> 8) + (flr >> 2) + ((cm * 36) >> 8);
+          g = 4 + ((hm * hlG) >> 8) + (flg >> 2) + ((cm * 42) >> 8);
+          b = 6 + ((hm * hlB) >> 8) + (flb >> 2) + ((cm * 64) >> 8);
           if (lv != 0) {
             const int fl = (lv * (170 + (int)(hashv(i, sh >> 2, 3) & 85u)) * mg) >> 16;
             r += (fl * 255) >> 8;
