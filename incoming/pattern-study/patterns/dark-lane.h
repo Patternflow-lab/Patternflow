@@ -552,10 +552,16 @@ void draw() {
   bool pvalid = false;  // the ring before this one: was it drawn, and over which columns
   int ppxa = 0;
   int ppxb = -1;
+  // seen from low down the far side is drawn from every other ring, in strips two rings tall; from high up, where it faces you, from every ring
+  const bool farAll = (sd < 0 ? -sd : sd) > 3800;
+  bool fvalid = false;  // the same for the last ring whose far side was drawn
+  int fpxa = 0;
+  int fpxb = -1;
   for (int i = 0; i < NR; i++) {
     const int hh = (S12[i] * HR) >> 12;
     if (hh + reach + 2 * soft < ZL) {
       pvalid = false;  // the whole ring is behind the lane
+      fvalid = false;
       continue;
     }
     int r = (R * (RA[i] + (((RQ[i] - RA[i]) * mix) >> 8))) >> 12;
@@ -566,6 +572,7 @@ void draw() {
     const int mrg = (bq < 0 ? -bq : bq) + smax + 32;
     if (cy16 - YcU + mrg < 0 && cy16 - YcD - mrg >= H * 16) {
       pvalid = false;  // both faces of the ring are off the panel
+      fvalid = false;
       continue;
     }
     const int rho = isqrt(r * r + hh * hh);
@@ -584,6 +591,7 @@ void draw() {
     const int lag = (rho * 450) >> 4;
     // is the whole ring clear of the lane's edge, so nothing of it is dimmed?
     const bool clear = (((hh - reach - 2 - ZL) * sinv) >> 8) >= 159;
+    const int nside = farAll || (i & 1) == 0 ? 2 : 1;
     int frlF[2];
     int wbF[2];
     for (int sg = 0; sg < 2; sg++) {
@@ -616,7 +624,8 @@ void draw() {
       const int dq = (r * q) >> 14;
       const int bqq = (bq * q) >> 14;
       const int aq = (Ai * q) >> 14;
-      const bool had = pvalid && px >= ppxa && px <= ppxb;
+      const bool hadN = pvalid && px >= ppxa && px <= ppxb;
+      const bool hadF = fvalid && px >= fpxa && px <= fpxb;
       const int sxv = sx[px];
       const int shv = shx[px];
       int32_t* ypc = yp + px * 4;
@@ -629,10 +638,12 @@ void draw() {
         if (e0 > 2047) e0 = 2047;
         const int16_t* azf = az + sg * 256;
         const uint8_t* txf = TX + sg * NT * NA + ti;
-        for (int side = 0; side < 2; side++) {
+        const int yb0 = cy16 - Yc - shv;
+        for (int side = 0; side < nside; side++) {
           // where this piece of the ring is on the panel, and where the ring below it was in this column
-          const int y1 = cy16 - (side == 0 ? Yc - bqq : Yc + bqq) - shv;
-          const int y0 = ypc[sg * 2 + side];
+          const int y1 = side == 0 ? yb0 + bqq : yb0 - bqq;
+          // a column the ring below did not reach is the surface's edge: the strip runs to where the two sides meet
+          const int y0 = (side == 0 ? hadN : hadF) ? ypc[sg * 2 + side] : (side == 0 ? pvalid : fvalid) ? yb0 : y1;
           ypc[sg * 2 + side] = y1;
           int tR = 256;
           int tB = 256;
@@ -650,6 +661,7 @@ void draw() {
           const int ph = side == 0 ? pm : 32768 - pm;
           const int bm = (azf[((ph + lag) >> 8) & 255] * txf[(ph >> 9) & 127]) >> 7;
           int e = (((e0 * PH[ci]) >> 8) * bm) >> 8;
+          if (side == 1 && !farAll) e += e;
           if (e > 1023) e = 1023;
           const int eR = clear ? e : (e * tR) >> 8;
           int eB = clear ? (e * wb) >> 8 : (((e * tB) >> 8) * wb) >> 8;
@@ -657,39 +669,24 @@ void draw() {
           const int ya = y0 < y1 ? y0 : y1;
           const int yb = y0 < y1 ? y1 : y0;
           const int len = yb - ya;
-          if (had && len < 256) {
-            // the strip of surface between the two rings, spread evenly over the rows it covers
-            const int ra = ya >> 4;
-            const int rb = len == 0 ? ra : (yb - 1) >> 4;
-            if (ra == rb) {
-              if (ra >= 0 && ra < H) {
-                uint16_t* o = col + ra * W * 2;
-                o[0] = (uint16_t)(o[0] + eR);
-                o[1] = (uint16_t)(o[1] + eB);
-              }
-            } else {
-              const int rc = RCL[len];
-              for (int row = ra; row <= rb; row++) {
-                if (row < 0 || row >= H) continue;
-                const int w = (row == ra ? 16 - (ya & 15) : row == rb ? yb - (rb << 4) : 16) * rc;
-                uint16_t* o = col + row * W * 2;
-                o[0] = (uint16_t)(o[0] + ((eR * w) >> 16));
-                o[1] = (uint16_t)(o[1] + ((eB * w) >> 16));
-              }
+          if (len > 255) continue;
+          // the strip of surface between the two rings, spread evenly over the rows it covers
+          const int ra = ya >> 4;
+          const int rb = len == 0 ? ra : (yb - 1) >> 4;
+          if (ra == rb) {
+            if (ra >= 0 && ra < H) {
+              uint16_t* o = col + ra * W * 2;
+              o[0] = (uint16_t)(o[0] + eR);
+              o[1] = (uint16_t)(o[1] + eB);
             }
           } else {
-            const int ys = y1 - 8;
-            const int row = ys >> 4;
-            const int f = ys & 15;
-            if (row >= 0 && row < H) {
+            const int rc = RCL[len];
+            for (int row = ra; row <= rb; row++) {
+              if (row < 0 || row >= H) continue;
+              const int w = (row == ra ? 16 - (ya & 15) : row == rb ? yb - (rb << 4) : 16) * rc;
               uint16_t* o = col + row * W * 2;
-              o[0] = (uint16_t)(o[0] + ((eR * (16 - f)) >> 4));
-              o[1] = (uint16_t)(o[1] + ((eB * (16 - f)) >> 4));
-            }
-            if (row + 1 >= 0 && row + 1 < H) {
-              uint16_t* o = col + (row + 1) * W * 2;
-              o[0] = (uint16_t)(o[0] + ((eR * f) >> 4));
-              o[1] = (uint16_t)(o[1] + ((eB * f) >> 4));
+              o[0] = (uint16_t)(o[0] + ((eR * w) >> 16));
+              o[1] = (uint16_t)(o[1] + ((eB * w) >> 16));
             }
           }
         }
@@ -698,6 +695,11 @@ void draw() {
     pvalid = true;
     ppxa = pxa;
     ppxb = pxb;
+    if (nside == 2) {
+      fvalid = true;
+      fpxa = pxa;
+      fpxb = pxb;
+    }
   }
   // the jets, a brightness for each row
   for (int y = 0; y < H; y++) jrow[y] = 0;

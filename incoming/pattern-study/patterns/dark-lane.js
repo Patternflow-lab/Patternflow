@@ -482,10 +482,16 @@ export function draw(display, params) {
   let pvalid = false; // the ring before this one: was it drawn, and over which columns
   let ppxa = 0;
   let ppxb = -1;
+  // seen from low down the far side is drawn from every other ring, in strips two rings tall; from high up, where it faces you, from every ring
+  const farAll = (sd < 0 ? -sd : sd) > 3800;
+  let fvalid = false; // the same for the last ring whose far side was drawn
+  let fpxa = 0;
+  let fpxb = -1;
   for (let i = 0; i < NR; i++) {
     const hh = (S12[i] * HR) >> 12;
     if (hh + reach + 2 * soft < ZL) {
       pvalid = false; // the whole ring is behind the lane
+      fvalid = false;
       continue;
     }
     let r = (R * (RA[i] + (((RQ[i] - RA[i]) * mix) >> 8))) >> 12;
@@ -496,6 +502,7 @@ export function draw(display, params) {
     const mrg = (bq < 0 ? -bq : bq) + smax + 32;
     if (cy16 - YcU + mrg < 0 && cy16 - YcD - mrg >= H * 16) {
       pvalid = false; // both faces of the ring are off the panel
+      fvalid = false;
       continue;
     }
     const rho = isqrt(r * r + hh * hh);
@@ -514,6 +521,7 @@ export function draw(display, params) {
     const lag = (rho * 450) >> 4;
     // is the whole ring clear of the lane's edge, so nothing of it is dimmed?
     const clear = ((hh - reach - 2 - ZL) * sinv) >> 8 >= 159;
+    const nside = farAll || (i & 1) === 0 ? 2 : 1;
     let pxa = (cx16 - r) >> 4;
     let pxb = (cx16 + r - 1) >> 4;
     if (pxa < 0) pxa = 0;
@@ -534,7 +542,8 @@ export function draw(display, params) {
       const dq = (r * q) >> 14;
       const bqq = (bq * q) >> 14;
       const aq = (Ai * q) >> 14;
-      const had = pvalid && px >= ppxa && px <= ppxb;
+      const hadN = pvalid && px >= ppxa && px <= ppxb;
+      const hadF = fvalid && px >= fpxa && px <= fpxb;
       const sxv = st.sx[px];
       const shv = st.shx[px];
       for (let sg = 0; sg < 2; sg++) {
@@ -548,11 +557,13 @@ export function draw(display, params) {
         }
         let e0 = (frl * arc) >> 12;
         if (e0 > 2047) e0 = 2047;
-        for (let side = 0; side < 2; side++) {
+        const yb0 = cy16 - Yc - shv;
+        for (let side = 0; side < nside; side++) {
           // where this piece of the ring is on the panel, and where the ring below it was in this column
-          const y1 = cy16 - (side === 0 ? Yc - bqq : Yc + bqq) - shv;
+          const y1 = side === 0 ? yb0 + bqq : yb0 - bqq;
           const k = px * 4 + sg * 2 + side;
-          const y0 = yp[k];
+          // a column the ring below did not reach is the surface's edge: the strip runs to where the two sides meet
+          const y0 = (side === 0 ? hadN : hadF) ? yp[k] : (side === 0 ? pvalid : fvalid) ? yb0 : y1;
           yp[k] = y1;
           let tR = 256;
           let tB = 256;
@@ -570,6 +581,7 @@ export function draw(display, params) {
           const ph = side === 0 ? pm : 32768 - pm;
           const bm = (az[sg * 256 + (((ph + lag) >> 8) & 255)] * tx[sg * NT * NA + ti + ((ph >> 9) & 127)]) >> 7;
           let e = (((e0 * PH[ci]) >> 8) * bm) >> 8;
+          if (side === 1 && !farAll) e += e;
           if (e > 1023) e = 1023;
           const eR = clear ? e : (e * tR) >> 8;
           let eB = clear ? (e * wb) >> 8 : (((e * tB) >> 8) * wb) >> 8;
@@ -577,39 +589,24 @@ export function draw(display, params) {
           const ya = y0 < y1 ? y0 : y1;
           const yb = y0 < y1 ? y1 : y0;
           const len = yb - ya;
-          if (had && len < 256) {
-            // the strip of surface between the two rings, spread evenly over the rows it covers
-            const ra = ya >> 4;
-            const rb = len === 0 ? ra : (yb - 1) >> 4;
-            if (ra === rb) {
-              if (ra >= 0 && ra < H) {
-                const o = (ra * W + px) * 2;
-                BRB[o] += eR;
-                BRB[o + 1] += eB;
-              }
-            } else {
-              const rc = RCL[len];
-              for (let row = ra; row <= rb; row++) {
-                if (row < 0 || row >= H) continue;
-                const w = (row === ra ? 16 - (ya & 15) : row === rb ? yb - (rb << 4) : 16) * rc;
-                const o = (row * W + px) * 2;
-                BRB[o] += (eR * w) >> 16;
-                BRB[o + 1] += (eB * w) >> 16;
-              }
+          if (len > 255) continue;
+          // the strip of surface between the two rings, spread evenly over the rows it covers
+          const ra = ya >> 4;
+          const rb = len === 0 ? ra : (yb - 1) >> 4;
+          if (ra === rb) {
+            if (ra >= 0 && ra < H) {
+              const o = (ra * W + px) * 2;
+              BRB[o] += eR;
+              BRB[o + 1] += eB;
             }
           } else {
-            const ys = y1 - 8;
-            const row = ys >> 4;
-            const f = ys & 15;
-            if (row >= 0 && row < H) {
+            const rc = RCL[len];
+            for (let row = ra; row <= rb; row++) {
+              if (row < 0 || row >= H) continue;
+              const w = (row === ra ? 16 - (ya & 15) : row === rb ? yb - (rb << 4) : 16) * rc;
               const o = (row * W + px) * 2;
-              BRB[o] += (eR * (16 - f)) >> 4;
-              BRB[o + 1] += (eB * (16 - f)) >> 4;
-            }
-            if (row + 1 >= 0 && row + 1 < H) {
-              const o = ((row + 1) * W + px) * 2;
-              BRB[o] += (eR * f) >> 4;
-              BRB[o + 1] += (eB * f) >> 4;
+              BRB[o] += (eR * w) >> 16;
+              BRB[o + 1] += (eB * w) >> 16;
             }
           }
         }
@@ -618,6 +615,11 @@ export function draw(display, params) {
     pvalid = true;
     ppxa = pxa;
     ppxb = pxb;
+    if (nside === 2) {
+      fvalid = true;
+      fpxa = pxa;
+      fpxb = pxb;
+    }
   }
   // the jets, a brightness for each row
   const jrow = st.jrow;
