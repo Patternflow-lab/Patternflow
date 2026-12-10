@@ -324,12 +324,20 @@ for (let x = 0; x < W; x++) {
   HXF[x] = (ux & 63) >> 2;
 }
 const HZC = new Int32Array(16 * 32);
+const DCP = new Uint32Array(NPX);
 const TWK = new Int32Array(16);
 
 function newState() {
   return {
     built: false,
     first: true,
+    fr: 0,
+    kThr: 0,
+    kKc: 0,
+    kPhi: 0,
+    kEg: 0,
+    kDH: 0,
+    kGL: 0,
     tr: 0,
     tms: 0,
     seed: 0,
@@ -419,6 +427,8 @@ export function draw(display, params) {
   const t = st.tms;
   const fl = st.flS;
   const cl = st.clS;
+  const fr = st.fr;
+  const full = fr === 0;
   // where the stars are, as a turn of 1024
   const phi = (((st.amS - 2048) * 62) >> 10) - 41;
   const sph = SIN[phi & 1023] >> 6;
@@ -430,83 +440,97 @@ export function draw(display, params) {
   const hg = 256 + ((st.biS * 160) >> 10);
   const kz = 250 + ((cl * 150) >> 10);
   const slope = 40;
-  const flick = 256 + ((SIN[phase(t, 29)] * 26) >> 14) + ((SIN[phase(t, 71)] * 18) >> 14);
-  const eg = (((330 + ((fl * 90) >> 10)) * flick) >> 8);
+  const eg = 330 + ((fl * 90) >> 10);
   const es = 100;
   const dH = 218 + ((fl * 16) >> 10);
   const gL = 230 + ((fl * 50) >> 10);
-  // one LED and three LEDs toward the stars: the silhouette's burning edge and the slope's shading
-  const dxk = (sph + 128) >> 8;
-  const dyk = -((cph + 128) >> 8);
-  const dx2 = (sph * 3 + 128) >> 8;
-  const dy2 = -((cph * 3 + 128) >> 8);
-  for (let x = 0; x < W; x++) {
-    let u = x + dxk;
-    XN[x] = u < 0 ? 0 : u > W - 1 ? W - 1 : u;
-    const xs = x * 256 - m8;
-    let xi = xs >> 8;
-    let xf = xs & 255;
-    if (xi < 0) {
-      xi = 0;
-      xf = 0;
-    }
-    if (xi >= W - 1) {
-      xi = W - 1;
-      xf = 0;
-    }
-    X0[x] = xi;
-    X1[x] = xi + 1 > W - 1 ? W - 1 : xi + 1;
-    XF[x] = xf;
-  }
-  // relief and silhouette
-  for (let i = 0; i < NPX; i++) {
-    const v = HH[i] + (((TX[i] - 128) * kc) >> 8);
-    V[i] = v;
-    let o = ((v - thr) * slope) >> 4;
-    O[i] = o < 0 ? 0 : o > 255 ? 255 : o;
-  }
-  // light on the faces turned to the stars
-  for (let y = 0; y < H; y++) {
-    const yn = y + dyk;
-    const y2 = y + dy2;
+  // The shape of the dust, its lit rims and the gas leaving them change only when a knob moves, so they are
+  // built when one of these numbers differs from the last frame's and kept otherwise.
+  if (full || thr !== st.kThr || kc !== st.kKc || phi !== st.kPhi || eg !== st.kEg || dH !== st.kDH || gL !== st.kGL) {
+    st.kThr = thr;
+    st.kKc = kc;
+    st.kPhi = phi;
+    st.kEg = eg;
+    st.kDH = dH;
+    st.kGL = gL;
+    // one LED and three LEDs toward the stars: the silhouette's burning edge and the slope's shading
+    const dxk = (sph + 128) >> 8;
+    const dyk = -((cph + 128) >> 8);
+    const dx2 = (sph * 3 + 128) >> 8;
+    const dy2 = -((cph * 3 + 128) >> 8);
     for (let x = 0; x < W; x++) {
-      const i = y * W + x;
-      const o1 = yn >= 0 ? O[yn * W + XN[x]] : 0;
-      let u2 = x + dx2;
-      u2 = u2 < 0 ? 0 : u2 > W - 1 ? W - 1 : u2;
-      const vn2 = y2 >= 0 ? V[y2 * W + u2] : 0;
-      const ed = O[i] - o1;
-      let sh = ((V[i] - vn2) * es) >> 10;
-      sh = sh < 0 ? 0 : sh > 110 ? 110 : sh;
-      let l = ed > 0 ? ((ed * eg) >> 8) + sh : sh;
-      LIT[i] = l > 255 ? 255 : l;
-    }
-  }
-  // gas leaving the rims, row by row from the foot up the way the stars lie
-  GP.fill(0);
-  for (let y = H - 1; y >= 0; y--) {
-    for (let x = 0; x < W; x++) {
-      const i = y * W + x;
-      const o = O[i];
-      let h = 0;
-      if (o < 200) {
-        const src = (GP[X0[x]] * (256 - XF[x]) + GP[X1[x]] * XF[x]) >> 8;
-        h = (src * dH) >> 8;
-        h = (h * (255 - o)) >> 8;
+      let u = x + dxk;
+      XN[x] = u < 0 ? 0 : u > W - 1 ? W - 1 : u;
+      const xs = x * 256 - m8;
+      let xi = xs >> 8;
+      let xf = xs & 255;
+      if (xi < 0) {
+        xi = 0;
+        xf = 0;
       }
-      HA[i] = h;
-      let g = h + ((LIT[i] * gL) >> 8);
-      GC[x] = g > 255 ? 255 : g;
+      if (xi >= W - 1) {
+        xi = W - 1;
+        xf = 0;
+      }
+      X0[x] = xi;
+      X1[x] = xi + 1 > W - 1 ? W - 1 : xi + 1;
+      XF[x] = xf;
     }
-    for (let x = 0; x < W; x++) GP[x] = GC[x];
+    // relief and silhouette
+    for (let i = 0; i < NPX; i++) {
+      const v = HH[i] + (((TX[i] - 128) * kc) >> 8);
+      V[i] = v;
+      let o = ((v - thr) * slope) >> 4;
+      O[i] = o < 0 ? 0 : o > 255 ? 255 : o;
+    }
+    // light on the faces turned to the stars
+    for (let y = 0; y < H; y++) {
+      const yn = y + dyk;
+      const y2 = y + dy2;
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x;
+        const o1 = yn >= 0 ? O[yn * W + XN[x]] : 0;
+        let u2 = x + dx2;
+        u2 = u2 < 0 ? 0 : u2 > W - 1 ? W - 1 : u2;
+        const vn2 = y2 >= 0 ? V[y2 * W + u2] : 0;
+        const ed = O[i] - o1;
+        let sh = ((V[i] - vn2) * es) >> 10;
+        sh = sh < 0 ? 0 : sh > 110 ? 110 : sh;
+        let l = ed > 0 ? ((ed * eg) >> 8) + sh : sh;
+        LIT[i] = l > 255 ? 255 : l;
+      }
+    }
+    // gas leaving the rims, row by row from the foot up the way the stars lie
+    GP.fill(0);
+    for (let y = H - 1; y >= 0; y--) {
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x;
+        const o = O[i];
+        let h = 0;
+        if (o < 200) {
+          const src = (GP[X0[x]] * (256 - XF[x]) + GP[X1[x]] * XF[x]) >> 8;
+          h = (src * dH) >> 8;
+          h = (h * (255 - o)) >> 8;
+        }
+        HA[i] = h;
+        let g = h + ((LIT[i] * gL) >> 8);
+        GC[x] = g > 255 ? 255 : g;
+      }
+      for (let x = 0; x < W; x++) GP[x] = GC[x];
+    }
   }
-  // events: a ring and the star at its heart; a tip also shines on its own when Birth is high
-  EV.fill(0);
+  // events: a ring and the star at its heart; a tip also shines on its own when Birth is high.
+  // A row of them is drawn every fourth frame, the rows of one frame a pair of LEDs apart on no row but its own.
+  const ep = fr & 3;
   for (let j = 0; j < NTIP; j++) {
     const lvl = st.biS + 1024 - j * 220;
     let b = lvl <= 0 ? 0 : lvl >> 3;
     b = b > 110 ? 110 : b;
     TSB[j] = (b * (216 + ((SIN[(phase(t, 23 + j * 7) + j * 128) & 1023] * 40) >> 14))) >> 8;
+  }
+  for (let y = full ? 0 : ep; y < H; y += full ? 1 : 4) {
+    const row = y * W;
+    for (let x = 0; x < W; x++) EV[row + x] = 0;
   }
   for (let e = 0; e < NEV; e++) {
     const age = (t - st.evT[e]) | 0;
@@ -527,7 +551,7 @@ export function draw(display, params) {
       const yb = Math.min(H - 1, cy + reach);
       const xa = Math.max(0, cx - reach);
       const xb = Math.min(W - 1, cx + reach);
-      for (let y = ya; y <= yb; y++) {
+      for (let y = full ? ya : ya + ((ep - ya) & 3); y <= yb; y += full ? 1 : 4) {
         const dy = y - cy;
         for (let x = xa; x <= xb; x++) {
           const dx = x - cx;
@@ -558,9 +582,13 @@ export function draw(display, params) {
     if (sb <= 0) continue;
     const cx = TIPX[j];
     const cy = TIPY[j];
-    for (let y = Math.max(0, cy - 14); y <= Math.min(H - 1, cy + 14); y++) {
+    const ya = Math.max(0, cy - 14);
+    const yb = Math.min(H - 1, cy + 14);
+    const xa = Math.max(0, cx - 14);
+    const xb = Math.min(W - 1, cx + 14);
+    for (let y = full ? ya : ya + ((ep - ya) & 3); y <= yb; y += full ? 1 : 4) {
       const dy = y - cy;
-      for (let x = Math.max(0, cx - 14); x <= Math.min(W - 1, cx + 14); x++) {
+      for (let x = xa; x <= xb; x++) {
         const dx = x - cx;
         const d2 = dx * dx + dy * dy;
         let c = d2 < 100 ? CORE[d2] : 0;
@@ -577,8 +605,10 @@ export function draw(display, params) {
       }
     }
   }
-  // haze, a 16 by 32 grid of lumps moving toward the stars
-  {
+  // haze, a 16 by 32 grid of lumps moving toward the stars, and the colour the dust and the sky take from it:
+  // the grid is made every eighth frame and an eighth of the rows are coloured from it each frame
+  const hp = fr & 7;
+  if (full || hp === 0) {
     const ha = (Math.imul(t, 211) >>> 10) & 0xffff;
     const du = (ha * sph) >> 8;
     const dv = (ha * cph) >> 8;
@@ -602,70 +632,88 @@ export function draw(display, params) {
       }
     }
   }
-  for (let g = 0; g < 16; g++) TWK[g] = 150 + ((SIN[(phase(t, 14 + g * 2) + g * 64) & 1023] * 105) >> 14);
-  const vt1 = (Math.imul(t, 367) >>> 10) & 0xffff;
-  const vt2 = (Math.imul(t, 211) >>> 10) & 0xffff;
-  const lg = 200 + ((SIN[phase(t, 41)] * 30) >> 14);
-  for (let y = 0; y < H; y++) {
+  for (let y = full ? 0 : hp; y < H; y += full ? 1 : 8) {
     const uy = y * 16 - 24;
     const gy = uy >> 6;
     const fy = (uy & 63) >> 2;
     const g0 = (gy < 0 ? 0 : gy) * W;
     const g1 = (gy + 1 > 31 ? 31 : gy + 1) * W;
     const vg = VG[y];
-    let a8 = -y * cph;
-    let p8 = y * sph;
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
-      const o = O[i];
-      const f1 = NF[((((a8 - vt1) >> 8) & 255) << 6) + ((p8 >> 8) & 63)];
-      const f2 = NF[((((a8 - vt2) >> 8) & 255) << 6) + (((p8 >> 8) + 21) & 63)];
-      const fm = FT[(f1 + f2) >> 1];
-      a8 += sph;
-      p8 += cph;
       const hz = (HGR[g0 + x] * (16 - fy) + HGR[g1 + x] * fy) >> 4;
       let bgi = (((hz * vg) >> 8) * hg) >> 8;
       bgi = bgi > 255 ? 255 : bgi;
-      let r = BG[0][bgi];
-      let g = BG[1][bgi];
-      let b = BG[2][bgi];
-      const tx = TX[i];
-      let hv = (HA[i] * fm) >> 7;
-      hv = hv > 230 ? 230 : hv;
-      if (hv !== 0) {
-        const k = 255 - o;
-        const hi = hv;
-        r += (HL[0][hi] * k) >> 8;
-        g += (HL[1][hi] * k) >> 8;
-        b += (HL[2][hi] * k) >> 8;
-      }
-      if (o !== 0) {
-        let di = 70 + (((tx - 128) * kg) >> 8) + (hz >> 3) + ((V[i] - 100) >> 5);
-        di = di < 0 ? 0 : di > 255 ? 255 : di;
-        const fz = FZ[ZB[i]];
-        const dr = (DU[0][di] * (256 - fz) + BG[0][bgi] * fz) >> 8;
-        const dg = (DU[1][di] * (256 - fz) + BG[1][bgi] * fz) >> 8;
-        const db = (DU[2][di] * (256 - fz) + BG[2][bgi] * fz) >> 8;
-        const k = 255 - o;
-        r = ((r * k) >> 8) + ((dr * o) >> 8);
-        g = ((g * k) >> 8) + ((dg * o) >> 8);
-        b = ((b * k) >> 8) + ((db * o) >> 8);
+      let di = 70 + (((TX[i] - 128) * kg) >> 8) + (hz >> 3) + ((V[i] - 100) >> 5);
+      di = di < 0 ? 0 : di > 255 ? 255 : di;
+      const fz = FZ[ZB[i]];
+      const dr = (DU[0][di] * (256 - fz) + BG[0][bgi] * fz) >> 8;
+      const dg = (DU[1][di] * (256 - fz) + BG[1][bgi] * fz) >> 8;
+      const db = (DU[2][di] * (256 - fz) + BG[2][bgi] * fz) >> 8;
+      DCP[i] = (bgi | (dr << 8) | (dg << 16) | (db << 24)) >>> 0;
+    }
+  }
+  for (let g = 0; g < 16; g++) TWK[g] = 150 + ((SIN[(phase(t, 14 + g * 2) + g * 64) & 1023] * 105) >> 14);
+  const vt1 = (Math.imul(t, 367) >>> 10) & 0xffff;
+  const vt2 = (Math.imul(t, 211) >>> 10) & 0xffff;
+  const flick = 256 + ((SIN[phase(t, 29)] * 26) >> 14) + ((SIN[phase(t, 71)] * 18) >> 14);
+  const lg = ((200 + ((SIN[phase(t, 41)] * 30) >> 14)) * flick) >> 8;
+  for (let y = 0; y < H; y++) {
+    const a8 = -y * cph;
+    const p8 = y * sph;
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      const o = O[i];
+      const dc = DCP[i];
+      let r;
+      let g;
+      let b;
+      if (o === 255) {
+        r = (((dc >>> 8) & 255) * 255) >> 8;
+        g = (((dc >>> 16) & 255) * 255) >> 8;
+        b = ((dc >>> 24) * 255) >> 8;
+      } else {
+        const bgi = dc & 255;
+        r = BG[0][bgi];
+        g = BG[1][bgi];
+        b = BG[2][bgi];
+        const ha = HA[i];
+        if (ha !== 0) {
+          const xa = a8 + x * sph;
+          const xp = p8 + x * cph;
+          const f1 = NF[((((xa - vt1) >> 8) & 255) << 6) + ((xp >> 8) & 63)];
+          const f2 = NF[((((xa - vt2) >> 8) & 255) << 6) + (((xp >> 8) + 21) & 63)];
+          let hv = (ha * FT[(f1 + f2) >> 1]) >> 7;
+          hv = hv > 230 ? 230 : hv;
+          if (hv !== 0) {
+            const k = 255 - o;
+            r += (HL[0][hv] * k) >> 8;
+            g += (HL[1][hv] * k) >> 8;
+            b += (HL[2][hv] * k) >> 8;
+          }
+        }
+        if (o !== 0) {
+          const k = 255 - o;
+          r = ((r * k) >> 8) + ((((dc >>> 8) & 255) * o) >> 8);
+          g = ((g * k) >> 8) + ((((dc >>> 16) & 255) * o) >> 8);
+          b = ((b * k) >> 8) + (((dc >>> 24) * o) >> 8);
+        }
+        const sb = SBR[i];
+        if (sb !== 0 && o < 200) {
+          const sc = STC[SGC[i] >> 4];
+          const w = (((sb * TWK[SGC[i] & 15]) >> 8) * (255 - o)) >> 8;
+          r += (sc[0] * w) >> 8;
+          g += (sc[1] * w) >> 8;
+          b += (sc[2] * w) >> 8;
+        }
       }
       const lt = LIT[i];
       if (lt !== 0) {
-        let le = (lt * (150 + (tx >> 1)) * lg) >> 16;
+        let le = (lt * (150 + (TX[i] >> 1)) * lg) >> 16;
         le = le > 255 ? 255 : le;
         r += RM[0][le];
         g += RM[1][le];
         b += RM[2][le];
-      }
-      const sb = SBR[i];
-      if (sb !== 0 && o < 200) {
-        const sc = STC[SGC[i] >> 4];
-        const w = (((sb * TWK[SGC[i] & 15]) >> 8) * (255 - o)) >> 8;
-        r += (sc[0] * w) >> 8;
-        g += (sc[1] * w) >> 8;
-        b += (sc[2] * w) >> 8;
       }
       const ev = EV[i];
       if (ev !== 0) {
@@ -676,4 +724,5 @@ export function draw(display, params) {
       display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
     }
   }
+  st.fr = fr + 1;
 }

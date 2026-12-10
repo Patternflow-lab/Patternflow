@@ -196,6 +196,7 @@ static uint8_t* Ob = nullptr;
 static uint8_t* LIT = nullptr;
 static uint8_t* HA = nullptr;
 static uint8_t* EV = nullptr;
+static uint32_t* DCP = nullptr;  // per LED: sky colour index, then the dust's red, green and blue
 
 static uint8_t FT[256], HZT[256], LG[256];
 static uint8_t VG[H];
@@ -385,6 +386,8 @@ static void buildTables() {
 
 static bool built = false;
 static bool first = true;
+static int fr = 0;
+static int kThr = 0, kKc = 0, kPhi = 0, kEg = 0, kDH = 0, kGL = 0;
 static uint32_t tr = 0u, tms = 0u;
 static int seedv = 0;
 static int flS = 0, amS = 2048, clS = 0, biS = 61;
@@ -406,7 +409,8 @@ void setup() {
   if (!LIT) LIT = (uint8_t*)PFMem::alloc((size_t)NPX);
   if (!HA) HA = (uint8_t*)PFMem::alloc((size_t)NPX);
   if (!EV) EV = (uint8_t*)PFMem::alloc((size_t)NPX);
-  if (!HH || !ZB || !TX || !NF || !NS || !SBR || !SGC || !V || !Ob || !LIT || !HA || !EV) return;
+  if (!DCP) DCP = (uint32_t*)PFMem::alloc((size_t)NPX * 4);
+  if (!HH || !ZB || !TX || !NF || !NS || !SBR || !SGC || !V || !Ob || !LIT || !HA || !EV || !DCP) return;
   buildTables();
   if (!tabled) return;
   rs = esp_random() | 1u;
@@ -418,6 +422,7 @@ void setup() {
     evP[i] = 0;
   }
   first = true;
+  fr = 0;
   tr = 0u;
   flS = 0;
   amS = 2048;
@@ -493,6 +498,8 @@ void draw() {
   const uint32_t t = tms;
   const int fl = flS;
   const int cl = clS;
+  const int frn = fr;
+  const bool full = frn == 0;
   // where the stars are, as a turn of 1024
   const int phi = (((amS - 2048) * 62) >> 10) - 41;
   const int sph = SIN[phi & 1023] >> 6;
@@ -504,83 +511,97 @@ void draw() {
   const int kz = 250 + ((cl * 150) >> 10);
   const int hg = 256 + ((biS * 160) >> 10);
   const int slope = 40;
-  const int flick = 256 + ((SIN[phase(t, 29)] * 26) >> 14) + ((SIN[phase(t, 71)] * 18) >> 14);
-  const int eg = ((330 + ((fl * 90) >> 10)) * flick) >> 8;
+  const int eg = 330 + ((fl * 90) >> 10);
   const int es = 100;
   const int dH = 218 + ((fl * 16) >> 10);
   const int gL = 230 + ((fl * 50) >> 10);
-  // one LED and three LEDs toward the stars: the silhouette's burning edge and the slope's shading
-  const int dxk = (sph + 128) >> 8;
-  const int dyk = -((cph + 128) >> 8);
-  const int dx2 = (sph * 3 + 128) >> 8;
-  const int dy2 = -((cph * 3 + 128) >> 8);
-  for (int x = 0; x < W; x++) {
-    const int u = x + dxk;
-    XN[x] = u < 0 ? 0 : u > W - 1 ? W - 1 : u;
-    const int xs = x * 256 - m8;
-    int xi = xs >> 8;
-    int xf = xs & 255;
-    if (xi < 0) {
-      xi = 0;
-      xf = 0;
-    }
-    if (xi >= W - 1) {
-      xi = W - 1;
-      xf = 0;
-    }
-    X0[x] = xi;
-    X1[x] = xi + 1 > W - 1 ? W - 1 : xi + 1;
-    XF[x] = xf;
-  }
-  // relief and silhouette
-  for (int i = 0; i < NPX; i++) {
-    const int v = (int)HH[i] + (((TX[i] - 128) * kc) >> 8);
-    V[i] = (int16_t)v;
-    const int o = ((v - thr) * slope) >> 4;
-    Ob[i] = (uint8_t)(o < 0 ? 0 : o > 255 ? 255 : o);
-  }
-  // light on the faces turned to the stars
-  for (int y = 0; y < H; y++) {
-    const int yn = y + dyk;
-    const int y2 = y + dy2;
+  // The shape of the dust, its lit rims and the gas leaving them change only when a knob moves.
+  if (full || thr != kThr || kc != kKc || phi != kPhi || eg != kEg || dH != kDH || gL != kGL) {
+    kThr = thr;
+    kKc = kc;
+    kPhi = phi;
+    kEg = eg;
+    kDH = dH;
+    kGL = gL;
+    // one LED and three LEDs toward the stars: the silhouette's burning edge and the slope's shading
+    const int dxk = (sph + 128) >> 8;
+    const int dyk = -((cph + 128) >> 8);
+    const int dx2 = (sph * 3 + 128) >> 8;
+    const int dy2 = -((cph * 3 + 128) >> 8);
     for (int x = 0; x < W; x++) {
-      const int i = y * W + x;
-      const int o1 = yn >= 0 ? (int)Ob[yn * W + XN[x]] : 0;
-      int u2 = x + dx2;
-      u2 = u2 < 0 ? 0 : u2 > W - 1 ? W - 1 : u2;
-      const int vn2 = y2 >= 0 ? (int)V[y2 * W + u2] : 0;
-      const int ed = (int)Ob[i] - o1;
-      int sh = (((int)V[i] - vn2) * es) >> 10;
-      sh = sh < 0 ? 0 : sh > 110 ? 110 : sh;
-      const int l = ed > 0 ? ((ed * eg) >> 8) + sh : sh;
-      LIT[i] = (uint8_t)(l > 255 ? 255 : l);
-    }
-  }
-  // gas leaving the rims, row by row from the foot up the way the stars lie
-  for (int x = 0; x < W; x++) GP[x] = 0;
-  for (int y = H - 1; y >= 0; y--) {
-    for (int x = 0; x < W; x++) {
-      const int i = y * W + x;
-      const int o = Ob[i];
-      int h = 0;
-      if (o < 200) {
-        const int src = (GP[X0[x]] * (256 - XF[x]) + GP[X1[x]] * XF[x]) >> 8;
-        h = (src * dH) >> 8;
-        h = (h * (255 - o)) >> 8;
+      const int u = x + dxk;
+      XN[x] = u < 0 ? 0 : u > W - 1 ? W - 1 : u;
+      const int xs = x * 256 - m8;
+      int xi = xs >> 8;
+      int xf = xs & 255;
+      if (xi < 0) {
+        xi = 0;
+        xf = 0;
       }
-      HA[i] = (uint8_t)h;
-      const int g = h + ((LIT[i] * gL) >> 8);
-      GC[x] = g > 255 ? 255 : g;
+      if (xi >= W - 1) {
+        xi = W - 1;
+        xf = 0;
+      }
+      X0[x] = xi;
+      X1[x] = xi + 1 > W - 1 ? W - 1 : xi + 1;
+      XF[x] = xf;
     }
-    for (int x = 0; x < W; x++) GP[x] = GC[x];
+    // relief and silhouette
+    for (int i = 0; i < NPX; i++) {
+      const int v = (int)HH[i] + (((TX[i] - 128) * kc) >> 8);
+      V[i] = (int16_t)v;
+      const int o = ((v - thr) * slope) >> 4;
+      Ob[i] = (uint8_t)(o < 0 ? 0 : o > 255 ? 255 : o);
+    }
+    // light on the faces turned to the stars
+    for (int y = 0; y < H; y++) {
+      const int yn = y + dyk;
+      const int y2 = y + dy2;
+      for (int x = 0; x < W; x++) {
+        const int i = y * W + x;
+        const int o1 = yn >= 0 ? (int)Ob[yn * W + XN[x]] : 0;
+        int u2 = x + dx2;
+        u2 = u2 < 0 ? 0 : u2 > W - 1 ? W - 1 : u2;
+        const int vn2 = y2 >= 0 ? (int)V[y2 * W + u2] : 0;
+        const int ed = (int)Ob[i] - o1;
+        int sh = (((int)V[i] - vn2) * es) >> 10;
+        sh = sh < 0 ? 0 : sh > 110 ? 110 : sh;
+        const int l = ed > 0 ? ((ed * eg) >> 8) + sh : sh;
+        LIT[i] = (uint8_t)(l > 255 ? 255 : l);
+      }
+    }
+    // gas leaving the rims, row by row from the foot up the way the stars lie
+    for (int x = 0; x < W; x++) GP[x] = 0;
+    for (int y = H - 1; y >= 0; y--) {
+      for (int x = 0; x < W; x++) {
+        const int i = y * W + x;
+        const int o = Ob[i];
+        int h = 0;
+        if (o < 200) {
+          const int src = (GP[X0[x]] * (256 - XF[x]) + GP[X1[x]] * XF[x]) >> 8;
+          h = (src * dH) >> 8;
+          h = (h * (255 - o)) >> 8;
+        }
+        HA[i] = (uint8_t)h;
+        const int g = h + ((LIT[i] * gL) >> 8);
+        GC[x] = g > 255 ? 255 : g;
+      }
+      for (int x = 0; x < W; x++) GP[x] = GC[x];
+    }
   }
-  // events: a ring and the star at its heart; a tip also shines on its own when Birth is high
-  for (int i = 0; i < NPX; i++) EV[i] = 0;
+  // events: a ring and the star at its heart; a tip also shines on its own when Birth is high.
+  // A quarter of the rows are drawn each frame.
+  const int ep = frn & 3;
+  const int estep = full ? 1 : 4;
   for (int j = 0; j < NTIP; j++) {
     const int lvl = biS + 1024 - j * 220;
     int b = lvl <= 0 ? 0 : lvl >> 3;
     b = b > 110 ? 110 : b;
     TSB[j] = (b * (216 + ((SIN[(phase(t, 23 + j * 7) + j * 128) & 1023] * 40) >> 14))) >> 8;
+  }
+  for (int y = full ? 0 : ep; y < H; y += estep) {
+    uint8_t* row = EV + y * W;
+    for (int x = 0; x < W; x++) row[x] = 0;
   }
   for (int e = 0; e < NEV; e++) {
     const int age = (int32_t)(t - (uint32_t)evT[e]);
@@ -601,7 +622,7 @@ void draw() {
       const int yb = cy + reach > H - 1 ? H - 1 : cy + reach;
       const int xa = cx - reach < 0 ? 0 : cx - reach;
       const int xb = cx + reach > W - 1 ? W - 1 : cx + reach;
-      for (int y = ya; y <= yb; y++) {
+      for (int y = full ? ya : ya + ((ep - ya) & 3); y <= yb; y += estep) {
         const int dy = y - cy;
         for (int x = xa; x <= xb; x++) {
           const int dx = x - cx;
@@ -636,7 +657,7 @@ void draw() {
     const int yb = cy + 14 > H - 1 ? H - 1 : cy + 14;
     const int xa = cx - 14 < 0 ? 0 : cx - 14;
     const int xb = cx + 14 > W - 1 ? W - 1 : cx + 14;
-    for (int y = ya; y <= yb; y++) {
+    for (int y = full ? ya : ya + ((ep - ya) & 3); y <= yb; y += estep) {
       const int dy = y - cy;
       for (int x = xa; x <= xb; x++) {
         const int dx = x - cx;
@@ -655,8 +676,10 @@ void draw() {
       }
     }
   }
-  // haze, a 16 by 32 grid of lumps moving toward the stars
-  {
+  // haze, a 16 by 32 grid of lumps moving toward the stars, and the colour the dust and the sky take from it:
+  // the grid is made every eighth frame and an eighth of the rows are coloured from it each frame
+  const int hp = frn & 7;
+  if (full || hp == 0) {
     const int ha = (int)(((t * 211u) >> 10) & 0xffffu);
     const int du = (ha * sph) >> 8;
     const int dv = (ha * cph) >> 8;
@@ -680,69 +703,86 @@ void draw() {
       }
     }
   }
-  for (int g = 0; g < 16; g++) TWK[g] = 150 + ((SIN[(phase(t, 14 + g * 2) + g * 64) & 1023] * 105) >> 14);
-  const int vt1 = (int)(((t * 367u) >> 10) & 0xffffu);
-  const int vt2 = (int)(((t * 211u) >> 10) & 0xffffu);
-  const int lg = 200 + ((SIN[phase(t, 41)] * 30) >> 14);
-  for (int y = 0; y < H; y++) {
+  for (int y = full ? 0 : hp; y < H; y += full ? 1 : 8) {
     const int uy = y * 16 - 24;
     const int gy = uy >> 6;
     const int fy = (uy & 63) >> 2;
     const int g0 = (gy < 0 ? 0 : gy) * W;
     const int g1 = (gy + 1 > 31 ? 31 : gy + 1) * W;
     const int vg = VG[y];
-    int a8 = -y * cph;
-    int p8 = y * sph;
     for (int x = 0; x < W; x++) {
       const int i = y * W + x;
-      const int o = Ob[i];
-      const int f1 = NF[((((a8 - vt1) >> 8) & 255) << 6) + ((p8 >> 8) & 63)];
-      const int f2 = NF[((((a8 - vt2) >> 8) & 255) << 6) + (((p8 >> 8) + 21) & 63)];
-      const int fm = FT[(f1 + f2) >> 1];
-      a8 += sph;
-      p8 += cph;
       const int hz = (HGR[g0 + x] * (16 - fy) + HGR[g1 + x] * fy) >> 4;
       int bgi = (((hz * vg) >> 8) * hg) >> 8;
       bgi = bgi > 255 ? 255 : bgi;
-      int r = BG[0][bgi];
-      int g = BG[1][bgi];
-      int b = BG[2][bgi];
-      const int tx = TX[i];
-      int hv = (HA[i] * fm) >> 7;
-      hv = hv > 230 ? 230 : hv;
-      if (hv != 0) {
-        const int k = 255 - o;
-        r += (HL[0][hv] * k) >> 8;
-        g += (HL[1][hv] * k) >> 8;
-        b += (HL[2][hv] * k) >> 8;
-      }
-      if (o != 0) {
-        int di = 70 + (((tx - 128) * kg) >> 8) + (hz >> 3) + (((int)V[i] - 100) >> 5);
-        di = di < 0 ? 0 : di > 255 ? 255 : di;
-        const int fz = FZ[ZB[i]];
-        const int dr = (DU[0][di] * (256 - fz) + BG[0][bgi] * fz) >> 8;
-        const int dg = (DU[1][di] * (256 - fz) + BG[1][bgi] * fz) >> 8;
-        const int db = (DU[2][di] * (256 - fz) + BG[2][bgi] * fz) >> 8;
-        const int k = 255 - o;
-        r = ((r * k) >> 8) + ((dr * o) >> 8);
-        g = ((g * k) >> 8) + ((dg * o) >> 8);
-        b = ((b * k) >> 8) + ((db * o) >> 8);
+      int di = 70 + (((TX[i] - 128) * kg) >> 8) + (hz >> 3) + (((int)V[i] - 100) >> 5);
+      di = di < 0 ? 0 : di > 255 ? 255 : di;
+      const int fz = FZ[ZB[i]];
+      const int dr = (DU[0][di] * (256 - fz) + BG[0][bgi] * fz) >> 8;
+      const int dg = (DU[1][di] * (256 - fz) + BG[1][bgi] * fz) >> 8;
+      const int db = (DU[2][di] * (256 - fz) + BG[2][bgi] * fz) >> 8;
+      DCP[i] = (uint32_t)bgi | ((uint32_t)dr << 8) | ((uint32_t)dg << 16) | ((uint32_t)db << 24);
+    }
+  }
+  for (int g = 0; g < 16; g++) TWK[g] = 150 + ((SIN[(phase(t, 14 + g * 2) + g * 64) & 1023] * 105) >> 14);
+  const int vt1 = (int)(((t * 367u) >> 10) & 0xffffu);
+  const int vt2 = (int)(((t * 211u) >> 10) & 0xffffu);
+  const int flick = 256 + ((SIN[phase(t, 29)] * 26) >> 14) + ((SIN[phase(t, 71)] * 18) >> 14);
+  const int lg = ((200 + ((SIN[phase(t, 41)] * 30) >> 14)) * flick) >> 8;
+  for (int y = 0; y < H; y++) {
+    const int a8 = -y * cph;
+    const int p8 = y * sph;
+    for (int x = 0; x < W; x++) {
+      const int i = y * W + x;
+      const int o = Ob[i];
+      const uint32_t dc = DCP[i];
+      int r, g, b;
+      if (o == 255) {
+        r = (int)(((dc >> 8) & 255u) * 255u) >> 8;
+        g = (int)(((dc >> 16) & 255u) * 255u) >> 8;
+        b = (int)((dc >> 24) * 255u) >> 8;
+      } else {
+        const int bgi = (int)(dc & 255u);
+        r = BG[0][bgi];
+        g = BG[1][bgi];
+        b = BG[2][bgi];
+        const int ha = HA[i];
+        if (ha != 0) {
+          const int xa = a8 + x * sph;
+          const int xp = p8 + x * cph;
+          const int f1 = NF[((((xa - vt1) >> 8) & 255) << 6) + ((xp >> 8) & 63)];
+          const int f2 = NF[((((xa - vt2) >> 8) & 255) << 6) + (((xp >> 8) + 21) & 63)];
+          int hv = (ha * FT[(f1 + f2) >> 1]) >> 7;
+          hv = hv > 230 ? 230 : hv;
+          if (hv != 0) {
+            const int k = 255 - o;
+            r += (HL[0][hv] * k) >> 8;
+            g += (HL[1][hv] * k) >> 8;
+            b += (HL[2][hv] * k) >> 8;
+          }
+        }
+        if (o != 0) {
+          const int k = 255 - o;
+          r = ((r * k) >> 8) + ((int)(((dc >> 8) & 255u) * (uint32_t)o) >> 8);
+          g = ((g * k) >> 8) + ((int)(((dc >> 16) & 255u) * (uint32_t)o) >> 8);
+          b = ((b * k) >> 8) + ((int)((dc >> 24) * (uint32_t)o) >> 8);
+        }
+        const int sb = SBR[i];
+        if (sb != 0 && o < 200) {
+          const int* sc = STC[SGC[i] >> 4];
+          const int w = (((sb * TWK[SGC[i] & 15]) >> 8) * (255 - o)) >> 8;
+          r += (sc[0] * w) >> 8;
+          g += (sc[1] * w) >> 8;
+          b += (sc[2] * w) >> 8;
+        }
       }
       const int lt = LIT[i];
       if (lt != 0) {
-        int le = (lt * (150 + (tx >> 1)) * lg) >> 16;
+        int le = (lt * (150 + (TX[i] >> 1)) * lg) >> 16;
         le = le > 255 ? 255 : le;
         r += RM[0][le];
         g += RM[1][le];
         b += RM[2][le];
-      }
-      const int sb = SBR[i];
-      if (sb != 0 && o < 200) {
-        const int* sc = STC[SGC[i] >> 4];
-        const int w = (((sb * TWK[SGC[i] & 15]) >> 8) * (255 - o)) >> 8;
-        r += (sc[0] * w) >> 8;
-        g += (sc[1] * w) >> 8;
-        b += (sc[2] * w) >> 8;
       }
       const int evv = EV[i];
       if (evv != 0) {
@@ -753,6 +793,7 @@ void draw() {
       PFCanvas::setPixel(x, y, (uint8_t)(r > 255 ? 255 : r), (uint8_t)(g > 255 ? 255 : g), (uint8_t)(b > 255 ? 255 : b));
     }
   }
+  fr = frn + 1;
   PFCanvas::present();
 }
 }  // namespace EaglePillars
