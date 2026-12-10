@@ -84,6 +84,14 @@ int32_t HW[FRAME_H];  // its half width, Q8
 int32_t INV[FRAME_H];
 int32_t DEN[FRAME_H];  // how much water there is in this row
 int32_t LGT[FRAME_H];  // how much sun reaches this row
+int32_t DG[17 * 33];  // where the clouds let the sun onto the cliff, a point every four LEDs, 0 to 255
+int32_t VG[33];  // the cloud field down the fall's column, a point every four rows
+int32_t RW[17];  // the DG row for the row being drawn
+int32_t QR[64];  // how much sun lands on the cliff in each column of the row being drawn
+int32_t LSH[FRAME_H];  // how light or dark the cliff is on this row where a ledge juts out, Q8
+static const int LEDGE[12] = {300, 340, 370, 370, 300, 130, 120, 150, 185, 215, 240, 252};  // from three rows above a ledge to eight below
+int32_t SPS[FRAME_H];  // the spray a ledge throws up, by row
+int32_t SPX[FRAME_H];  // and where it is, Q8
 int32_t TR0[FRAME_H];  // the row's place in the streak table
 int32_t TR1[FRAME_H];
 int32_t TFR[FRAME_H];
@@ -100,7 +108,7 @@ static const int WSHD[4][4] = {{0, 22, 32, 58}, {90, 70, 98, 146}, {180, 148, 18
 static const int RSHD[4][4] = {{0, 3, 4, 10}, {90, 11, 14, 32}, {180, 22, 27, 54}, {255, 44, 52, 80}};
 static const int SWARM[4][4] = {{0, 14, 16, 56}, {110, 72, 38, 92}, {200, 214, 104, 70}, {256, 255, 164, 62}};
 static const int SCOOL[2][4] = {{0, 10, 12, 38}, {256, 52, 70, 120}};
-static const int RSUN[4][4] = {{0, 22, 6, 8}, {90, 100, 34, 22}, {180, 196, 82, 40}, {255, 252, 150, 72}};
+static const int RSUN[4][4] = {{0, 24, 8, 8}, {90, 118, 46, 20}, {180, 222, 108, 36}, {255, 255, 178, 70}};
 
 static uint8_t* TN2 = nullptr;  // smooth noise on a torus 64 texels across
 static uint8_t* WT = nullptr;  // the water's streaks: 512 sixteenths of a second by 64 lanes
@@ -123,7 +131,7 @@ int gNext = 0, gStart = 0, gDur = 0, gAmp = 0;
 int sNext = 0, sStart = 0, sDur = 0, sAmp = 0;
 int nT = 1;
 int rockLit = 0, skyWarm = 128;
-int xi = 8192, mstr = 128, mwx = 2400, minv = 7000, mx = 0, mdx = 0;
+int xi = 8192, mstr = 128, mwx = 2400, minv = 7000, mx = 0, mdx = 0, spw = 2400, spi = 7000;
 
 static int CR = 0, CG = 0, CB = 0;
 
@@ -232,7 +240,7 @@ static void buildTables() {
     WCR[i] = (uint8_t)CR; WCG[i] = (uint8_t)CG; WCB[i] = (uint8_t)CB;
     ramp(RSHD, 4, i);
     KCR[i] = (uint8_t)CR; KCG[i] = (uint8_t)CG; KCB[i] = (uint8_t)CB;
-    ramp(RSUN, 4, i);
+    ramp(RSUN, 4, i > 205 ? 255 : i + 50);
     KWR[i] = (uint8_t)CR; KWG[i] = (uint8_t)CG; KWB[i] = (uint8_t)CB;
   }
   for (int y = 0; y < 64; y++) {
@@ -273,7 +281,7 @@ static void buildTables() {
     else if (dx <= 4) r = r < Y0 - 3 ? Y0 - 3 : r;
     RIM[x] = (uint8_t)r;
   }
-  for (int x = 0; x < FRAME_W; x++) SUNX[x] = 256 - ((x * 150) >> 6);
+  for (int x = 0; x < FRAME_W; x++) SUNX[x] = 256 - ((x * 100) >> 6);
 }
 
 static void pushSample(int n) {
@@ -301,7 +309,8 @@ static void pushSample(int n) {
   const int n1 = nz1((uint32_t)n * 3724u, 41);
   const int n2 = nz1((uint32_t)n * 1138u, 42);
   const int n3 = nz1((uint32_t)n * 9300u, 43);
-  WR[n & 127] = wLean + (((n1 - 128) * wS) >> 8) + (((n2 - 128) * wS) >> 9) + (((n3 - 128) * wS) >> 10) + g;
+  const int n4 = nz1((uint32_t)n * 90u, 44);  // the breeze's own slow turning, a lull and a lean every minute or so
+  WR[n & 127] = wLean + (((n1 - 128) * wS) >> 8) + (((n2 - 128) * wS) >> 9) + (((n3 - 128) * wS) >> 10) + (((n4 - 128) * wS) >> 8) + g;
   // surges in the flow
   if (sDur == 0 && n >= sNext) {
     sStart = n;
@@ -371,7 +380,7 @@ void setup() {
   buildTables();
   for (int i = 0; i < 5; i++) {
     if (i == 0) TOFF[i] = 0;
-    else TOFF[i] = ((int)(rnd() % 17u) - 8) * 256;
+    else TOFF[i] = ((int)(rnd() % 13u) - 6) * 256;
     TTM[i] = (int)(rnd() & 511u) << 8;
   }
   gNext = 1040 + (int)(rnd() % 120u);
@@ -431,17 +440,30 @@ void update(float dt, const InputFrame& input) {
   else tm = 120 + ((s3 * 40) >> 7);
   tm += (SIN[(t * 61u >> 16) & 1023u] * 8) >> 14;
   tm += (SIN[(t * 97u >> 16) & 1023u] * 5) >> 14;
-  rockLit = s3 > 0 ? (s3 * 190) >> 7 : 0;
+  rockLit = 200 + (s3 > 0 ? (s3 * 55) >> 7 : (s3 * 200) >> 7);
   skyWarm = 80 + (((s3 + 128) * 170) >> 8);
-  const int cphA = (int)(t * 1198u >> 16);  // a cell in fourteen seconds
-  const int cphB = (int)(t * 1672u >> 16);
-  const int cphC = (int)(t * 745u >> 16);
+  const int cphA = (int)(t * 4800u >> 16);  // a texel in three and a half seconds
+  const int cphB = (int)(t * 6600u >> 16);
+  const int cphC = (int)(t * 3000u >> 16);
+  // clouds: two drifting fields, read every four LEDs. The sun lands on the cliff where they thin.
+  const int thr = 128 - ((s3 * 54) >> 7);
+  for (int gy = 0; gy <= 32; gy++) {
+    for (int gx = 0; gx <= 16; gx++) {
+      const int n1 = samp2(gx * 900 + cphA + lean * 20, gy * 720 + cphC);
+      const int n2 = samp2(gx * 1400 + 1024 - cphB + lean * 32, gy * 1100 + 4096 + (cphA >> 1));
+      const int v = (n1 * 3 + n2 * 2) / 5;
+      int d = (v - thr) * 6;
+      d = d < 0 ? 0 : d > 255 ? 255 : d;
+      DG[gy * 17 + gx] = (d * SUNX[gx > 15 ? 63 : gx * 4]) >> 8;
+      if (gx == 8) VG[gy] = v;
+    }
+  }
   for (int y = 0; y < FRAME_H; y++) {
     const int v = (((tm - y) * 256) / 14) + 128;
     const int lb = SMT[v < 0 ? 0 : v > 256 ? 256 : v];
-    const int n1 = samp2(y * 90 + cphA, cphC);
-    const int n2 = samp2(y * 190 + 1024 - cphB, 4096 + (cphA >> 1));
-    int cn = (((n1 * 3 + n2 * 2) / 5) - 124) * 6;
+    const int gy = y >> 2, fy = y & 3;
+    const int cv = (VG[gy] * (4 - fy) + VG[gy + 1] * fy) >> 2;
+    int cn = (100 - cv) * 8;
     cn = cn < 0 ? 0 : cn > 255 ? 255 : cn;
     LGT[y] = (lb * (256 - ((cn * 235) >> 8))) >> 8;
   }
@@ -516,12 +538,34 @@ void update(float dt, const InputFrame& input) {
   int ms2 = (fa * 2 * (fb > 128 ? fb : 128)) >> 8;
   ms2 = ms2 > 255 ? 255 : ms2;
   mstr = ms2;
-  mwx = 1200 + fa * 8;
+  mwx = 900 + fa * 12;
   minv = (1 << 24) / mwx;
+  const int rup = 8 + ((fa * 10) >> 8);
+  const int rdn = 12 + ((fa * 10) >> 8);
   for (int y = 90; y < FRAME_H; y++) {
     const int dy = y - 108;
-    const int ey = dy < 0 ? ((-dy * 256) / 18) : ((dy * 256) / 20);
+    const int ey = dy < 0 ? ((-dy * 256) / rup) : ((dy * 256) / rdn);
     EY2[y] = (ey * ey) >> 8;
+  }
+  // spray where the water lands on a ledge, and the rock that juts out there
+  for (int y = 0; y < FRAME_H; y++) {
+    SPS[y] = 0;
+    LSH[y] = 256;
+  }
+  spw = 2400 + fa * 10;
+  spi = (1 << 24) / spw;
+  const int sps = (ms2 * 250) >> 8;
+  for (int i = 1; i < nT; i++) {
+    const int a = Y0 + ((i * LEN) / nT);
+    const int sx = XC[a - 2];
+    for (int k = 0; k < 12; k++) LSH[a - 3 + k] = LEDGE[k];
+    for (int dy = -16; dy <= 9; dy++) {
+      const int s = ((dy < 0 ? (16 + dy) * 16 : 252 - dy * 28) * sps) >> 8;
+      if (s > SPS[a + dy]) {
+        SPS[a + dy] = s;
+        SPX[a + dy] = sx;
+      }
+    }
   }
   mx = (int)(t * 40000u >> 16);
   mdx = (SIN[(t * 733u >> 16) & 1023u] * 600) >> 14;
@@ -541,8 +585,40 @@ void draw() {
     const int inv = INV[y];
     const int dn0 = DEN[y];
     const int lr = (light * rockLit) >> 8;
+    int nzx = -1, nzv = 0, qx = -1, qv = 0;
+    const int sp = SPS[y];
+    int slo = 64, shi = -1;  // the columns a ledge's spray can reach in this row
+    int vr = 0, vg = 0, vb = 0;  // and its colour in this row's light
+    if (sp > 0) {
+      vr = (WLR[170] * light + WCR[170] * (256 - light)) >> 8;
+      vg = (WLG[170] * light + WCG[170] * (256 - light)) >> 8;
+      vb = (WLB[170] * light + WCB[170] * (256 - light)) >> 8;
+      slo = (SPX[y] - spw - 256) >> 8;
+      shi = (SPX[y] + spw + 256) >> 8;
+      if (slo < 0) slo = 0;
+      if (shi > 63) shi = 63;
+    }
+    int mlo = 64, mhi = -1;  // the columns the mist can reach in this row
+    if (y >= 90) {
+      mlo = (xi - mwx - 512) >> 8;
+      mhi = (xi + mwx + 512) >> 8;
+      if (mlo < 0) mlo = 0;
+      if (mhi > 63) mhi = 63;
+    }
+    if (lr > 0) {
+      const int gy = y >> 2, fy = y & 3;
+      for (int g = 0; g < 17; g++) RW[g] = (((DG[gy * 17 + g] * (4 - fy) + DG[gy * 17 + 17 + g] * fy) >> 2) * lr) >> 8;
+      for (int g = 0; g < 16; g++) {
+        const int a = RW[g], b = RW[g + 1], x4 = g * 4;
+        QR[x4] = a;
+        QR[x4 + 1] = (a * 3 + b) >> 2;
+        QR[x4 + 2] = (a + b) >> 1;
+        QR[x4 + 3] = (a + b * 3) >> 2;
+      }
+    }
     const int t0 = TR0[y], t1 = TR1[y], tf = TFR[y];
     const int hdn = (dn0 * light) >> 8;
+    const int lsh = LSH[y];
     for (int x = 0; x < FRAME_W; x++) {
       int r, g, b;
       if (y < RIM[x]) {
@@ -558,20 +634,33 @@ void draw() {
         g = KCG[lum];
         b = KCB[lum];
         if (lr > 0) {
-          const int q = (lr * SUNX[x]) >> 8;
-          r += (KWR[lum] * q) >> 8;
-          g += (KWG[lum] * q) >> 8;
-          b += (KWB[lum] * q) >> 8;
+          const int q = QR[x];
+          if (q > 0) {
+            r += (KWR[lum] * q) >> 8;
+            g += (KWG[lum] * q) >> 8;
+            b += (KWB[lum] * q) >> 8;
+          }
         }
         if (rk != 0) {
           const int dxq = x * 256 + 128 - xc;
           const int a = dxq < 0 ? -dxq : dxq;
+          if (lsh != 256) {
+            const int ws = 256 - (a >> 5);
+            if (ws > 0) {
+              const int f = 256 + (((lsh - 256) * ws) >> 8);
+              r = (r * f) >> 8;
+              g = (g * f) >> 8;
+              b = (b * f) >> 8;
+            }
+          }
           // glow on the rock
-          const int h = (HAL[(a >> 7) > 255 ? 255 : a >> 7] * hdn) >> 9;
-          const int hr = (h * (96 + (lum >> 1))) >> 8;
-          r += hr;
-          g += (hr * 115) >> 8;
-          b += (hr * 28) >> 8;
+          if (a < 5120) {
+            const int h = (HAL[a >> 7] * hdn) >> 9;
+            const int hr = (h * (96 + (lum >> 1))) >> 8;
+            r += hr;
+            g += (hr * 115) >> 8;
+            b += (hr * 28) >> 8;
+          }
           if (rk == 2) {
             const int lo = (LDA[y] < LDB[y] ? LDA[y] : LDB[y]) - 512;
             const int hi = (LDA[y] < LDB[y] ? LDB[y] : LDA[y]) + 512;
@@ -580,7 +669,7 @@ void draw() {
               const int e2 = xq < lo + 768 ? xq - lo : xq > hi - 768 ? hi - xq : 768;
               const int fb = (e2 * 255) / 768;
               const int fl = WT[t0 + ((x * 3) & 63)];
-              int wbf = 150 + (fl >> 2) + (fb >> 3);
+              int wbf = 96 + (fl >> 2) + (fb >> 2);
               wbf = wbf > 255 ? 255 : wbf;
               const int fr = (WLR[wbf] * light + WCR[wbf] * (256 - light)) >> 8;
               const int fg = (WLG[wbf] * light + WCG[wbf] * (256 - light)) >> 8;
@@ -617,14 +706,17 @@ void draw() {
           }
         }
       }
-      if (y >= 90) {
+      if (x >= mlo && x <= mhi) {
         const int dxm = x * 256 + 128 - xi;
         const int am = dxm < 0 ? -dxm : dxm;
         const int ex = (am * minv) >> 16;
         const int e = ((ex * ex) >> 8) + EY2[y];
         if (e < 256) {
-          const int nz = samp2(x * 100 + mdx + 5000, y * 100 + 20000 - mx);
-          int c = nz * 2 - 70;
+          if ((x & 62) != nzx) {
+            nzx = x & 62;  // the mist's grain is wider than two LEDs, so a pair shares one read
+            nzv = samp2(nzx * 100 + mdx + 5000, y * 100 + 20000 - mx);
+          }
+          int c = nzv * 2 - 70;
           c = c < 0 ? 0 : c > 255 ? 255 : c;
           const int e2 = e < 128 ? e * 2 : 256;
           const int core = e2 < 256 ? (MST[e2] * 110) >> 8 : 0;
@@ -639,6 +731,24 @@ void draw() {
             g += (mg * m) >> 9;
             b += (mbl * m) >> 9;
           }
+        }
+      }
+      if (x >= slo && x <= shi) {
+        const int dxs = x * 256 + 128 - SPX[y];
+        const int ex = ((dxs < 0 ? -dxs : dxs) * spi) >> 16;
+        const int e = (ex * ex) >> 8;
+        if (e < 256) {
+          if ((x & 62) != qx) {
+            qx = x & 62;
+            qv = samp2(qx * 100 + mdx + 12000, y * 100 + 26000 - mx);
+          }
+          int c = qv * 2 - 70;
+          c = c < 0 ? 0 : c > 255 ? 255 : c;
+          int m = ((((MST[e] * c) >> 8) + (MST[e] >> 1)) * sp) >> 8;
+          if (m > 255) m = 255;
+          r += (vr * m * 11) >> 12;
+          g += (vg * m * 11) >> 12;
+          b += (vb * m * 11) >> 12;
         }
       }
       PFCanvas::setPixel(x, y, (uint8_t)(r > 255 ? 255 : r), (uint8_t)(g > 255 ? 255 : g), (uint8_t)(b > 255 ? 255 : b));

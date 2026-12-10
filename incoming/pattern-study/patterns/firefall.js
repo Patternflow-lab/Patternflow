@@ -78,6 +78,14 @@ const HW = new Int32Array(H); // its half width, Q8
 const INV = new Int32Array(H);
 const DEN = new Int32Array(H); // how much water there is in this row
 const LGT = new Int32Array(H); // how much sun reaches this row
+const DG = new Int32Array(17 * 33); // where the clouds let the sun onto the cliff, a point every four LEDs, 0 to 255
+const VG = new Int32Array(33); // the cloud field down the fall's column, a point every four rows
+const RW = new Int32Array(17); // the DG row for the row being drawn
+const QR = new Int32Array(64); // how much sun lands on the cliff in each column of the row being drawn
+const LSH = new Int32Array(H); // how light or dark the cliff is on this row where a ledge juts out, Q8
+const LEDGE = [300, 340, 370, 370, 300, 130, 120, 150, 185, 215, 240, 252]; // from three rows above a ledge to eight below
+const SPS = new Int32Array(H); // the spray a ledge throws up, by row
+const SPX = new Int32Array(H); // and where it is, Q8
 const TR0 = new Int32Array(H); // the row's place in the streak table
 const TR1 = new Int32Array(H);
 const TFR = new Int32Array(H);
@@ -170,7 +178,7 @@ const WSHD = [[0, 22, 32, 58], [90, 70, 98, 146], [180, 148, 184, 222], [255, 21
 const RSHD = [[0, 3, 4, 10], [90, 11, 14, 32], [180, 22, 27, 54], [255, 44, 52, 80]];
 const SWARM = [[0, 14, 16, 56], [110, 72, 38, 92], [200, 214, 104, 70], [256, 255, 164, 62]];
 const SCOOL = [[0, 10, 12, 38], [256, 52, 70, 120]];
-const RSUN = [[0, 22, 6, 8], [90, 100, 34, 22], [180, 196, 82, 40], [255, 252, 150, 72]];
+const RSUN = [[0, 24, 8, 8], [90, 118, 46, 20], [180, 222, 108, 36], [255, 255, 178, 70]];
 
 function buildTables() {
   for (let i = 0; i <= 256; i++) SMT[i] = smooth(i) > 255 ? 255 : smooth(i);
@@ -194,7 +202,7 @@ function buildTables() {
     ramp(WLIT, i); WLR[i] = CR; WLG[i] = CG; WLB[i] = CB;
     ramp(WSHD, i); WCR[i] = CR; WCG[i] = CG; WCB[i] = CB;
     ramp(RSHD, i); KCR[i] = CR; KCG[i] = CG; KCB[i] = CB;
-    ramp(RSUN, i); KWR[i] = CR; KWG[i] = CG; KWB[i] = CB;
+    ramp(RSUN, i > 205 ? 255 : i + 50); KWR[i] = CR; KWG[i] = CG; KWB[i] = CB;
   }
   for (let y = 0; y < 64; y++) {
     for (let x = 0; x < 64; x++) TN2[y * 64 + x] = (vnoise(x * 4, y * 4, 8, 61) * 3 + vnoise(x * 4, y * 4, 16, 62)) >> 2;
@@ -234,7 +242,7 @@ function buildTables() {
     else if (dx <= 4) r = r < Y0 - 3 ? Y0 - 3 : r;
     RIM[x] = r;
   }
-  for (let x = 0; x < W; x++) SUNX[x] = 256 - ((x * 150) >> 6);
+  for (let x = 0; x < W; x++) SUNX[x] = 256 - ((x * 100) >> 6);
 }
 
 function newState() {
@@ -245,7 +253,7 @@ function newState() {
     gNext: 0, gStart: 0, gDur: 0, gAmp: 0,
     sNext: 0, sStart: 0, sDur: 0, sAmp: 0,
     nT: 1, lt: -1,
-    fa: 156, tm: 100, rockLit: 0, skyWarm: 128, xi: 8192, mstr: 128, mwx: 2400, minv: 7000, mx: 0, mdx: 0,
+    fa: 156, tm: 100, rockLit: 0, skyWarm: 128, xi: 8192, mstr: 128, mwx: 2400, minv: 7000, mx: 0, mdx: 0, spw: 2400, spi: 7000,
   };
 }
 
@@ -272,7 +280,8 @@ function pushSample(st, n) {
   const n1 = nz1(Math.imul(n, 3724), 41);
   const n2 = nz1(Math.imul(n, 1138), 42);
   const n3 = nz1(Math.imul(n, 9300), 43);
-  WR[n & 127] = st.wLean + (((n1 - 128) * st.wS) >> 8) + (((n2 - 128) * st.wS) >> 9) + (((n3 - 128) * st.wS) >> 10) + g;
+  const n4 = nz1(Math.imul(n, 90), 44); // the breeze's own slow turning, a lull and a lean every minute or so
+  WR[n & 127] = st.wLean + (((n1 - 128) * st.wS) >> 8) + (((n2 - 128) * st.wS) >> 9) + (((n3 - 128) * st.wS) >> 10) + (((n4 - 128) * st.wS) >> 8) + g;
   // surges in the flow
   if (st.sDur === 0 && n >= st.sNext) {
     st.sStart = n;
@@ -300,7 +309,7 @@ export function setup(params) {
   for (let i = 0; i < 8; i++) rnd();
   buildTables();
   for (let i = 0; i < 5; i++) {
-    TOFF[i] = i === 0 ? 0 : ((rnd() % 17) - 8) * 256;
+    TOFF[i] = i === 0 ? 0 : ((rnd() % 13) - 6) * 256;
     TTM[i] = (rnd() & 511) << 8;
   }
   const st = params.st;
@@ -372,19 +381,32 @@ export function update(dt, input, params) {
   else tm = 120 + ((s3 * 40) >> 7);
   tm += (SIN[(Math.imul(t, 61) >>> 16) & 1023] * 8) >> 14;
   tm += (SIN[(Math.imul(t, 97) >>> 16) & 1023] * 5) >> 14;
-  const rockLit = s3 > 0 ? (s3 * 190) >> 7 : 0;
+  const rockLit = 200 + (s3 > 0 ? (s3 * 55) >> 7 : (s3 * 200) >> 7);
   const skyWarm = 80 + (((s3 + 128) * 170) >> 8);
   st.rockLit = rockLit;
   st.skyWarm = skyWarm;
-  const cphA = Math.imul(t, 1198) >>> 16; // a cell in fourteen seconds
-  const cphB = Math.imul(t, 1672) >>> 16;
-  const cphC = Math.imul(t, 745) >>> 16;
+  const cphA = Math.imul(t, 4800) >>> 16; // a texel in three and a half seconds
+  const cphB = Math.imul(t, 6600) >>> 16;
+  const cphC = Math.imul(t, 3000) >>> 16;
+  // clouds: two drifting fields, read every four LEDs. The sun lands on the cliff where they thin.
+  const thr = 128 - ((s3 * 54) >> 7);
+  for (let gy = 0; gy <= 32; gy++) {
+    for (let gx = 0; gx <= 16; gx++) {
+      const n1 = samp2(gx * 900 + cphA + lean * 20, gy * 720 + cphC);
+      const n2 = samp2(gx * 1400 + 1024 - cphB + lean * 32, gy * 1100 + 4096 + (cphA >> 1));
+      const v = ((n1 * 3 + n2 * 2) / 5) | 0;
+      let d = (v - thr) * 6;
+      d = d < 0 ? 0 : d > 255 ? 255 : d;
+      DG[gy * 17 + gx] = (d * SUNX[gx > 15 ? 63 : gx * 4]) >> 8;
+      if (gx === 8) VG[gy] = v;
+    }
+  }
   for (let y = 0; y < H; y++) {
     const v = (((tm - y) * 256) / 14 | 0) + 128;
     const lb = SMT[v < 0 ? 0 : v > 256 ? 256 : v];
-    const n1 = samp2(y * 90 + cphA, cphC);
-    const n2 = samp2(y * 190 + 1024 - cphB, 4096 + (cphA >> 1));
-    let cn = (((n1 * 3 + n2 * 2) / 5 | 0) - 124) * 6;
+    const gy = y >> 2, fy = y & 3;
+    const cv = (VG[gy] * (4 - fy) + VG[gy + 1] * fy) >> 2;
+    let cn = (100 - cv) * 8;
     cn = cn < 0 ? 0 : cn > 255 ? 255 : cn;
     LGT[y] = (lb * (256 - ((cn * 235) >> 8))) >> 8;
   }
@@ -458,12 +480,31 @@ export function update(dt, input, params) {
   let ms2 = (fa * 2 * (fb > 128 ? fb : 128)) >> 8;
   ms2 = ms2 > 255 ? 255 : ms2;
   st.mstr = ms2;
-  st.mwx = 1200 + fa * 8;
+  st.mwx = 900 + fa * 12;
   st.minv = ((1 << 24) / st.mwx) | 0;
+  const rup = 8 + ((fa * 10) >> 8);
+  const rdn = 12 + ((fa * 10) >> 8);
   for (let y = 90; y < H; y++) {
     const dy = y - 108;
-    const ey = dy < 0 ? ((-dy * 256) / 18) | 0 : ((dy * 256) / 20) | 0;
+    const ey = dy < 0 ? ((-dy * 256) / rup) | 0 : ((dy * 256) / rdn) | 0;
     EY2[y] = (ey * ey) >> 8;
+  }
+  // spray where the water lands on a ledge, and the rock that juts out there
+  for (let y = 0; y < H; y++) { SPS[y] = 0; LSH[y] = 256; }
+  st.spw = 2400 + fa * 10;
+  st.spi = ((1 << 24) / st.spw) | 0;
+  const sps = (ms2 * 250) >> 8;
+  for (let i = 1; i < nT; i++) {
+    const a = Y0 + ((i * LEN) / nT | 0);
+    const sx = XC[a - 2];
+    for (let k = 0; k < 12; k++) LSH[a - 3 + k] = LEDGE[k];
+    for (let dy = -16; dy <= 9; dy++) {
+      const s = ((dy < 0 ? (16 + dy) * 16 : 252 - dy * 28) * sps) >> 8;
+      if (s > SPS[a + dy]) {
+        SPS[a + dy] = s;
+        SPX[a + dy] = sx;
+      }
+    }
   }
   st.mx = Math.imul(t, 40000) >>> 16;
   st.mdx = (SIN[(Math.imul(t, 733) >>> 16) & 1023] * 600) >> 14;
@@ -482,8 +523,40 @@ export function draw(display, params) {
     const inv = INV[y];
     const dn0 = DEN[y];
     const lr = (light * rockLit) >> 8;
+    let nzx = -1, nzv = 0, qx = -1, qv = 0;
+    const sp = SPS[y];
+    let slo = 64, shi = -1; // the columns a ledge's spray can reach in this row
+    let vr = 0, vg = 0, vb = 0; // and its colour in this row's light
+    if (sp > 0) {
+      vr = (WLR[170] * light + WCR[170] * (256 - light)) >> 8;
+      vg = (WLG[170] * light + WCG[170] * (256 - light)) >> 8;
+      vb = (WLB[170] * light + WCB[170] * (256 - light)) >> 8;
+      slo = (SPX[y] - st.spw - 256) >> 8;
+      shi = (SPX[y] + st.spw + 256) >> 8;
+      if (slo < 0) slo = 0;
+      if (shi > 63) shi = 63;
+    }
+    let mlo = 64, mhi = -1; // the columns the mist can reach in this row
+    if (y >= 90) {
+      mlo = (st.xi - st.mwx - 512) >> 8;
+      mhi = (st.xi + st.mwx + 512) >> 8;
+      if (mlo < 0) mlo = 0;
+      if (mhi > 63) mhi = 63;
+    }
+    if (lr > 0) {
+      const gy = y >> 2, fy = y & 3;
+      for (let g = 0; g < 17; g++) RW[g] = ((((DG[gy * 17 + g] * (4 - fy) + DG[gy * 17 + 17 + g] * fy) >> 2) * lr) >> 8);
+      for (let g = 0; g < 16; g++) {
+        const a = RW[g], b = RW[g + 1], x4 = g * 4;
+        QR[x4] = a;
+        QR[x4 + 1] = (a * 3 + b) >> 2;
+        QR[x4 + 2] = (a + b) >> 1;
+        QR[x4 + 3] = (a + b * 3) >> 2;
+      }
+    }
     const t0 = TR0[y], t1 = TR1[y], tf = TFR[y];
     const hdn = (dn0 * light) >> 8;
+    const lsh = LSH[y];
     for (let x = 0; x < W; x++) {
       let r, g, b;
       if (y < RIM[x]) {
@@ -495,16 +568,27 @@ export function draw(display, params) {
         const lum = ROCK[y * W + x];
         r = KCR[lum]; g = KCG[lum]; b = KCB[lum];
         if (lr > 0) {
-          const q = (lr * SUNX[x]) >> 8;
-          r += (KWR[lum] * q) >> 8; g += (KWG[lum] * q) >> 8; b += (KWB[lum] * q) >> 8;
+          const q = QR[x];
+          if (q > 0) {
+            r += (KWR[lum] * q) >> 8; g += (KWG[lum] * q) >> 8; b += (KWB[lum] * q) >> 8;
+          }
         }
         if (rk !== 0) {
           const dxq = x * 256 + 128 - xc;
           const a = dxq < 0 ? -dxq : dxq;
+          if (lsh !== 256) {
+            const ws = 256 - (a >> 5);
+            if (ws > 0) {
+              const f = 256 + (((lsh - 256) * ws) >> 8);
+              r = (r * f) >> 8; g = (g * f) >> 8; b = (b * f) >> 8;
+            }
+          }
           // glow on the rock
-          const h = (HAL[(a >> 7) > 255 ? 255 : a >> 7] * hdn) >> 9;
-          const hr = (h * (96 + (lum >> 1))) >> 8;
-          r += hr; g += (hr * 115) >> 8; b += (hr * 28) >> 8;
+          if (a < 5120) {
+            const h = (HAL[a >> 7] * hdn) >> 9;
+            const hr = (h * (96 + (lum >> 1))) >> 8;
+            r += hr; g += (hr * 115) >> 8; b += (hr * 28) >> 8;
+          }
           if (rk === 2) {
             const lo = (LDA[y] < LDB[y] ? LDA[y] : LDB[y]) - 512;
             const hi = (LDA[y] < LDB[y] ? LDB[y] : LDA[y]) + 512;
@@ -513,7 +597,7 @@ export function draw(display, params) {
               const e2 = xq < lo + 768 ? xq - lo : xq > hi - 768 ? hi - xq : 768;
               const fb = ((e2 * 255) / 768 | 0);
               const fl = WT[t0 + ((x * 3) & 63)];
-              let wbf = 150 + (fl >> 2) + (fb >> 3);
+              let wbf = 96 + (fl >> 2) + (fb >> 2);
               wbf = wbf > 255 ? 255 : wbf;
               const fr = (WLR[wbf] * light + WCR[wbf] * (256 - light)) >> 8;
               const fg = (WLG[wbf] * light + WCG[wbf] * (256 - light)) >> 8;
@@ -550,14 +634,17 @@ export function draw(display, params) {
           }
         }
       }
-      if (y >= 90) {
+      if (x >= mlo && x <= mhi) {
         const dxm = x * 256 + 128 - st.xi;
         const am = dxm < 0 ? -dxm : dxm;
         const ex = (am * st.minv) >> 16;
         const e = ((ex * ex) >> 8) + EY2[y];
         if (e < 256) {
-          const nz = samp2(x * 100 + st.mdx + 5000, y * 100 + 20000 - st.mx);
-          let c = nz * 2 - 70;
+          if ((x & 62) !== nzx) {
+            nzx = x & 62; // the mist's grain is wider than two LEDs, so a pair shares one read
+            nzv = samp2(nzx * 100 + st.mdx + 5000, y * 100 + 20000 - st.mx);
+          }
+          let c = nzv * 2 - 70;
           c = c < 0 ? 0 : c > 255 ? 255 : c;
           const e2 = e < 128 ? e * 2 : 256;
           const core = e2 < 256 ? (MST[e2] * 110) >> 8 : 0;
@@ -570,6 +657,22 @@ export function draw(display, params) {
             const mbl = (WLB[mb] * light + WCB[mb] * (256 - light)) >> 8;
             r += (mr * m) >> 9; g += (mg * m) >> 9; b += (mbl * m) >> 9;
           }
+        }
+      }
+      if (x >= slo && x <= shi) {
+        const dxs = x * 256 + 128 - SPX[y];
+        const ex = ((dxs < 0 ? -dxs : dxs) * st.spi) >> 16;
+        const e = (ex * ex) >> 8;
+        if (e < 256) {
+          if ((x & 62) !== qx) {
+            qx = x & 62;
+            qv = samp2(qx * 100 + st.mdx + 12000, y * 100 + 26000 - st.mx);
+          }
+          let c = qv * 2 - 70;
+          c = c < 0 ? 0 : c > 255 ? 255 : c;
+          let m = ((((MST[e] * c) >> 8) + (MST[e] >> 1)) * sp) >> 8;
+          if (m > 255) m = 255;
+          r += (vr * m * 11) >> 12; g += (vg * m * 11) >> 12; b += (vb * m * 11) >> 12;
         }
       }
       display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
