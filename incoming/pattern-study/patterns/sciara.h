@@ -507,7 +507,7 @@ void draw() {
   DRTFULL = false;
 
   int na = 0;
-  int glow = 24 + ((vq * 50) >> 8);
+  int glow = 14 + ((vq * 100) >> 8);
   for (int e = 0; e < EV; e++) {
     const int age = (int32_t)(t - (uint32_t)evT[e]);
     if (age >= 0 && age < LIFE) {
@@ -580,7 +580,7 @@ void draw() {
   }
 
   // the plume, row by row above the vent
-  const int dwA = 70 + ((aq * 150) >> 8);
+  const int dwA = 100 + ((aq * 130) >> 8);
   for (int y = 0; y < RIM; y++) {
     const int h = RIM - y;
     int xc = CXQ + ((wq * h * h * 21) >> 11);
@@ -588,7 +588,7 @@ void draw() {
     xc += (SIN[(phase(t, 2377) + h * 9) & 1023] * (h * 9)) >> 14;
     int hw = 1300 + h * 60 + ((aq * h * 22) >> 8);
     hw = (hw * (256 + ((SIN[(phase(t, 2087) + h * 41) & 1023] * 46) >> 14))) >> 8;
-    int lit = ((90 + (vq >> 2)) * PLF[h]) >> 8;
+    int lit = ((60 + (vq >> 1)) * PLF[h]) >> 8;
     int al = dwA - ((h * h) >> 5);
     if (al < 24) al = 24;
     for (int a = 0; a < na; a++) {
@@ -664,6 +664,7 @@ void draw() {
         xq += (SIN[(FLP[f] + r * 23) & 1023] * FLA[f]) >> 6;
         int inten = 96 + (FLH[f] - r < 5 ? 130 : 0) + (r < 10 ? 100 - r * 8 : 0);
         inten = (inten * FLB[f]) >> 8;
+        inten = (inten * (160 + ((vq * 3) >> 2))) >> 8;
         const int xi = xq >> 8, fr = xq & 255;
         const int flk = 42 + TEX[((((y >> 1) + tk + f) & 15) << 6) + (xi & 63)];
         inten = (inten * flk) >> 8;
@@ -735,9 +736,11 @@ void draw() {
         r = SKR[y];
         g = SKG[y];
         b = SKB[y];
+        int vlp = 0;
         if (vrow) {
           const int vk = x >> 3;
           const int vl = VEIL[vk] + (((VEIL[vk + 1] - VEIL[vk]) * (x & 7)) >> 3);
+          vlp = vl;
           const int vm = 256 - vl;
           r = (r * vm) >> 8;
           g = (g * vm) >> 8;
@@ -781,9 +784,9 @@ void draw() {
               if (al > 255) al = 255;
               const int ll = (PLI[y] * (160 + ((256 - uq) >> 1))) >> 8;
               const int lq = ll > 255 ? 255 : ll;
-              const int pr = 14 + ((PR[lq] * 230) >> 8);
-              const int pg = 12 + ((PG[lq] * 230) >> 8);
-              const int pb = 16 + ((PB[lq] * 230) >> 8);
+              const int pr = 14 + ((mq * 40) >> 8) + ((PR[lq] * 230) >> 8);
+              const int pg = 12 + ((mq * 48) >> 8) + ((PG[lq] * 230) >> 8);
+              const int pb = 16 + ((mq * 64) >> 8) + ((PB[lq] * 230) >> 8);
               r = (r * (256 - al) + pr * al) >> 8;
               g = (g * (256 - al) + pg * al) >> 8;
               b = (b * (256 - al) + pb * al) >> 8;
@@ -806,6 +809,15 @@ void draw() {
               b += (lt * 8) >> 8;
             }
           }
+        }
+        if (vs > 0) {
+          const int ddx = x - CX;
+          const int da = (ddx * ddx + dy * dy) >> 3;
+          const int fa = FALL[da > 1399 ? 1399 : da];
+          const int la = (((((glow * fa) >> 6) * vs) >> 8) * (96 + vlp)) >> 8;
+          r += (la * 150) >> 8;
+          g += (la * 55) >> 8;
+          b += (la * 14) >> 8;
         }
       }
       const uint32_t v = em[y * W + x];

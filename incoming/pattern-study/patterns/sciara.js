@@ -447,7 +447,7 @@ export function draw(display, params) {
 
   // the explosions still going
   let na = 0;
-  let glow = 24 + ((vq * 50) >> 8);
+  let glow = 14 + ((vq * 100) >> 8);
   for (let e = 0; e < EV; e++) {
     const age = (t - st.evT[e]) | 0;
     if (age >= 0 && age < LIFE) {
@@ -524,7 +524,7 @@ export function draw(display, params) {
   }
 
   // the plume, row by row above the vent
-  const dwA = 70 + ((aq * 150) >> 8);
+  const dwA = 100 + ((aq * 130) >> 8);
   for (let y = 0; y < RIM; y++) {
     const h = RIM - y;
     let xc = CXQ + ((wq * h * h * 21) >> 11);
@@ -532,7 +532,7 @@ export function draw(display, params) {
     xc += (SIN[(phase(t, 2377) + h * 9) & 1023] * (h * 9)) >> 14;
     let hw = 1300 + h * 60 + ((aq * h * 22) >> 8);
     hw = (hw * (256 + ((SIN[(phase(t, 2087) + h * 41) & 1023] * 46) >> 14))) >> 8;
-    let lit = ((90 + (vq >> 2)) * PLF[h]) >> 8;
+    let lit = ((60 + (vq >> 1)) * PLF[h]) >> 8;
     let al = dwA - ((h * h) >> 5);
     if (al < 24) al = 24;
     for (let a = 0; a < na; a++) {
@@ -613,6 +613,7 @@ export function draw(display, params) {
         xq += (SIN[(FLP[f] + r * 23) & 1023] * FLA[f]) >> 6;
         let inten = 96 + (FLH[f] - r < 5 ? 130 : 0) + (r < 10 ? 100 - r * 8 : 0);
         inten = (inten * FLB[f]) >> 8;
+        inten = (inten * (160 + ((vq * 3) >> 2))) >> 8;
         const xi = xq >> 8, fr = xq & 255;
         const flk = 42 + TEX[((((y >> 1) + tk + f) & 15) << 6) + (xi & 63)];
         inten = (inten * flk) >> 8;
@@ -688,9 +689,11 @@ export function draw(display, params) {
         r = SKR[y];
         g = SKG[y];
         b = SKB[y];
+        let vlp = 0;
         if (vrow) {
           const vk = x >> 3;
           const vl = VEIL[vk] + (((VEIL[vk + 1] - VEIL[vk]) * (x & 7)) >> 3);
+          vlp = vl;
           const vm = 256 - vl;
           r = (r * vm) >> 8;
           g = (g * vm) >> 8;
@@ -734,9 +737,9 @@ export function draw(display, params) {
               if (al > 255) al = 255;
               const ll = (PLI[y] * (160 + ((256 - uq) >> 1))) >> 8;
               const lq = ll > 255 ? 255 : ll;
-              const pr = 14 + ((PR[lq] * 230) >> 8);
-              const pg = 12 + ((PG[lq] * 230) >> 8);
-              const pb = 16 + ((PB[lq] * 230) >> 8);
+              const pr = 14 + ((mq * 40) >> 8) + ((PR[lq] * 230) >> 8);
+              const pg = 12 + ((mq * 48) >> 8) + ((PG[lq] * 230) >> 8);
+              const pb = 16 + ((mq * 64) >> 8) + ((PB[lq] * 230) >> 8);
               r = (r * (256 - al) + pr * al) >> 8;
               g = (g * (256 - al) + pg * al) >> 8;
               b = (b * (256 - al) + pb * al) >> 8;
@@ -760,6 +763,16 @@ export function draw(display, params) {
               b += (lt * 8) >> 8;
             }
           }
+        }
+        // the ash, lit from the vent, thickest where the veil is
+        if (vs > 0) {
+          const ddx = x - CX;
+          const da = (ddx * ddx + dy * dy) >> 3;
+          const fa = FALL[da > 1399 ? 1399 : da];
+          const la = (((((glow * fa) >> 6) * vs) >> 8) * (96 + vlp)) >> 8;
+          r += (la * 150) >> 8;
+          g += (la * 55) >> 8;
+          b += (la * 14) >> 8;
         }
       }
       const v = em[y * W + x];
