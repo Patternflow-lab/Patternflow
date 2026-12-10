@@ -18,7 +18,7 @@
 
 const W = 64;
 const H = 128;
-const NR = 64; // rings each lit face is cut into
+const NR = 34; // rings each lit face is cut into
 const RD = 480; // the disk's radius in sixteenths of an LED, at zoom 1
 const NL = 128; // steps of 50 ms kept of the star's brightness
 const NS = 12; // rays that go round each face: six of shadow, six of light
@@ -135,21 +135,22 @@ for (let i = 0; i < 256; i++) {
 // how fast each ray goes round, in 1/16777216 of a turn a millisecond: from 9 to 33 seconds a turn
 const SPD = [1525, 987, 621, 1130, 1790, 705, 1290, 799, 541, 880, 1410, 660, 1863, 1047, 733, 1349, 579, 1611, 927, 1213, 513, 1471, 841, 1699];
 
-// the rings of the lit surface, evenly spaced in height s: s to the 3/4 and to the 1/2 (the radius of a ring is
-// between the two, by the Flare knob), brightness along the ring's middle, and the blue it scatters (Q8)
+// the rings of the lit surface by height s, closer together near the lane where the light is: s to the 3/4 and
+// to the 1/2 (the radius of a ring is between the two, by the Flare knob), the light the ring's strip takes, and the blue it scatters (Q8)
 const S12 = new Int32Array(NR);
 const RA = new Int32Array(NR);
 const RQ = new Int32Array(NR);
 const BS = new Int32Array(NR);
 const WB = new Int32Array(NR);
 for (let i = 0; i < NR; i++) {
-  const s12 = Math.floor(((2 * i + 1) * 4096) / (2 * NR));
+  const u12 = Math.floor(((2 * i + 1) * 4096) / (2 * NR));
+  const s12 = Math.floor(((u12 + ((u12 * u12) >> 13)) * 2) / 3); // the top strips are twice as tall as the bottom ones
   const q1 = isqrt(s12 * 4096); // s to the 1/2
   const q2 = isqrt(q1 * 4096); // s to the 1/4
   S12[i] = s12;
   RA[i] = (q1 * q2) >> 12;
   RQ[i] = q1;
-  let f = Math.floor(380000 / (1200 + s12)); // the star's light thins with distance
+  let f = Math.floor(((29818 * (4096 + u12)) >> 8) / (1200 + s12)); // the star's light thins with distance, and a taller strip takes more of it
   if (s12 > 2662) {
     const e = Math.floor(((4096 - s12) * 256) / 1434); // the last 35 percent fades out
     f = (f * (((e * e) >> 8) * (768 - 2 * e))) >> 16;
@@ -206,9 +207,9 @@ function newState() {
     // the jets
     kn: new Int32Array(2), kp: new Int32Array(2 * NK), kv: new Int32Array(2 * NK), kh: new Int32Array(2 * NK), km: new Int32Array(2 * NK), nextK: new Int32Array(2),
     // per frame
-    BR: new Uint16Array(W * H), BB: new Uint16Array(W * H),
+    BRB: new Uint16Array(W * H * 2),
     jrow: new Int32Array(H), sx: new Int32Array(W), shx: new Int32Array(W),
-    yp: new Int32Array(4 * W), stp: new Int32Array(4 * W),
+    yp: new Int32Array(4 * W),
   };
 }
 
@@ -423,10 +424,8 @@ export function update(dt, input, params) {
 export function draw(display, params) {
   if (!params.st || !params.st.built) update(0, null, params);
   const st = params.st;
-  const BR = st.BR;
-  const BB = st.BB;
-  BR.fill(0);
-  BB.fill(0);
+  const BRB = st.BRB; // the red and the blue light each LED has gathered, side by side
+  BRB.fill(0);
   const t = st.tms;
   const ac = 256 + (st.k4s >> 4); // 0 to 512
   // the view
@@ -440,7 +439,7 @@ export function draw(display, params) {
   const cy16 = 1024 + (st.dY >> 4);
   const slope = st.dS >> 4; // Q12
   const R = (RD * zm) >> 8;
-  const fl = 115 + ((st.k2s * 640) >> 12); // the rim's height over its radius, Q8: 0.45 to 2.95
+  const fl = st.k2s < 2048 ? 115 + ((st.k2s * 320) >> 11) : 435 + (((st.k2s - 2048) * 141) >> 11); // the rim's height over its radius, Q8: 0.45, 1.7 and 2.25
   const HR = (R * fl) >> 8;
   const mix = st.k2s >> 4; // and how far the wall has gone from a dish to a chalice, of 256
   const zl = 76 + ((st.k3s * 64) >> 12); // the lane's half height over the disk's radius, Q8
@@ -476,15 +475,29 @@ export function draw(display, params) {
   const farFace = sd < 0 ? 0 : 1;
   const wbFar = Math.floor((mulB * 256) / (mulR > 0 ? mulR : 1));
   const yp = st.yp;
-  const stp = st.stp;
-  stp.fill(0);
+  const lh = st.lh;
   const drift = Math.floor(t / 90);
   const reach = (2 * R * (td < 0 ? -td : td)) >> 12; // how much higher the far side of the disk lets a ray out
+  const smax = (R * (slope < 0 ? -slope : slope)) >> 12;
+  let pvalid = false; // the ring before this one: was it drawn, and over which columns
+  let ppxa = 0;
+  let ppxb = -1;
   for (let i = 0; i < NR; i++) {
     const hh = (S12[i] * HR) >> 12;
-    if (hh + reach + 2 * soft < ZL) continue; // the whole ring is behind the lane
+    if (hh + reach + 2 * soft < ZL) {
+      pvalid = false; // the whole ring is behind the lane
+      continue;
+    }
     let r = (R * (RA[i] + (((RQ[i] - RA[i]) * mix) >> 8))) >> 12;
     if (r < 12) r = 12;
+    const bq = (r * sd) >> 14;
+    const YcU = (hh * cd) >> 14;
+    const YcD = (-hh * cd) >> 14;
+    const mrg = (bq < 0 ? -bq : bq) + smax + 32;
+    if (cy16 - YcU + mrg < 0 && cy16 - YcD - mrg >= H * 16) {
+      pvalid = false; // both faces of the ring are off the panel
+      continue;
+    }
     const rho = isqrt(r * r + hh * hh);
     const rcp = Math.floor(67108864 / r);
     const acap = (rcp * 31) >> 12; // a column at the ring's edge gets no more than three times the middle's
@@ -493,74 +506,73 @@ export function draw(display, params) {
     let lagi = (rho * 24) >> 8;
     if (lagi > NL - 2) lagi = NL - 2;
     const li = (st.lhead - lagi) & (NL - 1);
-    let band = 256 + (((vn1((i * 64 - drift) & 0xffffff, 520, st.seed + 9) - 128) * 110) >> 7);
+    const ti = ((st.thead - (lagi >> 1)) & (NT - 1)) * NA;
+    let band = 256 + (((vn1((i * 64 - drift) & 0xffffff, 360, st.seed + 9) - 128) * 110) >> 7);
     if (band < 120) band = 120;
     const fr0 = (((BS[i] * r) >> 5) * band) >> 8;
     const wb0 = (WB[i] * wbk) >> 8;
     const lag = (rho * 450) >> 4;
-    const bq = (r * sd) >> 14;
+    // is the whole ring clear of the lane's edge, so nothing of it is dimmed?
+    const clear = ((hh - reach - 2 - ZL) * sinv) >> 8 >= 159;
     let pxa = (cx16 - r) >> 4;
     let pxb = (cx16 + r - 1) >> 4;
     if (pxa < 0) pxa = 0;
     if (pxb > W - 1) pxb = W - 1;
-    for (let sg = 0; sg < 2; sg++) {
-      const sgn = sg === 0 ? 1 : -1;
-      const z = sgn * hh;
-      const Yc = (z * cd) >> 14;
-      const Cs = sgn * Ci;
-      const azo = sg * 256;
-      const txo = (sg * NT + ((st.thead - (lagi >> 1)) & (NT - 1))) * NA;
-      let frl = (fr0 * st.lh[sg * NL + li]) >> 8;
-      let wb = wb0;
-      if (sg === farFace) {
-        frl = (frl * mulR) >> 8;
-        wb = (wb * wbFar) >> 8;
-      }
-      const ko = sg * 2 * W;
-      let XL = pxa * 16 - cx16;
-      if (XL < -r) XL = -r;
-      let aL = XL < 0 ? -ASN[(-XL * rcp) >> 16] : ASN[(XL * rcp) >> 16];
-      for (let px = pxa; px <= pxb; px++) {
-        let XR = px * 16 + 16 - cx16;
-        if (XR > r) XR = r;
-        const aR = XR < 0 ? -ASN[(-XR * rcp) >> 16] : ASN[(XR * rcp) >> 16];
-        let arc = aR - aL;
-        const pm = (aL + aR) >> 1;
-        aL = aR;
-        if (arc <= 0) continue;
-        if (arc > acap) arc = acap;
-        const q = cosA(pm); // Q14
-        const dq = (r * q) >> 14;
-        const bqq = (bq * q) >> 14;
+    let XL = pxa * 16 - cx16;
+    if (XL < -r) XL = -r;
+    let aL = XL < 0 ? -ASN[(-XL * rcp) >> 16] : ASN[(XL * rcp) >> 16];
+    for (let px = pxa; px <= pxb; px++) {
+      let XR = px * 16 + 16 - cx16;
+      if (XR > r) XR = r;
+      const aR = XR < 0 ? -ASN[(-XR * rcp) >> 16] : ASN[(XR * rcp) >> 16];
+      let arc = aR - aL;
+      const pm = (aL + aR) >> 1;
+      aL = aR;
+      if (arc <= 0) continue;
+      if (arc > acap) arc = acap;
+      const q = SIN[((pm + 16384) >> 6) & 1023]; // the cosine, Q14
+      const dq = (r * q) >> 14;
+      const bqq = (bq * q) >> 14;
+      const aq = (Ai * q) >> 14;
+      const had = pvalid && px >= ppxa && px <= ppxb;
+      const sxv = st.sx[px];
+      const shv = st.shx[px];
+      for (let sg = 0; sg < 2; sg++) {
+        const sgn = sg === 0 ? 1 : -1;
+        const Yc = sg === 0 ? YcU : YcD;
+        let frl = (fr0 * lh[sg * NL + li]) >> 8;
+        let wb = wb0;
+        if (sg === farFace) {
+          frl = (frl * mulR) >> 8;
+          wb = (wb * wbFar) >> 8;
+        }
         let e0 = (frl * arc) >> 12;
         if (e0 > 2047) e0 = 2047;
-        const sxv = st.sx[px];
-        const shv = st.shx[px];
         for (let side = 0; side < 2; side++) {
           // where this piece of the ring is on the panel, and where the ring below it was in this column
-          const Y = side === 0 ? Yc - bqq : Yc + bqq;
-          const y1 = cy16 - Y - shv;
-          const k = ko + side * W + px;
-          const had = stp[k] === i + 1;
+          const y1 = cy16 - (side === 0 ? Yc - bqq : Yc + bqq) - shv;
+          const k = px * 4 + sg * 2 + side;
           const y0 = yp[k];
           yp[k] = y1;
-          stp[k] = i + 2;
-          const d = side === 0 ? dq : -dq;
-          const zex = z + (((sxv - d) * td) >> 12);
-          const u = sgn * zex;
-          let j = (((u - ZL) * sinv) >> 8) + 96;
-          if (j < 68) continue;
-          if (j > 255) j = 255;
-          const tR = TTR[j];
-          if (tR === 0) continue;
-          let ci = ((side === 0 ? (Ai * q) >> 14 : -((Ai * q) >> 14)) + Cs + 256) >> 1;
+          let tR = 256;
+          let tB = 256;
+          if (!clear) {
+            const u = hh + sgn * (((sxv - (side === 0 ? dq : -dq)) * td) >> 12);
+            let j = (((u - ZL) * sinv) >> 8) + 96;
+            if (j < 68) continue;
+            if (j > 255) j = 255;
+            tR = TTR[j];
+            if (tR === 0) continue;
+            tB = TTB[j];
+          }
+          let ci = ((side === 0 ? aq : -aq) + sgn * Ci + 256) >> 1;
           ci = ci < 0 ? 0 : ci > 255 ? 255 : ci;
           const ph = side === 0 ? pm : 32768 - pm;
-          const bm = (az[azo + (((ph + lag) >> 8) & 255)] * tx[txo + ((ph >> 9) & 127)]) >> 7;
+          const bm = (az[sg * 256 + (((ph + lag) >> 8) & 255)] * tx[sg * NT * NA + ti + ((ph >> 9) & 127)]) >> 7;
           let e = (((e0 * PH[ci]) >> 8) * bm) >> 8;
           if (e > 1023) e = 1023;
-          const eR = (e * tR) >> 8;
-          let eB = (((e * TTB[j]) >> 8) * wb) >> 8;
+          const eR = clear ? e : (e * tR) >> 8;
+          let eB = clear ? (e * wb) >> 8 : (((e * tB) >> 8) * wb) >> 8;
           if (eB > 2047) eB = 2047;
           const ya = y0 < y1 ? y0 : y1;
           const yb = y0 < y1 ? y1 : y0;
@@ -571,16 +583,18 @@ export function draw(display, params) {
             const rb = len === 0 ? ra : (yb - 1) >> 4;
             if (ra === rb) {
               if (ra >= 0 && ra < H) {
-                BR[ra * W + px] += eR;
-                BB[ra * W + px] += eB;
+                const o = (ra * W + px) * 2;
+                BRB[o] += eR;
+                BRB[o + 1] += eB;
               }
             } else {
               const rc = RCL[len];
               for (let row = ra; row <= rb; row++) {
                 if (row < 0 || row >= H) continue;
-                const w = row === ra ? 16 - (ya & 15) : row === rb ? yb - (rb << 4) : 16;
-                BR[row * W + px] += (eR * w * rc) >> 16;
-                BB[row * W + px] += (eB * w * rc) >> 16;
+                const w = (row === ra ? 16 - (ya & 15) : row === rb ? yb - (rb << 4) : 16) * rc;
+                const o = (row * W + px) * 2;
+                BRB[o] += (eR * w) >> 16;
+                BRB[o + 1] += (eB * w) >> 16;
               }
             }
           } else {
@@ -588,17 +602,22 @@ export function draw(display, params) {
             const row = ys >> 4;
             const f = ys & 15;
             if (row >= 0 && row < H) {
-              BR[row * W + px] += (eR * (16 - f)) >> 4;
-              BB[row * W + px] += (eB * (16 - f)) >> 4;
+              const o = (row * W + px) * 2;
+              BRB[o] += (eR * (16 - f)) >> 4;
+              BRB[o + 1] += (eB * (16 - f)) >> 4;
             }
             if (row + 1 >= 0 && row + 1 < H) {
-              BR[(row + 1) * W + px] += (eR * f) >> 4;
-              BB[(row + 1) * W + px] += (eB * f) >> 4;
+              const o = ((row + 1) * W + px) * 2;
+              BRB[o] += (eR * f) >> 4;
+              BRB[o + 1] += (eB * f) >> 4;
             }
           }
         }
       }
     }
+    pvalid = true;
+    ppxa = pxa;
+    ppxb = pxb;
   }
   // the jets, a brightness for each row
   const jrow = st.jrow;
@@ -647,8 +666,8 @@ export function draw(display, params) {
     const starRow = (starR > 4 && sdy > -110 && sdy < 110) ? 1 : 0;
     const ro = y * W;
     for (let x = 0; x < W; x++) {
-      const vr = BR[ro + x];
-      const vb = BB[ro + x];
+      const vr = BRB[(ro + x) * 2];
+      const vb = BRB[(ro + x) * 2 + 1];
       let r = 0;
       let g = 0;
       let b = 0;

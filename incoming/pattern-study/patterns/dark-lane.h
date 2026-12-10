@@ -30,7 +30,7 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 constexpr int W = FRAME_W;
 constexpr int H = FRAME_H;
-constexpr int NR = 64;   // rings each lit face is cut into
+constexpr int NR = 34;   // rings each lit face is cut into
 constexpr int RD = 480;  // the disk's radius in sixteenths of an LED, at zoom 1
 constexpr int NL = 128;  // steps of 50 ms kept of the star's brightness
 constexpr int NS = 12;   // rays that go round each face: six of shadow, six of light
@@ -71,9 +71,8 @@ static uint8_t SG[800];
 static const int16_t SPD[2 * NS] = {1525, 987, 621, 1130, 1790, 705, 1290, 799, 541, 880, 1410, 660, 1863, 1047, 733, 1349, 579, 1611, 927, 1213, 513, 1471, 841, 1699};
 static bool tabled = false;
 
-// frame-sized buffers, from PFMem: the red and the blue light a LED has gathered, and what the star sent out
-static uint16_t* BR = nullptr;
-static uint16_t* BB = nullptr;
+// frame-sized buffers, from PFMem: the red and the blue light each LED has gathered, side by side, and what the star sent out
+static uint16_t* BRB = nullptr;
 static uint8_t* TX = nullptr;
 
 // state
@@ -109,7 +108,6 @@ static int32_t jrow[H];
 static int32_t sx[W];
 static int32_t shx[W];
 static int32_t yp[4 * W];
-static int16_t stp[4 * W];
 
 // the sine of an angle in 1/65536 of a turn, interpolated
 static inline int sinA(int a) {
@@ -226,13 +224,14 @@ static void buildTables() {
   }
   // the rings of the lit surface, evenly spaced in height
   for (int i = 0; i < NR; i++) {
-    const int s12 = ((2 * i + 1) * 4096) / (2 * NR);
+    const int u12 = ((2 * i + 1) * 4096) / (2 * NR);
+    const int s12 = ((u12 + ((u12 * u12) >> 13)) * 2) / 3;  // the top strips are twice as tall as the bottom ones
     const int q1 = isqrt(s12 * 4096);
     const int q2 = isqrt(q1 * 4096);
     S12[i] = (int16_t)s12;
     RA[i] = (int16_t)((q1 * q2) >> 12);
     RQ[i] = (int16_t)q1;
-    int f = 380000 / (1200 + s12);
+    int f = ((29818 * (4096 + u12)) >> 8) / (1200 + s12);
     if (s12 > 2662) {
       const int e = ((4096 - s12) * 256) / 1434;
       f = (f * (((e * e) >> 8) * (768 - 2 * e))) >> 16;
@@ -261,10 +260,9 @@ static void buildTables() {
 
 void setup() {
   buildTables();
-  if (!BR) BR = (uint16_t*)PFMem::alloc((size_t)W * H * 2 * sizeof(uint16_t) + (size_t)2 * NT * NA);
-  if (!BR) return;
-  BB = BR + W * H;
-  TX = (uint8_t*)(BB + W * H);
+  if (!BRB) BRB = (uint16_t*)PFMem::alloc((size_t)W * H * 2 * sizeof(uint16_t) + (size_t)2 * NT * NA);
+  if (!BRB) return;
+  TX = (uint8_t*)(BRB + W * H * 2);
   seedv = (int)((esp_random() >> 7) & 0xffffu);
   tms = 40000u + (hashv(3, 1, seedv) & 8191u);
   first = true;
@@ -452,7 +450,7 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 1, &flareK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &dustK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &accK, -1.0f, 1.0f, 2.0f / 48.0f);
-  if (!built || !BR) return;
+  if (!built || !BRB) return;
   const uint32_t us = (uint32_t)(dt * 1000000.0f + 0.5f);
   tr += us;
   uint32_t msu = tr / 1000u;
@@ -499,14 +497,11 @@ void update(float dt, const InputFrame& input) {
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (!built || !BR || first) {
+  if (!built || !BRB || first) {
     PFCanvas::present();
     return;
   }
-  for (int i = 0; i < W * H; i++) {
-    BR[i] = 0;
-    BB[i] = 0;
-  }
+  for (int i = 0; i < W * H * 2; i++) BRB[i] = 0;
   const uint32_t t = tms;
   const int ac = 256 + (k4s >> 4);
   // the view
@@ -520,7 +515,7 @@ void draw() {
   const int cy16 = 1024 + (dY >> 4);
   const int slope = dS >> 4;
   const int R = (RD * zm) >> 8;
-  const int fl = 115 + ((k2s * 640) >> 12);
+  const int fl = k2s < 2048 ? 115 + ((k2s * 320) >> 11) : 435 + (((k2s - 2048) * 141) >> 11);
   const int HR = (R * fl) >> 8;
   const int mix = k2s >> 4;
   const int zl = 76 + ((k3s * 64) >> 12);
@@ -551,91 +546,113 @@ void draw() {
   const int mulB = EX[fextb > 1023 ? 1023 : fextb] >> 8;
   const int farFace = sd < 0 ? 0 : 1;
   const int wbFar = (mulB * 256) / (mulR > 0 ? mulR : 1);
-  for (int i = 0; i < 4 * W; i++) stp[i] = 0;
   const int drift = (int)(t / 90u);
   const int reach = (2 * R * (td < 0 ? -td : td)) >> 12;
+  const int smax = (R * (slope < 0 ? -slope : slope)) >> 12;
+  bool pvalid = false;  // the ring before this one: was it drawn, and over which columns
+  int ppxa = 0;
+  int ppxb = -1;
   for (int i = 0; i < NR; i++) {
     const int hh = (S12[i] * HR) >> 12;
-    if (hh + reach + 2 * soft < ZL) continue;
+    if (hh + reach + 2 * soft < ZL) {
+      pvalid = false;  // the whole ring is behind the lane
+      continue;
+    }
     int r = (R * (RA[i] + (((RQ[i] - RA[i]) * mix) >> 8))) >> 12;
     if (r < 12) r = 12;
+    const int bq = (r * sd) >> 14;
+    const int YcU = (hh * cd) >> 14;
+    const int YcD = (-hh * cd) >> 14;
+    const int mrg = (bq < 0 ? -bq : bq) + smax + 32;
+    if (cy16 - YcU + mrg < 0 && cy16 - YcD - mrg >= H * 16) {
+      pvalid = false;  // both faces of the ring are off the panel
+      continue;
+    }
     const int rho = isqrt(r * r + hh * hh);
     const int rcp = 67108864 / r;
-    const int acap = (rcp * 31) >> 12;
+    const int acap = (rcp * 31) >> 12;  // a column at the ring's edge gets no more than three times the middle's
     const int Ai = ((r * cd) >> 6) / rho;
     const int Ci = ((hh * sd) >> 6) / rho;
     int lagi = (rho * 24) >> 8;
     if (lagi > NL - 2) lagi = NL - 2;
     const int li = (lhead - lagi) & (NL - 1);
-    int band = 256 + (((vn1((uint32_t)((i * 64 - drift) & 0xffffff), 520u, seedv + 9) - 128) * 110) >> 7);
+    const int ti = ((thead - (lagi >> 1)) & (NT - 1)) * NA;
+    int band = 256 + (((vn1((uint32_t)((i * 64 - drift) & 0xffffff), 360u, seedv + 9) - 128) * 110) >> 7);
     if (band < 120) band = 120;
     const int fr0 = (((BS[i] * r) >> 5) * band) >> 8;
     const int wb0 = (WB[i] * wbk) >> 8;
     const int lag = (rho * 450) >> 4;
-    const int bq = (r * sd) >> 14;
-    int pxa = (cx16 - r) >> 4;
-    int pxb = (cx16 + r - 1) >> 4;
-    if (pxa < 0) pxa = 0;
-    if (pxb > W - 1) pxb = W - 1;
+    // is the whole ring clear of the lane's edge, so nothing of it is dimmed?
+    const bool clear = (((hh - reach - 2 - ZL) * sinv) >> 8) >= 159;
+    int frlF[2];
+    int wbF[2];
     for (int sg = 0; sg < 2; sg++) {
-      const int sgn = sg == 0 ? 1 : -1;
-      const int z = sgn * hh;
-      const int Yc = (z * cd) >> 14;
-      const int Cs = sgn * Ci;
-      const int16_t* azf = az + sg * 256;
-      const uint8_t* txf = TX + (sg * NT + ((thead - (lagi >> 1)) & (NT - 1))) * NA;
       int frl = (fr0 * lh[sg * NL + li]) >> 8;
       int wb = wb0;
       if (sg == farFace) {
         frl = (frl * mulR) >> 8;
         wb = (wb * wbFar) >> 8;
       }
-      const int ko = sg * 2 * W;
-      int XL = pxa * 16 - cx16;
-      if (XL < -r) XL = -r;
-      int aL = XL < 0 ? -ASN[(-XL * rcp) >> 16] : ASN[(XL * rcp) >> 16];
-      for (int px = pxa; px <= pxb; px++) {
-        int XR = px * 16 + 16 - cx16;
-        if (XR > r) XR = r;
-        const int aR = XR < 0 ? -ASN[(-XR * rcp) >> 16] : ASN[(XR * rcp) >> 16];
-        int arc = aR - aL;
-        const int pm = (aL + aR) >> 1;
-        aL = aR;
-        if (arc <= 0) continue;
-        if (arc > acap) arc = acap;
-        const int q = cosA(pm);
-        const int dq = (r * q) >> 14;
-        const int bqq = (bq * q) >> 14;
-        int e0 = (frl * arc) >> 12;
+      frlF[sg] = frl;
+      wbF[sg] = wb;
+    }
+    int pxa = (cx16 - r) >> 4;
+    int pxb = (cx16 + r - 1) >> 4;
+    if (pxa < 0) pxa = 0;
+    if (pxb > W - 1) pxb = W - 1;
+    int XL = pxa * 16 - cx16;
+    if (XL < -r) XL = -r;
+    int aL = XL < 0 ? -ASN[(-XL * rcp) >> 16] : ASN[(XL * rcp) >> 16];
+    for (int px = pxa; px <= pxb; px++) {
+      int XR = px * 16 + 16 - cx16;
+      if (XR > r) XR = r;
+      const int aR = XR < 0 ? -ASN[(-XR * rcp) >> 16] : ASN[(XR * rcp) >> 16];
+      int arc = aR - aL;
+      const int pm = (aL + aR) >> 1;
+      aL = aR;
+      if (arc <= 0) continue;
+      if (arc > acap) arc = acap;
+      const int q = SIN[((pm + 16384) >> 6) & 1023];  // the cosine, Q14
+      const int dq = (r * q) >> 14;
+      const int bqq = (bq * q) >> 14;
+      const int aq = (Ai * q) >> 14;
+      const bool had = pvalid && px >= ppxa && px <= ppxb;
+      const int sxv = sx[px];
+      const int shv = shx[px];
+      int32_t* ypc = yp + px * 4;
+      uint16_t* col = BRB + px * 2;
+      for (int sg = 0; sg < 2; sg++) {
+        const int sgn = sg == 0 ? 1 : -1;
+        const int Yc = sg == 0 ? YcU : YcD;
+        const int wb = wbF[sg];
+        int e0 = (frlF[sg] * arc) >> 12;
         if (e0 > 2047) e0 = 2047;
-        const int sxv = sx[px];
-        const int shv = shx[px];
-        const int aq = (Ai * q) >> 14;
+        const int16_t* azf = az + sg * 256;
+        const uint8_t* txf = TX + sg * NT * NA + ti;
         for (int side = 0; side < 2; side++) {
           // where this piece of the ring is on the panel, and where the ring below it was in this column
-          const int Y = side == 0 ? Yc - bqq : Yc + bqq;
-          const int y1 = cy16 - Y - shv;
-          const int k = ko + side * W + px;
-          const bool had = stp[k] == i + 1;
-          const int y0 = yp[k];
-          yp[k] = y1;
-          stp[k] = (int16_t)(i + 2);
-          const int d = side == 0 ? dq : -dq;
-          const int zex = z + (((sxv - d) * td) >> 12);
-          const int u = sgn * zex;
-          int j = (((u - ZL) * sinv) >> 8) + 96;
-          if (j < 68) continue;
-          if (j > 255) j = 255;
-          const int tR = TTR[j];
-          if (tR == 0) continue;
-          int ci = ((side == 0 ? aq : -aq) + Cs + 256) >> 1;
+          const int y1 = cy16 - (side == 0 ? Yc - bqq : Yc + bqq) - shv;
+          const int y0 = ypc[sg * 2 + side];
+          ypc[sg * 2 + side] = y1;
+          int tR = 256;
+          int tB = 256;
+          if (!clear) {
+            const int u = hh + sgn * (((sxv - (side == 0 ? dq : -dq)) * td) >> 12);
+            int j = (((u - ZL) * sinv) >> 8) + 96;
+            if (j < 68) continue;
+            if (j > 255) j = 255;
+            tR = TTR[j];
+            if (tR == 0) continue;
+            tB = TTB[j];
+          }
+          int ci = ((side == 0 ? aq : -aq) + sgn * Ci + 256) >> 1;
           ci = ci < 0 ? 0 : ci > 255 ? 255 : ci;
           const int ph = side == 0 ? pm : 32768 - pm;
           const int bm = (azf[((ph + lag) >> 8) & 255] * txf[(ph >> 9) & 127]) >> 7;
           int e = (((e0 * PH[ci]) >> 8) * bm) >> 8;
           if (e > 1023) e = 1023;
-          const int eR = (e * tR) >> 8;
-          int eB = (((e * TTB[j]) >> 8) * wb) >> 8;
+          const int eR = clear ? e : (e * tR) >> 8;
+          int eB = clear ? (e * wb) >> 8 : (((e * tB) >> 8) * wb) >> 8;
           if (eB > 2047) eB = 2047;
           const int ya = y0 < y1 ? y0 : y1;
           const int yb = y0 < y1 ? y1 : y0;
@@ -646,16 +663,18 @@ void draw() {
             const int rb = len == 0 ? ra : (yb - 1) >> 4;
             if (ra == rb) {
               if (ra >= 0 && ra < H) {
-                BR[ra * W + px] = (uint16_t)(BR[ra * W + px] + eR);
-                BB[ra * W + px] = (uint16_t)(BB[ra * W + px] + eB);
+                uint16_t* o = col + ra * W * 2;
+                o[0] = (uint16_t)(o[0] + eR);
+                o[1] = (uint16_t)(o[1] + eB);
               }
             } else {
               const int rc = RCL[len];
               for (int row = ra; row <= rb; row++) {
                 if (row < 0 || row >= H) continue;
-                const int w = row == ra ? 16 - (ya & 15) : row == rb ? yb - (rb << 4) : 16;
-                BR[row * W + px] = (uint16_t)(BR[row * W + px] + ((eR * w * rc) >> 16));
-                BB[row * W + px] = (uint16_t)(BB[row * W + px] + ((eB * w * rc) >> 16));
+                const int w = (row == ra ? 16 - (ya & 15) : row == rb ? yb - (rb << 4) : 16) * rc;
+                uint16_t* o = col + row * W * 2;
+                o[0] = (uint16_t)(o[0] + ((eR * w) >> 16));
+                o[1] = (uint16_t)(o[1] + ((eB * w) >> 16));
               }
             }
           } else {
@@ -663,17 +682,22 @@ void draw() {
             const int row = ys >> 4;
             const int f = ys & 15;
             if (row >= 0 && row < H) {
-              BR[row * W + px] = (uint16_t)(BR[row * W + px] + ((eR * (16 - f)) >> 4));
-              BB[row * W + px] = (uint16_t)(BB[row * W + px] + ((eB * (16 - f)) >> 4));
+              uint16_t* o = col + row * W * 2;
+              o[0] = (uint16_t)(o[0] + ((eR * (16 - f)) >> 4));
+              o[1] = (uint16_t)(o[1] + ((eB * (16 - f)) >> 4));
             }
             if (row + 1 >= 0 && row + 1 < H) {
-              BR[(row + 1) * W + px] = (uint16_t)(BR[(row + 1) * W + px] + ((eR * f) >> 4));
-              BB[(row + 1) * W + px] = (uint16_t)(BB[(row + 1) * W + px] + ((eB * f) >> 4));
+              uint16_t* o = col + (row + 1) * W * 2;
+              o[0] = (uint16_t)(o[0] + ((eR * f) >> 4));
+              o[1] = (uint16_t)(o[1] + ((eB * f) >> 4));
             }
           }
         }
       }
     }
+    pvalid = true;
+    ppxa = pxa;
+    ppxb = pxb;
   }
   // the jets, a brightness for each row
   for (int y = 0; y < H; y++) jrow[y] = 0;
@@ -723,8 +747,8 @@ void draw() {
     const bool starRow = starR > 4 && sdy > -110 && sdy < 110;
     const int ro = y * W;
     for (int x = 0; x < W; x++) {
-      const int vr = BR[ro + x];
-      const int vb = BB[ro + x];
+      const int vr = BRB[(ro + x) * 2];
+      const int vb = BRB[(ro + x) * 2 + 1];
       int r = 0;
       int g = 0;
       int b = 0;
