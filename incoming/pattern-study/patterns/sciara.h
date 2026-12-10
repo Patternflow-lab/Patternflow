@@ -326,7 +326,7 @@ static void spawn(uint32_t t0, bool major) {
   evN[e] = nb;
   int s = 84 + ((vq * 92) >> 8) + (int)((hh >> 4) & 31u);
   if (s > 230) s = 230;
-  evS[e] = major ? 255 : s;
+  evS[e] = major ? 400 : s;
   const int vlo = 34 + ((vq * 14) >> 8);
   const int vhi = 52 + ((vq * 28) >> 8);
   const int mul = major ? 296 : 256;

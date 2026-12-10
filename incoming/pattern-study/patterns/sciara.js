@@ -289,7 +289,7 @@ function spawn(st, t0, major) {
   st.evN[e] = nb;
   let s = 84 + ((st.vq * 92) >> 8) + ((hh >> 4) & 31);
   if (s > 230) s = 230;
-  st.evS[e] = major ? 255 : s;
+  st.evS[e] = major ? 400 : s;
   const vlo = 34 + ((st.vq * 14) >> 8);
   const vhi = 52 + ((st.vq * 28) >> 8);
   const mul = major ? 296 : 256;
