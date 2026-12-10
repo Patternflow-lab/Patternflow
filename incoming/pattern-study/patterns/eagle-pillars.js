@@ -652,6 +652,7 @@ export function draw(display, params) {
       const hz = (HGR[g0 + x] * (16 - fy) + HGR[g1 + x] * fy) >> 4;
       let bgi = (((hz * vg) >> 8) * hg) >> 8;
       bgi += (bgi * bgi) >> 10;
+      bgi = bgi > 200 ? 200 + ((bgi - 200) >> 2) : bgi;
       bgi = bgi > 255 ? 255 : bgi;
       let di = 70 + (((TX[i] - 128) * kg) >> 8) + (hz >> 3) + ((V[i] - 100) >> 4);
       di = di < 0 ? 0 : di > 255 ? 255 : di;
