@@ -247,8 +247,8 @@ constexpr int NLN = N0 + NFOREST;
 
 // lines that shine above the limb: wavelength pm, weight in the prominence body and in the chromosphere Q8, in a flare Q8, and which atom: 0 hydrogen, 1 the corona's iron, 2 calcium, 3 helium
 static const int32_t EM0[] = {
-  393366, 175, 235, 200, 2,  // Ca II K
-  396847, 155, 215, 180, 2,  // Ca II H
+  393366, 100, 235, 200, 2,  // Ca II K
+  396847, 90, 215, 180, 2,  // Ca II H
   397007, 40, 60, 40, 0,     // H epsilon
   410175, 62, 82, 60, 0,     // H delta
   434047, 92, 112, 100, 0,   // H gamma
@@ -610,9 +610,9 @@ static void frameSky(uint32_t t, int k4, int thc8, int rlo, int rhi, int tlo, in
   const int fdn = (int)(t / 9u);
   const int fth = (int)(t / 40u);
   const int reach8 = (16 - tlo + 3) * 256;
-  // the prominence breathes: taller and shorter, brighter and fainter, each on its own slow clock
-  const int gH = 180 + (((drift(t, 1700, seed + 71) + 128) * 150) >> 8);
-  const int gB = ((((150 + (((drift(t, 1250, seed + 72) + 128) * 220) >> 8)) * (256 + ((k4 * 256) >> 12))) >> 8) * qz) >> 8;
+  // the prominence's height and brightness hold steady; what changes is how each line sees it
+  const int gH = 270;
+  const int gB = (((280 * (256 + ((k4 * 256) >> 12))) >> 8) * qz) >> 8;
   for (int m = 0; m < 3; m++) {
     const int j = jcell - 1 + m;
     const int cc8 = cC8[m];
@@ -1006,26 +1006,6 @@ void draw() {
     return;
   }
   const int dimv = 256 - ((haze * 30) >> 8);
-  // what a column holds is the same all the way down the panel, so it is worked out once a frame
-  const int lxv = lx16;
-  const int lxsv = lxs16;
-  for (int x = 0; x < W; x++) {
-    const int dd16 = lxv - x * 16 - 8;
-    int cov = dd16 + 8;
-    cov = cov < 0 ? 0 : cov > 16 ? 16 : cov;
-    covx[x] = cov;
-    int dq = (lxsv - x * 16 - 8) >> 2;
-    dq = dq < 0 ? 0 : dq > 400 ? 400 : dq;
-    dqx[x] = 256 - MUQ[dq];
-    int r16 = -dd16;
-    if (r16 < 0) r16 = 0;
-    int rr = r16 >> 4;
-    if (rr > PR - 2) rr = PR - 2;
-    r16x[x] = r16;
-    rrx[x] = rr;
-  }
-  const int gFev = gFe;
-  for (int r = 0; r < PR; r++) corF[r] = (cor[r] * gFev) >> 8;
   // setPixel writes through a byte pointer, which could be any of these, so they are read into locals once
   const int gCv = gC;
   const int gCav = gCa;
@@ -1037,6 +1017,51 @@ void draw() {
   const int32_t* const pbv = pb;
   const int32_t* const pvv = pv;
   const int32_t* const mlv = ml;
+  // what a column holds is the same all the way down the panel, so it is worked out once a frame
+  const int lxv = lx16;
+  const int lxsv = lxs16;
+  int c0x[W];
+  int xs = W;
+  for (int x = 0; x < W; x++) {
+    const int dd16 = lxv - x * 16 - 8;
+    int cov = dd16 + 8;
+    cov = cov < 0 ? 0 : cov > 16 ? 16 : cov;
+    covx[x] = cov;
+    if (cov < 16 && xs == W) xs = x;
+    int dq = (lxsv - x * 16 - 8) >> 2;
+    dq = dq < 0 ? 0 : dq > 400 ? 400 : dq;
+    dqx[x] = 256 - MUQ[dq];
+    int r16 = -dd16;
+    if (r16 < 0) r16 = 0;
+    int rr = r16 >> 4;
+    if (rr > PR - 2) rr = PR - 2;
+    r16x[x] = r16;
+    rrx[x] = rr;
+    // the chromosphere: a bright layer two LEDs thick
+    const int r8 = r16 * 16;
+    c0x[x] = r8 < 400 ? gCv : r8 < 640 ? ((640 - r8) * gCv) / 240 : 0;
+  }
+  const int gFev = gFe;
+  for (int r = 0; r < PR; r++) corF[r] = (cor[r] * gFev) >> 8;
+  // the highest row of the sky grid each position across the slit holds anything in, over the rows the panel reads:
+  // past it and past the chromosphere and the spicules a bright line adds nothing
+  int topk[PT];
+  {
+    const int ra = xs < W ? rrx[xs] : 0;
+    int rb = (xs < W ? rrx[W - 1] : 0) + 1;
+    if (rb > PR - 1) rb = PR - 1;
+    for (int k = 0; k < PT; k++) {
+      int top = -1;
+      for (int r = rb; r >= ra; r--) {
+        if (pbv[r * PT + k] != 0) {
+          top = r;
+          break;
+        }
+      }
+      topk[k] = top;
+    }
+  }
+  int sR[W], sG[W], sB[W];
   for (int y = 0; y < H; y++) {
     const int bc = B0 + 4 * y + 2;
     const int nl = rowN[y];
@@ -1053,77 +1078,23 @@ void draw() {
     int tel = tt[bc];
     tel = 4096 - (((4096 - tel) * amv) >> 8);
     const int tFix = ts[bc];
-    // the lines this row sees through the slit, each with its colour as the slit and the air pass it
-    int na = 0;
-    int ai[6], atf[6], akk[6], afam[6], wR[6], wG[6], wB[6];
-    for (int k = 0; k < nl; k++) {
-      const int i = rowL[y * 6 + k];
-      const int tf = yc - yi8[i];
-      const int at = tf < 0 ? -tf : tf;
-      if ((at >> 2) >= 1024) continue;
-      const int sw = swt[at >> 2];
-      if (sw == 0) continue;
-      int kk = 16 + (tf >> 8);
-      kk = kk < 0 ? 0 : kk > PT - 1 ? PT - 1 : kk;
-      ai[na] = i;
-      atf[na] = tf;
-      akk[na] = kk;
-      afam[na] = EM0[i * 5 + 4];
-      wR[na] = (((EMR[i] * sw) >> 8) * dimy) >> 8;
-      wG[na] = (((EMG[i] * sw) >> 8) * dimy) >> 8;
-      wB[na] = (((EMB[i] * sw) >> 8) * dimy) >> 8;
-      na++;
-    }
-    // the disc's light at one LED, cov sixteenths of it inside the limb
-    auto disc = [&](int x, int cov, int& r, int& g, int& bl) {
-      const int ld = 256 - ((u * dqx[x]) >> 8);
-      const int iv = (ld * cs[x]) >> 8;
-      int b = bc - shf[x];
-      b = b < 0 ? 0 : b > NB - 1 ? NB - 1 : b;
-      int tv = ts[b];
-      const int spv = spx[x];
-      if (spv > 0) tv -= (spv * (tv - ((tv * tv) >> 12))) >> 8;
-      int v = (((iv * tv) >> 12) * tel) >> 12;
-      if (cov < 16) v = (v * cov) >> 4;
-      r += (cr * v) >> 8;
-      g += (cg * v) >> 8;
-      bl += (cbl * v) >> 8;
-      const int fl = flx[x];
-      if (fl > 0) {
-        for (int k = 0; k < nl; k++) {
-          const int i = rowL[y * 6 + k];
-          const int w = EM0[i * 5 + 3];
-          if (w == 0) continue;
-          int tf = yc - yi8[i] - ((fdv * kd[i]) >> 8);
-          if (tf < 0) tf = -tf;
-          const int ki = tf >> 2;
-          if (ki >= 1024) continue;
-          const int sw = swt[ki];
-          if (sw == 0) continue;
-          const int e = (((((fl * w) >> 8) * sw) >> 8) * cov) >> 4;
-          r += (EMR[i] * e) >> 8;
-          g += (EMG[i] * e) >> 8;
-          bl += (EMB[i] * e) >> 8;
-        }
-      }
-    };
-    // the sky's light at one LED, cs16 sixteenths of it outside the limb
-    auto sky = [&](int x, int cs16, int& r, int& g, int& bl) {
+    // the sky: light scattered off the disc, the rainbow faintly carried past the edge,
+    // and right at the edge the flash, where every dark line shines instead
+    int x = xs;
+    for (; x < W; x++) {
       const int r16 = r16x[x];
-      const int rr = rrx[x];
-      const int fr = r16 & 15;
+      const int gl = glr[rrx[x]];
+      // the glow only falls with height, so once it and the flash are gone the rest of the row starts dark
+      if (gl <= 0 && r16 >= 40) break;
       int sr = 0;
       int sg = 0;
       int sb = 0;
-      // light scattered off the disc, the rainbow faintly carried past the edge
-      const int gl = glr[rr];
       if (gl > 0) {
         const int v = (((gl * tFix) >> 12) * tel) >> 12;
         sr += (cr * v) >> 8;
         sg += (cg * v) >> 8;
         sb += (cbl * v) >> 8;
       }
-      // the flash: right at the edge every dark line shines instead
       if (r16 < 40) {
         const int fv = ((40 - r16) * 230) / 40;
         const int v = (fv * (4096 - tFix)) >> 12;
@@ -1131,57 +1102,128 @@ void draw() {
         sg += (pG * v) >> 8;
         sb += (pB * v) >> 8;
       }
-      const int r8 = r16 * 16;
-      // the chromosphere: a bright layer two LEDs thick
-      const int c0 = r8 < 400 ? gCv : r8 < 640 ? ((640 - r8) * gCv) / 240 : 0;
-      for (int a = 0; a < na; a++) {
-        const int i = ai[a];
-        int e;
-        if (afam[a] == 1) {
-          e = (corF[rr] * mlv[i * PR + rr]) >> 8;
-        } else {
-          int kk = akk[a];
-          const int vv = pvv[rr * PT + kk];
-          if (vv != 0) {
-            const int tf = atf[a] - ((vv * kd[i]) >> 8);
-            kk = 16 + (tf >> 8);
-            kk = kk < 0 ? 0 : kk > PT - 1 ? PT - 1 : kk;
-          }
-          int p = (pbv[rr * PT + kk] * (16 - fr) + pbv[(rr + 1) * PT + kk] * fr) >> 4;
-          p = (p * mlv[i * PR + rr]) >> 8;
-          const int fam = afam[a];
-          if (fam == 2) p = (p * gCav) >> 8;
-          else if (fam == 3) p = (p * gHev) >> 8;
-          else if (i != NEM - 2) p = (p * gBav) >> 8;
-          // and the spicules above it
-          int c = c0;
-          const int hsv = hs[kk];
-          if (r8 < 512 + hsv) {
-            const int s = ((512 + hsv - r8) * 190) / (hsv + 256);
-            if (s > c) c = s;
-          }
-          e = (EM0[i * 5 + 1] * (p > 400 ? 400 : p) + EM0[i * 5 + 2] * c) >> 8;
+      sR[x] = sr;
+      sG[x] = sg;
+      sB[x] = sb;
+    }
+    for (; x < W; x++) {
+      sR[x] = 0;
+      sG[x] = 0;
+      sB[x] = 0;
+    }
+    // then the bright lines this row sees through the slit, one at a time across the sky,
+    // each with its colour as the slit and the air pass it
+    for (int k = 0; k < nl; k++) {
+      const int i = rowL[y * 6 + k];
+      const int tf0 = yc - yi8[i];
+      const int at = tf0 < 0 ? -tf0 : tf0;
+      if ((at >> 2) >= 1024) continue;
+      const int sw = swt[at >> 2];
+      if (sw == 0) continue;
+      int kk0 = 16 + (tf0 >> 8);
+      kk0 = kk0 < 0 ? 0 : kk0 > PT - 1 ? PT - 1 : kk0;
+      const int wR = (((EMR[i] * sw) >> 8) * dimy) >> 8;
+      const int wG = (((EMG[i] * sw) >> 8) * dimy) >> 8;
+      const int wB = (((EMB[i] * sw) >> 8) * dimy) >> 8;
+      const int fam = EM0[i * 5 + 4];
+      const int32_t* const mli = mlv + i * PR;
+      if (fam == 1) {
+        for (int x = xs; x < W; x++) {
+          const int rr = rrx[x];
+          const int e = (corF[rr] * mli[rr]) >> 8;
+          sR[x] += (wR * e) >> 8;
+          sG[x] += (wG * e) >> 8;
+          sB[x] += (wB * e) >> 8;
         }
-        sr += (wR[a] * e) >> 8;
-        sg += (wG[a] * e) >> 8;
-        sb += (wB[a] * e) >> 8;
+        continue;
       }
-      if (cs16 < 16) {
-        sr = (sr * cs16) >> 4;
-        sg = (sg * cs16) >> 4;
-        sb = (sb * cs16) >> 4;
+      const int gf = fam == 2 ? gCav : fam == 3 ? gHev : i != NEM - 2 ? gBav : 0;
+      const int e1 = EM0[i * 5 + 1];
+      const int e2 = EM0[i * 5 + 2];
+      const int kdi = kd[i];
+      const int tk = topk[kk0];
+      const int r8lim = 512 + hs[kk0] > 640 ? 512 + hs[kk0] : 640;
+      for (int x = xs; x < W; x++) {
+        const int rr = rrx[x];
+        const int r16 = r16x[x];
+        if (rr > tk && r16 * 16 >= r8lim) break;
+        const int fr = r16 & 15;
+        int kk = kk0;
+        const int vv = pvv[rr * PT + kk];
+        if (vv != 0) {
+          const int tf = tf0 - ((vv * kdi) >> 8);
+          kk = 16 + (tf >> 8);
+          kk = kk < 0 ? 0 : kk > PT - 1 ? PT - 1 : kk;
+        }
+        int p = (pbv[rr * PT + kk] * (16 - fr) + pbv[(rr + 1) * PT + kk] * fr) >> 4;
+        p = (p * mli[rr]) >> 8;
+        if (gf) p = (p * gf) >> 8;
+        // and the spicules above the chromosphere
+        int c = c0x[x];
+        const int r8 = r16 * 16;
+        const int hsv = hs[kk];
+        if (r8 < 512 + hsv) {
+          const int s = ((512 + hsv - r8) * 190) / (hsv + 256);
+          if (s > c) c = s;
+        }
+        const int e = (e1 * (p > 400 ? 400 : p) + e2 * c) >> 8;
+        sR[x] += (wR * e) >> 8;
+        sG[x] += (wG * e) >> 8;
+        sB[x] += (wB * e) >> 8;
       }
-      r += sr;
-      g += sg;
-      bl += sb;
-    };
-    for (int x = 0; x < W; x++) {
+    }
+    for (x = 0; x < W; x++) {
       const int cov = covx[x];
       int r = 0;
       int g = 0;
       int bl = 0;
-      if (cov > 0) disc(x, cov, r, g, bl);
-      if (cov < 16) sky(x, 16 - cov, r, g, bl);
+      if (cov > 0) {
+        // the disc's light, cov sixteenths of the LED inside the limb
+        const int ld = 256 - ((u * dqx[x]) >> 8);
+        const int iv = (ld * cs[x]) >> 8;
+        int b = bc - shf[x];
+        b = b < 0 ? 0 : b > NB - 1 ? NB - 1 : b;
+        int tv = ts[b];
+        const int spv = spx[x];
+        if (spv > 0) tv -= (spv * (tv - ((tv * tv) >> 12))) >> 8;
+        int v = (((iv * tv) >> 12) * tel) >> 12;
+        if (cov < 16) v = (v * cov) >> 4;
+        r += (cr * v) >> 8;
+        g += (cg * v) >> 8;
+        bl += (cbl * v) >> 8;
+        const int fl = flx[x];
+        if (fl > 0) {
+          for (int k = 0; k < nl; k++) {
+            const int i = rowL[y * 6 + k];
+            const int w = EM0[i * 5 + 3];
+            if (w == 0) continue;
+            int tf = yc - yi8[i] - ((fdv * kd[i]) >> 8);
+            if (tf < 0) tf = -tf;
+            const int ki = tf >> 2;
+            if (ki >= 1024) continue;
+            const int sw = swt[ki];
+            if (sw == 0) continue;
+            const int e = (((((fl * w) >> 8) * sw) >> 8) * cov) >> 4;
+            r += (EMR[i] * e) >> 8;
+            g += (EMG[i] * e) >> 8;
+            bl += (EMB[i] * e) >> 8;
+          }
+        }
+      }
+      if (cov < 16) {
+        int sr = sR[x];
+        int sg = sG[x];
+        int sb = sB[x];
+        if (cov > 0) {
+          const int cs16 = 16 - cov;
+          sr = (sr * cs16) >> 4;
+          sg = (sg * cs16) >> 4;
+          sb = (sb * cs16) >> 4;
+        }
+        r += sr;
+        g += sg;
+        bl += sb;
+      }
       PFCanvas::setPixel(x, y, (uint8_t)(r > 255 ? 255 : r), (uint8_t)(g > 255 ? 255 : g), (uint8_t)(bl > 255 ? 255 : bl));
     }
   }

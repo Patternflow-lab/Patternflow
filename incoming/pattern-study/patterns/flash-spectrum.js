@@ -229,8 +229,8 @@ const LXW = new Int32Array(NLN); // how far the wing reaches, pm
 
 // lines that shine above the limb: wavelength pm, weight in the prominence body and in the chromosphere Q8, in a flare Q8, and which atom: 0 hydrogen, 1 the corona's iron, 2 calcium, 3 helium
 const EM0 = [
-  393366, 175, 235, 200, 2, // Ca II K
-  396847, 155, 215, 180, 2, // Ca II H
+  393366, 100, 235, 200, 2, // Ca II K
+  396847, 90, 215, 180, 2, // Ca II H
   397007, 40, 60, 40, 0, // H epsilon
   410175, 62, 82, 60, 0, // H delta
   434047, 92, 112, 100, 0, // H gamma
@@ -498,9 +498,9 @@ function frameSky(st, t, k4, thc8, rlo, rhi, tlo, thi) {
   const fdn = Math.floor(t / 9);
   const fth = Math.floor(t / 40);
   const reach8 = (16 - tlo + 3) * 256;
-  // the prominence breathes: taller and shorter, brighter and fainter, each on its own slow clock
-  const gH = 180 + (((drift(t, 1700, seed + 71) + 128) * 150) >> 8);
-  const gB = ((((150 + (((drift(t, 1250, seed + 72) + 128) * 220) >> 8)) * (256 + ((k4 * 256) >> 12))) >> 8) * st.qz) >> 8;
+  // the prominence's height and brightness hold steady; what changes is how each line sees it
+  const gH = 270;
+  const gB = (((280 * (256 + ((k4 * 256) >> 12))) >> 8) * st.qz) >> 8;
   for (let m = 0; m < 3; m++) {
     const j = st.jc - 1 + m;
     const cc8 = st.cC8[m];
