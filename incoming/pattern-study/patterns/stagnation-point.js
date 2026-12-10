@@ -85,6 +85,8 @@ const BRT = new Uint8Array(257); // how much of the layer shows by angle off the
 const HAZ = new Uint8Array(1300); // the halo round the body by squared distance in LEDs
 const WB = new Int32Array(128); // the wake's half width by distance behind the body, Q8 LEDs
 const HFT = new Int32Array(128); // how hollow the wake still is, 256 to 0
+const WIN = new Int32Array(16); // how much of the wake has lit by distance behind the body, 0 to 256
+const GRW = new Int32Array(32); // how much of the trail's fattening or thinning has come on by distance behind the body, 0 to 255
 const BEND = new Int32Array(128); // how far the wake has turned from the body's axis to the stream, Q8 LEDs
 const SWA = new Int32Array(128); // how far the wake sways, Q8 LEDs
 const HWT = new Int32Array(CONEQ + 1); // the backshell's half width by distance behind the centre, Q4 LEDs
@@ -112,7 +114,10 @@ const PH = new Int32Array(LANES); // where each lane's streaks have got to, Q8 e
 const XCR = new Int32Array(H); // the wake's centre by row, Q8 LEDs
 const IWR = new Int32Array(H); // 2^24 over its half width
 const HFR = new Int32Array(H); // how hollow, by row
-const RFR = new Int32Array(H); // how bright, by row
+const RFA = new Int32Array(H); // how bright, by row, down the left of the wake
+const RFB = new Int32Array(H); // and the right
+const KR1 = new Uint8Array(256); // packets of heat that run up the wake, two rings that never line up
+const KR2 = new Uint8Array(256);
 const RVR = new Int32Array(H); // how much violet at the edge, by row
 const DXQ2 = new Int32Array(W);
 const OB = new Uint8Array(W * H); // 1 where the body is
@@ -196,8 +201,10 @@ function buildTables() {
     else WB[s] = WN + (s - 24) * 14;
     HFT[s] = Math.max(0, 256 - (((s * 256) / 34) | 0));
     BEND[s] = ((6656 * (255 - EXPT[Math.min(511, ((s * 32) / 26) | 0)])) / 255) | 0;
-    SWA[s] = 380 + (((s * 5 * 256) / 100) | 0);
+    SWA[s] = 380 + (((s * 8 * 256) / 100) | 0);
   }
+  for (let s = 0; s < 32; s++) GRW[s] = smooth((((s + 1) * 256) / 28) | 0);
+  for (let s = 0; s < 16; s++) WIN[s] = s >= 12 ? 256 : smooth((((s + 1) * 256) / 13) | 0);
   for (let p = 0; p <= CONEQ; p++) HWT[p] = Math.floor((RBQ * (448 - p)) / 448);
   // the wake across
   for (let ni = 0; ni < 64; ni++) {
@@ -213,6 +220,12 @@ function buildTables() {
     EDG[ni] = EXPT[Math.min(511, (de * de) >> 11)];
   }
   for (let i = 0; i < 256; i++) GAM[i] = (i + isqrt(i * 255)) >> 1;
+  for (let i = 0; i < 256; i++) {
+    const v1 = 128 + (((vn1(i, 9, 71) * 3 + vn1(i, 23, 72)) >> 2) - 128) * 2;
+    const v2 = 128 + (((vn1(i, 7, 73) * 3 + vn1(i, 19, 74)) >> 2) - 128) * 2;
+    KR1[i] = v1 < 0 ? 0 : v1 > 255 ? 255 : v1;
+    KR2[i] = v2 < 0 ? 0 : v2 > 255 ? 255 : v2;
+  }
   // streaks: noise along each lane, one value a lane, with dashes and gaps
   for (let l = 0; l < LANES; l++) {
     for (let i = 0; i < 256; i++) {
@@ -270,7 +283,7 @@ function newState() {
     cxq: 8192, cyq: 22528, // the body's centre, Q8 LEDs
     sa: 0, ca: 16384, fsa: 0, fca: 16384, tan: 0, tfl: 0,
     ds: 256, hf: 256, hz: 200, wl: 40, wbf: 256, wsc: 256,
-    ska: 150, roll: 0, ra: 0,
+    ska: 150, roll: 0, ra: 0, cg: 256,
     sc: 0, evc: 9000, flash: 0,
     ls: -1,
   };
@@ -347,7 +360,7 @@ export function update(dt, input, params) {
   const sn = (R) => SIN[(Math.imul(t, R) >>> 16) & 1023];
 
   // depth wanders a little round where the knob puts it
-  let alt = Math.floor(k3 * 256) + ((sn(811) * 36) >> 14);
+  let alt = Math.floor(k3 * 256) + ((sn(2684) * 50) >> 14) + ((sn(353) * 50) >> 14);
   alt = alt < -256 ? -256 : alt > 256 ? 256 : alt;
   const aa = alt < 0 ? -alt : alt;
   st.hf = 256 - ((aa * 150) >> 8);
@@ -356,10 +369,18 @@ export function update(dt, input, params) {
   st.wbf = alt < 0 ? 256 + ((alt * 130) >> 8) : 256 - ((alt * 110) >> 8);
   st.wsc = alt < 0 ? 256 + ((-alt) >> 2) : 256 - (alt >> 3);
   st.hz = alt < 0 ? 200 + ((-alt * 90) >> 8) : 200 - ((alt * 120) >> 8);
+  // and the whole heating swells and eases on its own slow clocks
+  st.wl += ((sn(3000) * 14) >> 14) + ((sn(4500) * 8) >> 14);
+  st.wsc += (sn(3700) * 60) >> 14;
+  st.hf += (sn(3100) * 30) >> 14;
+  st.hz += (sn(2800) * 40) >> 14;
+  // what the shield sheds fattens and lengthens the trail
+  st.wsc = (st.wsc * (240 + brk)) >> 8;
+  st.wl = (st.wl * (240 + (brk >> 1))) >> 8;
 
   // the flow's tilt and the body's tilt to it, in steps of 1024 a turn
-  const fl = ((sn(1032) * 34) >> 14) + ((sn(693) * 22) >> 14);
-  const al = fl + ((pitch * 91) >> 8) + ((sn(1471) * 10) >> 14) + ((sn(2077) * 6) >> 14);
+  const fl = ((sn(3000) * 24) >> 14) + ((sn(1900) * 14) >> 14);
+  const al = fl + ((pitch * 91) >> 8) + ((sn(4100) * 20) >> 14) + ((sn(2900) * 12) >> 14);
   st.sa = SIN[al & 1023];
   st.ca = SIN[(al + 256) & 1023];
   st.fsa = SIN[fl & 1023];
@@ -367,51 +388,57 @@ export function update(dt, input, params) {
   st.tan = ((st.sa * 256) / st.ca) | 0;
   st.tfl = ((st.fsa * 256) / st.fca) | 0;
   // the capsule drifts about the middle and rolls slowly on its axis
-  st.cxq = 8192 + ((sn(1814) * 1280) >> 14) + ((sn(1266) * 768) >> 14);
-  st.cyq = 22528 + ((sn(1637) * 1024) >> 14) + ((sn(997) * 512) >> 14);
+  st.cxq = 8192 + ((sn(3700) * 1280) >> 14) + ((sn(2300) * 768) >> 14) + ((sn(559) * 512) >> 14);
+  st.cyq = 22528 + ((sn(3300) * 1536) >> 14) + ((sn(2100) * 1024) >> 14) + ((sn(521) * 640) >> 14);
+  st.cg = 200 + ((brk * 220) >> 8);
   st.ra += ms * 11;
   st.roll = (st.ra >> 8) & 63;
 
   if (skin !== st.ls) {
     buildPalette(skin);
-    // the streaks stand out more on a skin that flakes
-    const ak = skin < 128 ? 128 - skin : skin - 128;
-    st.ska = 150 + (skin < 128 ? -(ak >> 2) : ak >> 1);
     st.ls = skin;
   }
+  // the streaks stand out more on a skin that flakes, and more as it breaks up
+  const ak = skin < 128 ? 128 - skin : skin - 128;
+  st.ska = 120 + ((brk * 130) >> 8) + (skin < 128 ? -(ak >> 2) : ak >> 1);
 
   // how far the shock stands off the wall, by angle off the nose
   for (let ci = 0; ci <= 256; ci++) {
     const u = 256 - ci;
-    const dq = (((64 + (((144 - 64) * u) >> 8)) * st.ds) >> 8) + ((sn(2551) * 5) >> 14);
+    const dq = (((64 + (((144 - 64) * u) >> 8)) * st.ds) >> 8) + ((sn(4000) * 5) >> 14);
     INVD[ci] = Math.floor(1048576 / (dq < 12 ? 12 : dq));
   }
 
   // the wake, row by row
   const cyi = st.cyq >> 8;
   const lAx = st.wl < 8 ? 8 : st.wl;
-  const knobKn = 40 + ((brk * 60) >> 8);
-  const pa = Math.imul(t, 1450) >>> 16;
-  const pb = Math.imul(t, 2371) >>> 16;
-  const pc = Math.imul(t, 1117) >>> 16;
-  const pd = Math.imul(t, 1789) >>> 16;
+  const a1 = 150 + ((brk * 60) >> 8);
+  const a2 = 110 + ((brk * 60) >> 8);
+  const pa = Math.imul(t, 5600) >>> 16;
+  const pb = Math.imul(t, 5100) >>> 16;
+  const pc = Math.imul(t, 3400) >>> 16;
+  const pd = Math.imul(t, 5000) >>> 16;
   for (let y = 0; y < H; y++) {
     const s = cyi - y;
     if (s < 0) {
       XCR[y] = 0;
       IWR[y] = 0;
-      RFR[y] = 0;
+      RFA[y] = 0;
+      RFB[y] = 0;
       continue;
     }
     const si = s > 127 ? 127 : s;
     const sway = ((SIN[(pc + s * 9) & 1023] * SWA[si]) >> 14) + ((SIN[(pd + s * 17) & 1023] * (SWA[si] >> 1)) >> 14);
     XCR[y] = st.cxq + s * st.tfl + (((st.tan - st.tfl) * BEND[si]) >> 8) + sway;
-    const wq = (WB[si] * st.wsc) >> 8;
+    const wq = (WB[si] * (256 + (((st.wsc - 256) * (s < 32 ? GRW[s] : 255)) >> 8))) >> 8;
     IWR[y] = Math.floor(16777216 / wq);
     HFR[y] = HFT[si];
     const fade = EXPT[Math.min(511, ((s * 32) / lAx) | 0)];
-    const knot = 256 + (((SIN[(s * 14 - pa) & 1023] * knobKn) >> 14) + ((SIN[(s * 8 - pb) & 1023] * (knobKn >> 1)) >> 14));
-    RFR[y] = (((fade * knot) >> 8) * st.wbf) >> 8;
+    const kl = 256 + (((KR1[(s * 2 - pa) & 255] - 128) * a1) >> 8) + (((KR2[(s * 3 - pb) & 255] - 128) * a2) >> 8);
+    const kr = 256 + (((KR1[(s * 2 - pa + 97) & 255] - 128) * a1) >> 8) + (((KR2[(s * 3 - pb + 61) & 255] - 128) * a2) >> 8);
+    const wn = s < 16 ? WIN[s] : 256;
+    RFA[y] = (((((fade * kl) >> 8) * st.wbf) >> 8) * wn) >> 8;
+    RFB[y] = (((((fade * kr) >> 8) * st.wbf) >> 8) * wn) >> 8;
     RVR[y] = (fade * st.hz) >> 8;
   }
   // streaks run away on every lane, the middle ones fastest
@@ -424,7 +451,7 @@ export function update(dt, input, params) {
     SY[i] += (SVY[i] * ms * 33) >> 15;
     SL[i] -= ms;
   }
-  st.sc += ms * (6 + ((brk * 36) >> 8) + (skin < 128 ? (skin * 6) >> 7 : 6 + (((skin - 128) / 16) | 0)));
+  st.sc += ms * (6 + ((brk * 60) >> 8) + (skin < 128 ? (skin * 6) >> 7 : 6 + (((skin - 128) / 16) | 0)));
   while (st.sc >= 1000) {
     st.sc -= 1000;
     spawnSpark(st, false);
@@ -511,8 +538,9 @@ export function draw(display, params) {
           // the body: char glowing between its cracks, rolling on its axis
           const u = (ASN[(((q + RBQ) * 255) / (2 * RBQ)) | 0] + roll) & 63;
           const v = ((p + RBQ) >> 2) & 63;
-          const hot = p > 0 ? 110 : 150 + (((-p * 100) / RBQ) | 0);
-          HB[k] = (CHT[v * 64 + u] * hot) >> 8;
+          const hot = ((p > 0 ? 110 : 150 + (((-p * 100) / RBQ) | 0)) * st.cg) >> 8;
+          const hb = (CHT[v * 64 + u] * hot) >> 8;
+          HB[k] = hb > 255 ? 255 : hb;
           OB[k] = 1;
           continue;
         }
@@ -541,7 +569,8 @@ export function draw(display, params) {
     const xa = ((xc - wq) >> 8) < 0 ? 0 : (xc - wq) >> 8;
     const xb = ((xc + wq) >> 8) + 1 > W - 1 ? W - 1 : ((xc + wq) >> 8) + 1;
     const hfr = HFR[y];
-    const rf = RFR[y];
+    const rfa = RFA[y];
+    const rfb = RFB[y];
     const rv = RVR[y];
     for (let x = xa; x <= xb; x++) {
       if (OB[y * W + x]) continue;
@@ -561,6 +590,8 @@ export function draw(display, params) {
       const sv = (a0 * (16 - fr) + a1 * fr) >> 4;
       const sk = st.ska + (s << 1) > 250 ? 250 : st.ska + (s << 1);
       const m = 256 - sk + ((sv * sk) >> 8);
+      const tq = n + 256;
+      const rf = (rfa * (512 - tq) + rfb * tq) >> 9;
       let b = (((prof * m) >> 8) * rf) >> 8;
       b = (b * 333) >> 8;
       b = GAM[b > 255 ? 255 : b];
