@@ -19,7 +19,7 @@
 const W = 64;
 const H = 128;
 const NPX = W * H;
-const NL = 64;
+const NL = 56;
 const NB = 4;
 const NSEG = 40;
 const NST = 18;
@@ -287,7 +287,7 @@ const SGW = new Int32Array(NB * NSEG);
 const LPX = new Int32Array(NB * 4);
 const LPY = new Int32Array(NB * 4);
 const LPS = new Int32Array(NB * 4);
-const BUF = new Int16Array(NPX * 3);
+const BUF = new Uint8Array(NPX * 3);
 const BIM = new Uint8Array(NPX);
 const COV = new Uint8Array(NPX);
 const UNC = new Int32Array(H);
@@ -316,6 +316,8 @@ function newState() {
     bk: 0,
     hn: 0,
     dr: 0,
+    hxa: 0,
+    hxb: 0,
     vb: 256,
   };
 }
@@ -566,8 +568,11 @@ function step(st, ms) {
   // two slow swings of the wind, and the vent breathing on a 70 second turn
   st.dr = ((SIN[phase(t, 683)] * 5 + SIN[phase(t, 1531)] * 3) * 60) >> 17;
   st.vb = 256 + ((SIN[phase(t, 960)] * 90) >> 14);
+  // the wind carries the veil of cloud as it carries the ash
+  st.hxa = (st.hxa + ms * (53 + ((st.wS + st.dr) >> 3))) | 0;
+  st.hxb = (st.hxb - ms * (37 + ((st.wS + st.dr) >> 4))) | 0;
   st.spAcc += ms;
-  const iv = (((520 - ((u * 220) >> 11)) * (320 - (st.vb >> 2))) >> 8) | 0;
+  const iv = (((590 - ((u * 250) >> 11)) * (320 - (st.vb >> 2))) >> 8) | 0;
   while (st.spAcc >= st.spIv) {
     st.spAcc -= st.spIv;
     spawn(st);
@@ -658,10 +663,13 @@ export function draw(display, params) {
   // the veil of thin cloud thickens and thins over a minute or two, and lightning inside it lights it
   const sk = 256 + ((SIN[phase(t, 1213)] * 70 + SIN[phase(t, 479)] * 45) >> 14);
   const hzk = ((256 + fg) * sk) >> 8;
-  const ox1 = (Math.imul(t, 53) >> 16) & 63;
+  const ox1 = (st.hxa >> 16) & 63;
   const oy1 = (Math.imul(t, 11) >> 16) & 63;
-  const ox2 = (-(Math.imul(t, 37) >> 16)) & 63;
+  const ox2 = (st.hxb >> 16) & 63;
   const oy2 = (Math.imul(t, 17) >> 16) & 63;
+  const hzR = 28 + ((28 * mg) >> 8);
+  const hzG = 32 + ((4 * mg) >> 8);
+  const hzB = 52 - ((20 * mg) >> 8);
   const amp = (cS * 60) >> 12;
   // a quarter of the LEDs are painted anew each frame, one in four of a 2 by 2 lattice
   // whose odd rows lean by one; the rest keep what they had. The first frame paints all four.
@@ -807,7 +815,7 @@ export function draw(display, params) {
     }
     for (let y = ry; y < H; y += 2) {
       const hy1 = ((y + oy1) & 63) << 6;
-    const hy2 = (((((y * 3) >> 1) + oy2) & 63) << 6);
+      const hy2 = ((((y * 3) >> 1) + oy2) & 63) << 6;
     const hk = (hzk * HENV[y]) >> 8;
       const sr = SKYR[y] + ((flr * (y + 30)) >> 9);
       const sg = SKYG[y] + ((flg * (y + 30)) >> 9);
@@ -822,10 +830,10 @@ export function draw(display, params) {
         if (y < TOP[x]) {
           const mn = MOONM[i];
           let hz = ((HZT[hy1 | ((x + ox1) & 63)] + HZT[hy2 | ((((x * 3) >> 1) + ox2) & 63)]) >> 1) - 100;
-        hz = hz < 0 ? 0 : (hz * 5 * hk) >> 8;
-          r = sr + ((hm * hsR) >> 8) + ((mn * 215) >> 8) + ((hz * 28) >> 8);
-          g = sg + ((hm * hsG) >> 8) + ((mn * 225) >> 8) + ((hz * 32) >> 8);
-          b = sb + ((hm * hsB) >> 8) + ((mn * 250) >> 8) + ((hz * 52) >> 8);
+        hz = ((hz & ~(hz >> 31)) * 5 * hk) >> 8;
+          r = sr + ((hm * hsR) >> 8) + ((mn * 215) >> 8) + ((hz * hzR) >> 8);
+          g = sg + ((hm * hsG) >> 8) + ((mn * 225) >> 8) + ((hz * hzG) >> 8);
+          b = sb + ((hm * hsB) >> 8) + ((mn * 250) >> 8) + ((hz * hzB) >> 8);
         } else if (y < SEA) {
           const lv = LV[i];
           r = 5 + ((hm * hlR) >> 8) + (flr >> 2);
@@ -846,9 +854,12 @@ export function draw(display, params) {
           b = 11 + ((rf * MCb) >> 8) + (flb >> 3);
         }
         const wv = 256 - COV[i];
-        BUF[k] = ACC[k] + ((r * wv) >> 8);
-        BUF[k + 1] = ACC[k + 1] + ((g * wv) >> 8);
-        BUF[k + 2] = ACC[k + 2] + ((b * wv) >> 8);
+        r = ACC[k] + ((r * wv) >> 8);
+        g = ACC[k + 1] + ((g * wv) >> 8);
+        b = ACC[k + 2] + ((b * wv) >> 8);
+        BUF[k] = r > 255 ? 255 : r;
+        BUF[k + 1] = g > 255 ? 255 : g;
+        BUF[k + 2] = b > 255 ? 255 : b;
         ACC[k] = 0;
         ACC[k + 1] = 0;
         ACC[k + 2] = 0;
@@ -867,9 +878,12 @@ export function draw(display, params) {
           if ((((y & 1) << 1) | ((x + (y >> 1)) & 1)) !== ph) continue;
           const v = (VGT[q] * vg) >> 8;
           const k = (y * W + x) * 3;
-          BUF[k] += (v * (MCr + 40 > 255 ? 255 : MCr + 40)) >> 8;
-          BUF[k + 1] += (v * MCg) >> 8;
-          BUF[k + 2] += (v * MCb) >> 8;
+          const cr = BUF[k] + ((v * (MCr + 40 > 255 ? 255 : MCr + 40)) >> 8);
+          const cg = BUF[k + 1] + ((v * MCg) >> 8);
+          const cb = BUF[k + 2] + ((v * MCb) >> 8);
+          BUF[k] = cr > 255 ? 255 : cr;
+          BUF[k + 1] = cg > 255 ? 255 : cg;
+          BUF[k + 2] = cb > 255 ? 255 : cb;
         }
       }
     }
@@ -923,23 +937,30 @@ export function draw(display, params) {
     }
   }
   for (let y = 0; y < H; y++) {
-    const lit = y >= y0 && y <= y1;
-    for (let x = 0; x < W; x++) {
-      const i = y * W + x;
-      const k = i * 3;
-      let r = BUF[k];
-      let g = BUF[k + 1];
-      let b = BUF[k + 2];
-      if (lit) {
+    if (y >= y0 && y <= y1) {
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x;
+        const k = i * 3;
+        let r = BUF[k];
+        let g = BUF[k + 1];
+        let b = BUF[k + 2];
         const v = BIM[i];
         if (v !== 0) {
           BIM[i] = 0;
           r += lcol(v, FCr);
           g += lcol(v, FCg);
           b += lcol(v, FCb);
+          r = r > 255 ? 255 : r;
+          g = g > 255 ? 255 : g;
+          b = b > 255 ? 255 : b;
         }
+        display.setPixel(x, y, r, g, b);
       }
-      display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
+    } else {
+      for (let x = 0; x < W; x++) {
+        const k = (y * W + x) * 3;
+        display.setPixel(x, y, BUF[k], BUF[k + 1], BUF[k + 2]);
+      }
     }
   }
   st.fr++;

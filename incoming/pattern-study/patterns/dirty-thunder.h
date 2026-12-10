@@ -41,7 +41,7 @@ constexpr int FRAME_H = 128;
 constexpr int W = FRAME_W;
 constexpr int H = FRAME_H;
 constexpr int NPX = W * H;
-constexpr int NL = 64;
+constexpr int NL = 56;
 constexpr int NB = 4;
 constexpr int NSEG = 40;
 constexpr int NST = 18;
@@ -143,7 +143,7 @@ static const int STCOL[4][3] = {{255, 255, 255}, {190, 210, 255}, {255, 225, 190
 static uint8_t* HM = nullptr;    // the glow round the crater
 static uint8_t* LV = nullptr;    // lava on the face of the cone
 static uint8_t* MOONM = nullptr;  // the moon and its haze
-static int16_t* BUF = nullptr;   // the frame, three channels, before it is clamped
+static uint8_t* BUF = nullptr;   // the frame, three channels, clamped
 static uint8_t* BIM = nullptr;   // the brightest bolt value at each LED
 static int16_t* ACC = nullptr;   // the billows' light before the sky behind them is added
 static uint8_t* COV = nullptr;   // how much of each LED the billows already cover, 0 to 255
@@ -297,6 +297,8 @@ static uint32_t nextB = 0u, nextV = 0u;
 static int bk = 0;
 static int hn = 0;
 static int dr = 0;
+static int hxa = 0;
+static int hxb = 0;
 static int vb = 256;
 
 static void spawn() {
@@ -528,8 +530,11 @@ static void step(int ms) {
   // two slow swings of the wind, and the vent breathing on a 70 second turn
   dr = ((SIN[phase(t, 683u)] * 5 + SIN[phase(t, 1531u)] * 3) * 60) >> 17;
   vb = 256 + ((SIN[phase(t, 960u)] * 90) >> 14);
+  // the wind carries the veil of cloud as it carries the ash
+  hxa = (int32_t)((uint32_t)hxa + (uint32_t)(ms * (53 + ((wS + dr) >> 3))));
+  hxb = (int32_t)((uint32_t)hxb - (uint32_t)(ms * (37 + ((wS + dr) >> 4))));
   spAcc += ms;
-  const int iv = ((520 - ((u * 220) >> 11)) * (320 - (vb >> 2))) >> 8;
+  const int iv = ((590 - ((u * 250) >> 11)) * (320 - (vb >> 2))) >> 8;
   while (spAcc >= spIv) {
     spAcc -= spIv;
     spawn();
@@ -543,7 +548,7 @@ void setup() {
   if (!HM) HM = (uint8_t*)PFMem::alloc((size_t)NPX);
   if (!LV) LV = (uint8_t*)PFMem::alloc((size_t)NPX);
   if (!MOONM) MOONM = (uint8_t*)PFMem::alloc((size_t)NPX);
-  if (!BUF) BUF = (int16_t*)PFMem::alloc((size_t)NPX * 3 * 2);
+  if (!BUF) BUF = (uint8_t*)PFMem::alloc((size_t)NPX * 3);
   if (!BIM) BIM = (uint8_t*)PFMem::alloc((size_t)NPX);
   if (!COV) COV = (uint8_t*)PFMem::alloc((size_t)NPX);
   if (!ACC) ACC = (int16_t*)PFMem::alloc((size_t)NPX * 3 * 2);
@@ -577,6 +582,8 @@ void setup() {
   bk = 0;
   hn = 0;
   dr = 0;
+  hxa = 0;
+  hxb = 0;
   vb = 256;
   built = true;
 }
@@ -659,10 +666,13 @@ void draw() {
   // the veil of thin cloud thickens and thins over a minute or two, and lightning inside it lights it
   const int sk = 256 + ((SIN[phase(t, 1213u)] * 70 + SIN[phase(t, 479u)] * 45) >> 14);
   const int hzk = ((256 + fg) * sk) >> 8;
-  const int ox1 = ((int32_t)(t * 53u) >> 16) & 63;
+  const int ox1 = (hxa >> 16) & 63;
   const int oy1 = ((int32_t)(t * 11u) >> 16) & 63;
-  const int ox2 = (-((int32_t)(t * 37u) >> 16)) & 63;
+  const int ox2 = (hxb >> 16) & 63;
   const int oy2 = ((int32_t)(t * 17u) >> 16) & 63;
+  const int hzR = 28 + ((28 * mg) >> 8);
+  const int hzG = 32 + ((4 * mg) >> 8);
+  const int hzB = 52 - ((20 * mg) >> 8);
   const int amp = (cS * 60) >> 12;
   // a quarter of the LEDs are painted anew each frame, one in four of a 2 by 2 lattice
   // whose odd rows lean by one; the rest keep what they had. The first frame paints all four.
@@ -820,10 +830,10 @@ void draw() {
         if (y < TOP[x]) {
           const int mn = MOONM[i];
           int hz = ((HZT[hy1 | ((x + ox1) & 63)] + HZT[hy2 | ((((x * 3) >> 1) + ox2) & 63)]) >> 1) - 100;
-          hz = hz < 0 ? 0 : (hz * 5 * hk) >> 8;
-          r = sr + ((hm * hsR) >> 8) + ((mn * 215) >> 8) + ((hz * 28) >> 8);
-          g = sg + ((hm * hsG) >> 8) + ((mn * 225) >> 8) + ((hz * 32) >> 8);
-          b = sb + ((hm * hsB) >> 8) + ((mn * 250) >> 8) + ((hz * 52) >> 8);
+          hz = ((hz & ~(hz >> 31)) * 5 * hk) >> 8;
+          r = sr + ((hm * hsR) >> 8) + ((mn * 215) >> 8) + ((hz * hzR) >> 8);
+          g = sg + ((hm * hsG) >> 8) + ((mn * 225) >> 8) + ((hz * hzG) >> 8);
+          b = sb + ((hm * hsB) >> 8) + ((mn * 250) >> 8) + ((hz * hzB) >> 8);
         } else if (y < SEA) {
           const int lv = LV[i];
           r = 5 + ((hm * hlR) >> 8) + (flr >> 2);
@@ -844,9 +854,12 @@ void draw() {
           b = 11 + ((rf * MCb) >> 8) + (flb >> 3);
         }
         const int wv = 256 - COV[i];
-        BUF[k] = (int16_t)(ACC[k] + ((r * wv) >> 8));
-        BUF[k + 1] = (int16_t)(ACC[k + 1] + ((g * wv) >> 8));
-        BUF[k + 2] = (int16_t)(ACC[k + 2] + ((b * wv) >> 8));
+        r = ACC[k] + ((r * wv) >> 8);
+        g = ACC[k + 1] + ((g * wv) >> 8);
+        b = ACC[k + 2] + ((b * wv) >> 8);
+        BUF[k] = (uint8_t)(r > 255 ? 255 : r);
+        BUF[k + 1] = (uint8_t)(g > 255 ? 255 : g);
+        BUF[k + 2] = (uint8_t)(b > 255 ? 255 : b);
         ACC[k] = 0;
         ACC[k + 1] = 0;
         ACC[k + 2] = 0;
@@ -865,9 +878,12 @@ void draw() {
           if ((((y & 1) << 1) | ((x + (y >> 1)) & 1)) != ph) continue;
           const int v = (VGT[q] * vg) >> 8;
           const int k = (y * W + x) * 3;
-          BUF[k] += (int16_t)((v * (MCr + 40 > 255 ? 255 : MCr + 40)) >> 8);
-          BUF[k + 1] += (int16_t)((v * MCg) >> 8);
-          BUF[k + 2] += (int16_t)((v * MCb) >> 8);
+          const int cr = BUF[k] + ((v * (MCr + 40 > 255 ? 255 : MCr + 40)) >> 8);
+          const int cg = BUF[k + 1] + ((v * MCg) >> 8);
+          const int cb = BUF[k + 2] + ((v * MCb) >> 8);
+          BUF[k] = (uint8_t)(cr > 255 ? 255 : cr);
+          BUF[k + 1] = (uint8_t)(cg > 255 ? 255 : cg);
+          BUF[k + 2] = (uint8_t)(cb > 255 ? 255 : cb);
         }
       }
     }
@@ -923,23 +939,30 @@ void draw() {
     }
   }
   for (int y = 0; y < H; y++) {
-    const bool lit = y >= y0 && y <= y1;
-    for (int x = 0; x < W; x++) {
-      const int i = y * W + x;
-      const int k = i * 3;
-      int r = BUF[k];
-      int g = BUF[k + 1];
-      int b = BUF[k + 2];
-      if (lit) {
+    if (y >= y0 && y <= y1) {
+      for (int x = 0; x < W; x++) {
+        const int i = y * W + x;
+        const int k = i * 3;
+        int r = BUF[k];
+        int g = BUF[k + 1];
+        int b = BUF[k + 2];
         const int v = BIM[i];
         if (v != 0) {
           BIM[i] = 0;
           r += lcol(v, FCr);
           g += lcol(v, FCg);
           b += lcol(v, FCb);
+          r = r > 255 ? 255 : r;
+          g = g > 255 ? 255 : g;
+          b = b > 255 ? 255 : b;
         }
+        PFCanvas::setPixel(x, y, (uint8_t)r, (uint8_t)g, (uint8_t)b);
       }
-      PFCanvas::setPixel(x, y, (uint8_t)(r > 255 ? 255 : r), (uint8_t)(g > 255 ? 255 : g), (uint8_t)(b > 255 ? 255 : b));
+    } else {
+      for (int x = 0; x < W; x++) {
+        const int k = (y * W + x) * 3;
+        PFCanvas::setPixel(x, y, BUF[k], BUF[k + 1], BUF[k + 2]);
+      }
     }
   }
   fr++;
