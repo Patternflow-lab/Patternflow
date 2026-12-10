@@ -106,6 +106,7 @@ for (let v = 0; v < 1024; v++) {
 const TRX = new Int32Array(NTR);
 const TRZ = new Int32Array(NTR);
 const TRR = new Int32Array(NTR);
+const TRR0 = new Int32Array(NTR); // a trunk's girth at the opening, which Grove thickens
 const TRT = new Int32Array(NTR);
 for (let j = 0; j < NTR; j++) {
   const zf = (j * 40503 + 9001) & 65535;
@@ -116,7 +117,8 @@ for (let j = 0; j < NTR; j++) {
   TRX[j] = (u * xr) >> 9;
   const base = 2 + (hash(j, 2, 7) & 3);
   const far = (z >> 6) + 1;
-  TRR[j] = base > far ? base : far;
+  TRR0[j] = base > far ? base : far;
+  TRR[j] = TRR0[j];
   TRT[j] = hash(j, 3, 7) & 255;
 }
 
@@ -179,7 +181,7 @@ for (let f = 0; f < 256; f++) {
 const AMBY = new Int32Array(H); // the moonlit haze by row, brightest along the horizon
 for (let y = 0; y < H; y++) {
   const d = y > CYR ? y - CYR : CYR - y;
-  AMBY[y] = 16 + Math.floor((60 * 484) / (484 + d * d));
+  AMBY[y] = 22 + Math.floor((40 * 484) / (484 + d * d));
 }
 const MOONT = new Int32Array(176); // the moon's glow in the haze by squared distance across or down the screen, 256 at the middle
 for (let i = 0; i < 176; i++) MOONT[i] = Math.floor((256 * 2500) / (2500 + LREP[i]));
@@ -264,7 +266,7 @@ function newState() {
     tx: 40 << 12, ty: 6 << 12, tz: 200 << 12,
     tt: 0,
     sig: 0, gk: 0, ek: 0,
-    nact: 24,
+    nact: 24, gq: -1,
     mx: 30, my: -118, fx: 0, fy: 0,
     // flare, hiss, sparks and the stroke
     sg: 9999, ns: 5000, hs: 0, nh: 7000, hn: 0,
@@ -285,6 +287,7 @@ export function setup(params) {
   params.st = newState();
   rs = (rnd32() | 1) >>> 0;
   for (let i = 0; i < 8; i++) rnd();
+  for (let j = 0; j < NTR; j++) TRR[j] = TRR0[j];
   rebuildColumns(24);
   const st = params.st;
   st.lx = ((rnd() & 63) - 32) << 12;
@@ -297,7 +300,7 @@ function pickTarget(st, roam) {
   // where the ball heads next: a hovering ball changes its mind a little, a darting one anywhere in the wood
   const f = roam < 64 ? 40 : roam < 192 ? 150 : 256;
   const cx = st.lx >> 12, cz = st.lz >> 12, cy = (st.ly >> 12) + HC;
-  const rz = 64 + (rnd() % 117);
+  const rz = 80 + (rnd() % 80);
   const nz = cz + (((rz - cz) * f) >> 8);
   const lim = (nz * 5) >> 4;
   const rx = (rnd() % (2 * lim + 1)) - lim;
@@ -318,8 +321,8 @@ export function update(dt, input, params) {
   const k3 = kv[2] < -1 ? -1 : kv[2] > 1 ? 1 : kv[2];
   const k4 = kv[3] < -1 ? -1 : kv[3] > 1 ? 1 : kv[3];
   const roam = Math.floor((k1 + 1) * 128); // 0..256
-  const mist = Math.floor(k2 * 64); // 0..256
-  const chg = Math.floor((k3 + 1) * 128); // 0..256
+  const mist0 = Math.floor(k2 * 64); // 0..256
+  const chg0 = Math.floor((k3 + 1) * 128); // 0..256
   const grv = Math.floor((k4 + 1) * 128); // 0..256
   const us = Math.round(dt * 1e6);
   st.tr += us;
@@ -330,10 +333,20 @@ export function update(dt, input, params) {
   const t = st.tms;
   st.ph = st.ph === 2 ? 0 : st.ph + 1;
 
+  // the weather in the wood and the ball's own charge each drift on a slow clock of their own
+  let mist = mist0 + ((SIN[(Math.imul(t, 233) >>> 16) & 1023] * 56) >> 14);
+  mist = mist < 0 ? 0 : mist > 256 ? 256 : mist;
+  let chg = chg0 + ((SIN[(Math.imul(t, 377) >>> 16) & 1023] * 48) >> 14);
+  chg = chg < 0 ? 0 : chg > 256 ? 256 : chg;
+
   // the wood
-  const nact = 12 + ((grv * 28) >> 8);
-  if (nact !== st.nact) {
+  const gq = grv >> 3; // 0..32
+  if (gq !== st.gq) {
+    st.gq = gq;
+    const nact = 12 + ((gq * 28) >> 5);
+    const sc = 205 + ((gq * 154) >> 5); // the trunks thicken as they crowd
     st.nact = nact;
+    for (let j = 0; j < NTR; j++) TRR[j] = (TRR0[j] * sc) >> 8;
     rebuildColumns(nact);
   }
 
@@ -552,24 +565,6 @@ function putSpk(buf, x, y, v) {
 }
 
 function line(buf, x0, y0, x1, y1, v) {
-  let dx = x1 - x0, dy = y1 - y0;
-  const n = (dx < 0 ? -dx : dx) > (dy < 0 ? -dy : dy) ? (dx < 0 ? -dx : dx) : (dy < 0 ? -dy : dy);
-  for (let i = 0; i <= n; i++) {
-    const x = x0 + ((dx * i) / (n || 1) | 0), y = y0 + ((dy * i) / (n || 1) | 0);
-    putSpk(buf, x, y, v);
-    putSpk(buf, x + 1, y, v >> 1);
-    putSpk(buf, x, y + 1, v >> 1);
-  }
-}
-
-function putSpk(buf, x, y, v) {
-  if (x < 0 || x >= W || y < 0 || y >= H) return;
-  const i = y * W + x;
-  const n = buf[i] + v;
-  buf[i] = n > 255 ? 255 : n;
-}
-
-function line(buf, x0, y0, x1, y1, v) {
   const dx = x1 - x0, dy = y1 - y0;
   const n = (dx < 0 ? -dx : dx) > (dy < 0 ? -dy : dy) ? (dx < 0 ? -dx : dx) : (dy < 0 ? -dy : dy);
   const nn = n || 1;
@@ -589,6 +584,7 @@ const TCC = new Int32Array(W);
 const TGV = new Int32Array(W);
 const TAT = new Int32Array(W);
 const MXC = new Int32Array(W);
+const BKX = new Int32Array(W);
 
 export function draw(display, params) {
   if (!params.st || !params.st.built) update(0, null, params);
@@ -605,6 +601,9 @@ export function draw(display, params) {
   const gkE = (st.gk * ek) >> 8;
   const hgt = Ly + HC; // how high the ball floats
   const ia2 = Math.floor(65536 / a2);
+  const ah = a2 * 3; // the haze's own softening, wider than the sphere
+  const as = (a2 * 3) >> 2; // the sphere's radius squared, a little inside the glow
+  const ias = Math.floor(65536 / as);
   const ao = ATT[(Lz >> 3) > 83 ? 83 : Lz >> 3];
   const fl = st.fl;
   const ekf = (ek * (256 + fl * 3)) >> 8; // the stroke's flash lights faces only
@@ -642,7 +641,7 @@ export function draw(display, params) {
     }
   }
   const ang = st.ang;
-  const rah = ((isqrt(a2) * FZ) / lzc) | 0; // the ball's radius on the screen, in half LEDs
+  const rah = ((isqrt((a2 * 3) >> 2) * FZ) / lzc) | 0; // the ball's radius on the screen, in half LEDs
   const ssc = ((24 << 8) / (rah < 1 ? 1 : rah)) | 0; // plasma texture cells across the ball
 
   // a third of the LEDs are shaded a frame, on a slanted lattice that steps along; the rest keep the colour
@@ -658,6 +657,8 @@ export function draw(display, params) {
   zxb = zxb > W - 1 ? W - 1 : zxb;
 
   const mdy = st.my;
+  const bxo = (st.tms >> 11) & 63; // banks of mist drift across the wood, a cell every two seconds and a half
+  const byo = (st.tms >> 13) & 63;
   for (let x = 0; x < W; x++) {
     const xs = XS[x];
     const dxv = xs - oxs;
@@ -665,6 +666,7 @@ export function draw(display, params) {
     HXC[x] = (kq * dxv * dxv) >> 10;
     const dxm = xs - st.mx;
     MXC[x] = MOONT[lidx(dxm * dxm)];
+    BKX[x] = ((x >> 1) + bxo) & 63;
     const z = ZC[x];
     if (z < ZMAX) {
       const px = (xs * z) >> 7;
@@ -695,6 +697,7 @@ export function draw(display, params) {
     const raf = (AMBY[y] * (256 + fl)) >> 8;
     const fyr = fx + (y >> 2);
     const fnr = ((y * 2 + fy) & 63) << 6;
+    const bkr = (((y >> 2) + byo) & 63) << 6;
     // the ground on this row
     let fgv = 0, fat = 0, frc = 0, flr = 0, d2s = 0;
     if (zf < ZMAX) {
@@ -723,7 +726,7 @@ export function draw(display, params) {
       const zc = ZC[x];
       const dxv = DXV[x];
       const h2 = HXC[x] + hyr;
-      const gl = GT[lidx(h2 + a2)];
+      const gl = GT[lidx(h2 + ah)];
       let z, gv, at;
       let sf = 0, ob = 0;
       if (zc < zf) {
@@ -765,7 +768,7 @@ export function draw(display, params) {
         const wob = ((FLN[((x * 5 + y * 3 + fx) & 63) | fnr] >> 5) - 4) << 1;
         const dxr = dxv + wob;
         const h22 = (kq * (dxr * dxr + d2s)) >> 10;
-        ob += (GT[lidx(h22 + a2)] * g110) >> 16;
+        ob += (GT[lidx(h22 + ah)] * g110) >> 16;
         if (h22 < a2) ob += ORBT[(h22 * ia2) >> 8] >> 3;
       } else {
         z = zf;
@@ -776,14 +779,14 @@ export function draw(display, params) {
       let hz = (gl * gv) >> 16;
       hz = (hz * (200 + (fn >> 2))) >> 8;
       // the sphere itself, with plasma turning inside it
-      if (h2 < a2 && z - Lz > -12) {
-        const f = (h2 * ia2) >> 8; // 0 at the middle, 255 at the rim
+      if (h2 < as && z - Lz > -12) {
+        const f = (h2 * ias) >> 8; // 0 at the middle, 255 at the rim
         const a = (ang + (f << 1)) & 1023;
         const cs = SIN[(a + 256) & 1023], sn = SIN[a];
         const ru = (((dxv * cs - dyv * sn) >> 14) * ssc) >> 8;
         const rv = (((dxv * sn + dyv * cs) >> 14) * ssc) >> 8;
         const pl = FOGN[((ru + 32) & 63) | (((rv + 32) & 63) << 6)];
-        ob += (ORBT[f] * (150 + (pl >> 1))) >> 8;
+        ob += (ORBT[f] * (40 + pl)) >> 8;
       }
       ob += spk[i] * 3;
       let lum = ((sf * at) >> 8) + hz + ((ob * ao) >> 8);
@@ -791,7 +794,9 @@ export function draw(display, params) {
       const bo = TM[lum];
       let r = LR[bo], g = LG[bo], b = LB[bo];
       // the moonlit haze, by depth
-      const amb = (((raf * (256 + ((MXC[x] * moonY) >> 8))) >> 8) * (256 - at)) >> 8;
+      let bf = 256 + (((FOGN[BKX[x] | bkr] - 128) * 5) >> 1);
+      bf = bf < 0 ? 0 : bf;
+      const amb = (((((raf * (256 + ((MXC[x] * moonY) >> 8))) >> 8) * (256 - at)) >> 8) * bf) >> 8;
       r += (amb * 20) >> 5;
       g += (amb * 38) >> 5;
       b += (amb * 52) >> 5;

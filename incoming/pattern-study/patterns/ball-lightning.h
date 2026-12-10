@@ -107,7 +107,7 @@ static int32_t ATT[84];    // how much of a face's own colour reaches the eye by
 static uint8_t TM[1024];   // brightness out of the sum of lights
 
 // the wood
-static int32_t TRX[NTR], TRZ[NTR], TRR[NTR], TRT[NTR];
+static int32_t TRX[NTR], TRZ[NTR], TRR[NTR], TRR0[NTR], TRT[NTR];  // TRR0 is a trunk's girth at the opening, which Grove thickens
 static int16_t XS[FRAME_W];
 static int16_t YS[FRAME_H];
 static int16_t ZF[FRAME_H];   // where the ground meets the eye's ray on each row
@@ -171,6 +171,7 @@ static int tx_ = 40 << 12, ty_ = 6 << 12, tz_ = 200 << 12;
 static int tt = 0;
 static int gk = 0, ek = 256, a2 = 100, ang = 0, fl = 0;
 static int nact = 24;
+static int gq = -1;
 static int mx = 30, my = -118, fx = 0, fy = 0;
 // flare, hiss, sparks and the stroke
 static int sg = 9999, ns = 5000, hs = 0, nh = 7000, hn = 0;
@@ -262,7 +263,8 @@ static void buildTables() {
     TRX[j] = (u * xr) >> 9;
     const int base = 2 + (int)(hashv(j, 2, 7) & 3u);
     const int far = (z >> 6) + 1;
-    TRR[j] = base > far ? base : far;
+    TRR0[j] = base > far ? base : far;
+    TRR[j] = TRR0[j];
     TRT[j] = (int)(hashv(j, 3, 7) & 255u);
   }
   for (int x = 0; x < FRAME_W; x++) XS[x] = 2 * x - 63;
@@ -307,7 +309,7 @@ static void buildTables() {
   }
   for (int y = 0; y < FRAME_H; y++) {
     const int d = y > CYR ? y - CYR : CYR - y;
-    AMBY[y] = 16 + (60 * 484) / (484 + d * d);
+    AMBY[y] = 22 + (40 * 484) / (484 + d * d);
   }
   for (int i = 0; i < 176; i++) MOONT[i] = (256 * 2500) / (2500 + LREP[i]);
   for (int i = 0; i < 256; i++) ENVS[i] = i < 24 ? (i * 256) / 24 : (256 * EXPT[(i - 24) >> 2]) >> 16;
@@ -326,6 +328,7 @@ void setup() {
   tms = 0u;
   ph = 0;
   fbv = false;
+  for (int j = 0; j < NTR; j++) TRR[j] = TRR0[j];
   acc = 0;
   sk = -1;
   mk = -1;
@@ -339,6 +342,7 @@ void setup() {
   ang = 0;
   fl = 0;
   nact = 24;
+  gq = -1;
   mx = 30;
   my = -118;
   fx = 0;
@@ -366,7 +370,7 @@ void setup() {
 static void pickTarget(int roam) {
   const int f = roam < 64 ? 40 : roam < 192 ? 150 : 256;
   const int cx = lx_ >> 12, cz = lz_ >> 12, cy = (ly_ >> 12) + HC;
-  const int rz = 64 + (int)(rnd() % 117u);
+  const int rz = 80 + (int)(rnd() % 80u);
   const int nz = cz + (((rz - cz) * f) >> 8);
   const int lim = (nz * 5) >> 4;
   const int span = 2 * lim + 1;
@@ -445,8 +449,8 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 3, &groveK, -1.0f, 1.0f, 2.0f / 48.0f);
   if (!built || !SPK || !ARC || !FB) return;
   const int roam = PFMath::ifloor((roamK + 1.0f) * 128.0f);  // 0..256
-  const int mist = PFMath::ifloor(mistK * 64.0f);            // 0..256
-  const int chg = PFMath::ifloor((chargeK + 1.0f) * 128.0f); // 0..256
+  const int mist0 = PFMath::ifloor(mistK * 64.0f);            // 0..256
+  const int chg0 = PFMath::ifloor((chargeK + 1.0f) * 128.0f); // 0..256
   const int grv = PFMath::ifloor((groveK + 1.0f) * 128.0f);  // 0..256
   const uint32_t us = (uint32_t)(dt * 1000000.0f + 0.5f);
   tr += us;
@@ -458,11 +462,20 @@ void update(float dt, const InputFrame& input) {
   const uint32_t t = tms;
   ph = ph == 2 ? 0 : ph + 1;
 
+  // the weather in the wood and the ball's own charge each drift on a slow clock of their own
+  int mist = mist0 + ((SIN[((t * 233u) >> 16) & 1023u] * 56) >> 14);
+  mist = mist < 0 ? 0 : mist > 256 ? 256 : mist;
+  int chg = chg0 + ((SIN[((t * 377u) >> 16) & 1023u] * 48) >> 14);
+  chg = chg < 0 ? 0 : chg > 256 ? 256 : chg;
+
   // the wood
-  const int na = 12 + ((grv * 28) >> 8);
-  if (na != nact) {
-    nact = na;
-    rebuildColumns(na);
+  const int gqn = grv >> 3;  // 0..32
+  if (gqn != gq) {
+    gq = gqn;
+    nact = 12 + ((gq * 28) >> 5);
+    const int sc = 205 + ((gq * 154) >> 5);  // the trunks thicken as they crowd
+    for (int j = 0; j < NTR; j++) TRR[j] = (TRR0[j] * sc) >> 8;
+    rebuildColumns(nact);
   }
 
   // the mist
@@ -663,7 +676,7 @@ static void line(uint8_t* buf, int x0, int y0, int x1, int y1, int v) {
 }
 
 // what a column holds the same whichever row is drawn: how it is lit and how thick the haze before it is
-static int32_t DXV[FRAME_W], HXC[FRAME_W], TND[FRAME_W], TCC[FRAME_W], TGV[FRAME_W], TAT[FRAME_W], MXC[FRAME_W];
+static int32_t DXV[FRAME_W], HXC[FRAME_W], TND[FRAME_W], TCC[FRAME_W], TGV[FRAME_W], TAT[FRAME_W], MXC[FRAME_W], BKX[FRAME_W];
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
@@ -681,6 +694,9 @@ void draw() {
   const int gkE = (gk * ek) >> 8;
   const int hgt = Ly + HC;  // how high the ball floats
   const int ia2 = 65536 / a2;
+  const int ah = a2 * 3;  // the haze's own softening, wider than the sphere
+  const int as = (a2 * 3) >> 2;  // the sphere's radius squared, a little inside the glow
+  const int ias = 65536 / as;
   const int ao = ATT[(Lz >> 3) > 83 ? 83 : Lz >> 3];
   const int ekf = (ek * (256 + fl * 3)) >> 8;  // the stroke's flash lights faces only
   const int g110 = (gkE * 110) >> 8;
@@ -716,7 +732,7 @@ void draw() {
       }
     }
   }
-  const int rah = (isqrt((uint64_t)a2) * FZ) / lzc;  // the ball's radius on the screen, in half LEDs
+  const int rah = (isqrt((uint64_t)((a2 * 3) >> 2)) * FZ) / lzc;  // the ball's radius on the screen, in half LEDs
   const int ssc = (24 << 8) / (rah < 1 ? 1 : rah);   // plasma texture cells across the ball
 
   // a third of the LEDs are shaded a frame, on a slanted lattice that steps along; the rest keep the colour
@@ -729,6 +745,8 @@ void draw() {
   zxa = zxa < 0 ? 0 : zxa;
   zxb = zxb > FRAME_W - 1 ? FRAME_W - 1 : zxb;
 
+  const int bxo = (int)((tms >> 11) & 63u);  // banks of mist drift across the wood, a cell every two seconds and a half
+  const int byo = (int)((tms >> 13) & 63u);
   for (int x = 0; x < FRAME_W; x++) {
     const int xs = XS[x];
     const int dxv = xs - oxs;
@@ -736,6 +754,7 @@ void draw() {
     HXC[x] = (kq * dxv * dxv) >> 10;
     const int dxm = xs - mx;
     MXC[x] = MOONT[lidx(dxm * dxm)];
+    BKX[x] = ((x >> 1) + bxo) & 63;
     const int z = ZC[x];
     if (z < ZMAX) {
       const int px = (xs * z) >> 7;
@@ -766,6 +785,7 @@ void draw() {
     const int raf = (AMBY[y] * (256 + fl)) >> 8;
     const int fyr = fx + (y >> 2);
     const int fnr = ((y * 2 + fy) & 63) << 6;
+    const int bkr = (((y >> 2) + byo) & 63) << 6;
     // the ground on this row
     int fgv = 0, fat = 0, frc = 0, flr = 0, d2s = 0;
     if (zf < ZMAX) {
@@ -794,7 +814,7 @@ void draw() {
       const int zc = ZC[x];
       const int dxv = DXV[x];
       const int h2 = HXC[x] + hyr;
-      const int gl = GT[lidx(h2 + a2)];
+      const int gl = GT[lidx(h2 + ah)];
       int z, gv, at;
       int sf = 0, ob = 0;
       if (zc < zf) {
@@ -836,7 +856,7 @@ void draw() {
         const int wob = ((FLN[((x * 5 + y * 3 + fx) & 63) | fnr] >> 5) - 4) << 1;
         const int dxr = dxv + wob;
         const int h22 = (kq * (dxr * dxr + d2s)) >> 10;
-        ob += (GT[lidx(h22 + a2)] * g110) >> 16;
+        ob += (GT[lidx(h22 + ah)] * g110) >> 16;
         if (h22 < a2) ob += ORBT[(h22 * ia2) >> 8] >> 3;
       } else {
         z = zf;
@@ -847,14 +867,14 @@ void draw() {
       int hz = (gl * gv) >> 16;
       hz = (hz * (200 + (fn >> 2))) >> 8;
       // the sphere itself, with plasma turning inside it
-      if (h2 < a2 && z - Lz > -12) {
-        const int f = (h2 * ia2) >> 8;  // 0 at the middle, 255 at the rim
+      if (h2 < as && z - Lz > -12) {
+        const int f = (h2 * ias) >> 8;  // 0 at the middle, 255 at the rim
         const int a = (ang + (f << 1)) & 1023;
         const int cs = SIN[(a + 256) & 1023], sn = SIN[a];
         const int ru = (((dxv * cs - dyv * sn) >> 14) * ssc) >> 8;
         const int rv = (((dxv * sn + dyv * cs) >> 14) * ssc) >> 8;
         const int pl = FOGN[((ru + 32) & 63) | (((rv + 32) & 63) << 6)];
-        ob += (ORBT[f] * (150 + (pl >> 1))) >> 8;
+        ob += (ORBT[f] * (40 + pl)) >> 8;
       }
       ob += SPK[i] * 3;
       int lum = ((sf * at) >> 8) + hz + ((ob * ao) >> 8);
@@ -862,7 +882,9 @@ void draw() {
       const int bo = TM[lum];
       int r = LR[bo], g = LG[bo], b = LB[bo];
       // the moonlit haze, by depth
-      const int amb = (((raf * (256 + ((MXC[x] * moonY) >> 8))) >> 8) * (256 - at)) >> 8;
+      int bf = 256 + (((FOGN[BKX[x] | bkr] - 128) * 5) >> 1);
+      bf = bf < 0 ? 0 : bf;
+      const int amb = (((((raf * (256 + ((MXC[x] * moonY) >> 8))) >> 8) * (256 - at)) >> 8) * bf) >> 8;
       r += (amb * 20) >> 5;
       g += (amb * 38) >> 5;
       b += (amb * 52) >> 5;
