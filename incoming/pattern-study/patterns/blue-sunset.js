@@ -21,8 +21,8 @@ const H = 128;
 const HZ = 106; // the horizon row: above it the sky, half a degree a row and a column
 const NB = 600; // distance from the Sun, 64 bins to a doubling
 const NU = 128; // cloud texture along the wind
-const NW = 32; // cloud texture out to the horizon
-const NBD = 5; // cloud bands the texture is woven from
+const NW = 48; // cloud texture out to the horizon, wrapping
+const NBD = 24; // cloud bands the texture is woven from
 const NS = 8; // stars, the first one the Earth
 const ND = 2; // dust devils at once
 const NT = 1200; // tone table, a 64th of a doubling a step
@@ -122,12 +122,10 @@ for (let y = 0; y < H; y++) {
   MUV[y] = s;
   // the deck by elevation, a texture row every two and a half rows, a LED wider on it the nearer the horizon
   const hy = HZ - y;
-  let wz = hy * 102;
-  if (wz > (NW - 1) * 256) wz = (NW - 1) * 256;
-  WZ[y] = wz;
+  WZ[y] = hy * 102;
   DU[y] = (1310720 / (40 + hy * 2)) | 0;
-  // the deck fades into the haze below 2.5 degrees and thins out above 34
-  HWC[y] = ev < 640 ? 0 : ev < 1280 ? ((ev - 640) * 256) / 640 | 0 : ev < 6656 ? 256 : ev < 8704 ? ((8704 - ev) * 256) / 2048 | 0 : 0;
+  // the deck fades into the haze below 2.5 degrees
+  HWC[y] = ev < 640 ? 0 : ev < 1280 ? ((ev - 640) * 256) / 640 | 0 : 256;
 }
 
 // the arctangent of a ratio in Q6 from -8 to 8, in steps of a 1024th of a turn, found against the sine table
@@ -211,6 +209,7 @@ function newState() {
     // the cloud deck
     CT: new Uint8Array(NU * NW),
     scroll: 0,
+    wsc: 0,
     col: 0,
     bwc: new Int32Array(NBD),
     bdw: new Int32Array(NBD),
@@ -274,16 +273,16 @@ function newState() {
 
 // a new band for the cloud deck: a streak at some distance, its ripples and how long it runs along the wind
 function newBand(st, j) {
-  st.bwc[j] = 256 + rr((NW - 6) * 256);
+  st.bwc[j] = rr(NW * 256);
   st.bdw[j] = 300 + rr(480);
   st.bam[j] = 150 + rr(106);
   st.bdr[j] = rr(25) - 12;
   st.brp[j] = rr(1024) << 16;
-  st.brk[j] = (20 + rr(40)) << 16;
+  st.brk[j] = (60 + rr(100)) << 16;
   st.bfp[j] = rr(1024) << 16;
   st.bfk[j] = (90 + rr(120)) << 16;
   st.bkw[j] = rr(97) - 48;
-  st.blf[j] = 40 + rr(100);
+  st.blf[j] = 14 + rr(30);
   st.bag[j] = 0;
 }
 
@@ -294,8 +293,9 @@ function weave(st, u) {
     let acc = 0;
     const wq = w * 256 + 128;
     for (let j = 0; j < NBD; j++) {
-      let dd = wq - st.bwc[j];
-      if (dd < 0) dd = -dd;
+      let dd = (wq - st.bwc[j]) % (NW * 256);
+      if (dd < 0) dd += NW * 256;
+      if (dd > NW * 128) dd = NW * 256 - dd;
       const k = ((dd << 6) / st.bdw[j]) | 0;
       if (k >= 64) continue;
       // fade in and out along the band's length
@@ -313,10 +313,12 @@ function weave(st, u) {
   }
   for (let j = 0; j < NBD; j++) {
     st.bwc[j] += st.bdr[j];
+    if (st.bwc[j] < 0) st.bwc[j] += NW * 256;
+    else if (st.bwc[j] >= NW * 256) st.bwc[j] -= NW * 256;
     st.brp[j] += st.brk[j];
     st.bfp[j] += st.bfk[j];
     st.bag[j]++;
-    if (st.bag[j] >= st.blf[j] || st.bwc[j] < 0 || st.bwc[j] > NW * 256) newBand(st, j);
+    if (st.bag[j] >= st.blf[j]) newBand(st, j);
   }
 }
 
@@ -551,6 +553,7 @@ export function setup(params) {
   }
   for (let i = 0; i < NU; i++) weave(st, (65 + i) & (NU - 1));
   st.scroll = 0;
+  st.wsc = 0;
   st.col = 0;
   // a dust devil already walking, the next one in a while
   for (let d = 0; d < ND; d++) st.don[d] = 0;
@@ -599,9 +602,11 @@ export function update(dt, input, params) {
     sky(st, st.k1s, st.k2s, st.k4s);
   }
 
-  // the cloud deck: the wind gusts between 4 and 12 Q16 texels a ms over 47 s, a new column on the far side as each one passes
+  // the cloud deck: the wind gusts between 24 and 56 Q16 texels a ms over 47 s, as much across as away toward
+  // the horizon, so the streaks slide sideways and sink into the glow; a new column on the far side as each one passes
   st.ph3 = (st.ph3 + ms * 1428) & 0x3ffffff;
-  const vu = 8 + ((SIN[(st.ph3 >> 16) & 1023] * 4) >> 14);
+  const vu = 40 + ((SIN[(st.ph3 >> 16) & 1023] * 16) >> 14);
+  st.wsc = (st.wsc + ms * vu) % (NW * 65536);
   const sc0 = st.scroll >>> 16;
   st.scroll = (st.scroll + ms * vu) >>> 0;
   const sc1 = st.scroll >>> 16;
@@ -614,18 +619,32 @@ export function update(dt, input, params) {
   st.thr = 96 - ((k3s * 84) >> 12);
   if (st.thr > 255) st.thr = 255;
   st.gain = k3s <= -4000 ? 0 : 2;
-  // rays: the deck's shadows in the dust, read along the far edge of the deck through the Sun
+  // rays: the deck's shadows in the dust, read along the densest of three far rows of the deck through the Sun,
+  // less their mean, so the shadows and the light between them share out the glow and do not dim it
   st.rays = st.gain > 0 ? 56 + ((k3s * 30) >> 12) : 0;
-  const o0 = 2 * NU;
-  const o1 = 3 * NU;
   const su = st.scroll >>> 8;
-  for (let i = 0; i < 512; i++) {
-    const u = su + (i - 256) * 40;
-    const d = (deck(st.CT, u - 160, o0, o1, 128) + 2 * deck(st.CT, u, o0, o1, 128) + deck(st.CT, u + 160, o0, o1, 128)) >> 2;
-    let s = (d - st.thr + 50) * 3;
-    s = s < 0 ? 0 : s > 255 ? 255 : s;
-    st.RAY[i] = (s * st.rays) >> 8;
+  const RAY = st.RAY;
+  for (let i = 0; i < 512; i++) RAY[i] = 0;
+  for (let k = 0; k < 3; k++) {
+    const wr = 384 + k * 512 + (st.wsc >> 8);
+    const o0 = ((wr >> 8) % NW) * NU;
+    const o1 = (((wr >> 8) + 1) % NW) * NU;
+    const fr = wr & 255;
+    for (let i = 0; i < 512; i++) {
+      const u = su + (i - 256) * 40;
+      const d = (deck(st.CT, u - 160, o0, o1, fr) + 2 * deck(st.CT, u, o0, o1, fr) + deck(st.CT, u + 160, o0, o1, fr)) >> 2;
+      if (d > RAY[i]) RAY[i] = d;
+    }
   }
+  let mean = 0;
+  for (let i = 0; i < 512; i++) {
+    let s = (RAY[i] - st.thr + 50) * 3;
+    s = s < 0 ? 0 : s > 255 ? 255 : s;
+    RAY[i] = s;
+    if (i >= 128 && i < 384) mean += s;
+  }
+  mean >>= 8;
+  for (let i = 0; i < 512; i++) RAY[i] = ((RAY[i] - mean) * st.rays) >> 8;
 
   // dust devils: grow, walk, fade; a new one every 18 to 55 s
   for (let d = 0; d < ND; d++) {
@@ -659,6 +678,7 @@ export function draw(display, params) {
   const thr = st.thr;
   const gain = st.gain;
   const su = st.scroll >>> 8;
+  const wo = st.wsc >> 8;
   const lhr = st.LRR[HZ - 1];
   const lhg2 = st.LRG[HZ - 1];
   const lhb = st.LRB[HZ - 1];
@@ -669,9 +689,9 @@ export function draw(display, params) {
     const edge = sky && y >= st.rimTop;
     // the cloud deck on this row
     const hw = sky && gain > 0 ? HWC[y] : 0;
-    const wz = WZ[y];
-    const o0 = (wz >> 8) * NU;
-    const o1 = ((wz >> 8) + 1 > NW - 1 ? NW - 1 : (wz >> 8) + 1) * NU;
+    const wz = WZ[y] + wo;
+    const o0 = ((wz >> 8) % NW) * NU;
+    const o1 = (((wz >> 8) + 1) % NW) * NU;
     const fw = wz & 255;
     const du = DU[y];
     // stars and the Sun on this row, added up by column first
@@ -753,16 +773,19 @@ export function draw(display, params) {
         cov = c >= 16 ? 16 : c <= 0 ? 0 : c;
       }
       if (cov > 0) {
-        // rays: the clouds' shadows fanned out from the Sun
+        // rays: the clouds' shadows and the light between them, fanned out from the Sun
         if (rfy > 0) {
           let q = ((x * 16 + 8 - SX) * inv) >> 14;
           q = q < -512 ? -512 : q > 512 ? 512 : q;
           const sh = (RAY[ATN[q + 512] + 256] * rfy) >> 8;
-          if (sh > 0) {
+          if (sh !== 0) {
             const m = 256 - sh;
             r = (r * m) >> 8;
             g = (g * m) >> 8;
             bl = (bl * m) >> 8;
+            if (r > 255) r = 255;
+            if (g > 255) g = 255;
+            if (bl > 255) bl = 255;
           }
         }
         // the cloud deck, lit by its own lobe toward the Sun and laid over the sky as light

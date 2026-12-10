@@ -46,8 +46,8 @@ constexpr int H = 128;
 constexpr int HZ = 106;
 constexpr int NB = 600;
 constexpr int NU = 128;
-constexpr int NW = 32;
-constexpr int NBD = 5;
+constexpr int NW = 48;
+constexpr int NBD = 24;
 constexpr int NS = 8;
 constexpr int ND = 2;
 constexpr int NT = 1200;
@@ -82,6 +82,7 @@ static int ph3 = 0;
 // the cloud deck
 static uint8_t CT[NU * NW];
 static uint32_t scroll = 0u;
+static int wsc = 0;
 static int col = 0;
 static int bwc[NBD], bdw[NBD], bam[NBD], bdr[NBD], bkw[NBD], blf[NBD], bag[NBD];
 static uint32_t brp[NBD], brk[NBD], bfp[NBD], bfk[NBD];
@@ -93,7 +94,7 @@ static int16_t LRR[H], LRG[H], LRB[H];
 static uint32_t CLT[NB];
 static int32_t INVR[H];
 static uint8_t RFY[H];
-static uint8_t RAY[512];
+static int16_t RAY[512];
 static int rays = 0, thr = 255, gain = 0, sy = 0, rimTop = HZ;
 static int sunR = 0, sunG = 0, sunB = 0;
 static int sunw[9];
@@ -201,11 +202,9 @@ static void buildTables() {
     MV[y] = (int16_t)(4194304 / (s + 737));
     MUV[y] = (int16_t)s;
     const int hy = HZ - y;
-    int wz = hy * 102;
-    if (wz > (NW - 1) * 256) wz = (NW - 1) * 256;
-    WZ[y] = (int16_t)wz;
+    WZ[y] = (int16_t)(hy * 102);
     DU[y] = (int16_t)(1310720 / (40 + hy * 2));
-    HWC[y] = (int16_t)(ev < 640 ? 0 : ev < 1280 ? ((ev - 640) * 256) / 640 : ev < 6656 ? 256 : ev < 8704 ? ((8704 - ev) * 256) / 2048 : 0);
+    HWC[y] = (int16_t)(ev < 640 ? 0 : ev < 1280 ? ((ev - 640) * 256) / 640 : 256);
   }
   for (int i = 0; i <= 1024; i++) {
     const int q = i - 512;
@@ -239,16 +238,16 @@ static void buildTables() {
 
 // a new band for the cloud deck: a streak at some distance, its ripples and how long it runs along the wind
 static void newBand(int j) {
-  bwc[j] = 256 + rr((NW - 6) * 256);
+  bwc[j] = rr(NW * 256);
   bdw[j] = 300 + rr(480);
   bam[j] = 150 + rr(106);
   bdr[j] = rr(25) - 12;
   brp[j] = (uint32_t)rr(1024) << 16;
-  brk[j] = (uint32_t)(20 + rr(40)) << 16;
+  brk[j] = (uint32_t)(60 + rr(100)) << 16;
   bfp[j] = (uint32_t)rr(1024) << 16;
   bfk[j] = (uint32_t)(90 + rr(120)) << 16;
   bkw[j] = rr(97) - 48;
-  blf[j] = 40 + rr(100);
+  blf[j] = 14 + rr(30);
   bag[j] = 0;
 }
 
@@ -258,8 +257,9 @@ static void weave(int u) {
     int acc = 0;
     const int wq = w * 256 + 128;
     for (int j = 0; j < NBD; j++) {
-      int dd = wq - bwc[j];
-      if (dd < 0) dd = -dd;
+      int dd = (wq - bwc[j]) % (NW * 256);
+      if (dd < 0) dd += NW * 256;
+      if (dd > NW * 128) dd = NW * 256 - dd;
       const int k = (dd << 6) / bdw[j];
       if (k >= 64) continue;
       const int ag = bag[j];
@@ -275,10 +275,12 @@ static void weave(int u) {
   }
   for (int j = 0; j < NBD; j++) {
     bwc[j] += bdr[j];
+    if (bwc[j] < 0) bwc[j] += NW * 256;
+    else if (bwc[j] >= NW * 256) bwc[j] -= NW * 256;
     brp[j] += brk[j];
     bfp[j] += bfk[j];
     bag[j]++;
-    if (bag[j] >= blf[j] || bwc[j] < 0 || bwc[j] > NW * 256) newBand(j);
+    if (bag[j] >= blf[j]) newBand(j);
   }
 }
 
@@ -493,6 +495,7 @@ void setup() {
   }
   for (int i = 0; i < NU; i++) weave((65 + i) & (NU - 1));
   scroll = 0u;
+  wsc = 0;
   col = 0;
   for (int d = 0; d < ND; d++) don[d] = 0;
   spawnDevil(0);
@@ -544,7 +547,8 @@ void update(float dt, const InputFrame& input) {
   }
 
   ph3 = (ph3 + ms * 1428) & 0x3ffffff;
-  const int vu = 8 + ((SIN[(ph3 >> 16) & 1023] * 4) >> 14);
+  const int vu = 40 + ((SIN[(ph3 >> 16) & 1023] * 16) >> 14);
+  wsc = (wsc + ms * vu) % (NW * 65536);
   const uint32_t sc0 = scroll >> 16;
   scroll += (uint32_t)(ms * vu);
   const uint32_t sc1 = scroll >> 16;
@@ -557,16 +561,28 @@ void update(float dt, const InputFrame& input) {
   if (thr > 255) thr = 255;
   gain = k3s <= -4000 ? 0 : 2;
   rays = gain > 0 ? 56 + ((k3s * 30) >> 12) : 0;
-  const int o0 = 2 * NU;
-  const int o1 = 3 * NU;
   const int su = (int)(scroll >> 8);
-  for (int i = 0; i < 512; i++) {
-    const int u = su + (i - 256) * 40;
-    const int d = (deck(u - 160, o0, o1, 128) + 2 * deck(u, o0, o1, 128) + deck(u + 160, o0, o1, 128)) >> 2;
-    int s = (d - thr + 50) * 3;
-    s = s < 0 ? 0 : s > 255 ? 255 : s;
-    RAY[i] = (uint8_t)((s * rays) >> 8);
+  for (int i = 0; i < 512; i++) RAY[i] = 0;
+  for (int k = 0; k < 3; k++) {
+    const int wr = 384 + k * 512 + (wsc >> 8);
+    const int o0 = ((wr >> 8) % NW) * NU;
+    const int o1 = (((wr >> 8) + 1) % NW) * NU;
+    const int fr = wr & 255;
+    for (int i = 0; i < 512; i++) {
+      const int u = su + (i - 256) * 40;
+      const int d = (deck(u - 160, o0, o1, fr) + 2 * deck(u, o0, o1, fr) + deck(u + 160, o0, o1, fr)) >> 2;
+      if (d > RAY[i]) RAY[i] = (int16_t)d;
+    }
   }
+  int mean = 0;
+  for (int i = 0; i < 512; i++) {
+    int s = (RAY[i] - thr + 50) * 3;
+    s = s < 0 ? 0 : s > 255 ? 255 : s;
+    RAY[i] = (int16_t)s;
+    if (i >= 128 && i < 384) mean += s;
+  }
+  mean >>= 8;
+  for (int i = 0; i < 512; i++) RAY[i] = (int16_t)(((RAY[i] - mean) * rays) >> 8);
 
   for (int d = 0; d < ND; d++) {
     if (!don[d]) continue;
@@ -594,6 +610,7 @@ void draw() {
     return;
   }
   const int su = (int)(scroll >> 8);
+  const int wo = wsc >> 8;
   const int lhr = LRR[HZ - 1];
   const int lhgr = LRG[HZ - 1];
   const int lhb = LRB[HZ - 1];
@@ -603,9 +620,9 @@ void draw() {
     const bool skyRow = y < HZ;
     const bool edge = skyRow && y >= rimTop;
     const int hw = skyRow && gain > 0 ? HWC[y] : 0;
-    const int wz = WZ[y];
-    const int o0 = (wz >> 8) * NU;
-    const int o1 = ((wz >> 8) + 1 > NW - 1 ? NW - 1 : (wz >> 8) + 1) * NU;
+    const int wz = WZ[y] + wo;
+    const int o0 = ((wz >> 8) % NW) * NU;
+    const int o1 = (((wz >> 8) + 1) % NW) * NU;
     const int fw = wz & 255;
     const int du = DU[y];
     uint32_t mlo = 0u;
@@ -689,11 +706,14 @@ void draw() {
           int q = ((x * 16 + 8 - SX) * inv) >> 14;
           q = q < -512 ? -512 : q > 512 ? 512 : q;
           const int sh = (RAY[ATN[q + 512] + 256] * rfy) >> 8;
-          if (sh > 0) {
+          if (sh != 0) {
             const int m = 256 - sh;
             r = (r * m) >> 8;
             g = (g * m) >> 8;
             bl = (bl * m) >> 8;
+            if (r > 255) r = 255;
+            if (g > 255) g = 255;
+            if (bl > 255) bl = 255;
           }
         }
         if (hw > 0) {
