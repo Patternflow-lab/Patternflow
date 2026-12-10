@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Lunar Dawn
 // Author:  patternflow-lab
-// Lineage: Galileo's telescope drawings of the Moon in late 1609, printed in Sidereus Nuncius (1610), where bright points stand in the dark beyond the terminator and he reads them as mountain tops catching the Sun before the plain does (from memory, not checked); the low-Sun pictures of the Lunar Reconnaissance Orbiter Camera, the sunrise on Tycho's central peak of 10 June 2011 among them (from memory); crater depth of a fifth of the diameter for simple bowls, shallower flat floors with terraces and a central peak above about 15 km, the Moon's radius of 1737 km and an orbital speed near 1.6 km/s are from memory and rounded; brightness is the Lommel-Seeliger law, the cosine of incidence over the sum of the cosines of incidence and emission, and a shadow is whatever lies below the highest ray that has crossed the row so far on a sphere; original, pattern round 400
+// Lineage: Galileo's telescope drawings of the Moon in late 1609, printed in Sidereus Nuncius (1610), where bright points stand in the dark beyond the terminator and he reads them as mountain tops catching the Sun before the plain does (from memory, not checked); the low-Sun pictures of the Lunar Reconnaissance Orbiter Camera, the sunrise on Tycho's central peak of 10 June 2011 among them (from memory); crater depth of a fifth of the diameter for simple bowls, shallower flat floors with terraces and a central peak above about 15 km, the Moon's radius of 1737 km and an orbital speed near 1.6 km/s are from memory and rounded; brightness is the Lommel-Seeliger law, the cosine of incidence over the sum of the cosines of incidence and emission, and a shadow is whatever lies below the highest ray that has crossed the row so far on a sphere; the Earth over the Moon's edge is Earthrise, the photograph William Anders took from Apollo 8 on 24 December 1968 (from memory), drawn at its size for this lens, 1.9 degrees across from a radius of 6371 km at 384,400 km (from memory), and half lit because an orbit that rides the terminator sees the Earth at quarter phase; a real orbit shows it once in about two hours, and here the part of the turn that hides it is cut to 49 degrees; original, pattern round 400
 // Twin:    incoming/pattern-study/patterns/lunar-dawn.js (the JavaScript is the source of truth)
 //
 // The device's copy of Lunar Dawn, in the form Pattern Lab's C++ export
@@ -104,6 +104,9 @@ static int32_t PV[9 * 17];
 static int pvn = 0;
 static int32_t LK[512];
 static uint8_t LV[512];
+// the Earth: how far its centre stands above the Moon's edge, its column, and what the ground drew on the edge's own row
+static int eh = 0, ehAcc = 0, ex = 0;
+static int32_t limb[W];
 
 // the sine of an angle in 1/262144 of a turn, interpolated
 static inline int sinA(int a8) {
@@ -315,6 +318,9 @@ void setup() {
   ph3 = hashv(r0, 5u, 80u);
   ph4 = hashv(r0, 6u, 80u);
   ph5 = hashv(r0, 7u, 80u);
+  ex = (int)(10u + (hashv(r0, 8u, 81u) % 25u)) << 8;
+  eh = (int)(hashv(r0, 9u, 82u) % 36000u) - 28000;
+  ehAcc = 0;
   first = true;
   fresh = false;
   tr = 0u;
@@ -695,7 +701,10 @@ static int shade(bool show) {
     }
     row[0] = 2 * row[1] - row[2];
     row[W + 1] = 2 * row[W] - row[W - 1];
-    if (y == yH) for (int x = 0; x < W + 2; x++) rup[x] = row[x];
+    if (y == yH) {
+      for (int x = 0; x < W + 2; x++) rup[x] = row[x];
+      for (int x = 0; x < W; x++) limb[x] = 0;
+    }
     const int gy = (y >> 3) * 9;
     const int fy = y & 7;
     int p1 = (PV[gy] * (8 - fy) + PV[gy + 9] * fy) >> 3;
@@ -742,7 +751,12 @@ static int shade(bool show) {
         if (v > 0) {
           sum += v * v;
           lit++;
-          if (show) PFCanvas::setPixel(x, y, (uint8_t)((v * tr) >> 8), (uint8_t)((v * tg) >> 8), (uint8_t)((v * tb) >> 8));
+          const int r = (v * tr) >> 8;
+          const int g = (v * tg) >> 8;
+          const int b = (v * tb) >> 8;
+          // the Moon's edge shares its row with the sky, and the Earth may stand in the rest of it
+          if (cv != 256) limb[x] = (r << 16) | (g << 8) | b;
+          if (show) PFCanvas::setPixel(x, y, (uint8_t)r, (uint8_t)g, (uint8_t)b);
         }
       }
     }
@@ -808,9 +822,15 @@ void update(float dt, const InputFrame& input) {
   alt = ab + ((((ab >> 4) * w5) >> 14) >> 1);
   bias = t3 >> 2;
   // the orbit: 1.7 km a second at 15 km, and the clock runs up to 2.4 times as fast from higher up
-  vacc += ms * (7130 + (((alt - 960) * 1587) >> 10));
+  const int vr = 7130 + (((alt - 960) * 1587) >> 10);
+  vacc += ms * vr;
   v0 = (int)((uint32_t)v0 + (uint32_t)(vacc >> 16));
   vacc &= 65535;
+  // the Earth lies ahead in the plane of the orbit and climbs as fast as the orbit turns; of the turn that hides it only 49 degrees are flown
+  ehAcc += ms * ((vr * 41722) / (RM6 + alt));
+  eh += ehAcc >> 16;
+  ehAcc &= 65535;
+  if (eh >= 8000) eh -= 36000;
   // a knob has moved the camera or the ground: the snapshots are of another view, and one is made at once
   bool jump = ready == 0 || bias != sBias;
   if (!jump) {
@@ -872,6 +892,77 @@ void update(float dt, const InputFrame& input) {
   fresh = true;
 }
 
+// the Earth over the Moon's edge: a disc 1.9 degrees across, half of it lit from the Sun's side, cut by the edge it rises behind.
+// Sixteen points to an LED, so it climbs without stepping
+static void earth() {
+  if (eh < -900 || eh > 7600) return;
+  const int target = dip - eh - sPit;
+  int yc;
+  if (target < PSI[0]) {
+    yc = -(((PSI[0] - target) << 8) / (PSI[1] - PSI[0]));
+    if (yc < -1024) return;
+  } else {
+    int y0 = 0;
+    while (y0 < H - 2 && PSI[y0 + 1] <= target) y0++;
+    yc = (y0 << 8) + (((target - PSI[y0]) << 8) / (PSI[y0 + 1] - PSI[y0]));
+  }
+  yc += 128;
+  const int xc = ex;
+  const int yr = yc < 0 ? 0 : (yc >> 8) > H - 1 ? H - 1 : yc >> 8;
+  // 0.0166 rad of radius, in LEDs across and, a little more, in LEDs up the panel
+  const int rx = 1112000 / NINV[yr];
+  const int ry = (rx * 2383) / NINV[yr];
+  const int irx = 262144 / rx;
+  const int iry = 262144 / ry;
+  // the lit half leans up as the Sun climbs
+  const int tau = ((e20 >> 4) * 2608) >> 12;
+  const int cT = cosA(tau);
+  const int sT = sinA(tau);
+  const int line = (yH << 8) + 128 - cov;
+  int ya = (yc - ry - 128) >> 8;
+  int yb = (yc + ry + 128) >> 8;
+  int xa = (xc - rx - 128) >> 8;
+  int xb = (xc + rx + 128) >> 8;
+  if (ya < 0) ya = 0;
+  if (yb > yH) yb = yH;
+  if (yb > H - 1) yb = H - 1;
+  if (xa < 0) xa = 0;
+  if (xb > W - 1) xb = W - 1;
+  for (int y = ya; y <= yb; y++) {
+    for (int x = xa; x <= xb; x++) {
+      int acc = 0;
+      for (int j = 0; j < 4; j++) {
+        const int yy = (y << 8) + j * 64 - 96;
+        if (yy >= line) break;
+        const int py = ((yy - yc) * iry) >> 8;
+        for (int i = 0; i < 4; i++) {
+          const int px = (((x << 8) + i * 64 - 96 - xc) * irx) >> 8;
+          if (px * px + py * py >= 1048576) continue;
+          int q = ((-px * cT - py * sT) >> 14) * 8;
+          if (q <= 0) continue;
+          if (q > 1024) q = 1024;
+          acc += q;
+        }
+      }
+      if (acc == 0) continue;
+      const int v = (acc * 235) >> 14;
+      int r = (v * 176) >> 8;
+      int g = (v * 212) >> 8;
+      int b = v;
+      if (y == yH) {
+        const int c = limb[x];
+        r += c >> 16;
+        g += (c >> 8) & 255;
+        b += c & 255;
+        if (r > 255) r = 255;
+        if (g > 255) g = 255;
+        if (b > 255) b = 255;
+      }
+      PFCanvas::setPixel(x, y, (uint8_t)r, (uint8_t)g, (uint8_t)b);
+    }
+  }
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!built || !HA) {
@@ -879,6 +970,7 @@ void draw() {
     return;
   }
   const int sq = shade(true);
+  earth();
   // the meter reads the frame it has just shown, once
   if (fresh) {
     fresh = false;

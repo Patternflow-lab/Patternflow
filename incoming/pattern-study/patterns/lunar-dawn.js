@@ -1,20 +1,20 @@
 // ===== Patternflow pattern =====
 // Title:   Lunar Dawn
 // Family:  terminator
-// Idea:    The Moon's sunrise line seen from a low orbit that rides along it, looking ahead and down: the Sun lies on the horizon to the left, so the plains are almost dark, every crater is a bright crescent of far wall with a long black shadow, and on the night side to the right only the rims and peaks tall enough to reach over the curve of the Moon are lit, while the ground streams toward you under a black sky.
+// Idea:    The Moon's sunrise line seen from a low orbit that rides along it, looking ahead and down: the Sun lies on the horizon to the left, so the plains are almost dark, every crater is a bright crescent of far wall with a long black shadow, and on the night side to the right only the rims and peaks tall enough to reach over the curve of the Moon are lit, while the ground streams toward you under a black sky. Once in some minutes the Earth, half lit and four LEDs across, climbs out from behind the Moon's edge.
 // Author:  patternflow-lab
 // Date:    2026-12-10
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: Galileo's telescope drawings of the Moon in late 1609, printed in Sidereus Nuncius (1610), where bright points stand in the dark beyond the terminator and he reads them as mountain tops catching the Sun before the plain does (from memory, not checked); the low-Sun pictures of the Lunar Reconnaissance Orbiter Camera, the sunrise on Tycho's central peak of 10 June 2011 among them (from memory); crater depth of a fifth of the diameter for simple bowls, shallower flat floors with terraces and a central peak above about 15 km, the Moon's radius of 1737 km and an orbital speed near 1.6 km/s are from memory and rounded; brightness is the Lommel-Seeliger law, the cosine of incidence over the sum of the cosines of incidence and emission, and a shadow is whatever lies below the highest ray that has crossed the row so far on a sphere; original, pattern round 400
+// Lineage: Galileo's telescope drawings of the Moon in late 1609, printed in Sidereus Nuncius (1610), where bright points stand in the dark beyond the terminator and he reads them as mountain tops catching the Sun before the plain does (from memory, not checked); the low-Sun pictures of the Lunar Reconnaissance Orbiter Camera, the sunrise on Tycho's central peak of 10 June 2011 among them (from memory); crater depth of a fifth of the diameter for simple bowls, shallower flat floors with terraces and a central peak above about 15 km, the Moon's radius of 1737 km and an orbital speed near 1.6 km/s are from memory and rounded; brightness is the Lommel-Seeliger law, the cosine of incidence over the sum of the cosines of incidence and emission, and a shadow is whatever lies below the highest ray that has crossed the row so far on a sphere; the Earth over the Moon's edge is Earthrise, the photograph William Anders took from Apollo 8 on 24 December 1968 (from memory), drawn at its size for this lens, 1.9 degrees across from a radius of 6371 km at 384,400 km (from memory), and half lit because an orbit that rides the terminator sees the Earth at quarter phase; a real orbit shows it once in about two hours, and here the part of the turn that hides it is cut to 49 degrees; original, pattern round 400
 // Round:   400
 // ===============================
 // @matrix 64x128
 // @knobs Sun=0..1, Pitch=0..2, Terrain=-1..1, Descent=0..1
 //
-// Knob 1: Sun. How high the Sun stands over the ground under you. At 0 it is a third of a degree up, the sunrise line runs down the right of the panel and shadows are tens of LEDs long; at 0.5 it is four degrees up and each crater holds a short shadow; at 1 it is fifty degrees up, the relief is gone and what is left is the dark of the maria and the pale ground of the highlands.
+// Knob 1: Sun. How high the Sun stands over the ground under you. At 0 it is 0.4 of a degree up, the sunrise line runs down the right of the panel and shadows are tens of LEDs long; at 0.5 it is four degrees up and each crater holds a short shadow; at 1 it is fifty degrees up, the shadows are gone, every crater wall is a pale ring and the youngest craters wear rays. It breathes by up to half on clocks of 47 s and 113 s.
 // Knob 2: Pitch. Where the camera points. At 0 it looks straight down and the ground is a map that scrolls; at 1 it looks ahead and the craters far up the panel flatten into ellipses; at 2 the Moon's edge stands across the upper panel under a black sky.
-// Knob 3: Terrain. What kind of ground the orbit crosses. At -1 it is all mare, a dark plain with few craters; at 0 maria and highlands take turns; at 1 it is all highland, craters on craters and pale.
-// Knob 4: Descent. How far the orbit has come down. At 0 it is 110 km up, the view is wide and the ground moves slowly; at 0.5 it is 39 km; at 1 it is 15 km, the horizon is close and small craters pass fast and large.
+// Knob 3: Terrain. What kind of ground the orbit crosses. At -1 it is all mare, a dark plain with small bowls and rings drowned in lava; at 0 maria and highlands take turns; at 1 it is all highland, craters on craters and pale.
+// Knob 4: Descent. How far the orbit has come down. At 0 it is 110 km up and the view is wide; at 0.5 it is 39 km; at 1 it is 15 km, the horizon is close and small craters pass fast and large. The clock runs up to 2.4 times as fast from higher up, so the ground streams at every height.
 
 const W = 64;
 const H = 128;
@@ -262,6 +262,9 @@ function newState() {
     hr: new Int32Array(W + 2),
     hq: new Int32Array(W + 2),
     LK: new Int32Array(512), LV: new Uint8Array(512),
+    // the Earth: how far its centre stands above the Moon's edge, its column, and what the ground drew on the edge's own row
+    eh: 0, ehAcc: 0, ex: 0,
+    limb: new Int32Array(W),
   };
   st.LK.fill(0x7fffffff);
   return st;
@@ -279,6 +282,8 @@ export function setup(params) {
   st.ph3 = hash(r0, 5, 80);
   st.ph4 = hash(r0, 6, 80);
   st.ph5 = hash(r0, 7, 80);
+  st.ex = (10 + (hash(r0, 8, 81) % 25)) << 8;
+  st.eh = (hash(r0, 9, 82) % 36000) - 28000;
   st.built = true;
 }
 
@@ -619,6 +624,7 @@ function shade(st, display) {
   const LB = two ? st.LB : st.LA;
   let hr = st.hr;
   let hq = st.hq;
+  const limb = st.limb;
   let sum = 0;
   let lit = 0;
   for (let y = yH; y < H; y++) {
@@ -652,7 +658,10 @@ function shade(st, display) {
     }
     hr[0] = 2 * hr[1] - hr[2];
     hr[W + 1] = 2 * hr[W] - hr[W - 1];
-    if (y === yH) for (let x = 0; x < W + 2; x++) hq[x] = hr[x];
+    if (y === yH) {
+      for (let x = 0; x < W + 2; x++) hq[x] = hr[x];
+      for (let x = 0; x < W; x++) limb[x] = 0;
+    }
     const gy = (y >> 3) * 9;
     const fy = y & 7;
     let p1 = (PV[gy] * (8 - fy) + PV[gy + 9] * fy) >> 3;
@@ -699,7 +708,12 @@ function shade(st, display) {
         if (v > 0) {
           sum += v * v;
           lit++;
-          if (display) display.setPixel(x, y, (v * tr) >> 8, (v * tg) >> 8, (v * tb) >> 8);
+          const r = (v * tr) >> 8;
+          const g = (v * tg) >> 8;
+          const b = (v * tb) >> 8;
+          // the Moon's edge shares its row with the sky, and the Earth may stand in the rest of it
+          if (cov !== 256) limb[x] = (r << 16) | (g << 8) | b;
+          if (display) display.setPixel(x, y, r, g, b);
         }
       }
     }
@@ -748,9 +762,15 @@ export function update(dt, input, params) {
   st.alt = ab + ((((ab >> 4) * w5) >> 14) >> 1);
   st.bias = t3 >> 2;
   // the orbit: 1.7 km a second at 15 km, and the clock runs up to 2.4 times as fast from higher up
-  st.vacc += ms * (7130 + (((st.alt - 960) * 1587) >> 10));
+  const vr = 7130 + (((st.alt - 960) * 1587) >> 10);
+  st.vacc += ms * vr;
   st.v0 = (st.v0 + (st.vacc >> 16)) | 0;
   st.vacc &= 65535;
+  // the Earth lies ahead in the plane of the orbit and climbs as fast as the orbit turns; of the turn that hides it only 49 degrees are flown
+  st.ehAcc += ms * Math.floor((vr * 41722) / (RM6 + st.alt));
+  st.eh += st.ehAcc >> 16;
+  st.ehAcc &= 65535;
+  if (st.eh >= 8000) st.eh -= 36000;
   // a knob has moved the camera or the ground: the snapshots are of another view, and one is made at once
   let jump = st.ready === 0 || st.bias !== st.sBias;
   if (!jump) {
@@ -828,10 +848,84 @@ function meter(st, sq, ms) {
   st.gain = g < 24 ? 24 : g > 6000 ? 6000 : g;
 }
 
+// the Earth over the Moon's edge: a disc 1.9 degrees across, half of it lit from the Sun's side, cut by the edge it rises behind.
+// Sixteen points to an LED, so it climbs without stepping
+function earth(st, display) {
+  const eh = st.eh;
+  if (eh < -900 || eh > 7600) return;
+  const yH = st.yH;
+  const target = st.dip - eh - st.sPit;
+  let yc;
+  if (target < PSI[0]) {
+    yc = -Math.floor(((PSI[0] - target) << 8) / (PSI[1] - PSI[0]));
+    if (yc < -1024) return;
+  } else {
+    let y0 = 0;
+    while (y0 < H - 2 && PSI[y0 + 1] <= target) y0++;
+    yc = (y0 << 8) + Math.floor(((target - PSI[y0]) << 8) / (PSI[y0 + 1] - PSI[y0]));
+  }
+  yc += 128;
+  const xc = st.ex;
+  const yr = yc < 0 ? 0 : yc >> 8 > H - 1 ? H - 1 : yc >> 8;
+  // 0.0166 rad of radius, in LEDs across and, a little more, in LEDs up the panel
+  const rx = Math.floor(1112000 / NINV[yr]);
+  const ry = Math.floor((rx * 2383) / NINV[yr]);
+  const irx = Math.floor(262144 / rx);
+  const iry = Math.floor(262144 / ry);
+  // the lit half leans up as the Sun climbs
+  const tau = ((st.e20 >> 4) * 2608) >> 12;
+  const cT = cosA(tau);
+  const sT = sinA(tau);
+  const line = (yH << 8) + 128 - st.cov;
+  let ya = (yc - ry - 128) >> 8;
+  let yb = (yc + ry + 128) >> 8;
+  let xa = (xc - rx - 128) >> 8;
+  let xb = (xc + rx + 128) >> 8;
+  if (ya < 0) ya = 0;
+  if (yb > yH) yb = yH;
+  if (yb > H - 1) yb = H - 1;
+  if (xa < 0) xa = 0;
+  if (xb > W - 1) xb = W - 1;
+  for (let y = ya; y <= yb; y++) {
+    for (let x = xa; x <= xb; x++) {
+      let acc = 0;
+      for (let j = 0; j < 4; j++) {
+        const yy = (y << 8) + j * 64 - 96;
+        if (yy >= line) break;
+        const py = ((yy - yc) * iry) >> 8;
+        for (let i = 0; i < 4; i++) {
+          const px = (((x << 8) + i * 64 - 96 - xc) * irx) >> 8;
+          if (px * px + py * py >= 1048576) continue;
+          let q = ((-px * cT - py * sT) >> 14) * 8;
+          if (q <= 0) continue;
+          if (q > 1024) q = 1024;
+          acc += q;
+        }
+      }
+      if (acc === 0) continue;
+      const v = (acc * 235) >> 14;
+      let r = (v * 176) >> 8;
+      let g = (v * 212) >> 8;
+      let b = v;
+      if (y === yH) {
+        const c = st.limb[x];
+        r += c >> 16;
+        g += (c >> 8) & 255;
+        b += c & 255;
+        if (r > 255) r = 255;
+        if (g > 255) g = 255;
+        if (b > 255) b = 255;
+      }
+      display.setPixel(x, y, r, g, b);
+    }
+  }
+}
+
 export function draw(display, params) {
   if (!params.st || !params.st.built) update(0, null, params);
   const st = params.st;
   const sq = shade(st, display);
+  earth(st, display);
   // the meter reads the frame it has just shown, once
   if (st.fresh) {
     st.fresh = false;
