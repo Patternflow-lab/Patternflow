@@ -12,8 +12,8 @@
 // @knobs Crowd=-1..1, Focus=0..4, Wind=-1..1, Mist=0..1
 //
 // Knob 1: Crowd. How many lanterns are up. At -1 a few lone ones climb through an empty sky; at 0 a few dozen; at 1 the sky is full and every release is a big one.
-// Knob 2: Focus. Where the lens is focused. At 0 the far lanterns are crisp points and the near ones melt into huge soft discs; at 2 the middle ones are sharp paper lanterns; at 4 the near ones are sharp and the far ones blur into a band of bokeh.
-// Knob 3: Wind. Which way the wind blows and how hard. At -1 a strong wind from the right bends every stream to the left, more the higher it goes; at 0 the air is nearly still; at 1 the wind blows from the left.
+// Knob 2: Focus. Where the lens is focused. At 0 the far lanterns are crisp points and the near ones melt into huge soft discs; at 2 the middle ones are sharp paper lanterns; at 4 the near ones are sharp and the far ones blur into a band of bokeh. The further the lens is from 2, the more every light blooms.
+// Knob 3: Wind. Which way the wind blows and how hard. At -1 a strong wind from the right bends every stream to the left, more the higher it goes; at 0 the air is nearly still and the river mirrors the sky; at 1 the wind blows from the left. The harder it blows, the more the water chops and the reflections break up.
 // Knob 4: Mist. How much the air scatters. At 0 the air is clear, the stars are out and each lantern has a thin halo; at 1 the lights bloom into wide halos, the stars are gone and the far bank dissolves.
 
 const W = 64;
@@ -257,7 +257,7 @@ function spawn(st, i, kind, xc, seeded) {
   else if (kind === 4) x = 4 + ((h >>> 14) % 56);
   else {
     const z = (h >>> 14) % 5;
-    x = (z < 3 ? (st.zx[z] >> 8) + ((h >>> 18) % 19) - 9 : ((h >>> 18) % 77) - 6) - ((st.wiS * 22) >> 10);
+    x = (z < 3 ? (st.zx[z] >> 8) + ((h >>> 18) % 19) - 9 : ((h >>> 18) % 77) - 6) - ((st.wiS * 30) >> 10);
   }
   st.sx[i] = (x << 16) + (((h >>> 6) & 255) << 8);
   st.sc[i] = s;
@@ -332,7 +332,7 @@ function step(st, ms) {
   let gs = 0;
   const ga = (t - st.gustT) | 0;
   if (ga >= 0 && ga < st.gustD) gs = (st.gust * SIN[((ga * 512) / st.gustD) | 0]) >> 14;
-  const wt = ((st.wiS * 900) >> 10) + wander + gs;
+  const wt = ((st.wiS * 1200) >> 10) + wander + gs;
   st.wd += (((wt - st.wd) * ms) / 1500) | 0;
   st.rp = (st.rp + ((st.wd * ms) >> 3)) | 0;
   // releases: a column of lanterns lifted together
@@ -469,7 +469,7 @@ export function update(dt, input, params) {
     st.nextWave = (st.tms + 400000) >>> 0;
     st.nextClose = (st.tms + 45000 + (rnd() % 30000)) >>> 0;
     st.nextNear = (st.tms + 2000 + (rnd() % 6000)) >>> 0;
-    st.wd = (twi * 900) >> 10;
+    st.wd = (twi * 1200) >> 10;
     st.glow = 40;
     for (let k = 0; k < 600; k++) step(st, 100);
     st.alive[CLOSE] = 0;
@@ -568,7 +568,7 @@ function prep(st) {
     let amp = (((((st.br[i] * ra) >> 8) * flick) >> 8) * (dist > 256 ? 256 : dist)) >> 8;
     amp = (((amp * st.fade[i]) >> 8) * ex) >> 8;
     // the halo reaches less far beyond a disc that is already wide
-    const rh = rb + 320 + ((mi * 3) >> 3) + (bl >> 2);
+    const rh = rb + 240 + ((mi * 3) >> 3) + (bl >> 2);
     const rhv = rbv + (rh - rb);
     // the reflection is a disc a little wider than the lantern's own
     const rr2 = rb + ((rh - rb) >> 1);
@@ -623,6 +623,7 @@ function lantern(i, y, hz, mi) {
   const ry = (dyq * dIRBV[i]) >> 16;
   const ry2 = (ry * ry) >> 8;
   const ikh = dIKH[i];
+  if (((ry2 * ikh) >> 8) >= 256) return;
   const ab = dAB[i];
   const ah = dAH[i];
   const h0 = dH0[i];
@@ -658,10 +659,6 @@ function lantern(i, y, hz, mi) {
     fr = (fy * ify) >> 16;
     fr = (fr * fr) >> 8;
   }
-  let cok = false;
-  let cr_c = 0;
-  let cg_c = 0;
-  let cb_c = 0;
   for (let x = xl; x <= xr; x++) {
     const dxq = (x << 8) + 128 - cx;
     const rx = (dxq * irb) >> 16;
@@ -675,34 +672,13 @@ function lantern(i, y, hz, mi) {
       ar += (dr0 * v) >> 8;
       ag += (dg0 * v) >> 8;
       ab2 += (db0 * v) >> 8;
-      cok = false;
     }
-    if (ru2 < 256 || ((x & 1) === 0) || !cok) {
-      // the halo is worked out for every LED inside the disc and for every other one outside it
-      const ruh = (ru2 * ikh) >> 8;
-      let hr = 0;
-      let hg = 0;
-      let hb = 0;
-      if (ruh < 256) {
-        const v = (BELL[ruh] * ah) >> 8;
-        hr = (hr0 * v) >> 8;
-        hg = (hg0 * v) >> 8;
-        hb = (hb0 * v) >> 8;
-      }
-      ar += hr;
-      ag += hg;
-      ab2 += hb;
-      if (ru2 >= 256) {
-        cr_c = hr;
-        cg_c = hg;
-        cb_c = hb;
-        cok = (x & 1) === 0;
-      }
-    } else {
-      ar += cr_c;
-      ag += cg_c;
-      ab2 += cb_c;
-      cok = false;
+    const ruh = (ru2 * ikh) >> 8;
+    if (ruh < 256) {
+      const v = (BELL[ruh] * ah) >> 8;
+      ar += (hr0 * v) >> 8;
+      ag += (hg0 * v) >> 8;
+      ab2 += (hb0 * v) >> 8;
     }
     if (body) {
       const adx = dxq < 0 ? -dxq : dxq;
@@ -737,11 +713,9 @@ function lantern(i, y, hz, mi) {
         }
       }
     }
-    if ((ar | ag | ab2) !== 0) {
-      rr[x] += ar;
-      gg[x] += ag;
-      bb[x] += ab2;
-    }
+    rr[x] += ar;
+    gg[x] += ag;
+    bb[x] += ab2;
   }
 }
 
@@ -768,7 +742,7 @@ function reflect(i, y, pw, aw) {
   const off = (SIN[(y * 47 + pw) & 1023] * (((50 + dr * 5) * (256 + (aw >> 1))) >> 8)) >> 14;
   const shim = 200 + (SIN[(y * 71 + (pw >> 1) + i * 13) & 1023] >> 8);
   const fall = 150 - dr * 3 > 30 ? 150 - dr * 3 : 30;
-  const amp = (((((dAR[i] * fall) >> 8) * shim) >> 8) * (256 - ((aw * 110) >> 10))) >> 8;
+  const amp = (((((dAR[i] * fall) >> 8) * shim) >> 8) * (256 - ((aw * 160) >> 10))) >> 8;
   const h0 = dH0[i] + 5;
   const cr = RR[h0];
   const cg = RG[h0];
@@ -799,7 +773,8 @@ export function draw(display, params) {
   const hz = (((26 + (glow >> 1) + (mi >> 1)) * (256 + ((SIN[phase(t, 447)] * 80) >> 14) + ((SIN[phase(t, 288)] * 70) >> 14))) >> 8);
   const pw = (t >>> 6) & 1023;
   const aw = st.wiS < 0 ? -st.wiS : st.wiS;
-  const ca = ((aw * 180) >> 10) + 14 + ((SIN[phase(t, 383)] * 14) >> 14);
+  let ca = ((aw * 300) >> 10) + 14 + ((SIN[phase(t, 383)] * 14) >> 14);
+  if (ca > 240) ca = 240;
   const rp = st.rp >> 8;
   const mdr = (SIN[phase(t, 245)] * 30) >> 14;
   for (let y = 0; y < H; y++) {
@@ -810,7 +785,7 @@ export function draw(display, params) {
       const d = y - HZ;
       yy = HZ - 1 - d;
       if (yy < 0) yy = 0;
-      mir = 190 - ((aw * 150) >> 10) - d * 6 + mdr;
+      mir = 230 - ((aw * 190) >> 10) - d * 8 + mdr;
       if (mir < 40) mir = 40;
     }
     const hzA = (HAZE[yy] * hz) >> 8;

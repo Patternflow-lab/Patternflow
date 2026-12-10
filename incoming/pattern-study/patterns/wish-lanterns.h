@@ -287,7 +287,7 @@ static void spawn(int i, int kd, int xc, bool seeded) {
     x = 4 + (int)((h >> 14) % 56u);
   } else {
     const int z = (int)((h >> 14) % 5u);
-    x = (z < 3 ? (zx[z] >> 8) + (int)((h >> 18) % 19u) - 9 : (int)((h >> 18) % 77u) - 6) - ((wiS * 22) >> 10);
+    x = (z < 3 ? (zx[z] >> 8) + (int)((h >> 18) % 19u) - 9 : (int)((h >> 18) % 77u) - 6) - ((wiS * 30) >> 10);
   }
   sx[i] = (int32_t)(((uint32_t)x << 16) + (((h >> 6) & 255u) << 8));
   sc[i] = (int16_t)s;
@@ -363,7 +363,7 @@ static void step(int ms) {
   int gs = 0;
   const int ga = (int32_t)(t - gustT);
   if (ga >= 0 && ga < gustD) gs = (gust * SIN[(ga * 512) / gustD]) >> 14;
-  const int wt = ((wiS * 900) >> 10) + wander + gs;
+  const int wt = ((wiS * 1200) >> 10) + wander + gs;
   wd += ((wt - wd) * ms) / 1500;
   rp = (int32_t)((uint32_t)rp + (uint32_t)((wd * ms) >> 3));
   // releases: a column of lanterns lifted together
@@ -560,7 +560,7 @@ void update(float dt, const InputFrame& input) {
     nextWave = tms + 400000u;
     nextClose = tms + 45000u + (rnd() % 30000u);
     nextNear = tms + 2000u + (rnd() % 6000u);
-    wd = (twi * 900) >> 10;
+    wd = (twi * 1200) >> 10;
     glowS = 40;
     for (int k = 0; k < 600; k++) step(100);
     alive[CLOSE] = 0;
@@ -625,7 +625,7 @@ static void prep() {
     int amp = (((((br[i] * ra) >> 8) * flick) >> 8) * (dist > 256 ? 256 : dist)) >> 8;
     amp = (((amp * fade[i]) >> 8) * ex) >> 8;
     // the halo reaches less far beyond a disc that is already wide
-    const int rh = rb + 320 + ((mi * 3) >> 3) + (bl >> 2);
+    const int rh = rb + 240 + ((mi * 3) >> 3) + (bl >> 2);
     const int rhv = rbv + (rh - rb);
     // the reflection is a disc a little wider than the lantern's own
     const int rr2 = rb + ((rh - rb) >> 1);
@@ -681,6 +681,7 @@ static void lantern(int i, int y) {
   const int ry = (dyq * dIRBV[i]) >> 16;
   const int ry2 = (ry * ry) >> 8;
   const int ikh = dIKH[i];
+  if (((ry2 * ikh) >> 8) >= 256) return;
   const int ab = dAB[i];
   const int ah = dAH[i];
   const int h0 = dH0[i];
@@ -716,10 +717,6 @@ static void lantern(int i, int y) {
     fr = (fy * ify) >> 16;
     fr = (fr * fr) >> 8;
   }
-  bool cok = false;
-  int cr_c = 0;
-  int cg_c = 0;
-  int cb_c = 0;
   for (int x = xl; x <= xr; x++) {
     const int dxq = (x << 8) + 128 - cx;
     const int rx = (dxq * irb) >> 16;
@@ -733,34 +730,13 @@ static void lantern(int i, int y) {
       ar += (dr0 * v) >> 8;
       ag += (dg0 * v) >> 8;
       ab2 += (db0 * v) >> 8;
-      cok = false;
     }
-    if (ru2 < 256 || ((x & 1) == 0) || !cok) {
-      // the halo is worked out for every LED inside the disc and for every other one outside it
-      const int ruh = (ru2 * ikh) >> 8;
-      int hr = 0;
-      int hg = 0;
-      int hb = 0;
-      if (ruh < 256) {
-        const int v = (BELL[ruh] * ah) >> 8;
-        hr = (hr0 * v) >> 8;
-        hg = (hg0 * v) >> 8;
-        hb = (hb0 * v) >> 8;
-      }
-      ar += hr;
-      ag += hg;
-      ab2 += hb;
-      if (ru2 >= 256) {
-        cr_c = hr;
-        cg_c = hg;
-        cb_c = hb;
-        cok = (x & 1) == 0;
-      }
-    } else {
-      ar += cr_c;
-      ag += cg_c;
-      ab2 += cb_c;
-      cok = false;
+    const int ruh = (ru2 * ikh) >> 8;
+    if (ruh < 256) {
+      const int v = (BELL[ruh] * ah) >> 8;
+      ar += (hr0 * v) >> 8;
+      ag += (hg0 * v) >> 8;
+      ab2 += (hb0 * v) >> 8;
     }
     if (body) {
       const int adx = dxq < 0 ? -dxq : dxq;
@@ -795,11 +771,9 @@ static void lantern(int i, int y) {
         }
       }
     }
-    if ((ar | ag | ab2) != 0) {
-      rr[x] += ar;
-      gg[x] += ag;
-      bb[x] += ab2;
-    }
+    rr[x] += ar;
+    gg[x] += ag;
+    bb[x] += ab2;
   }
 }
 
@@ -825,7 +799,7 @@ static void reflect(int i, int y, int pw, int aw) {
   const int off = (SIN[(y * 47 + pw) & 1023] * (((50 + dr * 5) * (256 + (aw >> 1))) >> 8)) >> 14;
   const int shim = 200 + (SIN[(y * 71 + (pw >> 1) + i * 13) & 1023] >> 8);
   const int fall = 150 - dr * 3 > 30 ? 150 - dr * 3 : 30;
-  const int amp = (((((dAR[i] * fall) >> 8) * shim) >> 8) * (256 - ((aw * 110) >> 10))) >> 8;
+  const int amp = (((((dAR[i] * fall) >> 8) * shim) >> 8) * (256 - ((aw * 160) >> 10))) >> 8;
   const int h0 = dH0[i] + 5;
   const int cr = RR[h0];
   const int cg = RG[h0];
@@ -859,7 +833,8 @@ void draw() {
   const int hz = (((26 + (glow >> 1) + (mi >> 1)) * (256 + ((SIN[phase(t, 447)] * 80) >> 14) + ((SIN[phase(t, 288)] * 70) >> 14))) >> 8);
   const int pw = (int)((t >> 6) & 1023u);
   const int aw = wiS < 0 ? -wiS : wiS;
-  const int ca = ((aw * 180) >> 10) + 14 + ((SIN[phase(t, 383)] * 14) >> 14);
+  int ca = ((aw * 300) >> 10) + 14 + ((SIN[phase(t, 383)] * 14) >> 14);
+  if (ca > 240) ca = 240;
   const int rpp = rp >> 8;
   const int mdr = (SIN[phase(t, 245)] * 30) >> 14;
   for (int y = 0; y < H; y++) {
@@ -870,7 +845,7 @@ void draw() {
       const int d = y - HZ;
       yy = HZ - 1 - d;
       if (yy < 0) yy = 0;
-      mir = 190 - ((aw * 150) >> 10) - d * 6 + mdr;
+      mir = 230 - ((aw * 190) >> 10) - d * 8 + mdr;
       if (mir < 40) mir = 40;
     }
     const int hzA = (HAZE[yy] * hz) >> 8;
