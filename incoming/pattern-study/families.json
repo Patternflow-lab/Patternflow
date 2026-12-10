@@ -878,5 +878,6 @@
   "terminator": { "label": "명암 경계", "color": "#d9d2c0" },
   "striae": { "label": "혜성 줄무늬 꼬리", "color": "#9ad0c2" },
   "flashspectrum": { "label": "섬광 스펙트럼", "color": "#d9e64a" },
+  "edgeon": { "label": "옆으로 선 원반", "color": "#e8b37a" },
   "transit": { "label": "위성 그림자 통과", "color": "#d8a46c" }
 }
