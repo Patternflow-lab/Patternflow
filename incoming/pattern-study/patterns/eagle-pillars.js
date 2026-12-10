@@ -158,6 +158,8 @@ const RP = new Uint8Array(32); // across a ring
 const CORE = new Uint8Array(128); // a new star by squared distance
 const SPK = new Uint8Array(12); // its spikes by distance
 const WIDE = new Uint8Array(200); // the glow it throws round itself
+const SPC = new Uint16Array(29 * 29); // the star and its spikes, seen from its tip: a 29 by 29 sprite
+const SPW = new Uint8Array(29 * 29); // the glow round it, the same way
 const TSB = new Int32Array(8); // how bright each tip shines this frame
 const SBR = new Uint8Array(NPX);
 const SGC = new Uint8Array(NPX);
@@ -259,6 +261,18 @@ const SGC = new Uint8Array(NPX);
   for (let i = 0; i < 128; i++) CORE[i] = i >= 100 ? 0 : Math.max(0, ((255 * 8 / (8 + i * 3)) | 0) - 6);
   for (let i = 0; i < 200; i++) WIDE[i] = Math.max(0, ((255 * 40 / (40 + i * 2)) | 0) - 23);
   for (let i = 0; i < 12; i++) SPK[i] = Math.max(0, 200 - i * 20);
+  for (let dy = -14; dy <= 14; dy++) {
+    for (let dx = -14; dx <= 14; dx++) {
+      const d2 = dx * dx + dy * dy;
+      const ax = dx < 0 ? -dx : dx;
+      const ay = dy < 0 ? -dy : dy;
+      let c = d2 < 100 ? CORE[d2] : 0;
+      if (ay === 0 && ax < 12) c += SPK[ax];
+      if (ax === 0 && ay < 12) c += SPK[ay];
+      SPC[(dy + 14) * 29 + dx + 14] = c;
+      SPW[(dy + 14) * 29 + dx + 14] = d2 < 200 ? WIDE[d2] : 0;
+    }
+  }
   // stars: a field of single LEDs and a few brighter ones with a cross
   let sr = 0x51ed27;
   const srnd = () => {
@@ -588,16 +602,10 @@ export function draw(display, params) {
     const xb = Math.min(W - 1, cx + 14);
     for (let y = full ? ya : ya + ((ep - ya) & 3); y <= yb; y += full ? 1 : 4) {
       const dy = y - cy;
+      const kr = (dy + 14) * 29 + 14 - cx;
       for (let x = xa; x <= xb; x++) {
-        const dx = x - cx;
-        const d2 = dx * dx + dy * dy;
-        let c = d2 < 100 ? CORE[d2] : 0;
-        const ax = dx < 0 ? -dx : dx;
-        const ay = dy < 0 ? -dy : dy;
-        if (ay === 0 && ax < 12) c += SPK[ax];
-        if (ax === 0 && ay < 12) c += SPK[ay];
-        c = c * sb >> 8;
-        if (d2 < 200) c += (WIDE[d2] * sb) >> 9;
+        const kk = kr + x;
+        const c = ((SPC[kk] * sb) >> 8) + ((SPW[kk] * sb) >> 9);
         if (c === 0) continue;
         const i = y * W + x;
         const s = EV[i] + c;

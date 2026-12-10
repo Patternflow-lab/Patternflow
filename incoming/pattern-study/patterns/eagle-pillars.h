@@ -202,6 +202,8 @@ static uint8_t FT[256], HZT[256], LG[256];
 static uint8_t VG[H];
 static int FZ[3];
 static uint8_t RP[32], CORE[128], SPK[12], WIDE[200];
+static uint16_t SPC[29 * 29];  // a star and its spikes seen from its tip, 29 by 29
+static uint8_t SPW[29 * 29];   // the glow round it
 static int TSB[8];
 static int HGR[32 * W];
 static int GP[W], GC[W], XN[W], X0[W], X1[W], XF[W], HX0[W], HX1[W], HXF[W];
@@ -337,6 +339,18 @@ static void buildTables() {
   for (int i = 0; i < 12; i++) {
     const int v = 200 - i * 20;
     SPK[i] = (uint8_t)(v < 0 ? 0 : v);
+  }
+  for (int dy = -14; dy <= 14; dy++) {
+    for (int dx = -14; dx <= 14; dx++) {
+      const int d2 = dx * dx + dy * dy;
+      const int ax = dx < 0 ? -dx : dx;
+      const int ay = dy < 0 ? -dy : dy;
+      int c = d2 < 100 ? (int)CORE[d2] : 0;
+      if (ay == 0 && ax < 12) c += SPK[ax];
+      if (ax == 0 && ay < 12) c += SPK[ay];
+      SPC[(dy + 14) * 29 + dx + 14] = (uint16_t)c;
+      SPW[(dy + 14) * 29 + dx + 14] = d2 < 200 ? WIDE[d2] : 0;
+    }
   }
   {
     uint32_t sr = 0x51ed27u;
@@ -659,16 +673,10 @@ void draw() {
     const int xb = cx + 14 > W - 1 ? W - 1 : cx + 14;
     for (int y = full ? ya : ya + ((ep - ya) & 3); y <= yb; y += estep) {
       const int dy = y - cy;
+      const int kr = (dy + 14) * 29 + 14 - cx;
       for (int x = xa; x <= xb; x++) {
-        const int dx = x - cx;
-        const int d2 = dx * dx + dy * dy;
-        int c = d2 < 100 ? (int)CORE[d2] : 0;
-        const int ax = dx < 0 ? -dx : dx;
-        const int ay = dy < 0 ? -dy : dy;
-        if (ay == 0 && ax < 12) c += SPK[ax];
-        if (ax == 0 && ay < 12) c += SPK[ay];
-        c = (c * sb) >> 8;
-        if (d2 < 200) c += ((int)WIDE[d2] * sb) >> 9;
+        const int kk = kr + x;
+        const int c = (((int)SPC[kk] * sb) >> 8) + (((int)SPW[kk] * sb) >> 9);
         if (c == 0) continue;
         const int i = y * W + x;
         const int s = (int)EV[i] + c;
