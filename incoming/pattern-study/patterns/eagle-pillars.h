@@ -753,7 +753,8 @@ void draw() {
           const int f1 = NF[((((xa - vt1) >> 8) & 255) << 6) + ((xp >> 8) & 63)];
           const int f2 = NF[((((xa - vt2) >> 8) & 255) << 6) + (((xp >> 8) + 21) & 63)];
           int hv = (ha * FT[(f1 + f2) >> 1]) >> 7;
-          hv = hv > 230 ? 230 : hv;
+          hv = hv > 180 ? 180 + ((hv - 180) >> 2) : hv;
+          hv = hv > 255 ? 255 : hv;
           if (hv != 0) {
             const int k = 255 - o;
             r += (HL[0][hv] * k) >> 8;
