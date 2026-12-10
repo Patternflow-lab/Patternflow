@@ -24,6 +24,7 @@ const FZ = 128; // focal length in half-LED steps; screen x and y are counted in
 const HC = 26; // the camera's height above the ground, sixteenths of a metre
 const ZMAX = 640; // how far the wood goes, 40 m
 const NTR = 40; // trunk slots
+const NSP = 12; // sparks
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
 const SIN = new Int32Array(1024);
@@ -183,6 +184,9 @@ for (let y = 0; y < H; y++) {
 const MOONT = new Int32Array(176); // the moon's glow in the haze by squared distance on the screen
 for (let i = 0; i < 176; i++) MOONT[i] = Math.floor((255 * 2500) / (2500 + LREP[i]));
 
+const ENVS = new Int32Array(256); // a flare over a second, 4 ms a step: up fast, down slow
+for (let i = 0; i < 256; i++) ENVS[i] = i < 24 ? ((i * 256) / 24) | 0 : (256 * EXPT[(i - 24) >> 2]) >> 16;
+
 function rebuildColumns(nact) {
   for (let x = 0; x < W; x++) {
     const xs = XS[x];
@@ -262,6 +266,17 @@ function newState() {
     sig: 0, gk: 0, ek: 0,
     nact: 24,
     mx: 30, my: -118, fx: 0, fy: 0,
+    // flare, hiss, sparks and the stroke
+    sg: 9999, ns: 5000, hs: 0, nh: 7000, hn: 0,
+    spx: new Int32Array(NSP), spy: new Int32Array(NSP), spz: new Int32Array(NSP),
+    svx: new Int32Array(NSP), svy: new Int32Array(NSP), svz: new Int32Array(NSP),
+    slf: new Int32Array(NSP), pxp: new Int32Array(NSP), pyp: new Int32Array(NSP),
+    nsp: 0,
+    stk: -1, nst: 16000,
+    arx: new Int32Array(9), ary: new Int32Array(9),
+    scx: 0, scy: 0, sct: 99999,
+    fl: 0, a2: 100, ek: 256,
+    spk: new Uint8Array(NPX), arc: new Uint8Array(NPX),
   };
 }
 
@@ -271,25 +286,26 @@ export function setup(params) {
   for (let i = 0; i < 8; i++) rnd();
   rebuildColumns(24);
   const st = params.st;
-  st.lx = ((rnd() & 255) - 128) << 12;
-  st.lz = (120 + (rnd() & 127)) << 12;
+  st.lx = ((rnd() & 63) - 32) << 12;
+  st.lz = (100 + (rnd() & 63)) << 12;
   st.tx = st.lx; st.tz = st.lz;
   st.built = true;
 }
 
-function pickTarget(st, roam, nact) {
-  // where the ball heads next; a hovering ball stays near, a darting one crosses the wood
-  const rad = roam < 0 ? 24 : roam < 128 ? 70 : 190; // sixteenths of a metre
-  let nx = (st.lx >> 12) + ((rnd() % (2 * rad + 1)) - rad);
-  let nz = (st.lz >> 12) + ((rnd() % (2 * rad + 1)) - rad);
-  nz = nz < 64 ? 64 : nz > 180 ? 180 : nz;
-  const lim = (nz * 7) >> 4;
-  nx = nx < -lim ? -lim : nx > lim ? lim : nx;
-  const hgt = 20 + (rnd() % 44); // height above the ground, units
+function pickTarget(st, roam) {
+  // where the ball heads next: a hovering ball changes its mind a little, a darting one anywhere in the wood
+  const f = roam < 64 ? 40 : roam < 192 ? 150 : 256;
+  const cx = st.lx >> 12, cz = st.lz >> 12, cy = (st.ly >> 12) + HC;
+  const rz = 64 + (rnd() % 117);
+  const nz = cz + (((rz - cz) * f) >> 8);
+  const lim = (nz * 5) >> 4;
+  const rx = (rnd() % (2 * lim + 1)) - lim;
+  const nx = cx + (((rx - cx) * f) >> 8);
+  const ry = 22 + (rnd() % 42); // height above the ground, units
   st.tx = nx << 12;
   st.tz = nz << 12;
-  st.ty = (hgt - HC) << 12;
-  st.tt = 1500 + (rnd() % 3500);
+  st.ty = (cy + (((ry - cy) * f) >> 8) - HC) << 12;
+  st.tt = (roam < 64 ? 4000 : roam < 192 ? 3000 : 1600) + (rnd() % 3500);
 }
 
 export function update(dt, input, params) {
@@ -359,11 +375,12 @@ export function update(dt, input, params) {
 
   // the ball's motion, in steps of 8 ms
   st.acc += ms;
+  st.hn += ms;
   while (st.acc >= 8) {
     st.acc -= 8;
     st.tt -= 8;
     const dx = st.tx - st.lx, dy = st.ty - st.ly, dz = st.tz - st.lz;
-    if (st.tt <= 0 || (Math.abs(dx >> 12) + Math.abs(dz >> 12)) < 6) pickTarget(st, roam, st.nact);
+    if (st.tt <= 0 || (Math.abs(dx >> 12) + Math.abs(dz >> 12)) < 6) pickTarget(st, roam);
     const sh = roam < 64 ? 12 : roam < 192 ? 11 : 10;
     const vmax = roam < 64 ? 40 : roam < 192 ? 110 : 330; // Q12 units a millisecond
     let wx = dx >> sh, wy = dy >> sh, wz = dz >> sh;
@@ -381,8 +398,8 @@ export function update(dt, input, params) {
       if (ex > -lim && ex < lim && ez > -lim && ez < lim) {
         const d2 = ex * ex + ez * ez;
         if (d2 < lim * lim) {
-          st.vx += ex * 3;
-          st.vz += ez * 3;
+          st.vx += ex;
+          st.vz += ez;
         }
       }
     }
@@ -397,10 +414,149 @@ export function update(dt, input, params) {
   st.fx = (t >> 7) & 0xffff;
   st.fy = (t >> 9) & 0xffff;
 
+  // a flare now and then, harder and sooner at a high charge
+  if (st.sg < 1000) st.sg += ms;
+  st.ns -= ms;
+  if (st.ns <= 0) {
+    st.sg = 0;
+    st.ns = 14000 - ((chg * 8000) >> 8) + (rnd() % 7000);
+    const n = 5 + ((chg * 5) >> 8);
+    for (let i = 0; i < n; i++) spawnSpark(st, 260 + (rnd() % 520));
+  }
+  const env = st.sg < 1000 ? ENVS[st.sg >> 2] : 0;
+  // a hiss: the light stutters for a second or so
+  if (st.hs > 0) st.hs -= ms;
+  st.nh -= ms;
+  if (st.nh <= 0) {
+    st.hs = 500 + (rnd() % 900);
+    st.nh = 9000 - ((chg * 4000) >> 8) + (rnd() % 8000);
+  }
+  let hiss = 256;
+  if (st.hs > 0) hiss = 256 + (((hash(t >> 5, 5, 3) & 255) - 128) * (80 + ((chg * 90) >> 8)) >> 7);
+  if (st.hs > 0 && (hash(t >> 7, 8, 5) & 3) === 0 && (t & 127) < ms) spawnSpark(st, 140 + (rnd() % 200));
+
+  // sparks fly out, slow and fall
+  while (st.hn >= 8) {
+    st.hn -= 8;
+    for (let i = 0; i < st.nsp; i++) {
+      st.spx[i] += st.svx[i] * 8;
+      st.spy[i] += st.svy[i] * 8;
+      st.spz[i] += st.svz[i] * 8;
+      st.svx[i] -= st.svx[i] >> 6;
+      st.svy[i] -= (st.svy[i] >> 6) + 1;
+      st.svz[i] -= st.svz[i] >> 6;
+      st.slf[i] -= 8;
+    }
+  }
+  let w = 0;
+  for (let i = 0; i < st.nsp; i++) {
+    if (st.slf[i] > 0) {
+      if (w !== i) {
+        st.spx[w] = st.spx[i]; st.spy[w] = st.spy[i]; st.spz[w] = st.spz[i];
+        st.svx[w] = st.svx[i]; st.svy[w] = st.svy[i]; st.svz[w] = st.svz[i];
+        st.slf[w] = st.slf[i]; st.pxp[w] = st.pxp[i]; st.pyp[w] = st.pyp[i];
+      }
+      w++;
+    }
+  }
+  st.nsp = w;
+
+  // a stroke from the ball to a trunk, now and then
+  let fl = 0;
+  if (st.stk >= 0) {
+    st.stk += ms;
+    const f1 = (256 * EXPT[st.stk >> 2]) >> 16;
+    const f2 = st.stk > 90 ? ((200 * EXPT[(st.stk - 90) >> 2]) >> 16) : 0;
+    fl = f1 > f2 ? f1 : f2;
+    if (st.stk > 600) st.stk = -1;
+  }
+  st.nst -= ms;
+  if (st.nst <= 0 && st.stk < 0) {
+    st.nst = 30000 - ((chg * 14000) >> 8) + (rnd() % 24000);
+    if (strike(st)) st.stk = 0;
+  }
+  st.sct += ms;
+  st.fl = fl;
+
   // light and size of the ball
   const br = 256 + ((SIN[(Math.imul(t, 701) >>> 16) & 1023] * 40) >> 14) + ((SIN[(Math.imul(t, 1613) >>> 16) & 1023] * 26) >> 14);
-  st.ek = (br * (170 + ((chg * 250) >> 8))) >> 8; // Q8 times
-  st.a2 = 90 + ((chg * 130) >> 8); // the ball's radius squared, units squared
+  let ek = (br * (170 + ((chg * 250) >> 8))) >> 8;
+  ek = (ek * (256 + ((env * 130) >> 8))) >> 8;
+  ek = (ek * hiss) >> 8;
+  st.ek = ek;
+  let a2 = 90 + ((chg * 130) >> 8);
+  a2 = (a2 * (256 + ((env * 50) >> 8))) >> 8;
+  st.a2 = a2;
+  st.ang = (Math.imul(t, 283) >>> 16) & 1023;
+}
+
+// a spark leaves the ball at a few metres a second
+function spawnSpark(st, life) {
+  if (st.nsp >= NSP) return;
+  const i = st.nsp++;
+  st.spx[i] = st.lx; st.spy[i] = st.ly; st.spz[i] = st.lz;
+  const a = rnd() & 1023, b = (rnd() & 255) - 128;
+  const sp = 120 + (rnd() % 220); // Q12 units a millisecond
+  st.svx[i] = (SIN[(a + 256) & 1023] * sp) >> 14;
+  st.svz[i] = (SIN[a] * sp) >> 14;
+  st.svy[i] = (b * sp) >> 8;
+  st.slf[i] = life;
+  st.pxp[i] = -1; st.pyp[i] = -1;
+}
+
+// choose a trunk near the ball and the spot on it the stroke lands; false when none is near
+function strike(st) {
+  const Lx = st.lx >> 12, Lz = st.lz >> 12;
+  let bj = -1, bd = 1 << 30;
+  for (let j = 0; j < st.nact; j++) {
+    const ex = TRX[j] - Lx, ez = TRZ[j] - Lz;
+    if (ez < -40 || ez > 60) continue;
+    const d = ex * ex + ez * ez;
+    if (d < bd && d > 900) {
+      bd = d;
+      bj = j;
+    }
+  }
+  if (bj < 0 || bd > 14000) return false;
+  const zf = TRZ[bj] - TRR[bj];
+  const side = TRX[bj] > Lx ? -1 : 1;
+  const txs = (((TRX[bj] + side * TRR[bj]) * FZ) / (zf < 24 ? 24 : zf)) | 0;
+  const hy = (rnd() % 70) - 20; // metres above the ground, sixteenths, from the stroke's height
+  const tys = ((-(hy - HC) * FZ) / (zf < 24 ? 24 : zf)) | 0;
+  const lzc = (st.lz >> 12) < 24 ? 24 : (st.lz >> 12);
+  const oxs = (((st.lx >> 12) * FZ) / lzc) | 0, oys = ((-(st.ly >> 12) * FZ) / lzc) | 0;
+  const ox = (oxs + 63) >> 1, oy = (oys + 151) >> 1;
+  const tx = (txs + 63) >> 1, ty = (tys + 151) >> 1;
+  for (let k = 0; k < 9; k++) {
+    let x = ox + (((tx - ox) * k) >> 3);
+    let y = oy + (((ty - oy) * k) >> 3);
+    if (k > 0 && k < 8) {
+      x += (rnd() % 7) - 3;
+      y += (rnd() % 7) - 3;
+    }
+    st.arx[k] = x;
+    st.ary[k] = y;
+  }
+  st.scx = tx; st.scy = ty; st.sct = 0;
+  return true;
+}
+
+function putSpk(buf, x, y, v) {
+  if (x < 0 || x >= W || y < 0 || y >= H) return;
+  const i = y * W + x;
+  const n = buf[i] + v;
+  buf[i] = n > 255 ? 255 : n;
+}
+
+function line(buf, x0, y0, x1, y1, v) {
+  let dx = x1 - x0, dy = y1 - y0;
+  const n = (dx < 0 ? -dx : dx) > (dy < 0 ? -dy : dy) ? (dx < 0 ? -dx : dx) : (dy < 0 ? -dy : dy);
+  for (let i = 0; i <= n; i++) {
+    const x = x0 + ((dx * i) / (n || 1) | 0), y = y0 + ((dy * i) / (n || 1) | 0);
+    putSpk(buf, x, y, v);
+    putSpk(buf, x + 1, y, v >> 1);
+    putSpk(buf, x, y + 1, v >> 1);
+  }
 }
 
 export function draw(display, params) {
@@ -418,7 +574,40 @@ export function draw(display, params) {
   const gkE = (st.gk * ek) >> 8;
   const hgt = Ly + HC; // how high the ball floats
   const ia2 = Math.floor(65536 / a2);
-  const ao = ATT[Lz >> 3 > 83 ? 83 : Lz >> 3];
+  const ao = ATT[(Lz >> 3) > 83 ? 83 : Lz >> 3];
+  const fl = st.fl;
+
+  // sparks, the stroke and the scorch go into two small maps first
+  const spk = st.spk, arc = st.arc;
+  spk.fill(0);
+  arc.fill(0);
+  for (let i = 0; i < st.nsp; i++) {
+    const z = st.spz[i] >> 12;
+    if (z < 24) continue;
+    const sx = ((((st.spx[i] >> 12) * FZ) / z | 0) + 63) >> 1;
+    const sy = ((((-(st.spy[i] >> 12)) * FZ) / z | 0) + 151) >> 1;
+    const lf = st.slf[i] > 400 ? 255 : (st.slf[i] * 255 / 400) | 0;
+    if (st.pxp[i] >= 0) line(spk, st.pxp[i], st.pyp[i], sx, sy, (lf * 200) >> 8);
+    putSpk(spk, sx, sy, lf);
+    putSpk(spk, sx + 1, sy, lf >> 1);
+    putSpk(spk, sx, sy + 1, lf >> 1);
+    putSpk(spk, sx + 1, sy + 1, lf >> 1);
+    st.pxp[i] = sx; st.pyp[i] = sy;
+  }
+  if (st.stk >= 0 && (st.stk < 60 || (st.stk > 90 && st.stk < 150))) {
+    for (let k = 0; k < 8; k++) line(arc, st.arx[k], st.ary[k], st.arx[k + 1], st.ary[k + 1], 255);
+  }
+  if (st.sct < 16000) {
+    const sv = (EXPT[st.sct >> 7 > 255 ? 255 : st.sct >> 7] * 190) >> 16;
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+      const d = dx * dx + dy * dy;
+      if (d < 7) putSpk(spk, st.scx + dx, st.scy + dy, (sv * (7 - d)) / 7 | 0);
+    }
+  }
+  const ang = st.ang;
+  const rah = (isqrt(a2) * FZ / lzc) | 0; // the ball's radius on the screen, in half LEDs
+  const ssc = ((24 << 8) / (rah < 1 ? 1 : rah)) | 0; // plasma texture cells across the ball
+
   for (let y = 0; y < H; y++) {
     const ys = YS[y];
     const zf = ZF[y];
@@ -432,14 +621,14 @@ export function draw(display, params) {
       else { z = zf; kind = zf < ZMAX ? 2 : 0; }
       const dxv = xs - oxs;
       const dsq = dxv * dxv + dyv * dyv;
-      let h2 = (kq * dsq) >> 10;
+      const h2 = (kq * dsq) >> 10;
       // haze round the ball, less where a face stands in front of it
       const gl = GT[lidx(h2 + a2)];
       const dd = z - Lz;
       let vis = 256;
       if (kind !== 0) {
         if (dd < -40) vis = 40;
-        else if (dd < 40) vis = 40 + (((dd + 40) * 216) / 80 | 0);
+        else if (dd < 40) vis = 40 + (((dd + 40) * 691) >> 8);
       }
       const fn = FOGN[(((x * 3 + st.fx + (y >> 2)) & 63)) | (((y * 2 + st.fy) & 63) << 6)];
       let hz = (((gl * gkE) >> 8) * vis) >> 16;
@@ -460,6 +649,7 @@ export function draw(display, params) {
           const bk = BARK[((BXC[x] & 63) << 6) | ((py >> 1) & 63)];
           const alb = 90 + (TNC[x] >> 2) + (bk >> 1);
           sf = (((dif * ek) >> 8) * alb) >> 8;
+          sf = (sf * (256 + fl * 3)) >> 8;
         }
       } else if (kind === 2) {
         const px = (xs * z) >> 7;
@@ -468,19 +658,29 @@ export function draw(display, params) {
         let dif = (hgt * R3[ix]) >> 10;
         if (dif > 4095) dif = 4095;
         dif = (dif * EXA[ix]) >> 16;
-        const fl = FLN[((px >> 2) & 63) | (((z >> 2) & 63) << 6)];
-        sf = (((dif * ek) >> 8) * (6 + (fl >> 3))) >> 8;
-        // the ball's reflection in the wet ground
-        const dsq2 = dxv * dxv + dyv2 * dyv2;
+        const fl2 = FLN[((px >> 2) & 63) | (((z >> 2) & 63) << 6)];
+        sf = (((dif * ek) >> 8) * (6 + (fl2 >> 3))) >> 8;
+        // the ball's reflection in the wet ground, shivering
+        const wob = ((FLN[((x * 5 + y * 3 + st.fx) & 63) | (((y * 2 + st.fy) & 63) << 6)] >> 5) - 4) << 1;
+        const dxr = dxv + wob;
+        const dys2 = dyv2 >> 2;
+        const dsq2 = dxr * dxr + dys2 * dys2;
         const h22 = (kq * dsq2) >> 10;
         const sp = GT[lidx(h22 + a2)];
-        ob += (((sp * gkE) >> 8) * 150) >> 16;
+        ob += (((sp * gkE) >> 8) * 110) >> 16;
+        if (h22 < a2) ob += ORBT[(h22 * ia2) >> 8] >> 3;
       }
-      // the sphere itself
+      // the sphere itself, with plasma turning inside it
       if (h2 < a2 && dd > -12) {
         const f = (h2 * ia2) >> 8; // 0 at the middle, 255 at the rim
-        ob += ORBT[f];
+        const a = (ang + (f << 1)) & 1023;
+        const cs = SIN[(a + 256) & 1023], sn = SIN[a];
+        const ru = ((dxv * cs - dyv * sn) >> 14) * ssc >> 8, rv = ((dxv * sn + dyv * cs) >> 14) * ssc >> 8;
+        const pl = FOGN[((ru + 32) & 63) | (((rv + 32) & 63) << 6)];
+        ob += (ORBT[f] * (150 + (pl >> 1))) >> 8;
       }
+      const i = y * W + x;
+      ob += spk[i] * 3;
       const at = ATT[z >> 3];
       let lum = ((sf * at) >> 8) + hz + ((ob * ao) >> 8);
       lum = lum < 0 ? 0 : lum > 1023 ? 1023 : lum;
@@ -488,10 +688,16 @@ export function draw(display, params) {
       let r = LR[bo], g = LG[bo], b = LB[bo];
       // the moonlit haze, by depth
       const dxm = xs - st.mx, dym = ys - st.my;
-      const amb = (rowAmb * (256 + MOONT[lidx(dxm * dxm + dym * dym)])) >> 8;
+      const amb = (((rowAmb * (256 + MOONT[lidx(dxm * dxm + dym * dym)])) >> 8) * (256 + fl)) >> 8;
       r += ((amb * 20) >> 5) * (256 - at) >> 8;
       g += ((amb * 38) >> 5) * (256 - at) >> 8;
       b += ((amb * 52) >> 5) * (256 - at) >> 8;
+      const ar = arc[i];
+      if (ar) {
+        r += (ar * 200) >> 8;
+        g += (ar * 225) >> 8;
+        b += ar;
+      }
       const cr = r > 255 ? 255 : r, cg = g > 255 ? 255 : g, cb = b > 255 ? 255 : b;
       display.setPixel(x, y, cr, cg, cb);
     }
