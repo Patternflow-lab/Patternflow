@@ -863,5 +863,6 @@
   "lightguide": { "label": "빛이 갇혀 가는 길", "color": "#33cca4" },
   "synchrony": { "label": "함께 맞춰 뛰는 박자", "color": "#cfe85a" },
   "stronglens": { "label": "강한 중력렌즈", "color": "#86f9a3" },
-  "duststorm": { "label": "먼지 폭풍 벽", "color": "#b8754a" }
+  "duststorm": { "label": "먼지 폭풍 벽", "color": "#b8754a" },
+  "reentry": { "label": "대기권 재진입", "color": "#ff9a52" }
 }
