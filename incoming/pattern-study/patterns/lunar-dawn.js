@@ -747,8 +747,17 @@ function shade(st, display) {
       }
     }
   }
-  // the mean square level of the LEDs that are lit, which is what the exposure follows
-  return Math.floor(sum / (lit < 256 ? 256 : lit));
+  // what the exposure follows. With most of the panel lit it is the mean square level of the lit LEDs, so a plain
+  // under a high Sun is as bright as a wall at dawn. With between a fifth and two fifths lit, which is the dawn
+  // view, it is the light of the whole panel: as shadows come and go the lit ground gives a little and the panel
+  // keeps its level. Below that the lit ground is held at half as much again, and no more
+  let n;
+  if (lit < 1834) n = (lit * 3) >> 1;
+  else if (lit <= 3500) n = 2750;
+  else if (lit < 6000) n = 2750 + (((lit - 3500) * 333) >> 8);
+  else n = lit;
+  if (n < 384) n = 384;
+  return Math.floor(sum / n);
 }
 
 export function update(dt, input, params) {
