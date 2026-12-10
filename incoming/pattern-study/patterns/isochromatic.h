@@ -320,7 +320,7 @@ void update(float dt, const InputFrame& input) {
   const int resAmp = 50 + (g >> 3);
   cR = (SIN[(phR + 256) & 1023] * resAmp) >> 7;
   sR = (SIN[phR & 1023] * resAmp) >> 7;
-  plate = PFMath::ifloor(plateK * 1130.0f) - 40;
+  plate = PFMath::ifloor(plateK * 840.0f) - 40;
 
   // clamps now and then slide or let go
   evc -= (int)ms;

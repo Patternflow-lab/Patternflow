@@ -14,7 +14,7 @@
 // Knob 1: Clamps. How many clamps squeeze the sheet. At -1 two, one on the top edge and one on the bottom; at 0, the opening, five, one more on each side; at 1 eight. A clamp past the count fades in as the number grows.
 // Knob 2: Analyzer. Which way the polarizers face. At 0 the rings are blue on the side toward the clamp and yellow on the side across; turning it to either end swings that round until the sides trade places and black lines of equal stress direction sweep across the sheet.
 // Knob 3: Order. How hard the sheet shows its stress. At -1 the first ring stands 14 LEDs out from a clamp; at 0, the opening, 31; at 1 48, with five rings crowding a clamp.
-// Knob 4: Plate. The tint plate in the light. At 0 none, so the sheet is dark and the rings are bright on black; at 0.5 the full-wave plate turns the whole sheet magenta; at 1 a second-order plate turns it green.
+// Knob 4: Plate. The tint plate in the light. At 0 none, so the sheet is dark and the rings are bright on black; at 0.73 the full-wave plate turns the whole sheet magenta and sets the rings blue and yellow; at 1 a thicker plate turns it blue-green.
 
 const W = 64;
 const H = 128;
@@ -288,7 +288,7 @@ export function update(dt, input, params) {
   const resAmp = 50 + (g >> 3);
   st.cR = (SIN[(phR + 256) & 1023] * resAmp) >> 7;
   st.sR = (SIN[phR & 1023] * resAmp) >> 7;
-  st.plate = Math.floor(k4 * 1130) - 40;
+  st.plate = Math.floor(k4 * 840) - 40;
 
   // clamps now and then slide or let go
   st.evc -= ms;
