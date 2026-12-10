@@ -334,7 +334,10 @@ static void launch(int s, uint32_t t, int hot) {
   if (hot) v += 500;
   kp[o] = 0;
   kv[o] = v;
-  kh[o] = hot ? 900 : 200 + ((ac * 260) >> 9);
+  // a starved star throws nothing you can see; a feeding one throws its knots hot
+  int hk = (ac * 900) >> 8;
+  if (hk > 1023) hk = 1023;
+  kh[o] = hot ? hk : 40 + ((ac * 380) >> 9);
   km[o] = hot ? 3 : 1;
   kn[s] = n + 1;
 }
@@ -435,7 +438,7 @@ static void advance(int ms) {
         const int dv = kv[o + j] - kv[o + j - 1];
         const int m = m1 + m2;
         kv[o + j - 1] = (kv[o + j - 1] * m1 + kv[o + j] * m2) / m;
-        const int hh = (kh[o + j - 1] > kh[o + j] ? kh[o + j - 1] : kh[o + j]) + ((dv * dv) >> 9) + 60;
+        const int hh = (kh[o + j - 1] > kh[o + j] ? kh[o + j - 1] : kh[o + j]) + ((((dv * dv) >> 9) * (ac > 384 ? 512 : ac + 128)) >> 9) + (ac >> 2);
         kh[o + j - 1] = hh > 1023 ? 1023 : hh;
         km[o + j - 1] = m > 12 ? 12 : m;
         for (int q = j; q + 1 < n; q++) {
@@ -790,7 +793,7 @@ void draw() {
     int jj = (((uj - ZL) * sinv) >> 8) + 96;
     jj = jj < 0 ? 0 : jj > 255 ? 255 : jj;
     const int ady = yrel < 0 ? -yrel : yrel;
-    int base = ady < 560 ? ((560 - ady) * (129 + ac)) >> 9 : 0;
+    int base = ady < 300 + ac ? ((300 + ac - ady) * (200 + ac)) >> 9 : 0;  // the thread: 19 LEDs long and faint when the star starves, 51 and bright when it feeds
     if (yrel < 0) base = (base * 160) >> 8;
     int jv = jrow[y];
     if (yrel < 0) jv = (jv * 176) >> 8;

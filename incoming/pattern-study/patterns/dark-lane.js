@@ -14,7 +14,7 @@
 // Knob 1: Tilt. Where you stand against the plane of the disk. At -1 you are twenty six degrees below it: the lower bowl opens into ellipses with the star a hard point at its rim, and the upper bowl is a dim brown ghost seen through the haze round the disk; at 0 you are in the plane and the two bowls face each other as equals; at 1 you are twenty six degrees above and it is the upper bowl that opens.
 // Knob 2: Flare. How steeply the disk's surface climbs. At 0 it is a flat dish and the bowls are thin bright slabs hugging the lane; at 2 the rim stands three quarters of a radius high; at 4 it stands as high as it is wide and the bowls are deep cones.
 // Knob 3: Dust. How much dust the disk holds. At -1 the lane is a few LEDs thick, its edge is soft and the star glows through it red; at 0 the lane takes a third of the bowl; at 1 it swallows more than half, the bowls are narrow rims and their inner edge is deep red.
-// Knob 4: Accretion. How hard the star is feeding. At -1 it shines evenly, the bowls are calm and the jet is a faint thread; at 0 one side of each bowl is lit by a broad beam that goes round in about fourteen seconds, flickers climb the walls and the jet carries knots; at 1 the beam is narrow and strong, bursts come often and the jet is bright and crowded.
+// Knob 4: Accretion. How hard the star is feeding. At -1 it shines evenly, the bowls are calm and the jet is a faint thread a few LEDs long; at 0 one side of each bowl is lit by a broad beam that goes round in about eight seconds, rays of light and shadow cross the walls, flickers climb them and the jet throws knots; at 1 the beam is narrow and strong, bursts come often and the jet is long, bright and crowded.
 
 const W = 64;
 const H = 128;
@@ -248,7 +248,10 @@ function launch(st, s, t, hot) {
   if (hot) v += 500;
   st.kp[o] = 0;
   st.kv[o] = v;
-  st.kh[o] = hot ? 900 : 200 + ((ac * 260) >> 9);
+  // a starved star throws nothing you can see; a feeding one throws its knots hot
+  let hk = (ac * 900) >> 8;
+  if (hk > 1023) hk = 1023;
+  st.kh[o] = hot ? hk : 40 + ((ac * 380) >> 9);
   st.km[o] = hot ? 3 : 1;
   st.kn[s] = n + 1;
 }
@@ -344,7 +347,7 @@ function advance(st, ms) {
         const dv = st.kv[o + j] - st.kv[o + j - 1];
         const m = m1 + m2;
         st.kv[o + j - 1] = ((st.kv[o + j - 1] * m1 + st.kv[o + j] * m2) / m) | 0;
-        let hh = (st.kh[o + j - 1] > st.kh[o + j] ? st.kh[o + j - 1] : st.kh[o + j]) + ((dv * dv) >> 9) + 60;
+        let hh = (st.kh[o + j - 1] > st.kh[o + j] ? st.kh[o + j - 1] : st.kh[o + j]) + ((((dv * dv) >> 9) * (ac > 384 ? 512 : ac + 128)) >> 9) + (ac >> 2);
         st.kh[o + j - 1] = hh > 1023 ? 1023 : hh;
         st.km[o + j - 1] = m > 12 ? 12 : m;
         for (let q = j; q + 1 < n; q++) {
@@ -690,7 +693,7 @@ export function draw(display, params) {
     let jj = (((uj - ZL) * sinv) >> 8) + 96;
     jj = jj < 0 ? 0 : jj > 255 ? 255 : jj;
     const ady = yrel < 0 ? -yrel : yrel;
-    let base = ady < 560 ? ((560 - ady) * (129 + ac)) >> 9 : 0;
+    let base = ady < 300 + ac ? ((300 + ac - ady) * (200 + ac)) >> 9 : 0; // the thread: 19 LEDs long and faint when the star starves, 51 and bright when it feeds
     if (yrel < 0) base = (base * 160) >> 8;
     let jv = jrow[y];
     if (yrel < 0) jv = (jv * 176) >> 8;
