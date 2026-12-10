@@ -114,10 +114,10 @@ const GT = new Int32Array(1024);
   for (let i = 0; i < 1023; i++) E[i + 1] = (E[i] * 32260) >> 15;
   let peak = 0;
   for (let i = 0; i < 1024; i++) if (i * E[i] > peak) peak = i * E[i];
-  const unit = Math.floor(peak / 255);
+  const unit = Math.floor(peak / 190);
   for (let i = 0; i < 1024; i++) {
     const g = Math.floor((i * E[i]) / unit);
-    GT[i] = g > 255 ? 255 : g;
+    GT[i] = g > 190 ? 190 : g;
   }
 })();
 
@@ -183,7 +183,28 @@ const OMQ = new Int32Array(NTX);
     const rq3 = isqrt((IMIN + 8 * k + 4) * 256 + 128);
     const x = Math.floor((rq3 * 1000) / 176);
     const denom = x * isqrt(x * 1000);
-    OMQ[k] = Math.floor(34600000000 / denom);
+    OMQ[k] = Math.floor(50000000000 / denom);
+  }
+})();
+
+// the tint of each radius, Q8 factors on red, green and blue: the C ring greyer, the B ring copper, the Cassini Division rosy, the A ring pale gold
+const TNK = [1100, 270, 250, 330, 1500, 250, 250, 300, 1530, 256, 215, 150, 1900, 256, 200, 120, 1950, 256, 235, 190, 2030, 256, 235, 200, 2100, 256, 246, 210, 2270, 256, 250, 220, 2330, 256, 256, 256, 2400, 256, 256, 256];
+const TNR = new Int32Array(NIDX);
+const TNG = new Int32Array(NIDX);
+const TNB = new Int32Array(NIDX);
+(function () {
+  const n = TNK.length / 4;
+  for (let i = IMIN - 20; i < IMAX + 20; i++) {
+    const rm = Math.floor((isqrt(i * 256 + 128) * 1000) / 176);
+    let k = 0;
+    while (k + 2 < n && rm >= TNK[4 * (k + 1)]) k++;
+    const x0 = TNK[4 * k];
+    const x1 = TNK[4 * k + 4];
+    let f = Math.floor(((rm - x0) * 256) / (x1 - x0));
+    f = f < 0 ? 0 : f > 256 ? 256 : f;
+    TNR[i] = TNK[4 * k + 1] + (((TNK[4 * k + 5] - TNK[4 * k + 1]) * f) >> 8);
+    TNG[i] = TNK[4 * k + 2] + (((TNK[4 * k + 6] - TNK[4 * k + 2]) * f) >> 8);
+    TNB[i] = TNK[4 * k + 3] + (((TNK[4 * k + 7] - TNK[4 * k + 3]) * f) >> 8);
   }
 })();
 
@@ -208,8 +229,8 @@ function ramp(or, og, ob, st, cr, cg, cb) {
   og[255] = cg[n - 1];
   ob[255] = cb[n - 1];
 }
-ramp(RR, RG, RB, [0, 30, 80, 140, 200, 255], [0, 34, 130, 225, 255, 255], [0, 9, 60, 160, 235, 250], [0, 1, 8, 50, 150, 215]);
-ramp(PR, PG, PB, [0, 40, 110, 190, 255], [0, 60, 190, 255, 255], [0, 18, 100, 215, 245], [0, 2, 28, 110, 200]);
+ramp(RR, RG, RB, [0, 28, 70, 120, 170, 215, 255], [0, 46, 135, 205, 244, 255, 255], [0, 10, 64, 140, 196, 226, 244], [0, 0, 12, 58, 118, 170, 214]);
+ramp(PR, PG, PB, [0, 40, 110, 190, 255], [0, 70, 200, 255, 255], [0, 40, 150, 230, 250], [0, 8, 50, 150, 215]);
 
 // the planet: its depth z by r squared / 64, and the glow past its edge
 const ZT = new Int32Array(R2 / 64 + 2);
@@ -219,7 +240,7 @@ const GLW = new Int32Array(GLN);
   for (let i = 0; i < ZT.length; i++) ZT[i] = isqrt(Math.max(0, R2 - i * 64 - 32));
   for (let i = 0; i < GLN; i++) {
     const d = isqrt(i * 64 + 32) - R8; // eighths of an LED past the limb
-    GLW[i] = d < 0 ? 0 : Math.floor((255 * 100) / (100 + d * d));
+    GLW[i] = d < 0 ? 0 : Math.floor((255 * 80) / (80 + d * d));
   }
 })();
 
@@ -247,7 +268,7 @@ const TX = new Uint8Array(NTX * 256);
   };
   for (let y = 0; y < NTX; y++) {
     for (let x = 0; x < 256; x++) {
-      let v = (oct(5, 2, RSEED + 10, x, y) * 120 + oct(3, 1, RSEED + 11, x, y) * 80 + oct(2, 0, RSEED + 12, x, y) * 56) >> 8;
+      let v = (oct(6, 0, RSEED + 10, x, y) * 110 + oct(5, 1, RSEED + 11, x, y) * 90 + oct(3, 0, RSEED + 12, x, y) * 56) >> 8;
       v = 128 + (((v - 128) * 380) >> 8);
       TX[y * 256 + x] = v < 0 ? 0 : v > 255 ? 255 : v;
     }
@@ -481,6 +502,9 @@ export function draw(display, params) {
       let g = 0;
       let bl = 0;
       let ringL = 0;
+      let tr = 256;
+      let tg = 256;
+      let tb = 256;
       const ab = b < 0 ? -b : b;
       if (ab <= rmaxb && !(inDisk && b < 0)) {
         const v = (b * inv) >> 12;
@@ -514,7 +538,7 @@ export function draw(display, params) {
             let t1 = TX[row + col];
             t1 += ((TX[row + ((col + 1) & 255)] - t1) * f) >> 8;
             const tv = (t0 * w0 + t1 * w1) >> 8;
-            const mt = 256 + (((tv - 128) * 90) >> 7);
+            const mt = 256 + (((tv - 128) * 130) >> 7);
             let L = (gv * mt) >> 8;
             // spokes and impacts
             for (let c = 0; c < ncl.length; c += 3) {
@@ -533,6 +557,9 @@ export function draw(display, params) {
             }
             L = (((L * gain) >> 8) * sh) >> 8;
             ringL = L > 255 ? 255 : L;
+            tr = TNR[idx];
+            tg = TNG[idx];
+            tb = TNB[idx];
           }
         }
       }
@@ -540,8 +567,14 @@ export function draw(display, params) {
         const z = ZT[pr2 >> 6];
         const tp = (a * cP + bp * sP) >> 14;
         const li = (sA * tp - cA * z) >> 14;
-        if (li > 0) {
-          let lb = (li * 900) >> 8;
+        let lb = li > 0 ? (li * 1400) >> 8 : 0;
+        if (z < 20) {
+          let dw = (tp * 93) >> 6;
+          dw = dw > 256 ? 256 : dw < -256 ? -256 : dw;
+          const e = (((20 - z) * 12) * (96 + ((dw + 256) >> 2))) >> 8;
+          if (e > lb) lb = e;
+        }
+        if (lb > 0) {
           lb = lb > 255 ? 255 : lb;
           r += PR[lb];
           g += PG[lb];
@@ -561,9 +594,9 @@ export function draw(display, params) {
         }
       }
       if (ringL > 0) {
-        r += RR[ringL];
-        g += RG[ringL];
-        bl += RB[ringL];
+        r += (RR[ringL] * tr) >> 8;
+        g += (RG[ringL] * tg) >> 8;
+        bl += (RB[ringL] * tb) >> 8;
       }
       display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, bl > 255 ? 255 : bl);
     }
