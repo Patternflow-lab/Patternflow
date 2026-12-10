@@ -152,6 +152,36 @@ const NZ = new Uint8Array(4096);
 })();
 
 // the sky, which the moon lights, and the stars
+// the moon, halo and disc, worked out once for each setting of the Moon knob
+const MX0 = 27;
+const MWD = 37;
+const MHT = 37;
+const MOON = new Uint16Array(MWD * MHT);
+function buildMoon(m) {
+  for (let y = 0; y < MHT; y++)
+    for (let x = 0; x < MWD; x++) {
+      const mdx = x + MX0 - MX, mdy = y - MY;
+      const d2 = mdx * mdx + mdy * mdy;
+      let v = 0;
+      if (d2 < 400) {
+        const hl = ((400 - d2) * (400 - d2)) >> 10;
+        const hv = (hl * m) >> 9;
+        let mv = 0;
+        if (d2 < 20) {
+          const dv = d2 <= 9 ? 256 : (20 - d2) * 23;
+          mv = (dv * m) >> 8;
+        }
+        v = (mv << 7) | hv;
+      }
+      MOON[y * MWD + x] = v;
+    }
+}
+// 65536 / n, for the width of the moon's streak on the sea
+const INVW = new Int32Array(12);
+for (let i = 1; i < 12; i++) INVW[i] = (65536 / i) | 0;
+// the ground's grain, repeating every sixteen rows
+const TEX = new Uint8Array(1024);
+for (let y = 0; y < 16; y++) for (let x = 0; x < 64; x++) TEX[(y << 6) + x] = 150 + (hash(x, y, 5) & 63);
 const SKR = new Int32Array(H);
 const SKG = new Int32Array(H);
 const SKB = new Int32Array(H);
@@ -328,6 +358,7 @@ export function update(dt, input, params) {
   if (st.mq !== st.mqb) {
     st.mqb = st.mq;
     buildSky(st.mq);
+    buildMoon(st.mq);
   }
   if (cq !== st.cqb) {
     st.cqb = cq;
@@ -366,6 +397,7 @@ export function update(dt, input, params) {
 const ACT = new Int32Array(EV);
 const AGE = new Int32Array(EV);
 const LF = new Int32Array(W);
+const VEIL = new Int32Array(9);
 const PXC = new Int32Array(RIM); // the plume, by row: where its middle is, how wide, how thick, how lit
 const PHW = new Int32Array(RIM);
 const PIH = new Int32Array(RIM);
@@ -462,7 +494,9 @@ export function draw(display, params) {
       } else if (tau < st.bTW[o]) {
         // rolling down the flank
         const sg = tau - tl;
-        for (let i = 0; i < 5; i++) {
+        const ad = st.bDR[o] < 0 ? -st.bDR[o] : st.bDR[o];
+        const nt = ad < 1024 ? (sg > 700 ? 1 : 5) : (sg > 4000 ? 2 : 5);
+        for (let i = 0; i < nt; i++) {
           const si = sg - i * 110;
           if (si < 0) break;
           const xq = st.bXL[o] + ((st.bDR[o] * EXPT[(si >> 6) > 127 ? 127 : si >> 6]) >> 8);
@@ -554,10 +588,22 @@ export function draw(display, params) {
   }
 
   const tk = t >> 9;
+  const vu = t >> 5;
+  const vs = (aq * aq) >> 8; // the veil comes in with the square of the knob
   for (let y = 0; y < H; y++) {
+    // the ash veil, sampled every eighth column and eased between
+    let vrow = 0;
+    if (vs > 0 && y < WATER) {
+      const vv = Math.imul(y, 30) + (t >> 6);
+      for (let k = 0; k < 9; k++) {
+        VEIL[k] = (vs * (noise(k * 240 + vu, vv) + 30)) >> 9;
+        vrow |= VEIL[k];
+      }
+    }
     // the lava tongues on this row
-    LF.fill(0);
-    if (y > RIM && y < WATER) {
+    const lava = y > RIM && y < WATER;
+    if (lava) {
+      LF.fill(0);
       const r = y - RIM;
       for (let f = 0; f < 6; f++) {
         if (r > FLH[f] || FLB[f] === 0) continue;
@@ -568,7 +614,7 @@ export function draw(display, params) {
         let inten = 96 + (FLH[f] - r < 5 ? 130 : 0) + (r < 10 ? 100 - r * 8 : 0);
         inten = (inten * FLB[f]) >> 8;
         const xi = xq >> 8, fr = xq & 255;
-        const flk = 192 + (hash(xi, y >> 1, tk + f) & 63);
+        const flk = 42 + TEX[((((y >> 1) + tk + f) & 15) << 6) + (xi & 63)];
         inten = (inten * flk) >> 8;
         if (xi >= 0 && xi < W) LF[xi] += (inten * (256 - fr)) >> 8;
         if (xi + 1 >= 0 && xi + 1 < W) LF[xi + 1] += (inten * fr) >> 8;
@@ -577,55 +623,60 @@ export function draw(display, params) {
       }
     }
     const dy = y - RIM;
+    // what the sea holds the same along a whole row
+    const dw = y - WATER;
+    const fd = dw >= 14 ? 0 : (14 - dw) * 16;
+    const rf = (14 - dw) * 5 + 10; // the sky in the water, fading down
+    const sbR = 3 + ((SKR[WATER - 1] * rf) >> 8);
+    const sbG = 6 + ((SKG[WATER - 1] * rf) >> 8);
+    const sbB = 14 + ((SKB[WATER - 1] * rf) >> 8);
+    const wd = 3 + (dw >> 1);
+    const iw = dw >= 0 ? INVW[wd < 12 ? wd : 11] : 0;
     for (let x = 0; x < W; x++) {
       let r, g, b;
       const sx = SIL[x];
       if (y >= WATER) {
         // the sea and what it holds of the glow
-        const dw = y - WATER;
         const wv = SIN[(Math.imul(y, 91) + Math.imul(x, 37) + (t >> 3)) & 1023];
         let xs = x + ((wv * (dw + 1)) >> 14);
         if (xs < 0) xs = 0;
         if (xs > 63) xs = 63;
-        const fd = (14 - dw) < 0 ? 0 : (14 - dw) * 16;
         const cdx = xs > CX ? xs - CX : CX - xs;
         const cg = cdx < 10 ? (glow * (100 - cdx * 10)) >> 8 : 0;
         const sh = 150 + (SIN[(Math.imul(x, 53) + Math.imul(dw, 71) - (t >> 2)) & 1023] >> 7);
         let gl = 0;
         {
           const adx = x > MX ? x - MX : MX - x;
-          const wd = 3 + (dw >> 1);
           if (adx < wd) {
-            const sk = (((wd - adx) << 8) / wd) | 0;
-            const sp = (hash(x, y, t >> 7) & 255) < 90 ? 255 : 0;
+            const sk = ((wd - adx) * iw) >> 8;
+            const sp = TEX[((((y * 3) + (t >> 7) * 5) & 15) << 6) + x] < 172 ? 255 : 0;
             gl = ((((sk >> 1) + ((sp * sk) >> 8)) * mq) >> 8) * (fd + 40) >> 8;
           }
         }
         const sw = 6 + (wv >> 11);
-        const rf = (14 - dw) * 5 + 10; // the sky in the water, fading down
-        r = 3 + ((SKR[WATER - 1] * rf) >> 8) + (sw >> 1) + ((((RFR[xs] + cg) * fd) >> 8) * sh >> 8) + ((gl * 200) >> 8);
-        g = 6 + ((SKG[WATER - 1] * rf) >> 8) + sw + ((((RFG[xs] + (cg >> 2)) * fd) >> 8) * sh >> 8) + ((gl * 225) >> 8);
-        b = 14 + ((SKB[WATER - 1] * rf) >> 8) + (sw << 1) + (((RFB[xs] * fd) >> 8) * sh >> 8) + gl;
+        r = sbR + (sw >> 1) + ((((RFR[xs] + cg) * fd) >> 8) * sh >> 8) + ((gl * 200) >> 8);
+        g = sbG + sw + ((((RFG[xs] + (cg >> 2)) * fd) >> 8) * sh >> 8) + ((gl * 225) >> 8);
+        b = sbB + (sw << 1) + (((RFB[xs] * fd) >> 8) * sh >> 8) + gl;
       } else if (y >= sx) {
         // the ground
         const dx = x - CX;
         const d2 = (dx * dx + dy * dy) >> 3;
         const fl = FALL[d2 > 1399 ? 1399 : d2];
         const lit = (glow * fl) >> 8;
-        const tex = 150 + (hash(x, y, 5) & 63);
+        const tex = TEX[((y & 15) << 6) + x];
         const lt = (lit * tex) >> 8;
         r = 3 + ((mq * 6) >> 8) + ((lt * 210) >> 8);
         g = 2 + ((mq * 9) >> 8) + ((lt * 80) >> 8);
         b = 4 + ((mq * 14) >> 8) + ((lt * 22) >> 8);
         // the crater floor
         if (y < RIM + 4 && x >= CX - HWD && x <= CX + HWD) {
-          const tp = 40 + ((glow * 3) >> 3) + (hash(x, y, tk) & 31);
+          const tp = 40 - 75 + ((glow * 3) >> 3) + ((TEX[(((y + tk) & 15) << 6) + x]) >> 1);
           const tq = tp > 255 ? 255 : tp;
           r = PR[tq];
           g = PG[tq];
           b = PB[tq];
         }
-        const lv = LF[x];
+        const lv = lava ? LF[x] : 0;
         if (lv > 0) {
           const tq = lv > 255 ? 255 : lv;
           r += PR[tq];
@@ -637,26 +688,23 @@ export function draw(display, params) {
         r = SKR[y];
         g = SKG[y];
         b = SKB[y];
-        if (aq > 0) {
-          const nv = noise(Math.imul(x, 30) + (t >> 5), Math.imul(y, 30) + (t >> 6));
-          const vl = (aq * (nv + 30)) >> 9;
+        if (vrow) {
+          const vk = x >> 3;
+          const vl = VEIL[vk] + (((VEIL[vk + 1] - VEIL[vk]) * (x & 7)) >> 3);
           const vm = 256 - vl;
           r = (r * vm) >> 8;
           g = (g * vm) >> 8;
           b = (b * vm) >> 8;
         }
-        if (y < 40 && x > MX - 22) {
-          const mdx = x - MX, mdy = y - MY;
-          const d2 = mdx * mdx + mdy * mdy;
-          if (d2 < 400) {
-            const hl = ((400 - d2) * (400 - d2)) >> 10;
-            const hv = (hl * mq) >> 9;
+        if (y < MHT && x >= MX0) {
+          const mo = MOON[y * MWD + x - MX0];
+          if (mo) {
+            const hv = mo & 127;
             r += (hv * 70) >> 8;
             g += (hv * 95) >> 8;
             b += (hv * 140) >> 8;
-            if (d2 < 20) {
-              const dv = d2 <= 9 ? 256 : (20 - d2) * 23;
-              const mv = (dv * mq) >> 8;
+            const mv = mo >> 7;
+            if (mv) {
               r += ((236 - r) * mv) >> 8;
               g += ((236 - g) * mv) >> 8;
               b += ((214 - b) * mv) >> 8;
@@ -672,24 +720,27 @@ export function draw(display, params) {
           if (adx < hw) {
             const uq = (adx * PIH[y]) >> 16;
             const ed = EDG[uq > 256 ? 256 : uq];
-            // noise, climbing with the plume
-            const ux = x * 85 + ((t * 3) >> 6);
-            const vy = y * 85 + ((t * 19) >> 4);
-            const n1 = noise(ux, vy);
-            const n2 = noise(ux * 2 + 5000, vy * 2 + 3000);
-            const nn = (n1 * 154 + n2 * 102) >> 8;
-            let c = (nn - 90) * 5;
-            c = c < 0 ? 0 : c > 255 ? 255 : c;
-            al = (((PAL_[y] * ed) >> 8) * (40 + ((c * 216) >> 8))) >> 8;
-            if (al > 255) al = 255;
-            const ll = (PLI[y] * (160 + ((256 - uq) >> 1))) >> 8;
-            const lq = ll > 255 ? 255 : ll;
-            const pr = 14 + ((PR[lq] * 230) >> 8);
-            const pg = 12 + ((PG[lq] * 230) >> 8);
-            const pb = 16 + ((PB[lq] * 230) >> 8);
-            r = (r * (256 - al) + pr * al) >> 8;
-            g = (g * (256 - al) + pg * al) >> 8;
-            b = (b * (256 - al) + pb * al) >> 8;
+            const ea = (PAL_[y] * ed) >> 8;
+            if (ea > 6) {
+              // noise, climbing with the plume
+              const ux = x * 85 + ((t * 3) >> 6);
+              const vy = y * 85 + ((t * 19) >> 4);
+              const n1 = noise(ux, vy);
+              const n2 = NZ[((((vy * 2 + 3000) >> 8) & 63) << 6) + (((ux * 2 + 5000) >> 8) & 63)];
+              const nn = (n1 * 154 + n2 * 102) >> 8;
+              let c = (nn - 90) * 5;
+              c = c < 0 ? 0 : c > 255 ? 255 : c;
+              al = (ea * (40 + ((c * 216) >> 8))) >> 8;
+              if (al > 255) al = 255;
+              const ll = (PLI[y] * (160 + ((256 - uq) >> 1))) >> 8;
+              const lq = ll > 255 ? 255 : ll;
+              const pr = 14 + ((PR[lq] * 230) >> 8);
+              const pg = 12 + ((PG[lq] * 230) >> 8);
+              const pb = 16 + ((PB[lq] * 230) >> 8);
+              r = (r * (256 - al) + pr * al) >> 8;
+              g = (g * (256 - al) + pg * al) >> 8;
+              b = (b * (256 - al) + pb * al) >> 8;
+            }
           }
           if (sb > 0) {
             const s2 = (sb * (256 - al)) >> 8;

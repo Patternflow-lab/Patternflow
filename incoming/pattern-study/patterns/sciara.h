@@ -99,6 +99,9 @@ static int32_t RHL[H], RHR[H];
 static int HWD = 6;
 static const int TRL[6] = {256, 205, 155, 108, 70, 38};
 
+static uint8_t TEX[1024];  // the ground's grain, repeating every sixteen rows
+static uint16_t INVW[12];  // 65536 / n, for the width of the moon's streak on the sea
+
 static bool tablesBuilt = false;
 
 static int nzLat(int gx, int gy, int n, int s) { return (int)(hashv(gx % n, gy % n, s) & 255u); }
@@ -179,9 +182,37 @@ static void buildTables() {
     STY[i] = (uint8_t)(1 + (int)(hashv(i, 2, RSEED) % (uint32_t)(RIM - 10)));
   }
   for (int x = 0; x < W; x++) RGH[x] = (int8_t)((int)(hashv(x >> 1, 5, RSEED) & 3u) - 1);
+  for (int y = 0; y < 16; y++)
+    for (int x = 0; x < 64; x++) TEX[(y << 6) + x] = (uint8_t)(150 + (int)(hashv(x, y, 5) & 63u));
+  INVW[0] = 0;
+  for (int i = 1; i < 12; i++) INVW[i] = (uint16_t)(65536 / i);
   tablesBuilt = true;
 }
 
+// the moon, halo and disc, worked out once for each setting of the Moon knob
+constexpr int MX0 = 27;
+constexpr int MWD = 37;
+constexpr int MHT = 37;
+static uint16_t MOON[MWD * MHT];
+static void buildMoon(int m) {
+  for (int y = 0; y < MHT; y++)
+    for (int x = 0; x < MWD; x++) {
+      const int mdx = x + MX0 - MX, mdy = y - MY;
+      const int d2 = mdx * mdx + mdy * mdy;
+      int v = 0;
+      if (d2 < 400) {
+        const int hl = ((400 - d2) * (400 - d2)) >> 10;
+        const int hv = (hl * m) >> 9;
+        int mv = 0;
+        if (d2 < 20) {
+          const int dv = d2 <= 9 ? 256 : (20 - d2) * 23;
+          mv = (dv * m) >> 8;
+        }
+        v = (mv << 7) | hv;
+      }
+      MOON[y * MWD + x] = (uint16_t)v;
+    }
+}
 // the sky, which the moon lights
 static void buildSky(int m) {
   const int sy[4] = {0, 60, 100, 112};
@@ -361,6 +392,7 @@ void update(float dt, const InputFrame& input) {
   if (mq != mqb) {
     mqb = mq;
     buildSky(mq);
+    buildMoon(mq);
   }
   if (cq != cqb) {
     cqb = cq;
@@ -397,27 +429,49 @@ void update(float dt, const InputFrame& input) {
 // ---- drawing
 static int ACT[EV], AGE[EV];
 static int LF[W];
+static int VEIL[9];
 static int PXC[RIM], PHW[RIM], PIH[RIM], PAL_[RIM], PLI[RIM];
 static int RFR[W], RFG[W], RFB[W];
 static int FLM[6], FLH[6], FLA[6], FLP[6], FLB[6];
 
+// the emission map is cleared by the list of what a frame wrote to it, not all 8192 cells
+static uint16_t DRT[2048];
+static int NDR = 0;
+static bool DRTFULL = false;
+
+static inline void put(int i, int r, int g, int b) {
+  const uint32_t v = em[i];
+  if (v == 0u) {
+    if (NDR < 2048) DRT[NDR++] = (uint16_t)i;
+    else DRTFULL = true;
+  }
+  int rr = (int)(v >> 20) + r;
+  int gg = (int)((v >> 10) & 1023u) + g;
+  int bb = (int)(v & 1023u) + b;
+  if (rr > 1023) rr = 1023;
+  if (gg > 1023) gg = 1023;
+  if (bb > 1023) bb = 1023;
+  em[i] = ((uint32_t)rr << 20) | ((uint32_t)gg << 10) | (uint32_t)bb;
+}
+
 static void splat(int xq, int yq, int r, int g, int b) {
   const int x0 = xq >> 8, y0 = yq >> 8;
   const int fx = xq & 255, fy = yq & 255;
+  const int w00 = ((256 - fx) * (256 - fy)) >> 8, w10 = (fx * (256 - fy)) >> 8;
+  const int w01 = ((256 - fx) * fy) >> 8, w11 = (fx * fy) >> 8;
+  if (x0 >= 0 && x0 < W - 1 && y0 >= 0 && y0 < H - 1) {
+    const int i = y0 * W + x0;
+    put(i, (r * w00) >> 8, (g * w00) >> 8, (b * w00) >> 8);
+    put(i + 1, (r * w10) >> 8, (g * w10) >> 8, (b * w10) >> 8);
+    put(i + W, (r * w01) >> 8, (g * w01) >> 8, (b * w01) >> 8);
+    put(i + W + 1, (r * w11) >> 8, (g * w11) >> 8, (b * w11) >> 8);
+    return;
+  }
   for (int k = 0; k < 4; k++) {
     const int xx = x0 + (k & 1), yy = y0 + (k >> 1);
     if (xx < 0 || xx >= W || yy < 0 || yy >= H) continue;
-    const int w = (((k & 1) ? fx : 256 - fx) * ((k >> 1) ? fy : 256 - fy)) >> 8;
-    if (w == 0) continue;
-    const int i = yy * W + xx;
-    const uint32_t v = em[i];
-    int rr = (int)(v >> 20) + ((r * w) >> 8);
-    int gg = (int)((v >> 10) & 1023u) + ((g * w) >> 8);
-    int bb = (int)(v & 1023u) + ((b * w) >> 8);
-    if (rr > 1023) rr = 1023;
-    if (gg > 1023) gg = 1023;
-    if (bb > 1023) bb = 1023;
-    em[i] = ((uint32_t)rr << 20) | ((uint32_t)gg << 10) | (uint32_t)bb;
+    const int w = k == 0 ? w00 : k == 1 ? w10 : k == 2 ? w01 : w11;
+    put(yy * W + xx, (r * w) >> 8, (g * w) >> 8, (b * w) >> 8);
   }
 }
 
@@ -444,7 +498,13 @@ void draw() {
     return;
   }
   const uint32_t t = tms;
-  for (int i = 0; i < NPX; i++) em[i] = 0u;
+  if (DRTFULL) {
+    for (int i = 0; i < NPX; i++) em[i] = 0u;
+  } else {
+    for (int i = 0; i < NDR; i++) em[DRT[i]] = 0u;
+  }
+  NDR = 0;
+  DRTFULL = false;
 
   int na = 0;
   int glow = 24 + ((vq * 50) >> 8);
@@ -491,7 +551,9 @@ void draw() {
         }
       } else if (tau < bTW[o]) {
         const int sg = tau - tl;
-        for (int i = 0; i < 5; i++) {
+        const int ad = bDR[o] < 0 ? -bDR[o] : bDR[o];
+        const int nt = ad < 1024 ? (sg > 700 ? 1 : 5) : (sg > 4000 ? 2 : 5);
+        for (int i = 0; i < nt; i++) {
           const int si = sg - i * 110;
           if (si < 0) break;
           const int xq = bXL[o] + ((bDR[o] * EXPT[(si >> 6) > 127 ? 127 : si >> 6]) >> 8);
@@ -579,9 +641,20 @@ void draw() {
   }
 
   const int tk = (int32_t)t >> 9;
+  const int vu = (int32_t)t >> 5;
+  const int vs = (aq * aq) >> 8;  // the veil comes in with the square of the knob
   for (int y = 0; y < H; y++) {
-    for (int x = 0; x < W; x++) LF[x] = 0;
-    if (y > RIM && y < WATER) {
+    int vrow = 0;
+    if (vs > 0 && y < WATER) {
+      const int vv = y * 30 + ((int32_t)t >> 6);
+      for (int k = 0; k < 9; k++) {
+        VEIL[k] = (vs * (noise(k * 240 + vu, vv) + 30)) >> 9;
+        vrow |= VEIL[k];
+      }
+    }
+    const bool lava = y > RIM && y < WATER;
+    if (lava) {
+      for (int x = 0; x < W; x++) LF[x] = 0;
       const int r = y - RIM;
       for (int f = 0; f < 6; f++) {
         if (r > FLH[f] || FLB[f] == 0) continue;
@@ -592,7 +665,7 @@ void draw() {
         int inten = 96 + (FLH[f] - r < 5 ? 130 : 0) + (r < 10 ? 100 - r * 8 : 0);
         inten = (inten * FLB[f]) >> 8;
         const int xi = xq >> 8, fr = xq & 255;
-        const int flk = 192 + (int)(hashv(xi, y >> 1, tk + f) & 63u);
+        const int flk = 42 + TEX[((((y >> 1) + tk + f) & 15) << 6) + (xi & 63)];
         inten = (inten * flk) >> 8;
         if (xi >= 0 && xi < W) LF[xi] += (inten * (256 - fr)) >> 8;
         if (xi + 1 >= 0 && xi + 1 < W) LF[xi + 1] += (inten * fr) >> 8;
@@ -601,52 +674,57 @@ void draw() {
       }
     }
     const int dy = y - RIM;
+    // what the sea holds the same along a whole row
+    const int dw = y - WATER;
+    const int fd = dw >= 14 ? 0 : (14 - dw) * 16;
+    const int rf = (14 - dw) * 5 + 10;
+    const int sbR = 3 + ((SKR[WATER - 1] * rf) >> 8);
+    const int sbG = 6 + ((SKG[WATER - 1] * rf) >> 8);
+    const int sbB = 14 + ((SKB[WATER - 1] * rf) >> 8);
+    const int wd = 3 + (dw >> 1);
+    const int iw = dw >= 0 ? INVW[wd < 12 ? wd : 11] : 0;
     for (int x = 0; x < W; x++) {
       int r, g, b;
       const int sx = SIL[x];
       if (y >= WATER) {
-        const int dw = y - WATER;
         const int wv = SIN[((y * 91) + (x * 37) + ((int32_t)t >> 3)) & 1023];
         int xs = x + ((wv * (dw + 1)) >> 14);
         if (xs < 0) xs = 0;
         if (xs > 63) xs = 63;
-        const int fd = (14 - dw) < 0 ? 0 : (14 - dw) * 16;
         const int cdx = xs > CX ? xs - CX : CX - xs;
         const int cg = cdx < 10 ? (glow * (100 - cdx * 10)) >> 8 : 0;
         const int sh = 150 + (SIN[((x * 53) + (dw * 71) - ((int32_t)t >> 2)) & 1023] >> 7);
         int gl = 0;
         {
           const int adx = x > MX ? x - MX : MX - x;
-          const int wd = 3 + (dw >> 1);
           if (adx < wd) {
-            const int sk = ((wd - adx) << 8) / wd;
-            const int sp = (hashv(x, y, (int32_t)t >> 7) & 255u) < 90u ? 255 : 0;
+            const int sk = ((wd - adx) * iw) >> 8;
+            const int sp = TEX[((((y * 3) + ((int32_t)t >> 7) * 5) & 15) << 6) + x] < 172 ? 255 : 0;
             gl = ((((sk >> 1) + ((sp * sk) >> 8)) * mq) >> 8) * (fd + 40) >> 8;
           }
         }
         const int sw = 6 + (wv >> 11);
-        const int rf = (14 - dw) * 5 + 10;
-        r = 3 + ((SKR[WATER - 1] * rf) >> 8) + (sw >> 1) + ((((RFR[xs] + cg) * fd) >> 8) * sh >> 8) + ((gl * 200) >> 8);
-        g = 6 + ((SKG[WATER - 1] * rf) >> 8) + sw + ((((RFG[xs] + (cg >> 2)) * fd) >> 8) * sh >> 8) + ((gl * 225) >> 8);
-        b = 14 + ((SKB[WATER - 1] * rf) >> 8) + (sw << 1) + (((RFB[xs] * fd) >> 8) * sh >> 8) + gl;
+        r = sbR + (sw >> 1) + ((((RFR[xs] + cg) * fd) >> 8) * sh >> 8) + ((gl * 200) >> 8);
+        g = sbG + sw + ((((RFG[xs] + (cg >> 2)) * fd) >> 8) * sh >> 8) + ((gl * 225) >> 8);
+        b = sbB + (sw << 1) + (((RFB[xs] * fd) >> 8) * sh >> 8) + gl;
       } else if (y >= sx) {
         const int dx = x - CX;
         const int d2 = (dx * dx + dy * dy) >> 3;
         const int fl = FALL[d2 > 1399 ? 1399 : d2];
         const int lit = (glow * fl) >> 8;
-        const int tex = 150 + (int)(hashv(x, y, 5) & 63u);
+        const int tex = TEX[((y & 15) << 6) + x];
         const int lt = (lit * tex) >> 8;
         r = 3 + ((mq * 6) >> 8) + ((lt * 210) >> 8);
         g = 2 + ((mq * 9) >> 8) + ((lt * 80) >> 8);
         b = 4 + ((mq * 14) >> 8) + ((lt * 22) >> 8);
         if (y < RIM + 4 && x >= CX - HWD && x <= CX + HWD) {
-          const int tp = 40 + ((glow * 3) >> 3) + (int)(hashv(x, y, tk) & 31u);
+          const int tp = 40 - 75 + ((glow * 3) >> 3) + ((TEX[(((y + tk) & 15) << 6) + x]) >> 1);
           const int tq = tp > 255 ? 255 : tp;
           r = PR[tq];
           g = PG[tq];
           b = PB[tq];
         }
-        const int lv = LF[x];
+        const int lv = lava ? LF[x] : 0;
         if (lv > 0) {
           const int tq = lv > 255 ? 255 : lv;
           r += PR[tq];
@@ -657,26 +735,23 @@ void draw() {
         r = SKR[y];
         g = SKG[y];
         b = SKB[y];
-        if (aq > 0) {
-          const int nv = noise(x * 30 + ((int32_t)t >> 5), y * 30 + ((int32_t)t >> 6));
-          const int vl = (aq * (nv + 30)) >> 9;
+        if (vrow) {
+          const int vk = x >> 3;
+          const int vl = VEIL[vk] + (((VEIL[vk + 1] - VEIL[vk]) * (x & 7)) >> 3);
           const int vm = 256 - vl;
           r = (r * vm) >> 8;
           g = (g * vm) >> 8;
           b = (b * vm) >> 8;
         }
-        if (y < 40 && x > MX - 22) {
-          const int mdx = x - MX, mdy = y - MY;
-          const int d2 = mdx * mdx + mdy * mdy;
-          if (d2 < 400) {
-            const int hl = ((400 - d2) * (400 - d2)) >> 10;
-            const int hv = (hl * mq) >> 9;
+        if (y < MHT && x >= MX0) {
+          const int mo = MOON[y * MWD + x - MX0];
+          if (mo) {
+            const int hv = mo & 127;
             r += (hv * 70) >> 8;
             g += (hv * 95) >> 8;
             b += (hv * 140) >> 8;
-            if (d2 < 20) {
-              const int dv = d2 <= 9 ? 256 : (20 - d2) * 23;
-              const int mv = (dv * mq) >> 8;
+            const int mv = mo >> 7;
+            if (mv) {
               r += ((236 - r) * mv) >> 8;
               g += ((236 - g) * mv) >> 8;
               b += ((214 - b) * mv) >> 8;
@@ -693,23 +768,26 @@ void draw() {
           if (adx < hw) {
             const int uq = (adx * PIH[y]) >> 16;
             const int ed = EDG[uq > 256 ? 256 : uq];
-            const int ux = x * 85 + (int)(((int32_t)(t * 3u)) >> 6);
-            const int vy = y * 85 + (int)(((int32_t)(t * 19u)) >> 4);
-            const int n1 = noise(ux, vy);
-            const int n2 = noise(ux * 2 + 5000, vy * 2 + 3000);
-            const int nn = (n1 * 154 + n2 * 102) >> 8;
-            int c = (nn - 90) * 5;
-            c = c < 0 ? 0 : c > 255 ? 255 : c;
-            al = (((PAL_[y] * ed) >> 8) * (40 + ((c * 216) >> 8))) >> 8;
-            if (al > 255) al = 255;
-            const int ll = (PLI[y] * (160 + ((256 - uq) >> 1))) >> 8;
-            const int lq = ll > 255 ? 255 : ll;
-            const int pr = 14 + ((PR[lq] * 230) >> 8);
-            const int pg = 12 + ((PG[lq] * 230) >> 8);
-            const int pb = 16 + ((PB[lq] * 230) >> 8);
-            r = (r * (256 - al) + pr * al) >> 8;
-            g = (g * (256 - al) + pg * al) >> 8;
-            b = (b * (256 - al) + pb * al) >> 8;
+            const int ea = (PAL_[y] * ed) >> 8;
+            if (ea > 6) {
+              const int ux = x * 85 + (int)(((int32_t)(t * 3u)) >> 6);
+              const int vy = y * 85 + (int)(((int32_t)(t * 19u)) >> 4);
+              const int n1 = noise(ux, vy);
+              const int n2 = NZ[((((vy * 2 + 3000) >> 8) & 63) << 6) + (((ux * 2 + 5000) >> 8) & 63)];
+              const int nn = (n1 * 154 + n2 * 102) >> 8;
+              int c = (nn - 90) * 5;
+              c = c < 0 ? 0 : c > 255 ? 255 : c;
+              al = (ea * (40 + ((c * 216) >> 8))) >> 8;
+              if (al > 255) al = 255;
+              const int ll = (PLI[y] * (160 + ((256 - uq) >> 1))) >> 8;
+              const int lq = ll > 255 ? 255 : ll;
+              const int pr = 14 + ((PR[lq] * 230) >> 8);
+              const int pg = 12 + ((PG[lq] * 230) >> 8);
+              const int pb = 16 + ((PB[lq] * 230) >> 8);
+              r = (r * (256 - al) + pr * al) >> 8;
+              g = (g * (256 - al) + pg * al) >> 8;
+              b = (b * (256 - al) + pb * al) >> 8;
+            }
           }
           if (sb > 0) {
             const int s2 = (sb * (256 - al)) >> 8;
@@ -731,9 +809,11 @@ void draw() {
         }
       }
       const uint32_t v = em[y * W + x];
-      r += (int)(v >> 20);
-      g += (int)((v >> 10) & 1023u);
-      b += (int)(v & 1023u);
+      if (v) {
+        r += (int)(v >> 20);
+        g += (int)((v >> 10) & 1023u);
+        b += (int)(v & 1023u);
+      }
       if (y == WATER - 1) {
         RFR[x] = r > 255 ? 255 : r;
         RFG[x] = g > 255 ? 255 : g;
