@@ -114,6 +114,11 @@ for (let ri = 0; ri < 64; ri++) {
   NZT[ri] = nz;
 }
 // the widest a billow's disc reaches on a row, in the units of its coordinates, by what is left of 5600 after the row's own
+// a veil of thin cloud, two copies of one tile drifting past each other, and how much of it each row of sky takes
+const HZT = new Uint8Array(64 * 64);
+const HENV = new Int32Array(128);
+for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) HZT[y * 64 + x] = (vn(x, y, 8, 8, 31, 8, 8) * 5 + vn(x, y, 4, 4, 32, 16, 16) * 3) >> 3;
+for (let y = 0; y < 128; y++) HENV[y] = y < 30 ? 90 + (((y * 166) / 30) | 0) : 256;
 const SQT = new Uint8Array(5601);
 for (let v = 0; v <= 5600; v++) SQT[v] = isqrt(v);
 // grain that roughens the edge of a billow: a 32 by 32 tile of three-octave value noise, wrapped
@@ -285,6 +290,7 @@ const LPS = new Int32Array(NB * 4);
 const BUF = new Int16Array(NPX * 3);
 const BIM = new Uint8Array(NPX);
 const COV = new Uint8Array(NPX);
+const UNC = new Int32Array(H);
 const ACC = new Int16Array(NPX * 3);
 
 function newState() {
@@ -558,7 +564,7 @@ function step(st, ms) {
   hn = (hn * (256 + (pulse >> 9))) >> 8;
   st.hn = hn;
   // two slow swings of the wind, and the vent breathing on a 70 second turn
-  st.dr = ((SIN[phase(t, 683)] * 5 + SIN[phase(t, 1531)] * 3) * 380) >> 17;
+  st.dr = ((SIN[phase(t, 683)] * 5 + SIN[phase(t, 1531)] * 3) * 60) >> 17;
   st.vb = 256 + ((SIN[phase(t, 960)] * 90) >> 14);
   st.spAcc += ms;
   const iv = (((520 - ((u * 220) >> 11)) * (320 - (st.vb >> 2))) >> 8) | 0;
@@ -649,199 +655,222 @@ export function draw(display, params) {
   const flg = (fg * FCg) >> 8;
   const flb = (fg * FCb) >> 8;
   const sh = (t >> 6) | 0;
-  // a quarter of the LEDs are painted anew each frame, one in four of a 2 by 2 lattice
-  // whose odd rows lean by one; the rest keep what they had. The first frame paints all.
-  const full = st.fr === 0;
-  const ph = st.fr & 3;
-  const ry = ph >> 1;
-  const cp = ph & 1;
-  const ys = full ? 1 : 2;
-  // the billows, nearest first: a pixel that is nearly covered is left alone
-  const u = st.vS + 1024;
-  void u;
+  // the veil of thin cloud thickens and thins over a minute or two, and lightning inside it lights it
+  const sk = 256 + ((SIN[phase(t, 1213)] * 70 + SIN[phase(t, 479)] * 45) >> 14);
+  const hzk = ((256 + fg) * sk) >> 8;
+  const ox1 = (Math.imul(t, 53) >> 16) & 63;
+  const oy1 = (Math.imul(t, 11) >> 16) & 63;
+  const ox2 = (-(Math.imul(t, 37) >> 16)) & 63;
+  const oy2 = (Math.imul(t, 17) >> 16) & 63;
   const amp = (cS * 60) >> 12;
-  for (let j = NL - 1; j >= 0; j--) {
-    const i = (st.hd + j) % NL;
-    if (!LALIVE[i]) continue;
-    const lr = LR[i];
-    const age = LAGE[i];
-    const cx = LX[i] >> 8;
-    const cy = LY[i] >> 8;
-    // light on this billow
-    const dxv = cx < VX ? VX - cx : cx - VX;
-    const dyv = cy < VY ? VY - cy : cy - VY;
-    const dv = dxv > dyv ? dxv + (dyv >> 1) : dyv + (dxv >> 1);
-    const hi = age >> 6;
-    const dvs = (dv * (352 - mg)) >> 8;
-    let fm = (HEAT[hi > 255 ? 255 : hi] * 128 + MAGF[dvs > 127 ? 127 : dvs] * 128) >> 8;
-    const mb = (mg * 2 * vb) >> 8;
-    fm = (fm * mb) >> 8;
-    fm = (fm * (200 + (LSEED[i] & 63))) >> 8;
-    const hv = HEAT[hi > 255 ? 255 : hi];
-    const hot = (((hv * hv) >> 8) * mb) >> 8;
-    let ff = 0;
-    for (let b = 0; b < NB; b++) {
-      const bi = BI[b];
-      if (bi === 0) continue;
-      let sum = 0;
-      for (let k = 0; k < 4; k++) {
-        const s = LPS[b * 4 + k];
-        if (s === 0) continue;
-        const dx = cx - LPX[b * 4 + k];
-        const dy = cy - LPY[b * 4 + k];
-        const q = (dx * dx + dy * dy) >> 6;
-        sum += (s * FALL[q > 63 ? 63 : q]) >> 8;
-      }
-      ff += (sum * bi) >> 8;
-    }
-    const s0 = hash(i, (t >> 7) | 0, 41) & 255;
-    const s1 = hash(i, ((t >> 7) | 0) + 1, 41) & 255;
-    const sn = s0 + (((s1 - s0) * ((t & 127) * 2)) >> 8);
-    const sp = sn > 128 ? (sn - 128) * 2 : 0;
-    ff += (sp * amp) >> 8;
-    ff = ff > 255 ? 255 : ff;
-    let la = 235;
-    const left = LMODE[i] === 1 ? LLIFE[i] - age : 99999;
-    if (left < 3000) la = (235 * left) / 3000 | 0;
-    const mw = hot >= 256 ? 0 : 256 - hot;
-    const hoR = (hot * MCr) >> 8;
-    const hoG = (hot * MCg) >> 8;
-    const hoB = (hot * MCb) >> 8;
-    const fmR = (fm * MCr) >> 8;
-    const fmG = (fm * MCg) >> 8;
-    const fmB = (fm * MCb) >> 8;
-    const ffR = (ff * FCr) >> 8;
-    const ffG = (ff * FCg) >> 8;
-    const ffB = (ff * FCb) >> 8;
-    const rl = lr < 512 ? 512 : lr;
-    const KQ = (4194304 / rl) | 0;
-    let fl = 256 + ((rl - 2600) >> 4);
-    fl = fl < 256 ? 256 : fl > 430 ? 430 : fl;
-    const KV = (KQ * fl) >> 8;
-    const rpx = (rl >> 8) + 2;
-    const rpy = (((rl * 256) / fl) >> 8) + 2;
-    const ya = Math.max(0, cy - rpy);
-    const yb = Math.min(H - 1, cy + rpy);
-    const xa = Math.max(0, cx - rpx);
-    const xb = Math.min(W - 1, cx + rpx);
-    const ox = LOX[i];
-    const oy = LOY[i];
-    for (let y = full ? ya : ya + ((ry - ya) & 1); y <= yb; y += ys) {
-      const vq = (((y * 256 + 128 - LY[i]) * KV) >> 16) | 0;
-      const rem = 5600 - vq * vq;
-      if (rem < 0) continue;
-      const dxq = (((SQT[rem] + 2) * rl) >> 6) + 256;
-      const xlo = Math.max(xa, (LX[i] - dxq - 128) >> 8);
-      const xhi = Math.min(xb, (LX[i] + dxq - 128) >> 8);
-      const gy = (((vq >> 2) + oy) & 31) << 5;
-      const row = y * W;
-      for (let x = full ? xlo : xlo + ((cp - (y >> 1) - xlo) & 1); x <= xhi; x += ys) {
-        const cv = COV[row + x];
-        if (cv >= 228) continue;
-        const uq = (((x * 256 + 128 - LX[i]) * KQ) >> 16) | 0;
-        const r2 = uq * uq + vq * vq;
-        if (r2 > 5600) continue;
-        const g = GR[(((uq >> 2) + ox) & 31) | gy];
-        const g2 = GR[(((uq >> 1) + oy) & 31) | (((vq >> 1) + ox) & 31) << 5];
-        let q = r2 + ((g - 128) * 9) + ((g2 - 128) * 6);
-        if (q >= 4096) continue;
-        if (q < 0) q = 0;
-        const ri = q >> 6;
-        const a = (AT[ri] * la) >> 8;
-        if (a === 0) continue;
-        const nz = NZT[ri];
-        let lb = cl255(((vq * 840) >> 8) + ((nz * 146) >> 8));
-        lb = (lb * lb) >> 8;
-        let mo = cl255((((-141 * uq) - (141 * vq)) >> 6) + ((nz * 159) >> 8));
-        mo = (mo * mo) >> 8;
-        const tgv = TG[ri];
-        const gm = 70 + ((g * 186) >> 8);
-        const lbm = (lb * gm) >> 8;
-        const tgm = (tgv * gm) >> 8;
-        const mom = (((mo * (150 + (g >> 1))) >> 8) * mw) >> 8;
-        const cr = cl255(AMr + ((lbm * fmR) >> 8) + ((tgm * (ffR + hoR)) >> 8) + ((mom * 84) >> 8));
-        const cg = cl255(AMg + ((lbm * fmG) >> 8) + ((tgm * (ffG + hoG)) >> 8) + ((mom * 100) >> 8));
-        const cb = cl255(AMb + ((lbm * fmB) >> 8) + ((tgm * (ffB + hoB)) >> 8) + ((mom * 140) >> 8));
-        const w = (a * (256 - cv)) >> 8;
-        const k = (row + x) * 3;
-        ACC[k] += (cr * w) >> 8;
-        ACC[k + 1] += (cg * w) >> 8;
-        ACC[k + 2] += (cb * w) >> 8;
-        COV[row + x] = cv + w;
-      }
-    }
-  }
-  for (let s = 0; s < NST; s++) {
-    const i = STY[s] * W + STX[s];
-    if (STY[s] >= TOP[STX[s]] || (!full && (((STY[s] & 1) << 1) | ((STX[s] + (STY[s] >> 1)) & 1)) !== ph)) continue;
-    const c = STCOL[STC[s]];
-    const tw = 200 + ((SIN[(phase(t, 1561 + s * 211) + s * 37) & 1023] * 55) >> 14);
-    const bb = (STB[s] * tw) >> 8;
-    const wv = 256 - COV[i];
-    ACC[i * 3] += (((c[0] * bb) >> 8) * wv) >> 8;
-    ACC[i * 3 + 1] += (((c[1] * bb) >> 8) * wv) >> 8;
-    ACC[i * 3 + 2] += (((c[2] * bb) >> 8) * wv) >> 8;
-  }
-  for (let y = full ? 0 : ry; y < H; y += ys) {
-    const sr = SKYR[y] + ((flr * (y + 30)) >> 9);
-    const sg = SKYG[y] + ((flg * (y + 30)) >> 9);
-    const sb = SKYB[y] + ((flb * (y + 30)) >> 9);
-    for (let x = full ? 0 : (cp - (y >> 1)) & 1; x < W; x += ys) {
-      const i = y * W + x;
-      const k = i * 3;
-      const hm = HM[i];
-      let r;
-      let g;
-      let b;
-      if (y < TOP[x]) {
-        const mn = MOONM[i];
-        r = sr + ((hm * hsR) >> 8) + ((mn * 215) >> 8);
-        g = sg + ((hm * hsG) >> 8) + ((mn * 225) >> 8);
-        b = sb + ((hm * hsB) >> 8) + ((mn * 250) >> 8);
-      } else if (y < SEA) {
-        const lv = LV[i];
-        r = 5 + ((hm * hlR) >> 8) + (flr >> 2);
-        g = 4 + ((hm * hlG) >> 8) + (flg >> 2);
-        b = 6 + ((hm * hlB) >> 8) + (flb >> 2);
-        if (lv !== 0) {
-          const fl = (lv * (170 + (hash(i, sh >> 2, 3) & 85)) * mg) >> 16;
-          r += (fl * 255) >> 8;
-          g += (fl * 90) >> 8;
-          b += (fl * 14) >> 8;
+  // a quarter of the LEDs are painted anew each frame, one in four of a 2 by 2 lattice
+  // whose odd rows lean by one; the rest keep what they had. The first frame paints all four.
+  const passes = st.fr === 0 ? 4 : 1;
+  for (let pass = 0; pass < passes; pass++) {
+    const ph = passes === 4 ? pass : st.fr & 3;
+    const ry = ph >> 1;
+    const cp = ph & 1;
+    for (let y = ry; y < H; y += 2) UNC[y] = -1;
+    // the billows, nearest first: a pixel that is nearly covered is left alone
+    for (let j = NL - 1; j >= 0; j--) {
+      const i = (st.hd + j) % NL;
+      if (!LALIVE[i]) continue;
+      const lr = LR[i];
+      const age = LAGE[i];
+      const cx = LX[i] >> 8;
+      const cy = LY[i] >> 8;
+      // light on this billow
+      const dxv = cx < VX ? VX - cx : cx - VX;
+      const dyv = cy < VY ? VY - cy : cy - VY;
+      const dv = dxv > dyv ? dxv + (dyv >> 1) : dyv + (dxv >> 1);
+      const hi = age >> 6;
+      const dvs = (dv * (352 - mg)) >> 8;
+      let fm = (HEAT[hi > 255 ? 255 : hi] * 128 + MAGF[dvs > 127 ? 127 : dvs] * 128) >> 8;
+      const mb = (mg * 2 * vb) >> 8;
+      fm = (fm * mb) >> 8;
+      fm = (fm * (200 + (LSEED[i] & 63))) >> 8;
+      const hv = HEAT[hi > 255 ? 255 : hi];
+      const hot = (((hv * hv) >> 8) * mb) >> 8;
+      let ff = 0;
+      for (let b = 0; b < NB; b++) {
+        const bi = BI[b];
+        if (bi === 0) continue;
+        let sum = 0;
+        for (let k = 0; k < 4; k++) {
+          const s = LPS[b * 4 + k];
+          if (s === 0) continue;
+          const dx = cx - LPX[b * 4 + k];
+          const dy = cy - LPY[b * 4 + k];
+          const q = (dx * dx + dy * dy) >> 6;
+          sum += (s * FALL[q > 63 ? 63 : q]) >> 8;
         }
-      } else {
-        const ax = x < VX ? VX - x : x - VX;
-        const rp = hash(y, (x + (sh >> 1)) >> 1, 9) & 255;
-        const rf = (((RF[ax > 31 ? 31 : ax] * (110 + rp) * mg) >> 16) * vb) >> 8;
-        r = 2 + ((rf * MCr) >> 8) + (flr >> 3);
-        g = 4 + ((rf * MCg) >> 8) + (flg >> 3);
-        b = 11 + ((rf * MCb) >> 8) + (flb >> 3);
+        ff += (sum * bi) >> 8;
       }
-      const wv = 256 - COV[i];
-      BUF[k] = ACC[k] + ((r * wv) >> 8);
-      BUF[k + 1] = ACC[k + 1] + ((g * wv) >> 8);
-      BUF[k + 2] = ACC[k + 2] + ((b * wv) >> 8);
-      ACC[k] = 0;
-      ACC[k + 1] = 0;
-      ACC[k + 2] = 0;
-      COV[i] = 0;
+      const s0 = hash(i, (t >> 7) | 0, 41) & 255;
+      const s1 = hash(i, ((t >> 7) | 0) + 1, 41) & 255;
+      const sn = s0 + (((s1 - s0) * ((t & 127) * 2)) >> 8);
+      const sp = sn > 128 ? (sn - 128) * 2 : 0;
+      ff += (sp * amp) >> 8;
+      ff = ff > 255 ? 255 : ff;
+      let la = 235;
+      const left = LMODE[i] === 1 ? LLIFE[i] - age : 99999;
+      if (left < 3000) la = (235 * left) / 3000 | 0;
+      const mw = hot >= 256 ? 0 : 256 - hot;
+      const hoR = (hot * MCr) >> 8;
+      const hoG = (hot * MCg) >> 8;
+      const hoB = (hot * MCb) >> 8;
+      const fmR = (fm * MCr) >> 8;
+      const fmG = (fm * MCg) >> 8;
+      const fmB = (fm * MCb) >> 8;
+      const ffR = (ff * FCr) >> 8;
+      const ffG = (ff * FCg) >> 8;
+      const ffB = (ff * FCb) >> 8;
+      const rl = lr < 512 ? 512 : lr;
+      const KQ = (4194304 / rl) | 0;
+      let fl = 256 + ((rl - 2600) >> 4);
+      fl = fl < 256 ? 256 : fl > 430 ? 430 : fl;
+      const KV = (KQ * fl) >> 8;
+      const rpx = (rl >> 8) + 2;
+      const rpy = (((rl * 256) / fl) >> 8) + 2;
+      const ya = Math.max(0, cy - rpy);
+      const yb = Math.min(H - 1, cy + rpy);
+      const xa = Math.max(0, cx - rpx);
+      const xb = Math.min(W - 1, cx + rpx);
+      const ox = LOX[i];
+      const oy = LOY[i];
+      for (let y = ya + ((ry - ya) & 1); y <= yb; y += 2) {
+        const vq = (((y * 256 + 128 - LY[i]) * KV) >> 16) | 0;
+        const rem = 5600 - vq * vq;
+        if (rem < 0) continue;
+        const dxq = (((SQT[rem] + 2) * rl) >> 6) + 256;
+        const xlo = Math.max(xa, (LX[i] - dxq - 128) >> 8);
+        const xhi = Math.min(xb, (LX[i] + dxq - 128) >> 8);
+        const par = (cp - (y >> 1)) & 1;
+        const jlo = (xlo - par + 1) >> 1;
+        const cnt = ((xhi - par) >> 1) - jlo + 1;
+        if (cnt <= 0) continue;
+        let m = (cnt >= 32 ? -1 : (1 << cnt) - 1) << jlo;
+        m &= UNC[y];
+        if (m === 0) continue;
+        const gy = (((vq >> 2) + oy) & 31) << 5;
+        const row = y * W;
+        while (m !== 0) {
+          const jb = 31 - Math.clz32(m & -m);
+          m &= m - 1;
+          const x = (jb << 1) + par;
+          const cv = COV[row + x];
+          const uq = (((x * 256 + 128 - LX[i]) * KQ) >> 16) | 0;
+          const r2 = uq * uq + vq * vq;
+          if (r2 > 5600) continue;
+          const g = GR[(((uq >> 2) + ox) & 31) | gy];
+          const g2 = GR[(((uq >> 1) + oy) & 31) | (((vq >> 1) + ox) & 31) << 5];
+          let q = r2 + ((g - 128) * 9) + ((g2 - 128) * 6);
+          if (q >= 4096) continue;
+          if (q < 0) q = 0;
+          const ri = q >> 6;
+          const a = (AT[ri] * la) >> 8;
+          if (a === 0) continue;
+          const nz = NZT[ri];
+          let lb = cl255(((vq * 840) >> 8) + ((nz * 146) >> 8));
+          lb = (lb * lb) >> 8;
+          let mo = cl255((((-141 * uq) - (141 * vq)) >> 6) + ((nz * 159) >> 8));
+          mo = (mo * mo) >> 8;
+          const tgv = TG[ri];
+          const gm = 70 + ((g * 186) >> 8);
+          const lbm = (lb * gm) >> 8;
+          const tgm = (tgv * gm) >> 8;
+          const mom = (((mo * (150 + (g >> 1))) >> 8) * mw) >> 8;
+          const cr = cl255(AMr + ((lbm * fmR) >> 8) + ((tgm * (ffR + hoR)) >> 8) + ((mom * 84) >> 8));
+          const cg = cl255(AMg + ((lbm * fmG) >> 8) + ((tgm * (ffG + hoG)) >> 8) + ((mom * 100) >> 8));
+          const cb = cl255(AMb + ((lbm * fmB) >> 8) + ((tgm * (ffB + hoB)) >> 8) + ((mom * 140) >> 8));
+          const w = (a * (256 - cv)) >> 8;
+          const k = (row + x) * 3;
+          ACC[k] += (cr * w) >> 8;
+          ACC[k + 1] += (cg * w) >> 8;
+          ACC[k + 2] += (cb * w) >> 8;
+          const nc = cv + w;
+          COV[row + x] = nc;
+          if (nc >= 228) UNC[y] &= ~(1 << jb);
+        }
+      }
     }
-  }
-  // the crater
-  {
-    const vg = (((((70 + ((mg * 185) >> 8)) * (200 + (hash((t >> 5) | 0, 3, 5) & 55))) >> 8) | 0) * vb) >> 8;
-    for (let dy = -9; dy <= 9; dy++) {
-      const y = VY + 1 + dy;
-      for (let dx = -12; dx <= 12; dx++) {
-        const x = VX + dx;
-        const q = (dx * dx * 3 + dy * dy * 4) >> 2;
-        if (q > 63) continue;
-        if (!full && (((y & 1) << 1) | ((x + (y >> 1)) & 1)) !== ph) continue;
-        const v = (VGT[q] * vg) >> 8;
-        const k = (y * W + x) * 3;
-        BUF[k] += (v * (MCr + 40 > 255 ? 255 : MCr + 40)) >> 8;
-        BUF[k + 1] += (v * MCg) >> 8;
-        BUF[k + 2] += (v * MCb) >> 8;
+    for (let s = 0; s < NST; s++) {
+      const i = STY[s] * W + STX[s];
+      if (STY[s] >= TOP[STX[s]] || (((STY[s] & 1) << 1) | ((STX[s] + (STY[s] >> 1)) & 1)) !== ph) continue;
+      const c = STCOL[STC[s]];
+      const tw = 200 + ((SIN[(phase(t, 1561 + s * 211) + s * 37) & 1023] * 55) >> 14);
+      const bb = (STB[s] * tw) >> 8;
+      const wv = 256 - COV[i];
+      ACC[i * 3] += (((c[0] * bb) >> 8) * wv) >> 8;
+      ACC[i * 3 + 1] += (((c[1] * bb) >> 8) * wv) >> 8;
+      ACC[i * 3 + 2] += (((c[2] * bb) >> 8) * wv) >> 8;
+    }
+    for (let y = ry; y < H; y += 2) {
+      const hy1 = ((y + oy1) & 63) << 6;
+    const hy2 = (((((y * 3) >> 1) + oy2) & 63) << 6);
+    const hk = (hzk * HENV[y]) >> 8;
+      const sr = SKYR[y] + ((flr * (y + 30)) >> 9);
+      const sg = SKYG[y] + ((flg * (y + 30)) >> 9);
+      const sb = SKYB[y] + ((flb * (y + 30)) >> 9);
+      for (let x = (cp - (y >> 1)) & 1; x < W; x += 2) {
+        const i = y * W + x;
+        const k = i * 3;
+        const hm = HM[i];
+        let r;
+        let g;
+        let b;
+        if (y < TOP[x]) {
+          const mn = MOONM[i];
+          let hz = ((HZT[hy1 | ((x + ox1) & 63)] + HZT[hy2 | ((((x * 3) >> 1) + ox2) & 63)]) >> 1) - 100;
+        hz = hz < 0 ? 0 : (hz * 5 * hk) >> 8;
+          r = sr + ((hm * hsR) >> 8) + ((mn * 215) >> 8) + ((hz * 28) >> 8);
+          g = sg + ((hm * hsG) >> 8) + ((mn * 225) >> 8) + ((hz * 32) >> 8);
+          b = sb + ((hm * hsB) >> 8) + ((mn * 250) >> 8) + ((hz * 52) >> 8);
+        } else if (y < SEA) {
+          const lv = LV[i];
+          r = 5 + ((hm * hlR) >> 8) + (flr >> 2);
+          g = 4 + ((hm * hlG) >> 8) + (flg >> 2);
+          b = 6 + ((hm * hlB) >> 8) + (flb >> 2);
+          if (lv !== 0) {
+            const fl = (lv * (170 + (hash(i, sh >> 2, 3) & 85)) * mg) >> 16;
+            r += (fl * 255) >> 8;
+            g += (fl * 90) >> 8;
+            b += (fl * 14) >> 8;
+          }
+        } else {
+          const ax = x < VX ? VX - x : x - VX;
+          const rp = hash(y, (x + (sh >> 1)) >> 1, 9) & 255;
+          const rf = (((RF[ax > 31 ? 31 : ax] * (110 + rp) * mg) >> 16) * vb) >> 8;
+          r = 2 + ((rf * MCr) >> 8) + (flr >> 3);
+          g = 4 + ((rf * MCg) >> 8) + (flg >> 3);
+          b = 11 + ((rf * MCb) >> 8) + (flb >> 3);
+        }
+        const wv = 256 - COV[i];
+        BUF[k] = ACC[k] + ((r * wv) >> 8);
+        BUF[k + 1] = ACC[k + 1] + ((g * wv) >> 8);
+        BUF[k + 2] = ACC[k + 2] + ((b * wv) >> 8);
+        ACC[k] = 0;
+        ACC[k + 1] = 0;
+        ACC[k + 2] = 0;
+        COV[i] = 0;
+      }
+    }
+    // the crater
+    {
+      const vg = (((((70 + ((mg * 185) >> 8)) * (200 + (hash((t >> 5) | 0, 3, 5) & 55))) >> 8) | 0) * vb) >> 8;
+      for (let dy = -9; dy <= 9; dy++) {
+        const y = VY + 1 + dy;
+        for (let dx = -12; dx <= 12; dx++) {
+          const x = VX + dx;
+          const q = (dx * dx * 3 + dy * dy * 4) >> 2;
+          if (q > 63) continue;
+          if ((((y & 1) << 1) | ((x + (y >> 1)) & 1)) !== ph) continue;
+          const v = (VGT[q] * vg) >> 8;
+          const k = (y * W + x) * 3;
+          BUF[k] += (v * (MCr + 40 > 255 ? 255 : MCr + 40)) >> 8;
+          BUF[k + 1] += (v * MCg) >> 8;
+          BUF[k + 2] += (v * MCb) >> 8;
+        }
       }
     }
   }
