@@ -250,8 +250,7 @@ function newState() {
     bH: null, bL: null, bV: 0, bk: -1, bci: 0, bcj: 0, bi0: 0, bi1: 0, bj0: 0, bj1: 0, bDone: true, work: 0, wTot: 0,
     PV: new Int32Array(9 * 17),
     pvn: 0,
-    hr: new Int32Array(W),
-    pr: new Int32Array(9),
+    hr: new Int32Array(W + 2),
     LI: new Int32Array(256), LJ: new Int32Array(256), LV: new Uint8Array(256),
   };
   st.LI.fill(0x7fffffff);
@@ -596,13 +595,12 @@ function shade(st, display) {
   const gain = st.gain;
   const PV = st.PV;
   const two = st.ready === 2;
-  const f8 = st.f8;
+  const f8 = two ? st.f8 : 0;
   const HA = st.HA;
-  const HB = st.HB;
+  const HB = two ? st.HB : st.HA;
   const LA = st.LA;
-  const LB = st.LB;
+  const LB = two ? st.LB : st.LA;
   const hr = st.hr;
-  const pr = st.pr;
   let sum = 0;
   for (let y = yH; y < H; y++) {
     const su = st.SU[y];
@@ -623,46 +621,53 @@ function shade(st, display) {
     let zc = 0;
     let M = -BIG;
     const base = y * W;
-    // the ground of this row, between the two snapshots
-    if (two)
-      for (let x = 0; x < W; x++) {
-        const a = HA[base + x];
-        hr[x] = a + (((HB[base + x] - a) * f8) >> 8);
-      }
-    else for (let x = 0; x < W; x++) hr[x] = HA[base + x];
+    // the ground of this row, between the two snapshots, with one LED more at each end so every LED has two neighbours
+    for (let x = 0; x < W; x++) {
+      const a = HA[base + x];
+      hr[x + 1] = a + (((HB[base + x] - a) * f8) >> 8);
+    }
+    hr[0] = 2 * hr[1] - hr[2];
+    hr[W + 1] = 2 * hr[W] - hr[W - 1];
     const gy = (y >> 3) * 9;
     const fy = y & 7;
-    for (let g = 0; g < 9; g++) pr[g] = PV[gy + g] * (8 - fy) + PV[gy + 9 + g] * fy;
-    for (let x = 0; x < W; x++) {
-      const h = hr[x];
-      const z = h + (zc >> 6);
-      zc += zi;
-      zi -= dzi;
-      const d = M - z;
-      let light = 256;
-      if (d <= 0) M = z;
-      else if (d >= soft) continue;
-      else light = 256 - ((d * ks) >> 8);
-      const sl = x === 0 ? (hr[1] - h) * 2 : x === W - 1 ? (h - hr[W - 2]) * 2 : hr[x + 1] - hr[x - 1];
-      const slope = (sl * isu) >> 13; // Q14
-      const mu0 = ((S0 - x * dS) >> 4) + ((slope * ce10) >> 8); // the cosine of incidence, Q16
-      if (mu0 <= 0) continue;
-      // the province, read from a coarse grid
-      const gx = x >> 3;
-      const fx = x & 7;
-      const pv = (pr[gx] * (8 - fx) + pr[gx + 1] * fx) >> 6;
-      let a = (mu0 >> 6) + mu;
-      if (a > 4095) a = 4095;
-      const B = (((mu0 * RCP[a]) >> 12) * light) >> 8; // Lommel-Seeliger, Q14
-      const la = LA[base + x];
-      let al = ALBT[pv] + (two ? la + (((LB[base + x] - la) * f8) >> 8) : la);
-      if (al > 300) al = 300;
-      let idx = (((B * al) >> 8) * gain) >> 12;
-      if (idx > 1023) idx = 1023;
-      const v = (TONE[idx] * cov) >> 8;
-      if (v > 0) {
-        sum += v * v;
-        if (display) display.setPixel(x, y, (v * TR[pv]) >> 8, (v * TG[pv]) >> 8, (v * TB[pv]) >> 8);
+    let p1 = (PV[gy] * (8 - fy) + PV[gy + 9] * fy) >> 3;
+    let x = 0;
+    for (let gx = 0; gx < 8; gx++) {
+      // the province across these eight LEDs: its albedo runs from one end to the other, its tint is the middle's
+      const p0 = p1;
+      p1 = (PV[gy + gx + 1] * (8 - fy) + PV[gy + gx + 10] * fy) >> 3;
+      const a0 = ALBT[p0];
+      const da = ALBT[p1] - a0;
+      const pm = (p0 + p1) >> 1;
+      const tr = TR[pm];
+      const tg = TG[pm];
+      const tb = TB[pm];
+      for (let fx = 0; fx < 8; fx++, x++) {
+        const z = hr[x + 1] + (zc >> 6);
+        zc += zi;
+        zi -= dzi;
+        const d = M - z;
+        let light = 256;
+        if (d <= 0) M = z;
+        else if (d >= soft) continue;
+        else light = 256 - ((d * ks) >> 8);
+        const slope = ((hr[x + 2] - hr[x]) * isu) >> 13; // Q14
+        const mu0 = ((S0 - x * dS) >> 4) + ((slope * ce10) >> 8); // the cosine of incidence, Q16
+        if (mu0 <= 0) continue;
+        let a = (mu0 >> 6) + mu;
+        if (a > 4095) a = 4095;
+        const B = (((mu0 * RCP[a]) >> 12) * light) >> 8; // Lommel-Seeliger, Q14
+        const la = LA[base + x];
+        let al = a0 + ((da * fx) >> 3) + la + (((LB[base + x] - la) * f8) >> 8);
+        if (al > 300) al = 300;
+        let idx = (((B * al) >> 8) * gain) >> 12;
+        if (idx > 1023) idx = 1023;
+        let v = TONE[idx];
+        if (cov !== 256) v = (v * cov) >> 8;
+        if (v > 0) {
+          sum += v * v;
+          if (display) display.setPixel(x, y, (v * tr) >> 8, (v * tg) >> 8, (v * tb) >> 8);
+        }
       }
     }
   }

@@ -102,8 +102,6 @@ static int ah2 = 0, kc22 = 0, ratio = 0, dip = 0, yH = 0, cov = 256, dl = 64;
 static int32_t Vr[H], SU[H], SV[H], ISU[H], ISV[H], MU[H];
 static int32_t PV[9 * 17];
 static int pvn = 0;
-static int32_t hr[W];
-static int32_t pr[9];
 static int32_t LI[256], LJ[256];
 static uint8_t LV[256];
 
@@ -636,6 +634,13 @@ static int shade(bool show) {
   const int ce10 = (32768 - (e2 >> 1) + ((e2 * e2) >> 15) / 24) >> 5;
   const int se20 = (e15 - ((e2 * e15) >> 15) / 6 + ((((e2 * e2) >> 15) * e15) >> 15) / 120) << 5;
   const bool two = ready == 2;
+  const int f = two ? f8 : 0;
+  const int g = gain;
+  const int32_t* const hA = HA;
+  const int32_t* const hB = two ? HB : HA;
+  const int16_t* const lA = LA;
+  const int16_t* const lB = two ? LB : LA;
+  int32_t row[W + 2];
   int sum = 0;
   for (int y = yH; y < H; y++) {
     const int su = SU[y];
@@ -655,51 +660,57 @@ static int shade(bool show) {
     const int dzi = (dE * su) >> 12;
     int zc = 0;
     int M = -BIG;
-    const int32_t* ha = HA + y * W;
-    const int16_t* la = LA + y * W;
-    const int16_t* lb = LB + y * W;
-    // the ground of this row, between the two snapshots
-    if (two) {
-      const int32_t* hb = HB + y * W;
-      for (int x = 0; x < W; x++) {
-        const int a = ha[x];
-        hr[x] = a + (((hb[x] - a) * f8) >> 8);
-      }
-    } else
-      for (int x = 0; x < W; x++) hr[x] = ha[x];
+    const int32_t* ha = hA + y * W;
+    const int32_t* hb = hB + y * W;
+    const int16_t* la = lA + y * W;
+    const int16_t* lb = lB + y * W;
+    // the ground of this row, between the two snapshots, with one LED more at each end so every LED has two neighbours
+    for (int x = 0; x < W; x++) {
+      const int a = ha[x];
+      row[x + 1] = a + (((hb[x] - a) * f) >> 8);
+    }
+    row[0] = 2 * row[1] - row[2];
+    row[W + 1] = 2 * row[W] - row[W - 1];
     const int gy = (y >> 3) * 9;
     const int fy = y & 7;
-    for (int g = 0; g < 9; g++) pr[g] = PV[gy + g] * (8 - fy) + PV[gy + 9 + g] * fy;
-    for (int x = 0; x < W; x++) {
-      const int h = hr[x];
-      const int z = h + (zc >> 6);
-      zc += zi;
-      zi -= dzi;
-      const int d = M - z;
-      int light = 256;
-      if (d <= 0) M = z;
-      else if (d >= soft) continue;
-      else light = 256 - ((d * ks) >> 8);
-      const int sl = x == 0 ? (hr[1] - h) * 2 : x == W - 1 ? (h - hr[W - 2]) * 2 : hr[x + 1] - hr[x - 1];
-      const int slope = (sl * isu) >> 13;  // Q14
-      const int mu0 = ((S0 - x * dS) >> 4) + ((slope * ce10) >> 8);  // the cosine of incidence, Q16
-      if (mu0 <= 0) continue;
-      // the province, read from a coarse grid
-      const int gx = x >> 3;
-      const int fx = x & 7;
-      const int pv = (pr[gx] * (8 - fx) + pr[gx + 1] * fx) >> 6;
-      int a = (mu0 >> 6) + mu;
-      if (a > 4095) a = 4095;
-      const int B = (((mu0 * RCP[a]) >> 12) * light) >> 8;  // Lommel-Seeliger, Q14
-      const int l0 = la[x];
-      int al = ALBT[pv] + (two ? l0 + (((lb[x] - l0) * f8) >> 8) : l0);
-      if (al > 300) al = 300;
-      int idx = (((B * al) >> 8) * gain) >> 12;
-      if (idx > 1023) idx = 1023;
-      const int v = (TONE[idx] * cv) >> 8;
-      if (v > 0) {
-        sum += v * v;
-        if (show) PFCanvas::setPixel(x, y, (uint8_t)((v * TR[pv]) >> 8), (uint8_t)((v * TG[pv]) >> 8), (uint8_t)((v * TB[pv]) >> 8));
+    int p1 = (PV[gy] * (8 - fy) + PV[gy + 9] * fy) >> 3;
+    int x = 0;
+    for (int gx = 0; gx < 8; gx++) {
+      // the province across these eight LEDs: its albedo runs from one end to the other, its tint is the middle's
+      const int p0 = p1;
+      p1 = (PV[gy + gx + 1] * (8 - fy) + PV[gy + gx + 10] * fy) >> 3;
+      const int a0 = ALBT[p0];
+      const int da = ALBT[p1] - a0;
+      const int pm = (p0 + p1) >> 1;
+      const int tr = TR[pm];
+      const int tg = TG[pm];
+      const int tb = TB[pm];
+      for (int fx = 0; fx < 8; fx++, x++) {
+        const int z = row[x + 1] + (zc >> 6);
+        zc += zi;
+        zi -= dzi;
+        const int d = M - z;
+        int light = 256;
+        if (d <= 0) M = z;
+        else if (d >= soft) continue;
+        else light = 256 - ((d * ks) >> 8);
+        const int slope = ((row[x + 2] - row[x]) * isu) >> 13;  // Q14
+        const int mu0 = ((S0 - x * dS) >> 4) + ((slope * ce10) >> 8);  // the cosine of incidence, Q16
+        if (mu0 <= 0) continue;
+        int a = (mu0 >> 6) + mu;
+        if (a > 4095) a = 4095;
+        const int B = (((mu0 * RCP[a]) >> 12) * light) >> 8;  // Lommel-Seeliger, Q14
+        const int l0 = la[x];
+        int al = a0 + ((da * fx) >> 3) + l0 + (((lb[x] - l0) * f) >> 8);
+        if (al > 300) al = 300;
+        int idx = (((B * al) >> 8) * g) >> 12;
+        if (idx > 1023) idx = 1023;
+        int v = TONE[idx];
+        if (cv != 256) v = (v * cv) >> 8;
+        if (v > 0) {
+          sum += v * v;
+          if (show) PFCanvas::setPixel(x, y, (uint8_t)((v * tr) >> 8), (uint8_t)((v * tg) >> 8), (uint8_t)((v * tb) >> 8));
+        }
       }
     }
   }
