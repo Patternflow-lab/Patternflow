@@ -185,11 +185,10 @@ const RM = [
   [0, 10, 255, 55],
   [0, 30, 255, 105],
   [0, 12, 255, 55],
-  [0, 15, 175, 70, 205, 120, 255, 235],
+  [0, 15, 175, 60, 205, 120, 255, 250],
   [0, 15, 190, 65, 255, 160],
   [0, 25, 255, 110],
 ];
-const MT = [196, 186, 255]; // the methane picture's tint
 
 function knot(arr, stride, v, c) {
   let k = 0;
@@ -199,6 +198,10 @@ function knot(arr, stride, v, c) {
   const v1 = arr[k + stride];
   return arr[k + c] + (((arr[k + stride + c] - arr[k + c]) * (v - v0)) / (v1 - v0) | 0);
 }
+// the methane picture's colour by its level: deep indigo where little light comes back, white where the haze shines
+const MTK = [0, 0, 0, 0, 60, 28, 32, 72, 120, 86, 96, 150, 185, 178, 184, 226, 255, 255, 252, 255];
+const MTC = new Int32Array(256 * 3);
+for (let i = 0; i < 256; i++) for (let ch = 0; ch < 3; ch++) MTC[i * 3 + ch] = knot(MTK, 4, i, ch + 1);
 const RVR = new Int32Array(NCLS * 64 * 3);
 const RMR = new Int32Array(NCLS * 64);
 for (let c = 0; c < NCLS; c++)
@@ -557,7 +560,7 @@ export function update(dt, input, params) {
     const lm = RMR[i];
     for (let ch = 0; ch < 3; ch++) {
       const vv = RVR[i * 3 + ch];
-      const mm = (lm * MT[ch]) >> 8;
+      const mm = MTC[lm * 3 + ch];
       st.ramp[i * 3 + ch] = (vv * (256 - m8) + mm * m8) >> 8;
     }
   }
@@ -736,9 +739,10 @@ export function draw(display, params) {
         let mr = (MC[m * 3] * k) >> 8, mg = (MC[m * 3 + 1] * k) >> 8, mb = (MC[m * 3 + 2] * k) >> 8;
         if (m8 > 0) {
           const lum = (mr * 77 + mg * 150 + mb * 29) >> 8;
-          mr += ((((lum * MT[0]) >> 8) - mr) * m8) >> 8;
-          mg += ((((lum * MT[1]) >> 8) - mg) * m8) >> 8;
-          mb += ((((lum * MT[2]) >> 8) - mb) * m8) >> 8;
+          const li = (lum > 255 ? 255 : lum) * 3;
+          mr += ((MTC[li] - mr) * m8) >> 8;
+          mg += ((MTC[li + 1] - mg) * m8) >> 8;
+          mb += ((MTC[li + 2] - mb) * m8) >> 8;
         }
         r += ((mr - r) * cov) >> 8;
         g += ((mg - g) * cov) >> 8;
