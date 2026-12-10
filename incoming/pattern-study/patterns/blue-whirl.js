@@ -427,6 +427,7 @@ export function draw(display, params) {
     COL[i] = (r << 16) | (g << 8) | b;
   }
   for (let i = 0; i < 384; i++) PROF[i] = (PY[i] * na + PBL[i] * mv) >> 8;
+  const wam = 128 + (na >> 1);
   const wtr = (256 * na + 140 * mv) >> 8;
   const wtg = (150 * na + 220 * mv) >> 8;
   const wtb = (60 * na + 256 * mv) >> 8;
@@ -644,11 +645,11 @@ export function draw(display, params) {
       const wf = ((dd - 1) & 7) << 5;
       for (let i = 0; i < 9; i++) WRW[i] = WGN[wb * 9 + i] + (((WGN[wb * 9 + 9 + i] - WGN[wb * 9 + i]) * wf) >> 8);
       for (let x = 0; x < W; x++) {
-        const sh = (SIN[(x * 37 + dd * 83 + (t >> 4)) & 1023] * dd) >> 18;
+        const sh = (((SIN[(x * 37 + dd * 61 + (t >> 4)) & 1023] * dd) >> 8) * wam) >> 16;
         let xs = x + sh;
         xs = xs < 0 ? 0 : xs > W - 1 ? W - 1 : xs;
         const o = ((WY - dd - (WY - NRF + 1)) * W + xs) * 3;
-        const md = 224 + (SIN[(dd * 61 + x * 9 - (t >> 3)) & 1023] >> 9);
+        const md = 200 + (SIN[(dd * 61 + x * 9 - (t >> 3)) & 1023] >> 9) + (SIN[(dd * 140 + x * 3 - (t >> 3)) & 1023] >> 8);
         const wx = x >> 3;
         const wg = WRW[wx] + (((WRW[wx + 1] - WRW[wx]) * ((x & 7) << 5)) >> 8);
         const rf = (((refl * md) >> 8) * wg) >> 8;

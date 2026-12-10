@@ -443,6 +443,7 @@ void draw() {
     COL[i] = (r << 16) | (g << 8) | b;
   }
   for (int i = 0; i < 384; i++) PROF[i] = (PY[i] * na + PBL[i] * mv) >> 8;
+  const int wam = 128 + (na >> 1);
   const int wtr = (256 * na + 140 * mv) >> 8;
   const int wtg = (150 * na + 220 * mv) >> 8;
   const int wtb = (60 * na + 256 * mv) >> 8;
@@ -656,11 +657,11 @@ void draw() {
       const int wf = ((dd - 1) & 7) << 5;
       for (int i = 0; i < 9; i++) WRW[i] = WGN[wb * 9 + i] + (((WGN[wb * 9 + 9 + i] - WGN[wb * 9 + i]) * wf) >> 8);
       for (int x = 0; x < W; x++) {
-        const int sh = (SIN[(x * 37 + dd * 83 + (int)(t >> 4)) & 1023] * dd) >> 18;
+        const int sh = (((SIN[(x * 37 + dd * 61 + (int)(t >> 4)) & 1023] * dd) >> 8) * wam) >> 16;
         int xs = x + sh;
         xs = xs < 0 ? 0 : xs > W - 1 ? W - 1 : xs;
         const int o = ((WY - dd - (WY - NRF + 1)) * W + xs) * 3;
-        const int md = 224 + (SIN[(dd * 61 + x * 9 - (int)(t >> 3)) & 1023] >> 9);
+        const int md = 200 + (SIN[(dd * 61 + x * 9 - (int)(t >> 3)) & 1023] >> 9) + (SIN[(dd * 140 + x * 3 - (int)(t >> 3)) & 1023] >> 8);
         const int wx = x >> 3;
         const int wg = WRW[wx] + (((WRW[wx + 1] - WRW[wx]) * ((x & 7) << 5)) >> 8);
         const int rf = (((refl * md) >> 8) * wg) >> 8;
