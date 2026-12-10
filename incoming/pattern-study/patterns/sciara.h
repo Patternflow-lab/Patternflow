@@ -89,6 +89,7 @@ static int16_t EXPT[128];   // how far a rolling bomb has gone of its run, Q8, 6
 static int16_t FALL[1400];  // the vent's light with distance, by d2 >> 3
 static int16_t EDG[257];    // the plume's soft edge
 static int16_t PLF[RIM + 1];
+static int16_t TC[512];  // how the plume's light climbs the heat palette: a shoulder
 static int16_t EASE[128];   // how far a lava tongue has run, Q8, 512 ms a step
 static uint8_t NZ[4096];    // value noise that tiles over 64 by 64
 static int16_t SKR[H], SKG[H], SKB[H];
@@ -170,6 +171,7 @@ static void buildTables() {
     EDG[i] = (int16_t)((s * s) >> 8);
   }
   for (int h = 0; h <= RIM; h++) PLF[h] = (int16_t)((256 * 500) / (500 + h * h));
+  for (int i = 0; i < 512; i++) TC[i] = (int16_t)((175 * i) / (i + 90));
   for (int i = 0; i < 128; i++) {
     const int u = i > 88 ? 88 : i;
     const int r = 256 - (u * 256) / 88;
@@ -415,7 +417,7 @@ void update(float dt, const InputFrame& input) {
     nextMajor = t + 26000u + (hashv(1, 9, seedv) % 20000u);
   }
   const int dv = 256 - vq;
-  const int ivl = 500 + ((dv * dv * 6200) >> 16);
+  const int ivl = 700 + ((dv * dv * 5400) >> 16);
   if ((int32_t)(t - nextEv) >= 0) {
     spawn(t, false);
     nextEv = t + (uint32_t)((ivl * (60 + (int)(hashv(evK, 9, seedv) % 80u))) / 100);
@@ -608,7 +610,7 @@ void draw() {
       }
     }
     if (al > 255) al = 255;
-    if (lit > 255) lit = 255;
+    if (lit > 511) lit = 511;
     PXC[y] = xc;
     PHW[y] = hw;
     PIH[y] = hw > 0 ? (16777216 / hw) : 0;
@@ -642,6 +644,9 @@ void draw() {
 
   const int tk = (int32_t)t >> 9;
   const int vu = (int32_t)t >> 5;
+  const int lim = 24 + ((vq * 48) >> 8);
+  const int lr = 14 + ((vq * 10) >> 8);
+  const int nrm = (256 * 256) / (256 - FALL[lim]);
   const int vs = (aq * aq) >> 8;  // the veil comes in with the square of the knob
   for (int y = 0; y < H; y++) {
     int vrow = 0;
@@ -715,9 +720,9 @@ void draw() {
         const int lit = (glow * fl) >> 8;
         const int tex = TEX[((y & 15) << 6) + x];
         const int lt = (lit * tex) >> 8;
-        r = 3 + ((mq * 6) >> 8) + ((lt * 210) >> 8);
-        g = 2 + ((mq * 9) >> 8) + ((lt * 80) >> 8);
-        b = 4 + ((mq * 14) >> 8) + ((lt * 22) >> 8);
+        r = 3 + ((mq * 6) >> 8) + ((lt * 250) >> 8);
+        g = 2 + ((mq * 9) >> 8) + ((lt * 100) >> 8);
+        b = 4 + ((mq * 14) >> 8) + ((lt * 28) >> 8);
         if (y < RIM + 4 && x >= CX - HWD && x <= CX + HWD) {
           const int tp = 40 - 75 + ((glow * 3) >> 3) + ((TEX[(((y + tk) & 15) << 6) + x]) >> 1);
           const int tq = tp > 255 ? 255 : tp;
@@ -782,8 +787,8 @@ void draw() {
               c = c < 0 ? 0 : c > 255 ? 255 : c;
               al = (ea * (40 + ((c * 216) >> 8))) >> 8;
               if (al > 255) al = 255;
-              const int ll = (PLI[y] * (160 + ((256 - uq) >> 1))) >> 8;
-              const int lq = ll > 255 ? 255 : ll;
+              const int ll = (PLI[y] * (110 + (((256 - uq) * 150) >> 8))) >> 8;
+              const int lq = TC[ll > 511 ? 511 : ll];
               const int pr = 14 + ((mq * 40) >> 8) + ((PR[lq] * 230) >> 8);
               const int pg = 12 + ((mq * 48) >> 8) + ((PG[lq] * 230) >> 8);
               const int pb = 16 + ((mq * 64) >> 8) + ((PB[lq] * 230) >> 8);
@@ -798,20 +803,20 @@ void draw() {
             g += (210 * s2) >> 8;
             b += (255 * s2) >> 8;
           }
-          const int ddx = x - CX;
-          if (y > RIM - 14 && ddx > -14 && ddx < 14) {
-            const int d2 = (ddx * ddx + dy * dy) >> 3;
-            if (d2 < 24) {
-              const int fl = ((FALL[d2] - FALL[24]) * 683) >> 8;
-              const int lt = (glow * fl) >> 9;
-              r += (lt * 120) >> 8;
-              g += (lt * 40) >> 8;
-              b += (lt * 8) >> 8;
-            }
+        }
+        // the lit air above the crater, and beside it
+        const int ddx = x - CX;
+        if (y > RIM - lr && ddx > -lr && ddx < lr) {
+          const int d2 = (ddx * ddx + dy * dy) >> 3;
+          if (d2 < lim) {
+            const int fl = ((FALL[d2] - FALL[lim]) * nrm) >> 8;
+            const int lt = (glow * fl) >> 9;
+            r += (lt * 120) >> 8;
+            g += (lt * 40) >> 8;
+            b += (lt * 8) >> 8;
           }
         }
         if (vs > 0) {
-          const int ddx = x - CX;
           const int da = (ddx * ddx + dy * dy) >> 3;
           const int fa = FALL[da > 1399 ? 1399 : da];
           const int la = (((((glow * fa) >> 6) * vs) >> 8) * (96 + vlp)) >> 8;

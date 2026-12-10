@@ -122,6 +122,9 @@ for (let i = 0; i <= 256; i++) {
 // how much of the crater's glow reaches up the plume, Q8, by height
 const PLF = new Int32Array(RIM + 1);
 for (let h = 0; h <= RIM; h++) PLF[h] = Math.floor((256 * 500) / (500 + h * h));
+// how the plume's light climbs the heat palette: a shoulder, so the rows near the vent keep a gradient
+const TC = new Int32Array(512);
+for (let i = 0; i < 512; i++) TC[i] = Math.floor((175 * i) / (i + 90));
 // how far a lava tongue has run of its whole length, Q8, 512 ms a step
 const EASE = new Int32Array(128);
 for (let i = 0; i < 128; i++) {
@@ -382,7 +385,7 @@ export function update(dt, input, params) {
     st.nextMajor = (t + 26000 + (hash(1, 9, st.seed) % 20000)) >>> 0;
   }
   const dv = 256 - st.vq;
-  const ivl = 500 + ((dv * dv * 6200) >> 16);
+  const ivl = 700 + ((dv * dv * 5400) >> 16);
   if (((t - st.nextEv) | 0) >= 0) {
     spawn(st, t, false);
     st.nextEv = (t + (((ivl * (60 + (hash(st.evK, 9, st.seed) % 80))) / 100) | 0)) >>> 0;
@@ -553,7 +556,7 @@ export function draw(display, params) {
       }
     }
     if (al > 255) al = 255;
-    if (lit > 255) lit = 255;
+    if (lit > 511) lit = 511;
     PXC[y] = xc;
     PHW[y] = hw;
     PIH[y] = hw > 0 ? (16777216 / hw) | 0 : 0;
@@ -589,6 +592,10 @@ export function draw(display, params) {
 
   const tk = t >> 9;
   const vu = t >> 5;
+  // the lit air above the crater grows with Vent
+  const lim = 24 + ((vq * 48) >> 8);
+  const lr = 14 + ((vq * 10) >> 8);
+  const nrm = ((256 * 256) / (256 - FALL[lim])) | 0;
   const vs = (aq * aq) >> 8; // the veil comes in with the square of the knob
   for (let y = 0; y < H; y++) {
     // the ash veil, sampled every eighth column and eased between
@@ -666,9 +673,9 @@ export function draw(display, params) {
         const lit = (glow * fl) >> 8;
         const tex = TEX[((y & 15) << 6) + x];
         const lt = (lit * tex) >> 8;
-        r = 3 + ((mq * 6) >> 8) + ((lt * 210) >> 8);
-        g = 2 + ((mq * 9) >> 8) + ((lt * 80) >> 8);
-        b = 4 + ((mq * 14) >> 8) + ((lt * 22) >> 8);
+        r = 3 + ((mq * 6) >> 8) + ((lt * 250) >> 8);
+        g = 2 + ((mq * 9) >> 8) + ((lt * 100) >> 8);
+        b = 4 + ((mq * 14) >> 8) + ((lt * 28) >> 8);
         // the crater floor
         if (y < RIM + 4 && x >= CX - HWD && x <= CX + HWD) {
           const tp = 40 - 75 + ((glow * 3) >> 3) + ((TEX[(((y + tk) & 15) << 6) + x]) >> 1);
@@ -735,8 +742,8 @@ export function draw(display, params) {
               c = c < 0 ? 0 : c > 255 ? 255 : c;
               al = (ea * (40 + ((c * 216) >> 8))) >> 8;
               if (al > 255) al = 255;
-              const ll = (PLI[y] * (160 + ((256 - uq) >> 1))) >> 8;
-              const lq = ll > 255 ? 255 : ll;
+              const ll = (PLI[y] * (110 + (((256 - uq) * 150) >> 8))) >> 8;
+              const lq = TC[ll > 511 ? 511 : ll];
               const pr = 14 + ((mq * 40) >> 8) + ((PR[lq] * 230) >> 8);
               const pg = 12 + ((mq * 48) >> 8) + ((PG[lq] * 230) >> 8);
               const pb = 16 + ((mq * 64) >> 8) + ((PB[lq] * 230) >> 8);
@@ -751,22 +758,21 @@ export function draw(display, params) {
             g += (210 * s2) >> 8;
             b += (255 * s2) >> 8;
           }
-          // the glow in the air above the crater
-          const ddx = x - CX;
-          if (y > RIM - 14 && ddx > -14 && ddx < 14) {
-            const d2 = (ddx * ddx + dy * dy) >> 3;
-            if (d2 < 24) {
-              const fl = ((FALL[d2] - FALL[24]) * 683) >> 8;
-              const lt = (glow * fl) >> 9;
-              r += (lt * 120) >> 8;
-              g += (lt * 40) >> 8;
-              b += (lt * 8) >> 8;
-            }
-          }
         }
         // the ash, lit from the vent, thickest where the veil is
+        const ddx = x - CX;
+        // the glow in the air above the crater
+        if (y > RIM - lr && ddx > -lr && ddx < lr) {
+          const d2 = (ddx * ddx + dy * dy) >> 3;
+          if (d2 < lim) {
+            const fl = ((FALL[d2] - FALL[lim]) * nrm) >> 8;
+            const lt = (glow * fl) >> 9;
+            r += (lt * 120) >> 8;
+            g += (lt * 40) >> 8;
+            b += (lt * 8) >> 8;
+          }
+        }
         if (vs > 0) {
-          const ddx = x - CX;
           const da = (ddx * ddx + dy * dy) >> 3;
           const fa = FALL[da > 1399 ? 1399 : da];
           const la = (((((glow * fa) >> 6) * vs) >> 8) * (96 + vlp)) >> 8;
