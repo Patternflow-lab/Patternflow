@@ -302,8 +302,8 @@ export function draw(display, params) {
     const vg = 5 + ((64 - dm) >> 4);
     for (let x = 0; x < W; x++) {
       rr[x] = 2;
-      gg[x] = vg;
-      bb[x] = 10 + ((64 - dm) >> 3);
+      gg[x] = vg + (al >> 4);
+      bb[x] = 10 + ((64 - dm) >> 3) + (al >> 3);
     }
     for (let i = 0; i < NSN; i++) {
       if (st.snY[i] !== y) continue;
@@ -344,7 +344,8 @@ export function draw(display, params) {
       let hi = ((cxq + hm) >> 8) + 1;
       if (lo < 0) lo = 0;
       if (hi > W - 1) hi = W - 1;
-      const fk = (sheen * br) >> 8;
+      const fg = bhs < 1024 ? 190 + ((bhs * 66) >> 10) : 256 + ((bhs - 1024) >> 3);
+      const fk = (((sheen * br) >> 8) * fg) >> 8;
       const gl = (st.sp[k] * br) >> 8;
       const strie = 256 + (SIN[(y * 91 + (st.ph[o + 2] >>> 22)) & 1023] >> 9);
       let uq = ((lo << 8) + 128 - cxq) * ihm;
@@ -371,7 +372,7 @@ export function draw(display, params) {
         // specks of cold light in the glass when the animal is disturbed
         if (al > 0 && u < 230) {
           const sk = hash(x + y * 64, t >>> 6, sd + r) & 1023;
-          if (sk < (al >> 1)) {
+          if (sk < ((al * 3) >> 2)) {
             const a2 = (br * (90 + (sk & 31) * 4)) >> 8;
             rr[x] += (a2 * 20) >> 8;
             gg[x] += (a2 * 230) >> 8;
@@ -405,10 +406,10 @@ export function draw(display, params) {
       const f2 = (f1 * f1) >> 8;
       const f4 = (f2 * f2) >> 8;
       const bw = bhs > 1023 ? 256 : bhs >> 2; // 0..256
-      const gain = 256 + (bhs > 1024 ? (bhs - 1024) >> 3 : 0);
+      const gain = bhs < 1024 ? 110 + ((bhs * 146) >> 10) : 256 + (((bhs - 1024) * 184) >> 10);
       const flv = 70 + ((((f4 * (256 - bw)) + (f1 * bw)) * 185) >> 16);
       const amp = (((((((flv * (200 + (sheen >> 1))) >> 8) * br) >> 8) * pm) >> 8) * gain) >> 8;
-      const lc = 250 + ((aslope * 3) >> 3) + far * 160;
+      const lc = 250 + ((aslope * 3) >> 3) + far * 160 + (bhs > 1024 ? (bhs - 1024) >> 3 : 0);
       stroke(xa, lc, cr, cg, cb2, amp);
       stroke(xa, 200, 210, 215, 255, ((sheen * br) >> 8) >> 2);
       if (far === 0) {
