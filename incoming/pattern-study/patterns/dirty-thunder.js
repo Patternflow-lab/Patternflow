@@ -113,6 +113,9 @@ for (let ri = 0; ri < 64; ri++) {
   TG[ri] = 70 + ((nz * 186) >> 8);
   NZT[ri] = nz;
 }
+// the widest a billow's disc reaches on a row, in the units of its coordinates, by what is left of 5600 after the row's own
+const SQT = new Uint8Array(5601);
+for (let v = 0; v <= 5600; v++) SQT[v] = isqrt(v);
 // grain that roughens the edge of a billow: a 32 by 32 tile of three-octave value noise, wrapped
 const GR = new Uint8Array(1024);
 {
@@ -282,6 +285,7 @@ const LPS = new Int32Array(NB * 4);
 const BUF = new Int16Array(NPX * 3);
 const BIM = new Uint8Array(NPX);
 const COV = new Uint8Array(NPX);
+const ACC = new Int16Array(NPX * 3);
 
 function newState() {
   return {
@@ -639,14 +643,13 @@ export function draw(display, params) {
   const flg = (fg * FCg) >> 8;
   const flb = (fg * FCb) >> 8;
   const sh = (t >> 6) | 0;
-  // a quarter of the rows are painted anew each frame; the rest keep what they had
+  // a quarter of the LEDs are painted anew each frame, one in four of a 2 by 2 lattice
+  // whose odd rows lean by one; the rest keep what they had. The first frame paints all.
   const full = st.fr === 0;
   const ph = st.fr & 3;
-  const ys = full ? 1 : 4;
-  for (let y = full ? 0 : ph; y < H; y += ys) {
-    BUF.fill(0, y * W * 3, (y + 1) * W * 3);
-    COV.fill(0, y * W, (y + 1) * W);
-  }
+  const ry = ph >> 1;
+  const cp = ph & 1;
+  const ys = full ? 1 : 2;
   // the billows, nearest first: a pixel that is nearly covered is left alone
   const u = st.vS + 1024;
   void u;
@@ -715,11 +718,16 @@ export function draw(display, params) {
     const xb = Math.min(W - 1, cx + rpx);
     const ox = LOX[i];
     const oy = LOY[i];
-    for (let y = full ? ya : ya + ((ph - ya) & 3); y <= yb; y += ys) {
+    for (let y = full ? ya : ya + ((ry - ya) & 1); y <= yb; y += ys) {
       const vq = (((y * 256 + 128 - LY[i]) * KV) >> 16) | 0;
+      const rem = 5600 - vq * vq;
+      if (rem < 0) continue;
+      const dxq = (((SQT[rem] + 2) * rl) >> 6) + 256;
+      const xlo = Math.max(xa, (LX[i] - dxq - 128) >> 8);
+      const xhi = Math.min(xb, (LX[i] + dxq - 128) >> 8);
       const gy = (((vq >> 2) + oy) & 31) << 5;
       const row = y * W;
-      for (let x = xa; x <= xb; x++) {
+      for (let x = full ? xlo : xlo + ((cp - (y >> 1) - xlo) & 1); x <= xhi; x += ys) {
         const cv = COV[row + x];
         if (cv >= 228) continue;
         const uq = (((x * 256 + 128 - LX[i]) * KQ) >> 16) | 0;
@@ -748,60 +756,67 @@ export function draw(display, params) {
         const cb = cl255(AMb + ((lbm * fmB) >> 8) + ((tgm * (ffB + hoB)) >> 8) + ((mom * 104) >> 8));
         const w = (a * (256 - cv)) >> 8;
         const k = (row + x) * 3;
-        BUF[k] += (cr * w) >> 8;
-        BUF[k + 1] += (cg * w) >> 8;
-        BUF[k + 2] += (cb * w) >> 8;
+        ACC[k] += (cr * w) >> 8;
+        ACC[k + 1] += (cg * w) >> 8;
+        ACC[k + 2] += (cb * w) >> 8;
         COV[row + x] = cv + w;
       }
     }
   }
   for (let s = 0; s < NST; s++) {
     const i = STY[s] * W + STX[s];
-    if (STY[s] >= TOP[STX[s]] || (!full && (STY[s] & 3) !== ph)) continue;
+    if (STY[s] >= TOP[STX[s]] || (!full && (((STY[s] & 1) << 1) | ((STX[s] + (STY[s] >> 1)) & 1)) !== ph)) continue;
     const c = STCOL[STC[s]];
     const tw = 200 + ((SIN[(phase(t, 1561 + s * 211) + s * 37) & 1023] * 55) >> 14);
     const bb = (STB[s] * tw) >> 8;
     const wv = 256 - COV[i];
-    BUF[i * 3] += (((c[0] * bb) >> 8) * wv) >> 8;
-    BUF[i * 3 + 1] += (((c[1] * bb) >> 8) * wv) >> 8;
-    BUF[i * 3 + 2] += (((c[2] * bb) >> 8) * wv) >> 8;
+    ACC[i * 3] += (((c[0] * bb) >> 8) * wv) >> 8;
+    ACC[i * 3 + 1] += (((c[1] * bb) >> 8) * wv) >> 8;
+    ACC[i * 3 + 2] += (((c[2] * bb) >> 8) * wv) >> 8;
   }
-  for (let y = full ? 0 : ph; y < H; y += ys) {
+  for (let y = full ? 0 : ry; y < H; y += ys) {
     const sr = SKYR[y] + ((flr * (y + 30)) >> 9);
     const sg = SKYG[y] + ((flg * (y + 30)) >> 9);
     const sb = SKYB[y] + ((flb * (y + 30)) >> 9);
-    for (let x = 0; x < W; x++) {
+    for (let x = full ? 0 : (cp - (y >> 1)) & 1; x < W; x += ys) {
       const i = y * W + x;
       const k = i * 3;
       const hm = HM[i];
-      const wv = 256 - COV[i];
+      let r;
+      let g;
+      let b;
       if (y < TOP[x]) {
         const mn = MOONM[i];
-        BUF[k] += ((sr + ((hm * hsR) >> 8) + ((mn * 215) >> 8)) * wv) >> 8;
-        BUF[k + 1] += ((sg + ((hm * hsG) >> 8) + ((mn * 225) >> 8)) * wv) >> 8;
-        BUF[k + 2] += ((sb + ((hm * hsB) >> 8) + ((mn * 250) >> 8)) * wv) >> 8;
+        r = sr + ((hm * hsR) >> 8) + ((mn * 215) >> 8);
+        g = sg + ((hm * hsG) >> 8) + ((mn * 225) >> 8);
+        b = sb + ((hm * hsB) >> 8) + ((mn * 250) >> 8);
       } else if (y < SEA) {
         const lv = LV[i];
-        let r = 5 + ((hm * hlR) >> 8) + (flr >> 2);
-        let g = 4 + ((hm * hlG) >> 8) + (flg >> 2);
-        let b = 6 + ((hm * hlB) >> 8) + (flb >> 2);
+        r = 5 + ((hm * hlR) >> 8) + (flr >> 2);
+        g = 4 + ((hm * hlG) >> 8) + (flg >> 2);
+        b = 6 + ((hm * hlB) >> 8) + (flb >> 2);
         if (lv !== 0) {
           const fl = (lv * (170 + (hash(i, sh >> 2, 3) & 85)) * mg) >> 16;
           r += (fl * 255) >> 8;
           g += (fl * 90) >> 8;
           b += (fl * 14) >> 8;
         }
-        BUF[k] += (r * wv) >> 8;
-        BUF[k + 1] += (g * wv) >> 8;
-        BUF[k + 2] += (b * wv) >> 8;
       } else {
         const ax = x < VX ? VX - x : x - VX;
         const rp = hash(y, (x + (sh >> 1)) >> 1, 9) & 255;
         const rf = (RF[ax > 31 ? 31 : ax] * (110 + rp) * mg) >> 16;
-        BUF[k] += ((2 + ((rf * MCr) >> 8) + (flr >> 3)) * wv) >> 8;
-        BUF[k + 1] += ((4 + ((rf * MCg) >> 8) + (flg >> 3)) * wv) >> 8;
-        BUF[k + 2] += ((11 + ((rf * MCb) >> 8) + (flb >> 3)) * wv) >> 8;
+        r = 2 + ((rf * MCr) >> 8) + (flr >> 3);
+        g = 4 + ((rf * MCg) >> 8) + (flg >> 3);
+        b = 11 + ((rf * MCb) >> 8) + (flb >> 3);
       }
+      const wv = 256 - COV[i];
+      BUF[k] = ACC[k] + ((r * wv) >> 8);
+      BUF[k + 1] = ACC[k + 1] + ((g * wv) >> 8);
+      BUF[k + 2] = ACC[k + 2] + ((b * wv) >> 8);
+      ACC[k] = 0;
+      ACC[k + 1] = 0;
+      ACC[k + 2] = 0;
+      COV[i] = 0;
     }
   }
   // the crater
@@ -809,11 +824,11 @@ export function draw(display, params) {
     const vg = (((70 + ((mg * 185) >> 8)) * (200 + (hash((t >> 5) | 0, 3, 5) & 55))) >> 8) | 0;
     for (let dy = -9; dy <= 9; dy++) {
       const y = VY + 1 + dy;
-      if (!full && (y & 3) !== ph) continue;
       for (let dx = -12; dx <= 12; dx++) {
         const x = VX + dx;
         const q = (dx * dx * 3 + dy * dy * 4) >> 2;
         if (q > 63) continue;
+        if (!full && (((y & 1) << 1) | ((x + (y >> 1)) & 1)) !== ph) continue;
         const v = (VGT[q] * vg) >> 8;
         const k = (y * W + x) * 3;
         BUF[k] += (v * (MCr + 40 > 255 ? 255 : MCr + 40)) >> 8;
@@ -887,7 +902,7 @@ export function draw(display, params) {
           b += lcol(v, FCb);
         }
       }
-      display.setPixel(x, y, r > 255 ? 255 : r < 0 ? 0 : r, g > 255 ? 255 : g < 0 ? 0 : g, b > 255 ? 255 : b < 0 ? 0 : b);
+      display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
     }
   }
   st.fr++;

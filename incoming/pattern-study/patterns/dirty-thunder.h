@@ -130,6 +130,7 @@ static inline int cl255(int v) {
 
 // tables
 static int AT[64], TG[64], NZT[64];
+static uint8_t SQT[5601];
 static uint8_t GR[1024];
 static int BT[128], FALL[64], MAGF[128], HEAT[256], HALO[256], VGT[64], RF[32];
 static int TOP[W];
@@ -141,6 +142,7 @@ static uint8_t* LV = nullptr;    // lava on the face of the cone
 static uint8_t* MOONM = nullptr;  // the moon and its haze
 static int16_t* BUF = nullptr;   // the frame, three channels, before it is clamped
 static uint8_t* BIM = nullptr;   // the brightest bolt value at each LED
+static int16_t* ACC = nullptr;   // the billows' light before the sky behind them is added
 static uint8_t* COV = nullptr;   // how much of each LED the billows already cover, 0 to 255
 static bool tabled = false;
 
@@ -184,6 +186,7 @@ static void buildTables() {
     TG[ri] = 70 + ((nz * 186) >> 8);
     NZT[ri] = nz;
   }
+  for (int v = 0; v <= 5600; v++) SQT[v] = (uint8_t)isqrt(v);
   {
     static int tmp[1024];
     int mn = 255;
@@ -531,11 +534,13 @@ void setup() {
   if (!BUF) BUF = (int16_t*)PFMem::alloc((size_t)NPX * 3 * 2);
   if (!BIM) BIM = (uint8_t*)PFMem::alloc((size_t)NPX);
   if (!COV) COV = (uint8_t*)PFMem::alloc((size_t)NPX);
-  if (!HM || !LV || !MOONM || !BUF || !BIM || !COV) return;
+  if (!ACC) ACC = (int16_t*)PFMem::alloc((size_t)NPX * 3 * 2);
+  if (!HM || !LV || !MOONM || !BUF || !BIM || !COV || !ACC) return;
   buildTables();
   if (!tabled) return;
   memset(BIM, 0, NPX);
   memset(COV, 0, NPX);
+  memset(ACC, 0, (size_t)NPX * 3 * 2);
   rs = esp_random() | 1u;
   for (int i = 0; i < 8; i++) rnd();
   tms = 30000u + (rnd() & 8191u);
@@ -637,14 +642,13 @@ void draw() {
   const int flg = (fg * FCg) >> 8;
   const int flb = (fg * FCb) >> 8;
   const int sh = (int)(t >> 6);
-  // a quarter of the rows are painted anew each frame; the rest keep what they had
+  // a quarter of the LEDs are painted anew each frame, one in four of a 2 by 2 lattice
+  // whose odd rows lean by one; the rest keep what they had. The first frame paints all.
   const bool full = fr == 0;
   const int ph = fr & 3;
-  const int ys = full ? 1 : 4;
-  for (int y = full ? 0 : ph; y < H; y += ys) {
-    memset(BUF + y * W * 3, 0, (size_t)W * 3 * 2);
-    memset(COV + y * W, 0, (size_t)W);
-  }
+  const int ry = ph >> 1;
+  const int cp = ph & 1;
+  const int ys = full ? 1 : 2;
   // the billows, nearest first: a pixel that is nearly covered is left alone
   const int amp = (cS * 60) >> 12;
   for (int j = NL - 1; j >= 0; j--) {
@@ -710,11 +714,16 @@ void draw() {
     const int xb = cx + rpx < W - 1 ? cx + rpx : W - 1;
     const int ox = LOX[i];
     const int oy = LOY[i];
-    for (int y = full ? ya : ya + ((ph - ya) & 3); y <= yb; y += ys) {
+    for (int y = full ? ya : ya + ((ry - ya) & 1); y <= yb; y += ys) {
       const int vq = ((y * 256 + 128 - LY[i]) * KV) >> 16;
+      const int rem = 5600 - vq * vq;
+      if (rem < 0) continue;
+      const int dxq = (((SQT[rem] + 2) * rl) >> 6) + 256;
+      const int xlo = xa > ((LX[i] - dxq - 128) >> 8) ? xa : ((LX[i] - dxq - 128) >> 8);
+      const int xhi = xb < ((LX[i] + dxq - 128) >> 8) ? xb : ((LX[i] + dxq - 128) >> 8);
       const int gy = (((vq >> 2) + oy) & 31) << 5;
       const int row = y * W;
-      for (int x = xa; x <= xb; x++) {
+      for (int x = full ? xlo : xlo + ((cp - (y >> 1) - xlo) & 1); x <= xhi; x += ys) {
         const int cv = COV[row + x];
         if (cv >= 228) continue;
         const int uq = ((x * 256 + 128 - LX[i]) * KQ) >> 16;
@@ -743,60 +752,65 @@ void draw() {
         const int cb = cl255(AMb + ((lbm * fmB) >> 8) + ((tgm * (ffB + hoB)) >> 8) + ((mom * 104) >> 8));
         const int w = (a * (256 - cv)) >> 8;
         const int k = (row + x) * 3;
-        BUF[k] += (int16_t)((cr * w) >> 8);
-        BUF[k + 1] += (int16_t)((cg * w) >> 8);
-        BUF[k + 2] += (int16_t)((cb * w) >> 8);
+        ACC[k] += (int16_t)((cr * w) >> 8);
+        ACC[k + 1] += (int16_t)((cg * w) >> 8);
+        ACC[k + 2] += (int16_t)((cb * w) >> 8);
         COV[row + x] = (uint8_t)(cv + w);
       }
     }
   }
   for (int s = 0; s < NST; s++) {
     const int i = STY[s] * W + STX[s];
-    if (STY[s] >= TOP[STX[s]] || (!full && (STY[s] & 3) != ph)) continue;
+    if (STY[s] >= TOP[STX[s]] || (!full && (((STY[s] & 1) << 1) | ((STX[s] + (STY[s] >> 1)) & 1)) != ph)) continue;
     const int* c = STCOL[STC[s]];
     const int tw2 = 200 + ((SIN[(phase(t, (uint32_t)(1561 + s * 211)) + s * 37) & 1023] * 55) >> 14);
     const int bb = (STB[s] * tw2) >> 8;
     const int wv = 256 - COV[i];
-    BUF[i * 3] += (int16_t)((((c[0] * bb) >> 8) * wv) >> 8);
-    BUF[i * 3 + 1] += (int16_t)((((c[1] * bb) >> 8) * wv) >> 8);
-    BUF[i * 3 + 2] += (int16_t)((((c[2] * bb) >> 8) * wv) >> 8);
+    ACC[i * 3] += (int16_t)((((c[0] * bb) >> 8) * wv) >> 8);
+    ACC[i * 3 + 1] += (int16_t)((((c[1] * bb) >> 8) * wv) >> 8);
+    ACC[i * 3 + 2] += (int16_t)((((c[2] * bb) >> 8) * wv) >> 8);
   }
-  for (int y = full ? 0 : ph; y < H; y += ys) {
+  for (int y = full ? 0 : ry; y < H; y += ys) {
     const int sr = SKYR[y] + ((flr * (y + 30)) >> 9);
     const int sg = SKYG[y] + ((flg * (y + 30)) >> 9);
     const int sb = SKYB[y] + ((flb * (y + 30)) >> 9);
-    for (int x = 0; x < W; x++) {
+    for (int x = full ? 0 : (cp - (y >> 1)) & 1; x < W; x += ys) {
       const int i = y * W + x;
       const int k = i * 3;
       const int hm = HM[i];
-      const int wv = 256 - COV[i];
+      int r, g, b;
       if (y < TOP[x]) {
         const int mn = MOONM[i];
-        BUF[k] += (int16_t)(((sr + ((hm * hsR) >> 8) + ((mn * 215) >> 8)) * wv) >> 8);
-        BUF[k + 1] += (int16_t)(((sg + ((hm * hsG) >> 8) + ((mn * 225) >> 8)) * wv) >> 8);
-        BUF[k + 2] += (int16_t)(((sb + ((hm * hsB) >> 8) + ((mn * 250) >> 8)) * wv) >> 8);
+        r = sr + ((hm * hsR) >> 8) + ((mn * 215) >> 8);
+        g = sg + ((hm * hsG) >> 8) + ((mn * 225) >> 8);
+        b = sb + ((hm * hsB) >> 8) + ((mn * 250) >> 8);
       } else if (y < SEA) {
         const int lv = LV[i];
-        int r = 5 + ((hm * hlR) >> 8) + (flr >> 2);
-        int g = 4 + ((hm * hlG) >> 8) + (flg >> 2);
-        int b = 6 + ((hm * hlB) >> 8) + (flb >> 2);
+        r = 5 + ((hm * hlR) >> 8) + (flr >> 2);
+        g = 4 + ((hm * hlG) >> 8) + (flg >> 2);
+        b = 6 + ((hm * hlB) >> 8) + (flb >> 2);
         if (lv != 0) {
           const int fl = (lv * (170 + (int)(hashv(i, sh >> 2, 3) & 85u)) * mg) >> 16;
           r += (fl * 255) >> 8;
           g += (fl * 90) >> 8;
           b += (fl * 14) >> 8;
         }
-        BUF[k] += (int16_t)((r * wv) >> 8);
-        BUF[k + 1] += (int16_t)((g * wv) >> 8);
-        BUF[k + 2] += (int16_t)((b * wv) >> 8);
       } else {
         const int ax = x < VX ? VX - x : x - VX;
         const int rp = (int)(hashv(y, (x + (sh >> 1)) >> 1, 9) & 255u);
         const int rf = (RF[ax > 31 ? 31 : ax] * (110 + rp) * mg) >> 16;
-        BUF[k] += (int16_t)(((2 + ((rf * MCr) >> 8) + (flr >> 3)) * wv) >> 8);
-        BUF[k + 1] += (int16_t)(((4 + ((rf * MCg) >> 8) + (flg >> 3)) * wv) >> 8);
-        BUF[k + 2] += (int16_t)(((11 + ((rf * MCb) >> 8) + (flb >> 3)) * wv) >> 8);
+        r = 2 + ((rf * MCr) >> 8) + (flr >> 3);
+        g = 4 + ((rf * MCg) >> 8) + (flg >> 3);
+        b = 11 + ((rf * MCb) >> 8) + (flb >> 3);
       }
+      const int wv = 256 - COV[i];
+      BUF[k] = (int16_t)(ACC[k] + ((r * wv) >> 8));
+      BUF[k + 1] = (int16_t)(ACC[k + 1] + ((g * wv) >> 8));
+      BUF[k + 2] = (int16_t)(ACC[k + 2] + ((b * wv) >> 8));
+      ACC[k] = 0;
+      ACC[k + 1] = 0;
+      ACC[k + 2] = 0;
+      COV[i] = 0;
     }
   }
   // the crater
@@ -804,11 +818,11 @@ void draw() {
     const int vg = ((70 + ((mg * 185) >> 8)) * (200 + (int)(hashv((int)(t >> 5), 3, 5) & 55u))) >> 8;
     for (int dy = -9; dy <= 9; dy++) {
       const int y = VY + 1 + dy;
-      if (!full && (y & 3) != ph) continue;
       for (int dx = -12; dx <= 12; dx++) {
         const int x = VX + dx;
         const int q = (dx * dx * 3 + dy * dy * 4) >> 2;
         if (q > 63) continue;
+        if (!full && (((y & 1) << 1) | ((x + (y >> 1)) & 1)) != ph) continue;
         const int v = (VGT[q] * vg) >> 8;
         const int k = (y * W + x) * 3;
         BUF[k] += (int16_t)((v * (MCr + 40 > 255 ? 255 : MCr + 40)) >> 8);
@@ -884,7 +898,7 @@ void draw() {
           b += lcol(v, FCb);
         }
       }
-      PFCanvas::setPixel(x, y, (uint8_t)(r > 255 ? 255 : r < 0 ? 0 : r), (uint8_t)(g > 255 ? 255 : g < 0 ? 0 : g), (uint8_t)(b > 255 ? 255 : b < 0 ? 0 : b));
+      PFCanvas::setPixel(x, y, (uint8_t)(r > 255 ? 255 : r), (uint8_t)(g > 255 ? 255 : g), (uint8_t)(b > 255 ? 255 : b));
     }
   }
   fr++;
