@@ -94,7 +94,7 @@ const rr = (n) => rnd() % n;
 // the ice clouds' lobe and how much a ray shows
 const COSB = new Int32Array(NB);
 const MS = new Int32Array(NB);
-const PI = new Int32Array(NB);
+const ICE = new Int32Array(NB);
 const RF = new Int32Array(NB);
 for (let b = 0; b < NB; b++) {
   // the bin's middle is r^2 = 2^((8b+4)/256) in Q4 LED^2, the angle r/2 degrees, 1.4222 sine steps a LED
@@ -102,7 +102,7 @@ for (let b = 0; b < NB; b++) {
   const c = sinq4(4096 - th);
   COSB[b] = c;
   MS[b] = lin(lhg(8192, c), 10);
-  PI[b] = (lin(lhg(26214, c), 10) * 3 + lin(lhg(9830, c), 10)) >> 2;
+  ICE[b] = (lin(lhg(26214, c), 10) * 3 + lin(lhg(9830, c), 10)) >> 2;
   const r = lin(b * 4 + 2 - 512, 4); // the distance in LEDs, Q4
   let f = r < 80 ? 0 : r < 256 ? ((r - 80) * 255) / 176 | 0 : 255;
   if (r > 640) f = r > 1760 ? 0 : (f * (1760 - r)) / 1120 | 0;
@@ -749,7 +749,7 @@ export function draw(display, params) {
           if (c > 0) {
             if (c > 255) c = 255;
             c = (c * hw) >> 8;
-            const lit = PI[b];
+            const lit = ICE[b];
             r += (c * ((lit * st.clR) >> 12)) >> 8;
             g += (c * ((lit * st.clG) >> 12)) >> 8;
             bl += (c * ((lit * st.clB) >> 12)) >> 8;
