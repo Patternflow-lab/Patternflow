@@ -234,12 +234,12 @@ static void qStep() {
   flP++;
   if (flP >= 4) {
     fl0 = fl1;
-    fl1 = rr(481) - 240;
+    fl1 = rr(321) - 160;
     flP = 0;
   }
   const int fl = fl0 + (((fl1 - fl0) * flP) >> 2);
   if (nt >= spN) {
-    spA = 300 + rr(300);
+    spA = 480 + rr(320);
     spN = nt + 100 + rr(300);
   } else spA = (spA * 3) >> 2;
   if (nt >= obN) {
@@ -348,7 +348,7 @@ static void buildDust() {
           const int wi = (lb - lbLo) >> 4;
           if (wi >= 0 && wi < NLF) {
             DT[p] = (uint16_t)(lin(ltb, 4) | ((7 - (wi * 8) / NLF) << 12));
-            DL[p] = (int16_t)(LFT[wi] - ((lx * 3) >> 1) - 2 * lts + 4500);
+            DL[p] = (int16_t)(LFT[wi] - ((lx * 3) >> 1) - 2 * lts + 4300);
           }
         }
       }

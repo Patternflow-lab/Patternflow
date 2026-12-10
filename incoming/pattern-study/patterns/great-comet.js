@@ -216,12 +216,12 @@ function qStep(st) {
   st.flP++;
   if (st.flP >= 4) {
     st.fl0 = st.fl1;
-    st.fl1 = rr(481) - 240;
+    st.fl1 = rr(321) - 160;
     st.flP = 0;
   }
   const fl = st.fl0 + (((st.fl1 - st.fl0) * st.flP) >> 2);
   if (st.nt >= st.spN) {
-    st.spA = 300 + rr(300);
+    st.spA = 480 + rr(320);
     st.spN = st.nt + 100 + rr(300);
   } else st.spA = (st.spA * 3) >> 2;
   if (st.nt >= st.obN) {
@@ -337,7 +337,7 @@ function buildDust(st) {
           const wi = (lb - st.lbLo) >> 4;
           if (wi >= 0 && wi < NLF) {
             DT[p] = lin(ltb, 4) | ((7 - ((wi * 8) / NLF | 0)) << 12);
-            DL[p] = LFT[wi] - ((lx * 3) >> 1) - 2 * lts + 4500;
+            DL[p] = LFT[wi] - ((lx * 3) >> 1) - 2 * lts + 4300;
           }
         }
       }
