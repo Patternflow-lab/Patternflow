@@ -561,8 +561,8 @@ void update(float dt, const InputFrame& input) {
   }
   thr = 96 - ((k3s * 84) >> 12);
   if (thr > 255) thr = 255;
-  gain = k3s <= -4000 ? 0 : 2;
-  rays = gain > 0 ? 56 + ((k3s * 30) >> 12) : 0;
+  gain = k3s <= -4000 ? 0 : k3s <= 0 ? 2 : 2 + ((k3s * 2) >> 12);
+  rays = gain > 0 ? 56 + ((k3s * 48) >> 12) : 0;
   const int su = (int)(scroll >> 8);
   for (int i = 0; i < 512; i++) RAW[i] = 0;
   for (int k = 0; k < 3; k++) {
