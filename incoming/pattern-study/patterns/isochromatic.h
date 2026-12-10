@@ -61,6 +61,8 @@ int32_t CRE[256];    // how the plastic creeps back after a slide, Q8, 16 ms a s
 int32_t REL[320];    // a clamp's let-go and tightening, Q8, 16 ms a step
 static const int BRATE[NL] = {9873, 7421, 12011, 8317, 6803, 10459, 7919, 11273};
 static const int BPH[NL] = {0, 311, 702, 119, 512, 901, 233, 620};
+static const int ERATE[NL] = {1428, 1100, 945, 1266, 808, 1002, 1137, 849};  // the slow swell each clamp's breathing rides, 47 to 83 s a turn
+static const int EPH[NL] = {410, 85, 770, 230, 620, 5, 950, 505};
 static const int EDGE[NL] = {0, 1, 2, 3, 0, 1, 2, 3};  // top, bottom, left, right
 static const int LEN[NL] = {64, 64, 128, 128, 64, 64, 128, 128};
 static const int POS0[NL] = {22, 41, 50, 78, 48, 13, 100, 26};
@@ -335,7 +337,9 @@ void update(float dt, const InputFrame& input) {
       amp[i] = 0;
       continue;
     }
-    int m = 256 + ((SIN[(((t * (uint32_t)BRATE[i]) >> 16) + (uint32_t)BPH[i]) & 1023u] * 88) >> 14);
+    // the breathing swells and slackens on a slower clock, so the rings sometimes all but rest
+    const int swell = 96 + (((SIN[(((t * (uint32_t)ERATE[i]) >> 16) + (uint32_t)EPH[i]) & 1023u] + 16384) * 160) >> 15);
+    int m = 256 + ((SIN[(((t * (uint32_t)BRATE[i]) >> 16) + (uint32_t)BPH[i]) & 1023u] * ((88 * swell) >> 8)) >> 14);
     if (hop[i]) {
       const uint32_t age = t - h0[i];
       const uint32_t hdu = (uint32_t)hd[i];

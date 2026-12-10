@@ -82,6 +82,8 @@ const CRE = new Int32Array(256); // how the plastic creeps back after a slide, Q
 const REL = new Int32Array(320); // a clamp's let-go and tightening, Q8, 16 ms a step
 const BRATE = [9873, 7421, 12011, 8317, 6803, 10459, 7919, 11273];
 const BPH = [0, 311, 702, 119, 512, 901, 233, 620];
+const ERATE = [1428, 1100, 945, 1266, 808, 1002, 1137, 849]; // the slow swell each clamp's breathing rides, 47 to 83 s a turn
+const EPH = [410, 85, 770, 230, 620, 5, 950, 505];
 const EDGE = [0, 1, 2, 3, 0, 1, 2, 3]; // top, bottom, left, right
 const LEN = [64, 64, 128, 128, 64, 64, 128, 128];
 const POS0 = [22, 41, 50, 78, 48, 13, 100, 26];
@@ -303,7 +305,9 @@ export function update(dt, input, params) {
       st.amp[i] = 0;
       continue;
     }
-    let m = 256 + ((SIN[(((Math.imul(t, BRATE[i]) >>> 16) + BPH[i]) & 1023)] * 88) >> 14);
+    // the breathing swells and slackens on a slower clock, so the rings sometimes all but rest
+    const swell = 96 + (((SIN[(((Math.imul(t, ERATE[i]) >>> 16) + EPH[i]) & 1023)] + 16384) * 160) >> 15);
+    let m = 256 + ((SIN[(((Math.imul(t, BRATE[i]) >>> 16) + BPH[i]) & 1023)] * ((88 * swell) >> 8)) >> 14);
     if (st.hop[i]) {
       const age = (t - st.h0[i]) >>> 0;
       const hd = st.hd[i];
