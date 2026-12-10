@@ -22,10 +22,12 @@ const R8 = 176; // the planet's radius in eighths of an LED
 const R2 = R8 * R8;
 const NIDX = 2048;
 const IMIN = 140;
-const IMAX = 1100;
+const IMAX = 1010;
 const NTX = 64; // radial rows of the ring texture
 const NCL = 8; // clouds kept: spokes and impacts
 const LAYT = 24000; // life of one texture layer, ms
+const HZ = 660; // from here out only the thin E and G ring haze is left, drawn without texture
+const NCM = 128; // buckets of eight in the radial map of where the clouds are
 const RSEED = 4417;
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
@@ -93,14 +95,17 @@ const ATN = new Int32Array(257);
     ATN[q] = k;
   }
 })();
+// the reciprocal of a whole number in Q24, so that a ratio is one multiply
+const RCP = new Int32Array(520);
+for (let i = 1; i < 520; i++) RCP[i] = Math.floor(16777216 / i);
 // the angle of (u, v) in steps of a 1024 turn
 function atan2q(v, u) {
   const ax = u < 0 ? -u : u;
   const ay = v < 0 ? -v : v;
   if (ax === 0 && ay === 0) return 0;
   let a;
-  if (ay <= ax) a = ATN[((ay << 8) / ax) | 0];
-  else a = 256 - ATN[((ax << 8) / ay) | 0];
+  if (ay <= ax) a = ATN[(ay * RCP[ax]) >> 16];
+  else a = 256 - ATN[(ax * RCP[ay]) >> 16];
   if (u < 0) a = 512 - a;
   if (v < 0) a = 1024 - a;
   return a & 1023;
@@ -319,8 +324,8 @@ function newState() {
     // per frame, from update
     zm: 256, sT: 0, cT: 0, cR: 0, sR: 0, inv: 0, ob: 256, rmaxb: 0, sA: 0, cA: 0, cP: 0, sP: 0, aS: 0, bS: 0, sc: 0, gain: 256,
     cx8: 256, cy8: 512,
-    age0: 0, age1: 0, w0: 256, w1: 0, to0: 0, to1: 0, ro0: 0, ro1: 0,
-    om: new Int32Array(NTX), ph1: 0, ph2: 0, ph3: 0,
+    w0: 256, w1: 0, to0: 0, to1: 0, ro0: 0, ro1: 0,
+    om: new Int32Array(NTX), s0: new Int32Array(NTX), s1: new Int32Array(NTX), b0: new Int32Array(NTX), b1: new Int32Array(NTX), cm: new Uint8Array(NCM), ph1: 0, ph2: 0, ph3: 0,
     mth: new Int32Array(3), mx: new Int32Array(3), my: new Int32Array(3), mv: new Int32Array(3),
   };
 }
@@ -365,11 +370,19 @@ function pickEpoch(st) {
   st.tdR = (((h >>> 8) & 255) - 128) * 110;
   st.tdA = (((h >>> 16) & 255) - 128) * 60;
   st.tpsi = st.tpsi + ((((h >>> 24) & 255) - 128) * 1100);
+  // a whole number of turns changes nothing but keeps the sums small
+  if (st.tpsi >= 524288 && st.psi >= 524288) {
+    st.tpsi -= 524288;
+    st.psi -= 524288;
+  } else if (st.tpsi < -524288 && st.psi < -524288) {
+    st.tpsi += 524288;
+    st.psi += 524288;
+  }
   const h2 = hash(st.ep, 78, st.seed);
-  st.tdcx = ((h2 & 255) - 128) * 6;
-  st.tdcy = (((h2 >>> 8) & 255) - 128) * 6;
-  st.tdz = (((h2 >>> 16) & 255) - 128) * 40 >> 7;
-  st.tdx = (((h2 >>> 24) & 255) - 128) * 38 >> 7;
+  st.tdcx = ((h2 & 255) - 128) * 12;
+  st.tdcy = (((h2 >>> 8) & 255) - 128) * 12;
+  st.tdz = (((h2 >>> 16) & 255) - 128) * 56 >> 7;
+  st.tdx = (((h2 >>> 24) & 255) - 128) * 90 >> 7;
 }
 
 export function update(dt, input, params) {
@@ -436,7 +449,7 @@ export function update(dt, input, params) {
     st.nextCl = (t + 2500 + (h % 6000)) >>> 0;
   }
   // the camera: tilt, roll and the Sun's phase and bearing
-  let tA = 2200 + (((st.k1s + 4096) * 25500) >> 13) + st.dT; // 3 to 38 degrees
+  let tA = 2200 + (((st.k1s + 4096) * 19500) >> 13) + st.dT; // 3 to 30 degrees
   if (tA < 1500) tA = 1500;
   const rA = 65536 + (((st.k4s * 40000) >> 12)) + st.dR; // roll about the vertical
   let aA = 1500 + st.k2s * 7 + st.dA; // 2 to 41 degrees
@@ -472,8 +485,6 @@ export function update(dt, input, params) {
   const a1 = (t + LAYT / 2) % LAYT;
   const n0 = Math.floor(t / LAYT);
   const n1 = Math.floor((t + LAYT / 2) / LAYT);
-  st.age0 = a0;
-  st.age1 = a1;
   st.w0 = (16384 - SIN[((((a0 * 699) >> 14) + 256) & 1023)]) >> 7;
   st.w1 = 256 - st.w0;
   const h0 = hash(n0, 3, st.seed);
@@ -482,7 +493,14 @@ export function update(dt, input, params) {
   st.ro0 = (h0 >>> 10) & 63;
   st.to1 = h1 & 1023;
   st.ro1 = (h1 >>> 10) & 63;
-  for (let k = 0; k < NTX; k++) st.om[k] = OMQ[k];
+  // how far each radial row of texture has sheared, with the layer's own offset, for the streaks (s) and the blotches (b)
+  for (let k = 0; k < NTX; k++) {
+    st.om[k] = OMQ[k];
+    st.s0[k] = ((OMQ[k] * a0) >> 20) + st.to0;
+    st.s1[k] = ((OMQ[k] * a1) >> 20) + st.to1;
+    st.b0[k] = ((OMQ[k] * a0) >> 23) + st.to0;
+    st.b1[k] = ((OMQ[k] * a1) >> 23) + st.to1;
+  }
   // three slow brightness waves that turn round the rings, a two-armed spiral, a three-armed one and a lopsidedness
   st.ph1 = Math.imul(20260, t) >>> 20;
   st.ph2 = Math.imul(12960, t) >>> 20;
@@ -524,10 +542,11 @@ export function draw(display, params) {
   const cx8 = st.cx8;
   const cy8 = st.cy8;
   const zi = Math.floor(65536 / st.zm);
+  const Xl0 = ((4 - cx8) * zi) >> 3;
+  const dA = zi * cR;
+  const dB = -zi * sR;
   const w0 = st.w0;
   const w1 = st.w1;
-  const age0 = st.age0;
-  const age1 = st.age1;
   const t = st.tms;
   // active clouds
   const ncl = [];
@@ -542,17 +561,36 @@ export function draw(display, params) {
     e = (e * e) >> 8;
     ncl.push(c, age, (st.clAmp[c] * e) >> 8);
   }
+  // which radial buckets of eight each live cloud reaches
+  const cm = st.cm;
+  cm.fill(0);
+  for (let j = 0; j * 3 < ncl.length; j++) {
+    const ci = ncl[j * 3];
+    let b0 = (st.clIc[ci] - st.clWi[ci] + 1 - IMIN) >> 3;
+    let b1 = (st.clIc[ci] + st.clWi[ci] - 1 - IMIN) >> 3;
+    b0 = b0 < 0 ? 0 : b0;
+    b1 = b1 > NCM - 1 ? NCM - 1 : b1;
+    for (let q = b0; q <= b1; q++) cm[q] |= 1 << j;
+  }
   for (let y = 0; y < H; y++) {
-    const Y8 = (((y * 8 + 4 - cy8) * zi) >> 8);
+    // the ring-plane frame, turned and zoomed, found for the row's first LED and then stepped
+    const Yl = ((y * 8 + 4 - cy8) * zi) >> 3;
+    let A = Xl0 * cR + Yl * sR;
+    let B = Yl * cR - Xl0 * sR;
     const mrow = [0, 0, 0];
+    let anyMoon = 0;
     for (let m = 0; m < 3; m++) {
       const dy = y * 8 + 4 - st.my[m];
-      if (st.mv[m] > 0 && dy > -40 && dy < 40) mrow[m] = 1;
+      if (st.mv[m] > 0 && dy > -40 && dy < 40) {
+        mrow[m] = 1;
+        anyMoon = 1;
+      }
     }
     for (let x = 0; x < W; x++) {
-      const X8 = ((x * 8 + 4 - cx8) * zi) >> 8;
-      const a = (X8 * cR + Y8 * sR) >> 14;
-      const b = (Y8 * cR - X8 * sR) >> 14;
+      const a = A >> 19;
+      const b = B >> 19;
+      A += dA;
+      B += dB;
       const bp = (b * ob) >> 8;
       const pr2 = a * a + bp * bp;
       const inDisk = pr2 < R2;
@@ -574,66 +612,77 @@ export function draw(display, params) {
             let xq = (tau * sc) >> 12;
             if (xq > 1023) xq = 1023;
             const gv = GT[xq];
-            // the planet's shadow on the ring plane
-            const p = (aS * a + bS * v) >> 14;
-            const m = -p - SQS[idx];
-            let sh = 128 - m * 32;
-            sh = sh > 256 ? 256 : sh < 14 ? 14 : sh;
-            // the streaks, two layers shearing at the Kepler rate of their radius
-            const th = atan2q(v, a);
-            const k = RKB[idx];
-            const om = st.om[k];
-            let tt = (th - ((om * age0) >> 20) - st.to0) & 1023;
-            let col = tt >> 2;
-            let f = (tt & 3) << 6;
-            let row = ((k + st.ro0) & 63) * 256;
-            let t0 = TX[row + col];
-            t0 += ((TX[row + ((col + 1) & 255)] - t0) * f) >> 8;
-            tt = (th - ((om * age1) >> 20) - st.to1) & 1023;
-            col = tt >> 2;
-            f = (tt & 3) << 6;
-            row = ((k + st.ro1) & 63) * 256;
-            let t1 = TX[row + col];
-            t1 += ((TX[row + ((col + 1) & 255)] - t1) * f) >> 8;
-            const tv = (t0 * w0 + t1 * w1) >> 8;
-            // the broad blotches, two layers like the streaks but shearing at a tenth of the rate
-            tt = (th - ((om * age0) >> 23) - st.to0) & 1023;
-            row = ((k + st.ro0) & 63) * 64;
-            col = tt >> 4;
-            f = (tt & 15) << 4;
-            let l0 = TL[row + col];
-            l0 += ((TL[row + ((col + 1) & 63)] - l0) * f) >> 8;
-            tt = (th - ((om * age1) >> 23) - st.to1) & 1023;
-            row = ((k + st.ro1) & 63) * 64;
-            col = tt >> 4;
-            f = (tt & 15) << 4;
-            let l1 = TL[row + col];
-            l1 += ((TL[row + ((col + 1) & 63)] - l1) * f) >> 8;
-            const lv = (l0 * w0 + l1 * w1) >> 8;
-            const mt = 256 + (((tv - 128) * 130) >> 7);
-            let L = (((gv * mt) >> 8) * (256 + (((lv - 128) * 170) >> 7))) >> 8;
-            // spokes and impacts
-            for (let c = 0; c < ncl.length; c += 3) {
-              const ci = ncl[c];
-              const d = idx - st.clIc[ci];
-              const wi = st.clWi[ci];
-              if (d >= wi || -d >= wi) continue;
-              const ph = th - ((om * ncl[c + 1]) >> 20) - st.clTh[ci];
-              let dth = ((ph + 512) & 1023) - 512;
-              if (dth < 0) dth = -dth;
-              const wt = st.clWt[ci];
-              if (dth >= wt) continue;
-              const br = BUMP[((d < 0 ? -d : d) * 64 / wi) | 0];
-              const bt = BUMP[((dth * 64) / wt) | 0];
-              L += (((ncl[c + 2] * br) >> 8) * bt) >> 8;
+            // the planet's shadow on the ring plane, not worked out for the haze
+            let sh = 256;
+            if (idx < HZ) {
+              const p = (aS * a + bS * v) >> 14;
+              const m = -p - SQS[idx];
+              sh = 128 - m * 32;
+              sh = sh > 256 ? 256 : sh < 14 ? 14 : sh;
             }
-            const az = 256 + ((SIN[((th << 1) - (idx >> 1) - st.ph1) & 1023] * 56 + SIN[(th * 3 + (idx >> 2) - st.ph2) & 1023] * 40 + SIN[(th - st.ph3) & 1023] * 30) >> 14);
-            L = (L * az) >> 8;
+            let L = gv;
+            if (idx < HZ && gv >= 48 && sh > 40) {
+              // the streaks, two layers shearing at the Kepler rate of their radius
+              const th = atan2q(v, a);
+              const k = RKB[idx];
+              const om = st.om[k];
+              let tt = (th - st.s0[k]) & 1023;
+              let col = tt >> 2;
+              let f = (tt & 3) << 6;
+              let row = ((k + st.ro0) & 63) * 256;
+              let t0 = TX[row + col];
+              t0 += ((TX[row + ((col + 1) & 255)] - t0) * f) >> 8;
+              tt = (th - st.s1[k]) & 1023;
+              col = tt >> 2;
+              f = (tt & 3) << 6;
+              row = ((k + st.ro1) & 63) * 256;
+              let t1 = TX[row + col];
+              t1 += ((TX[row + ((col + 1) & 255)] - t1) * f) >> 8;
+              const tv = (t0 * w0 + t1 * w1) >> 8;
+              // the broad blotches, two layers like the streaks but shearing at a tenth of the rate
+              tt = (th - st.b0[k]) & 1023;
+              row = ((k + st.ro0) & 63) * 64;
+              col = tt >> 4;
+              f = (tt & 15) << 4;
+              let l0 = TL[row + col];
+              l0 += ((TL[row + ((col + 1) & 63)] - l0) * f) >> 8;
+              tt = (th - st.b1[k]) & 1023;
+              row = ((k + st.ro1) & 63) * 64;
+              col = tt >> 4;
+              f = (tt & 15) << 4;
+              let l1 = TL[row + col];
+              l1 += ((TL[row + ((col + 1) & 63)] - l1) * f) >> 8;
+              const lv = (l0 * w0 + l1 * w1) >> 8;
+              const mt = 256 + (((tv - 128) * 130) >> 7);
+              L = (((gv * mt) >> 8) * (256 + (((lv - 128) * 170) >> 7))) >> 8;
+              // spokes and impacts
+              const mk = cm[(idx - IMIN) >> 3];
+              for (let j = 0; mk !== 0 && j * 3 < ncl.length; j++) {
+                if ((mk & (1 << j)) === 0) continue;
+                const c = j * 3;
+                const ci = ncl[c];
+                const d = idx - st.clIc[ci];
+                const wi = st.clWi[ci];
+                if (d >= wi || -d >= wi) continue;
+                const ph = th - ((om * ncl[c + 1]) >> 20) - st.clTh[ci];
+                let dth = ((ph + 512) & 1023) - 512;
+                if (dth < 0) dth = -dth;
+                const wt = st.clWt[ci];
+                if (dth >= wt) continue;
+                const br = BUMP[((d < 0 ? -d : d) * 64 / wi) | 0];
+                const bt = BUMP[((dth * 64) / wt) | 0];
+                L += (((ncl[c + 2] * br) >> 8) * bt) >> 8;
+              }
+              const az = 256 + ((SIN[((th << 1) - (idx >> 1) - st.ph1) & 1023] * 56 + SIN[(th * 3 + (idx >> 2) - st.ph2) & 1023] * 40 + SIN[(th - st.ph3) & 1023] * 30) >> 14);
+              L = (L * az) >> 8;
+            }
             L = (((L * gain) >> 8) * sh) >> 8;
             ringL = L > 255 ? 255 : L;
-            tr = TNR[idx];
-            tg = TNG[idx];
-            tb = TNB[idx];
+            if (idx < HZ) {
+              tr = TNR[idx];
+              tg = TNG[idx];
+              tb = TNB[idx];
+            }
           }
         }
       }
@@ -672,7 +721,7 @@ export function draw(display, params) {
         g += (RG[ringL] * tg) >> 8;
         bl += (RB[ringL] * tb) >> 8;
       }
-      for (let m = 0; m < 3; m++) {
+      for (let m = 0; anyMoon && m < 3; m++) {
         if (!mrow[m]) continue;
         const dx = x * 8 + 4 - st.mx[m];
         if (dx <= -40 || dx >= 40) continue;
