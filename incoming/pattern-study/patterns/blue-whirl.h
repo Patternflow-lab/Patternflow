@@ -190,7 +190,7 @@ static void buildTables() {
   WALL[1] = 150;
   WALL[2] = 70;
   WALL[3] = 0;
-  for (int d = 0; d < NRF; d++) RFL[d] = (int16_t)((140 * 50) / (50 + d * 7));
+  for (int d = 0; d < NRF; d++) RFL[d] = (int16_t)((230 * 60) / (60 + d * 6));
   for (int i = 0; i < 64; i++) BUMP[i] = (int16_t)((16384 + SIN[(i * 8 + 256) & 1023]) >> 7);
   for (int i = 0; i < NWN * 2; i++) {
     WFQ[i] = 900 + (int)(hashv(i, 601, 7) % 4200u);
@@ -443,6 +443,9 @@ void draw() {
     COL[i] = (r << 16) | (g << 8) | b;
   }
   for (int i = 0; i < 384; i++) PROF[i] = (PY[i] * na + PBL[i] * mv) >> 8;
+  const int wtr = (256 * na + 140 * mv) >> 8;
+  const int wtg = (150 * na + 220 * mv) >> 8;
+  const int wtb = (60 * na + 256 * mv) >> 8;
   const int hcr = (170 * na + 40 * mv) >> 8;
   const int hcg = (70 * na + 80 * mv) >> 8;
   const int hcb = (14 * na + 230 * mv) >> 8;
@@ -664,8 +667,9 @@ void draw() {
         int r = ((int)fb[o] * rf) >> 8;
         int g = ((int)fb[o + 1] * rf) >> 8;
         int b = ((int)fb[o + 2] * rf) >> 8;
-        g = (g * (256 - ((na * 50) >> 8))) >> 8;
-        b = (b * (256 - ((na * 70) >> 8))) >> 8;
+        r = (r * wtr) >> 8;
+        g = (g * wtg) >> 8;
+        b = (b * wtb) >> 8;
         const uint32_t e = em[y * W + x];
         if (e != 0u) {
           r += (int)(e >> 20);

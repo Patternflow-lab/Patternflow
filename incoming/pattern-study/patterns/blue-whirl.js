@@ -193,7 +193,7 @@ const WGN = new Int32Array(NWN);
 const WRW = new Int32Array(9);
 // how much of the flame the water gives back, by rows below the surface
 const RFL = new Int32Array(NRF);
-for (let d = 0; d < NRF; d++) RFL[d] = Math.floor((140 * 50) / (50 + d * 7));
+for (let d = 0; d < NRF; d++) RFL[d] = Math.floor((230 * 60) / (60 + d * 6));
 
 function newState() {
   return {
@@ -427,6 +427,9 @@ export function draw(display, params) {
     COL[i] = (r << 16) | (g << 8) | b;
   }
   for (let i = 0; i < 384; i++) PROF[i] = (PY[i] * na + PBL[i] * mv) >> 8;
+  const wtr = (256 * na + 140 * mv) >> 8;
+  const wtg = (150 * na + 220 * mv) >> 8;
+  const wtb = (60 * na + 256 * mv) >> 8;
   const hcr = (170 * na + 40 * mv) >> 8;
   const hcg = (70 * na + 80 * mv) >> 8;
   const hcb = (14 * na + 230 * mv) >> 8;
@@ -652,8 +655,9 @@ export function draw(display, params) {
         let r = (fb[o] * rf) >> 8;
         let g = (fb[o + 1] * rf) >> 8;
         let b = (fb[o + 2] * rf) >> 8;
-        g = (g * (256 - ((na * 50) >> 8))) >> 8;
-        b = (b * (256 - ((na * 70) >> 8))) >> 8;
+        r = (r * wtr) >> 8;
+        g = (g * wtg) >> 8;
+        b = (b * wtb) >> 8;
         const e = em[y * W + x];
         if (e !== 0) {
           r += e >>> 20;
