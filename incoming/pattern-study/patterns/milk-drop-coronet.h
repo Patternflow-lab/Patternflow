@@ -10,17 +10,21 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. setup() builds the tables once, with no libm: the cosine of a slope,
-// the soft blob, the ripple's profile, the ripple distance table and the two
-// colour ramps. Two planes of 8 KB, how much milk is on an LED and how bright
-// it is, come from PFMem. After setup() nothing is allocated and no libm call
-// runs. update() works out where the crown, its fingers and the column are
-// from the splash's own time, and lets the drop, the droplets and the ripples
-// follow the clock. draw() lays the splash down as thin rings of a surface of
+// the soft blob, the ripple's profile, the ripple distance table, the root
+// table a ball's edge reads and the two colour ramps. 40 KB come from PFMem:
+// two planes of 8 KB, how much milk is on an LED and how bright it is, and a
+// cache of the backdrop in colour, 24 KB. After setup() nothing is allocated
+// and no libm call runs.
+// update() works out where the crown, its fingers and the column are from the
+// splash's own time, and lets the drop, the droplets and the ripples follow
+// the clock. draw() lays the splash down as thin rings of a surface of
 // revolution, a handful of columns each, and the shaded balls over them, then
-// walks the picture once: the backdrop is three soft blobs read from tables,
-// the pool adds the ripples alive in the row and reads the backdrop again
-// where the pool shows it. All arithmetic is integer and the clocks are
-// 32-bit integers that wrap by themselves.
+// walks the picture once. The backdrop is three soft blobs read from tables,
+// and 16 rows of the cache are made again each frame, so every row is at most
+// eight frames old. The pool adds the ripples alive in the row, each only
+// across the columns its ring can reach, and reads the cache again where the
+// pool shows it. All arithmetic is integer and the clocks are 32-bit integers
+// that wrap by themselves.
 
 #pragma once
 #include <Arduino.h>
