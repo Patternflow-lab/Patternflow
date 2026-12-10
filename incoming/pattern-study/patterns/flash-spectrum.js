@@ -131,6 +131,9 @@ const SK = [380, 120, 400, 160, 430, 195, 460, 236, 500, 250, 550, 255, 600, 246
 const SUN = ramp(SK, 2, 1);
 const UK = [380, 226, 700, 122];
 const ULD = ramp(UK, 2, 1);
+// how much more the air takes out of the blue than the red, Q8
+const EXK = [380, 120, 450, 78, 550, 42, 700, 16];
+const EXW = ramp(EXK, 2, 1);
 
 // mu, the cosine of the angle out of the disc, by depth inside the limb in quarter LEDs, Q8; 1500 km a LED
 const MUQ = new Int32Array(401);
@@ -224,20 +227,20 @@ const LXW = new Int32Array(NLN); // how far the wing reaches, pm
   }
 })();
 
-// lines that shine above the limb: wavelength pm, weight in the prominence body and in the chromosphere Q8, in a flare Q8, coronal
+// lines that shine above the limb: wavelength pm, weight in the prominence body and in the chromosphere Q8, in a flare Q8, and which atom: 0 hydrogen, 1 the corona's iron, 2 calcium, 3 helium
 const EM0 = [
-  393366, 175, 235, 200, 0, // Ca II K
-  396847, 155, 215, 180, 0, // Ca II H
+  393366, 175, 235, 200, 2, // Ca II K
+  396847, 155, 215, 180, 2, // Ca II H
   397007, 40, 60, 40, 0, // H epsilon
   410175, 62, 82, 60, 0, // H delta
   434047, 92, 112, 100, 0, // H gamma
-  447148, 34, 30, 30, 0, // He I
+  447148, 34, 30, 30, 3, // He I
   486134, 132, 152, 150, 0, // H beta
-  501568, 16, 15, 10, 0, // He I
+  501568, 16, 15, 10, 3, // He I
   530286, 0, 0, 0, 1, // Fe XIV, the green coronal line
-  587562, 96, 72, 120, 0, // He I D3
+  587562, 96, 72, 120, 3, // He I D3
   656281, 255, 255, 255, 0, // H alpha
-  667815, 26, 20, 40, 0, // He I
+  667815, 26, 20, 40, 3, // He I
 ];
 const NEM = EM0.length / 5;
 const EMR = new Int32Array(NEM);
@@ -250,8 +253,7 @@ for (let i = 0; i < NEM; i++) {
   EMB[i] = COLB[nm];
 }
 
-const NT = 14; // threads of the prominence
-const NLP = 3; // loops
+const NT = 6; // threads in one prominence
 const NSG = 2; // surges
 
 let rs = 1;
@@ -277,7 +279,7 @@ function newState() {
     acc: new Int32Array(NB), act: new Int32Array(NB), ps: new Int32Array(NB + 1),
     tA: new Int32Array(NB), tB: new Int32Array(NB),
     ts: new Int32Array(NB), tt: new Int32Array(NB),
-    rowR: new Int32Array(H), rowG: new Int32Array(H), rowB: new Int32Array(H), rowU: new Int32Array(H),
+    rowR: new Int32Array(H), rowG: new Int32Array(H), rowB: new Int32Array(H), rowU: new Int32Array(H), rowE: new Int32Array(H),
     pureR: new Int32Array(H), pureG: new Int32Array(H), pureB: new Int32Array(H),
     yi8: new Int32Array(NEM), kd: new Int32Array(NEM),
     rowN: new Int32Array(H), rowL: new Int32Array(H * 6),
@@ -285,8 +287,11 @@ function newState() {
     // per frame
     lx16: 480, lxs16: 480, am: 256, haze: 0,
     pb: new Int32Array(PR * PT), pv: new Int32Array(PR * PT), hs: new Int32Array(PT),
+    ml: new Int32Array(NEM * PR), gCa: 256, gHe: 256, gFe: 256, gBa: 256, gC: 256, ext: 0,
     cs: new Int32Array(W), sh: new Int32Array(W), sp: new Int32Array(W), flx: new Int32Array(W),
+    gsp: new Int32Array(2), gds: new Int32Array(2), grr: new Int32Array(2), gbs: new Int32Array(2),
     glr: new Int32Array(PR), cor: new Int32Array(PR), fdop: 0,
+    jc: 0, cC8: new Int32Array(3), cE8: new Int32Array(3), cHp: new Int32Array(3),
   };
 }
 
@@ -420,6 +425,7 @@ function buildSpectrum(st) {
     st.rowG[y] = (pg * s) >> 8;
     st.rowB[y] = (pbl * s) >> 8;
     st.rowU[y] = lerp(ULD);
+    st.rowE[y] = lerp(EXW);
   }
   // where each bright line falls, how far a km/s moves it, and which lines can touch each row
   const s8 = sq * 64;
@@ -453,11 +459,28 @@ function buildSpectrum(st) {
   }
 }
 
-// where the slit crosses the limb, wandering as the telescope is guided, and the prominence, which the observer keeps near it
-const thC = (t) => (9 * 256 * sinT(t, 131000, 0) + 5 * 256 * sinT(t, 173000, 611) + 3 * 256 * sinT(t, 61000, 97)) >> 14;
-const thB = (t) => ((thC(t) * 3) >> 2) + ((5 * 256 * sinT(t, 233000, 300)) >> 14);
+// a slow wander that never comes back the same, -128 to 127, its lattice spacing in steps of 16 ms
+const drift = (t, sp, s) => vn1(Math.floor(t / 16), sp, s) - 128;
+// where the slit crosses the limb: it walks along the limb a LED and a half a second, as Lockyer went round it looking for prominences, and the guiding wobbles it
+const thC = (t, sd) => ((Math.floor(t / 16) * 6) | 0) + ((drift(t, 560, sd + 62) * 512) >> 7);
+const LC8 = 48 * 256; // a stretch of limb that may hold a prominence, Q8 LEDs
+const LA8 = 40 * 256; // a stretch that may hold a spot
 
-// add a thread, a loop or a blob of the prominence into the sky grid
+// the prominences in the three stretches round the slit: the middle of each, its half width, its height
+function cells(st, thc8, k4) {
+  const seed = st.seed;
+  const jc = Math.floor(thc8 / LC8);
+  st.jc = jc;
+  for (let m = 0; m < 3; m++) {
+    const j = jc - 1 + m;
+    const h = hash(j, 51, seed);
+    st.cC8[m] = j * LC8 + (LC8 >> 1) + ((((h >>> 8) & 255) - 128) * 12);
+    st.cE8[m] = (27 + ((h >>> 16) & 15) + ((k4 * 10) >> 12)) * 256;
+    st.cHp[m] = ((30 + ((h >>> 20) & 15)) * (256 + ((k4 * 112) >> 12))) >> 8;
+  }
+}
+
+// lay the prominences, their threads, loops and surges, and the spicules into the sky grid
 function frameSky(st, t, k4, thc8, rlo, rhi, tlo, thi) {
   const pb = st.pb;
   const pv = st.pv;
@@ -468,129 +491,140 @@ function frameSky(st, t, k4, thc8, rlo, rhi, tlo, thi) {
     }
   }
   const seed = st.seed;
-  const hp = 26 + ((k4 * 14) >> 12);
-  const ep8 = (18 + ((k4 * 6) >> 12)) * 256;
   const qa = 150 + ((k4 * 130) >> 12);
-  // the body: a sheet of fine radial strands with a ragged top, sliding slowly down
-  const thb8 = thB(t);
+  const ql = ((k4 * 330) >> 12) - 50;
   const fdn = Math.floor(t / 9);
   const fth = Math.floor(t / 40);
-  for (let k = tlo; k <= thi; k++) {
-    const th8 = thc8 + (k - 16) * 256;
-    let dth = th8 - thb8;
-    if (dth < 0) dth = -dth;
-    let eth = ((ep8 - dth) * 256) / 1280 | 0;
-    if (eth <= 0) continue;
-    if (eth > 256) eth = 256;
-    const top8 = (hp * (130 + ((vn1(th8 + 262144 + fth, 2400, seed + 11) * 126) >> 8)));
-    const sx = (((th8 + 262144) * 160) >> 8);
-    for (let r = rlo; r <= rhi + 1 && r < PR; r++) {
-      const r8 = r * 256 + 128;
-      if (r8 >= top8) break;
-      let er = ((top8 - r8) * 256) / 1024 | 0;
-      if (er > 256) er = 256;
-      const sv = vn2(sx, ((r8 + fdn) * 37) >> 8, seed + 13);
-      const v = (((80 + ((sv * sv) >> 8)) * eth >> 8) * er) >> 8;
-      pb[r * PT + k] += v;
-    }
-  }
-  // threads, each lives one cycle of its own length and comes back elsewhere
-  for (let j = 0; j < NT; j++) {
-    const lj = 19000 + j * 2903;
-    const tt = t + (hash(j, 31, seed) % lj);
-    const n = Math.floor(tt / lj);
-    const ph = tt - n * lj;
-    const h = hash(j, n, seed ^ 0x5bd1);
-    const rank = h >>> 24;
-    let ga = (qa - rank) * 4;
-    if (ga <= 0) continue;
-    if (ga > 256) ga = 256;
-    let env = (ph * 256) / 4000;
-    const out = ((lj - ph) * 256) / 5000;
-    if (out < env) env = out;
-    env = env > 256 ? 256 : env | 0;
-    const amp = (((160 + ((h >>> 13) & 127)) * env) >> 8) * ga >> 8;
-    if (amp <= 0) continue;
-    const th8 = thB(t - ph) + ((((h & 4095) - 2048) * ep8) >> 11);
-    const w8 = 170 + ((((h >>> 5) & 255) * 359) >> 8);
-    const rt = ((hp * (140 + ((h >>> 12) & 127))) >> 8) + 2;
-    const rb = ((h >>> 21) & 3) === 0 ? 4 + ((h >>> 23) & 7) : (h >>> 19) & 3;
-    const vk = 200 + ((h >>> 7) & 511);
-    const vlos = ((h >>> 3) & 31) - 16;
-    const kseed = hash(j, n, 17) & 0xffff;
-    const flow = Math.floor((vk * ph) / 1000);
+  const reach8 = (16 - tlo + 3) * 256;
+  // the prominence breathes: taller and shorter, brighter and fainter, each on its own slow clock
+  const gH = 180 + (((drift(t, 1700, seed + 71) + 128) * 150) >> 8);
+  const gB = ((150 + (((drift(t, 1250, seed + 72) + 128) * 220) >> 8)) * (256 + ((k4 * 160) >> 12))) >> 8;
+  for (let m = 0; m < 3; m++) {
+    const j = st.jc - 1 + m;
+    const cc8 = st.cC8[m];
+    const ce8 = st.cE8[m];
+    const hp = (st.cHp[m] * gH) >> 8;
+    let dc = thc8 - cc8;
+    if (dc < 0) dc = -dc;
+    if (dc > ce8 + reach8) continue;
+    // the body: a sheet of fine radial strands with a ragged top, sliding slowly down
     for (let k = tlo; k <= thi; k++) {
-      let d = thc8 + (k - 16) * 256 - th8;
-      if (d < 0) d = -d;
-      if (d >= w8) continue;
-      const tw = BUMP[((d * 64) / w8) | 0];
-      const a0 = (amp * tw) >> 8;
-      let r0 = rb > rlo ? rb : rlo;
-      const r1 = rt < rhi + 1 ? rt : rhi + 1;
-      for (let r = r0; r <= r1 && r < PR; r++) {
-        let e = (r - rb + 1) * 80;
-        const e2 = (rt - r) * 60 + 40;
-        if (e2 < e) e = e2;
-        if (e > 256) e = 256;
-        if (e <= 0) continue;
-        const kn = 70 + ((vn1(r * 256 + flow, 700, kseed) * 186) >> 8);
-        const v = (((a0 * e) >> 8) * kn) >> 8;
-        pb[r * PT + k] += v;
-        if (v > 40) pv[r * PT + k] = vlos;
-      }
-    }
-  }
-  // loops arching over the threads when the limb is active
-  const ql = ((k4 * 330) >> 12) - 50;
-  for (let j = 0; j < NLP; j++) {
-    const lj = 31000 + j * 7919;
-    const tt = t + (hash(j, 61, seed) % lj);
-    const n = Math.floor(tt / lj);
-    const ph = tt - n * lj;
-    const h = hash(j, n, seed ^ 0x2c9b);
-    let ga = (ql - ((h >>> 24) & 255)) * 3;
-    if (ga <= 0) continue;
-    if (ga > 256) ga = 256;
-    let env = (ph * 256) / 5000;
-    const out = ((lj - ph) * 256) / 6000;
-    if (out < env) env = out;
-    env = env > 256 ? 256 : env | 0;
-    const amp = (((150 + ((h >>> 20) & 63)) * env) >> 8) * ga >> 8;
-    if (amp <= 0) continue;
-    const thm8 = thB(t - ph) + (((h & 2047) - 1024) * 3);
-    const a8 = (6 + ((h >>> 11) % 9)) * 256;
-    const hl8 = (9 + ((h >>> 15) % 18)) * (154 + ((k4 * 102) >> 12));
-    const kseed = hash(j, n, 23) & 0xffff;
-    const flow = Math.floor((700 * ph) / 1000);
-    for (let k = tlo; k <= thi; k++) {
-      const dt8 = thc8 + (k - 16) * 256 - thm8;
-      const ad = dt8 < 0 ? -dt8 : dt8;
-      if (ad >= a8 + 384) continue;
-      const kn = 80 + ((vn1(dt8 + 65536 + flow, 600, kseed) * 176) >> 8);
+      const th8 = thc8 + (k - 16) * 256;
+      let dth = th8 - cc8;
+      if (dth < 0) dth = -dth;
+      let eth = ((ce8 - dth) * 256) / 1280 | 0;
+      if (eth <= 0) continue;
+      if (eth > 256) eth = 256;
+      const top8 = hp * (190 + ((vn1(th8 + 262144 + fth, 2400, seed + 11) * 66) >> 8));
+      const sx = (th8 >> 3) * 5;
       for (let r = rlo; r <= rhi + 1 && r < PR; r++) {
         const r8 = r * 256 + 128;
-        if (r8 > hl8 + 512) break;
-        let best = 0;
-        if (ad < a8) {
-          const rc8 = (hl8 * SQ1[((ad * 256) / a8) | 0]) >> 8;
-          let dr = r8 - rc8;
-          if (dr < 0) dr = -dr;
-          if (dr < 384) best = BUMP[(dr * 64 / 384) | 0];
+        if (r8 >= top8) break;
+        let er = ((top8 - r8) * 256) / 1024 | 0;
+        if (er > 256) er = 256;
+        const sv = vn2(sx, ((r8 + fdn) * 37) >> 8, seed + 13);
+        const v = (((((80 + ((sv * sv) >> 8)) * eth >> 8) * er) >> 8) * gB) >> 8;
+        pb[r * PT + k] += v;
+      }
+    }
+    // threads, each lives one cycle of its own length and comes back elsewhere in its prominence
+    for (let q = 0; q < NT; q++) {
+      const id = j * 8 + q;
+      const lj = 19000 + q * 2903 + (j & 7) * 1171;
+      const tt = t + (hash(id, 31, seed) % lj);
+      const n = Math.floor(tt / lj);
+      const ph = tt - n * lj;
+      const h = hash(id, n, seed ^ 0x5bd1);
+      const rank = h >>> 24;
+      let ga = (qa - rank) * 4;
+      if (ga <= 0) continue;
+      if (ga > 256) ga = 256;
+      let env = (ph * 256) / 4000 | 0;
+      const out = ((lj - ph) * 256) / 5000 | 0;
+      if (out < env) env = out;
+      if (env > 256) env = 256;
+      const amp = (((((160 + ((h >>> 13) & 127)) * env) >> 8) * ga >> 8) * gB) >> 8;
+      if (amp <= 0) continue;
+      const th8 = cc8 + ((((h & 4095) - 2048) * ce8) >> 11);
+      const w8 = 170 + ((((h >>> 5) & 255) * 359) >> 8);
+      const rt = ((hp * (140 + ((h >>> 12) & 127))) >> 8) + 2;
+      const rb = ((h >>> 21) & 3) === 0 ? 4 + ((h >>> 23) & 7) : (h >>> 19) & 3;
+      const vk = 200 + ((h >>> 7) & 511);
+      const vlos = ((h >>> 3) & 31) - 16;
+      const kseed = hash(id, n, 17) & 0xffff;
+      const flow = Math.floor((vk * ph) / 1000);
+      for (let k = tlo; k <= thi; k++) {
+        let d = thc8 + (k - 16) * 256 - th8;
+        if (d < 0) d = -d;
+        if (d >= w8) continue;
+        const tw = BUMP[((d * 64) / w8) | 0];
+        const a0 = (amp * tw) >> 8;
+        const r0 = rb > rlo ? rb : rlo;
+        const r1 = rt < rhi + 1 ? rt : rhi + 1;
+        for (let r = r0; r <= r1 && r < PR; r++) {
+          let e = (r - rb + 1) * 80;
+          const e2 = (rt - r) * 60 + 40;
+          if (e2 < e) e = e2;
+          if (e > 256) e = 256;
+          if (e <= 0) continue;
+          const kn = 70 + ((vn1(r * 256 + flow, 700, kseed) * 186) >> 8);
+          const v = (((a0 * e) >> 8) * kn) >> 8;
+          pb[r * PT + k] += v;
+          if (v > 40) pv[r * PT + k] = vlos;
         }
-        if (r8 < hl8) {
-          const tl8 = (a8 * SQ1[((r8 * 256) / hl8) | 0]) >> 8;
-          let dl = ad - tl8;
-          if (dl < 0) dl = -dl;
-          if (dl < 384) {
-            const w = BUMP[(dl * 64 / 384) | 0];
-            if (w > best) best = w;
+      }
+    }
+    // a loop arching over the threads when the limb is active
+    {
+      const lj = 31000 + (j & 3) * 7919;
+      const tt = t + (hash(j, 61, seed) % lj);
+      const n = Math.floor(tt / lj);
+      const ph = tt - n * lj;
+      const h = hash(j, n, seed ^ 0x2c9b);
+      let ga = (ql - ((h >>> 24) & 255)) * 3;
+      if (ga > 256) ga = 256;
+      let env = (ph * 256) / 5000 | 0;
+      const out = ((lj - ph) * 256) / 6000 | 0;
+      if (out < env) env = out;
+      if (env > 256) env = 256;
+      const amp = ga > 0 ? (((150 + ((h >>> 20) & 63)) * env) >> 8) * ga >> 8 : 0;
+      if (amp > 0) {
+        const thm8 = cc8 + (((h & 2047) - 1024) * 3);
+        const a8 = (6 + ((h >>> 11) % 9)) * 256;
+        const hl8 = (9 + ((h >>> 15) % 18)) * (154 + ((k4 * 102) >> 12));
+        const kseed = hash(j, n, 23) & 0xffff;
+        const flow = Math.floor((700 * ph) / 1000);
+        for (let k = tlo; k <= thi; k++) {
+          const dt8 = thc8 + (k - 16) * 256 - thm8;
+          const ad = dt8 < 0 ? -dt8 : dt8;
+          if (ad >= a8 + 384) continue;
+          const kn = 80 + ((vn1(dt8 + 65536 + flow, 600, kseed) * 176) >> 8);
+          for (let r = rlo; r <= rhi + 1 && r < PR; r++) {
+            const r8 = r * 256 + 128;
+            if (r8 > hl8 + 512) break;
+            let best = 0;
+            if (ad < a8) {
+              const rc8 = (hl8 * SQ1[((ad * 256) / a8) | 0]) >> 8;
+              let dr = r8 - rc8;
+              if (dr < 0) dr = -dr;
+              if (dr < 384) best = BUMP[(dr * 64 / 384) | 0];
+            }
+            if (r8 < hl8) {
+              const tl8 = (a8 * SQ1[((r8 * 256) / hl8) | 0]) >> 8;
+              let dl = ad - tl8;
+              if (dl < 0) dl = -dl;
+              if (dl < 384) {
+                const w = BUMP[(dl * 64 / 384) | 0];
+                if (w > best) best = w;
+              }
+            }
+            if (best > 0) pb[r * PT + k] += (((amp * best) >> 8) * kn) >> 8;
           }
         }
-        if (best > 0) pb[r * PT + k] += (((amp * best) >> 8) * kn) >> 8;
       }
     }
   }
-  // surges: a blob thrown up through the slit, its light shifted by its speed
+  // surges: a blob thrown up through the slit, its light shifted by its speed; the observer stops to follow it
   const qs = 70 + ((k4 * 160) >> 12);
   for (let j = 0; j < NSG; j++) {
     const lj = 26000 + j * 9137;
@@ -602,13 +636,13 @@ function frameSky(st, t, k4, thc8, rlo, rhi, tlo, thi) {
     let ga = (qs - ((h >>> 24) & 255)) * 3;
     if (ga <= 0) continue;
     if (ga > 256) ga = 256;
-    let env = (ph * 256) / 800;
-    if (ph > 8000) env = ((15000 - ph) * 256) / 7000;
-    env = env > 256 ? 256 : env | 0;
+    let env = (ph * 256) / 800 | 0;
+    if (ph > 8000) env = ((15000 - ph) * 256) / 7000 | 0;
+    if (env > 256) env = 256;
     const amp = (((170 + ((h >>> 16) & 63)) * env) >> 8) * ga >> 8;
     const v0 = 768 + ((h >>> 4) & 1023);
     const re8 = 512 + Math.floor((v0 * ph) / 1000) - Math.floor((Math.floor((ph * ph) / 1000) * v0) / 26000);
-    const te8 = thC(t - ph + 5000) + ((((h & 511) - 256) * 4));
+    const te8 = thc8 + ((((h & 511) - 256) * 4));
     const rho8 = 512 + ((h >>> 9) & 255) + ((ph * 256) / 10000 | 0);
     const v1 = ((h >>> 12) & 127) - 64;
     const vl = (v1 * (256 - (((ph * 512) / 15000) | 0))) >> 8;
@@ -693,7 +727,7 @@ export function update(dt, input, params) {
   const lc16 = L0 * 16 + (((LM - L0) * q12) >> 12) * 16;
   const lo16 = lc16 - 64 * dl16;
   // the slit, in quarter rows
-  let sq = (((st.k2s * st.k2s) >> 10) * (st.k2s + 2048)) >> 22;
+  let sq = st.k2s < 2048 ? 3 + (((st.k2s - 1024) * 21) >> 10) : 24 + (((st.k2s - 2048) * 12) >> 10);
   if (sq < 1) sq = 1;
   if (lo16 !== st.keyLo || dq16 !== st.keyDq || sq !== st.keySq) {
     st.keyLo = lo16;
@@ -708,28 +742,20 @@ export function update(dt, input, params) {
   const k4s = st.k4s < 0 ? 0 : st.k4s > 4096 ? 4096 : st.k4s;
   const seed = st.seed;
   // the limb: where the knob puts it, a slow wander, and the seeing's quick dance
-  const sa = 120 + ((136 * (16384 + sinT(t, 211000, 0))) >> 15);
+  const sa = 90 + ((drift(t, 800, seed + 67) * 166) >> 8) + 83;
   const jit = (sa * (9 * sinT(t, 2300, 0) + 5 * sinT(t, 1130, 333))) >> 22;
-  st.lxs16 = 480 - ((st.k3s * 640) >> 12) + ((24 * sinT(t, 97000, 50)) >> 14);
+  st.lxs16 = 480 - ((st.k3s * 640) >> 12) + ((drift(t, 1100, seed + 64) * 24) >> 7) + ((drift(t, 330, seed + 65) * 10) >> 7);
   st.lx16 = st.lxs16 + jit;
   st.am = 256 + ((70 * sinT(t, 307000, 120)) >> 14);
-  // a thin cloud now and then: more scattered light off the disc, everything a little dimmer
-  {
-    const lh = 83000;
-    const tt = t + (hash(3, 91, seed) % lh);
-    const n = Math.floor(tt / lh);
-    const ph = tt - n * lh;
-    const h = hash(n, 92, seed);
-    let hz = 0;
-    if ((h & 255) < 90 && ph < 25000) {
-      hz = (ph * 256) / 6000;
-      const o = ((25000 - ph) * 256) / 8000;
-      if (o < hz) hz = o;
-      hz = hz > 256 ? 256 : hz | 0;
-    }
-    st.haze = hz;
-  }
-  const thc8 = thC(t);
+  // the Sun's height drifts, and the air reddens it
+  st.ext = drift(t, 1600, seed + 76) + 128;
+  st.gC = 140 + (((drift(t, 1350, seed + 77) + 128) * 230) >> 8);
+  // the Balmer decrement: how bright the higher hydrogen lines are against H alpha, with the prominence's density
+  st.gBa = 120 + (((drift(t, 1050, seed + 79) + 128) * 300) >> 8);
+  // thin cloud drifting over: more scattered light off the disc, everything a little dimmer
+  st.haze = drift(t, 1300, seed + 66) + 128;
+  const thc8 = thC(t, seed);
+  cells(st, thc8, k4s);
   // which part of the sky grid the panel can see
   const lx = st.lx16 >> 4;
   let rlo = -lx - 1;
@@ -742,30 +768,57 @@ export function update(dt, input, params) {
   if (tlo < 0) tlo = 0;
   if (thi > PT - 1) thi = PT - 1;
   if (rhi >= rlo) frameSky(st, t, k4s, thc8, rlo, rhi, tlo, thi);
+  // each line sees the prominence its own way, brighter here and fainter there up its height, and each atom brightens and fades on its own clock
+  {
+    const gCa = 110 + (((drift(t, 1150, seed + 73) + 128) * 290) >> 8);
+    const gHe = 90 + (((drift(t, 1450, seed + 74) + 128) * 330) >> 8);
+    const gFe = 60 + (((drift(t, 1900, seed + 75) + 128) * 400) >> 8);
+    const fl8 = Math.floor(t / 120);
+    const sl = (thc8 >> 6) * 3;
+    for (let i = 0; i < NEM; i++) {
+      for (let r = rlo; r <= rhi + 1 && r < PR; r++) {
+        st.ml[i * PR + r] = 20 + ((vn2(r * 40 + i * 4000, sl + fl8, seed + 100 + i) * 440) >> 8);
+      }
+    }
+    st.gCa = gCa;
+    st.gHe = gHe;
+    st.gFe = gFe;
+  }
   // scattered light off the disc and the coronal glow, by height
   const sf2 = sq < 8 ? 256 : sq > 40 ? 768 : 256 + (((sq - 8) * 512) >> 5);
-  const gk = (sf2 * (256 + st.haze * 2)) >> 8;
+  const gk = (sf2 * (256 + st.haze)) >> 8;
   for (let r = 0; r < PR; r++) {
     st.glr[r] = (((gk * 30) >> 8) * EXPN[r * 51 > 4095 ? 4095 : r * 51]) >> 15;
-    st.cor[r] = (30 * EXPN[r * 12]) >> 15;
+    st.cor[r] = (50 * EXPN[r * 12]) >> 15;
   }
-  // along the slit on the disc: faculae near the edge, a sunspot now and then, a flare now and then
-  const ls = 140000;
-  const tsp = t + (hash(5, 81, seed) % ls);
-  const nsp = Math.floor(tsp / ls);
-  const phs = tsp - nsp * ls;
-  const hsp = hash(nsp, 82, seed);
-  let spa = ((((k4s * 150) >> 12) + 60) - (hsp >>> 24)) * 3;
-  spa = spa < 0 ? 0 : spa > 256 ? 256 : spa;
-  {
-    let e = (phs * 256) / 12000;
-    const o = ((ls - phs) * 256) / 12000;
-    if (o < e) e = o;
-    e = e > 256 ? 256 : e | 0;
-    spa = (spa * e) >> 8;
+  // along the slit on the disc: faculae near the edge, a spot where the slit crosses one, a flare now and then
+  // the two spots nearest the slit, each in its own stretch of limb, bigger and more often the more active
+  const gsp = st.gsp;
+  const gds = st.gds;
+  const grr = st.grr;
+  const gbs = st.gbs;
+  const ja = Math.floor(thc8 / LA8);
+  const j0 = thc8 - ja * LA8 < LA8 >> 1 ? ja - 1 : ja;
+  for (let g = 0; g < 2; g++) {
+    const j = j0 + g;
+    const hsp = hash(j, 82, seed);
+    let spa = ((k4s * 330) >> 12) - 80 + ((hsp >>> 24) & 63);
+    spa = spa < 0 ? 0 : spa > 256 ? 256 : spa;
+    const ds8 = (5 + ((hsp >>> 16) % 24)) * 256;
+    const dqs = ds8 >> 6;
+    // round on the Sun, foreshortened to a sliver across the slit this near the edge
+    const rt8 = 3 * 256 + spa * 10;
+    let rr8 = (rt8 * (MUQ[dqs] + 90)) >> 8;
+    if (rr8 < 300) rr8 = 300;
+    const tsp8 = j * LA8 + (LA8 >> 1) + ((((hsp >>> 8) & 255) - 128) * 24);
+    gsp[g] = spa;
+    gds[g] = ds8;
+    grr[g] = rr8;
+    gbs[g] = (((thc8 - tsp8) * 64) / rt8) | 0;
   }
-  const ds8 = (10 + (hsp % 18)) * 256;
-  const tsp8 = thC(t - phs + (ls >> 1)) + ((((hsp >>> 10) & 1023) - 512) * 2);
+  // faculae, bright where the edge is dim, thicker and brighter the more active
+  const fk = (((48 + ((k4s * 80) >> 12)) * (100 + drift(t, 1250, seed + 78) + 128)) >> 8);
+  const fth = 110 - ((k4s * 60) >> 12);
   const lf = 47000;
   const tfl = t + (hash(6, 83, seed) % lf);
   const nfl = Math.floor(tfl / lf);
@@ -790,22 +843,23 @@ export function update(dt, input, params) {
     let fl = 0;
     let shv = 0;
     if (d8 > -256) {
-      if (d8 < 14 * 256) {
-        const fv = vn2(((d8 < 0 ? 0 : d8) * 85) >> 8, (thc8 * 51) >> 8, seed + 7) - 140;
-        if (fv > 0) cs += (((fv * 44) >> 7) * (14 * 256 - d8)) / (14 * 256) | 0;
+      if (d8 < 32 * 256) {
+        const fv = vn2(((d8 < 0 ? 0 : d8) * 43) >> 8, (thc8 >> 4) * 3, seed + 7) - fth;
+        if (fv > 0) cs += (((fv * fk) >> 7) * (32 * 256 - d8)) / (32 * 256) | 0;
       }
-      if (spa > 0) {
-        const a = (d8 - ds8) >> 4;
-        const b = (thc8 - tsp8) >> 4;
-        const dd = isqrt(a * a + b * b) * 16;
-        if (dd < 1920) {
-          const pen = dd < 1664 ? 256 : ((1920 - dd) * 256) >> 8;
-          const umb = dd < 700 ? 256 : dd < 960 ? ((960 - dd) * 256) / 260 | 0 : 0;
-          spv = (pen * spa) >> 8;
-          cs = (cs * (256 - ((spv * 70) >> 8) - ((((umb * spa) >> 8) * 120) >> 8))) >> 8;
-          shv = (spv * 3) >> 8;
-        }
+      for (let g = 0; g < 2; g++) {
+        const bsp = gbs[g];
+        if (gsp[g] <= 0 || bsp <= -72 || bsp >= 72) continue;
+        const a = (((d8 - gds[g]) * 64) / grr[g]) | 0;
+        if (a <= -72 || a >= 72) continue;
+        const dn = isqrt(a * a + bsp * bsp); // 64 is the edge of the penumbra
+        if (dn >= 72) continue;
+        const pen = dn < 56 ? 256 : ((72 - dn) * 256) >> 4;
+        const umb = dn < 22 ? 256 : dn < 30 ? ((30 - dn) * 256) >> 3 : 0;
+        cs = (cs * (256 - ((pen * 80) >> 8) - ((umb * 112) >> 8))) >> 8;
+        if (pen > spv) spv = pen;
       }
+      shv = (spv * 3) >> 8;
       if (flv > 0) {
         let dd = d8 - df8;
         if (dd < 0) dd = -dd;
@@ -836,7 +890,7 @@ export function draw(display, params) {
   const lx16 = st.lx16;
   const lxs16 = st.lxs16;
   const am = st.am;
-  const dimv = 256 - ((st.haze * 40) >> 8);
+  const dimv = 256 - ((st.haze * 30) >> 8);
   for (let y = 0; y < H; y++) {
     const bc = B0 + 4 * y + 2;
     const cr = st.rowR[y];
@@ -845,6 +899,7 @@ export function draw(display, params) {
     const u = st.rowU[y];
     const nl = st.rowN[y];
     const yc = y * 256 + 128;
+    const dimy = (dimv * (256 - ((st.ext * st.rowE[y]) >> 8))) >> 8;
     let tel = tt[bc];
     tel = 4096 - (((4096 - tel) * am) >> 8);
     const tFix = ts[bc];
@@ -866,7 +921,7 @@ export function draw(display, params) {
         const spv = st.sp[x];
         if (spv > 0) tv -= (spv * (tv - ((tv * tv) >> 12))) >> 8;
         let v = (((iv * tv) >> 12) * tel) >> 12;
-        v = (((v * cov) >> 4) * dimv) >> 8;
+        v = (((v * cov) >> 4) * dimy) >> 8;
         r += (cr * v) >> 8;
         g += (cg * v) >> 8;
         bl += (cbl * v) >> 8;
@@ -923,23 +978,28 @@ export function draw(display, params) {
           const sw = st.swt[at >> 2];
           if (sw === 0) continue;
           let e;
-          if (EM0[i * 5 + 4] === 1) {
-            e = st.cor[rr];
+          const fam = EM0[i * 5 + 4];
+          let kk = 16 + (tf >> 8);
+          kk = kk < 0 ? 0 : kk > PT - 1 ? PT - 1 : kk;
+          if (fam === 1) {
+            e = (((st.cor[rr] * st.gFe) >> 8) * st.ml[i * PR + rr]) >> 8;
           } else {
-            let kk = 16 + (tf >> 8);
-            kk = kk < 0 ? 0 : kk > PT - 1 ? PT - 1 : kk;
             const vv = pv[rr * PT + kk];
             if (vv !== 0) {
               tf -= (vv * st.kd[i]) >> 8;
               kk = 16 + (tf >> 8);
               kk = kk < 0 ? 0 : kk > PT - 1 ? PT - 1 : kk;
             }
-            const p = (pb[rr * PT + kk] * (16 - fr) + pb[(rr + 1) * PT + kk] * fr) >> 4;
+            let p = (pb[rr * PT + kk] * (16 - fr) + pb[(rr + 1) * PT + kk] * fr) >> 4;
+            p = (p * st.ml[i * PR + rr]) >> 8;
+            if (fam === 2) p = (p * st.gCa) >> 8;
+            else if (fam === 3) p = (p * st.gHe) >> 8;
+            else if (i !== NEM - 2) p = (p * st.gBa) >> 8;
             // the chromosphere: a bright layer two LEDs thick and the spicules above it
             const r8 = r16 * 16;
             let c = 0;
-            if (r8 < 400) c = 255;
-            else if (r8 < 640) c = ((640 - r8) * 255) / 240 | 0;
+            if (r8 < 400) c = st.gC;
+            else if (r8 < 640) c = ((640 - r8) * st.gC) / 240 | 0;
             const hsv = hsA[kk];
             if (r8 < 512 + hsv) {
               const s = (((512 + hsv - r8) * 190) / (hsv + 256)) | 0;
@@ -952,9 +1012,9 @@ export function draw(display, params) {
           sg += (EMG[i] * e) >> 8;
           sb += (EMB[i] * e) >> 8;
         }
-        r += (((sr * cs16) >> 4) * dimv) >> 8;
-        g += (((sg * cs16) >> 4) * dimv) >> 8;
-        bl += (((sb * cs16) >> 4) * dimv) >> 8;
+        r += (((sr * cs16) >> 4) * dimy) >> 8;
+        g += (((sg * cs16) >> 4) * dimy) >> 8;
+        bl += (((sb * cs16) >> 4) * dimy) >> 8;
       }
       display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, bl > 255 ? 255 : bl);
     }
