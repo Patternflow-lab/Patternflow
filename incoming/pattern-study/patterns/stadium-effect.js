@@ -14,7 +14,7 @@
 // Knob 1: Flare. How wide the eye opens above you. At -1 it is a small round porthole of sky with the wall closing in; at 0, the opening, the eye is twenty-two LEDs across its radius; at 1 the sky fills the panel's width and only a sliver of wall is left.
 // Knob 2: Tiers. How the wall is stepped. At 0 a few huge ledges of cloud; at 2, the opening, about six terraces; at 4 a dozen thin layers.
 // Knob 3: Sun. Where the sun stands. At -1 it is behind the wall and only the rim on its side glows; at 0 it hangs in the sky near the rim and lights the far side of the wall in gold; at 1 it is overhead, the sky pales and the whole wall is lit evenly.
-// Knob 4: Churn. How violent the wall is. At 0 one vortex creeps round the rim and lightning is rare; at 1 five vortices race round it, the terraces are ragged, and lightning lights the wall every few seconds.
+// Knob 4: Churn. How violent the wall is. At 0 one vortex creeps round the rim and lightning comes every forty to fifty seconds; at 1 five vortices race round it, the terraces are ragged, and lightning lights a sector of the wall every twelve to eighteen seconds.
 
 const W = 64;
 const H = 128;
@@ -105,13 +105,13 @@ const ENV = new Uint8Array(128); // a bolt's three flashes, 4 ms a step
 const STK = new Uint8Array(256); // shafts of rain, by angle round the ring
 
 // ---- tables that follow the frame ----
-const RW1 = new Int32Array(512); // how the wall's near terraces are pushed in or out round the ring, sixteenths of a LED
-const RW2 = new Int32Array(512); // and the far ones
-const EXPO = new Int32Array(512); // how well the sun lights the wall at each angle, Q8
-const RIMG = new Int32Array(512); // the silver on the rim, by angle
-const LR = new Int32Array(512); // the sun along the radius, signed Q8, for the cloud's relief
-const LT = new Int32Array(512); // and along the ring
-const FLJ = new Int32Array(512); // a bolt's glow round the ring
+const RW1 = new Int32Array(256); // how the wall's near terraces are pushed in or out round the ring, sixteenths of a LED
+const RW2 = new Int32Array(256); // and the far ones
+const EXPO = new Int32Array(256); // how well the sun lights the wall at each angle, Q8
+const RIMG = new Int32Array(256); // the silver on the rim, by angle
+const LR = new Int32Array(256); // the sun along the radius, signed Q8, for the cloud's relief
+const LT = new Int32Array(256); // and along the ring
+const FLJ = new Int32Array(256); // a bolt's glow round the ring
 const FLR = new Int32Array(TBL); // and along the radius
 const TIERK = new Uint8Array(TBL); // which terrace each radius cell falls in, 255 for sky
 const TIERF = new Uint8Array(TBL); // how far across it, or for the sky how far out
@@ -335,8 +335,8 @@ export function update(dt, input, params) {
   const gain = 30 + ((tri * 190) >> 7);
   const rimg = 300 - ((eps * 240) >> 8);
   const mag = 70 + (eps >> 2);
-  for (let j = 0; j < 512; j++) {
-    const a = j * 2 - js; // angle from the sun
+  for (let j = 0; j < 256; j++) {
+    const a = j * 4 - js; // angle from the sun
     const cs = SIN[(a + 256) & 1023]; // cos
     const sn = SIN[a & 1023];
     const opp = (16384 - cs) >> 7; // 256 on the far side from the sun
@@ -349,27 +349,27 @@ export function update(dt, input, params) {
 
   // the waves that bend the wall, near and far, and the vortices that notch its rim
   const rag = 256 + ((chu * 300) >> 8);
-  for (let j = 0; j < 512; j++) { RW1[j] = 0; RW2[j] = 0; }
+  for (let j = 0; j < 256; j++) { RW1[j] = 0; RW2[j] = 0; }
   for (let w = 0; w < 6; w++) {
     const ph = Math.imul(t, RT1[w]) >>> 16;
     const am = (AM1[w] * rag) >> 8;
     const sgn = w & 1 ? -1 : 1;
-    for (let j = 0; j < 512; j++) RW1[j] += (SIN[(M1[w] * 2 * j + sgn * ph) & 1023] * am) >> 14;
+    for (let j = 0; j < 256; j++) RW1[j] += (SIN[(M1[w] * 4 * j + sgn * ph) & 1023] * am) >> 14;
   }
   for (let w = 0; w < 5; w++) {
     const ph = Math.imul(t, RT2[w]) >>> 16;
     const am = (AM2[w] * rag) >> 8;
     const sgn = w & 1 ? 1 : -1;
-    for (let j = 0; j < 512; j++) RW2[j] += (SIN[(M2[w] * 2 * j + sgn * ph) & 1023] * am) >> 14;
+    for (let j = 0; j < 256; j++) RW2[j] += (SIN[(M2[w] * 4 * j + sgn * ph) & 1023] * am) >> 14;
   }
   const nv = 1 + ((chu * 4) >> 8);
   for (let v = 0; v < nv; v++) {
     st.vq[v] = (st.vq[v] + (180 + v * 37) * ms) & 0xffffff;
-    const c = st.vq[v] >> 15; // world angle, 512 a turn
-    for (let d = -63; d < 64; d++) {
-      const g = GVT[d < 0 ? -d : d];
+    const c = st.vq[v] >> 16; // world angle, 256 a turn
+    for (let d = -31; d < 32; d++) {
+      const g = GVT[(d < 0 ? -d : d) << 1];
       if (!g) continue;
-      RW1[(c + d) & 511] -= (g * 56) >> 8;
+      RW1[(c + d) & 255] -= (g * 56) >> 8;
     }
   }
 
@@ -414,7 +414,7 @@ export function update(dt, input, params) {
     if (st.evc <= 0) {
       st.ev = 1;
       st.evt = st.tms;
-      st.evj = rnd() & 511;
+      st.evj = rnd() & 255;
       st.evr = (R16 >> 2) + 12 + (rnd() % 150);
       for (let q = 0; q < TBL; q++) {
         const d = q > st.evr ? q - st.evr : st.evr - q;
@@ -431,10 +431,10 @@ export function update(dt, input, params) {
       st.evc = 38000 - ((chu * 26000) >> 8) + (rnd() % (14000 - ((chu * 8000) >> 8)));
     } else {
       st.eve = ENV[ei];
-      for (let j = 0; j < 512; j++) {
-        const d = (j - st.evj) & 511;
-        const dd = d > 256 ? 512 - d : d;
-        FLJ[j] = dd < 64 ? (GVT[dd] * st.eve) >> 8 : 0;
+      for (let j = 0; j < 256; j++) {
+        const d = (j - st.evj) & 255;
+        const dd = d > 128 ? 256 - d : d;
+        FLJ[j] = dd < 32 ? (GVT[dd << 1] * st.eve) >> 8 : 0;
       }
     }
   }
@@ -466,7 +466,7 @@ export function draw(display, params) {
       }
       const rho = RHO[i];
       const w = (PHI[i] - roll10) & 1023;
-      const j = w >> 1;
+      const j = w >> 2;
       const rq0 = rho >> 2;
       const warp = (RW1[j] * A1[rq0] + RW2[j] * A2[rq0]) >> 8;
       let rp = rho - warp;
@@ -505,7 +505,7 @@ export function draw(display, params) {
         b += (((gr - 128) * LR[j] + (gt - 128) * LT[j]) >> 5);
         // rain hangs in shafts down the far wall
         const sw = rq < 100 ? 0 : rq > 240 ? 80 : ((rq - 100) * 80) / 140 | 0;
-        b = (b * (256 - ((STK[w >> 2] * sw) >> 8))) >> 8;
+        b = (b * (256 - ((STK[j] * sw) >> 8))) >> 8;
         b = (b * e) >> 8;
         if (k === 0) b += (RIMG[j] * LIP[f]) >> 8;
         b = 30 + (((b > 0 ? b : 0) * DEP[rq]) >> 8);

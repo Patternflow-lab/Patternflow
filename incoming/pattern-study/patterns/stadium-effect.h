@@ -13,7 +13,7 @@
 // LED the distance from the middle of the eye and the angle round it, packed
 // into one 32-bit word, and a 128 by 128 cloud tile with the slope of the cloud
 // beside its density. Both come from PFMem, 96 KB. A frame first works out,
-// per angle round the ring (512 of them), how the sun lights the wall, how the
+// per angle round the ring (256 of them), how the sun lights the wall, how the
 // near and the far terraces are pushed in and out by sums of sines, and the
 // notches of the vortices, and per radius (340 quarter-LED cells) which
 // terrace a distance falls in and how far across it. Then per LED: one packed
@@ -63,13 +63,13 @@ uint8_t GL[1024];    // the sun and its halo by squared distance, steps of 2
 uint8_t TT0[32];     // each terrace's own tone
 uint8_t ENV[128];    // a bolt's three flashes, 4 ms a step
 uint8_t STK[256];    // shafts of rain, by angle round the ring
-int16_t RW1[512];    // how the near terraces are pushed in or out round the ring, sixteenths of a LED
-int16_t RW2[512];    // and the far ones
-int16_t EXPO[512];   // how well the sun lights the wall at each angle, Q8
-int16_t RIMG[512];   // the silver on the rim, by angle
-int16_t LR[512];     // the sun along the radius, signed Q8
-int16_t LT[512];     // and along the ring
-int16_t FLJ[512];    // a bolt's glow round the ring
+int16_t RW1[256];    // how the near terraces are pushed in or out round the ring, sixteenths of a LED
+int16_t RW2[256];    // and the far ones
+int16_t EXPO[256];   // how well the sun lights the wall at each angle, Q8
+int16_t RIMG[256];   // the silver on the rim, by angle
+int16_t LR[256];     // the sun along the radius, signed Q8
+int16_t LT[256];     // and along the ring
+int16_t FLJ[256];    // a bolt's glow round the ring
 int16_t FLR[TBL];    // and along the radius
 uint8_t KND[TBL];    // what each radius cell is: 0 sky, 1 the rim terrace, 2 any other
 int16_t FTB[TBL];    // for a terrace the tone of its face at that radius, for the sky how far out
@@ -374,8 +374,8 @@ void update(float dt, const InputFrame& input) {
   const int gain = 30 + ((tri * 190) >> 7);
   const int rimg = 300 - ((eps * 240) >> 8);
   const int mag = 70 + (eps >> 2);
-  for (int j = 0; j < 512; j++) {
-    const int a = j * 2 - js;
+  for (int j = 0; j < 256; j++) {
+    const int a = j * 4 - js;
     const int cs = SIN[(a + 256) & 1023];
     const int sn = SIN[a & 1023];
     const int opp = (16384 - cs) >> 7;
@@ -388,8 +388,8 @@ void update(float dt, const InputFrame& input) {
 
   // the waves that bend the wall, near and far, and the vortices that notch its rim
   const int rag = 256 + ((chu * 300) >> 8);
-  static int acc1[512], acc2[512];
-  for (int j = 0; j < 512; j++) {
+  static int acc1[256], acc2[256];
+  for (int j = 0; j < 256; j++) {
     acc1[j] = 0;
     acc2[j] = 0;
   }
@@ -397,25 +397,25 @@ void update(float dt, const InputFrame& input) {
     const int ph = (int)((t * (uint32_t)RT1[w]) >> 16);
     const int am = (AM1[w] * rag) >> 8;
     const int sgn = (w & 1) ? -1 : 1;
-    for (int j = 0; j < 512; j++) acc1[j] += (SIN[(M1[w] * 2 * j + sgn * ph) & 1023] * am) >> 14;
+    for (int j = 0; j < 256; j++) acc1[j] += (SIN[(M1[w] * 4 * j + sgn * ph) & 1023] * am) >> 14;
   }
   for (int w = 0; w < 5; w++) {
     const int ph = (int)((t * (uint32_t)RT2[w]) >> 16);
     const int am = (AM2[w] * rag) >> 8;
     const int sgn = (w & 1) ? 1 : -1;
-    for (int j = 0; j < 512; j++) acc2[j] += (SIN[(M2[w] * 2 * j + sgn * ph) & 1023] * am) >> 14;
+    for (int j = 0; j < 256; j++) acc2[j] += (SIN[(M2[w] * 4 * j + sgn * ph) & 1023] * am) >> 14;
   }
   const int nv = 1 + ((chu * 4) >> 8);
   for (int v = 0; v < nv; v++) {
     vq[v] = (vq[v] + (180 + v * 37) * (int)ms) & 0xffffff;
-    const int c = vq[v] >> 15;
-    for (int d = -63; d < 64; d++) {
-      const int g = GVT[d < 0 ? -d : d];
+    const int c = vq[v] >> 16;
+    for (int d = -31; d < 32; d++) {
+      const int g = GVT[(d < 0 ? -d : d) << 1];
       if (!g) continue;
-      acc1[(c + d) & 511] -= (g * 56) >> 8;
+      acc1[(c + d) & 255] -= (g * 56) >> 8;
     }
   }
-  for (int j = 0; j < 512; j++) {
+  for (int j = 0; j < 256; j++) {
     RW1[j] = (int16_t)acc1[j];
     RW2[j] = (int16_t)acc2[j];
   }
@@ -462,7 +462,7 @@ void update(float dt, const InputFrame& input) {
     if (evc <= 0) {
       ev = 1;
       evt = tms;
-      evj = (int)(rnd() & 511u);
+      evj = (int)(rnd() & 255u);
       evr = (R16 >> 2) + 12 + (int)(rnd() % 150u);
       for (int q = 0; q < TBL; q++) {
         const int d = q > evr ? q - evr : evr - q;
@@ -479,10 +479,10 @@ void update(float dt, const InputFrame& input) {
       evc = 38000 - ((chu * 26000) >> 8) + (int)(rnd() % (uint32_t)(14000 - ((chu * 8000) >> 8)));
     } else {
       eve = ENV[ei];
-      for (int j = 0; j < 512; j++) {
-        const int d = (j - evj) & 511;
-        const int dd = d > 256 ? 512 - d : d;
-        FLJ[j] = (int16_t)(dd < 64 ? (GVT[dd] * eve) >> 8 : 0);
+      for (int j = 0; j < 256; j++) {
+        const int d = (j - evj) & 255;
+        const int dd = d > 128 ? 256 - d : d;
+        FLJ[j] = (int16_t)(dd < 32 ? (GVT[dd << 1] * eve) >> 8 : 0);
       }
     }
   }
@@ -493,7 +493,7 @@ template <bool EV, bool NS>
 static inline uint32_t shade(const uint32_t px, const int x, const int dy2, const int roll10) {
   const int rho = (int)(px >> 10);
   const int w = ((int)(px & 1023u) - roll10) & 1023;
-  const int j = w >> 1;
+  const int j = w >> 2;
   const int rq0 = rho >> 2;
   // the waves never push a radius below zero: the near ones stop short of the rim, the far ones are 5 sixteenths a LED of reach
   const int rp = rho - ((RW1[j] * A1[rq0] + RW2[j] * A2[rq0]) >> 8);
@@ -534,7 +534,7 @@ static inline uint32_t shade(const uint32_t px, const int x, const int dy2, cons
     int b = (FTB[rq] * (130 + hb)) >> 8;
     b += ((gr * LR[j] + gt * LT[j]) >> 5);
     // rain hangs in shafts down the far wall
-    b = (b * (256 - ((STK[w >> 2] * SWT[rq]) >> 8))) >> 8;
+    b = (b * (256 - ((STK[j] * SWT[rq]) >> 8))) >> 8;
     b = (b * e) >> 8;
     if (kind == 1) b += (RIMG[j] * LPB[rq]) >> 8;
     b = 30 + (((b > 0 ? b : 0) * DEP[rq]) >> 8);
