@@ -429,7 +429,7 @@ void draw() {
         rr[x] += rv;
         gg[x] += gv;
         bb[x] += bv;
-        if (al > 0 && u < 230) {
+        if (al > 40 && u < 230) {
           const int sk = (int)(hashv(x + y * 64, (int)(t >> 6), sd + r) & 1023u);
           if (sk < ((al * 3) >> 2)) {
             const int a2 = (br * (90 + (sk & 31) * 4)) >> 8;

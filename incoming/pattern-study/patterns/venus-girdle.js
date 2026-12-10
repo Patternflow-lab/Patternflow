@@ -414,7 +414,7 @@ export function draw(display, params) {
         gg[x] += gv;
         bb[x] += bv;
         // specks of cold light in the glass when the animal is disturbed
-        if (al > 0 && u < 230) {
+        if (al > 40 && u < 230) {
           const sk = hash(x + y * 64, t >>> 6, sd + r) & 1023;
           if (sk < ((al * 3) >> 2)) {
             const a2 = (br * (90 + (sk & 31) * 4)) >> 8;
