@@ -205,7 +205,7 @@ function buildTables() {
     DEP[i] = lED <= 22 ? 256 : lED >= 82 ? 118 : 256 - (((lED - 22) * 138) / 60 | 0);
   }
   for (let f = 0; f < 256; f++) {
-    FACE[f] = 215 - ((f * 140) >> 8);
+    FACE[f] = 250 - ((f * 215) >> 8);
     const l = f >= 96 ? 0 : 96 - f;
     LIP[f] = (l * l * 255 / 9216) | 0;
   }
@@ -294,7 +294,7 @@ export function update(dt, input, params) {
   const roll10 = st.roll >> 14;
 
   // the eye breathes
-  const R16 = 16 * (12 + ((flare * 20) >> 8)) + ((SIN[(Math.imul(t, 849) >>> 16) & 1023] * 22) >> 14) + ((SIN[(Math.imul(t, 1263) >>> 16) & 1023] * 14) >> 14);
+  const R16 = 16 * (12 + ((flare * 20) >> 8)) + ((SIN[(Math.imul(t, 849) >>> 16) & 1023] * 34) >> 14) + ((SIN[(Math.imul(t, 1263) >>> 16) & 1023] * 22) >> 14);
   st.R16 = R16;
 
   // the sun
@@ -316,7 +316,7 @@ export function update(dt, input, params) {
     st.sk = eps >> 2;
   }
   // the sun's own place on the panel: behind the wall at the bottom of the knob, overhead at the top of it
-  const js = 150 + ((SIN[(Math.imul(t, 531) >>> 16) & 1023] * 40) >> 14); // world angle of the sun, 1024 a turn
+  const js = (Math.imul(t, 354) >>> 16) + 150 + ((SIN[(Math.imul(t, 531) >>> 16) & 1023] * 40) >> 14); // world angle of the sun, 1024 a turn, wandering all the way round in a few minutes
   const rs16 = ((R16 + 224) * (256 - eps)) >> 8; // sixteenths of a LED from the middle
   const sa = (js + roll10) & 1023;
   st.sunX = 504 + ((SIN[(sa + 256) & 1023] * rs16) >> 14); // sixteenths of a LED
@@ -325,9 +325,9 @@ export function update(dt, input, params) {
 
   // how well the sun lights the wall, round the ring
   const tri = eps < 128 ? eps : 256 - eps;
-  const base = 70 + ((eps * 60) >> 8);
-  const gain = 60 + ((tri * 150) >> 7);
-  const rimg = 255 - ((eps * 165) >> 8);
+  const base = 44 + ((eps * 126) >> 8);
+  const gain = 30 + ((tri * 190) >> 7);
+  const rimg = 300 - ((eps * 240) >> 8);
   const mag = 70 + (eps >> 2);
   for (let j = 0; j < 512; j++) {
     const a = j * 2 - js; // angle from the sun
@@ -369,7 +369,7 @@ export function update(dt, input, params) {
 
   // a terrace table walked outward from the rim
   const w0 = 152 - ((ti * 128) >> 8);
-  const cc = 30;
+  const cc = 52 - ((ti * 36) >> 8);
   let kk = 0, lo = R16, wd = w0 + ((lo * cc) >> 8), hi = lo + wd;
   for (let rq = 0; rq < TBL; rq++) {
     const r16 = rq << 2;
@@ -433,6 +433,7 @@ export function draw(display, params) {
   const sx = st.sunX, sy = st.sunY;
   for (let x = 0; x < W; x++) { const d = x * 16 + 8 - sx; DX2[x] = d * d; }
   const eve = st.eve;
+  const voff = (st.tms * 2) >>> 10; // the cloud climbs outward a cell every half second
   for (let y = 0; y < H; y++) {
     const dyy = y * 16 + 8 - sy;
     const dy2 = dyy * dyy;
@@ -450,7 +451,7 @@ export function draw(display, params) {
       const k = TIERK[rq];
       const f = TIERF[rq];
       const gi = (DX2[x] + dy2) >> 9;
-      const wd = TILE[(((rq >> 1) & 127) << 7) + (((w >> 3) + CUR[rq]) & 127)];
+      const wd = TILE[((((rq >> 1) - voff) & 127) << 7) + (((w >> 3) + CUR[rq]) & 127)];
       const h = wd & 255, gr = (wd >> 8) & 255, gt = (wd >> 16) & 255;
       let r, g2, b2;
       if (k === 255) {
