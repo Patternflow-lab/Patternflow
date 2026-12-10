@@ -21,6 +21,7 @@ const H = 128;
 const NPX = W * H;
 const TW = 128; // the cloud tile is a torus 128 cells across
 const TBL = 340; // radius cells of a quarter LED, out past the corners of the panel
+const ARQ = 360; // the wave and haze tables run on, because a corner LED's radius before it is pushed in or out reaches cell 353
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
 const SIN = new Int32Array(1024);
@@ -94,9 +95,9 @@ const RHO = new Uint16Array(NPX); // how far each LED is from the middle of the 
 const PHI = new Uint16Array(NPX); // and its angle, 1024 a turn
 const TILE = new Uint32Array(TW * TW); // cloud: density in the low byte, then how it slopes along the radius and round it
 const GVT = new Uint8Array(64); // a bump 64 cells wide, for the vortices' notches and the lightning's sector
-const A1 = new Int32Array(TBL); // how much the near waves bend the wall at each radius, Q8
-const A2 = new Int32Array(TBL); // how much the far waves do
-const DEP = new Int32Array(TBL); // how much haze lies over each radius, Q8
+const A1 = new Int32Array(ARQ); // how much the near waves bend the wall at each radius, Q8
+const A2 = new Int32Array(ARQ); // how much the far waves do
+const DEP = new Int32Array(ARQ); // how much haze lies over each radius, Q8
 const FACE = new Uint8Array(256); // the body of a terrace from its inner edge to its outer
 const LIP = new Uint8Array(256); // the bright lip along its inner edge
 const GL = new Uint8Array(1024); // the sun and its halo by squared distance, steps of 2
@@ -199,7 +200,7 @@ function buildTables() {
     const u = 4096 - d * d; // 64 * 64
     GVT[d] = u <= 0 ? 0 : Math.min(255, (u * u) >> 16);
   }
-  for (let i = 0; i < TBL; i++) {
+  for (let i = 0; i < ARQ; i++) {
     const lED = i >> 2; // whole LEDs
     A1[i] = lED < 8 ? 0 : lED < 20 ? (((i - 32) * 256) / 48 | 0) : lED <= 34 ? 256 : lED >= 80 ? 110 : 256 - (((lED - 34) * 146) / 46 | 0);
     A2[i] = lED <= 14 ? 0 : lED >= 62 ? 256 : (((lED - 14) * 256) / 48 | 0);

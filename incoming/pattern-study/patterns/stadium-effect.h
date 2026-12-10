@@ -44,6 +44,7 @@ constexpr int NPX = FRAME_W * FRAME_H;
 constexpr int TW = 128;
 constexpr int TS = 129;  // a tile row's stride: its first cell is repeated at the end so a read one along the ring never wraps
 constexpr int TBL = 340;
+constexpr int ARQ = 360;  // the wave and haze tables run on, because a corner LED's radius before it is pushed in or out reaches cell 353
 
 // knobs, opening where the Lab opens them
 float flareK = 0.0f;
@@ -54,9 +55,9 @@ float churnK = 0.06f;
 int16_t SIN[1024];   // Q14, 1024 steps a turn
 uint8_t ATN[1025];   // the arctangent, 0 to 128 for a ratio of 0 to 1 in Q10
 uint8_t GVT[64];     // a bump 64 cells wide, for the vortices' notches and the lightning's sector
-int16_t A1[TBL];     // how much the near waves bend the wall at each radius, Q8
-int16_t A2[TBL];     // how much the far waves do
-int16_t DEP[TBL];    // how much haze lies over each radius, Q8
+int16_t A1[ARQ];     // how much the near waves bend the wall at each radius, Q8
+int16_t A2[ARQ];     // how much the far waves do
+int16_t DEP[ARQ];    // how much haze lies over each radius, Q8
 uint8_t FACE[256];   // the body of a terrace from its inner edge to its outer
 uint8_t LIP[256];    // the bright lip along its inner edge
 uint8_t GL[1024];    // the sun and its halo by squared distance, steps of 2
@@ -232,7 +233,7 @@ static void buildTables() {
     const int v = u <= 0 ? 0 : (u * u) >> 16;
     GVT[d] = (uint8_t)(v > 255 ? 255 : v);
   }
-  for (int i = 0; i < TBL; i++) {
+  for (int i = 0; i < ARQ; i++) {
     const int led = i >> 2;
     A1[i] = (int16_t)(led < 8 ? 0 : led < 20 ? ((i - 32) * 256) / 48 : led <= 34 ? 256 : led >= 80 ? 110 : 256 - ((led - 34) * 146) / 46);
     A2[i] = (int16_t)(led <= 14 ? 0 : led >= 62 ? 256 : ((led - 14) * 256) / 48);
