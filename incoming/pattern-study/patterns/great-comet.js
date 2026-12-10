@@ -367,8 +367,8 @@ export function setup(params) {
   st.deG = 256;
   for (let i = 0; i < 2600; i++) ionStep(st);
   for (let x = 0; x < W; x++) {
-    const e = lin(-Math.floor((x * 256) / 20), 8);
-    st.AZ[x] = 110 + ((230 * e) >> 8);
+    const e = lin(-Math.floor((x * 256) / 14), 8);
+    st.AZ[x] = 40 + ((300 * e) >> 8);
   }
   st.built = true;
 }
@@ -456,17 +456,17 @@ export function update(dt, input, params) {
     let h = RIDGE0 * 16 - (y * 16 + 8);
     if (h < 0) h = 0;
     // warm band on the horizon, cool band above it, a floor of airglow
-    const lw = lS + 380 - Math.floor((h * 256) / (16 * 3));
-    const lc = lS + 40 - Math.floor((h * 256) / (16 * 34));
+    const lw = lS + 760 - Math.floor(((h + 32) * 256) / (16 * 2));
+    const lc = lS + 260 - Math.floor((h * 256) / (16 * 22));
     const iw = lw < -4000 ? 0 : TONE[((lw + 4096) >> 3) > 1023 ? 1023 : (lw + 4096) >> 3];
     const ic = lc < -4000 ? 0 : TONE[((lc + 4096) >> 3) > 1023 ? 1023 : (lc + 4096) >> 3];
     const hr = h > 16 * 60 ? 256 : Math.floor((h * 256) / (16 * 60));
     st.swR[y] = (iw * 255) >> 8;
-    st.swG[y] = (iw * 70) >> 8;
-    st.swB[y] = (iw * 26) >> 8;
-    st.skR[y] = 1 + ((ic * (40 - ((26 * hr) >> 8))) >> 8);
-    st.skG[y] = 2 + ((ic * (130 - ((80 * hr) >> 8))) >> 8);
-    st.skB[y] = 5 + ((ic * (150 - ((30 * hr) >> 8))) >> 8);
+    st.swG[y] = (iw * 110) >> 8;
+    st.swB[y] = (iw * 20) >> 8;
+    st.skR[y] = 1 + ((ic * (22 - ((16 * hr) >> 8))) >> 8);
+    st.skG[y] = 2 + ((ic * (96 - ((70 * hr) >> 8))) >> 8);
+    st.skB[y] = 5 + ((ic * (150 - ((40 * hr) >> 8))) >> 8);
     st.skL[y] = (iw * 2 + ic * 3) >> 2;
     // the comet's light through the air: dimmer and redder near the horizon
     const e = 256 - lin(-Math.floor(((h + 24) * 256) / (16 * 9)), 8);

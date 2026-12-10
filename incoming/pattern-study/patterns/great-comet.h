@@ -392,8 +392,8 @@ void setup() {
   deG = 256;
   for (int i = 0; i < 2600; i++) ionStep();
   for (int x = 0; x < W; x++) {
-    const int e = lin(-((x * 256) / 20), 8);
-    AZ[x] = (int16_t)(110 + ((230 * e) >> 8));
+    const int e = lin(-((x * 256) / 14), 8);
+    AZ[x] = (int16_t)(40 + ((300 * e) >> 8));
   }
   built = true;
 }
@@ -476,19 +476,19 @@ void update(float dt, const InputFrame& input) {
   for (int y = 0; y < H; y++) {
     int h = RIDGE0 * 16 - (y * 16 + 8);
     if (h < 0) h = 0;
-    const int lw = lS + 380 - (h * 256) / (16 * 3);
-    const int lc = lS + 40 - (h * 256) / (16 * 34);
+    const int lw = lS + 760 - ((h + 32) * 256) / (16 * 2);
+    const int lc = lS + 260 - (h * 256) / (16 * 22);
     const int nw = (lw + 4096) >> 3;
     const int nc = (lc + 4096) >> 3;
     const int iw = lw < -4000 ? 0 : TONE[nw > 1023 ? 1023 : nw];
     const int ic = lc < -4000 ? 0 : TONE[nc > 1023 ? 1023 : nc];
     const int hr = h > 16 * 60 ? 256 : (h * 256) / (16 * 60);
     swR[y] = (int16_t)((iw * 255) >> 8);
-    swG[y] = (int16_t)((iw * 70) >> 8);
-    swB[y] = (int16_t)((iw * 26) >> 8);
-    skR[y] = (int16_t)(1 + ((ic * (40 - ((26 * hr) >> 8))) >> 8));
-    skG[y] = (int16_t)(2 + ((ic * (130 - ((80 * hr) >> 8))) >> 8));
-    skB[y] = (int16_t)(5 + ((ic * (150 - ((30 * hr) >> 8))) >> 8));
+    swG[y] = (int16_t)((iw * 110) >> 8);
+    swB[y] = (int16_t)((iw * 20) >> 8);
+    skR[y] = (int16_t)(1 + ((ic * (22 - ((16 * hr) >> 8))) >> 8));
+    skG[y] = (int16_t)(2 + ((ic * (96 - ((70 * hr) >> 8))) >> 8));
+    skB[y] = (int16_t)(5 + ((ic * (150 - ((40 * hr) >> 8))) >> 8));
     skL[y] = (int16_t)((iw * 2 + ic * 3) >> 2);
     const int e = 256 - lin(-(((h + 24) * 256) / (16 * 9)), 8);
     exR[y] = (int16_t)e;
