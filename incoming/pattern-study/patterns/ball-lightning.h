@@ -406,17 +406,23 @@ static void spawnSpark(int life) {
 // choose a trunk near the ball and the spot on it the stroke lands; false when none is near
 static bool strike() {
   const int Lx = lx_ >> 12, Lz = lz_ >> 12;
+  const int ovx = (((Lx * FZ) / (Lz < 24 ? 24 : Lz)) + 63) >> 1;  // where the ball is on the panel across
   int bj = -1, bd = 1 << 30;
   for (int j = 0; j < nact; j++) {
     const int ex = TRX[j] - Lx, ez = TRZ[j] - Lz;
-    if (ez < -40 || ez > 60) continue;
+    if (ez < -30 || ez > 120) continue;
     const int d = ex * ex + ez * ez;
     if (d < bd && d > 900) {
+      // and the spot it would land on has to be on the panel
+      const int zv = TRZ[j] - TRR[j];
+      const int sd = TRX[j] > Lx ? -1 : 1;
+      const int xv = ((((TRX[j] + sd * TRR[j]) * FZ) / (zv < 24 ? 24 : zv)) + 63) >> 1;
+      if (xv < 2 || xv > 61 || (xv - ovx < 10 && ovx - xv < 10)) continue;  // far enough from the ball to see the arc
       bd = d;
       bj = j;
     }
   }
-  if (bj < 0 || bd > 14000) return false;
+  if (bj < 0 || bd > 30000) return false;
   const int zf = TRZ[bj] - TRR[bj];
   const int side = TRX[bj] > Lx ? -1 : 1;
   const int zq = zf < 24 ? 24 : zf;
@@ -747,9 +753,9 @@ void draw() {
   const int ssc = (24 << 8) / (rah < 1 ? 1 : rah);   // plasma texture cells across the ball
 
   // a third of the LEDs are shaded a frame, on a slanted lattice that steps along; the rest keep the colour
-  // they last got. Every LED is shaded on the first frame, while a flare, a hiss, a spark or the stroke is up,
-  // and in a box round the ball and round its reflection.
-  const bool full = !fbv || sg < 1000 || hs > 0 || stk >= 0 || nsp > 0;
+  // they last got. Every LED is shaded on the first frame, while a flare, a hiss or the stroke is up,
+  // and in a box round the ball, and wherever a spark or the arc is.
+  const bool full = !fbv || sg < 1000 || hs > 0 || stk >= 0;
   fbv = true;
   const int R = rah + 6;
   int zxa = (oxs - R + 64) >> 1, zxb = (oxs + R + 63) >> 1;
@@ -765,7 +771,7 @@ void draw() {
     HXC[x] = (kq * dxv * dxv) >> 10;
     const int dxm = xs - mx;
     MXC[x] = MOONT[lidx(dxm * dxm)];
-    BKX[x] = ((x >> 1) + bxo) & 63;
+    BKX[x] = (x + bxo) & 63;
     const int z = ZC[x];
     if (z < ZMAX) {
       const int px = (xs * z) >> 7;
@@ -799,7 +805,7 @@ void draw() {
     const int raf = (((AMBY[y] * (256 + fl)) >> 8) * mf) >> 8;
     const int fyr = fx + (y >> 2);
     const int fnr = ((y * 2 + fy) & 63) << 6;
-    const int bkr = (((y >> 2) + byo) & 63) << 6;
+    const int bkr = (((y >> 1) + byo) & 63) << 6;
     // the ground on this row
     int fgv = 0, fat = 0, frc = 0, flr = 0, d2s = 0;
     if (zf < ZMAX) {
@@ -815,11 +821,11 @@ void draw() {
       const int d = dyv2 >> 2;
       d2s = d * d;
     }
-    const bool inBox = (dyv >= -R && dyv <= R) || (dyv2 >= -4 * R && dyv2 <= 4 * R);
+    const bool inBox = dyv >= -R && dyv <= R;
     int cc = (y * 2 + ph) % 3;
     for (int x = 0; x < FRAME_W; x++, cc = cc == 2 ? 0 : cc + 1) {
       const int i = y * FRAME_W + x;
-      if (!(full || cc == 0 || (inBox && x >= zxa && x <= zxb))) {
+      if (!(full || cc == 0 || (inBox && x >= zxa && x <= zxb) || SPK[i] || ARC[i])) {
         const uint32_t v = FB[i];
         PFCanvas::setPixel(x, y, (uint8_t)(v & 255u), (uint8_t)((v >> 8) & 255u), (uint8_t)((v >> 16) & 255u));
         continue;

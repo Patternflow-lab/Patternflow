@@ -533,17 +533,23 @@ function spawnSpark(st, life) {
 // choose a trunk near the ball and the spot on it the stroke lands; false when none is near
 function strike(st) {
   const Lx = st.lx >> 12, Lz = st.lz >> 12;
+  const ovx = ((((Lx * FZ) / (Lz < 24 ? 24 : Lz)) | 0) + 63) >> 1; // where the ball is on the panel across
   let bj = -1, bd = 1 << 30;
   for (let j = 0; j < st.nact; j++) {
     const ex = TRX[j] - Lx, ez = TRZ[j] - Lz;
-    if (ez < -40 || ez > 60) continue;
+    if (ez < -30 || ez > 120) continue;
     const d = ex * ex + ez * ez;
     if (d < bd && d > 900) {
+      // and the spot it would land on has to be on the panel
+      const zv = TRZ[j] - TRR[j];
+      const sd = TRX[j] > Lx ? -1 : 1;
+      const xv = ((((TRX[j] + sd * TRR[j]) * FZ) / (zv < 24 ? 24 : zv)) | 0) + 63 >> 1;
+      if (xv < 2 || xv > 61 || xv - ovx < 10 && ovx - xv < 10) continue; // far enough from the ball to see the arc
       bd = d;
       bj = j;
     }
   }
-  if (bj < 0 || bd > 14000) return false;
+  if (bj < 0 || bd > 30000) return false;
   const zf = TRZ[bj] - TRR[bj];
   const side = TRX[bj] > Lx ? -1 : 1;
   const txs = (((TRX[bj] + side * TRR[bj]) * FZ) / (zf < 24 ? 24 : zf)) | 0;
@@ -656,9 +662,9 @@ export function draw(display, params) {
   const ssc = ((24 << 8) / (rah < 1 ? 1 : rah)) | 0; // plasma texture cells across the ball
 
   // a third of the LEDs are shaded a frame, on a slanted lattice that steps along; the rest keep the colour
-  // they last got. Every LED is shaded on the first frame, while a flare, a hiss, a spark or the stroke is up,
-  // and in a box round the ball and round its reflection.
-  const full = !st.fbv || st.sg < 1000 || st.hs > 0 || st.stk >= 0 || st.nsp > 0;
+  // they last got. Every LED is shaded on the first frame, while a flare, a hiss or the stroke is up,
+  // and in a box round the ball, and wherever a spark or the arc is.
+  const full = !st.fbv || st.sg < 1000 || st.hs > 0 || st.stk >= 0;
   st.fbv = true;
   const fb = st.fb;
   const ph = st.ph;
@@ -677,7 +683,7 @@ export function draw(display, params) {
     HXC[x] = (kq * dxv * dxv) >> 10;
     const dxm = xs - st.mx;
     MXC[x] = MOONT[lidx(dxm * dxm)];
-    BKX[x] = ((x >> 1) + bxo) & 63;
+    BKX[x] = (x + bxo) & 63;
     const z = ZC[x];
     if (z < ZMAX) {
       const px = (xs * z) >> 7;
@@ -711,7 +717,7 @@ export function draw(display, params) {
     const raf = (((AMBY[y] * (256 + fl)) >> 8) * st.mf) >> 8;
     const fyr = fx + (y >> 2);
     const fnr = ((y * 2 + fy) & 63) << 6;
-    const bkr = (((y >> 2) + byo) & 63) << 6;
+    const bkr = (((y >> 1) + byo) & 63) << 6;
     // the ground on this row
     let fgv = 0, fat = 0, frc = 0, flr = 0, d2s = 0;
     if (zf < ZMAX) {
@@ -727,11 +733,11 @@ export function draw(display, params) {
       const d = dyv2 >> 2;
       d2s = d * d;
     }
-    const inBox = (dyv >= -R && dyv <= R) || (dyv2 >= -4 * R && dyv2 <= 4 * R);
+    const inBox = dyv >= -R && dyv <= R;
     let cc = (y * 2 + ph) % 3;
     for (let x = 0; x < W; x++, cc = cc === 2 ? 0 : cc + 1) {
       const i = y * W + x;
-      if (!(full || cc === 0 || (inBox && x >= zxa && x <= zxb))) {
+      if (!(full || cc === 0 || (inBox && x >= zxa && x <= zxb) || spk[i] || arc[i])) {
         const v = fb[i];
         display.setPixel(x, y, v & 255, (v >> 8) & 255, (v >> 16) & 255);
         continue;
