@@ -24,7 +24,7 @@ const NF = 3; // pieces of shield
 const RB = 9; // the body's radius in LEDs
 const RBQ = RB * 16;
 const NRT = 5184; // squared distance in Q8, over 64, out to 36 LEDs
-const CONE = 14; // rows of backshell above the widest point
+const CONEQ = 14 * 16; // the backshell's length, Q4 LEDs
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
 const SIN = new Int32Array(1024);
@@ -87,7 +87,7 @@ const WB = new Int32Array(128); // the wake's half width by distance behind the 
 const HFT = new Int32Array(128); // how hollow the wake still is, 256 to 0
 const BEND = new Int32Array(128); // how far the wake has turned from the body's axis to the stream, Q8 LEDs
 const SWA = new Int32Array(128); // how far the wake sways, Q8 LEDs
-const BHW = new Int32Array(CONE); // the backshell's half width by row, Q8 LEDs
+const HWT = new Int32Array(CONEQ + 1); // the backshell's half width by distance behind the centre, Q4 LEDs
 const PWH = new Uint8Array(64); // the wake across, hollow: two bright sheets, a dark core
 const PWF = new Uint8Array(64); // and filled
 const EDG = new Uint8Array(64); // the violet at the wake's edge
@@ -115,6 +115,7 @@ const HFR = new Int32Array(H); // how hollow, by row
 const RFR = new Int32Array(H); // how bright, by row
 const RVR = new Int32Array(H); // how much violet at the edge, by row
 const DXQ2 = new Int32Array(W);
+const OB = new Uint8Array(W * H); // 1 where the body is
 const HB = new Uint8Array(W * H); // heat, 0 to 255
 const VB = new Uint8Array(W * H); // violet haze, 0 to 255
 
@@ -189,15 +190,15 @@ function buildTables() {
   }
   // the wake's width, narrowing to a neck 24 LEDs behind the body and widening again
   const RW = 14 * 256 + 128;
-  const WN = (RW * 158) >> 8;
+  const WN = (RW * 112) >> 8;
   for (let s = 0; s < 128; s++) {
     if (s <= 24) WB[s] = RW - (((RW - WN) * smooth(((s * 256) / 24) | 0)) >> 8);
-    else WB[s] = WN + (s - 24) * 31;
+    else WB[s] = WN + (s - 24) * 14;
     HFT[s] = Math.max(0, 256 - (((s * 256) / 34) | 0));
     BEND[s] = ((6656 * (255 - EXPT[Math.min(511, ((s * 32) / 26) | 0)])) / 255) | 0;
     SWA[s] = 380 + (((s * 5 * 256) / 100) | 0);
   }
-  for (let s = 0; s < CONE; s++) BHW[s] = ((RB * 256 * (28 - s)) / 28) | 0;
+  for (let p = 0; p <= CONEQ; p++) HWT[p] = Math.floor((RBQ * (448 - p)) / 448);
   // the wake across
   for (let ni = 0; ni < 64; ni++) {
     const x = ni * 4 + 2;
@@ -219,23 +220,23 @@ function buildTables() {
       const c = (v - 88) * 4;
       STT[l * 256 + i] = c < 0 ? 0 : c > 255 ? 255 : c;
     }
-    SCL[l] = 5 + (hash(l, 3, 7) & 3);
+    SCL[l] = 2;
     const dl = (((l * 2 - (LANES - 1)) * 256) / 14) | 0;
-    SPD[l] = 90 + ((EXPT[Math.min(511, (dl * dl) >> 11)] * 150) >> 8) + (hash(l, 5, 9) & 31);
+    SPD[l] = 36 + ((EXPT[Math.min(511, (dl * dl) >> 11)] * 44) >> 8) + (hash(l, 5, 9) & 15);
   }
-  // the char: dark cells with cracks between them, round a torus of 64 by 64
+  // the char: dark plates with glowing cracks between them, round a torus of 64 by 64
   for (let ty = 0; ty < 64; ty++) {
     for (let tx = 0; tx < 64; tx++) {
       let d1 = 1 << 30, d2 = 1 << 30, c1 = 0;
-      const gx = (tx / 10) | 0;
-      const gy = (ty / 10) | 0;
+      const gx = (tx >> 4);
+      const gy = (ty >> 4);
       for (let oy = -1; oy <= 1; oy++) {
         for (let ox = -1; ox <= 1; ox++) {
           const cx = gx + ox;
           const cy = gy + oy;
-          const h = hash(((cx % 7) + 7) % 7, ((cy % 7) + 7) % 7, 5);
-          const px = cx * 10 + (h & 7) + 1;
-          const py = cy * 10 + ((h >>> 3) & 7) + 1;
+          const h = hash(((cx % 4) + 4) % 4, ((cy % 4) + 4) % 4, 5);
+          const px = cx * 16 + (h & 7) + 4;
+          const py = cy * 16 + ((h >>> 3) & 7) + 4;
           const dx = tx - px;
           const dy = ty - py;
           const dd = dx * dx + dy * dy;
@@ -243,8 +244,9 @@ function buildTables() {
         }
       }
       const edge = isqrt(d2 * 16) - isqrt(d1 * 16);
-      const cell = 22 + ((c1 >>> 8) & 31);
-      CHT[ty * 64 + tx] = edge < 5 ? 150 + (5 - edge) * 24 : cell;
+      const cell = 14 + ((c1 >>> 8) & 15);
+      const cr = edge < 20 ? smooth((20 - edge) * 14) : 0;
+      CHT[ty * 64 + tx] = Math.min(255, cell + ((cr * 215) >> 8));
     }
   }
   for (let i = 0; i <= 256; i++) {
@@ -267,7 +269,7 @@ function newState() {
     tms: 0, tr: 0, fc: 0,
     cxq: 8192, cyq: 22528, // the body's centre, Q8 LEDs
     sa: 0, ca: 16384, fsa: 0, fca: 16384, tan: 0, tfl: 0,
-    ds: 256, hf: 256, hz: 200, wl: 50, wbf: 256, wsc: 256,
+    ds: 256, hf: 256, hz: 200, wl: 40, wbf: 256, wsc: 256,
     ska: 150, roll: 0, ra: 0,
     sc: 0, evc: 9000, flash: 0,
     ls: -1,
@@ -350,7 +352,7 @@ export function update(dt, input, params) {
   const aa = alt < 0 ? -alt : alt;
   st.hf = 256 - ((aa * 150) >> 8);
   st.ds = alt < 0 ? 256 + ((-alt * 282) >> 8) : 256 - ((alt * 118) >> 8);
-  st.wl = alt < 0 ? 50 + ((alt * 26) >> 8) : 50 - ((alt * 20) >> 8);
+  st.wl = alt < 0 ? 40 + ((alt * 20) >> 8) : 40 - ((alt * 16) >> 8);
   st.wbf = alt < 0 ? 256 + ((alt * 130) >> 8) : 256 - ((alt * 110) >> 8);
   st.wsc = alt < 0 ? 256 + ((-alt) >> 2) : 256 - (alt >> 3);
   st.hz = alt < 0 ? 200 + ((-alt * 90) >> 8) : 200 - ((alt * 120) >> 8);
@@ -470,6 +472,7 @@ export function draw(display, params) {
   const st = params.st;
   HB.fill(0);
   VB.fill(0);
+  OB.fill(0);
   const cxq4 = st.cxq >> 4;
   const cyq4 = st.cyq >> 4;
   const cxi = st.cxq >> 8;
@@ -500,15 +503,19 @@ export function draw(display, params) {
       const rq = RT[i];
       const dx = (x << 4) - cxq4;
       const p = (dx * SA + pr) >> 14;
-      if (rq < RBQ) {
-        // the body: char glowing between its cracks, rolling on its axis
-        if (p > 0) continue;
+      let hw = 0;
+      if (p > 0 && rq >= RBQ && p <= CONEQ) hw = HWT[p];
+      if (rq < RBQ || hw) {
         const q = (dx * CA + dy * SA) >> 14;
-        const u = (ASN[(((q + RBQ) * 255) / (2 * RBQ)) | 0] + roll) & 63;
-        const v = ((p + RBQ) >> 2) & 63;
-        const hot = 150 + (((-p * 100) / RBQ) | 0);
-        HB[k] = (CHT[v * 64 + u] * hot) >> 8;
-        continue;
+        if (rq < RBQ || (q < hw && q > -hw)) {
+          // the body: char glowing between its cracks, rolling on its axis
+          const u = (ASN[(((q + RBQ) * 255) / (2 * RBQ)) | 0] + roll) & 63;
+          const v = ((p + RBQ) >> 2) & 63;
+          const hot = p > 0 ? 110 : 150 + (((-p * 100) / RBQ) | 0);
+          HB[k] = (CHT[v * 64 + u] * hot) >> 8;
+          OB[k] = 1;
+          continue;
+        }
       }
       let cs = -((p * INVR[i]) >> 12);
       cs = cs < -256 ? -256 : cs > 256 ? 256 : cs;
@@ -536,16 +543,9 @@ export function draw(display, params) {
     const hfr = HFR[y];
     const rf = RFR[y];
     const rv = RVR[y];
-    const bh = s < CONE ? BHW[s] : 0;
     for (let x = xa; x <= xb; x++) {
+      if (OB[y * W + x]) continue;
       const ql = (x << 8) - xc;
-      if (ql < bh && ql > -bh) {
-        // the backshell, dark with its char
-        const u = (ASN[(((ql + bh) * 255) / (2 * bh)) | 0] + roll) & 63;
-        const v = (s + 16) & 63;
-        HB[y * W + x] = (CHT[v * 64 + u] * 110) >> 8;
-        continue;
-      }
       const n = (ql * iw) >> 16;
       const an = n < 0 ? -n : n;
       if (an >= 256) continue;
@@ -559,12 +559,15 @@ export function draw(display, params) {
       const a0 = STT[l0 * 256 + ((s * SCL[l0] + (PH[l0] >> 8)) & 255)];
       const a1 = STT[l1 * 256 + ((s * SCL[l1] + (PH[l1] >> 8)) & 255)];
       const sv = (a0 * (16 - fr) + a1 * fr) >> 4;
-      const m = 256 - st.ska + ((sv * st.ska) >> 8);
+      const sk = st.ska + (s << 1) > 250 ? 250 : st.ska + (s << 1);
+      const m = 256 - sk + ((sv * sk) >> 8);
       let b = (((prof * m) >> 8) * rf) >> 8;
+      b = (b * 333) >> 8;
       b = GAM[b > 255 ? 255 : b];
       const k = y * W + x;
       if (b > HB[k]) HB[k] = b;
-      const vv = (EDG[ni] * rv) >> 8;
+      let vv = (EDG[ni] * rv) >> 8;
+      vv = vv > 255 ? 255 : vv;
       if (vv > VB[k]) VB[k] = vv;
     }
   }
