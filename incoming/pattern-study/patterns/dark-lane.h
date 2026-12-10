@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Dark Lane
 // Author:  patternflow-lab
-// Lineage: LINEAGE_PLACEHOLDER
+// Lineage: the Hubble pictures of HH 30 in Taurus, an edge-on disk as a dark lane between two reflection nebulae with a jet (Burrows and colleagues, 1996, from memory), and the changing lopsidedness of its nebulae read as a beam from the star (Stapelfeldt and colleagues, 1999, from memory); a flared disk whose lit surface stands at a height that grows as radius to the 5/4, Henyey-Greenstein forward scattering, reddening by the outer disk on the way out, and a light-travel delay, all sized by hand; original, pattern round 403
 // Twin:    incoming/pattern-study/patterns/dark-lane.js (the JavaScript is the source of truth)
 //
 // The device's copy of Dark Lane, in the form Pattern Lab's C++ export
@@ -9,7 +9,27 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// COST_PLACEHOLDER
+// Cost. Everything is integers. setup() builds the tables once: the sine and
+// the arc sine, e to the minus x, the Henyey-Greenstein phase function by the
+// cosine of the scattering angle, what gets past the lane by height over its
+// edge in red and in blue, the tone curve, the three beam lobes, the rings'
+// heights, radii, share of the star's light and blueness, a reciprocal for
+// spreading a strip over its rows, the jet's cross-section and colours, and
+// the star's glare. One PFMem block of 48 KB holds the red and the blue light
+// each LED gathers (two uint16_t an LED) and what the star sent out over the
+// last 6.4 s by direction (64 rows of 128, twice).
+//
+// The picture is not ray-traced LED by LED. Each lit face is thirty-four rings.
+// For a ring, each column it crosses does the work once for the two faces and
+// the near and the far side: the arc the column cuts, one phase-function read,
+// the beam and the ray tables, the lane's transmission when the ring is not
+// clear of it, and the strip between this ring and the one below spread over
+// the rows it covers. Seen from low down the far side comes from every other
+// ring. Then one pass over the box the rings were drawn in turns gathered
+// light into colour with three tone-curve reads an LED and writes only LEDs
+// that are lit; the jet and the star's glare are added in the columns they
+// reach. The clock's work, every 50 ms: two brightness steps, and every other
+// step two rows of 128 directions under twelve rays each.
 
 #pragma once
 #include <Arduino.h>
@@ -517,7 +537,7 @@ void draw() {
   const uint32_t t = tms;
   const int ac = 256 + (k4s >> 4);
   // the view
-  int dl = k1s < 0 ? 1456 + ((k1s * 1456) >> 12) : 1456 + ((k1s * 3277) >> 12);
+  int dl = (k1s * 4733) >> 12;
   dl += dT >> 4;
   const int sd = sinA(dl);
   const int cd = cosA(dl);

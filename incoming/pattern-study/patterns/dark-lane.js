@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Tilt=-1..1, Flare=0..4, Dust=-1..1, Accretion=-1..1
 //
-// Knob 1: Tilt. How far you stand above the plane of the disk. At -1 you are exactly in it and the two bowls are equal; at 0 you are eight degrees up and the lower bowl is seen through the haze round the disk, a little dimmer and redder; at 1 you are twenty six degrees up, the bowl opens into ellipses, the star clears the rim as a hard point and the lower bowl is gone.
+// Knob 1: Tilt. Where you stand against the plane of the disk. At -1 you are twenty six degrees below it: the lower bowl opens into ellipses with the star a hard point at its rim, and the upper bowl is a dim brown ghost seen through the haze round the disk; at 0 you are in the plane and the two bowls face each other as equals; at 1 you are twenty six degrees above and it is the upper bowl that opens.
 // Knob 2: Flare. How steeply the disk's surface climbs. At 0 it is a flat dish and the bowls are thin bright slabs hugging the lane; at 2 the rim stands three quarters of a radius high; at 4 it stands as high as it is wide and the bowls are deep cones.
 // Knob 3: Dust. How much dust the disk holds. At -1 the lane is a few LEDs thick, its edge is soft and the star glows through it red; at 0 the lane takes a third of the bowl; at 1 it swallows more than half, the bowls are narrow rims and their inner edge is deep red.
 // Knob 4: Accretion. How hard the star is feeding. At -1 it shines evenly, the bowls are calm and the jet is a faint thread; at 0 one side of each bowl is lit by a broad beam that goes round in about fourteen seconds, flickers climb the walls and the jet carries knots; at 1 the beam is narrow and strong, bursts come often and the jet is bright and crowded.
@@ -441,7 +441,7 @@ export function draw(display, params) {
   const t = st.tms;
   const ac = 256 + (st.k4s >> 4); // 0 to 512
   // the view
-  let dl = st.k1s < 0 ? 1456 + ((st.k1s * 1456) >> 12) : 1456 + ((st.k1s * 3277) >> 12); // 0, 8 and 26 degrees
+  let dl = (st.k1s * 4733) >> 12; // 26 degrees below the plane, in it, 26 degrees above
   dl += st.dT >> 4;
   const sd = sinA(dl);
   const cd = cosA(dl);
