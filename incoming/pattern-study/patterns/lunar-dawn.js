@@ -14,7 +14,7 @@
 // Knob 1: Sun. How high the Sun stands over the ground under you. At 0 it is 0.4 of a degree up, the sunrise line runs down the right of the panel and shadows are tens of LEDs long; at 0.5 it is four degrees up and each crater holds a short shadow; at 1 it is fifty degrees up, the shadows are gone, every crater wall is a pale ring and the youngest craters wear rays. It breathes by up to half on clocks of 47 s and 113 s.
 // Knob 2: Pitch. Where the camera points. At 0 it looks straight down and the ground is a map that scrolls; at 1 it looks ahead and the craters far up the panel flatten into ellipses; at 2 the Moon's edge stands across the upper panel under a black sky.
 // Knob 3: Terrain. What kind of ground the orbit crosses. At -1 it is all mare, a dark plain with small bowls and rings drowned in lava; at 0 maria and highlands take turns; at 1 it is all highland, craters on craters and pale.
-// Knob 4: Descent. How far the orbit has come down. At 0 it is 110 km up and the view is wide; at 0.5 it is 39 km; at 1 it is 15 km, the horizon is close and small craters pass fast and large. The clock runs up to 2.4 times as fast from higher up, so the ground streams at every height.
+// Knob 4: Descent. How far the orbit has come down. At 0 it is 110 km up and the view is wide; at 0.5 it is 50 km; at 1 it is 30 km, the horizon is closer and the craters pass large. Lower than that a Sun this low leaves the panel to one white wall and its shadow. The clock runs up to 2.4 times as fast from higher up, so the ground streams at every height.
 
 const W = 64;
 const H = 128;
@@ -399,7 +399,7 @@ function layout(st, w3, w4) {
   }
   st.sBias = st.bias;
   let dl = st.yH >= H ? 64 : st.SV[H - 1];
-  const far = ((7130 + (((st.alt - 960) * 1587) >> 10)) * 166) >> 16;
+  const far = ((7130 + (((st.alt - 1920) * 1884) >> 10)) * 166) >> 16;
   if (dl < far) dl = far;
   if (dl < 2) dl = 2;
   st.dl = dl;
@@ -786,12 +786,12 @@ export function update(dt, input, params) {
   let sw = eb >> 1;
   if (sw > 40000) sw = 40000;
   st.e20 = eb + (((sw >> 3) * (w1 * 5 + w2 * 3)) >> 14);
-  // altitude: 110 km down to 15 km
-  const ab = 960 + ((6080 * (((1024 - t4) * (1024 - t4)) >> 10)) >> 10);
+  // altitude: 110 km down to 30 km
+  const ab = 1920 + ((5120 * (((1024 - t4) * (1024 - t4)) >> 10)) >> 10);
   st.alt = ab + ((((ab >> 4) * w5) >> 14) >> 1);
   st.bias = t3 >> 2;
-  // the orbit: 1.7 km a second at 15 km, and the clock runs up to 2.4 times as fast from higher up
-  const vr = 7130 + (((st.alt - 960) * 1587) >> 10);
+  // the orbit: 1.7 km a second at 30 km, and the clock runs up to 2.4 times as fast from higher up
+  const vr = 7130 + (((st.alt - 1920) * 1884) >> 10);
   st.vacc += ms * vr;
   st.v0 = (st.v0 + (st.vacc >> 16)) | 0;
   st.vacc &= 65535;

@@ -448,7 +448,7 @@ static void layout(int w3, int w4) {
   }
   sBias = bias;
   int d = yH >= H ? 64 : SV[H - 1];
-  const int far = ((7130 + (((alt - 960) * 1587) >> 10)) * 166) >> 16;
+  const int far = ((7130 + (((alt - 1920) * 1884) >> 10)) * 166) >> 16;
   if (d < far) d = far;
   if (d < 2) d = 2;
   dl = d;
@@ -848,12 +848,12 @@ void update(float dt, const InputFrame& input) {
   int sw = eb >> 1;
   if (sw > 40000) sw = 40000;
   e20 = eb + (((sw >> 3) * (w1 * 5 + w2 * 3)) >> 14);
-  // altitude: 110 km down to 15 km
-  const int ab = 960 + ((6080 * (((1024 - t4) * (1024 - t4)) >> 10)) >> 10);
+  // altitude: 110 km down to 30 km
+  const int ab = 1920 + ((5120 * (((1024 - t4) * (1024 - t4)) >> 10)) >> 10);
   alt = ab + ((((ab >> 4) * w5) >> 14) >> 1);
   bias = t3 >> 2;
-  // the orbit: 1.7 km a second at 15 km, and the clock runs up to 2.4 times as fast from higher up
-  const int vr = 7130 + (((alt - 960) * 1587) >> 10);
+  // the orbit: 1.7 km a second at 30 km, and the clock runs up to 2.4 times as fast from higher up
+  const int vr = 7130 + (((alt - 1920) * 1884) >> 10);
   vacc += ms * vr;
   v0 = (int)((uint32_t)v0 + (uint32_t)(vacc >> 16));
   vacc &= 65535;
