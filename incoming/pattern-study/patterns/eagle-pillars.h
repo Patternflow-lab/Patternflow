@@ -13,17 +13,16 @@
 // relief of the dust columns summed from capsule chains (each column is the
 // greater of its capsules at a point, so a chain is one smooth tube), a grain
 // and two tiling noises, the stars, the colour ramps and the shapes a ring and
-// a new star take. A frame is then five passes over the 8192 LEDs, none of
-// them with a libm call. The first reads the relief and the grain and makes
-// the silhouette. The second lights the faces turned to the stars from the
-// silhouette one LED toward them and the relief three LEDs toward them. The
-// third walks the panel from the foot up the way the stars lie and lets the
-// gas leave each lit rim with a decay a row. The fourth stamps the rings and
-// the stars of the births, and the haze is a 16 by 32 grid of noise lumps read
-// across the panel with the same interpolation First Wall used. The last pass
-// reads two streak noises along the way the gas flows and puts the layers
-// together. No libm call runs after setup() and nothing is allocated. PFMem
-// gives the twelve 8 and 16 KB tables.
+// a new star take. A frame does little over the 8192 LEDs besides the last
+// pass. The silhouette, the light on the faces turned to the stars and the gas
+// that leaves each lit rim are built again only when a knob has moved them,
+// and a frame that does so costs about 4 ms more on the board than one that
+// does not. The rings and the stars of the births are stamped a quarter of the
+// rows a frame. The haze is a 16 by 32 grid of noise lumps made every eighth
+// frame, and an eighth of the rows take their sky and dust colour from it each
+// frame. The last pass reads two streak noises where gas stands and puts the
+// layers together. No libm call runs after setup() and nothing is allocated.
+// PFMem gives the thirteen 8, 16 and 32 KB tables.
 
 #pragma once
 #include <Arduino.h>

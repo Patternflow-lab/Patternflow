@@ -12,7 +12,7 @@
 // @knobs Flux=-1..1, Aim=0..4, Clump=-1..1, Birth=-1..1
 //
 // Knob 1: Flux. How hard the starlight hits. At -1 the columns are fat and their rims thin; at 0 the tops burn; at 1 the columns are eaten to ragged fingers and the rims run thick and gold.
-// Knob 2: Aim. Where the stars are. At 0 they stand upper left and the left faces burn; at 2 they are overhead; at 4 they stand upper right and the right faces burn.
+// Knob 2: Aim. Where the stars are. At 0 they stand far upper left, 59 degrees off the vertical, and the left faces burn; at 2 a little left of overhead; at 4 upper right, 30 degrees off, and the right faces burn.
 // Knob 3: Clump. How lumpy the dust is. At -1 the columns are smooth tubes; at 1 they are cauliflower and the edges fray into knots.
 // Knob 4: Birth. How often a globule collapses into a star. At -1 one does every four minutes; at 0 about once a minute; at 1 they go off every few seconds.
 
