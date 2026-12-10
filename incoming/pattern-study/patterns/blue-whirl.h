@@ -435,9 +435,10 @@ void draw() {
   const int riseA1 = rise1 / 1000;
   const int riseA2 = rise2 / 1000;
 
+  const int dip = (mv * na * 90) >> 14;
   for (int i = 0; i < 256; i++) {
     const int r = ((int)YR[i] * na + (int)BR[i] * mv) >> 8;
-    const int g = ((int)YG[i] * na + (int)BG[i] * mv) >> 8;
+    const int g = ((((int)YG[i] * na + (int)BG[i] * mv) >> 8) * (256 - dip)) >> 8;
     const int b = ((int)YB[i] * na + (int)BB[i] * mv) >> 8;
     COL[i] = (r << 16) | (g << 8) | b;
   }

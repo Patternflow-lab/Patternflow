@@ -419,9 +419,10 @@ export function draw(display, params) {
   const rise2 = (st.rise2 / 1000) | 0;
 
   // the colours and the column's profile, mixed by how blue it is
+  const dip = (mv * na * 90) >> 14;
   for (let i = 0; i < 256; i++) {
     const r = (YR[i] * na + BR[i] * mv) >> 8;
-    const g = (YG[i] * na + BG[i] * mv) >> 8;
+    const g = (((YG[i] * na + BG[i] * mv) >> 8) * (256 - dip)) >> 8;
     const b = (YB[i] * na + BB[i] * mv) >> 8;
     COL[i] = (r << 16) | (g << 8) | b;
   }
