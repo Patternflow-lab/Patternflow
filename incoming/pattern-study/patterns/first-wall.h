@@ -125,7 +125,7 @@ static int fzAt(int zq) {
   return 1720320000 / ((zq + 400) * (4096 + ((zq * zq) >> 14)));
 }
 
-static int ZS[NSM], RZ[NSM], KZ[NSM], FZ[NSM];
+static int ZS[NSM], RZ[NSM], KZ[NSM], FZ[NSM], GJ[NSM];
 static int ZG[NZR + 1];
 
 static int zrow(int z) {
@@ -158,7 +158,8 @@ static uint8_t FRR[256], FRG[256], FRB[256];
 static int PR[256], PG[256], PB[256];
 static int WR[256], WG[256], WB[256];
 static int LPS[256];
-static int GB[GW * GH], GT[GW * GH];
+static int GB[GW * GH], GT[GW * GH], GRW[GH * W];
+static int HX0[W], HX1[W], HXF[W];
 
 static void ramp(uint8_t* o_r, uint8_t* o_g, uint8_t* o_b, const int* st, const int* cr, const int* cg, const int* cb, int n) {
   for (int s = 0; s + 1 < n; s++) {
@@ -201,6 +202,7 @@ static void buildTables() {
       RZ[j] = 16777216 / zq;
       KZ[j] = (((zq * zq) >> 10) * KBQ) >> 10;
       FZ[j] = fzAt(zq);
+      GJ[j] = (F16 * RZ[j]) >> 8;
       z = (z * 1086) >> 10;
     }
   }
@@ -279,6 +281,13 @@ static void buildTables() {
     WYI[i] = (yi * BB) >> 10;
   }
   // how a tile heated by a strike cools, by 128 ms steps
+  for (int x = 0; x < W; x++) {
+    const int ux = x * 16 - 24;
+    const int gx = ux >> 6;
+    HX0[x] = gx < 0 ? 0 : gx;
+    HX1[x] = gx + 1 > GW - 1 ? GW - 1 : gx + 1;
+    HXF[x] = (ux & 63) >> 2;
+  }
   HT[0] = 255;
   for (int i = 1; i < 64; i++) HT[i] = (HT[i - 1] * 61) >> 6;
   // the fog down the bore, by depth row
@@ -368,21 +377,26 @@ static void fire(uint32_t t) {
   evK++;
 }
 
-static void splat(int x4, int y4, int z, int a, int32_t* e) {
+static void splat(int x4, int y4, int a, int32_t* e) {
   const int ux = x4 - 8;
   const int uy = y4 - 8;
   const int ix = ux >> 4;
   const int iy = uy >> 4;
-  if (ix < -1 || ix >= W || iy < -1 || iy >= H) return;
   const int fx = ux & 15;
   const int fy = uy & 15;
-  const int cl = ix < 0 ? 0 : ix > W - 1 ? W - 1 : ix;
-  const int cy = iy < 0 ? 0 : iy > H - 1 ? H - 1 : iy;
-  if (z > (int)ZQ[cy * W + cl] + 150) return;
-  const int w00 = (16 - fx) * (16 - fy);
-  const int w10 = fx * (16 - fy);
-  const int w01 = (16 - fx) * fy;
   const int w11 = fx * fy;
+  const int w10 = fx * 16 - w11;
+  const int w01 = fy * 16 - w11;
+  const int w00 = 256 - fx * 16 - fy * 16 + w11;
+  if (ix >= 0 && ix < W - 1 && iy >= 0 && iy < H - 1) {
+    const int o = iy * W + ix;
+    e[o] += (a * w00) >> 8;
+    e[o + 1] += (a * w10) >> 8;
+    e[o + W] += (a * w01) >> 8;
+    e[o + W + 1] += (a * w11) >> 8;
+    return;
+  }
+  if (ix < -1 || ix >= W || iy < -1 || iy >= H) return;
   if (ix >= 0 && iy >= 0) e[iy * W + ix] += (a * w00) >> 8;
   if (ix + 1 < W && iy >= 0) e[iy * W + ix + 1] += (a * w10) >> 8;
   if (ix >= 0 && iy + 1 < H) e[(iy + 1) * W + ix] += (a * w01) >> 8;
@@ -517,16 +531,22 @@ void update(float dt, const InputFrame& input) {
   stFlash = flash;
 }
 
-// one segment of a strand or filament, split into half-LED steps
-static void segment(int px4, int py4, int pa, int pz, int x4, int y4, int a, int z, int32_t* e) {
+// one segment of a strand or a filament, a splat to every LED along it; the wall hides it where its end is behind the wall
+static void segment(int px4, int py4, int pa, int x4, int y4, int a, int z, int32_t* e) {
   const int ax = x4 - px4;
   const int ay = y4 - py4;
   const int d = (ax < 0 ? -ax : ax) + (ay < 0 ? -ay : ay);
   if (d >= 4000) return;
-  const int n = (d >> 3) + 1;
+  const int cx = (x4 - 8) >> 4;
+  const int cy = (y4 - 8) >> 4;
+  const int ccx = cx < 0 ? 0 : cx > W - 1 ? W - 1 : cx;
+  const int ccy = cy < 0 ? 0 : cy > H - 1 ? H - 1 : cy;
+  if (z > (int)ZQ[ccy * W + ccx] + 150) return;
+  const int n = (d >> 4) + 1;
+  const int inv = 65536 / n;
   for (int q = 0; q < n; q++) {
-    const int f = ((q * 2 + 1) << 8) / (n * 2);
-    splat(px4 + ((ax * f) >> 8), py4 + ((ay * f) >> 8), pz + (((z - pz) * f) >> 8), (pa + (((a - pa) * f) >> 8)) >> 1, e);
+    const int f = ((q * 2 + 1) * inv) >> 9;
+    splat(px4 + ((ax * f) >> 8), py4 + ((ay * f) >> 8), pa + (((a - pa) * f) >> 8), e);
   }
 }
 
@@ -595,25 +615,24 @@ void draw() {
     if (amp <= 0) continue;
     const int tw = twi + (int)((h >> 5) & 31u) - 16;
     const int ph29 = phase(t, 1700u + (uint32_t)k * 29u);
-    int px4 = 0, py4 = 0, pa = 0, pz = 0;
+    int px4 = 0, py4 = 0, pa = 0;
     for (int j = 0; j < NSM; j++) {
       const int z = ZS[j];
-      const int th = (th0 + ((tw * z) >> 10) + ((kink * SIN[(z * 3 + k * 61 + ph900) & 1023]) >> 14) + ((rip * SIN[((z >> 1) + k * 97 + ph29) & 1023]) >> 14)) & 1023;
+      const int th = (th0 + ((tw * z) >> 10) + (kink != 0 ? (kink * SIN[(z * 3 + k * 61 + ph900) & 1023]) >> 14 : 0) + ((rip * SIN[((z >> 1) + k * 97 + ph29) & 1023]) >> 14)) & 1023;
       const int ux = ((rho * SIN[(th + 256) & 1023]) >> 14) + pcx;
       const int uy = ((((rho * SIN[th]) >> 14) * BB) >> 10) + pcy + ((kink * 3) >> 1);
       const int xr = ux - CXQ - KZ[j];
       const int yr = uy - CYQ;
-      const int sxo = (int)(((int64_t)xr * F16 * RZ[j]) >> 24);
-      const int syo = (int)(((int64_t)yr * F16 * RZ[j]) >> 24);
+      const int sxo = (xr * GJ[j]) >> 16;
+      const int syo = (yr * GJ[j]) >> 16;
       const int x4 = PXA16 + ((sxo * RC + syo * RS) >> 14);
       const int y4 = PYA16 - ((syo * RC - sxo * RS) >> 14);
       const int a = (amp * FZ[j]) >> 7;
-      if (j > 0) segment(px4, py4, pa, pz, x4, y4, a, z, E1);
+      if (j > 0) segment(px4, py4, pa, x4, y4, a, z, E1);
       glow(x4, y4, a >> 3);
       px4 = x4;
       py4 = y4;
       pa = a;
-      pz = z;
     }
   }
   // the filaments of the bursts, thrown out to the wall
@@ -628,28 +647,27 @@ void draw() {
     for (int f = 0; f < NFL; f++) {
       const int th0 = (evTh[e] + f * 23) & 1023;
       const int zc = evZ[e] + (f - 2) * 90;
-      int px4 = 0, py4 = 0, pa = 0, pz = 0;
+      int px4 = 0, py4 = 0, pa = 0;
       for (int i = 0; i < NFS; i++) {
         const int z = zc + (i - 5) * 82;
-        const int arch = 1024 - ((i - 5) * (i - 5) * 20);
+        const int arch = 1024 - (i - 5) * (i - 5) * 20;
         const int th = (th0 + ((twi * (z - zc)) >> 10)) & 1023;
         const int r = (rad * arch) >> 10;
         const int ux = (r * SIN[(th + 256) & 1023]) >> 14;
         const int uy = (((r * SIN[th]) >> 14) * BB) >> 10;
-        const int rz = 16777216 / z;
+        const int gj = (F16 * (16777216 / z)) >> 8;
         const int kz = (((z * z) >> 10) * KBQ) >> 10;
         const int xr = ux - CXQ - kz;
         const int yr = uy - CYQ;
-        const int sxo = (int)(((int64_t)xr * F16 * rz) >> 24);
-        const int syo = (int)(((int64_t)yr * F16 * rz) >> 24);
+        const int sxo = (xr * gj) >> 16;
+        const int syo = (yr * gj) >> 16;
         const int x4 = PXA16 + ((sxo * RC + syo * RS) >> 14);
         const int y4 = PYA16 - ((syo * RC - sxo * RS) >> 14);
         const int a = (br * fzAt(z)) >> 9;
-        if (i > 0) segment(px4, py4, pa, pz, x4, y4, a, z, E2);
+        if (i > 0) segment(px4, py4, pa, x4, y4, a, z, E2);
         px4 = x4;
         py4 = y4;
         pa = a;
-        pz = z;
       }
     }
   }
@@ -681,29 +699,28 @@ void draw() {
     const int m = 256 + ((SIN[(ZPH[i] * 2 - mode) & 1023] * 70) >> 14);
     FGM[i] = (FOG[i] * m) >> 8;
   }
+  for (int gy = 0; gy < GH; gy++) {
+    const int o = gy * GW;
+    for (int x = 0; x < W; x++) {
+      const int a0 = GB[o + HX0[x]];
+      GRW[gy * W + x] = a0 + (((GB[o + HX1[x]] - a0) * HXF[x]) >> 4);
+    }
+  }
   const int flash3 = (stFlash * 300) >> 8;
   for (int y = 0; y < H; y++) {
     const int uy = y * 16 - 24;
     const int gy = uy >> 6;
     const int fy = (uy & 63) >> 2;
-    const int g0 = gy < 0 ? 0 : gy;
-    const int g1 = gy + 1 > GH - 1 ? GH - 1 : gy + 1;
+    const int g0 = (gy < 0 ? 0 : gy) * W;
+    const int g1 = (gy + 1 > GH - 1 ? GH - 1 : gy + 1) * W;
     for (int x = 0; x < W; x++) {
       const int i = y * W + x;
-      const int ux = x * 16 - 24;
-      const int gx = ux >> 6;
-      const int fx = (ux & 63) >> 2;
-      const int h0 = gx < 0 ? 0 : gx;
-      const int h1 = gx + 1 > GW - 1 ? GW - 1 : gx + 1;
-      const int ga = GB[g0 * GW + h0] + (((GB[g0 * GW + h1] - GB[g0 * GW + h0]) * fx) >> 4);
-      const int gb = GB[g1 * GW + h0] + (((GB[g1 * GW + h1] - GB[g1 * GW + h0]) * fx) >> 4);
-      const int gl = ga + (((gb - ga) * fy) >> 4);
+      const int ga = GRW[g0 + x];
+      const int gl = ga + (((GRW[g1 + x] - ga) * fy) >> 4);
       int eiv = (E1[i] + gl + flash3) >> 2;
       eiv = eiv > 255 ? 255 : eiv;
-      if (eiv < 0) eiv = 0;
       const int e2 = E2[i] >> 2;
-      int fi = e2 > 255 ? 255 : e2;
-      if (fi < 0) fi = 0;
+      const int fi = e2 > 255 ? 255 : e2;
       const int pi = (int)PSI[i] >> 4;
       const int zr = (int)ZRW[i];
       const int alb = (int)ALB[i];
@@ -711,9 +728,14 @@ void draw() {
       wi = wi + 10 + (alb >> 5);
       wi = wi > 255 ? 255 : wi;
       const int hi = (int)HM[zr * 256 + pi];
-      int r = PR[eiv] + WR[wi] + (int)FRR[fi];
-      int g = PG[eiv] + WG[wi] + (int)FRG[fi];
-      int b = PB[eiv] + WB[wi] + (int)FRB[fi];
+      int r = PR[eiv] + WR[wi];
+      int g = PG[eiv] + WG[wi];
+      int b = PB[eiv] + WB[wi];
+      if (fi != 0) {
+        r += (int)FRR[fi];
+        g += (int)FRG[fi];
+        b += (int)FRB[fi];
+      }
       if (hi != 0) {
         const int al = alb + 40;
         r += ((int)HRR[hi] * al) >> 8;
