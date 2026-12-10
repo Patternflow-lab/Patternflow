@@ -123,6 +123,7 @@ static void ramp(uint8_t out[3][256], const int* st, const int* cr, const int* c
 
 // dust seen by the glow of the nebula behind it, the burning rim, the gas leaving it, the haze, the ring of a new star
 static uint8_t DU[3][256], RM[3][256], HL[3][256], BG[3][256], EVC[3][256];
+static uint32_t BGP[256], HLP[256], RMP[256], EVP[256];  // the same ramps with red, green and blue in one word
 
 // the chains of capsules that build the columns: depth, point count, then x, y and radius of each point in sixteenths of an LED; -1 ends them
 static const int CHD[] = {
@@ -221,6 +222,12 @@ static void buildTables() {
     SIN[i + 512] = (int16_t)(-q);
   }
   buildRamps();
+  for (int i = 0; i < 256; i++) {
+    BGP[i] = (uint32_t)BG[0][i] | ((uint32_t)BG[1][i] << 8) | ((uint32_t)BG[2][i] << 16);
+    HLP[i] = (uint32_t)HL[0][i] | ((uint32_t)HL[1][i] << 8) | ((uint32_t)HL[2][i] << 16);
+    RMP[i] = (uint32_t)RM[0][i] | ((uint32_t)RM[1][i] << 8) | ((uint32_t)RM[2][i] << 16);
+    EVP[i] = (uint32_t)EVC[0][i] | ((uint32_t)EVC[1][i] << 8) | ((uint32_t)EVC[2][i] << 16);
+  }
   for (int i = 0; i < NPX; i++) {
     HH[i] = 0;
     ZB[i] = 0;
@@ -752,9 +759,10 @@ void draw() {
         b = (int)((dc >> 24) * 255u) >> 8;
       } else {
         const int bgi = (int)(dc & 255u);
-        r = BG[0][bgi];
-        g = BG[1][bgi];
-        b = BG[2][bgi];
+        const uint32_t bp = BGP[bgi];
+        r = (int)(bp & 255u);
+        g = (int)((bp >> 8) & 255u);
+        b = (int)(bp >> 16);
         const int ha = HA[i];
         if (ha != 0) {
           const int xa = a8 + x * sph;
@@ -766,9 +774,10 @@ void draw() {
           hv = hv > 255 ? 255 : hv;
           if (hv != 0) {
             const int k = 255 - o;
-            r += (HL[0][hv] * k) >> 8;
-            g += (HL[1][hv] * k) >> 8;
-            b += (HL[2][hv] * k) >> 8;
+            const uint32_t hp2 = HLP[hv];
+            r += (int)((hp2 & 255u) * (uint32_t)k) >> 8;
+            g += (int)(((hp2 >> 8) & 255u) * (uint32_t)k) >> 8;
+            b += (int)((hp2 >> 16) * (uint32_t)k) >> 8;
           }
         }
         if (o != 0) {
@@ -790,15 +799,17 @@ void draw() {
       if (lt != 0) {
         int le = (lt * (150 + (TX[i] >> 1)) * lg) >> 16;
         le = le > 255 ? 255 : le;
-        r += RM[0][le];
-        g += RM[1][le];
-        b += RM[2][le];
+        const uint32_t rp = RMP[le];
+        r += (int)(rp & 255u);
+        g += (int)((rp >> 8) & 255u);
+        b += (int)(rp >> 16);
       }
       const int evv = EV[i];
       if (evv != 0) {
-        r += EVC[0][evv];
-        g += EVC[1][evv];
-        b += EVC[2][evv];
+        const uint32_t ep2 = EVP[evv];
+        r += (int)(ep2 & 255u);
+        g += (int)((ep2 >> 8) & 255u);
+        b += (int)(ep2 >> 16);
       }
       PFCanvas::setPixel(x, y, (uint8_t)(r > 255 ? 255 : r), (uint8_t)(g > 255 ? 255 : g), (uint8_t)(b > 255 ? 255 : b));
     }
