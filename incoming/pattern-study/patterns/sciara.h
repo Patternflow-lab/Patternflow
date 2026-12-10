@@ -317,10 +317,10 @@ static void spawn(uint32_t t0, bool major) {
   ei = e + 1 == EV ? 0 : e + 1;
   const int k = ++evK;
   const uint32_t hh = hashv(k, 3, seedv);
-  const int nb = major ? NBM : 8 + ((vq * 10) >> 8) + (int)(hh & 3u);
+  const int nb = major ? NBM : 6 + ((vq * 14) >> 8) + (int)(hh & 3u);
   evT[e] = (int32_t)t0;
   evN[e] = nb;
-  int s = 100 + ((vq * 60) >> 8) + (int)((hh >> 4) & 31u);
+  int s = 84 + ((vq * 92) >> 8) + (int)((hh >> 4) & 31u);
   if (s > 230) s = 230;
   evS[e] = major ? 255 : s;
   const int vlo = 34 + ((vq * 14) >> 8);
@@ -415,7 +415,7 @@ void update(float dt, const InputFrame& input) {
     nextMajor = t + 26000u + (hashv(1, 9, seedv) % 20000u);
   }
   const int dv = 256 - vq;
-  const int ivl = 500 + ((dv * dv * 13000) >> 16);
+  const int ivl = 500 + ((dv * dv * 6200) >> 16);
   if ((int32_t)(t - nextEv) >= 0) {
     spawn(t, false);
     nextEv = t + (uint32_t)((ivl * (60 + (int)(hashv(evK, 9, seedv) % 80u))) / 100);
@@ -507,7 +507,7 @@ void draw() {
   DRTFULL = false;
 
   int na = 0;
-  int glow = 14 + ((vq * 100) >> 8);
+  int glow = 8 + ((vq * 130) >> 8);
   for (int e = 0; e < EV; e++) {
     const int age = (int32_t)(t - (uint32_t)evT[e]);
     if (age >= 0 && age < LIFE) {
@@ -626,17 +626,17 @@ void draw() {
 
   // lava tongues
   for (int f = 0; f < 6; f++) {
-    const uint32_t ts = t + (uint32_t)f * 14000u;
-    const uint32_t cyc = ts / 84000u;
-    const int a = (int)(ts - cyc * 84000u);
+    const uint32_t ts = t + (uint32_t)f * 6000u;
+    const uint32_t cyc = ts / 36000u;
+    const int a = (int)(ts - cyc * 36000u);
     const uint32_t hf = hashv(f, (int)cyc, seedv);
     FLM[f] = (((int)(hf & 255u) - 128) * 150) >> 7;
     const int len = 36 + (int)((hf >> 8) & 15u) * 2;
-    FLH[f] = (len * EASE[(a >> 9) > 127 ? 127 : a >> 9]) >> 8;
+    FLH[f] = (len * EASE[(a >> 8) > 127 ? 127 : a >> 8]) >> 8;
     FLA[f] = 1 + (int)((hf >> 22) & 3u);
     FLP[f] = (int)((hf >> 12) & 1023u);
-    int b = a < 4000 ? (a * 256) / 4000 : 256;
-    if (a > 70000) b = (b * (84000 - a)) / 14000;
+    int b = a < 3000 ? (a * 256) / 3000 : 256;
+    if (a > 28000) b = (b * (36000 - a)) / 8000;
     FLB[f] = b;
   }
 

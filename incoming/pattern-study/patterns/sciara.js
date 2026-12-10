@@ -278,10 +278,10 @@ function spawn(st, t0, major) {
   st.ei = e + 1 === EV ? 0 : e + 1;
   const k = ++st.evK;
   const hh = hash(k, 3, st.seed);
-  const nb = major ? NBM : 8 + ((st.vq * 10) >> 8) + (hh & 3);
+  const nb = major ? NBM : 6 + ((st.vq * 14) >> 8) + (hh & 3);
   st.evT[e] = t0 | 0;
   st.evN[e] = nb;
-  let s = 100 + ((st.vq * 60) >> 8) + ((hh >> 4) & 31);
+  let s = 84 + ((st.vq * 92) >> 8) + ((hh >> 4) & 31);
   if (s > 230) s = 230;
   st.evS[e] = major ? 255 : s;
   const vlo = 34 + ((st.vq * 14) >> 8);
@@ -382,7 +382,7 @@ export function update(dt, input, params) {
     st.nextMajor = (t + 26000 + (hash(1, 9, st.seed) % 20000)) >>> 0;
   }
   const dv = 256 - st.vq;
-  const ivl = 500 + ((dv * dv * 13000) >> 16);
+  const ivl = 500 + ((dv * dv * 6200) >> 16);
   if (((t - st.nextEv) | 0) >= 0) {
     spawn(st, t, false);
     st.nextEv = (t + (((ivl * (60 + (hash(st.evK, 9, st.seed) % 80))) / 100) | 0)) >>> 0;
@@ -447,7 +447,7 @@ export function draw(display, params) {
 
   // the explosions still going
   let na = 0;
-  let glow = 14 + ((vq * 100) >> 8);
+  let glow = 8 + ((vq * 130) >> 8);
   for (let e = 0; e < EV; e++) {
     const age = (t - st.evT[e]) | 0;
     if (age >= 0 && age < LIFE) {
@@ -573,17 +573,17 @@ export function draw(display, params) {
 
   // lava tongues
   for (let f = 0; f < 6; f++) {
-    const ts = (t + f * 14000) >>> 0;
-    const cyc = Math.floor(ts / 84000);
-    const a = ts - cyc * 84000;
+    const ts = (t + f * 6000) >>> 0;
+    const cyc = Math.floor(ts / 36000);
+    const a = ts - cyc * 36000;
     const hf = hash(f, cyc, st.seed);
     FLM[f] = (((hf & 255) - 128) * 150) >> 7;
     const len = 36 + ((hf >> 8) & 15) * 2;
-    FLH[f] = (len * EASE[a >> 9 > 127 ? 127 : a >> 9]) >> 8;
+    FLH[f] = (len * EASE[a >> 8 > 127 ? 127 : a >> 8]) >> 8;
     FLA[f] = 1 + ((hf >> 22) & 3);
     FLP[f] = (hf >> 12) & 1023;
-    let b = a < 4000 ? (a * 256) / 4000 | 0 : 256;
-    if (a > 70000) b = (b * (84000 - a)) / 14000 | 0;
+    let b = a < 3000 ? (a * 256) / 3000 | 0 : 256;
+    if (a > 28000) b = (b * (36000 - a)) / 8000 | 0;
     FLB[f] = b;
   }
 
