@@ -108,6 +108,9 @@ const FZ = new Int32Array(NSM);
 const GJ = new Int32Array(NSM);
 // 65536 over the number of splats a segment takes, for the sixteenth of an LED it spans
 const INV = new Int32Array(256);
+// the plasma's light rolled off above 160 so a core of many strands keeps its detail instead of blowing out to white
+const TM = new Uint8Array(1024);
+for (let i = 0; i < 1024; i++) TM[i] = i <= 160 ? i : 160 + (((i - 160) * 95) / (i - 160 + 95) | 0);
 for (let n = 1; n < 256; n++) INV[n] = (65536 / n) | 0;
 (function () {
   let z = 307 * 64;
@@ -686,7 +689,7 @@ export function draw(display, params) {
       const ga = GRW[g0 + x];
       const gl = ga + (((GRW[g1 + x] - ga) * fy) >> 4);
       let ei = (E1[i] + gl + flash3) >> 2;
-      ei = ei > 255 ? 255 : ei;
+      ei = TM[ei > 1023 ? 1023 : ei];
       const e2 = E2[i] >> 2;
       const fi = e2 > 255 ? 255 : e2;
       const pi = PSI[i] >> 4;

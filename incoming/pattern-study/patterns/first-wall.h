@@ -127,6 +127,7 @@ static int fzAt(int zq) {
 
 static int ZS[NSM], RZ[NSM], KZ[NSM], FZ[NSM], GJ[NSM];
 static int INV[256];  // 65536 over the number of splats a segment takes
+static uint8_t TM[1024];  // the plasma's light rolled off above 160
 static int ZG[NZR + 1];
 
 static int zrow(int z) {
@@ -195,6 +196,7 @@ static void buildTables() {
     SIN[i + 512] = (int16_t)(-q);
   }
   for (int n = 1; n < 256; n++) INV[n] = 65536 / n;
+  for (int i = 0; i < 1024; i++) TM[i] = (uint8_t)(i <= 160 ? i : 160 + (((i - 160) * 95) / (i - 160 + 95)));
   RC = SIN[(ROLLI + 256) & 1023];
   RS = SIN[ROLLI & 1023];
   {
@@ -722,7 +724,7 @@ void draw() {
       const int ga = GRW[g0 + x];
       const int gl = ga + (((GRW[g1 + x] - ga) * fy) >> 4);
       int eiv = (E1[i] + gl + flash3) >> 2;
-      eiv = eiv > 255 ? 255 : eiv;
+      eiv = TM[eiv > 1023 ? 1023 : eiv];
       const int e2 = E2[i] >> 2;
       const int fi = e2 > 255 ? 255 : e2;
       const int pi = (int)PSI[i] >> 4;
