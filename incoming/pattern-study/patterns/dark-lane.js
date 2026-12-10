@@ -167,9 +167,9 @@ for (let i = 0; i < NR; i++) {
 const RCL = new Int32Array(256);
 for (let i = 1; i < 256; i++) RCL[i] = Math.floor(65536 / i);
 
-// the jet across its width by sixteenths of an LED off its axis, Q8, and its colour by brightness
+// the jet across its width at its narrowest (1.7 LEDs at half height) by sixteenths of an LED off its axis, Q8, and its colour by brightness
 const XP = new Int32Array(40);
-for (let i = 0; i < 40; i++) XP[i] = EX[Math.min(1023, (i * i * 64) / 150 | 0)] >> 8;
+for (let i = 0; i < 40; i++) XP[i] = EX[Math.min(1023, (i * i * 64) / 260 | 0)] >> 8;
 const JCR = new Int32Array(256);
 const JCG = new Int32Array(256);
 const JCB = new Int32Array(256);
@@ -370,7 +370,7 @@ function advance(st, ms) {
     if (((t - st.nextK[s]) | 0) >= 0) {
       launch(st, s, t, 0);
       const h = hash(t, 41 + s, st.seed);
-      st.nextK[s] = (t + 240 + (((h % 700) * (640 - ac)) >> 9)) >>> 0;
+      st.nextK[s] = (t + 500 + (((h % 1400) * (640 - ac)) >> 9)) >>> 0;
     }
   }
 }
@@ -657,7 +657,7 @@ export function draw(display, params) {
     for (let j = 0; j < n; j++) {
       const yc = s === 0 ? cy16 - ((((st.kp[o + j] >> 2) * cd) >> 14) * zm >> 8) : cy16 + ((((st.kp[o + j] >> 2) * cd) >> 14) * zm >> 8);
       const hgt = st.kh[o + j] + st.km[o + j] * 14;
-      const len = 40 + st.km[o + j] * 6;
+      const len = 56 + st.km[o + j] * 8;
       const r0 = (yc - len) >> 4;
       const r1 = (yc + len) >> 4;
       for (let y = r0; y <= r1; y++) {
@@ -690,13 +690,19 @@ export function draw(display, params) {
     let jj = (((uj - ZL) * sinv) >> 8) + 96;
     jj = jj < 0 ? 0 : jj > 255 ? 255 : jj;
     const ady = yrel < 0 ? -yrel : yrel;
-    let base = ady < 1200 ? ((1200 - ady) * (60 + (ac >> 1))) >> 9 : 0;
+    let base = ady < 560 ? ((560 - ady) * (129 + ac)) >> 9 : 0;
     if (yrel < 0) base = (base * 160) >> 8;
     let jv = jrow[y];
     if (yrel < 0) jv = (jv * 176) >> 8;
+    // the jet opens as it goes, and a knot is wider than the thread between knots
+    let wf = 256 + (ady > 1280 ? 200 : (ady * 40) >> 8) + (jv > 600 ? 160 : (jv * 68) >> 8);
+    if (wf > 560) wf = 560;
+    const winv = Math.floor(65536 / wf);
+    const hw = (40 * wf) >> 8;
     jv = ((jv + base) * TTR[jj]) >> 8;
     const jx16 = cx16 - ((yrel * slope) >> 12) + ((((ady * 6) >> 8) * sinA((wph - ady * 40) & 65535)) >> 14);
-    const jl = (jx16 - 40) >> 4;
+    const jl = (jx16 - hw) >> 4;
+    const jr = (jx16 + hw) >> 4;
     const sdy = y * 16 + 8 - cy16;
     const starRow = (starR > 4 && sdy > -110 && sdy < 110) ? 1 : 0;
     const ro = y * W;
@@ -711,7 +717,7 @@ export function draw(display, params) {
     let s1 = -1;
     if (jv > 0) {
       s0 = jl < 0 ? 0 : jl;
-      s1 = jl + 5 > W - 1 ? W - 1 : jl + 5;
+      s1 = jr > W - 1 ? W - 1 : jr;
     }
     if (starRow) {
       if (gx0 < s0) s0 = gx0;
@@ -735,15 +741,18 @@ export function draw(display, params) {
         g = TM[vg > 2047 ? 2047 : vg];
         b = TM[vb > 2047 ? 2047 : vb];
       }
-      if (jv > 0 && x >= jl && x < jl + 6) {
+      if (jv > 0 && x >= jl && x <= jr) {
         let dx = x * 16 + 8 - jx16;
         if (dx < 0) dx = -dx;
-        if (dx < 40) {
-          let v = (jv * XP[dx]) >> 10;
+        const ix = (dx * winv) >> 8;
+        if (ix < 40) {
+          let v = (jv * XP[ix]) >> 10;
           if (v > 255) v = 255;
-          r += JCR[v];
-          g += JCG[v];
-          b += JCB[v];
+          if (v >= 14) {
+            r += JCR[v];
+            g += JCG[v];
+            b += JCB[v];
+          }
         }
       }
       if (starRow) {

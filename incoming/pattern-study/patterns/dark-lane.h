@@ -262,9 +262,9 @@ static void buildTables() {
   }
   RCL[0] = 0;
   for (int i = 1; i < 256; i++) RCL[i] = 65536 / i;
-  // the jet across its width, and its colour by brightness
+  // the jet across its width at its narrowest (1.7 LEDs at half height), and its colour by brightness
   for (int i = 0; i < 40; i++) {
-    const int e = (i * i * 64) / 150;
+    const int e = (i * i * 64) / 260;
     XP[i] = (int16_t)(EX[e > 1023 ? 1023 : e] >> 8);
   }
   {
@@ -461,7 +461,7 @@ static void advance(int ms) {
     if ((int32_t)(t - nextK[s]) >= 0) {
       launch(s, t, 0);
       const uint32_t h = hashv((int)t, 41 + s, seedv);
-      nextK[s] = t + 240u + (uint32_t)(((int)(h % 700u) * (640 - ac)) >> 9);
+      nextK[s] = t + 500u + (uint32_t)(((int)(h % 1400u) * (640 - ac)) >> 9);
     }
   }
 }
@@ -756,7 +756,7 @@ void draw() {
       const int off = ((((kp[o + j] >> 2) * cd) >> 14) * zm) >> 8;
       const int yc = s == 0 ? cy16 - off : cy16 + off;
       const int hgt = kh[o + j] + km[o + j] * 14;
-      const int len = 40 + km[o + j] * 6;
+      const int len = 56 + km[o + j] * 8;
       const int r0 = (yc - len) >> 4;
       const int r1 = (yc + len) >> 4;
       for (int y = r0; y <= r1; y++) {
@@ -790,13 +790,19 @@ void draw() {
     int jj = (((uj - ZL) * sinv) >> 8) + 96;
     jj = jj < 0 ? 0 : jj > 255 ? 255 : jj;
     const int ady = yrel < 0 ? -yrel : yrel;
-    int base = ady < 1200 ? ((1200 - ady) * (60 + (ac >> 1))) >> 9 : 0;
+    int base = ady < 560 ? ((560 - ady) * (129 + ac)) >> 9 : 0;
     if (yrel < 0) base = (base * 160) >> 8;
     int jv = jrow[y];
     if (yrel < 0) jv = (jv * 176) >> 8;
+    // the jet opens as it goes, and a knot is wider than the thread between knots
+    int wf = 256 + (ady > 1280 ? 200 : (ady * 40) >> 8) + (jv > 600 ? 160 : (jv * 68) >> 8);
+    if (wf > 560) wf = 560;
+    const int winv = 65536 / wf;
+    const int hw = (40 * wf) >> 8;
     jv = ((jv + base) * TTR[jj]) >> 8;
     const int jx16 = cx16 - ((yrel * slope) >> 12) + ((((ady * 6) >> 8) * sinA((int)((wph - (uint32_t)(ady * 40)) & 65535u))) >> 14);
-    const int jl = (jx16 - 40) >> 4;
+    const int jl = (jx16 - hw) >> 4;
+    const int jr = (jx16 + hw) >> 4;
     const int sdy = y * 16 + 8 - cy16;
     const bool starRow = starR > 4 && sdy > -110 && sdy < 110;
     const int ro = y * W;
@@ -811,7 +817,7 @@ void draw() {
     int s1 = -1;
     if (jv > 0) {
       s0 = jl < 0 ? 0 : jl;
-      s1 = jl + 5 > W - 1 ? W - 1 : jl + 5;
+      s1 = jr > W - 1 ? W - 1 : jr;
     }
     if (starRow) {
       if (gx0 < s0) s0 = gx0;
@@ -835,15 +841,18 @@ void draw() {
         g = TM[vg > 2047 ? 2047 : vg];
         b = TM[vb > 2047 ? 2047 : vb];
       }
-      if (jv > 0 && x >= jl && x < jl + 6) {
+      if (jv > 0 && x >= jl && x <= jr) {
         int dx = x * 16 + 8 - jx16;
         if (dx < 0) dx = -dx;
-        if (dx < 40) {
-          int v = (jv * XP[dx]) >> 10;
+        const int ix = (dx * winv) >> 8;
+        if (ix < 40) {
+          int v = (jv * XP[ix]) >> 10;
           if (v > 255) v = 255;
-          r += JCR[v];
-          g += JCG[v];
-          b += JCB[v];
+          if (v >= 14) {
+            r += JCR[v];
+            g += JCG[v];
+            b += JCB[v];
+          }
         }
       }
       if (starRow) {
