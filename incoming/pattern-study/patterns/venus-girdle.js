@@ -263,15 +263,15 @@ const bb = new Int32Array(W);
 function stroke(xq, wq, cr, cg, cbb, amp) {
   if (amp <= 0) return;
   const iw = ((32 << 16) / wq) | 0;
-  let lo = (xq - 2 * wq) >> 8;
-  let hi = (xq + 2 * wq) >> 8;
+  let lo = (xq - ((3 * wq) >> 1)) >> 8;
+  let hi = (xq + ((3 * wq) >> 1)) >> 8;
   if (lo < 0) lo = 0;
   if (hi > W - 1) hi = W - 1;
   for (let x = lo; x <= hi; x++) {
     let d = (x << 8) + 128 - xq;
     if (d < 0) d = -d;
     const idx = (d * iw) >> 16;
-    if (idx >= 64) continue;
+    if (idx >= 48) continue;
     const v = (PROF[idx] * amp) >> 8;
     rr[x] += (cr * v) >> 8;
     gg[x] += (cg * v) >> 8;
@@ -347,17 +347,27 @@ export function draw(display, params) {
       const fk = (sheen * br) >> 8;
       const gl = (st.sp[k] * br) >> 8;
       const strie = 256 + (SIN[(y * 91 + (st.ph[o + 2] >>> 22)) & 1023] >> 9);
-      for (let x = lo; x <= hi; x++) {
-        const us = (((x << 8) + 128 - cxq) * ihm) >> 16;
+      let uq = ((lo << 8) + 128 - cxq) * ihm;
+      const ustep = 256 * ihm;
+      for (let x = lo; x <= hi; x++, uq += ustep) {
+        const us = uq >> 16;
         const u = us < 0 ? -us : us;
         if (u > 255) continue;
         let v = (FACE[u] * fk) >> 8;
         v = (v * strie) >> 8;
         v = (v * (200 + ((us * sgn) >> 2))) >> 8;
-        const spv = (gl * (256 - u)) >> 9;
-        rr[x] += ((v * (150 - (u >> 2))) >> 8) + ((spv * 200) >> 8);
-        gg[x] += ((v * (172 - (u >> 3))) >> 8) + ((spv * 210) >> 8);
-        bb[x] += v + ((spv * 255) >> 8);
+        let rv = (v * 140) >> 8;
+        let gv = (v * 165) >> 8;
+        let bv = v;
+        if (gl > 0) {
+          const spv = (gl * (256 - u)) >> 9;
+          rv += (spv * 200) >> 8;
+          gv += (spv * 210) >> 8;
+          bv += (spv * 255) >> 8;
+        }
+        rr[x] += rv;
+        gg[x] += gv;
+        bb[x] += bv;
         // specks of cold light in the glass when the animal is disturbed
         if (al > 0 && u < 230) {
           const sk = hash(x + y * 64, t >>> 6, sd + r) & 1023;
@@ -400,11 +410,13 @@ export function draw(display, params) {
       const amp = (((((((flv * (200 + (sheen >> 1))) >> 8) * br) >> 8) * pm) >> 8) * gain) >> 8;
       const lc = 250 + ((aslope * 3) >> 3) + far * 160;
       stroke(xa, lc, cr, cg, cb2, amp);
-      stroke(xa, (lc * 13) >> 2, cr, cg, cb2, amp >> 1);
       stroke(xa, 200, 210, 215, 255, ((sheen * br) >> 8) >> 2);
-      const inn = ah > 1100 ? 512 : ah >> 1;
-      const pj = (pi + 36) & 255;
-      stroke(xa - sgn * inn, 260 + far * 120, CR[pj], CG[pj], CB[pj], amp >> 2);
+      if (far === 0) {
+        stroke(xa, (lc * 13) >> 2, cr, cg, cb2, amp >> 1);
+        const inn = ah > 1100 ? 512 : ah >> 1;
+        const pj = (pi + 36) & 255;
+        stroke(xa - sgn * inn, 260, CR[pj], CG[pj], CB[pj], amp >> 2);
+      }
       if (al > 0) {
         stroke(xa, 520, 20, 230, 190, (al * br) >> 12);
         stroke(xo, 520, 20, 230, 190, (al * br) >> 12);

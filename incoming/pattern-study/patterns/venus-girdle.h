@@ -279,15 +279,15 @@ static void geom(int r, int evv) {
 static void stroke(int xq, int wq, int cr, int cg, int cbb, int amp) {
   if (amp <= 0) return;
   const int iw = (32 << 16) / wq;
-  int lo = (xq - 2 * wq) >> 8;
-  int hi = (xq + 2 * wq) >> 8;
+  int lo = (xq - ((3 * wq) >> 1)) >> 8;
+  int hi = (xq + ((3 * wq) >> 1)) >> 8;
   if (lo < 0) lo = 0;
   if (hi > W - 1) hi = W - 1;
   for (int x = lo; x <= hi; x++) {
     int d = (x << 8) + 128 - xq;
     if (d < 0) d = -d;
     const int idx = (d * iw) >> 16;
-    if (idx >= 64) continue;
+    if (idx >= 48) continue;
     const int v = (PROF[idx] * amp) >> 8;
     rr[x] += (cr * v) >> 8;
     gg[x] += (cg * v) >> 8;
@@ -362,17 +362,27 @@ void draw() {
       const int fk = (sheen * br) >> 8;
       const int gl = (spA[k] * br) >> 8;
       const int strie = 256 + (SIN[(y * 91 + (int)(ph[o + 2] >> 22)) & 1023] >> 9);
-      for (int x = lo; x <= hi; x++) {
-        const int us = (((x << 8) + 128 - cxq) * ihm) >> 16;
+      int uq = ((lo << 8) + 128 - cxq) * ihm;
+      const int ustep = 256 * ihm;
+      for (int x = lo; x <= hi; x++, uq += ustep) {
+        const int us = uq >> 16;
         const int u = us < 0 ? -us : us;
         if (u > 255) continue;
         int v = (FACE[u] * fk) >> 8;
         v = (v * strie) >> 8;
         v = (v * (200 + ((us * sgn) >> 2))) >> 8;
-        const int spv = (gl * (256 - u)) >> 9;
-        rr[x] += ((v * (150 - (u >> 2))) >> 8) + ((spv * 200) >> 8);
-        gg[x] += ((v * (172 - (u >> 3))) >> 8) + ((spv * 210) >> 8);
-        bb[x] += v + ((spv * 255) >> 8);
+        int rv = (v * 140) >> 8;
+        int gv = (v * 165) >> 8;
+        int bv = v;
+        if (gl > 0) {
+          const int spv = (gl * (256 - u)) >> 9;
+          rv += (spv * 200) >> 8;
+          gv += (spv * 210) >> 8;
+          bv += (spv * 255) >> 8;
+        }
+        rr[x] += rv;
+        gg[x] += gv;
+        bb[x] += bv;
         if (al > 0 && u < 230) {
           const int sk = (int)(hashv(x + y * 64, (int)(t >> 6), sd + r) & 1023u);
           if (sk < (al >> 1)) {
@@ -411,11 +421,13 @@ void draw() {
       const int amp = (((((((flv * (200 + (sheen >> 1))) >> 8) * br) >> 8) * pm) >> 8) * gain) >> 8;
       const int lc = 250 + ((aslope * 3) >> 3) + far * 160;
       stroke(xa, lc, cr, cg, cb2, amp);
-      stroke(xa, (lc * 13) >> 2, cr, cg, cb2, amp >> 1);
       stroke(xa, 200, 210, 215, 255, ((sheen * br) >> 8) >> 2);
-      const int inn = ah > 1100 ? 512 : ah >> 1;
-      const int pj = (pi + 36) & 255;
-      stroke(xa - sgn * inn, 260 + far * 120, CR[pj], CG[pj], CB[pj], amp >> 2);
+      if (far == 0) {
+        stroke(xa, (lc * 13) >> 2, cr, cg, cb2, amp >> 1);
+        const int inn = ah > 1100 ? 512 : ah >> 1;
+        const int pj = (pi + 36) & 255;
+        stroke(xa - sgn * inn, 260, CR[pj], CG[pj], CB[pj], amp >> 2);
+      }
       if (al > 0) {
         stroke(xa, 520, 20, 230, 190, (al * br) >> 12);
         stroke(xo, 520, 20, 230, 190, (al * br) >> 12);
