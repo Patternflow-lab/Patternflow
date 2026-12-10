@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Sun=0..1, Pitch=0..2, Terrain=-1..1, Descent=0..1
 //
-// Knob 1: Sun. How high the Sun stands over the ground under you. At 0 it is 0.4 of a degree up, the sunrise line runs down the right of the panel and shadows are tens of LEDs long; at 0.5 it is four degrees up and each crater holds a short shadow; at 1 it is fifty degrees up, the shadows are gone, the plain is a grey held at two thirds of the dawn's level, every crater wall is a bright ring on it and the youngest craters wear rays. It breathes by up to half on clocks of 47 s and 113 s.
+// Knob 1: Sun. How high the Sun stands over the ground under you. At 0 it is 0.4 of a degree up, the sunrise line runs down the right of the panel and shadows are tens of LEDs long; at 0.5 it is three degrees up and each crater holds a short shadow; at 0.75 it is ten and the shadow is a spot inside the far wall; at 1 it is twenty-five degrees up, the shadows are gone, the plain is a grey held at two thirds of the dawn's level, every crater wall is a bright ring on it and the youngest craters wear rays. It breathes by up to half on clocks of 47 s and 113 s.
 // Knob 2: Pitch. Where the camera points. At 0 it looks straight down and the ground is a map that scrolls; at 1 it looks ahead and the craters far up the panel flatten into ellipses; at 2 the Moon's edge stands across the upper panel under a black sky.
 // Knob 3: Terrain. What kind of ground the orbit crosses. At -1 it is all mare, a dark plain with small bowls and rings drowned in lava; at 0 maria and highlands take turns; at 1 it is all highland, craters on craters and pale.
 // Knob 4: Descent. How far the orbit has come down. At 0 it is 110 km up and the view is wide; at 0.5 it is 50 km; at 1 it is 30 km, the horizon is closer and the craters pass large. Lower than that a Sun this low leaves the panel to one white wall and its shadow. The clock runs up to 2.4 times as fast from higher up, so the ground streams at every height.
@@ -805,10 +805,10 @@ export function update(dt, input, params) {
   const w3 = sinA(st.ph3 >>> 14);
   const w4 = sinA(st.ph4 >>> 14);
   const w5 = sinA(st.ph5 >>> 14);
-  // the Sun's height under the orbit, Q20 rad: a third of a degree to fifty degrees, and it breathes
+  // the Sun's height under the orbit, Q20 rad: 0.4 of a degree to twenty-five degrees, a like step for each quarter turn, and it breathes
   const q2 = (t1 * t1) >> 10;
   const q4 = (q2 * q2) >> 10;
-  const eb = 6816 + ((76337 * q2) >> 10) + ((860567 * q4) >> 10);
+  const eb = 6816 + ((111328 * q2) >> 10) + ((318080 * q4) >> 10);
   let sw = eb >> 1;
   if (sw > 40000) sw = 40000;
   st.e20 = eb + (((sw >> 3) * (w1 * 5 + w2 * 3)) >> 14);
@@ -888,10 +888,10 @@ export function update(dt, input, params) {
 }
 
 // the exposure follows the mean square level of the lit LEDs: a few bright slopes are not burned out to lift a dark plain.
-// A high Sun is metered lower, as a camera stops down at noon: from four degrees up the level falls, to two thirds at fifty,
+// A high Sun is metered lower, as a camera stops down at noon: from four degrees up the level falls, to two thirds at twenty-five,
 // so a plain under a high Sun is a grey with room above it for rings and rays
 function meter(st, sq, ms) {
-  const target = 22528 - ((12400 * ss((((st.e20 - 73000) >> 10) * 5) >> 2)) >> 10);
+  const target = 22528 - ((12400 * ss((((st.e20 - 73000) >> 10) * 23) >> 3)) >> 10);
   let g = st.gain;
   if (ms >= 1000) {
     let r = sq < 1 ? 262144 : Math.floor((target * 4096) / sq);

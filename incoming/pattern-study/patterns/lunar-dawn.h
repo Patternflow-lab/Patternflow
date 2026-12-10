@@ -822,10 +822,10 @@ static int shade(bool show) {
 }
 
 // the exposure follows the mean square level of the lit LEDs: a few bright slopes are not burned out to lift a dark plain.
-// A high Sun is metered lower, as a camera stops down at noon: from four degrees up the level falls, to two thirds at fifty,
+// A high Sun is metered lower, as a camera stops down at noon: from four degrees up the level falls, to two thirds at twenty-five,
 // so a plain under a high Sun is a grey with room above it for rings and rays
 static void meter(int sq, int ms) {
-  const int target = 22528 - ((12400 * ss((((e20 - 73000) >> 10) * 5) >> 2)) >> 10);
+  const int target = 22528 - ((12400 * ss((((e20 - 73000) >> 10) * 23) >> 3)) >> 10);
   int g = gain;
   if (ms >= 1000) {
     int r = sq < 1 ? 262144 : (target * 4096) / sq;
@@ -867,10 +867,10 @@ void update(float dt, const InputFrame& input) {
   const int w3 = sinA((int)(ph3 >> 14));
   const int w4 = sinA((int)(ph4 >> 14));
   const int w5 = sinA((int)(ph5 >> 14));
-  // the Sun's height under the orbit, Q20 rad: a third of a degree to fifty degrees, and it breathes
+  // the Sun's height under the orbit, Q20 rad: 0.4 of a degree to twenty-five degrees, a like step for each quarter turn, and it breathes
   const int q2 = (t1 * t1) >> 10;
   const int q4 = (q2 * q2) >> 10;
-  const int eb = 6816 + ((76337 * q2) >> 10) + ((860567 * q4) >> 10);
+  const int eb = 6816 + ((111328 * q2) >> 10) + ((318080 * q4) >> 10);
   int sw = eb >> 1;
   if (sw > 40000) sw = 40000;
   e20 = eb + (((sw >> 3) * (w1 * 5 + w2 * 3)) >> 14);
