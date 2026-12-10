@@ -73,6 +73,7 @@ uint16_t C1T[512];  // 256 over the square root of one plus a slope squared, by 
 uint8_t BLOBT[257];  // a soft blob, by squared distance over squared radius in Q8
 uint16_t EXPT[160];  // 256 e to the minus k over 32
 int16_t WAV[256];  // a ring's profile across its width, 16ths of an LED from 4 LEDs in front to 12 behind
+uint16_t ASN[257];  // the turn, in 1024ths, whose sine is n/256, up to a quarter
 uint16_t SQT[1407];  // the root of a squared distance over 64, for a ball's edge
 uint16_t DT2[64 * 41];  // distance on the pool in 16ths of an LED, by columns across and rows down
 uint16_t RIMT[257];  // how much an edge catches a lamp behind it, by the cosine of its slope
@@ -144,7 +145,7 @@ static State st;
 // what the knobs make of the picture, set once a frame
 static int E = 128, DP = 128, FLU = 128, GI = 256, GOFF = 0;
 static int LX = 0, LY = 0, LZ = 128, BL = 0, FGW = 0;
-static int CRM = 0, CZM = 0, CTC = 1000, CLF = 0, CRB = 0, CRR = 0, CZR = 0, CU = 0;
+static int CRG = 0, CRM = 0, CZM = 0, CTC = 1000, CLF = 0, CRB = 0, CRR = 0, CZR = 0, CU = 0;
 static int JZM = 0, JTL = 1000, JR0 = 0, JT0 = 500;
 static int CR = 0, CG = 0, CB = 0;
 static int PY = YH;  // the far edge of the pool this frame
@@ -242,6 +243,10 @@ static void buildTables() {
   }
   for (int x = 0; x < W; x++) DXF[x] = (((x - 32) * (x - 32)) << 16) / (54 * 54);
   for (int y = 0; y < H; y++) DYF[y] = (((y - 120) * (y - 120)) << 16) / (26 * 26);
+  for (int n = 0, ph = 0; n <= 256; n++) {
+    while (ph < 256 && (SIN[ph] >> 6) < n) ph++;
+    ASN[n] = (uint16_t)ph;
+  }
   for (int i = 0; i < 1407; i++) SQT[i] = (uint16_t)isqrt((i << 6) + 32);
   for (int dy = 0; dy < 41; dy++) {
     for (int dx = 0; dx < 64; dx++) DT2[dy * 64 + dx] = (uint16_t)isqrt(dx * dx * 256 + dy * dy * 7921);
@@ -333,6 +338,7 @@ static void crownGeom(int t) {
   CTC = (CTC * st.evK) >> 8;
   int ef = ((E - 30) * 256) / 110;
   ef = ef < 0 ? 0 : ef > 256 ? 256 : ef;
+  CRG = (26 * ef) >> 8;
   CLF = (((CZM * ef) >> 8) * 115) >> 8;
   CLF = (CLF * (200 + ((FLU * 110) >> 8))) >> 8;
   const int tau = sub32(t, st.evT0);
@@ -589,7 +595,8 @@ static int shade(int ndl, int cosq, int amb, int kt) {
 
 // one half of a thin surface of revolution about the vertical through cxq:
 // back = 1 the far side seen from inside, 0 the near side seen from outside
-static void ringHalf(int cxq, int n, const int32_t* zs, const int32_t* hs, const int32_t* al, int back, int flip, int amb, int kt, int asc) {
+static void ringHalf(int cxq, int n, const int32_t* zs, const int32_t* hs, const int32_t* al, int back, int flip, int amb, int kt, int asc, int rg) {
+  const int ztop = zs[n - 1];
   for (int j = 0; j < n; j++) {
     const int rho = hs[j];
     if (rho < 64) continue;
@@ -607,6 +614,11 @@ static void ringHalf(int cxq, int n, const int32_t* zs, const int32_t* hs, const
     const int invr = 16777216 / rho;
     const int ycq = flip ? YCQ + zs[j] : YCQ - zs[j];
     const int qr = (QV * rho) >> 8;
+    int ra = 0;
+    if (rg != 0 && ztop > 0) {
+      const int zn = (zs[j] * 256) / ztop;
+      ra = (rg * ((zn * zn) >> 8)) >> 8;
+    }
     int x0 = (cxq - rho - 128) >> 8, x1 = (cxq + rho + 128) >> 8;
     if (x0 < 0) x0 = 0;
     if (x1 > 63) x1 = 63;
@@ -626,6 +638,14 @@ static void ringHalf(int cxq, int n, const int32_t* zs, const int32_t* hs, const
       } else {
         s = shade((((-nxs * a1 + cq * b1) >> 8) - c2), cq, amb, kt);
         y = ycq - yoff;
+      }
+      if (ra != 0) {
+        // the wall is fluted, a ridge under each finger
+        const int an = ASN[nx];
+        const int ph = back ? (nxs < 0 ? 512 + an : 512 - an) : (nxs < 0 ? -an : an);
+        const int rx = ((ph - st.evRot) * st.evNF) & 1023;
+        s += (SIN[(rx + 256) & 1023] * ra) >> 14;
+        s = s < 0 ? 0 : s > 255 ? 255 : s;
       }
       if (flip) s = (s * 205) >> 8;
       put(x, y, s, (alpha * ea) >> 8);
@@ -759,8 +779,8 @@ void draw() {
   }
   const int cx0 = st.evX;
   // reflections first, dim and upside down
-  if (nc > 0) ringHalf(cx0, nc, RZ, RH, RA, 0, 1, 62, 150, (100 * CAS) >> 8);
-  if (nj > 0) ringHalf(cx0, nj, JZ, JH, JA, 0, 1, 52, 120, 100);
+  if (nc > 0) ringHalf(cx0, nc, RZ, RH, RA, 0, 1, 62, 150, (100 * CAS) >> 8, 0);
+  if (nj > 0) ringHalf(cx0, nj, JZ, JH, JA, 0, 1, 52, 120, 100, 0);
   if (st.dropOn) {
     const int age = sub32(t, st.dropT0);
     const int w = (age * 256) / st.dropTf;
@@ -781,15 +801,15 @@ void draw() {
     sphere(x, YCQ + z + ((QV * y) >> 8), DPR[k], 256, 100, 1);
   }
   if (st.evOn) {
-    if (nc > 0) ringHalf(cx0, nc, RZ, RH, RA, 1, 0, 84, 170, CAS);
+    if (nc > 0) ringHalf(cx0, nc, RZ, RH, RA, 1, 0, 84, 170, CAS, CRG);
     if (nj > 0) {
-      ringHalf(cx0, nj, JZ, JH, JA, 1, 0, 52, 120, 256);
-      ringHalf(cx0, nj, JZ, JH, JA, 0, 0, 52, 120, 256);
+      ringHalf(cx0, nj, JZ, JH, JA, 1, 0, 52, 120, 256, 0);
+      ringHalf(cx0, nj, JZ, JH, JA, 0, 0, 52, 120, 256, 0);
       sphere(cx0, YCQ - jzt + ((JR0 * 250) >> 8), (JR0 * 250) >> 8, 256, 250, 0);
     } else if (st.evOn && sub32(sub32(t, st.evT0), JT0) > 0 && sub32(sub32(t, st.evT0), JT0) < JTL && jzt > 0) {
       sphere(cx0, YCQ - (jzt >> 1), jzt >> 1, 256, 250, 0);
     }
-    if (nc > 0) ringHalf(cx0, nc, RZ, RH, RA, 0, 0, 62, 150, CAS);
+    if (nc > 0) ringHalf(cx0, nc, RZ, RH, RA, 0, 0, 62, 150, CAS, CRG);
     // the rim, a lip of beads, and the fingers
     if (nc > 0 && CZR >= 160) {
       int nr = CRR >> 6;
