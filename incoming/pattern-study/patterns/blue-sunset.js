@@ -354,20 +354,20 @@ function spawnDevil(st, d) {
 // everything Dust, Dusk and Fines decide: the dust, the Sun, the light by row and colour, and the sky per LED, toned
 function sky(st, k1s, k2s, k4s) {
   // the dust: optical depth in log2 Q8, 0.7 where it opens, four times less or 2.8 times more at the ends
-  const tauL = -132 + ((k1s * (k1s < 0 ? 512 : 384)) >> 12);
+  const tauL = -132 + ((k1s * (k1s < 0 ? 512 : 384)) >> 12) - (k4s > 0 ? (k4s * 512) >> 12 : 0);
   // the size of the dust: how the extinction leans with colour (Angstrom exponent, Q8)
-  const alpha = k4s <= 0 ? (-77 * (4096 + k4s)) >> 12 : -77 + ((486 * k4s) >> 12);
+  const alpha = k4s <= 0 ? (-77 * (4096 + k4s)) >> 12 : -77 + ((1101 * k4s) >> 12);
   const tauR = lin(tauL - ((alpha * 62) >> 8), 8);
   const tauG = lin(tauL, 8);
   const tauB = lin(tauL + ((alpha * 74) >> 8), 8);
   // asymmetry and single-scattering albedo by colour, from coarse grit through Mars to fine smoke
   const f4 = k4s < 0 ? -k4s : k4s;
-  const gR = k4s < 0 ? 21627 + (((26870 - 21627) * f4) >> 12) : 21627 + (((11469 - 21627) * f4) >> 12);
-  const gB = k4s < 0 ? 26870 + (((26870 - 26870) * f4) >> 12) : 26870 + (((16384 - 26870) * f4) >> 12);
+  const gR = k4s < 0 ? 21627 + (((26870 - 21627) * f4) >> 12) : 21627 + (((4915 - 21627) * f4) >> 12);
+  const gB = k4s < 0 ? 26870 + (((26870 - 26870) * f4) >> 12) : 26870 + (((4915 - 26870) * f4) >> 12);
   const gG = (gR + gB) >> 1;
-  const oR = k4s < 0 ? 248 + (((232 - 248) * f4) >> 12) : 248 + (((236 - 248) * f4) >> 12);
-  const oG = k4s < 0 ? 230 + (((225 - 230) * f4) >> 12) : 230 + (((241 - 230) * f4) >> 12);
-  const oB = k4s < 0 ? 205 + (((214 - 205) * f4) >> 12) : 205 + (((251 - 205) * f4) >> 12);
+  const oR = k4s < 0 ? 248 + (((232 - 248) * f4) >> 12) : 248 + (((250 - 248) * f4) >> 12);
+  const oG = k4s < 0 ? 230 + (((225 - 230) * f4) >> 12) : 230 + (((252 - 230) * f4) >> 12);
+  const oB = k4s < 0 ? 205 + (((214 - 205) * f4) >> 12) : 205 + (((254 - 205) * f4) >> 12);
   // light scattered once by each colour's lobe, and more than once: a broad lobe that grows with the dust
   // and reddens by the albedo again. Green lies between red and blue, so the blue goes over to the ochre
   // through grey and not through green
@@ -405,7 +405,7 @@ function sky(st, k1s, k2s, k4s) {
   const tsG = (tauG * (256 - ((oG * gG) >> 15))) >> 8;
   const tsB = (tauB * (256 - ((oB * gB) >> 15))) >> 8;
   // the eye half follows the light down
-  const lX = ((((tsG * meff) >> 8) * 369 * 180) >> 16) + ((dep * 110) >> 8) + EXPO;
+  const lX = ((((tsG * meff) >> 8) * 369 * 180) >> 16) + ((dep * 110) >> 8) + EXPO + (k4s > 0 ? (k4s * 768) >> 12 : 0);
   const lOR = log2q(oR) - 2048;
   const lOG = log2q(oG) - 2048;
   const lOB = log2q(oB) - 2048;
@@ -431,6 +431,12 @@ function sky(st, k1s, k2s, k4s) {
     st.LRR[y] = (lR > 512 ? 512 : lR) + 512;
     st.LRG[y] = (lG > 512 ? 512 : lG) + 512;
     st.LRB[y] = (lB > 512 ? 512 : lB) + 512;
+  }
+  // toward air, green goes over to the mean of red and blue in log, so the blue overhead turns to orange
+  // through a pale yellow and not through green
+  if (k4s > 0) {
+    for (let b = 0; b < NB; b++) st.LPG[b] += ((((st.LPR[b] + st.LPB[b]) >> 1) - st.LPG[b]) * k4s) >> 12;
+    for (let y = 0; y < HZ; y++) st.LRG[y] += ((((st.LRR[y] + st.LRB[y]) >> 1) - st.LRG[y]) * k4s) >> 12;
   }
   // the plain under the horizon gives back a little of the glow, less the nearer you look
   for (let y = HZ; y < H; y++) {

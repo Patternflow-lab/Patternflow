@@ -315,18 +315,18 @@ static void spawnDevil(int d) {
 
 // everything Dust, Dusk and Fines decide: the dust, the Sun, the light by row and colour, and the sky per LED, toned
 static void sky(int ka, int kb, int kd) {
-  const int tauL = -132 + ((ka * (ka < 0 ? 512 : 384)) >> 12);
-  const int alpha = kd <= 0 ? (-77 * (4096 + kd)) >> 12 : -77 + ((486 * kd) >> 12);
+  const int tauL = -132 + ((ka * (ka < 0 ? 512 : 384)) >> 12) - (kd > 0 ? (kd * 512) >> 12 : 0);
+  const int alpha = kd <= 0 ? (-77 * (4096 + kd)) >> 12 : -77 + ((1101 * kd) >> 12);
   const int tauR = lin(tauL - ((alpha * 62) >> 8), 8);
   const int tauG = lin(tauL, 8);
   const int tauB = lin(tauL + ((alpha * 74) >> 8), 8);
   const int f4 = kd < 0 ? -kd : kd;
-  const int gR = kd < 0 ? 21627 + (((26870 - 21627) * f4) >> 12) : 21627 + (((11469 - 21627) * f4) >> 12);
-  const int gB = kd < 0 ? 26870 + (((26870 - 26870) * f4) >> 12) : 26870 + (((16384 - 26870) * f4) >> 12);
+  const int gR = kd < 0 ? 21627 + (((26870 - 21627) * f4) >> 12) : 21627 + (((4915 - 21627) * f4) >> 12);
+  const int gB = kd < 0 ? 26870 + (((26870 - 26870) * f4) >> 12) : 26870 + (((4915 - 26870) * f4) >> 12);
   const int gG = (gR + gB) >> 1;
-  const int oR = kd < 0 ? 248 + (((232 - 248) * f4) >> 12) : 248 + (((236 - 248) * f4) >> 12);
-  const int oG = kd < 0 ? 230 + (((225 - 230) * f4) >> 12) : 230 + (((241 - 230) * f4) >> 12);
-  const int oB = kd < 0 ? 205 + (((214 - 205) * f4) >> 12) : 205 + (((251 - 205) * f4) >> 12);
+  const int oR = kd < 0 ? 248 + (((232 - 248) * f4) >> 12) : 248 + (((250 - 248) * f4) >> 12);
+  const int oG = kd < 0 ? 230 + (((225 - 230) * f4) >> 12) : 230 + (((252 - 230) * f4) >> 12);
+  const int oB = kd < 0 ? 205 + (((214 - 205) * f4) >> 12) : 205 + (((254 - 205) * f4) >> 12);
   const int qR = (gR >> 6) << 6;
   const int qB = (gB >> 6) << 6;
   const int beta = 256 - lin(-((tauG * 222) >> 8), 8);
@@ -356,7 +356,7 @@ static void sky(int ka, int kb, int kd) {
   const int tsR = (tauR * (256 - ((oR * gR) >> 15))) >> 8;
   const int tsG = (tauG * (256 - ((oG * gG) >> 15))) >> 8;
   const int tsB = (tauB * (256 - ((oB * gB) >> 15))) >> 8;
-  const int lX = ((((tsG * meff) >> 8) * 369 * 180) >> 16) + ((dep * 110) >> 8) + EXPO;
+  const int lX = ((((tsG * meff) >> 8) * 369 * 180) >> 16) + ((dep * 110) >> 8) + EXPO + (kd > 0 ? (kd * 768) >> 12 : 0);
   const int lOR = log2q((uint32_t)oR) - 2048;
   const int lOG = log2q((uint32_t)oG) - 2048;
   const int lOB = log2q((uint32_t)oB) - 2048;
@@ -380,6 +380,10 @@ static void sky(int ka, int kb, int kd) {
     LRR[y] = (int16_t)((lR > 512 ? 512 : lR) + 512);
     LRG[y] = (int16_t)((lG > 512 ? 512 : lG) + 512);
     LRB[y] = (int16_t)((lB > 512 ? 512 : lB) + 512);
+  }
+  if (kd > 0) {
+    for (int b = 0; b < NB; b++) LPG[b] = (int16_t)(LPG[b] + (((((LPR[b] + LPB[b]) >> 1) - LPG[b]) * kd) >> 12));
+    for (int y = 0; y < HZ; y++) LRG[y] = (int16_t)(LRG[y] + (((((LRR[y] + LRB[y]) >> 1) - LRG[y]) * kd) >> 12));
   }
   for (int y = HZ; y < H; y++) {
     const int f = (y - HZ) * 90 + 900;
