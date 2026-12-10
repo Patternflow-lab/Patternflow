@@ -166,7 +166,7 @@ function ramp(keys, x) {
 }
 
 const MILK = [[0, 8, 8, 16], [60, 56, 56, 82], [120, 150, 146, 164], [180, 226, 216, 218], [230, 255, 246, 230], [255, 255, 254, 244]];
-const GEL = [[0, 0, 110, 140], [50, 16, 52, 190], [100, 100, 34, 180], [150, 180, 26, 112], [200, 214, 60, 36], [255, 224, 128, 26]];
+const GEL = [[0, 0, 110, 140], [42, 16, 52, 190], [84, 100, 34, 180], [126, 190, 26, 120], [168, 214, 128, 30], [212, 90, 160, 40], [255, 0, 110, 140]]; // a wheel: it ends where it starts
 
 function buildTables() {
   for (let n = 0; n <= 256; n++) COSN[n] = isqrt(65536 - n * n);
@@ -212,9 +212,9 @@ function newState() {
     built: false,
     tms: 0, tr: 0,
     dropOn: 0, dropT0: 0, dropTf: 1000, dropA: 1400, dropX: 0, nextRel: 0,
-    evOn: 0, evT0: 0, evA: 1400, evX: 0, evRot: 0, evNF: 10, evMask: 0, evF1: 0, evF2: 0, evPin: 0, evRip: 0,
+    evOn: 0, evT0: 0, evA: 1400, evX: 0, evRot: 0, evK: 256, evJ: 256, evNF: 10, evMask: 0, evF1: 0, evF2: 0, evPin: 0, evRip: 0,
     rpn: 0, dpn: 0,
-    pa: 0, pb: 0, bgN: 0, bgOn: 0,
+    bgN: 0, bgOn: 0,
   };
 }
 
@@ -252,7 +252,6 @@ export function setup(params) {
   st.dropTf = 940;
   st.dropT0 = 1500 - 940;
   st.nextRel = 1 << 30;
-  st.pa = 0; st.pb = 0;
   st.built = true;
 }
 
@@ -265,6 +264,7 @@ function crownGeom(st, t) {
   CZM = (CRM * (141 + ((E * 218) >> 8))) >> 8;
   CZM = (CZM * (282 - ((DP * 64) >> 8))) >> 8;
   CTC = ((900 + ((E * 700) >> 8)) * (320 - ((FLU * 100) >> 8))) >> 8;
+  CTC = (CTC * st.evK) >> 8;
   let ef = ((E - 30) * 256 / 110) | 0;
   ef = ef < 0 ? 0 : ef > 256 ? 256 : ef;
   CLF = (((CZM * ef) >> 8) * 115) >> 8;
@@ -282,9 +282,10 @@ function crownGeom(st, t) {
   const b1 = (a * 269) >> 8;
   CRB = b1 + ((((CRM * 140) >> 8) - b1) * sg >> 8);
   JTL = ((1100 + ((DP * 500) >> 8)) * (320 - ((FLU * 80) >> 8))) >> 8;
+  JTL = (JTL * st.evK) >> 8;
   JT0 = CTC >> 1;
   let f = 64 + (((((DP * 2355) >> 8) * (102 + ((E * 154) >> 8))) >> 8));
-  JZM = (a * f) >> 8;
+  JZM = (((a * f) >> 8) * st.evJ) >> 8;
   if (JZM > 56 * 256) JZM = 56 * 256;
   JR0 = (a * (118 + ((DP * 38) >> 8))) >> 8;
 }
@@ -346,8 +347,8 @@ export function update(dt, input, params) {
   if (!st.dropOn && ((t - st.nextRel) | 0) >= 0) {
     st.dropOn = 1;
     st.dropT0 = st.nextRel;
-    st.dropA = 1450 + (rnd() % 330);
-    st.dropX = ((rnd() % 9) - 4) * 256;
+    st.dropA = 1300 + (rnd() % 600);
+    st.dropX = ((rnd() % 17) - 8) * 256;
     st.dropTf = 1150 - ((E * 420) >> 8);
   }
   if (st.dropOn && ((t - st.dropT0 - st.dropTf) | 0) >= 0) {
@@ -357,6 +358,8 @@ export function update(dt, input, params) {
     st.evA = st.dropA;
     st.evX = CXQ + st.dropX;
     st.evRot = rnd() & 1023;
+    st.evK = 222 + (rnd() % 69);
+    st.evJ = 205 + (rnd() % 100);
     st.evNF = 7 + ((FLU * 18) >> 8);
     for (let i = 0; i < NFM; i++) {
       FJ[i] = rnd() & 255;
@@ -419,19 +422,17 @@ export function update(dt, input, params) {
 
   // the backdrop's gels drift and the lamp's glow rises as it swings behind
   const ph = Math.imul(t, 5) >>> 2;
-  st.pa = nz1(ph, 91);
-  st.pb = nz1(ph + 40000, 92);
   const bx0 = 4 + ((nz1(ph >>> 1, 93) * 28) >> 8);
   const bx1 = 60 - ((nz1(ph >>> 1, 94) * 28) >> 8);
   const by0 = 30 + ((nz1(ph >>> 1, 95) * 50) >> 8);
   const by1 = 36 + ((nz1(ph >>> 1, 96) * 50) >> 8);
-  let ga = 128 + ((st.pa - 128) * 2), gb = 128 + ((st.pb - 128) * 2);
-  ga = ga < 0 ? 0 : ga > 255 ? 255 : ga;
-  gb = gb < 0 ? 0 : gb > 255 ? 255 : gb;
-  BCR[0] = (GR[ga] * 150) >> 8; BCG[0] = (GG[ga] * 150) >> 8; BCB[0] = (GB[ga] * 150) >> 8;
-  BCR[1] = (GR[gb] * 130) >> 8; BCG[1] = (GG[gb] * 130) >> 8; BCB[1] = (GB[gb] * 130) >> 8;
+  // the two gels turn round the wheel, one in 88 seconds and one in 132, so no two minutes of it look alike
+  const ga = Math.imul(t, 48806) >>> 24;
+  const gb = ((Math.imul(t, 32537) >>> 24) + 96) & 255;
+  BCR[0] = (GR[ga] * 165) >> 8; BCG[0] = (GG[ga] * 165) >> 8; BCB[0] = (GB[ga] * 165) >> 8;
+  BCR[1] = (GR[gb] * 145) >> 8; BCG[1] = (GG[gb] * 145) >> 8; BCB[1] = (GB[gb] * 145) >> 8;
   BCR[2] = (BL * 190) >> 8; BCG[2] = (BL * 150) >> 8; BCB[2] = (BL * 120) >> 8;
-  const r2a = 40 * 40, r2b = 44 * 44;
+  const r2a = 46 * 46, r2b = 50 * 50;
   for (let x = 0; x < W; x++) {
     DXB[x] = (((x - bx0) * (x - bx0)) << 16) / r2a | 0;
     DXB[64 + x] = (((x - bx1) * (x - bx1)) << 16) / r2b | 0;
