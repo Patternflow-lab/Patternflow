@@ -18,9 +18,12 @@
 
 const W = 64;
 const H = 128;
-const NR = 48; // rings the lit surface is cut into
+const NR = 64; // rings each lit face is cut into
 const RD = 480; // the disk's radius in sixteenths of an LED, at zoom 1
-const NL = 64; // steps of 50 ms kept of the star's brightness
+const NL = 128; // steps of 50 ms kept of the star's brightness
+const NS = 12; // rays that go round each face: six of shadow, six of light
+const NT = 64; // rows of 100 ms kept of what the star sends out, by direction
+const NA = 128; // directions a row is cut into
 const NK = 20; // knots kept in one jet
 const KEND = 78 * 64; // a knot this far out (Q6 LEDs) is dropped
 
@@ -115,41 +118,49 @@ for (let j = 0; j < 256; j++) {
 const TM = new Int32Array(1024);
 for (let i = 0; i < 1024; i++) TM[i] = (255 * (65536 - EX[Math.min(1023, (i * 63) >> 8)])) >> 16;
 
-// the beam round the star by angle off its axis, 256 steps a turn: a broad lobe and a narrow one, Q8
+// the beam round the star by angle off its axis, 256 steps a turn: a broad lobe, a narrow one, and a ray's, Q8
 const BM1 = new Int32Array(256);
 const BM2 = new Int32Array(256);
+const BM3 = new Int32Array(256);
 for (let i = 0; i < 256; i++) {
   const c = (16384 + SIN[(i * 4 + 256) & 1023]) >> 7; // (1 + cos) / 2 in Q8
   const c2 = (c * c) >> 8;
   const c4 = (c2 * c2) >> 8;
+  const c8 = (c4 * c4) >> 8;
+  const c16 = (c8 * c8) >> 8;
   BM1[i] = (c2 * c) >> 8;
-  BM2[i] = (((c4 * c4) >> 8) * c4) >> 8;
+  BM2[i] = (c8 * c4) >> 8;
+  BM3[i] = (((c16 * c8) >> 8) * ((c16 * c8) >> 8)) >> 8;
 }
+// how fast each ray goes round, in 1/16777216 of a turn a millisecond: from 9 to 33 seconds a turn
+const SPD = [1525, 987, 621, 1130, 1790, 705, 1290, 799, 541, 880, 1410, 660, 1863, 1047, 733, 1349, 579, 1611, 927, 1213, 513, 1471, 841, 1699];
 
-// the rings, evenly spaced in height s (the surface stands at radius to the 4/3, so the radius is s to the 3/4):
-// radius (Q4 at zoom 1), height as a share of the rim's (Q12), brightness (Q8) and the blue it scatters (Q8)
-const RB = new Int32Array(NR);
-const HB = new Int32Array(NR);
-const FR = new Int32Array(NR);
+// the rings of the lit surface, evenly spaced in height s: s to the 3/4 and to the 1/2 (the radius of a ring is
+// between the two, by the Flare knob), brightness along the ring's middle, and the blue it scatters (Q8)
+const S12 = new Int32Array(NR);
+const RA = new Int32Array(NR);
+const RQ = new Int32Array(NR);
+const BS = new Int32Array(NR);
 const WB = new Int32Array(NR);
 for (let i = 0; i < NR; i++) {
   const s12 = Math.floor(((2 * i + 1) * 4096) / (2 * NR));
   const q1 = isqrt(s12 * 4096); // s to the 1/2
   const q2 = isqrt(q1 * 4096); // s to the 1/4
-  const q8 = isqrt(q2 * 4096); // s to the 1/8
-  RB[i] = (RD * ((q1 * q2) >> 12)) >> 12;
-  if (RB[i] < 12) RB[i] = 12;
-  HB[i] = s12;
-  // light per ring falls as s to the -5/8: the star's light thins with distance and the outer rings are closer together
-  let f = Math.floor(1048576 / ((q1 * q8) >> 12));
-  if (f > 2600) f = 2600;
-  if (s12 > 2254) {
-    const e = Math.floor(((4096 - s12) * 256) / 1842); // the last 45 percent fades out
+  S12[i] = s12;
+  RA[i] = (q1 * q2) >> 12;
+  RQ[i] = q1;
+  let f = Math.floor(380000 / (1200 + s12)); // the star's light thins with distance
+  if (s12 > 2662) {
+    const e = Math.floor(((4096 - s12) * 256) / 1434); // the last 35 percent fades out
     f = (f * (((e * e) >> 8) * (768 - 2 * e))) >> 16;
   }
-  FR[i] = f;
-  WB[i] = 64 + ((s12 * 200) >> 12);
+  BS[i] = f;
+  WB[i] = 60 + ((s12 * 460) >> 12);
 }
+
+// 65536 over a length in sixteenths of an LED, for spreading a strip of the surface over the rows it covers
+const RCL = new Int32Array(256);
+for (let i = 1; i < 256; i++) RCL[i] = Math.floor(65536 / i);
 
 // the jet across its width by sixteenths of an LED off its axis, Q8, and its colour by brightness
 const XP = new Int32Array(40);
@@ -189,13 +200,15 @@ function newState() {
     dT: 0, dS: 0, dX: 0, dY: 0, dZ: 0,
     tdT: 0, tdS: 0, tdX: 0, tdY: 0, tdZ: 0,
     // the star
-    phb: 0, lacc: 0, lh: new Int32Array(NL), lhead: 0,
-    bT: 0, bAmp: 0, nextB: 0, oT: 0, oOn: 0, nextO: 0,
+    phb: 0, sp: new Int32Array(2 * NS), az: new Int32Array(512), lacc: 0, lh: new Int32Array(2 * NL), lhead: 0,
+    tx: new Uint8Array(2 * NT * NA), thead: 0, trow: new Int32Array(NA),
+    bT: 0, bAmp: 0, bF: 0, nextB: 0,
     // the jets
     kn: new Int32Array(2), kp: new Int32Array(2 * NK), kv: new Int32Array(2 * NK), kh: new Int32Array(2 * NK), km: new Int32Array(2 * NK), nextK: new Int32Array(2),
     // per frame
     BR: new Uint16Array(W * H), BB: new Uint16Array(W * H),
     jrow: new Int32Array(2 * H), sx: new Int32Array(W), shx: new Int32Array(W),
+    yp: new Int32Array(4 * W), stp: new Int32Array(4 * W),
   };
 }
 
@@ -210,12 +223,12 @@ export function setup(params) {
 function pickEpoch(st) {
   const h = hash(st.ep, 77, st.seed);
   // every target is kept sixteen times finer than it is used, so the slow approach does not stall
-  st.tdT = ((h & 255) - 128) * 64; // about +-2.8 degrees
-  st.tdS = (((h >>> 8) & 255) - 128) * 64; // the lean, Q12: about +-7 degrees
+  st.tdT = ((h & 255) - 128) * 90; // about +-4 degrees
+  st.tdS = (((h >>> 8) & 255) - 128) * 90; // the lean, Q12: about +-10 degrees
   const h2 = hash(st.ep, 78, st.seed);
-  st.tdX = ((h2 & 255) - 128) * 4; // Q4: +-2 LEDs
-  st.tdY = (((h2 >>> 8) & 255) - 128) * 8; // +-4 LEDs
-  st.tdZ = (((h2 >>> 16) & 255) - 128) * 2; // zoom, +-6 percent
+  st.tdX = ((h2 & 255) - 128) * 6; // Q4: +-3 LEDs
+  st.tdY = (((h2 >>> 8) & 255) - 128) * 5; // +-2.5 LEDs
+  st.tdZ = (((h2 >>> 16) & 255) - 128) * 5; // zoom, +-15 percent
 }
 
 function launch(st, s, t, hot) {
@@ -250,45 +263,66 @@ function advance(st, ms) {
   st.dX += (((st.tdX - st.dX) * ms) / 3500) | 0;
   st.dY += (((st.tdY - st.dY) * ms) / 3500) | 0;
   st.dZ += (((st.tdZ - st.dZ) * ms) / 3500) | 0;
-  // the beam turns once in about fourteen seconds, faster and slower
+  // the beam turns once in about eight seconds, faster and slower
   const wob = vn1(t, 5200, st.seed + 3) - 128;
-  st.phb = (st.phb + ms * (1198 + ((1198 * wob) >> 8))) & 0xffffff;
+  st.phb = (st.phb + ms * (2100 + ((2100 * wob) >> 8))) & 0xffffff;
+  for (let k = 0; k < 2 * NS; k++) {
+    const wk = vn1(t, 4100 + k * 700, st.seed + 50 + k) - 128;
+    st.sp[k] = (st.sp[k] + ms * (SPD[k] + ((SPD[k] * wk) >> 9))) & 0xffffff;
+  }
   // bursts and the rare outburst
   if (((t - st.nextB) | 0) >= 0) {
     const h = hash(t, 21, st.seed);
     st.bT = t;
     st.bAmp = ((90 + (h & 255)) * ac) >> 8;
+    st.bF = 1 + ((h >>> 20) % 3); // which pole flares: the north, the south or both
     st.nextB = (t + 2200 + (((h >>> 8) % 6000) * (768 - ac) >> 9)) >>> 0;
     launch(st, 0, t, 1);
     launch(st, 1, t, 1);
   }
-  if (((t - st.nextO) | 0) >= 0) {
-    const h = hash(t, 23, st.seed);
-    st.oT = t;
-    st.oOn = 1;
-    st.nextO = (t + 50000 + (h % 60000)) >>> 0;
-  }
-  // the star's brightness, a step every 50 ms
+  // the brightness of the star's two hot spots, a step every 50 ms: the north one lights the upper face, the south one the lower
   st.lacc += ms;
   while (st.lacc >= 50) {
     st.lacc -= 50;
-    const fl = vn1(t, 900, st.seed + 5) - 128;
-    let L = 256 + ((fl * (24 + (ac >> 3))) >> 7);
+    let add = 0;
     const ba = (t - st.bT) | 0;
     if (ba >= 0 && ba < 6000) {
-      const env = ba < 150 ? Math.floor((ba * 256) / 150) : EX[Math.min(1023, ((ba - 150) * 64 / 700) | 0)] >> 8;
-      L += (st.bAmp * env) >> 8;
-    }
-    if (st.oOn) {
-      const oa = (t - st.oT) | 0;
-      if (oa > 14000) st.oOn = 0;
-      else {
-        const env = oa < 900 ? Math.floor((oa * 256) / 900) : EX[Math.min(1023, ((oa - 900) * 64 / 3600) | 0)] >> 8;
-        L += (420 * env) >> 8;
-      }
+      const env = ba < 150 ? Math.floor((ba * 256) / 150) : EX[Math.min(1023, Math.floor(((ba - 150) * 64) / 700))] >> 8;
+      add = (st.bAmp * env) >> 8;
     }
     st.lhead = (st.lhead + 1) & (NL - 1);
-    st.lh[st.lhead] = L > 1023 ? 1023 : L;
+    for (let f = 0; f < 2; f++) {
+      const fl = vn1(t, 900, st.seed + 5 + f) - 128;
+      let L = 256 + ((fl * (50 + (ac >> 2))) >> 7);
+      if ((st.bF >> f) & 1) L += add;
+      st.lh[f * NL + st.lhead] = L < 60 ? 60 : L > 1023 ? 1023 : L;
+    }
+    // every other step, what each pole sends out by direction: clumps near the star throw shadows, gaps between them let rays through
+    if ((st.lhead & 1) === 0) {
+      st.thead = (st.thead + 1) & (NT - 1);
+      let gk = (ac * 294) >> 8;
+      if (gk > 420) gk = 420;
+      const row = st.trow;
+      for (let f = 0; f < 2; f++) {
+        for (let a = 0; a < NA; a++) row[a] = 128;
+        for (let k = 0; k < NS; k++) {
+          const kk = f * NS + k;
+          let g = vn1(t, 3000 + (kk % 6) * 500, st.seed + 60 + kk) - 60;
+          if (g <= 0) continue;
+          g = (g * gk) >> 7;
+          const sp = st.sp[kk] >> 16;
+          if (k & 1) {
+            if (g > 255) g = 255;
+            for (let a = 0; a < NA; a++) row[a] = (row[a] * (256 + ((g * BM3[(2 * a - sp) & 255]) >> 8))) >> 8;
+          } else {
+            if (g > 150) g = 150;
+            for (let a = 0; a < NA; a++) row[a] = (row[a] * (256 - ((g * BM3[(2 * a - sp) & 255]) >> 8))) >> 8;
+          }
+        }
+        const o = (f * NT + st.thead) * NA;
+        for (let a = 0; a < NA; a++) st.tx[o + a] = row[a] > 255 ? 255 : row[a];
+      }
+    }
   }
   // the jets: knots fly, cool, and stick where a faster one catches a slower
   for (let s = 0; s < 2; s++) {
@@ -367,11 +401,11 @@ export function update(dt, input, params) {
     st.dY = st.tdY;
     st.dZ = st.tdZ;
     st.phb = (hash(1, 2, st.seed) & 0xffff) << 8;
+    for (let k = 0; k < 2 * NS; k++) st.sp[k] = (hash(k, 4, st.seed) & 0xffff) << 8;
     st.nextB = (t + 1500) >>> 0;
-    st.nextO = (t + 30000 + (hash(1, 3, st.seed) % 40000)) >>> 0;
     st.nextK[0] = t;
     st.nextK[1] = (t + 130) >>> 0;
-    for (let i = 0; i < NL; i++) st.lh[i] = 256;
+    for (let i = 0; i < 2 * NL; i++) st.lh[i] = 256;
     // eight seconds run ahead, so the jets are full and the echoes are on the walls
     const keepEp = st.nextEp;
     st.nextEp = (t + 100000) >>> 0;
@@ -406,18 +440,28 @@ export function draw(display, params) {
   const cy16 = 1024 + (st.dY >> 4);
   const slope = st.dS >> 4; // Q12
   const R = (RD * zm) >> 8;
-  const fl = 115 + ((st.k2s * 256) >> 12); // the rim's height over its radius, Q8: 0.45 to 1.45
+  const fl = 115 + ((st.k2s * 640) >> 12); // the rim's height over its radius, Q8: 0.45 to 2.95
   const HR = (R * fl) >> 8;
-  const zl = 92 + ((st.k3s * 56) >> 12); // the lane's half height over the rim's, Q8
-  const ZL = (HR * zl) >> 8;
-  let soft = 5 + ((ZL * (26 - (st.k3s >> 9))) >> 8); // the lane's edge, Q4: softer with less dust
-  if (soft < 4) soft = 4;
+  const mix = st.k2s >> 4; // and how far the wall has gone from a dish to a chalice, of 256
+  const zl = 76 + ((st.k3s * 64) >> 12); // the lane's half height over the disk's radius, Q8
+  const wbk = 256 - ((st.k3s * 100) >> 12); // more dust, less blue gets out
+  const ZL = ((HR < R ? HR : R) * zl) >> 8;
+  const soft = 6 + ((ZL * (40 - (st.k3s >> 8))) >> 8); // the lane's edge, Q4: softer with less dust
   const sinv = Math.floor(4096 / soft);
   // the beam: how much of the light is even and how much rides the two lobes
-  const amb = ac < 256 ? 256 - ((ac * 186) >> 8) : 70 - (((ac - 256) * 30) >> 8);
-  const g1 = ac < 256 ? (ac * 640) >> 8 : 640 - (((ac - 256) * 400) >> 8);
-  const g2 = ac < 256 ? 0 : ((ac - 256) * 1100) >> 8;
-  const phb = st.phb >> 8;
+  const amb = ac < 256 ? 300 - ((ac * 190) >> 8) : 110 - (((ac - 256) * 50) >> 8);
+  const g1 = ac < 256 ? (ac * 40) >> 8 : 40 + (((ac - 256) * 200) >> 8);
+  const g2 = ac < 256 ? 0 : ((ac - 256) * 900) >> 8;
+  // the light each face gets from its hot spot by direction, 256 steps a turn
+  const az = st.az;
+  for (let sg = 0; sg < 2; sg++) {
+    const pbi = ((st.phb >> 16) + sg * 128) & 255;
+    for (let a = 0; a < 256; a++) {
+      const bi = (a - pbi) & 255;
+      az[sg * 256 + a] = amb + ((g1 * BM1[bi] + g2 * BM2[bi]) >> 8);
+    }
+  }
+  const tx = st.tx;
   // the brightness falls as the star comes into view, so the bowls are not washed out
   const R2 = R * R;
   for (let x = 0; x < W; x++) {
@@ -425,22 +469,35 @@ export function draw(display, params) {
     st.sx[x] = isqrt(R2 - X * X);
     st.shx[x] = (X * slope) >> 12;
   }
+  // the far face is seen through the dust that hangs round the disk: dimmer and redder the higher you stand
+  const fext = (((sd < 0 ? -sd : sd) * 100) >> 14);
+  const mulR = EX[fext > 1023 ? 1023 : fext] >> 8;
+  const mulB = EX[(fext * 9) >> 2 > 1023 ? 1023 : (fext * 9) >> 2] >> 8;
+  const farFace = sd < 0 ? 0 : 1;
+  const wbFar = Math.floor((mulB * 256) / (mulR > 0 ? mulR : 1));
+  const yp = st.yp;
+  const stp = st.stp;
+  stp.fill(0);
   const drift = Math.floor(t / 90);
+  const reach = (2 * R * (td < 0 ? -td : td)) >> 12; // how much higher the far side of the disk lets a ray out
   for (let i = 0; i < NR; i++) {
-    const r = (RB[i] * zm) >> 8;
-    const hh = (HB[i] * HR) >> 12;
+    const hh = (S12[i] * HR) >> 12;
+    if (hh + reach + 2 * soft < ZL) continue; // the whole ring is behind the lane
+    let r = (R * (RA[i] + (((RQ[i] - RA[i]) * mix) >> 8))) >> 12;
+    if (r < 12) r = 12;
     const rho = isqrt(r * r + hh * hh);
     const rcp = Math.floor(67108864 / r);
+    const acap = (rcp * 31) >> 12; // a column at the ring's edge gets no more than three times the middle's
     const Ai = Math.floor(((r * cd) >> 6) / rho); // Q8
     const Ci = (((hh * sd) >> 6) / rho) | 0;
-    let lagi = (rho * 21) >> 8;
+    let lagi = (rho * 24) >> 8;
     if (lagi > NL - 2) lagi = NL - 2;
-    const L = st.lh[(st.lhead - lagi) & (NL - 1)];
-    let band = 256 + (((vn1(i * 64 - drift, 260, st.seed + 9) - 128) * 330) >> 7) + (((vn1(i * 64 + (drift >> 1), 110, st.seed + 10) - 128) * 90) >> 7);
-    band = band < 50 ? 50 : band > 420 ? 420 : band;
-    const frl = (((FR[i] * L) >> 8) * band) >> 8;
-    const wb = WB[i];
-    const pb = phb - ((rho * 262) >> 4);
+    const li = (st.lhead - lagi) & (NL - 1);
+    let band = 256 + (((vn1((i * 64 - drift) & 0xffffff, 520, st.seed + 9) - 128) * 110) >> 7);
+    if (band < 120) band = 120;
+    const fr0 = (((BS[i] * r) >> 5) * band) >> 8;
+    const wb0 = (WB[i] * wbk) >> 8;
+    const lag = (rho * 450) >> 4;
     const bq = (r * sd) >> 14;
     let pxa = (cx16 - r) >> 4;
     let pxb = (cx16 + r - 1) >> 4;
@@ -451,7 +508,15 @@ export function draw(display, params) {
       const z = sgn * hh;
       const Yc = (z * cd) >> 14;
       const Cs = sgn * Ci;
-      const pbs = sg === 0 ? pb : pb + 32768;
+      const azo = sg * 256;
+      const txo = (sg * NT + ((st.thead - (lagi >> 1)) & (NT - 1))) * NA;
+      let frl = (fr0 * st.lh[sg * NL + li]) >> 8;
+      let wb = wb0;
+      if (sg === farFace) {
+        frl = (frl * mulR) >> 8;
+        wb = (wb * wbFar) >> 8;
+      }
+      const ko = sg * 2 * W;
       let XL = pxa * 16 - cx16;
       if (XL < -r) XL = -r;
       let aL = XL < 0 ? -ASN[(-XL * rcp) >> 16] : ASN[(XL * rcp) >> 16];
@@ -459,17 +524,27 @@ export function draw(display, params) {
         let XR = px * 16 + 16 - cx16;
         if (XR > r) XR = r;
         const aR = XR < 0 ? -ASN[(-XR * rcp) >> 16] : ASN[(XR * rcp) >> 16];
-        const arc = aR - aL;
+        let arc = aR - aL;
         const pm = (aL + aR) >> 1;
         aL = aR;
         if (arc <= 0) continue;
+        if (arc > acap) arc = acap;
         const q = cosA(pm); // Q14
         const dq = (r * q) >> 14;
         const bqq = (bq * q) >> 14;
-        const e0 = (frl * arc) >> 12;
+        let e0 = (frl * arc) >> 12;
+        if (e0 > 2047) e0 = 2047;
         const sxv = st.sx[px];
         const shv = st.shx[px];
         for (let side = 0; side < 2; side++) {
+          // where this piece of the ring is on the panel, and where the ring below it was in this column
+          const Y = side === 0 ? Yc - bqq : Yc + bqq;
+          const y1 = cy16 - Y - shv;
+          const k = ko + side * W + px;
+          const had = stp[k] === i + 1;
+          const y0 = yp[k];
+          yp[k] = y1;
+          stp[k] = i + 2;
           const d = side === 0 ? dq : -dq;
           const zex = z + (((sxv - d) * td) >> 12);
           const u = sgn * zex;
@@ -481,25 +556,44 @@ export function draw(display, params) {
           let ci = ((side === 0 ? (Ai * q) >> 14 : -((Ai * q) >> 14)) + Cs + 256) >> 1;
           ci = ci < 0 ? 0 : ci > 255 ? 255 : ci;
           const ph = side === 0 ? pm : 32768 - pm;
-          const bi = ((ph - pbs) >> 8) & 255;
-          const bm = amb + ((g1 * BM1[bi] + g2 * BM2[bi]) >> 8);
+          const bm = (az[azo + (((ph + lag) >> 8) & 255)] * tx[txo + ((ph >> 9) & 127)]) >> 7;
           let e = (((e0 * PH[ci]) >> 8) * bm) >> 8;
           if (e > 1023) e = 1023;
           const eR = (e * tR) >> 8;
           const eB = (((e * TTB[j]) >> 8) * wb) >> 8;
-          const Y = side === 0 ? Yc - bqq : Yc + bqq;
-          const ys = cy16 - Y - shv - 8;
-          const row = ys >> 4;
-          const f = ys & 15;
-          if (row >= 0 && row < H) {
-            const o = row * W + px;
-            BR[o] += (eR * (16 - f)) >> 4;
-            BB[o] += (eB * (16 - f)) >> 4;
-          }
-          if (row + 1 >= 0 && row + 1 < H) {
-            const o = (row + 1) * W + px;
-            BR[o] += (eR * f) >> 4;
-            BB[o] += (eB * f) >> 4;
+          const ya = y0 < y1 ? y0 : y1;
+          const yb = y0 < y1 ? y1 : y0;
+          const len = yb - ya;
+          if (had && len < 256) {
+            // the strip of surface between the two rings, spread evenly over the rows it covers
+            const ra = ya >> 4;
+            const rb = len === 0 ? ra : (yb - 1) >> 4;
+            if (ra === rb) {
+              if (ra >= 0 && ra < H) {
+                BR[ra * W + px] += eR;
+                BB[ra * W + px] += eB;
+              }
+            } else {
+              const rc = RCL[len];
+              for (let row = ra; row <= rb; row++) {
+                if (row < 0 || row >= H) continue;
+                const w = row === ra ? 16 - (ya & 15) : row === rb ? yb - (rb << 4) : 16;
+                BR[row * W + px] += (eR * w * rc) >> 16;
+                BB[row * W + px] += (eB * w * rc) >> 16;
+              }
+            }
+          } else {
+            const ys = y1 - 8;
+            const row = ys >> 4;
+            const f = ys & 15;
+            if (row >= 0 && row < H) {
+              BR[row * W + px] += (eR * (16 - f)) >> 4;
+              BB[row * W + px] += (eB * (16 - f)) >> 4;
+            }
+            if (row + 1 >= 0 && row + 1 < H) {
+              BR[(row + 1) * W + px] += (eR * f) >> 4;
+              BB[(row + 1) * W + px] += (eB * f) >> 4;
+            }
           }
         }
       }
