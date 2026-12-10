@@ -12,7 +12,7 @@
 // @knobs Tilt=-1..1, Flare=0..4, Dust=-1..1, Accretion=-1..1
 //
 // Knob 1: Tilt. Where you stand against the plane of the disk. At -1 you are twenty six degrees below it: the lower bowl opens into ellipses with the star a hard point at its rim, and the upper bowl is a dim brown ghost seen through the haze round the disk; at 0 you are in the plane and the two bowls face each other as equals; at 1 you are twenty six degrees above and it is the upper bowl that opens.
-// Knob 2: Flare. How steeply the disk's surface climbs. At 0 it is a flat dish and the bowls are thin bright slabs hugging the lane; at 2 the rim stands three quarters of a radius high; at 4 it stands as high as it is wide and the bowls are deep cones.
+// Knob 2: Flare. How steeply the disk's surface climbs. At 0 the rim stands less than half a radius high and the bowls are thin bright slabs hugging the lane; at 2 it stands 1.7 radii high and the two bowls fill the panel's height; at 4 it stands 2.25 radii high, taller than the bowl is wide, and the bowls are deep cones that run off the panel.
 // Knob 3: Dust. How much dust the disk holds. At -1 the lane closes to nothing at the star, which shines through, and the walls are blue from the lane up; at 0 the lane is some ten LEDs tall with an amber rim, and the walls go white and then blue; at 1 it is twice as tall and stays dark out to the bowls' corners, and what gets past it is amber and dim.
 // Knob 4: Accretion. How hard the star is feeding. At -1 it shines evenly, the bowls are calm and the jet is a faint thread a few LEDs long; at 0 one side of each bowl is lit by a broad beam that goes round in about eight seconds, rays of light and shadow cross the walls, flickers climb them and the jet throws knots; at 1 the beam is narrow and strong, bursts come often and the jet is long, bright and crowded.
 
@@ -665,7 +665,8 @@ export function draw(display, params) {
     const n = st.kn[s];
     for (let j = 0; j < n; j++) {
       const yc = s === 0 ? cy16 - ((((st.kp[o + j] >> 2) * cd) >> 14) * zm >> 8) : cy16 + ((((st.kp[o + j] >> 2) * cd) >> 14) * zm >> 8);
-      const hgt = st.kh[o + j] + st.km[o + j] * 14;
+      let hgt = st.kh[o + j] + st.km[o + j] * 14;
+      hgt = hgt > 96 ? ((hgt - 96) * 290) >> 8 : 0; // a cooling knot goes out, it does not linger as a smudge
       const len = 56 + st.km[o + j] * 8;
       const r0 = (yc - len) >> 4;
       const r1 = (yc + len) >> 4;

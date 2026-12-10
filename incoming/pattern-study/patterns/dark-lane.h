@@ -764,7 +764,8 @@ void draw() {
     for (int j = 0; j < n; j++) {
       const int off = ((((kp[o + j] >> 2) * cd) >> 14) * zm) >> 8;
       const int yc = s == 0 ? cy16 - off : cy16 + off;
-      const int hgt = kh[o + j] + km[o + j] * 14;
+      int hgt = kh[o + j] + km[o + j] * 14;
+      hgt = hgt > 96 ? ((hgt - 96) * 290) >> 8 : 0;  // a cooling knot goes out, it does not linger as a smudge
       const int len = 56 + km[o + j] * 8;
       const int r0 = (yc - len) >> 4;
       const int r1 = (yc + len) >> 4;
