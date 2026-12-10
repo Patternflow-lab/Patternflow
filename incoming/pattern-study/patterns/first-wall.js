@@ -30,7 +30,7 @@ const KBQ = 36;
 const IB = 602;
 const BB = 1741;
 const NZR = 64;
-const NSM = 72;
+const NSM = 56;
 const NST = 36;
 const NEV = 8;
 const NFL = 5;
@@ -121,7 +121,7 @@ for (let n = 1; n < 256; n++) INV[n] = (65536 / n) | 0;
     KZ[j] = (((zq * zq) >> 10) * KBQ) >> 10;
     FZ[j] = fzAt(zq);
     GJ[j] = (F16 * RZ[j]) >> 8;
-    z = (z * 1086) >> 10;
+    z = (z * 1104) >> 10;
   }
 })();
 

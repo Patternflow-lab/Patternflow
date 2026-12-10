@@ -55,7 +55,7 @@ constexpr int KBQ = 36;
 constexpr int IB = 602;
 constexpr int BB = 1741;
 constexpr int NZR = 64;
-constexpr int NSM = 72;
+constexpr int NSM = 56;
 constexpr int NST = 36;
 constexpr int NEV = 8;
 constexpr int NFL = 5;
@@ -208,7 +208,7 @@ static void buildTables() {
       KZ[j] = (((zq * zq) >> 10) * KBQ) >> 10;
       FZ[j] = fzAt(zq);
       GJ[j] = (F16 * RZ[j]) >> 8;
-      z = (z * 1086) >> 10;
+      z = (z * 1104) >> 10;
     }
   }
   {
