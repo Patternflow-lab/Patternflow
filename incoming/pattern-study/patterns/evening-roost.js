@@ -97,7 +97,8 @@ const HALO = new Int32Array(1600); // and a glow round it, 40 LEDs across, from 
 for (let y = 0; y < 40; y++)
   for (let x = 0; x < 40; x++) {
     const dx = 2 * x - 39, dy = 2 * y - 39;
-    HALO[y * 40 + x] = (56000 / (280 + dx * dx + dy * dy)) | 0;
+    const hv = ((56000 / (280 + dx * dx + dy * dy)) | 0) - 31; // none at the edge of the box
+    HALO[y * 40 + x] = hv > 0 ? hv : 0;
   }
 const STX = new Int32Array(24); // stars for blue hour
 const STY = new Int32Array(24);

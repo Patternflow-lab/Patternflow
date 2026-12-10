@@ -237,7 +237,8 @@ static void buildTables() {
   for (int y = 0; y < 40; y++)
     for (int x = 0; x < 40; x++) {
       const int dx = 2 * x - 39, dy = 2 * y - 39;
-      HALO[y * 40 + x] = (int16_t)(56000 / (280 + dx * dx + dy * dy));
+      const int hv = 56000 / (280 + dx * dx + dy * dy) - 31;  // none at the edge of the box
+      HALO[y * 40 + x] = (int16_t)(hv > 0 ? hv : 0);
     }
   for (int z = 0; z < 64; z++) ALP[z] = (int16_t)(230 - ((z * 80) >> 6));
   for (int k = 0; k < 16; k++) {
