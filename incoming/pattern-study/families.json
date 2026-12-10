@@ -873,5 +873,6 @@
   "whirlfire": { "label": "불꽃 소용돌이", "color": "#7a8cff" },
   "contrejour": { "label": "역광", "color": "#f2c97d" },
   "vessel": { "label": "진공 용기", "color": "#b34a6a" },
-  "starbirth": { "label": "별이 태어나는 기둥", "color": "#e0a458" }
+  "starbirth": { "label": "별이 태어나는 기둥", "color": "#e0a458" },
+  "skylantern": { "label": "하늘 등불", "color": "#ffb36b" }
 }
