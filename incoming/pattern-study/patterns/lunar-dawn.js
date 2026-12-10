@@ -108,10 +108,10 @@ function ss(t) {
   return (t * t * (3072 - 2 * t)) >> 20;
 }
 
-// crater cross-sections over the square of the radius, 64 steps to one radius squared, in Q14 of the depth
+// crater cross-sections over the square of the radius, 256 steps to one radius squared, in Q14 of the depth
 const NPT = 5;
-const PN = 260;
-const PROF = new Int32Array(NPT * PN);
+const PN = 660;
+const PROF = new Int16Array(NPT * PN);
 (function () {
   const tmp = new Int32Array(PN);
   const blur = (n) => {
@@ -131,12 +131,12 @@ const PROF = new Int32Array(NPT * PN);
   };
   for (let t = 0; t < NPT; t++) {
     for (let i = 0; i < PN; i++) {
-      const rho = isqrt(i * 16384); // Q10
+      const rho = isqrt(i * 4096); // Q10
       let z = 0;
       if (t === 0 || t === 1) {
         // a simple bowl: a parabola from the floor to a rim a fifth of the depth above the plain
         const rim = t === 0 ? 3277 : 2300;
-        z = rho <= 1024 ? i * 256 - 16384 + rim : outer(rho, rim);
+        z = rho <= 1024 ? i * 64 - 16384 + rim : outer(rho, rim);
       } else if (t === 2) {
         // a complex crater: flat floor, a wall with one terrace, a central peak
         const rim = 5200;
@@ -158,14 +158,14 @@ const PROF = new Int32Array(NPT * PN);
         if (rho <= 1024) z = rho < 800 ? -8192 : -8192 + Math.floor(((rho - 800) * 16384) / 224);
         else z = outer(rho, rim);
       } else {
-        // a massif: a peak with no pit
-        const q = 1024 - Math.floor((i * 1024) / 164);
+        // a swell: a peak with no pit
+        const q = 1024 - Math.floor((i * 1024) / 656);
         z = q <= 0 ? 0 : (16384 * ((((q * q) >> 10) * q) >> 10)) >> 10;
       }
       tmp[i] = z;
     }
-    blur(t === 1 ? 10 : t === 0 ? 2 : 3);
-    for (let i = 0; i < PN; i++) PROF[t * PN + i] = i >= 164 ? 0 : tmp[i];
+    blur(t === 1 ? 160 : t === 0 ? 32 : 48);
+    for (let i = 0; i < PN; i++) PROF[t * PN + i] = i >= 656 ? 0 : tmp[i];
   }
 })();
 
@@ -180,18 +180,39 @@ for (let k = 0; k < NCLS; k++)
     IRN[k * 64 + t] = Math.floor(4194304 / r);
   }
 
+// the tint of the ground by province: highlands a warm pale grey, maria cooler
+const TR = new Uint8Array(256);
+const TG = new Uint8Array(256);
+const TB = new Uint8Array(256);
+for (let p = 0; p < 256; p++) {
+  TR[p] = 236 + ((p * 19) >> 8);
+  TG[p] = 240 + ((p * 6) >> 8);
+  TB[p] = 250 - ((p * 28) >> 8);
+}
+
+// one value of the province lattice; a few dozen are asked for thousands of times a snapshot, so they are kept
+function lat(st, i, j, s) {
+  const q = (i & 15) | ((j & 7) << 4) | (s << 7);
+  if (st.LI[q] === i && st.LJ[q] === j) return st.LV[q];
+  const v = hash(i, j, st.seed + 11 + s) & 255;
+  st.LI[q] = i;
+  st.LJ[q] = j;
+  st.LV[q] = v;
+  return v;
+}
+
 // smooth lattice noise in world coordinates, 0 to 255, on a lattice of 2^lg Q6 km
-function vnoise(u, v, lg, seed) {
+function vnoise(st, u, v, lg, s) {
   const i = u >> lg;
   const j = v >> lg;
   let fu = (u >> (lg - 8)) & 255;
   let fv = (v >> (lg - 8)) & 255;
   fu = (fu * fu * (768 - 2 * fu)) >> 16;
   fv = (fv * fv * (768 - 2 * fv)) >> 16;
-  const a = hash(i, j, seed) & 255;
-  const b = hash(i + 1, j, seed) & 255;
-  const c = hash(i, j + 1, seed) & 255;
-  const d = hash(i + 1, j + 1, seed) & 255;
+  const a = lat(st, i, j, s);
+  const b = lat(st, i + 1, j, s);
+  const c = lat(st, i, j + 1, s);
+  const d = lat(st, i + 1, j + 1, s);
   const top = a * 256 + (b - a) * fu;
   const bot = c * 256 + (d - c) * fu;
   return (top * 256 + (bot - top) * fv) >> 16;
@@ -199,15 +220,16 @@ function vnoise(u, v, lg, seed) {
 
 // the province under a point: 0 is mare, 255 is highland
 function province(st, u, v) {
-  const n = (vnoise(u, v, 14, st.seed + 11) * 5 + vnoise(u, v, 13, st.seed + 12) * 3) >> 3;
-  let p = (((n - 128) * 3) >> 1) + 128 + st.bias;
+  const n = (vnoise(st, u, v, 14, 0) * 5 + vnoise(st, u, v, 13, 1) * 3) >> 3;
+  const p = (((n - 128) * 3) >> 1) + 128 + st.bias;
   return p < 0 ? 0 : p > 255 ? 255 : p;
 }
 
 function newState() {
-  return {
+  const st = {
     built: false,
     first: true,
+    fresh: false,
     tr: 0,
     tms: 0,
     seed: 0,
@@ -215,16 +237,25 @@ function newState() {
     v0: 0,
     vacc: 0,
     ph1: 0, ph2: 0, ph3: 0, ph4: 0, ph5: 0,
-    // per frame
-    pit: 0, alt: 0, e20: 0, bias: 0, gain: 512, gPit: -1, gAlt: -1, hAlt: -1, ah2: 0, kc22: 0, ratio: 0, dip: 0,
-    yH: 0, cov: 256,
+    // the camera asked for this frame, and the one the rows were last laid out for
+    pit: 0, alt: 0, e20: 0, bias: 0, gain: 512, ms: 0,
+    sPit: -1, sAlt: -1, sBias: 0, hAlt: -1, ah2: 0, kc22: 0, ratio: 0, dip: 0, t2: 0,
+    yH: 0, cov: 256, dl: 64,
     V: new Int32Array(H), SU: new Int32Array(H), SV: new Int32Array(H), ISU: new Int32Array(H), ISV: new Int32Array(H), MU: new Int32Array(H),
-    HT: new Int32Array(W * H),
-    AL: new Int32Array(W * H),
+    // three snapshots of the ground: two to show between, one being made
+    HA: new Int32Array(W * H), HB: new Int32Array(W * H), HC: new Int32Array(W * H),
+    LA: new Int16Array(W * H), LB: new Int16Array(W * H), LC: new Int16Array(W * H),
+    vA: 0, vB: 0, ready: 0, f8: 0,
+    // the snapshot being made
+    bH: null, bL: null, bV: 0, bk: -1, bci: 0, bcj: 0, bi0: 0, bi1: 0, bj0: 0, bj1: 0, bDone: true, work: 0, wTot: 0,
     PV: new Int32Array(9 * 17),
-    ms: 0,
-    fresh: false,
+    pvn: 0,
+    hr: new Int32Array(W),
+    pr: new Int32Array(9),
+    LI: new Int32Array(256), LJ: new Int32Array(256), LV: new Uint8Array(256),
   };
+  st.LI.fill(0x7fffffff);
+  return st;
 }
 
 export function setup(params) {
@@ -265,6 +296,13 @@ function horizon(st) {
   st.dip = hi;
 }
 
+// pitch: straight down at 0; at 2 the horizon stands 22.5 degrees above the optical axis
+function aim(st, w3, w4) {
+  let p = 65536 - ((st.t2 * (49152 - st.dip)) >> 11) + ((w3 * 500 + w4 * 360) >> 14);
+  if (p > 65536) p = 65536;
+  return p;
+}
+
 // where each row of the panel meets the Moon: distance ahead, km across one LED, and the cosine of emission
 function geom(st) {
   const ah2 = st.ah2;
@@ -273,7 +311,7 @@ function geom(st) {
   let yH = H;
   let dPrev = 0;
   for (let y = 0; y < H; y++) {
-    const a = PSI[y] + st.pit;
+    const a = PSI[y] + st.sPit;
     const sa = sinA(a);
     const ca = cosA(a);
     const D = sa * sa - ah2;
@@ -311,13 +349,34 @@ function geom(st) {
   }
 }
 
-// one crater or peak into the height field
-function stamp(st, HT, dU, dV, r6, irn, type, amp) {
+// lay the rows out for the camera as it is asked for now, and say how far apart two snapshots stand:
+// one row of the nearest ground, or the ground an eighth of a second covers if that is more
+function layout(st, w3, w4) {
+  if (st.alt !== st.hAlt) {
+    horizon(st);
+    st.hAlt = st.alt;
+  }
+  const p = aim(st, w3, w4);
+  if (p !== st.sPit || st.alt !== st.sAlt) {
+    st.sPit = p;
+    st.sAlt = st.alt;
+    geom(st);
+  }
+  st.sBias = st.bias;
+  let dl = st.yH >= H ? 64 : st.SV[H - 1];
+  const far = ((7130 + (((st.alt - 960) * 1587) >> 10)) * 133) >> 16;
+  if (dl < far) dl = far;
+  if (dl < 2) dl = 2;
+  st.dl = dl;
+}
+
+// one crater or swell into a snapshot's heights, or one patch into its albedo
+function stamp(st, buf, dU, dV, r6, irn, type, amp) {
   const ext = (r6 * 205) >> 7; // 1.6 radii
   const V = st.V;
   const yH = st.yH;
   if (dV + ext < V[H - 1] || dV - ext > V[yH]) return;
-  // rows whose ground line crosses the stamp; V falls as y grows
+  // rows whose ground line crosses the stamp; the distance falls as y grows
   let lo = yH;
   let hi = H - 1;
   const top = dV + ext;
@@ -326,50 +385,51 @@ function stamp(st, HT, dU, dV, r6, irn, type, amp) {
     if (V[m] > top) lo = m + 1;
     else hi = m;
   }
-  const y0 = lo;
   const base = type * PN;
-  for (let y = y0; y < H; y++) {
+  let work = 0;
+  for (let y = lo; y < H; y++) {
     const dv = V[y] - dV;
     if (dv < -ext) break;
     // a crater thinner than a row is left out, and comes in over the next doubling
     let fade = ((r6 * st.ISV[y]) >> 12) - 256;
     if (fade <= 0) continue;
     if (fade > 256) fade = 256;
+    const dvn = (((dv * 64) * irn) | 0) >> 15;
+    const dv2 = dvn * dvn;
+    if (dv2 >= LIM) continue;
     const su = st.SU[y];
     const isu = st.ISU[y];
-    const xc = (dU * isu) >> 10; // Q8 LEDs from the middle
+    const xc = ((dU * isu) | 0) >> 10; // Q8 LEDs from the middle
     const hw = (ext * isu) >> 10;
     let x0 = (8064 + xc - hw + 255) >> 8;
     let x1 = (8064 + xc + hw) >> 8;
     if (x0 < 0) x0 = 0;
     if (x1 > W - 1) x1 = W - 1;
     if (x0 > x1) continue;
-    const dvn = (((dv << 6) * irn) | 0) >> 15;
-    const dv2 = dvn * dvn;
-    if (dv2 >= LIM) continue;
-    let n28 = Math.imul((((2 * x0 - 63) * su) >> 1) - (dU << 6), irn);
-    const step = Math.imul(su, irn);
+    // the square of the distance from the crater's middle, in radii, stepped along the row
+    const sq = Math.floor((su * irn) / 32768); // Q13 a LED
+    const un = ((x0 * 256 - 8064 - xc) * sq) >> 8;
+    let r2 = un * un + dv2;
+    let d1 = 2 * un * sq + sq * sq;
+    const d2 = 2 * sq * sq;
     const m = (amp * fade) >> 8;
     let i = y * W + x0;
     for (let x = x0; x <= x1; x++) {
-      const un = n28 >> 15;
-      const r2 = un * un + dv2;
-      if (r2 < LIM) {
-        const idx = base + (r2 >> 20);
-        const p = PROF[idx];
-        HT[i] += ((p + (((PROF[idx + 1] - p) * ((r2 >> 12) & 255)) >> 8)) * m) >> 14;
-      }
-      n28 += step;
+      if (r2 < LIM) buf[i] += (PROF[base + (r2 >> 18)] * m) >> 14;
+      r2 += d1;
+      d1 += d2;
       i++;
     }
+    work += 10 + x1 - x0;
   }
+  st.work += work;
 }
 
 // a young crater's bright halo and rays, into the albedo
 function rays(st, h, dU, dV, k, rt) {
   const q = k * 64 + rt;
   const r6 = RTAB[q];
-  stamp(st, st.AL, dU, dV, r6 * 2, IRN[q] >> 1, 4, 150);
+  stamp(st, st.bL, dU, dV, r6 * 2, IRN[q] >> 1, 4, 150);
   if (k < 3) return;
   const hr = hash(h, k, 91);
   const n = 5 + (hr & 3);
@@ -383,106 +443,151 @@ function rays(st, h, dU, dV, k, rt) {
     const len = 5 + ((hr >>> (a * 2 + 8)) & 7);
     for (let b = 0; b < len; b++) {
       const d = (r6 * (b * 7 + 14)) >> 3;
-      stamp(st, st.AL, dU + ((cu * d) >> 14), dV + ((cv * d) >> 14), rb, IRN[qb], 4, 150 - b * 11);
+      stamp(st, st.bL, dU + ((cu * d) >> 14), dV + ((cv * d) >> 14), rb, IRN[qb], 4, 150 - b * 11);
     }
   }
 }
 
-// every crater the panel can see, class by class from the largest
-function terrain(st) {
-  const yH = st.yH;
-  if (yH >= H) return;
-  const SV = st.SV;
-  const V = st.V;
-  for (let k = NCLS - 1; k >= 0; k--) {
-    const lg = 7 + k;
-    const c6 = 1 << lg;
-    const rmax = RTAB[k * 64 + 63];
-    // the farthest row where this class is as thick as a row
-    let yk = yH;
-    while (yk < H && SV[yk] > rmax) yk++;
-    if (yk >= H) continue;
-    const ext = (rmax * 205) >> 7;
-    const half = ((32 * st.SU[yk]) >> 6) + ext;
-    const i0 = (st.u0 - half) >> lg;
-    const i1 = (st.u0 + half) >> lg;
-    const j0 = (st.v0 + V[H - 1] - ext) >> lg;
-    const j1 = (st.v0 + V[yk] + ext) >> lg;
-    for (let cj = j0; cj <= j1; cj++)
-      for (let ci = i0; ci <= i1; ci++) {
-        const h = hash(ci, cj, st.seed + k * 7919);
-        const uc = (ci << lg) + (c6 >> 2) + ((((h >>> 8) & 63) * c6) >> 7);
-        const vc = (cj << lg) + (c6 >> 2) + ((((h >>> 14) & 63) * c6) >> 7);
-        const p = province(st, uc, vc);
-        // highlands are packed at every size; maria keep a few small bowls
-        const dens = k >= 5 ? (p * 170) >> 8 : 14 + ((p * 206) >> 8);
-        if ((h & 255) < dens) {
-          const rt = (h >>> 20) & 63;
-          const age = (h >>> 26) & 15;
-          const r6 = RTAB[k * 64 + rt];
-          const irn = IRN[k * 64 + rt];
-          let type;
-          let amp; // the depth in Q14 km
-          if (k >= 5) {
-            // complex craters: 2.6 km deep at 15 km across, 3.2 at 40, 4 at 80, and shallower with age
-            const dep = k === 5 ? 36000 + r6 * 5 : k === 6 ? 44000 + r6 * 3 : 56000 + r6;
-            if (p < 90 && age > 3) {
-              type = 3;
-              amp = dep >> 2;
-            } else {
-              type = 2;
-              amp = (dep * (40 - age)) >> 5;
-            }
-          } else if (age < 2) {
-            type = 0;
-            amp = r6 * 102; // fresh: 0.4 of the radius
-          } else {
-            type = 1;
-            amp = r6 * (30 + (15 - age) * 4);
-          }
-          stamp(st, st.HT, (uc - st.u0) | 0, (vc - st.v0) | 0, r6, irn, type, amp);
-          if (type === 0 && k >= 2) rays(st, h, (uc - st.u0) | 0, (vc - st.v0) | 0, k, rt);
-        }
-        if (k >= 3 && k <= 5) {
-          // the highlands roll: swells and hollows a class wide
-          const h2 = hash(ci, cj, st.seed + 501 + k);
-          if ((h2 & 255) < ((p * 200) >> 8)) {
-            const um = (ci << lg) + ((((h2 >>> 8) & 127) * c6) >> 7);
-            const vm = (cj << lg) + ((((h2 >>> 15) & 127) * c6) >> 7);
-            const q = k * 64 + 32 + ((h2 >>> 22) & 31);
-            const rm = RTAB[q] * 2;
-            const am = rm * (5 + ((h2 >>> 27) & 7));
-            stamp(st, st.HT, (um - st.u0) | 0, (vm - st.v0) | 0, rm, IRN[q] >> 1, 4, h2 >>> 31 ? -am : am);
-          }
-        }
-        if (k === 5 && p < 70) {
-          // a wrinkle ridge on the mare: a low sinuous welt, a string of small swells
-          const h3 = hash(ci, cj, st.seed + 777);
-          if ((h3 & 255) < 170) {
-            let ur = (ci << lg) + ((((h3 >>> 8) & 127) * c6) >> 7);
-            let vr = (cj << lg) + ((((h3 >>> 15) & 63) * c6) >> 7);
-            const lean = ((h3 >>> 21) & 63) - 32;
-            const q = 2 * 64 + 20 + ((h3 >>> 27) & 31);
-            const rr = RTAB[q];
-            const ar = rr * 20;
-            const n = 22 + ((h3 >>> 4) & 15);
-            let wig = (h3 >>> 12) & 1023;
-            for (let b = 0; b < n; b++) {
-              stamp(st, st.HT, (ur - st.u0) | 0, (vr - st.v0) | 0, rr, IRN[q], 4, ar);
-              wig = (wig + 37) & 1023;
-              ur += (lean + (SIN[wig] >> 9)) * 2;
-              vr += 96;
-            }
-          }
-        }
+// what one cell of one size class holds, into the snapshot being made
+function cell(st, k, ci, cj) {
+  const lg = 7 + k;
+  const c6 = 1 << lg;
+  const HT = st.bH;
+  const h = hash(ci, cj, st.seed + k * 7919);
+  const uc = ci * c6 + (c6 >> 2) + ((((h >>> 8) & 63) * c6) >> 7);
+  const vc = cj * c6 + (c6 >> 2) + ((((h >>> 14) & 63) * c6) >> 7);
+  const p = province(st, uc, vc);
+  st.work += 24;
+  // highlands are packed at every size; maria keep a few small bowls
+  const dens = k >= 5 ? (p * 170) >> 8 : 14 + ((p * 206) >> 8);
+  if ((h & 255) < dens) {
+    const rt = (h >>> 20) & 63;
+    const age = (h >>> 26) & 15;
+    const r6 = RTAB[k * 64 + rt];
+    const irn = IRN[k * 64 + rt];
+    let type;
+    let amp; // the depth in Q14 km
+    if (k >= 5) {
+      // complex craters: 2.6 km deep at 15 km across, 3.2 at 40, 4 at 80, and shallower with age
+      const dep = k === 5 ? 36000 + r6 * 5 : k === 6 ? 44000 + r6 * 3 : 56000 + r6;
+      if (p < 90 && age > 3) {
+        type = 3;
+        amp = dep >> 2;
+      } else {
+        type = 2;
+        amp = (dep * (40 - age)) >> 5;
       }
+    } else if (age < 2) {
+      type = 0;
+      amp = r6 * 102; // fresh: 0.4 of the radius
+    } else {
+      type = 1;
+      amp = r6 * (30 + (15 - age) * 4);
+    }
+    stamp(st, HT, (uc - st.u0) | 0, (vc - st.bV) | 0, r6, irn, type, amp);
+    if (type === 0 && k >= 2) rays(st, h, (uc - st.u0) | 0, (vc - st.bV) | 0, k, rt);
+  }
+  if (k >= 3 && k <= 5) {
+    // the highlands roll: swells and hollows a class wide
+    const h2 = hash(ci, cj, st.seed + 501 + k);
+    if ((h2 & 255) < ((p * 200) >> 8)) {
+      const um = ci * c6 + ((((h2 >>> 8) & 127) * c6) >> 7);
+      const vm = cj * c6 + ((((h2 >>> 15) & 127) * c6) >> 7);
+      const q = k * 64 + 32 + ((h2 >>> 22) & 31);
+      const rm = RTAB[q] * 2;
+      const am = rm * (5 + ((h2 >>> 27) & 7));
+      stamp(st, HT, (um - st.u0) | 0, (vm - st.bV) | 0, rm, IRN[q] >> 1, 4, h2 >>> 31 ? -am : am);
+    }
+  }
+  if (k === 5 && p < 70) {
+    // a wrinkle ridge on the mare: a low sinuous welt, a string of small swells
+    const h3 = hash(ci, cj, st.seed + 777);
+    if ((h3 & 255) < 170) {
+      let ur = ci * c6 + ((((h3 >>> 8) & 127) * c6) >> 7);
+      let vr = cj * c6 + ((((h3 >>> 15) & 63) * c6) >> 7);
+      const lean = ((h3 >>> 21) & 63) - 32;
+      const q = 2 * 64 + 20 + ((h3 >>> 27) & 31);
+      const rr = RTAB[q];
+      const ar = rr * 20;
+      const n = 22 + ((h3 >>> 4) & 15);
+      let wig = (h3 >>> 12) & 1023;
+      for (let b = 0; b < n; b++) {
+        stamp(st, HT, (ur - st.u0) | 0, (vr - st.bV) | 0, rr, IRN[q], 4, ar);
+        wig = (wig + 37) & 1023;
+        ur += (lean + (SIN[wig] >> 9)) * 2;
+        vr += 96;
+      }
+    }
   }
 }
 
-// light the height field row by row from the Sun's side, write the LEDs if a display is given, and return the sum of the squares of their levels
+// step to the next size class that shows at all, and the cells of it the panel can see
+function nextClass(st) {
+  const yH = st.yH;
+  for (;;) {
+    st.bk--;
+    if (st.bk < 0 || yH >= H) {
+      st.bDone = true;
+      return;
+    }
+    const k = st.bk;
+    const lg = 7 + k;
+    const rmax = RTAB[k * 64 + 63];
+    // the farthest row where this class is as thick as a row
+    let yk = yH;
+    while (yk < H && st.SV[yk] > rmax) yk++;
+    if (yk >= H) continue;
+    const ext = (rmax * 205) >> 7;
+    const half = ((32 * st.SU[yk]) >> 6) + ext;
+    st.bi0 = (st.u0 - half) >> lg;
+    st.bi1 = (st.u0 + half) >> lg;
+    st.bj0 = (st.bV + st.V[H - 1] - ext) >> lg;
+    st.bj1 = (st.bV + st.V[yk] + ext) >> lg;
+    st.bci = st.bi0;
+    st.bcj = st.bj0;
+    return;
+  }
+}
+
+// start a snapshot of the ground as it lies when the camera is at v
+function begin(st, hb, lb, v) {
+  hb.fill(0);
+  lb.fill(0);
+  st.bH = hb;
+  st.bL = lb;
+  st.bV = v;
+  st.bk = NCLS;
+  st.bDone = false;
+  st.work = 0;
+  nextClass(st);
+}
+
+// carry the snapshot on, class by class from the largest, until this much of its work is done
+function carry(st, need) {
+  while (!st.bDone && st.work < need) {
+    cell(st, st.bk, st.bci, st.bcj);
+    if (++st.bci > st.bi1) {
+      st.bci = st.bi0;
+      if (++st.bcj > st.bj1) nextClass(st);
+    }
+  }
+  if (st.bDone) st.wTot = st.work;
+}
+
+// the province along one row of the coarse grid the shading reads
+function pvRow(st, gy) {
+  const yH = st.yH;
+  let y = gy * 8;
+  if (y > H - 1) y = H - 1;
+  if (y < yH) y = yH;
+  for (let gx = 0; gx < 9; gx++) {
+    const x = gx * 8;
+    st.PV[gy * 9 + gx] = yH >= H ? 0 : province(st, (st.u0 + (((2 * x - 63) * st.SU[y]) >> 7)) | 0, (st.v0 + st.V[y]) | 0);
+  }
+}
+
+// light the ground row by row from the Sun's side, write the LEDs if a display is given, and return the sum of the squares of their levels
 function shade(st, display) {
-  const HT = st.HT;
-  const AL = st.AL;
   const yH = st.yH;
   const e15 = st.e20 >> 5;
   const e2 = (e15 * e15) >> 15;
@@ -490,89 +595,78 @@ function shade(st, display) {
   const se20 = (e15 - Math.floor(((e2 * e15) >> 15) / 6) + Math.floor(((((e2 * e2) >> 15) * e15) >> 15) / 120)) << 5;
   const gain = st.gain;
   const PV = st.PV;
+  const two = st.ready === 2;
+  const f8 = st.f8;
+  const HA = st.HA;
+  const HB = st.HB;
+  const LA = st.LA;
+  const LB = st.LB;
+  const hr = st.hr;
+  const pr = st.pr;
   let sum = 0;
-  for (let y = 0; y < H; y++) {
-    if (y < yH) continue;
+  for (let y = yH; y < H; y++) {
     const su = st.SU[y];
     const isu = st.ISU[y];
     const mu = st.MU[y];
     const cov = y === yH ? st.cov : 256;
     const dE = (su * 9659) >> 16; // the Sun sinks this much from one LED to the next, Q20 rad
-    let E = st.e20 + ((63 * dE) >> 1);
+    const E0 = st.e20 + ((63 * dE) >> 1);
     const dS = (dE * ce10) >> 10;
-    let S = se20 + ((63 * dS) >> 1);
+    const S0 = se20 + ((63 * dS) >> 1);
     // a shadow's edge is as soft as one LED of the ray's climb
     let soft = ((st.e20 >> 6) * su) >> 12;
-    if (soft < 0) soft = -soft;
     if (soft < 96) soft = 96;
     const ks = Math.floor(65536 / soft);
+    // how far the ray climbs from one LED to the next, Q6, and how much less each time as the ground curves away
+    let zi = ((E0 >> 6) * su) >> 6;
+    const dzi = (dE * su) >> 12;
     let zc = 0;
     let M = -BIG;
-    const gy = y >> 3;
+    const base = y * W;
+    // the ground of this row, between the two snapshots
+    if (two)
+      for (let x = 0; x < W; x++) {
+        const a = HA[base + x];
+        hr[x] = a + (((HB[base + x] - a) * f8) >> 8);
+      }
+    else for (let x = 0; x < W; x++) hr[x] = HA[base + x];
+    const gy = (y >> 3) * 9;
     const fy = y & 7;
-    let i = y * W;
+    for (let g = 0; g < 9; g++) pr[g] = PV[gy + g] * (8 - fy) + PV[gy + 9 + g] * fy;
     for (let x = 0; x < W; x++) {
-      const h = HT[i];
-      const z = h + zc;
+      const h = hr[x];
+      const z = h + (zc >> 6);
+      zc += zi;
+      zi -= dzi;
       const d = M - z;
       let light = 256;
       if (d <= 0) M = z;
-      else if (d >= soft) light = 0;
+      else if (d >= soft) continue;
       else light = 256 - ((d * ks) >> 8);
-      let v = 0;
-      let pv = 0;
-      if (light > 0) {
-        const sl = x === 0 ? (HT[i + 1] - h) * 2 : x === W - 1 ? (h - HT[i - 1]) * 2 : HT[i + 1] - HT[i - 1];
-        const slope = (sl * isu) >> 13; // Q14
-        const mu0 = (S >> 4) + ((slope * ce10) >> 8); // the cosine of incidence, Q16
-        if (mu0 > 0) {
-          // the province, read from a coarse grid
-          const gx = x >> 3;
-          const fx = x & 7;
-          const g = gy * 9 + gx;
-          const pa = PV[g] * (8 - fx) + PV[g + 1] * fx;
-          const pb = PV[g + 9] * (8 - fx) + PV[g + 10] * fx;
-          pv = (pa * (8 - fy) + pb * fy) >> 6;
-          let a = (mu0 >> 6) + mu;
-          if (a > 4095) a = 4095;
-          let B = (mu0 * RCP[a]) >> 12; // Lommel-Seeliger, Q14
-          B = (B * light) >> 8;
-          let al = ALBT[pv] + AL[i];
-          if (al > 300) al = 300;
-          B = (B * al) >> 8;
-          let idx = (B * gain) >> 12;
-          if (idx > 1023) idx = 1023;
-          v = (TONE[idx] * cov) >> 8;
-        }
+      const sl = x === 0 ? (hr[1] - h) * 2 : x === W - 1 ? (h - hr[W - 2]) * 2 : hr[x + 1] - hr[x - 1];
+      const slope = (sl * isu) >> 13; // Q14
+      const mu0 = ((S0 - x * dS) >> 4) + ((slope * ce10) >> 8); // the cosine of incidence, Q16
+      if (mu0 <= 0) continue;
+      // the province, read from a coarse grid
+      const gx = x >> 3;
+      const fx = x & 7;
+      const pv = (pr[gx] * (8 - fx) + pr[gx + 1] * fx) >> 6;
+      let a = (mu0 >> 6) + mu;
+      if (a > 4095) a = 4095;
+      const B = (((mu0 * RCP[a]) >> 12) * light) >> 8; // Lommel-Seeliger, Q14
+      const la = LA[base + x];
+      let al = ALBT[pv] + (two ? la + (((LB[base + x] - la) * f8) >> 8) : la);
+      if (al > 300) al = 300;
+      let idx = (((B * al) >> 8) * gain) >> 12;
+      if (idx > 1023) idx = 1023;
+      const v = (TONE[idx] * cov) >> 8;
+      if (v > 0) {
+        sum += v * v;
+        if (display) display.setPixel(x, y, (v * TR[pv]) >> 8, (v * TG[pv]) >> 8, (v * TB[pv]) >> 8);
       }
-      zc += ((E >> 6) * su) >> 12;
-      E -= dE;
-      S -= dS;
-      sum += v * v;
-      // highlands a warm pale grey, maria cooler
-      if (display && v > 0) display.setPixel(x, y, (v * (236 + ((pv * 19) >> 8))) >> 8, (v * (240 + ((pv * 6) >> 8))) >> 8, (v * (250 - ((pv * 28) >> 8))) >> 8);
-      i++;
     }
   }
   return sum;
-}
-
-// the ground under the camera for this frame
-function world(st) {
-  st.HT.fill(0);
-  st.AL.fill(0);
-  terrain(st);
-  // the province at every eighth LED, and its ground level: maria lie lower
-  const yH = st.yH;
-  for (let gy = 0; gy < 17; gy++) {
-    let y = gy * 8;
-    if (y > H - 1) y = H - 1;
-    if (y < yH) y = yH;
-    for (let gx = 0; gx < 9; gx++) {
-      const x = gx * 8;
-      st.PV[gy * 9 + gx] = yH >= H ? 0 : province(st, (st.u0 + (((2 * x - 63) * st.SU[y]) >> 7)) | 0, (st.v0 + st.V[y]) | 0);
-    }
-  }
 }
 
 export function update(dt, input, params) {
@@ -589,9 +683,9 @@ export function update(dt, input, params) {
   st.tr -= Math.floor(st.tr / 1000) * 1000;
   st.tms = (st.tms + ms) >>> 0;
   const t1 = Math.floor(k1 * 1024);
-  const t2 = Math.floor(k2 * 1024);
   const t3 = Math.floor(k3 * 1024);
   const t4 = Math.floor(k4 * 1024);
+  st.t2 = Math.floor(k2 * 1024);
   // slow drifts on clocks that do not divide one another
   st.ph1 = (st.ph1 + ms * 91382) >>> 0; // 47 s
   st.ph2 = (st.ph2 + ms * 38009) >>> 0; // 113 s
@@ -609,28 +703,65 @@ export function update(dt, input, params) {
   const eb = 6816 + ((76337 * q2) >> 10) + ((860567 * q4) >> 10);
   let sw = eb >> 1;
   if (sw > 40000) sw = 40000;
-  st.e20 = eb + ((((sw >> 3) * (w1 * 5 + w2 * 3)) >> 14) >> 0);
+  st.e20 = eb + (((sw >> 3) * (w1 * 5 + w2 * 3)) >> 14);
   // altitude: 110 km down to 15 km
   const ab = 960 + ((6080 * (((1024 - t4) * (1024 - t4)) >> 10)) >> 10);
   st.alt = ab + ((((ab >> 4) * w5) >> 14) >> 1);
-  if (st.alt !== st.hAlt) {
-    horizon(st);
-    st.hAlt = st.alt;
-  }
-  // pitch: straight down at 0; at 2 the horizon stands 22.5 degrees above the optical axis
-  st.pit = 65536 - ((t2 * (49152 - st.dip)) >> 11) + ((w3 * 500 + w4 * 360) >> 14);
-  if (st.pit > 65536) st.pit = 65536;
   st.bias = (t3 * 300) >> 10;
   // the orbit: 1.7 km a second at 15 km, and the clock runs up to 2.4 times as fast from higher up
   st.vacc += ms * (7130 + (((st.alt - 960) * 1587) >> 10));
   st.v0 = (st.v0 + (st.vacc >> 16)) | 0;
   st.vacc &= 65535;
-  if (st.pit !== st.gPit || st.alt !== st.gAlt) {
-    geom(st);
-    st.gPit = st.pit;
-    st.gAlt = st.alt;
+  // a knob has moved the camera or the ground: the snapshots are of another view, and one is made at once
+  let jump = st.ready === 0 || st.bias !== st.sBias;
+  if (!jump) {
+    const dp = aim(st, w3, w4) - st.sPit;
+    const da = st.alt - st.sAlt;
+    jump = dp > 256 || dp < -256 || da > st.sAlt >> 6 || -da > st.sAlt >> 6;
   }
-  world(st);
+  if (jump) {
+    layout(st, w3, w4);
+    st.vA = st.v0;
+    begin(st, st.HA, st.LA, st.vA);
+    carry(st, BIG);
+    st.ready = 1;
+    st.f8 = 0;
+    for (let gy = 0; gy < 17; gy++) pvRow(st, gy);
+  } else {
+    if (st.ready === 1) {
+      // the second snapshot, one step ahead, and the third begun
+      layout(st, w3, w4);
+      st.vB = (st.vA + st.dl) | 0;
+      begin(st, st.HB, st.LB, st.vB);
+      carry(st, BIG);
+      st.ready = 2;
+      begin(st, st.HC, st.LC, (st.vB + st.dl) | 0);
+    }
+    while (((st.v0 - st.vB) | 0) >= 0) {
+      // the camera has reached the far snapshot: the one being made takes its place
+      carry(st, BIG);
+      const h = st.HA;
+      const l = st.LA;
+      st.HA = st.HB;
+      st.LA = st.LB;
+      st.HB = st.HC;
+      st.LB = st.LC;
+      st.HC = h;
+      st.LC = l;
+      st.vA = st.vB;
+      st.vB = st.bV;
+      layout(st, w3, w4);
+      begin(st, st.HC, st.LC, (st.vB + st.dl) | 0);
+    }
+    // how far the camera is between the two, and the snapshot being made keeps ahead of that
+    const span = (st.vB - st.vA) | 0;
+    let f = Math.floor(((((st.v0 - st.vA) | 0) * 65536 + st.vacc) / (span * 256)));
+    if (f > 255) f = 255;
+    st.f8 = f;
+    carry(st, (st.wTot * (f + 48 > 256 ? 256 : f + 48)) >> 8);
+    st.pvn = st.pvn + 1 === 17 ? 0 : st.pvn + 1;
+    pvRow(st, st.pvn);
+  }
   if (st.first) {
     st.first = false;
     // meter the scene before the first frame

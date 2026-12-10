@@ -11,17 +11,20 @@
 //
 // Cost. Everything is integers. setup() builds the tables once: the sine,
 // each row's angle off the optical axis, the reciprocal the Lommel-Seeliger
-// ratio divides by, the exposure curve, the albedo of the provinces, five
-// crater cross-sections over the square of the radius, and the radius of a
-// crater by size class. update() finds where each of the 128 rows meets the
-// sphere (one square root and two divides a row, and only when the camera
-// has moved), then stamps every crater in view into a height field: a hash
-// a cell decides whether a crater is there, and a crater costs one multiply
-// and one table read for each LED it covers. draw() makes one pass over the
-// panel from the Sun's side, keeping the highest ray so far for the shadow,
-// and gives each lit LED one slope, one table read for the brightness and
-// one for the exposure. No libm call runs after setup() and nothing is
-// allocated. PFMem gives the 48 KB of the height field and the albedo.
+// ratio divides by, the exposure curve, the albedo and tint of the provinces,
+// five crater cross-sections over the square of the radius, and the radius of
+// a crater by size class. The ground is not drawn every frame. It is kept as
+// two snapshots of heights, one row of the nearest ground apart, and the
+// frame shown lies between them; a third is made a little each frame and is
+// ready when the camera reaches the second. Making one finds where each of
+// the 128 rows meets the sphere (a square root and two divides a row), asks a
+// hash for each cell of each size class whether a crater is there, and stamps
+// it with one multiply and one table read for each LED it covers. draw()
+// makes one pass over the panel from the Sun's side, keeping the highest ray
+// so far for the shadow; a LED in shadow costs a few adds, a lit one a slope,
+// a table read for the brightness and one for the exposure. No libm call runs
+// after setup() and nothing is allocated. PFMem gives the 144 KB of the three
+// snapshots.
 
 #pragma once
 #include <Arduino.h>
@@ -49,7 +52,8 @@ constexpr int NCLS = 8;  // crater size classes, cells of 2 km to 256 km
 constexpr int LIM = 171798691;  // 2.56 in Q26: a crater's stamp ends at 1.6 radii
 constexpr int BIG = 1 << 29;
 constexpr int NPT = 5;
-constexpr int PN = 260;
+constexpr int PN = 660;
+constexpr int NPX = W * H;
 
 // knobs, opening where the Lab opens them
 float sunK = 0.0f;
@@ -63,12 +67,25 @@ static int16_t NINV[H];
 static uint16_t RCP[4096];
 static uint8_t TONE[1024];
 static int16_t ALBT[256];
+static uint8_t TR[256], TG[256], TB[256];
 static int16_t PROF[NPT * PN];
 static int16_t RTAB[NCLS * 64];
 static int32_t IRN[NCLS * 64];
-static int32_t* HT = nullptr;  // heights, Q14 km, from PFMem
-static int16_t* AL = nullptr;  // what the rays add to the albedo
 static bool tabled = false;
+
+// three snapshots of the ground, from PFMem: two to show between, one being made
+static int32_t* HA = nullptr;
+static int32_t* HB = nullptr;
+static int32_t* HC = nullptr;
+static int16_t* LA = nullptr;
+static int16_t* LB = nullptr;
+static int16_t* LC = nullptr;
+static int vA = 0, vB = 0, ready = 0, f8 = 0;
+// the snapshot being made
+static int32_t* bH = nullptr;
+static int16_t* bL = nullptr;
+static int bV = 0, bk = -1, bci = 0, bcj = 0, bi0 = 0, bi1 = 0, bj0 = 0, bj1 = 0, work = 0, wTot = 0;
+static bool bDone = true;
 
 // state
 static bool built = false;
@@ -78,11 +95,17 @@ static uint32_t tr = 0u, tms = 0u;
 static int seedv = 0;
 static int u0 = 0, v0 = 0, vacc = 0;
 static uint32_t ph1 = 0u, ph2 = 0u, ph3 = 0u, ph4 = 0u, ph5 = 0u;
-// per frame
-static int pit = 0, alt = 0, e20 = 0, bias = 0, gain = 512, gPit = -1, gAlt = -1, hAlt = -1;
-static int ah2 = 0, kc22 = 0, ratio = 0, dip = 0, yH = 0, cov = 256, msLast = 0;
+// the camera asked for this frame, and the one the rows were last laid out for
+static int alt = 0, e20 = 0, bias = 0, gain = 512, msLast = 0, t2k = 0;
+static int sPit = -1, sAlt = -1, sBias = 0, hAlt = -1;
+static int ah2 = 0, kc22 = 0, ratio = 0, dip = 0, yH = 0, cov = 256, dl = 64;
 static int32_t Vr[H], SU[H], SV[H], ISU[H], ISV[H], MU[H];
 static int32_t PV[9 * 17];
+static int pvn = 0;
+static int32_t hr[W];
+static int32_t pr[9];
+static int32_t LI[256], LJ[256];
+static uint8_t LV[256];
 
 // the sine of an angle in 1/262144 of a turn, interpolated
 static inline int sinA(int a8) {
@@ -138,7 +161,8 @@ static int outerz(int rho, int rim) {
   return (c * (1024 - ss(((rho - 1230) * 1024) / 370))) >> 10;
 }
 
-static void buildTables() {
+// tmp is PN words of scratch
+static void buildTables(int32_t* tmp) {
   if (tabled) return;
   for (int i = 0; i < 512; i++) {
     const int v = i * (512 - i);
@@ -162,17 +186,21 @@ static void buildTables() {
   }
   for (int a = 0; a < 4096; a++) RCP[a] = (uint16_t)(a < 17 ? 65535 : 1048576 / a);
   for (int i = 0; i < 1024; i++) TONE[i] = (uint8_t)((255 * i * 1323) / (1023 * (i + 300)));
-  for (int p = 0; p < 256; p++) ALBT[p] = (int16_t)(118 + ((138 * ss((p - 64) * 8)) >> 10));
-  // crater cross-sections over the square of the radius, 64 steps to one radius squared, in Q14 of the depth
-  static int32_t tmp[PN];
+  for (int p = 0; p < 256; p++) {
+    ALBT[p] = (int16_t)(118 + ((138 * ss((p - 64) * 8)) >> 10));
+    TR[p] = (uint8_t)(236 + ((p * 19) >> 8));
+    TG[p] = (uint8_t)(240 + ((p * 6) >> 8));
+    TB[p] = (uint8_t)(250 - ((p * 28) >> 8));
+  }
+  // crater cross-sections over the square of the radius, 256 steps to one radius squared, in Q14 of the depth
   for (int t = 0; t < NPT; t++) {
     for (int i = 0; i < PN; i++) {
-      const int rho = isqrt(i * 16384);  // Q10
+      const int rho = isqrt(i * 4096);  // Q10
       int z = 0;
       if (t == 0 || t == 1) {
         // a simple bowl: a parabola from the floor to a rim a fifth of the depth above the plain
         const int rim = t == 0 ? 3277 : 2300;
-        z = rho <= 1024 ? i * 256 - 16384 + rim : outerz(rho, rim);
+        z = rho <= 1024 ? i * 64 - 16384 + rim : outerz(rho, rim);
       } else if (t == 2) {
         // a complex crater: flat floor, a wall with one terrace, a central peak
         const int rim = 5200;
@@ -196,12 +224,12 @@ static void buildTables() {
         else z = outerz(rho, rim);
       } else {
         // a swell: a peak with no pit
-        const int q = 1024 - (i * 1024) / 164;
+        const int q = 1024 - (i * 1024) / 656;
         z = q <= 0 ? 0 : (16384 * ((((q * q) >> 10) * q) >> 10)) >> 10;
       }
       tmp[i] = z;
     }
-    const int nb = t == 1 ? 10 : t == 0 ? 2 : 3;
+    const int nb = t == 1 ? 160 : t == 0 ? 32 : 48;
     for (int k = 0; k < nb; k++) {
       int prev = tmp[0];
       for (int i = 0; i < PN - 1; i++) {
@@ -210,7 +238,7 @@ static void buildTables() {
         prev = cur;
       }
     }
-    for (int i = 0; i < PN; i++) PROF[t * PN + i] = (int16_t)(i >= 164 ? 0 : tmp[i]);
+    for (int i = 0; i < PN; i++) PROF[t * PN + i] = (int16_t)(i >= 656 ? 0 : tmp[i]);
   }
   // the radius of a crater by class and a six-bit draw, Q6 km, and 2^22 over it
   for (int k = 0; k < NCLS; k++)
@@ -223,18 +251,29 @@ static void buildTables() {
   tabled = true;
 }
 
+// one value of the province lattice; a few dozen are asked for thousands of times a snapshot, so they are kept
+static inline int lat(int i, int j, int s) {
+  const int q = (i & 15) | ((j & 7) << 4) | (s << 7);
+  if (LI[q] == i && LJ[q] == j) return LV[q];
+  const int v = (int)(hashv((uint32_t)i, (uint32_t)j, (uint32_t)(seedv + 11 + s)) & 255u);
+  LI[q] = i;
+  LJ[q] = j;
+  LV[q] = (uint8_t)v;
+  return v;
+}
+
 // smooth lattice noise in world coordinates, 0 to 255, on a lattice of 2^lg Q6 km
-static int vnoise(int u, int v, int lg, int seed) {
+static int vnoise(int u, int v, int lg, int s) {
   const int i = u >> lg;
   const int j = v >> lg;
   int fu = (u >> (lg - 8)) & 255;
   int fv = (v >> (lg - 8)) & 255;
   fu = (fu * fu * (768 - 2 * fu)) >> 16;
   fv = (fv * fv * (768 - 2 * fv)) >> 16;
-  const int a = (int)(hashv((uint32_t)i, (uint32_t)j, (uint32_t)seed) & 255u);
-  const int b = (int)(hashv((uint32_t)(i + 1), (uint32_t)j, (uint32_t)seed) & 255u);
-  const int c = (int)(hashv((uint32_t)i, (uint32_t)(j + 1), (uint32_t)seed) & 255u);
-  const int d = (int)(hashv((uint32_t)(i + 1), (uint32_t)(j + 1), (uint32_t)seed) & 255u);
+  const int a = lat(i, j, s);
+  const int b = lat(i + 1, j, s);
+  const int c = lat(i, j + 1, s);
+  const int d = lat(i + 1, j + 1, s);
   const int top = a * 256 + (b - a) * fu;
   const int bot = c * 256 + (d - c) * fu;
   return (top * 256 + (bot - top) * fv) >> 16;
@@ -242,16 +281,25 @@ static int vnoise(int u, int v, int lg, int seed) {
 
 // the province under a point: 0 is mare, 255 is highland
 static int province(int u, int v) {
-  const int n = (vnoise(u, v, 14, seedv + 11) * 5 + vnoise(u, v, 13, seedv + 12) * 3) >> 3;
+  const int n = (vnoise(u, v, 14, 0) * 5 + vnoise(u, v, 13, 1) * 3) >> 3;
   const int p = (((n - 128) * 3) >> 1) + 128 + bias;
   return p < 0 ? 0 : p > 255 ? 255 : p;
 }
 
 void setup() {
-  buildTables();
-  if (!HT) HT = (int32_t*)PFMem::alloc((size_t)W * H * 4 + (size_t)W * H * 2);
-  if (!HT) return;
-  AL = (int16_t*)(HT + W * H);
+  if (!HA) HA = (int32_t*)PFMem::alloc((size_t)NPX * 4 * 3 + (size_t)NPX * 2 * 3);
+  if (!HA) return;
+  buildTables(HA);
+  HB = HA + NPX;
+  HC = HB + NPX;
+  LA = (int16_t*)(HC + NPX);
+  LB = LA + NPX;
+  LC = LB + NPX;
+  for (int i = 0; i < 256; i++) {
+    LI[i] = 0x7fffffff;
+    LJ[i] = 0;
+    LV[i] = 0;
+  }
   const uint32_t r0 = esp_random();
   seedv = (int)(hashv(r0 & 0xffffu, r0 >> 16, 77u) & 0xffffu);
   v0 = (int)(hashv(r0, 1u, 78u) & 0x3ffffffu);
@@ -267,7 +315,13 @@ void setup() {
   tms = 0u;
   vacc = 0;
   gain = 512;
-  gPit = gAlt = hAlt = -1;
+  sPit = sAlt = hAlt = -1;
+  sBias = 0;
+  ready = 0;
+  f8 = 0;
+  bDone = true;
+  work = wTot = 0;
+  pvn = 0;
   msLast = 0;
   built = true;
 }
@@ -294,12 +348,18 @@ static void horizon() {
   dip = hi;
 }
 
+// pitch: straight down at 0; at 2 the horizon stands 22.5 degrees above the optical axis
+static int aim(int w3, int w4) {
+  const int p = 65536 - ((t2k * (49152 - dip)) >> 11) + ((w3 * 500 + w4 * 360) >> 14);
+  return p > 65536 ? 65536 : p;
+}
+
 // where each row of the panel meets the Moon: distance ahead, km across one LED, and the cosine of emission
 static void geom() {
   int yh = H;
   int dPrev = 0;
   for (int y = 0; y < H; y++) {
-    const int a = PSI[y] + pit;
+    const int a = PSI[y] + sPit;
     const int sa = sinA(a);
     const int ca = cosA(a);
     const int D = sa * sa - ah2;
@@ -337,7 +397,28 @@ static void geom() {
   }
 }
 
-// one crater or swell into the height field, or one patch into the albedo
+// lay the rows out for the camera as it is asked for now, and say how far apart two snapshots stand:
+// one row of the nearest ground, or the ground an eighth of a second covers if that is more
+static void layout(int w3, int w4) {
+  if (alt != hAlt) {
+    horizon();
+    hAlt = alt;
+  }
+  const int p = aim(w3, w4);
+  if (p != sPit || alt != sAlt) {
+    sPit = p;
+    sAlt = alt;
+    geom();
+  }
+  sBias = bias;
+  int d = yH >= H ? 64 : SV[H - 1];
+  const int far = ((7130 + (((alt - 960) * 1587) >> 10)) * 133) >> 16;
+  if (d < far) d = far;
+  if (d < 2) d = 2;
+  dl = d;
+}
+
+// one crater or swell into a snapshot's heights, or one patch into its albedo
 template <typename T>
 static void stamp(T* buf, int dU, int dV, int r6, int irn, int type, int amp) {
   const int ext = (r6 * 205) >> 7;  // 1.6 radii
@@ -352,6 +433,7 @@ static void stamp(T* buf, int dU, int dV, int r6, int irn, int type, int amp) {
     else hi = m;
   }
   const int16_t* prof = PROF + type * PN;
+  int wk = 0;
   for (int y = lo; y < H; y++) {
     const int dv = Vr[y] - dV;
     if (dv < -ext) break;
@@ -359,6 +441,9 @@ static void stamp(T* buf, int dU, int dV, int r6, int irn, int type, int amp) {
     int fade = ((r6 * ISV[y]) >> 12) - 256;
     if (fade <= 0) continue;
     if (fade > 256) fade = 256;
+    const int dvn = imul(dv * 64, irn) >> 15;
+    const int dv2 = dvn * dvn;
+    if (dv2 >= LIM) continue;
     const int su = SU[y];
     const int isu = ISU[y];
     const int xc = imul(dU, isu) >> 10;  // Q8 LEDs from the middle
@@ -368,144 +453,189 @@ static void stamp(T* buf, int dU, int dV, int r6, int irn, int type, int amp) {
     if (x0 < 0) x0 = 0;
     if (x1 > W - 1) x1 = W - 1;
     if (x0 > x1) continue;
-    const int dvn = imul(dv * 64, irn) >> 15;
-    const int dv2 = dvn * dvn;
-    if (dv2 >= LIM) continue;
-    int n28 = imul((((2 * x0 - 63) * su) >> 1) - dU * 64, irn);
-    const int step = imul(su, irn);
+    // the square of the distance from the crater's middle, in radii, stepped along the row
+    const int sq = (int)(((int64_t)su * irn) >> 15);  // Q13 a LED
+    const int un = ((x0 * 256 - 8064 - xc) * sq) >> 8;
+    int r2 = un * un + dv2;
+    int d1 = 2 * un * sq + sq * sq;
+    const int d2 = 2 * sq * sq;
     const int m = (amp * fade) >> 8;
     T* q = buf + y * W + x0;
     for (int x = x0; x <= x1; x++) {
-      const int un = n28 >> 15;
-      const int r2 = un * un + dv2;
-      if (r2 < LIM) {
-        const int16_t* pp = prof + (r2 >> 20);
-        const int p = pp[0];
-        *q = (T)(*q + (((p + (((pp[1] - p) * ((r2 >> 12) & 255)) >> 8)) * m) >> 14));
-      }
-      n28 = (int)((uint32_t)n28 + (uint32_t)step);
+      if (r2 < LIM) *q = (T)(*q + ((prof[r2 >> 18] * m) >> 14));
+      r2 += d1;
+      d1 += d2;
       q++;
     }
+    wk += 10 + x1 - x0;
   }
+  work += wk;
 }
 
 // a young crater's bright halo and rays, into the albedo
 static void rays(uint32_t h, int dU, int dV, int k, int rt) {
   const int q = k * 64 + rt;
   const int r6 = RTAB[q];
-  stamp(AL, dU, dV, r6 * 2, IRN[q] >> 1, 4, 150);
+  stamp(bL, dU, dV, r6 * 2, IRN[q] >> 1, 4, 150);
   if (k < 3) return;
-  const uint32_t hr = hashv(h, (uint32_t)k, 91u);
-  const int n = 5 + (int)(hr & 3u);
+  const uint32_t hx = hashv(h, (uint32_t)k, 91u);
+  const int n = 5 + (int)(hx & 3u);
   const int qb = (k - 1) * 64 + 40;
   const int rb = RTAB[qb];
-  int ang = (int)(hr >> 22);
+  int ang = (int)(hx >> 22);
   for (int a = 0; a < n; a++) {
-    ang = (ang + 110 + (int)((hr >> (a * 3)) & 127u)) & 1023;
+    ang = (ang + 110 + (int)((hx >> (a * 3)) & 127u)) & 1023;
     const int cu = SIN[(ang + 256) & 1023];
     const int cv = SIN[ang];
-    const int len = 5 + (int)((hr >> (a * 2 + 8)) & 7u);
+    const int len = 5 + (int)((hx >> (a * 2 + 8)) & 7u);
     for (int b = 0; b < len; b++) {
       const int d = (r6 * (b * 7 + 14)) >> 3;
-      stamp(AL, dU + ((cu * d) >> 14), dV + ((cv * d) >> 14), rb, IRN[qb], 4, 150 - b * 11);
+      stamp(bL, dU + ((cu * d) >> 14), dV + ((cv * d) >> 14), rb, IRN[qb], 4, 150 - b * 11);
     }
   }
 }
 
-// every crater the panel can see, class by class from the largest
-static void terrain() {
-  if (yH >= H) return;
-  for (int k = NCLS - 1; k >= 0; k--) {
-    const int lg = 7 + k;
-    const int c6 = 1 << lg;
-    const int rmax = RTAB[k * 64 + 63];
+// what one cell of one size class holds, into the snapshot being made
+static void cell(int k, int ci, int cj) {
+  const int lg = 7 + k;
+  const int c6 = 1 << lg;
+  const uint32_t h = hashv((uint32_t)ci, (uint32_t)cj, (uint32_t)(seedv + k * 7919));
+  const int uc = ci * c6 + (c6 >> 2) + (((int)((h >> 8) & 63u) * c6) >> 7);
+  const int vc = cj * c6 + (c6 >> 2) + (((int)((h >> 14) & 63u) * c6) >> 7);
+  const int p = province(uc, vc);
+  work += 24;
+  // highlands are packed at every size; maria keep a few small bowls
+  const int dens = k >= 5 ? (p * 170) >> 8 : 14 + ((p * 206) >> 8);
+  if ((int)(h & 255u) < dens) {
+    const int rt = (int)((h >> 20) & 63u);
+    const int age = (int)((h >> 26) & 15u);
+    const int r6 = RTAB[k * 64 + rt];
+    const int irn = IRN[k * 64 + rt];
+    int type;
+    int amp;  // the depth in Q14 km
+    if (k >= 5) {
+      // complex craters: 2.6 km deep at 15 km across, 3.2 at 40, 4 at 80, and shallower with age
+      const int dep = k == 5 ? 36000 + r6 * 5 : k == 6 ? 44000 + r6 * 3 : 56000 + r6;
+      if (p < 90 && age > 3) {
+        type = 3;
+        amp = dep >> 2;
+      } else {
+        type = 2;
+        amp = (dep * (40 - age)) >> 5;
+      }
+    } else if (age < 2) {
+      type = 0;
+      amp = r6 * 102;  // fresh: 0.4 of the radius
+    } else {
+      type = 1;
+      amp = r6 * (30 + (15 - age) * 4);
+    }
+    stamp(bH, uc - u0, vc - bV, r6, irn, type, amp);
+    if (type == 0 && k >= 2) rays(h, uc - u0, vc - bV, k, rt);
+  }
+  if (k >= 3 && k <= 5) {
+    // the highlands roll: swells and hollows a class wide
+    const uint32_t h2 = hashv((uint32_t)ci, (uint32_t)cj, (uint32_t)(seedv + 501 + k));
+    if ((int)(h2 & 255u) < ((p * 200) >> 8)) {
+      const int um = ci * c6 + (((int)((h2 >> 8) & 127u) * c6) >> 7);
+      const int vm = cj * c6 + (((int)((h2 >> 15) & 127u) * c6) >> 7);
+      const int q = k * 64 + 32 + (int)((h2 >> 22) & 31u);
+      const int rm = RTAB[q] * 2;
+      const int am = rm * (5 + (int)((h2 >> 27) & 7u));
+      stamp(bH, um - u0, vm - bV, rm, IRN[q] >> 1, 4, (h2 >> 31) ? -am : am);
+    }
+  }
+  if (k == 5 && p < 70) {
+    // a wrinkle ridge on the mare: a low sinuous welt, a string of small swells
+    const uint32_t h3 = hashv((uint32_t)ci, (uint32_t)cj, (uint32_t)(seedv + 777));
+    if ((int)(h3 & 255u) < 170) {
+      int ur = ci * c6 + (((int)((h3 >> 8) & 127u) * c6) >> 7);
+      int vr = cj * c6 + (((int)((h3 >> 15) & 63u) * c6) >> 7);
+      const int lean = (int)((h3 >> 21) & 63u) - 32;
+      const int q = 2 * 64 + 20 + (int)((h3 >> 27) & 31u);
+      const int rr = RTAB[q];
+      const int ar = rr * 20;
+      const int n = 22 + (int)((h3 >> 4) & 15u);
+      int wig = (int)((h3 >> 12) & 1023u);
+      for (int b = 0; b < n; b++) {
+        stamp(bH, ur - u0, vr - bV, rr, IRN[q], 4, ar);
+        wig = (wig + 37) & 1023;
+        ur += (lean + (SIN[wig] >> 9)) * 2;
+        vr += 96;
+      }
+    }
+  }
+}
+
+// step to the next size class that shows at all, and the cells of it the panel can see
+static void nextClass() {
+  for (;;) {
+    bk--;
+    if (bk < 0 || yH >= H) {
+      bDone = true;
+      return;
+    }
+    const int lg = 7 + bk;
+    const int rmax = RTAB[bk * 64 + 63];
     // the farthest row where this class is as thick as a row
     int yk = yH;
     while (yk < H && SV[yk] > rmax) yk++;
     if (yk >= H) continue;
     const int ext = (rmax * 205) >> 7;
     const int half = ((32 * SU[yk]) >> 6) + ext;
-    const int i0 = (u0 - half) >> lg;
-    const int i1 = (u0 + half) >> lg;
-    const int j0 = (v0 + Vr[H - 1] - ext) >> lg;
-    const int j1 = (v0 + Vr[yk] + ext) >> lg;
-    for (int cj = j0; cj <= j1; cj++)
-      for (int ci = i0; ci <= i1; ci++) {
-        const uint32_t h = hashv((uint32_t)ci, (uint32_t)cj, (uint32_t)(seedv + k * 7919));
-        const int uc = ci * c6 + (c6 >> 2) + (((int)((h >> 8) & 63u) * c6) >> 7);
-        const int vc = cj * c6 + (c6 >> 2) + (((int)((h >> 14) & 63u) * c6) >> 7);
-        const int p = province(uc, vc);
-        // highlands are packed at every size; maria keep a few small bowls
-        const int dens = k >= 5 ? (p * 170) >> 8 : 14 + ((p * 206) >> 8);
-        if ((int)(h & 255u) < dens) {
-          const int rt = (int)((h >> 20) & 63u);
-          const int age = (int)((h >> 26) & 15u);
-          const int r6 = RTAB[k * 64 + rt];
-          const int irn = IRN[k * 64 + rt];
-          int type;
-          int amp;  // the depth in Q14 km
-          if (k >= 5) {
-            // complex craters: 2.6 km deep at 15 km across, 3.2 at 40, 4 at 80, and shallower with age
-            const int dep = k == 5 ? 36000 + r6 * 5 : k == 6 ? 44000 + r6 * 3 : 56000 + r6;
-            if (p < 90 && age > 3) {
-              type = 3;
-              amp = dep >> 2;
-            } else {
-              type = 2;
-              amp = (dep * (40 - age)) >> 5;
-            }
-          } else if (age < 2) {
-            type = 0;
-            amp = r6 * 102;  // fresh: 0.4 of the radius
-          } else {
-            type = 1;
-            amp = r6 * (30 + (15 - age) * 4);
-          }
-          stamp(HT, uc - u0, vc - v0, r6, irn, type, amp);
-          if (type == 0 && k >= 2) rays(h, uc - u0, vc - v0, k, rt);
-        }
-        if (k >= 3 && k <= 5) {
-          // the highlands roll: swells and hollows a class wide
-          const uint32_t h2 = hashv((uint32_t)ci, (uint32_t)cj, (uint32_t)(seedv + 501 + k));
-          if ((int)(h2 & 255u) < ((p * 200) >> 8)) {
-            const int um = ci * c6 + (((int)((h2 >> 8) & 127u) * c6) >> 7);
-            const int vm = cj * c6 + (((int)((h2 >> 15) & 127u) * c6) >> 7);
-            const int q = k * 64 + 32 + (int)((h2 >> 22) & 31u);
-            const int rm = RTAB[q] * 2;
-            const int am = rm * (5 + (int)((h2 >> 27) & 7u));
-            stamp(HT, um - u0, vm - v0, rm, IRN[q] >> 1, 4, (h2 >> 31) ? -am : am);
-          }
-        }
-        if (k == 5 && p < 70) {
-          // a wrinkle ridge on the mare: a low sinuous welt, a string of small swells
-          const uint32_t h3 = hashv((uint32_t)ci, (uint32_t)cj, (uint32_t)(seedv + 777));
-          if ((int)(h3 & 255u) < 170) {
-            int ur = ci * c6 + (((int)((h3 >> 8) & 127u) * c6) >> 7);
-            int vr = cj * c6 + (((int)((h3 >> 15) & 63u) * c6) >> 7);
-            const int lean = (int)((h3 >> 21) & 63u) - 32;
-            const int q = 2 * 64 + 20 + (int)((h3 >> 27) & 31u);
-            const int rr = RTAB[q];
-            const int ar = rr * 20;
-            const int n = 22 + (int)((h3 >> 4) & 15u);
-            int wig = (int)((h3 >> 12) & 1023u);
-            for (int b = 0; b < n; b++) {
-              stamp(HT, ur - u0, vr - v0, rr, IRN[q], 4, ar);
-              wig = (wig + 37) & 1023;
-              ur += (lean + (SIN[wig] >> 9)) * 2;
-              vr += 96;
-            }
-          }
-        }
-      }
+    bi0 = (u0 - half) >> lg;
+    bi1 = (u0 + half) >> lg;
+    bj0 = (bV + Vr[H - 1] - ext) >> lg;
+    bj1 = (bV + Vr[yk] + ext) >> lg;
+    bci = bi0;
+    bcj = bj0;
+    return;
   }
 }
 
-// light the height field row by row from the Sun's side, write the LEDs if asked, and return the sum of the squares of their levels
+// start a snapshot of the ground as it lies when the camera is at v
+static void begin(int32_t* hb, int16_t* lb, int v) {
+  memset(hb, 0, (size_t)NPX * 4);
+  memset(lb, 0, (size_t)NPX * 2);
+  bH = hb;
+  bL = lb;
+  bV = v;
+  bk = NCLS;
+  bDone = false;
+  work = 0;
+  nextClass();
+}
+
+// carry the snapshot on, class by class from the largest, until this much of its work is done
+static void carry(int need) {
+  while (!bDone && work < need) {
+    cell(bk, bci, bcj);
+    if (++bci > bi1) {
+      bci = bi0;
+      if (++bcj > bj1) nextClass();
+    }
+  }
+  if (bDone) wTot = work;
+}
+
+// the province along one row of the coarse grid the shading reads
+static void pvRow(int gy) {
+  int y = gy * 8;
+  if (y > H - 1) y = H - 1;
+  if (y < yH) y = yH;
+  for (int gx = 0; gx < 9; gx++) {
+    const int x = gx * 8;
+    PV[gy * 9 + gx] = yH >= H ? 0 : province(u0 + (((2 * x - 63) * SU[y]) >> 7), v0 + Vr[y]);
+  }
+}
+
+// light the ground row by row from the Sun's side, write the LEDs if asked, and return the sum of the squares of their levels
 static int shade(bool show) {
   const int e15 = e20 >> 5;
   const int e2 = (e15 * e15) >> 15;
   const int ce10 = (32768 - (e2 >> 1) + ((e2 * e2) >> 15) / 24) >> 5;
   const int se20 = (e15 - ((e2 * e15) >> 15) / 6 + ((((e2 * e2) >> 15) * e15) >> 15) / 120) << 5;
+  const bool two = ready == 2;
   int sum = 0;
   for (int y = yH; y < H; y++) {
     const int su = SU[y];
@@ -513,80 +643,67 @@ static int shade(bool show) {
     const int mu = MU[y];
     const int cv = y == yH ? cov : 256;
     const int dE = (su * 9659) >> 16;  // the Sun sinks this much from one LED to the next, Q20 rad
-    int E = e20 + ((63 * dE) >> 1);
+    const int E0 = e20 + ((63 * dE) >> 1);
     const int dS = (dE * ce10) >> 10;
-    int S = se20 + ((63 * dS) >> 1);
+    const int S0 = se20 + ((63 * dS) >> 1);
     // a shadow's edge is as soft as one LED of the ray's climb
     int soft = ((e20 >> 6) * su) >> 12;
-    if (soft < 0) soft = -soft;
     if (soft < 96) soft = 96;
     const int ks = 65536 / soft;
+    // how far the ray climbs from one LED to the next, Q6, and how much less each time as the ground curves away
+    int zi = ((E0 >> 6) * su) >> 6;
+    const int dzi = (dE * su) >> 12;
     int zc = 0;
     int M = -BIG;
-    const int gy = y >> 3;
+    const int32_t* ha = HA + y * W;
+    const int16_t* la = LA + y * W;
+    const int16_t* lb = LB + y * W;
+    // the ground of this row, between the two snapshots
+    if (two) {
+      const int32_t* hb = HB + y * W;
+      for (int x = 0; x < W; x++) {
+        const int a = ha[x];
+        hr[x] = a + (((hb[x] - a) * f8) >> 8);
+      }
+    } else
+      for (int x = 0; x < W; x++) hr[x] = ha[x];
+    const int gy = (y >> 3) * 9;
     const int fy = y & 7;
-    const int32_t* hp = HT + y * W;
-    const int16_t* ap = AL + y * W;
+    for (int g = 0; g < 9; g++) pr[g] = PV[gy + g] * (8 - fy) + PV[gy + 9 + g] * fy;
     for (int x = 0; x < W; x++) {
-      const int h = hp[x];
-      const int z = h + zc;
+      const int h = hr[x];
+      const int z = h + (zc >> 6);
+      zc += zi;
+      zi -= dzi;
       const int d = M - z;
       int light = 256;
       if (d <= 0) M = z;
-      else if (d >= soft) light = 0;
+      else if (d >= soft) continue;
       else light = 256 - ((d * ks) >> 8);
-      int v = 0;
-      int pv = 0;
-      if (light > 0) {
-        const int sl = x == 0 ? (hp[1] - h) * 2 : x == W - 1 ? (h - hp[x - 1]) * 2 : hp[x + 1] - hp[x - 1];
-        const int slope = (sl * isu) >> 13;  // Q14
-        const int mu0 = (S >> 4) + ((slope * ce10) >> 8);  // the cosine of incidence, Q16
-        if (mu0 > 0) {
-          // the province, read from a coarse grid
-          const int gx = x >> 3;
-          const int fx = x & 7;
-          const int g = gy * 9 + gx;
-          const int pa = PV[g] * (8 - fx) + PV[g + 1] * fx;
-          const int pb = PV[g + 9] * (8 - fx) + PV[g + 10] * fx;
-          pv = (pa * (8 - fy) + pb * fy) >> 6;
-          int a = (mu0 >> 6) + mu;
-          if (a > 4095) a = 4095;
-          int B = (mu0 * RCP[a]) >> 12;  // Lommel-Seeliger, Q14
-          B = (B * light) >> 8;
-          int al = ALBT[pv] + ap[x];
-          if (al > 300) al = 300;
-          B = (B * al) >> 8;
-          int idx = (B * gain) >> 12;
-          if (idx > 1023) idx = 1023;
-          v = (TONE[idx] * cv) >> 8;
-        }
+      const int sl = x == 0 ? (hr[1] - h) * 2 : x == W - 1 ? (h - hr[W - 2]) * 2 : hr[x + 1] - hr[x - 1];
+      const int slope = (sl * isu) >> 13;  // Q14
+      const int mu0 = ((S0 - x * dS) >> 4) + ((slope * ce10) >> 8);  // the cosine of incidence, Q16
+      if (mu0 <= 0) continue;
+      // the province, read from a coarse grid
+      const int gx = x >> 3;
+      const int fx = x & 7;
+      const int pv = (pr[gx] * (8 - fx) + pr[gx + 1] * fx) >> 6;
+      int a = (mu0 >> 6) + mu;
+      if (a > 4095) a = 4095;
+      const int B = (((mu0 * RCP[a]) >> 12) * light) >> 8;  // Lommel-Seeliger, Q14
+      const int l0 = la[x];
+      int al = ALBT[pv] + (two ? l0 + (((lb[x] - l0) * f8) >> 8) : l0);
+      if (al > 300) al = 300;
+      int idx = (((B * al) >> 8) * gain) >> 12;
+      if (idx > 1023) idx = 1023;
+      const int v = (TONE[idx] * cv) >> 8;
+      if (v > 0) {
+        sum += v * v;
+        if (show) PFCanvas::setPixel(x, y, (uint8_t)((v * TR[pv]) >> 8), (uint8_t)((v * TG[pv]) >> 8), (uint8_t)((v * TB[pv]) >> 8));
       }
-      zc += ((E >> 6) * su) >> 12;
-      E -= dE;
-      S -= dS;
-      sum += v * v;
-      // highlands a warm pale grey, maria cooler
-      if (show && v > 0)
-        PFCanvas::setPixel(x, y, (uint8_t)((v * (236 + ((pv * 19) >> 8))) >> 8), (uint8_t)((v * (240 + ((pv * 6) >> 8))) >> 8), (uint8_t)((v * (250 - ((pv * 28) >> 8))) >> 8));
     }
   }
   return sum;
-}
-
-// the ground under the camera for this frame
-static void world() {
-  memset(HT, 0, (size_t)W * H * 4 + (size_t)W * H * 2);
-  terrain();
-  // the province at every eighth LED
-  for (int gy = 0; gy < 17; gy++) {
-    int y = gy * 8;
-    if (y > H - 1) y = H - 1;
-    if (y < yH) y = yH;
-    for (int gx = 0; gx < 9; gx++) {
-      const int x = gx * 8;
-      PV[gy * 9 + gx] = yH >= H ? 0 : province(u0 + (((2 * x - 63) * SU[y]) >> 7), v0 + Vr[y]);
-    }
-  }
 }
 
 // the exposure follows the scene's mean square level, so a few bright slopes are not burned out to lift a dark plain
@@ -610,7 +727,7 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 1, &pitchK, 0.0f, 2.0f, 2.0f / 48.0f);
   PFParams::apply(input, 2, &terrK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &descK, 0.0f, 1.0f, 1.0f / 48.0f);
-  if (!built || !HT) return;
+  if (!built || !HA) return;
   const uint32_t us = (uint32_t)(dt * 1000000.0f + 0.5f);
   tr += us;
   uint32_t msu = tr / 1000u;
@@ -619,9 +736,9 @@ void update(float dt, const InputFrame& input) {
   tms += msu;
   const int ms = (int)msu;
   const int t1 = PFMath::ifloor(sunK * 1024.0f);
-  const int t2 = PFMath::ifloor(pitchK * 1024.0f);
   const int t3 = PFMath::ifloor(terrK * 1024.0f);
   const int t4 = PFMath::ifloor(descK * 1024.0f);
+  t2k = PFMath::ifloor(pitchK * 1024.0f);
   // slow drifts on clocks that do not divide one another
   ph1 += msu * 91382u;  // 47 s
   ph2 += msu * 38009u;  // 113 s
@@ -643,24 +760,62 @@ void update(float dt, const InputFrame& input) {
   // altitude: 110 km down to 15 km
   const int ab = 960 + ((6080 * (((1024 - t4) * (1024 - t4)) >> 10)) >> 10);
   alt = ab + ((((ab >> 4) * w5) >> 14) >> 1);
-  if (alt != hAlt) {
-    horizon();
-    hAlt = alt;
-  }
-  // pitch: straight down at 0; at 2 the horizon stands 22.5 degrees above the optical axis
-  pit = 65536 - ((t2 * (49152 - dip)) >> 11) + ((w3 * 500 + w4 * 360) >> 14);
-  if (pit > 65536) pit = 65536;
   bias = (t3 * 300) >> 10;
   // the orbit: 1.7 km a second at 15 km, and the clock runs up to 2.4 times as fast from higher up
   vacc += ms * (7130 + (((alt - 960) * 1587) >> 10));
   v0 = (int)((uint32_t)v0 + (uint32_t)(vacc >> 16));
   vacc &= 65535;
-  if (pit != gPit || alt != gAlt) {
-    geom();
-    gPit = pit;
-    gAlt = alt;
+  // a knob has moved the camera or the ground: the snapshots are of another view, and one is made at once
+  bool jump = ready == 0 || bias != sBias;
+  if (!jump) {
+    const int dp = aim(w3, w4) - sPit;
+    const int da = alt - sAlt;
+    jump = dp > 256 || dp < -256 || da > (sAlt >> 6) || -da > (sAlt >> 6);
   }
-  world();
+  if (jump) {
+    layout(w3, w4);
+    vA = v0;
+    begin(HA, LA, vA);
+    carry(BIG);
+    ready = 1;
+    f8 = 0;
+    for (int gy = 0; gy < 17; gy++) pvRow(gy);
+  } else {
+    if (ready == 1) {
+      // the second snapshot, one step ahead, and the third begun
+      layout(w3, w4);
+      vB = (int)((uint32_t)vA + (uint32_t)dl);
+      begin(HB, LB, vB);
+      carry(BIG);
+      ready = 2;
+      begin(HC, LC, (int)((uint32_t)vB + (uint32_t)dl));
+    }
+    while ((int)((uint32_t)v0 - (uint32_t)vB) >= 0) {
+      // the camera has reached the far snapshot: the one being made takes its place
+      carry(BIG);
+      int32_t* h = HA;
+      int16_t* l = LA;
+      HA = HB;
+      LA = LB;
+      HB = HC;
+      LB = LC;
+      HC = h;
+      LC = l;
+      vA = vB;
+      vB = bV;
+      layout(w3, w4);
+      begin(HC, LC, (int)((uint32_t)vB + (uint32_t)dl));
+    }
+    // how far the camera is between the two, and the snapshot being made keeps ahead of that
+    const int span = (int)((uint32_t)vB - (uint32_t)vA);
+    int f = (int)((uint32_t)v0 - (uint32_t)vA) * 65536 + vacc;
+    f = f / (span * 256);
+    if (f > 255) f = 255;
+    f8 = f;
+    carry((wTot * (f + 48 > 256 ? 256 : f + 48)) >> 8);
+    pvn = pvn + 1 == 17 ? 0 : pvn + 1;
+    pvRow(pvn);
+  }
   if (first) {
     first = false;
     // meter the scene before the first frame
@@ -673,7 +828,7 @@ void update(float dt, const InputFrame& input) {
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (!built || !HT) {
+  if (!built || !HA) {
     PFCanvas::present();
     return;
   }
