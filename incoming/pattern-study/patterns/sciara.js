@@ -303,7 +303,7 @@ function spawn(st, t0, major) {
     let vy = vlo + ((((hj >> 15) & 255) * (vhi - vlo)) >> 8);
     vy = (vy * mul) >> 8;
     const vyq = vy << 8;
-    const vxq = (((hj >> 23) & 255) - 128) * 22;
+    const vxq = (((hj >> 23) & 255) - 150) * 34;
     st.bX0[o] = x0;
     st.bY0[o] = y0;
     st.bVX[o] = vxq;

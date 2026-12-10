@@ -340,7 +340,7 @@ static void spawn(uint32_t t0, bool major) {
     int vy = vlo + (((int)((hj >> 15) & 255u) * (vhi - vlo)) >> 8);
     vy = (vy * mul) >> 8;
     const int vyq = vy << 8;
-    const int vxq = (((int)((hj >> 23) & 255u)) - 128) * 22;
+    const int vxq = (((int)((hj >> 23) & 255u)) - 150) * 34;
     bX0[o] = x0;
     bY0[o] = y0;
     bVX[o] = vxq;
