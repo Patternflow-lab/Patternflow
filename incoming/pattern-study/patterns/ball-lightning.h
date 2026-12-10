@@ -172,7 +172,7 @@ static int tt = 0;
 static int gk = 0, ek = 256, a2 = 100, ang = 0, fl = 0;
 static int nact = 24;
 static int gq = -1;
-static int mx = 30, my = -118, fx = 0, fy = 0;
+static int mx = 30, my = -118, fx = 0, fy = 0, mf = 256;
 // flare, hiss, sparks and the stroke
 static int sg = 9999, ns = 5000, hs = 0, nh = 7000, hn = 0;
 static int spx[NSP], spy[NSP], spz[NSP], svx[NSP], svy[NSP], svz[NSP], slf[NSP], pxp[NSP], pyp[NSP];
@@ -347,6 +347,7 @@ void setup() {
   my = -118;
   fx = 0;
   fy = 0;
+  mf = 256;
   sg = 9999;
   ns = 5000;
   hs = 0;
@@ -370,9 +371,9 @@ void setup() {
 static void pickTarget(int roam) {
   const int f = roam < 64 ? 40 : roam < 192 ? 150 : 256;
   const int cx = lx_ >> 12, cz = lz_ >> 12, cy = (ly_ >> 12) + HC;
-  const int rz = 80 + (int)(rnd() % 80u);
+  const int rz = 72 + (int)(rnd() % 64u);
   const int nz = cz + (((rz - cz) * f) >> 8);
-  const int lim = (nz * 5) >> 4;
+  const int lim = (nz * 4) >> 4;
   const int span = 2 * lim + 1;
   const int rx = (int)(rnd() % (uint32_t)(span < 1 ? 1 : span)) - lim;
   const int nx = cx + (((rx - cx) * f) >> 8);
@@ -463,9 +464,9 @@ void update(float dt, const InputFrame& input) {
   ph = ph == 2 ? 0 : ph + 1;
 
   // the weather in the wood and the ball's own charge each drift on a slow clock of their own
-  int mist = mist0 + ((SIN[((t * 233u) >> 16) & 1023u] * 56) >> 14);
+  int mist = mist0 + ((SIN[((t * 800u) >> 16) & 1023u] * 56) >> 14);
   mist = mist < 0 ? 0 : mist > 256 ? 256 : mist;
-  int chg = chg0 + ((SIN[((t * 377u) >> 16) & 1023u] * 48) >> 14);
+  int chg = chg0 + ((SIN[((t * 1294u) >> 16) & 1023u] * 48) >> 14);
   chg = chg < 0 ? 0 : chg > 256 ? 256 : chg;
 
   // the wood
@@ -542,22 +543,31 @@ void update(float dt, const InputFrame& input) {
     vx_ += (wx - vx_) >> 5;
     vy_ += (wy - vy_) >> 5;
     vz_ += (wz - vz_) >> 5;
-    // keep off the trunks
-    const int ux = lx_ >> 12, uz = lz_ >> 12;
-    for (int j = 0; j < nact; j++) {
-      const int ex = ux - TRX[j], ez = uz - TRZ[j];
-      const int lim = TRR[j] + 14;
-      if (ex > -lim && ex < lim && ez > -lim && ez < lim) {
-        const int d2 = ex * ex + ez * ez;
-        if (d2 < lim * lim) {
-          vx_ += ex;
-          vz_ += ez;
-        }
-      }
-    }
     lx_ += vx_ * 8;
     ly_ += vy_ * 8;
     lz_ += vz_ * 8;
+    // keep out of the trunks: a ball that would sit inside one is set on the edge of the ring round it, and slides
+    for (int j = 0; j < nact; j++) {
+      const int rmin = TRR[j] + 8;
+      const int exq = lx_ - (TRX[j] << 12), ezq = lz_ - (TRZ[j] << 12);
+      const int ex = exq >> 12, ez = ezq >> 12;
+      if (ex > -rmin && ex < rmin && ez > -rmin && ez < rmin) {
+        const int rq = rmin << 12;
+        const int64_t dq2 = (int64_t)exq * exq + (int64_t)ezq * ezq;
+        if (dq2 < (int64_t)rq * rq) {
+          const int dq = isqrt((uint64_t)dq2);
+          if (dq == 0) {
+            lx_ += rq;
+          } else {
+            // and slides round toward the side the target lies on, or it would stay where it pressed
+            const int64_t cr = (int64_t)exq * (tz_ - lz_) - (int64_t)ezq * (tx_ - lx_);
+            const int sl = cr > 0 ? 400 : -400;
+            lx_ = (TRX[j] << 12) + (int)(((int64_t)exq * rq) / dq) + (int)(((int64_t)(-ezq) * sl) / dq);
+            lz_ = (TRZ[j] << 12) + (int)(((int64_t)ezq * rq) / dq) + (int)(((int64_t)exq * sl) / dq);
+          }
+        }
+      }
+    }
   }
 
   // the moon's place in the haze, drifting
@@ -565,6 +575,7 @@ void update(float dt, const InputFrame& input) {
   my = -118 + ((SIN[((t * 307u) >> 16) & 1023u] * 14) >> 14);
   fx = (int)((t >> 7) & 0xffffu);
   fy = (int)((t >> 9) & 0xffffu);
+  mf = 256 + ((SIN[((t * 494u) >> 16) & 1023u] * 72) >> 14);  // the moon comes and goes behind the haze
 
   // a flare now and then, harder and sooner at a high charge
   if (sg < 1000) sg += ms;
@@ -676,7 +687,7 @@ static void line(uint8_t* buf, int x0, int y0, int x1, int y1, int v) {
 }
 
 // what a column holds the same whichever row is drawn: how it is lit and how thick the haze before it is
-static int32_t DXV[FRAME_W], HXC[FRAME_W], TND[FRAME_W], TCC[FRAME_W], TGV[FRAME_W], TAT[FRAME_W], MXC[FRAME_W], BKX[FRAME_W];
+static int32_t DXV[FRAME_W], HXC[FRAME_W], TND[FRAME_W], TCC[FRAME_W], TGV[FRAME_W], TAT[FRAME_W], MXC[FRAME_W], BKX[FRAME_W], TRM[FRAME_W];  // TRM is the cool light on the side of a trunk that faces the moon
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
@@ -767,11 +778,14 @@ void draw() {
       else if (dd < 40) vis = 40 + (((dd + 40) * 691) >> 8);
       TGV[x] = (gkE * vis) >> 8;
       TAT[x] = ATT[z >> 3];
+      const int nx = NXC[x];
+      TRM[x] = nx > 0 ? ((((nx * nx) >> 8) * 100 >> 8) * TAT[x]) >> 8 : 0;
     } else {
       TND[x] = 0;
       TCC[x] = 0;
       TGV[x] = gkE;
       TAT[x] = airAt;
+      TRM[x] = 0;
     }
   }
 
@@ -782,7 +796,7 @@ void draw() {
     const int hyr = (kq * dyv * dyv) >> 10;
     const int dym = ys - my;
     const int moonY = MOONT[lidx(dym * dym)];
-    const int raf = (AMBY[y] * (256 + fl)) >> 8;
+    const int raf = (((AMBY[y] * (256 + fl)) >> 8) * mf) >> 8;
     const int fyr = fx + (y >> 2);
     const int fnr = ((y * 2 + fy) & 63) << 6;
     const int bkr = (((y >> 2) + byo) & 63) << 6;
@@ -816,13 +830,14 @@ void draw() {
       const int h2 = HXC[x] + hyr;
       const int gl = GT[lidx(h2 + ah)];
       int z, gv, at;
-      int sf = 0, ob = 0;
+      int sf = 0, ob = 0, rim = 0;
       if (zc < zf) {
         z = zc;
         if (zc < ZMAX) {
           // a trunk
           gv = TGV[x];
           at = TAT[x];
+          rim = TRM[x];
           const int nd = TND[x];
           if (nd > 0) {
             const int py = (-ys * zc) >> 7;
@@ -882,12 +897,12 @@ void draw() {
       const int bo = TM[lum];
       int r = LR[bo], g = LG[bo], b = LB[bo];
       // the moonlit haze, by depth
-      int bf = 256 + (((FOGN[BKX[x] | bkr] - 128) * 5) >> 1);
+      int bf = 256 + ((FOGN[BKX[x] | bkr] - 128) * 3);
       bf = bf < 0 ? 0 : bf;
       const int amb = (((((raf * (256 + ((MXC[x] * moonY) >> 8))) >> 8) * (256 - at)) >> 8) * bf) >> 8;
-      r += (amb * 20) >> 5;
-      g += (amb * 38) >> 5;
-      b += (amb * 52) >> 5;
+      r += ((amb * 20) >> 5) + (rim >> 2);
+      g += ((amb * 38) >> 5) + ((rim * 5) >> 3);
+      b += ((amb * 52) >> 5) + rim;
       const int ar = ARC[i];
       if (ar) {
         r += (ar * 200) >> 8;

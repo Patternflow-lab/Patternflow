@@ -279,7 +279,7 @@ function newState() {
     scx: 0, scy: 0, sct: 99999,
     fl: 0, a2: 100, ek: 256,
     spk: new Uint8Array(NPX), arc: new Uint8Array(NPX),
-    ph: 0, fbv: false, fb: new Uint32Array(NPX), env: 0,
+    ph: 0, fbv: false, fb: new Uint32Array(NPX), env: 0, mf: 256,
   };
 }
 
@@ -300,9 +300,9 @@ function pickTarget(st, roam) {
   // where the ball heads next: a hovering ball changes its mind a little, a darting one anywhere in the wood
   const f = roam < 64 ? 40 : roam < 192 ? 150 : 256;
   const cx = st.lx >> 12, cz = st.lz >> 12, cy = (st.ly >> 12) + HC;
-  const rz = 80 + (rnd() % 80);
+  const rz = 72 + (rnd() % 64);
   const nz = cz + (((rz - cz) * f) >> 8);
-  const lim = (nz * 5) >> 4;
+  const lim = (nz * 4) >> 4;
   const rx = (rnd() % (2 * lim + 1)) - lim;
   const nx = cx + (((rx - cx) * f) >> 8);
   const ry = 22 + (rnd() % 42); // height above the ground, units
@@ -334,9 +334,9 @@ export function update(dt, input, params) {
   st.ph = st.ph === 2 ? 0 : st.ph + 1;
 
   // the weather in the wood and the ball's own charge each drift on a slow clock of their own
-  let mist = mist0 + ((SIN[(Math.imul(t, 233) >>> 16) & 1023] * 56) >> 14);
+  let mist = mist0 + ((SIN[(Math.imul(t, 800) >>> 16) & 1023] * 56) >> 14);
   mist = mist < 0 ? 0 : mist > 256 ? 256 : mist;
-  let chg = chg0 + ((SIN[(Math.imul(t, 377) >>> 16) & 1023] * 48) >> 14);
+  let chg = chg0 + ((SIN[(Math.imul(t, 1294) >>> 16) & 1023] * 48) >> 14);
   chg = chg < 0 ? 0 : chg > 256 ? 256 : chg;
 
   // the wood
@@ -405,28 +405,38 @@ export function update(dt, input, params) {
     st.vx += (wx - st.vx) >> 5;
     st.vy += (wy - st.vy) >> 5;
     st.vz += (wz - st.vz) >> 5;
-    // keep off the trunks
-    const ux = st.lx >> 12, uz = st.lz >> 12;
-    for (let j = 0; j < st.nact; j++) {
-      const ex = ux - TRX[j], ez = uz - TRZ[j];
-      const lim = TRR[j] + 14;
-      if (ex > -lim && ex < lim && ez > -lim && ez < lim) {
-        const d2 = ex * ex + ez * ez;
-        if (d2 < lim * lim) {
-          st.vx += ex;
-          st.vz += ez;
-        }
-      }
-    }
     st.lx += st.vx * 8;
     st.ly += st.vy * 8;
     st.lz += st.vz * 8;
+    // keep out of the trunks: a ball that would sit inside one is set on the edge of the ring round it, and slides
+    for (let j = 0; j < st.nact; j++) {
+      const rmin = TRR[j] + 8;
+      const exq = st.lx - (TRX[j] << 12), ezq = st.lz - (TRZ[j] << 12);
+      const ex = exq >> 12, ez = ezq >> 12;
+      if (ex > -rmin && ex < rmin && ez > -rmin && ez < rmin) {
+        const rq = rmin << 12;
+        const dq2 = exq * exq + ezq * ezq;
+        if (dq2 < rq * rq) {
+          const dq = isqrt(dq2);
+          if (dq === 0) {
+            st.lx += rq;
+          } else {
+            // and slides round toward the side the target lies on, or it would stay where it pressed
+            const cr = exq * (st.tz - st.lz) - ezq * (st.tx - st.lx);
+            const sl = cr > 0 ? 400 : -400;
+            st.lx = (TRX[j] << 12) + (((exq * rq) / dq) | 0) + (((-ezq * sl) / dq) | 0);
+            st.lz = (TRZ[j] << 12) + (((ezq * rq) / dq) | 0) + (((exq * sl) / dq) | 0);
+          }
+        }
+      }
+    }
   }
 
   // the moon's place in the haze, drifting
   st.mx = ((SIN[(Math.imul(t, 211) >>> 16) & 1023] * 40) >> 14) + 30;
   st.my = -118 + ((SIN[(Math.imul(t, 307) >>> 16) & 1023] * 14) >> 14);
   st.fx = (t >> 7) & 0xffff;
+  st.mf = 256 + ((SIN[(Math.imul(t, 494) >>> 16) & 1023] * 72) >> 14); // the moon comes and goes behind the haze
   st.fy = (t >> 9) & 0xffff;
 
   // a flare now and then, harder and sooner at a high charge
@@ -585,6 +595,7 @@ const TGV = new Int32Array(W);
 const TAT = new Int32Array(W);
 const MXC = new Int32Array(W);
 const BKX = new Int32Array(W);
+const TRM = new Int32Array(W); // the cool light on the side of a trunk that faces the moon
 
 export function draw(display, params) {
   if (!params.st || !params.st.built) update(0, null, params);
@@ -679,11 +690,14 @@ export function draw(display, params) {
       else if (dd < 40) vis = 40 + (((dd + 40) * 691) >> 8);
       TGV[x] = (gkE * vis) >> 8;
       TAT[x] = ATT[z >> 3];
+      const nx = NXC[x];
+      TRM[x] = nx > 0 ? ((((nx * nx) >> 8) * 100 >> 8) * TAT[x]) >> 8 : 0;
     } else {
       TND[x] = 0;
       TCC[x] = 0;
       TGV[x] = gkE;
       TAT[x] = airAt;
+      TRM[x] = 0;
     }
   }
 
@@ -694,7 +708,7 @@ export function draw(display, params) {
     const hyr = (kq * dyv * dyv) >> 10;
     const dym = ys - mdy;
     const moonY = MOONT[lidx(dym * dym)];
-    const raf = (AMBY[y] * (256 + fl)) >> 8;
+    const raf = (((AMBY[y] * (256 + fl)) >> 8) * st.mf) >> 8;
     const fyr = fx + (y >> 2);
     const fnr = ((y * 2 + fy) & 63) << 6;
     const bkr = (((y >> 2) + byo) & 63) << 6;
@@ -728,13 +742,14 @@ export function draw(display, params) {
       const h2 = HXC[x] + hyr;
       const gl = GT[lidx(h2 + ah)];
       let z, gv, at;
-      let sf = 0, ob = 0;
+      let sf = 0, ob = 0, rim = 0;
       if (zc < zf) {
         z = zc;
         if (zc < ZMAX) {
           // a trunk
           gv = TGV[x];
           at = TAT[x];
+          rim = TRM[x];
           const nd = TND[x];
           if (nd > 0) {
             const py = (-ys * zc) >> 7;
@@ -794,12 +809,12 @@ export function draw(display, params) {
       const bo = TM[lum];
       let r = LR[bo], g = LG[bo], b = LB[bo];
       // the moonlit haze, by depth
-      let bf = 256 + (((FOGN[BKX[x] | bkr] - 128) * 5) >> 1);
+      let bf = 256 + ((FOGN[BKX[x] | bkr] - 128) * 3);
       bf = bf < 0 ? 0 : bf;
       const amb = (((((raf * (256 + ((MXC[x] * moonY) >> 8))) >> 8) * (256 - at)) >> 8) * bf) >> 8;
-      r += (amb * 20) >> 5;
-      g += (amb * 38) >> 5;
-      b += (amb * 52) >> 5;
+      r += ((amb * 20) >> 5) + (rim >> 2);
+      g += ((amb * 38) >> 5) + ((rim * 5) >> 3);
+      b += ((amb * 52) >> 5) + rim;
       const ar = arc[i];
       if (ar) {
         r += (ar * 200) >> 8;
