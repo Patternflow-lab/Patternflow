@@ -23,8 +23,10 @@
 // makes one pass over the panel from the Sun's side, keeping the highest ray
 // so far for the shadow; a LED in shadow costs a few adds, a lit one a slope,
 // a table read for the brightness and one for the exposure. No libm call runs
-// after setup() and nothing is allocated. PFMem gives the 144 KB of the three
-// snapshots.
+// after setup() and nothing is allocated. PFMem gives 171 KB: the three
+// snapshots take 144 KB, and the crater cross-sections the rest, since each
+// of the four with a rim is kept at four more widths for rows taller than
+// the rim is thick.
 
 #pragma once
 #include <Arduino.h>
@@ -68,12 +70,13 @@ static uint16_t RCP[4096];
 static uint8_t TONE[1024];
 static int16_t ALBT[256];
 static uint8_t TR[256], TG[256], TB[256];
-static int16_t PROF[NPT * PN];
+static int16_t* PROF = nullptr;  // (NPT + 16) * PN, from PFMem behind the snapshots
 static int16_t RTAB[NCLS * 64];
 static int32_t IRN[NCLS * 64];
 static bool tabled = false;
 
 // three snapshots of the ground, from PFMem: two to show between, one being made
+static int32_t* MEM = nullptr;
 static int32_t* HA = nullptr;
 static int32_t* HB = nullptr;
 static int32_t* HC = nullptr;
@@ -250,6 +253,25 @@ static void buildTables(int32_t* tmp) {
     }
     for (int i = 0; i < PN; i++) PROF[t * PN + i] = (int16_t)(i >= 656 ? 0 : tmp[i]);
   }
+  // the four crater cross-sections again, each with its high ground spread over the height of a row at four widths:
+  // a rim thinner than a row is read from these, so its crest stands in every row it touches and does not drop
+  // into the shadow each time it lies across two
+  static const int PBW[4] = {24, 48, 96, 200};
+  for (int t = 0; t < 4; t++)
+    for (int L = 0; L < 4; L++) {
+      const int b = PBW[L];
+      for (int i = 0; i < PN; i++) {
+        int lo = i - b;
+        int hi = i + b;
+        if (lo < 0) lo = 0;
+        if (hi > PN - 1) hi = PN - 1;
+        int z = -32768;
+        for (int j = lo; j <= hi; j++)
+          if (PROF[t * PN + j] > z) z = PROF[t * PN + j];
+        // and let go of the plain by the stamp's edge
+        PROF[(NPT + L * 4 + t) * PN + i] = (int16_t)(i >= 656 ? 0 : (z * (1024 - ss((i - 556) * 10))) >> 10);
+      }
+    }
   // the radius of a crater by class and a six-bit draw, Q6 km, and 2^22 over it
   for (int k = 0; k < NCLS; k++)
     for (int t = 0; t < 64; t++) {
@@ -297,14 +319,16 @@ static int province(int u, int v) {
 }
 
 void setup() {
-  if (!HA) HA = (int32_t*)PFMem::alloc((size_t)NPX * 4 * 3 + (size_t)NPX * 2 * 3);
-  if (!HA) return;
-  buildTables(HA);
+  if (!MEM) MEM = (int32_t*)PFMem::alloc((size_t)NPX * 4 * 3 + (size_t)NPX * 2 * 3 + (size_t)(NPT + 16) * PN * 2);
+  if (!MEM) return;
+  HA = MEM;
   HB = HA + NPX;
   HC = HB + NPX;
   LA = (int16_t*)(HC + NPX);
   LB = LA + NPX;
   LC = LB + NPX;
+  PROF = LC + NPX;
+  buildTables(HA);
   for (int i = 0; i < 512; i++) {
     LK[i] = 0x7fffffff;
     LV[i] = 0;
@@ -444,18 +468,25 @@ static void stamp(T* buf, int dU, int dV, int r6, int irn, int type, int amp) {
     if (Vr[m] > top) lo = m + 1;
     else hi = m;
   }
-  const int16_t* prof = PROF + type * PN;
   int wk = 0;
   for (int y = lo; y < H; y++) {
     const int dv = Vr[y] - dV;
     if (dv < -ext) break;
     // a crater thinner than a row is left out, and comes in over the next doubling
-    int fade = ((r6 * ISV[y]) >> 12) - 256;
+    const int rr = (r6 * ISV[y]) >> 12;  // the radius in rows, Q8
+    int fade = rr - 256;
     if (fade <= 0) continue;
     if (fade > 256) fade = 256;
     const int dvn = imul(dv * 64, irn) >> 15;
     const int dv2 = dvn * dvn;
     if (dv2 >= LIM) continue;
+    // where the rim crosses this row, the row is this many 512ths of a radius squared tall: the cross-section
+    // spread that wide, or the next one up, is the one to read
+    const int16_t* prof = PROF + type * PN;
+    if (type < 4) {
+      const int dq = (dvn < 0 ? -dvn : dvn) * 4;
+      if (dq >= rr * 6) prof = PROF + (NPT + (dq >= rr * 48 ? 12 : dq >= rr * 24 ? 8 : dq >= rr * 12 ? 4 : 0) + type) * PN;
+    }
     const int su = SU[y];
     const int isu = ISU[y];
     const int xc = imul(dU, isu) >> 10;  // Q8 LEDs from the middle

@@ -120,7 +120,7 @@ function ss(t) {
 // crater cross-sections over the square of the radius, 256 steps to one radius squared, in Q14 of the depth
 const NPT = 5;
 const PN = 660;
-const PROF = new Int16Array(NPT * PN);
+const PROF = new Int16Array((NPT + 16) * PN);
 (function () {
   const tmp = new Int32Array(PN);
   const blur = (n) => {
@@ -176,6 +176,27 @@ const PROF = new Int16Array(NPT * PN);
     blur(t === 1 ? 160 : t === 0 ? 32 : 48);
     for (let i = 0; i < PN; i++) PROF[t * PN + i] = i >= 656 ? 0 : tmp[i];
   }
+})();
+
+// the four crater cross-sections again, each with its high ground spread over the height of a row at four widths:
+// a rim thinner than a row is read from these, so its crest stands in every row it touches and does not drop
+// into the shadow each time it lies across two
+const PBW = [24, 48, 96, 200];
+(function () {
+  for (let t = 0; t < 4; t++)
+    for (let L = 0; L < 4; L++) {
+      const b = PBW[L];
+      for (let i = 0; i < PN; i++) {
+        let lo = i - b;
+        let hi = i + b;
+        if (lo < 0) lo = 0;
+        if (hi > PN - 1) hi = PN - 1;
+        let z = -32768;
+        for (let j = lo; j <= hi; j++) if (PROF[t * PN + j] > z) z = PROF[t * PN + j];
+        // and let go of the plain by the stamp's edge
+        PROF[(NPT + L * 4 + t) * PN + i] = i >= 656 ? 0 : (z * (1024 - ss((i - 556) * 10))) >> 10;
+      }
+    }
 })();
 
 // the radius of a crater by class and a six-bit draw, Q6 km, and 2^22 over it
@@ -405,12 +426,20 @@ function stamp(st, buf, dU, dV, r6, irn, type, amp) {
     const dv = V[y] - dV;
     if (dv < -ext) break;
     // a crater thinner than a row is left out, and comes in over the next doubling
-    let fade = ((r6 * st.ISV[y]) >> 12) - 256;
+    const rr = (r6 * st.ISV[y]) >> 12; // the radius in rows, Q8
+    let fade = rr - 256;
     if (fade <= 0) continue;
     if (fade > 256) fade = 256;
     const dvn = (((dv * 64) * irn) | 0) >> 15;
     const dv2 = dvn * dvn;
     if (dv2 >= LIM) continue;
+    // where the rim crosses this row, the row is this many 512ths of a radius squared tall: the cross-section
+    // spread that wide, or the next one up, is the one to read
+    let pb = base;
+    if (type < 4) {
+      const dq = (dvn < 0 ? -dvn : dvn) * 4;
+      if (dq >= rr * 6) pb = (NPT + (dq >= rr * 48 ? 12 : dq >= rr * 24 ? 8 : dq >= rr * 12 ? 4 : 0) + type) * PN;
+    }
     const su = st.SU[y];
     const isu = st.ISU[y];
     const xc = ((dU * isu) | 0) >> 10; // Q8 LEDs from the middle
@@ -429,7 +458,7 @@ function stamp(st, buf, dU, dV, r6, irn, type, amp) {
     const m = (amp * fade) >> 8;
     let i = y * W + x0;
     for (let x = x0; x <= x1; x++) {
-      if (r2 < LIM) buf[i] += (PROF[base + (r2 >> 18)] * m) >> 14;
+      if (r2 < LIM) buf[i] += (PROF[pb + (r2 >> 18)] * m) >> 14;
       r2 += d1;
       d1 += d2;
       i++;
