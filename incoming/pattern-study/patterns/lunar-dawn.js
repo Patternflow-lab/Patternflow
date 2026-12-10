@@ -192,11 +192,11 @@ for (let p = 0; p < 256; p++) {
 
 // one value of the province lattice; a few dozen are asked for thousands of times a snapshot, so they are kept
 function lat(st, i, j, s) {
-  const q = (i & 15) | ((j & 7) << 4) | (s << 7);
-  if (st.LI[q] === i && st.LJ[q] === j) return st.LV[q];
+  const q = (i & 15) | ((j & 15) << 4) | (s << 8);
+  const key = (i + (j << 14)) | 0;
+  if (st.LK[q] === key) return st.LV[q];
   const v = hash(i, j, st.seed + 11 + s) & 255;
-  st.LI[q] = i;
-  st.LJ[q] = j;
+  st.LK[q] = key;
   st.LV[q] = v;
   return v;
 }
@@ -220,7 +220,7 @@ function vnoise(st, u, v, lg, s) {
 
 // the province under a point: 0 is mare, 255 is highland
 function province(st, u, v) {
-  const n = (vnoise(st, u, v, 14, 0) * 5 + vnoise(st, u, v, 13, 1) * 3) >> 3;
+  const n = (vnoise(st, u, v, 13, 0) * 5 + vnoise(st, u, v, 12, 1) * 3) >> 3;
   const p = (((n - 128) * 3) >> 1) + 128 + st.bias;
   return p < 0 ? 0 : p > 255 ? 255 : p;
 }
@@ -251,9 +251,9 @@ function newState() {
     PV: new Int32Array(9 * 17),
     pvn: 0,
     hr: new Int32Array(W + 2),
-    LI: new Int32Array(256), LJ: new Int32Array(256), LV: new Uint8Array(256),
+    LK: new Int32Array(512), LV: new Uint8Array(512),
   };
-  st.LI.fill(0x7fffffff);
+  st.LK.fill(0x7fffffff);
   return st;
 }
 
@@ -457,25 +457,31 @@ function cell(st, k, ci, cj) {
   const vc = cj * c6 + (c6 >> 2) + ((((h >>> 14) & 63) * c6) >> 7);
   const p = province(st, uc, vc);
   st.work += 24;
-  // highlands are packed at every size; maria keep a few small bowls
-  const dens = k >= 5 ? (p * 170) >> 8 : 14 + ((p * 206) >> 8);
+  // highlands are packed at every size; maria keep one small bowl in eight cells and one large crater in five
+  let dens = k >= 5 ? (p * 170) >> 8 : 30 + ((p * 190) >> 8);
+  if (k >= 5 && dens < 56) dens = 56;
   if ((h & 255) < dens) {
     const rt = (h >>> 20) & 63;
     const age = (h >>> 26) & 15;
     const r6 = RTAB[k * 64 + rt];
     const irn = IRN[k * 64 + rt];
+    // on the maria a crater older than the lava is drowned to a low ring
+    const drowned = p < 90 && age > 5 && k >= 3;
     let type;
     let amp; // the depth in Q14 km
     if (k >= 5) {
       // complex craters: 2.6 km deep at 15 km across, 3.2 at 40, 4 at 80, and shallower with age
       const dep = k === 5 ? 36000 + r6 * 5 : k === 6 ? 44000 + r6 * 3 : 56000 + r6;
-      if (p < 90 && age > 3) {
+      if (drowned) {
         type = 3;
         amp = dep >> 2;
       } else {
         type = 2;
         amp = (dep * (40 - age)) >> 5;
       }
+    } else if (drowned) {
+      type = 3;
+      amp = r6 * 24;
     } else if (age < 2) {
       type = 0;
       amp = r6 * 102; // fresh: 0.4 of the radius
@@ -712,7 +718,7 @@ export function update(dt, input, params) {
   // altitude: 110 km down to 15 km
   const ab = 960 + ((6080 * (((1024 - t4) * (1024 - t4)) >> 10)) >> 10);
   st.alt = ab + ((((ab >> 4) * w5) >> 14) >> 1);
-  st.bias = (t3 * 300) >> 10;
+  st.bias = t3 >> 2;
   // the orbit: 1.7 km a second at 15 km, and the clock runs up to 2.4 times as fast from higher up
   st.vacc += ms * (7130 + (((st.alt - 960) * 1587) >> 10));
   st.v0 = (st.v0 + (st.vacc >> 16)) | 0;

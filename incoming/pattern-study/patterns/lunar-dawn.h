@@ -102,8 +102,8 @@ static int ah2 = 0, kc22 = 0, ratio = 0, dip = 0, yH = 0, cov = 256, dl = 64;
 static int32_t Vr[H], SU[H], SV[H], ISU[H], ISV[H], MU[H];
 static int32_t PV[9 * 17];
 static int pvn = 0;
-static int32_t LI[256], LJ[256];
-static uint8_t LV[256];
+static int32_t LK[512];
+static uint8_t LV[512];
 
 // the sine of an angle in 1/262144 of a turn, interpolated
 static inline int sinA(int a8) {
@@ -251,11 +251,11 @@ static void buildTables(int32_t* tmp) {
 
 // one value of the province lattice; a few dozen are asked for thousands of times a snapshot, so they are kept
 static inline int lat(int i, int j, int s) {
-  const int q = (i & 15) | ((j & 7) << 4) | (s << 7);
-  if (LI[q] == i && LJ[q] == j) return LV[q];
+  const int q = (i & 15) | ((j & 15) << 4) | (s << 8);
+  const int key = (int)((uint32_t)i + ((uint32_t)j << 14));
+  if (LK[q] == key) return LV[q];
   const int v = (int)(hashv((uint32_t)i, (uint32_t)j, (uint32_t)(seedv + 11 + s)) & 255u);
-  LI[q] = i;
-  LJ[q] = j;
+  LK[q] = key;
   LV[q] = (uint8_t)v;
   return v;
 }
@@ -279,7 +279,7 @@ static int vnoise(int u, int v, int lg, int s) {
 
 // the province under a point: 0 is mare, 255 is highland
 static int province(int u, int v) {
-  const int n = (vnoise(u, v, 14, 0) * 5 + vnoise(u, v, 13, 1) * 3) >> 3;
+  const int n = (vnoise(u, v, 13, 0) * 5 + vnoise(u, v, 12, 1) * 3) >> 3;
   const int p = (((n - 128) * 3) >> 1) + 128 + bias;
   return p < 0 ? 0 : p > 255 ? 255 : p;
 }
@@ -293,9 +293,8 @@ void setup() {
   LA = (int16_t*)(HC + NPX);
   LB = LA + NPX;
   LC = LB + NPX;
-  for (int i = 0; i < 256; i++) {
-    LI[i] = 0x7fffffff;
-    LJ[i] = 0;
+  for (int i = 0; i < 512; i++) {
+    LK[i] = 0x7fffffff;
     LV[i] = 0;
   }
   const uint32_t r0 = esp_random();
@@ -502,25 +501,31 @@ static void cell(int k, int ci, int cj) {
   const int vc = cj * c6 + (c6 >> 2) + (((int)((h >> 14) & 63u) * c6) >> 7);
   const int p = province(uc, vc);
   work += 24;
-  // highlands are packed at every size; maria keep a few small bowls
-  const int dens = k >= 5 ? (p * 170) >> 8 : 14 + ((p * 206) >> 8);
+  // highlands are packed at every size; maria keep one small bowl in eight cells and one large crater in five
+  int dens = k >= 5 ? (p * 170) >> 8 : 30 + ((p * 190) >> 8);
+  if (k >= 5 && dens < 56) dens = 56;
   if ((int)(h & 255u) < dens) {
     const int rt = (int)((h >> 20) & 63u);
     const int age = (int)((h >> 26) & 15u);
     const int r6 = RTAB[k * 64 + rt];
     const int irn = IRN[k * 64 + rt];
+    // on the maria a crater older than the lava is drowned to a low ring
+    const bool drowned = p < 90 && age > 5 && k >= 3;
     int type;
     int amp;  // the depth in Q14 km
     if (k >= 5) {
       // complex craters: 2.6 km deep at 15 km across, 3.2 at 40, 4 at 80, and shallower with age
       const int dep = k == 5 ? 36000 + r6 * 5 : k == 6 ? 44000 + r6 * 3 : 56000 + r6;
-      if (p < 90 && age > 3) {
+      if (drowned) {
         type = 3;
         amp = dep >> 2;
       } else {
         type = 2;
         amp = (dep * (40 - age)) >> 5;
       }
+    } else if (drowned) {
+      type = 3;
+      amp = r6 * 24;
     } else if (age < 2) {
       type = 0;
       amp = r6 * 102;  // fresh: 0.4 of the radius
@@ -771,7 +776,7 @@ void update(float dt, const InputFrame& input) {
   // altitude: 110 km down to 15 km
   const int ab = 960 + ((6080 * (((1024 - t4) * (1024 - t4)) >> 10)) >> 10);
   alt = ab + ((((ab >> 4) * w5) >> 14) >> 1);
-  bias = (t3 * 300) >> 10;
+  bias = t3 >> 2;
   // the orbit: 1.7 km a second at 15 km, and the clock runs up to 2.4 times as fast from higher up
   vacc += ms * (7130 + (((alt - 960) * 1587) >> 10));
   v0 = (int)((uint32_t)v0 + (uint32_t)(vacc >> 16));
