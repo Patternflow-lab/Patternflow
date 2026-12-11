@@ -351,7 +351,7 @@ void setup() {
   bitrev(REV128, 128, 7);
   for (int i = 0; i < 64; i++) DREV[i] = (uint8_t)(((i & 3) << 4) | (i & 12) | (i >> 4));
   {
-    const int LO = 440, HI = 728;
+    const int LO = 424, HI = 712;
     for (int q = 0; q < 1024; q++) {
       int t = divFloor((q - LO) * 4096, HI - LO);
       t = t < 0 ? 0 : t > 4096 ? 4096 : t;
@@ -376,7 +376,7 @@ void setup() {
     WHI[y] = -1;
     for (int x = 0; x < N; x++) {
       const int r = isqrt((uint32_t)(((x - 32) * (x - 32) + (y - 32) * (y - 32)) << 16));
-      int t = divFloor((r - 5632) * 256, 2304);
+      int t = divFloor((r - 4352) * 256, 1792);
       t = t < 0 ? 0 : t > 256 ? 256 : t;
       const int w = 256 - ((t * t * (768 - 2 * t)) >> 16);
       WIN[y * N + x] = (int16_t)w;

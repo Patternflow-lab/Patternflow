@@ -242,7 +242,7 @@ function makeScreen(SA, SB) {
 const TONE = new Uint8Array(1024);
 const RCP = new Int32Array(256);
 {
-  const LO = 440, HI = 728;
+  const LO = 424, HI = 712;
   for (let q = 0; q < 1024; q++) {
     let t = Math.floor(((q - LO) * 4096) / (HI - LO));
     t = t < 0 ? 0 : t > 4096 ? 4096 : t;
@@ -259,14 +259,14 @@ let MZ = 0;
   MZ = (32 + (q & 31)) << ((q >> 5) - 5);
 }
 
-// the soft circle a star's image is cut to: whole inside 22 pixels, gone at
-// 31; and the span of each row that is inside it
+// the soft circle a star's image is cut to: whole inside 17 pixels, gone at
+// 24; and the span of each row that is inside it
 const WIN = new Int32Array(N * N);
 const WLO = new Int32Array(N).fill(N), WHI = new Int32Array(N).fill(-1);
 for (let y = 0; y < N; y++)
   for (let x = 0; x < N; x++) {
     const r = isqrt(((x - 32) * (x - 32) + (y - 32) * (y - 32)) << 16);
-    let t = divFloor((r - 5632) * 256, 2304);
+    let t = divFloor((r - 4352) * 256, 1792);
     t = t < 0 ? 0 : t > 256 ? 256 : t;
     const w = 256 - ((t * t * (768 - 2 * t)) >> 16);
     WIN[y * N + x] = w;
