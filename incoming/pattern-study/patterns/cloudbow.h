@@ -253,7 +253,7 @@ static uint16_t IRS[257];
 static int16_t LOD[257];
 static int16_t LMB[257];
 static int16_t LVA[NLV];
-static int16_t SB[65 * 33];
+static int32_t SB[65 * 33];
 static int16_t TS[257 * 3];
 static uint8_t ALV[1025];
 
@@ -485,7 +485,7 @@ static void buildTables() {
       const int m8 = b * 8;
       const int ms = (MN0[lt] * MN1[m8]) >> 8;
       const int ss = SSF[(lt >> 3) * 33 + b];
-      SB[a * 33 + b] = (int16_t)(((((ms * 185) >> 8) + ((ss * 45) >> 8)) * LMB[m8]) >> 8);
+      SB[a * 33 + b] = (((((ms * 185) >> 8) + ((ss * 45) >> 8)) * LMB[m8]) >> 8) | (ss << 16);
     }
   }
   for (int i = 0; i <= 256; i++)
@@ -1016,21 +1016,18 @@ void draw() {
       const int mu8 = M8[i];
       const int cf = CF[tau];
       const int rt = RT[tau];
-      const int ss = SSF[(lit >> 3) * 33 + (mu8 >> 3)];
-      const int sc = (ss * cf) >> 8;
-      const int bs = (SB[(lq >> 2) * 33 + (mu8 >> 3)] * rt) >> 8;
+      const int sb = SB[(lq >> 2) * 33 + (mu8 >> 3)];
+      const int sc = ((sb >> 16) * cf) >> 8;
+      const int bs = ((sb & 65535) * rt) >> 8;
       int gr = 0;
       int gg = 0;
       int gb = 0;
       const int j = sh >> 4;
-      if (j < NT - 1) {
-        const uint32_t* pe = RINGT + lv + j;
-        const int e0 = (int)pe[0];
-        const int e1 = (int)pe[1];
-        const int f = sh & 15;
-        gr = (e0 & 1023) + ((((e1 & 1023) - (e0 & 1023)) * f) >> 4);
-        gg = ((e0 >> 10) & 1023) + (((((e1 >> 10) & 1023) - ((e0 >> 10) & 1023)) * f) >> 4);
-        gb = (e0 >> 20) + ((((e1 >> 20) - (e0 >> 20)) * f) >> 4);
+      if (j < NT) {
+        const int e0 = (int)RINGT[lv + j];
+        gr = e0 & 1023;
+        gg = (e0 >> 10) & 1023;
+        gb = e0 >> 20;
       }
       const int tt = lq * 3;
       int r = ((bs + ((gr * sc) >> 8)) * TS[tt]) >> 8;
@@ -1051,8 +1048,7 @@ void draw() {
         g += (OCEANC[1] * ls + HAZEC[1] * hz) >> 8;
         b += (OCEANC[2] * ls + HAZEC[2] * hz) >> 8;
       }
-      const int ddq = dd >> 22;
-      const int nh = (((mu0 + (mu8 << 6)) >> 1) * IRS[ddq > 256 ? 256 : ddq]) >> 13;
+      const int nh = (((mu0 + (mu8 << 6)) >> 1) * IRS[dd >> 22]) >> 13;
       const int gk = (16384 - nh) >> 2;
       if (gk < 256 && ice < 256) {
         const int trn = ((256 - cf) * (256 - cf)) >> 8;

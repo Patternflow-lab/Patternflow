@@ -493,7 +493,8 @@ function buildTables(st) {
       const m8 = b * 8;
       const ms = (st.MN0[lt] * st.MN1[m8]) >> 8;
       const ss = st.SSF[(lt >> 3) * 33 + b];
-      st.SB[a * 33 + b] = ((((ms * 185) >> 8) + ((ss * 45) >> 8)) * st.LMB[m8]) >> 8;
+      // the once-scattered part rides in the high half
+      st.SB[a * 33 + b] = (((((ms * 185) >> 8) + ((ss * 45) >> 8)) * st.LMB[m8]) >> 8) | (ss << 16);
     }
   }
   for (let i = 0; i <= 256; i++) for (let c = 0; c < 3; c++) st.TS[i * 3 + c] = (SUNC[c] * st.TT[i * 3 + c]) >> 8;
@@ -982,21 +983,19 @@ export function draw(display, params) {
       const mu8 = st.M8[i];
       const cf = st.CF[tau]; // the top layer's once-scattered part, Q8
       const rt = st.RT[tau]; // the whole cloud's albedo, Q8
-      const ss = st.SSF[(lit >> 3) * 33 + (mu8 >> 3)]; // Q8
-      const sc = (ss * cf) >> 8;
-      const base = (st.SB[(lq >> 2) * 33 + (mu8 >> 3)] * rt) >> 8;
+      const sb = st.SB[(lq >> 2) * 33 + (mu8 >> 3)];
+      const sc = ((sb >> 16) * cf) >> 8;
+      const base = ((sb & 65535) * rt) >> 8;
       // the glory and the bows, from the table for the nearest drop size
       let gr = 0;
       let gg = 0;
       let gb = 0;
       const j = sh >> 4;
-      if (j < NT - 1) {
+      if (j < NT) {
         const e0 = RINGT[lv + j];
-        const e1 = RINGT[lv + j + 1];
-        const f = sh & 15;
-        gr = (e0 & 1023) + ((((e1 & 1023) - (e0 & 1023)) * f) >> 4);
-        gg = ((e0 >> 10) & 1023) + (((((e1 >> 10) & 1023) - ((e0 >> 10) & 1023)) * f) >> 4);
-        gb = (e0 >>> 20) + ((((e1 >>> 20) - (e0 >>> 20)) * f) >> 4);
+        gr = e0 & 1023;
+        gg = (e0 >> 10) & 1023;
+        gb = e0 >>> 20;
       }
       // cloud: the many-times-scattered light plus the once-scattered light with its rings, in the sunlight's colour
       const tt = lq * 3;
@@ -1020,7 +1019,7 @@ export function draw(display, params) {
         b += (OCEANC[2] * ls + HAZEC[2] * hz) >> 8;
       }
       // the Sun's glint off the sea, only through gaps: the direct beam down and back up through the cloud
-      const nh = (((mu0 + (mu8 << 6)) >> 1) * st.IRS[dd >> 22 > 256 ? 256 : dd >> 22]) >> 13;
+      const nh = (((mu0 + (mu8 << 6)) >> 1) * st.IRS[dd >> 22]) >> 13;
       const gk = (16384 - nh) >> 2;
       if (gk < 256 && ice < 256) {
         const trn = ((256 - cf) * (256 - cf)) >> 8;
