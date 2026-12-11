@@ -425,20 +425,20 @@ function frame(s, t) {
   const ri = 128 + ((s.k4s * 64) >> 12);
   s.rate = (256 * EXP2[ri]) >> 12;
   // and burning from 0.6 to 1.7 times as bright
-  s.glo = (900 * EXP2[128 + ((s.k4s * 48) >> 12)]) >> 12;
+  s.glo = (930 * EXP2[128 + ((s.k4s * 48) >> 12)]) >> 12;
   // Shear again: with no wind across them the storms stand as towers seven tenths as wide
   s.wq = 2867 + (((s.k3s + 4096) * 1229) >> 13);
   // Depth again, the colour the light comes up with: a shallow flash keeps the red of hydrogen's own line, and light
   // from deep in the water cloud has lost it on the long way out, as deep water is blue
-  let dk = (((s.dep - 17) * 4096) / 75) | 0;
+  let dk = (s.k1s + 4096) >> 1;
   if (dk < 0) dk = 0;
   if (dk > 4096) dk = 4096;
-  s.hr = 5940 - ((dk * 3277) >> 12);
+  s.hr = 6963 - ((dk * 4710) >> 12);
   s.hg = 3690 + ((dk * 200) >> 12);
-  s.hb = 3480 + ((dk * 1026) >> 12);
+  s.hb = 2867 + ((dk * 2048) >> 12);
   // and how much of a storm's flicker comes up as glow: less from shallow cloud, with little above it to spread it,
   // and less from towers than from the lines shear organises, which flash more
-  s.gsh = ((3072 + (dk >> 2)) * s.wq) >> 12;
+  s.gsh = ((2458 + ((dk * 1638) >> 12)) * s.wq) >> 12;
 }
 
 function freeStorm(s) {
