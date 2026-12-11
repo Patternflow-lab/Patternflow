@@ -18,8 +18,8 @@
 
 const W = 64;
 const H = 128;
-const F_PX = 90; // the lens: LEDs from the middle to where a ray stands 45 degrees off
-const INVF = 728; // 65536 / F_PX
+const F_PX = 64; // the lens: LEDs from the middle to where a ray stands 45 degrees off
+const INVF = 1024; // 65536 / F_PX
 const NO = 9; // sizes of stone, each half the one before; the two biggest are left out
 const K0 = 2;
 const DW = [0, 0, 77, 154, 256, 256, 256, 256, 256]; // and the next two are rare: the size law has a top
