@@ -807,8 +807,14 @@ export function draw(display, params) {
     let yb = ((CY - ((B2[0] * R16) >> 12)) >> 4) + 1;
     const px = (CX + ((vx * R16) >> 12)) >> 4;
     const py = (CY - ((vy * R16) >> 12)) >> 4;
-    // flickering at two rates of its own
-    const fk = 3072 + ((s12((t * 787 + s.sTex[i] * 64) & 262143) + s12((t * 461 + s.sTex[i] * 16) & 262143)) >> 3);
+    // flickering at two rates of its own, near 3 and 2 a second; were they the same for every storm, the planet's
+    // flicker would come back whole at the rate frames are looked at
+    const h = s.sTex[i];
+    const fk =
+      3072 +
+      ((s12((((t * (48000 + ((h * 37) & 8191))) & 16777215) >> 6) + h * 64) +
+        s12((((t * (28000 + ((h * 53) & 4095))) & 16777215) >> 6) + h * 16)) >>
+        3);
     const amp = (((((lv * s.glo) >> 8) * fk) >> 12) * s.gsh) >> 12;
     if (amp < 8) continue;
     const tx = (s.sTex[i] & 63) - px;

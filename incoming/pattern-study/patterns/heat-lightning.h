@@ -747,8 +747,9 @@ void draw() {
     int yb = ((CY - ((B2[0] * R16) >> 12)) >> 4) + 1;
     const int px = (CX + ((vx * R16) >> 12)) >> 4;
     const int py = (CY - ((vy * R16) >> 12)) >> 4;
-    const int fk = 3072 + ((s12((int)((t * 787u + (uint32_t)(sTex[i] * 64)) & 262143u)) +
-                            s12((int)((t * 461u + (uint32_t)(sTex[i] * 16)) & 262143u))) >>
+    const int h = sTex[i];
+    const int fk = 3072 + ((s12((int)(((t * (uint32_t)(48000 + ((h * 37) & 8191))) & 16777215u) >> 6) + h * 64) +
+                            s12((int)(((t * (uint32_t)(28000 + ((h * 53) & 4095))) & 16777215u) >> 6) + h * 16)) >>
                            3);
     const int amp = (((((lv * glo) >> 8) * fk) >> 12) * gsh) >> 12;
     if (amp < 8) continue;
