@@ -871,10 +871,12 @@ export function update(dt, input, params) {
     st.pfx[n] = CXQ + ((xp * st.cR - pu * st.sR) >> 14);
     st.pfy[n] = CYQ + ((xp * st.sR + pu * st.cR) >> 14);
     st.pfd[n] = pv;
-    const rad = 24 + ((age * 40) / 7000 | 0); // 1.5 to 4 LEDs
+    const rad = 48 + ((age * 16) / 7000 | 0); // 3 to 4 LEDs
     st.pfi[n] = Math.floor(4194304 / (rad * rad));
     let a = 7000 - age;
     a = (a * a) / 191406 | 0; // 256 at the break, falling as the square
+    // and a white-hot flash over the first second and a half, up to 600 more
+    if (age < 1500) a += ((1500 - age) * (1500 - age)) / 3750 | 0;
     if (age < 300) a = (a * age) / 300 | 0;
     const dot = (pu * st.Lu + pv * st.Lv) >> 14;
     if (dot < 0 && rc * rc - dot * dot < R2) a = a >> 3;

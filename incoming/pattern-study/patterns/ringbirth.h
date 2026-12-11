@@ -923,10 +923,12 @@ void update(float dt, const InputFrame& input) {
     pfx[n] = CXQ + ((xp * cR - pu * sR) >> 14);
     pfy[n] = CYQ + ((xp * sR + pu * cR) >> 14);
     pfd[n] = pv;
-    const int rad = 24 + (age * 40) / 7000;
+    const int rad = 48 + (age * 16) / 7000; // 3 to 4 LEDs
     pfi[n] = 4194304 / (rad * rad);
     int a = 7000 - age;
-    a = (a * a) / 191406;
+    a = (a * a) / 191406; // 256 at the break, falling as the square
+    // and a white-hot flash over the first second and a half, up to 600 more
+    if (age < 1500) a += ((1500 - age) * (1500 - age)) / 3750;
     if (age < 300) a = (a * age) / 300;
     const int dot = (pu * Lu + pv * Lv) >> 14;
     if (dot < 0 && rc * rc - dot * dot < PR2) a = a >> 3;
