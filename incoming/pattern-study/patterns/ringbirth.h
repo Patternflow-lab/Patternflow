@@ -9,20 +9,25 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. Everything is integers. setup() builds the tables once: the sine, the
-// arc tangent and the arc sine, the square root of r squared and the planet's
-// depth, e to the minus x, the Kepler rate of 200 radial rows, the profiles of
-// a stream, the ringlets and the ground. Each debris stream keeps 129 bins
-// across its width, and update() turns every bin by the Kepler rate of where
-// it is, so a clump winds itself up with no more than 774 adds a frame. The
-// first update() runs the last ten minutes of the system forward in 2400 steps
-// of a quarter second, once. A frame makes one pass over the panel: a LED the
-// ring plane covers is turned back into ring-plane coordinates, takes one arc
-// tangent by a table and a divide, and sums the optical depth of the streams
-// alive there, six at most. A LED on the day side follows the sunbeam to the
-// ring plane and does the same once more for the rings' shadow. No libm call
-// runs after setup() and nothing is allocated. PFMem gives the 22 KB the root,
-// depth and ground tables take.
+// Cost. Everything is integers but the row spans. setup() builds the tables
+// once: the sine, the arc tangent and the arc sine, the square root of r
+// squared and the planet's depth, e to the minus x, the Kepler rate of 200
+// radial rows, the profiles of a stream, the ringlets, the ground and the
+// clouds. Each debris stream keeps 129 bins across its width, and update()
+// turns every bin by the Kepler rate of where it is, so a clump winds itself
+// up with no more than 774 adds a frame. The first update() runs the system
+// forward in 2400 steps of a quarter second, once. Each frame then goes over
+// the 720 radii: the streams already smooth all the way round are summed into
+// one depth and one colour per radius, and the ones still clumped are listed.
+// A frame makes one pass over the rows and columns the debris, the planet, the
+// moon and the dust can reach; the debris's span along a row comes from its
+// ellipse on the screen, worked in floats with two LEDs to spare. A LED the
+// ring plane covers is turned back into ring-plane coordinates and reads its
+// radius, and where clumps are listed it takes one arc tangent by a table and
+// sums them. A LED on the day side follows the sunbeam to the ring plane and
+// does the same once more for the rings' shadow. No libm call runs after
+// setup() and nothing is allocated. PFMem gives the 51 KB the root, depth,
+// ground, cloud and per-radius tables take.
 
 #pragma once
 #include <Arduino.h>
@@ -1015,6 +1020,16 @@ void draw() {
     if (pfy[k] - 160 < ylo) ylo = pfy[k] - 160;
     if (pfy[k] + 160 > yhi) yhi = pfy[k] + 160;
   }
+  // the debris on the screen is an ellipse; along a row it spans pc +- hw (sixteenths of an LED), found
+  // with a wider reach so the rounding of xp and v can never put a lit LED outside it
+  const int fr2 = far > RMAX ? RMAX * RMAX : far * far;
+  const float ec = (float)cR / 16384.0f;
+  const float es = (float)sR / 16384.0f;
+  const float ek = (float)invSE / 4096.0f;
+  const float eA = es * es + ek * ek * ec * ec;
+  const float en = (ec * ec + es * es) * (ec * ec + es * es) * ek * ek;
+  const float eF = (float)far + 24.0f + 2.0f * ek;
+  const float eP = (ec * es * (ek * ek - 1.0f)) / eA;
   for (int y = 0; y < H; y++) {
     if (y * 16 + 8 <= ylo || y * 16 + 8 >= yhi) continue;
     const int sy = y * 16 + 8 - CYQ;
@@ -1030,7 +1045,43 @@ void draw() {
       const int dy = y * 16 + 8 - pfy[k];
       if (dy > -160 && dy < 160) pmask |= 1u << k;
     }
-    for (int x = 0; x < W; x++) {
+    // the columns anything can light on this row
+    int lo = 1 << 20;
+    int hi = -(1 << 20);
+    if (far > 0) {
+      const float d4 = eF * eF * eA - (float)(sy * sy) * en;
+      if (d4 > 0.0f) {
+        const int hw = isqrt(PFMath::ifloor(d4 / (eA * eA))) + 1;
+        const int pc = PFMath::ifloor(-(float)sy * eP);
+        lo = pc - hw;
+        hi = pc + hw;
+      }
+    }
+    if (sy * sy < PR2) {
+      const int hd = isqrt(PR2 - sy * sy) + 1;
+      if (-hd < lo) lo = -hd;
+      if (hd > hi) hi = hd;
+    }
+    for (int k = 0; k < nk; k++) {
+      if (!((kmask >> k) & 1u)) continue;
+      if (kxs[k] - CXQ - 48 < lo) lo = kxs[k] - CXQ - 48;
+      if (kxs[k] - CXQ + 48 > hi) hi = kxs[k] - CXQ + 48;
+    }
+    for (int k = 0; k < npf; k++) {
+      if (!((pmask >> k) & 1u)) continue;
+      if (pfx[k] - CXQ - 160 < lo) lo = pfx[k] - CXQ - 160;
+      if (pfx[k] - CXQ + 160 > hi) hi = pfx[k] - CXQ + 160;
+    }
+    if (mrow) {
+      if (msx - CXQ - mbox - 24 < lo) lo = msx - CXQ - mbox - 24;
+      if (msx - CXQ + mbox + 24 > hi) hi = msx - CXQ + mbox + 24;
+    }
+    if (hi < lo) continue;
+    int xa = ((lo + CXQ - 8) >> 4) - 1;
+    int xb = ((hi + CXQ - 8) >> 4) + 2;
+    if (xa < 0) xa = 0;
+    if (xb > W) xb = W;
+    for (int x = xa; x < xb; x++) {
       const int sx = x * 16 + 8 - CXQ;
       const int xp = (sx * cR + sy * sR) >> 14;
       const int yp = (sy * cR - sx * sR) >> 14;
@@ -1047,7 +1098,7 @@ void draw() {
       const int v = (xp * invSE) >> 12;
       if (!(inDisk && v < 0) && v > -RMAX && v < RMAX) {
         const int rr2 = u * u + v * v;
-        if (rr2 < RMAX * RMAX && rr2 > PR2) {
+        if (rr2 < fr2 && rr2 > PR2) {
           const int ri = SQ[rr2 >> 8] - PR;
           int bb = 0;
           int cr = 0;

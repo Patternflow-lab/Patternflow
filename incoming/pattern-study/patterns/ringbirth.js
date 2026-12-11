@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Ringbirth
 // Family:  ringbirth
-// Idea:    A rocky planet half lit from above whose small icy moons spiral in one at a time until the planet's tide pulls each apart inside the Roche limit, so the moon stretches, breaks into a bright clump, and the clump is sheared by the Kepler rate into a long arc that winds itself into a tightening spiral and at last into a banded ring, while older rings drift inward, spread and rain onto the night side in sparks, the planet's shadow cuts the rings behind it and the rings lay a thin shadow across the day side.
+// Idea:    A rocky planet half lit from above whose small icy moons spiral in one at a time until the planet's tide pulls each apart inside the Roche limit, so the moon stretches, breaks into a bright clump, and the clump is sheared by the Kepler rate into a long arc that winds itself into a tightening spiral and at last into a banded ring, while older rings drift inward, spread and rain onto the night side in sparks, the oldest thins away when a new one needs its place, thin clouds run ahead of the turning ground, the planet's shadow cuts the rings behind it and the rings lay a thin shadow across the day side.
 // Author:  patternflow-lab
 // Date:    2026-12-11
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,9 +11,9 @@
 // @matrix 64x128
 // @knobs Tilt=-1..1, Sun=0..4, Roche=-1..1, Viscosity=-1..1
 //
-// Knob 1: Tilt. How far the rings are opened to you. At -1 you look along the ring plane, the rings are a thin bright line through the planet and their shadow is a broad band on it; at 0 they open about twenty-six degrees into a tall ellipse; at 1 they open past forty-five degrees and the spirals unroll into wide ovals.
+// Knob 1: Tilt. How far the rings are opened to you. At -1 you look along the ring plane, the rings are a thin bright line through the planet and their shadow is a broad band on it; at 0 they open about thirty degrees into a tall ellipse; at 1 they open past forty-five degrees and the spirals unroll into wide ovals.
 // Knob 2: Sun. Where the Sun stands. At 0 it is behind you, the planet is full and the icy rings shine back at you; at 2 it is above the planet and lights its upper half; at 4 it is behind the planet, which shrinks to a crescent, and the fresh dusty debris of a new break glows in forward scattering while the old icy rings go dim.
-// Knob 3: Roche. Where the Roche limit sits. At -1 it is close in at one and two thirds of the planet's radius, moons come near before they break, and the rings hug the planet and wind fast; at 0 it is at two and a quarter radii; at 1 it is far out near three radii and the rings sprawl and wind slowly.
+// Knob 3: Roche. Where the Roche limit sits. At -1 it is close in at 1.7 times the planet's radius, moons come near before they break, and the rings hug the planet and wind fast; at 0 it is at 2.4 radii; at 1 it is far out at 3.1 radii and the rings sprawl and wind slowly.
 // Knob 4: Viscosity. How fast the debris spreads. At -1 the rings stay narrow and sharp and keep their fine ringlets for minutes; at 0 they widen over a few minutes and drift inward; at 1 every arc smears quickly into a broad soft sheet that slides in and rains onto the planet in many sparks.
 
 const W = 64;
@@ -984,6 +984,16 @@ export function draw(display, params) {
     if (st.pfy[k] - 160 < ylo) ylo = st.pfy[k] - 160;
     if (st.pfy[k] + 160 > yhi) yhi = st.pfy[k] + 160;
   }
+  // the debris on the screen is an ellipse; along a row it spans pc +- hw (sixteenths of an LED), found
+  // with a wider reach so the rounding of xp and v can never put a lit LED outside it
+  const fr2 = far > RMAX ? RMAX * RMAX : far * far;
+  const ec = cR / 16384;
+  const es = sR / 16384;
+  const ek = invSE / 4096;
+  const eA = es * es + ek * ek * ec * ec;
+  const en = (ec * ec + es * es) * (ec * ec + es * es) * ek * ek;
+  const eF = far + 24 + 2 * ek;
+  const eP = (ec * es * (ek * ek - 1)) / eA;
   for (let y = 0; y < H; y++) {
     if (y * 16 + 8 <= ylo || y * 16 + 8 >= yhi) continue;
     const sy = y * 16 + 8 - CYQ;
@@ -999,7 +1009,43 @@ export function draw(display, params) {
       const dy = y * 16 + 8 - st.pfy[k];
       if (dy > -160 && dy < 160) pmask |= 1 << k;
     }
-    for (let x = 0; x < W; x++) {
+    // the columns anything can light on this row
+    let lo = 1 << 20;
+    let hi = -(1 << 20);
+    if (far > 0) {
+      const d4 = eF * eF * eA - sy * sy * en;
+      if (d4 > 0) {
+        const hw = isqrt(Math.floor(d4 / (eA * eA))) + 1;
+        const pc = Math.floor(-sy * eP);
+        lo = pc - hw;
+        hi = pc + hw;
+      }
+    }
+    if (sy * sy < R2) {
+      const hd = isqrt(R2 - sy * sy) + 1;
+      if (-hd < lo) lo = -hd;
+      if (hd > hi) hi = hd;
+    }
+    for (let k = 0; k < nk; k++) {
+      if (!((kmask >> k) & 1)) continue;
+      if (kx8[3 * k] - CXQ - 48 < lo) lo = kx8[3 * k] - CXQ - 48;
+      if (kx8[3 * k] - CXQ + 48 > hi) hi = kx8[3 * k] - CXQ + 48;
+    }
+    for (let k = 0; k < npf; k++) {
+      if (!((pmask >> k) & 1)) continue;
+      if (st.pfx[k] - CXQ - 160 < lo) lo = st.pfx[k] - CXQ - 160;
+      if (st.pfx[k] - CXQ + 160 > hi) hi = st.pfx[k] - CXQ + 160;
+    }
+    if (mrow) {
+      if (msx - CXQ - mbox - 24 < lo) lo = msx - CXQ - mbox - 24;
+      if (msx - CXQ + mbox + 24 > hi) hi = msx - CXQ + mbox + 24;
+    }
+    if (hi < lo) continue;
+    let xa = ((lo + CXQ - 8) >> 4) - 1;
+    let xb = ((hi + CXQ - 8) >> 4) + 2;
+    if (xa < 0) xa = 0;
+    if (xb > W) xb = W;
+    for (let x = xa; x < xb; x++) {
       const sx = x * 16 + 8 - CXQ;
       const xp = (sx * cR + sy * sR) >> 14;
       const yp = (sy * cR - sx * sR) >> 14;
@@ -1017,7 +1063,7 @@ export function draw(display, params) {
       const v = (xp * invSE) >> 12;
       if (!(inDisk && v < 0) && v > -RMAX && v < RMAX) {
         const rr2 = u * u + v * v;
-        if (rr2 < RMAX * RMAX && rr2 > R2) {
+        if (rr2 < fr2 && rr2 > R2) {
           const ri = SQ[rr2 >> 8] - R;
           let bb = 0;
           let cr = 0;
