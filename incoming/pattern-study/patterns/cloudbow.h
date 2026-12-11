@@ -19,14 +19,16 @@
 // nearest and second-nearest seed, so a texel keeps its cell and its place
 // between the seed and the wall in one 16-bit word. Each LED on the disc
 // keeps its place on the fisheye and its slope. Each frame works out the
-// openness of the 2048 cells, a handful of sines each. A LED on the day side
-// finds its normal, the angle to the antisolar point and its latitude and
-// longitude from the tables, reads four texels and the drop map, and looks up
-// the glory and the two bows in three colours. The cell map, two scratch
-// maps used only in setup(), the per-LED lists and the cells come from one
-// PFMem block in setup() (about 890 KB, PSRAM where there is some). No libm
-// call runs after setup(), nothing is allocated after it, and the static
-// tables and state come to about 26 KB.
+// openness of half the 2048 cells, a handful of sines each, the other half
+// on the next frame. A LED on the day side keeps its normal, latitude and
+// longitude until the probe climbs or falls by a step of 1/512 in the sine
+// of the disc's half-angle, reads its four texels and the drop map on one
+// frame in three, and looks up the glory and the two bows in one table by
+// drop size and by the chord to the antisolar point. The cell map, two scratch maps used only in setup() (the glory and
+// bow table takes their place afterwards), the per-LED lists, the light
+// tables and the cells come from one PFMem block in setup() (about 1 MB,
+// PSRAM where there is some). No libm call runs after setup(), nothing is
+// allocated after it, and the static tables and state come to about 24 KB.
 
 #pragma once
 #include <Arduino.h>
@@ -253,7 +255,7 @@ static uint16_t IRS[257];
 static int16_t LOD[257];
 static int16_t LMB[257];
 static int16_t LVA[NLV];
-static int32_t SB[65 * 33];
+static int32_t* SB = nullptr;  // in the PFMem block
 static int16_t TS[257 * 3];
 static uint8_t ALV[1025];
 
@@ -465,7 +467,7 @@ static void buildTables() {
     int e = 16777216;
     for (int i = 0; i < 64; i++) {
       HZR[i] = (int16_t)(e >> 16);
-      e -= (e >> 4) + (e >> 6) + (e >> 9);
+      e -= (e >> 5) + (e >> 6) + (e >> 8);
     }
   }
   for (int i = 0; i <= 256; i++) {
@@ -744,7 +746,7 @@ void setup() {
   buildTrig();
   buildAxis();
   if (!MEM) {
-    const size_t i32 = (size_t)NRCP * 4 + NCELL * 4 * 5 + NDCAP * 4;
+    const size_t i32 = (size_t)NRCP * 4 + NCELL * 4 * 5 + NDCAP * 4 + 65 * 33 * 4;
     const size_t i16 = (size_t)TW * TH * 2 * 3 + (JN + 2) * 2 * 2 + NDCAP * 2 * 18 + (1025 + 257 * 2 + 257 * 3) * 2 + NRCAP * 2 * 2 + NCELL * 2 * 7 + TW * 2 * 3 + TH * 2 * 2;
     const size_t i8 = (size_t)(GN * 3 + 3) + (BN * 3 + 3) + NRCAP * 3 + DW * DH;
     MEM = (uint8_t*)PFMem::alloc(i32 + i16 + i8 + 64);
@@ -764,6 +766,8 @@ void setup() {
       p += NCELL * 4;
       LVC = (int32_t*)p;
       p += NDCAP * 4;
+      SB = (int32_t*)p;
+      p += 65 * 33 * 4;
       B1 = (uint16_t*)p;  // B1 and B2 sit together, so the ring table can take both once setup() is done with them
       p += TW * TH * 2;
       B2 = (uint16_t*)p;
@@ -1075,9 +1079,9 @@ void draw() {
     int lt = m0 + 1500;
     lt = lt > 6000 ? 256 : (lt * 256) / 6000;
     const int a = (HZR[RH[n]] * lt) >> 8;
-    const int rr = (HAZEC[0] * a) >> 9;
-    const int gg = (HAZEC[1] * a) >> 9;
-    const int bb = (HAZEC[2] * a) >> 9;
+    const int rr = (HAZEC[0] * a) >> 8;
+    const int gg = (HAZEC[1] * a) >> 8;
+    const int bb = (HAZEC[2] * a) >> 8;
     if (rr > 0 || gg > 0 || bb > 0) PFCanvas::setPixel(RX[n], RY[n], rr, gg, bb);
   }
   PFCanvas::present();

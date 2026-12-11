@@ -464,12 +464,12 @@ function buildTables(st) {
     }
     st.PMEAN[o] = Math.floor(sum / 1024);
   }
-  // the haze past the limb by height in 1/16 LED: exp(-h / 0.7 LED), Q8
+  // the haze past the limb by height in 1/16 LED: exp(-h / 1.2 LED), Q8
   {
     let e = 16777216;
     for (let i = 0; i < 64; i++) {
       st.HZR[i] = e >> 16;
-      e -= (e >> 4) + (e >> 6) + (e >> 9); // times exp(-1/11)
+      e -= (e >> 5) + (e >> 6) + (e >> 8); // times exp(-1/19)
     }
   }
   // 1 / |a + v| by |a - v|^2 in 1/64 (|a + v|^2 = 4 - |a - v|^2), Q14
@@ -1047,9 +1047,9 @@ export function draw(display, params) {
     let lt = m0 + 1500;
     lt = lt > 6000 ? 256 : (lt * 256) / 6000 | 0;
     const a = (st.HZR[st.RH[n]] * lt) >> 8;
-    const rr = (HAZEC[0] * a) >> 9;
-    const gg = (HAZEC[1] * a) >> 9;
-    const bb = (HAZEC[2] * a) >> 9;
+    const rr = (HAZEC[0] * a) >> 8;
+    const gg = (HAZEC[1] * a) >> 8;
+    const bb = (HAZEC[2] * a) >> 8;
     if (rr > 0 || gg > 0 || bb > 0) display.setPixel(st.RX[n], st.RY[n], rr, gg, bb);
   }
 }
