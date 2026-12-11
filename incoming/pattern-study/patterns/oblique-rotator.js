@@ -9,10 +9,10 @@
 // Round:   412
 // ===============================
 // @matrix 64x128
-// @knobs Dipole=-1..1, Offset=0..4, Storm=-1..1, Season=-1..1
+// @knobs Dipole=-1..1, Aspect=0..4, Storm=-1..1, Season=-1..1
 //
-// Knob 1: Dipole. The angle between the magnetic axis and the spin. At -1 the two are one, the ovals ring the spin poles and stand still while the planet turns under them; at 0 it is Uranus's 59 degrees and the ovals sweep round the globe once a turn; at 1 the magnet lies in the equator and the ovals roll over the disc from limb to limb.
-// Knob 2: Offset. How far the magnet sits from the middle of the planet. At 0 it is at the centre and the two ovals are the same size; at 2 it is Uranus's third of a radius, the oval near the magnet is small and bright and the far one wide and dim; at 4 it is past half a radius and the near oval shrinks to a hot ring while the far one spreads toward the equator.
+// Knob 1: Dipole. The angle between the magnetic axis and the spin, and with it how far the magnet sits from the middle. At -1 the two axes are one and the magnet is at the centre, the ovals ring the spin poles at the same size and stand still while the planet turns under them; at 0 it is Uranus's 59 degrees and a third of a radius, the ovals sweep round the globe once a turn, the near one small and bright and the far one wide and dim; at 1 the magnet lies in the equator and half a radius out, the ovals roll over the disc from limb to limb and the near one burns hot.
+// Knob 2: Aspect. How high the camera stands over the ring plane. At 0 it is 6 degrees, the rings are nearly edge on and cut a thin line across the globe; at 2 it is 24 degrees and the rings make a tall ellipse round it; at 4 it is 62 degrees, the rings open past the panel's sides and the sunlit pole turns toward the camera.
 // Knob 3: Storm. How hard the solar wind blows. At -1 it is quiet, the ovals are thin, faint and close to the magnetic poles and gusts come rarely; at 0 they are bright beaded rings; at 1 the wind is a storm, the ovals are broad and bright, pushed far toward the equator, and flare often.
 // Knob 4: Season. Where the Sun stands over Uranus's long year. At -1 the Sun is over the hidden pole, the globe is a thin lit rim round the night and the rings glow faintly from behind; at 0 it is a few years after equinox, a crescent with the rings lit thinly; at 1 the Sun is high over the near pole, most of the disc is lit and the rings stand out in full light.
 
@@ -196,22 +196,33 @@ for (let i = 0; i < 160; i++) {
   const v = Math.floor((256 * 4096) / (i * 64 + 32));
   BRF[i] = v > 560 ? 560 : v;
 }
-// across the oval (index 256 is the oval, lower is poleward): a sharp poleward edge, a diffuse tail toward the equator,
-// and a faint glow over the polar cap
+// across the oval (index 256 is the oval, lower is poleward): the band, with a sharp poleward edge and a diffuse
+// tail toward the equator, and apart from it the faint glow over the polar cap, rising toward the oval
 const AUB = new Int32Array(512);
+const AUG = new Int32Array(512);
 for (let k = 0; k < 512; k++) {
   const j = k - 256;
   let v = 0;
   if (j >= -24 && j < 0) {
     const s = Math.floor(((j + 24) * 256) / 24);
     v = (((s * s) >> 8) * (768 - 2 * s)) >> 8;
-  } else if (j >= 0 && j < 120) {
-    const s = 120 - j;
-    v = Math.floor((s * s * 256) / 14400);
+  } else if (j >= 0 && j < 170) {
+    const s = 170 - j;
+    v = Math.floor((s * s * 256) / 28900);
   }
-  if (j < -16 && j >= -200) v += Math.floor(((j + 200) * 70) / 184);
-  AUB[k] = v > 255 ? 255 : v;
+  AUB[k] = v;
+  let gl = 0;
+  if (j >= -200 && j < 0) {
+    gl = Math.floor(((j + 200) * 125) / 200);
+    if (j > -12) gl = Math.floor((gl * -j) / 12);
+  }
+  AUG[k] = gl;
 }
+
+// the aurora's level to the palette: as it is up to 180, then a soft knee, so that a gust brightens
+// the oval without filling it
+const TONE = new Int32Array(1024);
+for (let v = 0; v < 1024; v++) TONE[v] = v < 180 ? v : 180 + Math.floor((75 * (v - 180)) / (v - 90));
 
 // the rings by radius squared (Q24, from RQ0, 32768 a step): what they hold, in 0 to 255
 const RT = new Int32Array(1024);
@@ -258,19 +269,20 @@ function newState() {
     seed: 0,
     k1s: 0, k2s: 0, k3s: 0, k4s: 0,
     // the camera's wander
-    nextEp: 0, ep: 0,
-    d1: 0, d2: 0, dl: 0, dcx: 0, dcy: 0,
-    td1: 0, td2: 0, tdl: 0, tdcx: 0, tdcy: 0,
+    d1: 0, d2: 0, dl: 0,
+    // the solar wind's pressure, which squeezes and feeds the ovals for half a minute at a time
+    swq: 0, tsw: 0, nextSw: 0, swn: 0,
     // the gusts
-    gT: 0, gOn: 0, gAmp: 0, nextG: 0, firstG: 0,
+    gT: 0, gOn: 0, gAmp: 0, nextG: 0, firstG: 0, gn: 0,
     // per frame, from update
     ox: 0, oy: 0, oz: 0, sx: 0, sy: 0, sz: 0,
     mx: 0, my: 0, mz: 0, m1x: 0, m1y: 0, m1z: 0, m2x: 0, m2y: 0, m2z: 0,
     dx: 0, dy: 0, dz: 0, dm: 0, dd: 0, dm1: 0, dm2: 0,
     cx8: 256, cy8: 512, ir: 4854,
     kzx: 0, kzy: 0, iso: 0, rsh: 0, rlit: 0,
-    pw: 256, ua: 680, uash: 50, bwq: 520,
+    pw: 256, pg: 256, ua: 983, uash: 50, bwq: 560,
     bd: new Int32Array(128),
+    gl0: 0, gl1: 0,
   };
 }
 
@@ -285,14 +297,15 @@ export function setup(params) {
   st.built = true;
 }
 
-function pickEpoch(st) {
-  const h = hash(st.ep, 77, st.seed);
-  st.td1 = ((h & 255) - 128) * 24; // the view's latitude, about +-4 degrees
-  st.td2 = (((h >>> 8) & 255) - 128) * 32; // the roll, about +-6
-  st.tdl = (((h >>> 16) & 255) - 128) * 40; // the Sun's bearing, about +-7
-  const h2 = hash(st.ep, 78, st.seed);
-  st.tdcx = (h2 & 255) - 128; // where the globe sits in the frame
-  st.tdcy = ((h2 >>> 8) & 255) - 128;
+function pickWind(st) {
+  const h = hash(st.swn, 91, st.seed);
+  st.tsw = (h & 511) - 256;
+}
+
+// a slow sine for the camera's drift, with a period in ms of 2^32 / k and a phase n, set so that
+// 34 s into the clock, where a start lands, the rings open toward the camera (Q14)
+function drift(t, k, n) {
+  return SIN[((Math.imul(k, t) + n) >>> 22) & 1023];
 }
 
 export function update(dt, input, params) {
@@ -319,33 +332,31 @@ export function update(dt, input, params) {
     st.k2s = t2;
     st.k3s = t3;
     st.k4s = t4;
-    st.nextEp = (t + 4000) >>> 0;
-    pickEpoch(st);
-    st.d1 = st.td1;
-    st.d2 = st.td2;
-    st.dl = st.tdl;
-    st.dcx = st.tdcx * 16;
-    st.dcy = st.tdcy * 16;
     st.nextG = (t + st.firstG) >>> 0;
+    pickWind(st);
+    st.swq = st.tsw * 256;
+    st.nextSw = (t + 18000 + (hash(st.swn, 92, st.seed) % 22000)) >>> 0;
   } else {
     st.k1s += (((t1 - st.k1s) * ms) / 300) | 0;
     st.k2s += (((t2 - st.k2s) * ms) / 300) | 0;
     st.k3s += (((t3 - st.k3s) * ms) / 300) | 0;
     st.k4s += (((t4 - st.k4s) * ms) / 300) | 0;
-    st.d1 += (((st.td1 - st.d1) * ms) / 4000) | 0;
-    st.d2 += (((st.td2 - st.d2) * ms) / 4000) | 0;
-    st.dl += (((st.tdl - st.dl) * ms) / 4000) | 0;
-    st.dcx += (((st.tdcx * 16 - st.dcx) * ms) / 4000) | 0;
-    st.dcy += (((st.tdcy * 16 - st.dcy) * ms) / 4000) | 0;
+    st.swq += (((st.tsw * 256 - st.swq) * ms) / 6000) | 0;
   }
-  if (((t - st.nextEp) | 0) >= 0) {
-    st.ep++;
-    pickEpoch(st);
-    st.nextEp = (t + 7000 + (hash(st.ep, 79, st.seed) % 7000)) >>> 0;
+  if (((t - st.nextSw) | 0) >= 0) {
+    st.swn++;
+    pickWind(st);
+    st.nextSw = (t + 18000 + (hash(st.swn, 92, st.seed) % 22000)) >>> 0;
   }
+  // the spacecraft drifts, each sine on a period chosen so that one, two, three and four turns later
+  // the view has moved away from where it was
+  st.d1 = (drift(t, 62246, 0x9c1ad920) * 7680) >> 14; // the view's latitude, about +-10 degrees, 69 s
+  st.d2 = (drift(t, 29620, 0xc3f92dc0) * 9216) >> 14; // the roll, about +-13, 145 s
+  st.dl = (drift(t, 18921, 0xd9a7ceb0) * 14080) >> 14; // the Sun's bearing, about +-19, 227 s
   // a gust of solar wind reaches the planet now and then, more often when it blows hard
   if (((t - st.nextG) | 0) >= 0) {
-    const h = hash(st.ep, 83, st.seed + (t & 0xffff));
+    st.gn++;
+    const h = hash(st.gn, 83, st.seed);
     st.gOn = 1;
     st.gT = t;
     st.gAmp = 170 + (h & 127);
@@ -366,7 +377,11 @@ export function update(dt, input, params) {
   }
 
   // the view: the spin axis points to the upper left and a little toward the camera
-  const eps = 17476 + st.d1; // the camera's latitude over the equator, 24 degrees
+  // the camera's latitude over the ring plane: 24 degrees at 2, 6 at 0 (the rings nearly edge on), 62 at 4
+  const k2q = st.k2s;
+  const eb = k2q < 2048 ? 4369 + ((k2q * 13107) >> 11) : 17476 + (((k2q - 2048) * 27671) >> 11);
+  let eps = eb + ((st.d1 * (eb < 17476 ? eb : 17476)) >> 14); // the wander narrows as the rings close
+  if (eps < 3641) eps = 3641; // 5 degrees, where the ring plane's slope still fits 32 bits
   const rol = 7282 + st.d2; // the axis's roll from the horizontal, 10 degrees
   const se = sinA(eps);
   const ce = cosA(eps);
@@ -399,7 +414,7 @@ export function update(dt, input, params) {
   st.sy = (cb * uy + sb * oy) >> 14;
   st.sz = (cb * uz + sb * oz) >> 14;
   // the interior turns once in 56 s, and with it the magnet
-  const psi = Math.imul(KROT, t) >>> 14;
+  const psi = (Math.imul(KROT, t) >>> 14) + 84259;
   const sp = sinA(psi);
   const cp = cosA(psi);
   const b1x = (cp * e1x + sp * e2x) >> 14;
@@ -422,9 +437,9 @@ export function update(dt, input, params) {
   st.m2x = b2x;
   st.m2y = b2y;
   st.m2z = b2z;
-  // the magnet's centre, mostly up the spin axis toward the near pole: 0.31 radii at 2, 0.55 at 4 (Q14)
-  const k2q = st.k2s;
-  const dq = k2q <= 2048 ? (k2q * 2540) >> 10 : 5079 + (((k2q - 2048) * 1966) >> 10);
+  // the magnet's centre, 0.31 radii from the middle and mostly up the spin axis toward the near pole (Q14)
+  // at 0; none at -1, 0.55 at 1
+  const dq = k1q < 0 ? 5079 + ((k1q * 5079) >> 12) : 5079 + ((k1q * 3932) >> 12);
   st.dx = (dq * ((4096 * b1x - 3277 * b2x + 15516 * ox) >> 14)) >> 14;
   st.dy = (dq * ((4096 * b1y - 3277 * b2y + 15516 * oy) >> 14)) >> 14;
   st.dz = (dq * ((4096 * b1z - 3277 * b2z + 15516 * oz) >> 14)) >> 14;
@@ -433,8 +448,8 @@ export function update(dt, input, params) {
   st.dm2 = (st.dx * st.m2x + st.dy * st.m2y + st.dz * st.m2z) >> 16;
   st.dd = (st.dx * st.dx + st.dy * st.dy + st.dz * st.dz) >> 16;
   // the frame: the globe 27 LEDs in radius, wandering a little
-  st.cx8 = 256 + ((st.dcx * 16) >> 11);
-  st.cy8 = 512 + ((st.dcy * 24) >> 11);
+  st.cx8 = 256 + ((drift(t, 62246, 0x81dad920) * 40) >> 14); // 69 s, a tenth of a turn behind the latitude
+  st.cy8 = 512 + ((drift(t, 30461, 0xc244de70) * 56) >> 14); // 141 s
   // the ring plane: how far in front of the picture plane it lies at each point (Q14), and how it is lit
   st.kzx = -(((ox * 16384) / oz) | 0);
   st.kzy = -(((oy * 16384) / oz) | 0);
@@ -447,14 +462,18 @@ export function update(dt, input, params) {
   st.iso = aso < 984 ? 0 : ((268435456 / so) | 0);
   // the solar wind: how bright the ovals are, how far from the magnetic pole they sit and how wide
   const k3q = st.k3s;
-  let pw = k3q < 0 ? 256 + ((k3q * 166) >> 12) : 256 + ((k3q * 214) >> 12);
+  let pw = k3q < 0 ? 256 + ((k3q * 200) >> 12) : 256 + ((k3q * 300) >> 12);
   const wv = 256 + (SIN[(Math.imul(116080, t) >>> 22) & 1023] >> 8) + (SIN[(Math.imul(181193, t) >>> 22) & 1023] >> 9);
   pw = (pw * wv) >> 8;
   pw = (pw * (256 + ((env * 330) >> 8))) >> 8;
+  const sw = st.swq >> 8;
+  pw = (pw * (256 + ((sw * 120) >> 8))) >> 8;
   st.pw = pw;
-  const ua = k3q < 0 ? 680 + ((k3q * 164) >> 12) : 680 + ((k3q * 184) >> 12);
+  st.pg = 128 + (pw >> 1); // the cap's glow rises half as much
+  let ua = k3q < 0 ? 1200 + ((k3q * 450) >> 12) : 1200 + ((k3q * 500) >> 12);
+  ua = (ua * (256 + ((sw * 80) >> 8))) >> 8;
   st.ua = ua + ((ua * env) >> 10);
-  st.bwq = 520 - ((env * 180) >> 8);
+  st.bwq = 500 - ((k3q * 160) >> 12) - ((env * 160) >> 8) - ((sw * 70) >> 8);
   // the beads along each oval: slow lumps that come and go, a fast shimmer, and bright patches that run round
   const bd = st.bd;
   const g1 = Math.floor(t / 1100);
@@ -484,10 +503,25 @@ export function update(dt, input, params) {
       const wph = o === 0 ? (c * 48 - run0) & 1023 : (c * 48 + run1) & 1023;
       let w = SIN[wph];
       w = w > 0 ? (w * w) >> 20 : 0; // 0 to 256
-      bd[o * 64 + c] = 40 + ((((n1 * n1) >> 8) * 210) >> 8) + (((n2 - 128) * 32) >> 8) + ((w * ramp2) >> 8);
+      bd[o * 64 + c] = 64 + ((((n1 * n1) >> 8) * 210) >> 8) + (((n2 - 128) * 32) >> 8) + ((w * ramp2) >> 8);
     }
+    // the polar cap's glow follows the oval's mean
+    let sum = 0;
+    for (let c = 0; c < 64; c++) sum += bd[o * 64 + c];
+    if (o === 0) st.gl0 = sum >> 6;
+    else st.gl1 = sum >> 6;
   }
 }
+
+// each column's offset from the globe's centre (Q12) and its products with the frame's vectors,
+// filled once a frame
+const XQ = new Int32Array(64);
+const XQ2 = new Int32Array(64);
+const XK = new Int32Array(64);
+const XS = new Int32Array(64);
+const XO = new Int32Array(64);
+const XM = new Int32Array(64);
+const XD = new Int32Array(64);
 
 export function draw(display, params) {
   if (!params.st || !params.st.built) update(0, null, params);
@@ -522,14 +556,18 @@ export function draw(display, params) {
   const iso = st.iso;
   const rlit = st.rlit;
   const pw = st.pw;
+  const pg = st.pg;
   const ua = st.ua;
   const uash = st.uash;
   const bwq = st.bwq;
   const bd = st.bd;
+  const gl0 = st.gl0;
+  const gl1 = st.gl1;
   // the aurora at a point of the cloud tops (Q12), with the cosine of the Sun's zenith angle there (Q12)
-  const aur = (X, Y, Z, mu0) => {
-    const pm = (X * mx + Y * my + Z * mz) >> 14;
-    const pd = (X * dx + Y * dy + Z * dz) >> 14;
+  // pxy and dxy are X and Y's part of the products with the magnetic axis and the magnet's centre
+  const aur = (X, Y, Z, mu0, pxy, dxy) => {
+    const pm = (pxy + Z * mz) >> 14;
+    const pd = (dxy + Z * dz) >> 14;
     let r2 = 4096 - 2 * pd + dd;
     r2 = r2 < 256 ? 256 : r2 > 10239 ? 10239 : r2;
     const c = pm - dm;
@@ -539,49 +577,70 @@ export function draw(display, params) {
     const uo = ua - ((((ua * mu0) >> 12) * uash) >> 8); // nearer the magnetic pole on the day side
     const k = 256 + (((u - uo) * bwq) >> 12);
     if (k < 0 || k > 511) return 0;
-    let a = AUB[k];
+    let a = (((AUG[k] * (c >= 0 ? gl0 : gl1)) >> 8) * pg) >> 8;
+    const ab = AUB[k];
+    if (ab >= 96) {
+      // the band is beaded along the oval: which bead is the angle round the magnetic axis
+      const b1 = ((X * m1x + Y * m1y + Z * m1z) >> 14) - dm1;
+      const b2 = ((X * m2x + Y * m2y + Z * m2z) >> 14) - dm2;
+      const ph = atan2q(b2, b1);
+      const o = c >= 0 ? 0 : 64;
+      const ci = ph >> 6;
+      const cf = ph & 63;
+      const v0 = bd[o + ci];
+      const v1 = bd[o + ((ci + 1) & 63)];
+      a += (((ab * (v0 + (((v1 - v0) * cf) >> 6))) >> 8) * pw) >> 8;
+    } else if (ab > 0) {
+      a += (((ab * (c >= 0 ? gl0 : gl1)) >> 8) * pw) >> 8; // the faint tail takes the oval's mean
+    }
     if (a === 0) return 0;
-    const b1 = ((X * m1x + Y * m1y + Z * m1z) >> 14) - dm1;
-    const b2 = ((X * m2x + Y * m2y + Z * m2z) >> 14) - dm2;
-    const ph = atan2q(b2, b1);
-    const o = c >= 0 ? 0 : 64;
-    const ci = ph >> 6;
-    const cf = ph & 63;
-    const v0 = bd[o + ci];
-    const v1 = bd[o + ((ci + 1) & 63)];
-    const bv = v0 + (((v1 - v0) * cf) >> 6);
-    a = (a * bv) >> 8;
-    a = (a * BRF[r2 >> 6]) >> 8;
-    return (a * pw) >> 8;
+    return (a * BRF[r2 >> 6]) >> 8;
   };
+  for (let x = 0; x < W; x++) {
+    const Xq = ((x * 8 + 4 - cx8) * ir) >> 8;
+    XQ[x] = Xq;
+    XQ2[x] = Xq * Xq;
+    XK[x] = Xq * kzx;
+    XS[x] = Xq * sx;
+    XO[x] = Xq * ox;
+    XM[x] = Xq * mx;
+    XD[x] = Xq * dx;
+  }
   for (let y = 0; y < H; y++) {
     const Yq = ((cy8 - (y * 8 + 4)) * ir) >> 8;
     const ay = Yq < 0 ? -Yq : Yq;
     if (ay > 8700) continue; // past the rings and the globe a row is dark
     const Y2 = Yq * Yq;
     const yz = Yq * kzy;
+    const ys = Yq * sy;
+    const yo = Yq * oy;
+    const ym = Yq * my;
+    const yd = Yq * dy;
     for (let x = 0; x < W; x++) {
-      const Xq = ((x * 8 + 4 - cx8) * ir) >> 8;
-      const rho2 = Xq * Xq + Y2;
+      const Xq = XQ[x];
+      const rho2 = XQ2[x] + Y2;
       // where the line of sight crosses the ring plane, and how far out
-      const zr = (Xq * kzx + yz) >> 14;
-      const rr = rho2 + zr * zr;
+      const zr = (XK[x] + yz) >> 14;
+      let rr = 0;
       let ring = 0;
-      if (rr >= RQ0 && rr < RTOP) ring = RT[(rr - RQ0) >> 15];
+      if (zr > -8700 && zr < 8700) {
+        rr = rho2 + zr * zr;
+        if (rr >= RQ0 && rr < RTOP) ring = RT[(rr - RQ0) >> 15];
+      }
       let r = 0;
       let g = 0;
       let b = 0;
       let Z = -1;
       if (rho2 < ONE) {
         Z = ZT[rho2 >> 13];
-        const mu = (Xq * sx + Yq * sy + Z * sz) >> 14; // the Sun's height, Q12
+        const mu = (XS[x] + ys + Z * sz) >> 14; // the Sun's height, Q12
         let mi = mu >> 4;
         mi = mi < -256 ? -256 : mi > 256 ? 256 : mi;
         mi += 256;
         const zi = Z >> 4;
         let dv = 0;
         if (mi > 210) {
-          const sl = (Xq * ox + Yq * oy + Z * oz) >> 14; // the sine of the latitude, Q12
+          const sl = (XO[x] + yo + Z * oz) >> 14; // the sine of the latitude, Q12
           dv = (SUNF[mi] * LMB[zi]) >> 8;
           dv = (dv * ALB[(sl >> 4) + 256]) >> 8;
           if (iso !== 0) {
@@ -601,11 +660,10 @@ export function draw(display, params) {
           g = (d >> 8) & 255;
           b = d >> 16;
         }
-        let a = aur(Xq, Yq, Z, mu);
+        let a = aur(Xq, Yq, Z, mu, XM[x] + ym, XD[x] + yd);
         if (a > 0) {
           a = (a * SLT[zi]) >> 8;
-          a = a > 255 ? 255 : a;
-          const c = ACOL[a];
+          const c = ACOL[TONE[a > 1023 ? 1023 : a]];
           r += c & 255;
           g += (c >> 8) & 255;
           b += c >> 16;
@@ -617,11 +675,10 @@ export function draw(display, params) {
         const Xl = (Xq * iv) >> 12;
         const Yl = (Yq * iv) >> 12;
         const mu = (Xl * sx + Yl * sy) >> 14;
-        let a = aur(Xl, Yl, 0, mu);
+        let a = aur(Xl, Yl, 0, mu, Xl * mx + Yl * my, Xl * dx + Yl * dy);
         if (a > 0) {
           a = (a * HGT[hi] * 3) >> 9;
-          a = a > 255 ? 255 : a;
-          const c = ACOL[a];
+          const c = ACOL[TONE[a > 1023 ? 1023 : a]];
           r = c & 255;
           g = (c >> 8) & 255;
           b = c >> 16;
@@ -639,7 +696,7 @@ export function draw(display, params) {
       if (ring > 0 && (Z < 0 || zr > Z)) {
         // the rings, where the globe does not hide them; the near side darkens the globe it crosses
         let lit = rlit;
-        const ps = (Xq * sx + Yq * sy + zr * sz) >> 14;
+        const ps = (XS[x] + ys + zr * sz) >> 14;
         if (ps < 0) {
           const pp = rr - ps * ps;
           if (pp < ONE) {

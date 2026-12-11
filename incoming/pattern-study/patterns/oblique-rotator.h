@@ -13,17 +13,21 @@
 // the arc tangent, the globe's height by radius, the light by the Sun's
 // height and by the view angle, the albedo by latitude, the footprint of the
 // field lines by the distance from the magnet, the oval's profile across it,
-// and the rings by radius squared. update() turns the spin axis, the Sun, the
-// magnet and its centre into a few vectors, and writes 128 numbers for the
-// beads along the two ovals. A frame is one pass over the panel. A LED takes
-// one multiply-add for where its line of sight meets the ring plane and one
-// table read if that falls in the rings. A LED on the globe takes one table
-// read for its height, two dot products for the Sun and the latitude, and two
-// more for the aurora's footprint; only inside an oval's band does it take
-// two more dot products and an arc tangent by table for the bead. Just past
-// the limb the curtains take the same footprint at the limb point, and a row
-// past the rings is skipped whole. No libm call runs after setup() and
-// nothing is allocated. PFMem gives the 10 KB of the three largest tables.
+// a soft knee for the aurora's level, and the rings by radius squared.
+// update() turns the spin axis, the Sun, the magnet and its centre into a few
+// vectors, and writes 128 numbers for the beads along the two ovals. A frame
+// first fills seven numbers for each of the 64 columns, its offset from the
+// globe's centre and its products with those vectors, and each row works out
+// its own share of the same products once. A LED then takes one add and a
+// shift for where its line of sight meets the ring plane, and one table read
+// if that falls in the rings. A LED on the globe takes one table read for its
+// height and a multiply by that height for each of the Sun, the latitude, the
+// magnetic axis and the magnet's centre; only in the bright core of an oval's
+// band does it take two more dot products and an arc tangent by table for
+// the bead. Just past the limb the curtains take the same footprint at the
+// limb point, and a row past the rings is skipped whole. No libm call runs
+// after setup() and nothing is allocated. PFMem gives the 12.5 KB of the four
+// largest tables.
 
 #pragma once
 #include <Arduino.h>
@@ -37,7 +41,7 @@
 
 namespace ObliqueRotator {
 const char* NAME = "Oblique Rotator";
-const char* const KNOB_LABELS[4] = {"Dipole", "Offset", "Storm", "Season"};
+const char* const KNOB_LABELS[4] = {"Dipole", "Aspect", "Storm", "Season"};
 constexpr bool ABSOLUTE_READY = true;
 
 constexpr int FRAME_W = 64;
@@ -52,7 +56,7 @@ constexpr uint32_t KROT = 76695u;  // 2^32 / 56000: the interior's turn as a 32 
 
 // knobs, opening where the Lab opens them
 float dipoleK = 0.0f;
-float offsetK = 2.0f;
+float aspectK = 2.0f;
 float stormK = 0.0f;
 float seasonK = 0.06f;
 
@@ -65,7 +69,9 @@ static int16_t LMB[257], RIM[257], SLT[257];
 static uint8_t HZ[256];
 static int16_t ALB[513];
 static int16_t BRF[160];
-static uint8_t AUB[512];
+static int16_t AUB[512];
+static uint8_t AUG[512];
+static uint8_t TONE[1024];
 static uint8_t RT[1024];
 static int16_t SHD[206];
 static uint32_t DCOL[256], ACOL[256];  // sunlit haze and the aurora: each ramp's three channels in one word
@@ -240,13 +246,21 @@ static void buildTables() {
     if (j >= -24 && j < 0) {
       const int s = ((j + 24) * 256) / 24;
       v = (((s * s) >> 8) * (768 - 2 * s)) >> 8;
-    } else if (j >= 0 && j < 120) {
-      const int s = 120 - j;
-      v = (s * s * 256) / 14400;
+    } else if (j >= 0 && j < 170) {
+      const int s = 170 - j;
+      v = (s * s * 256) / 28900;
     }
-    if (j < -16 && j >= -200) v += ((j + 200) * 70) / 184;
-    AUB[k] = (uint8_t)(v > 255 ? 255 : v);
+    AUB[k] = (int16_t)v;
+    int gl = 0;
+    if (j >= -200 && j < 0) {
+      gl = ((j + 200) * 125) / 200;
+      if (j > -12) gl = (gl * -j) / 12;
+    }
+    AUG[k] = (uint8_t)gl;
   }
+  // the aurora's level to the palette: as it is up to 180, then a soft knee, so that a gust brightens
+  // the oval without filling it
+  for (int v = 0; v < 1024; v++) TONE[v] = (uint8_t)(v < 180 ? v : 180 + (75 * (v - 180)) / (v - 90));
   for (int i = 0; i < 1024; i++) {
     const int rq = isqrt(RQ0 + i * 32768 + 16384);
     int v = 0;
@@ -282,12 +296,12 @@ static bool first = true;
 static uint32_t tr = 0u, tms = 0u;
 static int seedv = 0;
 static int k1s = 0, k2s = 0, k3s = 0, k4s = 0;
-static uint32_t nextEp = 0u;
-static int ep = 0;
-static int d1 = 0, d2 = 0, dl = 0, dcx = 0, dcy = 0;
-static int td1 = 0, td2 = 0, tdl = 0, tdcx = 0, tdcy = 0;
+// the solar wind's pressure, which squeezes and feeds the ovals for half a minute at a time
+static int swq = 0, tsw = 0, swn = 0;
+static uint32_t nextSw = 0u;
+// the gusts
 static uint32_t gT = 0u, nextG = 0u, firstG = 0u;
-static int gOn = 0, gAmp = 0;
+static int gOn = 0, gAmp = 0, gn = 0;
 // per frame, from update
 static int ox = 0, oy = 0, oz = 0, sx = 0, sy = 0, sz = 0;
 static int mx = 0, my = 0, mz = 0, m1x = 0, m1y = 0, m1z = 0, m2x = 0, m2y = 0, m2z = 0;
@@ -295,19 +309,19 @@ static int dxv = 0, dyv = 0, dzv = 0, dm = 0, dd = 0, dm1 = 0, dm2 = 0;
 static int cx8 = 256, cy8 = 512;
 constexpr int IR = 4854;  // 2^20 / 216: the globe is 27 LEDs in radius
 static int kzx = 0, kzy = 0, iso = 0, rlit = 0;
-static int pw = 256, uaq = 680, bwq = 520;
+static int pw = 256, pg = 256, uaq = 1200, bwq = 500;
 constexpr int UASH = 50;
 static int bd[128];
+static int gl0 = 0, gl1 = 0;
 
-static void pickEpoch() {
-  const uint32_t h = hashv(ep, 77, seedv);
-  td1 = ((int)(h & 255u) - 128) * 24;          // the view's latitude, about +-4 degrees
-  td2 = ((int)((h >> 8) & 255u) - 128) * 32;   // the roll, about +-6
-  tdl = ((int)((h >> 16) & 255u) - 128) * 40;  // the Sun's bearing, about +-7
-  const uint32_t h2 = hashv(ep, 78, seedv);
-  tdcx = (int)(h2 & 255u) - 128;  // where the globe sits in the frame
-  tdcy = (int)((h2 >> 8) & 255u) - 128;
+static void pickWind() {
+  const uint32_t h = hashv(swn, 91, seedv);
+  tsw = (int)(h & 511u) - 256;
 }
+
+// a slow sine for the camera's drift, with a period in ms of 2^32 / k and a phase n, set so that
+// 34 s into the clock, where a start lands, the rings open toward the camera (Q14)
+static inline int drift(uint32_t t, uint32_t k, uint32_t n) { return SIN[((k * t + n) >> 22) & 1023u]; }
 
 void setup() {
   if (!ZT) {
@@ -327,19 +341,17 @@ void setup() {
   first = true;
   tr = 0u;
   k1s = k2s = k3s = k4s = 0;
-  nextEp = 0u;
-  ep = 0;
-  d1 = d2 = dl = dcx = dcy = 0;
-  td1 = td2 = tdl = tdcx = tdcy = 0;
+  swq = tsw = swn = 0;
+  nextSw = 0u;
   gT = nextG = 0u;
-  gOn = gAmp = 0;
+  gOn = gAmp = gn = 0;
   for (int i = 0; i < 128; i++) bd[i] = 0;
   built = true;
 }
 
 void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 0, &dipoleK, -1.0f, 1.0f, 2.0f / 48.0f);
-  PFParams::apply(input, 1, &offsetK, 0.0f, 4.0f, 4.0f / 48.0f);
+  PFParams::apply(input, 1, &aspectK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &stormK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &seasonK, -1.0f, 1.0f, 2.0f / 48.0f);
   if (!built || !ZT) return;
@@ -352,7 +364,7 @@ void update(float dt, const InputFrame& input) {
   const int ms = (int)msu;
   const uint32_t t = tms;
   const int t1 = PFMath::ifloor(dipoleK * 4096.0f);
-  const int t2 = PFMath::ifloor(offsetK * 1024.0f);
+  const int t2 = PFMath::ifloor(aspectK * 1024.0f);
   const int t3 = PFMath::ifloor(stormK * 4096.0f);
   const int t4 = PFMath::ifloor(seasonK * 4096.0f);
   if (first) {
@@ -361,33 +373,31 @@ void update(float dt, const InputFrame& input) {
     k2s = t2;
     k3s = t3;
     k4s = t4;
-    nextEp = t + 4000u;
-    pickEpoch();
-    d1 = td1;
-    d2 = td2;
-    dl = tdl;
-    dcx = tdcx * 16;
-    dcy = tdcy * 16;
     nextG = t + firstG;
+    pickWind();
+    swq = tsw * 256;
+    nextSw = t + 18000u + (hashv(swn, 92, seedv) % 22000u);
   } else {
     k1s += ((t1 - k1s) * ms) / 300;
     k2s += ((t2 - k2s) * ms) / 300;
     k3s += ((t3 - k3s) * ms) / 300;
     k4s += ((t4 - k4s) * ms) / 300;
-    d1 += ((td1 - d1) * ms) / 4000;
-    d2 += ((td2 - d2) * ms) / 4000;
-    dl += ((tdl - dl) * ms) / 4000;
-    dcx += ((tdcx * 16 - dcx) * ms) / 4000;
-    dcy += ((tdcy * 16 - dcy) * ms) / 4000;
+    swq += ((tsw * 256 - swq) * ms) / 6000;
   }
-  if ((int32_t)(t - nextEp) >= 0) {
-    ep++;
-    pickEpoch();
-    nextEp = t + 7000u + (hashv(ep, 79, seedv) % 7000u);
+  if ((int32_t)(t - nextSw) >= 0) {
+    swn++;
+    pickWind();
+    nextSw = t + 18000u + (hashv(swn, 92, seedv) % 22000u);
   }
+  // the spacecraft drifts, each sine on a period chosen so that one, two, three and four turns later
+  // the view has moved away from where it was
+  const int d1 = (drift(t, 62246u, 0x9c1ad920u) * 7680) >> 14;   // the view's latitude, about +-10 degrees, 69 s
+  const int d2 = (drift(t, 29620u, 0xc3f92dc0u) * 9216) >> 14;   // the roll, about +-13, 145 s
+  const int dl = (drift(t, 18921u, 0xd9a7ceb0u) * 14080) >> 14;  // the Sun's bearing, about +-19, 227 s
   // a gust of solar wind reaches the planet now and then, more often when it blows hard
   if ((int32_t)(t - nextG) >= 0) {
-    const uint32_t h = hashv(ep, 83, seedv + (int)(t & 0xffffu));
+    gn++;
+    const uint32_t h = hashv(gn, 83, seedv);
     gOn = 1;
     gT = t;
     gAmp = 170 + (int)(h & 127u);
@@ -408,7 +418,10 @@ void update(float dt, const InputFrame& input) {
   }
 
   // the view: the spin axis points to the upper left and a little toward the camera
-  const int eps = 17476 + d1;  // the camera's latitude over the equator, 24 degrees
+  // the camera's latitude over the ring plane: 24 degrees at 2, 6 at 0 (the rings nearly edge on), 62 at 4
+  const int eb = k2s < 2048 ? 4369 + ((k2s * 13107) >> 11) : 17476 + (((k2s - 2048) * 27671) >> 11);
+  int eps = eb + ((d1 * (eb < 17476 ? eb : 17476)) >> 14);  // the wander narrows as the rings close
+  if (eps < 3641) eps = 3641;  // 5 degrees, where the ring plane's slope still fits 32 bits
   const int rol = 7282 + d2;   // the axis's roll from the horizontal, 10 degrees
   const int se = sinA(eps);
   const int ce = cosA(eps);
@@ -437,7 +450,7 @@ void update(float dt, const InputFrame& input) {
   sy = (cb * uy + sb * oy) >> 14;
   sz = (cb * uz + sb * oz) >> 14;
   // the interior turns once in 56 s, and with it the magnet
-  const int psi = (int)((KROT * t) >> 14);
+  const int psi = (int)((KROT * t) >> 14) + 84259;
   const int sp = sinA(psi);
   const int cp = cosA(psi);
   const int b1x = (cp * e1x + sp * e2x) >> 14;
@@ -459,8 +472,9 @@ void update(float dt, const InputFrame& input) {
   m2x = b2x;
   m2y = b2y;
   m2z = b2z;
-  // the magnet's centre, mostly up the spin axis toward the near pole: 0.31 radii at 2, 0.55 at 4 (Q14)
-  const int dq = k2s <= 2048 ? (k2s * 2540) >> 10 : 5079 + (((k2s - 2048) * 1966) >> 10);
+  // the magnet's centre, 0.31 radii from the middle and mostly up the spin axis toward the near pole (Q14)
+  // at 0; none at -1, 0.55 at 1
+  const int dq = k1s < 0 ? 5079 + ((k1s * 5079) >> 12) : 5079 + ((k1s * 3932) >> 12);
   dxv = (dq * ((4096 * b1x - 3277 * b2x + 15516 * ox) >> 14)) >> 14;
   dyv = (dq * ((4096 * b1y - 3277 * b2y + 15516 * oy) >> 14)) >> 14;
   dzv = (dq * ((4096 * b1z - 3277 * b2z + 15516 * oz) >> 14)) >> 14;
@@ -469,8 +483,8 @@ void update(float dt, const InputFrame& input) {
   dm2 = (dxv * m2x + dyv * m2y + dzv * m2z) >> 16;
   dd = (dxv * dxv + dyv * dyv + dzv * dzv) >> 16;
   // the frame: the globe 27 LEDs in radius, wandering a little
-  cx8 = 256 + ((dcx * 16) >> 11);
-  cy8 = 512 + ((dcy * 24) >> 11);
+  cx8 = 256 + ((drift(t, 62246u, 0x81dad920u) * 40) >> 14);  // 69 s, a tenth of a turn behind the latitude
+  cy8 = 512 + ((drift(t, 30461u, 0xc244de70u) * 56) >> 14);  // 141 s
   // the ring plane: how far in front of the picture plane it lies at each point (Q14), and how it is lit
   kzx = -((ox * 16384) / oz);
   kzy = -((oy * 16384) / oz);
@@ -482,14 +496,18 @@ void update(float dt, const InputFrame& input) {
   // the rings' shadow on the globe: the distance along the sunbeam to the ring plane is -sin(latitude) / so
   iso = aso < 984 ? 0 : 268435456 / so;
   // the solar wind: how bright the ovals are, how far from the magnetic pole they sit and how wide
-  int p = k3s < 0 ? 256 + ((k3s * 166) >> 12) : 256 + ((k3s * 214) >> 12);
+  int p = k3s < 0 ? 256 + ((k3s * 200) >> 12) : 256 + ((k3s * 300) >> 12);
   const int wv = 256 + (SIN[((116080u * t) >> 22) & 1023u] >> 8) + (SIN[((181193u * t) >> 22) & 1023u] >> 9);
   p = (p * wv) >> 8;
   p = (p * (256 + ((env * 330) >> 8))) >> 8;
+  const int sw = swq >> 8;
+  p = (p * (256 + ((sw * 120) >> 8))) >> 8;
   pw = p;
-  const int ua = k3s < 0 ? 680 + ((k3s * 164) >> 12) : 680 + ((k3s * 184) >> 12);
+  pg = 128 + (p >> 1);  // the cap's glow rises half as much
+  int ua = k3s < 0 ? 1200 + ((k3s * 450) >> 12) : 1200 + ((k3s * 500) >> 12);
+  ua = (ua * (256 + ((sw * 80) >> 8))) >> 8;
   uaq = ua + ((ua * env) >> 10);
-  bwq = 520 - ((env * 180) >> 8);
+  bwq = 500 - ((k3s * 160) >> 12) - ((env * 160) >> 8) - ((sw * 70) >> 8);
   // the beads along each oval: slow lumps that come and go, a fast shimmer, and bright patches that run round
   const uint32_t g1 = t / 1100u;
   const int f1 = (int)(((t - g1 * 1100u) * 256u) / 1100u);
@@ -518,15 +536,21 @@ void update(float dt, const InputFrame& input) {
       const int wph = o == 0 ? (c * 48 - run0) & 1023 : (c * 48 + run1) & 1023;
       int w = SIN[wph];
       w = w > 0 ? (w * w) >> 20 : 0;  // 0 to 256
-      bd[o * 64 + c] = 40 + ((((n1 * n1) >> 8) * 210) >> 8) + (((n2 - 128) * 32) >> 8) + ((w * ramp2) >> 8);
+      bd[o * 64 + c] = 64 + ((((n1 * n1) >> 8) * 210) >> 8) + (((n2 - 128) * 32) >> 8) + ((w * ramp2) >> 8);
     }
+    // the polar cap's glow follows the oval's mean
+    int sum = 0;
+    for (int c = 0; c < 64; c++) sum += bd[o * 64 + c];
+    if (o == 0) gl0 = sum >> 6;
+    else gl1 = sum >> 6;
   }
 }
 
 // the aurora at a point of the cloud tops (Q12), with the cosine of the Sun's zenith angle there (Q12)
-static inline int aur(int X, int Y, int Z, int mu0) {
-  const int pm = (X * mx + Y * my + Z * mz) >> 14;
-  const int pd = (X * dxv + Y * dyv + Z * dzv) >> 14;
+// pxy and dxy are X and Y's part of the products with the magnetic axis and the magnet's centre
+static inline __attribute__((always_inline)) int aur(int X, int Y, int Z, int mu0, int pxy, int dxy) {
+  const int pm = (pxy + Z * mz) >> 14;
+  const int pd = (dxy + Z * dzv) >> 14;
   int r2 = 4096 - 2 * pd + dd;
   r2 = r2 < 256 ? 256 : r2 > 10239 ? 10239 : r2;
   const int c = pm - dm;
@@ -536,21 +560,29 @@ static inline int aur(int X, int Y, int Z, int mu0) {
   const int uo = uaq - ((((uaq * mu0) >> 12) * UASH) >> 8);  // nearer the magnetic pole on the day side
   const int k = 256 + (((u - uo) * bwq) >> 12);
   if (k < 0 || k > 511) return 0;
-  int a = AUB[k];
+  int a = (((AUG[k] * (c >= 0 ? gl0 : gl1)) >> 8) * pg) >> 8;
+  const int ab = AUB[k];
+  if (ab >= 96) {
+    // the band is beaded along the oval: which bead is the angle round the magnetic axis
+    const int q1 = ((X * m1x + Y * m1y + Z * m1z) >> 14) - dm1;
+    const int q2 = ((X * m2x + Y * m2y + Z * m2z) >> 14) - dm2;
+    const int ph = atan2q(q2, q1);
+    const int o = c >= 0 ? 0 : 64;
+    const int ci = ph >> 6;
+    const int cf = ph & 63;
+    const int v0 = bd[o + ci];
+    const int v1 = bd[o + ((ci + 1) & 63)];
+    a += (((ab * (v0 + (((v1 - v0) * cf) >> 6))) >> 8) * pw) >> 8;
+  } else if (ab > 0) {
+    a += (((ab * (c >= 0 ? gl0 : gl1)) >> 8) * pw) >> 8;  // the faint tail takes the oval's mean
+  }
   if (a == 0) return 0;
-  const int q1 = ((X * m1x + Y * m1y + Z * m1z) >> 14) - dm1;
-  const int q2 = ((X * m2x + Y * m2y + Z * m2z) >> 14) - dm2;
-  const int ph = atan2q(q2, q1);
-  const int o = c >= 0 ? 0 : 64;
-  const int ci = ph >> 6;
-  const int cf = ph & 63;
-  const int v0 = bd[o + ci];
-  const int v1 = bd[o + ((ci + 1) & 63)];
-  const int bv = v0 + (((v1 - v0) * cf) >> 6);
-  a = (a * bv) >> 8;
-  a = (a * BRF[r2 >> 6]) >> 8;
-  return (a * pw) >> 8;
+  return (a * BRF[r2 >> 6]) >> 8;
 }
+
+// each column's offset from the globe's centre (Q12) and its products with the frame's vectors,
+// filled once a frame
+static int XQ[64], XQ2[64], XK[64], XS[64], XO[64], XM[64], XD[64];
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
@@ -558,34 +590,51 @@ void draw() {
     PFCanvas::present();
     return;
   }
+  for (int x = 0; x < W; x++) {
+    const int Xq = ((x * 8 + 4 - cx8) * IR) >> 8;
+    XQ[x] = Xq;
+    XQ2[x] = Xq * Xq;
+    XK[x] = Xq * kzx;
+    XS[x] = Xq * sx;
+    XO[x] = Xq * ox;
+    XM[x] = Xq * mx;
+    XD[x] = Xq * dxv;
+  }
   for (int y = 0; y < H; y++) {
     const int Yq = ((cy8 - (y * 8 + 4)) * IR) >> 8;
     const int ay = Yq < 0 ? -Yq : Yq;
     if (ay > 8700) continue;  // past the rings and the globe a row is dark; setFrame() cleared it
     const int Y2 = Yq * Yq;
     const int yz = Yq * kzy;
+    const int ys = Yq * sy;
+    const int yo = Yq * oy;
+    const int ym = Yq * my;
+    const int yd = Yq * dyv;
     for (int x = 0; x < W; x++) {
-      const int Xq = ((x * 8 + 4 - cx8) * IR) >> 8;
-      const int rho2 = Xq * Xq + Y2;
+      const int Xq = XQ[x];
+      const int rho2 = XQ2[x] + Y2;
       // where the line of sight crosses the ring plane, and how far out
-      const int zr = (Xq * kzx + yz) >> 14;
-      const int rr = rho2 + zr * zr;
+      const int zr = (XK[x] + yz) >> 14;
+      int rr = 0;
       int ring = 0;
-      if (rr >= RQ0 && rr < RTOP) ring = RT[(rr - RQ0) >> 15];
+      if (zr > -8700 && zr < 8700) {
+        rr = rho2 + zr * zr;
+        if (rr >= RQ0 && rr < RTOP) ring = RT[(rr - RQ0) >> 15];
+      }
       int r = 0;
       int g = 0;
       int b = 0;
       int Z = -1;
       if (rho2 < ONE) {
         Z = ZT[rho2 >> 13];
-        const int mu = (Xq * sx + Yq * sy + Z * sz) >> 14;  // the Sun's height, Q12
+        const int mu = (XS[x] + ys + Z * sz) >> 14;  // the Sun's height, Q12
         int mi = mu >> 4;
         mi = mi < -256 ? -256 : mi > 256 ? 256 : mi;
         mi += 256;
         const int zi = Z >> 4;
         int dv = 0;
         if (mi > 210) {
-          const int sl = (Xq * ox + Yq * oy + Z * oz) >> 14;  // the sine of the latitude, Q12
+          const int sl = (XO[x] + yo + Z * oz) >> 14;  // the sine of the latitude, Q12
           dv = (SUNF[mi] * LMB[zi]) >> 8;
           dv = (dv * ALB[(sl >> 4) + 256]) >> 8;
           if (iso != 0) {
@@ -605,11 +654,10 @@ void draw() {
           g = (int)((d >> 8) & 255u);
           b = (int)(d >> 16);
         }
-        int a = aur(Xq, Yq, Z, mu);
+        int a = aur(Xq, Yq, Z, mu, XM[x] + ym, XD[x] + yd);
         if (a > 0) {
           a = (a * SLT[zi]) >> 8;
-          a = a > 255 ? 255 : a;
-          const uint32_t c = ACOL[a];
+          const uint32_t c = ACOL[TONE[a > 1023 ? 1023 : a]];
           r += (int)(c & 255u);
           g += (int)((c >> 8) & 255u);
           b += (int)(c >> 16);
@@ -621,11 +669,10 @@ void draw() {
         const int Xl = (Xq * iv) >> 12;
         const int Yl = (Yq * iv) >> 12;
         const int mu = (Xl * sx + Yl * sy) >> 14;
-        int a = aur(Xl, Yl, 0, mu);
+        int a = aur(Xl, Yl, 0, mu, Xl * mx + Yl * my, Xl * dxv + Yl * dyv);
         if (a > 0) {
           a = (a * HGT[hi] * 3) >> 9;
-          a = a > 255 ? 255 : a;
-          const uint32_t c = ACOL[a];
+          const uint32_t c = ACOL[TONE[a > 1023 ? 1023 : a]];
           r = (int)(c & 255u);
           g = (int)((c >> 8) & 255u);
           b = (int)(c >> 16);
@@ -643,7 +690,7 @@ void draw() {
       if (ring > 0 && (Z < 0 || zr > Z)) {
         // the rings, where the globe does not hide them; the near side darkens the globe it crosses
         int lit = rlit;
-        const int ps = (Xq * sx + Yq * sy + zr * sz) >> 14;
+        const int ps = (XS[x] + ys + zr * sz) >> 14;
         if (ps < 0) {
           const int pp = rr - ps * ps;
           if (pp < ONE) {
