@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Methane Cirrus
 // Author:  patternflow-lab
-// Lineage: the narrow-angle frames Voyager 2 took of Neptune on 25 August 1989, two hours before its closest approach, in which bright cloud streaks near 27 degrees north cast shadows on the blue deck below them and so gave their height, about 50 km (from memory, not checked); the streaks here are about five times that high so the shadows clear them on a globe 168 LEDs across, and the rotation is one turn in 340 seconds; the shadow is the Sun's ray through each point of a streak followed down to the deck, and a streak stays lit until the Sun's ray to it grazes the globe, a distance past the terminator that grows as the square root of its height; the red of the last light is this pattern's guess from Rayleigh scattering along a grazing path; original, pattern round 411
+// Lineage: the narrow-angle frames Voyager 2 took of Neptune on 25 August 1989, two hours before its closest approach, in which bright cloud streaks near 27 degrees north cast shadows on the blue deck below them and so gave their height, about 50 km (from memory, not checked); the streaks here are about seven times that high so the shadows clear them on a globe 168 LEDs across, and the rotation is one turn in 340 seconds; the shadow is the Sun's ray through each point of a streak followed down to the deck, and a streak stays lit until the Sun's ray to it grazes the globe, a distance past the terminator that grows as the square root of its height; the red of the last light is this pattern's guess from Rayleigh scattering along a grazing path; original, pattern round 411
 // Twin:    incoming/pattern-study/patterns/methane-cirrus.js (the JavaScript is the source of truth)
 //
 // The device's copy of Methane Cirrus, in the form Pattern Lab's C++ export
@@ -466,8 +466,8 @@ void update(float dt, const InputFrame& input) {
     gy1[k] = gy + ext;
     if (gx1[k] < 0 || gx0[k] >= W || gy1[k] < 0 || gy0[k] >= H) gon[k] = 0;
   }
-  // Loft 1 is 0.0055 of the radius, Q16
-  loft = (k2s * 360) >> 10;
+  // Loft 1 is 0.0075 of the radius, Q16
+  loft = (k2s * 490) >> 10;
   // how much cirrus: a tenth of the streaks at the least, three quarters at the opening, all of them at the most
   const int k3q = k3s;
   dens = 200 + (k3q < 0 ? (k3q * 172) >> 12 : (k3q * 98) >> 12);
@@ -610,7 +610,8 @@ static void streaks(int what, int slice) {
       prev = near;
     }
     if (segs == 0) continue;
-    const int rows = swid[i];
+    // past the opening's amount the streaks thicken as well: at the most every one has a row more
+    const int rows = swid[i] + (srank[i] < (dens - 200) * 3 ? 1 : 0);
     const int tilt = stilt[i];
     const int mea = smea[i];
     const int mk = smk[i];
