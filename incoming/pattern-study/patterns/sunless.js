@@ -1,20 +1,20 @@
 // ===== Patternflow pattern =====
 // Title:   Sunless
 // Family:  nearlamp
-// Idea:    An icy planet adrift between the stars with no sun of its own, lit only by a molten moon that circles it at two of its radii: because the lamp is that close, it lights a cap smaller than half the globe, bright as a lamp held to a ball under the moon and falling off fast toward a horizon ring, the grooves and craters of the ice catch the light where it rakes, the cap slides round the globe as the moon swings in front of it, beside it and behind it, the moon's own glowing cloud shows the dark globe in silhouette as it passes behind, its far orbit bends with a slow wobble, and now and then a lava fountain flares on the moon and the whole cap blooms white.
+// Idea:    An icy planet adrift between the stars with no sun of its own, lit only by a molten moon that circles it at two of its radii: because the lamp is that close it lights a cap smaller than half the globe, bright under the moon and falling off fast toward a horizon ring, the grooves and craters of the ice catch the light where it rakes, and the cap slides round the globe as the moon swings over it, in front of it and behind it; on the night side the moon still shows, because the oxygen it knocks off the ice glows green round the limb, the planet's field rings the pole with an aurora that has a bright spot where the moon's own field line comes down, and the gas the moon loses lies along its orbit as a faint red ring in clouds the field sweeps round; now and then a lava lake founders or a fountain flares, the cap blooms and a few seconds later the aurora storms.
 // Author:  patternflow-lab
 // Date:    2026-12-11
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: free-floating planets that keep warm under thick hydrogen (Stevenson, 1999, from memory) and the moons a planet can carry out of its system with it; Io's tidal heating, kept up by an orbit Europa forces eccentric, and its lava fountains (Peale, Cassen and Reynolds, 1979, from memory); a point lamp's light falling as the cosine over the distance squared, which leaves a cap of half-angle acos(R/d) lit; Ganymede's grooved and cratered ice for the ground (from memory); the planet, its moon and their numbers are invented: the moon 0.165 of the planet across at 1.5 to 2.9 radii, an orbit pressed into 26 seconds at 2 radii, the moon's crust near 1300 K; original, pattern round 421
+// Lineage: free-floating planets that keep warm under hydrogen (Stevenson, 1999, from memory) and the moons a planet can carry out of its system with it; Io's tidal heating, kept up by an orbit Europa forces eccentric (Peale, Cassen and Reynolds, 1979, from memory), its lava fountains and the lava lake of Loki Patera that founders and brightens every year or so (from memory); the spot Io's field line lights in Jupiter's aurora (Connerney and others, 1993, from memory) and the torus of gas Io leaves along its orbit (Voyager, 1979, from memory); a point lamp's light falling as the cosine over the distance squared, which leaves a cap of half-angle acos(R/d) lit; Ganymede's bright grooved ice and dark old regions for the ground (from memory); the planet, its moon and their numbers are invented: the moon 0.165 of the planet across at 1.4 to 2.9 radii, an orbit pressed into 26 seconds at 2 radii, the moon's crust near 1300 K, a field 14 degrees off the spin axis, and the gas glowing in oxygen's red line because no sun lights it; original, pattern round 421
 // Round:   421
 // ===============================
 // @matrix 64x128
 // @knobs Reach=-1..1, Incline=0..4, Tides=-1..1, Haze=-1..1
 //
-// Knob 1: Reach. How far out the moon circles. At -1 it is 1.5 radii from the planet's centre, the lit cap is a small hot spot 48 degrees across under it and the moon goes round in 17 seconds; at 0 it is 2 radii out, the cap reaches 60 degrees and an orbit takes 26 seconds; at 1 it is 2.9 radii out, nearly half the globe is lit, softly, and the moon sweeps the top and bottom of the panel every 45 seconds.
-// Knob 2: Tilt. How open the moon's orbit is to you. At 0 it is edge on and the moon crosses the middle of the globe in front, then disappears behind it; at 2 it is 22 degrees open and the crossings run across one side; at 4 it is 44 degrees open, the moon passes wide of the globe and out past the panel's sides, and the lit cap wheels round the rim.
-// Knob 3: Tides. How eccentric the moon's orbit is, and so how hard the planet's pull kneads it. At -1 the orbit is round, the moon is a calm dark red and its light is steady; at 0 the orbit is 0.12 eccentric, the moon swoops in and out and fountains flare every ten seconds or so; at 1 it is as eccentric as it can be without grazing the planet, the moon burns yellow, the light swells at every close pass and fountains go up every few seconds.
-// Knob 4: Haze. How much hydrogen haze the planet holds. At -1 it is airless, the cap ends sharp and the grooves stand out to its edge; at 0 a thin haze softens the edge and rims the lit side; at 1 the haze carries the light well past the horizon, veils the ground and lights a ring round the globe when the moon is behind it.
+// Knob 1: Reach. How far out the moon circles. At -1 it is 1.4 radii from the planet's centre and goes round in 15 seconds, the planet kneads it so hard that it burns yellow, and it lights a hot cap 89 degrees across; at 0 it is 2 radii out, the cap is 120 degrees across and an orbit takes 26 seconds; at 1 it is 2.9 radii out, the moon cools to a dull red, a soft cap reaches 140 degrees, an orbit takes 45 seconds and the ends of the gas ring leave the panel.
+// Knob 2: Incline. How the moon's orbit lies across the sky. At 2 it runs over the planet's poles, so the moon rises over the top of the globe, crosses in front of it and passes behind; at 0 and 4 the orbit's line leans 50 degrees to one side or the other, the moon swings out past the panel's edges and the cap sweeps the globe on a slant.
+// Knob 3: Tides. How eccentric the moon's orbit is, and so how hard the planet kneads it. At -1 the orbit is round, the moon is a calm dark red and its light swells only when a lava lake founders; at 0 it is 0.12 eccentric, the moon swoops in and out and fountains flare every ten seconds or so; at 1 it is as eccentric as it can be without grazing the planet, the moon burns pale yellow, the light swells at every close pass and fountains go up every few seconds.
+// Knob 4: Haze. How much haze the planet holds. At -1 there is none, the cap ends sharp and the grooves stand out to its edge; at 0 a thin haze softens the edge and rims the lit side; at 1 the haze carries the light well past the horizon, veils the ground and lights a ring round the globe when the moon is behind it. The green airglow and the aurora stay at every setting.
 
 const W = 64;
 const H = 128;
@@ -1031,7 +1031,7 @@ export function update(dt, input, params) {
     }
     s.fA = 2048 + (heat >> 1) + (s.sub >> 2);
   }
-  // the gas ring, a circle of the orbit's size in its plane, 0.08 of that thick. Where you look across the ring's
+  // the gas ring, a circle of the orbit's size in its plane, 0.06 of that thick. Where you look across the ring's
   // plane you cross it in a band; the band is narrow and bright at the two ends, where you look along it
   {
     const a = o[6];
@@ -1047,11 +1047,11 @@ export function update(dt, input, params) {
     s.giha = (16777216 / (2 * a)) | 0;
     s.gia = (16777216 / a) | 0;
     s.gcot = ((V[2] * V[2]) / ((Nz * Nz) >> 12)) | 0;
-    const sig = (a * 328) >> 12;
+    const sig = (a * 246) >> 12;
     s.gisig = (262144 / sig) | 0;
     // past four widths at the widest, nothing
     s.gcut = (((2 * a) >> 6) * ((sig * 4 * 3) >> 6)) >> 0;
-    s.gAmp = ((((1843 * 1024) / aNz) | 0) * 8192 / a) | 0;
+    s.gAmp = ((((3300 * 1024) / aNz) | 0) * 8192 / a) | 0;
     s.gmu = c12(o[4]);
     s.gmv = s12(o[4]);
     const ps = (s.rot << 3) & 262143;
