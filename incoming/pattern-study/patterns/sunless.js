@@ -35,6 +35,11 @@ const KAG = [33554, 21474, 13421]; // the airglow's patches drift over 128, 200 
 const AX = [-825, 3711, 1526];
 const E1 = [4012, 763, 314];
 const E2 = [0, 1557, -3788];
+// the planet's field: its north pole 14 degrees off the spin axis, cos and sin, Q12
+const CB = 3974;
+const SB = 991;
+const KC3 = 116080; // the aurora's rays drift round one way over 37 s
+const KC5 = 72796; // and the finer ones the other way over 59 s
 // CORDIC: atan(2^-i) in 1/262144 of a turn
 const ATN = [32768, 19344, 10221, 5188, 2604, 1303, 652, 326, 163, 81, 41, 20, 10, 5, 3, 1];
 
@@ -207,6 +212,61 @@ for (let i = 0; i < 64; i++) {
   TLU[i] = (LUA[j] * (10 - f) + LUA[j1] * f) / 10 | 0;
 }
 
+// exp(-u) by 1 / (1 + u + u^2 / 2 + u^3 / 6) for u up to 2 or so, Q12 in and out
+function expn(u) {
+  const u2 = (u * u) >> 12;
+  const u3 = (u2 * u) >> 12;
+  return Math.floor(16777216 / (4096 + u + (u2 >> 1) + ((u3 * 683) >> 12)));
+}
+// a bell, exp(-x^2 / 2) out of 256, x in 64ths to 4, taken as the fourth power of exp(-x^2 / 8)
+const GAU = new Int32Array(256);
+for (let i = 0; i < 256; i++) {
+  const e1 = expn((i * i) >> 3);
+  const e2 = (e1 * e1) >> 12;
+  GAU[i] = (((e2 * e2) >> 12) * 256) >> 12;
+}
+// the moon's footprint in the aurora by its distance squared (index i is 1024 i in Q24, 0.041 i LEDs squared): a core
+// 1.2 LEDs wide and a halo, out of 256, eased to nothing at 4.6 LEDs
+const SPT = new Int32Array(512);
+for (let i = 0; i < 512; i++) {
+  const e1 = expn((i * 29) >> 2);
+  const core = (e1 * e1) >> 12; // exp(-r^2 / 1.44)
+  const q = Math.floor(16777216 / (4096 + i * 42));
+  const halo = (q * q) >> 12; // (1 + r^2 / 4)^-2
+  const v = (core * 200 + halo * 56) >> 12;
+  SPT[i] = i > 384 ? (v * (512 - i)) >> 7 : v;
+}
+// how the aurora stands above the limb by height (index h >> 4): green to 1.5 LEDs, red to 3.3, out of 256
+const AUG = new Int32Array(64);
+const AUR = new Int32Array(64);
+for (let i = 0; i < 64; i++) {
+  const h = i * 16 + 8;
+  const ug = h < 240 ? 4096 - ((h * 4096) / 240 | 0) : 0;
+  const ur = h < 520 ? 4096 - ((h * 4096) / 520 | 0) : 0;
+  AUG[i] = (((ug * ug) >> 12) * 256) >> 12;
+  AUR[i] = (ur * 256) >> 12;
+}
+
+// the panel's columns and rows in planet radii from the globe's centre, Q12
+const GXT = new Int32Array(W);
+const GYT = new Int32Array(H);
+for (let x = 0; x < W; x++) GXT[x] = ((((x * 16 + 8) - CX) * 4096) / RQ) | 0;
+for (let y = 0; y < H; y++) GYT[y] = (((CY - (y * 16 + 8)) * 4096) / RQ) | 0;
+// one over the square root of w, for w from 1 to 8 in 128ths (index w >> 7), Q12
+const WI = new Int32Array(257);
+for (let i = 0; i <= 256; i++) {
+  const w = i < 32 ? 4096 : i * 128;
+  WI[i] = Math.floor(16777216 / isqrt(w * 4096));
+}
+// the gas ring brightest beside the moon, ((1 + cos) / 2)^6 by (cos + 4096) >> 5, Q12
+const RIB = new Int32Array(257);
+for (let i = 0; i <= 256; i++) {
+  const h = i * 16; // (1 + cos) / 2, Q12
+  const h2 = (h * h) >> 12;
+  const h3 = (h2 * h) >> 12;
+  RIB[i] = (h3 * h3) >> 12;
+}
+
 // the ground's colour by terrain, dark old ice to bright grooved ice and fresh ejecta, out of 256
 const ALR = new Int32Array(256);
 const ALG = new Int32Array(256);
@@ -255,7 +315,25 @@ function buildGround(s) {
       P[k] = v3[0];
       P[k + 1] = v3[1];
       P[k + 2] = v3[2];
-      ter[v * TW_ + u] = 40;
+      ter[v * TW_ + u] = 128;
+    }
+  }
+  // old dark terrain in wide patches, the rest pale: each patch a cap 30 to 55 degrees across with a ragged edge
+  const NR = 6;
+  for (let g = 0; g < NR; g++) {
+    const cv = [0, 0, 0];
+    unitVec(((rnd() & 8191) - 4096), rnd() & 262143, cv);
+    const h = rnd();
+    const cr = 3300 + (h & 511); // the cosine of its radius: 0.81 to 0.93
+    const rg = (h >>> 9) & 262143; // the edge's raggedness, as a phase
+    for (let i = 0; i < TW_ * TH_; i++) {
+      const dt = (P[i * 3] * cv[0] + P[i * 3 + 1] * cv[1] + P[i * 3 + 2] * cv[2]) >> 12;
+      if (dt < cr - 500) continue;
+      const wob = (sinA(P[i * 3] * 9 + rg) + sinA(P[i * 3 + 1] * 13 - rg) + sinA(P[i * 3 + 2] * 11 + (rg >> 1))) >> 6; // +-768
+      const e = dt - cr + (wob >> 2);
+      if (e <= -120) continue;
+      const tv = e >= 120 ? 30 : 128 - (((e + 120) * 98) / 240 | 0);
+      if (tv < ter[i]) ter[i] = tv;
     }
   }
   // broad lanes of young grooved ice along small circles, each scored with parallel ridges
@@ -368,6 +446,18 @@ function newState() {
     NX: null, NY: null, NZ: null, EX: null, EY: null, EZ: null, TX: null, TY: null, TZ: null,
     U0: null, VV: null, SL: null, AG: null, AZ: null,
     PAT: new Int32Array(256), // the airglow round the limb this frame, out of 256
+    // the aurora: the field's pole on the ground, the storm in it and the next one, all ms
+    mlon: 0, sub: 0, nextSub: 0, subDly: 0, c30: 0, c50: 0,
+    mp: new Int32Array(3), m1: new Int32Array(3), m2: new Int32Array(3), // the pole and two directions round it
+    cg: 0, cr: 0, gk: 0, rk: 0, aG: 0, aR: 0, isn: 0, cs3: 0, sn3: 0, cs5: 0, sn5: 0,
+    fN: new Int32Array(3), fS: new Int32Array(3), fA: 0, // the moon's footprints north and south
+    // the gas ring along the moon's orbit: how much gas, its plane, and per column the plane's terms
+    hc: new Int32Array(5), hs: new Int32Array(5), // the ring's gas round it, harmonics 0 to 4 in the planet's turning frame, Q16
+    rA: new Int32Array(5), rB: new Int32Array(5), // and as drawn this frame, Q12
+    gU0: 0, gU1: 0, gV2: 0, iNz: 0, ga2: 0, giha: 0, gia: 0, gcot: 0, gisig: 0, gcut: 0, gAmp: 0,
+    gmu: 0, gmv: 0, gsu: 0, gsv: 0, gy0: 0, gy1: 0,
+    NXG: new Int32Array(W), UXG: new Int32Array(W), VXG: new Int32Array(W),
+    gNy: 0, gUy: 0, gVy: 0,
     ag0: [0, 0, 0],
     // the haze, by knob
     hzk: -99999,
@@ -376,7 +466,7 @@ function newState() {
     HZV: new Int32Array(64), // haze along the view by slant
     HZR: new Int32Array(64), // haze of the ring by height
     // the lakes and fountains, in the moon's own frame (x toward the planet, z along its orbit's pole), Q12
-    lx: new Int32Array(NL), ly: new Int32Array(NL), lz: new Int32Array(NL), lph: new Int32Array(NL), lk: new Int32Array(NL),
+    lx: new Int32Array(NL), ly: new Int32Array(NL), lz: new Int32Array(NL), lT: new Int32Array(NL), lE: new Int32Array(NL), lD: new Int32Array(NL),
     eOn: new Uint8Array(NE), eAge: new Int32Array(NE), eLife: new Int32Array(NE), eAmp: new Int32Array(NE),
     ex: new Int32Array(NE), ey: new Int32Array(NE), ez: new Int32Array(NE),
     nextE: 0,
@@ -512,7 +602,8 @@ function buildHaze(s, k4) {
   // exp(-x) by quarters, Q12
   for (let i = 0; i < 64; i++) {
     const sl = i < 8 ? 8 : i; // slant in eighths
-    const x = (tau * sl) >> 3; // optical depth along the view, Q12
+    let x = (tau * sl) >> 3; // optical depth along the view, Q12, held at 4 where little is left to see
+    if (x > 16384) x = 16384;
     // exp(-x) ~ 1 / (1 + x + x^2/2 + x^3/6)
     const x2 = (x * x) >> 12;
     const x3 = (x2 * x) >> 12;
@@ -567,14 +658,18 @@ export function setup(params) {
   st.swy0 = rnd() & 262143;
   for (let i = 0; i < 3; i++) st.br0[i] = rnd() & 262143;
   for (let i = 0; i < 3; i++) st.ag0[i] = rnd() & 262143;
+  st.mlon = rnd() & 32767;
+  st.c30 = rnd() & 262143;
+  st.c50 = rnd() & 262143;
+  st.nextSub = 9000 + (rnd() & 16383);
   const v3 = [0, 0, 0];
   for (let i = 0; i < NL; i++) {
     unitVec((rnd() & 8191) - 4096, rnd() & 262143, v3);
     st.lx[i] = v3[0];
     st.ly[i] = v3[1];
     st.lz[i] = v3[2];
-    st.lph[i] = rnd() & 262143;
-    st.lk[i] = 60000 + (rnd() & 65535); // flicker, 2^32 / ms: 23 to 34 s
+    st.lT[i] = 2000 + (rnd() % 20000); // the first time its crust founders
+    st.lE[i] = -1;
   }
   // one fountain already up, so the moon opens alive
   spawnFountain(st, 0, false);
@@ -723,7 +818,10 @@ export function update(dt, input, params) {
         slot = i;
       }
     }
-    spawnFountain(s, slot, (rnd() % 6) === 0);
+    const great = (rnd() % 5) === 0;
+    spawnFountain(s, slot, great);
+    // a great fountain fills the moon's torus and a few seconds later the aurora storms
+    if (great && s.subDly <= 0) s.subDly = 2500 + (rnd() & 2047);
     const base = 14000 - ((heat * 10000) >> 12);
     s.nextE = ((base * (300 + (rnd() & 1023))) >> 10) + 600;
   }
@@ -731,6 +829,38 @@ export function update(dt, input, params) {
     if (!s.eOn[i]) continue;
     s.eAge[i] += ms;
     if (s.eAge[i] >= s.eLife[i]) s.eOn[i] = 0;
+  }
+  // the gas the moon loses into its ring: a little from the hot crust, most from the fountains, and it drains away
+  // over eight seconds
+  {
+    let dep = ((200 + (heat >> 3)) * ms) >> 8; // the crust's steady loss, Q16
+    for (let i = 0; i < NE; i++) {
+      if (!s.eOn[i]) continue;
+      const ag = s.eAge[i];
+      const u = 4096 - (((ag * 4096) / s.eLife[i]) | 0);
+      const fo = (s.eAmp[i] * u) >> 12;
+      dep += ((fo * ms) / 375) | 0;
+    }
+    // what it loses goes where the moon is, in the frame that turns with the planet: the planet's field catches the
+    // gas once it is charged and sweeps it round at the planet's own rate, so the moon laps its old clouds. Each
+    // spreads and fades, the fine detail first
+    const psi = (o[4] - (s.rot << 3)) & 262143;
+    for (let k = 0; k < 5; k++) {
+      const tau = k === 0 ? 20000 : 18000 - k * 2500;
+      s.hc[k] -= ((s.hc[k] * ms) / tau) | 0;
+      s.hs[k] -= ((s.hs[k] * ms) / tau) | 0;
+      const pk = (psi * k) & 262143;
+      s.hc[k] += (dep * c12(pk)) >> 12;
+      s.hs[k] += (dep * s12(pk)) >> 12;
+    }
+    // drawn with Fejer's weights, so one cloud stays a single smooth hump
+    s.rA[0] = s.hc[0] >> 4;
+    s.rB[0] = 0;
+    for (let k = 1; k < 5; k++) {
+      const fk = 2 * (5 - k); // 2 (1 - k / 5), in fifths
+      s.rA[k] = ((s.hc[k] >> 4) * fk) / 5 | 0;
+      s.rB[k] = ((s.hs[k] >> 4) * fk) / 5 | 0;
+    }
   }
 
   // light: the crust, the lakes, the fountains. Each is a colour times how much of it faces the planet
@@ -741,25 +871,54 @@ export function update(dt, input, params) {
   let Lb = (cl * TCB[ti]) >> 8;
   let Vl = cl;
   const tl = ti + 12;
-  const ll = (TLU[tl] * 1229) >> 12; // the lakes 0.3
-  Lr += (ll * TCR[tl]) >> 8;
-  Lg += (ll * TCG[tl]) >> 8;
-  Lb += (ll * TCB[tl]) >> 8;
-  Vl += ll;
   s.cR = TCR[ti];
   s.cG = (TCG[ti] * 230) >> 8;
   s.cB = (TCB[ti] * 160) >> 8;
+  // the lava lakes: each one's crust founders now and then, every 6 to 24 seconds, and the lake brightens for 4 to 9
+  // as the fresh lava shows, then crusts over again. Only the ones facing the planet light it
+  let lsum = 0;
+  let lvis = 0;
   for (let i = 0; i < NL; i++) {
-    const fl = sinA((Math.imul(t, s.lk[i]) >>> 14) + s.lph[i]);
+    if (s.lE[i] >= 0) {
+      s.lE[i] += ms;
+      if (s.lE[i] >= s.lD[i]) s.lE[i] = -1;
+    } else {
+      s.lT[i] -= ms;
+      if (s.lT[i] <= 0) {
+        s.lE[i] = 0;
+        s.lD[i] = 4000 + (rnd() % 5000);
+        s.lT[i] = 6000 + (rnd() % 18000);
+      }
+    }
+    const le = s.lE[i];
+    let env = 0;
+    if (le >= 0) {
+      if (le < 700) env = ((le * 4096) / 700) | 0;
+      else {
+        const u = 4096 - ((((le - 700) * 4096) / (s.lD[i] - 700)) | 0);
+        env = (u * u) >> 12;
+      }
+    }
+    const wl = 410 + ((env * 2867) >> 12); // 0.1 crusted to 0.8 at the overturn
+    const wp = s.lx[i] < -819 ? 0 : ((s.lx[i] + 819) * 3413) >> 12;
+    lsum += (wl * wp) >> 12;
     const j = i;
     s.scx[j] = (s.lx[i] * bx[0] + s.ly[i] * by[0] + s.lz[i] * bz[0]) >> 12;
     s.scy[j] = (s.lx[i] * bx[1] + s.ly[i] * by[1] + s.lz[i] * bz[1]) >> 12;
     s.scz[j] = (s.lx[i] * bx[2] + s.ly[i] * by[2] + s.lz[i] * bz[2]) >> 12;
-    s.scos[j] = 400 + ((fl + 16384) * 160 >> 15); // 0.1 to 0.14
-    s.sR[j] = TCR[tl];
-    s.sG[j] = (TCG[tl] * (400 + ((fl + 16384) >> 8))) >> 8;
-    s.sB[j] = (TCB[tl] * 400) >> 8;
+    const wv = s.scz[j] < -819 ? 0 : ((s.scz[j] + 819) * 3413) >> 12;
+    lvis += (wl * wv) >> 12;
+    s.scos[j] = 400 + ((env * 300) >> 12); // 0.1 to 0.17
+    const th = tl + ((env * 10) >> 12);
+    s.sR[j] = TCR[th];
+    s.sG[j] = (TCG[th] * (400 + ((env * 100) >> 12))) >> 8;
+    s.sB[j] = (TCB[th] * 400) >> 8;
   }
+  const ll = (((TLU[tl] * lsum) >> 12) * 4915) >> 12; // 0.3 when all are crusted, about 1 more for an overturn
+  Lr += (ll * TCR[tl]) >> 8;
+  Lg += (ll * TCG[tl]) >> 8;
+  Lb += (ll * TCB[tl]) >> 8;
+  Vl += (((TLU[tl] * lvis) >> 12) * 4915) >> 12;
   const te = ti + 35 > 63 ? 63 : ti + 35;
   for (let i = 0; i < NE; i++) {
     const j = NL + i;
@@ -793,9 +952,9 @@ export function update(dt, input, params) {
     Vl += (((TLU[te] * amp) >> 12) * wv) >> 12;
   }
   for (let j = 0; j < NL + NE; j++) s.sinv[j] = s.scos[j] > 0 ? (16777216 / s.scos[j]) | 0 : 0;
-  s.Lr = Lr;
-  s.Lg = Lg;
-  s.Lb = Lb;
+  s.Lr = Lr > 32767 ? 32767 : Lr;
+  s.Lg = Lg > 32767 ? 32767 : Lg;
+  s.Lb = Lb > 32767 ? 32767 : Lb;
 
   // the airglow's patches round the limb, drifting on their own clocks: 0.45 to 1
   {
@@ -808,6 +967,110 @@ export function update(dt, input, params) {
       s.PAT[i] = 166 + ((w * 40) >> 14);
     }
   }
+  // the aurora. The field is a dipole tilted 14 degrees off the spin axis and turning with the planet
+  {
+    const ph = ((s.mlon - s.rot) & 32767) << 3;
+    const cph = c12(ph);
+    const sph = s12(ph);
+    for (let i = 0; i < 3; i++) {
+      const qd = (cph * E1[i] + sph * E2[i]) >> 12;
+      s.mp[i] = (CB * AX[i] + SB * qd) >> 12;
+      s.m1[i] = (CB * qd - SB * AX[i]) >> 12;
+      s.m2[i] = (cph * E2[i] - sph * E1[i]) >> 12;
+    }
+    // storms: one every half minute to a minute and a quarter on their own, and after great fountains; each dies
+    // away over five seconds
+    s.sub -= ((s.sub * ms + 4999) / 5000) | 0;
+    if (s.sub < 0) s.sub = 0;
+    let onset = false;
+    s.nextSub -= ms;
+    if (s.nextSub <= 0) {
+      onset = true;
+      s.nextSub = 30000 + (rnd() % 45000);
+    }
+    if (s.subDly > 0) {
+      s.subDly -= ms;
+      if (s.subDly <= 0) onset = true;
+    }
+    if (onset) {
+      s.sub += 3000 + (rnd() & 2047);
+      if (s.sub > 6144) s.sub = 6144;
+    }
+    // the oval: green at 22 degrees from the pole, swelling out to 30 in a storm, with a dimmer red fringe 5 degrees
+    // nearer the pole
+    const ex = s.sub > 4096 ? 4096 : s.sub;
+    const thg = 16020 + ((ex * 5825) >> 12);
+    s.cg = c12(thg);
+    s.cr = c12(thg - 3641);
+    s.isn = (16777216 / s12(thg)) | 0;
+    s.gk = (262144 / (70 + ((ex * 50) >> 12))) | 0;
+    s.rk = 1638;
+    s.aG = 1229 + ((heat * 819) >> 12) + ((s.sub * 3) >> 2);
+    s.aR = (s.aG * 1434) >> 12;
+    const p3 = (Math.imul(t, KC3) >>> 14) + s.c30;
+    const p5 = s.c50 - (Math.imul(t, KC5) >>> 14);
+    s.cs3 = c12(p3);
+    s.sn3 = s12(p3);
+    s.cs5 = c12(p5);
+    s.sn5 = s12(p5);
+    // the moon's footprint, where its field line comes down: at its magnetic longitude, as far from the pole as
+    // sin^2 = cos^2 of its latitude over its distance
+    const mh = [-bx[0], -bx[1], -bx[2]];
+    const mc = (mh[0] * s.mp[0] + mh[1] * s.mp[1] + mh[2] * s.mp[2]) >> 12;
+    const qv = [mh[0] - ((mc * s.mp[0]) >> 12), mh[1] - ((mc * s.mp[1]) >> 12), mh[2] - ((mc * s.mp[2]) >> 12)];
+    const ql = isqrt(qv[0] * qv[0] + qv[1] * qv[1] + qv[2] * qv[2]);
+    const qh = [0, 0, 0];
+    for (let i = 0; i < 3; i++) qh[i] = ql < 64 ? s.m1[i] : ((qv[i] * 4096) / ql) | 0;
+    const sir = isqrt(((16777216 / r) | 0) * 4096); // 1 / sqrt(r), Q12
+    let sf = (ql * sir) >> 12;
+    if (sf > 4096) sf = 4096;
+    const cf = isqrt(16777216 - sf * sf);
+    for (let i = 0; i < 3; i++) {
+      s.fN[i] = (cf * s.mp[i] + sf * qh[i]) >> 12;
+      s.fS[i] = (sf * qh[i] - cf * s.mp[i]) >> 12;
+    }
+    s.fA = 2048 + (heat >> 1) + (s.sub >> 2);
+  }
+  // the gas ring, a circle of the orbit's size in its plane, 0.08 of that thick. Where you look across the ring's
+  // plane you cross it in a band; the band is narrow and bright at the two ends, where you look along it
+  {
+    const a = o[6];
+    const Nx = (U[1] * V[2] - U[2] * V[1]) >> 12;
+    const Ny = (U[2] * V[0] - U[0] * V[2]) >> 12;
+    const Nz = (U[0] * V[1] - U[1] * V[0]) >> 12; // minus the sine of the orbit's opening, never near 0
+    const aNz = Nz < 0 ? -Nz : Nz;
+    s.iNz = (16777216 / Nz) | 0;
+    s.gU0 = U[0];
+    s.gU1 = U[1];
+    s.gV2 = V[2];
+    s.ga2 = (a * a) >> 12;
+    s.giha = (16777216 / (2 * a)) | 0;
+    s.gia = (16777216 / a) | 0;
+    s.gcot = ((V[2] * V[2]) / ((Nz * Nz) >> 12)) | 0;
+    const sig = (a * 328) >> 12;
+    s.gisig = (262144 / sig) | 0;
+    // past four widths at the widest, nothing
+    s.gcut = (((2 * a) >> 6) * ((sig * 4 * 3) >> 6)) >> 0;
+    s.gAmp = ((((1843 * 1024) / aNz) | 0) * 8192 / a) | 0;
+    s.gmu = c12(o[4]);
+    s.gmv = s12(o[4]);
+    const ps = (s.rot << 3) & 262143;
+    s.gsu = c12(ps);
+    s.gsv = s12(ps);
+    for (let x = 0; x < W; x++) {
+      s.NXG[x] = Nx * GXT[x];
+      s.UXG[x] = U[0] * GXT[x];
+      s.VXG[x] = V[0] * GXT[x];
+    }
+    s.gNy = Ny;
+    s.gUy = U[1];
+    s.gVy = V[1];
+    // the rows it can reach
+    const ext = (a * isqrt(U[1] * U[1] + V[1] * V[1])) >> 12;
+    const pad = (sig * 6) >> 0;
+    s.gy0 = CY - (((ext + pad) * RQ) >> 12) >> 4;
+    s.gy1 = (CY + (((ext + pad) * RQ) >> 12) >> 4) + 1;
+  }
   // the moon on the panel, with a touch of perspective
   const pz = 4096 + ((s.mz * 205) >> 12);
   s.mpx = CX + ((((s.mx * RQ) >> 12) * pz) >> 12);
@@ -819,6 +1082,82 @@ export function update(dt, input, params) {
   s.hR = TCR[ti];
   s.hG = TCG[ti];
   s.hB = TCB[ti];
+}
+
+// the aurora's oval where the cosine from the field's pole is c, on the point n: green in the high 16 bits and red in
+// the low, each out of 256 before slant; the rays run round the oval as the third and fifth harmonics of its longitude
+function auroraAt(s, c, nx, ny, nz) {
+  const ac = c < 0 ? -c : c;
+  let dg = ac - s.cg;
+  dg = dg < 0 ? -dg : dg;
+  let dr = ac - s.cr;
+  dr = dr < 0 ? -dr : dr;
+  const ig = (dg * s.gk) >> 12;
+  const ir = (dr * s.rk) >> 12;
+  if (ig > 255 && ir > 255) return 0;
+  let a = (nx * s.m1[0] + ny * s.m1[1] + nz * s.m1[2]) >> 12;
+  let b = (nx * s.m2[0] + ny * s.m2[1] + nz * s.m2[2]) >> 12;
+  a = (a * s.isn) >> 12;
+  b = (b * s.isn) >> 12;
+  a = a > 6144 ? 6144 : a < -6144 ? -6144 : a;
+  b = b > 6144 ? 6144 : b < -6144 ? -6144 : b;
+  const re2 = (a * a - b * b) >> 12;
+  const im2 = (2 * a * b) >> 12;
+  const re3 = (re2 * a - im2 * b) >> 12;
+  const im3 = (re2 * b + im2 * a) >> 12;
+  const re5 = (re3 * re2 - im3 * im2) >> 12;
+  const im5 = (re3 * im2 + im3 * re2) >> 12;
+  let c3 = (im3 * s.cs3 + re3 * s.sn3) >> 12;
+  let c5 = (im5 * s.cs5 + re5 * s.sn5) >> 12;
+  c3 = c3 > 4096 ? 4096 : c3 < -4096 ? -4096 : c3;
+  c5 = c5 > 4096 ? 4096 : c5 < -4096 ? -4096 : c5;
+  let cur = 4096 + ((c3 * 1843 + c5 * 1229) >> 12); // 0.25 to 1.75
+  const g = ig > 255 ? 0 : (((GAU[ig] * s.aG) >> 12) * cur) >> 12;
+  const rr = ir > 255 ? 0 : (((GAU[ir] * s.aR) >> 12) * (4096 + (cur >> 1))) >> 13;
+  return ((g > 4095 ? 4095 : g) << 16) | (rr > 4095 ? 4095 : rr);
+}
+
+// the gas ring's glow on column x of a row, out of 256 and more; 0 where the globe stands in front of it
+function ringAt(s, x, rowN, rowU, rowV, iNz, gV2, ga2, gcut, zs) {
+  // where the line of sight crosses the ring's plane, and that point in the plane's own axes
+  const z0 = ((-((s.NXG[x] + rowN) >> 12)) * iNz) >> 12;
+  if (z0 < zs) return 0;
+  const cu = (s.UXG[x] + rowU) >> 12;
+  if (cu > 16384 || cu < -16384) return 0;
+  const cv = (s.VXG[x] + rowV + gV2 * z0) >> 12;
+  if (cv > 16384 || cv < -16384) return 0;
+  const dq = ((cu * cu + cv * cv) >> 12) - ga2;
+  if (dq >= gcut || dq <= -gcut) return 0;
+  // how far off the ring, and how wide the band is there: as wide as the ring is thick where you look along it,
+  // wider and fainter where you look across it
+  const d = (dq * s.giha) >> 12;
+  const u = (cv * s.gia) >> 12;
+  const w = 4096 + ((((u * u) >> 12) * s.gcot) >> 12);
+  let wi = w >> 7;
+  wi = wi > 256 ? 256 : wi;
+  const ad = d < 0 ? -d : d;
+  const idx = (((ad * s.gisig) >> 12) * WI[wi]) >> 12;
+  if (idx > 255) return 0;
+  // brighter beside the moon, and rippled by the planet's field as it sweeps round
+  let cm = (((cu * s.gmu + cv * s.gmv) >> 12) * s.gia) >> 12;
+  cm = cm > 4096 ? 4096 : cm < -4096 ? -4096 : cm;
+  // the gas clouds along it, turning with the planet
+  let c1 = (((cu * s.gsu + cv * s.gsv) >> 12) * s.gia) >> 12;
+  let s1 = (((cv * s.gsu - cu * s.gsv) >> 12) * s.gia) >> 12;
+  c1 = c1 > 4096 ? 4096 : c1 < -4096 ? -4096 : c1;
+  s1 = s1 > 4096 ? 4096 : s1 < -4096 ? -4096 : s1;
+  const c2 = (c1 * c1 - s1 * s1) >> 12;
+  const s2 = (2 * c1 * s1) >> 12;
+  const c3 = (c2 * c1 - s2 * s1) >> 12;
+  const s3 = (c2 * s1 + s2 * c1) >> 12;
+  const c4 = (c2 * c2 - s2 * s2) >> 12;
+  const s4 = (2 * c2 * s2) >> 12;
+  const hA = s.rA;
+  const hB = s.rB;
+  let h = hA[0] + ((hA[1] * c1 + hB[1] * s1 + hA[2] * c2 + hB[2] * s2 + hA[3] * c3 + hB[3] * s3 + hA[4] * c4 + hB[4] * s4) >> 12);
+  if (h < 0) h = 0;
+  const A = 1229 + h + ((RIB[(cm + 4096) >> 5] * 3072) >> 12);
+  return (((((GAU[idx] * WI[wi]) >> 12) * s.gAmp) >> 12) * A) >> 12;
 }
 
 export function draw(display, params) {
@@ -851,6 +1190,28 @@ export function draw(display, params) {
   const mq = s.mq;
   const invq = s.invq;
   const NSP = NL + NE;
+  // the aurora
+  const mp0 = s.mp[0];
+  const mp1 = s.mp[1];
+  const mp2 = s.mp[2];
+  const cg = s.cg;
+  const cr = s.cr;
+  const gk = s.gk;
+  const rk = s.rk;
+  const aG = s.aG;
+  const aR = s.aR;
+  const fN = s.fN;
+  const fS = s.fS;
+  const fA = s.fA;
+  const showN = fN[2] > -400;
+  const showS = fS[2] > -400;
+  // the gas ring
+  const ry0 = s.gy0 < 0 ? 0 : s.gy0;
+  const ry1 = s.gy1 > H - 1 ? H - 1 : s.gy1;
+  const iNz = s.iNz;
+  const gV2 = s.gV2;
+  const ga2 = s.ga2;
+  const gcut = s.gcut;
   for (let y = 0; y < H; y++) {
     const sx0 = s.SX0[y];
     const sx1 = s.SX1[y];
@@ -861,12 +1222,25 @@ export function draw(display, params) {
       if (gx0 < xa) xa = gx0 < 0 ? 0 : gx0;
       if (gx1 > xb) xb = gx1 > W - 1 ? W - 1 : gx1;
     }
+    const inR = y >= ry0 && y <= ry1;
+    if (inR) {
+      xa = 0;
+      xb = W - 1;
+    }
+    const gyy = GYT[y];
+    const rowN = s.gNy * gyy;
+    const rowU = s.gUy * gyy;
+    const rowV = s.gVy * gyy;
     for (let x = xa; x <= xb; x++) {
       let vr = 0;
       let vg = 0;
       let vb = 0;
       let disc = false;
       let agl = 0;
+      let zs = -99999; // the near surface's depth, on the globe
+      let ag = 0; // the aurora's green, red and the footprint, out of 256
+      let ar = 0;
+      let af = 0;
       if (x >= sx0 && x <= sx1) {
         const k = s.BASE[y] + x - sx0;
         if (s.AG[k] > 0) agl = (s.AG[k] * s.PAT[s.AZ[k]]) >> 8;
@@ -875,6 +1249,7 @@ export function draw(display, params) {
           const nx = s.NX[k];
           const ny = s.NY[k];
           const nz = s.NZ[k];
+          zs = nz;
           const ad = (nx * mx + ny * my + nz * mz) >> 12;
           const ndl = ad - 4096;
           let l2 = mm - 2 * ad + 4096;
@@ -913,13 +1288,52 @@ export function draw(display, params) {
               let ci = (((nz - mz) * il) >> 17) + 128;
               ci = ci < 0 ? 0 : ci > 256 ? 256 : ci;
               const il2 = (il * il) >> 12;
-              const gl = (((((tw * HGT[ci]) >> 8) * s.HZV[s.SL[k]]) >> 8) * ((il2 * hzAmt) >> 12)) >> 12; // Q8
-              vr += (gl * hr) >> 8;
-              vg += (gl * hg) >> 8;
-              vb += (gl * hb) >> 8;
+              let gl = (((((tw * HGT[ci]) >> 8) * s.HZV[s.SL[k]]) >> 8) * ((il2 * hzAmt) >> 12)) >> 12; // Q8
+              gl = gl > 65535 ? 65535 : gl;
+              vr += (gl * (hr >> 4)) >> 4;
+              vg += (gl * (hg >> 4)) >> 4;
+              vb += (gl * (hb >> 4)) >> 4;
             }
           }
-        } else if (hzAmt > 0) {
+          // the aurora on the disc, brighter toward the limb where you look along its curtains
+          const c = (nx * mp0 + ny * mp1 + nz * mp2) >> 12;
+          const w = auroraAt(s, c, nx, ny, nz);
+          if (w > 0) {
+            let sl = s.SL[k];
+            sl = sl > 32 ? 32 : sl;
+            ag = ((w >> 16) * sl) >> 3;
+            ar = (((w & 65535) * sl) >> 3);
+          }
+          if (showN) {
+            const dx = nx - fN[0];
+            const dy = ny - fN[1];
+            const dz = nz - fN[2];
+            const e2 = (dx * dx + dy * dy + dz * dz) >> 10;
+            if (e2 < 512) af += SPT[e2];
+          }
+          if (showS) {
+            const dx = nx - fS[0];
+            const dy = ny - fS[1];
+            const dz = nz - fS[2];
+            const e2 = (dx * dx + dy * dy + dz * dz) >> 10;
+            if (e2 < 512) af += SPT[e2];
+          }
+          if (af > 0) af = (af * fA) >> 12;
+        } else {
+          // the aurora standing above the limb
+          const ux = s.NX[k];
+          const uy = s.NY[k];
+          const hi = s.SL[k];
+          if (AUR[hi] > 0) {
+            const c = (ux * mp0 + uy * mp1) >> 12;
+            const w = auroraAt(s, c, ux, uy, 0);
+            if (w > 0) {
+              ag = ((w >> 16) * AUG[hi]) >> 6;
+              ar = ((w & 65535) * AUR[hi]) >> 6;
+            }
+          }
+        }
+        if (s.KIND[k] === 2 && hzAmt > 0) {
           // the haze ring past the limb
           const ux = s.NX[k];
           const uy = s.NY[k];
@@ -938,10 +1352,11 @@ export function draw(display, params) {
             let ci = ((-mz * il) >> 17) + 128;
             ci = ci < 0 ? 0 : ci > 256 ? 256 : ci;
             const il2 = (il * il) >> 12;
-            const gl = (((((tw * HGT[ci]) >> 8) * dens) >> 8) * ((il2 * hzAmt) >> 12)) >> 12;
-            vr = (gl * hr) >> 8;
-            vg = (gl * hg) >> 8;
-            vb = (gl * hb) >> 8;
+            let gl = (((((tw * HGT[ci]) >> 8) * dens) >> 8) * ((il2 * hzAmt) >> 12)) >> 12;
+            gl = gl > 65535 ? 65535 : gl;
+            vr = (gl * (hr >> 4)) >> 4;
+            vg = (gl * (hg >> 4)) >> 4;
+            vb = (gl * (hb >> 4)) >> 4;
           }
         }
       }
@@ -958,6 +1373,21 @@ export function draw(display, params) {
         r += (agl * 22) >> 8;
         g += (agl * 92) >> 8;
         b += (agl * 52) >> 8;
+      }
+      if (ag > 0 || ar > 0 || af > 0) {
+        // the same oxygen lit by the moon's plasma: green low down, red higher, the footprint near white
+        r += ((ag * 50) >> 8) + ar + ((af * 190) >> 8);
+        g += ag + ((ar * 40) >> 8) + af;
+        b += ((ag * 110) >> 8) + ((ar * 60) >> 8) + ((af * 220) >> 8);
+      }
+      if (inR) {
+        const gr = ringAt(s, x, rowN, rowU, rowV, iNz, gV2, ga2, gcut, zs);
+        if (gr > 0) {
+          // oxygen's red line, from the gas the moon has lost
+          r += gr;
+          g += (gr * 40) >> 8;
+          b += (gr * 56) >> 8;
+        }
       }
       if (inG && x >= gx0 && x <= gx1 && !(behind && disc)) {
         const dx = x * 16 + 8 - mpx;
