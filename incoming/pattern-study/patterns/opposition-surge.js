@@ -595,9 +595,9 @@ function poly(st, np, ox, oy, x0, x1, y0, y1, mode, val, tint, alpha) {
   }
 }
 
-// The same for a small piece of six sides: every LED of its box is asked about all six, which is
-// less work than finding the runs when a row is a handful of LEDs.
-function hexa(st, ox, oy, x0, x1, y0, y1, mode, val, tint, alpha) {
+// The same for a small piece of six sides, or eight: every LED of its box is asked about all of
+// them, which is less work than finding the runs when a row is a handful of LEDs.
+function hexa(st, np, ox, oy, x0, x1, y0, y1, mode, val, tint, alpha) {
   const V = st.V, T = st.T, pnx = st.pnx, pny = st.pny, pd = st.pd;
   if (x0 < 0) x0 = 0;
   if (y0 < st.ya) y0 = st.ya;
@@ -608,9 +608,12 @@ function hexa(st, ox, oy, x0, x1, y0, y1, mode, val, tint, alpha) {
   const s0 = pnx[0] << 6, s1 = pnx[1] << 6, s2 = pnx[2] << 6, s3 = pnx[3] << 6, s4 = pnx[4] << 6, s5 = pnx[5] << 6;
   let r0 = pnx[0] * px0 + pny[0] * py0 - pd[0], r1 = pnx[1] * px0 + pny[1] * py0 - pd[1], r2 = pnx[2] * px0 + pny[2] * py0 - pd[2];
   let r3 = pnx[3] * px0 + pny[3] * py0 - pd[3], r4 = pnx[4] * px0 + pny[4] * py0 - pd[4], r5 = pnx[5] * px0 + pny[5] * py0 - pd[5];
+  const eight = np === 8;
+  const s6 = eight ? pnx[6] << 6 : 0, s7 = eight ? pnx[7] << 6 : 0;
+  let r6 = eight ? pnx[6] * px0 + pny[6] * py0 - pd[6] : 0, r7 = eight ? pnx[7] * px0 + pny[7] * py0 - pd[7] : 0;
   const full = alpha >= 256;
   for (let y = y0; y <= y1; y++) {
-    let e0 = r0, e1 = r1, e2 = r2, e3 = r3, e4 = r4, e5 = r5;
+    let e0 = r0, e1 = r1, e2 = r2, e3 = r3, e4 = r4, e5 = r5, e6 = r6, e7 = r7;
     let c = y * W + x0;
     for (let x = x0; x <= x1; x++, c++) {
       let m = e0 > e1 ? e0 : e1;
@@ -624,6 +627,12 @@ function hexa(st, ox, oy, x0, x1, y0, y1, mode, val, tint, alpha) {
       e3 += s3;
       e4 += s4;
       e5 += s5;
+      if (eight) {
+        if (e6 > m) m = e6;
+        if (e7 > m) m = e7;
+        e6 += s6;
+        e7 += s7;
+      }
       if (m >= HALF) continue;
       let cov = m <= -HALF ? 256 : (HALF - m) >> 10;
       if (!full) cov = (cov * alpha) >> 8;
@@ -632,6 +641,10 @@ function hexa(st, ox, oy, x0, x1, y0, y1, mode, val, tint, alpha) {
         V[c] += ((val - V[c]) * cov) >> 8;
         if (cov >= 128) T[c] = tint;
       }
+    }
+    if (eight) {
+      r6 += pny[6] << 6;
+      r7 += pny[7] << 6;
     }
     r0 += pny[0] << 6;
     r1 += pny[1] << 6;
@@ -681,8 +694,34 @@ function chip(st, mx, my, r, sh, rot, mode, val, alpha) {
     pd[k] = SDD[sh * 6 + k] * r;
   }
   const e = r + (r >> 1) + 32;
-  if (r < 320) hexa(st, mx, my, (mx - e) >> 6, (mx + e) >> 6, (my - e) >> 6, (my + e) >> 6, mode, val, 8, alpha);
+  if (r < 320) hexa(st, 6, mx, my, (mx - e) >> 6, (mx + e) >> 6, (my - e) >> 6, (my + e) >> 6, mode, val, 8, alpha);
   else poly(st, 6, mx, my, (mx - e) >> 6, (mx + e) >> 6, (my - e) >> 6, (my + e) >> 6, mode, val, 8, alpha);
+}
+
+// A stone's shadow: its foot swept along the way the light goes, as far as (wx, wy) in Q6 LEDs.
+function sweep(st, small, cx6, cy6, minx, maxx, miny, maxy, wx, wy, alpha) {
+  const bnx = st.bnx, bny = st.bny, bd = st.bd, bvx = st.bvx, bvy = st.bvy, pnx = st.pnx, pny = st.pny, pd = st.pd;
+  const mx = -st.dy, my = st.dx;
+  let m1 = -(1 << 30), m2 = -(1 << 30);
+  for (let k = 0; k < 6; k++) {
+    const p = mx * bvx[k] + my * bvy[k];
+    if (p > m1) m1 = p;
+    if (-p > m2) m2 = -p;
+    const nw = bnx[k] * wx + bny[k] * wy;
+    pnx[k] = bnx[k];
+    pny[k] = bny[k];
+    pd[k] = bd[k] + (nw > 0 ? nw : 0);
+  }
+  pnx[6] = mx;
+  pny[6] = my;
+  pd[6] = m1;
+  pnx[7] = -mx;
+  pny[7] = -my;
+  pd[7] = m2;
+  const x0 = (cx6 + minx + (wx < 0 ? wx : 0) - 32) >> 6, x1 = (cx6 + maxx + (wx > 0 ? wx : 0) + 32) >> 6;
+  const y0 = (cy6 + miny + (wy < 0 ? wy : 0) - 32) >> 6, y1 = (cy6 + maxy + (wy > 0 ? wy : 0) + 32) >> 6;
+  if (small) hexa(st, 8, cx6, cy6, x0, x1, y0, y1, 0, 0, 0, alpha);
+  else poly(st, 8, cx6, cy6, x0, x1, y0, y1, 0, 0, 0, alpha);
 }
 
 // One stone onto the field: its shadow, then the sides you can see, then its top.
@@ -714,49 +753,37 @@ function drawStone(st, cx, cy, R, Hp, rot, sh, alb, tint, alpha) {
   const hrel = (Hp * INVF) >> 8;
   const qx = Math.floor(((cx - st.nx) * hrel) / 65536) >> 2;
   const qy = Math.floor(((cy - st.ny) * hrel) / 65536) >> 2;
+  // how dark its shadow lies: not at all within six LEDs of the point opposite the Sun, where the
+  // stone hides it, and black from thirty-six
+  const ddx = (cx - st.ax) >> 4, ddy = (cy - st.ay) >> 4;
+  const dd2 = ddx * ddx + ddy * ddy;
+  let sa = dd2 >= 331776 ? 256 : dd2 <= 9216 ? 0 : (((isqrt(dd2) - 96) * 8) / 15) | 0;
+  sa = (sa * alpha) >> 8;
   if (R6 < 320) {
-    // a small stone: its outline again where its shadow ends, dark, and its top over that
+    // a small stone: its shadow, and its top over that
     const ex = wx - qx, ey = wy - qy;
-    if (ex * ex + ey * ey >= 676) {
-      for (let k = 0; k < 6; k++) {
-        pnx[k] = bnx[k];
-        pny[k] = bny[k];
-        pd[k] = bd[k] + bnx[k] * wx + bny[k] * wy;
-      }
-      hexa(st, cx6, cy6, (cx6 + minx + wx - 32) >> 6, (cx6 + maxx + wx + 32) >> 6, (cy6 + miny + wy - 32) >> 6, (cy6 + maxy + wy + 32) >> 6, 0, 0, 0, alpha);
+    const e2 = ex * ex + ey * ey;
+    if (sa > 0 && e2 >= 676) {
+      if (e2 * 16 <= R6 * R6 * 25) {
+        // a short one is the outline again where the shadow ends
+        for (let k = 0; k < 6; k++) {
+          pnx[k] = bnx[k];
+          pny[k] = bny[k];
+          pd[k] = bd[k] + bnx[k] * wx + bny[k] * wy;
+        }
+        hexa(st, 6, cx6, cy6, (cx6 + minx + wx - 32) >> 6, (cx6 + maxx + wx + 32) >> 6, (cy6 + miny + wy - 32) >> 6, (cy6 + maxy + wy + 32) >> 6, 0, 0, 0, sa);
+      } else sweep(st, true, cx6, cy6, minx, maxx, miny, maxy, wx, wy, sa);
     }
     for (let k = 0; k < 6; k++) {
       pnx[k] = bnx[k];
       pny[k] = bny[k];
       pd[k] = bd[k] + bnx[k] * qx + bny[k] * qy;
     }
-    hexa(st, cx6, cy6, (cx6 + minx + qx - 32) >> 6, (cx6 + maxx + qx + 32) >> 6, (cy6 + miny + qy - 32) >> 6, (cy6 + maxy + qy + 32) >> 6, 1, alb, tint, alpha);
+    hexa(st, 6, cx6, cy6, (cx6 + minx + qx - 32) >> 6, (cx6 + maxx + qx + 32) >> 6, (cy6 + miny + qy - 32) >> 6, (cy6 + maxy + qy + 32) >> 6, 1, alb, tint, alpha);
     return;
   }
 
-  // the shadow: the stone's foot swept along the way the light goes
-  if (wlen >= 26) {
-    const mx = -st.dy, my = st.dx;
-    let m1 = -(1 << 30), m2 = -(1 << 30);
-    for (let k = 0; k < 6; k++) {
-      const p = mx * bvx[k] + my * bvy[k];
-      if (p > m1) m1 = p;
-      if (-p > m2) m2 = -p;
-      const nw = bnx[k] * wx + bny[k] * wy;
-      pnx[k] = bnx[k];
-      pny[k] = bny[k];
-      pd[k] = bd[k] + (nw > 0 ? nw : 0);
-    }
-    pnx[6] = mx;
-    pny[6] = my;
-    pd[6] = m1;
-    pnx[7] = -mx;
-    pny[7] = -my;
-    pd[7] = m2;
-    poly(st, 8, cx6, cy6,
-      (cx6 + minx + (wx < 0 ? wx : 0) - 32) >> 6, (cx6 + maxx + (wx > 0 ? wx : 0) + 32) >> 6,
-      (cy6 + miny + (wy < 0 ? wy : 0) - 32) >> 6, (cy6 + maxy + (wy > 0 ? wy : 0) + 32) >> 6, 0, 0, 0, alpha);
-  }
+  if (sa > 0 && wlen >= 26) sweep(st, false, cx6, cy6, minx, maxx, miny, maxy, wx, wy, sa);
 
   // the way it leans
   let ux = cx - st.nx, uy = cy - st.ny;
