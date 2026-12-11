@@ -202,9 +202,9 @@ const TONE = new Int32Array(1024 * 3);
   const A = [
     [0, 0, 0, 0],
     [12, 8, 4, 30],
-    [40, 34, 30, 96],
-    [90, 92, 104, 196],
-    [160, 170, 192, 255],
+    [40, 26, 22, 90],
+    [90, 62, 66, 172],
+    [160, 128, 142, 240],
     [280, 238, 246, 255],
     [440, 255, 255, 255],
     [1023, 255, 255, 255],
@@ -317,7 +317,7 @@ function newState() {
     fTex: new Int32Array(NF),
     fChain: new Int32Array(NF), // a flash it sets off along the line: when (ms after start), 0 for none
     fStorm: new Int32Array(NF),
-    // sprites over the limb: start, where on the limb (16ths), which way out (Q12), height (16ths), strength
+    // sprites over the limb: start, where on the limb (16ths), which way out (Q12), height (16ths), strength (Q12)
     pOn: new Int32Array(NSP),
     pT0: new Int32Array(NSP),
     pX: new Int32Array(NSP),
@@ -326,7 +326,6 @@ function newState() {
     pV: new Int32Array(NSP),
     pH: new Int32Array(NSP),
     pA: new Int32Array(NSP),
-    pS: new Int32Array(NSP),
     nextStorm: 0,
     nextHead: 0,
     beltN: 0,
@@ -337,7 +336,8 @@ function newState() {
     mz: 0,
     msh: 4096, // how much of the star the moon sees past the planet, Q12
     // the frame
-    cb: 4096, // cos and sin of the latitude the probe looks from
+    betaA: 0, // the latitude the probe looks from, 1/262144 of a turn, and its cos and sin
+    cb: 4096,
     sb: 0,
     sx: 0, // the star's direction, Q12
     sy: 0,
@@ -347,7 +347,7 @@ function newState() {
     chain: 0, // the chance a flash sets off the next, Q8
     want: 10, // how many storms the planet keeps
     rate: 256, // and how often they flash, Q8
-    glo: 330, // how bright a storm's own flicker is
+    glo: 520, // how bright a storm's own flicker is
     acc: new Uint16Array(W * H),
   };
 }
@@ -373,6 +373,7 @@ function frame(s, t) {
   const w0 = (s.wp[0] + wander(t, 131000)) & 262143;
   const w1 = (s.wp[1] + wander(t, 53000)) & 262143;
   const beta = 24 * DEG + ((6 * DEG * s12(w0)) >> 12) + ((3 * DEG * s12(w1)) >> 12);
+  s.betaA = beta;
   s.cb = c12(beta);
   s.sb = s12(beta);
   // the star: 178 degrees from the probe at Phase 0 to 100 at 4, and 18 degrees up, wandering
@@ -445,7 +446,7 @@ function spawnStorm(s, t, age, head, lat0, lon0) {
   const al = lat < 0 ? -lat : lat;
   const jet = al > 30 * DEG ? -(((al - 30 * DEG) * 12) / (30 * DEG) | 0) : ((30 * DEG - al) * 10) / (30 * DEG) | 0;
   s.sW[i] = 84 + jet + tri(6);
-  s.sA[i] = 3 * DEG + (rnd() % (4 * DEG));
+  s.sA[i] = 4 * DEG + (rnd() % (4 * DEG));
   s.sB[i] = s.sA[i];
   s.sT0[i] = (t - age) | 0;
   s.sLife[i] = 40000 + (rnd() % 90000);
@@ -549,7 +550,6 @@ function trySprite(s, t, lat, lon, e) {
   s.pY[k] = CY - ((v * R16) >> 12);
   s.pH[k] = 80 + (rnd() % 64) + (e > 12000 ? 32 : 0);
   s.pA[k] = e > 12000 ? 4096 : 2600 + (rnd() % 1200);
-  s.pS[k] = rnd() & 255;
 }
 
 // the planet over ms milliseconds: storms turn, grow and die, flash and set each other off
@@ -714,24 +714,38 @@ export function draw(display, params) {
     const qx = -((sn * sl) >> 12);
     const qy = (ct * s.cb + scl * s.sb) >> 12;
     const qz = (ct * s.sb - scl * s.cb) >> 12;
-    // its half width and half length in radians (Q12), and their reciprocals
-    const aq = (s.sA[i] * 201) >> 11;
-    const bq = (s.sB[i] * 201) >> 11;
+    // its half width and half length in radians (Q12), widened by the cloud the light comes up through, and their
+    // reciprocals
+    const wd = 4096 + ((s.dep * 3) << 4);
+    const aq = (((s.sA[i] * 201) >> 11) * wd) >> 12;
+    let bq = (((s.sB[i] * 201) >> 11) * wd) >> 12;
+    if (bq > 2900) bq = 2900; // two half lengths stay inside 80 degrees, short of the far side
     const ia = Math.floor(16777216 / aq);
     const ib = Math.floor(16777216 / bq);
     // the box: the ellipse to two widths, projected, in LEDs
-    const ax = (((bq * (ex < 0 ? -ex : ex) + aq * (qx < 0 ? -qx : qx)) >> 12) * 29 * 2) >> 12;
-    const ay = (((bq * (ey < 0 ? -ey : ey) + aq * (qy < 0 ? -qy : qy)) >> 12) * 29 * 2) >> 12;
+    let ax = (((bq * (ex < 0 ? -ex : ex) + aq * (qx < 0 ? -qx : qx)) >> 12) * 29 * 2) >> 12;
+    let ay = (((bq * (ey < 0 ? -ey : ey) + aq * (qy < 0 ? -qy : qy)) >> 12) * 29 * 2) >> 12;
     const px = (CX + ((vx * R16) >> 12)) >> 4;
     const py = (CY - ((vy * R16) >> 12)) >> 4;
+    let ya = py - ay - 1;
+    let yb = py + ay + 1;
+    if (bq > 1200) {
+      // a long storm bends round the ball, past what its axes project to: take every row its latitudes can
+      // reach, the band from (lat - 2a - beta) to (lat + 2a + beta), and whole rows
+      const a2 = (aq * 1335) >> 10; // two half widths, back in 1/262144 of a turn
+      const bt = s.betaA;
+      const lo = s12(lat - a2 - bt);
+      const hi = s12(lat + a2 + bt);
+      ya = (CY - ((hi * R16) >> 12)) >> 4;
+      yb = ((CY - ((lo * R16) >> 12)) >> 4) + 1;
+      ax = W;
+    }
     // flickering at two rates of its own
     const fk = 3072 + ((s12((t * 787 + s.sTex[i] * 64) & 262143) + s12((t * 461 + s.sTex[i] * 16) & 262143)) >> 3);
     const amp = (((lv * s.glo) >> 8) * fk) >> 12;
     if (amp < 8) continue;
     const tx = (s.sTex[i] & 63) - px;
     const ty = (s.sTex[i] >> 6) - py;
-    let ya = py - ay - 1;
-    let yb = py + ay + 1;
     if (ya < y0) ya = y0;
     if (yb > y1) yb = y1;
     for (let y = ya; y <= yb; y++) {
@@ -863,7 +877,9 @@ export function draw(display, params) {
         b += (h * 140) >> 12;
       }
       const p = y * W + x;
-      const a = acc[p] >> 2;
+      // the flashes are lost in the day's light
+      let a = acc[p] >> 2;
+      if (dy > 0) a = (a * (dy >= 2048 ? 0 : 2048 - dy)) >> 11;
       if (a > 0) {
         const q = (a > 1023 ? 1023 : a) * 3;
         r += TONE[q];
@@ -892,7 +908,7 @@ export function draw(display, params) {
   }
   // the moon, a rock lit by the star, copper in the planet's shadow; in front of the planet it hides what is behind
   {
-    const RM = 58;
+    const RM = 76;
     const mcx = CX + s.mx;
     const mcy = CY - s.my;
     const sh = s.msh;
@@ -913,16 +929,16 @@ export function draw(display, params) {
         if (li < 0) li = 0;
         if (li > 256) li = 256;
         const lv = (DAY[li] * sh) >> 12;
-        const ec = (((4096 - sh) * (1400 + (l >> 2))) >> 12) * 1;
-        let r = ((lv * 232) >> 12) + ((ec * 150) >> 12);
-        let g = ((lv * 206) >> 12) + ((ec * 44) >> 12);
-        let b = ((lv * 176) >> 12) + ((ec * 24) >> 12);
+        const ec = ((4096 - sh) * (1400 + (l >> 2))) >> 12;
+        let r = ((lv * 250) >> 12) + ((ec * 150) >> 12);
+        let g = ((lv * 226) >> 12) + ((ec * 44) >> 12);
+        let b = ((lv * 196) >> 12) + ((ec * 24) >> 12);
         // the rim, a LED wide, at the share of the LED the disc covers
         const ed = RM * RM - r2;
-        if (ed < 1600) {
-          r = (r * ed) / 1600 | 0;
-          g = (g * ed) / 1600 | 0;
-          b = (b * ed) / 1600 | 0;
+        if (ed < 2400) {
+          r = ((r * ed) / 2400) | 0;
+          g = ((g * ed) / 2400) | 0;
+          b = ((b * ed) / 2400) | 0;
         }
         display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
       }
@@ -956,7 +972,7 @@ export function draw(display, params) {
         if (ac < 0) ac = -ac;
         if (al < 12 || al > hh + 24) continue;
         // the head: the top two fifths, two LEDs wide; the stalk below it, one wide, fading down
-        const top = hh - ((hh * 2) / 5 | 0);
+        const top = hh - (((hh * 2) / 5) | 0);
         let wv = 0;
         let rr = 0;
         let gv = 0;
@@ -977,7 +993,7 @@ export function draw(display, params) {
           gv = 40;
           bv = 150;
         }
-        const a = (((amp * wv) >> 12) * 1) | 0;
+        const a = (amp * wv) >> 12;
         if (a < 200) continue;
         const r = (rr * a) >> 12;
         const gq = (gv * a) >> 12;
