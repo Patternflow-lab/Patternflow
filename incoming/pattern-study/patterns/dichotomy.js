@@ -5,7 +5,7 @@
 // Author:  patternflow-lab
 // Date:    2026-12-11
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: the false-colour composites the VIRTIS instrument on Venus Express made of the south pole from the top of its orbit in April 2006, the day side in reflected sunlight and the night side in the 1.7 micron heat that leaks through the clouds, and the polar dipole inside its cold collar that Pioneer Venus found in 1979 and VIRTIS followed (from memory, not checked); the wind is the cloud-top profile, near 100 m/s out to 50 degrees and falling to the pole, so the air goes round in about four days at the equator and nearer three at high latitude, and the spiral is that wind summed over the time the cloud takes to drift to the pole, sped up so one turn at the equator is 64 seconds and the drift to the pole 112; the collar, the eye and the clear lane at mid latitude are scaled by the same wind, which is this pattern's guess and not a measurement; day brightness rises with optical depth and saturates, night brightness is exp(-tau/mu), the thin oxygen airglow brightens the night limb as 1/mu; the two layers the real pictures show (ultraviolet markings near 70 km, infrared holes near 50 km) are folded into one sheet; the equatorial cloud front after the discontinuity Akatsuki saw (Peralta and others, 2020, from memory); original, pattern round 410
+// Lineage: the false-colour composites the VIRTIS instrument on Venus Express made of the south pole from the top of its orbit in April 2006, the day side in reflected sunlight and the night side in the 1.7 micron heat that leaks through the clouds, and the polar dipole inside its cold collar that Pioneer Venus found in 1979 and VIRTIS followed (from memory, not checked); the wind is the cloud-top profile, near 100 m/s out to 50 degrees and falling to the pole, so the air goes round in about four days at the equator and nearer three at high latitude, and the spiral is that wind summed over the time the cloud takes to drift to the pole, sped up so one turn at the equator is 64 seconds and the drift to the pole 112; the collar, the eye and the clear lane at mid latitude are scaled by the same wind, which is this pattern's guess and not a measurement; day brightness rises with optical depth and saturates, night brightness is exp(-tau/mu), the thin oxygen airglow brightens the night limb as 1/mu; the two layers the real pictures show (ultraviolet markings near 70 km, infrared holes near 50 km) are folded into one sheet; the cloud front after the discontinuity Akatsuki saw at the equator (Peralta and others, 2020, from memory), drawn here out to 63 degrees and wound by the wind so it can be seen from over the pole; original, pattern round 410
 // Round:   410
 // ===============================
 // @matrix 64x128
@@ -14,7 +14,7 @@
 // Knob 1: Phase. Where the spacecraft hangs along its orbit over the pole. At -1 it is 53 degrees down the night side, the disc is nearly all ember and the day is a thin crescent on the far limb; at 0 it is 13 degrees down the night side, the terminator bows across the disc and the rings of cloud sit off centre; at 1 it is 27 degrees over the day side and the night is a crescent of ember.
 // Knob 2: Shear. How much faster the air turns at high latitude than at the equator. At 0 the atmosphere turns as one piece, the cloud lies in spokes and blots from limb to pole and there is no vortex at the pole; at 2 it is Venus, a spiral of a little over one turn round a collar and an eye, with a thin lane at 49 degrees; at 4 the spiral is wound twice as tight into rings, the fine cloud is mixed away, the lane is clear and the collar is twice as deep.
 // Knob 3: Opacity. How thick the cloud deck is. At -1 it is thin, the night side glows nearly all over and the day side is dim with deep dark lanes; at 0 the night is ember streaks on black; at 1 only the eye and a few holes still glow and the day side is one bright sheet.
-// Knob 4: Approach. How far down its orbit the spacecraft has come. At 0 the whole globe hangs in the dark, 58 LEDs across; at 1 the globe is 88 LEDs across, wider than the panel, and the eye and its collar fill the middle with the limb showing as two arcs above and below.
+// Knob 4: Approach. How far down its orbit the spacecraft has come. At 0 the whole globe hangs in the dark, 58 LEDs across; at 1 the globe is 84 LEDs across, wider than the panel, and the eye and its collar fill the middle with the limb showing as two arcs above and below.
 
 const W = 64;
 const H = 128;
@@ -240,12 +240,12 @@ const TWT = new Int32Array(NEY);
     TWT[i] = (r * 3) >> 2; // the lobes trail into a spiral
   }
 })();
-// the equatorial front: a sharp wall of cloud and the thinning tail behind it, 256 steps a turn
+// the front: a wall of cloud that rises over 6 degrees and the thinning tail behind it, 256 steps a turn
 const FRT = new Int32Array(256);
-for (let j = 0; j < 256; j++) FRT[j] = j < 2 ? 128 * j : j < 50 ? Math.floor(((50 - j) * (50 - j) * 255) / 2304) : 0;
-// and where it lives: full under 27 degrees, gone by 45
+for (let j = 0; j < 256; j++) FRT[j] = j < 4 ? 64 * j : j < 50 ? Math.floor(((50 - j) * (50 - j) * 255) / 2304) : 0;
+// and where it lives: full under 45 degrees, gone by 63
 const FLT = new Int32Array(64);
-for (let k = 0; k < 64; k++) FLT[k] = k < 19 ? 255 : k < 32 ? Math.floor(((32 - k) * 255) / 13) : 0;
+for (let k = 0; k < 64; k++) FLT[k] = k < 32 ? 255 : k < 45 ? Math.floor(((45 - k) * 255) / 13) : 0;
 
 // a raised cosine over 64 steps
 const BUMP = new Int32Array(65);
@@ -282,13 +282,13 @@ for (let i = 0; i < 256; i++) {
   NCOL[i] = NR[i] | (NG[i] << 8) | (NB[i] << 16);
 }
 
-// the size of the globe by the Approach knob: 29 LEDs of radius to 44, in sixteenths of an eighth of an LED
+// the size of the globe by the Approach knob: 29 LEDs of radius to 42, in sixteenths of an eighth of an LED
 const ZM = new Int32Array(65);
 (function () {
   let v = 3712;
   for (let i = 0; i <= 64; i++) {
     ZM[i] = v;
-    v = (v * 65964) >> 16;
+    v = (v * 65916) >> 16;
   }
 })();
 
@@ -538,7 +538,7 @@ export function update(dt, input, params) {
     st.mT = t;
     st.nextMode = (t + 34000 + (h % 50000)) >>> 0;
   }
-  // and a front of cloud sets off round the equator
+  // and a front of cloud sets off round the planet, faster than the wind
   if (((t - st.nextFr) | 0) >= 0) {
     const h = hash(st.ep, 83, st.seed + (t & 0xffff));
     st.fOn = 1;
@@ -578,7 +578,7 @@ export function update(dt, input, params) {
   st.r8 = r8;
   st.ir = Math.floor(1048576 / r8);
   // close in, the camera looks at the pole and not at the middle of the disc
-  let look = (((r8 - 244) * 256) / 108) | 0;
+  let look = (((r8 - 244) * 256) / 92) | 0;
   look = look < 0 ? 0 : look > 256 ? 256 : look;
   let roomx = 250 - r8;
   roomx = roomx < 24 ? 24 : roomx;
@@ -697,7 +697,8 @@ export function draw(display, params) {
       }
       const phi = atan2q(b, a);
       // the cloud: two rows of the belt at the longitude the wind has carried this latitude to
-      const lon = ((phi << 2) - rot - ((GS[s] * sw) >> 6)) & 16383;
+      const wl = (phi << 2) - ((GS[s] * sw) >> 6);
+      const lon = (wl - rot) & 16383;
       const q = s * NV - fr + 1024;
       const k0 = q >> 10;
       const wq = (q & 1023) >> 2;
@@ -744,8 +745,9 @@ export function draw(display, params) {
           }
         }
       }
-      if (fAmp > 0 && s < 512) {
-        const dl = ((fAng - phi) & 4095) >> 4;
+      if (fAmp > 0 && s < 720) {
+        // the front is wound by the same wind as the cloud it overtakes
+        const dl = (((fAng << 2) - wl) & 16383) >> 6;
         const f = FRT[dl];
         if (f > 0) tau += (((f * FLT[s >> 4]) >> 8) * fAmp * 150) >> 16;
       }

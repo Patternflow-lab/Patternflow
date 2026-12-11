@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Dichotomy
 // Author:  patternflow-lab
-// Lineage: the false-colour composites the VIRTIS instrument on Venus Express made of the south pole from the top of its orbit in April 2006, the day side in reflected sunlight and the night side in the 1.7 micron heat that leaks through the clouds, and the polar dipole inside its cold collar that Pioneer Venus found in 1979 and VIRTIS followed (from memory, not checked); the wind is the cloud-top profile, near 100 m/s out to 50 degrees and falling to the pole, so the air goes round in about four days at the equator and nearer three at high latitude, and the spiral is that wind summed over the time the cloud takes to drift to the pole, sped up so one turn at the equator is 64 seconds and the drift to the pole 112; the collar, the eye and the clear lane at mid latitude are scaled by the same wind, which is this pattern's guess and not a measurement; day brightness rises with optical depth and saturates, night brightness is exp(-tau/mu), the thin oxygen airglow brightens the night limb as 1/mu; the two layers the real pictures show (ultraviolet markings near 70 km, infrared holes near 50 km) are folded into one sheet; the equatorial cloud front after the discontinuity Akatsuki saw (Peralta and others, 2020, from memory); original, pattern round 410
+// Lineage: the false-colour composites the VIRTIS instrument on Venus Express made of the south pole from the top of its orbit in April 2006, the day side in reflected sunlight and the night side in the 1.7 micron heat that leaks through the clouds, and the polar dipole inside its cold collar that Pioneer Venus found in 1979 and VIRTIS followed (from memory, not checked); the wind is the cloud-top profile, near 100 m/s out to 50 degrees and falling to the pole, so the air goes round in about four days at the equator and nearer three at high latitude, and the spiral is that wind summed over the time the cloud takes to drift to the pole, sped up so one turn at the equator is 64 seconds and the drift to the pole 112; the collar, the eye and the clear lane at mid latitude are scaled by the same wind, which is this pattern's guess and not a measurement; day brightness rises with optical depth and saturates, night brightness is exp(-tau/mu), the thin oxygen airglow brightens the night limb as 1/mu; the two layers the real pictures show (ultraviolet markings near 70 km, infrared holes near 50 km) are folded into one sheet; the cloud front after the discontinuity Akatsuki saw at the equator (Peralta and others, 2020, from memory), drawn here out to 63 degrees and wound by the wind so it can be seen from over the pole; original, pattern round 410
 // Twin:    incoming/pattern-study/patterns/dichotomy.js (the JavaScript is the source of truth)
 //
 // The device's copy of Dichotomy, in the form Pattern Lab's C++ export
@@ -13,17 +13,24 @@
 // arc tangent, the globe's height by radius, latitude by its sine and by the
 // distance to the axis, the winding the wind has summed by each latitude, the
 // two lights by the Sun's height, the eye and its collar. The cloud is a belt
-// of 64 rows, each row one latitude's worth, a coarse row of 64 and a fine row
-// of 256. Every 1.8 seconds one new row is written at the equator from a few
+// of 64 rows, each row one latitude's worth: one sheet of 256 columns with
+// the broad cloud and the small cloud summed, and the broad cloud alone at 64
+// columns. Every 1.8 seconds one new row is written at the equator from a few
 // waves and plumes, and that is all the cloud costs: about 3000 small steps
-// once in 54 frames. A frame turns the Sun, the pole and the camera by a few
-// multiplies, then makes one pass over the panel. A LED on the globe takes
-// one table read for its height, three dot products, one arc tangent by a
-// table and a multiply, eight taps of cloud, and two table reads for the two
-// lights. A LED inside the collar takes a second arc tangent. A LED off the
-// globe is one compare, and past the haze a row is skipped whole. No libm
-// call runs after setup() and nothing is allocated. PFMem gives the 20 KB the
-// belt takes and the 12 KB of the two largest tables.
+// once in 54 frames. setup() fills the belt with its first 104 rows, so the
+// first frame costs what any other does. A frame turns the Sun, the pole and
+// the camera by a few multiplies, then makes one pass over the panel. A LED
+// on the globe takes one table read for its height, three dot products, one
+// arc tangent by a table and a multiply, four taps of the sheet, and one word
+// of colour for each of the two lights. Where the winding would draw the
+// small cloud thinner than the LEDs, four more taps pull the sheet toward the
+// broad cloud. A LED inside the collar takes a second arc tangent. A LED off
+// the globe is one compare and is not written, since setFrame() cleared it,
+// and past the haze a row is skipped whole. Two sheets sampled separately
+// with every LED written measured 9.3 ms at the opening and 20.5 ms at the
+// closest approach on work.ts's estimate; this form measured 6.6 and 11.2.
+// No libm call runs after setup() and nothing is allocated. PFMem gives the
+// 20 KB the belt takes and the 12 KB of the two largest tables.
 
 #pragma once
 #include <Arduino.h>
@@ -270,8 +277,9 @@ static void buildTables() {
     COL[i] = (int16_t)c;
     TWT[i] = (int16_t)((r * 3) >> 2);
   }
-  for (int j = 0; j < 256; j++) FRT[j] = (int16_t)(j < 2 ? 128 * j : j < 50 ? ((50 - j) * (50 - j) * 255) / 2304 : 0);
-  for (int k = 0; k < 64; k++) FLT[k] = (uint8_t)(k < 19 ? 255 : k < 32 ? ((32 - k) * 255) / 13 : 0);
+  // the front: a wall of cloud that rises over 6 degrees and the thinning tail behind it; full under 45 degrees, gone by 63
+  for (int j = 0; j < 256; j++) FRT[j] = (int16_t)(j < 4 ? 64 * j : j < 50 ? ((50 - j) * (50 - j) * 255) / 2304 : 0);
+  for (int k = 0; k < 64; k++) FLT[k] = (uint8_t)(k < 32 ? 255 : k < 45 ? ((45 - k) * 255) / 13 : 0);
   for (int i = 0; i < 64; i++) BUMP[i] = (int16_t)((16384 + SIN[(i * 8 + 256) & 1023]) >> 7);
   BUMP[64] = 0;
   {
@@ -292,11 +300,11 @@ static void buildTables() {
     }
   }
   {
-    // the size of the globe by the Approach knob: 29 LEDs of radius to 44
+    // the size of the globe by the Approach knob: 29 LEDs of radius to 42
     int v = 3712;
     for (int i = 0; i <= 64; i++) {
       ZM[i] = (int16_t)v;
-      v = (v * 65964) >> 16;
+      v = (v * 65916) >> 16;
     }
   }
   tabled = true;
@@ -320,8 +328,8 @@ static int d1 = 0, d2 = 0, dps = 0, dz = 0, dcx = 0, dcy = 0;
 static int td1 = 0, td2 = 0, tdps = 0, tdz = 0, tdcx = 0, tdcy = 0;
 // the eye and the front
 static int ma = 2, mb = 2;
-static uint32_t mT = 0u, nextMode = 0u;
-static uint32_t fT = 0u, nextFr = 0u;
+static uint32_t mT = 0u, nextMode = 0u, modeIn = 0u;
+static uint32_t fT = 0u, nextFr = 0u, frontIn = 0u;
 static int fOn = 0, fPh = 0;
 // per frame, from update
 static int sx = 0, sy = 0, sz = 0, px = 0, py = 0, pz = 0, ex = 0, ey = 0, ez = 0;
@@ -478,6 +486,23 @@ void setup() {
   mT = nextMode = 0u;
   fT = nextFr = 0u;
   fOn = fPh = 0;
+  // the belt is filled here, where the JavaScript fills it in its first update: 104 rows are born before the first frame
+  for (int i = 0; i < 3; i++) {
+    wp[i] = (int)(rnd() & 16383u);
+    wa[i] = i == 0 ? 14 : i == 1 ? 12 : 8;
+    wt[i] = wa[i];
+  }
+  wd[0] = 300;
+  wd[1] = -340;
+  wd[2] = 560;
+  for (int i = 0; i < NPL; i++) {
+    respawn(i);
+    pg[i] = (int)(rnd() % (uint32_t)pl[i]);
+  }
+  for (int i = 0; i < NROW + 40; i++) birth();
+  belt = (int)(rnd() % (uint32_t)TRING);
+  modeIn = 30000u + (rnd() % 30000u);
+  frontIn = 14000u + (rnd() % 20000u);
   built = true;
 }
 
@@ -505,20 +530,6 @@ void update(float dt, const InputFrame& input) {
     k2s = t2;
     k3s = t3;
     k4s = t4;
-    for (int i = 0; i < 3; i++) {
-      wp[i] = (int)(rnd() & 16383u);
-      wa[i] = i == 0 ? 14 : i == 1 ? 12 : 8;
-      wt[i] = wa[i];
-    }
-    wd[0] = 300;
-    wd[1] = -340;
-    wd[2] = 560;
-    for (int i = 0; i < NPL; i++) {
-      respawn(i);
-      pg[i] = (int)(rnd() % (uint32_t)pl[i]);
-    }
-    for (int i = 0; i < NROW + 40; i++) birth();
-    belt = (int)(rnd() % (uint32_t)TRING);
     nextEp = t + 4000u;
     pickEpoch();
     d1 = td1;
@@ -530,8 +541,8 @@ void update(float dt, const InputFrame& input) {
     ma = 2;
     mb = 2;
     mT = t;
-    nextMode = t + 30000u + (rnd() % 30000u);
-    nextFr = t + 14000u + (rnd() % 20000u);
+    nextMode = t + modeIn;
+    nextFr = t + frontIn;
   } else {
     k1s += ((t1 - k1s) * ms) / 300;
     k2s += ((t2 - k2s) * ms) / 300;
@@ -562,7 +573,7 @@ void update(float dt, const InputFrame& input) {
     mT = t;
     nextMode = t + 34000u + (h % 50000u);
   }
-  // and a front of cloud sets off round the equator
+  // and a front of cloud sets off round the planet, faster than the wind
   if ((int32_t)(t - nextFr) >= 0) {
     const uint32_t h = hashv(ep, 83, seedv + (int)(t & 0xffffu));
     fOn = 1;
@@ -602,7 +613,7 @@ void update(float dt, const InputFrame& input) {
   r8v = r8;
   ir = 1048576 / r8;
   // close in, the camera looks at the pole and not at the middle of the disc
-  int look = ((r8 - 244) * 256) / 108;
+  int look = ((r8 - 244) * 256) / 92;
   look = look < 0 ? 0 : look > 256 ? 256 : look;
   int roomx = 250 - r8;
   roomx = roomx < 24 ? 24 : roomx;
@@ -692,7 +703,8 @@ void draw() {
       }
       const int phi = atan2q(b, a);
       // the cloud: two rows of the belt at the longitude the wind has carried this latitude to
-      const int lon = ((phi << 2) - rot - ((GS[s] * sw) >> 6)) & 16383;
+      const int wl = (phi << 2) - ((GS[s] * sw) >> 6);
+      const int lon = (wl - rot) & 16383;
       const int q = s * NV - fr + 1024;
       const int k0 = q >> 10;
       const int wq = (q & 1023) >> 2;
@@ -739,8 +751,9 @@ void draw() {
           }
         }
       }
-      if (fAmp > 0 && s < 512) {
-        const int dl = ((fAng - phi) & 4095) >> 4;
+      if (fAmp > 0 && s < 720) {
+        // the front is wound by the same wind as the cloud it overtakes
+        const int dl = (((fAng << 2) - wl) & 16383) >> 6;
         const int f = FRT[dl];
         if (f > 0) tau += (((f * FLT[s >> 4]) >> 8) * fAmp * 150) >> 16;
       }
