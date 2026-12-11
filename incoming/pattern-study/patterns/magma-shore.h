@@ -101,6 +101,7 @@ static uint8_t* tpl = nullptr;  // 1024 each, rebuilt every frame
 static uint8_t* ted = nullptr;
 static uint8_t* tsw = nullptr;
 static uint8_t* tnw = nullptr;
+static uint8_t tgr[1024];
 static uint8_t* bins = nullptr;  // BW * BH * BCAP
 static uint8_t* bcnt = nullptr;  // BW * BH
 static uint8_t* last = nullptr;  // what every LED last showed, W * H * 3
@@ -203,7 +204,8 @@ static const int VAPK[] = {0, 190, 128, 176, 205, 130, 256, 0};
 // By the distance from the hot spot over the shore's (Q8, 256 at the shore), to four times it:
 // the heat of open melt, of a plate's skin, and of the melt in a crack.
 static const int SEAK[] = {0, 255, 40, 246, 128, 222, 215, 200, 245, 150, 266, 58, 300, 0, 1023, 0};
-static const int PLK[] = {0, 100, 64, 82, 128, 58, 205, 44, 256, 38, 300, 0, 1023, 0};
+static const int PLK[] = {0, 110, 64, 96, 128, 74, 205, 52, 256, 38, 300, 0, 1023, 0};
+static const int ZFK[] = {0, 192, 35, 192, 51, 173, 77, 146, 102, 121, 128, 98, 154, 77, 179, 57, 205, 37, 230, 18, 256, 0};
 static const int EDK[] = {0, 252, 40, 244, 128, 220, 256, 192, 284, 164, 333, 122, 435, 90, 640, 70, 1023, 62};
 // Half the width of the melt between two plates, in eighths of an LED, by the same distance: near the
 // hot spot wider than any plate, so there is no crust; thin at the shore; a hairline past it.
@@ -267,8 +269,9 @@ static void buildTables() {
   }
   // the glow of a crack by the distance from its edge in eighths of an LED: full at the edge, gone a LED in
   for (int i = 0; i < 64; i++) GLOW[i] = (uint8_t)(i <= 1 ? 255 : i >= 8 ? 0 : 255 - ((SM[((i - 1) * 256) / 7] * 255) >> 8));
-  // a crack in thick crust lies in a groove, so near the limb you see less of it: how much is lost by z (Q14) over 64
-  for (int i = 0; i <= 256; i++) ZF[i] = (uint8_t)(i >= 128 ? 0 : 200 - ((200 * SM[i * 2]) >> 8));
+  // A crack lies in a groove in the crust, so the more the ground leans away from you the less of its
+  // floor you see: about z to the power 0.7, and never less than a quarter. How much is lost by z (Q14) over 64
+  for (int i = 0; i <= 256; i++) ZF[i] = (uint8_t)knot(ZFK, 22, i);
   // Toward the limb the ground is seen side on, and a crack that runs along the limb is narrower than a
   // LED there. Its glow is spread over the ground the LED covers: the distance into the plate counts
   // for less by z (Q14) over 64, all of it from z = 0.5 on and a quarter of it at the limb, Q8
@@ -595,6 +598,9 @@ void update(float dt, const InputFrame& input) {
       tsw[i] = (uint8_t)(sw > 255 ? 255 : sw);
       tpl[i] = PLB[i];
       tnw[i] = (uint8_t)(nw > 255 ? 255 : nw);
+      // melt that stands three LEDs wide or more has no groove to hide in
+      const int gr = sw >= 24 ? 0 : (THK[i] * (24 - sw)) / 24;
+      tgr[i] = (uint8_t)(gr > 255 ? 255 : gr);
       int e = EDB[i];
       e += ((((e * tg) >> 8) - e) * nw) >> 8;
       if (e < 200) e += ((((200 - e) * tu) >> 8) * nw) >> 8;
@@ -720,7 +726,7 @@ void update(float dt, const InputFrame& input) {
     if (k3s > -3900) {
       for (int tries = 0; tries < 8; tries++) {
         const int k = (int)(rnd() % (uint32_t)NS);
-        if (son[k] && rpx[k] > 46 && vz[k] > 3000 && ev[k] < 0) {
+        if (son[k] && rpx[k] > 46 && vz[k] > 6500 && ev[k] < 0) {
           ev[k] = 0;
           break;
         }
@@ -875,7 +881,7 @@ static int shade(int x, int y) {
     const int g = d <= 0 ? 255 : d > 63 ? 0 : GLOW[d];
     const int hp = tpl[wq] + hb[i1] + ((tb[i1] * tnw[wq]) >> 8);
     const int he = ted[wq] + ebb;
-    const int gz = (g * (256 - ((ZF[z >> 6] * THK[wq]) >> 8))) >> 8;
+    const int gz = (g * (256 - ((ZF[z >> 6] * tgr[wq]) >> 8))) >> 8;
     hx = he > hp ? hp + (((he - hp) * gz) >> 8) : hp;
     crust = 256 - g;
   }

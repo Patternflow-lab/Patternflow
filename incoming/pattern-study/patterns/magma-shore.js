@@ -153,7 +153,7 @@ for (let i = 0; i < 256; i++) VAP[i] = knot(VAPK, i);
 // By the distance from the hot spot over the shore's (Q8, 256 at the shore), to four times it:
 // the heat of open melt, of a plate's skin, and of the melt in a crack.
 const SEAK = [0, 255, 40, 246, 128, 222, 215, 200, 245, 150, 266, 58, 300, 0, 1023, 0];
-const PLK = [0, 100, 64, 82, 128, 58, 205, 44, 256, 38, 300, 0, 1023, 0];
+const PLK = [0, 110, 64, 96, 128, 74, 205, 52, 256, 38, 300, 0, 1023, 0];
 const EDK = [0, 252, 40, 244, 128, 220, 256, 192, 284, 164, 333, 122, 435, 90, 640, 70, 1023, 62];
 const SEAB = new Int32Array(1024);
 const PLB = new Int32Array(1024);
@@ -188,10 +188,12 @@ for (let i = 0; i <= 64; i++) {
 // the glow of a crack by the distance from its edge in eighths of an LED: full at the edge, gone a LED in
 const GLOW = new Int32Array(64);
 for (let i = 0; i < 64; i++) GLOW[i] = i <= 1 ? 255 : i >= 8 ? 0 : 255 - ((SM[(((i - 1) * 256) / 7) | 0] * 255) >> 8);
-// a crack in thick crust lies in a groove, so near the limb you see less of it: how much is lost by
-// z (Q14) over 64, and how thick the crust is by the distance from the hot spot (a little thinner on the sea)
+// A crack lies in a groove in the crust, so the more the ground leans away from you the less of its
+// floor you see: about z to the power 0.7, and never less than a quarter. How much is lost by z (Q14)
+// over 64, and how thick the crust is by the distance from the hot spot (a little thinner on the sea)
+const ZFK = [0, 192, 35, 192, 51, 173, 77, 146, 102, 121, 128, 98, 154, 77, 179, 57, 205, 37, 230, 18, 256, 0];
 const ZF = new Int32Array(257);
-for (let i = 0; i <= 256; i++) ZF[i] = i >= 128 ? 0 : 200 - ((200 * SM[i * 2]) >> 8);
+for (let i = 0; i <= 256; i++) ZF[i] = knot(ZFK, i);
 const THK = new Int32Array(1024);
 for (let i = 0; i < 1024; i++) THK[i] = i <= 205 ? 208 : i >= 282 ? 256 : 208 + ((48 * SM[(((i - 205) * 256) / 77) | 0]) >> 8);
 // Toward the limb the ground is seen side on, and a crack that runs along the limb is narrower than a
@@ -331,7 +333,7 @@ function newState() {
     pt: new Int32Array(NP), pdur: new Int32Array(NP), pnext: new Int32Array(NP), pint: new Int32Array(NP),
     evnext: 0,
     bins: new Uint8Array(BW * BH * BCAP), bcnt: new Uint8Array(BW * BH),
-    tpl: new Uint8Array(1024), ted: new Uint8Array(1024), tsw: new Uint8Array(1024), tnw: new Uint8Array(1024),
+    tpl: new Uint8Array(1024), ted: new Uint8Array(1024), tsw: new Uint8Array(1024), tnw: new Uint8Array(1024), tgr: new Uint8Array(1024),
     th: new Int32Array(NS), tb: new Int32Array(NSITE), tp: 0,
     // what every LED last showed
     last: new Uint8Array(W * H * 3),
@@ -534,6 +536,9 @@ export function update(dt, input, params) {
       st.tsw[i] = sw > 255 ? 255 : sw;
       st.tpl[i] = PLB[i];
       st.tnw[i] = nw > 255 ? 255 : nw;
+      // melt that stands three LEDs wide or more has no groove to hide in
+      const gr = sw >= 24 ? 0 : ((THK[i] * (24 - sw)) / 24) | 0;
+      st.tgr[i] = gr > 255 ? 255 : gr;
       let e = EDB[i];
       e += ((((e * tg) >> 8) - e) * nw) >> 8;
       if (e < 200) e += ((((200 - e) * tu) >> 8) * nw) >> 8;
@@ -659,7 +664,7 @@ export function update(dt, input, params) {
     if (k3s > -3900) {
       for (let tries = 0; tries < 8; tries++) {
         const k = rnd() % NS;
-        if (st.on[k] && st.rpx[k] > 46 && st.vz[k] > 3000 && st.ev[k] < 0) {
+        if (st.on[k] && st.rpx[k] > 46 && st.vz[k] > 6500 && st.ev[k] < 0) {
           st.ev[k] = 0;
           break;
         }
@@ -819,7 +824,7 @@ function shade(st, x, y) {
     const g = d <= 0 ? 255 : d > 63 ? 0 : GLOW[d];
     const hp = st.tpl[wq] + st.hb[i1] + ((st.tb[i1] * st.tnw[wq]) >> 8);
     const he = st.ted[wq] + ebb;
-    const gz = (g * (256 - ((ZF[z >> 6] * THK[wq]) >> 8))) >> 8;
+    const gz = (g * (256 - ((ZF[z >> 6] * st.tgr[wq]) >> 8))) >> 8;
     hx = he > hp ? hp + (((he - hp) * gz) >> 8) : hp;
     crust = 256 - g;
   }
