@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Orbit=-1..1, Sea=0..4, Tide=-1..1, Rafts=-1..1
 //
-// Knob 1: Orbit. Where you are round the planet. At -1 you are over the day side, 22 degrees from the point under the star, with the hot spot near the middle of a lit ball; at 0, where it opens, past the evening edge, daylight below and the glowing sea running up into the dark; at 1 over midnight, black crust and red cracks with the sea a bright rim at the bottom.
+// Knob 1: Orbit. Where you are round the planet. At -1 you are over the day side, 30 degrees from the point under the star, with the hot spot near the middle of a lit ball; at 0, where it opens, past the evening edge, daylight below and the glowing sea running up into the dark; at 1 over midnight, black crust and red cracks with the sea a bright rim at the bottom.
 // Knob 2: Sea. How far the molten sea reaches from the hot spot. At 0 its shore is 30 degrees out and most of the planet is crust; at 2, where it opens, 90 degrees, so it runs past the evening edge into the night; at 4, 150 degrees, and the crust is a cap on the far side.
 // Knob 3: Tide. How much the star's pull works the night side. At -1 the crust beyond the shore is dead and black; at 0 its cracks glow red and a vent opens now and then; at 1 the plates themselves glow, the cracks run orange and vents and foundering plates come one after another.
 // Knob 4: Rafts. How much crust floats on the sea. At -1 the sea is open melt with small rafts far apart; near 0, where it opens, rafts drift out from the hot spot and pack toward the shore; at 1 the sea is paved with plates and shows only as bright seams.
@@ -152,9 +152,9 @@ const VAP = new Int32Array(256);
 for (let i = 0; i < 256; i++) VAP[i] = knot(VAPK, i);
 // By the distance from the hot spot over the shore's (Q8, 256 at the shore), to four times it:
 // the heat of open melt, of a plate's skin, and of the melt in a crack.
-const SEAK = [0, 255, 40, 246, 128, 222, 256, 196, 284, 140, 330, 0, 1023, 0];
+const SEAK = [0, 255, 40, 246, 128, 222, 215, 200, 245, 150, 266, 58, 300, 0, 1023, 0];
 const PLK = [0, 56, 128, 46, 205, 36, 256, 28, 300, 0, 1023, 0];
-const EDK = [0, 252, 40, 244, 128, 220, 256, 192, 284, 168, 333, 138, 435, 112, 640, 94, 1023, 82];
+const EDK = [0, 252, 40, 244, 128, 220, 256, 192, 284, 164, 333, 122, 435, 90, 640, 70, 1023, 62];
 const SEAB = new Int32Array(1024);
 const PLB = new Int32Array(1024);
 const EDB = new Int32Array(1024);
@@ -163,9 +163,9 @@ for (let i = 0; i < 1024; i++) {
   PLB[i] = knot(PLK, i);
   EDB[i] = knot(EDK, i);
 }
-// how far past the shore, 0 at it and 256 from 1.3 shore radii on
+// how far past the shore, 0 at it and 256 from 1.15 shore radii on
 const NIGHTW = new Int32Array(1024);
-for (let i = 0; i < 1024; i++) NIGHTW[i] = i <= 256 ? 0 : i >= 333 ? 256 : SM[(((i - 256) * 256) / 77) | 0];
+for (let i = 0; i < 1024; i++) NIGHTW[i] = i <= 256 ? 0 : i >= 294 ? 256 : SM[(((i - 256) * 256) / 38) | 0];
 
 // Half the width of the melt between two plates, in eighths of an LED, by the same distance: near the
 // hot spot wider than any plate, so there is no crust; thin at the shore; a hairline past it.
@@ -326,7 +326,8 @@ function newState() {
     pt: new Int32Array(NP), pdur: new Int32Array(NP), pnext: new Int32Array(NP), pint: new Int32Array(NP),
     evnext: 0,
     bins: new Uint8Array(BW * BH * BCAP), bcnt: new Uint8Array(BW * BH),
-    tpl: new Uint8Array(1024), ted: new Uint8Array(1024), tsw: new Uint8Array(1024),
+    tpl: new Uint8Array(1024), ted: new Uint8Array(1024), tsw: new Uint8Array(1024), tnw: new Uint8Array(1024),
+    th: new Int32Array(NS), tb: new Int32Array(NSITE), tp: 0,
     // what every LED last showed
     last: new Uint8Array(W * H * 3),
     // the view
@@ -407,6 +408,7 @@ export function setup(params) {
     st.pz[k] = z;
     st.size[k] = 218 + (rnd() & 63);
     st.pph[k] = rnd() & 1023;
+    st.th[k] = 124 + (rnd() & 255);
     st.ev[k] = -1;
   }
   // rafts, each somewhere along its life already
@@ -472,8 +474,8 @@ export function update(dt, input, params) {
   st.fr = (st.fr + 1) & 0xffffff;
   const ph = st.fr & 3;
 
-  // where you are: 22 degrees east of the point under the star, to 112 past the evening edge, to 180
-  const lam = 20389 + ((st.k1s * (st.k1s < 0 ? 16384 : 12379)) >> 12);
+  // where you are: 30 degrees east of the point under the star, to 120 past the evening edge, to 180
+  const lam = 21845 + ((st.k1s * (st.k1s < 0 ? 16384 : 10923)) >> 12);
   const moved = full || lam !== st.llam || st.k2s !== st.lk2;
   st.llam = lam;
   st.lk2 = st.k2s;
@@ -510,15 +512,16 @@ export function update(dt, input, params) {
     st.lk4 = k4s;
     // the tide: how hot the cracks and plates past the shore are, and how far the cracks stand open
     const tg = k3s < 0 ? ((4096 + k3s) * 256) >> 12 : 256 + ((k3s * 190) >> 12); // cracks, Q8
-    const tp = k3s > 0 ? (k3s * 84) >> 12 : 0; // plates
-    const tw = k3s > 0 ? (k3s * 5) >> 12 : 0; // eighths of an LED
+    st.tp = k3s > 0 ? (k3s * 165) >> 12 : 0; // plates
+    const tw = k3s > 0 ? (k3s * 9) >> 12 : 0; // eighths of an LED
     // rafts: how wide the melt between plates stands
     const sg4 = k4s < 0 ? 256 + ((-k4s * 1400) >> 12) : 256 - ((k4s * 200) >> 12);
     for (let i = 0; i < 1024; i++) {
       const nw = NIGHTW[i];
       const sw = ((SWB[i] * sg4) >> 8) + ((tw * nw) >> 8);
       st.tsw[i] = sw > 255 ? 255 : sw;
-      st.tpl[i] = PLB[i] + ((tp * nw) >> 8);
+      st.tpl[i] = PLB[i];
+      st.tnw[i] = nw > 255 ? 255 : nw;
       let e = EDB[i];
       e += ((((e * tg) >> 8) - e) * nw) >> 8;
       st.ted[i] = e > 232 ? 232 : e;
@@ -527,7 +530,6 @@ export function update(dt, input, params) {
 
   // the fixed plates: gone where the sea is, whole from the shore on; their cracks breathe with the tide
   const pa = k3s < 0 ? ((4096 + k3s) * 26) >> 12 : 26 + ((k3s * 22) >> 12);
-  const tph = Math.imul(t, 5417) >>> 16;
   for (let k = 0; k < NS; k++) {
     if (!full && (k & 3) !== ph && st.ev[k] < 0) continue;
     const wq = seaOf(st, st.px[k], st.py[k], st.pz[k]);
@@ -545,8 +547,11 @@ export function update(dt, input, params) {
         sx = i >= 15 ? 0 : EVS[i] + (((EVS[i + 1] - EVS[i]) * (st.ev[k] & 255)) >> 8);
       }
     }
+    // each plate's cracks breathe at a rate of their own, and the tide warms each plate by its own share
+    const tph = Math.imul(t, 3600 + st.pph[k] * 4) >>> 16;
     st.eb[k] = e + (((SIN[(st.pph[k] + tph) & 1023] + 16384) * pa) >> 15);
     st.hb[k] = h;
+    st.tb[k] = (st.tp * st.th[k]) >> 8;
     st.sx[k] = sx;
     st.on[k] = 0;
     st.dirty[k] = 1;
@@ -792,7 +797,7 @@ function shade(st, x, y) {
     // eighths of an LED from the melt's edge into the plate
     const d = ((e * st.rpx[i1]) >> 11) - st.tsw[wq] - st.sx[i1];
     const g = d <= 0 ? 255 : d > 63 ? 0 : GLOW[d];
-    const hp = st.tpl[wq] + st.hb[i1];
+    const hp = st.tpl[wq] + st.hb[i1] + ((st.tb[i1] * st.tnw[wq]) >> 8);
     const he = st.ted[wq] + ebb;
     const gz = (g * (256 - ((ZF[z >> 6] * THK[wq]) >> 8))) >> 8;
     hx = he > hp ? hp + (((he - hp) * gz) >> 8) : hp;

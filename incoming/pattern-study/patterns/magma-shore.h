@@ -99,19 +99,22 @@ static uint8_t* SWB = nullptr;
 static uint8_t* tpl = nullptr;  // 1024 each, rebuilt every frame
 static uint8_t* ted = nullptr;
 static uint8_t* tsw = nullptr;
+static uint8_t* tnw = nullptr;
 static uint8_t* bins = nullptr;  // BW * BH * BCAP
 static uint8_t* bcnt = nullptr;  // BW * BH
 static uint8_t* last = nullptr;  // what every LED last showed, W * H * 3
-constexpr size_t MEM_BYTES = 2050 * 2 + 4096 + 1024 * 7 + (size_t)BW * BH * BCAP + (size_t)BW * BH + (size_t)FRAME_W * FRAME_H * 3;
+constexpr size_t MEM_BYTES = 2050 * 2 + 4096 + 1024 * 8 + (size_t)BW * BH * BCAP + (size_t)BW * BH + (size_t)FRAME_W * FRAME_H * 3;
 
 // sites: the planet's own frame, then the view's, then what the frame needs of each
 static int16_t spx[NALL], spy[NALL], spz[NALL];
 static int16_t vx[NALL], vy[NALL], vz[NALL];
 static int16_t ssize[NSITE];
 static int16_t sph[NS];
+static int16_t sth[NS];
+static int tp = 0;
 static int32_t sinv[NSITE];
 static int16_t ddm[NSITE], rpx[NSITE];
-static uint8_t hb[NSITE], eb[NSITE], sxa[NSITE];
+static uint8_t hb[NSITE], eb[NSITE], sxa[NSITE], tb[NSITE];
 static uint8_t son[NALL], dirty[NALL], vis[NALL];
 static int16_t sta[NALL];
 static uint8_t bb0[NALL], bb1[NALL], bb2[NALL], bb3[NALL];
@@ -198,9 +201,9 @@ static const int BK[] = {0, 0, 132, 0, 160, 2, 190, 10, 222, 36, 240, 84, 255, 1
 static const int VAPK[] = {0, 190, 128, 176, 205, 130, 256, 0};
 // By the distance from the hot spot over the shore's (Q8, 256 at the shore), to four times it:
 // the heat of open melt, of a plate's skin, and of the melt in a crack.
-static const int SEAK[] = {0, 255, 40, 246, 128, 222, 256, 196, 284, 140, 330, 0, 1023, 0};
+static const int SEAK[] = {0, 255, 40, 246, 128, 222, 215, 200, 245, 150, 266, 58, 300, 0, 1023, 0};
 static const int PLK[] = {0, 56, 128, 46, 205, 36, 256, 28, 300, 0, 1023, 0};
-static const int EDK[] = {0, 252, 40, 244, 128, 220, 256, 192, 284, 168, 333, 138, 435, 112, 640, 94, 1023, 82};
+static const int EDK[] = {0, 252, 40, 244, 128, 220, 256, 192, 284, 164, 333, 122, 435, 90, 640, 70, 1023, 62};
 // Half the width of the melt between two plates, in eighths of an LED, by the same distance: near the
 // hot spot wider than any plate, so there is no crust; thin at the shore; a hairline past it.
 static const int SWK[] = {0, 240, 38, 240, 56, 60, 72, 16, 96, 6, 128, 3, 192, 1, 256, 0, 1023, 0};
@@ -245,8 +248,8 @@ static void buildTables() {
     PLB[i] = (uint8_t)knot(PLK, MS_LEN(PLK), i);
     EDB[i] = (uint8_t)knot(EDK, MS_LEN(EDK), i);
     SWB[i] = (uint8_t)knot(SWK, MS_LEN(SWK), i);
-    // how far past the shore, 0 at it and 256 from 1.3 shore radii on
-    NIGHTW[i] = (int16_t)(i <= 256 ? 0 : i >= 333 ? 256 : SM[((i - 256) * 256) / 77]);
+    // how far past the shore, 0 at it and 256 from 1.15 shore radii on
+    NIGHTW[i] = (int16_t)(i <= 256 ? 0 : i >= 294 ? 256 : SM[((i - 256) * 256) / 38]);
     // how thick the crust is by the distance from the hot spot (thin on the sea)
     THK[i] = (int16_t)(i <= 205 ? 96 : i >= 282 ? 256 : 96 + ((160 * SM[((i - 205) * 256) / 77]) >> 8));
   }
@@ -424,7 +427,8 @@ void setup() {
   tpl = SWB + 1024;
   ted = tpl + 1024;
   tsw = ted + 1024;
-  bins = tsw + 1024;
+  tnw = tsw + 1024;
+  bins = tnw + 1024;
   bcnt = bins + BW * BH * BCAP;
   last = bcnt + BW * BH;
   buildTables();
@@ -447,6 +451,7 @@ void setup() {
     spz[k] = (int16_t)z;
     ssize[k] = (int16_t)(218 + (int)(rnd() & 63u));
     sph[k] = (int16_t)(rnd() & 1023u);
+    sth[k] = (int16_t)(124 + (int)(rnd() & 255u));
     ev[k] = -1;
   }
   // rafts, each somewhere along its life already
@@ -475,6 +480,7 @@ void setup() {
   evnext = 6000 + (int)(rnd() % 9000u);
   tms = rnd() & 0xfffffu;
   tr = 0u;
+  tp = 0;
   first = true;
   fr = 0;
   dr = -8;
@@ -484,7 +490,7 @@ void setup() {
     sinv[i] = 0;
     ddm[i] = 0;
     rpx[i] = 0;
-    hb[i] = eb[i] = sxa[i] = 0;
+    hb[i] = eb[i] = sxa[i] = tb[i] = 0;
   }
   for (int i = 0; i < NALL; i++) son[i] = dirty[i] = vis[i] = 0;
   for (int i = 0; i < 4; i++) acc[i] = 0;
@@ -531,8 +537,8 @@ void update(float dt, const InputFrame& input) {
   fr = (fr + 1) & 0xffffff;
   const int ph = fr & 3;
 
-  // where you are: 22 degrees east of the point under the star, to 112 past the evening edge, to 180
-  const int lam = 20389 + ((k1s * (k1s < 0 ? 16384 : 12379)) >> 12);
+  // where you are: 30 degrees east of the point under the star, to 120 past the evening edge, to 180
+  const int lam = 21845 + ((k1s * (k1s < 0 ? 16384 : 10923)) >> 12);
   const bool moved = full || lam != llam || k2s != lk2;
   llam = lam;
   lk2 = k2s;
@@ -567,15 +573,16 @@ void update(float dt, const InputFrame& input) {
     lk4 = k4s;
     // the tide: how hot the cracks and plates past the shore are, and how far the cracks stand open
     const int tg = k3s < 0 ? ((4096 + k3s) * 256) >> 12 : 256 + ((k3s * 190) >> 12);  // cracks, Q8
-    const int tp = k3s > 0 ? (k3s * 84) >> 12 : 0;                                     // plates
-    const int tw = k3s > 0 ? (k3s * 5) >> 12 : 0;                                      // eighths of an LED
+    tp = k3s > 0 ? (k3s * 165) >> 12 : 0;                                              // plates
+    const int tw = k3s > 0 ? (k3s * 9) >> 12 : 0;                                      // eighths of an LED
     // rafts: how wide the melt between plates stands
     const int sg4 = k4s < 0 ? 256 + ((-k4s * 1400) >> 12) : 256 - ((k4s * 200) >> 12);
     for (int i = 0; i < 1024; i++) {
       const int nw = NIGHTW[i];
       const int sw = ((SWB[i] * sg4) >> 8) + ((tw * nw) >> 8);
       tsw[i] = (uint8_t)(sw > 255 ? 255 : sw);
-      tpl[i] = (uint8_t)(PLB[i] + ((tp * nw) >> 8));
+      tpl[i] = PLB[i];
+      tnw[i] = (uint8_t)(nw > 255 ? 255 : nw);
       int e = EDB[i];
       e += ((((e * tg) >> 8) - e) * nw) >> 8;
       ted[i] = (uint8_t)(e > 232 ? 232 : e);
@@ -584,7 +591,6 @@ void update(float dt, const InputFrame& input) {
 
   // the fixed plates: gone where the sea is, whole from the shore on; their cracks breathe with the tide
   const int pa = k3s < 0 ? ((4096 + k3s) * 26) >> 12 : 26 + ((k3s * 22) >> 12);
-  const int tph = (int)((t * 5417u) >> 16);
   for (int k = 0; k < NS; k++) {
     if (!full && (k & 3) != ph && ev[k] < 0) continue;
     const int wq = seaOf(spx[k], spy[k], spz[k]);
@@ -602,8 +608,11 @@ void update(float dt, const InputFrame& input) {
         sx = i >= 15 ? 0 : EVS[i] + (((EVS[i + 1] - EVS[i]) * (ev[k] & 255)) >> 8);
       }
     }
+    // each plate's cracks breathe at a rate of their own, and the tide warms each plate by its own share
+    const int tph = (int)((t * (uint32_t)(3600 + sph[k] * 4)) >> 16);
     eb[k] = (uint8_t)(e + (((SIN[(sph[k] + tph) & 1023] + 16384) * pa) >> 15));
     hb[k] = (uint8_t)h;
+    tb[k] = (uint8_t)((tp * sth[k]) >> 8);
     sxa[k] = (uint8_t)sx;
     son[k] = 0;
     dirty[k] = 1;
@@ -844,7 +853,7 @@ static int shade(int x, int y) {
     // eighths of an LED from the melt's edge into the plate
     const int d = ((e * rpx[i1]) >> 11) - tsw[wq] - sxa[i1];
     const int g = d <= 0 ? 255 : d > 63 ? 0 : GLOW[d];
-    const int hp = tpl[wq] + hb[i1];
+    const int hp = tpl[wq] + hb[i1] + ((tb[i1] * tnw[wq]) >> 8);
     const int he = ted[wq] + ebb;
     const int gz = (g * (256 - ((ZF[z >> 6] * THK[wq]) >> 8))) >> 8;
     hx = he > hp ? hp + (((he - hp) * gz) >> 8) : hp;
