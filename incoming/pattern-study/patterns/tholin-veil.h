@@ -347,6 +347,7 @@ static int G[GN];
 static int BASE[HMAX16 + 1];
 static int TSR[66], TSG[66], TSB[66], TV[66], TW[66];
 static int sx = 0, sy = 0, sz = 0, bi = 0, pa8 = 0, pm8 = 0, tau = 0;
+static int lfa = -1;  // the phase step the light slice was made at
 
 static void buildGround() {
   const int s = seedv;
@@ -444,6 +445,7 @@ void setup() {
   msh = 256;
   nextL = 0u;
   nact = 0;
+  lfa = -1;
   for (int i = 0; i < NL; i++) {
     lh[i] = la[i] = lf[i] = lx[i] = ly[i] = lp[i] = lm[i] = lq1[i] = lq2[i] = lv1[i] = lv2[i] = 0;
     lon[i] = 0;
@@ -650,7 +652,8 @@ static void advance(float dt) {
   int a0 = af >> 8;
   if (a0 > NA - 2) a0 = NA - 2;
   const int fa = af - a0 * 256;
-  for (int hi = 0; hi < NH; hi++) {
+  // only when the phase angle has moved a step of the slice
+  for (int hi = af == lfa ? NH : 0; hi < NH; hi++) {
     for (int c = 0; c <= 128; c++) {
       const int cf = c * 32;
       int c0 = cf >> 7;
@@ -668,6 +671,7 @@ static void advance(float dt) {
       }
     }
   }
+  lfa = af;
 
   // the base haze glow by height above the limb, Q15
   const int tm = (tau * 6) >> 4;
@@ -794,6 +798,7 @@ void draw() {
     for (int x = 0; x < W; x++) {
       const int p = y * W + x;
       const int b = BB[p];
+      if (b >= R16 + HMAX16 && (y < my0 || y > my1 || x < mx0 || x > mx1)) continue;
       int r = 0;
       int g = 0;
       int bl = 0;
@@ -900,7 +905,9 @@ void draw() {
       r = r > 1023 ? 1023 : r;
       g = g > 1023 ? 1023 : g;
       bl = bl > 1023 ? 1023 : bl;
-      PFCanvas::setPixel(x, y, TONE[r], TONE[g], TONE[bl]);
+      // setFrame() cleared the canvas (a 64 by 128 frame is a rotated one), so a dark LED is left as it is
+      const int tr8 = TONE[r], tg8 = TONE[g], tb8 = TONE[bl];
+      if ((tr8 | tg8 | tb8) != 0) PFCanvas::setPixel(x, y, (uint8_t)tr8, (uint8_t)tg8, (uint8_t)tb8);
     }
   }
   PFCanvas::present();

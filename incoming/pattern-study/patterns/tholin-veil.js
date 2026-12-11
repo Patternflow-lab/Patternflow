@@ -338,6 +338,7 @@ function newState() {
     pon: new Uint8Array(NP),
     // per frame
     LF: new Uint8Array(NH * 129 * 3),
+    lfa: -1, // the phase step the slice was made at
     RL: new Int32Array(NL * 256),
     AMP: new Int32Array(NL),
     AMA: new Int32Array(NL * 256),
@@ -629,7 +630,8 @@ export function update(dt, input, params) {
   if (a0 > NA - 2) a0 = NA - 2;
   const fa = af - a0 * 256;
   const LF = st.LF;
-  for (let hi = 0; hi < NH; hi++) {
+  // only when the phase angle has moved a step of the slice, about every tenth frame
+  for (let hi = af === st.lfa ? NH : 0; hi < NH; hi++) {
     for (let c = 0; c <= 128; c++) {
       const cf = c * 32; // to the coarse 33, in 1/128
       let c0 = cf >> 7;
@@ -647,6 +649,7 @@ export function update(dt, input, params) {
       }
     }
   }
+  st.lfa = af;
 
   // the base haze glow by height above the limb, Q15
   const tm = (tau * 6) >> 4; // limb column, Q8
