@@ -12,16 +12,16 @@
 // @knobs Cyclones=5..9, Sun=0..4, View=-1..1, Swirl=-1..1
 //
 // Knob 1: Cyclones. How many storms ring the polar one. At 5 it is a pentagon of big storms; each step adds one, and the ring widens and its storms shrink, until at 9 a tight crown of nine circles the pole. Turning it sends a new storm in from the edge, or squeezes one out.
-// Knob 2: Sun. How high the Sun stands over the pole. At 0 it is twelve degrees below, the pole is in night and only the storms on the Sun's side catch it at a graze; at 2 it is eight degrees up and every arm throws a long shadow; at 4 it is twenty eight degrees up, the whole cap is lit and the shadows are short.
+// Knob 2: Sun. How high the Sun stands over the pole. At 0 it is six degrees below, the pole is in night and only the storms on the Sun's side catch it at a graze; at 2 it is twelve degrees up, the storm farthest from it sits in night and every arm throws a long shadow; at 4 it is thirty degrees up, the whole cap is lit and the shadows are short.
 // Knob 3: View. How high over the planet the probe looks down from. At -1 it is thirty degrees up, the crown is a flattened band near the top limb and the zones and belts fill the panel; at 0 it is sixty; at 1 it is straight over the pole and the crown is a round target.
 // Knob 4: Swirl. How hard the storms spin. At -1 they are loose flocculent whirls with soft arms and a crowd of small eddies between them; at 0 they are spirals; at 1 their arms wind tight, their eyes clear and their eyewalls stand tall enough to throw shadows across the next storm.
 
 const W = 64;
 const H = 128;
 const CX8 = 256; // the planet's centre, in eighths of an LED
-const CY8 = 600;
-const SXM = 10486; // eighths of an LED to Q12 of the radius (50 LEDs), times 1024
-const MAPC = 88; // one map cell, Q12 of the radius: about 1.07 LED
+const CY8 = 576;
+const SXM = 9709; // eighths of an LED to Q12 of the radius (54 LEDs), times 1024
+const MAPC = 88; // one map cell, Q12 of the radius: about 1.16 LED
 const MAPR = 32 * MAPC; // half the map's side
 const IN2 = 6039798; // the map alone inside 0.600 of the radius (squared, Q24)
 const OUT2 = 7644119; // the zones and belts alone outside 0.675
@@ -187,7 +187,7 @@ for (let q = 0; q <= 256; q++) TOW[q] = ((256 - q) * (256 - q)) >> 8;
 // exp(-k/64) in Q16
 const EX = new Int32Array(512);
 EX[0] = 65536;
-for (let k = 1; k < 512; k++) EX[k] = (EX[k - 1] * 64520) >> 16;
+for (let k = 1; k < 512; k++) EX[k] = EX[k - 1] - ((EX[k - 1] * 1016) >> 16); // exp(-k/64), Q16
 
 // the light a cloud gives back by L, the Sun's height on its slope (Q12, from -256 by 16)
 const LT = new Int32Array(290);
@@ -229,9 +229,9 @@ const LCB = new Int32Array(65);
 
 // three cloud palettes by height, 64 steps each: the polar haze between the storms, cream storms, blue-white storms
 const PALK = [
-  [0, 16, 24, 44, 14, 42, 56, 86, 28, 92, 102, 120, 44, 164, 162, 156, 63, 232, 228, 218],
-  [0, 30, 22, 30, 14, 82, 64, 62, 28, 156, 130, 104, 44, 218, 190, 150, 63, 252, 238, 212],
-  [0, 14, 24, 50, 14, 40, 64, 102, 28, 94, 122, 156, 44, 166, 190, 210, 63, 238, 244, 250],
+  [0, 6, 9, 18, 16, 18, 25, 42, 30, 54, 62, 78, 44, 130, 128, 124, 63, 220, 216, 206],
+  [0, 20, 14, 20, 14, 60, 46, 44, 28, 150, 124, 98, 40, 226, 198, 156, 63, 255, 244, 220],
+  [0, 10, 16, 36, 14, 30, 50, 84, 28, 96, 126, 162, 40, 186, 210, 228, 63, 245, 250, 255],
 ];
 const PAL = new Int32Array(3 * 64 * 3);
 (function () {
@@ -392,14 +392,14 @@ export function setup(params) {
 
 function ringSize(n, polar) {
   // a storm's radius by how many ring the pole, Q12
-  return polar ? 717 - 25 * (n - 5) : 676 - 35 * (n - 5);
+  return polar ? 717 - 25 * (n - 5) : 716 - 54 * (n - 5);
 }
 
 function dress(st, i, polar) {
   // the look of a new storm: arms, pitch, palette, spin
   const h = rnd();
-  st.arm[i] = polar ? 3 + (h % 3) : 2 + (h % 3);
-  st.pit[i] = 34 + ((h >>> 4) % 18); // cot of the pitch angle, Q4
+  st.arm[i] = 2 + (h % 2);
+  st.pit[i] = 72 + ((h >>> 4) % 32); // cot of the pitch angle, Q4: the arms wind 1.5 to 2 turns
   st.pal[i] = polar ? 2 : 1 + ((h >>> 9) % 2);
   st.psi[i] = (h >>> 12) & 1023;
   st.psf[i] = (h >>> 22) & 1023;
@@ -409,6 +409,12 @@ function dress(st, i, polar) {
   st.g[i] = g;
   st.gT[i] = g;
   st.gN[i] = 0;
+}
+
+// the size a storm settles to: by how many ring the pole, its strength, whether it is still coming in, and the swirl
+function sizeOf(st, i, n, sw) {
+  const a = (ringSize(n, st.cc[i] === 1) * (3200 + ((st.g[i] * 225) >> 10))) >> 12;
+  return (((a * (st.cs[i] === 2 ? 220 : 256)) >> 8) * (256 - ((sw * 72) >> 12))) >> 8;
 }
 
 function freeSlot(st) {
@@ -444,7 +450,7 @@ function init(st, t, n) {
   st.fd[0] = 4096;
   st.g[0] = 4600 + (rnd() % 600);
   st.gT[0] = st.g[0];
-  st.ca[0] = ringSize(n, true);
+  st.ca[0] = sizeOf(st, 0, n, st.k4s);
   const r0 = RING[n - 5];
   const a0 = (rnd() & 1023) * 256;
   for (let k = 0; k < n; k++) {
@@ -456,7 +462,7 @@ function init(st, t, n) {
     st.cs[i] = 1;
     st.cc[i] = 0;
     st.fd[i] = 4096;
-    st.ca[i] = ringSize(n, false);
+    st.ca[i] = sizeOf(st, i, n, st.k4s);
     st.gN[i] = t + 2000 + (rnd() % 14000);
   }
   st.gN[0] = t + 5000;
@@ -628,8 +634,8 @@ export function update(dt, input, params) {
   const lvc = lv > 65536 ? 65536 : lv;
   st.sL = sinA(lvc);
   st.cL = cosA(lvc);
-  // the Sun: -12 degrees plus 10 a step, 3 of drift; its azimuth 55 degrees toward the probe, 16 of drift
-  const el = -8738 + ((st.k2s * 7282) >> 10) + ((sinA(st.w5 >> 10) * 2185) >> 14);
+  // the Sun: -6 degrees plus 9 a step, 3 of drift; its azimuth 55 degrees toward the probe, 16 of drift
+  const el = -4369 + ((st.k2s * 6554) >> 10) + ((sinA(st.w5 >> 10) * 2185) >> 14);
   st.ce = cosA(el);
   st.se = sinA(el);
   const az = -40050 + ((sinA(st.w3 >> 10) * 8738) >> 14) + ((sinA(st.w4 >> 10) * 2913) >> 14);
@@ -653,7 +659,7 @@ export function update(dt, input, params) {
       st.gN[i] = t + 9000 + (rnd() % 14000);
     }
     st.g[i] += Math.trunc(((st.gT[i] - st.g[i]) * ms) / 6000);
-    const aT = (((ringSize(st.nT, st.cc[i] === 1) * (3200 + ((st.g[i] * 225) >> 10))) >> 12) * (st.cs[i] === 2 ? 220 : 256)) >> 8;
+    const aT = sizeOf(st, i, st.nT, sw);
     st.ca[i] += Math.trunc(((aT - st.ca[i]) * ms) / 3000);
     if (st.cs[i] === 2) {
       st.fd[i] += ms;
@@ -755,11 +761,12 @@ function drawStorm(st, i) {
   const invq = Math.floor(16777216 / (ar * ar));
   const sw = st.swirl;
   const gf = (st.g[i] * st.fd[i]) >> 16; // Q8 of 1
-  const armA = (gf * (150 + ((sw * 40) >> 12))) >> 8;
+  const armA = (gf * (250 + ((sw * 80) >> 12))) >> 8;
   const eyeA = (gf * (230 + ((sw * 120) >> 12))) >> 8;
   const eyeD = sw > 0 ? (gf * ((sw * 300) >> 12)) >> 8 : 0;
-  const filA = (gf * (46 - ((sw * 16) >> 12))) >> 8;
-  const pit = (st.pit[i] * (256 + ((sw * 150) >> 12))) >> 8;
+  const filA = (gf * (44 - ((sw * 36) >> 12))) >> 8;
+  const bodyA = (gf * 150) >> 8; // the storm's cloud deck stands above the haze
+  const pit = (st.pit[i] * (256 + ((sw * 100) >> 12))) >> 8;
   const m = st.arm[i];
   const ph0 = (st.psi[i] >> 10) + m * st.rot1024;
   const phf = (st.psf[i] >> 10) + (2 * m + 1) * st.rot1024;
@@ -777,7 +784,7 @@ function drawStorm(st, i) {
       const lg = LG[q];
       const sp = SPW[(m * ang + ((pit * lg) >> 4) - ph0) & 1023];
       const fl = SIN[((2 * m + 1) * ang + ((pit * lg * 3) >> 5) - phf) & 1023] >> 7;
-      const h = ((ENV[q] * ((sp * armA) >> 8)) >> 8) + ((EYE[q] * eyeA) >> 8) - ((EYD[q] * eyeD) >> 8) + ((((ENV[q] * fl) >> 8) * filA) >> 8);
+      const h = ((ENV[q] * (((sp * armA) >> 8) + bodyA)) >> 8) + ((EYE[q] * eyeA) >> 8) - ((EYD[q] * eyeD) >> 8) + ((((ENV[q] * fl) >> 8) * filA) >> 8);
       const c = row + k;
       st.MH[c] += h;
       const w = (OWN[q] * own) >> 8;
@@ -920,7 +927,7 @@ export function draw(display, params) {
         const L = sp - (((hr - hl) * ce) >> 11);
         const f = lit(L);
         const amb = (lit(sp) * 34) >> 8;
-        const lv = ((f * (256 - sh)) >> 8) + amb;
+        const lv = ((((f * (256 - sh)) >> 8) * 360) >> 8) + amb;
         const wi = sp >> 6 > 64 ? 64 : sp >> 6;
         r = (((PAL[pb] * lv) >> 8) * LCR[wi]) >> 8;
         g = (((PAL[pb + 1] * lv) >> 8) * LCG[wi]) >> 8;
