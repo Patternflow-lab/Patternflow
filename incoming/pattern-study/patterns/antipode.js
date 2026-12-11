@@ -892,9 +892,9 @@ function setCap(st, c, cx, cy, cz, rho, op, hot) {
   if (cl > 1638) {
     // the shadow falls where sunlight through the cap's centre meets the ground
     const k = Math.floor((2383 * 16384) / cl);
-    const hx = ((cx * 18767) >> 14) - ((st.lx * k) >> 14);
-    const hy = ((cy * 18767) >> 14) - ((st.ly * k) >> 14);
-    const hz = ((cz * 18767) >> 14) - ((st.lz * k) >> 14);
+    const hx = ((cx * 18767) >> 16) - ((st.lx * k) >> 16);
+    const hy = ((cy * 18767) >> 16) - ((st.ly * k) >> 16);
+    const hz = ((cz * 18767) >> 16) - ((st.lz * k) >> 16);
     const len = isqrt(hx * hx + hy * hy + hz * hz);
     if (len > 0) {
       const sx = Math.trunc((hx * 16384) / len);
@@ -999,11 +999,13 @@ export function draw(display, params) {
             const gg = GG[gi];
             wv += (gg * q) >> 12;
             if (lit) {
-              const tl = ((((CS[gi] * mu0) >> 14) - st.els[e]) * RSN[gi]) >> 8;
+              let tl = ((((CS[gi] * mu0) >> 14) - st.els[e]) * RSN[gi]) >> 8;
+              tl = tl < -16384 ? -16384 : tl > 16384 ? 16384 : tl;
               dm += (((gg * qd) >> 12) * tl) >> 14;
             }
           }
         }
+        wv = wv < -16384 ? -16384 : wv > 16384 ? 16384 : wv;
       }
       if (disc) {
         // shadows of the umbrellas on the ground
@@ -1013,8 +1015,10 @@ export function draw(display, params) {
           const cb = c * 2 + lower;
           if (!st.shon[c] || y < st.sy0[cb] || y > st.sy1[cb] || x < st.sx0[cb] || x > st.sx1[cb]) continue;
           const dd = (nx * st.shx[c] + ny * st.shy[c] + nz * st.shz[c]) >> 14;
-          let a = ((dd - st.ccr[c]) * st.civ[c]) >> 8;
-          a = a < 0 ? 0 : a > 256 ? 256 : a;
+          const q = dd - st.ccr[c];
+          if (q <= 0) continue;
+          let a = (q * st.civ[c]) >> 8;
+          a = a > 256 ? 256 : a;
           a = (a * st.cop[c]) >> 8;
           if (a > sh) sh = a;
         }
@@ -1053,7 +1057,7 @@ export function draw(display, params) {
         if (dk > 0) {
           let ig = ((st.AG[p] + 380) * (4096 + wv * 2)) >> 12;
           if (ig < 0) ig = 0;
-          ig = (ig * agk * 140) >> 20;
+          ig = (((ig * agk) >> 8) * 140) >> 12;
           if (wv > 350) ig += ((wv - 350) * 440) >> 12;
           ig = (ig * dk) >> 8;
           r += (ig * 70) >> 8;
@@ -1108,17 +1112,17 @@ export function draw(display, params) {
           const cz = st.ccz[e];
           const pxy = ux * cx + uy * cy;
           let nzu = uz;
-          const dd = (pxy + uz * cz) >> 14;
-          let a = ((dd - st.ccr[e]) * st.civ[e]) >> 8;
+          // how far inside the cap's rim, in units of the rim's width; outside it gives nothing
+          let q = ((pxy + uz * cz) >> 14) - st.ccr[e];
           if (!disc) {
-            const db = (pxy - uz * cz) >> 14;
-            const a2 = ((db - st.ccr[e]) * st.civ[e]) >> 8;
-            if (a2 > a) {
-              a = a2;
+            const q2 = ((pxy - uz * cz) >> 14) - st.ccr[e];
+            if (q2 > q) {
+              q = q2;
               nzu = -uz;
             }
           }
-          if (a <= 0) continue;
+          if (q <= 0) continue;
+          let a = (q * st.civ[e]) >> 8;
           a = a > 256 ? 256 : a;
           a = (a * op) >> 8;
           let li = (((ux * lx + uy * ly + nzu * lz) >> 14) >> 6) + 256;
