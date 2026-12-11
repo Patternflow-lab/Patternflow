@@ -613,6 +613,8 @@ export function update(dt, input, params) {
   // the haze: 0.06 to 1.6 of vertical optical depth, Q12, and 18 percent of drift
   let tau = (6554 * ex(((4096 - st.k2s) * 210) >> 10)) >> 15;
   tau = (tau * (256 + ((sinA(st.w5 >> 10) * 46) >> 14))) >> 8;
+  // and the wind keeps more of it aloft: 0.75 of it in a calm, 1.5 at 1
+  tau = (tau * (256 + ((st.k4s * (st.k4s < 0 ? 64 : 128)) >> 12))) >> 8;
   st.tau = tau;
 
   // Henyey-Greenstein for the gold aggregates (g 0.6) and the blue specks in the layers (g 0.25), Q8
@@ -715,8 +717,8 @@ export function update(dt, input, params) {
   const tilt = ((st.k4s + 4096) * 48) >> 13;
   // and gathers the haze into patches: 0.3 of the patchiness in a calm, 1.8 at 1 (Q7)
   const pm = 128 + ((st.k4s * (st.k4s < 0 ? 90 : 100)) >> 12);
-  // and lofts the stack, as the circulation moved Titan's detached layer: 0.84 of its height in a calm, 1.31 at 1 (Q8)
-  const lift = 256 + ((st.k4s * (st.k4s < 0 ? 40 : 80)) >> 12);
+  // and lofts the stack, as the circulation moved Titan's detached layer: 0.75 of its height in a calm, 1.44 at 1 (Q8)
+  const lift = 256 + ((st.k4s * (st.k4s < 0 ? 64 : 112)) >> 12);
   const wdir = (cosA(st.w3 >> 10) * 200) >> 14; // a 1024 turn about the right side, 70 degrees either way
   let n = 0;
   for (let i = 0; i < NL; i++) {
@@ -843,7 +845,7 @@ export function draw(display, params) {
           if (d >= 0 && d < GN) S += G[d] * AMA[j * 256 + a];
         }
         // S is Q16; the base glow Q15
-        const ba = (((BASE[h16] * pa8) >> 15) * lb) >> 12; // Q8 of radiance
+        const ba = (((BASE[h16] * pa8) >> 14) * lb) >> 12; // Q8 of radiance
         const la = ((S >> 8) * pm8) >> 6; // Q8
         const er = (((ba * 230 + la * 60) >> 8) * lr) >> 12;
         const eg = (((ba * 150 + la * 140) >> 8) * lg) >> 12;

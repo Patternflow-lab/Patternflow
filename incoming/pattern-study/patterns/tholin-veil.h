@@ -636,6 +636,8 @@ static void advance(float dt) {
   // the haze: 0.06 to 1.6 of vertical optical depth, Q12, and 18 percent of drift
   int tu = (6554 * ex(((4096 - k2s) * 210) >> 10)) >> 15;
   tu = (tu * (256 + ((sinA(w5 >> 10) * 46) >> 14))) >> 8;
+  // and the wind keeps more of it aloft
+  tu = (tu * (256 + ((k4s * (k4s < 0 ? 64 : 128)) >> 12))) >> 8;
   tau = tu;
 
   // Henyey-Greenstein for the gold aggregates (g 0.6) and the blue specks in the layers (g 0.25), Q8
@@ -737,7 +739,7 @@ static void advance(float dt) {
   // and gathers the haze into patches
   const int pm = 128 + ((k4s * (k4s < 0 ? 90 : 100)) >> 12);
   // and lofts the stack
-  const int lift = 256 + ((k4s * (k4s < 0 ? 40 : 80)) >> 12);
+  const int lift = 256 + ((k4s * (k4s < 0 ? 64 : 112)) >> 12);
   const int wdir = (cosA(w3 >> 10) * 200) >> 14;
   int n = 0;
   for (int i = 0; i < NL; i++) {
@@ -859,7 +861,7 @@ void draw() {
           const int d = RL[j * 256 + a] - b + GOFF;
           if (d >= 0 && d < GN) S += G[d] * AMA[j * 256 + a];
         }
-        const int ba = (((BASE[h16] * pa8) >> 15) * lb) >> 12;
+        const int ba = (((BASE[h16] * pa8) >> 14) * lb) >> 12;
         const int lav = ((S >> 8) * pm8) >> 6;
         r += (((ba * 230 + lav * 60) >> 8) * lr) >> 12;
         g += (((ba * 150 + lav * 140) >> 8) * lg) >> 12;
