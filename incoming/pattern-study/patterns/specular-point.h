@@ -95,6 +95,7 @@ static int16_t* VT = nullptr;
 static uint32_t* TC = nullptr;
 static uint32_t* TF = nullptr;
 static uint8_t* TX = nullptr;
+static uint8_t* TM = nullptr;  // the cumulus field's highest of each texel and the three past it, so open sea skips the blend
 static uint8_t* FB = nullptr;  // the picture as last worked out: a quarter of it is new each frame
 static int16_t* SLT = nullptr;  // the slicks' stops of calm on the slick field and the small calm and rough
 static uint16_t* ACC = nullptr;
@@ -401,12 +402,13 @@ void setup() {
   if (!TC) TC = (uint32_t*)PFMem::alloc(TN * TN * sizeof(uint32_t));
   if (!TF) TF = (uint32_t*)PFMem::alloc(TN * TN * sizeof(uint32_t));
   if (!TX) TX = (uint8_t*)PFMem::alloc(TN * TN);
+  if (!TM) TM = (uint8_t*)PFMem::alloc(TN * TN);
   if (!FB) FB = (uint8_t*)PFMem::alloc(W * H * 3);
   if (!SLT) SLT = (int16_t*)PFMem::alloc(16384 * sizeof(int16_t));
   if (!ACC) ACC = (uint16_t*)PFMem::alloc(TN * TN * sizeof(uint16_t));
   if (!CNT) CNT = (uint16_t*)PFMem::alloc(TOPV * sizeof(uint16_t));
   if (!GB) GB = (int32_t*)PFMem::alloc((size_t)NG * (10 + CH) * sizeof(int32_t));
-  if (!UT || !VT || !TC || !TF || !TX || !FB || !SLT || !ACC || !CNT || !GB) {
+  if (!UT || !VT || !TC || !TF || !TX || !TM || !FB || !SLT || !ACC || !CNT || !GB) {
     built = false;
     return;
   }
@@ -442,6 +444,16 @@ void setup() {
   for (int i = 0; i < TN * TN; i++) TC[i] |= TX[i];
   buildTexture(TX, 2, 2);
   for (int i = 0; i < TN * TN; i++) TF[i] = (uint32_t)TX[i] << 16;
+  for (int v = 0; v < TN; v++)
+    for (int u = 0; u < TN; u++) {
+      const int u1 = (u + 1) & 127;
+      const int v1 = ((v + 1) & 127) << 7;
+      uint8_t m = TX[(v << 7) | u];
+      if (TX[(v << 7) | u1] > m) m = TX[(v << 7) | u1];
+      if (TX[v1 | u] > m) m = TX[v1 | u];
+      if (TX[v1 | u1] > m) m = TX[v1 | u1];
+      TM[(v << 7) | u] = m;
+    }
   buildTexture(TX, 1, 2);
   for (int i = 0; i < TN * TN; i++) TF[i] |= TX[i];
   Ray o;
@@ -532,9 +544,9 @@ static void grid(bool all) {
   const int L14 = log2q(14u);
   const int scv = (int)(sc >> 16);
   const int udv = (int)(ud >> 16);
-  const int half = gh;
-  gh ^= 1;
-  for (int gy = all ? 0 : half; gy < GY; gy += all ? 1 : 2)
+  const int part = gh;
+  gh = (gh + 1) & 3;
+  for (int gy = all ? 0 : part; gy < GY; gy += all ? 1 : 4)
   for (int gx = 0; gx < GX; gx++) {
     const int g = gy * GX + gx;
     if (!GHIT[g]) continue;
@@ -832,37 +844,47 @@ void draw() {
           bbl = (lb * (240 + ((sand * 70) >> 8))) >> 8;
         }
       }
-      int r = ((gl * dr) >> 12) + ((br * dr) >> 12);
-      int gg = ((gl * dg) >> 12) + ((bg * dg) >> 12);
-      int bb = ((gl * db) >> 12) + ((bbl * db) >> 12);
+      int r = ((gl + br) * dr) >> 12;
+      int gg = ((gl + bg) * dg) >> 12;
+      int bb = ((gl + bbl) * db) >> 12;
+      // cumulus and their shadows: the cloud field at half the small grain, bilinear where cloud can gather. A point
+      // lies in shadow when the cloud toward the Sun stands thick, and a cloud whose sunward part stands thicker
+      // than it is on its own shaded side
       int cl = 0;
-      const int thr = cthr - ((ca - 128) >> 1);
+      int cs = 0;
+      const int thr = cthr - (ca - 128);
       if (thr < 250) {
-        int c1 = (int)(pf >> 16);
-        c1 = 128 + (((c1 - 128) * dw) >> 8);
-        cl = (c1 - thr) * 6;
-        cl = cl < 0 ? 0 : cl > 256 ? 256 : cl;
-        int c2 = (int)(TF[((((fv + sfv) >> 8) & 127) << 7) | (((fu + sfu) >> 8) & 127)] >> 16);
+        int c2 = (int)(TF[((((fv - sfv) >> 9) & 127) << 7) | (((fu - sfu) >> 9) & 127)] >> 16);
         c2 = 128 + (((c2 - 128) * dw) >> 8);
-        int sh = (c2 - thr) * 6;
+        int sh = (c2 - thr) * 5;
         sh = sh < 0 ? 0 : sh > 200 ? 200 : sh;
         if (sh > 0) {
           r = (r * (256 - sh)) >> 8;
           gg = (gg * (256 - sh)) >> 8;
           bb = (bb * (256 - sh)) >> 8;
         }
+        const int cm = 128 + ((((int)TM[(((fv >> 9) & 127) << 7) | ((fu >> 9) & 127)] - 128) * dw) >> 8);
+        if (cm > thr) {
+          int c1 = (int)(texP(TF, fu >> 1, fv >> 1) >> 16);
+          c1 = 128 + (((c1 - 128) * dw) >> 8);
+          cl = (c1 - thr) * 5;
+          cl = cl < 0 ? 0 : cl > 256 ? 256 : cl;
+          cs = (c2 - c1) * 4;
+          cs = cs < 0 ? 0 : cs > 160 ? 160 : cs;
+        }
       }
       r += a0[6];
       gg += a0[7];
       bb += a0[8];
       if (cl > 0) {
-        const int lit = Lm * 4 + ((Lm * (cl > 160 ? 160 : cl)) >> 6);
+        int lit = Lm * 2 + ((Lm * cl) >> 7);
+        lit = (lit * (256 - cs)) >> 8;
         const int cr = ((lit * dr) >> 12) + 60;
         const int cg = ((lit * dg) >> 12) + 80;
         const int cb = ((lit * db) >> 12) + 110;
-        r = (r * (256 - cl) + cr * cl) >> 8;
-        gg = (gg * (256 - cl) + cg * cl) >> 8;
-        bb = (bb * (256 - cl) + cb * cl) >> 8;
+        r += ((cr - r) * cl) >> 8;
+        gg += ((cg - gg) * cl) >> 8;
+        bb += ((cb - bb) * cl) >> 8;
       }
       o[0] = (uint8_t)tone(r);
       o[1] = (uint8_t)tone(gg);

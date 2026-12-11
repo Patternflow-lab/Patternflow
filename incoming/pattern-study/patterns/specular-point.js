@@ -14,7 +14,7 @@
 // Knob 1: Wind. How rough the sea is. At 0 a fresh breeze spreads the glint over half the panel. Turned down the sea goes glassy and the glint shrinks to a small dazzling patch; turned up a gale spreads it wide and dim and whitecaps grey the sea.
 // Knob 2: Sun. How high the Sun stands. At 0 it is high and the glint lies close under the window; at 2 it sits in the middle of the sea; at 4 the Sun is setting, the glint runs up to the horizon as a long gold streak and the sea under the window is already in night.
 // Knob 3: Shoals. How much of the sea floor comes up near the surface. At -1 open ocean, deep navy everywhere; at 0 a bank now and then, turquoise with pale sand bars, flowing in from the horizon; at 1 the banks spread over most of the sea and only the deep channels between them stay dark.
-// Knob 4: Cumulus. How much cloud. At -1 a clear sky; near 0 clusters of small cumulus with their shadows here and there; at 1 the clouds gather into a broken deck that hides much of the sea.
+// Knob 4: Cumulus. How much cloud. At -1 a clear sky; near 0 clusters of cumulus here and there, grey on the side away from the Sun, each with its shadow; at 1 the clouds gather into a broken deck that hides much of the sea.
 
 const W = 64;
 const H = 128;
@@ -271,7 +271,7 @@ function newState() {
     // the sky in it, the light from under it and the haze before it, the gusts and where the cloud gathers (all Q12 but
     // the last two, Q8)
     GC: new Int32Array(NG * 11),
-    gh: 0, // which half of the grid rows is worked out this frame
+    gh: 0, // which quarter of the grid rows is worked out this frame
     VTL: new Int32Array(H), // the nearest and farthest a row reaches on the sea
     VTH: new Int32Array(H),
     ron: new Int32Array(NP), // which internal-wave trains can reach this row
@@ -279,6 +279,7 @@ function newState() {
     TC: new Uint32Array(TN * TN), // two fields to a texel: the banks above, the slicks below
     TF: new Uint32Array(TN * TN), // and finer: the cumulus above, the small calm and rough below
     TX: new Uint8Array(TN * TN), // one field while it is built
+    TM: new Uint8Array(TN * TN), // the cumulus field's highest of each texel and the three past it, so open sea skips the blend
     sc: 0, // the ground's run, Q16 eighths of a km, wrapping
     ud: 0, // the ground track's drift across, the same
     ph1: 0,
@@ -421,6 +422,16 @@ export function setup(params) {
   for (let i = 0; i < TN * TN; i++) st.TC[i] |= st.TX[i];
   buildTexture(st, st.TX, 2, 2);
   for (let i = 0; i < TN * TN; i++) st.TF[i] = st.TX[i] << 16;
+  for (let v = 0; v < TN; v++)
+    for (let u = 0; u < TN; u++) {
+      const u1 = (u + 1) & 127;
+      const v1 = ((v + 1) & 127) << 7;
+      let m = st.TX[(v << 7) | u];
+      if (st.TX[(v << 7) | u1] > m) m = st.TX[(v << 7) | u1];
+      if (st.TX[v1 | u] > m) m = st.TX[v1 | u];
+      if (st.TX[v1 | u1] > m) m = st.TX[v1 | u1];
+      st.TM[(v << 7) | u] = m;
+    }
   buildTexture(st, st.TX, 1, 2);
   for (let i = 0; i < TN * TN; i++) st.TF[i] |= st.TX[i];
   const o = {};
@@ -511,7 +522,7 @@ export function setup(params) {
   st.built = true;
 }
 
-// the grid channels for the Sun and knobs as they stand, half the rows each frame
+// the grid channels for the Sun and knobs as they stand, a quarter of the rows each frame
 function grid(st, all) {
   const sx = st.sx;
   const sy = st.sy;
@@ -523,9 +534,9 @@ function grid(st, all) {
   const scv = st.sc >>> 16;
   const udv = st.ud >>> 16;
   const GC = st.GC;
-  const half = st.gh;
-  st.gh ^= 1;
-  for (let gy = all ? 0 : half; gy < GY; gy += all ? 1 : 2)
+  const part = st.gh;
+  st.gh = (st.gh + 1) & 3;
+  for (let gy = all ? 0 : part; gy < GY; gy += all ? 1 : 4)
   for (let gx = 0; gx < GX; gx++) {
     const g = gy * GX + gx;
     if (!st.GHIT[g]) continue;
@@ -703,6 +714,7 @@ export function draw(display, params) {
   const VT = st.VT;
   const TC = st.TC;
   const TF = st.TF;
+  const TM = st.TM;
   const GC = st.GC;
   const scv = st.sc >>> 16;
   const udv = st.ud >>> 16;
@@ -858,38 +870,47 @@ export function draw(display, params) {
           bbl = (lb * (240 + ((sand * 70) >> 8))) >> 8;
         }
       }
-      let r = ((gl * dr) >> 12) + ((br * dr) >> 12);
-      let gg = ((gl * dg) >> 12) + ((bg * dg) >> 12);
-      let bb = ((gl * db) >> 12) + ((bbl * db) >> 12);
-      // cumulus and their shadows
+      let r = ((gl + br) * dr) >> 12;
+      let gg = ((gl + bg) * dg) >> 12;
+      let bb = ((gl + bbl) * db) >> 12;
+      // cumulus and their shadows: the cloud field at half the small grain, bilinear where cloud can gather. A point
+      // lies in shadow when the cloud toward the Sun stands thick, and a cloud whose sunward part stands thicker
+      // than it is on its own shaded side
       let cl = 0;
-      const thr = cthr - ((ca - 128) >> 1);
+      let cs = 0;
+      const thr = cthr - (ca - 128);
       if (thr < 250) {
-        let c1 = pf >>> 16;
-        c1 = 128 + (((c1 - 128) * dw) >> 8);
-        cl = (c1 - thr) * 6;
-        cl = cl < 0 ? 0 : cl > 256 ? 256 : cl;
-        let c2 = TF[((((fv + sfv) >> 8) & 127) << 7) | (((fu + sfu) >> 8) & 127)] >>> 16;
+        let c2 = TF[((((fv - sfv) >> 9) & 127) << 7) | (((fu - sfu) >> 9) & 127)] >>> 16;
         c2 = 128 + (((c2 - 128) * dw) >> 8);
-        let sh = (c2 - thr) * 6;
+        let sh = (c2 - thr) * 5;
         sh = sh < 0 ? 0 : sh > 200 ? 200 : sh;
         if (sh > 0) {
           r = (r * (256 - sh)) >> 8;
           gg = (gg * (256 - sh)) >> 8;
           bb = (bb * (256 - sh)) >> 8;
         }
+        const cm = 128 + (((TM[(((fv >> 9) & 127) << 7) | ((fu >> 9) & 127)] - 128) * dw) >> 8);
+        if (cm > thr) {
+          let c1 = texP(TF, fu >> 1, fv >> 1) >>> 16;
+          c1 = 128 + (((c1 - 128) * dw) >> 8);
+          cl = (c1 - thr) * 5;
+          cl = cl < 0 ? 0 : cl > 256 ? 256 : cl;
+          cs = (c2 - c1) * 4;
+          cs = cs < 0 ? 0 : cs > 160 ? 160 : cs;
+        }
       }
       r += rowA[b0 + 6];
       gg += rowA[b0 + 7];
       bb += rowA[b0 + 8];
       if (cl > 0) {
-        const lit = Lm * 4 + ((Lm * (cl > 160 ? 160 : cl)) >> 6);
+        let lit = Lm * 2 + ((Lm * cl) >> 7);
+        lit = (lit * (256 - cs)) >> 8;
         const cr = ((lit * dr) >> 12) + 60;
         const cg = ((lit * dg) >> 12) + 80;
         const cb = ((lit * db) >> 12) + 110;
-        r = (r * (256 - cl) + cr * cl) >> 8;
-        gg = (gg * (256 - cl) + cg * cl) >> 8;
-        bb = (bb * (256 - cl) + cb * cl) >> 8;
+        r += ((cr - r) * cl) >> 8;
+        gg += ((cg - gg) * cl) >> 8;
+        bb += ((cb - bb) * cl) >> 8;
       }
       FB[i * 3] = tone(r);
       FB[i * 3 + 1] = tone(gg);
