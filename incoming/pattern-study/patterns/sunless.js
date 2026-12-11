@@ -266,6 +266,10 @@ for (let i = 0; i <= 256; i++) {
   const h3 = (h2 * h) >> 12;
   RIB[i] = (h3 * h3) >> 12;
 }
+// the angle round the gas ring by where you are in its plane, for the first quarter: 64 by 64 cells of 1/32 of the
+// orbit's size, the angle in 256ths of a turn
+const RANG = new Uint8Array(4096);
+for (let i = 0; i < 64; i++) for (let j = 0; j < 64; j++) RANG[i * 64 + j] = atan2i(j * 128 + 64, i * 128 + 64) >> 10;
 
 // the ground's colour by terrain, dark old ice to bright grooved ice and fresh ejecta, out of 256
 const ALR = new Int32Array(256);
@@ -453,9 +457,9 @@ function newState() {
     fN: new Int32Array(3), fS: new Int32Array(3), fA: 0, // the moon's footprints north and south
     // the gas ring along the moon's orbit: how much gas, its plane, and per column the plane's terms
     hc: new Int32Array(5), hs: new Int32Array(5), // the ring's gas round it, harmonics 0 to 4 in the planet's turning frame, Q16
-    rA: new Int32Array(5), rB: new Int32Array(5), // and as drawn this frame, Q12
+    RAT: new Int32Array(256), // how bright the ring is by its angle this frame: its clouds and the moon's side, Q12
     gU0: 0, gU1: 0, gV2: 0, iNz: 0, ga2: 0, giha: 0, gia: 0, gcot: 0, gisig: 0, gcut: 0, gAmp: 0,
-    gmu: 0, gmv: 0, gsu: 0, gsv: 0, gy0: 0, gy1: 0,
+    gy0: 0, gy1: 0,
     NXG: new Int32Array(W), UXG: new Int32Array(W), VXG: new Int32Array(W),
     gNy: 0, gUy: 0, gVy: 0,
     ag0: [0, 0, 0],
@@ -681,6 +685,7 @@ export function setup(params) {
 
 const U = [0, 0, 0];
 const V = [0, 0, 0];
+const RG = new Int16Array((H >> 1) * W); // the gas ring on every other row, worked out before the rows are drawn
 
 // where the moon is at time t with the knobs as they stand, with its mean anomaly; fills U, V and returns
 // [x, y, z, r, theta]
@@ -853,13 +858,28 @@ export function update(dt, input, params) {
       s.hc[k] += (dep * c12(pk)) >> 12;
       s.hs[k] += (dep * s12(pk)) >> 12;
     }
-    // drawn with Fejer's weights, so one cloud stays a single smooth hump
-    s.rA[0] = s.hc[0] >> 4;
-    s.rB[0] = 0;
+    // drawn with Fejer's weights, so one cloud stays a single smooth hump, round the ring by angle; brighter beside
+    // the moon
+    const rA = [0, 0, 0, 0, 0];
+    const rB = [0, 0, 0, 0, 0];
     for (let k = 1; k < 5; k++) {
       const fk = 2 * (5 - k); // 2 (1 - k / 5), in fifths
-      s.rA[k] = ((s.hc[k] >> 4) * fk) / 5 | 0;
-      s.rB[k] = ((s.hs[k] >> 4) * fk) / 5 | 0;
+      rA[k] = ((s.hc[k] >> 4) * fk) / 5 | 0;
+      rB[k] = ((s.hs[k] >> 4) * fk) / 5 | 0;
+    }
+    const h0 = s.hc[0] >> 4;
+    const ps = (s.rot << 3) & 262143;
+    for (let j = 0; j < 256; j++) {
+      const an = j * 1024;
+      let sum = 0;
+      for (let k = 1; k < 5; k++) {
+        const pk = (k * (an - ps)) & 262143;
+        sum += rA[k] * c12(pk) + rB[k] * s12(pk);
+      }
+      let h = h0 + (sum >> 12);
+      if (h < 0) h = 0;
+      const cm = c12(an - o[4]);
+      s.RAT[j] = 1229 + h + ((RIB[(cm + 4096) >> 5] * 3072) >> 12);
     }
   }
 
@@ -1052,11 +1072,6 @@ export function update(dt, input, params) {
     // past four widths at the widest, nothing
     s.gcut = (((2 * a) >> 6) * ((sig * 4 * 3) >> 6)) >> 0;
     s.gAmp = ((((3300 * 1024) / aNz) | 0) * 8192 / a) | 0;
-    s.gmu = c12(o[4]);
-    s.gmv = s12(o[4]);
-    const ps = (s.rot << 3) & 262143;
-    s.gsu = c12(ps);
-    s.gsv = s12(ps);
     for (let x = 0; x < W; x++) {
       s.NXG[x] = Nx * GXT[x];
       s.UXG[x] = U[0] * GXT[x];
@@ -1117,11 +1132,10 @@ function auroraAt(s, c, nx, ny, nz) {
   return ((g > 4095 ? 4095 : g) << 16) | (rr > 4095 ? 4095 : rr);
 }
 
-// the gas ring's glow on column x of a row, out of 256 and more; 0 where the globe stands in front of it
-function ringAt(s, x, rowN, rowU, rowV, iNz, gV2, ga2, gcut, zs) {
+// the gas ring's glow on column x of a row, out of 256 and more, as if the globe were not there
+function ringAt(s, x, rowN, rowU, rowV, iNz, gV2, ga2, gcut) {
   // where the line of sight crosses the ring's plane, and that point in the plane's own axes
   const z0 = ((-((s.NXG[x] + rowN) >> 12)) * iNz) >> 12;
-  if (z0 < zs) return 0;
   const cu = (s.UXG[x] + rowU) >> 12;
   if (cu > 16384 || cu < -16384) return 0;
   const cv = (s.VXG[x] + rowV + gV2 * z0) >> 12;
@@ -1138,26 +1152,15 @@ function ringAt(s, x, rowN, rowU, rowV, iNz, gV2, ga2, gcut, zs) {
   const ad = d < 0 ? -d : d;
   const idx = (((ad * s.gisig) >> 12) * WI[wi]) >> 12;
   if (idx > 255) return 0;
-  // brighter beside the moon, and rippled by the planet's field as it sweeps round
-  let cm = (((cu * s.gmu + cv * s.gmv) >> 12) * s.gia) >> 12;
-  cm = cm > 4096 ? 4096 : cm < -4096 ? -4096 : cm;
-  // the gas clouds along it, turning with the planet
-  let c1 = (((cu * s.gsu + cv * s.gsv) >> 12) * s.gia) >> 12;
-  let s1 = (((cv * s.gsu - cu * s.gsv) >> 12) * s.gia) >> 12;
-  c1 = c1 > 4096 ? 4096 : c1 < -4096 ? -4096 : c1;
-  s1 = s1 > 4096 ? 4096 : s1 < -4096 ? -4096 : s1;
-  const c2 = (c1 * c1 - s1 * s1) >> 12;
-  const s2 = (2 * c1 * s1) >> 12;
-  const c3 = (c2 * c1 - s2 * s1) >> 12;
-  const s3 = (c2 * s1 + s2 * c1) >> 12;
-  const c4 = (c2 * c2 - s2 * s2) >> 12;
-  const s4 = (2 * c2 * s2) >> 12;
-  const hA = s.rA;
-  const hB = s.rB;
-  let h = hA[0] + ((hA[1] * c1 + hB[1] * s1 + hA[2] * c2 + hB[2] * s2 + hA[3] * c3 + hB[3] * s3 + hA[4] * c4 + hB[4] * s4) >> 12);
-  if (h < 0) h = 0;
-  const A = 1229 + h + ((RIB[(cm + 4096) >> 5] * 3072) >> 12);
-  return (((((GAU[idx] * WI[wi]) >> 12) * s.gAmp) >> 12) * A) >> 12;
+  // where round the ring: its clouds turning with the planet, and brighter beside the moon
+  const ua = (cu * s.gia) >> 12;
+  const au = ua < 0 ? -ua : ua;
+  const av = u < 0 ? -u : u;
+  let an = RANG[(au > 8191 ? 63 : au >> 7) * 64 + (av > 8191 ? 63 : av >> 7)];
+  if (ua < 0) an = 128 - an;
+  if (u < 0) an = 256 - an;
+  const v = (((((GAU[idx] * WI[wi]) >> 12) * s.gAmp) >> 12) * s.RAT[an & 255]) >> 12;
+  return v > 32767 ? 32767 : v;
 }
 
 export function draw(display, params) {
@@ -1212,6 +1215,21 @@ export function draw(display, params) {
   const gV2 = s.gV2;
   const ga2 = s.ga2;
   const gcut = s.gcut;
+  // the ring is soft, so every other row and column is enough: the even rows here, the odd ones take the mean of
+  // the two beside them as they are drawn, and the odd columns the mean of theirs
+  if (ry0 <= ry1) {
+    const g1 = (ry1 + 1) >> 1 > (H >> 1) - 1 ? (H >> 1) - 1 : (ry1 + 1) >> 1;
+    for (let gi = ry0 >> 1; gi <= g1; gi++) {
+      const gyy = GYT[gi * 2];
+      const rowN = s.gNy * gyy;
+      const rowU = s.gUy * gyy;
+      const rowV = s.gVy * gyy;
+      const o = gi * W;
+      for (let x = 0; x < W; x += 2) RG[o + x] = ringAt(s, x, rowN, rowU, rowV, iNz, gV2, ga2, gcut);
+      RG[o + W - 1] = ringAt(s, W - 1, rowN, rowU, rowV, iNz, gV2, ga2, gcut);
+      for (let x = 1; x < W - 1; x += 2) RG[o + x] = (RG[o + x - 1] + RG[o + x + 1]) >> 1;
+    }
+  }
   for (let y = 0; y < H; y++) {
     const sx0 = s.SX0[y];
     const sx1 = s.SX1[y];
@@ -1227,11 +1245,17 @@ export function draw(display, params) {
       xa = 0;
       xb = W - 1;
     }
-    const gyy = GYT[y];
-    const rowN = s.gNy * gyy;
-    const rowU = s.gUy * gyy;
-    const rowV = s.gVy * gyy;
+    const rowN = s.gNy * GYT[y];
+    // the ring's rows in the grid: the row itself, or the two beside it
+    const ra = (y >> 1) * W;
+    const rb = (y & 1) && y < H - 1 ? ra + W : ra;
     for (let x = xa; x <= xb; x++) {
+      if ((x < sx0 || x > sx1) && !(inG && x >= gx0 && x <= gx1)) {
+        // off the globe and its haze and away from the moon: only the ring
+        const gr = (RG[ra + x] + RG[rb + x]) >> 1;
+        if (gr > 0) display.setPixel(x, y, gr > 255 ? 255 : gr, (gr * 40) >> 8 > 255 ? 255 : (gr * 40) >> 8, (gr * 56) >> 8 > 255 ? 255 : (gr * 56) >> 8);
+        continue;
+      }
       let vr = 0;
       let vg = 0;
       let vb = 0;
@@ -1381,7 +1405,12 @@ export function draw(display, params) {
         b += ((ag * 110) >> 8) + ((ar * 60) >> 8) + ((af * 220) >> 8);
       }
       if (inR) {
-        const gr = ringAt(s, x, rowN, rowU, rowV, iNz, gV2, ga2, gcut, zs);
+        let gr = (RG[ra + x] + RG[rb + x]) >> 1;
+        if (gr > 0 && disc) {
+          // hidden where the globe stands in front of it
+          const z0 = ((-((s.NXG[x] + rowN) >> 12)) * iNz) >> 12;
+          if (z0 < zs) gr = 0;
+        }
         if (gr > 0) {
           // oxygen's red line, from the gas the moon has lost
           r += gr;
