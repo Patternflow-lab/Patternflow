@@ -203,7 +203,7 @@ static const int VAPK[] = {0, 190, 128, 176, 205, 130, 256, 0};
 // By the distance from the hot spot over the shore's (Q8, 256 at the shore), to four times it:
 // the heat of open melt, of a plate's skin, and of the melt in a crack.
 static const int SEAK[] = {0, 255, 40, 246, 128, 222, 215, 200, 245, 150, 266, 58, 300, 0, 1023, 0};
-static const int PLK[] = {0, 100, 64, 82, 128, 58, 205, 38, 256, 28, 300, 0, 1023, 0};
+static const int PLK[] = {0, 100, 64, 82, 128, 58, 205, 44, 256, 38, 300, 0, 1023, 0};
 static const int EDK[] = {0, 252, 40, 244, 128, 220, 256, 192, 284, 164, 333, 122, 435, 90, 640, 70, 1023, 62};
 // Half the width of the melt between two plates, in eighths of an LED, by the same distance: near the
 // hot spot wider than any plate, so there is no crust; thin at the shore; a hairline past it.
@@ -599,6 +599,8 @@ void update(float dt, const InputFrame& input) {
 
   // the fixed plates: gone where the sea is, whole from the shore on; their cracks breathe with the tide
   const int pa = k3s < 0 ? ((4096 + k3s) * 26) >> 12 : 26 + ((k3s * 22) >> 12);
+  // the night side is near 1380 K, so its crust glows a dull red of its own unless the tide is still
+  const int tf = k3s < 0 ? ((4096 + k3s) * 256) >> 12 : 256;
   for (int k = 0; k < NS; k++) {
     if (!full && (k & 3) != ph && ev[k] < 0) continue;
     const int wq = seaOf(spx[k], spy[k], spz[k]);
@@ -621,7 +623,7 @@ void update(float dt, const InputFrame& input) {
     eb[k] = (uint8_t)(e + (((SIN[(sph[k] + tph) & 1023] + 16384) * pa) >> 15));
     hb[k] = (uint8_t)h;
     // no plate past the shore is hotter than the melt at the shore
-    const int tbk = (tp * sth[k]) >> 8;
+    const int tbk = (((30 + (sth[k] >> 4)) * tf) >> 8) + ((tp * sth[k]) >> 8);
     tb[k] = (uint8_t)(tbk > 212 ? 212 : tbk);
     sxa[k] = (uint8_t)sx;
     son[k] = 0;

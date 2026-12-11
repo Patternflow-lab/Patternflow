@@ -153,7 +153,7 @@ for (let i = 0; i < 256; i++) VAP[i] = knot(VAPK, i);
 // By the distance from the hot spot over the shore's (Q8, 256 at the shore), to four times it:
 // the heat of open melt, of a plate's skin, and of the melt in a crack.
 const SEAK = [0, 255, 40, 246, 128, 222, 215, 200, 245, 150, 266, 58, 300, 0, 1023, 0];
-const PLK = [0, 100, 64, 82, 128, 58, 205, 38, 256, 28, 300, 0, 1023, 0];
+const PLK = [0, 100, 64, 82, 128, 58, 205, 44, 256, 38, 300, 0, 1023, 0];
 const EDK = [0, 252, 40, 244, 128, 220, 256, 192, 284, 164, 333, 122, 435, 90, 640, 70, 1023, 62];
 const SEAB = new Int32Array(1024);
 const PLB = new Int32Array(1024);
@@ -538,6 +538,8 @@ export function update(dt, input, params) {
 
   // the fixed plates: gone where the sea is, whole from the shore on; their cracks breathe with the tide
   const pa = k3s < 0 ? ((4096 + k3s) * 26) >> 12 : 26 + ((k3s * 22) >> 12);
+  // the night side is near 1380 K, so its crust glows a dull red of its own unless the tide is still
+  const tf = k3s < 0 ? ((4096 + k3s) * 256) >> 12 : 256;
   for (let k = 0; k < NS; k++) {
     if (!full && (k & 3) !== ph && st.ev[k] < 0) continue;
     const wq = seaOf(st, st.px[k], st.py[k], st.pz[k]);
@@ -560,7 +562,7 @@ export function update(dt, input, params) {
     st.eb[k] = e + (((SIN[(st.pph[k] + tph) & 1023] + 16384) * pa) >> 15);
     st.hb[k] = h;
     // no plate past the shore is hotter than the melt at the shore
-    const tbk = (st.tp * st.th[k]) >> 8;
+    const tbk = (((30 + (st.th[k] >> 4)) * tf) >> 8) + ((st.tp * st.th[k]) >> 8);
     st.tb[k] = tbk > 212 ? 212 : tbk;
     st.sx[k] = sx;
     st.on[k] = 0;
