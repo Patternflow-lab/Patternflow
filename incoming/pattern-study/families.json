@@ -889,5 +889,6 @@
   "cloudshadow": { "label": "구름 위의 그림자", "color": "#9fc3f2" },
   "obliquedipole": { "label": "기운 자기축의 오로라", "color": "#e86fc4" },
   "exosphere": { "label": "외기권의 꼬리", "color": "#f7a21b" },
-  "impactscar": { "label": "충돌 자국", "color": "#8a5a3c" }
+  "impactscar": { "label": "충돌 자국", "color": "#8a5a3c" },
+  "substellar": { "label": "별 아래 바다", "color": "#e98a4f" }
 }
