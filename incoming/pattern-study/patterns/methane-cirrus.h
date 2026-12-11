@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Methane Cirrus
 // Author:  patternflow-lab
-// Lineage: the narrow-angle frames Voyager 2 took of Neptune on 25 August 1989, two hours before its closest approach, in which bright cloud streaks near 27 degrees north cast shadows on the blue deck below them and so gave their height, about 50 km (from memory, not checked); the streaks here are about seven times that high so the shadows clear them on a globe 168 LEDs across, and the rotation is one turn in 340 seconds; the shadow is the Sun's ray through each point of a streak followed down to the deck, and a streak stays lit until the Sun's ray to it grazes the globe, a distance past the terminator that grows as the square root of its height; the red of the last light is this pattern's guess from Rayleigh scattering along a grazing path; original, pattern round 411
+// Lineage: the narrow-angle frames Voyager 2 took of Neptune on 25 August 1989, two hours before its closest approach, in which bright cloud streaks near 27 degrees north cast shadows on the blue deck below them and so gave their height, about 50 km (from memory, not checked); the streaks here are about seven times that high so the shadows clear them on a globe 168 LEDs across, and the rotation is one turn in 311 seconds at the equator and 160 near the pole; the shadow is the Sun's ray through each point of a streak followed down to the deck, and a streak stays lit until the Sun's ray to it grazes the globe, a distance past the terminator that grows as the square root of its height; the red of the last light is this pattern's guess from Rayleigh scattering along a grazing path; original, pattern round 411
 // Twin:    incoming/pattern-study/patterns/methane-cirrus.js (the JavaScript is the source of truth)
 //
 // The device's copy of Methane Cirrus, in the form Pattern Lab's C++ export
@@ -17,10 +17,10 @@
 // the size of the panel: cover, light and shadow. There are 54 streaks and a
 // frame draws a third of them, their cover for three frames and then their
 // shadows for three, into sheets that are not on show. A sheet goes on show
-// when it is whole. A streak moves a quarter of an LED in 200 ms at the
+// when it is whole. A streak moves a third of an LED in 200 ms at the
 // most, and a quarter of an LED is the finest place a dot has, so six frames
-// to a round loses nothing that could be seen, and every frame costs the
-// same. Seventeen trial points find which sixteenths of a streak come within
+// to a round loses next to nothing that could be seen, and every frame costs
+// the same. Seventeen trial points find which sixteenths of a streak come within
 // 16 LEDs of the panel, and only those are walked, a point to a LED of
 // length. A point takes two sines by table and five dot products. A point of
 // shadow takes one divide and a table read for its throw as well. Each
@@ -70,7 +70,7 @@ constexpr int NST = NSLOT * PER;
 constexpr int NSP = 2;         // dark spots
 // each spot: latitude (1/65536 turn), turn rate (1/16777216 turn a ms), half length and half height (Q12 of the radius), depth
 static const int GLAT[NSP] = {4370, 9280};
-static const int GRATE[NSP] = {30, 47};
+static const int GRATE[NSP] = {45, 70};
 static const int GA[NSP] = {820, 430};
 static const int GB[NSP] = {420, 270};
 static const int GDEP[NSP] = {176, 150};
@@ -308,7 +308,7 @@ static void respawn(int i, uint32_t t) {
   slon[i] = (int32_t)((h >> 8) & 0xffffffu);
   // high latitudes go round faster than the equator
   const int sl = sinQ(slat[i]);
-  srate[i] = 36 + ((((sl * sl) >> 14) * 30) >> 14) + (int)((h >> 24) & 7u);
+  srate[i] = 54 + ((((sl * sl) >> 14) * 45) >> 14) + (int)((h >> 24) & 7u);
   slen[i] = 5000 + (int)(h2 % 9000u);
   shgt[i] = 170 + (int)((h2 >> 13) & 127u) + (int)((h2 >> 20) & 63u);
   swid[i] = ((h2 >> 26) & 7u) < 5u ? 1 : 2;
@@ -719,7 +719,7 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  // a streak moves a quarter of an LED in 200 ms at the most, and a quarter of an LED is the finest place a dot has, so a frame draws a third of the streaks: their cover for three frames, then their shadows for three
+  // a streak moves a third of an LED in 200 ms at the most, and a quarter of an LED is the finest place a dot has, so a frame draws a third of the streaks: their cover for three frames, then their shadows for three
   const uint32_t t = tms;
   if (!drawn || (int32_t)(t - tdraw) > 250) {
     // the first frame, or the first after a gap: everything at once

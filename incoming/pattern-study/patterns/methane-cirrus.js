@@ -5,7 +5,7 @@
 // Author:  patternflow-lab
 // Date:    2026-12-11
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: the narrow-angle frames Voyager 2 took of Neptune on 25 August 1989, two hours before its closest approach, in which bright cloud streaks near 27 degrees north cast shadows on the blue deck below them and so gave their height, about 50 km (from memory, not checked); the streaks here are about seven times that high so the shadows clear them on a globe 168 LEDs across, and the rotation is one turn in 340 seconds; the shadow is the Sun's ray through each point of a streak followed down to the deck, and a streak stays lit until the Sun's ray to it grazes the globe, a distance past the terminator that grows as the square root of its height; the red of the last light is this pattern's guess from Rayleigh scattering along a grazing path; original, pattern round 411
+// Lineage: the narrow-angle frames Voyager 2 took of Neptune on 25 August 1989, two hours before its closest approach, in which bright cloud streaks near 27 degrees north cast shadows on the blue deck below them and so gave their height, about 50 km (from memory, not checked); the streaks here are about seven times that high so the shadows clear them on a globe 168 LEDs across, and the rotation is one turn in 311 seconds at the equator and 160 near the pole; the shadow is the Sun's ray through each point of a streak followed down to the deck, and a streak stays lit until the Sun's ray to it grazes the globe, a distance past the terminator that grows as the square root of its height; the red of the last light is this pattern's guess from Rayleigh scattering along a grazing path; original, pattern round 411
 // Round:   411
 // ===============================
 // @matrix 64x128
@@ -28,7 +28,7 @@ const NST = NSLOT * PER;
 const NSP = 2; // dark spots
 // each spot: latitude (1/65536 turn), turn rate (1/16777216 turn a ms), half length and half height (Q12 of the radius), depth
 const GLAT = [4370, 9280];
-const GRATE = [30, 47];
+const GRATE = [45, 70];
 const GA = [820, 430];
 const GB = [420, 270];
 const GDEP = [176, 150];
@@ -279,7 +279,7 @@ function respawn(st, i, t) {
   st.slon[i] = (h >>> 8) & 0xffffff;
   // high latitudes go round faster than the equator
   const sl = sinQ(st.slat[i]);
-  st.srate[i] = 36 + ((((sl * sl) >> 14) * 30) >> 14) + ((h >>> 24) & 7);
+  st.srate[i] = 54 + ((((sl * sl) >> 14) * 45) >> 14) + ((h >>> 24) & 7);
   st.slen[i] = 5000 + (h2 % 9000);
   st.shgt[i] = 170 + ((h2 >>> 13) & 127) + ((h2 >>> 20) & 63);
   st.swid[i] = ((h2 >>> 26) & 7) < 5 ? 1 : 2;
@@ -636,7 +636,7 @@ function spot(st, k, v, Xq, Yq, Z) {
 export function draw(display, params) {
   if (!params.st || !params.st.built) update(0, null, params);
   const st = params.st;
-  // a streak moves a quarter of an LED in 200 ms at the most, and a quarter of an LED is the finest place a dot has, so a frame draws a third of the streaks: their cover for three frames, then their shadows for three
+  // a streak moves a third of an LED in 200 ms at the most, and a quarter of an LED is the finest place a dot has, so a frame draws a third of the streaks: their cover for three frames, then their shadows for three
   const t = st.tms;
   if (!st.drawn || ((t - st.tdraw) | 0) > 250) {
     // the first frame, or the first after a gap: everything at once
