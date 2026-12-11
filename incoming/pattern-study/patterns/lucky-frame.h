@@ -10,18 +10,22 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. setup() builds every table from integers (the sine and 2^x by Taylor
-// series in Q24, log2 by search in the 2^x table, the tone, the share and the
-// image's soft circle) and makes the phase screen: 128 x 128 random Fourier
-// coefficients through an unscaled fixed-point FFT, the real part one layer
-// and the imaginary part the other. It takes 184 KB from PFMem for the two
-// screens, the FFT's two planes, the star's image, the pupil and the circle,
-// and keeps about 9 KB of statics. A frame reads two bilinear screen samples
-// for each of the 250 to 600 pupil samples and turns their phase into a
-// field by the sine table, runs a 64-point fixed-point FFT over the pupil's
-// rows and then all 64 columns (about 6,000 butterflies), squares it into the
-// image, and then each LED adds up to six bilinear reads of that image (two
-// stars, three wavelengths), three log2s and a tone. No libm call runs after
-// setup() and nothing is allocated after it.
+// series in Q24, log2 by search in the 2^x table, the tone, the reciprocals
+// and the image's soft circle) and makes the phase screen: 128 x 128 random
+// Fourier coefficients through an unscaled radix-2 FFT, the real part one
+// layer and the imaginary part the other. It takes 192 KB from PFMem for the
+// two screens, the FFT's two planes, the star's image, the pupil and the
+// circle, and keeps 9.0 KB of statics. A frame reads two bilinear screen
+// samples for each of the 128 to 652 pupil samples and turns their phase into
+// a field by the sine table, already in base-4 digit-reversed order, then
+// runs a radix-4 64-point FFT over the pupil's 13 to 31 rows and over the 47
+// or fewer columns of the image that the circle keeps and some LED reads (3,744
+// butterflies at most). It squares that into the image, and then each LED
+// the images reach adds up to six bilinear reads of it (two stars, three
+// wavelengths); a lit one takes one log2 for the tone and one reciprocal for
+// the channels' shares. No libm call runs after setup() and nothing is
+// allocated after it. work.ts puts a frame at 10.7 ms on the board at the
+// opening and 12.0 ms at the heaviest setting, every knob at its top.
 
 #pragma once
 #include <Arduino.h>

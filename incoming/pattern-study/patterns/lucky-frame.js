@@ -20,7 +20,7 @@
 //
 // The air. Two layers of one Kolmogorov phase screen, 128 by 128 samples and periodic, made once from random Fourier coefficients: a slow ground layer at 1.8 samples a second and a fast jet layer at 7.5, each blowing a way of its own that turns slowly (100 and 187 s). The roughness breathes on two clocks (53 and 139 s). A lucky spell comes every 12 to 38 s: the air goes still over 0.6 s, holds for 1.2 to 2.6 s and roughens again over 0.9 s. A gust comes every 50 to 110 s and roughens the jet layer for 5 to 9 s.
 //
-// The device twin, lucky-frame.h, draws the same frames. Every table is built from integers (the sine and 2^x by Taylor series in Q24, log2 by search in the 2^x table), the FFT is fixed point with a halving at every stage, the clocks are 32-bit and wrap, and every random number is one 32-bit draw, so the two sides agree LED for LED.
+// The device twin, lucky-frame.h, draws the same frames. Every table is built from integers (the sine and 2^x by Taylor series in Q24, log2 by search in the 2^x table), the frame's FFT is fixed point, radix 4, dividing by 4 at every stage, the clocks are 32-bit and wrap, and every random number is one 32-bit draw, so the two sides agree LED for LED.
 
 const W = 64;
 const H = 128;
