@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Oblique Rotator
 // Author:  patternflow-lab
-// Lineage: the Hubble images of Uranus's aurora in November 2011 that followed two solar wind shocks out from the Sun (Lamy and others, 2012), and the magnetic field Voyager 2 found in January 1986, tilted about 59 degrees from the spin axis and centred about 0.3 radii from the middle of the planet (Ness and others, 1986), both from memory and not checked; the ovals are the footprints of the dipole's field lines, where sin^2 of the magnetic colatitude over the distance from the dipole's centre equals one over the shell the aurora maps to, which is this pattern's simplification of a magnetosphere that is really torn open and closed again twice a day; the rings are the nine narrow rings and the epsilon ring at their real radii, their widths drawn several times too wide to show at all; the 17.2 hour day is sped up to 56 seconds; the visible colour of an aurora on a hydrogen planet is taken as the pink of the Balmer lines; original, pattern round 412
+// Lineage: the Hubble images of Uranus's aurora in November 2011 that followed two solar wind shocks out from the Sun (Lamy and others, 2012), and the magnetic field Voyager 2 found in January 1986, tilted about 59 degrees from the spin axis and centred about 0.3 radii from the middle of the planet (Ness and others, 1986), both from memory and not checked; the ovals are the footprints of the dipole's field lines, where sin^2 of the magnetic colatitude over the distance from the dipole's centre equals one over the shell the aurora maps to, which is this pattern's simplification of a magnetosphere that is really torn open and closed again twice a day; the rings are the nine narrow rings and the epsilon ring at their real radii, their widths drawn several times too wide to show at all; the 17.2 hour day is sped up to 56 seconds; the visible colour of an aurora on a hydrogen planet is taken as the pink of the Balmer lines; the faint glow over the whole night disc stands for the H3+ that a hot upper atmosphere gives off in the infrared, from memory, drawn as a dim indigo; original, pattern round 412
 // Twin:    incoming/pattern-study/patterns/oblique-rotator.js (the JavaScript is the source of truth)
 //
 // The device's copy of Oblique Rotator, in the form Pattern Lab's C++ export
@@ -24,10 +24,11 @@
 // height and a multiply by that height for each of the Sun, the latitude, the
 // magnetic axis and the magnet's centre; only in the bright core of an oval's
 // band does it take two more dot products and an arc tangent by table for
-// the bead. Just past the limb the curtains take the same footprint at the
-// limb point, and a row past the rings is skipped whole. No libm call runs
-// after setup() and nothing is allocated. PFMem gives the 12.5 KB of the four
-// largest tables.
+// the bead. The night glow is one more read by that height, and a multiply
+// only where the sunlit cloud is dim but not dark. Just past the limb the
+// curtains take the same footprint at the limb point, and a row past the
+// rings is skipped whole. No libm call runs after setup() and nothing is
+// allocated. PFMem gives the 12.5 KB of the four largest tables.
 
 #pragma once
 #include <Arduino.h>
@@ -66,6 +67,7 @@ static int16_t HGT[1024];
 static uint8_t SUNF[513];
 static int16_t SUNH[513];
 static int16_t LMB[257], RIM[257], SLT[257];
+static uint32_t NGL[257];  // the H3+ glow over the whole disc, three channels in one word
 static uint8_t HZ[256];
 static int16_t ALB[513];
 static int16_t BRF[160];
@@ -218,6 +220,11 @@ static void buildTables() {
     RIM[i] = (int16_t)((d * d * 150) / 4096);
     const int z = i < 64 ? 64 : i;
     SLT[i] = (int16_t)(256 + ((256 - z) * 384) / 192);
+  }
+  // the hot upper atmosphere glows in H3+ over the whole disc, night side too: a thin shell, brighter seen slant
+  for (int i = 0; i <= 256; i++) {
+    const uint32_t s = (uint32_t)SLT[i];
+    NGL[i] = ((5u * s) >> 8) | (((6u * s) >> 8) << 8) | (((20u * s) >> 8) << 16);
   }
   for (int i = 0; i < 256; i++) HZ[i] = (uint8_t)(i < 40 ? ((40 - i) * (40 - i) * 120) / 1600 : 0);
   for (int i = 0; i <= 512; i++) {
@@ -551,8 +558,8 @@ void update(float dt, const InputFrame& input) {
 static inline __attribute__((always_inline)) int aur(int X, int Y, int Z, int mu0, int pxy, int dxy) {
   const int pm = (pxy + Z * mz) >> 14;
   const int pd = (dxy + Z * dzv) >> 14;
-  int r2 = 4096 - 2 * pd + dd;
-  r2 = r2 < 256 ? 256 : r2 > 10239 ? 10239 : r2;
+  // the magnet is at most 0.55 of a radius out, so r2 stays between 0.2 and 2.4 and needs no clamp
+  const int r2 = 4096 - 2 * pd + dd;
   const int c = pm - dm;
   int s2r = r2 - ((c * c) >> 12);
   if (s2r < 0) s2r = 0;
@@ -617,9 +624,9 @@ void draw() {
       const int zr = (XK[x] + yz) >> 14;
       int rr = 0;
       int ring = 0;
-      if (zr > -8700 && zr < 8700) {
+      if ((unsigned)(zr + 8699) < 17399u) {
         rr = rho2 + zr * zr;
-        if (rr >= RQ0 && rr < RTOP) ring = RT[(rr - RQ0) >> 15];
+        if ((unsigned)(rr - RQ0) < (unsigned)(RTOP - RQ0)) ring = RT[(rr - RQ0) >> 15];
       }
       int r = 0;
       int g = 0;
@@ -628,12 +635,11 @@ void draw() {
       if (rho2 < ONE) {
         Z = ZT[rho2 >> 13];
         const int mu = (XS[x] + ys + Z * sz) >> 14;  // the Sun's height, Q12
-        int mi = mu >> 4;
-        mi = mi < -256 ? -256 : mi > 256 ? 256 : mi;
-        mi += 256;
+        int mi = (mu >> 4) + 256;  // clamped to 0..512 only where it is read
         const int zi = Z >> 4;
         int dv = 0;
         if (mi > 210) {
+          if (mi > 512) mi = 512;
           const int sl = (XO[x] + yo + Z * oz) >> 14;  // the sine of the latitude, Q12
           dv = (SUNF[mi] * LMB[zi]) >> 8;
           dv = (dv * ALB[(sl >> 4) + 256]) >> 8;
@@ -646,13 +652,29 @@ void draw() {
             }
           }
         }
-        if (zi < 64) dv += (RIM[zi] * SUNH[mi]) >> 8;
+        if (zi < 64) {
+          mi = mi < 0 ? 0 : mi > 512 ? 512 : mi;
+          dv += (RIM[zi] * SUNH[mi]) >> 8;
+        }
         if (dv > 0) {
           dv = dv > 230 ? 230 : dv;
           const uint32_t d = DCOL[dv];
           r = (int)(d & 255u);
           g = (int)((d >> 8) & 255u);
           b = (int)(d >> 16);
+          if (dv < 64) {
+            // the glow shows only where the sunlit cloud is dim
+            const uint32_t ng = NGL[zi];
+            const int fw = 256 - (dv << 2);
+            r += ((int)(ng & 255u) * fw) >> 8;
+            g += ((int)((ng >> 8) & 255u) * fw) >> 8;
+            b += ((int)(ng >> 16) * fw) >> 8;
+          }
+        } else {
+          const uint32_t ng = NGL[zi];
+          r = (int)(ng & 255u);
+          g = (int)((ng >> 8) & 255u);
+          b = (int)(ng >> 16);
         }
         int a = aur(Xq, Yq, Z, mu, XM[x] + ym, XD[x] + yd);
         if (a > 0) {

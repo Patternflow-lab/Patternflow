@@ -1,11 +1,11 @@
 // ===== Patternflow pattern =====
 // Title:   Oblique Rotator
 // Family:  obliquedipole
-// Idea:    Uranus on its side, seen by a spacecraft coming in over the night side: a cyan crescent, the dark rings standing almost upright round the globe, and on the black of the night two auroral ovals that sit nowhere near the poles, because the magnetic axis is tipped 59 degrees from the spin and pushed a third of a radius off the centre, so as the planet turns the ovals swing across the disc, one small and bright near the buried magnet and one wide and faint on the far side, and when a gust of solar wind arrives they flare and slide toward the equator.
+// Idea:    Uranus on its side, seen by a spacecraft coming in over the night side: a cyan crescent, the dark rings standing almost upright round the globe, and on the dim glow of the night two auroral ovals that sit nowhere near the poles, because the magnetic axis is tipped 59 degrees from the spin and pushed a third of a radius off the centre, so as the planet turns the ovals swing across the disc, one small and bright near the buried magnet and one wide and faint on the far side, and when a gust of solar wind arrives they flare and slide toward the equator.
 // Author:  patternflow-lab
 // Date:    2026-12-11
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: the Hubble images of Uranus's aurora in November 2011 that followed two solar wind shocks out from the Sun (Lamy and others, 2012), and the magnetic field Voyager 2 found in January 1986, tilted about 59 degrees from the spin axis and centred about 0.3 radii from the middle of the planet (Ness and others, 1986), both from memory and not checked; the ovals are the footprints of the dipole's field lines, where sin^2 of the magnetic colatitude over the distance from the dipole's centre equals one over the shell the aurora maps to, which is this pattern's simplification of a magnetosphere that is really torn open and closed again twice a day; the rings are the nine narrow rings and the epsilon ring at their real radii, their widths drawn several times too wide to show at all; the 17.2 hour day is sped up to 56 seconds; the visible colour of an aurora on a hydrogen planet is taken as the pink of the Balmer lines; original, pattern round 412
+// Lineage: the Hubble images of Uranus's aurora in November 2011 that followed two solar wind shocks out from the Sun (Lamy and others, 2012), and the magnetic field Voyager 2 found in January 1986, tilted about 59 degrees from the spin axis and centred about 0.3 radii from the middle of the planet (Ness and others, 1986), both from memory and not checked; the ovals are the footprints of the dipole's field lines, where sin^2 of the magnetic colatitude over the distance from the dipole's centre equals one over the shell the aurora maps to, which is this pattern's simplification of a magnetosphere that is really torn open and closed again twice a day; the rings are the nine narrow rings and the epsilon ring at their real radii, their widths drawn several times too wide to show at all; the 17.2 hour day is sped up to 56 seconds; the visible colour of an aurora on a hydrogen planet is taken as the pink of the Balmer lines; the faint glow over the whole night disc stands for the H3+ that a hot upper atmosphere gives off in the infrared, from memory, drawn as a dim indigo; original, pattern round 412
 // Round:   412
 // ===============================
 // @matrix 64x128
@@ -163,6 +163,12 @@ for (let i = 0; i <= 256; i++) {
   RIM[i] = Math.floor((d * d * 150) / 4096);
   const z = i < 64 ? 64 : i;
   SLT[i] = 256 + Math.floor(((256 - z) * 384) / 192); // a thin shell seen slant: 1/mu, held to 2.5 at the limb
+}
+// the hot upper atmosphere glows in H3+ over the whole disc, night side too: a thin shell, by z / 16, brighter seen slant
+const NGL = new Int32Array(257);
+for (let i = 0; i <= 256; i++) {
+  const s = SLT[i];
+  NGL[i] = ((5 * s) >> 8) | (((6 * s) >> 8) << 8) | (((20 * s) >> 8) << 16);
 }
 // the haze past the lit limb by how far radius squared is past one (Q24 / 16384), out to 1.12 radii
 const HZ = new Int32Array(256);
@@ -568,8 +574,8 @@ export function draw(display, params) {
   const aur = (X, Y, Z, mu0, pxy, dxy) => {
     const pm = (pxy + Z * mz) >> 14;
     const pd = (dxy + Z * dz) >> 14;
-    let r2 = 4096 - 2 * pd + dd;
-    r2 = r2 < 256 ? 256 : r2 > 10239 ? 10239 : r2;
+    // the magnet is at most 0.55 of a radius out, so r2 stays between 0.2 and 2.4 and needs no clamp
+    const r2 = 4096 - 2 * pd + dd;
     const c = pm - dm;
     let s2r = r2 - ((c * c) >> 12);
     if (s2r < 0) s2r = 0;
@@ -634,12 +640,11 @@ export function draw(display, params) {
       if (rho2 < ONE) {
         Z = ZT[rho2 >> 13];
         const mu = (XS[x] + ys + Z * sz) >> 14; // the Sun's height, Q12
-        let mi = mu >> 4;
-        mi = mi < -256 ? -256 : mi > 256 ? 256 : mi;
-        mi += 256;
+        let mi = (mu >> 4) + 256; // clamped to 0..512 only where it is read
         const zi = Z >> 4;
         let dv = 0;
         if (mi > 210) {
+          if (mi > 512) mi = 512;
           const sl = (XO[x] + yo + Z * oz) >> 14; // the sine of the latitude, Q12
           dv = (SUNF[mi] * LMB[zi]) >> 8;
           dv = (dv * ALB[(sl >> 4) + 256]) >> 8;
@@ -652,13 +657,29 @@ export function draw(display, params) {
             }
           }
         }
-        if (zi < 64) dv += (RIM[zi] * SUNH[mi]) >> 8;
+        if (zi < 64) {
+          mi = mi < 0 ? 0 : mi > 512 ? 512 : mi;
+          dv += (RIM[zi] * SUNH[mi]) >> 8;
+        }
         if (dv > 0) {
           dv = dv > 230 ? 230 : dv;
           const d = DCOL[dv];
           r = d & 255;
           g = (d >> 8) & 255;
           b = d >> 16;
+          if (dv < 64) {
+            // the glow shows only where the sunlit cloud is dim
+            const ng = NGL[zi];
+            const fw = 256 - (dv << 2);
+            r += ((ng & 255) * fw) >> 8;
+            g += (((ng >> 8) & 255) * fw) >> 8;
+            b += ((ng >> 16) * fw) >> 8;
+          }
+        } else {
+          const ng = NGL[zi];
+          r = ng & 255;
+          g = (ng >> 8) & 255;
+          b = ng >> 16;
         }
         let a = aur(Xq, Yq, Z, mu, XM[x] + ym, XD[x] + yd);
         if (a > 0) {
