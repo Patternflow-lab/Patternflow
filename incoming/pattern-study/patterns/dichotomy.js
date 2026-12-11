@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Phase=-1..1, Shear=0..4, Opacity=-1..1, Approach=0..1
 //
-// Knob 1: Phase. Where the spacecraft hangs along its orbit over the pole. At -1 it is 42 degrees down the night side, the disc is nearly all ember and the day is a thin crescent on the far limb; at 0 it is over the pole and the terminator cuts the disc in half; at 1 it is over the day side and the night is a sliver.
+// Knob 1: Phase. Where the spacecraft hangs along its orbit over the pole. At -1 it is 53 degrees down the night side, the disc is nearly all ember and the day is a thin crescent on the far limb; at 0 it is 13 degrees down the night side, the terminator bows across the disc and the rings of cloud sit off centre; at 1 it is 27 degrees over the day side and the night is a crescent of ember.
 // Knob 2: Shear. How much faster the air turns at high latitude than at the equator. At 0 the atmosphere turns as one piece, the cloud lies in spokes and blots from limb to pole and there is no vortex at the pole; at 2 it is Venus, a spiral of a little over one turn round a collar and an eye, with a thin lane at 49 degrees; at 4 the spiral is wound twice as tight into rings, the fine cloud is mixed away, the lane is clear and the collar is twice as deep.
 // Knob 3: Opacity. How thick the cloud deck is. At -1 it is thin, the night side glows nearly all over and the day side is dim with deep dark lanes; at 0 the night is ember streaks on black; at 1 only the eye and a few holes still glow and the day side is one bright sheet.
 // Knob 4: Approach. How far down its orbit the spacecraft has come. At 0 the whole globe hangs in the dark, 58 LEDs across; at 1 the globe is 88 LEDs across, wider than the panel, and the eye and its collar fill the middle with the limb showing as two arcs above and below.
@@ -548,7 +548,7 @@ export function update(dt, input, params) {
   }
 
   // where the spacecraft is: a1 toward the Sun from over the pole, a2 across, and the Sun's bearing on the panel
-  const a1 = ((st.k1s * 30583) >> 12) + st.d1;
+  const a1 = ((st.k1s * 29127) >> 12) - 9466 + st.d1; // 40 degrees a unit of the knob, from 13 degrees down the night side
   const a2 = st.d2;
   const ps = 87381 + st.dps; // the Sun stands to the upper left
   const s1 = sinA(a1);

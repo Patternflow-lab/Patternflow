@@ -572,7 +572,7 @@ void update(float dt, const InputFrame& input) {
   }
 
   // where the spacecraft is: a1 toward the Sun from over the pole, a2 across, and the Sun's bearing on the panel
-  const int a1 = ((k1s * 30583) >> 12) + d1;
+  const int a1 = ((k1s * 29127) >> 12) - 9466 + d1;  // 40 degrees a unit of the knob, from 13 degrees down the night side
   const int a2 = d2;
   const int ps = 87381 + dps;  // the Sun stands to the upper left
   const int s1 = sinA(a1);
