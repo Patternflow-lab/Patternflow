@@ -62,8 +62,8 @@ static const int GRATE[NSP] = {30, 47};
 static const int GA[NSP] = {820, 430};
 static const int GB[NSP] = {420, 270};
 static const int GDEP[NSP] = {176, 150};
-// the latitudes that carry cirrus (1/65536 turn), in twos and threes with bare deck between: from 5 degrees south to 84 north
-static const int16_t BLAT[NSLOT] = {-910, 364, 2002, 2549, 4005, 4733, 5279, 6736, 7282, 8738, 9830, 10376, 11469, 12561, 13107, 14017, 14745, 15291};
+// the latitudes that carry cirrus (1/65536 turn), in twos and threes with bare deck between: from 24 degrees south to 78 north
+static const int16_t BLAT[NSLOT] = {-4369, -3823, -2185, -728, 546, 2002, 2549, 4005, 4733, 5279, 6736, 7282, 8738, 9830, 10376, 11651, 12743, 14199};
 
 // knobs, opening where the Lab opens them
 float sunK = 0.0f;

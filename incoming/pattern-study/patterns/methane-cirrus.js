@@ -32,8 +32,8 @@ const GRATE = [30, 47];
 const GA = [820, 430];
 const GB = [420, 270];
 const GDEP = [176, 150];
-// the latitudes that carry cirrus (1/65536 turn), in twos and threes with bare deck between: from 5 degrees south to 84 north
-const BLAT = [-910, 364, 2002, 2549, 4005, 4733, 5279, 6736, 7282, 8738, 9830, 10376, 11469, 12561, 13107, 14017, 14745, 15291];
+// the latitudes that carry cirrus (1/65536 turn), in twos and threes with bare deck between: from 24 degrees south to 78 north
+const BLAT = [-4369, -3823, -2185, -728, 546, 2002, 2549, 4005, 4733, 5279, 6736, 7282, 8738, 9830, 10376, 11651, 12743, 14199];
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
 const SIN = new Int32Array(1024);
