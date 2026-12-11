@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Sodium Tail
 // Author:  patternflow-lab
-// Lineage: Mercury's sodium tail as imaged from the ground and by MESSENGER, pushed by radiation pressure that depends on Mercury's radial velocity because the solar sodium D lines are deep absorption lines (Potter, Killen and Morgan, 2002, and Smyth and Marconi, 1995, both from memory and not checked), and the high-latitude sodium enhancements first seen by Potter and Morgan in 1990 and laid to ions sputtering through the magnetospheric cusps; the solar line is drawn as one Gaussian dip to 8 percent, 6.5 km/s wide, which is this pattern's own; the radius of the planet is 20 LEDs and the escape speed of 4.25 km/s is 15.5 LEDs a second, so the atoms fly about 450 times faster than they do, and Mercury's 176 day solar day is sped up to 250 seconds; sunlight here pushes 2.4 times as hard as the ground pulls, about four times the real push at its strongest, so the tail forms inside the panel; an atom lasts about 9 seconds before sunlight ionizes it, which at that speed-up is near the real hour or two; the surface is invented craters, rays and dark patches on a grey-brown ground, not a map; original, pattern round 413
+// Lineage: Mercury's sodium tail as imaged from the ground and by MESSENGER, pushed by radiation pressure that depends on Mercury's radial velocity because the solar sodium D lines are deep absorption lines (Potter, Killen and Morgan, 2002, and Smyth and Marconi, 1995, both from memory and not checked), and the high-latitude sodium enhancements first seen by Potter and Morgan in 1990 and laid to ions sputtering through the magnetospheric cusps, stronger in one hemisphere or the other as the field in the solar wind leans; the meteoroids gather round the apex of the orbit on the dawn side, as the impact models after MESSENGER have it (all from memory and not checked); the solar line is drawn as one Gaussian dip to 8 percent, 6.5 km/s wide, which is this pattern's own; the radius of the planet is 20 LEDs and the escape speed of 4.25 km/s is 15.5 LEDs a second, so the atoms fly about 450 times faster than they do, and Mercury's 176 day solar day is sped up to 250 seconds; sunlight here pushes 2.4 times as hard as the ground pulls, about four times the real push at its strongest, so the tail forms inside the panel; an atom lasts about 9 seconds before sunlight ionizes it, which at that speed-up is near the real hour or two; the surface is invented craters, rays and dark patches on a grey-brown ground, not a map; original, pattern round 413
 // Twin:    incoming/pattern-study/patterns/sodium-tail.js (the JavaScript is the source of truth)
 //
 // The device's copy of Sodium Tail, in the form Pattern Lab's C++ export
@@ -11,18 +11,26 @@
 //
 // Cost. Everything is integers. setup() builds the tables once and the
 // ground's map of 128 by 64 cells, which borrows the atoms' arrays as its
-// scratch before the atoms are cleared. update() steps up to 4096 atoms by
-// the frame's milliseconds: for each, gravity is one table read by its
-// distance squared, the push of sunlight one table read by its speed away
-// from the Sun, and a living atom in sunlight and in front of the planet adds
-// itself to four cells of a 32 by 64 glow grid. The grid then eases toward
-// the frame's atoms. A LED reads four cells of the grid and a soft knee; a
-// LED on the globe adds a table read for its height, an arc tangent by table
-// for its longitude, one map read and a reciprocal by table for the light.
-// The first update() runs 160 steps of 56 ms so the tail stands at once;
-// that frame is the slow one. No libm call runs after setup() and nothing is
-// allocated. PFMem gives about 190 KB: the atoms' 112 KB, the map's 32 KB,
-// gravity's 12.5 KB, the two glow grids and the smaller tables.
+// scratch before the atoms are cleared. The atoms, up to 5100, are kept in
+// three parts of 1700 side by side, and a frame steps one part by the time
+// since that part last moved, so it walks one stretch of a third of the
+// atoms' memory and not all of it: about 1000 living atoms at the opening.
+// For each, gravity is one table read by its distance squared and the push
+// of sunlight one table read by its speed away from the Sun; whether it is
+// hidden behind the planet or in its shadow is worked out from signs without
+// a branch, and an atom that is seen adds itself to four cells of its part's
+// 32 by 64 glow grid. The glow then eases toward the sum of the three grids.
+// Each glow row is spread across the 64 columns once, and a LED takes two of
+// those and one table read from glow to colour; a row clear of the planet
+// stops there. A LED on the globe adds a table read for its height, an arc
+// tangent by table for its longitude, one map read and a reciprocal by table
+// for the light. The first update() runs 160 steps of 56 ms so the tail
+// stands at once; that frame is the slow one. No libm call runs after
+// setup() and nothing is allocated. PFMem gives 234 KB, from PSRAM on the
+// board: the atoms' 139 KB, the map's 32 KB, the four glow grids' 36 KB,
+// gravity's 12.5 KB and the smaller tables. The frame estimate is the PC's
+// and does not see PSRAM; each frame reads about 46 KB of atoms there and
+// writes most of it back.
 
 #pragma once
 #include <Arduino.h>
@@ -43,7 +51,8 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 constexpr int W = FRAME_W;
 constexpr int H = FRAME_H;
-constexpr int NP = 5120;       // atoms
+constexpr int NP = 5100;       // atoms, in three parts of 1700 that step on turn
+constexpr int PART = 1700;
 constexpr int RR8 = 102400;    // the planet's radius squared, 20 LEDs, in Q8
 constexpr int VESC = 259890;   // the escape speed, 15.5 LEDs a second, in Q24 of an LED a millisecond
 constexpr int R12 = 83149;     // where atoms start: 20.3 LEDs from the centre, in Q12
@@ -514,7 +523,8 @@ static void step(int part, int ms) {
   const int brad = 242;
   int32_t* gs = gsq[part];
   for (int k = 0; k < GW * GH; k++) gs[k] = 0;
-  for (int i = part; i < NP; i += 3) {
+  const int end = (part + 1) * PART;
+  for (int i = part * PART; i < end; i++) {
     int lf = life[i];
     if (lf <= 0) continue;
     lf -= ms;
@@ -696,7 +706,7 @@ void setup() {
   for (int i = 0; i < 8; i++) rnd();
   seedv = (int)(rnd() & 0xffffu);
   tms = 20000u + (rnd() & 16383u);
-  for (int i = 0; i < NP; i++) freel[i] = (uint16_t)(NP - 1 - i);
+  for (int k = 0; k < NP; k++) freel[NP - 1 - k] = (uint16_t)((k % 3) * PART + k / 3);
   nfree = NP;
   first = true;
   tr = 0u;

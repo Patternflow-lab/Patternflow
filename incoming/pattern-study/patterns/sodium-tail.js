@@ -5,7 +5,7 @@
 // Author:  patternflow-lab
 // Date:    2026-12-11
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: Mercury's sodium tail as imaged from the ground and by MESSENGER, pushed by radiation pressure that depends on Mercury's radial velocity because the solar sodium D lines are deep absorption lines (Potter, Killen and Morgan, 2002, and Smyth and Marconi, 1995, both from memory and not checked), and the high-latitude sodium enhancements first seen by Potter and Morgan in 1990 and laid to ions sputtering through the magnetospheric cusps; the solar line is drawn as one Gaussian dip to 8 percent, 6.5 km/s wide, which is this pattern's own; the radius of the planet is 20 LEDs and the escape speed of 4.25 km/s is 15.5 LEDs a second, so the atoms fly about 450 times faster than they do, and Mercury's 176 day solar day is sped up to 250 seconds; sunlight here pushes 2.4 times as hard as the ground pulls, about four times the real push at its strongest, so the tail forms inside the panel; an atom lasts about 9 seconds before sunlight ionizes it, which at that speed-up is near the real hour or two; the surface is invented craters, rays and dark patches on a grey-brown ground, not a map; original, pattern round 413
+// Lineage: Mercury's sodium tail as imaged from the ground and by MESSENGER, pushed by radiation pressure that depends on Mercury's radial velocity because the solar sodium D lines are deep absorption lines (Potter, Killen and Morgan, 2002, and Smyth and Marconi, 1995, both from memory and not checked), and the high-latitude sodium enhancements first seen by Potter and Morgan in 1990 and laid to ions sputtering through the magnetospheric cusps, stronger in one hemisphere or the other as the field in the solar wind leans; the meteoroids gather round the apex of the orbit on the dawn side, as the impact models after MESSENGER have it (all from memory and not checked); the solar line is drawn as one Gaussian dip to 8 percent, 6.5 km/s wide, which is this pattern's own; the radius of the planet is 20 LEDs and the escape speed of 4.25 km/s is 15.5 LEDs a second, so the atoms fly about 450 times faster than they do, and Mercury's 176 day solar day is sped up to 250 seconds; sunlight here pushes 2.4 times as hard as the ground pulls, about four times the real push at its strongest, so the tail forms inside the panel; an atom lasts about 9 seconds before sunlight ionizes it, which at that speed-up is near the real hour or two; the surface is invented craters, rays and dark patches on a grey-brown ground, not a map; original, pattern round 413
 // Round:   413
 // ===============================
 // @matrix 64x128
@@ -13,12 +13,13 @@
 //
 // Knob 1: Phase. Where the camera stands round the planet against the Sun. At -1 it is 50 degrees, a lit gibbous Mercury with the tail running up and away behind it; at 0 it is 110 degrees, a thick crescent with the tail standing up the panel and the planet's shadow down its middle; at 1 it is 165 degrees, a thin bright rim round a black disc, the tail coming straight at the camera as a glow that rings the planet.
 // Knob 2: Doppler. Mercury's speed away from the Sun along its orbit, from -10 to 10 km/s. At 1, where it opens, the sodium sits on the bright side of the Sun's dark line, glows and is pushed hard, and the tail is long and bright; at 0 the planet's own sodium sits in the dark of the line, the air round the planet is dim and only the atoms that have started moving brighten as they go; at -1 the atoms are pushed back into the line as they speed up, stall, dim and pile into a short thick tail.
-// Knob 3: Wind. How hard the solar wind blows on the cusps. At -1 there are no horns and the tail grows from the even glow of the day side; at 0 two horns rise from about 62 degrees north and south; at 1 the horns are thick, slide down toward 46 degrees and gusts come often.
-// Knob 4: Meteors. How often a meteoroid strikes the planet and throws up a puff of hot sodium, mostly on the dawn side. Near 0 a puff comes every few tens of seconds; at 1 several a second, and the side of the planet heading along its orbit wears a rough, boiling cloud.
+// Knob 3: Wind. How hard the solar wind blows on the cusps and round the terminator. At -1 there are no horns and only a thin tail grows from the glow round the terminator; at 0 two horns rise from about 62 degrees north and south, one brighter than the other as the wind's field leans, and a gust floods them every 25 to 60 seconds; at 1 the horns are thick, slide down toward 46 degrees and the gusts come nearly three times as often.
+// Knob 4: Meteors. How often a meteoroid strikes the planet and throws up a puff of hot sodium, round the point of the dawn side heading along the orbit, which faces the camera at the opening. Near 0 a small puff rises over the dark face every two or three seconds; at 1 six a second, each larger, and the face wears a boiling cloud that streams up into the tail.
 
 const W = 64;
 const H = 128;
-const NP = 5120; // atoms
+const NP = 5100; // atoms, in three parts of 1700 that step on turn
+const PART = 1700;
 const RR8 = 102400; // the planet's radius squared, 20 LEDs, in Q8
 const VESC = 259890; // the escape speed, 15.5 LEDs a second, in Q24 of an LED a millisecond
 const R12 = 83149; // where atoms start: 20.3 LEDs from the centre, in Q12
@@ -366,8 +367,8 @@ function newState() {
     cmeT: 0, cmeOn: 0, cmeK: 0, nextC: 0, cn: 0, cme: 0,
     // per frame
     sa: 0, ca: 0, al: 0, cx4: 512, cy4: 1504, vp4: 40, spin: 0, wind: 256, imf: 0, pdyn: 256,
-    // the atoms step in three parts, by their number, one part a frame, each by the time since its last
-    // step; each part leaves its glow on its own grid
+    // the atoms step in three parts, one part a frame, each by the time since its last step; each part
+    // leaves its glow on its own grid
     par: 0, hms: new Int32Array(3),
     gs: [new Int32Array(GW * GH), new Int32Array(GW * GH), new Int32Array(GW * GH)],
     // the glow they leave
@@ -382,7 +383,8 @@ export function setup(params) {
   for (let i = 0; i < 8; i++) rnd();
   st.seed = rnd() & 0xffff;
   st.tms = 20000 + (rnd() & 16383);
-  for (let i = 0; i < NP; i++) st.free[i] = NP - 1 - i;
+  // the free slots come off the stack a part at a time in turn, so the three parts fill alike
+  for (let k = 0; k < NP; k++) st.free[NP - 1 - k] = (k % 3) * PART + Math.floor(k / 3);
   st.nfree = NP;
   st.built = true;
 }
@@ -532,7 +534,8 @@ function step(st, part, ms) {
   const life = st.life;
   const gs = st.gs[part];
   gs.fill(0);
-  for (let i = part; i < NP; i += 3) {
+  const end = (part + 1) * PART;
+  for (let i = part * PART; i < end; i++) {
     let lf = life[i];
     if (lf <= 0) continue;
     lf -= ms;
