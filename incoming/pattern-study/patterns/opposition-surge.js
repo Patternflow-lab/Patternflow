@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Sun=-1..1, Stones=0..4, Relief=-1..1, Surge=-1..1
 //
-// Knob 1: Sun. How far the Sun stands from straight overhead. At -1 it is 4 degrees off, the shadow lies almost under the probe in the middle and every dark side points at it like spokes; at 0, where it opens, 18 degrees, the shadow above the middle and the ground under the probe below it; at 1, 48 degrees, the shadow near the top and the whole field below it leaning down the panel with long shadows.
+// Knob 1: Sun. How far the Sun stands from straight overhead. At -1 it is 4 degrees off, the shadow lies almost under the probe in the middle and every dark side points at it like spokes; at 0, where it opens, 18 degrees, and the shadow goes round the middle a third of the way to the top; at 1, 48 degrees, the lens leans after the shadow to keep it on the panel, the ground under the probe is off the far edge and the whole field leans one way with long shadows.
 // Knob 2: Stones. How much rubble lies on the ground. At 0 a dusty plain with a boulder here and there, so the pool of light is plain to see; at 2, where it opens, about half the ground is stone; at 4 the stones are packed edge to edge and stand on one another.
 // Knob 3: Relief. How tall the stones stand for their width. At -1 they are flat slabs, hardly a dark side anywhere; at 0 about as tall as they are wide across the middle; at 1 they are pillars that lean far over and trail long shadows.
 // Knob 4: Surge. How strongly the ground brightens toward the point opposite the Sun. At -1 there is no surge, only the slow dimming with angle, and the field is evenly lit; near 0, where it opens, the brightness doubles toward the shadow; at 1 the dust is fluffy and the pool is a small hot spot that burns out round the shadow, the rest of the field dim.
@@ -22,11 +22,12 @@ const F_PX = 64; // the lens: LEDs from the middle to where a ray stands 45 degr
 const INVF = 1024; // 65536 / F_PX
 const NO = 9; // sizes of stone, each half the one before; the two biggest are left out
 const K0 = 2;
-const DW = [0, 0, 77, 154, 256, 256, 256, 256, 256]; // and the next two are rare: the size law has a top
+const DW = [0, 0, 200, 256, 256, 256, 256, 256, 256]; // and the next is a little rarer: the size law has a top
 const ZMAX = 10588; // log2 of how much closer the ground comes, Q12: six times
 const GROUND = 92; // the dust between the stones; 170 is a stone of plain rock
 const HALF = 1 << 17; // half a LED, in the units the edges are measured in
 const NC = 30; // chips thrown up at a touch
+const CRAFT_YAW = 2300; // how the probe's shadow lies on the panel: the lens is fixed to the probe
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
 const SIN = new Int32Array(1024);
@@ -232,7 +233,7 @@ function newState() {
     cvx: new Int32Array(NC), cvy: new Int32Array(NC), cvz: new Int32Array(NC), crr: new Int32Array(NC), cal: new Int32Array(NC), cdl: new Int32Array(NC),
     // this frame
     fr: 0, dr: -1, ya: 0, yb: H - 1,
-    s: 4096, nx: 0, ny: 0, ax: 0, ay: 0, dx: 0, dy: -4096, tanI: 0, sinI: 0, dens: 0, rel: 256, yaw: 0,
+    s: 4096, nx: 0, ny: 0, ax: 0, ay: 0, dx: 0, dy: -4096, tanI: 0, sinI: 0, dens: 0, rel: 256, rc: 4096, rs: 0, ry: 0,
     V: new Uint8Array(W * H),
     T: new Uint8Array(W * H),
     GN: new Uint16Array(1024),
@@ -389,7 +390,7 @@ export function update(dt, input, params) {
     st.gk = st.k4s;
     gains(st, st.k4s);
   }
-  st.o1 = (st.o1 + ms * 44277) >>> 0;
+  st.o1 = (st.o1 + ms * 14317) >>> 0;
   st.o2 = (st.o2 + ms * 70409) >>> 0;
   st.o3 = (st.o3 + ms * 30034) >>> 0;
   st.o4 = (st.o4 + ms * 52891) >>> 0;
@@ -450,25 +451,36 @@ export function update(dt, input, params) {
 
   st.s = (exp2q(st.zl & 4095) << (st.zl >> 12)) >> 4;
 
-  // the Sun: its height by the knob, its bearing swinging slowly either side of up the panel
+  // the Sun: its height by the knob. The probe turns about its own axis as it works, once in five
+  // minutes, and the ground and the Sun's bearing go round the panel with it
   const tI = st.k1s < 0 ? 1331 + ((st.k1s * 1045) >> 12) : 1331 + ((st.k1s * 3219) >> 12);
   st.tanI = tI;
   st.sinI = ((tI << 12) / isqrt(16777216 + tI * tI)) | 0;
   const an = (F_PX * tI) >> 4; // from under the probe to its shadow, Q8 LEDs
-  const amp = an <= 10240 ? 256 : (2621440 / an) | 0; // less swing when the two are far apart
-  const phi = ((((5200 * sin16(st.o1 >>> 16) + 3000 * sin16(st.o2 >>> 16)) >> 14) * amp) >> 8) & 65535;
-  st.dx = sin16(phi) >> 2;
-  st.dy = -(cos16(phi) >> 2);
+  const turn = st.o1 >>> 16;
+  st.rc = cos16(turn) >> 2;
+  st.rs = sin16(turn) >> 2;
+  st.ry = turn >> 6;
+  st.dx = st.rs;
+  st.dy = -st.rc;
   // the probe hangs a little unsteady, less so near the ground
   const steady = 4096 - ((((st.zl > ZMAX ? ZMAX : st.zl) * 3300) / ZMAX) | 0);
-  const wx = (((sin16(st.o3 >>> 16) * 5 + sin16(st.o5 >>> 16) * 2) >> 6) * steady) >> 12;
-  const wy = (((sin16(st.o4 >>> 16) * 6 + cos16(st.o5 >>> 16) * 2) >> 6) * steady) >> 12;
+  const wx = (((sin16(st.o3 >>> 16) * 5 + sin16(st.o5 >>> 16) * 2) >> 8) * steady) >> 12;
+  const wy = (((sin16(st.o4 >>> 16) * 6 + cos16(st.o5 >>> 16) * 2) >> 8) * steady) >> 12;
   const mx = 32 * 256 + wx, my = 64 * 256 + wy;
-  st.ax = mx + ((st.dx * (an >> 1)) >> 12);
-  st.ay = my + ((st.dy * (an >> 1)) >> 12);
+  // the lens looks straight down, so the ground under the probe is the middle of the panel and the
+  // shadow goes round it; with the Sun low the lens leans after the shadow, to keep it ten LEDs in
+  let hx = (st.dx * an) >> 12, hy = (st.dy * an) >> 12;
+  const lx = hx < 0 ? -hx : hx, ly = hy < 0 ? -hy : hy;
+  let fit = 4096;
+  if (lx > 5632) fit = (23068672 / lx) | 0;
+  if (ly > 13312 && ((54525952 / ly) | 0) < fit) fit = (54525952 / ly) | 0;
+  hx = (hx * fit) >> 12;
+  hy = (hy * fit) >> 12;
+  st.ax = mx + hx;
+  st.ay = my + hy;
   st.nx = st.ax - ((st.dx * an) >> 12);
   st.ny = st.ay - ((st.dy * an) >> 12);
-  st.yaw = ((st.o3 >>> 16) + ((sin16(st.o4 >>> 16) * 3000) >> 14)) & 65535;
 }
 
 // A piece with straight sides, np of them, each a half plane about (ox, oy) in Q6 LEDs: every LED
@@ -830,15 +842,16 @@ export function draw(display, params) {
   if (!params.st || !params.st.built) update(0, null, params);
   const st = params.st;
   const V = st.V, T = st.T;
-  // A frame draws the field afresh in one half of the panel and leaves the other half as the frame
-  // before drew it; where the stones lie thick it is a quarter, in turn. The first frame, and any
-  // frame after one that was not drawn, draws it all.
+  // A frame draws the field afresh in one quarter of the panel, in turn, and leaves the rest as the
+  // frames before drew it. While the probe touches and climbs the ground moves fast, and it is a half,
+  // unless the stones lie thick. The first frame, and any frame after one that was not drawn, draws
+  // it all.
   const both = st.fr - st.dr !== 1 && st.fr !== st.dr;
   st.dr = st.fr;
   if (both) {
     st.ya = 0;
     st.yb = H - 1;
-  } else if (st.dens > 170) {
+  } else if (st.dens > 170 || st.ph < 3) {
     st.ya = (st.fr & 3) << 5;
     st.yb = st.ya + 31;
   } else {
@@ -848,9 +861,17 @@ export function draw(display, params) {
   V.fill(GROUND, st.ya * W, (st.yb + 1) * W);
   T.fill(0, st.ya * W, (st.yb + 1) * W);
   const s = st.s;
-  // the field under the part being drawn
-  const wx0 = st.nwx + unPx(0 - st.nx, s), wx1 = st.nwx + unPx(W * 256 - st.nx, s);
-  const wy0 = st.nwy + unPx(st.ya * 256 - st.ny, s), wy1 = st.nwy + unPx((st.yb + 1) * 256 - st.ny, s);
+  // the field under the part being drawn: its four corners turned back into the field
+  const rc = st.rc, rsn = st.rs;
+  let wx0 = 1 << 30, wx1 = -(1 << 30), wy0 = 1 << 30, wy1 = -(1 << 30);
+  for (let i = 0; i < 4; i++) {
+    const ux = unPx((i & 1 ? W * 256 : 0) - st.nx, s), uy = unPx((i & 2 ? (st.yb + 1) * 256 : st.ya * 256) - st.ny, s);
+    const px = st.nwx + ((ux * rc + uy * rsn) >> 12), py = st.nwy + ((uy * rc - ux * rsn) >> 12);
+    if (px < wx0) wx0 = px;
+    if (px > wx1) wx1 = px;
+    if (py < wy0) wy0 = py;
+    if (py > wy1) wy1 = py;
+  }
   // no stone stands higher than this, or the probe could not come down beside it
   const cap = (((820 * st.rel) >> 8) * (s >> 4)) >> 8;
   // the stones, the smallest first, so a big one stands on the small ones round it
@@ -865,20 +886,22 @@ export function draw(display, params) {
         const R = (r * (s >> 4)) >> 8;
         if (R < 512) continue;
         stoneAt(ix, iy, k);
-        const cx = st.nx + toPx(B.x - st.nwx, s);
-        const cy = st.ny + toPx(B.y - st.nwy, s);
+        const ex = B.x - st.nwx, ey = B.y - st.nwy;
+        const cx = st.nx + toPx((ex * rc - ey * rsn) >> 12, s);
+        const cy = st.ny + toPx((ex * rsn + ey * rc) >> 12, s);
         let Hp = (((R * B.hr) >> 8) * st.rel) >> 8;
         if (Hp > cap) Hp = cap;
         // not one that lies clear of the part being drawn
         const ext = ((R * 22) >> 4) + (Hp << 1) + 256;
         if (cx + ext < 0 || cx - ext > W * 256 || cy + ext < st.ya * 256 || cy - ext > (st.yb + 1) * 256) continue;
         // a stone comes into sight faint, two LEDs in radius, and fills in as it grows
-        drawStone(st, cx, cy, R, Hp, B.rot, B.sh, B.alb, B.tint, R >= 704 ? 256 : ((R - 512) * 4) / 3 | 0);
+        drawStone(st, cx, cy, R, Hp, (B.rot + st.ry) & 1023, B.sh, B.alb, B.tint, R >= 704 ? 256 : ((R - 512) * 4) / 3 | 0);
       }
   }
   if (st.tb >= 0) {
     // where it touched, the dust is turned over and dark
-    const mx = (st.nx + toPx(st.bx - st.nwx, s)) >> 2, my = (st.ny + toPx(st.by - st.nwy, s)) >> 2;
+    const tx = st.bx - st.nwx, ty = st.by - st.nwy;
+    const mx = (st.nx + toPx((tx * rc - ty * rsn) >> 12, s)) >> 2, my = (st.ny + toPx((tx * rsn + ty * rc) >> 12, s)) >> 2;
     const grow = st.tb > 900 ? 256 : ((st.tb * 256) / 900) | 0;
     for (let i = 0; i < 3; i++) disc(st, mx, my, ((((900 + i * 420) * grow) >> 8) * (s >> 4)) >> 10, 0, 0, 0, 64);
     // the chips: each one's shadow on the ground, then the chip, nearer the lens than the ground is
@@ -891,21 +914,22 @@ export function draw(display, params) {
         if (h * 5 >= A * 4) continue;
         const gx = st.bx - st.nwx + (((st.cvx[i] * tt) / 1000) | 0), gy = st.by - st.nwy + (((st.cvy[i] * tt) / 1000) | 0);
         const rp = (st.crr[i] * (s >> 4)) >> 8;
-        const rot = (i * 97 + (((tt * (i & 1 ? 37 : -29)) >> 6))) & 1023;
+        const rot = (i * 97 + (((tt * (i & 1 ? 37 : -29)) >> 6)) + st.ry) & 1023;
         if (pass === 0) {
-          const far = (st.tanI * h) >> 12;
-          chip(st, (st.nx + toPx(gx + ((st.dx * far) >> 12), s)) >> 2, (st.ny + toPx(gy + ((st.dy * far) >> 12), s)) >> 2, rp >> 2, i & 15, rot, 0, 0, 230 - (((h * 200) / A) | 0));
+          // its shadow lies up the field from under it, by its height
+          const fy = gy - ((st.tanI * h) >> 12);
+          chip(st, (st.nx + toPx((gx * rc - fy * rsn) >> 12, s)) >> 2, (st.ny + toPx((gx * rsn + fy * rc) >> 12, s)) >> 2, rp >> 2, i & 15, rot, 0, 0, 230 - (((h * 200) / A) | 0));
         } else {
           const mag = ((A << 8) / (A - h)) | 0;
           // it shows a brighter and a duller face in turn
           const face = st.cal[i] + ((sin16((tt * (40 + (i & 7) * 9) + i * 9000) & 65535) * 28) >> 14);
-          chip(st, (st.nx + ((toPx(gx, s) * mag) >> 8)) >> 2, (st.ny + ((toPx(gy, s) * mag) >> 8)) >> 2, (rp * mag) >> 10, i & 15, rot, 1, face, 256);
+          chip(st, (st.nx + ((toPx((gx * rc - gy * rsn) >> 12, s) * mag) >> 8)) >> 2, (st.ny + ((toPx((gx * rsn + gy * rc) >> 12, s) * mag) >> 8)) >> 2, (rp * mag) >> 10, i & 15, rot, 1, face, 256);
         }
       }
   }
   // the probe's own shadow, at the point opposite the Sun
   {
-    const cr = cos16(st.yaw) >> 2, sr = sin16(st.yaw) >> 2;
+    const cr = cos16(CRAFT_YAW) >> 2, sr = sin16(CRAFT_YAW) >> 2;
     const pnx = st.pnx, pny = st.pny, pd = st.pd;
     const ax6 = st.ax >> 2, ay6 = st.ay >> 2;
     for (let i = 0; i < CRAFT.length; i += 4) {
