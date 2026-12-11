@@ -91,11 +91,11 @@ const ZT = new Int32Array(2048);
 for (let i = 0; i < 2048; i++) ZT[i] = isqrt((2048 - i) * 8192 - 4096);
 
 // the deck by the cosine of the Sun's zenith angle (Q8, index + 256): its brightness, and the haze the Sun still reaches
-const SUNF = new Int32Array(513);
-const SUNH = new Int32Array(513);
+const SUNF = new Int32Array(520);
+const SUNH = new Int32Array(520);
 (function () {
-  for (let i = 0; i <= 512; i++) {
-    const m = i - 256;
+  for (let i = 0; i < 520; i++) {
+    const m = (i > 512 ? 512 : i) - 256;
     // a deep atmosphere scatters a little light past the line, so the cosine is lifted by 0.05
     let u = Math.floor(((m + 13) * 4096) / 269);
     u = u < 0 ? 0 : u > 4096 ? 4096 : u;
@@ -119,12 +119,13 @@ for (let i = 0; i <= 256; i++) {
 // haze past the limb by how far radius squared is past one (Q24 / 8192)
 const HZ = new Int32Array(81);
 for (let i = 0; i <= 80; i++) HZ[i] = Math.floor(((80 - i) * (80 - i) * 215) / 6400);
-// the deck's bands by the sine of the latitude (Q12 + 4096, / 32)
-const BAND = new Int32Array(257);
-for (let i = 0; i <= 256; i++) {
+// the deck's bands by the sine of the latitude (Q12 + 4160, / 32): two spare steps at either end
+const BAND = new Int32Array(261);
+for (let j = 0; j < 261; j++) {
+  const i = j < 2 ? 0 : j > 258 ? 256 : j - 2;
   let b = 250 + ((40 * SIN[(i * 9 + 140) & 1023]) >> 14) + ((22 * SIN[(i * 23 + 600) & 1023]) >> 14);
   if (i > 236) b -= (i - 236) * 3; // the dark collar round the pole
-  BAND[i] = b;
+  BAND[j] = b;
 }
 // how bright a streak is by how far the Sun's ray to it clears the globe (the cosine at the streak plus the dip of its horizon, Q10)
 const GRZ = new Int32Array(1024);
@@ -177,9 +178,9 @@ const KER = new Int32Array(16 * 9);
 })();
 
 // the colour ramps: the deck, and the cirrus by its light
-const DR = new Int32Array(256);
-const DG = new Int32Array(256);
-const DB = new Int32Array(256);
+const DR = new Int32Array(384); // the deck's level can pass 255 before it is drawn, and the ramp holds its last colour there
+const DG = new Int32Array(384);
+const DB = new Int32Array(384);
 const CR = new Int32Array(256);
 const CG = new Int32Array(256);
 const CB = new Int32Array(256);
@@ -198,6 +199,11 @@ function ramp(or, og, ob, st, cr, cg, cb) {
   ob[255] = cb[n - 1];
 }
 ramp(DR, DG, DB, [0, 24, 70, 130, 190, 255], [0, 0, 3, 12, 34, 120], [0, 5, 28, 72, 132, 196], [0, 36, 112, 190, 236, 255]);
+for (let i = 256; i < 384; i++) {
+  DR[i] = DR[255];
+  DG[i] = DG[255];
+  DB[i] = DB[255];
+}
 ramp(CR, CG, CB, [0, 30, 80, 140, 200, 255], [0, 44, 156, 236, 250, 236], [0, 6, 50, 142, 230, 244], [0, 20, 60, 118, 220, 255]);
 
 function newState() {
@@ -243,8 +249,13 @@ function newState() {
     cv: new Uint8Array(NPX),
     li: new Uint8Array(NPX),
     sh: new Uint8Array(NPX),
-    // the cover and the shadows are drawn on alternate frames
-    drawn: false, turn: 0, tcv: 0, tsh: 0,
+    cmx: new Uint8Array(H), // by row, two more than the last LED with cover on it
+    // the sheets being drawn: a third of the streaks a frame, cover for three frames and then shadows for three, each sheet changing places with the one on show when it is whole
+    cvB: new Uint8Array(NPX),
+    liB: new Uint8Array(NPX),
+    shB: new Uint8Array(NPX),
+    cmxB: new Uint8Array(H),
+    drawn: false, job: 0, tdraw: 0,
   };
 }
 
@@ -351,7 +362,7 @@ export function update(dt, input, params) {
 
   // the Sun: its phase angle from the line of sight, and its bearing on the panel
   const k1q = st.k1s;
-  const al = 23120 - (k1q < 0 ? (k1q * 5100) >> 12 : (k1q * 7300) >> 12) + (st.dal >> 4);
+  const al = 23120 - (k1q < 0 ? (k1q * 5100) >> 12 : (k1q * 3100) >> 12) + (st.dal >> 4);
   const ps = 25120 + (st.dps >> 4);
   const sa = sinQ(al);
   st.sx = (sa * cosQ(ps)) >> 14;
@@ -406,13 +417,13 @@ export function update(dt, input, params) {
   }
   // Loft 1 is 0.0055 of the radius, Q16
   st.loft = (st.k2s * 360) >> 10;
-  // how much cirrus: a fifth of the streaks at the least, three quarters at the opening, all of them at the most
+  // how much cirrus: a tenth of the streaks at the least, three quarters at the opening, all of them at the most
   const k3q = st.k3s;
-  st.dens = 200 + (k3q < 0 ? (k3q * 150) >> 12 : (k3q * 98) >> 12);
+  st.dens = 200 + (k3q < 0 ? (k3q * 172) >> 12 : (k3q * 98) >> 12);
 }
 
 // a soft dot of cover (with its light) or of shadow, the larger value winning
-function dot(buf, lbuf, X8, Y8, a, l) {
+function dot(buf, lbuf, cmx, X8, Y8, a, l) {
   const ix = X8 >> 3;
   const iy = Y8 >> 3;
   if (ix < -1 || ix > W || iy < -1 || iy > H) return;
@@ -434,6 +445,7 @@ function dot(buf, lbuf, X8, Y8, a, l) {
         if (lbuf !== null) lbuf[p] = l;
       }
     }
+    if (cmx !== null && ix + 3 > cmx[y]) cmx[y] = ix + 3;
   }
 }
 
@@ -453,7 +465,7 @@ function cirrus(st, what, wx, wy, wz, a, hgt, dip, rh) {
   const mc = (wx * sx + wy * sy + wz * sz) >> 14; // the cosine of the Sun's zenith angle at the streak, Q14
   let g = (mc + dip) >> 4;
   if (g <= 0) return; // the Sun's ray to it is cut off by the globe
-  if ((what & 1) !== 0) dot(st.cv, st.li, X8, Y8, a, GRZ[g > 1023 ? 1023 : g]);
+  if ((what & 1) !== 0) dot(st.cvB, st.liB, st.cmxB, X8, Y8, a, GRZ[g > 1023 ? 1023 : g]);
   if ((what & 2) === 0) return;
   const cs = mc + ((mc * hgt) >> 16);
   if (cs <= dip) return; // the ray misses the globe: the shadow goes out into space
@@ -467,13 +479,12 @@ function cirrus(st, what, wx, wy, wz, a, hgt, dip, rh) {
   // a long throw thins the shadow out
   let f = 256 - (tt >> 3);
   f = f < 70 ? 70 : f;
-  dot(st.sh, null, st.cx8 + ((ux * st.r8) >> 14), st.cy8 - ((uy * st.r8) >> 14), (a * f) >> 8, 0);
+  dot(st.shB, null, null, st.cx8 + ((ux * st.r8) >> 14), st.cy8 - ((uy * st.r8) >> 14), (a * f) >> 8, 0);
 }
 
-function streaks(st, what) {
+// the streaks of one third (slice 0 to 2), or all of them (slice -1), into the sheets being drawn: cover (what & 1), shadows (what & 2)
+function streaks(st, what, slice) {
   const t = st.tms;
-  if ((what & 1) !== 0) st.cv.fill(0);
-  if ((what & 2) !== 0) st.sh.fill(0);
   const r8 = st.r8;
   const cx8 = st.cx8;
   const cy8 = st.cy8;
@@ -481,7 +492,7 @@ function streaks(st, what) {
   const py = st.py;
   const pz = st.pz;
   const circ = (r8 * 25736) >> 12; // the globe's girth in eighths of an LED
-  for (let i = 0; i < NST; i++) {
+  for (let i = slice < 0 ? 0 : slice; i < NST; i += slice < 0 ? 1 : 3) {
     // how much of it shows: its life, and whether there is cirrus enough for it
     const age = (t - st.st0[i]) | 0;
     const left = st.slife[i] - age;
@@ -490,7 +501,7 @@ function streaks(st, what) {
     let show = (st.dens - st.srank[i]) * 6;
     show = show < 0 ? 0 : show > 256 ? 256 : show;
     const amp = (((st.samp[i] * env) >> 8) * show) >> 8;
-    if (amp < 6) continue;
+    if (amp < 12) continue;
     const lat = st.slat[i];
     const sl = sinQ(lat);
     const cl = cosQ(lat);
@@ -513,53 +524,63 @@ function streaks(st, what) {
     let n = (arc >> 3) + 2;
     n = n > 120 ? 120 : n;
     const dl = Math.floor((len * 2) / n);
-    // is any of it on the panel: six places along it
-    let seen = false;
-    for (let j = 0; j <= 5 && !seen; j++) {
-      const lam = lon0 - len + Math.floor((len * 2 * j) / 5);
+    const un = Math.floor(65536 / n); // a sample's place along the streak, of 1024, is its number times this over 64
+    // which sixteenths of it come within 16 LEDs of the panel on the near side: 17 places along it
+    let segs = 0;
+    let prev = false;
+    for (let j = 0; j <= 16; j++) {
+      const lam = lon0 - len + ((len * j) >> 3);
       const c = cosQ(lam);
       const s = sinQ(lam);
-      if (((bz * s) >> 14) + gz < -600) continue;
-      const X8 = cx8 + (((((ax * c + bx * s) >> 14) + gx) * rh) >> 14);
-      const Y8 = cy8 - (((((ay * c + by * s) >> 14) + gy) * rh) >> 14);
-      if (X8 > -220 && X8 < 732 && Y8 > -220 && Y8 < 1244) seen = true;
+      let near = false;
+      if (((bz * s) >> 14) + gz >= -600) {
+        const X8 = cx8 + (((((ax * c + bx * s) >> 14) + gx) * rh) >> 14);
+        const Y8 = cy8 - (((((ay * c + by * s) >> 14) + gy) * rh) >> 14);
+        near = X8 > -130 && X8 < 642 && Y8 > -130 && Y8 < 1154;
+      }
+      if (j > 0 && (near || prev)) segs |= 1 << (j - 1);
+      prev = near;
     }
-    if (!seen) continue;
+    if (segs === 0) continue;
     const rows = st.swid[i];
     const tilt = st.stilt[i];
     const mea = st.smea[i];
     const mk = st.smk[i];
     const ph = st.sph[i];
-    for (let j = 0; j <= n; j++) {
-      const lam = lon0 - len + j * dl;
-      const c = cosQ(lam);
-      const s = sinQ(lam);
-      const qz = ((bz * s) >> 14) + gz;
-      if (qz < 300) continue;
-      const qx = ((ax * c + bx * s) >> 14) + gx;
-      const qy = ((ay * c + by * s) >> 14) + gy;
-      // its strength here: head to tail, and the lumps along it
-      const u = Math.floor((j * 1024) / n);
-      let a = (amp * PROF[64 - (u >> 4)]) >> 8;
-      if (a < 12) continue;
-      // toward the pole from here, as long as the cosine of the latitude
-      const nx = px - ((sl * qx) >> 14);
-      const ny = py - ((sl * qy) >> 14);
-      const nz = pz - ((sl * qz) >> 14);
-      // it leans off its latitude from end to end and wanders as it goes
-      const dv = ((tilt * (u - 512)) >> 9) + ((mea * SIN[(u * mk + ph) & 1023]) >> 14);
-      for (let r = 0; r < rows; r++) {
-        const d = dv + r * 205;
-        const lump = 226 + (SIN[((u * 5) >> 1) + ph * (r + 2) & 1023] >> 9) + (SIN[(u * 7 + ph * 5 + r * 300) & 1023] >> 10);
-        let ar = (a * lump) >> 8;
-        if (r > 0) ar = (ar * 190) >> 8;
-        cirrus(st, what, qx + ((nx * d) >> 14), qy + ((ny * d) >> 14), qz + ((nz * d) >> 14), ar > 255 ? 255 : ar, hgt, dip, rh);
+    for (let k = 0; k < 16; k++) {
+      if (((segs >> k) & 1) === 0) continue;
+      const j1 = k === 15 ? n : (((k + 1) * n + 15) >> 4) - 1;
+      for (let j = (k * n + 15) >> 4; j <= j1; j++) {
+        const lam = lon0 - len + j * dl;
+        const c = cosQ(lam);
+        const s = sinQ(lam);
+        const qz = ((bz * s) >> 14) + gz;
+        if (qz < 300) continue;
+        const qx = ((ax * c + bx * s) >> 14) + gx;
+        const qy = ((ay * c + by * s) >> 14) + gy;
+        // its strength here: head to tail, and the lumps along it
+        const u = (j * un) >> 6;
+        const a = (amp * PROF[64 - (u >> 4)]) >> 8;
+        if (a < 12) continue;
+        // toward the pole from here, as long as the cosine of the latitude
+        const nx = px - ((sl * qx) >> 14);
+        const ny = py - ((sl * qy) >> 14);
+        const nz = pz - ((sl * qz) >> 14);
+        // it leans off its latitude from end to end and wanders as it goes
+        const dv = ((tilt * (u - 512)) >> 9) + ((mea * SIN[(u * mk + ph) & 1023]) >> 14);
+        for (let r = 0; r < rows; r++) {
+          const d = dv + r * 205;
+          const lump = 226 + (SIN[(((u * 5) >> 1) + ph * (r + 2)) & 1023] >> 8);
+          let ar = (a * lump) >> 8;
+          if (r > 0) ar = (ar * 190) >> 8;
+          cirrus(st, what, qx + ((nx * d) >> 14), qy + ((ny * d) >> 14), qz + ((nz * d) >> 14), ar > 255 ? 255 : ar, hgt, dip, rh);
+        }
       }
     }
   }
   // the bright cloud that rides the poleward rim of each spot, and stays there while the wind goes through it
   for (let k = 0; k < NSP; k++) {
-    if (st.gon[k] === 0) continue;
+    if (st.gon[k] === 0 || slice > 0) continue;
     const hgt = (st.loft * (k === 0 ? 330 : 250)) >> 8;
     const dip = isqrt((2 * hgt + ((hgt * hgt) >> 16)) << 12);
     const rh = r8 + ((r8 * hgt) >> 16);
@@ -585,6 +606,24 @@ function streaks(st, what) {
   }
 }
 
+// the sheet just drawn goes on show, and the one that was on show is drawn on next
+function swapCover(st) {
+  let b = st.cv;
+  st.cv = st.cvB;
+  st.cvB = b;
+  b = st.li;
+  st.li = st.liB;
+  st.liB = b;
+  b = st.cmx;
+  st.cmx = st.cmxB;
+  st.cmxB = b;
+}
+function swapShadow(st) {
+  const b = st.sh;
+  st.sh = st.shB;
+  st.shB = b;
+}
+
 // what a spot leaves of the deck's light at one LED
 function spot(st, k, v, Xq, Yq, Z) {
   const ue = (Xq * st.gex[k] + Yq * st.gey[k] + Z * st.gez[k]) >> 14;
@@ -596,22 +635,31 @@ function spot(st, k, v, Xq, Yq, Z) {
 export function draw(display, params) {
   if (!params.st || !params.st.built) update(0, null, params);
   const st = params.st;
-  // the streaks move a twentieth of an LED a frame, so their cover is drawn one frame and their shadows the next
+  // a streak moves a quarter of an LED in 200 ms at the most, and a quarter of an LED is the finest place a dot has, so a frame draws a third of the streaks: their cover for three frames, then their shadows for three
   const t = st.tms;
-  if (!st.drawn || ((t - st.tcv) | 0) > 90 || ((t - st.tsh) | 0) > 90) {
-    streaks(st, 3);
-    st.tcv = t;
-    st.tsh = t;
+  if (!st.drawn || ((t - st.tdraw) | 0) > 250) {
+    // the first frame, or the first after a gap: everything at once
+    st.cvB.fill(0);
+    st.cmxB.fill(0);
+    st.shB.fill(0);
+    streaks(st, 3, -1);
+    swapCover(st);
+    swapShadow(st);
+    st.job = 0;
     st.drawn = true;
-  } else if (st.turn === 0) {
-    streaks(st, 1);
-    st.tcv = t;
-    st.turn = 1;
   } else {
-    streaks(st, 2);
-    st.tsh = t;
-    st.turn = 0;
+    const j = st.job;
+    if (j === 0) {
+      st.cvB.fill(0);
+      st.cmxB.fill(0);
+    }
+    if (j === 3) st.shB.fill(0);
+    streaks(st, j < 3 ? 1 : 2, j < 3 ? j : j - 3);
+    if (j === 2) swapCover(st);
+    if (j === 5) swapShadow(st);
+    st.job = j === 5 ? 0 : j + 1;
   }
+  st.tdraw = t;
   const sx = st.sx;
   const sy = st.sy;
   const sz = st.sz;
@@ -629,8 +677,8 @@ export function draw(display, params) {
     const Y2 = Yq * Yq;
     const lim = ONE + REACH - Y2;
     if (lim <= 0) continue; // the row is clear of the globe and of the cirrus over its limb: nothing is written and it stays dark
-    // the LEDs of the row that the globe, its haze or its cirrus can reach
-    const hw = Math.floor((isqrt(lim) << 8) / ir);
+    // the LEDs of the row that the globe, its haze or its cirrus can reach, from the height table and a LED to spare
+    const hw = Math.floor(((Y2 >= REACH ? ZT[(Y2 - REACH) >> 13] : 4345) << 8) / ir);
     let xa = ((cx8 - 4 - hw) >> 3) - 1;
     let xb = ((cx8 - 4 + hw) >> 3) + 2;
     xa = xa < 0 ? 0 : xa;
@@ -640,8 +688,9 @@ export function draw(display, params) {
     const row = y * W;
     const g0 = st.gon[0] !== 0 && y >= st.gy0[0] && y <= st.gy1[0];
     const g1 = st.gon[1] !== 0 && y >= st.gy0[1] && y <= st.gy1[1];
-    for (let x = xa; x <= xb; x++) {
-      const c = COV[cv[row + x]];
+    let x = xa;
+    for (; x <= xb; x++) {
+      const cr = cv[row + x];
       let v = 0;
       const Xq = ((x * 8 + 4 - cx8) * ir) >> 8;
       const rho2 = Xq * Xq + Y2;
@@ -654,37 +703,39 @@ export function draw(display, params) {
         }
       } else {
         const Z = ZT[rho2 >> 13];
+        const zi = Z >> 4;
         let mi = (Xq * sx + ys + Z * sz) >> 18;
-        if (mi < -72) {
-          // night
-          if (c === 0) continue;
-        } else {
-          mi = mi > 256 ? 256 : mi;
-          mi += 256;
-          const zi = Z >> 4;
-          const lt = (Xq * px + yp + Z * pz) >> 14;
-          v = (SUNF[mi] * LDK[zi]) >> 8;
-          let bi = (lt + 4096) >> 5;
-          bi = bi < 0 ? 0 : bi > 256 ? 256 : bi;
-          v = (v * BAND[bi]) >> 8;
-          if (g0 && x >= st.gx0[0] && x <= st.gx1[0]) v = spot(st, 0, v, Xq, Yq, Z);
-          if (g1 && x >= st.gx0[1] && x <= st.gx1[1]) v = spot(st, 1, v, Xq, Yq, Z);
-          const s = sh[row + x];
-          if (s !== 0) v = (v * SHD[s]) >> 8;
-          v += (RIM[zi] * SUNH[mi]) >> 8;
-          v = v > 255 ? 255 : v;
-        }
+        // night: the deck's light is gone 3 degrees past the terminator, and the limb's haze 15 past it. The panel shows the globe's sunward side and the Sun is never in front of it, so a row that has left the light does not come back into it
+        if (mi < -13 && (zi >= 60 || mi < -64)) break;
+        mi += 256;
+        const lt = (Xq * px + yp + Z * pz) >> 14;
+        v = (SUNF[mi] * LDK[zi]) >> 8;
+        v = (v * BAND[(lt + 4160) >> 5]) >> 8;
+        if (g0 && x >= st.gx0[0] && x <= st.gx1[0]) v = spot(st, 0, v, Xq, Yq, Z);
+        if (g1 && x >= st.gx0[1] && x <= st.gx1[1]) v = spot(st, 1, v, Xq, Yq, Z);
+        v = (v * SHD[sh[row + x]]) >> 8;
+        if (zi < 60) v += (RIM[zi] * SUNH[mi]) >> 8;
       }
-      if (c === 0) {
+      if (cr === 0) {
         if (v === 0) continue;
         display.setPixel(x, y, DR[v], DG[v], DB[v]);
         continue;
       }
+      const c = COV[cr];
       const l = li[row + x];
       const r0 = DR[v];
       const g0c = DG[v];
       const b0 = DB[v];
       display.setPixel(x, y, r0 + (((CR[l] - r0) * c) >> 8), g0c + (((CG[l] - g0c) * c) >> 8), b0 + (((CB[l] - b0) * c) >> 8));
+    }
+    // past the terminator only cirrus is seen, in its last light over the dark globe
+    let xe = st.cmx[y] - 2;
+    xe = xe > W - 1 ? W - 1 : xe;
+    for (; x <= xe; x++) {
+      const c = COV[cv[row + x]];
+      if (c === 0) continue;
+      const l = li[row + x];
+      display.setPixel(x, y, (CR[l] * c) >> 8, (CG[l] * c) >> 8, (CB[l] * c) >> 8);
     }
   }
 }

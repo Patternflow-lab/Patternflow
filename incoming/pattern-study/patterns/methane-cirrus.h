@@ -72,11 +72,11 @@ float cirrusK = 0.0f;
 float poleK = 0.06f;
 
 static int16_t SIN[1024];  // Q14, 1024 steps a turn
-static uint8_t SUNF[513], SUNH[513];
+static uint8_t SUNF[520], SUNH[520];
 static int16_t LDK[257];
 static uint8_t RIM[257];
 static uint8_t HZ[81];
-static int16_t BAND[257];
+static int16_t BAND[261];
 static uint8_t GRZ[1024];
 static int16_t SHD[256];
 static uint8_t COV[256];
@@ -86,14 +86,22 @@ static int GIA[NSP], GIB[NSP];
 static int16_t PROF[65];
 static int16_t KER[16 * 9];
 static uint8_t DR[256], DG[256], DB[256], CR[256], CG[256], CB[256];
+static uint32_t DCOL[384];  // the deck's ramp, three channels in one word; the deck's level can pass 255 before it is drawn, and the ramp holds its last colour there
 static int16_t* ZT = nullptr;  // the globe's height by radius squared, 2048 steps, from PFMem
+static uint8_t* mem0 = nullptr;
 static uint8_t* cv = nullptr;  // what the streaks leave on the panel: cover,
 static uint8_t* li = nullptr;  // light
 static uint8_t* sh = nullptr;  // and shadow
-// the cover and the shadows are drawn on alternate frames
+// the sheets being drawn: a third of the streaks a frame, cover for three frames and then shadows for three, each sheet changing places with the one on show when it is whole
+static uint8_t* cvB = nullptr;
+static uint8_t* liB = nullptr;
+static uint8_t* shB = nullptr;
+static uint8_t cmxBuf[2][H];
+static uint8_t* cmx = cmxBuf[0];  // by row, two more than the last LED with cover on it
+static uint8_t* cmxB = cmxBuf[1];
 static bool drawn = false;
-static int turn = 0;
-static uint32_t tcv = 0u, tsh = 0u;
+static int job = 0;
+static uint32_t tdraw = 0u;
 
 static bool built = false;
 static bool first = true;
@@ -190,8 +198,8 @@ static void buildTables() {
   }
   for (int i = 0; i < 2048; i++) ZT[i] = (int16_t)isqrt((2048 - i) * 8192 - 4096);
   // the deck by the cosine of the Sun's zenith angle (Q8, index + 256): its brightness, and the haze the Sun still reaches
-  for (int i = 0; i <= 512; i++) {
-    const int m = i - 256;
+  for (int i = 0; i < 520; i++) {
+    const int m = (i > 512 ? 512 : i) - 256;
     // a deep atmosphere scatters a little light past the line, so the cosine is lifted by 0.05
     int u = fdiv((m + 13) * 4096, 269);
     u = u < 0 ? 0 : u > 4096 ? 4096 : u;
@@ -211,11 +219,12 @@ static void buildTables() {
   }
   // haze past the limb by how far radius squared is past one (Q24 / 8192)
   for (int i = 0; i <= 80; i++) HZ[i] = (uint8_t)(((80 - i) * (80 - i) * 215) / 6400);
-  // the deck's bands by the sine of the latitude (Q12 + 4096, / 32)
-  for (int i = 0; i <= 256; i++) {
+  // the deck's bands by the sine of the latitude (Q12 + 4160, / 32): two spare steps at either end
+  for (int j = 0; j < 261; j++) {
+    const int i = j < 2 ? 0 : j > 258 ? 256 : j - 2;
     int b = 250 + ((40 * SIN[(i * 9 + 140) & 1023]) >> 14) + ((22 * SIN[(i * 23 + 600) & 1023]) >> 14);
     if (i > 236) b -= (i - 236) * 3;  // the dark collar round the pole
-    BAND[i] = (int16_t)b;
+    BAND[j] = (int16_t)b;
   }
   // how bright a streak is by how far the Sun's ray to it clears the globe (the cosine at the streak plus the dip of its horizon, Q10)
   for (int i = 0; i < 1024; i++) {
@@ -266,6 +275,10 @@ static void buildTables() {
   static const int G1[6] = {0, 5, 28, 72, 132, 196};
   static const int B1[6] = {0, 36, 112, 190, 236, 255};
   ramp(DR, DG, DB, ST1, R1, G1, B1, 6);
+  for (int i = 0; i < 384; i++) {
+    const int k = i > 255 ? 255 : i;
+    DCOL[i] = (uint32_t)DR[k] | ((uint32_t)DG[k] << 8) | ((uint32_t)DB[k] << 16);
+  }
   static const int ST2[6] = {0, 30, 80, 140, 200, 255};
   static const int R2[6] = {0, 44, 156, 236, 250, 236};
   static const int G2[6] = {0, 6, 50, 142, 230, 244};
@@ -308,16 +321,22 @@ static void pickEpoch() {
 }
 
 void setup() {
-  if (!cv) {
-    uint8_t* mem = (uint8_t*)PFMem::alloc((size_t)2048 * sizeof(int16_t) + (size_t)NPX * 3);
-    if (!mem) return;
-    ZT = (int16_t*)mem;
-    cv = mem + (size_t)2048 * sizeof(int16_t);
-    li = cv + NPX;
-    sh = li + NPX;
+  if (!mem0) {
+    mem0 = (uint8_t*)PFMem::alloc((size_t)2048 * sizeof(int16_t) + (size_t)NPX * 6);
+    if (!mem0) return;
   }
+  ZT = (int16_t*)mem0;
+  cv = mem0 + (size_t)2048 * sizeof(int16_t);
+  li = cv + NPX;
+  sh = li + NPX;
+  cvB = sh + NPX;
+  liB = cvB + NPX;
+  shB = liB + NPX;
+  cmx = cmxBuf[0];
+  cmxB = cmxBuf[1];
   buildTables();
-  for (int i = 0; i < NPX * 3; i++) cv[i] = 0;
+  memset(cv, 0, (size_t)NPX * 6);
+  memset(cmxBuf, 0, sizeof(cmxBuf));
   rs = esp_random() | 1u;
   for (int i = 0; i < 8; i++) rnd();
   seedv = (int)(rnd() & 0xffffu);
@@ -330,8 +349,8 @@ void setup() {
   dal = dps = dcx = dcy = 0;
   tdal = tdps = tdcx = tdcy = 0;
   drawn = false;
-  turn = 0;
-  tcv = tsh = 0u;
+  job = 0;
+  tdraw = 0u;
   built = true;
 }
 
@@ -340,7 +359,7 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 1, &loftK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &cirrusK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &poleK, 0.0f, 1.0f, 1.0f / 48.0f);
-  if (!built || !cv) return;
+  if (!built || !mem0) return;
   const uint32_t us = (uint32_t)(dt * 1000000.0f + 0.5f);
   tr += us;
   uint32_t msu = tr / 1000u;
@@ -394,7 +413,7 @@ void update(float dt, const InputFrame& input) {
 
   // the Sun: its phase angle from the line of sight, and its bearing on the panel
   const int k1q = k1s;
-  const int al = 23120 - (k1q < 0 ? (k1q * 5100) >> 12 : (k1q * 7300) >> 12) + (dal >> 4);
+  const int al = 23120 - (k1q < 0 ? (k1q * 5100) >> 12 : (k1q * 3100) >> 12) + (dal >> 4);
   const int ps = 25120 + (dps >> 4);
   const int sa = sinQ(al);
   sx = (sa * cosQ(ps)) >> 14;
@@ -449,13 +468,13 @@ void update(float dt, const InputFrame& input) {
   }
   // Loft 1 is 0.0055 of the radius, Q16
   loft = (k2s * 360) >> 10;
-  // how much cirrus: a fifth of the streaks at the least, three quarters at the opening, all of them at the most
+  // how much cirrus: a tenth of the streaks at the least, three quarters at the opening, all of them at the most
   const int k3q = k3s;
-  dens = 200 + (k3q < 0 ? (k3q * 150) >> 12 : (k3q * 98) >> 12);
+  dens = 200 + (k3q < 0 ? (k3q * 172) >> 12 : (k3q * 98) >> 12);
 }
 
 // a soft dot of cover (with its light) or of shadow, the larger value winning
-static inline void dot(uint8_t* buf, uint8_t* lbuf, int X8, int Y8, int a, int l) {
+static inline __attribute__((always_inline)) void dot(uint8_t* buf, uint8_t* lbuf, uint8_t* mx, int X8, int Y8, int a, int l) {
   const int ix = X8 >> 3;
   const int iy = Y8 >> 3;
   if (ix < -1 || ix > W || iy < -1 || iy > H) return;
@@ -472,6 +491,10 @@ static inline void dot(uint8_t* buf, uint8_t* lbuf, int X8, int Y8, int a, int l
           buf[p + j] = (uint8_t)(w ? v : o);
           lbuf[p + j] = (uint8_t)(w ? l : lbuf[p + j]);
         }
+      const uint8_t m = (uint8_t)(ix + 3);
+      if (m > mx[iy - 1]) mx[iy - 1] = m;
+      if (m > mx[iy]) mx[iy] = m;
+      if (m > mx[iy + 1]) mx[iy + 1] = m;
     } else {
       for (int r = 0; r < 3; r++, p += W, ker += 3)
         for (int j = 0; j < 3; j++) {
@@ -499,11 +522,12 @@ static inline void dot(uint8_t* buf, uint8_t* lbuf, int X8, int Y8, int a, int l
         if (lbuf) lbuf[p] = (uint8_t)l;
       }
     }
+    if (lbuf && ix + 3 > mx[y]) mx[y] = (uint8_t)(ix + 3);
   }
 }
 
 // one point of a streak: its cover where it is seen (what & 1), and its shadow where the Sun's ray through it comes down on the deck (what & 2)
-static inline void cirrus(int what, int wx, int wy, int wz, int a, int hgt, int dip, int rh) {
+static inline __attribute__((always_inline)) void cirrus(int what, int wx, int wy, int wz, int a, int hgt, int dip, int rh) {
   if (wz < 500) return;
   // seen edge on at the limb the streaks would pile into an outline, so they thin out over the last LEDs
   if (wz < 3600) a = (a * (wz - 500) * 21) >> 16;
@@ -515,7 +539,7 @@ static inline void cirrus(int what, int wx, int wy, int wz, int a, int hgt, int 
   const int mc = (wx * sx + wy * sy + wz * sz) >> 14;  // the cosine of the Sun's zenith angle at the streak, Q14
   const int g = (mc + dip) >> 4;
   if (g <= 0) return;  // the Sun's ray to it is cut off by the globe
-  if ((what & 1) != 0) dot(cv, li, X8, Y8, a, GRZ[g > 1023 ? 1023 : g]);
+  if ((what & 1) != 0) dot(cvB, liB, cmxB, X8, Y8, a, GRZ[g > 1023 ? 1023 : g]);
   if ((what & 2) == 0) return;
   const int cs = mc + ((mc * hgt) >> 16);
   if (cs <= dip) return;  // the ray misses the globe: the shadow goes out into space
@@ -529,15 +553,14 @@ static inline void cirrus(int what, int wx, int wy, int wz, int a, int hgt, int 
   // a long throw thins the shadow out
   int f = 256 - (tt >> 3);
   f = f < 70 ? 70 : f;
-  dot(sh, nullptr, cx8 + ((ux * r8) >> 14), cy8 - ((uy * r8) >> 14), (a * f) >> 8, 0);
+  dot(shB, nullptr, nullptr, cx8 + ((ux * r8) >> 14), cy8 - ((uy * r8) >> 14), (a * f) >> 8, 0);
 }
 
-static void streaks(int what) {
+// the streaks of one third (slice 0 to 2), or all of them (slice -1), into the sheets being drawn: cover (what & 1), shadows (what & 2)
+static void streaks(int what, int slice) {
   const uint32_t t = tms;
-  if ((what & 1) != 0) memset(cv, 0, NPX);
-  if ((what & 2) != 0) memset(sh, 0, NPX);
   const int circ = (r8 * 25736) >> 12;  // the globe's girth in eighths of an LED
-  for (int i = 0; i < NST; i++) {
+  for (int i = slice < 0 ? 0 : slice; i < NST; i += slice < 0 ? 1 : 3) {
     // how much of it shows: its life, and whether there is cirrus enough for it
     const int age = (int32_t)(t - (uint32_t)st0[i]);
     const int left = slife[i] - age;
@@ -546,7 +569,7 @@ static void streaks(int what) {
     int show = (dens - srank[i]) * 6;
     show = show < 0 ? 0 : show > 256 ? 256 : show;
     const int amp = (((samp[i] * env) >> 8) * show) >> 8;
-    if (amp < 6) continue;
+    if (amp < 12) continue;
     const int lat = slat[i];
     const int sl = sinQ(lat);
     const int cl = cosQ(lat);
@@ -569,53 +592,63 @@ static void streaks(int what) {
     int n = (arc >> 3) + 2;
     n = n > 120 ? 120 : n;
     const int dl = (len * 2) / n;
-    // is any of it on the panel: six places along it
-    bool seen = false;
-    for (int j = 0; j <= 5 && !seen; j++) {
-      const int lam = lon0 - len + (len * 2 * j) / 5;
+    const int un = 65536 / n;  // a sample's place along the streak, of 1024, is its number times this over 64
+    // which sixteenths of it come within 16 LEDs of the panel on the near side: 17 places along it
+    int segs = 0;
+    bool prev = false;
+    for (int j = 0; j <= 16; j++) {
+      const int lam = lon0 - len + ((len * j) >> 3);
       const int c = cosQ(lam);
       const int s = sinQ(lam);
-      if (((bz * s) >> 14) + gz < -600) continue;
-      const int X8 = cx8 + (((((ax * c + bx * s) >> 14) + gx) * rh) >> 14);
-      const int Y8 = cy8 - (((((ay * c + by * s) >> 14) + gy) * rh) >> 14);
-      if (X8 > -220 && X8 < 732 && Y8 > -220 && Y8 < 1244) seen = true;
+      bool near = false;
+      if (((bz * s) >> 14) + gz >= -600) {
+        const int X8 = cx8 + (((((ax * c + bx * s) >> 14) + gx) * rh) >> 14);
+        const int Y8 = cy8 - (((((ay * c + by * s) >> 14) + gy) * rh) >> 14);
+        near = X8 > -130 && X8 < 642 && Y8 > -130 && Y8 < 1154;
+      }
+      if (j > 0 && (near || prev)) segs |= 1 << (j - 1);
+      prev = near;
     }
-    if (!seen) continue;
+    if (segs == 0) continue;
     const int rows = swid[i];
     const int tilt = stilt[i];
     const int mea = smea[i];
     const int mk = smk[i];
     const int ph = sph[i];
-    for (int j = 0; j <= n; j++) {
-      const int lam = lon0 - len + j * dl;
-      const int c = cosQ(lam);
-      const int s = sinQ(lam);
-      const int qz = ((bz * s) >> 14) + gz;
-      if (qz < 300) continue;
-      const int qx = ((ax * c + bx * s) >> 14) + gx;
-      const int qy = ((ay * c + by * s) >> 14) + gy;
-      // its strength here: head to tail, and the lumps along it
-      const int u = (j * 1024) / n;
-      const int a = (amp * PROF[64 - (u >> 4)]) >> 8;
-      if (a < 12) continue;
-      // toward the pole from here, as long as the cosine of the latitude
-      const int nx = px - ((sl * qx) >> 14);
-      const int ny = py - ((sl * qy) >> 14);
-      const int nz = pz - ((sl * qz) >> 14);
-      // it leans off its latitude from end to end and wanders as it goes
-      const int dv = ((tilt * (u - 512)) >> 9) + ((mea * SIN[(u * mk + ph) & 1023]) >> 14);
-      for (int r = 0; r < rows; r++) {
-        const int d = dv + r * 205;
-        const int lump = 226 + (SIN[(((u * 5) >> 1) + ph * (r + 2)) & 1023] >> 9) + (SIN[(u * 7 + ph * 5 + r * 300) & 1023] >> 10);
-        int ar = (a * lump) >> 8;
-        if (r > 0) ar = (ar * 190) >> 8;
-        cirrus(what, qx + ((nx * d) >> 14), qy + ((ny * d) >> 14), qz + ((nz * d) >> 14), ar > 255 ? 255 : ar, hgt, dip, rh);
+    for (int k = 0; k < 16; k++) {
+      if (((segs >> k) & 1) == 0) continue;
+      const int j1 = k == 15 ? n : (((k + 1) * n + 15) >> 4) - 1;
+      for (int j = (k * n + 15) >> 4; j <= j1; j++) {
+        const int lam = lon0 - len + j * dl;
+        const int c = cosQ(lam);
+        const int s = sinQ(lam);
+        const int qz = ((bz * s) >> 14) + gz;
+        if (qz < 300) continue;
+        const int qx = ((ax * c + bx * s) >> 14) + gx;
+        const int qy = ((ay * c + by * s) >> 14) + gy;
+        // its strength here: head to tail, and the lumps along it
+        const int u = (j * un) >> 6;
+        const int a = (amp * PROF[64 - (u >> 4)]) >> 8;
+        if (a < 12) continue;
+        // toward the pole from here, as long as the cosine of the latitude
+        const int nx = px - ((sl * qx) >> 14);
+        const int ny = py - ((sl * qy) >> 14);
+        const int nz = pz - ((sl * qz) >> 14);
+        // it leans off its latitude from end to end and wanders as it goes
+        const int dv = ((tilt * (u - 512)) >> 9) + ((mea * SIN[(u * mk + ph) & 1023]) >> 14);
+        for (int r = 0; r < rows; r++) {
+          const int d = dv + r * 205;
+          const int lump = 226 + (SIN[(((u * 5) >> 1) + ph * (r + 2)) & 1023] >> 8);
+          int ar = (a * lump) >> 8;
+          if (r > 0) ar = (ar * 190) >> 8;
+          cirrus(what, qx + ((nx * d) >> 14), qy + ((ny * d) >> 14), qz + ((nz * d) >> 14), ar > 255 ? 255 : ar, hgt, dip, rh);
+        }
       }
     }
   }
   // the bright cloud that rides the poleward rim of each spot, and stays there while the wind goes through it
   for (int k = 0; k < NSP; k++) {
-    if (gon[k] == 0) continue;
+    if (gon[k] == 0 || slice > 0) continue;
     const int hgt = (loft * (k == 0 ? 330 : 250)) >> 8;
     const int dip = isqrt((2 * hgt + ((hgt * hgt) >> 16)) << 12);
     const int rh = r8 + ((r8 * hgt) >> 16);
@@ -641,6 +674,24 @@ static void streaks(int what) {
   }
 }
 
+// the sheet just drawn goes on show, and the one that was on show is drawn on next
+static void swapCover() {
+  uint8_t* b = cv;
+  cv = cvB;
+  cvB = b;
+  b = li;
+  li = liB;
+  liB = b;
+  b = cmx;
+  cmx = cmxB;
+  cmxB = b;
+}
+static void swapShadow() {
+  uint8_t* b = sh;
+  sh = shB;
+  shB = b;
+}
+
 // what a spot leaves of the deck's light at one LED
 static inline int spot(int k, int v, int Xq, int Yq, int Z) {
   const int ue = (Xq * gex[k] + Yq * gey[k] + Z * gez[k]) >> 14;
@@ -651,33 +702,42 @@ static inline int spot(int k, int v, int Xq, int Yq, int Z) {
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (!built || !cv) {
+  if (!built || !mem0) {
     PFCanvas::present();
     return;
   }
-  // the streaks move a twentieth of an LED a frame, so their cover is drawn one frame and their shadows the next
+  // a streak moves a quarter of an LED in 200 ms at the most, and a quarter of an LED is the finest place a dot has, so a frame draws a third of the streaks: their cover for three frames, then their shadows for three
   const uint32_t t = tms;
-  if (!drawn || (int32_t)(t - tcv) > 90 || (int32_t)(t - tsh) > 90) {
-    streaks(3);
-    tcv = t;
-    tsh = t;
+  if (!drawn || (int32_t)(t - tdraw) > 250) {
+    // the first frame, or the first after a gap: everything at once
+    memset(cvB, 0, NPX);
+    memset(cmxB, 0, H);
+    memset(shB, 0, NPX);
+    streaks(3, -1);
+    swapCover();
+    swapShadow();
+    job = 0;
     drawn = true;
-  } else if (turn == 0) {
-    streaks(1);
-    tcv = t;
-    turn = 1;
   } else {
-    streaks(2);
-    tsh = t;
-    turn = 0;
+    const int j = job;
+    if (j == 0) {
+      memset(cvB, 0, NPX);
+      memset(cmxB, 0, H);
+    }
+    if (j == 3) memset(shB, 0, NPX);
+    streaks(j < 3 ? 1 : 2, j < 3 ? j : j - 3);
+    if (j == 2) swapCover();
+    if (j == 5) swapShadow();
+    job = j == 5 ? 0 : j + 1;
   }
+  tdraw = t;
   for (int y = 0; y < H; y++) {
     const int Yq = ((cy8 - (y * 8 + 4)) * ir) >> 8;
     const int Y2 = Yq * Yq;
     const int lim = ONE + REACH - Y2;
     if (lim <= 0) continue;  // the row is clear of the globe and of the cirrus over its limb: nothing is written and it stays dark
-    // the LEDs of the row that the globe, its haze or its cirrus can reach
-    const int hw = (isqrt(lim) << 8) / ir;
+    // the LEDs of the row that the globe, its haze or its cirrus can reach, from the height table and a LED to spare
+    const int hw = ((Y2 >= REACH ? ZT[(Y2 - REACH) >> 13] : 4345) << 8) / ir;
     int xa = ((cx8 - 4 - hw) >> 3) - 1;
     int xb = ((cx8 - 4 + hw) >> 3) + 2;
     xa = xa < 0 ? 0 : xa;
@@ -687,8 +747,9 @@ void draw() {
     const int row = y * W;
     const bool g0 = gon[0] != 0 && y >= gy0[0] && y <= gy1[0];
     const bool g1 = gon[1] != 0 && y >= gy0[1] && y <= gy1[1];
-    for (int x = xa; x <= xb; x++) {
-      const int c = COV[cv[row + x]];
+    int x = xa;
+    for (; x <= xb; x++) {
+      const int cr = cv[row + x];
       int v = 0;
       const int Xq = ((x * 8 + 4 - cx8) * ir) >> 8;
       const int rho2 = Xq * Xq + Y2;
@@ -701,37 +762,40 @@ void draw() {
         }
       } else {
         const int Z = ZT[rho2 >> 13];
+        const int zi = Z >> 4;
         int mi = (Xq * sx + ys + Z * sz) >> 18;
-        if (mi < -72) {
-          // night
-          if (c == 0) continue;
-        } else {
-          mi = mi > 256 ? 256 : mi;
-          mi += 256;
-          const int zi = Z >> 4;
-          const int lt = (Xq * px + yp + Z * pz) >> 14;
-          v = (SUNF[mi] * LDK[zi]) >> 8;
-          int bi = (lt + 4096) >> 5;
-          bi = bi < 0 ? 0 : bi > 256 ? 256 : bi;
-          v = (v * BAND[bi]) >> 8;
-          if (g0 && x >= gx0[0] && x <= gx1[0]) v = spot(0, v, Xq, Yq, Z);
-          if (g1 && x >= gx0[1] && x <= gx1[1]) v = spot(1, v, Xq, Yq, Z);
-          const int s = sh[row + x];
-          if (s != 0) v = (v * SHD[s]) >> 8;
-          v += (RIM[zi] * SUNH[mi]) >> 8;
-          v = v > 255 ? 255 : v;
-        }
+        // night: the deck's light is gone 3 degrees past the terminator, and the limb's haze 15 past it. The panel shows the globe's sunward side and the Sun is never in front of it, so a row that has left the light does not come back into it
+        if (mi < -13 && (zi >= 60 || mi < -64)) break;
+        mi += 256;
+        const int lt = (Xq * px + yp + Z * pz) >> 14;
+        v = (SUNF[mi] * LDK[zi]) >> 8;
+        v = (v * BAND[(lt + 4160) >> 5]) >> 8;
+        if (g0 && x >= gx0[0] && x <= gx1[0]) v = spot(0, v, Xq, Yq, Z);
+        if (g1 && x >= gx0[1] && x <= gx1[1]) v = spot(1, v, Xq, Yq, Z);
+        v = (v * SHD[sh[row + x]]) >> 8;
+        if (zi < 60) v += (RIM[zi] * SUNH[mi]) >> 8;
       }
-      if (c == 0) {
+      const uint32_t d = DCOL[v];
+      if (cr == 0) {
         if (v == 0) continue;
-        PFCanvas::setPixel(x, y, DR[v], DG[v], DB[v]);
+        PFCanvas::setPixel(x, y, (uint8_t)(d & 255u), (uint8_t)((d >> 8) & 255u), (uint8_t)(d >> 16));
         continue;
       }
+      const int c = COV[cr];
       const int l = li[row + x];
-      const int r0 = DR[v];
-      const int g0c = DG[v];
-      const int b0 = DB[v];
+      const int r0 = (int)(d & 255u);
+      const int g0c = (int)((d >> 8) & 255u);
+      const int b0 = (int)(d >> 16);
       PFCanvas::setPixel(x, y, (uint8_t)(r0 + (((CR[l] - r0) * c) >> 8)), (uint8_t)(g0c + (((CG[l] - g0c) * c) >> 8)), (uint8_t)(b0 + (((CB[l] - b0) * c) >> 8)));
+    }
+    // past the terminator only cirrus is seen, in its last light over the dark globe
+    int xe = cmx[y] - 2;
+    xe = xe > W - 1 ? W - 1 : xe;
+    for (; x <= xe; x++) {
+      const int c = COV[cv[row + x]];
+      if (c == 0) continue;
+      const int l = li[row + x];
+      PFCanvas::setPixel(x, y, (uint8_t)((CR[l] * c) >> 8), (uint8_t)((CG[l] * c) >> 8), (uint8_t)((CB[l] * c) >> 8));
     }
   }
   PFCanvas::present();
