@@ -97,7 +97,8 @@ for (let i = 0; i <= 256; i++) SMOOTH[i] = (i * i * (768 - 2 * i)) >> 16;
 
 // the bands by the sine of latitude (index (s + 4096) >> 5): pale zones and buff belts, uneven in width, darker
 // toward the poles, out of 256. How dark the belts run drifts on two slow clocks of their own (131 and 79 s), up
-// and down the latitudes, so a belt fades while another one darkens
+// and down the latitudes, so a belt fades while another one darkens. From 36 to 62 degrees of latitude the belts fade
+// to a quarter, so high up the clouds are a plain hood and not rings round the pole
 const KW1 = 32786;
 const KW2 = 54367;
 function buildBands(s, t) {
@@ -108,14 +109,18 @@ function buildBands(s, t) {
     // three ripples that do not share a period, so no two belts are alike
     const v = sinA(sl * 150 + 9000) + (sinA(sl * 410 + 40000) >> 1) + (sinA(sl * 970 + 100000) >> 2); // Q14
     const amp = 40 + ((sinA(p1 + sl * 40) * 18) >> 14) + ((sinA(p2 - sl * 70) * 14) >> 14); // 8 to 72
-    let a = 205 + ((v * amp) >> 15);
-    if (a > 248) a = 248;
     const p = sl < 0 ? -sl : sl;
+    const fd = p < 2400 ? 256 : p > 3600 ? 60 : 256 - (((p - 2400) * 196) / 1200 | 0);
+    const am = (amp * fd) >> 8;
+    let a = 205 + ((v * am) >> 14);
+    if (a > 248) a = 248;
     if (p > 3300) a -= ((p - 3300) * 60) >> 10;
-    const belt = v < -4000 ? ((-v - 4000) * amp) >> 15 : 0;
+    const belt = v < -3000 ? ((-v - 3000) * am) >> 14 : 0;
+    const g = a - (belt >> 1) - 6;
+    const b = a - belt - 18;
     s.BR[i] = a;
-    s.BG[i] = a - (belt >> 1) - 6;
-    s.BB[i] = a - belt - 18;
+    s.BG[i] = g < 0 ? 0 : g;
+    s.BB[i] = b < 0 ? 0 : b;
   }
 }
 

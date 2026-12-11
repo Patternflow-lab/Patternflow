@@ -244,14 +244,18 @@ static void buildBands(uint32_t t) {
     const int sl = i * 32 - 4096;
     const int v = sinA(sl * 150 + 9000) + (sinA(sl * 410 + 40000) >> 1) + (sinA(sl * 970 + 100000) >> 2);
     const int amp = 40 + ((sinA(p1 + sl * 40) * 18) >> 14) + ((sinA(p2 - sl * 70) * 14) >> 14);
-    int a = 205 + ((v * amp) >> 15);
-    if (a > 248) a = 248;
     const int p = sl < 0 ? -sl : sl;
+    const int fd = p < 2400 ? 256 : p > 3600 ? 60 : 256 - (((p - 2400) * 196) / 1200);
+    const int am = (amp * fd) >> 8;
+    int a = 205 + ((v * am) >> 14);
+    if (a > 248) a = 248;
     if (p > 3300) a -= ((p - 3300) * 60) >> 10;
-    const int belt = v < -4000 ? ((-v - 4000) * amp) >> 15 : 0;
+    const int belt = v < -3000 ? ((-v - 3000) * am) >> 14 : 0;
+    const int g = a - (belt >> 1) - 6;
+    const int b = a - belt - 18;
     BR[i] = (int16_t)a;
-    BG[i] = (int16_t)(a - (belt >> 1) - 6);
-    BBd[i] = (int16_t)(a - belt - 18);
+    BG[i] = (int16_t)(g < 0 ? 0 : g);
+    BBd[i] = (int16_t)(b < 0 ? 0 : b);
   }
 }
 
