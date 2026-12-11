@@ -76,6 +76,9 @@ static int16_t IR[544], IG[544], IB[544], SKY[544];
 static int16_t CRV[256];
 static int16_t GL[544];
 static uint8_t AG[257], VEIL[257];
+static int16_t VA[257];  // the two together, as draw reads them
+static int16_t SNW[256]; // how much of the ice is snow by the streak texture
+static int16_t THN[901]; // how thin new ice is by how far the warmth falls short of melting (index s + 900)
 static uint8_t HZ[128];
 static int16_t PROF[65], DOMEP[65], FLP[65];
 static int16_t ATN[513];
@@ -254,6 +257,9 @@ static void buildTables() {
     const int v = 16384 / z + 40;
     VEIL[i] = (uint8_t)(v > 200 ? 200 : v);
   }
+  for (int i = 0; i <= 256; i++) VA[i] = (int16_t)(VEIL[i] + AG[i]);
+  for (int i = 0; i < 256; i++) SNW[i] = (int16_t)(i > 160 ? 256 : i < 80 ? 0 : ((i - 80) * 256) / 80);
+  for (int i = 0; i <= 900; i++) THN[i] = (int16_t)((i * 256) / 900);
   for (int i = 0; i < 128; i++) HZ[i] = (uint8_t)(i < 72 ? ((72 - i) * (72 - i) * 160) / 5184 : 0);
   for (int k = 0; k <= 64; k++) {
     const int u = 64 - k;
@@ -967,14 +973,13 @@ void draw() {
         }
         const int f = FMAP[o];
         if (f > ice) ice = f;
-        if (s > -900) thin = s > 0 ? 256 : ((s + 900) * 256) / 900;
+        if (s > -900) thin = s > 0 ? 256 : THN[s + 900];
       }
       int ir0 = 0;
       int ig0 = 0;
       int ib0 = 0;
       if (ice > 0) {
-        int snow = it > 160 ? 256 : it < 80 ? 0 : ((it - 80) * 256) / 80;
-        snow = (snow * (256 - thin)) >> 8;
+        const int snow = (SNW[it] * (256 - thin)) >> 8;
         const int lv = 188 + ((snow * 50) >> 8) - ((thin * 70) >> 8);
         ir0 = lv;
         ig0 = lv + ((thin * 6) >> 8);
@@ -1012,7 +1017,7 @@ void draw() {
       int g = (sg * LG[li]) >> 8;
       int bl = (sb * LB[li]) >> 8;
       const int zi = Z >> 4;
-      const int hh = ((VEIL[zi] + AG[zi]) * SKY[li]) >> 8;
+      const int hh = (VA[zi] * SKY[li]) >> 8;
       r += (hzr * hh) >> 8;
       g += (hzg * hh) >> 8;
       bl += (hzb * hh) >> 8;

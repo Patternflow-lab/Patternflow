@@ -176,6 +176,15 @@ for (let i = 0; i <= 256; i++) {
   let v = Math.floor(16384 / z) + 40;
   VEIL[i] = v > 200 ? 200 : v;
 }
+// the two together, as draw reads them
+const VA = new Int32Array(257);
+for (let i = 0; i <= 256; i++) VA[i] = VEIL[i] + AG[i];
+// how much of the ice is snow by the streak texture, and how thin new ice is by how far the warmth falls short of
+// melting (index s + 900)
+const SNW = new Int32Array(256);
+for (let i = 0; i < 256; i++) SNW[i] = i > 160 ? 256 : i < 80 ? 0 : Math.floor(((i - 80) * 256) / 80);
+const THN = new Int32Array(901);
+for (let i = 0; i <= 900; i++) THN[i] = Math.floor((i * 256) / 900);
 // and outside it, by how far radius squared is past one (Q24 >> 15)
 const HZ = new Int32Array(128);
 for (let i = 0; i < 128; i++) HZ[i] = i < 72 ? Math.floor(((72 - i) * (72 - i) * 160) / 5184) : 0;
@@ -963,15 +972,14 @@ export function draw(display, params) {
         const f = fmap[o];
         if (f > ice) ice = f;
         // new ice near the open water is thin and grey, thicker and snowed over further out
-        if (s > -900) thin = s > 0 ? 256 : Math.floor(((s + 900) * 256) / 900);
+        if (s > -900) thin = s > 0 ? 256 : THN[s + 900];
       }
       // the ice: snow and bare ice in patches, greyer where it is thin
       let ir0 = 0;
       let ig0 = 0;
       let ib0 = 0;
       if (ice > 0) {
-        let snow = it > 160 ? 256 : it < 80 ? 0 : Math.floor(((it - 80) * 256) / 80);
-        snow = (snow * (256 - thin)) >> 8;
+        const snow = (SNW[it] * (256 - thin)) >> 8;
         const lv = 188 + ((snow * 50) >> 8) - ((thin * 70) >> 8); // bare ice, snow, and thin new ice
         ir0 = lv;
         ig0 = lv + ((thin * 6) >> 8);
@@ -1012,7 +1020,7 @@ export function draw(display, params) {
       let bl = (sb * LB[li]) >> 8;
       // the air between: a veil that thickens toward the limb and the thin air seen edge on
       const zi = Z >> 4;
-      const h = ((VEIL[zi] + AG[zi]) * SKY[li]) >> 8;
+      const h = (VA[zi] * SKY[li]) >> 8;
       r += (hzr * h) >> 8;
       g += (hzg * h) >> 8;
       bl += (hzb * h) >> 8;
