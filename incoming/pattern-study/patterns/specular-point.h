@@ -97,7 +97,6 @@ static uint32_t* TF = nullptr;
 static uint8_t* TX = nullptr;
 static uint8_t* TM = nullptr;  // the cumulus field's highest of each texel and the three past it, so open sea skips the blend
 static uint8_t* FB = nullptr;  // the picture as last worked out: a quarter of it is new each frame
-static int16_t* SLT = nullptr;  // the slicks' stops of calm on the slick field and the small calm and rough
 static uint16_t* ACC = nullptr;
 static uint16_t* CNT = nullptr;
 static int32_t* GB = nullptr;  // the grid: 10 of geometry, NG each, then the 11 channels side by side
@@ -193,13 +192,15 @@ static inline uint32_t texP(const uint32_t* T, int tu, int tv) {
 }
 static inline int wrapd(int x) { return ((x + 32768) & 65535) - 32768; }
 
+static int16_t SLT[4096];  // the slicks' stops of calm on the slick field and the small calm and rough
+
 static void buildSlicks() {
-  for (int a = 0; a < 128; a++)
-    for (int b = 0; b < 128; b++) {
-      const int nb = a * 2;
-      const int dt = b * 2;
-      const int f = dt + ((nb - 128) >> 1);
-      const int sl = (f * 2) & 255;
+  for (int a = 0; a < 64; a++)
+    for (int b = 0; b < 64; b++) {
+      const int nb = a * 4 + 1;
+      const int dt = b * 4 + 1;
+      const int f = nb + ((dt - 128) >> 2);
+      const int sl = (f * 3) & 255;
       const int d = sl < 128 ? 128 - sl : sl - 128;
       int calm = (CWR - d) * 8;
       calm = calm < 0 ? 0 : calm > 256 ? 256 : calm;
@@ -207,11 +208,11 @@ static void buildSlicks() {
       rough = rough < 0 ? 0 : rough > 256 ? 256 : rough;
       int film = (nb - FTHR) * 6;
       film = film < 0 ? 0 : film > 256 ? 256 : film;
-      int gate = (nb - FTHR + 64) * 4;
+      int gate = (nb - 72) * 4;
       gate = gate < 0 ? 0 : gate > 256 ? 256 : gate;
       calm = (calm * gate) >> 8;
       if (film > calm) calm = film;
-      SLT[a * 128 + b] = (int16_t)((calm * SLICK - ((rough * gate) >> 8) * RIP) >> 8);
+      SLT[a * 64 + b] = (int16_t)((calm * SLICK - ((rough * gate) >> 8) * RIP) >> 8);
     }
 }
 
@@ -404,11 +405,10 @@ void setup() {
   if (!TX) TX = (uint8_t*)PFMem::alloc(TN * TN);
   if (!TM) TM = (uint8_t*)PFMem::alloc(TN * TN);
   if (!FB) FB = (uint8_t*)PFMem::alloc(W * H * 3);
-  if (!SLT) SLT = (int16_t*)PFMem::alloc(16384 * sizeof(int16_t));
   if (!ACC) ACC = (uint16_t*)PFMem::alloc(TN * TN * sizeof(uint16_t));
   if (!CNT) CNT = (uint16_t*)PFMem::alloc(TOPV * sizeof(uint16_t));
   if (!GB) GB = (int32_t*)PFMem::alloc((size_t)NG * (10 + CH) * sizeof(int32_t));
-  if (!UT || !VT || !TC || !TF || !TX || !TM || !FB || !SLT || !ACC || !CNT || !GB) {
+  if (!UT || !VT || !TC || !TF || !TX || !TM || !FB || !ACC || !CNT || !GB) {
     built = false;
     return;
   }
@@ -790,7 +790,7 @@ void draw() {
       const int nb = (int)(pc & 255u);
       const int dt = (int)(pf & 255u);
       int s = (gust * (160 + ((dt * 3) >> 2))) >> 8;
-      if (ds > 0) s = (s * LT[((SLT[((nb >> 1) << 7) | (dt >> 1)] * ds) >> 8) + 256]) >> 8;
+      if (ds > 0) s = (s * LT[((SLT[((nb >> 2) << 6) | (dt >> 2)] * ds) >> 8) + 256]) >> 8;
       if (anyOn) {
         for (int p = 0; p < NP; p++) {
           if (!ron[p]) continue;

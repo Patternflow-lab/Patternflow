@@ -138,21 +138,22 @@ function tone(L) {
   return L < 131072 ? TB[L >> 7] : TB[1023];
 }
 
-// the slicks: the currents draw the films out along the isolines of the slick field, so calm ribbons lie along them
-// and rough rips between, gathered only where the field stands high, and whole fields of film where it stands highest.
-// A table on the slick field and the small calm and rough, each to two steps, gives the stops of calm, Q8
+// the slicks: the currents draw the films out along the isolines of the slick field, three to its range and wobbled
+// by the small calm and rough, so calm ribbons tens of km apart meander along them with rough rips between, none where
+// the field stands low, and whole fields of film where it stands highest.
+// A table on the slick field and the small calm and rough, each to four steps, gives the stops of calm, Q8
 const SLICK = 330; // how many stops a slick calms the sea, Q8
 const RIP = 240; // how many stops a rip roughens it, Q8
 const FTHR = 196; // how high the field must stand for whole fields of film
 const CW = 40; // how wide the calm ribbons run, of 128 between isolines
 const RW = 30; // and the rips
-const SLT = new Int16Array(16384);
-for (let a = 0; a < 128; a++)
-  for (let b = 0; b < 128; b++) {
-    const nb = a * 2;
-    const dt = b * 2;
-    const f = dt + ((nb - 128) >> 1);
-    const sl = (f * 2) & 255;
+const SLT = new Int16Array(4096);
+for (let a = 0; a < 64; a++)
+  for (let b = 0; b < 64; b++) {
+    const nb = a * 4 + 1;
+    const dt = b * 4 + 1;
+    const f = nb + ((dt - 128) >> 2);
+    const sl = (f * 3) & 255;
     const d = sl < 128 ? 128 - sl : sl - 128; // distance to the isoline, 0..128
     let calm = (CW - d) * 8;
     calm = calm < 0 ? 0 : calm > 256 ? 256 : calm;
@@ -160,11 +161,11 @@ for (let a = 0; a < 128; a++)
     rough = rough < 0 ? 0 : rough > 256 ? 256 : rough;
     let film = (nb - FTHR) * 6;
     film = film < 0 ? 0 : film > 256 ? 256 : film;
-    let gate = (nb - FTHR + 64) * 4;
+    let gate = (nb - 72) * 4;
     gate = gate < 0 ? 0 : gate > 256 ? 256 : gate;
     calm = (calm * gate) >> 8;
     if (film > calm) calm = film;
-    SLT[a * 128 + b] = (calm * SLICK - ((rough * gate) >> 8) * RIP) >> 8;
+    SLT[a * 64 + b] = (calm * SLICK - ((rough * gate) >> 8) * RIP) >> 8;
   }
 
 // 2^(k/256) in Q8 for k from -256 to 343, how much a slick or a rip changes the calm
@@ -811,7 +812,7 @@ export function draw(display, params) {
       // cat's paws: patches of rougher and calmer water a few tens of km across
       let s = (gust * (160 + ((dt * 3) >> 2))) >> 8;
       // the slicks, fading where a row spans too much sea to hold them
-      if (ds > 0) s = (s * LT[((SLT[((nb >> 1) << 7) | (dt >> 1)] * ds) >> 8) + 256]) >> 8;
+      if (ds > 0) s = (s * LT[((SLT[((nb >> 2) << 6) | (dt >> 2)] * ds) >> 8) + 256]) >> 8;
       // internal-wave trains: rough water just ahead of each crest, calm just behind
       if (anyOn) {
         for (let p = 0; p < NP; p++) {
