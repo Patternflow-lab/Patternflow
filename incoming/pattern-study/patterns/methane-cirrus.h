@@ -11,23 +11,35 @@
 //
 // Cost. Everything is integers. setup() builds the tables once: the sine, the
 // globe's height by radius, the deck's light by the Sun's height, its bands
-// by latitude, the soft dot a point of cirrus leaves at each of 16 places
-// inside a LED, and the two colour ramps. A frame has two parts. The first
-// walks the streaks. There are 54, and a frame draws the ones that are on
-// the near side and inside the panel, which six trial points decide before
-// anything is drawn. A streak is a row or two of points three quarters of an
-// LED apart along its latitude. Each point takes two sines by table, three
-// dot products and one integer square root for where its shadow lands, and
-// leaves two dots of nine LEDs, one of cover and one of shadow, in three
-// sheets the size of the panel. The second part is one pass over the panel.
-// A LED on the lit deck takes one table read for its height, two dot
-// products, four table reads for light, limb and band, one multiply for the
-// shadow and one colour read. A LED under cirrus takes a blend more. A LED
-// on the night side with no cirrus over it is one compare and is not
-// written, since setFrame() cleared it, and a row off the globe with no
-// cirrus in it is skipped whole. No libm call runs after setup() and nothing
-// is allocated. PFMem gives the 24 KB of the three sheets and the 4 KB of
-// the height table.
+// by latitude, how far a shadow is thrown by the Sun's height, the soft dot a
+// point of cirrus leaves at each of 16 places inside a LED, and the two
+// colour ramps. A frame has two parts. The first draws streaks into sheets
+// the size of the panel: cover, light and shadow. There are 54 streaks and a
+// frame draws a third of them, their cover for three frames and then their
+// shadows for three, into sheets that are not on show. A sheet goes on show
+// when it is whole. A streak moves a quarter of an LED in 200 ms at the
+// most, and a quarter of an LED is the finest place a dot has, so six frames
+// to a round loses nothing that could be seen, and every frame costs the
+// same. Seventeen trial points find which sixteenths of a streak come within
+// 16 LEDs of the panel, and only those are walked, a point to a LED of
+// length. A point takes two sines by table and five dot products. A point of
+// shadow takes one divide and a table read for its throw as well. Each
+// leaves one dot of nine LEDs. The second part is one pass over the panel. A
+// row starts at the limb, which the height table gives, and stops at the
+// terminator: the panel shows the globe's sunward side and the Sun is never
+// in front of it, so a row that has left the light does not come back into
+// it, and past that only the LEDs under cirrus are visited. A LED on the lit
+// deck takes one table read for its height, two dot products, four table
+// reads for light, limb and band, one multiply for the shadow and one word
+// of colour. A LED under cirrus takes a blend more. A LED nothing lights is
+// not written, since setFrame() cleared it. With every streak walked on
+// every frame and a square root for every shadow this measured 32.2 ms on
+// twin.ts's estimate. Walked whole on one frame in three it measured 3.6 ms,
+// but the estimate is the median frame and the third frame took 10.8. This
+// form measured 5.5 ms at the opening and 9.0 with every knob at its most on
+// work.ts's estimate. No libm call runs after setup() and nothing is
+// allocated. PFMem gives the 48 KB of the six sheets and the 4 KB of the
+// height table.
 
 #pragma once
 #include <Arduino.h>
@@ -233,7 +245,7 @@ static void buildTables() {
   }
   // what a shadow leaves of the deck's light, and how much of the deck a streak hides, by the strength the streak has there
   for (int i = 0; i < 256; i++) {
-    const int d = i * 2 > 216 ? 216 : i * 2;
+    const int d = (i * 172) >> 8;  // cirrus is thin: its shadow takes two thirds of the light at the most, and less toward its edge
     SHD[i] = (int16_t)(256 - d);
     const int c = (i * 3) >> 1;
     COV[i] = (uint8_t)(c > 250 ? 250 : c);

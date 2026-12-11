@@ -11,10 +11,10 @@
 // @matrix 64x128
 // @knobs Sun=-1..1, Loft=0..4, Cirrus=-1..1, Pole=0..1
 //
-// Knob 1: Sun. How far round behind the planet the Sun stands. At -1 the crescent is a thin lit limb and nearly every streak hangs red over the dark; at 0 the crescent is 33 LEDs wide; at 1 the Sun is beside the spacecraft, the deck is lit across the frame and the shadows lie close under their clouds.
-// Knob 2: Loft. How high the cirrus rides over the deck. At 0 it lies on the deck, with no shadow to be seen and nothing lit past the terminator; at 2 the shadows stand clear of the streaks; at 4 they fall far from their clouds and the streaks carry the light twice as far into the night.
-// Knob 3: Cirrus. How much cirrus there is. At -1 a few streaks cross a bare banded deck; at 0 about ten are in the light; at 1 nearly every latitude carries one.
-// Knob 4: Pole. Where the planet's pole lies. At 0 it is at the upper limb and the streaks cross the crescent as long shallow arcs; at 1 it has come round into the middle of the crescent and the streaks close into rings about it.
+// Knob 1: Sun. How far round behind the planet the Sun stands. At -1 it is 155 degrees round: the crescent is a lit limb 8 LEDs wide and nearly every streak hangs red over the dark. At 0 it is 127 degrees and the crescent is 33 LEDs wide. At 1 it is 110 degrees: the terminator has gone to the panel's right edge, the deck is lit across the frame and the shadows lie close under their clouds.
+// Knob 2: Loft. How high the cirrus rides over the deck. At 0 it lies on the deck, with no shadow to be seen and nothing lit past the terminator. At 2 a streak is one or two LEDs up and its shadow stands clear of it. At 4 it is twice as high: the shadows fall far from their clouds, the streaks carry the light half as far again into the night and stand off the limb.
+// Knob 3: Cirrus. How much cirrus there is. At -1 one streak in ten is left over a bare deck. At 0 three in four are there, in twos and threes with bare deck between. At 1 all of them are and each has a row more, so the streaks thicken into bands.
+// Knob 4: Pole. Where the planet's pole lies. At 0 it is at the upper limb and the streaks cross the crescent as long shallow arcs. At 1 it has come round into the middle of the crescent and the streaks close into rings about it.
 
 const W = 64;
 const H = 128;
@@ -137,7 +137,7 @@ for (let i = 0; i < 1024; i++) {
 const SHD = new Int32Array(256);
 const COV = new Int32Array(256);
 for (let i = 0; i < 256; i++) {
-  const d = i * 2 > 216 ? 216 : i * 2;
+  const d = (i * 172) >> 8; // cirrus is thin: its shadow takes two thirds of the light at the most, and less toward its edge
   SHD[i] = 256 - d;
   const c = (i * 3) >> 1;
   COV[i] = c > 250 ? 250 : c;
