@@ -80,6 +80,7 @@ int32_t rb[6 * N];
 int32_t flux[6];
 int spanLo[N], spanHi[N];
 int WLO[N], WHI[N];
+int WU0 = 0, WU1 = -1;
 int32_t MZ = 0;
 int k1 = 0, k2 = 8192, k3 = 0, k4 = 246;
 uint32_t cS1 = 0x2b3c4d5eu, cS2 = 0x71a2b3c4u, cR = 0x0e400000u, cA = 0x13579bdfu, cB = 0x2468ace0u;
@@ -386,6 +387,12 @@ void setup() {
       }
     }
   }
+  WU0 = N;
+  WU1 = -1;
+  for (int y = 0; y < N; y++) {
+    if (WHI[y] >= 0 && WLO[y] < WU0) WU0 = WLO[y];
+    if (WHI[y] > WU1) WU1 = WHI[y];
+  }
   makeScreen();
   apq = 21 * 256;
   makePupil(apq);
@@ -479,8 +486,8 @@ void draw() {
     if (ua < ul) ul = ua;
     if (ub > ur) ur = ub;
   }
-  ul = ul < 0 ? 0 : ul;
-  ur = ur > 63 ? 63 : ur;
+  ul = ul < WU0 ? WU0 : ul;
+  ur = ur > WU1 ? WU1 : ur;
 
   memset(RE, 0, N * N * sizeof(int32_t));
   memset(IM, 0, N * N * sizeof(int32_t));
@@ -535,7 +542,7 @@ void draw() {
   }
 
   for (int y = 0; y < H; y++) {
-    memset(acc, 0, sizeof(acc));
+    int xl = W, xh = -1;
     for (int k = 0; k < 6; k++) {
       const int s = k >= 3 ? 1 : 0, c = k - 3 * s, inv = INV[c];
       const int vq = ((((y << 8) - (s ? sy1 : sy0) - (c == 0 ? dR : c == 2 ? dB : 0)) * inv) >> 8) + (32 << 8);
@@ -551,6 +558,8 @@ void draw() {
       xa = xa < 0 ? 0 : xa;
       xb = xb > W - 1 ? W - 1 : xb;
       if (xa > xb) continue;
+      if (xa < xl) xl = xa;
+      if (xb > xh) xh = xb;
       const int ra = (u0 + xa * inv) >> 8, rz = ((u0 + xb * inv) >> 8) + 1;
       for (int u = ra; u <= rz; u++) rb[o + u] = ((IMG[r0 + u] << 8) + (IMG[r1 + u] - IMG[r0 + u]) * fy) >> 8;
       const int32_t f = flux[k];
@@ -560,7 +569,9 @@ void draw() {
         acc[c * W + x] += (((rb[ui] << 8) + (rb[ui + 1] - rb[ui]) * fx) >> 8) * f;
       }
     }
-    for (int x = 0; x < W; x++) {
+    for (int x = 0; x < xl; x++) PFCanvas::setPixel(x, y, 0, 0, 0);
+    for (int x = xh + 1; x < W; x++) PFCanvas::setPixel(x, y, 0, 0, 0);
+    for (int x = xl; x <= xh; x++) {
       const int32_t r = acc[x], gg = acc[W + x], b = acc[2 * W + x];
       const int32_t m = r > gg ? (r > b ? r : b) : gg > b ? gg : b;
       if (m < MZ) {
@@ -572,6 +583,8 @@ void draw() {
       const int32_t rc = RCP[(m >> sh) - 256];
       PFCanvas::setPixel(x, y, (uint8_t)((t * (((r >> sh) * rc) >> 16)) >> 8), (uint8_t)((t * (((gg >> sh) * rc) >> 16)) >> 8), (uint8_t)((t * (((b >> sh) * rc) >> 16)) >> 8));
     }
+    if (xh >= 0)
+      for (int c = 0; c < 3; c++) memset(acc + c * W + xl, 0, (xh - xl + 1) * sizeof(int32_t));
   }
   PFCanvas::present();
 }

@@ -275,6 +275,12 @@ for (let y = 0; y < N; y++)
       if (x > WHI[y]) WHI[y] = x;
     }
   }
+// and the columns it spans
+let WU0 = N, WU1 = -1;
+for (let y = 0; y < N; y++) {
+  if (WHI[y] >= 0 && WLO[y] < WU0) WU0 = WLO[y];
+  if (WHI[y] > WU1) WU1 = WHI[y];
+}
 
 // star colours for red, green and blue: the gold giant and its blue companion
 const GOLD = [255, 214, 120];
@@ -480,8 +486,8 @@ export function draw(display, params) {
     if (ua < ul) ul = ua;
     if (ub > ur) ur = ub;
   }
-  ul = ul < 0 ? 0 : ul;
-  ur = ur > 63 ? 63 : ur;
+  ul = ul < WU0 ? WU0 : ul;
+  ur = ur > WU1 ? WU1 : ur;
 
   // the pupil field, each sample put where the FFT's digit reversal would put it
   re.fill(0);
@@ -543,7 +549,7 @@ export function draw(display, params) {
 
   const acc = st.acc, rb = st.rb;
   for (let y = 0; y < H; y++) {
-    acc.fill(0);
+    let xl = W, xh = -1; // the LEDs of this row any image reaches
     for (let k = 0; k < 6; k++) {
       const s = k >= 3 ? 1 : 0, c = k - 3 * s, inv = INV[c];
       const vq = ((((y << 8) - (s ? sy1 : sy0) - (c === 0 ? dR : c === 2 ? dB : 0)) * inv) >> 8) + (32 << 8);
@@ -561,6 +567,8 @@ export function draw(display, params) {
       xa = xa < 0 ? 0 : xa;
       xb = xb > W - 1 ? W - 1 : xb;
       if (xa > xb) continue;
+      if (xa < xl) xl = xa;
+      if (xb > xh) xh = xb;
       const ra = (u0 + xa * inv) >> 8, rz = ((u0 + xb * inv) >> 8) + 1;
       for (let u = ra; u <= rz; u++) rb[o + u] = ((img[r0 + u] << 8) + (img[r1 + u] - img[r0 + u]) * fy) >> 8;
       const f = flux[k];
@@ -570,7 +578,9 @@ export function draw(display, params) {
         acc[c * W + x] += (((rb[ui] << 8) + (rb[ui + 1] - rb[ui]) * fx) >> 8) * f;
       }
     }
-    for (let x = 0; x < W; x++) {
+    for (let x = 0; x < xl; x++) display.setPixel(x, y, 0, 0, 0);
+    for (let x = xh + 1; x < W; x++) display.setPixel(x, y, 0, 0, 0);
+    for (let x = xl; x <= xh; x++) {
       const r = acc[x], gg = acc[W + x], b = acc[2 * W + x];
       const m = r > gg ? (r > b ? r : b) : gg > b ? gg : b;
       if (m < MZ) {
@@ -582,6 +592,11 @@ export function draw(display, params) {
       // c / m in Q8 from the top nine bits of each
       const sh = 23 - Math.clz32(m), rc = RCP[(m >>> sh) - 256];
       display.setPixel(x, y, (t * (((r >>> sh) * rc) >> 16)) >> 8, (t * (((gg >>> sh) * rc) >> 16)) >> 8, (t * (((b >>> sh) * rc) >> 16)) >> 8);
+    }
+    if (xh >= 0) {
+      acc.fill(0, xl, xh + 1);
+      acc.fill(0, W + xl, W + xh + 1);
+      acc.fill(0, 2 * W + xl, 2 * W + xh + 1);
     }
   }
 }
