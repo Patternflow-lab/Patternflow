@@ -12,19 +12,23 @@
 // Cost. Everything is integers. setup() builds the tables once: the sine, the
 // globe's height by radius, the warmth the ocean carries by three dot
 // products, the light in each channel by the star's height, the glint, the
-// air at the limb, and two maps of 64 by 64 laid over the lit hemisphere (the
-// coast's wobble and the snow combed into streaks). It then runs the cloud
-// cells and the floes for ten seconds, so the first frame is the face. A
-// frame moves 96 cells and 16 floes a step every 40 ms, lays them on two maps
-// of 64 by 64 as soft discs (a few thousand small steps), turns the camera by
-// a few multiplies and rebuilds the light tables for the flare's colour. A
-// LED on the globe then takes one table read for its height, four dot
-// products of three terms, two more of two, five table reads for the warmth,
-// two reads of the maps with their fractions, and three multiplies for the
-// light. A LED on the night side is one dot product and is not written,
-// since setFrame() cleared it, and past the thin air a row is skipped whole.
-// No libm call runs after setup() and nothing is allocated. PFMem gives the
-// 4 KB height table and the four maps, 16 KB.
+// air at the limb, and maps of 64 by 64 laid over the lit hemisphere (the
+// coast's wobble, the snow combed into streaks, each texel's angle and
+// distance from the substellar point, and the low cloud's two textures). It
+// then runs the cloud cells and the floes for ten seconds, so the first frame
+// is the face. A frame moves 96 cells and 16 floes a step every 40 ms, remakes
+// an eighth of the low cloud (512 texels, two texture reads each), lays the
+// cells and floes on two maps as soft discs, turns the camera by a few
+// multiplies and rebuilds the light tables for the flare's colour. The warmth
+// map, 4096 texels, is remade only when Current moves it. A LED on the globe
+// then takes one table read for its height, four dot products of three terms
+// (a fifth over open water, for the glint), four reads of the warmth map, six
+// of the cloud and floe maps, and three multiplies for the light; the slope
+// that shades a cloud cell comes out of the same four reads as its thickness.
+// A LED on the night side is one dot product and is not written, since
+// setFrame() cleared it, and past the thin air a row is skipped whole. No libm
+// call runs after setup() and nothing is allocated. PFMem gives one block of
+// 64 KB: the 4 KB height table, four maps of 16-bit texels and seven of bytes.
 
 #pragma once
 #include <Arduino.h>
