@@ -889,7 +889,7 @@ void update(float dt, const InputFrame& input) {
     }
   }
   // the clouds and floes laid on their maps, the cloud over the low cloud
-  for (int i = 0; i < MS * MS; i++) CMAP[i] = SMAP[i];
+  for (int i = 0; i < MS * MS; i++) CMAP[i] = 0;
   const int k4p = k4q > -1229 ? k4q + 1229 : 0;
   const int drad = (k4p * 1700) >> 12;
   if (drad > 120) {
@@ -1016,11 +1016,24 @@ void draw() {
         const int v10 = CMAP[o + 1];
         const int v01 = CMAP[o + MS];
         const int v11 = CMAP[o + MS + 1];
+        const int s0 = SMAP[o];
         if ((v00 | v10 | v01 | v11) != 0) {
+          // cells: shaded by their slope, the side toward the star brighter and the steep sides darker
           const int v0 = v00 + (((v10 - v00) * rx) >> 7);
           const int v1 = v01 + (((v11 - v01) * rx) >> 7);
-          const int tau = v0 + (((v1 - v0) * ry) >> 7);
+          int tau = v0 + (((v1 - v0) * ry) >> 7) + s0;
+          tau = tau > 255 ? 255 : tau;
           const int cr = CRV[tau];
+          const int gx = v10 - v00 + ((((v11 - v01) - (v10 - v00)) * ry) >> 7);
+          const int gy = v01 - v00 + ((((v11 - v10) - (v01 - v00)) * rx) >> 7);
+          int sh = 256 + ((gx * b - gy * c) >> 11) - ((gx * gx + gy * gy) >> 8);
+          sh = sh < 64 ? 64 : sh > 320 ? 320 : sh;
+          sr += ((((310 * sh) >> 8) - sr) * cr) >> 8;
+          sg += ((((306 * sh) >> 8) - sg) * cr) >> 8;
+          sb += ((((300 * sh) >> 8) - sb) * cr) >> 8;
+        } else if (s0 != 0) {
+          // the low cloud alone is flat
+          const int cr = CRV[s0];
           sr += ((310 - sr) * cr) >> 8;
           sg += ((306 - sg) * cr) >> 8;
           sb += ((300 - sb) * cr) >> 8;

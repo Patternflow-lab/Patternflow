@@ -822,7 +822,7 @@ export function update(dt, input, params) {
   }
   // the clouds and floes laid on their maps, the cloud over the low cloud
   const cmap = st.cmap;
-  cmap.set(st.smap);
+  cmap.fill(0);
   const dens = st.dens;
   // the anvil: a broad thin sheet over the cells, as wide as the convection is strong
   const k4p = k4q > -1229 ? k4q + 1229 : 0;
@@ -910,6 +910,7 @@ export function draw(display, params) {
   const LB = st.LB;
   const cmap = st.cmap;
   const fmap = st.fmap;
+  const smap = st.smap;
   const hzr = st.hzr;
   const hzg = st.hzg;
   const hzb = st.hzb;
@@ -1021,11 +1022,24 @@ export function draw(display, params) {
         const v10 = cmap[o + 1];
         const v01 = cmap[o + MS];
         const v11 = cmap[o + MS + 1];
+        const s0 = smap[o];
         if ((v00 | v10 | v01 | v11) !== 0) {
+          // cells: shaded by their slope, the side toward the star brighter and the steep sides darker
           const v0 = v00 + (((v10 - v00) * rx) >> 7);
           const v1 = v01 + (((v11 - v01) * rx) >> 7);
-          const tau = v0 + (((v1 - v0) * ry) >> 7);
+          let tau = v0 + (((v1 - v0) * ry) >> 7) + s0;
+          tau = tau > 255 ? 255 : tau;
           const cr = CRV[tau];
+          const gx = v10 - v00 + ((((v11 - v01) - (v10 - v00)) * ry) >> 7);
+          const gy = v01 - v00 + ((((v11 - v10) - (v01 - v00)) * rx) >> 7);
+          let sh = 256 + ((gx * b - gy * c) >> 11) - ((gx * gx + gy * gy) >> 8);
+          sh = sh < 64 ? 64 : sh > 320 ? 320 : sh;
+          sr += ((((310 * sh) >> 8) - sr) * cr) >> 8;
+          sg += ((((306 * sh) >> 8) - sg) * cr) >> 8;
+          sb += ((((300 * sh) >> 8) - sb) * cr) >> 8;
+        } else if (s0 !== 0) {
+          // the low cloud alone is flat
+          const cr = CRV[s0];
           sr += ((310 - sr) * cr) >> 8;
           sg += ((306 - sg) * cr) >> 8;
           sb += ((300 - sb) * cr) >> 8;
