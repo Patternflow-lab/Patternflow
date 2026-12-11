@@ -14,7 +14,7 @@
 // Knob 1: Fragments. How many pieces the comet broke into. At -1 it is one body that throws up a towering plume and leaves one great scar; at 0 eleven pieces fall several seconds apart over a minute or two and leave a string of dark beads along one latitude; at 1 twenty-one small pieces keep three or four plumes in the air at once and the beads close into a chain.
 // Knob 2: Phase. Where the moon is on its orbit, so where the Sun stands. At 0 the planet is nearly full and the plumes stand lit over the edge; at 2, where it opens, it is gibbous with the night side on the left where the pieces fall; at 4 it is half lit and the beads cross the terminator into the dark.
 // Knob 3: Horizon. Where on the moon you stand. At 0 the hills lie low under the planet; turning up, a nearer and more rugged ridge rises until at 1 it hides the planet's lower half and only the north, the belt and the plumes stand over it.
-// Knob 4: Latitude. Where the train strikes, from 40 degrees north at 0 to 30 degrees south at 1; at the opening the pieces fall near 36 degrees north, where the leaning pole shows the beads face on and the plumes rise over the upper left limb; further south the beads crowd toward the lower limb and the plumes rise into the planet's shadow.
+// Knob 4: Latitude. Where the train strikes, from 38 degrees north at 0 to 10 degrees north at 1; at the opening the pieces fall near 36 degrees north, where the leaning pole shows the beads face on and the plumes rise over the upper left limb; turned up, the scars come down onto the bright zone by the equator and the plumes rise further round the left limb. South of 10 degrees north the limb faces sideways and a plume would leave the panel, so the knob stops there.
 
 const W = 64;
 const H = 128;
@@ -459,7 +459,7 @@ function makeTrain(st, tc, k1, k4) {
   n = n < 1 ? 1 : n > 21 ? 21 : n;
   const base = SZN[n];
   const gap = Math.floor((60000 + (rnd() % 60000)) / n); // the train takes one to two minutes, however many pieces
-  const lat0 = 29127 - ((k4 * 50972) >> 12) + ((rnd() & 1023) - 512) * 5;
+  const lat0 = 27672 - ((k4 * 20389) >> 12) + ((rnd() & 1023) - 512) * 5;
   st.psi0 = rnd() & 262143;
   st.dinx = -1167 + ((rnd() & 255) - 128) * 2;
   st.diny = -2163 + ((rnd() & 255) - 128) * 2;

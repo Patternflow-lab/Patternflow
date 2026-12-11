@@ -489,7 +489,7 @@ static void makeTrain(uint32_t tc, int k1, int k4) {
   n = n < 1 ? 1 : n > 21 ? 21 : n;
   const int base = SZN[n];
   const int gap = (int)((60000u + (rnd() % 60000u)) / (uint32_t)n);
-  const int lat0 = 29127 - ((k4 * 50972) >> 12) + ((int)(rnd() & 1023u) - 512) * 5;
+  const int lat0 = 27672 - ((k4 * 20389) >> 12) + ((int)(rnd() & 1023u) - 512) * 5;
   psi0 = (int)(rnd() & 262143u);
   dinx = -1167 + ((int)(rnd() & 255u) - 128) * 2;
   diny = -2163 + ((int)(rnd() & 255u) - 128) * 2;
