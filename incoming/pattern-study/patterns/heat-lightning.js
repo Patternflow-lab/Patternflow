@@ -748,19 +748,28 @@ export function draw(display, params) {
     const ty = (s.sTex[i] >> 6) - py;
     if (ya < y0) ya = y0;
     if (yb > y1) yb = y1;
-    for (let y = ya; y <= yb; y++) {
+    // the patch is soft: one weight for each block of two by two LEDs, taken on the wider of its two rows, and the
+    // cloud's lumps, deeper than a flash's, under it LED by LED
+    for (let y = ya; y <= yb; y += 2) {
+      const two = y + 1 <= yb;
+      const yc = two && X1[y + 1] - X0[y + 1] > X1[y] - X0[y] ? y + 1 : y;
       let xa = px - ax - 1;
       let xb = px + ax + 1;
-      if (xa < X0[y]) xa = X0[y];
-      if (xb > X1[y]) xb = X1[y];
+      if (xa < X0[yc]) xa = X0[yc];
+      if (xb > X1[yc]) xb = X1[yc];
       if (xa > xb) continue;
-      const ny = NYT[y];
+      const ny = NYT[yc];
       const ry = ny * vy;
       const rey = ny * ey;
       const rqy = ny * qy;
-      const nb = NB[y] - X0[y];
-      const trow = ((y + ty) & 63) << 6;
-      for (let x = xa; x <= xb; x++) {
+      const nb = NB[yc] - X0[yc];
+      const ta = ((y + ty) & 63) << 6;
+      const tb = ((y + 1 + ty) & 63) << 6;
+      const la = X0[y];
+      const ra = X1[y];
+      const lb = two ? X0[y + 1] : 1;
+      const rb = two ? X1[y + 1] : 0;
+      for (let x = xa; x <= xb; x += 2) {
         const nx = NXT[x];
         const nz = NZ[nb + x];
         if (nx * vx + ry + nz * vz < 0) continue;
@@ -772,11 +781,19 @@ export function draw(display, params) {
         const q = (u * u + w * w) >> 16;
         if (q >= 1024) continue;
         const k = (amp * GK[q >> 2]) >> 12;
-        const tv = TEX[trow + ((x + tx) & 63)] - 120; // the cloud's lumps, deeper than a flash's
-        const v = (k * tv) >> 7;
-        const p = y * W + x;
-        const a = acc[p] + v;
-        acc[p] = a > 65535 ? 65535 : a;
+        for (let j = 0; j < 2; j++) {
+          const xx = x + j;
+          if (xx >= la && xx <= ra) {
+            const p = y * W + xx;
+            const a = acc[p] + ((k * (TEX[ta + ((xx + tx) & 63)] - 120)) >> 7);
+            acc[p] = a > 65535 ? 65535 : a;
+          }
+          if (xx >= lb && xx <= rb) {
+            const p = (y + 1) * W + xx;
+            const a = acc[p] + ((k * (TEX[tb + ((xx + tx) & 63)] - 120)) >> 7);
+            acc[p] = a > 65535 ? 65535 : a;
+          }
+        }
       }
     }
   }
@@ -810,26 +827,44 @@ export function draw(display, params) {
     const tex = s.fTex[f];
     const tx = (tex & 63) - px;
     const ty = (tex >> 6) - py;
-    for (let y = ya; y <= yb; y++) {
+    // a deep flash is soft enough to take one weight for each block of two by two, as the storms do
+    const st = reach >= 6 ? 2 : 1;
+    for (let y = ya; y <= yb; y += st) {
+      const two = st === 2 && y + 1 <= yb;
+      const yc = two && X1[y + 1] - X0[y + 1] > X1[y] - X0[y] ? y + 1 : y;
       let xa = px - reach;
       let xb = px + reach;
-      if (xa < X0[y]) xa = X0[y];
-      if (xb > X1[y]) xb = X1[y];
+      if (xa < X0[yc]) xa = X0[yc];
+      if (xb > X1[yc]) xb = X1[yc];
       if (xa > xb) continue;
-      const ry = NYT[y] * vy;
-      const nb = NB[y] - X0[y];
-      const trow = ((y + ty) & 63) << 6;
-      for (let x = xa; x <= xb; x++) {
+      const ry = NYT[yc] * vy;
+      const nb = NB[yc] - X0[yc];
+      const ta = ((y + ty) & 63) << 6;
+      const tb = ((y + 1 + ty) & 63) << 6;
+      const la = X0[y];
+      const ra = X1[y];
+      const lb = two ? X0[y + 1] : 1;
+      const rb = two ? X1[y + 1] : 0;
+      for (let x = xa; x <= xb; x += st) {
         const dot = (NXT[x] * vx + ry + NZ[nb + x] * vz) >> 12;
         let c2 = 4096 - dot;
         if (c2 < 0) c2 = 0;
         if (c2 > cmax) continue;
         const u = (c2 * F) >> 12;
-        const k = KER[u >> 4];
-        const v = (((amp * k) >> 12) * TEX[trow + ((x + tx) & 63)]) >> 8;
-        const p = y * W + x;
-        const a = acc[p] + v;
-        acc[p] = a > 65535 ? 65535 : a;
+        const k = (amp * KER[u >> 4]) >> 12;
+        for (let j = 0; j < st; j++) {
+          const xx = x + j;
+          if (xx >= la && xx <= ra) {
+            const p = y * W + xx;
+            const a = acc[p] + ((k * TEX[ta + ((xx + tx) & 63)]) >> 8);
+            acc[p] = a > 65535 ? 65535 : a;
+          }
+          if (xx >= lb && xx <= rb) {
+            const p = (y + 1) * W + xx;
+            const a = acc[p] + ((k * TEX[tb + ((xx + tx) & 63)]) >> 8);
+            acc[p] = a > 65535 ? 65535 : a;
+          }
+        }
       }
     }
   }
