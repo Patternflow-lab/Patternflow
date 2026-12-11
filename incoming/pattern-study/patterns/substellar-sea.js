@@ -382,6 +382,7 @@ function newState() {
     r8: 224, ir: 4681, cx8: 256, cy8: 496,
     LR: new Int32Array(544), LG: new Int32Array(544), LB: new Int32Array(544),
     hzr: 0, hzg: 0, hzb: 0, fwd: 0, dens: 110,
+    rgr: 0, rgg: 0, rgb: 0,
   };
 }
 
@@ -758,6 +759,11 @@ export function update(dt, input, params) {
   let fw = alpha - 40000;
   fw = fw < 0 ? 0 : fw > 62000 ? 256 : Math.floor((fw * 256) / 62000);
   st.fwd = fw;
+  // and the ring that light makes through the limb from behind: the star's light reddened by the long path, with the
+  // haze's forward scatter in it
+  st.rgr = (sr * 140) >> 8;
+  st.rgg = (sg * 90) >> 8;
+  st.rgb = (sbl * 130) >> 8;
 
   // the warmth at each texel: the star's share, the tongue the current drags east, the two claws, and the coast's wobble
   {
@@ -908,6 +914,9 @@ export function draw(display, params) {
   const hzg = st.hzg;
   const hzb = st.hzb;
   const fwd = st.fwd;
+  const rgr = st.rgr;
+  const rgg = st.rgg;
+  const rgb = st.rgb;
   for (let y = 0; y < H; y++) {
     const Yq = ((cy8 - (y * 8 + 4)) * ir) >> 8;
     const Y2 = Yq * Yq;
@@ -922,19 +931,26 @@ export function draw(display, params) {
         // the air at this point of the limb is lit as the ground under it would be, and light thrown forward adds all round
         let cl = (Xq * lx + Yq * ly) >> 14;
         cl = cl < -4096 ? -4096 : cl > 4096 ? 4096 : cl;
-        const lit = ((SKY[(cl + 4096) >> 4] * (256 + fwd)) >> 8) + (fwd >> 1);
-        const v = (HZ[hi] * lit) >> 8;
-        if (v <= 0) continue;
-        const r = (hzr * v) >> 8;
-        const g = (hzg * v) >> 8;
-        const b = (hzb * v) >> 8;
+        const v1 = (HZ[hi] * ((SKY[(cl + 4096) >> 4] * (256 + fwd)) >> 8)) >> 8;
+        const v2 = (HZ[hi] * fwd * 2) >> 8;
+        if (v1 + v2 <= 0) continue;
+        const r = (hzr * v1 + rgr * v2) >> 8;
+        const g = (hzg * v1 + rgg * v2) >> 8;
+        const b = (hzb * v1 + rgb * v2) >> 8;
         display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
         continue;
       }
       const Z = ZT[rho2 >> 13];
       // the light on this place
       const ci = (Xq * lx + Yq * ly + Z * lz) >> 14;
-      if (ci < -700) continue; // night: nothing to see
+      if (ci < -700) {
+        // night: nothing to see, but the air seen edge on just inside the limb once the light comes from behind
+        if (fwd > 0 && Z < 1024) {
+          const v = (AG[Z >> 4] * fwd) >> 8;
+          display.setPixel(x, y, (rgr * v) >> 8, (rgg * v) >> 8, (rgb * v) >> 8);
+        }
+        continue;
+      }
       const li = (ci + 4096) >> 4;
       // where it is on the planet
       const a = (Xq * ax + Yq * ay + Z * az) >> 14;

@@ -374,6 +374,7 @@ static int ax = 0, ay = 0, az = 0, bx = 0, by = 0, bz = 0, qx = 0, qy = 0, qz = 
 static int lx = 0, ly = 0, lz = 0, hx = 0, hy = 0, hz = 0;
 static int ir = 4681, cx8 = 256, cy8 = 496;
 static int hzr = 0, hzg = 0, hzb = 0, fwd = 0, dens = 110;
+static int rgr = 0, rgg = 0, rgb = 0;  // the ring light makes through the limb from behind
 
 // the warmth at a place on the lit hemisphere (b east, c north, Q12), as the floes feel it
 static int warmth(int b, int c) {
@@ -826,6 +827,11 @@ void update(float dt, const InputFrame& input) {
   int fw = alpha - 40000;
   fw = fw < 0 ? 0 : fw > 62000 ? 256 : (fw * 256) / 62000;
   fwd = fw;
+  // and the ring that light makes through the limb from behind: the star's light reddened by the long path, with the
+  // haze's forward scatter in it
+  rgr = (sr * 140) >> 8;
+  rgg = (sg * 90) >> 8;
+  rgb = (sbl * 130) >> 8;
 
   // the warmth at each texel: the star's share, the tongue the current drags east, the two claws, and the coast's wobble
   if (wsig[0] != m0 || wsig[1] != mK || wsig[2] != mR || wsig[3] != kax || wsig[4] != kbx || wsig[5] != rax || wsig[6] != rbx) {
@@ -928,18 +934,25 @@ void draw() {
         if (hi >= 72) continue;
         int cl0 = (Xq * lx + Yq * ly) >> 14;
         cl0 = cl0 < -4096 ? -4096 : cl0 > 4096 ? 4096 : cl0;
-        const int lit = ((SKY[(cl0 + 4096) >> 4] * (256 + fwd)) >> 8) + (fwd >> 1);
-        const int v = (HZ[hi] * lit) >> 8;
-        if (v <= 0) continue;
-        const int r = (hzr * v) >> 8;
-        const int g = (hzg * v) >> 8;
-        const int b = (hzb * v) >> 8;
+        const int v1 = (HZ[hi] * ((SKY[(cl0 + 4096) >> 4] * (256 + fwd)) >> 8)) >> 8;
+        const int v2 = (HZ[hi] * fwd * 2) >> 8;
+        if (v1 + v2 <= 0) continue;
+        const int r = (hzr * v1 + rgr * v2) >> 8;
+        const int g = (hzg * v1 + rgg * v2) >> 8;
+        const int b = (hzb * v1 + rgb * v2) >> 8;
         PFCanvas::setPixel(x, y, (uint8_t)(r > 255 ? 255 : r), (uint8_t)(g > 255 ? 255 : g), (uint8_t)(b > 255 ? 255 : b));
         continue;
       }
       const int Z = ZT[rho2 >> 13];
       const int ci = (Xq * lx + Yq * ly + Z * lz) >> 14;
-      if (ci < -700) continue;  // night: nothing to see
+      if (ci < -700) {
+        // night: nothing to see, but the air seen edge on just inside the limb once the light comes from behind
+        if (fwd > 0 && Z < 1024) {
+          const int v = (AG[Z >> 4] * fwd) >> 8;
+          PFCanvas::setPixel(x, y, (uint8_t)((rgr * v) >> 8), (uint8_t)((rgg * v) >> 8), (uint8_t)((rgb * v) >> 8));
+        }
+        continue;
+      }
       const int li = (ci + 4096) >> 4;
       const int a = (Xq * ax + Yq * ay + Z * az) >> 14;
       const int b = (Xq * bx + Yq * by + Z * bz) >> 14;
