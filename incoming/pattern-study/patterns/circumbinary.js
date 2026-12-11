@@ -5,7 +5,7 @@
 // Author:  patternflow-lab
 // Date:    2026-12-11
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: the circumbinary planet Kepler-16b, a cold giant that circles an orange and a red dwarf every 229 days while the pair eclipse each other every 41 (Doyle et al., 2011, from memory), and the coloured shadows a second lamp of another colour gives (Goethe's Farbenlehre, 1810); the planet, its two moons and the pair are invented: a blue-white star near 8500 K and an orange one near 4200 K that lands 0.6 of its light, the planet's orbit run nearly over the pair's poles, orbits pressed into 50 seconds for the pair, 229 for the planet and 24 and 61 for the moons; original, pattern round 416
+// Lineage: the circumbinary planet Kepler-16b, a cold giant that circles an orange and a red dwarf every 229 days while the pair eclipse each other every 41 (Doyle et al., 2011, from memory), and the coloured shadows a second lamp of another colour gives (Goethe's Farbenlehre, 1810); the planet, its two moons and the pair are invented: a blue-white star near 8500 K and an orange one near 4200 K that lands 0.6 of its light, the planet's orbit run nearly over the pair's poles, orbits pressed into 50 seconds for the pair, 229 for the planet and 37 and 61 for the moons; original, pattern round 416
 // Round:   416
 // ===============================
 // @matrix 64x128
@@ -14,13 +14,13 @@
 // Knob 1: Orbit. How far out the planet circles the pair. At -1 it hugs them closer than a real orbit could last, the stars swing 72 degrees apart in its sky, the light is a quarter stronger, half the lit face is one colour or the other and each moon's two shadows sit far apart; at 0 the stars swing 36 degrees apart; at 1 the planet is far out, the stars almost touch, the light is 0.6 as strong, the colours are threads along the terminator and each moon's two shadows merge into one black spot.
 // Knob 2: Phase. How far round from the stars the probe sits. At 0 it is 20 degrees off them and the globe is nearly full; at 2 it is 62 degrees round, the stars are above the top of the picture and the two terminators cross the lower globe; at 4 it is 158 degrees round, the globe is a thin crescent, blue at one end and orange at the other, its haze rings the limb and the two stars hang in the sky above it.
 // Knob 3: Haze. How thick the high haze is. At -1 the air is clear, both terminators are sharp and the limb is dark; at 0 a thin veil softens the lines and rims the lit limb; at 1 the haze carries each star's light half way across the night side and lights a wide ring of both colours round the globe.
-// Knob 4: Moons. How big the two moons are. At -1 they are 0.08 and 0.11 of the planet across and their shadows are dots; at 0 they are 0.18 and 0.25 across; at 1 they are 0.4 and 0.6 across, worlds in their own right, and their pairs of shadows cover a good part of the globe.
+// Knob 4: Moons. How big the two moons are. At -1 they are 0.09 and 0.11 of the planet across and their shadows are dots; at 0 they are 0.2 and 0.25 across; at 1 they are 0.6 and 0.75 across, worlds in their own right, and the inner one's two shadows, one orange, one blue and black where they overlap, cover a good part of the globe.
 
 const W = 64;
 const H = 128;
 const RQ = 448; // the globe's radius, 28 LEDs in 16ths, as the probe drifts nearer and further: 25 to 31
 const CX0 = 512; // where the globe sits at rest, in 16ths of an LED
-const CY0 = 1312;
+const CY0 = 1152;
 const F4 = 2195; // the probe's lens, 16ths of an LED per unit tangent: the globe is 11.5 degrees in radius, the probe 5 radii out
 const NS = 14; // storms on the clouds
 const NM = 2; // moons
@@ -29,10 +29,11 @@ const KB = 85899; // 2^32 / 50000 ms
 const KY = 18755; // 2^32 / 229000 ms
 const QA = 1229; // the share of the pair's separation the blue star swings, 0.3 (Q12)
 const QB = 2867; // and the orange one, 0.7
-const OBL = 18204; // the planet's axis, 25 degrees off its orbit
-// how the probe drifts from where the knobs put it: six slow swings whose periods share no beat with the pair, the
-// year or the moons (83, 41, 67, 97, 71 and 113 s, as 2^32 / ms), and how far each goes
-const WK = [51747, 104755, 64105, 44278, 60493, 38009];
+const OBL = 29127; // the planet's axis, 40 degrees off its orbit
+// how the probe drifts from where the knobs put it: six slow swings (44, 91, 76, 62, 96 and 137 s, as 2^32 / ms),
+// their periods picked so that no lag under four minutes brings most of them back in step with the pair, the year
+// and the moons at once, and how far each goes
+const WK = [98059, 47094, 56737, 69837, 44974, 31304];
 const WA = [7000, 11520, 12000, 48, 40, 40]; // phase 10 degrees either way, out of the plane 16, roll 16 (1/262144
 // of a turn), across 3 LEDs, up and down 2.5, nearer and further 2.5 LEDs on the globe's radius (16ths)
 
@@ -173,8 +174,8 @@ const OVB = new Int32Array(65); // the orange star hidden by the blue one in fro
 
 // the moons: orbit radius and radius (Q12 of the planet's radius), the period in ms as 2^32 / period, and their colour
 const MR = [7600, 10650];
-const MRAD = [720, 1030];
-const MK = [181225, 70066]; // 23.7 s and 61.3 s
+const MRAD = [820, 1030];
+const MK = [115767, 70066]; // 37.1 s and 61.3 s
 const MCR = [236, 160];
 const MCG = [232, 142];
 const MCB = [226, 122];
@@ -186,6 +187,7 @@ function newState() {
   return {
     built: false,
     first: true,
+    place: false,
     tms: 0,
     tr: 0,
     k1s: 0,
@@ -299,33 +301,12 @@ export function setup(params) {
   // and the year a sixth to a fifth of the way round, where the pair's orbit looks open and the line they swing
   // along lies across the terminators
   st.io0 = (43690 + (rnd() & 8191) - (Math.imul(st.tms + 2500, KY) >>> 14)) & 262143;
-  st.lam0 = rnd() & 262143;
-  // the inner moon starts where its two shadows fall on the side the probe sees lit
-  {
-    const t0 = st.tms + 2500;
-    const lam = (Math.imul(t0, KY) >>> 14) + st.lam0;
-    const sl = s12(lam);
-    const cl = c12(lam);
-    const ce = c12(OBL);
-    // the way to the stars and the way to the probe at the opening, added: (1 + cos 62, sin 62, 0)
-    const gx = 4096 + 1923;
-    const gy = 3617;
-    let best = -2147483647;
-    let bp = 0;
-    for (let k = 0; k < 64; k++) {
-      const a = k << 12;
-      const c = c12(a);
-      const sn = s12(a);
-      const mx = -((c * sl) >> 12) - ((((sn * ce) >> 12) * cl) >> 12);
-      const my = ((c * cl) >> 12) - ((((sn * ce) >> 12) * sl) >> 12);
-      const v = mx * gx + my * gy;
-      if (v > best) {
-        best = v;
-        bp = a;
-      }
-    }
-    st.mph[0] = (bp + (rnd() & 8191) - 4096 - (Math.imul(t0, MK[0]) >>> 14)) & 262143;
-  }
+  // and the planet's season near an equinox, where the stars stand near its equator and the moons' shadows can fall
+  // on it
+  const ej = (rnd() & 16383) - 8192;
+  const eq = ej + 65536 + ((rnd() & 1) << 17);
+  st.lam0 = (eq - (Math.imul(st.tms + 2500, KY) >>> 14)) & 262143;
+  st.mph[0] = rnd() & 262143;
   st.mph[1] = rnd() & 262143;
   for (let i = 0; i < 6; i++) st.wp[i] = rnd() & 262143;
   st.bw0 = rnd() & 262143;
@@ -346,37 +327,9 @@ const TMP = [0, 0, 0];
 const E1 = [0, 0, 0];
 const E2 = [0, 0, 0];
 
-export function update(dt, input, params) {
-  if (!params.st || !params.st.built) setup(params);
-  st = params.st;
-  const s = st;
-  const kv = (input && input.knobValues) || [0, 2, 0, 0.06];
-  const k1 = kv[0] < -1 ? -1 : kv[0] > 1 ? 1 : kv[0];
-  const k2 = kv[1] < 0 ? 0 : kv[1] > 4 ? 4 : kv[1];
-  const k3 = kv[2] < -1 ? -1 : kv[2] > 1 ? 1 : kv[2];
-  const k4 = kv[3] < -1 ? -1 : kv[3] > 1 ? 1 : kv[3];
-  s.tr += Math.round(dt * 1e6);
-  let ms = Math.floor(s.tr / 1000);
-  if (ms > 250) ms = 250;
-  s.tr -= Math.floor(s.tr / 1000) * 1000;
-  s.tms = (s.tms + ms) >>> 0;
-  const t = s.tms;
-  const t1 = Math.floor(k1 * 4096);
-  const t2 = Math.floor(k2 * 1024);
-  const t3 = Math.floor(k3 * 4096);
-  const t4 = Math.floor(k4 * 4096);
-  if (s.first) {
-    s.first = false;
-    s.k1s = t1;
-    s.k2s = t2;
-    s.k3s = t3;
-    s.k4s = t4;
-  } else {
-    s.k1s += (((t1 - s.k1s) * ms) / 300) | 0;
-    s.k2s += (((t2 - s.k2s) * ms) / 300) | 0;
-    s.k3s += (((t3 - s.k3s) * ms) / 300) | 0;
-    s.k4s += (((t4 - s.k4s) * ms) / 300) | 0;
-  }
+// the frame's geometry at time t, from the knobs as they stand: the probe's drift, the pair, the camera, the stars,
+// the planet's axis and its equator
+function geom(s, t) {
   // the probe's drift
   {
     const w = [0, 0, 0, 0, 0, 0];
@@ -388,16 +341,6 @@ export function update(dt, input, params) {
     s.dcy = w[4];
     s.dz = w[5];
   }
-  if (s.hz !== s.k3s) buildHaze(s, s.k3s);
-  buildBands(s, t);
-
-  // the storms drift with their bands, swell, fade and are born again somewhere else
-  for (let i = 0; i < NS; i++) {
-    s.slon[i] = (s.slon[i] + ((s.sw[i] * ms) / 1000 | 0)) & 262143;
-    s.sage[i] += ms;
-    if (s.sage[i] >= s.slife[i]) spawnStorm(s, i, true);
-  }
-
   // the pair: the separation in the planet's sky, along the planet's orbit (x) and across it (y), in 1/262144 of a turn
   // Orbit: 36 degrees at the opening, 72 at -1, 5.6 at 1
   const sep = s.k1s < 0 ? 26214 - ((s.k1s * 26214) >> 12) : 26214 - ((s.k1s * 22118) >> 12);
@@ -514,9 +457,106 @@ export function update(dt, input, params) {
   s.ax[2] = TMP[2];
   toScreen(CAM, -sl, cl, 0, E1);
   toScreen(CAM, -((ce * cl) >> 12), -((ce * sl) >> 12), se, E2);
+}
 
-  // the moons, in the equator. Moons: 0.45 of their size at -1, 2.3 times it at 1
-  const msc = s.k4s < 0 ? 4096 + ((s.k4s * 2253) >> 12) : 4096 + ((s.k4s * 5325) >> 12);
+// the inner moon's phase at time t that puts both its shadows furthest onto the side the probe sees, or one when
+// the two cannot both be seen
+function placeMoon(s, t) {
+  let best = 0;
+  let bp = -1;
+  for (let k = 0; k < 64; k++) {
+    const a = k << 12;
+    const c = c12(a);
+    const sn = s12(a);
+    const mx = (MR[0] * ((c * E1[0] + sn * E2[0]) >> 12)) >> 12;
+    const my = (MR[0] * ((c * E1[1] + sn * E2[1]) >> 12)) >> 12;
+    const mz = (MR[0] * ((c * E1[2] + sn * E2[2]) >> 12)) >> 12;
+    let lo = 4096;
+    let hi = -1;
+    for (let j = 0; j < 2; j++) {
+      const v = j === 0 ? s.sA : s.sB;
+      const b = (mx * v[0] + my * v[1] + mz * v[2]) >> 12;
+      const disc = ((b * b) >> 12) - (((mx * mx + my * my + mz * mz) >> 12) - 4096);
+      let hz = -1;
+      if (disc > 0) {
+        const q = b - isqrt(disc * 4096);
+        if (q > 0) {
+          const ex = (q * v[0]) >> 12;
+          const ey = (q * v[1]) >> 12;
+          hz = mz - ((q * v[2]) >> 12);
+          // the other star must light the spot, or the shadow has no colour to show
+          const o = j === 0 ? s.sB : s.sA;
+          if ((((mx - ex) * o[0] + (my - ey) * o[1] + hz * o[2]) >> 12) < 1200) hz = -1;
+          // and the moon must not stand in front of it
+          const rr = (MRAD[0] * 3) >> 1;
+          if (mz > 0 && ex * ex + ey * ey < rr * rr) hz = -1;
+        }
+      }
+      if (hz < lo) lo = hz;
+      if (hz > hi) hi = hz;
+    }
+    // both shadows if it can be had, else one
+    const sc = lo > 0 ? 8192 + lo : hi;
+    if (sc > best) {
+      best = sc;
+      bp = a;
+    }
+  }
+  if (bp >= 0) s.mph[0] = (bp - (Math.imul(t, MK[0]) >>> 14)) & 262143;
+}
+
+export function update(dt, input, params) {
+  if (!params.st || !params.st.built) setup(params);
+  st = params.st;
+  const s = st;
+  const kv = (input && input.knobValues) || [0, 2, 0, 0.06];
+  const k1 = kv[0] < -1 ? -1 : kv[0] > 1 ? 1 : kv[0];
+  const k2 = kv[1] < 0 ? 0 : kv[1] > 4 ? 4 : kv[1];
+  const k3 = kv[2] < -1 ? -1 : kv[2] > 1 ? 1 : kv[2];
+  const k4 = kv[3] < -1 ? -1 : kv[3] > 1 ? 1 : kv[3];
+  s.tr += Math.round(dt * 1e6);
+  let ms = Math.floor(s.tr / 1000);
+  if (ms > 250) ms = 250;
+  s.tr -= Math.floor(s.tr / 1000) * 1000;
+  s.tms = (s.tms + ms) >>> 0;
+  const t = s.tms;
+  const t1 = Math.floor(k1 * 4096);
+  const t2 = Math.floor(k2 * 1024);
+  const t3 = Math.floor(k3 * 4096);
+  const t4 = Math.floor(k4 * 4096);
+  if (s.first) {
+    s.first = false;
+    s.k1s = t1;
+    s.k2s = t2;
+    s.k3s = t3;
+    s.k4s = t4;
+    s.place = true;
+  } else {
+    s.k1s += (((t1 - s.k1s) * ms) / 300) | 0;
+    s.k2s += (((t2 - s.k2s) * ms) / 300) | 0;
+    s.k3s += (((t3 - s.k3s) * ms) / 300) | 0;
+    s.k4s += (((t4 - s.k4s) * ms) / 300) | 0;
+  }
+  if (s.hz !== s.k3s) buildHaze(s, s.k3s);
+  buildBands(s, t);
+
+  // the storms drift with their bands, swell, fade and are born again somewhere else
+  for (let i = 0; i < NS; i++) {
+    s.slon[i] = (s.slon[i] + ((s.sw[i] * ms) / 1000 | 0)) & 262143;
+    s.sage[i] += ms;
+    if (s.sage[i] >= s.slife[i]) spawnStorm(s, i, true);
+  }
+
+  if (s.place) {
+    // the inner moon starts where both its shadows fall on the side the probe sees, two seconds in
+    s.place = false;
+    geom(s, (t + 2000) >>> 0);
+    placeMoon(s, (t + 2000) >>> 0);
+  }
+  geom(s, t);
+
+  // the moons, in the equator. Moons: 0.45 of their size at -1, 3 times it at 1
+  const msc = s.k4s < 0 ? 4096 + ((s.k4s * 2253) >> 12) : 4096 + ((s.k4s * 8192) >> 12);
   for (let i = 0; i < NM; i++) {
     s.mr[i] = (MRAD[i] * msc) >> 12;
     const ps = (Math.imul(t, MK[i]) >>> 14) + s.mph[i];
@@ -649,7 +689,7 @@ export function draw(display, params) {
       const c = mm - 4096;
       const disc = ((b * b) >> 12) - c;
       if (disc <= 0) continue;
-      const q = b + isqrt(disc * 4096); // the distance back from the moon to where its axis meets the near side
+      const q = b - isqrt(disc * 4096); // how far on from the moon, away from the star, its axis meets the globe
       if (q <= 0) continue;
       const hx = mx - ((q * v[0]) >> 12);
       const hy = my - ((q * v[1]) >> 12);

@@ -44,7 +44,7 @@ constexpr int W = FRAME_W;
 constexpr int H = FRAME_H;
 constexpr int RQ = 448;   // the globe's radius, 28 LEDs in 16ths, as the probe drifts nearer and further: 25 to 31
 constexpr int CX0 = 512;  // where the globe sits at rest, in 16ths of an LED
-constexpr int CY0 = 1312;
+constexpr int CY0 = 1152;
 constexpr int F4 = 2195;  // the probe's lens, 16ths of an LED per unit tangent
 constexpr int NS = 14;    // storms on the clouds
 constexpr int NM = 2;     // moons
@@ -53,18 +53,18 @@ constexpr uint32_t KB = 85899u;  // 2^32 / 50000 ms
 constexpr uint32_t KY = 18755u;  // 2^32 / 229000 ms
 constexpr int QA = 1229;  // the share of the pair's separation the blue star swings, 0.3 (Q12)
 constexpr int QB = 2867;  // and the orange one, 0.7
-constexpr int OBL = 18204;  // the planet's axis, 25 degrees off its orbit
-// the probe's six slow swings (83, 41, 67, 97, 71 and 113 s) and how far each goes: phase, out of the plane and
+constexpr int OBL = 29127;  // the planet's axis, 40 degrees off its orbit
+// the probe's six slow swings (44, 91, 76, 62, 96 and 137 s) and how far each goes: phase, out of the plane and
 // roll in 1/262144 of a turn, across, up and down, and nearer and further in 16ths of an LED
-static const uint32_t WK[6] = {51747u, 104755u, 64105u, 44278u, 60493u, 38009u};
+static const uint32_t WK[6] = {98059u, 47094u, 56737u, 69837u, 44974u, 31304u};
 static const int WA[6] = {7000, 11520, 12000, 48, 40, 40};
 // the belts' weather, on clocks of 131 and 79 s
 constexpr uint32_t KW1 = 32786u;
 constexpr uint32_t KW2 = 54367u;
 // the moons: orbit radius and radius (Q12 of the planet's radius), the period as 2^32 / ms, and their colour
 static const int MR[2] = {7600, 10650};
-static const int MRAD[2] = {720, 1030};
-static const uint32_t MK[2] = {181225u, 70066u};
+static const int MRAD[2] = {820, 1030};
+static const uint32_t MK[2] = {115767u, 70066u};
 static const int MCR[2] = {236, 160};
 static const int MCG[2] = {232, 142};
 static const int MCB[2] = {226, 122};
@@ -175,6 +175,7 @@ static void buildTables() {
 // state
 static bool built = false;
 static bool first = true;
+static bool place = false;
 static uint32_t tr = 0u, tms = 0u;
 static int k1s = 0, k2s = 0, k3s = 0, k4s = 0;
 static int wp[6];
@@ -263,31 +264,10 @@ void setup() {
   const int lead = (int)(rnd() & 1u) << 17;
   th0 = (jit + lead - ph(tms + 2500u, KB)) & 262143;
   io0 = (43690 + (int)(rnd() & 8191u) - ph(tms + 2500u, KY)) & 262143;
-  lam0 = (int)(rnd() & 262143u);
-  {
-    const uint32_t t0 = tms + 2500u;
-    const int lam = ph(t0, KY) + lam0;
-    const int sl = s12(lam);
-    const int cl = c12(lam);
-    const int ce = c12(OBL);
-    const int gx = 4096 + 1923;
-    const int gy = 3617;
-    int best = -2147483647;
-    int bp = 0;
-    for (int k = 0; k < 64; k++) {
-      const int a = k << 12;
-      const int c = c12(a);
-      const int sn = s12(a);
-      const int mx = -((c * sl) >> 12) - ((((sn * ce) >> 12) * cl) >> 12);
-      const int my = ((c * cl) >> 12) - ((((sn * ce) >> 12) * sl) >> 12);
-      const int v = mx * gx + my * gy;
-      if (v > best) {
-        best = v;
-        bp = a;
-      }
-    }
-    mph[0] = (bp + (int)(rnd() & 8191u) - 4096 - ph(t0, MK[0])) & 262143;
-  }
+  const int ej = (int)(rnd() & 16383u) - 8192;
+  const int eq = ej + 65536 + ((int)(rnd() & 1u) << 17);
+  lam0 = (eq - ph(tms + 2500u, KY)) & 262143;
+  mph[0] = (int)(rnd() & 262143u);
   mph[1] = (int)(rnd() & 262143u);
   for (int i = 0; i < 6; i++) wp[i] = (int)(rnd() & 262143u);
   bw0 = (int)(rnd() & 262143u);
@@ -305,36 +285,9 @@ static void toScreen(int wx, int wy, int wz, int* out) {
   out[2] = (wx * CAM[6] + wy * CAM[7] + wz * CAM[8]) >> 12;
 }
 
-void update(float dt, const InputFrame& input) {
-  PFParams::apply(input, 0, &orbitK, -1.0f, 1.0f, 2.0f / 48.0f);
-  PFParams::apply(input, 1, &phaseK, 0.0f, 4.0f, 4.0f / 48.0f);
-  PFParams::apply(input, 2, &hazeK, -1.0f, 1.0f, 2.0f / 48.0f);
-  PFParams::apply(input, 3, &moonsK, -1.0f, 1.0f, 2.0f / 48.0f);
-  if (!built) return;
-  const uint32_t us = (uint32_t)(dt * 1000000.0f + 0.5f);
-  tr += us;
-  uint32_t msu = tr / 1000u;
-  if (msu > 250u) msu = 250u;
-  tr -= (tr / 1000u) * 1000u;
-  tms += msu;
-  const int ms = (int)msu;
-  const uint32_t t = tms;
-  const int t1 = PFMath::ifloor(orbitK * 4096.0f);
-  const int t2 = PFMath::ifloor(phaseK * 1024.0f);
-  const int t3 = PFMath::ifloor(hazeK * 4096.0f);
-  const int t4 = PFMath::ifloor(moonsK * 4096.0f);
-  if (first) {
-    first = false;
-    k1s = t1;
-    k2s = t2;
-    k3s = t3;
-    k4s = t4;
-  } else {
-    k1s += ((t1 - k1s) * ms) / 300;
-    k2s += ((t2 - k2s) * ms) / 300;
-    k3s += ((t3 - k3s) * ms) / 300;
-    k4s += ((t4 - k4s) * ms) / 300;
-  }
+static int E1[3], E2[3];
+
+static void geom(uint32_t t) {
   {
     int w[6];
     for (int i = 0; i < 6; i++) w[i] = (WA[i] * sinA(ph(t, WK[i]) + wp[i])) >> 14;
@@ -345,15 +298,6 @@ void update(float dt, const InputFrame& input) {
     dcy = w[4];
     dz = w[5];
   }
-  if (hzk != k3s) buildHaze(k3s);
-  buildBands(t);
-
-  for (int i = 0; i < NS; i++) {
-    slon[i] = (slon[i] + (sw[i] * ms) / 1000) & 262143;
-    sage[i] += ms;
-    if (sage[i] >= slife[i]) spawnStorm(i, true);
-  }
-
   // the pair
   const int sep = k1s < 0 ? 26214 - ((k1s * 26214) >> 12) : 26214 - ((k1s * 22118) >> 12);
   const int th = ph(t, KB) + th0;
@@ -445,13 +389,101 @@ void update(float dt, const InputFrame& input) {
   const int cl = c12(lam);
   const int se = s12(OBL);
   const int ce = c12(OBL);
-  int E1[3], E2[3];
   toScreen((se * cl) >> 12, (se * sl) >> 12, ce, axv);
   toScreen(-sl, cl, 0, E1);
   toScreen(-((ce * cl) >> 12), -((ce * sl) >> 12), se, E2);
+}
+
+static void placeMoon(uint32_t t) {
+  int best = 0;
+  int bp = -1;
+  for (int k = 0; k < 64; k++) {
+    const int a = k << 12;
+    const int c = c12(a);
+    const int sn = s12(a);
+    const int mx = (MR[0] * ((c * E1[0] + sn * E2[0]) >> 12)) >> 12;
+    const int my = (MR[0] * ((c * E1[1] + sn * E2[1]) >> 12)) >> 12;
+    const int mz = (MR[0] * ((c * E1[2] + sn * E2[2]) >> 12)) >> 12;
+    int lo = 4096;
+    int hi = -1;
+    for (int j = 0; j < 2; j++) {
+      const int* v = j == 0 ? sA : sB;
+      const int b = (mx * v[0] + my * v[1] + mz * v[2]) >> 12;
+      const int disc = ((b * b) >> 12) - (((mx * mx + my * my + mz * mz) >> 12) - 4096);
+      int hz = -1;
+      if (disc > 0) {
+        const int q = b - isqrt(disc * 4096);
+        if (q > 0) {
+          const int ex = (q * v[0]) >> 12;
+          const int ey = (q * v[1]) >> 12;
+          hz = mz - ((q * v[2]) >> 12);
+          const int* o = j == 0 ? sB : sA;
+          if ((((mx - ex) * o[0] + (my - ey) * o[1] + hz * o[2]) >> 12) < 1200) hz = -1;
+          const int rr = (MRAD[0] * 3) >> 1;
+          if (mz > 0 && ex * ex + ey * ey < rr * rr) hz = -1;
+        }
+      }
+      if (hz < lo) lo = hz;
+      if (hz > hi) hi = hz;
+    }
+    const int sc = lo > 0 ? 8192 + lo : hi;
+    if (sc > best) {
+      best = sc;
+      bp = a;
+    }
+  }
+  if (bp >= 0) mph[0] = (bp - ph(t, MK[0])) & 262143;
+}
+
+void update(float dt, const InputFrame& input) {
+  PFParams::apply(input, 0, &orbitK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 1, &phaseK, 0.0f, 4.0f, 4.0f / 48.0f);
+  PFParams::apply(input, 2, &hazeK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 3, &moonsK, -1.0f, 1.0f, 2.0f / 48.0f);
+  if (!built) return;
+  const uint32_t us = (uint32_t)(dt * 1000000.0f + 0.5f);
+  tr += us;
+  uint32_t msu = tr / 1000u;
+  if (msu > 250u) msu = 250u;
+  tr -= (tr / 1000u) * 1000u;
+  tms += msu;
+  const int ms = (int)msu;
+  const uint32_t t = tms;
+  const int t1 = PFMath::ifloor(orbitK * 4096.0f);
+  const int t2 = PFMath::ifloor(phaseK * 1024.0f);
+  const int t3 = PFMath::ifloor(hazeK * 4096.0f);
+  const int t4 = PFMath::ifloor(moonsK * 4096.0f);
+  if (first) {
+    first = false;
+    k1s = t1;
+    k2s = t2;
+    k3s = t3;
+    k4s = t4;
+    place = true;
+  } else {
+    k1s += ((t1 - k1s) * ms) / 300;
+    k2s += ((t2 - k2s) * ms) / 300;
+    k3s += ((t3 - k3s) * ms) / 300;
+    k4s += ((t4 - k4s) * ms) / 300;
+  }
+  if (hzk != k3s) buildHaze(k3s);
+  buildBands(t);
+
+  for (int i = 0; i < NS; i++) {
+    slon[i] = (slon[i] + (sw[i] * ms) / 1000) & 262143;
+    sage[i] += ms;
+    if (sage[i] >= slife[i]) spawnStorm(i, true);
+  }
+
+  if (place) {
+    place = false;
+    geom(t + 2000u);
+    placeMoon(t + 2000u);
+  }
+  geom(t);
 
   // the moons
-  const int msc = k4s < 0 ? 4096 + ((k4s * 2253) >> 12) : 4096 + ((k4s * 5325) >> 12);
+  const int msc = k4s < 0 ? 4096 + ((k4s * 2253) >> 12) : 4096 + ((k4s * 8192) >> 12);
   for (int i = 0; i < NM; i++) {
     mr[i] = (MRAD[i] * msc) >> 12;
     const int ps = ph(t, MK[i]) + mph[i];
@@ -560,7 +592,7 @@ void draw() {
       const int c = mm - 4096;
       const int disc = ((b * b) >> 12) - c;
       if (disc <= 0) continue;
-      const int q = b + isqrt(disc * 4096);
+      const int q = b - isqrt(disc * 4096);
       if (q <= 0) continue;
       const int hx = mx - ((q * v[0]) >> 12);
       const int hy = my - ((q * v[1]) >> 12);
