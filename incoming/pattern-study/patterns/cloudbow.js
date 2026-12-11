@@ -176,7 +176,7 @@ const GN = 1024; // the glory by theta a / a0 in eighths of 1/65536 of a turn
 const BN = 1280; // the bows by (theta_r - theta)(a / a0)^(2/3) in 32nds from -8192
 const JN = 1600; // Bessel J0 and J2 by x in 32nds
 
-const SUNC = [255, 250, 240];
+const SUNC = [255, 252, 246];
 const OCEANC = [6, 18, 44];
 const HAZEC = [40, 78, 170];
 const GLINTC = [170, 160, 140];
@@ -491,7 +491,7 @@ function buildTables(st) {
       const m8 = b * 8;
       const ms = (st.MN0[lt] * st.MN1[m8]) >> 8;
       const ss = st.SSF[(lt >> 3) * 33 + b];
-      st.SB[a * 33 + b] = ((((ms * 150) >> 8) + ((ss * 40) >> 8)) * st.LMB[m8]) >> 8;
+      st.SB[a * 33 + b] = ((((ms * 185) >> 8) + ((ss * 45) >> 8)) * st.LMB[m8]) >> 8;
     }
   }
   for (let i = 0; i <= 256; i++) for (let c = 0; c < 3; c++) st.TS[i * 3 + c] = (SUNC[c] * st.TT[i * 3 + c]) >> 8;

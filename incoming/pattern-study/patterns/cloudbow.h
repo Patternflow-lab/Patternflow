@@ -75,7 +75,7 @@ static const int BW[3] = {2121, 1918, 1704};
 static const int SZ[7] = {205, 222, 239, 256, 273, 290, 307};
 static const int SZW[7] = {1, 2, 3, 4, 3, 2, 1};
 static const int SZ23[7] = {221, 234, 245, 256, 267, 278, 289};
-static const int SUNC[3] = {255, 250, 240};
+static const int SUNC[3] = {255, 252, 246};
 static const int OCEANC[3] = {6, 18, 44};
 static const int HAZEC[3] = {40, 78, 170};
 static const int GLINTC[3] = {170, 160, 140};
@@ -483,7 +483,7 @@ static void buildTables() {
       const int m8 = b * 8;
       const int ms = (MN0[lt] * MN1[m8]) >> 8;
       const int ss = SSF[(lt >> 3) * 33 + b];
-      SB[a * 33 + b] = (int16_t)(((((ms * 150) >> 8) + ((ss * 40) >> 8)) * LMB[m8]) >> 8);
+      SB[a * 33 + b] = (int16_t)(((((ms * 185) >> 8) + ((ss * 45) >> 8)) * LMB[m8]) >> 8);
     }
   }
   for (int i = 0; i <= 256; i++)
