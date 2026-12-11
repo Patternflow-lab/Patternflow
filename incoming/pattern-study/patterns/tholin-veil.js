@@ -12,9 +12,9 @@
 // @knobs Phase=-1..1, Haze=0..4, Layers=-1..1, Wind=-1..1
 //
 // Knob 1: Phase. How far round behind the planet the Sun stands. At -1 it is sixty degrees, a lit gibbous world with a faint haze rim; at 0 it is a hundred and twenty, a warm crescent along the top with the haze lit round half the limb; at 1 it is a hundred and seventy-two, the body is black and the whole limb is a ring of haze.
-// Knob 2: Haze. How much haze the air holds. At 0 it is thin, the ground shows sharp to the terminator and the layers sit low and faint; at 2 the ground is softened and the haze stands a few LEDs above the limb; at 4 the ground is hidden under a gold veil, the twilight reaches deep into the night side and the glow stands tall.
+// Knob 2: Haze. How much haze the air holds. At 0 it is thin, the ground shows sharp to the terminator and the layers are faint threads; at 2 the ground is softened and the layers stand bright; at 4 the ground is hidden under a gold veil, the twilight reaches deep into the night side and the layers are thick and bright.
 // Knob 3: Layers. How the haze is stratified. At -1 it is one smooth glow falling off with height; at 0 a stack of five to eight thin blue layers; at 1 layers are born every few seconds, sharp and close, and the stack reaches high.
-// Knob 4: Wind. How hard the wind blows over the mountains below. At -1 the layers are calm circles; at 0 packets of waves ripple them as they travel round the limb; at 1 wide packets cover most of the limb and the waves are tall enough that neighbouring layers cross and fold.
+// Knob 4: Wind. How hard the wind blows and stirs the air. At -1 it is calm: the haze settles, the stack sinks low and tight and the layers are even circles over a clear crescent; at 0 packets of waves ripple them as they travel round the limb and the upper layers lean downwind; at 1 the haze is lofted, the stack stands nearly half again as tall over a deep gold glow, the veil over the day side thickens, and wide packets of waves cover most of the limb, breaking where they would overturn.
 
 const W = 64;
 const H = 128;
