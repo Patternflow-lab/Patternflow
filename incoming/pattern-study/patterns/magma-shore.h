@@ -14,8 +14,8 @@
 // plate and crack by the distance from the hot spot, daylight by the star's
 // height, and a 64 by 64 tile of noise. The planet changes slowly, so a frame
 // works out a quarter of the 96 plates and 96 rafts, turns into the view the
-// ones that moved, and drops each site into the 4 by 4 LED bins its patch can
-// reach. draw() works out one LED of every square of four and shows the other
+// ones that moved, and every fourth frame drops each site into the 4 by 4 LED
+// bins its patch could touch. draw() works out one LED of every square of four and shows the other
 // three as they last were: a fresh LED finds its point on the planet, its
 // distance from the hot spot by one table, and the two nearest plates among
 // the twenty at most its bin holds. No libm call runs after setup() and
@@ -41,8 +41,8 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 constexpr int W = FRAME_W;
 constexpr int H = FRAME_H;
-constexpr int DUH = 273;      // half an LED in Q14 of the radius: the planet is 30 LEDs in radius
-constexpr int RPX8 = 240;     // that radius in eighths of an LED
+constexpr int DUH = 293;      // half an LED in Q14 of the radius: the planet is 28 LEDs in radius
+constexpr int RPX8 = 224;     // that radius in eighths of an LED
 constexpr int CXQ = 63;       // u = (2x - CXQ) * DUH
 constexpr int CYQ = 133;      // v = (CYQ - 2y) * DUH: the middle of the disc at row 66.5
 constexpr int NS = 96;        // crust plates fixed on the planet
@@ -56,7 +56,7 @@ constexpr int NALL = NSITE + NP;
 constexpr int BW = 16;  // bins of 4 x 4 LEDs
 constexpr int BH = 32;
 constexpr int BCAP = 20;
-constexpr int RLIM = 18063;  // r squared (Q14) the disc and its thin glow reach: a LED and a half past the limb
+constexpr int RLIM = 18187;  // r squared (Q14) the disc and its thin glow reach: a LED and a half past the limb
 constexpr int RAFT = 159;    // a raft's reach over the shore's distance, Q10
 constexpr int HOT = 7464;    // the hot spot, 41 degrees east of the point under the star
 constexpr int LAT = 2913;    // you sit 16 degrees north of the equator
@@ -83,6 +83,8 @@ static int16_t HZ[257];
 static uint8_t EVE[160], EVS[160], EVH[160];
 static uint8_t PG[64];
 static uint8_t ROWLO[FRAME_H], ROWHI[FRAME_H];
+// each bin of 4 x 4 LEDs: the point of the sphere under its middle, and the widest angle from it to any of its LEDs
+static int16_t BU[BW * BH], BV[BW * BH], BZ[BW * BH], BD[BW * BH];
 static int HX = 0, HY = 0;
 static bool tabled = false;
 
@@ -111,6 +113,7 @@ static int32_t sinv[NSITE];
 static int16_t ddm[NSITE], rpx[NSITE];
 static uint8_t hb[NSITE], eb[NSITE], sxa[NSITE];
 static uint8_t son[NALL], dirty[NALL], vis[NALL];
+static int16_t sta[NALL];
 static uint8_t bb0[NALL], bb1[NALL], bb2[NALL], bb3[NALL];
 static int32_t ev[NS];
 static int32_t rphi[NR], rage[NR];
@@ -126,7 +129,7 @@ static uint32_t tms = 0u;
 static int fr = 0;   // frames updated
 static int dr = -8;  // the last frame drawn
 static int k1s = 0, k2s = 0, k3s = 0, k4s = 0;
-static int llam = 0, lk3 = 0, lk4 = 0;
+static int llam = 0, lk2 = 0, lk3 = 0, lk4 = 0;
 static int Xx = 0, Xy = 0, Xz = 0, Yx = 0, Yy = 0, Yz = 0, Ox = 0, Oy = 0, Oz = 0;
 static int invRs = 0, rs10 = 0, w1 = 0, w2 = 0, ma = 0, mf = 0, mb = 0, mg = 0;
 
@@ -170,6 +173,12 @@ static int sin16(int a) {
   return s0 + (((s1 - s0) * f) >> 6);
 }
 static int cos16(int a) { return sin16(a + 16384); }
+
+// the depth of the sphere under a point of the disc by its r squared (Q14)
+static int zOf(int rr) {
+  const int zi = rr >> 4;
+  return ZT[zi] + (((ZT[zi + 1] - ZT[zi]) * (rr & 15)) >> 4);
+}
 
 static int knot(const int* arr, int len, int v) {
   int k = 0;
@@ -316,6 +325,40 @@ static void buildTables() {
     ROWLO[y] = (uint8_t)(lo < 0 ? 0 : lo);
     ROWHI[y] = (uint8_t)(hi > W - 1 ? W - 1 : hi);
   }
+  // Each bin: the point of the sphere under its middle, and the widest angle (Q10 radians) from that
+  // point to the point under any of its LEDs, -1 where none of them is on the disc. A plate goes into
+  // a bin only if it could reach that far.
+  for (int by = 0; by < BH; by++)
+    for (int bx = 0; bx < BW; bx++) {
+      const int b = by * BW + bx;
+      int uc = (8 * bx + 3 - CXQ) * DUH;
+      int vc = (CYQ - 8 * by - 3) * DUH;
+      int rr = (uc * uc + vc * vc) >> 14;
+      if (rr > 16000) {
+        // off the disc or on its rim: pull the point in to just inside the limb
+        const int len = isqrt(uc * uc + vc * vc);
+        uc = (uc * 16200) / len;
+        vc = (vc * 16200) / len;
+        rr = (uc * uc + vc * vc) >> 14;
+      }
+      const int zc = zOf(rr);
+      int dmax = -1;
+      for (int y = by * 4; y < by * 4 + 4; y++)
+        for (int x = bx * 4; x < bx * 4 + 4; x++) {
+          const int u = (2 * x - CXQ) * DUH;
+          const int v = (CYQ - 2 * y) * DUH;
+          const int r2 = (u * u + v * v) >> 14;
+          if (r2 >= 16384) continue;
+          const int dd = 16384 - ((u * uc + v * vc + zOf(r2) * zc) >> 14);
+          int d = isqrt((dd < 0 ? 0 : dd) << 7);
+          d += (d >> 5) + 3;
+          if (d > dmax) dmax = d;
+        }
+      BU[b] = (int16_t)uc;
+      BV[b] = (int16_t)vc;
+      BZ[b] = (int16_t)zc;
+      BD[b] = (int16_t)dmax;
+    }
   tabled = true;
 }
 
@@ -344,9 +387,9 @@ static void place(int i) {
   vis[i] = 0;
   if (!son[i]) return;
   const int reach8 = i < NSITE ? ((rpx[i] * 19) >> 4) + 4 : 40;
-  if (az0 < -(reach8 * 69 + 400)) return;
+  if (az0 < -(reach8 * 74 + 400)) return;
   // the patch's middle on the screen sits inside the site's own point by the cosine of the reach
-  const int ca = 16384 - ((reach8 * reach8 * 146) >> 10);
+  const int ca = 16384 - ((reach8 * reach8 * 168) >> 10);
   const int ax = (ax0 * ca) >> 14, ay = (ay0 * ca) >> 14;
   int jx = (ax0 * ax0) >> 18, jy = (ay0 * ay0) >> 18;
   if (jx > 1024) jx = 1024;
@@ -355,7 +398,12 @@ static void place(int i) {
   const int ry8 = ((reach8 * ZT[jy]) >> 14) + 8;
   const int cx8 = CXQ * 4 + (ax * 4) / DUH;
   const int cy8 = CYQ * 4 - (ay * 4) / DUH;
-  const int bx0 = (cx8 - rx8) >> 5, bx1 = (cx8 + rx8) >> 5, by0 = (cy8 - ry8) >> 5, by1 = (cy8 + ry8) >> 5;
+  int bx0 = (cx8 - rx8) >> 5, bx1 = (cx8 + rx8) >> 5, by0 = (cy8 - ry8) >> 5, by1 = (cy8 + ry8) >> 5;
+  // a patch that holds the limb's own point on an axis runs out to the limb there
+  if (ax0 >= ca) bx1 = BW - 1;
+  if (ax0 <= -ca) bx0 = 0;
+  if (ay0 >= ca) by0 = 0;
+  if (ay0 <= -ca) by1 = BH - 1;
   if (bx1 < 0 || by1 < 0 || bx0 >= BW || by0 >= BH) return;
   bb0[i] = (uint8_t)(bx0 < 0 ? 0 : bx0);
   bb1[i] = (uint8_t)(bx1 >= BW ? BW - 1 : bx1);
@@ -419,6 +467,7 @@ void setup() {
     spy[NSITE + p] = (int16_t)((y * 16384) / len);
     spz[NSITE + p] = (int16_t)((z * 16384) / len);
     pt[p] = -1;
+    sta[NSITE + p] = 135;
     pnext[p] = 2000 + (int)(rnd() % 30000u);
     pdur[p] = 6000;
     pint[p] = 0;
@@ -430,7 +479,7 @@ void setup() {
   fr = 0;
   dr = -8;
   k1s = k2s = k3s = k4s = 0;
-  llam = lk3 = lk4 = 0;
+  llam = lk2 = lk3 = lk4 = 0;
   for (int i = 0; i < NSITE; i++) {
     sinv[i] = 0;
     ddm[i] = 0;
@@ -484,8 +533,9 @@ void update(float dt, const InputFrame& input) {
 
   // where you are: 22 degrees east of the point under the star, to 112 past the evening edge, to 180
   const int lam = 20389 + ((k1s * (k1s < 0 ? 16384 : 12379)) >> 12);
-  const bool moved = full || lam != llam;
+  const bool moved = full || lam != llam || k2s != lk2;
   llam = lam;
+  lk2 = k2s;
   const int cl = cos16(lam), sl = sin16(lam), cb = cos16(LAT), sb = sin16(LAT), cg = cos16(ROLL & 65535), sg = sin16(ROLL & 65535);
   Ox = (cb * cl) >> 14;
   Oy = (cb * sl) >> 14;
@@ -561,6 +611,7 @@ void update(float dt, const InputFrame& input) {
       const int r10 = (((RS10 * ssize[k]) >> 8) * pres) >> 8;
       if (r10 >= 24) {
         son[k] = 1;
+        sta[k] = (int16_t)(((r10 * 1210) >> 10) + 8);
         sinv[k] = 2147483647 / (r10 * r10);
         ddm[k] = (int16_t)(((1400 * r10 * r10) >> 17) + 1);
         rpx[k] = (int16_t)((r10 * RPX8) >> 10);
@@ -618,6 +669,7 @@ void update(float dt, const InputFrame& input) {
       spy[s] = (int16_t)((c * HY + ca * HX) >> 14);
       spz[s] = (int16_t)cbz;
       son[s] = 1;
+      sta[s] = (int16_t)(((r10 * 1210) >> 10) + 8);
       sinv[s] = 2147483647 / (r10 * r10);
       ddm[s] = (int16_t)(((1400 * r10 * r10) >> 17) + 1);
       rpx[s] = (int16_t)((r10 * RPX8) >> 10);
@@ -683,20 +735,30 @@ void update(float dt, const InputFrame& input) {
     place(s);
   }
 
-  // the bins each site can reach
-  for (int i = 0; i < BW * BH; i++) bcnt[i] = 0;
-  for (int i = 0; i < NALL; i++) {
-    if (!vis[i]) continue;
-    const int bx0 = bb0[i], bx1 = bb1[i], by1 = bb3[i];
-    for (int by = bb2[i]; by <= by1; by++)
-      for (int bx = bx0; bx <= bx1; bx++) {
-        const int b = by * BW + bx;
-        const int n = bcnt[b];
-        if (n < BCAP) {
-          bins[b * BCAP + n] = (uint8_t)i;
-          bcnt[b] = (uint8_t)(n + 1);
+  // The bins each site can reach, made anew every fourth frame, and every frame while you turn Orbit
+  // or Sea. A site goes into the bins of its box whose LEDs it could touch: the angle from the bin's
+  // own point to the site is no more than the site's reach and the bin's spread together.
+  if (moved || ph == 0) {
+    for (int i = 0; i < BW * BH; i++) bcnt[i] = 0;
+    for (int i = 0; i < NALL; i++) {
+      if (!vis[i]) continue;
+      const int bx0 = bb0[i], bx1 = bb1[i], by1 = bb3[i];
+      const int sx = vx[i], sy = vy[i], sz = vz[i], ta = sta[i];
+      for (int by = bb2[i]; by <= by1; by++)
+        for (int bx = bx0; bx <= bx1; bx++) {
+          const int b = by * BW + bx;
+          const int bd = BD[b];
+          if (bd < 0) continue;
+          const int dd = 16384 - ((BU[b] * sx + BV[b] * sy + BZ[b] * sz) >> 14);
+          const int reach = ta + bd;
+          if (dd * 128 > reach * reach) continue;
+          const int n = bcnt[b];
+          if (n < BCAP) {
+            bins[b * BCAP + n] = (uint8_t)i;
+            bcnt[b] = (uint8_t)(n + 1);
+          }
         }
-      }
+    }
   }
 }
 
@@ -724,8 +786,7 @@ static int shade(int x, int y) {
     const int lr = RAMP[vh * 3] + ((kk * 250) >> 8), lg = RAMP[vh * 3 + 1] + ((kk * 226) >> 8), lb = RAMP[vh * 3 + 2] + ((kk * 190) >> 8);
     return ((lr > 255 ? 255 : lr) << 16) | ((lg > 255 ? 255 : lg) << 8) | (lb > 255 ? 255 : lb);
   }
-  const int zi = rr >> 4;
-  const int z = ZT[zi] + (((ZT[zi + 1] - ZT[zi]) * (rr & 15)) >> 4);
+  const int z = zOf(rr);
   // the point of the planet under this LED, in the planet's own frame
   const int px = (u * Xx + v * Yx + z * Ox) >> 14;
   const int py = (u * Xy + v * Yy + z * Oy) >> 14;

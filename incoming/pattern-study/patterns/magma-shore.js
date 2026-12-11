@@ -18,8 +18,8 @@
 
 const W = 64;
 const H = 128;
-const DUH = 273; // half an LED in Q14 of the radius: the planet is 30 LEDs in radius
-const RPX8 = 240; // that radius in eighths of an LED
+const DUH = 293; // half an LED in Q14 of the radius: the planet is 28 LEDs in radius
+const RPX8 = 224; // that radius in eighths of an LED
 const CXQ = 63; // u = (2x - CXQ) * DUH
 const CYQ = 133; // v = (CYQ - 2y) * DUH: the middle of the disc at row 66.5
 const NS = 96; // crust plates fixed on the planet
@@ -33,7 +33,7 @@ const NALL = NSITE + NP;
 const BW = 16; // bins of 4 x 4 LEDs
 const BH = 32;
 const BCAP = 20;
-const RLIM = 18063; // r squared (Q14) the disc and its thin glow reach: a LED and a half past the limb
+const RLIM = 18187; // r squared (Q14) the disc and its thin glow reach: a LED and a half past the limb
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
 const SIN = new Int32Array(1024);
@@ -256,6 +256,50 @@ const HY = sin16(HOT);
 const LAT = 2913; // you sit 16 degrees north of the equator
 const ROLL = -2185; // and the view is rolled 12 degrees
 
+// the depth of the sphere under a point of the disc by its r squared (Q14)
+function zOf(rr) {
+  const zi = rr >> 4;
+  return ZT[zi] + (((ZT[zi + 1] - ZT[zi]) * (rr & 15)) >> 4);
+}
+// Each bin of 4 x 4 LEDs: the point of the sphere under its middle, and the widest angle (Q10 radians)
+// from that point to the point under any of its LEDs, -1 where none of them is on the disc. A plate
+// goes into a bin only if it could reach that far.
+const BU = new Int16Array(BW * BH);
+const BV = new Int16Array(BW * BH);
+const BZ = new Int16Array(BW * BH);
+const BD = new Int16Array(BW * BH);
+for (let by = 0; by < BH; by++)
+  for (let bx = 0; bx < BW; bx++) {
+    const b = by * BW + bx;
+    let uc = (8 * bx + 3 - CXQ) * DUH;
+    let vc = (CYQ - 8 * by - 3) * DUH;
+    let rr = (uc * uc + vc * vc) >> 14;
+    if (rr > 16000) {
+      // off the disc or on its rim: pull the point in to just inside the limb
+      const len = isqrt(uc * uc + vc * vc);
+      uc = ((uc * 16200) / len) | 0;
+      vc = ((vc * 16200) / len) | 0;
+      rr = (uc * uc + vc * vc) >> 14;
+    }
+    const zc = zOf(rr);
+    let dmax = -1;
+    for (let y = by * 4; y < by * 4 + 4; y++)
+      for (let x = bx * 4; x < bx * 4 + 4; x++) {
+        const u = (2 * x - CXQ) * DUH;
+        const v = (CYQ - 2 * y) * DUH;
+        const r2 = (u * u + v * v) >> 14;
+        if (r2 >= 16384) continue;
+        const dd = 16384 - ((u * uc + v * vc + zOf(r2) * zc) >> 14);
+        let d = isqrt((dd < 0 ? 0 : dd) << 7);
+        d += (d >> 5) + 3;
+        if (d > dmax) dmax = d;
+      }
+    BU[b] = uc;
+    BV[b] = vc;
+    BZ[b] = zc;
+    BD[b] = dmax;
+  }
+
 function newState() {
   return {
     built: false,
@@ -265,14 +309,14 @@ function newState() {
     fr: 0, // frames updated
     dr: -8, // the last frame drawn
     k1s: 0, k2s: 0, k3s: 0, k4s: 0,
-    llam: 0, lk3: 0, lk4: 0,
+    llam: 0, lk2: 0, lk3: 0, lk4: 0,
     // sites: the planet's own frame, then the view's, then what the frame needs of each
     px: new Int32Array(NALL), py: new Int32Array(NALL), pz: new Int32Array(NALL),
     vx: new Int32Array(NALL), vy: new Int32Array(NALL), vz: new Int32Array(NALL),
     size: new Int32Array(NSITE), pph: new Int32Array(NS),
     inv: new Int32Array(NSITE), ddm: new Int32Array(NSITE), rpx: new Int32Array(NSITE),
     hb: new Int32Array(NSITE), eb: new Int32Array(NSITE), sx: new Int32Array(NSITE),
-    on: new Uint8Array(NALL), dirty: new Uint8Array(NALL), vis: new Uint8Array(NALL),
+    on: new Uint8Array(NALL), dirty: new Uint8Array(NALL), vis: new Uint8Array(NALL), ta: new Int32Array(NALL),
     b0: new Uint8Array(NALL), b1: new Uint8Array(NALL), b2: new Uint8Array(NALL), b3: new Uint8Array(NALL),
     ev: new Int32Array(NS),
     // rafts
@@ -316,9 +360,9 @@ function place(st, i) {
   st.vis[i] = 0;
   if (!st.on[i]) return;
   const reach8 = i < NSITE ? ((st.rpx[i] * 19) >> 4) + 4 : 40;
-  if (vz < -(reach8 * 69 + 400)) return;
+  if (vz < -(reach8 * 74 + 400)) return;
   // the patch's middle on the screen sits inside the site's own point by the cosine of the reach
-  const ca = 16384 - ((reach8 * reach8 * 146) >> 10);
+  const ca = 16384 - ((reach8 * reach8 * 168) >> 10);
   const ax = (vx * ca) >> 14, ay = (vy * ca) >> 14;
   let jx = (vx * vx) >> 18, jy = (vy * vy) >> 18;
   if (jx > 1024) jx = 1024;
@@ -328,6 +372,11 @@ function place(st, i) {
   const cx8 = CXQ * 4 + (((ax * 4) / DUH) | 0);
   const cy8 = CYQ * 4 - (((ay * 4) / DUH) | 0);
   let bx0 = (cx8 - rx8) >> 5, bx1 = (cx8 + rx8) >> 5, by0 = (cy8 - ry8) >> 5, by1 = (cy8 + ry8) >> 5;
+  // a patch that holds the limb's own point on an axis runs out to the limb there
+  if (vx >= ca) bx1 = BW - 1;
+  if (vx <= -ca) bx0 = 0;
+  if (vy >= ca) by0 = 0;
+  if (vy <= -ca) by1 = BH - 1;
   if (bx1 < 0 || by1 < 0 || bx0 >= BW || by0 >= BH) return;
   st.b0[i] = bx0 < 0 ? 0 : bx0;
   st.b1[i] = bx1 >= BW ? BW - 1 : bx1;
@@ -378,6 +427,7 @@ export function setup(params) {
     st.py[NSITE + p] = ((y * 16384) / len) | 0;
     st.pz[NSITE + p] = ((z * 16384) / len) | 0;
     st.pt[p] = -1;
+    st.ta[NSITE + p] = 135;
     st.pnext[p] = 2000 + (rnd() % 30000);
     st.pdur[p] = 6000;
   }
@@ -424,8 +474,9 @@ export function update(dt, input, params) {
 
   // where you are: 22 degrees east of the point under the star, to 112 past the evening edge, to 180
   const lam = 20389 + ((st.k1s * (st.k1s < 0 ? 16384 : 12379)) >> 12);
-  const moved = full || lam !== st.llam;
+  const moved = full || lam !== st.llam || st.k2s !== st.lk2;
   st.llam = lam;
+  st.lk2 = st.k2s;
   const cl = cos16(lam), sl = sin16(lam), cb = cos16(LAT), sb = sin16(LAT), cg = cos16(ROLL & 65535), sg = sin16(ROLL & 65535);
   st.Ox = (cb * cl) >> 14;
   st.Oy = (cb * sl) >> 14;
@@ -503,6 +554,7 @@ export function update(dt, input, params) {
       const r10 = (((RS10 * st.size[k]) >> 8) * pres) >> 8;
       if (r10 >= 24) {
         st.on[k] = 1;
+        st.ta[k] = ((r10 * 1210) >> 10) + 8;
         st.inv[k] = (2147483647 / (r10 * r10)) | 0;
         st.ddm[k] = ((1400 * r10 * r10) >> 17) + 1;
         st.rpx[k] = (r10 * RPX8) >> 10;
@@ -560,6 +612,7 @@ export function update(dt, input, params) {
       st.py[s] = (c * HY + ca * HX) >> 14;
       st.pz[s] = cbz;
       st.on[s] = 1;
+      st.ta[s] = ((r10 * 1210) >> 10) + 8;
       st.inv[s] = (2147483647 / (r10 * r10)) | 0;
       st.ddm[s] = ((1400 * r10 * r10) >> 17) + 1;
       st.rpx[s] = (r10 * RPX8) >> 10;
@@ -625,20 +678,31 @@ export function update(dt, input, params) {
     place(st, s);
   }
 
-  // the bins each site can reach
-  st.bcnt.fill(0);
-  for (let i = 0; i < NALL; i++) {
-    if (!st.vis[i]) continue;
-    const bx0 = st.b0[i], bx1 = st.b1[i], by1 = st.b3[i];
-    for (let by = st.b2[i]; by <= by1; by++)
-      for (let bx = bx0; bx <= bx1; bx++) {
-        const b = by * BW + bx;
-        const n = st.bcnt[b];
-        if (n < BCAP) {
-          st.bins[b * BCAP + n] = i;
-          st.bcnt[b] = n + 1;
+  // The bins each site can reach, made anew every fourth frame, and every frame while you turn Orbit
+  // or Sea. A site goes into the bins of its box whose LEDs it could touch: the angle from the bin's
+  // own point to the site is no more than the site's reach and the bin's spread together.
+  if (moved || ph === 0) {
+    const bins = st.bins, bcnt = st.bcnt;
+    bcnt.fill(0);
+    for (let i = 0; i < NALL; i++) {
+      if (!st.vis[i]) continue;
+      const bx0 = st.b0[i], bx1 = st.b1[i], by1 = st.b3[i];
+      const sx = st.vx[i], sy = st.vy[i], sz = st.vz[i], ta = st.ta[i];
+      for (let by = st.b2[i]; by <= by1; by++)
+        for (let bx = bx0; bx <= bx1; bx++) {
+          const b = by * BW + bx;
+          const bd = BD[b];
+          if (bd < 0) continue;
+          const dd = 16384 - ((BU[b] * sx + BV[b] * sy + BZ[b] * sz) >> 14);
+          const reach = ta + bd;
+          if (dd * 128 > reach * reach) continue;
+          const n = bcnt[b];
+          if (n < BCAP) {
+            bins[b * BCAP + n] = i;
+            bcnt[b] = n + 1;
+          }
         }
-      }
+    }
   }
 }
 
@@ -668,8 +732,7 @@ function shade(st, x, y) {
     const lr = RAMP[vh * 3] + ((kk * 250) >> 8), lg = RAMP[vh * 3 + 1] + ((kk * 226) >> 8), lb = RAMP[vh * 3 + 2] + ((kk * 190) >> 8);
     return ((lr > 255 ? 255 : lr) << 16) | ((lg > 255 ? 255 : lg) << 8) | (lb > 255 ? 255 : lb);
   }
-  const zi = rr >> 4;
-  const z = ZT[zi] + (((ZT[zi + 1] - ZT[zi]) * (rr & 15)) >> 4);
+  const z = zOf(rr);
   // the point of the planet under this LED, in the planet's own frame
   const px = (u * Xx + v * Yx + z * st.Ox) >> 14;
   const py = (u * Xy + v * Yy + z * st.Oy) >> 14;
