@@ -357,7 +357,7 @@ static int ccx = 0, ccy = 0, arm = 0;
 // the weather: how hard the convection runs and where the cluster has wandered, with their targets
 static uint32_t wNext = 0u;
 static int wEp = 0;
-static int act = 4096, tAct = 4096, cox = 0, coy = 0, tcox = 0, tcoy = 0;
+static int act = 4096, tAct = 4096, cox = 0, coy = 0, tcox = 0, tcoy = 0, sth = 230 << 8, tsth = 230 << 8;
 static int sl = -1;  // which eighth of the low cloud is remade next, -1 for all of it
 static int thr = 2949, m0 = 4096, mK = 0, mR = 0;
 static int kax = 3138, kbx = 2633, rax = 2963, rbx = -2075, rcz = 1923;
@@ -492,12 +492,14 @@ static void pickEpoch() {
   tdcy = (((int)((h2 >> 8) & 255u) - 128) * CAM_Y) >> 8;
 }
 
-// the weather moves on its own clock: the convection surges and fades, and the cluster wanders off the substellar point
+// the weather moves on its own clock: the convection surges and fades, the cluster wanders off the substellar point,
+// and the low cloud spreads and thins
 static void pickWeather() {
   const uint32_t h = hashv(wEp, 81, seedv);
   tAct = ACT_LO + (((int)(h & 255u) * ACT_SPAN) >> 8);
   tcox = ((int)((h >> 8) & 255u) - 128) * OFF;
   tcoy = ((int)((h >> 16) & 255u) - 128) * OFF;
+  tsth = (170 + (((int)(h >> 24) * 120) >> 8)) << 8;
 }
 
 // add a soft disc to a map: centre (Q12, b east and c north), radius (Q12), strength, profile
@@ -593,6 +595,7 @@ void setup() {
   wEp = 0;
   act = tAct = 4096;
   cox = coy = tcox = tcoy = 0;
+  sth = tsth = 230 << 8;
   // the cells and the floes as they stand when the probe arrives, under the opening knobs
   ccx = 0;
   thr = 2949;
@@ -657,6 +660,7 @@ void update(float dt, const InputFrame& input) {
     act = tAct;
     cox = tcox;
     coy = tcoy;
+    sth = tsth;
   } else {
     k1s += ((t1 - k1s) * ms) / 300;
     k2s += ((t2 - k2s) * ms) / 300;
@@ -671,6 +675,7 @@ void update(float dt, const InputFrame& input) {
     act += ((tAct - act) * ms) / 5000;
     cox += ((tcox - cox) * ms) / 6000;
     coy += ((tcoy - coy) * ms) / 6000;
+    sth += ((tsth - sth) * ms) / 6000;
   }
   if ((int32_t)(t - wNext) >= 0) {
     wEp++;
@@ -861,12 +866,11 @@ void update(float dt, const InputFrame& input) {
       }
     }
   }
-  // the low cloud over the ice, carried in toward the sea by the surface wind and gone at the coast, an eighth of the
-  // map each frame
+  // the low cloud over the ice, carried in toward the sea by the surface wind and gone just past the coast, where the
+  // cold air off the ice smokes over the water; an eighth of the map each frame
   {
-    int ar = (thr * 4096) / m0;
-    ar = ar > 4095 ? 4095 : ar;
-    const int rin = isqrt(ONE - ar * ar) + 250;
+    const int cut = thr + 120;  // seven eighths of the way across the broken pack, thinning from the ice side
+    const int sthv = sth >> 8;  // how much of the textures is cloud, on the weather's clock
     const int o1 = (int)((t * 21u) >> 10);
     const int o2 = (int)((t * 13u) >> 10);
     const int sfac = 256 + (k4s >> 4);  // none in a clear sky, twice as much under the anvil
@@ -876,14 +880,15 @@ void update(float dt, const InputFrame& input) {
     for (int o = q0; o < q1; o++) {
       SMAP[o] = 0;
       const int r = PR[o];
-      if (r >= 4096 || r < rin) continue;
+      if (r >= 4096) continue;
+      const int e = cut - WM[o];
+      if (e <= 0) continue;
       const int th = PA[o];
       const int n1 = ctex(CT1, th >> 1, ((r * 24) >> 8) + o1);
       const int n2 = ctex(CT2, th, ((r * 40) >> 8) + o2);
-      int v = n1 + n2 - 230;
+      int v = n1 + n2 - sthv;
       if (v <= 0) continue;
-      const int e = r - rin;
-      if (e < 600) v = (v * e) / 600;
+      if (e < 300) v = (v * e) / 300;
       v = (v * sfac) >> 8;
       SMAP[o] = (uint8_t)(v > 255 ? 255 : v);
     }

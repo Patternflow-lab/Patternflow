@@ -367,7 +367,7 @@ function newState() {
     // where the cloud is centred (Q12 of the map) and the warmth's knobs as the floes see them
     ccx: 0, ccy: 0, arm: 0,
     // the weather: how hard the convection runs and where the cluster has wandered, with their targets
-    wNext: 0, wEp: 0, act: 4096, tAct: 4096, cox: 0, coy: 0, tcox: 0, tcoy: 0,
+    wNext: 0, wEp: 0, act: 4096, tAct: 4096, cox: 0, coy: 0, tcox: 0, tcoy: 0, sth: 230 << 8, tsth: 230 << 8,
     thr: 2949, m0: 4096, mK: 0, mR: 0,
     // the camera's wander
     nextEp: 0, ep: 0,
@@ -531,12 +531,14 @@ function pickEpoch(st) {
   st.tdcy = ((((h2 >>> 8) & 255) - 128) * CAM_Y) >> 8;
 }
 
-// the weather moves on its own clock: the convection surges and fades, and the cluster wanders off the substellar point
+// the weather moves on its own clock: the convection surges and fades, the cluster wanders off the substellar point,
+// and the low cloud spreads and thins
 function pickWeather(st) {
   const h = hash(st.wEp, 81, st.seed);
   st.tAct = ACT_LO + (((h & 255) * ACT_SPAN) >> 8);
   st.tcox = (((h >>> 8) & 255) - 128) * OFF;
   st.tcoy = (((h >>> 16) & 255) - 128) * OFF;
+  st.tsth = (170 + (((h >>> 24) * 120) >> 8)) << 8;
 }
 
 export function update(dt, input, params) {
@@ -580,6 +582,7 @@ export function update(dt, input, params) {
     st.act = st.tAct;
     st.cox = st.tcox;
     st.coy = st.tcoy;
+    st.sth = st.tsth;
   } else {
     st.k1s += (((t1 - st.k1s) * ms) / 300) | 0;
     st.k2s += (((t2 - st.k2s) * ms) / 300) | 0;
@@ -594,6 +597,7 @@ export function update(dt, input, params) {
     st.act += (((st.tAct - st.act) * ms) / 5000) | 0;
     st.cox += (((st.tcox - st.cox) * ms) / 6000) | 0;
     st.coy += (((st.tcoy - st.coy) * ms) / 6000) | 0;
+    st.sth += (((st.tsth - st.sth) * ms) / 6000) | 0;
   }
   if (((t - st.wNext) | 0) >= 0) {
     st.wEp++;
@@ -791,14 +795,15 @@ export function update(dt, input, params) {
       }
     }
   }
-  // the low cloud over the ice, carried in toward the sea by the surface wind and gone at the coast: the round part of
-  // the warmth says how far out the sea reaches, and the two textures flow inward at 0.02 and 0.013 of the radius a
-  // second, slow enough that an eighth of the map is remade each frame (all of it on the first)
+  // the low cloud over the ice, carried in toward the sea by the surface wind: the warmth says where the ice ends, the
+  // cloud runs a little way out over the broken pack, where the cold air off the ice smokes over the water, and is gone
+  // before the open sea; the two textures flow inward at 0.02 and 0.013 of the radius a second, slow enough that an
+  // eighth of the map is remade each frame (all of it on the first)
   {
     const smap = st.smap;
-    let ar = Math.floor((st.thr * 4096) / st.m0);
-    ar = ar > 4095 ? 4095 : ar;
-    const rin = isqrt(ONE - ar * ar) + 250;
+    const wmap = st.wmap;
+    const cut = st.thr + 120; // seven eighths of the way across the broken pack, thinning from the ice side
+    const sth = st.sth >> 8; // how much of the textures is cloud, on the weather's clock
     const o1 = Math.imul(t, 21) >>> 10;
     const o2 = Math.imul(t, 13) >>> 10;
     const sfac = 256 + (st.k4s >> 4); // none in a clear sky, twice as much under the anvil
@@ -808,14 +813,15 @@ export function update(dt, input, params) {
     for (let o = q0; o < q1; o++) {
       smap[o] = 0;
       const r = PR[o];
-      if (r >= 4096 || r < rin) continue;
+      if (r >= 4096) continue;
+      const e = cut - wmap[o];
+      if (e <= 0) continue;
       const th = PA[o];
       const n1 = ctex(CT1, th >> 1, ((r * 24) >> 8) + o1);
       const n2 = ctex(CT2, th, ((r * 40) >> 8) + o2);
-      let v = n1 + n2 - 230;
+      let v = n1 + n2 - sth;
       if (v <= 0) continue;
-      const e = r - rin;
-      if (e < 600) v = ((v * e) / 600) | 0;
+      if (e < 300) v = ((v * e) / 300) | 0;
       v = (v * sfac) >> 8;
       smap[o] = v > 255 ? 255 : v;
     }
