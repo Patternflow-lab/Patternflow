@@ -161,8 +161,8 @@ const GL = new Int32Array(544);
 for (let i = 0; i < 544; i++) {
   const d = (i < 512 ? i : 512) * 16 - 4096;
   let g = 0;
-  if (d > 4040) g = bump(Math.floor(((4096 - d) * 4096) / 56)) >> 5; // the core, about 9 degrees wide
-  if (d > 3700) g += bump(Math.floor(((4096 - d) * 4096) / 396)) >> 7; // and the wider sheen of the swell
+  if (d > 4050) g = (bump(Math.floor(((4096 - d) * 4096) / 46)) * 360) >> 12; // the core, the star itself in the swell, 8.6 degrees out
+  if (d > 3700) g += bump(Math.floor(((4096 - d) * 4096) / 396)) >> 7; // and the wider sheen of the swell, 25 degrees out
   GL[i] = g;
 }
 

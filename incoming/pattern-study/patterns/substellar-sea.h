@@ -247,7 +247,7 @@ static void buildTables() {
   for (int i = 0; i < 544; i++) {
     const int d = (i < 512 ? i : 512) * 16 - 4096;
     int g = 0;
-    if (d > 4040) g = bump(((4096 - d) * 4096) / 56) >> 5;
+    if (d > 4050) g = (bump(((4096 - d) * 4096) / 46) * 360) >> 12;
     if (d > 3700) g += bump(((4096 - d) * 4096) / 396) >> 7;
     GL[i] = (int16_t)g;
   }
