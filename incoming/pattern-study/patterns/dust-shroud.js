@@ -452,20 +452,35 @@ function buildWorld(st) {
     const belt = bw >= 800 ? 0 : SM[256 - ((bw * 256) / 800 | 0)];
     for (let i = 0; i < TW; i++) {
       const lon32 = i * 90 + 45;
-      const n = (vnoise(i * 16, j * 16, 128, 16, 32, 51) * 3 + vnoise(i * 16, j * 16, 64, 32, 64, 53) * 2) / 5 | 0;
-      let c = (n - 124) * 4;
+      // two octaves, each twice as long east to west as north to south
+      const n = (vnoise(i * 8, j * 16, 64, 16, 16, 51) * 3 + vnoise(i * 8, j * 16, 32, 32, 32, 53) * 2) / 5 | 0;
+      let c = (n - 100) * 2;
       if (c < 0) c = 0;
-      if (c > 190) c = 190;
+      if (c > 150) c = 150;
       c = (c * belt) >> 8;
       for (let v = 0; v < 4; v++) {
         const o = (22 + v) * 6; // Olympus and the three Tharsis summits in FEAT
         let dl = lon32 - (FEAT[o] - 7) * 32;
         if (dl > 5760) dl -= 11520;
         if (dl < -5760) dl += 11520;
-        const pb = bump(dl, lat32 - FEAT[o + 1] * 32, 288, 80, 256, 0);
-        c += (pb * 200) >> 8;
+        const pb = bump(dl, lat32 - FEAT[o + 1] * 32, 320, 176, 256, 0);
+        c += (pb * 150) >> 8;
       }
       st.CLD[j * TW + i] = c > 255 ? 255 : c;
+    }
+  }
+  // softened twice by 1 2 1 across and down, so the cloud has no edges
+  {
+    const T = new Int32Array(TW * TH);
+    for (let pass = 0; pass < 2; pass++) {
+      for (let j = 0; j < TH; j++)
+        for (let i = 0; i < TW; i++)
+          T[j * TW + i] = st.CLD[j * TW + ((i + TW - 1) & (TW - 1))] + st.CLD[j * TW + i] * 2 + st.CLD[j * TW + ((i + 1) & (TW - 1))];
+      for (let j = 0; j < TH; j++) {
+        const ju = j > 0 ? j - 1 : 0;
+        const jd = j < TH - 1 ? j + 1 : TH - 1;
+        for (let i = 0; i < TW; i++) st.CLD[j * TW + i] = (T[ju * TW + i] + T[j * TW + i] * 2 + T[jd * TW + i]) >> 4;
+      }
     }
   }
   // the cost of crossing each dust cell, dear on high ground and near the poles
@@ -1188,6 +1203,9 @@ export function draw(display, params) {
         at = CLD[v0 * TW + c0] * 256 + (CLD[v0 * TW + c1] - CLD[v0 * TW + c0]) * fc;
         ab = CLD[v1 * TW + c0] * 256 + (CLD[v1 * TW + c1] - CLD[v1 * TW + c0]) * fc;
         let cl = (((at * 256 + (ab - at) * fv) >> 16) * st.cloud) >> 8;
+        // thin cloud: seen slantwise toward the limb it is thicker
+        cl = (cl * (32 + st.IM[mu8 > 256 ? 256 : mu8])) >> 6;
+        if (cl > 230) cl = 230;
         if (cl > 0) {
           let cm = m0 + 1200;
           cm = cm > 13600 ? 256 : (cm * 256) / 13600 | 0;
