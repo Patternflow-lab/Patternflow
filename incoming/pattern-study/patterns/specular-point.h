@@ -52,14 +52,19 @@ constexpr int64_t R2 = 3186;
 constexpr int64_t RC2 = 3396;
 constexpr int SENT = -32768;
 constexpr int TN = 128;
-constexpr uint32_t SPEED = 2829u;
-constexpr uint32_t DRIFT = 181u;
+constexpr uint32_t SPEED = 11325u;
+constexpr uint32_t DRIFT = 724u;
 constexpr int NP = 2;
 constexpr int TL0 = 1024;
 constexpr int NTONE = 1024;
 constexpr int TMID = 2816;
-constexpr int CH = 14;
+constexpr int CH = 11;
 constexpr int TOPV = 255 * 28 + 1;
+constexpr int SLICK = 330;
+constexpr int RIP = 240;
+constexpr int FTHR = 196;
+constexpr int CWR = 40;
+constexpr int RWR = 30;
 
 float windK = 0.0f, sunK = 2.0f, shoalsK = 0.0f, cumulusK = 0.06f;  // where the Lab opens them
 
@@ -69,24 +74,34 @@ static uint8_t LG[256];
 static uint16_t EXPN[1024];
 static uint16_t FRT[1025];
 static uint8_t TONE[NTONE];
+static uint8_t TA[1024];
+static uint8_t TB[1024];
 static int32_t BUMP[65];
+static int32_t LT[600];
+static int32_t VTL[H], VTH[H];
+static int ron[NP], prad[NP];
+static int gh = 0;
 static int32_t DW[H], DS[H], DB[H];
 static uint8_t GHIT[NG];
 static uint8_t LAT[32 * 32];
 static int32_t PROF[NP * 256];
 static int32_t LIMB[W * 3];
 static int32_t rowA[GX * CH];
+static int32_t rowD[GX * CH];
 
 // from PFMem
 static int16_t* UT = nullptr;
 static int16_t* VT = nullptr;
-static uint8_t* NT = nullptr;
-static uint8_t* NT2 = nullptr;
+static uint32_t* TC = nullptr;
+static uint32_t* TF = nullptr;
+static uint8_t* TX = nullptr;
+static uint8_t* FB = nullptr;  // the picture as last worked out: a quarter of it is new each frame
+static int16_t* SLT = nullptr;  // the slicks' stops of calm on the slick field and the small calm and rough
 static uint16_t* ACC = nullptr;
 static uint16_t* CNT = nullptr;
-static int32_t* GB = nullptr;  // the grid: 10 of geometry, 14 channels, NG each
+static int32_t* GB = nullptr;  // the grid: 10 of geometry, NG each, then the 11 channels side by side
 static int32_t *GNX, *GNY, *GNZ, *GUX, *GUY, *GUZ, *GVN, *GU, *GV, *GFILL;
-static int32_t* CHN[CH];  // CQ CG CL CDR CDG CDB CSR CSG CSB CHR CHG CHB CW CA
+static int32_t* GC = nullptr;
 
 static bool built = false;
 static bool first = true;
@@ -100,6 +115,7 @@ static int sig2 = 1874;
 static int pon[NP], pu[NP], pv[NP], pcx[NP], pcy[NP], pk[NP], plc[NP], pa0[NP], pis[NP], pamp[NP];
 static int pnext = 0;
 static int vmax = 0, vmin = 0;
+static int fc = 0;
 
 static uint32_t rs = 1u;
 static uint32_t rnd() {
@@ -151,30 +167,52 @@ static int64_t isqrt(int64_t n) {
   }
   return (int64_t)r;
 }
-static inline int tone(int L) {
+static int toneLog(int L) {
   if (L <= 0) return 0;
   const int l = log2q((uint32_t)L + 1u) - TL0;
   if (l < 0) return 0;
   const int i = l >> 3;
   return i >= NTONE ? TONE[NTONE - 1] : TONE[i];
 }
-static inline int tex(const uint8_t* T, int tu, int tv) {
+static inline int tone(int L) {
+  if (L < 4096) return L <= 0 ? 0 : TA[L >> 2];
+  return L < 131072 ? TB[L >> 7] : TB[1023];
+}
+static inline uint32_t texP(const uint32_t* T, int tu, int tv) {
   const int iu = (tu >> 8) & 127;
   const int iv = (tv >> 8) & 127;
-  const int fu = tu & 255;
-  const int fv = tv & 255;
+  const uint32_t fu = (uint32_t)(tu & 255);
+  const uint32_t fv = (uint32_t)(tv & 255);
   const int i0 = iv << 7;
   const int i1 = ((iv + 1) & 127) << 7;
   const int iu1 = (iu + 1) & 127;
-  const int a = T[i0 + iu];
-  const int b = T[i0 + iu1];
-  const int c = T[i1 + iu];
-  const int d = T[i1 + iu1];
-  const int t = a * 256 + (b - a) * fu;
-  const int u = c * 256 + (d - c) * fu;
-  return (t * 256 + (u - t) * fv) >> 16;
+  const uint32_t r0 = ((T[i0 + iu] * (256u - fu) + T[i0 + iu1] * fu) >> 8) & 0xff00ffu;
+  const uint32_t r1 = ((T[i1 + iu] * (256u - fu) + T[i1 + iu1] * fu) >> 8) & 0xff00ffu;
+  return ((r0 * (256u - fv) + r1 * fv) >> 8) & 0xff00ffu;
 }
 static inline int wrapd(int x) { return ((x + 32768) & 65535) - 32768; }
+
+static void buildSlicks() {
+  for (int a = 0; a < 128; a++)
+    for (int b = 0; b < 128; b++) {
+      const int nb = a * 2;
+      const int dt = b * 2;
+      const int f = dt + ((nb - 128) >> 1);
+      const int sl = (f * 2) & 255;
+      const int d = sl < 128 ? 128 - sl : sl - 128;
+      int calm = (CWR - d) * 8;
+      calm = calm < 0 ? 0 : calm > 256 ? 256 : calm;
+      int rough = (d - 128 + RWR) * 8;
+      rough = rough < 0 ? 0 : rough > 256 ? 256 : rough;
+      int film = (nb - FTHR) * 6;
+      film = film < 0 ? 0 : film > 256 ? 256 : film;
+      int gate = (nb - FTHR + 64) * 4;
+      gate = gate < 0 ? 0 : gate > 256 ? 256 : gate;
+      calm = (calm * gate) >> 8;
+      if (film > calm) calm = film;
+      SLT[a * 128 + b] = (int16_t)((calm * SLICK - ((rough * gate) >> 8) * RIP) >> 8);
+    }
+}
 
 static void buildTables() {
   for (int i = 0; i < 512; i++) {
@@ -217,6 +255,11 @@ static void buildTables() {
     const int v = (262 * 4096) / (4096 + e) - 4;
     TONE[i] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
   }
+  for (int i = 0; i < 1024; i++) {
+    TA[i] = (uint8_t)toneLog(i * 4 + 2);
+    TB[i] = (uint8_t)toneLog(i * 128 + 64);
+  }
+  for (int i = 0; i < 600; i++) LT[i] = lin(i - 256, 8);
   for (int i = 0; i <= 64; i++) {
     const int x2 = (i * i * 256) >> 12;
     BUMP[i] = ((256 - x2) * (256 - x2)) >> 8;
@@ -329,6 +372,7 @@ static void spawnTrain(int p, int scv, int udv) {
   const int len = (lam * (n + 1) * (100 + 9 * n)) / 100 + lam;
   pa0[p] = lam;
   pis[p] = (256 * 4096) / len;
+  prad[p] = len + lam + plc[p] + ((plc[p] * plc[p] * pk[p]) >> 16) + 64;
   int32_t* P = PROF + p * 256;
   for (int i = 0; i < 256; i++) P[i] = 0;
   int pos = 0;
@@ -354,12 +398,15 @@ void setup() {
   buildTables();
   if (!UT) UT = (int16_t*)PFMem::alloc(W * H * sizeof(int16_t));
   if (!VT) VT = (int16_t*)PFMem::alloc(W * H * sizeof(int16_t));
-  if (!NT) NT = (uint8_t*)PFMem::alloc(TN * TN);
-  if (!NT2) NT2 = (uint8_t*)PFMem::alloc(TN * TN);
+  if (!TC) TC = (uint32_t*)PFMem::alloc(TN * TN * sizeof(uint32_t));
+  if (!TF) TF = (uint32_t*)PFMem::alloc(TN * TN * sizeof(uint32_t));
+  if (!TX) TX = (uint8_t*)PFMem::alloc(TN * TN);
+  if (!FB) FB = (uint8_t*)PFMem::alloc(W * H * 3);
+  if (!SLT) SLT = (int16_t*)PFMem::alloc(16384 * sizeof(int16_t));
   if (!ACC) ACC = (uint16_t*)PFMem::alloc(TN * TN * sizeof(uint16_t));
   if (!CNT) CNT = (uint16_t*)PFMem::alloc(TOPV * sizeof(uint16_t));
   if (!GB) GB = (int32_t*)PFMem::alloc((size_t)NG * (10 + CH) * sizeof(int32_t));
-  if (!UT || !VT || !NT || !NT2 || !ACC || !CNT || !GB) {
+  if (!UT || !VT || !TC || !TF || !TX || !FB || !SLT || !ACC || !CNT || !GB) {
     built = false;
     return;
   }
@@ -373,11 +420,13 @@ void setup() {
   GU = GB + 7 * NG;
   GV = GB + 8 * NG;
   GFILL = GB + 9 * NG;
-  for (int c = 0; c < CH; c++) {
-    CHN[c] = GB + (10 + c) * NG;
-    for (int g = 0; g < NG; g++) CHN[c][g] = 0;
-  }
+  buildSlicks();
+  GC = GB + 10 * NG;
+  for (int k = 0; k < NG * CH; k++) GC[k] = 0;
+  gh = 0;
   first = true;
+  fc = 0;
+  for (int i = 0; i < W * H * 3; i++) FB[i] = 0;
   tr = 0u;
   tms = 0u;
   k1s = k2s = k3s = k4s = 0;
@@ -387,8 +436,14 @@ void setup() {
   sig2 = 1874;
   rs = esp_random() | 1u;
   for (int i = 0; i < 8; i++) rnd();
-  buildTexture(NT, 0, 3);
-  buildTexture(NT2, 2, 2);
+  buildTexture(TX, 0, 3);
+  for (int i = 0; i < TN * TN; i++) TC[i] = (uint32_t)TX[i] << 16;
+  buildTexture(TX, 1, 3);
+  for (int i = 0; i < TN * TN; i++) TC[i] |= TX[i];
+  buildTexture(TX, 2, 2);
+  for (int i = 0; i < TN * TN; i++) TF[i] = (uint32_t)TX[i] << 16;
+  buildTexture(TX, 1, 2);
+  for (int i = 0; i < TN * TN; i++) TF[i] |= TX[i];
   Ray o;
   vmax = 0;
   vmin = 1 << 30;
@@ -406,6 +461,18 @@ void setup() {
         VT[i] = (int16_t)(o.ht > 32767 ? 32767 : o.ht);
       }
     }
+  }
+  for (int y = 0; y < H; y++) {
+    int lo = 32767;
+    int hi = -32768;
+    for (int x = 0; x < W; x++) {
+      const int i = y * W + x;
+      if (UT[i] == SENT) continue;
+      if (VT[i] < lo) lo = VT[i];
+      if (VT[i] > hi) hi = VT[i];
+    }
+    VTL[y] = lo;
+    VTH[y] = hi;
   }
   for (int y = 0; y < H; y++) {
     const int i = y * W + 32;
@@ -456,28 +523,22 @@ void setup() {
   built = true;
 }
 
-static void grid() {
+static void grid(bool all) {
   const int sx = sunx;
   const int sy = suny;
   const int sz = sunz;
+  const int lsig = log2q((uint32_t)sig2);
+  const int lsig6 = log2q((uint32_t)(sig2 >> 6));
+  const int L14 = log2q(14u);
   const int scv = (int)(sc >> 16);
   const int udv = (int)(ud >> 16);
-  int32_t* CQ = CHN[0];
-  int32_t* CG = CHN[1];
-  int32_t* CL = CHN[2];
-  int32_t* CDR = CHN[3];
-  int32_t* CDG = CHN[4];
-  int32_t* CDB = CHN[5];
-  int32_t* CSR = CHN[6];
-  int32_t* CSG = CHN[7];
-  int32_t* CSB = CHN[8];
-  int32_t* CHR = CHN[9];
-  int32_t* CHG = CHN[10];
-  int32_t* CHB = CHN[11];
-  int32_t* CW = CHN[12];
-  int32_t* CA = CHN[13];
-  for (int g = 0; g < NG; g++) {
+  const int half = gh;
+  gh ^= 1;
+  for (int gy = all ? 0 : half; gy < GY; gy += all ? 1 : 2)
+  for (int gx = 0; gx < GX; gx++) {
+    const int g = gy * GX + gx;
     if (!GHIT[g]) continue;
+    int32_t* o = GC + g * CH;
     const int nx = GNX[g];
     const int ny = GNY[g];
     const int nz = GNZ[g];
@@ -487,38 +548,45 @@ static void grid() {
     const int hn = sn + vn;
     const int h2 = 2 * (16384 + sv);
     int t2 = 4194304;
+    int lt = 22 * 256;
     if (hn > 64) {
-      int64_t num = (int64_t)h2 * 16384 - (int64_t)hn * hn;
-      if (num < 0) num = 0;
-      int64_t t = (num * 65536) / ((int64_t)hn * hn);
-      t2 = t > 4194304 ? 4194304 : (int)t;
+      const int num = h2 * 16384 - hn * hn;
+      if (num <= 0) {
+        t2 = 0;
+        lt = -1;
+      } else {
+        lt = log2q((uint32_t)num) - 2 * log2q((uint32_t)hn) + 16 * 256;
+        if (lt < 22 * 256) t2 = lin(lt, 0);
+        else lt = 22 * 256;
+      }
     }
-    const int cq = (int)(((int64_t)t2 * 256) / sig2);
-    CQ[g] = cq > 65535 ? 65535 : cq;
+    const int lcq = lt + 8 * 256 - lsig;
+    o[0] = lt < 0 ? 0 : lcq >= 16 * 256 ? 65535 : lin(lcq, 0);
     int ci = (16384 + sv) >> 1;
     if (ci < 0) ci = 0;
     const int fr = FRT[ci >> 4];
     const int a = (65536 + (t2 > 262144 ? 262144 : t2)) >> 4;
     const int a2 = (a * a) >> 8;
     const int vq = vn < 600 ? 600 : vn;
-    int64_t G = ((int64_t)fr * a2 * 14) / ((int64_t)vq * (sig2 >> 6));
-    if (G > 32767) G = 32767;
+    const int lvq = log2q((uint32_t)vq);
+    const int lG = log2q((uint32_t)fr) + log2q((uint32_t)a2) + L14 - lvq - lsig6;
+    const int G = lG >= 15 * 256 ? 32767 : lin(lG, 0);
     int sf = (sn + 300) >> 2;
     sf = sf < 0 ? 0 : sf > 256 ? 256 : sf;
     const int snq = sn < 300 ? 300 : sn;
-    int ms = (16384 * 256) / snq;
-    int mv = (16384 * 256) / vq;
+    int ms = lin(22 * 256 - log2q((uint32_t)snq), 0);
+    int mv = lin(22 * 256 - lvq, 0);
     if (ms > 10240) ms = 10240;
     if (mv > 10240) mv = 10240;
     const int m = ms + mv;
     const int tr8 = EXPN[clampi((8 * m) >> 10, 0, 1023)];
     const int tg = EXPN[clampi((13 * m) >> 10, 0, 1023)];
     const int tb = EXPN[clampi((24 * m) >> 10, 0, 1023)];
-    CDR[g] = (((4096 * tr8) >> 15) * sf) >> 8;
-    CDG[g] = (((4000 * tg) >> 15) * sf) >> 8;
-    CDB[g] = (((3850 * tb) >> 15) * sf) >> 8;
-    CG[g] = (int)G;
-    CL[g] = sn > 0 ? sn >> 2 : 0;
+    o[3] = (((4096 * tr8) >> 15) * sf) >> 8;
+    o[4] = (((4000 * tg) >> 15) * sf) >> 8;
+    o[5] = (((3850 * tb) >> 15) * sf) >> 8;
+    o[1] = G;
+    o[2] = sn > 0 ? sn >> 2 : 0;
     const int vr = EXPN[clampi((15 * mv) >> 10, 0, 1023)];
     const int vg = EXPN[clampi((26 * mv) >> 10, 0, 1023)];
     const int vb = EXPN[clampi((50 * mv) >> 10, 0, 1023)];
@@ -526,25 +594,22 @@ static void grid() {
     int sk = (sn + 1200) >> 3;
     sk = sk < 0 ? 0 : sk > 256 ? 256 : sk;
     const int refl = (fv * sk) >> 8;
-    CSR[g] = ((((refl * 900) >> 15) + ((40 * sk) >> 8)) * vr) >> 15;
-    CSG[g] = ((((refl * 1500) >> 15) + ((120 * sk) >> 8)) * vg) >> 15;
-    CSB[g] = ((((refl * 2700) >> 15) + ((260 * sk) >> 8)) * vb) >> 15;
     const int cs = -sv;
     const int ph = 256 + (cs > 0 ? (((cs * cs) >> 14) * 600) >> 14 : 0);
     const int hk = (sk * ph) >> 8;
-    CHR[g] = ((((32768 - vr) * 700) >> 15) * hk) >> 8;
-    CHG[g] = ((((32768 - vg) * 1000) >> 15) * hk) >> 8;
-    CHB[g] = ((((32768 - vb) * 1600) >> 15) * hk) >> 8;
+    o[6] = (((((refl * 900) >> 15) + ((40 * sk) >> 8)) * vr) >> 15) + (((((32768 - vr) * 700) >> 15) * hk) >> 8);
+    o[7] = (((((refl * 1500) >> 15) + ((120 * sk) >> 8)) * vg) >> 15) + (((((32768 - vg) * 1000) >> 15) * hk) >> 8);
+    o[8] = (((((refl * 2700) >> 15) + ((260 * sk) >> 8)) * vb) >> 15) + (((((32768 - vb) * 1600) >> 15) * hk) >> 8);
     const int gu = GU[g] + udv;
     const int gv = GV[g] + scv;
-    CW[g] = 150 + ((tex(NT, gu * 2 + gv, gv * 2 - gu) * 220) >> 8);
-    CA[g] = tex(NT, (gu * 3 - gv * 2) >> 1, (gv * 3 + gu * 2) >> 1);
+    o[9] = 150 + ((int)((texP(TC, gu - (gv >> 1), gv + (gu >> 1)) & 255u) * 220) >> 8);
+    o[10] = (int)(texP(TC, (gu * 3 - gv * 2) >> 1, (gv * 3 + gu * 2) >> 1) >> 16);
   }
   for (int g = 0; g < NG; g++) {
     if (GHIT[g]) continue;
     const int f = GFILL[g];
     if (f < 0) continue;
-    for (int c = 0; c < CH; c++) CHN[c][g] = CHN[c][f];
+    for (int c = 0; c < CH; c++) GC[g * CH + c] = GC[f * CH + c];
   }
   for (int x = 0; x < W; x++) {
     const int g = (GY >> 1) * GX + (x >> 2);
@@ -631,38 +696,43 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  grid();
-  const uint8_t* T = NT;
+  const int y0 = (fc & 1) * 2 + ((fc >> 1) & 1);
+  const bool all = fc == 0;
+  fc = (fc + 1) & 0xffff;
+  grid(all);
   const int scv = (int)(sc >> 16);
   const int udv = (int)(ud >> 16);
-  const int k3 = k3s;
-  const int k4 = k4s;
-  const int slickAmp = 330;
-  const int ripAmp = 240;
-  const int fthr = 196;
-  const int slickN = 2;
-  const int cw = 40;
-  const int rw = 30;
-  const int bthr = 216 - ((k3 * 96) >> 12);
+  const int bthr = 216 - ((k3s * 96) >> 12);
   const int iwAmp = 140;
-  const int cthr = 232 - ((k4 * 130) >> 12);
+  const int cthr = 232 - ((k4s * 130) >> 12);
   const int foam = sig2 > 2600 ? ((sig2 - 2600) * 256) / 2000 : 0;
   const int szq = sunz < 1500 ? 1500 : sunz;
   int shu = -fdiv(sunx * 48, szq);
   int shv = -fdiv(suny * 48, szq);
   shu = clampi(shu, -400, 400);
   shv = clampi(shv, -400, 400);
-  for (int y = 0; y < H; y++) {
-    const int gy = y >> 2;
+  const int sfu = shu * 12 - shv * 7;
+  const int sfv = shv * 12 + shu * 7;
+  constexpr int RS = GX * CH;
+  for (int y = all ? 0 : y0; y < H; y += all ? 1 : 4) {
     const int fy = y & 3;
-    for (int gx = 0; gx < GX; gx++) {
-      const int g0 = gy * GX + gx;
-      const int g1 = g0 + GX;
-      for (int c = 0; c < CH; c++) {
-        const int A = CHN[c][g0];
-        const int B = CHN[c][g1];
-        rowA[gx * CH + c] = A + (((B - A) * fy) >> 2);
-      }
+    const int32_t* ga = GC + (y >> 2) * RS;
+    const int32_t* gb = ga + RS;
+    for (int k = 0; k < RS; k++) rowA[k] = ga[k] + (((gb[k] - ga[k]) * fy) >> 2);
+    for (int b = 0; b + CH < RS; b += CH) {
+      rowD[b] = rowA[b + CH] - rowA[b];
+      rowD[b + 1] = rowA[b + CH + 1] - rowA[b + 1];
+      rowD[b + 9] = rowA[b + CH + 9] - rowA[b + 9];
+      rowD[b + 10] = rowA[b + CH + 10] - rowA[b + 10];
+    }
+    bool anyOn = false;
+    for (int p = 0; p < NP; p++) {
+      ron[p] = 0;
+      if (!pon[p] || VTL[y] > VTH[y]) continue;
+      const int d0 = wrapd(VTL[y] + scv - pv[p]);
+      if (d0 > prad[p] || d0 + VTH[y] - VTL[y] < -prad[p]) continue;
+      ron[p] = 1;
+      anyOn = true;
     }
     const int dw = DW[y];
     const int ds = DS[y];
@@ -670,134 +740,121 @@ void draw() {
     for (int x = 0; x < W; x++) {
       const int i = y * W + x;
       const int U = UT[i];
+      uint8_t* o = FB + i * 3;
       if (U == SENT) {
         const int ht = VT[i];
         if (ht < 640) {
           const int k = EXPN[clampi((ht * 5) >> 3, 0, 1023)];
-          PFCanvas::setPixel(x, y, (uint8_t)tone((LIMB[x * 3] * k) >> 15), (uint8_t)tone((LIMB[x * 3 + 1] * k) >> 15), (uint8_t)tone((LIMB[x * 3 + 2] * k) >> 15));
-        } else PFCanvas::setPixel(x, y, 0, 0, 0);
+          o[0] = (uint8_t)tone((LIMB[x * 3] * k) >> 15);
+          o[1] = (uint8_t)tone((LIMB[x * 3 + 1] * k) >> 15);
+          o[2] = (uint8_t)tone((LIMB[x * 3 + 2] * k) >> 15);
+        } else {
+          o[0] = 0;
+          o[1] = 0;
+          o[2] = 0;
+        }
         continue;
       }
       const int fx = x & 3;
-      const int32_t* r0 = rowA + (x >> 2) * CH;
-      const int32_t* r1 = r0 + CH;
-      int chv[CH];
-      for (int c = 0; c < CH; c++) chv[c] = r0[c] + (((r1[c] - r0[c]) * fx) >> 2);
-      const int q = chv[0];
-      const int G = chv[1];
-      const int Lm = chv[2];
-      const int dr = chv[3];
-      const int dg = chv[4];
-      const int db = chv[5];
-      const int gust = chv[12];
-      const int ca = chv[13];
+      const int32_t* a0 = rowA + (x >> 2) * CH;
+      const int32_t* d0 = rowD + (x >> 2) * CH;
+      const int q = a0[0] + ((d0[0] * fx) >> 2);
+      const int G = a0[1] + ((d0[1] * fx) >> 2);
+      const int gust = a0[9] + ((d0[9] * fx) >> 2);
+      const int ca = a0[10] + ((d0[10] * fx) >> 2);
+      const int Lm = a0[2];
+      const int dr = a0[3];
+      const int dg = a0[4];
+      const int db = a0[5];
       const int uw = U + udv;
       const int vw = VT[i] + scv;
-      int s = (gust * (160 + ((tex(T, uw * 8, vw * 8) * 3) >> 2))) >> 8;
-      if (ds > 0) {
-        const int nb = tex(T, uw * 6 + vw * 3, vw * 2 - uw);
-        const int na = tex(T, uw * 10 + vw * 4, (vw * 3 - uw) >> 1);
-        const int f = na + ((nb - 128) >> 1);
-        const int sl = (f * slickN) & 255;
-        const int d = sl < 128 ? 128 - sl : sl - 128;
-        int calm = (cw - d) * 8;
-        calm = calm < 0 ? 0 : calm > 256 ? 256 : calm;
-        int rough = (d - 128 + rw) * 8;
-        rough = rough < 0 ? 0 : rough > 256 ? 256 : rough;
-        int film = (nb - fthr) * 6;
-        film = film < 0 ? 0 : film > 256 ? 256 : film;
-        int gate = (nb - fthr + 64) * 4;
-        gate = gate < 0 ? 0 : gate > 256 ? 256 : gate;
-        gate = (gate * ds) >> 8;
-        calm = (calm * gate) >> 8;
-        if (film > calm) calm = film;
-        const int st8 = (calm * slickAmp - ((rough * gate) >> 8) * ripAmp) >> 8;
-        s = (s * lin(st8, 8)) >> 8;
-      }
-      for (int p = 0; p < NP; p++) {
-        if (!pon[p]) continue;
-        const int du = wrapd(uw - pu[p]);
-        const int dv = wrapd(vw - pv[p]);
-        const int along = (du * pcx[p] + dv * pcy[p]) >> 14;
-        const int across = (dv * pcx[p] - du * pcy[p]) >> 14;
-        const int lc = plc[p];
-        if (across >= lc || across <= -lc) continue;
-        const int a2 = -along + pa0[p] + ((across * across * pk[p]) >> 16);
-        if (a2 < 0) continue;
-        const int idx = (a2 * pis[p]) >> 12;
-        if (idx >= 256) continue;
-        const int ea = across < 0 ? -across : across;
-        const int env = BUMP[(ea * 64) / lc];
-        const int m = (PROF[p * 256 + idx] * env) >> 8;
-        s = (s * (256 + ((m * iwAmp * pamp[p]) >> 16))) >> 8;
+      const uint32_t pc = texP(TC, uw * 3 + vw, vw * 3 - uw);
+      const int fu = uw * 12 - vw * 7;
+      const int fv = vw * 12 + uw * 7;
+      const uint32_t pf = TF[(((fv >> 8) & 127) << 7) | ((fu >> 8) & 127)];
+      const int nb = (int)(pc & 255u);
+      const int dt = (int)(pf & 255u);
+      int s = (gust * (160 + ((dt * 3) >> 2))) >> 8;
+      if (ds > 0) s = (s * LT[((SLT[((nb >> 1) << 7) | (dt >> 1)] * ds) >> 8) + 256]) >> 8;
+      if (anyOn) {
+        for (int p = 0; p < NP; p++) {
+          if (!ron[p]) continue;
+          const int du = wrapd(uw - pu[p]);
+          const int dv = wrapd(vw - pv[p]);
+          const int along = (du * pcx[p] + dv * pcy[p]) >> 14;
+          const int across = (dv * pcx[p] - du * pcy[p]) >> 14;
+          const int lc = plc[p];
+          if (across >= lc || across <= -lc) continue;
+          const int a2 = -along + pa0[p] + ((across * across * pk[p]) >> 16);
+          if (a2 < 0) continue;
+          const int idx = (a2 * pis[p]) >> 12;
+          if (idx >= 256) continue;
+          const int ea = across < 0 ? -across : across;
+          const int env = BUMP[(ea * 64) / lc];
+          const int m = (PROF[p * 256 + idx] * env) >> 8;
+          s = (s * (256 + ((m * iwAmp * pamp[p]) >> 16))) >> 8;
+        }
       }
       s = s < 32 ? 32 : s > 4095 ? 4095 : s;
       int gl = 0;
-      const int xq = q * s;
-      const int ei = xq >> 10;
+      const int ei = (q * s) >> 10;
       if (ei < 1024) {
         int sE = (s * (int)EXPN[ei]) >> 9;
         if (sE > 65535) sE = 65535;
         gl = (G * sE) >> 14;
       }
-      int fw = 0;
       if (foam > 0) {
-        fw = ((gust - 200) * foam) >> 8;
-        if (fw < 0) fw = 0;
+        const int fw = ((gust - 200) * foam) >> 8;
+        if (fw > 0) gl += (fw * Lm) >> 8;
       }
-      int r = ((gl * dr) >> 12) + ((((fw * Lm) >> 8) * dr) >> 12);
-      int gg = ((gl * dg) >> 12) + ((((fw * Lm) >> 8) * dg) >> 12);
-      int bb = ((gl * db) >> 12) + ((((fw * Lm) >> 8) * db) >> 12);
+      int br = 0;
+      int bg = 0;
+      int bbl = 0;
       if (db8 > 0) {
-        const int B = tex(T, uw * 3 + vw, vw * 3 - uw);
-        const int e = B - bthr;
+        const int e = (int)(pc >> 16) - bthr;
         if (e > -8) {
           int edge = (e + 8) * 10;
           edge = edge > 256 ? 256 : edge;
           edge = (edge * db8) >> 8;
           int sand = (e - 20) * 4;
           sand = sand < 0 ? 0 : sand > 256 ? 256 : sand;
-          if (ds > 0) {
-            const int nf = tex(T, uw * 12 + vw * 5, (vw * 5 - uw * 2) >> 1);
-            const int sl = ((nf + e) * 3) & 255;
+          if (ds > 0 && e > 0) {
+            const int sl = ((dt + e) * 3) & 255;
             const int d = sl < 128 ? 128 - sl : sl - 128;
             int bar = (36 - d) * 8;
             bar = bar < 0 ? 0 : bar > 256 ? 256 : bar;
-            bar = (((bar * ds) >> 8) * (e > 48 ? 256 : e > 0 ? e * 5 : 0)) >> 8;
+            bar = (((bar * ds) >> 8) * (e > 48 ? 256 : e * 5)) >> 8;
             sand = sand + ((bar * (256 - sand)) >> 8);
           }
-          const int ar = 12 + ((sand * 220) >> 8);
-          const int ag = 170 + ((sand * 170) >> 8);
-          const int ab = 190 + ((sand * 100) >> 8);
           const int lb = (Lm * edge) >> 8;
-          r += (((lb * dr) >> 12) * ar) >> 8;
-          gg += (((lb * dg) >> 12) * ag) >> 8;
-          bb += (((lb * db) >> 12) * ab) >> 8;
+          br = (lb * (12 + ((sand * 220) >> 8))) >> 8;
+          bg = (lb * (170 + ((sand * 170) >> 8))) >> 8;
+          bbl = (lb * (190 + ((sand * 100) >> 8))) >> 8;
         }
       }
+      int r = ((gl * dr) >> 12) + ((br * dr) >> 12);
+      int gg = ((gl * dg) >> 12) + ((bg * dg) >> 12);
+      int bb = ((gl * db) >> 12) + ((bbl * db) >> 12);
       int cl = 0;
-      int sh = 0;
       const int thr = cthr - ((ca - 128) >> 1);
       if (thr < 250) {
-        const int cu = uw * 12 - vw * 7;
-        const int cv = vw * 12 + uw * 7;
-        int c1 = tex(NT2, cu, cv);
+        int c1 = (int)(pf >> 16);
         c1 = 128 + (((c1 - 128) * dw) >> 8);
         cl = (c1 - thr) * 6;
         cl = cl < 0 ? 0 : cl > 256 ? 256 : cl;
-        int c2 = tex(NT2, cu + shu * 12 - shv * 7, cv + shv * 12 + shu * 7);
+        int c2 = (int)(TF[((((fv + sfv) >> 8) & 127) << 7) | (((fu + sfu) >> 8) & 127)] >> 16);
         c2 = 128 + (((c2 - 128) * dw) >> 8);
-        sh = (c2 - thr) * 6;
+        int sh = (c2 - thr) * 6;
         sh = sh < 0 ? 0 : sh > 200 ? 200 : sh;
+        if (sh > 0) {
+          r = (r * (256 - sh)) >> 8;
+          gg = (gg * (256 - sh)) >> 8;
+          bb = (bb * (256 - sh)) >> 8;
+        }
       }
-      if (sh > 0) {
-        r = (r * (256 - sh)) >> 8;
-        gg = (gg * (256 - sh)) >> 8;
-        bb = (bb * (256 - sh)) >> 8;
-      }
-      r += chv[6];
-      gg += chv[7];
-      bb += chv[8];
+      r += a0[6];
+      gg += a0[7];
+      bb += a0[8];
       if (cl > 0) {
         const int lit = Lm * 4 + ((Lm * (cl > 160 ? 160 : cl)) >> 6);
         const int cr = ((lit * dr) >> 12) + 60;
@@ -807,12 +864,14 @@ void draw() {
         gg = (gg * (256 - cl) + cg * cl) >> 8;
         bb = (bb * (256 - cl) + cb * cl) >> 8;
       }
-      r += chv[9];
-      gg += chv[10];
-      bb += chv[11];
-      PFCanvas::setPixel(x, y, (uint8_t)tone(r), (uint8_t)tone(gg), (uint8_t)tone(bb));
+      o[0] = (uint8_t)tone(r);
+      o[1] = (uint8_t)tone(gg);
+      o[2] = (uint8_t)tone(bb);
     }
   }
+  const uint8_t* f = FB;
+  for (int y = 0; y < H; y++)
+    for (int x = 0; x < W; x++, f += 3) PFCanvas::setPixel(x, y, f[0], f[1], f[2]);
   PFCanvas::present();
 }
 }  // namespace SpecularPoint

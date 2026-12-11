@@ -29,8 +29,8 @@ const RC2 = 3396; // the station's distance from the Earth's centre, in 2 km: 42
 const SENT = -32768; // a LED whose ray misses the Earth
 const TN = 128; // texture side
 const WRAP = 65536; // the world repeats every 65536 eighths of a km, 8192 km
-const SPEED = 2829; // the ground's speed under the window, Q16 eighths of a km per ms: 7.2 km/s, three times
-const DRIFT = 181; // the ground track's westward drift, Q16 eighths of a km per ms: 0.46 km/s, three times
+const SPEED = 11325; // the ground's speed under the window, Q16 eighths of a km per ms: 7.2 km/s, three times
+const DRIFT = 724; // the ground track's westward drift, Q16 eighths of a km per ms: 0.46 km/s, three times
 const NP = 2; // internal-wave trains at once
 
 // ---- integer tables, the same on the board ----
@@ -118,13 +118,58 @@ const TMID = 2816; // the shoulder, Q8
     TONE[i] = v < 0 ? 0 : v > 255 ? 255 : v;
   }
 })();
-function tone(L) {
+function toneLog(L) {
   if (L <= 0) return 0;
   const l = log2q(L + 1) - TL0;
   if (l < 0) return 0;
   const i = l >> 3;
   return i >= NTONE ? TONE[NTONE - 1] : TONE[i];
 }
+// the same on two straight tables, so a LED reads its step without a logarithm:
+// below 1.0 in steps of 4, above it in steps of 128 up to 32
+const TA = new Uint8Array(1024);
+const TB = new Uint8Array(1024);
+for (let i = 0; i < 1024; i++) {
+  TA[i] = toneLog(i * 4 + 2);
+  TB[i] = toneLog(i * 128 + 64);
+}
+function tone(L) {
+  if (L < 4096) return L <= 0 ? 0 : TA[L >> 2];
+  return L < 131072 ? TB[L >> 7] : TB[1023];
+}
+
+// the slicks: the currents draw the films out along the isolines of the slick field, so calm ribbons lie along them
+// and rough rips between, gathered only where the field stands high, and whole fields of film where it stands highest.
+// A table on the slick field and the small calm and rough, each to two steps, gives the stops of calm, Q8
+const SLICK = 330; // how many stops a slick calms the sea, Q8
+const RIP = 240; // how many stops a rip roughens it, Q8
+const FTHR = 196; // how high the field must stand for whole fields of film
+const CW = 40; // how wide the calm ribbons run, of 128 between isolines
+const RW = 30; // and the rips
+const SLT = new Int16Array(16384);
+for (let a = 0; a < 128; a++)
+  for (let b = 0; b < 128; b++) {
+    const nb = a * 2;
+    const dt = b * 2;
+    const f = dt + ((nb - 128) >> 1);
+    const sl = (f * 2) & 255;
+    const d = sl < 128 ? 128 - sl : sl - 128; // distance to the isoline, 0..128
+    let calm = (CW - d) * 8;
+    calm = calm < 0 ? 0 : calm > 256 ? 256 : calm;
+    let rough = (d - 128 + RW) * 8;
+    rough = rough < 0 ? 0 : rough > 256 ? 256 : rough;
+    let film = (nb - FTHR) * 6;
+    film = film < 0 ? 0 : film > 256 ? 256 : film;
+    let gate = (nb - FTHR + 64) * 4;
+    gate = gate < 0 ? 0 : gate > 256 ? 256 : gate;
+    calm = (calm * gate) >> 8;
+    if (film > calm) calm = film;
+    SLT[a * 128 + b] = (calm * SLICK - ((rough * gate) >> 8) * RIP) >> 8;
+  }
+
+// 2^(k/256) in Q8 for k from -256 to 343, how much a slick or a rip changes the calm
+const LT = new Int32Array(600);
+for (let i = 0; i < 600; i++) LT[i] = lin(i - 256, 8);
 
 // a profile for the internal waves: a smooth bump (1 - x^2)^2 on 64 steps, Q8
 const BUMP = new Int32Array(65);
@@ -221,23 +266,19 @@ function newState() {
     GU: new Int32Array(NG),
     GV: new Int32Array(NG),
     GFILL: new Int32Array(NG), // a grid point past the limb takes the nearest hit below it
-    // channels on the grid, worked out each frame
-    CQ: new Int32Array(NG), // tan^2 of the facet tilt over the slope variance, Q8
-    CG: new Int32Array(NG), // the glint's scale, Q12
-    CL: new Int32Array(NG), // sunlight on a level white surface, Q12
-    CDR: new Int32Array(NG), // the Sun's colour after both paths through the air, Q12
-    CDG: new Int32Array(NG),
-    CDB: new Int32Array(NG),
-    CSR: new Int32Array(NG), // the sea itself: sky in it and light from under it, Q12
-    CSG: new Int32Array(NG),
-    CSB: new Int32Array(NG),
-    CHR: new Int32Array(NG), // haze between the window and the sea, Q12
-    CHG: new Int32Array(NG),
-    CHB: new Int32Array(NG),
-    CW: new Int32Array(NG), // the gusts, Q8
-    CA: new Int32Array(NG), // where the cloud gathers, Q8
-    NT: new Uint8Array(TN * TN),
-    NT2: new Uint8Array(TN * TN), // small puffs: octaves on lattices of 8 and 4 texels
+    // channels on the grid, eleven to a point side by side: the facets' tilt over the slope variance (Q8), the glint's
+    // scale, sunlight on a level white surface, the Sun's colour after both paths through the air, the sea itself with
+    // the sky in it, the light from under it and the haze before it, the gusts and where the cloud gathers (all Q12 but
+    // the last two, Q8)
+    GC: new Int32Array(NG * 11),
+    gh: 0, // which half of the grid rows is worked out this frame
+    VTL: new Int32Array(H), // the nearest and farthest a row reaches on the sea
+    VTH: new Int32Array(H),
+    ron: new Int32Array(NP), // which internal-wave trains can reach this row
+    prad: new Int32Array(NP), // how far from its anchor a train reaches
+    TC: new Uint32Array(TN * TN), // two fields to a texel: the banks above, the slicks below
+    TF: new Uint32Array(TN * TN), // and finer: the cumulus above, the small calm and rough below
+    TX: new Uint8Array(TN * TN), // one field while it is built
     sc: 0, // the ground's run, Q16 eighths of a km, wrapping
     ud: 0, // the ground track's drift across, the same
     ph1: 0,
@@ -264,10 +305,12 @@ function newState() {
     vmax: 0,
     vmin: 0,
     LIMB: new Int32Array(W * 3),
+    FB: new Uint8Array(W * H * 3), // the picture as last worked out: a quarter of it is new each frame
+    fc: 0, // frames drawn
   };
 }
 
-// the noise texture: three octaves of value noise on lattices of 32, 16 and 8 texels, wrapping
+// a noise field: octaves of value noise on lattices of 32, 16, 8 or 4 texels, wrapping
 function buildTexture(st, out, o0, no) {
   const acc = new Int32Array(TN * TN);
   const lat = new Int32Array(32 * 32);
@@ -307,8 +350,8 @@ function buildTexture(st, out, o0, no) {
   for (let i = 0; i < TN * TN; i++) out[i] = cnt[acc[i]];
 }
 
-// the texture at (tu, tv) in Q8 texels, bilinear, 0..255
-function tex(T, tu, tv) {
+// two fields at (tu, tv) in Q8 texels, bilinear, each 0..255, in one word: the upper one in bits 16..23
+function texP(T, tu, tv) {
   const iu = (tu >> 8) & 127;
   const iv = (tv >> 8) & 127;
   const fu = tu & 255;
@@ -316,13 +359,9 @@ function tex(T, tu, tv) {
   const i0 = iv << 7;
   const i1 = ((iv + 1) & 127) << 7;
   const iu1 = (iu + 1) & 127;
-  const a = T[i0 + iu];
-  const b = T[i0 + iu1];
-  const c = T[i1 + iu];
-  const d = T[i1 + iu1];
-  const t = a * 256 + (b - a) * fu;
-  const u = c * 256 + (d - c) * fu;
-  return (t * 256 + (u - t) * fv) >> 16;
+  const r0 = ((T[i0 + iu] * (256 - fu) + T[i0 + iu1] * fu) >>> 8) & 0xff00ff;
+  const r1 = ((T[i1 + iu] * (256 - fu) + T[i1 + iu1] * fu) >>> 8) & 0xff00ff;
+  return ((r0 * (256 - fv) + r1 * fv) >>> 8) & 0xff00ff;
 }
 
 const wrapd = (x) => ((((x + 32768) % 65536) + 65536) % 65536) - 32768;
@@ -345,6 +384,8 @@ function spawnTrain(st, p, scv, udv) {
   const len = Math.floor((lam * (n + 1) * (100 + 9 * n)) / 100) + lam;
   st.pa0[p] = lam;
   st.pis[p] = Math.floor((256 * 4096) / len); // steps per unit, Q12
+  // the farthest a crest lies from the anchor, along and across, for passing over rows it cannot reach
+  st.prad[p] = len + lam + st.plc[p] + ((st.plc[p] * st.plc[p] * st.pk[p]) >> 16) + 64;
   const P = st.PROF;
   for (let i = 0; i < 256; i++) P[p * 256 + i] = 0;
   let pos = 0;
@@ -372,8 +413,16 @@ export function setup(params) {
   params.st = st;
   rs = (rnd32() | 1) >>> 0;
   for (let i = 0; i < 8; i++) rnd();
-  buildTexture(st, st.NT, 0, 3);
-  buildTexture(st, st.NT2, 2, 2);
+  // the banks on lattices of 32, 16 and 8 texels, the slicks on 16, 8 and 4,
+  // the cumulus on 8 and 4, the small calm and rough on 16 and 8
+  buildTexture(st, st.TX, 0, 3);
+  for (let i = 0; i < TN * TN; i++) st.TC[i] = st.TX[i] << 16;
+  buildTexture(st, st.TX, 1, 3);
+  for (let i = 0; i < TN * TN; i++) st.TC[i] |= st.TX[i];
+  buildTexture(st, st.TX, 2, 2);
+  for (let i = 0; i < TN * TN; i++) st.TF[i] = st.TX[i] << 16;
+  buildTexture(st, st.TX, 1, 2);
+  for (let i = 0; i < TN * TN; i++) st.TF[i] |= st.TX[i];
   const o = {};
   // every LED
   let vmax = 0;
@@ -395,6 +444,18 @@ export function setup(params) {
   }
   st.vmax = vmax;
   st.vmin = vmin;
+  for (let y = 0; y < H; y++) {
+    let lo = 32767;
+    let hi = -32768;
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      if (st.UT[i] === SENT) continue;
+      if (st.VT[i] < lo) lo = st.VT[i];
+      if (st.VT[i] > hi) hi = st.VT[i];
+    }
+    st.VTL[y] = lo;
+    st.VTH[y] = hi;
+  }
   // per row, how far a step down the panel goes on the sea, and so how much detail it can hold
   for (let y = 0; y < H; y++) {
     const i = y * W + 32;
@@ -450,16 +511,25 @@ export function setup(params) {
   st.built = true;
 }
 
-// the grid channels for the Sun and knobs as they stand
-function grid(st) {
+// the grid channels for the Sun and knobs as they stand, half the rows each frame
+function grid(st, all) {
   const sx = st.sx;
   const sy = st.sy;
   const sz = st.sz;
   const sig2 = st.sig2;
+  const lsig = log2q(sig2);
+  const lsig6 = log2q(sig2 >> 6);
+  const L14 = log2q(14);
   const scv = st.sc >>> 16;
   const udv = st.ud >>> 16;
-  for (let g = 0; g < NG; g++) {
+  const GC = st.GC;
+  const half = st.gh;
+  st.gh ^= 1;
+  for (let gy = all ? 0 : half; gy < GY; gy += all ? 1 : 2)
+  for (let gx = 0; gx < GX; gx++) {
+    const g = gy * GX + gx;
     if (!st.GHIT[g]) continue;
+    const o = g * 11;
     const nx = st.GNX[g];
     const ny = st.GNY[g];
     const nz = st.GNZ[g];
@@ -468,15 +538,22 @@ function grid(st) {
     const sv = -(sx * st.GUX[g] + sy * st.GUY[g] + sz * st.GUZ[g]) >> 14;
     const hn = sn + vn;
     const h2 = 2 * (16384 + sv);
+    // tan^2 of the tilt a facet needs, Q16, by logarithms: (|h|^2 - (h.n)^2) / (h.n)^2
     let t2 = 4194304;
+    let lt = 22 * 256;
     if (hn > 64) {
-      let num = h2 * 16384 - hn * hn;
-      if (num < 0) num = 0;
-      t2 = Math.floor((num * 65536) / (hn * hn));
-      if (t2 > 4194304) t2 = 4194304;
+      const num = h2 * 16384 - hn * hn;
+      if (num <= 0) {
+        t2 = 0;
+        lt = -1;
+      } else {
+        lt = log2q(num) - 2 * log2q(hn) + 16 * 256;
+        if (lt < 22 * 256) t2 = lin(lt, 0);
+        else lt = 22 * 256;
+      }
     }
-    const cq = Math.floor((t2 * 256) / sig2);
-    st.CQ[g] = cq > 65535 ? 65535 : cq;
+    const lcq = lt + 8 * 256 - lsig;
+    GC[o + 0] = lt < 0 ? 0 : lcq >= 16 * 256 ? 65535 : lin(lcq, 0);
     // the glint's scale: Fresnel at the facet, (1 + tan^2)^2 = 1/cos^4 of the tilt, over the view's cosine and the variance
     let ci = (16384 + sv) >> 1;
     if (ci < 0) ci = 0;
@@ -484,25 +561,26 @@ function grid(st) {
     const a = (65536 + (t2 > 262144 ? 262144 : t2)) >> 4;
     const a2 = (a * a) >> 8;
     const vq = vn < 600 ? 600 : vn;
-    let G = Math.floor((fr * a2 * 14) / (vq * (sig2 >> 6)));
-    if (G > 32767) G = 32767;
+    const lvq = log2q(vq);
+    const lG = log2q(fr) + log2q(a2) + L14 - lvq - lsig6;
+    const G = lG >= 15 * 256 ? 32767 : lin(lG, 0);
     // sunlight: a soft terminator over about three degrees, and both paths' air
     let sf = (sn + 300) >> 2;
     sf = sf < 0 ? 0 : sf > 256 ? 256 : sf;
     const snq = sn < 300 ? 300 : sn;
-    let ms = Math.floor((16384 * 256) / snq);
-    let mv = Math.floor((16384 * 256) / vq);
+    let ms = lin(22 * 256 - log2q(snq), 0);
+    let mv = lin(22 * 256 - lvq, 0);
     if (ms > 10240) ms = 10240;
     if (mv > 10240) mv = 10240;
     const m = ms + mv;
     const tr = EXPN[clamp((8 * m) >> 10, 0, 1023)];
     const tg = EXPN[clamp((13 * m) >> 10, 0, 1023)];
     const tb = EXPN[clamp((24 * m) >> 10, 0, 1023)];
-    st.CDR[g] = (((4096 * tr) >> 15) * sf) >> 8;
-    st.CDG[g] = (((4000 * tg) >> 15) * sf) >> 8;
-    st.CDB[g] = (((3850 * tb) >> 15) * sf) >> 8;
-    st.CG[g] = G;
-    st.CL[g] = sn > 0 ? sn >> 2 : 0;
+    GC[o + 3] = (((4096 * tr) >> 15) * sf) >> 8;
+    GC[o + 4] = (((4000 * tg) >> 15) * sf) >> 8;
+    GC[o + 5] = (((3850 * tb) >> 15) * sf) >> 8;
+    GC[o + 1] = G;
+    GC[o + 2] = sn > 0 ? sn >> 2 : 0;
     // the sea: the sky it reflects and the blue from under it, through the air back to the window
     const vr = EXPN[clamp((15 * mv) >> 10, 0, 1023)];
     const vg = EXPN[clamp((26 * mv) >> 10, 0, 1023)];
@@ -511,41 +589,25 @@ function grid(st) {
     let sk = (sn + 1200) >> 3;
     sk = sk < 0 ? 0 : sk > 256 ? 256 : sk;
     const refl = (fv * sk) >> 8; // Q15
-    st.CSR[g] = (((((refl * 900) >> 15) + ((40 * sk) >> 8)) * vr) >> 15);
-    st.CSG[g] = (((((refl * 1500) >> 15) + ((120 * sk) >> 8)) * vg) >> 15);
-    st.CSB[g] = (((((refl * 2700) >> 15) + ((260 * sk) >> 8)) * vb) >> 15);
     // haze: the air's own light, more toward the Sun
     const cs = -sv; // the cosine between the ray and the Sun, Q14
     const ph = 256 + (cs > 0 ? (((cs * cs) >> 14) * 600) >> 14 : 0);
     const hk = (sk * ph) >> 8;
-    st.CHR[g] = (((32768 - vr) * 700) >> 15) * hk >> 8;
-    st.CHG[g] = (((32768 - vg) * 1000) >> 15) * hk >> 8;
-    st.CHB[g] = (((32768 - vb) * 1600) >> 15) * hk >> 8;
+    GC[o + 6] = ((((refl * 900) >> 15) + ((40 * sk) >> 8)) * vr >> 15) + ((((32768 - vr) * 700) >> 15) * hk >> 8);
+    GC[o + 7] = ((((refl * 1500) >> 15) + ((120 * sk) >> 8)) * vg >> 15) + ((((32768 - vg) * 1000) >> 15) * hk >> 8);
+    GC[o + 8] = ((((refl * 2700) >> 15) + ((260 * sk) >> 8)) * vb >> 15) + ((((32768 - vb) * 1600) >> 15) * hk >> 8);
     // gusts and where the cloud gathers: big slow patches on the sea
     const gu = st.GU[g] + udv;
     const gv = st.GV[g] + scv;
-    st.CW[g] = 150 + ((tex(st.NT, gu * 2 + gv, gv * 2 - gu) * 220) >> 8);
-    st.CA[g] = tex(st.NT, (gu * 3 - gv * 2) >> 1, (gv * 3 + gu * 2) >> 1);
+    GC[o + 9] = 150 + (((texP(st.TC, gu - (gv >> 1), gv + (gu >> 1)) & 255) * 220) >> 8);
+    GC[o + 10] = texP(st.TC, (gu * 3 - gv * 2) >> 1, (gv * 3 + gu * 2) >> 1) >>> 16;
   }
   // past the limb: copy the nearest point below so the rows under the limb have something to blend with
   for (let g = 0; g < NG; g++) {
     if (st.GHIT[g]) continue;
     const f = st.GFILL[g];
     if (f < 0) continue;
-    st.CQ[g] = st.CQ[f];
-    st.CG[g] = st.CG[f];
-    st.CL[g] = st.CL[f];
-    st.CDR[g] = st.CDR[f];
-    st.CDG[g] = st.CDG[f];
-    st.CDB[g] = st.CDB[f];
-    st.CSR[g] = st.CSR[f];
-    st.CSG[g] = st.CSG[f];
-    st.CSB[g] = st.CSB[f];
-    st.CHR[g] = st.CHR[f];
-    st.CHG[g] = st.CHG[f];
-    st.CHB[g] = st.CHB[f];
-    st.CW[g] = st.CW[f];
-    st.CA[g] = st.CA[f];
+    for (let c = 0; c < 11; c++) GC[g * 11 + c] = GC[f * 11 + c];
   }
   // the limb: blue air lit from the side, brighter toward the Sun's bearing
   const LIMB = st.LIMB;
@@ -632,26 +694,22 @@ export function update(dt, input, params) {
 export function draw(display, params) {
   if (!params.st || !params.st.built) update(0, null, params);
   const st = params.st;
-  grid(st);
-  const T = st.NT;
+  // a quarter of the rows each frame, every fourth in the order 0, 2, 1, 3, and all of them on the first
+  const y0 = (st.fc & 1) * 2 + ((st.fc >> 1) & 1);
+  const all = st.fc === 0;
+  st.fc = (st.fc + 1) & 0xffff;
+  grid(st, all);
   const UT = st.UT;
   const VT = st.VT;
+  const TC = st.TC;
+  const TF = st.TF;
+  const GC = st.GC;
   const scv = st.sc >>> 16;
   const udv = st.ud >>> 16;
-  // knob-made constants
-  const k3 = st.k3s;
-  const k4 = st.k4s;
-  // the slicks: always some, a few long ribbons and calm fields
-  const slickAmp = 330; // how many stops a slick calms the sea, Q8
-  const ripAmp = 240; // how many stops a rip roughens it, Q8
-  const fthr = 196; // how high the field must stand for whole fields of film
-  const slickN = 2; // isolines of the field
-  const cw = 40; // how wide the calm ribbons run, of 128 between isolines
-  const rw = 30; // and the rips
   // the banks: how high the bank field must stand to come within a few metres of the surface
-  const bthr = 216 - ((k3 * 96) >> 12);
+  const bthr = 216 - ((st.k3s * 96) >> 12);
   const iwAmp = 140;
-  const cthr = 232 - ((k4 * 130) >> 12); // how high the cloud field must stand to make cloud
+  const cthr = 232 - ((st.k4s * 130) >> 12); // how high the cloud field must stand to make cloud
   const sig2 = st.sig2;
   const foam = sig2 > 2600 ? Math.floor(((sig2 - 2600) * 256) / 2000) : 0; // whitecaps past about 9 m/s
   // the clouds' shadows, thrown away from the Sun by a cloud 6 km up
@@ -660,22 +718,39 @@ export function draw(display, params) {
   let shv = -Math.floor((st.sy * 48) / szq);
   shu = clamp(shu, -400, 400);
   shv = clamp(shv, -400, 400);
-  const CH = 14;
-  const rowA = new Int32Array(GX * CH);
-  const chans = [st.CQ, st.CG, st.CL, st.CDR, st.CDG, st.CDB, st.CSR, st.CSG, st.CSB, st.CHR, st.CHG, st.CHB, st.CW, st.CA];
+  const sfu = shu * 12 - shv * 7;
+  const sfv = shv * 12 + shu * 7;
+  const CH = 11;
+  const RS = GX * CH;
+  const rowA = new Int32Array(RS);
+  const rowD = new Int32Array(RS);
   const LIMB = st.LIMB;
-  for (let y = 0; y < H; y++) {
-    const gy = y >> 2;
+  const FB = st.FB;
+  const ron = st.ron;
+  for (let y = all ? 0 : y0; y < H; y += all ? 1 : 4) {
+    // the channels down this row at every grid column, and across, the step to the next for the glint's two,
+    // the gusts and the cloud's gathering, which change fast enough to need it
     const fy = y & 3;
-    // the channels down this row, at every grid column
-    for (let gx = 0; gx < GX; gx++) {
-      const g0 = gy * GX + gx;
-      const g1 = g0 + GX;
-      for (let c = 0; c < CH; c++) {
-        const A = chans[c][g0];
-        const B = chans[c][g1];
-        rowA[gx * CH + c] = A + (((B - A) * fy) >> 2);
-      }
+    const o0 = (y >> 2) * RS;
+    for (let k = 0; k < RS; k++) {
+      const A = GC[o0 + k];
+      rowA[k] = A + (((GC[o0 + RS + k] - A) * fy) >> 2);
+    }
+    for (let b = 0; b + CH < RS; b += CH) {
+      rowD[b] = rowA[b + CH] - rowA[b];
+      rowD[b + 1] = rowA[b + CH + 1] - rowA[b + 1];
+      rowD[b + 9] = rowA[b + CH + 9] - rowA[b + 9];
+      rowD[b + 10] = rowA[b + CH + 10] - rowA[b + 10];
+    }
+    // the internal-wave trains this row can reach
+    let anyOn = 0;
+    for (let p = 0; p < NP; p++) {
+      ron[p] = 0;
+      if (!st.pon[p] || st.VTL[y] > st.VTH[y]) continue;
+      const d0 = wrapd(st.VTL[y] + scv - st.pv[p]);
+      if (d0 > st.prad[p] || d0 + st.VTH[y] - st.VTL[y] < -st.prad[p]) continue;
+      ron[p] = 1;
+      anyOn = 1;
     }
     const dw = st.DW[y];
     const ds = st.DS[y];
@@ -688,55 +763,43 @@ export function draw(display, params) {
         const ht = VT[i];
         if (ht < 640) {
           const k = EXPN[clamp((ht * 5) >> 3, 0, 1023)];
-          display.setPixel(x, y, tone((LIMB[x * 3] * k) >> 15), tone((LIMB[x * 3 + 1] * k) >> 15), tone((LIMB[x * 3 + 2] * k) >> 15));
-        } else display.setPixel(x, y, 0, 0, 0);
+          FB[i * 3] = tone((LIMB[x * 3] * k) >> 15);
+          FB[i * 3 + 1] = tone((LIMB[x * 3 + 1] * k) >> 15);
+          FB[i * 3 + 2] = tone((LIMB[x * 3 + 2] * k) >> 15);
+        } else {
+          FB[i * 3] = 0;
+          FB[i * 3 + 1] = 0;
+          FB[i * 3 + 2] = 0;
+        }
         continue;
       }
-      const gx = x >> 2;
       const fx = x & 3;
-      const b0 = gx * CH;
-      const b1 = b0 + CH;
-      const ch = (c) => rowA[b0 + c] + (((rowA[b1 + c] - rowA[b0 + c]) * fx) >> 2);
-      const q = ch(0);
-      const G = ch(1);
-      const Lm = ch(2);
-      const dr = ch(3);
-      const dg = ch(4);
-      const db = ch(5);
-      const gust = ch(12);
-      const ca = ch(13);
+      const b0 = (x >> 2) * CH;
+      const q = rowA[b0] + ((rowD[b0] * fx) >> 2);
+      const G = rowA[b0 + 1] + ((rowD[b0 + 1] * fx) >> 2);
+      const gust = rowA[b0 + 9] + ((rowD[b0 + 9] * fx) >> 2);
+      const ca = rowA[b0 + 10] + ((rowD[b0 + 10] * fx) >> 2);
+      const Lm = rowA[b0 + 2];
+      const dr = rowA[b0 + 3];
+      const dg = rowA[b0 + 4];
+      const db = rowA[b0 + 5];
       const uw = U + udv;
       const vw = VT[i] + scv;
-      // cat's paws: patches of rougher and calmer water tens of km across
-      let s = (gust * (160 + ((tex(T, uw * 8, vw * 8) * 3) >> 2))) >> 8;
-      // the slicks: the currents draw the films out along the isolines of a stretched field, so calm ribbons
-      // lie along them and rough rips between, gathered only where the field stands high
-      if (ds > 0) {
-        const nb = tex(T, uw * 6 + vw * 3, vw * 2 - uw);
-        const na = tex(T, uw * 10 + vw * 4, (vw * 3 - uw) >> 1);
-        const f = na + ((nb - 128) >> 1);
-        const sl = (f * slickN) & 255;
-        const d = sl < 128 ? 128 - sl : sl - 128; // distance to the isoline, 0..128
-        let calm = (cw - d) * 8;
-        calm = calm < 0 ? 0 : calm > 256 ? 256 : calm;
-        let rough = (d - 128 + rw) * 8;
-        rough = rough < 0 ? 0 : rough > 256 ? 256 : rough;
-        // whole fields of film where the field stands highest, and the ribbons only near them
-        let film = (nb - fthr) * 6;
-        film = film < 0 ? 0 : film > 256 ? 256 : film;
-        let gate = (nb - fthr + 64) * 4;
-        gate = gate < 0 ? 0 : gate > 256 ? 256 : gate;
-        gate = (gate * ds) >> 8;
-        calm = (calm * gate) >> 8;
-        if (film > calm) calm = film;
-        // in stops of calm, Q8
-        const st8 = (calm * slickAmp - ((rough * gate) >> 8) * ripAmp) >> 8;
-        s = (s * lin(st8, 8)) >> 8;
-      }
+      // two samples: the banks and the slicks, then, from the nearest texel, the cumulus and the small calm and rough
+      const pc = texP(TC, uw * 3 + vw, vw * 3 - uw);
+      const fu = uw * 12 - vw * 7;
+      const fv = vw * 12 + uw * 7;
+      const pf = TF[(((fv >> 8) & 127) << 7) | ((fu >> 8) & 127)];
+      const nb = pc & 255;
+      const dt = pf & 255;
+      // cat's paws: patches of rougher and calmer water a few tens of km across
+      let s = (gust * (160 + ((dt * 3) >> 2))) >> 8;
+      // the slicks, fading where a row spans too much sea to hold them
+      if (ds > 0) s = (s * LT[((SLT[((nb >> 1) << 7) | (dt >> 1)] * ds) >> 8) + 256]) >> 8;
       // internal-wave trains: rough water just ahead of each crest, calm just behind
-      if (iwAmp > 0) {
+      if (anyOn) {
         for (let p = 0; p < NP; p++) {
-          if (!st.pon[p]) continue;
+          if (!ron[p]) continue;
           const du = wrapd(uw - st.pu[p]);
           const dv = wrapd(vw - st.pv[p]);
           const along = (du * st.pcx[p] + dv * st.pcy[p]) >> 14;
@@ -754,78 +817,71 @@ export function draw(display, params) {
         }
       }
       s = s < 32 ? 32 : s > 4095 ? 4095 : s;
-      // the glint: the facets tilted to mirror the Sun, s(1/s) exp(-q s) with s the calm
+      // the glint: the facets tilted to mirror the Sun, s exp(-q s) with s the calm
       let gl = 0;
-      const xq = q * s;
-      const ei = xq >> 10;
+      const ei = (q * s) >> 10;
       if (ei < 1024) {
         let sE = (s * EXPN[ei]) >> 9;
         if (sE > 65535) sE = 65535;
         gl = (G * sE) >> 14;
       }
       // whitecaps where the gusts run hard
-      let fw = 0;
       if (foam > 0) {
-        fw = ((gust - 200) * foam) >> 8;
-        if (fw < 0) fw = 0;
+        const fw = ((gust - 200) * foam) >> 8;
+        if (fw > 0) gl += (fw * Lm) >> 8;
       }
-      let r = ((gl * dr) >> 12) + ((((fw * Lm) >> 8) * dr) >> 12);
-      let gg = ((gl * dg) >> 12) + ((((fw * Lm) >> 8) * dg) >> 12);
-      let bb = ((gl * db) >> 12) + ((((fw * Lm) >> 8) * db) >> 12);
       // the banks: sand a few metres down shows turquoise through the water, paler where shallower,
       // with tidal bars along the isolines
+      let br = 0;
+      let bg = 0;
+      let bbl = 0;
       if (db8 > 0) {
-        const B = tex(T, uw * 3 + vw, vw * 3 - uw);
-        const e = B - bthr;
+        const e = (pc >>> 16) - bthr;
         if (e > -8) {
           let edge = (e + 8) * 10;
           edge = edge > 256 ? 256 : edge;
           edge = (edge * db8) >> 8;
           let sand = (e - 20) * 4;
           sand = sand < 0 ? 0 : sand > 256 ? 256 : sand;
-          if (ds > 0) {
-            const nf = tex(T, uw * 12 + vw * 5, (vw * 5 - uw * 2) >> 1);
-            const sl = ((nf + e) * 3) & 255;
+          if (ds > 0 && e > 0) {
+            const sl = ((dt + e) * 3) & 255;
             const d = sl < 128 ? 128 - sl : sl - 128;
             let bar = (36 - d) * 8;
             bar = bar < 0 ? 0 : bar > 256 ? 256 : bar;
-            bar = (((bar * ds) >> 8) * (e > 48 ? 256 : e > 0 ? e * 5 : 0)) >> 8;
+            bar = (((bar * ds) >> 8) * (e > 48 ? 256 : e * 5)) >> 8;
             sand = sand + ((bar * (256 - sand)) >> 8);
           }
           // the bottom's light: sunlight down and back, Q8 of the light on a white ground
-          const ar = 12 + ((sand * 220) >> 8);
-          const ag = 170 + ((sand * 170) >> 8);
-          const ab = 190 + ((sand * 100) >> 8);
           const lb = (Lm * edge) >> 8;
-          r += (((lb * dr) >> 12) * ar) >> 8;
-          gg += (((lb * dg) >> 12) * ag) >> 8;
-          bb += (((lb * db) >> 12) * ab) >> 8;
+          br = (lb * (12 + ((sand * 220) >> 8))) >> 8;
+          bg = (lb * (170 + ((sand * 170) >> 8))) >> 8;
+          bbl = (lb * (190 + ((sand * 100) >> 8))) >> 8;
         }
       }
+      let r = ((gl * dr) >> 12) + ((br * dr) >> 12);
+      let gg = ((gl * dg) >> 12) + ((bg * dg) >> 12);
+      let bb = ((gl * db) >> 12) + ((bbl * db) >> 12);
       // cumulus and their shadows
       let cl = 0;
-      let sh = 0;
       const thr = cthr - ((ca - 128) >> 1);
       if (thr < 250) {
-        const cu = uw * 12 - vw * 7;
-        const cv = vw * 12 + uw * 7;
-        let c1 = tex(st.NT2, cu, cv);
+        let c1 = pf >>> 16;
         c1 = 128 + (((c1 - 128) * dw) >> 8);
         cl = (c1 - thr) * 6;
         cl = cl < 0 ? 0 : cl > 256 ? 256 : cl;
-        let c2 = tex(st.NT2, cu + shu * 12 - shv * 7, cv + shv * 12 + shu * 7);
+        let c2 = TF[((((fv + sfv) >> 8) & 127) << 7) | (((fu + sfu) >> 8) & 127)] >>> 16;
         c2 = 128 + (((c2 - 128) * dw) >> 8);
-        sh = (c2 - thr) * 6;
+        let sh = (c2 - thr) * 6;
         sh = sh < 0 ? 0 : sh > 200 ? 200 : sh;
+        if (sh > 0) {
+          r = (r * (256 - sh)) >> 8;
+          gg = (gg * (256 - sh)) >> 8;
+          bb = (bb * (256 - sh)) >> 8;
+        }
       }
-      if (sh > 0) {
-        r = (r * (256 - sh)) >> 8;
-        gg = (gg * (256 - sh)) >> 8;
-        bb = (bb * (256 - sh)) >> 8;
-      }
-      r += ch(6);
-      gg += ch(7);
-      bb += ch(8);
+      r += rowA[b0 + 6];
+      gg += rowA[b0 + 7];
+      bb += rowA[b0 + 8];
       if (cl > 0) {
         const lit = Lm * 4 + ((Lm * (cl > 160 ? 160 : cl)) >> 6);
         const cr = ((lit * dr) >> 12) + 60;
@@ -835,10 +891,14 @@ export function draw(display, params) {
         gg = (gg * (256 - cl) + cg * cl) >> 8;
         bb = (bb * (256 - cl) + cb * cl) >> 8;
       }
-      r += ch(9);
-      gg += ch(10);
-      bb += ch(11);
-      display.setPixel(x, y, tone(r), tone(gg), tone(bb));
+      FB[i * 3] = tone(r);
+      FB[i * 3 + 1] = tone(gg);
+      FB[i * 3 + 2] = tone(bb);
     }
   }
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 3;
+      display.setPixel(x, y, FB[i], FB[i + 1], FB[i + 2]);
+    }
 }
