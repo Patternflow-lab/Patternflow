@@ -1,20 +1,20 @@
 // ===== Patternflow pattern =====
 // Title:   String of Pearls
 // Family:  impactscar
-// Idea:    A pale banded gas giant hangs gibbous over the dark horizon of one of its moons while a comet broken into a line of fragments falls on it: the pearls slide down the sky one by one and slip behind the night limb, a flash peeks over the edge, a plume climbs out of the planet's shadow into sunlight and falls back, and the fall paints a dark crescent round a black core that rotates into view with a ring spreading round it, then the winds of each latitude drag the scars apart into a dark belt that fades over minutes.
+// Idea:    A pale banded gas giant hangs gibbous over the hills of one of its moons while a comet broken into a line of fragments falls on it: the pearls slide down the sky one after another and slip behind the night limb, a flash peeks over the edge, a plume climbs glowing out of the planet's shadow into sunlight and falls back as thinning dust, and each fall paints a dark crescent round a black core that the turn carries into view with a ring spreading round it, until the train has left a string of dark beads along one latitude that the winds drag apart and that fades over minutes.
 // Author:  patternflow-lab
 // Date:    2026-12-11
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: the impacts of comet Shoemaker-Levy 9 on Jupiter in July 1994, its 21 fragments in a line the press called the string of pearls, the plumes Hubble saw rise about 3000 km over the limb from impacts just behind the dawn limb, the dark sites with their crescent of fallen ejecta and the rings spreading from the largest, and the winds that sheared the sites into a dark belt at 44 degrees south over the following weeks (all from memory and not checked); the planet is invented, a Jupiter-like giant with fewer and paler belts, no great red spot and its north pole leaning toward the camera, seen from the night side of a moon in tidally locked orbit, lit only by the planet; a day is 100 seconds, the scars fade with a time constant near 260 seconds where the real ones took weeks, the plumes rise about ten times higher against the planet than the real ones so the panel can show them, and the trains come every one to two minutes; the plume is 96 parcels thrown on ballistic arcs in a cone leaning one way, and where they land is what darkens, so the crescent comes from the lean; original, pattern round 414
+// Lineage: the impacts of comet Shoemaker-Levy 9 on Jupiter in July 1994, its 21 fragments in a line the press called the string of pearls, the plumes Hubble saw rise about 3000 km over the limb from impacts just behind it, the dark sites with their crescent of fallen ejecta and the rings spreading from the largest, and the winds that sheared the sites into a dark belt over the following weeks (all from memory and not checked); the planet is invented, a Jupiter-like giant with paler belts, dark festoons, brown barges and white ovals but no great red spot, its north pole leaning 30 degrees toward the camera, seen from the night side of a moon in tidally locked orbit; a day is 100 seconds, the scars fade with a time constant near two and a half minutes where the real ones took weeks, the plumes rise about twenty-five times higher against the planet than the real ones so the panel can show them, and a train comes every one to three minutes; a plume is 128 parcels thrown on ballistic arcs, a third of them all round and the rest in a cone leaning one way, and the crescent is stamped where they come down on average, heaviest on the side of the lean; the Sun's place wobbles a few degrees on periods that never line up with the turn; original, pattern round 414
 // Round:   414
 // ===============================
 // @matrix 64x128
 // @knobs Fragments=-1..1, Phase=0..4, Horizon=0..1, Latitude=0..1
 //
-// Knob 1: Fragments. How many pieces the comet broke into. At -1 it is one body that throws up a towering plume and leaves one great scar; at 0 eleven pieces of mixed size fall a few seconds apart and leave a string of dark beads along one latitude; at 1 twenty-one small pieces stud the belt with small spots.
-// Knob 2: Phase. Where the moon is on its orbit, so where the Sun stands. At 0 the planet is nearly full and the plumes stand lit over the edge; at 2, where it opens, it is gibbous with the night side on the left where the pieces fall; at 4 it is half lit and the scars cross the terminator into the dark.
-// Knob 3: Shear. How strong the zonal jets are against the planet's turn. At -1 the air turns almost as one and the scars stay round crescents for minutes; at 0 each scar leans and stretches within a turn or two; at 1 the jets tear them into long streaks that close into a belt.
-// Knob 4: Latitude. Where the train strikes, from 52 degrees north at 0 to 28 degrees south at 1; at the opening the pieces fall near 47 degrees north, the plumes rise over the upper left limb and the belt forms in the bright zone there.
+// Knob 1: Fragments. How many pieces the comet broke into. At -1 it is one body that throws up a towering plume and leaves one great scar; at 0 eleven pieces fall several seconds apart over a minute or two and leave a string of dark beads along one latitude; at 1 twenty-one small pieces keep three or four plumes in the air at once and the beads close into a chain.
+// Knob 2: Phase. Where the moon is on its orbit, so where the Sun stands. At 0 the planet is nearly full and the plumes stand lit over the edge; at 2, where it opens, it is gibbous with the night side on the left where the pieces fall; at 4 it is half lit and the beads cross the terminator into the dark.
+// Knob 3: Horizon. Where on the moon you stand. At 0 the hills lie low under the planet; turning up, a nearer and more rugged ridge rises until at 1 it hides the planet's lower half and only the north, the belt and the plumes stand over it.
+// Knob 4: Latitude. Where the train strikes, from 40 degrees north at 0 to 30 degrees south at 1; at the opening the pieces fall near 36 degrees north, where the leaning pole shows the beads face on and the plumes rise over the upper left limb; further south the beads crowd toward the lower limb and the plumes rise into the planet's shadow.
 
 const W = 64;
 const H = 128;
@@ -23,7 +23,7 @@ const CY8 = 15872; // y 62 LEDs, Q8
 const R8 = 7168; // radius 28 LEDs, Q8
 const RR8 = 51380224; // R8 squared
 const NR = 128; // rows of the scar map, south to north, 1.4 degrees each
-const NPAR = 96; // parcels in a plume
+const NPAR = 128; // parcels in a plume
 const NPL = 4; // plumes at once
 const NFR = 24; // fragments in a train at most
 const NRG = 6; // spreading rings at once
@@ -168,7 +168,7 @@ const HUE = new Int32Array(NR); // 0 tropical, 2 temperate, 5 polar, the steps b
 const TF = new Int32Array(NR); // texture: how many times round the turn
 const TPH = new Int32Array(NR);
 const TAMP = new Int32Array(NR);
-const WIND = new Int32Array(NR); // the jet against the turn, per ms in 2^32 a turn, at Shear 0
+const WIND = new Int32Array(NR); // the jet against the turn, per ms in 2^32 a turn
 // albedo knots: row, level (belts low, zones high)
 const BK = [0, 10, 21, 12, 28, 19, 34, 12, 40, 22, 46, 14, 52, 25, 58, 15, 64, 28, 69, 12, 75, 24, 80, 15, 85, 23, 90, 14, 97, 22, 103, 15, 109, 13, 127, 9];
 // value noise along a row, 1024 steps, two octaves
@@ -216,13 +216,52 @@ const N1 = new Uint8Array(1024);
   }
 })();
 
+// the planet's own weather, riding each row's drift with the scars: dark festoons on the edge of the equatorial
+// zone, brown barges in the north belt, white ovals north and south; albedo steps added to the band, by row and column
+const FEAT = new Int8Array(NR * 256);
+(function () {
+  // row, how many, radius in rows and in columns (Q4), lean in columns a row (Q4), albedo step
+  const KIND = [
+    [67, 7, 24, 64, 32, -16],
+    [80, 3, 22, 112, 0, -14],
+    [97, 3, 34, 64, 0, 13],
+    [52, 2, 30, 64, 0, 12],
+    [40, 1, 40, 96, 0, 6],
+  ];
+  for (let k = 0; k < KIND.length; k++) {
+    const [r0, n, rr, rc, lean, A] = KIND[k];
+    const sgn = A < 0 ? -1 : 1;
+    const amp = A < 0 ? -A : A;
+    for (let j = 0; j < n; j++) {
+      const c0 = Math.floor((j * 256) / n) + (hash(k, j, 31) % 24);
+      const R = (rr * 5) >> 5;
+      const C = ((rc * 5) >> 5) + ((lean * R) >> 4);
+      for (let dr = -R; dr <= R; dr++) {
+        const r = r0 + dr;
+        if (r < 0 || r >= NR) continue;
+        for (let dc = -C; dc <= C; dc++) {
+          const u = dr * 16;
+          const w = dc * 16 - lean * dr;
+          const q = Math.floor((u * u * 256) / (rr * rr)) + Math.floor((w * w * 256) / (rc * rc));
+          const i = (q * 32) >> 8;
+          if (i >= 256) continue;
+          const o = r * 256 + ((c0 + dc) & 255);
+          let v = FEAT[o] + sgn * ((amp * EX[i]) >> 16);
+          v = v < -40 ? -40 : v > 40 ? 40 : v;
+          FEAT[o] = v;
+        }
+      }
+    }
+  }
+})();
+
 // colour: [hue][albedo][scar] packed r | g << 8 | b << 16
 const PAL = new Int32Array(6 * 32 * 16);
 (function () {
   const HA = [
-    [160, 112, 84, 206, 172, 138, 240, 232, 212],
-    [150, 120, 98, 200, 178, 152, 236, 230, 216],
-    [112, 112, 120, 160, 160, 166, 204, 204, 208],
+    [124, 80, 56, 204, 168, 132, 240, 232, 212],
+    [118, 90, 70, 198, 176, 150, 236, 230, 216],
+    [88, 90, 100, 158, 158, 166, 204, 204, 208],
   ];
   // six sets: tropical, between, temperate, and three steps to the grey pole
   const HC = [];
@@ -276,9 +315,9 @@ for (let i = 0; i < 800; i++) {
   GLC[i] = (255 * EX[Math.min(255, i * 5)]) >> 16;
   GLH[i] = (130 * EX[Math.min(255, (i * 455) >> 10)]) >> 16;
 }
-// a hot parcel's glow by its age in steps of 16 ms, Q8
-const HOT = new Int32Array(101);
-for (let i = 0; i <= 100; i++) HOT[i] = (256 * (100 - i) * (100 - i)) / 10000 | 0;
+// a hot parcel's glow by its age in steps of 64 ms, Q8: it cools over 4.8 s
+const HOT = new Int32Array(76);
+for (let i = 0; i < 75; i++) HOT[i] = (256 * (75 - i) * (75 - i)) / 5625 | 0;
 // the moon's ground: the horizon by column, a rock texture, the light falling off below the horizon
 const HR = new Int32Array(W); // its relief, rows above (negative) or below the mean, Q4
 const HL = new Int32Array(W); // the ridge this frame
@@ -384,7 +423,7 @@ function newState() {
     roti: new Int32Array(NR),
     fz: 0, frow: 0, fpass: 0,
     // the train
-    trOn: 0, nfr: 0, nextTrain: 0, psi0: 0, dinx: 0, diny: 0, dinz: 0,
+    trOn: 0, nfr: 0, nextTrain: 0, tc0: 0, psi0: 0, dinx: 0, diny: 0, dinz: 0,
     ft: new Uint32Array(NFR), fs: new Int32Array(NFR), flat: new Int32Array(NFR), frow2: new Int32Array(NFR),
     flam: new Int32Array(NFR), fnx: new Int32Array(NFR), fny: new Int32Array(NFR), fnz: new Int32Array(NFR),
     fd: new Uint8Array(NFR),
@@ -417,11 +456,12 @@ export function setup(params) {
   st.built = true;
 }
 
-// a train of pieces, the first to strike 40 s after tc
+// a train of pieces, the first to strike 14 s after tc
 function makeTrain(st, tc, k1, k4) {
   let n = 1 + (((k1 + 4096) * 10) >> 12);
   n = n < 1 ? 1 : n > 21 ? 21 : n;
   const base = SZN[n];
+  const gap = Math.floor((60000 + (rnd() % 60000)) / n); // the train takes one to two minutes, however many pieces
   const lat0 = 29127 - ((k4 * 50972) >> 12) + ((rnd() & 1023) - 512) * 5;
   st.psi0 = rnd() & 262143;
   st.dinx = -1167 + ((rnd() & 255) - 128) * 2;
@@ -429,10 +469,11 @@ function makeTrain(st, tc, k1, k4) {
   st.dinz = 3277;
   st.nfr = n;
   st.trOn = 1;
-  let t = (tc + 40000) >>> 0;
+  st.tc0 = tc;
+  let t = (tc + 14000) >>> 0;
   const nv = st.nv;
   for (let j = 0; j < n; j++) {
-    if (j > 0) t = (t + 6000 + (rnd() % 6000)) >>> 0;
+    if (j > 0) t = (t + ((gap * (180 + (((rnd() & 255) * 152) >> 8))) >> 8)) >>> 0;
     st.ft[j] = t;
     st.fs[j] = (base * (154 + (((rnd() & 255) * 205) >> 8))) >> 8;
     let phi = lat0 + ((rnd() & 255) - 128) * 6;
@@ -530,19 +571,19 @@ function impact(st, j, t) {
   st.ppsi[p] = st.psi0;
   st.pst[p] = 0;
   const sq = isqrt(size * 256);
-  const vv = (57570 * sq) >> 8;
-  const vh = (9500 * sq) >> 8;
+  const vv = (86355 * sq) >> 8;
+  const vh = (24000 * sq) >> 8;
   let pend = 0;
   for (let k = 0; k < NPAR; k++) {
     const r1 = rnd();
     const r2 = rnd();
     const r3 = rnd();
-    const ring = k < 38;
+    const ring = k < 50;
     const psi = ring ? (r1 & 262143) : st.psi0 + ((r1 & 1023) - (r2 & 1023)) * 50;
     const q = p * NPAR + k;
     st.qcs[q] = cosA(psi) >> 2;
     st.qsn[q] = sinA(psi) >> 2;
-    st.qvv[q] = (vv * (ring ? 200 + (((r3 & 255) * 56) >> 8) : 140 + (((r3 & 255) * 116) >> 8))) >> 8;
+    st.qvv[q] = (vv * (ring ? 70 + (((r3 & 255) * 186) >> 8) : 90 + (((r3 & 255) * 166) >> 8))) >> 8;
     st.qvh[q] = (vh * (ring ? 40 + (((r3 >>> 8) & 255) >> 1) : 77 + ((r3 >>> 8) & 255))) >> 8;
     st.qland[q] = Math.floor((2 * st.qvv[q]) / G20);
     if (st.qland[q] > pend) pend = st.qland[q];
@@ -608,7 +649,7 @@ function sweepRow(st, r) {
     const dn = rd === r ? tmp[c] : scar[rd * 256 + ((c + sd) & 255)];
     const h = hash(c, r, st.fpass);
     let v = (tmp[(c - 1) & 255] + 28 * tmp[c] + tmp[(c + 1) & 255] + up + dn + (h & 31)) >> 5;
-    v -= (v * 6 + ((h >>> 8) & 255)) >> 8;
+    v -= (v * 7 + ((h >>> 8) & 255)) >> 8;
     v = v < 0 ? 0 : v;
     scar[base + c] = v;
     any |= v;
@@ -633,7 +674,7 @@ function advance(st, ms, k1, k4) {
     }
     if (!left) {
       st.trOn = 0;
-      st.nextTrain = (t + 8000 + (rnd() % 40000)) >>> 0;
+      st.nextTrain = (t + 2000 + (rnd() % 28000)) >>> 0;
     }
   }
   // plumes: when the plume has fallen back the crescent goes down, and the plume ends when its last parcel lands
@@ -682,20 +723,19 @@ export function update(dt, input, params) {
     st.k4s = t4;
     // the minutes before the opening, so the belt is there; the train that is falling at the opening comes last
     const now0 = st.tms;
-    st.tms = (now0 - 420000) >>> 0;
+    st.tms = (now0 - 600000) >>> 0;
     st.nextTrain = (st.tms + 2000) >>> 0;
     while (((now0 - st.tms) | 0) > 42000) advance(st, 100, t1, t4);
     for (let j = 0; j < st.nfr; j++) st.fd[j] = 1;
     st.trOn = 0;
-    makeTrain(st, (now0 - 76000) >>> 0, t1, t4);
+    makeTrain(st, (now0 - 50000) >>> 0, t1, t4);
     let js = st.nfr - 1;
     for (let j = 0; j < st.nfr; j++)
       if (((st.ft[j] - (now0 - 3000)) | 0) >= 0) {
         js = j;
         break;
       }
-    // one body alone: its scar has turned into view; a train: the last pieces are still falling
-    const sh = ((st.nfr > 1 ? now0 - 800 : now0 - 27000) - st.ft[js]) | 0;
+    const sh = (now0 - 800 - st.ft[js]) | 0;
     for (let j = 0; j < st.nfr; j++) st.ft[j] = (st.ft[j] + sh) >>> 0;
     while (((now0 - st.tms) | 0) > 0) advance(st, 100, t1, t4);
   } else {
@@ -705,13 +745,13 @@ export function update(dt, input, params) {
     st.k4s += (((t4 - st.k4s) * ms) / 300) | 0;
     advance(st, ms, st.k1s, st.k4s);
   }
-  st.lift = (st.k3s * 50) >> 12;
+  st.lift = (st.k3s * 62) >> 12;
   const t = st.tms;
   // the Sun: the knob's phase, wandering a few degrees on slow sines
   let al = 7282 + ((st.k2s * 14564) >> 10);
-  al += (SIN[Math.floor(((t % 83000) * 1024) / 83000)] * 3641) >> 14;
-  al += (SIN[Math.floor(((t % 137000) * 1024) / 137000)] * 2185) >> 14;
-  const be = 10923 + ((SIN[Math.floor(((t % 109000) * 1024) / 109000)] * 4369) >> 14);
+  al += (SIN[Math.floor(((t % 71000) * 1024) / 71000)] * 6554) >> 14;
+  al += (SIN[Math.floor(((t % 163000) * 1024) / 163000)] * 4369) >> 14;
+  const be = 10923 + ((SIN[Math.floor(((t % 200000) * 1024) / 200000)] * 7282) >> 14);
   const sa = sinA(al);
   const ca = cosA(al);
   st.sx = (sa * cosA(be)) >> 16;
@@ -794,8 +834,11 @@ export function draw(display, params) {
     const nx = (na * E1X + nb * E2X + cp * PX) >> 12;
     const ny = (na * E1Y + nb * E2Y + cp * PY) >> 12;
     const nz = (na * E1Z + cp * PZ) >> 12;
-    const wt = (st.psz[p] * 30) >> 8;
-    const hot = age < 1600 ? HOT[age >> 4] : 0;
+    // the dust thins as the plume spreads: down to two fifths by the time the last of it lands
+    const wt = (((st.psz[p] * 70) >> 8) * (256 - Math.floor((a8 * 154) / st.pend[p]))) >> 8;
+    const hot = age < 4800 ? HOT[age >> 6] : 0;
+    const hg = 50 + ((hot * 140) >> 8);
+    const hb = 10 + ((hot * 60) >> 8);
     for (let k = 0; k < NPAR; k++) {
       const q = p * NPAR + k;
       if (a8 >= st.qland[q]) continue;
@@ -825,11 +868,22 @@ export function draw(display, params) {
       if (hot) {
         const hw = (wt * hot) >> 8;
         r += hw;
-        g += (hw * 110) >> 8;
-        b += (hw * 34) >> 8;
+        g += (hw * hg) >> 8;
+        b += (hw * hb) >> 8;
       }
       if (!r && !g && !b) continue;
-      splat(st, CX8 + Px, CY8 - Py, r, g, b, Pz < 0);
+      // a soft parcel: two by two, and a third of it a little way round
+      const x8 = CX8 + Px;
+      const y8 = CY8 - Py;
+      const bh = Pz < 0;
+      splat(st, x8, y8, r, g, b, bh);
+      const r3 = (r * 85) >> 8;
+      const g3 = (g * 85) >> 8;
+      const b3 = (b * 85) >> 8;
+      splat(st, x8 - 170, y8, r3, g3, b3, bh);
+      splat(st, x8 + 170, y8, r3, g3, b3, bh);
+      splat(st, x8, y8 - 170, r3, g3, b3, bh);
+      splat(st, x8, y8 + 170, r3, g3, b3, bh);
     }
   }
   // flashes: the fireball rising over the limb
@@ -884,7 +938,9 @@ export function draw(display, params) {
       const dist = DROP[tau >> 7];
       const Px = ((R8 * st.fnx[j]) >> 12) - ((dist * st.dinx) >> 12);
       const Py = ((R8 * st.fny[j]) >> 12) - ((dist * st.diny) >> 12);
-      const fade = tau > 22000 ? ((30000 - tau) * 256) / 8000 | 0 : 256;
+      let fade = tau > 22000 ? ((30000 - tau) * 256) / 8000 | 0 : 256;
+      const born = (t - st.tc0) >>> 0;
+      if (born < 3000) fade = (fade * ((born * 87) >> 10)) >> 8;
       const pb = (((st.fs[j] * 120) >> 8) * fade) >> 8;
       const x8 = CX8 + Px;
       const y8 = CY8 - Py;
@@ -997,7 +1053,7 @@ export function draw(display, params) {
             if (qq < 256) d += (RR[o + 4] * (256 - qq)) >> 8;
           }
           d = d > 255 ? 15 : d >> 4;
-          let a = BAND[row] + (((N1[((col * TF[row]) * 4 + TPH[row]) & 1023] - 128) * TAMP[row]) >> 7);
+          let a = BAND[row] + FEAT[row * 256 + col] + (((N1[((col * TF[row]) * 4 + TPH[row]) & 1023] - 128) * TAMP[row]) >> 7);
           a = a < 0 ? 0 : a > 31 ? 31 : a;
           const c = PAL[(HUE[row] * 32 + a) * 16 + d];
           r = ((c & 255) * L) >> 8;
