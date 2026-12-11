@@ -744,10 +744,12 @@ void draw() {
         const int f = FRT[dl];
         if (f > 0) tau += (((f * FLT[s >> 4]) >> 8) * fAmp * 150) >> 16;
       }
+      // toward the limb the slant path through the haze washes the markings out
+      const int zi = Z >> 4;
+      if (zi < 96) tau = 128 + (((tau - 128) * (64 + 2 * zi)) >> 8);
       int tq = (tau * opac) >> 8;
       tq = tq < 14 ? 14 : tq > 255 ? 255 : tq;
       // the two lights
-      const int zi = Z >> 4;
       int mi = a >> 4;
       mi = mi < -256 ? -256 : mi > 256 ? 256 : mi;
       mi += 256;
