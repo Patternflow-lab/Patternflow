@@ -709,6 +709,8 @@ export function update(dt, input, params) {
 
   // the layers' radius round the limb, sixteenths
   const lc = 4096 + ((st.k3s * (st.k3s < 0 ? 3500 : 2048)) >> 12); // Q12 contrast
+  // the layers hold as much haze as the air does: a quarter at 0, as much at 2, 1.75 times at 4 (Q8)
+  const hzf = 64 + ((st.k2s * 96) >> 10);
   // the wind piles the upper layers on the side it blows toward: by 0 at -1, 1.5 LEDs at the top at 0, 3 at 1
   const tilt = ((st.k4s + 4096) * 48) >> 13;
   // and gathers the haze into patches: 0.3 of the patchiness in a calm, 1.8 at 1 (Q7)
@@ -719,7 +721,7 @@ export function update(dt, input, params) {
     if (st.lon[i] === 0) continue;
     st.ACT[n] = i;
     const hL16 = st.lh[i] >> 12;
-    st.AMP[n] = (((st.la[i] * st.lf[i]) >> 8) * lc) >> 12;
+    st.AMP[n] = (((((st.la[i] * st.lf[i]) >> 8) * lc) >> 12) * hzf) >> 8;
     let fo = 256;
     if (hL16 < 40) fo = hL16 <= 16 ? 0 : Math.floor(((hL16 - 16) * 256) / 24);
     st.AMP[n] = Math.floor((st.AMP[n] * fo) / 256);

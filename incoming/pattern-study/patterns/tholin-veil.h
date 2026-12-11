@@ -730,6 +730,8 @@ static void advance(float dt) {
 
   // the layers' radius round the limb, sixteenths
   const int lc = 4096 + ((k3s * (k3s < 0 ? 3500 : 2048)) >> 12);
+  // the layers hold as much haze as the air does
+  const int hzf = 64 + ((k2s * 96) >> 10);
   // the wind piles the upper layers on the side it blows toward
   const int tilt = ((k4s + 4096) * 48) >> 13;
   // and gathers the haze into patches
@@ -739,7 +741,7 @@ static void advance(float dt) {
   for (int i = 0; i < NL; i++) {
     if (lon[i] == 0) continue;
     const int hL16 = lh[i] >> 12;
-    int amp = (((la[i] * lf[i]) >> 8) * lc) >> 12;
+    int amp = (((((la[i] * lf[i]) >> 8) * lc) >> 12) * hzf) >> 8;
     int fo = 256;
     if (hL16 < 40) fo = hL16 <= 16 ? 0 : ((hL16 - 16) * 256) / 24;
     amp = (amp * fo) / 256;
