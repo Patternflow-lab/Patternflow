@@ -252,7 +252,8 @@ function newState() {
     fla: 0,
     nfl: 0,
     pacc: 0, // ms toward the next cloud puff
-    wp: new Int32Array(4), // the probe's slow drifts
+    qacc: 0, // and the next plume
+    wp: new Int32Array(2), // the phases of the probe's slow wander
     // the frame
     cx: CX0,
     cy: CY0,
@@ -275,7 +276,7 @@ export function setup(params) {
   rs = (rnd32() | 1) >>> 0;
   for (let i = 0; i < 8; i++) rnd();
   st.tms = 40000 + (rnd() & 8191);
-  for (let i = 0; i < 4; i++) st.wp[i] = rnd() & 262143;
+  for (let i = 0; i < 2; i++) st.wp[i] = rnd() & 262143;
   for (let j = 0; j < NJ; j++) st.off[j] = rnd() & (TURN - 1);
   st.built = true;
 }
@@ -346,6 +347,31 @@ function puff(s) {
   }
 }
 
+// a plume of heat welling up from the planet's swollen interior, anywhere on the face: it cools at the rate the gas
+// round it does, in a second or two under the star and over several on the night side, and the jet shears it into a
+// streak as it goes
+function plume(s) {
+  const tm = s.tm;
+  const j0 = 3 + (rnd() % 26);
+  const lam = rnd() & 32767;
+  const amp = 700 + (rnd() % 1500);
+  const sl = 2 + (rnd() & 3);
+  const sj = 1 + (rnd() & 1);
+  for (let dj = -sj * 2; dj <= sj * 2; dj++) {
+    const j = j0 + dj;
+    if (j < 0 || j >= NJ) continue;
+    const c0 = (((lam << 8) - s.off[j]) & (TURN - 1)) >> 16;
+    const ej = (((dj * dj) << 8) / (sj * sj)) | 0;
+    for (let dk = -sl * 2; dk <= sl * 2; dk++) {
+      const e = ej + ((((dk * dk) << 8) / (sl * sl)) | 0);
+      if (e >= 1024) continue;
+      const i = j * NK + ((c0 + dk) & (NK - 1));
+      const v = tm[i] + ((amp * PUFF[e >> 4]) >> 12);
+      tm[i] = v > 6000 ? 6000 : v;
+    }
+  }
+}
+
 // one 16 ms tick of what leaves each point
 function tick(s, t) {
   // flicker: a slow random wander on each stream
@@ -370,12 +396,9 @@ function tick(s, t) {
 }
 
 function frame(s, t) {
-  // the probe drifts: the tilt 5 degrees either way over 67 and 101 s, up and down 1.5 LEDs over 89 s, nearer and
-  // further 3% over 113 s
+  // the probe's tilt wanders 5 degrees either way over 67 and 101 s
   const w0 = (s.wp[0] + ((Math.imul(t, 64103) >>> 14))) & 262143;
   const w1 = (s.wp[1] + ((Math.imul(t, 42523) >>> 14))) & 262143;
-  const w2 = (s.wp[2] + ((Math.imul(t, 48259) >>> 14))) & 262143;
-  const w3 = (s.wp[3] + ((Math.imul(t, 38008) >>> 14))) & 262143;
   // the tilt: -1 straight down on the orbit, 0 at 40 degrees, 1 in its plane
   const k3 = s.k3s;
   let ti = 29127 + (k3 < 0 ? (k3 * 29127) >> 12 : (k3 * 36409) >> 12);
@@ -384,10 +407,9 @@ function frame(s, t) {
   if (ti > 65536) ti = 131072 - ti;
   s.ci = c12(ti);
   s.si = s12(ti);
-  const scl = 4096 + ((s12(w3) * 123) >> 12);
-  const req = (REQ * scl) >> 12;
+  const req = REQ;
   s.cx = CX0;
-  s.cy = CY0 + ((s12(w2) * 24) >> 12);
+  s.cy = CY0;
   // the margin: the planet's level of the potential from the lobe's 4.5 down to 6.5, and the Hill radius that keeps its
   // equator the same size on the panel
   s.cc = 18432 + ((s.k1s * 8192) >> 12);
@@ -453,6 +475,7 @@ export function update(dt, input, params) {
     for (let i = 0; i < 400; i++) {
       stepMap(s, 100, s.k2s >> 2);
       if ((i & 3) === 0) puff(s);
+      if (i % 6 !== 5) plume(s);
     }
     for (let i = 0; i < 512; i++) tick(s, t);
   } else {
@@ -501,6 +524,11 @@ export function update(dt, input, params) {
   while (s.pacc >= 400) {
     s.pacc -= 400;
     puff(s);
+  }
+  s.qacc += ms;
+  while (s.qacc >= 120) {
+    s.qacc -= 120;
+    plume(s);
   }
 }
 

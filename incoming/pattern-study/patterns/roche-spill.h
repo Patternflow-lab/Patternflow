@@ -218,8 +218,8 @@ static uint32_t n1 = 0, n2 = 0;
 static uint32_t flt = 0;
 static int fld = 1, fla = 0;
 static uint32_t nfl = 0;
-static int pacc = 0;
-static int32_t WP[4];
+static int pacc = 0, qacc = 0;
+static int32_t WP[2];
 static int cx = CX0, cy = CY0, rh = 468, inv = 0, cc = 0, ci = 0, si = 0;
 static int hq = 737, sw = 4096, sb = 4096, fl = 4096;
 static int32_t RHO[H + 2];
@@ -232,6 +232,7 @@ void setup() {
   acc = 0;
   cacc = 0;
   pacc = 0;
+  qacc = 0;
   hd = 0;
   f1 = 0;
   f2 = 0;
@@ -249,7 +250,7 @@ void setup() {
   rs = esp_random() | 1u;
   for (int i = 0; i < 8; i++) rnd();
   tms = 40000u + (rnd() & 8191u);
-  for (int i = 0; i < 4; i++) WP[i] = (int32_t)(rnd() & 262143u);
+  for (int i = 0; i < 2; i++) WP[i] = (int32_t)(rnd() & 262143u);
   for (int j = 0; j < NJ; j++) OFF[j] = (int32_t)(rnd() & (uint32_t)(TURN - 1));
   built = true;
 }
@@ -308,6 +309,27 @@ static void puff() {
   }
 }
 
+static void plume() {
+  const int j0 = 3 + (int)(rnd() % 26u);
+  const int lam = (int)(rnd() & 32767u);
+  const int amp = 700 + (int)(rnd() % 1500u);
+  const int sl = 2 + (int)(rnd() & 3u);
+  const int sj = 1 + (int)(rnd() & 1u);
+  for (int dj = -sj * 2; dj <= sj * 2; dj++) {
+    const int j = j0 + dj;
+    if (j < 0 || j >= NJ) continue;
+    const int c0 = (((lam << 8) - OFF[j]) & (TURN - 1)) >> 16;
+    const int ej = ((dj * dj) << 8) / (sj * sj);
+    for (int dk = -sl * 2; dk <= sl * 2; dk++) {
+      const int e = ej + (((dk * dk) << 8) / (sl * sl));
+      if (e >= 1024) continue;
+      const int i = j * NK + ((c0 + dk) & (NK - 1));
+      const int v = TM[i] + ((amp * PUFF[e >> 4]) >> 12);
+      TM[i] = (int16_t)(v > 6000 ? 6000 : v);
+    }
+  }
+}
+
 static void tick(uint32_t t) {
   f1 += ((((int)(rnd() & 4095u)) - 2048) >> 3) - (f1 >> 5);
   f2 += ((((int)(rnd() & 4095u)) - 2048) >> 3) - (f2 >> 5);
@@ -331,8 +353,6 @@ static void tick(uint32_t t) {
 static void frame(uint32_t t) {
   const int w0 = (WP[0] + (int)((uint32_t)(t * 64103u) >> 14)) & 262143;
   const int w1 = (WP[1] + (int)((uint32_t)(t * 42523u) >> 14)) & 262143;
-  const int w2 = (WP[2] + (int)((uint32_t)(t * 48259u) >> 14)) & 262143;
-  const int w3 = (WP[3] + (int)((uint32_t)(t * 38008u) >> 14)) & 262143;
   const int k3 = k3s;
   int ti = 29127 + (k3 < 0 ? (k3 * 29127) >> 12 : (k3 * 36409) >> 12);
   ti += (s12(w0) * 2427 + s12(w1) * 1214) >> 12;
@@ -340,10 +360,9 @@ static void frame(uint32_t t) {
   if (ti > 65536) ti = 131072 - ti;
   ci = c12(ti);
   si = s12(ti);
-  const int scl = 4096 + ((s12(w3) * 123) >> 12);
-  const int req = (REQ * scl) >> 12;
+  const int req = REQ;
   cx = CX0;
-  cy = CY0 + ((s12(w2) * 24) >> 12);
+  cy = CY0;
   cc = 18432 + ((k1s * 8192) >> 12);
   rh = (req * cc) / 12288;
   inv = 268435456 / rh;
@@ -401,6 +420,7 @@ void update(float dt, const InputFrame& input) {
     for (int i = 0; i < 400; i++) {
       stepMap(100, k2s >> 2);
       if ((i & 3) == 0) puff();
+      if (i % 6 != 5) plume();
     }
     for (int i = 0; i < 512; i++) tick(t);
   } else {
@@ -447,6 +467,11 @@ void update(float dt, const InputFrame& input) {
   while (pacc >= 400) {
     pacc -= 400;
     puff();
+  }
+  qacc += ms;
+  while (qacc >= 120) {
+    qacc -= 120;
+    plume();
   }
 }
 
