@@ -4,13 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import Image from 'next/image';
 import HeroJournalLink from "@/components/journal/HeroJournalLink";
 import { captureEvent } from "@/lib/posthogEvents";
-import { CROWD_SUPPLY_URL } from "@/lib/crowdSupply";
 import { useReducedMotion } from "@/lib/hooks/useReducedMotion";
-
-// How many people have made a Patternflow, by the nearest thing to a count
-// there is: the community's membership, which tracks it closely. Rounded and
-// said as "around", because it is an estimate.
-const PEOPLE_WHO_MADE_ONE = 50;
 
 // The film. The hero plays it muted with no controls, and a click on the frame
 // opens it on YouTube in a new tab, with sound.
@@ -179,16 +173,26 @@ export default function Hero() {
       <HeroJournalLink />
       <div className="hero-copy">
         <h1>
+          <svg
+            className="hero-mark"
+            viewBox="45 90 236 220"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <rect x="45" y="90" width="110" height="220" fill="currentColor" />
+            <circle cx="209" cy="114" r="18" fill="currentColor" />
+            <circle cx="263" cy="114" r="18" fill="currentColor" />
+            <circle cx="209" cy="168" r="18" fill="currentColor" />
+            <circle cx="263" cy="168" r="18" fill="currentColor" />
+          </svg>
           <em className="wordmark">Patternflow</em>
         </h1>
-        <div className="kicker">An open-source LED synthesizer. Play light with your fingertips.</div>
-        {/* The one thing the page never said: what you actually do with it.
-            Sits above the video so it reads before the picture, not after. */}
-        <p className="hero-spec">Four knobs. The pattern answers as you turn them.</p>
+        <div className="kicker">
+          An open-source LED synthesizer.
+          <br />
+          Play light with your fingertips.
+        </div>
         <div style={{
-          /* 14, not 24: the last few pixels that put the CTA row above the
-             fold on an 820px-tall laptop. */
-          marginBottom: '14px',
           overflow: 'hidden', 
           border: '1px solid var(--pf-rule)',
           position: 'relative',
@@ -226,42 +230,6 @@ export default function Hero() {
             })}
           />
           {!reducedMotion && <HeroVideo />}
-        </div>
-        {/* L3 — the strongest line we have, per the manifesto: a description of
-            how the system works, with nothing in it to disbelieve. */}
-        <p className="lede">Every Patternflow plays every pattern we make.</p>
-        {/* The second fact, in the same voice as the first: how many have. */}
-        <p className="lede">Around {PEOPLE_WHO_MADE_ONE} people have made one so far.</p>
-        {/* Get One leads: it is the action that costs the reader something, so
-            it takes the solid weight. The note sits under it — not under both —
-            so it is unambiguous which button ships worldwide. */}
-        <div className="hero-cta-row" aria-label="Patternflow actions">
-          <a
-            className="hero-cta hero-cta-primary"
-            href={CROWD_SUPPLY_URL}
-            target="_blank"
-            rel="noopener"
-            onClick={() => captureEvent('crowd_supply_clicked', {
-              surface: 'hero',
-              destination: 'crowd_supply',
-              via: 'direct',
-            })}
-          >
-            Get One
-          </a>
-          <a
-            className="hero-cta hero-cta-secondary"
-            href="https://github.com/engmung/Patternflow"
-            target="_blank"
-            rel="noopener"
-            onClick={() => captureEvent('github_cta_clicked', {
-              surface: 'hero',
-              destination: 'github_repository',
-            })}
-          >
-            Build it — GitHub
-          </a>
-          <p className="hero-cta-note">Crowd Supply · ships worldwide</p>
         </div>
       </div>
     </section>
