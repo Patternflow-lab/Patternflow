@@ -22,9 +22,9 @@ const DUH = 293; // half an LED in Q14 of the radius: the planet is 28 LEDs in r
 const RPX8 = 224; // that radius in eighths of an LED
 const CXQ = 63; // u = (2x - CXQ) * DUH
 const CYQ = 133; // v = (CYQ - 2y) * DUH: the middle of the disc at row 66.5
-const NS = 96; // crust plates fixed on the planet
-const NR = 96; // rafts on the sea
-const RS10 = 319; // a fixed plate's reach in Q10 radians: 0.86 of the spacing of 96 on a sphere
+const NS = 72; // crust plates fixed on the planet
+const NR = 64; // rafts on the sea
+const RS10 = 368; // a fixed plate's reach in Q10 radians: 0.86 of the spacing of 72 on a sphere
 const LIFE = 76000; // a raft's drift from the hot spot to the shore, ms
 const W0SQ = 241592; // where a raft is born, 0.12 of the way out, squared (Q24)
 const NP = 8; // vents
@@ -169,10 +169,10 @@ for (let i = 0; i < 1024; i++) NIGHTW[i] = i <= 256 ? 0 : i >= 333 ? 256 : SM[((
 
 // Half the width of the melt between two plates, in eighths of an LED, by the same distance: near the
 // hot spot wider than any plate, so there is no crust; thin at the shore; a hairline past it.
-const SWK = [0, 240, 38, 240, 56, 60, 72, 22, 96, 9, 128, 4, 192, 2, 256, 1, 307, 0, 1023, 0];
+const SWK = [0, 240, 38, 240, 56, 60, 72, 16, 96, 6, 128, 3, 192, 1, 256, 0, 1023, 0];
 const SWB = new Int32Array(1024);
 for (let i = 0; i < 1024; i++) SWB[i] = knot(SWK, i);
-const RAFT = 159; // a raft's reach over the shore's distance, Q10
+const RAFT = 195; // a raft's reach over the shore's distance, Q10
 // Past a quarter turn from the hot spot the drifting rafts crowd together, since the sphere narrows:
 // a raft's reach shrinks by the square root of sin(rho)/rho, by rho (16384 half a turn) over 256, Q8
 const SRT = new Int32Array(65);
@@ -185,9 +185,9 @@ for (let i = 0; i <= 64; i++) {
   const v = ((sin16(i * 512) * 64) / (i * 201)) | 0; // Q8 after the Q14 sine over 64
   SRT[i] = v <= 0 ? 0 : isqrt(v * 256) < 96 ? 96 : isqrt(v * 256);
 }
-// the glow of a crack by the distance from its middle in eighths of an LED: full to a quarter LED, gone by 2
+// the glow of a crack by the distance from its edge in eighths of an LED: full at the edge, gone a LED in
 const GLOW = new Int32Array(64);
-for (let i = 0; i < 64; i++) GLOW[i] = i <= 1 ? 255 : i >= 11 ? 0 : 255 - ((SM[(((i - 1) * 256) / 10) | 0] * 255) >> 8);
+for (let i = 0; i < 64; i++) GLOW[i] = i <= 1 ? 255 : i >= 8 ? 0 : 255 - ((SM[(((i - 1) * 256) / 7) | 0] * 255) >> 8);
 // a crack in thick crust lies in a groove, so near the limb you see less of it: how much is lost by
 // z (Q14) over 64, and how thick the crust is by the distance from the hot spot (thin on the sea)
 const ZF = new Int32Array(257);

@@ -13,7 +13,7 @@
 // depth of the sphere, the arc cosine, the colour of heat, the heat of melt,
 // plate and crack by the distance from the hot spot, daylight by the star's
 // height, and a 64 by 64 tile of noise. The planet changes slowly, so a frame
-// works out a quarter of the 96 plates and 96 rafts, turns into the view the
+// works out a quarter of the 72 plates and 64 rafts, turns into the view the
 // ones that moved, and every fourth frame drops each site into the 4 by 4 LED
 // bins its patch could touch. draw() works out one LED of every square of four and shows the other
 // three as they last were: a fresh LED finds its point on the planet, its
@@ -45,9 +45,9 @@ constexpr int DUH = 293;      // half an LED in Q14 of the radius: the planet is
 constexpr int RPX8 = 224;     // that radius in eighths of an LED
 constexpr int CXQ = 63;       // u = (2x - CXQ) * DUH
 constexpr int CYQ = 133;      // v = (CYQ - 2y) * DUH: the middle of the disc at row 66.5
-constexpr int NS = 96;        // crust plates fixed on the planet
-constexpr int NR = 96;        // rafts on the sea
-constexpr int RS10 = 319;     // a fixed plate's reach in Q10 radians
+constexpr int NS = 72;        // crust plates fixed on the planet
+constexpr int NR = 64;        // rafts on the sea
+constexpr int RS10 = 368;     // a fixed plate's reach in Q10 radians
 constexpr int LIFE = 76000;   // a raft's drift from the hot spot to the shore, ms
 constexpr int W0SQ = 241592;  // where a raft is born, 0.12 of the way out, squared (Q24)
 constexpr int NP = 8;         // vents
@@ -57,7 +57,7 @@ constexpr int BW = 16;  // bins of 4 x 4 LEDs
 constexpr int BH = 32;
 constexpr int BCAP = 20;
 constexpr int RLIM = 18187;  // r squared (Q14) the disc and its thin glow reach: a LED and a half past the limb
-constexpr int RAFT = 159;    // a raft's reach over the shore's distance, Q10
+constexpr int RAFT = 195;    // a raft's reach over the shore's distance, Q10
 constexpr int HOT = 7464;    // the hot spot, 41 degrees east of the point under the star
 constexpr int LAT = 2913;    // you sit 16 degrees north of the equator
 constexpr int ROLL = -2185;  // and the view is rolled 12 degrees
@@ -203,7 +203,7 @@ static const int PLK[] = {0, 56, 128, 46, 205, 36, 256, 28, 300, 0, 1023, 0};
 static const int EDK[] = {0, 252, 40, 244, 128, 220, 256, 192, 284, 168, 333, 138, 435, 112, 640, 94, 1023, 82};
 // Half the width of the melt between two plates, in eighths of an LED, by the same distance: near the
 // hot spot wider than any plate, so there is no crust; thin at the shore; a hairline past it.
-static const int SWK[] = {0, 240, 38, 240, 56, 60, 72, 22, 96, 9, 128, 4, 192, 2, 256, 1, 307, 0, 1023, 0};
+static const int SWK[] = {0, 240, 38, 240, 56, 60, 72, 16, 96, 6, 128, 3, 192, 1, 256, 0, 1023, 0};
 
 #define MS_LEN(a) ((int)(sizeof(a) / sizeof((a)[0])))
 
@@ -261,8 +261,8 @@ static void buildTables() {
     const int q = isqrt(v * 256);
     SRT[i] = (int16_t)(v <= 0 ? 0 : q < 96 ? 96 : q);
   }
-  // the glow of a crack by the distance from its middle in eighths of an LED: full to a quarter LED, gone by 2
-  for (int i = 0; i < 64; i++) GLOW[i] = (uint8_t)(i <= 1 ? 255 : i >= 11 ? 0 : 255 - ((SM[((i - 1) * 256) / 10] * 255) >> 8));
+  // the glow of a crack by the distance from its edge in eighths of an LED: full at the edge, gone a LED in
+  for (int i = 0; i < 64; i++) GLOW[i] = (uint8_t)(i <= 1 ? 255 : i >= 8 ? 0 : 255 - ((SM[((i - 1) * 256) / 7] * 255) >> 8));
   // a crack in thick crust lies in a groove, so near the limb you see less of it: how much is lost by z (Q14) over 64
   for (int i = 0; i <= 256; i++) ZF[i] = (uint8_t)(i >= 128 ? 0 : 200 - ((200 * SM[i * 2]) >> 8));
   // Daylight by the cosine of the star's height (Q14, shifted up) over 32. The star is 32 degrees wide
