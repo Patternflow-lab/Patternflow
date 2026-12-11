@@ -425,7 +425,7 @@ function frame(s, t) {
   const ri = 128 + ((s.k4s * 64) >> 12);
   s.rate = (256 * EXP2[ri]) >> 12;
   // and burning from 0.6 to 1.7 times as bright
-  s.glo = (760 * EXP2[128 + ((s.k4s * 48) >> 12)]) >> 12;
+  s.glo = (900 * EXP2[128 + ((s.k4s * 48) >> 12)]) >> 12;
   // Shear again: with no wind across them the storms stand as towers seven tenths as wide
   s.wq = 2867 + (((s.k3s + 4096) * 1229) >> 13);
   // Depth again, the colour the light comes up with: a shallow flash keeps the red of hydrogen's own line, and light
@@ -497,11 +497,13 @@ function stormLevel(s, i, t) {
   if (age < 10000) g = (age * 256) / 10000;
   if (life - age < 15000) g = ((life - age) * 256) / 15000;
   const base = ((g | 0) * s.sPow[i]) >> 8;
-  // and it comes in surges, on two beats of its own, 16 to 29 s and 32 to 52 s: from a third of its strength to all
-  // of it
+  // and it comes in surges, on two beats of its own, 15 to 29 s and 32 to 52 s, from a third of its strength to all
+  // of it. The beats are not whole multiples of one rate: if they were, the whole planet's surging would come back
+  // together every 262 s, and two thirds of the way there
   const h = s.sTex[i];
   const v =
-    ((s12((t * (9 + (h & 7)) + h * 61) & 262143) * 3) >> 2) + (s12((t * (5 + ((h >> 3) & 3)) + h * 17) & 262143) >> 1);
+    ((s12((((t * (576 + (h & 511))) & 16777215) >> 6) + h * 61) * 3) >> 2) +
+    (s12((((t * (320 + ((h >> 3) & 255))) & 16777215) >> 6) + h * 17) >> 1);
   let a = v + 2800;
   if (a < 0) a = 0;
   if (a > 4096) a = 4096;

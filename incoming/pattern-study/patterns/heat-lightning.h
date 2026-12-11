@@ -388,7 +388,7 @@ static void frame(uint32_t t) {
   want = k4s < 0 ? 14 + ((k4s * 11) >> 12) : 14 + ((k4s * 6) >> 12);
   const int ri = 128 + ((k4s * 64) >> 12);
   rate = (256 * EXP2[ri]) >> 12;
-  glo = (760 * EXP2[128 + ((k4s * 48) >> 12)]) >> 12;
+  glo = (900 * EXP2[128 + ((k4s * 48) >> 12)]) >> 12;
   wq = 2867 + (((k3s + 4096) * 1229) >> 13);
   int dk = ((dep - 17) * 4096) / 75;
   if (dk < 0) dk = 0;
@@ -454,8 +454,8 @@ static int stormLevel(int i, uint32_t t) {
   const int base = (g * sPow[i]) >> 8;
   // and it comes in surges, on two beats of its own
   const int h = sTex[i];
-  const int v = ((s12((int)((t * (uint32_t)(9 + (h & 7)) + (uint32_t)(h * 61)) & 262143u)) * 3) >> 2) +
-                (s12((int)((t * (uint32_t)(5 + ((h >> 3) & 3)) + (uint32_t)(h * 17)) & 262143u)) >> 1);
+  const int v = ((s12((int)(((t * (uint32_t)(576 + (h & 511))) & 16777215u) >> 6) + h * 61) * 3) >> 2) +
+                (s12((int)(((t * (uint32_t)(320 + ((h >> 3) & 255))) & 16777215u) >> 6) + h * 17) >> 1);
   int a = v + 2800;
   if (a < 0) a = 0;
   if (a > 4096) a = 4096;
