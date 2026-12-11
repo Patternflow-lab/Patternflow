@@ -357,10 +357,10 @@ static void buildWorld() {
         const int d2 = qx * qx + qy * qy;
         if (d2 < dmin) dmin = d2;
       }
-      if (dmin < 112 * 112) {
+      if (dmin < 160 * 160) {
         const int d = isqrt(dmin);
-        const int u = SM[256 - (d * 256) / 112];
-        a -= 120 * u;
+        const int u = SM[256 - (d * 256) / 160];
+        a -= 140 * u;
         h -= 52 * u;
       }
       const int n1 = vnoise(i * 16, j * 16, 128, 16, 8, 11) - 128;

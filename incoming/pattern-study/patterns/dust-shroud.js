@@ -386,10 +386,10 @@ function buildWorld(st) {
         const d2 = qx * qx + qy * qy;
         if (d2 < dmin) dmin = d2;
       }
-      if (dmin < 112 * 112) {
+      if (dmin < 160 * 160) {
         const d = isqrt(dmin);
-        const u = SM[256 - ((d * 256) / 112 | 0)];
-        a -= 120 * u;
+        const u = SM[256 - ((d * 256) / 160 | 0)];
+        a -= 140 * u;
         h -= 52 * u;
       }
       // grain
