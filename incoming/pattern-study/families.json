@@ -896,5 +896,6 @@
   "nightstorm": { "label": "밤면의 번개", "color": "#7f7cf2" },
   "globaldust": { "label": "행성을 덮는 먼지 폭풍", "color": "#d99a4e" },
   "cloudbow": { "label": "행성 구름의 활과 글로리", "color": "#9fd8ff" },
-  "nearlamp": { "label": "가까운 등불", "color": "#c4593a" }
+  "nearlamp": { "label": "가까운 등불", "color": "#c4593a" },
+  "vortexcrystal": { "label": "극을 두른 소용돌이 고리", "color": "#6fa8c9" }
 }
