@@ -20,7 +20,7 @@ const W = 64;
 const H = 128;
 const CX = 512; // the disc's centre in sixteenths of an LED
 const CY = 1024;
-const R16 = 464; // 29 LEDs
+const R16 = 496; // 31 LEDs
 const RING16 = 56; // the haze past the limb, 3.5 LEDs
 const TW = 128; // albedo and height texture, 2.8125 degrees a texel
 const TH = 64;
@@ -28,7 +28,7 @@ const DW = 64; // the dust grid, 5.625 degrees a cell
 const DH = 32;
 const NC = DW * DH;
 const NS = 4; // storms at once
-const NDCAP = 2800;
+const NDCAP = 3100;
 const NRCAP = 800;
 const BIG = 65535;
 
@@ -217,6 +217,7 @@ const DUSTC = [234, 196, 132];
 const ICEC = [236, 242, 250];
 const HOODC = [150, 172, 214];
 const LIMBC = [96, 132, 210];
+const CLOUDC = [206, 222, 250];
 
 function newState() {
   return {
@@ -231,6 +232,7 @@ function newState() {
     ALB: new Uint8Array(TW * TH),
     HGT: new Uint8Array(TW * TH),
     BIL: new Uint8Array(TW * TH),
+    CLD: new Uint8Array(TW * TH), // water-ice clouds: the aphelion belt and the plumes off the volcanoes
     COST: new Uint8Array(NC),
     NOI: new Uint8Array(64 * 64),
     CF: new Int32Array(384), // the cost's swing with the noise, 2^((n-128)/48), Q8
@@ -299,6 +301,9 @@ function newState() {
     hoodS: 0,
     rot: 0,
     bdrift: 0,
+    cdrift: 0,
+    cldAcc: 0,
+    cloud: 0,
   };
 }
 
@@ -432,6 +437,31 @@ function buildWorld(st) {
         if (v > best) best = v;
       }
       st.BIL[j * TW + i] = best > 255 ? 255 : best;
+    }
+  }
+  // the aphelion cloud belt: streaks drawn out along the latitude lines, strongest a little north of the equator; and
+  // the plumes that trail west off the high volcanoes
+  for (let j = 0; j < TH; j++) {
+    const lat32 = -2880 + j * 90 + 45;
+    let bw = lat32 - 320;
+    bw = bw < 0 ? -bw : bw;
+    const belt = bw >= 800 ? 0 : SM[256 - ((bw * 256) / 800 | 0)];
+    for (let i = 0; i < TW; i++) {
+      const lon32 = i * 90 + 45;
+      const n = (vnoise(i * 16, j * 16, 128, 16, 32, 51) * 3 + vnoise(i * 16, j * 16, 64, 32, 64, 53) * 2) / 5 | 0;
+      let c = (n - 124) * 4;
+      if (c < 0) c = 0;
+      if (c > 190) c = 190;
+      c = (c * belt) >> 8;
+      for (let v = 0; v < 4; v++) {
+        const o = (22 + v) * 6; // Olympus and the three Tharsis summits in FEAT
+        let dl = lon32 - (FEAT[o] - 7) * 32;
+        if (dl > 5760) dl -= 11520;
+        if (dl < -5760) dl += 11520;
+        const pb = bump(dl, lat32 - FEAT[o + 1] * 32, 288, 80, 256, 0);
+        c += (pb * 200) >> 8;
+      }
+      st.CLD[j * TW + i] = c > 255 ? 255 : c;
     }
   }
   // the cost of crossing each dust cell, dear on high ground and near the poles
@@ -699,8 +729,8 @@ function spawn(st, t, kind, org) {
     st.sLift[k] = 40000 + (rnd() % 16000);
     st.sDecI[k] = Math.floor(16777216 / (40000 + (rnd() % 30000)));
   }
-  st.sRiseI[k] = Math.floor(16777216 / (kind === 2 ? 60 : 40));
-  st.sFadeI[k] = Math.floor(16777216 / 60);
+  st.sRiseI[k] = Math.floor(16777216 / (kind === 2 ? 90 : 70));
+  st.sFadeI[k] = Math.floor(16777216 / 80);
   return k;
 }
 
@@ -850,21 +880,29 @@ export function update(dt, input, params) {
   }
   const tt = st.tms;
   if (((tt - st.nextAt) | 0) >= 0) schedule(st, tt);
+  // the orbiter drifts: its latitude and the Sun's angle each on two slow waves that never meet the turn of the planet
+  const wv = (k, a) => (SIN[(Math.imul(k, tt) >>> 20) & 1023] * a) >> 14;
   // the orbiter's latitude, in quarter degrees
-  const bq = (st.k2s * 4) >> 6;
+  const bq = ((st.k2s * 4) >> 6) + wv(5742, 20) + wv(3453, 10);
   if (bq !== st.bq) bake(st, bq);
   // the season: the Sun's latitude, the caps' edges, the hoods
   const s4 = st.k4s; // Q12
   const dl = (s4 * 4588) >> 12; // up to 25.2 degrees
-  st.capN = s4 < 0 ? 10376 + ((-s4 * 546) >> 12) : 10376 + ((s4 * 4551) >> 12); // 57 degrees, 60 at -1, 82 at 1
-  st.capS = s4 < 0 ? -11833 - ((-s4 * 3641) >> 12) : -11833 + ((s4 * 1820) >> 12); // 65 degrees, 85 at -1, 55 at 1
+  st.capN = s4 < 0 ? 10376 - ((-s4 * 1274) >> 12) : 10376 + ((s4 * 4551) >> 12); // 57 degrees, 50 at -1, 82 at 1
+  st.capS = s4 < 0 ? -11833 - ((-s4 * 3641) >> 12) : -11833 + ((s4 * 3094) >> 12); // 65 degrees, 85 at -1, 48 at 1
   let hn = 819 - s4;
   st.hoodN = hn < 0 ? 0 : hn > 4096 ? 4096 : hn;
   let hs = 819 + s4;
   st.hoodS = hs < 0 ? 0 : hs > 4096 ? 4096 : hs;
+  // water-ice clouds come with aphelion, northern summer
+  const ca = s4 + 820;
+  st.cloud = ca <= 0 ? 0 : ca >= 4916 ? 256 : ((ca * 256) / 4916) | 0;
   // the Sun: 10 degrees from behind you at -1, 60 at 0, 150 at 1
   const s3 = st.k3s;
-  const alpha = s3 < 0 ? 10923 + ((s3 * 9102) >> 12) : 10923 + ((s3 * 16384) >> 12);
+  let alpha = s3 < 0 ? 10923 + ((s3 * 9102) >> 12) : 10923 + ((s3 * 16384) >> 12);
+  alpha += wv(4689, 1638) + wv(11070, 728);
+  if (alpha < 1200) alpha = 1200;
+  if (alpha > 28000) alpha = 28000;
   const sz = cos16(alpha);
   const sd = sin16(dl);
   let sy = (((sd - ((sz * st.sb) >> 14)) * 16384) / st.cb) | 0;
@@ -897,14 +935,18 @@ export function update(dt, input, params) {
   else tb = 12 + ((((k1q * k1q) >> 12) * 236) >> 12);
   const sl = (SIN[((t >> 7) * 3) & 1023] * 3 + SIN[((t >> 8) * 5 + 300) & 1023] * 2) >> 14;
   st.tauBg = tb + ((tb * sl) >> 4);
+  // perihelion, northern winter, is the dusty season
+  if (s4 < 0) st.tauBg += (-s4 * 10) >> 12;
   st.gAmp = 150 + ((k1q + 4096) * 70 >> 12);
   st.gReach = 140 + ((k1q + 4096) * 116 >> 12);
   if (k1q > 3000) st.gReach += (k1q - 3000) * 8;
-  // the planet turns once in 143 seconds, east to the right; the billows drift east over it with the storm winds
-  st.rotAcc = (st.rotAcc + ms * 30035) >>> 0;
+  // the planet turns once in 251 seconds, east to the right; the billows drift east over it with the storm winds
+  st.rotAcc = (st.rotAcc + ms * 17111) >>> 0;
   st.rot = (st.rot0 - (st.rotAcc >>> 16)) & 65535;
   st.bilAcc = (st.bilAcc + ms * 9000) >>> 0;
   st.bdrift = st.bilAcc >>> 16;
+  st.cldAcc = (st.cldAcc + ms * 5000) >>> 0;
+  st.cdrift = st.cldAcc >>> 16;
   dustMap(st, tt);
 }
 
@@ -1044,13 +1086,14 @@ export function draw(display, params) {
         b = (cbv * lv) >> 16;
         // the dust: a slab that scatters the light, brighter toward the limb and forward
         let rel = (dgx * sx + dgy * sy) >> 10;
-        if (rel > 4000) rel = 4000;
-        if (rel < -4000) rel = -4000;
+        const rlim = m0 > 0 ? m0 >> 1 : 0;
+        if (rel > rlim) rel = rlim;
+        if (rel < -rlim) rel = -rlim;
         let dl = m0 - rel;
         if (dl > 0) {
           if (dl > 16384) dl = 16384;
           const gq = st.GQ[(dl >> 9) * 33 + (mu >> 9)];
-          let ds = (((gq * (256 - tr)) >> 8) * kP) >> 9;
+          let ds = (((((gq * (256 - tr)) >> 8) * kP) >> 8) * 3) >> 2;
           // fresh dust stands up in puffs, their tops brighter
           ds = (ds * (256 + ((fr * (bil - 110) * 3) >> 9))) >> 8;
           r += (DUSTC[0] * ds) >> 8;
@@ -1079,11 +1122,30 @@ export function draw(display, params) {
           if (hl > 0) {
             hl = hl > 16384 ? 256 : hl >> 6;
             const lb = 256 + ((256 - mu8 < 0 ? 0 : 256 - mu8) >> 1);
-            const a = (((hz >> 4) * hl) >> 8) * lb >> 9;
+            const a = (((hz >> 4) * hl) >> 8) * lb >> 8;
             r += (HOODC[0] * a) >> 9;
             g += (HOODC[1] * a) >> 9;
             b += (HOODC[2] * a) >> 9;
           }
+        }
+      }
+      // water-ice clouds high over everything, drifting west on the easterlies
+      if (st.cloud > 0 && m0 > -1200) {
+        const cu = (uq + st.cdrift) & 32767;
+        const c0 = cu >> 8;
+        const fc = cu & 255;
+        const c1 = (c0 + 1) & (TW - 1);
+        const CLD = st.CLD;
+        at = CLD[v0 * TW + c0] * 256 + (CLD[v0 * TW + c1] - CLD[v0 * TW + c0]) * fc;
+        ab = CLD[v1 * TW + c0] * 256 + (CLD[v1 * TW + c1] - CLD[v1 * TW + c0]) * fc;
+        let cl = (((at * 256 + (ab - at) * fv) >> 16) * st.cloud) >> 8;
+        if (cl > 0) {
+          let cm = m0 + 1200;
+          cm = cm > 13600 ? 256 : (cm * 256) / 13600 | 0;
+          cm = (cm * (st.MN1[mu8 > 256 ? 256 : mu8])) >> 8;
+          r += (((((CLOUDC[0] * cm) >> 8) - r) * cl) >> 8);
+          g += (((((CLOUDC[1] * cm) >> 8) - g) * cl) >> 8);
+          b += (((((CLOUDC[2] * cm) >> 8) - b) * cl) >> 8);
         }
       }
       if (r > 0 || g > 0 || b > 0) display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
