@@ -23,7 +23,7 @@ const CY16 = 1056;
 const RM16 = 96; // the moon's radius, 6 LEDs
 const DM16 = 896; // its orbit's radius, 56 LEDs
 const R16 = 304; // the body's radius, 19 LEDs
-const HM = 19; // haze rows of the light table above the limb, in LEDs
+const HM = 23; // haze rows of the light table above the limb, in LEDs
 const HMAX16 = HM * 16; // nothing is drawn farther out than this above the limb
 const NL = 10; // layer slots
 const NP = 4; // wave packet slots
@@ -715,6 +715,8 @@ export function update(dt, input, params) {
   const tilt = ((st.k4s + 4096) * 48) >> 13;
   // and gathers the haze into patches: 0.3 of the patchiness in a calm, 1.8 at 1 (Q7)
   const pm = 128 + ((st.k4s * (st.k4s < 0 ? 90 : 100)) >> 12);
+  // and lofts the stack, as the circulation moved Titan's detached layer: 0.84 of its height in a calm, 1.31 at 1 (Q8)
+  const lift = 256 + ((st.k4s * (st.k4s < 0 ? 40 : 80)) >> 12);
   const wdir = (cosA(st.w3 >> 10) * 200) >> 14; // a 1024 turn about the right side, 70 degrees either way
   let n = 0;
   for (let i = 0; i < NL; i++) {
@@ -743,7 +745,7 @@ export function update(dt, input, params) {
       }
       const off = (st.lx[i] * SIN[(a * 4 + 256) & 1023] + st.ly[i] * SIN[(a * 4) & 1023] + lean * SIN[(a * 4 - wdir + 256) & 1023]) >> 14;
       const rip = ((wv >> 14) * gr) >> 15;
-      st.RL[o + a] = R16 + hL16 + off + rip;
+      st.RL[o + a] = R16 + ((hL16 * lift) >> 8) + off + rip;
       // patches along the layer, and the crests of the waves a little brighter
       let m = 150 + (((((SIN[(a * 4 * m1 + q1) & 1023] * 70) >> 14) + ((SIN[(a * 4 * m2 + q2) & 1023] * 40) >> 14)) * pm) >> 7) + rip * 3;
       m = m < 24 ? 24 : m > 300 ? 300 : m;

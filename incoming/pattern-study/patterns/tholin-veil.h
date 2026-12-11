@@ -47,7 +47,7 @@ constexpr int CY16 = 1056;
 constexpr int RM16 = 96;   // the moon's radius, 6 LEDs
 constexpr int DM16 = 896;  // its orbit's radius, 56 LEDs
 constexpr int R16 = 304;   // the body's radius, 19 LEDs
-constexpr int HM = 19;     // haze rows of the light table above the limb, in LEDs
+constexpr int HM = 23;     // haze rows of the light table above the limb, in LEDs
 constexpr int HMAX16 = HM * 16;
 constexpr int NL = 10;  // layer slots
 constexpr int NP = 4;   // wave packet slots
@@ -736,6 +736,8 @@ static void advance(float dt) {
   const int tilt = ((k4s + 4096) * 48) >> 13;
   // and gathers the haze into patches
   const int pm = 128 + ((k4s * (k4s < 0 ? 90 : 100)) >> 12);
+  // and lofts the stack
+  const int lift = 256 + ((k4s * (k4s < 0 ? 40 : 80)) >> 12);
   const int wdir = (cosA(w3 >> 10) * 200) >> 14;
   int n = 0;
   for (int i = 0; i < NL; i++) {
@@ -764,7 +766,7 @@ static void advance(float dt) {
       }
       const int off = (lx[i] * SIN[(a * 4 + 256) & 1023] + ly[i] * SIN[(a * 4) & 1023] + lean * SIN[(a * 4 - wdir + 256) & 1023]) >> 14;
       const int rip = ((wv >> 14) * gr) >> 15;
-      R[a] = (int16_t)(R16 + hL16 + off + rip);
+      R[a] = (int16_t)(R16 + ((hL16 * lift) >> 8) + off + rip);
       int m = 150 + (((((SIN[(a * 4 * m1 + q1) & 1023] * 70) >> 14) + ((SIN[(a * 4 * m2 + q2) & 1023] * 40) >> 14)) * pm) >> 7) + rip * 3;
       m = m < 24 ? 24 : m > 300 ? 300 : m;
       A[a] = (int16_t)((amp * m) >> 8);
