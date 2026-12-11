@@ -266,7 +266,6 @@ void makeScreen() {
 
 void makePupil(int dq) {
   const int R = dq >> 1, Ri = (R * 85) >> 8, vw = (dq * 20) >> 8;
-  int32_t n = 0;
   int lo = N, hi = -1;
   for (int y = 0; y < N; y++)
     for (int x = 0; x < N; x++) {
@@ -284,15 +283,13 @@ void makePupil(int dq) {
       a = (((a * c1) >> 8) * c2) >> 8;
       AM[y * N + x] = (int16_t)a;
       if (a) {
-        n += a * a;
         if (y < lo) lo = y;
         if (y > hi) hi = y;
       }
     }
   rowLo = lo;
   rowHi = hi;
-  const int32_t d = n >> 8;
-  kn = 314572800 / (d > 1 ? d : 1);
+  kn = 5009;
 }
 
 inline int gustQ8() {
@@ -354,7 +351,7 @@ void setup() {
   bitrev(REV128, 128, 7);
   for (int i = 0; i < 64; i++) DREV[i] = (uint8_t)(((i & 3) << 4) | (i & 12) | (i >> 4));
   {
-    const int LO = 464, HI = 752;
+    const int LO = 440, HI = 728;
     for (int q = 0; q < 1024; q++) {
       int t = divFloor((q - LO) * 4096, HI - LO);
       t = t < 0 ? 0 : t > 4096 ? 4096 : t;

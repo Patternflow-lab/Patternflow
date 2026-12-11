@@ -13,7 +13,7 @@
 //
 // Knob 1: Seeing. How rough the air is, as the Fried length r0 in pupil samples: 16 at -1, 5 at the opening 0 and 2 at 1. At -1 each star is a dancing Airy disc with its first ring broken now and then; at 0 a bright core in a ring of a dozen speckles; at 1 a boiling cloud with no core at all.
 // Knob 2: Pair. How far apart the two stars stand: together at 0, 22 LEDs at 1, where every speckle of the gold star has a blue twin inside the same cloud, 44 at the opening 2, where the two clouds touch, and 55 at 2.5, two separate clouds that still keep their cores on the panel when the turning field lays the pair flat.
-// Knob 3: Aperture. The telescope's diameter in pupil samples at a fixed air: 12 at -1, 21 at the opening 0 and 30 at 1. A small mirror sees a few large speckles that move as one blob; a large one sees the same cloud cut into many small grains, each about 85/D LEDs wide.
+// Knob 3: Aperture. The telescope's diameter in pupil samples at a fixed air: 12 at -1, 21 at the opening 0 and 30 at 1. A small mirror sees a few large speckles that move as one blob; a large one sees the same cloud cut into many small grains, each about 85/D LEDs wide. The light grows with the mirror's area, 1.8 stops darker at -1 and 1 stop brighter at 1.
 // Knob 4: Zenith. How far down the sky the pair is, from overhead at 0 to 75 degrees at 1. Lower down the air spreads each speckle into a short vertical spectrum, blue up and red down, the seeing coarsens as the air gets thicker, and the blue end dims first.
 //
 // The picture. A pair of stars on a black sky, the line between them turning once in 358 s. The camera sits on an alt-azimuth telescope with no derotator, so the sky turns in the frame while the spider's spikes, which belong to the telescope, stay on the diagonals and the spectra stay upright. The real turn is this fast only for a star passing close to the zenith. Each star is the same image, the squared Fourier transform of the pupil field, placed at the star, a pixel of it 4/3 LED in green and scaled by wavelength (red 1.09, blue 0.92 times the green), and weighted by the star's colour, so every speckle has a red outside and a blue inside.
@@ -242,7 +242,7 @@ function makeScreen(SA, SB) {
 const TONE = new Uint8Array(1024);
 const RCP = new Int32Array(256);
 {
-  const LO = 464, HI = 752;
+  const LO = 440, HI = 728;
   for (let q = 0; q < 1024; q++) {
     let t = Math.floor(((q - LO) * 4096) / (HI - LO));
     t = t < 0 ? 0 : t > 4096 ? 4096 : t;
@@ -306,7 +306,7 @@ function newState() {
 // central obstruction and four spider vanes on the diagonals, Q8 amplitude.
 function makePupil(st, dq) {
   const R = dq >> 1, Ri = (R * 85) >> 8, vw = (dq * 20) >> 8;
-  let n = 0, lo = N, hi = -1;
+  let lo = N, hi = -1;
   for (let y = 0; y < N; y++)
     for (let x = 0; x < N; x++) {
       const u = x - 32, v = y - 32;
@@ -324,15 +324,15 @@ function makePupil(st, dq) {
       a = (((a * c1) >> 8) * c2) >> 8;
       st.AM[y * N + x] = a;
       if (a) {
-        n += a * a;
         if (y < lo) lo = y;
         if (y > hi) hi = y;
       }
     }
   st.rowLo = lo;
   st.rowHi = hi;
-  // the light the pupil lets in, to keep the frame's total the same at every aperture
-  st.kn = Math.floor(314572800 / Math.max(1, n >> 8));
+  // one scale at every aperture, so the frame's light grows with the area the
+  // pupil lets in: a third of the opening's at 12 samples, twice it at 30
+  st.kn = 5009;
 }
 
 const clampq = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
@@ -501,9 +501,9 @@ export function draw(display, params) {
   }
   for (let y = st.rowLo; y <= st.rowHi; y++) fft64(re, im, DREV[y] * N, 1);
   for (let u = ul; u <= ur; u++) fft64(re, im, (u + 32) & 63, N);
-  // the image of one star, centred, cut to its circle, the same total light
-  // at every aperture; below 16 it could not light a LED even with all six
-  // samples on it, so it is cut, and each row keeps the span that is lit
+  // the image of one star, centred, cut to its circle; below 16 it could
+  // not light a LED even with all six samples on it, so it is cut, and each
+  // row keeps the span that is lit
   const lo = st.lo, hi = st.hi, kn = st.kn;
   lo.fill(N);
   hi.fill(-1);
@@ -514,7 +514,7 @@ export function draw(display, params) {
     for (let u = ua; u <= ub; u++) {
       const p = yr + ((u + 32) & 63);
       const r = re[p], i = im[p];
-      const pw = ((r * r + i * i) >> 4) * kn; // under 2^31: |r|,|i| < 2^12 and kn falls as the pupil grows
+      const pw = ((r * r + i * i) >> 4) * kn; // under 2^31: a still 30-sample pupil peaks near |F| = 2000, 1.25e9 here
       const q = (v << 6) + u;
       let val = ((pw >> 12) * WIN[q]) >> 8;
       if (val < 16) val = 0;
