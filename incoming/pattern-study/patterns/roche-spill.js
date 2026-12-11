@@ -11,9 +11,9 @@
 // @matrix 64x128
 // @knobs Margin=0..1, Jet=0..4, Tilt=-1..1, Envelope=-1..1
 //
-// Knob 1: Margin. How far the planet sits inside its Roche lobe. At 0 it fills it to the brim, a teardrop pointed at both ends with gas pouring from both points; at a third it is an egg whose atmosphere only reaches the inner point in a thin pink funnel and the streams are threads; at 1 it sits deep inside the lobe, nearly round and quiet, with no stream at all.
+// Knob 1: Margin. How far the planet sits inside its Roche lobe. At 0 it fills it to the brim, a teardrop pointed at both ends with gas pouring from both points; at a third it is an egg whose atmosphere only reaches the inner point in a thin pink funnel and the streams are threads; at 1 it has shrunk deep inside the lobe, which stays where it was, to a round ball two thirds as wide, quiet, with no stream at all.
 // Knob 2: Jet. How fast the equatorial jet runs. At 0 there is no wind: the heat sits as a white cap on the point under the star, the night side is black but for the plumes glowing where they rose, and the clouds stay where they form; at 2 the jet laps the planet in 27 seconds, the hot spot leans onto the left limb and the plumes are drawn into streaks; at 4 it laps in 5, the heat is spread round the whole planet, dull red and orange, and everything on it is wound into spirals.
-// Knob 3: Tilt. Where the probe sits above the orbit. At -1 it looks straight down on the orbit, the streams draw a full S and the jet circles the middle of the face; at 0 it is 40 degrees down; at 1 it lies in the orbit's plane, the streams fall straight in line with the points and the jet runs up the face.
+// Knob 3: Tilt. Where the probe sits on its way round the planet. At -1 it looks straight down on the orbit, the streams draw a full S and the jet circles the middle of the face; at 0 it is 40 degrees off that; at about a half it crosses the orbit's plane, where the streams fall straight in line with the points; at 1 it looks up from 40 degrees below the plane, the S drawn the other way and the jet running the other way across the face.
 // Knob 4: Envelope. How tall the planet's atmosphere stands. At -1 the edge is sharp, the streams are fine threads and almost nothing leaves once the planet sits below the brim; at 0 a pink haze rims the limb and fills the points; at 1 the haze is a glowing cocoon, the streams are broad and even a planet well inside its lobe still leaks.
 
 const W = 64;
@@ -430,12 +430,11 @@ function frame(s, t) {
   // the probe's tilt wanders 5 degrees either way over 67 and 101 s
   const w0 = (s.wp[0] + ((Math.imul(t, 64103) >>> 14))) & 262143;
   const w1 = (s.wp[1] + ((Math.imul(t, 42523) >>> 14))) & 262143;
-  // the tilt: -1 straight down on the orbit, 0 at 40 degrees, 1 in its plane
+  // the tilt: -1 straight down on the orbit, 0 at 40 degrees, 1 at 130, under the orbit's plane and looking up
   const k3 = s.k3s;
-  let ti = 29127 + (k3 < 0 ? (k3 * 29127) >> 12 : (k3 * 36409) >> 12);
+  let ti = 29127 + (k3 < 0 ? (k3 * 29127) >> 12 : (k3 * 65536) >> 12);
   ti += (s12(w0) * 2427 + s12(w1) * 1214) >> 12;
   if (ti < 0) ti = -ti;
-  if (ti > 65536) ti = 131072 - ti;
   ti &= ~127; // in steps of a fifth of a degree, so the planet's geometry is made again only when it has moved
   s.ci = c12(ti);
   s.si = s12(ti);

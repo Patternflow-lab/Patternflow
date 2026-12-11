@@ -442,10 +442,9 @@ static void frame(uint32_t t) {
   const int w0 = (WP[0] + (int)((uint32_t)(t * 64103u) >> 14)) & 262143;
   const int w1 = (WP[1] + (int)((uint32_t)(t * 42523u) >> 14)) & 262143;
   const int k3 = k3s;
-  int ti = 29127 + (k3 < 0 ? (k3 * 29127) >> 12 : (k3 * 36409) >> 12);
+  int ti = 29127 + (k3 < 0 ? (k3 * 29127) >> 12 : (k3 * 65536) >> 12);
   ti += (s12(w0) * 2427 + s12(w1) * 1214) >> 12;
   if (ti < 0) ti = -ti;
-  if (ti > 65536) ti = 131072 - ti;
   ti &= ~127;
   ci = c12(ti);
   si = s12(ti);
