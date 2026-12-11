@@ -857,6 +857,7 @@ void update(float dt, const InputFrame& input) {
     const int rin = isqrt(ONE - ar * ar) + 250;
     const int o1 = (int)((t * 21u) >> 10);
     const int o2 = (int)((t * 13u) >> 10);
+    const int sfac = 256 + (k4s >> 4);  // none in a clear sky, twice as much under the anvil
     const int q0 = sl < 0 ? 0 : sl * 512;
     const int q1 = sl < 0 ? MS * MS : q0 + 512;
     sl = sl < 0 ? 0 : (sl + 1) & 7;
@@ -871,7 +872,8 @@ void update(float dt, const InputFrame& input) {
       if (v <= 0) continue;
       const int e = r - rin;
       if (e < 600) v = (v * e) / 600;
-      SMAP[o] = (uint8_t)(v >> 1);
+      v = (v * sfac) >> 9;
+      SMAP[o] = (uint8_t)(v > 255 ? 255 : v);
     }
   }
   // the clouds and floes laid on their maps, the cloud over the low cloud

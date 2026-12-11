@@ -14,7 +14,7 @@
 // Knob 1: Thaw. How much heat the star gives. At -1 only a pool about 20 degrees across stays open under the star and the cloud tower hides most of it; at 0 the sea reaches about 45 degrees from the substellar point; at 1 it is open more than 60 degrees out and the ice is a rim round the night side.
 // Knob 2: Phase. How far round from the star the probe looks. At 0 the star is straight behind it, the globe is full and the sea sits in the middle of the face; at 2 it is 35 degrees round, the sea sits left of centre and a thin edge of night shows on the right; at 4 it is 140 degrees round, the globe is a crescent and the thin air round it lights up into a ring.
 // Knob 3: Current. How much heat the ocean carries. At -1 it carries none and the sea is a round eye under the star; at 0 the current drags it into a lobster, a tongue running east along the equator and two claws to the west; at 1 the tongue runs most of the way to the terminator and the open water north and south of the star freezes over.
-// Knob 4: Convection. How hard the air boils over the sea. At -1 the sky is clear, the whole dark sea shows and the star glints in it; at the middle a cluster of cloud cells boils up and streams out in arms; at 1 a broad anvil hides the sea and the cells spill out over the ice.
+// Knob 4: Convection. How hard the air boils over the sea, and how much of the water it lifts comes down as low cloud over the ice. At -1 the sky is clear, the whole dark sea shows and the star glints in it; at the middle a cluster of cloud cells boils up and streams out in arms; at 1 a broad anvil hides the sea, the cells spill out over the ice and the low cloud on the ice thickens.
 
 const W = 64;
 const H = 128;
@@ -786,6 +786,7 @@ export function update(dt, input, params) {
     const rin = isqrt(ONE - ar * ar) + 250;
     const o1 = Math.imul(t, 21) >>> 10;
     const o2 = Math.imul(t, 13) >>> 10;
+    const sfac = 256 + (st.k4s >> 4); // none in a clear sky, twice as much under the anvil
     const q0 = st.sl < 0 ? 0 : st.sl * 512;
     const q1 = st.sl < 0 ? MS * MS : q0 + 512;
     st.sl = st.sl < 0 ? 0 : (st.sl + 1) & 7;
@@ -800,7 +801,8 @@ export function update(dt, input, params) {
       if (v <= 0) continue;
       const e = r - rin;
       if (e < 600) v = ((v * e) / 600) | 0;
-      smap[o] = v >> 1;
+      v = (v * sfac) >> 9;
+      smap[o] = v > 255 ? 255 : v;
     }
   }
   // the clouds and floes laid on their maps, the cloud over the low cloud
