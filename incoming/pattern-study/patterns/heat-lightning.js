@@ -350,6 +350,11 @@ function newState() {
     want: 10, // how many storms the planet keeps
     rate: 256, // and how often they flash, Q8
     glo: 520, // how bright a storm's own flicker is
+    wq: 4096, // how wide the storms stand, Q12
+    hr: 4096, // the colour the flashes come up with, Q12 gains on red, green and blue
+    hg: 4096,
+    hb: 4096,
+    gsh: 4096, // how bright the glow is for the depth and the shear, Q12
     acc: new Uint16Array(W * H),
     gb: new Uint16Array(HW * HH), // the soft light, storms and deep flashes, at half size
   };
@@ -415,10 +420,25 @@ function frame(s, t) {
   const ei = ((s.k3s + 4096) * 192) >> 13; // 0 to 192
   s.elong = EXP2[64 + ei] << 1;
   s.chain = ((s.k3s + 4096) * 205) >> 13;
-  // Storms: 5 to 27 on the whole planet, flashing half as often to twice as often
+  // Storms: 3 to 20 in view, flashing half as often to twice as often
   s.want = s.k4s < 0 ? 14 + ((s.k4s * 11) >> 12) : 14 + ((s.k4s * 6) >> 12); // 3 to 14 to 20 in view
   const ri = 128 + ((s.k4s * 64) >> 12);
   s.rate = (256 * EXP2[ri]) >> 12;
+  // and burning from 0.6 to 1.7 times as bright
+  s.glo = (760 * EXP2[128 + ((s.k4s * 48) >> 12)]) >> 12;
+  // Shear again: with no wind across them the storms stand as towers seven tenths as wide
+  s.wq = 2867 + (((s.k3s + 4096) * 1229) >> 13);
+  // Depth again, the colour the light comes up with: a shallow flash keeps the red of hydrogen's own line, and light
+  // from deep in the water cloud has lost it on the long way out, as deep water is blue
+  let dk = (((s.dep - 17) * 4096) / 75) | 0;
+  if (dk < 0) dk = 0;
+  if (dk > 4096) dk = 4096;
+  s.hr = 5940 - ((dk * 3277) >> 12);
+  s.hg = 3690 + ((dk * 200) >> 12);
+  s.hb = 3480 + ((dk * 1026) >> 12);
+  // and how much of a storm's flicker comes up as glow: less from shallow cloud, with little above it to spread it,
+  // and less from towers than from the lines shear organises, which flash more
+  s.gsh = ((3072 + (dk >> 2)) * s.wq) >> 12;
 }
 
 function freeStorm(s) {
@@ -764,7 +784,7 @@ export function draw(display, params) {
     // its half width and half length in radians (Q12), widened by the cloud the light comes up through, and their
     // reciprocals
     const wd = 4096 + s.dep * 44;
-    const aq = (((s.sA[i] * 201) >> 11) * wd) >> 12;
+    const aq = (((((s.sA[i] * 201) >> 11) * wd) >> 12) * s.wq) >> 12;
     let bq = (((s.sB[i] * 201) >> 11) * wd) >> 12;
     if (bq > 2900) bq = 2900; // two half lengths stay inside 80 degrees, short of the far side
     const ia = Math.floor(16777216 / aq);
@@ -787,7 +807,7 @@ export function draw(display, params) {
     const py = (CY - ((vy * R16) >> 12)) >> 4;
     // flickering at two rates of its own
     const fk = 3072 + ((s12((t * 787 + s.sTex[i] * 64) & 262143) + s12((t * 461 + s.sTex[i] * 16) & 262143)) >> 3);
-    const amp = (((lv * s.glo) >> 8) * fk) >> 12;
+    const amp = (((((lv * s.glo) >> 8) * fk) >> 12) * s.gsh) >> 12;
     if (amp < 8) continue;
     const tx = (s.sTex[i] & 63) - px;
     const ty = (s.sTex[i] >> 6) - py;
@@ -853,7 +873,7 @@ export function draw(display, params) {
     const amp = (pk * g) >> 12;
     if (amp < 4) continue;
     let reach = ((d * 3) >> 4) + 1;
-    if (reach > 20) reach = 20;
+    if (reach > 16) reach = 16;
     const px = (CX + ((vx * R16) >> 12)) >> 4;
     const py = (CY - ((vy * R16) >> 12)) >> 4;
     let ya = py - reach;
@@ -919,6 +939,9 @@ export function draw(display, params) {
   const sz = s.sz;
   const cb = s.cb;
   const sb = s.sb;
+  const hr = s.hr;
+  const hg = s.hg;
+  const hb = s.hb;
   // the haze's strength by how far behind the planet the star is: forward scattering
   let fw = -sz;
   if (fw < 0) fw = 0;
@@ -968,9 +991,9 @@ export function draw(display, params) {
       if (dy > 0) a = (a * (dy >= 2048 ? 0 : 2048 - dy)) >> 11;
       if (a > 0) {
         const q = (a > 1023 ? 1023 : a) * 3;
-        r += TONE[q];
-        gg += TONE[q + 1];
-        b += TONE[q + 2];
+        r += (TONE[q] * hr) >> 12;
+        gg += (TONE[q + 1] * hg) >> 12;
+        b += (TONE[q + 2] * hb) >> 12;
       }
       if (r > 0 || gg > 0 || b > 0) display.setPixel(x, y, r > 255 ? 255 : r, gg > 255 ? 255 : gg, b > 255 ? 255 : b);
     }

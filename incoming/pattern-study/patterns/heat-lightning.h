@@ -311,6 +311,7 @@ static int32_t WP[5];
 static int mx = 0, my = 0, mz = 0, msh = 4096;
 static int betaA = 0, cb = 4096, sb = 0, sx = 0, sy = 0, sz = 0;
 static int dep = 640, elong = 4096, chain = 0, want = 10, rate = 256, glo = 520;
+static int wq = 4096, hr = 4096, hg = 4096, hb = 4096, gsh = 4096;
 static uint16_t* ACC = nullptr;
 static int V3[3];
 static int B2[2];
@@ -387,6 +388,15 @@ static void frame(uint32_t t) {
   want = k4s < 0 ? 14 + ((k4s * 11) >> 12) : 14 + ((k4s * 6) >> 12);
   const int ri = 128 + ((k4s * 64) >> 12);
   rate = (256 * EXP2[ri]) >> 12;
+  glo = (760 * EXP2[128 + ((k4s * 48) >> 12)]) >> 12;
+  wq = 2867 + (((k3s + 4096) * 1229) >> 13);
+  int dk = ((dep - 17) * 4096) / 75;
+  if (dk < 0) dk = 0;
+  if (dk > 4096) dk = 4096;
+  hr = 5940 - ((dk * 3277) >> 12);
+  hg = 3690 + ((dk * 200) >> 12);
+  hb = 3480 + ((dk * 1026) >> 12);
+  gsh = ((3072 + (dk >> 2)) * wq) >> 12;
 }
 
 static int freeStorm() {
@@ -718,7 +728,7 @@ void draw() {
     const int qy = (ct * cb + scl * sb) >> 12;
     const int qz = (ct * sb - scl * cb) >> 12;
     const int wd = 4096 + dep * 44;
-    const int aq = (((sA[i] * 201) >> 11) * wd) >> 12;
+    const int aq = (((((sA[i] * 201) >> 11) * wd) >> 12) * wq) >> 12;
     int bq = (((sB[i] * 201) >> 11) * wd) >> 12;
     if (bq > 2900) bq = 2900;
     const int ia = 16777216 / aq;
@@ -740,7 +750,7 @@ void draw() {
     const int fk = 3072 + ((s12((int)((t * 787u + (uint32_t)(sTex[i] * 64)) & 262143u)) +
                             s12((int)((t * 461u + (uint32_t)(sTex[i] * 16)) & 262143u))) >>
                            3);
-    const int amp = (((lv * glo) >> 8) * fk) >> 12;
+    const int amp = (((((lv * glo) >> 8) * fk) >> 12) * gsh) >> 12;
     if (amp < 8) continue;
     const int tx = (sTex[i] & 63) - px;
     const int ty = (sTex[i] >> 6) - py;
@@ -799,7 +809,7 @@ void draw() {
     const int amp = (pk * g) >> 12;
     if (amp < 4) continue;
     int reach = ((d * 3) >> 4) + 1;
-    if (reach > 20) reach = 20;
+    if (reach > 16) reach = 16;
     const int px = (CX + ((vx * R16) >> 12)) >> 4;
     const int py = (CY - ((vy * R16) >> 12)) >> 4;
     int ya = py - reach;
@@ -901,9 +911,9 @@ void draw() {
       if (dy > 0) a = (a * (dy >= 2048 ? 0 : 2048 - dy)) >> 11;
       if (a > 0) {
         const int q = (a > 1023 ? 1023 : a) * 3;
-        r += TONE[q];
-        gg += TONE[q + 1];
-        b += TONE[q + 2];
+        r += (TONE[q] * hr) >> 12;
+        gg += (TONE[q + 1] * hg) >> 12;
+        b += (TONE[q + 2] * hb) >> 12;
       }
       if (r > 0 || gg > 0 || b > 0) PFCanvas::setPixel(x, y, r > 255 ? 255 : r, gg > 255 ? 255 : gg, b > 255 ? 255 : b);
     }
