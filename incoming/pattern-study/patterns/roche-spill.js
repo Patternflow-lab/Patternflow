@@ -278,6 +278,7 @@ function newState() {
     si: 0,
     hq: 737, // the envelope's scale in potential, Q12
     sw: 4096, // how wide the streams run, Q12
+    eb: 1200, // how brightly the envelope glows
     sb: 4096, // the base rate of spill, Q12
     fl: 4096, // the flare's gain, Q12
     rho: new Int32Array(H + 2), // the planet's half width at each row (16ths), rows -1 to 128
@@ -436,6 +437,7 @@ function frame(s, t) {
   const k4 = s.k4s;
   s.hq = 737 + (k4 < 0 ? (k4 * 491) >> 12 : (k4 * 1474) >> 12);
   s.sw = 4096 + (k4 < 0 ? (k4 * 1720) >> 12 : (k4 * 2990) >> 12);
+  s.eb = 1200 + (k4 < 0 ? (k4 * 700) >> 12 : (k4 * 2400) >> 12); // and how brightly it glows
   // how much spills: the envelope's density at the inner point, exp(-margin / scale)
   let ix = Math.floor((s.k1s * 32) / s.hq);
   if (ix > 256) ix = 256;
@@ -580,7 +582,7 @@ export function draw(display, params) {
   const fl = s.fl;
   // the envelope's brightness and reach
   const ih = Math.floor(2097152 / s.hq); // 32 * 65536 / hq
-  const ea = (((1200 + ((s.sw - 4096) >> 2)) * fl) >> 12);
+  const ea = (s.eb * fl) >> 12;
   const wid0 = (((150 * s.sw) >> 12) * rh) >> 12; // the streams' width at the points, 16ths
   const wid1 = (((420 * s.sw) >> 12) * rh) >> 12; // and how much it grows per Hill radius
   const hd = s.hd;
@@ -620,8 +622,8 @@ export function draw(display, params) {
       for (let x = x0; x <= x1; x++) {
         const u = x * 16 + 8 - cx;
         const au = u < 0 ? -u : u;
+        if (au >= r16) continue; // the envelope's, below
         const tt = (au * ir) >> 12;
-        if (tt >= 4096) continue;
         const zt = ZT[tt >> 2];
         const z16 = (zt * r16) >> 12;
         const nz = (zt * kk) >> 12;

@@ -231,7 +231,7 @@ static uint32_t nfl = 0;
 static int pacc = 0, qacc = 0;
 static int32_t WP[2];
 static int cx = CX0, cy = CY0, rh = RH, inv = 0, cc = 0, ci = 0, si = 0;
-static int hq = 737, sw = 4096, sb = 4096, fl = 4096;
+static int hq = 737, sw = 4096, eb = 1200, sb = 4096, fl = 4096;
 static int32_t RHO[H + 2];
 static int32_t RR[W], GG[W], BB[W];
 
@@ -383,6 +383,7 @@ static void frame(uint32_t t) {
   const int k4 = k4s;
   hq = 737 + (k4 < 0 ? (k4 * 491) >> 12 : (k4 * 1474) >> 12);
   sw = 4096 + (k4 < 0 ? (k4 * 1720) >> 12 : (k4 * 2990) >> 12);
+  eb = 1200 + (k4 < 0 ? (k4 * 700) >> 12 : (k4 * 2400) >> 12);
   int ix = (k1s * 32) / hq;
   if (ix > 256) ix = 256;
   sb = HX[ix];
@@ -508,7 +509,7 @@ void draw() {
     return;
   }
   const int ih = 2097152 / hq;
-  const int ea = ((1200 + ((sw - 4096) >> 2)) * fl) >> 12;
+  const int ea = (eb * fl) >> 12;
   const int wid0 = (((150 * sw) >> 12) * rh) >> 12;
   const int wid1 = (((420 * sw) >> 12) * rh) >> 12;
   for (int x = 0; x < W; x++) {
@@ -547,8 +548,8 @@ void draw() {
       for (int x = x0; x <= x1; x++) {
         const int u = x * 16 + 8 - cx;
         const int au = u < 0 ? -u : u;
+        if (au >= r16) continue;
         const int tt = (au * ir) >> 12;
-        if (tt >= 4096) continue;
         const int zt = ZT[tt >> 2];
         const int z16 = (zt * r16) >> 12;
         const int nz = (zt * kk) >> 12;
