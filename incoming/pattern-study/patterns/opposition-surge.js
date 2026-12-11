@@ -155,7 +155,7 @@ const SVY = new Int32Array(NSH * 6);
 
 // How bright a stone's rock is, by a byte of its hash: 170 is plain rock, a few are dark, a few pale.
 const ALB = new Uint8Array(256);
-for (let b = 0; b < 256; b++) ALB[b] = b < 20 ? 70 + b : b < 232 ? 118 + ((((b - 20) * 84) / 212) | 0) : 208 + (b - 232) * 2;
+for (let b = 0; b < 256; b++) ALB[b] = b < 20 ? 40 + b : b < 232 ? 118 + ((((b - 20) * 84) / 212) | 0) : 208 + (b - 232) * 2;
 
 // The colours of rock: dust, then seven stones, then a chip.
 const TINT = new Int32Array([
@@ -254,7 +254,7 @@ function stoneR(ix, iy, k, dens) {
   const g = (((dens * DW[k]) >> 8) - (h1 & 255)) * 6;
   if (g <= 0) return 0;
   const u = (h1 >>> 8) & 255;
-  const rr = 46 + ((u * u * 72) >> 16);
+  const rr = 60 + ((u * u * 66) >> 16);
   SH1 = h1;
   SRR = rr;
   return (((rr * (32768 >> k)) >> 8) * (g > 256 ? 256 : g)) >> 8;
@@ -391,7 +391,7 @@ export function update(dt, input, params) {
   st.o4 = (st.o4 + ms * 52891) >>> 0;
   st.o5 = (st.o5 + ms * 91127) >>> 0;
 
-  st.dens = 56 + ((st.k2s * 36) >> 10);
+  st.dens = 30 + ((st.k2s * 55) >> 10);
   st.rel = st.k3s < 0 ? 256 + ((st.k3s * 205) >> 12) : 256 + ((st.k3s * 300) >> 12);
 
   // the way down and back up: across, down, hang, touch, up
@@ -579,6 +579,53 @@ function poly(st, np, ox, oy, x0, x1, y0, y1, mode, val, tint, alpha) {
   }
 }
 
+// The same for a small piece of six sides: every LED of its box is asked about all six, which is
+// less work than finding the runs when a row is a handful of LEDs.
+function hexa(st, ox, oy, x0, x1, y0, y1, mode, val, tint, alpha) {
+  const V = st.V, T = st.T, pnx = st.pnx, pny = st.pny, pd = st.pd;
+  if (x0 < 0) x0 = 0;
+  if (y0 < st.ya) y0 = st.ya;
+  if (x1 > W - 1) x1 = W - 1;
+  if (y1 > st.yb) y1 = st.yb;
+  if (x0 > x1 || y0 > y1) return;
+  const px0 = (x0 << 6) + 32 - ox, py0 = (y0 << 6) + 32 - oy;
+  const s0 = pnx[0] << 6, s1 = pnx[1] << 6, s2 = pnx[2] << 6, s3 = pnx[3] << 6, s4 = pnx[4] << 6, s5 = pnx[5] << 6;
+  let r0 = pnx[0] * px0 + pny[0] * py0 - pd[0], r1 = pnx[1] * px0 + pny[1] * py0 - pd[1], r2 = pnx[2] * px0 + pny[2] * py0 - pd[2];
+  let r3 = pnx[3] * px0 + pny[3] * py0 - pd[3], r4 = pnx[4] * px0 + pny[4] * py0 - pd[4], r5 = pnx[5] * px0 + pny[5] * py0 - pd[5];
+  const full = alpha >= 256;
+  for (let y = y0; y <= y1; y++) {
+    let e0 = r0, e1 = r1, e2 = r2, e3 = r3, e4 = r4, e5 = r5;
+    let c = y * W + x0;
+    for (let x = x0; x <= x1; x++, c++) {
+      let m = e0 > e1 ? e0 : e1;
+      if (e2 > m) m = e2;
+      if (e3 > m) m = e3;
+      if (e4 > m) m = e4;
+      if (e5 > m) m = e5;
+      e0 += s0;
+      e1 += s1;
+      e2 += s2;
+      e3 += s3;
+      e4 += s4;
+      e5 += s5;
+      if (m >= HALF) continue;
+      let cov = m <= -HALF ? 256 : (HALF - m) >> 10;
+      if (!full) cov = (cov * alpha) >> 8;
+      if (mode === 0) V[c] = (V[c] * (256 - cov)) >> 8;
+      else {
+        V[c] += ((val - V[c]) * cov) >> 8;
+        if (cov >= 128) T[c] = tint;
+      }
+    }
+    r0 += pny[0] << 6;
+    r1 += pny[1] << 6;
+    r2 += pny[2] << 6;
+    r3 += pny[3] << 6;
+    r4 += pny[4] << 6;
+    r5 += pny[5] << 6;
+  }
+}
+
 // A round piece, middle and radius in Q6 LEDs.
 function disc(st, mx, my, r, mode, val, tint, alpha) {
   if (r < 10 || r > 4000 || mx < -10000 || mx > 14000 || my < -10000 || my > 18000) return;
@@ -618,7 +665,8 @@ function chip(st, mx, my, r, sh, rot, mode, val, alpha) {
     pd[k] = SDD[sh * 6 + k] * r;
   }
   const e = r + (r >> 1) + 32;
-  poly(st, 6, mx, my, (mx - e) >> 6, (mx + e) >> 6, (my - e) >> 6, (my + e) >> 6, mode, val, 8, alpha);
+  if (r < 320) hexa(st, mx, my, (mx - e) >> 6, (mx + e) >> 6, (my - e) >> 6, (my + e) >> 6, mode, val, 8, alpha);
+  else poly(st, 6, mx, my, (mx - e) >> 6, (mx + e) >> 6, (my - e) >> 6, (my + e) >> 6, mode, val, 8, alpha);
 }
 
 // One stone onto the field: its shadow, then the sides you can see, then its top.
@@ -659,14 +707,14 @@ function drawStone(st, cx, cy, R, Hp, rot, sh, alb, tint, alpha) {
         pny[k] = bny[k];
         pd[k] = bd[k] + bnx[k] * wx + bny[k] * wy;
       }
-      poly(st, 6, cx6, cy6, (cx6 + minx + wx - 32) >> 6, (cx6 + maxx + wx + 32) >> 6, (cy6 + miny + wy - 32) >> 6, (cy6 + maxy + wy + 32) >> 6, 0, 0, 0, alpha);
+      hexa(st, cx6, cy6, (cx6 + minx + wx - 32) >> 6, (cx6 + maxx + wx + 32) >> 6, (cy6 + miny + wy - 32) >> 6, (cy6 + maxy + wy + 32) >> 6, 0, 0, 0, alpha);
     }
     for (let k = 0; k < 6; k++) {
       pnx[k] = bnx[k];
       pny[k] = bny[k];
       pd[k] = bd[k] + bnx[k] * qx + bny[k] * qy;
     }
-    poly(st, 6, cx6, cy6, (cx6 + minx + qx - 32) >> 6, (cx6 + maxx + qx + 32) >> 6, (cy6 + miny + qy - 32) >> 6, (cy6 + maxy + qy + 32) >> 6, 1, alb, tint, alpha);
+    hexa(st, cx6, cy6, (cx6 + minx + qx - 32) >> 6, (cx6 + maxx + qx + 32) >> 6, (cy6 + miny + qy - 32) >> 6, (cy6 + maxy + qy + 32) >> 6, 1, alb, tint, alpha);
     return;
   }
 
@@ -727,8 +775,6 @@ function drawStone(st, cx, cy, R, Hp, rot, sh, alb, tint, alpha) {
       l = (alb * l) >> 8;
       wl[k] = l > 255 ? 255 : l;
     }
-    const bx0 = (cx6 + minx + (qx < 0 ? qx : 0) - 32) >> 6, bx1 = (cx6 + maxx + (qx > 0 ? qx : 0) + 32) >> 6;
-    const by0 = (cy6 + miny + (qy < 0 ? qy : 0) - 32) >> 6, by1 = (cy6 + maxy + (qy > 0 ? qy : 0) + 32) >> 6;
     for (let k = 0; k < 6; k++) {
         if (wl[k] < 0) continue;
         // this side: from its edge of the foot to the same edge of the top
@@ -781,17 +827,26 @@ export function draw(display, params) {
   const st = params.st;
   const V = st.V, T = st.T;
   // A frame draws the field afresh in one half of the panel and leaves the other half as the frame
-  // before drew it. The first frame, and any frame after one that was not drawn, draws both.
+  // before drew it; where the stones lie thick it is a quarter, in turn. The first frame, and any
+  // frame after one that was not drawn, draws it all.
   const both = st.fr - st.dr !== 1 && st.fr !== st.dr;
   st.dr = st.fr;
-  st.ya = both || (st.fr & 1) === 0 ? 0 : H >> 1;
-  st.yb = both || (st.fr & 1) === 1 ? H - 1 : (H >> 1) - 1;
+  if (both) {
+    st.ya = 0;
+    st.yb = H - 1;
+  } else if (st.dens > 170) {
+    st.ya = (st.fr & 3) << 5;
+    st.yb = st.ya + 31;
+  } else {
+    st.ya = (st.fr & 1) << 6;
+    st.yb = st.ya + 63;
+  }
   V.fill(GROUND, st.ya * W, (st.yb + 1) * W);
   T.fill(0, st.ya * W, (st.yb + 1) * W);
   const s = st.s;
-  // the field under the panel
+  // the field under the part being drawn
   const wx0 = st.nwx + unPx(0 - st.nx, s), wx1 = st.nwx + unPx(W * 256 - st.nx, s);
-  const wy0 = st.nwy + unPx(0 - st.ny, s), wy1 = st.nwy + unPx(H * 256 - st.ny, s);
+  const wy0 = st.nwy + unPx(st.ya * 256 - st.ny, s), wy1 = st.nwy + unPx((st.yb + 1) * 256 - st.ny, s);
   // no stone stands higher than this, or the probe could not come down beside it
   const cap = (((820 * st.rel) >> 8) * (s >> 4)) >> 8;
   // the stones, the smallest first, so a big one stands on the small ones round it
@@ -810,7 +865,7 @@ export function draw(display, params) {
         const cy = st.ny + toPx(B.y - st.nwy, s);
         let Hp = (((R * B.hr) >> 8) * st.rel) >> 8;
         if (Hp > cap) Hp = cap;
-        // not one that lies clear of the half being drawn
+        // not one that lies clear of the part being drawn
         const ext = ((R * 22) >> 4) + (Hp << 1) + 256;
         if (cx + ext < 0 || cx - ext > W * 256 || cy + ext < st.ya * 256 || cy - ext > (st.yb + 1) * 256) continue;
         // a stone comes into sight faint, two LEDs in radius, and fills in as it grows
@@ -874,7 +929,7 @@ export function draw(display, params) {
     }
   }
 
-  // every LED its light by how far it is from the point opposite the Sun; the half that was not
+  // every LED its light by how far it is from the point opposite the Sun; the part that was not
   // drawn afresh is shown as it was
   const GN = st.GN, IX = st.IX;
   const ax2 = st.ax >> 7, ay2 = st.ay >> 7;
