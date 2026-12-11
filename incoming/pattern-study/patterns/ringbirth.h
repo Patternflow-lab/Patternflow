@@ -507,7 +507,18 @@ static void breakMoon(uint32_t t) {
   const int m0 = 150 + ((msz - 26) * 6) + (int)(h & 31u);
   startStream(s, t, mfv, w0, a0, mth >> 8, m0, 180 + (int)((h >> 8) & 63u));
   mon = 0;
-  nextMoon = t + 4000u + (hashv(mcount, 44, seedv) % 10000u);
+  // the oldest ring gives way only when a moon comes, so a sky full of broad old rings calls the next moon sooner and a bare one keeps it waiting
+  int P = 0;
+  for (int q = 0; q < NST; q++) {
+    if (!son[q]) continue;
+    const int amp = pamp[q] < 600 ? pamp[q] : 600;
+    const int rq = PR + ((pf[q] * Zz) >> 12);
+    P += (((amp * pw[q]) >> 8) * (rq >> 4) * (pa[q] >> 8)) >> 10;
+  }
+  int wq = 4000 + (int)(hashv(mcount, 44, seedv) % 10000u) + (6900 - P) * 10;
+  if (wq < 2000) wq = 2000;
+  if (wq > 34000) wq = 34000;
+  nextMoon = t + (uint32_t)wq;
 }
 
 // a stream's middle, half width, angular half width and peak optical depth for the frame

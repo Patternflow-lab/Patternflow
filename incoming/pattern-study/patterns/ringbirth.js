@@ -422,7 +422,18 @@ function breakMoon(st, t) {
   const m0 = 150 + ((st.msz - 26) * 6) + (h & 31);
   startStream(st, s, t, mf, w0, a0, st.mth >> 8, m0, 180 + ((h >>> 8) & 63));
   st.mon = 0;
-  st.nextMoon = (t + 4000 + (hash(st.mcount, 44, st.seed) % 10000)) >>> 0;
+  // the oldest ring gives way only when a moon comes, so a sky full of broad old rings calls the next moon sooner and a bare one keeps it waiting
+  let P = 0;
+  for (let q = 0; q < NS; q++) {
+    if (!st.son[q]) continue;
+    const amp = st.pamp[q] < 600 ? st.pamp[q] : 600;
+    const rq = R + ((st.pf[q] * st.Z) >> 12);
+    P += (((amp * st.pw[q]) >> 8) * (rq >> 4) * (st.pa[q] >> 8)) >> 10;
+  }
+  let wq = 4000 + (hash(st.mcount, 44, st.seed) % 10000) + (6900 - P) * 10;
+  if (wq < 2000) wq = 2000;
+  if (wq > 34000) wq = 34000;
+  st.nextMoon = (t + wq) >>> 0;
 }
 
 // prepare a stream for the frame: its middle, half width, angular half width and the peak optical depth
