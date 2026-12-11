@@ -194,6 +194,11 @@ const ZF = new Int32Array(257);
 for (let i = 0; i <= 256; i++) ZF[i] = i >= 128 ? 0 : 200 - ((200 * SM[i * 2]) >> 8);
 const THK = new Int32Array(1024);
 for (let i = 0; i < 1024; i++) THK[i] = i <= 205 ? 96 : i >= 282 ? 256 : 96 + ((160 * SM[(((i - 205) * 256) / 77) | 0]) >> 8);
+// Toward the limb the ground is seen side on, and a crack that runs along the limb is narrower than a
+// LED there. Its glow is spread over the ground the LED covers: the distance into the plate counts
+// for less by z (Q14) over 64, all of it from z = 0.5 on and a quarter of it at the limb, Q8
+const ZW = new Int32Array(257);
+for (let i = 0; i <= 256; i++) ZW[i] = i >= 128 ? 256 : 64 + ((192 * i) >> 7);
 
 // Daylight by the cosine of the star's height (Q14, shifted up) over 32. The star is 32 degrees wide
 // from here, so it sets over a band: none below -0.28, all of it above 0.28.
@@ -796,7 +801,8 @@ function shade(st, x, y) {
       ebb = (ebb + st.eb[i2]) >> 1;
     }
     // eighths of an LED from the melt's edge into the plate
-    const d = ((e * st.rpx[i1]) >> 11) - st.tsw[wq] - st.sx[i1];
+    const d0 = ((e * st.rpx[i1]) >> 11) - st.tsw[wq] - st.sx[i1];
+    const d = d0 <= 0 ? d0 : (d0 * ZW[z >> 6]) >> 8;
     const g = d <= 0 ? 255 : d > 63 ? 0 : GLOW[d];
     const hp = st.tpl[wq] + st.hb[i1] + ((st.tb[i1] * st.tnw[wq]) >> 8);
     const he = st.ted[wq] + ebb;

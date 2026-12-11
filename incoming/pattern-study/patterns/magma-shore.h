@@ -78,6 +78,7 @@ static int16_t THK[1024];
 static int16_t SRT[65];
 static uint8_t GLOW[64];
 static uint8_t ZF[257];
+static int16_t ZW[257];
 static int16_t DAY[1025];
 static int16_t HZ[257];
 static uint8_t EVE[160], EVS[160], EVH[160];
@@ -268,6 +269,10 @@ static void buildTables() {
   for (int i = 0; i < 64; i++) GLOW[i] = (uint8_t)(i <= 1 ? 255 : i >= 8 ? 0 : 255 - ((SM[((i - 1) * 256) / 7] * 255) >> 8));
   // a crack in thick crust lies in a groove, so near the limb you see less of it: how much is lost by z (Q14) over 64
   for (int i = 0; i <= 256; i++) ZF[i] = (uint8_t)(i >= 128 ? 0 : 200 - ((200 * SM[i * 2]) >> 8));
+  // Toward the limb the ground is seen side on, and a crack that runs along the limb is narrower than a
+  // LED there. Its glow is spread over the ground the LED covers: the distance into the plate counts
+  // for less by z (Q14) over 64, all of it from z = 0.5 on and a quarter of it at the limb, Q8
+  for (int i = 0; i <= 256; i++) ZW[i] = (int16_t)(i >= 128 ? 256 : 64 + ((192 * i) >> 7));
   // Daylight by the cosine of the star's height (Q14, shifted up) over 32. The star is 32 degrees wide
   // from here, so it sets over a band: none below -0.28, all of it above 0.28.
   for (int i = 0; i <= 1024; i++) {
@@ -852,7 +857,8 @@ static int shade(int x, int y) {
       ebb = (ebb + eb[i2]) >> 1;
     }
     // eighths of an LED from the melt's edge into the plate
-    const int d = ((e * rpx[i1]) >> 11) - tsw[wq] - sxa[i1];
+    const int d0 = ((e * rpx[i1]) >> 11) - tsw[wq] - sxa[i1];
+    const int d = d0 <= 0 ? d0 : (d0 * ZW[z >> 6]) >> 8;
     const int g = d <= 0 ? 255 : d > 63 ? 0 : GLOW[d];
     const int hp = tpl[wq] + hb[i1] + ((tb[i1] * tnw[wq]) >> 8);
     const int he = ted[wq] + ebb;
