@@ -202,7 +202,7 @@ static const int VAPK[] = {0, 190, 128, 176, 205, 130, 256, 0};
 // By the distance from the hot spot over the shore's (Q8, 256 at the shore), to four times it:
 // the heat of open melt, of a plate's skin, and of the melt in a crack.
 static const int SEAK[] = {0, 255, 40, 246, 128, 222, 215, 200, 245, 150, 266, 58, 300, 0, 1023, 0};
-static const int PLK[] = {0, 56, 128, 46, 205, 36, 256, 28, 300, 0, 1023, 0};
+static const int PLK[] = {0, 100, 64, 82, 128, 58, 205, 38, 256, 28, 300, 0, 1023, 0};
 static const int EDK[] = {0, 252, 40, 244, 128, 220, 256, 192, 284, 164, 333, 122, 435, 90, 640, 70, 1023, 62};
 // Half the width of the melt between two plates, in eighths of an LED, by the same distance: near the
 // hot spot wider than any plate, so there is no crust; thin at the shore; a hairline past it.
@@ -576,10 +576,11 @@ void update(float dt, const InputFrame& input) {
     tp = k3s > 0 ? (k3s * 165) >> 12 : 0;                                              // plates
     const int tw = k3s > 0 ? (k3s * 9) >> 12 : 0;                                      // eighths of an LED
     // rafts: how wide the melt between plates stands
-    const int sg4 = k4s < 0 ? 256 + ((-k4s * 1400) >> 12) : 256 - ((k4s * 200) >> 12);
+    const int sg4 = k4s < 0 ? 256 + ((-k4s * 1400) >> 12) : 256 - ((k4s * 236) >> 12);
+    const int op = k4s < 0 ? (-k4s * 48) >> 12 : 0;  // at -1 no raft stands anywhere on the sea
     for (int i = 0; i < 1024; i++) {
       const int nw = NIGHTW[i];
-      const int sw = ((SWB[i] * sg4) >> 8) + ((tw * nw) >> 8);
+      const int sw = ((SWB[i] * sg4) >> 8) + ((tw * nw) >> 8) + ((op * (256 - nw)) >> 8);
       tsw[i] = (uint8_t)(sw > 255 ? 255 : sw);
       tpl[i] = PLB[i];
       tnw[i] = (uint8_t)(nw > 255 ? 255 : nw);

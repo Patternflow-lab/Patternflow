@@ -153,7 +153,7 @@ for (let i = 0; i < 256; i++) VAP[i] = knot(VAPK, i);
 // By the distance from the hot spot over the shore's (Q8, 256 at the shore), to four times it:
 // the heat of open melt, of a plate's skin, and of the melt in a crack.
 const SEAK = [0, 255, 40, 246, 128, 222, 215, 200, 245, 150, 266, 58, 300, 0, 1023, 0];
-const PLK = [0, 56, 128, 46, 205, 36, 256, 28, 300, 0, 1023, 0];
+const PLK = [0, 100, 64, 82, 128, 58, 205, 38, 256, 28, 300, 0, 1023, 0];
 const EDK = [0, 252, 40, 244, 128, 220, 256, 192, 284, 164, 333, 122, 435, 90, 640, 70, 1023, 62];
 const SEAB = new Int32Array(1024);
 const PLB = new Int32Array(1024);
@@ -515,10 +515,11 @@ export function update(dt, input, params) {
     st.tp = k3s > 0 ? (k3s * 165) >> 12 : 0; // plates
     const tw = k3s > 0 ? (k3s * 9) >> 12 : 0; // eighths of an LED
     // rafts: how wide the melt between plates stands
-    const sg4 = k4s < 0 ? 256 + ((-k4s * 1400) >> 12) : 256 - ((k4s * 200) >> 12);
+    const sg4 = k4s < 0 ? 256 + ((-k4s * 1400) >> 12) : 256 - ((k4s * 236) >> 12);
+    const op = k4s < 0 ? (-k4s * 48) >> 12 : 0; // at -1 no raft stands anywhere on the sea
     for (let i = 0; i < 1024; i++) {
       const nw = NIGHTW[i];
-      const sw = ((SWB[i] * sg4) >> 8) + ((tw * nw) >> 8);
+      const sw = ((SWB[i] * sg4) >> 8) + ((tw * nw) >> 8) + ((op * (256 - nw)) >> 8);
       st.tsw[i] = sw > 255 ? 255 : sw;
       st.tpl[i] = PLB[i];
       st.tnw[i] = nw > 255 ? 255 : nw;
