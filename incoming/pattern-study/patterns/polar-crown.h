@@ -50,6 +50,7 @@ constexpr int OUT2 = 7644119;
 constexpr int NC = 14;  // storm slots
 constexpr int NE = 18;  // eddy slots
 constexpr int NT = 8;   // tower slots
+constexpr int NF = 4;   // lightning slots
 constexpr int QMAX = 466;
 constexpr int STEP = 20;
 constexpr int NQ = 4097;
@@ -177,6 +178,8 @@ static const int BLAT[48] = {
   180, 82, 68, 58, 320, 104, 100, 96, 450, 64, 68, 78, 560, 50, 60, 80, 1024, 50, 60, 80,
 };
 static const int RING[5] = {27330, 28574, 29753, 30802, 31653};
+// a lightning flash over its life in 32 steps: a stroke, a dark gap, a second stroke, the afterglow
+static const uint8_t FLP[33] = {255, 255, 200, 90, 40, 30, 60, 220, 240, 180, 120, 80, 60, 45, 35, 28, 22, 17, 13, 10, 8, 6, 5, 4, 3, 2, 2, 1, 1, 0, 0, 0, 0};
 
 static bool tabled = false;
 static void buildTables() {
@@ -363,6 +366,9 @@ static int arm[NC], pit[NC], pal[NC], psi[NC], om[NC], psf[NC], omf[NC], fd[NC],
 static int es[NE], ex[NE], ey[NE], ea[NE], ep[NE], eo[NE], et[NE], el[NE];
 static int ts[NT], tc[NT], tr0[NT], ta0[NT], th0[NT], trd[NT], tt[NT], tl[NT];
 static uint32_t nextTw = 0u, nextEd = 0u, nextNew = 0u, hold = 0u, nextNewKnob = 0u;
+static int fsOn[NF], fsK[NF], fsT[NF], fsL[NF];
+static uint32_t nextFl = 0u;
+static int tcu = 0, tcv = 0;
 // per frame
 static int sL = 0, cL = 0, ce = 0, se = 0, ca0 = 0, sa0 = 0, s0 = 0, s1 = 0, s2 = 0;
 static int rotC = 16384, rotS = 0, rot1024 = 0, swirl = 0;
@@ -423,6 +429,8 @@ void setup() {
   for (int e = 0; e < NE; e++) es[e] = ex[e] = ey[e] = ea[e] = ep[e] = eo[e] = et[e] = el[e] = 0;
   for (int k = 0; k < NT; k++) ts[k] = tc[k] = tr0[k] = ta0[k] = th0[k] = trd[k] = tt[k] = tl[k] = 0;
   nextTw = nextEd = nextNew = hold = nextNewKnob = 0u;
+  for (int f = 0; f < NF; f++) fsOn[f] = fsK[f] = fsT[f] = fsL[f] = 0;
+  nextFl = 0u;
   built = true;
 }
 
@@ -564,6 +572,8 @@ static void init(uint32_t t, int n) {
   nextEd = t + 700u;
   nextNew = t + 30000u + rnd() % 15000u;
   hold = 0u;
+  for (int f = 0; f < NF; f++) fsOn[f] = 0;
+  nextFl = t + 1500u;
 }
 
 // the storms' motion over one 20 ms step
@@ -759,6 +769,32 @@ static void advance(float dt) {
     spawnTower(t);
     nextTw = t + 1100u + rnd() % 1900u;
   }
+  // lightning in the towers, seen only where the storm is in night; the swirl makes it come more often
+  for (int f = 0; f < NF; f++) {
+    if (fsOn[f] == 0) continue;
+    if ((int)(t - (uint32_t)fsT[f]) >= fsL[f] || ts[fsK[f]] == 0) fsOn[f] = 0;
+  }
+  if (due(t, nextFl)) {
+    int f = -1;
+    for (int j = 0; j < NF; j++)
+      if (fsOn[j] == 0) {
+        f = j;
+        break;
+      }
+    int k = (int)(rnd() % (uint32_t)NT);
+    int n = 0;
+    while (ts[k] == 0 && n < NT) {
+      k = (k + 1) % NT;
+      n++;
+    }
+    if (f >= 0 && ts[k] != 0) {
+      fsOn[f] = 1;
+      fsK[f] = k;
+      fsT[f] = (int)t;
+      fsL[f] = 300 + (int)(rnd() % 260u);
+    }
+    nextFl = t + 400u + rnd() % (uint32_t)(1700 - ((sw * 700) >> 12));
+  }
 }
 
 void update(float dt, const InputFrame& input) {
@@ -871,16 +907,9 @@ static void drawEddy(int e, uint32_t t) {
   }
 }
 
-static void drawTower(int k, uint32_t t) {
+// where tower k stands on the map, in sixteenths of a cell: it rides its storm's arms
+static void towerCell(int k) {
   const int i = tc[k];
-  const int age = (int)(t - (uint32_t)tt[k]);
-  const int life = tl[k];
-  int f;
-  const int rise = life / 6;
-  if (age < rise) f = floorDiv(age * 256, rise);
-  else f = floorDiv((life - age) * 256, life - rise);
-  f = f < 0 ? 0 : f > 256 ? 256 : f;
-  f = (f * f) >> 8;
   const int X = px[i] >> 4;
   const int Y = py[i] >> 4;
   const int U = (X * rotC - Y * rotS) >> 14;
@@ -889,8 +918,22 @@ static void drawTower(int k, uint32_t t) {
   const int rr = (ca[i] * tr0[k]) >> 8;
   const int tu = U + ((SIN[(an + 256) & 1023] * rr) >> 14);
   const int tv = V + ((SIN[an] * rr) >> 14);
-  const int cu = ((tu + MAPR) * 2979) >> 14;
-  const int cv = ((tv + MAPR) * 2979) >> 14;
+  tcu = ((tu + MAPR) * 2979) >> 14;
+  tcv = ((tv + MAPR) * 2979) >> 14;
+}
+
+static void drawTower(int k, uint32_t t) {
+  const int age = (int)(t - (uint32_t)tt[k]);
+  const int life = tl[k];
+  int f;
+  const int rise = life / 6;
+  if (age < rise) f = floorDiv(age * 256, rise);
+  else f = floorDiv((life - age) * 256, life - rise);
+  f = f < 0 ? 0 : f > 256 ? 256 : f;
+  f = (f * f) >> 8;
+  towerCell(k);
+  const int cu = tcu;
+  const int cv = tcv;
   const int ar = trd[k];
   const int hh = (th0[k] * f) >> 8;
   const int i0 = (cu - ar) >> 4;
@@ -1048,6 +1091,42 @@ void draw() {
       }
       MRG[c] = (uint32_t)(r > 255 ? 255 : r) | ((uint32_t)(gg > 255 ? 255 : gg) << 16);
       MB[c] = (uint8_t)(b > 255 ? 255 : b);
+    }
+  }
+  // the lightning lights the cloud round its tower from inside, where no sunlight reaches
+  for (int f = 0; f < (jn ? NF : 0); f++) {
+    if (fsOn[f] == 0) continue;
+    const int age = (int)(t - (uint32_t)fsT[f]);
+    int ix = floorDiv(age * 32, fsL[f]);
+    ix = ix < 0 ? 0 : ix > 32 ? 32 : ix;
+    const int env = FLP[ix];
+    if (env == 0) continue;
+    towerCell(fsK[f]);
+    const int cu = tcu;
+    const int cv = tcv;
+    const int j0 = (cv - 80) >> 4;
+    const int j1 = (cv + 80) >> 4;
+    for (int j = j0 < 0 ? 0 : j0; j <= (j1 > 63 ? 63 : j1); j++) {
+      const int dv = j * 16 + 8 - cv;
+      const int ia = (cu - 80) >> 4;
+      const int ib = (cu + 80) >> 4;
+      for (int i = ia < ROWA[j] ? ROWA[j] : ia; i <= (ib > ROWB[j] ? ROWB[j] : ib); i++) {
+        const int du = i * 16 + 8 - cu;
+        const int q = ((du * du + dv * dv) * 10) >> 8;
+        if (q >= 256) continue;
+        const int c = j * 64 + i;
+        const int sp = (((2 * i + 1) * 44 - MAPR) * ce + WT[c] * se) >> 14;
+        if (sp > 60) continue;
+        int hidx = (MH[c] + 128) >> 3;
+        hidx = hidx < 0 ? 0 : hidx > 63 ? 63 : hidx;
+        const int a = (((env * (256 - q)) >> 8) * (64 + PAL[(MI[c] * 64 + hidx) * 3 + 1])) >> 8;
+        const uint32_t v = MRG[c];
+        const int r = (int)(v & 0xffffu) + ((a * 170) >> 8);
+        const int gg = (int)(v >> 16) + ((a * 196) >> 8);
+        const int b = MB[c] + a;
+        MRG[c] = (uint32_t)(r > 255 ? 255 : r) | ((uint32_t)(gg > 255 ? 255 : gg) << 16);
+        MB[c] = (uint8_t)(b > 255 ? 255 : b);
+      }
     }
   }
 

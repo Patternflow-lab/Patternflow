@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Polar Crown
 // Family:  vortexcrystal
-// Idea:    The north pole of an invented cold giant seen from a probe high over it while the Sun stands a few degrees above the polar horizon, where a ring of five to nine spiral cyclones locks round one cyclone on the pole like a crystal, each storm's arms and eyewall throwing long shadows away from the low Sun, the ring turning with the planet and slowly drifting, and now and then a storm from lower latitudes pushes its way into the ring until another is squeezed out and fades.
+// Idea:    The north pole of an invented cold giant seen from a probe high over it while the Sun stands a few degrees above the polar horizon, where a ring of five to nine spiral cyclones locks round one cyclone on the pole like a crystal, each storm's arms and eyewall throwing long shadows away from the low Sun, the ring turning with the planet and slowly drifting, and now and then a storm from lower latitudes pushes its way into the ring until another is squeezed out and fades, while lightning flickers in the towers of the storms that sit in night.
 // Author:  patternflow-lab
 // Date:    2026-12-11
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -12,9 +12,9 @@
 // @knobs Cyclones=5..9, Sun=0..4, View=-1..1, Swirl=-1..1
 //
 // Knob 1: Cyclones. How many storms ring the polar one. At 5 it is a pentagon of big storms; each step adds one, and the ring widens and its storms shrink, until at 9 a tight crown of nine circles the pole. Turning it sends a new storm in from the edge, or squeezes one out.
-// Knob 2: Sun. How high the Sun stands over the pole. At 0 it is six degrees below, the pole is in night and only the storms on the Sun's side catch it at a graze; at 2 it is twelve degrees up, the storm farthest from it sits in night and every arm throws a long shadow; at 4 it is thirty degrees up, the whole cap is lit and the shadows are short.
+// Knob 2: Sun. How high the Sun stands over the pole. At 0 it is six degrees below, the pole is in night, only the storms on the Sun's side catch it at a graze and the rest show by their lightning; at 2 it is twelve degrees up, the storm farthest from it sits in night and every arm throws a long shadow; at 4 it is thirty degrees up, the whole cap is lit and the shadows are short.
 // Knob 3: View. How high over the planet the probe looks down from. At -1 it is thirty degrees up, the crown is a flattened band near the top limb and the zones and belts fill the panel; at 0 it is sixty; at 1 it is straight over the pole and the crown is a round target.
-// Knob 4: Swirl. How hard the storms spin. At -1 they are loose flocculent whirls with soft arms and a crowd of small eddies between them; at 0 they are spirals; at 1 their arms wind tight, their eyes clear and their eyewalls stand tall enough to throw shadows across the next storm.
+// Knob 4: Swirl. How hard the storms spin. At -1 they are loose flocculent whirls with soft arms and a crowd of small eddies between them; at 0 they are spirals; at 1 their arms wind tight, their eyes clear, their eyewalls stand tall enough to throw shadows across the next storm and the lightning comes more often.
 
 const W = 64;
 const H = 128;
@@ -28,6 +28,7 @@ const OUT2 = 7644119; // the zones and belts alone outside 0.675
 const NC = 14; // storm slots
 const NE = 18; // eddy slots
 const NT = 8; // tower slots
+const NF = 4; // lightning slots
 const QMAX = 466; // a storm reaches 1.35 of its radius: (1.35)^2 x 256
 const STEP = 20; // ms in one step of the storms' motion
 
@@ -183,6 +184,9 @@ for (let i = 0; i < 1024; i++) {
 // a tower's dome by q, the squared distance over its radius in Q8
 const TOW = new Int32Array(257);
 for (let q = 0; q <= 256; q++) TOW[q] = ((256 - q) * (256 - q)) >> 8;
+
+// a lightning flash over its life in 32 steps: a stroke, a dark gap, a second stroke, the afterglow
+const FLP = [255, 255, 200, 90, 40, 30, 60, 220, 240, 180, 120, 80, 60, 45, 35, 28, 22, 17, 13, 10, 8, 6, 5, 4, 3, 2, 2, 1, 1, 0, 0, 0, 0];
 
 // exp(-k/64) in Q16
 const EX = new Int32Array(512);
@@ -384,6 +388,9 @@ function newState() {
     ts: new Int32Array(NT), tc: new Int32Array(NT), tr0: new Int32Array(NT), ta0: new Int32Array(NT),
     th0: new Int32Array(NT), trd: new Int32Array(NT), tt: new Int32Array(NT), tl: new Int32Array(NT),
     nextTw: 0, nextEd: 0, nextNew: 0, hold: 0, nextNewKnob: 0,
+    // lightning: which tower, when, how long
+    fsOn: new Int32Array(NF), fsK: new Int32Array(NF), fsT: new Int32Array(NF), fsL: new Int32Array(NF), nextFl: 0,
+    tcu: 0, tcv: 0,
     // per frame
     sL: 0, cL: 0, ce: 0, se: 0, ca0: 0, sa0: 0, s0: 0, s1: 0, s2: 0, rotC: 16384, rotS: 0, rot1024: 0, swirl: 0,
     MH: new Int32Array(4096), MI: new Uint8Array(4096), MW: new Int32Array(4096),
@@ -501,6 +508,8 @@ function init(st, t, n) {
   st.nextEd = t + 700;
   st.nextNew = t + 30000 + (rnd() % 15000);
   st.hold = 0;
+  for (let f = 0; f < NF; f++) st.fsOn[f] = 0;
+  st.nextFl = t + 1500;
 }
 
 function spawnEddy(st, t) {
@@ -765,6 +774,32 @@ export function update(dt, input, params) {
     spawnTower(st, t);
     st.nextTw = t + 1100 + (rnd() % 1900);
   }
+  // lightning in the towers, seen only where the storm is in night; the swirl makes it come more often
+  for (let f = 0; f < NF; f++) {
+    if (st.fsOn[f] === 0) continue;
+    if (((t - st.fsT[f]) | 0) >= st.fsL[f] || st.ts[st.fsK[f]] === 0) st.fsOn[f] = 0;
+  }
+  if (due(t, st.nextFl)) {
+    let f = -1;
+    for (let j = 0; j < NF; j++)
+      if (st.fsOn[j] === 0) {
+        f = j;
+        break;
+      }
+    let k = rnd() % NT;
+    let n = 0;
+    while (st.ts[k] === 0 && n < NT) {
+      k = (k + 1) % NT;
+      n++;
+    }
+    if (f >= 0 && st.ts[k] !== 0) {
+      st.fsOn[f] = 1;
+      st.fsK[f] = k;
+      st.fsT[f] = t | 0;
+      st.fsL[f] = 300 + (rnd() % 260);
+    }
+    st.nextFl = t + 400 + (rnd() % (1700 - ((sw * 700) >> 12)));
+  }
 }
 
 // one storm's spiral into the height map
@@ -863,8 +898,22 @@ function drawEddy(st, e, t) {
   }
 }
 
-function drawTower(st, k, t) {
+// where tower k stands on the map, in sixteenths of a cell: it rides its storm's arms
+function towerCell(st, k) {
   const i = st.tc[k];
+  const X = st.px[i] >> 4;
+  const Y = st.py[i] >> 4;
+  const U = (X * st.rotC - Y * st.rotS) >> 14;
+  const V = (X * st.rotS + Y * st.rotC) >> 14;
+  const an = (st.ta0[k] + (((st.psi[i] >> 10) / st.arm[i]) | 0) + st.rot1024) & 1023;
+  const rr = (st.ca[i] * st.tr0[k]) >> 8;
+  const tu = U + ((SIN[(an + 256) & 1023] * rr) >> 14);
+  const tv = V + ((SIN[an] * rr) >> 14);
+  st.tcu = ((tu + MAPR) * 2979) >> 14;
+  st.tcv = ((tv + MAPR) * 2979) >> 14;
+}
+
+function drawTower(st, k, t) {
   const age = (t - st.tt[k]) | 0;
   const life = st.tl[k];
   // rises in the first sixth, then sinks
@@ -874,17 +923,9 @@ function drawTower(st, k, t) {
   else f = Math.floor(((life - age) * 256) / (life - rise));
   f = f < 0 ? 0 : f > 256 ? 256 : f;
   f = (f * f) >> 8;
-  const X = st.px[i] >> 4;
-  const Y = st.py[i] >> 4;
-  const U = (X * st.rotC - Y * st.rotS) >> 14;
-  const V = (X * st.rotS + Y * st.rotC) >> 14;
-  // the tower rides the storm's arms
-  const an = (st.ta0[k] + (((st.psi[i] >> 10) / st.arm[i]) | 0) + st.rot1024) & 1023;
-  const rr = (st.ca[i] * st.tr0[k]) >> 8;
-  const tu = U + ((SIN[(an + 256) & 1023] * rr) >> 14);
-  const tv = V + ((SIN[an] * rr) >> 14);
-  const cu = ((tu + MAPR) * 2979) >> 14;
-  const cv = ((tv + MAPR) * 2979) >> 14;
+  towerCell(st, k);
+  const cu = st.tcu;
+  const cv = st.tcv;
   const ar = st.trd[k];
   const hh = (st.th0[k] * f) >> 8;
   const i0 = (cu - ar) >> 4;
@@ -971,6 +1012,43 @@ export function draw(display, params) {
       }
       MRG[c] = (r > 255 ? 255 : r) | ((g > 255 ? 255 : g) << 16);
       MB[c] = b > 255 ? 255 : b;
+    }
+  }
+  // the lightning lights the cloud round its tower from inside, where no sunlight reaches
+  for (let f = 0; f < (both || (st.fc & 1) === 1 ? NF : 0); f++) {
+    if (st.fsOn[f] === 0) continue;
+    const age = (t - st.fsT[f]) | 0;
+    let ix = Math.floor((age * 32) / st.fsL[f]);
+    ix = ix < 0 ? 0 : ix > 32 ? 32 : ix;
+    const env = FLP[ix];
+    if (env === 0) continue;
+    towerCell(st, st.fsK[f]);
+    const cu = st.tcu;
+    const cv = st.tcv;
+    const j0 = (cv - 80) >> 4;
+    const j1 = (cv + 80) >> 4;
+    for (let j = j0 < 0 ? 0 : j0; j <= (j1 > 63 ? 63 : j1); j++) {
+      const dv = j * 16 + 8 - cv;
+      const ia = (cu - 80) >> 4;
+      const ib = (cu + 80) >> 4;
+      for (let i = ia < ROWA[j] ? ROWA[j] : ia; i <= (ib > ROWB[j] ? ROWB[j] : ib); i++) {
+        const du = i * 16 + 8 - cu;
+        const q = ((du * du + dv * dv) * 10) >> 8; // 256 five cells out
+        if (q >= 256) continue;
+        const c = j * 64 + i;
+        const sp = (((2 * i + 1) * 44 - MAPR) * ce + WT[c] * se) >> 14;
+        if (sp > 60) continue;
+        // brighter where the cloud stands higher
+        let hidx = (MH[c] + 128) >> 3;
+        hidx = hidx < 0 ? 0 : hidx > 63 ? 63 : hidx;
+        const a = (((env * (256 - q)) >> 8) * (64 + PAL[(MI[c] * 64 + hidx) * 3 + 1])) >> 8;
+        const v = MRG[c];
+        const r = (v & 0xffff) + ((a * 170) >> 8);
+        const g = (v >>> 16) + ((a * 196) >> 8);
+        const b = MB[c] + a;
+        MRG[c] = (r > 255 ? 255 : r) | ((g > 255 ? 255 : g) << 16);
+        MB[c] = b > 255 ? 255 : b;
+      }
     }
   }
 
