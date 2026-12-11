@@ -33,6 +33,7 @@
 #include "src/core_canvas.h"
 #include "src/core_params.h"
 #include "src/core_math.h"
+#include "src/core_mem.h"
 
 namespace RocheSpill {
 const char* NAME = "Roche Spill";
@@ -53,6 +54,7 @@ static const int NJ = 32;
 static const int NK = 128;
 static const int TURN = 8388608;
 static const int NP = 40;
+static const int GCAP = 3584;
 
 static const int16_t PB[41] = {0, 101, 278, 463, 651, 842, 1039, 1240, 1447, 1659, 1878, 2102, 2333, 2571, 2814, 3064, 3320, 3583, 3851, 4127, 4408, 4696, 4991, 5292, 5599, 5913, 6234, 6561, 6895, 7235, 7582, 7935, 8296, 8663, 9037, 9418, 9806, 10201, 10602, 11011, 11428};
 static const int16_t PT[41] = {0, 1825, 2918, 3634, 4164, 4587, 4941, 5248, 5519, 5764, 5988, 6194, 6387, 6568, 6739, 6901, 7056, 7204, 7346, 7484, 7616, 7745, 7870, 7991, 8110, 8225, 8338, 8448, 8557, 8663, 8767, 8870, 8971, 9071, 9169, 9266, 9361, 9456, 9549, 9642, 9733};
@@ -233,6 +235,14 @@ static int32_t WP[2];
 static int cx = CX0, cy = CY0, rh = RH, inv = 0, cc = 0, ci = 0, si = 0;
 static int hq = 737, sw = 4096, eb = 1200, sb = 4096, fl = 4096;
 static int32_t RHO[H + 2];
+// where each LED on the planet looks, kept until the tilt or the margin moves (from PFMem: 21 KB)
+static int16_t* GLAM = nullptr;
+static int16_t* GLF = nullptr;
+static int16_t* GNZ = nullptr;
+static uint8_t GX0[H];
+static int16_t GN[H + 1];
+static int16_t GNA[H];
+static int gti = -1, gcc = -1;
 static int32_t RR[W], GG[W], BB[W];
 
 void setup() {
@@ -260,12 +270,18 @@ void setup() {
   memset(CL, 0, sizeof(CL));
   memset(H1, 0, sizeof(H1));
   memset(H2, 0, sizeof(H2));
+  if (!GLAM) GLAM = (int16_t*)PFMem::alloc(GCAP * sizeof(int16_t));
+  if (!GLF) GLF = (int16_t*)PFMem::alloc(GCAP * sizeof(int16_t));
+  if (!GNZ) GNZ = (int16_t*)PFMem::alloc(GCAP * sizeof(int16_t));
+  memset(GN, 0, sizeof(GN));
+  gti = -1;
+  gcc = -1;
   rs = esp_random() | 1u;
   for (int i = 0; i < 8; i++) rnd();
   tms = 40000u + (rnd() & 8191u);
   for (int i = 0; i < 2; i++) WP[i] = (int32_t)(rnd() & 262143u);
   for (int j = 0; j < NJ; j++) OFF[j] = (int32_t)(rnd() & (uint32_t)(TURN - 1));
-  built = true;
+  built = GLAM && GLF && GNZ;
 }
 
 static void stepMap(int ms, int k2, int jfrom, int dj) {
@@ -365,6 +381,63 @@ static void tick(uint32_t t) {
   H2[hd] = (uint16_t)(o2 > 65535 ? 65535 : o2);
 }
 
+static void geometry() {
+  int n = 0;
+  for (int y = 0; y < H; y++) {
+    GN[y] = (int16_t)n;
+    GX0[y] = 0;
+    const int r16 = RHO[y + 1];
+    if (r16 <= 0) continue;
+    const int dy = y * 16 + 8 - cy;
+    const int ax = dy < 0 ? -dy : dy;
+    const int rax = 16777216 / (ax == 0 ? 1 : ax);
+    const int sl = (RHO[y + 2] - RHO[y]) * 128;
+    int si6 = (sl < 0 ? -sl : sl) >> 6;
+    if (si6 > 512) si6 = 512;
+    const int kk = KT[si6];
+    const int na = (-sl * kk) >> 12;
+    GNA[y] = (int16_t)(na < -4096 ? -4096 : na > 4096 ? 4096 : na);
+    const int ir = 16777216 / r16;
+    const int pp = isqrt(dy * dy + r16 * r16);
+    const int ip = 16777216 / pp;
+    int x0 = (cx - r16) >> 4;
+    int x1 = (cx + r16) >> 4;
+    if (x0 < 0) x0 = 0;
+    if (x1 > W - 1) x1 = W - 1;
+    if (n + x1 - x0 + 1 > GCAP) continue;
+    GX0[y] = (uint8_t)x0;
+    for (int x = x0; x <= x1; x++, n++) {
+      const int u = x * 16 + 8 - cx;
+      const int au = u < 0 ? -u : u;
+      if (au >= r16) {
+        GLAM[n] = -1;
+        continue;
+      }
+      const int tt = (au * ir) >> 12;
+      const int zt = ZT[tt >> 2];
+      const int z16 = (zt * r16) >> 12;
+      const int pu = (u * ci + z16 * si) >> 12;
+      const int pz = (z16 * ci - u * si) >> 12;
+      const int ay = pu < 0 ? -pu : pu;
+      int lam;
+      if (ax >= ay) lam = ATN[(ay * rax) >> 16];
+      else lam = 8192 - ATN[(ax * (int)RCP[ay > 511 ? 511 : ay]) >> 8];
+      if (dy < 0) lam = 16384 - lam;
+      if (pu < 0) lam = 32768 - lam;
+      GLAM[n] = (int16_t)(lam & 32767);
+      int sp = (pz * ip) >> 12;
+      if (sp < -4096) sp = -4096;
+      if (sp > 4096) sp = 4096;
+      int lf = ASN[(sp + 4096) >> 5] - 128;
+      if (lf < 0) lf = 0;
+      if (lf > (NJ - 1) * 256 - 1) lf = (NJ - 1) * 256 - 1;
+      GLF[n] = (int16_t)lf;
+      GNZ[n] = (int16_t)((zt * kk) >> 12);
+    }
+  }
+  GN[H] = (int16_t)n;
+}
+
 static void frame(uint32_t t) {
   const int w0 = (WP[0] + (int)((uint32_t)(t * 64103u) >> 14)) & 262143;
   const int w1 = (WP[1] + (int)((uint32_t)(t * 42523u) >> 14)) & 262143;
@@ -373,6 +446,7 @@ static void frame(uint32_t t) {
   ti += (s12(w0) * 2427 + s12(w1) * 1214) >> 12;
   if (ti < 0) ti = -ti;
   if (ti > 65536) ti = 131072 - ti;
+  ti &= ~127;
   ci = c12(ti);
   si = s12(ti);
   cx = CX0;
@@ -387,17 +461,24 @@ static void frame(uint32_t t) {
   int ix = (k1s * 32) / hq;
   if (ix > 256) ix = 256;
   sb = HX[ix];
-  for (int y = -1; y <= H; y++) {
-    const int dy = y * 16 + 8 - cy;
-    const int a = (dy * inv) >> 16;
-    RHO[y + 1] = 0;
-    if (a <= -4096 || a >= 4096) continue;
-    const int q = -cc + ((3 * a * a) >> 13);
-    if (q >= 0) continue;
-    const int three = 50331648 / -q;
-    const int r2 = three * three - a * a;
-    if (r2 <= 0) continue;
-    RHO[y + 1] = (isqrt(r2) * rh) >> 12;
+  if (cc != gcc) {
+    for (int y = -1; y <= H; y++) {
+      const int dy = y * 16 + 8 - cy;
+      const int a = (dy * inv) >> 16;
+      RHO[y + 1] = 0;
+      if (a <= -4096 || a >= 4096) continue;
+      const int q = -cc + ((3 * a * a) >> 13);
+      if (q >= 0) continue;
+      const int three = 50331648 / -q;
+      const int r2 = three * three - a * a;
+      if (r2 <= 0) continue;
+      RHO[y + 1] = (isqrt(r2) * rh) >> 12;
+    }
+  }
+  if (cc != gcc || ti != gti) {
+    gcc = cc;
+    gti = ti;
+    geometry();
   }
 }
 
@@ -521,53 +602,22 @@ void draw() {
     const int dy = y * 16 + 8 - cy;
     const int a = (dy * inv) >> 16;
     const int r16 = RHO[y + 1];
-    const int ax = dy < 0 ? -dy : dy;
-    const int rax = 16777216 / (ax == 0 ? 1 : ax);
     int xl = W;
     int xr = -1;
-    if (r16 > 0) {
-      const int sl = (RHO[y + 2] - RHO[y]) * 128;
-      int si6 = (sl < 0 ? -sl : sl) >> 6;
-      if (si6 > 512) si6 = 512;
-      const int kk = KT[si6];
-      const int na = (-sl * kk) >> 12;
-      const int nac = na < -4096 ? -4096 : na > 4096 ? 4096 : na;
-      const int ir = 16777216 / r16;
-      const int pp = isqrt(dy * dy + r16 * r16);
-      const int ip = 16777216 / pp;
-      int li = ((nac + 1365) * 4096) / 5461;
+    const int n0 = GN[y];
+    const int n1 = GN[y + 1];
+    if (n1 > n0) {
+      int li = ((GNA[y] + 1365) * 4096) / 5461;
       if (li < 0) li = 0;
       if (li > 4096) li = 4096;
       li = (((li * li) >> 12) * fl) >> 12;
-      int x0 = (cx - r16) >> 4;
-      int x1 = (cx + r16) >> 4;
-      if (x0 < 0) x0 = 0;
-      if (x1 > W - 1) x1 = W - 1;
-      xl = x0;
-      xr = x1;
-      for (int x = x0; x <= x1; x++) {
-        const int u = x * 16 + 8 - cx;
-        const int au = u < 0 ? -u : u;
-        if (au >= r16) continue;
-        const int tt = (au * ir) >> 12;
-        const int zt = ZT[tt >> 2];
-        const int z16 = (zt * r16) >> 12;
-        const int nz = (zt * kk) >> 12;
-        const int pu = (u * ci + z16 * si) >> 12;
-        const int pz = (z16 * ci - u * si) >> 12;
-        const int ay = pu < 0 ? -pu : pu;
-        int lam;
-        if (ax >= ay) lam = ATN[(ay * rax) >> 16];
-        else lam = 8192 - ATN[(ax * (int)RCP[ay > 511 ? 511 : ay]) >> 8];
-        if (dy < 0) lam = 16384 - lam;
-        if (pu < 0) lam = 32768 - lam;
-        lam &= 32767;
-        int sp = (pz * ip) >> 12;
-        if (sp < -4096) sp = -4096;
-        if (sp > 4096) sp = 4096;
-        int lf = ASN[(sp + 4096) >> 5] - 128;
-        if (lf < 0) lf = 0;
-        if (lf > (NJ - 1) * 256 - 1) lf = (NJ - 1) * 256 - 1;
+      xl = GX0[y];
+      xr = xl + n1 - n0 - 1;
+      for (int n = n0, x = xl; n < n1; n++, x++) {
+        const int lam = GLAM[n];
+        if (lam < 0) continue;
+        const int lf = GLF[n];
+        const int nz = GNZ[n];
         const int j0 = lf >> 8;
         const int fj = lf & 255;
         const int p0 = ((lam << 8) - OFF[j0]) & (TURN - 1);

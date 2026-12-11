@@ -34,6 +34,7 @@ const PB = [0, 101, 278, 463, 651, 842, 1039, 1240, 1447, 1659, 1878, 2102, 2333
 const PT = [0, 1825, 2918, 3634, 4164, 4587, 4941, 5248, 5519, 5764, 5988, 6194, 6387, 6568, 6739, 6901, 7056, 7204, 7346, 7484, 7616, 7745, 7870, 7991, 8110, 8225, 8338, 8448, 8557, 8663, 8767, 8870, 8971, 9071, 9169, 9266, 9361, 9456, 9549, 9642, 9733];
 const PG = [4096, 3394, 2864, 2556, 2351, 2202, 2086, 1994, 1917, 1852, 1797, 1748, 1704, 1665, 1630, 1599, 1569, 1543, 1518, 1495, 1473, 1453, 1434, 1416, 1399, 1383, 1368, 1354, 1340, 1327, 1314, 1302, 1291, 1280, 1269, 1259, 1249, 1239, 1230, 1221, 1212];
 const NP = 40; // the last segment
+const GCAP = 3584; // LEDs the planet can cover: its widest row is 47, and it spans at most 70 rows
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
 const SIN = new Int32Array(1024);
@@ -282,6 +283,17 @@ function newState() {
     sb: 4096, // the base rate of spill, Q12
     fl: 4096, // the flare's gain, Q12
     rho: new Int32Array(H + 2), // the planet's half width at each row (16ths), rows -1 to 128
+    // where each LED on the planet looks, kept until the tilt or the margin moves: its longitude (-1 off the planet),
+    // its latitude in 256ths of the map's rows, and how squarely it faces the probe; and for each row its first
+    // column, where its LEDs start in those lists, and its normal's part toward the star
+    glam: new Int16Array(GCAP),
+    glf: new Int16Array(GCAP),
+    gnz: new Int16Array(GCAP),
+    gx0: new Int32Array(H),
+    gn: new Int32Array(H + 1),
+    gna: new Int32Array(H),
+    gti: -1, // the tilt and the level the lists were made for
+    gcc: -1,
   };
 }
 
@@ -424,6 +436,7 @@ function frame(s, t) {
   ti += (s12(w0) * 2427 + s12(w1) * 1214) >> 12;
   if (ti < 0) ti = -ti;
   if (ti > 65536) ti = 131072 - ti;
+  ti &= ~127; // in steps of a fifth of a degree, so the planet's geometry is made again only when it has moved
   s.ci = c12(ti);
   s.si = s12(ti);
   s.cx = CX0;
@@ -442,20 +455,92 @@ function frame(s, t) {
   let ix = Math.floor((s.k1s * 32) / s.hq);
   if (ix > 256) ix = 256;
   s.sb = HX[ix];
-  // the half width of the planet on each row
-  const rho = s.rho;
-  for (let y = -1; y <= H; y++) {
-    const dy = y * 16 + 8 - s.cy;
-    const a = (dy * s.inv) >> 16;
-    rho[y + 1] = 0;
-    if (a <= -4096 || a >= 4096) continue;
-    const q = -s.cc + ((3 * a * a) >> 13);
-    if (q >= 0) continue;
-    const three = Math.floor(50331648 / -q);
-    const r2 = three * three - a * a;
-    if (r2 <= 0) continue;
-    rho[y + 1] = (isqrt(r2) * s.rh) >> 12;
+  if (s.cc !== s.gcc) {
+    // the half width of the planet on each row
+    const rho = s.rho;
+    for (let y = -1; y <= H; y++) {
+      const dy = y * 16 + 8 - s.cy;
+      const a = (dy * s.inv) >> 16;
+      rho[y + 1] = 0;
+      if (a <= -4096 || a >= 4096) continue;
+      const q = -s.cc + ((3 * a * a) >> 13);
+      if (q >= 0) continue;
+      const three = Math.floor(50331648 / -q);
+      const r2 = three * three - a * a;
+      if (r2 <= 0) continue;
+      rho[y + 1] = (isqrt(r2) * s.rh) >> 12;
+    }
   }
+  if (s.cc !== s.gcc || ti !== s.gti) {
+    s.gcc = s.cc;
+    s.gti = ti;
+    geometry(s);
+  }
+}
+
+// where each LED on the planet looks
+function geometry(s) {
+  const cx = s.cx;
+  const ci = s.ci;
+  const si = s.si;
+  const rho = s.rho;
+  let n = 0;
+  for (let y = 0; y < H; y++) {
+    s.gn[y] = n;
+    s.gx0[y] = 0;
+    const r16 = rho[y + 1];
+    if (r16 <= 0) continue;
+    const dy = y * 16 + 8 - s.cy;
+    const ax = dy < 0 ? -dy : dy;
+    const rax = Math.floor(16777216 / (ax === 0 ? 1 : ax));
+    // the body on this row: its slope, the normal's part toward the star, the radius to the row's surface
+    const sl = (rho[y + 2] - rho[y]) * 128;
+    let si6 = (sl < 0 ? -sl : sl) >> 6;
+    if (si6 > 512) si6 = 512;
+    const kk = KT[si6];
+    const na = (-sl * kk) >> 12; // toward the star, Q12 (sl in Q12 of LED per LED)
+    s.gna[y] = na < -4096 ? -4096 : na > 4096 ? 4096 : na;
+    const ir = Math.floor(16777216 / r16);
+    const pp = isqrt(dy * dy + r16 * r16);
+    const ip = Math.floor(16777216 / pp);
+    let x0 = (cx - r16) >> 4;
+    let x1 = (cx + r16) >> 4;
+    if (x0 < 0) x0 = 0;
+    if (x1 > W - 1) x1 = W - 1;
+    if (n + x1 - x0 + 1 > GCAP) continue; // never, at this size
+    s.gx0[y] = x0;
+    for (let x = x0; x <= x1; x++, n++) {
+      const u = x * 16 + 8 - cx;
+      const au = u < 0 ? -u : u;
+      if (au >= r16) {
+        s.glam[n] = -1; // the envelope's, in draw()
+        continue;
+      }
+      const tt = (au * ir) >> 12;
+      const zt = ZT[tt >> 2];
+      const z16 = (zt * r16) >> 12;
+      // the place in the planet's own frame: toward the star, along the orbit, along the spin axis
+      const pu = (u * ci + z16 * si) >> 12;
+      const pz = (z16 * ci - u * si) >> 12;
+      // longitude from the point under the star, in 1/32768 of a turn
+      const ay = pu < 0 ? -pu : pu;
+      let lam;
+      if (ax >= ay) lam = ATN[(ay * rax) >> 16];
+      else lam = 8192 - ATN[(ax * RCP[ay > 511 ? 511 : ay]) >> 8];
+      if (dy < 0) lam = 16384 - lam;
+      if (pu < 0) lam = 32768 - lam;
+      s.glam[n] = lam & 32767;
+      let sp = (pz * ip) >> 12;
+      if (sp < -4096) sp = -4096;
+      if (sp > 4096) sp = 4096;
+      let lf = ASN[(sp + 4096) >> 5] - 128;
+      if (lf < 0) lf = 0;
+      if (lf > (NJ - 1) * 256 - 1) lf = (NJ - 1) * 256 - 1;
+      s.glf[n] = lf;
+      s.gnz[n] = (zt * kk) >> 12;
+    }
+  }
+  s.gn[H] = n;
 }
 
 export function update(dt, input, params) {
@@ -573,7 +658,6 @@ export function draw(display, params) {
   const rh = s.rh;
   const inv = s.inv;
   const ci = s.ci;
-  const si = s.si;
   const cc = s.cc;
   const rho = s.rho;
   const tm = s.tm;
@@ -586,6 +670,9 @@ export function draw(display, params) {
   const wid0 = (((150 * s.sw) >> 12) * rh) >> 12; // the streams' width at the points, 16ths
   const wid1 = (((420 * s.sw) >> 12) * rh) >> 12; // and how much it grows per Hill radius
   const hd = s.hd;
+  const glam = s.glam;
+  const glf = s.glf;
+  const gnz = s.gnz;
   RR.fill(0);
   GG.fill(0);
   BB.fill(0);
@@ -593,63 +680,29 @@ export function draw(display, params) {
     const dy = y * 16 + 8 - cy;
     const a = (dy * inv) >> 16; // Q12 of the Hill radius, toward the star
     const r16 = rho[y + 1];
-    const ax = dy < 0 ? -dy : dy;
-    const rax = Math.floor(16777216 / (ax === 0 ? 1 : ax));
     let xl = W; // the LEDs this row has touched
     let xr = -1;
-    if (r16 > 0) {
-      // the body on this row: its slope, the normal's part toward the star, the radius to the row's surface
-      const sl = (rho[y + 2] - rho[y]) * 128;
-      let si6 = (sl < 0 ? -sl : sl) >> 6;
-      if (si6 > 512) si6 = 512;
-      const kk = KT[si6];
-      const na = (-sl * kk) >> 12; // toward the star, Q12 (sl in Q12 of LED per LED)
-      const nac = na < -4096 ? -4096 : na > 4096 ? 4096 : na;
-      const ir = Math.floor(16777216 / r16);
-      const pp = isqrt(dy * dy + r16 * r16);
-      const ip = Math.floor(16777216 / pp);
+    const n0 = s.gn[y];
+    const n1 = s.gn[y + 1];
+    if (n1 > n0) {
       // the star's light on the surface by the true normal, the star 19 degrees across
-      let li = (((nac + 1365) * 4096) / 5461) | 0;
+      let li = (((s.gna[y] + 1365) * 4096) / 5461) | 0;
       if (li < 0) li = 0;
       if (li > 4096) li = 4096;
       li = (((li * li) >> 12) * fl) >> 12;
-      let x0 = (cx - r16) >> 4;
-      let x1 = (cx + r16) >> 4;
-      if (x0 < 0) x0 = 0;
-      if (x1 > W - 1) x1 = W - 1;
-      xl = x0;
-      xr = x1;
-      for (let x = x0; x <= x1; x++) {
-        const u = x * 16 + 8 - cx;
-        const au = u < 0 ? -u : u;
-        if (au >= r16) continue; // the envelope's, below
-        const tt = (au * ir) >> 12;
-        const zt = ZT[tt >> 2];
-        const z16 = (zt * r16) >> 12;
-        const nz = (zt * kk) >> 12;
-        // the place in the planet's own frame: toward the star, along the orbit, along the spin axis
-        const pu = (u * ci + z16 * si) >> 12;
-        const pz = (z16 * ci - u * si) >> 12;
-        // longitude from the point under the star, in 1/32768 of a turn
-        const ay = pu < 0 ? -pu : pu;
-        let lam;
-        if (ax >= ay) lam = ATN[(ay * rax) >> 16];
-        else lam = 8192 - ATN[(ax * RCP[ay > 511 ? 511 : ay]) >> 8];
-        if (dy < 0) lam = 16384 - lam;
-        if (pu < 0) lam = 32768 - lam;
-        lam &= 32767;
-        let sp = (pz * ip) >> 12;
-        if (sp < -4096) sp = -4096;
-        if (sp > 4096) sp = 4096;
-        let lf = ASN[(sp + 4096) >> 5] - 128;
-        if (lf < 0) lf = 0;
-        if (lf > (NJ - 1) * 256 - 1) lf = (NJ - 1) * 256 - 1;
+      xl = s.gx0[y];
+      xr = xl + n1 - n0 - 1;
+      for (let n = n0, x = xl; n < n1; n++, x++) {
+        const lam = glam[n];
+        if (lam < 0) continue;
+        const lf = glf[n];
+        const nz = gnz[n];
         const j0 = lf >> 8;
         const fj = lf & 255;
         // the heat and the cloud from the two rows round it, each in its own turned frame
+        // (a column is under an LED wide on the face, so the nearest one will do)
         const p0 = ((lam << 8) - off[j0]) & (TURN - 1);
         const p1 = ((lam << 8) - off[j0 + 1]) & (TURN - 1);
-        // (a column is under an LED wide on the face, so the nearest one will do)
         const i0 = j0 * NK + (((p0 + 32768) >> 16) & (NK - 1));
         const i1 = (j0 + 1) * NK + (((p1 + 32768) >> 16) & (NK - 1));
         const T = tm[i0] + (((tm[i1] - tm[i0]) * fj) >> 8);
