@@ -12,7 +12,7 @@
 // @knobs Margin=0..1, Jet=0..4, Tilt=-1..1, Envelope=-1..1
 //
 // Knob 1: Margin. How far the planet sits inside its Roche lobe. At 0 it fills it to the brim, a teardrop pointed at both ends with gas pouring from both points; at a third it is an egg whose atmosphere only reaches the inner point in a thin pink funnel and the streams are threads; at 1 it sits deep inside the lobe, nearly round and quiet, with no stream at all.
-// Knob 2: Jet. How fast the equatorial jet runs. At 0 there is no wind: the heat sits as a white cap on the point under the star, the night side is black and the clouds stay where they form; at 2 the jet laps the planet in 30 seconds, the hot spot leans onto the left limb and clouds stream in from the right; at 4 it laps in 15, the heat is spread round the whole planet and the clouds are shredded into spirals.
+// Knob 2: Jet. How fast the equatorial jet runs. At 0 there is no wind: the heat sits as a white cap on the point under the star, the night side is black but for the plumes glowing where they rose, and the clouds stay where they form; at 2 the jet laps the planet in 27 seconds, the hot spot leans onto the left limb and the plumes are drawn into streaks; at 4 it laps in 5, the heat is spread round the whole planet, dull red and orange, and everything on it is wound into spirals.
 // Knob 3: Tilt. Where the probe sits above the orbit. At -1 it looks straight down on the orbit, the streams draw a full S and the jet circles the middle of the face; at 0 it is 40 degrees down; at 1 it lies in the orbit's plane, the streams fall straight in line with the points and the jet runs up the face.
 // Knob 4: Envelope. How tall the planet's atmosphere stands. At -1 the edge is sharp, the streams are fine threads and almost nothing leaves once the planet sits below the brim; at 0 a pink haze rims the limb and fills the points; at 1 the haze is a glowing cocoon, the streams are broad and even a planet well inside its lobe still leaks.
 
@@ -131,13 +131,12 @@ for (let i = 0; i < 512; i++) {
 const CK = new Int32Array(NK);
 for (let k = 0; k < NK; k++) CK[k] = c12(k * 2048 + 1024);
 const CJ = new Int32Array(NJ);
-const JW = new Int32Array(NJ); // how fast the jet runs at that latitude, Q12: a narrow equatorial jet on a slow drift
+const JW = new Int32Array(NJ); // how fast the jet runs at that latitude, Q12: a broad equatorial jet, a sixth as fast at the poles
 for (let j = 0; j < NJ; j++) {
   const a8 = (j * 2 + 1 - NJ) * 2048; // the row's centre, from -87 to +87 degrees
   CJ[j] = c12(a8);
   const c2 = (CJ[j] * CJ[j]) >> 12;
-  const c8 = (((c2 * c2) >> 12) * ((c2 * c2) >> 12)) >> 12;
-  JW[j] = 700 + ((3396 * c8) >> 12);
+  JW[j] = 700 + ((3396 * c2) >> 12);
 }
 // the warmth the star leaves at a place by the cos of its angle from the point under the star (index (c + 4096) >> 5):
 // the star is 19 degrees across in this sky, so the day reaches past the terminator, and the heat goes as the
@@ -150,7 +149,7 @@ for (let i = 0; i <= 256; i++) {
   if (u < 0) u = 0;
   if (u > 4096) u = 4096;
   const q = isqrt(u * 4096);
-  TEQ[i] = 760 + ((3200 * q) >> 12);
+  TEQ[i] = 400 + ((3560 * q) >> 12);
 }
 // how fast a place sheds or takes up heat by its temperature (index T >> 6): hot gas radiates fast, cold gas slowly.
 // Per ms, Q20
@@ -282,7 +281,10 @@ export function setup(params) {
 }
 
 // the warmth the star leaves on each row's longitude, and the heat and clouds a step of ms closer to it
-function stepMap(s, ms, jet) {
+function stepMap(s, ms, k2) {
+  // the jet's speed by the knob: a lap of the equator in two minutes at 1, 27 s at 2, 5 s at 4
+  const j2 = (k2 * k2) >> 13;
+  const jet = j2 + ((j2 * j2) >> 12);
   const tm = s.tm;
   const cl = s.cl;
   const fl = s.fl;
@@ -472,7 +474,7 @@ export function update(dt, input, params) {
     frame(s, t);
     // forty seconds of heat and cloud, so the face opens worked in, and eight of spill, so the streams open full
     for (let i = 0; i < 400; i++) {
-      stepMap(s, 100, s.k2s >> 2);
+      stepMap(s, 100, s.k2s);
       if ((i & 3) === 0) puff(s);
       if (i % 6 !== 5) plume(s);
     }
@@ -518,7 +520,7 @@ export function update(dt, input, params) {
     s.acc -= 16;
     tick(s, t);
   }
-  stepMap(s, ms, s.k2s >> 2);
+  stepMap(s, ms, s.k2s);
   s.pacc += ms;
   while (s.pacc >= 400) {
     s.pacc -= 400;

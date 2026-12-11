@@ -169,8 +169,7 @@ static void buildTables() {
     const int a8 = (j * 2 + 1 - NJ) * 2048;
     CJ[j] = (int16_t)c12(a8);
     const int c2 = (CJ[j] * CJ[j]) >> 12;
-    const int c8 = (((c2 * c2) >> 12) * ((c2 * c2) >> 12)) >> 12;
-    JW[j] = (int16_t)(700 + ((3396 * c8) >> 12));
+    JW[j] = (int16_t)(700 + ((3396 * c2) >> 12));
   }
   for (int i = 0; i <= 256; i++) {
     const int c = i * 32 - 4096;
@@ -178,7 +177,7 @@ static void buildTables() {
     if (u < 0) u = 0;
     if (u > 4096) u = 4096;
     const int q = isqrt(u * 4096);
-    TEQ[i] = (int16_t)(760 + ((3200 * q) >> 12));
+    TEQ[i] = (int16_t)(400 + ((3560 * q) >> 12));
   }
   for (int i = 0; i <= 96; i++) RT[i] = (int16_t)(90 + ((i * i * 13) >> 6));
   {
@@ -255,7 +254,9 @@ void setup() {
   built = true;
 }
 
-static void stepMap(int ms, int jet) {
+static void stepMap(int ms, int k2) {
+  const int j2 = (k2 * k2) >> 13;
+  const int jet = j2 + ((j2 * j2) >> 12);
   cacc += ms * 5;
   const int thin = cacc >> 8;
   cacc &= 255;
@@ -417,7 +418,7 @@ void update(float dt, const InputFrame& input) {
     flt = t - 100000u;
     frame(t);
     for (int i = 0; i < 400; i++) {
-      stepMap(100, k2s >> 2);
+      stepMap(100, k2s);
       if ((i & 3) == 0) puff();
       if (i % 6 != 5) plume();
     }
@@ -461,7 +462,7 @@ void update(float dt, const InputFrame& input) {
     acc -= 16;
     tick(t);
   }
-  stepMap(ms, k2s >> 2);
+  stepMap(ms, k2s);
   pacc += ms;
   while (pacc >= 400) {
     pacc -= 400;
