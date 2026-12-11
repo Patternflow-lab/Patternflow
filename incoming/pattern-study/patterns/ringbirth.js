@@ -435,62 +435,141 @@ function prepStream(st, s, t, kv) {
   return amp;
 }
 
-// the optical depth of the debris at normalised radius fq (Q12 of the Roche zone) and angle th (2^16 a turn); returns ice + dust and sets DU to the dust part
-let DU = 0;
-function tauAt(st, fq, rr, th) {
-  let ti = 0;
-  let td = 0;
+// the debris by radius for the frame: what does not hang on the angle is worked out once for each of the 720 radii, and a ring spread all the way round is summed outright
+const NRR = RMAX - R;
+const NPOOL = 2048;
+const RRS = new Int32Array(NRR + 1); // where each radius starts in the pool
+const FTI = new Int32Array(NRR); // the depth of rings spread all the way round, ice and dust
+const FTD = new Int32Array(NRR);
+const PS = new Int32Array(NPOOL); // the stream, and 8 for its haze
+const PC = new Int32Array(NPOOL); // the depth before the angle
+const PP = new Int32Array(NPOOL); // the angle the stream's middle has turned to at this radius
+// for a radius only spread rings cover, the ring's light worked out once: brightness, ice and dust colour, and what it lets through
+const FBB = new Int32Array(NRR);
+const FCR = new Int32Array(NRR);
+const FCG = new Int32Array(NRR);
+const FCB = new Int32Array(NRR);
+const FTV = new Int32Array(NRR);
+function buildRadial(st) {
+  let flo = 1 << 30;
+  let fhi = -(1 << 30);
   const n = st.nlive;
   for (let k = 0; k < n; k++) {
     const s = st.live[k];
-    const dl = fq - st.pf[s];
-    const ha = st.phamp[s];
-    if (ha > 0) {
-      const wh = st.phw[s];
-      if (dl > -wh && dl < wh) {
-        let hi = (((dl < 0 ? -dl : dl) * st.phiw[s]) >> 18);
-        if (hi > 64) hi = 64;
-        const turned = (omegaAt(rr) * st.page[s]) >> 8;
-        let ph = (th - st.sth[s] - turned) & 65535;
-        if (ph >= 32768) ph = 65536 - ph;
-        if (ph < st.pha[s]) {
-          let j = (ph * st.phia[s]) >> 16;
-          if (j > 64) j = 64;
-          const c = (((ha * HP[hi]) >> 8) * AP[j]) >> 8;
-          ti += c;
-          td += c;
+    const ww = st.phamp[s] > 0 && st.phw[s] > st.pw[s] ? st.phw[s] : st.pw[s];
+    if (st.pf[s] - ww < flo) flo = st.pf[s] - ww;
+    if (st.pf[s] + ww > fhi) fhi = st.pf[s] + ww;
+  }
+  const invZ = st.invZ;
+  let np = 0;
+  for (let i = 0; i < NRR; i++) {
+    RRS[i] = np;
+    let fti = 0;
+    let ftd = 0;
+    const fq = (i * invZ) >> 16;
+    if (fq > flo && fq < fhi) {
+      const omr = omegaAt(R + i);
+      for (let k = 0; k < n; k++) {
+        const s = st.live[k];
+        const dl = fq - st.pf[s];
+        const ha = st.phamp[s];
+        if (ha > 0) {
+          const wh = st.phw[s];
+          if (dl > -wh && dl < wh) {
+            let hi = ((dl < 0 ? -dl : dl) * st.phiw[s]) >> 18;
+            if (hi > 64) hi = 64;
+            const hc = (ha * HP[hi]) >> 8;
+            if (hc > 0 && np < NPOOL) {
+              PS[np] = s | 8;
+              PC[np] = hc;
+              PP[np] = (st.sth[s] + ((omr * st.page[s]) >> 8)) & 65535;
+              np++;
+            }
+          }
+        }
+        const w = st.pw[s];
+        if (dl <= -w || dl >= w) continue;
+        const lb = ((dl * st.piw[s]) >> 12) + 4096; // 64ths of a bin, 0 .. 128*64
+        const b = lb >> 6;
+        let ai = lb - 4096;
+        ai = (ai < 0 ? -ai : ai) >> 6;
+        if (ai > 64) ai = 64;
+        let rad = RP[ai];
+        const ctx = st.ptx[s];
+        if (ctx > 0) rad = (rad * (256 - ctx + ((ctx * TXR[(b + st.ssd[s]) & 255]) >> 8))) >> 8;
+        const c0 = (st.pamp[s] * rad) >> 8;
+        if (c0 === 0) continue;
+        if (st.plam[s] >= 256) {
+          const c = (c0 * APMEAN) >> 8;
+          fti += c;
+          ftd += (c * st.pdu[s]) >> 8;
+        } else if (np < NPOOL) {
+          const fr = lb & 63;
+          const base = s * NLB + b;
+          const t0 = st.turn[base];
+          const t1 = st.turn[base + (b < NL ? 1 : 0)];
+          const d = ((t1 - t0 + 8388608) & 16777215) - 8388608;
+          const turned = ((t0 >> 8) + (((d >> 8) * fr) >> 6)) & 65535;
+          PS[np] = s;
+          PC[np] = c0;
+          PP[np] = (st.sth[s] + turned) & 65535;
+          np++;
         }
       }
     }
-    const w = st.pw[s];
-    if (dl <= -w || dl >= w) continue;
-    const lb = ((dl * st.piw[s]) >> 12) + 4096; // 64ths of a bin, 0 .. 128*64
-    const b = lb >> 6;
-    const fr = lb & 63;
-    let ai = lb - 4096;
-    ai = (ai < 0 ? -ai : ai) >> 6;
-    if (ai > 64) ai = 64;
-    let rad = RP[ai];
-    const ctx = st.ptx[s];
-    if (ctx > 0) rad = (rad * (256 - ctx + ((ctx * TXR[(b + st.ssd[s]) & 255]) >> 8))) >> 8;
-    const base = s * NLB + b;
-    const t0 = st.turn[base];
-    const t1 = st.turn[base + (b < NL ? 1 : 0)];
-    const d = ((t1 - t0 + 8388608) & 16777215) - 8388608;
-    const turned = ((t0 >> 8) + (((d >> 8) * fr) >> 6)) & 65535;
-    let ph = (th - st.sth[s] - turned) & 65535;
+    FTI[i] = fti;
+    FTD[i] = ftd;
+    if (fti > 0) {
+      let xx = (fti * st.kx) >> 10;
+      if (xx > 1023) xx = 1023;
+      FBB[i] = OMX[xx];
+      const qd = Math.floor((ftd * 256) / fti);
+      const qi = 256 - qd;
+      FCR[i] = (qi * st.icr + qd * st.dcr) >> 8;
+      FCG[i] = (qi * st.icg + qd * st.dcg) >> 8;
+      FCB[i] = (qi * st.icb + qd * st.dcb) >> 8;
+      let xt = (fti * st.imu) >> 10;
+      if (xt > 1023) xt = 1023;
+      FTV[i] = 256 - EXT[xt];
+    }
+  }
+  RRS[NRR] = np;
+  // the farthest any debris reaches, with two LEDs to spare, or 0 when there is none
+  if (n === 0) return 0;
+  const far = R + ((fhi * st.Z) >> 12) + 32;
+  return far < RMAX + 32 ? far : RMAX + 32;
+}
+
+// the optical depth at radius R + i and angle th (2^16 a turn); returns ice + dust and sets DU to the dust part
+let DU = 0;
+function tauAt(st, i, th) {
+  let ti = FTI[i];
+  let td = FTD[i];
+  const e1 = RRS[i + 1];
+  for (let e = RRS[i]; e < e1; e++) {
+    const s = PS[e] & 7;
+    let ph = (th - PP[e]) & 65535;
     if (ph >= 32768) ph = 65536 - ph;
-    const a = st.pa[s];
+    if (PS[e] & 8) {
+      if (ph < st.pha[s]) {
+        let j = (ph * st.phia[s]) >> 16;
+        if (j > 64) j = 64;
+        const c = (PC[e] * AP[j]) >> 8;
+        ti += c;
+        td += c;
+      }
+      continue;
+    }
     let ang = 0;
-    if (ph < a) {
+    if (ph < st.pa[s]) {
       let j = (ph * st.pia[s]) >> 16;
       if (j > 64) j = 64;
       ang = AP[j];
     }
     const lam = st.plam[s];
     if (lam > 0) ang = ((256 - lam) * ang + lam * APMEAN) >> 8;
-    if (ang === 0 || rad === 0) continue;
-    const c = (((st.pamp[s] * rad) >> 8) * ang) >> 8;
+    if (ang === 0) continue;
+    const c = (PC[e] * ang) >> 8;
     ti += c;
     td += (c * st.pdu[s]) >> 8;
   }
@@ -796,7 +875,6 @@ export function draw(display, params) {
   const kx = st.kx;
   const imu = st.imu;
   const imu0 = st.imu0;
-  const invZ = st.invZ;
   const t = st.tms;
   const spin = st.spin >> 8;
   // the sparks on the screen
@@ -834,9 +912,37 @@ export function draw(display, params) {
   const mty = st.mty;
   const mbox = (mrad * mel) >> 8;
   const npf = st.npf;
+  const far = buildRadial(st);
+  // the rows anything can light: the planet with its sparks, the debris, the moon and the puffs
+  let ylo = CYQ - R - 64;
+  let yhi = CYQ + R + 64;
+  if (far > 0) {
+    if (CYQ - far < ylo) ylo = CYQ - far;
+    if (CYQ + far > yhi) yhi = CYQ + far;
+  }
+  if (mvis) {
+    if (msy - mbox - 24 < ylo) ylo = msy - mbox - 24;
+    if (msy + mbox + 24 > yhi) yhi = msy + mbox + 24;
+  }
+  for (let k = 0; k < npf; k++) {
+    if (st.pfy[k] - 160 < ylo) ylo = st.pfy[k] - 160;
+    if (st.pfy[k] + 160 > yhi) yhi = st.pfy[k] + 160;
+  }
   for (let y = 0; y < H; y++) {
+    if (y * 16 + 8 <= ylo || y * 16 + 8 >= yhi) continue;
     const sy = y * 16 + 8 - CYQ;
     const mrow = mvis && (y * 16 + 8 - msy) * (y * 16 + 8 - msy) < (mbox + 24) * (mbox + 24);
+    // the sparks and puffs that reach this row
+    let kmask = 0;
+    for (let k = 0; k < nk; k++) {
+      const dy = y * 16 + 8 - kx8[3 * k + 1];
+      if (dy > -48 && dy < 48) kmask |= 1 << k;
+    }
+    let pmask = 0;
+    for (let k = 0; k < npf; k++) {
+      const dy = y * 16 + 8 - st.pfy[k];
+      if (dy > -160 && dy < 160) pmask |= 1 << k;
+    }
     for (let x = 0; x < W; x++) {
       const sx = x * 16 + 8 - CXQ;
       const xp = (sx * cR + sy * sR) >> 14;
@@ -856,15 +962,36 @@ export function draw(display, params) {
       if (!(inDisk && v < 0) && v > -RMAX && v < RMAX) {
         const rr2 = u * u + v * v;
         if (rr2 < RMAX * RMAX && rr2 > R2) {
-          const rr = SQ[rr2 >> 8];
-          const fq = ((rr - R) * invZ) >> 16;
-          const th = atan2q(v >> 1, u >> 1) << 6;
-          const ti = tauAt(st, fq, rr, th);
-          if (ti > 0) {
-            const td = DU;
-            let xx = (ti * kx) >> 10;
-            if (xx > 1023) xx = 1023;
-            let bb = OMX[xx];
+          const ri = SQ[rr2 >> 8] - R;
+          let bb = 0;
+          let cr = 0;
+          let cg = 0;
+          let cb = 0;
+          if (RRS[ri + 1] > RRS[ri]) {
+            const ti = tauAt(st, ri, atan2q(v >> 1, u >> 1) << 6);
+            if (ti > 0) {
+              let xx = (ti * kx) >> 10;
+              if (xx > 1023) xx = 1023;
+              bb = OMX[xx];
+              const qd = Math.floor((DU * 256) / ti);
+              const qi = 256 - qd;
+              cr = (qi * st.icr + qd * st.dcr) >> 8;
+              cg = (qi * st.icg + qd * st.dcg) >> 8;
+              cb = (qi * st.icb + qd * st.dcb) >> 8;
+              if (inDisk) {
+                let xt = (ti * imu) >> 10;
+                if (xt > 1023) xt = 1023;
+                tv = 256 - EXT[xt];
+              }
+            }
+          } else if (FTI[ri] > 0) {
+            bb = FBB[ri];
+            cr = FCR[ri];
+            cg = FCG[ri];
+            cb = FCB[ri];
+            if (inDisk) tv = FTV[ri];
+          }
+          if (bb > 0) {
             // the planet's shadow
             const dot = (u * Lu + v * Lv) >> 14;
             if (dot < 0) {
@@ -872,18 +999,9 @@ export function draw(display, params) {
               if (perp < R2) bb = 0;
               else if (perp < R2 + 5760) bb = (bb * (((perp - R2) * 256) / 5760 | 0)) >> 8;
             }
-            if (bb > 0) {
-              const qd = Math.floor((td * 256) / ti);
-              const qi = 256 - qd;
-              ringR = (bb * ((qi * st.icr + qd * st.dcr) >> 8)) >> 8;
-              ringG = (bb * ((qi * st.icg + qd * st.dcg) >> 8)) >> 8;
-              ringB = (bb * ((qi * st.icb + qd * st.dcb) >> 8)) >> 8;
-            }
-            if (inDisk) {
-              let xt = (ti * imu) >> 10;
-              if (xt > 1023) xt = 1023;
-              tv = 256 - EXT[xt];
-            }
+            ringR = (bb * cr) >> 8;
+            ringG = (bb * cg) >> 8;
+            ringB = (bb * cb) >> 8;
           }
         }
       }
@@ -906,10 +1024,8 @@ export function draw(display, params) {
             if (qu > -RMAX && qu < RMAX && qv > -RMAX && qv < RMAX) {
               const q2 = qu * qu + qv * qv;
               if (q2 < RMAX * RMAX && q2 > R2) {
-                const qr = SQ[q2 >> 8];
-                const fq = ((qr - R) * invZ) >> 16;
-                const th = atan2q(qv >> 1, qu >> 1) << 6;
-                const ts = tauAt(st, fq, qr, th);
+                const qi = SQ[q2 >> 8] - R;
+                const ts = RRS[qi + 1] > RRS[qi] ? tauAt(st, qi, atan2q(qv >> 1, qu >> 1) << 6) : FTI[qi];
                 if (ts > 0) {
                   let xs = (ts * imu0) >> 10;
                   if (xs > 1023) xs = 1023;
@@ -946,7 +1062,8 @@ export function draw(display, params) {
         bl = ringB;
       }
       // the sparks of ring rain
-      for (let k = 0; k < nk; k++) {
+      for (let k = 0; kmask >> k; k++) {
+        if (!((kmask >> k) & 1)) continue;
         const dx = x * 16 + 8 - kx8[3 * k];
         if (dx <= -48 || dx >= 48) continue;
         const dy = y * 16 + 8 - kx8[3 * k + 1];
@@ -959,7 +1076,8 @@ export function draw(display, params) {
         bl += (lv * 120) >> 8;
       }
       // the dust puff of a fresh break
-      for (let k = 0; k < npf; k++) {
+      for (let k = 0; pmask >> k; k++) {
+        if (!((pmask >> k) & 1)) continue;
         const dx = x * 16 + 8 - st.pfx[k];
         if (dx <= -160 || dx >= 160) continue;
         const dy = y * 16 + 8 - st.pfy[k];
