@@ -379,7 +379,7 @@ static void frame(uint32_t t) {
   const int ei = ((k3s + 4096) * 192) >> 13;
   elong = EXP2[64 + ei] << 1;
   chain = ((k3s + 4096) * 205) >> 13;
-  want = 6 + (((k4s + 4096) * 32) >> 13);
+  want = 2 + (((k4s + 4096) * 24) >> 13);
   const int ri = 128 + ((k4s * 64) >> 12);
   rate = (256 * EXP2[ri]) >> 12;
 }
@@ -400,10 +400,10 @@ static int spawnStorm(uint32_t t, int age, int head, bool given, int lat0, int l
     lon = lon0;
   } else {
     const uint32_t p = rnd() % 100u;
-    if (p < 46u) lat = beltN + tri(5 * DEG);
-    else if (p < 82u) lat = beltS + tri(5 * DEG);
+    if (p < 38u) lat = beltN + tri(5 * DEG);
+    else if (p < 68u) lat = beltS + tri(5 * DEG);
     else lat = tri(50 * DEG);
-    lon = (int)(rnd() & (uint32_t)(LON - 1));
+    lon = ((int)(rnd() % 5592405u) - 3262236) & (LON - 1);
   }
   sOn[i] = 1;
   sLat[i] = lat;
@@ -436,7 +436,15 @@ static int stormLevel(int i, uint32_t t) {
   int g = 256;
   if (age < 10000) g = (age * 256) / 10000;
   if (life - age < 15000) g = ((life - age) * 256) / 15000;
-  return (g * sPow[i]) >> 8;
+  const int base = (g * sPow[i]) >> 8;
+  // and it comes in surges, on two beats of its own
+  const int h = sTex[i];
+  const int v = ((s12((int)((t * (uint32_t)(9 + (h & 7)) + (uint32_t)(h * 61)) & 262143u)) * 3) >> 2) +
+                (s12((int)((t * (uint32_t)(5 + ((h >> 3) & 3)) + (uint32_t)(h * 17)) & 262143u)) >> 1);
+  int a = v + 2800;
+  if (a < 0) a = 0;
+  if (a > 4096) a = 4096;
+  return (base * (1400 + ((a * 693) >> 10))) >> 12;
 }
 
 static int freeFlash() {
@@ -512,6 +520,7 @@ static int spawnFlash(uint32_t t, int i, int lat, int lon, int big) {
 }
 
 static void advance(uint32_t t, int ms) {
+  int n = 0;
   for (int i = 0; i < NS; i++) {
     if (!sOn[i]) continue;
     sLon[i] = (sLon[i] + sW[i] * ms) & (LON - 1);
@@ -520,6 +529,13 @@ static void advance(uint32_t t, int ms) {
       sOn[i] = 0;
       continue;
     }
+    // past the right limb it has set
+    view(sLat[i], sLon[i]);
+    if (V3[2] < -700 && V3[0] > 0) {
+      sOn[i] = 0;
+      continue;
+    }
+    if (V3[2] > 1000) n++;
     sB[i] = sHead[i] ? sA[i] : (sA[i] * elong) >> 12;
     const int lv = stormLevel(i, t);
     if (lv <= 0) continue;
@@ -558,11 +574,16 @@ static void advance(uint32_t t, int ms) {
   }
   for (int k = 0; k < NSP; k++)
     if (pOn[k] && since(t, pT0[k]) > 400) pOn[k] = 0;
-  int n = 0;
-  for (int i = 0; i < NS; i++) n += sOn[i];
   if (since(t, nextStorm) >= 0) {
-    if (n < want) spawnStorm(t, 0, 0, false, 0, 0);
-    nextStorm = (int32_t)(t + 700u + (rnd() % 1800u));
+    if (n < want) {
+      const uint32_t rise = rnd() & 1u;
+      const int k = spawnStorm(t, 0, 0, false, 0, 0);
+      if (k >= 0 && rise) {
+        sLon[k] = (LON - 4194304 - (int)(rnd() % 466034u)) & (LON - 1);
+        sT0[k] = (int32_t)(t - 10000u - (rnd() % 20000u));
+      }
+    }
+    nextStorm = (int32_t)(t + 300u + (rnd() % 900u));
   }
   if (since(t, nextHead) >= 0) {
     const int pick = (rnd() & 1u) ? beltN : beltS;
@@ -685,7 +706,7 @@ void draw() {
     int yb = py + ay + 1;
     if (bq > 1200) {
       // a long storm bends round the ball: every row its latitudes can reach
-      const int a2 = (aq * 1335) >> 10;
+      const int a2 = (aq * 20861) >> 10;
       const int lo = s12(lat - a2 - betaA);
       const int hi = s12(lat + a2 + betaA);
       ya = (CY - ((hi * R16) >> 12)) >> 4;

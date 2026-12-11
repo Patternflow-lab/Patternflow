@@ -413,7 +413,7 @@ function frame(s, t) {
   s.elong = EXP2[64 + ei] << 1;
   s.chain = ((s.k3s + 4096) * 205) >> 13;
   // Storms: 5 to 27 on the whole planet, flashing half as often to twice as often
-  s.want = 6 + (((s.k4s + 4096) * 32) >> 13);
+  s.want = 2 + (((s.k4s + 4096) * 24) >> 13);
   const ri = 128 + ((s.k4s * 64) >> 12);
   s.rate = (256 * EXP2[ri]) >> 12;
 }
@@ -434,10 +434,11 @@ function spawnStorm(s, t, age, head, lat0, lon0) {
     lon = lon0;
   } else {
     const p = rnd() % 100;
-    if (p < 46) lat = s.beltN + tri(5 * DEG);
-    else if (p < 82) lat = s.beltS + tri(5 * DEG);
+    if (p < 38) lat = s.beltN + tri(5 * DEG);
+    else if (p < 68) lat = s.beltS + tri(5 * DEG);
     else lat = tri(50 * DEG);
-    lon = rnd() & (LON - 1);
+    // somewhere on the near side, from 70 degrees west of the middle to 50 east, as the wind carries it east
+    lon = ((rnd() % 5592405) - 3262236) & (LON - 1);
   }
   s.sOn[i] = 1;
   s.sLat[i] = lat;
@@ -472,7 +473,16 @@ function stormLevel(s, i, t) {
   let g = 256;
   if (age < 10000) g = (age * 256) / 10000;
   if (life - age < 15000) g = ((life - age) * 256) / 15000;
-  return ((g | 0) * s.sPow[i]) >> 8;
+  const base = ((g | 0) * s.sPow[i]) >> 8;
+  // and it comes in surges, on two beats of its own, 16 to 29 s and 32 to 52 s: from a third of its strength to all
+  // of it
+  const h = s.sTex[i];
+  const v =
+    ((s12((t * (9 + (h & 7)) + h * 61) & 262143) * 3) >> 2) + (s12((t * (5 + ((h >> 3) & 3)) + h * 17) & 262143) >> 1);
+  let a = v + 2800;
+  if (a < 0) a = 0;
+  if (a > 4096) a = 4096;
+  return (base * (1400 + ((a * 693) >> 10))) >> 12;
 }
 
 function freeFlash(s) {
@@ -554,6 +564,7 @@ function trySprite(s, t, lat, lon, e) {
 
 // the planet over ms milliseconds: storms turn, grow and die, flash and set each other off
 function advance(s, t, ms) {
+  let n = 0; // the storms well in view, a quarter of the radius in from the limb
   for (let i = 0; i < NS; i++) {
     if (!s.sOn[i]) continue;
     s.sLon[i] = (s.sLon[i] + s.sW[i] * ms) & (LON - 1);
@@ -562,6 +573,13 @@ function advance(s, t, ms) {
       s.sOn[i] = 0;
       continue;
     }
+    // past the right limb it has set, and the planet keeps the storms it shows
+    view(s, s.sLat[i], s.sLon[i]);
+    if (V3[2] < -700 && V3[0] > 0) {
+      s.sOn[i] = 0;
+      continue;
+    }
+    if (V3[2] > 1000) n++;
     // the storm drawn out by the shear: its half length grows with the knob, a head stays round
     s.sB[i] = s.sHead[i] ? s.sA[i] : (s.sA[i] * s.elong) >> 12;
     const lv = stormLevel(s, i, t);
@@ -601,12 +619,18 @@ function advance(s, t, ms) {
     if ((((el - last) * s.fTs[f]) >> 10) >= 256) s.fOn[f] = 0;
   }
   for (let k = 0; k < NSP; k++) if (s.pOn[k] && ((t - s.pT0[k]) | 0) > 400) s.pOn[k] = 0;
-  // new storms keep the count; a head breaks out every 2 to 5 minutes, more often with Storms up
-  let n = 0;
-  for (let i = 0; i < NS; i++) n += s.sOn[i];
+  // new storms keep the count in view: one forms in view, or one already grown comes round the left limb;
+  // a head breaks out every 2 to 5 minutes, more often with Storms up
   if (((t - s.nextStorm) | 0) >= 0) {
-    if (n < s.want) spawnStorm(s, t, 0, 0, null, 0);
-    s.nextStorm = (t + 700 + (rnd() % 1800)) | 0;
+    if (n < s.want) {
+      const rise = rnd() & 1;
+      const k = spawnStorm(s, t, 0, 0, null, 0);
+      if (k >= 0 && rise) {
+        s.sLon[k] = (LON - 4194304 - (rnd() % 466034)) & (LON - 1);
+        s.sT0[k] = (t - 10000 - (rnd() % 20000)) | 0;
+      }
+    }
+    s.nextStorm = (t + 300 + (rnd() % 900)) | 0;
   }
   if (((t - s.nextHead) | 0) >= 0) {
     // the head breaks out on the near side, just coming round the left limb
@@ -732,7 +756,7 @@ export function draw(display, params) {
     if (bq > 1200) {
       // a long storm bends round the ball, past what its axes project to: take every row its latitudes can
       // reach, the band from (lat - 2a - beta) to (lat + 2a + beta), and whole rows
-      const a2 = (aq * 1335) >> 10; // two half widths, back in 1/262144 of a turn
+      const a2 = (aq * 20861) >> 10; // two half widths, back in 1/262144 of a turn
       const bt = s.betaA;
       const lo = s12(lat - a2 - bt);
       const hi = s12(lat + a2 + bt);
