@@ -234,6 +234,7 @@ static int16_t MN1[257];
 static int16_t GQ[33 * 33];
 static int16_t DEC[257];
 static int16_t PROF[57];
+static int16_t PROD[57];
 static uint8_t SCOL[256 * 3];
 static int16_t NXT[W];
 static int16_t NYT[H];
@@ -541,9 +542,12 @@ static void buildWorld() {
   }
   {
     int e = 16777216;
+    int f = 16777216;
     for (int i = 0; i <= 56; i++) {
       PROF[i] = (int16_t)(e >> 16);
+      PROD[i] = (int16_t)(f >> 16);
       e -= (e >> 4) - (e >> 9);
+      f -= (f >> 5) - (f >> 10);
     }
   }
   for (int a = 0; a < 256; a++) {
@@ -778,8 +782,13 @@ static bool faceOn(int32_t t) {
   return false;
 }
 
+static int stormy() {
+  const int sea = k4s > 1024 ? -(((k4s - 1024) * 3) >> 2) : k4s < -1024 ? ((-1024 - k4s) * 3) >> 2 : 0;
+  return k1s + sea;
+}
+
 static void schedule(int32_t t) {
-  const int k1 = k1s;
+  const int k1 = stormy();
   const uint32_t r = rnd();
   int kind;
   const int rr = (int)(r & 255u);
@@ -991,9 +1000,10 @@ void update(float dt, const InputFrame& input) {
     k4s = t4;
     tms = 200000;
     spawn(200000 - 60000, 0, 1);
-    const int k = spawn(200000 - 2000, 1, 0);
+    const int ok = stormy() < -2048 ? 0 : 1;
+    const int k = spawn(200000 - 2000, ok, 0);
     sLift[k] += 8000;
-    spawn(200000 - 3000, 1, 6);
+    spawn(200000 - 3000, ok, 6);
     nextAt = 200000 + 10000 + rmod(6000);
     lastAt = 200000;
   } else {
@@ -1003,7 +1013,7 @@ void update(float dt, const InputFrame& input) {
     k4s += ((t4 - k4s) * ms) / 300;
   }
   const int32_t tt = tms;
-  if (k1s > -2048 && since(tt, lastAt) >= 6000 && since(nextAt, tt) > 0 && !faceOn(tt)) nextAt = tt;
+  if (stormy() > -2048 && since(tt, lastAt) >= 6000 && since(nextAt, tt) > 0 && !faceOn(tt)) nextAt = tt;
   if (since(tt, nextAt) >= 0) schedule(tt);
   const int bq = ((k2s * 4) >> 6) + wv(5742, 48, tt) + wv(3453, 20, tt);
   if (bq != bqNow) bake(bq);
@@ -1051,7 +1061,8 @@ void update(float dt, const InputFrame& input) {
   else tb = 12 + ((((k1q * k1q) >> 12) * 236) >> 12);
   const int sl = (SIN[((t >> 7) * 3) & 1023] * 3 + SIN[((t >> 8) * 5 + 300) & 1023] * 2) >> 14;
   tauBg = tb + ((tb * sl) >> 4);
-  if (s4 < 0) tauBg += (-s4 * 10) >> 12;
+  if (s4 < 0) tauBg += (-s4 * 40) >> 12;
+  else tauBg -= (tauBg * s4) >> 13;
   gAmp = 150 + (((k1q + 4096) * 70) >> 12);
   gReach = 140 + (((k1q + 4096) * 116) >> 12);
   if (k1q > 3000) gReach += (k1q - 3000) * 8;
@@ -1215,9 +1226,9 @@ void draw() {
         const int tw = m0 < 0 ? ((m0 + 3000) * 5592) >> 16 : ((3000 - m0) * 5592) >> 16;
         int a = tau - 16;
         if (a > 0) {
-          a = (((a * tw) >> 8) * tw) >> 9;
+          a = (((a * tw) >> 8) * tw) >> 8;
           a = (a * kP) >> 8;
-          if (a > 110) a = 110;
+          if (a > 180) a = 180;
           r += (DUSTC[0] * a) >> 9;
           g += (DUSTC[1] * a) >> 9;
           b += (DUSTC[2] * a) >> 9;
@@ -1284,7 +1295,8 @@ void draw() {
     const int pr = PROF[RD[n]];
     const int dust = tau - (tbg >> 1) < 0 ? 0 : tau;
     const int a = (((pr * lt) >> 8) * kP) >> 8;
-    const int dA = (a * (dust > 120 ? 120 : dust)) >> 7;
+    const int ad = (((PROD[RD[n]] * lt) >> 8) * kP) >> 8;
+    const int dA = (ad * (dust > 120 ? 120 : dust)) >> 7;
     const int cA = (a * 80) >> 8;
     const int r = ((LIMBC[0] * cA) >> 8) + ((DUSTC[0] * dA) >> 8);
     const int g = ((LIMBC[1] * cA) >> 8) + ((DUSTC[1] * dA) >> 8);

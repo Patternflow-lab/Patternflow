@@ -11,10 +11,10 @@
 // @matrix 64x128
 // @knobs Dust=-1..1, Tilt=-60..60, Sun=-1..1, Season=-1..1
 //
-// Knob 1: Dust. The storm season. At -1 the air is clear and still, the markings are crisp and only small local storms flicker up and fall; at 0, where it opens, a regional storm is always lifting on the face or coming round onto it and small ones rise between them every ten seconds or so; past a quarter of the way up a storm now and then runs round the whole planet; at 1 the planet is shrouded, a global storm never settles and only the four Tharsis summits show through it as dark spots.
+// Knob 1: Dust. The storm season. At -1 the air is clear and still, the markings are crisp and only small local storms flicker up and fall; at 0, where it opens, a regional storm is always lifting on the face or coming round onto it and small ones rise between them every ten seconds or so; past a quarter of the way up a storm now and then runs round the whole planet; at 1 the planet is shrouded, a global storm never settles and only the four Tharsis summits show through it as dark spots, while the dust stands so high that an amber haze rings the limb and a glow runs on past the terminator.
 // Knob 2: Tilt. How far above or below the equator the orbiter is, in degrees. At 2, where it opens, the equator runs across the middle with a cap at each end; toward -60 the south pole turns to you with its cap, Hellas and Argyre; toward 60 the north cap and its dark collar.
 // Knob 3: Sun. Where the Sun stands. At -1 it is nearly behind you and the whole face is lit flat; at 0 it is off to the right, the morning terminator crosses the left of the disc and the volcanoes throw long shadows; at 1 it is behind the planet, only a crescent is lit, and dust in the air glows bright as it throws the light forward.
-// Knob 4: Season. The planet's season, from northern winter at -1 through the spring equinox at 0 to northern summer at 1. The Sun climbs toward the summer pole, the summer cap shrinks to its small bright core while the winter cap spreads under a pale polar hood. Toward 1 the planet is far from the Sun and a belt of thin water-ice cloud hangs over the tropics; toward -1 it is near the Sun and the air is dustier.
+// Knob 4: Season. The planet's season, from northern winter at -1 through the spring equinox at 0 to northern summer at 1. The Sun climbs toward the summer pole, the summer cap shrinks to its small bright core while the winter cap spreads under a pale polar hood. Toward 1 the planet is far from the Sun and a belt of thin water-ice cloud hangs over the tropics; toward -1 it is near the Sun, the air is dustier and storms come more often, past a quarter of the way down now and then one that runs round the planet; toward 1 the storms stay small.
 
 const W = 64;
 const H = 128;
@@ -254,6 +254,7 @@ function newState() {
     GQ: new Int32Array(33 * 33),
     DEC: new Int32Array(257),
     PROF: new Int32Array(57),
+    PROD: new Int32Array(57),
     SCOL: new Int32Array(256 * 3),
     NXT: new Int32Array(W),
     NYT: new Int32Array(H),
@@ -570,12 +571,16 @@ function buildWorld(st) {
       e -= (e >> 6) - (e >> 11); // times about exp(-1/64)
     }
   }
-  // the limb haze by height above the limb in sixteenths of an LED, Q8
+  // the limb haze by height above the limb in sixteenths of an LED, Q8: the clear air, and the dust that a storm
+  // carries twice as high
   {
     let e = 16777216;
+    let f = 16777216;
     for (let i = 0; i <= 56; i++) {
       st.PROF[i] = e >> 16;
+      st.PROD[i] = f >> 16;
       e -= (e >> 4) - (e >> 9); // falls by e in about a LED
+      f -= (f >> 5) - (f >> 10); // in about two
     }
   }
   // surface colour by albedo
@@ -814,8 +819,16 @@ function faceOn(st, t) {
 }
 
 // the next storm, from the season the Dust knob sets
+// how stormy the season is, Q12: the Dust knob, and past a quarter turn the Season knob, perihelion being the storm
+// season and aphelion the clear one
+function stormy(st) {
+  const s4 = st.k4s;
+  const sea = s4 > 1024 ? -(((s4 - 1024) * 3) >> 2) : s4 < -1024 ? ((-1024 - s4) * 3) >> 2 : 0;
+  return st.k1s + sea;
+}
+
 function schedule(st, t) {
-  const k1 = st.k1s; // Q12
+  const k1 = stormy(st); // Q12
   const r = rnd();
   let kind;
   const rr = r & 255;
@@ -948,9 +961,11 @@ export function update(dt, input, params) {
     // a regional storm just lifting south of the canyon, another coming round from the night side
     // in Daedalia, and an old one settling behind the planet
     spawn(st, 200000 - 60000, 0, 1);
-    const k = spawn(st, 200000 - 2000, 1, 0);
+    // out of the season both are small storms
+    const ok = stormy(st) < -2048 ? 0 : 1;
+    const k = spawn(st, 200000 - 2000, ok, 0);
     st.sLift[k] += 8000;
-    spawn(st, 200000 - 3000, 1, 6);
+    spawn(st, 200000 - 3000, ok, 6);
     st.nextAt = 200000 + 10000 + (rnd() % 6000);
     st.lastAt = 200000;
   } else {
@@ -961,7 +976,7 @@ export function update(dt, input, params) {
   }
   const tt = st.tms;
   // in the season the face is never long without a storm: when none is lifting on it, the next comes early
-  if (st.k1s > -2048 && ((tt - st.lastAt) | 0) >= 6000 && ((st.nextAt - tt) | 0) > 0 && !faceOn(st, tt)) st.nextAt = tt;
+  if (stormy(st) > -2048 && ((tt - st.lastAt) | 0) >= 6000 && ((st.nextAt - tt) | 0) > 0 && !faceOn(st, tt)) st.nextAt = tt;
   if (((tt - st.nextAt) | 0) >= 0) schedule(st, tt);
   // the orbiter drifts: its latitude and the Sun's angle each on two slow waves that never meet the turn of the planet
   const wv = (k, a) => (SIN[(Math.imul(k, tt) >>> 20) & 1023] * a) >> 14;
@@ -1019,7 +1034,8 @@ export function update(dt, input, params) {
   const sl = (SIN[((t >> 7) * 3) & 1023] * 3 + SIN[((t >> 8) * 5 + 300) & 1023] * 2) >> 14;
   st.tauBg = tb + ((tb * sl) >> 4);
   // perihelion, northern winter, is the dusty season
-  if (s4 < 0) st.tauBg += (-s4 * 10) >> 12;
+  if (s4 < 0) st.tauBg += (-s4 * 40) >> 12;
+  else st.tauBg -= (st.tauBg * s4) >> 13; // and aphelion the clear one
   st.gAmp = 150 + ((k1q + 4096) * 70 >> 12);
   st.gReach = 140 + ((k1q + 4096) * 116 >> 12);
   if (k1q > 3000) st.gReach += (k1q - 3000) * 8;
@@ -1202,9 +1218,9 @@ export function draw(display, params) {
         const tw = m0 < 0 ? ((m0 + 3000) * 5592) >> 16 : ((3000 - m0) * 5592) >> 16; // 256/3000
         let a = tau - 16;
         if (a > 0) {
-          a = (((a * tw) >> 8) * tw) >> 9;
+          a = (((a * tw) >> 8) * tw) >> 8;
           a = (a * kP) >> 8;
-          if (a > 110) a = 110;
+          if (a > 180) a = 180;
           r += (DUSTC[0] * a) >> 9;
           g += (DUSTC[1] * a) >> 9;
           b += (DUSTC[2] * a) >> 9;
@@ -1274,7 +1290,8 @@ export function draw(display, params) {
     const pr = st.PROF[st.RD[n]];
     const dust = tau - (tbg >> 1) < 0 ? 0 : tau;
     const a = (((pr * lt) >> 8) * kP) >> 8;
-    const dA = (a * (dust > 120 ? 120 : dust)) >> 7;
+    const ad = (((st.PROD[st.RD[n]] * lt) >> 8) * kP) >> 8;
+    const dA = (ad * (dust > 120 ? 120 : dust)) >> 7;
     const cA = (a * 80) >> 8;
     let r = ((LIMBC[0] * cA) >> 8) + ((DUSTC[0] * dA) >> 8);
     let g = ((LIMBC[1] * cA) >> 8) + ((DUSTC[1] * dA) >> 8);
