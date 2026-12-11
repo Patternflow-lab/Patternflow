@@ -14,9 +14,9 @@
 // Knob 1: Seeing. How rough the air is, as the Fried length r0 in pupil samples: 16 at -1, 5 at the opening 0 and 2 at 1. At -1 each star is a dancing Airy disc with its first ring broken now and then; at 0 a bright core in a ring of a dozen speckles; at 1 a boiling cloud with no core at all.
 // Knob 2: Pair. How far apart the two stars stand: together at 0, 22 LEDs at 1, where every speckle of the gold star has a blue twin inside the same cloud, 44 at the opening 2, where the two clouds touch, and 55 at 2.5, two separate clouds that still keep their cores on the panel when the turning field lays the pair flat.
 // Knob 3: Aperture. The telescope's diameter in pupil samples at a fixed air: 12 at -1, 21 at the opening 0 and 30 at 1. A small mirror sees a few large speckles that move as one blob; a large one sees the same cloud cut into many small grains, each about 85/D LEDs wide. The light grows with the mirror's area, 1.8 stops darker at -1 and 1 stop brighter at 1.
-// Knob 4: Zenith. How far down the sky the pair is, from overhead at 0 to 75 degrees at 1. Lower down the air spreads each speckle into a short vertical spectrum, blue up and red down, the seeing coarsens as the air gets thicker, and the blue end dims first.
+// Knob 4: Zenith. How far down the sky the pair is, from overhead at 0 to 80 degrees at 1. Lower down the air draws each speckle out into a short vertical spectrum, blue up and red down, the seeing coarsens as the air gets thicker, and the blue end dims first: at 1 the gold star is a dim red boil and the blue one has nearly gone.
 //
-// The picture. A pair of stars on a black sky, the line between them turning once in 358 s. The camera sits on an alt-azimuth telescope with no derotator, so the sky turns in the frame while the spider's spikes, which belong to the telescope, stay on the diagonals and the spectra stay upright. The real turn is this fast only for a star passing close to the zenith. Each star is the same image, the squared Fourier transform of the pupil field, placed at the star, a pixel of it 4/3 LED in green and scaled by wavelength (red 1.09, blue 0.92 times the green), and weighted by the star's colour, so every speckle has a red outside and a blue inside.
+// The picture. A pair of stars on a black sky, the line between them turning once in 358 s. The camera sits on an alt-azimuth telescope with no derotator, so the sky turns in the frame while the spider's spikes, which belong to the telescope, stay on the diagonals and the spectra stay upright. The real turn is this fast only for a star passing close to the zenith. Each star is the same image, the squared Fourier transform of the pupil field, placed at the star, a pixel of it 4/3 LED in green and scaled by wavelength (red 1.05, blue 0.955 times the green), and weighted by the star's colour, so every speckle has a red outside and a blue inside.
 //
 // The air. Two layers of one Kolmogorov phase screen, 128 by 128 samples and periodic, made once from random Fourier coefficients: a slow ground layer at 1.8 samples a second and a fast jet layer at 7.5, each blowing a way of its own that turns slowly (100 and 187 s). The roughness breathes on two clocks (53 and 139 s). A lucky spell comes every 12 to 38 s: the air goes still over 0.6 s, holds for 1.2 to 2.6 s and roughens again over 0.9 s. A gust comes every 50 to 110 s and roughens the jet layer for 5 to 9 s.
 //
@@ -280,8 +280,8 @@ for (let y = 0; y < N; y++)
 const GOLD = [255, 214, 120];
 const BLUE = [92, 150, 255];
 // a pixel of a star's image is 4/3 LED in green; the wavelengths' sizes as
-// 192 over the scale (red 1.09, green 1, blue 0.92): image pixels a LED, Q8
-const INV = [176, 192, 208];
+// 192 over the scale (red 1.05, green 1, blue 0.955): image pixels a LED, Q8
+const INV = [183, 192, 201];
 
 function newState() {
   return {
@@ -451,7 +451,7 @@ export function draw(display, params) {
   // the phase gain: r0 from the Seeing knob, coarser toward the horizon,
   // breathing on two clocks, still in a lucky spell; as 256 log2
   let e = st.k1 < 0 ? (st.k1 * 359) >> 12 : (st.k1 * 282) >> 12;
-  const z = (st.k4 * 213) >> 12; // zenith angle, 1/1024 turn: 75 degrees at 1
+  const z = (st.k4 * 228) >> 12; // zenith angle, 1/1024 turn: 80 degrees at 1
   const cz = SIN[(z + 256) & 1023];
   const sec = divFloor(4194304, cz); // sec z in Q8
   e += (log2q8(sec) - 2048) >> 1; // r0 ~ cos z^(3/5), the gain ~ sec z^(1/2)
@@ -528,7 +528,7 @@ export function draw(display, params) {
 
   // dispersion toward the zenith (up), Q8 LEDs, by tan z: red down, blue up
   const tz = divFloor(SIN[z] * 256, cz);
-  const dR = (tz * 600) >> 8, dB = -((tz * 720) >> 8);
+  const dR = (tz * 150) >> 8, dB = -((tz * 180) >> 8);
   // the blue end dims first toward the horizon, by sec z - 1
   const s1 = sec - 256;
   const flux = st.flux;

@@ -62,7 +62,7 @@ uint8_t DREV[64];
 
 const int GOLD[3] = {255, 214, 120};
 const int BLUE[3] = {92, 150, 255};
-const int INV[3] = {176, 192, 208};
+const int INV[3] = {183, 192, 201};
 
 // from PFMem
 int32_t* SA = nullptr;
@@ -456,7 +456,7 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
 
   int e = k1 < 0 ? (k1 * 359) >> 12 : (k1 * 282) >> 12;
-  const int z = (k4 * 213) >> 12;
+  const int z = (k4 * 228) >> 12;
   const int cz = SIN[(z + 256) & 1023];
   const int sec = divFloor(4194304, cz);
   e += (log2q8((uint32_t)sec) - 2048) >> 1;
@@ -524,7 +524,7 @@ void draw() {
   }
 
   const int tz = divFloor(SIN[z] * 256, cz);
-  const int dR = (tz * 600) >> 8, dB = -((tz * 720) >> 8);
+  const int dR = (tz * 150) >> 8, dB = -((tz * 180) >> 8);
   const int s1 = sec - 256;
   for (int c = 0; c < 3; c++) {
     int ext = 256 - ((s1 * (c == 0 ? 23 : c == 1 ? 38 : 62)) >> 8);
