@@ -1003,7 +1003,7 @@ export function draw(display, params) {
       let ib0 = 0;
       if (ice > 0) {
         const snow = (SNW[it] * (256 - thin)) >> 8;
-        const lv = 188 + ((snow * 50) >> 8) - ((thin * 70) >> 8); // bare ice, snow, and thin new ice
+        const lv = 188 + ((snow * 50) >> 8) - ((thin * 70) >> 8); // bare ice or snow, greyer where the ice is new
         ir0 = lv;
         ig0 = lv + ((thin * 6) >> 8);
         ib0 = lv + 4 + ((thin * 18) >> 8);
