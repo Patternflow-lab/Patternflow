@@ -9,7 +9,7 @@
 // Round:   414
 // ===============================
 // @matrix 64x128
-// @knobs Fragments=-1..1, Phase=0..4, Shear=-1..1, Latitude=0..1
+// @knobs Fragments=-1..1, Phase=0..4, Horizon=0..1, Latitude=0..1
 //
 // Knob 1: Fragments. How many pieces the comet broke into. At -1 it is one body that throws up a towering plume and leaves one great scar; at 0 eleven pieces of mixed size fall a few seconds apart and leave a string of dark beads along one latitude; at 1 twenty-one small pieces stud the belt with small spots.
 // Knob 2: Phase. Where the moon is on its orbit, so where the Sun stands. At 0 the planet is nearly full and the plumes stand lit over the edge; at 2, where it opens, it is gibbous with the night side on the left where the pieces fall; at 4 it is half lit and the scars cross the terminator into the dark.
@@ -30,12 +30,12 @@ const NRG = 6; // spreading rings at once
 const NFL = 4; // flashes at once
 const MAXD = 2700; // LEDs on the disc, at most
 // the planet's frame in the camera's, Q12: north pole, the equator toward the camera, the equator toward the right
-const PX = 1359;
-const PY = 3735;
-const PZ = 991;
-const E1X = -339;
-const E1Y = -931;
-const E1Z = 3974;
+const PX = 1213;
+const PY = 3333;
+const PZ = 2048;
+const E1X = -700;
+const E1Y = -1924;
+const E1Z = 3547;
 const E2X = 3849;
 const E2Y = -1401;
 const OMEGA = 42950; // the planet's turn: 2^32 a turn over 100 seconds, per millisecond
@@ -145,7 +145,7 @@ function atan2q(v, u) {
 // e^(-i/32) in Q16
 const EX = new Int32Array(256);
 EX[0] = 65536;
-for (let i = 1; i < 256; i++) EX[i] = (EX[i - 1] * 63519) >> 16;
+for (let i = 1; i < 256; i++) EX[i] = (EX[i - 1] * 31760) >> 15;
 
 // latitude: the sine of each row's southern edge, and the row of a sine in Q12 (index (s + 4096) >> 3)
 const SB = new Int32Array(129);
@@ -280,20 +280,21 @@ for (let i = 0; i < 800; i++) {
 const HOT = new Int32Array(101);
 for (let i = 0; i <= 100; i++) HOT[i] = (256 * (100 - i) * (100 - i)) / 10000 | 0;
 // the moon's ground: the horizon by column, a rock texture, the light falling off below the horizon
-const HZ = new Int32Array(W);
-const GT = new Uint8Array(W * 32);
+const HR = new Int32Array(W); // its relief, rows above (negative) or below the mean, Q4
+const HL = new Int32Array(W); // the ridge this frame
+const GT = new Uint8Array(W * 64);
 const FALL = new Int32Array(40);
 (function () {
   for (let x = 0; x < W; x++)
-    HZ[x] = 110 + (((N1[(x * 5 + 600) & 1023] - 128) * 5) >> 7) + (((N1[(x * 13 + 300) & 1023] - 128) * 2) >> 8);
-  for (let y = 0; y < 32; y++)
+    HR[x] = (((N1[(x * 5 + 600) & 1023] - 128) * 5) >> 3) + (((N1[(x * 13 + 300) & 1023] - 128) * 2) >> 4);
+  for (let y = 0; y < 64; y++)
     for (let x = 0; x < W; x++) {
       const gx = x >> 2;
       const gy = y >> 2;
       const a = hash(gx, gy, 21) & 255;
       const b = hash(gx + 1, gy, 21) & 255;
-      const c = hash(gx, gy + 1, 21) & 255;
-      const d = hash(gx + 1, gy + 1, 21) & 255;
+      const c = hash(gx, (gy + 1) & 15, 21) & 255;
+      const d = hash(gx + 1, (gy + 1) & 15, 21) & 255;
       const fx = (x & 3) * 64;
       const fy = (y & 3) * 64;
       const top = a + (((b - a) * fx) >> 8);
@@ -398,7 +399,7 @@ function newState() {
     // flashes
     lOn: new Uint8Array(NFL), lt0: new Uint32Array(NFL), lnx: new Int32Array(NFL), lny: new Int32Array(NFL), lnz: new Int32Array(NFL), la: new Int32Array(NFL),
     // per frame, from update
-    sx: 0, sy: 0, sz: 4096,
+    sx: 0, sy: 0, sz: 4096, lift: 0,
     // the overlay: plumes, pearls and flashes, added over the planet and the sky
     ov: new Uint16Array(W * H * 3),
     ox0: 0, ox1: -1, oy0: 0, oy1: -1,
@@ -431,7 +432,7 @@ function makeTrain(st, tc, k1, k4) {
   let t = (tc + 40000) >>> 0;
   const nv = st.nv;
   for (let j = 0; j < n; j++) {
-    if (j > 0) t = (t + 4000 + (rnd() % 5000)) >>> 0;
+    if (j > 0) t = (t + 6000 + (rnd() % 6000)) >>> 0;
     st.ft[j] = t;
     st.fs[j] = (base * (154 + (((rnd() & 255) * 205) >> 8))) >> 8;
     let phi = lat0 + ((rnd() & 255) - 128) * 6;
@@ -463,9 +464,9 @@ function darken(st, r, c, v) {
 // and, once the plume has fallen, the crescent of what fell back, heaviest on the side the plume leaned to (psi)
 function stamp(st, r0, col8, size, psi, core) {
   const sq = isqrt(size * 256);
-  const rc = (560 * sq) >> 8; // core radius, Q8 rows
-  const rcr = (1300 * sq) >> 8; // crescent radius
-  const wc = (420 * sq) >> 8; // crescent half width
+  const rc = (700 * sq) >> 8; // core radius, Q8 rows
+  const rcr = (1450 * sq) >> 8; // crescent radius
+  const wc = (400 * sq) >> 8; // crescent half width
   const rc2 = (rc * rc) >> 8;
   const wc2 = (wc * wc) >> 8;
   const reach = core ? (rc * 2) >> 8 : (rcr + 2 * wc) >> 8;
@@ -492,7 +493,7 @@ function stamp(st, r0, col8, size, psi, core) {
           const th = atan2q(dn, de);
           const c = cosA(th * 64 - psi);
           const lean = c > 0 ? (c * c) >> 14 : 0;
-          v = (((150 * EX[i]) >> 16) * (4096 + 3 * (lean >> 2))) >> 14;
+          v = (((180 * EX[i]) >> 16) * (3277 + ((lean * 13107) >> 14))) >> 14;
         }
       }
       darken(st, r, cc + dc, v);
@@ -616,12 +617,11 @@ function sweepRow(st, r) {
 }
 
 // everything that happens over ms milliseconds, drawn or not
-function advance(st, ms, k1, k3, k4) {
+function advance(st, ms, k1, k4) {
   st.tms = (st.tms + ms) >>> 0;
   const t = st.tms;
   // the turn and the jets
-  const sh = k3 >= 0 ? 256 + ((k3 * 512) >> 12) : 256 + ((k3 * 243) >> 12);
-  for (let r = 0; r < NR; r++) st.off[r] = st.off[r] + (OMEGA + ((WIND[r] * sh) >> 8)) * ms;
+  for (let r = 0; r < NR; r++) st.off[r] = st.off[r] + (OMEGA + WIND[r]) * ms;
   // the train
   if (!st.trOn && ((t - st.nextTrain) | 0) >= 0) makeTrain(st, t, k1, k4);
   if (st.trOn) {
@@ -664,7 +664,7 @@ export function update(dt, input, params) {
   const kv = (input && input.knobValues) || [0, 2, 0, 0.06];
   const k1 = kv[0] < -1 ? -1 : kv[0] > 1 ? 1 : kv[0];
   const k2 = kv[1] < 0 ? 0 : kv[1] > 4 ? 4 : kv[1];
-  const k3 = kv[2] < -1 ? -1 : kv[2] > 1 ? 1 : kv[2];
+  const k3 = kv[2] < 0 ? 0 : kv[2] > 1 ? 1 : kv[2];
   const k4 = kv[3] < 0 ? 0 : kv[3] > 1 ? 1 : kv[3];
   st.tr += Math.round(dt * 1e6);
   let ms = Math.floor(st.tr / 1000);
@@ -684,7 +684,7 @@ export function update(dt, input, params) {
     const now0 = st.tms;
     st.tms = (now0 - 420000) >>> 0;
     st.nextTrain = (st.tms + 2000) >>> 0;
-    while (((now0 - st.tms) | 0) > 42000) advance(st, 100, t1, t3, t4);
+    while (((now0 - st.tms) | 0) > 42000) advance(st, 100, t1, t4);
     for (let j = 0; j < st.nfr; j++) st.fd[j] = 1;
     st.trOn = 0;
     makeTrain(st, (now0 - 76000) >>> 0, t1, t4);
@@ -694,16 +694,18 @@ export function update(dt, input, params) {
         js = j;
         break;
       }
-    const sh = (now0 - 800 - st.ft[js]) | 0;
+    // one body alone: its scar has turned into view; a train: the last pieces are still falling
+    const sh = ((st.nfr > 1 ? now0 - 800 : now0 - 27000) - st.ft[js]) | 0;
     for (let j = 0; j < st.nfr; j++) st.ft[j] = (st.ft[j] + sh) >>> 0;
-    while (((now0 - st.tms) | 0) > 0) advance(st, 100, t1, t3, t4);
+    while (((now0 - st.tms) | 0) > 0) advance(st, 100, t1, t4);
   } else {
     st.k1s += (((t1 - st.k1s) * ms) / 300) | 0;
     st.k2s += (((t2 - st.k2s) * ms) / 300) | 0;
     st.k3s += (((t3 - st.k3s) * ms) / 300) | 0;
     st.k4s += (((t4 - st.k4s) * ms) / 300) | 0;
-    advance(st, ms, st.k1s, st.k3s, st.k4s);
+    advance(st, ms, st.k1s, st.k4s);
   }
+  st.lift = (st.k3s * 50) >> 12;
   const t = st.tms;
   // the Sun: the knob's phase, wandering a few degrees on slow sines
   let al = 7282 + ((st.k2s * 14564) >> 10);
@@ -929,25 +931,47 @@ export function draw(display, params) {
   // the light on the ground: the planet's lit face, and the flashes
   const EP = (46 * (4096 + sz)) >> 13;
   const EF = (flashSum * 40) >> 8;
+  // the ridge: higher, nearer and more rugged as Horizon turns up
+  const lift = st.lift;
+  const rel = 256 + lift * 8;
+  let hmin = H;
+  for (let x = 0; x < W; x++) {
+    const h = 110 - lift + ((HR[x] * rel) >> 12);
+    HL[x] = h;
+    if (h < hmin) hmin = h;
+  }
   for (let y = 0; y < H; y++) {
     const inOv = y >= st.oy0 && y <= st.oy1;
     const xl = XL[y];
     const xr = XR[y];
     const disc = xl <= xr;
-    const ground = y >= 96;
+    const ground = y >= hmin;
     if (!inOv && !disc && !ground) continue;
     const Y = YQ[y];
     const ys = Y * sy;
-    let n = DST[y];
+    const n0 = DST[y] - xl;
+    const gy = ((y + lift - 96) & 63) * W;
     for (let x = 0; x < W; x++) {
       let r = 0;
       let g = 0;
       let b = 0;
+      if (ground && y >= HL[x]) {
+        // the moon's hills, in front of everything
+        const dy = y - HL[x];
+        let e = (EP * GT[gy + x] * FALL[dy > 39 ? 39 : dy]) >> 16;
+        if (dy === 0) e = (e * 345) >> 8;
+        const ef = (EF * FALL[dy > 39 ? 39 : dy]) >> 8;
+        r = ((e * 214) >> 8) + ef;
+        g = ((e * 200) >> 8) + ((ef * 150) >> 8);
+        b = ((e * 178) >> 8) + ((ef * 70) >> 8);
+        if (r | g | b) display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
+        continue;
+      }
       if (disc && x >= xl && x <= xr) {
+        const n = n0 + x;
         const row = ROWT[n];
         const lon = LONT[n];
         const Z = ZT[n];
-        n++;
         const mu = (XQ[x] * sx + ys + Z * sz) >> 12;
         let mi = mu >> 4;
         mi = mi < -256 ? 0 : mi > 256 ? 512 : mi + 256;
@@ -980,14 +1004,6 @@ export function draw(display, params) {
           g = (((c >> 8) & 255) * L) >> 8;
           b = (((c >> 16) & 255) * L) >> 8;
         }
-      } else if (ground && y >= HZ[x]) {
-        const dy = y - HZ[x];
-        let e = (EP * GT[(y - 96) * W + x] * FALL[dy > 39 ? 39 : dy]) >> 16;
-        if (dy === 0) e = (e * 345) >> 8;
-        const ef = (EF * FALL[dy > 39 ? 39 : dy]) >> 8;
-        r = ((e * 214) >> 8) + ef;
-        g = ((e * 200) >> 8) + ((ef * 150) >> 8);
-        b = ((e * 178) >> 8) + ((ef * 70) >> 8);
       }
       if (inOv && x >= st.ox0 && x <= st.ox1) {
         const o = (y * W + x) * 3;
