@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Substellar Sea
 // Author:  patternflow-lab
-// Lineage: the eyeball planet that climate modellers drew for worlds tidally locked to M dwarfs, open water under the star and ice everywhere else (Pierrehumbert, 2011, from memory), the lobster shape a moving ocean gives that open water, carried east along the equator and pushed out in two lobes to the west (Hu and Yang, 2014, from memory), the thick convective cloud that sits over the substellar point (Yang, Cowan and Abbot, 2013, from memory), and the flares of Proxima Centauri; the planet is invented, a little larger than Earth with an eccentricity near 0.1, so the star swings 12 degrees east and west in the sky once an orbit and the cloud follows six seconds behind; the orbit is pressed into 83 seconds; the star is near 3200 K, so white ice comes out orange and water, which drinks red light, is nearly black; the colours of a flare are the star getting briefly hotter; original, pattern round 415
+// Lineage: the eyeball planet that climate modellers drew for worlds tidally locked to M dwarfs, open water under the star and ice everywhere else (Pierrehumbert, 2011, from memory), the lobster shape a moving ocean gives that open water, carried east along the equator and pushed out in two lobes to the west (Hu and Yang, 2014, from memory), the thick convective cloud that sits over the substellar point (Yang, Cowan and Abbot, 2013, from memory), and the flares of Proxima Centauri; the planet is invented, a little larger than Earth with an eccentricity near 0.04, so the star swings 4.5 degrees east and west in the sky once an orbit and the cloud follows six seconds behind; the orbit is pressed into 83 seconds; the star is near 3900 K, so white ice comes out peach and open water, which drinks red light, is a dark navy; the colours of a flare are the star getting briefly hotter; original, pattern round 415
 // Twin:    incoming/pattern-study/patterns/substellar-sea.js (the JavaScript is the source of truth)
 //
 // The device's copy of Substellar Sea, in the form Pattern Lab's C++ export
@@ -51,6 +51,17 @@ constexpr int NC = 96;         // cloud cells
 constexpr int NF = 16;         // floes
 constexpr int TICK = 40;       // ms a step of the cells and the floes
 constexpr int E = 160;         // half the width of the ice edge, in Q12 of the warmth
+// how far each slow layer wanders. A frame 20 s from another should differ in many of them at once
+constexpr int LIB = 3277;      // the libration, 4.5 degrees (in 1/262144 of a turn)
+constexpr int CAM_A = 50;      // the probe's phase, about 9 degrees either way
+constexpr int CAM_B = 55;      // north or south of the line to the star, about 10
+constexpr int CAM_R = 55;      // the roll, about 10
+constexpr int CAM_Z = 32;      // the globe's size, 6% either way
+constexpr int CAM_X = 420;     // its place across, about 3 LEDs either way
+constexpr int CAM_Y = 128;     // and up and down, about 2.5
+constexpr int ACT_LO = 1024;   // the convection at its weakest, a quarter of the cells (Q12)
+constexpr int ACT_SPAN = 6144; // and up to 1.75 times them
+constexpr int OFF = 110;       // how far the cloud cluster wanders off the substellar point, up to 0.2 of the radius
 
 // knobs, opening where the Lab opens them
 float thawK = 0.0f;
@@ -74,6 +85,14 @@ static uint8_t* CN = nullptr;   // the coast's wobble, 64 by 64
 static uint8_t* IT = nullptr;   // the snow's streaks, 64 by 64
 static uint8_t* CMAP = nullptr; // the cloud, laid each frame
 static uint8_t* FMAP = nullptr; // the floes, laid each frame
+static uint8_t* SMAP = nullptr; // the low cloud, an eighth of it remade each frame
+static int16_t* WA = nullptr;   // each map texel's height toward the star, 0 past the limb
+static int16_t* WM = nullptr;   // the warmth at each texel, remade when Thaw or Current moves it
+static int wsig[7];
+static int16_t* PA = nullptr;   // each map texel's angle round the substellar point, turned with distance out
+static int16_t* PR = nullptr;   // and its distance out
+static uint8_t* CT1 = nullptr;  // the low cloud's two textures, 8 and 16 steps round, 64 by 64
+static uint8_t* CT2 = nullptr;
 static bool tabled = false;
 
 static uint32_t rs = 1u;
@@ -134,6 +153,23 @@ static int atan2q(int v, int u) {
   if (u < 0) a = 2048 - a;
   if (v < 0) a = 4096 - a;
   return a & 4095;
+}
+
+// a texture at (u, v) in 256ths of a step, both ways round
+static int ctex(const uint8_t* tex, int u, int v) {
+  const int iu = (u >> 8) & 63;
+  const int iv = (v >> 8) & 63;
+  const int fu = u & 255;
+  const int fv = v & 255;
+  const int iu1 = (iu + 1) & 63;
+  const int iv1 = (iv + 1) & 63;
+  const int t00 = tex[iv * 64 + iu];
+  const int t10 = tex[iv * 64 + iu1];
+  const int t01 = tex[iv1 * 64 + iu];
+  const int t11 = tex[iv1 * 64 + iu1];
+  const int a0 = t00 + (((t10 - t00) * fu) >> 8);
+  const int a1 = t01 + (((t11 - t01) * fu) >> 8);
+  return a0 + (((a1 - a0) * fv) >> 8);
 }
 
 static void bakeNoise(uint8_t* out, int seed, const int* scales, const int* weights, int n) {
@@ -277,6 +313,25 @@ static void buildTables() {
       }
     }
   }
+  // the low cloud's frame and textures, and the height toward the star at each texel
+  for (int y = 0; y < MS; y++) {
+    for (int x = 0; x < MS; x++) {
+      const int b = x * 128 + 64 - 4096;
+      const int c = 4096 - y * 128 - 64;
+      const int r2 = b * b + c * c;
+      WA[y * MS + x] = (int16_t)(r2 < ONE ? isqrt(ONE - r2) : 0);
+      const int r = isqrt(r2);
+      const int tw = (r * 400) >> 12;
+      PA[y * MS + x] = (int16_t)((atan2q(c, b) + (c > 0 ? tw : -tw)) & 4095);
+      PR[y * MS + x] = (int16_t)r;
+    }
+  }
+  for (int j = 0; j < 64; j++) {
+    for (int i = 0; i < 64; i++) {
+      CT1[j * 64 + i] = (uint8_t)(hashv(i & 7, j, 301) & 255u);
+      CT2[j * 64 + i] = (uint8_t)(hashv(i & 15, j, 302) & 255u);
+    }
+  }
   tabled = true;
 }
 
@@ -292,7 +347,12 @@ static int cx[NC], cy[NC], cg[NC], cl[NC], cr0[NC], cr1[NC], ca[NC], ck[NC];
 // floes: place (Q16), size (Q12 of radius), age
 static int fxs[NF], fys[NF], fsz[NF], fgs[NF];
 // where the cloud is centred, the feeder bands, and the warmth's knobs
-static int ccx = 0, arm = 0;
+static int ccx = 0, ccy = 0, arm = 0;
+// the weather: how hard the convection runs and where the cluster has wandered, with their targets
+static uint32_t wNext = 0u;
+static int wEp = 0;
+static int act = 4096, tAct = 4096, cox = 0, coy = 0, tcox = 0, tcoy = 0;
+static int sl = -1;  // which eighth of the low cloud is remade next, -1 for all of it
 static int thr = 2949, m0 = 4096, mK = 0, mR = 0;
 static int kax = 3138, kbx = 2633, rax = 2963, rbx = -2075, rcz = 1923;
 // the camera's wander
@@ -337,7 +397,7 @@ static void spawnCell(int i) {
   int rr = (int)((h >> 16) & 1023u) + (int)((h2 >> 20) & 1023u) - 1024;
   rr = ((rr < 0 ? -rr : rr) * 3) >> 2;
   cx[i] = (ccx + ((rr * SIN[(ang + 256) & 1023]) >> 14)) * 16;
-  cy[i] = ((rr * SIN[ang]) >> 14) * 16;
+  cy[i] = (ccy + ((rr * SIN[ang]) >> 14)) * 16;
   cg[i] = 0;
   cl[i] = 120 + (int)((h2 >> 3) % 180u);
   cr0[i] = 100 + (int)((h2 >> 9) & 63u);
@@ -351,7 +411,7 @@ static void stepCell(int i) {
   const int x = cx[i] >> 4;
   const int y = cy[i] >> 4;
   const int dx = x - ccx;
-  const int dy = y;
+  const int dy = y - ccy;
   const int d = isqrt(dx * dx + dy * dy) + 1;
   int vo = d < 500 ? 30 + (d * 60) / 500 : 90 - ((d - 500) * 40) / 2500;
   vo = vo < 30 ? 30 : vo;
@@ -416,13 +476,21 @@ static void stepAll() {
 
 static void pickEpoch() {
   const uint32_t h = hashv(ep, 77, seedv);
-  tda = ((int)(h & 255u) - 128) * 22;
-  tdb = ((int)((h >> 8) & 255u) - 128) * 100;
-  tdr = ((int)((h >> 16) & 255u) - 128) * 40;
-  tdz = (((int)((h >> 24) & 255u) * 12) >> 8) - 6;
+  tda = ((int)(h & 255u) - 128) * CAM_A;
+  tdb = ((int)((h >> 8) & 255u) - 128) * CAM_B;
+  tdr = ((int)((h >> 16) & 255u) - 128) * CAM_R;
+  tdz = (((int)((h >> 24) & 255u) * CAM_Z) >> 8) - (CAM_Z >> 1);
   const uint32_t h2 = hashv(ep, 78, seedv);
-  tdcx = (int)(h2 & 255u) - 128;
-  tdcy = (int)((h2 >> 8) & 255u) - 128;
+  tdcx = (((int)(h2 & 255u) - 128) * CAM_X) >> 8;
+  tdcy = (((int)((h2 >> 8) & 255u) - 128) * CAM_Y) >> 8;
+}
+
+// the weather moves on its own clock: the convection surges and fades, and the cluster wanders off the substellar point
+static void pickWeather() {
+  const uint32_t h = hashv(wEp, 81, seedv);
+  tAct = ACT_LO + (((int)(h & 255u) * ACT_SPAN) >> 8);
+  tcox = ((int)((h >> 8) & 255u) - 128) * OFF;
+  tcoy = ((int)((h >> 16) & 255u) - 128) * OFF;
 }
 
 // add a soft disc to a map: centre (Q12, b east and c north), radius (Q12), strength, profile
@@ -475,19 +543,29 @@ static void stampMax(uint8_t* map, int px, int py, int rad, const int16_t* prof)
 
 void setup() {
   if (!ZT) {
-    uint8_t* mem = (uint8_t*)PFMem::alloc((size_t)2048 * sizeof(int16_t) + (size_t)MS * MS * 4);
+    uint8_t* mem = (uint8_t*)PFMem::alloc((size_t)2048 * sizeof(int16_t) + (size_t)MS * MS * 4 * sizeof(int16_t) + (size_t)MS * MS * 5 + (size_t)64 * 64 * 2);
     if (!mem) return;
     ZT = (int16_t*)mem;
-    CN = mem + (size_t)2048 * sizeof(int16_t);
+    PA = ZT + 2048;
+    PR = PA + MS * MS;
+    WA = PR + MS * MS;
+    WM = WA + MS * MS;
+    CN = (uint8_t*)(WM + MS * MS);
     IT = CN + MS * MS;
     CMAP = IT + MS * MS;
     FMAP = CMAP + MS * MS;
+    SMAP = FMAP + MS * MS;
+    CT1 = SMAP + MS * MS;
+    CT2 = CT1 + 64 * 64;
   }
   buildTables();
   for (int i = 0; i < MS * MS; i++) {
     CMAP[i] = 0;
     FMAP[i] = 0;
+    SMAP[i] = 0;
   }
+  sl = -1;
+  for (int i = 0; i < 7; i++) wsig[i] = -99999;
   rs = esp_random() | 1u;
   for (int i = 0; i < 8; i++) rnd();
   seedv = (int)(rnd() & 0xffffu);
@@ -503,6 +581,11 @@ void setup() {
   fT = nextFl = mT = nextMi = 0u;
   fA = mA = 0;
   arm = 0;
+  ccy = 0;
+  wNext = 0u;
+  wEp = 0;
+  act = tAct = 4096;
+  cox = coy = tcox = tcoy = 0;
   // the cells and the floes as they stand when the probe arrives, under the opening knobs
   ccx = 0;
   thr = 2949;
@@ -562,6 +645,11 @@ void update(float dt, const InputFrame& input) {
     nextMi = t + 5000u + (hashv(1, 92, seedv) % 9000u);
     fT = t - 60000u;
     mT = t - 60000u;
+    wNext = t + 6000u + (hashv(1, 82, seedv) % 8000u);
+    pickWeather();
+    act = tAct;
+    cox = tcox;
+    coy = tcoy;
   } else {
     k1s += ((t1 - k1s) * ms) / 300;
     k2s += ((t2 - k2s) * ms) / 300;
@@ -573,6 +661,14 @@ void update(float dt, const InputFrame& input) {
     dz += ((tdz * 16 - dz) * ms) / 4000;
     dcx += ((tdcx * 16 - dcx) * ms) / 4000;
     dcy += ((tdcy * 16 - dcy) * ms) / 4000;
+    act += ((tAct - act) * ms) / 5000;
+    cox += ((tcox - cox) * ms) / 6000;
+    coy += ((tcoy - coy) * ms) / 6000;
+  }
+  if ((int32_t)(t - wNext) >= 0) {
+    wEp++;
+    pickWeather();
+    wNext = t + 9000u + (hashv(wEp, 82, seedv) % 11000u);
   }
   if ((int32_t)(t - nextEp) >= 0) {
     ep++;
@@ -600,20 +696,22 @@ void update(float dt, const InputFrame& input) {
   m0 = 4096 - ((m * 1229) >> 12);
   mK = (m * 1720) >> 12;
   mR = (m * 1229) >> 12;
-  // Convection: how many of the cells are in the sky
+  // Convection: how many of the cells are in the sky, and the weather on top
   const int k4q = k4s;
-  dens = k4q < 0 ? 110 + ((k4q * 140) >> 12) : 110 + ((k4q * 160) >> 12);
+  const int dn0 = k4q < 0 ? 110 + ((k4q * 140) >> 12) : 110 + ((k4q * 160) >> 12);
+  dens = dn0 > 0 ? (dn0 * act) >> 12 : dn0;
 
-  // the libration: the star swings 12 degrees east and west once in 83 s, with a slower 3 degree drift on top
+  // the libration: the star swings 4.5 degrees east and west once in 83 s, with a slower 3 degree drift on top
   const int pl = (int)((t * 51747u) >> 14);
   const int pl2 = (int)((t * 13551u) >> 14);
-  const int psi = ((sinA(pl) * 8738) >> 14) + ((sinA(pl2) * 2185) >> 14);
+  const int psi = ((sinA(pl) * LIB) >> 14) + ((sinA(pl2) * 2185) >> 14);
   // the cloud follows six seconds behind
   const uint32_t tc = t - 6000u;
   const int plc = (int)((tc * 51747u) >> 14);
   const int plc2 = (int)((tc * 13551u) >> 14);
-  const int psic = ((sinA(plc) * 8738) >> 14) + ((sinA(plc2) * 2185) >> 14);
-  ccx = sinA(psic) >> 2;
+  const int psic = ((sinA(plc) * LIB) >> 14) + ((sinA(plc2) * 2185) >> 14);
+  ccx = (sinA(psic) >> 2) + (cox >> 4);
+  ccy = coy >> 4;
   const int Lpa = cosA(psi);
   const int Lpb = sinA(psi);
 
@@ -723,13 +821,66 @@ void update(float dt, const InputFrame& input) {
   fw = fw < 0 ? 0 : fw > 62000 ? 256 : (fw * 256) / 62000;
   fwd = fw;
 
-  // the clouds and floes laid on their maps
-  for (int i = 0; i < MS * MS; i++) CMAP[i] = 0;
+  // the warmth at each texel: the star's share, the tongue the current drags east, the two claws, and the coast's wobble
+  if (wsig[0] != m0 || wsig[1] != mK || wsig[2] != mR || wsig[3] != kax || wsig[4] != kbx || wsig[5] != rax || wsig[6] != rbx) {
+    wsig[0] = m0;
+    wsig[1] = mK;
+    wsig[2] = mR;
+    wsig[3] = kax;
+    wsig[4] = kbx;
+    wsig[5] = rax;
+    wsig[6] = rbx;
+    for (int y = 0; y < MS; y++) {
+      const int c = 4096 - y * 128 - 64;
+      const int ac = c < 0 ? -c : c;
+      const int dC = (c * rcz) >> 12;
+      const int fc = FC[ac >> 3];
+      for (int x = 0; x < MS; x++) {
+        const int o = y * MS + x;
+        const int b = x * 128 + 64 - 4096;
+        const int a = WA[o];
+        const int dk = (a * kax + b * kbx) >> 12;
+        const int dA = (a * rax + b * rbx) >> 12;
+        int tw = (a * m0) >> 12;
+        tw += (((fc * FE[(dk + 4096) >> 4]) >> 12) * mK) >> 12;
+        tw += ((FR[(dA + dC + 4096) >> 4] + FR[(dA - dC + 4096) >> 4]) * mR) >> 12;
+        tw += ((CN[o] - 128) * 3) >> 1;
+        WM[o] = (int16_t)tw;
+      }
+    }
+  }
+  // the low cloud over the ice, carried in toward the sea by the surface wind and gone at the coast, an eighth of the
+  // map each frame
+  {
+    int ar = (thr * 4096) / m0;
+    ar = ar > 4095 ? 4095 : ar;
+    const int rin = isqrt(ONE - ar * ar) + 250;
+    const int o1 = (int)((t * 21u) >> 10);
+    const int o2 = (int)((t * 13u) >> 10);
+    const int q0 = sl < 0 ? 0 : sl * 512;
+    const int q1 = sl < 0 ? MS * MS : q0 + 512;
+    sl = sl < 0 ? 0 : (sl + 1) & 7;
+    for (int o = q0; o < q1; o++) {
+      SMAP[o] = 0;
+      const int r = PR[o];
+      if (r >= 4096 || r < rin) continue;
+      const int th = PA[o];
+      const int n1 = ctex(CT1, th >> 1, ((r * 24) >> 8) + o1);
+      const int n2 = ctex(CT2, th, ((r * 40) >> 8) + o2);
+      int v = n1 + n2 - 230;
+      if (v <= 0) continue;
+      const int e = r - rin;
+      if (e < 600) v = (v * e) / 600;
+      SMAP[o] = (uint8_t)(v >> 1);
+    }
+  }
+  // the clouds and floes laid on their maps, the cloud over the low cloud
+  for (int i = 0; i < MS * MS; i++) CMAP[i] = SMAP[i];
   const int k4p = k4q > -1229 ? k4q + 1229 : 0;
   const int drad = (k4p * 1700) >> 12;
   if (drad > 120) {
     const int amp = 30 + ((k4p * 80) >> 12);
-    stamp(CMAP, ccx, 0, drad, amp, DOMEP);
+    stamp(CMAP, ccx, ccy, drad, amp, DOMEP);
   }
   const int csc = 192 + (((k4q + 4096) * 160) >> 13);
   for (int i = 0; i < NC; i++) {
@@ -798,22 +949,14 @@ void draw() {
       int ice = 256;
       int thin = 0;
       if (a > 0) {
-        // the warmth: the star's share, the tongue the current drags east, the two claws, and the coast's wobble
-        const int dk = (a * kax + b * kbx) >> 12;
-        const int dA = (a * rax + b * rbx) >> 12;
-        const int dC = (c * rcz) >> 12;
-        const int acc0 = c < 0 ? -c : c;
-        int tw = (a * m0) >> 12;
-        tw += (((FC[acc0 >> 3] * FE[(dk + 4096) >> 4]) >> 12) * mK) >> 12;
-        tw += ((FR[(dA + dC + 4096) >> 4] + FR[(dA - dC + 4096) >> 4]) * mR) >> 12;
-        const int n00 = CN[o];
-        const int n10 = CN[o + 1];
-        const int n0 = n00 + (((n10 - n00) * rx) >> 7);
-        const int n01 = CN[o + MS];
-        const int n11 = CN[o + MS + 1];
-        const int n1 = n01 + (((n11 - n01) * rx) >> 7);
-        tw += ((n0 + (((n1 - n0) * ry) >> 7) - 128) * 3) >> 1;
-        const int s = tw - thr;
+        // the warmth, from its map
+        const int w00 = WM[o];
+        const int w10 = WM[o + 1];
+        const int w0 = w00 + (((w10 - w00) * rx) >> 7);
+        const int w01 = WM[o + MS];
+        const int w11 = WM[o + MS + 1];
+        const int w1 = w01 + (((w11 - w01) * rx) >> 7);
+        const int s = w0 + (((w1 - w0) * ry) >> 7) - thr;
         if (s > E) ice = 0;
         else if (s > -E) {
           const int u = ((E - s) * 256) / (2 * E);
@@ -824,12 +967,17 @@ void draw() {
         if (f > ice) ice = f;
         if (s > -900) thin = s > 0 ? 256 : ((s + 900) * 256) / 900;
       }
-      int snow = it > 160 ? 256 : it < 80 ? 0 : ((it - 80) * 256) / 80;
-      snow = (snow * (256 - thin)) >> 8;
-      const int lv = 188 + ((snow * 50) >> 8) - ((thin * 70) >> 8);
-      const int ir0 = lv;
-      const int ig0 = lv + ((thin * 6) >> 8);
-      const int ib0 = lv + 4 + ((thin * 18) >> 8);
+      int ir0 = 0;
+      int ig0 = 0;
+      int ib0 = 0;
+      if (ice > 0) {
+        int snow = it > 160 ? 256 : it < 80 ? 0 : ((it - 80) * 256) / 80;
+        snow = (snow * (256 - thin)) >> 8;
+        const int lv = 188 + ((snow * 50) >> 8) - ((thin * 70) >> 8);
+        ir0 = lv;
+        ig0 = lv + ((thin * 6) >> 8);
+        ib0 = lv + 4 + ((thin * 18) >> 8);
+      }
       int wr = 14;
       int wg = 24;
       int wb = 46;

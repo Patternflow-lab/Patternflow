@@ -1,11 +1,11 @@
 // ===== Patternflow pattern =====
 // Title:   Substellar Sea
 // Family:  substellar
-// Idea:    A frozen world that always keeps one face to its red dwarf, seen from a probe coming in on the lit side: under the star the ice is melted into one dark sea that the ocean drags out into a long tongue to the east and two claws to the west, a tower of cloud boils up over the point where the star stands overhead and spreads out in arms, floes break off the ice edge and drift away melting, and every so often the star flares and for a few seconds the whole orange globe turns white.
+// Idea:    A frozen world that always keeps one face to its red dwarf, seen from a probe coming in on the lit side: under the star the ice is melted into one dark sea that the ocean drags out into a long tongue to the east and two claws to the west, a tower of cloud boils up over the point where the star stands overhead, surges and fades and wanders off it, low cloud drifts in over the ice toward the sea and dies at the coast, floes break off the ice edge and drift away melting, and every so often the star flares and for a few seconds the peach globe goes white.
 // Author:  patternflow-lab
 // Date:    2026-12-11
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: the eyeball planet that climate modellers drew for worlds tidally locked to M dwarfs, open water under the star and ice everywhere else (Pierrehumbert, 2011, from memory), the lobster shape a moving ocean gives that open water, carried east along the equator and pushed out in two lobes to the west (Hu and Yang, 2014, from memory), the thick convective cloud that sits over the substellar point (Yang, Cowan and Abbot, 2013, from memory), and the flares of Proxima Centauri; the planet is invented, a little larger than Earth with an eccentricity near 0.1, so the star swings 12 degrees east and west in the sky once an orbit and the cloud follows six seconds behind; the orbit is pressed into 83 seconds; the star is near 3200 K, so white ice comes out orange and water, which drinks red light, is nearly black; the colours of a flare are the star getting briefly hotter; original, pattern round 415
+// Lineage: the eyeball planet that climate modellers drew for worlds tidally locked to M dwarfs, open water under the star and ice everywhere else (Pierrehumbert, 2011, from memory), the lobster shape a moving ocean gives that open water, carried east along the equator and pushed out in two lobes to the west (Hu and Yang, 2014, from memory), the thick convective cloud that sits over the substellar point (Yang, Cowan and Abbot, 2013, from memory), and the flares of Proxima Centauri; the planet is invented, a little larger than Earth with an eccentricity near 0.04, so the star swings 4.5 degrees east and west in the sky once an orbit and the cloud follows six seconds behind; the orbit is pressed into 83 seconds; the star is near 3900 K, so white ice comes out peach and open water, which drinks red light, is a dark navy; the colours of a flare are the star getting briefly hotter; original, pattern round 415
 // Round:   415
 // ===============================
 // @matrix 64x128
@@ -24,6 +24,17 @@ const NC = 96; // cloud cells
 const NF = 16; // floes
 const TICK = 40; // ms a step of the cells and the floes
 const E = 160; // half the width of the ice edge, in Q12 of the warmth
+// how far each slow layer wanders. A frame 20 s from another should differ in many of them at once
+const LIB = 3277; // the libration, 4.5 degrees (in 1/262144 of a turn)
+const CAM_A = 50; // the probe's phase, about 9 degrees either way
+const CAM_B = 55; // north or south of the line to the star, about 10
+const CAM_R = 55; // the roll, about 10
+const CAM_Z = 32; // the globe's size, 6% either way
+const CAM_X = 420; // its place across, about 3 LEDs either way
+const CAM_Y = 128; // and up and down, about 2.5
+const ACT_LO = 1024; // the convection at its weakest, a quarter of the cells (Q12)
+const ACT_SPAN = 6144; // and up to 1.75 times them
+const OFF = 110; // how far the cloud cluster wanders off the substellar point, up to 0.2 of the radius
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
 const SIN = new Int32Array(1024);
@@ -272,6 +283,58 @@ function atan2q(v, u) {
   }
 })();
 
+// the low cloud over the ice: two textures of value in a frame round the substellar point, 8 and 16 steps round,
+// turned a little with distance out, and each map texel's place in that frame
+const PA = new Int32Array(MS * MS);
+const PR = new Int32Array(MS * MS);
+const CT1 = new Uint8Array(64 * 64);
+const CT2 = new Uint8Array(64 * 64);
+(function () {
+  for (let y = 0; y < MS; y++) {
+    for (let x = 0; x < MS; x++) {
+      const b = x * 128 + 64 - 4096;
+      const c = 4096 - y * 128 - 64;
+      const r = isqrt(b * b + c * c);
+      const tw = (r * 400) >> 12;
+      PA[y * MS + x] = (atan2q(c, b) + (c > 0 ? tw : -tw)) & 4095;
+      PR[y * MS + x] = r;
+    }
+  }
+  for (let j = 0; j < 64; j++) {
+    for (let i = 0; i < 64; i++) {
+      CT1[j * 64 + i] = hash(i & 7, j, 301) & 255;
+      CT2[j * 64 + i] = hash(i & 15, j, 302) & 255;
+    }
+  }
+})();
+// each map texel's height toward the star, and 0 past the limb so the warmth carries on smoothly there
+const WA = new Int32Array(MS * MS);
+for (let y = 0; y < MS; y++) {
+  for (let x = 0; x < MS; x++) {
+    const b = x * 128 + 64 - 4096;
+    const c = 4096 - y * 128 - 64;
+    const r2 = b * b + c * c;
+    WA[y * MS + x] = r2 < ONE ? isqrt(ONE - r2) : 0;
+  }
+}
+
+// a texture at (u, v) in 256ths of a step, both ways round
+function ctex(tex, u, v) {
+  const iu = (u >> 8) & 63;
+  const iv = (v >> 8) & 63;
+  const fu = u & 255;
+  const fv = v & 255;
+  const iu1 = (iu + 1) & 63;
+  const iv1 = (iv + 1) & 63;
+  const t00 = tex[iv * 64 + iu];
+  const t10 = tex[iv * 64 + iu1];
+  const t01 = tex[iv1 * 64 + iu];
+  const t11 = tex[iv1 * 64 + iu1];
+  const a0 = t00 + (((t10 - t00) * fu) >> 8);
+  const a1 = t01 + (((t11 - t01) * fu) >> 8);
+  return a0 + (((a1 - a0) * fv) >> 8);
+}
+
 function newState() {
   return {
     built: false,
@@ -287,9 +350,15 @@ function newState() {
     // floes: place (Q16), size (Q12 of radius), age
     fx: new Int32Array(NF), fy: new Int32Array(NF), fs: new Int32Array(NF), fg: new Int32Array(NF),
     cmap: new Uint8Array(MS * MS),
+    smap: new Uint8Array(MS * MS), // the low cloud, an eighth of it remade each frame
+    wmap: new Int32Array(MS * MS), // the warmth at each texel, remade when Thaw or Current moves it
+    wsig: new Int32Array(7).fill(-99999),
+    sl: -1,
     fmap: new Uint8Array(MS * MS),
     // where the cloud is centred (Q12 of the map) and the warmth's knobs as the floes see them
-    ccx: 0, arm: 0,
+    ccx: 0, ccy: 0, arm: 0,
+    // the weather: how hard the convection runs and where the cluster has wandered, with their targets
+    wNext: 0, wEp: 0, act: 4096, tAct: 4096, cox: 0, coy: 0, tcox: 0, tcoy: 0,
     thr: 2949, m0: 4096, mK: 0, mR: 0,
     // the camera's wander
     nextEp: 0, ep: 0,
@@ -335,7 +404,7 @@ function spawnCell(st, i) {
   let rr = ((h >>> 16) & 1023) + ((h2 >>> 20) & 1023) - 1024; // a triangle, most near the middle
   rr = ((rr < 0 ? -rr : rr) * 3) >> 2; // out to 0.19
   st.cx[i] = (st.ccx + ((rr * SIN[(ang + 256) & 1023]) >> 14)) << 4;
-  st.cy[i] = ((rr * SIN[ang]) >> 14) << 4;
+  st.cy[i] = (st.ccy + ((rr * SIN[ang]) >> 14)) << 4;
   st.cg[i] = 0;
   st.cl[i] = 120 + ((h2 >>> 3) % 180);
   st.cr0[i] = 100 + ((h2 >>> 9) & 63);
@@ -349,7 +418,7 @@ function stepCell(st, i) {
   const x = st.cx[i] >> 4;
   const y = st.cy[i] >> 4;
   const dx = x - st.ccx;
-  const dy = y;
+  const dy = y - st.ccy;
   const d = isqrt(dx * dx + dy * dy) + 1;
   // the outflow is fastest a little way out and slows as the cells spread
   let vo = d < 500 ? 30 + Math.floor((d * 60) / 500) : 90 - Math.floor(((d - 500) * 40) / 2500);
@@ -443,13 +512,21 @@ export function setup(params) {
 
 function pickEpoch(st) {
   const h = hash(st.ep, 77, st.seed);
-  st.tda = ((h & 255) - 128) * 22; // the phase, about +-4 degrees
-  st.tdb = (((h >>> 8) & 255) - 128) * 100; // north or south of the line to the star, about +-17
-  st.tdr = (((h >>> 16) & 255) - 128) * 40; // the roll, about +-7
-  st.tdz = ((((h >>> 24) & 255) * 12) >> 8) - 6; // the size, 3% either way
+  st.tda = ((h & 255) - 128) * CAM_A;
+  st.tdb = (((h >>> 8) & 255) - 128) * CAM_B;
+  st.tdr = (((h >>> 16) & 255) - 128) * CAM_R;
+  st.tdz = ((((h >>> 24) & 255) * CAM_Z) >> 8) - (CAM_Z >> 1);
   const h2 = hash(st.ep, 78, st.seed);
-  st.tdcx = (h2 & 255) - 128;
-  st.tdcy = ((h2 >>> 8) & 255) - 128;
+  st.tdcx = (((h2 & 255) - 128) * CAM_X) >> 8;
+  st.tdcy = ((((h2 >>> 8) & 255) - 128) * CAM_Y) >> 8;
+}
+
+// the weather moves on its own clock: the convection surges and fades, and the cluster wanders off the substellar point
+function pickWeather(st) {
+  const h = hash(st.wEp, 81, st.seed);
+  st.tAct = ACT_LO + (((h & 255) * ACT_SPAN) >> 8);
+  st.tcox = (((h >>> 8) & 255) - 128) * OFF;
+  st.tcoy = (((h >>> 16) & 255) - 128) * OFF;
 }
 
 export function update(dt, input, params) {
@@ -488,6 +565,11 @@ export function update(dt, input, params) {
     st.nextMi = (t + 5000 + (hash(1, 92, st.seed) % 9000)) >>> 0;
     st.fT = (t - 60000) >>> 0;
     st.mT = (t - 60000) >>> 0;
+    st.wNext = (t + 6000 + (hash(1, 82, st.seed) % 8000)) >>> 0;
+    pickWeather(st);
+    st.act = st.tAct;
+    st.cox = st.tcox;
+    st.coy = st.tcoy;
   } else {
     st.k1s += (((t1 - st.k1s) * ms) / 300) | 0;
     st.k2s += (((t2 - st.k2s) * ms) / 300) | 0;
@@ -499,6 +581,14 @@ export function update(dt, input, params) {
     st.dz += (((st.tdz * 16 - st.dz) * ms) / 4000) | 0;
     st.dcx += (((st.tdcx * 16 - st.dcx) * ms) / 4000) | 0;
     st.dcy += (((st.tdcy * 16 - st.dcy) * ms) / 4000) | 0;
+    st.act += (((st.tAct - st.act) * ms) / 5000) | 0;
+    st.cox += (((st.tcox - st.cox) * ms) / 6000) | 0;
+    st.coy += (((st.tcoy - st.coy) * ms) / 6000) | 0;
+  }
+  if (((t - st.wNext) | 0) >= 0) {
+    st.wEp++;
+    pickWeather(st);
+    st.wNext = (t + 9000 + (hash(st.wEp, 82, st.seed) % 11000)) >>> 0;
   }
   if (((t - st.nextEp) | 0) >= 0) {
     st.ep++;
@@ -526,19 +616,21 @@ export function update(dt, input, params) {
   st.m0 = 4096 - ((m * 1229) >> 12); // the round part gives way as the ocean takes over
   st.mK = (m * 1720) >> 12;
   st.mR = (m * 1229) >> 12;
-  // Convection: how many of the cells are in the sky
+  // Convection: how many of the cells are in the sky, and the weather on top
   const k4q = st.k4s;
-  st.dens = k4q < 0 ? 110 + ((k4q * 140) >> 12) : 110 + ((k4q * 160) >> 12);
+  const dn0 = k4q < 0 ? 110 + ((k4q * 140) >> 12) : 110 + ((k4q * 160) >> 12);
+  st.dens = dn0 > 0 ? (dn0 * st.act) >> 12 : dn0;
 
-  // the libration: the star swings 12 degrees east and west once in 83 s, with a slower 3 degree drift on top
+  // the libration: the star swings 4.5 degrees east and west once in 83 s, with a slower 3 degree drift on top
   const pl = Math.imul(t, 51747) >>> 14;
   const pl2 = Math.imul(t, 13551) >>> 14;
-  const psi = ((sinA(pl) * 8738) >> 14) + ((sinA(pl2) * 2185) >> 14);
+  const psi = ((sinA(pl) * LIB) >> 14) + ((sinA(pl2) * 2185) >> 14);
   // the cloud follows six seconds behind
   const plc = Math.imul((t - 6000) >>> 0, 51747) >>> 14;
   const plc2 = Math.imul((t - 6000) >>> 0, 13551) >>> 14;
-  const psic = ((sinA(plc) * 8738) >> 14) + ((sinA(plc2) * 2185) >> 14);
-  st.ccx = sinA(psic) >> 2;
+  const psic = ((sinA(plc) * LIB) >> 14) + ((sinA(plc2) * 2185) >> 14);
+  st.ccx = (sinA(psic) >> 2) + (st.cox >> 4);
+  st.ccy = st.coy >> 4;
   // the star in the planet's frame (Q14): a toward the mean substellar point, b east, c north
   const Lpa = cosA(psi);
   const Lpb = sinA(psi);
@@ -658,16 +750,69 @@ export function update(dt, input, params) {
   fw = fw < 0 ? 0 : fw > 62000 ? 256 : Math.floor((fw * 256) / 62000);
   st.fwd = fw;
 
-  // the clouds and floes laid on their maps
+  // the warmth at each texel: the star's share, the tongue the current drags east, the two claws, and the coast's wobble
+  {
+    const sig = st.wsig;
+    if (sig[0] !== st.m0 || sig[1] !== st.mK || sig[2] !== st.mR || sig[3] !== st.kax || sig[4] !== st.kbx || sig[5] !== st.rax || sig[6] !== st.rbx) {
+      sig[0] = st.m0; sig[1] = st.mK; sig[2] = st.mR; sig[3] = st.kax; sig[4] = st.kbx; sig[5] = st.rax; sig[6] = st.rbx;
+      const wmap = st.wmap;
+      for (let y = 0; y < MS; y++) {
+        const c = 4096 - y * 128 - 64;
+        const ac = c < 0 ? -c : c;
+        const dC = (c * st.rcz) >> 12;
+        const fc = FC[ac >> 3];
+        for (let x = 0; x < MS; x++) {
+          const o = y * MS + x;
+          const b = x * 128 + 64 - 4096;
+          const a = WA[o];
+          const dk = (a * st.kax + b * st.kbx) >> 12;
+          const dA = (a * st.rax + b * st.rbx) >> 12;
+          let tw = (a * st.m0) >> 12;
+          tw += (((fc * FE[(dk + 4096) >> 4]) >> 12) * st.mK) >> 12;
+          tw += ((FR[(dA + dC + 4096) >> 4] + FR[(dA - dC + 4096) >> 4]) * st.mR) >> 12;
+          tw += ((CN[o] - 128) * 3) >> 1;
+          wmap[o] = tw;
+        }
+      }
+    }
+  }
+  // the low cloud over the ice, carried in toward the sea by the surface wind and gone at the coast: the round part of
+  // the warmth says how far out the sea reaches, and the two textures flow inward at 0.02 and 0.013 of the radius a
+  // second, slow enough that an eighth of the map is remade each frame (all of it on the first)
+  {
+    const smap = st.smap;
+    let ar = Math.floor((st.thr * 4096) / st.m0);
+    ar = ar > 4095 ? 4095 : ar;
+    const rin = isqrt(ONE - ar * ar) + 250;
+    const o1 = Math.imul(t, 21) >>> 10;
+    const o2 = Math.imul(t, 13) >>> 10;
+    const q0 = st.sl < 0 ? 0 : st.sl * 512;
+    const q1 = st.sl < 0 ? MS * MS : q0 + 512;
+    st.sl = st.sl < 0 ? 0 : (st.sl + 1) & 7;
+    for (let o = q0; o < q1; o++) {
+      smap[o] = 0;
+      const r = PR[o];
+      if (r >= 4096 || r < rin) continue;
+      const th = PA[o];
+      const n1 = ctex(CT1, th >> 1, ((r * 24) >> 8) + o1);
+      const n2 = ctex(CT2, th, ((r * 40) >> 8) + o2);
+      let v = n1 + n2 - 230;
+      if (v <= 0) continue;
+      const e = r - rin;
+      if (e < 600) v = ((v * e) / 600) | 0;
+      smap[o] = v >> 1;
+    }
+  }
+  // the clouds and floes laid on their maps, the cloud over the low cloud
   const cmap = st.cmap;
-  cmap.fill(0);
+  cmap.set(st.smap);
   const dens = st.dens;
   // the anvil: a broad thin sheet over the cells, as wide as the convection is strong
   const k4p = k4q > -1229 ? k4q + 1229 : 0;
   const drad = (k4p * 1700) >> 12;
   if (drad > 120) {
     const amp = 30 + ((k4p * 80) >> 12);
-    stamp(cmap, st.ccx, 0, drad, amp, DOMEP);
+    stamp(cmap, st.ccx, st.ccy, drad, amp, DOMEP);
   }
   const csc = 192 + ((k4q + 4096) * 160 >> 13); // the cells swell with the convection, 0.75 to 1.375
 
@@ -742,10 +887,7 @@ export function draw(display, params) {
   const cx8 = st.cx8;
   const cy8 = st.cy8;
   const thr = st.thr;
-  const m0 = st.m0;
-  const mK = st.mK;
-  const mR = st.mR;
-  const kax = st.kax, kbx = st.kbx, rax = st.rax, rbx = st.rbx, rcz = st.rcz;
+  const wmap = st.wmap;
   const LR = st.LR;
   const LG = st.LG;
   const LB = st.LB;
@@ -801,22 +943,14 @@ export function draw(display, params) {
       let ice = 256;
       let thin = 0;
       if (a > 0) {
-        // the warmth: the star's share, the tongue the current drags east, the two claws, and the coast's wobble
-        const dk = (a * kax + b * kbx) >> 12;
-        const dA = (a * rax + b * rbx) >> 12;
-        const dC = (c * rcz) >> 12;
-        const acc = c < 0 ? -c : c;
-        let tw = (a * m0) >> 12;
-        tw += (((FC[acc >> 3] * FE[(dk + 4096) >> 4]) >> 12) * mK) >> 12;
-        tw += ((FR[(dA + dC + 4096) >> 4] + FR[(dA - dC + 4096) >> 4]) * mR) >> 12;
-        const n00 = CN[o];
-        const n10 = CN[o + 1];
-        const n0 = n00 + (((n10 - n00) * rx) >> 7);
-        const n01 = CN[o + MS];
-        const n11 = CN[o + MS + 1];
-        const n1 = n01 + (((n11 - n01) * rx) >> 7);
-        tw += ((n0 + (((n1 - n0) * ry) >> 7) - 128) * 3) >> 1;
-        const s = tw - thr;
+        // the warmth, from its map
+        const w00 = wmap[o];
+        const w10 = wmap[o + 1];
+        const w0 = w00 + (((w10 - w00) * rx) >> 7);
+        const w01 = wmap[o + MS];
+        const w11 = wmap[o + MS + 1];
+        const w1 = w01 + (((w11 - w01) * rx) >> 7);
+        const s = w0 + (((w1 - w0) * ry) >> 7) - thr;
         if (s > E) ice = 0;
         else if (s > -E) {
           // the ice edge: broken pack, thicker toward the ice
@@ -830,12 +964,17 @@ export function draw(display, params) {
         if (s > -900) thin = s > 0 ? 256 : Math.floor(((s + 900) * 256) / 900);
       }
       // the ice: snow and bare ice in patches, greyer where it is thin
-      let snow = it > 160 ? 256 : it < 80 ? 0 : Math.floor(((it - 80) * 256) / 80);
-      snow = (snow * (256 - thin)) >> 8;
-      const lv = 188 + ((snow * 50) >> 8) - ((thin * 70) >> 8); // bare ice, snow, and thin new ice
-      const ir0 = lv;
-      const ig0 = lv + ((thin * 6) >> 8);
-      const ib0 = lv + 4 + ((thin * 18) >> 8);
+      let ir0 = 0;
+      let ig0 = 0;
+      let ib0 = 0;
+      if (ice > 0) {
+        let snow = it > 160 ? 256 : it < 80 ? 0 : Math.floor(((it - 80) * 256) / 80);
+        snow = (snow * (256 - thin)) >> 8;
+        const lv = 188 + ((snow * 50) >> 8) - ((thin * 70) >> 8); // bare ice, snow, and thin new ice
+        ir0 = lv;
+        ig0 = lv + ((thin * 6) >> 8);
+        ib0 = lv + 4 + ((thin * 18) >> 8);
+      }
       // the open water: nearly black under this star, with the star's glint
       let wr = 14;
       let wg = 24;
