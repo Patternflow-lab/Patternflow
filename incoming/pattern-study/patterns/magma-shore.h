@@ -303,15 +303,16 @@ static void buildTables() {
       MOT[y * 64 + x] = (uint8_t)(top + (((bot - top) * wy) >> 8));
     }
   // A founder on a fixed plate by its age over 256 ms. The cracks round it flare and the melt spreads in
-  // from them for four seconds until the plate is under; then the new skin cools, fast at first.
+  // from them for four seconds until the plate is under; then the new skin cools, fast at first. EVH is
+  // how much of the melt's heat the skin still has, over 256.
   {
     int e = 0;
-    int h = 150 << 8;
+    int h = 255 << 8;
     for (int i = 0; i < 160; i++) {
-      if (i < 6) e += 20;
+      if (i < 6) e += 8;
       else e -= (e * 6) >> 8;
       EVE[i] = (uint8_t)e;
-      EVS[i] = (uint8_t)(i < 16 ? i * 4 : 0);
+      EVS[i] = (uint8_t)(i <= 16 ? i * 4 : 0);
       if (i < 16) EVH[i] = 0;
       else {
         EVH[i] = (uint8_t)(h >> 8);
@@ -625,17 +626,22 @@ void update(float dt, const InputFrame& input) {
       if (i >= 159 || pres == 0) ev[k] = -1;
       else {
         e = EVE[i];
-        h = EVH[i];
-        sx = i >= 15 ? 0 : EVS[i] + (((EVS[i + 1] - EVS[i]) * (ev[k] & 255)) >> 8);
+        if (i >= 16) h = EVH[i];
+        else sx = EVS[i] + (((EVS[i + 1] - EVS[i]) * (ev[k] & 255)) >> 8);
       }
     }
     // each plate's cracks breathe at a rate of their own, and the tide warms each plate by its own share
     const int tph = (int)((t * (uint32_t)(3600 + sph[k] * 4)) >> 16);
     eb[k] = (uint8_t)(e + (((SIN[(sph[k] + tph) & 1023] + 16384) * pa) >> 15));
-    hb[k] = (uint8_t)h;
     // no plate past the shore is hotter than the melt at the shore
     const int tbk = (((30 + (sth[k] >> 4)) * tf) >> 8) + ((tp * sth[k]) >> 8);
     tb[k] = (uint8_t)(tbk > 212 ? 212 : tbk);
+    // the new skin of a plate that went under starts as hot as the melt that covered it
+    if (h > 0) {
+      const int hm = ted[wq] + 40 - tpl[wq] - ((tb[k] * tnw[wq]) >> 8);
+      h = hm <= 0 ? 0 : (hm * h) >> 8;
+    }
+    hb[k] = (uint8_t)h;
     sxa[k] = (uint8_t)sx;
     son[k] = 0;
     dirty[k] = 1;
@@ -880,7 +886,8 @@ static int shade(int x, int y) {
     const int d = d0 <= 0 ? d0 : (d0 * ZW[z >> 6]) >> 8;
     const int g = d <= 0 ? 255 : d > 63 ? 0 : GLOW[d];
     const int hp = tpl[wq] + hb[i1] + ((tb[i1] * tnw[wq]) >> 8);
-    const int he = ted[wq] + ebb;
+    // a flare shows fresh melt, and fresh melt is no hotter than the sea round the hot spot
+    const int he = ted[wq] + ebb > 236 ? 236 : ted[wq] + ebb;
     const int gz = (g * (256 - ((ZF[z >> 6] * tgr[wq]) >> 8))) >> 8;
     hx = he > hp ? hp + (((he - hp) * gz) >> 8) : hp;
     crust = 256 - g;

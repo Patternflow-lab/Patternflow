@@ -234,18 +234,19 @@ for (let y = 0; y < 64; y++)
   }
 
 // A founder on a fixed plate by its age over 256 ms. The cracks round it flare and the melt spreads in
-// from them for four seconds until the plate is under; then the new skin cools, fast at first.
+// from them for four seconds until the plate is under; then the new skin cools, fast at first. EVH is
+// how much of the melt's heat the skin still has, over 256.
 const EVE = new Int32Array(160);
 const EVS = new Int32Array(160);
 const EVH = new Int32Array(160);
 {
   let e = 0;
-  let h = 150 << 8;
+  let h = 255 << 8;
   for (let i = 0; i < 160; i++) {
-    if (i < 6) e += 20;
+    if (i < 6) e += 8;
     else e -= (e * 6) >> 8;
     EVE[i] = e;
-    EVS[i] = i < 16 ? i * 4 : 0;
+    EVS[i] = i <= 16 ? i * 4 : 0;
     if (i < 16) EVH[i] = 0;
     else {
       EVH[i] = h >> 8;
@@ -563,17 +564,22 @@ export function update(dt, input, params) {
       if (i >= 159 || pres === 0) st.ev[k] = -1;
       else {
         e = EVE[i];
-        h = EVH[i];
-        sx = i >= 15 ? 0 : EVS[i] + (((EVS[i + 1] - EVS[i]) * (st.ev[k] & 255)) >> 8);
+        if (i >= 16) h = EVH[i];
+        else sx = EVS[i] + (((EVS[i + 1] - EVS[i]) * (st.ev[k] & 255)) >> 8);
       }
     }
     // each plate's cracks breathe at a rate of their own, and the tide warms each plate by its own share
     const tph = Math.imul(t, 3600 + st.pph[k] * 4) >>> 16;
     st.eb[k] = e + (((SIN[(st.pph[k] + tph) & 1023] + 16384) * pa) >> 15);
-    st.hb[k] = h;
     // no plate past the shore is hotter than the melt at the shore
     const tbk = (((30 + (st.th[k] >> 4)) * tf) >> 8) + ((st.tp * st.th[k]) >> 8);
     st.tb[k] = tbk > 212 ? 212 : tbk;
+    // the new skin of a plate that went under starts as hot as the melt that covered it
+    if (h > 0) {
+      const hm = st.ted[wq] + 40 - st.tpl[wq] - ((st.tb[k] * st.tnw[wq]) >> 8);
+      h = hm <= 0 ? 0 : (hm * h) >> 8;
+    }
+    st.hb[k] = h;
     st.sx[k] = sx;
     st.on[k] = 0;
     st.dirty[k] = 1;
@@ -823,7 +829,8 @@ function shade(st, x, y) {
     const d = d0 <= 0 ? d0 : (d0 * ZW[z >> 6]) >> 8;
     const g = d <= 0 ? 255 : d > 63 ? 0 : GLOW[d];
     const hp = st.tpl[wq] + st.hb[i1] + ((st.tb[i1] * st.tnw[wq]) >> 8);
-    const he = st.ted[wq] + ebb;
+    // a flare shows fresh melt, and fresh melt is no hotter than the sea round the hot spot
+    const he = st.ted[wq] + ebb > 236 ? 236 : st.ted[wq] + ebb;
     const gz = (g * (256 - ((ZF[z >> 6] * st.tgr[wq]) >> 8))) >> 8;
     hx = he > hp ? hp + (((he - hp) * gz) >> 8) : hp;
     crust = 256 - g;
