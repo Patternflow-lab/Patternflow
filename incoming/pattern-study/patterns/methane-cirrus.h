@@ -36,7 +36,7 @@
 // every frame and a square root for every shadow this measured 32.2 ms on
 // twin.ts's estimate. Walked whole on one frame in three it measured 3.6 ms,
 // but the estimate is the median frame and the third frame took 10.8. This
-// form measured 5.5 ms at the opening and 9.0 with every knob at its most on
+// form measured 5.0 ms at the opening and 7.6 with every knob at its most on
 // work.ts's estimate. No libm call runs after setup() and nothing is
 // allocated. PFMem gives the 48 KB of the six sheets and the 4 KB of the
 // height table.
