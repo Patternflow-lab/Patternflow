@@ -671,8 +671,10 @@ static void advance(float dt) {
 
   // the base haze glow by height above the limb, Q15
   const int tm = (tau * 6) >> 4;
+  // the wind stirs the haze up: a scale height of 0.9 LEDs in a calm, 1.3 at 0, 3 at 1
+  const int hsc = 788 - ((k4s * (k4s < 0 ? 312 : 448)) >> 12);
   for (int h = 0; h <= HMAX16; h++) {
-    const int e1 = ex((h * 788) >> 6);
+    const int e1 = ex((h * hsc) >> 6);
     BASE[h] = 32768 - ex((tm * e1) >> 15);
   }
 
@@ -693,7 +695,9 @@ static void advance(float dt) {
   for (int i = 0; i < GN; i++) G[i] = GTHK[i] + (((GTHIN[i] - GTHK[i]) * sh) >> 8);
 
   // the wave packets' envelopes round the limb
-  const int wind = 3000 + ((k4s * (k4s < 0 ? 2800 : 6000)) >> 12);
+  // the wind: calm at -1, the packets' height scaled by 0, 0.73 and 2.4 (Q12), and their width by 0.7, 1 and 2 (Q8)
+  const int wind = 3000 + ((k4s * (k4s < 0 ? 3000 : 7000)) >> 12);
+  const int wsc = 256 + ((k4s * (k4s < 0 ? 80 : 256)) >> 12);
   for (int k = 0; k < NP; k++) {
     int16_t* E = ENV + k * 256;
     if (pon[k] == 0) {
@@ -704,9 +708,13 @@ static void advance(float dt) {
     const int left = pl[k] - age;
     int fe = age < 8000 ? (age * 256) / 8000 : 256;
     if (left < 8000) fe = (fe * left) >> 13;
-    const int amp = (((pa[k] * fe) >> 8) * wind) >> 12;
+    int amp = (((pa[k] * fe) >> 8) * wind) >> 12;
+    // a wave breaks before it would overturn
+    const int brk = 720 / pk[k];
+    if (amp > brk) amp = brk;
     const int c = pc[k] >> 10;
-    const int wd = pw[k] >> 2;
+    int wd = (pw[k] * wsc) >> 10;
+    if (wd > 128) wd = 128;
     for (int a = 0; a < 256; a++) {
       int d = a - c;
       if (d > 128) d -= 256;
@@ -718,6 +726,11 @@ static void advance(float dt) {
 
   // the layers' radius round the limb, sixteenths
   const int lc = 4096 + ((k3s * (k3s < 0 ? 3500 : 2048)) >> 12);
+  // the wind piles the upper layers on the side it blows toward
+  const int tilt = ((k4s + 4096) * 48) >> 13;
+  // and gathers the haze into patches
+  const int pm = 128 + ((k4s * (k4s < 0 ? 90 : 100)) >> 12);
+  const int wdir = (cosA(w3 >> 10) * 200) >> 14;
   int n = 0;
   for (int i = 0; i < NL; i++) {
     if (lon[i] == 0) continue;
@@ -729,6 +742,7 @@ static void advance(float dt) {
     AMP[n] = amp;
     const int gr = ex(floorDiv((208 - hL16) * 256, 160));
     const int ph = lp[i] + hL16 * 4;
+    const int lean = (tilt * hL16) / 208;
     const int m1 = lm[i] & 15;
     const int m2 = lm[i] >> 4;
     const int q1 = lq1[i] >> 8;
@@ -742,10 +756,10 @@ static void advance(float dt) {
         if (e == 0) continue;
         wv += e * SIN[(pk[k] * a * 4 + (pph[k] >> 8) + ph) & 1023];
       }
-      const int off = (lx[i] * SIN[(a * 4 + 256) & 1023] + ly[i] * SIN[(a * 4) & 1023]) >> 14;
+      const int off = (lx[i] * SIN[(a * 4 + 256) & 1023] + ly[i] * SIN[(a * 4) & 1023] + lean * SIN[(a * 4 - wdir + 256) & 1023]) >> 14;
       const int rip = ((wv >> 14) * gr) >> 15;
       R[a] = (int16_t)(R16 + hL16 + off + rip);
-      int m = 150 + ((SIN[(a * 4 * m1 + q1) & 1023] * 70) >> 14) + ((SIN[(a * 4 * m2 + q2) & 1023] * 40) >> 14) + rip * 3;
+      int m = 150 + (((((SIN[(a * 4 * m1 + q1) & 1023] * 70) >> 14) + ((SIN[(a * 4 * m2 + q2) & 1023] * 40) >> 14)) * pm) >> 7) + rip * 3;
       m = m < 24 ? 24 : m > 300 ? 300 : m;
       A[a] = (int16_t)((amp * m) >> 8);
     }

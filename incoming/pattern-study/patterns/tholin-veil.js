@@ -14,7 +14,7 @@
 // Knob 1: Phase. How far round behind the planet the Sun stands. At -1 it is sixty degrees, a lit gibbous world with a faint haze rim; at 0 it is a hundred and twenty, a warm crescent along the top with the haze lit round half the limb; at 1 it is a hundred and seventy-two, the body is black and the whole limb is a ring of haze.
 // Knob 2: Haze. How much haze the air holds. At 0 it is thin, the ground shows sharp to the terminator and the layers sit low and faint; at 2 the ground is softened and the haze stands a few LEDs above the limb; at 4 the ground is hidden under a gold veil, the twilight reaches deep into the night side and the glow stands tall.
 // Knob 3: Layers. How the haze is stratified. At -1 it is one smooth glow falling off with height; at 0 a stack of five to eight thin blue layers; at 1 layers are born every few seconds, sharp and close, and the stack reaches high.
-// Knob 4: Wind. How hard the wind blows over the mountains below. At -1 the layers are calm circles; at 0 packets of waves ripple them as they travel round the limb; at 1 the waves are tall enough that neighbouring layers cross and fold.
+// Knob 4: Wind. How hard the wind blows over the mountains below. At -1 the layers are calm circles; at 0 packets of waves ripple them as they travel round the limb; at 1 wide packets cover most of the limb and the waves are tall enough that neighbouring layers cross and fold.
 
 const W = 64;
 const H = 128;
@@ -650,8 +650,10 @@ export function update(dt, input, params) {
 
   // the base haze glow by height above the limb, Q15
   const tm = (tau * 6) >> 4; // limb column, Q8
+  // the wind stirs the haze up: a scale height of 0.9 LEDs in a calm, 1.3 at 0, 3 at 1
+  const hsc = 788 - ((st.k4s * (st.k4s < 0 ? 312 : 448)) >> 12);
   for (let h = 0; h <= HMAX16; h++) {
-    const e1 = ex((h * 788) >> 6); // a scale height of 1.3 LEDs
+    const e1 = ex((h * hsc) >> 6);
     st.BASE[h] = 32768 - ex((tm * e1) >> 15);
   }
 
@@ -673,7 +675,9 @@ export function update(dt, input, params) {
   for (let i = 0; i < GN; i++) st.G[i] = GTHK[i] + (((GTHIN[i] - GTHK[i]) * sh) >> 8);
 
   // the wave packets' envelopes round the limb
-  const wind = 3000 + ((st.k4s * (st.k4s < 0 ? 2800 : 6000)) >> 12); // Q12 scale of the packets
+  // the wind: calm at -1, the packets' height scaled by 0, 0.73 and 2.4 (Q12), and their width by 0.7, 1 and 2 (Q8)
+  const wind = 3000 + ((st.k4s * (st.k4s < 0 ? 3000 : 7000)) >> 12);
+  const wsc = 256 + ((st.k4s * (st.k4s < 0 ? 80 : 256)) >> 12);
   for (let k = 0; k < NP; k++) {
     const o = k * 256;
     if (st.pon[k] === 0) {
@@ -684,9 +688,13 @@ export function update(dt, input, params) {
     const left = st.pl[k] - age;
     let fe = age < 8000 ? Math.floor((age * 256) / 8000) : 256;
     if (left < 8000) fe = (fe * left) >> 13;
-    const amp = (((st.pa[k] * fe) >> 8) * wind) >> 12;
+    let amp = (((st.pa[k] * fe) >> 8) * wind) >> 12;
+    // a wave breaks before it would overturn: no steeper than 1.5 LEDs a LED round a 30 LED limb
+    const brk = Math.floor(720 / st.pk[k]);
+    if (amp > brk) amp = brk;
     const c = st.pc[k] >> 10; // 0..255
-    const wd = st.pw[k] >> 2; // half width in 256ths
+    let wd = (st.pw[k] * wsc) >> 10; // half width in 256ths
+    if (wd > 128) wd = 128;
     for (let a = 0; a < 256; a++) {
       let d = a - c;
       if (d > 128) d -= 256;
@@ -698,6 +706,11 @@ export function update(dt, input, params) {
 
   // the layers' radius round the limb, sixteenths
   const lc = 4096 + ((st.k3s * (st.k3s < 0 ? 3500 : 2048)) >> 12); // Q12 contrast
+  // the wind piles the upper layers on the side it blows toward: by 0 at -1, 1.5 LEDs at the top at 0, 3 at 1
+  const tilt = ((st.k4s + 4096) * 48) >> 13;
+  // and gathers the haze into patches: 0.3 of the patchiness in a calm, 1.8 at 1 (Q7)
+  const pm = 128 + ((st.k4s * (st.k4s < 0 ? 90 : 100)) >> 12);
+  const wdir = (cosA(st.w3 >> 10) * 200) >> 14; // a 1024 turn about the right side, 70 degrees either way
   let n = 0;
   for (let i = 0; i < NL; i++) {
     if (st.lon[i] === 0) continue;
@@ -709,6 +722,7 @@ export function update(dt, input, params) {
     st.AMP[n] = Math.floor((st.AMP[n] * fo) / 256);
     const gr = ex(Math.floor(((208 - hL16) * 256) / 160)); // waves grow with height, an e-fold in 10 LEDs
     const ph = st.lp[i] + hL16 * 4;
+    const lean = Math.floor((tilt * hL16) / 208);
     const am = st.AMP[n];
     const m1 = st.lm[i] & 15;
     const m2 = st.lm[i] >> 4;
@@ -722,11 +736,11 @@ export function update(dt, input, params) {
         if (e === 0) continue;
         wv += e * SIN[(st.pk[k] * a * 4 + (st.pph[k] >> 8) + ph) & 1023];
       }
-      const off = (st.lx[i] * SIN[(a * 4 + 256) & 1023] + st.ly[i] * SIN[(a * 4) & 1023]) >> 14;
+      const off = (st.lx[i] * SIN[(a * 4 + 256) & 1023] + st.ly[i] * SIN[(a * 4) & 1023] + lean * SIN[(a * 4 - wdir + 256) & 1023]) >> 14;
       const rip = ((wv >> 14) * gr) >> 15;
       st.RL[o + a] = R16 + hL16 + off + rip;
       // patches along the layer, and the crests of the waves a little brighter
-      let m = 150 + ((SIN[(a * 4 * m1 + q1) & 1023] * 70) >> 14) + ((SIN[(a * 4 * m2 + q2) & 1023] * 40) >> 14) + rip * 3;
+      let m = 150 + (((((SIN[(a * 4 * m1 + q1) & 1023] * 70) >> 14) + ((SIN[(a * 4 * m2 + q2) & 1023] * 40) >> 14)) * pm) >> 7) + rip * 3;
       m = m < 24 ? 24 : m > 300 ? 300 : m;
       st.AMA[o + a] = (am * m) >> 8;
     }
