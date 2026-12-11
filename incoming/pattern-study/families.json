@@ -893,5 +893,6 @@
   "substellar": { "label": "별 아래 바다", "color": "#e98a4f" },
   "twosun": { "label": "두 해의 빛", "color": "#6f8fe8" },
   "rochelobe": { "label": "로슈 엽을 채운 행성", "color": "#d9468f" },
-  "nightstorm": { "label": "밤면의 번개", "color": "#7f7cf2" }
+  "nightstorm": { "label": "밤면의 번개", "color": "#7f7cf2" },
+  "globaldust": { "label": "행성을 덮는 먼지 폭풍", "color": "#d99a4e" }
 }
