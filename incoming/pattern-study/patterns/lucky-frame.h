@@ -24,7 +24,7 @@
 // the images reach adds up to six bilinear reads of it (two stars, three
 // wavelengths); a lit one takes one log2 for the tone and one reciprocal for
 // the channels' shares. No libm call runs after setup() and nothing is
-// allocated after it. work.ts puts a frame at 10.7 ms on the board at the
+// allocated after it. work.ts puts a frame at 11.1 ms on the board at the
 // opening and 12.0 ms at the heaviest setting, every knob at its top.
 
 #pragma once
