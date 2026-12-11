@@ -684,7 +684,15 @@ export function draw(display, params) {
         let a = aur(Xq, Yq, Z, mu, XM[x] + ym, XD[x] + yd);
         if (a > 0) {
           a = (a * SLT[zi]) >> 8;
-          const c = ACOL[TONE[a > 1023 ? 1023 : a]];
+          const t = TONE[a > 1023 ? 1023 : a];
+          const c = ACOL[t];
+          if (dv > 0) {
+            // over sunlit cloud the oval covers what is under it, so the two colours do not add up to white
+            const k = 256 - ((t * 3) >> 2);
+            r = (r * k) >> 8;
+            g = (g * k) >> 8;
+            b = (b * k) >> 8;
+          }
           r += c & 255;
           g += (c >> 8) & 255;
           b += c >> 16;

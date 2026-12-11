@@ -679,7 +679,15 @@ void draw() {
         int a = aur(Xq, Yq, Z, mu, XM[x] + ym, XD[x] + yd);
         if (a > 0) {
           a = (a * SLT[zi]) >> 8;
-          const uint32_t c = ACOL[TONE[a > 1023 ? 1023 : a]];
+          const int t = TONE[a > 1023 ? 1023 : a];
+          const uint32_t c = ACOL[t];
+          if (dv > 0) {
+            // over sunlit cloud the oval covers what is under it, so the two colours do not add up to white
+            const int k = 256 - ((t * 3) >> 2);
+            r = (r * k) >> 8;
+            g = (g * k) >> 8;
+            b = (b * k) >> 8;
+          }
           r += (int)(c & 255u);
           g += (int)((c >> 8) & 255u);
           b += (int)(c >> 16);
