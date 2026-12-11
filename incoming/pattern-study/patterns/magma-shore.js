@@ -14,7 +14,7 @@
 // Knob 1: Orbit. Where you are round the planet. At -1 you are over the day side, 30 degrees from the point under the star, with the hot spot near the middle of a lit ball; at 0, where it opens, past the evening edge, daylight below and the glowing sea running up into the dark; at 1 over midnight, black crust and red cracks with the sea a bright rim at the bottom.
 // Knob 2: Sea. How far the molten sea reaches from the hot spot. At 0 its shore is 30 degrees out and most of the planet is crust; at 2, where it opens, 90 degrees, so it runs past the evening edge into the night; at 4, 150 degrees, and the crust is a cap on the far side.
 // Knob 3: Tide. How much the star's pull works the night side. At -1 the crust beyond the shore is dead and black; at 0 its cracks glow red and a vent opens now and then; at 1 the cracks stand wide and run orange, each plate glows by its own share and the hottest have gone under into lakes, none of them as hot as the sea round the hot spot, and vents and foundering plates come one after another.
-// Knob 4: Rafts. How much crust floats on the sea. At -1 the sea is open melt and no raft stands on it; near 0, where it opens, rafts drift out from the hot spot and pack toward the shore; at 1 the sea is paved with plates and shows only as bright seams.
+// Knob 4: Rafts. How much crust floats on the sea. At -1 the sea is open melt and no raft stands on it; halfway down small rafts stand far apart; near 0, where it opens, rafts drift out from the hot spot and pack toward the shore; at 1 the crust closes in on the hot spot, so the sea shows as bright seams round a small pool.
 
 const W = 64;
 const H = 128;
@@ -520,12 +520,17 @@ export function update(dt, input, params) {
     const tu = k3s > 0 ? k3s >> 4 : 0; // how far the cracks' melt has risen toward the sea's own heat, Q8
     st.tp = k3s > 0 ? (k3s * 165) >> 12 : 0; // plates
     const tw = k3s > 0 ? (k3s * 18) >> 12 : 0; // eighths of an LED
-    // rafts: how wide the melt between plates stands
-    const sg4 = k4s < 0 ? 256 + ((-k4s * 1400) >> 12) : 256 - ((k4s * 236) >> 12);
-    const op = k4s < 0 ? (-k4s * 48) >> 12 : 0; // at -1 no raft stands anywhere on the sea
+    // rafts: how wide the melt between plates stands. Below 0 it widens by the square of the turn, so
+    // halfway down the rafts are small and far apart and at -1 none stands anywhere on the sea. Above 0
+    // the seams thin and the crust closes in on the hot spot, to half as far out at 1.
+    const a2 = k4s < 0 ? (k4s * k4s) >> 12 : 0;
+    const sg4 = k4s < 0 ? 256 + ((a2 * 1400) >> 12) : 256 - ((k4s * 236) >> 12);
+    const op = (a2 * 48) >> 12;
+    const fi = k4s > 0 ? 256 + (k4s >> 4) : 256;
     for (let i = 0; i < 1024; i++) {
       const nw = NIGHTW[i];
-      const sw = ((SWB[i] * sg4) >> 8) + ((tw * nw) >> 8) + ((op * (256 - nw)) >> 8);
+      const ii = (i * fi) >> 8;
+      const sw = ((SWB[ii > 1023 ? 1023 : ii] * sg4) >> 8) + ((tw * nw) >> 8) + ((op * (256 - nw)) >> 8);
       st.tsw[i] = sw > 255 ? 255 : sw;
       st.tpl[i] = PLB[i];
       st.tnw[i] = nw > 255 ? 255 : nw;

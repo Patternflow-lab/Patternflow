@@ -581,12 +581,17 @@ void update(float dt, const InputFrame& input) {
     const int tu = k3s > 0 ? k3s >> 4 : 0;  // how far the cracks' melt has risen toward the sea's own heat, Q8
     tp = k3s > 0 ? (k3s * 165) >> 12 : 0;   // plates
     const int tw = k3s > 0 ? (k3s * 18) >> 12 : 0;  // eighths of an LED
-    // rafts: how wide the melt between plates stands
-    const int sg4 = k4s < 0 ? 256 + ((-k4s * 1400) >> 12) : 256 - ((k4s * 236) >> 12);
-    const int op = k4s < 0 ? (-k4s * 48) >> 12 : 0;  // at -1 no raft stands anywhere on the sea
+    // rafts: how wide the melt between plates stands. Below 0 it widens by the square of the turn, so
+    // halfway down the rafts are small and far apart and at -1 none stands anywhere on the sea. Above 0
+    // the seams thin and the crust closes in on the hot spot, to half as far out at 1.
+    const int a2 = k4s < 0 ? (k4s * k4s) >> 12 : 0;
+    const int sg4 = k4s < 0 ? 256 + ((a2 * 1400) >> 12) : 256 - ((k4s * 236) >> 12);
+    const int op = (a2 * 48) >> 12;
+    const int fi = k4s > 0 ? 256 + (k4s >> 4) : 256;
     for (int i = 0; i < 1024; i++) {
       const int nw = NIGHTW[i];
-      const int sw = ((SWB[i] * sg4) >> 8) + ((tw * nw) >> 8) + ((op * (256 - nw)) >> 8);
+      const int ii = (i * fi) >> 8;
+      const int sw = ((SWB[ii > 1023 ? 1023 : ii] * sg4) >> 8) + ((tw * nw) >> 8) + ((op * (256 - nw)) >> 8);
       tsw[i] = (uint8_t)(sw > 255 ? 255 : sw);
       tpl[i] = PLB[i];
       tnw[i] = (uint8_t)(nw > 255 ? 255 : nw);
