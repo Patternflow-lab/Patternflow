@@ -231,7 +231,7 @@ static void buildTables() {
     u = u > 4096 ? 4096 : u;
     const int r1 = isqrt(u * 4096);
     const int r2 = isqrt(u * r1);
-    const int f = (r2 * 255) >> 12;
+    const int f = ((r1 + r2) * 255) >> 13;  // between the root and the three-quarter power: a deep deck darkens slowly toward the terminator
     SUNF[i] = (uint8_t)(f > 255 ? 255 : f);
     int n = 13 - m <= 0 ? 0 : ((13 - m) * 256) / 31;
     n = n > 256 ? 256 : n;
@@ -255,8 +255,7 @@ static void buildTables() {
     RIM[i] = (uint8_t)((d * d * 200) / 5184);
   }
   for (int i = 0; i < 256; i++) {
-    const int v = (300 * i * i) / (i * i + 8100);
-    REF[i] = (uint8_t)(v > 255 ? 255 : v);
+    REF[i] = (uint8_t)(30 + (228 * i * i) / (i * i + 8100));
   }
   for (int i = 0; i < 128; i++) HZ[i] = (uint8_t)(229500 / (900 + ((i * i * 90) >> 8)));
   for (int i = 0; i < NEY; i++) {
@@ -278,9 +277,9 @@ static void buildTables() {
   {
     uint8_t DR[256], DG[256], DB[256], NR[256], NG[256], NB[256];
     const int st[6] = {0, 30, 80, 130, 185, 255};
-    const int dr[6] = {0, 8, 30, 86, 160, 215};
-    const int dg[6] = {0, 14, 56, 124, 190, 232};
-    const int db[6] = {0, 44, 120, 186, 232, 252};
+    const int dr[6] = {0, 10, 30, 86, 160, 215};
+    const int dg[6] = {0, 18, 56, 124, 190, 232};
+    const int db[6] = {0, 66, 126, 186, 232, 252};
     ramp(DR, DG, DB, st, dr, dg, db, 6);
     const int nst[6] = {0, 26, 76, 140, 205, 255};
     const int nr[6] = {0, 52, 150, 222, 248, 255};

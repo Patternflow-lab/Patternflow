@@ -178,7 +178,7 @@ const SUNH = new Int32Array(513);
     u = u < 0 ? 0 : u > 4096 ? 4096 : u;
     const r1 = isqrt(u * 4096); // the square root of u, Q12
     const r2 = isqrt(u * r1); // u to the three quarters, Q12
-    const f = (r2 * 255) >> 12;
+    const f = ((r1 + r2) * 255) >> 13; // between the two: a deep cloud deck darkens slowly toward the terminator
     SUNF[i] = f > 255 ? 255 : f;
     // the night glow is drowned by sunlight from -0.07 to 0.05
     let n = Math.floor(((13 - m) * 256) / 31);
@@ -214,8 +214,7 @@ for (let i = 0; i <= 256; i++) {
 // how bright the sunlit deck is by its optical depth (Q6, 64 is one): dark where it is thin, saturating where it is thick
 const REF = new Int32Array(256);
 for (let i = 0; i < 256; i++) {
-  const v = Math.floor((300 * i * i) / (i * i + 8100));
-  REF[i] = v > 255 ? 255 : v;
+  REF[i] = 30 + Math.floor((228 * i * i) / (i * i + 8100));
 }
 // haze past the limb by how far radius squared is past one (Q24 / 16384)
 const HZ = new Int32Array(128);
@@ -273,7 +272,7 @@ function ramp(or, og, ob, st, cr, cg, cb) {
   og[255] = cg[n - 1];
   ob[255] = cb[n - 1];
 }
-ramp(DR, DG, DB, [0, 30, 80, 130, 185, 255], [0, 8, 30, 86, 160, 215], [0, 14, 56, 124, 190, 232], [0, 44, 120, 186, 232, 252]);
+ramp(DR, DG, DB, [0, 30, 80, 130, 185, 255], [0, 10, 30, 86, 160, 215], [0, 18, 56, 124, 190, 232], [0, 66, 126, 186, 232, 252]);
 ramp(NR, NG, NB, [0, 26, 76, 140, 205, 255], [0, 52, 150, 222, 248, 255], [0, 2, 18, 58, 118, 196], [0, 0, 0, 4, 22, 96]);
 // each ramp's three channels in one word, so a LED reads its colour once
 const DCOL = new Int32Array(256);
