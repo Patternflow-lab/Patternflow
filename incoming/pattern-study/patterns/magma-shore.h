@@ -577,9 +577,10 @@ void update(float dt, const InputFrame& input) {
     lk3 = k3s;
     lk4 = k4s;
     // the tide: how hot the cracks and plates past the shore are, and how far the cracks stand open
-    const int tg = k3s < 0 ? ((4096 + k3s) * 256) >> 12 : 256 + ((k3s * 190) >> 12);  // cracks, Q8
-    tp = k3s > 0 ? (k3s * 165) >> 12 : 0;                                              // plates
-    const int tw = k3s > 0 ? (k3s * 9) >> 12 : 0;                                      // eighths of an LED
+    const int tg = k3s < 0 ? ((4096 + k3s) * 256) >> 12 : 256;  // cracks, Q8
+    const int tu = k3s > 0 ? k3s >> 4 : 0;  // how far the cracks' melt has risen toward the sea's own heat, Q8
+    tp = k3s > 0 ? (k3s * 165) >> 12 : 0;   // plates
+    const int tw = k3s > 0 ? (k3s * 18) >> 12 : 0;  // eighths of an LED
     // rafts: how wide the melt between plates stands
     const int sg4 = k4s < 0 ? 256 + ((-k4s * 1400) >> 12) : 256 - ((k4s * 236) >> 12);
     const int op = k4s < 0 ? (-k4s * 48) >> 12 : 0;  // at -1 no raft stands anywhere on the sea
@@ -591,6 +592,7 @@ void update(float dt, const InputFrame& input) {
       tnw[i] = (uint8_t)(nw > 255 ? 255 : nw);
       int e = EDB[i];
       e += ((((e * tg) >> 8) - e) * nw) >> 8;
+      if (e < 200) e += ((((200 - e) * tu) >> 8) * nw) >> 8;
       ted[i] = (uint8_t)(e > 232 ? 232 : e);
     }
   }
@@ -618,7 +620,9 @@ void update(float dt, const InputFrame& input) {
     const int tph = (int)((t * (uint32_t)(3600 + sph[k] * 4)) >> 16);
     eb[k] = (uint8_t)(e + (((SIN[(sph[k] + tph) & 1023] + 16384) * pa) >> 15));
     hb[k] = (uint8_t)h;
-    tb[k] = (uint8_t)((tp * sth[k]) >> 8);
+    // no plate past the shore is hotter than the melt at the shore
+    const int tbk = (tp * sth[k]) >> 8;
+    tb[k] = (uint8_t)(tbk > 212 ? 212 : tbk);
     sxa[k] = (uint8_t)sx;
     son[k] = 0;
     dirty[k] = 1;
@@ -849,6 +853,8 @@ static int shade(int x, int y) {
     const int s0 = ((ix + 21) & 63) << 6, d0 = (iy - mb) & 63, d1 = (iy - mb - 1) & 63;
     const int mo = MOT[r0 + c0] + (((MOT[r1 + c0] - MOT[r0 + c0]) * mf) >> 8) + MOT[s0 + d0] + (((MOT[s0 + d1] - MOT[s0 + d0]) * mg) >> 8);
     hx = SEAB[wq] - ((mo * 16) >> 8) + 16;
+    // past the shore a gap between plates is a crack like any other
+    if (wq >= 262 && hx < ted[wq]) hx = ted[wq];
   } else {
     int e = 1024 - q1;
     int ebb = eb[i1];

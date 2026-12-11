@@ -516,9 +516,10 @@ export function update(dt, input, params) {
     st.lk3 = k3s;
     st.lk4 = k4s;
     // the tide: how hot the cracks and plates past the shore are, and how far the cracks stand open
-    const tg = k3s < 0 ? ((4096 + k3s) * 256) >> 12 : 256 + ((k3s * 190) >> 12); // cracks, Q8
+    const tg = k3s < 0 ? ((4096 + k3s) * 256) >> 12 : 256; // cracks, Q8
+    const tu = k3s > 0 ? k3s >> 4 : 0; // how far the cracks' melt has risen toward the sea's own heat, Q8
     st.tp = k3s > 0 ? (k3s * 165) >> 12 : 0; // plates
-    const tw = k3s > 0 ? (k3s * 9) >> 12 : 0; // eighths of an LED
+    const tw = k3s > 0 ? (k3s * 18) >> 12 : 0; // eighths of an LED
     // rafts: how wide the melt between plates stands
     const sg4 = k4s < 0 ? 256 + ((-k4s * 1400) >> 12) : 256 - ((k4s * 236) >> 12);
     const op = k4s < 0 ? (-k4s * 48) >> 12 : 0; // at -1 no raft stands anywhere on the sea
@@ -530,6 +531,7 @@ export function update(dt, input, params) {
       st.tnw[i] = nw > 255 ? 255 : nw;
       let e = EDB[i];
       e += ((((e * tg) >> 8) - e) * nw) >> 8;
+      if (e < 200) e += ((((200 - e) * tu) >> 8) * nw) >> 8;
       st.ted[i] = e > 232 ? 232 : e;
     }
   }
@@ -557,7 +559,9 @@ export function update(dt, input, params) {
     const tph = Math.imul(t, 3600 + st.pph[k] * 4) >>> 16;
     st.eb[k] = e + (((SIN[(st.pph[k] + tph) & 1023] + 16384) * pa) >> 15);
     st.hb[k] = h;
-    st.tb[k] = (st.tp * st.th[k]) >> 8;
+    // no plate past the shore is hotter than the melt at the shore
+    const tbk = (st.tp * st.th[k]) >> 8;
+    st.tb[k] = tbk > 212 ? 212 : tbk;
     st.sx[k] = sx;
     st.on[k] = 0;
     st.dirty[k] = 1;
@@ -793,6 +797,8 @@ function shade(st, x, y) {
     const s0 = ((ix + 21) & 63) << 6, d0 = (iy - mb) & 63, d1 = (iy - mb - 1) & 63;
     const mo = MOT[r0 + c0] + (((MOT[r1 + c0] - MOT[r0 + c0]) * st.mf) >> 8) + MOT[s0 + d0] + (((MOT[s0 + d1] - MOT[s0 + d0]) * st.mg) >> 8);
     hx = SEAB[wq] - ((mo * 16) >> 8) + 16;
+    // past the shore a gap between plates is a crack like any other
+    if (wq >= 262 && hx < st.ted[wq]) hx = st.ted[wq];
   } else {
     let e = 1024 - q1;
     let ebb = st.eb[i1];
