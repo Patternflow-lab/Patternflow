@@ -301,6 +301,8 @@ static int16_t* TC = nullptr;
 static int32_t* CPK = nullptr;
 static int32_t* D1C = nullptr;
 static int32_t* D2C = nullptr;
+static int32_t* CROW = nullptr;
+static uint16_t* CLON = nullptr;
 static uint8_t* DMAP = nullptr;
 static int16_t* ICE = nullptr;
 static int16_t* CLR = nullptr;
@@ -588,6 +590,9 @@ static void buildCells() {
     const int sz = SZS[k];
     const int slat = asinq(sz);
     const int slon = atan2q(sy, sx);
+    const int dr = (slat + 16384) >> 8;
+    CROW[k] = (dr > DH - 1 ? DH - 1 : dr) * DW;
+    CLON[k] = (uint16_t)slon;
     int rr0 = ((slat - 2003 + 16384) >> 7) - 1;
     if (rr0 < 0) rr0 = 0;
     int rr1 = ((slat + 2003 + 16384) >> 7) + 1;
@@ -739,8 +744,8 @@ void setup() {
   buildTrig();
   buildAxis();
   if (!MEM) {
-    const size_t i32 = (size_t)NRCP * 4 + NCELL * 4 * 4 + NDCAP * 4;
-    const size_t i16 = (size_t)TW * TH * 2 * 3 + (JN + 2) * 2 * 2 + NDCAP * 2 * 18 + (1025 + 257 * 2 + 257 * 3) * 2 + NRCAP * 2 * 2 + NCELL * 2 * 6 + TW * 2 * 3 + TH * 2 * 2;
+    const size_t i32 = (size_t)NRCP * 4 + NCELL * 4 * 5 + NDCAP * 4;
+    const size_t i16 = (size_t)TW * TH * 2 * 3 + (JN + 2) * 2 * 2 + NDCAP * 2 * 18 + (1025 + 257 * 2 + 257 * 3) * 2 + NRCAP * 2 * 2 + NCELL * 2 * 7 + TW * 2 * 3 + TH * 2 * 2;
     const size_t i8 = (size_t)(GN * 3 + 3) + (BN * 3 + 3) + NRCAP * 3 + DW * DH;
     MEM = (uint8_t*)PFMem::alloc(i32 + i16 + i8 + 64);
     if (MEM) {
@@ -754,6 +759,8 @@ void setup() {
       D1C = (int32_t*)p;
       p += NCELL * 4;
       D2C = (int32_t*)p;
+      p += NCELL * 4;
+      CROW = (int32_t*)p;
       p += NCELL * 4;
       LVC = (int32_t*)p;
       p += NDCAP * 4;
@@ -796,6 +803,8 @@ void setup() {
       LC = (int16_t*)p;
       p += NCELL * 2;
       TC = (int16_t*)p;
+      p += NCELL * 2;
+      CLON = (uint16_t*)p;
       p += NCELL * 2;
       ICE = (int16_t*)p;
       p += TW * 2;
@@ -918,7 +927,10 @@ void update(float dt, const InputFrame& input) {
     for (int k = half; k < NCELL; k += 2) {
       const int reg = (sin16(D1C[k] + w1) + sin16(D2C[k] - w2 + 20000)) >> 1;
       const int ph = (int)(((CK[k] * (uint32_t)t) >> 16) + CP[k]) & 65535;
-      int o = lean + LC[k] + ((reg * 96) >> 14) + ((sin16(ph) * 44) >> 14);
+      int aF = (aBase * DMAP[CROW[k] + (((CLON[k] - drift) & 65535) >> 8)]) >> 7;
+      if (aF > 1024) aF = 1024;
+      if (aF < 64) aF = 64;
+      int o = lean + LC[k] + ((reg * 96) >> 14) + ((sin16(ph) * 44) >> 14) + (ALV[aF] - 55) * 2;
       if (o < 0) o = 0;
       if (o > 256) o = 256;
       const int tf = (TC[k] * af) >> 8;

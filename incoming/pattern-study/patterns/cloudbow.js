@@ -258,6 +258,8 @@ function newState() {
     CPK: new Int32Array(NCELL),
     D1C: new Int32Array(NCELL),
     D2C: new Int32Array(NCELL),
+    CROW: new Int32Array(NCELL),
+    CLON: new Int32Array(NCELL),
     msA: 0,
     msB: 0,
     LVA: new Int32Array(NLV),
@@ -619,6 +621,9 @@ function buildCells(st) {
     const sz = st.SZS[k];
     const slat = asinq(sz);
     const slon = atan2q(sy, sx);
+    const dr = (slat + 16384) >> 8;
+    st.CROW[k] = (dr > DH - 1 ? DH - 1 : dr) * DW;
+    st.CLON[k] = slon;
     const rr0 = Math.max(0, ((slat - 2003 + 16384) >> 7) - 1);
     const rr1 = Math.min(TH - 1, ((slat + 2003 + 16384) >> 7) + 1);
     for (let r = rr0; r <= rr1; r++) {
@@ -850,14 +855,19 @@ export function update(dt, input, params) {
   const af = q3 < 0 ? 256 + ((q3 * 110) >> 12) : 256;
   const w1 = Math.imul(t, 28633) >>> 16; // one turn in 150 s
   const w2 = Math.imul(t, 19661) >>> 16; // one turn in 218 s
-  // half the cells a frame, the even ones and then the odd
+  // half the cells a frame, the even ones and then the odd. Where the drops under a cell are big it drizzles and the
+  // cell opens; where they are small the deck stays closed
+  const aBase = st.aBase;
   for (let half = 0; half < 2; half++) {
     if (st.frame > 0 && half !== (st.frame & 1)) continue;
     let msum = 0;
     for (let k = half; k < NCELL; k += 2) {
       const reg = (sin16(st.D1C[k] + w1) + sin16(st.D2C[k] - w2 + 20000)) >> 1;
       const ph = ((Math.imul(st.CK[k], t) >>> 16) + st.CP[k]) & 65535;
-      let o = lean + st.LC[k] + ((reg * 96) >> 14) + ((sin16(ph) * 44) >> 14);
+      let aF = (aBase * st.DMAP[st.CROW[k] + (((st.CLON[k] - st.drift) & 65535) >> 8)]) >> 7;
+      if (aF > 1024) aF = 1024;
+      if (aF < 64) aF = 64;
+      let o = lean + st.LC[k] + ((reg * 96) >> 14) + ((sin16(ph) * 44) >> 14) + (st.ALV[aF] - 55) * 2;
       if (o < 0) o = 0;
       if (o > 256) o = 256;
       const tf = (st.TC[k] * af) >> 8;
