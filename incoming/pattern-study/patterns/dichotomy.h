@@ -79,12 +79,12 @@ static int16_t COL[NEY], TWT[NEY];
 static int16_t FRT[256];
 static uint8_t FLT[64];
 static int16_t BUMP[65];
-static uint8_t DR[256], DG[256], DB[256], NR[256], NG[256], NB[256];
+static uint32_t DCOL[256], NCOL[256];  // sunlit cloud and the ground's heat: each ramp's three channels in one word
 static int16_t ZM[65];
 static int16_t* ZT = nullptr;   // the globe's height by radius squared, 2048 steps, from PFMem
 static int16_t* ACS = nullptr;  // latitude by the squared distance from the axis, 4097 steps
-static uint8_t* TL = nullptr;   // the belt's coarse cloud, 64 rows of 64
-static uint8_t* TS = nullptr;   // the belt's fine cloud, 64 rows of 256
+static uint8_t* TL = nullptr;   // the belt's broad cloud alone, 64 rows of 64
+static uint8_t* TS = nullptr;   // the belt's whole sheet, broad and small cloud summed, 64 rows of 256
 
 static uint32_t rs = 1u;
 static uint32_t rnd() {
@@ -276,6 +276,7 @@ static void buildTables() {
   for (int i = 0; i < 64; i++) BUMP[i] = (int16_t)((16384 + SIN[(i * 8 + 256) & 1023]) >> 7);
   BUMP[64] = 0;
   {
+    uint8_t DR[256], DG[256], DB[256], NR[256], NG[256], NB[256];
     const int st[6] = {0, 30, 80, 130, 185, 255};
     const int dr[6] = {0, 8, 30, 86, 160, 215};
     const int dg[6] = {0, 14, 56, 124, 190, 232};
@@ -286,13 +287,17 @@ static void buildTables() {
     const int ng[6] = {0, 2, 18, 58, 118, 196};
     const int nb[6] = {0, 0, 0, 4, 22, 96};
     ramp(NR, NG, NB, nst, nr, ng, nb, 6);
+    for (int i = 0; i < 256; i++) {
+      DCOL[i] = (uint32_t)DR[i] | ((uint32_t)DG[i] << 8) | ((uint32_t)DB[i] << 16);
+      NCOL[i] = (uint32_t)NR[i] | ((uint32_t)NG[i] << 8) | ((uint32_t)NB[i] << 16);
+    }
   }
   {
-    // the size of the globe by the Approach knob: 29 LEDs of radius to 58
+    // the size of the globe by the Approach knob: 29 LEDs of radius to 44
     int v = 3712;
     for (int i = 0; i <= 64; i++) {
       ZM[i] = (int16_t)v;
-      v = (v * 66250) >> 16;
+      v = (v * 65964) >> 16;
     }
   }
   tabled = true;
@@ -308,7 +313,7 @@ static int k1s = 0, k2s = 0, k3s = 0, k4s = 0;
 static int head = 0, belt = 0, bc = 0;
 static int wp[3], wd[3], wa[3], wt[3];
 static int pc[NPL], pd[NPL], ph[NPL], pa[NPL], pg[NPL], pl[NPL];
-static int rowv[256];
+static int rowv[256], rowc[256];
 // the camera's wander
 static uint32_t nextEp = 0u;
 static int ep = 0;
@@ -352,7 +357,7 @@ static void respawn(int i) {
   }
 }
 
-static void plumeInto(int i, int cols, int shift) {
+static void plumeInto(int i, int* row, int cols, int shift) {
   const int age = pg[i];
   const int life = pl[i];
   int env = age < 3 ? (age + 1) * 64 : life - age <= 3 ? (life - age) * 64 : 256;
@@ -368,7 +373,7 @@ static void plumeInto(int i, int cols, int shift) {
     int d = ((c * step + (step >> 1) - c0 + 8192) & 16383) - 8192;
     if (d < 0) d = -d;
     if (d >= hw) continue;
-    rowv[c] += (amp * BUMP[(d * 64) / hw]) >> 8;
+    row[c] += (amp * BUMP[(d * 64) / hw]) >> 8;
   }
 }
 
@@ -394,14 +399,14 @@ static void birth() {
     wp[i] = (wp[i] + wd[i]) & 16383;
     wa[i] += (wt[i] - wa[i]) >> 2;
   }
-  for (int c = 0; c < 64; c++) {
+  for (int c = 0; c < 256; c++) {
     int v = 128;
-    for (int i = 0; i < 3; i++) v += (wa[i] * SIN[((i + 1) * c * 16 - (wp[i] >> 4) + 256) & 1023]) >> 14;
-    rowv[c] = v;
+    for (int i = 0; i < 3; i++) v += (wa[i] * SIN[((i + 1) * c * 4 - (wp[i] >> 4) + 256) & 1023]) >> 14;
+    rowc[c] = v;
   }
-  for (int i = NSP; i < NPL; i++) plumeInto(i, 64, 6);
+  for (int i = NSP; i < NPL; i++) plumeInto(i, rowc, 256, 8);
   for (int c = 0; c < 64; c++) {
-    const int v = rowv[c];
+    const int v = rowc[c * 4];
     TL[ri * 64 + c] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
   }
   // the small cloud: plumes, and a mottle of cells eight columns wide that lasts three rows
@@ -421,9 +426,9 @@ static void birth() {
     const int g = p + (((q - p) * gf) >> 8);
     rowv[c] = 128 + (((g - 128) * 52) >> 7);
   }
-  for (int i = 0; i < NSP; i++) plumeInto(i, 256, 8);
+  for (int i = 0; i < NSP; i++) plumeInto(i, rowv, 256, 8);
   for (int c = 0; c < 256; c++) {
-    const int v = rowv[c];
+    const int v = rowc[c] + rowv[c] - 128;
     TS[ri * 256 + c] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
   }
   for (int i = 0; i < NPL; i++) {
@@ -598,7 +603,7 @@ void update(float dt, const InputFrame& input) {
   r8v = r8;
   ir = 1048576 / r8;
   // close in, the camera looks at the pole and not at the middle of the disc
-  int look = ((r8 - 244) * 256) / 220;
+  int look = ((r8 - 244) * 256) / 108;
   look = look < 0 ? 0 : look > 256 ? 256 : look;
   int roomx = 250 - r8;
   roomx = roomx < 24 ? 24 : roomx;
@@ -656,10 +661,7 @@ void draw() {
   for (int y = 0; y < H; y++) {
     const int Yq = ((cy8 - (y * 8 + 4)) * ir) >> 8;
     const int Y2 = Yq * Yq;
-    if (Y2 >= ONE + HALO) {
-      for (int x = 0; x < W; x++) PFCanvas::setPixel(x, y, 0, 0, 0);
-      continue;
-    }
+    if (Y2 >= ONE + HALO) continue;  // setFrame() cleared the panel, so a LED nothing is written to stays dark
     const int ys = Yq * sy;
     const int ye = Yq * ey;
     const int yp = Yq * py;
@@ -668,14 +670,12 @@ void draw() {
       const int rho2 = Xq * Xq + Y2;
       if (rho2 >= ONE) {
         // past the limb: the lit haze, which reaches a little round the night side
-        if (rho2 >= ONE + HALO) {
-          PFCanvas::setPixel(x, y, 0, 0, 0);
-          continue;
-        }
+        if (rho2 >= ONE + HALO) continue;
         int m = (Xq * sx + ys) >> 18;
         m = m < -256 ? -256 : m > 256 ? 256 : m;
         const int hv = (HZ[(rho2 - ONE) >> 14] * SUNH[m + 256]) >> 8;
-        PFCanvas::setPixel(x, y, DR[hv], DG[hv], DB[hv]);
+        const uint32_t d = DCOL[hv];
+        PFCanvas::setPixel(x, y, (uint8_t)(d & 255u), (uint8_t)((d >> 8) & 255u), (uint8_t)(d >> 16));
         continue;
       }
       const int Z = ZT[rho2 >> 13];
@@ -699,14 +699,6 @@ void draw() {
       const int wq = (q & 1023) >> 2;
       const int rA = ((head + 1 - k0) & 63) << 6;
       const int rB = ((head - k0) & 63) << 6;
-      const int cl = lon >> 8;
-      const int fl = lon & 255;
-      const int cl1 = (cl + 1) & 63;
-      int v0 = TL[rA + cl];
-      v0 += ((TL[rA + cl1] - v0) * fl) >> 8;
-      int v1 = TL[rB + cl];
-      v1 += ((TL[rB + cl1] - v1) * fl) >> 8;
-      int tau = v0 + (((v1 - v0) * wq) >> 8);
       const int cs = lon >> 6;
       const int fs = (lon & 63) << 2;
       const int cs1 = (cs + 1) & 255;
@@ -714,8 +706,20 @@ void draw() {
       u0 += ((TS[(rA << 2) + cs1] - u0) * fs) >> 8;
       int u1 = TS[(rB << 2) + cs];
       u1 += ((TS[(rB << 2) + cs1] - u1) * fs) >> 8;
-      const int fine = u0 + (((u1 - u0) * wq) >> 8) - 128;
-      tau += (fine * fw[k0]) >> 8;
+      int tau = u0 + (((u1 - u0) * wq) >> 8);
+      const int fwk = fw[k0];
+      if (fwk < 256) {
+        // where the small cloud is mixed away, the sheet is pulled toward the broad cloud alone
+        const int cl = lon >> 8;
+        const int fl = lon & 255;
+        const int cl1 = (cl + 1) & 63;
+        int v0 = TL[rA + cl];
+        v0 += ((TL[rA + cl1] - v0) * fl) >> 8;
+        int v1 = TL[rB + cl];
+        v1 += ((TL[rB + cl1] - v1) * fl) >> 8;
+        const int co = v0 + (((v1 - v0) * wq) >> 8);
+        tau = co + (((tau - co) * fwk) >> 8);
+      }
       tau -= (LANE[s] * lanK) >> 8;
       // the collar and the eye, measured from the vortex centre
       if (rp2 != 0 && c > 0) {
@@ -748,21 +752,37 @@ void draw() {
       int mi = a >> 4;
       mi = mi < -256 ? -256 : mi > 256 ? 256 : mi;
       mi += 256;
-      int dv = (REF[tq] * SUNF[mi]) >> 8;
-      dv += (RIM[zi] * SUNH[mi]) >> 8;
-      dv = dv > 255 ? 255 : dv;
-      int r = DR[dv];
-      int g = DG[dv];
-      int bl = DB[dv];
+      if (mi >= 269) {
+        // full day: the Sun drowns the ground's glow
+        int dv = (REF[tq] * SUNF[mi]) >> 8;
+        if (zi < 72) dv += (RIM[zi] * SUNH[mi]) >> 8;
+        dv = dv > 255 ? 255 : dv;
+        const uint32_t d = DCOL[dv];
+        PFCanvas::setPixel(x, y, (uint8_t)(d & 255u), (uint8_t)((d >> 8) & 255u), (uint8_t)(d >> 16));
+        continue;
+      }
+      int r = 0;
+      int g = 0;
+      int bl = 0;
+      if (mi > 179) {
+        // twilight: what sunlight is left
+        int dv = (REF[tq] * SUNF[mi]) >> 8;
+        if (zi < 72) dv += (RIM[zi] * SUNH[mi]) >> 8;
+        dv = dv > 255 ? 255 : dv;
+        const uint32_t d = DCOL[dv];
+        r = (int)(d & 255u);
+        g = (int)((d >> 8) & 255u);
+        bl = (int)(d >> 16);
+      }
       const int nm = NMK[mi];
-      if (nm > 0) {
-        const int xq = (tq * IMU[zi]) >> 8;
-        if (xq < 1023) {
-          const int nv = (EXPT[xq] * nm) >> 8;
-          r += NR[nv];
-          g += NG[nv];
-          bl += NB[nv];
-        }
+      const int xq = (tq * IMU[zi]) >> 8;
+      if (xq < 1023) {
+        const uint32_t n = NCOL[(EXPT[xq] * nm) >> 8];
+        r += (int)(n & 255u);
+        g += (int)((n >> 8) & 255u);
+        bl += (int)(n >> 16);
+      }
+      if (zi < 112) {
         // the oxygen airglow, thin, so brightest edge on
         const int ag = (((AGL[zi] * nm) >> 8) * (190 + (SIN[((phi >> 1) + agP) & 1023] >> 8))) >> 8;
         r += ag >> 3;

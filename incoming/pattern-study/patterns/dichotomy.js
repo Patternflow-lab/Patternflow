@@ -14,7 +14,7 @@
 // Knob 1: Phase. Where the spacecraft hangs along its orbit over the pole. At -1 it is 42 degrees down the night side, the disc is nearly all ember and the day is a thin crescent on the far limb; at 0 it is over the pole and the terminator cuts the disc in half; at 1 it is over the day side and the night is a sliver.
 // Knob 2: Shear. How much faster the air turns at high latitude than at the equator. At 0 the atmosphere turns as one piece, the cloud lies in spokes and blots from limb to pole and there is no vortex at the pole; at 2 it is Venus, a spiral of a little over one turn round a collar and an eye, with a thin lane at 49 degrees; at 4 the spiral is wound twice as tight into rings, the fine cloud is mixed away, the lane is clear and the collar is twice as deep.
 // Knob 3: Opacity. How thick the cloud deck is. At -1 it is thin, the night side glows nearly all over and the day side is dim with deep dark lanes; at 0 the night is ember streaks on black; at 1 only the eye and a few holes still glow and the day side is one bright sheet.
-// Knob 4: Approach. How far down its orbit the spacecraft has come. At 0 the whole globe hangs in the dark, 58 LEDs across; at 1 the globe is 116 LEDs across, wider than the panel, and the eye and its collar fill the middle with the limb showing as two arcs.
+// Knob 4: Approach. How far down its orbit the spacecraft has come. At 0 the whole globe hangs in the dark, 58 LEDs across; at 1 the globe is 88 LEDs across, wider than the panel, and the eye and its collar fill the middle with the limb showing as two arcs above and below.
 
 const W = 64;
 const H = 128;
@@ -275,14 +275,21 @@ function ramp(or, og, ob, st, cr, cg, cb) {
 }
 ramp(DR, DG, DB, [0, 30, 80, 130, 185, 255], [0, 8, 30, 86, 160, 215], [0, 14, 56, 124, 190, 232], [0, 44, 120, 186, 232, 252]);
 ramp(NR, NG, NB, [0, 26, 76, 140, 205, 255], [0, 52, 150, 222, 248, 255], [0, 2, 18, 58, 118, 196], [0, 0, 0, 4, 22, 96]);
+// each ramp's three channels in one word, so a LED reads its colour once
+const DCOL = new Int32Array(256);
+const NCOL = new Int32Array(256);
+for (let i = 0; i < 256; i++) {
+  DCOL[i] = DR[i] | (DG[i] << 8) | (DB[i] << 16);
+  NCOL[i] = NR[i] | (NG[i] << 8) | (NB[i] << 16);
+}
 
-// the size of the globe by the Approach knob: 29 LEDs of radius to 58, in sixteenths of an eighth of an LED
+// the size of the globe by the Approach knob: 29 LEDs of radius to 44, in sixteenths of an eighth of an LED
 const ZM = new Int32Array(65);
 (function () {
   let v = 3712;
   for (let i = 0; i <= 64; i++) {
     ZM[i] = v;
-    v = (v * 66250) >> 16;
+    v = (v * 65964) >> 16;
   }
 })();
 
@@ -294,7 +301,7 @@ function newState() {
     tms: 0,
     seed: 0,
     k1s: 0, k2s: 0, k3s: 0, k4s: 0,
-    // the belt of cloud
+    // the belt of cloud: the whole sheet at 256 columns, and the broad cloud alone at 64
     tl: new Uint8Array(NROW * 64),
     ts: new Uint8Array(NROW * 256),
     head: 0,
@@ -304,6 +311,7 @@ function newState() {
     pc: new Int32Array(NSP + NBP), pd: new Int32Array(NSP + NBP), ph: new Int32Array(NSP + NBP), pa: new Int32Array(NSP + NBP),
     pg: new Int32Array(NSP + NBP), pl: new Int32Array(NSP + NBP),
     row: new Int32Array(256),
+    rowc: new Int32Array(256),
     // the camera's wander
     nextEp: 0, ep: 0,
     d1: 0, d2: 0, dps: 0, dz: 0, dcx: 0, dcy: 0,
@@ -382,6 +390,7 @@ function birth(st) {
   st.head = (st.head + 1) & (NROW - 1);
   const ri = (st.head + 1) & (NROW - 1);
   const row = st.row;
+  const rowc = st.rowc;
   // the planet-wide waves: one, two and three crests round the equator, each drifting at its own rate
   if ((st.bc & 7) === 0) {
     const h = rnd();
@@ -399,14 +408,14 @@ function birth(st) {
     st.wp[i] = (st.wp[i] + st.wd[i]) & 16383;
     st.wa[i] += (st.wt[i] - st.wa[i]) >> 2;
   }
-  for (let c = 0; c < 64; c++) {
+  for (let c = 0; c < 256; c++) {
     let v = 128;
-    for (let i = 0; i < 3; i++) v += (st.wa[i] * SIN[((i + 1) * c * 16 - (st.wp[i] >> 4) + 256) & 1023]) >> 14;
-    row[c] = v;
+    for (let i = 0; i < 3; i++) v += (st.wa[i] * SIN[((i + 1) * c * 4 - (st.wp[i] >> 4) + 256) & 1023]) >> 14;
+    rowc[c] = v;
   }
-  for (let i = NSP; i < NSP + NBP; i++) plumeInto(st, i, row, 64, 6);
+  for (let i = NSP; i < NSP + NBP; i++) plumeInto(st, i, rowc, 256, 8);
   for (let c = 0; c < 64; c++) {
-    const v = row[c];
+    const v = rowc[c * 4];
     st.tl[ri * 64 + c] = v < 0 ? 0 : v > 255 ? 255 : v;
   }
   // the small cloud: plumes, and a mottle of cells eight columns wide that lasts three rows
@@ -428,7 +437,7 @@ function birth(st) {
   }
   for (let i = 0; i < NSP; i++) plumeInto(st, i, row, 256, 8);
   for (let c = 0; c < 256; c++) {
-    const v = row[c];
+    const v = rowc[c] + row[c] - 128;
     st.ts[ri * 256 + c] = v < 0 ? 0 : v > 255 ? 255 : v;
   }
   for (let i = 0; i < NSP + NBP; i++) {
@@ -570,7 +579,7 @@ export function update(dt, input, params) {
   st.r8 = r8;
   st.ir = Math.floor(1048576 / r8);
   // close in, the camera looks at the pole and not at the middle of the disc
-  let look = (((r8 - 244) * 256) / 220) | 0;
+  let look = (((r8 - 244) * 256) / 108) | 0;
   look = look < 0 ? 0 : look > 256 ? 256 : look;
   let roomx = 250 - r8;
   roomx = roomx < 24 ? 24 : roomx;
@@ -657,10 +666,7 @@ export function draw(display, params) {
   for (let y = 0; y < H; y++) {
     const Yq = ((cy8 - (y * 8 + 4)) * ir) >> 8;
     const Y2 = Yq * Yq;
-    if (Y2 >= ONE + HALO) {
-      for (let x = 0; x < W; x++) display.setPixel(x, y, 0, 0, 0);
-      continue;
-    }
+    if (Y2 >= ONE + HALO) continue; // a LED nothing is written to stays dark
     const ys = Yq * sy;
     const ye = Yq * ey;
     const yp = Yq * py;
@@ -669,14 +675,12 @@ export function draw(display, params) {
       const rho2 = Xq * Xq + Y2;
       if (rho2 >= ONE) {
         // past the limb: the lit haze, which reaches a little round the night side
-        if (rho2 >= ONE + HALO) {
-          display.setPixel(x, y, 0, 0, 0);
-          continue;
-        }
+        if (rho2 >= ONE + HALO) continue;
         let m = (Xq * sx + ys) >> 18;
         m = m < -256 ? -256 : m > 256 ? 256 : m;
         const hv = (HZ[(rho2 - ONE) >> 14] * SUNH[m + 256]) >> 8;
-        display.setPixel(x, y, DR[hv], DG[hv], DB[hv]);
+        const d = DCOL[hv];
+        display.setPixel(x, y, d & 255, (d >> 8) & 255, d >> 16);
         continue;
       }
       const Z = ZT[rho2 >> 13];
@@ -700,14 +704,6 @@ export function draw(display, params) {
       const wq = (q & 1023) >> 2;
       const rA = ((head + 1 - k0) & 63) << 6;
       const rB = ((head - k0) & 63) << 6;
-      const cl = lon >> 8;
-      const fl = lon & 255;
-      const cl1 = (cl + 1) & 63;
-      let v0 = tl[rA + cl];
-      v0 += ((tl[rA + cl1] - v0) * fl) >> 8;
-      let v1 = tl[rB + cl];
-      v1 += ((tl[rB + cl1] - v1) * fl) >> 8;
-      let tau = v0 + (((v1 - v0) * wq) >> 8);
       const cs = lon >> 6;
       const fs = (lon & 63) << 2;
       const cs1 = (cs + 1) & 255;
@@ -715,8 +711,20 @@ export function draw(display, params) {
       u0 += ((ts[(rA << 2) + cs1] - u0) * fs) >> 8;
       let u1 = ts[(rB << 2) + cs];
       u1 += ((ts[(rB << 2) + cs1] - u1) * fs) >> 8;
-      const fine = u0 + (((u1 - u0) * wq) >> 8) - 128;
-      tau += (fine * fw[k0]) >> 8;
+      let tau = u0 + (((u1 - u0) * wq) >> 8);
+      const fwk = fw[k0];
+      if (fwk < 256) {
+        // where the small cloud is mixed away, the sheet is pulled toward the broad cloud alone
+        const cl = lon >> 8;
+        const fl = lon & 255;
+        const cl1 = (cl + 1) & 63;
+        let v0 = tl[rA + cl];
+        v0 += ((tl[rA + cl1] - v0) * fl) >> 8;
+        let v1 = tl[rB + cl];
+        v1 += ((tl[rB + cl1] - v1) * fl) >> 8;
+        const co = v0 + (((v1 - v0) * wq) >> 8);
+        tau = co + (((tau - co) * fwk) >> 8);
+      }
       tau -= (LANE[s] * lanK) >> 8;
       // the collar and the eye, measured from the vortex centre
       if (rp2 !== 0 && c > 0) {
@@ -749,21 +757,37 @@ export function draw(display, params) {
       let mi = a >> 4;
       mi = mi < -256 ? -256 : mi > 256 ? 256 : mi;
       mi += 256;
-      let dv = (REF[tq] * SUNF[mi]) >> 8;
-      dv += (RIM[zi] * SUNH[mi]) >> 8;
-      dv = dv > 255 ? 255 : dv;
-      let r = DR[dv];
-      let g = DG[dv];
-      let bl = DB[dv];
+      if (mi >= 269) {
+        // full day: the Sun drowns the ground's glow
+        let dv = (REF[tq] * SUNF[mi]) >> 8;
+        if (zi < 72) dv += (RIM[zi] * SUNH[mi]) >> 8;
+        dv = dv > 255 ? 255 : dv;
+        const d = DCOL[dv];
+        display.setPixel(x, y, d & 255, (d >> 8) & 255, d >> 16);
+        continue;
+      }
+      let r = 0;
+      let g = 0;
+      let bl = 0;
+      if (mi > 179) {
+        // twilight: what sunlight is left
+        let dv = (REF[tq] * SUNF[mi]) >> 8;
+        if (zi < 72) dv += (RIM[zi] * SUNH[mi]) >> 8;
+        dv = dv > 255 ? 255 : dv;
+        const d = DCOL[dv];
+        r = d & 255;
+        g = (d >> 8) & 255;
+        bl = d >> 16;
+      }
       const nm = NMK[mi];
-      if (nm > 0) {
-        const xq = (tq * IMU[zi]) >> 8;
-        if (xq < 1023) {
-          const nv = (EXPT[xq] * nm) >> 8;
-          r += NR[nv];
-          g += NG[nv];
-          bl += NB[nv];
-        }
+      const xq = (tq * IMU[zi]) >> 8;
+      if (xq < 1023) {
+        const n = NCOL[(EXPT[xq] * nm) >> 8];
+        r += n & 255;
+        g += (n >> 8) & 255;
+        bl += n >> 16;
+      }
+      if (zi < 112) {
         // the oxygen airglow, thin, so brightest edge on
         const ag = (((AGL[zi] * nm) >> 8) * (190 + (SIN[((phi >> 1) + agP) & 1023] >> 8))) >> 8;
         r += ag >> 3;
