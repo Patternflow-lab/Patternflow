@@ -5,14 +5,14 @@
 // Author:  patternflow-lab
 // Date:    2026-12-11
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: the Lamb wave (Horace Lamb, 1911) the Hunga Tonga-Hunga Ha'apai eruption of 15 January 2022 sent round the Earth, which weather satellites watched spread from the umbrella cloud as a ring and barographs recorded passing four times or more; Io's plumes and the red Pele ring that Voyager 1 saw in 1979; the two-hemisphere world maps of the sixteenth and seventeenth centuries (all from memory, not checked). The world, its vents, its colours and its airglow are invented. Each ring is a pulse whose shape after any distance is summed from sixty-four sine terms with a cubic dispersion lag, a damping that grows with distance and a quarter-turn phase shift at every pass through a focus, laid on the sphere by each LED's great-circle distance to the vent, read from tables of the chord, and weighted by one over the square root of its sine, all in integers; original, pattern round 425
+// Lineage: the Lamb wave (Horace Lamb, 1911) the Hunga Tonga-Hunga Ha'apai eruption of 15 January 2022 sent round the Earth, which weather satellites watched spread from the umbrella cloud as a ring and barographs recorded passing four times or more; Io's plumes and the red Pele ring that Voyager 1 saw in 1979; the two-hemisphere world maps of the sixteenth and seventeenth centuries (all from memory, not checked). The world, its vents, its colours and its airglow are invented. Each ring is a pulse whose shape after any distance is summed from sixty-four sine terms with a cubic dispersion lag, a damping that grows with distance and a quarter-turn phase shift at every pass through a focus, laid on the sphere by each LED's great-circle distance to the vent, read from a table of the cosine, and weighted by one over the square root of its sine, all in integers; original, pattern round 425
 // Round:   425
 // ===============================
 // @matrix 64x128
 // @knobs Dusk=-1..1, Air=0..4, Frost=-1..1, Unrest=-1..1
 //
 // Knob 1: Dusk. Where the Sun stands. At -1 it is thirty-five degrees off the upper camera's line of sight: the upper face is nearly full and lit, the lower one a thin crescent over a dark globe where the rings are green airglow. At 0 the terminator crosses both faces, more of the lower one lit. At 1 the Sun has gone round to the other side and the faces have changed places.
-// Knob 2: Air. How thick the atmosphere is. At 0 it is thin: the ground shows sharp and dark through clear air, the limb is a hairline, and a ring fades before it reaches the far side. At 2 a cream haze softens the ground toward the limb and a ring focuses at the antipode and comes back once. At 4 the haze hides most of the ground, the limb is a wide blue band, the night glows green, and a ring goes round three or four times so the rings of old eruptions cross the new ones.
+// Knob 2: Air. How thick the atmosphere is. At 0 it is thin: the ground shows sharp and dark through clear air, the limb is a hairline, and a ring fades before it reaches the far side. At 2 a cream haze softens the ground toward the limb and a ring focuses at the antipode and comes back once. At 4 the haze hides most of the ground, the limb is a wide blue band, the night glows green, and a ring goes round the globe again and again until a fourth eruption needs its place, so old rings cross the new ones.
 // Knob 3: Frost. How much of the plains the sulphur frost covers. At -1 none: the ground is bare black and dark red lava, a hot young world where the white rings stand out hard; at 0 a thin frost turns the plains ochre and sulphur yellow; at 1 it covers everything but the lava and the vents in white, and the rings show as the shadows in their ripples.
 // Knob 4: Unrest. How restless the vents are. At -1 one eruption a minute or so, small umbrellas and nothing standing over the vents; at 0 one every half minute and small plumes over the busiest vents; at 1 one every six seconds, the umbrellas spread twice as wide, a plume nearly forty degrees across stands over every vent, lit cream by day and red from below at night, a yellow sulphur haze thickens on the day side and the rings from different vents cross.
 
@@ -33,9 +33,10 @@ const NB = 5; // dispersion levels
 const ND = 13; // distance rows, a half lap apart
 const NK = 64; // sine terms in a pulse
 const NV = 7; // vents
-const NE = 5; // eruptions at once
+const NE = 3; // eruptions at once
 const NC = NE + NV; // umbrella clouds: one for each eruption and a small standing one over each vent
 const UC = 205; // the pulse's centre behind its front, in a-units (an a-unit is 1/8192 of a turn)
+const NQ = 514; // a pulse by angle from its vent: 513 steps of 64 (a third of a degree) and one spare
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
 const SIN = new Int32Array(1024);
@@ -158,6 +159,11 @@ function angleOf(d2) {
   if (e2 < 0) e2 = 0;
   return 32768 - theta8(e2);
 }
+// the same angle from the cosine (Q14) in 4096 steps, for the rings: a cosine is three products
+// away, and the step near the vent and the antipode is under a LED
+const AC = new Int32Array(4098);
+for (let j = 0; j <= 4096; j++) AC[j] = angleOf(536870912 - (j * 8 - 16384) * 32768);
+AC[4097] = AC[4096];
 
 // by angle from the vent, 1025 steps over a half turn: the spreading on a sphere, one over the root
 // of the sine, 1 at a quarter turn and held at about 3 near the vent and the antipode (Q12); the
@@ -374,6 +380,8 @@ function newState() {
     ev: new Int32Array(NE),
     et0: new Float64Array(NE),
     eamp: new Int32Array(NE),
+    efd: new Int32Array(NE), // 256, and down to nought as the oldest makes way for the next
+    pv: -1, // a vent the Unrest knob has set off, waiting for a free place
     egr: new Uint8Array(NE),
     eb: new Int32Array(NE),
     eage: new Int32Array(NE),
@@ -384,6 +392,14 @@ function newState() {
     els: new Int32Array(NE),
     eq: new Int32Array(NE * (NJ + 1)),
     eqd: new Int32Array(NE * (NJ + 1)),
+    // and laid out by angle from the vent, both ways round, spread over the sphere (QW) and its slope
+    // (QD); the steps where either is not zero, and the band of the dot product with the vent that holds them
+    qw: new Int32Array(NE * NQ),
+    qd: new Int32Array(NE * NQ),
+    qlo: new Int32Array(NE),
+    qhi: new Int32Array(NE),
+    cmn: new Int32Array(NE),
+    cmx: new Int32Array(NE),
     act: new Int32Array(NE),
     nact: 0,
     // umbrella clouds: centre, opacity (Q8), the vent's light under it (Q8), cosine of the radius,
@@ -420,6 +436,10 @@ function newState() {
     AG: new Int32Array(NPIX), // the airglow column (Q12, 4096 just above the limb)
     ZU: new Int32Array(NPIX), // depth of the umbrella shell (Q14 of its radius)
     TEX: new Uint8Array(128 * 64),
+    // each LED's last colour, for the half of the checkerboard that is not drawn this frame
+    CC: new Uint8Array(NPIX * 3),
+    ph: 0,
+    fresh: 1,
     // the ground's colours under the frost, by texture index
     FR: new Int32Array(256),
     FG: new Int32Array(256),
@@ -603,6 +623,7 @@ function spawn(st, t, vi, great) {
   // spreads into ripples
   st.eb[e] = great ? 2048 + (rnd() & 4095) : 4096 + (rnd() & 8191);
   st.eage[e] = 0;
+  st.efd[e] = 256;
   st.vh[vi] = great ? 1023 : 700;
 }
 
@@ -621,7 +642,12 @@ function stepWorld(st, ms, t) {
     const h = st.vh[v];
     st.vh[v] = h - Math.trunc(((h - fl) * ms) / 3500);
   }
-  if (due(t, st.nextE)) {
+  let free = 0;
+  for (let e = 0; e < NE; e++) if (!st.eon[e]) free = 1;
+  if (free && st.pv >= 0) {
+    spawn(st, t, st.pv, 0);
+    st.pv = -1;
+  } else if (free && due(t, st.nextE)) {
     const vi = rnd() % NV;
     const great = rnd() % 3 === 0 ? 1 : 0;
     spawn(st, t, vi, great);
@@ -635,6 +661,25 @@ function stepWorld(st, ms, t) {
     st.ephi[e] = ph;
     const xe = (((ph >> 3) - 1920) * st.kd) >> 16;
     if (age > 600000 || (age > 50000 && xe > 1500)) st.eon[e] = 0;
+  }
+  // three rings at most: when the next eruption is due and none is free, the oldest fades over two
+  // seconds and the eruption waits for it
+  let n = 0;
+  let old = -1;
+  for (let e = 0; e < NE; e++) {
+    if (!st.eon[e]) continue;
+    n++;
+    if (old < 0 || st.eage[e] > st.eage[old]) old = e;
+  }
+  for (let e = 0; e < NE; e++) {
+    if (!st.eon[e]) continue;
+    if (st.efd[e] < 256 || (n === NE && e === old && (st.pv >= 0 || due(t, st.nextE)))) {
+      st.efd[e] -= Math.trunc((ms * 256) / 2000);
+      if (st.efd[e] <= 0) {
+        st.efd[e] = 0;
+        st.eon[e] = 0;
+      }
+    }
   }
 }
 
@@ -662,7 +707,7 @@ function prime(st) {
   let t = 0;
   st.nextE = 14000 + (meanGap(st.k4s) >> 1);
   spawn(st, 0, 0, 1);
-  const nx = ((st.k4s + 4096) * 3) >> 13;
+  const nx = ((st.k4s + 4096) * 3) >> 13 > NE - 1 ? NE - 1 : ((st.k4s + 4096) * 3) >> 13;
   for (let s = 0; s < 140; s++) {
     t += 100;
     if (nx > 0 && t === 10000) {
@@ -752,7 +797,7 @@ export function update(dt, input, params) {
   if (st.k4s > st.k4t + 614) {
     let vi = 0;
     for (let v = 1; v < NV; v++) if (st.vz[v] > st.vz[vi]) vi = v;
-    spawn(st, t, vi, 0);
+    st.pv = vi;
     st.k4t = st.k4s;
   } else if (st.k4s < st.k4t) st.k4t = st.k4s;
   stepWorld(st, ms, t);
@@ -795,7 +840,7 @@ export function update(dt, input, params) {
     st.esz[e] = cz;
     st.els[e] = (cx * st.lx + cy * st.ly + cz * st.lz) >> 14;
     const ph = st.ephi[e];
-    const amp = st.eamp[e];
+    const amp = (st.eamp[e] * st.efd[e]) >> 8;
     const base = e * (NJ + 1);
     let b0 = st.eb[e] >> 12;
     let fb = st.eb[e] & 4095;
@@ -836,6 +881,7 @@ export function update(dt, input, params) {
     st.eqd[base] = 0;
     for (let j = 1; j < NJ; j++) st.eqd[base + j] = st.eq[base + j + 1] - st.eq[base + j - 1];
     st.eqd[base + NJ] = 0;
+    layOut(st, e);
 
     // the umbrella: it spreads over four seconds, stands, and thins away from fifteen to forty-five
     const age = st.eage[e];
@@ -843,6 +889,7 @@ export function update(dt, input, params) {
     if (age < 1500) op = Math.floor((age * 256) / 1500);
     else if (age < 15000) op = 256;
     else if (age < 45000) op = 256 - Math.floor(((age - 15000) * 256) / 30000);
+    op = (op * st.efd[e]) >> 8;
     if (op > 0) {
       // the more restless the world, the wider its umbrellas: 10 to 19 degrees for a great one
       const rmax = st.egr[e] ? 7000 + ((un * 7000) >> 8) : 4500 + ((un * 4000) >> 8);
@@ -858,6 +905,70 @@ export function update(dt, input, params) {
   }
   // sulphur haze from the vents thickens the veil as unrest grows
   st.tau += (un * un * 80) >> 8;
+}
+
+// one eruption's pulse by angle from its vent: the front going out and, once it has passed the
+// antipode, coming back, weighted by the spreading on the sphere
+function layOut(st, e) {
+  const ph = st.ephi[e];
+  const base = e * (NJ + 1);
+  const qb = e * NQ;
+  const EQ = st.eq;
+  const EQD = st.eqd;
+  let lo = -1;
+  let hi = -1;
+  for (let i = 0; i <= 512; i++) {
+    const th = i << 6;
+    let q = 0;
+    let qd = 0;
+    let u = (((ph - th + 1024) & 65535) - 1024) | 0;
+    if (u < 15360 && u <= ph) {
+      const uu = u + 1024;
+      const j = uu >> 6;
+      const a0 = EQ[base + j];
+      q += a0 + (((EQ[base + j + 1] - a0) * (uu & 63)) >> 6);
+      qd += EQD[base + j];
+    }
+    u = (((ph + th - 65536 + 1024) & 65535) - 1024) | 0;
+    if (u < 15360 && u <= ph) {
+      const uu = u + 1024;
+      const j = uu >> 6;
+      const a0 = EQ[base + j];
+      q += a0 + (((EQ[base + j + 1] - a0) * (uu & 63)) >> 6);
+      qd -= EQD[base + j];
+    }
+    // values too small to see are left out, which keeps each ring's band narrow
+    const gg = GG[i << 1];
+    let w = (gg * q) >> 12;
+    let d = (gg * qd) >> 12;
+    if (w > -24 && w < 24) w = 0;
+    if (d > -24 && d < 24) d = 0;
+    st.qw[qb + i] = w;
+    st.qd[qb + i] = d;
+    if (w !== 0 || d !== 0) {
+      if (lo < 0) lo = i;
+      hi = i;
+    }
+  }
+  st.qw[qb + 513] = 0;
+  st.qd[qb + 513] = 0;
+  if (lo < 0) {
+    // nothing to draw: a band no LED falls in
+    st.qlo[e] = 1;
+    st.qhi[e] = 0;
+    st.cmn[e] = 16484;
+    st.cmx[e] = 16484;
+    return;
+  }
+  // an LED is read at step th >> 6 and the one after, so the band runs from lo - 1 to hi; its dot
+  // product with the vent is bounded a degree and a half wider, and not at all within 11 degrees of
+  // the vent or the antipode, where the cosine is too flat to tell
+  st.qlo[e] = lo - 1;
+  st.qhi[e] = hi;
+  const a = ((lo - 1) << 6) - 256;
+  const b = ((hi + 1) << 6) + 256;
+  st.cmx[e] = a < 2048 ? 16484 : cosA(a << 2);
+  st.cmn[e] = b > 30720 ? -16484 : cosA(b << 2);
 }
 
 // an umbrella cloud: a cap on the shell 4 LEDs up, centred over its vent
@@ -887,6 +998,13 @@ function setCap(st, c, cx, cy, cz, rho, op, hot) {
   st.cx1[c * 2 + 1] = (CX16 - ox + rad) >> 4;
   st.cy0[c * 2 + 1] = (CYB + oy - rad) >> 4;
   st.cy1[c * 2 + 1] = (CYB + oy + rad) >> 4;
+  // a face sees the shell down to half a radius behind its limb; a cap wholly beyond that is not drawn there
+  const sq = isqrt(268435456 - cz * cz);
+  const sr = sinA(rho);
+  const zmax = cz > cr ? 16384 : (cz * cr + sq * sr) >> 14;
+  const zmin = -cz > cr ? -16384 : (cz * cr - sq * sr) >> 14;
+  if (zmax < -8400) st.cy1[c * 2] = -1;
+  if (zmin > 8400) st.cy1[c * 2 + 1] = -1;
   st.clist[st.ncap++] = c;
   const cl = (cx * st.lx + cy * st.ly + cz * st.lz) >> 14;
   if (cl > 1638) {
@@ -915,6 +1033,12 @@ function setCap(st, c, cx, cy, cz, rho, op, hot) {
       st.sx1[c * 2 + 1] = (CX16 - qx + rr) >> 4;
       st.sy0[c * 2 + 1] = (CYB + qy - rr) >> 4;
       st.sy1[c * 2 + 1] = (CYB + qy + rr) >> 4;
+      // and the ground only in front of its limb
+      const tq = isqrt(268435456 - sz * sz);
+      const tmax = sz > cr ? 16384 : (sz * cr + tq * sr) >> 14;
+      const tmin = -sz > cr ? -16384 : (sz * cr - tq * sr) >> 14;
+      if (tmax < -200) st.sy1[c * 2] = -1;
+      if (tmin > 200) st.sy1[c * 2 + 1] = -1;
     }
   }
 }
@@ -922,6 +1046,13 @@ function setCap(st, c, cx, cy, cz, rho, op, hot) {
 export function draw(display, params) {
   if (!params.st || !params.st.built || params.st.first) update(0, null, params);
   const st = params.st;
+  // half the LEDs each frame, a checkerboard that changes places; the other half keep their colour.
+  // A ring moves a sixth of a LED in a frame, so the half a frame behind does not show
+  st.ph ^= 1;
+  const ph = st.ph;
+  const all = st.fresh;
+  st.fresh = 0;
+  const CC = st.CC;
   const BB = st.BB;
   const NXa = st.NX;
   const NYa = st.NY;
@@ -934,8 +1065,8 @@ export function draw(display, params) {
   const act = st.act;
   const ncap = st.ncap;
   const clist = st.clist;
-  const EQ = st.eq;
-  const EQD = st.eqd;
+  const QW = st.qw;
+  const QD = st.qd;
   const tau = st.tau;
   const agk = st.agk;
   // the haze's colour: cream from the air, yellow from the vents
@@ -954,6 +1085,10 @@ export function draw(display, params) {
         display.setPixel(x, y, 0, 0, 0);
         continue;
       }
+      if (!all && ((x + y) & 1) === ph) {
+        display.setPixel(x, y, CC[p * 3], CC[p * 3 + 1], CC[p * 3 + 2]);
+        continue;
+      }
       let r = 0;
       let g = 0;
       let bl = 0;
@@ -970,38 +1105,26 @@ export function draw(display, params) {
         const lit = disc && mu0 > -2400;
         for (let k = 0; k < nact; k++) {
           const e = act[k];
-          const dx = nx - st.esx[e];
-          const dy = ny - st.esy[e];
-          const dz = nz - st.esz[e];
-          const th = angleOf(dx * dx + dy * dy + dz * dz);
-          const ph = st.ephi[e];
-          const base = e * (NJ + 1);
-          let q = 0;
-          let qd = 0;
-          let u = (((ph - th + 1024) & 65535) - 1024) | 0;
-          if (u < 15360 && u <= ph) {
-            const uu = u + 1024;
-            const j = uu >> 6;
-            const a0 = EQ[base + j];
-            q += a0 + (((EQ[base + j + 1] - a0) * (uu & 63)) >> 6);
-            qd += EQD[base + j];
-          }
-          u = (((ph + th - 65536 + 1024) & 65535) - 1024) | 0;
-          if (u < 15360 && u <= ph) {
-            const uu = u + 1024;
-            const j = uu >> 6;
-            const a0 = EQ[base + j];
-            q += a0 + (((EQ[base + j + 1] - a0) * (uu & 63)) >> 6);
-            qd -= EQD[base + j];
-          }
-          if (q !== 0 || qd !== 0) {
-            const gi = th >> 5;
-            const gg = GG[gi];
-            wv += (gg * q) >> 12;
-            if (lit) {
+          const ex0 = st.esx[e];
+          const ey0 = st.esy[e];
+          const ez0 = st.esz[e];
+          const dot = (nx * ex0 + ny * ey0 + nz * ez0) >> 14;
+          if (dot > st.cmx[e] || dot < st.cmn[e]) continue;
+          let u = dot + 16384;
+          u = u < 0 ? 0 : u > 32768 ? 32768 : u;
+          const j = u >> 3;
+          const a0 = AC[j];
+          const th = a0 + (((AC[j + 1] - a0) * (u & 7)) >> 3);
+          // the nearest step of the ring's table; it is nought outside the band
+          const qi = e * NQ + ((th + 32) >> 6);
+          wv += QW[qi];
+          if (lit) {
+            const qd = QD[qi];
+            if (qd !== 0) {
+              const gi = th >> 5;
               let tl = ((((CS[gi] * mu0) >> 14) - st.els[e]) * RSN[gi]) >> 8;
               tl = tl < -16384 ? -16384 : tl > 16384 ? 16384 : tl;
-              dm += (((gg * qd) >> 12) * tl) >> 14;
+              dm += (qd * tl) >> 14;
             }
           }
         }
@@ -1146,7 +1269,13 @@ export function draw(display, params) {
       r = r < 0 ? 0 : r > 1023 ? 1023 : r;
       g = g < 0 ? 0 : g > 1023 ? 1023 : g;
       bl = bl < 0 ? 0 : bl > 1023 ? 1023 : bl;
-      display.setPixel(x, y, TONE[r], TONE[g], TONE[bl]);
+      const tr8 = TONE[r];
+      const tg8 = TONE[g];
+      const tb8 = TONE[bl];
+      CC[p * 3] = tr8;
+      CC[p * 3 + 1] = tg8;
+      CC[p * 3 + 2] = tb8;
+      display.setPixel(x, y, tr8, tg8, tb8);
     }
   }
 }

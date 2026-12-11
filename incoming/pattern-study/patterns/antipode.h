@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Antipode
 // Author:  patternflow-lab
-// Lineage: the Lamb wave (Horace Lamb, 1911) the Hunga Tonga-Hunga Ha'apai eruption of 15 January 2022 sent round the Earth, which weather satellites watched spread from the umbrella cloud as a ring and barographs recorded passing four times or more; Io's plumes and the red Pele ring that Voyager 1 saw in 1979; the two-hemisphere world maps of the sixteenth and seventeenth centuries (all from memory, not checked). The world, its vents, its colours and its airglow are invented. Each ring is a pulse whose shape after any distance is summed from sixty-four sine terms with a cubic dispersion lag, a damping that grows with distance and a quarter-turn phase shift at every pass through a focus, laid on the sphere by each LED's great-circle distance to the vent, read from tables of the chord, and weighted by one over the square root of its sine, all in integers; original, pattern round 425
+// Lineage: the Lamb wave (Horace Lamb, 1911) the Hunga Tonga-Hunga Ha'apai eruption of 15 January 2022 sent round the Earth, which weather satellites watched spread from the umbrella cloud as a ring and barographs recorded passing four times or more; Io's plumes and the red Pele ring that Voyager 1 saw in 1979; the two-hemisphere world maps of the sixteenth and seventeenth centuries (all from memory, not checked). The world, its vents, its colours and its airglow are invented. Each ring is a pulse whose shape after any distance is summed from sixty-four sine terms with a cubic dispersion lag, a damping that grows with distance and a quarter-turn phase shift at every pass through a focus, laid on the sphere by each LED's great-circle distance to the vent, read from a table of the cosine, and weighted by one over the square root of its sine, all in integers; original, pattern round 425
 // Twin:    incoming/pattern-study/patterns/antipode.js (the JavaScript is the source of truth)
 //
 // The device's copy of Antipode, in the form Pattern Lab's C++ export
@@ -11,15 +11,18 @@
 //
 // Cost. Everything is integers. setup() sums the pulse table once, 33 280
 // samples of up to 64 sine terms each, builds the ground and bakes where
-// every LED falls on the two faces. update() moves at most five eruptions
-// and seven vents, and lays each live pulse out in 256 samples from the
-// table. draw() visits each LED once: for each live eruption one squared
-// chord, a table read for the angle and two reads of the pulse; on the disc
-// one dot product for the Sun, the ground from the baked latitude and
-// longitude, and the umbrellas and their shadows only inside their boxes.
-// No libm call runs after setup() and nothing is allocated. PFMem gives the
-// 220 KB the pulse table, the per-LED geometry, the ground and the per-frame
-// pulses take, in one block.
+// every LED falls on the two faces. update() moves at most three eruptions
+// and seven vents, and lays each live pulse out by angle from its vent.
+// draw() works out half the LEDs each frame, a checkerboard that changes
+// places, and sets the other half from the colour they had a frame ago.
+// For each live eruption an LED takes one dot product with the vent, a
+// table read for the angle and one read of the pulse; on the disc one dot
+// product for the Sun and the ground from the baked latitude and longitude.
+// Each row marks which umbrellas, shadows and vent glows reach which of its
+// LEDs before it is drawn. No libm call runs after setup() and nothing is
+// allocated. PFMem gives the 265 KB the pulse table, the per-LED geometry,
+// the ground, the per-frame pulses and the last frame's colours take, in
+// one block.
 
 #pragma once
 #include <Arduino.h>
@@ -55,9 +58,10 @@ constexpr int NB = 5;    // dispersion levels
 constexpr int ND = 13;   // distance rows, a half lap apart
 constexpr int NK = 64;   // sine terms in a pulse
 constexpr int NV = 7;    // vents
-constexpr int NE = 5;    // eruptions at once
+constexpr int NE = 3;    // eruptions at once
 constexpr int NC = NE + NV;
 constexpr int UC = 205;
+constexpr int NQ = 514;  // a pulse by angle from its vent: 513 steps of 64 and one spare
 constexpr int SPN = 2 * NB * ND * NJ;
 constexpr int EQN = NE * (NJ + 1);
 
@@ -81,6 +85,8 @@ static int16_t GL[129];
 static uint8_t FR[256], FG[256], FB[256];
 // from PFMem
 static int16_t* SP = nullptr;   // the pulse after any distance, Q12
+static uint16_t* AC = nullptr;  // the angle (1/65536 turn) from a cosine, 4096 steps
+static uint16_t* VT = nullptr;  // the veil by one over the view cosine, made again when the air changes
 static uint16_t* BB = nullptr;  // each LED's distance from its face's centre, sixteenths
 static int16_t* NX = nullptr;   // the ground's normal on the disc, the limb's direction outside, in world space (Q14)
 static int16_t* NY = nullptr;
@@ -90,9 +96,12 @@ static uint16_t* LO = nullptr;  // longitude, 1/32768 of a turn
 static int16_t* AG = nullptr;   // the airglow column (Q12)
 static int16_t* ZU = nullptr;   // depth of the umbrella shell (Q14 of its radius)
 static uint8_t* LA = nullptr;   // the ground's row
-static uint8_t* TEX = nullptr;  // the ground, 128 by 64
+static uint8_t* TEX = nullptr;
+static uint8_t* CC = nullptr;   // each LED's last colour, for the half not drawn this frame  // the ground, 128 by 64
 static int32_t* EQ = nullptr;   // each live pulse as it stands, and its slope
 static int32_t* EQD = nullptr;
+static int32_t* QW = nullptr;   // and laid out by angle from the vent, spread over the sphere, and its slope
+static int32_t* QD = nullptr;
 
 static uint32_t rs = 1u;
 static uint32_t rnd() {
@@ -354,6 +363,8 @@ static int vnoise(int u, int v, int c, int s) {
 // state
 static bool built = false;
 static bool first = true;
+static int ph = 0;
+static bool fresh = true;
 static uint32_t tr = 0u, tms = 0u;
 static int seedv = 0;
 static int k1s = 0, k2s = 0, k3s = 0, k4s = 0;
@@ -367,7 +378,10 @@ static int px = 0, py = 0, pz = 0, e0x = 0, e0y = 0, e9x = 0, e9y = 0, e9z = 0;
 static int vsl[NV], vcl[NV], vlo[NV], vac[NV], vfl[NV], vh[NV], vx[NV], vy[NV], vz[NV], vqx[NV], vqy[NV];
 static uint8_t vd[NV];
 static uint8_t eon[NE], egr[NE];
+static int efd[NE];
+static int pv = -1;
 static int ev[NE], eamp[NE], eb[NE], eage[NE], ephi[NE], esx[NE], esy[NE], esz[NE], els[NE];
+static int qlo[NE], qhi[NE], cmn[NE], cmx[NE];
 static uint32_t et0[NE];
 static int act[NE];
 static int nact = 0;
@@ -379,6 +393,8 @@ static int sx0[2 * NC], sx1[2 * NC], sy0[2 * NC], sy1[2 * NC];
 static int clist[NC];
 static int ncap = 0;
 static int fq = -99999;
+static int8_t rxa[H], rxb[H];  // each row's first and last LED that is drawn
+static int vtau = -1;
 
 // world space is the upper face's view: x right, y down, z toward the camera above; the camera below
 // looks from the other side, so its picture has x and z turned round. The axis: the pole leans 20
@@ -501,6 +517,14 @@ static void bake() {
         AG[p] = (int16_t)((isqrt(RS16 * RS16 - b2) * 8192) / 340);
       }
     }
+    int xa = W, xb = -1;
+    for (int x = 0; x < W; x++) {
+      if (BB[y * W + x] >= OUT16) continue;
+      if (x < xa) xa = x;
+      xb = x;
+    }
+    rxa[y] = (int8_t)(xa > xb ? 1 : xa);
+    rxb[y] = (int8_t)(xa > xb ? 0 : xb);
   }
 }
 
@@ -524,6 +548,7 @@ static void spawn(uint32_t t, int vi, int great) {
   eamp[e] = great ? 256 : 90 + (int)(rnd() & 63u);
   eb[e] = great ? 2048 + (int)(rnd() & 4095u) : 4096 + (int)(rnd() & 8191u);
   eage[e] = 0;
+  efd[e] = 256;
   vh[vi] = great ? 1023 : 700;
 }
 
@@ -539,7 +564,13 @@ static void stepWorld(int ms, uint32_t t) {
     const int h = vh[v];
     vh[v] = h - ((h - fl) * ms) / 3500;
   }
-  if (due(t, nextE)) {
+  int free = 0;
+  for (int e = 0; e < NE; e++)
+    if (!eon[e]) free = 1;
+  if (free && pv >= 0) {
+    spawn(t, pv, 0);
+    pv = -1;
+  } else if (free && due(t, nextE)) {
     const int vi = (int)(rnd() % (uint32_t)NV);
     const int great = rnd() % 3u == 0u ? 1 : 0;
     spawn(t, vi, great);
@@ -553,6 +584,25 @@ static void stepWorld(int ms, uint32_t t) {
     ephi[e] = ph;
     const int xe = (((ph >> 3) - 1920) * kd) >> 16;
     if (age > 600000 || (age > 50000 && xe > 1500)) eon[e] = 0;
+  }
+  // three rings at most: when the next eruption is due and none is free, the oldest fades over two
+  // seconds and the eruption waits for it
+  int n = 0;
+  int old = -1;
+  for (int e = 0; e < NE; e++) {
+    if (!eon[e]) continue;
+    n++;
+    if (old < 0 || eage[e] > eage[old]) old = e;
+  }
+  for (int e = 0; e < NE; e++) {
+    if (!eon[e]) continue;
+    if (efd[e] < 256 || (n == NE && e == old && (pv >= 0 || due(t, nextE)))) {
+      efd[e] -= (ms * 256) / 2000;
+      if (efd[e] <= 0) {
+        efd[e] = 0;
+        eon[e] = 0;
+      }
+    }
   }
 }
 
@@ -576,7 +626,7 @@ static void prime() {
   uint32_t t = 0u;
   nextE = 14000u + (uint32_t)(meanGap(k4s) >> 1);
   spawn(0u, 0, 1);
-  const int nx = ((k4s + 4096) * 3) >> 13;
+  const int nx = ((k4s + 4096) * 3) >> 13 > NE - 1 ? NE - 1 : ((k4s + 4096) * 3) >> 13;
   for (int s = 0; s < 140; s++) {
     t += 100u;
     if (nx > 0 && t == 10000u) {
@@ -623,13 +673,17 @@ static void frostOf(int f) {
 
 void setup() {
   if (!SP) {
-    const size_t bytes = (size_t)SPN * 2 + (size_t)NPIX * 2 * 8 + (size_t)NPIX + 128 * 64 + (size_t)EQN * 4 * 2;
+    const size_t bytes = (size_t)SPN * 2 + 4098 * 2 + 3074 * 2 + (size_t)NPIX * 2 * 8 + (size_t)NPIX + 128 * 64 + (size_t)NPIX * 3 + (size_t)EQN * 4 * 2 + (size_t)NE * NQ * 4 * 2;
     uint8_t* blk = (uint8_t*)PFMem::alloc(bytes);
     if (!blk) return;
     EQ = (int32_t*)blk;
     EQD = EQ + EQN;
-    SP = (int16_t*)(EQD + EQN);
-    NX = SP + SPN;
+    QW = EQD + EQN;
+    QD = QW + NE * NQ;
+    SP = (int16_t*)(QD + NE * NQ);
+    AC = (uint16_t*)(SP + SPN);
+    VT = AC + 4098;
+    NX = (int16_t*)(VT + 3074);
     NY = NX + NPIX;
     NZ = NY + NPIX;
     AG = NZ + NPIX;
@@ -639,8 +693,11 @@ void setup() {
     LO = RM + NPIX;
     LA = (uint8_t*)(LO + NPIX);
     TEX = LA + NPIX;
+    CC = TEX + 128 * 64;
   }
   buildTables();
+  for (int j = 0; j <= 4096; j++) AC[j] = (uint16_t)angleOf(536870912 - (j * 8 - 16384) * 32768);
+  AC[4097] = AC[4096];
   rs = esp_random() | 1u;
   for (int i = 0; i < 8; i++) rnd();
   seedv = (int)(rnd() & 0xffffu);
@@ -654,6 +711,10 @@ void setup() {
   setAxis(16020);
   bake();
   first = true;
+  ph = 0;
+  fresh = true;
+  vtau = -1;
+  pv = -1;
   tr = 0u;
   tms = 0u;
   k1s = k2s = k3s = k4s = 0;
@@ -671,10 +732,72 @@ void setup() {
   vsl[0] = vcl[0] = vlo[0] = 0;
   for (int e = 0; e < NE; e++) {
     eon[e] = egr[e] = 0;
+    efd[e] = 0;
+    qlo[e] = qhi[e] = cmn[e] = cmx[e] = 0;
     ev[e] = eamp[e] = eb[e] = eage[e] = ephi[e] = esx[e] = esy[e] = esz[e] = els[e] = 0;
     et0[e] = 0u;
   }
   built = true;
+}
+
+// one eruption's pulse by angle from its vent: the front going out and, once it has passed the
+// antipode, coming back, weighted by the spreading on the sphere
+static void layOut(int e) {
+  const int ph = ephi[e];
+  const int base = e * (NJ + 1);
+  const int qb = e * NQ;
+  int lo = -1;
+  int hi = -1;
+  for (int i = 0; i <= 512; i++) {
+    const int th = i << 6;
+    int q = 0;
+    int qd = 0;
+    int u = ((ph - th + 1024) & 65535) - 1024;
+    if (u < 15360 && u <= ph) {
+      const int uu = u + 1024;
+      const int j = uu >> 6;
+      const int a0 = EQ[base + j];
+      q += a0 + (((EQ[base + j + 1] - a0) * (uu & 63)) >> 6);
+      qd += EQD[base + j];
+    }
+    u = ((ph + th - 65536 + 1024) & 65535) - 1024;
+    if (u < 15360 && u <= ph) {
+      const int uu = u + 1024;
+      const int j = uu >> 6;
+      const int a0 = EQ[base + j];
+      q += a0 + (((EQ[base + j + 1] - a0) * (uu & 63)) >> 6);
+      qd -= EQD[base + j];
+    }
+    // values too small to see are left out, which keeps each ring's band narrow
+    const int gg = GG[i << 1];
+    int w = (gg * q) >> 12;
+    int d = (gg * qd) >> 12;
+    if (w > -24 && w < 24) w = 0;
+    if (d > -24 && d < 24) d = 0;
+    QW[qb + i] = w;
+    QD[qb + i] = d;
+    if (w != 0 || d != 0) {
+      if (lo < 0) lo = i;
+      hi = i;
+    }
+  }
+  QW[qb + 513] = 0;
+  QD[qb + 513] = 0;
+  if (lo < 0) {
+    qlo[e] = 1;
+    qhi[e] = 0;
+    cmn[e] = 16484;
+    cmx[e] = 16484;
+    return;
+  }
+  // the band of the dot product with the vent that holds the steps read, a degree and a half wider,
+  // and open within 11 degrees of the vent or the antipode where the cosine is too flat to tell
+  qlo[e] = lo - 1;
+  qhi[e] = hi;
+  const int a = ((lo - 1) << 6) - 256;
+  const int b = ((hi + 1) << 6) + 256;
+  cmx[e] = a < 2048 ? 16484 : cosA(a << 2);
+  cmn[e] = b > 30720 ? -16484 : cosA(b << 2);
 }
 
 // an umbrella cloud: a cap on the shell 4 LEDs up, centred over its vent
@@ -703,6 +826,13 @@ static void setCap(int c, int cx, int cy, int cz, int rho, int op, int hot) {
   cx1[c * 2 + 1] = (CX16 - ox + rad) >> 4;
   cy0[c * 2 + 1] = (CYB + oy - rad) >> 4;
   cy1[c * 2 + 1] = (CYB + oy + rad) >> 4;
+  // a face sees the shell down to half a radius behind its limb; a cap wholly beyond that is not drawn there
+  const int sq = isqrt(268435456 - cz * cz);
+  const int sr = sinA(rho);
+  const int zmax = cz > cr ? 16384 : (cz * cr + sq * sr) >> 14;
+  const int zmin = -cz > cr ? -16384 : (cz * cr - sq * sr) >> 14;
+  if (zmax < -8400) cy1[c * 2] = -1;
+  if (zmin > 8400) cy1[c * 2 + 1] = -1;
   clist[ncap++] = c;
   const int cl = (cx * lx + cy * ly + cz * lz) >> 14;
   if (cl > 1638) {
@@ -730,6 +860,12 @@ static void setCap(int c, int cx, int cy, int cz, int rho, int op, int hot) {
       sx1[c * 2 + 1] = (CX16 - qx + rr) >> 4;
       sy0[c * 2 + 1] = (CYB + qy - rr) >> 4;
       sy1[c * 2 + 1] = (CYB + qy + rr) >> 4;
+      // and the ground only in front of its limb
+      const int tq = isqrt(268435456 - sz * sz);
+      const int tmax = sz > cr ? 16384 : (sz * cr + tq * sr) >> 14;
+      const int tmin = -sz > cr ? -16384 : (sz * cr - tq * sr) >> 14;
+      if (tmax < -200) sy1[c * 2] = -1;
+      if (tmin > 200) sy1[c * 2 + 1] = -1;
     }
   }
 }
@@ -775,7 +911,7 @@ static void advance(float dt) {
     int vi = 0;
     for (int v = 1; v < NV; v++)
       if (vz[v] > vz[vi]) vi = v;
-    spawn(t, vi, 0);
+    pv = vi;
     k4t = k4s;
   } else if (k4s < k4t) {
     k4t = k4s;
@@ -819,7 +955,7 @@ static void advance(float dt) {
     esz[e] = cz;
     els[e] = (cx * lx + cy * ly + cz * lz) >> 14;
     const int ph = ephi[e];
-    const int amp = eamp[e];
+    const int amp = (eamp[e] * efd[e]) >> 8;
     const int base = e * (NJ + 1);
     int b0 = eb[e] >> 12;
     int fb = eb[e] & 4095;
@@ -860,12 +996,14 @@ static void advance(float dt) {
     EQD[base] = 0;
     for (int j = 1; j < NJ; j++) EQD[base + j] = EQ[base + j + 1] - EQ[base + j - 1];
     EQD[base + NJ] = 0;
+    layOut(e);
 
     const int age = eage[e];
     int op = 0;
     if (age < 1500) op = (age * 256) / 1500;
     else if (age < 15000) op = 256;
     else if (age < 45000) op = 256 - ((age - 15000) * 256) / 30000;
+    op = (op * efd[e]) >> 8;
     if (op > 0) {
       const int rmax = egr[e] ? 7000 + ((un * 7000) >> 8) : 4500 + ((un * 4000) >> 8);
       const int rho = rmax - ((rmax * ex((age * 4194) >> 16)) >> 15);
@@ -898,12 +1036,24 @@ void draw() {
     return;
   }
   if (first) advance(0.0f);
+  // half the LEDs each frame, a checkerboard that changes places; the other half keep their colour.
+  // A ring moves a sixth of a LED in a frame, so the half a frame behind does not show
+  ph ^= 1;
+  const bool all = fresh;
+  fresh = false;
   const int rq = rot >> 11;
   const int un = (k4s + 4096) >> 5;
   const int hzr = 440;
   const int hzg = 390 - ((un * 40) >> 8);
   const int hzb = 260 - ((un * 150) >> 8);
   int rcl[NC], rsl[NC], rvl[NV];
+  // for each LED of a row, which of the row's umbrellas, shadows and vents reach it, one bit each in
+  // the row's order
+  uint16_t cmk[W], smk[W], vmk[W];
+  if (tau != vtau) {
+    for (int m = 0; m <= 3072; m++) VT[m] = (uint16_t)(256 - (ex((tau * m) >> 16) >> 7));
+    vtau = tau;
+  }
   for (int y = 0; y < H; y++) {
     const int lower = y >= 64 ? 1 : 0;
     const int dy = y * 16 + 8 - (lower ? CYB : CYT);
@@ -921,16 +1071,48 @@ void draw() {
       const int ddy = y * 16 + 8 - vqy[v];
       if (ddy >= -40 && ddy <= 40) rvl[nrv++] = v;
     }
-    for (int x = 0; x < W; x++) {
+    const int xa = rxa[y];
+    const int xb = rxb[y];
+    for (int x = xa; x <= xb; x++) cmk[x] = smk[x] = vmk[x] = 0;
+    for (int k = 0; k < nrc; k++) {
+      const int cb = rcl[k] * 2 + lower;
+      const int a = cx0[cb] > xa ? cx0[cb] : xa;
+      const int z = cx1[cb] < xb ? cx1[cb] : xb;
+      for (int x = a; x <= z; x++) cmk[x] |= (uint16_t)(1 << k);
+    }
+    for (int k = 0; k < nrs; k++) {
+      const int cb = rsl[k] * 2 + lower;
+      const int a = sx0[cb] > xa ? sx0[cb] : xa;
+      const int z = sx1[cb] < xb ? sx1[cb] : xb;
+      for (int x = a; x <= z; x++) smk[x] |= (uint16_t)(1 << k);
+    }
+    for (int k = 0; k < nrv; k++) {
+      const int v = rvl[k];
+      for (int x = xa; x <= xb; x++) {
+        const int ddx = x * 16 + 8 - vqx[v];
+        if (ddx >= -40 && ddx <= 40) vmk[x] |= (uint16_t)(1 << k);
+      }
+    }
+    // the half kept from the last frame, then the half drawn
+    const int xk = xa + ((((xa + y) & 1) == ph) ? 0 : 1);
+    if (!all) {
+      for (int x = xk; x <= xb; x += 2) {
+        const uint8_t* q = CC + (y * W + x) * 3;
+        PFCanvas::setPixel(x, y, q[0], q[1], q[2]);
+      }
+    }
+    const int x0 = all ? xa : (xk == xa ? xa + 1 : xa);
+    const int xs = all ? 1 : 2;
+    for (int x = x0; x <= xb; x += xs) {
       const int p = y * W + x;
       const int b = BB[p];
-      if (b >= OUT16) continue;
       int r = 0, g = 0, bl = 0;
       const int nx = NX[p];
       const int ny = NY[p];
       const int nz = NZ[p];
       const bool disc = b < R16;
-      const int mu0 = disc ? (nx * lx + ny * ly + nz * lz) >> 14 : (nx * lx + ny * ly) >> 14;
+      // past the limb nz is nought, so one sum serves both
+      const int mu0 = (nx * lx + ny * ly + nz * lz) >> 14;
       // the waves: every eruption's pulse, by this LED's angle from its vent, both the way round
       // it came out and the way round it is coming back
       int wv = 0;
@@ -939,39 +1121,25 @@ void draw() {
         const bool lit = disc && mu0 > -2400;
         for (int k = 0; k < nact; k++) {
           const int e = act[k];
-          const int ddx = nx - esx[e];
-          const int ddy = ny - esy[e];
-          const int ddz = nz - esz[e];
-          const int th = angleOf(ddx * ddx + ddy * ddy + ddz * ddz);
-          const int ph = ephi[e];
-          const int base = e * (NJ + 1);
-          int q = 0;
-          int qd = 0;
-          int u = ((ph - th + 1024) & 65535) - 1024;
-          if (u < 15360 && u <= ph) {
-            const int uu = u + 1024;
-            const int j = uu >> 6;
-            const int a0 = EQ[base + j];
-            q += a0 + (((EQ[base + j + 1] - a0) * (uu & 63)) >> 6);
-            qd += EQD[base + j];
-          }
-          u = ((ph + th - 65536 + 1024) & 65535) - 1024;
-          if (u < 15360 && u <= ph) {
-            const int uu = u + 1024;
-            const int j = uu >> 6;
-            const int a0 = EQ[base + j];
-            q += a0 + (((EQ[base + j + 1] - a0) * (uu & 63)) >> 6);
-            qd -= EQD[base + j];
-          }
-          if (q != 0 || qd != 0) {
+          const int ex0 = esx[e];
+          const int ey0 = esy[e];
+          const int ez0 = esz[e];
+          const int dot = (nx * ex0 + ny * ey0 + nz * ez0) >> 14;
+          if (dot > cmx[e] || dot < cmn[e]) continue;
+          int u = dot + 16384;
+          u = u < 0 ? 0 : u > 32768 ? 32768 : u;
+          const int j = u >> 3;
+          const int a0 = AC[j];
+          const int th = a0 + (((AC[j + 1] - a0) * (u & 7)) >> 3);
+          // the nearest step of the ring's table; it is nought outside the band
+          const int qi = e * NQ + ((th + 32) >> 6);
+          wv += QW[qi];
+          if (lit) {
+            const int qd = QD[qi];
             const int gi = th >> 5;
-            const int gg = GG[gi];
-            wv += (gg * q) >> 12;
-            if (lit) {
-              int tl = ((((CS[gi] * mu0) >> 14) - els[e]) * RSN[gi]) >> 8;
-              tl = tl < -16384 ? -16384 : tl > 16384 ? 16384 : tl;
-              dm += (((gg * qd) >> 12) * tl) >> 14;
-            }
+            int tl = ((((CS[gi] * mu0) >> 14) - els[e]) * RSN[gi]) >> 8;
+            tl = tl < -16384 ? -16384 : tl > 16384 ? 16384 : tl;
+            dm += (qd * tl) >> 14;
           }
         }
         wv = wv < -16384 ? -16384 : wv > 16384 ? 16384 : wv;
@@ -979,10 +1147,8 @@ void draw() {
       if (disc) {
         // shadows of the umbrellas on the ground
         int sh = 0;
-        for (int k = 0; k < nrs; k++) {
-          const int c = rsl[k];
-          const int cb = c * 2 + lower;
-          if (x < sx0[cb] || x > sx1[cb]) continue;
+        for (int m = smk[x]; m != 0; m &= m - 1) {
+          const int c = rsl[__builtin_ctz((unsigned)m)];
           const int dd = (nx * shx[c] + ny * shy[c] + nz * shz[c]) >> 14;
           const int q = dd - ccr[c];
           if (q <= 0) continue;
@@ -1004,7 +1170,7 @@ void draw() {
         const int t0 = TEX[row * 128 + c0];
         const int t1 = TEX[row * 128 + ((c0 + 1) & 127)];
         const int tix = t0 + (((t1 - t0) * (lo & 255)) >> 8);
-        const int veil = 256 - (ex((tau * RM[p]) >> 16) >> 7);
+        const int veil = VT[RM[p]];
         const int dl = (dayf * (256 - veil)) >> 8;
         r = (FR[tix] * dl * 135) >> 14;
         g = (FG[tix] * dl * 135) >> 14;
@@ -1014,13 +1180,12 @@ void draw() {
         g += (hv * hzg) >> 8;
         bl += (hv * hzb) >> 8;
         // cloud that condenses in the low pressure behind a front
-        const int cn = -wv - 200;
-        if (cn > 0) {
-          const int cw = ((((cn > 3000 ? 3000 : cn) * (dayf + 20)) >> 10)) * 4;
-          r += cw >> 2;
-          g += cw >> 2;
-          bl += (cw * 15) >> 6;
-        }
+        int cn = -wv - 200;
+        cn = cn < 0 ? 0 : cn > 3000 ? 3000 : cn;
+        const int cw = ((cn * (dayf + 20)) >> 10) * 4;
+        r += cw >> 2;
+        g += cw >> 2;
+        bl += (cw * 15) >> 6;
         // the night: the airglow, brightened where a pulse squeezes it
         const int tw0 = TW[(mu0 >> 6) + 256];
         const int dk = 256 - (tw0 > 256 ? 256 : tw0);
@@ -1028,18 +1193,17 @@ void draw() {
           int ig = ((AG[p] + 380) * (4096 + wv * 2)) >> 12;
           if (ig < 0) ig = 0;
           ig = (((ig * agk) >> 8) * 140) >> 12;
-          if (wv > 350) ig += ((wv - 350) * 440) >> 12;
+          ig += ((wv > 350 ? wv - 350 : 0) * 440) >> 12;
           ig = (ig * dk) >> 8;
           r += (ig * 70) >> 8;
           g += ig;
           bl += (ig * 135) >> 8;
         }
         // the vents' glow
-        for (int k = 0; k < nrv; k++) {
-          const int v = rvl[k];
+        for (int m = vmk[x]; m != 0; m &= m - 1) {
+          const int v = rvl[__builtin_ctz((unsigned)m)];
           const int ddx = x * 16 + 8 - vqx[v];
           const int ddy = y * 16 + 8 - vqy[v];
-          if (ddx < -40 || ddx > 40 || ddy < -40 || ddy > 40) continue;
           const int d2 = (ddx * ddx + ddy * ddy) >> 4;
           if (d2 > 128) continue;
           const int gv = (GL[d2] * vh[v]) >> 8;
@@ -1060,22 +1224,20 @@ void draw() {
         int ig = (ag * (4096 + wv * 2)) >> 12;
         if (ig < 0) ig = 0;
         ig = (ig * 140) >> 12;
-        if (wv > 350) ig += ((wv - 350) * 240) >> 12;
+        ig += ((wv > 350 ? wv - 350 : 0) * 240) >> 12;
         ig = (ig * (256 - lt)) >> 8;
         r += (ig * 70) >> 8;
         g += ig;
         bl += (ig * 135) >> 8;
       }
       // umbrella clouds
-      if (b < RU16) {
+      if (cmk[x] != 0 && b < RU16) {
         // the shell point in world space, on the near side and, past the limb, the far side
         const int ux = sg * (((x * 16 + 8 - CX16) * 8322) >> 8);
         const int uy = (dy * 8322) >> 8;
         const int uz = sg * (int)ZU[p];
-        for (int k = 0; k < nrc; k++) {
-          const int e = rcl[k];
-          const int eb2 = e * 2 + lower;
-          if (x < cx0[eb2] || x > cx1[eb2]) continue;
+        for (int m = cmk[x]; m != 0; m &= m - 1) {
+          const int e = rcl[__builtin_ctz((unsigned)m)];
           const int op = cop[e];
           const int cx = ccx[e];
           const int cy = ccy[e];
@@ -1117,7 +1279,10 @@ void draw() {
       bl = bl < 0 ? 0 : bl > 1023 ? 1023 : bl;
       // setFrame() cleared the canvas (a 64 by 128 frame is a rotated one), so a dark LED is left as it is
       const int tr8 = TONE[r], tg8 = TONE[g], tb8 = TONE[bl];
-      if ((tr8 | tg8 | tb8) != 0) PFCanvas::setPixel(x, y, (uint8_t)tr8, (uint8_t)tg8, (uint8_t)tb8);
+      CC[p * 3] = (uint8_t)tr8;
+      CC[p * 3 + 1] = (uint8_t)tg8;
+      CC[p * 3 + 2] = (uint8_t)tb8;
+      PFCanvas::setPixel(x, y, (uint8_t)tr8, (uint8_t)tg8, (uint8_t)tb8);
     }
   }
   PFCanvas::present();
