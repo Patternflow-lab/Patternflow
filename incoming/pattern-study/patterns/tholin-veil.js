@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Tholin Veil
 // Family:  hazelayer
-// Idea:    An invented small cold world seen from a departing probe with the Sun behind it, so the body is a thin warm crescent and its haze lights up all round the limb in forward-scattered light, a gold glow low down and above it a stack of thin blue layers that are born high, sink and crowd together as they fall, while gravity waves lifted by the wind ripple them in packets that travel round the limb, and the light that grazes the night side comes through reddened.
+// Idea:    An invented small cold world seen from a departing probe with the Sun behind it, so the body is a thin warm crescent and its haze lights up all round the limb in forward-scattered light, a gold glow low down and above it a stack of thin blue layers that are born high, sink and crowd together as they fall, while gravity waves lifted by the wind ripple them in packets that travel round the limb, and the light that grazes the night side comes through reddened; a small moon with a dark red cap goes round it on an orbit seen nearly edge on, passing in front of the disc, into the planet's shadow and behind it.
 // Author:  patternflow-lab
 // Date:    2026-12-11
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Phase=-1..1, Haze=0..4, Layers=-1..1, Wind=-1..1
 //
-// Knob 1: Phase. How far round behind the planet the Sun stands. At -1 it is seventy degrees, a lit gibbous world with a faint haze rim; at 0 it is a hundred and forty-five, a warm crescent along the top with the haze glowing round two thirds of the limb; at 1 it is a hundred and seventy-four, the body is black and the whole limb is a ring of haze.
+// Knob 1: Phase. How far round behind the planet the Sun stands. At -1 it is sixty degrees, a lit gibbous world with a faint haze rim; at 0 it is a hundred and twenty, a warm crescent along the top with the haze lit round half the limb; at 1 it is a hundred and seventy-two, the body is black and the whole limb is a ring of haze.
 // Knob 2: Haze. How much haze the air holds. At 0 it is thin, the ground shows sharp to the terminator and the layers sit low and faint; at 2 the ground is softened and the haze stands a few LEDs above the limb; at 4 the ground is hidden under a gold veil, the twilight reaches deep into the night side and the glow stands tall.
 // Knob 3: Layers. How the haze is stratified. At -1 it is one smooth glow falling off with height; at 0 a stack of five to eight thin blue layers; at 1 layers are born every few seconds, sharp and close, and the stack reaches high.
 // Knob 4: Wind. How hard the wind blows over the mountains below. At -1 the layers are calm circles; at 0 packets of waves ripple them as they travel round the limb; at 1 the waves are tall enough that neighbouring layers cross and fold.
@@ -20,7 +20,7 @@ const W = 64;
 const H = 128;
 const CX16 = 512; // the planet's centre, in sixteenths of an LED (32, 66)
 const CY16 = 1056;
-const RM16 = 72; // the moon's radius, 4.5 LEDs
+const RM16 = 96; // the moon's radius, 6 LEDs
 const DM16 = 896; // its orbit's radius, 56 LEDs
 const R16 = 304; // the body's radius, 19 LEDs
 const HM = 19; // haze rows of the light table above the limb, in LEDs
@@ -209,8 +209,9 @@ const GTHK = new Int32Array(GN);
         const d = r - Rs;
         s += ex(Math.floor((d * d * 128) / sig2));
       }
-      // deeper in, the line of sight runs through the denser haze below and the layer fades
-      if (i > GOFF) s = (s * ex((i - GOFF) * 16)) >> 15;
+      // deeper in, the line of sight runs through the denser haze below and the layer fades, an e-fold in a third of an LED
+      // (s runs to a million and a half, so it loses seven bits before the product)
+      if (i > GOFF) s = ((s >> 7) * ex((i - GOFF) * 48)) >> 8;
       raw[i] = s;
       if (s > peak) peak = s;
     }
@@ -447,7 +448,9 @@ function bornLayer(st, i, hQ16) {
   st.lx[i] = (rnd() % 27) - 13;
   st.ly[i] = (rnd() % 27) - 13;
   st.lp[i] = rnd() & 1023;
-  st.lm[i] = (1 + (rnd() & 1)) | ((3 + (rnd() % 3)) << 4);
+  const m1 = 1 + (rnd() & 1);
+  const m2 = 3 + (rnd() % 3);
+  st.lm[i] = m1 | (m2 << 4);
   st.lq1[i] = rnd() & 262143;
   st.lq2[i] = rnd() & 262143;
   st.lv1[i] = (rnd() % 9) - 4;
@@ -465,12 +468,13 @@ function newLayer(st) {
 }
 
 function newPacket(st, k, t) {
-  st.pc[k] = (rnd() & 262143) * 1;
+  st.pc[k] = rnd() & 262143;
   st.pv[k] = (rnd() % 7) - 3;
   st.pw[k] = 70 + (rnd() % 90);
   st.pk[k] = 9 + (rnd() % 14);
   st.pph[k] = rnd() & 262143;
-  st.pom[k] = ((rnd() & 1) === 0 ? 1 : -1) * (14 + (rnd() % 26));
+  const sg = (rnd() & 1) === 0 ? 1 : -1;
+  st.pom[k] = sg * (14 + (rnd() % 26));
   st.pa[k] = 16 + (rnd() % 20);
   st.pt[k] = 0;
   st.pl[k] = 26000 + (rnd() % 40000);
@@ -844,10 +848,10 @@ export function draw(display, params) {
           if (mu > 0) {
             const l = (mu * st.msh) >> 8;
             const cap = (-ny * 14968 + nz * 6664) >> 14;
-            if (cap > 11000) {
+            if (cap > 13800) {
               cr = (l * 150) >> 12;
-              cg = (l * 62) >> 12;
-              cb = (l * 40) >> 12;
+              cg = (l * 92) >> 12;
+              cb = (l * 70) >> 12;
             } else {
               cr = (l * 170) >> 12;
               cg = (l * 166) >> 12;
@@ -859,9 +863,12 @@ export function draw(display, params) {
             g = cg;
             bl = cb;
           } else {
-            r += cr;
-            g += cg;
-            bl += cb;
+            // behind the planet the haze lies in front of it
+            const hz = b < R16 + HMAX16 ? BASE[b - R16] : 0;
+            const tt = 32768 - ((hz * 3) >> 2);
+            r += (cr * tt) >> 15;
+            g += (cg * tt) >> 15;
+            bl += (cb * tt) >> 15;
           }
         }
       }
