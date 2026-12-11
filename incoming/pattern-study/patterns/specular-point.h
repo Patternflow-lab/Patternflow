@@ -674,8 +674,8 @@ void update(float dt, const InputFrame& input) {
   sig2 = lin(log2q(1300) + ((k1s * 460) >> 12), 0);
   ph1 = (ph1 + ms * 169) & 0xffffff;
   ph2 = (ph2 + ms * 401) & 0xffffff;
-  ph3 = (ph3 + ms * 125) & 0xffffff;
-  ph4 = (ph4 + ms * 307) & 0xffffff;
+  ph3 = (ph3 + ms * 47) & 0xffffff;
+  ph4 = (ph4 + ms * 113) & 0xffffff;
   int el = 2913 - ((k2s * 773) >> 10);
   el += (sinq4(ph1 >> 10) * 136) >> 14;
   el += (sinq4(ph2 >> 10) * 68) >> 14;
@@ -714,7 +714,7 @@ void draw() {
   grid(all);
   const int scv = (int)(sc >> 16);
   const int udv = (int)(ud >> 16);
-  const int bthr = 216 - ((k3s * 150) >> 12);
+  const int bthr = 192 - ((k3s * 150) >> 12);
   const int iwAmp = 140;
   const int cthr = 232 - ((k4s * 130) >> 12);
   const int foam = sig2 > 2600 ? ((sig2 - 2600) * 256) / 2000 : 0;

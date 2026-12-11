@@ -669,11 +669,12 @@ export function update(dt, input, params) {
   const scv = st.sc >>> 16;
   // the slope variance: Cox and Munk's 0.003 + 0.00512 U, here 0.0286 at the opening, halving or more than doubling
   st.sig2 = lin(log2q(1300) + ((st.k1s * 460) >> 12), 0);
-  // the Sun: its height from the knob, with a slow sway; its bearing wanders either side of straight ahead
+  // the Sun: its height from the knob, with a slow sway; its bearing wanders either side of straight ahead over
+  // six minutes and two and a half, so the glint does not come back to the same place inside four minutes
   st.ph1 = (st.ph1 + ms * 169) & 0xffffff;
   st.ph2 = (st.ph2 + ms * 401) & 0xffffff;
-  st.ph3 = (st.ph3 + ms * 125) & 0xffffff;
-  st.ph4 = (st.ph4 + ms * 307) & 0xffffff;
+  st.ph3 = (st.ph3 + ms * 47) & 0xffffff;
+  st.ph4 = (st.ph4 + ms * 113) & 0xffffff;
   // degrees in Q4 index (16384 a turn): 64 degrees at 0, 30 at 2, -4 at 4
   let el = 2913 - ((st.k2s * 773) >> 10);
   el += (sinq4(st.ph1 >> 10) * 136) >> 14;
@@ -719,7 +720,7 @@ export function draw(display, params) {
   const scv = st.sc >>> 16;
   const udv = st.ud >>> 16;
   // the banks: how high the bank field must stand to come within a few metres of the surface
-  const bthr = 216 - ((st.k3s * 150) >> 12);
+  const bthr = 192 - ((st.k3s * 150) >> 12);
   const iwAmp = 140;
   const cthr = 232 - ((st.k4s * 130) >> 12); // how high the cloud field must stand to make cloud
   const sig2 = st.sig2;
