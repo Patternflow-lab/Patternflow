@@ -199,9 +199,9 @@ for (let i = 0; i < 1024; i++) {
   DEG[i] = (at * 1833) >> 12;
 }
 // The slow dimming with angle: 0.024 magnitudes a degree, Q16.
-const PHI = new Int32Array(96);
+const PHI = new Int32Array(208);
 PHI[0] = 65536;
-for (let n = 1; n < 96; n++) PHI[n] = Math.floor((PHI[n - 1] * 64103) / 65536);
+for (let n = 1; n < 208; n++) PHI[n] = Math.floor((PHI[n - 1] * 64103) / 65536);
 
 // The probe's shadow: boxes by middle and half size, in Q8 of the field's units, and discs.
 const CRAFT = [
@@ -301,15 +301,19 @@ function gains(st, k4) {
   // how much the surge adds at the point itself, and how wide it is, Q12
   const b0 = k4 < 0 ? ((4096 + k4) * 5325) >> 12 : 5325 + ((k4 * 7800) >> 12);
   const hs = k4 < 0 ? 348 + ((-k4 * 200) >> 12) : 348 - ((k4 * 210) >> 12);
-  // the whole of it is set so the far field keeps its light and the pool goes over
-  const norm = 4096 + ((b0 * 2600) >> 12);
+  // and how steeply the ground dims with the angle after that, Q8: dust that stands in towers hides
+  // more of itself in its own shadows than dust that is packed flat
+  const steep = k4 < 0 ? 256 + ((k4 * 170) >> 12) : 256 + ((k4 * 300) >> 12);
+  // the whole of it is set so the pool goes over full and no further
+  const norm = 4096 + ((b0 * 1640) >> 12);
   for (let i = 0; i < 1024; i++) {
     const surge = 4096 + (((b0 << 12) / (4096 + (((TA2[i] << 12) / hs) | 0))) | 0);
-    const dg = DEG[i] > 1500 ? 1500 : DEG[i];
+    const dg = ((DEG[i] > 1500 ? 1500 : DEG[i]) * steep) >> 8;
     const n = dg >> 4;
     const f = dg & 15;
     const phi = PHI[n] + (((PHI[n + 1] - PHI[n]) * f) >> 4);
-    st.GN[i] = ((((phi >> 4) * surge) / norm) | 0) >> 4; // Q8
+    const g = ((((phi >> 4) * surge) / norm) | 0) >> 4; // Q8
+    st.GN[i] = g > 512 ? 512 : g;
   }
 }
 

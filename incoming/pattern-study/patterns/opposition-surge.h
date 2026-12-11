@@ -64,7 +64,7 @@ static int16_t SANG[NSH * 6], SDD[NSH * 6], SVX[NSH * 6], SVY[NSH * 6];
 static uint8_t ALB[256];
 static uint8_t TONE[256];
 static int16_t TA2[1024], DEG[1024];
-static int32_t PHI[96];
+static int32_t PHI[208];
 static const int TINT[27] = {
     255, 244, 228, 240, 244, 255, 255, 250, 242, 255, 236, 212, 255, 226,
     198, 255, 255, 252, 226, 236, 255, 255, 246, 230, 255, 252, 244,
@@ -249,7 +249,7 @@ static void buildTables() {
   }
   // The slow dimming with angle: 0.024 magnitudes a degree, Q16.
   PHI[0] = 65536;
-  for (int n = 1; n < 96; n++) PHI[n] = (int32_t)(((int64_t)PHI[n - 1] * 64103) >> 16);
+  for (int n = 1; n < 208; n++) PHI[n] = (int32_t)(((int64_t)PHI[n - 1] * 64103) >> 16);
 }
 
 // One stone of the field: is it there, and how big (Q8 of the field's units). The rest of it after.
@@ -357,15 +357,19 @@ static void gains(int k4) {
   // how much the surge adds at the point itself, and how wide it is, Q12
   const int b0 = k4 < 0 ? ((4096 + k4) * 5325) >> 12 : 5325 + ((k4 * 7800) >> 12);
   const int hs = k4 < 0 ? 348 + ((-k4 * 200) >> 12) : 348 - ((k4 * 210) >> 12);
-  // the whole of it is set so the far field keeps its light and the pool goes over
-  const int norm = 4096 + ((b0 * 2600) >> 12);
+  // and how steeply the ground dims with the angle after that, Q8: dust that stands in towers hides
+  // more of itself in its own shadows than dust that is packed flat
+  const int steep = k4 < 0 ? 256 + ((k4 * 170) >> 12) : 256 + ((k4 * 300) >> 12);
+  // the whole of it is set so the pool goes over full and no further
+  const int norm = 4096 + ((b0 * 1640) >> 12);
   for (int i = 0; i < 1024; i++) {
     const int surge = 4096 + (b0 << 12) / (4096 + (TA2[i] << 12) / hs);
-    const int dg = DEG[i] > 1500 ? 1500 : DEG[i];
+    const int dg = ((DEG[i] > 1500 ? 1500 : DEG[i]) * steep) >> 8;
     const int n = dg >> 4;
     const int f = dg & 15;
     const int phi = PHI[n] + (((PHI[n + 1] - PHI[n]) * f) >> 4);
-    GN[i] = (uint16_t)((((phi >> 4) * surge) / norm) >> 4);  // Q8
+    const int g = (((phi >> 4) * surge) / norm) >> 4;  // Q8
+    GN[i] = (uint16_t)(g > 512 ? 512 : g);
   }
 }
 
