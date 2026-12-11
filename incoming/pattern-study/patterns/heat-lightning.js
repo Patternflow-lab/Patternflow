@@ -395,7 +395,7 @@ function frame(s, t) {
   s.sy = (sp * s12(el)) >> 12;
   s.sz = c12(ph);
   // the moon: a steep orbit 46 LEDs out, six minutes round, that brings it up past the right of the face, over the
-  // top, behind, and up from below
+  // top and behind, then back up from below
   const psi = (s.wp[4] + wander(t, 370000)) & 262143;
   const cp = c12(psi);
   const spi = s12(psi);
