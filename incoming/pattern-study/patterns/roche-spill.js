@@ -203,6 +203,19 @@ for (let i = 0; i <= 160; i++) {
   const q2 = (i * i) >> 4; // q^2 * 256
   XS[i] = q2 >= 2048 ? 0 : HX[q2 >> 3];
 }
+// 2^28 over the Hill radius, and for each column of the panel its distance from the planet's axis squared, in the
+// Hill radius (Q24)
+const INV = Math.floor(268435456 / RH);
+const UQ2 = new Int32Array(W);
+for (let x = 0; x < W; x++) {
+  const u = x * 16 + 8 - CX0;
+  const uq = ((u < 0 ? -u : u) * INV) >> 16;
+  UQ2[x] = uq * uq;
+}
+// 65536 / i, for the arctangent's ratio when the divisor varies along the row
+const RCP = new Int32Array(512);
+RCP[0] = 65535;
+for (let i = 1; i < 512; i++) RCP[i] = Math.floor(65536 / i);
 // a smooth step 0 to 256 over 0 to 256
 const SMOOTH = new Int32Array(257);
 for (let i = 0; i <= 256; i++) SMOOTH[i] = (i * i * (768 - 2 * i)) >> 16;
@@ -232,6 +245,8 @@ function newState() {
     tm: new Int32Array(NJ * NK), // the heat, Q12, each row in its own frame turning with the jet
     cl: new Int32Array(NJ * NK), // the clouds, 0 to 255
     cacc: 0, // the clouds' slow thinning, in 256ths of a step
+    ma: new Int32Array(2), // ms since each half of the map last stepped
+    par: 0, // and which half steps next
     off: new Int32Array(NJ), // where each row's frame has turned to, of TURN
     h1: new Int32Array(512), // what leaves the inner point, a 16 ms tick each, Q12
     h2: new Int32Array(512), // and the outer point
@@ -280,8 +295,9 @@ export function setup(params) {
   st.built = true;
 }
 
-// the warmth the star leaves on each row's longitude, and the heat and clouds a step of ms closer to it
-function stepMap(s, ms, k2) {
+// the warmth the star leaves on each row's longitude, and the heat and clouds a step of ms closer to it, for every
+// dj-th row from j0
+function stepMap(s, ms, k2, j0, dj) {
   // the jet's speed by the knob: a lap of the equator in two minutes at 1, 27 s at 2, 5 s at 4
   const j2 = (k2 * k2) >> 13;
   const jet = j2 + ((j2 * j2) >> 12);
@@ -292,7 +308,7 @@ function stepMap(s, ms, k2) {
   s.cacc += ms * 5;
   const thin = s.cacc >> 8;
   s.cacc &= 255;
-  for (let j = 0; j < NJ; j++) {
+  for (let j = j0; j < NJ; j += dj) {
     // the jet turns the row's frame toward smaller longitudes, round from under the star to the left limb
     const om = (jet * JW[j] * 140) >> 20; // of TURN per ms
     s.off[j] = (s.off[j] - om * ms) & (TURN - 1);
@@ -415,7 +431,7 @@ function frame(s, t) {
   // planet shrinks inside it
   s.cc = 18432 + ((s.k1s * 8192) >> 12);
   s.rh = RH;
-  s.inv = Math.floor(268435456 / RH);
+  s.inv = INV;
   // the envelope's scale height in potential: 0.06, 0.18, 0.54 at -1, 0, 1
   const k4 = s.k4s;
   s.hq = 737 + (k4 < 0 ? (k4 * 491) >> 12 : (k4 * 1474) >> 12);
@@ -474,7 +490,7 @@ export function update(dt, input, params) {
     frame(s, t);
     // forty seconds of heat and cloud, so the face opens worked in, and eight of spill, so the streams open full
     for (let i = 0; i < 400; i++) {
-      stepMap(s, 100, s.k2s);
+      stepMap(s, 100, s.k2s, 0, 1);
       if ((i & 3) === 0) puff(s);
       if (i % 6 !== 5) plume(s);
     }
@@ -520,7 +536,12 @@ export function update(dt, input, params) {
     s.acc -= 16;
     tick(s, t);
   }
-  stepMap(s, ms, s.k2s);
+  // the map steps half its rows a frame, each half with the time since its last step
+  s.ma[0] += ms;
+  s.ma[1] += ms;
+  stepMap(s, s.ma[s.par], s.k2s, s.par, 2);
+  s.ma[s.par] = 0;
+  s.par ^= 1;
   s.pacc += ms;
   while (s.pacc >= 400) {
     s.pacc -= 400;
@@ -563,15 +584,17 @@ export function draw(display, params) {
   const wid0 = (((150 * s.sw) >> 12) * rh) >> 12; // the streams' width at the points, 16ths
   const wid1 = (((420 * s.sw) >> 12) * rh) >> 12; // and how much it grows per Hill radius
   const hd = s.hd;
+  RR.fill(0);
+  GG.fill(0);
+  BB.fill(0);
   for (let y = 0; y < H; y++) {
-    RR.fill(0);
-    GG.fill(0);
-    BB.fill(0);
     const dy = y * 16 + 8 - cy;
     const a = (dy * inv) >> 16; // Q12 of the Hill radius, toward the star
     const r16 = rho[y + 1];
-    let x0 = 64;
-    let x1 = -1;
+    const ax = dy < 0 ? -dy : dy;
+    const rax = Math.floor(16777216 / (ax === 0 ? 1 : ax));
+    let xl = W; // the LEDs this row has touched
+    let xr = -1;
     if (r16 > 0) {
       // the body on this row: its slope, the normal's part toward the star, the radius to the row's surface
       const sl = (rho[y + 2] - rho[y]) * 128;
@@ -588,10 +611,12 @@ export function draw(display, params) {
       if (li < 0) li = 0;
       if (li > 4096) li = 4096;
       li = (((li * li) >> 12) * fl) >> 12;
-      x0 = (cx - r16) >> 4;
-      x1 = (cx + r16) >> 4;
+      let x0 = (cx - r16) >> 4;
+      let x1 = (cx + r16) >> 4;
       if (x0 < 0) x0 = 0;
       if (x1 > W - 1) x1 = W - 1;
+      xl = x0;
+      xr = x1;
       for (let x = x0; x <= x1; x++) {
         const u = x * 16 + 8 - cx;
         const au = u < 0 ? -u : u;
@@ -604,11 +629,10 @@ export function draw(display, params) {
         const pu = (u * ci + z16 * si) >> 12;
         const pz = (z16 * ci - u * si) >> 12;
         // longitude from the point under the star, in 1/32768 of a turn
-        const ax = dy < 0 ? -dy : dy;
         const ay = pu < 0 ? -pu : pu;
         let lam;
-        if (ax >= ay) lam = ATN[((ay * 256) / (ax === 0 ? 1 : ax)) | 0];
-        else lam = 8192 - ATN[((ax * 256) / ay) | 0];
+        if (ax >= ay) lam = ATN[(ay * rax) >> 16];
+        else lam = 8192 - ATN[(ax * RCP[ay > 511 ? 511 : ay]) >> 8];
         if (dy < 0) lam = 16384 - lam;
         if (pu < 0) lam = 32768 - lam;
         lam &= 32767;
@@ -623,18 +647,11 @@ export function draw(display, params) {
         // the heat and the cloud from the two rows round it, each in its own turned frame
         const p0 = ((lam << 8) - off[j0]) & (TURN - 1);
         const p1 = ((lam << 8) - off[j0 + 1]) & (TURN - 1);
-        const c0 = p0 >> 16;
-        const c1 = p1 >> 16;
-        const f0 = (p0 >> 8) & 255;
-        const f1 = (p1 >> 8) & 255;
-        const r0 = j0 * NK;
-        const r1 = r0 + NK;
-        const ta = tm[r0 + c0] + (((tm[r0 + ((c0 + 1) & (NK - 1))] - tm[r0 + c0]) * f0) >> 8);
-        const tb = tm[r1 + c1] + (((tm[r1 + ((c1 + 1) & (NK - 1))] - tm[r1 + c1]) * f1) >> 8);
-        const T = ta + (((tb - ta) * fj) >> 8);
-        const qa = cl[r0 + c0] + (((cl[r0 + ((c0 + 1) & (NK - 1))] - cl[r0 + c0]) * f0) >> 8);
-        const qb = cl[r1 + c1] + (((cl[r1 + ((c1 + 1) & (NK - 1))] - cl[r1 + c1]) * f1) >> 8);
-        const Q = qa + (((qb - qa) * fj) >> 8);
+        // (a column is under an LED wide on the face, so the nearest one will do)
+        const i0 = j0 * NK + (((p0 + 32768) >> 16) & (NK - 1));
+        const i1 = (j0 + 1) * NK + (((p1 + 32768) >> 16) & (NK - 1));
+        const T = tm[i0] + (((tm[i1] - tm[i0]) * fj) >> 8);
+        const Q = cl[i0] + (((cl[i1] - cl[i0]) * fj) >> 8);
         // the glow, dimmed toward the limb and under cloud, and the starlight the cloud tops throw back
         let ti = T >> 4;
         if (ti < 0) ti = 0;
@@ -656,47 +673,41 @@ export function draw(display, params) {
       }
     }
     // the envelope off the limb: the potential above the planet's level, past the points held at the points' own and
-    // climbing, and the whole of it faded out between 1 and 1.3 Hill radii from the centre
+    // climbing, and the whole of it faded out between 1 and 1.3 Hill radii from the centre. It only dims going out from
+    // the limb, so each side is walked outward from the middle and left at the first LED it no longer reaches
     if (a > -5300 && a < 5300) {
-      const reach = (rh * 5300) >> 12;
-      let h0 = (cx - reach) >> 4;
-      let h1 = (cx + reach) >> 4;
-      if (h0 < 0) h0 = 0;
-      if (h1 > W - 1) h1 = W - 1;
       const ac = a < -4096 ? -4096 : a > 4096 ? 4096 : a;
       const past = (a < 0 ? -a : a) - 4096; // how far past a point, Q12
       const a2 = ac * ac;
       const pa = (3 * a2) >> 13;
       const ra2 = (a * a) >> 12;
-      for (let x = h0; x <= h1; x++) {
-        if (x >= x0 && x <= x1 && r16 > 0) {
-          const u = x * 16 + 8 - cx;
-          const au = u < 0 ? -u : u;
-          if (au < r16) continue;
+      const eal = (ea * (4096 + (ac >> 1))) >> 12; // brighter toward the star
+      for (let dir = 1; dir >= -1; dir -= 2) {
+        // from the first LED off the planet
+        for (let x = dir > 0 ? (cx + r16 + 7) >> 4 : (cx - r16 - 8) >> 4; x >= 0 && x < W; x += dir) {
+          // the fade by distance from the centre, r^2 from 1 to 1.69
+          const rr = ra2 + (UQ2[x] >> 12) - 4096;
+          let wv = 4096;
+          if (rr > 0) {
+            if (rr >= 2826) break;
+            const fx = 256 - ((rr * 23745) >> 18);
+            wv = (SMOOTH[fx] * 4096) >> 8;
+          }
+          let ri = (a2 + UQ2[x]) >> 17;
+          if (ri > 511) ri = 511;
+          let dp = cc - P3[ri] - pa;
+          if (past > 0) dp += past * 6;
+          if (dp < 0) dp = 0;
+          const hi = (dp * ih) >> 16;
+          if (hi > 256) break;
+          const g = (((eal * HX[hi]) >> 12) * wv) >> 12;
+          if (g < 21) break; // and from here out it would add nothing
+          RR[x] += (g * 200) >> 12;
+          GG[x] += (g * 40) >> 12;
+          BB[x] += (g * 120) >> 12;
+          if (x < xl) xl = x;
+          if (x > xr) xr = x;
         }
-        const u = x * 16 + 8 - cx;
-        const au = u < 0 ? -u : u;
-        const uq = (au * inv) >> 16;
-        const r2 = (a2 + uq * uq) >> 12;
-        // the fade by distance from the centre, r^2 from 1 to 1.69
-        const rr = ra2 + ((uq * uq) >> 12) - 4096;
-        let wv = 4096;
-        if (rr > 0) {
-          if (rr >= 2826) continue;
-          const fx = 256 - (((rr * 256) / 2826) | 0);
-          wv = (SMOOTH[fx] * 4096) >> 8;
-        }
-        let ri = r2 >> 5;
-        if (ri > 511) ri = 511;
-        let dp = cc - P3[ri] - pa;
-        if (past > 0) dp += past * 6;
-        if (dp < 0) dp = 0;
-        const hi = (dp * ih) >> 16;
-        if (hi > 256) continue;
-        const g = (((((ea * HX[hi]) >> 12) * wv) >> 12) * (4096 + (ac >> 1))) >> 12;
-        RR[x] += (g * 200) >> 12;
-        GG[x] += (g * 40) >> 12;
-        BB[x] += (g * 120) >> 12;
       }
     }
     // the streams past each point
@@ -730,6 +741,8 @@ export function draw(display, params) {
       let s1 = (xc + span) >> 4;
       if (s0 < 0) s0 = 0;
       if (s1 > W - 1) s1 = W - 1;
+      if (s0 < xl) xl = s0;
+      if (s1 > xr) xr = s1;
       for (let x = s0; x <= s1; x++) {
         const u = x * 16 + 8 - xc;
         const au = u < 0 ? -u : u;
@@ -743,11 +756,14 @@ export function draw(display, params) {
         BB[x] += GAS[gi * 3 + 2];
       }
     }
-    for (let x = 0; x < W; x++) {
+    for (let x = xl; x <= xr; x++) {
       const r = RR[x];
       const g = GG[x];
       const b = BB[x];
       if (r > 0 || g > 0 || b > 0) display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
+      RR[x] = 0;
+      GG[x] = 0;
+      BB[x] = 0;
     }
   }
 }

@@ -73,6 +73,8 @@ static int16_t RT[97];
 static uint8_t RAMP[256 * 3];
 static uint8_t GAS[256 * 3];
 static int16_t XS[161];
+static uint16_t RCP[512];
+static int32_t UQ2[W];
 static int16_t SMOOTH[257];
 static int16_t GULP[65];
 static int16_t PUFF[65];
@@ -192,6 +194,13 @@ static void buildTables() {
     const int q2 = (i * i) >> 4;
     XS[i] = (int16_t)(q2 >= 2048 ? 0 : HX[q2 >> 3]);
   }
+  for (int x = 0; x < W; x++) {
+    const int u = x * 16 + 8 - CX0;
+    const int uq = ((u < 0 ? -u : u) * (268435456 / RH)) >> 16;
+    UQ2[x] = uq * uq;
+  }
+  RCP[0] = 65535;
+  for (int i = 1; i < 512; i++) RCP[i] = (uint16_t)(65536 / i);
   for (int i = 0; i <= 256; i++) SMOOTH[i] = (int16_t)((i * i * (768 - 2 * i)) >> 16);
   for (int i = 0; i <= 64; i++) GULP[i] = (int16_t)s12(i * 2048);
   for (int i = 0; i <= 64; i++) PUFF[i] = (int16_t)(i >= 64 ? 0 : HX[(i * 16) >> 4]);
@@ -207,6 +216,8 @@ static int k1s = 0, k2s = 0, k3s = 0, k4s = 0;
 static int16_t TM[NJ * NK];  // the heat, Q12, each row in its own frame turning with the jet
 static uint8_t CL[NJ * NK];  // the clouds, 0 to 255
 static int cacc = 0;
+static int ma[2] = {0, 0};
+static int par = 0;
 static int32_t OFF[NJ];
 static uint16_t H1[512], H2[512];
 static int hd = 0;
@@ -230,6 +241,9 @@ void setup() {
   tr = 0;
   acc = 0;
   cacc = 0;
+  ma[0] = 0;
+  ma[1] = 0;
+  par = 0;
   pacc = 0;
   qacc = 0;
   hd = 0;
@@ -254,13 +268,13 @@ void setup() {
   built = true;
 }
 
-static void stepMap(int ms, int k2) {
+static void stepMap(int ms, int k2, int jfrom, int dj) {
   const int j2 = (k2 * k2) >> 13;
   const int jet = j2 + ((j2 * j2) >> 12);
   cacc += ms * 5;
   const int thin = cacc >> 8;
   cacc &= 255;
-  for (int j = 0; j < NJ; j++) {
+  for (int j = jfrom; j < NJ; j += dj) {
     const int om = (jet * JW[j] * 140) >> 20;
     OFF[j] = (OFF[j] - om * ms) & (TURN - 1);
     const int o = OFF[j] >> 16;
@@ -418,7 +432,7 @@ void update(float dt, const InputFrame& input) {
     flt = t - 100000u;
     frame(t);
     for (int i = 0; i < 400; i++) {
-      stepMap(100, k2s);
+      stepMap(100, k2s, 0, 1);
       if ((i & 3) == 0) puff();
       if (i % 6 != 5) plume();
     }
@@ -462,7 +476,11 @@ void update(float dt, const InputFrame& input) {
     acc -= 16;
     tick(t);
   }
-  stepMap(ms, k2s);
+  ma[0] += ms;
+  ma[1] += ms;
+  stepMap(ma[par], k2s, par, 2);
+  ma[par] = 0;
+  par ^= 1;
   pacc += ms;
   while (pacc >= 400) {
     pacc -= 400;
@@ -493,17 +511,19 @@ void draw() {
   const int ea = ((1200 + ((sw - 4096) >> 2)) * fl) >> 12;
   const int wid0 = (((150 * sw) >> 12) * rh) >> 12;
   const int wid1 = (((420 * sw) >> 12) * rh) >> 12;
+  for (int x = 0; x < W; x++) {
+    RR[x] = 0;
+    GG[x] = 0;
+    BB[x] = 0;
+  }
   for (int y = 0; y < H; y++) {
-    for (int x = 0; x < W; x++) {
-      RR[x] = 0;
-      GG[x] = 0;
-      BB[x] = 0;
-    }
     const int dy = y * 16 + 8 - cy;
     const int a = (dy * inv) >> 16;
     const int r16 = RHO[y + 1];
-    int x0 = 64;
-    int x1 = -1;
+    const int ax = dy < 0 ? -dy : dy;
+    const int rax = 16777216 / (ax == 0 ? 1 : ax);
+    int xl = W;
+    int xr = -1;
     if (r16 > 0) {
       const int sl = (RHO[y + 2] - RHO[y]) * 128;
       int si6 = (sl < 0 ? -sl : sl) >> 6;
@@ -518,10 +538,12 @@ void draw() {
       if (li < 0) li = 0;
       if (li > 4096) li = 4096;
       li = (((li * li) >> 12) * fl) >> 12;
-      x0 = (cx - r16) >> 4;
-      x1 = (cx + r16) >> 4;
+      int x0 = (cx - r16) >> 4;
+      int x1 = (cx + r16) >> 4;
       if (x0 < 0) x0 = 0;
       if (x1 > W - 1) x1 = W - 1;
+      xl = x0;
+      xr = x1;
       for (int x = x0; x <= x1; x++) {
         const int u = x * 16 + 8 - cx;
         const int au = u < 0 ? -u : u;
@@ -532,11 +554,10 @@ void draw() {
         const int nz = (zt * kk) >> 12;
         const int pu = (u * ci + z16 * si) >> 12;
         const int pz = (z16 * ci - u * si) >> 12;
-        const int ax = dy < 0 ? -dy : dy;
         const int ay = pu < 0 ? -pu : pu;
         int lam;
-        if (ax >= ay) lam = ATN[(ay * 256) / (ax == 0 ? 1 : ax)];
-        else lam = 8192 - ATN[(ax * 256) / ay];
+        if (ax >= ay) lam = ATN[(ay * rax) >> 16];
+        else lam = 8192 - ATN[(ax * (int)RCP[ay > 511 ? 511 : ay]) >> 8];
         if (dy < 0) lam = 16384 - lam;
         if (pu < 0) lam = 32768 - lam;
         lam &= 32767;
@@ -550,20 +571,10 @@ void draw() {
         const int fj = lf & 255;
         const int p0 = ((lam << 8) - OFF[j0]) & (TURN - 1);
         const int p1 = ((lam << 8) - OFF[j0 + 1]) & (TURN - 1);
-        const int c0 = p0 >> 16;
-        const int c1 = p1 >> 16;
-        const int f0 = (p0 >> 8) & 255;
-        const int fr1 = (p1 >> 8) & 255;
-        const int r0 = j0 * NK;
-        const int r1 = r0 + NK;
-        const int c0n = (c0 + 1) & (NK - 1);
-        const int c1n = (c1 + 1) & (NK - 1);
-        const int ta = TM[r0 + c0] + (((TM[r0 + c0n] - TM[r0 + c0]) * f0) >> 8);
-        const int tb = TM[r1 + c1] + (((TM[r1 + c1n] - TM[r1 + c1]) * fr1) >> 8);
-        const int T = ta + (((tb - ta) * fj) >> 8);
-        const int qa = CL[r0 + c0] + (((CL[r0 + c0n] - CL[r0 + c0]) * f0) >> 8);
-        const int qb = CL[r1 + c1] + (((CL[r1 + c1n] - CL[r1 + c1]) * fr1) >> 8);
-        const int Q = qa + (((qb - qa) * fj) >> 8);
+        const int i0 = j0 * NK + (((p0 + 32768) >> 16) & (NK - 1));
+        const int i1 = (j0 + 1) * NK + (((p1 + 32768) >> 16) & (NK - 1));
+        const int T = TM[i0] + (((TM[i1] - TM[i0]) * fj) >> 8);
+        const int Q = CL[i0] + (((CL[i1] - CL[i0]) * fj) >> 8);
         int ti = T >> 4;
         if (ti < 0) ti = 0;
         if (ti > 255) ti = 255;
@@ -583,40 +594,36 @@ void draw() {
       }
     }
     if (a > -5300 && a < 5300) {
-      const int reach = (rh * 5300) >> 12;
-      int h0 = (cx - reach) >> 4;
-      int h1 = (cx + reach) >> 4;
-      if (h0 < 0) h0 = 0;
-      if (h1 > W - 1) h1 = W - 1;
       const int ac = a < -4096 ? -4096 : a > 4096 ? 4096 : a;
       const int past = (a < 0 ? -a : a) - 4096;
       const int a2 = ac * ac;
       const int pa = (3 * a2) >> 13;
       const int ra2 = (a * a) >> 12;
-      for (int x = h0; x <= h1; x++) {
-        const int u = x * 16 + 8 - cx;
-        const int au = u < 0 ? -u : u;
-        if (x >= x0 && x <= x1 && r16 > 0 && au < r16) continue;
-        const int uq = (au * inv) >> 16;
-        const int r2 = (a2 + uq * uq) >> 12;
-        const int rr = ra2 + ((uq * uq) >> 12) - 4096;
-        int wv = 4096;
-        if (rr > 0) {
-          if (rr >= 2826) continue;
-          const int fx = 256 - ((rr * 256) / 2826);
-          wv = (SMOOTH[fx] * 4096) >> 8;
+      const int eal = (ea * (4096 + (ac >> 1))) >> 12;
+      for (int dir = 1; dir >= -1; dir -= 2) {
+        for (int x = dir > 0 ? (cx + r16 + 7) >> 4 : (cx - r16 - 8) >> 4; x >= 0 && x < W; x += dir) {
+          const int rr = ra2 + (UQ2[x] >> 12) - 4096;
+          int wv = 4096;
+          if (rr > 0) {
+            if (rr >= 2826) break;
+            const int fx = 256 - ((rr * 23745) >> 18);
+            wv = (SMOOTH[fx] * 4096) >> 8;
+          }
+          int ri = (a2 + UQ2[x]) >> 17;
+          if (ri > 511) ri = 511;
+          int dp = cc - P3[ri] - pa;
+          if (past > 0) dp += past * 6;
+          if (dp < 0) dp = 0;
+          const int hi = (dp * ih) >> 16;
+          if (hi > 256) break;
+          const int g = (((eal * HX[hi]) >> 12) * wv) >> 12;
+          if (g < 21) break;
+          RR[x] += (g * 200) >> 12;
+          GG[x] += (g * 40) >> 12;
+          BB[x] += (g * 120) >> 12;
+          if (x < xl) xl = x;
+          if (x > xr) xr = x;
         }
-        int ri = r2 >> 5;
-        if (ri > 511) ri = 511;
-        int dp = cc - P3[ri] - pa;
-        if (past > 0) dp += past * 6;
-        if (dp < 0) dp = 0;
-        const int hi = (dp * ih) >> 16;
-        if (hi > 256) continue;
-        const int g = (((((ea * HX[hi]) >> 12) * wv) >> 12) * (4096 + (ac >> 1))) >> 12;
-        RR[x] += (g * 200) >> 12;
-        GG[x] += (g * 40) >> 12;
-        BB[x] += (g * 120) >> 12;
       }
     }
     for (int side = 0; side < 2; side++) {
@@ -647,6 +654,8 @@ void draw() {
       int s1 = (xc + span) >> 4;
       if (s0 < 0) s0 = 0;
       if (s1 > W - 1) s1 = W - 1;
+      if (s0 < xl) xl = s0;
+      if (s1 > xr) xr = s1;
       for (int x = s0; x <= s1; x++) {
         const int u = x * 16 + 8 - xc;
         const int au = u < 0 ? -u : u;
@@ -660,11 +669,14 @@ void draw() {
         BB[x] += GAS[gi * 3 + 2];
       }
     }
-    for (int x = 0; x < W; x++) {
+    for (int x = xl; x <= xr; x++) {
       const int r = RR[x];
       const int g = GG[x];
       const int b = BB[x];
       if (r > 0 || g > 0 || b > 0) PFCanvas::setPixel(x, y, (uint8_t)(r > 255 ? 255 : r), (uint8_t)(g > 255 ? 255 : g), (uint8_t)(b > 255 ? 255 : b));
+      RR[x] = 0;
+      GG[x] = 0;
+      BB[x] = 0;
     }
   }
   PFCanvas::present();
