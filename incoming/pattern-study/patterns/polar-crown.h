@@ -77,7 +77,7 @@ static uint8_t BR[513], BG[513], BB[513];
 static int8_t BWV[513];
 static int16_t BWD[513];
 static int16_t LD[65], HZ[65];
-static int16_t GL[160];
+static int16_t GLW[160];
 static uint16_t TANT[513];
 // from PFMem
 static int16_t* SQ = nullptr;   // the sphere's depth by 1 - r^2, 4097
@@ -87,9 +87,18 @@ static int16_t* SWT = nullptr;  // the shielded swirl by squared distance, 4097
 static int32_t* MH = nullptr;   // the height map, 64 by 64
 static int16_t* MW = nullptr;   // how much the strongest storm owns each cell
 static uint8_t* MI = nullptr;   // whose palette each cell takes
-static uint8_t* MR = nullptr;   // the lit map
-static uint8_t* MG = nullptr;
-static uint8_t* MB = nullptr;
+static uint32_t* MRG = nullptr; // the lit map: red and green in one word
+static uint8_t* MB = nullptr;   // and blue
+// the panel's geometry, LED by LED: map cell, its weights, how much of the map, depth, and the latitude and longitude of the zones
+static int16_t* GC = nullptr;
+static uint16_t* GF = nullptr;
+static uint16_t* GW = nullptr;
+static uint8_t* GM = nullptr;
+static int16_t* GU = nullptr;
+static int16_t* GZ = nullptr;
+static int16_t* GB = nullptr;
+static int16_t* GLL = nullptr;
+static uint8_t ROWA[64], ROWB[64];
 
 static uint32_t rs = 1u;
 static uint32_t rnd() {
@@ -298,13 +307,27 @@ static void buildTables() {
     LD[i] = (int16_t)(96 + ((160 * isqrt(i << 10)) >> 8));
     HZ[i] = (int16_t)(i < 12 ? ((12 - i) * (12 - i) * 150) / 144 : 0);
   }
-  for (int k = 0; k < 160; k++) GL[k] = (int16_t)((EX[k * 3 > 511 ? 511 : k * 3] * 150) >> 16);
+  for (int k = 0; k < 160; k++) GLW[k] = (int16_t)((EX[k * 3 > 511 ? 511 : k * 3] * 150) >> 16);
   for (int i = 0; i <= 512; i++) {
     const int s = i * 8;
     const int c = isqrt(16777216 - s * s);
     int t = c > 0 ? (s * 256) / c : 65535;
     if (t < 10) t = 10;
     TANT[i] = (uint16_t)t;
+  }
+  for (int j = 0; j < 64; j++) {
+    const int dj = 2 * j + 1 - 64;
+    int a = 64;
+    int b = -1;
+    for (int i = 0; i < 64; i++) {
+      const int di = 2 * i + 1 - 64;
+      if (di * di + dj * dj <= 4356) {
+        if (i < a) a = i;
+        b = i;
+      }
+    }
+    ROWA[j] = (uint8_t)a;
+    ROWB[j] = (uint8_t)b;
   }
   for (int j = 0; j < 64; j++)
     for (int i = 0; i < 64; i++) {
@@ -343,23 +366,39 @@ static uint32_t nextTw = 0u, nextEd = 0u, nextNew = 0u, hold = 0u, nextNewKnob =
 // per frame
 static int sL = 0, cL = 0, ce = 0, se = 0, ca0 = 0, sa0 = 0, s0 = 0, s1 = 0, s2 = 0;
 static int rotC = 16384, rotS = 0, rot1024 = 0, swirl = 0;
+static int lvcv = 0, azv = 0;
+static bool gOk = false;
+static int fc = 0;
+static bool mapOk = false;
+static int gLv = 0, gAz = 0, gRow = 0;
 static int BD[513];
+static int PBR[32], PBG[32], PBB[32], PBY[32];
 
 void setup() {
   if (!MH) {
-    uint8_t* blk = (uint8_t*)PFMem::alloc((size_t)NQ * 2 * 3 + 4096 * 2 + 4096 * 4 + 4096 * 2 + 4096 * 4);
+    constexpr int NP = W * H;
+    uint8_t* blk = (uint8_t*)PFMem::alloc((size_t)4096 * 4 * 2 + 4096 * 2 + (size_t)NQ * 2 * 3 + 4096 * 2 + (size_t)NP * 2 * 5 + (size_t)NP * 2 * 2 + 4096 * 2 + NP);
     if (!blk) return;
     MH = (int32_t*)blk;
-    MW = (int16_t*)(blk + 4096 * 4);
-    SQ = (int16_t*)(blk + 4096 * 6);
+    MRG = (uint32_t*)(blk + 4096 * 4);
+    MW = (int16_t*)(blk + 4096 * 8);
+    SQ = MW + 4096;
     REP = SQ + NQ;
     SWT = REP + NQ;
     WT = SWT + NQ;
-    MI = (uint8_t*)(WT + 4096);
-    MR = MI + 4096;
-    MG = MR + 4096;
-    MB = MG + 4096;
+    GC = WT + 4096;
+    GU = GC + NP;
+    GZ = GU + NP;
+    GB = GZ + NP;
+    GLL = GB + NP;
+    GF = (uint16_t*)(GLL + NP);
+    GW = GF + NP;
+    MI = (uint8_t*)(GW + NP);
+    MB = MI + 4096;
+    GM = MB + 4096;
   }
+  memset(MRG, 0, 4096 * sizeof(uint32_t));
+  memset(MB, 0, 4096);
   buildTables();
   rs = esp_random() | 1u;
   for (int i = 0; i < 8; i++) rnd();
@@ -376,6 +415,10 @@ void setup() {
   acc = 0;
   k2s = k3s = k4s = 0;
   nT = 5;
+  gOk = false;
+  gLv = gAz = gRow = 0;
+  fc = 0;
+  mapOk = false;
   for (int i = 0; i < NC; i++) cs[i] = cc[i] = px[i] = py[i] = g[i] = gT[i] = gN[i] = ca[i] = arm[i] = pit[i] = pal[i] = psi[i] = om[i] = psf[i] = omf[i] = fd[i] = tsn[i] = 0;
   for (int e = 0; e < NE; e++) es[e] = ex[e] = ey[e] = ea[e] = ep[e] = eo[e] = et[e] = el[e] = 0;
   for (int k = 0; k < NT; k++) ts[k] = tc[k] = tr0[k] = ta0[k] = th0[k] = trd[k] = tt[k] = tl[k] = 0;
@@ -614,12 +657,14 @@ static void advance(float dt) {
   w5 = (w5 + ms * 1959) & 0x0fffffff;
   const int lv = 49516 + ((k3s * (k3s < 0 ? 26214 : 16020)) >> 12) + ((sinA(w1 >> 10) * 4369) >> 14) + ((sinA(w2 >> 10) * 1820) >> 14);
   const int lvc = lv > 65536 ? 65536 : lv;
+  lvcv = lvc;
   sL = sinA(lvc);
   cL = cosA(lvc);
   const int elv = -4369 + ((k2s * 6554) >> 10) + ((sinA(w5 >> 10) * 2185) >> 14);
   ce = cosA(elv);
   se = sinA(elv);
   const int az = -40050 + ((sinA(w3 >> 10) * 8738) >> 14) + ((sinA(w4 >> 10) * 2913) >> 14);
+  azv = az;
   ca0 = cosA(az);
   sa0 = sinA(az);
   s0 = (ce * ca0) >> 14;
@@ -766,11 +811,16 @@ static void drawStorm(int i) {
       const int du = k * 16 + 8 - cu;
       const int q = ((du * du + dv2) * invq) >> 16;
       if (q >= QMAX) continue;
-      const int ang = atan2q(dv, du);
-      const int lg = LG[q];
-      const int sp = SPW[(m * ang + ((pt * lg) >> 4) - ph0) & 1023];
-      const int fl = SIN[((2 * m + 1) * ang + ((pt * lg * 3) >> 5) - phf) & 1023] >> 7;
-      const int h = ((ENV[q] * (((sp * armA) >> 8) + bodyA)) >> 8) + ((EYE[q] * eyeA) >> 8) - ((EYD[q] * eyeD) >> 8) + ((((ENV[q] * fl) >> 8) * filA) >> 8);
+      const int en = ENV[q];
+      int h = ((EYE[q] * eyeA) >> 8) - ((EYD[q] * eyeD) >> 8);
+      if (en != 0) {
+        // the arms, where the envelope reaches; outside it the spiral adds nothing
+        const int ang = atan2q(dv, du);
+        const int lg = LG[q];
+        const int sp = SPW[(m * ang + ((pt * lg) >> 4) - ph0) & 1023];
+        const int fl = SIN[((2 * m + 1) * ang + ((pt * lg * 3) >> 5) - phf) & 1023] >> 7;
+        h += ((en * (((sp * armA) >> 8) + bodyA)) >> 8) + ((((en * fl) >> 8) * filA) >> 8);
+      }
       const int c = row + k;
       MH[c] += h;
       const int w = (OWN[q] * own) >> 8;
@@ -813,7 +863,7 @@ static void drawEddy(int e, uint32_t t) {
     for (int k = i0; k <= i1; k++) {
       const int du = k * 16 + 8 - cu;
       const int q = ((du * du + dv * dv) * invq) >> 16;
-      if (q >= QMAX) continue;
+      if (q >= QMAX || ENV[q] == 0) continue;
       const int ang = atan2q(dv, du);
       const int sp = SPW[(2 * ang + ((40 * LG[q]) >> 4) - ph) & 1023];
       MH[j * 64 + k] += (((ENV[q] * sp) >> 8) * amp) >> 8;
@@ -859,6 +909,76 @@ static void drawTower(int k, uint32_t t) {
   }
 }
 
+// rows y0 to y1 of the panel's geometry, at this frame's view and Sun azimuth
+static void buildRows(int y0, int y1) {
+  for (int y = y0; y < y1; y++) {
+    const int dy8 = CY8 - (8 * y + 4);
+    const int sy = (dy8 * SXM) >> 10;
+    const int sy2 = sy * sy;
+    for (int x = 0; x < W; x++) {
+      const int p = y * W + x;
+      const int dx8 = 8 * x + 4 - CX8;
+      const int sx = (dx8 * SXM) >> 10;
+      const int d2 = sx * sx + sy2;
+      if (d2 < 16777216) {
+        const int sz = SQ[(16777216 - d2) >> 12];
+        const int X = sx;
+        const int Y = (sy * sL - sz * cL) >> 14;
+        const int Z = (sy * cL + sz * sL) >> 14;
+        const int U = (X * ca0 + Y * sa0) >> 14;
+        const int V = (Y * ca0 - X * sa0) >> 14;
+        const int rho2 = U * U + V * V;
+        int wm = 0;
+        if (Z > 0) {
+          if (rho2 <= IN2) wm = 256;
+          else if (rho2 < OUT2) wm = (((OUT2 - rho2) >> 6) * 669) >> 16;
+        }
+        GW[p] = (uint16_t)wm;
+        GM[p] = (uint8_t)(sz >> 6);
+        GU[p] = (int16_t)U;
+        GZ[p] = (int16_t)Z;
+        if (wm > 0) {
+          const int fu = (((U + MAPR) * 2979) >> 10) - 128;
+          const int fv = (((V + MAPR) * 2979) >> 10) - 128;
+          int i0 = fu >> 8;
+          int j0 = fv >> 8;
+          int fx = fu & 255;
+          int fy = fv & 255;
+          if (i0 < 0) {
+            i0 = 0;
+            fx = 0;
+          } else if (i0 > 62) {
+            i0 = 62;
+            fx = 255;
+          }
+          if (j0 < 0) {
+            j0 = 0;
+            fy = 0;
+          } else if (j0 > 62) {
+            j0 = 62;
+            fy = 255;
+          }
+          GC[p] = (int16_t)(j0 * 64 + i0);
+          GF[p] = (uint16_t)(fx | (fy << 8));
+        }
+        if (wm < 256) {
+          GB[p] = (int16_t)((ASN[(Z >> 3) + 512] + 1024) >> 2);
+          GLL[p] = (int16_t)atan2q(Y >> 3, X >> 3);
+        }
+      } else {
+        const int k = (d2 - 16777216) >> 14;
+        GM[p] = 255;
+        GB[p] = (int16_t)(k < 160 ? k : 160);
+        if (k < 160) {
+          const int Y = (sy * sL) >> 14;
+          GU[p] = (int16_t)((sx * ca0 + Y * sa0) >> 14);
+          GZ[p] = (int16_t)((sy * cL) >> 14);
+        }
+      }
+    }
+  }
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!built || !MH) {
@@ -867,30 +987,30 @@ void draw() {
   }
   if (first) advance(0.0f);
   const uint32_t t = tms;
-  memset(MH, 0, 4096 * sizeof(int32_t));
-  memset(MI, 0, 4096);
-  memset(MW, 0, 4096 * sizeof(int16_t));
-  for (int i = 0; i < NC; i++)
-    if (cs[i] != 0) drawStorm(i);
-  for (int e = 0; e < NE; e++)
-    if (es[e] != 0) drawEddy(e, t);
-  for (int k = 0; k < NT; k++)
-    if (ts[k] != 0) drawTower(k, t);
+  // the map takes two frames: the storms are drawn on one and lit on the next
+  fc = (int)((uint32_t)fc + 1u);
+  const bool both = !mapOk;
+  mapOk = true;
+  if (both || (fc & 1) == 0) {
+    memset(MH, 0, 4096 * sizeof(int32_t));
+    memset(MI, 0, 4096);
+    memset(MW, 0, 4096 * sizeof(int16_t));
+    for (int i = 0; i < NC; i++)
+      if (cs[i] != 0) drawStorm(i);
+    for (int e = 0; e < NE; e++)
+      if (es[e] != 0) drawEddy(e, t);
+    for (int k = 0; k < NT; k++)
+      if (ts[k] != 0) drawTower(k, t);
+  }
 
   // light the map: Lambert on the slope toward the Sun, and a shadow swept from the Sun's side
-  for (int j = 0; j < 64; j++) {
+  const int jn = (both || (fc & 1) == 1) ? 64 : 0;
+  for (int j = 0; j < jn; j++) {
     const int row = j * 64;
     int hor = -100000;
-    for (int i = 63; i >= 0; i--) {
+    for (int i = ROWB[j]; i >= ROWA[j]; i--) {
       const int c = row + i;
       const int wz = WT[c];
-      if (wz == 0) {
-        MR[c] = 0;
-        MG[c] = 0;
-        MB[c] = 0;
-        hor = -100000;
-        continue;
-      }
       const int u = (2 * i + 1) * 44 - MAPR;
       const int sp = (u * ce + wz * se) >> 14;
       const int h = MH[c];
@@ -926,10 +1046,27 @@ void draw() {
           b = (((PAL[pb + 2] * lv) >> 8) * 80) >> 8;
         }
       }
-      MR[c] = (uint8_t)(r > 255 ? 255 : r);
-      MG[c] = (uint8_t)(gg > 255 ? 255 : gg);
+      MRG[c] = (uint32_t)(r > 255 ? 255 : r) | ((uint32_t)(gg > 255 ? 255 : gg) << 16);
       MB[c] = (uint8_t)(b > 255 ? 255 : b);
     }
+  }
+
+  // the panel's geometry: eight rows a frame as the probe and the Sun drift, all of it when a knob moves the view
+  const int dl = lvcv - gLv;
+  const int da = azv - gAz;
+  if (!gOk || dl > 182 || dl < -182 || da > 182 || da < -182) {
+    buildRows(0, H);
+    gOk = true;
+    gLv = lvcv;
+    gAz = azv;
+    gRow = 0;
+  } else {
+    if (gRow == 0) {
+      gLv = lvcv;
+      gAz = azv;
+    }
+    buildRows(gRow, gRow + 8);
+    gRow = (gRow + 8) & 127;
   }
 
   // the zones' drift by latitude this frame
@@ -937,88 +1074,88 @@ void draw() {
   for (int i = 0; i <= 512; i++) BD[i] = ((int32_t)((uint32_t)tw * (uint32_t)(int32_t)BWD[i]) >> 8) & 1023;
 
   const int r1024 = (th >> 18) & 1023;
+  int p = 0;
   for (int y = 0; y < H; y++) {
-    const int dy8 = CY8 - (8 * y + 4);
-    const int sy = (dy8 * SXM) >> 10;
-    const int sy2 = sy * sy;
-    for (int x = 0; x < W; x++) {
-      const int dx8 = 8 * x + 4 - CX8;
-      const int sx = (dx8 * SXM) >> 10;
-      const int d2 = sx * sx + sy2;
+    // a zone's colour is worked out once for each two by two block of LEDs
+    if ((y & 1) == 0)
+      for (int k = 0; k < 32; k++) PBY[k] = -1;
+    int hb = -2;
+    int br = 0;
+    int bg = 0;
+    int bb = 0;
+    for (int x = 0; x < W; x++, p++) {
       int r = 0;
       int gg = 0;
       int b = 0;
-      if (d2 < 16777216) {
-        const int sz = SQ[(16777216 - d2) >> 12];
-        const int X = sx;
-        const int Y = (sy * sL - sz * cL) >> 14;
-        const int Z = (sy * cL + sz * sL) >> 14;
-        const int sp = (X * s0 + Y * s1 + Z * s2) >> 14;
-        const int U = (X * ca0 + Y * sa0) >> 14;
-        const int V = (Y * ca0 - X * sa0) >> 14;
-        const int rho2 = U * U + V * V;
-        int wm = 0;
-        if (Z > 0) {
-          if (rho2 <= IN2) wm = 256;
-          else if (rho2 < OUT2) wm = (((OUT2 - rho2) >> 6) * 669) >> 16;
+      const int mu = GM[p];
+      if (mu == 255) {
+        const int k = GB[p];
+        if (k < 160) {
+          // the glow just past the limb, lit where the Sun reaches the limb below it
+          const int sp = (GU[p] * ce + GZ[p] * se) >> 14;
+          const int hl = sp + 200;
+          if (hl > 0) {
+            const int q = ((hl > 2000 ? 2000 : hl) * GLW[k]) >> 11;
+            r = (q * 110) >> 8;
+            gg = (q * 140) >> 8;
+            b = (q * 200) >> 8;
+          }
         }
+      } else {
+        const int wm = GW[p];
+        const int hz = HZ[mu];
+        // the Sun's height here, read only by the zones and the limb haze
+        const int sp = (wm < 256 || hz > 0) ? (GU[p] * ce + GZ[p] * se) >> 14 : 0;
         if (wm > 0) {
-          const int fu = (((U + MAPR) * 2979) >> 10) - 128;
-          const int fv = (((V + MAPR) * 2979) >> 10) - 128;
-          int i0 = fu >> 8;
-          int j0 = fv >> 8;
-          int fx = fu & 255;
-          int fy = fv & 255;
-          if (i0 < 0) {
-            i0 = 0;
-            fx = 0;
-          } else if (i0 > 62) {
-            i0 = 62;
-            fx = 255;
-          }
-          if (j0 < 0) {
-            j0 = 0;
-            fy = 0;
-          } else if (j0 > 62) {
-            j0 = 62;
-            fy = 255;
-          }
-          const int c = j0 * 64 + i0;
-          const int w00 = ((256 - fx) * (256 - fy)) >> 8;
-          const int w10 = (fx * (256 - fy)) >> 8;
-          const int w01 = ((256 - fx) * fy) >> 8;
-          const int w11 = (fx * fy) >> 8;
-          r = (MR[c] * w00 + MR[c + 1] * w10 + MR[c + 64] * w01 + MR[c + 65] * w11) >> 8;
-          gg = (MG[c] * w00 + MG[c + 1] * w10 + MG[c + 64] * w01 + MG[c + 65] * w11) >> 8;
-          b = (MB[c] * w00 + MB[c + 1] * w10 + MB[c + 64] * w01 + MB[c + 65] * w11) >> 8;
+          const int c = GC[p];
+          const int fx = GF[p] & 255;
+          const int fy = GF[p] >> 8;
+          const uint32_t w00 = (uint32_t)(((256 - fx) * (256 - fy)) >> 8);
+          const uint32_t w10 = (uint32_t)((fx * (256 - fy)) >> 8);
+          const uint32_t w01 = (uint32_t)(((256 - fx) * fy) >> 8);
+          const uint32_t w11 = (uint32_t)((fx * fy) >> 8);
+          const uint32_t sm = MRG[c] * w00 + MRG[c + 1] * w10 + MRG[c + 64] * w01 + MRG[c + 65] * w11;
+          r = (int)((sm & 0xffffu) >> 8);
+          gg = (int)(sm >> 24);
+          b = (int)((MB[c] * w00 + MB[c + 1] * w10 + MB[c + 64] * w01 + MB[c + 65] * w11) >> 8);
         }
         if (wm < 256) {
           // the zones and belts
-          const int la = ASN[(Z >> 3) + 512];
-          const int lon = atan2q(Y >> 3, X >> 3);
-          int bi = (la + 1024) >> 2;
-          const int lp = (lon - r1024 - BD[bi]) & 1023;
-          const int wv = BWV[bi];
-          if (wv > 0) {
-            bi += ((SIN[(lp * 5 + bi * 3) & 1023] * wv) >> 14) + ((SIN[(lp * 9 + bi * 7) & 1023] * wv) >> 15);
-            bi = bi < 0 ? 0 : bi > 512 ? 512 : bi;
+          const int pi = x >> 1;
+          if ((y & 1) == 1 && PBY[pi] == y - 1) {
+            br = PBR[pi];
+            bg = PBG[pi];
+            bb = PBB[pi];
+          } else if ((x & 1) == 0 || hb != x - 1) {
+            int bi = GB[p];
+            const int lp = (GLL[p] - r1024 - BD[bi]) & 1023;
+            const int wv = BWV[bi];
+            if (wv > 0) {
+              bi += ((SIN[(lp * 5 + bi * 3) & 1023] * wv) >> 14) + ((SIN[(lp * 9 + bi * 7) & 1023] * wv) >> 15);
+              bi = bi < 0 ? 0 : bi > 512 ? 512 : bi;
+            }
+            const int f = lit(sp);
+            const int wi = sp >> 6 < 0 ? 0 : sp >> 6 > 64 ? 64 : sp >> 6;
+            br = (((BR[bi] * f) >> 8) * LCR[wi]) >> 8;
+            bg = (((BG[bi] * f) >> 8) * LCG[wi]) >> 8;
+            bb = (((BB[bi] * f) >> 8) * LCB[wi]) >> 8;
+            hb = x;
+            if ((y & 1) == 0) {
+              PBR[pi] = br;
+              PBG[pi] = bg;
+              PBB[pi] = bb;
+              PBY[pi] = y;
+            }
           }
-          const int f = lit(sp);
-          const int wi = sp >> 6 < 0 ? 0 : sp >> 6 > 64 ? 64 : sp >> 6;
-          const int br = (((BR[bi] * f) >> 8) * LCR[wi]) >> 8;
-          const int bg = (((BG[bi] * f) >> 8) * LCG[wi]) >> 8;
-          const int bb = (((BB[bi] * f) >> 8) * LCB[wi]) >> 8;
           r = (r * wm + br * (256 - wm)) >> 8;
           gg = (gg * wm + bg * (256 - wm)) >> 8;
           b = (b * wm + bb * (256 - wm)) >> 8;
         }
-        const int mu = sz >> 6;
         const int ld = LD[mu];
         r = (r * ld) >> 8;
         gg = (gg * ld) >> 8;
         b = (b * ld) >> 8;
         // the haze over the limb, lit where the Sun reaches it
-        const int hz = HZ[mu];
         if (hz > 0) {
           const int hl = sp + 260;
           if (hl > 0) {
@@ -1026,21 +1163,6 @@ void draw() {
             r += (q * 120) >> 8;
             gg += (q * 150) >> 8;
             b += (q * 200) >> 8;
-          }
-        }
-      } else {
-        const int k = (d2 - 16777216) >> 14;
-        if (k < 160) {
-          // the glow just past the limb, lit where the Sun reaches the limb below it
-          const int Y = (sy * sL) >> 14;
-          const int Z = (sy * cL) >> 14;
-          const int sp = (sx * s0 + Y * s1 + Z * s2) >> 14;
-          const int hl = sp + 200;
-          if (hl > 0) {
-            const int q = ((hl > 2000 ? 2000 : hl) * GL[k]) >> 11;
-            r = (q * 110) >> 8;
-            gg = (q * 140) >> 8;
-            b = (q * 200) >> 8;
           }
         }
       }

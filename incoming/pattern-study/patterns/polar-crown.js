@@ -294,8 +294,8 @@ for (let i = 0; i <= 64; i++) {
   HZ[i] = HZ[i] | 0;
 }
 // the glow just past the limb, by (r^2 - 1) in Q24 >> 14
-const GL = new Int32Array(160);
-for (let k = 0; k < 160; k++) GL[k] = (EX[k * 3 > 511 ? 511 : k * 3] * 150) >> 16;
+const GLW = new Int32Array(160);
+for (let k = 0; k < 160; k++) GLW[k] = (EX[k * 3 > 511 ? 511 : k * 3] * 150) >> 16;
 
 // the steepness of the Sun's light by its height sp (Q12 >> 3): cells of fall per cell, Q8
 const TANT = new Int32Array(513);
@@ -316,6 +316,24 @@ for (let j = 0; j < 64; j++)
     const t = 16777216 - u * u - v * v;
     WT[j * 64 + i] = t > 0 ? isqrt(t) : 0;
   }
+
+// the cells of each map row that an LED can read: the cap and one cell round it
+const ROWA = new Int32Array(64);
+const ROWB = new Int32Array(64);
+for (let j = 0; j < 64; j++) {
+  const dj = 2 * j + 1 - 64;
+  let a = 64;
+  let b = -1;
+  for (let i = 0; i < 64; i++) {
+    const di = 2 * i + 1 - 64;
+    if (di * di + dj * dj <= 4356) {
+      if (i < a) a = i;
+      b = i;
+    }
+  }
+  ROWA[j] = a;
+  ROWB[j] = b;
+}
 
 // the storms' pull on each other by the squared distance (Q10 of the radius): the shields push, the swirl carries
 const REP = new Int32Array(4097);
@@ -369,8 +387,16 @@ function newState() {
     // per frame
     sL: 0, cL: 0, ce: 0, se: 0, ca0: 0, sa0: 0, s0: 0, s1: 0, s2: 0, rotC: 16384, rotS: 0, rot1024: 0, swirl: 0,
     MH: new Int32Array(4096), MI: new Uint8Array(4096), MW: new Int32Array(4096),
-    MR: new Uint8Array(4096), MG: new Uint8Array(4096), MB: new Uint8Array(4096),
+    MRG: new Uint32Array(4096), MB: new Uint8Array(4096), // the lit map: red and green in one word, blue
     BD: new Int32Array(513),
+    lvc: 0, azv: 0,
+    // the panel's geometry, LED by LED: map cell, its weights, how much of the map, depth, and the latitude and longitude of the zones
+    GC: new Int16Array(W * H), GF: new Uint16Array(W * H), GW: new Uint16Array(W * H), GM: new Uint8Array(W * H),
+    GU: new Int16Array(W * H), GZ: new Int16Array(W * H), GB: new Int16Array(W * H), GL: new Int16Array(W * H),
+    gOk: false, gLv: 0, gAz: 0, gRow: 0,
+    fc: 0, mapOk: false,
+    // a zone colour worked out on an even row, kept for the row below
+    PBR: new Int32Array(32), PBG: new Int32Array(32), PBB: new Int32Array(32), PBY: new Int32Array(32),
   };
 }
 
@@ -632,6 +658,7 @@ export function update(dt, input, params) {
   // the view: 68 degrees up, down to 32 or up to 90 by the knob, plus up to 8.5 of drift
   const lv = 49516 + ((st.k3s * (st.k3s < 0 ? 26214 : 16020)) >> 12) + ((sinA(st.w1 >> 10) * 4369) >> 14) + ((sinA(st.w2 >> 10) * 1820) >> 14);
   const lvc = lv > 65536 ? 65536 : lv;
+  st.lvc = lvc;
   st.sL = sinA(lvc);
   st.cL = cosA(lvc);
   // the Sun: -6 degrees plus 9 a step, 3 of drift; its azimuth 55 degrees toward the probe, 16 of drift
@@ -639,6 +666,7 @@ export function update(dt, input, params) {
   st.ce = cosA(el);
   st.se = sinA(el);
   const az = -40050 + ((sinA(st.w3 >> 10) * 8738) >> 14) + ((sinA(st.w4 >> 10) * 2913) >> 14);
+  st.azv = az;
   st.ca0 = cosA(az);
   st.sa0 = sinA(az);
   st.s0 = (st.ce * st.ca0) >> 14;
@@ -882,32 +910,30 @@ export function draw(display, params) {
   const MH = st.MH;
   const MI = st.MI;
   const MW = st.MW;
-  MH.fill(0);
-  MI.fill(0);
-  MW.fill(0);
-  for (let i = 0; i < NC; i++) if (st.cs[i] !== 0) drawStorm(st, i);
-  for (let e = 0; e < NE; e++) if (st.es[e] !== 0) drawEddy(st, e, t);
-  for (let k = 0; k < NT; k++) if (st.ts[k] !== 0) drawTower(st, k, t);
+  // the map takes two frames: the storms are drawn on one and lit on the next
+  st.fc = (st.fc + 1) | 0;
+  const both = !st.mapOk;
+  st.mapOk = true;
+  if (both || (st.fc & 1) === 0) {
+    MH.fill(0);
+    MI.fill(0);
+    MW.fill(0);
+    for (let i = 0; i < NC; i++) if (st.cs[i] !== 0) drawStorm(st, i);
+    for (let e = 0; e < NE; e++) if (st.es[e] !== 0) drawEddy(st, e, t);
+    for (let k = 0; k < NT; k++) if (st.ts[k] !== 0) drawTower(st, k, t);
+  }
 
   // light the map: Lambert on the slope toward the Sun, and a shadow swept from the Sun's side
   const ce = st.ce;
   const se = st.se;
-  const MR = st.MR;
-  const MG = st.MG;
+  const MRG = st.MRG;
   const MB = st.MB;
-  for (let j = 0; j < 64; j++) {
+  for (let j = 0; j < (both || (st.fc & 1) === 1 ? 64 : 0); j++) {
     const row = j * 64;
     let hor = -100000;
-    for (let i = 63; i >= 0; i--) {
+    for (let i = ROWB[j]; i >= ROWA[j]; i--) {
       const c = row + i;
       const wz = WT[c];
-      if (wz === 0) {
-        MR[c] = 0;
-        MG[c] = 0;
-        MB[c] = 0;
-        hor = -100000;
-        continue;
-      }
       const u = (2 * i + 1) * 44 - MAPR;
       const sp = (u * ce + wz * se) >> 14;
       const h = MH[c];
@@ -943,10 +969,27 @@ export function draw(display, params) {
           b = (((PAL[pb + 2] * lv) >> 8) * 80) >> 8;
         }
       }
-      MR[c] = r > 255 ? 255 : r;
-      MG[c] = g > 255 ? 255 : g;
+      MRG[c] = (r > 255 ? 255 : r) | ((g > 255 ? 255 : g) << 16);
       MB[c] = b > 255 ? 255 : b;
     }
+  }
+
+  // the panel's geometry: eight rows a frame as the probe and the Sun drift, all of it when a knob moves the view
+  const dl = st.lvc - st.gLv;
+  const da = st.azv - st.gAz;
+  if (!st.gOk || dl > 182 || dl < -182 || da > 182 || da < -182) {
+    buildRows(st, 0, H);
+    st.gOk = true;
+    st.gLv = st.lvc;
+    st.gAz = st.azv;
+    st.gRow = 0;
+  } else {
+    if (st.gRow === 0) {
+      st.gLv = st.lvc;
+      st.gAz = st.azv;
+    }
+    buildRows(st, st.gRow, st.gRow + 8);
+    st.gRow = (st.gRow + 8) & 127;
   }
 
   // the zones' drift by latitude this frame
@@ -954,31 +997,134 @@ export function draw(display, params) {
   const tw = (t >> 6) & 0x3ffffff;
   for (let i = 0; i <= 512; i++) BD[i] = (Math.imul(tw, BWD[i]) >> 8) & 1023;
 
+  const GC = st.GC;
+  const GF = st.GF;
+  const GW = st.GW;
+  const GM = st.GM;
+  const GU = st.GU;
+  const GZ = st.GZ;
+  const GB = st.GB;
+  const GL = st.GL;
+  const r1024 = (st.th >> 18) & 1023;
+  const PBR = st.PBR;
+  const PBG = st.PBG;
+  const PBB = st.PBB;
+  const PBY = st.PBY;
+  let p = 0;
+  for (let y = 0; y < H; y++) {
+    // a zone's colour is worked out once for each two by two block of LEDs
+    if ((y & 1) === 0) PBY.fill(-1);
+    let hb = -2;
+    let br = 0;
+    let bg = 0;
+    let bb = 0;
+    for (let x = 0; x < W; x++, p++) {
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      const mu = GM[p];
+      if (mu === 255) {
+        const k = GB[p];
+        if (k < 160) {
+          // the glow just past the limb, lit where the Sun reaches the limb below it
+          const sp = (GU[p] * ce + GZ[p] * se) >> 14;
+          const hl = sp + 200;
+          if (hl > 0) {
+            const q = ((hl > 2000 ? 2000 : hl) * GLW[k]) >> 11;
+            r = (q * 110) >> 8;
+            g = (q * 140) >> 8;
+            b = (q * 200) >> 8;
+          }
+        }
+      } else {
+        const sp = (GU[p] * ce + GZ[p] * se) >> 14;
+        const wm = GW[p];
+        if (wm > 0) {
+          const c = GC[p];
+          const fx = GF[p] & 255;
+          const fy = GF[p] >> 8;
+          const w00 = ((256 - fx) * (256 - fy)) >> 8;
+          const w10 = (fx * (256 - fy)) >> 8;
+          const w01 = ((256 - fx) * fy) >> 8;
+          const w11 = (fx * fy) >> 8;
+          const sm = (Math.imul(MRG[c], w00) + Math.imul(MRG[c + 1], w10) + Math.imul(MRG[c + 64], w01) + Math.imul(MRG[c + 65], w11)) >>> 0;
+          r = (sm & 0xffff) >> 8;
+          g = sm >>> 24;
+          b = (MB[c] * w00 + MB[c + 1] * w10 + MB[c + 64] * w01 + MB[c + 65] * w11) >> 8;
+        }
+        if (wm < 256) {
+          // the zones and belts
+          const pi = x >> 1;
+          if ((y & 1) === 1 && PBY[pi] === y - 1) {
+            br = PBR[pi];
+            bg = PBG[pi];
+            bb = PBB[pi];
+          } else if ((x & 1) === 0 || hb !== x - 1) {
+            let bi = GB[p];
+            const lp = (GL[p] - r1024 - BD[bi]) & 1023;
+            const wv = BWV[bi];
+            if (wv > 0) {
+              bi += ((SIN[(lp * 5 + bi * 3) & 1023] * wv) >> 14) + ((SIN[(lp * 9 + bi * 7) & 1023] * wv) >> 15);
+              bi = bi < 0 ? 0 : bi > 512 ? 512 : bi;
+            }
+            const f = lit(sp);
+            const wi = sp >> 6 < 0 ? 0 : sp >> 6 > 64 ? 64 : sp >> 6;
+            br = (((BR[bi] * f) >> 8) * LCR[wi]) >> 8;
+            bg = (((BG[bi] * f) >> 8) * LCG[wi]) >> 8;
+            bb = (((BB[bi] * f) >> 8) * LCB[wi]) >> 8;
+            hb = x;
+            if ((y & 1) === 0) {
+              PBR[pi] = br;
+              PBG[pi] = bg;
+              PBB[pi] = bb;
+              PBY[pi] = y;
+            }
+          }
+          r = (r * wm + br * (256 - wm)) >> 8;
+          g = (g * wm + bg * (256 - wm)) >> 8;
+          b = (b * wm + bb * (256 - wm)) >> 8;
+        }
+        const ld = LD[mu];
+        r = (r * ld) >> 8;
+        g = (g * ld) >> 8;
+        b = (b * ld) >> 8;
+        // the haze over the limb, lit where the Sun reaches it
+        const hz = HZ[mu];
+        if (hz > 0) {
+          const hl = sp + 260;
+          if (hl > 0) {
+            const q = ((hl > 2000 ? 2000 : hl) * hz) >> 11;
+            r += (q * 120) >> 8;
+            g += (q * 150) >> 8;
+            b += (q * 200) >> 8;
+          }
+        }
+      }
+      display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
+    }
+  }
+}
+
+// rows y0 to y1 of the panel's geometry, at this frame's view and Sun azimuth
+function buildRows(st, y0, y1) {
   const sL = st.sL;
   const cL = st.cL;
   const ca0 = st.ca0;
   const sa0 = st.sa0;
-  const s0 = st.s0;
-  const s1 = st.s1;
-  const s2 = st.s2;
-  const r1024 = (st.th >> 18) & 1023;
-  for (let y = 0; y < H; y++) {
+  for (let y = y0; y < y1; y++) {
     const dy8 = CY8 - (8 * y + 4);
     const sy = (dy8 * SXM) >> 10;
     const sy2 = sy * sy;
     for (let x = 0; x < W; x++) {
+      const p = y * W + x;
       const dx8 = 8 * x + 4 - CX8;
       const sx = (dx8 * SXM) >> 10;
       const d2 = sx * sx + sy2;
-      let r = 0;
-      let g = 0;
-      let b = 0;
       if (d2 < 16777216) {
         const sz = SQ[(16777216 - d2) >> 12];
         const X = sx;
         const Y = (sy * sL - sz * cL) >> 14;
         const Z = (sy * cL + sz * sL) >> 14;
-        const sp = (X * s0 + Y * s1 + Z * s2) >> 14;
         const U = (X * ca0 + Y * sa0) >> 14;
         const V = (Y * ca0 - X * sa0) >> 14;
         const rho2 = U * U + V * V;
@@ -987,9 +1133,13 @@ export function draw(display, params) {
           if (rho2 <= IN2) wm = 256;
           else if (rho2 < OUT2) wm = (((OUT2 - rho2) >> 6) * 669) >> 16;
         }
+        st.GW[p] = wm;
+        st.GM[p] = sz >> 6;
+        st.GU[p] = U;
+        st.GZ[p] = Z;
         if (wm > 0) {
-          let fu = (((U + MAPR) * 2979) >> 10) - 128;
-          let fv = (((V + MAPR) * 2979) >> 10) - 128;
+          const fu = (((U + MAPR) * 2979) >> 10) - 128;
+          const fv = (((V + MAPR) * 2979) >> 10) - 128;
           let i0 = fu >> 8;
           let j0 = fv >> 8;
           let fx = fu & 255;
@@ -1008,68 +1158,23 @@ export function draw(display, params) {
             j0 = 62;
             fy = 255;
           }
-          const c = j0 * 64 + i0;
-          const w00 = ((256 - fx) * (256 - fy)) >> 8;
-          const w10 = (fx * (256 - fy)) >> 8;
-          const w01 = ((256 - fx) * fy) >> 8;
-          const w11 = (fx * fy) >> 8;
-          r = (MR[c] * w00 + MR[c + 1] * w10 + MR[c + 64] * w01 + MR[c + 65] * w11) >> 8;
-          g = (MG[c] * w00 + MG[c + 1] * w10 + MG[c + 64] * w01 + MG[c + 65] * w11) >> 8;
-          b = (MB[c] * w00 + MB[c + 1] * w10 + MB[c + 64] * w01 + MB[c + 65] * w11) >> 8;
+          st.GC[p] = j0 * 64 + i0;
+          st.GF[p] = fx | (fy << 8);
         }
         if (wm < 256) {
-          // the zones and belts
-          const la = ASN[(Z >> 3) + 512];
-          const lon = atan2q(Y >> 3, X >> 3);
-          let bi = (la + 1024) >> 2;
-          const lp = (lon - r1024 - BD[bi]) & 1023;
-          const wv = BWV[bi];
-          if (wv > 0) {
-            bi += ((SIN[(lp * 5 + bi * 3) & 1023] * wv) >> 14) + ((SIN[(lp * 9 + bi * 7) & 1023] * wv) >> 15);
-            bi = bi < 0 ? 0 : bi > 512 ? 512 : bi;
-          }
-          const f = lit(sp);
-          const wi = sp >> 6 < 0 ? 0 : sp >> 6 > 64 ? 64 : sp >> 6;
-          const br = (((BR[bi] * f) >> 8) * LCR[wi]) >> 8;
-          const bg = (((BG[bi] * f) >> 8) * LCG[wi]) >> 8;
-          const bb = (((BB[bi] * f) >> 8) * LCB[wi]) >> 8;
-          r = (r * wm + br * (256 - wm)) >> 8;
-          g = (g * wm + bg * (256 - wm)) >> 8;
-          b = (b * wm + bb * (256 - wm)) >> 8;
-        }
-        const mu = sz >> 6;
-        const ld = LD[mu];
-        r = (r * ld) >> 8;
-        g = (g * ld) >> 8;
-        b = (b * ld) >> 8;
-        // the haze over the limb, lit where the Sun reaches it
-        const hz = HZ[mu];
-        if (hz > 0) {
-          const hl = sp + 260;
-          if (hl > 0) {
-            const q = ((hl > 2000 ? 2000 : hl) * hz) >> 11;
-            r += (q * 120) >> 8;
-            g += (q * 150) >> 8;
-            b += (q * 200) >> 8;
-          }
+          st.GB[p] = (ASN[(Z >> 3) + 512] + 1024) >> 2;
+          st.GL[p] = atan2q(Y >> 3, X >> 3);
         }
       } else {
         const k = (d2 - 16777216) >> 14;
+        st.GM[p] = 255;
+        st.GB[p] = k < 160 ? k : 160;
         if (k < 160) {
-          // the glow just past the limb, lit where the Sun reaches the limb below it
           const Y = (sy * sL) >> 14;
-          const Z = (sy * cL) >> 14;
-          const sp = (sx * s0 + Y * s1 + Z * s2) >> 14;
-          const hl = sp + 200;
-          if (hl > 0) {
-            const q = ((hl > 2000 ? 2000 : hl) * GL[k]) >> 11;
-            r = (q * 110) >> 8;
-            g = (q * 140) >> 8;
-            b = (q * 200) >> 8;
-          }
+          st.GU[p] = (sx * ca0 + Y * sa0) >> 14;
+          st.GZ[p] = (sy * cL) >> 14;
         }
       }
-      display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
     }
   }
 }
