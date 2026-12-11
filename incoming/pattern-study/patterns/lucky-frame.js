@@ -9,14 +9,14 @@
 // Round:   409
 // ===============================
 // @matrix 64x128
-// @knobs Seeing=-1..1, Pair=0..3, Aperture=-1..1, Zenith=0..1
+// @knobs Seeing=-1..1, Pair=0..2.5, Aperture=-1..1, Zenith=0..1
 //
 // Knob 1: Seeing. How rough the air is, as the Fried length r0 in pupil samples: 16 at -1, 5 at the opening 0 and 2 at 1. At -1 each star is a dancing Airy disc with its first ring broken now and then; at 0 a bright core in a ring of a dozen speckles; at 1 a boiling cloud with no core at all.
-// Knob 2: Pair. How far apart the two stars stand: together at 0, 22 LEDs at 1, where every speckle of the gold star has a blue twin inside the same cloud, 44 at the opening 2, where the two clouds touch, and 66 at 3, two separate clouds.
+// Knob 2: Pair. How far apart the two stars stand: together at 0, 22 LEDs at 1, where every speckle of the gold star has a blue twin inside the same cloud, 44 at the opening 2, where the two clouds touch, and 55 at 2.5, two separate clouds that still keep their cores on the panel when the turning field lays the pair flat.
 // Knob 3: Aperture. The telescope's diameter in pupil samples at a fixed air: 12 at -1, 21 at the opening 0 and 30 at 1. A small mirror sees a few large speckles that move as one blob; a large one sees the same cloud cut into many small grains, each about 85/D LEDs wide.
 // Knob 4: Zenith. How far down the sky the pair is, from overhead at 0 to 75 degrees at 1. Lower down the air spreads each speckle into a short vertical spectrum, blue up and red down, the seeing coarsens as the air gets thicker, and the blue end dims first.
 //
-// The picture. A pair of stars on a black sky, the line between them swinging slowly about the vertical on two clocks (215 and 358 s) as the field turns in the camera. Each star is the same image, the squared Fourier transform of the pupil field, placed at the star, a pixel of it 4/3 LED in green and scaled by wavelength (red 1.09, blue 0.92 times the green), and weighted by the star's colour, so every speckle has a red outside and a blue inside.
+// The picture. A pair of stars on a black sky, the line between them turning once in 358 s. The camera sits on an alt-azimuth telescope with no derotator, so the sky turns in the frame while the spider's spikes, which belong to the telescope, stay on the diagonals and the spectra stay upright. The real turn is this fast only for a star passing close to the zenith. Each star is the same image, the squared Fourier transform of the pupil field, placed at the star, a pixel of it 4/3 LED in green and scaled by wavelength (red 1.09, blue 0.92 times the green), and weighted by the star's colour, so every speckle has a red outside and a blue inside.
 //
 // The air. Two layers of one Kolmogorov phase screen, 128 by 128 samples and periodic, made once from random Fourier coefficients: a slow ground layer at 1.8 samples a second and a fast jet layer at 7.5, each blowing a way of its own that turns slowly (100 and 187 s). The roughness breathes on two clocks (53 and 139 s). A lucky spell comes every 12 to 38 s: the air goes still over 0.6 s, holds for 1.2 to 2.6 s and roughens again over 0.9 s. A gust comes every 50 to 110 s and roughens the jet layer for 5 to 9 s.
 //
@@ -292,7 +292,7 @@ function newState() {
     // knobs, quantised to 1/4096
     k1: 0, k2: 8192, k3: 0, k4: 246,
     // 32-bit clocks
-    cS1: 0x2b3c4d5e, cS2: 0x71a2b3c4, cP1: 0x0f1e2d3c, cP2: 0x5a6b7c8d, cA: 0x13579bdf, cB: 0x2468ace0,
+    cS1: 0x2b3c4d5e, cS2: 0x71a2b3c4, cR: 0x0e400000, cA: 0x13579bdf, cB: 0x2468ace0,
     // wind positions, 2^32 a screen
     ax: 0, ay: 0x40000000, bx: 0x9e3779b9, by: 0x7f4a7c15,
     // lucky spell: 0 waiting, 1 calming, 2 still, 3 roughening
@@ -374,7 +374,7 @@ export function update(dt, input, params) {
   const st = ensure(params);
   const kv = (input && input.knobValues) || [0, 2, 0, 0.06];
   st.k1 = clampq(Math.floor(kv[0] * 4096 + 0.5), -4096, 4096);
-  st.k2 = clampq(Math.floor(kv[1] * 4096 + 0.5), 0, 12288);
+  st.k2 = clampq(Math.floor(kv[1] * 4096 + 0.5), 0, 10240);
   st.k3 = clampq(Math.floor(kv[2] * 4096 + 0.5), -4096, 4096);
   st.k4 = clampq(Math.floor(kv[3] * 4096 + 0.5), 0, 4096);
   // aperture: 12 to 30 samples, 21 at the opening, Q8
@@ -388,8 +388,7 @@ export function update(dt, input, params) {
   us = us < 0 ? 0 : us > 200000 ? 200000 : us;
   st.cS1 = (st.cS1 + Math.imul(us, 81)) >>> 0;
   st.cS2 = (st.cS2 + Math.imul(us, 31)) >>> 0;
-  st.cP1 = (st.cP1 + Math.imul(us, 20)) >>> 0;
-  st.cP2 = (st.cP2 + Math.imul(us, 12)) >>> 0;
+  st.cR = (st.cR + Math.imul(us, 12)) >>> 0;
   st.cA = (st.cA + Math.imul(us, 43)) >>> 0;
   st.cB = (st.cB + Math.imul(us, 23)) >>> 0;
 
@@ -467,9 +466,9 @@ export function draw(display, params) {
   const gB = (g * (181 + ((gust * 120) >> 8))) >> 8;
 
   // where the stars stand: the pair's midpoint at the middle of the panel, the
-  // line between them swinging slowly about the vertical
+  // line between them turning once in 358 s with the field
   const sep = (st.k2 * 22) >> 4; // Q8 LEDs
-  const pa = (((70 * SIN[st.cP1 >>> 22]) >> 14) + ((40 * SIN[st.cP2 >>> 22]) >> 14)) & 1023;
+  const pa = st.cR >>> 22;
   const dx = (sep * SIN[pa]) >> 15, dy = (sep * SIN[(pa + 256) & 1023]) >> 15;
   const sx0 = 32 * 256 - dx, sx1 = 32 * 256 + dx, sy0 = 64 * 256 - dy, sy1 = 64 * 256 + dy;
   // the image columns some LED of the panel samples, for either star in any

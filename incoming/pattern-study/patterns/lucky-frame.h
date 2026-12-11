@@ -82,7 +82,7 @@ int spanLo[N], spanHi[N];
 int WLO[N], WHI[N];
 int32_t MZ = 0;
 int k1 = 0, k2 = 8192, k3 = 0, k4 = 246;
-uint32_t cS1 = 0x2b3c4d5eu, cS2 = 0x71a2b3c4u, cP1 = 0x0f1e2d3cu, cP2 = 0x5a6b7c8du, cA = 0x13579bdfu, cB = 0x2468ace0u;
+uint32_t cS1 = 0x2b3c4d5eu, cS2 = 0x71a2b3c4u, cR = 0x0e400000u, cA = 0x13579bdfu, cB = 0x2468ace0u;
 uint32_t ax = 0, ay = 0x40000000u, bx = 0x9e3779b9u, by = 0x7f4a7c15u;
 int lk = 0, gu = 0;
 int32_t lkT = 6000000, guT = 40000000, guLen = 0;
@@ -323,6 +323,20 @@ inline int sample(const int32_t* S, int xq, int yq) {
 }
 
 void setup() {
+  cS1 = 0x2b3c4d5eu;
+  cS2 = 0x71a2b3c4u;
+  cR = 0x0e400000u;
+  cA = 0x13579bdfu;
+  cB = 0x2468ace0u;
+  ax = 0;
+  ay = 0x40000000u;
+  bx = 0x9e3779b9u;
+  by = 0x7f4a7c15u;
+  lk = 0;
+  lkT = 6000000;
+  gu = 0;
+  guT = 40000000;
+  guLen = 0;
   for (int i = 0; i < 1024; i++) {
     const int j = i & 255, q = i >> 8;
     const int v = (q & 1) ? sinQuarter(256 - j) : sinQuarter(j);
@@ -382,11 +396,11 @@ void setup() {
 
 void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 0, &seeingK, -1.0f, 1.0f, 2.0f / 48.0f);
-  PFParams::apply(input, 1, &pairK, 0.0f, 3.0f, 3.0f / 48.0f);
+  PFParams::apply(input, 1, &pairK, 0.0f, 2.5f, 2.5f / 48.0f);
   PFParams::apply(input, 2, &apertureK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &zenithK, 0.0f, 1.0f, 1.0f / 48.0f);
   k1 = clampq(PFMath::ifloor(seeingK * 4096.0f + 0.5f), -4096, 4096);
-  k2 = clampq(PFMath::ifloor(pairK * 4096.0f + 0.5f), 0, 12288);
+  k2 = clampq(PFMath::ifloor(pairK * 4096.0f + 0.5f), 0, 10240);
   k3 = clampq(PFMath::ifloor(apertureK * 4096.0f + 0.5f), -4096, 4096);
   k4 = clampq(PFMath::ifloor(zenithK * 4096.0f + 0.5f), 0, 4096);
   const int dq = 21 * 256 + ((k3 * 9) >> 4);
@@ -399,8 +413,7 @@ void update(float dt, const InputFrame& input) {
   us = us < 0 ? 0 : us > 200000 ? 200000 : us;
   cS1 += (uint32_t)(us * 81);
   cS2 += (uint32_t)(us * 31);
-  cP1 += (uint32_t)(us * 20);
-  cP2 += (uint32_t)(us * 12);
+  cR += (uint32_t)(us * 12);
   cA += (uint32_t)(us * 43);
   cB += (uint32_t)(us * 23);
 
@@ -459,7 +472,7 @@ void draw() {
   const int gB = (g * (181 + ((gust * 120) >> 8))) >> 8;
 
   const int sep = (k2 * 22) >> 4;
-  const int pa = (((70 * SIN[cP1 >> 22]) >> 14) + ((40 * SIN[cP2 >> 22]) >> 14)) & 1023;
+  const int pa = (int)(cR >> 22);
   const int dx = (sep * SIN[pa]) >> 15, dy = (sep * SIN[(pa + 256) & 1023]) >> 15;
   const int sx0 = 32 * 256 - dx, sx1 = 32 * 256 + dx, sy0 = 64 * 256 - dy, sy1 = 64 * 256 + dy;
   int ul = 63, ur = 0;
