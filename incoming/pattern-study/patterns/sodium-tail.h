@@ -43,7 +43,7 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 constexpr int W = FRAME_W;
 constexpr int H = FRAME_H;
-constexpr int NP = 4096;       // atoms
+constexpr int NP = 5120;       // atoms
 constexpr int RR8 = 102400;    // the planet's radius squared, 20 LEDs, in Q8
 constexpr int VESC = 259890;   // the escape speed, 15.5 LEDs a second, in Q24 of an LED a millisecond
 constexpr int R12 = 83149;     // where atoms start: 20.3 LEDs from the centre, in Q12
@@ -61,8 +61,6 @@ float meteorK = 0.06f;
 static int16_t SIN[1024];  // Q14, 1024 steps a turn
 static int16_t ATN[513];
 static int16_t FR[256];
-static uint8_t TONE[1024];
-static uint32_t RAMP[256];
 static const uint8_t FRMID[127] = {
     255, 255, 255, 255, 255, 254, 254, 254, 253, 253, 252, 252, 251, 250, 249, 248, 247, 246, 244, 243, 241, 239, 236,
     234, 231, 228, 225, 221, 218, 213, 209, 204, 199, 194, 188, 182, 176, 170, 163, 156, 149, 141, 134, 126, 118, 110,
@@ -87,6 +85,7 @@ static int16_t* SQ1 = nullptr;   // 1024
 static int16_t* ZT = nullptr;    // 1601
 static int16_t* COV = nullptr;   // 641
 static int16_t* IRH = nullptr;   // 257
+static uint32_t* COL = nullptr;  // 1024, the glow straight to its colour
 static int32_t *px = nullptr, *py = nullptr, *pz = nullptr, *vx = nullptr, *vy = nullptr, *vz = nullptr;
 static uint16_t* life = nullptr;
 static uint16_t* freel = nullptr;
@@ -206,9 +205,11 @@ static void buildTables() {
     if (rho < 820) rho = 820;
     IRH[i] = (int16_t)(16777216 / rho);
   }
-  for (int i = 0; i < 1024; i++) TONE[i] = (uint8_t)((255 * i) / (i + 30));
-  TONE[1] = 0;  // a red of 17, which the panel does not light
   {
+    uint8_t TONE[1024];
+    uint32_t RAMP[256];
+    for (int i = 0; i < 1024; i++) TONE[i] = (uint8_t)((255 * i) / (i + 22));
+    TONE[1] = 0;  // a red of 24, which the panel hardly lights
     static const int st[6] = {0, 24, 70, 130, 200, 255};
     static const int cr[6] = {0, 52, 150, 236, 255, 255};
     static const int cg[6] = {0, 6, 40, 118, 196, 232};
@@ -223,6 +224,7 @@ static void buildTables() {
       }
     }
     RAMP[255] = 255u | (232u << 8) | (140u << 16);
+    for (int i = 0; i < 1024; i++) COL[i] = TONE[i] > 0 ? RAMP[TONE[i]] : 0u;
   }
 }
 
@@ -379,16 +381,13 @@ static int accT = 0, accF = 0, accN = 0, accS = 0;
 static int imx[4], imy[4], imz[4], imn[4];
 static uint32_t nextI = 0u, inn = 0u;
 static uint32_t cmeT = 0u, nextC = 0u, cn = 0u;
-static int cmeOn = 0, cme = 0;
-static int sa = 0, ca = 0, al = 0, cx4 = 512, cy4 = 1504, vp4 = 40, wind = 256;
+static int cmeOn = 0, cme = 0, cmeK = 0;
+static int sa = 0, ca = 0, al = 0, cx4 = 512, cy4 = 1504, vp4 = 40, wind = 256, imf = 0, pdyn = 256;
 static uint32_t spin = 0u;
 static int par = 0;
 static int hms[3] = {0, 0, 0};
 static int32_t GROW[2][W];
 static int GROWJ[2] = {-1, -1};
-
-// a slow sine with a period in ms of 2^32 / k and a phase n (Q14)
-static inline int drift(uint32_t t, uint32_t k, uint32_t n) { return SIN[((k * t + n) >> 22) & 1023u]; }
 
 // a smooth wander between hashed values every p ms, 0..255
 static int wander(uint32_t t, uint32_t p, int id) {
@@ -446,7 +445,7 @@ static void emit(int ms) {
     const int sp = (VESC * (30 + (int)(rnd() % 86u))) >> 8;
     launch(ax, ay, az, sp, 5);
   }
-  accF += (((460 + ((wind * 140) >> 8)) * (256 + cme * 3)) >> 8) * ms;
+  accF += (((((300 + ((wind * 300) >> 8)) * (256 + cme * 2)) >> 8) * pdyn) >> 8) * ms;
   while (accF >= 1000) {
     accF -= 1000;
     const int ps = (int)(rnd() & 262143u);
@@ -458,8 +457,9 @@ static void emit(int ms) {
   const int lat = 45147 - (((k3s > 0 ? k3s : 0) * 11651) >> 12) - ((cme * 10194) >> 8);
   for (int h = 0; h < 2; h++) {
     const int fl = wander(tms, 5300u + (uint32_t)h * 1700u, 40 + h);
-    int rate = (((230 * wind) >> 8) * (90 + fl)) >> 8;
-    rate = (rate * (256 + cme * 3)) >> 8;
+    int rate = (((200 * wind) >> 8) * (90 + fl)) >> 8;
+    rate = (((rate * (256 + cme * 2)) >> 8) * pdyn) >> 8;
+    rate = (rate * (h == 0 ? 16384 + imf : 16384 - imf)) >> 14;
     int acc = (h == 0 ? accN : accS) + rate * ms;
     while (acc >= 1000) {
       acc -= 1000;
@@ -479,13 +479,13 @@ static void emit(int ms) {
   for (int m = 0; m < 4; m++) {
     int n = imn[m];
     if (n <= 0) continue;
-    int k = (ms * 64 + 299) / 300;
+    int k = (ms * 100 + 249) / 250;
     if (k > n) k = n;
     n -= k;
     imn[m] = n;
     for (int q = 0; q < k; q++) {
       const int sp = (VESC * (90 + (int)(rnd() % 150u))) >> 8;
-      launch(imx[m], imy[m], imz[m], sp, 12);
+      launch(imx[m], imy[m], imz[m], sp, 9);
     }
   }
 }
@@ -500,12 +500,12 @@ static void strike() {
       c = (int)(rnd() & 8191u) - 4096;
       q = a * a + b * b + c * c;
     } while (q >= 16777216 || q < 1048576);
-    if (c < 0 && (rnd() & 255u) < 128u) c = -c;
-    const int r = isqrt(q);
+    c = (c < 0 ? -c : c) + 3072;
+    const int r = isqrt(a * a + b * b + c * c);
     imx[m] = fdiv(a * 4096, r);
     imy[m] = fdiv(b * 4096, r);
     imz[m] = fdiv(c * 4096, r);
-    imn[m] = 64;
+    imn[m] = 40 + ((k4s * 60) >> 12);
     return;
   }
 }
@@ -595,7 +595,8 @@ static void advance(int ms, bool both) {
     const uint32_t h = hashv((int)cn, 61, seedv);
     cmeOn = 1;
     cmeT = t;
-    const int span = 50000 + (int)(h % 60000u);
+    cmeK = 96 + (int)((h >> 16) % 192u);
+    const int span = 25000 + (int)(h % 35000u);
     const int kp = k3s > 0 ? k3s : 0;
     const int kn = k3s < 0 ? -k3s : 0;
     nextC = t + (uint32_t)(span - (((span >> 4) * kp * 5) >> 11) + ((span * kn) >> 12));
@@ -611,13 +612,13 @@ static void advance(int ms, bool both) {
       env = (s * s) >> 8;
     }
   }
-  cme = env;
+  cme = (env * cmeK) >> 8;
   if ((int32_t)(t - nextI) >= 0) {
     inn++;
     strike();
     const uint32_t h = hashv((int)inn, 71, seedv);
     const int k4 = k4s;
-    const int rate = 90 + ((k4 * 4900) >> 12);
+    const int rate = 400 + ((k4 * 5600) >> 12);
     const int mean = 1000000 / rate;
     nextI = t + 1u + (uint32_t)((mean * EXPL[h & 63u]) / 256);
   }
@@ -635,14 +636,16 @@ static void advance(int ms, bool both) {
 static void frameSetup(uint32_t t) {
   const int k1q = k1s;
   int a = 80100 + (k1q < 0 ? (k1q * 43691) >> 12 : (k1q * 40050) >> 12);
-  a += (drift(t, 39404u, 0x31c00000u) * 2900) >> 14;
+  a += ((wander(t, 37000u, 81) - 128) * 2185) >> 7;
   sa = sinA(a);
   ca = cosA(a);
   al = a;
-  cx4 = 512 + ((drift(t, 51747u, 0x5a000000u) * 20) >> 14);
+  cx4 = 512 + (((wander(t, 29000u, 82) - 128) * 16) >> 7);
   const int lift = k1q > 0 ? (k1q * 416) >> 12 : 0;
-  cy4 = 1504 - lift + ((drift(t, 33818u, 0x1e800000u) * 24) >> 14);
-  vp4 = ((k2s * 40) >> 12) + ((drift(t, 60494u, 0x77000000u) * 3) >> 14) + ((drift(t, 24826u, 0x0c000000u) * 2) >> 14);
+  cy4 = 1504 - lift + (((wander(t, 43000u, 83) - 128) * 16) >> 7);
+  vp4 = ((k2s * 40) >> 12) + (((wander(t, 31000u, 84) - 128) * 8) >> 7);
+  imf = (wander(t, 23000u, 85) - 128) * 64;
+  pdyn = 192 + (wander(t, 11000u, 86) >> 1);
   const int k3q = k3s;
   wind = k3q < 0 ? 256 + ((k3q * 244) >> 12) : 256 + ((k3q * 194) >> 12);
   spin = ((17180u * t) >> 20) & 4095u;
@@ -654,7 +657,8 @@ void setup() {
     const size_t grids = (size_t)GW * GH * 4 * sizeof(int32_t);
     const size_t tabs32 = (size_t)(1024 + 3200 + MW * MH) * sizeof(int32_t);
     const size_t tabs16 = (size_t)(1024 + 1601 + 641 + 257 + 1) * sizeof(int16_t);
-    uint8_t* mem = (uint8_t*)PFMem::alloc(atoms + grids + tabs32 + tabs16);
+    const size_t cols = (size_t)1024 * sizeof(uint32_t);
+    uint8_t* mem = (uint8_t*)PFMem::alloc(atoms + grids + tabs32 + cols + tabs16);
     if (!mem) return;
     px = (int32_t*)mem;
     py = px + NP;
@@ -669,7 +673,8 @@ void setup() {
     gsq[1] = gsq[0] + GW * GH;
     gsq[2] = gsq[1] + GW * GH;
     ge = gsq[2] + GW * GH;
-    life = (uint16_t*)(ge + GW * GH);
+    COL = (uint32_t*)(ge + GW * GH);
+    life = (uint16_t*)(COL + 1024);
     freel = life + NP;
     SQ1 = (int16_t*)(freel + NP);
     ZT = SQ1 + 1024;
@@ -700,12 +705,14 @@ void setup() {
   for (int m = 0; m < 4; m++) imx[m] = imy[m] = imz[m] = imn[m] = 0;
   nextI = inn = 0u;
   cmeT = nextC = cn = 0u;
-  cmeOn = cme = 0;
+  cmeOn = cme = cmeK = 0;
   sa = ca = al = 0;
   cx4 = 512;
   cy4 = 1504;
   vp4 = 40;
   wind = 256;
+  imf = 0;
+  pdyn = 256;
   spin = 0u;
   par = 0;
   hms[0] = hms[1] = hms[2] = 0;
@@ -749,7 +756,7 @@ void update(float dt, const InputFrame& input) {
     advance(p < pre ? 56 : ms, p < pre);
     tms += (uint32_t)(p < pre ? 56 : ms);
   }
-  // the glow follows this frame's atoms over 150 ms
+  // the glow follows the atoms over 150 ms, so a fast one leaves a short streak along the tail
   int aq = (ms * 256) / 150;
   if (aq > 256 || pre > 0) aq = 256;
   for (int k = 0; k < GW * GH; k++) {
@@ -792,18 +799,22 @@ void draw() {
     const int32_t* rowB = glowRow(jb);
     const int dy = cy4 - (y * 16 + 8);
     const int dy2 = dy * dy;
+    if (dy2 >= 112896) {
+      for (int x = 0; x < W; x++) {
+        const int ti = (rowA[x] * wa + rowB[x] * wb) >> 16;
+        const uint32_t c = COL[ti > 1023 ? 1023 : ti];
+        if (c != 0u) PFCanvas::setPixel(x, y, (uint8_t)(c & 255u), (uint8_t)((c >> 8) & 255u), (uint8_t)(c >> 16));
+      }
+      continue;
+    }
     for (int x = 0; x < W; x++) {
       const int gv = rowA[x] * wa + rowB[x] * wb;
       int ti = gv >> 16;
       ti = ti > 1023 ? 1023 : ti;
-      const int tv = TONE[ti];
-      int r = 0, g = 0, b = 0;
-      if (tv > 0) {
-        const uint32_t c = RAMP[tv];
-        r = (int)(c & 255u);
-        g = (int)((c >> 8) & 255u);
-        b = (int)(c >> 16);
-      }
+      const uint32_t c = COL[ti];
+      int r = (int)(c & 255u);
+      int g = (int)((c >> 8) & 255u);
+      int b = (int)(c >> 16);
       const int dx = x * 16 + 8 - cx4;
       const int r2 = dx * dx + dy2;
       if (r2 < 112896) {

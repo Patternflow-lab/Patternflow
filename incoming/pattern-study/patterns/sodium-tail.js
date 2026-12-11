@@ -18,7 +18,7 @@
 
 const W = 64;
 const H = 128;
-const NP = 4096; // atoms
+const NP = 5120; // atoms
 const RR8 = 102400; // the planet's radius squared, 20 LEDs, in Q8
 const VESC = 259890; // the escape speed, 15.5 LEDs a second, in Q24 of an LED a millisecond
 const R12 = 83149; // where atoms start: 20.3 LEDs from the centre, in Q12
@@ -170,8 +170,8 @@ for (let i = 0; i <= 256; i++) {
 }
 // the glow, in quarters of one fully lit atom, to a level: a soft knee
 const TONE = new Int32Array(1024);
-for (let i = 0; i < 1024; i++) TONE[i] = Math.floor((255 * i) / (i + 30));
-TONE[1] = 0; // a red of 17, which the panel does not light
+for (let i = 0; i < 1024; i++) TONE[i] = Math.floor((255 * i) / (i + 22));
+TONE[1] = 0; // a red of 24, which the panel hardly lights
 // sodium light on the panel: deep red where it is faint, so the faint tail does not go brown, then
 // orange, then the yellow of the D line, a little paler at the core
 const RAMP = new Int32Array(256);
@@ -191,6 +191,9 @@ const RAMP = new Int32Array(256);
   }
   RAMP[255] = 255 | (232 << 8) | (140 << 16);
 })();
+// the two at once: the glow straight to its colour
+const COL = new Int32Array(1024);
+for (let i = 0; i < 1024; i++) COL[i] = TONE[i] > 0 ? RAMP[TONE[i]] : 0;
 
 // the ground: 128 columns of longitude by 64 rows of sin(latitude), one word a cell: albedo, tint
 // (128 is neutral, higher bluer), and the slope toward east and toward north in Q7
@@ -360,9 +363,9 @@ function newState() {
     imx: new Int32Array(4), imy: new Int32Array(4), imz: new Int32Array(4), imn: new Int32Array(4),
     nextI: 0, inn: 0,
     // the solar wind's gusts
-    cmeT: 0, cmeOn: 0, nextC: 0, cn: 0, cme: 0,
+    cmeT: 0, cmeOn: 0, cmeK: 0, nextC: 0, cn: 0, cme: 0,
     // per frame
-    sa: 0, ca: 0, al: 0, cx4: 512, cy4: 1504, vp4: 40, spin: 0, wind: 256,
+    sa: 0, ca: 0, al: 0, cx4: 512, cy4: 1504, vp4: 40, spin: 0, wind: 256, imf: 0, pdyn: 256,
     // the atoms step in three parts, by their number, one part a frame, each by the time since its last
     // step; each part leaves its glow on its own grid
     par: 0, hms: new Int32Array(3),
@@ -384,10 +387,6 @@ export function setup(params) {
   st.built = true;
 }
 
-// a slow sine with a period in ms of 2^32 / k and a phase n (Q14)
-function drift(t, k, n) {
-  return SIN[((Math.imul(k, t) + n) >>> 22) & 1023];
-}
 // a smooth wander between hashed values every p ms, 0..255
 function wander(st, t, p, id) {
   const g = Math.floor(t / p);
@@ -451,7 +450,7 @@ function emit(st, ms) {
   }
   // the faster atoms near the terminator, all the way round, which sunlight lifts off the ground and
   // sweeps over to the night side
-  st.accF += (((460 + ((wind * 140) >> 8)) * (256 + cme * 3)) >> 8) * ms;
+  st.accF += (((((300 + ((wind * 300) >> 8)) * (256 + cme * 2)) >> 8) * st.pdyn) >> 8) * ms;
   while (st.accF >= 1000) {
     st.accF -= 1000;
     const ps = (rnd() & 262143) >>> 0; // round the terminator
@@ -463,8 +462,9 @@ function emit(st, ms) {
   const lat = 45147 - ((st.k3s > 0 ? st.k3s : 0) * 11651 >> 12) - ((cme * 10194) >> 8); // 62 degrees, to 46
   for (let h = 0; h < 2; h++) {
     const fl = wander(st, st.tms, 5300 + h * 1700, 40 + h);
-    let rate = (((230 * wind) >> 8) * (90 + fl)) >> 8;
-    rate = (rate * (256 + cme * 3)) >> 8;
+    let rate = (((200 * wind) >> 8) * (90 + fl)) >> 8;
+    rate = (((rate * (256 + cme * 2)) >> 8) * st.pdyn) >> 8;
+    rate = (rate * (h === 0 ? 16384 + st.imf : 16384 - st.imf)) >> 14;
     let acc = (h === 0 ? st.accN : st.accS) + rate * ms;
     while (acc >= 1000) {
       acc -= 1000;
@@ -480,22 +480,22 @@ function emit(st, ms) {
     if (h === 0) st.accN = acc;
     else st.accS = acc;
   }
-  // the impacts: each throws 64 atoms over 300 ms, from where it struck
+  // the impacts: each throws 40 to 100 atoms, 100 in 250 ms, from where it struck
   for (let m = 0; m < 4; m++) {
     let n = st.imn[m];
     if (n <= 0) continue;
-    let k = (ms * 64 + 299) / 300 | 0;
+    let k = (ms * 100 + 249) / 250 | 0;
     if (k > n) k = n;
     n -= k;
     st.imn[m] = n;
-    for (let q = 0; q < k; q++) launch(st, st.imx[m], st.imy[m], st.imz[m], (VESC * (90 + (rnd() % 150))) >> 8, 12);
+    for (let q = 0; q < k; q++) launch(st, st.imx[m], st.imy[m], st.imz[m], (VESC * (90 + (rnd() % 150))) >> 8, 9);
   }
 }
 
 function strike(st) {
   for (let m = 0; m < 4; m++) {
     if (st.imn[m] > 0) continue;
-    // anywhere on the sphere, but the side heading along the orbit takes twice as many
+    // round the apex, the point of the dawn terminator heading along the orbit, which sweeps up the dust
     let a;
     let b;
     let c;
@@ -506,12 +506,12 @@ function strike(st) {
       c = (rnd() & 8191) - 4096;
       q = a * a + b * b + c * c;
     } while (q >= 16777216 || q < 1048576);
-    if (c < 0 && (rnd() & 255) < 128) c = -c;
-    const r = isqrt(q);
+    c = (c < 0 ? -c : c) + 3072;
+    const r = isqrt(a * a + b * b + c * c);
     st.imx[m] = Math.floor((a * 4096) / r);
     st.imy[m] = Math.floor((b * 4096) / r);
     st.imz[m] = Math.floor((c * 4096) / r);
-    st.imn[m] = 64;
+    st.imn[m] = 40 + ((st.k4s * 60) >> 12); // the more there are, the larger they come
     return;
   }
 }
@@ -617,7 +617,8 @@ function advance(st, ms, both) {
     const h = hash(st.cn, 61, st.seed);
     st.cmeOn = 1;
     st.cmeT = t;
-    const span = 50000 + (h % 60000);
+    st.cmeK = 96 + ((h >>> 16) % 192); // each gust its own strength
+    const span = 25000 + (h % 35000);
     const kp = st.k3s > 0 ? st.k3s : 0;
     const kn = st.k3s < 0 ? -st.k3s : 0;
     st.nextC = (t + span - (((span >> 4) * kp * 5) >> 11) + ((span * kn) >> 12)) >>> 0;
@@ -633,14 +634,14 @@ function advance(st, ms, both) {
       env = (s * s) >> 8;
     }
   }
-  st.cme = env;
+  st.cme = (env * st.cmeK) >> 8;
   // the meteoroids
   if (((t - st.nextI) | 0) >= 0) {
     st.inn++;
     strike(st);
     const h = hash(st.inn, 71, st.seed);
     const k4 = st.k4s; // 0..4096
-    const rate = 90 + ((k4 * 4900) >> 12); // strikes in a thousand seconds
+    const rate = 400 + ((k4 * 5600) >> 12); // strikes in a thousand seconds
     const mean = Math.floor(1000000 / rate);
     st.nextI = (t + 1 + Math.floor((mean * EXPL[h & 63]) / 256)) >>> 0;
   }
@@ -692,7 +693,7 @@ export function update(dt, input, params) {
     advance(st, p < pre ? 56 : ms, p < pre);
     st.tms = (st.tms + (p < pre ? 56 : ms)) >>> 0;
   }
-  // the glow follows this frame's atoms over 150 ms
+  // the glow follows the atoms over 150 ms, so a fast one leaves a short streak along the tail
   let aq = Math.floor((ms * 256) / 150);
   if (aq > 256 || pre > 0) aq = 256;
   const gs0 = st.gs[0];
@@ -707,19 +708,25 @@ export function update(dt, input, params) {
 }
 
 function frameSetup(st, t) {
-  // the camera round the planet: 110 degrees from the Sun at 0, 50 at -1, 165 at 1, and a slow sway
+  // the camera round the planet: 110 degrees from the Sun at 0, 50 at -1, 165 at 1, and a slow sway of up
+  // to 3 degrees that never comes back the same way
   const k1q = st.k1s;
   let al = 80100 + (k1q < 0 ? (k1q * 43691) >> 12 : (k1q * 40050) >> 12);
-  al += (drift(t, 39404, 0x31c00000) * 2900) >> 14; // +-4 degrees, 109 s
+  al += ((wander(st, t, 37000, 81) - 128) * 2185) >> 7;
   st.sa = sinA(al);
   st.ca = cosA(al);
   st.al = al;
-  // the frame: the planet low in the panel, rising toward the middle as the tail turns toward the camera
-  st.cx4 = 512 + ((drift(t, 51747, 0x5a000000) * 20) >> 14); // 83 s
+  // the frame: the planet low in the panel, rising toward the middle as the tail turns toward the camera,
+  // and wandering an LED either way
+  st.cx4 = 512 + (((wander(st, t, 29000, 82) - 128) * 16) >> 7);
   const lift = k1q > 0 ? (k1q * 416) >> 12 : 0;
-  st.cy4 = 1504 - lift + ((drift(t, 33818, 0x1e800000) * 24) >> 14); // 127 s
-  // Mercury's speed away from the Sun, in quarters of a km/s, wandering as it goes round
-  st.vp4 = ((st.k2s * 40) >> 12) + ((drift(t, 60494, 0x77000000) * 3) >> 14) + ((drift(t, 24826, 0x0c000000) * 2) >> 14);
+  st.cy4 = 1504 - lift + (((wander(st, t, 43000, 83) - 128) * 16) >> 7);
+  // Mercury's speed away from the Sun, in quarters of a km/s, wandering 2 km/s as it goes round
+  st.vp4 = ((st.k2s * 40) >> 12) + (((wander(st, t, 31000, 84) - 128) * 8) >> 7);
+  // which way the solar wind's field leans, north or south, which opens one cusp more than the other
+  st.imf = (wander(st, t, 23000, 85) - 128) * 64;
+  // and how hard it presses, never quite still: three quarters to five quarters
+  st.pdyn = 192 + (wander(st, t, 11000, 86) >> 1);
   // the solar wind on the cusps
   const k3q = st.k3s;
   st.wind = k3q < 0 ? 256 + ((k3q * 244) >> 12) : 256 + ((k3q * 194) >> 12);
@@ -766,20 +773,23 @@ export function draw(display, params) {
     const rowB = glowRow(ge, jb);
     const dy = cy4 - (y * 16 + 8);
     const dy2 = dy * dy;
+    if (dy2 >= 112896) {
+      // a row clear of the planet: the glow alone
+      for (let x = 0; x < W; x++) {
+        const ti = (rowA[x] * wa + rowB[x] * wb) >> 16;
+        const c = COL[ti > 1023 ? 1023 : ti];
+        if (c !== 0) display.setPixel(x, y, c & 255, (c >> 8) & 255, c >> 16);
+      }
+      continue;
+    }
     for (let x = 0; x < W; x++) {
       const gv = rowA[x] * wa + rowB[x] * wb;
       let ti = gv >> 16;
       ti = ti > 1023 ? 1023 : ti;
-      const tv = TONE[ti];
-      let r = 0;
-      let g = 0;
-      let b = 0;
-      if (tv > 0) {
-        const c = RAMP[tv];
-        r = c & 255;
-        g = (c >> 8) & 255;
-        b = c >> 16;
-      }
+      const c = COL[ti];
+      let r = c & 255;
+      let g = (c >> 8) & 255;
+      let b = c >> 16;
       const dx = x * 16 + 8 - cx4;
       const r2 = dx * dx + dy2;
       if (r2 < 112896) {
