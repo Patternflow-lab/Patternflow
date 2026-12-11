@@ -883,5 +883,6 @@
   "aureole": { "label": "먼지가 앞으로 흩은 빛", "color": "#7aa6dc" },
   "magmaocean": { "label": "마그마 바다", "color": "#ff6a1f" },
   "specular": { "label": "바다에 비친 해", "color": "#c9d4dc" },
+  "opposition": { "label": "충 효과", "color": "#efe6d2" },
   "seeing": { "label": "대기에 끓는 별상", "color": "#e9c46a" }
 }
