@@ -1,0 +1,948 @@
+// ===== Patternflow pattern =====
+// Title:   Cloudbow
+// Family:  cloudbow
+// Idea:    An ocean planet under a deck of low water cloud, seen whole from a probe with the Sun over its shoulder, where the glory's coloured rings sit round the probe's own antisolar point and the white cloudbow arcs round them both, fixed to the probe and the Sun while the cloud cells slide under them, open and close on their own clocks, swell the rings where the drops are small and pinch them where the drops are big, and now and then part to let the sea throw up the Sun's glint.
+// Author:  patternflow-lab
+// Date:    2026-12-11
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: the glory Venus Express's camera found on the cloud tops of Venus in July 2011, which told the size of the droplets there (from memory, not checked), and the glories and white cloudbows seen from aircraft over marine stratocumulus on Earth, with its open and closed cells; the planet is made up, an ocean world under water cloud; the glory as J0^2 + J2^2 of x sin(theta), the Bessel functions summed over the circle in integers, and the bows as Airy's integral (George Biddell Airy, 1838) squared with z = (theta_r - theta) (16 a^2 / h lambda^2)^(1/3), its values taken from the power series and written into the file, each averaged over seven drop sizes; the probe's view is an orthographic fisheye, so the disc stays the same size while the probe climbs and falls; original, pattern round 420
+// Round:   420
+// ===============================
+// @matrix 64x128
+// @knobs Droplet=-1..1, Distance=1.4..4, Cover=-1..1, Sun=10..60
+//
+// Knob 1: Droplet. The cloud drops' mean radius, 2.5 um at -1, 4 um at 0 where it opens, 16 um at 1. Small drops spread the glory into a few wide pale rings and make the bow a broad white fogbow pulled in toward the glory; big drops pinch the glory to a small bright knot with a halo, push the bow out to 40 degrees and lay faint pink and green supernumerary bands inside it.
+// Knob 2: Sun. How far the Sun stands from straight behind the probe, in degrees. At 2, where it opens, the glory sits near the middle of the disc and wanders as the probe's path swings; toward 50 it slides up and over the limb while the bow arc crosses the lower disc and the night side comes round the upper edge.
+// Knob 3: Cover. The cloud cells. At -1 they are open, a honeycomb of bright walls round dark holes where the sea shows and the glint comes through; at 0, where it opens, each cell opens and closes on its own clock; at 1 the deck is closed, bright cells with thin dark seams, and the rings run unbroken.
+// Knob 4: Altitude. How far out the probe is, 1.35 planet radii at -1, 2 at 0, 4 at 1. The disc stays the same size and the rings do not: close in, the cells are big and the whole bow fits on the disc as a ring round the glory; far out the cells are fine, the bow falls off the disc and the glory's rings spread wide.
+
+const W = 64;
+const H = 128;
+const CX = 512; // the disc's centre in sixteenths of an LED
+const CY = 1024;
+const RD = 29; // the disc's radius in LEDs
+const R16 = RD * 16;
+const RING = 2.5; // the haze past the limb, LEDs
+const TW = 256; // cloud maps: 1.40625 degrees a texel
+const TH = 128;
+const DW = 64; // the drop size map: 5.625 degrees a texel
+const DH = 32;
+const NCELL = 700;
+const NDCAP = 2900;
+const NRCAP = 600;
+
+// sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
+const SIN = new Int32Array(1024);
+for (let i = 0; i < 512; i++) {
+  const v = i * (512 - i);
+  const q = Math.floor((v * 262144) / (1310720 - 4 * v));
+  SIN[i] = q;
+  SIN[i + 512] = -q;
+}
+// the sine of an angle in 1/65536 of a turn, Q14
+function sin16(a) {
+  const i = (a >> 6) & 1023;
+  const f = a & 63;
+  const s0 = SIN[i];
+  const s1 = SIN[(i + 1) & 1023];
+  return s0 + (((s1 - s0) * f) >> 6);
+}
+function cos16(a) {
+  return sin16(a + 16384);
+}
+
+function isqrt(n) {
+  if (n <= 0) return 0;
+  let x = 1;
+  while (x * x <= n && x < 46341) x <<= 1;
+  let lo = x >> 1;
+  let hi = x;
+  while (hi - lo > 1) {
+    const m = (lo + hi) >> 1;
+    if (m * m <= n) lo = m;
+    else hi = m;
+  }
+  return lo;
+}
+
+function hash(x, y, s) {
+  let h = Math.imul(x, 0x27d4eb2d) ^ Math.imul(y, 0x165667b1) ^ Math.imul(s, 0x9e3779b1);
+  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+let rs = 1;
+const rnd = () => {
+  rs = (rs ^ (rs << 13)) >>> 0;
+  rs = (rs ^ (rs >>> 17)) >>> 0;
+  rs = (rs ^ (rs << 5)) >>> 0;
+  return rs;
+};
+const rnd32 = () => Math.floor(Math.random() * 4294967296);
+
+// the arcsine of a Q14 sine as an angle in 1/65536 of a turn, by bisecting the sine
+const ASN = new Int32Array(2049);
+for (let j = 0; j <= 2048; j++) {
+  const s = j * 16 - 16384;
+  let lo = -16384;
+  let hi = 16384;
+  while (hi - lo > 1) {
+    const m = (lo + hi) >> 1;
+    if (sin16(m) <= s) lo = m;
+    else hi = m;
+  }
+  ASN[j] = lo;
+}
+function asinq(s) {
+  let v = s + 16384;
+  if (v < 0) v = 0;
+  if (v > 32767) v = 32767;
+  const j = v >> 4;
+  const f = v & 15;
+  return ASN[j] + (((ASN[j + 1] - ASN[j]) * f) >> 4);
+}
+// the angle of a ratio q/1024 up to one, in 1/65536 of a turn
+const ATN = new Int32Array(1026);
+for (let q = 0; q <= 1025; q++) {
+  let lo = 0;
+  let hi = 8192;
+  while (hi - lo > 1) {
+    const m = (lo + hi) >> 1;
+    if (sin16(m) * 1024 <= q * cos16(m)) lo = m;
+    else hi = m;
+  }
+  ATN[q] = lo;
+}
+const NRCP = 2240;
+const RCP = new Int32Array(NRCP);
+for (let i = 1; i < NRCP; i++) RCP[i] = Math.floor(16777216 / i);
+// the angle of (x, y) in 1/65536 of a turn, x and y within +-17800
+function atan2q(y, x) {
+  const ax = x < 0 ? -x : x;
+  const ay = y < 0 ? -y : y;
+  if (ax === 0 && ay === 0) return 0;
+  let a;
+  if (ay <= ax) {
+    const r = (ay * RCP[(ax >> 3) + 1]) >> 11;
+    const q = r >> 6;
+    a = ATN[q] + (((ATN[q + 1] - ATN[q]) * (r & 63)) >> 6);
+  } else {
+    const r = (ax * RCP[(ay >> 3) + 1]) >> 11;
+    const q = r >> 6;
+    a = 16384 - ATN[q] - (((ATN[q + 1] - ATN[q]) * (r & 63)) >> 6);
+  }
+  if (x < 0) a = 32768 - a;
+  if (y < 0) a = 65536 - a;
+  return a & 65535;
+}
+// the square root of n (up to 2^31) by its top bits: sqrt(m) of a mantissa m in [2^14, 2^16) times 16
+const SQT = new Int32Array(768);
+for (let i = 0; i < 768; i++) SQT[i] = isqrt(((i + 256) * 64 + 32) * 256);
+function sqrtq(n) {
+  if (n <= 0) return 0;
+  const msb = 31 - Math.clz32(n);
+  const j = (msb - 14) >> 1;
+  const m = j >= 0 ? n >> (2 * j) : n << (-2 * j);
+  const r = SQT[(m >> 6) - 256];
+  return j >= 4 ? r << (j - 4) : r >> (4 - j);
+}
+
+// Airy's Ai(-z) for z from -4 to 16 in eighths, Q14, from its power series
+const AIRY = [
+  16, 20, 26, 33, 42, 54, 68, 86, 108, 135, 168, 209, 258, 317, 388, 472, 572, 690, 829, 989, 1176, 1389, 1633, 1908, 2217, 2560, 2938, 3351,
+  3796, 4271, 4770, 5289, 5817, 6345, 6860, 7349, 7794, 8179, 8483, 8688, 8775, 8724, 8520, 8151, 7606, 6884, 5988, 4929, 3726, 2407, 1009, -424,
+  -1840, -3185, -4399, -5424, -6206, -6699, -6865, -6684, -6153, -5286, -4122, -2718, -1151, 487, 2094, 3561, 4787, 5677, 6159, 6187, 5747, 4861,
+  3588, 2024, 291, -1466, -3094, -4446, -5393, -5838, -5728, -5064, -3900, -2343, -547, 1306, 3019, 4405, 5304, 5608, 5272, 4324, 2867, 1066, -864,
+  -2686, -4170, -5123, -5411, -4990, -3903, -2290, -363, 1614, 3363, 4631, 5228, 5059, 4139, 2597, 659, -1379, -3201, -4517, -5111, -4877, -3844,
+  -2176, -144, 1913, 3640, 4737, 5004, 4385, 2982, 1041, -1090, -3020, -4385, -4924, -4526, -3259, -1360, 805, 2810, 4253, 4839, 4440, 3129, 1170,
+  -1032, -3016, -4358, -4763, -4136, -2606, -501, 1714, 3544, 4572, 4558, 3497, 1626, -625, -2727, -4182, -4636, -3972, -2344,
+];
+
+// red, green and blue: 0.62, 0.54 and 0.46 um. x = 2 pi a / lambda at a = 4 um, times 32
+const XG = [1297, 1489, 1748];
+// the primary bow's radius round the antisolar point (42.2, 41.7, 41.1 degrees) and the secondary's (50.6, 51.5,
+// 52.7), in 1/65536 of a turn, and the Airy width (h lambda^2 / 16 a^2)^(1/3) at 4 um (11.7, 10.5, 9.4 degrees)
+const BR1 = [7687, 7594, 7477];
+const BR2 = [9217, 9384, 9596];
+const BW = [2121, 1918, 1704];
+// seven drop sizes from 0.8 to 1.2 of the mean, Q8, their weights, and their sizes to the 2/3, Q8
+const SZ = [205, 222, 239, 256, 273, 290, 307];
+const SZW = [1, 2, 3, 4, 3, 2, 1];
+const SZ23 = [221, 234, 245, 256, 267, 278, 289];
+const GN = 1024; // the glory by theta a / a0 in eighths of 1/65536 of a turn
+const BN = 1280; // the bows by (theta_r - theta)(a / a0)^(2/3) in 32nds from -8192
+const JN = 1600; // Bessel J0 and J2 by x in 32nds
+
+const SUNC = [255, 244, 226];
+const OCEANC = [6, 18, 44];
+const HAZEC = [40, 78, 170];
+const GLINTC = [255, 236, 196];
+const ICEC = [150, 166, 186];
+
+function newState() {
+  return {
+    built: false,
+    first: true,
+    tr: 0,
+    tms: 0,
+    k1s: 0,
+    k2s: 0,
+    k3s: 0,
+    k4s: 0,
+    frame: 0,
+    // the per-LED lists
+    nd: 0,
+    X0: new Int32Array(H),
+    X1: new Int32Array(H),
+    NB: new Int32Array(H),
+    UX: new Int32Array(NDCAP),
+    UY: new Int32Array(NDCAP),
+    Q2: new Int32Array(NDCAP),
+    MU: new Int32Array(NDCAP),
+    AL: new Int32Array(NDCAP),
+    nring: 0,
+    RX: new Int32Array(NRCAP),
+    RY: new Int32Array(NRCAP),
+    RC: new Int32Array(NRCAP),
+    RS: new Int32Array(NRCAP),
+    RH: new Int32Array(NRCAP),
+    // tables
+    CGT: new Int32Array(1026),
+    J0T: new Int32Array(JN + 2),
+    J2T: new Int32Array(JN + 2),
+    GT: new Int32Array(GN * 3 + 3),
+    BT: new Int32Array(BN * 3 + 3),
+    P23: new Int32Array(1025),
+    MN0: new Int32Array(257),
+    MN1: new Int32Array(257),
+    SSF: new Int32Array(33 * 33),
+    CF: new Int32Array(256),
+    GL: new Int32Array(257),
+    TT: new Int32Array(257 * 3),
+    PRF: new Int32Array(33 * 65),
+    PMEAN: new Int32Array(33),
+    HZR: new Int32Array(64),
+    IRS: new Int32Array(257),
+    LOD: new Int32Array(257),
+    LMB: new Int32Array(257),
+    // the cells
+    SXS: new Int32Array(NCELL),
+    SYS: new Int32Array(NCELL),
+    SZS: new Int32Array(NCELL),
+    CK: new Int32Array(NCELL),
+    CP: new Int32Array(NCELL),
+    TK: new Int32Array(NCELL),
+    OPEN: new Int32Array(NCELL),
+    CID: new Uint16Array(TW * TH),
+    EV: new Uint8Array(TW * TH),
+    TAU: new Uint8Array(TW * TH),
+    DMAP: new Uint8Array(DW * DH),
+    LL: new Int32Array(TH),
+    CA: new Int32Array(TH),
+    ICE: new Int32Array(TW),
+    // the view
+    sr: 8192,
+    ax: 0,
+    ay: 0,
+    az: 16384,
+    rot: 0,
+    rotAcc: 0,
+    drift: 0,
+    driftAcc: 0,
+    aBase: 256,
+    tauMean: 0,
+    lodOn: 0,
+  };
+}
+
+// The camera: x right, y down, z into the panel. The spin axis leans 24 degrees toward the probe and 14 degrees
+// clockwise; E1 and E2 span the equator, E2 toward the probe.
+const AXV = [0, 0, 0];
+const E1V = [0, 0, 0];
+const E2V = [0, 0, 0];
+{
+  const eps = 4369; // 24 degrees
+  const zet = -2549; // -14 degrees
+  const ce = cos16(eps);
+  const se = sin16(eps);
+  AXV[0] = (ce * sin16(zet)) >> 14;
+  AXV[1] = -((ce * cos16(zet)) >> 14);
+  AXV[2] = -se;
+  // E2: -z less its part along the axis, normalised: (-z) - (-z . A) A
+  const d = -AXV[2]; // (-z) . A
+  let ex = -((d * AXV[0]) >> 14);
+  let ey = -((d * AXV[1]) >> 14);
+  let ez = -16384 - ((d * AXV[2]) >> 14);
+  const n = isqrt(ex * ex + ey * ey + ez * ez);
+  E2V[0] = Math.floor((ex * 16384) / n);
+  E2V[1] = Math.floor((ey * 16384) / n);
+  E2V[2] = Math.floor((ez * 16384) / n);
+  // E1 = A x E2, so longitude grows toward the right of the disc
+  E1V[0] = (AXV[1] * E2V[2] - AXV[2] * E2V[1]) >> 14;
+  E1V[1] = (AXV[2] * E2V[0] - AXV[0] * E2V[2]) >> 14;
+  E1V[2] = (AXV[0] * E2V[1] - AXV[1] * E2V[0]) >> 14;
+}
+
+function buildTables(st) {
+  // sqrt(1 - x) by x in 1/1024, Q14
+  for (let i = 0; i <= 1025; i++) {
+    const v = 16384 - i * 16;
+    st.CGT[i] = v <= 0 ? 0 : isqrt(v * 16384);
+  }
+  // Bessel J0 and J2 by x in 32nds: (1/pi) times the integral over [0, pi] of cos(n t - x sin t), sixty-four midpoints
+  for (let i = 0; i <= JN + 1; i++) {
+    const xt = Math.floor((i * 333772) / 1024); // x in 1/65536 of a turn
+    let s0 = 0;
+    let s2 = 0;
+    for (let k = 0; k < 64; k++) {
+      const tk = (2 * k + 1) * 256;
+      const xs = ((xt >> 3) * sin16(tk)) >> 11;
+      s0 += cos16(xs);
+      s2 += cos16(2 * tk - xs);
+    }
+    st.J0T[i] = s0 >> 6;
+    st.J2T[i] = s2 >> 6;
+  }
+  // the glory: the square root of J0^2 + J2^2 of x sin(theta), over the seven sizes, by theta a / a0; the rings fade
+  // out past the eighteenth radian of x
+  for (let j = 0; j <= GN; j++) {
+    const sn = sin16(j * 8 + 4);
+    for (let c = 0; c < 3; c++) {
+      let acc = 0;
+      for (let s = 0; s < 7; s++) {
+        const xi = (((XG[c] * SZ[s]) >> 4) * sn) >> 14; // x in 512ths
+        let idx = xi >> 4;
+        const f = xi & 15;
+        if (idx > JN) idx = JN;
+        const j0 = st.J0T[idx] + (((st.J0T[idx + 1] - st.J0T[idx]) * f) >> 4);
+        const j2 = st.J2T[idx] + (((st.J2T[idx + 1] - st.J2T[idx]) * f) >> 4);
+        acc += (((j0 * j0) >> 14) + ((j2 * j2) >> 14)) * SZW[s];
+      }
+      const I = acc >> 4; // Q14
+      let v = isqrt(I << 14); // Q14
+      const xr = (XG[c] * sn) >> 14; // x in 32nds
+      if (xr > 576) {
+        const e = 256 - (((xr - 576) * 256) / 320 | 0);
+        v = e <= 0 ? 0 : (v * e) >> 8;
+      }
+      st.GT[j * 3 + c] = (v * 255) >> 14;
+    }
+  }
+  // the bows: Ai(-z)^2 over the seven sizes by v = (theta_r - theta)(a / a0)^(2/3), z = v / w, Q8 of the peak 0.2868
+  for (let k = 0; k <= BN; k++) {
+    const v = k * 32 - 8192;
+    for (let c = 0; c < 3; c++) {
+      let acc = 0;
+      for (let s = 0; s < 7; s++) {
+        const zq = Math.floor((v * SZ23[s]) / (2 * BW[c])); // z in 128ths
+        let ii = zq + 512; // from z = -4, in 128ths: the table's eighths in sixteenths
+        let a2;
+        if (ii < 0) a2 = 0;
+        else {
+          let i = ii >> 4;
+          const f = ii & 15;
+          if (i >= 160) {
+            // past z = 16 the squared tail averages 1 / (2 pi sqrt z)
+            a2 = 159;
+          } else {
+            const a = AIRY[i] + (((AIRY[i + 1] - AIRY[i]) * f) >> 4);
+            a2 = (a * a) >> 14;
+          }
+        }
+        acc += a2 * SZW[s];
+      }
+      const v2 = acc >> 4;
+      let o = Math.floor((v2 * 255) / 4699);
+      if (o > 255) o = 255;
+      st.BT[k * 3 + c] = o;
+    }
+  }
+  // (a / a0)^(2/3) by a / a0 in 1/256 up to 4, Q8: the cube root of the square
+  for (let i = 0; i <= 1024; i++) {
+    const sq = i * i * 256; // (a/a0)^2 in Q24
+    let lo = 0;
+    let hi = 1024;
+    while (hi - lo > 1) {
+      const m = (lo + hi) >> 1;
+      if (m * m * m <= sq) lo = m;
+      else hi = m;
+    }
+    st.P23[i] = lo;
+  }
+  // Minnaert's law with k = 0.75 for the deck seen whole: mu0^k mu^(k-1)
+  for (let i = 0; i <= 256; i++) {
+    const r2 = isqrt(i << 8);
+    const r4 = isqrt(r2 << 8);
+    st.MN0[i] = (r2 * r4) >> 8;
+    st.MN1[i] = r4 === 0 ? 400 : Math.floor(65536 / r4) > 400 ? 400 : Math.floor(65536 / r4);
+  }
+  // single scattering off a deep layer: mu0 / (mu0 + mu) by mu0 and mu in 1/32, Q8
+  for (let a = 0; a <= 32; a++) {
+    for (let b = 0; b <= 32; b++) st.SSF[a * 33 + b] = a + b === 0 ? 0 : Math.floor((256 * a) / (a + b));
+  }
+  // how much of the light a cloud of thickness tau (in 1/32) turns back: 1 - exp(-tau / 1.5), Q8
+  {
+    let e = 16777216;
+    for (let i = 0; i < 256; i++) {
+      st.CF[i] = 256 - (e >> 16);
+      // times exp(-1/48)
+      e -= (e >> 6) + (e >> 8) + (e >> 11);
+    }
+  }
+  // the glint: Cox and Munk's slope distribution, exp(-tan^2 theta_h / s^2) with s^2 = 0.02, by 1 - cos theta_h in
+  // 1/4096 (up to 1/16), Q8
+  for (let k = 0; k <= 256; k++) {
+    // tan^2 ~ 2 (1 - c) / c^2 ~ 2 (1 - c) for c near 1; x = 2 (k / 4096) / 0.02 = k / 40.96
+    const x40 = Math.floor((k * 1000) / 1024); // x in fortieths
+    let e = 16777216;
+    for (let i = 0; i < x40 && e > 0; i++) e -= (e >> 6) + (e >> 7) + (e >> 10) + (e >> 12);
+    st.GL[k] = e >> 16;
+  }
+  // the sunlight near the terminator, reddened by its long path: by mu0 in 1/256, Q8 per channel
+  for (let i = 0; i <= 256; i++) {
+    const t = i > 64 ? 256 : i * 4;
+    st.TT[i * 3] = 256;
+    st.TT[i * 3 + 1] = 150 + ((106 * t) >> 8);
+    st.TT[i * 3 + 2] = 92 + ((164 * t) >> 8);
+  }
+  // a cell's cloud by its openness (0 closed to 256 open, in 1/32) and the radial place e in it (0 at the seed, 1 at
+  // the wall, in 1/64). Closed cells are domed and full, with a dark seam along the wall; open ones are a bright wall
+  // round a hole that widens to 0.62 of the way out
+  for (let o = 0; o <= 32; o++) {
+    const hole = ((o * 200) >> 5) - 41; // the hole's edge in 1/256 of e
+    const seam = 120 + (((32 - o) * 104) >> 5); // how deep the seam goes, in 1/256
+    let sum = 0;
+    for (let e = 0; e <= 64; e++) {
+      const ev = e * 4;
+      // up from the hole's edge over 40/256
+      let lit = ev - hole + 6;
+      lit = lit <= 0 ? 0 : lit >= 42 ? 256 : (lit * 256) / 42 | 0;
+      lit = (lit * lit * (768 - 2 * lit)) >> 16; // smoothstep
+      // the seam over the last 52/256
+      let sm = ev - 204;
+      sm = sm <= 0 ? 0 : sm >= 52 ? 256 : (sm * 256) / 52 | 0;
+      sm = (sm * sm * (768 - 2 * sm)) >> 16;
+      const dark = (sm * seam) >> 8;
+      // the dome: thinner toward the wall while the cell is closed
+      const dome = 256 - ((((ev * ev) >> 8) * ((32 - o) * 46 >> 5)) >> 8);
+      const v = (((lit * (256 - dark)) >> 8) * dome) >> 8;
+      st.PRF[o * 65 + e] = v;
+      sum += v * (2 * e + 1); // area weight: the ring at e has area ~ e
+    }
+    st.PMEAN[o] = Math.floor(sum / 4225);
+  }
+  // the haze past the limb by height in 1/16 LED: exp(-h / 0.7 LED), Q8
+  {
+    let e = 16777216;
+    for (let i = 0; i < 64; i++) {
+      st.HZR[i] = e >> 16;
+      e -= (e >> 4) + (e >> 6) + (e >> 9); // times exp(-1/11)
+    }
+  }
+  // 1 / |a + v| by |a - v|^2 in 1/64 (|a + v|^2 = 4 - |a - v|^2), Q14
+  for (let i = 0; i <= 256; i++) {
+    const q = isqrt((256 - i) * 256); // 16 sqrt(256 - i)
+    st.IRS[i] = q === 0 ? 65535 : Math.min(65535, Math.floor(2097152 / q));
+  }
+  // the deck darkens toward the limb, 0.4 + 0.6 sqrt(mu), Q8
+  for (let i = 0; i <= 256; i++) st.LMB[i] = 102 + ((154 * isqrt(i << 8)) >> 8);
+  // at grazing angles a LED sees many cells: blend toward the deck's mean, by mu in 1/256, Q8
+  for (let i = 0; i <= 256; i++) {
+    let v = 110 - i;
+    v = v <= 0 ? 0 : v >= 80 ? 256 : (v * 256) / 80 | 0;
+    st.LOD[i] = v;
+  }
+}
+
+// the cells: seeds spread over the sphere by a jittered golden spiral, each with its own clock and thickness
+function buildCells(st) {
+  for (let k = 0; k < NCELL; k++) {
+    // z from 1 - (2k+1)/N, longitude k times the golden angle (0.381966 of a turn)
+    let z = 16384 - Math.floor(((2 * k + 1) * 16384) / NCELL);
+    let lon = (Math.imul(k, 25033) + ((rnd() & 4095) - 2048)) & 65535;
+    z += ((rnd() & 1023) - 512) >> 1;
+    if (z > 16383) z = 16383;
+    if (z < -16383) z = -16383;
+    const r = isqrt(268435456 - z * z);
+    st.SXS[k] = (r * cos16(lon)) >> 14;
+    st.SYS[k] = (r * sin16(lon)) >> 14;
+    st.SZS[k] = z;
+    // periods from 26 to 71 seconds: the step per ms in 1/2^32 of a turn
+    const per = 26000 + (rnd() % 45000);
+    st.CK[k] = Math.floor(4294967296 / per) | 0;
+    st.CP[k] = rnd() & 65535;
+    st.TK[k] = 190 + (rnd() % 66);
+  }
+  // each texel's nearest and second-nearest seed, by splatting each seed over the texels near it
+  const n = TW * TH;
+  const B1 = new Int32Array(n).fill(-20000);
+  const B2 = new Int32Array(n).fill(-20000);
+  const CID = st.CID;
+  // the texel's direction: latitude by row, longitude by column
+  const PX = new Int32Array(n);
+  const PY = new Int32Array(n);
+  const PZ = new Int32Array(n);
+  for (let r = 0; r < TH; r++) {
+    const lat = r * 256 + 128 - 16384;
+    const cl = cos16(lat);
+    const sl = sin16(lat);
+    for (let c = 0; c < TW; c++) {
+      const lon = c * 256 + 128;
+      const i = r * TW + c;
+      PX[i] = (cl * cos16(lon)) >> 14;
+      PY[i] = (cl * sin16(lon)) >> 14;
+      PZ[i] = sl;
+    }
+  }
+  for (let k = 0; k < NCELL; k++) {
+    const sx = st.SXS[k];
+    const sy = st.SYS[k];
+    const sz = st.SZS[k];
+    const slat = asinq(sz);
+    const slon = atan2q(sy, sx);
+    // within 26 degrees (4733 of a turn): rows by latitude, columns by longitude over cos(lat)
+    const rr0 = Math.max(0, ((slat - 4733 + 16384) >> 8) - 1);
+    const rr1 = Math.min(TH - 1, ((slat + 4733 + 16384) >> 8) + 1);
+    for (let r = rr0; r <= rr1; r++) {
+      const lat = r * 256 + 128 - 16384;
+      const cl = cos16(lat);
+      let span;
+      if (cl < 2900) span = TW;
+      else span = Math.min(TW, Math.floor(302912 / cl) + 2);
+      const c0 = (slon >> 8) - span;
+      for (let dc = 0; dc <= 2 * span && dc < TW; dc++) {
+        const c = (c0 + dc) & (TW - 1);
+        const i = r * TW + c;
+        const d = (PX[i] * sx + PY[i] * sy + PZ[i] * sz) >> 14;
+        if (d > B1[i]) {
+          B2[i] = B1[i];
+          B1[i] = d;
+          CID[i] = k;
+        } else if (d > B2[i]) B2[i] = d;
+      }
+    }
+  }
+  // e = the angle to the nearest seed over the half-sum of the two angles: 0 at the seed, 1 on the wall. The
+  // angles from the dot products by 1 - d ~ angle^2 / 2: e = 2 sqrt(1 - d1) / (sqrt(1 - d1) + sqrt(1 - d2))
+  for (let i = 0; i < n; i++) {
+    if (B2[i] === -20000) B2[i] = B1[i] - 2000;
+    const a1 = isqrt((16384 - B1[i]) << 8);
+    const a2 = isqrt((16384 - B2[i]) << 8);
+    const s = a1 + a2;
+    let e = s === 0 ? 0 : Math.floor((a1 * 512) / s);
+    if (e > 255) e = 255;
+    st.EV[i] = e;
+  }
+  // the zones by latitude, an ocean world's circulation: a thick closed belt along the equator where the trades meet,
+  // open cells in the trades, closed decks under the subtropical highs, the storm belts mixed, and broken cloud over
+  // the polar ice. LL leans a row's cells open (+) or closed (-); CA is how much cloud the row holds, Q8
+  {
+    // by latitude, every 5.625 degrees from -90: lean, amount
+    const Z = [
+      [40, 150], [40, 150], [40, 150], [30, 160], [10, 200], [0, 235], [0, 240], [10, 235], [40, 215], [70, 200],
+      [-80, 225], [-90, 230], [-40, 215], [110, 190], [110, 200], [-130, 255], [-130, 255], [-130, 255], [110, 200],
+      [110, 190], [-40, 215], [-90, 230], [-80, 225], [70, 200], [40, 215], [10, 235], [0, 240], [0, 235], [10, 200],
+      [30, 160], [40, 150], [40, 150], [40, 150],
+    ];
+    for (let r = 0; r < TH; r++) {
+      const lq = r * 256 + 128; // from the south pole, in 1/65536 of a turn
+      const zi = (lq * 32) >> 15; // 32 steps of 5.625 degrees over 180
+      const f = ((lq * 32) & 32767) >> 7; // 0..255
+      const a = Z[zi];
+      const b = Z[zi + 1];
+      st.LL[r] = a[0] + (((b[0] - a[0]) * f) >> 8);
+      st.CA[r] = a[1] + (((b[1] - a[1]) * f) >> 8);
+    }
+  }
+  // the sea ice's edge by longitude: 67 degrees with two ragged waves, in 1/65536 of a turn
+  for (let c = 0; c < TW; c++) {
+    const lon = c * 256;
+    st.ICE[c] = 12197 + ((sin16(lon * 3 + 7000) * 364) >> 14) + ((sin16(lon * 7 + 1500) * 182) >> 14) + ((sin16(lon * 13) * 91) >> 14);
+  }
+  // the drops: two or three air masses, smaller drops where the air is dirtier. A smooth sum over the sphere, by
+  // texel, 0.65 to 1.45 of the mean, Q7
+  for (let r = 0; r < DH; r++) {
+    const lat = r * 1024 + 512 - 16384;
+    for (let c = 0; c < DW; c++) {
+      const lon = c * 1024 + 512;
+      const v =
+        sin16(lon + 9000 + (sin16(lat * 2) >> 2)) * 3 +
+        sin16(lon * 2 + lat * 3 + 21000) * 2 +
+        sin16(lat * 3 - 4000 + (sin16(lon) >> 1)) * 2;
+      // v in Q14 times up to 7
+      let m = 128 + ((v * 51) >> 17);
+      if (m < 83) m = 83;
+      if (m > 186) m = 186;
+      st.DMAP[r * DW + c] = m;
+    }
+  }
+}
+
+// the LEDs on the disc and in the haze ring past it, with what stays the same while the probe moves
+function buildLeds(st) {
+  let nd = 0;
+  let nr = 0;
+  const rin = R16 + 10; // LEDs up to 0.6 LED past the limb get the disc at part coverage
+  const rout = R16 + Math.floor(RING * 16);
+  for (let y = 0; y < H; y++) {
+    st.X0[y] = 1;
+    st.X1[y] = 0;
+    st.NB[y] = nd;
+    const py = y * 16 + 8 - CY;
+    for (let x = 0; x < W; x++) {
+      const px = x * 16 + 8 - CX;
+      const rr = px * px + py * py;
+      if (rr < rin * rin) {
+        if (st.X0[y] > st.X1[y]) st.X0[y] = x;
+        st.X1[y] = x;
+        let ux = Math.floor((px * 16384) / R16);
+        let uy = Math.floor((py * 16384) / R16);
+        let q2 = (ux * ux + uy * uy) >> 14;
+        // the part of the LED on the disc
+        const r = isqrt(rr);
+        let al = Math.floor(((R16 + 8 - r) * 256) / 16);
+        if (al > 256) al = 256;
+        if (al < 0) al = 0;
+        if (q2 > 16300) {
+          const sc = isqrt(Math.floor((16300 * 268435456) / (q2 === 0 ? 1 : q2)));
+          ux = (ux * sc) >> 14;
+          uy = (uy * sc) >> 14;
+          q2 = (ux * ux + uy * uy) >> 14;
+        }
+        st.UX[nd] = ux;
+        st.UY[nd] = uy;
+        st.Q2[nd] = q2;
+        st.MU[nd] = isqrt((16384 - q2) * 16384);
+        st.AL[nd] = al;
+        nd++;
+      }
+      if (rr >= (R16 - 8) * (R16 - 8) && rr < rout * rout) {
+        const r = isqrt(rr);
+        st.RX[nr] = x;
+        st.RY[nr] = y;
+        st.RC[nr] = Math.floor((px * 16384) / r);
+        st.RS[nr] = Math.floor((py * 16384) / r);
+        let h = r - R16 + 4;
+        st.RH[nr] = h < 0 ? 0 : h > 63 ? 63 : h;
+        nr++;
+      }
+    }
+  }
+  st.nd = nd;
+  st.nring = nr;
+}
+
+// the cloud map: each texel's thickness from its cell's openness. A quarter of the rows each frame
+function bakeTau(st, part) {
+  const CID = st.CID;
+  const EV = st.EV;
+  const TAU = st.TAU;
+  const OPEN = st.OPEN;
+  const TK = st.TK;
+  const PRF = st.PRF;
+  for (let r = part; r < TH; r += 4) {
+    let i = r * TW;
+    const ll = st.LL[r];
+    const ca = st.CA[r];
+    for (let c = 0; c < TW; c++, i++) {
+      const k = CID[i];
+      let o = OPEN[k] + ll;
+      if (o < 0) o = 0;
+      if (o > 256) o = 256;
+      const e = EV[i];
+      const o0 = o >> 3;
+      const fo = o & 7;
+      const e0 = e >> 2;
+      const p0 = PRF[o0 * 65 + e0];
+      const p1 = o0 < 32 ? PRF[(o0 + 1) * 65 + e0] : p0;
+      const p = p0 + (((p1 - p0) * fo) >> 3);
+      TAU[i] = (((p * TK[k]) >> 8) * ca) >> 8;
+    }
+  }
+}
+
+export function setup(params) {
+  const st = newState();
+  params.st = st;
+  rs = (rnd32() | 1) >>> 0;
+  for (let i = 0; i < 8; i++) rnd();
+  buildTables(st);
+  buildCells(st);
+  buildLeds(st);
+  st.built = true;
+}
+
+const wave = (k, t, a) => (SIN[(Math.imul(k, t) >>> 22) & 1023] * a) >> 14;
+
+export function update(dt, input, params) {
+  if (!params.st || !params.st.built) setup(params);
+  const st = params.st;
+  const kv = (input && input.knobValues) || [0, 2, 0, 0.06];
+  const k1 = kv[0] < -1 ? -1 : kv[0] > 1 ? 1 : kv[0];
+  const k2 = kv[1] < 1.4 ? 1.4 : kv[1] > 4 ? 4 : kv[1];
+  const k3 = kv[2] < -1 ? -1 : kv[2] > 1 ? 1 : kv[2];
+  const k4 = kv[3] < 10 ? 10 : kv[3] > 60 ? 60 : kv[3];
+  st.tr += Math.round(dt * 1e6);
+  let ms = Math.floor(st.tr / 1000);
+  if (ms > 250) ms = 250;
+  st.tr -= Math.floor(st.tr / 1000) * 1000;
+  st.tms = (st.tms + ms) | 0;
+  const t1 = Math.floor(k1 * 4096);
+  const t2 = Math.floor(k2 * 4096);
+  const t3 = Math.floor(k3 * 4096);
+  const t4 = Math.floor(k4 * 64);
+  if (st.first) {
+    st.first = false;
+    st.k1s = t1;
+    st.k2s = t2;
+    st.k3s = t3;
+    st.k4s = t4;
+    st.tms = 200000;
+    st.rotAcc = 0;
+  } else {
+    st.k1s += ((t1 - st.k1s) * ms / 300) | 0;
+    st.k2s += ((t2 - st.k2s) * ms / 300) | 0;
+    st.k3s += ((t3 - st.k3s) * ms / 300) | 0;
+    st.k4s += ((t4 - st.k4s) * ms / 300) | 0;
+  }
+  const t = st.tms;
+  // the drops: 2 um at -1, 5 at 0, 16 at 1, as a / 4 um in Q8
+  const q1 = st.k1s;
+  st.aBase = q1 < 0 ? 320 + ((q1 * 192) >> 12) : 320 + ((q1 * 704) >> 12);
+  // the probe's distance in planet radii, Q12: sin of the disc's half-angle R / D, Q14, with a slow sway of 4%
+  let sr = Math.floor(67108864 / st.k2s);
+  sr += (sr * wave(25718, t, 655)) >> 14;
+  if (sr > 12600) sr = 12600;
+  st.sr = sr;
+  // the Sun: the antisolar point's offset from the disc's middle, in 1/65536 of a turn, toward the upper left by the
+  // knob, and wandering on four slow waves as the probe's path swings
+  const base = (st.k4s * 182) >> 6; // degrees to turn units
+  const ox = -((base * 5604) >> 14) + wave(38009, t, 1092) + wave(91384, t, 364);
+  const oy = -((base * 15396) >> 14) + wave(48258, t, 910) + wave(28443, t, 546);
+  const al = isqrt(ox * ox + oy * oy); // the angle off the axis
+  const ps = al === 0 ? 0 : atan2q(oy, ox);
+  const sa = sin16(al);
+  st.ax = (sa * cos16(ps)) >> 14;
+  st.ay = (sa * sin16(ps)) >> 14;
+  st.az = cos16(al);
+  // the planet turns once in 260 seconds; the dirtier and cleaner air drifts east over it once in 900
+  st.rotAcc = (st.rotAcc + ms * 16519) >>> 0;
+  st.rot = (st.rotAcc >>> 16) & 65535;
+  st.driftAcc = (st.driftAcc + ms * 4772) >>> 0;
+  st.drift = (st.driftAcc >>> 16) & 65535;
+  // the cells: two slow waves of opening run over the planet, so open cells come in pockets that grow and close
+  // again, and each cell rides them on its own clock. Cover leans the whole deck open or closed
+  const q3 = st.k3s;
+  const lean = 128 - ((q3 * 150) >> 12);
+  const w1 = Math.imul(t, 28633) >>> 16; // one turn in 150 s
+  const w2 = Math.imul(t, 19661) >>> 16; // one turn in 218 s
+  let msum = 0;
+  for (let k = 0; k < NCELL; k++) {
+    const px = st.SXS[k];
+    const py = st.SYS[k];
+    const pz = st.SZS[k];
+    const d1 = (px * 9459 + py * 9459 + pz * 9459) >> 14; // toward (1, 1, 1)
+    const d2 = (px * 13377 - py * 7723 + pz * 5461) >> 14;
+    const reg = (sin16(d1 * 10 + w1) + sin16(d2 * 7 - w2 + 20000)) >> 1;
+    const ph = ((Math.imul(st.CK[k], t) >>> 16) + st.CP[k]) & 65535;
+    let o = lean + ((reg * 96) >> 14) + ((sin16(ph) * 44) >> 14);
+    if (o < 0) o = 0;
+    if (o > 256) o = 256;
+    st.OPEN[k] = o;
+    msum += (st.PMEAN[o >> 3] * st.TK[k]) >> 8;
+  }
+  st.tauMean = Math.floor(msum / NCELL);
+  if (st.frame === 0) for (let p = 0; p < 4; p++) bakeTau(st, p);
+  else bakeTau(st, st.frame & 3);
+  st.frame++;
+}
+
+export function draw(display, params) {
+  if (!params.st || !params.st.built) update(0, null, params);
+  const st = params.st;
+  const UX = st.UX;
+  const UY = st.UY;
+  const Q2 = st.Q2;
+  const MU = st.MU;
+  const AL = st.AL;
+  const CGT = st.CGT;
+  const GT = st.GT;
+  const BT = st.BT;
+  const P23 = st.P23;
+  const TAU = st.TAU;
+  const DMAP = st.DMAP;
+  const sr = st.sr;
+  const s2 = (sr * sr) >> 14;
+  const ax = st.ax;
+  const ay = st.ay;
+  const az = st.az;
+  const rot = st.rot;
+  const drift = st.drift;
+  const aBase = st.aBase;
+  const tauMean = st.tauMean;
+  for (let y = 0; y < H; y++) {
+    const x0 = st.X0[y];
+    const x1 = st.X1[y];
+    let i = st.NB[y];
+    for (let x = x0; x <= x1; x++, i++) {
+      const ux = UX[i];
+      const uy = UY[i];
+      const q2 = Q2[i];
+      const mu = MU[i];
+      // the view ray v and the normal n where it meets the planet
+      const cg = CGT[(q2 * s2) >> 18];
+      const k1 = cg - ((mu * sr) >> 14);
+      const nx = (ux * k1) >> 14;
+      const ny = (uy * k1) >> 14;
+      const nz = -((mu * cg + q2 * sr) >> 14);
+      const mu0 = -((nx * ax + ny * ay + nz * az) >> 14);
+      if (mu0 < -600) continue;
+      const vx = (ux * sr) >> 14;
+      const vy = (uy * sr) >> 14;
+      const dx = vx - ax;
+      const dy = vy - ay;
+      const dz = cg - az;
+      const dd = dx * dx + dy * dy + dz * dz; // |v - a|^2, Q28
+      // theta, the angle from the antisolar point, in 1/65536 of a turn
+      const th = 2 * asinq(sqrtq(dd) >> 1);
+      // where on the planet: latitude and longitude, then the cloud map
+      const sl = (nx * AXV[0] + ny * AXV[1] + nz * AXV[2]) >> 14;
+      const lat = asinq(sl);
+      const e1 = (nx * E1V[0] + ny * E1V[1] + nz * E1V[2]) >> 14;
+      const e2 = (nx * E2V[0] + ny * E2V[1] + nz * E2V[2]) >> 14;
+      const lon = atan2q(e1, e2);
+      let vq = ((lat + 16384) >> 0) - 128; // rows of 256
+      if (vq < 0) vq = 0;
+      if (vq > (TH - 1) * 256) vq = (TH - 1) * 256;
+      const r0 = vq >> 8;
+      const fr = vq & 255;
+      const r1 = r0 < TH - 1 ? r0 + 1 : r0;
+      const uq = (lon + rot - 128) & 65535;
+      const c0 = uq >> 8;
+      const fc = uq & 255;
+      const c1 = (c0 + 1) & (TW - 1);
+      const ta = TAU[r0 * TW + c0] * 256 + (TAU[r0 * TW + c1] - TAU[r0 * TW + c0]) * fc;
+      const tb = TAU[r1 * TW + c0] * 256 + (TAU[r1 * TW + c1] - TAU[r1 * TW + c0]) * fc;
+      let tau = (ta * 256 + (tb - ta) * fr) >> 16;
+      const mu8 = mu >> 6;
+      const lod = st.LOD[mu8];
+      if (lod > 0) tau += ((tauMean - tau) * lod) >> 8;
+      // the drops, on their own drifting map
+      let dvq = ((lat + 16384) >> 2) - 128;
+      if (dvq < 0) dvq = 0;
+      if (dvq > (DH - 1) * 256) dvq = (DH - 1) * 256;
+      const d0 = dvq >> 8;
+      const fdv = dvq & 255;
+      const d1 = d0 < DH - 1 ? d0 + 1 : d0;
+      const duq = (((lon + rot - drift) & 65535) >> 2) - 128 & 16383;
+      const e0 = duq >> 8;
+      const fdu = duq & 255;
+      const e1c = (e0 + 1) & (DW - 1);
+      const da = DMAP[d0 * DW + e0] * 256 + (DMAP[d0 * DW + e1c] - DMAP[d0 * DW + e0]) * fdu;
+      const db = DMAP[d1 * DW + e0] * 256 + (DMAP[d1 * DW + e1c] - DMAP[d1 * DW + e0]) * fdu;
+      const dm = (da * 256 + (db - da) * fdv) >> 16; // Q7
+      let aF = (aBase * dm) >> 7; // a / a0, Q8
+      if (aF > 1024) aF = 1024;
+      if (aF < 64) aF = 64;
+      // the light
+      const lit = mu0 < 0 ? 0 : mu0 >> 6; // Q8
+      const cf = st.CF[tau > 255 ? 255 : tau]; // the part the cloud turns back, Q8
+      const tt = (lit > 256 ? 256 : lit) * 3;
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      if (lit > 0) {
+        const ms = (st.MN0[lit > 256 ? 256 : lit] * st.MN1[mu8 > 256 ? 256 : mu8]) >> 8; // Q8
+        const ss = st.SSF[(lit >> 3) * 33 + (mu8 >> 3)]; // Q8
+        // the glory
+        let gr = 0;
+        let gg = 0;
+        let gb = 0;
+        const u = (th * aF) >> 8;
+        if (u < GN * 8) {
+          const gi = u >> 3;
+          const gf = u & 7;
+          const p = gi * 3;
+          gr = GT[p] + (((GT[p + 3] - GT[p]) * gf) >> 3);
+          gg = GT[p + 1] + (((GT[p + 4] - GT[p + 1]) * gf) >> 3);
+          gb = GT[p + 2] + (((GT[p + 5] - GT[p + 2]) * gf) >> 3);
+        }
+        // the primary and secondary bows
+        const P = P23[aF];
+        let br = 0;
+        let bg = 0;
+        let bb = 0;
+        for (let c = 0; c < 3; c++) {
+          let k = ((((BR1[c] - th) * P) >> 8) + 8192) >> 5;
+          let v1 = k < 0 ? 0 : BT[(k > BN ? BN : k) * 3 + c];
+          let k2 = (((((th - BR2[c]) * P) >> 8) * 171 >> 8) + 8192) >> 5;
+          let v2 = k2 < 0 ? 0 : BT[(k2 > BN ? BN : k2) * 3 + c];
+          const v = v1 + ((v2 * 108) >> 8);
+          if (c === 0) br = v;
+          else if (c === 1) bg = v;
+          else bb = v;
+        }
+        // cloud: the many-times-scattered light plus the once-scattered light with its rings. Small drops make a
+        // fainter bow
+        const lm = st.LMB[mu8 > 256 ? 256 : mu8];
+        const kb = 130 + (aF > 512 ? 100 : (aF * 100) >> 9);
+        const base = (((ms * 88) >> 8) + ((ss * 18) >> 8)) * lm >> 8;
+        const ssr = (ss * (((gr * 200) >> 8) + ((br * kb) >> 8))) >> 8;
+        const ssg = (ss * (((gg * 200) >> 8) + ((bg * kb) >> 8))) >> 8;
+        const ssb = (ss * (((gb * 200) >> 8) + ((bb * kb) >> 8))) >> 8;
+        const cr = (((base + ssr) * SUNC[0]) >> 8) * st.TT[tt] >> 8;
+        const cgc = (((base + ssg) * SUNC[1]) >> 8) * st.TT[tt + 1] >> 8;
+        const cb = (((base + ssb) * SUNC[2]) >> 8) * st.TT[tt + 2] >> 8;
+        // the sea under it with the Sun's glint off it, or the polar ice
+        const alat = lat < 0 ? -lat : lat;
+        let ice = alat - st.ICE[c0];
+        ice = ice <= 0 ? 0 : ice >= 273 ? 256 : (ice * 15) >> 4;
+        const nh = (((mu0 + mu) >> 1) * st.IRS[dd >> 22 > 256 ? 256 : dd >> 22]) >> 13;
+        const gk = (16384 - nh) >> 2;
+        const gl = ((gk < 0 ? 256 : gk > 256 ? 0 : st.GL[gk]) * (256 - ice)) >> 8;
+        const sea = 256 - cf;
+        const li = (lit * ice) >> 8;
+        const lo = lit - li;
+        const orr = ((OCEANC[0] * lo + ICEC[0] * li) >> 8) + ((GLINTC[0] * gl) >> 8);
+        const og = ((OCEANC[1] * lo + ICEC[1] * li) >> 8) + ((GLINTC[1] * gl) >> 8);
+        const ob = ((OCEANC[2] * lo + ICEC[2] * li) >> 8) + ((GLINTC[2] * gl) >> 8);
+        r = (cr * cf + orr * sea) >> 8;
+        g = (cgc * cf + og * sea) >> 8;
+        b = (cb * cf + ob * sea) >> 8;
+        // blue haze over it all, thicker toward the limb
+        const am = mu8 < 40 ? 256 : Math.floor(10240 / (mu8 + 1)) > 256 ? 256 : Math.floor(10240 / (mu8 + 1));
+        const hz = (lit * am) >> 9;
+        r += (HAZEC[0] * hz) >> 8;
+        g += (HAZEC[1] * hz) >> 8;
+        b += (HAZEC[2] * hz) >> 8;
+      }
+      const a = AL[i];
+      if (a < 256) {
+        r = (r * a) >> 8;
+        g = (g * a) >> 8;
+        b = (b * a) >> 8;
+      }
+      if (r > 0 || g > 0 || b > 0) display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
+    }
+  }
+  // the haze past the limb, where the Sun reaches it
+  const cr = CGT[s2 >> 4];
+  for (let n = 0; n < st.nring; n++) {
+    const nx = (cr * st.RC[n]) >> 14;
+    const ny = (cr * st.RS[n]) >> 14;
+    const m0 = -((nx * ax + ny * ay - sr * az) >> 14);
+    if (m0 <= -1500) continue;
+    let lt = m0 + 1500;
+    lt = lt > 6000 ? 256 : (lt * 256) / 6000 | 0;
+    const a = (st.HZR[st.RH[n]] * lt) >> 8;
+    const rr = (HAZEC[0] * a) >> 9;
+    const gg = (HAZEC[1] * a) >> 9;
+    const bb = (HAZEC[2] * a) >> 9;
+    if (rr > 0 || gg > 0 || bb > 0) {
+      const x = st.RX[n];
+      const y = st.RY[n];
+      display.setPixel(x, y, rr, gg, bb);
+    }
+  }
+}
