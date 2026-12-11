@@ -53,12 +53,12 @@ constexpr int TICK = 40;       // ms a step of the cells and the floes
 constexpr int E = 160;         // half the width of the ice edge, in Q12 of the warmth
 // how far each slow layer wanders. A frame 20 s from another should differ in many of them at once
 constexpr int LIB = 3277;      // the libration, 4.5 degrees (in 1/262144 of a turn)
-constexpr int CAM_A = 50;      // the probe's phase, about 9 degrees either way
-constexpr int CAM_B = 55;      // north or south of the line to the star, about 10
-constexpr int CAM_R = 55;      // the roll, about 10
-constexpr int CAM_Z = 32;      // the globe's size, 6% either way
-constexpr int CAM_X = 420;     // its place across, about 3 LEDs either way
-constexpr int CAM_Y = 128;     // and up and down, about 2.5
+constexpr int CAM_A = 40;      // the probe's phase, about 7 degrees either way
+constexpr int CAM_B = 44;      // north or south of the line to the star, about 8
+constexpr int CAM_R = 44;      // the roll, about 8
+constexpr int CAM_Z = 24;      // the globe's size, 4.7% either way
+constexpr int CAM_X = 330;     // its place across, about 2.2 LEDs either way, so the limb stays on the panel
+constexpr int CAM_Y = 102;     // and up and down, about 2
 constexpr int ACT_LO = 1024;   // the convection at its weakest, a quarter of the cells (Q12)
 constexpr int ACT_SPAN = 6144; // and up to 1.75 times them
 constexpr int OFF = 110;       // how far the cloud cluster wanders off the substellar point, up to 0.2 of the radius
@@ -372,7 +372,7 @@ static int fA = 0, mA = 0;
 // per frame, from update
 static int ax = 0, ay = 0, az = 0, bx = 0, by = 0, bz = 0, qx = 0, qy = 0, qz = 0;
 static int lx = 0, ly = 0, lz = 0, hx = 0, hy = 0, hz = 0;
-static int ir = 4443, cx8 = 256, cy8 = 496;
+static int ir = 4681, cx8 = 256, cy8 = 496;
 static int hzr = 0, hzg = 0, hzb = 0, fwd = 0, dens = 110;
 
 // the warmth at a place on the lit hemisphere (b east, c north, Q12), as the floes feel it
@@ -787,7 +787,7 @@ void update(float dt, const InputFrame& input) {
   rcz = 1923;
 
   // how near, and where the globe sits
-  int r8 = 236;
+  int r8 = 224;  // 28 LEDs: with the wander at its widest the limb is still half a LED inside the panel
   r8 = (r8 * (4096 + dz)) >> 12;
   ir = 1048576 / r8;
   cx8 = 256 + ((dcx * 14) >> 11);
@@ -878,7 +878,7 @@ void update(float dt, const InputFrame& input) {
       if (v <= 0) continue;
       const int e = r - rin;
       if (e < 600) v = (v * e) / 600;
-      v = (v * sfac) >> 9;
+      v = (v * sfac) >> 8;
       SMAP[o] = (uint8_t)(v > 255 ? 255 : v);
     }
   }

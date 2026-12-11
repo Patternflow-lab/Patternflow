@@ -26,12 +26,12 @@ const TICK = 40; // ms a step of the cells and the floes
 const E = 160; // half the width of the ice edge, in Q12 of the warmth
 // how far each slow layer wanders. A frame 20 s from another should differ in many of them at once
 const LIB = 3277; // the libration, 4.5 degrees (in 1/262144 of a turn)
-const CAM_A = 50; // the probe's phase, about 9 degrees either way
-const CAM_B = 55; // north or south of the line to the star, about 10
-const CAM_R = 55; // the roll, about 10
-const CAM_Z = 32; // the globe's size, 6% either way
-const CAM_X = 420; // its place across, about 3 LEDs either way
-const CAM_Y = 128; // and up and down, about 2.5
+const CAM_A = 40; // the probe's phase, about 7 degrees either way
+const CAM_B = 44; // north or south of the line to the star, about 8
+const CAM_R = 44; // the roll, about 8
+const CAM_Z = 24; // the globe's size, 4.7% either way
+const CAM_X = 330; // its place across, about 2.2 LEDs either way, so the limb stays on the panel
+const CAM_Y = 102; // and up and down, about 2
 const ACT_LO = 1024; // the convection at its weakest, a quarter of the cells (Q12)
 const ACT_SPAN = 6144; // and up to 1.75 times them
 const OFF = 110; // how far the cloud cluster wanders off the substellar point, up to 0.2 of the radius
@@ -379,7 +379,7 @@ function newState() {
     ax: 0, ay: 0, az: 0, bx: 0, by: 0, bz: 0, qx: 0, qy: 0, qz: 0,
     lx: 0, ly: 0, lz: 0, hx: 0, hy: 0, hz: 0,
     kax: 3138, kbx: 2633, rax: 2963, rbx: -2075, rcz: 1923, csc: 256,
-    r8: 236, ir: 4443, cx8: 256, cy8: 496,
+    r8: 224, ir: 4681, cx8: 256, cy8: 496,
     LR: new Int32Array(544), LG: new Int32Array(544), LB: new Int32Array(544),
     hzr: 0, hzg: 0, hzb: 0, fwd: 0, dens: 110,
   };
@@ -716,7 +716,7 @@ export function update(dt, input, params) {
   st.rcz = 1923;
 
   // how near, and where the globe sits
-  let r8 = 236;
+  let r8 = 224; // 28 LEDs: with the wander at its widest the limb is still half a LED inside the panel
   r8 = (r8 * (4096 + st.dz)) >> 12;
   st.r8 = r8;
   st.ir = Math.floor(1048576 / r8);
@@ -810,7 +810,7 @@ export function update(dt, input, params) {
       if (v <= 0) continue;
       const e = r - rin;
       if (e < 600) v = ((v * e) / 600) | 0;
-      v = (v * sfac) >> 9;
+      v = (v * sfac) >> 8;
       smap[o] = v > 255 ? 255 : v;
     }
   }
