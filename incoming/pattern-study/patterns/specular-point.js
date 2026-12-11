@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Wind=-1..1, Sun=0..4, Shoals=-1..1, Cumulus=-1..1
 //
-// Knob 1: Wind. How rough the sea is. At 0 a fresh breeze spreads the glint over half the panel. Turned down the sea goes glassy and the glint shrinks to a small dazzling patch; turned up a gale spreads it wide and dim and whitecaps grey the sea.
+// Knob 1: Wind. How rough the sea is. At 0 a fresh breeze spreads the glint over half the panel. Turned down the sea goes glassy and the glint shrinks to a small dazzling patch; turned up a gale spreads it wide and dim, whitecaps grey the sea, the sand it stirs off the banks turns them milky and the cumulus line up into streets along the wind.
 // Knob 2: Sun. How high the Sun stands. At 0 it is high and the glint lies close under the window; at 2 it sits in the middle of the sea; at 4 the Sun is setting, the glint runs up to the horizon as a long gold streak and the sea under the window is already in night.
 // Knob 3: Shoals. How much of the sea floor comes up near the surface. At -1 open ocean, deep navy everywhere; at 0 a bank now and then, turquoise with pale sand bars, flowing in from the horizon; at 1 the banks spread over most of the sea and only the deep channels between them stay dark.
 // Knob 4: Cumulus. How much cloud. At -1 a clear sky; near 0 clusters of cumulus here and there, grey on the side away from the Sun, each with its shadow; at 1 the clouds gather into a broken deck that hides much of the sea.
@@ -271,7 +271,7 @@ function newState() {
     // the sky in it, the light from under it and the haze before it, the gusts and where the cloud gathers (all Q12 but
     // the last two, Q8)
     GC: new Int32Array(NG * 11),
-    gh: 0, // which quarter of the grid rows is worked out this frame
+    gh: 0, // which eighth of the grid rows is worked out this frame
     VTL: new Int32Array(H), // the nearest and farthest a row reaches on the sea
     VTH: new Int32Array(H),
     ron: new Int32Array(NP), // which internal-wave trains can reach this row
@@ -522,7 +522,7 @@ export function setup(params) {
   st.built = true;
 }
 
-// the grid channels for the Sun and knobs as they stand, a quarter of the rows each frame
+// the grid channels for the Sun and knobs as they stand, an eighth of the rows each frame
 function grid(st, all) {
   const sx = st.sx;
   const sy = st.sy;
@@ -535,8 +535,8 @@ function grid(st, all) {
   const udv = st.ud >>> 16;
   const GC = st.GC;
   const part = st.gh;
-  st.gh = (st.gh + 1) & 3;
-  for (let gy = all ? 0 : part; gy < GY; gy += all ? 1 : 4)
+  st.gh = (st.gh + 1) & 7;
+  for (let gy = all ? 0 : part; gy < GY; gy += all ? 1 : 8)
   for (let gx = 0; gx < GX; gx++) {
     const g = gy * GX + gx;
     if (!st.GHIT[g]) continue;
@@ -725,6 +725,9 @@ export function draw(display, params) {
   const cthr = 232 - ((st.k4s * 130) >> 12); // how high the cloud field must stand to make cloud
   const sig2 = st.sig2;
   const foam = sig2 > 2600 ? Math.floor(((sig2 - 2600) * 256) / 2000) : 0; // whitecaps past about 9 m/s
+  const stir = st.k1s > 0 ? st.k1s >> 4 : 0; // a gale stirs the banks' sand into the water: milky, the bars gone
+  // a strong wind rolls the air over the sea and lines the cumulus up into streets along it: the cloud field drawn out
+  const sk = st.k1s > 0 ? 256 - ((st.k1s * 128) >> 12) : 256;
   // the clouds' shadows, thrown away from the Sun by a cloud 6 km up
   const szq = st.sz < 1500 ? 1500 : st.sz;
   let shu = -Math.floor((st.sx * 48) / szq);
@@ -862,8 +865,10 @@ export function draw(display, params) {
             let bar = (36 - d) * 8;
             bar = bar < 0 ? 0 : bar > 256 ? 256 : bar;
             bar = (((bar * ds) >> 8) * (e > 48 ? 256 : e * 5)) >> 8;
+            bar = (bar * (256 - stir)) >> 8;
             sand = sand + ((bar * (256 - sand)) >> 8);
           }
+          sand += (stir * (256 - sand)) >> 9;
           // the bottom's light: sunlight down and back, Q8 of the light on a white ground
           const lb = (Lm * edge) >> 8;
           br = (lb * (20 + ((sand * 200) >> 8))) >> 8;
@@ -881,7 +886,10 @@ export function draw(display, params) {
       let cs = 0;
       const thr = cthr - (ca - 128);
       if (thr < 250) {
-        let c2 = TF[((((fv - sfv) >> 9) & 127) << 7) | (((fu - sfu) >> 9) & 127)] >>> 16;
+        const cu = fu >> 1;
+        const cv = sk === 256 ? fv >> 1 : ((fv >> 1) * sk) >> 8;
+        const sv = sk === 256 ? (fv - sfv) >> 9 : (((fv - sfv) >> 1) * sk) >> 16;
+        let c2 = TF[((sv & 127) << 7) | (((fu - sfu) >> 9) & 127)] >>> 16;
         c2 = 128 + (((c2 - 128) * dw) >> 8);
         let sh = (c2 - thr) * 5;
         sh = sh < 0 ? 0 : sh > 200 ? 200 : sh;
@@ -890,9 +898,9 @@ export function draw(display, params) {
           gg = (gg * (256 - sh)) >> 8;
           bb = (bb * (256 - sh)) >> 8;
         }
-        const cm = 128 + (((TM[(((fv >> 9) & 127) << 7) | ((fu >> 9) & 127)] - 128) * dw) >> 8);
+        const cm = 128 + (((TM[(((cv >> 8) & 127) << 7) | ((cu >> 8) & 127)] - 128) * dw) >> 8);
         if (cm > thr) {
-          let c1 = texP(TF, fu >> 1, fv >> 1) >>> 16;
+          let c1 = texP(TF, cu, cv) >>> 16;
           c1 = 128 + (((c1 - 128) * dw) >> 8);
           cl = (c1 - thr) * 5;
           cl = cl < 0 ? 0 : cl > 256 ? 256 : cl;

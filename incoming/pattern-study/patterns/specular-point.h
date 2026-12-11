@@ -545,8 +545,8 @@ static void grid(bool all) {
   const int scv = (int)(sc >> 16);
   const int udv = (int)(ud >> 16);
   const int part = gh;
-  gh = (gh + 1) & 3;
-  for (int gy = all ? 0 : part; gy < GY; gy += all ? 1 : 4)
+  gh = (gh + 1) & 7;
+  for (int gy = all ? 0 : part; gy < GY; gy += all ? 1 : 8)
   for (int gx = 0; gx < GX; gx++) {
     const int g = gy * GX + gx;
     if (!GHIT[g]) continue;
@@ -718,6 +718,9 @@ void draw() {
   const int iwAmp = 140;
   const int cthr = 232 - ((k4s * 130) >> 12);
   const int foam = sig2 > 2600 ? ((sig2 - 2600) * 256) / 2000 : 0;
+  const int stir = k1s > 0 ? k1s >> 4 : 0; // a gale stirs the banks' sand into the water: milky, the bars gone
+  // a strong wind rolls the air over the sea and lines the cumulus up into streets along it: the cloud field drawn out
+  const int sk = k1s > 0 ? 256 - ((k1s * 128) >> 12) : 256;
   const int szq = sunz < 1500 ? 1500 : sunz;
   int shu = -fdiv(sunx * 48, szq);
   int shv = -fdiv(suny * 48, szq);
@@ -836,8 +839,10 @@ void draw() {
             int bar = (36 - d) * 8;
             bar = bar < 0 ? 0 : bar > 256 ? 256 : bar;
             bar = (((bar * ds) >> 8) * (e > 48 ? 256 : e * 5)) >> 8;
+            bar = (bar * (256 - stir)) >> 8;
             sand = sand + ((bar * (256 - sand)) >> 8);
           }
+          sand += (stir * (256 - sand)) >> 9;
           const int lb = (Lm * edge) >> 8;
           br = (lb * (20 + ((sand * 200) >> 8))) >> 8;
           bg = (lb * (230 + ((sand * 150) >> 8))) >> 8;
@@ -854,7 +859,10 @@ void draw() {
       int cs = 0;
       const int thr = cthr - (ca - 128);
       if (thr < 250) {
-        int c2 = (int)(TF[((((fv - sfv) >> 9) & 127) << 7) | (((fu - sfu) >> 9) & 127)] >> 16);
+        const int cu = fu >> 1;
+        const int cv = sk == 256 ? fv >> 1 : ((fv >> 1) * sk) >> 8;
+        const int sv = sk == 256 ? (fv - sfv) >> 9 : (((fv - sfv) >> 1) * sk) >> 16;
+        int c2 = (int)(TF[((sv & 127) << 7) | (((fu - sfu) >> 9) & 127)] >> 16);
         c2 = 128 + (((c2 - 128) * dw) >> 8);
         int sh = (c2 - thr) * 5;
         sh = sh < 0 ? 0 : sh > 200 ? 200 : sh;
@@ -863,9 +871,9 @@ void draw() {
           gg = (gg * (256 - sh)) >> 8;
           bb = (bb * (256 - sh)) >> 8;
         }
-        const int cm = 128 + ((((int)TM[(((fv >> 9) & 127) << 7) | ((fu >> 9) & 127)] - 128) * dw) >> 8);
+        const int cm = 128 + ((((int)TM[(((cv >> 8) & 127) << 7) | ((cu >> 8) & 127)] - 128) * dw) >> 8);
         if (cm > thr) {
-          int c1 = (int)(texP(TF, fu >> 1, fv >> 1) >> 16);
+          int c1 = (int)(texP(TF, cu, cv) >> 16);
           c1 = 128 + (((c1 - 128) * dw) >> 8);
           cl = (c1 - thr) * 5;
           cl = cl < 0 ? 0 : cl > 256 ? 256 : cl;
