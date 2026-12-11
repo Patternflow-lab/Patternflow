@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Opposition Surge
 // Family:  opposition
-// Idea:    A probe comes down on a rubble-pile asteroid with the Sun behind it and looks at the ground under it, so its own shadow lies in the picture inside a pool of light: round the shadow every stone hides its own shadow and the ground is flat and bright, and away from it each stone leans outward and shows a dark side that points back at the shadow and grows with the distance, while the stone field opens out as the probe sinks, until it touches, throws up a burst of chips over their own shadows and climbs away to the next place.
+// Idea:    A probe comes down on a rubble-pile asteroid with the Sun behind it and looks at the ground under it, so its own shadow lies in the picture inside a pool of light: round the shadow every stone hides its own shadow and the ground is flat and bright, and away from it each stone leans outward and shows a dark side that points back at the shadow and grows with the distance, while the stone field opens out and turns slowly under the lens as the probe sinks, until it touches, throws up a burst of chips over their own shadows and climbs away to the next place.
 // Author:  patternflow-lab
 // Date:    2026-12-11
 // SPDX-License-Identifier: CC-BY-SA-4.0

@@ -11,18 +11,23 @@
 //
 // Cost. Everything is integers. setup() builds the tables once: the sine, the
 // sixteen outlines a stone can have, the tone curve, and the angle from the
-// point opposite the Sun by the distance on the panel. A frame asks a hash of
-// each cell of the field under the panel whether a stone lies there, seven
+// point opposite the Sun by the distance on the panel. A frame draws the
+// field afresh in a quarter of the panel and keeps the rest from the frames
+// before. While the probe touches and climbs it is a half, unless the stones
+// lie thick. For that part it turns the panel's corners back into the field,
+// asks a hash of each cell under them whether a stone lies there, seven
 // sizes of cell at most, and draws the ones a LED and a quarter across or
 // more, the small ones first: the shadow, the sides in sight and the top,
 // each a piece with straight sides. A piece ten LEDs wide or more finds where
 // each row runs clear inside it by one 64-bit multiply a side and fills that
-// with memset, so only the LEDs along an edge are asked about each side. The
-// last pass gives every LED its light by the distance from the shadow, one
-// multiply and one table read. The surge's table of 1024 distances is
-// built again only while the Surge knob moves. No libm call runs after
-// setup() and nothing is allocated. PFMem gives the 22 KB the two field
-// buffers and that table take.
+// with memset, so only the LEDs along an edge are asked about each side. A
+// stone under five LEDs in radius asks every LED of its box about all its
+// sides with running sums. The last pass gives every LED its light by the
+// distance from the shadow, one multiply and one table read. The surge's
+// table of 1024 distances is built again only while the Surge knob moves. No
+// libm call runs after setup() and nothing is allocated. PFMem gives the
+// 47.5 KB the two field buffers, what each LED was last given, the surge
+// table and the colour table take.
 
 #pragma once
 #include <Arduino.h>
