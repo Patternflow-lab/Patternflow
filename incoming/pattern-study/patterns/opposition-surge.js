@@ -1,0 +1,867 @@
+// ===== Patternflow pattern =====
+// Title:   Opposition Surge
+// Family:  opposition
+// Idea:    A probe comes down on a rubble-pile asteroid with the Sun behind it and looks at the ground under it, so its own shadow lies in the picture inside a pool of light: round the shadow every stone hides its own shadow and the ground is flat and bright, and away from it each stone leans outward and shows a dark side that points back at the shadow and grows with the distance, while the stone field opens out as the probe sinks, until it touches, throws up a burst of chips over their own shadows and climbs away to the next place.
+// Author:  patternflow-lab
+// Date:    2026-12-11
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: the picture Hayabusa2's wide camera took of its own shadow on Ryugu in a patch of brighter ground, from about 80 m up during a descent in 2018, and the footage of its touchdowns in 2019, chips flying out over their own shadows and a dark stain left where it touched (dates and heights from memory, not checked); the opposition effect by shadow hiding, in the form B = 1 + B0 / (1 + tan(a/2) / h) (Hapke, 1986); Lommel-Seeliger shading for a dark surface, which is why a stone's top is as flat as the full Moon; the sizes of the stones a power law as counted on Ryugu and Bennu, the slope from memory; the probe's outline, the colours and the timing are invented; original, pattern round 408
+// Round:   408
+// ===============================
+// @matrix 64x128
+// @knobs Sun=-1..1, Stones=0..4, Relief=-1..1, Surge=-1..1
+//
+// Knob 1: Sun. How far the Sun stands from straight overhead. At -1 it is 4 degrees off, the shadow lies almost under the probe in the middle and every dark side points at it like spokes; at 0, where it opens, 18 degrees, the shadow above the middle and the ground under the probe below it; at 1, 48 degrees, the shadow near the top and the whole field below it leaning down the panel with long shadows.
+// Knob 2: Stones. How much rubble lies on the ground. At 0 a dusty plain with a boulder here and there, so the pool of light is plain to see; at 2, where it opens, about half the ground is stone; at 4 the stones are packed edge to edge and stand on one another.
+// Knob 3: Relief. How tall the stones stand for their width. At -1 they are flat slabs, hardly a dark side anywhere; at 0 about as tall as they are wide across the middle; at 1 they are pillars that lean far over and trail long shadows.
+// Knob 4: Surge. How strongly the ground brightens toward the point opposite the Sun. At -1 there is no surge, only the slow dimming with angle, and the field is evenly lit; near 0, where it opens, the brightness doubles toward the shadow; at 1 the dust is fluffy and the pool is a small hot spot that burns out round the shadow, the rest of the field dim.
+
+const W = 64;
+const H = 128;
+const F_PX = 90; // the lens: LEDs from the middle to where a ray stands 45 degrees off
+const INVF = 728; // 65536 / F_PX
+const NO = 9; // sizes of stone, each half the one before; the two biggest are left out
+const K0 = 2;
+const DW = [0, 0, 77, 154, 256, 256, 256, 256, 256]; // and the next two are rare: the size law has a top
+const ZMAX = 10588; // log2 of how much closer the ground comes, Q12: six times
+const GROUND = 92; // the dust between the stones; 170 is a stone of plain rock
+const HALF = 1 << 17; // half a LED, in the units the edges are measured in
+const NC = 30; // chips thrown up at a touch
+
+// sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
+const SIN = new Int32Array(1024);
+for (let i = 0; i < 512; i++) {
+  const v = i * (512 - i);
+  const q = Math.floor((v * 262144) / (1310720 - 4 * v));
+  SIN[i] = q;
+  SIN[i + 512] = -q;
+}
+function sin16(a) {
+  const i = (a >> 6) & 1023;
+  const f = a & 63;
+  const s0 = SIN[i];
+  const s1 = SIN[(i + 1) & 1023];
+  return s0 + (((s1 - s0) * f) >> 6);
+}
+function cos16(a) {
+  return sin16(a + 16384);
+}
+
+let rs = 1;
+const rnd = () => {
+  rs = (rs ^ (rs << 13)) >>> 0;
+  rs = (rs ^ (rs >>> 17)) >>> 0;
+  rs = (rs ^ (rs << 5)) >>> 0;
+  return rs;
+};
+const rnd32 = () => Math.floor(Math.random() * 4294967296);
+
+function hash(x, y, s) {
+  let h = Math.imul(x, 0x27d4eb2d) ^ Math.imul(y, 0x165667b1) ^ Math.imul(s, 0x9e3779b1);
+  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+// the whole square root of a number under 2^31, a bit at a time
+function isqrt(n) {
+  if (n <= 0) return 0;
+  let r = 0;
+  let b = 1 << 30;
+  while (b > n) b >>= 2;
+  while (b !== 0) {
+    if (n >= r + b) {
+      n -= r + b;
+      r = (r >> 1) + b;
+    } else r >>= 1;
+    b >>= 2;
+  }
+  return r;
+}
+
+// 2 to the power x, x in Q12 below one, as Q16
+function exp2q(x) {
+  let acc = 729;
+  acc = 3637 + ((acc * x) >> 12);
+  acc = 15744 + ((acc * x) >> 12);
+  acc = 45426 + ((acc * x) >> 12);
+  return 65536 + ((acc * x) >> 12);
+}
+
+function knot(arr, v) {
+  let k = 0;
+  while (k + 2 < arr.length && arr[k + 2] <= v) k += 2;
+  if (k + 2 >= arr.length) return arr[k + 1];
+  const v0 = arr[k];
+  const v1 = arr[k + 2];
+  return arr[k + 1] + ((((arr[k + 3] - arr[k + 1]) * (v - v0)) / (v1 - v0)) | 0);
+}
+
+// a length in the field's units (Q8) to LEDs (Q8) at the scale s (Q12), and back
+const toPx = (d, s) => Math.floor((d * s) / 4096);
+const unPx = (d, s) => Math.floor((d * 4096) / s);
+
+// Sixteen stones. Each is six half planes: where each faces (a step of the sine table), how far out
+// it lies (Q12 of the stone's radius), and the six corners between them (Q12). A stone is kept only
+// if all six sides show and no corner pokes far out.
+const NSH = 16;
+const SANG = new Int32Array(NSH * 6);
+const SDD = new Int32Array(NSH * 6);
+const SVX = new Int32Array(NSH * 6);
+const SVY = new Int32Array(NSH * 6);
+{
+  let ss = 0x9e3779b9;
+  const srnd = () => {
+    ss = (Math.imul(ss, 1664525) + 1013904223) >>> 0;
+    return ss >>> 8;
+  };
+  let sh = 0;
+  while (sh < NSH) {
+    const asp = 140 + (srnd() % 116); // the short axis over the long, Q8
+    const phi = srnd() & 1023;
+    for (let k = 0; k < 6; k++) {
+      const ang = (((k * 1024) / 6) | 0) + (srnd() % 86) - 43;
+      const jit = 3100 + (srnd() % 996);
+      const c = SIN[(ang - phi + 256) & 1023];
+      const s = (SIN[(ang - phi) & 1023] * asp) >> 8;
+      SANG[sh * 6 + k] = ang & 1023;
+      SDD[sh * 6 + k] = (jit * isqrt(c * c + s * s)) >> 14;
+    }
+    let ok = true;
+    for (let k = 0; k < 6; k++) {
+      const k1 = (k + 1) % 6;
+      const ax = SIN[(SANG[sh * 6 + k] + 256) & 1023], ay = SIN[SANG[sh * 6 + k]];
+      const bx = SIN[(SANG[sh * 6 + k1] + 256) & 1023], by = SIN[SANG[sh * 6 + k1]];
+      const det = (ax * by - ay * bx) >> 14;
+      if (det < 2000) {
+        ok = false;
+        break;
+      }
+      SVX[sh * 6 + k] = ((SDD[sh * 6 + k] * by - SDD[sh * 6 + k1] * ay) / det) | 0;
+      SVY[sh * 6 + k] = ((ax * SDD[sh * 6 + k1] - bx * SDD[sh * 6 + k]) / det) | 0;
+    }
+    for (let k = 0; ok && k < 6; k++) {
+      const vx = SVX[sh * 6 + k], vy = SVY[sh * 6 + k];
+      if (vx * vx + vy * vy > 5325 * 5325) ok = false;
+      for (let j = 0; ok && j < 6; j++) {
+        if (j === k || j === (k + 1) % 6) continue;
+        const e = ((SIN[(SANG[sh * 6 + j] + 256) & 1023] * vx + SIN[SANG[sh * 6 + j]] * vy) >> 14) - SDD[sh * 6 + j];
+        if (e > -120) ok = false;
+      }
+    }
+    if (ok) sh++;
+  }
+}
+
+// How bright a stone's rock is, by a byte of its hash: 170 is plain rock, a few are dark, a few pale.
+const ALB = new Uint8Array(256);
+for (let b = 0; b < 256; b++) ALB[b] = b < 20 ? 70 + b : b < 232 ? 118 + ((((b - 20) * 84) / 212) | 0) : 208 + (b - 232) * 2;
+
+// The colours of rock: dust, then seven stones, then a chip.
+const TINT = new Int32Array([
+  255, 244, 228,
+  240, 244, 255,
+  255, 250, 242,
+  255, 236, 212,
+  255, 226, 198,
+  255, 255, 252,
+  226, 236, 255,
+  255, 246, 230,
+  255, 252, 244,
+]);
+
+// What the panel is given for a level of light: the dim end is lifted, so the far field still shows,
+// and past full it stays full.
+const TK = [0, 0, 5, 24, 14, 46, 36, 84, 72, 130, 120, 180, 176, 222, 255, 255];
+const TONE = new Uint8Array(512);
+for (let i = 0; i < 512; i++) TONE[i] = knot(TK, i > 255 ? 255 : i);
+
+// By how far a LED is from the point opposite the Sun (the index is made of the squared distance in
+// half LEDs): the tangent of half the angle there (Q12), and the angle in sixteenths of a degree.
+const TA2 = new Int32Array(1024);
+const DEG = new Int32Array(1024);
+for (let i = 0; i < 1024; i++) {
+  const d2 = i < 512 ? i * 8 + 4 : 4096 + (i - 512) * 256 + 128;
+  const d4 = isqrt(d2 << 6);
+  const tn = ((d4 << 8) / F_PX) | 0;
+  const sq = isqrt(16777216 + tn * tn);
+  const t2 = ((tn << 12) / (4096 + sq)) | 0;
+  TA2[i] = t2;
+  const at = ((t2 << 12) / (4096 + ((((t2 * t2) >> 12) * 1147) >> 12))) | 0;
+  DEG[i] = (at * 1833) >> 12;
+}
+// The slow dimming with angle: 0.024 magnitudes a degree, Q16.
+const PHI = new Int32Array(96);
+PHI[0] = 65536;
+for (let n = 1; n < 96; n++) PHI[n] = Math.floor((PHI[n - 1] * 64103) / 65536);
+
+// The probe's shadow: boxes by middle and half size, in Q8 of the field's units, and discs.
+const CRAFT = [
+  0, 0, 158, 218,
+  -550, 0, 307, 184,
+  550, 0, 307, 184,
+  -205, 0, 64, 31,
+  205, 0, 64, 31,
+  150, 330, 36, 150,
+];
+const DISCS = [52, -242, 140, 190, 470, 62];
+
+function newState() {
+  return {
+    built: false,
+    first: true,
+    tr: 0,
+    tms: 0,
+    k1s: 0, k2s: 0, k3s: 0, k4s: 0,
+    gk: 99999,
+    // where the probe is over the field (Q8), how far down it has come, and the place it is going to
+    nwx: 0, nwy: 0, zl: 0,
+    sx: 0, sy: 0, fx: 0, fy: 0,
+    ph: 1, pt: 0, plen: 1,
+    o1: 0, o2: 0, o3: 0, o4: 0, o5: 0,
+    // the last touch: where, how long ago, and the chips
+    bx: 0, by: 0, tb: -1,
+    cvx: new Int32Array(NC), cvy: new Int32Array(NC), cvz: new Int32Array(NC), crr: new Int32Array(NC), cal: new Int32Array(NC), cdl: new Int32Array(NC),
+    // this frame
+    s: 4096, nx: 0, ny: 0, ax: 0, ay: 0, dx: 0, dy: -4096, tanI: 0, sinI: 0, dens: 0, rel: 256, yaw: 0,
+    V: new Uint8Array(W * H),
+    T: new Uint8Array(W * H),
+    GN: new Uint16Array(1024 * 3),
+    // one stone at a time: its six sides and corners, and the planes of the piece being filled
+    bnx: new Int32Array(6), bny: new Int32Array(6), bd: new Int32Array(6), bvx: new Int32Array(6), bvy: new Int32Array(6),
+    bq: new Int32Array(6), wl: new Int32Array(6),
+    pnx: new Int32Array(8), pny: new Int32Array(8), pd: new Int32Array(8), prn: new Int32Array(8), e0: new Int32Array(8),
+  };
+}
+
+// One stone of the field: is it there, and how big (Q8 of the field's units). The rest of it after.
+const B = { x: 0, y: 0, hr: 0, rot: 0, sh: 0, alb: 0, tint: 0 };
+let SH1 = 0;
+let SRR = 0;
+function stoneR(ix, iy, k, dens) {
+  const h1 = hash(ix, iy, k);
+  const g = (((dens * DW[k]) >> 8) - (h1 & 255)) * 6;
+  if (g <= 0) return 0;
+  const u = (h1 >>> 8) & 255;
+  const rr = 46 + ((u * u * 72) >> 16);
+  SH1 = h1;
+  SRR = rr;
+  return (((rr * (32768 >> k)) >> 8) * (g > 256 ? 256 : g)) >> 8;
+}
+function stoneAt(ix, iy, k) {
+  const cell = 32768 >> k;
+  const jx = ((SH1 >>> 16) & 255) - 128;
+  const jy = ((SH1 >>> 24) & 255) - 128;
+  B.x = ix * cell + (((128 + ((jx * (256 - 2 * SRR)) >> 8)) * cell) >> 8);
+  B.y = iy * cell + (((128 + ((jy * (256 - 2 * SRR)) >> 8)) * cell) >> 8);
+  const h2 = hash(ix, iy, k + 16);
+  B.rot = (h2 & 255) << 2;
+  B.sh = (h2 >>> 8) & 15;
+  B.hr = 80 + ((((h2 >>> 12) & 255) * 240) >> 8);
+  B.alb = ALB[(h2 >>> 20) & 255];
+  B.tint = 1 + (((h2 >>> 28) * 7) >> 4);
+}
+
+export function setup(params) {
+  const st = newState();
+  params.st = st;
+  rs = (rnd32() | 1) >>> 0;
+  for (let i = 0; i < 8; i++) rnd();
+  st.sx = ((rnd() & 0xfffff) - 0x80000) << 4;
+  st.sy = ((rnd() & 0xfffff) - 0x80000) << 4;
+  st.dens = 140;
+  pick(st);
+  st.nwx = st.fx;
+  st.nwy = st.fy;
+  st.sx = st.fx;
+  st.sy = st.fy;
+  st.o1 = rnd();
+  st.o2 = rnd();
+  st.o3 = rnd();
+  st.o4 = rnd();
+  st.o5 = rnd();
+  st.ph = 1;
+  st.plen = 30000;
+  st.pt = 9000;
+  st.built = true;
+}
+
+function gains(st, k4) {
+  // how much the surge adds at the point itself, and how wide it is, Q12
+  const b0 = k4 < 0 ? ((4096 + k4) * 5325) >> 12 : 5325 + ((k4 * 7800) >> 12);
+  const hs = k4 < 0 ? 348 + ((-k4 * 200) >> 12) : 348 - ((k4 * 210) >> 12);
+  // the whole of it is set so the far field keeps its light and the pool goes over
+  const norm = 4096 + ((b0 * 2600) >> 12);
+  for (let i = 0; i < 1024; i++) {
+    const surge = 4096 + (((b0 << 12) / (4096 + (((TA2[i] << 12) / hs) | 0))) | 0);
+    const dg = DEG[i] > 1500 ? 1500 : DEG[i];
+    const n = dg >> 4;
+    const f = dg & 15;
+    const phi = PHI[n] + (((PHI[n + 1] - PHI[n]) * f) >> 4);
+    const g = ((((phi >> 4) * surge) / norm) | 0) >> 4; // Q8
+    // rock reddens a little as the angle opens
+    let gg = 256 - ((dg * 5) >> 8);
+    let gb = 256 - ((dg * 11) >> 8);
+    if (gg < 232) gg = 232;
+    if (gb < 200) gb = 200;
+    st.GN[i * 3] = g;
+    st.GN[i * 3 + 1] = (g * gg) >> 8;
+    st.GN[i * 3 + 2] = (g * gb) >> 8;
+  }
+}
+
+// the stones round a place in the field: how far it is to the nearest of the big ones
+function clearance(st, cx, cy) {
+  let clear = 1 << 30;
+  for (let k = K0; k <= 5; k++) {
+    const sh = 15 - k;
+    for (let j = -1; j <= 1; j++)
+      for (let i = -1; i <= 1; i++) {
+        const r = stoneR((cx >> sh) + i, (cy >> sh) + j, k, st.dens);
+        if (r === 0) continue;
+        stoneAt((cx >> sh) + i, (cy >> sh) + j, k);
+        const ex = (B.x - cx) >> 4, ey = (B.y - cy) >> 4;
+        const d = (isqrt(ex * ex + ey * ey) << 4) - r;
+        if (d < clear) clear = d;
+      }
+  }
+  return clear;
+}
+
+// the next place to come down: a hop away, clear of the big stones
+function pick(st) {
+  let best = -(1 << 30), bx = 0, by = 0;
+  for (let c = 0; c < 10; c++) {
+    const ang = rnd() & 65535;
+    const len = 150 + (rnd() % 170);
+    const cx = st.sx + ((cos16(ang) * len) >> 6);
+    const cy = st.sy + ((sin16(ang) * len) >> 6);
+    const clear = clearance(st, cx, cy);
+    if (clear > best) {
+      best = clear;
+      bx = cx;
+      by = cy;
+    }
+    if (clear > 420) break;
+  }
+  st.fx = bx;
+  st.fy = by;
+}
+
+export function update(dt, input, params) {
+  if (!params.st || !params.st.built) setup(params);
+  const st = params.st;
+  const kv = (input && input.knobValues) || [0, 2, 0, 0.06];
+  const k1 = kv[0] < -1 ? -1 : kv[0] > 1 ? 1 : kv[0];
+  const k2 = kv[1] < 0 ? 0 : kv[1] > 4 ? 4 : kv[1];
+  const k3 = kv[2] < -1 ? -1 : kv[2] > 1 ? 1 : kv[2];
+  const k4 = kv[3] < -1 ? -1 : kv[3] > 1 ? 1 : kv[3];
+  st.tr += Math.round(dt * 1e6);
+  let ms = Math.floor(st.tr / 1000);
+  if (ms > 250) ms = 250;
+  st.tr -= Math.floor(st.tr / 1000) * 1000;
+  st.tms = (st.tms + ms) >>> 0;
+  const t1 = Math.floor(k1 * 4096);
+  const t2 = Math.floor(k2 * 1024);
+  const t3 = Math.floor(k3 * 4096);
+  const t4 = Math.floor(k4 * 4096);
+  if (st.first) {
+    st.first = false;
+    st.k1s = t1;
+    st.k2s = t2;
+    st.k3s = t3;
+    st.k4s = t4;
+  } else {
+    st.k1s += (((t1 - st.k1s) * ms) / 300) | 0;
+    st.k2s += (((t2 - st.k2s) * ms) / 300) | 0;
+    st.k3s += (((t3 - st.k3s) * ms) / 300) | 0;
+    st.k4s += (((t4 - st.k4s) * ms) / 300) | 0;
+  }
+  if (st.k4s !== st.gk) {
+    st.gk = st.k4s;
+    gains(st, st.k4s);
+  }
+  st.o1 = (st.o1 + ms * 44277) >>> 0;
+  st.o2 = (st.o2 + ms * 70409) >>> 0;
+  st.o3 = (st.o3 + ms * 30034) >>> 0;
+  st.o4 = (st.o4 + ms * 52891) >>> 0;
+  st.o5 = (st.o5 + ms * 91127) >>> 0;
+
+  st.dens = 56 + ((st.k2s * 42) >> 10);
+  st.rel = st.k3s < 0 ? 256 + ((st.k3s * 205) >> 12) : 256 + ((st.k3s * 300) >> 12);
+
+  // the way down and back up: across, down, hang, touch, up
+  if (st.tb >= 0) {
+    st.tb += ms;
+    if (st.tb > 16000) st.tb = -1;
+  }
+  st.pt += ms;
+  if (st.pt >= st.plen) {
+    st.pt = 0;
+    st.ph = st.ph === 4 ? 0 : st.ph + 1;
+    if (st.ph === 0) {
+      st.sx = st.nwx;
+      st.sy = st.nwy;
+      pick(st);
+      st.plen = 5000 + (rnd() % 3500);
+    } else if (st.ph === 1) st.plen = 26000 + (rnd() % 12000);
+    else if (st.ph === 2) st.plen = 1300 + (rnd() % 1200);
+    else if (st.ph === 3) {
+      st.plen = 1100;
+      st.tb = 0;
+      st.bx = st.nwx;
+      st.by = st.nwy;
+      for (let i = 0; i < NC; i++) {
+        const ang = rnd() & 65535;
+        const v = 500 + (rnd() % 3300);
+        st.cvx[i] = (cos16(ang) * v) >> 14;
+        st.cvy[i] = (sin16(ang) * v) >> 14;
+        st.cvz[i] = 300 + (rnd() % 2600);
+        const u = rnd() & 255;
+        st.crr[i] = 30 + ((u * u * 110) >> 16);
+        st.cal[i] = 120 + (rnd() % 100);
+        st.cdl[i] = rnd() % 700;
+      }
+    } else st.plen = 5200 + (rnd() % 1800);
+  }
+  const u = ((st.pt << 12) / st.plen) | 0; // Q12
+  const smi = (((u * u) >> 12) * (12288 - 2 * u)) >> 12; // smoothstep, Q12
+  if (st.ph === 0) {
+    st.zl = 0;
+    st.nwx = st.sx + ((((st.fx - st.sx) >> 4) * smi) >> 8);
+    st.nwy = st.sy + ((((st.fy - st.sy) >> 4) * smi) >> 8);
+  } else if (st.ph === 1) {
+    // down in two stages: slow, fast, slow, fast, slow
+    const wob = (sin16((u << 5) & 65535) * 228) >> 14;
+    let g = u - wob;
+    g = g < 0 ? 0 : g > 4096 ? 4096 : g;
+    st.zl = (ZMAX * g) >> 12;
+  } else if (st.ph === 2) st.zl = ZMAX;
+  else if (st.ph === 3) st.zl = ZMAX + ((sin16(u << 3) * 560) >> 14);
+  else st.zl = (ZMAX * (4096 - smi)) >> 12;
+
+  st.s = (exp2q(st.zl & 4095) << (st.zl >> 12)) >> 4;
+
+  // the Sun: its height by the knob, its bearing swinging slowly either side of up the panel
+  const tI = st.k1s < 0 ? 1331 + ((st.k1s * 1045) >> 12) : 1331 + ((st.k1s * 3219) >> 12);
+  st.tanI = tI;
+  st.sinI = ((tI << 12) / isqrt(16777216 + tI * tI)) | 0;
+  const an = (F_PX * tI) >> 4; // from under the probe to its shadow, Q8 LEDs
+  const amp = an <= 10240 ? 256 : (2621440 / an) | 0; // less swing when the two are far apart
+  const phi = ((((5200 * sin16(st.o1 >>> 16) + 3000 * sin16(st.o2 >>> 16)) >> 14) * amp) >> 8) & 65535;
+  st.dx = sin16(phi) >> 2;
+  st.dy = -(cos16(phi) >> 2);
+  // the probe hangs a little unsteady, less so near the ground
+  const steady = 4096 - ((((st.zl > ZMAX ? ZMAX : st.zl) * 3300) / ZMAX) | 0);
+  const wx = (((sin16(st.o3 >>> 16) * 5 + sin16(st.o5 >>> 16) * 2) >> 6) * steady) >> 12;
+  const wy = (((sin16(st.o4 >>> 16) * 6 + cos16(st.o5 >>> 16) * 2) >> 6) * steady) >> 12;
+  const mx = 32 * 256 + wx, my = 64 * 256 + wy;
+  st.ax = mx + ((st.dx * (an >> 1)) >> 12);
+  st.ay = my + ((st.dy * (an >> 1)) >> 12);
+  st.nx = st.ax - ((st.dx * an) >> 12);
+  st.ny = st.ay - ((st.dy * an) >> 12);
+  st.yaw = ((st.o3 >>> 16) + ((sin16(st.o4 >>> 16) * 3000) >> 14)) & 65535;
+}
+
+// A piece with straight sides, np of them, each a half plane about (ox, oy) in Q6 LEDs: every LED
+// inside is shaded (mode 0) or painted val with the colour tint (mode 1), as far as it is covered.
+// A wide piece finds where each row runs clear inside and fills that without asking each LED.
+function poly(st, np, ox, oy, x0, x1, y0, y1, mode, val, tint, alpha) {
+  const V = st.V, T = st.T, pnx = st.pnx, pny = st.pny, pd = st.pd, prn = st.prn, e0 = st.e0;
+  if (x0 < 0) x0 = 0;
+  if (y0 < 0) y0 = 0;
+  if (x1 > W - 1) x1 = W - 1;
+  if (y1 > H - 1) y1 = H - 1;
+  if (x0 > x1 || y0 > y1) return;
+  const wide = x1 - x0 >= 10 && y1 - y0 >= 3;
+  if (wide)
+    for (let k = 0; k < np; k++) {
+      const nx = pnx[k];
+      prn[k] = nx > 31 || nx < -31 ? (16777216 / nx) | 0 : 0;
+    }
+  const full = alpha >= 256;
+  const px0 = (x0 << 6) + 32 - ox;
+  for (let y = y0; y <= y1; y++) {
+    const py = (y << 6) + 32 - oy;
+    let xa = x0, xb = x1, ia = 1, ib = 0;
+    if (wide) {
+      let lo = -(1 << 28), hi = 1 << 28, ilo = lo, ihi = hi, none = false, solid = true;
+      for (let k = 0; k < np; k++) {
+        const e = pnx[k] * px0 + pny[k] * py - pd[k];
+        e0[k] = e;
+        const rn = prn[k];
+        if (rn !== 0) {
+          let xc = -Math.floor((e * rn) / 262144); // where the side crosses this row, Q12 LEDs from x0
+          if (xc > 1 << 27) xc = 1 << 27;
+          else if (xc < -(1 << 27)) xc = -(1 << 27);
+          if (rn > 0) {
+            const hw = rn >> 1;
+            if (xc + hw < hi) hi = xc + hw;
+            if (xc - hw < ihi) ihi = xc - hw;
+          } else {
+            const hw = -rn >> 1;
+            if (xc - hw > lo) lo = xc - hw;
+            if (xc + hw > ilo) ilo = xc + hw;
+          }
+        } else {
+          const eb = e + pnx[k] * 64 * (x1 - x0);
+          if ((e < eb ? e : eb) >= HALF) none = true;
+          else if ((e < eb ? eb : e) > -HALF) solid = false;
+        }
+      }
+      if (none) continue;
+      xa = x0 + (lo >> 12) - 1;
+      xb = x0 + (hi >> 12) + 2;
+      if (xa < x0) xa = x0;
+      if (xb > x1) xb = x1;
+      if (solid) {
+        ia = x0 + (ilo >> 12) + 2;
+        ib = x0 + (ihi >> 12) - 1;
+        if (ia < xa) ia = xa;
+        if (ib > xb) ib = xb;
+      }
+    } else for (let k = 0; k < np; k++) e0[k] = pnx[k] * px0 + pny[k] * py - pd[k];
+    const row = y * W;
+    for (let x = xa; x <= xb; x++) {
+      if (x === ia && ib >= ia) {
+        if (mode === 0) {
+          if (full) V.fill(0, row + ia, row + ib + 1);
+          else for (let c = row + ia; c <= row + ib; c++) V[c] = (V[c] * (256 - alpha)) >> 8;
+        } else if (full) {
+          V.fill(val, row + ia, row + ib + 1);
+          T.fill(tint, row + ia, row + ib + 1);
+        } else
+          for (let c = row + ia; c <= row + ib; c++) {
+            V[c] += ((val - V[c]) * alpha) >> 8;
+            if (alpha >= 128) T[c] = tint;
+          }
+        x = ib;
+        continue;
+      }
+      const dx = (x - x0) << 6;
+      let m = e0[0] + pnx[0] * dx;
+      for (let k = 1; k < np; k++) {
+        const e = e0[k] + pnx[k] * dx;
+        if (e > m) m = e;
+      }
+      if (m >= HALF) continue;
+      let cov = m <= -HALF ? 256 : (HALF - m) >> 10;
+      if (!full) cov = (cov * alpha) >> 8;
+      const c = row + x;
+      if (mode === 0) V[c] = (V[c] * (256 - cov)) >> 8;
+      else {
+        V[c] += ((val - V[c]) * cov) >> 8;
+        if (cov >= 128) T[c] = tint;
+      }
+    }
+  }
+}
+
+// A round piece, middle and radius in Q6 LEDs.
+function disc(st, mx, my, r, mode, val, tint, alpha) {
+  if (r < 10 || r > 4000 || mx < -10000 || mx > 14000 || my < -10000 || my > 18000) return;
+  const V = st.V, T = st.T;
+  const inv = (1048576 / r) | 0;
+  let x0 = (mx - r - 32) >> 6, x1 = (mx + r + 32) >> 6, y0 = (my - r - 32) >> 6, y1 = (my + r + 32) >> 6;
+  if (x0 < 0) x0 = 0;
+  if (y0 < 0) y0 = 0;
+  if (x1 > W - 1) x1 = W - 1;
+  if (y1 > H - 1) y1 = H - 1;
+  for (let y = y0; y <= y1; y++) {
+    const py = (y << 6) + 32 - my;
+    let c = y * W + x0;
+    for (let x = x0; x <= x1; x++, c++) {
+      const px = (x << 6) + 32 - mx;
+      let cov = 128 + ((((r * r - px * px - py * py) >> 4) * inv) >> 15);
+      if (cov <= 0) continue;
+      if (cov > 256) cov = 256;
+      cov = (cov * alpha) >> 8;
+      if (mode === 0) V[c] = (V[c] * (256 - cov)) >> 8;
+      else {
+        V[c] += ((val - V[c]) * cov) >> 8;
+        if (cov >= 128) T[c] = tint;
+      }
+    }
+  }
+}
+
+// A chip in the air: the outline of a stone, turning as it flies. Middle and radius in Q6 LEDs.
+function chip(st, mx, my, r, sh, rot, mode, val, alpha) {
+  if (r < 10 || r > 2400 || mx < -10000 || mx > 14000 || my < -10000 || my > 18000) return;
+  const pnx = st.pnx, pny = st.pny, pd = st.pd;
+  for (let k = 0; k < 6; k++) {
+    const a = (SANG[sh * 6 + k] + rot) & 1023;
+    pnx[k] = SIN[(a + 256) & 1023] >> 2;
+    pny[k] = SIN[a] >> 2;
+    pd[k] = SDD[sh * 6 + k] * r;
+  }
+  const e = r + (r >> 1) + 32;
+  poly(st, 6, mx, my, (mx - e) >> 6, (mx + e) >> 6, (my - e) >> 6, (my + e) >> 6, mode, val, 8, alpha);
+}
+
+// One stone onto the field: its shadow, then the sides you can see, then its top.
+// (cx, cy) its middle, R its radius and Hp its height, all Q8 LEDs.
+function drawStone(st, cx, cy, R, Hp, rot, sh, alb, tint, alpha) {
+  const bnx = st.bnx, bny = st.bny, bd = st.bd, bvx = st.bvx, bvy = st.bvy, bq = st.bq, wl = st.wl;
+  const pnx = st.pnx, pny = st.pny, pd = st.pd;
+  const cx6 = cx >> 2, cy6 = cy >> 2, R6 = R >> 2;
+  const cr = SIN[(rot + 256) & 1023], sr = SIN[rot];
+  let minx = 1 << 30, maxx = -(1 << 30), miny = 1 << 30, maxy = -(1 << 30);
+  for (let k = 0; k < 6; k++) {
+    const a = (SANG[sh * 6 + k] + rot) & 1023;
+    bnx[k] = SIN[(a + 256) & 1023] >> 2;
+    bny[k] = SIN[a] >> 2;
+    bd[k] = SDD[sh * 6 + k] * R6;
+    const vx = (((SVX[sh * 6 + k] * cr - SVY[sh * 6 + k] * sr) >> 14) * R6) >> 12;
+    const vy = (((SVX[sh * 6 + k] * sr + SVY[sh * 6 + k] * cr) >> 14) * R6) >> 12;
+    bvx[k] = vx;
+    bvy[k] = vy;
+    if (vx < minx) minx = vx;
+    if (vx > maxx) maxx = vx;
+    if (vy < miny) miny = vy;
+    if (vy > maxy) maxy = vy;
+  }
+
+  // the shadow: the stone's foot swept along the way the light goes
+  const wlen = (st.tanI * Hp) >> 14; // Q6
+  const wx = (st.dx * wlen) >> 12, wy = (st.dy * wlen) >> 12;
+  if (wlen >= 26) {
+    const mx = -st.dy, my = st.dx;
+    let m1 = -(1 << 30), m2 = -(1 << 30);
+    for (let k = 0; k < 6; k++) {
+      const p = mx * bvx[k] + my * bvy[k];
+      if (p > m1) m1 = p;
+      if (-p > m2) m2 = -p;
+      const nw = bnx[k] * wx + bny[k] * wy;
+      pnx[k] = bnx[k];
+      pny[k] = bny[k];
+      pd[k] = bd[k] + (nw > 0 ? nw : 0);
+    }
+    pnx[6] = mx;
+    pny[6] = my;
+    pd[6] = m1;
+    pnx[7] = -mx;
+    pny[7] = -my;
+    pd[7] = m2;
+    poly(st, 8, cx6, cy6,
+      (cx6 + minx + (wx < 0 ? wx : 0) - 32) >> 6, (cx6 + maxx + (wx > 0 ? wx : 0) + 32) >> 6,
+      (cy6 + miny + (wy < 0 ? wy : 0) - 32) >> 6, (cy6 + maxy + (wy > 0 ? wy : 0) + 32) >> 6, 0, 0, 0, alpha);
+  }
+
+  // how far the top leans from under the probe, Q6 LEDs, and the way it leans
+  const hrel = (Hp * INVF) >> 8;
+  const qx = Math.floor(((cx - st.nx) * hrel) / 65536) >> 2;
+  const qy = Math.floor(((cy - st.ny) * hrel) / 65536) >> 2;
+  let ux = cx - st.nx, uy = cy - st.ny;
+  while (ux > 16383 || ux < -16383 || uy > 16383 || uy < -16383) {
+    ux >>= 1;
+    uy >>= 1;
+  }
+  const ulen = isqrt(ux * ux + uy * uy);
+  if (qx * qx + qy * qy >= 400 && ulen > 0) {
+    const hx = ((ux * 4096) / ulen) | 0, hy = ((uy * 4096) / ulen) | 0;
+    const mx = -hy, my = hx;
+    // each side you can see by the light on it over the light that comes back: a side that faces the
+    // Sun as squarely as it faces you is as bright as the top, a side turned from the Sun is black
+    let dn = cx - st.nx, dm = cy - st.ny;
+    dn = dn < 0 ? -dn : dn;
+    dm = dm < 0 ? -dm : dm;
+    let d4 = dn > 300000 || dm > 300000 ? 32000 : isqrt((dn >> 4) * (dn >> 4) + (dm >> 4) * (dm >> 4));
+    if (d4 > 32000) d4 = 32000;
+    const sinE = ((d4 << 12) / isqrt(d4 * d4 + F_PX * F_PX * 256)) | 0;
+    let kmin = 0, bmin = 1 << 30;
+    for (let k = 0; k < 6; k++) {
+      const f = (bnx[k] * hx + bny[k] * hy) >> 12; // toward the lean, Q12
+      bq[k] = bnx[k] * qx + bny[k] * qy;
+      if (f < bmin) {
+        bmin = f;
+        kmin = k;
+      }
+      if (f >= 0) {
+        wl[k] = -1;
+        continue;
+      }
+      const mu = (-f * sinE) >> 12;
+      let mu0 = -(bnx[k] * st.dx + bny[k] * st.dy) >> 12;
+      mu0 = mu0 <= 0 ? 0 : (mu0 * st.sinI) >> 12;
+      let l = mu0 === 0 ? 0 : ((512 * mu0) / (mu0 + mu)) | 0;
+      if (l > 400) l = 400;
+      l = (alb * l) >> 8;
+      wl[k] = l > 255 ? 255 : l;
+    }
+    const bx0 = (cx6 + minx + (qx < 0 ? qx : 0) - 32) >> 6, bx1 = (cx6 + maxx + (qx > 0 ? qx : 0) + 32) >> 6;
+    const by0 = (cy6 + miny + (qy < 0 ? qy : 0) - 32) >> 6, by1 = (cy6 + maxy + (qy > 0 ? qy : 0) + 32) >> 6;
+    if (R6 < 192) {
+      // a small stone: the foot swept to the top in one piece, lit as its squarest side
+      let m1 = -(1 << 30), m2 = -(1 << 30);
+      for (let k = 0; k < 6; k++) {
+        const p = mx * bvx[k] + my * bvy[k];
+        if (p > m1) m1 = p;
+        if (-p > m2) m2 = -p;
+        pnx[k] = bnx[k];
+        pny[k] = bny[k];
+        pd[k] = bd[k] + (bq[k] > 0 ? bq[k] : 0);
+      }
+      pnx[6] = mx;
+      pny[6] = my;
+      pd[6] = m1;
+      pnx[7] = -mx;
+      pny[7] = -my;
+      pd[7] = m2;
+      poly(st, 8, cx6, cy6, bx0, bx1, by0, by1, 1, wl[kmin] < 0 ? 0 : wl[kmin], tint, alpha);
+    } else
+      for (let k = 0; k < 6; k++) {
+        if (wl[k] < 0) continue;
+        // this side: from its edge of the foot to the same edge of the top
+        const ka = (k + 5) % 6, kb = (k + 1) % 6;
+        const pa = mx * bvx[ka] + my * bvy[ka], pb = mx * bvx[k] + my * bvy[k];
+        pnx[0] = bnx[k];
+        pny[0] = bny[k];
+        pd[0] = bd[k];
+        pnx[1] = -bnx[k];
+        pny[1] = -bny[k];
+        pd[1] = -(bd[k] + bq[k]);
+        pnx[2] = mx;
+        pny[2] = my;
+        pnx[3] = -mx;
+        pny[3] = -my;
+        // where it meets the next side the two overlap by half a LED, so no seam shows
+        if (pa > pb) {
+          pd[2] = pa + (wl[ka] >= 0 ? HALF : 0);
+          pd[3] = -pb + (wl[kb] >= 0 ? HALF : 0);
+        } else {
+          pd[2] = pb + (wl[kb] >= 0 ? HALF : 0);
+          pd[3] = -pa + (wl[ka] >= 0 ? HALF : 0);
+        }
+        let ex0 = bvx[ka] < bvx[k] ? bvx[ka] : bvx[k], ex1 = bvx[ka] < bvx[k] ? bvx[k] : bvx[ka];
+        let ey0 = bvy[ka] < bvy[k] ? bvy[ka] : bvy[k], ey1 = bvy[ka] < bvy[k] ? bvy[k] : bvy[ka];
+        if (qx < 0) ex0 += qx;
+        else ex1 += qx;
+        if (qy < 0) ey0 += qy;
+        else ey1 += qy;
+        poly(st, 4, cx6, cy6, (cx6 + ex0 - 64) >> 6, (cx6 + ex1 + 64) >> 6, (cy6 + ey0 - 64) >> 6, (cy6 + ey1 + 64) >> 6, 1, wl[k], tint, alpha);
+      }
+    for (let k = 0; k < 6; k++) {
+      pnx[k] = bnx[k];
+      pny[k] = bny[k];
+      pd[k] = bd[k] + bq[k];
+    }
+    poly(st, 6, cx6, cy6, (cx6 + minx + qx - 32) >> 6, (cx6 + maxx + qx + 32) >> 6, (cy6 + miny + qy - 32) >> 6, (cy6 + maxy + qy + 32) >> 6, 1, alb, tint, alpha);
+  } else {
+    for (let k = 0; k < 6; k++) {
+      pnx[k] = bnx[k];
+      pny[k] = bny[k];
+      pd[k] = bd[k];
+    }
+    poly(st, 6, cx6, cy6, (cx6 + minx - 32) >> 6, (cx6 + maxx + 32) >> 6, (cy6 + miny - 32) >> 6, (cy6 + maxy + 32) >> 6, 1, alb, tint, alpha);
+  }
+}
+
+export function draw(display, params) {
+  if (!params.st || !params.st.built) update(0, null, params);
+  const st = params.st;
+  const V = st.V, T = st.T;
+  V.fill(GROUND);
+  T.fill(0);
+  const s = st.s;
+  // the field under the panel
+  const wx0 = st.nwx + unPx(0 - st.nx, s), wx1 = st.nwx + unPx(W * 256 - st.nx, s);
+  const wy0 = st.nwy + unPx(0 - st.ny, s), wy1 = st.nwy + unPx(H * 256 - st.ny, s);
+  // no stone stands higher than this, or the probe could not come down beside it
+  const cap = (((820 * st.rel) >> 8) * (s >> 4)) >> 8;
+  // the stones, the smallest first, so a big one stands on the small ones round it
+  for (let k = NO - 1; k >= K0; k--) {
+    const sh = 15 - k;
+    if ((((32768 >> k) * (s >> 4)) >> 8) < 696) continue; // none of this size is a LED across yet
+    const ix0 = (wx0 >> sh) - 1, ix1 = (wx1 >> sh) + 1, iy0 = (wy0 >> sh) - 1, iy1 = (wy1 >> sh) + 1;
+    for (let iy = iy0; iy <= iy1; iy++)
+      for (let ix = ix0; ix <= ix1; ix++) {
+        const r = stoneR(ix, iy, k, st.dens);
+        if (r === 0) continue;
+        const R = (r * (s >> 4)) >> 8;
+        if (R < 320) continue;
+        stoneAt(ix, iy, k);
+        const cx = st.nx + toPx(B.x - st.nwx, s);
+        const cy = st.ny + toPx(B.y - st.nwy, s);
+        let Hp = (((R * B.hr) >> 8) * st.rel) >> 8;
+        if (Hp > cap) Hp = cap;
+        // a stone comes into sight faint and fills in as it grows past a LED and a half
+        drawStone(st, cx, cy, R, Hp, B.rot, B.sh, B.alb, B.tint, R >= 448 ? 256 : (R - 320) * 2);
+      }
+  }
+  if (st.tb >= 0) {
+    // where it touched, the dust is turned over and dark
+    const mx = (st.nx + toPx(st.bx - st.nwx, s)) >> 2, my = (st.ny + toPx(st.by - st.nwy, s)) >> 2;
+    const grow = st.tb > 900 ? 256 : ((st.tb * 256) / 900) | 0;
+    for (let i = 0; i < 3; i++) disc(st, mx, my, ((((900 + i * 420) * grow) >> 8) * (s >> 4)) >> 10, 0, 0, 0, 64);
+    // the chips: each one's shadow on the ground, then the chip, nearer the lens than the ground is
+    const A = (94371840 / s) | 0; // how high the probe is, Q8 of the field's units
+    for (let pass = 0; pass < 2; pass++)
+      for (let i = 0; i < NC; i++) {
+        const tt = st.tb - st.cdl[i];
+        if (tt <= 0) continue;
+        const h = ((st.cvz[i] * tt) / 1000) | 0;
+        if (h * 5 >= A * 4) continue;
+        const gx = st.bx - st.nwx + (((st.cvx[i] * tt) / 1000) | 0), gy = st.by - st.nwy + (((st.cvy[i] * tt) / 1000) | 0);
+        const rp = (st.crr[i] * (s >> 4)) >> 8;
+        const rot = (i * 97 + (((tt * (i & 1 ? 37 : -29)) >> 6))) & 1023;
+        if (pass === 0) {
+          const far = (st.tanI * h) >> 12;
+          chip(st, (st.nx + toPx(gx + ((st.dx * far) >> 12), s)) >> 2, (st.ny + toPx(gy + ((st.dy * far) >> 12), s)) >> 2, rp >> 2, i & 15, rot, 0, 0, 230 - (((h * 200) / A) | 0));
+        } else {
+          const mag = ((A << 8) / (A - h)) | 0;
+          // it shows a brighter and a duller face in turn
+          const face = st.cal[i] + ((sin16((tt * (40 + (i & 7) * 9) + i * 9000) & 65535) * 28) >> 14);
+          chip(st, (st.nx + ((toPx(gx, s) * mag) >> 8)) >> 2, (st.ny + ((toPx(gy, s) * mag) >> 8)) >> 2, (rp * mag) >> 10, i & 15, rot, 1, face, 256);
+        }
+      }
+  }
+  // the probe's own shadow, at the point opposite the Sun
+  {
+    const cr = cos16(st.yaw) >> 2, sr = sin16(st.yaw) >> 2;
+    const pnx = st.pnx, pny = st.pny, pd = st.pd;
+    const ax6 = st.ax >> 2, ay6 = st.ay >> 2;
+    for (let i = 0; i < CRAFT.length; i += 4) {
+      const ox = (CRAFT[i] * (s >> 4)) >> 10, oy = (CRAFT[i + 1] * (s >> 4)) >> 10; // Q6 LEDs
+      const hx = (CRAFT[i + 2] * (s >> 4)) >> 10, hy = (CRAFT[i + 3] * (s >> 4)) >> 10;
+      pnx[0] = cr;
+      pny[0] = sr;
+      pd[0] = (ox + hx) * 4096;
+      pnx[1] = -cr;
+      pny[1] = -sr;
+      pd[1] = (hx - ox) * 4096;
+      pnx[2] = -sr;
+      pny[2] = cr;
+      pd[2] = (oy + hy) * 4096;
+      pnx[3] = sr;
+      pny[3] = -cr;
+      pd[3] = (hy - oy) * 4096;
+      const mx = ax6 + ((ox * cr - oy * sr) >> 12), my = ay6 + ((ox * sr + oy * cr) >> 12);
+      const ext = hx + hy + 64;
+      poly(st, 4, ax6, ay6, (mx - ext) >> 6, (mx + ext) >> 6, (my - ext) >> 6, (my + ext) >> 6, 0, 0, 0, 256);
+    }
+    for (let i = 0; i < DISCS.length; i += 3) {
+      const ox = (DISCS[i] * (s >> 4)) >> 10, oy = (DISCS[i + 1] * (s >> 4)) >> 10;
+      disc(st, ax6 + ((ox * cr - oy * sr) >> 12), ay6 + ((ox * sr + oy * cr) >> 12), (DISCS[i + 2] * (s >> 4)) >> 10, 0, 0, 0, 256);
+    }
+  }
+
+  const GN = st.GN;
+  const ax2 = st.ax >> 7, ay2 = st.ay >> 7;
+  for (let y = 0; y < H; y++) {
+    const ddy = 2 * y + 1 - ay2;
+    let c = y * W;
+    for (let x = 0; x < W; x++, c++) {
+      const ddx = 2 * x + 1 - ax2;
+      const d2 = ddx * ddx + ddy * ddy;
+      let i = d2 < 4096 ? d2 >> 3 : 512 + ((d2 - 4096) >> 8);
+      if (i > 1023) i = 1023;
+      const v = V[c];
+      const t = T[c] * 3;
+      const r = TONE[(v * GN[i * 3] * TINT[t]) >> 16];
+      const g = TONE[(v * GN[i * 3 + 1] * TINT[t + 1]) >> 16];
+      const b = TONE[(v * GN[i * 3 + 2] * TINT[t + 2]) >> 16];
+      if ((r | g | b) !== 0) display.setPixel(x, y, r, g, b);
+    }
+  }
+}
