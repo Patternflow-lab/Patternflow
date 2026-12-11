@@ -942,6 +942,7 @@ void draw() {
     const int mcx = CX + mx;
     const int mcy = CY - my;
     const int sh = msh;
+    const int ps = glo * 3 > 4096 ? 4096 : glo * 3;
     for (int y = (mcy - RM) >> 4; y <= (mcy + RM) >> 4; y++) {
       if (y < 0 || y >= H) continue;
       for (int x = (mcx - RM) >> 4; x <= (mcx + RM) >> 4; x++) {
@@ -963,6 +964,13 @@ void draw() {
         int r = ((lv * 250) >> 12) + ((ec * 150) >> 12);
         int g = ((lv * 226) >> 12) + ((ec * 44) >> 12);
         int b = ((lv * 196) >> 12) + ((ec * 24) >> 12);
+        int lp = -((mnx * mx + mny * my + mnz * mz) / 736);
+        if (lp > 0) {
+          lp = (lp * ps) >> 12;
+          r += (lp * 44) >> 12;
+          g += (lp * 30) >> 12;
+          b += (lp * 100) >> 12;
+        }
         const int ed = RM * RM - r2;
         if (ed < 2400) {
           r = (r * ed) / 2400;

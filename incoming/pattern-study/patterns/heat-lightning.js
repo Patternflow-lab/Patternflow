@@ -1029,6 +1029,7 @@ export function draw(display, params) {
     const mcx = CX + s.mx;
     const mcy = CY - s.my;
     const sh = s.msh;
+    const ps = s.glo * 3 > 4096 ? 4096 : s.glo * 3;
     for (let y = (mcy - RM) >> 4; y <= (mcy + RM) >> 4; y++) {
       if (y < 0 || y >= H) continue;
       for (let x = (mcx - RM) >> 4; x <= (mcx + RM) >> 4; x++) {
@@ -1050,6 +1051,14 @@ export function draw(display, params) {
         let r = ((lv * 250) >> 12) + ((ec * 150) >> 12);
         let g = ((lv * 226) >> 12) + ((ec * 44) >> 12);
         let b = ((lv * 196) >> 12) + ((ec * 24) >> 12);
+        // and on the face turned to the planet, the storms' own light, faint and violet
+        let lp = -(((mnx * s.mx + mny * s.my + mnz * s.mz) / 736) | 0);
+        if (lp > 0) {
+          lp = (lp * ps) >> 12;
+          r += (lp * 44) >> 12;
+          g += (lp * 30) >> 12;
+          b += (lp * 100) >> 12;
+        }
         // the rim, a LED wide, at the share of the LED the disc covers
         const ed = RM * RM - r2;
         if (ed < 2400) {
