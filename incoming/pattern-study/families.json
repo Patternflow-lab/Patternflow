@@ -885,5 +885,6 @@
   "specular": { "label": "바다에 비친 해", "color": "#c9d4dc" },
   "opposition": { "label": "충 효과", "color": "#efe6d2" },
   "seeing": { "label": "대기에 끓는 별상", "color": "#e9c46a" },
-  "superrotation": { "label": "슈퍼회전", "color": "#4f86d9" }
+  "superrotation": { "label": "슈퍼회전", "color": "#4f86d9" },
+  "cloudshadow": { "label": "구름 위의 그림자", "color": "#9fc3f2" }
 }
