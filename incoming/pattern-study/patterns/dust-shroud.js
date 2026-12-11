@@ -5,16 +5,16 @@
 // Author:  patternflow-lab
 // Date:    2026-12-11
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: Mariner 9 arriving at Mars in November 1971 inside a planet-wide dust storm, when the first pictures showed nothing but four dark spots, the summits of Olympus Mons and the three Tharsis volcanoes, and the planet-encircling storm of June 2018 that the Mars Reconnaissance Orbiter's daily global maps followed from one regional storm to the whole planet (from memory, not checked); albedo markings, volcano heights, basins and the canyon are placed from memory and rounded; a storm front spreads by travel times, a chamfer sweep over a 64 by 32 cost grid where east is cheaper than west and high ground is dear, the dust settles by the 11 km scale height so the summits stand above it, and it scatters light as a single-scattering slab with a forward lobe; original, pattern round 419
+// Lineage: Mariner 9 arriving at Mars in November 1971 inside a planet-wide dust storm, when the first pictures showed nothing but four dark spots, the summits of Olympus Mons and the three Tharsis volcanoes, and the planet-encircling storm of June 2018 that the Mars Reconnaissance Orbiter's daily global maps followed from one regional storm to the whole planet (from memory, not checked), and the aphelion belt of water-ice cloud over the tropics in northern summer from Hubble's pictures of the 1990s (from memory); albedo markings, volcano heights, basins and the canyon are placed from memory and rounded; a storm front spreads by travel times, a chamfer sweep over a 64 by 32 cost grid where east is cheaper than west and high ground is dear, the dust lies by a 7 km scale height so it is three times as thick on the floor of Hellas and the summits stand above it, and it scatters light as a single-scattering slab with a forward lobe; original, pattern round 419
 // Round:   419
 // ===============================
 // @matrix 64x128
 // @knobs Dust=-1..1, Tilt=-60..60, Sun=-1..1, Season=-1..1
 //
-// Knob 1: Dust. The storm season. At -1 the air is clear and still, the markings are crisp and only small local storms flicker up and fall; at 0, where it opens, regional storms rise every half minute or so and now and then one goes round the planet; at 1 the planet is shrouded, a global storm never settles and only the four Tharsis summits show through it as dark spots.
+// Knob 1: Dust. The storm season. At -1 the air is clear and still, the markings are crisp and only small local storms flicker up and fall; at 0, where it opens, a regional storm is always lifting on the face or coming round onto it and small ones rise between them every ten seconds or so; past a quarter of the way up a storm now and then runs round the whole planet; at 1 the planet is shrouded, a global storm never settles and only the four Tharsis summits show through it as dark spots.
 // Knob 2: Tilt. How far above or below the equator the orbiter is, in degrees. At 2, where it opens, the equator runs across the middle with a cap at each end; toward -60 the south pole turns to you with its cap, Hellas and Argyre; toward 60 the north cap and its dark collar.
 // Knob 3: Sun. Where the Sun stands. At -1 it is nearly behind you and the whole face is lit flat; at 0 it is off to the right, the morning terminator crosses the left of the disc and the volcanoes throw long shadows; at 1 it is behind the planet, only a crescent is lit, and dust in the air glows bright as it throws the light forward.
-// Knob 4: Season. The planet's season, from northern winter at -1 through the spring equinox at 0 to northern summer at 1. The Sun climbs toward the summer pole, the summer cap shrinks to its small bright core while the winter cap spreads under a pale polar hood.
+// Knob 4: Season. The planet's season, from northern winter at -1 through the spring equinox at 0 to northern summer at 1. The Sun climbs toward the summer pole, the summer cap shrinks to its small bright core while the winter cap spreads under a pale polar hood. Toward 1 the planet is far from the Sun and a belt of thin water-ice cloud hangs over the tropics; toward -1 it is near the Sun and the air is dustier.
 
 const W = 64;
 const H = 128;
@@ -27,7 +27,7 @@ const TH = 64;
 const DW = 64; // the dust grid, 5.625 degrees a cell
 const DH = 32;
 const NC = DW * DH;
-const NS = 4; // storms at once
+const NS = 6; // storms at once
 const NDCAP = 3100;
 const NRCAP = 800;
 const BIG = 65535;
@@ -164,20 +164,20 @@ function vnoise(x8, y8, cell, pw, ph, seed) {
 // Mars, in whole degrees: lon east, lat, the half-widths across and down, the change in albedo and in height (eighths of
 // a km). Dark markings, bright basins and deserts, the volcanoes and the basins.
 const FEAT = [
-  // the dark markings
-  68, 4, 12, 14, -105, 0, // Syrtis Major, the wedge
-  74, 18, 8, 11, -90, 0,
-  4, -6, 17, 8, -85, 0, // Sinus Meridiani
-  26, -8, 16, 8, -85, 0, // Sinus Sabaeus
-  46, -6, 14, 8, -75, 0,
-  108, -16, 19, 11, -80, 0, // Mare Tyrrhenum
-  148, -24, 22, 11, -78, 0, // Mare Cimmerium
-  196, -31, 22, 10, -72, 0, // Mare Sirenum
-  330, -24, 20, 12, -82, 0, // Mare Erythraeum
-  309, -12, 10, 8, -70, 0, // Aurorae Sinus
-  270, -27, 6, 5, -75, 0, // Solis Lacus, the eye of Mars
-  331, 46, 22, 13, -95, 0, // Mare Acidalium
-  115, 46, 22, 12, -50, 0, // Utopia
+  // the dark markings, the southern ones nearly a belt
+  68, 4, 14, 16, -110, 0, // Syrtis Major, the wedge
+  74, 18, 9, 12, -95, 0,
+  4, -6, 20, 9, -90, 0, // Sinus Meridiani
+  26, -8, 20, 9, -90, 0, // Sinus Sabaeus
+  46, -6, 16, 9, -80, 0,
+  108, -18, 24, 13, -88, 0, // Mare Tyrrhenum
+  148, -24, 26, 12, -88, 0, // Mare Cimmerium
+  196, -31, 24, 11, -82, 0, // Mare Sirenum
+  330, -24, 24, 14, -88, 0, // Mare Erythraeum
+  309, -12, 12, 9, -76, 0, // Aurorae Sinus
+  270, -27, 7, 6, -80, 0, // Solis Lacus, the eye of Mars
+  331, 46, 24, 14, -100, 0, // Mare Acidalium
+  115, 46, 24, 13, -62, 0, // Utopia
   90, -22, 60, 14, -30, 0, // the broad grey of the southern uplands
   240, -38, 50, 12, -28, 0,
   0, -28, 40, 14, -30, 0,
@@ -192,6 +192,8 @@ const FEAT = [
   256, 12, 3, 3, -35, 0,
   247, 1, 3, 3, -35, 0,
   239, -8, 3, 3, -35, 0,
+  172, -27, 16, 9, -70, 0, // between Cimmerium and Sirenum
+  168, 12, 13, 4, -62, 0, // Cerberus, the dark streak below Elysium
   // height
   252, 0, 36, 34, 0, 44, // the Tharsis bulge
   226, 18, 7, 7, 0, 128, // Olympus Mons
@@ -281,7 +283,9 @@ function newState() {
     sRiseI: new Int32Array(NS),
     sFadeI: new Int32Array(NS),
     sKind: new Int32Array(NS),
+    sLon: new Int32Array(NS),
     nextAt: 0,
+    lastAt: 0,
     rotAcc: 0,
     bilAcc: 0,
     rot0: 0,
@@ -690,15 +694,38 @@ function spawn(st, t, kind, org) {
       k = i;
       break;
     }
-    const age = (t - st.sT0[i]) | 0;
+    // the oldest goes, but a planet-encircling storm only to another
+    const age = (((t - st.sT0[i]) | 0) >> 1) + (st.sKind[i] === 2 && kind !== 2 ? -(1 << 29) : 0);
     if (k < 0 || age > oldest) {
       k = i;
       oldest = age;
     }
   }
-  const o = org >= 0 ? org : rnd() % NORG;
-  let lat = ORG[o * 2] + ((rnd() % 9) | 0) - 4;
-  let lon = ORG[o * 2 + 1] + ((rnd() % 13) | 0) - 6;
+  let o = org;
+  // before the central meridian, on the side turning into view: 30 degrees for a small storm, 50 for a bigger one that takes longer to grow
+  const want = (st.rot - (kind === 0 ? 5461 : 9102)) & 65535;
+  let lat = 0;
+  let lon = 0;
+  if (o < 0 && kind === 0 && (rnd() & 1)) {
+    // half the small storms lift anywhere on that side, from the southern highlands to the northern plains
+    lat = -52 + (rnd() % 88);
+    lon = Math.floor((want * 360) / 65536) - 24 + (rnd() % 48);
+  } else if (o < 0) {
+    // of three origins drawn, the one nearest that side, so the storm grows while it crosses the face
+    let bd = 1 << 30;
+    for (let c = 0; c < 3; c++) {
+      const q = rnd() % NORG;
+      const d = Math.abs((((Math.floor((ORG[q * 2 + 1] * 65536) / 360) - want) & 65535) << 16) >> 16);
+      if (d < bd) {
+        bd = d;
+        o = q;
+      }
+    }
+  }
+  if (o >= 0) {
+    lat = ORG[o * 2] + ((rnd() % 9) | 0) - 4;
+    lon = ORG[o * 2 + 1] + ((rnd() % 13) | 0) - 6;
+  }
   lon = ((lon % 360) + 360) % 360;
   const oi = ((lon * 64) / 360) | 0;
   let oj = (((lat + 90) * 32) / 180) | 0;
@@ -709,11 +736,12 @@ function spawn(st, t, kind, org) {
   sweep(st, k, oi, oj, ox, oy, 70 + (rnd() % 57));
   st.sOn[k] = 1;
   st.sKind[k] = kind;
+  st.sLon[k] = Math.floor((lon * 65536) / 360);
   st.sT0[k] = t | 0;
   if (kind === 0) {
     st.sSpd[k] = 2500 + (rnd() % 1000); // the front's speed, cost units a second in Q8
     st.sMax[k] = 60 + (rnd() % 50);
-    st.sAmp[k] = 70 + (rnd() % 30);
+    st.sAmp[k] = 90 + (rnd() % 40);
     st.sLift[k] = 8000 + (rnd() % 4000);
     st.sDecI[k] = Math.floor(16777216 / (10000 + (rnd() % 6000)));
   } else if (kind === 1) {
@@ -734,9 +762,20 @@ function spawn(st, t, kind, org) {
   return k;
 }
 
-function globalOn(st, t) {
+function liftingOf(st, t, kind) {
   for (let i = 0; i < NS; i++) {
-    if (st.sOn[i] && st.sKind[i] === 2 && ((t - st.sT0[i]) | 0) < st.sLift[i]) return true;
+    if (st.sOn[i] && st.sKind[i] >= kind && ((t - st.sT0[i]) | 0) < st.sLift[i]) return true;
+  }
+  return false;
+}
+const globalOn = (st, t) => liftingOf(st, t, 2);
+
+// is a storm bigger than a dust devil lifting on the face, or about to turn onto it from the night side
+function faceOn(st, t) {
+  for (let i = 0; i < NS; i++) {
+    if (!st.sOn[i] || st.sKind[i] < 1 || ((t - st.sT0[i]) | 0) >= st.sLift[i]) continue;
+    const d = (((st.sLon[i] - st.rot) & 65535) << 16) >> 16;
+    if (d > -20025 && d < 7282) return true;
   }
   return false;
 }
@@ -746,17 +785,21 @@ function schedule(st, t) {
   const k1 = st.k1s; // Q12
   const r = rnd();
   let kind;
+  const rr = r & 255;
   if (k1 < -2048) kind = 0;
-  else if (k1 < 0) kind = (r & 255) < 140 ? 0 : 1;
+  else if (k1 < 0) kind = rr < 190 ? 0 : 1;
   else {
-    const pg = 18 + ((k1 * 130) >> 12); // out of 256
-    const rr = r & 255;
-    kind = rr < pg && !globalOn(st, t) ? 2 : rr < pg + 120 ? 1 : 0;
+    const pg = k1 < 1024 ? 0 : ((k1 - 1024) * 150) >> 12; // out of 256: a planet-encircling storm only past a quarter turn
+    kind = rr < pg && !globalOn(st, t) ? 2 : rr < pg + 80 ? 1 : 0;
   }
+  // in the season one regional storm or more is always lifting somewhere
+  if (k1 > -2048 && kind === 0 && !faceOn(st, t)) kind = 1;
   if (k1 > 3500 && !globalOn(st, t)) kind = 2;
   spawn(st, t, kind, -1);
-  const gap = k1 < 0 ? 30000 - ((k1 * 8000) >> 12) : 30000 - ((k1 * 16000) >> 12);
-  st.nextAt = (t + gap + (rnd() % 20000)) | 0;
+  st.lastAt = t;
+  // small storms every ten seconds or so in the season, every half minute out of it
+  const gap = k1 < 0 ? 9000 - ((k1 * 16000) >> 12) : 9000 - ((k1 * 3000) >> 12);
+  st.nextAt = (t + gap + (rnd() % 8000)) | 0;
 }
 
 // the dust on the grid this frame: each storm's front where its travel time has come, rising behind the front,
@@ -867,11 +910,14 @@ export function update(dt, input, params) {
     st.k3s = t3;
     st.k4s = t4;
     st.tms = 200000;
-    // a regional storm half grown south of the canyon, and an old one settling behind the planet
+    // a regional storm half grown south of the canyon, a younger one coming round from the night side
+    // in Daedalia, and an old one settling behind the planet
     spawn(st, 200000 - 60000, 0, 1);
     const k = spawn(st, 200000 - 8000, 1, 0);
     st.sLift[k] += 8000;
-    st.nextAt = 200000 + 16000 + (rnd() % 8000);
+    spawn(st, 200000 - 3000, 1, 6);
+    st.nextAt = 200000 + 10000 + (rnd() % 6000);
+    st.lastAt = 200000;
   } else {
     st.k1s += ((t1 - st.k1s) * ms / 300) | 0;
     st.k2s += ((t2 - st.k2s) * ms / 300) | 0;
@@ -879,11 +925,13 @@ export function update(dt, input, params) {
     st.k4s += ((t4 - st.k4s) * ms / 300) | 0;
   }
   const tt = st.tms;
+  // in the season the face is never long without a storm: when none is lifting on it, the next comes early
+  if (st.k1s > -2048 && ((tt - st.lastAt) | 0) >= 6000 && ((st.nextAt - tt) | 0) > 0 && !faceOn(st, tt)) st.nextAt = tt;
   if (((tt - st.nextAt) | 0) >= 0) schedule(st, tt);
   // the orbiter drifts: its latitude and the Sun's angle each on two slow waves that never meet the turn of the planet
   const wv = (k, a) => (SIN[(Math.imul(k, tt) >>> 20) & 1023] * a) >> 14;
   // the orbiter's latitude, in quarter degrees
-  const bq = ((st.k2s * 4) >> 6) + wv(5742, 20) + wv(3453, 10);
+  const bq = ((st.k2s * 4) >> 6) + wv(5742, 48) + wv(3453, 20);
   if (bq !== st.bq) bake(st, bq);
   // the season: the Sun's latitude, the caps' edges, the hoods
   const s4 = st.k4s; // Q12
@@ -940,8 +988,8 @@ export function update(dt, input, params) {
   st.gAmp = 150 + ((k1q + 4096) * 70 >> 12);
   st.gReach = 140 + ((k1q + 4096) * 116 >> 12);
   if (k1q > 3000) st.gReach += (k1q - 3000) * 8;
-  // the planet turns once in 251 seconds, east to the right; the billows drift east over it with the storm winds
-  st.rotAcc = (st.rotAcc + ms * 17111) >>> 0;
+  // the planet turns once in 143 seconds, east to the right; the billows drift east over it with the storm winds
+  st.rotAcc = (st.rotAcc + ms * 30035) >>> 0;
   st.rot = (st.rot0 - (st.rotAcc >>> 16)) & 65535;
   st.bilAcc = (st.bilAcc + ms * 9000) >>> 0;
   st.bdrift = st.bilAcc >>> 16;
@@ -1035,7 +1083,8 @@ export function draw(display, params) {
       const hi = hq >> 8;
       const eh = st.EH[hi] + (((st.EH[hi < 255 ? hi + 1 : 255] - st.EH[hi]) * (hq & 255)) >> 8);
       let te = (tau * eh) >> 8;
-      te = (te * (256 + ((fr * (bil - 100) * 5) >> 10))) >> 8;
+      const fq = fr > 72 ? fr : 72; // settling dust keeps a weaker grain of the billows, still drifting
+      te = (te * (256 + ((fq * (bil - 100) * 5) >> 10))) >> 8;
       if (te < 0) te = 0;
       // relief: the height and the dust column against the LED before and the one above, toward the Sun
       const hh = hq >> 4;
@@ -1095,7 +1144,7 @@ export function draw(display, params) {
           const gq = st.GQ[(dl >> 9) * 33 + (mu >> 9)];
           let ds = (((((gq * (256 - tr)) >> 8) * kP) >> 8) * 3) >> 2;
           // fresh dust stands up in puffs, their tops brighter
-          ds = (ds * (256 + ((fr * (bil - 110) * 3) >> 9))) >> 8;
+          ds = (ds * (256 + ((fq * (bil - 110) * 3) >> 9))) >> 8;
           r += (DUSTC[0] * ds) >> 8;
           g += (DUSTC[1] * ds) >> 8;
           b += (DUSTC[2] * ds) >> 8;
