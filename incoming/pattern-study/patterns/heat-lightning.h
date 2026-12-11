@@ -46,6 +46,8 @@ float depthK = 0.0f, phaseK = 2.0f, shearK = 0.0f, stormsK = 0.06f;  // where th
 
 static const int W = 64;
 static const int H = 128;
+static const int HW = W >> 1;
+static const int HH = H >> 1;
 static const int CX = 512;
 static const int CY = 1024;
 static const int R16 = 464;
@@ -197,7 +199,7 @@ static void buildTables() {
     const int b = 256 + u;
     const int sq = isqrt(b * 256);
     const int k = 16777216 / ((b * sq) >> 4);
-    const int e = 256 - i;
+    const int e = i < 144 ? ((144 - i) * 16) / 9 : 0;
     KER[i] = (int16_t)((k * ((e * e) >> 8)) >> 8);
   }
   KER[257] = 0;
@@ -311,6 +313,8 @@ static int betaA = 0, cb = 4096, sb = 0, sx = 0, sy = 0, sz = 0;
 static int dep = 640, elong = 4096, chain = 0, want = 10, rate = 256, glo = 520;
 static uint16_t* ACC = nullptr;
 static int V3[3];
+static int B2[2];
+static uint16_t* GB = nullptr;
 
 static inline int32_t since(uint32_t t, int32_t then) { return (int32_t)(t - (uint32_t)then); }
 
@@ -330,7 +334,8 @@ void setup() {
   rate = 256;
   glo = 520;
   msh = 4096;
-  if (!ACC) ACC = (uint16_t*)PFMem::alloc(W * H * sizeof(uint16_t));
+  if (!ACC) ACC = (uint16_t*)PFMem::alloc((W * H + HW * HH) * sizeof(uint16_t));
+  GB = ACC ? ACC + W * H : nullptr;
   rs = esp_random() | 1u;
   for (int i = 0; i < 8; i++) rnd();
   tms = 40000u + (rnd() & 8191u);
@@ -379,7 +384,7 @@ static void frame(uint32_t t) {
   const int ei = ((k3s + 4096) * 192) >> 13;
   elong = EXP2[64 + ei] << 1;
   chain = ((k3s + 4096) * 205) >> 13;
-  want = 2 + (((k4s + 4096) * 24) >> 13);
+  want = k4s < 0 ? 14 + ((k4s * 11) >> 12) : 14 + ((k4s * 6) >> 12);
   const int ri = 128 + ((k4s * 64) >> 12);
   rate = (256 * EXP2[ri]) >> 12;
 }
@@ -654,6 +659,25 @@ static int glow(int f, uint32_t t) {
   return g;
 }
 
+static inline void addSoft(int p, int v) {
+  const int a = GB[p] + v;
+  GB[p] = (uint16_t)(a > 65535 ? 65535 : a);
+}
+
+static void arcRange(int a, int b, int cm, int sm, int cf, int pad) {
+  const int r = isqrt(a * a + b * b);
+  const int e1 = (a * cm + b * sm) >> 12;
+  const int e2 = (a * cm - b * sm) >> 12;
+  int hi = a * 4096 >= r * cm ? r : (e1 > e2 ? e1 : e2);
+  int lo = -a * 4096 >= r * cm ? -r : (e1 < e2 ? e1 : e2);
+  const int hs = (hi * cf) >> 12;
+  const int ls = (lo * cf) >> 12;
+  if (hs > hi) hi = hs;
+  if (ls < lo) lo = ls;
+  B2[0] = lo - pad;
+  B2[1] = hi + pad;
+}
+
 static inline void addLight(int p, int v) {
   const int a = ACC[p] + v;
   ACC[p] = (uint16_t)(a > 65535 ? 65535 : a);
@@ -669,6 +693,7 @@ void draw() {
   const int y0 = (CY - R16) >> 4;
   const int y1 = (CY + R16) >> 4;
   memset(ACC + y0 * W, 0, (size_t)(y1 + 1 - y0) * W * sizeof(uint16_t));
+  memset(GB, 0, (size_t)HW * HH * sizeof(uint16_t));
   // each storm's own flicker, as a soft patch the shape of the storm
   for (int i = 0; i < NS; i++) {
     if (!sOn[i]) continue;
@@ -692,27 +717,26 @@ void draw() {
     const int qx = -((sn * sl) >> 12);
     const int qy = (ct * cb + scl * sb) >> 12;
     const int qz = (ct * sb - scl * cb) >> 12;
-    const int wd = 4096 + ((dep * 3) << 4);
+    const int wd = 4096 + dep * 44;
     const int aq = (((sA[i] * 201) >> 11) * wd) >> 12;
     int bq = (((sB[i] * 201) >> 11) * wd) >> 12;
     if (bq > 2900) bq = 2900;
     const int ia = 16777216 / aq;
     const int ib = 16777216 / bq;
-    int ax = (((bq * (ex < 0 ? -ex : ex) + aq * (qx < 0 ? -qx : qx)) >> 12) * 29 * 2) >> 12;
-    const int ay = (((bq * (ey < 0 ? -ey : ey) + aq * (qy < 0 ? -qy : qy)) >> 12) * 29 * 2) >> 12;
+    // the box: the arc from -th to th, drawn in by cos(phi), widened along q
+    const int a2q = aq * 2 > 4096 ? 4096 : aq * 2;
+    const int cf = isqrt(16777216 - a2q * a2q);
+    int sm = cf > 0 ? (bq * 8192) / cf : 4096;
+    if (sm > 4096) sm = 4096;
+    const int cm = isqrt(16777216 - sm * sm);
+    arcRange(vx, ex, cm, sm, cf, (a2q * (qx < 0 ? -qx : qx)) >> 12);
+    const int bxa = ((CX + ((B2[0] * R16) >> 12)) >> 4) - 1;
+    const int bxb = ((CX + ((B2[1] * R16) >> 12)) >> 4) + 1;
+    arcRange(vy, ey, cm, sm, cf, (a2q * (qy < 0 ? -qy : qy)) >> 12);
+    int ya = ((CY - ((B2[1] * R16) >> 12)) >> 4) - 1;
+    int yb = ((CY - ((B2[0] * R16) >> 12)) >> 4) + 1;
     const int px = (CX + ((vx * R16) >> 12)) >> 4;
     const int py = (CY - ((vy * R16) >> 12)) >> 4;
-    int ya = py - ay - 1;
-    int yb = py + ay + 1;
-    if (bq > 1200) {
-      // a long storm bends round the ball: every row its latitudes can reach
-      const int a2 = (aq * 20861) >> 10;
-      const int lo = s12(lat - a2 - betaA);
-      const int hi = s12(lat + a2 + betaA);
-      ya = (CY - ((hi * R16) >> 12)) >> 4;
-      yb = ((CY - ((lo * R16) >> 12)) >> 4) + 1;
-      ax = W;
-    }
     const int fk = 3072 + ((s12((int)((t * 787u + (uint32_t)(sTex[i] * 64)) & 262143u)) +
                             s12((int)((t * 461u + (uint32_t)(sTex[i] * 16)) & 262143u))) >>
                            3);
@@ -722,12 +746,12 @@ void draw() {
     const int ty = (sTex[i] >> 6) - py;
     if (ya < y0) ya = y0;
     if (yb > y1) yb = y1;
-    // one weight for each block of two by two, on the wider of its two rows; the lumps LED by LED
-    for (int y = ya; y <= yb; y += 2) {
-      const bool two = y + 1 <= yb;
-      const int yc = two && X1[y + 1] - X0[y + 1] > X1[y] - X0[y] ? y + 1 : y;
-      int xa = px - ax - 1;
-      int xb = px + ax + 1;
+    // into the half-size map: one weight for each block of two by two, on the wider of its two rows
+    for (int by = ya >> 1; by <= yb >> 1; by++) {
+      const int r0 = by * 2;
+      const int yc = X1[r0 + 1] - X0[r0 + 1] > X1[r0] - X0[r0] ? r0 + 1 : r0;
+      int xa = bxa;
+      int xb = bxb;
       if (xa < X0[yc]) xa = X0[yc];
       if (xb > X1[yc]) xb = X1[yc];
       if (xa > xb) continue;
@@ -736,29 +760,24 @@ void draw() {
       const int rey = ny * ey;
       const int rqy = ny * qy;
       const int nb = NB[yc] - X0[yc];
-      const int ta = ((y + ty) & 63) << 6;
-      const int tb = ((y + 1 + ty) & 63) << 6;
-      const int la = X0[y];
-      const int ra = X1[y];
-      const int lb = two ? X0[y + 1] : 1;
-      const int rb = two ? X1[y + 1] : 0;
-      for (int x = xa; x <= xb; x += 2) {
+      const int trow = ((r0 + ty) & 63) << 6;
+      for (int bx = xa >> 1; bx <= xb >> 1; bx++) {
+        const int x = bx * 2 < xa ? xa : bx * 2;
         const int nx = NXT[x];
         const int nz = NZ[nb + x];
-        if (nx * vx + ry + nz * vz < 0) continue;
-        const int de = (nx * ex + rey + nz * ez) >> 12;
         const int dn = (nx * qx + rqy + nz * qz) >> 12;
+        if (dn > a2q || dn < -a2q) continue;
+        const int de = (nx * ex + rey + nz * ez) >> 12;
+        const int fv = (nx * vx + ry + nz * vz) >> 12;
+        if (fv < 0) continue;
         const int u = (de * ib) >> 12;
         const int w = (dn * ia) >> 12;
         if (u > 8191 || u < -8191 || w > 8191 || w < -8191) continue;
         const int q = (u * u + w * w) >> 16;
         if (q >= 1024) continue;
-        const int k = (amp * GK[q >> 2]) >> 12;
-        for (int j = 0; j < 2; j++) {
-          const int xx = x + j;
-          if (xx >= la && xx <= ra) addLight(y * W + xx, (k * (TEX[ta + ((xx + tx) & 63)] - 120)) >> 7);
-          if (xx >= lb && xx <= rb) addLight((y + 1) * W + xx, (k * (TEX[tb + ((xx + tx) & 63)] - 120)) >> 7);
-        }
+        int k = (amp * GK[q >> 2]) >> 12;
+        if (fv < 1024) k = (k * fv) >> 10;
+        addSoft(by * HW + bx, (k * (TEX[trow + ((bx * 2 + tx) & 63)] - 120)) >> 7);
       }
     }
   }
@@ -774,12 +793,12 @@ void draw() {
     if (vz < -800) continue;
     const int d = fD[f];
     const int F = 110231552 / (d * d);
-    const int cmax = 16777216 / F;
+    const int cmax = 9437184 / F;
     int pk = (((fE[f] * 1600) / (d * d)) * 9) >> 3;
     if (pk > 6000) pk = 6000;
     const int amp = (pk * g) >> 12;
     if (amp < 4) continue;
-    int reach = ((d * 4) >> 4) + 1;
+    int reach = ((d * 3) >> 4) + 1;
     if (reach > 20) reach = 20;
     const int px = (CX + ((vx * R16) >> 12)) >> 4;
     const int py = (CY - ((vy * R16) >> 12)) >> 4;
@@ -790,36 +809,49 @@ void draw() {
     const int tex = fTex[f];
     const int tx = (tex & 63) - px;
     const int ty = (tex >> 6) - py;
-    // a deep flash is soft enough for one weight to each block of two by two
-    const int st = reach >= 6 ? 2 : 1;
-    for (int y = ya; y <= yb; y += st) {
-      const bool two = st == 2 && y + 1 <= yb;
-      const int yc = two && X1[y + 1] - X0[y + 1] > X1[y] - X0[y] ? y + 1 : y;
+    if (reach >= 6) {
+      // a deep flash is soft: into the half-size map
+      for (int by = ya >> 1; by <= yb >> 1; by++) {
+        const int r0 = by * 2;
+        const int yc = X1[r0 + 1] - X0[r0 + 1] > X1[r0] - X0[r0] ? r0 + 1 : r0;
+        int xa = px - reach;
+        int xb = px + reach;
+        if (xa < X0[yc]) xa = X0[yc];
+        if (xb > X1[yc]) xb = X1[yc];
+        if (xa > xb) continue;
+        const int ry = NYT[yc] * vy;
+        const int nb = NB[yc] - X0[yc];
+        const int trow = ((r0 + ty) & 63) << 6;
+        for (int bx = xa >> 1; bx <= xb >> 1; bx++) {
+          const int x = bx * 2 < xa ? xa : bx * 2;
+          const int dot = (NXT[x] * vx + ry + NZ[nb + x] * vz) >> 12;
+          int c2 = 4096 - dot;
+          if (c2 < 0) c2 = 0;
+          if (c2 > cmax) continue;
+          const int u = (c2 * F) >> 12;
+          const int k = (amp * KER[u >> 4]) >> 12;
+          addSoft(by * HW + bx, (k * TEX[trow + ((bx * 2 + tx) & 63)]) >> 8);
+        }
+      }
+      continue;
+    }
+    for (int y = ya; y <= yb; y++) {
       int xa = px - reach;
       int xb = px + reach;
-      if (xa < X0[yc]) xa = X0[yc];
-      if (xb > X1[yc]) xb = X1[yc];
+      if (xa < X0[y]) xa = X0[y];
+      if (xb > X1[y]) xb = X1[y];
       if (xa > xb) continue;
-      const int ry = NYT[yc] * vy;
-      const int nb = NB[yc] - X0[yc];
-      const int ta = ((y + ty) & 63) << 6;
-      const int tb = ((y + 1 + ty) & 63) << 6;
-      const int la = X0[y];
-      const int ra = X1[y];
-      const int lb = two ? X0[y + 1] : 1;
-      const int rb = two ? X1[y + 1] : 0;
-      for (int x = xa; x <= xb; x += st) {
+      const int ry = NYT[y] * vy;
+      const int nb = NB[y] - X0[y];
+      const int trow = ((y + ty) & 63) << 6;
+      for (int x = xa; x <= xb; x++) {
         const int dot = (NXT[x] * vx + ry + NZ[nb + x] * vz) >> 12;
         int c2 = 4096 - dot;
         if (c2 < 0) c2 = 0;
         if (c2 > cmax) continue;
         const int u = (c2 * F) >> 12;
         const int k = (amp * KER[u >> 4]) >> 12;
-        for (int j = 0; j < st; j++) {
-          const int xx = x + j;
-          if (xx >= la && xx <= ra) addLight(y * W + xx, (k * TEX[ta + ((xx + tx) & 63)]) >> 8);
-          if (xx >= lb && xx <= rb) addLight((y + 1) * W + xx, (k * TEX[tb + ((xx + tx) & 63)]) >> 8);
-        }
+        addLight(y * W + x, (k * TEX[trow + ((x + tx) & 63)]) >> 8);
       }
     }
   }
@@ -860,7 +892,12 @@ void draw() {
         gg += (h * 140) >> 12;
         b += (h * 140) >> 12;
       }
-      int a = ACC[y * W + x] >> 2;
+      const int bx = x >> 1;
+      const int by = y >> 1;
+      const int bx2 = (x & 1) ? (bx < HW - 1 ? bx + 1 : bx) : (bx > 0 ? bx - 1 : bx);
+      const int g0 = by * HW;
+      const int g2 = ((y & 1) ? by + 1 : by - 1) * HW;
+      int a = (ACC[y * W + x] + ((9 * GB[g0 + bx] + 3 * (GB[g0 + bx2] + GB[g2 + bx]) + GB[g2 + bx2]) >> 4)) >> 2;
       if (dy > 0) a = (a * (dy >= 2048 ? 0 : 2048 - dy)) >> 11;
       if (a > 0) {
         const int q = (a > 1023 ? 1023 : a) * 3;

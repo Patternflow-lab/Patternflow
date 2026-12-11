@@ -18,6 +18,8 @@
 
 const W = 64;
 const H = 128;
+const HW = W >> 1; // the half-size map
+const HH = H >> 1;
 const CX = 512; // the planet's centre, 16ths of a LED
 const CY = 1024;
 const R16 = 464; // its radius, 29 LEDs
@@ -124,14 +126,14 @@ for (let y = 0; y < H; y++) {
 }
 
 // how the light of a flash leaves the cloud top: a point under a scattering slab at depth d comes out as
-// (1 + u)^-3/2 with u = r^2 / d^2, cut off smoothly at u = 16 (index u >> 4 of Q8), Q12
+// (1 + u)^-3/2 with u = r^2 / d^2, cut off smoothly at u = 9, three depths out (index u >> 4 of Q8), Q12
 const KER = new Int32Array(258);
 for (let i = 0; i <= 256; i++) {
   const u = i * 16 + 8; // Q8
   const b = 256 + u; // 1 + u, Q8
   const sq = isqrt(b * 256); // sqrt(1 + u), Q8
   const k = Math.floor(16777216 / ((b * sq) >> 4)); // (1 + u)^-3/2, Q12
-  const e = 256 - i; // the cut-off, (1 - u/16)^2
+  const e = i < 144 ? (((144 - i) * 16) / 9) | 0 : 0; // the cut-off at three depths, (1 - u/9)^2
   KER[i] = (k * ((e * e) >> 8)) >> 8;
 }
 KER[257] = 0;
@@ -349,6 +351,7 @@ function newState() {
     rate: 256, // and how often they flash, Q8
     glo: 520, // how bright a storm's own flicker is
     acc: new Uint16Array(W * H),
+    gb: new Uint16Array(HW * HH), // the soft light, storms and deep flashes, at half size
   };
 }
 
@@ -413,7 +416,7 @@ function frame(s, t) {
   s.elong = EXP2[64 + ei] << 1;
   s.chain = ((s.k3s + 4096) * 205) >> 13;
   // Storms: 5 to 27 on the whole planet, flashing half as often to twice as often
-  s.want = 2 + (((s.k4s + 4096) * 24) >> 13);
+  s.want = s.k4s < 0 ? 14 + ((s.k4s * 11) >> 12) : 14 + ((s.k4s * 6) >> 12); // 3 to 14 to 20 in view
   const ri = 128 + ((s.k4s * 64) >> 12);
   s.rate = (256 * EXP2[ri]) >> 12;
 }
@@ -527,6 +530,24 @@ function spawnFlash(s, t, i, lat, lon, big) {
 
 // where a place on the planet sits in the probe's view: x, y, z of the unit vector (Q12)
 const V3 = new Int32Array(3);
+const B2 = new Int32Array(2);
+
+// the range of cos(phi) (a cos(th) + b sin(th)) + sin(phi) w over |th| to the angle with cosine cm and sine sm, and
+// cos(phi) from cf to 1, with `pad` the most sin(phi) w can add, into B2: a cos(th) + b sin(th) is r cos(th - th0),
+// and its top is r where th0 is inside the arc, else the higher end
+function arcRange(a, b, cm, sm, cf, pad) {
+  const r = isqrt(a * a + b * b);
+  const e1 = (a * cm + b * sm) >> 12;
+  const e2 = (a * cm - b * sm) >> 12;
+  let hi = a * 4096 >= r * cm ? r : e1 > e2 ? e1 : e2;
+  let lo = -a * 4096 >= r * cm ? -r : e1 < e2 ? e1 : e2;
+  const hs = (hi * cf) >> 12;
+  const ls = (lo * cf) >> 12;
+  if (hs > hi) hi = hs;
+  if (ls < lo) lo = ls;
+  B2[0] = lo - pad;
+  B2[1] = hi + pad;
+}
 function view(s, lat, lon) {
   const ct = c12(lat);
   const sn = s12(lat);
@@ -713,6 +734,8 @@ export function draw(display, params) {
   const y0 = (CY - R16) >> 4;
   const y1 = (CY + R16) >> 4;
   acc.fill(0, y0 * W, (y1 + 1) * W);
+  const gb = s.gb;
+  gb.fill(0);
   // each storm's own flicker, the many small flashes too quick and faint to tell apart, as a soft patch the shape of
   // the storm
   for (let i = 0; i < NS; i++) {
@@ -740,30 +763,28 @@ export function draw(display, params) {
     const qz = (ct * s.sb - scl * s.cb) >> 12;
     // its half width and half length in radians (Q12), widened by the cloud the light comes up through, and their
     // reciprocals
-    const wd = 4096 + ((s.dep * 3) << 4);
+    const wd = 4096 + s.dep * 44;
     const aq = (((s.sA[i] * 201) >> 11) * wd) >> 12;
     let bq = (((s.sB[i] * 201) >> 11) * wd) >> 12;
     if (bq > 2900) bq = 2900; // two half lengths stay inside 80 degrees, short of the far side
     const ia = Math.floor(16777216 / aq);
     const ib = Math.floor(16777216 / bq);
-    // the box: the ellipse to two widths, projected, in LEDs
-    let ax = (((bq * (ex < 0 ? -ex : ex) + aq * (qx < 0 ? -qx : qx)) >> 12) * 29 * 2) >> 12;
-    let ay = (((bq * (ey < 0 ? -ey : ey) + aq * (qy < 0 ? -qy : qy)) >> 12) * 29 * 2) >> 12;
+    // the box. Every point of the patch is cos(phi) (v cos(th) + e sin(th)) + sin(phi) q, with |sin(phi)| under two
+    // half widths and |cos(phi) sin(th)| under two half lengths: the arc from -th to th, drawn in toward the middle
+    // by cos(phi) and widened along q
+    const a2q = aq * 2 > 4096 ? 4096 : aq * 2;
+    const cf = isqrt(16777216 - a2q * a2q);
+    let sm = cf > 0 ? Math.floor((bq * 8192) / cf) : 4096;
+    if (sm > 4096) sm = 4096;
+    const cm = isqrt(16777216 - sm * sm);
+    arcRange(vx, ex, cm, sm, cf, (a2q * (qx < 0 ? -qx : qx)) >> 12);
+    const bxa = ((CX + ((B2[0] * R16) >> 12)) >> 4) - 1;
+    const bxb = ((CX + ((B2[1] * R16) >> 12)) >> 4) + 1;
+    arcRange(vy, ey, cm, sm, cf, (a2q * (qy < 0 ? -qy : qy)) >> 12);
+    let ya = ((CY - ((B2[1] * R16) >> 12)) >> 4) - 1;
+    let yb = ((CY - ((B2[0] * R16) >> 12)) >> 4) + 1;
     const px = (CX + ((vx * R16) >> 12)) >> 4;
     const py = (CY - ((vy * R16) >> 12)) >> 4;
-    let ya = py - ay - 1;
-    let yb = py + ay + 1;
-    if (bq > 1200) {
-      // a long storm bends round the ball, past what its axes project to: take every row its latitudes can
-      // reach, the band from (lat - 2a - beta) to (lat + 2a + beta), and whole rows
-      const a2 = (aq * 20861) >> 10; // two half widths, back in 1/262144 of a turn
-      const bt = s.betaA;
-      const lo = s12(lat - a2 - bt);
-      const hi = s12(lat + a2 + bt);
-      ya = (CY - ((hi * R16) >> 12)) >> 4;
-      yb = ((CY - ((lo * R16) >> 12)) >> 4) + 1;
-      ax = W;
-    }
     // flickering at two rates of its own
     const fk = 3072 + ((s12((t * 787 + s.sTex[i] * 64) & 262143) + s12((t * 461 + s.sTex[i] * 16) & 262143)) >> 3);
     const amp = (((lv * s.glo) >> 8) * fk) >> 12;
@@ -772,13 +793,13 @@ export function draw(display, params) {
     const ty = (s.sTex[i] >> 6) - py;
     if (ya < y0) ya = y0;
     if (yb > y1) yb = y1;
-    // the patch is soft: one weight for each block of two by two LEDs, taken on the wider of its two rows, and the
-    // cloud's lumps, deeper than a flash's, under it LED by LED
-    for (let y = ya; y <= yb; y += 2) {
-      const two = y + 1 <= yb;
-      const yc = two && X1[y + 1] - X0[y + 1] > X1[y] - X0[y] ? y + 1 : y;
-      let xa = px - ax - 1;
-      let xb = px + ax + 1;
+    // the patch is soft, so it goes into the half-size map: one weight for each block of two by two LEDs, taken on
+    // the wider of its two rows, with the cloud's lumps, deeper than a flash's, at the block
+    for (let by = ya >> 1; by <= yb >> 1; by++) {
+      const r0 = by * 2;
+      const yc = X1[r0 + 1] - X0[r0 + 1] > X1[r0] - X0[r0] ? r0 + 1 : r0;
+      let xa = bxa;
+      let xb = bxb;
       if (xa < X0[yc]) xa = X0[yc];
       if (xb > X1[yc]) xb = X1[yc];
       if (xa > xb) continue;
@@ -787,37 +808,28 @@ export function draw(display, params) {
       const rey = ny * ey;
       const rqy = ny * qy;
       const nb = NB[yc] - X0[yc];
-      const ta = ((y + ty) & 63) << 6;
-      const tb = ((y + 1 + ty) & 63) << 6;
-      const la = X0[y];
-      const ra = X1[y];
-      const lb = two ? X0[y + 1] : 1;
-      const rb = two ? X1[y + 1] : 0;
-      for (let x = xa; x <= xb; x += 2) {
+      const trow = ((r0 + ty) & 63) << 6;
+      for (let bx = xa >> 1; bx <= xb >> 1; bx++) {
+        const x = bx * 2 < xa ? xa : bx * 2;
         const nx = NXT[x];
         const nz = NZ[nb + x];
-        if (nx * vx + ry + nz * vz < 0) continue;
-        const de = (nx * ex + rey + nz * ez) >> 12;
+        // across the storm first: most of the box is outside it that way, and past two widths the weight is nothing
         const dn = (nx * qx + rqy + nz * qz) >> 12;
+        if (dn > a2q || dn < -a2q) continue;
+        const de = (nx * ex + rey + nz * ez) >> 12;
+        // a long storm reaches round toward the great circle a quarter turn from its middle: fade it out before that
+        const fv = (nx * vx + ry + nz * vz) >> 12;
+        if (fv < 0) continue;
         const u = (de * ib) >> 12;
         const w = (dn * ia) >> 12;
         if (u > 8191 || u < -8191 || w > 8191 || w < -8191) continue;
         const q = (u * u + w * w) >> 16;
         if (q >= 1024) continue;
-        const k = (amp * GK[q >> 2]) >> 12;
-        for (let j = 0; j < 2; j++) {
-          const xx = x + j;
-          if (xx >= la && xx <= ra) {
-            const p = y * W + xx;
-            const a = acc[p] + ((k * (TEX[ta + ((xx + tx) & 63)] - 120)) >> 7);
-            acc[p] = a > 65535 ? 65535 : a;
-          }
-          if (xx >= lb && xx <= rb) {
-            const p = (y + 1) * W + xx;
-            const a = acc[p] + ((k * (TEX[tb + ((xx + tx) & 63)] - 120)) >> 7);
-            acc[p] = a > 65535 ? 65535 : a;
-          }
-        }
+        let k = (amp * GK[q >> 2]) >> 12;
+        if (fv < 1024) k = (k * fv) >> 10;
+        const p = by * HW + bx;
+        const v = gb[p] + ((k * (TEX[trow + ((bx * 2 + tx) & 63)] - 120)) >> 7);
+        gb[p] = v > 65535 ? 65535 : v;
       }
     }
   }
@@ -834,13 +846,13 @@ export function draw(display, params) {
     const d = s.fD[f];
     // u = r^2 / d^2 in Q8 from the chord: r^2 = 2 (1 - dot) R^2
     const F = Math.floor(110231552 / (d * d));
-    const cmax = Math.floor(16777216 / F);
+    const cmax = Math.floor(9437184 / F);
     // the peak: the energy spread over the depth squared, a flash at 40 sixteenths taken as 1
     let pk = (Math.floor((s.fE[f] * 1600) / (d * d)) * 9) >> 3;
     if (pk > 6000) pk = 6000;
     const amp = (pk * g) >> 12;
     if (amp < 4) continue;
-    let reach = ((d * 4) >> 4) + 1;
+    let reach = ((d * 3) >> 4) + 1;
     if (reach > 20) reach = 20;
     const px = (CX + ((vx * R16) >> 12)) >> 4;
     const py = (CY - ((vy * R16) >> 12)) >> 4;
@@ -851,44 +863,53 @@ export function draw(display, params) {
     const tex = s.fTex[f];
     const tx = (tex & 63) - px;
     const ty = (tex >> 6) - py;
-    // a deep flash is soft enough to take one weight for each block of two by two, as the storms do
-    const st = reach >= 6 ? 2 : 1;
-    for (let y = ya; y <= yb; y += st) {
-      const two = st === 2 && y + 1 <= yb;
-      const yc = two && X1[y + 1] - X0[y + 1] > X1[y] - X0[y] ? y + 1 : y;
+    if (reach >= 6) {
+      // a deep flash is soft: into the half-size map with the storms
+      for (let by = ya >> 1; by <= yb >> 1; by++) {
+        const r0 = by * 2;
+        const yc = X1[r0 + 1] - X0[r0 + 1] > X1[r0] - X0[r0] ? r0 + 1 : r0;
+        let xa = px - reach;
+        let xb = px + reach;
+        if (xa < X0[yc]) xa = X0[yc];
+        if (xb > X1[yc]) xb = X1[yc];
+        if (xa > xb) continue;
+        const ry = NYT[yc] * vy;
+        const nb = NB[yc] - X0[yc];
+        const trow = ((r0 + ty) & 63) << 6;
+        for (let bx = xa >> 1; bx <= xb >> 1; bx++) {
+          const x = bx * 2 < xa ? xa : bx * 2;
+          const dot = (NXT[x] * vx + ry + NZ[nb + x] * vz) >> 12;
+          let c2 = 4096 - dot;
+          if (c2 < 0) c2 = 0;
+          if (c2 > cmax) continue;
+          const u = (c2 * F) >> 12;
+          const k = (amp * KER[u >> 4]) >> 12;
+          const p = by * HW + bx;
+          const v = gb[p] + ((k * TEX[trow + ((bx * 2 + tx) & 63)]) >> 8);
+          gb[p] = v > 65535 ? 65535 : v;
+        }
+      }
+      continue;
+    }
+    for (let y = ya; y <= yb; y++) {
       let xa = px - reach;
       let xb = px + reach;
-      if (xa < X0[yc]) xa = X0[yc];
-      if (xb > X1[yc]) xb = X1[yc];
+      if (xa < X0[y]) xa = X0[y];
+      if (xb > X1[y]) xb = X1[y];
       if (xa > xb) continue;
-      const ry = NYT[yc] * vy;
-      const nb = NB[yc] - X0[yc];
-      const ta = ((y + ty) & 63) << 6;
-      const tb = ((y + 1 + ty) & 63) << 6;
-      const la = X0[y];
-      const ra = X1[y];
-      const lb = two ? X0[y + 1] : 1;
-      const rb = two ? X1[y + 1] : 0;
-      for (let x = xa; x <= xb; x += st) {
+      const ry = NYT[y] * vy;
+      const nb = NB[y] - X0[y];
+      const trow = ((y + ty) & 63) << 6;
+      for (let x = xa; x <= xb; x++) {
         const dot = (NXT[x] * vx + ry + NZ[nb + x] * vz) >> 12;
         let c2 = 4096 - dot;
         if (c2 < 0) c2 = 0;
         if (c2 > cmax) continue;
         const u = (c2 * F) >> 12;
         const k = (amp * KER[u >> 4]) >> 12;
-        for (let j = 0; j < st; j++) {
-          const xx = x + j;
-          if (xx >= la && xx <= ra) {
-            const p = y * W + xx;
-            const a = acc[p] + ((k * TEX[ta + ((xx + tx) & 63)]) >> 8);
-            acc[p] = a > 65535 ? 65535 : a;
-          }
-          if (xx >= lb && xx <= rb) {
-            const p = (y + 1) * W + xx;
-            const a = acc[p] + ((k * TEX[tb + ((xx + tx) & 63)]) >> 8);
-            acc[p] = a > 65535 ? 65535 : a;
-          }
-        }
+        const p = y * W + x;
+        const v = acc[p] + ((k * TEX[trow + ((x + tx) & 63)]) >> 8);
+        acc[p] = v > 65535 ? 65535 : v;
       }
     }
   }
@@ -936,8 +957,14 @@ export function draw(display, params) {
         b += (h * 140) >> 12;
       }
       const p = y * W + x;
-      // the flashes are lost in the day's light
-      let a = acc[p] >> 2;
+      // the flashes, sharp and soft, the soft from the half-size map, each LED between its block and the three
+      // nearest it; and lost in the day's light
+      const bx = x >> 1;
+      const by = y >> 1;
+      const bx2 = x & 1 ? (bx < HW - 1 ? bx + 1 : bx) : bx > 0 ? bx - 1 : bx;
+      const g0 = by * HW;
+      const g2 = (y & 1 ? by + 1 : by - 1) * HW;
+      let a = (acc[p] + ((9 * gb[g0 + bx] + 3 * (gb[g0 + bx2] + gb[g2 + bx]) + gb[g2 + bx2]) >> 4)) >> 2;
       if (dy > 0) a = (a * (dy >= 2048 ? 0 : 2048 - dy)) >> 11;
       if (a > 0) {
         const q = (a > 1023 ? 1023 : a) * 3;
