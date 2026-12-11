@@ -495,7 +495,7 @@ function buildWorld(st) {
   {
     const EH16 = new Int32Array(256);
     EH16[64] = 65536;
-    for (let k = 65; k < 256; k++) EH16[k] = (EH16[k - 1] * 64376) >> 16; // exp(-1/56), a 7 km scale height
+    for (let k = 65; k < 256; k++) EH16[k] = Math.floor((EH16[k - 1] * 64376) / 65536); // exp(-1/56), a 7 km scale height
     for (let k = 63; k >= 0; k--) {
       let v = Math.floor((EH16[k + 1] * 65536) / 64376);
       if (v > 4 * 65536) v = 4 * 65536;
