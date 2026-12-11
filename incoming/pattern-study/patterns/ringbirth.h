@@ -733,7 +733,7 @@ void update(float dt, const InputFrame& input) {
   Zz = 336 + ((k3s * 168) >> 12);
   invZ = 268435456 / Zz;
   const int kv = 300 + ((k4s * 236) >> 12) + (k4s > 0 ? ((k4s * 230) >> 12) : 0);
-  const int kdr = (kv * kv) >> 6;
+  const int kdr = 1406 + (((kv - 300) * 875) >> 8);
   if (first) {
     first = false;
     nextEp = t + 9000u;
@@ -760,7 +760,7 @@ void update(float dt, const InputFrame& input) {
         startStream(s, tt, fs0[ai], (mz * 4096 * 9) / (Zz * 8), (mz * 10430 * 9) / (rr * 8), (int)((h >> 8) & 65535u), 160 + (int)(h & 63u), 180 + (int)((h >> 20) & 63u));
         ai++;
       }
-      stepSystem(tt, 250, 300, 1406);
+      stepSystem(tt, 250, kv, kdr);
       mon = 0;
     }
     spawnMoon(t);

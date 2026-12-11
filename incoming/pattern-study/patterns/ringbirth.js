@@ -681,7 +681,7 @@ export function update(dt, input, params) {
   st.invZ = Math.floor(268435456 / st.Z); // Q12 of the zone per sixteenth, << 16
   // viscosity, Q8: growth and drift
   const kv = 300 + ((st.k4s * 236) >> 12) + (st.k4s > 0 ? ((st.k4s * 230) >> 12) : 0); // 64 .. 766
-  const kdr = (kv * kv) >> 6; // drift rate
+  const kdr = 1406 + (((kv - 300) * 875) >> 8); // drift rate, 600 .. 3000
   if (st.first) {
     st.first = false;
     st.nextEp = (t + 9000) >>> 0;
@@ -709,7 +709,7 @@ export function update(dt, input, params) {
         startStream(st, s, tt, fs[ai], Math.floor((msz * 4096 * 9) / (st.Z * 8)), Math.floor((msz * 10430 * 9) / (rr * 8)), (h >>> 8) & 65535, 160 + (h & 63), 180 + ((h >>> 20) & 63));
         ai++;
       }
-      stepSystem(st, tt, 250, 300, 1406);
+      stepSystem(st, tt, 250, kv, kdr);
       st.mon = 0;
     }
     // the next moon is already on its way
