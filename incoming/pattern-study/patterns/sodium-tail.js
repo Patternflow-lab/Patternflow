@@ -5,7 +5,7 @@
 // Author:  patternflow-lab
 // Date:    2026-12-11
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: Mercury's sodium tail as imaged from the ground and by MESSENGER, pushed by radiation pressure that depends on Mercury's radial velocity because the solar sodium D lines are deep absorption lines (Potter, Killen and Morgan, 2002, and Smyth and Marconi, 1995, both from memory and not checked), and the high-latitude sodium enhancements first seen by Potter and Morgan in 1990 and laid to ions sputtering through the magnetospheric cusps; the solar line is drawn as one Gaussian dip to 18 percent, 6.5 km/s wide, which is this pattern's own; Mercury's 176 day solar day is sped up to 250 seconds, the radius of the planet is 20 LEDs and the escape speed of 4.25 km/s is 40 LEDs a second; the surface is invented craters, rays and dark patches on a grey-brown ground, not a map; original, pattern round 413
+// Lineage: Mercury's sodium tail as imaged from the ground and by MESSENGER, pushed by radiation pressure that depends on Mercury's radial velocity because the solar sodium D lines are deep absorption lines (Potter, Killen and Morgan, 2002, and Smyth and Marconi, 1995, both from memory and not checked), and the high-latitude sodium enhancements first seen by Potter and Morgan in 1990 and laid to ions sputtering through the magnetospheric cusps; the solar line is drawn as one Gaussian dip to 18 percent, 6.5 km/s wide, which is this pattern's own; the radius of the planet is 20 LEDs and the escape speed of 4.25 km/s is 15.5 LEDs a second, so the atoms fly about 450 times faster than they do, and Mercury's 176 day solar day is sped up to 250 seconds; sunlight here pushes 2.4 times as hard as the ground pulls, about four times the real push at its strongest, so the tail forms inside the panel; an atom lasts about 9 seconds before sunlight ionizes it, which at that speed-up is near the real hour or two; the surface is invented craters, rays and dark patches on a grey-brown ground, not a map; original, pattern round 413
 // Round:   413
 // ===============================
 // @matrix 64x128
@@ -251,8 +251,9 @@ function buildMap() {
     const rlim = young ? rc2 * 30 : lim;
     for (let k = 0; k < MW * MH; k++) {
       const dot = QX[k] * cx + QU[k] * cu + QD[k] * cd; // Q24
-      const ch2 = 2 * (16777216 - dot); // the chord squared, Q24
+      let ch2 = 2 * (16777216 - dot); // the chord squared, Q24
       if (ch2 >= rlim) continue;
+      if (ch2 < 0) ch2 = 0; // the rounded directions can reach a hair past one
       if (ch2 < lim) {
         const t = Math.floor((ch2 * 64) / rc2);
         HT[k] += (PRF[t] * depth) >> 8;
@@ -298,8 +299,9 @@ function buildMap() {
     const dark = c < 5;
     for (let k = 0; k < MW * MH; k++) {
       const dot = QX[k] * cs + QU[k] * cu + QD[k] * cd;
-      const ch2 = 2 * (16777216 - dot);
+      let ch2 = 2 * (16777216 - dot);
       if (ch2 >= rc2) continue;
+      if (ch2 < 0) ch2 = 0;
       const t = 256 - Math.floor((ch2 * 256) / rc2);
       const e = (t * t) >> 8;
       if (dark) {
@@ -360,8 +362,12 @@ function newState() {
     cmeT: 0, cmeOn: 0, nextC: 0, cn: 0, cme: 0,
     // per frame
     sa: 0, ca: 0, al: 0, cx4: 512, cy4: 1504, vp4: 40, spin: 0, wind: 256,
-    // the glow: this frame's atoms, and the glow they leave
-    gs: new Int32Array(GW * GH),
+    // the atoms step in two halves, odd and even, on alternate frames, each half by the time since its
+    // last step; each half leaves its glow on its own grid
+    par: 0, hms0: 0, hms1: 0,
+    gs0: new Int32Array(GW * GH),
+    gs1: new Int32Array(GW * GH),
+    // the glow they leave
     ge: new Int32Array(GW * GH),
   };
 }
@@ -510,7 +516,7 @@ function strike(st) {
   }
 }
 
-function step(st, ms) {
+function step(st, half, ms) {
   const brad = 242; // the full push of sunlight, 2.4 times the surface gravity
   const vp4 = st.vp4;
   const sa = st.sa;
@@ -524,8 +530,9 @@ function step(st, ms) {
   const vy = st.vy;
   const vz = st.vz;
   const life = st.life;
-  const gs = st.gs;
-  for (let i = 0; i < NP; i++) {
+  const gs = half === 0 ? st.gs0 : st.gs1;
+  gs.fill(0);
+  for (let i = half; i < NP; i += 2) {
     let lf = life[i];
     if (lf <= 0) continue;
     lf -= ms;
@@ -571,13 +578,14 @@ function step(st, ms) {
     const d4 = (z4 * sa - y4 * ca) >> 14;
     const sx = cx4 + x4;
     const sy = cy4 - u4;
-    if (sy < -160 || sx < -128 || sx > 1152 || y4 > 4160 || y4 < -640) {
+    if (sy < -160 || sx < -128 || sx > 1152 || y4 > 4160 || y4 < -640 || z4 > 4096 || z4 < -4096) {
       life[i] = 0;
       st.free[st.nfree++] = i;
       continue;
     }
-    if (d4 < 0 && x4 * x4 + u4 * u4 < RR8) continue; // behind the planet
-    if (y4 > 0 && x4 * x4 + z4 * z4 < RR8) continue; // in its shadow: no sunlight to scatter
+    // behind the planet, or in its shadow with no sunlight to scatter: the signs, not branches
+    const xx = x4 * x4;
+    if (((d4 >> 31) & ((xx + u4 * u4 - RR8) >> 31)) | ((-y4 >> 31) & ((xx + z4 * z4 - RR8) >> 31))) continue;
     const hx = (sx - 16) >> 1;
     const hy = (sy - 16) >> 1;
     const ci = (hx >> 4) + 1;
@@ -595,7 +603,7 @@ function step(st, ms) {
   }
 }
 
-function advance(st, ms) {
+function advance(st, ms, both) {
   const t = st.tms;
   // the solar wind's gusts: a front reaches the cusps, holds and fades
   if (((t - st.nextC) | 0) >= 0) {
@@ -631,7 +639,17 @@ function advance(st, ms) {
     st.nextI = (t + 1 + Math.floor((mean * EXPL[h & 63]) / 256)) >>> 0;
   }
   emit(st, ms);
-  step(st, ms);
+  st.hms0 += ms;
+  st.hms1 += ms;
+  if (both || st.par === 0) {
+    step(st, 0, st.hms0 > 100 ? 100 : st.hms0);
+    st.hms0 = 0;
+  }
+  if (both || st.par === 1) {
+    step(st, 1, st.hms1 > 100 ? 100 : st.hms1);
+    st.hms1 = 0;
+  }
+  st.par ^= 1;
 }
 
 export function update(dt, input, params) {
@@ -667,19 +685,18 @@ export function update(dt, input, params) {
     st.k4s += (((t4 - st.k4s) * ms) / 300) | 0;
   }
   for (let p = 0; p <= pre; p++) {
-    const sm = p < pre ? 56 : ms > 50 ? 50 : ms;
     frameSetup(st, st.tms);
-    st.gs.fill(0);
-    advance(st, sm);
+    advance(st, p < pre ? 56 : ms, p < pre);
     st.tms = (st.tms + (p < pre ? 56 : ms)) >>> 0;
   }
   // the glow follows this frame's atoms over 150 ms
   let aq = Math.floor((ms * 256) / 150);
   if (aq > 256 || pre > 0) aq = 256;
-  const gs = st.gs;
+  const gs0 = st.gs0;
+  const gs1 = st.gs1;
   const ge = st.ge;
   for (let k = 0; k < GW * GH; k++) {
-    let v = gs[k];
+    let v = gs0[k] + gs1[k];
     if (v > 6000000) v = 6000000;
     ge[k] += ((v - ge[k]) * aq) >> 8;
   }
@@ -706,6 +723,22 @@ function frameSetup(st, t) {
   st.spin = (Math.imul(17180, t) >>> 20) & 4095;
 }
 
+// a glow row spread across the 64 columns, one part in four and three in four; two rows are kept, the
+// one either side of the LED row, and as the LED rows go down each is filled once
+const GROW = [new Int32Array(W), new Int32Array(W)];
+const GROWJ = [-1, -1];
+function glowRow(ge, j) {
+  const b = GROW[j & 1];
+  if (GROWJ[j & 1] === j) return b;
+  GROWJ[j & 1] = j;
+  const o = j * GW;
+  for (let x = 0; x < W; x++) {
+    const m = x >> 1;
+    b[x] = (x & 1) === 0 ? (ge[o + m] + ge[o + m + 1] * 3) >> 2 : (ge[o + m + 1] * 3 + ge[o + m + 2]) >> 2;
+  }
+  return b;
+}
+
 export function draw(display, params) {
   if (!params.st || !params.st.built) update(0, null, params);
   const st = params.st;
@@ -716,6 +749,8 @@ export function draw(display, params) {
   const ge = st.ge;
   // the ground's longitude at the camera's own angle 0: the Sun stands at 90 + alpha degrees in the frame
   const lon0 = (st.spin - 1024 - (st.al >> 6)) & 4095;
+  GROWJ[0] = -1;
+  GROWJ[1] = -1;
   for (let y = 0; y < H; y++) {
     // the glow rows either side of this LED row, one part in four and three in four
     const ry = y >> 1;
@@ -723,27 +758,12 @@ export function draw(display, params) {
     const jb = ja + 1;
     const wa = (y & 1) === 0 ? 1 : 3;
     const wb = 4 - wa;
-    const rowA = ja * GW;
-    const rowB = jb * GW;
+    const rowA = glowRow(ge, ja);
+    const rowB = glowRow(ge, jb);
     const dy = cy4 - (y * 16 + 8);
     const dy2 = dy * dy;
     for (let x = 0; x < W; x++) {
-      const m = x >> 1;
-      let ia;
-      let ib;
-      let va;
-      if ((x & 1) === 0) {
-        ia = m;
-        ib = m + 1;
-        va = 1;
-      } else {
-        ia = m + 1;
-        ib = m + 2;
-        va = 3;
-      }
-      const vb = 4 - va;
-      const gv =
-        ((ge[rowA + ia] * va + ge[rowA + ib] * vb) >> 2) * wa + ((ge[rowB + ia] * va + ge[rowB + ib] * vb) >> 2) * wb;
+      const gv = rowA[x] * wa + rowB[x] * wb;
       let ti = gv >> 16;
       ti = ti > 1023 ? 1023 : ti;
       const tv = TONE[ti];
