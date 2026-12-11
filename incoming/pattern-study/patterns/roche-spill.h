@@ -45,7 +45,7 @@ float marginK = 0.0f, jetK = 2.0f, tiltK = 0.0f, envK = 0.06f;  // where the Lab
 
 static const int W = 64;
 static const int H = 128;
-static const int REQ = 312;
+static const int RH = 560;
 static const int CX0 = 512;
 static const int CY0 = 896;
 static const int TU = 2400;
@@ -220,7 +220,7 @@ static int fld = 1, fla = 0;
 static uint32_t nfl = 0;
 static int pacc = 0, qacc = 0;
 static int32_t WP[2];
-static int cx = CX0, cy = CY0, rh = 468, inv = 0, cc = 0, ci = 0, si = 0;
+static int cx = CX0, cy = CY0, rh = RH, inv = 0, cc = 0, ci = 0, si = 0;
 static int hq = 737, sw = 4096, sb = 4096, fl = 4096;
 static int32_t RHO[H + 2];
 static int32_t RR[W], GG[W], BB[W];
@@ -360,12 +360,11 @@ static void frame(uint32_t t) {
   if (ti > 65536) ti = 131072 - ti;
   ci = c12(ti);
   si = s12(ti);
-  const int req = REQ;
   cx = CX0;
   cy = CY0;
   cc = 18432 + ((k1s * 8192) >> 12);
-  rh = (req * cc) / 12288;
-  inv = 268435456 / rh;
+  rh = RH;
+  inv = 268435456 / RH;
   const int k4 = k4s;
   hq = 737 + (k4 < 0 ? (k4 * 491) >> 12 : (k4 * 1474) >> 12);
   sw = 4096 + (k4 < 0 ? (k4 * 1720) >> 12 : (k4 * 2990) >> 12);

@@ -18,7 +18,7 @@
 
 const W = 64;
 const H = 128;
-const REQ = 312; // the planet's equatorial radius, 19.5 LEDs in 16ths
+const RH = 560; // the Hill radius, the lobe's half length, 35 LEDs in 16ths
 const CX0 = 512; // the planet's centre at rest, in 16ths of an LED
 const CY0 = 896;
 const TU = 2400; // ms per unit of Hill time (one over the orbital rate): the orbit is 15 seconds
@@ -257,7 +257,7 @@ function newState() {
     // the frame
     cx: CX0,
     cy: CY0,
-    rh: 468, // the Hill radius in 16ths of an LED
+    rh: RH, // the Hill radius in 16ths of an LED
     inv: 0, // 2^28 / rh
     cc: 0, // the planet's level of the potential, Q12, positive
     ci: 0, // cos and sin of the tilt
@@ -407,14 +407,13 @@ function frame(s, t) {
   if (ti > 65536) ti = 131072 - ti;
   s.ci = c12(ti);
   s.si = s12(ti);
-  const req = REQ;
   s.cx = CX0;
   s.cy = CY0;
-  // the margin: the planet's level of the potential from the lobe's 4.5 down to 6.5, and the Hill radius that keeps its
-  // equator the same size on the panel
+  // the margin: the planet's level of the potential, from the lobe's own 4.5 down to 6.5; the lobe stays put and the
+  // planet shrinks inside it
   s.cc = 18432 + ((s.k1s * 8192) >> 12);
-  s.rh = Math.floor((req * s.cc) / 12288);
-  s.inv = Math.floor(268435456 / s.rh);
+  s.rh = RH;
+  s.inv = Math.floor(268435456 / RH);
   // the envelope's scale height in potential: 0.06, 0.18, 0.54 at -1, 0, 1
   const k4 = s.k4s;
   s.hq = 737 + (k4 < 0 ? (k4 * 491) >> 12 : (k4 * 1474) >> 12);
