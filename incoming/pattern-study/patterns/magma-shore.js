@@ -189,11 +189,11 @@ for (let i = 0; i <= 64; i++) {
 const GLOW = new Int32Array(64);
 for (let i = 0; i < 64; i++) GLOW[i] = i <= 1 ? 255 : i >= 8 ? 0 : 255 - ((SM[(((i - 1) * 256) / 7) | 0] * 255) >> 8);
 // a crack in thick crust lies in a groove, so near the limb you see less of it: how much is lost by
-// z (Q14) over 64, and how thick the crust is by the distance from the hot spot (thin on the sea)
+// z (Q14) over 64, and how thick the crust is by the distance from the hot spot (a little thinner on the sea)
 const ZF = new Int32Array(257);
 for (let i = 0; i <= 256; i++) ZF[i] = i >= 128 ? 0 : 200 - ((200 * SM[i * 2]) >> 8);
 const THK = new Int32Array(1024);
-for (let i = 0; i < 1024; i++) THK[i] = i <= 205 ? 96 : i >= 282 ? 256 : 96 + ((160 * SM[(((i - 205) * 256) / 77) | 0]) >> 8);
+for (let i = 0; i < 1024; i++) THK[i] = i <= 205 ? 208 : i >= 282 ? 256 : 208 + ((48 * SM[(((i - 205) * 256) / 77) | 0]) >> 8);
 // Toward the limb the ground is seen side on, and a crack that runs along the limb is narrower than a
 // LED there. Its glow is spread over the ground the LED covers: the distance into the plate counts
 // for less by z (Q14) over 64, all of it from z = 0.5 on and a quarter of it at the limb, Q8

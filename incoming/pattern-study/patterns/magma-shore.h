@@ -251,8 +251,8 @@ static void buildTables() {
     SWB[i] = (uint8_t)knot(SWK, MS_LEN(SWK), i);
     // how far past the shore, 0 at it and 256 from 1.15 shore radii on
     NIGHTW[i] = (int16_t)(i <= 256 ? 0 : i >= 294 ? 256 : SM[((i - 256) * 256) / 38]);
-    // how thick the crust is by the distance from the hot spot (thin on the sea)
-    THK[i] = (int16_t)(i <= 205 ? 96 : i >= 282 ? 256 : 96 + ((160 * SM[((i - 205) * 256) / 77]) >> 8));
+    // how thick the crust is by the distance from the hot spot (a little thinner on the sea)
+    THK[i] = (int16_t)(i <= 205 ? 208 : i >= 282 ? 256 : 208 + ((48 * SM[((i - 205) * 256) / 77]) >> 8));
   }
   // Past a quarter turn from the hot spot the drifting rafts crowd together, since the sphere narrows:
   // a raft's reach shrinks by the square root of sin(rho)/rho, by rho (16384 half a turn) over 256, Q8
