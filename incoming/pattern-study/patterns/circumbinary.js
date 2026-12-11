@@ -12,7 +12,7 @@
 // @knobs Orbit=-1..1, Phase=0..4, Haze=-1..1, Moons=-1..1
 //
 // Knob 1: Orbit. How far out the planet circles the pair. At -1 it hugs them closer than a real orbit could last, the stars swing 72 degrees apart in its sky, the light is a quarter stronger, half the lit face is one colour or the other and each moon's two shadows sit far apart; at 0 the stars swing 36 degrees apart; at 1 the planet is far out, the stars almost touch, the light is 0.6 as strong, the colours are threads along the terminator and each moon's two shadows merge into one black spot.
-// Knob 2: Phase. How far round from the stars the probe sits. At 0 it is 20 degrees off them and the globe is nearly full; at 2 it is 62 degrees round, the stars are above the top of the picture and the two terminators cross the lower globe; at 4 it is 158 degrees round, the globe is a thin crescent, blue at one end and orange at the other, its haze rings the limb and the two stars hang in the sky above it.
+// Knob 2: Phase. How far round from the stars the probe sits. At 0 it is 20 degrees off them and the globe is nearly full; at 2 it is 40 degrees round, the globe is gibbous with its night side a crescent along the bottom, and the two terminators run side by side across the lower globe with one colour between them; at 3 it is 85 degrees round and the globe is cut in half; at 4 it is 158 degrees round, the globe is a thin crescent, blue at one end and orange at the other, its haze rings the limb and the two stars hang in the sky above it.
 // Knob 3: Haze. How thick the high haze is. At -1 the air is clear, both terminators are sharp and the limb is dark; at 0 a thin veil softens the lines and rims the lit limb; at 1 the haze carries each star's light half way across the night side and lights a wide ring of both colours round the globe.
 // Knob 4: Moons. How big the two moons are. At -1 they are 0.09 and 0.11 of the planet across and their shadows are dots; at 0 they are 0.2 and 0.25 across; at 1 they are 0.6 and 0.75 across, worlds in their own right, and the inner one's two shadows, one orange, one blue and black where they overlap, cover a good part of the globe.
 
@@ -378,8 +378,8 @@ function geom(s, t) {
   const gB = (sy * QB) >> 12;
 
   // the probe: phase round from the pair, and how far out of the plane
-  // Phase: 20 degrees at 0, 62 at the opening, 158 at 4 (20 + 7.5 k + 6.75 k^2)
-  const phi = 14564 + ((s.k2s * 5461) >> 10) + ((((s.k2s * s.k2s) >> 10) * 4915) >> 10) + s.da;
+  // Phase: 20 degrees at 0, 40 at the opening, 85 at 3, 158 at 4 (20 + 7.3 x + 130.7 x^3 for x = k / 4)
+  const phi = 14564 + ((s.k2s * 5340) >> 12) + ((((((s.k2s * s.k2s) >> 12) * s.k2s) >> 12) * 95144) >> 12) + s.da;
   const bet = 2900 + s.db; // 4 degrees out of the planet's orbit, and the drift
   const sp = s12(phi);
   const cp = c12(phi);

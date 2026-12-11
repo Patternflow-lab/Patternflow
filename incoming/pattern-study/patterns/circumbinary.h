@@ -327,7 +327,7 @@ static void geom(uint32_t t) {
   const int gB = (sy * QB) >> 12;
 
   // the probe
-  const int phi = 14564 + ((k2s * 5461) >> 10) + ((((k2s * k2s) >> 10) * 4915) >> 10) + da;
+  const int phi = 14564 + ((k2s * 5340) >> 12) + ((((((k2s * k2s) >> 12) * k2s) >> 12) * 95144) >> 12) + da;
   const int bet = 2900 + db;
   const int sp = s12(phi);
   const int cp = c12(phi);
