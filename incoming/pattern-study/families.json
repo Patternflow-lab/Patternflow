@@ -880,5 +880,6 @@
   "flashspectrum": { "label": "섬광 스펙트럼", "color": "#d9e64a" },
   "edgeon": { "label": "옆으로 선 원반", "color": "#e8b37a" },
   "transit": { "label": "위성 그림자 통과", "color": "#d8a46c" },
-  "aureole": { "label": "먼지가 앞으로 흩은 빛", "color": "#7aa6dc" }
+  "aureole": { "label": "먼지가 앞으로 흩은 빛", "color": "#7aa6dc" },
+  "magmaocean": { "label": "마그마 바다", "color": "#ff6a1f" }
 }
