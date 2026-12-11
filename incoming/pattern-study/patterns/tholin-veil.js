@@ -844,7 +844,7 @@ export function draw(display, params) {
         }
         // S is Q16; the base glow Q15
         const ba = (((BASE[h16] * pa8) >> 15) * lb) >> 12; // Q8 of radiance
-        const la = ((S >> 8) * pm8) >> 7; // Q8
+        const la = ((S >> 8) * pm8) >> 6; // Q8
         const er = (((ba * 230 + la * 60) >> 8) * lr) >> 12;
         const eg = (((ba * 150 + la * 140) >> 8) * lg) >> 12;
         const eb = (((ba * 70 + la * 255) >> 8) * lbb) >> 12;

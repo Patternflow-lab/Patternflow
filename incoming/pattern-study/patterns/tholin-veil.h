@@ -860,7 +860,7 @@ void draw() {
           if (d >= 0 && d < GN) S += G[d] * AMA[j * 256 + a];
         }
         const int ba = (((BASE[h16] * pa8) >> 15) * lb) >> 12;
-        const int lav = ((S >> 8) * pm8) >> 7;
+        const int lav = ((S >> 8) * pm8) >> 6;
         r += (((ba * 230 + lav * 60) >> 8) * lr) >> 12;
         g += (((ba * 150 + lav * 140) >> 8) * lg) >> 12;
         bl += (((ba * 70 + lav * 255) >> 8) * lbb) >> 12;
