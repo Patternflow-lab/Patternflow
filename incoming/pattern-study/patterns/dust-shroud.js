@@ -20,7 +20,7 @@ const W = 64;
 const H = 128;
 const CX = 512; // the disc's centre in sixteenths of an LED
 const CY = 1024;
-const R16 = 496; // 31 LEDs
+const R16 = 448; // 28 LEDs
 const RING16 = 56; // the haze past the limb, 3.5 LEDs
 const TW = 128; // albedo and height texture, 2.8125 degrees a texel
 const TH = 64;
@@ -235,6 +235,9 @@ function newState() {
     HGT: new Uint8Array(TW * TH),
     BIL: new Uint8Array(TW * TH),
     CLD: new Uint8Array(TW * TH), // water-ice clouds: the aphelion belt and the plumes off the volcanoes
+    CLDZ: new Uint8Array(TH), // 1 where a row of the cloud map is empty
+    RMIN: new Uint16Array(NS * DH), // each storm's nearest travel time on each row of the dust grid
+    TACC: new Int32Array(NC),
     COST: new Uint8Array(NC),
     NOI: new Uint8Array(64 * 64),
     CF: new Int32Array(384), // the cost's swing with the noise, 2^((n-128)/48), Q8
@@ -243,7 +246,7 @@ function newState() {
     FR: new Uint8Array(NC),
     ARR: new Uint16Array(NS * NC),
     WOB: new Int32Array(64),
-    EH: new Int32Array(256),
+    EH: new Int32Array(1024),
     EXN: new Int32Array(321),
     IM: new Int32Array(257),
     MN0: new Int32Array(257), // mu0^0.75, Q8
@@ -482,6 +485,11 @@ function buildWorld(st) {
         for (let i = 0; i < TW; i++) st.CLD[j * TW + i] = (T[ju * TW + i] + T[j * TW + i] * 2 + T[jd * TW + i]) >> 4;
       }
     }
+    for (let j = 0; j < TH; j++) {
+      let z = 1;
+      for (let i = 0; i < TW; i++) if (st.CLD[j * TW + i]) z = 0;
+      st.CLDZ[j] = z;
+    }
   }
   // the cost of crossing each dust cell, dear on high ground and near the poles
   for (let j = 0; j < DH; j++) {
@@ -520,7 +528,12 @@ function buildWorld(st) {
       if (v > 4 * 65536) v = 4 * 65536;
       EH16[k] = v;
     }
-    for (let k = 0; k < 256; k++) st.EH[k] = EH16[k] >> 8;
+    // read at a quarter step of the 256, so a LED reads one entry and lerps nothing
+    for (let k = 0; k < 1024; k++) {
+      const a = EH16[k >> 2] >> 8;
+      const b = EH16[k < 1020 ? (k >> 2) + 1 : 255] >> 8;
+      st.EH[k] = a + (((b - a) * (k & 3) * 64) >> 8);
+    }
   }
   // exp(-x) by x in fortieths, Q8
   {
@@ -698,6 +711,11 @@ function sweep(st, k, oi, oj, ox, oy, nAmp) {
       }
     }
   }
+  for (let j = 0; j < DH; j++) {
+    let m = BIG;
+    for (let i = 0; i < DW; i++) if (A[base + j * DW + i] < m) m = A[base + j * DW + i];
+    st.RMIN[k * DH + j] = m;
+  }
 }
 
 // lift a storm: kind 0 local, 1 regional, 2 planet-encircling
@@ -852,16 +870,18 @@ function dustMap(st, t) {
     mx[live] = (st.sMax[k] * st.gReach) >> 8;
     live++;
   }
-  for (let j = 0; j < DH; j++) {
-    const tb = st.tauBg;
-    for (let i = 0; i < DW; i++) {
-      const c = j * DW + i;
-      let tau = tb;
-      let fr = 0;
-      for (let n = 0; n < live; n++) {
-        const k = kk[n];
+  // storm by storm, only over the rows each one reaches; the sums and the largest activity are the same in any order
+  const TACC = st.TACC;
+  TACC.fill(st.tauBg);
+  FR.fill(0);
+  for (let n = 0; n < live; n++) {
+    const k = kk[n];
+    const m = mx[n];
+    for (let j = 0; j < DH; j++) {
+      if (st.RMIN[k * DH + j] >= m) continue;
+      for (let i = 0; i < DW; i++) {
+        const c = j * DW + i;
         const a = A[k * NC + c];
-        const m = mx[n];
         if (a >= m) continue;
         const p = sF[n] - a * 256;
         if (p <= 0) continue;
@@ -870,7 +890,7 @@ function dustMap(st, t) {
         let ef = ((m - a) * (st.sFadeI[k] >> 8)) >> 8;
         if (ef > 256) ef = 256;
         const amp = (st.sAmp[k] * env[n]) >> 8;
-        tau += (((amp * r) >> 8) * ef) >> 8;
+        TACC[c] += (((amp * r) >> 8) * ef) >> 8;
         if (act[n]) {
           // lifting: boiling at the front, at the edge of its reach, and less so all through it
           let f = (256 - r) * 3;
@@ -879,13 +899,13 @@ function dustMap(st, t) {
           if (f < 140) f = 140;
           if (f > 256) f = 256;
           f = (f * (ef < 64 ? ef * 4 : 256)) >> 8;
-          if (f > fr) fr = f;
+          if (f > 255) f = 255;
+          if (f > FR[c]) FR[c] = f;
         }
       }
-      TAU[c] = tau > 255 ? 255 : tau;
-      FR[c] = fr > 255 ? 255 : fr;
     }
   }
+  for (let c = 0; c < NC; c++) TAU[c] = TACC[c] > 255 ? 255 : TACC[c];
 }
 
 export function setup(params) {
@@ -925,10 +945,10 @@ export function update(dt, input, params) {
     st.k3s = t3;
     st.k4s = t4;
     st.tms = 200000;
-    // a regional storm half grown south of the canyon, a younger one coming round from the night side
+    // a regional storm just lifting south of the canyon, another coming round from the night side
     // in Daedalia, and an old one settling behind the planet
     spawn(st, 200000 - 60000, 0, 1);
-    const k = spawn(st, 200000 - 8000, 1, 0);
+    const k = spawn(st, 200000 - 2000, 1, 0);
     st.sLift[k] += 8000;
     spawn(st, 200000 - 3000, 1, 6);
     st.nextAt = 200000 + 10000 + (rnd() % 6000);
@@ -963,7 +983,7 @@ export function update(dt, input, params) {
   // the Sun: 10 degrees from behind you at -1, 60 at 0, 150 at 1
   const s3 = st.k3s;
   let alpha = s3 < 0 ? 10923 + ((s3 * 9102) >> 12) : 10923 + ((s3 * 16384) >> 12);
-  alpha += wv(4689, 1638) + wv(11070, 728);
+  alpha += wv(4689, 2548) + wv(11070, 1274);
   if (alpha < 1200) alpha = 1200;
   if (alpha > 28000) alpha = 28000;
   const sz = cos16(alpha);
@@ -1045,27 +1065,21 @@ export function draw(display, params) {
     for (let x = x0; x <= x1; x++, i++) {
       const mu = st.MU[i];
       let m0 = (NXT[x] * sx + ny * sy + mu * sz) >> 14; // the Sun's height, Q14
+      if (m0 <= -3000) {
+        // night: nothing to draw, and no relief to hand on
+        hPrev = -1;
+        dPrev = -1;
+        HB[x] = -1;
+        DB[x] = -1;
+        continue;
+      }
       const lat = st.LAT[i];
       const lon = (st.LON[i] + rot) & 65535;
-      // the surface: albedo and height, bilinear
       const vq = st.VQ[i];
       const v0 = vq >> 8;
       const fv = vq & 255;
       const v1 = v0 < TH - 1 ? v0 + 1 : v0;
       const uq = ((lon >> 1) + 32768 - 128) & 32767;
-      const u0 = uq >> 8;
-      const fu = uq & 255;
-      const u1 = (u0 + 1) & (TW - 1);
-      const p00 = v0 * TW + u0;
-      const p01 = v0 * TW + u1;
-      const p10 = v1 * TW + u0;
-      const p11 = v1 * TW + u1;
-      let at = ALB[p00] * 256 + (ALB[p01] - ALB[p00]) * fu;
-      let ab = ALB[p10] * 256 + (ALB[p11] - ALB[p10]) * fu;
-      const alb = (at * 256 + (ab - at) * fv) >> 16;
-      at = HGT[p00] * 256 + (HGT[p01] - HGT[p00]) * fu;
-      ab = HGT[p10] * 256 + (HGT[p11] - HGT[p10]) * fu;
-      const hq = (at * 256 + (ab - at) * fv) >> 8; // Q8
       // the dust, bilinear on its own grid
       let dvq = ((vq + 128) >> 1) - 128;
       if (dvq < 0) dvq = 0;
@@ -1080,59 +1094,77 @@ export function draw(display, params) {
       const q01 = d0 * DW + e1;
       const q10 = d1 * DW + e0;
       const q11 = d1 * DW + e1;
-      at = TAU[q00] * 256 + (TAU[q01] - TAU[q00]) * fdu;
-      ab = TAU[q10] * 256 + (TAU[q11] - TAU[q10]) * fdu;
+      let at = TAU[q00] * 256 + (TAU[q01] - TAU[q00]) * fdu;
+      let ab = TAU[q10] * 256 + (TAU[q11] - TAU[q10]) * fdu;
       const tau = (at * 256 + (ab - at) * fdv) >> 16; // fortieths
-      at = FR[q00] * 256 + (FR[q01] - FR[q00]) * fdu;
-      ab = FR[q10] * 256 + (FR[q11] - FR[q10]) * fdu;
-      const fr = (at * 256 + (ab - at) * fdv) >> 16;
-      // billows, riding the storm winds
-      const bu = (uq + 32768 - st.bdrift) & 32767;
-      const b0 = bu >> 8;
-      const fb = bu & 255;
-      const b1 = (b0 + 1) & (TW - 1);
-      at = BIL[v0 * TW + b0] * 256 + (BIL[v0 * TW + b1] - BIL[v0 * TW + b0]) * fb;
-      ab = BIL[v1 * TW + b0] * 256 + (BIL[v1 * TW + b1] - BIL[v1 * TW + b0]) * fb;
-      const bil = (at * 256 + (ab - at) * fv) >> 16;
-      // the dust stays low: thinner over high ground, thicker in the basins; the front lifts it in puffs
-      const hi = hq >> 8;
-      const eh = st.EH[hi] + (((st.EH[hi < 255 ? hi + 1 : 255] - st.EH[hi]) * (hq & 255)) >> 8);
-      let te = (tau * eh) >> 8;
-      const fq = fr > 72 ? fr : 72; // settling dust keeps a weaker grain of the billows, still drifting
-      te = (te * (256 + ((fq * (bil - 100) * 5) >> 10))) >> 8;
-      if (te < 0) te = 0;
-      // relief: the height and the dust column against the LED before and the one above, toward the Sun
-      const hh = hq >> 4;
-      const gx = hPrev < 0 ? 0 : hh - hPrev;
-      const hu = HB[x];
-      const gy = hu < 0 ? 0 : hu - hh;
-      hPrev = hh;
-      HB[x] = hh;
-      const dc = (tau * (48 + ((fr * bil) >> 8))) >> 6;
-      const dgx = dPrev < 0 ? 0 : dc - dPrev;
-      const du = DB[x];
-      const dgy = du < 0 ? 0 : du - dc;
-      dPrev = dc;
-      DB[x] = dc;
       let r = 0;
       let g = 0;
       let b = 0;
       const mu8 = mu >> 6;
-      if (m0 > -3000) {
+      if (m0 < 0) {
+        // past the terminator the ground is dark and hands on no relief; only the air above it is lit
+        hPrev = -1;
+        dPrev = -1;
+        HB[x] = -1;
+        DB[x] = -1;
+      } else {
+        // the surface: albedo and height, bilinear
+        const u0 = uq >> 8;
+        const fu = uq & 255;
+        const u1 = (u0 + 1) & (TW - 1);
+        const p00 = v0 * TW + u0;
+        const p01 = v0 * TW + u1;
+        const p10 = v1 * TW + u0;
+        const p11 = v1 * TW + u1;
+        at = ALB[p00] * 256 + (ALB[p01] - ALB[p00]) * fu;
+        ab = ALB[p10] * 256 + (ALB[p11] - ALB[p10]) * fu;
+        const alb = (at * 256 + (ab - at) * fv) >> 16;
+        at = HGT[p00] * 256 + (HGT[p01] - HGT[p00]) * fu;
+        ab = HGT[p10] * 256 + (HGT[p11] - HGT[p10]) * fu;
+        const hq = (at * 256 + (ab - at) * fv) >> 8; // Q8
+        at = FR[q00] * 256 + (FR[q01] - FR[q00]) * fdu;
+        ab = FR[q10] * 256 + (FR[q11] - FR[q10]) * fdu;
+        const fr = (at * 256 + (ab - at) * fdv) >> 16;
+        // billows, riding the storm winds
+        const bu = (uq + 32768 - st.bdrift) & 32767;
+        const b0 = bu >> 8;
+        const fb = bu & 255;
+        const b1 = (b0 + 1) & (TW - 1);
+        at = BIL[v0 * TW + b0] * 256 + (BIL[v0 * TW + b1] - BIL[v0 * TW + b0]) * fb;
+        ab = BIL[v1 * TW + b0] * 256 + (BIL[v1 * TW + b1] - BIL[v1 * TW + b0]) * fb;
+        const bil = (at * 256 + (ab - at) * fv) >> 16;
+        // the dust stays low: thinner over high ground, thicker in the basins; the front lifts it in puffs
+        const eh = st.EH[hq >> 6];
+        let te = (tau * eh) >> 8;
+        const fq = fr > 72 ? fr : 72; // settling dust keeps a weaker grain of the billows, still drifting
+        te = (te * (256 + ((fq * (bil - 100) * 5) >> 10))) >> 8;
+        if (te < 0) te = 0;
+        // relief: the height and the dust column against the LED before and the one above, toward the Sun
+        const hh = hq >> 4;
+        const gx = hPrev < 0 ? 0 : hh - hPrev;
+        const hu = HB[x];
+        const gy = hu < 0 ? 0 : hu - hh;
+        hPrev = hh;
+        HB[x] = hh;
+        const dc = (tau * (48 + ((fr * bil) >> 8))) >> 6;
+        const dgx = dPrev < 0 ? 0 : dc - dPrev;
+        const du = DB[x];
+        const dgy = du < 0 ? 0 : du - dc;
+        dPrev = dc;
+        DB[x] = dc;
         // the sunlit ground under the dust
-        const m08 = m0 > 0 ? m0 >> 6 : 0;
+        const m08 = m0 >> 6;
         let lit = m0 - ((gx * sx + gy * sy) >> 12);
         lit = lit < 0 ? 0 : lit > 16384 ? 16384 : lit;
-        let ai = alb;
-        let cr = st.SCOL[ai * 3];
-        let cg = st.SCOL[ai * 3 + 1];
-        let cbv = st.SCOL[ai * 3 + 2];
+        let cr = st.SCOL[alb * 3];
+        let cg = st.SCOL[alb * 3 + 1];
+        let cbv = st.SCOL[alb * 3 + 2];
         // the caps: ice past an edge that wanders with longitude
         const wob = st.WOB[lon >> 10] * 5;
         let ice = 0;
-        if (lat > capN + wob - 540) ice = lat > capN + wob + 540 ? 256 : ((lat - capN - wob + 540) * 256) / 1080 | 0;
+        if (lat > capN + wob - 540) ice = lat > capN + wob + 540 ? 256 : ((lat - capN - wob + 540) * 15534) >> 16; // 256/1080
         if (lat < capS - wob + 540) {
-          const v = lat < capS - wob - 540 ? 256 : ((capS - wob + 540 - lat) * 256) / 1080 | 0;
+          const v = lat < capS - wob - 540 ? 256 : ((capS - wob + 540 - lat) * 15534) >> 16;
           if (v > ice) ice = v;
         }
         if (ice > 0) {
@@ -1150,7 +1182,7 @@ export function draw(display, params) {
         b = (cbv * lv) >> 16;
         // the dust: a slab that scatters the light, brighter toward the limb and forward
         let rel = (dgx * sx + dgy * sy) >> 10;
-        const rlim = m0 > 0 ? m0 >> 1 : 0;
+        const rlim = m0 >> 1;
         if (rel > rlim) rel = rlim;
         if (rel < -rlim) rel = -rlim;
         let dl = m0 - rel;
@@ -1164,37 +1196,35 @@ export function draw(display, params) {
           g += (DUSTC[1] * ds) >> 8;
           b += (DUSTC[2] * ds) >> 8;
         }
-        // dust high in the air still lit across the terminator, a soft band that runs on into the night side
-        if (m0 < 3000) {
-          const tw = m0 < 0 ? (((m0 + 3000) * 256) / 3000) | 0 : (((3000 - m0) * 256) / 3000) | 0;
-          let a = tau - 16;
-          if (a > 0) {
-            a = (((a * tw) >> 8) * tw) >> 9;
-            a = (a * kP) >> 8;
-            if (a > 110) a = 110;
-            r += (DUSTC[0] * a) >> 9;
-            g += (DUSTC[1] * a) >> 9;
-            b += (DUSTC[2] * a) >> 9;
-          }
-        }
-        // the winter hoods, pale haze over the poles
-        let hz = 0;
-        if (lat > 8192) hz = ((lat - 8192) * st.hoodN) >> 13;
-        else if (lat < -8192) hz = ((-8192 - lat) * st.hoodS) >> 13;
-        if (hz > 0) {
-          let hl = m0 + 3000;
-          if (hl > 0) {
-            hl = hl > 16384 ? 256 : hl >> 6;
-            const lb = 256 + ((256 - mu8 < 0 ? 0 : 256 - mu8) >> 1);
-            const a = (((hz >> 4) * hl) >> 8) * lb >> 8;
-            r += (HOODC[0] * a) >> 9;
-            g += (HOODC[1] * a) >> 9;
-            b += (HOODC[2] * a) >> 9;
-          }
+      }
+      // dust high in the air still lit across the terminator, a soft band that runs on into the night side
+      if (m0 < 3000) {
+        const tw = m0 < 0 ? ((m0 + 3000) * 5592) >> 16 : ((3000 - m0) * 5592) >> 16; // 256/3000
+        let a = tau - 16;
+        if (a > 0) {
+          a = (((a * tw) >> 8) * tw) >> 9;
+          a = (a * kP) >> 8;
+          if (a > 110) a = 110;
+          r += (DUSTC[0] * a) >> 9;
+          g += (DUSTC[1] * a) >> 9;
+          b += (DUSTC[2] * a) >> 9;
         }
       }
+      // the winter hoods, pale haze over the poles
+      let hz = 0;
+      if (lat > 8192) hz = ((lat - 8192) * st.hoodN) >> 13;
+      else if (lat < -8192) hz = ((-8192 - lat) * st.hoodS) >> 13;
+      if (hz > 0) {
+        let hl = m0 + 3000;
+        hl = hl > 16384 ? 256 : hl >> 6;
+        const lb = 256 + ((256 - mu8 < 0 ? 0 : 256 - mu8) >> 1);
+        const a = (((hz >> 4) * hl) >> 8) * lb >> 8;
+        r += (HOODC[0] * a) >> 9;
+        g += (HOODC[1] * a) >> 9;
+        b += (HOODC[2] * a) >> 9;
+      }
       // water-ice clouds high over everything, drifting west on the easterlies
-      if (st.cloud > 0 && m0 > -1200) {
+      if (st.cloud > 0 && m0 > -1200 && !(st.CLDZ[v0] && st.CLDZ[v1])) {
         const cu = (uq + st.cdrift) & 32767;
         const c0 = cu >> 8;
         const fc = cu & 255;
@@ -1208,7 +1238,7 @@ export function draw(display, params) {
         if (cl > 230) cl = 230;
         if (cl > 0) {
           let cm = m0 + 1200;
-          cm = cm > 13600 ? 256 : (cm * 256) / 13600 | 0;
+          cm = cm > 13600 ? 256 : (cm * 4935) >> 18; // 256/13600
           cm = (cm * (st.MN1[mu8 > 256 ? 256 : mu8])) >> 8;
           r += (((((CLOUDC[0] * cm) >> 8) - r) * cl) >> 8);
           g += (((((CLOUDC[1] * cm) >> 8) - g) * cl) >> 8);
