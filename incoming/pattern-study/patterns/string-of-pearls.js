@@ -21,7 +21,7 @@ const H = 128;
 const CX8 = 8192; // the planet's centre, x 32 LEDs, Q8
 const CY8 = 15872; // y 62 LEDs, Q8
 const R8 = 7168; // radius 28 LEDs, Q8
-const RR8 = 51380224; // R8 squared
+const RQ = 200704; // the radius squared in Q4
 const NR = 128; // rows of the scar map, south to north, 1.4 degrees each
 const NPAR = 128; // parcels in a plume
 const NPL = 4; // plumes at once
@@ -160,8 +160,7 @@ const ASR = new Uint8Array(1025);
   }
 })();
 
-// rows: the sine and cosine of each row's middle latitude (Q14), the cloud, the wind
-const LATS = new Int32Array(NR);
+// rows: the cosine of each row's middle latitude (Q14), the cloud, the wind
 const LATC = new Int32Array(NR);
 const BAND = new Int32Array(NR); // albedo level 0..31
 const HUE = new Int32Array(NR); // 0 tropical, 2 temperate, 5 polar, the steps between blended
@@ -194,7 +193,6 @@ const N1 = new Uint8Array(1024);
   let kn = 0;
   for (let k = 0; k < NR; k++) {
     const phi = -65536 + 1024 * k + 512;
-    LATS[k] = sinA(phi);
     LATC[k] = cosA(phi);
     while (kn < BK.length - 4 && BK[kn + 2] <= k) kn += 2;
     const r0 = BK[kn];
@@ -420,7 +418,6 @@ function newState() {
     live: new Uint8Array(NR),
     tmp: new Int32Array(256),
     off: new Uint32Array(NR),
-    roti: new Int32Array(NR),
     fz: 0, frow: 0, fpass: 0,
     // the train
     trOn: 0, nfr: 0, nextTrain: 0, tc0: 0, psi0: 0, dinx: 0, diny: 0, dinz: 0,
@@ -850,12 +847,18 @@ export function draw(display, params) {
       const Px = ((rh * ux + de * ex + dn * nx) >> 12);
       const Py = ((rh * uy + de * ey + dn * ny) >> 12);
       const Pz = ((rh * uz + de * ez + dn * nz) >> 12);
-      // in sunlight, or in the planet's shadow
+      const x8 = CX8 + Px;
+      const y8 = CY8 - Py;
+      if (x8 < -768 || x8 > 17152 || y8 < -768 || y8 > 33536) continue; // off the panel
+      // in sunlight, or in the planet's shadow: how far from the shadow's axis, in Q4 so the squares fit 32 bits
       const ps = (Px * sx + Py * sy + Pz * sz) >> 12;
       let lit = ps >= 0;
       if (!lit) {
-        const p2 = ((Px * Px) >> 8) + ((Py * Py) >> 8) + ((Pz * Pz) >> 8) - ((ps * ps) >> 8);
-        lit = p2 > (RR8 >> 8);
+        const qx = Px >> 4;
+        const qy = Py >> 4;
+        const qz = Pz >> 4;
+        const qs = ps >> 4;
+        lit = qx * qx + qy * qy + qz * qz - qs * qs > RQ;
       }
       let r = 0;
       let g = 0;
@@ -873,8 +876,6 @@ export function draw(display, params) {
       }
       if (!r && !g && !b) continue;
       // a soft parcel: two by two, and a third of it a little way round
-      const x8 = CX8 + Px;
-      const y8 = CY8 - Py;
       const bh = Pz < 0;
       splat(st, x8, y8, r, g, b, bh);
       const r3 = (r * 85) >> 8;
