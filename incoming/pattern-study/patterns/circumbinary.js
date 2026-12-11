@@ -342,12 +342,17 @@ function geom(s, t) {
     s.dz = w[5];
   }
   // the pair: the separation in the planet's sky, along the planet's orbit (x) and across it (y), in 1/262144 of a turn
-  // Orbit: 36 degrees at the opening, 72 at -1, 5.6 at 1
-  const sep = s.k1s < 0 ? 26214 - ((s.k1s * 26214) >> 12) : 26214 - ((s.k1s * 22118) >> 12);
+  // Orbit: 36 degrees at the opening, 72 at -1, 5.6 at 1. The planet's own orbit is a little eccentric (0.06), so
+  // through its year the pair draw 6% further apart and the light grows 12% stronger as it closes in, and shrink
+  // again as it draws away
+  const yr = (Math.imul(t, KY) >>> 14) + s.io0;
+  const ecc = sinA(yr + 30000); // Q14
+  const sep0 = s.k1s < 0 ? 26214 - ((s.k1s * 26214) >> 12) : 26214 - ((s.k1s * 22118) >> 12);
+  const sep = sep0 + ((sep0 * ((ecc * 245) >> 14)) >> 12);
   const th = (Math.imul(t, KB) >>> 14) + s.th0;
   // and the light: 1.25 times as strong close in, 0.6 far out
   s.lk = s.k1s < 0 ? 4096 - ((s.k1s * 1024) >> 12) : 4096 - ((s.k1s * 1638) >> 12);
-  const yr = (Math.imul(t, KY) >>> 14) + s.io0;
+  s.lk += (s.lk * ((ecc * 500) >> 14)) >> 12;
   // the planet's orbit runs nearly over the pair's poles, so twice a year the pair's orbit is seen edge on (the stars
   // swing to and fro along a line and pass in front of each other) and twice it is seen open (they circle), and the
   // line it lies along turns a quarter turn between: across the terminators at the start of the year, along them

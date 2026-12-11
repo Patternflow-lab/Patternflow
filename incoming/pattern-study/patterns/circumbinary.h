@@ -299,10 +299,13 @@ static void geom(uint32_t t) {
     dz = w[5];
   }
   // the pair
-  const int sep = k1s < 0 ? 26214 - ((k1s * 26214) >> 12) : 26214 - ((k1s * 22118) >> 12);
+  const int yr = ph(t, KY) + io0;
+  const int ecc = sinA(yr + 30000);
+  const int sep0 = k1s < 0 ? 26214 - ((k1s * 26214) >> 12) : 26214 - ((k1s * 22118) >> 12);
+  const int sep = sep0 + ((sep0 * ((ecc * 245) >> 14)) >> 12);
   const int th = ph(t, KB) + th0;
   lk = k1s < 0 ? 4096 - ((k1s * 1024) >> 12) : 4096 - ((k1s * 1638) >> 12);
-  const int yr = ph(t, KY) + io0;
+  lk += (lk * ((ecc * 500) >> 14)) >> 12;
   const int kap = sinA(yr);
   const int zeta = 32768 - ((32768 * cosA(yr)) >> 14);
   const int u0 = (sep * cosA(th)) >> 14;
