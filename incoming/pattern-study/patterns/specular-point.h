@@ -11,17 +11,21 @@
 //
 // Cost. The picture is integers; only the four knob values come in as
 // floats. setup() builds the tables (the sine, 2^x and log2 on eight bits of
-// mantissa, e^-x, Schlick's reflectance, the tone), weaves the two 128 x 128
-// noise textures and ranks them, and casts a ray from the window through
-// every LED and every fourth one, intersecting the Earth in 64-bit integers:
-// where on the sea each LED looks, in 1/8 km, and how high a ray that misses
-// passes over the limb. It takes about 104 KB from PFMem for those and the
-// grid. A frame works out the Sun's glint, its colour through the air, the
-// sea's own colour and the haze at the 17 x 33 grid points (561 points, two
-// divisions each), then each LED blends 14 channels from its four grid
-// points and reads up to seven texture samples: the gusts, the slick field
-// twice, the bank and its bars, the cloud and its shadow. No libm call runs
-// after setup() and nothing is allocated after it.
+// mantissa, e^-x, Schlick's reflectance, the tone on two straight tables, the
+// slicks' stops of calm on 64 x 64), weaves four 128 x 128 noise fields and
+// ranks them, packs them two to a texel, and casts a ray from the window
+// through every LED and every fourth one, intersecting the Earth in 64-bit
+// integers: where on the sea each LED looks, in 1/8 km, and how high a ray
+// that misses passes over the limb. It takes 308 KB from PFMem for those, the
+// frame buffer and the grid, and keeps 30 KB of statics. A frame works out an
+// eighth of the 17 x 33 grid rows (the glint's spread and scale, the Sun's
+// colour through the air, the sea and the haze, the gusts and where the cloud
+// gathers) by adding and subtracting log2 values, with no division. Then a
+// quarter of the LED rows read two packed texture samples each, the slick
+// table and, only where cloud can stand, the cloud blend and its shadow, into
+// the frame buffer, and all 8192 LEDs go to the canvas, because a rotated
+// frame is cleared every frame. No libm call runs after setup() and nothing
+// is allocated after it.
 
 #pragma once
 #include <Arduino.h>
