@@ -13,7 +13,7 @@
 //
 // Knob 1: Cyclones. How many storms ring the polar one. At 5 it is a pentagon of big storms; each step adds one, and the ring widens and its storms shrink, until at 9 a tight crown of nine circles the pole. Turning it sends a new storm in from the edge, or squeezes one out.
 // Knob 2: Sun. How high the Sun stands over the pole. At 0 it is six degrees below, the pole is in night, only the storms on the Sun's side catch it at a graze and the rest show by their lightning; at 2 it is twelve degrees up, the storm farthest from it sits in night and every arm throws a long shadow; at 4 it is thirty degrees up, the whole cap is lit and the shadows are short.
-// Knob 3: View. How high over the planet the probe looks down from. At -1 it is thirty degrees up, the crown is a flattened band near the top limb and the zones and belts fill the panel; at 0 it is sixty; at 1 it is straight over the pole and the crown is a round target.
+// Knob 3: View. How high over the planet the probe looks down from. At -1 it is thirty-two degrees up, the crown is a flattened band near the top limb and the zones and belts fill the panel; at 0 it is sixty-eight; at 1 it is straight over the pole and the crown is a round target.
 // Knob 4: Swirl. How hard the storms spin. At -1 they are loose flocculent whirls with soft arms and a crowd of small eddies between them; at 0 they are spirals; at 1 their arms wind tight, their eyes clear, their eyewalls stand tall enough to throw shadows across the next storm and the lightning comes more often.
 
 const W = 64;

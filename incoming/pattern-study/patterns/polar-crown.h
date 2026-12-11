@@ -11,15 +11,19 @@
 //
 // Cost. Everything is integers. setup() builds the tables once. update()
 // moves at most fourteen storms as point vortices in 20 ms steps, each
-// against the thirteen others by two table reads. draw() clears a 64 by 64
-// height map over the polar cap, adds each storm's spiral over the cells it
-// covers (one arc tangent by a table and a divide, one log by a table), the
-// eddies and the towers, then lights the map in one sweep a row from the
-// Sun's side, carrying the horizon for the shadows. The panel pass turns
-// each LED back onto the sphere by a square-root table, reads the lit map
-// with four taps inside the cap, and the zones and belts by latitude and
-// longitude outside it. No libm call runs after setup() and nothing is
-// allocated. PFMem gives the 72 KB the map and four large tables take.
+// against the thirteen others by two table reads. draw() keeps a 64 by 64
+// height map over the polar cap and rebuilds it over two frames: on even
+// frames it clears it and adds each storm's spiral over the cells it covers
+// (one arc tangent by a table and a divide, one log by a table), the eddies
+// and the towers; on odd frames it lights it in one sweep a row from the
+// Sun's side, carrying the horizon for the shadows. Where each LED falls on
+// the sphere is cached a LED at a time and rebuilt eight rows a frame, or
+// whole when the view or the Sun's azimuth moves far. The panel pass reads
+// the lit map with four packed taps inside the cap, shares the zone and
+// belt colours over 2 by 2 blocks outside it, and adds the lightning from a
+// flash table. No libm call runs after setup() and nothing is allocated.
+// PFMem gives the 200 KB the map, the lit map, the geometry cache and the
+// tables take, in one block.
 
 #pragma once
 #include <Arduino.h>
