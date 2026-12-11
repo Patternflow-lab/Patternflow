@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Sodium Tail
 // Author:  patternflow-lab
-// Lineage: Mercury's sodium tail as imaged from the ground and by MESSENGER, pushed by radiation pressure that depends on Mercury's radial velocity because the solar sodium D lines are deep absorption lines (Potter, Killen and Morgan, 2002, and Smyth and Marconi, 1995, both from memory and not checked), and the high-latitude sodium enhancements first seen by Potter and Morgan in 1990 and laid to ions sputtering through the magnetospheric cusps; the solar line is drawn as one Gaussian dip to 18 percent, 6.5 km/s wide, which is this pattern's own; the radius of the planet is 20 LEDs and the escape speed of 4.25 km/s is 15.5 LEDs a second, so the atoms fly about 450 times faster than they do, and Mercury's 176 day solar day is sped up to 250 seconds; sunlight here pushes 2.4 times as hard as the ground pulls, about four times the real push at its strongest, so the tail forms inside the panel; an atom lasts about 9 seconds before sunlight ionizes it, which at that speed-up is near the real hour or two; the surface is invented craters, rays and dark patches on a grey-brown ground, not a map; original, pattern round 413
+// Lineage: Mercury's sodium tail as imaged from the ground and by MESSENGER, pushed by radiation pressure that depends on Mercury's radial velocity because the solar sodium D lines are deep absorption lines (Potter, Killen and Morgan, 2002, and Smyth and Marconi, 1995, both from memory and not checked), and the high-latitude sodium enhancements first seen by Potter and Morgan in 1990 and laid to ions sputtering through the magnetospheric cusps; the solar line is drawn as one Gaussian dip to 8 percent, 6.5 km/s wide, which is this pattern's own; the radius of the planet is 20 LEDs and the escape speed of 4.25 km/s is 15.5 LEDs a second, so the atoms fly about 450 times faster than they do, and Mercury's 176 day solar day is sped up to 250 seconds; sunlight here pushes 2.4 times as hard as the ground pulls, about four times the real push at its strongest, so the tail forms inside the panel; an atom lasts about 9 seconds before sunlight ionizes it, which at that speed-up is near the real hour or two; the surface is invented craters, rays and dark patches on a grey-brown ground, not a map; original, pattern round 413
 // Twin:    incoming/pattern-study/patterns/sodium-tail.js (the JavaScript is the source of truth)
 //
 // The device's copy of Sodium Tail, in the form Pattern Lab's C++ export
@@ -64,12 +64,12 @@ static int16_t FR[256];
 static uint8_t TONE[1024];
 static uint32_t RAMP[256];
 static const uint8_t FRMID[127] = {
-    255, 255, 255, 255, 255, 255, 254, 254, 254, 253, 253, 252, 252, 251, 250, 249, 248, 247, 246, 244, 242, 241, 239,
-    236, 234, 231, 228, 225, 222, 218, 214, 210, 205, 201, 195, 190, 185, 179, 173, 166, 160, 153, 147, 140, 133, 126,
-    119, 112, 106, 99,  93,  86,  80,  75,  70,  65,  61,  57,  54,  51,  49,  47,  46,  46,  46,  47,  49,  51,  54,
-    57,  61,  65,  70,  75,  80,  86,  93,  99,  106, 112, 119, 126, 133, 140, 147, 153, 160, 166, 173, 179, 185, 190,
-    195, 201, 205, 210, 214, 218, 222, 225, 228, 231, 234, 236, 239, 241, 242, 244, 246, 247, 248, 249, 250, 251, 252,
-    252, 253, 253, 254, 254, 254, 255, 255, 255, 255, 255, 255,
+    255, 255, 255, 255, 255, 254, 254, 254, 253, 253, 252, 252, 251, 250, 249, 248, 247, 246, 244, 243, 241, 239, 236,
+    234, 231, 228, 225, 221, 218, 213, 209, 204, 199, 194, 188, 182, 176, 170, 163, 156, 149, 141, 134, 126, 118, 110,
+    103, 95, 88, 80, 73, 66, 60, 53, 48, 42, 37, 33, 30, 26, 24, 22, 21, 21, 21, 22, 24, 26, 30, 33, 37, 42, 48, 53,
+    60, 66, 73, 80, 88, 95, 103, 110, 118, 126, 134, 141, 149, 156, 163, 170, 176, 182, 188, 194, 199, 204, 209, 213,
+    218, 221, 225, 228, 231, 234, 236, 239, 241, 243, 244, 246, 247, 248, 249, 250, 251, 252, 252, 253, 253, 254, 254,
+    254, 255, 255, 255, 255, 255,
 };
 static const int16_t EXPL[64] = {
     1242, 961, 830, 744, 680, 628, 585, 549, 517, 488, 463, 439, 418, 398, 380, 363, 347, 332, 318, 304, 291, 279,
@@ -81,8 +81,7 @@ static const int16_t EXPL[64] = {
 static int32_t* RCP = nullptr;   // 1024, the reciprocal of a whole number in Q20
 static int32_t* GF = nullptr;    // 3200, gravity by distance squared
 static uint32_t* MAP = nullptr;  // 128 x 64, the ground: albedo, tint, two slopes
-static int32_t* gs0 = nullptr;   // the even atoms on the glow grid, as they last stepped
-static int32_t* gs1 = nullptr;   // the odd ones
+static int32_t* gsq[3] = {nullptr, nullptr, nullptr};  // each third of the atoms on the glow grid, as it last stepped
 static int32_t* ge = nullptr;    // the glow they leave
 static int16_t* SQ1 = nullptr;   // 1024
 static int16_t* ZT = nullptr;    // 1601
@@ -207,7 +206,8 @@ static void buildTables() {
     if (rho < 820) rho = 820;
     IRH[i] = (int16_t)(16777216 / rho);
   }
-  for (int i = 0; i < 1024; i++) TONE[i] = (uint8_t)((255 * i) / (i + 40));
+  for (int i = 0; i < 1024; i++) TONE[i] = (uint8_t)((255 * i) / (i + 30));
+  TONE[1] = 0;  // a red of 17, which the panel does not light
   {
     static const int st[6] = {0, 24, 70, 130, 200, 255};
     static const int cr[6] = {0, 52, 150, 236, 255, 255};
@@ -382,7 +382,8 @@ static uint32_t cmeT = 0u, nextC = 0u, cn = 0u;
 static int cmeOn = 0, cme = 0;
 static int sa = 0, ca = 0, al = 0, cx4 = 512, cy4 = 1504, vp4 = 40, wind = 256;
 static uint32_t spin = 0u;
-static int par = 0, hms0 = 0, hms1 = 0;
+static int par = 0;
+static int hms[3] = {0, 0, 0};
 static int32_t GROW[2][W];
 static int GROWJ[2] = {-1, -1};
 
@@ -408,7 +409,7 @@ static void spawn(int x, int y, int z, int ux, int uy, int uz) {
   vx[i] = ux;
   vy[i] = uy;
   vz[i] = uz;
-  life[i] = (uint16_t)(1 + (9000 * EXPL[rnd() & 63u]) / 256);
+  life[i] = (uint16_t)(1 + (7000 * EXPL[rnd() & 63u]) / 256);
 }
 
 // an atom off the surface along the unit normal (Q12), at a speed (Q24), its direction spread
@@ -437,7 +438,7 @@ static void dayPoint(int& ox, int& oy, int& oz) {
 }
 
 static void emit(int ms) {
-  accT += 600 * ms;
+  accT += 380 * ms;
   while (accT >= 1000) {
     accT -= 1000;
     int ax, ay, az;
@@ -445,7 +446,7 @@ static void emit(int ms) {
     const int sp = (VESC * (30 + (int)(rnd() % 86u))) >> 8;
     launch(ax, ay, az, sp, 5);
   }
-  accF += (((800 + ((wind * 200) >> 8)) * (256 + cme * 3)) >> 8) * ms;
+  accF += (((460 + ((wind * 140) >> 8)) * (256 + cme * 3)) >> 8) * ms;
   while (accF >= 1000) {
     accF -= 1000;
     const int ps = (int)(rnd() & 262143u);
@@ -457,7 +458,7 @@ static void emit(int ms) {
   const int lat = 45147 - (((k3s > 0 ? k3s : 0) * 11651) >> 12) - ((cme * 10194) >> 8);
   for (int h = 0; h < 2; h++) {
     const int fl = wander(tms, 5300u + (uint32_t)h * 1700u, 40 + h);
-    int rate = (((170 * wind) >> 8) * (90 + fl)) >> 8;
+    int rate = (((230 * wind) >> 8) * (90 + fl)) >> 8;
     rate = (rate * (256 + cme * 3)) >> 8;
     int acc = (h == 0 ? accN : accS) + rate * ms;
     while (acc >= 1000) {
@@ -478,12 +479,12 @@ static void emit(int ms) {
   for (int m = 0; m < 4; m++) {
     int n = imn[m];
     if (n <= 0) continue;
-    int k = (ms * 48 + 299) / 300;
+    int k = (ms * 64 + 299) / 300;
     if (k > n) k = n;
     n -= k;
     imn[m] = n;
     for (int q = 0; q < k; q++) {
-      const int sp = (VESC * (128 + (int)(rnd() % 230u))) >> 8;
+      const int sp = (VESC * (90 + (int)(rnd() % 150u))) >> 8;
       launch(imx[m], imy[m], imz[m], sp, 12);
     }
   }
@@ -504,16 +505,16 @@ static void strike() {
     imx[m] = fdiv(a * 4096, r);
     imy[m] = fdiv(b * 4096, r);
     imz[m] = fdiv(c * 4096, r);
-    imn[m] = 48;
+    imn[m] = 64;
     return;
   }
 }
 
-static void step(int half, int ms) {
+static void step(int part, int ms) {
   const int brad = 242;
-  int32_t* gs = half == 0 ? gs0 : gs1;
+  int32_t* gs = gsq[part];
   for (int k = 0; k < GW * GH; k++) gs[k] = 0;
-  for (int i = half; i < NP; i += 2) {
+  for (int i = part; i < NP; i += 3) {
     int lf = life[i];
     if (lf <= 0) continue;
     lf -= ms;
@@ -523,12 +524,12 @@ static void step(int half, int ms) {
     int x4 = x >> 8;
     int y4 = y >> 8;
     int z4 = z >> 8;
-    const int r2 = x4 * x4 + y4 * y4 + z4 * z4;
-    if (lf <= 0 || r2 < RR8) {
+    if (lf <= 0) {
       life[i] = 0;
       freel[nfree++] = (uint16_t)i;
       continue;
     }
+    const int r2 = x4 * x4 + y4 * y4 + z4 * z4;
     int gi = r2 < 262144 ? r2 >> 8 : 1024 + ((r2 - 262144) >> 13);
     if (gi > 3199) gi = 3199;
     const int g = GF[gi];
@@ -554,6 +555,12 @@ static void step(int half, int ms) {
     x4 = x >> 8;
     y4 = y >> 8;
     z4 = z >> 8;
+    const int xx = x4 * x4;
+    if (xx + y4 * y4 + z4 * z4 < RR8) {
+      life[i] = 0;
+      freel[nfree++] = (uint16_t)i;
+      continue;
+    }
     const int u4 = (y4 * sa + z4 * ca) >> 14;
     const int d4 = (z4 * sa - y4 * ca) >> 14;
     const int sx = cx4 + x4;
@@ -563,7 +570,6 @@ static void step(int half, int ms) {
       freel[nfree++] = (uint16_t)i;
       continue;
     }
-    const int xx = x4 * x4;
     if (((d4 >> 31) & ((xx + u4 * u4 - RR8) >> 31)) | ((-y4 >> 31) & ((xx + z4 * z4 - RR8) >> 31))) continue;
     const int hx = (sx - 16) >> 1;
     const int hy = (sy - 16) >> 1;
@@ -611,22 +617,19 @@ static void advance(int ms, bool both) {
     strike();
     const uint32_t h = hashv((int)inn, 71, seedv);
     const int k4 = k4s;
-    const int rate = 90 + ((((k4 * k4) >> 12) * 3900) >> 12);
+    const int rate = 90 + ((k4 * 4900) >> 12);
     const int mean = 1000000 / rate;
     nextI = t + 1u + (uint32_t)((mean * EXPL[h & 63u]) / 256);
   }
   emit(ms);
-  hms0 += ms;
-  hms1 += ms;
-  if (both || par == 0) {
-    step(0, hms0 > 100 ? 100 : hms0);
-    hms0 = 0;
+  for (int q = 0; q < 3; q++) {
+    hms[q] += ms;
+    if (both || par == q) {
+      step(q, hms[q] > 150 ? 150 : hms[q]);
+      hms[q] = 0;
+    }
   }
-  if (both || par == 1) {
-    step(1, hms1 > 100 ? 100 : hms1);
-    hms1 = 0;
-  }
-  par ^= 1;
+  par = par == 2 ? 0 : par + 1;
 }
 
 static void frameSetup(uint32_t t) {
@@ -641,14 +644,14 @@ static void frameSetup(uint32_t t) {
   cy4 = 1504 - lift + ((drift(t, 33818u, 0x1e800000u) * 24) >> 14);
   vp4 = ((k2s * 40) >> 12) + ((drift(t, 60494u, 0x77000000u) * 3) >> 14) + ((drift(t, 24826u, 0x0c000000u) * 2) >> 14);
   const int k3q = k3s;
-  wind = k3q < 0 ? 256 + ((k3q * 244) >> 12) : 256 + ((k3q * 310) >> 12);
+  wind = k3q < 0 ? 256 + ((k3q * 244) >> 12) : 256 + ((k3q * 194) >> 12);
   spin = ((17180u * t) >> 20) & 4095u;
 }
 
 void setup() {
   if (!MAP) {
     const size_t atoms = (size_t)NP * 6 * sizeof(int32_t) + (size_t)NP * 2 * sizeof(uint16_t);
-    const size_t grids = (size_t)GW * GH * 3 * sizeof(int32_t);
+    const size_t grids = (size_t)GW * GH * 4 * sizeof(int32_t);
     const size_t tabs32 = (size_t)(1024 + 3200 + MW * MH) * sizeof(int32_t);
     const size_t tabs16 = (size_t)(1024 + 1601 + 641 + 257 + 1) * sizeof(int16_t);
     uint8_t* mem = (uint8_t*)PFMem::alloc(atoms + grids + tabs32 + tabs16);
@@ -662,9 +665,10 @@ void setup() {
     RCP = vz + NP;
     GF = RCP + 1024;
     MAP = (uint32_t*)(GF + 3200);
-    gs0 = (int32_t*)(MAP + MW * MH);
-    gs1 = gs0 + GW * GH;
-    ge = gs1 + GW * GH;
+    gsq[0] = (int32_t*)(MAP + MW * MH);
+    gsq[1] = gsq[0] + GW * GH;
+    gsq[2] = gsq[1] + GW * GH;
+    ge = gsq[2] + GW * GH;
     life = (uint16_t*)(ge + GW * GH);
     freel = life + NP;
     SQ1 = (int16_t*)(freel + NP);
@@ -682,7 +686,7 @@ void setup() {
     px[i] = py[i] = pz[i] = vx[i] = vy[i] = vz[i] = 0;
     life[i] = 0;
   }
-  for (int k = 0; k < GW * GH; k++) gs0[k] = gs1[k] = ge[k] = 0;
+  for (int k = 0; k < GW * GH; k++) gsq[0][k] = gsq[1][k] = gsq[2][k] = ge[k] = 0;
   rs = esp_random() | 1u;
   for (int i = 0; i < 8; i++) rnd();
   seedv = (int)(rnd() & 0xffffu);
@@ -703,7 +707,8 @@ void setup() {
   vp4 = 40;
   wind = 256;
   spin = 0u;
-  par = hms0 = hms1 = 0;
+  par = 0;
+  hms[0] = hms[1] = hms[2] = 0;
   built = true;
 }
 
@@ -748,7 +753,7 @@ void update(float dt, const InputFrame& input) {
   int aq = (ms * 256) / 150;
   if (aq > 256 || pre > 0) aq = 256;
   for (int k = 0; k < GW * GH; k++) {
-    int v = gs0[k] + gs1[k];
+    int v = gsq[0][k] + gsq[1][k] + gsq[2][k];
     if (v > 6000000) v = 6000000;
     ge[k] += ((v - ge[k]) * aq) >> 8;
   }

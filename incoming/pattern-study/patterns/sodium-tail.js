@@ -5,7 +5,7 @@
 // Author:  patternflow-lab
 // Date:    2026-12-11
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: Mercury's sodium tail as imaged from the ground and by MESSENGER, pushed by radiation pressure that depends on Mercury's radial velocity because the solar sodium D lines are deep absorption lines (Potter, Killen and Morgan, 2002, and Smyth and Marconi, 1995, both from memory and not checked), and the high-latitude sodium enhancements first seen by Potter and Morgan in 1990 and laid to ions sputtering through the magnetospheric cusps; the solar line is drawn as one Gaussian dip to 18 percent, 6.5 km/s wide, which is this pattern's own; the radius of the planet is 20 LEDs and the escape speed of 4.25 km/s is 15.5 LEDs a second, so the atoms fly about 450 times faster than they do, and Mercury's 176 day solar day is sped up to 250 seconds; sunlight here pushes 2.4 times as hard as the ground pulls, about four times the real push at its strongest, so the tail forms inside the panel; an atom lasts about 9 seconds before sunlight ionizes it, which at that speed-up is near the real hour or two; the surface is invented craters, rays and dark patches on a grey-brown ground, not a map; original, pattern round 413
+// Lineage: Mercury's sodium tail as imaged from the ground and by MESSENGER, pushed by radiation pressure that depends on Mercury's radial velocity because the solar sodium D lines are deep absorption lines (Potter, Killen and Morgan, 2002, and Smyth and Marconi, 1995, both from memory and not checked), and the high-latitude sodium enhancements first seen by Potter and Morgan in 1990 and laid to ions sputtering through the magnetospheric cusps; the solar line is drawn as one Gaussian dip to 8 percent, 6.5 km/s wide, which is this pattern's own; the radius of the planet is 20 LEDs and the escape speed of 4.25 km/s is 15.5 LEDs a second, so the atoms fly about 450 times faster than they do, and Mercury's 176 day solar day is sped up to 250 seconds; sunlight here pushes 2.4 times as hard as the ground pulls, about four times the real push at its strongest, so the tail forms inside the panel; an atom lasts about 9 seconds before sunlight ionizes it, which at that speed-up is near the real hour or two; the surface is invented craters, rays and dark patches on a grey-brown ground, not a map; original, pattern round 413
 // Round:   413
 // ===============================
 // @matrix 64x128
@@ -125,16 +125,16 @@ for (let i = 0; i < 3200; i++) {
   GF[i] = Math.floor((2517 * 65536 * 4096) / (r2 * r4));
 }
 // the Sun's sodium D line as an atom sees it, by its speed away from the Sun in quarters of a km/s
-// (index 128 is at rest): one dip to 18 percent, 6.5 km/s wide. 256 is the full light; the push and
+// (index 128 is at rest): one dip to 8 percent, 6.5 km/s wide. 256 is the full light; the push and
 // the glow both go with it.
 const FR = new Int32Array(256);
 const FRMID = [
-  255, 255, 255, 255, 255, 255, 254, 254, 254, 253, 253, 252, 252, 251, 250, 249, 248, 247, 246, 244, 242, 241, 239,
-  236, 234, 231, 228, 225, 222, 218, 214, 210, 205, 201, 195, 190, 185, 179, 173, 166, 160, 153, 147, 140, 133, 126,
-  119, 112, 106, 99, 93, 86, 80, 75, 70, 65, 61, 57, 54, 51, 49, 47, 46, 46, 46, 47, 49, 51, 54, 57, 61, 65, 70, 75,
-  80, 86, 93, 99, 106, 112, 119, 126, 133, 140, 147, 153, 160, 166, 173, 179, 185, 190, 195, 201, 205, 210, 214, 218,
-  222, 225, 228, 231, 234, 236, 239, 241, 242, 244, 246, 247, 248, 249, 250, 251, 252, 252, 253, 253, 254, 254, 254,
-  255, 255, 255, 255, 255, 255,
+  255, 255, 255, 255, 255, 254, 254, 254, 253, 253, 252, 252, 251, 250, 249, 248, 247, 246, 244, 243, 241, 239, 236,
+  234, 231, 228, 225, 221, 218, 213, 209, 204, 199, 194, 188, 182, 176, 170, 163, 156, 149, 141, 134, 126, 118, 110,
+  103, 95, 88, 80, 73, 66, 60, 53, 48, 42, 37, 33, 30, 26, 24, 22, 21, 21, 21, 22, 24, 26, 30, 33, 37, 42, 48, 53,
+  60, 66, 73, 80, 88, 95, 103, 110, 118, 126, 134, 141, 149, 156, 163, 170, 176, 182, 188, 194, 199, 204, 209, 213,
+  218, 221, 225, 228, 231, 234, 236, 239, 241, 243, 244, 246, 247, 248, 249, 250, 251, 252, 252, 253, 253, 254, 254,
+  254, 255, 255, 255, 255, 255,
 ];
 for (let i = 0; i < 256; i++) FR[i] = i >= 65 && i < 192 ? FRMID[i - 65] : 256;
 // how long an atom lasts before sunlight ionizes it: -ln of a uniform draw, in 1/256
@@ -170,7 +170,8 @@ for (let i = 0; i <= 256; i++) {
 }
 // the glow, in quarters of one fully lit atom, to a level: a soft knee
 const TONE = new Int32Array(1024);
-for (let i = 0; i < 1024; i++) TONE[i] = Math.floor((255 * i) / (i + 40));
+for (let i = 0; i < 1024; i++) TONE[i] = Math.floor((255 * i) / (i + 30));
+TONE[1] = 0; // a red of 17, which the panel does not light
 // sodium light on the panel: deep red where it is faint, so the faint tail does not go brown, then
 // orange, then the yellow of the D line, a little paler at the core
 const RAMP = new Int32Array(256);
@@ -362,11 +363,10 @@ function newState() {
     cmeT: 0, cmeOn: 0, nextC: 0, cn: 0, cme: 0,
     // per frame
     sa: 0, ca: 0, al: 0, cx4: 512, cy4: 1504, vp4: 40, spin: 0, wind: 256,
-    // the atoms step in two halves, odd and even, on alternate frames, each half by the time since its
-    // last step; each half leaves its glow on its own grid
-    par: 0, hms0: 0, hms1: 0,
-    gs0: new Int32Array(GW * GH),
-    gs1: new Int32Array(GW * GH),
+    // the atoms step in three parts, by their number, one part a frame, each by the time since its last
+    // step; each part leaves its glow on its own grid
+    par: 0, hms: new Int32Array(3),
+    gs: [new Int32Array(GW * GH), new Int32Array(GW * GH), new Int32Array(GW * GH)],
     // the glow they leave
     ge: new Int32Array(GW * GH),
   };
@@ -407,7 +407,7 @@ function spawn(st, x, y, z, vx, vy, vz) {
   st.vx[i] = vx;
   st.vy[i] = vy;
   st.vz[i] = vz;
-  st.life[i] = 1 + Math.floor((9000 * EXPL[rnd() & 63]) / 256);
+  st.life[i] = 1 + Math.floor((7000 * EXPL[rnd() & 63]) / 256);
 }
 
 // an atom off the surface along the unit normal (nx, ny, nz) (Q12), at a speed (Q24), its direction spread
@@ -443,7 +443,7 @@ function emit(st, ms) {
   const wind = st.wind;
   const cme = st.cme;
   // the slow thermal and photon-driven atoms over the day side: short hops that hug the ground
-  st.accT += 600 * ms;
+  st.accT += 380 * ms;
   while (st.accT >= 1000) {
     st.accT -= 1000;
     dayPoint(DP);
@@ -451,7 +451,7 @@ function emit(st, ms) {
   }
   // the faster atoms near the terminator, all the way round, which sunlight lifts off the ground and
   // sweeps over to the night side
-  st.accF += (((800 + ((wind * 200) >> 8)) * (256 + cme * 3)) >> 8) * ms;
+  st.accF += (((460 + ((wind * 140) >> 8)) * (256 + cme * 3)) >> 8) * ms;
   while (st.accF >= 1000) {
     st.accF -= 1000;
     const ps = (rnd() & 262143) >>> 0; // round the terminator
@@ -463,7 +463,7 @@ function emit(st, ms) {
   const lat = 45147 - ((st.k3s > 0 ? st.k3s : 0) * 11651 >> 12) - ((cme * 10194) >> 8); // 62 degrees, to 46
   for (let h = 0; h < 2; h++) {
     const fl = wander(st, st.tms, 5300 + h * 1700, 40 + h);
-    let rate = (((170 * wind) >> 8) * (90 + fl)) >> 8;
+    let rate = (((230 * wind) >> 8) * (90 + fl)) >> 8;
     rate = (rate * (256 + cme * 3)) >> 8;
     let acc = (h === 0 ? st.accN : st.accS) + rate * ms;
     while (acc >= 1000) {
@@ -480,15 +480,15 @@ function emit(st, ms) {
     if (h === 0) st.accN = acc;
     else st.accS = acc;
   }
-  // the impacts: each throws 48 atoms over 300 ms, from where it struck
+  // the impacts: each throws 64 atoms over 300 ms, from where it struck
   for (let m = 0; m < 4; m++) {
     let n = st.imn[m];
     if (n <= 0) continue;
-    let k = (ms * 48 + 299) / 300 | 0;
+    let k = (ms * 64 + 299) / 300 | 0;
     if (k > n) k = n;
     n -= k;
     st.imn[m] = n;
-    for (let q = 0; q < k; q++) launch(st, st.imx[m], st.imy[m], st.imz[m], (VESC * (128 + (rnd() % 230))) >> 8, 12);
+    for (let q = 0; q < k; q++) launch(st, st.imx[m], st.imy[m], st.imz[m], (VESC * (90 + (rnd() % 150))) >> 8, 12);
   }
 }
 
@@ -511,12 +511,12 @@ function strike(st) {
     st.imx[m] = Math.floor((a * 4096) / r);
     st.imy[m] = Math.floor((b * 4096) / r);
     st.imz[m] = Math.floor((c * 4096) / r);
-    st.imn[m] = 48;
+    st.imn[m] = 64;
     return;
   }
 }
 
-function step(st, half, ms) {
+function step(st, part, ms) {
   const brad = 242; // the full push of sunlight, 2.4 times the surface gravity
   const vp4 = st.vp4;
   const sa = st.sa;
@@ -530,9 +530,9 @@ function step(st, half, ms) {
   const vy = st.vy;
   const vz = st.vz;
   const life = st.life;
-  const gs = half === 0 ? st.gs0 : st.gs1;
+  const gs = st.gs[part];
   gs.fill(0);
-  for (let i = half; i < NP; i += 2) {
+  for (let i = part; i < NP; i += 3) {
     let lf = life[i];
     if (lf <= 0) continue;
     lf -= ms;
@@ -542,12 +542,12 @@ function step(st, half, ms) {
     let x4 = x >> 8;
     let y4 = y >> 8;
     let z4 = z >> 8;
-    const r2 = x4 * x4 + y4 * y4 + z4 * z4;
-    if (lf <= 0 || r2 < RR8) {
+    if (lf <= 0) {
       life[i] = 0;
       st.free[st.nfree++] = i;
       continue;
     }
+    const r2 = x4 * x4 + y4 * y4 + z4 * z4;
     let gi = r2 < 262144 ? r2 >> 8 : 1024 + ((r2 - 262144) >> 13);
     if (gi > 3199) gi = 3199;
     const g = GF[gi];
@@ -573,6 +573,13 @@ function step(st, half, ms) {
     x4 = x >> 8;
     y4 = y >> 8;
     z4 = z >> 8;
+    const xx = x4 * x4;
+    if (xx + y4 * y4 + z4 * z4 < RR8) {
+      // back on the ground
+      life[i] = 0;
+      st.free[st.nfree++] = i;
+      continue;
+    }
     // to the frame: x across, u up the panel, d toward the camera
     const u4 = (y4 * sa + z4 * ca) >> 14;
     const d4 = (z4 * sa - y4 * ca) >> 14;
@@ -584,7 +591,6 @@ function step(st, half, ms) {
       continue;
     }
     // behind the planet, or in its shadow with no sunlight to scatter: the signs, not branches
-    const xx = x4 * x4;
     if (((d4 >> 31) & ((xx + u4 * u4 - RR8) >> 31)) | ((-y4 >> 31) & ((xx + z4 * z4 - RR8) >> 31))) continue;
     const hx = (sx - 16) >> 1;
     const hy = (sy - 16) >> 1;
@@ -634,22 +640,19 @@ function advance(st, ms, both) {
     strike(st);
     const h = hash(st.inn, 71, st.seed);
     const k4 = st.k4s; // 0..4096
-    const rate = 90 + ((((k4 * k4) >> 12) * 3900) >> 12); // strikes in a thousand seconds
+    const rate = 90 + ((k4 * 4900) >> 12); // strikes in a thousand seconds
     const mean = Math.floor(1000000 / rate);
     st.nextI = (t + 1 + Math.floor((mean * EXPL[h & 63]) / 256)) >>> 0;
   }
   emit(st, ms);
-  st.hms0 += ms;
-  st.hms1 += ms;
-  if (both || st.par === 0) {
-    step(st, 0, st.hms0 > 100 ? 100 : st.hms0);
-    st.hms0 = 0;
+  for (let q = 0; q < 3; q++) {
+    st.hms[q] += ms;
+    if (both || st.par === q) {
+      step(st, q, st.hms[q] > 150 ? 150 : st.hms[q]);
+      st.hms[q] = 0;
+    }
   }
-  if (both || st.par === 1) {
-    step(st, 1, st.hms1 > 100 ? 100 : st.hms1);
-    st.hms1 = 0;
-  }
-  st.par ^= 1;
+  st.par = st.par === 2 ? 0 : st.par + 1;
 }
 
 export function update(dt, input, params) {
@@ -692,11 +695,12 @@ export function update(dt, input, params) {
   // the glow follows this frame's atoms over 150 ms
   let aq = Math.floor((ms * 256) / 150);
   if (aq > 256 || pre > 0) aq = 256;
-  const gs0 = st.gs0;
-  const gs1 = st.gs1;
+  const gs0 = st.gs[0];
+  const gs1 = st.gs[1];
+  const gs2 = st.gs[2];
   const ge = st.ge;
   for (let k = 0; k < GW * GH; k++) {
-    let v = gs0[k] + gs1[k];
+    let v = gs0[k] + gs1[k] + gs2[k];
     if (v > 6000000) v = 6000000;
     ge[k] += ((v - ge[k]) * aq) >> 8;
   }
@@ -718,7 +722,7 @@ function frameSetup(st, t) {
   st.vp4 = ((st.k2s * 40) >> 12) + ((drift(t, 60494, 0x77000000) * 3) >> 14) + ((drift(t, 24826, 0x0c000000) * 2) >> 14);
   // the solar wind on the cusps
   const k3q = st.k3s;
-  st.wind = k3q < 0 ? 256 + ((k3q * 244) >> 12) : 256 + ((k3q * 310) >> 12);
+  st.wind = k3q < 0 ? 256 + ((k3q * 244) >> 12) : 256 + ((k3q * 194) >> 12);
   // the ground turns once in 250 s
   st.spin = (Math.imul(17180, t) >>> 20) & 4095;
 }
