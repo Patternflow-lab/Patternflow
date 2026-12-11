@@ -300,9 +300,9 @@ static void buildTables() {
   }
   {
     static const int st[6] = {0, 90, 150, 200, 235, 255};
-    static const int cr[6] = {22, 60, 118, 176, 218, 236};
-    static const int cg[6] = {22, 58, 108, 164, 214, 240};
-    static const int cb[6] = {28, 62, 98, 148, 210, 250};
+    static const int cr[6] = {34, 88, 150, 204, 234, 244};
+    static const int cg[6] = {32, 84, 138, 192, 230, 246};
+    static const int cb[6] = {38, 86, 124, 172, 224, 252};
     ramp(GR, GG, GB, st, cr, cg, cb, 6);
   }
   for (int i = 0; i < 160; i++) MG[i] = (int16_t)((256 * 10) / (10 + i * i));
@@ -805,8 +805,8 @@ void update(float dt, const InputFrame& input) {
   const int q4 = (q2 * q2) >> 8;
   const int q8 = (q4 * q4) >> 8;
   const int pdus = 150 + ((q4 * 200) >> 8) + ((q8 * 1000) >> 8);
-  const int gi = (fgeo * pice * 3) >> 8;
-  const int gd = (fgeo * pdus * 3) >> 8;
+  const int gi = (fgeo * pice * 15) >> 10;
+  const int gd = (fgeo * pdus * 15) >> 10;
   icr = (ICE[0] * gi) >> 8;
   icg = (ICE[1] * gi) >> 8;
   icb = (ICE[2] * gi) >> 8;
@@ -1070,7 +1070,7 @@ void draw() {
           qa = qa < -256 ? -256 : qa > 256 ? 256 : qa;
           const int row = ASN[qa + 256];
           const int al = TEX[row * 128 + (lon >> 3)];
-          int lv = (lit * 256) / (PR + 10);
+          int lv = (lit * 300) / (PR + 10);
           if (lv > 256) lv = 256;
           lv = (lv * trn) >> 8;
           pr = (GR[al] * lv) >> 8;

@@ -256,7 +256,7 @@ function ramp(or, og, ob, st, cr, cg, cb) {
   ob[255] = cb[n - 1];
 }
 // soot-dark carbon ground, charcoal, taupe, pale stone, frost
-ramp(GR, GG, GB, [0, 90, 150, 200, 235, 255], [22, 60, 118, 176, 218, 236], [22, 58, 108, 164, 214, 240], [28, 62, 98, 148, 210, 250]);
+ramp(GR, GG, GB, [0, 90, 150, 200, 235, 255], [34, 88, 150, 204, 234, 244], [32, 84, 138, 192, 230, 246], [38, 86, 124, 172, 224, 252]);
 const ICE = [190, 222, 255];
 const DUST = [255, 198, 134];
 
@@ -758,8 +758,8 @@ export function update(dt, input, params) {
   const q4 = (q2 * q2) >> 8;
   const q8 = (q4 * q4) >> 8;
   const pdu = 150 + ((q4 * 200) >> 8) + ((q8 * 1000) >> 8);
-  const gi = (fgeo * pice * 3) >> 8; // Q8 overall on the ice
-  const gd = (fgeo * pdu * 3) >> 8;
+  const gi = (fgeo * pice * 15) >> 10; // Q8 overall on the ice
+  const gd = (fgeo * pdu * 15) >> 10;
   st.icr = (ICE[0] * gi) >> 8;
   st.icg = (ICE[1] * gi) >> 8;
   st.icb = (ICE[2] * gi) >> 8;
@@ -1040,7 +1040,7 @@ export function draw(display, params) {
           qa = qa < -256 ? -256 : qa > 256 ? 256 : qa;
           const row = ASN[qa + 256];
           const al = TEX[row * 128 + (lon >> 3)];
-          let lv = (lit * 256) / (R + 10) | 0;
+          let lv = (lit * 300) / (R + 10) | 0;
           if (lv > 256) lv = 256;
           lv = (lv * tr) >> 8;
           pr = (GR[al] * lv) >> 8;
