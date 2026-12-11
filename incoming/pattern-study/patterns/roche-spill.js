@@ -280,6 +280,9 @@ function newState() {
     hq: 737, // the envelope's scale in potential, Q12
     sw: 4096, // how wide the streams run, Q12
     eb: 1200, // how brightly the envelope glows
+    ol: 5120, // and the oval it fills
+    oa: 2621,
+    ob: 5669,
     sb: 4096, // the base rate of spill, Q12
     fl: 4096, // the flare's gain, Q12
     rho: new Int32Array(H + 2), // the planet's half width at each row (16ths), rows -1 to 128
@@ -450,6 +453,11 @@ function frame(s, t) {
   s.hq = 737 + (k4 < 0 ? (k4 * 491) >> 12 : (k4 * 1474) >> 12);
   s.sw = 4096 + (k4 < 0 ? (k4 * 1720) >> 12 : (k4 * 2990) >> 12);
   s.eb = 1200 + (k4 < 0 ? (k4 * 700) >> 12 : (k4 * 2400) >> 12); // and how brightly it glows
+  // and the oval it fills: its half length (Q12 of the Hill radius) and one over each half axis squared (Q12)
+  const k4p = k4 < 0 ? 0 : k4;
+  s.ol = 5120 + ((k4p * 614) >> 12);
+  s.oa = 2621 - ((k4p * 531) >> 12);
+  s.ob = 5669 - ((k4p * 2284) >> 12);
   // how much spills: the envelope's density at the inner point, exp(-margin / scale)
   let ix = Math.floor((s.k1s * 32) / s.hq);
   if (ix > 256) ix = 256;
@@ -727,24 +735,26 @@ export function draw(display, params) {
       }
     }
     // the envelope off the limb: the potential above the planet's level, past the points held at the points' own and
-    // climbing, and the whole of it faded out between 1 and 1.3 Hill radii from the centre. It only dims going out from
-    // the limb, so each side is walked outward from the middle and left at the first LED it no longer reaches
-    if (a > -5300 && a < 5300) {
+    // climbing, and the whole of it faded out toward the rim of an oval 1.25 Hill radii long and 0.85 wide, 1.4 and 1.1
+    // when the envelope stands tallest: past it the gas no longer sits on the planet but flows, and only the streams
+    // carry it. It only dims going out from the limb, so each side is walked outward from the middle and left at the
+    // first LED it no longer reaches
+    if (a > -s.ol && a < s.ol) {
       const ac = a < -4096 ? -4096 : a > 4096 ? 4096 : a;
       const past = (a < 0 ? -a : a) - 4096; // how far past a point, Q12
       const a2 = ac * ac;
       const pa = (3 * a2) >> 13;
-      const ra2 = (a * a) >> 12;
+      const ov = (((a * a) >> 12) * s.oa) >> 12; // the oval's measure, (a / its length)^2 so far
       const eal = (ea * (4096 + (ac >> 1))) >> 12; // brighter toward the star
       for (let dir = 1; dir >= -1; dir -= 2) {
         // from the first LED off the planet
         for (let x = dir > 0 ? (cx + r16 + 7) >> 4 : (cx - r16 - 8) >> 4; x >= 0 && x < W; x += dir) {
-          // the fade by distance from the centre, r^2 from 1 to 1.69
-          const rr = ra2 + (UQ2[x] >> 12) - 4096;
+          // the fade over the oval's outer part, from 0.55 of its measure to its rim
+          const e = ov + (((UQ2[x] >> 12) * s.ob) >> 12);
           let wv = 4096;
-          if (rr > 0) {
-            if (rr >= 2826) break;
-            const fx = 256 - ((rr * 23745) >> 18);
+          if (e > 2253) {
+            if (e >= 4096) break;
+            const fx = 256 - (((e - 2253) * 36413) >> 18);
             wv = (SMOOTH[fx] * 4096) >> 8;
           }
           let ri = (a2 + UQ2[x]) >> 17;

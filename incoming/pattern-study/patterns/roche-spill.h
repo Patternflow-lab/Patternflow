@@ -233,6 +233,7 @@ static uint32_t nfl = 0;
 static int pacc = 0, qacc = 0;
 static int32_t WP[2];
 static int cx = CX0, cy = CY0, rh = RH, inv = 0, cc = 0, ci = 0, si = 0;
+static int ol = 5120, oa = 2621, ob = 5669;
 static int hq = 737, sw = 4096, eb = 1200, sb = 4096, fl = 4096;
 static int32_t RHO[H + 2];
 // where each LED on the planet looks, kept until the tilt or the margin moves (from PFMem: 21 KB)
@@ -457,6 +458,10 @@ static void frame(uint32_t t) {
   hq = 737 + (k4 < 0 ? (k4 * 491) >> 12 : (k4 * 1474) >> 12);
   sw = 4096 + (k4 < 0 ? (k4 * 1720) >> 12 : (k4 * 2990) >> 12);
   eb = 1200 + (k4 < 0 ? (k4 * 700) >> 12 : (k4 * 2400) >> 12);
+  const int k4p = k4 < 0 ? 0 : k4;
+  ol = 5120 + ((k4p * 614) >> 12);
+  oa = 2621 - ((k4p * 531) >> 12);
+  ob = 5669 - ((k4p * 2284) >> 12);
   int ix = (k1s * 32) / hq;
   if (ix > 256) ix = 256;
   sb = HX[ix];
@@ -643,20 +648,20 @@ void draw() {
         }
       }
     }
-    if (a > -5300 && a < 5300) {
+    if (a > -ol && a < ol) {
       const int ac = a < -4096 ? -4096 : a > 4096 ? 4096 : a;
       const int past = (a < 0 ? -a : a) - 4096;
       const int a2 = ac * ac;
       const int pa = (3 * a2) >> 13;
-      const int ra2 = (a * a) >> 12;
+      const int ov = (((a * a) >> 12) * oa) >> 12;
       const int eal = (ea * (4096 + (ac >> 1))) >> 12;
       for (int dir = 1; dir >= -1; dir -= 2) {
         for (int x = dir > 0 ? (cx + r16 + 7) >> 4 : (cx - r16 - 8) >> 4; x >= 0 && x < W; x += dir) {
-          const int rr = ra2 + (UQ2[x] >> 12) - 4096;
+          const int e = ov + (((UQ2[x] >> 12) * ob) >> 12);
           int wv = 4096;
-          if (rr > 0) {
-            if (rr >= 2826) break;
-            const int fx = 256 - ((rr * 23745) >> 18);
+          if (e > 2253) {
+            if (e >= 4096) break;
+            const int fx = 256 - (((e - 2253) * 36413) >> 18);
             wv = (SMOOTH[fx] * 4096) >> 8;
           }
           int ri = (a2 + UQ2[x]) >> 17;
