@@ -78,6 +78,7 @@ static int16_t MG[160];
 static int16_t* SQ = nullptr;  // from PFMem: the root of r squared, the planet's depth, the ground, and the pool below
 static int16_t* ZT = nullptr;
 static uint8_t* TEX = nullptr;
+static uint8_t* CLD = nullptr;  // thin bright cloud streaks, from PFMem too
 // the debris by radius, made again each frame
 constexpr int NRR = RMAX - PR;
 constexpr int NPOOL = 2048;
@@ -179,6 +180,23 @@ static int vn2(int x, int y, int lg, int nx, int seed) {
   const int m = (1 << lg) - 1;
   const int fx = (x & m) << (8 - lg);
   const int fy = (y & m) << (8 - lg);
+  const int sx = (((fx * fx) >> 8) * (768 - 2 * fx)) >> 8;
+  const int sy = (((fy * fy) >> 8) * (768 - 2 * fy)) >> 8;
+  const int jx = (ix + 1) & (nx - 1);
+  const int a = (int)(hashv(ix, iy, seed) & 255u);
+  const int b = (int)(hashv(jx, iy, seed) & 255u);
+  const int c = (int)(hashv(ix, iy + 1, seed) & 255u);
+  const int d = (int)(hashv(jx, iy + 1, seed) & 255u);
+  const int p = a + (((b - a) * sx) >> 8);
+  const int q = c + (((d - c) * sx) >> 8);
+  return p + (((q - p) * sy) >> 8);
+}
+
+static int vne(int x, int y, int lx, int ly, int nx, int seed) {
+  const int ix = x >> lx;
+  const int iy = y >> ly;
+  const int fx = (x & ((1 << lx) - 1)) << (8 - lx);
+  const int fy = (y & ((1 << ly) - 1)) << (8 - ly);
   const int sx = (((fx * fx) >> 8) * (768 - 2 * fx)) >> 8;
   const int sy = (((fy * fy) >> 8) * (768 - 2 * fy)) >> 8;
   const int jx = (ix + 1) & (nx - 1);
@@ -298,6 +316,16 @@ static void buildTables() {
       TEX[y * 128 + x] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
     }
   }
+  // thin bright cloud streaks stretched along the latitudes, as cover from 0 to 200, kept off the frosted poles
+  for (int y = 0; y < 64; y++) {
+    const int band = y < 10 || y > 53 ? 0 : y < 16 ? (y - 10) * 42 : y > 47 ? (53 - y) * 42 : 256;
+    for (int x = 0; x < 128; x++) {
+      const int v = (vne(x, y, 4, 2, 8, 401) * 160 + vne(x, y, 3, 1, 16, 402) * 96) >> 8;
+      int c = (v - 120) * 3;
+      c = c < 0 ? 0 : c > 200 ? 200 : c;
+      CLD[y * 128 + x] = (uint8_t)((c * band) >> 8);
+    }
+  }
   {
     static const int st[6] = {0, 90, 150, 200, 235, 255};
     static const int cr[6] = {34, 88, 150, 204, 234, 244};
@@ -318,9 +346,9 @@ static int k1s = 0, k2s = 2048, k3s = 0, k4s = 0;
 static uint32_t nextEp = 0u;
 static int ep = 0;
 static int dE = 0, dRl = 0, dPs = 0, dB = 0, tdE = 0, tdRl = 0, tdPs = 0, tdB = 0;
-static int spin = 0;
+static int spin = 0, cspin = 0;
 // the streams
-static int son[NST], st0[NST], sf[NST], sw0[NST], sa0[NST], sdec[NST], sth[NST], sm0[NST], sd0[NST], ssd[NST], ssh[NST];
+static int son[NST], sron[NST], sret[NST], st0[NST], sf[NST], sw0[NST], sa0[NST], sdec[NST], sth[NST], sm0[NST], sd0[NST], ssd[NST], ssh[NST];
 static int32_t turn[NST * NBB];
 static int pf[NST], pw[NST], piw[NST], pa[NST], pia[NST], plam[NST], pamp[NST], pdu[NST], ptx[NST];
 static int page[NST], phw[NST], phiw[NST], pha[NST], phia[NST], phamp[NST];
@@ -341,7 +369,7 @@ static int pfx[NST], pfy[NST], pfi[NST], pfa[NST], pfd[NST];
 static int gDU = 0;
 
 void setup() {
-  if (!PC) PC = (int32_t*)PFMem::alloc((size_t)NPOOL * 4 + (size_t)NSQ * 2 + (size_t)NZT * 2 + (size_t)NRR * 10 + (size_t)NPOOL * 2 + 128 * 64 + (size_t)NPOOL);
+  if (!PC) PC = (int32_t*)PFMem::alloc((size_t)NPOOL * 4 + (size_t)NSQ * 2 + (size_t)NZT * 2 + (size_t)NRR * 10 + (size_t)NPOOL * 2 + 128 * 64 * 2 + (size_t)NPOOL);
   if (!PC) return;
   SQ = (int16_t*)(PC + NPOOL);
   ZT = SQ + NSQ;
@@ -352,7 +380,8 @@ void setup() {
   FTV = FCB + NRR;
   PP = (uint16_t*)(FTV + NRR);
   TEX = (uint8_t*)(PP + NPOOL);
-  PS = TEX + 128 * 64;
+  CLD = TEX + 128 * 64;
+  PS = CLD + 128 * 64;
   buildTables();
   first = true;
   tr = 0u;
@@ -364,7 +393,7 @@ void setup() {
   ep = 0;
   dE = dRl = dPs = dB = tdE = tdRl = tdPs = tdB = 0;
   for (int s = 0; s < NST; s++) {
-    son[s] = st0[s] = sf[s] = sw0[s] = sa0[s] = sdec[s] = sth[s] = sm0[s] = sd0[s] = ssd[s] = ssh[s] = 0;
+    son[s] = sron[s] = sret[s] = st0[s] = sf[s] = sw0[s] = sa0[s] = sdec[s] = sth[s] = sm0[s] = sd0[s] = ssd[s] = ssh[s] = 0;
     pf[s] = pw[s] = piw[s] = pa[s] = pia[s] = plam[s] = pamp[s] = pdu[s] = ptx[s] = 0;
     page[s] = phw[s] = phiw[s] = pha[s] = phia[s] = phamp[s] = 0;
     live[s] = 0;
@@ -391,6 +420,7 @@ void setup() {
   seedv = (int)(rnd() & 0xffffu);
   tms = 40000u + (rnd() & 8191u);
   spin = (int)((rnd() & 65535u) << 8);
+  cspin = (int)((rnd() & 65535u) << 8);
   built = true;
 }
 
@@ -414,6 +444,7 @@ static void startStream(int slot, uint32_t t, int f0, int w0, int a0, int th, in
   sd0[slot] = du;
   ssd[slot] = (int)(hashv(slot, (int)(t & 0xffffu), seedv) & 255u);
   ssh[slot] = 0;
+  sron[slot] = 0;
   const int b = slot * NBB;
   for (int i = 0; i < NBB; i++) turn[b + i] = 0;
 }
@@ -442,6 +473,23 @@ static void spawnMoon(uint32_t t) {
   mth = (int)(((h >> 3) & 65535u) << 8);
   msz = 30 + (int)((h >> 22) & 15u);
   mspawn = t;
+  // when every slot is taken, the oldest ring thins away while this moon falls
+  bool full = true;
+  for (int s = 0; s < NST; s++)
+    if (!son[s] || sron[s]) full = false;
+  if (full) {
+    int best = 0;
+    int bestAge = -1;
+    for (int s = 0; s < NST; s++) {
+      const int age = (int)(t - (uint32_t)st0[s]);
+      if (age > bestAge) {
+        bestAge = age;
+        best = s;
+      }
+    }
+    sron[best] = 1;
+    sret[best] = (int)t;
+  }
 }
 
 static void breakMoon(uint32_t t) {
@@ -454,7 +502,7 @@ static void breakMoon(uint32_t t) {
   const int m0 = 150 + ((msz - 26) * 6) + (int)(h & 31u);
   startStream(s, t, mfv, w0, a0, mth >> 8, m0, 180 + (int)((h >> 8) & 63u));
   mon = 0;
-  nextMoon = t + 16000u + (hashv(mcount, 44, seedv) % 26000u);
+  nextMoon = t + 4000u + (hashv(mcount, 44, seedv) % 10000u);
 }
 
 // a stream's middle, half width, angular half width and peak optical depth for the frame
@@ -476,7 +524,12 @@ static int prepStream(int s, uint32_t t, int kv) {
   int dec = sdec[s] >> 8;
   if (dec > 1023) dec = 1023;
   ml = (ml * EXT[dec]) >> 8;
-  const int amp = (ml * 18000) / ((wu > 8 ? wu : 8) * isqrt(a));
+  int amp = (ml * 18000) / ((wu > 8 ? wu : 8) * isqrt(a));
+  // a ring giving way to the next thins away over 16 s
+  if (sron[s]) {
+    const int g = (int)(t - (uint32_t)sret[s]);
+    amp = g >= 16000 ? 0 : (amp * (16000 - g)) / 16000;
+  }
   pf[s] = f;
   pw[s] = w;
   piw[s] = 16777216 / (w > 16 ? w : 16);
@@ -649,7 +702,7 @@ static void stepSystem(uint32_t t, int ms, int kv, int kdr) {
     sdec[s] += ((kv + 64) * ms) >> 13;
     const int amp = prepStream(s, t, kv);
     const int age = (int)(t - (uint32_t)st0[s]);
-    if ((amp < 3 && age > 60000) || age > 1500000 || (pf[s] + pw[s] < 0)) {
+    if ((amp < 3 && age > 60000) || age > 1500000 || (pf[s] + pw[s] < 0) || (sron[s] && (int)(t - (uint32_t)sret[s]) >= 16000)) {
       son[s] = 0;
       continue;
     }
@@ -674,7 +727,7 @@ static void stepSystem(uint32_t t, int ms, int kv, int kdr) {
   nlive = n;
   if (mon) {
     const int gap = (mf >> 8) - mfb + 300;
-    mf -= (ms * 14600) / (gap > 200 ? gap : 200);
+    mf -= (ms * 24000) / (gap > 200 ? gap : 200);
     const int r = PR + (((mf >> 8) * Zz) >> 12);
     mth = (mth + omegaAt(r) * ms) & 16777215;
     if ((mf >> 8) <= mfb) {
@@ -773,7 +826,9 @@ void update(float dt, const InputFrame& input) {
     nextEp = t + 9000u + (hashv(ep, 79, seedv) % 8000u);
   }
   stepSystem(t, ms, kv, kdr);
-  spin = (spin + ms * 210) & 16777215;
+  // the planet turns once in 64 s and its clouds once in 37 s
+  spin = (spin + ms * 262) & 16777215;
+  cspin = (cspin + ms * 453) & 16777215;
   // the camera and the Sun
   int eA = 5461 + ((k1s * 4005) >> 12) + dE;
   if (eA < 728) eA = 728;
@@ -910,6 +965,7 @@ void draw() {
   }
   const uint32_t t = tms;
   const int spn = spin >> 8;
+  const int cspn = cspin >> 8;
   // the sparks on the screen
   int kxs[NSP], kys[NSP], kas[NSP];
   int nk = 0;
@@ -1065,17 +1121,28 @@ void draw() {
             }
           }
           // the ground
-          const int lon = (atan2q(pv, pu) + (spn >> 6)) & 1023;
+          const int az = atan2q(pv, pu);
+          const int lon = (az + (spn >> 6)) & 1023;
           int qa = (pn * 256) / PR;
           qa = qa < -256 ? -256 : qa > 256 ? 256 : qa;
           const int row = ASN[qa + 256];
           const int al = TEX[row * 128 + (lon >> 3)];
+          int gr = GR[al];
+          int gg = GG[al];
+          int gb = GB[al];
+          // the clouds, racing ahead of the ground
+          const int cv = CLD[row * 128 + (((az + (cspn >> 6)) & 1023) >> 3)];
+          if (cv > 0) {
+            gr += ((240 - gr) * cv) >> 8;
+            gg += ((242 - gg) * cv) >> 8;
+            gb += ((246 - gb) * cv) >> 8;
+          }
           int lv = (lit * 300) / (PR + 10);
           if (lv > 256) lv = 256;
           lv = (lv * trn) >> 8;
-          pr = (GR[al] * lv) >> 8;
-          pg = (GG[al] * lv) >> 8;
-          pb = (GB[al] * lv) >> 8;
+          pr = (gr * lv) >> 8;
+          pg = (gg * lv) >> 8;
+          pb = (gb * lv) >> 8;
           // thin air at the limb on the day side
           const int lim = 256 - (z * 256) / PR;
           const int hz = (((lim * lim) >> 8) * lv) >> 8;

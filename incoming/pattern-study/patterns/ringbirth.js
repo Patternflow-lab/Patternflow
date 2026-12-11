@@ -237,6 +237,36 @@ function vn2(x, y, lg, nx, seed) {
   }
 })();
 
+// thin bright cloud streaks stretched along the latitudes, as cover from 0 to 200, kept off the frosted poles
+const CLD = new Uint8Array(128 * 64);
+function vne(x, y, lx, ly, nx, seed) {
+  const ix = x >> lx;
+  const iy = y >> ly;
+  const fx = (x & ((1 << lx) - 1)) << (8 - lx);
+  const fy = (y & ((1 << ly) - 1)) << (8 - ly);
+  const sx = (((fx * fx) >> 8) * (768 - 2 * fx)) >> 8;
+  const sy = (((fy * fy) >> 8) * (768 - 2 * fy)) >> 8;
+  const jx = (ix + 1) & (nx - 1);
+  const a = hash(ix, iy, seed) & 255;
+  const b = hash(jx, iy, seed) & 255;
+  const c = hash(ix, iy + 1, seed) & 255;
+  const d = hash(jx, iy + 1, seed) & 255;
+  const p = a + (((b - a) * sx) >> 8);
+  const q = c + (((d - c) * sx) >> 8);
+  return p + (((q - p) * sy) >> 8);
+}
+(function () {
+  for (let y = 0; y < 64; y++) {
+    const band = y < 10 || y > 53 ? 0 : y < 16 ? (y - 10) * 42 : y > 47 ? (53 - y) * 42 : 256;
+    for (let x = 0; x < 128; x++) {
+      const v = (vne(x, y, 4, 2, 8, 401) * 160 + vne(x, y, 3, 1, 16, 402) * 96) >> 8;
+      let c = (v - 120) * 3;
+      c = c < 0 ? 0 : c > 200 ? 200 : c;
+      CLD[y * 128 + x] = (c * band) >> 8;
+    }
+  }
+})();
+
 // colour ramps: the ground by albedo index, the ice of the rings, the dust
 const GR = new Int32Array(256);
 const GG = new Int32Array(256);
@@ -276,8 +306,9 @@ function newState() {
     dE: 0, dRl: 0, dPs: 0, dB: 0,
     tdE: 0, tdRl: 0, tdPs: 0, tdB: 0,
     spin: 0,
+    cspin: 0,
     // streams
-    son: new Int32Array(NS), st0: new Int32Array(NS), sf: new Int32Array(NS), sw0: new Int32Array(NS), sa0: new Int32Array(NS), sdec: new Int32Array(NS),
+    son: new Int32Array(NS), sron: new Int32Array(NS), sret: new Int32Array(NS), st0: new Int32Array(NS), sf: new Int32Array(NS), sw0: new Int32Array(NS), sa0: new Int32Array(NS), sdec: new Int32Array(NS),
     sth: new Int32Array(NS), sm0: new Int32Array(NS), sd0: new Int32Array(NS), ssd: new Int32Array(NS), ssh: new Int32Array(NS),
     turn: new Int32Array(NS * NLB),
     // per frame, per stream
@@ -308,6 +339,7 @@ export function setup(params) {
   st.seed = rnd() & 0xffff;
   st.tms = 40000 + (rnd() & 8191);
   st.spin = (rnd() & 65535) << 8;
+  st.cspin = (rnd() & 65535) << 8;
   st.built = true;
 }
 
@@ -332,6 +364,7 @@ function startStream(st, slot, t, f0, w0, a0, th, m0, du) {
   st.sd0[slot] = du;
   st.ssd[slot] = hash(slot, t & 0xffff, st.seed) & 255;
   st.ssh[slot] = 0;
+  st.sron[slot] = 0;
   const b = slot * NLB;
   for (let i = 0; i < NLB; i++) st.turn[b + i] = 0;
 }
@@ -360,6 +393,22 @@ function spawnMoon(st, t) {
   st.mth = ((h >>> 3) & 65535) << 8;
   st.msz = 30 + ((h >>> 22) & 15); // radius, sixteenths of an LED
   st.mspawn = t | 0;
+  // when every slot is taken, the oldest ring thins away while this moon falls
+  let full = true;
+  for (let s = 0; s < NS; s++) if (!st.son[s] || st.sron[s]) full = false;
+  if (full) {
+    let best = 0;
+    let bestAge = -1;
+    for (let s = 0; s < NS; s++) {
+      const age = (t - st.st0[s]) | 0;
+      if (age > bestAge) {
+        bestAge = age;
+        best = s;
+      }
+    }
+    st.sron[best] = 1;
+    st.sret[best] = t | 0;
+  }
 }
 
 function breakMoon(st, t) {
@@ -373,7 +422,7 @@ function breakMoon(st, t) {
   const m0 = 150 + ((st.msz - 26) * 6) + (h & 31);
   startStream(st, s, t, mf, w0, a0, st.mth >> 8, m0, 180 + ((h >>> 8) & 63));
   st.mon = 0;
-  st.nextMoon = (t + 16000 + (hash(st.mcount, 44, st.seed) % 26000)) >>> 0;
+  st.nextMoon = (t + 4000 + (hash(st.mcount, 44, st.seed) % 10000)) >>> 0;
 }
 
 // prepare a stream for the frame: its middle, half width, angular half width and the peak optical depth
@@ -402,7 +451,12 @@ function prepStream(st, s, t, kv) {
   if (dec > 1023) dec = 1023;
   ml = (ml * EXT[dec]) >> 8;
   // a spread ring is thinner than a clump, but not in full proportion, so old rings stay in sight
-  const amp = Math.floor((ml * 18000) / ((wu > 8 ? wu : 8) * isqrt(a)));
+  let amp = Math.floor((ml * 18000) / ((wu > 8 ? wu : 8) * isqrt(a)));
+  // a ring giving way to the next thins away over 16 s
+  if (st.sron[s]) {
+    const g = (t - st.sret[s]) | 0;
+    amp = g >= 16000 ? 0 : ((amp * (16000 - g)) / 16000) | 0;
+  }
   st.pf[s] = f;
   st.pw[s] = w;
   st.piw[s] = Math.floor(16777216 / (w > 16 ? w : 16));
@@ -596,7 +650,7 @@ function stepSystem(st, t, ms, kv, kdr) {
     st.sdec[s] += ((kv + 64) * ms) >> 13;
     const amp = prepStream(st, s, t, kv);
     const age = (t - st.st0[s]) | 0;
-    if ((amp < 3 && age > 60000) || age > 1500000 || (st.pf[s] + st.pw[s] < 0)) {
+    if ((amp < 3 && age > 60000) || age > 1500000 || (st.pf[s] + st.pw[s] < 0) || (st.sron[s] && ((t - st.sret[s]) | 0) >= 16000)) {
       st.son[s] = 0;
       continue;
     }
@@ -623,7 +677,7 @@ function stepSystem(st, t, ms, kv, kdr) {
   if (st.mon) {
     // tides pull it in faster the closer it comes
     const gap = (st.mf >> 8) - st.mfb + 300;
-    st.mf -= Math.floor((ms * 14600) / (gap > 200 ? gap : 200));
+    st.mf -= Math.floor((ms * 24000) / (gap > 200 ? gap : 200));
     const r = R + (((st.mf >> 8) * Z) >> 12);
     st.mth = (st.mth + omegaAt(r) * ms) & 16777215;
     if ((st.mf >> 8) <= st.mfb) {
@@ -723,8 +777,9 @@ export function update(dt, input, params) {
     st.nextEp = (t + 9000 + (hash(st.ep, 79, st.seed) % 8000)) >>> 0;
   }
   stepSystem(st, t, ms, kv, kdr);
-  // the planet turns once in 80 s
-  st.spin = (st.spin + ms * 210) & 16777215;
+  // the planet turns once in 64 s and its clouds once in 37 s
+  st.spin = (st.spin + ms * 262) & 16777215;
+  st.cspin = (st.cspin + ms * 453) & 16777215;
   // the camera and the Sun
   let eA = 5461 + ((st.k1s * 4005) >> 12) + st.dE; // 30 +- 22 degrees
   if (eA < 728) eA = 728;
@@ -877,6 +932,7 @@ export function draw(display, params) {
   const imu0 = st.imu0;
   const t = st.tms;
   const spin = st.spin >> 8;
+  const cspin = st.cspin >> 8;
   // the sparks on the screen
   const kx8 = [];
   for (let e = 0; e < NM; e++) {
@@ -1035,17 +1091,28 @@ export function draw(display, params) {
             }
           }
           // the ground
-          const lon = (atan2q(pv, pu) + (spin >> 6)) & 1023;
+          const az = atan2q(pv, pu);
+          const lon = (az + (spin >> 6)) & 1023;
           let qa = (pn * 256) / R | 0;
           qa = qa < -256 ? -256 : qa > 256 ? 256 : qa;
           const row = ASN[qa + 256];
           const al = TEX[row * 128 + (lon >> 3)];
+          let gr = GR[al];
+          let gg = GG[al];
+          let gb = GB[al];
+          // the clouds, racing ahead of the ground
+          const cv = CLD[row * 128 + (((az + (cspin >> 6)) & 1023) >> 3)];
+          if (cv > 0) {
+            gr += ((240 - gr) * cv) >> 8;
+            gg += ((242 - gg) * cv) >> 8;
+            gb += ((246 - gb) * cv) >> 8;
+          }
           let lv = (lit * 300) / (R + 10) | 0;
           if (lv > 256) lv = 256;
           lv = (lv * tr) >> 8;
-          pr = (GR[al] * lv) >> 8;
-          pg = (GG[al] * lv) >> 8;
-          pb = (GB[al] * lv) >> 8;
+          pr = (gr * lv) >> 8;
+          pg = (gg * lv) >> 8;
+          pb = (gb * lv) >> 8;
           // thin air at the limb on the day side
           const lim = 256 - ((z * 256) / R | 0);
           const hz = (((lim * lim) >> 8) * lv) >> 8;
