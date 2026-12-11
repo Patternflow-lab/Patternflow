@@ -895,5 +895,5 @@
   "rochelobe": { "label": "로슈 엽을 채운 행성", "color": "#d9468f" },
   "nightstorm": { "label": "밤면의 번개", "color": "#7f7cf2" },
   "globaldust": { "label": "행성을 덮는 먼지 폭풍", "color": "#d99a4e" },
-  "cloudbow": { "label": "구름 위의 글로리와 무지개", "color": "#9fd8ff" }
+  "cloudbow": { "label": "행성 구름의 활과 글로리", "color": "#9fd8ff" }
 }
