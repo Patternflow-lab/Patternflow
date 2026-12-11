@@ -57,8 +57,8 @@ int16_t SIN[1024];
 int32_t EXP2[257];
 uint8_t TONE[1024];
 int32_t RCP[256];
-uint8_t REV64[64];
 uint8_t REV128[128];
+uint8_t DREV[64];
 
 const int GOLD[3] = {255, 214, 120};
 const int BLUE[3] = {92, 150, 255};
@@ -153,51 +153,23 @@ inline void bitrev(uint8_t* r, int n, int logn) {
   }
 }
 
-// In-place radix-2 FFT; half 1 halves at every stage, half 0 does not. rev
-// null means the values already stand in bit-reversed order. The first two
-// stages turn by 1 and -i, which the sine table gives exactly.
-void fft(int32_t* re, int32_t* im, int off, int step, int n, const uint8_t* rev, int half) {
-  if (rev)
-    for (int i = 0; i < n; i++) {
-      const int j = rev[i];
-      if (j > i) {
-        const int a = off + i * step, b = off + j * step;
-        int32_t t = re[a];
-        re[a] = re[b];
-        re[b] = t;
-        t = im[a];
-        im[a] = im[b];
-        im[b] = t;
-      }
+// The screen's transform, run once: an unscaled in-place radix-2 FFT on 128
+// values at off, off+step, ...
+void fft128(int32_t* re, int32_t* im, int off, int step) {
+  for (int i = 0; i < 128; i++) {
+    const int j = REV128[i];
+    if (j > i) {
+      const int a = off + i * step, b = off + j * step;
+      int32_t t = re[a];
+      re[a] = re[b];
+      re[b] = t;
+      t = im[a];
+      im[a] = im[b];
+      im[b] = t;
     }
-  const int end = off + n * step, s2 = step << 1, s4 = step << 2;
-  for (int a = off; a < end; a += s2) {
-    const int b = a + step;
-    const int32_t ar = re[a], ai = im[a], br = re[b], bi = im[b];
-    re[a] = (ar + br) >> half;
-    im[a] = (ai + bi) >> half;
-    re[b] = (ar - br) >> half;
-    im[b] = (ai - bi) >> half;
   }
-  for (int a = off; a < end; a += s4) {
-    int b = a + s2;
-    int32_t ar = re[a], ai = im[a], br = re[b], bi = im[b];
-    re[a] = (ar + br) >> half;
-    im[a] = (ai + bi) >> half;
-    re[b] = (ar - br) >> half;
-    im[b] = (ai - bi) >> half;
-    const int a1 = a + step;
-    b = a1 + s2;
-    ar = re[a1];
-    ai = im[a1];
-    br = re[b];
-    bi = im[b];
-    re[a1] = (ar + bi) >> half;
-    im[a1] = (ai - br) >> half;
-    re[b] = (ar - bi) >> half;
-    im[b] = (ai + br) >> half;
-  }
-  for (int h = 4, sh = 7; h < n; h <<= 1, sh--) {
+  const int end = off + 128 * step;
+  for (int h = 1, sh = 9; h < 128; h <<= 1, sh--) {
     const int span = h * step, jump = span << 1;
     for (int k = 0; k < h; k++) {
       const int ti = k << sh;
@@ -208,10 +180,55 @@ void fft(int32_t* re, int32_t* im, int off, int step, int n, const uint8_t* rev,
         const int32_t tr = (br * wr - bi * wi) >> 14;
         const int32_t tq = (br * wi + bi * wr) >> 14;
         const int32_t ar = re[a], ai = im[a];
-        re[a] = (ar + tr) >> half;
-        im[a] = (ai + tq) >> half;
-        re[b] = (ar - tr) >> half;
-        im[b] = (ai - tq) >> half;
+        re[a] = ar + tr;
+        im[a] = ai + tq;
+        re[b] = ar - tr;
+        im[b] = ai - tq;
+      }
+    }
+  }
+}
+
+// The frame's transform: a radix-4 FFT on 64 values at off, off+step, ...,
+// which stand in base-4 digit-reversed order. Each stage divides by 4, so the
+// result is the DFT over 64. The first stage turns by 1, -i, -1 and i only.
+void fft64(int32_t* re, int32_t* im, int off, int step) {
+  const int end = off + 64 * step, s4 = step << 2;
+  for (int a = off; a < end; a += s4) {
+    const int b = a + step, c = b + step, d = c + step;
+    const int32_t sr = re[a] + re[c], si = im[a] + im[c], dr = re[a] - re[c], di = im[a] - im[c];
+    const int32_t tr = re[b] + re[d], ti = im[b] + im[d], ur = re[b] - re[d], ui = im[b] - im[d];
+    re[a] = (sr + tr) >> 2;
+    im[a] = (si + ti) >> 2;
+    re[b] = (dr + ui) >> 2;
+    im[b] = (di - ur) >> 2;
+    re[c] = (sr - tr) >> 2;
+    im[c] = (si - ti) >> 2;
+    re[d] = (dr - ui) >> 2;
+    im[d] = (di + ur) >> 2;
+  }
+  for (int L = 4, sh = 6; L < 64; L <<= 2, sh -= 2) {
+    const int s1 = L * step, blk = s1 << 2;
+    for (int k = 0; k < L; k++) {
+      const int t1 = k << sh, t2 = t1 << 1, t3 = t1 + t2;
+      const int32_t w1r = SIN[(t1 + 256) & 1023], w1i = -SIN[t1];
+      const int32_t w2r = SIN[(t2 + 256) & 1023], w2i = -SIN[t2];
+      const int32_t w3r = SIN[(t3 + 256) & 1023], w3i = -SIN[t3];
+      for (int a = off + k * step; a < end; a += blk) {
+        const int b = a + s1, c = b + s1, d = c + s1;
+        const int32_t r1 = (re[b] * w1r - im[b] * w1i) >> 14, i1 = (re[b] * w1i + im[b] * w1r) >> 14;
+        const int32_t r2 = (re[c] * w2r - im[c] * w2i) >> 14, i2 = (re[c] * w2i + im[c] * w2r) >> 14;
+        const int32_t r3 = (re[d] * w3r - im[d] * w3i) >> 14, i3 = (re[d] * w3i + im[d] * w3r) >> 14;
+        const int32_t sr = re[a] + r2, si = im[a] + i2, dr = re[a] - r2, di = im[a] - i2;
+        const int32_t tr = r1 + r3, ti = i1 + i3, ur = r1 - r3, ui = i1 - i3;
+        re[a] = (sr + tr) >> 2;
+        im[a] = (si + ti) >> 2;
+        re[b] = (dr + ui) >> 2;
+        im[b] = (di - ur) >> 2;
+        re[c] = (sr - tr) >> 2;
+        im[c] = (si - ti) >> 2;
+        re[d] = (dr - ui) >> 2;
+        im[d] = (di + ur) >> 2;
       }
     }
   }
@@ -243,8 +260,8 @@ void makeScreen() {
       SB[ky * M + kx] = (gi * a) >> 7;
     }
   }
-  for (int r = 0; r < M; r++) fft(SA, SB, r * M, 1, M, REV128, 0);
-  for (int c = 0; c < M; c++) fft(SA, SB, c, M, M, REV128, 0);
+  for (int r = 0; r < M; r++) fft128(SA, SB, r * M, 1);
+  for (int c = 0; c < M; c++) fft128(SA, SB, c, M);
 }
 
 void makePupil(int dq) {
@@ -320,8 +337,8 @@ void setup() {
     }
     EXP2[i] = (int32_t)((sum + 512) / 1024);
   }
-  bitrev(REV64, 64, 6);
   bitrev(REV128, 128, 7);
+  for (int i = 0; i < 64; i++) DREV[i] = (uint8_t)(((i & 3) << 4) | (i & 12) | (i >> 4));
   {
     const int LO = 464, HI = 752;
     for (int q = 0; q < 1024; q++) {
@@ -441,30 +458,46 @@ void draw() {
   const int gA = (g * 181) >> 8;
   const int gB = (g * (181 + ((gust * 120) >> 8))) >> 8;
 
+  const int sep = (k2 * 22) >> 4;
+  const int pa = (((70 * SIN[cP1 >> 22]) >> 14) + ((40 * SIN[cP2 >> 22]) >> 14)) & 1023;
+  const int dx = (sep * SIN[pa]) >> 15, dy = (sep * SIN[(pa + 256) & 1023]) >> 15;
+  const int sx0 = 32 * 256 - dx, sx1 = 32 * 256 + dx, sy0 = 64 * 256 - dy, sy1 = 64 * 256 + dy;
+  int ul = 63, ur = 0;
+  for (int k = 0; k < 6; k++) {
+    const int inv = INV[k % 3], u0 = ((-(k >= 3 ? sx1 : sx0) * inv) >> 8) + (32 << 8);
+    const int ua = u0 >> 8, ub = ((u0 + 63 * inv) >> 8) + 1;
+    if (ua < ul) ul = ua;
+    if (ub > ur) ur = ub;
+  }
+  ul = ul < 0 ? 0 : ul;
+  ur = ur > 63 ? 63 : ur;
+
   memset(RE, 0, N * N * sizeof(int32_t));
   memset(IM, 0, N * N * sizeof(int32_t));
   const int axq = (int)(ax >> 17), ayq = (int)(ay >> 17), bxq = (int)(bx >> 17), byq = (int)(by >> 17);
   for (int y = rowLo; y <= rowHi; y++) {
-    const int row = REV64[y] * N;
+    const int row = DREV[y] * N;
     for (int x = 0; x < N; x++) {
       const int a = AM[y * N + x];
       if (!a) continue;
       const int sa = sample(SA, (x << 8) + axq, (y << 8) + ayq);
       const int sb = sample(SB, (x << 8) + bxq, (y << 8) + byq);
       const int ph = (((sa * gA) >> 12) + ((sb * gB) >> 12)) & 1023;
-      RE[row + REV64[x]] = (a * SIN[(ph + 256) & 1023]) >> 8;
-      IM[row + REV64[x]] = (a * SIN[ph]) >> 8;
+      RE[row + DREV[x]] = (a * SIN[(ph + 256) & 1023]) >> 8;
+      IM[row + DREV[x]] = (a * SIN[ph]) >> 8;
     }
   }
-  for (int y = rowLo; y <= rowHi; y++) fft(RE, IM, REV64[y] * N, 1, N, nullptr, 1);
-  for (int x = 0; x < N; x++) fft(RE, IM, x, N, N, nullptr, 1);
+  for (int y = rowLo; y <= rowHi; y++) fft64(RE, IM, DREV[y] * N, 1);
+  for (int u = ul; u <= ur; u++) fft64(RE, IM, (u + 32) & 63, N);
   for (int v = 0; v < N; v++) {
     spanLo[v] = N;
     spanHi[v] = -1;
   }
+  memset(IMG, 0, N * N * sizeof(int32_t));
   for (int v = 0; v < N; v++) {
     const int yr = ((v + 32) & 63) * N;
-    for (int u = WLO[v]; u <= WHI[v]; u++) {
+    const int ua = WLO[v] > ul ? WLO[v] : ul, ub = WHI[v] < ur ? WHI[v] : ur;
+    for (int u = ua; u <= ub; u++) {
       const int p = yr + ((u + 32) & 63);
       const int32_t r = RE[p], i = IM[p];
       const int32_t pw = ((r * r + i * i) >> 4) * kn;
@@ -480,10 +513,6 @@ void draw() {
     }
   }
 
-  const int sep = (k2 * 22) >> 4;
-  const int pa = (((70 * SIN[cP1 >> 22]) >> 14) + ((40 * SIN[cP2 >> 22]) >> 14)) & 1023;
-  const int dx = (sep * SIN[pa]) >> 15, dy = (sep * SIN[(pa + 256) & 1023]) >> 15;
-  const int sx0 = 32 * 256 - dx, sx1 = 32 * 256 + dx, sy0 = 64 * 256 - dy, sy1 = 64 * 256 + dy;
   const int tz = divFloor(SIN[z] * 256, cz);
   const int dR = (tz * 600) >> 8, dB = -((tz * 720) >> 8);
   const int s1 = sec - 256;
@@ -507,20 +536,22 @@ void draw() {
       if (ub < 0) continue;
       ua = ua > 0 ? ua - 1 : 0;
       ub = ub < 63 ? ub + 1 : 63;
-      for (int u = ua; u <= ub; u++) rb[o + u] = (IMG[r0 + u] * (256 - fy) + IMG[r1 + u] * fy) >> 8;
       const int u0 = ((-(s ? sx1 : sx0) * inv) >> 8) + (32 << 8);
       int xa = -divFloor(u0 - (ua << 8), inv), xb = divFloor((ub << 8) - 1 - u0, inv);
       xa = xa < 0 ? 0 : xa;
       xb = xb > W - 1 ? W - 1 : xb;
+      if (xa > xb) continue;
+      const int ra = (u0 + xa * inv) >> 8, rz = ((u0 + xb * inv) >> 8) + 1;
+      for (int u = ra; u <= rz; u++) rb[o + u] = ((IMG[r0 + u] << 8) + (IMG[r1 + u] - IMG[r0 + u]) * fy) >> 8;
       const int32_t f = flux[k];
       for (int x = xa; x <= xb; x++) {
         const int uq = u0 + x * inv;
         const int ui = o + (uq >> 8), fx = uq & 255;
-        acc[x * 3 + c] += ((rb[ui] * (256 - fx) + rb[ui + 1] * fx) >> 8) * f;
+        acc[c * W + x] += (((rb[ui] << 8) + (rb[ui + 1] - rb[ui]) * fx) >> 8) * f;
       }
     }
     for (int x = 0; x < W; x++) {
-      const int32_t r = acc[x * 3], gg = acc[x * 3 + 1], b = acc[x * 3 + 2];
+      const int32_t r = acc[x], gg = acc[W + x], b = acc[2 * W + x];
       const int32_t m = r > gg ? (r > b ? r : b) : gg > b ? gg : b;
       if (m < MZ) {
         PFCanvas::setPixel(x, y, 0, 0, 0);

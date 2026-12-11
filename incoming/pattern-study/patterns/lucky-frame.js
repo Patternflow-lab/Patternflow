@@ -113,56 +113,28 @@ function bitrev(n, logn) {
   }
   return r;
 }
-const REV64 = bitrev(64, 6);
 const REV128 = bitrev(128, 7);
+// base-4 digit reversal of 0..63, the order fft64 reads
+const DREV = new Int32Array(64);
+for (let i = 0; i < 64; i++) DREV[i] = ((i & 3) << 4) | (i & 12) | (i >> 4);
 
-// In-place radix-2 FFT on n values at off, off+step, ... With half 1 each
-// stage halves, so a frame's transform is the DFT over n and nothing outgrows
-// Q14; the screen is made with half 0, unscaled. rev null means the values
-// already stand in bit-reversed order. The first two stages turn by 1 and -i
-// only, which the sine table gives exactly, so they are done without it.
-function fft(re, im, off, step, n, rev, half) {
-  if (rev)
-    for (let i = 0; i < n; i++) {
-      const j = rev[i];
-      if (j > i) {
-        const a = off + i * step, b = off + j * step;
-        let t = re[a];
-        re[a] = re[b];
-        re[b] = t;
-        t = im[a];
-        im[a] = im[b];
-        im[b] = t;
-      }
+// The screen's transform, run once: an unscaled in-place radix-2 FFT on 128
+// values at off, off+step, ...
+function fft128(re, im, off, step) {
+  for (let i = 0; i < 128; i++) {
+    const j = REV128[i];
+    if (j > i) {
+      const a = off + i * step, b = off + j * step;
+      let t = re[a];
+      re[a] = re[b];
+      re[b] = t;
+      t = im[a];
+      im[a] = im[b];
+      im[b] = t;
     }
-  const end = off + n * step, s2 = step << 1, s4 = step << 2;
-  for (let a = off; a < end; a += s2) {
-    const b = a + step;
-    const ar = re[a], ai = im[a], br = re[b], bi = im[b];
-    re[a] = (ar + br) >> half;
-    im[a] = (ai + bi) >> half;
-    re[b] = (ar - br) >> half;
-    im[b] = (ai - bi) >> half;
   }
-  for (let a = off; a < end; a += s4) {
-    let b = a + s2;
-    let ar = re[a], ai = im[a], br = re[b], bi = im[b];
-    re[a] = (ar + br) >> half;
-    im[a] = (ai + bi) >> half;
-    re[b] = (ar - br) >> half;
-    im[b] = (ai - bi) >> half;
-    const a1 = a + step;
-    b = a1 + s2;
-    ar = re[a1];
-    ai = im[a1];
-    br = re[b];
-    bi = im[b];
-    re[a1] = (ar + bi) >> half;
-    im[a1] = (ai - br) >> half;
-    re[b] = (ar - bi) >> half;
-    im[b] = (ai + br) >> half;
-  }
-  for (let h = 4, sh = 7; h < n; h <<= 1, sh--) {
+  const end = off + 128 * step;
+  for (let h = 1, sh = 9; h < 128; h <<= 1, sh--) {
     const span = h * step, jump = span << 1;
     for (let k = 0; k < h; k++) {
       const ti = k << sh;
@@ -173,10 +145,55 @@ function fft(re, im, off, step, n, rev, half) {
         const tr = (Math.imul(br, wr) - Math.imul(bi, wi)) >> 14;
         const tq = (Math.imul(br, wi) + Math.imul(bi, wr)) >> 14;
         const ar = re[a], ai = im[a];
-        re[a] = (ar + tr) >> half;
-        im[a] = (ai + tq) >> half;
-        re[b] = (ar - tr) >> half;
-        im[b] = (ai - tq) >> half;
+        re[a] = ar + tr;
+        im[a] = ai + tq;
+        re[b] = ar - tr;
+        im[b] = ai - tq;
+      }
+    }
+  }
+}
+
+// The frame's transform: a radix-4 FFT on 64 values at off, off+step, ...,
+// which stand in base-4 digit-reversed order. Each stage divides by 4, so the
+// result is the DFT over 64. The first stage turns by 1, -i, -1 and i only.
+function fft64(re, im, off, step) {
+  const end = off + 64 * step, s4 = step << 2;
+  for (let a = off; a < end; a += s4) {
+    const b = a + step, c = b + step, d = c + step;
+    const sr = re[a] + re[c], si = im[a] + im[c], dr = re[a] - re[c], di = im[a] - im[c];
+    const tr = re[b] + re[d], ti = im[b] + im[d], ur = re[b] - re[d], ui = im[b] - im[d];
+    re[a] = (sr + tr) >> 2;
+    im[a] = (si + ti) >> 2;
+    re[b] = (dr + ui) >> 2;
+    im[b] = (di - ur) >> 2;
+    re[c] = (sr - tr) >> 2;
+    im[c] = (si - ti) >> 2;
+    re[d] = (dr - ui) >> 2;
+    im[d] = (di + ur) >> 2;
+  }
+  for (let L = 4, sh = 6; L < 64; L <<= 2, sh -= 2) {
+    const s1 = L * step, blk = s1 << 2;
+    for (let k = 0; k < L; k++) {
+      const t1 = k << sh, t2 = t1 << 1, t3 = t1 + t2;
+      const w1r = SIN[(t1 + 256) & 1023], w1i = -SIN[t1];
+      const w2r = SIN[(t2 + 256) & 1023], w2i = -SIN[t2];
+      const w3r = SIN[(t3 + 256) & 1023], w3i = -SIN[t3];
+      for (let a = off + k * step; a < end; a += blk) {
+        const b = a + s1, c = b + s1, d = c + s1;
+        const r1 = (Math.imul(re[b], w1r) - Math.imul(im[b], w1i)) >> 14, i1 = (Math.imul(re[b], w1i) + Math.imul(im[b], w1r)) >> 14;
+        const r2 = (Math.imul(re[c], w2r) - Math.imul(im[c], w2i)) >> 14, i2 = (Math.imul(re[c], w2i) + Math.imul(im[c], w2r)) >> 14;
+        const r3 = (Math.imul(re[d], w3r) - Math.imul(im[d], w3i)) >> 14, i3 = (Math.imul(re[d], w3i) + Math.imul(im[d], w3r)) >> 14;
+        const sr = re[a] + r2, si = im[a] + i2, dr = re[a] - r2, di = im[a] - i2;
+        const tr = r1 + r3, ti = i1 + i3, ur = r1 - r3, ui = i1 - i3;
+        re[a] = (sr + tr) >> 2;
+        im[a] = (si + ti) >> 2;
+        re[b] = (dr + ui) >> 2;
+        im[b] = (di - ur) >> 2;
+        re[c] = (sr - tr) >> 2;
+        im[c] = (si - ti) >> 2;
+        re[d] = (dr - ui) >> 2;
+        im[d] = (di + ur) >> 2;
       }
     }
   }
@@ -215,8 +232,8 @@ function makeScreen(SA, SB) {
       SB[ky * M + kx] = (gi * a) >> 7;
     }
   }
-  for (let r = 0; r < M; r++) fft(SA, SB, r * M, 1, M, REV128, 0);
-  for (let c = 0; c < M; c++) fft(SA, SB, c, M, M, REV128, 0);
+  for (let r = 0; r < M; r++) fft128(SA, SB, r * M, 1);
+  for (let c = 0; c < M; c++) fft128(SA, SB, c, M);
 }
 
 // the tone: 32 log2 of a pixel's brightest channel to its LED level, a
@@ -449,34 +466,53 @@ export function draw(display, params) {
   const gA = (g * 181) >> 8;
   const gB = (g * (181 + ((gust * 120) >> 8))) >> 8;
 
-  // the pupil field, each sample put where the FFT's bit reversal would put it
+  // where the stars stand: the pair's midpoint at the middle of the panel, the
+  // line between them swinging slowly about the vertical
+  const sep = (st.k2 * 22) >> 4; // Q8 LEDs
+  const pa = (((70 * SIN[st.cP1 >>> 22]) >> 14) + ((40 * SIN[st.cP2 >>> 22]) >> 14)) & 1023;
+  const dx = (sep * SIN[pa]) >> 15, dy = (sep * SIN[(pa + 256) & 1023]) >> 15;
+  const sx0 = 32 * 256 - dx, sx1 = 32 * 256 + dx, sy0 = 64 * 256 - dy, sy1 = 64 * 256 + dy;
+  // the image columns some LED of the panel samples, for either star in any
+  // channel; the rest of the image is not made
+  let ul = 63, ur = 0;
+  for (let k = 0; k < 6; k++) {
+    const inv = INV[k % 3], u0 = ((-(k >= 3 ? sx1 : sx0) * inv) >> 8) + (32 << 8);
+    const ua = u0 >> 8, ub = ((u0 + 63 * inv) >> 8) + 1;
+    if (ua < ul) ul = ua;
+    if (ub > ur) ur = ub;
+  }
+  ul = ul < 0 ? 0 : ul;
+  ur = ur > 63 ? 63 : ur;
+
+  // the pupil field, each sample put where the FFT's digit reversal would put it
   re.fill(0);
   im.fill(0);
   const axq = st.ax >>> 17, ayq = st.ay >>> 17, bxq = st.bx >>> 17, byq = st.by >>> 17; // Q8 samples
   for (let y = st.rowLo; y <= st.rowHi; y++) {
-    const row = REV64[y] * N;
+    const row = DREV[y] * N;
     for (let x = 0; x < N; x++) {
       const a = AM[y * N + x];
       if (!a) continue;
       const sa = sample(SA, (x << 8) + axq, (y << 8) + ayq);
       const sb = sample(SB, (x << 8) + bxq, (y << 8) + byq);
       const ph = ((Math.imul(sa, gA) >> 12) + (Math.imul(sb, gB) >> 12)) & 1023;
-      re[row + REV64[x]] = (a * SIN[(ph + 256) & 1023]) >> 8;
-      im[row + REV64[x]] = (a * SIN[ph]) >> 8;
+      re[row + DREV[x]] = (a * SIN[(ph + 256) & 1023]) >> 8;
+      im[row + DREV[x]] = (a * SIN[ph]) >> 8;
     }
   }
-  for (let y = st.rowLo; y <= st.rowHi; y++) fft(re, im, REV64[y] * N, 1, N, null, 1);
-  for (let x = 0; x < N; x++) fft(re, im, x, N, N, null, 1);
+  for (let y = st.rowLo; y <= st.rowHi; y++) fft64(re, im, DREV[y] * N, 1);
+  for (let u = ul; u <= ur; u++) fft64(re, im, (u + 32) & 63, N);
   // the image of one star, centred, cut to its circle, the same total light
   // at every aperture; below 16 it could not light a LED even with all six
-  // samples on it, so it is cut, and each row keeps the span that is lit.
-  // Outside the circle img stays 0 from the start.
+  // samples on it, so it is cut, and each row keeps the span that is lit
   const lo = st.lo, hi = st.hi, kn = st.kn;
   lo.fill(N);
   hi.fill(-1);
+  img.fill(0);
   for (let v = 0; v < N; v++) {
     const yr = ((v + 32) & 63) * N;
-    for (let u = WLO[v]; u <= WHI[v]; u++) {
+    const ua = WLO[v] > ul ? WLO[v] : ul, ub = WHI[v] < ur ? WHI[v] : ur;
+    for (let u = ua; u <= ub; u++) {
       const p = yr + ((u + 32) & 63);
       const r = re[p], i = im[p];
       const pw = ((r * r + i * i) >> 4) * kn; // under 2^31: |r|,|i| < 2^12 and kn falls as the pupil grows
@@ -491,12 +527,6 @@ export function draw(display, params) {
     }
   }
 
-  // where the stars stand: the pair's midpoint at the middle of the panel, the
-  // line between them swinging slowly about the vertical
-  const sep = (st.k2 * 22) >> 4; // Q8 LEDs
-  const pa = (((70 * SIN[st.cP1 >>> 22]) >> 14) + ((40 * SIN[st.cP2 >>> 22]) >> 14)) & 1023;
-  const dx = (sep * SIN[pa]) >> 15, dy = (sep * SIN[(pa + 256) & 1023]) >> 15;
-  const sx0 = 32 * 256 - dx, sx1 = 32 * 256 + dx, sy0 = 64 * 256 - dy, sy1 = 64 * 256 + dy;
   // dispersion toward the zenith (up), Q8 LEDs, by tan z: red down, blue up
   const tz = divFloor(SIN[z] * 256, cz);
   const dR = (tz * 600) >> 8, dB = -((tz * 720) >> 8);
@@ -526,21 +556,23 @@ export function draw(display, params) {
       if (ub < 0) continue;
       ua = ua > 0 ? ua - 1 : 0;
       ub = ub < 63 ? ub + 1 : 63;
-      for (let u = ua; u <= ub; u++) rb[o + u] = (img[r0 + u] * (256 - fy) + img[r1 + u] * fy) >> 8;
       const u0 = ((-(s ? sx1 : sx0) * inv) >> 8) + (32 << 8);
-      // the LEDs whose sample lands inside that span
+      // the LEDs whose sample lands inside that span, and what of the span they read
       let xa = -divFloor(u0 - (ua << 8), inv), xb = divFloor((ub << 8) - 1 - u0, inv);
       xa = xa < 0 ? 0 : xa;
       xb = xb > W - 1 ? W - 1 : xb;
+      if (xa > xb) continue;
+      const ra = (u0 + xa * inv) >> 8, rz = ((u0 + xb * inv) >> 8) + 1;
+      for (let u = ra; u <= rz; u++) rb[o + u] = ((img[r0 + u] << 8) + (img[r1 + u] - img[r0 + u]) * fy) >> 8;
       const f = flux[k];
       for (let x = xa; x <= xb; x++) {
         const uq = u0 + x * inv;
         const ui = o + (uq >> 8), fx = uq & 255;
-        acc[x * 3 + c] += ((rb[ui] * (256 - fx) + rb[ui + 1] * fx) >> 8) * f;
+        acc[c * W + x] += (((rb[ui] << 8) + (rb[ui + 1] - rb[ui]) * fx) >> 8) * f;
       }
     }
     for (let x = 0; x < W; x++) {
-      const r = acc[x * 3], gg = acc[x * 3 + 1], b = acc[x * 3 + 2];
+      const r = acc[x], gg = acc[W + x], b = acc[2 * W + x];
       const m = r > gg ? (r > b ? r : b) : gg > b ? gg : b;
       if (m < MZ) {
         display.setPixel(x, y, 0, 0, 0);
