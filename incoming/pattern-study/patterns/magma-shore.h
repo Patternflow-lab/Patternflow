@@ -15,12 +15,12 @@
 // height, and a 64 by 64 tile of noise. The planet changes slowly, so a frame
 // works out a quarter of the 72 plates and 64 rafts, turns into the view the
 // ones that moved, and every fourth frame drops each site into the 4 by 4 LED
-// bins its patch could touch. draw() works out one LED of every square of four and shows the other
-// three as they last were: a fresh LED finds its point on the planet, its
-// distance from the hot spot by one table, and the two nearest plates among
-// the twenty at most its bin holds. No libm call runs after setup() and
-// nothing is allocated. PFMem gives the 50 KB the bins, the tile, the arc
-// cosine, the distance tables and the last frame take.
+// bins its patch could touch. draw() works out one LED of every square of
+// four and shows the other three as they last were: a fresh LED finds its
+// point on the planet, its distance from the hot spot by one table, and the
+// two nearest plates among the twenty at most its bin holds. No libm call
+// runs after setup() and nothing is allocated. PFMem gives the 50.5 KB the
+// bins, the tile, the arc cosine, the distance tables and the last frame take.
 
 #pragma once
 #include <Arduino.h>

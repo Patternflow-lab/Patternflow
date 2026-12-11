@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Magma Shore
 // Family:  magmaocean
-// Idea:    A lava planet that keeps one face to its star, seen from far out over its evening edge. At the bottom is the day side, where the hot spot of the magma sea glows yellow under a pale haze of lit rock vapour and the rafts of crust on it stand grey in the starlight. Up the globe the star sets, the sea cools to orange and its rafts pack into a crust, and past the shore the night side is black plates whose cracks glow red, where now and then a plate founders or a vent opens.
+// Idea:    A lava planet that keeps one face to its star, seen from far out over its evening edge, the whole globe 56 LEDs across in the dark. At the bottom is the day side, where the hot spot of the magma sea glows yellow under a pale haze of lit rock vapour and the rafts of crust on it stand grey in the starlight. Up the globe the star sets, the sea cools to orange and its rafts pack into a crust, and past the shore the night side is black plates whose cracks glow red, where now and then a plate founders or a vent opens.
 // Author:  patternflow-lab
 // Date:    2026-12-10
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -13,8 +13,8 @@
 //
 // Knob 1: Orbit. Where you are round the planet. At -1 you are over the day side, 30 degrees from the point under the star, with the hot spot near the middle of a lit ball; at 0, where it opens, past the evening edge, daylight below and the glowing sea running up into the dark; at 1 over midnight, black crust and red cracks with the sea a bright rim at the bottom.
 // Knob 2: Sea. How far the molten sea reaches from the hot spot. At 0 its shore is 30 degrees out and most of the planet is crust; at 2, where it opens, 90 degrees, so it runs past the evening edge into the night; at 4, 150 degrees, and the crust is a cap on the far side.
-// Knob 3: Tide. How much the star's pull works the night side. At -1 the crust beyond the shore is dead and black; at 0 its cracks glow red and a vent opens now and then; at 1 the plates themselves glow, the cracks run orange and vents and foundering plates come one after another.
-// Knob 4: Rafts. How much crust floats on the sea. At -1 the sea is open melt with small rafts far apart; near 0, where it opens, rafts drift out from the hot spot and pack toward the shore; at 1 the sea is paved with plates and shows only as bright seams.
+// Knob 3: Tide. How much the star's pull works the night side. At -1 the crust beyond the shore is dead and black; at 0 its cracks glow red and a vent opens now and then; at 1 the cracks stand wide and run orange, each plate glows by its own share and the hottest have gone under into lakes, none of them as hot as the sea round the hot spot, and vents and foundering plates come one after another.
+// Knob 4: Rafts. How much crust floats on the sea. At -1 the sea is open melt and no raft stands on it; near 0, where it opens, rafts drift out from the hot spot and pack toward the shore; at 1 the sea is paved with plates and shows only as bright seams.
 
 const W = 64;
 const H = 128;
