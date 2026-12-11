@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Heat Lightning
 // Family:  nightstorm
-// Idea:    The night side of an ocean planet seen from a probe hanging behind it, a peach crescent of day on one limb and the rest of the ball dark, where thunderstorms strung along two belts flash inside the cloud deck: each flash comes up through the cloud as a blue-white bloom whose width tells how deep it struck, sheared storms crawl in chains of flashes along their lines, the belts turn and drift at their own speeds, and now and then a strong flash near the edge throws a red sprite up over the limb.
+// Idea:    The night side of an ocean planet seen from a probe hanging behind it, a peach crescent of day on one limb and the rest of the ball dark, where thunderstorms strung along two belts and scattered between them flicker and flash inside the cloud deck: each flash comes up through the cloud as a bloom whose width tells how deep it struck and whose colour tells how much of hydrogen's red it kept on the way out, sheared storms crawl in chains of flashes along their lines, each storm surges and rests on beats of its own while the planet turns them across the face, a strong flash near the edge now and then throws a red sprite up over the limb, and a small moon, lit faintly violet by the storms, turns copper when it crosses the planet's shadow.
 // Author:  patternflow-lab
 // Date:    2026-12-11
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,10 +11,10 @@
 // @matrix 64x128
 // @knobs Depth=-1..1, Phase=0..4, Shear=-1..1, Storms=-1..1
 //
-// Knob 1: Depth. How deep under the cloud tops the lightning strikes. At -1 it strikes high in the cloud, every flash a hard white point two LEDs across, quick and many; at 0 the flashes come up as soft blue-white blooms five or six LEDs across with a lumpy cloud in them; at 1 they strike deep in the water cloud and come up as wide dim violet glows that light a third of the face and fade slowly.
+// Knob 1: Depth. How deep under the cloud tops the lightning strikes. At -1 it strikes high in the cloud: every flash is a hard rose-white point two LEDs across that keeps the red of hydrogen's own line, and the storms are more sparks than glow; at 0 the flashes come up as soft lavender blooms five or six LEDs across with a lumpy cloud in them; at 1 they strike deep in the water cloud, lose their red on the long way out as deep water does, and come up as wide blue glows that light a third of the face.
 // Knob 2: Phase. Where the star sits behind the planet. At 0 it is straight behind and the ball is black inside a thin rose ring of lit haze; at 2 a peach crescent a quarter of the way in lights the left limb; at 4 the star has come round to the side and the day covers most of the left half, the storms flashing on into the light as pale anvils.
-// Knob 3: Shear. How hard the winds shear the storms. At -1 each storm is a round cell that flashes in place; at 0 the storms are drawn out along their latitude and a flash now and then sets off the next one along the line; at 1 they are long squall lines wrapped round the ball and the flashes crawl along them in chains.
-// Knob 4: Storms. How much the ocean feeds the storms. At -1 a few small cells flicker far apart; at 0 two belts of storms flash north and south of the middle and every few minutes a storm head breaks out and trails new storms behind it; at 1 the whole night side is alight and the outbreaks come one after another.
+// Knob 3: Shear. How hard the winds shear the storms. At -1 each storm stands as a narrow tower, seven tenths as wide, that flickers less and flashes in place; at 0 the storms are drawn out along their latitude and a flash now and then sets off the next one along the line; at 1 they are long squall lines wrapped round the ball, glowing harder, and the flashes crawl along them in chains.
+// Knob 4: Storms. How much the ocean feeds the storms. At -1 three small cells flicker far apart, dim; at 0 about fourteen storms are in view, most on two belts north and south of the middle, and every two to four minutes a storm head breaks out and trails new storms behind it; at 1 twenty storms in view burn 1.7 times as bright, flash twice as often, and the outbreaks come one after another.
 
 const W = 64;
 const H = 128;

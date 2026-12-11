@@ -16,14 +16,15 @@
 // texture, the light-to-colour ramp, and the day, haze, limb and belt
 // profiles. The planet's centre and size never move, so nothing per LED is
 // ever rebuilt. A storm or a flash turns its latitude and longitude into a
-// unit vector once a frame (four sine reads), and each LED in the box its light
-// can reach then costs one dot product with the LED's normal, a multiply and
-// two table reads; a storm's soft patch costs three dot products. The light
-// collects in one 16-bit map taken from PFMem in setup() (16 KB). A LED on
-// the disc then takes one dot product with the star for the day and the haze,
-// and a table read for the flashes' colour. No libm call runs after setup(),
-// nothing is allocated after it, and the static tables and state come to
-// about 27 KB.
+// unit vector once a frame (four sine reads). A storm's box is the exact
+// range of its patch, an arc drawn in and widened, from two square roots; its
+// soft patch and a deep flash's bloom are weighed once for each block of two
+// by two LEDs into a half-size map, a sharp flash LED by LED into the full
+// one. Both maps are 16-bit and come from one PFMem block in setup() (20 KB).
+// A LED on the disc then takes one dot product with the star for the day and
+// the haze, reads its block and the three nearest for the soft light, and a
+// table for the flashes' colour. No libm call runs after setup(), nothing is
+// allocated after it, and the static tables and state come to about 30 KB.
 
 #pragma once
 #include <Arduino.h>
