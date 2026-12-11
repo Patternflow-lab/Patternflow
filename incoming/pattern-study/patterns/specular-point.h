@@ -436,7 +436,7 @@ void setup() {
   sig2 = 1874;
   rs = esp_random() | 1u;
   for (int i = 0; i < 8; i++) rnd();
-  buildTexture(TX, 0, 3);
+  buildTexture(TX, 1, 3);
   for (int i = 0; i < TN * TN; i++) TC[i] = (uint32_t)TX[i] << 16;
   buildTexture(TX, 1, 3);
   for (int i = 0; i < TN * TN; i++) TC[i] |= TX[i];
@@ -702,7 +702,7 @@ void draw() {
   grid(all);
   const int scv = (int)(sc >> 16);
   const int udv = (int)(ud >> 16);
-  const int bthr = 216 - ((k3s * 96) >> 12);
+  const int bthr = 216 - ((k3s * 150) >> 12);
   const int iwAmp = 140;
   const int cthr = 232 - ((k4s * 130) >> 12);
   const int foam = sig2 > 2600 ? ((sig2 - 2600) * 256) / 2000 : 0;
@@ -827,9 +827,9 @@ void draw() {
             sand = sand + ((bar * (256 - sand)) >> 8);
           }
           const int lb = (Lm * edge) >> 8;
-          br = (lb * (12 + ((sand * 220) >> 8))) >> 8;
-          bg = (lb * (170 + ((sand * 170) >> 8))) >> 8;
-          bbl = (lb * (190 + ((sand * 100) >> 8))) >> 8;
+          br = (lb * (20 + ((sand * 200) >> 8))) >> 8;
+          bg = (lb * (230 + ((sand * 150) >> 8))) >> 8;
+          bbl = (lb * (240 + ((sand * 70) >> 8))) >> 8;
         }
       }
       int r = ((gl * dr) >> 12) + ((br * dr) >> 12);

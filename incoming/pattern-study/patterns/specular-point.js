@@ -413,9 +413,9 @@ export function setup(params) {
   params.st = st;
   rs = (rnd32() | 1) >>> 0;
   for (let i = 0; i < 8; i++) rnd();
-  // the banks on lattices of 32, 16 and 8 texels, the slicks on 16, 8 and 4,
+  // the banks and the slicks each on lattices of 16, 8 and 4 texels,
   // the cumulus on 8 and 4, the small calm and rough on 16 and 8
-  buildTexture(st, st.TX, 0, 3);
+  buildTexture(st, st.TX, 1, 3);
   for (let i = 0; i < TN * TN; i++) st.TC[i] = st.TX[i] << 16;
   buildTexture(st, st.TX, 1, 3);
   for (let i = 0; i < TN * TN; i++) st.TC[i] |= st.TX[i];
@@ -707,7 +707,7 @@ export function draw(display, params) {
   const scv = st.sc >>> 16;
   const udv = st.ud >>> 16;
   // the banks: how high the bank field must stand to come within a few metres of the surface
-  const bthr = 216 - ((st.k3s * 96) >> 12);
+  const bthr = 216 - ((st.k3s * 150) >> 12);
   const iwAmp = 140;
   const cthr = 232 - ((st.k4s * 130) >> 12); // how high the cloud field must stand to make cloud
   const sig2 = st.sig2;
@@ -853,9 +853,9 @@ export function draw(display, params) {
           }
           // the bottom's light: sunlight down and back, Q8 of the light on a white ground
           const lb = (Lm * edge) >> 8;
-          br = (lb * (12 + ((sand * 220) >> 8))) >> 8;
-          bg = (lb * (170 + ((sand * 170) >> 8))) >> 8;
-          bbl = (lb * (190 + ((sand * 100) >> 8))) >> 8;
+          br = (lb * (20 + ((sand * 200) >> 8))) >> 8;
+          bg = (lb * (230 + ((sand * 150) >> 8))) >> 8;
+          bbl = (lb * (240 + ((sand * 70) >> 8))) >> 8;
         }
       }
       let r = ((gl * dr) >> 12) + ((br * dr) >> 12);
