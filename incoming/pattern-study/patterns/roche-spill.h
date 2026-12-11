@@ -12,18 +12,20 @@
 // Cost. Everything is integers. setup() builds the tables once: the sine, the
 // circle's height, the slope's cosine, the arctangent and arcsine found by
 // walking the sine table, exp by repeated multiplication, the potential's 3/r,
-// the heat and gas colours. A frame steps the heat and cloud map, 32 rows by
-// 128 columns, each row in its own frame turned by the jet so carrying the heat
-// costs one add a row, and relaxing it costs a table read and two multiplies a
-// cell; it then finds the planet's half width on each row from the potential
-// (a division and a square root a row) and pushes one 16 ms tick a stream. A
-// LED on the planet takes a multiply for its place across the row, a table read
-// for its depth, four multiplies to turn it into the planet's frame, a division
-// and a table read for its longitude, a multiply and a table read for its
-// latitude, and eight map reads with their blends; a LED in the envelope takes
-// a table read for the potential and one for its exp; a LED in a stream takes
-// two multiplies and a table read. No libm call runs after setup(), nothing is
-// allocated, and the static tables and maps come to about 28 KB.
+// the heat and gas colours and a table of reciprocals. A frame steps half the
+// heat and cloud map, 16 of its 32 rows by 128 columns, by the time that half
+// has waited, and the next frame the other half. Each row sits in its own frame
+// turned by the jet, so carrying the heat costs one add a row, and relaxing it
+// costs a table read and two multiplies a cell. Where each LED on the planet
+// looks (its longitude, its latitude and how squarely it faces the probe) is
+// worked out only when the tilt or the margin moves, the tilt held to steps of
+// 0.18 degrees, into three lists taken from PFMem in setup() (21 KB). A LED on
+// the planet then takes three list reads, four map reads with their blends and
+// a handful of multiplies. The envelope is walked outward from the limb on
+// each side and left at the first LED it no longer reaches, a table read and
+// two multiplies a LED, and a LED in a stream takes two multiplies and a table
+// read. No libm call runs after setup(), nothing is allocated after it, and the
+// static tables and maps come to about 31 KB.
 
 #pragma once
 #include <Arduino.h>
