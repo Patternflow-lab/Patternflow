@@ -1,0 +1,487 @@
+// ===== Patternflow pattern =====
+// Title:   Narrows
+// Family:  lightbudget
+// Idea:    A fixed amount of light comes up under a dark sheet in which discs keep growing and jostling, and it can only get out through the gaps between them, so the panel always gives out about the same light: open gaps glow a dim deep blue, closing ones burn up to white, and when the squeeze grows too great the most pressed disc gives way and the dammed light rings out through the gaps from its hole.
+// Author:  patternflow-lab
+// Date:    2026-12-12
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: original, pattern round 429
+// Round:   429
+// ===============================
+// @matrix 64x128
+// @knobs Hold=-1..1, Discs=1..4, Stick=-1..1, Order=0..1
+//
+// Knob 1: Hold. How much squeeze the discs take before one gives way.
+// Knob 2: Discs. How many discs share the sheet.
+// Knob 3: Stick. Whether neighbouring discs keep apart or cling together.
+// Knob 4: Order. How alike the discs grow.
+
+const W = 64;
+const H = 128;
+const BW = 16; // 4x4 LED blocks across
+const BH = 32; // and down
+const MAXD = 72; // discs at most
+const M4 = 48; // how far past its edge a disc is drawn, 1/16 LED
+const RIMW = 40; // how deep the light reaches into a disc's rim, 1/16 LED
+const CAP12 = 28 * 4096; // the largest radius, 1/4096 LED
+const EDGE = 8 * 256; // how far the sheet runs past the panel, 1/256 LED
+
+// --- tables, all from integer arithmetic so the twin builds the same ones ---
+
+function isqrt(n) {
+  let r = 0;
+  let b = 1 << 30;
+  while (b > n) b >>= 2;
+  while (b !== 0) {
+    if (n >= r + b) {
+      n -= r + b;
+      r = (r >> 1) + b;
+    } else r >>= 1;
+    b >>= 2;
+  }
+  return r;
+}
+
+// a distance in 1/16 LED from its square in 1/2 LED^2
+const SQ = new Uint16Array(2048);
+for (let i = 0; i < 2048; i++) SQ[i] = isqrt(i * 128);
+
+// the light a disc's rim catches, by depth inside the edge in 1/16 LED, of 256
+const RIMT = new Uint16Array(RIMW + 1);
+for (let k = 0; k <= RIMW; k++) {
+  const t = 256 - ((k * 256) / RIMW | 0);
+  RIMT[k] = (((t * t) >> 8) * 110) >> 8;
+}
+
+// how much of the light comes out at each distance from the nearest disc edge, 1/16 LED, of 256:
+// it leaks out from under the discs, so a gap glows along its shores and a narrow gap is all shore
+const EDGET = new Uint16Array(M4 + 1);
+for (let k = 0; k <= M4; k++) {
+  const t = 256 - ((k * 256) / M4 | 0);
+  EDGET[k] = 56 + ((((t * t) >> 8) * 584) >> 8);
+}
+
+// the flood's ring across its front, by distance in 1/16 block, of 256
+const RINGT = new Uint16Array(48);
+for (let k = 0; k < 48; k++) {
+  const t = 256 - ((k * k * 256) / (48 * 48) | 0);
+  RINGT[k] = (t * t) >> 8;
+}
+
+// light to colour: each channel L^2 / (L^2 + K^2), blue rising first and red last, so
+// thin light is a deep blue and crowded light bleaches through pale cyan to white
+const TONE = new Uint8Array(512 * 3);
+{
+  const K = [150, 60, 20]; // in units of L >> 3, where 32 is the nominal light
+  for (let i = 0; i < 512; i++)
+    for (let c = 0; c < 3; c++) TONE[i * 3 + c] = ((255 * i * i) / (i * i + K[c] * K[c])) | 0;
+}
+
+// a smooth wave from a 16-bit phase, -16384..16384, from Bhaskara's approximation
+function wave(p) {
+  p &= 65535;
+  const neg = p >= 32768;
+  const h = (p & 32767) >> 6; // 0..511
+  const v = h * (512 - h);
+  const q = ((v * 262144) / (1310720 - 4 * v)) | 0;
+  return neg ? -q : q;
+}
+
+// one 32-bit random draw; the twin's esp_random()
+const rnd32 = () => Math.floor(Math.random() * 4294967296);
+
+function newState() {
+  return {
+    n: 0,
+    x: new Int32Array(MAXD), // centre, 1/256 LED
+    y: new Int32Array(MAXD),
+    r: new Int32Array(MAXD), // radius, 1/4096 LED
+    g: new Int32Array(MAXD), // growth, 1/4096 LED a second
+    pop: new Uint8Array(MAXD),
+    sq: new Int32Array(MAXD), // squeeze, 1/256 LED of overlap summed
+    fx: new Int32Array(4), // floods: centre in blocks, age in us, energy
+    fy: new Int32Array(4),
+    fa: new Int32Array(4),
+    fe: new Int32Array(4),
+    cool: 0,
+    spawnWait: 0,
+    lamp1: 0x2f6b1c00,
+    lamp2: 0x81a3e700,
+    lamp3: 0x5c0d4a00,
+    lamp4: 0xd3e95100,
+    warm: false,
+    hold: 0,
+    target: 0,
+    cap: CAP12,
+    stick: 0,
+    order: 0,
+  };
+}
+
+function spawn(st) {
+  let bx = 0;
+  let by = 0;
+  let best = -1 << 30;
+  for (let k = 0; k < 10; k++) {
+    const x = ((rnd32() >>> 16) * (W * 256 + 2 * EDGE) >>> 16) - EDGE;
+    const y = ((rnd32() >>> 16) * (H * 256 + 2 * EDGE) >>> 16) - EDGE;
+    let m = 1 << 30;
+    for (let i = 0; i < st.n; i++) {
+      if (st.pop[i]) continue;
+      const dx = x - st.x[i];
+      const dy = y - st.y[i];
+      const s = isqrt(dx * dx + dy * dy) - (st.r[i] >> 4);
+      if (s < m) m = s;
+    }
+    if (m > best) {
+      best = m;
+      bx = x;
+      by = y;
+    }
+  }
+  const i = st.n++;
+  st.x[i] = bx;
+  st.y[i] = by;
+  st.r[i] = 2048;
+  st.pop[i] = 0;
+  st.sq[i] = 0;
+  // area fed in: about 25 LED^2 a second, spread by up to two doublings either way as Order falls
+  const u = (rnd32() >>> 20) - 2048; // -2048..2047
+  const e = (u * (4096 - st.order)) >> 12; // -2048..2047 at Order 0
+  st.g[i] = (1070 * expo(e * 2)) >> 12;
+}
+
+// 2^(e / 2048) in 1/4096, e from -6144 to 6144, from a cubic on each octave
+function expo(e) {
+  let sh = 0;
+  while (e < 0) {
+    e += 2048;
+    sh--;
+  }
+  while (e >= 2048) {
+    e -= 2048;
+    sh++;
+  }
+  // 2^f for f in [0, 1): 1 + 0.6957 f + 0.2262 f^2 + 0.0781 f^3, f in 1/2048
+  const f = e;
+  let v = 4096 + ((f * 1425) >> 11);
+  v += (((f * f) >> 11) * 463) >> 11;
+  v += (((((f * f) >> 11) * f) >> 11) * 160) >> 11;
+  return sh >= 0 ? v << sh : v >> -sh;
+}
+
+function remove(st, i) {
+  const j = --st.n;
+  st.x[i] = st.x[j];
+  st.y[i] = st.y[j];
+  st.r[i] = st.r[j];
+  st.g[i] = st.g[j];
+  st.pop[i] = st.pop[j];
+  st.sq[i] = st.sq[j];
+}
+
+function burst(st, i) {
+  st.pop[i] = 1;
+  // a free flood slot, or the oldest
+  let k = 0;
+  for (let f = 1; f < 4; f++) if (st.fa[f] > st.fa[k]) k = f;
+  st.fx[k] = st.x[i] >> 10;
+  st.fy[k] = st.y[i] >> 10;
+  st.fa[k] = 0;
+  const r8 = st.r[i] >> 4;
+  st.fe[k] = Math.min(640, (r8 * r8) >> 13);
+}
+
+function step(st, us) {
+  const n0 = st.n;
+  // grow, and let the bursting ones shrink away
+  for (let i = 0; i < st.n; i++) {
+    if (st.pop[i]) {
+      st.r[i] -= (40 * 4096 * (us >> 4)) >> 16;
+      if (st.r[i] <= 0) {
+        remove(st, i);
+        i--;
+      }
+      continue;
+    }
+    // a steady feed of area: a seed shoots up, a big disc creeps
+    if (st.r[i] < st.cap) {
+      st.r[i] += ((st.g[i] * (us >> 4)) / st.r[i]) | 0;
+      if (st.r[i] > st.cap) st.r[i] = st.cap;
+    }
+  }
+  // push overlapping discs apart, twice
+  const stick = st.stick;
+  for (let it = 0; it < 2; it++) {
+    const last = it === 1;
+    if (last) for (let i = 0; i < st.n; i++) st.sq[i] = 0;
+    for (let i = 0; i < st.n; i++) {
+      if (st.pop[i]) continue;
+      const ri = st.r[i] >> 4;
+      for (let j = i + 1; j < st.n; j++) {
+        if (st.pop[j]) continue;
+        const rj = st.r[j] >> 4;
+        const rr = ri + rj;
+        const lim = rr + 1024;
+        const dx = st.x[j] - st.x[i];
+        if (dx > lim || dx < -lim) continue;
+        const dy = st.y[j] - st.y[i];
+        if (dy > lim || dy < -lim) continue;
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= lim * lim) continue;
+        let d = isqrt(d2);
+        if (d === 0) d = 1;
+        const ov = rr - d;
+        let f;
+        if (ov > 0) {
+          f = ov >> 1;
+          if (last) {
+            st.sq[i] += ov;
+            st.sq[j] += ov;
+          }
+        } else if (stick > 0) f = -((stick * (1024 + ov)) >> 16);
+        else f = (-stick * (1024 + ov)) >> 16;
+        if (f === 0) continue;
+        const wi = ((rj << 8) / (rr + 1)) | 0;
+        const mx = ((dx * f) / d) | 0;
+        const my = ((dy * f) / d) | 0;
+        st.x[i] -= (mx * wi) >> 8;
+        st.y[i] -= (my * wi) >> 8;
+        st.x[j] += (mx * (256 - wi)) >> 8;
+        st.y[j] += (my * (256 - wi)) >> 8;
+      }
+    }
+    // the sheet runs EDGE past the panel on every side, and its walls press too
+    for (let i = 0; i < st.n; i++) {
+      if (st.pop[i]) continue;
+      const r8 = st.r[i] >> 4;
+      let lo = r8 - EDGE;
+      let hi = W * 256 + EDGE - r8;
+      if (lo > hi) lo = hi = W * 128;
+      if (st.x[i] < lo) {
+        if (last) st.sq[i] += lo - st.x[i];
+        st.x[i] = lo;
+      } else if (st.x[i] > hi) {
+        if (last) st.sq[i] += st.x[i] - hi;
+        st.x[i] = hi;
+      }
+      lo = r8 - EDGE;
+      hi = H * 256 + EDGE - r8;
+      if (lo > hi) lo = hi = H * 128;
+      if (st.y[i] < lo) {
+        if (last) st.sq[i] += lo - st.y[i];
+        st.y[i] = lo;
+      } else if (st.y[i] > hi) {
+        if (last) st.sq[i] += st.y[i] - hi;
+        st.y[i] = hi;
+      }
+    }
+  }
+  // the most squeezed disc, by overlap over its radius
+  let live = 0;
+  let worst = -1;
+  let wv = 0;
+  for (let i = 0; i < st.n; i++) {
+    if (st.pop[i]) continue;
+    live++;
+    if (st.r[i] < 4096) continue;
+    const v = st.sq[i];
+    if (v > wv) {
+      wv = v;
+      worst = i;
+    }
+  }
+  st.cool -= us;
+  if (worst >= 0 && st.cool <= 0 && (wv > st.hold || live > st.target)) {
+    burst(st, worst);
+    st.cool = 250000;
+    live--;
+  }
+  st.spawnWait -= us;
+  if (live < st.target && st.n < MAXD && st.spawnWait <= 0) {
+    spawn(st);
+    st.spawnWait = 90000;
+  }
+  for (let f = 0; f < 4; f++) if (st.fa[f] < 4000000) st.fa[f] += us;
+  st.lamp1 = (st.lamp1 + Math.imul(us, 59)) >>> 0;
+  st.lamp2 = (st.lamp2 + Math.imul(us, 23)) >>> 0;
+  st.lamp3 = (st.lamp3 + Math.imul(us, 41)) >>> 0;
+  st.lamp4 = (st.lamp4 + Math.imul(us, 17)) >>> 0;
+  return n0;
+}
+
+export function setup(params) {
+  params.st = newState();
+}
+
+const S = new Int16Array(W * H); // distance to the nearest disc edge, 1/16 LED
+const OPEN = new Int32Array(BW * BH);
+const TMP = new Int32Array(BW * BH);
+const IB = new Int32Array(BW * BH); // light in each block, 256 nominal
+const IR = new Int32Array(BW);
+
+export function update(dt, input, params) {
+  if (!params.st) params.st = newState();
+  const st = params.st;
+  const kv = (input && input.knobValues) || [0, 2, 0, 0.06];
+  const k1 = Math.max(-4096, Math.min(4096, Math.floor(kv[0] * 4096)));
+  const k2 = Math.max(4096, Math.min(16384, Math.floor(kv[1] * 4096)));
+  const k3 = Math.max(-4096, Math.min(4096, Math.floor(kv[2] * 4096)));
+  const k4 = Math.max(0, Math.min(4096, Math.floor(kv[3] * 4096)));
+  st.hold = 64 + (((k1 + 4096) * 704) >> 13); // squeeze a disc takes, 1/4 LED to 3 LED of overlap
+  st.target = 10 + (((k2 - 4096) * 54) / 12288 | 0);
+  // the mean radius that would fill the sheet at this count, and a cap past it, so the discs always jam
+  const mean = isqrt((199491584 / st.target) | 0); // 1/256 LED, sqrt(0.83 of the sheet's 80 x 144 LED / pi n)
+  st.cap = ((mean * (9830 - ((k4 * 4506) >> 12))) >> 12) << 4; // 2.4 of the mean at Order 0, 1.3 at 1
+  if (st.cap > CAP12) st.cap = CAP12;
+  st.stick = k3;
+  st.order = k4;
+  let us = Math.round(dt * 1e6);
+  if (us > 50000) us = 50000;
+  if (!st.warm) {
+    st.warm = true;
+    for (let k = 0; k < 900; k++) step(st, 33333);
+  }
+  step(st, us);
+}
+
+export function draw(display, params) {
+  if (!params.st || !params.st.warm) update(0, null, params);
+  const st = params.st;
+  S.fill(M4);
+  // stamp each disc's distance field inside its circle of reach
+  for (let i = 0; i < st.n; i++) {
+    const cx = st.x[i] >> 4;
+    const cy = st.y[i] >> 4;
+    const r4 = st.r[i] >> 8;
+    const reach = r4 + M4;
+    let y0 = (cy - reach) >> 4;
+    let y1 = (cy + reach) >> 4;
+    if (y0 < 0) y0 = 0;
+    if (y1 > H - 1) y1 = H - 1;
+    for (let py = y0; py <= y1; py++) {
+      const dy = py * 16 + 8 - cy;
+      let h2 = reach * reach - dy * dy;
+      if (h2 < 0) continue;
+      h2 >>= 7;
+      const hw = SQ[h2 > 2047 ? 2047 : h2];
+      let x0 = (cx - hw) >> 4;
+      let x1 = (cx + hw) >> 4;
+      if (x0 < 0) x0 = 0;
+      if (x1 > W - 1) x1 = W - 1;
+      const dy2 = dy * dy;
+      let o = py * W + x0;
+      for (let px = x0; px <= x1; px++, o++) {
+        const dx = px * 16 + 8 - cx;
+        let k = (dx * dx + dy2 + 64) >> 7;
+        if (k > 2047) k = 2047;
+        const s = SQ[k] - r4;
+        if (s < S[o]) S[o] = s;
+      }
+    }
+  }
+  // how much way out each block gives the light: open area, weighted by how near a shore it is
+  OPEN.fill(0);
+  for (let y = 0; y < H; y++) {
+    const row = (y >> 2) * BW;
+    for (let x = 0; x < W; x++) {
+      const s = S[y * W + x];
+      if (s <= -8) continue;
+      OPEN[row + (x >> 2)] += s >= 8 ? EDGET[s] : ((s + 8) * EDGET[s < 0 ? 0 : s]) >> 4;
+    }
+  }
+  // spread it over about eight LEDs: 1 4 6 4 1 across, then down
+  for (let by = 0; by < BH; by++)
+    for (let bx = 0; bx < BW; bx++) {
+      const o = by * BW;
+      const a = OPEN[o + (bx < 2 ? 0 : bx - 2)];
+      const b = OPEN[o + (bx < 1 ? 0 : bx - 1)];
+      const c = OPEN[o + bx];
+      const d = OPEN[o + (bx > BW - 2 ? BW - 1 : bx + 1)];
+      const e = OPEN[o + (bx > BW - 3 ? BW - 1 : bx + 2)];
+      TMP[o + bx] = a + 4 * b + 6 * c + 4 * d + e;
+    }
+  for (let by = 0; by < BH; by++)
+    for (let bx = 0; bx < BW; bx++) {
+      const a = TMP[(by < 2 ? 0 : by - 2) * BW + bx];
+      const b = TMP[(by < 1 ? 0 : by - 1) * BW + bx];
+      const c = TMP[by * BW + bx];
+      const d = TMP[(by > BH - 2 ? BH - 1 : by + 1) * BW + bx];
+      const e = TMP[(by > BH - 3 ? BH - 1 : by + 2) * BW + bx];
+      OPEN[by * BW + bx] = (a + 4 * b + 6 * c + 4 * d + e) >> 8; // 1024 for an open block far from any shore
+    }
+  // the lamp under the sheet wanders on four slow clocks
+  const lx = 128 + ((wave(st.lamp1 >>> 16) * 26) >> 14) * 4 + ((wave(st.lamp2 >>> 16) * 8) >> 14) * 4; // 1/4 LED
+  const ly = 256 + ((wave(st.lamp3 >>> 16) * 44) >> 14) * 4 + ((wave(st.lamp4 >>> 16) * 14) >> 14) * 4;
+  for (let by = 0; by < BH; by++)
+    for (let bx = 0; bx < BW; bx++) {
+      const dx = (bx * 16 + 8 - lx) >> 2;
+      const dy = (by * 16 + 8 - ly) >> 2;
+      let t = 256 - (((dx * dx + dy * dy) * 256) / 8100 | 0);
+      if (t < 0) t = 0;
+      const lamp = 90 + ((((t * t) >> 8) * 166) >> 8); // of 256
+      let op = OPEN[by * BW + bx];
+      if (op < 40) op = 40;
+      let v = ((lamp * 1280) / op) | 0; // 320 in an open lamp-lit block
+      if (v > 8000) v = 8000;
+      IB[by * BW + bx] = v;
+    }
+  // floods: a ring of released light running out from each hole
+  for (let f = 0; f < 4; f++) {
+    const age = st.fa[f];
+    if (age >= 2500000) continue;
+    const front = (age * 10) >> 14; // 1/16 block: 10 blocks a second
+    const fade = 256 - ((age * 256) / 2500000 | 0);
+    const amp = (st.fe[f] * ((fade * fade) >> 8)) >> 8;
+    for (let by = 0; by < BH; by++) {
+      const dy = by - st.fy[f];
+      for (let bx = 0; bx < BW; bx++) {
+        const dx = bx - st.fx[f];
+        const dist = isqrt((dx * dx + dy * dy) << 8);
+        let k = dist - front;
+        if (k < 0) k = -k;
+        if (k >= 48) continue;
+        IB[by * BW + bx] += (amp * RINGT[k]) >> 8;
+      }
+    }
+  }
+  // shade: the block light, smoothed between block centres, through the gaps and onto the rims
+  for (let y = 0; y < H; y++) {
+    let t = 64 * y - 96;
+    let by0 = t >> 8;
+    let fy = t & 255;
+    if (by0 < 0) {
+      by0 = 0;
+      fy = 0;
+    } else if (by0 > BH - 2) {
+      by0 = BH - 2;
+      fy = 255;
+    }
+    for (let bx = 0; bx < BW; bx++) IR[bx] = (IB[by0 * BW + bx] * (256 - fy) + IB[(by0 + 1) * BW + bx] * fy) >> 8;
+    for (let x = 0; x < W; x++) {
+      let u = 64 * x - 96;
+      let bx0 = u >> 8;
+      let fx = u & 255;
+      if (bx0 < 0) {
+        bx0 = 0;
+        fx = 0;
+      } else if (bx0 > BW - 2) {
+        bx0 = BW - 2;
+        fx = 255;
+      }
+      const I = (IR[bx0] * (256 - fx) + IR[bx0 + 1] * fx) >> 8;
+      const s = S[y * W + x];
+      let L;
+      if (s >= 8) L = (I * EDGET[s]) >> 8;
+      else if (s > -8) L = (I * (((s + 8) * EDGET[s < 0 ? 0 : s]) >> 4)) >> 8;
+      else L = 0;
+      if (s < 8 && s > -RIMW) {
+        const k = s > 0 ? 0 : -s;
+        L += (I * RIMT[k]) >> 8;
+      }
+      let idx = L >> 3;
+      if (idx > 511) idx = 511;
+      display.setPixel(x, y, TONE[idx * 3], TONE[idx * 3 + 1], TONE[idx * 3 + 2]);
+    }
+  }
+}
