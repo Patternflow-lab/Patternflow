@@ -25,7 +25,7 @@
 // the night side a bilinear read of that light, the lamp's colour by its age
 // from a table, and the glow under the clouds. The flashes of tripping
 // substations and the lightning go onto a copy of the held frame. The shading
-// costs about 6.5 ms a frame on the board. No libm call runs after setup() and
+// costs 6.5 ms to 6.8 ms a frame on the board. No libm call runs after setup() and
 // nothing is allocated. PFMem gives the 224 KB of the textures, the two big
 // tables, the held frame and the shown one.
 
