@@ -22,6 +22,8 @@ const MAXL = 40; // bands kept
 const TOPQ = 127 * 256; // the highest a band's top may stand, 1/256 LED
 const ROWS = 34; // drain table rows, 4 LEDs apart
 const NC = 10; // colours
+const HUES = 9; // rose round to violet
+const CREAM = 9; // off the wheel
 const RATE = 18432; // sand poured a second, all spouts together, 1/256 LED^2 (72 LED^2)
 const DMAX = 38400; // the drain when fully open, 1/256 LED^2 a second (150 LED^2)
 const FALL = 30720; // how fast a stream falls, 1/256 LED a second (120 LEDs)
@@ -107,7 +109,8 @@ function newState() {
     front: new Int32Array(4), // how far the stream's head has fallen from the top, 1/256 LED
     tail: new Int32Array(4), // how far its tail has fallen, once it is shut
     color: 0,
-    prev: 0,
+    hue: 0, // where the walk round the wheel stands; cream is off the wheel
+    dir: 1,
     next: 0,
     // a colour change falls down the streams before it reaches the sand
     pending: -1,
@@ -126,8 +129,8 @@ function newState() {
     k3: 0,
     k4: 245,
   };
-  st.color = rndInt(NC);
-  st.prev = st.color;
+  st.color = rndInt(HUES);
+  st.hue = st.color;
   st.col[0] = st.color;
   for (let s = 0; s < 4; s++) {
     st.sx[s] = (8 + rndInt(48)) << 8;
@@ -346,8 +349,16 @@ function step(st, us) {
 
   // a new colour starts at the spouts and falls; the band begins where it lands
   if (st.pending < 0 && ((t - st.next) | 0) >= 0) {
-    let c = rndInt(NC);
-    while (c === st.color || c === st.prev) c = (c + 1) % NC;
+    // the colour walks round the wheel a step or two at a time, so the beds run in gradients,
+    // and now and then a cream bed falls in as a marker
+    const r = rndInt(16);
+    let c;
+    if (r < 2 && st.color !== CREAM) c = CREAM;
+    else {
+      if (r < 6) st.dir = -st.dir;
+      st.hue = (st.hue + st.dir * (1 + (r & 1)) + HUES) % HUES;
+      c = st.hue;
+    }
     st.pending = c;
     st.pfront = 0;
   }
@@ -364,7 +375,6 @@ function step(st, us) {
       for (let i = 0; i < W; i++) T[top + W + i] = T[top + i];
       st.col[st.n] = st.pending;
       st.n++;
-      st.prev = st.color;
       st.color = st.pending;
       st.pending = -1;
       st.next = (t + Math.floor(((1200 + rndInt(3300)) * 1000) / st.boost)) >>> 0; // as thick while the bed is laid fast

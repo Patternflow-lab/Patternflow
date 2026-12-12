@@ -47,6 +47,8 @@ constexpr int MAXL = 40;              // bands kept
 constexpr int32_t TOPQ = 127 * 256;   // the highest a band's top may stand, 1/256 LED
 constexpr int ROWS = 34;              // drain table rows, 4 LEDs apart
 constexpr int NC = 10;                // colours
+constexpr int HUES = 9;               // rose round to violet
+constexpr int CREAM = 9;              // off the wheel
 constexpr int32_t RATE = 18432;       // sand poured a second, all spouts together, 1/256 LED^2
 constexpr int32_t DMAX = 38400;       // the drain when fully open, 1/256 LED^2 a second
 constexpr int32_t FALL = 30720;       // how fast a stream falls, 1/256 LED a second
@@ -88,7 +90,7 @@ static int32_t tabX = -1, tabB = -1;
 static int32_t sx[4], tx[4], front[4], tail[4];
 static uint32_t retarget[4], toggleT[4];
 static uint8_t on[4];
-static int color = 0, prevColor = 0, pending = -1;
+static int color = 0, hue = 0, dir = 1, pending = -1;
 static int32_t pfront = 0;
 static uint32_t nextT = 0;
 static int phase = 0;
@@ -121,8 +123,9 @@ static void newState() {
   flow = 0;
   frame = 0;
   boost = 1;
-  color = rndInt(NC);
-  prevColor = color;
+  color = rndInt(HUES);
+  hue = color;
+  dir = 1;
   colr[0] = (uint8_t)color;
   for (int s = 0; s < 4; s++) {
     sx[s] = (8 + rndInt(48)) << 8;
@@ -343,8 +346,17 @@ static void step(int32_t us) {
 
   // a new colour starts at the spouts and falls; the band begins where it lands
   if (pending < 0 && (int32_t)(t - nextT) >= 0) {
-    int c = rndInt(NC);
-    while (c == color || c == prevColor) c = (c + 1) % NC;
+    // the colour walks round the wheel a step or two at a time, so the beds run in gradients,
+    // and now and then a cream bed falls in as a marker
+    const int r = rndInt(16);
+    int c;
+    if (r < 2 && color != CREAM) {
+      c = CREAM;
+    } else {
+      if (r < 6) dir = -dir;
+      hue = (hue + dir * (1 + (r & 1)) + HUES) % HUES;
+      c = hue;
+    }
     pending = c;
     pfront = 0;
   }
@@ -361,7 +373,6 @@ static void step(int32_t us) {
       for (int i = 0; i < W; i++) T[top + W + i] = T[top + i];
       colr[n] = (uint8_t)pending;
       n++;
-      prevColor = color;
       color = pending;
       pending = -1;
       nextT = t + (uint32_t)((1200 + rndInt(3300)) * 1000) / (uint32_t)boost;  // as thick while the bed is laid fast
