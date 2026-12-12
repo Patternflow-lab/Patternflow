@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Wax Resist
 // Family:  batik
-// Idea:    Wax laid on a cloth keeps the colour the cloth has at that moment, so a hand stamps wax motifs on a lattice, brushes bleach over one side of the cloth, stamps the same motifs a size larger, dyes, and again, and every motif comes out as rings of the colours the cloth wore bath by bath, its core the oldest; the wax cracks as the cloth is handled and every crack drinks the later baths as a dark vein, and when the wax is boiled off the next set of motifs is stamped on the cloth the last set left.
+// Idea:    Wax laid on a cloth keeps the colour the cloth has at that moment, so a hand stamps wax motifs on a lattice and brushes bleach over one side of the cloth, then stamps the same motifs a size larger before each dye bath, and every motif comes out as rings of the colours the cloth wore bath by bath, its core the oldest; the wax cracks as the cloth is handled and every crack drinks the later baths as a dark vein, and when the wax is boiled off the next set of motifs is stamped on the cloth the last set left.
 // Author:  patternflow-lab
 // Date:    2026-12-12
 // SPDX-License-Identifier: CC-BY-SA-4.0
