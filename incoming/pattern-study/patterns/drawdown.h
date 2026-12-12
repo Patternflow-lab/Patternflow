@@ -81,6 +81,7 @@ static int32_t* PT = nullptr;     // from PFMem: ROWS * W, the drain's share lef
 static uint16_t T[MAXL * W];  // the top of band k at column i is T[k * W + i]
 static uint8_t colr[MAXL];
 static int32_t tmp[W];
+static int32_t mixc[W];
 static int32_t G[W];
 static int n = 1;
 static int32_t tabX = -1, tabB = -1;
@@ -402,7 +403,10 @@ static void step(int32_t us) {
       for (int i = 0; i < W; i++) tmp[i] = T[row + i];
       for (int i = 0; i < W; i++) {
         const int32_t z = tmp[i];
-        if (z == 0) continue;
+        if (z == 0) {
+          mixc[i] = 0;
+          continue;
+        }
         int32_t zb = z >> 10;
         int32_t f = z & 1023;
         if (zb > ROWS - 2) {
@@ -424,6 +428,20 @@ static void step(int32_t us) {
         else if (u < 0)
           sl = i < W - 1 ? tmp[i + 1] - z : 0;
         int32_t nz = z - wd - ((u * sl) >> 8);
+        if (nz < 0) nz = 0;
+        if (nz > TOPQ) nz = TOPQ;
+        T[row + i] = (uint16_t)nz;
+        const int32_t au = u < 0 ? -u : u;
+        mixc[i] = au > 32 ? 64 : au * 2;
+      }
+      // where the sand shears past itself it mixes, so the band's top spreads sideways by the shear
+      for (int i = 0; i < W; i++) tmp[i] = T[row + i];
+      for (int i = 0; i < W; i++) {
+        const int32_t c = mixc[i];
+        if (c == 0) continue;
+        const int32_t a = i > 0 ? tmp[i - 1] : tmp[i];
+        const int32_t b = i < W - 1 ? tmp[i + 1] : tmp[i];
+        int32_t nz = tmp[i] + ((c * (a + b - 2 * tmp[i])) >> 8);
         if (nz < 0) nz = 0;
         if (nz > TOPQ) nz = TOPQ;
         T[row + i] = (uint16_t)nz;

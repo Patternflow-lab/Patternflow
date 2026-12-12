@@ -94,6 +94,7 @@ function newState() {
     T: new Uint16Array(MAXL * W), // the top of band k at column i is T[k * W + i]
     col: new Uint8Array(MAXL),
     tmp: new Int32Array(W),
+    mix: new Int32Array(W),
     PT: new Int32Array(ROWS * W), // the drain: share of the flow left of each column's right edge, Q16
     G: new Int32Array(W),
     tabX: -1,
@@ -398,12 +399,16 @@ function step(st, us) {
     }
     const PT = st.PT;
     const tmp = st.tmp;
+    const mix = st.mix;
     for (let k = 0; k < st.n; k++) {
       const row = k * W;
       for (let i = 0; i < W; i++) tmp[i] = T[row + i];
       for (let i = 0; i < W; i++) {
         const z = tmp[i];
-        if (z === 0) continue;
+        if (z === 0) {
+          mix[i] = 0;
+          continue;
+        }
         let zb = z >> 10;
         let f = z & 1023;
         if (zb > ROWS - 2) {
@@ -423,6 +428,20 @@ function step(st, us) {
         if (u > 0) sl = i > 0 ? z - tmp[i - 1] : 0;
         else if (u < 0) sl = i < W - 1 ? tmp[i + 1] - z : 0;
         let nz = z - wd - ((u * sl) >> 8);
+        if (nz < 0) nz = 0;
+        if (nz > TOPQ) nz = TOPQ;
+        T[row + i] = nz;
+        const au = u < 0 ? -u : u;
+        mix[i] = au > 32 ? 64 : au * 2;
+      }
+      // where the sand shears past itself it mixes, so the band's top spreads sideways by the shear
+      for (let i = 0; i < W; i++) tmp[i] = T[row + i];
+      for (let i = 0; i < W; i++) {
+        const c = mix[i];
+        if (c === 0) continue;
+        const a = i > 0 ? tmp[i - 1] : tmp[i];
+        const b = i < W - 1 ? tmp[i + 1] : tmp[i];
+        let nz = tmp[i] + ((c * (a + b - 2 * tmp[i])) >> 8);
         if (nz < 0) nz = 0;
         if (nz > TOPQ) nz = TOPQ;
         T[row + i] = nz;
