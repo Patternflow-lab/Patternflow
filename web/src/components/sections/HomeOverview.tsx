@@ -484,6 +484,9 @@ const QUESTIONS: Question[] = [
   },
   {
     q: 'What if I get stuck?',
+    // "Stuck here?" is held together, as the guide's link is: on a 390px
+    // phone it broke as "Stuck / here?", and the second line began with
+    // half of the link's name.
     a: (
       <p>
         Ask in whatever way suits you. Join the{' '}
@@ -498,7 +501,7 @@ const QUESTIONS: Question[] = [
         <a href="https://www.instagram.com/patternflow.work/" {...away}>
           Instagram
         </a>
-        . Each step of the <Link href="/guide">Guide</Link> also has a &ldquo;Stuck here?&rdquo; link.
+        . Each step of the <Link href="/guide">Guide</Link> also has a &ldquo;Stuck&nbsp;here?&rdquo; link.
       </p>
     ),
   },
