@@ -105,6 +105,7 @@ static int cw = 0;
 static int32_t skein = 0, snagT = 0;
 static int32_t hookT = 0;  // the hook's pause before it takes up the next ladder
 static int32_t ten = 0, tgt = 0, tleft = 0;  // the hand's tension, where it drifts to, and for how many rows
+static int32_t lsince = 0, lj = 256;  // rows since the last lifeline, and how late the next one comes, Q8
 static int32_t lw[MAXL], ltop[MAXL], lfront[MAXL], lstate[MAXL], ltim[MAXL];
 static int nl = 0;
 static int32_t k1V = 0, k2V = 8192, k3V = 0, k4V = 245;
@@ -139,9 +140,17 @@ static void startRow() {
     tleft = 6 + rndInt(12);
   }
   ten += (tgt - ten) >> 2;
+  // a lifeline every sp rows or so, a little sooner or later each time
   int32_t sp = 0;
   if (k3V >= -3686) sp = 4 + (((4096 - k3V) * 16) >> 13);
-  life[slot] = (sp > 0 && kact % sp == 0) ? 1 : 0;
+  lsince++;
+  if (sp > 0 && lsince * 256 >= sp * lj) {
+    life[slot] = 1;
+    lsince = 0;
+    lj = 192 + rndInt(129);
+  } else {
+    life[slot] = 0;
+  }
   skein--;
   if (skein <= 0) {
     cw = (cw + 1 + rndInt(CWAYS - 1)) % CWAYS;
@@ -239,6 +248,8 @@ static void newState() {
   ten = 0;
   tgt = 0;
   tleft = 0;
+  lsince = 0;
+  lj = 256;
   cw = rndInt(CWAYS);
   skein = 60 + rndInt(60);
   ys = rndInt(5632);

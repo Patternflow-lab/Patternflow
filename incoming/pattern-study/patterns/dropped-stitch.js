@@ -115,6 +115,8 @@ function newState() {
     ten: 0, // the hand's tension: yarn a stitch over 256, plus or minus
     tgt: 0, // the tension it is drifting to
     tleft: 0, // rows before it drifts somewhere else
+    lsince: 0, // rows since the last lifeline
+    lj: 256, // how late the next one comes, Q8 of the spacing
     lw: new Int32Array(MAXL),
     ltop: new Int32Array(MAXL),
     lfront: new Int32Array(MAXL),
@@ -159,9 +161,15 @@ function startRow(st) {
     st.tleft = 6 + rndInt(12);
   }
   st.ten += (st.tgt - st.ten) >> 2;
+  // a lifeline every sp rows or so, a little sooner or later each time
   let sp = 0;
   if (st.k3 >= -3686) sp = 4 + (((4096 - st.k3) * 16) >> 13);
-  st.life[slot] = sp > 0 && st.kact % sp === 0 ? 1 : 0;
+  st.lsince++;
+  if (sp > 0 && st.lsince * 256 >= sp * st.lj) {
+    st.life[slot] = 1;
+    st.lsince = 0;
+    st.lj = 192 + rndInt(129);
+  } else st.life[slot] = 0;
   st.skein--;
   if (st.skein <= 0) {
     st.cw = (st.cw + 1 + rndInt(CWAYS - 1)) % CWAYS;
