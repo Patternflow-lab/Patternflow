@@ -12,9 +12,9 @@
 // @knobs Stitch=0..3, Snags=0..4, Lifeline=-1..1, Repeat=-1..1
 //
 // Knob 1: Stitch. What the needle makes of each new row: smooth stockinette V's at 0, ribs of two knit and two purl columns at 1, single ribs at 2 and ridged garter at 3, so the cloth changes from the top down as it grows.
-// Knob 2: Snags. How often a stitch slips, never at 0 so the cloth stays whole, a ladder every few seconds at 2 and a run after run at 4.
-// Knob 3: Lifeline. How often a contrasting thread is run through a row, none at -1 so every run reaches the bottom, every twelfth row at 0 and every fourth row at 1 so runs are caught after a stitch or three.
-// Knob 4: Repeat. How long the yarn's colour repeat is against the width of the cloth, short enough to speckle at -1, just over two rows at 0 so the colours lean into argyle, and three rows long at 1 so they lie in waved stripes.
+// Knob 2: Snags. How often a stitch slips under the needle, never at 0 so the cloth stays whole, every 2.4 s on average at 2, when the one hook keeps up, and every 0.6 s at 4, when it cannot and the ladders stay open as the cloth moves down.
+// Knob 3: Lifeline. How often a contrasting thread is run through a row, none at -1 so every run reaches the bottom, about every twelfth row at 0 and every fourth row at 1 so runs are caught after a stitch or three, each one a row or two sooner or later than the spacing.
+// Knob 4: Repeat. How long the yarn's colour repeat is against the width of the cloth, short enough to speckle at -1, just over two rows at 0 so the colours lean into argyle, and six rows long at 1 so they lie in waved stripes.
 
 const W = 64;
 const H = 128;
