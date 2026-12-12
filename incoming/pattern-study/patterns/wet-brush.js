@@ -1,0 +1,567 @@
+// ===== Patternflow pattern =====
+// Title:   Wet Brush
+// Family:  physics
+// Idea:    A brush of glowing strands hangs from a bar at the top of the panel, and every time a bath sinks away from its tips the wet strands pull together two by two, the pairs into fours and the fours into locks, as far as their stiffness lets them, so each drying zips a new tree of bundles; when the bath rises again the locks let go from the tips upward and spring apart.
+// Author:  patternflow-lab
+// Date:    2026-12-12
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: original, pattern round 441; elastocapillary coalescence of wet fibres (José Bico, Benoît Roman, Loïc Moulin and Arezki Boudaoud, 2004), neighbours pulled together by the liquid between them in a hierarchy of bundles whose size is set by the fibres' stiffness against surface tension
+// Round:   441
+// ===============================
+// @matrix 64x128
+// @knobs Stiffness=-1..1, Strands=0..4, Fan=-1..1, Twist=0..1
+//
+// Knob 1: Stiffness. How far the liquid can pull a strand sideways against its own spring: at -1 soft hair that dries into a few thick locks, at 0 bundles of four or so, at 1 stiff bristles that barely pair. Turning it up splits locks that are too wide to hold; turning it down lets them gather.
+// Knob 2: Strands. How many strands hang from the bar, from 8 at 0 through 22 at 2 to 36 at 4.
+// Knob 3: Fan. How the roots sit: at -1 a comb, roots spread across the bar and every strand hanging straight down; at 1 a round brush, roots gathered in a short ferrule and the strands fanning out to tips across the panel.
+// Knob 4: Twist. How far each bundle is twisted where it is zipped: at 0 its strands lie side by side in a flat ribbon of colours, towards 1 they wind round each other, each level the other way, like the plies of a rope.
+
+const W = 64;
+const H = 128;
+const N = W * H;
+const Y0 = 3; // the row the strands leave the bar
+const Y1 = 121; // the row of their tips
+const SPAN = Y1 - Y0;
+const NMAX = 36;
+const NODES = 2 * NMAX; // strands, then the bundles built from them
+const TICK = 33333; // microseconds a step
+const WARM = 150; // steps run before the first frame: 5 s, long enough to dry the first tree
+const PITCH = 320; // how far apart two strands lie in a bundle, 256ths of an LED
+const HWS = 205; // a strand's half width, 256ths of an LED
+const KS = 20; // the tips' spring and its damping, 256ths a step
+const KD = 40;
+const KICK = 120; // how hard two halves of a bundle spring apart when the liquid lets them go, 256ths of an LED a step
+const MERGE_EVERY = 5; // steps between two bundles zipping, 0.17 s
+const RISE = 560; // the bath's speed rising, 256ths of an LED a step
+const DRAIN = 150; // and sinking
+// how far the liquid can reach to pull a strand over, 256ths of an LED, at nine places on Stiffness
+const LEC = [4096, 3300, 2600, 2050, 1600, 1250, 950, 680, 440];
+// strand colours along the bar, red, green and blue out of 255, read between stops: teal, sky, blue, violet, orchid, rose, coral
+// prettier-ignore
+const PAL = [40, 230, 200, 60, 190, 255, 70, 110, 255, 140, 80, 255, 210, 70, 240, 255, 70, 160, 255, 120, 90];
+const NPAL = 7;
+
+// sine in Q15, 4096 steps a turn and one more, from a Taylor series in Q24 integers, so the twin builds the same table
+const SIN = new Int32Array(4097);
+{
+  const ONE = 16777216;
+  for (let i = 0; i <= 1024; i++) {
+    const x = Math.floor((i * 26353590) / 1024);
+    const x2 = Math.floor((x * x) / ONE);
+    let t = ONE - Math.floor(x2 / 72);
+    t = ONE - Math.floor(Math.floor((x2 * t) / ONE) / 42);
+    t = ONE - Math.floor(Math.floor((x2 * t) / ONE) / 20);
+    t = ONE - Math.floor(Math.floor((x2 * t) / ONE) / 6);
+    SIN[i] = Math.min(32767, Math.floor((Math.floor((x * t) / ONE) + 256) / 512));
+  }
+  for (let j = 1; j <= 1024; j++) SIN[1024 + j] = SIN[1024 - j];
+  for (let j = 1; j < 2048; j++) SIN[2048 + j] = -SIN[j];
+  SIN[4096] = SIN[0];
+}
+// the sine of a in 65536ths of a turn, Q15, read between table steps
+function sinQ(a) {
+  a &= 65535;
+  const i = a >> 4;
+  const f = a & 15;
+  return SIN[i] + (((SIN[i + 1] - SIN[i]) * f) >> 4);
+}
+const cosQ = (a) => sinQ(a + 16384);
+
+// a row's place down the strand, 4096ths, the bend of a strand loaded at its tip, t^2 (3 - t) / 2, and its light
+const TY = new Int32Array(H);
+const BEAM = new Int32Array(H);
+const LUM = new Int32Array(H);
+for (let y = Y0; y <= Y1; y++) {
+  const t = (((y - Y0) * 4096) / SPAN) | 0;
+  TY[y] = t;
+  BEAM[y] = (((t * t) >> 12) * (12288 - t)) >> 13;
+  LUM[y] = 96 + ((160 * t) >> 12);
+}
+// the square root of m bundled strands, 256ths, for m up to 36
+const SQ = new Int32Array(NMAX + 1);
+for (let m = 1; m <= NMAX; m++) {
+  let r = 0;
+  while ((r + 1) * (r + 1) <= m * 65536) r++;
+  SQ[m] = r;
+}
+// a tip's glow by the square of its distance in 16ths of an LED, out of 255
+const GL = new Int32Array(256);
+for (let i = 0; i < 256; i++) GL[i] = i < 192 ? (((192 - i) * (192 - i) * 255) / 36864) | 0 : 0;
+
+const rnd32 = () => Math.floor(Math.random() * 4294967296) >>> 0;
+function next(st) {
+  let s = st.seed;
+  s = (s ^ (s << 13)) >>> 0;
+  s = (s ^ (s >>> 17)) >>> 0;
+  s = (s ^ (s << 5)) >>> 0;
+  st.seed = s;
+  return s;
+}
+const rndInt = (st, n) => ((next(st) >>> 16) * n) >>> 16;
+
+function newState() {
+  return {
+    seed: 1,
+    init: false,
+    tacc: 0,
+    n: 0,
+    // nodes: 0..n-1 the strands, the rest bundles. par -1 for a bundle that hangs free
+    par: new Int32Array(NODES),
+    ka: new Int32Array(NODES),
+    kb: new Int32Array(NODES),
+    lo: new Int32Array(NODES),
+    hi: new Int32Array(NODES),
+    lvl: new Int32Array(NODES), // how many zips deep a bundle is
+    used: new Int32Array(NODES),
+    z: new Int32Array(NODES), // how much of a bundle's length, from the tip, is zipped, 4096ths
+    zt: new Int32Array(NODES),
+    cl: new Int32Array(NODES), // how far a new bundle has closed, 4096ths
+    off: new Int32Array(NODES), // a child's offset from its bundle's tip when they met, 256ths of an LED
+    tip: new Int32Array(NODES), // a free bundle's tip, 256ths of an LED
+    vel: new Int32Array(NODES),
+    ph: new Int32Array(NODES), // its sway
+    top: new Int32Array(NMAX), // the free bundles left to right
+    ntop: 0,
+    jr: new Int32Array(NMAX), // each strand's own small error in its root and its tip
+    jt: new Int32Array(NMAX),
+    root: new Int32Array(NMAX),
+    rest: new Int32Array(NMAX),
+    sr: new Int32Array(NMAX + 1), // their running sums
+    st: new Int32Array(NMAX + 1),
+    X: new Int32Array(NODES * H), // every node's line down the panel, 256ths of an LED
+    DZ: new Int32Array(NODES * H), // and how far in front of its bundle it lies
+    stack: new Int32Array(NODES),
+    phase: 0, // 0 dry, 1 the bath rising, 2 soaking, 3 sinking
+    timer: 0,
+    lev: H * 256 + 1024, // the bath's surface, 256ths of an LED down the panel
+    goal: 0,
+    mg: 0,
+    cm: 240, // how strongly the drying liquid pulls, 256ths: it creeps up while the brush dries
+    ACC: new Uint16Array(N * 3),
+    k1: 0,
+    k3: 0,
+    k4: 0,
+  };
+}
+
+// strands sit along the bar and their tips below, for this Fan
+function place(st) {
+  const n = st.n;
+  const f = (st.k3 + 4096) >> 1;
+  const span = 14336 - ((11776 * f) >> 12); // the roots spread 56 LEDs on a comb and 10 in a ferrule
+  st.sr[0] = 0;
+  st.st[0] = 0;
+  for (let i = 0; i < n; i++) {
+    const u = 2 * i - (n - 1);
+    const r = 8192 + (((u * (span >> 1)) / (n - 1)) | 0) + st.jr[i];
+    const sp = 8192 + (((u * 7424) / (n - 1)) | 0) + st.jt[i];
+    st.root[i] = r;
+    st.rest[i] = r + (((sp - r) * f) >> 12);
+    st.sr[i + 1] = st.sr[i] + st.root[i];
+    st.st[i + 1] = st.st[i] + st.rest[i];
+  }
+}
+const rootOf = (st, k) => ((st.sr[st.hi[k] + 1] - st.sr[st.lo[k]]) / (st.hi[k] - st.lo[k] + 1)) | 0;
+const restOf = (st, k) => ((st.st[st.hi[k] + 1] - st.st[st.lo[k]]) / (st.hi[k] - st.lo[k] + 1)) | 0;
+const size = (st, k) => st.hi[k] - st.lo[k] + 1;
+
+// the strands hang loose and apart
+function loosen(st) {
+  const n = st.n;
+  for (let k = 0; k < NODES; k++) st.used[k] = 0;
+  for (let i = 0; i < n; i++) {
+    st.par[i] = -1;
+    st.lo[i] = i;
+    st.hi[i] = i;
+    st.lvl[i] = 0;
+    st.used[i] = 1;
+    st.top[i] = i;
+    st.tip[i] = st.rest[i];
+    st.vel[i] = 0;
+  }
+  st.ntop = n;
+}
+
+function lec(st) {
+  const p = (st.k1 + 4096) * 4;
+  const i = p >> 12;
+  if (i >= 8) return LEC[8];
+  return LEC[i] + (((LEC[i + 1] - LEC[i]) * (p & 4095)) >> 12);
+}
+
+// how far two neighbouring bundles' tips sit apart at rest against how far the liquid can pull them: under 0 they zip
+function pull(st, a, b, reach) {
+  const ma = size(st, a);
+  const mb = size(st, b);
+  const gap = restOf(st, b) - restOf(st, a) - (((ma - 1) * PITCH) >> 1) - (((mb - 1) * PITCH) >> 1);
+  return gap * (SQ[ma] + SQ[mb]) - reach * 512;
+}
+
+function zipTarget(st, k, L) {
+  const d = restOf(st, st.kb[k]) - restOf(st, st.ka[k]);
+  const z = ((2000 * L) / ((d < 0 ? -d : d) + 384)) | 0;
+  return z < 400 ? 400 : z > 2950 ? 2950 : z;
+}
+
+function merge(st, j) {
+  const a = st.top[j];
+  const b = st.top[j + 1];
+  let k = st.n;
+  while (st.used[k]) k++;
+  st.used[k] = 1;
+  st.par[k] = -1;
+  st.ka[k] = a;
+  st.kb[k] = b;
+  st.lo[k] = st.lo[a];
+  st.hi[k] = st.hi[b];
+  st.lvl[k] = (st.lvl[a] > st.lvl[b] ? st.lvl[a] : st.lvl[b]) + 1;
+  const ma = size(st, a);
+  const mb = size(st, b);
+  st.tip[k] = ((st.tip[a] * ma + st.tip[b] * mb) / (ma + mb)) | 0;
+  st.vel[k] = ((st.vel[a] * ma + st.vel[b] * mb) / (ma + mb)) | 0;
+  st.ph[k] = st.ph[a];
+  st.off[a] = st.tip[a] - st.tip[k];
+  st.off[b] = st.tip[b] - st.tip[k];
+  st.par[a] = k;
+  st.par[b] = k;
+  st.z[k] = 0;
+  st.cl[k] = 0;
+  st.zt[k] = zipTarget(st, k, lec(st));
+  st.top[j] = k;
+  for (let i = j + 1; i < st.ntop - 1; i++) st.top[i] = st.top[i + 1];
+  st.ntop--;
+}
+
+// a bundle lets go: its two halves hang free again where they are and spring apart
+function release(st, j) {
+  const k = st.top[j];
+  const a = st.ka[k];
+  const b = st.kb[k];
+  for (let i = st.ntop; i > j + 1; i--) st.top[i] = st.top[i - 1];
+  st.top[j] = a;
+  st.top[j + 1] = b;
+  st.ntop++;
+  st.par[a] = -1;
+  st.par[b] = -1;
+  st.tip[a] = st.X[a * H + Y1];
+  st.tip[b] = st.X[b * H + Y1];
+  st.vel[a] = st.vel[k] - KICK;
+  st.vel[b] = st.vel[k] + KICK;
+  st.ph[a] = st.ph[k];
+  st.ph[b] = (st.ph[k] + 21000) & 65535;
+  st.used[k] = 0;
+}
+
+function init(st) {
+  let s = rnd32();
+  if (s === 0) s = 0x9e3779b9;
+  st.seed = s;
+  for (let i = 0; i < NMAX; i++) {
+    st.jr[i] = rndInt(st, 161) - 80;
+    st.jt[i] = rndInt(st, 241) - 120;
+  }
+  for (let k = 0; k < NODES; k++) st.ph[k] = rndInt(st, 65536);
+  place(st);
+  loosen(st);
+  st.phase = 0;
+  st.timer = WARM + 150 + rndInt(st, 90);
+  st.lev = H * 256 + 1024;
+  st.cm = 240;
+}
+
+// a new count of strands: they hang loose and zip straight into a tree
+function recount(st, n) {
+  st.n = n;
+  place(st);
+  loosen(st);
+  const L = lec(st);
+  for (;;) {
+    let best = -1;
+    let bv = 0;
+    for (let j = 0; j + 1 < st.ntop; j++) {
+      const v = pull(st, st.top[j], st.top[j + 1], (L * st.cm) >> 8);
+      if (v < bv) {
+        bv = v;
+        best = j;
+      }
+    }
+    if (best < 0) break;
+    merge(st, best);
+    const k = st.top[best];
+    st.z[k] = st.zt[k];
+    st.cl[k] = 4096;
+  }
+  for (let j = 0; j < st.ntop; j++) {
+    const k = st.top[j];
+    st.tip[k] = restOf(st, k);
+    st.vel[k] = 0;
+  }
+}
+
+// every node's line down the panel: a free bundle bends from its roots to its tip like a strand
+// loaded at the end, and a bundle's two halves run beside each other below its zip and part above it
+function lines(st) {
+  const { X, DZ, stack } = st;
+  const rate = (st.k4 * 131072) >> 12; // at 1 two turns down the whole length
+  for (let j = 0; j < st.ntop; j++) {
+    const k = st.top[j];
+    const r = rootOf(st, k);
+    const d = st.tip[k] - r;
+    const base = k * H;
+    for (let y = Y0; y <= Y1; y++) {
+      X[base + y] = r + ((d * BEAM[y]) >> 12);
+      DZ[base + y] = 0;
+    }
+    let sp = 0;
+    if (k >= st.n) stack[sp++] = k;
+    while (sp > 0) {
+      const p = stack[--sp];
+      const T = 4096 - st.z[p];
+      const inv = ((16777216 / T) | 0);
+      const dir = st.lvl[p] & 1 ? -1 : 1;
+      const rp = rootOf(st, p);
+      const mid = st.lo[p] + st.hi[p];
+      for (let side = 0; side < 2; side++) {
+        const c = side ? st.kb[p] : st.ka[p];
+        // where this half lies in the closed bundle, and where it was when they met
+        const pk = (((st.lo[c] + st.hi[c] - mid) * PITCH) >> 1);
+        const pp = pk + (((st.off[c] - pk) * (4096 - st.cl[p])) >> 12);
+        const dd = rootOf(st, c) - rp - pp;
+        const pb = p * H;
+        const cb = c * H;
+        for (let y = Y0; y <= Y1; y++) {
+          const t = TY[y];
+          let e;
+          let dz = 0;
+          if (t >= T) {
+            const th = dir * ((rate * (t - T)) >> 12);
+            e = (pp * cosQ(th)) >> 15;
+            dz = (pp * sinQ(th)) >> 15;
+          } else {
+            let u = (t * inv) >> 12;
+            if (u > 4096) u = 4096;
+            const u2 = (u * u) >> 12;
+            const s = (u2 * (12288 - 2 * u)) >> 12;
+            e = pp + ((dd * (4096 - s)) >> 12);
+          }
+          X[cb + y] = X[pb + y] + e;
+          DZ[cb + y] = DZ[pb + y] + dz;
+        }
+        if (c >= st.n) stack[sp++] = c;
+      }
+    }
+  }
+}
+
+function step(st) {
+  place(st);
+  const L = lec(st);
+  const wet = st.lev < (Y1 + 3) * 256;
+
+  if (st.phase === 0) {
+    if (st.cm < 272) st.cm++;
+    if (--st.timer <= 0) {
+      st.phase = 1;
+      // mostly the bath comes up over the tips and the lower locks; one time in three it climbs near the bar
+      st.goal = rndInt(st, 3) === 0 ? (12 + rndInt(st, 20)) * 256 : (58 + rndInt(st, 40)) * 256;
+      if (st.lev > H * 256) st.lev = H * 256 + 512;
+    }
+  } else if (st.phase === 1) {
+    st.lev -= RISE;
+    if (st.lev <= st.goal) {
+      st.lev = st.goal;
+      st.phase = 2;
+      st.timer = 40 + rndInt(st, 50);
+    }
+    // a bundle whose zipped length the liquid has covered lets go, the biggest first since they zip lowest
+    for (let j = 0; j < st.ntop; j++) {
+      const k = st.top[j];
+      if (k < st.n) continue;
+      const yz = Y0 + ((SPAN * (4096 - st.z[k])) >> 12);
+      if (yz * 256 >= st.lev) {
+        release(st, j);
+        j++;
+      }
+    }
+  } else if (st.phase === 2) {
+    if (--st.timer <= 0) st.phase = 3;
+  } else {
+    st.lev += DRAIN;
+    if (st.lev > H * 256 + 512) {
+      st.phase = 0;
+      st.timer = 330 + rndInt(st, 300);
+      st.cm = 224;
+      // the strands never hang twice the same: each one's tip shifts a little while it soaks
+      for (let i = 0; i < st.n; i++) st.jt[i] = rndInt(st, 241) - 120;
+    }
+  }
+
+  // zipping, once the bath is below the tips: the closest pair against its reach, one at a time;
+  // and when dry, a bundle too wide for its stiffness lets go
+  if ((st.phase === 0 || st.phase === 3) && !wet && ++st.mg >= MERGE_EVERY) {
+    st.mg = 0;
+    const reach = (L * st.cm) >> 8;
+    let best = -1;
+    let bv = 0;
+    for (let j = 0; j + 1 < st.ntop; j++) {
+      const v = pull(st, st.top[j], st.top[j + 1], reach);
+      if (v < bv) {
+        bv = v;
+        best = j;
+      }
+    }
+    if (best >= 0) merge(st, best);
+    else if (st.phase === 0) {
+      for (let j = 0; j < st.ntop; j++) {
+        const k = st.top[j];
+        if (k < st.n) continue;
+        if (pull(st, st.ka[k], st.kb[k], (L * 320) >> 8) > 0) {
+          release(st, j);
+          break;
+        }
+      }
+    }
+  }
+
+  // free tips swing to rest on a spring and sway, more while they float
+  const amp = wet ? 640 : 300;
+  for (let j = 0; j < st.ntop; j++) {
+    const k = st.top[j];
+    st.ph[k] = (st.ph[k] + 170 + (k % 7) * 23) & 65535;
+    const target = restOf(st, k) + ((sinQ(st.ph[k]) * amp) >> 15);
+    st.vel[k] += (((target - st.tip[k]) * KS) >> 8) - ((st.vel[k] * KD) >> 8);
+    st.tip[k] += st.vel[k];
+  }
+  // bundles close and zip up to where their stiffness lets them
+  for (let k = st.n; k < NODES; k++) {
+    if (!st.used[k]) continue;
+    st.zt[k] = zipTarget(st, k, L);
+    st.z[k] += ((st.zt[k] - st.z[k]) * 24) >> 8;
+    st.cl[k] += ((4096 - st.cl[k]) * 40) >> 8;
+    if (st.cl[k] > 4090) st.cl[k] = 4096;
+  }
+  lines(st);
+}
+
+function readKnobs(st, kv) {
+  st.k1 = Math.max(-4096, Math.min(4096, Math.floor(kv[0] * 4096)));
+  const s = Math.max(0, Math.min(16384, Math.floor(kv[1] * 4096)));
+  st.k3 = Math.max(-4096, Math.min(4096, Math.floor(kv[2] * 4096)));
+  st.k4 = Math.max(0, Math.min(4096, Math.floor(kv[3] * 4096)));
+  return 8 + ((s * 7 + 2048) >> 12);
+}
+
+export function update(dt, input, params) {
+  if (!params.st) params.st = newState();
+  const st = params.st;
+  const n = readKnobs(st, (input && input.knobValues) || [0, 2, 0, 0.06]);
+  let us = Math.round(dt * 1e6);
+  if (us > 100000) us = 100000;
+  if (!st.init) {
+    st.init = true;
+    st.n = n;
+    init(st);
+    for (let k = 0; k < WARM; k++) step(st);
+  } else if (n !== st.n) {
+    recount(st, n);
+    lines(st);
+  }
+  st.tacc += us;
+  while (st.tacc >= TICK) {
+    st.tacc -= TICK;
+    step(st);
+  }
+}
+
+export function draw(display, params) {
+  if (!params.st || !params.st.init) update(0, null, params);
+  const st = params.st;
+  const { ACC, X, DZ } = st;
+  ACC.fill(0);
+  const n = st.n;
+  const ly = st.lev >> 8;
+  // the bar
+  const bx0 = (st.root[0] >> 8) - 2;
+  const bx1 = (st.root[n - 1] >> 8) + 2;
+  for (let y = 0; y < Y0; y++)
+    for (let x = bx0 < 0 ? 0 : bx0; x <= bx1 && x < W; x++) {
+      const p = (y * W + x) * 3;
+      ACC[p] = 46;
+      ACC[p + 1] = 52;
+      ACC[p + 2] = 70;
+    }
+  // the bath, a dim blue body under a bright surface
+  for (let y = ly < 0 ? 0 : ly; y < H; y++) {
+    const edge = y === ly;
+    for (let x = 0; x < W; x++) {
+      const p = (y * W + x) * 3;
+      ACC[p] += edge ? 40 : 6;
+      ACC[p + 1] += edge ? 120 : 26;
+      ACC[p + 2] += edge ? 160 : 52;
+    }
+  }
+  // the strands
+  for (let i = 0; i < n; i++) {
+    const cp = (i * (NPAL - 1) * 4096) / (n - 1) | 0;
+    const ci = cp >> 12;
+    const cf = cp & 4095;
+    const c0 = ci * 3;
+    const c1 = ci < NPAL - 1 ? c0 + 3 : c0;
+    const cr = PAL[c0] + (((PAL[c1] - PAL[c0]) * cf) >> 12);
+    const cg = PAL[c0 + 1] + (((PAL[c1 + 1] - PAL[c0 + 1]) * cf) >> 12);
+    const cb = PAL[c0 + 2] + (((PAL[c1 + 2] - PAL[c0 + 2]) * cf) >> 12);
+    const base = i * H;
+    for (let y = Y0; y <= Y1; y++) {
+      const x = X[base + y];
+      let sh = 256 + (DZ[base + y] >> 4);
+      sh = sh < 150 ? 150 : sh > 320 ? 320 : sh;
+      let k = (LUM[y] * sh) >> 8;
+      if (y >= ly) k = (k * 160) >> 8;
+      const x0 = x - HWS;
+      const x1 = x + HWS;
+      const row = y * W;
+      for (let px = x0 >> 8; px <= x1 >> 8; px++) {
+        if (px < 0 || px >= W) continue;
+        const l = px << 8;
+        const cov = (x1 < l + 256 ? x1 : l + 256) - (x0 > l ? x0 : l);
+        if (cov <= 0) continue;
+        const a = k * cov;
+        const p = (row + px) * 3;
+        ACC[p] += (cr * a) >> 16;
+        ACC[p + 1] += (cg * a) >> 16;
+        ACC[p + 2] += (cb * a) >> 16;
+      }
+    }
+    // its tip, a small glow paled towards white
+    const tx = X[base + Y1];
+    const gr = (cr + 255) >> 1;
+    const gg = (cg + 255) >> 1;
+    const gb = (cb + 255) >> 1;
+    const tk = Y1 >= ly ? 110 : 170;
+    for (let yy = Y1 - 3; yy <= Y1 + 3; yy++) {
+      if (yy < 0 || yy >= H) continue;
+      const dy = (yy - Y1) * 16;
+      for (let xx = (tx >> 8) - 3; xx <= (tx >> 8) + 3; xx++) {
+        if (xx < 0 || xx >= W) continue;
+        const dx = (xx * 256 + 128 - tx) >> 4;
+        const d2 = (dx * dx + dy * dy) >> 4;
+        if (d2 >= 192) continue;
+        const g = (GL[d2] * tk) >> 8;
+        const p = (yy * W + xx) * 3;
+        ACC[p] += (gr * g) >> 8;
+        ACC[p + 1] += (gg * g) >> 8;
+        ACC[p + 2] += (gb * g) >> 8;
+      }
+    }
+  }
+  for (let y = 0; y < H; y++) {
+    const row = y * W;
+    for (let x = 0; x < W; x++) {
+      const p = (row + x) * 3;
+      const r = ACC[p];
+      const g = ACC[p + 1];
+      const b = ACC[p + 2];
+      display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
+    }
+  }
+}
