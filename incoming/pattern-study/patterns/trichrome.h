@@ -1,0 +1,449 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Pattern: Trichrome
+// Author:  patternflow-lab
+// Lineage: Harris shutter (Robert S. Harris, Kodak), three exposures through red, green and blue filters on one frame
+// Twin:    incoming/pattern-study/patterns/trichrome.js (the JavaScript is the source of truth)
+//
+// The device's copy of Trichrome, in the form Pattern Lab's C++ export writes:
+// one namespace with NAME, KNOB_LABELS, setup(), update() and draw(). Paste it
+// into Pattern Lab's To hardware and Apply, or build it with
+// firmware/toolchain/port_preset.py and build_module.py into a .pfm.
+//
+// Cost. Everything is integers, and every table is built from integer
+// arithmetic or rounded to Q14, so this copy and the JavaScript build the same
+// ones. Each piece remembers its last four moves, so its pose at any moment
+// in the last second is an eased step through them. A frame takes every
+// piece's pose at three moments and stamps the arc three times, once into
+// each colour channel: only over the box round nine points along the arc, an
+// LED costing one rotation (four multiplies), one wedge test and one squared
+// distance, with an integer square root only on the one-LED soft edge. The
+// three channel buffers come from PFMem. No libm call runs after setup(), and
+// nothing is allocated after it.
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
+#include "src/core_encoders.h"
+#include "src/core_canvas.h"
+#include "src/core_params.h"
+#include "src/core_math.h"
+#include "src/core_mem.h"
+
+namespace Trichrome {
+const char* NAME = "Trichrome";
+const char* const KNOB_LABELS[4] = {"Restless", "Lag", "Turn", "Curl"};
+constexpr bool ABSOLUTE_READY = true;
+
+constexpr int FRAME_W = 64;
+constexpr int FRAME_H = 128;
+constexpr int W = FRAME_W;
+constexpr int H = FRAME_H;
+constexpr int N = 9;     // pieces
+constexpr int HIST = 4;  // moves each piece remembers
+
+// sizes in 1/16 LED: half the arc's length and half its thickness
+static const int32_t LEN[N] = {368, 304, 240, 208, 176, 144, 128, 96, 80};
+static const int32_t RAD[N] = {29, 35, 42, 26, 48, 32, 54, 38, 26};
+
+// knobs, opening where the Lab opens them
+float restlessK = 0.0f;
+float lagK = 2.0f;
+float turnK = 0.0f;
+float curlK = 0.06f;
+
+static int16_t SIN[1024];  // Q14, 1024 steps a turn
+static int32_t EXP[257];   // 256 * 4^(-(i - 128) / 64)
+
+static uint32_t clk = 0;
+static int32_t pX[N], pY[N], pA[N];
+static uint32_t m0[N * HIST];
+static int32_t mD[N * HIST], mA[N * HIST], mDA[N * HIST], mX[N * HIST], mY[N * HIST], mDX[N * HIST], mDY[N * HIST];
+static uint8_t mOrb[N * HIST];
+static uint8_t mN[N];
+static uint32_t nextT[N];
+static uint32_t gustT = 0;
+static uint32_t w1 = 0, w2 = 0;
+static bool warm = false;
+static bool ready = false;
+static int32_t k1V = 0, lagV = 140000, k3V = 0, k4V = 246;
+
+static uint8_t* RB = nullptr;  // from PFMem: the three channels
+static uint8_t* GB = nullptr;
+static uint8_t* BB = nullptr;
+
+static int32_t isqrt(uint32_t v) {
+  if (v == 0) return 0;
+  uint32_t r = 0;
+  uint32_t b = 1u << ((31 - __builtin_clz(v)) & ~1);
+  while (b != 0) {
+    if (v >= r + b) {
+      v -= r + b;
+      r = (r >> 1) + b;
+    } else
+      r >>= 1;
+    b >>= 2;
+  }
+  return (int32_t)r;
+}
+
+static inline uint32_t rnd32() { return esp_random(); }
+// a draw in lo..hi: rndSmall for spans up to 65536, rndBig for spans of microseconds (to 4096 us)
+static inline int32_t rndSmall(int32_t lo, int32_t hi) {
+  return lo + (int32_t)(((rnd32() >> 16) * (uint32_t)(hi - lo)) >> 16);
+}
+static inline int32_t rndBig(int32_t lo, int32_t hi) {
+  return lo + (int32_t)(((rnd32() >> 16) * ((uint32_t)(hi - lo) >> 12)) >> 4);
+}
+
+static int32_t PX = 0, PY = 0, PA = 0;  // the pose stateAt() leaves
+
+// piece i's centre (1/16 LED) and angle (1/65536 turn) at time t (us, wrapping)
+static void stateAt(int i, uint32_t t) {
+  int32_t x = pX[i];
+  int32_t y = pY[i];
+  int32_t a = pA[i];
+  const int n = mN[i];
+  for (int h = 0; h < n; h++) {
+    const int k = i * HIST + h;
+    const int32_t dt = (int32_t)(t - m0[k]);
+    if (dt < 0) break;
+    const int32_t dur = mD[k];
+    int32_t e = 4096;
+    if (dt < dur) {
+      const int32_t u = (dt << 8) / (dur >> 4);  // Q12
+      e = (((u * u) >> 12) * (12288 - 2 * u)) >> 12;
+    }
+    a = mA[k] + ((mDA[k] * e) >> 12);
+    if (mOrb[k]) {
+      // the whole set turns half a turn about the panel's centre
+      const int32_t ph = (mDA[k] * e) >> 18;  // the same half turn, in 1/1024 turn
+      const int32_t c = SIN[(ph + 256) & 1023];
+      const int32_t s = SIN[ph & 1023];
+      const int32_t rx = mX[k] - W * 8;
+      const int32_t ry = mY[k] - H * 8;
+      x = W * 8 + ((rx * c - ry * s) >> 14);
+      y = H * 8 + ((rx * s + ry * c) >> 14);
+    } else {
+      x = mX[k] + ((mDX[k] * e) >> 12);
+      y = mY[k] + ((mDY[k] * e) >> 12);
+    }
+  }
+  PX = x;
+  PY = y;
+  PA = a;
+}
+
+// where piece j will stand once its moves are done
+static void endOf(int j, int32_t& ox, int32_t& oy) {
+  const int n = mN[j];
+  if (n == 0) {
+    ox = pX[j];
+    oy = pY[j];
+    return;
+  }
+  const int k = j * HIST + n - 1;
+  if (mOrb[k]) {
+    ox = W * 16 - mX[k];
+    oy = H * 16 - mY[k];
+  } else {
+    ox = mX[k] + mDX[k];
+    oy = mY[k] + mDY[k];
+  }
+}
+
+// a spot for piece i, the farthest of three from the pieces before `upto`
+static void place(int i, int upto, int32_t& ox, int32_t& oy) {
+  int32_t bx = 0, by = 0, bd = -1;
+  for (int c = 0; c < 3; c++) {
+    const int32_t x = rndSmall(160, 864);
+    const int32_t y = rndSmall(192, 1856);
+    int32_t d = 1 << 30;
+    for (int j = 0; j < upto; j++) {
+      if (j == i) continue;
+      int32_t jx, jy;
+      endOf(j, jx, jy);
+      const int32_t dx = (x - jx) >> 2;
+      const int32_t dy = (y - jy) >> 2;
+      const int32_t q = dx * dx + dy * dy;
+      if (q < d) d = q;
+    }
+    if (d > bd) {
+      bd = d;
+      bx = x;
+      by = y;
+    }
+  }
+  ox = bx;
+  oy = by;
+}
+
+static void pushMove(int i, uint32_t t0, int32_t dur, int32_t da, int32_t dx, int32_t dy, uint8_t orb) {
+  stateAt(i, t0);
+  const int32_t sx = PX, sy = PY, sa = PA;
+  int n = mN[i];
+  if (n == HIST) {
+    // the oldest move is long over: fold it into the base pose
+    const int k = i * HIST;
+    if (mOrb[k]) {
+      pX[i] = W * 16 - mX[k];
+      pY[i] = H * 16 - mY[k];
+    } else {
+      pX[i] = mX[k] + mDX[k];
+      pY[i] = mY[k] + mDY[k];
+    }
+    pA[i] = mA[k] + mDA[k];
+    for (int h = 0; h < HIST - 1; h++) {
+      const int a = k + h;
+      const int b = a + 1;
+      m0[a] = m0[b];
+      mD[a] = mD[b];
+      mA[a] = mA[b];
+      mDA[a] = mDA[b];
+      mX[a] = mX[b];
+      mY[a] = mY[b];
+      mDX[a] = mDX[b];
+      mDY[a] = mDY[b];
+      mOrb[a] = mOrb[b];
+    }
+    n = HIST - 1;
+  }
+  const int k = i * HIST + n;
+  m0[k] = t0;
+  mD[k] = dur;
+  mA[k] = sa;
+  mDA[k] = da;
+  mX[k] = sx;
+  mY[k] = sy;
+  mDX[k] = dx;
+  mDY[k] = dy;
+  mOrb[k] = orb;
+  mN[i] = (uint8_t)(n + 1);
+}
+
+static uint32_t busyUntil(int i) {
+  const int n = mN[i];
+  if (n == 0) return clk;
+  const int k = i * HIST + n - 1;
+  return m0[k] + (uint32_t)mD[k];
+}
+
+static void newState() {
+  clk = 0;
+  for (int i = 0; i < N; i++) mN[i] = 0;
+  for (int i = 0; i < N; i++) {
+    int32_t x, y;
+    place(i, i, x, y);
+    pX[i] = x;
+    pY[i] = y;
+    pA[i] = (int32_t)(rnd32() >> 16);
+    nextT[i] = (uint32_t)rndBig(0, 2000000);
+  }
+  gustT = 30000000u + (uint32_t)rndBig(0, 30000000);
+  w1 = 0;
+  w2 = 0;
+}
+
+static void step(int32_t us) {
+  clk += (uint32_t)us;
+  const uint32_t t = clk;
+  w1 += (uint32_t)us * 91u;  // a 47 s wave
+  w2 += (uint32_t)us * 52u;  // an 83 s wave
+  const int32_t weather = ((SIN[w1 >> 22] * 18) >> 14) + ((SIN[w2 >> 22] * 12) >> 14);
+  const int32_t wT = (4096 + k3V) >> 1;  // the share of a move that turns, Q12
+  const int32_t wS = 4096 - wT;
+  // a gust: the whole set swings half a turn about the centre together
+  if ((int32_t)(t - gustT) >= 0) {
+    const int32_t dir = (rnd32() & 1) ? 32768 : -32768;
+    for (int i = 0; i < N; i++) {
+      pushMove(i, t, 2600000, dir, 0, 0, 1);
+      nextT[i] = t + 2600000u + 2500000u + (uint32_t)rndBig(0, 2500000);
+    }
+    gustT = t + 40000000u + (uint32_t)rndBig(0, 50000000);
+    return;
+  }
+  for (int i = 0; i < N; i++) {
+    if ((int32_t)(t - nextT[i]) < 0) continue;
+    if ((int32_t)(t - busyUntil(i)) < 0) continue;
+    const int32_t dur = rndBig(700000, 2200000);
+    const uint32_t r = rnd32();
+    const int32_t turn = (8000 + (int32_t)(((r >> 16) * 40000u) >> 16)) * ((r & 1) ? 1 : -1);
+    int32_t tx, ty;
+    place(i, N, tx, ty);
+    stateAt(i, t);
+    const int32_t dx = ((tx - PX) * wS) >> 12;
+    const int32_t dy = ((ty - PY) * wS) >> 12;
+    const int32_t da = (turn * wT) >> 12;
+    pushMove(i, t, dur, da, dx, dy, 0);
+    int32_t ri = 128 + (k1V >> 6) + weather;  // 128 is "as long as drawn"
+    if (ri < 0) ri = 0;
+    if (ri > 256) ri = 256;
+    const int32_t rest = (rndBig(300000, 2600000) >> 8) * EXP[ri];
+    nextT[i] = t + (uint32_t)dur + (uint32_t)rest;
+  }
+}
+
+// stamp one piece at pose (x, y, a) into channel buffer buf
+static void stamp(uint8_t* buf, int32_t x, int32_t y, int32_t a, int32_t len, int32_t rad, int32_t curl) {
+  // alpha: half the arc's angle in Q12 radians, 0.35 to 2.8
+  const int32_t alpha = 1434 + ((curl * 10035) >> 12);
+  const int32_t rho = (len << 12) / alpha;  // circle radius, 1/16 LED
+  const int32_t ai = (alpha * 163) >> 12;   // in 1/1024 turn
+  const int32_t S = SIN[ai & 1023];
+  const int32_t C = SIN[(ai + 256) & 1023];
+  const int32_t cy = (((rho * S) >> 14) << 12) / alpha;  // centroid to circle centre
+  // the right end of the arc, relative to the circle centre
+  const int32_t ex = (rho * S) >> 14;
+  const int32_t ey = -((rho * C) >> 14);
+  const int32_t at = (a >> 6) & 1023;
+  const int32_t ca = SIN[(at + 256) & 1023];
+  const int32_t sa = SIN[at];
+  // the circle centre in panel coordinates (rotate (0, cy) by a)
+  const int32_t ccx = x - ((cy * sa) >> 14);
+  const int32_t ccy = y + ((cy * ca) >> 14);
+  // the box round nine points along the arc
+  int32_t bx0 = 1 << 20, bx1 = -(1 << 20), by0 = 1 << 20, by1 = -(1 << 20);
+  for (int j = 0; j <= 8; j++) {
+    const int32_t ph = (-ai + ((ai * j) >> 2)) & 1023;
+    const int32_t lx = (rho * SIN[ph]) >> 14;
+    const int32_t ly = -((rho * SIN[(ph + 256) & 1023]) >> 14);
+    const int32_t px = ccx + ((lx * ca - ly * sa) >> 14);
+    const int32_t py = ccy + ((lx * sa + ly * ca) >> 14);
+    if (px < bx0) bx0 = px;
+    if (px > bx1) bx1 = px;
+    if (py < by0) by0 = py;
+    if (py > by1) by1 = py;
+  }
+  const int32_t pad = rad + 24;
+  int32_t x0 = (bx0 - pad) >> 4;
+  int32_t x1 = (bx1 + pad) >> 4;
+  int32_t y0 = (by0 - pad) >> 4;
+  int32_t y1 = (by1 + pad) >> 4;
+  if (x0 < 0) x0 = 0;
+  if (y0 < 0) y0 = 0;
+  if (x1 > W - 1) x1 = W - 1;
+  if (y1 > H - 1) y1 = H - 1;
+  const int32_t rin = rho - rad - 8;
+  const int32_t rin2 = rin > 0 ? rin * rin : -1;
+  const int32_t rout2 = (rho + rad + 8) * (rho + rad + 8);
+  const int32_t fin = rho - rad + 8;
+  const int32_t fin2 = fin > 0 ? fin * fin : 0;
+  const int32_t fout2 = (rho + rad - 8) * (rho + rad - 8);
+  const int32_t cap2 = (rad + 8) * (rad + 8);
+  const int32_t capf2 = rad > 8 ? (rad - 8) * (rad - 8) : 0;
+  for (int32_t py = y0; py <= y1; py++) {
+    const int32_t dy = py * 16 + 8 - ccy;
+    uint8_t* row = buf + py * W;
+    for (int32_t px = x0; px <= x1; px++) {
+      const int32_t dx = px * 16 + 8 - ccx;
+      // into the piece's frame: circle centre at the origin, the arc's middle straight down
+      const int32_t qx = (dx * ca + dy * sa) >> 14;
+      const int32_t qy = (dy * ca - dx * sa) >> 14;
+      const int32_t ax = qx < 0 ? -qx : qx;
+      int32_t cov;
+      if (S * qy + C * ax <= 0) {
+        // within the arc's angle: the distance to the circle
+        const int32_t r2 = ax * ax + qy * qy;
+        if (r2 > rout2 || r2 < rin2) continue;
+        if (r2 >= fin2 && r2 <= fout2)
+          cov = 255;
+        else {
+          int32_t d = isqrt((uint32_t)r2) - rho;
+          if (d < 0) d = -d;
+          cov = (rad + 8 - d) << 4;
+        }
+      } else {
+        // past an end: the distance to the end
+        const int32_t ux = ax - ex;
+        const int32_t uy = qy - ey;
+        const int32_t d2 = ux * ux + uy * uy;
+        if (d2 > cap2) continue;
+        if (d2 <= capf2)
+          cov = 255;
+        else
+          cov = (rad + 8 - isqrt((uint32_t)d2)) << 4;
+      }
+      if (cov <= 0) continue;
+      if (cov > 255) cov = 255;
+      if (row[px] < cov) row[px] = (uint8_t)cov;
+    }
+  }
+}
+
+void setup() {
+  if (!RB) RB = (uint8_t*)PFMem::alloc((size_t)W * H * 3);
+  if (RB) {
+    GB = RB + W * H;
+    BB = GB + W * H;
+  }
+  for (int i = 0; i < 1024; i++) SIN[i] = (int16_t)PFMath::ifloor(sinf((float)i * (TWO_PI / 1024.0f)) * 16384.0f + 0.5f);
+  {
+    uint64_t up = 1ull << 24, dn = 1ull << 24;
+    EXP[128] = 256;
+    for (int i = 1; i <= 128; i++) {
+      up = (up * 67001ull) / 65536ull;  // times 4^(1/64) = 1.02190
+      dn = (dn * 65536ull) / 67001ull;
+      EXP[128 - i] = (int32_t)(up >> 16);
+      EXP[128 + i] = (int32_t)(dn >> 16);
+    }
+  }
+  restlessK = 0.0f;
+  lagK = 2.0f;
+  turnK = 0.0f;
+  curlK = 0.06f;
+  warm = false;
+  newState();
+  ready = true;
+}
+
+void update(float dt, const InputFrame& input) {
+  PFParams::apply(input, 0, &restlessK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 1, &lagK, 0.0f, 4.0f, 4.0f / 48.0f);
+  PFParams::apply(input, 2, &turnK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 3, &curlK, 0.0f, 1.0f, 1.0f / 48.0f);
+  if (!ready) return;
+  int32_t k1 = PFMath::ifloor(restlessK * 4096.0f);
+  int32_t k2 = PFMath::ifloor(lagK * 4096.0f);
+  int32_t k3 = PFMath::ifloor(turnK * 4096.0f);
+  int32_t k4 = PFMath::ifloor(curlK * 4096.0f);
+  k1V = k1 < -4096 ? -4096 : k1 > 4096 ? 4096 : k1;
+  k2 = k2 < 0 ? 0 : k2 > 16384 ? 16384 : k2;
+  const int32_t a2 = (k2 * 15000) >> 12;
+  lagV = ((k2 >> 4) * (40000 + a2)) >> 8;
+  k3V = k3 < -4096 ? -4096 : k3 > 4096 ? 4096 : k3;
+  k4V = k4 < 0 ? 0 : k4 > 4096 ? 4096 : k4;
+  int32_t us = (int32_t)(dt * 1000000.0f + 0.5f);
+  if (us > 50000) us = 50000;
+  if (!warm) {
+    warm = true;
+    for (int k = 0; k < 600; k++) step(33333);
+  }
+  step(us);
+}
+
+void draw() {
+  PFCanvas::setFrame(FRAME_W, FRAME_H);
+  if (!RB || !warm) {
+    PFCanvas::present();
+    return;
+  }
+  memset(RB, 0, (size_t)W * H * 3);
+  const uint32_t t = clk;
+  const uint32_t t1 = t - (uint32_t)lagV;
+  const uint32_t t2 = t - 2u * (uint32_t)lagV;
+  for (int i = 0; i < N; i++) {
+    stateAt(i, t);
+    stamp(RB, PX, PY, PA, LEN[i], RAD[i], k4V);
+    stateAt(i, t1);
+    stamp(GB, PX, PY, PA, LEN[i], RAD[i], k4V);
+    stateAt(i, t2);
+    stamp(BB, PX, PY, PA, LEN[i], RAD[i], k4V);
+  }
+  for (int y = 0; y < H; y++)
+    for (int x = 0; x < W; x++) {
+      const int p = y * W + x;
+      PFCanvas::setPixel(x, y, RB[p], GB[p], BB[p]);
+    }
+  PFCanvas::present();
+}
+}  // namespace Trichrome
