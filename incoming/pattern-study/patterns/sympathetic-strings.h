@@ -77,7 +77,7 @@ static uint8_t* OUT = nullptr;  // the finished frame
 
 static int32_t rl[NS], ri[NS], th[NS], yr[NS], hr[NS], dp[NS], dr[NS], env[NS], life[NS], len[NS];
 static int32_t re[NM], im[NM], fq[NM], ord[NM];
-static int32_t pluckT = 0, strumT = 0, sdir = 0, sat = 0, sleft = 0, scd = 0, restrT = 0;
+static int32_t pluckT = 0, strumT = 0, sdir = 0, sat = 0, sleft = 0, scd = 0, restrT = 0, cueT = 0;
 static uint32_t seed = 1;
 static int32_t tacc = 0;
 static bool inited = false;
@@ -207,6 +207,7 @@ static void initWorld() {
     life[i] = 0;
   }
   pluckT = 30;
+  cueT = WARM - 24;
   strumT = 900 + rndInt(1800);
   restrT = 1800 + rndInt(2400);
   sleft = 0;
@@ -247,6 +248,41 @@ static int32_t lengthOf(int i) {
   return base + ((base * ((sinQ(dp[i] >> 8) * 61) >> 15)) >> 12);
 }
 
+// the string with the most kin inside the bridge's window: the opening plucks it
+static int32_t kinned() {
+  const int32_t ns = countOf();
+  const int32_t t3 = (k3V + 4096) >> 1;
+  const int32_t win = lerp9(WIN, (k4V + 4096) >> 1);
+  int32_t best = 0;
+  int32_t top = -1;
+  for (int i = 0; i < ns; i++) {
+    if (env[i] < 128) continue;
+    const int32_t fi = 4194304 / len[i];
+    int32_t sc = 0;
+    for (int j = 0; j < ns; j++) {
+      if (j == i || env[j] < 128) continue;
+      const int32_t fj = 4194304 / len[j];
+      for (int n = 0; n < NH; n++) {
+        const int32_t wn = lerp9Col(PW, n, t3);
+        if (wn <= 0) continue;
+        for (int m = 0; m < NH; m++) {
+          const int32_t wm = lerp9Col(PW, m, t3);
+          if (wm <= 0) continue;
+          int32_t df = (n + 1) * fi - (m + 1) * fj;
+          if (df < 0) df = -df;
+          if (df >= win) continue;
+          sc += (((wn * wm) >> 12) * (4096 - (df * 4096) / win)) >> 12;
+        }
+      }
+    }
+    if (sc > top) {
+      top = sc;
+      best = i;
+    }
+  }
+  return best;
+}
+
 static void step() {
   const int32_t ns = countOf();
   if (--restrT <= 0) {
@@ -277,6 +313,7 @@ static void step() {
     pluckT = 72 + rndInt(168);
     pluck(rndInt(ns), 4096);
   }
+  if (cueT > 0 && --cueT == 0) pluck(kinned(), 4096);
   if (--strumT <= 0) {
     strumT = 1800 + rndInt(2400);
     sleft = 4 + rndInt(4);

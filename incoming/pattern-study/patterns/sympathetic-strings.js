@@ -176,6 +176,7 @@ function newState() {
     sat: 0,
     sleft: 0,
     scd: 0,
+    cue: 0,
     restr: 0,
     OUT: new Uint8Array(N * 3),
     k1: 0,
@@ -209,6 +210,7 @@ function init(st) {
     st.life[i] = 0;
   }
   st.pluck = 30;
+  st.cue = WARM - 24;
   st.strum = 900 + rndInt(st, 1800);
   st.restr = 1800 + rndInt(st, 2400);
   st.sleft = 0;
@@ -264,6 +266,42 @@ function lengthOf(st, i) {
   return base + ((base * ((sinQ(st.dp[i] >> 8) * 61) >> 15)) >> 12);
 }
 
+// the string with the most kin inside the bridge's window, partial against partial and weighed as the bridge weighs
+// them: the opening plucks it, so the first seconds show one string answering another
+function kinned(st) {
+  const ns = count(st);
+  const t3 = (st.k3 + 4096) >> 1;
+  const win = lerp9(WIN, (st.k4 + 4096) >> 1);
+  let best = 0;
+  let top = -1;
+  for (let i = 0; i < ns; i++) {
+    if (st.env[i] < 128) continue;
+    const fi = Math.floor(4194304 / st.len[i]);
+    let sc = 0;
+    for (let j = 0; j < ns; j++) {
+      if (j === i || st.env[j] < 128) continue;
+      const fj = Math.floor(4194304 / st.len[j]);
+      for (let n = 0; n < NH; n++) {
+        const wn = lerp9Col(PW, n, t3);
+        if (wn <= 0) continue;
+        for (let m = 0; m < NH; m++) {
+          const wm = lerp9Col(PW, m, t3);
+          if (wm <= 0) continue;
+          let df = (n + 1) * fi - (m + 1) * fj;
+          if (df < 0) df = -df;
+          if (df >= win) continue;
+          sc += (((wn * wm) >> 12) * (4096 - Math.floor((df * 4096) / win))) >> 12;
+        }
+      }
+    }
+    if (sc > top) {
+      top = sc;
+      best = i;
+    }
+  }
+  return best;
+}
+
 function step(st) {
   const ns = count(st);
   // the slow life of the strings: now and then one is taken down and another hung in its place
@@ -296,6 +334,8 @@ function step(st) {
     st.pluck = 72 + rndInt(st, 168);
     pluck(st, rndInt(st, ns), 4096);
   }
+  // and the opening's own, 0.4 s before the first frame
+  if (st.cue > 0 && --st.cue === 0) pluck(st, kinned(st), 4096);
   if (--st.strum <= 0) {
     st.strum = 1800 + rndInt(st, 2400);
     st.sleft = 4 + rndInt(st, 4);
