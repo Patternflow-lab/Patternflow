@@ -38,7 +38,7 @@ const PALE = [246, 236, 212, 250, 230, 146, 246, 198, 196, 196, 220, 248, 200, 2
 const NPALE = 7;
 // dyes as what they let through, out of 256: turmeric, madder, indigo, soga brown, leaf, rose, teal, logwood
 // prettier-ignore
-const DYE = [255, 204, 86, 240, 102, 84, 82, 122, 222, 188, 130, 80, 132, 204, 118, 248, 146, 178, 92, 184, 196, 168, 104, 190];
+const DYE = [250, 190, 60, 214, 82, 70, 60, 92, 176, 164, 106, 60, 112, 182, 100, 236, 128, 158, 70, 162, 172, 132, 70, 152];
 const NDYE = 8;
 // a light dye to start on after bleach, and four that sit well on each dye
 const FIRST = [0, 4, 5, 6, 1];
@@ -108,6 +108,8 @@ function newState() {
     // a large field waxed whole at one level of the set: none, a diagonal half, a band, a medallion, a frame
     ft: 1,
     flip: 0,
+    ox: 0,
+    oy: 0,
     fa: 0,
     fy: 64,
     fh: 16,
@@ -161,6 +163,8 @@ function newSet(st) {
   st.turn = rndInt(st, 2) ? 1 : -1;
   const ox = rndInt(st, c);
   const oy = rndInt(st, c);
+  st.ox = ox;
+  st.oy = oy;
   const half = c >> 1;
   let n = 0;
   for (let j = -1; j * c - half <= H + c; j++) {
@@ -242,23 +246,78 @@ function inside(st, dx, dy, r16) {
   return d2 << 12 <= lim;
 }
 
+function radius16(st, k, level) {
+  // level L of B + 1 reaches (2L + 1) / (4B + 6) of the cell, in 16ths of an LED
+  return Math.floor((st.cell * (2 * level + 1) * st.pj[k]) / ((4 * st.baths + 6) * 16));
+}
+
+function waxAt(st, p) {
+  if (st.WX[p]) return;
+  st.WX[p] = 255;
+  st.CK[p] = 0;
+}
+
 function stamp(st, k) {
   const x0 = st.px[k];
   const y0 = st.py[k];
-  // the radius of this level, in 16ths: level L of B + 1 reaches (2L + 1) / (4B + 6) of the cell
-  const r16 = Math.floor((st.cell * (2 * st.level + 1) * st.pj[k]) / ((4 * st.baths + 6) * 16));
-  const rr = (r16 >> 4) + 3;
+  const r16 = radius16(st, k, st.level);
+  let solid = r16;
+  if (st.k1 < 0 && st.level >= 2) {
+    // toward -1 the new ring is a ring of dots instead of a whole disc
+    const rp = radius16(st, k, st.level - 1);
+    solid = rp + (((r16 - rp) * (4096 + st.k1)) >> 12);
+    const rd = ((((r16 - rp) * -st.k1) >> 12) * 9) >> 4;
+    if (rd >= 10) {
+      const rc = r16 - rd;
+      let nd = Math.floor((rc * 5) / (rd * 2));
+      if (nd < 5) nd = 5;
+      if (nd > 24) nd = 24;
+      const ph = (k * 1187 + st.level * 640) & 4095;
+      const rd2 = rd * rd;
+      const rp1 = (rd >> 4) + 1;
+      for (let i = 0; i < nd; i++) {
+        const a = Math.floor((i * 4096) / nd) + ph;
+        const cx = x0 * 16 + ((rc * cos12(a)) >> 15);
+        const cy = y0 * 16 + ((rc * sin12(a)) >> 15);
+        const bx = cx >> 4;
+        const by = cy >> 4;
+        for (let y = by - rp1; y <= by + rp1; y++) {
+          if (y < 0 || y >= H) continue;
+          const dy = y * 16 - cy;
+          for (let x = bx - rp1; x <= bx + rp1; x++) {
+            if (x < 0 || x >= W) continue;
+            const dx = x * 16 - cx;
+            if (dx * dx + dy * dy <= rd2) waxAt(st, y * W + x);
+          }
+        }
+      }
+    }
+  }
+  const rr = (solid >> 4) + 3;
   for (let y = y0 - rr; y <= y0 + rr; y++) {
     if (y < 0 || y >= H) continue;
     for (let x = x0 - rr; x <= x0 + rr; x++) {
       if (x < 0 || x >= W) continue;
       const p = y * W + x;
       if (st.WX[p]) continue;
-      if (inside(st, x - x0, y - y0, r16)) {
-        st.WX[p] = 255;
-        st.CK[p] = 0;
-      }
+      if (inside(st, x - x0, y - y0, solid)) waxAt(st, p);
     }
+  }
+}
+
+// toward 1 the last wax of a set also draws bands along the lattice's diagonals, joining the motifs
+function bands(st, y) {
+  const w = 1 + ((st.k1 * 8) >> 12);
+  const c2 = st.cell * 2;
+  const row = y * W;
+  const yy = 2 * (y - st.oy);
+  for (let x = 0; x < W; x++) {
+    const xx = x - st.ox + c2 * 8;
+    let a = (xx - yy + c2 * 64) % c2;
+    let b = (xx + yy + c2 * 64) % c2;
+    if (a > c2 - a) a = c2 - a;
+    if (b > c2 - b) b = c2 - b;
+    if (a < w || b < w) waxAt(st, row + x);
   }
 }
 
@@ -395,7 +454,11 @@ function step(st) {
       if (st.pt >= STAMP) {
         st.pt = 0;
         stamp(st, st.stamped++);
+        st.sweep = 0;
       }
+    } else if (st.k1 > 0 && st.level === st.baths + 1 && st.sweep < H) {
+      for (let r = 0; r < 4 && st.sweep < H; r++) bands(st, st.sweep++);
+      st.pt = 0;
     } else if (st.pt >= 14) {
       st.pt = 0;
       startCracks(st);
@@ -555,9 +618,9 @@ function render(st) {
       r = (r * l) >> 8;
       g = (g * l) >> 8;
       b = (b * l) >> 8;
-      r = (r * 216) >> 8;
-      g = (g * 216) >> 8;
-      b = (b * 216) >> 8;
+      r = (r * 236) >> 8;
+      g = (g * 236) >> 8;
+      b = (b * 236) >> 8;
       OUT[q] = r > 255 ? 255 : r;
       OUT[q + 1] = g > 255 ? 255 : g;
       OUT[q + 2] = b > 255 ? 255 : b;
