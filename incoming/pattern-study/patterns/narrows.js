@@ -213,7 +213,7 @@ function burst(st, i) {
   st.fy[k] = st.y[i] >> 10;
   st.fa[k] = 0;
   const r8 = st.r[i] >> 4;
-  st.fe[k] = Math.min(640, (r8 * r8) >> 13);
+  st.fe[k] = Math.min(1280, (r8 * r8) >> 12);
 }
 
 function step(st, us) {
@@ -450,12 +450,10 @@ export function draw(display, params) {
   // floods: a ring of released light running out from each hole
   for (let f = 0; f < 4; f++) {
     const age = st.fa[f];
-    if (age >= 2500000) continue;
-    const front = (age * 10) >> 14; // 1/16 block: 10 blocks a second
-    const fade = 256 - ((age * 256) / 2500000 | 0);
+    if (age >= 2000000) continue;
+    const front = (age * 201) >> 20; // 1/16 block: 12 blocks a second
+    const fade = 256 - ((age * 256) / 2000000 | 0);
     const amp = (st.fe[f] * ((fade * fade) >> 8)) >> 8;
-    const inner = front - 48;
-    const in2 = inner >= 0 ? (inner + 1) * (inner + 1) : 0;
     const out2 = (front + 48) * (front + 48);
     for (let by = 0; by < BH; by++) {
       const dy = by - st.fy[f];
@@ -464,12 +462,14 @@ export function draw(display, params) {
         const dx = bx - st.fx[f];
         const q = dx * dx + dy * dy;
         const d2 = q << 8;
-        if (d2 >= out2 || d2 < in2) continue;
-        const dist = DQ[q];
-        let k = dist - front;
-        if (k < 0) k = -k;
-        if (k >= 48) continue;
-        IB[by * BW + bx] += (amp * RINGT[k]) >> 8;
+        if (d2 >= out2) continue;
+        const k = DQ[q] - front;
+        let w = 40; // what the ring leaves behind it
+        if (k > -48) {
+          w = RINGT[k < 0 ? -k : k];
+          if (k < 0 && w < 40) w = 40;
+        }
+        IB[by * BW + bx] += (amp * w) >> 8;
       }
     }
   }

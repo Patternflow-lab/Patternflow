@@ -173,8 +173,8 @@ static void burst(int i) {
   fY[k] = dY[i] >> 10;
   fA[k] = 0;
   const int32_t r8 = dR[i] >> 4;
-  const int32_t e = (r8 * r8) >> 13;
-  fE[k] = e < 640 ? e : 640;
+  const int32_t e = (r8 * r8) >> 12;
+  fE[k] = e < 1280 ? e : 1280;
 }
 
 static void step(int32_t us) {
@@ -457,12 +457,10 @@ void draw() {
   // floods: a ring of released light running out from each hole
   for (int f = 0; f < 4; f++) {
     const int32_t age = fA[f];
-    if (age >= 2500000) continue;
-    const int32_t front = (age * 10) >> 14;
-    const int32_t fade = 256 - (age * 256) / 2500000;
+    if (age >= 2000000) continue;
+    const int32_t front = (age * 201) >> 20;
+    const int32_t fade = 256 - (age * 256) / 2000000;
     const int32_t amp = (fE[f] * ((fade * fade) >> 8)) >> 8;
-    const int32_t inner = front - 48;
-    const int32_t in2 = inner >= 0 ? (inner + 1) * (inner + 1) : 0;
     const int32_t out2 = (front + 48) * (front + 48);
     for (int by = 0; by < BH; by++) {
       const int32_t dy = by - fY[f];
@@ -471,11 +469,14 @@ void draw() {
         const int32_t dx = bx - fX[f];
         const int32_t q = dx * dx + dy * dy;
         const int32_t d2 = q << 8;
-        if (d2 >= out2 || d2 < in2) continue;
-        int32_t k = (int32_t)DQ[q] - front;
-        if (k < 0) k = -k;
-        if (k >= 48) continue;
-        IB[by * BW + bx] += (amp * RINGT[k]) >> 8;
+        if (d2 >= out2) continue;
+        const int32_t k = (int32_t)DQ[q] - front;
+        int32_t w = 40;  // what the ring leaves behind it
+        if (k > -48) {
+          w = RINGT[k < 0 ? -k : k];
+          if (k < 0 && w < 40) w = 40;
+        }
+        IB[by * BW + bx] += (amp * w) >> 8;
       }
     }
   }
