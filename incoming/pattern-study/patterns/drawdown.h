@@ -402,7 +402,9 @@ static void step(int32_t us) {
   const int32_t xq = xh >> 6;
   const int32_t k3 = k3V;
   const int32_t B = k3 <= 0 ? 77 + (((k3 + 4096) * 230) >> 12) : 307 + ((k3 * 1229) >> 12);
-  const int32_t qf = ((((DMAX * drain) >> 12)) * (us >> 4)) / 62500;
+  // a wider outlet lets the sand out faster (Beverloo), from 0.7 to 1.6 of the full drain
+  const int32_t out = k3 <= 0 ? 2867 + (((k3 + 4096) * 1229) >> 12) : 4096 + ((k3 * 2458) >> 12);
+  const int32_t qf = (((((DMAX * drain) >> 12) * out) >> 12) * (us >> 4)) / 62500;
   if (qf > 0 && PT) {
     if (xq != tabX || B != tabB) {
       buildTable(xq << 6, B);

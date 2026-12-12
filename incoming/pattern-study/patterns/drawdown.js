@@ -400,7 +400,9 @@ function step(st, us) {
   const xq = xh >> 6;
   const k3 = st.k3;
   const B = k3 <= 0 ? 77 + (((k3 + 4096) * 230) >> 12) : 307 + ((k3 * 1229) >> 12);
-  const qf = Math.floor((((DMAX * st.drain) >> 12) * (us >> 4)) / 62500);
+  // a wider outlet lets the sand out faster (Beverloo), from 0.7 to 1.6 of the full drain
+  const out = k3 <= 0 ? 2867 + (((k3 + 4096) * 1229) >> 12) : 4096 + ((k3 * 2458) >> 12);
+  const qf = Math.floor(((((DMAX * st.drain) >> 12) * out) >> 12) * (us >> 4) / 62500);
   if (qf > 0) {
     if (xq !== st.tabX || B !== st.tabB) {
       buildTable(st, xq << 6, B);
