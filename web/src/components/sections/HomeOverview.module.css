@@ -241,7 +241,7 @@
    portrait post (all three were taken 3 by 4), and it links to the build's
    pin. The words are the small size, as a post's caption is.
 
-   In a column under 440px (a phone, a desktop window under about 1180px)
+   In a column under 520px (a phone, a desktop window under about 1330px)
    the three stand one under another. On a phone the photo runs from one
    edge of the screen to the other, as the film and the wall do (below):
    390 by 488px at 390. It was 129 by 172px, two fifths of the column, with
@@ -249,12 +249,13 @@
    size of one of the wall's: SimonePDA's words ran seven lines beside it
    and four under. Those three are the page's best photos of a lit panel
    and of a case someone made, and they stood smaller than any picture over
-   them. The section is 2,8xx px on a 390px phone, where it was 1,512.
+   them. The section is 2,806px on a 390px phone, where it was 1,512.
 
-   From 440px (a tablet's 560px column, a 1440px window's 577px) the words
+   From 520px (a tablet's 560px column, a 1440px window's 577px) the words
    stand beside the photo, and the photo takes half the column: 276 by
-   346px at 1440, where it was a third, 184 by 246. The longest words,
-   SimonePDA's, end above its foot.
+   346px at 1440, where it was a third, 184 by 246. Under 520px half is too
+   narrow for the words: in a 1180px window's 442px column SimonePDA's ran
+   80px past the foot of a 209px photo.
 
    Each post stands --pf-home-item under its block's words, the room
    between two items of a section. The next block's title is a section's
@@ -283,7 +284,7 @@
   background: var(--cream-2);
 }
 
-@container (min-width: 440px) {
+@container (min-width: 520px) {
   .post {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     grid-template-rows: auto 1fr;

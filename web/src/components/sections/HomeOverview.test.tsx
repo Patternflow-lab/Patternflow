@@ -539,7 +539,7 @@ describe('HomeOverview', () => {
       expect([...post.children].map((k) => k.tagName)).toEqual(['FIGCAPTION', 'A', 'BLOCKQUOTE']);
       expect(post.children[0].textContent).toMatch(/Built in /);
     }
-    // One column under 440px: the header, the photo, the words. The photo
+    // One column under 520px: the header, the photo, the words. The photo
     // is 4 by 5, Instagram's portrait post, and on a phone it runs from one
     // edge of the screen to the other, as the wall over it does.
     expect(css).toMatch(/\.post\s*\{[^}]*grid-template-areas: 'meta' 'photo' 'text';/);
@@ -547,10 +547,11 @@ describe('HomeOverview', () => {
     expect(css).toMatch(
       /@media \(max-width: 599px\)\s*\{\s*\.photoWall\s*\{\s*margin: 0 -24px;\s*\}\s*\.postPhoto\s*\{\s*margin: 0 -24px;\s*\}/,
     );
-    // From 440px the photo takes half the column, and the header and the
-    // words stand beside it. It was a third, 184px at 1440.
+    // From 520px the photo takes half the column, and the header and the
+    // words stand beside it. It was a third, 184px at 1440. In a 442px
+    // column half was 209px, and SimonePDA's words ran 80px past its foot.
     const wide = containerRule(css, '.post {')!;
-    expect(wide.min).toBe(440);
+    expect(wide.min).toBe(520);
     expect(wide.body).toMatch(
       /\.post\s*\{[^}]*grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1fr\);[^}]*grid-template-areas: 'photo meta' 'photo text';/,
     );

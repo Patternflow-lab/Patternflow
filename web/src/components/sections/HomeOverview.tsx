@@ -458,7 +458,7 @@ export default function HomeOverview() {
                 <p className={styles.blockBody}>{item.body}</p>
                 {/* A post as Instagram lays one out: who and where, the
                     build, then their words. The photo is the screen's width
-                    on a phone and half the column from a 440px column, so
+                    on a phone and half the column from a 520px column, so
                     the sizes follow the column (HomeOverview.module.css). */}
                 <figure className={styles.post}>
                   <figcaption className={styles.postMeta}>
@@ -471,7 +471,7 @@ export default function HomeOverview() {
                         src={image.src}
                         alt={image.alt}
                         fill
-                        sizes="(max-width: 599px) 100vw, (max-width: 900px) 270px, (max-width: 1180px) 440px, 410px"
+                        sizes="(max-width: 599px) 100vw, (max-width: 900px) 270px, (max-width: 1340px) 520px, 410px"
                         className={styles.photoImg}
                       />
                     </TabLink>
