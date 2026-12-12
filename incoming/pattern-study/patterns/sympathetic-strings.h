@@ -19,6 +19,8 @@
 // the colour of each channel, and a few LEDs across the spindle from a profile
 // arcsine table. setup() builds the sine, sine-squared, pitch-class, width,
 // light and arcsine tables from integer series and loops; no libm call runs after it.
+// Once, 0.4 s before the first frame, the opening scores every string's kin,
+// at most 22 by 21 strings by 36 partial pairs.
 // The frame (24 KB) is allocated once in setup().
 
 #pragma once
