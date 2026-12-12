@@ -82,6 +82,7 @@ static uint8_t TONE[1024];
 static uint8_t PALR[256], PALG[256], PALB[256];
 static int16_t TW[513], TWL[513], TWU[513];
 static int16_t GL[129];
+static int16_t RT[257];
 static uint8_t FR[256], FG[256], FB[256];
 // from PFMem
 static int16_t* SP = nullptr;   // the pulse after any distance, Q12
@@ -332,6 +333,7 @@ static void buildTables() {
     TWU[i] = (int16_t)smooth(-115, 40, m);
   }
   for (int i = 0; i <= 128; i++) GL[i] = (int16_t)(ex(i * 8) >> 7);
+  for (int i = 0; i <= 256; i++) RT[i] = (int16_t)isqrt(i << 8);
   tabled = true;
 }
 
@@ -386,6 +388,7 @@ static uint32_t et0[NE];
 static int act[NE];
 static int nact = 0;
 static int ccx[NC], ccy[NC], ccz[NC], cop[NC], chot[NC], ccr[NC], civ[NC];
+static int cph[NC], cwa[NC];
 static int cx0[2 * NC], cx1[2 * NC], cy0[2 * NC], cy1[2 * NC];
 static uint8_t shon[NC];
 static int shx[NC], shy[NC], shz[NC];
@@ -801,7 +804,9 @@ static void layOut(int e) {
 }
 
 // an umbrella cloud: a cap on the shell 4 LEDs up, centred over its vent
-static void setCap(int c, int cx, int cy, int cz, int rho, int op, int hot) {
+static void setCap(int c, int cx, int cy, int cz, int rho, int op, int hot, int ph, int wa) {
+  cph[c] = ph;
+  cwa[c] = wa;
   ccx[c] = cx;
   ccy[c] = cy;
   ccz[c] = cz;
@@ -1008,13 +1013,14 @@ static void advance(float dt) {
       const int rmax = egr[e] ? 7000 + ((un * 7000) >> 8) : 4500 + ((un * 4000) >> 8);
       const int rho = rmax - ((rmax * ex((age * 4194) >> 16)) >> 15);
       const int hot = age < 9000 ? ((9000 - age) * 256) / 9000 : 0;
-      setCap(e, cx, cy, cz, rho, op, hot);
+      // gravity waves run out across the canopy, one every three seconds
+      setCap(e, cx, cy, cz, rho, op, hot, ((age % 3000) * 5592) >> 6, 84);
     }
   }
   // the plume that stands over a restless vent
   for (int v = 0; v < NV; v++) {
     const int lv = (un * vac[v]) >> 8;
-    if (lv > 24) setCap(NE + v, vx[v], vy[v], vz[v], (lv * 14000) >> 8, 240, lv >> 1);
+    if (lv > 24) setCap(NE + v, vx[v], vy[v], vz[v], (lv * 14000) >> 8, 240, lv >> 1, 0, 0);
   }
   // sulphur haze from the vents thickens the veil as unrest grows
   tau += (un * un * 80) >> 8;
@@ -1253,18 +1259,33 @@ void draw() {
             }
           }
           if (q <= 0) continue;
-          int a = (q * civ[e]) >> 8;
+          int a = (q * civ[e]) >> 7;
           a = a > 256 ? 256 : a;
           a = (a * op) >> 8;
           int li = (((ux * lx + uy * ly + nzu * lz) >> 14) >> 6) + 256;
           li = li < 0 ? 0 : li > 512 ? 512 : li;
           const int lu = TWU[li];
-          int cr2 = (lu * 620) >> 8;
-          int cg2 = (lu * 590) >> 8;
-          int cb2 = (lu * 540) >> 8;
+          // the canopy: gravity waves running out from the middle, a dome over the vent and a
+          // thicker front
+          int sp = (q * civ[e]) >> 10;
+          sp = sp > 256 ? 256 : sp;
+          const int rr = RT[256 - sp];
+          int f = 256;
+          if (cwa[e] > 0) f += (SIN[((rr * 1536 - cph[e]) >> 8) & 1023] * cwa[e]) >> 14;
+          if (rr > 176) {
+            const int fr = 48 - (rr > 224 ? rr - 224 : 224 - rr);
+            if (fr > 0) f += fr * 2;
+          }
+          const int lf = (lu * f) >> 8;
+          // ash in the middle, white where it has spread and frozen
+          const int wt = rr < 64 ? 0 : rr > 192 ? 128 : rr - 64;
+          int cr2 = (lf * (560 + ((wt * 80) >> 7))) >> 8;
+          int cg2 = (lf * (490 + ((wt * 120) >> 7))) >> 8;
+          int cb2 = (lf * (400 + ((wt * 170) >> 7))) >> 8;
           const int ht = chot[e];
           if (ht > 0) {
-            const int hot = (ht * (256 - lu)) >> 8;
+            // the vent lights it from below, most in the middle
+            const int hot = (((ht * (256 - lu)) >> 8) * (320 - rr)) >> 8;
             cr2 += (hot * 520) >> 8;
             cg2 += (hot * 190) >> 8;
             cb2 += (hot * 50) >> 8;

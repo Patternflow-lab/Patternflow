@@ -293,6 +293,9 @@ for (let i = 0; i <= 512; i++) {
 // a vent's glow by squared distance in 1/16 LED, a Gaussian a LED wide (Q8)
 const GL = new Int32Array(129);
 for (let i = 0; i <= 128; i++) GL[i] = ex(i * 8) >> 7;
+// across an umbrella: the distance from its middle over its radius (Q8) by how deep inside the rim
+const RT = new Int32Array(257);
+for (let i = 0; i <= 256; i++) RT[i] = isqrt(i << 8);
 
 function hash2(i, j, s) {
   let h = (Math.imul(i, 374761393) + Math.imul(j, 668265263) + Math.imul(s, 1274126177)) | 0;
@@ -409,6 +412,8 @@ function newState() {
     ccz: new Int32Array(NC),
     cop: new Int32Array(NC),
     chot: new Int32Array(NC),
+    cph: new Int32Array(NC), // where the canopy's waves have got to, and how strong they are
+    cwa: new Int32Array(NC),
     ccr: new Int32Array(NC),
     civ: new Int32Array(NC),
     cx0: new Int32Array(2 * NC),
@@ -895,13 +900,14 @@ export function update(dt, input, params) {
       const rmax = st.egr[e] ? 7000 + ((un * 7000) >> 8) : 4500 + ((un * 4000) >> 8);
       const rho = rmax - ((rmax * ex((age * 4194) >> 16)) >> 15);
       const hot = age < 9000 ? Math.trunc(((9000 - age) * 256) / 9000) : 0;
-      setCap(st, e, cx, cy, cz, rho, op, hot);
+      // gravity waves run out across the canopy, one every three seconds
+      setCap(st, e, cx, cy, cz, rho, op, hot, ((age % 3000) * 5592) >> 6, 84);
     }
   }
   // the plume that stands over a restless vent
   for (let v = 0; v < NV; v++) {
     const lv = (un * st.vac[v]) >> 8;
-    if (lv > 24) setCap(st, NE + v, st.vx[v], st.vy[v], st.vz[v], (lv * 14000) >> 8, 240, lv >> 1);
+    if (lv > 24) setCap(st, NE + v, st.vx[v], st.vy[v], st.vz[v], (lv * 14000) >> 8, 240, lv >> 1, 0, 0);
   }
   // sulphur haze from the vents thickens the veil as unrest grows
   st.tau += (un * un * 80) >> 8;
@@ -972,7 +978,9 @@ function layOut(st, e) {
 }
 
 // an umbrella cloud: a cap on the shell 4 LEDs up, centred over its vent
-function setCap(st, c, cx, cy, cz, rho, op, hot) {
+function setCap(st, c, cx, cy, cz, rho, op, hot, ph, wa) {
+  st.cph[c] = ph;
+  st.cwa[c] = wa;
   st.ccx[c] = cx;
   st.ccy[c] = cy;
   st.ccz[c] = cz;
@@ -1245,18 +1253,33 @@ export function draw(display, params) {
             }
           }
           if (q <= 0) continue;
-          let a = (q * st.civ[e]) >> 8;
+          let a = (q * st.civ[e]) >> 7;
           a = a > 256 ? 256 : a;
           a = (a * op) >> 8;
           let li = (((ux * lx + uy * ly + nzu * lz) >> 14) >> 6) + 256;
           li = li < 0 ? 0 : li > 512 ? 512 : li;
           const lu = TWU[li];
-          let cr2 = (lu * 620) >> 8;
-          let cg2 = (lu * 590) >> 8;
-          let cb2 = (lu * 540) >> 8;
+          // the canopy: gravity waves running out from the middle, a dome over the vent and a
+          // thicker front
+          let sp = (q * st.civ[e]) >> 10;
+          sp = sp > 256 ? 256 : sp;
+          const rr = RT[256 - sp];
+          let f = 256;
+          if (st.cwa[e] > 0) f += (SIN[((rr * 1536 - st.cph[e]) >> 8) & 1023] * st.cwa[e]) >> 14;
+          if (rr > 176) {
+            const fr = 48 - (rr > 224 ? rr - 224 : 224 - rr);
+            if (fr > 0) f += fr * 2;
+          }
+          const lf = (lu * f) >> 8;
+          // ash in the middle, white where it has spread and frozen
+          const wt = rr < 64 ? 0 : rr > 192 ? 128 : rr - 64;
+          let cr2 = (lf * (560 + ((wt * 80) >> 7))) >> 8;
+          let cg2 = (lf * (490 + ((wt * 120) >> 7))) >> 8;
+          let cb2 = (lf * (400 + ((wt * 170) >> 7))) >> 8;
           const ht = st.chot[e];
           if (ht > 0) {
-            const hot = (ht * (256 - lu)) >> 8;
+            // the vent lights it from below, most in the middle
+            const hot = (((ht * (256 - lu)) >> 8) * (320 - rr)) >> 8;
             cr2 += (hot * 520) >> 8;
             cg2 += (hot * 190) >> 8;
             cb2 += (hot * 50) >> 8;
