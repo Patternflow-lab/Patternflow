@@ -34,7 +34,7 @@ const VMAX = 12743; // how far a walker veers on the way home at either end of V
 const BSPREAD = 3500; // each trip out is summed turned by its own error, about 5 degrees either way
 const NOISE = 2000; // and every step by a little more, about 3 degrees
 // a trail's strength out of 256 by what the walker is doing: out, home, searching, making for the glow
-const LVL = [84, 255, 170, 120];
+const LVL = [130, 255, 170, 120];
 // walker colours, red, green and blue out of 255: amber, cyan, rose, lime, violet, coral, gold, sky
 // prettier-ignore
 const PAL = [255, 170, 40, 40, 220, 255, 255, 70, 160, 150, 255, 60, 160, 110, 255, 255, 110, 80, 255, 220, 60, 90, 170, 255];

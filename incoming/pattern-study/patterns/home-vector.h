@@ -55,7 +55,7 @@ constexpr int32_t BSPREAD = 3500; // each trip out is summed turned by its own e
 constexpr int32_t NOISE = 2000;   // and every step by a little more, about 3 degrees
 
 // a trail's strength out of 256 by what the walker is doing: out, home, searching, making for the glow
-static const int32_t LVL[4] = {84, 255, 170, 120};
+static const int32_t LVL[4] = {130, 255, 170, 120};
 // walker colours, red, green and blue out of 255: amber, cyan, rose, lime, violet, coral, gold, sky
 static const int32_t PAL[24] = {255, 170, 40, 40, 220, 255, 255, 70, 160, 150, 255, 60, 160, 110, 255, 255, 110, 80, 255, 220, 60, 90, 170, 255};
 constexpr int NPAL = 8;
