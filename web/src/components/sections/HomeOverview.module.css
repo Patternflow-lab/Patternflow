@@ -149,16 +149,31 @@
 /* ── Photo wall ── */
 
 /* Three a row, as a profile's grid is on Instagram, in any column under
-   680px, and four from 680px up (12 divides by both). A photo is 118px on
-   a 360px phone, 128px at 390 (the wall runs past the gutter there,
-   below), 97px in a 901px window's 297px column, 184px in a tablet's 560px
-   column and 190px in a 1440px window's 577px one. Four a row from 440px
-   held them to 141px at 1440, under half the film over them; a 1920px
-   window's 826px column takes four of 203px. */
+   680px, and four from 680px up. A photo is 118px wide on a 360px phone,
+   128px at 390 (the wall runs past the gutter there, below), 97px in a
+   901px window's 297px column, 184px in a tablet's 560px column and 190px
+   in a 1440px window's 577px one. Four a row from 440px held them to 141px
+   at 1440, under half the film over them; a 1920px window's 826px column
+   takes four of 203px.
+
+   Each photo is 3 by 4, the shape a phone takes them in: of the 25 the
+   wall picks from on 12 December 2026, 13 are 3 by 4 (1500 by 2000, 1200
+   by 1600) and 7 are taller. So a build stands whole from its top edge to
+   its knobs. Square, the wall cut a quarter off a 3 by 4 photo, and on a
+   390px phone's first screen the tops of the upright panels and the knobs
+   under them were the part cut. Three columns show nine and four show
+   twelve: three rows either way, so the wall is as tall as the twelve
+   squares were, 519px at 390 and 767px at 1440, and the photos in it are a
+   third taller. The browser still picks twelve, and the last three wait
+   for a column with room for four. */
 .photoWall {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 3px;
+}
+
+.photoTile:nth-child(n + 10) {
+  display: none;
 }
 
 @container (min-width: 440px) {
@@ -170,6 +185,10 @@
 @container (min-width: 680px) {
   .photoWall {
     grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .photoTile:nth-child(n + 10) {
+    display: block;
   }
 }
 
@@ -192,7 +211,7 @@
   position: relative;
   display: block;
   width: 100%;
-  aspect-ratio: 1 / 1;
+  aspect-ratio: 3 / 4;
   overflow: hidden;
   background: var(--cream-2);
   text-decoration: none;
@@ -213,12 +232,14 @@
 }
 
 /* The caption is --pf-home-tight under the photos, as a title's text is
-   under it. It was 16px at both widths, of no rule. */
+   under it. It was 16px at both widths, of no rule. The link's two words
+   keep to one line: "Inside" ended a 1440px line and "tab." began the next. */
 .photoNote {
   margin: var(--pf-home-tight) 0 0;
   font-size: var(--pf-home-small);
   line-height: 1.55;
   color: var(--ink-muted);
+  text-wrap: pretty;
 }
 
 .inlineLink {
@@ -226,6 +247,7 @@
   text-decoration: underline;
   text-underline-offset: 3px;
   text-decoration-thickness: 1px;
+  white-space: nowrap;
 }
 
 .inlineLink:hover {

@@ -142,6 +142,28 @@ const LIT_PHOTOS: Record<string, number[]> = {
   'zeddi-australia': [0],
 };
 
+// The wall's photos that are wider than its 3 by 4 tiles, by how many tile
+// widths each is drawn across to fill the tile's height. The optimizer is
+// asked for that width: asked for the tile's own, it sent shooter's 3263 by
+// 1296 photo at a third of the width it is drawn at, and on a 360px phone
+// the panel in it was a blur.
+const WIDE_PHOTOS: Record<string, number> = {
+  '/builds/shooter/main.jpg': 3.36, // 3263 by 1296
+  '/builds/philill/table.jpg': 1.78, // 2000 by 1500
+  '/builds/mbchars/front.jpg': 1.34, // 2000 by 2000
+  '/builds/mbchars/angle.jpg': 1.34, // 2000 by 2000
+  '/builds/slowrush/clock.jpg': 1.19, // 1773 by 2000
+};
+
+// A third of the column, and a quarter of it from a 680px column (a 1645px
+// window): 190px at 1440, 204px at 1920 and 287px at 2560, where it said
+// 150px for every desktop window. Times WIDE_PHOTOS for a wide photo.
+function wallSizes(src: string): string {
+  const wide = WIDE_PHOTOS[src];
+  const width = (tile: string) => (wide ? `calc((${tile}) * ${wide})` : `calc(${tile})`);
+  return `(max-width: 900px) ${width('min(33vw, 190px)')}, (max-width: 1644px) ${width('16.6vw - 49px')}, ${width('12.5vw - 35px')}`;
+}
+
 function litPhotos(build: (typeof COMMUNITY_BUILDS)[number]) {
   const lit = LIT_PHOTOS[build.slug];
   return lit ? lit.map((i) => build.images![i]).filter(Boolean) : build.images!;
@@ -163,7 +185,8 @@ function pickRandomShots(count: number): BuildShot[] {
   });
 }
 
-// The wall is twelve builds picked at random, once per page load. The server
+// The wall is twelve builds picked at random, once per page load, and a
+// column of three a row shows the first nine (HomeOverview.module.css). The server
 // cannot pick for the browser without the two disagreeing, and it used to send
 // the twelve newest, which the browser swapped for its own twelve as soon as
 // it woke: a wall that changed under the reader's eye. Now the server sends
@@ -401,9 +424,9 @@ export default function HomeOverview() {
 
   return (
     <div className={styles.wrap}>
-      {/* Twelve of other people's builds, first under the hero: someone
-          from Instagram sees that people make these before reading a word
-          of why. On a phone the prose stood here, and the first screen
+      {/* Nine of other people's builds, first under the hero (twelve in a
+          column with room for four a row): someone from Instagram sees
+          that people make these before reading a word of why. On a phone the prose stood here, and the first screen
           ended on grey text; the wall began at 1,618px. Its line is the
           first thing the page says after the hero, so it is said in the
           display size and not the kickers' mono. */}
@@ -419,7 +442,7 @@ export default function HomeOverview() {
                     src={shot.src}
                     alt={shot.alt}
                     fill
-                    sizes="(max-width: 900px) min(33vw, 190px), 150px"
+                    sizes={wallSizes(shot.src)}
                     className={styles.photoImg}
                   />
                 </TabLink>
@@ -429,7 +452,7 @@ export default function HomeOverview() {
               ))}
         </div>
         <p className={styles.photoNote}>
-          Select a photo for the story behind it. Every build is on the map in the{' '}
+          Select a photo to see who built it. Every build is on the map in the{' '}
           <TabLink href="/inside" className={styles.inlineLink}>
             Inside tab
           </TabLink>
@@ -459,7 +482,13 @@ export default function HomeOverview() {
                 {/* A post as Instagram lays one out: who and where, the
                     build, then their words. The photo is the screen's width
                     on a phone and half the column from a 520px column, so
-                    the sizes follow the column (HomeOverview.module.css). */}
+                    the sizes follow the column (HomeOverview.module.css):
+                    276px at 1440, 401px at 1920. It said 410px for every
+                    window from 1340px, and a 1440px window fetched the
+                    640px file for a 276px photo. The phone's width is
+                    written calc(100vw): next/image reads a bare 100vw as the
+                    smallest width a photo is ever drawn at, and leaves every
+                    file under 640px out of the srcset. */}
                 <figure className={styles.post}>
                   <figcaption className={styles.postMeta}>
                     <span className={styles.postName}>{item.voice.author}</span>
@@ -471,7 +500,7 @@ export default function HomeOverview() {
                         src={image.src}
                         alt={image.alt}
                         fill
-                        sizes="(max-width: 599px) 100vw, (max-width: 900px) 270px, (max-width: 1340px) 520px, 410px"
+                        sizes="(max-width: 599px) calc(100vw), (max-width: 900px) 270px, (max-width: 1335px) 520px, calc(25vw - 80px)"
                         className={styles.photoImg}
                       />
                     </TabLink>
