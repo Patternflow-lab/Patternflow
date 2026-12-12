@@ -9,8 +9,8 @@ import HomeOverview from './HomeOverview';
 
 // The front page under the hero: a wall of other people's builds, the four
 // next steps, the maker's three blocks of prose with a builder's post under
-// each, the questions and the press. The browser picks the wall once and never swaps it
-// after a photo has shown.
+// each, the questions and the press. The server sends the wall's photos and
+// the browser keeps them: it never swaps one after it has shown.
 
 vi.mock('next/link', () => ({
   default: ({
@@ -247,27 +247,54 @@ describe('HomeOverview', () => {
     expect(wall.textContent).not.toMatch(/globe|on the left/i);
   });
 
-  it('sends empty tiles from the server and lets the browser pick the photos once', () => {
+  it('sends the wall’s photos from the server, and the browser wakes up to the same twelve', async () => {
+    // 12 December 2026: the server sent twelve empty tiles and the browser
+    // filled them once its scripts had woken. At a quarter of the CPU and
+    // 1.6 Mbps the tiles stood empty on a phone's first screen from 1.3 s,
+    // when the poster was drawn, to 7.4 s.
     const html = renderToString(<HomeOverview />);
+    const file = (img: Element) => new URL(img.getAttribute('src')!, 'http://x').searchParams.get('url')!;
     const doc = new DOMParser().parseFromString(html, 'text/html');
-    const wall = doc.querySelector('section[aria-label="Community builds"]')!;
-    expect(wall.querySelectorAll('img')).toHaveLength(0);
-    expect(wall.querySelectorAll('[aria-hidden="true"]')).toHaveLength(12);
+    const served = [...doc.querySelectorAll('section[aria-label="Community builds"] img')];
+    expect(served).toHaveLength(12);
+    expect(doc.querySelector('[data-shots]')!.getAttribute('data-shots')).toBe(served.map(file).join(' '));
+    // The first row is on a 390px phone's first screen, and loads with the page.
+    expect(served.map((img) => img.getAttribute('loading'))).toEqual([
+      ...Array(3).fill('eager'),
+      ...Array(9).fill('lazy'),
+    ]);
 
-    const first = render(<HomeOverview />);
+    // A browser opening that page: a freshly loaded module reads the twelve
+    // back and draws them where the server did, with nothing to repair.
+    vi.resetModules();
+    const { default: Fresh } = await import('./HomeOverview');
+    const { hydrateRoot } = await import('react-dom/client');
+    const { act } = await import('react');
+    const container = document.createElement('div');
+    container.innerHTML = html;
+    document.body.appendChild(container);
+    const repaired: unknown[] = [];
+    let root!: ReturnType<typeof hydrateRoot>;
+    await act(async () => {
+      root = hydrateRoot(container, <Fresh />, { onRecoverableError: (e) => repaired.push(e) });
+    });
+    expect(repaired).toEqual([]);
     const srcs = () =>
+      [...container.querySelectorAll('section[aria-label="Community builds"] img')].map(file);
+    expect(srcs()).toEqual(served.map(file));
+    await act(async () => root.render(<Fresh />));
+    expect(srcs()).toEqual(served.map(file));
+    await act(async () => root.unmount());
+    container.remove();
+
+    // Coming back to the front page in the same visit shows the same wall,
+    // and so does a front page drawn with no server HTML under it.
+    render(<Fresh />);
+    expect(
       within(section('Community builds'))
         .getAllByRole('img')
-        .map((img) => img.getAttribute('src'));
-    const picked = srcs();
-    expect(picked).toHaveLength(12);
-    first.rerender(<HomeOverview />);
-    expect(srcs()).toEqual(picked);
-    first.unmount();
-
-    // Coming back to the front page in the same visit shows the same wall.
-    render(<HomeOverview />);
-    expect(srcs()).toEqual(picked);
+        .map(file),
+    ).toEqual(served.map(file));
   });
 
   it('shows only other people’s builds on the wall', () => {
@@ -584,7 +611,7 @@ describe('HomeOverview', () => {
     // Twelve tiles still come, from the server and from the browser.
     const html = renderToString(<HomeOverview />);
     const doc = new DOMParser().parseFromString(html, 'text/html');
-    expect(doc.querySelectorAll('section[aria-label="Community builds"] [aria-hidden="true"]')).toHaveLength(12);
+    expect(doc.querySelectorAll('section[aria-label="Community builds"] a img')).toHaveLength(12);
   });
 
   it('asks the image optimizer for the width each photo is drawn at', async () => {

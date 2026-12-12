@@ -196,17 +196,43 @@ function pickRandomShots(count: number): BuildShot[] {
   });
 }
 
-// The wall is twelve builds picked at random, once per page load, and a
-// column of three a row shows the first nine (HomeOverview.module.css). The server
-// cannot pick for the browser without the two disagreeing, and it used to send
-// the twelve newest, which the browser swapped for its own twelve as soon as
-// it woke: a wall that changed under the reader's eye. Now the server sends
-// twelve empty tiles and the browser fills them once. The pick is kept for the
-// life of the page, so leaving the front and coming back shows the same wall.
+// The wall is twelve builds picked at random, and a column of three a row
+// shows the first nine (HomeOverview.module.css). The server picks them when
+// it draws the page, which for the front page is once per build of the site,
+// and sends them as photos in the HTML, with their sources written in the
+// wall's data-shots. The browser reads its twelve back from there, so the
+// wall it wakes up to is the one already on the screen. A front page opened
+// from another page of the site comes with no HTML of the server's, and
+// there the browser picks its own twelve. Either way the pick is kept for
+// the life of the page, so leaving the front and coming back shows the same
+// wall.
+//
+// The server sent twelve empty tiles until 12 December 2026, and the browser
+// filled them once its scripts had woken. With a phone's CPU at a quarter of
+// the speed and 1.6 Mbps, the throttle Lighthouse tests a phone with, the
+// poster was drawn at 1.3 s and the tiles stood empty under "Built by hand
+// in 14 countries" until 7.4 s; their first row was drawn at 8.8 s. Before
+// that the server sent the twelve newest, which the browser swapped for its
+// own twelve as soon as it woke: a wall that changed under the reader's eye.
 let pickedShots: BuildShot[] | null = null;
 const noSubscription = () => () => {};
-const clientShots = () => (pickedShots ??= pickRandomShots(SHOT_COUNT));
-const serverShots = () => null;
+const WALL_SHOTS = 'data-shots';
+
+function wallInPage(): BuildShot[] | null {
+  if (typeof document === 'undefined') return null;
+  const listed = document.querySelector(`[${WALL_SHOTS}]`)?.getAttribute(WALL_SHOTS);
+  if (!listed) return null;
+  const shots: BuildShot[] = [];
+  for (const src of listed.split(' ')) {
+    const build = COMMUNITY_BUILDS.find((b) => b.images!.some((image) => image.src === src));
+    const image = build?.images!.find((im) => im.src === src);
+    if (!build || !image) return null;
+    shots.push({ slug: build.slug, src, alt: image.alt });
+  }
+  return shots.length ? shots : null;
+}
+
+const wallShots = () => (pickedShots ??= wallInPage() ?? pickRandomShots(SHOT_COUNT));
 
 const QUOTED = new Set(POSTER_BLOCKS.map((block) => block.voice.slug));
 
@@ -445,7 +471,7 @@ const QUESTIONS: Question[] = [
 ];
 
 export default function HomeOverview() {
-  const shots = useSyncExternalStore(noSubscription, clientShots, serverShots);
+  const shots = useSyncExternalStore(noSubscription, wallShots, wallShots);
 
   return (
     <div className={styles.wrap}>
@@ -459,22 +485,21 @@ export default function HomeOverview() {
         <h2 className={`${styles.display} ${styles.displayHead}`}>
           Built by hand in {HAND_BUILT_COUNTRIES} countries
         </h2>
-        <div className={styles.photoWall}>
-          {shots
-            ? shots.map((shot) => (
-                <TabLink key={shot.slug} href={`/inside/${shot.slug}`} className={styles.photoTile}>
-                  <Image
-                    src={shot.src}
-                    alt={shot.alt}
-                    fill
-                    sizes={wallSizes(shot.src)}
-                    className={styles.photoImg}
-                  />
-                </TabLink>
-              ))
-            : Array.from({ length: SHOT_COUNT }, (_, i) => (
-                <span key={i} className={styles.photoTile} aria-hidden="true" />
-              ))}
+        {/* The first row is on a phone's first screen, so its three photos
+            load with the page and do not wait for the browser to lay it out. */}
+        <div className={styles.photoWall} data-shots={shots.map((shot) => shot.src).join(' ')}>
+          {shots.map((shot, i) => (
+            <TabLink key={shot.slug} href={`/inside/${shot.slug}`} className={styles.photoTile}>
+              <Image
+                src={shot.src}
+                alt={shot.alt}
+                fill
+                sizes={wallSizes(shot.src)}
+                loading={i < 3 ? 'eager' : 'lazy'}
+                className={styles.photoImg}
+              />
+            </TabLink>
+          ))}
         </div>
         <p className={styles.photoNote}>
           Select a photo to see who built it. Every build is on the map in the{' '}
