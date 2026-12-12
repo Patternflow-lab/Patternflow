@@ -62,10 +62,14 @@ describe('HomeOverview', () => {
     ]);
   });
 
-  it('says on the wall how many countries the builds come from, counted from the pins', () => {
+  it('counts the countries over the wall from the pins the globe counts, so the two agree', () => {
     render(<HomeOverview />);
     const wall = section('Community builds');
-    expect(wall.textContent).toContain(`Built by hand in ${countCountries(others)} countries`);
+    // GlobeViewer says "N Patternflows built by hand in M countries" over the
+    // desktop's globe, from every pin built by hand. The wall said 11 under
+    // a globe that said 14 when it counted only its own photos.
+    const handBuilt = builds.filter((b) => b.category === 'builds');
+    expect(wall.textContent).toContain(`Built by hand in ${countCountries(handBuilt)} countries`);
     // A phone has no globe on its left, so the note does not send anyone there.
     expect(wall.textContent).not.toMatch(/globe|on the left/i);
   });
@@ -110,6 +114,26 @@ describe('HomeOverview', () => {
       .getAllByRole('figure')
       .map((f) => f.querySelector('figcaption')!.textContent);
     expect(captions).toEqual(['saladmanUnited Kingdom', 'jofUSA', 'SimonePDAUAE']);
+  });
+
+  it('tells someone about to build what it takes, as the build guide does', () => {
+    const { container } = render(<HomeOverview />);
+    const how = [...container.querySelectorAll('details')].find(
+      (d) => d.querySelector('summary')!.textContent === 'How do I build one?',
+    )!;
+    // The guide's figures: ~2 weeks for the parts, ~10 h of printing on a
+    // 256 mm bed, ~1 h of soldering and assembly.
+    expect(how.textContent).toMatch(/\$100–\u2060200 and take about two weeks to arrive/);
+    expect(how.textContent).toMatch(/about ten hours on a 256\u00a0mm bed/);
+    expect(how.textContent).toMatch(/soldering and assembly take an hour or so/);
+  });
+
+  it('answers sound with the edition that has it', () => {
+    const { container } = render(<HomeOverview />);
+    const sound = [...container.querySelectorAll('details')].find(
+      (d) => d.querySelector('summary')!.textContent === 'Does it work with sound or MIDI?',
+    )!;
+    expect(sound.textContent).toMatch(/^Does it work with sound or MIDI\?Yes, with the Audio edition\./);
   });
 
   it('asks the questions someone from Instagram asks, in their order', () => {

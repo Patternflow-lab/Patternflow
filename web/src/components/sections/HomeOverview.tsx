@@ -66,9 +66,12 @@ const POSTER_BLOCKS: PosterBlock[] = [
 const COMMUNITY_BUILDS = builds.filter(
   (b) => b.category === 'builds' && b.maker !== 'Seunghun LEE' && b.images && b.images.length > 0,
 );
-// Counted from the same list the wall draws from, so the line over it moves
-// when a pin is added: 11 countries on 12 December 2026.
-const COMMUNITY_COUNTRIES = countCountries(COMMUNITY_BUILDS);
+// The line over the wall counts every pin built by hand, the set the globe
+// beside it on a desktop counts ("24 Patternflows built by hand in 14
+// countries", GlobeViewer). Counted from the wall's own photos it said 11
+// countries, under a globe that said 14. Counted from the pins, so it moves
+// when one is added: 14 on 12 December 2026.
+const HAND_BUILT_COUNTRIES = countCountries(builds.filter((b) => b.category === 'builds'));
 
 function pickRandomShots(count: number): BuildShot[] {
   const pool = [...COMMUNITY_BUILDS];
@@ -192,8 +195,9 @@ const away = { target: '_blank', rel: 'noopener noreferrer' } as const;
 
 // The questions someone from Instagram asks first, in that order: can I have
 // one, can I make one if I have never built anything, how, then patterns,
-// sound and where to ask. Every answer says what the site already says, and
-// links only where the site already links.
+// sound and where to ask. Every answer says what the site already says (the
+// times and the printer bed are the build guide's), and links only where the
+// site already links.
 const QUESTIONS: Question[] = [
   {
     q: 'Can I buy one?',
@@ -214,7 +218,7 @@ const QUESTIONS: Question[] = [
           >
             Crowd Supply
           </a>
-          , where it raised about $23,000. Have a look there if you are interested.
+          , where it raised about $23,000. Have a look there if you are curious.
         </p>
         <p>
           We still recommend building your own. It is quicker and cheaper that way, and more fun.
@@ -227,8 +231,9 @@ const QUESTIONS: Question[] = [
     a: (
       <p>
         Yes. You buy the parts and print the case, then solder the board yourself. Every joint is
-        through-hole and the board was stripped down on purpose, so it makes a good first hardware
-        project. Several people started that way, and said it was fun.
+        through-hole, so a basic soldering iron is enough, and the board was stripped down on
+        purpose. It makes a good first hardware project. Several people started with it, and said it
+        was fun.
       </p>
     ),
   },
@@ -241,9 +246,13 @@ const QUESTIONS: Question[] = [
           <a href="https://github.com/engmung/Patternflow" {...away} onClick={githubClick}>
             GitHub
           </a>
-          , build guide included. The <Link href="/guide/build">Guide</Link> on this site walks
+          , the build guide included. The <Link href="/guide/build">Guide</Link> on this site walks
           through the same build on a 3D Patternflow you can turn, and its simulation shows you the
-          device before you start. Expect about $100–&#8288;200 in parts and an hour or so of soldering.
+          device before you start.
+        </p>
+        <p>
+          The parts cost about $100–&#8288;200 and take about two weeks to arrive. The case prints in
+          about ten hours on a 256&nbsp;mm bed, and the soldering and assembly take an hour or so.
         </p>
         <p>
           Cases other people designed, each with its files, are in the{' '}
@@ -259,12 +268,12 @@ const QUESTIONS: Question[] = [
         <p>
           In <Link href="/pattern-lab">Pattern Lab</Link>. It helps you make a pattern with AI, so
           you do not need to write code. Publish it to <a href={communityHref()}>Community</a>{' '}
-          and any Patternflow in the world can play it.
+          and it plays on every Patternflow in the world.
         </p>
         <p>
-          You can turn the knobs before you have a device. The{' '}
-          <TabLink href="/pattern">Pattern tab</TabLink> is a virtual Patternflow in your browser,
-          with no account and no install.
+          You can start before you have a device. The{' '}
+          <TabLink href="/pattern">Pattern tab</TabLink> is a Patternflow in your browser with the
+          same four knobs, and it needs no account and no install.
         </p>
       </>
     ),
@@ -273,10 +282,11 @@ const QUESTIONS: Question[] = [
     q: 'Does it work with sound or MIDI?',
     a: (
       <p>
-        The default firmware keeps the device lean so it holds as many patterns as possible. From{' '}
-        <Link href="/editions">Editions</Link>, you can switch in one click to Audio (on-board
-        microphone, browser audio, MIDI over Wi-Fi, OSC) or Performance (MQTT, cue lists, weather,
-        clock). You can see each feature running on <Link href="/features">Features</Link>.
+        Yes, with the Audio edition. The default firmware leaves sound out, so the board keeps the
+        most room for patterns. Audio hears the room through a microphone soldered to the board, and
+        makes the panel a MIDI port in Ableton, Logic or Bitwig. You switch to it in one click from{' '}
+        <Link href="/editions">Editions</Link>, and back the same way.{' '}
+        <Link href="/features">Features</Link> shows each of them running.
       </p>
     ),
   },
@@ -324,7 +334,7 @@ export default function HomeOverview() {
       {/* Twelve of other people's builds */}
       <section className={styles.section} aria-label="Community builds">
         <div className={styles.sectionHead}>
-          <span className={styles.kicker}>Built by hand in {COMMUNITY_COUNTRIES} countries</span>
+          <span className={styles.kicker}>Built by hand in {HAND_BUILT_COUNTRIES} countries</span>
         </div>
         <div className={styles.photoWall}>
           {shots

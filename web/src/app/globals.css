@@ -188,16 +188,27 @@
        what it names; items in a section are --pf-home-item apart, a title
        sits --pf-home-tight over its text, and a row of a list (a step, a
        question) has --pf-home-row above and below. Four sizes of type:
-       title, lead, body, small. The phone's values are at 900px below. */
+       title, lead, body, small. The hero's line under the wordmark is set a
+       step over the title (32px at 1440, 22px on a phone), since it says what
+       Patternflow is: at the same size, or under it, a section's bold title
+       outranked it. The phone's values are at 900px below. */
     --pf-home-sec: 64px;
     --pf-home-head: 24px;
     --pf-home-item: 40px;
     --pf-home-tight: 12px;
     --pf-home-row: 20px;
-    --pf-home-title: 28px;
+    --pf-home-title: 24px;
     --pf-home-lead: 19px;
     --pf-home-body: 17px;
     --pf-home-small: 14.5px;
+  }
+  /* A desktop panel under about 550px (a window under 1180px) sets the
+     hero's line at 23 to 24.5px, so a section's title steps down to 22px
+     under it. */
+  @media (min-width: 901px) and (max-width: 1180px) {
+    :root {
+      --pf-home-title: 22px;
+    }
   }
   @media (max-width: 900px) {
     :root {
@@ -206,7 +217,7 @@
       --pf-home-item: 32px;
       --pf-home-tight: 10px;
       --pf-home-row: 18px;
-      --pf-home-title: 23px;
+      --pf-home-title: 20px;
       --pf-home-lead: 17px;
       --pf-home-body: 16px;
       --pf-home-small: 14px;
@@ -327,8 +338,12 @@
     font-family: var(--pretendard);
     font-weight: 700;
     font-size: 86px;
-    /* Sized so the mark and wordmark stay on one line cleanly across widths. */
-    font-size: min(86px, 14cqi);
+    /* The mark and the wordmark run 97% of the column, so they end where the
+       line under them and the video end, with 3% to spare for a fallback
+       font a little wider than Pretendard. At min(86px, 14cqi) they stopped
+       at 86% of it (497 of 577px at 1440, 295 of 342 on a phone) and at 64%
+       of a 1920px screen's 826px column. */
+    font-size: min(132px, 15.75cqi);
     line-height: 1;
     letter-spacing: -0.035em;
     margin: 0 0 20px;
@@ -349,12 +364,15 @@
     width: auto;
     color: var(--ink);
   }
+  /* A third of the wordmark (32px at 1440, 40px at most), and never under
+     23px, where a 360px column (a 1024px window) still keeps it to two
+     lines. At 28px it was four lines there. */
   .hero-copy .kicker {
     font-family: var(--pretendard);
-    font-size: 28px;
+    font-size: clamp(23px, 5.55cqi, 40px);
     font-weight: 400;
     color: var(--ink);
-    margin-bottom: 28px;
+    margin-bottom: var(--pf-home-head);
     letter-spacing: -0.015em;
     line-height: 1.24;
   }
@@ -418,8 +436,11 @@
       min-height: auto;
     }
 
-    .hero-copy h1 { font-size: min(48px, 14cqi); margin: 0 0 10px; }
-    .hero-copy .kicker { font-size: 20px; margin-bottom: 16px; text-wrap: balance; }
+    .hero-copy h1 { font-size: min(64px, 15.75cqi); margin: 0 0 10px; }
+    /* 22px, and less under a 344px column, where the first line would
+       otherwise break: 6.4cqi keeps "An open-source LED synthesizer." on
+       one line from a 280px screen up. */
+    .hero-copy .kicker { font-size: min(22px, 6.4cqi); text-wrap: balance; }
   }
 
   /* ───── Vertical Navigation Layout ───── */
@@ -735,7 +756,9 @@
      use, so the rule starts and ends where the text does. Its three license
      lines stand one under another at every width. Side by side they ran past
      a 689px panel and left the dot between the first two hanging at a line's
-     end. Other pages' footers keep the plain footer rule. */
+     end. Other pages' footers keep the plain footer rule. Its words are all
+     13px, and the series line is the 12px mono the builders' names use over
+     it. It had three sizes of its own, 13, 12.5 and 11.5. */
   footer {
     padding: 36px 56px 44px;
     font-size: 13px;
@@ -748,6 +771,8 @@
     padding: 36px 0 44px;
     border-top: 1px solid var(--rule);
   }
+  footer#origin .foot-meta { font-size: 13px; }
+  footer#origin .series { font-size: 12px; }
   footer .foot-row {
     display: flex;
     justify-content: space-between;
@@ -1992,6 +2017,12 @@
     .hero-top-links .instagram-link svg {
       width: 22px;
       height: 22px;
+    }
+    /* 44px wide as well as tall: at 22px and its 6px sides it was 34. The
+       mark stays on the column's right edge. */
+    .hero-top-links .instagram-link {
+      min-width: 44px;
+      justify-content: flex-end;
     }
     /* One gutter. A tab's panel had 22px of its own inside .deck-content's
        24px (40px inside it from 761px up), so Build, Pattern and Inside began
