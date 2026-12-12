@@ -125,12 +125,11 @@ function init(st) {
   st.pc = rndInt(NPAL);
   st.palT = 4200 + rndInt(4200);
   for (let i = 0; i < NMAX; i++) {
-    st.x[i] = (6 + rndInt(52)) << 16;
-    st.y[i] = (8 + rndInt(112)) << 16;
-    st.x1[i] = st.tx[i] = st.x[i];
-    st.y1[i] = st.ty[i] = st.y[i];
+    place(st, i, i);
+    st.x[i] = st.x1[i] = st.tx[i];
+    st.y[i] = st.y1[i] = st.ty[i];
     st.tt[i] = 120 + rndInt(480);
-    st.r[i] = 1152 + rndInt(1664); // 4.5 to 11 LEDs, Q8
+    st.r[i] = 1280 + rndInt(1920); // 5 to 12.5 LEDs, Q8
     st.lm[i] = 768 + rndInt(2304); // a bar reaches 3 to 12 LEDs either side of its middle
     st.hm[i] = 1843 + rndInt(942); // a hoop's hole is 0.45 to 0.68 of its radius, Q12
     st.re[i] = rndInt(4096);
@@ -179,6 +178,28 @@ function retarget(st, i) {
   }
 }
 
+// a new place to drift to: the best of three draws, the one farthest from where the others are heading
+function place(st, i, n) {
+  let best = -1;
+  for (let c = 0; c < 3; c++) {
+    const cx = 6 + rndInt(52);
+    const cy = 6 + rndInt(116);
+    let m = 1 << 30;
+    for (let j = 0; j < n; j++) {
+      if (j === i) continue;
+      const dx = cx - (st.tx[j] >> 16);
+      const dy = cy - (st.ty[j] >> 16);
+      const d = dx * dx + dy * dy;
+      if (d < m) m = d;
+    }
+    if (m > best) {
+      best = m;
+      st.tx[i] = cx << 16;
+      st.ty[i] = cy << 16;
+    }
+  }
+}
+
 function step(st) {
   if (--st.palT <= 0) {
     st.pc = (st.pc + 1 + rndInt(NPAL - 1)) % NPAL;
@@ -189,8 +210,7 @@ function step(st) {
   st.hb += (PAVG[st.pc * 3 + 2] * 10 + 26 * 256 - st.hb) >> 8;
   for (let i = 0; i < NMAX; i++) {
     if (--st.tt[i] <= 0) {
-      st.tx[i] = (6 + rndInt(52)) << 16;
-      st.ty[i] = (6 + rndInt(116)) << 16;
+      place(st, i, (1023 + ((st.k2 * 576) >> 12)) >> 8);
       st.tt[i] = 360 + rndInt(600);
     }
     st.x1[i] += (st.tx[i] - st.x1[i]) >> 7;

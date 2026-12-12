@@ -147,16 +147,36 @@ void setup() {
   acc = 0;
 }
 
+static void place(int i, int n) {
+  int32_t best = -1;
+  for (int c = 0; c < 3; c++) {
+    const int32_t cx = 6 + rndInt(52);
+    const int32_t cy = 6 + rndInt(116);
+    int32_t m = 1 << 30;
+    for (int j = 0; j < n; j++) {
+      if (j == i) continue;
+      const int32_t dx = cx - (stx[j] >> 16);
+      const int32_t dy = cy - (sty[j] >> 16);
+      const int32_t d = dx * dx + dy * dy;
+      if (d < m) m = d;
+    }
+    if (m > best) {
+      best = m;
+      stx[i] = cx << 16;
+      sty[i] = cy << 16;
+    }
+  }
+}
+
 static void initWorld() {
   pc = rndInt(NPAL);
   palT = 4200 + rndInt(4200);
   for (int i = 0; i < NMAX; i++) {
-    sx_[i] = (6 + rndInt(52)) << 16;
-    sy_[i] = (8 + rndInt(112)) << 16;
-    sx1[i] = stx[i] = sx_[i];
-    sy1[i] = sty[i] = sy_[i];
+    place(i, i);
+    sx_[i] = sx1[i] = stx[i];
+    sy_[i] = sy1[i] = sty[i];
     stt[i] = 120 + rndInt(480);
-    sr[i] = 1152 + rndInt(1664);
+    sr[i] = 1280 + rndInt(1920);
     slm[i] = 768 + rndInt(2304);
     shm[i] = 1843 + rndInt(942);
     sre[i] = rndInt(4096);
@@ -215,8 +235,7 @@ static void step() {
   hzb += (PAVG[pc * 3 + 2] * 10 + 26 * 256 - hzb) >> 8;
   for (int i = 0; i < NMAX; i++) {
     if (--stt[i] <= 0) {
-      stx[i] = (6 + rndInt(52)) << 16;
-      sty[i] = (6 + rndInt(116)) << 16;
+      place(i, (1023 + ((k2V * 576) >> 12)) >> 8);
       stt[i] = 360 + rndInt(600);
     }
     sx1[i] += (stx[i] - sx1[i]) >> 7;
