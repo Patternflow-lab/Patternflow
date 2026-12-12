@@ -900,5 +900,6 @@
   "vortexcrystal": { "label": "극을 두른 소용돌이 고리", "color": "#6fa8c9" },
   "hazelayer": { "label": "떨어진 안개 층", "color": "#7fa6e8" },
   "ringbirth": { "label": "부서진 위성이 감기는 고리", "color": "#d9c7a3" },
-  "lambwave": { "label": "행성을 도는 압력파", "color": "#7fe0a8" }
+  "lambwave": { "label": "행성을 도는 압력파", "color": "#7fe0a8" },
+  "icebelt": { "label": "적도를 두른 얼음띠", "color": "#9fd8ee" }
 }
