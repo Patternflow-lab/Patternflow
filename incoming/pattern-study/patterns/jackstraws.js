@@ -464,10 +464,11 @@ function init(st) {
   st.nt = lerp9(COUNT, (st.k3 + 4096) * 4) >> 12;
   st.liftT = 50;
   st.restT = 60;
-  // a handful to open on, thrown near the middle and landed
+  // a handful to open on, its middle within two LEDs of the panel's and splayed neither tight nor loose, landed
   startThrow(st, 0);
-  st.thX = (st.thX >> 1) + 4096;
-  st.thY = (st.thY >> 1) + 8192;
+  st.thX = 7680 + ((st.thX - 4096) >> 3);
+  st.thY = 15872 + ((st.thY - 16384) >> 3);
+  st.thS = 4;
   st.hx = st.thX;
   st.hy = st.thY;
   while (st.throwLeft > 0) {

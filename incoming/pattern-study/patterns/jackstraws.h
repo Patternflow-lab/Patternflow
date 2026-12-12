@@ -461,10 +461,11 @@ static void initWorld() {
   nt = lerp9(COUNT, (k3V + 4096) * 4) >> 12;
   liftT = 50;
   restT = 60;
-  // a handful to open on, thrown near the middle and landed
+  // a handful to open on, its middle within two LEDs of the panel's and splayed neither tight nor loose, landed
   startThrow(0);
-  thX = (thX >> 1) + 4096;
-  thY = (thY >> 1) + 8192;
+  thX = 7680 + ((thX - 4096) >> 3);
+  thY = 15872 + ((thY - 16384) >> 3);
+  thS = 4;
   hx = thX;
   hy = thY;
   while (throwLeft > 0) {
