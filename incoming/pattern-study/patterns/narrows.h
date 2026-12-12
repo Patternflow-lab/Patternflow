@@ -60,6 +60,12 @@ static uint16_t RIMT[RIMW + 1];
 static uint16_t EDGET[M4 + 1];
 static uint16_t RINGT[48];
 static uint8_t TONE[512 * 3];
+static uint16_t DQ[1536];
+static const int GOFF = 448;
+static uint16_t OPT[GOFF + M4 + 1];
+static uint16_t GT[GOFF + M4 + 1];
+static uint8_t BX0[W];
+static uint16_t FX[W];
 
 static int n = 0;
 static int32_t dX[MAXD], dY[MAXD], dR[MAXD], dG[MAXD], dS[MAXD];
@@ -77,9 +83,9 @@ static int32_t IB[BW * BH];
 static int32_t IR[BW];
 
 static int32_t isqrt(uint32_t v) {
+  if (v == 0) return 0;
   uint32_t r = 0;
-  uint32_t b = 1u << 30;
-  while (b > v) b >>= 2;
+  uint32_t b = 1u << ((31 - __builtin_clz(v)) & ~1);
   while (b != 0) {
     if (v >= r + b) {
       v -= r + b;
@@ -206,6 +212,7 @@ static void step(int32_t us) {
         if (dy > lim || dy < -lim) continue;
         const int32_t d2 = dx * dx + dy * dy;
         if (d2 >= lim * lim) continue;
+        if (stick == 0 && d2 >= rr * rr) continue;
         int32_t d = isqrt((uint32_t)d2);
         if (d == 0) d = 1;
         const int32_t ov = rr - d;
@@ -301,6 +308,17 @@ void setup() {
     const int32_t t = 256 - (k * k * 256) / (48 * 48);
     RINGT[k] = (uint16_t)((t * t) >> 8);
   }
+  for (int q = 0; q < 1536; q++) DQ[q] = (uint16_t)isqrt((uint32_t)q << 8);
+  for (int32_t sv = -GOFF; sv <= M4; sv++) {
+    const int32_t o = sv >= 8 ? EDGET[sv] : sv > -8 ? ((sv + 8) * EDGET[sv < 0 ? 0 : sv]) >> 4 : 0;
+    OPT[sv + GOFF] = (uint16_t)o;
+    GT[sv + GOFF] = (uint16_t)(o + (sv < 8 && sv > -RIMW ? RIMT[sv > 0 ? 0 : -sv] : 0));
+  }
+  for (int x = 0; x < W; x++) {
+    const int32_t u = 64 * x - 96;
+    BX0[x] = (uint8_t)(u < 0 ? 0 : (u >> 8) > BW - 2 ? BW - 2 : u >> 8);
+    FX[x] = (uint16_t)(u < 0 ? 0 : (u >> 8) > BW - 2 ? 255 : u & 255);
+  }
   {
     const int32_t K[3] = {150, 60, 20};
     for (int i = 0; i < 512; i++)
@@ -321,19 +339,19 @@ void setup() {
 
 void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 0, &holdK, -1.0f, 1.0f, 2.0f / 48.0f);
-  PFParams::apply(input, 1, &discsK, 1.0f, 4.0f, 3.0f / 48.0f);
+  PFParams::apply(input, 1, &discsK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &stickK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &orderK, 0.0f, 1.0f, 1.0f / 48.0f);
   int32_t k1 = PFMath::ifloor(holdK * 4096.0f);
-  int32_t k2 = PFMath::ifloor(discsK * 4096.0f);
   int32_t k3 = PFMath::ifloor(stickK * 4096.0f);
   int32_t k4 = PFMath::ifloor(orderK * 4096.0f);
   k1 = k1 < -4096 ? -4096 : k1 > 4096 ? 4096 : k1;
-  k2 = k2 < 4096 ? 4096 : k2 > 16384 ? 16384 : k2;
   k3 = k3 < -4096 ? -4096 : k3 > 4096 ? 4096 : k3;
   k4 = k4 < 0 ? 0 : k4 > 4096 ? 4096 : k4;
   holdV = 64 + (((k1 + 4096) * 704) >> 13);
-  target = 10 + ((k2 - 4096) * 54) / 12288;
+  int32_t k2 = PFMath::ifloor(discsK * 4096.0f);
+  k2 = k2 < 0 ? 0 : k2 > 16384 ? 16384 : k2;
+  target = 10 + (k2 * 9 + 2048) / 4096;
   const int32_t mean = isqrt((uint32_t)(199491584 / target));
   capV = ((mean * (9830 - ((k4 * 4506) >> 12))) >> 12) << 4;
   if (capV > CAP12) capV = CAP12;
@@ -376,13 +394,41 @@ void draw() {
       if (x0 < 0) x0 = 0;
       if (x1 > W - 1) x1 = W - 1;
       const int32_t dy2 = dy * dy;
-      int16_t* o = S + py * W + x0;
-      int32_t dx = x0 * 16 + 8 - cx;
-      for (int32_t px = x0; px <= x1; px++, o++, dx += 16) {
+      // deep inside the disc (3 LED in from its edge) nothing shows: fill it without measuring
+      int32_t xi0 = x1 + 1;
+      int32_t xi1 = x1;
+      if (r4 >= 80) {
+        const int32_t ri = r4 - 48;
+        const int32_t hi2 = ri * ri - dy2;
+        if (hi2 > 0) {
+          const int32_t hwi = SQ[hi2 >> 7];
+          xi0 = (cx - hwi + 7) >> 4;
+          xi1 = (cx + hwi - 8) >> 4;
+          if (xi0 < x0) xi0 = x0;
+          if (xi1 > x1) xi1 = x1;
+          if (xi1 < xi0) {
+            xi0 = x1 + 1;
+            xi1 = x1;
+          }
+        }
+      }
+      int16_t* row = S + py * W;
+      for (int32_t px = x0; px < xi0; px++) {
+        if (row[px] <= -40) continue;
+        const int32_t dx = px * 16 + 8 - cx;
         int32_t k = (dx * dx + dy2 + 64) >> 7;
         if (k > 2047) k = 2047;
         const int32_t s = (int32_t)SQ[k] - r4;
-        if (s < *o) *o = (int16_t)s;
+        if (s < row[px]) row[px] = (int16_t)s;
+      }
+      for (int32_t px = xi0; px <= xi1; px++) row[px] = -48;
+      for (int32_t px = xi1 + 1; px <= x1; px++) {
+        if (row[px] <= -40) continue;
+        const int32_t dx = px * 16 + 8 - cx;
+        int32_t k = (dx * dx + dy2 + 64) >> 7;
+        if (k > 2047) k = 2047;
+        const int32_t s = (int32_t)SQ[k] - r4;
+        if (s < row[px]) row[px] = (int16_t)s;
       }
     }
   }
@@ -391,11 +437,7 @@ void draw() {
   for (int y = 0; y < H; y++) {
     int32_t* row = OPEN + (y >> 2) * BW;
     const int16_t* sp = S + y * W;
-    for (int x = 0; x < W; x++) {
-      const int32_t s = sp[x];
-      if (s <= -8) continue;
-      row[x >> 2] += s >= 8 ? EDGET[s] : ((s + 8) * EDGET[s < 0 ? 0 : s]) >> 4;
-    }
+    for (int x = 0; x < W; x++) row[x >> 2] += OPT[sp[x] + GOFF];
   }
   // spread it over about eight LEDs: 1 4 6 4 1 across, then down
   for (int by = 0; by < BH; by++)
@@ -445,11 +487,13 @@ void draw() {
     const int32_t out2 = (front + 48) * (front + 48);
     for (int by = 0; by < BH; by++) {
       const int32_t dy = by - fY[f];
+      if (((dy * dy) << 8) >= out2) continue;
       for (int bx = 0; bx < BW; bx++) {
         const int32_t dx = bx - fX[f];
-        const int32_t d2 = (dx * dx + dy * dy) << 8;
+        const int32_t q = dx * dx + dy * dy;
+        const int32_t d2 = q << 8;
         if (d2 >= out2 || d2 < in2) continue;
-        int32_t k = isqrt((uint32_t)d2) - front;
+        int32_t k = (int32_t)DQ[q] - front;
         if (k < 0) k = -k;
         if (k >= 48) continue;
         IB[by * BW + bx] += (amp * RINGT[k]) >> 8;
@@ -471,30 +515,10 @@ void draw() {
     for (int bx = 0; bx < BW; bx++) IR[bx] = (IB[by0 * BW + bx] * (256 - fy) + IB[(by0 + 1) * BW + bx] * fy) >> 8;
     const int16_t* sp = S + y * W;
     for (int x = 0; x < W; x++) {
-      const int32_t u = 64 * x - 96;
-      int32_t bx0 = u >> 8;
-      int32_t fx = u & 255;
-      if (bx0 < 0) {
-        bx0 = 0;
-        fx = 0;
-      } else if (bx0 > BW - 2) {
-        bx0 = BW - 2;
-        fx = 255;
-      }
+      const int32_t bx0 = BX0[x];
+      const int32_t fx = FX[x];
       const int32_t I = (IR[bx0] * (256 - fx) + IR[bx0 + 1] * fx) >> 8;
-      const int32_t s = sp[x];
-      int32_t L;
-      if (s >= 8)
-        L = (I * EDGET[s]) >> 8;
-      else if (s > -8)
-        L = (I * (((s + 8) * EDGET[s < 0 ? 0 : s]) >> 4)) >> 8;
-      else
-        L = 0;
-      if (s < 8 && s > -RIMW) {
-        const int32_t k = s > 0 ? 0 : -s;
-        L += (I * RIMT[k]) >> 8;
-      }
-      int32_t idx = L >> 3;
+      int32_t idx = (I * (int32_t)GT[sp[x] + GOFF]) >> 11;
       if (idx > 511) idx = 511;
       PFCanvas::setPixel(x, y, TONE[idx * 3], TONE[idx * 3 + 1], TONE[idx * 3 + 2]);
     }

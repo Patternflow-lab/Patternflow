@@ -9,7 +9,7 @@
 // Round:   429
 // ===============================
 // @matrix 64x128
-// @knobs Hold=-1..1, Discs=1..4, Stick=-1..1, Order=0..1
+// @knobs Hold=-1..1, Discs=0..4, Stick=-1..1, Order=0..1
 //
 // Knob 1: Hold. How much squeeze the discs take before one gives way.
 // Knob 2: Discs. How many discs share the sheet.
@@ -61,11 +61,35 @@ for (let k = 0; k <= M4; k++) {
   EDGET[k] = 56 + ((((t * t) >> 8) * 584) >> 8);
 }
 
+// a block's distance in 1/16 block from its square in blocks, for the flood rings
+const DQ = new Uint16Array(1536);
+for (let q = 0; q < 1536; q++) DQ[q] = isqrt(q << 8);
+
 // the flood's ring across its front, by distance in 1/16 block, of 256
 const RINGT = new Uint16Array(48);
 for (let k = 0; k < 48; k++) {
   const t = 256 - ((k * k * 256) / (48 * 48) | 0);
   RINGT[k] = (t * t) >> 8;
+}
+
+// by the distance field s + GOFF: how much way out an LED gives the light (OPT), and how much
+// light it shows, the shore glow with the rim's catch inside the edge added (GT)
+const GOFF = 448;
+const OPT = new Uint16Array(GOFF + M4 + 1);
+const GT = new Uint16Array(GOFF + M4 + 1);
+for (let s = -GOFF; s <= M4; s++) {
+  const o = s >= 8 ? EDGET[s] : s > -8 ? ((s + 8) * EDGET[s < 0 ? 0 : s]) >> 4 : 0;
+  OPT[s + GOFF] = o;
+  GT[s + GOFF] = o + (s < 8 && s > -RIMW ? RIMT[s > 0 ? 0 : -s] : 0);
+}
+
+// each column's place between block centres
+const BX0 = new Uint8Array(W);
+const FX = new Uint16Array(W);
+for (let x = 0; x < W; x++) {
+  const u = 64 * x - 96;
+  BX0[x] = u < 0 ? 0 : u >> 8 > BW - 2 ? BW - 2 : u >> 8;
+  FX[x] = u < 0 ? 0 : u >> 8 > BW - 2 ? 255 : u & 255;
 }
 
 // light to colour: each channel L^2 / (L^2 + K^2), blue rising first and red last, so
@@ -228,6 +252,7 @@ function step(st, us) {
         if (dy > lim || dy < -lim) continue;
         const d2 = dx * dx + dy * dy;
         if (d2 >= lim * lim) continue;
+        if (stick === 0 && d2 >= rr * rr) continue;
         let d = isqrt(d2);
         if (d === 0) d = 1;
         const ov = rr - d;
@@ -323,11 +348,11 @@ export function update(dt, input, params) {
   const st = params.st;
   const kv = (input && input.knobValues) || [0, 2, 0, 0.06];
   const k1 = Math.max(-4096, Math.min(4096, Math.floor(kv[0] * 4096)));
-  const k2 = Math.max(4096, Math.min(16384, Math.floor(kv[1] * 4096)));
   const k3 = Math.max(-4096, Math.min(4096, Math.floor(kv[2] * 4096)));
   const k4 = Math.max(0, Math.min(4096, Math.floor(kv[3] * 4096)));
   st.hold = 64 + (((k1 + 4096) * 704) >> 13); // squeeze a disc takes, 1/4 LED to 3 LED of overlap
-  st.target = 10 + (((k2 - 4096) * 54) / 12288 | 0);
+  const k2 = Math.max(0, Math.min(16384, Math.floor(kv[1] * 4096)));
+  st.target = 10 + (((k2 * 9 + 2048) / 4096) | 0); // 10 to 46 discs, 28 at the opening
   // the mean radius that would fill the sheet at this count, and a cap past it, so the discs always jam
   const mean = isqrt((199491584 / st.target) | 0); // 1/256 LED, sqrt(0.83 of the sheet's 80 x 144 LED / pi n)
   st.cap = ((mean * (9830 - ((k4 * 4506) >> 12))) >> 12) << 4; // 2.4 of the mean at Order 0, 1.3 at 1
@@ -368,8 +393,31 @@ export function draw(display, params) {
       if (x0 < 0) x0 = 0;
       if (x1 > W - 1) x1 = W - 1;
       const dy2 = dy * dy;
+      // deep inside the disc (3 LED in from its edge) nothing shows: fill it without measuring
+      let xi0 = x1 + 1;
+      let xi1 = x1;
+      if (r4 >= 80) {
+        const ri = r4 - 48;
+        const hi2 = ri * ri - dy2;
+        if (hi2 > 0) {
+          const hwi = SQ[hi2 >> 7];
+          xi0 = (cx - hwi + 7) >> 4;
+          xi1 = (cx + hwi - 8) >> 4;
+          if (xi0 < x0) xi0 = x0;
+          if (xi1 > x1) xi1 = x1;
+          if (xi1 < xi0) {
+            xi0 = x1 + 1;
+            xi1 = x1;
+          }
+        }
+      }
       let o = py * W + x0;
       for (let px = x0; px <= x1; px++, o++) {
+        if (px === xi0) {
+          for (; px <= xi1; px++, o++) S[o] = -48;
+          if (px > x1) break;
+        }
+        if (S[o] <= -40) continue; // already deep in another disc: nothing here shows
         const dx = px * 16 + 8 - cx;
         let k = (dx * dx + dy2 + 64) >> 7;
         if (k > 2047) k = 2047;
@@ -382,11 +430,7 @@ export function draw(display, params) {
   OPEN.fill(0);
   for (let y = 0; y < H; y++) {
     const row = (y >> 2) * BW;
-    for (let x = 0; x < W; x++) {
-      const s = S[y * W + x];
-      if (s <= -8) continue;
-      OPEN[row + (x >> 2)] += s >= 8 ? EDGET[s] : ((s + 8) * EDGET[s < 0 ? 0 : s]) >> 4;
-    }
+    for (let x = 0; x < W; x++) OPEN[row + (x >> 2)] += OPT[S[y * W + x] + GOFF];
   }
   // spread it over about eight LEDs: 1 4 6 4 1 across, then down
   for (let by = 0; by < BH; by++)
@@ -436,11 +480,13 @@ export function draw(display, params) {
     const out2 = (front + 48) * (front + 48);
     for (let by = 0; by < BH; by++) {
       const dy = by - st.fy[f];
+      if ((dy * dy) << 8 >= out2) continue;
       for (let bx = 0; bx < BW; bx++) {
         const dx = bx - st.fx[f];
-        const d2 = (dx * dx + dy * dy) << 8;
+        const q = dx * dx + dy * dy;
+        const d2 = q << 8;
         if (d2 >= out2 || d2 < in2) continue;
-        const dist = isqrt(d2);
+        const dist = DQ[q];
         let k = dist - front;
         if (k < 0) k = -k;
         if (k >= 48) continue;
@@ -462,27 +508,10 @@ export function draw(display, params) {
     }
     for (let bx = 0; bx < BW; bx++) IR[bx] = (IB[by0 * BW + bx] * (256 - fy) + IB[(by0 + 1) * BW + bx] * fy) >> 8;
     for (let x = 0; x < W; x++) {
-      let u = 64 * x - 96;
-      let bx0 = u >> 8;
-      let fx = u & 255;
-      if (bx0 < 0) {
-        bx0 = 0;
-        fx = 0;
-      } else if (bx0 > BW - 2) {
-        bx0 = BW - 2;
-        fx = 255;
-      }
+      const bx0 = BX0[x];
+      const fx = FX[x];
       const I = (IR[bx0] * (256 - fx) + IR[bx0 + 1] * fx) >> 8;
-      const s = S[y * W + x];
-      let L;
-      if (s >= 8) L = (I * EDGET[s]) >> 8;
-      else if (s > -8) L = (I * (((s + 8) * EDGET[s < 0 ? 0 : s]) >> 4)) >> 8;
-      else L = 0;
-      if (s < 8 && s > -RIMW) {
-        const k = s > 0 ? 0 : -s;
-        L += (I * RIMT[k]) >> 8;
-      }
-      let idx = L >> 3;
+      let idx = (I * GT[S[y * W + x] + GOFF]) >> 11;
       if (idx > 511) idx = 511;
       display.setPixel(x, y, TONE[idx * 3], TONE[idx * 3 + 1], TONE[idx * 3 + 2]);
     }
