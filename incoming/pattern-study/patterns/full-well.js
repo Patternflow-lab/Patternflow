@@ -222,7 +222,7 @@ function settle(Q, sv) {
     for (let x = 0; x < W; x++) {
       const p = row + x;
       let q = Q[p];
-      q -= (q * LEAK) >> 16;
+      q -= (q * LEAK + 65535) >> 16;  // rounded up, so the last of a tail runs out to black
       if (q > CAP) {
         if (n < EMAX) {
           const e = q - CAP;

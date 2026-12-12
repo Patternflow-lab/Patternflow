@@ -232,7 +232,7 @@ static void settle(uint16_t* Q, int32_t sv) {
     for (int x = 0; x < W; x++) {
       const int p = row + x;
       int32_t q = Q[p];
-      q -= (q * LEAK) >> 16;
+      q -= (q * LEAK + 65535) >> 16;  // rounded up, so the last of a tail runs out to black
       if (q > CAP) {
         if (n < EMAX) {
           const int32_t e = q - CAP;
