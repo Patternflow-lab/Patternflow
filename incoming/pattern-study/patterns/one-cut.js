@@ -28,15 +28,15 @@ const UPAUSE = 10;
 const CUTS = 66; // the cut: 20 to light the seam, 6 held, 40 for the piece to drop
 const SWAP = 120; // steps for a fresh sheet to slide in
 const WARM = 8; // rounds of folding and cutting before the first frame
-const NL = 3; // lamps
-const R2 = 33856; // a lamp's reach squared, 16ths of an LED squared: 46 LEDs
+const NL = 6; // lamps
+const R2 = 18496; // a lamp's reach squared, 16ths of an LED squared: 34 LEDs
 const BASE_R = 40;
 const BASE_G = 30;
 const BASE_B = 66;
 
 // lamp colours: amber, rose, cyan, violet, green, vermilion, gold, azure
 // prettier-ignore
-const LAMP = [230, 132, 30, 230, 50, 104, 34, 168, 230, 132, 60, 230, 60, 226, 120, 230, 70, 34, 226, 186, 50, 50, 96, 230];
+const LAMP = [194, 111, 25, 194, 42, 87, 28, 141, 194, 111, 50, 194, 50, 190, 101, 194, 59, 28, 190, 156, 42, 42, 81, 194];
 const NLAMP = 8;
 // paper tints: warm white, rose, celadon, straw, blue white
 // prettier-ignore
@@ -147,6 +147,7 @@ function newState() {
     pt: 0,
     cr: 0, // this round's coin for a fractional fold count
     rounds: 0,
+    spent: 0, // the last fold found nothing left to cut
     area0: 1,
     // the cut: apex in 64ths of a half-LED, the stroke's direction (Q12), the cone's half-angle as cos and sin (Q12), the round end's radius
     ax: 0,
@@ -165,10 +166,12 @@ function newState() {
     lpy: new Int32Array(NL),
     lrx: new Int32Array(NL),
     lry: new Int32Array(NL),
-    lcol: new Int32Array(NL),
-    lenv: new Int32Array(NL),
-    llife: new Int32Array(NL),
-    lswap: 0,
+    lcol: new Int32Array(NL), // the gel each lamp is leaving
+    lnxt: new Int32Array(NL), // and the one it is going to
+    lph: new Int32Array(NL), // how far between them, 65536ths
+    lsp: new Int32Array(NL),
+    LC: new Int32Array(NL * 3), // each lamp's colour now
+    EY: new Int32Array(NL),
     lcx: new Int32Array(NL),
     lcy: new Int32Array(NL),
     DX2: new Int32Array(NL * W),
@@ -294,13 +297,15 @@ function planFold(st, k) {
   // otherwise the other way from the fold before, unless the packet is half as long again that way
   else if (prev === 1 && w >= 8 && h * 2 < w * 3) t = 0;
   else if (prev === 0 && h >= 8 && w * 2 < h * 3) t = 1;
+  // the first fold of a sheet goes either way, as a hand picks it up
+  else if (k === 1 && w >= 8 && h >= 8) t = rndInt(st, 2);
   else t = h >= w ? 1 : 0;
   if (t === 1 && h < 8) t = 0;
   if (t === 0 && w < 8) t = h >= 8 ? 1 : -1;
   if (t < 0) return false;
   // the crease falls up to an eighth of the packet off its middle, so each round's creases land somewhere new
   const span = t === 0 ? w : t === 1 ? h : (w + h) >> 1;
-  const jit = (rndInt(st, (span >> 3) + 1) - (span >> 4)) * 2;
+  const jit = (rndInt(st, (span >> 2) + 1) - (span >> 3)) * 2;
   st.ft[j] = t;
   st.fs[j] = rndInt(st, 2) ? 1 : -1;
   if (t === 0) st.fc[j] = (cx & ~1) + jit;
@@ -321,6 +326,7 @@ function planFold(st, k) {
 
 // how far into the cut a point in half-LEDs lies: 0 outside, 256 inside, the edge soft over one LED
 function cutCover(st, X, Y) {
+  if (st.ax === -100000) return 0;
   const rx = X * 64 - st.ax;
   const ry = Y * 64 - st.ay;
   let a = (rx * st.ux + ry * st.uy) >> 12;
@@ -437,8 +443,10 @@ function creaseCut(st) {
       if (have * 8 < full * 7) fresh = false;
     }
     if (!fresh) continue;
-    st.ux = -nx;
-    st.uy = -ny;
+    // the scissors seldom meet the crease square: a slant up to 38 degrees either way turns the mirrored pair from a diamond into a chevron
+    const phi = (atanQ(-nx, -ny) + (((rndInt(st, 8193) - 4096) * 7000) >> 12)) & 65535;
+    st.ux = sinQ(phi + 16384) >> 3;
+    st.uy = sinQ(phi) >> 3;
     st.ax = X * 64 + ((nx * depth * 128) >> 12);
     st.ay = Y * 64 + ((ny * depth * 128) >> 12);
     shapeCut(st, depth * 2);
@@ -457,6 +465,7 @@ function shapeCut(st, reach) {
     beta = 5100 - ((5100 * k3) >> 12);
     rr = (reach * 64 * ((1720 * k3) >> 12)) >> 12;
   }
+  beta += rndInt(st, 2049) - 1024;
   st.cb = sinQ(beta + 16384) >> 3;
   st.sb = sinQ(beta) >> 3;
   st.rr = rr;
@@ -489,7 +498,7 @@ function edgeCut(st, cx, cy) {
     const D = last * 2;
     if (D < 6) continue;
     // a straight stroke takes only the tip of a corner; a notch or a slot goes deeper
-    const reach = st.k3 < 0 ? (D * (250 + rndInt(st, 350) + (((st.k3 + 4096) * 700) >> 12))) >> 12 : (D * (1000 + rndInt(st, 500))) >> 12;
+    const reach = st.k3 < 0 ? (D * (600 + rndInt(st, 700) + (((st.k3 + 4096) * 300) >> 12))) >> 12 : (D * (1000 + rndInt(st, 500))) >> 12;
     const back = D - reach;
     st.ax = cx * 64 + ((st.ux * back * 64) >> 12);
     st.ay = cy * 64 + ((st.uy * back * 64) >> 12);
@@ -511,12 +520,14 @@ function planCut(st) {
     const ok = st.nf > 0 && rndInt(st, 4096) < pc ? creaseCut(st) : edgeCut(st, BOX[5], BOX[6]);
     if (!ok) continue;
     const share = cutShare(st);
-    if (share >= 60 && share <= 220) return;
+    // a straight stroke may take a bigger corner: the hole it leaves is one plain polygon
+    if (share >= 100 && share <= (st.k3 < 0 ? 400 - ((st.k3 * 200) >> 12) : 400)) return true;
   }
   // nothing found worth cutting: a cut that misses
   st.ax = -100000;
   st.ay = -100000;
   st.rr = 0;
+  return false;
 }
 
 function applyCut(st) {
@@ -556,17 +567,23 @@ function applyCut(st) {
     }
 }
 
-function freshSheet(st) {
+// a new sheet: the first one fills the frame, each after it is cut from the pad a little smaller or shorter
+function freshSheet(st, first) {
   const P = st.P;
   P.fill(0);
+  const sw = first ? 60 : 60 - 4 * rndInt(st, 4);
+  const sh = first ? 114 : 114 - 2 * rndInt(st, 18);
+  const x0 = 32 - (sw >> 1);
+  const y0 = 7 + rndInt(st, 115 - sh);
   let a = 0;
-  for (let y = 7; y < 121; y++)
-    for (let x = 2; x < 62; x++) {
+  for (let y = y0; y < y0 + sh; y++)
+    for (let x = x0; x < x0 + sw; x++) {
       P[y * W + x] = 255;
       a++;
     }
   st.area0 = a * 255;
   st.rounds = 0;
+  st.spent = 0;
 }
 
 function paperArea(st) {
@@ -575,11 +592,10 @@ function paperArea(st) {
   return a;
 }
 
-// the number of folds this round wants now: Folds, with its fraction settled by the round's coin
+// the folds this sheet gets: Folds give or take three quarters of a fold, settled by the sheet's coin
 function wantFolds(st) {
-  const v = st.k2;
-  let n = v >> 12;
-  if ((v & 4095) > st.cr) n++;
+  const v = st.k2 + (((st.cr - 2048) * 3) >> 1);
+  let n = (v + 2048) >> 12;
   return n > MAXF ? MAXF : n < 1 ? 1 : n;
 }
 
@@ -607,11 +623,12 @@ function startRound(st) {
   st.lk3 = st.k3;
 }
 
-function freeLamp(st, j) {
+// a gel no lamp is showing
+function freeLamp(st) {
   for (;;) {
     const c = rndInt(st, NLAMP);
     let used = false;
-    for (let i = 0; i < NL; i++) if (i !== j && st.lcol[i] === c) used = true;
+    for (let i = 0; i < NL; i++) if (st.lcol[i] === c) used = true;
     if (!used) return c;
   }
 }
@@ -620,19 +637,22 @@ function init(st) {
   let s = rnd32();
   if (s === 0) s = 0x9e3779b9;
   st.seed = s;
-  for (let i = 0; i < NL; i++) st.lcol[i] = -1;
   for (let i = 0; i < NL; i++) {
-    st.lcol[i] = freeLamp(st, i);
+    st.lcol[i] = -1;
+    st.lnxt[i] = -1;
+  }
+  for (let i = 0; i < NL; i++) {
+    st.lcol[i] = freeLamp(st);
+    st.lnxt[i] = freeLamp(st);
+    st.lph[i] = rndInt(st, 65536);
+    st.lsp[i] = 78 + rndInt(st, 59); // 8 to 14 seconds a gel
     st.lpx[i] = rndInt(st, 65536) << 8;
     st.lpy[i] = rndInt(st, 65536) << 8;
-    st.lrx[i] = 2500 + rndInt(st, 4000);
-    st.lry[i] = 1800 + rndInt(st, 3000);
-    st.lenv[i] = 256;
-    st.llife[i] = 0;
+    st.lrx[i] = 4000 + rndInt(st, 5000);
+    st.lry[i] = 3000 + rndInt(st, 4000);
   }
-  st.lswap = 1500 + rndInt(st, 1200);
   st.tint = rndInt(st, NTINT);
-  freshSheet(st);
+  freshSheet(st, true);
   planSheet(st);
   // rounds already folded and cut, so the sheet opens as lace
   for (let w = 0; w < WARM; w++) {
@@ -648,27 +668,16 @@ function init(st) {
 }
 
 function stepLamps(st) {
-  if (--st.lswap <= 0) {
-    st.lswap = 1500 + rndInt(st, 1200);
-    const j = rndInt(st, NL);
-    if (st.llife[j] === 0) st.llife[j] = -1;
-  }
   for (let i = 0; i < NL; i++) {
     st.lpx[i] = (st.lpx[i] + st.lrx[i]) & 0xffffff;
     st.lpy[i] = (st.lpy[i] + st.lry[i]) & 0xffffff;
-    if (st.llife[i] < 0) {
-      st.lenv[i] -= 3;
-      if (st.lenv[i] <= 0) {
-        st.lenv[i] = 0;
-        st.lcol[i] = freeLamp(st, i);
-        st.llife[i] = 1;
-      }
-    } else if (st.llife[i] > 0) {
-      st.lenv[i] += 3;
-      if (st.lenv[i] >= 256) {
-        st.lenv[i] = 256;
-        st.llife[i] = 0;
-      }
+    // each lamp drifts from one gel to the next
+    st.lph[i] += st.lsp[i];
+    if (st.lph[i] >= 65536) {
+      st.lph[i] -= 65536;
+      st.lcol[i] = st.lnxt[i];
+      st.lnxt[i] = -1;
+      st.lnxt[i] = freeLamp(st);
     }
   }
 }
@@ -681,7 +690,9 @@ function step(st) {
     // a knob turned while the sheet hangs open: start folding soon
     const moved = Math.abs(st.k1 - st.lk1) > 600 || Math.abs(st.k2 - st.lk2) > 600 || Math.abs(st.k3 - st.lk3) > 600;
     if (moved && st.pt < HOLD - 30) st.pt = HOLD - 30;
-    if (st.pt >= HOLD) {
+    // a sheet with few holes is folded again soon; the richer the lace, the longer it hangs
+    const hold = st.rounds < 8 ? HOLD - 100 + st.rounds * 12 : HOLD;
+    if (st.pt >= hold) {
       startRound(st);
       st.pt = 0;
       if (st.pnf > 0) {
@@ -695,9 +706,13 @@ function step(st) {
       st.pt = 0;
       if (st.fk < st.pnf) st.fk++;
       else {
-        planCut(st);
-        st.phase = 2;
-        st.fk = 0;
+        // nothing left on this sheet to cut: open it again and take a fresh one
+        if (planCut(st)) st.phase = 2;
+        else {
+          st.spent = 1;
+          st.phase = 3;
+          st.fk = st.nf;
+        }
       }
     }
   } else if (ph === 2) {
@@ -714,11 +729,11 @@ function step(st) {
       st.nf = st.fk;
       if (st.fk === 0) {
         st.rounds++;
-        if (paperArea(st) * 100 < st.area0 * 50 || st.rounds >= 14) {
+        if (st.spent || paperArea(st) * 100 < st.area0 * 50 || st.rounds >= 14) {
           st.Q.set(st.P);
           st.otint = st.tint;
           st.tint = (st.tint + 1 + rndInt(st, NTINT - 1)) % NTINT;
-          freshSheet(st);
+          freshSheet(st, false);
           planSheet(st);
           st.phase = 4;
         } else st.phase = 0;
@@ -761,8 +776,12 @@ function render(st) {
   const P = st.P;
   const ph = st.phase;
   const pt = st.pt;
-  // lamps: middles in 16ths of an LED, and each column's distance squared
+  // lamps: colours, middles in 16ths of an LED, and each column's distance squared
   for (let i = 0; i < NL; i++) {
+    const e = EASE[st.lph[i] >> 4];
+    const a = st.lcol[i] * 3;
+    const b = st.lnxt[i] * 3;
+    for (let c = 0; c < 3; c++) st.LC[i * 3 + c] = LAMP[a + c] + (((LAMP[b + c] - LAMP[a + c]) * e) >> 12);
     st.lcx[i] = 512 + ((sinQ(st.lpx[i] >> 8) * 352) >> 15);
     st.lcy[i] = 1024 + ((sinQ(st.lpy[i] >> 8) * 704) >> 15);
     for (let x = 0; x < W; x++) {
@@ -812,44 +831,26 @@ function render(st) {
   for (let y = 0; y < H; y++) {
     const Y = 2 * y + 1;
     // each lamp's row distance squared
-    const dy0 = y * 16 + 8 - st.lcy[0];
-    const dy1 = y * 16 + 8 - st.lcy[1];
-    const dy2 = y * 16 + 8 - st.lcy[2];
-    const e0 = (dy0 * dy0) >> 4;
-    const e1 = (dy1 * dy1) >> 4;
-    const e2 = (dy2 * dy2) >> 4;
-    const c0 = st.lcol[0] * 3;
-    const c1 = st.lcol[1] * 3;
-    const c2 = st.lcol[2] * 3;
-    const v0 = st.lenv[0];
-    const v1 = st.lenv[1];
-    const v2 = st.lenv[2];
+    const LC = st.LC;
+    const EY = st.EY;
+    for (let i = 0; i < NL; i++) {
+      const d = y * 16 + 8 - st.lcy[i];
+      EY[i] = (d * d) >> 4;
+    }
     for (let x = 0; x < W; x++) {
       const X = 2 * x + 1;
       // the light behind the paper
       let br = BASE_R;
       let bg = BASE_G;
       let bb = BASE_B;
-      let q = st.DX2[x] + e0;
-      if (q < R2) {
-        const w = (BUMP[(q * 496) >> 16] * v0) >> 8;
-        br += (LAMP[c0] * w) >> 8;
-        bg += (LAMP[c0 + 1] * w) >> 8;
-        bb += (LAMP[c0 + 2] * w) >> 8;
-      }
-      q = st.DX2[W + x] + e1;
-      if (q < R2) {
-        const w = (BUMP[(q * 496) >> 16] * v1) >> 8;
-        br += (LAMP[c1] * w) >> 8;
-        bg += (LAMP[c1 + 1] * w) >> 8;
-        bb += (LAMP[c1 + 2] * w) >> 8;
-      }
-      q = st.DX2[2 * W + x] + e2;
-      if (q < R2) {
-        const w = (BUMP[(q * 496) >> 16] * v2) >> 8;
-        br += (LAMP[c2] * w) >> 8;
-        bg += (LAMP[c2 + 1] * w) >> 8;
-        bb += (LAMP[c2 + 2] * w) >> 8;
+      for (let i = 0; i < NL; i++) {
+        const q = st.DX2[i * W + x] + EY[i];
+        if (q < R2) {
+          const w = BUMP[(q * 908) >> 16];
+          br += (LC[i * 3] * w) >> 8;
+          bg += (LC[i * 3 + 1] * w) >> 8;
+          bb += (LC[i * 3 + 2] * w) >> 8;
+        }
       }
       if (br > 255) br = 255;
       if (bg > 255) bg = 255;
