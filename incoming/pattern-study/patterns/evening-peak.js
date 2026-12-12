@@ -546,7 +546,6 @@ function buildWorld(seed) {
   CITY.fill(0);
   TOWN.fill(0);
   TRK.fill(0);
-  let hk = 0;
   for (let i = 0; i < nN; i++) {
     const p = NPOP[i];
     lightAt(CITY, null, NX[i], NY[i], NZV[i], 230 + p, 170 + ((p * 85) >> 8), 0);
@@ -612,7 +611,6 @@ function buildWorld(seed) {
     if (TER[t] < 64 || TER[t] >= 200) continue;
     const d = DIS[t];
     if ((h2 & 255) >= (d <= 3 ? 230 : d <= 7 ? 140 : 60)) continue;
-    hk++;
     lightAt(TOWN, TRK, x, y, z, 150 + ((h2 >>> 8) & 31), 40 + ((h2 >>> 16) & 63), (h2 >>> 24) % 150);
   }
   // the built-up land itself: a dim gold over most of the plains, thickest near the coasts, thin in the uplands and gone on the ice
@@ -691,7 +689,6 @@ function buildWorld(seed) {
       }
     }
   }
-  return hk;
 }
 
 function newState() {
@@ -729,7 +726,7 @@ export function setup(params) {
   rs = (rnd32() | 1) >>> 0;
   for (let i = 0; i < 8; i++) rnd();
   st.seed = rnd() & 0xffff;
-  params.dbg = buildWorld(st.seed);
+  buildWorld(st.seed);
   st.built = true;
 }
 
@@ -1022,7 +1019,9 @@ export function draw(display, params) {
       // the normal in the world's frame that does not turn: x toward the probe's meridian, z north
       const nx = (Z * cb - Y * sb) >> 14;
       const ny = X;
-      const nz = (Y * cb + Z * sb) >> 14;
+      let nz = (Y * cb + Z * sb) >> 14;
+      if (nz > 16384) nz = 16384;
+      else if (nz < -16384) nz = -16384;
       const e = (nx * S0 + ny * S1 + nz * S2) >> 14; // the Sun's height
       const lb = atan16(ny, nx);
       const L = (lb - spin) & 65535; // the longitude on the ground
