@@ -34,7 +34,7 @@ const NPAL = 14;
 // how far the beams' directions spread, in 65536ths of a turn, at nine places on Splay
 const SPREAD = [1800, 4000, 7000, 11000, 16000, 20000, 24000, 28000, 32768];
 // a beam's half-width, 256ths of an LED, at nine places on Width
-const WIDTH = [205, 250, 300, 360, 430, 520, 630, 760, 920];
+const WIDTH = [205, 250, 300, 360, 430, 500, 580, 670, 780];
 // what the trace keeps a step, 65536ths, at 33 places on Trace: half-lives of 3 steps, 90 near 0.06, 380 at 0.5 and 950 at 1
 // prettier-ignore
 const DEC = [52016, 63011, 65038, 65099, 65153, 65200, 65241, 65278, 65309, 65327, 65343, 65358, 65371, 65384, 65396, 65407, 65417, 65423, 65429, 65435, 65441, 65446, 65451, 65456, 65460, 65465, 65469, 65472, 65476, 65479, 65482, 65485, 65488];
@@ -108,12 +108,15 @@ function newState() {
     bc: new Int32Array(NB),
     bs: new Int32Array(NB),
     bp: new Int32Array(NB),
+    bq: new Int32Array(NB),
     TR: new Uint16Array(N * 3), // the trace, 256ths
     OUT: new Uint8Array(N * 3),
-    // a row's sums: light and green packed together, pairs, triples, red and blue packed together
+    // a row's sums: light and green packed together, pairs, triples, the light along twice each
+    // beam's angle in two halves of one word, red and blue packed together
     SG: new Int32Array(W),
     E2: new Int32Array(W),
     E3: new Int32Array(W),
+    Q: new Int32Array(W),
     RB: new Uint32Array(W),
     PV: new Int32Array(NB * 128), // each beam's profile at its present strength
     k1: 0,
@@ -210,7 +213,16 @@ function step(st) {
   const mean = (st.pm >> 8) + ((sinQ(st.pw >> 8) * 4000) >> 15);
   for (let i = 0; i < NB; i++) {
     const sl = sinQ(st.ps[i] >> 8) >> 4; // the beam's place in the spread, -2048..2047
-    const ph = (mean + ((spread * sl) >> 12)) & 65535;
+    const rel = (spread * sl) >> 12;
+    const ph = (mean + rel) & 65535;
+    // twice the beam's angle, which a pair of beams compares: two beams at right angles count
+    // as a whole pair, two lying along each other as none. Under a quarter turn of spread the
+    // angles are read as if the spread were a quarter turn, so the most opposed beams still count.
+    const fi = spread <= 16384 ? sl * 8 : rel * 2;
+    // as an arrow 50 long, its two parts packed in the two halves of one word
+    const qk = (sinQ((fi + 16384) & 65535) * 50 + 16384) >> 15;
+    const ql = (sinQ(fi & 65535) * 50 + 16384) >> 15;
+    st.bq[i] = qk * 65536 + ql;
     const c = sinQ(ph + 16384);
     const s = sinQ(ph);
     // the point the beam turns about wanders over the middle three quarters of the panel, 256ths of an LED from the middle;
@@ -224,10 +236,11 @@ function step(st) {
 
   const dec = lerp33(DEC, st.k4);
   const k1 = st.k1;
-  const { SG, E2, E3, RB, PV, TR, OUT } = st;
+  const { SG, E2, E3, Q, RB, PV, TR, OUT } = st;
   for (let i = 0; i < NB; i++) {
     const env = st.env[i];
-    for (let a = 0; a < 128; a++) PV[i * 128 + a] = (PROF[a] * env) >> 8;
+    // 0..64: ten beams at their brightest, times an arrow 50 long, stay inside half a word
+    for (let a = 0; a < 128; a++) PV[i * 128 + a] = (PROF[a] * env) >> 9;
   }
   for (let y = 0; y < H; y++) {
     // the sums start each row at 0: the loop below clears every one it reads
@@ -264,6 +277,7 @@ function step(st) {
       const crb = ((PAL[ci] >> 2) << 16) | (PAL[ci + 2] >> 2);
       const cgs = ((PAL[ci + 1] >> 2) << 11) | 1;
       const pv = i * 128;
+      const bq = st.bq[i];
       // the distance across the beam in table steps, 65536ths, one add a LED
       const dx = (c2 * kq) >> 8;
       let t = ((a0 >> 8) - p8) * kq + dx * x0;
@@ -271,13 +285,15 @@ function step(st) {
         const a = (t < 0 ? -t : t) >> 16;
         if (a < 128) {
           const v = PV[pv + a];
-          // the sums of single beams, of pairs and of triples, each new beam taken against the ones before it
-          const sg = SG[x];
-          const e2 = E2[x];
-          if (k1 > 0) E3[x] += v * e2;
-          E2[x] = e2 + v * (sg & 2047);
-          SG[x] = sg + v * cgs;
+          // above 0 on Order, the plain sums of pairs and of triples, each new beam taken against the ones before it
+          if (k1 > 0) {
+            const e2 = E2[x];
+            E3[x] += v * e2;
+            E2[x] = e2 + v * (SG[x] & 2047);
+          }
+          SG[x] += v * cgs;
           RB[x] += v * crb;
+          Q[x] += v * bq;
         }
       }
     }
@@ -311,15 +327,27 @@ function step(st) {
       let g = 0;
       let b = 0;
       const s = sg & 2047;
-      const l2 = E2[x] >> 7;
-      let lv;
-      if (k1 <= 0) {
-        lv = (l2 * (4096 + k1) + ((s * 154) >> 8) * -k1) >> 12;
-      } else {
-        lv = (l2 * (4096 - k1) + (((E3[x] >> 14) * 384) >> 8) * k1) >> 12;
+      let lv = 0;
+      // light of 16 or less makes no pair bright enough to show, so from Order 0 up the LED stays dark
+      if (s > 16 || k1 < 0) {
+        // the pairs, each weighed by the square of the sine of the angle between its two beams:
+        // a quarter of (the light squared less the length of the summed twice-angle arrows, squared)
+        const q = Q[x];
+        const ql = (q << 16) >> 16;
+        const qk = (q - ql) >> 16;
+        const s50 = s * 50;
+        let w2 = s50 * s50 - qk * qk - ql * ql;
+        if (w2 < 0) w2 = 0;
+        const l2 = ((w2 >> 8) * 157) >> 16;
+        if (k1 <= 0) {
+          lv = (l2 * (4096 + k1) + ((s * 308) >> 8) * -k1) >> 12;
+        } else {
+          lv = (l2 * (4096 - k1) + (((E3[x] >> 11) * 384) >> 8) * k1) >> 12;
+        }
       }
       if (lv > 1023) lv = 1023;
-      if (lv > 0) {
+      // under 6 the tone is 0
+      if (lv > 5) {
         // the mean colour of the beams here, times four, then the level
         const t = TONE[lv];
         const wh = WHITE[lv];
@@ -333,8 +361,11 @@ function step(st) {
         b += ((255 - b) * wh) >> 8;
       }
       SG[x] = 0;
-      E2[x] = 0;
-      E3[x] = 0;
+      if (k1 > 0) {
+        E2[x] = 0;
+        E3[x] = 0;
+      }
+      Q[x] = 0;
       RB[x] = 0;
       tr = (tr * dec) >>> 16;
       tg = (tg * dec) >>> 16;

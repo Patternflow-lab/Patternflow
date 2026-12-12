@@ -52,7 +52,7 @@ static const uint8_t PROF[256] = {128, 128, 128, 128, 128, 127, 127, 127, 126, 1
 static const int32_t PAL[42] = {255, 60, 30, 255, 160, 20, 200, 255, 30, 30, 255, 110, 20, 230, 230, 40, 120, 255, 120, 60, 255, 230, 40, 255, 255, 40, 130, 255, 120, 90, 255, 215, 50, 120, 255, 190, 170, 130, 255, 90, 190, 255};
 constexpr int NPAL = 14;
 static const int32_t SPREAD[9] = {1800, 4000, 7000, 11000, 16000, 20000, 24000, 28000, 32768};
-static const int32_t WIDTH[9] = {205, 250, 300, 360, 430, 520, 630, 760, 920};
+static const int32_t WIDTH[9] = {205, 250, 300, 360, 430, 500, 580, 670, 780};
 // what the trace keeps a step, 65536ths, at 33 places on Trace
 static const int32_t DEC[33] = {52016, 63011, 65038, 65099, 65153, 65200, 65241, 65278, 65309, 65327, 65343, 65358, 65371, 65384, 65396, 65407, 65417, 65423, 65429, 65435, 65441, 65446, 65451, 65456, 65460, 65465, 65469, 65472, 65476, 65479, 65482, 65485, 65488};
 
@@ -63,13 +63,14 @@ static int32_t RCP[1025];
 
 static uint16_t* TR = nullptr;  // the trace, 256ths
 static uint8_t* OUT = nullptr;  // the finished frame
-// a row's sums: light and green packed together, pairs, triples, red and blue packed together
-static int32_t SG[W], E2[W], E3[W];
+// a row's sums: light and green packed together, pairs, triples, the light along twice each
+// beam's angle in two halves of one word, red and blue packed together
+static int32_t SG[W], E2[W], E3[W], Q[W];
 static uint32_t RB[W];
 static int32_t PV[NB * 128];  // each beam's profile at its present strength
 
 static int32_t pa[NB], pb[NB], ps[NB], ra[NB], rb[NB], rs[NB], col[NB], env[NB], life[NB];
-static int32_t bc[NB], bs[NB], bp[NB];
+static int32_t bc[NB], bs[NB], bp[NB], bq[NB];
 static int32_t swapT = 0, pm = 0, pw = 0;
 static uint32_t seed = 1;
 static int32_t tacc = 0;
@@ -219,7 +220,16 @@ static void step() {
   const int32_t mean = (pm >> 8) + ((sinQ(pw >> 8) * 4000) >> 15);
   for (int i = 0; i < NB; i++) {
     const int32_t sl = sinQ(ps[i] >> 8) >> 4;  // the beam's place in the spread, -2048..2047
-    const int32_t ph = (mean + ((spread * sl) >> 12)) & 65535;
+    const int32_t rel = (spread * sl) >> 12;
+    const int32_t ph = (mean + rel) & 65535;
+    // twice the beam's angle, which a pair of beams compares: two beams at right angles count
+    // as a whole pair, two lying along each other as none. Under a quarter turn of spread the
+    // angles are read as if the spread were a quarter turn, so the most opposed beams still count.
+    const int32_t fi = spread <= 16384 ? sl * 8 : rel * 2;
+    // as an arrow 50 long, its two parts packed in the two halves of one word
+    const int32_t qk = (sinQ((fi + 16384) & 65535) * 50 + 16384) >> 15;
+    const int32_t ql = (sinQ(fi & 65535) * 50 + 16384) >> 15;
+    bq[i] = qk * 65536 + ql;
     const int32_t c = sinQ(ph + 16384);
     const int32_t s = sinQ(ph);
     // the point the beam turns about wanders over the middle three quarters of the panel, 256ths of an LED from the middle;
@@ -235,7 +245,8 @@ static void step() {
   const int32_t k1 = k1V;
   for (int i = 0; i < NB; i++) {
     const int32_t en = env[i];
-    for (int a = 0; a < 128; a++) PV[i * 128 + a] = ((int32_t)PROF[a] * en) >> 8;
+    // 0..64: ten beams at their brightest, times an arrow 50 long, stay inside half a word
+    for (int a = 0; a < 128; a++) PV[i * 128 + a] = ((int32_t)PROF[a] * en) >> 9;
   }
   for (int y = 0; y < H; y++) {
     // the sums start each row at 0: the loop below clears every one it reads
@@ -272,6 +283,7 @@ static void step() {
       const uint32_t crb = ((uint32_t)(PAL[ci] >> 2) << 16) | (uint32_t)(PAL[ci + 2] >> 2);
       const int32_t cgs = ((PAL[ci + 1] >> 2) << 11) | 1;
       const int32_t* pv = PV + i * 128;
+      const int32_t cq = bq[i];
       // the distance across the beam in table steps, 65536ths, one add a LED
       const int32_t dx = (c2 * kq) >> 8;
       int32_t t = ((a0 >> 8) - p8) * kq + dx * x0;
@@ -279,6 +291,7 @@ static void step() {
         for (int32_t x = x0; x <= x1; x++, t += dx) {
           const int32_t a = (t < 0 ? -t : t) >> 16;
           if (a < 128) {
+            // above 0 on Order, the plain sums of pairs and of triples, each new beam taken against the ones before it
             const int32_t v = pv[a];
             const int32_t sg = SG[x];
             const int32_t e2 = E2[x];
@@ -286,18 +299,17 @@ static void step() {
             E2[x] = e2 + v * (sg & 2047);
             SG[x] = sg + v * cgs;
             RB[x] += (uint32_t)v * crb;
+            Q[x] += v * cq;
           }
         }
       } else {
         for (int32_t x = x0; x <= x1; x++, t += dx) {
           const int32_t a = (t < 0 ? -t : t) >> 16;
           if (a < 128) {
-            // the sums of single beams and of pairs, each new beam taken against the ones before it
             const int32_t v = pv[a];
-            const int32_t sg = SG[x];
-            E2[x] += v * (sg & 2047);
-            SG[x] = sg + v * cgs;
+            SG[x] += v * cgs;
             RB[x] += (uint32_t)v * crb;
+            Q[x] += v * cq;
           }
         }
       }
@@ -330,15 +342,27 @@ static void step() {
       }
       int32_t r = 0, g = 0, b = 0;
       const int32_t s = sg & 2047;
-      const int32_t l2 = E2[x] >> 7;
-      int32_t lv;
-      if (k1 <= 0) {
-        lv = (l2 * (4096 + k1) + ((s * 154) >> 8) * -k1) >> 12;
-      } else {
-        lv = (l2 * (4096 - k1) + (((E3[x] >> 14) * 384) >> 8) * k1) >> 12;
+      int32_t lv = 0;
+      // light of 16 or less makes no pair bright enough to show, so from Order 0 up the LED stays dark
+      if (s > 16 || k1 < 0) {
+        // the pairs, each weighed by the square of the sine of the angle between its two beams:
+        // a quarter of (the light squared less the length of the summed twice-angle arrows, squared)
+        const int32_t q = Q[x];
+        const int32_t ql = (int32_t)((uint32_t)q << 16) >> 16;
+        const int32_t qk = (q - ql) >> 16;
+        const int32_t s50 = s * 50;
+        int32_t w2 = s50 * s50 - qk * qk - ql * ql;
+        if (w2 < 0) w2 = 0;
+        const int32_t l2 = ((w2 >> 8) * 157) >> 16;
+        if (k1 <= 0) {
+          lv = (l2 * (4096 + k1) + ((s * 308) >> 8) * -k1) >> 12;
+        } else {
+          lv = (l2 * (4096 - k1) + (((E3[x] >> 11) * 384) >> 8) * k1) >> 12;
+        }
       }
       if (lv > 1023) lv = 1023;
-      if (lv > 0) {
+      // under 6 the tone is 0
+      if (lv > 5) {
         // the mean colour of the beams here, times four, then the level
         const int32_t tt = TONE[lv];
         const int32_t wh = WHITE[lv];
@@ -352,8 +376,11 @@ static void step() {
         b += ((255 - b) * wh) >> 8;
       }
       SG[x] = 0;
-      E2[x] = 0;
-      E3[x] = 0;
+      if (k1 > 0) {
+        E2[x] = 0;
+        E3[x] = 0;
+      }
+      Q[x] = 0;
       RB[x] = 0;
       tr = (tr * (uint32_t)dec) >> 16;
       tg = (tg * (uint32_t)dec) >> 16;
