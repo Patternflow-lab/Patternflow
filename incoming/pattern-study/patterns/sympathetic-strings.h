@@ -68,8 +68,8 @@ static const int32_t PW[9 * NH] = {
     4096, 1900, 800,  250,  0,    0,    4096, 2400, 1300, 650,  300,  100,  4096, 2800, 1800, 1100, 650,  350,
     4096, 3200, 2300, 1600, 1100, 700,  4096, 3500, 2800, 2100, 1600, 1150, 4096, 3800, 3300, 2700, 2200, 1700};
 // the bridge's coupling and its window, at nine places on Bridge
-static const int32_t KAP[9] = {4, 30, 70, 115, 160, 215, 280, 360, 460};
-static const int32_t WIN[9] = {60, 180, 320, 420, 520, 650, 800, 980, 1200};
+static const int32_t KAP[9] = {2, 10, 40, 100, 160, 230, 320, 450, 640};
+static const int32_t WIN[9] = {40, 100, 220, 380, 520, 700, 950, 1300, 1800};
 
 static int16_t SIN[4097];  // Q15, 4096 steps a turn and one more
 static int32_t SQ[256];    // sin squared over half a turn, Q15

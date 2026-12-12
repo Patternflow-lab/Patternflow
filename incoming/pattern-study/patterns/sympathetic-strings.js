@@ -54,9 +54,9 @@ const PW = [
   4096, 3800, 3300, 2700, 2200, 1700,
 ];
 // the bridge's coupling at nine places on Bridge, in 65536ths of a turn a step for two full-weight partials
-const KAP = [4, 30, 70, 115, 160, 215, 280, 360, 460];
+const KAP = [2, 10, 40, 100, 160, 230, 320, 450, 640];
 // how far apart in frequency two partials can be and still be paired, at the same nine places
-const WIN = [60, 180, 320, 420, 520, 650, 800, 980, 1200];
+const WIN = [40, 100, 220, 380, 520, 700, 950, 1300, 1800];
 // the light of the spindles the player listens for, summed over the panel: above the first it waits, below the second it
 // plucks sooner. A panel's worth of spindles in the middle of a minute's playing is about 120000.
 const GHI = 140000;
