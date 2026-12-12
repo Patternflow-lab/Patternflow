@@ -28,7 +28,7 @@ const TH = 64; // texture rows, pole to pole in equal steps of latitude
 const NZN = 4097;
 const NLAT = 4097;
 const SPINY = 36; // years the climate runs before the first frame
-const CP = 48000; // each of the two cloud layers lives this long, ms, and they cross fade
+const CP = 48000; // how long each of the two cloud layers lives in ms; the two cross fade
 const GW = 33; // the surface grid, every second LED
 const GH = 65;
 
@@ -718,7 +718,7 @@ export function draw(display, params) {
         ice = ice < 0 ? 0 : ice > 255 ? 255 : ice;
         let thk = frz >> 3;
         thk = thk < 0 ? 0 : thk > 255 ? 255 : thk;
-        // open water, deep blue, and paler green-blue over the shelves round the islands
+        // open water is deep blue, and paler green-blue over the shelves round the islands
         const sh = -land > 24 ? 0 : 24 + land;
         const sr0 = 10 + ((sh * 3) >> 2);
         const sg0 = 34 + sh * 2;

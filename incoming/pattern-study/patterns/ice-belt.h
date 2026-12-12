@@ -16,12 +16,13 @@
 // update() runs the climate 36 years in long steps and one in short, about ten
 // thousand steps of 48 bands; after that a step comes every 80 ms, a few more
 // for some seconds after a knob that changes the climate. A frame turns the
-// camera, the axis and two meridians by a few multiplies, then makes one pass
-// over the panel. A lit LED takes its depth and its latitude from two tables,
-// one arc tangent by a table and a multiply, two bilinear texture reads, two
-// lerps of the bands and four row reads of cloud. No libm call runs after
-// setup() and nothing is allocated. PFMem gives the 48 KB of the textures and
-// the two big tables.
+// camera, the axis and two meridians by a few multiplies, then shades the
+// surface on a grid at every second LED, 33 by 65. A lit grid point takes its
+// depth and its latitude from two tables, one arc tangent by a table and a
+// multiply, two bilinear texture reads, a lerp of the bands and two row reads
+// of cloud. Each LED then takes the mean of its grid neighbours and, near the
+// edge, the limb's air. No libm call runs after setup() and nothing is
+// allocated. PFMem gives the 48 KB of the textures and the two big tables.
 
 #pragma once
 #include <Arduino.h>
@@ -54,7 +55,7 @@ constexpr int NLAT = 4097;
 constexpr int SPINY = 36;    // years the climate runs before the first frame
 constexpr int GW = 33;       // the surface grid, every second LED
 constexpr int GH = 65;
-constexpr uint32_t CP = 48000u; // each of the two cloud layers lives this long, ms
+constexpr uint32_t CP = 48000u; // how long each of the two cloud layers lives, ms
 
 // the climate's constants, W/m2 in Q4 and degrees in Q8 (the JavaScript says what each is)
 constexpr int AQ4 = 4050;
@@ -719,7 +720,7 @@ void draw() {
         ice = ice < 0 ? 0 : ice > 255 ? 255 : ice;
         int thk = frz >> 3;
         thk = thk < 0 ? 0 : thk > 255 ? 255 : thk;
-        // open water, deep blue, and paler green-blue over the shelves round the islands
+        // open water is deep blue, and paler green-blue over the shelves round the islands
         const int sh = -land > 24 ? 0 : 24 + land;
         const int sr0 = 10 + ((sh * 3) >> 2);
         const int sg0 = 34 + sh * 2;
