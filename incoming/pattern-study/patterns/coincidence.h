@@ -44,7 +44,9 @@ constexpr int NB = 10;          // beams
 constexpr int32_t TICK = 33333;  // microseconds a step
 constexpr int WARM = 150;       // steps run before the first frame: 5 s
 constexpr int32_t FADE = 6;     // a beam fades in or out by 6/256 a step
-constexpr int32_t TK = 128;     // the trace starts at half the light that made it
+constexpr int32_t TK = 192;     // the trace starts at three quarters of the light that made it
+constexpr int32_t BEAM = 67108864;  // one beam in the count that sits above the light and green sums
+constexpr uint32_t CUT = 6144;  // and ends at 24 of 255: under that the panel hardly shows it, so it stops there
 
 // a beam's light across its width, out of 128: 64 steps to each half-width, four half-widths in all
 static const uint8_t PROF[256] = {128, 128, 128, 128, 128, 127, 127, 127, 126, 126, 125, 125, 124, 124, 123, 122, 121, 121, 120, 119, 118, 117, 116, 115, 114, 112, 111, 110, 109, 108, 106, 105, 104, 102, 101, 99, 98, 97, 95, 94, 92, 91, 89, 88, 86, 85, 83, 82, 80, 79, 77, 76, 74, 73, 71, 70, 68, 67, 66, 64, 63, 61, 60, 59, 57, 56, 55, 53, 52, 51, 50, 49, 47, 46, 45, 44, 43, 42, 41, 40, 39, 38, 37, 36, 35, 34, 33, 32, 31, 31, 30, 29, 28, 28, 27, 26, 26, 25, 24, 24, 23, 22, 22, 21, 21, 20, 20, 19, 19, 18, 18, 18, 17, 17, 16, 16, 16, 15, 15, 15, 14, 14, 14, 13, 13, 13, 13, 12, 12, 12, 12, 11, 11, 11, 11, 10, 10, 10, 10, 10, 9, 9, 9, 9, 9, 9, 8, 8, 8, 8, 8, 8, 8, 7, 7, 7, 7, 7, 7, 7, 7, 6, 6, 6, 6, 6, 6, 6, 6, 6, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
@@ -279,9 +281,10 @@ static void step() {
       }
       if (x0 > x1) continue;
       const int32_t ci = col[i] * 3;
-      // the beam's colour in six bits a channel, packed beside a 1 that counts its light
+      // the beam's colour in six bits a channel, packed beside a 1 that counts its light; above
+      // both, the count of beams that reach the LED, one a beam
       const uint32_t crb = ((uint32_t)(PAL[ci] >> 2) << 16) | (uint32_t)(PAL[ci + 2] >> 2);
-      const int32_t cgs = ((PAL[ci + 1] >> 2) << 11) | 1;
+      const int32_t cgs = ((PAL[ci + 1] >> 2) << 10) | 1;
       const int32_t* pv = PV + i * 128;
       const int32_t cq = bq[i];
       // the distance across the beam in table steps, 65536ths, one add a LED
@@ -296,8 +299,8 @@ static void step() {
             const int32_t sg = SG[x];
             const int32_t e2 = E2[x];
             E3[x] += v * e2;
-            E2[x] = e2 + v * (sg & 2047);
-            SG[x] = sg + v * cgs;
+            E2[x] = e2 + v * (sg & 1023);
+            SG[x] = sg + v * cgs + BEAM;
             RB[x] += (uint32_t)v * crb;
             Q[x] += v * cq;
           }
@@ -307,7 +310,7 @@ static void step() {
           const int32_t a = (t < 0 ? -t : t) >> 16;
           if (a < 128) {
             const int32_t v = pv[a];
-            SG[x] += v * cgs;
+            SG[x] += v * cgs + BEAM;
             RB[x] += (uint32_t)v * crb;
             Q[x] += v * cq;
           }
@@ -318,82 +321,86 @@ static void step() {
     for (int x = 0; x < W; x++) {
       const int32_t sg = SG[x];
       const int p = (row + x) * 3;
+      if (sg != 0) {
+        const int32_t s = sg & 1023;
+        int32_t lv = 0;
+        // from Order 0 up, one beam alone lights nothing, and nor does light of 16 or less: no pair
+        // of it is bright enough to show
+        if (k1 < 0 || (sg >= BEAM * 2 && s > 16)) {
+          // the pairs, each weighed by the square of the sine of the angle between its two beams:
+          // a quarter of (the light squared less the length of the summed twice-angle arrows, squared)
+          const int32_t q = Q[x];
+          const int32_t ql = (int32_t)((uint32_t)q << 16) >> 16;
+          const int32_t qk = (q - ql) >> 16;
+          const int32_t s50 = s * 50;
+          int32_t w2 = s50 * s50 - qk * qk - ql * ql;
+          if (w2 < 0) w2 = 0;
+          const int32_t l2 = ((w2 >> 8) * 157) >> 16;
+          if (k1 == 0) {
+            lv = l2;
+          } else if (k1 < 0) {
+            lv = (l2 * (4096 + k1) + ((s * 308) >> 8) * -k1) >> 12;
+          } else {
+            lv = (l2 * (4096 - k1) + (((E3[x] >> 11) * 384) >> 8) * k1) >> 12;
+          }
+        }
+        if (lv > 1023) lv = 1023;
+        const uint32_t rb = RB[x];
+        SG[x] = 0;
+        if (k1 > 0) {
+          E2[x] = 0;
+          E3[x] = 0;
+        }
+        Q[x] = 0;
+        RB[x] = 0;
+        // under 6 the tone is 0, and the LED shows only its trace, as where no beam is
+        if (lv > 5) {
+          // the mean colour of the beams here, times four, then the level
+          const int32_t tt = TONE[lv];
+          const int32_t wh = WHITE[lv];
+          const int32_t rc = RCP[s];
+          int32_t r = ((((int32_t)(rb >> 16) * rc) >> 14) * tt) >> 8;
+          int32_t g = (((((sg >> 10) & 65535) * rc) >> 14) * tt) >> 8;
+          int32_t b = ((((int32_t)(rb & 65535) * rc) >> 14) * tt) >> 8;
+          r += ((255 - r) * wh) >> 8;
+          g += ((255 - g) * wh) >> 8;
+          b += ((255 - b) * wh) >> 8;
+          uint32_t tr = ((uint32_t)TR[p] * (uint32_t)dec) >> 16;
+          if (tr < CUT) tr = 0;
+          uint32_t tg = ((uint32_t)TR[p + 1] * (uint32_t)dec) >> 16;
+          if (tg < CUT) tg = 0;
+          uint32_t tb = ((uint32_t)TR[p + 2] * (uint32_t)dec) >> 16;
+          if (tb < CUT) tb = 0;
+          if ((uint32_t)(r * TK) > tr) tr = (uint32_t)(r * TK);
+          if ((uint32_t)(g * TK) > tg) tg = (uint32_t)(g * TK);
+          if ((uint32_t)(b * TK) > tb) tb = (uint32_t)(b * TK);
+          TR[p] = (uint16_t)tr;
+          TR[p + 1] = (uint16_t)tg;
+          TR[p + 2] = (uint16_t)tb;
+          OUT[p] = (uint8_t)((uint32_t)r > (tr >> 8) ? (uint32_t)r : (tr >> 8));
+          OUT[p + 1] = (uint8_t)((uint32_t)g > (tg >> 8) ? (uint32_t)g : (tg >> 8));
+          OUT[p + 2] = (uint8_t)((uint32_t)b > (tb >> 8) ? (uint32_t)b : (tb >> 8));
+          continue;
+        }
+      }
+      // only the trace, and most of the panel has none. Where the trace is 0 the frame already is:
+      // an LED shows the larger of its light and its trace, and its light goes into its trace
       uint32_t tr = TR[p];
       uint32_t tg = TR[p + 1];
       uint32_t tb = TR[p + 2];
-      if (sg == 0) {
-        // no beam here: only the trace, and most of the panel has none
-        if ((tr | tg | tb) == 0) {
-          OUT[p] = 0;
-          OUT[p + 1] = 0;
-          OUT[p + 2] = 0;
-          continue;
-        }
-        tr = (tr * (uint32_t)dec) >> 16;
-        tg = (tg * (uint32_t)dec) >> 16;
-        tb = (tb * (uint32_t)dec) >> 16;
-        TR[p] = (uint16_t)tr;
-        TR[p + 1] = (uint16_t)tg;
-        TR[p + 2] = (uint16_t)tb;
-        OUT[p] = (uint8_t)(tr >> 8);
-        OUT[p + 1] = (uint8_t)(tg >> 8);
-        OUT[p + 2] = (uint8_t)(tb >> 8);
-        continue;
-      }
-      int32_t r = 0, g = 0, b = 0;
-      const int32_t s = sg & 2047;
-      int32_t lv = 0;
-      // light of 16 or less makes no pair bright enough to show, so from Order 0 up the LED stays dark
-      if (s > 16 || k1 < 0) {
-        // the pairs, each weighed by the square of the sine of the angle between its two beams:
-        // a quarter of (the light squared less the length of the summed twice-angle arrows, squared)
-        const int32_t q = Q[x];
-        const int32_t ql = (int32_t)((uint32_t)q << 16) >> 16;
-        const int32_t qk = (q - ql) >> 16;
-        const int32_t s50 = s * 50;
-        int32_t w2 = s50 * s50 - qk * qk - ql * ql;
-        if (w2 < 0) w2 = 0;
-        const int32_t l2 = ((w2 >> 8) * 157) >> 16;
-        if (k1 <= 0) {
-          lv = (l2 * (4096 + k1) + ((s * 308) >> 8) * -k1) >> 12;
-        } else {
-          lv = (l2 * (4096 - k1) + (((E3[x] >> 11) * 384) >> 8) * k1) >> 12;
-        }
-      }
-      if (lv > 1023) lv = 1023;
-      // under 6 the tone is 0
-      if (lv > 5) {
-        // the mean colour of the beams here, times four, then the level
-        const int32_t tt = TONE[lv];
-        const int32_t wh = WHITE[lv];
-        const int32_t rc = RCP[s];
-        const uint32_t rb = RB[x];
-        r = ((((int32_t)(rb >> 16) * rc) >> 14) * tt) >> 8;
-        g = ((((sg >> 11) * rc) >> 14) * tt) >> 8;
-        b = ((((int32_t)(rb & 65535) * rc) >> 14) * tt) >> 8;
-        r += ((255 - r) * wh) >> 8;
-        g += ((255 - g) * wh) >> 8;
-        b += ((255 - b) * wh) >> 8;
-      }
-      SG[x] = 0;
-      if (k1 > 0) {
-        E2[x] = 0;
-        E3[x] = 0;
-      }
-      Q[x] = 0;
-      RB[x] = 0;
+      if ((tr | tg | tb) == 0) continue;
       tr = (tr * (uint32_t)dec) >> 16;
+      if (tr < CUT) tr = 0;
       tg = (tg * (uint32_t)dec) >> 16;
+      if (tg < CUT) tg = 0;
       tb = (tb * (uint32_t)dec) >> 16;
-      if ((uint32_t)(r * TK) > tr) tr = (uint32_t)(r * TK);
-      if ((uint32_t)(g * TK) > tg) tg = (uint32_t)(g * TK);
-      if ((uint32_t)(b * TK) > tb) tb = (uint32_t)(b * TK);
+      if (tb < CUT) tb = 0;
       TR[p] = (uint16_t)tr;
       TR[p + 1] = (uint16_t)tg;
       TR[p + 2] = (uint16_t)tb;
-      OUT[p] = (uint8_t)((uint32_t)r > (tr >> 8) ? (uint32_t)r : (tr >> 8));
-      OUT[p + 1] = (uint8_t)((uint32_t)g > (tg >> 8) ? (uint32_t)g : (tg >> 8));
-      OUT[p + 2] = (uint8_t)((uint32_t)b > (tb >> 8) ? (uint32_t)b : (tb >> 8));
+      OUT[p] = (uint8_t)(tr >> 8);
+      OUT[p + 1] = (uint8_t)(tg >> 8);
+      OUT[p + 2] = (uint8_t)(tb >> 8);
     }
   }
 }

@@ -38,7 +38,9 @@ const WIDTH = [205, 250, 300, 360, 430, 500, 580, 670, 780];
 // what the trace keeps a step, 65536ths, at 33 places on Trace: half-lives of 3 steps, 90 near 0.06, 380 at 0.5 and 950 at 1
 // prettier-ignore
 const DEC = [52016, 63011, 65038, 65099, 65153, 65200, 65241, 65278, 65309, 65327, 65343, 65358, 65371, 65384, 65396, 65407, 65417, 65423, 65429, 65435, 65441, 65446, 65451, 65456, 65460, 65465, 65469, 65472, 65476, 65479, 65482, 65485, 65488];
-const TK = 128; // the trace starts at half the light that made it
+const TK = 192; // the trace starts at three quarters of the light that made it
+const BEAM = 67108864; // one beam in the count that sits above the light and green sums
+const CUT = 6144; // and ends at 24 of 255: under that the panel hardly shows it, so it stops there
 
 // sine in Q15, 4096 steps a turn and one more, from a Taylor series in Q24 integers, so the twin builds the same table
 const SIN = new Int32Array(4097);
@@ -273,9 +275,10 @@ function step(st) {
       }
       if (x0 > x1) continue;
       const ci = st.col[i] * 3;
-      // the beam's colour in six bits a channel, packed beside a 1 that counts its light
+      // the beam's colour in six bits a channel, packed beside a 1 that counts its light; above
+      // both, the count of beams that reach the LED, one a beam
       const crb = ((PAL[ci] >> 2) << 16) | (PAL[ci + 2] >> 2);
-      const cgs = ((PAL[ci + 1] >> 2) << 11) | 1;
+      const cgs = ((PAL[ci + 1] >> 2) << 10) | 1;
       const pv = i * 128;
       const bq = st.bq[i];
       // the distance across the beam in table steps, 65536ths, one add a LED
@@ -289,9 +292,9 @@ function step(st) {
           if (k1 > 0) {
             const e2 = E2[x];
             E3[x] += v * e2;
-            E2[x] = e2 + v * (SG[x] & 2047);
+            E2[x] = e2 + v * (SG[x] & 1023);
           }
-          SG[x] += v * cgs;
+          SG[x] += v * cgs + BEAM;
           RB[x] += v * crb;
           Q[x] += v * bq;
         }
@@ -301,84 +304,86 @@ function step(st) {
     for (let x = 0; x < W; x++) {
       const sg = SG[x];
       const p = (row + x) * 3;
+      if (sg !== 0) {
+        const s = sg & 1023;
+        let lv = 0;
+        // from Order 0 up, one beam alone lights nothing, and nor does light of 16 or less: no pair
+        // of it is bright enough to show
+        if (k1 < 0 || (sg >= BEAM * 2 && s > 16)) {
+          // the pairs, each weighed by the square of the sine of the angle between its two beams:
+          // a quarter of (the light squared less the length of the summed twice-angle arrows, squared)
+          const q = Q[x];
+          const ql = (q << 16) >> 16;
+          const qk = (q - ql) >> 16;
+          const s50 = s * 50;
+          let w2 = s50 * s50 - qk * qk - ql * ql;
+          if (w2 < 0) w2 = 0;
+          const l2 = ((w2 >> 8) * 157) >> 16;
+          if (k1 === 0) {
+            lv = l2;
+          } else if (k1 < 0) {
+            lv = (l2 * (4096 + k1) + ((s * 308) >> 8) * -k1) >> 12;
+          } else {
+            lv = (l2 * (4096 - k1) + (((E3[x] >> 11) * 384) >> 8) * k1) >> 12;
+          }
+        }
+        if (lv > 1023) lv = 1023;
+        const rb = RB[x];
+        SG[x] = 0;
+        if (k1 > 0) {
+          E2[x] = 0;
+          E3[x] = 0;
+        }
+        Q[x] = 0;
+        RB[x] = 0;
+        // under 6 the tone is 0, and the LED shows only its trace, as where no beam is
+        if (lv > 5) {
+          // the mean colour of the beams here, times four, then the level
+          const t = TONE[lv];
+          const wh = WHITE[lv];
+          const rc = RCP[s];
+          let r = ((((rb >>> 16) * rc) >> 14) * t) >> 8;
+          let g = (((((sg >> 10) & 65535) * rc) >> 14) * t) >> 8;
+          let b = ((((rb & 65535) * rc) >> 14) * t) >> 8;
+          r += ((255 - r) * wh) >> 8;
+          g += ((255 - g) * wh) >> 8;
+          b += ((255 - b) * wh) >> 8;
+          let tr = (TR[p] * dec) >>> 16;
+          if (tr < CUT) tr = 0;
+          let tg = (TR[p + 1] * dec) >>> 16;
+          if (tg < CUT) tg = 0;
+          let tb = (TR[p + 2] * dec) >>> 16;
+          if (tb < CUT) tb = 0;
+          if (r * TK > tr) tr = r * TK;
+          if (g * TK > tg) tg = g * TK;
+          if (b * TK > tb) tb = b * TK;
+          TR[p] = tr;
+          TR[p + 1] = tg;
+          TR[p + 2] = tb;
+          OUT[p] = r > tr >> 8 ? r : tr >> 8;
+          OUT[p + 1] = g > tg >> 8 ? g : tg >> 8;
+          OUT[p + 2] = b > tb >> 8 ? b : tb >> 8;
+          continue;
+        }
+      }
+      // only the trace, and most of the panel has none. Where the trace is 0 the frame already is:
+      // an LED shows the larger of its light and its trace, and its light goes into its trace
       let tr = TR[p];
       let tg = TR[p + 1];
       let tb = TR[p + 2];
-      if (sg === 0) {
-        // no beam here: only the trace, and most of the panel has none
-        if ((tr | tg | tb) === 0) {
-          OUT[p] = 0;
-          OUT[p + 1] = 0;
-          OUT[p + 2] = 0;
-          continue;
-        }
-        tr = (tr * dec) >>> 16;
-        tg = (tg * dec) >>> 16;
-        tb = (tb * dec) >>> 16;
-        TR[p] = tr;
-        TR[p + 1] = tg;
-        TR[p + 2] = tb;
-        OUT[p] = tr >> 8;
-        OUT[p + 1] = tg >> 8;
-        OUT[p + 2] = tb >> 8;
-        continue;
-      }
-      let r = 0;
-      let g = 0;
-      let b = 0;
-      const s = sg & 2047;
-      let lv = 0;
-      // light of 16 or less makes no pair bright enough to show, so from Order 0 up the LED stays dark
-      if (s > 16 || k1 < 0) {
-        // the pairs, each weighed by the square of the sine of the angle between its two beams:
-        // a quarter of (the light squared less the length of the summed twice-angle arrows, squared)
-        const q = Q[x];
-        const ql = (q << 16) >> 16;
-        const qk = (q - ql) >> 16;
-        const s50 = s * 50;
-        let w2 = s50 * s50 - qk * qk - ql * ql;
-        if (w2 < 0) w2 = 0;
-        const l2 = ((w2 >> 8) * 157) >> 16;
-        if (k1 <= 0) {
-          lv = (l2 * (4096 + k1) + ((s * 308) >> 8) * -k1) >> 12;
-        } else {
-          lv = (l2 * (4096 - k1) + (((E3[x] >> 11) * 384) >> 8) * k1) >> 12;
-        }
-      }
-      if (lv > 1023) lv = 1023;
-      // under 6 the tone is 0
-      if (lv > 5) {
-        // the mean colour of the beams here, times four, then the level
-        const t = TONE[lv];
-        const wh = WHITE[lv];
-        const rc = RCP[s];
-        const rb = RB[x];
-        r = ((((rb >>> 16) * rc) >> 14) * t) >> 8;
-        g = ((((sg >> 11) * rc) >> 14) * t) >> 8;
-        b = ((((rb & 65535) * rc) >> 14) * t) >> 8;
-        r += ((255 - r) * wh) >> 8;
-        g += ((255 - g) * wh) >> 8;
-        b += ((255 - b) * wh) >> 8;
-      }
-      SG[x] = 0;
-      if (k1 > 0) {
-        E2[x] = 0;
-        E3[x] = 0;
-      }
-      Q[x] = 0;
-      RB[x] = 0;
+      if ((tr | tg | tb) === 0) continue;
       tr = (tr * dec) >>> 16;
+      if (tr < CUT) tr = 0;
       tg = (tg * dec) >>> 16;
+      if (tg < CUT) tg = 0;
       tb = (tb * dec) >>> 16;
-      if (r * TK > tr) tr = r * TK;
-      if (g * TK > tg) tg = g * TK;
-      if (b * TK > tb) tb = b * TK;
+      if (tb < CUT) tb = 0;
       TR[p] = tr;
       TR[p + 1] = tg;
       TR[p + 2] = tb;
-      OUT[p] = r > tr >> 8 ? r : tr >> 8;
-      OUT[p + 1] = g > tg >> 8 ? g : tg >> 8;
-      OUT[p + 2] = b > tb >> 8 ? b : tb >> 8;
+      OUT[p] = tr >> 8;
+      OUT[p + 1] = tg >> 8;
+      OUT[p + 2] = tb >> 8;
     }
   }
 }
