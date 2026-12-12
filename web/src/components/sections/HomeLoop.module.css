@@ -1,7 +1,7 @@
 /* Rows on one rule each, the way the questions below sit: a rule over the
    list and one between rows, none under the last, since the next section's
    rule is right there. The step's name hangs in its own column on a
-   desktop, so the column reads build, play, make, share. */
+   desktop with room for it, so the column reads build, play, make, share. */
 
 .list {
   list-style: none;
@@ -82,13 +82,14 @@
 }
 
 /* On a phone the step's name would stand over a title that says it again
-   ("Build" over "Build one"), so the title leads alone. The order of the
-   rows still runs build, play, make, share. */
-@media (max-width: 900px) {
+   ("Build" over "Build one"), so the title leads alone. So it does in a
+   desktop panel under about 550px (a window under 1180px, where the press
+   logos go to two a row too): at 1024 the name's column took 92px of a
+   360px column, and each step's line ran 232px, four lines for a sentence.
+   The order of the rows still runs build, play, make, share. */
+@media (max-width: 1180px) {
   .row {
     grid-template-columns: minmax(0, 1fr) 16px;
-    column-gap: 16px;
-    row-gap: 4px;
   }
 
   .step {
@@ -108,5 +109,12 @@
   .arrow {
     grid-column: 2;
     grid-row: 1;
+  }
+}
+
+@media (max-width: 900px) {
+  .row {
+    column-gap: 16px;
+    row-gap: 4px;
   }
 }

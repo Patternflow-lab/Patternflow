@@ -82,7 +82,13 @@ describe('the home view on a phone', () => {
     expect(most).toBe('40px');
     const at1440 = (5.55 / 100) * 577; // the column at 1440 is 577px
     expect(at1440).toBeGreaterThan(parseFloat(declaration(desktopTitle.body, '--pf-home-title')!));
-    const narrow = css.slice(css.indexOf('@media (min-width: 901px) and (max-width: 1180px)'));
+    // Measured 12 December: the panel's column is 442px at a 1181px window,
+    // a 24.5px line, and 473px at 1240, 26.2px. Held to 1180, the narrow
+    // title left a 24px one under a line half a pixel bigger.
+    const at = css.search(/@media \(min-width: 901px\) and \(max-width: \d+px\)\s*\{\s*:root\s*\{\s*--pf-home-title/);
+    expect(at).toBeGreaterThan(-1);
+    const narrow = css.slice(at);
+    expect(Number(narrow.match(/max-width: (\d+)px/)![1])).toBeGreaterThanOrEqual(1240);
     const narrowTitle = rules(narrow).find((r) => r.selectors.includes(':root'))!;
     expect(parseFloat(declaration(narrowTitle.body, '--pf-home-title')!)).toBeLessThan(23);
   });

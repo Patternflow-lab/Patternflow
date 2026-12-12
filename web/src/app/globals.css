@@ -206,10 +206,11 @@
     --pf-home-body: 17px;
     --pf-home-small: 14.5px;
   }
-  /* A desktop panel under about 550px (a window under 1180px) sets the
-     hero's line at 23 to 24.5px, so a section's title steps down to 22px
-     under it. */
-  @media (min-width: 901px) and (max-width: 1180px) {
+  /* A desktop panel under about 585px (a window under 1240px) sets the
+     hero's line at 23 to 26px, so a section's title steps down to 22px
+     under it. The step stopped at 1180px, and from 1181 to about 1230 the
+     line was 24.5 to 26px over a 24px title. */
+  @media (min-width: 901px) and (max-width: 1240px) {
     :root {
       --pf-home-title: 22px;
     }
