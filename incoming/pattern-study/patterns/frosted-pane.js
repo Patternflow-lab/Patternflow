@@ -154,9 +154,9 @@ function init(st) {
       st.touch[i] = 0;
     }
   }
-  st.hr = (PAVG[st.pc * 3] * 36) << 0;
-  st.hg = (PAVG[st.pc * 3 + 1] * 36) << 0;
-  st.hb = (PAVG[st.pc * 3 + 2] * 36) << 0;
+  st.hr = PAVG[st.pc * 3] * 10 + 18 * 256;
+  st.hg = PAVG[st.pc * 3 + 1] * 10 + 20 * 256;
+  st.hb = PAVG[st.pc * 3 + 2] * 10 + 26 * 256;
 }
 
 function retarget(st, i) {
@@ -184,9 +184,9 @@ function step(st) {
     st.pc = (st.pc + 1 + rndInt(NPAL - 1)) % NPAL;
     st.palT = 4200 + rndInt(4200);
   }
-  st.hr += (PAVG[st.pc * 3] * 36 - st.hr) >> 8;
-  st.hg += (PAVG[st.pc * 3 + 1] * 36 - st.hg) >> 8;
-  st.hb += (PAVG[st.pc * 3 + 2] * 36 - st.hb) >> 8;
+  st.hr += (PAVG[st.pc * 3] * 10 + 18 * 256 - st.hr) >> 8;
+  st.hg += (PAVG[st.pc * 3 + 1] * 10 + 20 * 256 - st.hg) >> 8;
+  st.hb += (PAVG[st.pc * 3 + 2] * 10 + 26 * 256 - st.hb) >> 8;
   for (let i = 0; i < NMAX; i++) {
     if (--st.tt[i] <= 0) {
       st.tx[i] = (6 + rndInt(52)) << 16;
@@ -293,7 +293,10 @@ const LUT = new Int32Array(256);
 const MILK = [214, 220, 232];
 
 // one shape over the buffers: a disc, bar or hoop of radius r8 (hole ri8, half length l8), blurred by s8
-function layer(sx4, sy4, r8, ri8, l8, s8, ang, cr, cg, cb, w8) {
+function layer(sx4, sy4, r8, ri8, l8, s8, ang, cr, cg, cb, w8, om) {
+  const c8r = cr << 8;
+  const c8g = cg << 8;
+  const c8b = cb << 8;
   const dm8 = r8 + 3 * s8 + 64;
   const D2 = (dm8 * dm8) >> 8;
   const KM = ((256 << 16) / D2) | 0;
@@ -342,28 +345,28 @@ function layer(sx4, sy4, r8, ri8, l8, s8, ang, cr, cg, cb, w8) {
       const a = LUT[(d2 * KM) >> 16];
       if (!a) continue;
       let o = y * W + x;
-      RB[o] += ((cr - RB[o]) * a) >> 8;
-      GB[o] += ((cg - GB[o]) * a) >> 8;
-      BB[o] += ((cb - BB[o]) * a) >> 8;
+      RB[o] += ((c8r - RB[o] * om) * a) >> 16;
+      GB[o] += ((c8g - GB[o] * om) * a) >> 16;
+      BB[o] += ((c8b - BB[o] * om) * a) >> 16;
       if (sh) {
         const x2 = x < xb;
         if (x2) {
           o++;
-          RB[o] += ((cr - RB[o]) * a) >> 8;
-          GB[o] += ((cg - GB[o]) * a) >> 8;
-          BB[o] += ((cb - BB[o]) * a) >> 8;
+          RB[o] += ((c8r - RB[o] * om) * a) >> 16;
+          GB[o] += ((c8g - GB[o] * om) * a) >> 16;
+          BB[o] += ((c8b - BB[o] * om) * a) >> 16;
           o--;
         }
         if (y2) {
           o += W;
-          RB[o] += ((cr - RB[o]) * a) >> 8;
-          GB[o] += ((cg - GB[o]) * a) >> 8;
-          BB[o] += ((cb - BB[o]) * a) >> 8;
+          RB[o] += ((c8r - RB[o] * om) * a) >> 16;
+          GB[o] += ((c8g - GB[o] * om) * a) >> 16;
+          BB[o] += ((c8b - BB[o] * om) * a) >> 16;
           if (x2) {
             o++;
-            RB[o] += ((cr - RB[o]) * a) >> 8;
-            GB[o] += ((cg - GB[o]) * a) >> 8;
-            BB[o] += ((cb - BB[o]) * a) >> 8;
+            RB[o] += ((c8r - RB[o] * om) * a) >> 16;
+            GB[o] += ((c8g - GB[o] * om) * a) >> 16;
+            BB[o] += ((c8b - BB[o] * om) * a) >> 16;
           }
         }
       }
@@ -447,7 +450,10 @@ export function draw(display, params) {
     let gq = ((s8 << 8) / r8) | 0;
     if (gq > 256) gq = 256;
     const gain = 256 + ((gq * 154) >> 8);
-    layer(sx4, sy4, r8, ri8, l8, s8, st.ang[i], cr, cg, cb, (w8 * gain) >> 8);
+    // a far shape is light seen through the frost and adds to what is behind it; a near one covers it
+    let om = 256 - ((z * 5) >> 10);
+    if (om < 0) om = 0;
+    layer(sx4, sy4, r8, ri8, l8, s8, st.ang[i], cr, cg, cb, (w8 * gain) >> 8, om);
     if (cc) {
       // the contact patch: the part flat on the glass, sharp, growing as the shape presses
       const k = (cc * 3) >> 2;
@@ -468,7 +474,7 @@ export function draw(display, params) {
         if (pr > 255) pr = 255;
         if (pg > 255) pg = 255;
         if (pb > 255) pb = 255;
-        layer(sx4, sy4, po, pi, l8, SIG0, st.ang[i], pr, pg, pb, w8);
+        layer(sx4, sy4, po, pi, l8, SIG0, st.ang[i], pr, pg, pb, w8, 256);
       }
     }
   }

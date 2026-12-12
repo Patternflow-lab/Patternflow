@@ -179,9 +179,9 @@ static void initWorld() {
       stouch[i] = 0;
     }
   }
-  hzr = PAVG[pc * 3] * 36;
-  hzg = PAVG[pc * 3 + 1] * 36;
-  hzb = PAVG[pc * 3 + 2] * 36;
+  hzr = PAVG[pc * 3] * 10 + 18 * 256;
+  hzg = PAVG[pc * 3 + 1] * 10 + 20 * 256;
+  hzb = PAVG[pc * 3 + 2] * 10 + 26 * 256;
 }
 
 static void retarget(int i) {
@@ -210,9 +210,9 @@ static void step() {
     pc = (pc + 1 + rndInt(NPAL - 1)) % NPAL;
     palT = 4200 + rndInt(4200);
   }
-  hzr += (PAVG[pc * 3] * 36 - hzr) >> 8;
-  hzg += (PAVG[pc * 3 + 1] * 36 - hzg) >> 8;
-  hzb += (PAVG[pc * 3 + 2] * 36 - hzb) >> 8;
+  hzr += (PAVG[pc * 3] * 10 + 18 * 256 - hzr) >> 8;
+  hzg += (PAVG[pc * 3 + 1] * 10 + 20 * 256 - hzg) >> 8;
+  hzb += (PAVG[pc * 3 + 2] * 10 + 26 * 256 - hzb) >> 8;
   for (int i = 0; i < NMAX; i++) {
     if (--stt[i] <= 0) {
       stx[i] = (6 + rndInt(52)) << 16;
@@ -300,14 +300,19 @@ static inline int32_t cov(int j, int32_t d8) {
   return (top * 256 + (bot - top) * CFR[j]) >> 16;
 }
 
-static inline void over(int o, int32_t cr, int32_t cg, int32_t cb, int32_t a) {
-  RB[o] += ((cr - RB[o]) * a) >> 8;
-  GB[o] += ((cg - GB[o]) * a) >> 8;
-  BB[o] += ((cb - BB[o]) * a) >> 8;
+static int32_t c8r, c8g, c8b, omV;
+static inline void over(int o, int32_t a) {
+  RB[o] += ((c8r - RB[o] * omV) * a) >> 16;
+  GB[o] += ((c8g - GB[o] * omV) * a) >> 16;
+  BB[o] += ((c8b - BB[o] * omV) * a) >> 16;
 }
 
 static void layer(int32_t sx4, int32_t sy4, int32_t r8, int32_t ri8, int32_t l8, int32_t s8, int32_t ang,
-                  int32_t cr, int32_t cg, int32_t cb, int32_t w8) {
+                  int32_t cr, int32_t cg, int32_t cb, int32_t w8, int32_t om) {
+  c8r = cr << 8;
+  c8g = cg << 8;
+  c8b = cb << 8;
+  omV = om;
   const int32_t dm8 = r8 + 3 * s8 + 64;
   const int32_t D2 = (dm8 * dm8) >> 8;
   const int32_t KM = (256 << 16) / D2;
@@ -355,13 +360,13 @@ static void layer(int32_t sx4, int32_t sy4, int32_t r8, int32_t ri8, int32_t l8,
       const int32_t a = LUT[(d2 * KM) >> 16];
       if (!a) continue;
       const int o = y * W + x;
-      over(o, cr, cg, cb, a);
+      over(o, a);
       if (sh) {
         const bool x2 = x < xb;
-        if (x2) over(o + 1, cr, cg, cb, a);
+        if (x2) over(o + 1, a);
         if (y2) {
-          over(o + W, cr, cg, cb, a);
-          if (x2) over(o + W + 1, cr, cg, cb, a);
+          over(o + W, a);
+          if (x2) over(o + W + 1, a);
         }
       }
     }
@@ -432,7 +437,9 @@ void draw() {
     int32_t gq = (s8 << 8) / r8;
     if (gq > 256) gq = 256;
     const int32_t gain = 256 + ((gq * 154) >> 8);
-    layer(sx4, sy4, r8, ri8, l8, s8, sang[i], cr, cg, cb, (w8 * gain) >> 8);
+    int32_t om = 256 - ((z * 5) >> 10);
+    if (om < 0) om = 0;
+    layer(sx4, sy4, r8, ri8, l8, s8, sang[i], cr, cg, cb, (w8 * gain) >> 8, om);
     if (cc) {
       const int32_t k = (cc * 3) >> 2;
       int32_t po, pi;
@@ -448,7 +455,7 @@ void draw() {
         const int32_t pr = clampI(cr + ((cr * cc) >> 14), 0, 255);
         const int32_t pg = clampI(cg + ((cg * cc) >> 14), 0, 255);
         const int32_t pb = clampI(cb + ((cb * cc) >> 14), 0, 255);
-        layer(sx4, sy4, po, pi, l8, SIG0, sang[i], pr, pg, pb, w8);
+        layer(sx4, sy4, po, pi, l8, SIG0, sang[i], pr, pg, pb, w8, 256);
       }
     }
   }
