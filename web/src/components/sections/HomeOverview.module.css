@@ -171,14 +171,15 @@
    under it the builder's name, where the build is, and their words with no
    quotation marks round them. The photo is the link to the build's pin.
 
-   In a column under 520px (a phone, a desktop window under about 1330px)
+   In a column under 520px (a phone, a desktop window under about 1325px)
    the posts stand in a row that moves sideways under a finger, 280px wide
    at most and 78% of the column, so the next photo shows at the edge. A
    phone's row runs on to the screen's edge, past the 24px gutter. From 520px
    (a tablet's 560px column, a 1440px window's 577px) the three stand side
    by side and nothing moves. The words are the photo's caption, so they are
-   the small size: SimonePDA's run 15 lines under a 176px photo at 1440. As
-   quotations they were 819px of a 390px phone's page, and are 640 now. */
+   the small size: SimonePDA's run 16 lines under a 176px photo at 1440. As
+   quotations the section was 819px of a 390px phone's page, and is 766 now,
+   with a 267 by 356px photo first. */
 .posts {
   display: grid;
   grid-auto-flow: column;

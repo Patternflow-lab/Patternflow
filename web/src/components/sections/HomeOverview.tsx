@@ -112,8 +112,9 @@ const serverShots = () => null;
 // page, and none of the builds was in it. Now the build is the picture and
 // the words are its caption, the way a post reads on Instagram, where most
 // people arrive from. The longest words come first: on a phone the three
-// stand in one row, as tall as its tallest, and a short caption first left
-// 189px of nothing under it at 390px.
+// stand in one row, as tall as its tallest, and with saladman's four lines
+// first there were 189px between them and the next rule at 390px, where
+// every other section has 48.
 const BUILDER_QUOTES: BuilderQuote[] = [
   {
     slug: 'simonepda-uae',
