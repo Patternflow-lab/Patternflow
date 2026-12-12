@@ -463,16 +463,21 @@ describe('HomeOverview', () => {
     expect(css).toMatch(/\.wrap\s*\{[^}]*container-type: inline-size/);
   });
 
-  it('stands the builders’ posts one under another beside their photos where the column has room', () => {
+  it('stands the builders’ posts one under another beside their photos at every width', () => {
     // 12 December 2026: three columns of 176px at 1440, SimonePDA's words
-    // 16 lines and saladman's 5 under one row of photos, and a row that
-    // moved only under a trackpad in a 1024 to 1325px window.
+    // 16 lines and saladman's 5 under one row of photos. Then a row that
+    // moved sideways under 440px: on a 390px phone one post showed, the
+    // next ran off the screen's edge cut mid-word, and the third was out of
+    // sight.
     const css = moduleCss('HomeOverview.module.css');
-    expect(css).toMatch(/\.posts\s*\{[^}]*grid-auto-flow: column;[^}]*overflow-x: auto;/);
-    const rows = containerRule(css, '.post {')!;
-    expect(rows.min).toBe(440);
-    expect(rows.body).toMatch(/\.posts\s*\{[^}]*grid-template-columns: minmax\(0, 1fr\);/);
-    expect(rows.body).toMatch(/\.post\s*\{[^}]*grid-template-columns: minmax\(0, 1fr\) minmax\(0, 2fr\);/);
+    expect(css).not.toMatch(/grid-auto-flow: column/);
+    expect(css).not.toMatch(/overflow-x: auto/);
+    expect(css).not.toMatch(/scroll-snap/);
+    expect(css).toMatch(/\.posts\s*\{[^}]*grid-template-columns: minmax\(0, 1fr\);/);
+    expect(css).toMatch(/\.post\s*\{[^}]*grid-template-columns: minmax\(0, 2fr\) minmax\(0, 3fr\);/);
+    const wide = containerRule(css, '.post {')!;
+    expect(wide.min).toBe(440);
+    expect(wide.body).toMatch(/\.post\s*\{\s*grid-template-columns: minmax\(0, 1fr\) minmax\(0, 2fr\);/);
     expect(css).not.toMatch(/@container \(min-width: 520px\)/);
   });
 
@@ -484,6 +489,9 @@ describe('HomeOverview', () => {
     expect(loop).not.toMatch(/\.step\b/);
     expect(loop).not.toMatch(/@container/);
     expect(loop).toMatch(/\.row\s*\{[^}]*grid-template-columns: minmax\(0, 1fr\) 16px;/);
+    // The words run under the arrow to the column's edge: held to the first
+    // column they stopped 32px short of it on a 390px phone.
+    expect(loop).toMatch(/\.body\s*\{[^}]*grid-column: 1 \/ -1;/);
     render(<HomeOverview />);
     for (const row of within(section('Next steps')).getAllByRole('link')) {
       expect(row.children[0].className).toBe('title');

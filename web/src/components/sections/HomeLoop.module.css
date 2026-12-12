@@ -50,8 +50,13 @@
   letter-spacing: -0.012em;
 }
 
+/* The words run under the arrow to the column's edge, as every other
+   paragraph on the page does. Held to the first column they stopped 32px
+   short of it, and on a 390px phone "Turn the four knobs on a virtual
+   Patternflow, with no account and no install." took three lines where it
+   takes two. */
 .body {
-  grid-column: 1;
+  grid-column: 1 / -1;
   grid-row: 2;
   max-width: var(--pf-home-measure);
   font-size: var(--pf-home-body);
