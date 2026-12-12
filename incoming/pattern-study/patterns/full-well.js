@@ -47,6 +47,8 @@ const VERT = [256, 255, 253, 250, 245, 200, 128, 60, 0];
 const RAYP = [0, 600, 1300, 2200, 3400, 5200, 8000, 12000, 17500];
 // how much a lamp's brightness breathes, Q14 of its sine: steady, a quarter, a half
 const BREATH = [0, 64, 128];
+// a lamp's speed down the panel against the sky's, out of 256: most near it, a few well off it
+const SPEED = [150, 200, 236, 250, 256, 262, 285, 340];
 const RAYQ = 2 * CAP; // a stray hit leaves this much in each half LED of its track
 
 // sine in Q14, 1024 steps a turn, from a Taylor series in Q24 integers, so the twin builds the same table
@@ -127,7 +129,7 @@ function newState() {
 function spawn(st, i, top) {
   st.lx[i] = rndInt(st, W * 256);
   st.ly[i] = top ? -(4 * 256) - rndInt(st, 24 * 256) : rndInt(st, H * 256);
-  st.lvy[i] = SKY - 6 + rndInt(st, 13);
+  st.lvy[i] = (SKY * SPEED[rndInt(st, 8)]) >> 8;
   st.lvx[i] = rndInt(st, 9) - 4;
   st.lc[i] = rndInt(st, NPAL);
   st.lv[i] = LEVELS[rndInt(st, 16)];

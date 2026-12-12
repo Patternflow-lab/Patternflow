@@ -59,6 +59,8 @@ static const int32_t GAIN[9] = {2400, 1700, 1200, 850, 600, 424, 300, 212, 150};
 static const int32_t VERT[9] = {256, 255, 253, 250, 245, 200, 128, 60, 0};
 static const int32_t RAYP[9] = {0, 600, 1300, 2200, 3400, 5200, 8000, 12000, 17500};
 static const int32_t BREATH[3] = {0, 64, 128};
+// a lamp's speed down the panel against the sky's, out of 256: most near it, a few well off it
+static const int32_t SPEED[8] = {150, 200, 236, 250, 256, 262, 285, 340};
 
 static int32_t SIN[1024];  // Q14, 1024 steps a turn
 static uint8_t TONE[1025];
@@ -133,7 +135,7 @@ void setup() {
 static void spawn(int i, bool top) {
   lx[i] = rndInt(W * 256);
   ly[i] = top ? -(4 * 256) - rndInt(24 * 256) : rndInt(H * 256);
-  lvy[i] = SKY - 6 + rndInt(13);
+  lvy[i] = (SKY * SPEED[rndInt(8)]) >> 8;
   lvx[i] = rndInt(9) - 4;
   lc[i] = rndInt(NPAL);
   lv[i] = LEVELS[rndInt(16)];
