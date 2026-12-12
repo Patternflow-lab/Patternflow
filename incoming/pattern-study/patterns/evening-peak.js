@@ -716,6 +716,7 @@ function newState() {
     spin: 0, cy16: CY16, sb: 0, cb: 0, ha: 0,
     S: new Int32Array(3), thr: 0,
     lw: new Int32Array(2), lo: new Int32Array(2),
+    par: 0, full: true, HOLD: new Uint8Array(W * H * 3), // a third of the LEDs are shaded each frame, the rest keep the last
     FB: new Uint8Array(W * H * 3),
   };
 }
@@ -812,6 +813,7 @@ export function update(dt, input, params) {
     st.nextF = (t + 9000 + (hash(2, 7, st.seed) % 7000)) | 0;
     st.lastF = t;
   } else {
+    st.par = st.par === 2 ? 0 : st.par + 1;
     st.k1s += ((t1 - st.k1s) * ms / 300) | 0;
     st.k2s += ((t2 - st.k2s) * ms / 300) | 0;
     st.k3s += ((t3 - st.k3s) * ms / 300) | 0;
@@ -978,6 +980,9 @@ export function draw(display, params) {
   if (!params.st || !params.st.built) update(0, null, params);
   const st = params.st;
   const FB = st.FB;
+  const HOLD = st.HOLD;
+  const full = st.full;
+  const par = st.par;
   const S0 = st.S[0];
   const S1 = st.S[1];
   const S2 = st.S[2];
@@ -994,9 +999,8 @@ export function draw(display, params) {
   const AG = st.ag;
   const SG = st.sg;
   const R2 = R16 * R16;
-  const top = ((cy16 - R16 - 16) >> 4) < 0 ? 0 : (cy16 - R16 - 16) >> 4;
-  const bot = ((cy16 + R16 + 16) >> 4) > H - 1 ? H - 1 : (cy16 + R16 + 16) >> 4;
-  FB.fill(0);
+  const top = ((cy16 - R16 - 48) >> 4) < 0 ? 0 : (cy16 - R16 - 48) >> 4;
+  const bot = ((cy16 + R16 + 48) >> 4) > H - 1 ? H - 1 : (cy16 + R16 + 48) >> 4;
   for (let y = top; y <= bot; y++) {
     const dy16 = y * 16 + 8 - cy16;
     const Y = -(((dy16 * 16384) / R16) | 0);
@@ -1004,14 +1008,20 @@ export function draw(display, params) {
     for (let x = 0; x < W; x++) {
       const dx16 = x * 16 + 8 - CX16;
       const d2 = dx16 * dx16 + yy;
-      if (d2 >= R2 + R16 * 16) continue;
+      const fi = (y * W + x) * 3;
       // how much of the LED the disc covers, Q8
-      let cov = 256;
-      if (d2 > R2 - R16 * 16) {
+      let cov = d2 >= R2 + R16 * 16 ? 0 : 256;
+      if (cov > 0 && d2 > R2 - R16 * 16) {
         const c16 = (((R2 - d2) / (2 * R16)) | 0) + 8;
         cov = c16 <= 0 ? 0 : c16 >= 16 ? 256 : c16 * 16;
-        if (cov === 0) continue;
       }
+      if (cov === 0) {
+        HOLD[fi] = 0;
+        HOLD[fi + 1] = 0;
+        HOLD[fi + 2] = 0;
+        continue;
+      }
+      if (!full && (x + 2 * y + par) % 3 !== 0) continue;
       const X = ((dx16 * 16384) / R16) | 0;
       let r2 = ((X * X + Y * Y) >> 16);
       if (r2 > 4096) r2 = 4096;
@@ -1179,12 +1189,13 @@ export function draw(display, params) {
         g = (g * cov) >> 8;
         b = (b * cov) >> 8;
       }
-      const fi = (y * W + x) * 3;
-      FB[fi] = r > 255 ? 255 : r;
-      FB[fi + 1] = g > 255 ? 255 : g;
-      FB[fi + 2] = b > 255 ? 255 : b;
+      HOLD[fi] = r > 255 ? 255 : r;
+      HOLD[fi + 1] = g > 255 ? 255 : g;
+      HOLD[fi + 2] = b > 255 ? 255 : b;
     }
   }
+  st.full = false;
+  FB.set(HOLD);
   // the flashes of substations as they trip
   for (let i = 0; i < nN; i++) {
     const f = st.fl[i];

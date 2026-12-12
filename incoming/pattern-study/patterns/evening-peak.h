@@ -92,7 +92,8 @@ static uint8_t* TER = nullptr;   // the ground's palette index
 static uint8_t* REG = nullptr;   // the substation that feeds a texel, 255 for none
 static uint8_t* GLW = nullptr;   // the lights blurred
 static uint8_t* CLD = nullptr;   // two cloud fields
-static uint8_t* FB = nullptr;    // the frame
+static uint8_t* HOLD = nullptr;  // the last colour of each LED: a third of them are shaded each frame
+static uint8_t* FB = nullptr;    // the frame with the flashes on it
 // substations: position (Q14), longitude, base load, whether a plant, whether lit white, lines
 static int32_t NX[NMAX], NY[NMAX], NZV[NMAX], NLO[NMAX];
 static int16_t NPOP[NMAX];
@@ -724,10 +725,12 @@ static int restoring = 0;
 static int spin = 0, cy16 = CY16, sbv = 0, cbv = 0, hav = 0;
 static int S[3];
 static int lw[2], lo[2];
+static int par = 0;
+static bool full = true;
 
 void setup() {
   if (!NZ) NZ = (int16_t*)PFMem::alloc((size_t)(NZN + NLAT) * sizeof(int16_t));
-  if (!CITY) CITY = (uint8_t*)PFMem::alloc((size_t)TW * TH * 4 + (size_t)CW * CH * 4 + (size_t)W * H * 3);
+  if (!CITY) CITY = (uint8_t*)PFMem::alloc((size_t)TW * TH * 4 + (size_t)CW * CH * 4 + (size_t)W * H * 6);
   if (!NZ || !CITY) return;
   LATT = NZ + NZN;
   TOWN = CITY + TW * TH;
@@ -736,7 +739,8 @@ void setup() {
   REG = CITY + TW * TH * 4;
   GLW = REG + CW * CH;
   CLD = REG + CW * CH * 2;
-  FB = REG + CW * CH * 4;
+  HOLD = REG + CW * CH * 4;
+  FB = HOLD + W * H * 3;
   if (!tables) {
     buildTables();
     tables = true;
@@ -760,6 +764,9 @@ void setup() {
   cy16 = CY16;
   sbv = cbv = hav = 0;
   S[0] = S[1] = S[2] = 0;
+  par = 0;
+  full = true;
+  for (int i = 0; i < W * H * 3; i++) HOLD[i] = 0;
   rs = esp_random() | 1u;
   for (int i = 0; i < 8; i++) rnd();
   seedv = rnd() & 0xffffu;
@@ -845,6 +852,7 @@ void update(float dt, const InputFrame& input) {
     nextF = t + 9000u + (hashv(2u, 7u, seedv) % 7000u);
     lastF = t;
   } else {
+    par = par == 2 ? 0 : par + 1;
     k1s += ((t1 - k1s) * ms) / 300;
     k2s += ((t2 - k2s) * ms) / 300;
     k3s += ((t3 - k3s) * ms) / 300;
@@ -1023,9 +1031,8 @@ void draw() {
   const int lo0 = lo[0];
   const int lo1 = lo[1];
   const int R2 = R16 * R16;
-  const int top = ((cy16 - R16 - 16) >> 4) < 0 ? 0 : (cy16 - R16 - 16) >> 4;
-  const int bot = ((cy16 + R16 + 16) >> 4) > H - 1 ? H - 1 : (cy16 + R16 + 16) >> 4;
-  for (int i = 0; i < W * H * 3; i++) FB[i] = 0;
+  const int top = ((cy16 - R16 - 48) >> 4) < 0 ? 0 : (cy16 - R16 - 48) >> 4;
+  const int bot = ((cy16 + R16 + 48) >> 4) > H - 1 ? H - 1 : (cy16 + R16 + 48) >> 4;
   for (int y = top; y <= bot; y++) {
     const int dy16 = y * 16 + 8 - cy16;
     const int Y = -((dy16 * 16384) / R16);
@@ -1033,14 +1040,20 @@ void draw() {
     for (int x = 0; x < W; x++) {
       const int dx16 = x * 16 + 8 - CX16;
       const int d2 = dx16 * dx16 + yy;
-      if (d2 >= R2 + R16 * 16) continue;
+      const int fi = (y * W + x) * 3;
       // how much of the LED the disc covers, Q8
-      int cov = 256;
-      if (d2 > R2 - R16 * 16) {
+      int cov = d2 >= R2 + R16 * 16 ? 0 : 256;
+      if (cov > 0 && d2 > R2 - R16 * 16) {
         const int c16 = (R2 - d2) / (2 * R16) + 8;
         cov = c16 <= 0 ? 0 : c16 >= 16 ? 256 : c16 * 16;
-        if (cov == 0) continue;
       }
+      if (cov == 0) {
+        HOLD[fi] = 0;
+        HOLD[fi + 1] = 0;
+        HOLD[fi + 2] = 0;
+        continue;
+      }
+      if (!full && (x + 2 * y + par) % 3 != 0) continue;
       const int X = (dx16 * 16384) / R16;
       int r2 = (X * X + Y * Y) >> 16;
       if (r2 > 4096) r2 = 4096;
@@ -1208,12 +1221,13 @@ void draw() {
         g = (g * cov) >> 8;
         b = (b * cov) >> 8;
       }
-      const int fi = (y * W + x) * 3;
-      FB[fi] = (uint8_t)(r > 255 ? 255 : r);
-      FB[fi + 1] = (uint8_t)(g > 255 ? 255 : g);
-      FB[fi + 2] = (uint8_t)(b > 255 ? 255 : b);
+      HOLD[fi] = (uint8_t)(r > 255 ? 255 : r);
+      HOLD[fi + 1] = (uint8_t)(g > 255 ? 255 : g);
+      HOLD[fi + 2] = (uint8_t)(b > 255 ? 255 : b);
     }
   }
+  full = false;
+  for (int i = 0; i < W * H * 3; i++) FB[i] = HOLD[i];
   // the flashes of substations as they trip
   for (int i = 0; i < nN; i++) {
     const int f = fl[i];
