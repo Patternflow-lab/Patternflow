@@ -914,5 +914,6 @@
   "homevector": { "label": "걸음을 더해 곧장 돌아오는 길", "color": "#e0b84c" },
   "topmost": { "label": "위에 아무것도 없는 것만 집는 더미", "color": "#7fd6c4" },
   "sympathy": { "label": "음이 맞는 줄끼리 나누는 울림", "color": "#c98bf0" },
-  "coalesce": { "label": "마르며 둘씩 묶이는 젖은 가닥", "color": "#d77fb3" }
+  "coalesce": { "label": "마르며 둘씩 묶이는 젖은 가닥", "color": "#d77fb3" },
+  "batik": { "label": "밀랍이 지킨 그때의 색", "color": "#4a78d6" }
 }
