@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Coincidence
 // Author:  patternflow-lab
-// Lineage: original, pattern round 437; coincidence counting (Walther Bothe, 1924; Bruno Rossi, 1930) and two-photon excitation (Maria Goeppert-Mayer, 1931), each LED lit by an elementary symmetric polynomial of the beams that reach it
+// Lineage: original, pattern round 437; coincidence counting (Walther Bothe, 1924; Bruno Rossi, 1930) and two-photon excitation (Maria Goeppert-Mayer, 1931), an LED lit by the pairs of beams that reach it, each pair weighed by the square of the sine of the angle between its beams, or above Order 0 by the triples
 // Twin:    incoming/pattern-study/patterns/coincidence.js (the JavaScript is the source of truth)
 //
 // The device's copy of Coincidence, in the form Pattern Lab's C++ export
@@ -10,16 +10,21 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integers, so this copy and the JavaScript draw the same
-// LEDs. A step works out each beam's direction and offset from a 4097-entry
-// sine table, then, row by row, finds the span of LEDs each beam reaches with
-// one division and walks it adding a step a LED: one table read and six
-// multiply-adds where a beam is. Every LED then turns its three sums of light
-// into the count of pairs and of triples (Newton's identities, four
-// multiplies), takes its mean colour with a reciprocal table, and keeps a
-// fading trace in 16 bits a channel. The trace (48 KB) and the finished frame
-// (24 KB) are allocated once in setup(); draw() copies the frame out. setup()
-// builds the sine, tone, white and reciprocal tables; no libm call runs after
-// it, and nothing is allocated after it.
+// LEDs. A step works out each beam's direction, offset and doubled angle from
+// a 4097-entry sine table, then, row by row, finds the span of LEDs each beam
+// reaches with two divisions and walks it adding a step a LED: one table read
+// and three multiply-adds where a beam is. The three sums are a word of light,
+// green and the count of beams, a word of red and blue, and a word holding the
+// two halves of an arrow along twice the beam's angle. Above Order 0 two more
+// sums count the plain pairs and triples. Where two beams or more reach an
+// LED, its pairs, each weighed by the angle between its beams, are the light
+// squared less the summed arrow's length squared: three multiplies. The
+// colour is the beams' mean through a reciprocal table. An LED left dark
+// shows only its trace, which fades in 16 bits a channel and stops at 24 of
+// 255, and where the trace is 0 nothing is written at all. The trace (48 KB)
+// and the finished frame (24 KB) are allocated once in setup(); draw() copies
+// the frame out. setup() builds the sine, tone, white and reciprocal tables;
+// no libm call runs after it, and nothing is allocated after it.
 
 #pragma once
 #include <Arduino.h>
@@ -65,8 +70,8 @@ static int32_t RCP[1025];
 
 static uint16_t* TR = nullptr;  // the trace, 256ths
 static uint8_t* OUT = nullptr;  // the finished frame
-// a row's sums: light and green packed together, pairs, triples, the light along twice each
-// beam's angle in two halves of one word, red and blue packed together
+// a row's sums: light, green and the count of beams packed together, pairs, triples, the light
+// along twice each beam's angle in two halves of one word, red and blue packed together
 static int32_t SG[W], E2[W], E3[W], Q[W];
 static uint32_t RB[W];
 static int32_t PV[NB * 128];  // each beam's profile at its present strength

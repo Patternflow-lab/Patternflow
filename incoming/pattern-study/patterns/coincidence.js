@@ -1,11 +1,11 @@
 // ===== Patternflow pattern =====
 // Title:   Coincidence
 // Family:  coincidence
-// Idea:    Eight beams of coloured light sweep the dark panel and none of them can be seen, because an LED lights only where beams coincide: by default where two cross, so the picture is a scatter of points sliding along tracks nobody draws, each in the mix of its two colours, stretching into a long streak when two beams turn nearly parallel and flashing white in the rare moment three meet in one point.
+// Idea:    Ten beams of coloured light sweep the dark panel and none of them can be seen, because an LED lights only where beams coincide: by default where two cross, and the more nearly at right angles the brighter, so two beams lying along each other light nothing and the picture is a scatter of points sliding along tracks nobody draws. Each point is the mix of its two colours and leaves a short tail; where three beams meet in one point it flashes white.
 // Author:  patternflow-lab
 // Date:    2026-12-12
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 437; coincidence counting (Walther Bothe, 1924; Bruno Rossi, 1930) and two-photon excitation (Maria Goeppert-Mayer, 1931), each LED lit by an elementary symmetric polynomial of the beams that reach it
+// Lineage: original, pattern round 437; coincidence counting (Walther Bothe, 1924; Bruno Rossi, 1930) and two-photon excitation (Maria Goeppert-Mayer, 1931), an LED lit by the pairs of beams that reach it, each pair weighed by the square of the sine of the angle between its beams, or above Order 0 by the triples
 // Round:   437
 // ===============================
 // @matrix 64x128
@@ -14,7 +14,7 @@
 // Knob 1: Order. How many beams have to coincide before an LED lights: at -1 one is enough and every beam shows as a coloured line; at 0 two, so only the crossings glow; at 1 three, so the panel stays dark but for the rare points where three beams meet.
 // Knob 2: Splay. How far the beams' directions spread: at 0 they run nearly parallel and their crossings stretch into long streaks that race along; at 2 a quarter turn apart, so the crossings are small points; at 4 every direction, a dense field of short sparks.
 // Knob 3: Width. How wide each beam is and so how near a miss still counts: at -1 pins of light, at 0 soft points two or three LEDs across, at 1 broad lozenges that run together.
-// Knob 4: Trace. How long the panel keeps the light of a crossing after it has moved on: at 0 not at all, at 0.06 for a few seconds, so each point draws a tail, and at 1 for half a minute, so the crossings, each sliding along its two beams, draw the beams nobody can see.
+// Knob 4: Trace. How long the panel keeps the light of a crossing after it has moved on: at 0 not at all, at 0.06 for a few seconds, so each point draws a tail, and at 1 for more than a minute, so the crossings, each sliding along its two beams, draw the beams nobody can see.
 
 const W = 64;
 const H = 128;
@@ -35,7 +35,7 @@ const NPAL = 14;
 const SPREAD = [1800, 4000, 7000, 11000, 16000, 20000, 24000, 28000, 32768];
 // a beam's half-width, 256ths of an LED, at nine places on Width
 const WIDTH = [205, 250, 300, 360, 430, 500, 580, 670, 780];
-// what the trace keeps a step, 65536ths, at 33 places on Trace: half-lives of 3 steps, 90 near 0.06, 380 at 0.5 and 950 at 1
+// what the trace keeps a step, 65536ths, at 33 places on Trace: half-lives of 3 steps at 0, 67 at 0.06, 380 at 0.5 and 950 at 1
 // prettier-ignore
 const DEC = [52016, 63011, 65038, 65099, 65153, 65200, 65241, 65278, 65309, 65327, 65343, 65358, 65371, 65384, 65396, 65407, 65417, 65423, 65429, 65435, 65441, 65446, 65451, 65456, 65460, 65465, 65469, 65472, 65476, 65479, 65482, 65485, 65488];
 const TK = 192; // the trace starts at three quarters of the light that made it
@@ -113,8 +113,8 @@ function newState() {
     bq: new Int32Array(NB),
     TR: new Uint16Array(N * 3), // the trace, 256ths
     OUT: new Uint8Array(N * 3),
-    // a row's sums: light and green packed together, pairs, triples, the light along twice each
-    // beam's angle in two halves of one word, red and blue packed together
+    // a row's sums: light, green and the count of beams packed together, pairs, triples, the light
+    // along twice each beam's angle in two halves of one word, red and blue packed together
     SG: new Int32Array(W),
     E2: new Int32Array(W),
     E3: new Int32Array(W),
