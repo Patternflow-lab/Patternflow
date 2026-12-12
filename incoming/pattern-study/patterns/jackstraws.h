@@ -16,15 +16,16 @@
 // shadows over it row by row (per LED two additions carry the distance across
 // and along the rod), and shades only the LEDs those cover, three multiplies
 // a channel from a 64-entry shade and highlight table. The layer is drawn
-// again only in a frame where a stick lands or is lifted, two or three times
-// a second: every resting stick laid over its own band, a 64x64 table of who
-// lies on whom saying whether it takes an LED, and every lit LED shaded. By
-// twin.ts's estimate that frame costs 8.6 ms at the opening and 21.8 ms with
-// every knob at its top; the others 2.5 and 4.2 ms. A stick landing tests every
-// resting stick for a crossing in quarter LEDs (64-bit only for the near-miss
-// test). The five buffers (72 KB) are allocated once in setup(); setup()
-// builds the sine table; no libm call runs after it, and nothing is allocated
-// after it.
+// again only in a frame where a stick lands or is lifted, one or two a second
+// while the hand picks and every frame for the second a handful takes to
+// land: every resting stick laid over its own band, a 64x64 table of who lies
+// on whom saying whether it takes an LED, and every lit LED shaded. By
+// twin.ts's estimate that frame costs 4.9 ms at the opening and 13.6 ms with
+// every knob at its top; the others 1.5 and 1.9 ms. A stick landing tests
+// every resting stick for a crossing in quarter LEDs (64-bit only for the
+// near-miss test and for its depth among them). The five buffers (72 KB) are
+// allocated once in setup(); setup() builds the sine table; no libm call runs
+// after it, and nothing is allocated after it.
 
 #pragma once
 #include <Arduino.h>
@@ -48,15 +49,15 @@ constexpr int N = W * H;
 constexpr int NMAX = 64;          // stick slots
 constexpr uint8_t NONE = 255;
 constexpr int32_t TICK = 16667;   // microseconds a step, 60 steps a second
-constexpr int WARM = 600;         // steps run before the first frame, 10 s
+constexpr int WARM = 30;          // steps run before the first frame, half a second
 constexpr uint8_t EMPTY = 0;
 constexpr uint8_t FALL = 1;
 constexpr uint8_t REST = 2;
 constexpr uint8_t LIFT = 3;
 constexpr int32_t FALL_T = 24;    // steps a stick takes to land, 0.4 s
 constexpr int32_t LIFT_T = 40;    // and to be lifted away, 0.67 s
+constexpr int32_t RISE = 12;      // steps the hand raises a stick before it pulls it out, 0.2 s
 constexpr int32_t FRESH = 240;    // after a knob turns, 4 s of quick dropping and lifting
-constexpr int32_t AGE = 1800;     // a stick buried this long, 30 s, is yanked out
 
 // the rod's light across its width, 0 the side away from the light to 63 the lit edge, 256ths, and the highlight added to every channel
 static const int32_t SHADE[64] = {67, 67, 67, 67, 67, 67, 76, 87, 97, 106, 115, 123, 131, 138, 145, 152, 158, 164, 170, 176, 181, 186, 191, 196, 201, 205, 209, 213, 217, 221, 224, 227, 231, 234, 236, 239, 241, 244, 246, 248, 250, 251, 252, 254, 254, 255, 256, 256, 256, 256, 255, 254, 253, 251, 249, 247, 244, 240, 235, 230, 223, 213, 200, 161};
@@ -65,9 +66,9 @@ static const int32_t SPEC[64] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 static const int32_t PAL[24] = {255, 72, 40, 255, 176, 24, 64, 210, 84, 24, 196, 200, 52, 104, 255, 156, 72, 255, 255, 72, 150, 250, 232, 196};
 constexpr int32_t IVORY = 7;
 // how bright a stick is by the number of sticks lying on it, 256ths
-static const int32_t DEPTH[9] = {256, 212, 182, 160, 142, 128, 118, 110, 104};
+static const int32_t DEPTH[9] = {256, 232, 214, 200, 188, 178, 170, 164, 160};
 // half a stick's length in LEDs at nine places on Length
-static const int32_t LEN[9] = {5, 7, 10, 14, 18, 24, 31, 40, 50};
+static const int32_t LEN[9] = {6, 8, 11, 15, 21, 27, 34, 42, 52};
 // how many sticks the pile keeps at nine places on Pile
 static const int32_t COUNT[9] = {12, 16, 20, 24, 28, 34, 40, 47, 54};
 
@@ -75,9 +76,11 @@ static int16_t SIN[4097];  // Q15, 4096 steps a turn and one more
 
 // the sticks
 static uint8_t stS[NMAX], c0S[NMAX], c1S[NMAX], patS[NMAX];
-static int32_t animS[NMAX], bornS[NMAX], cxS[NMAX], cyS[NMAX], angS[NMAX], hlS[NMAX], radS[NMAX], uxS[NMAX], uyS[NMAX], lsS[NMAX];
+static int32_t animS[NMAX], cxS[NMAX], cyS[NMAX], angS[NMAX], hlS[NMAX], radS[NMAX], uxS[NMAX], uyS[NMAX], lsS[NMAX];
 // this frame: brightness, sticks lying on each, and where each is drawn, its offset, radius and the shade step across it, signed by the side that faces the light
 static int32_t BR[NMAX], TOPN[NMAX], DXs[NMAX], DYs[NMAX], DRs[NMAX], LSI[NMAX];
+// the depth each stick came to lie at, higher on top, the handful it came in, and the sticks one crosses as it lands
+static int32_t lvS[NMAX], roundS[NMAX], X[NMAX];
 // ON[i * NMAX + j] is 1 when stick i lies on stick j
 static uint8_t ON[NMAX * NMAX];
 // the resting sticks, drawn again only when one lands or is lifted: which owns an LED, the shadow of its neighbour on it, and its colour
@@ -93,8 +96,10 @@ static bool inited = false;
 static uint32_t seed = 1;
 static int32_t tacc = 0;
 static int32_t k1V = 0, k2V = 8192, k3V = 0, k4V = 245;
-static int32_t p1V = 0, p2V = 8192, p4V = 0;
-static int32_t nt = 28, tickN = 0, dropT = 0, liftT = 0, spillGap = 0, spillLeft = 0, spillT = 0, spX = 0, spY = 0, fresh = 0;
+static int32_t p1V = 0, p2V = 8192, p3V = 0, p4V = 0;
+static int32_t nt = 28, tickN = 0, liftT = 0, fresh = 0;
+// the handful being thrown: its number, sticks left to drop, steps to the next, where it lands and how loosely it splays; steps the table rests before the next; the hand, at the last stick it lifted
+static int32_t throwN = 0, throwLeft = 0, throwT = 0, thX = 0, thY = 0, thS = 4, restT = 0, hx = 0, hy = 0;
 
 float weaveK = 0.0f, lengthK = 2.0f, pileK = 0.0f, leanK = 0.06f;  // where the Lab opens them
 
@@ -155,7 +160,9 @@ void setup() {
   tacc = 0;
   tickN = 0;
   fresh = 0;
-  spillLeft = 0;
+  throwLeft = 0;
+  throwN = 0;
+  thY = 0;
 }
 
 // a stick's direction, made to point down the panel
@@ -261,18 +268,35 @@ static int32_t liveCount() {
   return n;
 }
 
-// a stick lands: over or under each resting stick it crosses, by Weave
+// a stick lands at one depth among the resting sticks it crosses, set by Weave, and a few of the crossings are woven the other way
 static void land(int i) {
   dirty = true;
   stS[i] = REST;
   animS[i] = 0;
-  bornS[i] = tickN;
-  const int32_t under = (k1V + 4096) * 8;  // 0..65536, the odds of slipping under
+  int nc = 0;
+  int32_t lo = 0;
+  int32_t hi = 0;
   for (int j = 0; j < NMAX; j++) {
     if (j == i || stS[j] != REST) continue;
     if (!crosses(i, j)) continue;
-    if (rndInt(65536) < under) ON[j * NMAX + i] = 1;
-    else ON[i * NMAX + j] = 1;
+    if (nc == 0 || lvS[j] < lo) lo = lvS[j];
+    if (nc == 0 || lvS[j] > hi) hi = lvS[j];
+    X[nc++] = j;
+  }
+  // on top of them all at -1, at any depth from 0 up
+  const int32_t k1 = k1V;
+  const int32_t r = rndInt(65536);
+  const int32_t w = k1 < 0 ? r + (((65536 - r) * -k1) >> 12) : r;
+  const int32_t L = lo - 1 + (int32_t)(((int64_t)(hi - lo + 2) * w) >> 16);
+  lvS[i] = L;
+  // the odds a crossing is woven the other way, 65536ths: none at -1, one in 256 at 0, a coin toss at 1
+  const int32_t flip = k1 < 0 ? (4096 + k1) >> 4 : 256 + ((32512 * ((k1 * k1) >> 12)) >> 12);
+  for (int m = 0; m < nc; m++) {
+    const int j = X[m];
+    bool over = L > lvS[j];
+    if (rndInt(65536) < flip) over = !over;
+    if (over) ON[i * NMAX + j] = 1;
+    else ON[j * NMAX + i] = 1;
   }
 }
 
@@ -286,13 +310,6 @@ static int drop(int32_t x, int32_t y) {
   animS[i] = 0;
   return i;
 }
-// a stick dropped anywhere on the table: the draws in the JavaScript's order
-static int dropAnywhere() {
-  const int32_t x = 512 + rndInt(15360);
-  const int32_t y = 512 + rndInt(31744);
-  return drop(x, y);
-}
-
 static int32_t onTop(int i) {
   int32_t n = 0;
   for (int j = 0; j < NMAX; j++)
@@ -300,37 +317,42 @@ static int32_t onTop(int i) {
   return n;
 }
 
-// the hand: the free stick that has lain longest, or a yank, of a stick buried past AGE or of the least buried when none is free
+// the hand: a free stick, from the oldest handful first and then the nearest to the last one it lifted, or, when a ring of sticks leaves none free, a yank of the least buried
 static void lift() {
-  int best = -1;
-  int old = -1;
-  for (int i = 0; i < NMAX; i++) {
-    if (stS[i] != REST) continue;
-    if (old < 0 || bornS[i] < bornS[old]) old = i;
-    if (onTop(i) > 0) continue;
-    if (best < 0 || bornS[i] < bornS[best]) best = i;
-  }
-  if (old < 0) return;
   dirty = true;
-  int yank = -1;
-  if (tickN - bornS[old] > AGE && old != best) yank = old;
-  else if (best >= 0) {
+  int best = -1;
+  int32_t bd = 0;
+  for (int i = 0; i < NMAX; i++) {
+    if (stS[i] != REST || onTop(i) > 0) continue;
+    const int32_t dx = (cxS[i] - hx) >> 8;
+    const int32_t dy = (cyS[i] - hy) >> 8;
+    const int32_t d = dx * dx + dy * dy;
+    if (best < 0 || roundS[i] < roundS[best] || (roundS[i] == roundS[best] && d < bd)) {
+      best = i;
+      bd = d;
+    }
+  }
+  if (best >= 0) {
+    hx = cxS[best];
+    hy = cyS[best];
     clearRel(best);
     stS[best] = LIFT;
     animS[best] = 0;
     return;
-  } else {
-    int32_t yn = 0;
-    for (int i = 0; i < NMAX; i++) {
-      if (stS[i] != REST) continue;
-      const int32_t n = onTop(i);
-      if (yank < 0 || n < yn) {
-        yank = i;
-        yn = n;
-      }
+  }
+  int yank = -1;
+  int32_t yn = 0;
+  for (int i = 0; i < NMAX; i++) {
+    if (stS[i] != REST) continue;
+    const int32_t n = onTop(i);
+    if (yank < 0 || n < yn) {
+      yank = i;
+      yn = n;
     }
   }
   if (yank < 0) return;
+  hx = cxS[yank];
+  hy = cyS[yank];
   // the sticks lying on it jump
   int moved[NMAX];
   int nm = 0;
@@ -350,17 +372,50 @@ static void lift() {
       if (!crosses(j, k)) {
         ON[j * NMAX + k] = 0;
         ON[k * NMAX + j] = 0;
-      } else if (!ON[j * NMAX + k] && !ON[k * NMAX + j]) ON[j * NMAX + k] = 1;
+      } else if (!ON[j * NMAX + k] && !ON[k * NMAX + j]) {
+        if (lvS[j] > lvS[k]) ON[j * NMAX + k] = 1;
+        else ON[k * NMAX + j] = 1;
+      }
     }
   }
 }
 
+// a handful: as many sticks as take the pile back to its count, around a place on the table, and the hand goes there
+static void startThrow(int32_t n) {
+  throwN++;
+  throwLeft = nt - n > 1 ? nt - n : 1;
+  throwT = 1;
+  thX = 4096 + rndInt(8192);
+  // the other half of the table from the last handful
+  thY = (thY < H * 128 ? H * 128 : 6144) + rndInt(10240);
+  thS = 2 + rndInt(5);  // how loosely it splays
+  hx = thX;
+  hy = thY;
+  fresh = 0;
+}
+// one stick of it: a bundle let go on end splays, so each stick lies across the middle, shifted along itself
+static int throwOne() {
+  const int32_t x = thX + ((bell() * thS) >> 2);
+  const int32_t y = thY + ((bell() * thS) >> 2);
+  const int i = drop(x, y);
+  if (i >= 0) {
+    roundS[i] = throwN;
+    const int32_t f = rndInt(2049) - 1024;  // -1..1 of its half length, 1024ths
+    const int32_t sh = (hlS[i] * f) >> 10;
+    cxS[i] = clampI(cxS[i] + ((uxS[i] * sh) >> 12), 0, W * 256 - 1);
+    cyS[i] = clampI(cyS[i] + ((uyS[i] * sh) >> 12), 0, H * 256 - 1);
+  }
+  return i;
+}
+
 static void step() {
   tickN++;
+  int32_t falling = 0;
   for (int i = 0; i < NMAX; i++) {
     if (stS[i] == FALL) {
       animS[i]++;
       if (animS[i] >= FALL_T) land(i);
+      else falling++;
     } else if (stS[i] == LIFT) {
       animS[i]++;
       if (animS[i] >= LIFT_T) {
@@ -371,35 +426,30 @@ static void step() {
   }
   if (fresh > 0) fresh--;
   const int32_t n = liveCount();
-  // a handful dropped at once
-  if (spillLeft > 0) {
-    spillT--;
-    if (spillT <= 0) {
-      const int32_t x = spX + ((bell() * 3) >> 2);
-      const int32_t y = spY + ((bell() * 3) >> 2);
-      drop(x, y);
-      spillLeft--;
-      spillT = 5 + rndInt(5);
+  const int32_t low = nt >> 2 > 2 ? nt >> 2 : 2;
+  if (throwLeft > 0) {
+    throwT--;
+    if (throwT <= 0) {
+      throwOne();
+      throwLeft--;
+      throwT = 1 + rndInt(3);
     }
-  } else {
-    spillGap--;
-    if (spillGap <= 0) {
-      spillLeft = 5 + rndInt(5);
-      spillT = 1;
-      spX = 2560 + rndInt(11264);
-      spY = 3072 + rndInt(26624);
-      spillGap = 2400 + rndInt(3000);
+  } else if (falling == 0) {
+    if (n <= low) {
+      // the table rests a moment, then the next handful
+      restT--;
+      if (restT <= 0 || fresh > 0) {
+        startThrow(n);
+        restT = 40 + rndInt(80);
+      }
+    } else {
+      // the hand picks while the handful lies still, quickly after a knob turns
+      liftT--;
+      if (liftT <= 0) {
+        lift();
+        liftT = fresh > 0 ? 3 + rndInt(4) : 26 + rndInt(30);
+      }
     }
-  }
-  dropT--;
-  if (dropT <= 0) {
-    if (n < nt + 2) dropAnywhere();
-    dropT = fresh > 0 ? 6 + rndInt(8) : 30 + rndInt(36);
-  }
-  liftT--;
-  if (liftT <= 0) {
-    if (n > nt - 2) lift();
-    liftT = fresh > 0 ? 6 + rndInt(8) : n > nt + 3 ? 14 + rndInt(12) : 30 + rndInt(36);
   }
 }
 
@@ -407,16 +457,18 @@ static void initWorld() {
   uint32_t s = rnd32();
   seed = s ? s : 1;
   nt = lerp9(COUNT, (k3V + 4096) * 4) >> 12;
-  spillGap = 1200 + rndInt(3000);
-  dropT = 1;
-  liftT = 20;
-  // a pile to open on: its count of sticks dropped and landed in turn
-  for (int32_t k = 0; k < nt; k++) {
-    const int i = dropAnywhere();
-    if (i >= 0) {
-      land(i);
-      bornS[i] = -k * 40;
-    }
+  liftT = 50;
+  restT = 60;
+  // a handful to open on, thrown near the middle and landed
+  startThrow(0);
+  thX = (thX >> 1) + 4096;
+  thY = (thY >> 1) + 8192;
+  hx = thX;
+  hy = thY;
+  while (throwLeft > 0) {
+    const int i = throwOne();
+    if (i >= 0) land(i);
+    throwLeft--;
   }
 }
 
@@ -571,11 +623,14 @@ static void render() {
       BR[i] = 90 + (166 * a) / FALL_T;
       R = (R * (512 - (256 * a) / FALL_T)) >> 8;
     } else {
-      BR[i] = a < 16 ? 256 + a * 6 : 352 - ((a - 16) * 352) / (LIFT_T - 16);
-      const int32_t sl = ((a * a) >> 2) * 3;  // slid out along itself, 256ths of an LED
+      // raised for a fifth of a second, then pulled out along itself off the nearer edge, about 80 LEDs by the end
+      const int32_t h = a < RISE ? a : RISE;
+      BR[i] = 256 + h * 8;
+      int32_t sl = (a * a * a * 21) >> 6;  // 256ths of an LED
+      if ((cxS[i] - W * 128) * uxS[i] + (cyS[i] - H * 128) * uyS[i] < 0) sl = -sl;
       DXs[i] = (uxS[i] * sl) >> 12;
       DYs[i] = (uyS[i] * sl) >> 12;
-      R = (R * (256 + a * 3)) >> 8;
+      R = (R * (256 + h * 4)) >> 8;
     }
     DRs[i] = R;
     LSI[i] = lsS[i] * ((31 << 16) / R);
@@ -595,8 +650,8 @@ static void render() {
       const int32_t h = FALL_T - animS[i];
       lay(i, 1, 230 + h * 40, 330 + h * 56, (radS[i] * (320 + h * 8)) >> 8, 118 + h * 4, ID);
     } else if (s == LIFT) {
-      const int32_t a = animS[i];
-      lay(i, 1, DXs[i] + 230 + a * 30, DYs[i] + 330 + a * 42, (radS[i] * (320 + a * 6)) >> 8, 118 + a * 3, ID);
+      const int32_t h = animS[i] < RISE ? animS[i] : RISE;
+      lay(i, 1, DXs[i] + 230 + h * 40, DYs[i] + 330 + h * 56, (radS[i] * (320 + h * 8)) >> 8, 118 + h * 4, ID);
     }
   }
 }
@@ -622,12 +677,14 @@ void update(float dt, const InputFrame& input) {
     for (int k = 0; k < WARM; k++) step();
     p1V = k1V;
     p2V = k2V;
+    p3V = k3V;
     p4V = k4V;
   }
   nt = lerp9(COUNT, (k3V + 4096) * 4) >> 12;
-  if (k1V != p1V || k2V != p2V || k4V != p4V) fresh = FRESH;
+  if (k1V != p1V || k2V != p2V || k3V != p3V || k4V != p4V) fresh = FRESH;
   p1V = k1V;
   p2V = k2V;
+  p3V = k3V;
   p4V = k4V;
   tacc += us;
   while (tacc >= TICK) {

@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Jackstraws
 // Family:  topmost
-// Idea:    Coloured sticks keep falling onto a dark table while a hand lifts them away one at a time, oldest first, and it may only lift a stick with nothing lying on it, so the pile is taken apart from whatever happens to be on top while new sticks land; a stick that slid under one neighbour and over another can close a ring in which each holds the next down, and when nothing is free, or a stick has lain buried for half a minute, the hand yanks it out and the sticks that lay on it jump.
+// Idea:    A handful of coloured sticks is let go on end and splays across a dark table, and a hand takes them away one at a time, but it may only lift a stick with nothing lying on it; a stick that slid under one neighbour and over another can close a ring in which each holds the next down, and when nothing is free the hand yanks the least buried stick out and the sticks that lay on it jump. When a quarter of the handful is left, the next is thrown in the other half of the table.
 // Author:  patternflow-lab
 // Date:    2026-12-12
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,12 +11,12 @@
 // @matrix 64x128
 // @knobs Weave=-1..1, Length=0..4, Pile=-1..1, Lean=-1..1
 //
-// Knob 1: Weave. Where a new stick lands among the sticks it crosses. At -1 it always lands on top, so the pile is a plain stack and the hand digs down through it; at 0, the opening, each crossing is a coin toss, the sticks go over and under like a loose weave and rings of sticks pin each other until the hand yanks one out; at 1 every new stick slips under the ones it crosses, so it waits buried until the old ones above it are gone.
-// Knob 2: Length. How long the sticks are: at 0 short matches about 12 LEDs long that rarely touch, at 2 about 36, at 4 long poles nearly the height of the panel that cross everything.
-// Knob 3: Pile. How many sticks the pile keeps, about 12 at -1, 28 at 0 and 54 at 1.
+// Knob 1: Weave. How a landing stick comes to lie among the sticks it crosses. At -1 on top of them all, so the pile is a plain stack and the hand takes it apart from the last stick thrown; at 0, the opening, at any depth among them, with about one crossing in 256 woven the other way, so now and then a ring of sticks holds itself down and the hand has to yank one; at 1 every crossing is a coin toss, the sticks are woven through each other, hardly one is ever free, and the hand yanks stick after stick while the ones lying on them jump.
+// Knob 2: Length. How long the sticks are: at 0 short matches about 12 LEDs long, at 2 about 42, at 4 long poles nearly the height of the panel.
+// Knob 3: Pile. How many sticks a handful brings the pile back to: about 12 at -1, 28 at 0 and 54 at 1.
 // Knob 4: Lean. Which way the sticks fall: at -1 nearly all across the panel, at 0 any way at all, at 1 nearly all upright.
 //
-// The table. A stick lands somewhere on the table every half second to second while the pile is short of its count, and the hand lifts one as often while the pile is over it. The hand takes the free stick that has lain longest, so the pile is taken apart from its oldest uncovered sticks while new ones land over and under them. A stick that has lain buried for 30 s is yanked out anyway, and so is the least buried stick when nothing is free; the sticks lying on a yanked stick jump. Every 40 to 90 s a handful of five to nine sticks is dropped at once in one place, and the hand works faster until the pile is back to its count. A stick that is lifted rises, brightens and fades as it slides out along itself; a stick that lands comes down from above, large and faint, and settles.
+// The table. A handful is thrown a stick every one to three steps, each lying across the middle of the handful shifted along itself, so the sticks splay out as a bundle let go on end does. Each round the bundle splays tighter or looser and lands in the other half of the table from the last. While it lies still the hand lifts a free stick every half second to second, from the oldest handful first and then the one nearest the stick it lifted last. When a quarter of the handful is left the table rests a second or two and the next handful is thrown over what is left. After a knob turns the hand clears down to that quarter at once and the next handful comes with the new setting. A stick that is lifted rises and brightens for a fifth of a second, then is pulled out along itself off the nearer edge of the panel; a stick that lands comes down from above, large and faint, and settles.
 //
 // The light. Each stick is a round rod lit from the upper left, with a highlight along it. A stick lying on another darkens the lower one where it shows one and two LEDs down and to the right of the upper one's edge, and a stick in the air throws a longer, fainter shadow the higher it is. A stick looks darker the more sticks lie on it, so the free ones on top are the brightest. Sticks carry rings, a band or two tones in a second colour.
 //
@@ -28,15 +28,15 @@ const N = W * H;
 const NMAX = 64; // stick slots
 const NONE = 255;
 const TICK = 16667; // microseconds a step, 60 steps a second
-const WARM = 600; // steps run before the first frame, 10 s
+const WARM = 30; // steps run before the first frame, half a second
 const EMPTY = 0;
 const FALL = 1;
 const REST = 2;
 const LIFT = 3;
 const FALL_T = 24; // steps a stick takes to land, 0.4 s
 const LIFT_T = 40; // and to be lifted away, 0.67 s
+const RISE = 12; // steps the hand raises a stick before it pulls it out, 0.2 s
 const FRESH = 240; // after a knob turns, 4 s of quick dropping and lifting
-const AGE = 1800; // a stick buried this long, 30 s, is yanked out
 // the rod's light across its width, 0 the side away from the light to 63 the lit edge, 256ths, and the highlight added to every channel
 // prettier-ignore
 const SHADE = [67, 67, 67, 67, 67, 67, 76, 87, 97, 106, 115, 123, 131, 138, 145, 152, 158, 164, 170, 176, 181, 186, 191, 196, 201, 205, 209, 213, 217, 221, 224, 227, 231, 234, 236, 239, 241, 244, 246, 248, 250, 251, 252, 254, 254, 255, 256, 256, 256, 256, 255, 254, 253, 251, 249, 247, 244, 240, 235, 230, 223, 213, 200, 161];
@@ -47,9 +47,9 @@ const SPEC = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
 const PAL = [255, 72, 40, 255, 176, 24, 64, 210, 84, 24, 196, 200, 52, 104, 255, 156, 72, 255, 255, 72, 150, 250, 232, 196];
 const IVORY = 7;
 // how bright a stick is by the number of sticks lying on it, 256ths
-const DEPTH = [256, 212, 182, 160, 142, 128, 118, 110, 104];
+const DEPTH = [256, 232, 214, 200, 188, 178, 170, 164, 160];
 // half a stick's length in LEDs at nine places on Length
-const LEN = [5, 7, 10, 14, 18, 24, 31, 40, 50];
+const LEN = [6, 8, 11, 15, 21, 27, 34, 42, 52];
 // how many sticks the pile keeps at nine places on Pile
 const COUNT = [12, 16, 20, 24, 28, 34, 40, 47, 54];
 
@@ -100,22 +100,27 @@ function newState() {
     k4: 0,
     p1: 0,
     p2: 8192,
+    p3: 0,
     p4: 0,
     nt: 28,
     tick: 0,
-    dropT: 0,
     liftT: 0,
-    spillGap: 0,
-    spillLeft: 0,
-    spillT: 0,
-    spX: 0,
-    spY: 0,
+    // the handful being thrown: its number, sticks left to drop, steps to the next, where it lands and how loosely it splays
+    throwLeft: 0,
+    throwN: 0,
+    throwT: 0,
+    thX: 0,
+    thY: 0,
+    thS: 4,
+    // steps the table rests between the last pick and the next handful
+    restT: 0,
+    // the hand, at the last stick it lifted
+    hx: 0,
+    hy: 0,
     fresh: 0,
     // sticks
     state: new Uint8Array(NMAX),
     anim: new Int32Array(NMAX),
-    // the step a stick landed on
-    born: new Int32Array(NMAX),
     cx: new Int32Array(NMAX),
     cy: new Int32Array(NMAX),
     ang: new Int32Array(NMAX),
@@ -127,6 +132,10 @@ function newState() {
     ux: new Int32Array(NMAX),
     uy: new Int32Array(NMAX),
     ls: new Int32Array(NMAX),
+    // the depth each stick came to lie at, higher on top, the handful it came in, and the sticks one crosses as it lands
+    lv: new Int32Array(NMAX),
+    round: new Int32Array(NMAX),
+    X: new Int32Array(NMAX),
     // ON[i * NMAX + j] is 1 when stick i lies on stick j
     ON: new Uint8Array(NMAX * NMAX),
     // the resting sticks, drawn again only when one lands or is lifted: which owns an LED, the shadow of its neighbour on it, and its colour
@@ -264,18 +273,37 @@ function liveCount(st) {
   return n;
 }
 
-// a stick lands: over or under each resting stick it crosses, by Weave
+// a stick lands at one depth among the resting sticks it crosses, set by Weave, and a few of the crossings are woven the other way
 function land(st, i) {
   st.dirty = true;
   st.state[i] = REST;
   st.anim[i] = 0;
-  st.born[i] = st.tick;
-  const under = (st.k1 + 4096) * 8; // 0..65536, the odds of slipping under
+  const X = st.X;
+  const lv = st.lv;
+  let nc = 0;
+  let lo = 0;
+  let hi = 0;
   for (let j = 0; j < NMAX; j++) {
     if (j === i || st.state[j] !== REST) continue;
     if (!crosses(st, i, j)) continue;
-    if (rndInt(st, 65536) < under) st.ON[j * NMAX + i] = 1;
-    else st.ON[i * NMAX + j] = 1;
+    if (nc === 0 || lv[j] < lo) lo = lv[j];
+    if (nc === 0 || lv[j] > hi) hi = lv[j];
+    X[nc++] = j;
+  }
+  // on top of them all at -1, at any depth from 0 up
+  const k1 = st.k1;
+  const r = rndInt(st, 65536);
+  const w = k1 < 0 ? r + (((65536 - r) * -k1) >> 12) : r;
+  const L = lo - 1 + Math.floor(((hi - lo + 2) * w) / 65536);
+  lv[i] = L;
+  // the odds a crossing is woven the other way, 65536ths: none at -1, one in 256 at 0, a coin toss at 1
+  const flip = k1 < 0 ? (4096 + k1) >> 4 : 256 + ((32512 * ((k1 * k1) >> 12)) >> 12);
+  for (let m = 0; m < nc; m++) {
+    const j = X[m];
+    let over = L > lv[j];
+    if (rndInt(st, 65536) < flip) over = !over;
+    if (over) st.ON[i * NMAX + j] = 1;
+    else st.ON[j * NMAX + i] = 1;
   }
 }
 
@@ -296,37 +324,42 @@ function onTop(st, i) {
   return n;
 }
 
-// the hand: the free stick that has lain longest, or a yank, of a stick buried past AGE or of the least buried when none is free
+// the hand: a free stick, from the oldest handful first and then the nearest to the last one it lifted, or, when a ring of sticks leaves none free, a yank of the least buried
 function lift(st) {
-  let best = -1;
-  let old = -1;
-  for (let i = 0; i < NMAX; i++) {
-    if (st.state[i] !== REST) continue;
-    if (old < 0 || st.born[i] < st.born[old]) old = i;
-    if (onTop(st, i) > 0) continue;
-    if (best < 0 || st.born[i] < st.born[best]) best = i;
-  }
-  if (old < 0) return;
   st.dirty = true;
-  let yank = -1;
-  if (st.tick - st.born[old] > AGE && old !== best) yank = old;
-  else if (best >= 0) {
+  let best = -1;
+  let bd = 0;
+  for (let i = 0; i < NMAX; i++) {
+    if (st.state[i] !== REST || onTop(st, i) > 0) continue;
+    const dx = (st.cx[i] - st.hx) >> 8;
+    const dy = (st.cy[i] - st.hy) >> 8;
+    const d = dx * dx + dy * dy;
+    if (best < 0 || st.round[i] < st.round[best] || (st.round[i] === st.round[best] && d < bd)) {
+      best = i;
+      bd = d;
+    }
+  }
+  if (best >= 0) {
+    st.hx = st.cx[best];
+    st.hy = st.cy[best];
     clearRel(st, best);
     st.state[best] = LIFT;
     st.anim[best] = 0;
     return;
-  } else {
-    let yn = 0;
-    for (let i = 0; i < NMAX; i++) {
-      if (st.state[i] !== REST) continue;
-      const n = onTop(st, i);
-      if (yank < 0 || n < yn) {
-        yank = i;
-        yn = n;
-      }
+  }
+  let yank = -1;
+  let yn = 0;
+  for (let i = 0; i < NMAX; i++) {
+    if (st.state[i] !== REST) continue;
+    const n = onTop(st, i);
+    if (yank < 0 || n < yn) {
+      yank = i;
+      yn = n;
     }
   }
   if (yank < 0) return;
+  st.hx = st.cx[yank];
+  st.hy = st.cy[yank];
   // the sticks lying on it jump
   const moved = [];
   for (let j = 0; j < NMAX; j++) if (st.state[j] === REST && st.ON[j * NMAX + yank]) moved.push(j);
@@ -343,24 +376,50 @@ function lift(st) {
       if (!crosses(st, j, k)) {
         st.ON[j * NMAX + k] = 0;
         st.ON[k * NMAX + j] = 0;
-      } else if (!st.ON[j * NMAX + k] && !st.ON[k * NMAX + j]) st.ON[j * NMAX + k] = 1;
+      } else if (!st.ON[j * NMAX + k] && !st.ON[k * NMAX + j]) {
+        if (st.lv[j] > st.lv[k]) st.ON[j * NMAX + k] = 1;
+        else st.ON[k * NMAX + j] = 1;
+      }
     }
   }
 }
 
-// a stick dropped anywhere on the table
-function dropAnywhere(st) {
-  const x = 512 + rndInt(st, 15360);
-  const y = 512 + rndInt(st, 31744);
-  return drop(st, x, y);
+// a handful: as many sticks as take the pile back to its count, around a place on the table, and the hand goes there
+function startThrow(st, n) {
+  st.throwN++;
+  st.throwLeft = st.nt - n > 1 ? st.nt - n : 1;
+  st.throwT = 1;
+  st.thX = 4096 + rndInt(st, 8192);
+  // the other half of the table from the last handful
+  st.thY = (st.thY < H * 128 ? H * 128 : 6144) + rndInt(st, 10240);
+  st.thS = 2 + rndInt(st, 5); // how loosely it splays
+  st.hx = st.thX;
+  st.hy = st.thY;
+  st.fresh = 0;
+}
+// one stick of it: a bundle let go on end splays, so each stick lies across the middle, shifted along itself
+function throwOne(st) {
+  const x = st.thX + ((bell(st) * st.thS) >> 2);
+  const y = st.thY + ((bell(st) * st.thS) >> 2);
+  const i = drop(st, x, y);
+  if (i >= 0) {
+    st.round[i] = st.throwN;
+    const f = rndInt(st, 2049) - 1024; // -1..1 of its half length, 1024ths
+    const sh = (st.hl[i] * f) >> 10;
+    st.cx[i] = Math.max(0, Math.min(W * 256 - 1, st.cx[i] + ((st.ux[i] * sh) >> 12)));
+    st.cy[i] = Math.max(0, Math.min(H * 256 - 1, st.cy[i] + ((st.uy[i] * sh) >> 12)));
+  }
+  return i;
 }
 
 function step(st) {
   st.tick++;
+  let falling = 0;
   for (let i = 0; i < NMAX; i++) {
     if (st.state[i] === FALL) {
       st.anim[i]++;
       if (st.anim[i] >= FALL_T) land(st, i);
+      else falling++;
     } else if (st.state[i] === LIFT) {
       st.anim[i]++;
       if (st.anim[i] >= LIFT_T) {
@@ -370,51 +429,49 @@ function step(st) {
     }
   }
   if (st.fresh > 0) st.fresh--;
-  const nt = st.nt;
   const n = liveCount(st);
-  // a handful dropped at once
-  if (st.spillLeft > 0) {
-    st.spillT--;
-    if (st.spillT <= 0) {
-      drop(st, st.spX + ((bell(st) * 3) >> 2), st.spY + ((bell(st) * 3) >> 2));
-      st.spillLeft--;
-      st.spillT = 5 + rndInt(st, 5);
+  const low = st.nt >> 2 > 2 ? st.nt >> 2 : 2;
+  if (st.throwLeft > 0) {
+    st.throwT--;
+    if (st.throwT <= 0) {
+      throwOne(st);
+      st.throwLeft--;
+      st.throwT = 1 + rndInt(st, 3);
     }
-  } else {
-    st.spillGap--;
-    if (st.spillGap <= 0) {
-      st.spillLeft = 5 + rndInt(st, 5);
-      st.spillT = 1;
-      st.spX = 2560 + rndInt(st, 11264);
-      st.spY = 3072 + rndInt(st, 26624);
-      st.spillGap = 2400 + rndInt(st, 3000);
+  } else if (falling === 0) {
+    if (n <= low) {
+      // the table rests a moment, then the next handful
+      st.restT--;
+      if (st.restT <= 0 || st.fresh > 0) {
+        startThrow(st, n);
+        st.restT = 40 + rndInt(st, 80);
+      }
+    } else {
+      // the hand picks while the handful lies still, quickly after a knob turns
+      st.liftT--;
+      if (st.liftT <= 0) {
+        lift(st);
+        st.liftT = st.fresh > 0 ? 3 + rndInt(st, 4) : 26 + rndInt(st, 30);
+      }
     }
-  }
-  st.dropT--;
-  if (st.dropT <= 0) {
-    if (n < nt + 2) dropAnywhere(st);
-    st.dropT = st.fresh > 0 ? 6 + rndInt(st, 8) : 30 + rndInt(st, 36);
-  }
-  st.liftT--;
-  if (st.liftT <= 0) {
-    if (n > nt - 2) lift(st);
-    st.liftT = st.fresh > 0 ? 6 + rndInt(st, 8) : n > nt + 3 ? 14 + rndInt(st, 12) : 30 + rndInt(st, 36);
   }
 }
 
 function init(st) {
   st.seed = rnd32() || 1;
   st.nt = lerp9(COUNT, (st.k3 + 4096) * 4) >> 12;
-  st.spillGap = 1200 + rndInt(st, 3000);
-  st.dropT = 1;
-  st.liftT = 20;
-  // a pile to open on: its count of sticks dropped and landed in turn
-  for (let k = 0; k < st.nt; k++) {
-    const i = dropAnywhere(st);
-    if (i >= 0) {
-      land(st, i);
-      st.born[i] = -k * 40;
-    }
+  st.liftT = 50;
+  st.restT = 60;
+  // a handful to open on, thrown near the middle and landed
+  startThrow(st, 0);
+  st.thX = (st.thX >> 1) + 4096;
+  st.thY = (st.thY >> 1) + 8192;
+  st.hx = st.thX;
+  st.hy = st.thY;
+  while (st.throwLeft > 0) {
+    const i = throwOne(st);
+    if (i >= 0) land(st, i);
+    st.throwLeft--;
   }
 }
 
@@ -572,11 +629,14 @@ function render(st) {
       st.BR[i] = 90 + idiv(166 * a, FALL_T);
       R = (R * (512 - idiv(256 * a, FALL_T))) >> 8;
     } else {
-      st.BR[i] = a < 16 ? 256 + a * 6 : 352 - idiv((a - 16) * 352, LIFT_T - 16);
-      const sl = ((a * a) >> 2) * 3; // slid out along itself, 256ths of an LED
+      // raised for a fifth of a second, then pulled out along itself off the nearer edge, about 80 LEDs by the end
+      const h = a < RISE ? a : RISE;
+      st.BR[i] = 256 + h * 8;
+      let sl = (a * a * a * 21) >> 6; // 256ths of an LED
+      if ((st.cx[i] - W * 128) * st.ux[i] + (st.cy[i] - H * 128) * st.uy[i] < 0) sl = -sl;
       st.DX[i] = (st.ux[i] * sl) >> 12;
       st.DY[i] = (st.uy[i] * sl) >> 12;
-      R = (R * (256 + a * 3)) >> 8;
+      R = (R * (256 + h * 4)) >> 8;
     }
     st.DR[i] = R;
     st.LSI[i] = st.ls[i] * idiv(31 << 16, R);
@@ -594,8 +654,8 @@ function render(st) {
       const h = FALL_T - st.anim[i];
       lay(st, i, 1, 230 + h * 40, 330 + h * 56, (st.rad[i] * (320 + h * 8)) >> 8, 118 + h * 4, st.ID);
     } else if (s === LIFT) {
-      const a = st.anim[i];
-      lay(st, i, 1, st.DX[i] + 230 + a * 30, st.DY[i] + 330 + a * 42, (st.rad[i] * (320 + a * 6)) >> 8, 118 + a * 3, st.ID);
+      const h = st.anim[i] < RISE ? st.anim[i] : RISE;
+      lay(st, i, 1, st.DX[i] + 230 + h * 40, st.DY[i] + 330 + h * 56, (st.rad[i] * (320 + h * 8)) >> 8, 118 + h * 4, st.ID);
     }
   }
 }
@@ -612,12 +672,14 @@ export function update(dt, input, params) {
     for (let k = 0; k < WARM; k++) step(st);
     st.p1 = st.k1;
     st.p2 = st.k2;
+    st.p3 = st.k3;
     st.p4 = st.k4;
   }
   st.nt = lerp9(COUNT, (st.k3 + 4096) * 4) >> 12;
-  if (st.k1 !== st.p1 || st.k2 !== st.p2 || st.k4 !== st.p4) st.fresh = FRESH;
+  if (st.k1 !== st.p1 || st.k2 !== st.p2 || st.k3 !== st.p3 || st.k4 !== st.p4) st.fresh = FRESH;
   st.p1 = st.k1;
   st.p2 = st.k2;
+  st.p3 = st.k3;
   st.p4 = st.k4;
   st.tacc = (st.tacc || 0) + us;
   while (st.tacc >= TICK) {
