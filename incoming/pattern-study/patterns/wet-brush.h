@@ -66,6 +66,11 @@ static const int32_t PAL[24] = {40, 230, 200, 60, 190, 255, 70, 110, 255, 140, 8
 constexpr int NPAL = 8;
 constexpr int32_t FAN = 32768;  // how far round the wheel the strands' colours run along the bar, 65536ths: four stops
 constexpr int32_t DYE = 10;     // how fast a strand under the bath takes its ink, 256ths a step
+constexpr int32_t PALE = 196;   // the grey a strand fades to under a weak ink
+// a lamp beside the brush wanders along it on two slow swings, 64 and 99 seconds round, that never fall into step:
+// the strands under it are lit fully and the light falls off to 140/256 a panel's width away
+constexpr int32_t LAMP1 = 17;
+constexpr int32_t LAMP2 = 11;
 
 static int16_t SIN[4097];  // Q15, 4096 steps a turn and one more
 static int32_t TY[H], BEAM[H], LUM[H];
@@ -82,6 +87,10 @@ static int32_t top[NMAX], jr[NMAX], jt[NMAX], root[NMAX], rest[NMAX];
 static int32_t sr[NMAX + 1], sumt[NMAX + 1];
 static int32_t ho[H];      // the ink each row of the strands holds, 65536ths of the wheel, from the dips that reached it
 static int32_t ink = 0;    // the bath's ink, a new one each dip
+static int32_t sa[H];      // and how deep a colour each row holds, 256ths: low is pale
+static int32_t is = 256;   // how strong the bath's ink is
+static int32_t lt = 0, lu = 0;  // the lamp's two swings
+static int32_t lm[W];           // and how much of it each column gets this frame, 256ths
 static int32_t gw[NMAX];  // the gaps between tips as the bath's current left them, 4096ths of an even gap
 static int32_t ca = 0, cf = 0, cp = 0;  // that current: how hard it crowds and spreads the tips, its waves along the brush and where they start
 static int32_t stackN[NODES];
@@ -317,13 +326,18 @@ static void initWorld() {
   current();
   // the brush has been dipped before: one ink down to somewhere on its length, an older one above
   ink = rndInt(65536);
+  is = 160 + rndInt(97);
+  const int32_t os = 160 + rndInt(97);
   const int32_t old = (ink + 65536 - 12288 - rndInt(20480)) & 65535;
   const int32_t yb = 40 + rndInt(50);
   const int32_t dd = ((ink - old + 32768) & 65535) - 32768;
   for (int y = 0; y < H; y++) {
     const int32_t u = y - yb + 6;
     ho[y] = u <= 0 ? old : u >= 6 ? ink : (old + (dd * u) / 6) & 65535;
+    sa[y] = u <= 0 ? os : u >= 6 ? is : os + ((is - os) * u) / 6;
   }
+  lt = rndInt(65536);
+  lu = rndInt(65536);
   place();
   loosen();
   phase = 0;
@@ -426,6 +440,7 @@ static void step() {
       phase = 1;
       cm = CM0;
       ink = (ink + 12288 + rndInt(20480)) & 65535;
+      is = 160 + rndInt(97);
       // mostly the bath comes up over the tips and the lower locks; one time in three it climbs near the bar
       goal = rndInt(3) == 0 ? (12 + rndInt(20)) * 256 : (58 + rndInt(40)) * 256;
       if (lev > H * 256) lev = H * 256 + 512;
@@ -458,10 +473,14 @@ static void step() {
     }
   }
 
+  lt = (lt + LAMP1) & 65535;
+  lu = (lu + LAMP2) & 65535;
+
   // under the bath the strands take its ink, row by row
   for (int32_t y = lev < 0 ? 0 : lev >> 8; y < H; y++) {
     const int32_t d = ((ink - ho[y] + 32768) & 65535) - 32768;
     ho[y] = (ho[y] + ((d * DYE) >> 8)) & 65535;
+    sa[y] += ((is - sa[y]) * DYE) >> 8;
   }
 
   if (!wet && cm < CM1) cm++;
@@ -585,8 +604,11 @@ void draw() {
     const int32_t bp = (i * FAN) / (n - 1);
     const int base = i * H;
     for (int y = Y0; y <= Y1; y++) {
-      int32_t cr, cg, cb;
-      hueRGB(bp + ho[y], cr, cg, cb);
+      int32_t hr, hg, hb;
+      hueRGB(bp + ho[y], hr, hg, hb);
+      const int32_t cr = PALE + (((hr - PALE) * sa[y]) >> 8);
+      const int32_t cg = PALE + (((hg - PALE) * sa[y]) >> 8);
+      const int32_t cb = PALE + (((hb - PALE) * sa[y]) >> 8);
       const int32_t x = X[base + y];
       int32_t sh = 256 + (DZ[base + y] >> 4);
       sh = sh < 150 ? 150 : sh > 320 ? 320 : sh;
@@ -631,13 +653,21 @@ void draw() {
       }
     }
   }
+  // the lamp
+  const int32_t lx = 8192 + ((sinQ(lt) * 6000 + sinQ(lu) * 4500) >> 15);
+  for (int x = 0; x < W; x++) {
+    int32_t d = x * 256 + 128 - lx;
+    if (d < 0) d = -d;
+    lm[x] = 256 - ((d * 116) >> 14);
+  }
   for (int y = 0; y < H; y++) {
     const int row = y * W;
     for (int x = 0; x < W; x++) {
       const int p = (row + x) * 3;
-      const int32_t r = ACC[p];
-      const int32_t g = ACC[p + 1];
-      const int32_t b = ACC[p + 2];
+      const int32_t m = lm[x];
+      const int32_t r = ((int32_t)ACC[p] * m) >> 8;
+      const int32_t g = ((int32_t)ACC[p + 1] * m) >> 8;
+      const int32_t b = ((int32_t)ACC[p + 2] * m) >> 8;
       PFCanvas::setPixel(x, y, (uint8_t)(r > 255 ? 255 : r), (uint8_t)(g > 255 ? 255 : g), (uint8_t)(b > 255 ? 255 : b));
     }
   }

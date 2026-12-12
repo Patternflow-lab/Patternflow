@@ -46,6 +46,11 @@ const PAL = [40, 230, 200, 60, 190, 255, 70, 110, 255, 140, 80, 255, 210, 70, 24
 const NPAL = 8;
 const FAN = 32768; // how far round the wheel the strands' colours run along the bar, 65536ths: four stops
 const DYE = 10; // how fast a strand under the bath takes its ink, 256ths a step
+const PALE = 196; // the grey a strand fades to under a weak ink
+// a lamp beside the brush wanders along it on two slow swings, 64 and 99 seconds round, that never fall into step:
+// the strands under it are lit fully and the light falls off to 140/256 a panel's width away
+const LAMP1 = 17;
+const LAMP2 = 11;
 
 // sine in Q15, 4096 steps a turn and one more, from a Taylor series in Q24 integers, so the twin builds the same table
 const SIN = new Int32Array(4097);
@@ -145,6 +150,11 @@ function newState() {
     gw: new Int32Array(NMAX), // the gaps between tips as the bath's current left them, 4096ths of an even gap
     ho: new Int32Array(H), // the ink each row of the strands holds, 65536ths of the wheel, from the dips that reached it
     ink: 0, // the bath's ink, a new one each dip
+    sa: new Int32Array(H), // and how deep a colour each row holds, 256ths: low is pale
+    is: 256, // how strong the bath's ink is
+    lt: 0, // the lamp's two swings
+    lu: 0,
+    lm: new Int32Array(W), // and how much of it each column gets this frame, 256ths
     rgb: new Int32Array(3),
     ca: 0, // that current: how hard it crowds and spreads the tips, its waves along the brush and where they start
     cf: 0,
@@ -309,13 +319,18 @@ function init(st) {
   current(st);
   // the brush has been dipped before: one ink down to somewhere on its length, an older one above
   st.ink = rndInt(st, 65536);
+  st.is = 160 + rndInt(st, 97);
+  const os = 160 + rndInt(st, 97);
   const old = (st.ink + 65536 - 12288 - rndInt(st, 20480)) & 65535;
   const yb = 40 + rndInt(st, 50);
   const dd = ((st.ink - old + 32768) & 65535) - 32768;
   for (let y = 0; y < H; y++) {
     const u = y - yb + 6;
     st.ho[y] = u <= 0 ? old : u >= 6 ? st.ink : (old + (((dd * u) / 6) | 0)) & 65535;
+    st.sa[y] = u <= 0 ? os : u >= 6 ? st.is : os + ((((st.is - os) * u) / 6) | 0);
   }
+  st.lt = rndInt(st, 65536);
+  st.lu = rndInt(st, 65536);
   place(st);
   loosen(st);
   st.phase = 0;
@@ -419,6 +434,7 @@ function step(st) {
       st.phase = 1;
       st.cm = CM0;
       st.ink = (st.ink + 12288 + rndInt(st, 20480)) & 65535;
+      st.is = 160 + rndInt(st, 97);
       // mostly the bath comes up over the tips and the lower locks; one time in three it climbs near the bar
       st.goal = rndInt(st, 3) === 0 ? (12 + rndInt(st, 20)) * 256 : (58 + rndInt(st, 40)) * 256;
       if (st.lev > H * 256) st.lev = H * 256 + 512;
@@ -451,10 +467,14 @@ function step(st) {
     }
   }
 
+  st.lt = (st.lt + LAMP1) & 65535;
+  st.lu = (st.lu + LAMP2) & 65535;
+
   // under the bath the strands take its ink, row by row
   for (let y = st.lev < 0 ? 0 : st.lev >> 8; y < H; y++) {
     const d = ((st.ink - st.ho[y] + 32768) & 65535) - 32768;
     st.ho[y] = (st.ho[y] + ((d * DYE) >> 8)) & 65535;
+    st.sa[y] += ((st.is - st.sa[y]) * DYE) >> 8;
   }
 
   if (!wet && st.cm < CM1) st.cm++;
@@ -539,7 +559,7 @@ export function update(dt, input, params) {
 export function draw(display, params) {
   if (!params.st || !params.st.init) update(0, null, params);
   const st = params.st;
-  const { ACC, X, DZ, ho, rgb } = st;
+  const { ACC, X, DZ, ho, sa, rgb, lm } = st;
   ACC.fill(0);
   const n = st.n;
   const ly = st.lev >> 8;
@@ -576,9 +596,9 @@ export function draw(display, params) {
     const base = i * H;
     for (let y = Y0; y <= Y1; y++) {
       hueRGB(bp + ho[y], rgb);
-      const cr = rgb[0];
-      const cg = rgb[1];
-      const cb = rgb[2];
+      const cr = PALE + (((rgb[0] - PALE) * sa[y]) >> 8);
+      const cg = PALE + (((rgb[1] - PALE) * sa[y]) >> 8);
+      const cb = PALE + (((rgb[2] - PALE) * sa[y]) >> 8);
       const x = X[base + y];
       let sh = 256 + (DZ[base + y] >> 4);
       sh = sh < 150 ? 150 : sh > 320 ? 320 : sh;
@@ -622,13 +642,21 @@ export function draw(display, params) {
       }
     }
   }
+  // the lamp
+  const lx = 8192 + ((sinQ(st.lt) * 6000 + sinQ(st.lu) * 4500) >> 15);
+  for (let x = 0; x < W; x++) {
+    let d = x * 256 + 128 - lx;
+    if (d < 0) d = -d;
+    lm[x] = 256 - ((d * 116) >> 14);
+  }
   for (let y = 0; y < H; y++) {
     const row = y * W;
     for (let x = 0; x < W; x++) {
       const p = (row + x) * 3;
-      const r = ACC[p];
-      const g = ACC[p + 1];
-      const b = ACC[p + 2];
+      const m = lm[x];
+      const r = (ACC[p] * m) >> 8;
+      const g = (ACC[p + 1] * m) >> 8;
+      const b = (ACC[p + 2] * m) >> 8;
       display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
     }
   }
