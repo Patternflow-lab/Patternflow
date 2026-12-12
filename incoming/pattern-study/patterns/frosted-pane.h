@@ -91,7 +91,10 @@ static int32_t pc = 0, palT = 0, hzr = 0, hzg = 0, hzb = 0;
 static int32_t k1V = 0, k2V = 8192, k3V = 0, k4V = 246;
 static int ord[NMAX];
 
-static int32_t RB[W * H], GB[W * H], BB[W * H];
+static int16_t* RB = nullptr;
+static int16_t* GB = nullptr;
+static int16_t* BB = nullptr;
+static int32_t SQK[256];
 static int32_t LUT[256];
 
 static inline uint32_t rnd32() { return esp_random(); }
@@ -134,6 +137,12 @@ void setup() {
   }
   for (int j = 1; j <= 256; j++) SIN[256 + j] = SIN[256 - j];
   for (int j = 1; j < 512; j++) SIN[512 + j] = -SIN[j];
+  for (int k = 0; k < 256; k++) SQK[k] = isqrt((2 * k + 1) * 32768);
+  if (!RB) {
+    RB = (int16_t*)PFMem::alloc(W * H * 2);
+    GB = (int16_t*)PFMem::alloc(W * H * 2);
+    BB = (int16_t*)PFMem::alloc(W * H * 2);
+  }
   inited = false;
   acc = 0;
 }
@@ -255,19 +264,24 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
-static int32_t covAt(int32_t d8, int32_t r8, int32_t s8) {
-  int32_t row, fr;
+static int32_t CROW[2], CFR[2], CINV[2], CR8[2], CS8[2];
+static void covSet(int j, int32_t r8, int32_t s8) {
   const int32_t bq = (r8 << 9) / s8;
   if (bq >= 4096) {
-    row = 15;
-    fr = 256;
+    CROW[j] = 15 * 53;
+    CFR[j] = 256;
   } else {
-    row = bq >> 8;
-    fr = bq & 255;
+    CROW[j] = (bq >> 8) * 53;
+    CFR[j] = bq & 255;
   }
-  int32_t q = d8 - r8 + (s8 << 3);
+  CINV[j] = (1 << 20) / s8;
+  CR8[j] = r8;
+  CS8[j] = s8;
+}
+static inline int32_t cov(int j, int32_t d8) {
+  int32_t q = d8 - CR8[j] + (CS8[j] << 3);
   if (q < 0) q = 0;
-  const int32_t cq = (q << 10) / s8;
+  const int32_t cq = (q * CINV[j]) >> 10;
   int32_t col, fc;
   if (cq >= 13312) {
     col = 51;
@@ -276,26 +290,33 @@ static int32_t covAt(int32_t d8, int32_t r8, int32_t s8) {
     col = cq >> 8;
     fc = cq & 255;
   }
-  const int o = row * 53 + col;
+  const int o = CROW[j] + col;
   const int32_t a = COV[o];
   const int32_t b = COV[o + 1];
   const int32_t c = COV[o + 53];
   const int32_t d = COV[o + 54];
   const int32_t top = a * 256 + (b - a) * fc;
   const int32_t bot = c * 256 + (d - c) * fc;
-  return (top * 256 + (bot - top) * fr) >> 16;
+  return (top * 256 + (bot - top) * CFR[j]) >> 16;
+}
+
+static inline void over(int o, int32_t cr, int32_t cg, int32_t cb, int32_t a) {
+  RB[o] += ((cr - RB[o]) * a) >> 8;
+  GB[o] += ((cg - GB[o]) * a) >> 8;
+  BB[o] += ((cb - BB[o]) * a) >> 8;
 }
 
 static void layer(int32_t sx4, int32_t sy4, int32_t r8, int32_t ri8, int32_t l8, int32_t s8, int32_t ang,
                   int32_t cr, int32_t cg, int32_t cb, int32_t w8) {
-  const int32_t dm8 = r8 + 4 * s8 + 128;
+  const int32_t dm8 = r8 + 3 * s8 + 64;
   const int32_t D2 = (dm8 * dm8) >> 8;
   const int32_t KM = (256 << 16) / D2;
+  covSet(0, r8, s8);
+  if (ri8) covSet(1, ri8, s8);
   for (int k = 0; k < 256; k++) {
-    const int32_t d2 = (k * D2 + (D2 >> 1)) >> 8;
-    const int32_t d8 = isqrt(d2 << 8);
-    int32_t v = covAt(d8, r8, s8);
-    if (ri8) v -= covAt(d8, ri8, s8);
+    const int32_t d8 = (SQK[k] * dm8) >> 12;
+    int32_t v = cov(0, d8);
+    if (ri8) v -= cov(1, d8);
     v = (v * w8) >> 8;
     LUT[k] = v < 0 ? 0 : v > 255 ? 255 : v;
   }
@@ -313,15 +334,18 @@ static void layer(int32_t sx4, int32_t sy4, int32_t r8, int32_t ri8, int32_t l8,
   const int32_t ca = SIN[(a10 + 256) & 1023];
   const int32_t sa = SIN[a10];
   const int32_t l4 = l8 >> 4;
-  const int32_t dca = ca << 4;
-  const int32_t dsa = sa << 4;
-  for (int32_t y = ya; y <= yb; y++) {
-    const int32_t dy4 = (y << 4) + 8 - sy4;
-    const int32_t dx4 = (xa << 4) + 8 - sx4;
+  const int sh = s8 >= 768 ? 1 : 0;
+  const int stp = 1 << sh;
+  const int32_t half = 8 << sh;
+  const int32_t dca = ca << (4 + sh);
+  const int32_t dsa = sa << (4 + sh);
+  for (int32_t y = ya; y <= yb; y += stp) {
+    const int32_t dy4 = (y << 4) + half - sy4;
+    const int32_t dx4 = (xa << 4) + half - sx4;
     int32_t uq = dx4 * ca + dy4 * sa;
     int32_t vq = dy4 * ca - dx4 * sa;
-    int o = y * W + xa;
-    for (int32_t x = xa; x <= xb; x++, o++, uq += dca, vq -= dsa) {
+    const bool y2 = sh && y < yb;
+    for (int32_t x = xa; x <= xb; x += stp, uq += dca, vq -= dsa) {
       const int32_t u4 = uq >> 14;
       const int32_t v4 = vq >> 14;
       int32_t e = (u4 < 0 ? -u4 : u4) - l4;
@@ -329,10 +353,16 @@ static void layer(int32_t sx4, int32_t sy4, int32_t r8, int32_t ri8, int32_t l8,
       const int32_t d2 = e * e + v4 * v4;
       if (d2 >= D2) continue;
       const int32_t a = LUT[(d2 * KM) >> 16];
-      if (a) {
-        RB[o] += ((cr - RB[o]) * a) >> 8;
-        GB[o] += ((cg - GB[o]) * a) >> 8;
-        BB[o] += ((cb - BB[o]) * a) >> 8;
+      if (!a) continue;
+      const int o = y * W + x;
+      over(o, cr, cg, cb, a);
+      if (sh) {
+        const bool x2 = x < xb;
+        if (x2) over(o + 1, cr, cg, cb, a);
+        if (y2) {
+          over(o + W, cr, cg, cb, a);
+          if (x2) over(o + W + 1, cr, cg, cb, a);
+        }
       }
     }
   }

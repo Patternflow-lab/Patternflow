@@ -239,21 +239,30 @@ export function update(dt, input, params) {
   }
 }
 
-// blurred coverage, 0..255, at distance d8 from the middle of a disc of radius r8, blur s8, all Q8 LEDs
-function covAt(d8, r8, s8) {
-  let row;
-  let fr;
+// blurred coverage of a disc, 0..255. covSet picks the table rows for a radius r8 and a blur s8
+// (Q8 LEDs) into slot j, and cov reads slot j at distance d8 from the disc's middle
+const CROW = new Int32Array(2);
+const CFR = new Int32Array(2);
+const CINV = new Int32Array(2);
+const CR8 = new Int32Array(2);
+const CS8 = new Int32Array(2);
+function covSet(j, r8, s8) {
   const bq = ((r8 << 9) / s8) | 0;
   if (bq >= 4096) {
-    row = 15;
-    fr = 256;
+    CROW[j] = 15 * 53;
+    CFR[j] = 256;
   } else {
-    row = bq >> 8;
-    fr = bq & 255;
+    CROW[j] = (bq >> 8) * 53;
+    CFR[j] = bq & 255;
   }
-  let q = d8 - r8 + (s8 << 3);
+  CINV[j] = ((1 << 20) / s8) | 0;
+  CR8[j] = r8;
+  CS8[j] = s8;
+}
+function cov(j, d8) {
+  let q = d8 - CR8[j] + (CS8[j] << 3);
   if (q < 0) q = 0;
-  const cq = ((q << 10) / s8) | 0;
+  const cq = (q * CINV[j]) >> 10;
   let col;
   let fc;
   if (cq >= 13312) {
@@ -263,32 +272,37 @@ function covAt(d8, r8, s8) {
     col = cq >> 8;
     fc = cq & 255;
   }
-  const o = row * 53 + col;
+  const o = CROW[j] + col;
   const a = COV[o];
   const b = COV[o + 1];
   const c = COV[o + 53];
   const d = COV[o + 54];
   const top = a * 256 + (b - a) * fc;
   const bot = c * 256 + (d - c) * fc;
-  return (top * 256 + (bot - top) * fr) >> 16;
+  return (top * 256 + (bot - top) * CFR[j]) >> 16;
 }
 
-const RB = new Int32Array(W * H);
-const GB = new Int32Array(W * H);
-const BB = new Int32Array(W * H);
+// sqrt((k + 1/2)/256) in Q12: the distance at step k of a profile, as a share of its reach
+const SQK = new Int32Array(256);
+for (let k = 0; k < 256; k++) SQK[k] = isqrt((2 * k + 1) * 32768);
+
+const RB = new Int16Array(W * H);
+const GB = new Int16Array(W * H);
+const BB = new Int16Array(W * H);
 const LUT = new Int32Array(256);
 const MILK = [214, 220, 232];
 
 // one shape over the buffers: a disc, bar or hoop of radius r8 (hole ri8, half length l8), blurred by s8
 function layer(sx4, sy4, r8, ri8, l8, s8, ang, cr, cg, cb, w8) {
-  const dm8 = r8 + 4 * s8 + 128;
+  const dm8 = r8 + 3 * s8 + 64;
   const D2 = (dm8 * dm8) >> 8;
   const KM = ((256 << 16) / D2) | 0;
+  covSet(0, r8, s8);
+  if (ri8) covSet(1, ri8, s8);
   for (let k = 0; k < 256; k++) {
-    const d2 = (k * D2 + (D2 >> 1)) >> 8;
-    const d8 = isqrt(d2 << 8);
-    let v = covAt(d8, r8, s8);
-    if (ri8) v -= covAt(d8, ri8, s8);
+    const d8 = (SQK[k] * dm8) >> 12;
+    let v = cov(0, d8);
+    if (ri8) v -= cov(1, d8);
     v = (v * w8) >> 8;
     LUT[k] = v < 0 ? 0 : v > 255 ? 255 : v;
   }
@@ -306,15 +320,19 @@ function layer(sx4, sy4, r8, ri8, l8, s8, ang, cr, cg, cb, w8) {
   const ca = SIN[(a10 + 256) & 1023];
   const sa = SIN[a10];
   const l4 = l8 >> 4;
-  const dca = ca << 4;
-  const dsa = sa << 4;
-  for (let y = ya; y <= yb; y++) {
-    const dy4 = (y << 4) + 8 - sy4;
-    const dx4 = (xa << 4) + 8 - sx4;
+  // a shape blurred by three LEDs or more changes slowly enough to be read once for each 2 by 2 LEDs
+  const sh = s8 >= 768 ? 1 : 0;
+  const st = 1 << sh;
+  const half = 8 << sh;
+  const dca = ca << (4 + sh);
+  const dsa = sa << (4 + sh);
+  for (let y = ya; y <= yb; y += st) {
+    const dy4 = (y << 4) + half - sy4;
+    const dx4 = (xa << 4) + half - sx4;
     let uq = dx4 * ca + dy4 * sa;
     let vq = dy4 * ca - dx4 * sa;
-    let o = y * W + xa;
-    for (let x = xa; x <= xb; x++, o++, uq += dca, vq -= dsa) {
+    const y2 = sh && y < yb;
+    for (let x = xa; x <= xb; x += st, uq += dca, vq -= dsa) {
       const u4 = uq >> 14;
       const v4 = vq >> 14;
       let e = (u4 < 0 ? -u4 : u4) - l4;
@@ -322,10 +340,32 @@ function layer(sx4, sy4, r8, ri8, l8, s8, ang, cr, cg, cb, w8) {
       const d2 = e * e + v4 * v4;
       if (d2 >= D2) continue;
       const a = LUT[(d2 * KM) >> 16];
-      if (a) {
-        RB[o] += ((cr - RB[o]) * a) >> 8;
-        GB[o] += ((cg - GB[o]) * a) >> 8;
-        BB[o] += ((cb - BB[o]) * a) >> 8;
+      if (!a) continue;
+      let o = y * W + x;
+      RB[o] += ((cr - RB[o]) * a) >> 8;
+      GB[o] += ((cg - GB[o]) * a) >> 8;
+      BB[o] += ((cb - BB[o]) * a) >> 8;
+      if (sh) {
+        const x2 = x < xb;
+        if (x2) {
+          o++;
+          RB[o] += ((cr - RB[o]) * a) >> 8;
+          GB[o] += ((cg - GB[o]) * a) >> 8;
+          BB[o] += ((cb - BB[o]) * a) >> 8;
+          o--;
+        }
+        if (y2) {
+          o += W;
+          RB[o] += ((cr - RB[o]) * a) >> 8;
+          GB[o] += ((cg - GB[o]) * a) >> 8;
+          BB[o] += ((cb - BB[o]) * a) >> 8;
+          if (x2) {
+            o++;
+            RB[o] += ((cr - RB[o]) * a) >> 8;
+            GB[o] += ((cg - GB[o]) * a) >> 8;
+            BB[o] += ((cb - BB[o]) * a) >> 8;
+          }
+        }
       }
     }
   }
