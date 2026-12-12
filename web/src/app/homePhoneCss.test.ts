@@ -170,6 +170,17 @@ describe('the home view on a phone', () => {
     expect(declaration(active.body, 'background')).toBe('var(--ink)');
   });
 
+  it('gives the footer’s rule the room every section’s rule has under it', () => {
+    // 12 December: 36px on a desktop and 30px on a phone, under 64px and
+    // 48px for every other rule, so the page's last rule stood closer to
+    // the licence lines under it than to the logos over it.
+    const padded = rules(css).filter(
+      (r) => r.selectors.includes('footer#origin') && declaration(r.body, 'padding'),
+    );
+    expect(padded.length).toBeGreaterThanOrEqual(2);
+    for (const r of padded) expect(declaration(r.body, 'padding')!.split(' ')[0]).toBe('var(--pf-home-sec)');
+  });
+
   it('underlines the footer link, which a phone cannot hover over', () => {
     const [link] = own('footer .foot-row a');
     expect(declaration(link.body, 'text-decoration')).toBe('underline');

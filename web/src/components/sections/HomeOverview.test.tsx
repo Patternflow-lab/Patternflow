@@ -1,4 +1,6 @@
 import type { AnchorHTMLAttributes, ReactNode } from 'react';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
@@ -25,6 +27,25 @@ vi.mock('next/link', () => ({
 vi.mock('@/lib/posthogEvents', () => ({ captureEvent: () => {} }));
 
 const section = (name: string) => screen.getByRole('region', { name });
+
+// jsdom applies no stylesheet, so the column's rules are read from the CSS.
+const moduleCss = (file: string) =>
+  readFileSync(path.resolve(__dirname, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+/** The body of the `@container (min-width: Npx)` block that holds `selector`, and its N. */
+function containerRule(css: string, selector: string) {
+  for (const m of css.matchAll(/@container \(min-width: (\d+)px\)\s*\{/g)) {
+    let depth = 1;
+    let i = m.index! + m[0].length;
+    while (depth > 0 && i < css.length) {
+      if (css[i] === '{') depth++;
+      if (css[i] === '}') depth--;
+      i++;
+    }
+    const body = css.slice(m.index! + m[0].length, i - 1);
+    if (body.includes(selector)) return { min: Number(m[1]), body };
+  }
+  return null;
+}
 const others = builds.filter(
   (b) => b.category === 'builds' && b.maker !== 'Seunghun LEE' && b.images && b.images.length > 0,
 );
@@ -222,5 +243,49 @@ describe('HomeOverview', () => {
     expect(size('Hackster.io')).toEqual([36, 36]);
     expect(size('AMAZONA.de')).toEqual([102, 18]);
     for (const img of logos) expect(Number(img.getAttribute('width'))).toBeLessThanOrEqual(110);
+  });
+  it('puts four press logos a row in any column they fit, a 360px phone’s included', () => {
+    // 12 December: two a row on every phone and tablet, held by a rule for a
+    // narrow desktop window, so the eight stood in four rows with 150px of
+    // nothing between the two columns at 390 and 400px at a 768px tablet.
+    render(<HomeOverview />);
+    const widths = within(section('In the Press'))
+      .getAllByRole('img')
+      .map((img) => Number(img.getAttribute('width')));
+    const columns = [0, 1, 2, 3].map((c) => Math.max(...widths.filter((_, i) => i % 4 === c)));
+    const css = moduleCss('HomeOverview.module.css');
+    const four = containerRule(css, '.pressGrid')!;
+    expect(four.body).toMatch(/\.pressGrid\s*\{\s*grid-template-columns: repeat\(4, auto\)/);
+    const gap = Number(css.match(/\.pressGrid\s*\{[^}]*gap: var\(--pf-home-head\) (\d+)px/)![1]);
+    // The four columns and three gaps fit the column the rule starts at,
+    // and a 360px phone's 312px column is past it.
+    expect(columns.reduce((a, b) => a + b) + 3 * gap).toBeLessThanOrEqual(four.min);
+    expect(four.min).toBeLessThanOrEqual(360 - 48);
+    // Two a row is what a column too narrow for four gets.
+    expect(css).toMatch(/\.pressGrid\s*\{[^}]*grid-template-columns: repeat\(2, auto\)/);
+    expect(css).not.toMatch(/@media \(max-width: 1180px\)/);
+  });
+
+  it('sizes the wall’s photos by the column, over 100px on a 360px phone and four a row', () => {
+    // A 560px tablet column had three 185px photos in four rows, and a
+    // 1000px window's 348px column four 84px ones.
+    const css = moduleCss('HomeOverview.module.css');
+    expect(css).toMatch(/\.photoWall\s*\{[^}]*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/);
+    const four = containerRule(css, '.photoWall')!;
+    expect(four.body).toMatch(/grid-template-columns: repeat\(4, minmax\(0, 1fr\)\)/);
+    const tile = (column: number, n: number, gap: number) => (column - (n - 1) * gap) / n;
+    expect(tile(360 - 48, 3, 3)).toBeGreaterThan(100);
+    expect(tile(four.min, 4, 4)).toBeGreaterThan(100);
+    expect(tile(four.min - 1, 3, 3)).toBeLessThan(150);
+    expect(css).toMatch(/\.wrap\s*\{[^}]*container-type: inline-size/);
+  });
+
+  it('gives a step’s name its own column by the home column’s width, as the wall does', () => {
+    const loop = moduleCss('HomeLoop.module.css');
+    expect(loop).toMatch(/\.step\s*\{[^}]*display: none/);
+    const named = containerRule(loop, '.step')!;
+    expect(named.body).toMatch(/\.step\s*\{[^}]*display: block/);
+    expect(named.min).toBe(containerRule(moduleCss('HomeOverview.module.css'), '.photoWall')!.min);
+    expect(loop).not.toMatch(/@media \(max-width: 1180px\)/);
   });
 });
