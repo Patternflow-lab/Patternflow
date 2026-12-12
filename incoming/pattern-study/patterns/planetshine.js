@@ -615,7 +615,11 @@ export function update(dt, input, params) {
   const KA = 26000 + (st.k4s < 0 ? (st.k4s * 20000) >> 12 : (st.k4s * 22000) >> 12);
   st.epsA = (((((KB * PHF[(16384 - sd) >> 7]) >> 12) * g2B) >> 12) * litB) >> 8;
   st.gA = (((2600 * PHF[(16384 - sd) >> 7]) >> 12) * litB) >> 8;
-  st.epsB = (((((KA * PHF[(16384 + sd) >> 7]) >> 12) * g2A) >> 12) * litA) >> 8;
+  {
+    // a faint glow is lifted and a strong one kept, so the desert world's night shows across more of the orbit
+    const e = (((((KA * PHF[(16384 + sd) >> 7]) >> 12) * g2A) >> 12) * litA) >> 8;
+    st.epsB = (e + isqrt(e * 3000)) >> 1;
+  }
 
   // the clouds: the threshold from the knob, each layer's weight and each row's drift
   st.thr = 80 - (st.k4s < 0 ? (st.k4s * 85) >> 12 : (st.k4s * 96) >> 12);

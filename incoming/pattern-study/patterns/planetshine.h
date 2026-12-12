@@ -621,7 +621,10 @@ void update(float dt, const InputFrame& input) {
   const int KA = 26000 + (k4s < 0 ? (k4s * 20000) >> 12 : (k4s * 22000) >> 12);
   epsA = (((((KB * PHF[(16384 - sd) >> 7]) >> 12) * g2B) >> 12) * litB) >> 8;
   gAq = (((2600 * PHF[(16384 - sd) >> 7]) >> 12) * litB) >> 8;
-  epsB = (((((KA * PHF[(16384 + sd) >> 7]) >> 12) * g2A) >> 12) * litA) >> 8;
+  {
+    const int e = (((((KA * PHF[(16384 + sd) >> 7]) >> 12) * g2A) >> 12) * litA) >> 8;
+    epsB = (e + isqrt((int64_t)e * 3000)) >> 1;
+  }
 
   // the clouds and the dust
   thr = 80 - (k4s < 0 ? (k4s * 85) >> 12 : (k4s * 96) >> 12);
