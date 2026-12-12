@@ -338,7 +338,7 @@ function respawn(st, i) {
     st.b[i] = (v >>> 16) & 255;
     return;
   }
-  if ((rnd32() & 15) === 0) {
+  if ((rnd32() & 7) === 0) {
     // now and then a leap to one of the glass colours
     const c = rndSmall(0, 256);
     st.r[i] = PR[c];
@@ -428,7 +428,7 @@ function step(st, us) {
   }
   st.sk -= us;
   if (st.sk <= 0) {
-    st.sk += Math.floor(16800000 / st.n);
+    st.sk += Math.floor(12600000 / st.n);
     strike(st);
   }
 }

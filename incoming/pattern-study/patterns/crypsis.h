@@ -274,7 +274,7 @@ static void respawn(int i) {
     pbA[i] = (v >> 16) & 255;
     return;
   }
-  if ((rnd32() & 15) == 0) {
+  if ((rnd32() & 7) == 0) {
     // now and then a leap to one of the glass colours
     const int c = rndSmall(0, 256);
     prA[i] = PR[c];
@@ -365,7 +365,7 @@ static void step(int32_t us) {
   }
   sk -= us;
   if (sk <= 0) {
-    sk += 16800000 / nP;
+    sk += 12600000 / nP;
     strike();
   }
 }
