@@ -837,6 +837,14 @@
     color: var(--ink-muted);
   }
   footer em { font-style: italic; font-weight: 400; }
+  /* The front page's one focus ring (HomeOverview.module.css) on its first
+     and last links too: the pages over the wordmark and Terms & Privacy had
+     the browser's own 1px. */
+  .hero-top-links a:focus-visible,
+  footer#origin a:focus-visible {
+    outline: 2px solid var(--pf-led);
+    outline-offset: 2px;
+  }
   /* Below 900px .deck-content supplies the 24px gutter and .hero drops its own
      horizontal padding. Terms & Privacy is the footer's one link, and a phone
      has no hover, so here it carries its underline and 12px finger room. The
