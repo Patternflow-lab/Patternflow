@@ -46,8 +46,14 @@ function containerRule(css: string, selector: string) {
   }
   return null;
 }
+const QUOTED = ['saladman-uk', 'jof-patternflood-usa', 'simonepda-uae'];
 const others = builds.filter(
-  (b) => b.category === 'builds' && b.maker !== 'Seunghun LEE' && b.images && b.images.length > 0,
+  (b) =>
+    b.category === 'builds' &&
+    b.maker !== 'Seunghun LEE' &&
+    b.images &&
+    b.images.length > 0 &&
+    !QUOTED.includes(b.slug),
 );
 
 describe('HomeOverview', () => {
@@ -129,12 +135,38 @@ describe('HomeOverview', () => {
     for (const href of tiles) expect(slugs.has(href.slice('/inside/'.length))).toBe(true);
   });
 
-  it('gives each builder’s words their name and country', () => {
+  it('sets each builder’s words under a photo of their own build, as its caption', () => {
+    // 12 December 2026: the words stood as quotations, a rule down the left,
+    // curly marks round them and the name in spaced capitals, and the maker
+    // found it read like a page an AI had made.
     render(<HomeOverview />);
-    const captions = within(section('From builders'))
-      .getAllByRole('figure')
-      .map((f) => f.querySelector('figcaption')!.textContent);
-    expect(captions).toEqual(['saladmanUnited Kingdom', 'jofUSA', 'SimonePDAUAE']);
+    const posts = within(section('From builders')).getAllByRole('figure');
+    expect(posts).toHaveLength(3);
+    posts.forEach((post, i) => {
+      const pin = builds.find((b) => b.slug === QUOTED[i])!;
+      const link = within(post).getByRole('link');
+      expect(link.getAttribute('href')).toBe(`/inside/${pin.slug}`);
+      const photo = within(link).getByRole('img');
+      expect(pin.images!.some((img) => img.alt === photo.getAttribute('alt'))).toBe(true);
+      const caption = post.querySelector('figcaption')!;
+      expect(caption.textContent).toContain(pin.location.label);
+      expect(caption.querySelector('blockquote')!.textContent).not.toMatch(/^[“"]|[”"]$/);
+    });
+    expect(posts.map((p) => p.querySelector('figcaption p')!.firstChild!.textContent)).toEqual([
+      'saladman',
+      'jof',
+      'SimonePDA',
+    ]);
+  });
+
+  it('leaves the three builds whose words are below off the wall, so none is on the page twice', () => {
+    render(<HomeOverview />);
+    const wall = within(section('Community builds'))
+      .getAllByRole('link')
+      .map((a) => a.getAttribute('href'));
+    for (const slug of QUOTED) {
+      expect(wall).not.toContain(`/inside/${slug}`);
+    }
   });
 
   it('tells someone about to build what it takes, as the build guide does', () => {
