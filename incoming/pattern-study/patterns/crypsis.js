@@ -133,6 +133,8 @@ const AX = [14, 16, 18, 12];
 const AY = [18, 20, 22, 17];
 const MCOV = new Int32Array(4 * MS * MS);
 const MRIM = new Int32Array(4 * MS * MS);
+const MHX = AX.map((a) => (a - 1) >> 2); // the half width and half height an outline covers
+const MHY = AY.map((a) => (a - 1) >> 2);
 for (let m = 0; m < 4; m++)
   for (let v = -7; v <= 7; v++)
     for (let u = -7; u <= 7; u++) {
@@ -160,11 +162,16 @@ const rnd32 = () => Math.floor(Math.random() * 4294967296);
 const rndSmall = (lo, hi) => lo + (((rnd32() >>> 16) * (hi - lo)) >>> 16);
 const rndBig = (lo, hi) => lo + (((rnd32() >>> 16) * ((hi - lo) >>> 12)) >>> 4);
 
-// the frame's buffers: the colours, and the light the glass lets through at each LED
+// the glass, kept from frame to frame and redrawn on every fourth row: its colours, and the light
+// it lets through at each LED
+const QR = new Uint8Array(NPX);
+const QG = new Uint8Array(NPX);
+const QB = new Uint8Array(NPX);
+const LB = new Uint8Array(NPX);
+// the frame
 const RB = new Uint8Array(NPX);
 const GB = new Uint8Array(NPX);
 const BB = new Uint8Array(NPX);
-const LB = new Uint8Array(NPX);
 const DX2 = new Int32Array(L * W);
 const DY2 = new Int32Array(L);
 const WT = new Int32Array(MAXP);
@@ -200,6 +207,8 @@ function newState() {
     gt: new Int32Array(GH),
     gi: 0,
     warm: false,
+    fc: 0, // frames drawn
+    full: false, // the glass has been drawn whole once
     gain: 4096,
     nT: 42,
     mul: 256,
@@ -464,8 +473,12 @@ export function draw(display, params) {
       const dx = x * 16 + 8 - LX[i];
       DX2[i * W + x] = dx * dx;
     }
-  // the glass
-  for (let y = 0; y < H; y++) {
+  // the glass, every fourth row, or all of it the first time
+  const y0 = st.full ? st.fc & 3 : 0;
+  const ys = st.full ? 4 : 1;
+  st.full = true;
+  st.fc++;
+  for (let y = y0; y < H; y += ys) {
     for (let i = 0; i < L; i++) {
       const dy = y * 16 + 8 - LY[i];
       DY2[i] = dy * dy;
@@ -485,21 +498,27 @@ export function draw(display, params) {
       const gl = glowOf(b1, b2);
       const p = y * W + x;
       LB[p] = gl > 255 ? 255 : gl;
-      RB[p] = (CR[i1] * gl) >> 8;
-      GB[p] = (CG[i1] * gl) >> 8;
-      BB[p] = (CB[i1] * gl) >> 8;
+      QR[p] = (CR[i1] * gl) >> 8;
+      QG[p] = (CG[i1] * gl) >> 8;
+      QB[p] = (CB[i1] * gl) >> 8;
     }
   }
+  RB.set(QR);
+  GB.set(QG);
+  BB.set(QB);
   // the patches, their pigment lit by the same glass, a little darker at the rim
   for (let i = 0; i < st.n; i++) {
     const fade = st.age[i] >> 12 > 256 ? 256 : st.age[i] >> 12;
     const cx = st.x[i];
     const cy = st.y[i];
-    const mo = st.m[i] * MS * MS;
-    for (let v = -7; v <= 7; v++) {
+    const m = st.m[i];
+    const mo = m * MS * MS;
+    const hx = MHX[m];
+    const hy = MHY[m];
+    for (let v = -hy; v <= hy; v++) {
       const y = cy + v;
       if (y < 0 || y >= H) continue;
-      for (let u = -7; u <= 7; u++) {
+      for (let u = -hx; u <= hx; u++) {
         const x = cx + u;
         if (x < 0 || x >= W) continue;
         const k = mo + (v + 7) * MS + (u + 7);
@@ -548,11 +567,14 @@ export function draw(display, params) {
     const a = 256 - (st.gt[g] >> 10);
     const cx = st.gx[g];
     const cy = st.gy[g];
-    const mo = st.gm[g] * MS * MS;
-    for (let v = -7; v <= 7; v++) {
+    const m = st.gm[g];
+    const mo = m * MS * MS;
+    const hx = MHX[m];
+    const hy = MHY[m];
+    for (let v = -hy; v <= hy; v++) {
       const y = cy + v;
       if (y < 0 || y >= H) continue;
-      for (let u = -7; u <= 7; u++) {
+      for (let u = -hx; u <= hx; u++) {
         const x = cx + u;
         if (x < 0 || x >= W) continue;
         const c = (MCOV[mo + (v + 7) * MS + (u + 7)] * a) >> 8;

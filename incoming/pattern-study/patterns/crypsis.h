@@ -11,13 +11,16 @@
 //
 // Cost. Everything is integers, and every table is built from integer
 // arithmetic, so this copy and the JavaScript build the same ones and draw
-// esp_random() in the order the JavaScript draws Math.random(). A frame finds
-// the nearest two of eight lamps for each LED from per-column and per-row
-// squared distances, takes one square root from a 1024-entry table, and a
-// second only within three LEDs of a lead line. The patches are stamped from
-// four baked 15 x 15 outlines. The bird's choice reads the glass at seven
-// spots on each patch, a few times a second. The four frame buffers come from
-// PFMem. No libm call runs after setup(), and nothing is allocated after it.
+// esp_random() in the order the JavaScript draws Math.random(). The glass
+// moves a fraction of an LED a second, so a frame redraws a quarter of it,
+// every fourth row, and keeps the rest from the frames before. For each of
+// those LEDs it finds the nearest two of eight lamps from per-column and
+// per-row squared distances, takes one square root from a 1024-entry table,
+// and a second only within three LEDs of a lead line. The patches are stamped
+// from four baked outlines, each only over the box it covers. The bird's
+// choice reads the glass at seven spots on each patch, a few times a second.
+// The seven LED-sized buffers come from PFMem. No libm call runs after
+// setup(), and nothing is allocated after it.
 
 #pragma once
 #include <Arduino.h>
@@ -97,10 +100,18 @@ static int32_t DY2[L];
 static int32_t WT[MAXP];
 static int32_t LX[L], LY[L], CR[L], CG[L], CB[L];
 
-static uint8_t* RB = nullptr;  // from PFMem: the colours, and the light the glass lets through
+// from PFMem: the glass, kept from frame to frame and redrawn on every fourth row (its colours,
+// and the light it lets through at each LED), and the frame
+static uint8_t* QR = nullptr;
+static uint8_t* QG = nullptr;
+static uint8_t* QB = nullptr;
+static uint8_t* LB = nullptr;
+static uint8_t* RB = nullptr;
 static uint8_t* GB = nullptr;
 static uint8_t* BB = nullptr;
-static uint8_t* LB = nullptr;
+static uint32_t fc = 0;     // frames drawn
+static bool full = false;   // the glass has been drawn whole once
+static int32_t MHX[4], MHY[4];  // the half width and half height an outline covers
 
 static int32_t isqrt(uint32_t v) {
   if (v == 0) return 0;
@@ -371,11 +382,14 @@ static void step(int32_t us) {
 }
 
 void setup() {
-  if (!RB) RB = (uint8_t*)PFMem::alloc((size_t)NPX * 4);
-  if (RB) {
+  if (!QR) QR = (uint8_t*)PFMem::alloc((size_t)NPX * 7);
+  if (QR) {
+    QG = QR + NPX;
+    QB = QG + NPX;
+    LB = QB + NPX;
+    RB = LB + NPX;
     GB = RB + NPX;
     BB = GB + NPX;
-    LB = BB + NPX;
   }
   {
     // sine in Q14 from a Taylor series in Q24 integers, the same steps as the JavaScript
@@ -427,6 +441,10 @@ void setup() {
     PG[i] = (uint8_t)(a[1] + ((((int32_t)b[1] - a[1]) * f) >> 5));
     PB[i] = (uint8_t)(a[2] + ((((int32_t)b[2] - a[2]) * f) >> 5));
   }
+  for (int m = 0; m < 4; m++) {
+    MHX[m] = (AX[m] - 1) >> 2;
+    MHY[m] = (AY[m] - 1) >> 2;
+  }
   for (int m = 0; m < 4; m++)
     for (int v = -7; v <= 7; v++)
       for (int u = -7; u <= 7; u++) {
@@ -445,6 +463,8 @@ void setup() {
   shiftK = 0.0f;
   flowK = 0.06f;
   warm = false;
+  fc = 0;
+  full = false;
   newState();
   ready = true;
 }
@@ -479,7 +499,7 @@ void update(float dt, const InputFrame& input) {
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (!RB || !warm) {
+  if (!QR || !warm) {
     PFCanvas::present();
     return;
   }
@@ -489,8 +509,12 @@ void draw() {
       const int32_t dx = x * 16 + 8 - LX[i];
       DX2[i * W + x] = dx * dx;
     }
-  // the glass
-  for (int y = 0; y < H; y++) {
+  // the glass, every fourth row, or all of it the first time
+  const int y0 = full ? (int)(fc & 3) : 0;
+  const int ys = full ? 4 : 1;
+  full = true;
+  fc++;
+  for (int y = y0; y < H; y += ys) {
     for (int i = 0; i < L; i++) {
       const int32_t dy = y * 16 + 8 - LY[i];
       DY2[i] = dy * dy;
@@ -510,20 +534,25 @@ void draw() {
       const int32_t gl = glowOf(b1, b2);
       const int p = y * W + x;
       LB[p] = (uint8_t)(gl > 255 ? 255 : gl);
-      RB[p] = (uint8_t)((CR[i1] * gl) >> 8);
-      GB[p] = (uint8_t)((CG[i1] * gl) >> 8);
-      BB[p] = (uint8_t)((CB[i1] * gl) >> 8);
+      QR[p] = (uint8_t)((CR[i1] * gl) >> 8);
+      QG[p] = (uint8_t)((CG[i1] * gl) >> 8);
+      QB[p] = (uint8_t)((CB[i1] * gl) >> 8);
     }
   }
+  memcpy(RB, QR, NPX);
+  memcpy(GB, QG, NPX);
+  memcpy(BB, QB, NPX);
   // the patches, their pigment lit by the same glass, a little darker at the rim
   for (int i = 0; i < nP; i++) {
     const int32_t fade = (ageA[i] >> 12) > 256 ? 256 : (ageA[i] >> 12);
     const int32_t cx = pxA[i], cy = pyA[i];
-    const int mo = pmA[i] * MS * MS;
-    for (int v = -7; v <= 7; v++) {
+    const int m = pmA[i];
+    const int mo = m * MS * MS;
+    const int hx = MHX[m], hy = MHY[m];
+    for (int v = -hy; v <= hy; v++) {
       const int32_t y = cy + v;
       if (y < 0 || y >= H) continue;
-      for (int u = -7; u <= 7; u++) {
+      for (int u = -hx; u <= hx; u++) {
         const int32_t x = cx + u;
         if (x < 0 || x >= W) continue;
         const int k = mo + (v + 7) * MS + (u + 7);
@@ -570,11 +599,13 @@ void draw() {
     if (gt[g] >= GHOST) continue;
     const int32_t a = 256 - (gt[g] >> 10);
     const int32_t cx = gx[g], cy = gy[g];
-    const int mo = gm[g] * MS * MS;
-    for (int v = -7; v <= 7; v++) {
+    const int m = gm[g];
+    const int mo = m * MS * MS;
+    const int hx = MHX[m], hy = MHY[m];
+    for (int v = -hy; v <= hy; v++) {
       const int32_t y = cy + v;
       if (y < 0 || y >= H) continue;
-      for (int u = -7; u <= 7; u++) {
+      for (int u = -hx; u <= hx; u++) {
         const int32_t x = cx + u;
         if (x < 0 || x >= W) continue;
         const int32_t c = ((int32_t)MCOV[mo + (v + 7) * MS + (u + 7)] * a) >> 8;
