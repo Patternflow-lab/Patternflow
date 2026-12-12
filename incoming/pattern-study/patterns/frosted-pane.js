@@ -118,6 +118,7 @@ function newState() {
     pc: 0, palT: 0, hr: 0, hg: 0, hb: 0,
     k1: 0, k2: 8192, k3: 0, k4: 246,
     order: I(),
+    zk: I(),
   };
 }
 
@@ -314,7 +315,7 @@ const RH = new Int16Array(W2 * H2);
 const GH = new Int16Array(W2 * H2);
 const BH = new Int16Array(W2 * H2);
 const LUT = new Int32Array(128);
-const MILK = [214, 220, 232];
+const MILK = [200, 214, 240];
 
 // one shape over the buffers: a disc, bar or hoop of radius r8 (hole ri8, half length l8), blurred by s8,
 // on the half-resolution buffers when lo is 1
@@ -467,11 +468,19 @@ export function draw(display, params) {
   const smax = k1 <= 0 ? 1792 + ((k1 * 1664) >> 12) : 1792 + ((k1 * 2304) >> 12);
   const cnt8 = 768 + ((st.k2 * 576) >> 12);
   const f = (st.k4 + 4096) >> 1;
+  // a shape the Crowd knob has only part let in waits further back in the haze, by as much as it is not yet in
+  const zk = st.zk;
+  for (let i = 0; i < NMAX; i++) {
+    let w8 = cnt8 - (i << 8);
+    if (w8 < 0) w8 = 0;
+    if (w8 > 256) w8 = 256;
+    zk[i] = st.z[i] + ((65536 - st.z[i]) >> 8) * (256 - w8);
+  }
   // far to near
   const ord = st.order;
   for (let i = 0; i < NMAX; i++) {
     let j = i;
-    while (j > 0 && st.z[ord[j - 1]] < st.z[i]) {
+    while (j > 0 && zk[ord[j - 1]] < zk[i]) {
       ord[j] = ord[j - 1];
       j--;
     }
@@ -484,7 +493,7 @@ export function draw(display, params) {
     let w8 = cnt8 - (i << 8);
     if (w8 <= 0) continue;
     if (w8 > 256) w8 = 256;
-    const z = zeff(st.z[i], st.k3);
+    const z = zeff(zk[i], st.k3);
     const pers = PERS[z >> 8];
     const sx4 = (2097152 + ((((st.x[i] - 2097152) >> 4) * pers) >> 8)) >> 12;
     const sy4 = (4194304 + ((((st.y[i] - 4194304) >> 4) * pers) >> 8)) >> 12;
@@ -502,8 +511,9 @@ export function draw(display, params) {
     if (ri8 < 256) ri8 = 0;
     // the body curves away from the glass, so even a shape that touches it is soft round its contact
     const s8 = SIG0 + (((smax - SIG0) * ((z >> 4) + 205)) >> 12);
-    // colour: far shapes turn milky in the frost
-    const mix = ((z >> 4) * 1229) >> 12;
+    // colour: the frost that blurs a shape also scatters a cool milk over it, 45 % of it by a blur of seven LEDs
+    let mix = ((s8 - SIG0) * 1086) >> 10;
+    if (mix > 1843) mix = 1843;
     let cr = st.cr[i] >> 8;
     let cg = st.cg[i] >> 8;
     let cb = st.cb[i] >> 8;
@@ -513,7 +523,7 @@ export function draw(display, params) {
     // a blurred shape's light is spread thin, lift it a little so it still glows
     let gq = ((s8 << 8) / r8) | 0;
     if (gq > 256) gq = 256;
-    const gain = 256 + ((gq * 154) >> 8);
+    const gain = 256 + gq;
     // a far shape is light seen through the frost and adds to what is behind it; a near one covers it
     let om = 256 - ((z * 5) >> 10);
     if (om < 0) om = 0;
@@ -554,9 +564,17 @@ export function draw(display, params) {
   else if (ph === 1) lift();
   for (let y = 0, o = 0; y < H; y++)
     for (let x = 0; x < W; x++, o++) {
-      const r = RB[o];
-      const g = GB[o];
-      const b = BB[o];
-      display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
+      let r = RB[o];
+      let g = GB[o];
+      let b = BB[o];
+      // light that has piled up past full keeps its colour and comes down whole
+      const m = r > g ? (r > b ? r : b) : g > b ? g : b;
+      if (m > 255) {
+        const q = ((255 << 12) / m) | 0;
+        r = (r * q) >> 12;
+        g = (g * q) >> 12;
+        b = (b * q) >> 12;
+      }
+      display.setPixel(x, y, r, g, b);
     }
 }

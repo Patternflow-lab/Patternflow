@@ -72,7 +72,7 @@ static const uint8_t PAL[NPAL][15] = {
   {255, 90, 60, 255, 170, 60, 230, 50, 120, 255, 220, 150, 120, 80, 255},
   {120, 230, 200, 80, 160, 255, 230, 240, 250, 160, 120, 255, 80, 250, 150},
 };
-static const int32_t MILK[3] = {214, 220, 232};
+static const int32_t MILK[3] = {200, 214, 240};
 
 static int32_t PAVG[NPAL * 3];
 static int32_t PERS[257];
@@ -90,6 +90,7 @@ static int32_t sci[NMAX], sop[NMAX], scr[NMAX], scg[NMAX], scb[NMAX];
 static int32_t pc = 0, palT = 0, hzr = 0, hzg = 0, hzb = 0;
 static int32_t k1V = 0, k2V = 8192, k3V = 0, k4V = 246;
 static int ord[NMAX];
+static int32_t zk[NMAX];
 
 static int16_t* RB = nullptr;
 static int16_t* GB = nullptr;
@@ -475,9 +476,14 @@ void draw() {
   const int32_t smax = k1 <= 0 ? 1792 + ((k1 * 1664) >> 12) : 1792 + ((k1 * 2304) >> 12);
   const int32_t cnt8 = 768 + ((k2V * 576) >> 12);
   const int32_t f = (k4V + 4096) >> 1;
+  // a shape the Crowd knob has only part let in waits further back in the haze, by as much as it is not yet in
+  for (int i = 0; i < NMAX; i++) {
+    const int32_t w8 = clampI(cnt8 - (i << 8), 0, 256);
+    zk[i] = sz[i] + ((65536 - sz[i]) >> 8) * (256 - w8);
+  }
   for (int i = 0; i < NMAX; i++) {
     int j = i;
-    while (j > 0 && sz[ord[j - 1]] < sz[i]) {
+    while (j > 0 && zk[ord[j - 1]] < zk[i]) {
       ord[j] = ord[j - 1];
       j--;
     }
@@ -490,7 +496,7 @@ void draw() {
     int32_t w8 = cnt8 - (i << 8);
     if (w8 <= 0) continue;
     if (w8 > 256) w8 = 256;
-    const int32_t z = zeff(sz[i], k3V);
+    const int32_t z = zeff(zk[i], k3V);
     const int32_t pers = PERS[z >> 8];
     const int32_t sx4 = (2097152 + ((((sx_[i] - 2097152) >> 4) * pers) >> 8)) >> 12;
     const int32_t sy4 = (4194304 + ((((sy_[i] - 4194304) >> 4) * pers) >> 8)) >> 12;
@@ -503,7 +509,7 @@ void draw() {
     if (ri8 > r8 - 640) ri8 = r8 - 640;
     if (ri8 < 256) ri8 = 0;
     const int32_t s8 = SIG0 + (((smax - SIG0) * ((z >> 4) + 205)) >> 12);
-    const int32_t mix = ((z >> 4) * 1229) >> 12;
+    const int32_t mix = clampI(((s8 - SIG0) * 1086) >> 10, 0, 1843);
     int32_t cr = scr[i] >> 8;
     int32_t cg = scg[i] >> 8;
     int32_t cb = scb[i] >> 8;
@@ -512,7 +518,7 @@ void draw() {
     cb += ((MILK[2] - cb) * mix) >> 12;
     int32_t gq = (s8 << 8) / r8;
     if (gq > 256) gq = 256;
-    const int32_t gain = 256 + ((gq * 154) >> 8);
+    const int32_t gain = 256 + gq;
     int32_t om = 256 - ((z * 5) >> 10);
     if (om < 0) om = 0;
     const int lo = ph != 2 && s8 >= 768 ? 1 : 0;
@@ -547,10 +553,18 @@ void draw() {
   else if (ph == 1) lift();
   for (int y = 0, o = 0; y < H; y++)
     for (int x = 0; x < W; x++, o++) {
-      const int32_t r = RB[o];
-      const int32_t g = GB[o];
-      const int32_t b = BB[o];
-      PFCanvas::setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
+      int32_t r = RB[o];
+      int32_t g = GB[o];
+      int32_t b = BB[o];
+      // light that has piled up past full keeps its colour and comes down whole
+      const int32_t m = r > g ? (r > b ? r : b) : g > b ? g : b;
+      if (m > 255) {
+        const int32_t q = (255 << 12) / m;
+        r = (r * q) >> 12;
+        g = (g * q) >> 12;
+        b = (b * q) >> 12;
+      }
+      PFCanvas::setPixel(x, y, r, g, b);
     }
   PFCanvas::present();
 }
