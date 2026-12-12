@@ -117,18 +117,24 @@ for (let k = 0; k < 1024; k++) {
 }
 // a swing to the spindle's light, out of 255
 const LT = new Int32Array(1024);
-for (let k = 0; k < 1024; k++) LT[k] = Math.floor((255 * k) / (k + 40));
-// across a spindle, its middle to its rim, out of 256: a string swinging spends longest at the ends of its swing
-const IN = new Int32Array(256);
-for (let u = 0; u < 256; u++) {
-  const q = 65536 - u * u + 2048; // 65536 (1 - u^2) plus a little
-  let r = 0;
-  while ((r + 1) * (r + 1) <= q * 256) r++; // sqrt in Q12
-  IN[u] = Math.min(256, Math.floor((82 * 4096) / r));
+for (let k = 0; k < 1024; k++) LT[k] = Math.floor((255 * k) / (k + 24));
+// how much of its time a swinging string spends left of x, out of 4096, for x from the middle (0) to the rim (256):
+// 2048 + 4096 asin(x) / pi. A string spends longest at the ends of its swing, so its spindle has bright rims.
+// The arcsine comes from searching the sine table, so the twin builds the same numbers.
+const AC = new Int32Array(257);
+for (let k = 0; k <= 256; k++) {
+  const t = k * 128;
+  let a = 0;
+  while (a < 1024 && SIN[a + 1] <= t) a++;
+  let a16 = a * 16;
+  if (a < 1024) a16 += Math.floor(((t - SIN[a]) * 16) / (SIN[a + 1] - SIN[a]));
+  AC[k] = 2048 + (a16 >> 3);
 }
-// past the rim, sixteenths of an LED, out of 256
-const TL = new Int32Array(32);
-for (let d = 0; d < 32; d++) TL[d] = Math.floor((256 * (32 - d) * (32 - d)) / 1024 / 2);
+function acdf(k) {
+  if (k >= 256) return 4096;
+  if (k <= -256) return 0;
+  return k >= 0 ? AC[k] : 4096 - AC[-k];
+}
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296) >>> 0;
 
@@ -447,20 +453,19 @@ function render(st) {
       const r = Math.floor(sr / tot);
       const g = Math.floor(sg / tot);
       const b = Math.floor(sb / tot);
+      // each LED takes the share of the swing that falls across its width, scaled so the rims are full
       const rw = Math.floor(65536 / w16);
-      const R = (w16 >> 4) + 2;
+      const gain = (w16 * 2 + 16) * 11;
+      const R = (w16 >> 4) + 1;
       for (let dx = -R; dx <= R; dx++) {
         const x = xc + dx;
         if (x < 0 || x >= W) continue;
-        const a16 = (dx < 0 ? -dx : dx) * 16;
-        let pv;
-        if (a16 < w16) pv = IN[(a16 * rw) >> 8];
-        else {
-          const d = a16 - w16;
-          pv = d < 32 ? TL[d] : 0;
-        }
-        if (pv === 0) continue;
-        const v = (lv * pv) >> 8;
+        const x16 = dx * 16;
+        const sh = acdf(((x16 + 8) * rw) >> 8) - acdf(((x16 - 8) * rw) >> 8);
+        if (sh <= 0) continue;
+        let pv = (sh * gain) >> 8;
+        if (pv > 4096) pv = 4096;
+        const v = (lv * pv) >> 12;
         const p = (row + x) * 3;
         OUT[p] = Math.min(255, OUT[p] + ((r * v) >> 8));
         OUT[p + 1] = Math.min(255, OUT[p + 1] + ((g * v) >> 8));

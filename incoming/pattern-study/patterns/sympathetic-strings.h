@@ -17,8 +17,8 @@
 // two table reads and eight multiplies. A frame then walks each string row by
 // row: six multiply-adds for its partials' swing at that row, one division for
 // the colour of each channel, and a few LEDs across the spindle from a profile
-// table. setup() builds the sine, sine-squared, pitch-class, width, light and
-// profile tables from integer series and loops; no libm call runs after it.
+// arcsine table. setup() builds the sine, sine-squared, pitch-class, width,
+// light and arcsine tables from integer series and loops; no libm call runs after it.
 // The frame (24 KB) is allocated once in setup().
 
 #pragma once
@@ -71,8 +71,7 @@ static int32_t SQ[256];    // sin squared over half a turn, Q15
 static int16_t PCL[2048];  // a length in sixteenths to its pitch class, 256ths of a semitone
 static int16_t WT[1024];   // a swing to the spindle's half-width, sixteenths of an LED
 static int16_t LT[1024];   // a swing to the spindle's light, out of 255
-static int16_t IN[256];    // across a spindle, middle to rim, out of 256
-static int16_t TL[32];     // past the rim, out of 256
+static int16_t AC[257];    // a swinging string's time left of x, middle to rim, out of 4096
 
 static uint8_t* OUT = nullptr;  // the finished frame
 
@@ -169,14 +168,15 @@ void setup() {
     while ((r + 1) * (r + 1) <= k * 256) r++;
     WT[k] = (int16_t)((r * 51) >> 8);
   }
-  for (int32_t k = 0; k < 1024; k++) LT[k] = (int16_t)((255 * k) / (k + 40));
-  for (int32_t u = 0; u < 256; u++) {
-    const int32_t q = 65536 - u * u + 2048;
-    int32_t r = 0;
-    while ((r + 1) * (r + 1) <= q * 256) r++;
-    IN[u] = (int16_t)mini(256, (82 * 4096) / r);
+  for (int32_t k = 0; k < 1024; k++) LT[k] = (int16_t)((255 * k) / (k + 24));
+  for (int32_t k = 0; k <= 256; k++) {
+    const int32_t t = k * 128;
+    int32_t a = 0;
+    while (a < 1024 && SIN[a + 1] <= t) a++;
+    int32_t a16 = a * 16;
+    if (a < 1024) a16 += ((t - SIN[a]) * 16) / (SIN[a + 1] - SIN[a]);
+    AC[k] = (int16_t)(2048 + (a16 >> 3));
   }
-  for (int32_t d = 0; d < 32; d++) TL[d] = (int16_t)((256 * (32 - d) * (32 - d)) / 1024 / 2);
   if (!OUT) OUT = (uint8_t*)PFMem::alloc(N * 3);
   for (int p = 0; p < N * 3; p++) OUT[p] = 0;
   inited = false;
@@ -211,6 +211,12 @@ static void initWorld() {
   sleft = 0;
   scd = 0;
   for (int p = 0; p < N * 3; p++) OUT[p] = 0;
+}
+
+static inline int32_t acdf(int32_t k) {
+  if (k >= 256) return 4096;
+  if (k <= -256) return 0;
+  return k >= 0 ? AC[k] : 4096 - AC[-k];
 }
 
 static inline int32_t countOf() { return 6 + (k2V >> 10); }
@@ -417,20 +423,17 @@ static void render() {
       const int32_t g = sg / tot;
       const int32_t b = sb / tot;
       const int32_t rw = 65536 / w16;
-      const int32_t R = (w16 >> 4) + 2;
+      const int32_t gain = (w16 * 2 + 16) * 11;
+      const int32_t R = (w16 >> 4) + 1;
       for (int32_t dx = -R; dx <= R; dx++) {
         const int32_t x = xc + dx;
         if (x < 0 || x >= W) continue;
-        const int32_t a16 = (dx < 0 ? -dx : dx) * 16;
-        int32_t pv;
-        if (a16 < w16) {
-          pv = IN[(a16 * rw) >> 8];
-        } else {
-          const int32_t d = a16 - w16;
-          pv = d < 32 ? TL[d] : 0;
-        }
-        if (pv == 0) continue;
-        const int32_t v = (lv * pv) >> 8;
+        const int32_t x16 = dx * 16;
+        const int32_t sh = acdf(((x16 + 8) * rw) >> 8) - acdf(((x16 - 8) * rw) >> 8);
+        if (sh <= 0) continue;
+        int32_t pv = (sh * gain) >> 8;
+        if (pv > 4096) pv = 4096;
+        const int32_t v = (lv * pv) >> 12;
         addPx((row + x) * 3, (r * v) >> 8, (g * v) >> 8, (b * v) >> 8);
       }
     }
