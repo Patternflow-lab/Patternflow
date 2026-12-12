@@ -3,12 +3,12 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { builds, countCountries } from './InsideGlobe/builds';
 import HomeOverview from './HomeOverview';
 
-// The front page under the hero: the maker's three blocks of prose, the four
-// next steps, a wall of other people's builds, three of their voices, the
+// The front page under the hero: a wall of other people's builds, the maker's
+// three blocks of prose, the four next steps, three builders' voices, the
 // questions and the press. The browser picks the wall once and never swaps it
 // after a photo has shown.
 
@@ -55,6 +55,9 @@ const others = builds.filter(
     b.images.length > 0 &&
     !QUOTED.includes(b.slug),
 );
+// Photos on which a pin's alt text says the panel is dark, or shows no
+// panel: the case, the board, a hand. None of them is a wall photo.
+const DARK = /powered down|switched off|mid-build|without its panel|Inside |Close-up|soldering|from behind|under its|back view|back cover|side angle|front angle|front view|, view [0-9]|Ajman, UAE/;
 
 describe('HomeOverview', () => {
   it('keeps the three blocks of prose as the maker wrote them, with no links', () => {
@@ -69,13 +72,31 @@ describe('HomeOverview', () => {
     expect(within(about).queryAllByRole('link')).toHaveLength(0);
   });
 
-  it('puts the four next steps right under the prose, each row one link', () => {
+  it('names each block of prose as a section is named, and sets its words in ink', () => {
+    // 12 December 2026: a 20 to 24px bold title over a grey paragraph,
+    // three times, the shape of a product's three features, with the
+    // maker's sentences the palest text on the page.
+    render(<HomeOverview />);
+    const titles = within(section('About Patternflow')).getAllByRole('heading', { level: 2 });
+    const kickers = within(section('Community builds')).getByRole('heading', { level: 2 });
+    expect(kickers.classList.contains('kicker')).toBe(true);
+    for (const title of titles) expect(title.classList.contains('kicker')).toBe(true);
+    const css = moduleCss('HomeOverview.module.css');
+    const body = css.match(/\.blockBody\s*\{([^}]*)\}/)![1];
+    expect(body).toMatch(/color: var\(--ink\);/);
+    expect(body).toMatch(/font-size: var\(--pf-home-lead\);/);
+    expect(css).not.toMatch(/--pf-home-title/);
+  });
+
+  it('opens on the wall of builds, and puts the four steps right under the prose', () => {
     const { container } = render(<HomeOverview />);
     const regions = [...container.querySelectorAll('section')].map((s) => s.getAttribute('aria-label'));
+    // The wall stood fourth, at 1,618px on a 390px phone, under the prose
+    // and the steps, and the first screen ended on grey text.
     expect(regions).toEqual([
+      'Community builds',
       'About Patternflow',
       'Start where you are',
-      'Community builds',
       'From builders',
       'Questions',
       'In the Press',
@@ -135,32 +156,29 @@ describe('HomeOverview', () => {
     for (const href of tiles) expect(slugs.has(href.slice('/inside/'.length))).toBe(true);
   });
 
-  it('sets each builder’s words under a photo of their own build, as its caption', () => {
-    // 12 December 2026: the words stood as quotations, a rule down the left,
-    // curly marks round them and the name in spaced capitals, and the maker
-    // found it read like a page an AI had made.
-    render(<HomeOverview />);
-    const posts = within(section('From builders')).getAllByRole('figure');
-    expect(posts).toHaveLength(3);
-    posts.forEach((post, i) => {
-      const pin = builds.find((b) => b.slug === QUOTED[i])!;
-      const link = within(post).getByRole('link');
-      expect(link.getAttribute('href')).toBe(`/inside/${pin.slug}`);
-      const photo = within(link).getByRole('img');
-      expect(pin.images!.some((img) => img.alt === photo.getAttribute('alt'))).toBe(true);
-      const caption = post.querySelector('figcaption')!;
-      expect(caption.textContent).toContain(pin.location.label);
-      expect(caption.querySelector('blockquote')!.textContent).not.toMatch(/^[“"]|[”"]$/);
-    });
-    expect(posts.map((p) => p.querySelector('figcaption p')!.firstChild!.textContent)).toEqual([
-      'SimonePDA',
-      'jof',
-      'saladman',
-    ]);
-    // The longest caption first, so the first post a phone shows fills the
-    // row's height.
-    const lengths = posts.map((p) => p.querySelector('blockquote')!.textContent!.length);
-    expect(lengths[0]).toBe(Math.max(...lengths));
+  it('shows each build on the wall with its panel lit', async () => {
+    // 12 December 2026: the wall picked any of a pin's photos, and a 390px
+    // first screen held a bare PCB, an unlit panel on a board and a case in
+    // a hand. The pick is kept for the page's life, so each wall here is
+    // drawn by a freshly loaded module.
+    for (let i = 0; i < 20; i++) {
+      vi.resetModules();
+      const { default: Fresh } = await import('./HomeOverview');
+      render(<Fresh />);
+      const wall = section('Community builds');
+      const photos = within(wall).getAllByRole('img');
+      expect(photos).toHaveLength(12);
+      for (const img of photos) expect(img.getAttribute('alt')).not.toMatch(DARK);
+      const slugs = within(wall)
+        .getAllByRole('link')
+        .map((a) => a.getAttribute('href'))
+        .filter((href) => href!.startsWith('/inside/'));
+      expect(new Set(slugs).size).toBe(12);
+      // SimonePDA's laser-cut cases are shown switched off, from the back
+      // and with the board in its box.
+      expect(slugs).not.toContain('/inside/simonepda-lasercut-uae');
+      cleanup();
+    }
   });
 
   it('leaves the three builds whose words are below off the wall, so none is on the page twice', () => {
@@ -301,18 +319,18 @@ describe('HomeOverview', () => {
     expect(moduleCss('HomeOverview.module.css')).toMatch(/\.pressLogo\s*\{[^}]*opacity: var\(--tone, 0\.85\)/);
   });
 
-  it('names every section under the prose with a heading, in the order they stand', () => {
+  it('names every section under the hero with a heading, in the order they stand', () => {
     render(<HomeOverview />);
     const named = [
-      'Start where you are',
       'Community builds',
+      'Start where you are',
       'From builders',
       'Questions',
       'In the Press',
     ].map((region) => within(section(region)).getByRole('heading', { level: 2 }).textContent);
     expect(named).toEqual([
-      'Start where you are',
       `Built by hand in ${countCountries(builds.filter((b) => b.category === 'builds'))} countries`,
+      'Start where you are',
       'From people who built one',
       'Questions',
       'In the Press',
@@ -341,7 +359,7 @@ describe('HomeOverview', () => {
     expect(css).not.toMatch(/@media \(max-width: 1180px\)/);
   });
 
-  it('sizes the wall’s photos by the column, over 100px on a 360px phone and four a row', () => {
+  it('sizes the wall’s photos by the column, over 115px on a 360px phone and four a row', () => {
     // A 560px tablet column had three 185px photos in four rows, and a
     // 1000px window's 348px column four 84px ones.
     const css = moduleCss('HomeOverview.module.css');
@@ -349,6 +367,11 @@ describe('HomeOverview', () => {
     const four = containerRule(css, '.photoWall')!;
     expect(four.body).toMatch(/grid-template-columns: repeat\(4, minmax\(0, 1fr\)\)/);
     const tile = (column: number, n: number, gap: number) => (column - (n - 1) * gap) / n;
+    // On a phone the wall runs past the 24px gutter to the screen's edges:
+    // 112px photos at 390 before, 128px now.
+    expect(css).toMatch(/@media \(max-width: 599px\)\s*\{\s*\.photoWall\s*\{\s*margin: 0 -24px;/);
+    expect(tile(360, 3, 3)).toBeGreaterThan(115);
+    expect(tile(390, 3, 3)).toBeCloseTo(128, 0);
     expect(tile(360 - 48, 3, 3)).toBeGreaterThan(100);
     expect(tile(four.min, 4, 4)).toBeGreaterThan(100);
     expect(tile(four.min - 1, 3, 3)).toBeLessThan(150);

@@ -79,17 +79,49 @@ const COMMUNITY_BUILDS = builds.filter(
 // when one is added: 14 on 12 December 2026.
 const HAND_BUILT_COUNTRIES = countCountries(builds.filter((b) => b.category === 'builds'));
 
-// The three builds whose words stand under the wall, each over its own photo,
-// are left out of it, so no build is on the page twice: 16 of the 19 on
-// 12 December 2026.
+// The wall is the first thing under the hero, so each build stands there with
+// its panel lit: these are the pin's photos that show it, by their place in
+// the pin's list. The wall picked from all of them, and on 12 December 2026
+// a first screen at 390px held a bare PCB, an unlit panel on a board and a
+// case in a hand among its nine. A pin missing from this list shows any of
+// its photos, so a new build reaches the wall before anyone lists it here;
+// an empty list keeps a build off it. SimonePDA's laser-cut cases are shown
+// switched off, from the back and with the board in its box.
+const LIT_PHOTOS: Record<string, number[]> = {
+  'nath-uk': [0],
+  'shooter-poland': [0, 1],
+  'enerjoy-norway': [0],
+  'nick-usa': [0, 2],
+  'jon-usa': [1],
+  'alfredo-mexico': [0, 2],
+  'slowrush-uk': [0, 1, 2],
+  'philipppp-germany': [0],
+  'mbchars-ukraine': [0, 1],
+  'zuperzuche-russia': [0, 1],
+  'simonepda-lasercut-uae': [],
+  'besoiobiy-russia': [0],
+  'dmitryleeo-russia': [0, 1, 2],
+  'angryrobot-usa': [0, 2],
+  'philill-switzerland': [0, 1, 3],
+  'zeddi-australia': [0],
+};
+
+function litPhotos(build: (typeof COMMUNITY_BUILDS)[number]) {
+  const lit = LIT_PHOTOS[build.slug];
+  return lit ? lit.map((i) => build.images![i]).filter(Boolean) : build.images!;
+}
+
+// The three builds whose words stand further down, each over its own photo,
+// are left out of it, so no build is on the page twice, and so is a build
+// with no lit photo: 15 of the 19 on 12 December 2026.
 function pickRandomShots(count: number): BuildShot[] {
-  const pool = COMMUNITY_BUILDS.filter((b) => !QUOTED.has(b.slug));
+  const pool = COMMUNITY_BUILDS.filter((b) => !QUOTED.has(b.slug) && litPhotos(b).length > 0);
   for (let i = pool.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [pool[i], pool[j]] = [pool[j], pool[i]];
   }
   return pool.slice(0, count).map((b) => {
-    const imgs = b.images!;
+    const imgs = litPhotos(b);
     const picked = imgs[Math.floor(Math.random() * imgs.length)];
     return { slug: b.slug, src: picked.src, alt: picked.alt };
   });
@@ -365,21 +397,10 @@ export default function HomeOverview() {
 
   return (
     <div className={styles.wrap}>
-      {/* The three blocks are the maker's own words. Plain prose, no links. */}
-      <section className={styles.poster} aria-label="About Patternflow">
-        <div className={styles.blocks}>
-          {POSTER_BLOCKS.map((item) => (
-            <div key={item.title} className={styles.block}>
-              <h2 className={styles.blockTitle}>{item.title}</h2>
-              <p className={styles.blockBody}>{item.body}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <HomeLoop />
-
-      {/* Twelve of other people's builds */}
+      {/* Twelve of other people's builds, first under the hero: someone
+          from Instagram sees that people make these before reading a word
+          of why. On a phone the prose stood here, and the first screen
+          ended on grey text; the wall began at 1,618px. */}
       <section className={styles.section} aria-label="Community builds">
         <div className={styles.sectionHead}>
           <h2 className={styles.kicker}>Built by hand in {HAND_BUILT_COUNTRIES} countries</h2>
@@ -409,6 +430,23 @@ export default function HomeOverview() {
           .
         </p>
       </section>
+
+      {/* The three blocks are the maker's own words. Plain prose, no links.
+          Each title is a name like a section's, and the words under it are
+          the page's reading text, in ink. They were a bold title over a grey
+          paragraph three times, the shape of a product's three features. */}
+      <section className={styles.section} aria-label="About Patternflow">
+        <div className={styles.blocks}>
+          {POSTER_BLOCKS.map((item) => (
+            <div key={item.title} className={styles.block}>
+              <h2 className={`${styles.kicker} ${styles.blockTitle}`}>{item.title}</h2>
+              <p className={styles.blockBody}>{item.body}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <HomeLoop />
 
       {/* Voices from people who built one */}
       <section className={styles.section} aria-label="From builders">
