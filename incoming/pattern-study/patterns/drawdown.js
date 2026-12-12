@@ -97,6 +97,8 @@ function newState() {
     col: new Uint8Array(MAXL),
     tmp: new Int32Array(W),
     mix: new Int32Array(W),
+    E0: new Int32Array(MAXL), // the band tops a quarter LED left of the column
+    E1: new Int32Array(MAXL), // and a quarter LED right
     PT: new Int32Array(ROWS * W), // the drain: share of the flow left of each column's right edge, Q16
     G: new Int32Array(W),
     tabX: -1,
@@ -502,56 +504,152 @@ export function update(dt, input, params) {
   step(st, us);
 }
 
+// one half of an LED: the bands that cover it, by how much of it each covers, shaded by depth
+let hr = 0;
+let hg = 0;
+let hb = 0;
+function lightHalf(E, k, n, col, x, lo, S) {
+  const hi = lo + 256;
+  let depth = (S - lo) >> 8;
+  if (depth > 112) depth = 112;
+  const shade = 256 - ((depth * 80) >> 7);
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  let a = lo;
+  let j = k;
+  while (a < hi && j < n) {
+    const tj = E[j];
+    const e = tj < hi ? tj : hi;
+    const w = e - a;
+    if (w > 0) {
+      const bottom = j > 0 ? E[j - 1] : 0;
+      const gr = GRAIN[x + ((((lo - bottom) >> 8) + 37 * j) & 127) * W];
+      const c = col[j] * 3;
+      r += (((PAL[c] * gr) >> 8) * w) >> 8;
+      g += (((PAL[c + 1] * gr) >> 8) * w) >> 8;
+      b += (((PAL[c + 2] * gr) >> 8) * w) >> 8;
+    }
+    a = e;
+    j++;
+  }
+  hr = (r * shade) >> 8;
+  hg = (g * shade) >> 8;
+  hb = (b * shade) >> 8;
+}
+
 export function draw(display, params) {
   if (!params.st || !params.st.warm) update(0, null, params);
   const st = params.st;
   const T = st.T;
   const n = st.n;
   const col = st.col;
+  // a band top that climbs more than four LEDs a column is read a quarter LED to either side,
+  // leaned toward the neighbour, so a thin band on a steep wall reads as a line and not as a run
+  // of dashes; the gentler tops stay where they are and the LEDs among them are read once
+  const E0 = st.E0;
+  const E1 = st.E1;
   for (let x = 0; x < W; x++) {
-    const S = T[(n - 1) * W + x];
-    let k = 0;
+    const xl = x > 0 ? x - 1 : x;
+    const xr = x < W - 1 ? x + 1 : x;
+    let steepCol = 0;
+    for (let j = 0; j < n; j++) {
+      const d = T[j * W + xr] - T[j * W + xl];
+      if (d > 2048 || d < -2048) {
+        steepCol = 1;
+        break;
+      }
+    }
     let row = H - 1;
-    for (; row >= 0; row--) {
-      const lo = (H - 1 - row) << 8;
-      if (lo >= S) break;
-      const hi = lo + 256;
-      while (T[k * W + x] <= lo) k++;
-      let depth = (S - lo) >> 8;
-      if (depth > 112) depth = 112;
-      const shade = 256 - ((depth * 80) >> 7);
-      let r = 0;
-      let g = 0;
-      let b = 0;
-      const top = T[k * W + x];
-      if (top >= hi) {
-        const bottom = k > 0 ? T[(k - 1) * W + x] : 0;
-        const gr = GRAIN[x + ((((lo - bottom) >> 8) + 37 * k) & 127) * W];
-        const c = col[k] * 3;
-        r = (PAL[c] * gr) >> 8;
-        g = (PAL[c + 1] * gr) >> 8;
-        b = (PAL[c + 2] * gr) >> 8;
-      } else {
-        // the LED holds the top of one band and what lies above it, by how much of it each covers
-        let a = lo;
-        let j = k;
-        while (a < hi && j < n) {
-          const tj = T[j * W + x];
-          const e = tj < hi ? tj : hi;
-          const w = e - a;
-          if (w > 0) {
-            const bottom = j > 0 ? T[(j - 1) * W + x] : 0;
-            const gr = GRAIN[x + ((((lo - bottom) >> 8) + 37 * j) & 127) * W];
-            const c = col[j] * 3;
-            r += (((PAL[c] * gr) >> 8) * w) >> 8;
-            g += (((PAL[c + 1] * gr) >> 8) * w) >> 8;
-            b += (((PAL[c + 2] * gr) >> 8) * w) >> 8;
-          }
-          a = e;
-          j++;
+    if (!steepCol) {
+      for (let j = 0; j < n; j++) E0[j] = T[j * W + x];
+      const S = E0[n - 1];
+      let k = 0;
+      for (; row >= 0; row--) {
+        const lo = (H - 1 - row) << 8;
+        if (lo >= S) break;
+        while (E0[k] <= lo) k++;
+        if (E0[k] >= lo + 256) {
+          let depth = (S - lo) >> 8;
+          if (depth > 112) depth = 112;
+          const shade = 256 - ((depth * 80) >> 7);
+          const bottom = k > 0 ? E0[k - 1] : 0;
+          const gr = (GRAIN[x + ((((lo - bottom) >> 8) + 37 * k) & 127) * W] * shade) >> 8;
+          const c = col[k] * 3;
+          display.setPixel(x, row, (PAL[c] * gr) >> 8, (PAL[c + 1] * gr) >> 8, (PAL[c + 2] * gr) >> 8);
+        } else {
+          lightHalf(E0, k, n, col, x, lo, S);
+          display.setPixel(x, row, hr, hg, hb);
         }
       }
-      display.setPixel(x, row, (r * shade) >> 8, (g * shade) >> 8, (b * shade) >> 8);
+    } else {
+      for (let j = 0; j < n; j++) {
+        const tc = T[j * W + x];
+        const tl = T[j * W + xl];
+        const tr = T[j * W + xr];
+        let e0 = tc;
+        let e1 = tc;
+        if (tr - tl > 2048 || tl - tr > 2048) {
+          e0 = (3 * tc + tl) >> 2;
+          e1 = (3 * tc + tr) >> 2;
+        }
+        if (j > 0) {
+          if (e0 < E0[j - 1]) e0 = E0[j - 1];
+          if (e1 < E1[j - 1]) e1 = E1[j - 1];
+        }
+        E0[j] = e0;
+        E1[j] = e1;
+      }
+      const S0 = E0[n - 1];
+      const S1 = E1[n - 1];
+      const Sm = S0 > S1 ? S0 : S1;
+      let k0 = 0;
+      let k1 = 0;
+      for (; row >= 0; row--) {
+        const lo = (H - 1 - row) << 8;
+        if (lo >= Sm) break;
+        const hi = lo + 256;
+        if (lo < S0) while (E0[k0] <= lo) k0++;
+        if (lo < S1) while (E1[k1] <= lo) k1++;
+        let r = 0;
+        let g = 0;
+        let b = 0;
+        if (k0 === k1 && lo < S0 && lo < S1 && E0[k0] >= hi && E1[k0] >= hi) {
+          // wholly inside one band
+          const k = k0;
+          let depth = (((S0 + S1) >> 1) - lo) >> 8;
+          if (depth > 112) depth = 112;
+          const shade = 256 - ((depth * 80) >> 7);
+          const bottom = k > 0 ? (E0[k - 1] + E1[k - 1]) >> 1 : 0;
+          const gr = (GRAIN[x + ((((lo - bottom) >> 8) + 37 * k) & 127) * W] * shade) >> 8;
+          const c = col[k] * 3;
+          r = (PAL[c] * gr) >> 8;
+          g = (PAL[c + 1] * gr) >> 8;
+          b = (PAL[c + 2] * gr) >> 8;
+        } else if (k0 === k1 && lo < S0 && E0[k0] === E1[k0]) {
+          lightHalf(E0, k0, n, col, x, lo, S0);
+          r = hr;
+          g = hg;
+          b = hb;
+        } else {
+          if (lo < S0) {
+            lightHalf(E0, k0, n, col, x, lo, S0);
+            r = hr;
+            g = hg;
+            b = hb;
+          }
+          if (lo < S1) {
+            lightHalf(E1, k1, n, col, x, lo, S1);
+            r += hr;
+            g += hg;
+            b += hb;
+          }
+          r >>= 1;
+          g >>= 1;
+          b >>= 1;
+        }
+        display.setPixel(x, row, r, g, b);
+      }
     }
     for (; row >= 0; row--) display.setPixel(x, row, 0, 0, 0);
   }

@@ -84,6 +84,8 @@ static uint16_t T[MAXL * W];  // the top of band k at column i is T[k * W + i]
 static uint8_t colr[MAXL];
 static int32_t tmp[W];
 static int32_t mixc[W];
+static int32_t E0[MAXL];    // the band tops a quarter LED left of the column
+static int32_t E1[MAXL];    // and a quarter LED right
 static int32_t G[W];
 static int n = 1;
 static int32_t tabX = -1, tabB = -1;
@@ -554,54 +556,145 @@ void update(float dt, const InputFrame& input) {
   step(us);
 }
 
+// one half of an LED: the bands that cover it, by how much of it each covers, shaded by depth
+static int32_t hr = 0, hg = 0, hb = 0;
+static void lightHalf(const int32_t* E, int k, int x, int32_t lo, int32_t S) {
+  const int32_t hi = lo + 256;
+  int32_t depth = (S - lo) >> 8;
+  if (depth > 112) depth = 112;
+  const int32_t shade = 256 - ((depth * 80) >> 7);
+  int32_t r = 0, g = 0, b = 0;
+  int32_t a = lo;
+  int j = k;
+  while (a < hi && j < n) {
+    const int32_t tj = E[j];
+    const int32_t e = tj < hi ? tj : hi;
+    const int32_t w = e - a;
+    if (w > 0) {
+      const int32_t bottom = j > 0 ? E[j - 1] : 0;
+      const int32_t gr = GRAIN[x + ((((lo - bottom) >> 8) + 37 * j) & 127) * W];
+      const int c = colr[j] * 3;
+      r += (((PAL[c] * gr) >> 8) * w) >> 8;
+      g += (((PAL[c + 1] * gr) >> 8) * w) >> 8;
+      b += (((PAL[c + 2] * gr) >> 8) * w) >> 8;
+    }
+    a = e;
+    j++;
+  }
+  hr = (r * shade) >> 8;
+  hg = (g * shade) >> 8;
+  hb = (b * shade) >> 8;
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   if (!ready || !warm) {
     PFCanvas::present();
     return;
   }
+  // a band top that climbs more than four LEDs a column is read a quarter LED to either side,
+  // leaned toward the neighbour, so a thin band on a steep wall reads as a line and not as a run
+  // of dashes; the gentler tops stay where they are and the LEDs among them are read once
   for (int x = 0; x < W; x++) {
-    const int32_t S = T[(n - 1) * W + x];
-    int k = 0;
+    const int xl = x > 0 ? x - 1 : x;
+    const int xr = x < W - 1 ? x + 1 : x;
+    int steepCol = 0;
+    for (int j = 0; j < n; j++) {
+      const int32_t d = (int32_t)T[j * W + xr] - (int32_t)T[j * W + xl];
+      if (d > 2048 || d < -2048) {
+        steepCol = 1;
+        break;
+      }
+    }
     int row = H - 1;
-    for (; row >= 0; row--) {
-      const int32_t lo = (int32_t)(H - 1 - row) << 8;
-      if (lo >= S) break;
-      const int32_t hi = lo + 256;
-      while ((int32_t)T[k * W + x] <= lo) k++;
-      int32_t depth = (S - lo) >> 8;
-      if (depth > 112) depth = 112;
-      const int32_t shade = 256 - ((depth * 80) >> 7);
-      int32_t r = 0, g = 0, b = 0;
-      const int32_t top = T[k * W + x];
-      if (top >= hi) {
-        const int32_t bottom = k > 0 ? (int32_t)T[(k - 1) * W + x] : 0;
-        const int32_t gr = GRAIN[x + ((((lo - bottom) >> 8) + 37 * k) & 127) * W];
-        const int c = colr[k] * 3;
-        r = (PAL[c] * gr) >> 8;
-        g = (PAL[c + 1] * gr) >> 8;
-        b = (PAL[c + 2] * gr) >> 8;
-      } else {
-        // the LED holds the top of one band and what lies above it, by how much of it each covers
-        int32_t a = lo;
-        int j = k;
-        while (a < hi && j < n) {
-          const int32_t tj = T[j * W + x];
-          const int32_t e = tj < hi ? tj : hi;
-          const int32_t w = e - a;
-          if (w > 0) {
-            const int32_t bottom = j > 0 ? (int32_t)T[(j - 1) * W + x] : 0;
-            const int32_t gr = GRAIN[x + ((((lo - bottom) >> 8) + 37 * j) & 127) * W];
-            const int c = colr[j] * 3;
-            r += (((PAL[c] * gr) >> 8) * w) >> 8;
-            g += (((PAL[c + 1] * gr) >> 8) * w) >> 8;
-            b += (((PAL[c + 2] * gr) >> 8) * w) >> 8;
-          }
-          a = e;
-          j++;
+    if (!steepCol) {
+      for (int j = 0; j < n; j++) E0[j] = T[j * W + x];
+      const int32_t S = E0[n - 1];
+      int k = 0;
+      for (; row >= 0; row--) {
+        const int32_t lo = (int32_t)(H - 1 - row) << 8;
+        if (lo >= S) break;
+        while (E0[k] <= lo) k++;
+        if (E0[k] >= lo + 256) {
+          int32_t depth = (S - lo) >> 8;
+          if (depth > 112) depth = 112;
+          const int32_t shade = 256 - ((depth * 80) >> 7);
+          const int32_t bottom = k > 0 ? E0[k - 1] : 0;
+          const int32_t gr = (GRAIN[x + ((((lo - bottom) >> 8) + 37 * k) & 127) * W] * shade) >> 8;
+          const int c = colr[k] * 3;
+          PFCanvas::setPixel(x, row, (uint8_t)((PAL[c] * gr) >> 8), (uint8_t)((PAL[c + 1] * gr) >> 8), (uint8_t)((PAL[c + 2] * gr) >> 8));
+        } else {
+          lightHalf(E0, k, x, lo, S);
+          PFCanvas::setPixel(x, row, (uint8_t)hr, (uint8_t)hg, (uint8_t)hb);
         }
       }
-      PFCanvas::setPixel(x, row, (uint8_t)((r * shade) >> 8), (uint8_t)((g * shade) >> 8), (uint8_t)((b * shade) >> 8));
+    } else {
+      for (int j = 0; j < n; j++) {
+        const int32_t tc = T[j * W + x];
+        const int32_t tl = T[j * W + xl];
+        const int32_t tr = T[j * W + xr];
+        int32_t e0 = tc;
+        int32_t e1 = tc;
+        if (tr - tl > 2048 || tl - tr > 2048) {
+          e0 = (3 * tc + tl) >> 2;
+          e1 = (3 * tc + tr) >> 2;
+        }
+        if (j > 0) {
+          if (e0 < E0[j - 1]) e0 = E0[j - 1];
+          if (e1 < E1[j - 1]) e1 = E1[j - 1];
+        }
+        E0[j] = e0;
+        E1[j] = e1;
+      }
+      const int32_t S0 = E0[n - 1];
+      const int32_t S1 = E1[n - 1];
+      const int32_t Sm = S0 > S1 ? S0 : S1;
+      int k0 = 0, k1 = 0;
+      for (; row >= 0; row--) {
+        const int32_t lo = (int32_t)(H - 1 - row) << 8;
+        if (lo >= Sm) break;
+        const int32_t hi = lo + 256;
+        if (lo < S0)
+          while (E0[k0] <= lo) k0++;
+        if (lo < S1)
+          while (E1[k1] <= lo) k1++;
+        int32_t r = 0, g = 0, b = 0;
+        if (k0 == k1 && lo < S0 && lo < S1 && E0[k0] >= hi && E1[k0] >= hi) {
+          // wholly inside one band
+          const int k = k0;
+          int32_t depth = (((S0 + S1) >> 1) - lo) >> 8;
+          if (depth > 112) depth = 112;
+          const int32_t shade = 256 - ((depth * 80) >> 7);
+          const int32_t bottom = k > 0 ? (E0[k - 1] + E1[k - 1]) >> 1 : 0;
+          const int32_t gr = (GRAIN[x + ((((lo - bottom) >> 8) + 37 * k) & 127) * W] * shade) >> 8;
+          const int c = colr[k] * 3;
+          r = (PAL[c] * gr) >> 8;
+          g = (PAL[c + 1] * gr) >> 8;
+          b = (PAL[c + 2] * gr) >> 8;
+        } else if (k0 == k1 && lo < S0 && E0[k0] == E1[k0]) {
+          lightHalf(E0, k0, x, lo, S0);
+          r = hr;
+          g = hg;
+          b = hb;
+        } else {
+          if (lo < S0) {
+            lightHalf(E0, k0, x, lo, S0);
+            r = hr;
+            g = hg;
+            b = hb;
+          }
+          if (lo < S1) {
+            lightHalf(E1, k1, x, lo, S1);
+            r += hr;
+            g += hg;
+            b += hb;
+          }
+          r >>= 1;
+          g >>= 1;
+          b >>= 1;
+        }
+        PFCanvas::setPixel(x, row, (uint8_t)r, (uint8_t)g, (uint8_t)b);
+      }
     }
     for (; row >= 0; row--) PFCanvas::setPixel(x, row, 0, 0, 0);
   }
