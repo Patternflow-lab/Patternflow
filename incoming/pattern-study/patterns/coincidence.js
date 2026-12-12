@@ -19,7 +19,7 @@
 const W = 64;
 const H = 128;
 const N = W * H;
-const NB = 8; // beams
+const NB = 10; // beams
 const TICK = 33333; // microseconds a step
 const WARM = 150; // steps run before the first frame: 5 s
 const FADE = 6; // a beam fades in or out by 6/256 a step
@@ -27,10 +27,10 @@ const FADE = 6; // a beam fades in or out by 6/256 a step
 // a beam's light across its width, out of 128: 64 steps to each half-width, four half-widths in all
 // prettier-ignore
 const PROF = [128, 128, 128, 128, 128, 127, 127, 127, 126, 126, 125, 125, 124, 124, 123, 122, 121, 121, 120, 119, 118, 117, 116, 115, 114, 112, 111, 110, 109, 108, 106, 105, 104, 102, 101, 99, 98, 97, 95, 94, 92, 91, 89, 88, 86, 85, 83, 82, 80, 79, 77, 76, 74, 73, 71, 70, 68, 67, 66, 64, 63, 61, 60, 59, 57, 56, 55, 53, 52, 51, 50, 49, 47, 46, 45, 44, 43, 42, 41, 40, 39, 38, 37, 36, 35, 34, 33, 32, 31, 31, 30, 29, 28, 28, 27, 26, 26, 25, 24, 24, 23, 22, 22, 21, 21, 20, 20, 19, 19, 18, 18, 18, 17, 17, 16, 16, 16, 15, 15, 15, 14, 14, 14, 13, 13, 13, 13, 12, 12, 12, 12, 11, 11, 11, 11, 10, 10, 10, 10, 10, 9, 9, 9, 9, 9, 9, 8, 8, 8, 8, 8, 8, 8, 7, 7, 7, 7, 7, 7, 7, 7, 6, 6, 6, 6, 6, 6, 6, 6, 6, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-// beam colours, red, green and blue out of 255: ember, amber, lime, green, cyan, azure, violet, purple, rose, coral
+// beam colours, red, green and blue out of 255: ember, amber, lime, green, cyan, azure, violet, purple, rose, coral, gold, mint, lavender, sky
 // prettier-ignore
-const PAL = [255, 60, 30, 255, 160, 20, 200, 255, 30, 30, 255, 110, 20, 230, 230, 40, 120, 255, 120, 60, 255, 230, 40, 255, 255, 40, 130, 255, 120, 90];
-const NPAL = 10;
+const PAL = [255, 60, 30, 255, 160, 20, 200, 255, 30, 30, 255, 110, 20, 230, 230, 40, 120, 255, 120, 60, 255, 230, 40, 255, 255, 40, 130, 255, 120, 90, 255, 215, 50, 120, 255, 190, 170, 130, 255, 90, 190, 255];
+const NPAL = 14;
 // how far the beams' directions spread, in 65536ths of a turn, at nine places on Splay
 const SPREAD = [1800, 4000, 7000, 11000, 16000, 20000, 24000, 28000, 32768];
 // a beam's half-width, 256ths of an LED, at nine places on Width
@@ -136,7 +136,7 @@ function aim(st, i) {
   st.pb[i] = rndInt(st, 65536) << 8;
   st.ps[i] = rndInt(st, 65536) << 8;
   st.ra[i] = 6151 + rndInt(st, 12863); // 0.011 to 0.034 a second
-  st.rb[i] = 16218 + rndInt(st, 23489); // 0.029 to 0.071
+  st.rb[i] = 7270 + rndInt(st, 15100); // 0.013 to 0.040
   st.rs[i] = 3355 + rndInt(st, 7270); // 0.006 to 0.019
 }
 
@@ -205,13 +205,12 @@ function step(st) {
     const ph = (mean + ((spread * sl) >> 12)) & 65535;
     const c = sinQ(ph + 16384);
     const s = sinQ(ph);
-    // how far off the middle the beam runs, a share of the panel's reach in its direction
-    let u = (sinQ(st.pa[i] >> 8) * 3 + sinQ(st.pb[i] >> 8)) >> 5;
-    u = (u * 3482) >> 12;
-    const e8 = (32 * (c < 0 ? -c : c) + 64 * (s < 0 ? -s : s)) >> 7;
+    // the point the beam turns about wanders over the panel and a little past it, 256ths of an LED from the middle
+    const px = (sinQ(st.pa[i] >> 8) * 9472) >> 15;
+    const py = (sinQ(st.pb[i] >> 8) * 17920) >> 15;
     st.bc[i] = c;
     st.bs[i] = s;
-    st.bp[i] = (u * e8) >> 12;
+    st.bp[i] = (c * px + s * py) >> 15;
   }
 
   const dec = lerp9(DEC, st.k4);

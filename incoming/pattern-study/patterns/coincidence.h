@@ -40,7 +40,7 @@ constexpr int FRAME_H = 128;
 constexpr int W = FRAME_W;
 constexpr int H = FRAME_H;
 constexpr int N = W * H;
-constexpr int NB = 8;           // beams
+constexpr int NB = 10;          // beams
 constexpr int32_t TICK = 33333;  // microseconds a step
 constexpr int WARM = 150;       // steps run before the first frame: 5 s
 constexpr int32_t FADE = 6;     // a beam fades in or out by 6/256 a step
@@ -48,9 +48,9 @@ constexpr int32_t TK = 160;     // the trace starts at 160/256 of the light that
 
 // a beam's light across its width, out of 128: 64 steps to each half-width, four half-widths in all
 static const uint8_t PROF[256] = {128, 128, 128, 128, 128, 127, 127, 127, 126, 126, 125, 125, 124, 124, 123, 122, 121, 121, 120, 119, 118, 117, 116, 115, 114, 112, 111, 110, 109, 108, 106, 105, 104, 102, 101, 99, 98, 97, 95, 94, 92, 91, 89, 88, 86, 85, 83, 82, 80, 79, 77, 76, 74, 73, 71, 70, 68, 67, 66, 64, 63, 61, 60, 59, 57, 56, 55, 53, 52, 51, 50, 49, 47, 46, 45, 44, 43, 42, 41, 40, 39, 38, 37, 36, 35, 34, 33, 32, 31, 31, 30, 29, 28, 28, 27, 26, 26, 25, 24, 24, 23, 22, 22, 21, 21, 20, 20, 19, 19, 18, 18, 18, 17, 17, 16, 16, 16, 15, 15, 15, 14, 14, 14, 13, 13, 13, 13, 12, 12, 12, 12, 11, 11, 11, 11, 10, 10, 10, 10, 10, 9, 9, 9, 9, 9, 9, 8, 8, 8, 8, 8, 8, 8, 7, 7, 7, 7, 7, 7, 7, 7, 6, 6, 6, 6, 6, 6, 6, 6, 6, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
-// beam colours, red, green and blue out of 255: ember, amber, lime, green, cyan, azure, violet, purple, rose, coral
-static const int32_t PAL[30] = {255, 60, 30, 255, 160, 20, 200, 255, 30, 30, 255, 110, 20, 230, 230, 40, 120, 255, 120, 60, 255, 230, 40, 255, 255, 40, 130, 255, 120, 90};
-constexpr int NPAL = 10;
+// beam colours, red, green and blue out of 255: ember, amber, lime, green, cyan, azure, violet, purple, rose, coral, gold, mint, lavender, sky
+static const int32_t PAL[42] = {255, 60, 30, 255, 160, 20, 200, 255, 30, 30, 255, 110, 20, 230, 230, 40, 120, 255, 120, 60, 255, 230, 40, 255, 255, 40, 130, 255, 120, 90, 255, 215, 50, 120, 255, 190, 170, 130, 255, 90, 190, 255};
+constexpr int NPAL = 14;
 static const int32_t SPREAD[9] = {1800, 4000, 7000, 11000, 16000, 20000, 24000, 28000, 32768};
 static const int32_t WIDTH[9] = {205, 250, 300, 360, 430, 520, 630, 760, 920};
 static const int32_t DEC[9] = {60097, 64634, 65083, 65269, 65362, 65417, 65450, 65473, 65488};
@@ -145,7 +145,7 @@ static void aim(int i) {
   pb[i] = rndInt(65536) << 8;
   ps[i] = rndInt(65536) << 8;
   ra[i] = 6151 + rndInt(12863);   // 0.011 to 0.034 a second
-  rb[i] = 16218 + rndInt(23489);  // 0.029 to 0.071
+  rb[i] = 7270 + rndInt(15100);   // 0.013 to 0.040
   rs[i] = 3355 + rndInt(7270);    // 0.006 to 0.019
 }
 
@@ -214,13 +214,12 @@ static void step() {
     const int32_t ph = (mean + ((spread * sl) >> 12)) & 65535;
     const int32_t c = sinQ(ph + 16384);
     const int32_t s = sinQ(ph);
-    // how far off the middle the beam runs, a share of the panel's reach in its direction
-    int32_t u = (sinQ(pa[i] >> 8) * 3 + sinQ(pb[i] >> 8)) >> 5;
-    u = (u * 3482) >> 12;
-    const int32_t e8 = (32 * (c < 0 ? -c : c) + 64 * (s < 0 ? -s : s)) >> 7;
+    // the point the beam turns about wanders over the panel and a little past it, 256ths of an LED from the middle
+    const int32_t px = (sinQ(pa[i] >> 8) * 9472) >> 15;
+    const int32_t py = (sinQ(pb[i] >> 8) * 17920) >> 15;
     bc[i] = c;
     bs[i] = s;
-    bp[i] = (u * e8) >> 12;
+    bp[i] = (c * px + s * py) >> 15;
   }
 
   const int32_t dec = lerp9(DEC, k4V);
