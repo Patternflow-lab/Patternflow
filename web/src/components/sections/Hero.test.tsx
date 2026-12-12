@@ -253,7 +253,7 @@ describe('Hero', () => {
     );
     expect(img?.getAttribute('srcset')).toContain('/_next/image?url=%2Fproduct_v2.jpg&w=1200&q=75 1200w');
     expect(img?.getAttribute('style')).toContain('transform:scale(1.5)');
-    expect(img?.getAttribute('style')).toContain('transform-origin:57.5% 71%');
+    expect(img?.getAttribute('style')).toContain('transform-origin:58% 69%');
     expect(img?.getAttribute('loading')).toBe('eager');
     expect(img?.getAttribute('fetchpriority')).toBe('high');
     expect(html).not.toMatch(/(src|srcSet|imageSrcSet)="\/product_v2\.jpg"/);

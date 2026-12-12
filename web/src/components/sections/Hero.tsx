@@ -233,13 +233,12 @@ export default function Hero() {
               the wall under it does, so it is drawn at the viewport's width
               there. It is the largest thing on the first screen, so it
               loads at once.
-              It is drawn 1.5 times over, from a point 57.5% across and 71%
-              down, which leaves the device in the middle of the frame with the
-              same 6.5% of grey over its knobs and under its case. The device
-              (30 to 75% across the file, 28 to 86% down) fills 68% of the
-              frame's width and 87% of its height, 263 by 190px on a 390px
-              phone. At 1.25 times from 52% and 57% it filled 56% by 73%, and
-              sat low: 21% of grey over the knobs and 7% under the case. It is
+              It is drawn 1.5 times over, from a point 58% across and 69% down.
+              The device is 31 to 74.5% across the file and 29 to 83.5% down,
+              so it fills 65% of the frame's width and 82% of its height, with
+              9% of grey over its knobs and 9% under its case: 254 by 179px on
+              a 390px phone. At 1.25 times from 52% and 57% it filled 54% by
+              68% and sat low, 22% of grey over the knobs and 10% under. It is
               the first screen's photo wherever the video does not play, and
               for its first 3 seconds where it does. The optimizer is asked
               for 1.5 times the frame's width, the width it is drawn at. */}
@@ -250,7 +249,7 @@ export default function Hero() {
             sizes="(max-width: 599px) calc(100vw * 1.5), (max-width: 900px) calc((100vw - 48px) * 1.5), 870px"
             loading="eager"
             fetchPriority="high"
-            style={{ objectFit: 'cover', transform: 'scale(1.5)', transformOrigin: '57.5% 71%' }}
+            style={{ objectFit: 'cover', transform: 'scale(1.5)', transformOrigin: '58% 69%' }}
           />
           {/* The whole frame opens the film on YouTube, poster or video, and
               with reduced motion too. It lies over the embed and under the

@@ -101,10 +101,10 @@ const POSTER_BLOCKS: PosterBlock[] = [
       photo: 0,
       // saladman's Patternflow stands on the shelf under the boomboxes, 3 to
       // 60% across the photo and 52 to 94% down. Drawn whole, the boomboxes
-      // took the post's top half and the lit panel was 199 by 117px of a
+      // took the post's top half and the lit panel was 207 by 138px of a
       // 390 by 488px post on a 390px phone. Drawn 1.5 times from the
       // photo's bottom left, the Patternflow runs 86% of the post's width,
-      // a panel of 315 by 185px, with the boombox over it still in sight.
+      // a panel of 311 by 207px, with the boombox over it still in sight.
       zoom: { scale: 1.5, origin: '2% 88%' },
       quote:
         'Patternflow is such a crazy, cool and unique thing I had to build one for me and my kids to jam with. This is the start of a beautiful journey',
