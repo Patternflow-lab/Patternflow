@@ -366,7 +366,7 @@ function step(st, us) {
       st.prev = st.color;
       st.color = st.pending;
       st.pending = -1;
-      st.next = (t + (1200 + rndInt(3300)) * 1000) >>> 0;
+      st.next = (t + Math.floor(((1200 + rndInt(3300)) * 1000) / st.boost)) >>> 0; // as thick while the bed is laid fast
     }
   }
 

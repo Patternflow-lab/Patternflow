@@ -363,7 +363,7 @@ static void step(int32_t us) {
       prevColor = color;
       color = pending;
       pending = -1;
-      nextT = t + (uint32_t)(1200 + rndInt(3300)) * 1000u;
+      nextT = t + (uint32_t)((1200 + rndInt(3300)) * 1000) / (uint32_t)boost;  // as thick while the bed is laid fast
     }
   }
 
