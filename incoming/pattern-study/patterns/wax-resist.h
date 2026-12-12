@@ -13,15 +13,16 @@
 // LEDs. The cloth is three bytes an LED (24 KB), the wax a byte (8 KB) and
 // its cracks a byte (8 KB), and the frame is 24 KB more, all four allocated
 // once in setup(). A step ages the fresh wax and cracks in one pass over the
-// 8192 LEDs, stamps at most one motif (a box of about 45 by 45 LEDs at the
-// largest, each tested against the stamp's shape with a few multiplies and
-// one division), and a rising bath dyes at most two rows. The bleach reads
-// the field's test once an LED for three rows a step; deciding which side of
-// the field is darker reads every other LED of every other row once a set.
-// A frame is one pass over the LEDs with a dozen multiplies each. Before the
-// first frame the cloth goes through three sets of baths, about 8000 steps,
-// so the panel opens on a dyed cloth. setup() builds the sine and smoothstep
-// tables; no libm call runs after it, and nothing is allocated after it.
+// 8192 LEDs, stamps at most one motif (a box of 51 by 51 LEDs at the largest,
+// each LED tested against the stamp's shape with a few multiplies and one
+// division), and a rising bath dyes at most three rows. The bleach reads the
+// field's test once an LED for three rows a step; deciding which side of the
+// field is darker reads every other LED of every other row once a set. A
+// frame is one pass over the LEDs with a dozen multiplies each. Before the
+// first frame the cloth goes through three sets of baths, about 4100 steps at
+// the opening and 6700 with five baths, so the panel opens on a dyed cloth.
+// setup() builds the sine and smoothstep tables; no libm call runs after it,
+// and nothing is allocated after it.
 
 #pragma once
 #include <Arduino.h>
