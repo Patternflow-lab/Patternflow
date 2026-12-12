@@ -225,27 +225,32 @@ export default function Hero() {
         </div>
         <div className="hero-film">
           {/* Static fallback and loading placeholder. The file is the 4032-wide
-              camera original, 2.1 MB, drawn at 340px on a phone and 578px at
-              most on a desktop, so it goes through the image optimizer at the
-              column's width. The column is the viewport less the deck's 24px
+              camera original, 2.1 MB, drawn in a frame of 390px on a phone and
+              578px at most on a desktop, so it goes through the image optimizer
+              at the column's width. The column is the viewport less the deck's 24px
               gutters up to 900px, and the copy's 580px cap above. Under
               600px the frame runs past the gutters to the screen's edges, as
               the wall under it does, so it is drawn at the viewport's width
               there. It is the largest thing on the first screen, so it
               loads at once.
-              It is drawn 1.25 times over, about the device's middle (52% across,
-              57% down), so the device fills 55% of the frame's width and not
-              44%: 188px of a 342px frame on a 390px phone, where its knobs were
-              specks. It is the first screen's photo wherever the video does not
-              play. */}
+              It is drawn 1.5 times over, from a point 57.5% across and 71%
+              down, which leaves the device in the middle of the frame with the
+              same 6.5% of grey over its knobs and under its case. The device
+              (30 to 75% across the file, 28 to 86% down) fills 68% of the
+              frame's width and 87% of its height, 263 by 190px on a 390px
+              phone. At 1.25 times from 52% and 57% it filled 56% by 73%, and
+              sat low: 21% of grey over the knobs and 7% under the case. It is
+              the first screen's photo wherever the video does not play, and
+              for its first 3 seconds where it does. The optimizer is asked
+              for 1.5 times the frame's width, the width it is drawn at. */}
           <Image
             src="/product_v2.jpg"
             alt="Patternflow physical device"
             fill
-            sizes="(max-width: 599px) 100vw, (max-width: 900px) calc(100vw - 48px), 580px"
+            sizes="(max-width: 599px) calc(100vw * 1.5), (max-width: 900px) calc((100vw - 48px) * 1.5), 870px"
             loading="eager"
             fetchPriority="high"
-            style={{ objectFit: 'cover', transform: 'scale(1.25)', transformOrigin: '52% 57%' }}
+            style={{ objectFit: 'cover', transform: 'scale(1.5)', transformOrigin: '57.5% 71%' }}
           />
           {/* The whole frame opens the film on YouTube, poster or video, and
               with reduced motion too. It lies over the embed and under the

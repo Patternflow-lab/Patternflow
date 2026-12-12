@@ -309,6 +309,14 @@
   background: var(--cream-2);
 }
 
+/* The photo's own frame inside the post's, which a zoomed photo grows by
+   (BuilderQuote.zoom in HomeOverview.tsx). The post's frame clips it. */
+.postZoom {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+
 @container (min-width: 520px) {
   .post {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

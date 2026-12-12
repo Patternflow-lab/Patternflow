@@ -122,6 +122,14 @@ describe('HomeOverview', () => {
     expect(posts[0].textContent).toContain('a nice crossover of hacker culture and arts');
     expect(posts[1].textContent).toContain('patterns designed and coded using even simple chatbots');
     expect(posts[2].textContent).toContain('for me and my kids to jam with');
+    // saladman's Patternflow is the lower left of a wall of boomboxes, so the
+    // photo is drawn 1.5 times from there and the lit panel runs the post.
+    // The other two fill their photos and are drawn as they are.
+    const zoom = (post: HTMLElement) => (post.querySelector('a > span') as HTMLElement).style;
+    expect(zoom(posts[0]).transform).toBe('');
+    expect(zoom(posts[1]).transform).toBe('');
+    expect(zoom(posts[2]).transform).toBe('scale(1.5)');
+    expect(zoom(posts[2]).transformOrigin).toBe('2% 88%');
     // With no section name over them, the line under the name says who is
     // speaking: someone who built one, where they built it.
     for (const [i, post] of posts.entries()) {
@@ -623,11 +631,16 @@ describe('HomeOverview', () => {
     // window fetched a 640px file for a 276px photo.
     const posts = [...section('About Patternflow').querySelectorAll('figure img')];
     expect(posts).toHaveLength(3);
-    for (const img of posts) {
+    for (const img of posts.slice(0, 2)) {
       expect(sizes(img)).toBe(
         '(max-width: 599px) calc(100vw), (max-width: 900px) 270px, (max-width: 1335px) 520px, calc(25vw - 80px)',
       );
     }
+    // saladman's photo is drawn 1.5 times over, so it asks for 1.5 times
+    // each width.
+    expect(sizes(posts[2])).toBe(
+      '(max-width: 599px) calc(100vw * 1.5), (max-width: 900px) 405px, (max-width: 1335px) 780px, calc((25vw - 80px) * 1.5)',
+    );
     expect(at(1440, 'calc(25vw - 80px)')).toBe(280);
     expect(at(1920, 'calc(25vw - 80px)')).toBe(400);
   });

@@ -29,6 +29,10 @@ interface BuilderQuote {
   // Which of the pin's photos stands over the words: one with the panel lit
   // where the pin has one.
   photo: number;
+  // For a photo where the build is a small part of the room: how many times
+  // over the photo is drawn, and the point it grows from, so the build
+  // fills the post.
+  zoom?: { scale: number; origin: string };
   quote: string;
   author: string;
 }
@@ -95,6 +99,13 @@ const POSTER_BLOCKS: PosterBlock[] = [
     voice: {
       slug: 'saladman-uk',
       photo: 0,
+      // saladman's Patternflow stands on the shelf under the boomboxes, 3 to
+      // 60% across the photo and 52 to 94% down. Drawn whole, the boomboxes
+      // took the post's top half and the lit panel was 199 by 117px of a
+      // 390 by 488px post on a 390px phone. Drawn 1.5 times from the
+      // photo's bottom left, the Patternflow runs 86% of the post's width,
+      // a panel of 315 by 185px, with the boombox over it still in sight.
+      zoom: { scale: 1.5, origin: '2% 88%' },
       quote:
         'Patternflow is such a crazy, cool and unique thing I had to build one for me and my kids to jam with. This is the start of a beautiful journey',
       author: 'saladman',
@@ -198,6 +209,18 @@ const clientShots = () => (pickedShots ??= pickRandomShots(SHOT_COUNT));
 const serverShots = () => null;
 
 const QUOTED = new Set(POSTER_BLOCKS.map((block) => block.voice.slug));
+
+// The width a post's photo is drawn at, times its zoom. On a phone it is the
+// screen's width, written calc(100vw): next/image reads a bare 100vw as the
+// smallest width a photo is ever drawn at, and leaves every file under 640px
+// out of the srcset. From 520px of column it is half the column (276px at
+// 1440, 401px at 1920).
+function postSizes(scale = 1): string {
+  const times = scale === 1 ? '' : ` * ${scale}`;
+  const phone = `calc(100vw${times})`;
+  const wide = scale === 1 ? 'calc(25vw - 80px)' : `calc((25vw - 80px)${times})`;
+  return `(max-width: 599px) ${phone}, (max-width: 900px) ${270 * scale}px, (max-width: 1335px) ${520 * scale}px, ${wide}`;
+}
 
 // Where each speaker's build is and the photo over their words, from its pin.
 function quotePin(item: BuilderQuote) {
@@ -484,13 +507,12 @@ export default function HomeOverview() {
                 {/* A post as Instagram lays one out: who and where, the
                     build, then their words. The photo is the screen's width
                     on a phone and half the column from a 520px column, so
-                    the sizes follow the column (HomeOverview.module.css):
-                    276px at 1440, 401px at 1920. It said 410px for every
-                    window from 1340px, and a 1440px window fetched the
-                    640px file for a 276px photo. The phone's width is
-                    written calc(100vw): next/image reads a bare 100vw as the
-                    smallest width a photo is ever drawn at, and leaves every
-                    file under 640px out of the srcset. */}
+                    the sizes follow the column (postSizes): 276px at 1440,
+                    401px at 1920. It said 410px for every window from
+                    1340px, and a 1440px window fetched the 640px file for a
+                    276px photo. A zoomed photo is drawn inside a frame of
+                    its own, so the hover's 4% still grows it from the
+                    middle. */}
                 <figure className={styles.post}>
                   <figcaption className={styles.postMeta}>
                     <span className={styles.postName}>{item.voice.author}</span>
@@ -498,13 +520,23 @@ export default function HomeOverview() {
                   </figcaption>
                   {image && (
                     <TabLink href={`/inside/${item.voice.slug}`} className={styles.postPhoto}>
-                      <Image
-                        src={image.src}
-                        alt={image.alt}
-                        fill
-                        sizes="(max-width: 599px) calc(100vw), (max-width: 900px) 270px, (max-width: 1335px) 520px, calc(25vw - 80px)"
-                        className={styles.photoImg}
-                      />
+                      <span
+                        className={styles.postZoom}
+                        style={
+                          item.voice.zoom && {
+                            transform: `scale(${item.voice.zoom.scale})`,
+                            transformOrigin: item.voice.zoom.origin,
+                          }
+                        }
+                      >
+                        <Image
+                          src={image.src}
+                          alt={image.alt}
+                          fill
+                          sizes={postSizes(item.voice.zoom?.scale)}
+                          className={styles.photoImg}
+                        />
+                      </span>
                     </TabLink>
                   )}
                   <blockquote className={styles.postText}>{item.voice.quote}</blockquote>
