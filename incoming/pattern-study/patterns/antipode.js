@@ -1126,6 +1126,7 @@ export function draw(display, params) {
       // the waves: every eruption's pulse, by this LED's angle from its vent, both the way round
       // it came out and the way round it is coming back
       let wv = 0;
+      let ai = 0;
       let dm = 0;
       if (b < RS16) {
         const lit = disc && mu0 > -2400;
@@ -1208,10 +1209,7 @@ export function draw(display, params) {
           if (ig < 0) ig = 0;
           ig = (((ig * agk) >> 8) * 140) >> 12;
           if (wv > 350) ig += ((wv - 350) * 440) >> 12;
-          ig = (ig * dk) >> 8;
-          r += (ig * 70) >> 8;
-          g += ig;
-          bl += (ig * 135) >> 8;
+          ai = (ig * dk) >> 8;
           // the fresh lava where the Sun is low, through the haze, less of it under frost
           if (dk > 128) {
             const e0 = st.TXE[row * 128 + c0];
@@ -1250,10 +1248,7 @@ export function draw(display, params) {
         if (ig < 0) ig = 0;
         ig = (ig * 140) >> 12;
         if (wv > 350) ig += ((wv - 350) * 240) >> 12;
-        ig = (ig * (256 - lt)) >> 8;
-        r += (ig * 70) >> 8;
-        g += ig;
-        bl += (ig * 135) >> 8;
+        ai = (ig * (256 - lt)) >> 8;
       }
       // umbrella clouds
       if (b < RU16) {
@@ -1330,11 +1325,22 @@ export function draw(display, params) {
               cb2 += (hot * 40) >> 8;
             }
           }
+          if (lu < 256) {
+            // at night the top is lit faintly by the airglow above it
+            const amb = ((256 - lu) * agk) >> 10;
+            cr2 += (amb * 150) >> 8;
+            cg2 += (amb * 190) >> 8;
+            cb2 += (amb * 180) >> 8;
+          }
           r += ((cr2 - r) * a) >> 8;
           g += ((cg2 - g) * a) >> 8;
           bl += ((cb2 - bl) * a) >> 8;
         }
       }
+      // the airglow shines above the clouds
+      r += (ai * 70) >> 8;
+      g += ai;
+      bl += (ai * 135) >> 8;
       r = r < 0 ? 0 : r > 1023 ? 1023 : r;
       g = g < 0 ? 0 : g > 1023 ? 1023 : g;
       bl = bl < 0 ? 0 : bl > 1023 ? 1023 : bl;
