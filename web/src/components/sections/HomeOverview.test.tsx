@@ -421,6 +421,26 @@ describe('HomeOverview', () => {
     expect(css).not.toMatch(/@media \(max-width: 1180px\)/);
   });
 
+  it('draws the press logos a quarter larger where the column has the room', () => {
+    // 12 December 2026: at 1440 the eight stood at their phone size, 271px of
+    // a 577px column and a 36px square under 54px titles.
+    render(<HomeOverview />);
+    const logos = within(section('In the Press')).getAllByRole('img') as HTMLImageElement[];
+    for (const img of logos) expect(img.style.getPropertyValue('--w')).toBe(`${img.getAttribute('width')}px`);
+    const css = moduleCss('HomeOverview.module.css');
+    const wide = containerRule(css, 'calc(var(--w) * 1.25)')!;
+    expect(wide.body).toMatch(/\.pressLogo\s*\{\s*width: calc\(var\(--w\) \* 1\.25\);/);
+    const widths = logos.map((img) => Number(img.getAttribute('width')));
+    const columns = [0, 1, 2, 3].map((c) => Math.max(...widths.filter((_, i) => i % 4 === c)));
+    const gap = Number(css.match(/\.pressGrid\s*\{[^}]*gap: var\(--pf-home-head\) (\d+)px/)![1]);
+    // Four columns a quarter larger and three gaps still fit the column the
+    // rule starts at, and a phone's 342px column is under it.
+    expect(columns.reduce((a, b) => a + b) * 1.25 + 3 * gap).toBeLessThanOrEqual(wide.min);
+    expect(wide.min).toBeGreaterThan(390 - 48);
+    expect(wide.min).toBeLessThanOrEqual(577);
+    expect(css).toMatch(/\.pressCell\s*\{[^}]*min-height: 44px;/);
+  });
+
   it('sizes the wall’s photos by the column, three a row to a 1440px window and four past it', () => {
     // A 560px tablet column had three 185px photos in four rows, and a
     // 1000px window's 348px column four 84px ones. Four a row from 440px

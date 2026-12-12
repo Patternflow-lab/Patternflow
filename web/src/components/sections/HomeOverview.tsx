@@ -549,7 +549,7 @@ export default function HomeOverview() {
                   height={height}
                   loading="lazy"
                   className={`${styles.pressLogo} ${item.invertToInk ? styles.pressLogoInk : ''}`}
-                  style={{ '--tone': pressTone(item.ink) } as CSSProperties}
+                  style={{ '--tone': pressTone(item.ink), '--w': `${width}px` } as CSSProperties}
                 />
               </a>
             );

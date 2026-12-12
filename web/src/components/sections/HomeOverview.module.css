@@ -443,15 +443,15 @@
   align-items: center;
 }
 
-/* 44px tall, and 4px wider on each side than its logo, into the room
-   between: the square logos were cells 37 to 41px wide, under a finger.
-   The negative margin keeps the column as wide as the logo, so the row
-   still fits a 360px phone's 312px column. */
+/* 44px tall at least, and 4px wider on each side than its logo, into the
+   room between: the square logos were cells 37 to 41px wide, under a
+   finger. The negative margin keeps the column as wide as the logo, so the
+   row still fits a 360px phone's 312px column. */
 .pressCell {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 44px;
+  min-height: 44px;
   padding: 0 4px;
   margin: 0 -4px;
   text-decoration: none;
@@ -496,6 +496,7 @@
    (pressTone in HomeOverview.tsx). */
 .pressLogo {
   display: block;
+  width: var(--w);
   max-width: 100%;
   height: auto;
   filter: grayscale(1);
@@ -506,6 +507,18 @@
 
 .pressCell:hover .pressLogo {
   opacity: 1;
+}
+
+/* A column of 480px and more (a tablet's 560px, a 1440px window's 577px)
+   draws each logo a quarter larger, a square one at 45px. At 36px the
+   eight filled 271 of 577px at 1440, with 102px of cream between
+   columns, under titles of 54px. In a phone's 342px column they fill 79%.
+   Each keeps its shape and its share of the ink, and the four columns,
+   339px and three gaps of 12, fit the 480px the rule starts at. */
+@container (min-width: 480px) {
+  .pressLogo {
+    width: calc(var(--w) * 1.25);
+  }
 }
 
 .pressLogoInk {
