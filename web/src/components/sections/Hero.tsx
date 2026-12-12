@@ -37,25 +37,33 @@ function playerState(raw: unknown): number | null {
 // One play of the video, from the start. The film's length is not written
 // down here: the player says when it ends. It reports only to a page that has
 // said it is listening, so the embed is told that every 250 ms from load until
-// its first answer, as YouTube's own iframe API does. If it never answers, the
-// film plays to its end screen and the poster does not come back.
+// its first answer, as YouTube's own iframe API does.
+//
+// The frame shows once the player has said it is playing, and not before its
+// first 3 seconds, while YouTube's title and controls are still over the film.
+// A player that never says so leaves the poster in place. The frame used to
+// show at 3 seconds whatever the player had said, so where youtube.com does
+// not load (a blocked network) the poster went under the browser's error page
+// at 3 seconds, and where autoplay is refused, under a still frame whose play
+// button takes no tap.
 function HeroEmbed({ onEnded }: { onEnded: () => void }) {
-  const [isVideoVisible, setIsVideoVisible] = useState(false);
+  const [waited, setWaited] = useState(false);
+  const [playing, setPlaying] = useState(false);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const heardRef = useRef(false);
   const captionsOffRef = useRef(false);
   const pingRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
-    // Show the video after 3 seconds (allowing it to initialize and hide controls)
     const showTimer = setTimeout(() => {
-      setIsVideoVisible(true);
+      setWaited(true);
     }, 3000);
 
     const onMessage = (e: MessageEvent) => {
       if (!frameRef.current || e.source !== frameRef.current.contentWindow) return;
       heardRef.current = true;
       const state = playerState(e.data);
+      if (state === 1) setPlaying(true);
       // The film's caption track turns itself on, and cc_load_policy=0 does
       // not stop it. The player loads captions when it starts playing, so
       // they are unloaded then, once per play.
@@ -67,7 +75,7 @@ function HeroEmbed({ onEnded }: { onEnded: () => void }) {
         );
       }
       if (state === 0) {
-        setIsVideoVisible(false);
+        setPlaying(false);
         onEnded();
       }
     };
@@ -97,12 +105,19 @@ function HeroEmbed({ onEnded }: { onEnded: () => void }) {
     pingRef.current = setInterval(ping, 250);
   };
 
+  const isVideoVisible = waited && playing;
+
+  // The frame takes no clicks, and no keys either: the link over it and the
+  // Stop button are the ways in, so Tab passes it by. It was the one stop in
+  // the hero with no focus ring, on a frame that was not yet showing.
   return (
     <iframe
       ref={frameRef}
       onLoad={listen}
       src={`https://www.youtube.com/embed/${FILM_ID}?autoplay=1&mute=1&controls=0&modestbranding=1&disablekb=1&playsinline=1&rel=0&cc_load_policy=0&enablejsapi=1`}
       title="Patternflow Demo Video"
+      tabIndex={-1}
+      aria-hidden="true"
       frameBorder="0"
       allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
       allowFullScreen

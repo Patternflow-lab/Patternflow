@@ -1,6 +1,6 @@
 'use client';
 
-import { useSyncExternalStore, type ReactNode } from 'react';
+import { useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { communityHref } from '@/lib/community/apiBase';
@@ -34,6 +34,9 @@ interface PressItem {
   logo: string;
   // The file's own width and height, for its shape.
   size: [number, number];
+  // Its ink at full strength, drawn at its size on the cream: the sum over
+  // its pixels of how much darker than the cream each one is, in CSS px².
+  ink: number;
   invertToInk?: boolean;
 }
 
@@ -130,12 +133,14 @@ const PRESS: PressItem[] = [
     href: 'https://www.creativeapplications.net/news/patternflow-an-open-source-led-synthesizer-reinterpreting-participation-tv/',
     logo: '/press/can.png',
     size: [246, 240],
+    ink: 804,
   },
   {
     name: 'Mixmag Asia',
     href: 'https://mixmag.asia/read/patternflow-open-source-led-synthesizer-seunghun-lee-community-made-tech/',
     logo: '/press/mixmag.svg',
     size: [160, 35],
+    ink: 355,
     invertToInk: true,
   },
   {
@@ -143,36 +148,42 @@ const PRESS: PressItem[] = [
     href: 'https://www.instagram.com/p/DYUYZzxMBa6/',
     logo: '/press/yanko.png',
     size: [465, 180],
+    ink: 337,
   },
   {
     name: 'Synthtopia',
     href: 'https://www.synthtopia.com/content/2026/08/30/patternflow-is-an-open-source-light-synthesizer-music-controller/',
     logo: '/press/synthtopia.png',
     size: [240, 240],
+    ink: 743,
   },
   {
     name: 'Hackster.io',
     href: 'https://www.hackster.io/news/you-ll-want-this-led-pattern-generator-on-your-desk-007c411e74e4',
     logo: '/press/hackster.png',
     size: [240, 240],
+    ink: 500,
   },
   {
     name: 'DigiKey',
     href: 'https://www.youtube.com/watch?v=3Y-rTNgBq6w&t=18s',
     logo: '/press/digikey.svg',
     size: [1986, 555],
+    ink: 577,
   },
   {
     name: 'AMAZONA.de',
     href: 'https://www.amazona.de/engmung-patternflow-visualisierungs-synthesizer/',
     logo: '/press/amazona.svg',
     size: [728.5, 128.1],
+    ink: 462,
   },
   {
     name: 'How-To Geek',
     href: 'https://www.howtogeek.com/beautiful-esp32-projects-to-make-this-weekend-jul-3-5/',
     logo: '/press/howtogeek.png',
     size: [207, 173],
+    ink: 331,
   },
 ];
 
@@ -186,6 +197,17 @@ function pressSize([w, h]: [number, number]): { width: number; height: number } 
   const ratio = w / h;
   const height = Math.round(PRESS_SQUARE * ratio ** -0.4);
   return { width: Math.round(height * ratio), height };
+}
+
+// Then one tone. A logo with more ink than PRESS_INK is drawn lighter, by as
+// much as it has too much, and one with less is drawn at full strength. At
+// one opacity of 0.85, CreativeApplications' solid disc and Synthtopia's dark
+// square carried 680 and 627 against How-To Geek's 281, 2.4 times the
+// lightest, measured on 12 December 2026. Drawn this way the eight carry 331
+// to 400.
+const PRESS_INK = 400;
+function pressTone(ink: number): number {
+  return Math.min(1, Math.round((PRESS_INK / ink) * 100) / 100);
 }
 
 const githubClick = () =>
@@ -234,9 +256,9 @@ const QUESTIONS: Question[] = [
     a: (
       <p>
         Yes. You buy the parts and print the case, then solder the board yourself. Every joint is
-        through-hole, so a basic soldering iron is enough, and the board was stripped down on
-        purpose. It makes a good first hardware project. Several people started with it, and said it
-        was fun.
+        through-hole, so a basic soldering iron is enough. The board was kept that simple on purpose,
+        and it makes a good first hardware project. Several people started with it, and said it was
+        fun.
       </p>
     ),
   },
@@ -337,7 +359,7 @@ export default function HomeOverview() {
       {/* Twelve of other people's builds */}
       <section className={styles.section} aria-label="Community builds">
         <div className={styles.sectionHead}>
-          <span className={styles.kicker}>Built by hand in {HAND_BUILT_COUNTRIES} countries</span>
+          <h2 className={styles.kicker}>Built by hand in {HAND_BUILT_COUNTRIES} countries</h2>
         </div>
         <div className={styles.photoWall}>
           {shots
@@ -368,7 +390,7 @@ export default function HomeOverview() {
       {/* Voices from people who built one */}
       <section className={styles.section} aria-label="From builders">
         <div className={styles.sectionHead}>
-          <span className={styles.kicker}>From people who built one</span>
+          <h2 className={styles.kicker}>From people who built one</h2>
         </div>
 
         <div className={styles.quotes}>
@@ -392,7 +414,7 @@ export default function HomeOverview() {
       {/* Practical Q&A — holds the links and routes out of the poster prose */}
       <section className={`${styles.section} ${styles.listSection}`} aria-label="Questions">
         <div className={styles.sectionHead}>
-          <span className={styles.kicker}>Questions</span>
+          <h2 className={styles.kicker}>Questions</h2>
         </div>
 
         <div className={styles.faqList}>
@@ -427,7 +449,7 @@ export default function HomeOverview() {
       {/* In the Press — one row of logos at one weight */}
       <section className={styles.section} aria-label="In the Press">
         <div className={styles.sectionHead}>
-          <span className={styles.kicker}>In the Press</span>
+          <h2 className={styles.kicker}>In the Press</h2>
         </div>
         <div className={styles.pressGrid}>
           {PRESS.map((item) => {
@@ -449,6 +471,7 @@ export default function HomeOverview() {
                   height={height}
                   loading="lazy"
                   className={`${styles.pressLogo} ${item.invertToInk ? styles.pressLogoInk : ''}`}
+                  style={{ '--tone': pressTone(item.ink) } as CSSProperties}
                 />
               </a>
             );

@@ -244,6 +244,45 @@ describe('HomeOverview', () => {
     expect(size('AMAZONA.de')).toEqual([102, 18]);
     for (const img of logos) expect(Number(img.getAttribute('width'))).toBeLessThanOrEqual(110);
   });
+  it('draws the press logos at one ink, the solid ones lighter', () => {
+    // 12 December: one opacity of 0.85 for all eight, and CreativeApplications'
+    // solid disc carried 2.4 times How-To Geek's ink.
+    render(<HomeOverview />);
+    const tone = (name: string) =>
+      Number(
+        within(section('In the Press'))
+          .getByRole('img', { name })
+          .style.getPropertyValue('--tone'),
+      );
+    expect(tone('CreativeApplications.Net')).toBe(0.5);
+    expect(tone('Synthtopia')).toBe(0.54);
+    expect(tone('How-To Geek')).toBe(1);
+    expect(tone('Mixmag Asia')).toBe(1);
+    for (const name of ['DigiKey', 'Hackster.io', 'AMAZONA.de', 'Yanko Design']) {
+      expect(tone(name)).toBeGreaterThan(0.5);
+      expect(tone(name)).toBeLessThanOrEqual(1);
+    }
+    expect(moduleCss('HomeOverview.module.css')).toMatch(/\.pressLogo\s*\{[^}]*opacity: var\(--tone, 0\.85\)/);
+  });
+
+  it('names every section under the prose with a heading, in the order they stand', () => {
+    render(<HomeOverview />);
+    const named = [
+      'Start where you are',
+      'Community builds',
+      'From builders',
+      'Questions',
+      'In the Press',
+    ].map((region) => within(section(region)).getByRole('heading', { level: 2 }).textContent);
+    expect(named).toEqual([
+      'Start where you are',
+      `Built by hand in ${countCountries(builds.filter((b) => b.category === 'builds'))} countries`,
+      'From people who built one',
+      'Questions',
+      'In the Press',
+    ]);
+  });
+
   it('puts four press logos a row in any column they fit, a 360px phone’s included', () => {
     // 12 December: two a row on every phone and tablet, held by a rule for a
     // narrow desktop window, so the eight stood in four rows with 150px of

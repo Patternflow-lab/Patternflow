@@ -94,7 +94,7 @@ export default function HomeLoop() {
   return (
     <section className={`${home.section} ${home.listSection}`} aria-label="Start where you are">
       <div className={home.sectionHead}>
-        <span className={home.kicker}>Start where you are</span>
+        <h2 className={home.kicker}>Start where you are</h2>
       </div>
       <ul className={styles.list}>
         {STEPS.map((item) => (
