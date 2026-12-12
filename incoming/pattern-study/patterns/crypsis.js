@@ -11,8 +11,8 @@
 // @matrix 64x128
 // @knobs Eye=-1..1, Brood=0..4, Shift=-1..1, Flow=0..1
 //
-// Knob 1: Eye. How sharp the bird is: at -1 it takes patches at random and they stay a confetti of colours, at 0 a patch that stands out is taken first, and at 1 only the best matched survive.
-// Knob 2: Brood. How many patches there are, 20 at 0, 70 at 2 and 140 at 4.
+// Knob 1: Eye. What the bird has learned: from 0 up it takes the patches that stand out first, so they hide, and at 1 it hunts twice as often; at -0.5 it takes them at random and they stay a confetti of colours; at -1 the patches taste bitter and the bird leaves the loud ones alone, so they turn as loud as the glass allows, pale on the deep panes and dark on the bright.
+// Knob 2: Brood. How many patches there are, 20 at 0, 84 at 2 and 140 at 4.
 // Knob 3: Shift. How fast the glass changes, four times slower at -1 and four times faster at 1: the lamps behind it wander and now and then one swings to another colour.
 // Knob 4: Flow. How often a newborn takes after a patch from anywhere instead of its nearest neighbour, so at 1 the colours of different panes mix and no pane keeps patches of its own.
 
@@ -24,6 +24,7 @@ const MAXP = 140; // patches at most
 const DIE = 524288; // us the bird takes over a patch
 const GHOST = 262144; // us the white of a taken patch lasts
 const GH = 8; // ghosts at once
+const VIEW = 48; // patches the bird sees at once
 
 // sine in Q14, 1024 steps a turn, from a Taylor series in Q24 integers (exact in a double here and
 // in int64 on the twin), so the two copies build the same table to the last bit
@@ -181,6 +182,7 @@ const LY = new Int32Array(L);
 const CR = new Int32Array(L);
 const CG = new Int32Array(L);
 const CB = new Int32Array(L);
+const CM = new Int32Array(L); // the brightest channel
 
 function newState() {
   const st = {
@@ -210,7 +212,8 @@ function newState() {
     fc: 0, // frames drawn
     full: false, // the glass has been drawn whole once
     gain: 4096,
-    nT: 70,
+    hunt: 4096, // the time between strikes, in 1/4096 of 12.6 s over the number of patches
+    nT: 84,
     mul: 256,
     flow: 246,
   };
@@ -234,6 +237,7 @@ function lamps(st) {
     CR[i] = PR[c];
     CG[i] = PG[c];
     CB[i] = PB[c];
+    CM[i] = CR[i] > CG[i] ? (CR[i] > CB[i] ? CR[i] : CB[i]) : CG[i] > CB[i] ? CG[i] : CB[i];
   }
 }
 
@@ -274,8 +278,14 @@ function groundAt(x, y) {
   return glowOf(b1, b2);
 }
 
-// how much patch i stands out from the glass around it, 0..765
+// how much patch i stands out from the glass around it, 0..1275: the colour difference, and the
+// difference in brightness (the brightest channel) counted twice more
 function conspicuous(st, i) {
+  const r = st.r[i];
+  const g = st.g[i];
+  const b = st.b[i];
+  let m = r > g ? r : g;
+  if (b > m) m = b;
   let s = 0;
   for (let k = 0; k < 7; k++) {
     let x = st.x[i] + OX[k];
@@ -285,10 +295,11 @@ function conspicuous(st, i) {
     if (y < 0) y = 0;
     else if (y >= H) y = H - 1;
     const gl = groundAt(x, y);
-    const dr = st.r[i] - CR[GI];
-    const dg = st.g[i] - CG[GI];
-    const db = st.b[i] - CB[GI];
-    s += (gl * ((dr < 0 ? -dr : dr) + (dg < 0 ? -dg : dg) + (db < 0 ? -db : db))) >> 8;
+    const dr = r - CR[GI];
+    const dg = g - CG[GI];
+    const db = b - CB[GI];
+    const dm = m - CM[GI];
+    s += (gl * ((dr < 0 ? -dr : dr) + (dg < 0 ? -dg : dg) + (db < 0 ? -db : db) + 2 * (dm < 0 ? -dm : dm))) >> 8;
   }
   return (s * 37) >> 8;
 }
@@ -363,21 +374,40 @@ function respawn(st, i) {
   st.b[i] = b < 0 ? 0 : b > 255 ? 255 : b;
 }
 
-// the bird picks a patch, the ones that stand out far more likely than the ones that match
+// the bird picks a patch among those it sees, the ones that stand out far more likely than the ones
+// that match, or with a bitter taste the other way round
 function strike(st) {
   lamps(st);
+  // the bird sees VIEW patches at a time, a run of them from a random one on
+  const s0 = st.n <= VIEW ? 0 : rndSmall(0, st.n);
+  let lo = 1 << 30;
+  let hi = -1;
+  for (let i = 0; i < st.n; i++) {
+    let c = -1;
+    const k = i >= s0 ? i - s0 : i + st.n - s0;
+    if (k < VIEW && st.die[i] === 0 && st.age[i] >= 1000000) {
+      c = conspicuous(st, i);
+      if (c < lo) lo = c;
+      if (c > hi) hi = c;
+    }
+    WT[i] = c;
+  }
+  if (hi < 0) return;
+  // likelihood doubles every 16 / gain steps of standing out, counted from the patch that stands
+  // out least; with a bitter taste (gain below 0) it is counted the other way, from the loudest
+  const g = st.gain;
   let tot = 0;
   for (let i = 0; i < st.n; i++) {
+    const c = WT[i];
     let w = 0;
-    if (st.die[i] === 0 && st.age[i] >= 1000000) {
-      let e = (conspicuous(st, i) * st.gain) >> 12;
+    if (c >= 0) {
+      let e = g >= 0 ? ((c - lo) * g) >> 12 : ((hi - c) * -g) >> 12;
       if (e > 191) e = 191;
       w = EXPW[e];
     }
     WT[i] = w;
     tot += w;
   }
-  if (tot === 0) return;
   let r = rnd32() % tot;
   let i = 0;
   while (i < st.n - 1 && r >= WT[i]) {
@@ -437,7 +467,7 @@ function step(st, us) {
   }
   st.sk -= us;
   if (st.sk <= 0) {
-    st.sk += Math.floor(12600000 / st.n);
+    st.sk += ((Math.floor(12600000 / st.n) >> 4) * st.hunt) >> 8;
     strike(st);
   }
 }
@@ -450,8 +480,9 @@ export function update(dt, input, params) {
   const k2 = Math.max(0, Math.min(16384, Math.floor(kv[1] * 4096)));
   const k3 = Math.max(-4096, Math.min(4096, Math.floor(kv[2] * 4096)));
   const k4 = Math.max(0, Math.min(4096, Math.floor(kv[3] * 4096)));
-  st.gain = 4096 + k1;
-  st.nT = k2 <= 8192 ? 20 + ((k2 * 25) >> 12) : 70 + (((k2 - 8192) * 35) >> 12);
+  st.gain = k1 >= 0 ? 4096 : 4096 + 2 * k1;
+  st.hunt = k1 > 0 ? 4096 - (k1 >> 1) : 4096;
+  st.nT = k2 <= 8192 ? 20 + ((k2 * 32) >> 12) : 84 + (((k2 - 8192) * 28) >> 12);
   st.mul = EXP[128 - (k3 >> 6)];
   st.flow = k4;
   let us = Math.round(dt * 1e6);

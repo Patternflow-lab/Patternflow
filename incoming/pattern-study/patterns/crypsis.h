@@ -47,6 +47,7 @@ constexpr int MAXP = 140;       // patches at most
 constexpr int32_t DIE = 524288;  // us the bird takes over a patch
 constexpr int32_t GHOST = 262144;  // us the white of a taken patch lasts
 constexpr int GH = 8;           // ghosts at once
+constexpr int VIEW = 48;        // patches the bird sees at once
 constexpr int MS = 15;          // patch outline size
 
 // knobs, opening where the Lab opens them
@@ -92,13 +93,14 @@ static int32_t gx[GH], gy[GH], gm[GH], gt[GH];
 static int32_t gi = 0;
 static bool warm = false;
 static bool ready = false;
-static int32_t gainV = 4096, nTV = 70, mulV = 256, flowV = 246;
+static int32_t huntV = 4096;  // the time between strikes, in 1/4096 of 12.6 s over the number of patches
+static int32_t gainV = 4096, nTV = 84, mulV = 256, flowV = 246;
 
 // the frame's scratch
 static int32_t DX2[L * W];
 static int32_t DY2[L];
 static int32_t WT[MAXP];
-static int32_t LX[L], LY[L], CR[L], CG[L], CB[L];
+static int32_t LX[L], LY[L], CR[L], CG[L], CB[L], CM[L];  // CM: the brightest channel
 
 // from PFMem: the glass, kept from frame to frame and redrawn on every fourth row (its colours,
 // and the light it lets through at each LED), and the frame
@@ -168,6 +170,7 @@ static void lamps() {
     CR[i] = PR[c];
     CG[i] = PG[c];
     CB[i] = PB[c];
+    CM[i] = CR[i] > CG[i] ? (CR[i] > CB[i] ? CR[i] : CB[i]) : CG[i] > CB[i] ? CG[i] : CB[i];
   }
 }
 
@@ -210,8 +213,12 @@ static int32_t groundAt(int32_t x, int32_t y) {
   return glowOf(b1, b2);
 }
 
-// how much patch i stands out from the glass around it, 0..765
+// how much patch i stands out from the glass around it, 0..1275: the colour difference, and the
+// difference in brightness (the brightest channel) counted twice more
 static int32_t conspicuous(int i) {
+  const int32_t r = prA[i], g = pgA[i], b = pbA[i];
+  int32_t m = r > g ? r : g;
+  if (b > m) m = b;
   int32_t s = 0;
   for (int k = 0; k < 7; k++) {
     int32_t x = pxA[i] + OX[k];
@@ -225,10 +232,11 @@ static int32_t conspicuous(int i) {
     else if (y >= H)
       y = H - 1;
     const int32_t gl = groundAt(x, y);
-    const int32_t dr = prA[i] - CR[GI];
-    const int32_t dg = pgA[i] - CG[GI];
-    const int32_t db = pbA[i] - CB[GI];
-    s += (gl * ((dr < 0 ? -dr : dr) + (dg < 0 ? -dg : dg) + (db < 0 ? -db : db))) >> 8;
+    const int32_t dr = r - CR[GI];
+    const int32_t dg = g - CG[GI];
+    const int32_t db = b - CB[GI];
+    const int32_t dm = m - CM[GI];
+    s += (gl * ((dr < 0 ? -dr : dr) + (dg < 0 ? -dg : dg) + (db < 0 ? -db : db) + 2 * (dm < 0 ? -dm : dm))) >> 8;
   }
   return (s * 37) >> 8;
 }
@@ -301,21 +309,39 @@ static void respawn(int i) {
   pbA[i] = b < 0 ? 0 : b > 255 ? 255 : b;
 }
 
-// the bird picks a patch, the ones that stand out far more likely than the ones that match
+// the bird picks a patch among those it sees, the ones that stand out far more likely than the ones
+// that match, or with a bitter taste the other way round
 static void strike() {
   lamps();
+  // the bird sees VIEW patches at a time, a run of them from a random one on
+  const int32_t s0 = nP <= VIEW ? 0 : rndSmall(0, nP);
+  int32_t lo = 1 << 30, hi = -1;
+  for (int i = 0; i < nP; i++) {
+    int32_t c = -1;
+    const int32_t k = i >= s0 ? i - s0 : i + nP - s0;
+    if (k < VIEW && dieA[i] == 0 && ageA[i] >= 1000000) {
+      c = conspicuous(i);
+      if (c < lo) lo = c;
+      if (c > hi) hi = c;
+    }
+    WT[i] = c;
+  }
+  if (hi < 0) return;
+  // likelihood doubles every 16 / gain steps of standing out, counted from the patch that stands
+  // out least; with a bitter taste (gain below 0) it is counted the other way, from the loudest
+  const int32_t g = gainV;
   int32_t tot = 0;
   for (int i = 0; i < nP; i++) {
+    const int32_t c = WT[i];
     int32_t w = 0;
-    if (dieA[i] == 0 && ageA[i] >= 1000000) {
-      int32_t e = (conspicuous(i) * gainV) >> 12;
+    if (c >= 0) {
+      int32_t e = g >= 0 ? ((c - lo) * g) >> 12 : ((hi - c) * -g) >> 12;
       if (e > 191) e = 191;
       w = EXPW[e];
     }
     WT[i] = w;
     tot += w;
   }
-  if (tot == 0) return;
   int32_t r = (int32_t)(rnd32() % (uint32_t)tot);
   int i = 0;
   while (i < nP - 1 && r >= WT[i]) {
@@ -376,7 +402,7 @@ static void step(int32_t us) {
   }
   sk -= us;
   if (sk <= 0) {
-    sk += 12600000 / nP;
+    sk += ((12600000 / nP) >> 4) * huntV >> 8;
     strike();
   }
 }
@@ -483,8 +509,9 @@ void update(float dt, const InputFrame& input) {
   k2 = k2 < 0 ? 0 : k2 > 16384 ? 16384 : k2;
   k3 = k3 < -4096 ? -4096 : k3 > 4096 ? 4096 : k3;
   k4 = k4 < 0 ? 0 : k4 > 4096 ? 4096 : k4;
-  gainV = 4096 + k1;
-  nTV = k2 <= 8192 ? 20 + ((k2 * 25) >> 12) : 70 + (((k2 - 8192) * 35) >> 12);
+  gainV = k1 >= 0 ? 4096 : 4096 + 2 * k1;
+  huntV = k1 > 0 ? 4096 - (k1 >> 1) : 4096;
+  nTV = k2 <= 8192 ? 20 + ((k2 * 32) >> 12) : 84 + (((k2 - 8192) * 28) >> 12);
   mulV = EXP[128 - (k3 >> 6)];
   flowV = k4;
   int32_t us = (int32_t)(dt * 1000000.0f + 0.5f);
