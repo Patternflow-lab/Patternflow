@@ -27,6 +27,7 @@ const TW = 128; // texture columns round the planet
 const TH = 64; // texture rows, pole to pole in equal steps of latitude
 const NZN = 4097;
 const NLAT = 4097;
+const SPINY = 12; // years the climate runs before the first frame
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
 const SIN = new Int32Array(1024);
@@ -239,20 +240,23 @@ for (let i = 0; i < 65; i++) {
   GL[i] = p;
 }
 
-// the climate's constants, W/m2 in Q4 and degrees in Q8
-const AQ4 = 3390; // outgoing longwave at 0 degrees: 212 W/m2
-const BQ = 34; // its rise per degree: 2.1 W/m2/K
+// the climate's constants, W/m2 in Q4 and degrees in Q8. The sea is a column of stored heat in degrees of open water:
+// above zero it is open water at that temperature, below zero it is sea ice as thick as the heat it lacks, whose
+// surface is as cold as the heat that can leak up through it allows (Wagner and Eisenman, 2015, from memory)
+const AQ4 = 4050; // outgoing longwave at 0 degrees: 253 W/m2
+const BQ = 56; // its rise per degree: 3.5 W/m2/K
 const DK = 300; // heat carried between bands
 const KCL = 23406; // the land's quick response, a heat capacity of 0.7 W yr/m2/K
 const GQ = 80; // heat between land and sea, 5 W/m2/K
 const LK = 960; // heat between neighbouring bands of land, 60 W/m2/K, so the snow line is not a step
+const FB4 = 64; // heat from the deep sea into the ice, 4 W/m2
+const CW = 174; // what open water keeps of the sunlight, of 256
+const CI = 104; // what thick ice keeps; ice thinner than 8 degrees' worth of heat keeps more, the thinner the more
+const RP = 2048;
+const KI = 8192; // the ice's conduction, 2 W/m/K, as 2 * 16 * 256
+const LF = 1725; // metres of ice (Q8) per degree of heat lacked, times the sea's response
 const KCA = [27306, 12603, 5461, 2340, 1024]; // the sea's response at Depth -1, -0.5, 0, 0.5, 1
 
-function coalbSea(t8) {
-  if (t8 >= 0) return 174;
-  if (t8 <= -2560) return 104;
-  return 174 + ((t8 * 1792) >> 16);
-}
 function coalbLand(t8) {
   if (t8 >= 0) return 186;
   if (t8 <= -1024) return 92;
@@ -272,11 +276,14 @@ function newState() {
     To: new Int32Array(NB), // sea temperature, Q16 degrees
     TL: new Int32Array(NB), // land temperature, Q16 degrees
     Qn: new Int32Array(NB),
+    Ts: new Int32Array(NB), // the sea's surface, Q8 degrees
+    Ts8: new Int32Array(NB + 1),
     FI: new Int32Array(NB + 1),
     FL: new Int32Array(NB + 1),
     To8: new Int32Array(NB + 1),
     TL8: new Int32Array(NB + 1),
     eps: 12743, sQ4: 21839, kc: 1672, alpha: 12743, ldq: 210, sea: 176,
+    ff: 0, pe: 0, ps: 0, pk: 0,
     nextEp: 0, ep: 0, epT: 0,
     fe: 0, fr: 0, fz: 464, fy: 1024, fa: 0,
     te: 0, tr2: 0, tz: 464, ty: 1024, ta: 0,
@@ -302,8 +309,8 @@ function sinDecl(st, sc) {
   return (sin16(st.eps) * cos16(sc * 64)) >> 14;
 }
 
-// one climate step of 1/1024 year at season sc
-function climateStep(st, sc) {
+// one climate step of m/1024 year at season sc
+function climateStep(st, sc, m) {
   const sd = sinDecl(st, sc);
   const dq = sd + 16384;
   const d = dq >> 9;
@@ -312,9 +319,27 @@ function climateStep(st, sc) {
   const TL = st.TL;
   const FI = st.FI;
   const FL = st.FL;
+  const Ts = st.Ts;
+  const Qn = st.Qn;
+  for (let j = 0; j < NB; j++) {
+    const q0 = QT[j * NDJ + d];
+    const q1 = d < NDJ - 1 ? QT[j * NDJ + d + 1] : q0;
+    const q = (st.sQ4 * (q0 + (((q1 - q0) * df) >> 9))) >> 14;
+    Qn[j] = q;
+    const e8 = To[j] >> 8;
+    if (e8 >= 0) Ts[j] = e8;
+    else {
+      // the ice's surface: what the sun leaves after the longwave, over the ice's conduction and the longwave's rise
+      const f = ((CI * q) >> 8) - AQ4;
+      if (f >= 0) Ts[j] = 0;
+      else {
+        const h8 = ((-e8 * LF) / st.kc) | 0;
+        Ts[j] = ((f * h8) / ((BQ * h8 + KI) >> 8)) | 0;
+      }
+    }
+  }
   for (let j = 1; j < NB; j++) {
-    const dt8 = (To[j] >> 8) - (To[j - 1] >> 8);
-    FI[j] = (((WI[j] * dt8) >> 12) * DK) >> 8;
+    FI[j] = (((WI[j] * (Ts[j] - Ts[j - 1])) >> 12) * DK) >> 8;
     FL[j] = (LK * ((TL[j] >> 8) - (TL[j - 1] >> 8))) >> 8;
   }
   FI[0] = 0;
@@ -322,21 +347,20 @@ function climateStep(st, sc) {
   FL[0] = 0;
   FL[NB] = 0;
   for (let j = 0; j < NB; j++) {
-    const q0 = QT[j * NDJ + d];
-    const q1 = d < NDJ - 1 ? QT[j * NDJ + d + 1] : q0;
-    const qm = q0 + (((q1 - q0) * df) >> 9);
-    const q = (st.sQ4 * qm) >> 14;
-    const t8 = To[j] >> 8;
+    const q = Qn[j];
+    const e8 = To[j] >> 8;
+    const cs = e8 >= 0 ? CW : e8 <= -RP ? CI : CW + ((((CW - CI) * e8) / RP) | 0);
+    const t8 = Ts[j];
     const l8 = TL[j] >> 8;
-    const fs = ((coalbSea(t8) * q) >> 8) - AQ4 - ((BQ * t8) >> 8) + FI[j + 1] - FI[j];
+    const fs = ((cs * q) >> 8) - AQ4 - ((BQ * t8) >> 8) + FB4 + FI[j + 1] - FI[j];
     const fl = ((coalbLand(l8) * q) >> 8) - AQ4 - ((BQ * l8) >> 8) + ((GQ * (t8 - l8)) >> 8) + FL[j + 1] - FL[j];
-    To[j] += (fs * st.kc) >> 12;
-    TL[j] += (fl * KCL) >> 12;
+    To[j] += ((fs * st.kc) >> 12) * m;
+    TL[j] += ((fl * KCL) >> 12) * m;
   }
 }
 
 function spinUp(st) {
-  // first a guess from the year's mean sunlight with no heat carried, then three years
+  // a guess from the year's mean sunlight with no heat carried, then twelve years in long steps and one in short
   for (let j = 0; j < NB; j++) {
     let qs = 0;
     for (let k = 0; k < 32; k++) {
@@ -351,16 +375,22 @@ function spinUp(st) {
     const q = (st.sQ4 * (qs >> 5)) >> 14;
     let t8 = 2560;
     for (let it = 0; it < 6; it++) {
-      t8 = ((((coalbSea(t8) * q) >> 8) - AQ4) * 256 / BQ) | 0;
+      const cs = t8 >= 0 ? CW : CI;
+      t8 = ((((cs * q) >> 8) - AQ4) * 256 / BQ) | 0;
       if (t8 > 12800) t8 = 12800;
       if (t8 < -12800) t8 = -12800;
     }
     st.To[j] = t8 << 8;
     st.TL[j] = t8 << 8;
   }
-  let sc = (st.sc - 3 * NSY) & 1023;
-  for (let i = 0; i < 3 * NSY; i++) {
-    climateStep(st, sc);
+  const m = st.kc > 8192 ? 2 : 4;
+  let sc = st.sc;
+  for (let i = 0; i < (SPINY * NSY) / m; i++) {
+    climateStep(st, sc, m);
+    sc = (sc + m) & 1023;
+  }
+  for (let i = 0; i < NSY; i++) {
+    climateStep(st, sc, 1);
     sc = (sc + 1) & 1023;
   }
 }
@@ -395,7 +425,7 @@ export function update(dt, input, params) {
   const t3 = Math.floor(k3 * 4096);
   const t4 = Math.floor(k4 * 4096);
   st.eps = 12743 + (t1 < 0 ? (t1 * 10558) >> 12 : (t1 * 3641) >> 12);
-  st.sQ4 = 20748 + ((t2 * 546) >> 10);
+  st.sQ4 = 21840 + (((t2 - 2048) * 1638) >> 10);
   {
     const u = t4 + 4096; // 0..8192
     const seg = u >= 8192 ? 3 : u >> 11;
@@ -407,6 +437,9 @@ export function update(dt, input, params) {
   if (st.first) {
     st.first = false;
     spinUp(st);
+    st.pe = st.eps;
+    st.ps = st.sQ4;
+    st.pk = st.kc;
     st.nextEp = (t + 15000) >>> 0;
     pickEpoch(st);
     st.fe = st.ce = st.te;
@@ -416,11 +449,28 @@ export function update(dt, input, params) {
     st.fa = st.ca = st.ta;
     st.epT = t;
   }
+  // a knob that changes the climate sends the years by quickly until it settles, four years over some ten seconds
+  if (st.eps !== st.pe || st.sQ4 !== st.ps || st.kc !== st.pk) {
+    st.pe = st.eps;
+    st.ps = st.sQ4;
+    st.pk = st.kc;
+    st.ff = 4096;
+  }
+  if (st.ff > 0) {
+    let n = (st.ff * ms) >> 12;
+    if (n < 1) n = 1;
+    if (n > st.ff) n = st.ff;
+    st.ff -= n;
+    for (let i = 0; i < n; i++) {
+      climateStep(st, st.sc, 1);
+      st.sc = (st.sc + 1) & 1023;
+    }
+  }
   // the climate, a step each 80 ms
   st.acc += ms;
   while (st.acc >= STEPMS) {
     st.acc -= STEPMS;
-    climateStep(st, st.sc);
+    climateStep(st, st.sc, 1);
     st.sc = (st.sc + 1) & 1023;
   }
   st.dms = (st.dms + ms) % DAYMS;
@@ -500,12 +550,15 @@ export function draw(display, params) {
   // the bands now, Q8
   const To8 = st.To8;
   const TL8 = st.TL8;
+  const Ts8 = st.Ts8;
   for (let j = 0; j < NB; j++) {
     To8[j] = st.To[j] >> 8;
     TL8[j] = st.TL[j] >> 8;
+    Ts8[j] = st.Ts[j];
   }
   To8[NB] = To8[NB - 1];
   TL8[NB] = TL8[NB - 1];
+  Ts8[NB] = Ts8[NB - 1];
   const R16 = st.cz;
   const IR = Math.floor(67108864 / R16);
   const cx16 = 512;
@@ -598,6 +651,7 @@ export function draw(display, params) {
       const bf = bq & 255;
       const to = To8[bj] + (((To8[bj + 1] - To8[bj]) * bf) >> 8);
       const tl = TL8[bj] + (((TL8[bj + 1] - TL8[bj]) * bf) >> 8);
+      const ts = Ts8[bj] + (((Ts8[bj + 1] - Ts8[bj]) * bf) >> 8);
       let r;
       let g;
       let b;
@@ -619,12 +673,12 @@ export function draw(display, params) {
         r -= coast * 4;
         g -= coast * 3;
       } else {
-        // sea, and sea ice below freezing, broken into floes near its edge
-        // how far below freezing, with the grain's 7 degrees either way: cover comes in the first 4, thickness over 20
-        const frz = -512 - to + (grn - 128) * 14;
-        let ice = frz >> 2;
+        // sea, and sea ice where it lacks heat, broken into floes near its edge by the grain's 4 degrees either way;
+        // the cover is whole at 2 degrees' worth of heat lacked and the ice at its thickest look at 16
+        const frz = -to + (grn - 128) * 10;
+        let ice = frz >> 1;
         ice = ice < 0 ? 0 : ice > 255 ? 255 : ice;
-        let thk = (frz * 13) >> 8;
+        let thk = frz >> 4;
         thk = thk < 0 ? 0 : thk > 255 ? 255 : thk;
         const dp = -land > 40 ? 40 : -land;
         const sr0 = 10 + ((40 - dp) >> 2);
@@ -634,6 +688,14 @@ export function draw(display, params) {
         let ir = 84 + ((thk * 104) >> 8) + gs;
         let ig = 112 + ((thk * 100) >> 8) + gs;
         let ib = 140 + ((thk * 88) >> 8) + (gs >> 1);
+        // where the ice's surface is at melting, in summer, ponds of meltwater darken it toward blue
+        let wet = (ts + 640) >> 1;
+        if (wet > 0) {
+          wet = wet > 150 ? 150 : wet;
+          ir += ((66 - ir) * wet) >> 8;
+          ig += ((108 - ig) * wet) >> 8;
+          ib += ((150 - ib) * wet) >> 8;
+        }
         if (thk > 0) {
           // leads: the old pack splits along the ridges of the third texture, and the splits open and close with time
           const l0 = TEX[i00 + 2] + (((TEX[i01 + 2] - TEX[i00 + 2]) * fx) >> 3);
