@@ -47,6 +47,7 @@ constexpr int32_t DROP = 200000;   // then the cloth drops a row in 0.2 s
 constexpr int TOP = 2;             // the needle takes the top two LEDs
 constexpr int32_t RUN = 60000;     // a run frees a stitch every 60 ms
 constexpr int32_t MEND = 170000;   // the hook latches one every 170 ms
+constexpr int32_t HOLD = 900000;   // a caught ladder shows for at least 0.9 s before the hook comes
 constexpr int MAXL = 16;           // ladders at once
 constexpr int WARM = 1200;         // steps of 1/30 s run before the first frame
 constexpr int32_t BACK = 40;       // the dim between the legs, out of 256 of the yarn
@@ -99,6 +100,7 @@ static int32_t ys = 0, rep = 5632;
 static int32_t seg[3];
 static int cw = 0;
 static int32_t skein = 0, snagT = 0;
+static int32_t hookT = 0;  // the hook's pause before it takes up the next ladder
 static int32_t lw[MAXL], ltop[MAXL], lfront[MAXL], lstate[MAXL], ltim[MAXL];
 static int nl = 0;
 static int32_t k1V = 0, k2V = 8192, k3V = 0, k4V = 245;
@@ -221,6 +223,7 @@ static void newState() {
   ys = 0;
   rep = 5632;
   nl = 0;
+  hookT = 0;
   cw = rndInt(CWAYS);
   skein = 140 + rndInt(120);
   ys = rndInt(5632);
@@ -281,7 +284,7 @@ static void step(int32_t us) {
         if (!alive(next) || life[next % RING] || (typ[ni] & DROPPED) || !(typ[ni] & KNITTED)) {
           typ[fi] &= (uint8_t)~HOT;
           lstate[j] = 2;
-          ltim[j] = 1500000 + rndInt(3500) * 1000;
+          ltim[j] = 0;
         } else {
           typ[fi] &= (uint8_t)~HOT;
           typ[ni] |= DROPPED | HOT;
@@ -289,12 +292,7 @@ static void step(int32_t us) {
         }
       }
     } else if (lstate[j] == 2) {
-      ltim[j] -= us;
-      if (ltim[j] <= 0) {
-        lstate[j] = 3;
-        ltim[j] = 0;
-        if (!alive(lfront[j])) lfront[j] = kact - RING + 1;
-      }
+      ltim[j] += us;
     } else {
       ltim[j] += us;
       while (ltim[j] >= MEND && lstate[j] == 3) {
@@ -307,8 +305,24 @@ static void step(int32_t us) {
       if (lstate[j] == 0) {
         removeLadder(j);
         j--;
+        hookT = 300000 + rndInt(700) * 1000;
       }
     }
+  }
+  // one hook: it latches one ladder at a time, the one that has waited longest, so when the
+  // snags come faster than it mends them, the ladders stay open
+  hookT -= us;
+  if (hookT < 0) hookT = 0;
+  bool busy = false;
+  int pick = -1;
+  for (int j = 0; j < nl; j++) {
+    if (lstate[j] == 3) busy = true;
+    else if (lstate[j] == 2 && ltim[j] >= HOLD && (pick < 0 || ltim[j] > ltim[pick])) pick = j;
+  }
+  if (!busy && pick >= 0 && hookT == 0) {
+    lstate[pick] = 3;
+    ltim[pick] = 0;
+    if (!alive(lfront[pick])) lfront[pick] = kact - RING + 1;
   }
 }
 

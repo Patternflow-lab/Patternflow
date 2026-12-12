@@ -28,6 +28,7 @@ const DROP = 200000; // then the cloth drops a row in 0.2 s
 const TOP = 2; // the needle takes the top two LEDs
 const RUN = 60000; // a run frees a stitch every 60 ms
 const MEND = 170000; // the hook latches one every 170 ms
+const HOLD = 900000; // a caught ladder shows for at least 0.9 s before the hook comes
 const MAXL = 16; // ladders at once
 const WARM = 1200; // steps of 1/30 s run before the first frame
 const BACK = 40; // the dim between the legs, out of 256 of the yarn
@@ -114,10 +115,11 @@ function newState() {
     cw: 0,
     skein: 0, // rows left in this skein
     snagT: 0,
+    hookT: 0, // the hook's pause before it takes up the next ladder
     lw: new Int32Array(MAXL),
     ltop: new Int32Array(MAXL),
     lfront: new Int32Array(MAXL),
-    lstate: new Int32Array(MAXL), // 0 none, 1 running, 2 caught, 3 mending
+    lstate: new Int32Array(MAXL), // 0 none, 1 running, 2 caught and waiting for the hook, 3 mending
     ltim: new Int32Array(MAXL),
     nl: 0,
     k1: 0,
@@ -291,7 +293,7 @@ function step(st, us) {
         if (!alive(st, next) || st.life[next % RING] || st.typ[(next % RING) * N + w] & DROPPED || !(st.typ[(next % RING) * N + w] & KNITTED)) {
           st.typ[fi] &= ~HOT;
           st.lstate[j] = 2;
-          st.ltim[j] = 1500000 + rndInt(3500) * 1000;
+          st.ltim[j] = 0;
         } else {
           st.typ[fi] &= ~HOT;
           st.typ[(next % RING) * N + w] |= DROPPED | HOT;
@@ -299,12 +301,7 @@ function step(st, us) {
         }
       }
     } else if (st.lstate[j] === 2) {
-      st.ltim[j] -= us;
-      if (st.ltim[j] <= 0) {
-        st.lstate[j] = 3;
-        st.ltim[j] = 0;
-        if (!alive(st, st.lfront[j])) st.lfront[j] = st.kact - RING + 1;
-      }
+      st.ltim[j] += us;
     } else {
       st.ltim[j] += us;
       while (st.ltim[j] >= MEND && st.lstate[j] === 3) {
@@ -317,8 +314,24 @@ function step(st, us) {
       if (st.lstate[j] === 0) {
         removeLadder(st, j);
         j--;
+        st.hookT = 300000 + rndInt(700) * 1000;
       }
     }
+  }
+  // one hook: it latches one ladder at a time, the one that has waited longest, so when the
+  // snags come faster than it mends them, the ladders stay open
+  st.hookT -= us;
+  if (st.hookT < 0) st.hookT = 0;
+  let busy = false;
+  let pick = -1;
+  for (let j = 0; j < st.nl; j++) {
+    if (st.lstate[j] === 3) busy = true;
+    else if (st.lstate[j] === 2 && st.ltim[j] >= HOLD && (pick < 0 || st.ltim[j] > st.ltim[pick])) pick = j;
+  }
+  if (!busy && pick >= 0 && st.hookT === 0) {
+    st.lstate[pick] = 3;
+    st.ltim[pick] = 0;
+    if (!alive(st, st.lfront[pick])) st.lfront[pick] = st.kact - RING + 1;
   }
 }
 
