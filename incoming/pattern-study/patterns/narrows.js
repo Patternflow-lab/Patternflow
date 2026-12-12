@@ -145,6 +145,7 @@ function newState() {
     lamp2: 0x81a3e700,
     lamp3: 0x5c0d4a00,
     lamp4: 0xd3e95100,
+    breath: 0x40000000,
     warm: false,
     hold: 0,
     target: 0,
@@ -229,6 +230,7 @@ function burst(st, i) {
 }
 
 function step(st, us) {
+  const bm = 256 + ((wave(st.breath >>> 16) * 230) >> 14); // the feed breathes
   // grow, and let the bursting ones shrink away
   for (let i = 0; i < st.n; i++) {
     if (st.pop[i]) {
@@ -241,7 +243,7 @@ function step(st, us) {
     }
     // a steady feed of area: a seed shoots up, a big disc creeps
     if (st.r[i] < st.cap) {
-      st.r[i] += ((st.g[i] * (us >> 4)) / st.r[i]) | 0;
+      st.r[i] += (((st.g[i] * bm) >> 8) * (us >> 4)) / st.r[i] | 0;
       if (st.r[i] > st.cap) st.r[i] = st.cap;
     }
   }
@@ -343,6 +345,7 @@ function step(st, us) {
   st.lamp2 = (st.lamp2 + Math.imul(us, 23)) >>> 0;
   st.lamp3 = (st.lamp3 + Math.imul(us, 41)) >>> 0;
   st.lamp4 = (st.lamp4 + Math.imul(us, 17)) >>> 0;
+  st.breath = (st.breath + Math.imul(us, 116)) >>> 0;
 }
 
 export function setup(params) {
@@ -365,7 +368,8 @@ export function update(dt, input, params) {
   const k4 = Math.max(0, Math.min(4096, Math.floor(kv[3] * 4096)));
   st.hold = 64 + (((k1 + 4096) * 704) >> 13); // squeeze a disc takes, 1/4 LED to 3 LED of overlap
   const k2 = Math.max(0, Math.min(16384, Math.floor(kv[1] * 4096)));
-  st.target = 10 + (((k2 * 9 + 2048) / 4096) | 0); // 10 to 46 discs, 28 at the opening
+  // 10 to 40 discs, 28 at the opening: nine a step below it, six above
+  st.target = k2 <= 8192 ? 10 + (((k2 * 9 + 2048) / 4096) | 0) : 28 + ((((k2 - 8192) * 6 + 2048) / 4096) | 0);
   // the mean radius that would fill the sheet at this count, and a cap past it, so the discs always jam
   const mean = isqrt((199491584 / st.target) | 0); // 1/256 LED, sqrt(0.83 of the sheet's 80 x 144 LED / pi n)
   st.cap = ((mean * (9830 - ((k4 * 4506) >> 12))) >> 12) << 4; // 2.4 of the mean at Order 0, 1.3 at 1

@@ -73,6 +73,7 @@ static uint8_t dP[MAXD];
 static int32_t fX[4], fY[4], fA[4], fE[4];
 static int32_t coolT = 0, spawnT = 0;
 static uint32_t lamp1 = 0x2f6b1c00u, lamp2 = 0x81a3e700u, lamp3 = 0x5c0d4a00u, lamp4 = 0xd3e95100u;
+static uint32_t breath = 0x40000000u;
 static bool warm = false;
 static int32_t holdV = 0, target = 0, capV = CAP12, stickV = 0, orderV = 0;
 
@@ -180,6 +181,7 @@ static void burst(int i) {
 }
 
 static void step(int32_t us) {
+  const int32_t bm = 256 + ((wave(breath >> 16) * 230) >> 14);  // the feed breathes
   for (int i = 0; i < n; i++) {
     if (dP[i]) {
       dR[i] -= (40 * 4096 * (us >> 4)) >> 16;
@@ -190,7 +192,7 @@ static void step(int32_t us) {
       continue;
     }
     if (dR[i] < capV) {
-      dR[i] += (dG[i] * (us >> 4)) / dR[i];
+      dR[i] += (((dG[i] * bm) >> 8) * (us >> 4)) / dR[i];
       if (dR[i] > capV) dR[i] = capV;
     }
   }
@@ -292,6 +294,7 @@ static void step(int32_t us) {
   lamp2 += (uint32_t)us * 23u;
   lamp3 += (uint32_t)us * 41u;
   lamp4 += (uint32_t)us * 17u;
+  breath += (uint32_t)us * 116u;
 }
 
 void setup() {
@@ -345,6 +348,7 @@ void setup() {
   lamp2 = 0x81a3e700u;
   lamp3 = 0x5c0d4a00u;
   lamp4 = 0xd3e95100u;
+  breath = 0x40000000u;
   warm = false;
 }
 
@@ -362,7 +366,7 @@ void update(float dt, const InputFrame& input) {
   holdV = 64 + (((k1 + 4096) * 704) >> 13);
   int32_t k2 = PFMath::ifloor(discsK * 4096.0f);
   k2 = k2 < 0 ? 0 : k2 > 16384 ? 16384 : k2;
-  target = 10 + (k2 * 9 + 2048) / 4096;
+  target = k2 <= 8192 ? 10 + (k2 * 9 + 2048) / 4096 : 28 + ((k2 - 8192) * 6 + 2048) / 4096;
   const int32_t mean = isqrt((uint32_t)(199491584 / target));
   capV = ((mean * (9830 - ((k4 * 4506) >> 12))) >> 12) << 4;
   if (capV > CAP12) capV = CAP12;
