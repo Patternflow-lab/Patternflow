@@ -445,8 +445,8 @@ export default function HomeOverview() {
           in ink. Set at 20 to 24px over a grey paragraph they read as a
           product's three features, and in the kickers' 13px mono they
           were the quietest words on the page. Under each stands a builder's
-          post: the build, the builder's name, where they built it, and
-          their words as its caption. The section's name went with it, so
+          post: the builder's name, where they built it, the build, and
+          their words under it. The section's name went with it, so
           "Built in" says who is speaking. */}
       <section className={styles.section} aria-label="About Patternflow">
         <div className={styles.blocks}>
@@ -456,25 +456,27 @@ export default function HomeOverview() {
               <div key={item.title} className={styles.block}>
                 <h2 className={`${styles.display} ${styles.blockTitle}`}>{item.title}</h2>
                 <p className={styles.blockBody}>{item.body}</p>
+                {/* A post as Instagram lays one out: who and where, the
+                    build, then their words. The photo is the screen's width
+                    on a phone and half the column from a 520px column, so
+                    the sizes follow the column (HomeOverview.module.css). */}
                 <figure className={styles.post}>
+                  <figcaption className={styles.postMeta}>
+                    <span className={styles.postName}>{item.voice.author}</span>
+                    {place && <span className={styles.postPlace}>Built in {place}</span>}
+                  </figcaption>
                   {image && (
                     <TabLink href={`/inside/${item.voice.slug}`} className={styles.postPhoto}>
                       <Image
                         src={image.src}
                         alt={image.alt}
                         fill
-                        sizes="(max-width: 1600px) 190px, 270px"
+                        sizes="(max-width: 599px) 100vw, (max-width: 900px) 270px, (max-width: 1340px) 520px, 410px"
                         className={styles.photoImg}
                       />
                     </TabLink>
                   )}
-                  <figcaption className={styles.postCaption}>
-                    <p className={styles.postMeta}>
-                      <span className={styles.postName}>{item.voice.author}</span>
-                      {place && <span className={styles.postPlace}>Built in {place}</span>}
-                    </p>
-                    <blockquote className={styles.postText}>{item.voice.quote}</blockquote>
-                  </figcaption>
+                  <blockquote className={styles.postText}>{item.voice.quote}</blockquote>
                 </figure>
               </div>
             );
