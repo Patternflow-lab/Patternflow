@@ -509,7 +509,8 @@ void draw() {
     const int32_t r8 = (sr[i] * pers) >> 12;
     const int32_t fe = clampI(2 * f - sre[i], 0, 4096);
     const int32_t l8 = (((slm[i] * fe) >> 12) * pers) >> 12;
-    const int32_t fh = clampI((2 * f - 2867 - srh[i]) * 4, 0, 4096);
+    // no hoops below Form 0.2; above it each shape opens at its own point, all of them by 1
+    const int32_t fh = clampI((f - 2458 - ((srh[i] * 1126) >> 12)) * 8, 0, 4096);
     int32_t ri8 = (r8 * ((shm[i] * fh) >> 12)) >> 12;
     if (ri8 > r8 - 640) ri8 = r8 - 640;
     if (ri8 < 256) ri8 = 0;

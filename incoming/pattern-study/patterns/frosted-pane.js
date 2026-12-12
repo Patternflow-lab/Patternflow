@@ -14,7 +14,7 @@
 // Knob 1: Frost. How fast the blur grows with distance from the pane: clear glass at -1, where every shape is sharp and depth shows only in size and overlap, a blur of seven LEDs at the back at 0, and sixteen at 1, where only what touches the glass has an edge.
 // Knob 2: Crowd. How many shapes stand behind the glass, three at 0, seven or eight at 2 and twelve at 4. A shape the knob has only part let in waits far back in the haze and comes forward as it is let in.
 // Knob 3: Lean. Where the shapes keep in depth: far back at -1, a haze of overlapping glows that seldom comes forward, spread through the depth at 0, and crowding the pane at 1, where they press on it often.
-// Knob 4: Form. What the shapes are: round discs at -1, discs, bars and hoops at 0, and long bars and hollow hoops at 1, each shape stretching or opening on its own as the knob turns.
+// Knob 4: Form. What the shapes are: round discs at -1, discs and bars at 0, hoops opening among them from 0.2, and long bars and hollow hoops at 1, each shape stretching or opening on its own as the knob turns.
 
 const W = 64;
 const H = 128;
@@ -503,7 +503,8 @@ export function draw(display, params) {
     if (fe < 0) fe = 0;
     if (fe > 4096) fe = 4096;
     const l8 = (((st.lm[i] * fe) >> 12) * pers) >> 12;
-    let fh = (2 * f - 2867 - st.rh[i]) * 4;
+    // no hoops below Form 0.2; above it each shape opens at its own point, all of them by 1
+    let fh = (f - 2458 - ((st.rh[i] * 1126) >> 12)) * 8;
     if (fh < 0) fh = 0;
     if (fh > 4096) fh = 4096;
     let ri8 = (r8 * ((st.hm[i] * fh) >> 12)) >> 12;
