@@ -56,6 +56,19 @@ describe('HomeLoop', () => {
     expect(body).toMatch(/text-wrap: balance;/);
   });
 
+  it('holds each step’s words to 26em, so on a desktop each takes two lines and the rows are one height', () => {
+    // At the page's 34em measure the last step's words took one line of
+    // 535px at 1440, under three of two lines: rows of 143, 143, 143 and
+    // 116px. At 26em the widest step's words, 720px at 17px, still balance
+    // into two lines of the 442px it allows.
+    const css = readFileSync(path.resolve(__dirname, 'HomeLoop.module.css'), 'utf8').replace(
+      /\/\*[\s\S]*?\*\//g,
+      '',
+    );
+    const body = css.match(/\.body\s*\{([^}]*)\}/)![1];
+    expect(body).toMatch(/max-width: 26em;/);
+  });
+
   it('sets the four steps at the hero line’s size, louder than the questions under them', () => {
     // Until 12 December 2026 a step's title was --pf-home-lead at 600, the
     // size and weight of a question, so the way in and the six questions
