@@ -14,7 +14,9 @@
   border-top: 1px solid var(--rule);
 }
 
+/* --step is a step's title size, and the arrow is drawn from it. */
 .row {
+  --step: max(20px, var(--pf-home-display));
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   column-gap: 20px;
@@ -31,10 +33,12 @@
   text-decoration: none;
 }
 
+/* The page's hover line, grown with the title: 1px 3px under a 19px title
+   was a hairline under 32px of bold. */
 .row:hover .title {
   text-decoration: underline;
-  text-underline-offset: 3px;
-  text-decoration-thickness: 1px;
+  text-underline-offset: 0.14em;
+  text-decoration-thickness: max(1px, 0.06em);
 }
 
 .row:focus-visible {
@@ -48,12 +52,14 @@
    1440, so the way in and the six questions near the foot of the page
    read as one kind of list. Under the wordmark the page now has three
    sizes of heading: what a part of it says (--pf-home-poster), what you
-   can do (these), and what you can ask (the questions, --pf-home-lead). */
+   can do (these), and what you can ask (the questions, --pf-home-lead).
+   Never under 20px: on a 320px phone the hero's line is 17.4px, and the
+   steps were the questions' size again. */
 .title {
   grid-column: 1;
   grid-row: 1;
   font-family: var(--pretendard);
-  font-size: var(--pf-home-display);
+  font-size: var(--step);
   font-weight: 700;
   line-height: 1.15;
   letter-spacing: -0.02em;
@@ -83,7 +89,7 @@
   grid-column: 2;
   grid-row: 1;
   align-self: center;
-  width: calc(var(--pf-home-display) * 0.75);
+  width: calc(var(--step) * 0.75);
   height: auto;
   color: var(--ink-muted);
 }
