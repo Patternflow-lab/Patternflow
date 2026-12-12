@@ -283,8 +283,10 @@ static void step(int32_t us) {
   }
 }
 
-// stamp one piece at pose (x, y, a) into channel buffer buf
-static void stamp(uint8_t* buf, int32_t x, int32_t y, int32_t a, int32_t len, int32_t rad, int32_t curl) {
+static int32_t AX[9], AY[9];
+
+// stamp one piece at pose (x, y, a) into the channels in mask (1 red, 2 green, 4 blue)
+static void stamp(int mask, int32_t x, int32_t y, int32_t a, int32_t len, int32_t rad, int32_t curl) {
   // alpha: half the arc's angle in Q12 radians, 0.35 to 2.8
   const int32_t alpha = 1434 + ((curl * 10035) >> 12);
   const int32_t rho = (len << 12) / alpha;  // circle radius, 1/16 LED
@@ -301,18 +303,33 @@ static void stamp(uint8_t* buf, int32_t x, int32_t y, int32_t a, int32_t len, in
   // the circle centre in panel coordinates (rotate (0, cy) by a)
   const int32_t ccx = x - ((cy * sa) >> 14);
   const int32_t ccy = y + ((cy * ca) >> 14);
-  // the box round nine points along the arc
-  int32_t bx0 = 1 << 20, bx1 = -(1 << 20), by0 = 1 << 20, by1 = -(1 << 20);
+  // nine points along the arc, and a box round each quarter of it
   for (int j = 0; j <= 8; j++) {
     const int32_t ph = (-ai + ((ai * j) >> 2)) & 1023;
     const int32_t lx = (rho * SIN[ph]) >> 14;
     const int32_t ly = -((rho * SIN[(ph + 256) & 1023]) >> 14);
-    const int32_t px = ccx + ((lx * ca - ly * sa) >> 14);
-    const int32_t py = ccy + ((lx * sa + ly * ca) >> 14);
-    if (px < bx0) bx0 = px;
-    if (px > bx1) bx1 = px;
-    if (py < by0) by0 = py;
-    if (py > by1) by1 = py;
+    AX[j] = ccx + ((lx * ca - ly * sa) >> 14);
+    AY[j] = ccy + ((lx * sa + ly * ca) >> 14);
+  }
+  const int32_t rin = rho - rad - 8;
+  const int32_t rin2 = rin > 0 ? rin * rin : 0;
+  const int32_t rout2 = (rho + rad + 8) * (rho + rad + 8);
+  const int32_t fin = rho - rad + 8;
+  const int32_t fin2 = fin > 0 ? fin * fin : 0;
+  const int32_t fout2 = (rho + rad - 8) * (rho + rad - 8);
+  const int32_t cap2 = (rad + 8) * (rad + 8);
+  const int32_t capf2 = rad > 8 ? (rad - 8) * (rad - 8) : 0;
+  // the one-LED soft edges, read straight off the squared distance: one division each a stamp
+  const int32_t invO = (255 << 16) / (rout2 - fout2);
+  const int32_t invI = fin2 > rin2 ? (255 << 16) / (fin2 - rin2) : 0;
+  const int32_t invC = (255 << 16) / (cap2 - capf2);
+  // the box round the nine points
+  int32_t bx0 = AX[0], bx1 = AX[0], by0 = AY[0], by1 = AY[0];
+  for (int j = 1; j <= 8; j++) {
+    if (AX[j] < bx0) bx0 = AX[j];
+    if (AX[j] > bx1) bx1 = AX[j];
+    if (AY[j] < by0) by0 = AY[j];
+    if (AY[j] > by1) by1 = AY[j];
   }
   const int32_t pad = rad + 24;
   int32_t x0 = (bx0 - pad) >> 4;
@@ -323,49 +340,67 @@ static void stamp(uint8_t* buf, int32_t x, int32_t y, int32_t a, int32_t len, in
   if (y0 < 0) y0 = 0;
   if (x1 > W - 1) x1 = W - 1;
   if (y1 > H - 1) y1 = H - 1;
-  const int32_t rin = rho - rad - 8;
-  const int32_t rin2 = rin > 0 ? rin * rin : -1;
-  const int32_t rout2 = (rho + rad + 8) * (rho + rad + 8);
-  const int32_t fin = rho - rad + 8;
-  const int32_t fin2 = fin > 0 ? fin * fin : 0;
-  const int32_t fout2 = (rho + rad - 8) * (rho + rad - 8);
-  const int32_t cap2 = (rad + 8) * (rad + 8);
-  const int32_t capf2 = rad > 8 ? (rad - 8) * (rad - 8) : 0;
+  int32_t run[4];
   for (int32_t py = y0; py <= y1; py++) {
     const int32_t dy = py * 16 + 8 - ccy;
-    uint8_t* row = buf + py * W;
-    for (int32_t px = x0; px <= x1; px++) {
-      const int32_t dx = px * 16 + 8 - ccx;
-      // into the piece's frame: circle centre at the origin, the arc's middle straight down
-      const int32_t qx = (dx * ca + dy * sa) >> 14;
-      const int32_t qy = (dy * ca - dx * sa) >> 14;
-      const int32_t ax = qx < 0 ? -qx : qx;
-      int32_t cov;
-      if (S * qy + C * ax <= 0) {
-        // within the arc's angle: the distance to the circle
-        const int32_t r2 = ax * ax + qy * qy;
-        if (r2 > rout2 || r2 < rin2) continue;
-        if (r2 >= fin2 && r2 <= fout2)
-          cov = 255;
-        else {
-          int32_t d = isqrt((uint32_t)r2) - rho;
-          if (d < 0) d = -d;
-          cov = (rad + 8 - d) << 4;
+    const int32_t dy2 = dy * dy;
+    if (dy2 >= rout2) continue;
+    // on this row the ring the arc lies in is one run, or two either side of its hole
+    const int32_t ho = isqrt((uint32_t)(rout2 - dy2));
+    const int32_t hi = dy2 < rin2 ? isqrt((uint32_t)(rin2 - dy2)) : -1;
+    run[0] = (ccx - ho - 8) >> 4;
+    if (hi < 0) {
+      run[1] = ((ccx + ho - 8) >> 4) + 1;
+      run[2] = 1;
+      run[3] = 0;
+    } else {
+      run[1] = ((ccx - hi - 8) >> 4) + 1;
+      run[2] = (ccx + hi - 8) >> 4;
+      if (run[2] <= run[1]) run[2] = run[1] + 1;
+      run[3] = ((ccx + ho - 8) >> 4) + 1;
+    }
+    const int32_t row = py * W;
+    for (int k = 0; k < 4; k += 2) {
+      int32_t xa = run[k];
+      int32_t xb = run[k + 1];
+      if (xa < x0) xa = x0;
+      if (xb > x1) xb = x1;
+      // into the piece's frame (circle centre at the origin, the arc's middle straight down),
+      // a step along the row adding the same amount each time
+      const int32_t dx0 = xa * 16 + 8 - ccx;
+      int32_t QX = dx0 * ca + dy * sa;
+      int32_t QY = dy * ca - dx0 * sa;
+      const int32_t sx = 16 * ca;
+      const int32_t sy = -16 * sa;
+      for (int32_t px = xa; px <= xb; px++, QX += sx, QY += sy) {
+        const int32_t qx = QX >> 14;
+        const int32_t qy = QY >> 14;
+        const int32_t ax = qx < 0 ? -qx : qx;
+        int32_t cov;
+        if (S * qy + C * ax <= 0) {
+          // within the arc's angle: the distance to the circle
+          const int32_t r2 = ax * ax + qy * qy;
+          if (r2 >= rout2 || r2 <= rin2) continue;
+          if (r2 > fout2)
+            cov = ((rout2 - r2) * invO) >> 16;
+          else if (r2 < fin2)
+            cov = ((r2 - rin2) * invI) >> 16;
+          else
+            cov = 255;
+        } else {
+          // past an end: the distance to the end
+          const int32_t ux = ax - ex;
+          const int32_t uy = qy - ey;
+          const int32_t d2 = ux * ux + uy * uy;
+          if (d2 >= cap2) continue;
+          cov = d2 <= capf2 ? 255 : ((cap2 - d2) * invC) >> 16;
         }
-      } else {
-        // past an end: the distance to the end
-        const int32_t ux = ax - ex;
-        const int32_t uy = qy - ey;
-        const int32_t d2 = ux * ux + uy * uy;
-        if (d2 > cap2) continue;
-        if (d2 <= capf2)
-          cov = 255;
-        else
-          cov = (rad + 8 - isqrt((uint32_t)d2)) << 4;
+        if (cov <= 0) continue;
+        const int32_t p = row + px;
+        if ((mask & 1) && RB[p] < cov) RB[p] = (uint8_t)cov;
+        if ((mask & 2) && GB[p] < cov) GB[p] = (uint8_t)cov;
+        if ((mask & 4) && BB[p] < cov) BB[p] = (uint8_t)cov;
       }
-      if (cov <= 0) continue;
-      if (cov > 255) cov = 255;
-      if (row[px] < cov) row[px] = (uint8_t)cov;
     }
   }
 }
@@ -376,7 +411,21 @@ void setup() {
     GB = RB + W * H;
     BB = GB + W * H;
   }
-  for (int i = 0; i < 1024; i++) SIN[i] = (int16_t)PFMath::ifloor(sinf((float)i * (TWO_PI / 1024.0f)) * 16384.0f + 0.5f);
+  {
+    // sine in Q14 from a Taylor series in Q24 integers, the same steps as the JavaScript
+    const int64_t ONE = 16777216;
+    for (int i = 0; i <= 256; i++) {
+      const int64_t x = ((int64_t)i * 26353590) / 256;  // pi/2 in Q24 is 26353590
+      const int64_t x2 = (x * x) / ONE;
+      int64_t t = ONE - x2 / 72;
+      t = ONE - ((x2 * t) / ONE) / 42;
+      t = ONE - ((x2 * t) / ONE) / 20;
+      t = ONE - ((x2 * t) / ONE) / 6;
+      SIN[i] = (int16_t)((((x * t) / ONE) + 512) / 1024);
+    }
+    for (int j = 1; j <= 256; j++) SIN[256 + j] = SIN[256 - j];
+    for (int j = 1; j < 512; j++) SIN[512 + j] = (int16_t)(-SIN[j]);
+  }
   {
     uint64_t up = 1ull << 24, dn = 1ull << 24;
     EXP[128] = 256;
@@ -433,11 +482,32 @@ void draw() {
   const uint32_t t2 = t - 2u * (uint32_t)lagV;
   for (int i = 0; i < N; i++) {
     stateAt(i, t);
-    stamp(RB, PX, PY, PA, LEN[i], RAD[i], k4V);
+    const int32_t x0 = PX, y0 = PY, a0 = PA;
     stateAt(i, t1);
-    stamp(GB, PX, PY, PA, LEN[i], RAD[i], k4V);
+    const int32_t x1 = PX, y1 = PY, a1 = PA;
     stateAt(i, t2);
-    stamp(BB, PX, PY, PA, LEN[i], RAD[i], k4V);
+    const int32_t x2 = PX, y2 = PY, a2 = PA;
+    // a pose two moments share is stamped once into both channels
+    const bool s01 = x0 == x1 && y0 == y1 && a0 == a1;
+    const bool s02 = x0 == x2 && y0 == y2 && a0 == a2;
+    const bool s12 = x1 == x2 && y1 == y2 && a1 == a2;
+    const int32_t L = LEN[i], r = RAD[i];
+    if (s01 && s02)
+      stamp(7, x0, y0, a0, L, r, k4V);
+    else if (s01) {
+      stamp(3, x0, y0, a0, L, r, k4V);
+      stamp(4, x2, y2, a2, L, r, k4V);
+    } else if (s12) {
+      stamp(1, x0, y0, a0, L, r, k4V);
+      stamp(6, x1, y1, a1, L, r, k4V);
+    } else if (s02) {
+      stamp(5, x0, y0, a0, L, r, k4V);
+      stamp(2, x1, y1, a1, L, r, k4V);
+    } else {
+      stamp(1, x0, y0, a0, L, r, k4V);
+      stamp(2, x1, y1, a1, L, r, k4V);
+      stamp(4, x2, y2, a2, L, r, k4V);
+    }
   }
   for (int y = 0; y < H; y++)
     for (int x = 0; x < W; x++) {

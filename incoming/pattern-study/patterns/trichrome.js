@@ -25,9 +25,23 @@ const HIST = 4; // moves each piece remembers
 const LEN = [368, 304, 240, 208, 176, 144, 128, 96, 80];
 const RAD = [29, 35, 42, 26, 48, 32, 54, 38, 26];
 
-// sine in Q14, 1024 steps a turn
+// sine in Q14, 1024 steps a turn, from a Taylor series in Q24 integers (exact in a double here and
+// in int64 on the twin), so the two copies build the same table to the last bit
 const SIN = new Int32Array(1024);
-for (let i = 0; i < 1024; i++) SIN[i] = Math.round(Math.sin((i * 2 * Math.PI) / 1024) * 16384);
+{
+  const ONE = 16777216;
+  for (let i = 0; i <= 256; i++) {
+    const x = Math.floor((i * 26353590) / 256); // pi/2 in Q24 is 26353590
+    const x2 = Math.floor((x * x) / ONE);
+    let t = ONE - Math.floor(x2 / 72);
+    t = ONE - Math.floor(Math.floor((x2 * t) / ONE) / 42);
+    t = ONE - Math.floor(Math.floor((x2 * t) / ONE) / 20);
+    t = ONE - Math.floor(Math.floor((x2 * t) / ONE) / 6);
+    SIN[i] = Math.floor((Math.floor((x * t) / ONE) + 512) / 1024);
+  }
+  for (let j = 1; j <= 256; j++) SIN[256 + j] = SIN[256 - j];
+  for (let j = 1; j < 512; j++) SIN[512 + j] = -SIN[j];
+}
 
 function isqrt(n) {
   let r = 0;
@@ -270,9 +284,12 @@ export function setup(params) {
 const R = new Uint8Array(W * H);
 const G = new Uint8Array(W * H);
 const B = new Uint8Array(W * H);
+const AX = new Int32Array(9);
+const AY = new Int32Array(9);
+const RUN = new Int32Array(4);
 
-// stamp one piece at pose (x, y, a) into channel buffer buf
-function stamp(buf, x, y, a, len, rad, curl) {
+// stamp one piece at pose (x, y, a) into the channels in mask (1 red, 2 green, 4 blue)
+function stamp(mask, x, y, a, len, rad, curl) {
   // alpha: half the arc's angle in Q12 radians, 0.35 to 2.8
   const alpha = 1434 + ((curl * 10035) >> 12);
   const rho = ((len << 12) / alpha) | 0; // circle radius, 1/16 LED
@@ -289,21 +306,36 @@ function stamp(buf, x, y, a, len, rad, curl) {
   // the circle centre in panel coordinates (rotate (0, cy) by a)
   const ccx = x - ((cy * sa) >> 14);
   const ccy = y + ((cy * ca) >> 14);
-  // the box round nine points along the arc
-  let bx0 = 1 << 20;
-  let bx1 = -(1 << 20);
-  let by0 = 1 << 20;
-  let by1 = -(1 << 20);
+  // nine points along the arc, and a box round each quarter of it
   for (let j = 0; j <= 8; j++) {
     const ph = (-ai + ((ai * j) >> 2)) & 1023;
     const lx = (rho * SIN[ph]) >> 14;
     const ly = -((rho * SIN[(ph + 256) & 1023]) >> 14);
-    const px = ccx + ((lx * ca - ly * sa) >> 14);
-    const py = ccy + ((lx * sa + ly * ca) >> 14);
-    if (px < bx0) bx0 = px;
-    if (px > bx1) bx1 = px;
-    if (py < by0) by0 = py;
-    if (py > by1) by1 = py;
+    AX[j] = ccx + ((lx * ca - ly * sa) >> 14);
+    AY[j] = ccy + ((lx * sa + ly * ca) >> 14);
+  }
+  const rin = rho - rad - 8;
+  const rin2 = rin > 0 ? rin * rin : 0;
+  const rout2 = (rho + rad + 8) * (rho + rad + 8);
+  const fin = rho - rad + 8;
+  const fin2 = fin > 0 ? fin * fin : 0;
+  const fout2 = (rho + rad - 8) * (rho + rad - 8);
+  const cap2 = (rad + 8) * (rad + 8);
+  const capf2 = rad > 8 ? (rad - 8) * (rad - 8) : 0;
+  // the one-LED soft edges, read straight off the squared distance: one division each a stamp
+  const invO = ((255 << 16) / (rout2 - fout2)) | 0;
+  const invI = fin2 > rin2 ? ((255 << 16) / (fin2 - rin2)) | 0 : 0;
+  const invC = ((255 << 16) / (cap2 - capf2)) | 0;
+  // the box round the nine points
+  let bx0 = AX[0];
+  let bx1 = bx0;
+  let by0 = AY[0];
+  let by1 = by0;
+  for (let j = 1; j <= 8; j++) {
+    if (AX[j] < bx0) bx0 = AX[j];
+    if (AX[j] > bx1) bx1 = AX[j];
+    if (AY[j] < by0) by0 = AY[j];
+    if (AY[j] > by1) by1 = AY[j];
   }
   const pad = rad + 24;
   let x0 = (bx0 - pad) >> 4;
@@ -314,46 +346,62 @@ function stamp(buf, x, y, a, len, rad, curl) {
   if (y0 < 0) y0 = 0;
   if (x1 > W - 1) x1 = W - 1;
   if (y1 > H - 1) y1 = H - 1;
-  const rin = rho - rad - 8;
-  const rin2 = rin > 0 ? rin * rin : -1;
-  const rout2 = (rho + rad + 8) * (rho + rad + 8);
-  const fin = rho - rad + 8;
-  const fin2 = fin > 0 ? fin * fin : 0;
-  const fout2 = (rho + rad - 8) * (rho + rad - 8);
-  const cap2 = (rad + 8) * (rad + 8);
-  const capf2 = rad > 8 ? (rad - 8) * (rad - 8) : 0;
   for (let py = y0; py <= y1; py++) {
     const dy = py * 16 + 8 - ccy;
-    for (let px = x0; px <= x1; px++) {
-      const dx = px * 16 + 8 - ccx;
-      // into the piece's frame: circle centre at the origin, the arc's middle straight down
-      const qx = (dx * ca + dy * sa) >> 14;
-      const qy = (dy * ca - dx * sa) >> 14;
-      const ax = qx < 0 ? -qx : qx;
-      let cov;
-      if (S * qy + C * ax <= 0) {
-        // within the arc's angle: the distance to the circle
-        const r2 = ax * ax + qy * qy;
-        if (r2 > rout2 || r2 < rin2) continue;
-        if (r2 >= fin2 && r2 <= fout2) cov = 255;
-        else {
-          let d = isqrt(r2) - rho;
-          if (d < 0) d = -d;
-          cov = (rad + 8 - d) << 4;
+    const dy2 = dy * dy;
+    if (dy2 >= rout2) continue;
+    // on this row the ring the arc lies in is one run, or two either side of its hole
+    const ho = isqrt(rout2 - dy2);
+    const hi = dy2 < rin2 ? isqrt(rin2 - dy2) : -1;
+    RUN[0] = (ccx - ho - 8) >> 4;
+    if (hi < 0) {
+      RUN[1] = ((ccx + ho - 8) >> 4) + 1;
+      RUN[2] = 1;
+      RUN[3] = 0;
+    } else {
+      RUN[1] = ((ccx - hi - 8) >> 4) + 1;
+      RUN[2] = (ccx + hi - 8) >> 4;
+      if (RUN[2] <= RUN[1]) RUN[2] = RUN[1] + 1;
+      RUN[3] = ((ccx + ho - 8) >> 4) + 1;
+    }
+    for (let k = 0; k < 4; k += 2) {
+      let xa = RUN[k];
+      let xb = RUN[k + 1];
+      if (xa < x0) xa = x0;
+      if (xb > x1) xb = x1;
+      // into the piece's frame (circle centre at the origin, the arc's middle straight down),
+      // a step along the row adding the same amount each time
+      const dx0 = xa * 16 + 8 - ccx;
+      let QX = dx0 * ca + dy * sa;
+      let QY = dy * ca - dx0 * sa;
+      const sx = 16 * ca;
+      const sy = -16 * sa;
+      for (let px = xa; px <= xb; px++, QX += sx, QY += sy) {
+        const qx = QX >> 14;
+        const qy = QY >> 14;
+        const ax = qx < 0 ? -qx : qx;
+        let cov;
+        if (S * qy + C * ax <= 0) {
+          // within the arc's angle: the distance to the circle
+          const r2 = ax * ax + qy * qy;
+          if (r2 >= rout2 || r2 <= rin2) continue;
+          if (r2 > fout2) cov = ((rout2 - r2) * invO) >> 16;
+          else if (r2 < fin2) cov = ((r2 - rin2) * invI) >> 16;
+          else cov = 255;
+        } else {
+          // past an end: the distance to the end
+          const ux = ax - ex;
+          const uy = qy - ey;
+          const d2 = ux * ux + uy * uy;
+          if (d2 >= cap2) continue;
+          cov = d2 <= capf2 ? 255 : ((cap2 - d2) * invC) >> 16;
         }
-      } else {
-        // past an end: the distance to the end
-        const ux = ax - ex;
-        const uy = qy - ey;
-        const d2 = ux * ux + uy * uy;
-        if (d2 > cap2) continue;
-        if (d2 <= capf2) cov = 255;
-        else cov = (rad + 8 - isqrt(d2)) << 4;
+        if (cov <= 0) continue;
+        const p = py * W + px;
+        if (mask & 1 && R[p] < cov) R[p] = cov;
+        if (mask & 2 && G[p] < cov) G[p] = cov;
+        if (mask & 4 && B[p] < cov) B[p] = cov;
       }
-      if (cov <= 0) continue;
-      if (cov > 255) cov = 255;
-      const p = py * W + px;
-      if (buf[p] < cov) buf[p] = cov;
     }
   }
 }
@@ -388,11 +436,38 @@ export function draw(display, params) {
   const t2 = (t - 2 * st.lag) >>> 0;
   for (let i = 0; i < N; i++) {
     let s = stateAt(st, i, t);
-    stamp(R, s[0], s[1], s[2], LEN[i], RAD[i], st.k4);
+    const x0 = s[0];
+    const y0 = s[1];
+    const a0 = s[2];
     s = stateAt(st, i, t1);
-    stamp(G, s[0], s[1], s[2], LEN[i], RAD[i], st.k4);
+    const x1 = s[0];
+    const y1 = s[1];
+    const a1 = s[2];
     s = stateAt(st, i, t2);
-    stamp(B, s[0], s[1], s[2], LEN[i], RAD[i], st.k4);
+    const x2 = s[0];
+    const y2 = s[1];
+    const a2 = s[2];
+    // a pose two moments share is stamped once into both channels
+    const s01 = x0 === x1 && y0 === y1 && a0 === a1;
+    const s02 = x0 === x2 && y0 === y2 && a0 === a2;
+    const s12 = x1 === x2 && y1 === y2 && a1 === a2;
+    const L = LEN[i];
+    const r = RAD[i];
+    if (s01 && s02) stamp(7, x0, y0, a0, L, r, st.k4);
+    else if (s01) {
+      stamp(3, x0, y0, a0, L, r, st.k4);
+      stamp(4, x2, y2, a2, L, r, st.k4);
+    } else if (s12) {
+      stamp(1, x0, y0, a0, L, r, st.k4);
+      stamp(6, x1, y1, a1, L, r, st.k4);
+    } else if (s02) {
+      stamp(5, x0, y0, a0, L, r, st.k4);
+      stamp(2, x1, y1, a1, L, r, st.k4);
+    } else {
+      stamp(1, x0, y0, a0, L, r, st.k4);
+      stamp(2, x1, y1, a1, L, r, st.k4);
+      stamp(4, x2, y2, a2, L, r, st.k4);
+    }
   }
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
