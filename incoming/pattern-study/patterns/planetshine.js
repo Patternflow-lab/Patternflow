@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Planetshine
 // Family:  planetshine
-// Idea:    A double planet seen from a probe that keeps their orbit nearly edge on, a blue ocean world under drifting cloud and a smaller ochre desert world, locked face to face and swinging round each other while the Sun stands off to one side: each day side is lit by the Sun, and each night side by the other world's day, so the ocean world's night clouds glow apricot and the desert world's night plains glow pale blue, brightest when the partner hangs full beyond the night side and gone when it slips into shadow; twice a year the Sun comes into the plane of their orbit and they eclipse each other, the desert world's shadow a black disc on the ocean and the ocean world's shadow turning the desert copper, while between the seasons the terminators lean left and right and the near world crosses the far one as a dark limb on its glow.
+// Idea:    A double planet seen from a probe that keeps their orbit nearly edge on, a blue ocean world under drifting cloud and a smaller ochre desert world, locked face to face and swinging round each other while the Sun stands off to one side: each day side is lit by the Sun, and each night side by the other world's day, so the ocean world's night clouds glow a warm ash with the desert world's face shining gold in the sea between them, and the desert world's night plains glow pale blue, brightest when the partner hangs full beyond the night side and gone when it slips into shadow; twice a year the Sun comes into the plane of their orbit and they eclipse each other, the desert world's shadow a black disc on the ocean and the ocean world's shadow turning the desert copper, while between the seasons the terminators lean left and right and the near world crosses the far one as a dark limb on its glow.
 // Author:  patternflow-lab
 // Date:    2026-12-12
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,10 +11,10 @@
 // @matrix 64x128
 // @knobs Gap=-1..1, Phase=0..4, Tilt=-1..1, Weather=-1..1
 //
-// Knob 1: Gap. How far apart the two worlds are, from 3 to 5.5 radii of the ocean world. Close, they are large, swing round each other in 20 seconds and light each other's nights brightly; at 0 they are 3.8 radii apart and go round in 30 seconds; far, they are small, take 49 seconds and the night glow is faint.
+// Knob 1: Gap. How far apart the two worlds are, from 2.2 to 4.4 radii of the ocean world. Close, they are large, swing round each other in 37 seconds and light each other's nights brightly; at 0 they are 2.7 radii apart and go round in 50 seconds; far, they are small, take 104 seconds and the night glow is faint.
 // Knob 2: Phase. Where the Sun stands, from 30 degrees behind the probe to 150 degrees round beside the worlds. At 0 both are gibbous and little night shows; at 2 the Sun is a little past the side and each world is just under half lit; at 4 both are thin crescents and almost all you see is the night side and its borrowed light.
-// Knob 3: Tilt. How far the worlds' orbit leans from their path round the Sun, which sets how far the Sun swings left and right of their orbit over the year. At -1 it never leaves the plane, the terminators stand still and the worlds eclipse each other on every pass; at 0 it swings 50 degrees and the eclipses come in two seasons a year; at 1 it swings 80 degrees and the eclipses are short.
-// Knob 4: Cloud. How much of the ocean world is under cloud. At -1 the sea is nearly clear and dark, so it throws little light on the desert world's night and the Sun's glint shows; at 0.06 clouds cover about two fifths; at 1 it is almost overcast, a bright ball whose light washes the desert night blue.
+// Knob 3: Tilt. How far the worlds' orbit leans from their path round the Sun, which sets how far the Sun swings left and right of their orbit over the year. At -1 it never leaves the plane, the terminators stand still and the worlds eclipse each other on every pass; at 0 it swings 50 degrees and the eclipses come in two seasons a year; at 1 it swings 90 degrees and the eclipses are short.
+// Knob 4: Weather. Cloud on the ocean world and dust on the desert world. At -1 the sea is nearly clear and dark, so it throws little light on the desert world's night and the Sun's glint shows; at 0.06 clouds cover about two fifths; past a quarter dust starts to rise over the desert's lowlands, and at 1 the ocean world is overcast, a bright ball whose light washes the desert night blue, and the desert is veiled in pale dust.
 
 const W = 64;
 const H = 128;
@@ -414,7 +414,7 @@ export function update(dt, input, params) {
     st.k3s = t3;
     st.k4s = t4;
     st.phq = 23665 << 10; // the ocean world above, the desert world below and a little nearer
-    st.yaq = 16384 << 10; // the Sun 53 degrees into its swing, out of the eclipse season
+    st.yaq = 16384 << 10; // the Sun at the far end of its swing, out of the eclipse season
     for (let i = 0; i < 5; i++) st.wq[i] = WQ0[i] << 10;
     st.lyB[0] = (t - 14000) | 0;
     st.lyB[1] = (t - 34000) | 0;

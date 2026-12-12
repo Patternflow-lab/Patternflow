@@ -17,13 +17,16 @@
 // A frame moves the orbit, the year, the probe and the clouds by a few
 // multiplies and one square root, and works out the two shadows and how much
 // light each world throws on the other. Then it shades only the box round
-// each world. A LED on the ocean world takes its depth and latitude from two
-// tables, one arc tangent by a table and a multiply, and two bilinear cloud
-// reads, then the Sun, its glint, the sunset line, the partner's light and its
-// reflection, and the air at the limb. A LED on the desert world takes one
-// bilinear read of albedo instead of the clouds. Where the two overlap the
-// nearer covers the farther. No libm call runs after setup() and nothing is
-// allocated. PFMem gives the 49 KB of the textures and the two big tables.
+// each world, and in a frame only one LED in three of it, a pattern that
+// steps along by one each frame while the other two keep their colour. A LED
+// on the ocean world takes its depth and latitude from two tables, one arc
+// tangent by a table and a multiply, and two bilinear cloud reads, then the
+// Sun, its glint, the sunset line, the partner's light and its reflection,
+// and the air at the limb. A LED on the desert world takes one bilinear read
+// of albedo and a plain read of dust instead of the clouds. Where the two
+// overlap the nearer covers the farther. No libm call runs after setup() and nothing is
+// allocated. PFMem gives the 72 KB of the textures, the two big tables and
+// the colours held between frames.
 
 #pragma once
 #include <Arduino.h>
