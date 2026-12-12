@@ -4,9 +4,8 @@ export default function Footer() {
       <div className="foot-row">
         <div className="foot-legal">
           <span>Firmware &amp; web code — MIT</span>
-          <span className="foot-sep" aria-hidden="true">·</span>
           <span>Hardware, designs &amp; patterns — CC BY-SA 4.0</span>
-          <span className="foot-break">Community patterns are licensed by their authors.</span>
+          <span>Community patterns are licensed by their authors.</span>
         </div>
         <a href="/terms" className="foot-terms">Terms &amp; Privacy</a>
       </div>

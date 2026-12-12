@@ -1,24 +1,165 @@
-import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import type { AnchorHTMLAttributes, ReactNode } from 'react';
+import { renderToString } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import { builds, countCountries } from './InsideGlobe/builds';
 import HomeOverview from './HomeOverview';
 
+// The front page under the hero: the maker's three blocks of prose, the four
+// next steps, a wall of other people's builds, three of their voices, the
+// questions and the press. The wall is picked in the browser, once, and never
+// swapped after a photo has shown.
+
+vi.mock('next/link', () => ({
+  default: ({
+    href,
+    children,
+    ...rest
+  }: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string; children: ReactNode }) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+
+vi.mock('@/lib/posthogEvents', () => ({ captureEvent: () => {} }));
+
+const section = (name: string) => screen.getByRole('region', { name });
+const others = builds.filter(
+  (b) => b.category === 'builds' && b.maker !== 'Seunghun LEE' && b.images && b.images.length > 0,
+);
+
 describe('HomeOverview', () => {
-  it('renders the lead headline and three plain text sections with no links or numbers', () => {
-    const { container } = render(<HomeOverview />);
-
-    expect(
-      screen.getByRole('heading', { level: 2, name: 'Patternflow is an LED synthesizer for playing light.' }),
-    ).toBeTruthy();
-
-    const headings = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
-    expect(headings).toEqual([
+  it('keeps the three blocks of prose as the maker wrote them, with no links', () => {
+    render(<HomeOverview />);
+    const about = section('About Patternflow');
+    expect(within(about).getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
       'Open-source hardware',
       'Media art, made easy to make',
       'Easy and fun',
     ]);
+    expect(about.textContent).toContain('together they become a living ecosystem.');
+    expect(within(about).queryAllByRole('link')).toHaveLength(0);
+  });
 
-    expect(container.querySelectorAll('a')).toHaveLength(0);
-    expect(container.querySelector('svg')).toBeNull();
-    expect(container.textContent).not.toContain('01');
+  it('puts the four next steps right under the prose, each row one link', () => {
+    const { container } = render(<HomeOverview />);
+    const regions = [...container.querySelectorAll('section')].map((s) => s.getAttribute('aria-label'));
+    expect(regions).toEqual([
+      'About Patternflow',
+      'Start where you are',
+      'Community builds',
+      'From builders',
+      'Questions',
+      'In the Press',
+    ]);
+    const steps = within(section('Start where you are')).getAllByRole('link');
+    expect(steps.map((a) => a.getAttribute('href'))).toEqual([
+      '/guide/build',
+      '/pattern',
+      '/pattern-lab',
+      '/community',
+    ]);
+  });
+
+  it('says on the wall how many countries the builds come from, counted from the pins', () => {
+    render(<HomeOverview />);
+    const wall = section('Community builds');
+    expect(wall.textContent).toContain(`Built by hand in ${countCountries(others)} countries`);
+    // A phone has no globe on its left, so the note does not send anyone there.
+    expect(wall.textContent).not.toMatch(/globe|on the left/i);
+  });
+
+  it('sends empty tiles from the server and lets the browser pick the photos once', () => {
+    const html = renderToString(<HomeOverview />);
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const wall = doc.querySelector('section[aria-label="Community builds"]')!;
+    expect(wall.querySelectorAll('img')).toHaveLength(0);
+    expect(wall.querySelectorAll('[aria-hidden="true"]')).toHaveLength(12);
+
+    const first = render(<HomeOverview />);
+    const srcs = () =>
+      within(section('Community builds'))
+        .getAllByRole('img')
+        .map((img) => img.getAttribute('src'));
+    const picked = srcs();
+    expect(picked).toHaveLength(12);
+    first.rerender(<HomeOverview />);
+    expect(srcs()).toEqual(picked);
+    first.unmount();
+
+    // Coming back to the front page in the same visit shows the same wall.
+    render(<HomeOverview />);
+    expect(srcs()).toEqual(picked);
+  });
+
+  it('shows only other people’s builds on the wall', () => {
+    render(<HomeOverview />);
+    const slugs = new Set(others.map((b) => b.slug));
+    const tiles = within(section('Community builds'))
+      .getAllByRole('link')
+      .map((a) => a.getAttribute('href')!)
+      .filter((href) => href.startsWith('/inside/'));
+    expect(tiles).toHaveLength(12);
+    for (const href of tiles) expect(slugs.has(href.slice('/inside/'.length))).toBe(true);
+  });
+
+  it('gives each builder’s words their name and country', () => {
+    render(<HomeOverview />);
+    const captions = within(section('From builders'))
+      .getAllByRole('figure')
+      .map((f) => f.querySelector('figcaption')!.textContent);
+    expect(captions).toEqual(['saladmanUnited Kingdom', 'jofUSA', 'SimonePDAUAE']);
+  });
+
+  it('asks the questions someone from Instagram asks, in their order', () => {
+    const { container } = render(<HomeOverview />);
+    const questions = [...container.querySelectorAll('summary')].map((s) => s.textContent);
+    expect(questions).toEqual([
+      'Can I buy one?',
+      'Can I build one if I am a beginner?',
+      'How do I build one?',
+      'Where do I make patterns?',
+      'Does it work with sound or MIDI?',
+      'What if I get stuck?',
+    ]);
+    expect(container.textContent).not.toContain('Exhibitions');
+  });
+
+  it('links the answers only to places the site already links to', () => {
+    render(<HomeOverview />);
+    const hrefs = within(section('Questions'))
+      .getAllByRole('link')
+      .map((a) => a.getAttribute('href'));
+    expect(new Set(hrefs)).toEqual(
+      new Set([
+        'https://www.crowdsupply.com/engmung/patternflow',
+        'https://github.com/engmung/Patternflow',
+        '/guide/build',
+        '/build',
+        '/pattern-lab',
+        '/community',
+        '/pattern',
+        '/editions',
+        '/features',
+        'https://discord.gg/Vr9QtsxeTk',
+        'https://github.com/engmung/Patternflow/issues',
+        'https://www.instagram.com/patternflow.work/',
+        '/guide',
+      ]),
+    );
+  });
+
+  it('sizes the press logos by shape: a square one 36px high, the widest 18px', () => {
+    render(<HomeOverview />);
+    const logos = within(section('In the Press')).getAllByRole('img');
+    expect(logos).toHaveLength(8);
+    const size = (name: string) => {
+      const img = logos.find((l) => l.getAttribute('alt') === name)!;
+      return [Number(img.getAttribute('width')), Number(img.getAttribute('height'))];
+    };
+    expect(size('Hackster.io')).toEqual([36, 36]);
+    expect(size('AMAZONA.de')).toEqual([102, 18]);
+    for (const img of logos) expect(Number(img.getAttribute('width'))).toBeLessThanOrEqual(110);
   });
 });
