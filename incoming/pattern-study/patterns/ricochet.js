@@ -259,7 +259,7 @@ function step(st, us) {
   st.lvy += m16(ay, dts);
   st.lx += m16(st.lvx, dts);
   st.ly += m16(st.lvy, dts);
-  // the mirrors drift to new places, slower, and turn
+  // the mirrors drift more slowly to new places and turn
   for (let i = 0; i < MAXM; i++) {
     if (due(t, st.next[i])) {
       st.tx[i] = rndIn(10 << 4, 54 << 4) << 12;
