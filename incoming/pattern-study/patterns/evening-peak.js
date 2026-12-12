@@ -462,11 +462,14 @@ function buildWorld(seed) {
     const t = texelOf(x, y, z);
     if (TER[t] < 64 || TER[t] >= 200) continue;
     const d = DIS[t];
-    const acp = d <= 2 ? 255 : d <= 5 ? 120 : 50;
+    // people gather where the land is kind: a slow field leaves whole interiors empty and crowds some coasts
+    let fe = (vnoise(x, y, z, 3, seed + 7) - 100) * 5;
+    fe = fe < 0 ? 0 : fe > 256 ? 256 : fe;
+    const acp = ((d <= 2 ? 255 : d <= 5 ? 120 : 50) * fe) >> 8;
     if ((h2 & 255) >= acp) continue;
     let ok = true;
     for (let j = 0; j < nN; j++) {
-      if (((x * NX[j] + y * NY[j] + z * NZV[j]) >> 14) > 16290) {
+      if (((x * NX[j] + y * NY[j] + z * NZV[j]) >> 14) > 16334) {
         ok = false;
         break;
       }
@@ -548,7 +551,7 @@ function buildWorld(seed) {
   TRK.fill(0);
   for (let i = 0; i < nN; i++) {
     const p = NPOP[i];
-    lightAt(CITY, null, NX[i], NY[i], NZV[i], 230 + p, 170 + ((p * 85) >> 8), 0);
+    lightAt(CITY, null, NX[i], NY[i], NZV[i], 190 + p, 80 + ((p * 175) >> 8), 0);
     // the sprawl round it, which only the higher Towns show
     lightAt(TOWN, TRK, NX[i], NY[i], NZV[i], 420 + p * 2, 44 + (p >> 3), 20 + (p >> 2));
     const ns = p >> 3;
@@ -583,10 +586,10 @@ function buildWorld(seed) {
       const j = ADJ[i * EMAX + e];
       if (j < i) continue;
       const dij = (NX[i] * NX[j] + NY[i] * NY[j] + NZV[i] * NZV[j]) >> 14;
-      const n = 2 + ((16384 - dij) >> 5); // a town every two degrees or so
+      const n = 1 + ((isqrt((16384 - dij) * 32768) / 460) | 0); // a town every 1.6 degrees or so
       for (let s = 1; s < n; s++) {
         const h = hash(i * 64 + j, 300 + s, seed);
-        if ((h & 7) === 0) continue;
+        if ((h & 3) === 0) continue;
         const mx = NX[i] * (n - s) + NX[j] * s;
         const my = NY[i] * (n - s) + NY[j] * s;
         const mz = NZV[i] * (n - s) + NZV[j] * s;
@@ -594,7 +597,7 @@ function buildWorld(seed) {
         const qx = (((mx / n) | 0) * 16384) / ln | 0;
         const qy = (((my / n) | 0) * 16384) / ln | 0;
         const qz = (((mz / n) | 0) * 16384) / ln | 0;
-        lightAt(TOWN, TRK, qx, qy, qz, 160 + ((h >>> 8) & 63), 46 + ((h >>> 16) & 63), 120 + ((h >>> 24) % 136));
+        lightAt(TOWN, TRK, qx, qy, qz, 170 + ((h >>> 8) & 63), 34 + ((h >>> 16) & 63), 120 + ((h >>> 24) % 136));
       }
     }
   }
@@ -610,8 +613,10 @@ function buildWorld(seed) {
     const t = texelOf(x, y, z);
     if (TER[t] < 64 || TER[t] >= 200) continue;
     const d = DIS[t];
-    if ((h2 & 255) >= (d <= 3 ? 230 : d <= 7 ? 140 : 60)) continue;
-    lightAt(TOWN, TRK, x, y, z, 150 + ((h2 >>> 8) & 31), 40 + ((h2 >>> 16) & 63), (h2 >>> 24) % 150);
+    let fe = (vnoise(x, y, z, 3, seed + 7) - 90) * 4;
+    fe = fe < 0 ? 0 : fe > 256 ? 256 : fe;
+    if ((h2 & 255) >= (((d <= 3 ? 200 : d <= 7 ? 90 : 30) * fe) >> 8)) continue;
+    lightAt(TOWN, TRK, x, y, z, 170 + ((h2 >>> 8) & 63), 44 + ((h2 >>> 16) & 63), (h2 >>> 24) % 150);
   }
   // the built-up land itself: a dim gold over most of the plains, thickest near the coasts, thin in the uplands and gone on the ice
   for (let r = 0; r < TH; r++) {
@@ -626,9 +631,9 @@ function buildWorld(seed) {
       let u = (vnoise(px, py, sl, 6, seed + 21) * 160 + vnoise(px, py, sl, 13, seed + 22) * 96) >> 8;
       u += DIS[k] < 8 ? (8 - DIS[k]) * 9 : 0;
       if (tk >= 128) u -= 40;
-      u = (u - 90) * 2;
+      u = (u - 120) >> 1;
       if (u <= 0) continue;
-      const v = TOWN[k] + (u > 150 ? 150 : u);
+      const v = TOWN[k] + (u > 40 ? 40 : u);
       TOWN[k] = v > 255 ? 255 : v;
       TRK[k] = 255;
     }

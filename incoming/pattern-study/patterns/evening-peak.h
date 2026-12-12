@@ -470,11 +470,14 @@ static void buildWorld(uint32_t seed) {
     const int t = texelOf(x, y, z);
     if (TER[t] < 64 || TER[t] >= 200) continue;
     const int d = DIS[t];
-    const uint32_t acp = d <= 2 ? 255u : d <= 5 ? 120u : 50u;
+    // people gather where the land is kind: a slow field leaves whole interiors empty and crowds some coasts
+    int fe = (vnoise(x, y, z, 3, seed + 7) - 100) * 5;
+    fe = fe < 0 ? 0 : fe > 256 ? 256 : fe;
+    const uint32_t acp = (uint32_t)(((d <= 2 ? 255 : d <= 5 ? 120 : 50) * fe) >> 8);
     if ((h2 & 255u) >= acp) continue;
     bool ok = true;
     for (int j = 0; j < nN; j++) {
-      if (((x * NX[j] + y * NY[j] + z * NZV[j]) >> 14) > 16290) {
+      if (((x * NX[j] + y * NY[j] + z * NZV[j]) >> 14) > 16334) {
         ok = false;
         break;
       }
@@ -559,7 +562,7 @@ static void buildWorld(uint32_t seed) {
   }
   for (int i = 0; i < nN; i++) {
     const int p = NPOP[i];
-    lightAt(CITY, nullptr, NX[i], NY[i], NZV[i], 230 + p, 170 + ((p * 85) >> 8), 0);
+    lightAt(CITY, nullptr, NX[i], NY[i], NZV[i], 190 + p, 80 + ((p * 175) >> 8), 0);
     lightAt(TOWN, TRK, NX[i], NY[i], NZV[i], 420 + p * 2, 44 + (p >> 3), 20 + (p >> 2));
     const int nsub = p >> 3;
     for (int s = 0; s < nsub; s++) {
@@ -593,10 +596,10 @@ static void buildWorld(uint32_t seed) {
       const int j = ADJ[i * EMAX + e];
       if (j < i) continue;
       const int dij = (NX[i] * NX[j] + NY[i] * NY[j] + NZV[i] * NZV[j]) >> 14;
-      const int n = 2 + ((16384 - dij) >> 5);  // a town every two degrees or so
+      const int n = 1 + isqrt((int64_t)(16384 - dij) * 32768) / 460;  // a town every 1.6 degrees or so
       for (int s = 1; s < n; s++) {
         const uint32_t h = hashv((uint32_t)(i * 64 + j), (uint32_t)(300 + s), seed);
-        if ((h & 7u) == 0u) continue;
+        if ((h & 3u) == 0u) continue;
         const int mx = (NX[i] * (n - s) + NX[j] * s) / n;
         const int my = (NY[i] * (n - s) + NY[j] * s) / n;
         const int mz = (NZV[i] * (n - s) + NZV[j] * s) / n;
@@ -605,7 +608,7 @@ static void buildWorld(uint32_t seed) {
         const int qx = (mx * 16384) / ln;
         const int qy = (my * 16384) / ln;
         const int qz = (mz * 16384) / ln;
-        lightAt(TOWN, TRK, qx, qy, qz, 160 + (int)((h >> 8) & 63u), 46 + (int)((h >> 16) & 63u), 120 + (int)((h >> 24) % 136u));
+        lightAt(TOWN, TRK, qx, qy, qz, 170 + (int)((h >> 8) & 63u), 34 + (int)((h >> 16) & 63u), 120 + (int)((h >> 24) % 136u));
       }
     }
   }
@@ -621,8 +624,10 @@ static void buildWorld(uint32_t seed) {
     const int t = texelOf(x, y, z);
     if (TER[t] < 64 || TER[t] >= 200) continue;
     const int d = DIS[t];
-    if ((h2 & 255u) >= (uint32_t)(d <= 3 ? 230 : d <= 7 ? 140 : 60)) continue;
-    lightAt(TOWN, TRK, x, y, z, 150 + (int)((h2 >> 8) & 31u), 40 + (int)((h2 >> 16) & 63u), (int)((h2 >> 24) % 150u));
+    int fe = (vnoise(x, y, z, 3, seed + 7) - 90) * 4;
+    fe = fe < 0 ? 0 : fe > 256 ? 256 : fe;
+    if ((h2 & 255u) >= (uint32_t)(((d <= 3 ? 200 : d <= 7 ? 90 : 30) * fe) >> 8)) continue;
+    lightAt(TOWN, TRK, x, y, z, 170 + (int)((h2 >> 8) & 63u), 44 + (int)((h2 >> 16) & 63u), (int)((h2 >> 24) % 150u));
   }
   // the built-up land itself: a dim gold over most of the plains, thickest near the coasts, thin in the uplands and gone on the ice
   for (int r = 0; r < TH; r++) {
@@ -637,9 +642,9 @@ static void buildWorld(uint32_t seed) {
       int u = (vnoise(px, py, sl, 6, seed + 21) * 160 + vnoise(px, py, sl, 13, seed + 22) * 96) >> 8;
       u += DIS[k] < 8 ? (8 - DIS[k]) * 9 : 0;
       if (tk >= 128) u -= 40;
-      u = (u - 90) * 2;
+      u = (u - 120) >> 1;
       if (u <= 0) continue;
-      const int v = TOWN[k] + (u > 150 ? 150 : u);
+      const int v = TOWN[k] + (u > 40 ? 40 : u);
       TOWN[k] = (uint8_t)(v > 255 ? 255 : v);
       TRK[k] = 255;
     }
