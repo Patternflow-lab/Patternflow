@@ -97,10 +97,15 @@ describe('HomeOverview', () => {
     expect(body).toMatch(/color: var\(--ink\);/);
     expect(body).toMatch(/font-size: var\(--pf-home-lead\);/);
     expect(css).not.toMatch(/--pf-home-title/);
-    // The display size is the site's h2 at 1440, and 26px on a phone.
-    const globals = readFileSync(path.resolve(__dirname, '../../app/globals.css'), 'utf8');
-    expect(globals).toMatch(/--pf-home-display: var\(--pf-fs-h2\);/);
-    expect(globals).toMatch(/--pf-home-display: 26px;/);
+    // The display size is the hero's line's, bold: 34 and 26px stood 2 and
+    // 4px off it at 1440 and 390.
+    const globals = readFileSync(path.resolve(__dirname, '../../app/globals.css'), 'utf8').replace(
+      /\/\*[\s\S]*?\*\//g,
+      '',
+    );
+    expect(globals).toMatch(/\.hero-copy \.kicker\s*\{[^}]*font-size: var\(--pf-home-display\);/);
+    expect(globals).toMatch(/--pf-home-display: clamp\(23px, 5\.55cqi, 40px\);/);
+    expect(globals).toMatch(/--pf-home-display: max\(min\(22px, 6\.4cqi\), 5\.55cqi\);/);
   });
 
   it('runs the wall on from the film with no rule between', () => {

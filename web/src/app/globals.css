@@ -190,20 +190,26 @@
        question) has --pf-home-row above and below. Three sizes of type
        under the hero, lead, body and small, and the mono of the kickers.
        The hero's line under the wordmark (32px at 1440, 22px on a phone)
-       is the biggest of them, since it says what Patternflow is. Over it
-       all stands one bold size, --pf-home-display, for the four lines the
-       page says out loud: the line over the wall and the titles of the
-       maker's three blocks. It is the site's h2 (--pf-fs-h2, 34px) at
-       1440 and 26px on a phone, bold where the hero's line is regular.
-       Every section's name was the 13px mono kicker until 12 December
-       2026, ten of them down a 390px phone's 4,194px page, and nothing
-       between the wordmark and the 17px text said anything louder than
-       that. The phone's values are at 900px below. Running text
+       is the biggest of them, since it says what Patternflow is. The page
+       says four more lines out loud at that same size, in bold: the line
+       over the wall and the titles of the maker's three blocks. That size
+       is --pf-home-display, worked out from the column (32px at 1440, 22px
+       on a phone). Set at 34 and 26px they stood 2 and 4px off the hero's
+       line, close enough to look like a slip. Every section's name was the
+       13px mono kicker until 12 December 2026, ten of them down a 390px
+       phone's 4,194px page, and nothing between the wordmark and the 17px
+       text said anything louder. The phone's values are at 900px below.
+       Running text
        stops at --pf-home-measure, 34em of its own size, the line the
        builders' words already kept: on a 1920px screen and an 834px tablet
        the prose ran 81 to 88 characters a line. */
     --pf-home-measure: 34em;
-    --pf-home-display: var(--pf-fs-h2);
+    /* A third of the wordmark (32px at 1440, 40px at most), and never under
+       23px, where a 360px column (a 1024px window) still keeps the hero's
+       line to two. At 28px it was four lines there. The column is the
+       nearest container: the hero's copy for its line, HomeOverview's
+       .wrap for the others, the same 577px at 1440. */
+    --pf-home-display: clamp(23px, 5.55cqi, 40px);
     --pf-home-sec: 64px;
     --pf-home-head: 24px;
     --pf-home-item: 40px;
@@ -215,7 +221,12 @@
   }
   @media (max-width: 900px) {
     :root {
-      --pf-home-display: 26px;
+      /* 22px, and less under a 344px column, where the hero's first line
+         would otherwise break: 6.4cqi keeps "An open-source LED
+         synthesizer." on one line from a 280px screen up. Past a 396px
+         column it grows as the desktop's does (5.55cqi), so a tablet's
+         560px column sets it at 31px under an 88px wordmark. */
+      --pf-home-display: max(min(22px, 6.4cqi), 5.55cqi);
       --pf-home-sec: 48px;
       --pf-home-head: 20px;
       --pf-home-item: 32px;
@@ -367,12 +378,10 @@
     width: auto;
     color: var(--ink);
   }
-  /* A third of the wordmark (32px at 1440, 40px at most), and never under
-     23px, where a 360px column (a 1024px window) still keeps it to two
-     lines. At 28px it was four lines there. */
+  /* At --pf-home-display, worked out from the hero's own column. */
   .hero-copy .kicker {
     font-family: var(--pretendard);
-    font-size: clamp(23px, 5.55cqi, 40px);
+    font-size: var(--pf-home-display);
     font-weight: 400;
     color: var(--ink);
     margin-bottom: var(--pf-home-head);
@@ -450,12 +459,7 @@
     /* The wordmark runs the column at every width, as on a desktop (its
        15.75cqi stays under 64px on any phone). */
     .hero-copy h1 { margin: 0 0 10px; }
-    /* 22px, and less under a 344px column, where the first line would
-       otherwise break: 6.4cqi keeps "An open-source LED synthesizer." on
-       one line from a 280px screen up. Past a 396px column it grows as
-       the desktop's does (5.55cqi), so a tablet's 560px column sets it at
-       31px under an 88px wordmark. */
-    .hero-copy .kicker { font-size: max(min(22px, 6.4cqi), 5.55cqi); text-wrap: balance; }
+    .hero-copy .kicker { text-wrap: balance; }
   }
 
   /* ───── Vertical Navigation Layout ───── */
