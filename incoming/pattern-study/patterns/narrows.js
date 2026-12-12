@@ -101,7 +101,7 @@ function newState() {
     sq: new Int32Array(MAXD), // squeeze, 1/256 LED of overlap summed
     fx: new Int32Array(4), // floods: centre in blocks, age in us, energy
     fy: new Int32Array(4),
-    fa: new Int32Array(4),
+    fa: new Int32Array([4000000, 4000000, 4000000, 4000000]),
     fe: new Int32Array(4),
     cool: 0,
     spawnWait: 0,
@@ -193,7 +193,6 @@ function burst(st, i) {
 }
 
 function step(st, us) {
-  const n0 = st.n;
   // grow, and let the bursting ones shrink away
   for (let i = 0; i < st.n; i++) {
     if (st.pop[i]) {
@@ -307,7 +306,6 @@ function step(st, us) {
   st.lamp2 = (st.lamp2 + Math.imul(us, 23)) >>> 0;
   st.lamp3 = (st.lamp3 + Math.imul(us, 41)) >>> 0;
   st.lamp4 = (st.lamp4 + Math.imul(us, 17)) >>> 0;
-  return n0;
 }
 
 export function setup(params) {
@@ -433,11 +431,16 @@ export function draw(display, params) {
     const front = (age * 10) >> 14; // 1/16 block: 10 blocks a second
     const fade = 256 - ((age * 256) / 2500000 | 0);
     const amp = (st.fe[f] * ((fade * fade) >> 8)) >> 8;
+    const inner = front - 48;
+    const in2 = inner >= 0 ? (inner + 1) * (inner + 1) : 0;
+    const out2 = (front + 48) * (front + 48);
     for (let by = 0; by < BH; by++) {
       const dy = by - st.fy[f];
       for (let bx = 0; bx < BW; bx++) {
         const dx = bx - st.fx[f];
-        const dist = isqrt((dx * dx + dy * dy) << 8);
+        const d2 = (dx * dx + dy * dy) << 8;
+        if (d2 >= out2 || d2 < in2) continue;
+        const dist = isqrt(d2);
         let k = dist - front;
         if (k < 0) k = -k;
         if (k >= 48) continue;
