@@ -114,7 +114,7 @@ static int32_t shapeK = 0, left = 0, crowd = 0, cool = 0, still = 0, maxG = 0;
 
 // the shape: a spine from the seed to the far side of the free ground and arms off it, as
 // capsules in 1/16 LED
-constexpr int CAP = 24;
+constexpr int CAP = 8;
 static int32_t CA[CAP * 5];  // ax, ay, bx, by, r
 
 float branchK = 0.0f, streamK = 2.0f, layersK = 0.0f, paceK = 0.06f;  // where the Lab opens them
@@ -393,8 +393,11 @@ static bool inCapsule(int n, int32_t px, int32_t py) {
 static int buildCapsules(int32_t scale) {
   rs = shape;
   const int32_t bb = (shapeK + 4096) >> 1;
-  const int32_t arms = (bb * 6 + 2048) >> 12;  // 0 to 6
-  const int32_t half = (((208 - ((120 * bb) >> 12)) * scale) >> 8) + rndS(16);
+  const int32_t arms = (bb * 4 + 2048) >> 12;  // 0 to 4
+  // the shape grows to hold its robots by its width when it is a lobe and by its arms' length
+  // when it is branched, so thin arms stay thin
+  const int32_t wsc = 256 + (((scale - 256) * (4096 - bb)) >> 12);
+  const int32_t half = (((208 - ((136 * bb) >> 12)) * wsc) >> 8) + rndS(16);
   const int32_t sx = XQ[seedCell] >> 4;
   const int32_t sy = YQ[seedCell] >> 4;
   const int32_t ex = ax;
@@ -406,79 +409,74 @@ static int buildCapsules(int32_t scale) {
   const int32_t lean = rndS(3) * 200;
   const int32_t flip = rndS(2) * 2 - 1;
   const int32_t slots = pair ? (arms + 1) >> 1 : arms;
-  for (int32_t i = 0; i < 6; i++) {
-    const int32_t tj = rndS(33) - 16;
-    const int32_t len = ((256 + rndS(160)) * scale) >> 8;
-    const int32_t rr = (half * (176 + rndS(64))) >> 8;
-    const int32_t fork = rndS(2) * 2 - 1;
+  for (int32_t i = 0; i < 4; i++) {
+    const int32_t tj = rndS(25) - 12;
+    const int32_t len = ((288 + rndS(160)) * scale) >> 8;
+    const int32_t rr = (half * (200 + rndS(48))) >> 8;
     if (i >= arms) continue;
     // the arms come off the spine at even steps, in pairs or by turns from side to side
     const int32_t slot = pair ? i >> 1 : i;
-    const int32_t t = 80 + ((slot + 1) * 176) / (slots + 1) + tj;
+    const int32_t t = 64 + ((slot + 1) * 192) / (slots + 1) + tj;
     const int32_t side = (i & 1) ? flip : -flip;
     const int32_t ox = sx + (((ex - sx) * t) >> 8);
     const int32_t oy = sy + (((ey - sy) * t) >> 8);
     const int32_t a = a0 + side * (1024 - lean);
-    const int32_t tx = ox + ((cos14(a) * len) >> 14);
-    const int32_t ty = oy + ((sin14(a) * len) >> 14);
-    capsule(n++, ox, oy, tx, ty, rr);
-    if (bb > 2900) {
-      // past three quarters each arm forks two thirds of the way out
-      const int32_t mx = ox + (((tx - ox) * 170) >> 8);
-      const int32_t my = oy + (((ty - oy) * 170) >> 8);
-      const int32_t b = a + fork * 640;
-      const int32_t bl = (len * 120) >> 8;
-      capsule(n++, mx, my, mx + ((cos14(b) * bl) >> 14), my + ((sin14(b) * bl) >> 14), (rr * 220) >> 8);
-    }
+    capsule(n++, ox, oy, ox + ((cos14(a) * len) >> 14), oy + ((sin14(a) * len) >> 14), rr);
   }
   return n;
 }
 
-// mark the cells of the shape. It grows from small until it holds about as many cells as there
-// are robots, and the cells nearest the seed are kept.
-static void makeTarget() {
-  const int32_t robots = ROBOTS;
-  int32_t scale = 112;
-  int32_t count = 0;
-  for (int attempt = 0; attempt < 14; attempt++) {
-    const int caps = buildCapsules(scale);
-    for (int c = 0; c < NC; c++) seen[c] = 0;
-    int32_t h = 0;
-    int32_t t = 0;
-    order[t++] = (int16_t)seedCell;
-    seen[seedCell] = 1;
-    plan[seedCell] = 0;
-    while (h < t && t < robots) {
-      const int c = order[h++];
-      for (int d = 0; d < 6 && t < robots; d++) {
-        const int n = NB[c * 6 + d];
-        if (n < 0 || seen[n] || kind[n] == 1 || !INNER[n]) continue;
-        seen[n] = 1;
-        // a cell beside the crowd is left out, but for the seed's own neighbours: the shape
-        // stands one cell off the crowd and joins it only at the seed
-        bool crowded = false;
-        bool bySeed = false;
-        for (int e = 0; e < 6; e++) {
-          const int m = NB[n * 6 + e];
-          if (m < 0) continue;
-          if (kind[m] == 1) crowded = true;
-          if (m == seedCell) bySeed = true;
-        }
-        if (crowded && !bySeed) continue;
-        const int32_t px = XQ[n] >> 4;
-        const int32_t py = YQ[n] >> 4;
-        bool inside = false;
-        for (int k = 0; k < caps && !inside; k++) inside = inCapsule(k, px, py);
-        if (inside) {
-          plan[n] = (uint8_t)(plan[c] + 1);
-          order[t++] = (int16_t)n;
-        }
+// the cells of the shape at one scale, reachable from the seed, as many as fit plus one
+static int32_t fill(int32_t scale) {
+  const int caps = buildCapsules(scale);
+  for (int c = 0; c < NC; c++) seen[c] = 0;
+  int32_t h = 0;
+  int32_t t = 0;
+  order[t++] = (int16_t)seedCell;
+  seen[seedCell] = 1;
+  plan[seedCell] = 0;
+  while (h < t && t <= ROBOTS) {
+    const int c = order[h++];
+    for (int d = 0; d < 6 && t <= ROBOTS; d++) {
+      const int n = NB[c * 6 + d];
+      if (n < 0 || seen[n] || kind[n] == 1 || !INNER[n]) continue;
+      seen[n] = 1;
+      // a cell beside the crowd is left out, but for the seed's own neighbours: the shape
+      // stands one cell off the crowd and joins it only at the seed
+      bool crowded = false;
+      bool bySeed = false;
+      for (int e = 0; e < 6; e++) {
+        const int m = NB[n * 6 + e];
+        if (m < 0) continue;
+        if (kind[m] == 1) crowded = true;
+        if (m == seedCell) bySeed = true;
+      }
+      if (crowded && !bySeed) continue;
+      const int32_t px = XQ[n] >> 4;
+      const int32_t py = YQ[n] >> 4;
+      bool inside = false;
+      for (int k = 0; k < caps && !inside; k++) inside = inCapsule(k, px, py);
+      if (inside) {
+        plan[n] = (uint8_t)(plan[c] + 1);
+        order[t++] = (int16_t)n;
       }
     }
-    count = t;
-    if (count * 8 >= robots * 7) break;
-    scale = (scale * 9) >> 3;
   }
+  return t;
+}
+
+// mark the cells of the shape: the whole shape at the largest scale that still has a robot for
+// every cell
+static void makeTarget() {
+  int32_t scale = 96;
+  int32_t good = 96;
+  for (int attempt = 0; attempt < 24; attempt++) {
+    if (fill(scale) > ROBOTS) break;
+    good = scale;
+    scale = (scale * 17) >> 4;
+  }
+  int32_t count = fill(good);
+  if (count > ROBOTS) count = ROBOTS;
   for (int c = 0; c < NC; c++) target[c] = 0;
   left = 0;
   for (int32_t k = 0; k < count; k++) {

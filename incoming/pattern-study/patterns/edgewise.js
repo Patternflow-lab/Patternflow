@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Branch=-1..1, Stream=0..4, Layers=-1..1, Pace=-1..1
 //
-// Knob 1: Branch. The shape the crowd builds: at -1 a broad spine from the crowd to the far end of the panel, at 0 a spine with three arms, at 1 a thinner spine with six arms that fork.
+// Knob 1: Branch. The shape the crowd builds: at -1 a broad spine from the crowd towards the far end of the panel, at 0 a spine with two arms, at 1 a thin spine with four thin arms, in pairs or by turns from side to side.
 // Knob 2: Stream. How many robots walk at once: three at 0, ten at 2 and sixteen at 4, in a close file.
 // Knob 3: Layers. When a walker stops: at 1 before it would pass a robot of its own layer, so the shape fills in even rings; at -1 it may run three layers past its own, so fingers of robots push ahead along the edge and the rings come in ragged.
 // Knob 4: Pace. How fast the robots walk, six cells a second at -1, ten at 0 and twenty at 1.
@@ -322,7 +322,7 @@ function onEdge(st, c) {
 
 // the shape: a spine from the seed to the far side of the free ground and arms off it, as
 // capsules in 1/16 LED
-const CAP = 24;
+const CAP = 8;
 const CA = new Int32Array(CAP * 5); // ax, ay, bx, by, r
 function capsule(n, ax, ay, bx, by, r) {
   CA[n * 5] = ax;
@@ -355,8 +355,11 @@ function inCapsule(n, px, py) {
 function buildCapsules(st, scale) {
   st.rs = st.shape;
   const bb = (st.shapeK + 4096) >> 1;
-  const arms = (bb * 6 + 2048) >> 12; // 0 to 6
-  const half = (((208 - ((120 * bb) >> 12)) * scale) >> 8) + rndS(st, 16);
+  const arms = (bb * 4 + 2048) >> 12; // 0 to 4
+  // the shape grows to hold its robots by its width when it is a lobe and by its arms' length
+  // when it is branched, so thin arms stay thin
+  const wsc = 256 + (((scale - 256) * (4096 - bb)) >> 12);
+  const half = (((208 - ((136 * bb) >> 12)) * wsc) >> 8) + rndS(st, 16);
   const sx = XQ[st.seedCell] >> 4;
   const sy = YQ[st.seedCell] >> 4;
   const ex = st.ax;
@@ -368,82 +371,78 @@ function buildCapsules(st, scale) {
   const lean = rndS(st, 3) * 200;
   const flip = rndS(st, 2) * 2 - 1;
   const slots = pair ? (arms + 1) >> 1 : arms;
-  for (let i = 0; i < 6; i++) {
-    const tj = rndS(st, 33) - 16;
-    const len = ((256 + rndS(st, 160)) * scale) >> 8;
-    const rr = (half * (176 + rndS(st, 64))) >> 8;
-    const fork = rndS(st, 2) * 2 - 1;
+  for (let i = 0; i < 4; i++) {
+    const tj = rndS(st, 25) - 12;
+    const len = ((288 + rndS(st, 160)) * scale) >> 8;
+    const rr = (half * (200 + rndS(st, 48))) >> 8;
     if (i >= arms) continue;
     // the arms come off the spine at even steps, in pairs or by turns from side to side
     const slot = pair ? i >> 1 : i;
-    const t = 80 + Math.floor(((slot + 1) * 176) / (slots + 1)) + tj;
+    const t = 64 + Math.floor(((slot + 1) * 192) / (slots + 1)) + tj;
     const side = i & 1 ? flip : -flip;
     const ox = sx + (((ex - sx) * t) >> 8);
     const oy = sy + (((ey - sy) * t) >> 8);
     const a = st.a0 + side * (1024 - lean);
-    const tx = ox + ((cos14(a) * len) >> 14);
-    const ty = oy + ((sin14(a) * len) >> 14);
-    capsule(n++, ox, oy, tx, ty, rr);
-    if (bb > 2900) {
-      // past three quarters each arm forks two thirds of the way out
-      const mx = ox + (((tx - ox) * 170) >> 8);
-      const my = oy + (((ty - oy) * 170) >> 8);
-      const b = a + fork * 640;
-      const bl = (len * 120) >> 8;
-      capsule(n++, mx, my, mx + ((cos14(b) * bl) >> 14), my + ((sin14(b) * bl) >> 14), (rr * 220) >> 8);
-    }
+    capsule(n++, ox, oy, ox + ((cos14(a) * len) >> 14), oy + ((sin14(a) * len) >> 14), rr);
   }
   return n;
 }
 
-// mark the cells of the shape. It grows from small until it holds about as many cells as there
-// are robots, and the cells nearest the seed are kept.
-function makeTarget(st) {
+// the cells of the shape at one scale, reachable from the seed, as many as fit plus one
+function fill(st, scale) {
   const kind = st.kind;
   const q = st.order;
   const seen = st.seen;
-  const robots = ROBOTS;
-  let scale = 112;
-  let count = 0;
-  for (let attempt = 0; attempt < 14; attempt++) {
-    const caps = buildCapsules(st, scale);
-    seen.fill(0);
-    let h = 0;
-    let t = 0;
-    q[t++] = st.seedCell;
-    seen[st.seedCell] = 1;
-    st.plan[st.seedCell] = 0;
-    while (h < t && t < robots) {
-      const c = q[h++];
-      for (let d = 0; d < 6 && t < robots; d++) {
-        const n = NB[c * 6 + d];
-        if (n < 0 || seen[n] || kind[n] === 1 || !INNER[n]) continue;
-        seen[n] = 1;
-        // a cell beside the crowd is left out, but for the seed's own neighbours: the shape
-        // stands one cell off the crowd and joins it only at the seed
-        let crowded = false;
-        let bySeed = false;
-        for (let e = 0; e < 6; e++) {
-          const m = NB[n * 6 + e];
-          if (m < 0) continue;
-          if (kind[m] === 1) crowded = true;
-          if (m === st.seedCell) bySeed = true;
-        }
-        if (crowded && !bySeed) continue;
-        const px = XQ[n] >> 4;
-        const py = YQ[n] >> 4;
-        let inside = false;
-        for (let k = 0; k < caps && !inside; k++) inside = inCapsule(k, px, py);
-        if (inside) {
-          st.plan[n] = st.plan[c] + 1;
-          q[t++] = n;
-        }
+  const caps = buildCapsules(st, scale);
+  seen.fill(0);
+  let h = 0;
+  let t = 0;
+  q[t++] = st.seedCell;
+  seen[st.seedCell] = 1;
+  st.plan[st.seedCell] = 0;
+  while (h < t && t <= ROBOTS) {
+    const c = q[h++];
+    for (let d = 0; d < 6 && t <= ROBOTS; d++) {
+      const n = NB[c * 6 + d];
+      if (n < 0 || seen[n] || kind[n] === 1 || !INNER[n]) continue;
+      seen[n] = 1;
+      // a cell beside the crowd is left out, but for the seed's own neighbours: the shape
+      // stands one cell off the crowd and joins it only at the seed
+      let crowded = false;
+      let bySeed = false;
+      for (let e = 0; e < 6; e++) {
+        const m = NB[n * 6 + e];
+        if (m < 0) continue;
+        if (kind[m] === 1) crowded = true;
+        if (m === st.seedCell) bySeed = true;
+      }
+      if (crowded && !bySeed) continue;
+      const px = XQ[n] >> 4;
+      const py = YQ[n] >> 4;
+      let inside = false;
+      for (let k = 0; k < caps && !inside; k++) inside = inCapsule(k, px, py);
+      if (inside) {
+        st.plan[n] = st.plan[c] + 1;
+        q[t++] = n;
       }
     }
-    count = t;
-    if (count * 8 >= robots * 7) break;
-    scale = (scale * 9) >> 3;
   }
+  return t;
+}
+
+// mark the cells of the shape: the whole shape at the largest scale that still has a robot for
+// every cell
+function makeTarget(st) {
+  let scale = 96;
+  let good = 96;
+  for (let attempt = 0; attempt < 24; attempt++) {
+    if (fill(st, scale) > ROBOTS) break;
+    good = scale;
+    scale = (scale * 17) >> 4;
+  }
+  const count = Math.min(ROBOTS, fill(st, good));
+  const q = st.order;
+  const kind = st.kind;
   st.target.fill(0);
   st.left = 0;
   for (let k = 0; k < count; k++) {
