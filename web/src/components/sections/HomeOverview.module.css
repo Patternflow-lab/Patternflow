@@ -49,6 +49,14 @@
   padding: var(--pf-home-sec) 0;
 }
 
+/* A section that ends in a list of rows (the steps, the questions): the last
+   row's own padding already stands under its text, so the section takes it
+   off its bottom and the text is --pf-home-sec over the next rule, as in
+   every other section. */
+.listSection {
+  padding-bottom: calc(var(--pf-home-sec) - var(--pf-home-row));
+}
+
 .sectionHead {
   display: flex;
   align-items: baseline;
@@ -181,7 +189,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  padding: 20px 0;
+  padding: var(--pf-home-row) 0;
   font-family: var(--pretendard);
   font-size: var(--pf-home-lead);
   font-weight: 600;
@@ -273,21 +281,29 @@
   justify-content: center;
   height: 44px;
   text-decoration: none;
-  opacity: 0.85;
-  transition: opacity 0.15s ease;
   min-width: 0;
 }
 
 .pressCell:hover {
-  opacity: 1;
   text-decoration: none;
 }
 
+/* Multiply lays a logo's white ground into the cream, so How-To Geek's
+   white square no longer stands out of the page. The opacity is the logo's
+   and not the cell's: on the cell it made a group of its own, and the white
+   multiplied with nothing. */
 .pressLogo {
   display: block;
   max-width: 100%;
   height: auto;
   filter: grayscale(1);
+  mix-blend-mode: multiply;
+  opacity: 0.85;
+  transition: opacity 0.15s ease;
+}
+
+.pressCell:hover .pressLogo {
+  opacity: 1;
 }
 
 .pressLogoInk {
@@ -316,10 +332,6 @@
     padding-left: 16px;
   }
 
-  .faqQ {
-    padding: 18px 0;
-  }
-
   .faqA {
     padding-bottom: 20px;
   }
@@ -332,7 +344,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .photoImg,
-  .pressCell,
+  .pressLogo,
   .faqPlus::before,
   .faqPlus::after {
     transition: none;

@@ -25,7 +25,7 @@ const STEPS: Step[] = [
   {
     step: 'Build',
     title: 'Build one',
-    body: 'The guide shows every step on a 3D Patternflow you can turn. Parts cost about $100–200.',
+    body: 'The guide shows every step on a 3D Patternflow you can turn. Parts cost about $100–\u2060200.',
     href: '/guide/build',
     kind: 'page',
   },
@@ -92,7 +92,7 @@ function Row({ item }: { item: Step }) {
 
 export default function HomeLoop() {
   return (
-    <section className={home.section} aria-label="Start where you are">
+    <section className={`${home.section} ${home.listSection}`} aria-label="Start where you are">
       <div className={home.sectionHead}>
         <span className={home.kicker}>Start where you are</span>
       </div>

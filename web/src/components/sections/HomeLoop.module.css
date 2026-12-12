@@ -1,7 +1,7 @@
 /* Rows on one rule each, the way the questions below sit: a rule over the
    list and one between rows, none under the last, since the next section's
-   rule is right there. The step name hangs in its own column on a desktop
-   and stands over the title on a phone. */
+   rule is right there. The step's name hangs in its own column on a
+   desktop, so the column reads build, play, make, share. */
 
 .list {
   list-style: none;
@@ -20,7 +20,7 @@
   column-gap: 20px;
   row-gap: 6px;
   align-items: baseline;
-  padding: 20px 0;
+  padding: var(--pf-home-row) 0;
   color: var(--ink);
   text-decoration: none;
 }
@@ -80,31 +80,32 @@
   color: var(--ink);
 }
 
+/* On a phone the step's name would stand over a title that says it again
+   ("Build" over "Build one"), so the title leads alone. The order of the
+   rows still runs build, play, make, share. */
 @media (max-width: 900px) {
   .row {
     grid-template-columns: minmax(0, 1fr) 16px;
     column-gap: 16px;
     row-gap: 4px;
-    padding: 18px 0;
   }
 
   .step {
-    grid-column: 1;
-    grid-row: 1;
+    display: none;
   }
 
   .title {
     grid-column: 1;
-    grid-row: 2;
+    grid-row: 1;
   }
 
   .body {
     grid-column: 1;
-    grid-row: 3;
+    grid-row: 2;
   }
 
   .arrow {
     grid-column: 2;
-    grid-row: 2;
+    grid-row: 1;
   }
 }

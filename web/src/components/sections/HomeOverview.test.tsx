@@ -7,8 +7,8 @@ import HomeOverview from './HomeOverview';
 
 // The front page under the hero: the maker's three blocks of prose, the four
 // next steps, a wall of other people's builds, three of their voices, the
-// questions and the press. The wall is picked in the browser, once, and never
-// swapped after a photo has shown.
+// questions and the press. The browser picks the wall once and never swaps it
+// after a photo has shown.
 
 vi.mock('next/link', () => ({
   default: ({

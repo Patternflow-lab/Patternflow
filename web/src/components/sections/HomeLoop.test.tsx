@@ -25,7 +25,7 @@ describe('HomeLoop', () => {
     const rows = screen.getAllByRole('link');
     expect(rows.map((a) => a.querySelector('span')?.textContent)).toEqual(['Build', 'Play', 'Make', 'Share']);
     expect(rows.map((a) => a.textContent)).toEqual([
-      'BuildBuild oneThe guide shows every step on a 3D Patternflow you can turn. Parts cost about $100–200.',
+      'BuildBuild oneThe guide shows every step on a 3D Patternflow you can turn. Parts cost about $100–\u2060200.',
       'PlayTry it in your browserTurn the four knobs on a virtual Patternflow, with no account and no install.',
       'MakeMake a patternPattern Lab helps you make one with AI, so you do not need to write code.',
       'ShareShare it on CommunityA pattern is a small file, and it runs on any Patternflow in the world.',

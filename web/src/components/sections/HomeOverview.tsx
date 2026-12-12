@@ -243,7 +243,7 @@ const QUESTIONS: Question[] = [
           </a>
           , build guide included. The <Link href="/guide/build">Guide</Link> on this site walks
           through the same build on a 3D Patternflow you can turn, and its simulation shows you the
-          device before you start. Expect about $100–200 in parts and an hour or so of soldering.
+          device before you start. Expect about $100–&#8288;200 in parts and an hour or so of soldering.
         </p>
         <p>
           Cases other people designed, each with its files, are in the{' '}
@@ -296,7 +296,7 @@ const QUESTIONS: Question[] = [
         <a href="https://www.instagram.com/patternflow.work/" {...away}>
           Instagram
         </a>
-        . Each step of the <Link href="/guide">Guide</Link> also has a Stuck here? link.
+        . Each step of the <Link href="/guide">Guide</Link> also has a &ldquo;Stuck here?&rdquo; link.
       </p>
     ),
   },
@@ -377,7 +377,7 @@ export default function HomeOverview() {
       </section>
 
       {/* Practical Q&A — holds the links and routes out of the poster prose */}
-      <section className={styles.section} aria-label="Questions">
+      <section className={`${styles.section} ${styles.listSection}`} aria-label="Questions">
         <div className={styles.sectionHead}>
           <span className={styles.kicker}>Questions</span>
         </div>
