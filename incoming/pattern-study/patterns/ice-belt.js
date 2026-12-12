@@ -27,7 +27,7 @@ const TW = 128; // texture columns round the planet
 const TH = 64; // texture rows, pole to pole in equal steps of latitude
 const NZN = 4097;
 const NLAT = 4097;
-const SPINY = 12; // years the climate runs before the first frame
+const SPINY = 36; // years the climate runs before the first frame
 const CP = 48000; // each of the two cloud layers lives this long, ms, and they cross fade
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
@@ -143,6 +143,16 @@ for (let j = 0; j < NB; j++) {
 for (let j = 0; j <= NB; j++) {
   const xi = (((2 * j - NB) * 16384) / NB) | 0;
   WI[j] = 16384 - ((xi * xi) >> 14);
+}
+// the weather's three broadest shapes over the bands, the Legendre polynomials P1 to P3 of the sine of latitude, Q14
+const MODE = new Int32Array(3 * NB);
+for (let j = 0; j < NB; j++) {
+  const x = XJ[j];
+  const x2 = (x * x) >> 14;
+  const x3 = (x2 * x) >> 14;
+  MODE[j] = x;
+  MODE[NB + j] = (3 * x2 - 16384) >> 1;
+  MODE[2 * NB + j] = (5 * x3 - 3 * x) >> 1;
 }
 
 // the wind of each texture row, in 1/65536 of a texel each ms: easterly trades within 30 degrees of the equator,
@@ -297,6 +307,8 @@ function newState() {
     TL8: new Int32Array(NB + 1),
     eps: 12743, sQ4: 21839, kc: 1672, alpha: 12743, ldq: 210, sea: 176,
     ff: 0, pe: 0, ps: 0, pk: 0,
+    ns: 0, // climate steps taken, for the weather's draws
+    WA: new Int32Array(3), // the weather's amplitude in each shape, W/m2 in Q4
     OA: new Int32Array(TH), // each cloud layer's shift of each row, Q8 texels
     OB: new Int32Array(TH),
     wA: 128,
@@ -337,6 +349,13 @@ function climateStep(st, sc, m) {
   const FL = st.FL;
   const Ts = st.Ts;
   const Qn = st.Qn;
+  // the weather: each shape's amplitude wanders, forgetting itself over an eighth of a year, about 12 W/m2 either way
+  const WA = st.WA;
+  for (let k = 0; k < 3; k++) {
+    const rr = (hash(st.ns, k, st.seed) & 4095) - 2048;
+    WA[k] += ((rr * 83) >> 12) - (WA[k] >> 7);
+  }
+  st.ns = (st.ns + 1) >>> 0;
   for (let j = 0; j < NB; j++) {
     const q0 = QT[j * NDJ + d];
     const q1 = d < NDJ - 1 ? QT[j * NDJ + d + 1] : q0;
@@ -354,8 +373,12 @@ function climateStep(st, sc, m) {
       }
     }
   }
+  // heat is carried by the water, which under the ice stays at freezing, so a cold ice surface does not pull heat
+  // across from its neighbours faster than a step can take
   for (let j = 1; j < NB; j++) {
-    FI[j] = (((WI[j] * (Ts[j] - Ts[j - 1])) >> 12) * DK) >> 8;
+    const w1 = To[j] > 0 ? To[j] >> 8 : 0;
+    const w0 = To[j - 1] > 0 ? To[j - 1] >> 8 : 0;
+    FI[j] = (((WI[j] * (w1 - w0)) >> 12) * DK) >> 8;
     FL[j] = (LK * ((TL[j] >> 8) - (TL[j - 1] >> 8))) >> 8;
   }
   FI[0] = 0;
@@ -368,15 +391,16 @@ function climateStep(st, sc, m) {
     const cs = e8 >= 0 ? CW : e8 <= -RP ? CI : CW + ((((CW - CI) * e8) / RP) | 0);
     const t8 = Ts[j];
     const l8 = TL[j] >> 8;
-    const fs = ((cs * q) >> 8) - AQ4 - ((BQ * t8) >> 8) + FB4 + FI[j + 1] - FI[j];
-    const fl = ((coalbLand(l8) * q) >> 8) - AQ4 - ((BQ * l8) >> 8) + ((GQ * (t8 - l8)) >> 8) + FL[j + 1] - FL[j];
+    const wx = (WA[0] * MODE[j] + WA[1] * MODE[NB + j] + WA[2] * MODE[2 * NB + j]) >> 14;
+    const fs = ((cs * q) >> 8) - AQ4 - ((BQ * t8) >> 8) + FB4 + FI[j + 1] - FI[j] + wx;
+    const fl = ((coalbLand(l8) * q) >> 8) - AQ4 - ((BQ * l8) >> 8) + ((GQ * (t8 - l8)) >> 8) + FL[j + 1] - FL[j] + wx;
     To[j] += ((fs * st.kc) >> 12) * m;
     TL[j] += ((fl * KCL) >> 12) * m;
   }
 }
 
 function spinUp(st) {
-  // a guess from the year's mean sunlight with no heat carried, then twelve years in long steps and one in short
+  // a guess from the year's mean sunlight with no heat carried, then 36 years in long steps and one in short
   for (let j = 0; j < NB; j++) {
     let qs = 0;
     for (let k = 0; k < 32; k++) {
@@ -744,7 +768,8 @@ export function draw(display, params) {
         if (ice < 255 && mu > 0) {
           const nh = (u * hx + v * hy + nz * hz) >> 14;
           if (nh > 15360) {
-            const gl = (GL[(nh - 15360) >> 4] * (255 - ice)) >> 8;
+            const gi = (nh - 15360) >> 4;
+            const gl = (GL[gi > 64 ? 64 : gi] * (255 - ice)) >> 8;
             r += (gl * 230) >> 8;
             g += (gl * 220) >> 8;
             b += (gl * 190) >> 8;
