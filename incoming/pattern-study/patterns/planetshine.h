@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Planetshine
 // Author:  patternflow-lab
-// Lineage: the ashen glow of the young Moon that Leonardo da Vinci put down in the Codex Leicester (about 1510) to sunlight thrown back by the Earth's seas, turned round so that each of two worlds lights the other's night; the mutual events of Pluto and Charon that astronomers watched from 1985 to 1990 while the pair's orbit was edge on to us, when each passed across and behind the other and through its shadow (both from memory, not checked); the worlds, their colours and their weather are made up; the partner's light is its albedo times the Lambert sphere's phase function times its radius over the distance squared, the shadows are the two cylinders cut by each surface, the ocean world's shadow is copper where its air bends sunlight in; original, pattern round 427
+// Lineage: the ashen glow of the young Moon that Leonardo da Vinci put down in the Codex Leicester (about 1510) to sunlight thrown back by the Earth's seas, turned round so that each of two worlds lights the other's night; the mutual events of Pluto and Charon that astronomers watched from 1985 to 1990 while the pair's orbit was edge on to us, when each passed across and behind the other and through its shadow; the thin green airglow along the Earth's night limb in photographs taken from orbit (all from memory, not checked); the worlds, their colours and their weather are made up; the partner's light is its albedo times the Lambert sphere's phase function times its radius over the distance squared, the shadows are the two cylinders cut by each surface, the ocean world's shadow is copper where its air bends sunlight in; original, pattern round 427
 // Twin:    incoming/pattern-study/patterns/planetshine.js (the JavaScript is the source of truth)
 //
 // The device's copy of Planetshine, in the form Pattern Lab's C++ export
@@ -674,6 +674,13 @@ static inline int cloudAt(int base, const int32_t* O, int u, int v) {
   return (ia * 16 + (ib - ia) * fv) >> 8;
 }
 
+// how much of the night there is at a sun height mu, Q14 (the green airglow's weight)
+static inline int nightOf(int mu) {
+  if (mu >= 2000) return 0;
+  if (mu <= -2000) return 16384;
+  return (2000 - mu) * 4096 / 1000;
+}
+
 static void shadeA(int x, int y) {
   const int dx = x * 16 + 8 - axs;
   const int dy = ays - (y * 16 + 8);
@@ -693,10 +700,11 @@ static void shadeA(int x, int y) {
     lit = lit < 0 ? 0 : lit > 16384 ? 16384 : lit;
     const int fw = 256 + (S[2] < 0 ? (-S[2] * 3) >> 6 : 0);
     const int h = (((HALO[o] * lit) >> 14) * fw) >> 8;
+    const int a = (HALO[o] * nightOf((nx * S[0] + ny * S[1]) >> 14)) >> 14;
     oC = 0;
-    oR = (h * 22) >> 8;
-    oG = (h * 52) >> 8;
-    oB = (h * 120) >> 8;
+    oR = ((h * 22) >> 8) + ((a * 11) >> 8);
+    oG = ((h * 52) >> 8) + ((a * 46) >> 8);
+    oB = ((h * 120) >> 8) + ((a * 26) >> 8);
     return;
   }
   int rr = (nx * nx + ny * ny) >> 16;
@@ -788,6 +796,10 @@ static void shadeA(int x, int y) {
     r += (h * 110) >> 8;
     g += (h * 260) >> 8;
     b += (h * 600) >> 8;
+    const int a = (rim * nightOf(mu0)) >> 14;
+    r += (a * 50) >> 8;
+    g += (a * 200) >> 8;
+    b += (a * 110) >> 8;
   }
   int cov = 256;
   const int inR = R - 16;

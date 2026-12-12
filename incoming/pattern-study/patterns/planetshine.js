@@ -1,11 +1,11 @@
 // ===== Patternflow pattern =====
 // Title:   Planetshine
 // Family:  planetshine
-// Idea:    A double planet seen from a probe that keeps their orbit nearly edge on, a blue ocean world under drifting cloud and a smaller ochre desert world, locked face to face and swinging round each other while the Sun stands off to one side: each day side is lit by the Sun, and each night side by the other world's day, so the ocean world's night clouds glow a warm ash with the desert world's face shining gold in the sea between them, and the desert world's night plains glow pale blue, brightest when the partner hangs full beyond the night side and gone when it slips into shadow; twice a year the Sun comes into the plane of their orbit and they eclipse each other, the desert world's shadow a black disc on the ocean and the ocean world's shadow turning the desert copper, while between the seasons the terminators lean left and right and the near world crosses the far one as a dark limb on its glow.
+// Idea:    A double planet seen from a probe that keeps their orbit nearly edge on, a blue ocean world under drifting cloud and a smaller ochre desert world, locked face to face and swinging round each other while the Sun stands off to one side: each day side is lit by the Sun, and each night side by the other world's day, so the ocean world's night clouds glow a warm ash with the desert world's face shining gold in the sea between them, and the desert world's night plains glow pale blue, brightest when the partner hangs full beyond the night side and gone when it slips into shadow; twice a year the Sun comes into the plane of their orbit and they eclipse each other, the desert world's shadow a black disc on the ocean and the ocean world's shadow turning the desert copper, while between the seasons the terminators lean left and right and the near world crosses the far one as a dark limb on its glow; where no light reaches the ocean world's night, a faint green ring of airglow keeps its dark half round.
 // Author:  patternflow-lab
 // Date:    2026-12-12
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: the ashen glow of the young Moon that Leonardo da Vinci put down in the Codex Leicester (about 1510) to sunlight thrown back by the Earth's seas, turned round so that each of two worlds lights the other's night; the mutual events of Pluto and Charon that astronomers watched from 1985 to 1990 while the pair's orbit was edge on to us, when each passed across and behind the other and through its shadow (both from memory, not checked); the worlds, their colours and their weather are made up; the partner's light is its albedo times the Lambert sphere's phase function times its radius over the distance squared, the shadows are the two cylinders cut by each surface, the ocean world's shadow is copper where its air bends sunlight in; original, pattern round 427
+// Lineage: the ashen glow of the young Moon that Leonardo da Vinci put down in the Codex Leicester (about 1510) to sunlight thrown back by the Earth's seas, turned round so that each of two worlds lights the other's night; the mutual events of Pluto and Charon that astronomers watched from 1985 to 1990 while the pair's orbit was edge on to us, when each passed across and behind the other and through its shadow; the thin green airglow along the Earth's night limb in photographs taken from orbit (all from memory, not checked); the worlds, their colours and their weather are made up; the partner's light is its albedo times the Lambert sphere's phase function times its radius over the distance squared, the shadows are the two cylinders cut by each surface, the ocean world's shadow is copper where its air bends sunlight in; original, pattern round 427
 // Round:   427
 // ===============================
 // @matrix 64x128
@@ -671,6 +671,13 @@ function cloudAt(base, O, u, v) {
   return (ia * 16 + (ib - ia) * fv) >> 8;
 }
 
+// how much of the night there is at a sun height mu (Q14): none above 0.12, all below -0.12, Q14
+function nightOf(mu) {
+  if (mu >= 2000) return 0;
+  if (mu <= -2000) return 16384;
+  return ((2000 - mu) * 4096 / 1000) | 0;
+}
+
 function shadeA(st, x, y) {
   const dx = x * 16 + 8 - st.axs;
   const dy = st.ays - (y * 16 + 8);
@@ -695,10 +702,12 @@ function shadeA(st, x, y) {
     lit = lit < 0 ? 0 : lit > 16384 ? 16384 : lit;
     const fw = 256 + (S[2] < 0 ? (-S[2] * 3) >> 6 : 0);
     const h = (((HALO[o] * lit) >> 14) * fw) >> 8;
+    // and on the night side the green airglow, a thin ring that keeps the dark half round
+    const a = (HALO[o] * nightOf((nx * S[0] + ny * S[1]) >> 14)) >> 14;
     oC = 0;
-    oR = (h * 22) >> 8;
-    oG = (h * 52) >> 8;
-    oB = (h * 120) >> 8;
+    oR = ((h * 22) >> 8) + ((a * 11) >> 8);
+    oG = ((h * 52) >> 8) + ((a * 46) >> 8);
+    oB = ((h * 120) >> 8) + ((a * 26) >> 8);
     return;
   }
   let rr = (nx * nx + ny * ny) >> 16;
@@ -807,6 +816,10 @@ function shadeA(st, x, y) {
     r += (h * 110) >> 8;
     g += (h * 260) >> 8;
     b += (h * 600) >> 8;
+    const a = (rim * nightOf(mu0)) >> 14;
+    r += (a * 50) >> 8;
+    g += (a * 200) >> 8;
+    b += (a * 110) >> 8;
   }
   // into the panel's brightness, and the edge's coverage
   let cov = 256;
