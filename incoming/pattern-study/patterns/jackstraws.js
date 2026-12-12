@@ -16,7 +16,7 @@
 // Knob 3: Pile. How many sticks a handful brings the pile back to: about 12 at -1, 28 at 0 and 54 at 1.
 // Knob 4: Lean. Which way the sticks fall: at -1 nearly all across the panel, at 0 any way at all, at 1 nearly all upright.
 //
-// The table. A handful is thrown a stick every one to three steps, each lying across the middle of the handful shifted along itself, so the sticks splay out as a bundle let go on end does. Each round the bundle splays tighter or looser and lands in the other half of the table from the last. While it lies still the hand lifts a free stick every half second to second, from the oldest handful first and then the one nearest the stick it lifted last. When a quarter of the handful is left the table rests a second or two and the next handful is thrown over what is left. After a knob turns the hand clears down to that quarter at once and the next handful comes with the new setting. When the hand yanks a stick out of a ring, the sticks that lay on it are knocked into the air for a quarter second and come down a few LEDs over, turned a little, and the hand waits until they are down. A stick that is lifted rises and brightens for a fifth of a second, then is pulled out along itself off the nearer edge of the panel; a stick that lands comes down from above, large and faint, and settles.
+// The table. A handful is thrown a stick every one to three steps, each lying across the middle of the handful shifted along itself, so the sticks splay out as a bundle let go on end does. Each round the bundle splays tighter or looser and lands in the other half of the table from the last. While it lies still the hand lifts a free stick every half second to second, from the oldest handful first and then the one nearest the stick it lifted last. When a quarter of the handful is left the table rests a second or two and the next handful is thrown over what is left. After a knob turns the hand clears down to that quarter at once and the next handful comes with the new setting. When the hand yanks a stick out of a ring, the sticks that lay on it are knocked into the air for a quarter second and come down a few LEDs over, turned a little, and the hand waits until they are down. A stick that is lifted rises and brightens for a fifth of a second, then is pulled out along itself off the nearer edge of the panel; a stick that lands comes down from above, a little wider and brighter than it will lie, its shadow sliding in under it as it settles.
 //
 // The light. Each stick is a round rod lit from the upper left, with a highlight along it. A stick lying on another darkens the lower one where it shows one and two LEDs down and to the right of the upper one's edge, and a stick in the air throws a longer, fainter shadow the higher it is. A stick looks darker the more sticks lie on it, so the free ones on top are the brightest. Sticks carry rings, a band or two tones in a second colour.
 //
@@ -631,8 +631,9 @@ function render(st) {
       // how high it is, in the steps of a fall: coming straight down, or on the arc of a hop
       const h = st.hop[i] ? idiv(4 * HOP_H * a * (HOP_T - a), HOP_T * HOP_T) : FALL_T - a;
       st.HT[i] = h;
-      st.BR[i] = 256 - idiv(166 * h, FALL_T);
-      R = (R * (256 + idiv(256 * h, FALL_T))) >> 8;
+      // a little brighter and wider the higher it is; the shadow off to the side says how high
+      st.BR[i] = 256 + idiv(40 * h, FALL_T);
+      R = (R * (256 + idiv(96 * h, FALL_T))) >> 8;
     } else {
       // raised for a fifth of a second, then pulled out along itself off the nearer edge, about 80 LEDs by the end
       const h = a < RISE ? a : RISE;

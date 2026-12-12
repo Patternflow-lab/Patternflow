@@ -625,8 +625,9 @@ static void render() {
       // how high it is, in the steps of a fall: coming straight down, or on the arc of a hop
       const int32_t h = hopS[i] ? (4 * HOP_H * a * (HOP_T - a)) / (HOP_T * HOP_T) : FALL_T - a;
       HT[i] = h;
-      BR[i] = 256 - (166 * h) / FALL_T;
-      R = (R * (256 + (256 * h) / FALL_T)) >> 8;
+      // a little brighter and wider the higher it is; the shadow off to the side says how high
+      BR[i] = 256 + (40 * h) / FALL_T;
+      R = (R * (256 + (96 * h) / FALL_T)) >> 8;
     } else {
       // raised for a fifth of a second, then pulled out along itself off the nearer edge, about 80 LEDs by the end
       const int32_t h = a < RISE ? a : RISE;
