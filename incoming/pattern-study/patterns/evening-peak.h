@@ -35,7 +35,7 @@
 
 namespace EveningPeak {
 const char* NAME = "Evening Peak";
-const char* const KNOB_LABELS[4] = {"Load", "Phase", "Season", "View"};
+const char* const KNOB_LABELS[4] = {"Storms", "Phase", "Season", "View"};
 constexpr bool ABSOLUTE_READY = true;
 
 constexpr int FRAME_W = 64;
@@ -60,7 +60,7 @@ static const int WP[3] = {233000, 181000, 311000};
 static const int WQ0[3] = {9000, 41000, 22000};
 
 // knobs, opening where the Lab opens them
-float loadK = 0.0f;
+float stormsK = 0.0f;
 float phaseK = 2.0f;
 float seasonK = 0.0f;
 float viewK = 0.06f;
@@ -98,6 +98,7 @@ static uint8_t* FB = nullptr;    // the frame with the flashes on it
 static int32_t NX[NMAX], NY[NMAX], NZV[NMAX], NLO[NMAX];
 static int16_t NPOP[NMAX];
 static uint8_t NPL[NMAX], NWH[NMAX], DEG[NMAX];
+static uint8_t NMG[NMAX];  // how far above its base load a substation can carry before it trips, Q8 beyond the grid's mark
 static uint8_t ADJ[NMAX * EMAX];
 static uint8_t QQ[NMAX];
 static uint8_t MK[NMAX];
@@ -440,7 +441,7 @@ static void buildWorld(uint32_t seed) {
       if (m <= sea) {
         const int d = (sea - m) * 3;
         v = d > 47 ? 47 : d;
-        if (dg > 72) v = 200 + ((dg - 72) * 3 > 55 ? 55 : (dg - 72) * 3);
+        if (dg > 78) v = 200 + ((dg - 78) * 4 > 55 ? 55 : (dg - 78) * 4);
       } else {
         const int px = (cl * COSL[c]) >> 14;
         const int py = (cl * SINL[c]) >> 14;
@@ -450,7 +451,7 @@ static void buildWorld(uint32_t seed) {
         wv = wv < 0 ? 0 : wv > 255 ? 255 : wv;
         if (m > sea + 52) v = 128 + (wv >> 2);
         else v = 64 + (wv >> 2);
-        if (dg > 66 || m > sea + 74) v = 200 + ((dg - 60) > 0 ? (dg - 60) * 2 : 0);
+        if (dg > 72 || m > sea + 84) v = 200 + ((dg - 66) > 0 ? (dg - 66) * 2 : 0);
         if (v > 255) v = 255;
       }
       TER[k] = (uint8_t)v;
@@ -490,6 +491,7 @@ static void buildWorld(uint32_t seed) {
     NPOP[nN] = (int16_t)(30 + (225 * 14) / (14 + nN));
     NPL[nN] = (nN % 6 == 0 || (h2 >> 8) % 11u == 0u) ? 1 : 0;
     NWH[nN] = (h2 >> 16) % 7u == 0u ? 1 : 0;
+    NMG[nN] = (uint8_t)(hashv((uint32_t)k, 103u, seed) % 56u);
     DEG[nN] = 0;
     nN++;
   }
@@ -721,12 +723,13 @@ static int32_t tm[NMAX];      // time left in a state, ms
 static int32_t ag[NMAX];      // time since the lamps struck, ms
 static int32_t nb[NMAX];      // how much of a substation's light is on, Q8
 static int32_t fl[NMAX];      // time since its flash, ms, or -1
-static int32_t exl[NMAX];     // load shoved onto it by fallen neighbours
+static int32_t exl[NMAX];     // load shoved onto it by fallen neighbours, Q8, easing off as the operators reroute
 static int32_t sgv[NMAX];     // how far its voltage sags under the load, Q8
+static int32_t ht[NMAX];      // the heat in its lines from running over the limit
 static int32_t nh[NMAX];      // its hour, 1/65536 of a turn from noon
 static int32_t nv[NMAX * 3];  // its position this frame
-static uint32_t nextF = 0u, lastF = 0u, nextR = 0u, events = 0u;
-static int restoring = 0;
+static uint32_t nextF = 0u;
+static int so = 0;
 static int spin = 0, cy16 = CY16, sbv = 0, cbv = 0, hav = 0;
 static int S[3];
 static int lw[2], lo[2];
@@ -759,12 +762,12 @@ void setup() {
   for (int l = 0; l < 2; l++) lyB[l] = lyO[l] = lyN[l] = lyV[l] = lw[l] = lo[l] = 0;
   for (int i = 0; i < NMAX; i++) {
     ns[i] = 0;
-    tm[i] = ag[i] = nb[i] = exl[i] = sgv[i] = nh[i] = 0;
+    tm[i] = ag[i] = nb[i] = exl[i] = sgv[i] = ht[i] = nh[i] = 0;
     fl[i] = -1;
     nv[i * 3] = nv[i * 3 + 1] = nv[i * 3 + 2] = 0;
   }
-  nextF = lastF = nextR = events = 0u;
-  restoring = 0;
+  nextF = 0u;
+  so = 0;
   spin = 0;
   cy16 = CY16;
   sbv = cbv = hav = 0;
@@ -815,7 +818,7 @@ static void island(uint32_t t) {
 }
 
 void update(float dt, const InputFrame& input) {
-  PFParams::apply(input, 0, &loadK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 0, &stormsK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 1, &phaseK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &seasonK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &viewK, -1.0f, 1.0f, 2.0f / 48.0f);
@@ -828,7 +831,7 @@ void update(float dt, const InputFrame& input) {
   tms += msu;
   const int ms = (int)msu;
   const uint32_t t = tms;
-  const int t1 = PFMath::ifloor(loadK * 4096.0f);
+  const int t1 = PFMath::ifloor(stormsK * 4096.0f);
   const int t2 = PFMath::ifloor(phaseK * 1024.0f);
   const int t3 = PFMath::ifloor(seasonK * 4096.0f);
   const int t4 = PFMath::ifloor(viewK * 4096.0f);
@@ -855,7 +858,6 @@ void update(float dt, const InputFrame& input) {
       exl[i] = 0;
     }
     nextF = t + 9000u + (hashv(2u, 7u, seedv) % 7000u);
-    lastF = t;
   } else {
     par = par == 2 ? 0 : par + 1;
     k1s += ((t1 - k1s) * ms) / 300;
@@ -875,7 +877,7 @@ void update(float dt, const InputFrame& input) {
   // the Sun: Phase sets its angle round from the probe; Season and the year set its latitude
   const int ha = 12743 + ((k2s * 4096) >> 10) + ((sin16(wq[2] >> 10) * 1092) >> 14);
   hav = ha;
-  const int dl = ((k3s * 5825) >> 12) + ((sin16(yq >> 10) * 1820) >> 14);
+  const int dl = ((k3s * 6918) >> 12) + ((sin16(yq >> 10) * 1820) >> 14);
   const int sd = sin16(dl);
   const int cd = cos16(dl);
   S[0] = (cd * cos16(ha)) >> 14;
@@ -896,9 +898,9 @@ void update(float dt, const InputFrame& input) {
   // the grid: where each substation is, its hour and its load against its limit
   const int cs = cos16(spin);
   const int ss = sin16(spin);
-  const int g = 256 + ((k1s * 90) >> 12);
-  const int mg = 302 - (k1s > 0 ? (k1s * 46) >> 12 : 0);
-  const int vs = k1s < 0 ? (k1s * 48) >> 12 : (k1s * 100) >> 12;
+  const int g = 256;  // the demand at the peak, Q8 of a substation's base load
+  const int mg = 302; // the limit before a substation's own margin
+  so = (k1s * 140) >> 12;  // the storms thicken the cloud
   bool changed = false;
   for (int i = 0; i < nN; i++) {
     const int x = (NX[i] * cs - NY[i] * ss) >> 14;
@@ -915,36 +917,53 @@ void update(float dt, const InputFrame& input) {
     if (s == 0) {
       ag[i] = ag[i] + ms > 60000 ? 60000 : ag[i] + ms;
       nb[i] = 256;
-      const int ld = (NPOP[i] * PK[nh[i] >> 8] * g) >> 16;
-      const int cap = (NPOP[i] * mg) >> 8;
-      const int u = ((ld + exl[i]) * 256) / cap;
-      const int sg = (u > 170 ? ((u - 170) * 2 > 150 ? 150 : (u - 170) * 2) : 0) + vs;
-      sgv[i] = sg < -48 ? -48 : sg > 200 ? 200 : sg;
-      if (ld + exl[i] > cap) {
+      exl[i] -= (exl[i] * ms) >> 14;
+      const int ld = ((NPOP[i] * PK[nh[i] >> 8] * g) >> 16) + (exl[i] >> 8);
+      const int cap = (NPOP[i] * (mg + NMG[i])) >> 8;
+      const int u = (ld * 256) / cap;
+      sgv[i] = u > 170 ? ((u - 170) * 2 > 200 ? 200 : (u - 170) * 2) : 0;
+      if (u > 256) ht[i] += (u - 256) * ms;
+      else ht[i] -= (ht[i] * ms) >> 12;
+      if (ht[i] > 300000) {
         ns[i] = 1;
-        tm[i] = 300 + (int32_t)(hashv((uint32_t)i, t, seedv + 1u) % 600u);
+        tm[i] = 120 + (int32_t)(hashv((uint32_t)i, t, seedv + 1u) % 300u);
+        ht[i] = 0;
       }
     } else if (s == 1) {
       tm[i] -= ms;
       if (tm[i] <= 0) {
         ns[i] = 2;
         fl[i] = 0;
-        lastF = t;
-        restoring = 0;
+        // the operators need a while to isolate the fault before they try it again
+        tm[i] = 6000 + (int32_t)(hashv((uint32_t)i, t, seedv + 2u) % 5000u);
         changed = true;
         // its load goes to its live neighbours, three quarters of it shared among them
         int live = 0;
         for (int e = 0; e < DEG[i]; e++)
           if (ns[ADJ[i * EMAX + e]] == 0) live++;
         if (live > 0) {
-          const int ld = ((NPOP[i] * PK[nh[i] >> 8] * g) >> 16) + exl[i];
+          const int ld = ((NPOP[i] * PK[nh[i] >> 8] * g) >> 16) + (exl[i] >> 8);
           const int sh = ((ld * 3) >> 2) / live;
           for (int e = 0; e < DEG[i]; e++) {
             const int b = ADJ[i * EMAX + e];
-            if (ns[b] == 0) exl[b] += sh;
+            if (ns[b] == 0) exl[b] += sh << 8;
           }
         }
         exl[i] = 0;
+      }
+    } else if (s == 2) {
+      // a dark substation is closed again from a live neighbour, or from its own plant; the lamps strike a second and a half later
+      tm[i] -= ms;
+      if (tm[i] <= 0) {
+        bool ok = NPL[i] == 1;
+        for (int e = 0; e < DEG[i] && !ok; e++) {
+          const int b = ns[ADJ[i * EMAX + e]];
+          if (b == 0 || b == 3) ok = true;
+        }
+        if (ok) {
+          ns[i] = 3;
+          tm[i] = 1500;
+        } else tm[i] = 400;
       }
     } else if (s == 3) {
       tm[i] -= ms;
@@ -975,47 +994,7 @@ void update(float dt, const InputFrame& input) {
       ns[hit] = 1;
       tm[hit] = 60;
       nextF = t + (uint32_t)(M >> 1) + (rnd() % (uint32_t)M);
-      events++;
     } else nextF = t + 2500u;
-  }
-  // restoring: once nothing has fallen for a while, the operators close one substation at a time onto the live grid,
-  // a plant first if a whole island is dark; the lamps strike a second and a half later, when they have cooled
-  int dark = 0;
-  int tripping = 0;
-  for (int i = 0; i < nN; i++) {
-    if (ns[i] == 2) dark++;
-    else if (ns[i] == 1) tripping++;
-  }
-  if (dark > 0 && tripping == 0 && (int32_t)(t - lastF) > 6500 + (int32_t)(events % 4u) * 1500) {
-    if (!restoring) {
-      restoring = 1;
-      nextR = t;
-      for (int i = 0; i < nN; i++) exl[i] = 0;
-    }
-    if ((int32_t)(t - nextR) >= 0) {
-      const int o = (int)(rnd() % (uint32_t)nN);
-      int pick = -1;
-      for (int k = 0; k < nN && pick < 0; k++) {
-        const int i = (o + k) % nN;
-        if (ns[i] != 2) continue;
-        for (int e = 0; e < DEG[i]; e++) {
-          const int b = ns[ADJ[i * EMAX + e]];
-          if (b == 0 || b == 3) {
-            pick = i;
-            break;
-          }
-        }
-      }
-      for (int k = 0; k < nN && pick < 0; k++) {
-        const int i = (o + k) % nN;
-        if (ns[i] == 2 && NPL[i]) pick = i;
-      }
-      if (pick >= 0) {
-        ns[pick] = 3;
-        tm[pick] = 1500;
-      }
-      nextR = t + 380u + (rnd() % 420u);
-    }
   }
 }
 
@@ -1093,6 +1072,7 @@ void draw() {
       const int cj1 = cj0 + 1 > CH - 1 ? CH - 1 : cj0 + 1;
       // cloud: the two layers, each moved by its own drift
       int cl;
+      int cn;
       {
         const int a = ((L + lo0) >> 1) - 128;
         const int au = a & 32767;
@@ -1111,7 +1091,9 @@ void draw() {
         const int q0 = CLD[o + cj0 * CW + b0] + (((CLD[o + cj0 * CW + b1] - CLD[o + cj0 * CW + b0]) * bf) >> 8);
         const int q1 = CLD[o + cj1 * CW + b0] + (((CLD[o + cj1 * CW + b1] - CLD[o + cj1 * CW + b0]) * bf) >> 8);
         const int c1 = q0 + (((q1 - q0) * cfv) >> 8);
-        cl = CC[(c0 * lw0 + c1 * lw1) >> 8];
+        cn = (c0 * lw0 + c1 * lw1) >> 8;
+        const int ci = cn + so;
+        cl = CC[ci < 0 ? 0 : ci > 255 ? 255 : ci];
       }
       int r = 0;
       int g = 0;
@@ -1124,9 +1106,11 @@ void draw() {
         int lr = GPR[tk];
         int lg = GPG[tk];
         int lbb = GPB[tk];
-        lr += ((3300 - lr) * cl) >> 8;
-        lg += ((3350 - lg) * cl) >> 8;
-        lbb += ((3400 - lbb) * cl) >> 8;
+        // the cloud tops by the depth of the cloud: towers brightest, thin decks grey
+        const int cw = 2500 + cn * 7;
+        lr += ((cw - lr) * cl) >> 8;
+        lg += ((cw + 50 - lg) * cl) >> 8;
+        lbb += ((cw + 110 - lbb) * cl) >> 8;
         int vr2 = (lr * dl) >> 12;
         int vg2 = (lg * dl) >> 12;
         int vb2 = (lbb * dl) >> 12;
@@ -1189,11 +1173,6 @@ void draw() {
               r += (v * WR[ae]) >> 8;
               g += (v * WG[ae]) >> 8;
               b += (v * WB[ae]) >> 8;
-              if (sg < 0) {
-                // a voltage a little over the mark burns the sodium hotter and paler
-                g += (v * -sg) >> 8;
-                b += (v * -sg) >> 9;
-              }
             }
           }
         }
@@ -1201,10 +1180,10 @@ void draw() {
         if (cl > 0 && rg != 255) {
           const int g0 = GLW[cj0 * CW + ci0] + (((GLW[cj0 * CW + ci1] - GLW[cj0 * CW + ci0]) * cfu) >> 8);
           const int g1 = GLW[cj1 * CW + ci0] + (((GLW[cj1 * CW + ci1] - GLW[cj1 * CW + ci0]) * cfu) >> 8);
-          const int gl = ((g0 + (((g1 - g0) * cfv) >> 8)) * cl * nb[rg]) >> 16;
-          r += (gl * 150) >> 8;
-          g += (gl * 64) >> 8;
-          b += (gl * 22) >> 8;
+          const int gl = ((g0 + (((g1 - g0) * cfv) >> 8)) * cl * nb[rg]) >> 15;
+          r += (gl * 170) >> 8;
+          g += (gl * 74) >> 8;
+          b += (gl * 26) >> 8;
         }
       }
       // the night side's air at the limb, faintly lit by the towns beneath it

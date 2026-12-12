@@ -9,11 +9,11 @@
 // Round:   428
 // ===============================
 // @matrix 64x128
-// @knobs Load=-1..1, Phase=0..4, Season=-1..1, View=-1..1
+// @knobs Storms=-1..1, Phase=0..4, Season=-1..1, View=-1..1
 //
-// Knob 1: Load. How hard the grid is run against its limits. At -1 it has room to spare, a fault puts out one substation's towns and the dark goes no further; at 0 a fault in the evening band spreads to a few neighbours; at 1 the evening peak alone pushes the busiest substations over their limit, the cascades come often and whole coasts go dark as they turn into the night.
+// Knob 1: Storms. How stormy the world's weather runs. At -1 the sky is clear, the seas show dark blue, every lamp is sharp and a line comes down about once a minute and a half; at 0 the cloud is broken and a fault comes every forty seconds or so; at 1 a storm deck covers the world, its tops bright by day, lit orange from below over the cities by night, and the lines come down every thirteen seconds, so the evening is never long without a cascade.
 // Knob 2: Phase. Where the Sun stands, from 60 degrees round from the probe to 150. At 0 the world is gibbous and only a strip of night with its fresh rose lights shows at the right; at 2 the terminator runs just left of the middle; at 4 the world is a thin crescent and the night side reaches past local midnight, where half the lamps go out.
-// Knob 3: Season. Which hemisphere has its summer. At -1 the Sun stands 32 degrees south, the north is in winter, its high cities are lit all day long and the terminator leans; at 0 the Sun swings only 10 degrees either side of the equator over the year; at 1 the north has its midnight sun and its cities never light.
+// Knob 3: Season. Which hemisphere has its summer. At -1 the Sun stands 38 degrees south, the north is in winter, its high cities are lit all day long and the terminator leans; at 0 the Sun swings only 10 degrees either side of the equator over the year; at 1 the north has its midnight sun and its cities never light.
 // Knob 4: Towns. How far the lights have spread beyond the cities. At -1 only the cities themselves burn, a scatter of gold beads; at 0 the highway towns string them together and the suburbs show; at 1 the towns fill the coastal plains and the continents glow almost edge to edge.
 
 const W = 64;
@@ -300,6 +300,7 @@ const NLO = new Int32Array(NMAX);
 const NPOP = new Int32Array(NMAX);
 const NPL = new Uint8Array(NMAX);
 const NWH = new Uint8Array(NMAX);
+const NMG = new Uint8Array(NMAX); // how far above its base load a substation can carry before it trips, Q8 beyond the grid's mark
 const DEG = new Uint8Array(NMAX);
 const ADJ = new Uint8Array(NMAX * EMAX);
 const QQ = new Uint8Array(NMAX); // a breadth-first queue
@@ -432,7 +433,7 @@ function buildWorld(seed) {
       if (m <= sea) {
         const d = (sea - m) * 3;
         v = d > 47 ? 47 : d;
-        if (dg > 72) v = 200 + ((dg - 72) * 3 > 55 ? 55 : (dg - 72) * 3);
+        if (dg > 78) v = 200 + ((dg - 78) * 4 > 55 ? 55 : (dg - 78) * 4);
       } else {
         const px = (cl * COSL[c]) >> 14;
         const py = (cl * SINL[c]) >> 14;
@@ -442,7 +443,7 @@ function buildWorld(seed) {
         wv = wv < 0 ? 0 : wv > 255 ? 255 : wv;
         if (m > sea + 52) v = 128 + (wv >> 2);
         else v = 64 + (wv >> 2);
-        if (dg > 66 || m > sea + 74) v = 200 + ((dg - 60) > 0 ? (dg - 60) * 2 : 0);
+        if (dg > 72 || m > sea + 84) v = 200 + ((dg - 66) > 0 ? (dg - 66) * 2 : 0);
         if (v > 255) v = 255;
       }
       TER[k] = v;
@@ -482,6 +483,7 @@ function buildWorld(seed) {
     NPOP[nN] = 30 + ((225 * 14) / (14 + nN) | 0);
     NPL[nN] = nN % 6 === 0 || (h2 >>> 8) % 11 === 0 ? 1 : 0;
     NWH[nN] = (h2 >>> 16) % 7 === 0 ? 1 : 0;
+    NMG[nN] = hash(k, 103, seed) % 56;
     DEG[nN] = 0;
     nN++;
   }
@@ -712,14 +714,15 @@ function newState() {
     ag: new Int32Array(NMAX), // time since the lamps struck, ms
     nb: new Int32Array(NMAX), // how much of a substation's light is on, Q8
     fl: new Int32Array(NMAX), // time since its flash, ms, or -1
-    ex: new Int32Array(NMAX), // load shoved onto it by fallen neighbours
+    ex: new Int32Array(NMAX), // load shoved onto it by fallen neighbours, Q8, easing off as the operators reroute
     sg: new Int32Array(NMAX), // how far its voltage sags under the load, Q8
+    ht: new Int32Array(NMAX), // the heat in its lines from running over the limit: they sag until one touches a tree
     nh: new Int32Array(NMAX), // its hour, 1/65536 of a turn from noon
     nv: new Int32Array(NMAX * 3), // its position this frame
-    nextF: 0, lastF: 0, restoring: 0, nextR: 0, events: 0,
+    nextF: 0,
     // per frame, from update
     spin: 0, cy16: CY16, sb: 0, cb: 0, ha: 0,
-    S: new Int32Array(3), thr: 0,
+    S: new Int32Array(3), so: 0,
     lw: new Int32Array(2), lo: new Int32Array(2),
     par: 0, full: true, HOLD: new Uint8Array(W * H * 3), // a third of the LEDs are shaded each frame, the rest keep the last
     FB: new Uint8Array(W * H * 3),
@@ -816,7 +819,6 @@ export function update(dt, input, params) {
       st.ex[i] = 0;
     }
     st.nextF = (t + 9000 + (hash(2, 7, st.seed) % 7000)) | 0;
-    st.lastF = t;
   } else {
     st.par = st.par === 2 ? 0 : st.par + 1;
     st.k1s += ((t1 - st.k1s) * ms / 300) | 0;
@@ -837,7 +839,7 @@ export function update(dt, input, params) {
   // the Sun: Phase sets its angle round from the probe, 70 to 160 degrees, swaying 6; Season and the year set its latitude
   const ha = 12743 + ((st.k2s * 4096) >> 10) + ((sin16(st.wq[2] >> 10) * 1092) >> 14);
   st.ha = ha;
-  const dl = ((st.k3s * 5825) >> 12) + ((sin16(st.yq >> 10) * 1820) >> 14);
+  const dl = ((st.k3s * 6918) >> 12) + ((sin16(st.yq >> 10) * 1820) >> 14);
   const sd = sin16(dl);
   const cd = cos16(dl);
   const S = st.S;
@@ -859,9 +861,9 @@ export function update(dt, input, params) {
   // the grid: where each substation is, its hour and its load against its limit
   const cs = cos16(spin);
   const ss = sin16(spin);
-  const g = 256 + ((st.k1s * 90) >> 12); // the demand, Q8
-  const mg = 302 - (st.k1s > 0 ? (st.k1s * 46) >> 12 : 0); // the limit, Q8 of a substation's base load
-  const vs = st.k1s < 0 ? (st.k1s * 48) >> 12 : (st.k1s * 100) >> 12; // the whole grid's voltage sag, Q8: a little over at -1, well under at 1
+  const g = 256; // the demand at the peak, Q8 of a substation's base load
+  const mg = 302; // the limit before a substation's own margin
+  st.so = (st.k1s * 140) >> 12; // the storms thicken the cloud, in steps of the cover's noise
   let changed = false;
   for (let i = 0; i < nN; i++) {
     const x = (NX[i] * cs - NY[i] * ss) >> 14;
@@ -878,35 +880,53 @@ export function update(dt, input, params) {
     if (s === 0) {
       st.ag[i] = st.ag[i] + ms > 60000 ? 60000 : st.ag[i] + ms;
       st.nb[i] = 256;
-      const ld = (NPOP[i] * PK[st.nh[i] >> 8] * g) >> 16;
-      const cap = (NPOP[i] * mg) >> 8;
-      const u = (((ld + st.ex[i]) * 256) / cap) | 0;
-      const sg = (u > 170 ? ((u - 170) * 2 > 150 ? 150 : (u - 170) * 2) : 0) + vs;
-      st.sg[i] = sg < -48 ? -48 : sg > 200 ? 200 : sg;
-      if (ld + st.ex[i] > cap) {
+      st.ex[i] -= (st.ex[i] * ms) >> 14;
+      const ld = ((NPOP[i] * PK[st.nh[i] >> 8] * g) >> 16) + (st.ex[i] >> 8);
+      const cap = (NPOP[i] * (mg + NMG[i])) >> 8;
+      const u = ((ld * 256) / cap) | 0;
+      const sg = u > 170 ? ((u - 170) * 2 > 200 ? 200 : (u - 170) * 2) : 0;
+      st.sg[i] = sg;
+      if (u > 256) st.ht[i] += (u - 256) * ms;
+      else st.ht[i] -= (st.ht[i] * ms) >> 12;
+      if (st.ht[i] > 300000) {
         st.ns[i] = 1;
-        st.tm[i] = 300 + (hash(i, t, st.seed + 1) % 600);
+        st.tm[i] = 120 + (hash(i, t, st.seed + 1) % 300);
+        st.ht[i] = 0;
       }
     } else if (s === 1) {
       st.tm[i] -= ms;
       if (st.tm[i] <= 0) {
         st.ns[i] = 2;
         st.fl[i] = 0;
-        st.lastF = t;
-        st.restoring = 0;
+        // the operators need a while to isolate the fault before they try it again
+        st.tm[i] = 6000 + (hash(i, t, st.seed + 2) % 5000);
         changed = true;
         // its load goes to its live neighbours, three quarters of it shared among them
         let live = 0;
         for (let e = 0; e < DEG[i]; e++) if (st.ns[ADJ[i * EMAX + e]] === 0) live++;
         if (live > 0) {
-          const ld = ((NPOP[i] * PK[st.nh[i] >> 8] * g) >> 16) + st.ex[i];
+          const ld = ((NPOP[i] * PK[st.nh[i] >> 8] * g) >> 16) + (st.ex[i] >> 8);
           const sh = ((ld * 3) >> 2) / live | 0;
           for (let e = 0; e < DEG[i]; e++) {
             const b = ADJ[i * EMAX + e];
-            if (st.ns[b] === 0) st.ex[b] += sh;
+            if (st.ns[b] === 0) st.ex[b] += sh << 8;
           }
         }
         st.ex[i] = 0;
+      }
+    } else if (s === 2) {
+      // a dark substation is closed again from a live neighbour, or from its own plant; the lamps strike a second and a half later
+      st.tm[i] -= ms;
+      if (st.tm[i] <= 0) {
+        let ok = NPL[i] === 1;
+        for (let e = 0; e < DEG[i] && !ok; e++) {
+          const b = st.ns[ADJ[i * EMAX + e]];
+          if (b === 0 || b === 3) ok = true;
+        }
+        if (ok) {
+          st.ns[i] = 3;
+          st.tm[i] = 1500;
+        } else st.tm[i] = 400;
       }
     } else if (s === 3) {
       st.tm[i] -= ms;
@@ -923,7 +943,7 @@ export function update(dt, input, params) {
   if (changed) island(st, t);
   // a fault: now and then a line goes down under a substation in the evening, more often the harder the grid is run
   if (((t - st.nextF) | 0) >= 0) {
-    const M = st.k1s >= 0 ? 38000 - st.k1s * 6 : 38000 - st.k1s * 13;
+    const M = st.k1s >= 0 ? 38000 - st.k1s * 6 : 38000 - st.k1s * 13; // storms bring the lines down
     let hit = -1;
     for (let k = 0; k < 16 && hit < 0; k++) {
       const i = rnd() % nN;
@@ -937,47 +957,7 @@ export function update(dt, input, params) {
       st.ns[hit] = 1;
       st.tm[hit] = 60;
       st.nextF = (t + (M >> 1) + (rnd() % M)) | 0;
-      st.events++;
     } else st.nextF = (t + 2500) | 0;
-  }
-  // restoring: once nothing has fallen for a while, the operators close one substation at a time onto the live grid,
-  // a plant first if a whole island is dark; the lamps strike a second and a half later, when they have cooled
-  let dark = 0;
-  let tripping = 0;
-  for (let i = 0; i < nN; i++) {
-    if (st.ns[i] === 2) dark++;
-    else if (st.ns[i] === 1) tripping++;
-  }
-  if (dark > 0 && tripping === 0 && ((t - st.lastF) | 0) > 6500 + (st.events % 4) * 1500) {
-    if (!st.restoring) {
-      st.restoring = 1;
-      st.nextR = t;
-      for (let i = 0; i < nN; i++) st.ex[i] = 0;
-    }
-    if (((t - st.nextR) | 0) >= 0) {
-      const o = rnd() % nN;
-      let pick = -1;
-      for (let k = 0; k < nN && pick < 0; k++) {
-        const i = (o + k) % nN;
-        if (st.ns[i] !== 2) continue;
-        for (let e = 0; e < DEG[i]; e++) {
-          const b = st.ns[ADJ[i * EMAX + e]];
-          if (b === 0 || b === 3) {
-            pick = i;
-            break;
-          }
-        }
-      }
-      for (let k = 0; k < nN && pick < 0; k++) {
-        const i = (o + k) % nN;
-        if (st.ns[i] === 2 && NPL[i]) pick = i;
-      }
-      if (pick >= 0) {
-        st.ns[pick] = 3;
-        st.tm[pick] = 1500;
-      }
-      st.nextR = (t + 380 + (rnd() % 420)) | 0;
-    }
   }
 }
 
@@ -1003,6 +983,7 @@ export function draw(display, params) {
   const NB = st.nb;
   const AG = st.ag;
   const SG = st.sg;
+  const so = st.so;
   const R2 = R16 * R16;
   const top = ((cy16 - R16 - 48) >> 4) < 0 ? 0 : (cy16 - R16 - 48) >> 4;
   const bot = ((cy16 + R16 + 48) >> 4) > H - 1 ? H - 1 : (cy16 + R16 + 48) >> 4;
@@ -1061,6 +1042,7 @@ export function draw(display, params) {
       const cj1 = cj0 + 1 > CH - 1 ? CH - 1 : cj0 + 1;
       // cloud: the two layers, each moved by its own drift
       let cl = 0;
+      let cn = 0;
       {
         const a = ((L + lo0) >> 1) - 128;
         const au = a & 32767;
@@ -1079,7 +1061,9 @@ export function draw(display, params) {
         const q0 = CLD[o + cj0 * CW + b0] + (((CLD[o + cj0 * CW + b1] - CLD[o + cj0 * CW + b0]) * bf) >> 8);
         const q1 = CLD[o + cj1 * CW + b0] + (((CLD[o + cj1 * CW + b1] - CLD[o + cj1 * CW + b0]) * bf) >> 8);
         const c1 = q0 + (((q1 - q0) * cfv) >> 8);
-        cl = CC[(c0 * lw0 + c1 * lw1) >> 8];
+        cn = (c0 * lw0 + c1 * lw1) >> 8;
+        const ci = cn + so;
+        cl = CC[ci < 0 ? 0 : ci > 255 ? 255 : ci];
       }
       let r = 0;
       let g = 0;
@@ -1092,9 +1076,11 @@ export function draw(display, params) {
         let lr = GPR[tk];
         let lg = GPG[tk];
         let lbb = GPB[tk];
-        lr += ((3300 - lr) * cl) >> 8;
-        lg += ((3350 - lg) * cl) >> 8;
-        lbb += ((3400 - lbb) * cl) >> 8;
+        // the cloud tops by the depth of the cloud: towers brightest, thin decks grey
+        const cw = 2500 + cn * 7;
+        lr += ((cw - lr) * cl) >> 8;
+        lg += ((cw + 50 - lg) * cl) >> 8;
+        lbb += ((cw + 110 - lbb) * cl) >> 8;
         let vr2 = (lr * dl) >> 12;
         let vg2 = (lg * dl) >> 12;
         let vb2 = (lbb * dl) >> 12;
@@ -1157,11 +1143,6 @@ export function draw(display, params) {
               r += (v * WR[ae]) >> 8;
               g += (v * WG[ae]) >> 8;
               b += (v * WB[ae]) >> 8;
-              if (sg < 0) {
-                // a voltage a little over the mark burns the sodium hotter and paler
-                g += (v * -sg) >> 8;
-                b += (v * -sg) >> 9;
-              }
             }
           }
         }
@@ -1169,10 +1150,10 @@ export function draw(display, params) {
         if (cl > 0 && rg !== 255) {
           const g0 = GLW[cj0 * CW + ci0] + (((GLW[cj0 * CW + ci1] - GLW[cj0 * CW + ci0]) * cfu) >> 8);
           const g1 = GLW[cj1 * CW + ci0] + (((GLW[cj1 * CW + ci1] - GLW[cj1 * CW + ci0]) * cfu) >> 8);
-          const gl = ((g0 + (((g1 - g0) * cfv) >> 8)) * cl * NB[rg]) >> 16;
-          r += (gl * 150) >> 8;
-          g += (gl * 64) >> 8;
-          b += (gl * 22) >> 8;
+          const gl = ((g0 + (((g1 - g0) * cfv) >> 8)) * cl * NB[rg]) >> 15;
+          r += (gl * 170) >> 8;
+          g += (gl * 74) >> 8;
+          b += (gl * 26) >> 8;
         }
       }
       // the night side's air at the limb, faintly lit by the towns beneath it
