@@ -28,7 +28,7 @@ const UP = 70; // steps the bath rises
 const TOP = 16;
 const DOWN = 56;
 const DRY = 24;
-const HOLD = 240; // steps the boiled cloth hangs
+const HOLD = 420; // steps the boiled cloth hangs
 
 // the cloth before any dye
 const BASE = [246, 236, 212];
@@ -40,8 +40,7 @@ const NPALE = 7;
 // prettier-ignore
 const DYE = [250, 190, 60, 214, 82, 70, 60, 92, 176, 164, 106, 60, 112, 182, 100, 236, 128, 158, 70, 162, 172, 132, 70, 152];
 const NDYE = 8;
-// a light dye to start on after bleach, and four that sit well on each dye
-const FIRST = [0, 4, 5, 6, 1];
+// four dyes that sit well on each dye
 // prettier-ignore
 const FOLLOW = [1, 2, 6, 3, 2, 3, 7, 3, 3, 1, 2, 3, 2, 3, 7, 2, 2, 3, 1, 2, 6, 7, 2, 6, 2, 1, 7, 2, 2, 3, 2, 3];
 const WAX = [255, 222, 150];
@@ -130,6 +129,7 @@ function newState() {
     kind: 0, // the bath: 0 dye, 1 bleach, 2 boiling water
     dye: 0,
     lastDye: -1,
+    firstDye: 0,
     wl: 0, // the bath's surface, rows from the bottom
     depth: 132, // how far up the cloth this bath reaches
     pale: 0, // the colour of the last bleach
@@ -157,7 +157,9 @@ function readKnobs(st, kv) {
 // a new lattice of motifs, half-drop, for the next set of baths
 function newSet(st) {
   st.baths = (st.k2 + 2048) >> 12;
-  const c = 22 + ((st.k4 * 12) >> 12);
+  // the spread knob sets the cell, and each set strays up to a fifth from it
+  const c0 = 22 + ((st.k4 * 12) >> 12);
+  const c = c0 + Math.trunc((c0 * (rndInt(st, 81) - 40)) / 200);
   st.cell = c;
   st.petals = rndInt(st, 2) ? 8 : 4;
   st.turn = rndInt(st, 2) ? 1 : -1;
@@ -405,7 +407,13 @@ function startBath(st) {
     return;
   }
   st.kind = 0;
-  const d = st.lastDye < 0 ? FIRST[rndInt(st, 5)] : FOLLOW[st.lastDye * 4 + rndInt(st, 4)];
+  let d;
+  if (st.lastDye < 0) {
+    // the first dye after bleach is never the one the last set began with
+    d = rndInt(st, NDYE - 1);
+    if (d >= st.firstDye) d++;
+    st.firstDye = d;
+  } else d = FOLLOW[st.lastDye * 4 + rndInt(st, 4)];
   st.dye = d;
   st.lastDye = d;
 }
