@@ -153,9 +153,9 @@ for (let m = 0; m < 4; m++)
 const OX = [0, -2, 2, -3, 3, -2, 2];
 const OY = [0, -3, -3, 0, 0, 3, 3];
 
-// how fast each lamp wanders, in 1/256 of a 2^32 turn per scaled us: 690 s to 1570 s a swing
-const RX = [1600, 1300, 1100, 900, 1430, 770, 1200, 970];
-const RY = [1030, 1500, 830, 1270, 700, 1370, 930, 1170];
+// how fast each lamp wanders, in 1/256 of a 2^32 turn per scaled us: 460 s to 1050 s a swing
+const RX = [2400, 1950, 1650, 1350, 2150, 1150, 1800, 1450];
+const RY = [1550, 2250, 1250, 1900, 1050, 2050, 1400, 1750];
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296);
 // a draw in lo..hi: rndSmall for spans up to 65536, rndBig for spans of microseconds
@@ -390,7 +390,7 @@ function strike(st) {
 function step(st, us) {
   st.t = (st.t + us) >>> 0;
   const d = (us * st.mul) >> 8; // scaled us: the glass's own clock
-  const mv = (d * 210) >> 6; // a swing turns 50 palette steps a second
+  const mv = (us * 210) >> 6; // a swing turns 50 palette steps a second, whatever Shift says
   for (let i = 0; i < L; i++) {
     st.phx[i] = (st.phx[i] + ((RX[i] * d) >> 8)) >>> 0;
     st.phy[i] = (st.phy[i] + ((RY[i] * d) >> 8)) >>> 0;
@@ -408,7 +408,7 @@ function step(st, us) {
   }
   st.fl -= d;
   if (st.fl <= 0) {
-    st.fl += rndBig(30000000, 60000000);
+    st.fl += rndBig(20000000, 45000000);
     const i = rndSmall(0, L);
     const mag = rndSmall(64, 161) << 16;
     st.jr[i] = rnd32() & 1 ? mag : -mag;

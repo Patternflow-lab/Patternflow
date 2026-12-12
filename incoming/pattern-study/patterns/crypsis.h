@@ -78,9 +78,9 @@ static const int32_t AX[4] = {14, 16, 18, 12};
 static const int32_t AY[4] = {18, 20, 22, 17};
 static const int32_t OX[7] = {0, -2, 2, -3, 3, -2, 2};
 static const int32_t OY[7] = {0, -3, -3, 0, 0, 3, 3};
-// how fast each lamp wanders, in 1/256 of a 2^32 turn per scaled us: 690 s to 1570 s a swing
-static const int32_t RX[L] = {1600, 1300, 1100, 900, 1430, 770, 1200, 970};
-static const int32_t RY[L] = {1030, 1500, 830, 1270, 700, 1370, 930, 1170};
+// how fast each lamp wanders, in 1/256 of a 2^32 turn per scaled us: 460 s to 1050 s a swing
+static const int32_t RX[L] = {2400, 1950, 1650, 1350, 2150, 1150, 1800, 1450};
+static const int32_t RY[L] = {1550, 2250, 1250, 1900, 1050, 2050, 1400, 1750};
 
 // the state
 static uint32_t clk = 0;
@@ -328,7 +328,7 @@ static void strike() {
 static void step(int32_t us) {
   clk += (uint32_t)us;
   const int32_t d = (us * mulV) >> 8;  // scaled us: the glass's own clock
-  const int32_t mv = (d * 210) >> 6;   // a swing turns 50 palette steps a second
+  const int32_t mv = (us * 210) >> 6;  // a swing turns 50 palette steps a second, whatever Shift says
   for (int i = 0; i < L; i++) {
     phx[i] += (uint32_t)((RX[i] * d) >> 8);
     phy[i] += (uint32_t)((RY[i] * d) >> 8);
@@ -346,7 +346,7 @@ static void step(int32_t us) {
   }
   fl -= d;
   if (fl <= 0) {
-    fl += rndBig(30000000, 60000000);
+    fl += rndBig(20000000, 45000000);
     const int i = rndSmall(0, L);
     const int32_t mag = rndSmall(64, 161) << 16;
     jr[i] = (rnd32() & 1) ? mag : -mag;
