@@ -1,0 +1,596 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Pattern: Crypsis
+// Author:  patternflow-lab
+// Lineage: natural selection for crypsis, after Kettlewell's peppered moths and Bond and Kamil's virtual moths on a screen (2002), from memory
+// Twin:    incoming/pattern-study/patterns/crypsis.js (the JavaScript is the source of truth)
+//
+// The device's copy of Crypsis, in the form Pattern Lab's C++ export writes:
+// one namespace with NAME, KNOB_LABELS, setup(), update() and draw(). Paste it
+// into Pattern Lab's To hardware and Apply, or build it with
+// firmware/toolchain/port_preset.py and build_module.py into a .pfm.
+//
+// Cost. Everything is integers, and every table is built from integer
+// arithmetic, so this copy and the JavaScript build the same ones and draw
+// esp_random() in the order the JavaScript draws Math.random(). A frame finds
+// the nearest two of eight lamps for each LED from per-column and per-row
+// squared distances, takes one square root from a 1024-entry table, and a
+// second only within three LEDs of a lead line. The patches are stamped from
+// four baked 15 x 15 outlines. The bird's choice reads the glass at seven
+// spots on each patch, a few times a second. The four frame buffers come from
+// PFMem. No libm call runs after setup(), and nothing is allocated after it.
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
+#include "src/core_encoders.h"
+#include "src/core_canvas.h"
+#include "src/core_params.h"
+#include "src/core_math.h"
+#include "src/core_mem.h"
+
+namespace Crypsis {
+const char* NAME = "Crypsis";
+const char* const KNOB_LABELS[4] = {"Eye", "Brood", "Shift", "Flow"};
+constexpr bool ABSOLUTE_READY = true;
+
+constexpr int FRAME_W = 64;
+constexpr int FRAME_H = 128;
+constexpr int W = FRAME_W;
+constexpr int H = FRAME_H;
+constexpr int NPX = W * H;
+constexpr int L = 8;            // lamps behind the glass
+constexpr int MAXP = 96;        // patches at most
+constexpr int32_t DIE = 524288;  // us the bird takes over a patch
+constexpr int32_t GHOST = 262144;  // us the white of a taken patch lasts
+constexpr int GH = 8;           // ghosts at once
+constexpr int MS = 15;          // patch outline size
+
+// knobs, opening where the Lab opens them
+float eyeK = 0.0f;
+float broodK = 2.0f;
+float shiftK = 0.0f;
+float flowK = 0.06f;
+
+static int16_t SIN[1024];    // Q14, 1024 steps a turn
+static uint16_t TSQ[1024];   // floor(16 sqrt(i << 8))
+static int32_t EXP[257];     // 256 * 4^(-(i - 128) / 64)
+static int32_t EXPW[192];    // 256 * 2^(i / 16)
+static int32_t GLOW[641];    // 256 * (0.35 + 0.65 e^(-d / 22 LED)), d in quarter LEDs
+static uint8_t PR[256], PG[256], PB[256];
+static uint16_t MCOV[4 * MS * MS];
+static uint16_t MRIM[4 * MS * MS];
+
+static const uint8_t STOPS[8][3] = {
+    {255, 150, 30},   // amber
+    {255, 80, 60},    // coral
+    {240, 50, 130},   // rose
+    {150, 60, 230},   // violet
+    {60, 80, 255},    // indigo
+    {20, 190, 210},   // teal
+    {40, 220, 110},   // jade
+    {230, 210, 40},   // gold
+};
+static const int32_t AX[4] = {14, 16, 18, 12};
+static const int32_t AY[4] = {18, 20, 22, 17};
+static const int32_t OX[7] = {0, -2, 2, -3, 3, -2, 2};
+static const int32_t OY[7] = {0, -3, -3, 0, 0, 3, 3};
+// how fast each lamp wanders, in 1/256 of a 2^32 turn per scaled us: 690 s to 1570 s a swing
+static const int32_t RX[L] = {1600, 1300, 1100, 900, 1430, 770, 1200, 970};
+static const int32_t RY[L] = {1030, 1500, 830, 1270, 700, 1370, 930, 1170};
+
+// the state
+static uint32_t clk = 0;
+static uint32_t phx[L], phy[L], hue[L];
+static int32_t hv[L], jr[L];
+static int32_t fl = 0, sk = 0, nP = 0;
+static int32_t pxA[MAXP], pyA[MAXP], prA[MAXP], pgA[MAXP], pbA[MAXP], pmA[MAXP], ageA[MAXP], dieA[MAXP];
+static int32_t gx[GH], gy[GH], gm[GH], gt[GH];
+static int32_t gi = 0;
+static bool warm = false;
+static bool ready = false;
+static int32_t gainV = 4096, nTV = 42, mulV = 256, flowV = 246;
+
+// the frame's scratch
+static int32_t DX2[L * W];
+static int32_t DY2[L];
+static int32_t WT[MAXP];
+static int32_t LX[L], LY[L], CR[L], CG[L], CB[L];
+
+static uint8_t* RB = nullptr;  // from PFMem: the colours, and the light the glass lets through
+static uint8_t* GB = nullptr;
+static uint8_t* BB = nullptr;
+static uint8_t* LB = nullptr;
+
+static int32_t isqrt(uint32_t v) {
+  if (v == 0) return 0;
+  uint32_t r = 0;
+  uint32_t b = 1u << ((31 - __builtin_clz(v)) & ~1);
+  while (b != 0) {
+    if (v >= r + b) {
+      v -= r + b;
+      r = (r >> 1) + b;
+    } else
+      r >>= 1;
+    b >>= 2;
+  }
+  return (int32_t)r;
+}
+
+static inline int32_t rsqrt(uint32_t v) {
+  if (v < 1024) return TSQ[v] >> 4;
+  const int sh = ((31 - __builtin_clz(v) - 8) >> 1) << 1;
+  return ((int32_t)TSQ[v >> sh] << (sh >> 1)) >> 4;
+}
+
+static inline uint32_t rnd32() { return esp_random(); }
+// a draw in lo..hi: rndSmall for spans up to 65536, rndBig for spans of microseconds
+static inline int32_t rndSmall(int32_t lo, int32_t hi) {
+  return lo + (int32_t)(((rnd32() >> 16) * (uint32_t)(hi - lo)) >> 16);
+}
+static inline int32_t rndBig(int32_t lo, int32_t hi) {
+  return lo + (int32_t)(((rnd32() >> 16) * ((uint32_t)(hi - lo) >> 12)) >> 4);
+}
+
+static void newState() {
+  clk = 0;
+  for (int i = 0; i < L; i++) {
+    phx[i] = rnd32();
+    phy[i] = rnd32();
+    hue[i] = ((uint32_t)i << 29) + (rnd32() >> 3);
+    const int32_t v = rndSmall(500, 1500);
+    hv[i] = (rnd32() & 1) ? v : -v;
+    jr[i] = 0;
+  }
+  for (int k = 0; k < GH; k++) gt[k] = GHOST;
+  gi = 0;
+  fl = rndBig(5000000, 20000000);
+  sk = 0;
+  nP = 0;
+}
+
+static void lamps() {
+  for (int i = 0; i < L; i++) {
+    LX[i] = 512 + ((416 * (int32_t)SIN[phx[i] >> 22]) >> 14);
+    LY[i] = 1024 + ((928 * (int32_t)SIN[phy[i] >> 22]) >> 14);
+    const int c = hue[i] >> 24;
+    CR[i] = PR[c];
+    CG[i] = PG[c];
+    CB[i] = PB[c];
+  }
+}
+
+// the light at an LED from its nearest and second nearest lamp (squared distances, 1/256 LED^2):
+// brightest by the lamp, and dark along the lead between two panes
+static inline int32_t glowOf(int32_t b1, int32_t b2) {
+  const int32_t d1 = rsqrt((uint32_t)b1);
+  int32_t j = d1 >> 2;
+  if (j > 640) j = 640;
+  const int32_t e = d1 + 48;
+  int32_t s = 256;
+  if (b2 < e * e) {
+    s = ((rsqrt((uint32_t)b2) - d1) * 21845) >> 12;
+    if (s < 0)
+      s = 0;
+    else if (s > 256)
+      s = 256;
+  }
+  return (GLOW[j] * (64 + ((192 * s) >> 8))) >> 8;
+}
+
+static int GI = 0;  // the pane groundAt() found
+static int32_t groundAt(int32_t x, int32_t y) {
+  const int32_t qx = x * 16 + 8;
+  const int32_t qy = y * 16 + 8;
+  int32_t b1 = 1 << 30, b2 = 1 << 30;
+  int i1 = 0;
+  for (int i = 0; i < L; i++) {
+    const int32_t dx = qx - LX[i];
+    const int32_t dy = qy - LY[i];
+    const int32_t d = dx * dx + dy * dy;
+    if (d < b1) {
+      b2 = b1;
+      b1 = d;
+      i1 = i;
+    } else if (d < b2)
+      b2 = d;
+  }
+  GI = i1;
+  return glowOf(b1, b2);
+}
+
+// how much patch i stands out from the glass around it, 0..765
+static int32_t conspicuous(int i) {
+  int32_t s = 0;
+  for (int k = 0; k < 7; k++) {
+    int32_t x = pxA[i] + OX[k];
+    int32_t y = pyA[i] + OY[k];
+    if (x < 0)
+      x = 0;
+    else if (x >= W)
+      x = W - 1;
+    if (y < 0)
+      y = 0;
+    else if (y >= H)
+      y = H - 1;
+    const int32_t gl = groundAt(x, y);
+    const int32_t dr = prA[i] - CR[GI];
+    const int32_t dg = pgA[i] - CG[GI];
+    const int32_t db = pbA[i] - CB[GI];
+    s += (gl * ((dr < 0 ? -dr : dr) + (dg < 0 ? -dg : dg) + (db < 0 ? -db : db))) >> 8;
+  }
+  return (s * 37) >> 8;
+}
+
+// a newborn in slot i: the emptiest of three spots, and a parent near it (or anywhere, by Flow)
+static void respawn(int i) {
+  int32_t bx = 0, by = 0, bd = -1;
+  for (int c = 0; c < 3; c++) {
+    const int32_t x = rndSmall(4, W - 4);
+    const int32_t y = rndSmall(5, H - 5);
+    int32_t d = 1 << 30;
+    for (int j = 0; j < nP; j++) {
+      if (j == i) continue;
+      const int32_t dx = pxA[j] - x;
+      const int32_t dy = pyA[j] - y;
+      const int32_t e = dx * dx + dy * dy;
+      if (e < d) d = e;
+    }
+    if (d > bd) {
+      bd = d;
+      bx = x;
+      by = y;
+    }
+  }
+  pxA[i] = bx;
+  pyA[i] = by;
+  pmA[i] = rndSmall(0, 4);
+  ageA[i] = 0;
+  dieA[i] = 0;
+  int p = -1;
+  const int32_t others = i < nP ? nP - 1 : nP;
+  if (others > 0) {
+    if ((int32_t)(rnd32() >> 20) < flowV) {
+      p = rndSmall(0, others);
+      if (i < nP && p >= i) p++;
+    } else {
+      int32_t d = 1 << 30;
+      for (int j = 0; j < nP; j++) {
+        if (j == i || dieA[j] > 0) continue;
+        const int32_t dx = pxA[j] - bx;
+        const int32_t dy = pyA[j] - by;
+        const int32_t e = dx * dx + dy * dy;
+        if (e < d) {
+          d = e;
+          p = j;
+        }
+      }
+    }
+  }
+  if (p < 0) {
+    const uint32_t v = rnd32();
+    prA[i] = v & 255;
+    pgA[i] = (v >> 8) & 255;
+    pbA[i] = (v >> 16) & 255;
+    return;
+  }
+  if ((rnd32() & 15) == 0) {
+    // now and then a leap to one of the glass colours
+    const int c = rndSmall(0, 256);
+    prA[i] = PR[c];
+    pgA[i] = PG[c];
+    pbA[i] = PB[c];
+    return;
+  }
+  const int32_t r = prA[p] + rndSmall(-32, 33);
+  const int32_t g = pgA[p] + rndSmall(-32, 33);
+  const int32_t b = pbA[p] + rndSmall(-32, 33);
+  prA[i] = r < 0 ? 0 : r > 255 ? 255 : r;
+  pgA[i] = g < 0 ? 0 : g > 255 ? 255 : g;
+  pbA[i] = b < 0 ? 0 : b > 255 ? 255 : b;
+}
+
+// the bird picks a patch, the ones that stand out far more likely than the ones that match
+static void strike() {
+  lamps();
+  int32_t tot = 0;
+  for (int i = 0; i < nP; i++) {
+    int32_t w = 0;
+    if (dieA[i] == 0 && ageA[i] >= 1000000) {
+      int32_t e = (conspicuous(i) * gainV) >> 12;
+      if (e > 191) e = 191;
+      w = EXPW[e];
+    }
+    WT[i] = w;
+    tot += w;
+  }
+  if (tot == 0) return;
+  int32_t r = (int32_t)(rnd32() % (uint32_t)tot);
+  int i = 0;
+  while (i < nP - 1 && r >= WT[i]) {
+    r -= WT[i];
+    i++;
+  }
+  dieA[i] = DIE;
+}
+
+static void step(int32_t us) {
+  clk += (uint32_t)us;
+  const int32_t d = (us * mulV) >> 8;  // scaled us: the glass's own clock
+  const int32_t mv = (d * 210) >> 6;   // a swing turns 50 palette steps a second
+  for (int i = 0; i < L; i++) {
+    phx[i] += (uint32_t)((RX[i] * d) >> 8);
+    phy[i] += (uint32_t)((RY[i] * d) >> 8);
+    hue[i] += (uint32_t)((hv[i] * d) >> 8);
+    const int32_t j = jr[i];
+    if (j > 0) {
+      const int32_t s = j < mv ? j : mv;
+      jr[i] = j - s;
+      hue[i] += (uint32_t)(s << 8);
+    } else if (j < 0) {
+      const int32_t s = -j < mv ? -j : mv;
+      jr[i] = j + s;
+      hue[i] -= (uint32_t)(s << 8);
+    }
+  }
+  fl -= d;
+  if (fl <= 0) {
+    fl += rndBig(30000000, 60000000);
+    const int i = rndSmall(0, L);
+    const int32_t mag = rndSmall(64, 161) << 16;
+    jr[i] = (rnd32() & 1) ? mag : -mag;
+  }
+  for (int k = 0; k < GH; k++)
+    if (gt[k] < GHOST) gt[k] += us;
+  for (int i = 0; i < nP; i++) {
+    if (ageA[i] < (1 << 30)) ageA[i] += us;
+    if (dieA[i] > 0) {
+      dieA[i] -= us;
+      if (dieA[i] <= 0) {
+        const int g = gi;
+        gi = (g + 1) & (GH - 1);
+        gx[g] = pxA[i];
+        gy[g] = pyA[i];
+        gm[g] = pmA[i];
+        gt[g] = 0;
+        respawn(i);
+      }
+    }
+  }
+  while (nP > nTV) nP--;
+  while (nP < nTV) {
+    const int i = nP;
+    respawn(i);
+    nP++;
+  }
+  sk -= us;
+  if (sk <= 0) {
+    sk += 16800000 / nP;
+    strike();
+  }
+}
+
+void setup() {
+  if (!RB) RB = (uint8_t*)PFMem::alloc((size_t)NPX * 4);
+  if (RB) {
+    GB = RB + NPX;
+    BB = GB + NPX;
+    LB = BB + NPX;
+  }
+  {
+    // sine in Q14 from a Taylor series in Q24 integers, the same steps as the JavaScript
+    const int64_t ONE = 16777216;
+    for (int i = 0; i <= 256; i++) {
+      const int64_t x = ((int64_t)i * 26353590) / 256;  // pi/2 in Q24 is 26353590
+      const int64_t x2 = (x * x) / ONE;
+      int64_t t = ONE - x2 / 72;
+      t = ONE - ((x2 * t) / ONE) / 42;
+      t = ONE - ((x2 * t) / ONE) / 20;
+      t = ONE - ((x2 * t) / ONE) / 6;
+      SIN[i] = (int16_t)((((x * t) / ONE) + 512) / 1024);
+    }
+    for (int j = 1; j <= 256; j++) SIN[256 + j] = SIN[256 - j];
+    for (int j = 1; j < 512; j++) SIN[512 + j] = (int16_t)(-SIN[j]);
+  }
+  for (int i = 0; i < 1024; i++) TSQ[i] = (uint16_t)isqrt((uint32_t)i << 8);
+  {
+    uint64_t up = 1ull << 24, dn = 1ull << 24;
+    EXP[128] = 256;
+    for (int i = 1; i <= 128; i++) {
+      up = (up * 67001ull) / 65536ull;  // times 4^(1/64) = 1.02190
+      dn = (dn * 65536ull) / 67001ull;
+      EXP[128 - i] = (int32_t)(up >> 16);
+      EXP[128 + i] = (int32_t)(dn >> 16);
+    }
+  }
+  {
+    int32_t base[16];
+    int64_t v = 256 * 65536;
+    for (int j = 0; j < 16; j++) {
+      base[j] = (int32_t)(v / 65536);
+      v = (v * 68438) / 65536;  // times 2^(1/16) = 1.04427
+    }
+    for (int i = 0; i < 192; i++) EXPW[i] = base[i & 15] << (i >> 4);
+  }
+  {
+    int64_t v = 16777216;
+    for (int j = 0; j <= 640; j++) {
+      GLOW[j] = 90 + (int32_t)((((v >> 8) * 166) >> 16));
+      v = (v * 16587645) / 16777216;  // times e^(-1/88)
+    }
+  }
+  for (int i = 0; i < 256; i++) {
+    const uint8_t* a = STOPS[i >> 5];
+    const uint8_t* b = STOPS[((i >> 5) + 1) & 7];
+    const int32_t f = i & 31;
+    PR[i] = (uint8_t)(a[0] + ((((int32_t)b[0] - a[0]) * f) >> 5));
+    PG[i] = (uint8_t)(a[1] + ((((int32_t)b[1] - a[1]) * f) >> 5));
+    PB[i] = (uint8_t)(a[2] + ((((int32_t)b[2] - a[2]) * f) >> 5));
+  }
+  for (int m = 0; m < 4; m++)
+    for (int v = -7; v <= 7; v++)
+      for (int u = -7; u <= 7; u++) {
+        const int32_t e = (u * u * 4096) / (AX[m] * AX[m]) + (v * v * 4096) / (AY[m] * AY[m]);
+        int32_t c = (256 - e) * 3;
+        if (c < 0) c = 0;
+        if (c > 256) c = 256;
+        int32_t r = e < 120 ? 0 : ((e - 120) * 15) >> 3;
+        if (r > 256) r = 256;
+        const int k = m * MS * MS + (v + 7) * MS + (u + 7);
+        MCOV[k] = (uint16_t)c;
+        MRIM[k] = (uint16_t)r;
+      }
+  eyeK = 0.0f;
+  broodK = 2.0f;
+  shiftK = 0.0f;
+  flowK = 0.06f;
+  warm = false;
+  newState();
+  ready = true;
+}
+
+void update(float dt, const InputFrame& input) {
+  PFParams::apply(input, 0, &eyeK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 1, &broodK, 0.0f, 4.0f, 4.0f / 48.0f);
+  PFParams::apply(input, 2, &shiftK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 3, &flowK, 0.0f, 1.0f, 1.0f / 48.0f);
+  if (!ready) return;
+  int32_t k1 = PFMath::ifloor(eyeK * 4096.0f);
+  int32_t k2 = PFMath::ifloor(broodK * 4096.0f);
+  int32_t k3 = PFMath::ifloor(shiftK * 4096.0f);
+  int32_t k4 = PFMath::ifloor(flowK * 4096.0f);
+  k1 = k1 < -4096 ? -4096 : k1 > 4096 ? 4096 : k1;
+  k2 = k2 < 0 ? 0 : k2 > 16384 ? 16384 : k2;
+  k3 = k3 < -4096 ? -4096 : k3 > 4096 ? 4096 : k3;
+  k4 = k4 < 0 ? 0 : k4 > 4096 ? 4096 : k4;
+  gainV = 4096 + k1;
+  nTV = k2 <= 8192 ? 12 + ((k2 * 15) >> 12) : 42 + (((k2 - 8192) * 27) >> 12);
+  mulV = EXP[128 - (k3 >> 6)];
+  flowV = k4;
+  int32_t us = (int32_t)(dt * 1000000.0f + 0.5f);
+  if (us > 50000) us = 50000;
+  if (!warm) {
+    warm = true;
+    for (int k = 0; k < 4800; k++) step(50000);
+    for (int k = 0; k < GH; k++) gt[k] = GHOST;
+  }
+  step(us);
+}
+
+void draw() {
+  PFCanvas::setFrame(FRAME_W, FRAME_H);
+  if (!RB || !warm) {
+    PFCanvas::present();
+    return;
+  }
+  lamps();
+  for (int i = 0; i < L; i++)
+    for (int x = 0; x < W; x++) {
+      const int32_t dx = x * 16 + 8 - LX[i];
+      DX2[i * W + x] = dx * dx;
+    }
+  // the glass
+  for (int y = 0; y < H; y++) {
+    for (int i = 0; i < L; i++) {
+      const int32_t dy = y * 16 + 8 - LY[i];
+      DY2[i] = dy * dy;
+    }
+    for (int x = 0; x < W; x++) {
+      int32_t b1 = 1 << 30, b2 = 1 << 30;
+      int i1 = 0;
+      for (int i = 0; i < L; i++) {
+        const int32_t d = DX2[i * W + x] + DY2[i];
+        if (d < b1) {
+          b2 = b1;
+          b1 = d;
+          i1 = i;
+        } else if (d < b2)
+          b2 = d;
+      }
+      const int32_t gl = glowOf(b1, b2);
+      const int p = y * W + x;
+      LB[p] = (uint8_t)(gl > 255 ? 255 : gl);
+      RB[p] = (uint8_t)((CR[i1] * gl) >> 8);
+      GB[p] = (uint8_t)((CG[i1] * gl) >> 8);
+      BB[p] = (uint8_t)((CB[i1] * gl) >> 8);
+    }
+  }
+  // the patches, their pigment lit by the same glass, a little darker at the rim
+  for (int i = 0; i < nP; i++) {
+    const int32_t fade = (ageA[i] >> 12) > 256 ? 256 : (ageA[i] >> 12);
+    const int32_t cx = pxA[i], cy = pyA[i];
+    const int mo = pmA[i] * MS * MS;
+    for (int v = -7; v <= 7; v++) {
+      const int32_t y = cy + v;
+      if (y < 0 || y >= H) continue;
+      for (int u = -7; u <= 7; u++) {
+        const int32_t x = cx + u;
+        if (x < 0 || x >= W) continue;
+        const int k = mo + (v + 7) * MS + (u + 7);
+        const int32_t cov = ((int32_t)MCOV[k] * fade) >> 8;
+        if (cov == 0) continue;
+        const int p = y * W + x;
+        const int32_t gl = ((int32_t)LB[p] * (256 - (((int32_t)MRIM[k] * 115) >> 8))) >> 8;
+        const int32_t sr = (prA[i] * gl) >> 8;
+        const int32_t sg = (pgA[i] * gl) >> 8;
+        const int32_t sb = (pbA[i] * gl) >> 8;
+        RB[p] = (uint8_t)(RB[p] + (((sr - RB[p]) * cov) >> 8));
+        GB[p] = (uint8_t)(GB[p] + (((sg - GB[p]) * cov) >> 8));
+        BB[p] = (uint8_t)(BB[p] + (((sb - BB[p]) * cov) >> 8));
+      }
+    }
+  }
+  // the bird's eye closing on a patch
+  for (int i = 0; i < nP; i++) {
+    if (dieA[i] <= 0) continue;
+    const int32_t q = dieA[i] >> 12;  // 128 .. 0
+    const int32_t rr = 48 + ((q * 7) >> 3);
+    const int32_t br = 160 + (((128 - q) * 3) >> 2);
+    const int32_t cx = pxA[i], cy = pyA[i];
+    for (int v = -11; v <= 11; v++) {
+      const int32_t y = cy + v;
+      if (y < 0 || y >= H) continue;
+      for (int u = -11; u <= 11; u++) {
+        const int32_t x = cx + u;
+        if (x < 0 || x >= W) continue;
+        const int32_t dd = rsqrt((uint32_t)(u * u * 256 + v * v * 256));
+        int32_t e = dd - rr;
+        if (e < 0) e = -e;
+        if (e >= 24) continue;
+        const int32_t a = (((24 - e) * br) * 2731) >> 16;
+        const int p = y * W + x;
+        RB[p] = (uint8_t)(RB[p] + (((255 - RB[p]) * a) >> 8));
+        GB[p] = (uint8_t)(GB[p] + (((250 - GB[p]) * a) >> 8));
+        BB[p] = (uint8_t)(BB[p] + (((235 - BB[p]) * a) >> 8));
+      }
+    }
+  }
+  // what is left of a patch just taken: a white shape that fades
+  for (int g = 0; g < GH; g++) {
+    if (gt[g] >= GHOST) continue;
+    const int32_t a = 256 - (gt[g] >> 10);
+    const int32_t cx = gx[g], cy = gy[g];
+    const int mo = gm[g] * MS * MS;
+    for (int v = -7; v <= 7; v++) {
+      const int32_t y = cy + v;
+      if (y < 0 || y >= H) continue;
+      for (int u = -7; u <= 7; u++) {
+        const int32_t x = cx + u;
+        if (x < 0 || x >= W) continue;
+        const int32_t c = ((int32_t)MCOV[mo + (v + 7) * MS + (u + 7)] * a) >> 8;
+        if (c == 0) continue;
+        const int p = y * W + x;
+        RB[p] = (uint8_t)(RB[p] + (((255 - RB[p]) * c) >> 8));
+        GB[p] = (uint8_t)(GB[p] + (((250 - GB[p]) * c) >> 8));
+        BB[p] = (uint8_t)(BB[p] + (((235 - BB[p]) * c) >> 8));
+      }
+    }
+  }
+  for (int y = 0; y < H; y++)
+    for (int x = 0; x < W; x++) {
+      const int p = y * W + x;
+      PFCanvas::setPixel(x, y, RB[p], GB[p], BB[p]);
+    }
+  PFCanvas::present();
+}
+}  // namespace Crypsis
