@@ -63,6 +63,9 @@ static const uint8_t RM[48] = {0, 0, 0, 0, 0, 0, 168, 98, 75, 68, 109, 152, 169,
 static const uint8_t TA[48] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 85, 85, 85, 85, 85, 85, 255, 255, 255, 255, 255, 255, 42, 42, 42, 42, 42, 42, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 static const uint8_t TM[48] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 63, 63, 63, 63, 63, 63, 239, 239, 239, 239, 239, 239, 23, 23, 23, 23, 23, 23, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 static const int32_t THREAD[3] = {236, 228, 214};  // the lifeline's cotton
+// a live loop of the row below, hanging on the needle until it is knitted, 5 rows of 6
+static const uint8_t LA[30] = {40, 200, 255, 255, 200, 40, 120, 255, 120, 120, 255, 120, 60, 255, 30, 30, 255, 60, 40, 255, 0, 0, 255, 40, 60, 255, 20, 20, 255, 60};
+static const uint8_t LM[30] = {20, 150, 230, 230, 150, 20, 60, 190, 70, 70, 190, 60, 30, 170, 15, 15, 170, 30, 20, 160, 0, 0, 160, 20, 30, 170, 10, 10, 170, 30};
 
 // skeins: a dark, a middle, a light and an accent, in that order along the repeat, evened so that
 // each averages about the same brightness on the cloth
@@ -414,6 +417,7 @@ static void fabricRow(int32_t zi) {
   const int uslot = (int)((k + 1) % RING);
   const bool lifeRow = has && life[slot];
   const bool needle = k == kact;
+  const int dslot = (int)((k + RING - 1) % RING);
   const int ov = v * SW;
   const int ou = (v + RH) * SW;
   // stitch by stitch: what a stitch is and its colours once, then its six LEDs
@@ -428,7 +432,18 @@ static void fabricRow(int32_t zi) {
     if (has) {
       const int i = slot * N + w;
       const uint8_t t = typ[i];
-      if (t & KNITTED) {
+      if (needle && !(t & KNITTED)) {
+        // not knitted yet: the loop of the stitch below still on the needle
+        const int i3 = dslot * N + w;
+        if ((typ[i3] & (KNITTED | DROPPED)) == KNITTED) {
+          own = true;
+          A = LA;
+          M = LM;
+          cr = col[i3 * 3];
+          cg = col[i3 * 3 + 1];
+          cb = col[i3 * 3 + 2];
+        }
+      } else if (t & KNITTED) {
         own = true;
         cr = col[i * 3];
         cg = col[i * 3 + 1];

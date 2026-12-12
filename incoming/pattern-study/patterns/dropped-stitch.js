@@ -43,6 +43,9 @@ const RM = [0, 0, 0, 0, 0, 0, 168, 98, 75, 68, 109, 152, 169, 221, 217, 221, 210
 const TA = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 85, 85, 85, 85, 85, 85, 255, 255, 255, 255, 255, 255, 42, 42, 42, 42, 42, 42, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 const TM = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 63, 63, 63, 63, 63, 63, 239, 239, 239, 239, 239, 239, 23, 23, 23, 23, 23, 23, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 const THREAD = [236, 228, 214]; // the lifeline's cotton
+// a live loop of the row below, hanging on the needle until it is knitted, 5 rows of 6
+const LA = [40, 200, 255, 255, 200, 40, 120, 255, 120, 120, 255, 120, 60, 255, 30, 30, 255, 60, 40, 255, 0, 0, 255, 40, 60, 255, 20, 20, 255, 60];
+const LM = [20, 150, 230, 230, 150, 20, 60, 190, 70, 70, 190, 60, 30, 170, 15, 15, 170, 30, 20, 160, 0, 0, 160, 20, 30, 170, 10, 10, 170, 30];
 
 // skeins: four dyes each, evened so that each averages about the same brightness on the cloth
 const CWAYS = 7;
@@ -390,6 +393,7 @@ function fabricRow(st, zi) {
   const uslot = (k + 1) % RING;
   const life = has && st.life[slot];
   const needle = k === st.kact;
+  const dslot = (k + RING - 1) % RING;
   const ov = v * SW;
   const ou = (v + RH) * SW;
   // stitch by stitch: what a stitch is and its colours once, then its six LEDs
@@ -409,7 +413,18 @@ function fabricRow(st, zi) {
     if (has) {
       const i = slot * N + w;
       const t = st.typ[i];
-      if (t & KNITTED) {
+      if (needle && !(t & KNITTED)) {
+        // not knitted yet: the loop of the stitch below still on the needle
+        const i3 = dslot * N + w;
+        if ((st.typ[i3] & (KNITTED | DROPPED)) === KNITTED) {
+          own = true;
+          A = LA;
+          M = LM;
+          cr = st.col[i3 * 3];
+          cg = st.col[i3 * 3 + 1];
+          cb = st.col[i3 * 3 + 2];
+        }
+      } else if (t & KNITTED) {
         own = true;
         cr = st.col[i * 3];
         cg = st.col[i * 3 + 1];
