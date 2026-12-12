@@ -413,14 +413,14 @@ const QUESTIONS: Question[] = [
     a: (
       <>
         <p>
-          Yes, and it makes a good first hardware project. You buy the parts, print the case and
-          solder the board yourself. Every joint is big and through-hole, and the board was kept that
-          simple on purpose, so someone soldering for the first time can finish it.
+          Yes. You buy the parts, print the case and solder the board yourself. Every joint is big and
+          through-hole, and the board was kept that simple on purpose, so someone soldering for the
+          first time can finish it.
         </p>
         <p>
-          Enerjoy&rsquo;s black one and mbchars&rsquo;s orange one were the first things they ever
-          soldered. In Switzerland two kids built one each on a rainy day, and they play Tetris and
-          Pong on theirs.
+          Several people made it their first hardware project and said it was fun. Enerjoy&rsquo;s
+          black one and mbchars&rsquo;s orange one were the first things they ever soldered. In
+          Switzerland two kids built one each on a rainy day, and they play Tetris and Pong on theirs.
         </p>
       </>
     ),
