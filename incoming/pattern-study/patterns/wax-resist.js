@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Wax Resist
 // Family:  batik
-// Idea:    Wax laid on a cloth keeps the colour the cloth has at that moment, so a hand stamps small wax motifs on a lattice, dips the cloth, stamps the same motifs a size larger and dips again, and every motif comes out as rings of the colours the cloth wore bath by bath, its core the oldest; the wax cracks as the cloth is handled and every crack drinks the later baths as a dark vein, and when the cloth grows dark a bleach bath pales everything the wax does not cover.
+// Idea:    Wax laid on a cloth keeps the colour the cloth has at that moment, so a hand stamps wax motifs on a lattice, brushes bleach over one side of the cloth, stamps the same motifs a size larger, dyes, and again, and every motif comes out as rings of the colours the cloth wore bath by bath, its core the oldest; the wax cracks as the cloth is handled and every crack drinks the later baths as a dark vein, and when the wax is boiled off the next set of motifs is stamped on the cloth the last set left.
 // Author:  patternflow-lab
 // Date:    2026-12-12
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,8 +11,8 @@
 // @matrix 64x128
 // @knobs Motif=-1..1, Baths=2..5, Crackle=-1..1, Spread=-1..1
 //
-// Knob 1: Motif. The shape of the wax stamp: at -1 a round dot, so the cloth fills with rings of colour; at 0 a four- or eight-petal flower; at 1 a diamond, so the rings turn square and meet corner to corner.
-// Knob 2: Baths. How many baths the cloth goes through between boilings, and so how many rings a motif carries: two baths give a core and one ring around it, five give a core and four.
+// Knob 1: Motif. The shape of the wax stamp: at -1 a dot whose later rings are rings of small wax dots; at 0 a four- or eight-petal flower; at 1 a diamond, and the last wax of a set also draws bands along the lattice's diagonals, joining the diamonds.
+// Knob 2: Baths. How many dye baths a set of motifs goes through before the wax is boiled off: at 2 a motif is a core of the old cloth, a pale ring the bleach left and one ring of dye; at 5 it carries four rings of dye.
 // Knob 3: Crackle. How hard the cloth is handled before each bath: at -1 the wax stays whole and the rings have clean edges; at 0 a few cracks run through the wax; at 1 the wax is shattered and dark veins cross every motif.
 // Knob 4: Spread. How far apart the motifs sit: at -1 a close lattice of small motifs, at 1 a few large ones with a wide ground between them.
 
@@ -28,6 +28,7 @@ const UP = 70; // steps the bath rises
 const TOP = 16;
 const DOWN = 56;
 const DRY = 24;
+const DEPTH = H + 4; // how high the bath's surface rises
 const HOLD = 420; // steps the boiled cloth hangs
 
 // the cloth before any dye
@@ -104,7 +105,7 @@ function newState() {
     cell: 22,
     petals: 4,
     turn: 1,
-    // a large field waxed whole at one level of the set: none, a diagonal half, a band, a medallion, a frame
+    // the set's field, which the bleach divides: a diagonal half, a band, a medallion or a frame
     ft: 1,
     flip: 0,
     ox: 0,
@@ -126,12 +127,11 @@ function newState() {
     pt: 0,
     level: 0, // which wax of the set, 1 to baths
     stamped: 0,
-    kind: 0, // the bath: 0 dye, 1 bleach, 2 boiling water
+    kind: 0, // 0 a dye bath, 1 the bleach brush, 2 boiling water
     dye: 0,
     lastDye: -1,
     firstDye: 0,
     wl: 0, // the bath's surface, rows from the bottom
-    depth: 132, // how far up the cloth this bath reaches
     pale: 0, // the colour of the last bleach
     applied: 0, // rows the bath has reached
     lp1: 0,
@@ -369,7 +369,6 @@ function startBath(st) {
   st.pt = 0;
   st.wl = 0;
   st.applied = 0;
-  st.depth = H + 4;
   if (st.level > st.baths + 1) {
     st.kind = 2;
     return;
@@ -479,9 +478,9 @@ function step(st) {
   } else if (st.phase === PH_BATH) {
     const t = st.pt;
     let wl;
-    if (t <= UP) wl = (EASE[Math.floor((t * 4096) / UP)] * st.depth) >> 12;
-    else if (t <= UP + TOP) wl = st.depth;
-    else if (t <= UP + TOP + DOWN) wl = ((4096 - EASE[Math.floor(((t - UP - TOP) * 4096) / DOWN)]) * st.depth) >> 12;
+    if (t <= UP) wl = (EASE[Math.floor((t * 4096) / UP)] * DEPTH) >> 12;
+    else if (t <= UP + TOP) wl = DEPTH;
+    else if (t <= UP + TOP + DOWN) wl = ((4096 - EASE[Math.floor(((t - UP - TOP) * 4096) / DOWN)]) * DEPTH) >> 12;
     else wl = 0;
     // rows the falling bath leaves are wet
     if (wl < st.wl) for (let r = wl; r < st.wl; r++) if (r < H) st.wet[H - 1 - r] = 255;
@@ -568,10 +567,6 @@ function render(st) {
       br = (BASE[0] * DYE[d]) >> 8;
       bg = (BASE[1] * DYE[d + 1]) >> 8;
       bb = (BASE[2] * DYE[d + 2]) >> 8;
-    } else if (st.kind === 1) {
-      br = PALE[st.pale * 3];
-      bg = PALE[st.pale * 3 + 1];
-      bb = PALE[st.pale * 3 + 2];
     } else {
       br = 196;
       bg = 184;
