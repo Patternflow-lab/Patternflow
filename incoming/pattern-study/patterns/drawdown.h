@@ -17,9 +17,12 @@
 // every band's top by the flow at its height, read from a table of 34 rows
 // that is rebuilt only when the hole moves a quarter of an LED or the Outlet
 // knob turns; a point costs two table reads, three multiplies and an upwind
-// difference. Drawing walks each column from the floor up with a pointer
+// difference, and where the flow shears the top is then spread to its
+// neighbours. Drawing walks each column from the floor up with a pointer
 // into its bands, so an LED inside a band costs a grain read and three
-// multiplies, and only the LED a band's top passes through mixes two.
+// multiplies, and only the LED a band's top passes through mixes two. A
+// band top that climbs more than four LEDs a column is read a quarter LED
+// to either side, and only the LEDs between those two reads are lit twice.
 // setup() builds a 1024-step sine, a 1024-step exp(-j/64) and the grain;
 // the grain and the drain table come from PFMem. No libm call runs after
 // setup(), and nothing is allocated after it.

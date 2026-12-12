@@ -13,7 +13,7 @@
 //
 // Knob 1: Repose. The steepest slope the sand holds before it slides, flat terraces at -1 and steep peaks at 1, so every band is a long low wave or a row of sharp chevrons.
 // Knob 2: Spouts. How many streams pour at once, each in its own lane, from one tall cone to four small hills side by side.
-// Knob 3: Outlet. How wide the drain draws, a narrow chimney that pulls the middle of every band into a deep thin V at -1 and a broad bowl that lowers the bands almost flat at 1.
+// Knob 3: Outlet. How wide the hole is, a narrow chimney that slowly pulls the middle of every band into a deep thin V at -1 and a broad bowl that lets the sand out more than twice as fast and lowers the bands almost flat at 1.
 // Knob 4: Sway. How the spouts move, standing still for half a minute at 0 so the bands nest as cones, and sweeping their lanes at 1 so the bands lie in waves.
 
 const W = 64;
