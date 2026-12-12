@@ -87,6 +87,15 @@ static int32_t isqrt(uint32_t v) {
   return (int32_t)r;
 }
 
+// a rough square root for the run ends: floor(16 sqrt(i)) for i < 1024, and v cut to its top
+// eight to ten bits above that; the runs carry half an LED of slack so the error never shows
+static uint16_t TSQ[1024];
+static inline int32_t rsqrt(uint32_t v) {
+  if (v < 1024) return TSQ[v] >> 4;
+  const int sh = ((31 - __builtin_clz(v) - 8) >> 1) << 1;
+  return ((int32_t)TSQ[v >> sh] << (sh >> 1)) >> 4;
+}
+
 static inline uint32_t rnd32() { return esp_random(); }
 // a draw in lo..hi: rndSmall for spans up to 65536, rndBig for spans of microseconds (to 4096 us)
 static inline int32_t rndSmall(int32_t lo, int32_t hi) {
@@ -152,10 +161,10 @@ static void endOf(int j, int32_t& ox, int32_t& oy) {
   }
 }
 
-// a spot for piece i, the farthest of three from the pieces before `upto`
+// a spot for piece i, the farthest of five from the pieces before `upto`
 static void place(int i, int upto, int32_t& ox, int32_t& oy) {
   int32_t bx = 0, by = 0, bd = -1;
-  for (int c = 0; c < 3; c++) {
+  for (int c = 0; c < 5; c++) {
     const int32_t x = rndSmall(160, 864);
     const int32_t y = rndSmall(192, 1856);
     int32_t d = 1 << 30;
@@ -250,8 +259,7 @@ static void step(int32_t us) {
   w1 += (uint32_t)us * 91u;  // a 47 s wave
   w2 += (uint32_t)us * 52u;  // an 83 s wave
   const int32_t weather = ((SIN[w1 >> 22] * 18) >> 14) + ((SIN[w2 >> 22] * 12) >> 14);
-  const int32_t wT = (4096 + k3V) >> 1;  // the share of a move that turns, Q12
-  const int32_t wS = 4096 - wT;
+  const int32_t wT = (4096 + k3V) >> 1;  // the chance that a move is a turn rather than a slide, of 4096
   // a gust: the whole set swings half a turn about the centre together
   if ((int32_t)(t - gustT) >= 0) {
     const int32_t dir = (rnd32() & 1) ? 32768 : -32768;
@@ -268,13 +276,14 @@ static void step(int32_t us) {
     const int32_t dur = rndBig(700000, 2200000);
     const uint32_t r = rnd32();
     const int32_t turn = (8000 + (int32_t)(((r >> 16) * 40000u) >> 16)) * ((r & 1) ? 1 : -1);
+    const int32_t pick = (int32_t)(rnd32() >> 20);
     int32_t tx, ty;
     place(i, N, tx, ty);
     stateAt(i, t);
-    const int32_t dx = ((tx - PX) * wS) >> 12;
-    const int32_t dy = ((ty - PY) * wS) >> 12;
-    const int32_t da = (turn * wT) >> 12;
-    pushMove(i, t, dur, da, dx, dy, 0);
+    if (pick < wT)
+      pushMove(i, t, dur, turn, 0, 0, 0);  // a turn about its own centre
+    else
+      pushMove(i, t, dur, turn >> 3, tx - PX, ty - PY, 0);  // a slide all the way to a free spot
     int32_t ri = 128 + (k1V >> 6) + weather;  // 128 is "as long as drawn"
     if (ri < 0) ri = 0;
     if (ri > 256) ri = 256;
@@ -346,8 +355,8 @@ static void stamp(int mask, int32_t x, int32_t y, int32_t a, int32_t len, int32_
     const int32_t dy2 = dy * dy;
     if (dy2 >= rout2) continue;
     // on this row the ring the arc lies in is one run, or two either side of its hole
-    const int32_t ho = isqrt((uint32_t)(rout2 - dy2));
-    const int32_t hi = dy2 < rin2 ? isqrt((uint32_t)(rin2 - dy2)) : -1;
+    const int32_t ho = rsqrt((uint32_t)(rout2 - dy2)) + 8;
+    const int32_t hi = dy2 < rin2 ? rsqrt((uint32_t)(rin2 - dy2)) - 8 : -1;
     run[0] = (ccx - ho - 8) >> 4;
     if (hi < 0) {
       run[1] = ((ccx + ho - 8) >> 4) + 1;
@@ -411,6 +420,7 @@ void setup() {
     GB = RB + W * H;
     BB = GB + W * H;
   }
+  for (int i = 0; i < 1024; i++) TSQ[i] = (uint16_t)isqrt((uint32_t)i << 8);
   {
     // sine in Q14 from a Taylor series in Q24 integers, the same steps as the JavaScript
     const int64_t ONE = 16777216;

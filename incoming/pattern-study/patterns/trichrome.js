@@ -57,6 +57,16 @@ function isqrt(n) {
   return r;
 }
 
+// a rough square root for the run ends: floor(16 sqrt(i)) for i < 1024, and v cut to its top
+// eight to ten bits above that; the runs carry half an LED of slack so the error never shows
+const TSQ = new Uint16Array(1024);
+for (let i = 0; i < 1024; i++) TSQ[i] = isqrt(i << 8);
+function rsqrt(v) {
+  if (v < 1024) return TSQ[v] >> 4;
+  const sh = ((31 - Math.clz32(v) - 8) >> 1) << 1;
+  return (TSQ[v >> sh] << (sh >> 1)) >> 4;
+}
+
 // 256 * 4^(-i/64) for i = -128..128, by integer steps so the twin builds the same table
 const EXP = new Int32Array(257);
 {
@@ -115,12 +125,12 @@ function newState() {
   return st;
 }
 
-// a spot for piece i, the farthest of three from the pieces before `upto`
+// a spot for piece i, the farthest of five from the pieces before `upto`
 function place(st, i, upto) {
   let bx = 0;
   let by = 0;
   let bd = -1;
-  for (let c = 0; c < 3; c++) {
+  for (let c = 0; c < 5; c++) {
     const x = rndSmall(160, 864);
     const y = rndSmall(192, 1856);
     let d = 1 << 30;
@@ -245,8 +255,7 @@ function step(st, us) {
   st.w1 = (st.w1 + Math.imul(us, 91)) >>> 0; // a 47 s wave
   st.w2 = (st.w2 + Math.imul(us, 52)) >>> 0; // an 83 s wave
   const weather = ((SIN[st.w1 >>> 22] * 18) >> 14) + ((SIN[st.w2 >>> 22] * 12) >> 14);
-  const wT = (4096 + st.k3) >> 1; // the share of a move that turns, Q12
-  const wS = 4096 - wT;
+  const wT = (4096 + st.k3) >> 1; // the chance that a move is a turn rather than a slide, of 4096
   // a gust: the whole set swings half a turn about the centre together
   if (((t - st.gust) | 0) >= 0) {
     const dir = rnd32() & 1 ? 32768 : -32768;
@@ -263,12 +272,11 @@ function step(st, us) {
     const dur = rndBig(700000, 2200000);
     const r = rnd32();
     const turn = (8000 + ((r >>> 16) * 40000 >>> 16)) * (r & 1 ? 1 : -1);
+    const pick = rnd32() >>> 20;
     const [tx, ty] = place(st, i, N);
     const s = stateAt(st, i, t);
-    const dx = ((tx - s[0]) * wS) >> 12;
-    const dy = ((ty - s[1]) * wS) >> 12;
-    const da = (turn * wT) >> 12;
-    pushMove(st, i, t, dur, da, dx, dy, 0);
+    if (pick < wT) pushMove(st, i, t, dur, turn, 0, 0, 0); // a turn about its own centre
+    else pushMove(st, i, t, dur, turn >> 3, tx - s[0], ty - s[1], 0); // a slide all the way to a free spot
     let ri = 128 + (st.k1 >> 6) + weather; // 128 is "as long as drawn"
     if (ri < 0) ri = 0;
     if (ri > 256) ri = 256;
@@ -351,8 +359,8 @@ function stamp(mask, x, y, a, len, rad, curl) {
     const dy2 = dy * dy;
     if (dy2 >= rout2) continue;
     // on this row the ring the arc lies in is one run, or two either side of its hole
-    const ho = isqrt(rout2 - dy2);
-    const hi = dy2 < rin2 ? isqrt(rin2 - dy2) : -1;
+    const ho = rsqrt(rout2 - dy2) + 8;
+    const hi = dy2 < rin2 ? rsqrt(rin2 - dy2) - 8 : -1;
     RUN[0] = (ccx - ho - 8) >> 4;
     if (hi < 0) {
       RUN[1] = ((ccx + ho - 8) >> 4) + 1;
