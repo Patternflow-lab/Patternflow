@@ -86,14 +86,6 @@ const SIN = new Int32Array(1024);
   for (let j = 1; j < 512; j++) SIN[512 + j] = -SIN[j];
 }
 
-// the column and the place in the stitch of every LED across the panel
-const WX = new Int32Array(W);
-const UX = new Int32Array(W);
-for (let x = 0; x < W; x++) {
-  WX[x] = Math.floor((x + 1) / SW);
-  UX[x] = (x + 1) % SW;
-}
-
 const rnd32 = () => Math.floor(Math.random() * 4294967296) >>> 0;
 const rndInt = (n) => (((rnd32() >>> 16) * n) >>> 16);
 
@@ -389,40 +381,45 @@ function fabricRow(st, zi) {
   const uslot = (k + 1) % RING;
   const life = has && st.life[slot];
   const needle = k === st.kact;
-  for (let x = 0; x < W; x++) {
-    const w = WX[x];
-    const u = UX[x];
-    let r = 0;
-    let g = 0;
-    let b = 0;
+  const ov = v * SW;
+  const ou = (v + RH) * SW;
+  // stitch by stitch: what a stitch is and its colours once, then its six LEDs
+  for (let w = 0; w < N; w++) {
+    const x0 = w * SW - 1; // the stitches sit one LED left, so the edge cuts one on each side
+    const ua = x0 < 0 ? -x0 : 0;
+    const ub = x0 + SW > W ? W - x0 : SW;
+    let own = false;
+    let A = KA;
+    let M = KM;
+    let cr = 0;
+    let cg = 0;
+    let cb = 0;
+    let br = 0;
+    let bg = 0;
+    let bb = 0;
     if (has) {
       const i = slot * N + w;
       const t = st.typ[i];
       if (t & KNITTED) {
-        let cr = st.col[i * 3];
-        let cg = st.col[i * 3 + 1];
-        let cb = st.col[i * 3 + 2];
-        const o = v * SW + u;
-        let a;
-        let m;
+        own = true;
+        cr = st.col[i * 3];
+        cg = st.col[i * 3 + 1];
+        cb = st.col[i * 3 + 2];
         if (t & DROPPED) {
-          a = RA[o];
-          m = RM[o];
+          A = RA;
+          M = RM;
           if (t & HOT) {
             cr = 255 - (((255 - cr) * 96) >> 8);
             cg = 255 - (((255 - cg) * 96) >> 8);
             cb = 255 - (((255 - cb) * 96) >> 8);
           }
         } else {
-          r = (cr * BACK) >> 8;
-          g = (cg * BACK) >> 8;
-          b = (cb * BACK) >> 8;
+          br = (cr * BACK) >> 8;
+          bg = (cg * BACK) >> 8;
+          bb = (cb * BACK) >> 8;
           if (t & PURL) {
-            a = PA[o];
-            m = PM[o];
-          } else {
-            a = KA[o];
-            m = KM[o];
+            A = PA;
+            M = PM;
           }
           if (needle) {
             // a stitch flashes pale as it comes off the needle's point
@@ -436,9 +433,33 @@ function fabricRow(st, zi) {
             }
           }
         }
-        r = (cr * m + r * (255 - a)) >> 8;
-        g = (cg * m + g * (255 - a)) >> 8;
-        b = (cb * m + b * (255 - a)) >> 8;
+      }
+    }
+    // the tip of the V above, if the stitch above is a plain knit one
+    let tip = false;
+    let tr = 0;
+    let tg = 0;
+    let tb = 0;
+    if (up) {
+      const i2 = uslot * N + w;
+      if ((st.typ[i2] & (KNITTED | PURL | DROPPED)) === KNITTED) {
+        tip = true;
+        tr = st.col[i2 * 3];
+        tg = st.col[i2 * 3 + 1];
+        tb = st.col[i2 * 3 + 2];
+      }
+    }
+    for (let u = ua; u < ub; u++) {
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      if (own) {
+        const o = ov + u;
+        const a = A[o];
+        const m = M[o];
+        r = (cr * m + br * (255 - a)) >> 8;
+        g = (cg * m + bg * (255 - a)) >> 8;
+        b = (cb * m + bb * (255 - a)) >> 8;
         if (life) {
           const ta = TA[o];
           const tm = TM[o];
@@ -447,22 +468,17 @@ function fabricRow(st, zi) {
           b = (THREAD[2] * tm + b * (255 - ta)) >> 8;
         }
       }
-    }
-    if (up) {
-      const i2 = uslot * N + w;
-      const t2 = st.typ[i2];
-      if ((t2 & (KNITTED | PURL | DROPPED)) === KNITTED) {
-        const o2 = (v + RH) * SW + u;
-        const a2 = KA[o2];
-        const m2 = KM[o2];
-        r = (st.col[i2 * 3] * m2 + r * (255 - a2)) >> 8;
-        g = (st.col[i2 * 3 + 1] * m2 + g * (255 - a2)) >> 8;
-        b = (st.col[i2 * 3 + 2] * m2 + b * (255 - a2)) >> 8;
+      if (tip) {
+        const a2 = KA[ou + u];
+        const m2 = KM[ou + u];
+        r = (tr * m2 + r * (255 - a2)) >> 8;
+        g = (tg * m2 + g * (255 - a2)) >> 8;
+        b = (tb * m2 + b * (255 - a2)) >> 8;
       }
+      RR[x0 + u] = r;
+      GG[x0 + u] = g;
+      BB[x0 + u] = b;
     }
-    RR[x] = r;
-    GG[x] = g;
-    BB[x] = b;
   }
 }
 
@@ -486,19 +502,22 @@ export function draw(display, params) {
     const za = zq >> 8;
     const fr = zq & 255;
     fabricRow(st, za);
-    R2.set(RR);
-    G2.set(GG);
-    B2.set(BB);
-    if (fr) fabricRow(st, za + 1);
-    for (let x = 0; x < W; x++) {
-      let r = R2[x];
-      let g = G2[x];
-      let b = B2[x];
-      if (fr) {
-        r = (r * (256 - fr) + RR[x] * fr) >> 8;
-        g = (g * (256 - fr) + GG[x] * fr) >> 8;
-        b = (b * (256 - fr) + BB[x] * fr) >> 8;
+    if (fr) {
+      // while the cloth drops, each LED row lies between two of the cloth's
+      R2.set(RR);
+      G2.set(GG);
+      B2.set(BB);
+      fabricRow(st, za + 1);
+      for (let x = 0; x < W; x++) {
+        RR[x] = (R2[x] * (256 - fr) + RR[x] * fr) >> 8;
+        GG[x] = (G2[x] * (256 - fr) + GG[x] * fr) >> 8;
+        BB[x] = (B2[x] * (256 - fr) + BB[x] * fr) >> 8;
       }
+    }
+    for (let x = 0; x < W; x++) {
+      const r = RR[x];
+      const g = GG[x];
+      const b = BB[x];
       display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
     }
   }

@@ -12,12 +12,13 @@
 // Cost. Everything is integers, so this copy and the JavaScript draw the same
 // LEDs. The cloth is the last 32 rows of 11 stitches, each stitch three bytes
 // of yarn colour and a byte of flags; a stitch is knitted, a run frees one and
-// a hook latches one by a few operations. A frame reads each LED row of the
-// cloth twice, the two cloth rows it falls between while the cloth drops, and
-// each read costs, for every LED, the stitch's own picture from an 8 by 6
-// table of coverage and light, the lifeline's table on its rows, and the tip
-// of the V above, each three multiplies. The tables are written out below; no
-// libm call runs at all, and nothing is allocated.
+// the hook latches one by a few operations. A frame works out each stitch of
+// an LED row once, what it is and its colours, and then gives its six LEDs
+// three multiplies for the stitch's picture from an 8 by 6 table of coverage
+// and light, three more on a lifeline's row and three more where the tip of
+// the V above reaches down. For a fifth of a second after each row the cloth
+// drops, and each LED row is then two of the cloth's mixed. About 6 ms a frame
+// on the board; no libm call runs at all, and nothing is allocated.
 
 #pragma once
 #include <Arduino.h>
@@ -92,7 +93,6 @@ float lifelineK = 0.0f;
 float repeatK = 0.06f;
 
 static int16_t SIN[1024];  // Q14, 1024 steps a turn
-static uint8_t WX[W], UX[W];
 
 static uint8_t col[RING * N * 3];
 static uint8_t typ[RING * N];
@@ -369,10 +369,6 @@ void setup() {
     for (int j = 1; j <= 256; j++) SIN[256 + j] = SIN[256 - j];
     for (int j = 1; j < 512; j++) SIN[512 + j] = (int16_t)(-SIN[j]);
   }
-  for (int x = 0; x < W; x++) {
-    WX[x] = (uint8_t)((x + 1) / SW);
-    UX[x] = (uint8_t)((x + 1) % SW);
-  }
   stitchK = 0.0f;
   snagsK = 2.0f;
   lifelineK = 0.0f;
@@ -406,51 +402,75 @@ static void fabricRow(int32_t zi) {
   const int uslot = (int)((k + 1) % RING);
   const bool lifeRow = has && life[slot];
   const bool needle = k == kact;
-  for (int x = 0; x < W; x++) {
-    const int w = WX[x];
-    const int u = UX[x];
-    int32_t r = 0, g = 0, b = 0;
+  const int ov = v * SW;
+  const int ou = (v + RH) * SW;
+  // stitch by stitch: what a stitch is and its colours once, then its six LEDs
+  for (int w = 0; w < N; w++) {
+    const int x0 = w * SW - 1;  // the stitches sit one LED left, so the edge cuts one on each side
+    const int ua = x0 < 0 ? -x0 : 0;
+    const int ub = x0 + SW > W ? W - x0 : SW;
+    bool own = false;
+    const uint8_t* A = KA;
+    const uint8_t* M = KM;
+    int32_t cr = 0, cg = 0, cb = 0, br = 0, bg = 0, bb = 0;
     if (has) {
       const int i = slot * N + w;
       const uint8_t t = typ[i];
       if (t & KNITTED) {
-        int32_t cr = col[i * 3], cg = col[i * 3 + 1], cb = col[i * 3 + 2];
-        const int o = v * SW + u;
-        int32_t a, m;
+        own = true;
+        cr = col[i * 3];
+        cg = col[i * 3 + 1];
+        cb = col[i * 3 + 2];
         if (t & DROPPED) {
-          a = RA[o];
-          m = RM[o];
+          A = RA;
+          M = RM;
           if (t & HOT) {
             cr = 255 - (((255 - cr) * 96) >> 8);
             cg = 255 - (((255 - cg) * 96) >> 8);
             cb = 255 - (((255 - cb) * 96) >> 8);
           }
         } else {
-          r = (cr * BACK) >> 8;
-          g = (cg * BACK) >> 8;
-          b = (cb * BACK) >> 8;
+          br = (cr * BACK) >> 8;
+          bg = (cg * BACK) >> 8;
+          bb = (cb * BACK) >> 8;
           if (t & PURL) {
-            a = PA[o];
-            m = PM[o];
-          } else {
-            a = KA[o];
-            m = KM[o];
+            A = PA;
+            M = PM;
           }
           if (needle) {
             // a stitch flashes pale as it comes off the needle's point
             const int ord = (kact & 1) ? N - 1 - w : w;
             const int32_t age = (cst - 1 - ord) * STITCH + tin;
             if (age < 300000) {
-              const int32_t lift = (300000 - age) >> 11;
+              const int32_t lift = (300000 - age) >> 11;  // up to 146
               cr += ((255 - cr) * lift) >> 8;
               cg += ((255 - cg) * lift) >> 8;
               cb += ((255 - cb) * lift) >> 8;
             }
           }
         }
-        r = (cr * m + r * (255 - a)) >> 8;
-        g = (cg * m + g * (255 - a)) >> 8;
-        b = (cb * m + b * (255 - a)) >> 8;
+      }
+    }
+    // the tip of the V above, if the stitch above is a plain knit one
+    bool tip = false;
+    int32_t tr = 0, tg = 0, tb = 0;
+    if (up) {
+      const int i2 = uslot * N + w;
+      if ((typ[i2] & (KNITTED | PURL | DROPPED)) == KNITTED) {
+        tip = true;
+        tr = col[i2 * 3];
+        tg = col[i2 * 3 + 1];
+        tb = col[i2 * 3 + 2];
+      }
+    }
+    for (int u = ua; u < ub; u++) {
+      int32_t r = 0, g = 0, b = 0;
+      if (own) {
+        const int o = ov + u;
+        const int32_t a = A[o], m = M[o];
+        r = (cr * m + br * (255 - a)) >> 8;
+        g = (cg * m + bg * (255 - a)) >> 8;
+        b = (cb * m + bb * (255 - a)) >> 8;
         if (lifeRow) {
           const int32_t ta = TA[o], tm = TM[o];
           r = (THREAD[0] * tm + r * (255 - ta)) >> 8;
@@ -458,21 +478,16 @@ static void fabricRow(int32_t zi) {
           b = (THREAD[2] * tm + b * (255 - ta)) >> 8;
         }
       }
-    }
-    if (up) {
-      const int i2 = uslot * N + w;
-      const uint8_t t2 = typ[i2];
-      if ((t2 & (KNITTED | PURL | DROPPED)) == KNITTED) {
-        const int o2 = (v + RH) * SW + u;
-        const int32_t a2 = KA[o2], m2 = KM[o2];
-        r = ((int32_t)col[i2 * 3] * m2 + r * (255 - a2)) >> 8;
-        g = ((int32_t)col[i2 * 3 + 1] * m2 + g * (255 - a2)) >> 8;
-        b = ((int32_t)col[i2 * 3 + 2] * m2 + b * (255 - a2)) >> 8;
+      if (tip) {
+        const int32_t a2 = KA[ou + u], m2 = KM[ou + u];
+        r = (tr * m2 + r * (255 - a2)) >> 8;
+        g = (tg * m2 + g * (255 - a2)) >> 8;
+        b = (tb * m2 + b * (255 - a2)) >> 8;
       }
+      RR[x0 + u] = r;
+      GG[x0 + u] = g;
+      BB[x0 + u] = b;
     }
-    RR[x] = r;
-    GG[x] = g;
-    BB[x] = b;
   }
 }
 
@@ -493,21 +508,21 @@ void draw() {
     const int32_t za = zq >> 8;
     const int32_t fr = zq & 255;
     fabricRow(za);
-    for (int x = 0; x < W; x++) {
-      R2[x] = RR[x];
-      G2[x] = GG[x];
-      B2[x] = BB[x];
-    }
-    if (fr) fabricRow(za + 1);
-    for (int x = 0; x < W; x++) {
-      int32_t r = R2[x], g = G2[x], b = B2[x];
-      if (fr) {
-        r = (r * (256 - fr) + RR[x] * fr) >> 8;
-        g = (g * (256 - fr) + GG[x] * fr) >> 8;
-        b = (b * (256 - fr) + BB[x] * fr) >> 8;
+    if (fr) {
+      // while the cloth drops, each LED row lies between two of the cloth's
+      for (int x = 0; x < W; x++) {
+        R2[x] = RR[x];
+        G2[x] = GG[x];
+        B2[x] = BB[x];
       }
-      PFCanvas::setPixel(x, y, clamp8(r), clamp8(g), clamp8(b));
+      fabricRow(za + 1);
+      for (int x = 0; x < W; x++) {
+        RR[x] = (R2[x] * (256 - fr) + RR[x] * fr) >> 8;
+        GG[x] = (G2[x] * (256 - fr) + GG[x] * fr) >> 8;
+        BB[x] = (B2[x] * (256 - fr) + BB[x] * fr) >> 8;
+      }
     }
+    for (int x = 0; x < W; x++) PFCanvas::setPixel(x, y, clamp8(RR[x]), clamp8(GG[x]), clamp8(BB[x]));
   }
   // the needle, steel, brightest where the next stitch is being made
   const int wn = td >= 0 ? -1 : ((kact & 1) ? N - 1 - cst : cst);
