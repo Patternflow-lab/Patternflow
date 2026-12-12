@@ -9,9 +9,9 @@
 // Round:   438
 // ===============================
 // @matrix 64x128
-// @knobs Slip=-1..1, Wander=0..4, Reach=-1..1, Nests=1..4
+// @knobs Veer=-1..1, Wander=0..4, Reach=-1..1, Nests=1..4
 //
-// Knob 1: Slip. The error in each walker's sense of turning: at 0 only a little noise, so most lines run into the nest and a few end in small spirals; towards either end every step is felt turned the same way, so the homeward lines all miss on one side and the star becomes a pinwheel, clockwise at 1 and anticlockwise at -1, ringed with searches.
+// Knob 1: Veer. How far each walker steers off the line its sum points along on the way home. It keeps re-aiming, so at 0 the homeward lines are straight spokes, and towards either end they curl into the nest as equiangular spirals, a pinwheel turning clockwise at 1 and anticlockwise at -1.
 // Knob 2: Wander. How much the outward walk winds: at 0 not at all, so each walker goes out and comes back along the same ray; at 2 it meanders; at 4 it curls in tight loops close by the nest.
 // Knob 3: Reach. How long a walker goes out before it turns home: at -1 short forays, a small bright rosette; at 0 about half the panel; at 1 long trips that run to the edges and come home from there.
 // Knob 4: Nests. How many nests share the panel, one to four, each with its own walkers and its own star.
@@ -30,7 +30,9 @@ const RMAX = 6144; // and gives up at 24 LEDs, going straight for the nest's glo
 const REACH2 = 2304; // inside 3 LEDs of the nest a walker is home, in 16ths of an LED squared
 const DEC = 65233; // what the trail keeps a step, 65536ths: a half-life of 5 s
 const CUT = 5120; // and it ends at 20 of 255, under which the panel hardly shows it
-const BMAX = 4400; // the turning error at either end of Slip, 65536ths of a turn: 24 degrees
+const VMAX = 12743; // how far a walker veers on the way home at either end of Veer, 65536ths of a turn: 70 degrees
+const BSPREAD = 3500; // each trip out is summed turned by its own error, about 5 degrees either way
+const NOISE = 2000; // and every step by a little more, about 3 degrees
 // a trail's strength out of 256 by what the walker is doing: out, home, searching, making for the glow
 const LVL = [84, 255, 170, 120];
 // walker colours, red, green and blue out of 255: amber, cyan, rose, lime, violet, coral, gold, sky
@@ -114,6 +116,7 @@ function newState() {
     hx: new Int32Array(NW), // where it believes it is from its nest, the sum of its steps
     hy: new Int32Array(NW),
     a: new Int32Array(NW), // heading
+    bi: new Int32Array(NW), // this trip's error in its sense of turning
     timer: new Int32Array(NW),
     col: new Int32Array(NW),
     cx: new Int32Array(NW), // a search's centre, its angle and its radius
@@ -190,9 +193,7 @@ function step(st) {
     st.gy = (sinQ(ga) * 160) >> 15;
   }
 
-  const slip = (st.k1 * BMAX) >> 12;
-  const k1a = st.k1 < 0 ? -st.k1 : st.k1;
-  const noise = 8300 + ((k1a * 8000) >> 12);
+  const veer = (st.k1 * VMAX) >> 12;
   const wander = lerp9(WANDER, st.k2 >> 2);
   const trip = lerp9(TRIP, (st.k3 + 4096) >> 1);
 
@@ -207,6 +208,7 @@ function step(st) {
       if (--st.timer[i] <= 0) {
         st.mode[i] = 0;
         st.a[i] = rndInt(st, 65536);
+        st.bi[i] = (bell(st) * BSPREAD) >> 12;
         st.hx[i] = 0;
         st.hy[i] = 0;
         st.timer[i] = trip + rndInt(st, trip);
@@ -218,8 +220,9 @@ function step(st) {
       st.a[i] = (st.a[i] + ((bell(st) * wander) >> 12)) & 65535;
       if (--st.timer[i] <= 0) st.mode[i] = 1;
     } else if (m === 1) {
-      // run back along the sum: the heading that, felt through the error, points the sum home
-      st.a[i] = (atan2Q(-st.hy[i], -st.hx[i]) - slip) & 65535;
+      // run back along the sum, re-aimed every step and veering by Veer, so at 0 a straight line and
+      // off 0 an equiangular spiral into wherever the sum says home is
+      st.a[i] = (atan2Q(-st.hy[i], -st.hx[i]) + veer) & 65535;
       v = VHOME;
     } else if (m === 2) {
       // a spiral about where the sum said home was, widening 3 LEDs a turn
@@ -239,8 +242,9 @@ function step(st) {
     const a = st.a[i];
     let dx = (cosQ(a) * v) >> 15;
     let dy = (sinQ(a) * v) >> 15;
-    // the step as the walker feels it, turned by the error, which is added to its sum
-    const e = (slip + ((bell(st) * noise) >> 12)) & 65535;
+    // the step as the walker feels it, which is added to its sum: on the way out turned by the trip's
+    // error, so the sum comes home wrong by that much of the distance, and always by a little noise
+    const e = ((m === 0 ? st.bi[i] : 0) + ((bell(st) * NOISE) >> 12)) & 65535;
     const ce = cosQ(e);
     const se = sinQ(e);
     st.hx[i] += (dx * ce - dy * se) >> 15;

@@ -31,7 +31,7 @@
 
 namespace HomeVector {
 const char* NAME = "Home Vector";
-const char* const KNOB_LABELS[4] = {"Slip", "Wander", "Reach", "Nests"};
+const char* const KNOB_LABELS[4] = {"Veer", "Wander", "Reach", "Nests"};
 constexpr bool ABSOLUTE_READY = true;
 
 constexpr int FRAME_W = 64;
@@ -50,7 +50,9 @@ constexpr int32_t RMAX = 6144;    // and gives up at 24 LEDs, going straight for
 constexpr int32_t REACH2 = 2304;  // inside 3 LEDs of the nest a walker is home, in 16ths of an LED squared
 constexpr uint32_t DEC = 65233;   // what the trail keeps a step, 65536ths: a half-life of 5 s
 constexpr uint32_t CUT = 5120;    // and it ends at 20 of 255, under which the panel hardly shows it
-constexpr int32_t BMAX = 4400;    // the turning error at either end of Slip, 65536ths of a turn: 24 degrees
+constexpr int32_t VMAX = 12743;   // how far a walker veers on the way home at either end of Veer, 65536ths of a turn: 70 degrees
+constexpr int32_t BSPREAD = 3500; // each trip out is summed turned by its own error, about 5 degrees either way
+constexpr int32_t NOISE = 2000;   // and every step by a little more, about 3 degrees
 
 // a trail's strength out of 256 by what the walker is doing: out, home, searching, making for the glow
 static const int32_t LVL[4] = {84, 255, 170, 120};
@@ -72,7 +74,7 @@ static uint8_t GLOW[1024];
 static uint16_t* TR = nullptr;  // the trail, 256ths
 static uint8_t* OUT = nullptr;  // the finished frame
 
-static int32_t modeW[NW], xW[NW], yW[NW], hxW[NW], hyW[NW], aW[NW], timerW[NW], colW[NW];
+static int32_t modeW[NW], xW[NW], yW[NW], hxW[NW], hyW[NW], aW[NW], biW[NW], timerW[NW], colW[NW];
 static int32_t cxW[NW], cyW[NW], thW[NW], ttW[NW];
 static int32_t pulse[4], nxN[4], nyN[4], pn[8];
 static int32_t gust = 0, gt = 0, gx = 0, gy = 0, nn = 1;
@@ -81,7 +83,7 @@ static int32_t tacc = 0;
 static bool inited = false;
 static int32_t k1V = 0, k2V = 8192, k3V = 0;
 
-float slipK = 0.0f, wanderK = 2.0f, reachK = 0.0f, nestsK = 1.0f;  // where the Lab opens them
+float veerK = 0.0f, wanderK = 2.0f, reachK = 0.0f, nestsK = 1.0f;  // where the Lab opens them
 
 static inline uint32_t rnd32() { return esp_random(); }
 static inline uint32_t nextR() {
@@ -207,9 +209,7 @@ static void step() {
     gy = (sinQ(ga) * 160) >> 15;
   }
 
-  const int32_t slip = (k1V * BMAX) >> 12;
-  const int32_t k1a = k1V < 0 ? -k1V : k1V;
-  const int32_t noise = 8300 + ((k1a * 8000) >> 12);
+  const int32_t veer = (k1V * VMAX) >> 12;
   const int32_t wander = lerp9(WANDER, k2V >> 2);
   const int32_t trip = lerp9(TRIP, (k3V + 4096) >> 1);
 
@@ -224,6 +224,7 @@ static void step() {
       if (--timerW[i] <= 0) {
         modeW[i] = 0;
         aW[i] = rndInt(65536);
+        biW[i] = (bell() * BSPREAD) >> 12;
         hxW[i] = 0;
         hyW[i] = 0;
         timerW[i] = trip + rndInt(trip);
@@ -235,8 +236,9 @@ static void step() {
       aW[i] = (aW[i] + ((bell() * wander) >> 12)) & 65535;
       if (--timerW[i] <= 0) modeW[i] = 1;
     } else if (m == 1) {
-      // run back along the sum: the heading that, felt through the error, points the sum home
-      aW[i] = (atan2Q(-hyW[i], -hxW[i]) - slip) & 65535;
+      // run back along the sum, re-aimed every step and veering by Veer, so at 0 a straight line and
+      // off 0 an equiangular spiral into wherever the sum says home is
+      aW[i] = (atan2Q(-hyW[i], -hxW[i]) + veer) & 65535;
       v = VHOME;
     } else if (m == 2) {
       // a spiral about where the sum said home was, widening 3 LEDs a turn
@@ -256,8 +258,9 @@ static void step() {
     const int32_t a = aW[i];
     int32_t dx = (cosQ(a) * v) >> 15;
     int32_t dy = (sinQ(a) * v) >> 15;
-    // the step as the walker feels it, turned by the error, which is added to its sum
-    const int32_t e = (slip + ((bell() * noise) >> 12)) & 65535;
+    // the step as the walker feels it, which is added to its sum: on the way out turned by the trip's
+    // error, so the sum comes home wrong by that much of the distance, and always by a little noise
+    const int32_t e = ((m == 0 ? biW[i] : 0) + ((bell() * NOISE) >> 12)) & 65535;
     const int32_t ce = cosQ(e);
     const int32_t se = sinQ(e);
     hxW[i] += (dx * ce - dy * se) >> 15;
@@ -397,14 +400,14 @@ static void step() {
 static int32_t clampI(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 static void readKnobs() {
-  k1V = clampI(PFMath::ifloor(slipK * 4096.0f), -4096, 4096);
+  k1V = clampI(PFMath::ifloor(veerK * 4096.0f), -4096, 4096);
   k2V = clampI(PFMath::ifloor(wanderK * 4096.0f), 0, 16384);
   k3V = clampI(PFMath::ifloor(reachK * 4096.0f), -4096, 4096);
   nn = clampI(PFMath::ifloor(nestsK + 0.5f), 1, 4);
 }
 
 void update(float dt, const InputFrame& input) {
-  PFParams::apply(input, 0, &slipK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 0, &veerK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 1, &wanderK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &reachK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &nestsK, 1.0f, 4.0f, 3.0f / 48.0f);
