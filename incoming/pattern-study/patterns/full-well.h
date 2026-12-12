@@ -68,9 +68,11 @@ static uint8_t TONE[1025];
 static uint16_t* QR = nullptr;
 static uint16_t* QG = nullptr;
 static uint16_t* QB = nullptr;
+static const int MW = N >> 5;  // a bit a well: which ones this step's light filled past CAP
+static uint32_t MR[MW], MG[MW], MB[MW];
 static const int EMAX = 4096;  // the most overfull wells a step keeps track of
-static uint16_t* EP = nullptr;  // where each one is, its excess going up, and going to the sides
-static uint16_t* EU = nullptr;
+static uint16_t* EP = nullptr;  // where each one is, its excess along the column, and along the row
+static uint16_t* EV = nullptr;
 static uint16_t* EH = nullptr;
 
 static int32_t lx[NL], ly[NL], lvx[NL], lvy[NL], lc[NL], lv[NL], lsz[NL], lph[NL], lpf[NL], lbr[NL];
@@ -131,7 +133,7 @@ void setup() {
     QG = (uint16_t*)PFMem::alloc(N * 2);
     QB = (uint16_t*)PFMem::alloc(N * 2);
     EP = (uint16_t*)PFMem::alloc(EMAX * 2);
-    EU = (uint16_t*)PFMem::alloc(EMAX * 2);
+    EV = (uint16_t*)PFMem::alloc(EMAX * 2);
     EH = (uint16_t*)PFMem::alloc(EMAX * 2);
   }
   inited = false;
@@ -165,9 +167,13 @@ static void initWorld() {
   acc = 0;
 }
 
-static inline void addc(uint16_t* Q, int p, int32_t v) {
-  const int32_t q = (int32_t)Q[p] + v;
-  Q[p] = (uint16_t)(q > 65535 ? 65535 : q);
+static inline void addc(uint16_t* Q, uint32_t* M, int p, int32_t v) {
+  int32_t q = (int32_t)Q[p] + v;
+  if (q > CAP) {
+    if (q > 65535) q = 65535;
+    M[p >> 5] |= (uint32_t)1 << (p & 31);
+  }
+  Q[p] = (uint16_t)q;
 }
 
 static void deposit(int i, int32_t amt) {
@@ -191,9 +197,9 @@ static void deposit(int i, int32_t amt) {
       if (x < 0) x += W;
       else if (x >= W) x -= W;
       const int p = y * W + x;
-      addc(QR, p, (ar * w) >> 8);
-      addc(QG, p, (ag * w) >> 8);
-      addc(QB, p, (ab * w) >> 8);
+      addc(QR, MR, p, (ar * w) >> 8);
+      addc(QG, MG, p, (ag * w) >> 8);
+      addc(QB, MB, p, (ab * w) >> 8);
     }
   }
 }
@@ -210,9 +216,9 @@ static void ray() {
     const int32_t iy = y >> 8;
     if (ix >= 0 && ix < W && iy >= 0 && iy < H) {
       const int p = iy * W + ix;
-      addc(QR, p, (RAYQ * 218) >> 8);
-      addc(QG, p, (RAYQ * 235) >> 8);
-      addc(QB, p, RAYQ);
+      addc(QR, MR, p, (RAYQ * 218) >> 8);
+      addc(QG, MG, p, (RAYQ * 235) >> 8);
+      addc(QB, MB, p, RAYQ);
     }
     x += dx;
     y += dy;
@@ -220,77 +226,81 @@ static void ray() {
 }
 
 // a step's leak, then each overfull well keeps CAP and its excess splits once: sv/256 along its column, half
-// up and half down, the rest along its row, half each way; each part runs on until a well has room. The
-// overfull wells go on a list in reading order, so the up and side runs only walk where there is excess.
+// up and half down, the rest along its row, half each way; each part runs on until a well has room. Only
+// light coming in can overfill a well, so the deposits mark the wells they fill past CAP, and the runs walk
+// from one marked well to the next instead of over the whole sheet.
 static int32_t DC[W];
 static int32_t CY[W];
-static void settle(uint16_t* Q, int32_t sv) {
-  for (int x = 0; x < W; x++) DC[x] = 0;
+static inline int32_t fill(uint16_t* Q, int pp, int32_t c) {
+  const int32_t q = Q[pp];
+  if (q >= CAP) return c;
+  const int32_t room = CAP - q;
+  const int32_t t = c < room ? c : room;
+  Q[pp] = (uint16_t)(q + t);
+  return c - t;
+}
+static void settle(uint16_t* Q, uint32_t* M, int32_t sv) {
+  for (int p = 0; p < N; p++) {
+    const int32_t q = Q[p];
+    // rounded up, so the last of a tail runs out to black
+    Q[p] = (uint16_t)(q - ((q * LEAK + 65535) >> 16));
+  }
   int n = 0;
-  for (int y = 0; y < H; y++) {
-    const int row = y * W;
-    for (int x = 0; x < W; x++) {
-      const int p = row + x;
-      int32_t q = Q[p];
-      q -= (q * LEAK + 65535) >> 16;  // rounded up, so the last of a tail runs out to black
-      if (q > CAP) {
-        if (n < EMAX) {
-          const int32_t e = q - CAP;
-          const int32_t ev = (e * sv) >> 8;
-          const int32_t up = ev >> 1;
-          DC[x] += ev - up;
-          EP[n] = (uint16_t)p;
-          EU[n] = (uint16_t)up;
-          EH[n] = (uint16_t)(e - ev);
-          n++;
-        }
-        q = CAP;
-      } else {
-        const int32_t d = DC[x];
-        if (d > 0) {
-          const int32_t room = CAP - q;
-          const int32_t t = d < room ? d : room;
-          q += t;
-          DC[x] = d - t;
-        }
-      }
-      Q[p] = (uint16_t)q;
+  for (int w = 0; w < MW; w++) {
+    uint32_t m = M[w];
+    if (m == 0) continue;
+    M[w] = 0;
+    for (int p = w << 5; m != 0; p++, m >>= 1) {
+      if ((m & 1) == 0) continue;
+      const int32_t q = Q[p];
+      if (q <= CAP) continue;
+      Q[p] = (uint16_t)CAP;
+      if (n == EMAX) continue;
+      const int32_t e = q - CAP;
+      const int32_t ev = (e * sv) >> 8;
+      EP[n] = (uint16_t)p;
+      EV[n] = (uint16_t)ev;
+      EH[n] = (uint16_t)(e - ev);
+      n++;
     }
   }
   if (n == 0) return;
-  // up: each column's carry climbs from one overfull well to the next one above it
-  for (int x = 0; x < W; x++) DC[x] = 0;
-  for (int x = 0; x < W; x++) CY[x] = H;
+  // down: each column's carry falls from one overfull well to the next one below it
+  for (int x = 0; x < W; x++) {
+    DC[x] = 0;
+    CY[x] = -1;
+  }
+  for (int i = 0; i < n; i++) {
+    const int p = EP[i];
+    const int x = p & (W - 1);
+    const int y = p >> 6;
+    int32_t c = DC[x];
+    for (int r = CY[x] + 1; c > 0 && r < y; r++) c = fill(Q, r * W + x, c);
+    const int32_t ev = EV[i];
+    DC[x] = c + ev - (ev >> 1);
+    CY[x] = y;
+  }
+  for (int x = 0; x < W; x++) {
+    int32_t c = DC[x];
+    for (int r = CY[x] + 1; c > 0 && r < H; r++) c = fill(Q, r * W + x, c);
+  }
+  // up: the same, climbing
+  for (int x = 0; x < W; x++) {
+    DC[x] = 0;
+    CY[x] = H;
+  }
   for (int i = n - 1; i >= 0; i--) {
     const int p = EP[i];
     const int x = p & (W - 1);
     const int y = p >> 6;
     int32_t c = DC[x];
-    for (int r = CY[x] - 1; c > 0 && r > y; r--) {
-      const int pp = r * W + x;
-      const int32_t q = Q[pp];
-      if (q < CAP) {
-        const int32_t room = CAP - q;
-        const int32_t t = c < room ? c : room;
-        Q[pp] = (uint16_t)(q + t);
-        c -= t;
-      }
-    }
-    DC[x] = c + EU[i];
+    for (int r = CY[x] - 1; c > 0 && r > y; r--) c = fill(Q, r * W + x, c);
+    DC[x] = c + (EV[i] >> 1);
     CY[x] = y;
   }
   for (int x = 0; x < W; x++) {
     int32_t c = DC[x];
-    for (int r = CY[x] - 1; c > 0 && r >= 0; r--) {
-      const int pp = r * W + x;
-      const int32_t q = Q[pp];
-      if (q < CAP) {
-        const int32_t room = CAP - q;
-        const int32_t t = c < room ? c : room;
-        Q[pp] = (uint16_t)(q + t);
-        c -= t;
-      }
-    }
+    for (int r = CY[x] - 1; c > 0 && r >= 0; r--) c = fill(Q, r * W + x, c);
   }
   // sides: along each row, right from one overfull well to the next, then left the same way
   int i = 0;
@@ -300,41 +310,23 @@ static void settle(uint16_t* Q, int32_t sv) {
     while (j < n && (EP[j] & ~(W - 1)) == row) j++;
     int32_t c = 0;
     int cx = -1;
-    for (int k = i; k <= j; k++) {
-      const int x = k < j ? EP[k] & (W - 1) : W;
-      for (int xx = cx + 1; c > 0 && xx < x; xx++) {
-        const int32_t q = Q[row + xx];
-        if (q < CAP) {
-          const int32_t room = CAP - q;
-          const int32_t t = c < room ? c : room;
-          Q[row + xx] = (uint16_t)(q + t);
-          c -= t;
-        }
-      }
-      if (k < j) {
-        const int32_t eh = EH[k];
-        c += eh - (eh >> 1);
-        cx = x;
-      }
+    for (int k = i; k < j; k++) {
+      const int x = EP[k] & (W - 1);
+      for (int xx = cx + 1; c > 0 && xx < x; xx++) c = fill(Q, row + xx, c);
+      const int32_t eh = EH[k];
+      c += eh - (eh >> 1);
+      cx = x;
     }
+    for (int xx = cx + 1; c > 0 && xx < W; xx++) c = fill(Q, row + xx, c);
     c = 0;
     cx = W;
-    for (int k = j - 1; k >= i - 1; k--) {
-      const int x = k >= i ? EP[k] & (W - 1) : -1;
-      for (int xx = cx - 1; c > 0 && xx > x; xx--) {
-        const int32_t q = Q[row + xx];
-        if (q < CAP) {
-          const int32_t room = CAP - q;
-          const int32_t t = c < room ? c : room;
-          Q[row + xx] = (uint16_t)(q + t);
-          c -= t;
-        }
-      }
-      if (k >= i) {
-        c += EH[k] >> 1;
-        cx = x;
-      }
+    for (int k = j - 1; k >= i; k--) {
+      const int x = EP[k] & (W - 1);
+      for (int xx = cx - 1; c > 0 && xx > x; xx--) c = fill(Q, row + xx, c);
+      c += EH[k] >> 1;
+      cx = x;
     }
+    for (int xx = cx - 1; c > 0 && xx >= 0; xx--) c = fill(Q, row + xx, c);
     i = j;
   }
 }
@@ -376,8 +368,10 @@ static void step() {
     if (ly[i] >= (H + 4) * 256) spawn(i, true);
   }
   if (rayp > 0 && rndInt(65536) < rayp) ray();
+  settle(QR, MR, sv);
+  settle(QG, MG, sv);
+  settle(QB, MB, sv);
   uint16_t* const Qs[3] = {QR, QG, QB};
-  for (int c = 0; c < 3; c++) settle(Qs[c], sv);
   acc += shift;
   while (acc >= 256) {
     acc -= 256;
@@ -423,18 +417,28 @@ void draw() {
   const int32_t f = acc;
   const int32_t wa = f >= 0 ? 256 - f : 256 + f;
   const int32_t wb = f >= 0 ? f : -f;
+  // every well is at most CAP once a step has settled, so each value below stays within TONE
   for (int y = 0; y < H; y++) {
-    // the sheet between its wells: a part of the row above it when it moves down, below it when it moves up
-    const int o = f >= 0 ? (y > 0 ? -W : 0) : (y < H - 1 ? W : 0);
-    const int32_t wo = o == 0 ? 0 : wb;
+    // the sheet between its wells: a part of the row above it when it moves down, below it when it moves up;
+    // past the edge there is nothing, so the edge row is only part lit
+    const int o = f >= 0 ? -W : W;
+    const bool edge = f >= 0 ? y == 0 : y == H - 1;
+    const int row = y * W;
+    if (edge) {
+      for (int x = 0; x < W; x++) {
+        const int p = row + x;
+        PFCanvas::setPixel(x, y, TONE[((int32_t)QR[p] * wa) >> 10], TONE[((int32_t)QG[p] * wa) >> 10], TONE[((int32_t)QB[p] * wa) >> 10]);
+      }
+      continue;
+    }
     for (int x = 0; x < W; x++) {
-      const int p = y * W + x;
-      int32_t r = ((int32_t)QR[p] * wa + (int32_t)QR[p + o] * wo) >> 10;
-      int32_t g = ((int32_t)QG[p] * wa + (int32_t)QG[p + o] * wo) >> 10;
-      int32_t b = ((int32_t)QB[p] * wa + (int32_t)QB[p + o] * wo) >> 10;
-      if (r > 1024) r = 1024;
-      if (g > 1024) g = 1024;
-      if (b > 1024) b = 1024;
+      const int p = row + x;
+      const int32_t r0 = QR[p];
+      const int32_t g0 = QG[p];
+      const int32_t b0 = QB[p];
+      const int32_t r = ((r0 << 8) + ((int32_t)QR[p + o] - r0) * wb) >> 10;
+      const int32_t g = ((g0 << 8) + ((int32_t)QG[p + o] - g0) * wb) >> 10;
+      const int32_t b = ((b0 << 8) + ((int32_t)QB[p + o] - b0) * wb) >> 10;
       PFCanvas::setPixel(x, y, TONE[r], TONE[g], TONE[b]);
     }
   }

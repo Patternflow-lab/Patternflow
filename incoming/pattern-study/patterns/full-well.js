@@ -150,9 +150,13 @@ function init(st) {
   st.acc = 0;
 }
 
-function addc(Q, p, v) {
-  const q = Q[p] + v;
-  Q[p] = q > 65535 ? 65535 : q;
+function addc(Q, M, p, v) {
+  let q = Q[p] + v;
+  if (q > CAP) {
+    if (q > 65535) q = 65535;
+    M[p >> 5] |= 1 << (p & 31);
+  }
+  Q[p] = q;
 }
 
 // a lamp's light into the wells under it; the sheet sits acc/256 of a row below its wells
@@ -177,9 +181,9 @@ function deposit(st, i, amt) {
       if (x < 0) x += W;
       else if (x >= W) x -= W;
       const p = y * W + x;
-      addc(st.R, p, (ar * w) >> 8);
-      addc(st.G, p, (ag * w) >> 8);
-      addc(st.B, p, (ab * w) >> 8);
+      addc(st.R, MR, p, (ar * w) >> 8);
+      addc(st.G, MG, p, (ag * w) >> 8);
+      addc(st.B, MB, p, (ab * w) >> 8);
     }
   }
 }
@@ -196,9 +200,9 @@ function ray(st) {
     const iy = y >> 8;
     if (ix >= 0 && ix < W && iy >= 0 && iy < H) {
       const p = iy * W + ix;
-      addc(st.R, p, (RAYQ * 218) >> 8);
-      addc(st.G, p, (RAYQ * 235) >> 8);
-      addc(st.B, p, RAYQ);
+      addc(st.R, MR, p, (RAYQ * 218) >> 8);
+      addc(st.G, MG, p, (RAYQ * 235) >> 8);
+      addc(st.B, MB, p, RAYQ);
     }
     x += dx;
     y += dy;
@@ -206,49 +210,71 @@ function ray(st) {
 }
 
 // a step's leak, then each overfull well keeps CAP and its excess splits once: sv/256 along its column, half
-// up and half down, the rest along its row, half each way; each part runs on until a well has room. The
-// overfull wells go on a list in reading order, so the up and side runs only walk where there is excess.
+// up and half down, the rest along its row, half each way; each part runs on until a well has room. Only
+// light coming in can overfill a well, so the deposits mark the wells they fill past CAP, and the runs walk
+// from one marked well to the next instead of over the whole sheet.
+const MW = N >> 5;
+const MR = new Int32Array(MW);
+const MG = new Int32Array(MW);
+const MB = new Int32Array(MW);
 const EMAX = 4096;
 const EP = new Uint16Array(EMAX);
-const EU = new Uint16Array(EMAX);
+const EV = new Uint16Array(EMAX);
 const EH = new Uint16Array(EMAX);
 const DC = new Int32Array(W);
 const CY = new Int32Array(W);
-function settle(Q, sv) {
-  DC.fill(0);
+function fill(Q, pp, c) {
+  const q = Q[pp];
+  if (q >= CAP) return c;
+  const room = CAP - q;
+  const t = c < room ? c : room;
+  Q[pp] = q + t;
+  return c - t;
+}
+function settle(Q, M, sv) {
+  for (let p = 0; p < N; p++) {
+    const q = Q[p];
+    // rounded up, so the last of a tail runs out to black
+    Q[p] = q - ((q * LEAK + 65535) >> 16);
+  }
   let n = 0;
-  for (let y = 0; y < H; y++) {
-    const row = y * W;
-    for (let x = 0; x < W; x++) {
-      const p = row + x;
-      let q = Q[p];
-      q -= (q * LEAK + 65535) >> 16;  // rounded up, so the last of a tail runs out to black
-      if (q > CAP) {
-        if (n < EMAX) {
-          const e = q - CAP;
-          const ev = (e * sv) >> 8;
-          const up = ev >> 1;
-          DC[x] += ev - up;
-          EP[n] = p;
-          EU[n] = up;
-          EH[n] = e - ev;
-          n++;
-        }
-        q = CAP;
-      } else {
-        const d = DC[x];
-        if (d > 0) {
-          const room = CAP - q;
-          const t = d < room ? d : room;
-          q += t;
-          DC[x] = d - t;
-        }
-      }
-      Q[p] = q;
+  for (let w = 0; w < MW; w++) {
+    let m = M[w];
+    if (m === 0) continue;
+    M[w] = 0;
+    for (let p = w << 5; m !== 0; p++, m >>>= 1) {
+      if ((m & 1) === 0) continue;
+      const q = Q[p];
+      if (q <= CAP) continue;
+      Q[p] = CAP;
+      if (n === EMAX) continue;
+      const e = q - CAP;
+      const ev = (e * sv) >> 8;
+      EP[n] = p;
+      EV[n] = ev;
+      EH[n] = e - ev;
+      n++;
     }
   }
   if (n === 0) return;
-  // up: each column's carry climbs from one overfull well to the next one above it
+  // down: each column's carry falls from one overfull well to the next one below it
+  DC.fill(0);
+  CY.fill(-1);
+  for (let i = 0; i < n; i++) {
+    const p = EP[i];
+    const x = p & (W - 1);
+    const y = p >> 6;
+    let c = DC[x];
+    for (let r = CY[x] + 1; c > 0 && r < y; r++) c = fill(Q, r * W + x, c);
+    const ev = EV[i];
+    DC[x] = c + ev - (ev >> 1);
+    CY[x] = y;
+  }
+  for (let x = 0; x < W; x++) {
+    let c = DC[x];
+    for (let r = CY[x] + 1; c > 0 && r < H; r++) c = fill(Q, r * W + x, c);
+  }
+  // up: the same, climbing
   DC.fill(0);
   CY.fill(H);
   for (let i = n - 1; i >= 0; i--) {
@@ -256,31 +282,13 @@ function settle(Q, sv) {
     const x = p & (W - 1);
     const y = p >> 6;
     let c = DC[x];
-    for (let r = CY[x] - 1; c > 0 && r > y; r--) {
-      const pp = r * W + x;
-      const q = Q[pp];
-      if (q < CAP) {
-        const room = CAP - q;
-        const t = c < room ? c : room;
-        Q[pp] = q + t;
-        c -= t;
-      }
-    }
-    DC[x] = c + EU[i];
+    for (let r = CY[x] - 1; c > 0 && r > y; r--) c = fill(Q, r * W + x, c);
+    DC[x] = c + (EV[i] >> 1);
     CY[x] = y;
   }
   for (let x = 0; x < W; x++) {
     let c = DC[x];
-    for (let r = CY[x] - 1; c > 0 && r >= 0; r--) {
-      const pp = r * W + x;
-      const q = Q[pp];
-      if (q < CAP) {
-        const room = CAP - q;
-        const t = c < room ? c : room;
-        Q[pp] = q + t;
-        c -= t;
-      }
-    }
+    for (let r = CY[x] - 1; c > 0 && r >= 0; r--) c = fill(Q, r * W + x, c);
   }
   // sides: along each row, right from one overfull well to the next, then left the same way
   let i = 0;
@@ -290,41 +298,23 @@ function settle(Q, sv) {
     while (j < n && (EP[j] & ~(W - 1)) === row) j++;
     let c = 0;
     let cx = -1;
-    for (let k = i; k <= j; k++) {
-      const x = k < j ? EP[k] & (W - 1) : W;
-      for (let xx = cx + 1; c > 0 && xx < x; xx++) {
-        const q = Q[row + xx];
-        if (q < CAP) {
-          const room = CAP - q;
-          const t = c < room ? c : room;
-          Q[row + xx] = q + t;
-          c -= t;
-        }
-      }
-      if (k < j) {
-        const eh = EH[k];
-        c += eh - (eh >> 1);
-        cx = x;
-      }
+    for (let k = i; k < j; k++) {
+      const x = EP[k] & (W - 1);
+      for (let xx = cx + 1; c > 0 && xx < x; xx++) c = fill(Q, row + xx, c);
+      const eh = EH[k];
+      c += eh - (eh >> 1);
+      cx = x;
     }
+    for (let xx = cx + 1; c > 0 && xx < W; xx++) c = fill(Q, row + xx, c);
     c = 0;
     cx = W;
-    for (let k = j - 1; k >= i - 1; k--) {
-      const x = k >= i ? EP[k] & (W - 1) : -1;
-      for (let xx = cx - 1; c > 0 && xx > x; xx--) {
-        const q = Q[row + xx];
-        if (q < CAP) {
-          const room = CAP - q;
-          const t = c < room ? c : room;
-          Q[row + xx] = q + t;
-          c -= t;
-        }
-      }
-      if (k >= i) {
-        c += EH[k] >> 1;
-        cx = x;
-      }
+    for (let k = j - 1; k >= i; k--) {
+      const x = EP[k] & (W - 1);
+      for (let xx = cx - 1; c > 0 && xx > x; xx--) c = fill(Q, row + xx, c);
+      c += EH[k] >> 1;
+      cx = x;
     }
+    for (let xx = cx - 1; c > 0 && xx >= 0; xx--) c = fill(Q, row + xx, c);
     i = j;
   }
 }
@@ -365,8 +355,10 @@ function step(st) {
     if (st.ly[i] >= (H + 4) * 256) spawn(st, i, true);
   }
   if (rayp > 0 && rndInt(st, 65536) < rayp) ray(st);
+  settle(st.R, MR, sv);
+  settle(st.G, MG, sv);
+  settle(st.B, MB, sv);
   const Qs = [st.R, st.G, st.B];
-  for (let c = 0; c < 3; c++) settle(Qs[c], sv);
   st.acc += shift;
   while (st.acc >= 256) {
     st.acc -= 256;
@@ -416,18 +408,28 @@ export function draw(display, params) {
   const R = st.R;
   const G = st.G;
   const B = st.B;
+  // every well is at most CAP once a step has settled, so each value below stays within TONE
   for (let y = 0; y < H; y++) {
-    // the sheet between its wells: a part of the row above it when it moves down, below it when it moves up
-    const o = f >= 0 ? (y > 0 ? -W : 0) : y < H - 1 ? W : 0;
-    const wo = o === 0 ? 0 : wb;
+    // the sheet between its wells: a part of the row above it when it moves down, below it when it moves up;
+    // past the edge there is nothing, so the edge row is only part lit
+    const o = f >= 0 ? -W : W;
+    const edge = f >= 0 ? y === 0 : y === H - 1;
+    const row = y * W;
+    if (edge) {
+      for (let x = 0; x < W; x++) {
+        const p = row + x;
+        display.setPixel(x, y, TONE[(R[p] * wa) >> 10], TONE[(G[p] * wa) >> 10], TONE[(B[p] * wa) >> 10]);
+      }
+      continue;
+    }
     for (let x = 0; x < W; x++) {
-      const p = y * W + x;
-      let r = (R[p] * wa + R[p + o] * wo) >> 10;
-      let g = (G[p] * wa + G[p + o] * wo) >> 10;
-      let b = (B[p] * wa + B[p + o] * wo) >> 10;
-      if (r > 1024) r = 1024;
-      if (g > 1024) g = 1024;
-      if (b > 1024) b = 1024;
+      const p = row + x;
+      const r0 = R[p];
+      const g0 = G[p];
+      const b0 = B[p];
+      const r = ((r0 << 8) + (R[p + o] - r0) * wb) >> 10;
+      const g = ((g0 << 8) + (G[p + o] - g0) * wb) >> 10;
+      const b = ((b0 << 8) + (B[p + o] - b0) * wb) >> 10;
       display.setPixel(x, y, TONE[r], TONE[g], TONE[b]);
     }
   }
