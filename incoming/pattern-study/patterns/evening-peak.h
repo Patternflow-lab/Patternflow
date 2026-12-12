@@ -12,16 +12,21 @@
 // Cost. Everything is integers. setup() builds the tables once, then the
 // world: the land from value noise, the distance to the sea by two chamfer
 // sweeps, the substations and the lines between them, and the lights laid as
-// soft discs on a 256 by 128 texture round the world, with the coarse glow,
-// the feeders and two cloud fields on a 128 by 64 one. A frame moves the day,
-// the year, the probe and the clouds, and walks the 144 substations once for
-// their hour, their load and their state; a trip walks the grid breadth
-// first. Then it shades the disc: a LED takes its depth and latitude from two
-// tables, one arc tangent by a table and a multiply, two bilinear cloud reads,
-// and on the night side a bilinear read of the city light and of the towns,
-// the lamp's colour by its age from a table, and the glow under the clouds.
-// No libm call runs after setup() and nothing is allocated. PFMem gives the
-// 224 KB of the textures, the two big tables and the frame.
+// soft discs on a 256 by 128 texture round the world, with the feeders, two
+// cloud fields and the glow (the lights blurred by four box passes) on a 128
+// by 64 one. A frame moves the day, the year, the probe and the clouds, and
+// walks the 144 substations once for their hour, their load, their heat and
+// their state; a trip walks the grid breadth first. Then it shades one LED in
+// three of the disc, a different third each frame, into a held frame: a LED
+// takes its depth and latitude from two tables, one arc tangent by a table
+// and a multiply, two bilinear cloud reads, the ground and the cloud tops lit
+// from two tables and the Sun's glint from a third, and on the night side a
+// bilinear read of the city light and of the towns, the lamp's colour by its
+// age from a table, and the glow under the clouds. The flashes of tripping
+// substations go onto a copy of the held frame. The shading costs about
+// 7 ms a frame on the board. No libm call runs after setup() and nothing is
+// allocated. PFMem gives the 224 KB of the textures, the two big tables, the
+// held frame and the shown one.
 
 #pragma once
 #include <Arduino.h>
@@ -48,6 +53,7 @@ constexpr int CW = 128;          // cloud, region and glow columns
 constexpr int CH = 64;           // their rows
 constexpr int NMAX = 144;        // substations
 constexpr int EMAX = 6;          // lines out of one substation
+constexpr int NBOLT = 4;         // bolts at once
 constexpr int R16 = 488;         // the planet's radius, 1/16 LED
 constexpr int CX16 = 504;        // its centre across, 1/16 LED
 constexpr int CY16 = 1032;       // its centre down, before the probe's drift
@@ -84,6 +90,7 @@ static int16_t LP[CH];
 static int16_t GLT[64];
 static int16_t FLT[32];
 static int16_t FLG[64];
+static int16_t BLT[40];
 static int16_t COSL[TW], SINL[TW];
 static int16_t ROWS[TH], ROWC[TH];
 static int16_t* NZ = nullptr;    // from PFMem
@@ -319,6 +326,22 @@ static void buildTables() {
     FLT[i] = (int16_t)((up * dn) >> 8);
   }
   for (int i = 0; i < 64; i++) FLG[i] = (int16_t)(EXPT[i * 4 < 511 ? i * 4 : 511] >> 8);
+  {
+    // lightning in its cloud by its age in steps of 16 ms: three strokes, each sharp to start and fading, Q8
+    static const int BLP[9] = {0, 255, 7, 13, 210, 6, 27, 130, 9};
+    for (int i = 0; i < 40; i++) {
+      int v = 0;
+      for (int k = 0; k < 9; k += 3) {
+        const int s0 = BLP[k];
+        const int n = BLP[k + 2];
+        if (i >= s0 && i < s0 + n) {
+          const int w = (BLP[k + 1] * (s0 + n - i)) / n;
+          if (w > v) v = w;
+        }
+      }
+      BLT[i] = (int16_t)v;
+    }
+  }
 }
 
 // a texel of the 256 by 128 grid holding a point of the sphere (Q14)
@@ -737,6 +760,9 @@ static int32_t ht[NMAX];      // the heat in its lines from running over the lim
 static int32_t nh[NMAX];      // its hour, 1/65536 of a turn from noon
 static int32_t nv[NMAX * 3];  // its position this frame
 static uint32_t nextF = 0u;
+// lightning: the substation it strikes near, its age, its strength, how far off the substation, 1/16 LED
+static int32_t bn[NBOLT], bt[NBOLT], ba[NBOLT], bxo[NBOLT], byo[NBOLT];
+static uint32_t nextL = 0u;
 static int so = 0;
 static int spin = 0, cy16 = CY16, sbv = 0, cbv = 0, hav = 0;
 static int S[3];
@@ -776,6 +802,8 @@ void setup() {
     nv[i * 3] = nv[i * 3 + 1] = nv[i * 3 + 2] = 0;
   }
   nextF = 0u;
+  for (int k = 0; k < NBOLT; k++) bn[k] = -1, bt[k] = ba[k] = bxo[k] = byo[k] = 0;
+  nextL = 0u;
   so = 0;
   spin = 0;
   cy16 = CY16;
@@ -827,6 +855,32 @@ static void island(uint32_t t) {
   }
 }
 
+// a bolt near substation i, in a free slot or the oldest
+static void bolt(int i, int a, int ox, int oy) {
+  int k = 0;
+  for (int j = 1; j < NBOLT; j++) {
+    if (bn[k] < 0) break;
+    if (bn[j] < 0 || bt[j] > bt[k]) k = j;
+  }
+  bn[k] = i;
+  bt[k] = 0;
+  ba[k] = a;
+  bxo[k] = ox;
+  byo[k] = oy;
+}
+
+// the cloud cover over a point of the ground, Q8, from the nearest texels of the two layers
+static int cloudAt(int L, int nz) {
+  int cvr = (LATT[(nz + 16384) >> 3] >> 1) - 64;
+  if (cvr < 0) cvr = 0;
+  const int cj = cvr >> 8;
+  const int a0 = ((((L + lo[0]) >> 1) - 128) & 32767) >> 8;
+  const int b0 = ((((L + lo[1]) >> 1) - 128) & 32767) >> 8;
+  const int cn = (CLD[cj * CW + a0] * lw[0] + CLD[CW * CH + cj * CW + b0] * lw[1]) >> 8;
+  const int ci = cn + so;
+  return CC[ci < 0 ? 0 : ci > 255 ? 255 : ci];
+}
+
 void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 0, &stormsK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 1, &phaseK, 0.0f, 4.0f, 4.0f / 48.0f);
@@ -868,6 +922,8 @@ void update(float dt, const InputFrame& input) {
       exl[i] = 0;
     }
     nextF = t + 4000u + (hashv(2u, 7u, seedv) % 4000u);
+    for (int k = 0; k < NBOLT; k++) bn[k] = -1;
+    nextL = t + 1500u;
   } else {
     par = par == 2 ? 0 : par + 1;
     k1s += ((t1 - k1s) * ms) / 300;
@@ -998,7 +1054,7 @@ void update(float dt, const InputFrame& input) {
     }
   }
   if (changed) island(t);
-  // a fault: now and then a line goes down under a substation in the evening, more often the harder the grid is run
+  // a fault: now and then a line goes down under a substation in the evening, more often the stormier the weather
   if ((int32_t)(t - nextF) >= 0) {
     const int M = k1s >= 0 ? 20000 - ((k1s * 5) >> 1) : 20000 - k1s * 7;  // storms bring the lines down
     int hit = -1;
@@ -1011,10 +1067,35 @@ void update(float dt, const InputFrame& input) {
       hit = i;
     }
     if (hit >= 0) {
+      // the bolt comes down on the line, and the substation trips a stroke later
+      bolt(hit, 256, 0, 0);
       ns[hit] = 1;
-      tm[hit] = 60;
+      tm[hit] = 300;
       nextF = t + (uint32_t)(M >> 1) + (rnd() % (uint32_t)M);
     } else nextF = t + 2500u;
+  }
+  // lightning: the bolts age, and now and then a storm cell flashes over a town on the night side
+  for (int k = 0; k < NBOLT; k++) {
+    if (bn[k] < 0) continue;
+    bt[k] += ms;
+    if (bt[k] >= 640) bn[k] = -1;
+  }
+  if ((int32_t)(t - nextL) >= 0) {
+    const int ML = 2600 - ((k1s * 1400) >> 12);
+    nextL = t + (uint32_t)(ML >> 1) + (rnd() % (uint32_t)ML);
+    for (int k = 0; k < 6; k++) {
+      const int i = (int)(rnd() % (uint32_t)nN);
+      const int vx = nv[i * 3];
+      const int vy = nv[i * 3 + 1];
+      if (((vx * cbv + NZV[i] * sbv) >> 14) < 1000) continue;
+      if (((vx * S[0] + vy * S[1] + NZV[i] * S[2]) >> 14) > -600) continue;
+      if (cloudAt(NLO[i], NZV[i]) < 160) continue;
+      const int a = 150 + (int)(rnd() & 105u);
+      const int ox = (int)(rnd() & 127u) - 64;
+      const int oy = (int)(rnd() & 127u) - 64;
+      bolt(i, a, ox, oy);
+      break;
+    }
   }
 }
 
@@ -1276,6 +1357,40 @@ void draw() {
         const int r = FB[fi] + ((v * 170) >> 8);
         const int g = FB[fi + 1] + ((v * 235) >> 8);
         const int b = FB[fi + 2] + ((v * 255) >> 8);
+        FB[fi] = (uint8_t)(r > 255 ? 255 : r);
+        FB[fi + 1] = (uint8_t)(g > 255 ? 255 : g);
+        FB[fi + 2] = (uint8_t)(b > 255 ? 255 : b);
+      }
+    }
+  }
+  // lightning, lighting its cloud from inside
+  for (int k = 0; k < NBOLT; k++) {
+    const int i = bn[k];
+    if (i < 0) continue;
+    const int vx = nv[i * 3];
+    const int vy = nv[i * 3 + 1];
+    const int vz = nv[i * 3 + 2];
+    const int zz = (vx * cb + vz * sb) >> 14;
+    if (zz < 0) continue;
+    const int sx = CX16 + ((vy * R16) >> 14) + bxo[k];
+    const int sy = cy16 - ((((vz * cb - vx * sb) >> 14) * R16) >> 14) + byo[k];
+    const int amp = (BLT[bt[k] >> 4] * ba[k]) >> 8;
+    if (amp == 0) continue;
+    const int x0 = (sx >> 4) - 3;
+    const int y0 = (sy >> 4) - 3;
+    for (int yy = y0; yy <= y0 + 6; yy++) {
+      if (yy < 0 || yy >= H) continue;
+      const int dy = yy * 16 + 8 - sy;
+      for (int xx = x0; xx <= x0 + 6; xx++) {
+        if (xx < 0 || xx >= W) continue;
+        const int dx = xx * 16 + 8 - sx;
+        const int q = (dx * dx + dy * dy) >> 6;
+        if (q >= 64) continue;
+        const int v = (FLG[q] * amp) >> 8;
+        const int fi = (yy * W + xx) * 3;
+        const int r = FB[fi] + ((v * 190) >> 8);
+        const int g = FB[fi + 1] + ((v * 200) >> 8);
+        const int b = FB[fi + 2] + ((v * 360) >> 8);
         FB[fi] = (uint8_t)(r > 255 ? 255 : r);
         FB[fi + 1] = (uint8_t)(g > 255 ? 255 : g);
         FB[fi + 2] = (uint8_t)(b > 255 ? 255 : b);

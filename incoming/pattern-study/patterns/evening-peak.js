@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Evening Peak
 // Family:  citylights
-// Idea:    A made-up rocky world with a civilisation on it, seen whole from a probe that keeps the Sun off to one side: the planet turns its cities out of the afternoon and across the evening terminator, and there the street lamps strike one by one, a pink glow of neon that warms through red to sodium orange as they move off into the night, so that a band of rose stands just behind the line of sunset and the lace of towns and highways beyond it is gold; the demand on the grid peaks in that same band, and when a line faults there the load it carried shoves onto its neighbours, the ones already near their limit flash blue-white and trip, and the dark runs along the evening from substation to substation until the operators start the plants again and the towns come back, rose first, a few at a time.
+// Idea:    A made-up rocky world with a civilisation on it, seen whole from a probe that keeps the Sun off to one side: the planet turns its cities out of the afternoon and across the evening terminator, and there the street lamps strike one by one, a pink glow of neon that warms through red to sodium orange as they move off into the night, so that a band of rose stands just behind the line of sunset and the lace of towns and highways beyond it is gold; the demand on the grid peaks in that same band, the storms bring its lines down, and when one faults the load it carried shoves onto its neighbours, the ones already near their limit run hot, flash blue-white and trip, and the dark runs along the evening from substation to substation, each one closed again after a few seconds from a live neighbour or its own plant, so the towns come back rose first, a few at a time; by day the same world shows its seas, its ice and its weather, the cloud tops white to the terminator and the Sun's glint on the open sea.
 // Author:  patternflow-lab
 // Date:    2026-12-12
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,10 +11,10 @@
 // @matrix 64x128
 // @knobs Storms=-1..1, Phase=0..4, Season=-1..1, View=-1..1
 //
-// Knob 1: Storms. How stormy the world's weather runs. At -1 the sky is clear, the seas show dark blue, every lamp is sharp and a line comes down about once a minute and a half; at 0 the cloud is broken and a fault comes every forty seconds or so; at 1 a storm deck covers the world, its tops bright by day, lit orange from below over the cities by night, and the lines come down every thirteen seconds, so the evening is never long without a cascade.
-// Knob 2: Phase. Where the Sun stands, from 60 degrees round from the probe to 150. At 0 the world is gibbous and only a strip of night with its fresh rose lights shows at the right; at 2 the terminator runs just left of the middle; at 4 the world is a thin crescent and the night side reaches past local midnight, where half the lamps go out.
+// Knob 1: Storms. How stormy the world's weather runs. At -1 the sky is clear, the seas show dark blue with the Sun's glint on them, every lamp is sharp and a line comes down about once in fifty seconds; at 0 the cloud is broken and a fault comes every twenty seconds or so; at 1 a storm deck covers the world, white to the terminator by day and lit orange from below over the cities by night, and a line comes down every ten seconds, so the evening is never long without a cascade.
+// Knob 2: Phase. Where the Sun stands, from 70 degrees round from the probe to 160. At 0 the world is gibbous and only a strip of night with its fresh rose lights shows at the right; at 2 the terminator runs just left of the middle; at 4 the world is a thin crescent and the night side reaches past local midnight, where two lamps in five go out.
 // Knob 3: Season. Which hemisphere has its summer. At -1 the Sun stands 38 degrees south, the north is in winter, its high cities are lit all day long and the terminator leans; at 0 the Sun swings only 10 degrees either side of the equator over the year; at 1 the north has its midnight sun and its cities never light.
-// Knob 4: Towns. How far the lights have spread beyond the cities. At -1 only the cities themselves burn, a scatter of gold beads; at 0 the highway towns string them together and the suburbs show; at 1 the towns fill the coastal plains and the continents glow almost edge to edge.
+// Knob 4: View. Where the probe hangs. At -1 it is 35 degrees south and the southern cities fill the night side; at 0 it is 20 degrees north; at 1 it looks down from 75 degrees north, over the northern ice, and the evening line curls round the pole.
 
 const W = 64;
 const H = 128;
@@ -255,6 +255,22 @@ for (let i = 0; i < 32; i++) {
 // the flash's spread by squared distance in 1/16 LED, in steps of 64, Q8
 const FLG = new Int32Array(64);
 for (let i = 0; i < 64; i++) FLG[i] = EXPT[i * 4 < 511 ? i * 4 : 511] >> 8;
+// lightning in its cloud by its age in steps of 16 ms: three strokes, each sharp to start and fading, Q8
+const BLP = [0, 255, 7, 13, 210, 6, 27, 130, 9];
+const BLT = new Int32Array(40);
+for (let i = 0; i < 40; i++) {
+  let v = 0;
+  for (let k = 0; k < 9; k += 3) {
+    const s0 = BLP[k];
+    const n = BLP[k + 2];
+    if (i >= s0 && i < s0 + n) {
+      const w = ((BLP[k + 1] * (s0 + n - i)) / n) | 0;
+      if (w > v) v = w;
+    }
+  }
+  BLT[i] = v;
+}
+const NBOLT = 4; // bolts at once
 
 // smoothstep of a Q14 fraction
 function smooth14(f) {
@@ -293,7 +309,7 @@ function vnoise(px, py, pz, fq, seed) {
 // the world, built once
 const CITY = new Uint8Array(TW * TH); // the cities' own light
 const TOWN = new Uint8Array(TW * TH); // towns, suburbs and highway strings
-const TRK = new Uint8Array(TW * TH); // the largest town's rank at a texel: Towns shows the high ranks first
+const TRK = new Uint8Array(TW * TH); // the largest town's rank at a texel: ranks under 70 stay dark
 const TER = new Uint8Array(TW * TH); // the ground's palette index
 const REG = new Uint8Array(CW * CH); // the substation that feeds a texel, 255 for none
 const GLW = new Uint8Array(CW * CH); // the lights blurred, for cloud lit from below and the air at the limb
@@ -564,7 +580,7 @@ function buildWorld(seed) {
   for (let i = 0; i < nN; i++) {
     const p = NPOP[i];
     lightAt(CITY, null, NX[i], NY[i], NZV[i], 190 + p, 80 + ((p * 175) >> 8), 0);
-    // the sprawl round it, which only the higher Towns show
+    // the sprawl round it, ranked so that only the largest cities show it
     lightAt(TOWN, TRK, NX[i], NY[i], NZV[i], 420 + p * 2, 44 + (p >> 3), 20 + (p >> 2));
     const ns = p >> 3;
     for (let s = 0; s < ns; s++) {
@@ -731,6 +747,10 @@ function newState() {
     nh: new Int32Array(NMAX), // its hour, 1/65536 of a turn from noon
     nv: new Int32Array(NMAX * 3), // its position this frame
     nextF: 0,
+    // lightning: the substation it strikes near, its age, its strength, how far off the substation, 1/16 LED
+    bn: new Int32Array(NBOLT), bt: new Int32Array(NBOLT), ba: new Int32Array(NBOLT),
+    bx: new Int32Array(NBOLT), by: new Int32Array(NBOLT),
+    nextL: 0,
     // per frame, from update
     spin: 0, cy16: CY16, sb: 0, cb: 0, ha: 0,
     S: new Int32Array(3), so: 0, HV: new Int32Array(3),
@@ -830,6 +850,8 @@ export function update(dt, input, params) {
       st.ex[i] = 0;
     }
     st.nextF = (t + 4000 + (hash(2, 7, st.seed) % 4000)) | 0;
+    for (let k = 0; k < NBOLT; k++) st.bn[k] = -1;
+    st.nextL = (t + 1500) | 0;
   } else {
     st.par = st.par === 2 ? 0 : st.par + 1;
     st.k1s += ((t1 - st.k1s) * ms / 300) | 0;
@@ -962,7 +984,7 @@ export function update(dt, input, params) {
     }
   }
   if (changed) island(st, t);
-  // a fault: now and then a line goes down under a substation in the evening, more often the harder the grid is run
+  // a fault: now and then a line goes down under a substation in the evening, more often the stormier the weather
   if (((t - st.nextF) | 0) >= 0) {
     const M = st.k1s >= 0 ? 20000 - ((st.k1s * 5) >> 1) : 20000 - st.k1s * 7; // storms bring the lines down
     let hit = -1;
@@ -975,11 +997,62 @@ export function update(dt, input, params) {
       hit = i;
     }
     if (hit >= 0) {
+      // the bolt comes down on the line, and the substation trips a stroke later
+      bolt(st, hit, 256, 0, 0);
       st.ns[hit] = 1;
-      st.tm[hit] = 60;
+      st.tm[hit] = 300;
       st.nextF = (t + (M >> 1) + (rnd() % M)) | 0;
     } else st.nextF = (t + 2500) | 0;
   }
+  // lightning: the bolts age, and now and then a storm cell flashes over a town on the night side
+  for (let k = 0; k < NBOLT; k++) {
+    if (st.bn[k] < 0) continue;
+    st.bt[k] += ms;
+    if (st.bt[k] >= 640) st.bn[k] = -1;
+  }
+  if (((t - st.nextL) | 0) >= 0) {
+    const ML = 2600 - ((st.k1s * 1400) >> 12);
+    st.nextL = (t + (ML >> 1) + (rnd() % ML)) | 0;
+    for (let k = 0; k < 6; k++) {
+      const i = rnd() % nN;
+      const vx = st.nv[i * 3];
+      const vy = st.nv[i * 3 + 1];
+      if (((vx * st.cb + NZV[i] * st.sb) >> 14) < 1000) continue;
+      if (((vx * S[0] + vy * S[1] + NZV[i] * S[2]) >> 14) > -600) continue;
+      if (cloudAt(st, NLO[i], NZV[i]) < 160) continue;
+      const a = 150 + (rnd() & 105);
+      const ox = (rnd() & 127) - 64;
+      const oy = (rnd() & 127) - 64;
+      bolt(st, i, a, ox, oy);
+      break;
+    }
+  }
+}
+
+// a bolt near substation i, in a free slot or the oldest
+function bolt(st, i, a, ox, oy) {
+  let k = 0;
+  for (let j = 1; j < NBOLT; j++) {
+    if (st.bn[k] < 0) break;
+    if (st.bn[j] < 0 || st.bt[j] > st.bt[k]) k = j;
+  }
+  st.bn[k] = i;
+  st.bt[k] = 0;
+  st.ba[k] = a;
+  st.bx[k] = ox;
+  st.by[k] = oy;
+}
+
+// the cloud cover over a point of the ground, Q8, from the nearest texels of the two layers
+function cloudAt(st, L, nz) {
+  let cvr = (LATT[(nz + 16384) >> 3] >> 1) - 64;
+  if (cvr < 0) cvr = 0;
+  const cj = cvr >> 8;
+  const a0 = ((((L + st.lo[0]) >> 1) - 128) & 32767) >> 8;
+  const b0 = ((((L + st.lo[1]) >> 1) - 128) & 32767) >> 8;
+  const cn = (CLD[cj * CW + a0] * st.lw[0] + CLD[CW * CH + cj * CW + b0] * st.lw[1]) >> 8;
+  const ci = cn + st.so;
+  return CC[ci < 0 ? 0 : ci > 255 ? 255 : ci];
 }
 
 export function draw(display, params) {
@@ -1247,6 +1320,40 @@ export function draw(display, params) {
         const r = FB[fi] + ((v * 170) >> 8);
         const g = FB[fi + 1] + ((v * 235) >> 8);
         const b = FB[fi + 2] + ((v * 255) >> 8);
+        FB[fi] = r > 255 ? 255 : r;
+        FB[fi + 1] = g > 255 ? 255 : g;
+        FB[fi + 2] = b > 255 ? 255 : b;
+      }
+    }
+  }
+  // lightning, lighting its cloud from inside
+  for (let k = 0; k < NBOLT; k++) {
+    const i = st.bn[k];
+    if (i < 0) continue;
+    const vx = st.nv[i * 3];
+    const vy = st.nv[i * 3 + 1];
+    const vz = st.nv[i * 3 + 2];
+    const zz = (vx * cb + vz * sb) >> 14;
+    if (zz < 0) continue;
+    const sx = CX16 + ((vy * R16) >> 14) + st.bx[k];
+    const sy = cy16 - ((((vz * cb - vx * sb) >> 14) * R16) >> 14) + st.by[k];
+    const amp = (BLT[st.bt[k] >> 4] * st.ba[k]) >> 8;
+    if (amp === 0) continue;
+    const x0 = (sx >> 4) - 3;
+    const y0 = (sy >> 4) - 3;
+    for (let yy = y0; yy <= y0 + 6; yy++) {
+      if (yy < 0 || yy >= H) continue;
+      const dy = yy * 16 + 8 - sy;
+      for (let xx = x0; xx <= x0 + 6; xx++) {
+        if (xx < 0 || xx >= W) continue;
+        const dx = xx * 16 + 8 - sx;
+        const q = (dx * dx + dy * dy) >> 6;
+        if (q >= 64) continue;
+        const v = (FLG[q] * amp) >> 8;
+        const fi = (yy * W + xx) * 3;
+        const r = FB[fi] + ((v * 190) >> 8);
+        const g = FB[fi + 1] + ((v * 200) >> 8);
+        const b = FB[fi + 2] + ((v * 360) >> 8);
         FB[fi] = r > 255 ? 255 : r;
         FB[fi + 1] = g > 255 ? 255 : g;
         FB[fi + 2] = b > 255 ? 255 : b;
