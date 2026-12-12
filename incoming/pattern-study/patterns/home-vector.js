@@ -223,7 +223,11 @@ function step(st) {
       // run back along the sum, re-aimed every step and veering by Veer, so at 0 a straight line and
       // off 0 an equiangular spiral into wherever the sum says home is
       st.a[i] = (atan2Q(-st.hy[i], -st.hx[i]) + veer) & 65535;
-      v = VHOME;
+      // slowing to a quarter of the distance left, or a veering walker would circle it a step out for ever
+      const ax = st.hx[i] < 0 ? -st.hx[i] : st.hx[i];
+      const ay = st.hy[i] < 0 ? -st.hy[i] : st.hy[i];
+      v = (ax > ay ? ax + (ay >> 1) : ay + (ax >> 1)) >> 2;
+      v = v > VHOME ? VHOME : v < 40 ? 40 : v;
     } else if (m === 2) {
       // a spiral about where the sum said home was, widening 3 LEDs a turn
       const r = 256 + ((PITCH * st.tt[i]) >> 16);
