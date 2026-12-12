@@ -119,15 +119,17 @@ describe('HomeOverview', () => {
     expect(lead).toMatch(/padding-top: 0;/);
   });
 
-  it('opens on the wall of builds, and puts the four steps right under the prose', () => {
+  it('opens on the wall of builds, and puts the four steps right under it', () => {
     const { container } = render(<HomeOverview />);
     const regions = [...container.querySelectorAll('section')].map((s) => s.getAttribute('aria-label'));
     // The wall stood fourth, at 1,618px on a 390px phone, under the prose
-    // and the steps, and the first screen ended on grey text.
+    // and the steps, and the first screen ended on grey text. Then the
+    // steps stood under the prose, their rule at 1,741px on a 390px phone,
+    // past the second screen's end at 1,688.
     expect(regions).toEqual([
       'Community builds',
-      'About Patternflow',
       'Start where you are',
+      'About Patternflow',
       'From builders',
       'Questions',
       'In the Press',
@@ -425,12 +427,17 @@ describe('HomeOverview', () => {
     expect(css).not.toMatch(/@container \(min-width: 520px\)/);
   });
 
-  it('gives a step’s name its own column by the home column’s width, as the posts do', () => {
+  it('starts every step on the column’s left edge, with no name of its own beside it', () => {
+    // 12 December 2026: from a 440px column the name (Build, Play, Make,
+    // Share) stood in a 72px column beside a title that said its verb again,
+    // and the titles began 92px in from the edge every other line starts on.
     const loop = moduleCss('HomeLoop.module.css');
-    expect(loop).toMatch(/\.step\s*\{[^}]*display: none/);
-    const named = containerRule(loop, '.step')!;
-    expect(named.body).toMatch(/\.step\s*\{[^}]*display: block/);
-    expect(named.min).toBe(containerRule(moduleCss('HomeOverview.module.css'), '.post {')!.min);
-    expect(loop).not.toMatch(/@media \(max-width: 1180px\)/);
+    expect(loop).not.toMatch(/\.step\b/);
+    expect(loop).not.toMatch(/@container/);
+    expect(loop).toMatch(/\.row\s*\{[^}]*grid-template-columns: minmax\(0, 1fr\) 16px;/);
+    render(<HomeOverview />);
+    for (const row of within(section('Start where you are')).getAllByRole('link')) {
+      expect(row.children[0].className).toBe('title');
+    }
   });
 });

@@ -9,14 +9,20 @@ import styles from './HomeLoop.module.css';
 
 // The four things someone can do next, in the order the manifesto's pipeline
 // runs (docs/manifesto.md §10): build one, try it, make a pattern, share it,
-// and the pattern plays on every Patternflow in the world. It stands under the
-// three blocks of prose, whose last word is the ecosystem these steps make,
-// and its name is said at their titles' size. It is the way in, and in the
-// kickers' 13px mono it was as quiet as the press logos' name.
-// Each row is one link, so the whole row is a finger's target on a phone.
+// and the pattern plays on every Patternflow in the world. It stands right
+// under the wall of builds, so the way in is on a 390px phone's second
+// screen: under the maker's prose its rule was at 1,741px, past the second
+// screen's end at 1,688. Its name is said at the size of the line over the
+// wall. Each row is one link, so the whole row is a finger's target on a
+// phone.
+//
+// A row is its title and its words. From a 440px column a step's name
+// (Build, Play, Make, Share) stood in a column of its own, the verb of the
+// title beside it said again ("Build / Build one"), and the titles began
+// 92px in from the column's edge that every other line on the page starts
+// on.
 
 interface Step {
-  step: string;
   title: string;
   body: string;
   href: string;
@@ -25,28 +31,24 @@ interface Step {
 
 const STEPS: Step[] = [
   {
-    step: 'Build',
     title: 'Build one',
     body: 'The guide shows every step on a 3D Patternflow you can turn. Parts cost about $100–\u2060200.',
     href: '/guide/build',
     kind: 'page',
   },
   {
-    step: 'Play',
     title: 'Try it in your browser',
     body: 'Turn the four knobs on a virtual Patternflow, with no account and no install.',
     href: '/pattern',
     kind: 'tab',
   },
   {
-    step: 'Make',
     title: 'Make a pattern',
     body: 'Pattern Lab helps you make one with AI, so you do not need to write code.',
     href: '/pattern-lab',
     kind: 'page',
   },
   {
-    step: 'Share',
     title: 'Share it on Community',
     body: 'A pattern is a small file, and it runs on any Patternflow in the world.',
     href: '',
@@ -65,7 +67,6 @@ function Arrow() {
 function Row({ item }: { item: Step }) {
   const inner: ReactNode = (
     <>
-      <span className={styles.step}>{item.step}</span>
       <span className={styles.title}>{item.title}</span>
       <span className={styles.body}>{item.body}</span>
       <Arrow />
@@ -98,7 +99,7 @@ export default function HomeLoop() {
       <h2 className={`${home.display} ${home.displayHead}`}>Start where you are</h2>
       <ul className={styles.list}>
         {STEPS.map((item) => (
-          <li key={item.step} className={styles.item}>
+          <li key={item.title} className={styles.item}>
             <Row item={item} />
           </li>
         ))}

@@ -1,8 +1,7 @@
 /* Rows on one rule each, the way the questions below sit: a rule over the
    list and one between rows, none under the last, since the next section's
-   rule is right there. The step's name hangs in its own column where the
-   home column has room for it, so the column reads build, play, make,
-   share. */
+   rule is right there. A row is a title over its words, on the column's
+   left edge, with the arrow in its last 16px. */
 
 .list {
   list-style: none;
@@ -15,11 +14,6 @@
   border-top: 1px solid var(--rule);
 }
 
-/* In a column under 440px the step's name would stand over a title that
-   says it again ("Build" over "Build one"), so the title leads alone: at
-   a 1024px window the name's column took 92px of a 360px column, and each
-   step's line ran 232px, four lines for a sentence. The order of the rows
-   still runs build, play, make, share. */
 .row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 16px;
@@ -44,15 +38,6 @@
 .row:focus-visible {
   outline: 2px solid var(--pf-led);
   outline-offset: 2px;
-}
-
-.step {
-  display: none;
-  font-family: var(--mono);
-  font-size: var(--pf-fs-mono);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--ink-muted);
 }
 
 .title {
@@ -84,31 +69,6 @@
 
 .row:hover .arrow {
   color: var(--ink);
-}
-
-/* From a 440px column up the name has its column: a desktop window from
-   about 1180px, and a tablet's 560px column, where the four rows were
-   titles alone at the width a desktop gives the names. The column is
-   HomeOverview's .wrap. */
-@container (min-width: 440px) {
-  .row {
-    grid-template-columns: 72px minmax(0, 1fr) 16px;
-  }
-
-  .step {
-    display: block;
-    grid-column: 1;
-    grid-row: 1;
-  }
-
-  .title,
-  .body {
-    grid-column: 2;
-  }
-
-  .arrow {
-    grid-column: 3;
-  }
 }
 
 @media (max-width: 900px) {

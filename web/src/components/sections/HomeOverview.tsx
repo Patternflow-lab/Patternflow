@@ -435,6 +435,8 @@ export default function HomeOverview() {
         </p>
       </section>
 
+      <HomeLoop />
+
       {/* The three blocks are the maker's own words. Plain prose, no links.
           Each title is a display line, as the maker set them (28px bold on
           12 December), and the words under it are the page's reading text
@@ -451,8 +453,6 @@ export default function HomeOverview() {
           ))}
         </div>
       </section>
-
-      <HomeLoop />
 
       {/* Voices from people who built one */}
       <section className={styles.section} aria-label="From builders">

@@ -6,8 +6,8 @@
    width, and running text stops at --pf-home-measure.
 
    The column is a container, so how many photos and logos stand in a row,
-   and whether a step's name has a column of its own, follow its width and
-   not the window's. A window says little about the column: at 768px it is
+   and whether a builder's words stand beside their photo, follow its width
+   and not the window's. A window says little about the column: at 768px it is
    a 560px column, and at 1000px a 358px one beside the globe. */
 
 .wrap {
@@ -228,10 +228,9 @@
    and nothing moves. The words are the photo's caption, so they are the
    small size. Side by side in three columns of 176px at 1440, SimonePDA's
    ran 16 lines and saladman's 5 under the same row of photos; beside a
-   184px photo they run 7 lines of about 50 characters. From 440px is
-   where the wall and the steps change too, and in a 1024 to 1325px
-   window's 358 to 519px column the row moved only under a trackpad or
-   Shift and the wheel. */
+   184px photo they run 7 lines of about 50 characters. Side by side
+   from 520px, a 1024 to 1325px window's 358 to 519px column had the row
+   that moved, and it moved only under a trackpad or Shift and the wheel. */
 .posts {
   display: grid;
   grid-auto-flow: column;
