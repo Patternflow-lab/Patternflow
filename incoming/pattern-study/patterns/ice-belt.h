@@ -479,7 +479,7 @@ void update(float dt, const InputFrame& input) {
     kc = KCA[seg] + (((KCA[seg + 1] - KCA[seg]) * f) >> 11);
   }
   alpha = 9102 + (t3 < 0 ? (t3 * 8192) >> 12 : (t3 * 11833) >> 12);
-  sea = 176 + ((t4 * 18) >> 12);
+  sea = 176 + ((t4 * 40) >> 12);
   if (first) {
     first = false;
     spinUp();
@@ -640,7 +640,8 @@ void draw() {
       uint8_t* gp = G + (gy * GW + gx) * 3;
       const int u0 = ((gx * 32 + 8 - cx16) * IR) >> 12;
       const int r2 = u0 * u0 + v0 * v0;
-      if (r2 >= 310000000) {
+      // no LED inside the disc reads a point more than an LED's diagonal past the edge
+      if (r2 >= 293000000) {
         gp[0] = gp[1] = gp[2] = 0;
         continue;
       }
@@ -688,13 +689,13 @@ void draw() {
       bq = bq < 0 ? 0 : bq > (NB - 1) * 256 ? (NB - 1) * 256 : bq;
       const int bj = bq >> 8;
       const int bf = bq & 255;
-      const int to = To8[bj] + (((To8[bj + 1] - To8[bj]) * bf) >> 8);
-      const int tl = TL8[bj] + (((TL8[bj + 1] - TL8[bj]) * bf) >> 8);
-      const int ts = Ts8[bj] + (((Ts8[bj + 1] - Ts8[bj]) * bf) >> 8);
       int r, g, b;
       int wo = 0;
+      int tw;  // the warmth the clouds read
       const int land = hgt - sea;
       if (land > 0) {
+        const int tl = TL8[bj] + (((TL8[bj + 1] - TL8[bj]) * bf) >> 8);
+        tw = tl;
         const int tg = tl - land * 40;
         int sn = ((-tg + (grn - 128) * 20) * 5) >> 4;
         sn = sn < 0 ? 0 : sn > 255 ? 255 : sn;
@@ -710,15 +711,19 @@ void draw() {
         r -= coast * 4;
         g -= coast * 3;
       } else {
+        const int to = To8[bj] + (((To8[bj + 1] - To8[bj]) * bf) >> 8);
+        const int ts = Ts8[bj] + (((Ts8[bj + 1] - Ts8[bj]) * bf) >> 8);
+        tw = ts;
         const int frz = -to + (grn - 128) * 10;
         int ice = frz >> 1;
         ice = ice < 0 ? 0 : ice > 255 ? 255 : ice;
         int thk = frz >> 4;
         thk = thk < 0 ? 0 : thk > 255 ? 255 : thk;
-        const int dp = -land > 40 ? 40 : -land;
-        const int sr0 = 10 + ((40 - dp) >> 2);
-        const int sg0 = 34 + ((40 - dp) >> 1);
-        const int sb0 = 92 - (dp >> 2);
+        // open water, deep blue, and paler green-blue over the shelves round the islands
+        const int sh = -land > 24 ? 0 : 24 + land;
+        const int sr0 = 10 + ((sh * 3) >> 2);
+        const int sg0 = 34 + sh * 2;
+        const int sb0 = 86 + sh;
         const int gs = (grn - 128) >> 3;
         int ir = 84 + ((thk * 104) >> 8) + gs;
         int ig = 112 + ((thk * 100) >> 8) + gs;
@@ -755,7 +760,7 @@ void draw() {
         const int na = cloudRow(rw, lc, OA);
         const int nb = cloudRow(rw, lc, OB);
         const int n = (na * wA + nb * wB) >> 8;
-        int wm = (land > 0 ? tl : ts) >> 6;
+        int wm = tw >> 6;
         wm = wm < -24 ? -24 : wm > 48 ? 48 : wm;
         int cv = (n - 160 + wm) * 3;
         if (cv > 0) {

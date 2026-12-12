@@ -476,7 +476,7 @@ export function update(dt, input, params) {
     st.kc = KCA[seg] + (((KCA[seg + 1] - KCA[seg]) * f) >> 11);
   }
   st.alpha = 9102 + (t3 < 0 ? (t3 * 8192) >> 12 : (t3 * 11833) >> 12);
-  st.sea = 176 + ((t4 * 18) >> 12);
+  st.sea = 176 + ((t4 * 40) >> 12);
   if (st.first) {
     st.first = false;
     spinUp(st);
@@ -632,7 +632,8 @@ export function draw(display, params) {
       const gi = (gy * GW + gx) * 3;
       const u0 = ((gx * 32 + 8 - cx16) * IR) >> 12;
       const r2 = u0 * u0 + v0 * v0;
-      if (r2 >= 310000000) {
+      // no LED inside the disc reads a point more than an LED's diagonal past the edge
+      if (r2 >= 293000000) {
         G[gi] = G[gi + 1] = G[gi + 2] = 0;
         continue;
       }
@@ -682,16 +683,16 @@ export function draw(display, params) {
       bq = bq < 0 ? 0 : bq > (NB - 1) * 256 ? (NB - 1) * 256 : bq;
       const bj = bq >> 8;
       const bf = bq & 255;
-      const to = To8[bj] + (((To8[bj + 1] - To8[bj]) * bf) >> 8);
-      const tl = TL8[bj] + (((TL8[bj + 1] - TL8[bj]) * bf) >> 8);
-      const ts = Ts8[bj] + (((Ts8[bj + 1] - Ts8[bj]) * bf) >> 8);
       let r;
       let g;
       let b;
       let wo = 0;
+      let tw; // the warmth the clouds read
       const land = hgt - st.sea;
       if (land > 0) {
         // land, colder with height, and snow on it below freezing
+        const tl = TL8[bj] + (((TL8[bj + 1] - TL8[bj]) * bf) >> 8);
+        tw = tl;
         const tg = tl - land * 40;
         let sn = ((-tg + (grn - 128) * 20) * 5) >> 4;
         sn = sn < 0 ? 0 : sn > 255 ? 255 : sn;
@@ -709,15 +710,19 @@ export function draw(display, params) {
       } else {
         // sea, and sea ice where it lacks heat, broken into floes near its edge by the grain's 4 degrees either way;
         // the cover is whole at 2 degrees' worth of heat lacked and the ice at its thickest look at 16
+        const to = To8[bj] + (((To8[bj + 1] - To8[bj]) * bf) >> 8);
+        const ts = Ts8[bj] + (((Ts8[bj + 1] - Ts8[bj]) * bf) >> 8);
+        tw = ts;
         const frz = -to + (grn - 128) * 10;
         let ice = frz >> 1;
         ice = ice < 0 ? 0 : ice > 255 ? 255 : ice;
         let thk = frz >> 4;
         thk = thk < 0 ? 0 : thk > 255 ? 255 : thk;
-        const dp = -land > 40 ? 40 : -land;
-        const sr0 = 10 + ((40 - dp) >> 2);
-        const sg0 = 34 + ((40 - dp) >> 1);
-        const sb0 = 92 - (dp >> 2);
+        // open water, deep blue, and paler green-blue over the shelves round the islands
+        const sh = -land > 24 ? 0 : 24 + land;
+        const sr0 = 10 + ((sh * 3) >> 2);
+        const sg0 = 34 + sh * 2;
+        const sb0 = 86 + sh;
         const gs = (grn - 128) >> 3;
         let ir = 84 + ((thk * 104) >> 8) + gs;
         let ig = 112 + ((thk * 100) >> 8) + gs;
@@ -761,7 +766,7 @@ export function draw(display, params) {
         k0 = TEX[((rc + (xa >> 8)) << 2) + 3];
         const nb = k0 + (((TEX[((rc + (((xa >> 8) + 1) & 127)) << 2) + 3] - k0) * (xa & 255)) >> 8);
         const n = (na * st.wA + nb * wB) >> 8;
-        let wm = (land > 0 ? tl : ts) >> 6;
+        let wm = tw >> 6;
         wm = wm < -24 ? -24 : wm > 48 ? 48 : wm;
         let cl = (n - 160 + wm) * 3;
         if (cl > 0) {
