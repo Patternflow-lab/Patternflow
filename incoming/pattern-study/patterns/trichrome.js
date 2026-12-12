@@ -328,7 +328,7 @@ function stamp(mask, x, y, a, len, rad, curl) {
   // the circle centre in panel coordinates (rotate (0, cy) by a)
   const ccx = x - ((cy * sa) >> 14);
   const ccy = y + ((cy * ca) >> 14);
-  // nine points along the arc, and a box round each quarter of it
+  // nine points along the arc, for the box round it
   for (let j = 0; j <= 8; j++) {
     const ph = (-ai + ((ai * j) >> 2)) & 1023;
     const lx = (rho * SIN[ph]) >> 14;

@@ -13,12 +13,14 @@
 // arithmetic or rounded to Q14, so this copy and the JavaScript build the same
 // ones. Each piece remembers its last four moves, so its pose at any moment
 // in the last second is an eased step through them. A frame takes every
-// piece's pose at three moments and stamps the arc three times, once into
-// each colour channel: only over the box round nine points along the arc, an
-// LED costing one rotation (four multiplies), one wedge test and one squared
-// distance, with an integer square root only on the one-LED soft edge. The
-// three channel buffers come from PFMem. No libm call runs after setup(), and
-// nothing is allocated after it.
+// piece's pose at three moments and stamps the arc once for each pose that
+// differs, into every channel that shares it, so a resting piece costs one
+// stamp. A stamp walks only the band of the circle the arc lies on, one or
+// two runs a row whose ends come from a 1024-entry square-root table; an LED
+// in a run costs two adds for its rotation, one wedge test and one squared
+// distance, and the one-LED soft edge is read straight off that squared
+// distance. The three channel buffers come from PFMem. No libm call runs
+// after setup(), and nothing is allocated after it.
 
 #pragma once
 #include <Arduino.h>
@@ -325,7 +327,7 @@ static void stamp(int mask, int32_t x, int32_t y, int32_t a, int32_t len, int32_
   // the circle centre in panel coordinates (rotate (0, cy) by a)
   const int32_t ccx = x - ((cy * sa) >> 14);
   const int32_t ccy = y + ((cy * ca) >> 14);
-  // nine points along the arc, and a box round each quarter of it
+  // nine points along the arc, for the box round it
   for (int j = 0; j <= 8; j++) {
     const int32_t ph = (-ai + ((ai * j) >> 2)) & 1023;
     const int32_t lx = (rho * SIN[ph]) >> 14;
