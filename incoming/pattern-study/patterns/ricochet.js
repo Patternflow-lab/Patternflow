@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Ricochet
 // Family:  tintbounce
-// Idea:    One white lamp wanders among standing mirrors of coloured glass on a dark floor, and every mirror the light strikes throws it on as a beam of its own colour, so light that has struck two mirrors carries the two colours multiplied, deepening where they agree and dying where they are opposite, while the mirrors turn and now and then one swings half round and sweeps its beam across the room.
+// Idea:    One white lamp wanders among standing panes of coloured glass, each partly silvered, so the light that goes through a pane lights its shadow in the pane's colour and the light it throws back goes on as a beam of that colour; light that has crossed two panes carries both colours multiplied, deepening where they agree and dying where they are opposite, while the panes turn and now and then one swings half round and sweeps its beam across the room.
 // Author:  patternflow-lab
 // Date:    2026-12-12
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -9,10 +9,10 @@
 // Round:   432
 // ===============================
 // @matrix 64x128
-// @knobs Silver=-1..1, Mirrors=2..8, Height=-1..1, Hues=-1..1
+// @knobs Silver=-1..1, Mirrors=0..3, Height=-1..1, Hues=-1..1
 //
 // Knob 1: Silver. How much of each pane is mirror: bare coloured glass at -1, where the lamp's light goes through and every shadow is lit in the colour of the pane that throws it, and two shadows that cross are lit in both colours multiplied; a full mirror at 1, where the shadows are black and every lit face throws a beam that can strike a second mirror and go on in both colours; half of each at 0.
-// Knob 2: Mirrors. How many stand in the room, from 2 to 8, a new one at every whole number.
+// Knob 2: Mirrors. How many stand in the room: 2 at 0, 6 at 2 and 8 at 3, one more every half step.
 // Knob 3: Height. How high the lamp hangs over panes of a fixed height: low at -1, where shadows and beams run to the walls, high at 1, where they shrink to short pools beside each pane and the lamp lights the floor wide.
 // Knob 4: Hues. How far round the colour wheel the panes' colours spread: all one hue at -1, so light through or off two panes deepens, half the wheel at 0, the whole wheel at 1, so most of it dies where it crosses a second pane.
 // Buttons: none.
@@ -189,7 +189,7 @@ function newState() {
     hue: 0, // 2^16 a step of the wheel
     n: 6,
     silver: 2048,
-    rho: 384,
+    rho: 256,
     hq: 224,
     spread: 2048,
     turn: 0,
@@ -328,14 +328,14 @@ export function setup(params) {
 export function update(dt, input, params) {
   if (!params.st) params.st = newState();
   const st = params.st;
-  const kv = (input && input.knobValues) || [0, 6, 0, 0.06];
+  const kv = (input && input.knobValues) || [0, 2, 0, 0.06];
   const k1 = Math.max(-4096, Math.min(4096, Math.floor(kv[0] * 4096)));
-  const k2 = Math.max(8192, Math.min(32768, Math.floor(kv[1] * 4096)));
+  const k2 = Math.max(0, Math.min(12288, Math.floor(kv[1] * 4096)));
   const k3 = Math.max(-4096, Math.min(4096, Math.floor(kv[2] * 4096)));
   const k4 = Math.max(-4096, Math.min(4096, Math.floor(kv[3] * 4096)));
   st.silver = (k1 + 4096) >> 1;
-  st.n = (k2 + 2048) >> 12;
-  st.rho = (384 * EXP4[64 - (k3 >> 6)]) >> 8;
+  st.n = 2 + ((k2 + 1024) >> 11);
+  st.rho = (256 * EXP4[64 - (k3 >> 7)]) >> 8;
   st.hq = (320 * EXP4[64 + (k3 >> 7)]) >> 8;
   st.spread = (k4 + 4096) >> 1;
   st.turn = k4 >> 6;

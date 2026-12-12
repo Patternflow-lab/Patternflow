@@ -48,7 +48,7 @@ constexpr int32_t SEC = 1000000;
 
 // knobs, opening where the Lab opens them
 float silverK = 0.0f;
-float mirrorsK = 6.0f;
+float mirrorsK = 2.0f;
 float heightK = 0.0f;
 float huesK = 0.06f;
 
@@ -157,7 +157,7 @@ static void newState() {
   hue = 0;
   nV = 6;
   silverV = 2048;
-  rhoV = 384;
+  rhoV = 256;
   hqV = 224;
   spreadV = 2048;
   turnV = 0;
@@ -826,7 +826,7 @@ void setup() {
     HB[i] = (uint8_t)(a[2] + ((((int32_t)b[2] - a[2]) * f) >> 5));
   }
   silverK = 0.0f;
-  mirrorsK = 6.0f;
+  mirrorsK = 2.0f;
   heightK = 0.0f;
   huesK = 0.06f;
   warm = false;
@@ -836,7 +836,7 @@ void setup() {
 
 void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 0, &silverK, -1.0f, 1.0f, 2.0f / 48.0f);
-  PFParams::apply(input, 1, &mirrorsK, 2.0f, 8.0f, 6.0f / 48.0f);
+  PFParams::apply(input, 1, &mirrorsK, 0.0f, 3.0f, 3.0f / 48.0f);
   PFParams::apply(input, 2, &heightK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &huesK, -1.0f, 1.0f, 2.0f / 48.0f);
   if (!ready) return;
@@ -845,12 +845,12 @@ void update(float dt, const InputFrame& input) {
   int32_t k3 = PFMath::ifloor(heightK * 4096.0f);
   int32_t k4 = PFMath::ifloor(huesK * 4096.0f);
   k1 = k1 < -4096 ? -4096 : k1 > 4096 ? 4096 : k1;
-  k2 = k2 < 8192 ? 8192 : k2 > 32768 ? 32768 : k2;
+  k2 = k2 < 0 ? 0 : k2 > 12288 ? 12288 : k2;
   k3 = k3 < -4096 ? -4096 : k3 > 4096 ? 4096 : k3;
   k4 = k4 < -4096 ? -4096 : k4 > 4096 ? 4096 : k4;
   silverV = (k1 + 4096) >> 1;
-  nV = (k2 + 2048) >> 12;
-  rhoV = (384 * EXP4[64 - (k3 >> 6)]) >> 8;
+  nV = 2 + ((k2 + 1024) >> 11);
+  rhoV = (256 * EXP4[64 - (k3 >> 7)]) >> 8;
   hqV = (320 * EXP4[64 + (k3 >> 7)]) >> 8;
   spreadV = (k4 + 4096) >> 1;
   turnV = k4 >> 6;
