@@ -49,6 +49,8 @@ const DYE = 10; // how fast a strand under the bath takes its ink, 256ths a step
 const PALE = 196; // the grey a strand fades to under a weak ink
 // a lamp beside the brush wanders along it on two slow swings, 64 and 99 seconds round, that never fall into step:
 // the strands under it are lit fully and the light falls off to 140/256 a panel's width away
+// at Twist 1 the handle has turned the tips this far round the brush's middle, 65536ths of a turn
+const WIND = 15000;
 const LAMP1 = 17;
 const LAMP2 = 11;
 
@@ -154,6 +156,8 @@ function newState() {
     is: 256, // how strong the bath's ink is
     lt: 0, // the lamp's two swings
     lu: 0,
+    tc: new Int32Array(H), // how far each row has turned with the handle, its cosine and sine, Q15
+    ts: new Int32Array(H),
     lm: new Int32Array(W), // and how much of it each column gets this frame, 256ths
     rgb: new Int32Array(3),
     ca: 0, // that current: how hard it crowds and spreads the tips, its waves along the brush and where they start
@@ -559,7 +563,7 @@ export function update(dt, input, params) {
 export function draw(display, params) {
   if (!params.st || !params.st.init) update(0, null, params);
   const st = params.st;
-  const { ACC, X, DZ, ho, sa, rgb, lm } = st;
+  const { ACC, X, DZ, ho, sa, rgb, lm, tc, ts } = st;
   ACC.fill(0);
   const n = st.n;
   const ly = st.lev >> 8;
@@ -590,17 +594,36 @@ export function draw(display, params) {
       ACC[p + 2] += edge ? eb : bb;
     }
   }
+  // Twist turns the handle: the tuft winds round the brush's middle, not at all at the bar and most at the
+  // tips, so it narrows towards a point and the strands swung behind it dim
+  const tw = (st.k4 * WIND) >> 12;
+  for (let y = Y0; y <= Y1; y++) {
+    const a = (tw * TY[y]) >> 12;
+    tc[y] = cosQ(a);
+    ts[y] = sinQ(a);
+  }
   // the strands
   for (let i = 0; i < n; i++) {
     const bp = ((i * FAN) / (n - 1)) | 0;
     const base = i * H;
+    // a row holds the same ink as the one above it through a whole band, so its colour is worked out once a band
+    let cr = 0;
+    let cg = 0;
+    let cb = 0;
+    let lh = -1;
+    let ls = -1;
     for (let y = Y0; y <= Y1; y++) {
-      hueRGB(bp + ho[y], rgb);
-      const cr = PALE + (((rgb[0] - PALE) * sa[y]) >> 8);
-      const cg = PALE + (((rgb[1] - PALE) * sa[y]) >> 8);
-      const cb = PALE + (((rgb[2] - PALE) * sa[y]) >> 8);
-      const x = X[base + y];
-      let sh = 256 + (DZ[base + y] >> 4);
+      if (ho[y] !== lh || sa[y] !== ls) {
+        lh = ho[y];
+        ls = sa[y];
+        hueRGB(bp + lh, rgb);
+        cr = PALE + (((rgb[0] - PALE) * ls) >> 8);
+        cg = PALE + (((rgb[1] - PALE) * ls) >> 8);
+        cb = PALE + (((rgb[2] - PALE) * ls) >> 8);
+      }
+      const xo = X[base + y] - 8192;
+      const x = 8192 + ((xo * tc[y]) >> 15);
+      let sh = 256 + (DZ[base + y] >> 4) + (((xo * ts[y]) >> 15) >> 5);
       sh = sh < 150 ? 150 : sh > 320 ? 320 : sh;
       let k = (LUM[y] * sh) >> 8;
       if (y >= ly) k = (k * 160) >> 8;
@@ -620,7 +643,7 @@ export function draw(display, params) {
       }
     }
     // its tip, a small glow paled towards white
-    const tx = X[base + Y1];
+    const tx = 8192 + (((X[base + Y1] - 8192) * tc[Y1]) >> 15);
     hueRGB(bp + ho[Y1], rgb);
     const gr = (rgb[0] + 255) >> 1;
     const gg = (rgb[1] + 255) >> 1;

@@ -69,6 +69,8 @@ constexpr int32_t DYE = 10;     // how fast a strand under the bath takes its in
 constexpr int32_t PALE = 196;   // the grey a strand fades to under a weak ink
 // a lamp beside the brush wanders along it on two slow swings, 64 and 99 seconds round, that never fall into step:
 // the strands under it are lit fully and the light falls off to 140/256 a panel's width away
+// at Twist 1 the handle has turned the tips this far round the brush's middle, 65536ths of a turn
+constexpr int32_t WIND = 15000;
 constexpr int32_t LAMP1 = 17;
 constexpr int32_t LAMP2 = 11;
 
@@ -91,6 +93,7 @@ static int32_t sa[H];      // and how deep a colour each row holds, 256ths: low 
 static int32_t is = 256;   // how strong the bath's ink is
 static int32_t lt = 0, lu = 0;  // the lamp's two swings
 static int32_t lm[W];           // and how much of it each column gets this frame, 256ths
+static int32_t tc[H], ts[H];    // how far each row has turned with the handle, its cosine and sine, Q15
 static int32_t gw[NMAX];  // the gaps between tips as the bath's current left them, 4096ths of an even gap
 static int32_t ca = 0, cf = 0, cp = 0;  // that current: how hard it crowds and spreads the tips, its waves along the brush and where they start
 static int32_t stackN[NODES];
@@ -599,18 +602,33 @@ void draw() {
       ACC[p + 2] = (uint16_t)(ACC[p + 2] + (edge ? eb : bb));
     }
   }
+  // Twist turns the handle: the tuft winds round the brush's middle, not at all at the bar and most at the
+  // tips, so it narrows towards a point and the strands swung behind it dim
+  const int32_t tw = (k4V * WIND) >> 12;
+  for (int y = Y0; y <= Y1; y++) {
+    const int32_t a = (tw * TY[y]) >> 12;
+    tc[y] = cosQ(a);
+    ts[y] = sinQ(a);
+  }
   // the strands
   for (int i = 0; i < n; i++) {
     const int32_t bp = (i * FAN) / (n - 1);
     const int base = i * H;
+    // a row holds the same ink as the one above it through a whole band, so its colour is worked out once a band
+    int32_t cr = 0, cg = 0, cb = 0, lh = -1, ls = -1;
     for (int y = Y0; y <= Y1; y++) {
-      int32_t hr, hg, hb;
-      hueRGB(bp + ho[y], hr, hg, hb);
-      const int32_t cr = PALE + (((hr - PALE) * sa[y]) >> 8);
-      const int32_t cg = PALE + (((hg - PALE) * sa[y]) >> 8);
-      const int32_t cb = PALE + (((hb - PALE) * sa[y]) >> 8);
-      const int32_t x = X[base + y];
-      int32_t sh = 256 + (DZ[base + y] >> 4);
+      if (ho[y] != lh || sa[y] != ls) {
+        lh = ho[y];
+        ls = sa[y];
+        int32_t hr, hg, hb;
+        hueRGB(bp + lh, hr, hg, hb);
+        cr = PALE + (((hr - PALE) * ls) >> 8);
+        cg = PALE + (((hg - PALE) * ls) >> 8);
+        cb = PALE + (((hb - PALE) * ls) >> 8);
+      }
+      const int32_t xo = X[base + y] - 8192;
+      const int32_t x = 8192 + ((xo * tc[y]) >> 15);
+      int32_t sh = 256 + (DZ[base + y] >> 4) + (((xo * ts[y]) >> 15) >> 5);
       sh = sh < 150 ? 150 : sh > 320 ? 320 : sh;
       int32_t k = (LUM[y] * sh) >> 8;
       if (y >= ly) k = (k * 160) >> 8;
@@ -630,7 +648,7 @@ void draw() {
       }
     }
     // its tip, a small glow paled towards white
-    const int32_t tx = X[base + Y1];
+    const int32_t tx = 8192 + (((X[base + Y1] - 8192) * tc[Y1]) >> 15);
     int32_t tr, tg, tb;
     hueRGB(bp + ho[Y1], tr, tg, tb);
     const int32_t gr = (tr + 255) >> 1;
