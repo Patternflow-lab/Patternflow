@@ -29,6 +29,10 @@ interface BuilderQuote {
   // Which of the pin's photos stands over the words: one with the panel lit
   // where the pin has one.
   photo: number;
+  // For a photo where the build is a small part of the room: how many times
+  // over the photo is drawn, and the point it grows from, so the build
+  // fills the post.
+  zoom?: { scale: number; origin: string };
   quote: string;
   author: string;
 }
@@ -95,6 +99,13 @@ const POSTER_BLOCKS: PosterBlock[] = [
     voice: {
       slug: 'saladman-uk',
       photo: 0,
+      // saladman's Patternflow stands on the shelf under the boomboxes, 3 to
+      // 60% across the photo and 52 to 94% down. Drawn whole, the boomboxes
+      // took the post's top half and the lit panel was 207 by 138px of a
+      // 390 by 488px post on a 390px phone. Drawn 1.5 times from the
+      // photo's bottom left, the Patternflow runs 86% of the post's width,
+      // a panel of 311 by 207px, with the boombox over it still in sight.
+      zoom: { scale: 1.5, origin: '2% 88%' },
       quote:
         'Patternflow is such a crazy, cool and unique thing I had to build one for me and my kids to jam with. This is the start of a beautiful journey',
       author: 'saladman',
@@ -185,19 +196,57 @@ function pickRandomShots(count: number): BuildShot[] {
   });
 }
 
-// The wall is twelve builds picked at random, once per page load, and a
-// column of three a row shows the first nine (HomeOverview.module.css). The server
-// cannot pick for the browser without the two disagreeing, and it used to send
-// the twelve newest, which the browser swapped for its own twelve as soon as
-// it woke: a wall that changed under the reader's eye. Now the server sends
-// twelve empty tiles and the browser fills them once. The pick is kept for the
-// life of the page, so leaving the front and coming back shows the same wall.
+// The wall is twelve builds picked at random, and a column of three a row
+// shows the first nine (HomeOverview.module.css). The server picks them when
+// it draws the page, which for the front page is once per build of the site,
+// and sends them as photos in the HTML, with their sources written in the
+// wall's data-shots. The browser reads its twelve back from there, so the
+// wall it wakes up to is the one already on the screen. A front page opened
+// from another page of the site comes with no HTML of the server's, and
+// there the browser picks its own twelve. Either way the pick is kept for
+// the life of the page, so leaving the front and coming back shows the same
+// wall.
+//
+// The server sent twelve empty tiles until 12 December 2026, and the browser
+// filled them once its scripts had woken. With a phone's CPU at a quarter of
+// the speed and 1.6 Mbps, the throttle Lighthouse tests a phone with, the
+// poster was drawn at 1.3 s and the tiles stood empty under "Built by hand
+// in 14 countries" until 7.4 s; their first row was drawn at 8.8 s. Before
+// that the server sent the twelve newest, which the browser swapped for its
+// own twelve as soon as it woke: a wall that changed under the reader's eye.
 let pickedShots: BuildShot[] | null = null;
 const noSubscription = () => () => {};
-const clientShots = () => (pickedShots ??= pickRandomShots(SHOT_COUNT));
-const serverShots = () => null;
+const WALL_SHOTS = 'data-shots';
+
+function wallInPage(): BuildShot[] | null {
+  if (typeof document === 'undefined') return null;
+  const listed = document.querySelector(`[${WALL_SHOTS}]`)?.getAttribute(WALL_SHOTS);
+  if (!listed) return null;
+  const shots: BuildShot[] = [];
+  for (const src of listed.split(' ')) {
+    const build = COMMUNITY_BUILDS.find((b) => b.images!.some((image) => image.src === src));
+    const image = build?.images!.find((im) => im.src === src);
+    if (!build || !image) return null;
+    shots.push({ slug: build.slug, src, alt: image.alt });
+  }
+  return shots.length ? shots : null;
+}
+
+const wallShots = () => (pickedShots ??= wallInPage() ?? pickRandomShots(SHOT_COUNT));
 
 const QUOTED = new Set(POSTER_BLOCKS.map((block) => block.voice.slug));
+
+// The width a post's photo is drawn at, times its zoom. On a phone it is the
+// screen's width, written calc(100vw): next/image reads a bare 100vw as the
+// smallest width a photo is ever drawn at, and leaves every file under 640px
+// out of the srcset. From 520px of column it is half the column (276px at
+// 1440, 401px at 1920).
+function postSizes(scale = 1): string {
+  const times = scale === 1 ? '' : ` * ${scale}`;
+  const phone = `calc(100vw${times})`;
+  const wide = scale === 1 ? 'calc(25vw - 80px)' : `calc((25vw - 80px)${times})`;
+  return `(max-width: 599px) ${phone}, (max-width: 900px) ${270 * scale}px, (max-width: 1335px) ${520 * scale}px, ${wide}`;
+}
 
 // Where each speaker's build is and the photo over their words, from its pin.
 function quotePin(item: BuilderQuote) {
@@ -422,7 +471,7 @@ const QUESTIONS: Question[] = [
 ];
 
 export default function HomeOverview() {
-  const shots = useSyncExternalStore(noSubscription, clientShots, serverShots);
+  const shots = useSyncExternalStore(noSubscription, wallShots, wallShots);
 
   return (
     <div className={styles.wrap}>
@@ -436,22 +485,21 @@ export default function HomeOverview() {
         <h2 className={`${styles.display} ${styles.displayHead}`}>
           Built by hand in {HAND_BUILT_COUNTRIES} countries
         </h2>
-        <div className={styles.photoWall}>
-          {shots
-            ? shots.map((shot) => (
-                <TabLink key={shot.slug} href={`/inside/${shot.slug}`} className={styles.photoTile}>
-                  <Image
-                    src={shot.src}
-                    alt={shot.alt}
-                    fill
-                    sizes={wallSizes(shot.src)}
-                    className={styles.photoImg}
-                  />
-                </TabLink>
-              ))
-            : Array.from({ length: SHOT_COUNT }, (_, i) => (
-                <span key={i} className={styles.photoTile} aria-hidden="true" />
-              ))}
+        {/* The first row is on a phone's first screen, so its three photos
+            load with the page and do not wait for the browser to lay it out. */}
+        <div className={styles.photoWall} data-shots={shots.map((shot) => shot.src).join(' ')}>
+          {shots.map((shot, i) => (
+            <TabLink key={shot.slug} href={`/inside/${shot.slug}`} className={styles.photoTile}>
+              <Image
+                src={shot.src}
+                alt={shot.alt}
+                fill
+                sizes={wallSizes(shot.src)}
+                loading={i < 3 ? 'eager' : 'lazy'}
+                className={styles.photoImg}
+              />
+            </TabLink>
+          ))}
         </div>
         <p className={styles.photoNote}>
           Select a photo to see who built it. Every build is on the map in the{' '}
@@ -484,13 +532,12 @@ export default function HomeOverview() {
                 {/* A post as Instagram lays one out: who and where, the
                     build, then their words. The photo is the screen's width
                     on a phone and half the column from a 520px column, so
-                    the sizes follow the column (HomeOverview.module.css):
-                    276px at 1440, 401px at 1920. It said 410px for every
-                    window from 1340px, and a 1440px window fetched the
-                    640px file for a 276px photo. The phone's width is
-                    written calc(100vw): next/image reads a bare 100vw as the
-                    smallest width a photo is ever drawn at, and leaves every
-                    file under 640px out of the srcset. */}
+                    the sizes follow the column (postSizes): 276px at 1440,
+                    401px at 1920. It said 410px for every window from
+                    1340px, and a 1440px window fetched the 640px file for a
+                    276px photo. A zoomed photo is drawn inside a frame of
+                    its own, so the hover's 4% still grows it from the
+                    middle. */}
                 <figure className={styles.post}>
                   <figcaption className={styles.postMeta}>
                     <span className={styles.postName}>{item.voice.author}</span>
@@ -498,13 +545,23 @@ export default function HomeOverview() {
                   </figcaption>
                   {image && (
                     <TabLink href={`/inside/${item.voice.slug}`} className={styles.postPhoto}>
-                      <Image
-                        src={image.src}
-                        alt={image.alt}
-                        fill
-                        sizes="(max-width: 599px) calc(100vw), (max-width: 900px) 270px, (max-width: 1335px) 520px, calc(25vw - 80px)"
-                        className={styles.photoImg}
-                      />
+                      <span
+                        className={styles.postZoom}
+                        style={
+                          item.voice.zoom && {
+                            transform: `scale(${item.voice.zoom.scale})`,
+                            transformOrigin: item.voice.zoom.origin,
+                          }
+                        }
+                      >
+                        <Image
+                          src={image.src}
+                          alt={image.alt}
+                          fill
+                          sizes={postSizes(item.voice.zoom?.scale)}
+                          className={styles.photoImg}
+                        />
+                      </span>
                     </TabLink>
                   )}
                   <blockquote className={styles.postText}>{item.voice.quote}</blockquote>

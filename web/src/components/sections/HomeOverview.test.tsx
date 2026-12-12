@@ -9,8 +9,8 @@ import HomeOverview from './HomeOverview';
 
 // The front page under the hero: a wall of other people's builds, the four
 // next steps, the maker's three blocks of prose with a builder's post under
-// each, the questions and the press. The browser picks the wall once and never swaps it
-// after a photo has shown.
+// each, the questions and the press. The server sends the wall's photos and
+// the browser keeps them: it never swaps one after it has shown.
 
 vi.mock('next/link', () => ({
   default: ({
@@ -122,6 +122,14 @@ describe('HomeOverview', () => {
     expect(posts[0].textContent).toContain('a nice crossover of hacker culture and arts');
     expect(posts[1].textContent).toContain('patterns designed and coded using even simple chatbots');
     expect(posts[2].textContent).toContain('for me and my kids to jam with');
+    // saladman's Patternflow is the lower left of a wall of boomboxes, so the
+    // photo is drawn 1.5 times from there and the lit panel runs the post.
+    // The other two fill their photos and are drawn as they are.
+    const zoom = (post: HTMLElement) => (post.querySelector('a > span') as HTMLElement).style;
+    expect(zoom(posts[0]).transform).toBe('');
+    expect(zoom(posts[1]).transform).toBe('');
+    expect(zoom(posts[2]).transform).toBe('scale(1.5)');
+    expect(zoom(posts[2]).transformOrigin).toBe('2% 88%');
     // With no section name over them, the line under the name says who is
     // speaking: someone who built one, where they built it.
     for (const [i, post] of posts.entries()) {
@@ -239,27 +247,54 @@ describe('HomeOverview', () => {
     expect(wall.textContent).not.toMatch(/globe|on the left/i);
   });
 
-  it('sends empty tiles from the server and lets the browser pick the photos once', () => {
+  it('sends the wall’s photos from the server, and the browser wakes up to the same twelve', async () => {
+    // 12 December 2026: the server sent twelve empty tiles and the browser
+    // filled them once its scripts had woken. At a quarter of the CPU and
+    // 1.6 Mbps the tiles stood empty on a phone's first screen from 1.3 s,
+    // when the poster was drawn, to 7.4 s.
     const html = renderToString(<HomeOverview />);
+    const file = (img: Element) => new URL(img.getAttribute('src')!, 'http://x').searchParams.get('url')!;
     const doc = new DOMParser().parseFromString(html, 'text/html');
-    const wall = doc.querySelector('section[aria-label="Community builds"]')!;
-    expect(wall.querySelectorAll('img')).toHaveLength(0);
-    expect(wall.querySelectorAll('[aria-hidden="true"]')).toHaveLength(12);
+    const served = [...doc.querySelectorAll('section[aria-label="Community builds"] img')];
+    expect(served).toHaveLength(12);
+    expect(doc.querySelector('[data-shots]')!.getAttribute('data-shots')).toBe(served.map(file).join(' '));
+    // The first row is on a 390px phone's first screen, and loads with the page.
+    expect(served.map((img) => img.getAttribute('loading'))).toEqual([
+      ...Array(3).fill('eager'),
+      ...Array(9).fill('lazy'),
+    ]);
 
-    const first = render(<HomeOverview />);
+    // A browser opening that page: a freshly loaded module reads the twelve
+    // back and draws them where the server did, with nothing to repair.
+    vi.resetModules();
+    const { default: Fresh } = await import('./HomeOverview');
+    const { hydrateRoot } = await import('react-dom/client');
+    const { act } = await import('react');
+    const container = document.createElement('div');
+    container.innerHTML = html;
+    document.body.appendChild(container);
+    const repaired: unknown[] = [];
+    let root!: ReturnType<typeof hydrateRoot>;
+    await act(async () => {
+      root = hydrateRoot(container, <Fresh />, { onRecoverableError: (e) => repaired.push(e) });
+    });
+    expect(repaired).toEqual([]);
     const srcs = () =>
+      [...container.querySelectorAll('section[aria-label="Community builds"] img')].map(file);
+    expect(srcs()).toEqual(served.map(file));
+    await act(async () => root.render(<Fresh />));
+    expect(srcs()).toEqual(served.map(file));
+    await act(async () => root.unmount());
+    container.remove();
+
+    // Coming back to the front page in the same visit shows the same wall,
+    // and so does a front page drawn with no server HTML under it.
+    render(<Fresh />);
+    expect(
       within(section('Community builds'))
         .getAllByRole('img')
-        .map((img) => img.getAttribute('src'));
-    const picked = srcs();
-    expect(picked).toHaveLength(12);
-    first.rerender(<HomeOverview />);
-    expect(srcs()).toEqual(picked);
-    first.unmount();
-
-    // Coming back to the front page in the same visit shows the same wall.
-    render(<HomeOverview />);
-    expect(srcs()).toEqual(picked);
+        .map(file),
+    ).toEqual(served.map(file));
   });
 
   it('shows only other people’s builds on the wall', () => {
@@ -576,7 +611,7 @@ describe('HomeOverview', () => {
     // Twelve tiles still come, from the server and from the browser.
     const html = renderToString(<HomeOverview />);
     const doc = new DOMParser().parseFromString(html, 'text/html');
-    expect(doc.querySelectorAll('section[aria-label="Community builds"] [aria-hidden="true"]')).toHaveLength(12);
+    expect(doc.querySelectorAll('section[aria-label="Community builds"] a img')).toHaveLength(12);
   });
 
   it('asks the image optimizer for the width each photo is drawn at', async () => {
@@ -623,11 +658,16 @@ describe('HomeOverview', () => {
     // window fetched a 640px file for a 276px photo.
     const posts = [...section('About Patternflow').querySelectorAll('figure img')];
     expect(posts).toHaveLength(3);
-    for (const img of posts) {
+    for (const img of posts.slice(0, 2)) {
       expect(sizes(img)).toBe(
         '(max-width: 599px) calc(100vw), (max-width: 900px) 270px, (max-width: 1335px) 520px, calc(25vw - 80px)',
       );
     }
+    // saladman's photo is drawn 1.5 times over, so it asks for 1.5 times
+    // each width.
+    expect(sizes(posts[2])).toBe(
+      '(max-width: 599px) calc(100vw * 1.5), (max-width: 900px) 405px, (max-width: 1335px) 780px, calc((25vw - 80px) * 1.5)',
+    );
     expect(at(1440, 'calc(25vw - 80px)')).toBe(280);
     expect(at(1920, 'calc(25vw - 80px)')).toBe(400);
   });
