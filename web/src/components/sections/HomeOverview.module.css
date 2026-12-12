@@ -30,7 +30,8 @@
   gap: var(--pf-home-item);
 }
 
-.blockTitle {
+/* Both classes, so it wins over .kicker's own margin of 0 further down. */
+.kicker.blockTitle {
   margin: 0 0 var(--pf-home-tight);
 }
 

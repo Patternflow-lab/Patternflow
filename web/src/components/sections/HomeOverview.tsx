@@ -83,15 +83,17 @@ const HAND_BUILT_COUNTRIES = countCountries(builds.filter((b) => b.category === 
 // its panel lit: these are the pin's photos that show it, by their place in
 // the pin's list. The wall picked from all of them, and on 12 December 2026
 // a first screen at 390px held a bare PCB, an unlit panel on a board and a
-// case in a hand among its nine. A pin missing from this list shows any of
+// case in a hand among its nine. A photo where the lit panel is a small
+// part of a room or of a breadboard is left out too: the wall crops each to
+// a square of 128px on a phone. A pin missing from this list shows any of
 // its photos, so a new build reaches the wall before anyone lists it here;
 // an empty list keeps a build off it. SimonePDA's laser-cut cases are shown
 // switched off, from the back and with the board in its box.
 const LIT_PHOTOS: Record<string, number[]> = {
   'nath-uk': [0],
-  'shooter-poland': [0, 1],
+  'shooter-poland': [0],
   'enerjoy-norway': [0],
-  'nick-usa': [0, 2],
+  'nick-usa': [0],
   'jon-usa': [1],
   'alfredo-mexico': [0, 2],
   'slowrush-uk': [0, 1, 2],

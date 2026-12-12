@@ -56,8 +56,9 @@ const others = builds.filter(
     !QUOTED.includes(b.slug),
 );
 // Photos on which a pin's alt text says the panel is dark, or shows no
-// panel: the case, the board, a hand. None of them is a wall photo.
-const DARK = /powered down|switched off|mid-build|without its panel|Inside |Close-up|soldering|from behind|under its|back view|back cover|side angle|front angle|front view|, view [0-9]|Ajman, UAE/;
+// panel (the case, the board, a hand), or shows it small in a room or beside
+// a breadboard. None of them is a wall photo.
+const DARK = /powered down|switched off|mid-build|without its panel|Inside |Close-up|soldering|from behind|under its|back view|back cover|side angle|front angle|front view|, view [0-9]|Ajman, UAE|^Detail of|above the mixer in a dark/;
 
 describe('HomeOverview', () => {
   it('keeps the three blocks of prose as the maker wrote them, with no links', () => {
