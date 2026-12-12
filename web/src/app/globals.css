@@ -799,8 +799,12 @@
   }
   footer#origin .foot-meta { font-size: 13px; }
   footer#origin .series { font-size: 12px; }
+  /* Terms goes under the license lines when the two do not fit side by
+     side. In a 1024px window's 360px column they did not, and the lines,
+     held to 229px beside it, broke in five: CC BY-SA 4.0 in two. */
   footer .foot-row {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: flex-start;
     gap: 16px 32px;
@@ -842,9 +846,13 @@
   @media (max-width: 900px) {
     footer { padding-left: 0; padding-right: 0; }
     footer#origin { max-width: 560px; margin: 0 auto; padding-bottom: 0; }
+    /* The finger room goes over and under the words, so beside the license
+       lines (641 to 900px) they stand on the first line's top and not 12px
+       under it. */
     footer .foot-row a {
       display: inline-block;
       padding: 12px 0;
+      margin: -12px 0;
       text-decoration: underline;
       text-underline-offset: 3px;
       text-decoration-thickness: 1px;
@@ -854,6 +862,7 @@
     footer { padding: 30px 0 36px; }
     footer#origin { padding: var(--pf-home-sec) 0 0; }
     footer .foot-row { flex-direction: column; gap: 6px; }
+    footer .foot-row a { margin: 0; }
     footer .foot-meta { flex-direction: column; gap: 6px; margin-top: 14px; padding-top: 14px; }
   }
 
@@ -2053,6 +2062,16 @@
     .hero-top-links .instagram-link {
       min-width: 44px;
       justify-content: flex-end;
+    }
+    /* From 600px the column is 552 to 560px, and spread across it the five
+       stood 81 to 104px apart at 768 (24 to 27px on a 390px phone). There
+       they gather on the right, as a desktop's do: 6px apart with 6px at each
+       side of a word, so a word is 18px from the next, a desktop's gap. */
+    @media (min-width: 600px) {
+      .hero-top-links {
+        justify-content: flex-end;
+        gap: 6px;
+      }
     }
     /* One gutter. A tab's panel had 22px of its own inside .deck-content's
        24px (40px inside it from 761px up), so Build, Pattern and Inside began

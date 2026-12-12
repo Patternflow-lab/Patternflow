@@ -72,6 +72,10 @@ function playerSays(
   });
 }
 
+// The player saying the film is playing.
+const playerPlays = (frame: HTMLIFrameElement | null) =>
+  playerSays(frame, { event: 'onStateChange', info: 1, id: 1, channel: 'widget' });
+
 describe('Hero', () => {
   it('plays the video over the poster, hidden while the player loads', () => {
     const { container } = render(<Hero />);
@@ -81,6 +85,8 @@ describe('Hero', () => {
     expect(video(container)?.style.opacity).toBe('0');
 
     act(() => vi.advanceTimersByTime(3000));
+    expect(video(container)?.style.opacity).toBe('0');
+    playerPlays(video(container));
     expect(video(container)?.style.opacity).toBe('1');
 
     // No clock decides the end: past the old film's 89 seconds it still plays.
@@ -104,9 +110,42 @@ describe('Hero', () => {
     expect(playButton()).not.toBeNull();
   });
 
+  // Where youtube.com does not load, the frame holds the browser's error
+  // page, and where autoplay is refused, a still frame. The player says
+  // nothing about playing in either, and the poster stays.
+  it('keeps the poster while the player has not said it is playing', () => {
+    const { container } = render(<Hero />);
+    act(() => vi.advanceTimersByTime(60000));
+    expect(video(container)?.style.opacity).toBe('0');
+    expect(poster(container)).not.toBeNull();
+
+    playerSays(video(container), { event: 'onReady', id: 1, channel: 'widget' });
+    playerSays(video(container), { event: 'infoDelivery', info: { playerState: -1 }, id: 1, channel: 'widget' });
+    expect(video(container)?.style.opacity).toBe('0');
+
+    playerPlays(video(container));
+    expect(video(container)?.style.opacity).toBe('1');
+  });
+
+  it('waits out the first three seconds even when the player plays at once', () => {
+    const { container } = render(<Hero />);
+    playerPlays(video(container));
+    act(() => vi.advanceTimersByTime(2900));
+    expect(video(container)?.style.opacity).toBe('0');
+    act(() => vi.advanceTimersByTime(100));
+    expect(video(container)?.style.opacity).toBe('1');
+  });
+
+  it('keeps the frame out of the Tab order and away from screen readers', () => {
+    const { container } = render(<Hero />);
+    expect(video(container)?.getAttribute('tabindex')).toBe('-1');
+    expect(video(container)?.getAttribute('aria-hidden')).toBe('true');
+  });
+
   it('takes the end only from its own player', () => {
     const { container } = render(<Hero />);
     act(() => vi.advanceTimersByTime(3000));
+    playerPlays(video(container));
     playerSays(video(container), undefined, window);
     playerSays(video(container), undefined, null);
     expect(video(container)?.style.opacity).toBe('1');
@@ -174,6 +213,7 @@ describe('Hero', () => {
   it('drops the video when reduced motion turns on, and starts it hidden again when it turns off', () => {
     const { container } = render(<Hero />);
     act(() => vi.advanceTimersByTime(3000));
+    playerPlays(video(container));
     expect(video(container)?.style.opacity).toBe('1');
 
     setReduce(true);
@@ -183,6 +223,7 @@ describe('Hero', () => {
     setReduce(false);
     expect(video(container)?.style.opacity).toBe('0');
     act(() => vi.advanceTimersByTime(3000));
+    playerPlays(video(container));
     expect(video(container)?.style.opacity).toBe('1');
   });
 
@@ -211,6 +252,7 @@ describe('Hero', () => {
   it('stops the video from its button and plays it again from the top', () => {
     const { container } = render(<Hero />);
     act(() => vi.advanceTimersByTime(3000));
+    playerPlays(video(container));
     expect(video(container)?.style.opacity).toBe('1');
 
     fireEvent.click(stopButton());
@@ -225,6 +267,7 @@ describe('Hero', () => {
     expect(stopButton()).toBe(button);
     expect(video(container)?.style.opacity).toBe('0');
     act(() => vi.advanceTimersByTime(3000));
+    playerPlays(video(container));
     expect(video(container)?.style.opacity).toBe('1');
   });
 
@@ -240,6 +283,7 @@ describe('Hero', () => {
     expect(video(container)).not.toBe(ended);
     expect(video(container)?.style.opacity).toBe('0');
     act(() => vi.advanceTimersByTime(3000));
+    playerPlays(video(container));
     expect(video(container)?.style.opacity).toBe('1');
     expect(stopButton()).not.toBeNull();
   });
