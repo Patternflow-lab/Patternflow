@@ -349,9 +349,11 @@ describe('HomeOverview', () => {
     expect(size('AMAZONA.de')).toEqual([102, 18]);
     for (const img of logos) expect(Number(img.getAttribute('width'))).toBeLessThanOrEqual(110);
   });
-  it('draws the press logos at one ink, the solid ones lighter', () => {
-    // 12 December: one opacity of 0.85 for all eight, and CreativeApplications'
-    // solid disc carried 2.4 times How-To Geek's ink.
+  it('draws the eight press logos in one grey', () => {
+    // 12 December 2026: drawn by how much ink each carried, Mixmag's and
+    // Yanko Design's thin black words stood at full strength, at 0 of the
+    // cream's 239, among six greys of 103 to 158. Now each is at the opacity
+    // that brings its own ink to 0.56 of black, 105 on the cream.
     render(<HomeOverview />);
     const tone = (name: string) =>
       Number(
@@ -359,14 +361,22 @@ describe('HomeOverview', () => {
           .getByRole('img', { name })
           .style.getPropertyValue('--tone'),
       );
-    expect(tone('CreativeApplications.Net')).toBe(0.5);
-    expect(tone('Synthtopia')).toBe(0.54);
-    expect(tone('How-To Geek')).toBe(1);
-    expect(tone('Mixmag Asia')).toBe(1);
-    for (const name of ['DigiKey', 'Hackster.io', 'AMAZONA.de', 'Yanko Design']) {
-      expect(tone(name)).toBeGreaterThan(0.5);
-      expect(tone(name)).toBeLessThanOrEqual(1);
+    // How dark each file's own ink is, measured from the files.
+    const dark: Record<string, number> = {
+      'CreativeApplications.Net': 1,
+      'Mixmag Asia': 1,
+      'Yanko Design': 1,
+      Synthtopia: 0.98,
+      'How-To Geek': 0.8,
+      DigiKey: 0.68,
+      'AMAZONA.de': 0.66,
+    };
+    for (const [name, d] of Object.entries(dark)) {
+      expect(tone(name) * d).toBeCloseTo(0.56, 2);
     }
+    expect(tone('Mixmag Asia')).toBe(0.56);
+    // Hackster's grey square is lighter than that at full strength.
+    expect(tone('Hackster.io')).toBe(1);
     expect(moduleCss('HomeOverview.module.css')).toMatch(/\.pressLogo\s*\{[^}]*opacity: var\(--tone, 0\.85\)/);
   });
 
@@ -463,21 +473,29 @@ describe('HomeOverview', () => {
     expect(css).toMatch(/\.wrap\s*\{[^}]*container-type: inline-size/);
   });
 
-  it('stands the builders’ posts one under another beside their photos at every width', () => {
+  it('stands the builders’ posts one under another, the words running on under the photo in a narrow column', () => {
     // 12 December 2026: three columns of 176px at 1440, SimonePDA's words
     // 16 lines and saladman's 5 under one row of photos. Then a row that
     // moved sideways under 440px: on a 390px phone one post showed, the
     // next ran off the screen's edge cut mid-word, and the third was out of
-    // sight.
+    // sight. Then the words held to the 193px beside the photo, and
+    // SimonePDA's ended 179px under it.
     const css = moduleCss('HomeOverview.module.css');
     expect(css).not.toMatch(/grid-auto-flow: column/);
     expect(css).not.toMatch(/overflow-x: auto/);
     expect(css).not.toMatch(/scroll-snap/);
     expect(css).toMatch(/\.posts\s*\{[^}]*grid-template-columns: minmax\(0, 1fr\);/);
-    expect(css).toMatch(/\.post\s*\{[^}]*grid-template-columns: minmax\(0, 2fr\) minmax\(0, 3fr\);/);
+    // Under 440px the photo floats in two fifths of the column, and the
+    // words go on across the column once they pass it.
+    expect(css).toMatch(/\.post\s*\{[^}]*display: flow-root;/);
+    expect(css).toMatch(
+      /\.postPhoto\s*\{[^}]*float: left;[^}]*width: calc\(\(100% - var\(--pf-home-head\)\) \* 2 \/ 5\);[^}]*margin: 0 var\(--pf-home-head\) var\(--pf-home-tight\) 0;/,
+    );
+    // From 440px the words stand beside a photo a third of the column.
     const wide = containerRule(css, '.post {')!;
     expect(wide.min).toBe(440);
-    expect(wide.body).toMatch(/\.post\s*\{\s*grid-template-columns: minmax\(0, 1fr\) minmax\(0, 2fr\);/);
+    expect(wide.body).toMatch(/\.post\s*\{[^}]*grid-template-columns: minmax\(0, 1fr\) minmax\(0, 2fr\);/);
+    expect(wide.body).toMatch(/\.postPhoto\s*\{[^}]*float: none;[^}]*margin: 0;/);
     expect(css).not.toMatch(/@container \(min-width: 520px\)/);
   });
 

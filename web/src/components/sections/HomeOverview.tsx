@@ -37,9 +37,9 @@ interface PressItem {
   logo: string;
   // The file's own width and height, for its shape.
   size: [number, number];
-  // Its ink at full strength, drawn at its size on the cream: the sum over
-  // its pixels of how much darker than the cream each one is, in CSS px².
-  ink: number;
+  // How dark its own ink is in grey on white, 0 to 1: 1 for black, 0.68
+  // for DigiKey's red. A logo of two greys gives its darker one.
+  dark: number;
   invertToInk?: boolean;
 }
 
@@ -188,14 +188,14 @@ const PRESS: PressItem[] = [
     href: 'https://www.creativeapplications.net/news/patternflow-an-open-source-led-synthesizer-reinterpreting-participation-tv/',
     logo: '/press/can.png',
     size: [246, 240],
-    ink: 804,
+    dark: 1,
   },
   {
     name: 'Mixmag Asia',
     href: 'https://mixmag.asia/read/patternflow-open-source-led-synthesizer-seunghun-lee-community-made-tech/',
     logo: '/press/mixmag.svg',
     size: [160, 35],
-    ink: 355,
+    dark: 1,
     invertToInk: true,
   },
   {
@@ -203,42 +203,42 @@ const PRESS: PressItem[] = [
     href: 'https://www.instagram.com/p/DYUYZzxMBa6/',
     logo: '/press/yanko.png',
     size: [465, 180],
-    ink: 337,
+    dark: 1,
   },
   {
     name: 'Synthtopia',
     href: 'https://www.synthtopia.com/content/2026/08/30/patternflow-is-an-open-source-light-synthesizer-music-controller/',
     logo: '/press/synthtopia.png',
     size: [240, 240],
-    ink: 743,
+    dark: 0.98,
   },
   {
     name: 'Hackster.io',
     href: 'https://www.hackster.io/news/you-ll-want-this-led-pattern-generator-on-your-desk-007c411e74e4',
     logo: '/press/hackster.png',
     size: [240, 240],
-    ink: 500,
+    dark: 0.42,
   },
   {
     name: 'DigiKey',
     href: 'https://www.youtube.com/watch?v=3Y-rTNgBq6w&t=18s',
     logo: '/press/digikey.svg',
     size: [1986, 555],
-    ink: 577,
+    dark: 0.68,
   },
   {
     name: 'AMAZONA.de',
     href: 'https://www.amazona.de/engmung-patternflow-visualisierungs-synthesizer/',
     logo: '/press/amazona.svg',
     size: [728.5, 128.1],
-    ink: 462,
+    dark: 0.66,
   },
   {
     name: 'How-To Geek',
     href: 'https://www.howtogeek.com/beautiful-esp32-projects-to-make-this-weekend-jul-3-5/',
     logo: '/press/howtogeek.png',
     size: [207, 173],
-    ink: 331,
+    dark: 0.8,
   },
 ];
 
@@ -254,15 +254,16 @@ function pressSize([w, h]: [number, number]): { width: number; height: number } 
   return { width: Math.round(height * ratio), height };
 }
 
-// Then one tone. A logo with more ink than PRESS_INK is drawn lighter, by as
-// much as it has too much, and one with less is drawn at full strength. At
-// one opacity of 0.85, CreativeApplications' solid disc and Synthtopia's dark
-// square carried 680 and 627 against How-To Geek's 281, 2.4 times the
-// lightest, measured on 12 December 2026. Drawn this way the eight carry 331
-// to 400.
-const PRESS_INK = 400;
-function pressTone(ink: number): number {
-  return Math.min(1, Math.round((PRESS_INK / ink) * 100) / 100);
+// Then one grey. Each logo is drawn at the opacity that brings its own ink to
+// PRESS_TONE on the cream, 105 of the cream's 239 in grey: a black one at
+// 0.56, DigiKey's red at 0.82. Hackster's grey square is lighter than that
+// at full strength, and stays at 1. The logos were drawn by how much ink
+// each carried, so the thin black words of Mixmag and Yanko Design stood at
+// full strength among six greys of 103 to 158, the two blackest things under
+// the questions on 12 December 2026.
+const PRESS_TONE = 0.56;
+function pressTone(dark: number): number {
+  return Math.min(1, Math.round((PRESS_TONE / dark) * 100) / 100);
 }
 
 const githubClick = () =>
@@ -547,7 +548,7 @@ export default function HomeOverview() {
                   height={height}
                   loading="lazy"
                   className={`${styles.pressLogo} ${item.invertToInk ? styles.pressLogoInk : ''}`}
-                  style={{ '--tone': pressTone(item.ink), '--w': `${width}px` } as CSSProperties}
+                  style={{ '--tone': pressTone(item.dark), '--w': `${width}px` } as CSSProperties}
                 />
               </a>
             );
