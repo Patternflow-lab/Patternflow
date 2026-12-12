@@ -339,7 +339,6 @@ export function setup(params) {
 
 const S = new Int16Array(W * H); // distance to the nearest disc edge, 1/16 LED
 const OPEN = new Int32Array(BW * BH);
-const TMP = new Int32Array(BW * BH);
 const IB = new Int32Array(BW * BH); // light in each block, 256 nominal
 const IR = new Int32Array(BW);
 
@@ -432,26 +431,6 @@ export function draw(display, params) {
     const row = (y >> 2) * BW;
     for (let x = 0; x < W; x++) OPEN[row + (x >> 2)] += OPT[S[y * W + x] + GOFF];
   }
-  // spread it over about eight LEDs: 1 4 6 4 1 across, then down
-  for (let by = 0; by < BH; by++)
-    for (let bx = 0; bx < BW; bx++) {
-      const o = by * BW;
-      const a = OPEN[o + (bx < 2 ? 0 : bx - 2)];
-      const b = OPEN[o + (bx < 1 ? 0 : bx - 1)];
-      const c = OPEN[o + bx];
-      const d = OPEN[o + (bx > BW - 2 ? BW - 1 : bx + 1)];
-      const e = OPEN[o + (bx > BW - 3 ? BW - 1 : bx + 2)];
-      TMP[o + bx] = a + 4 * b + 6 * c + 4 * d + e;
-    }
-  for (let by = 0; by < BH; by++)
-    for (let bx = 0; bx < BW; bx++) {
-      const a = TMP[(by < 2 ? 0 : by - 2) * BW + bx];
-      const b = TMP[(by < 1 ? 0 : by - 1) * BW + bx];
-      const c = TMP[by * BW + bx];
-      const d = TMP[(by > BH - 2 ? BH - 1 : by + 1) * BW + bx];
-      const e = TMP[(by > BH - 3 ? BH - 1 : by + 2) * BW + bx];
-      OPEN[by * BW + bx] = (a + 4 * b + 6 * c + 4 * d + e) >> 8; // 1024 for an open block far from any shore
-    }
   // the lamp under the sheet wanders on four slow clocks
   const lx = 128 + ((wave(st.lamp1 >>> 16) * 26) >> 14) * 4 + ((wave(st.lamp2 >>> 16) * 8) >> 14) * 4; // 1/4 LED
   const ly = 256 + ((wave(st.lamp3 >>> 16) * 44) >> 14) * 4 + ((wave(st.lamp4 >>> 16) * 14) >> 14) * 4;

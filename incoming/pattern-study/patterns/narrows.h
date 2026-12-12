@@ -78,7 +78,6 @@ static int32_t holdV = 0, target = 0, capV = CAP12, stickV = 0, orderV = 0;
 
 static int16_t* S = nullptr;  // from PFMem: distance to the nearest disc edge, 1/16 LED
 static int32_t OPEN[BW * BH];
-static int32_t TMP[BW * BH];
 static int32_t IB[BW * BH];
 static int32_t IR[BW];
 
@@ -439,26 +438,6 @@ void draw() {
     const int16_t* sp = S + y * W;
     for (int x = 0; x < W; x++) row[x >> 2] += OPT[sp[x] + GOFF];
   }
-  // spread it over about eight LEDs: 1 4 6 4 1 across, then down
-  for (int by = 0; by < BH; by++)
-    for (int bx = 0; bx < BW; bx++) {
-      const int o = by * BW;
-      const int32_t a = OPEN[o + (bx < 2 ? 0 : bx - 2)];
-      const int32_t b = OPEN[o + (bx < 1 ? 0 : bx - 1)];
-      const int32_t c = OPEN[o + bx];
-      const int32_t d = OPEN[o + (bx > BW - 2 ? BW - 1 : bx + 1)];
-      const int32_t e = OPEN[o + (bx > BW - 3 ? BW - 1 : bx + 2)];
-      TMP[o + bx] = a + 4 * b + 6 * c + 4 * d + e;
-    }
-  for (int by = 0; by < BH; by++)
-    for (int bx = 0; bx < BW; bx++) {
-      const int32_t a = TMP[(by < 2 ? 0 : by - 2) * BW + bx];
-      const int32_t b = TMP[(by < 1 ? 0 : by - 1) * BW + bx];
-      const int32_t c = TMP[by * BW + bx];
-      const int32_t d = TMP[(by > BH - 2 ? BH - 1 : by + 1) * BW + bx];
-      const int32_t e = TMP[(by > BH - 3 ? BH - 1 : by + 2) * BW + bx];
-      OPEN[by * BW + bx] = (a + 4 * b + 6 * c + 4 * d + e) >> 8;
-    }
   // the lamp under the sheet wanders on four slow clocks
   const int32_t lx = 128 + ((wave(lamp1 >> 16) * 26) >> 14) * 4 + ((wave(lamp2 >> 16) * 8) >> 14) * 4;
   const int32_t ly = 256 + ((wave(lamp3 >> 16) * 44) >> 14) * 4 + ((wave(lamp4 >> 16) * 14) >> 14) * 4;
