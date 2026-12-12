@@ -20,32 +20,38 @@
 /* ── What the page says out loud ── */
 
 /* The line over the wall and the maker's three titles, in the wordmark's
-   face and weight. The line is at --pf-home-display, the hero's line's
-   size: 22px on a 390px phone, 32px at 1440. They were the 13px mono
-   every section's name is, so a 390px phone went from a 54px wordmark to
-   nothing over 17px for 4,000px. The sections under the maker's blocks
-   (the builders, the questions, the press) keep the mono name: big type
-   says what Patternflow is, and mono is where to look things up. */
+   face and weight, at one size: --pf-home-poster, 32px on a 390px phone
+   and 54px at 1440. They were the 13px mono every section's name is, so a
+   390px phone went from a 54px wordmark to nothing over 17px for 4,000px.
+   Then the line over the wall stood at the hero's line's size, 22px and
+   32px, under a line of that same size and over titles half as large
+   again: the first thing the page said about the builds was its quietest
+   heading, and read as a third line of the hero. At the titles' size it
+   takes two lines on a phone, "Built by hand / in 14 countries", and the
+   wall starts 42px lower, with its first row whole on the first screen.
+   The sections under the maker's blocks (the questions, the press) keep
+   the mono name: big type says what Patternflow is, and mono is where to
+   look things up. */
 .display {
   margin: 0;
   font-family: var(--pretendard);
-  font-size: var(--pf-home-display);
+  font-size: var(--pf-home-poster);
   font-weight: 700;
-  line-height: 1.12;
-  letter-spacing: -0.025em;
+  line-height: 1.04;
+  letter-spacing: -0.035em;
   color: var(--ink);
   text-wrap: balance;
 }
 
 /* ── The maker's prose ── */
 
-/* Each title is a poster line (--pf-home-poster), --pf-home-tight over its
-   words, and the words are the lead size in ink. The blocks stand a
-   section's room apart, as far as the title is from the rule over the
-   first one, so each title begins a part of its own. At --pf-home-item
-   they ran together into one column of type. The two classes are named
-   together so the size wins over .display's, which comes first in this
-   file and would otherwise win on order alone. */
+/* Each title is --pf-home-tight over its words, and the words are the lead
+   size in ink. The blocks stand a section's room apart, as far as the
+   title is from the rule over the first one, so each title begins a part
+   of its own. At --pf-home-item they ran together into one column of
+   type. The two classes are named together so the margin wins over
+   .display's, which comes first in this file and would otherwise win on
+   order alone. */
 .blocks {
   display: flex;
   flex-direction: column;
@@ -54,9 +60,6 @@
 
 .display.blockTitle {
   margin: 0 0 var(--pf-home-tight);
-  font-size: var(--pf-home-poster);
-  line-height: 1.04;
-  letter-spacing: -0.035em;
 }
 
 .blockBody {

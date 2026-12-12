@@ -1,4 +1,6 @@
 import type { AnchorHTMLAttributes, ReactNode } from 'react';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import HomeLoop from './HomeLoop';
@@ -41,6 +43,17 @@ describe('HomeLoop', () => {
     render(<HomeLoop />);
     expect(screen.queryAllByRole('heading')).toHaveLength(0);
     expect(screen.getByRole('region', { name: 'Next steps' })).toBeTruthy();
+  });
+
+  it('balances the lines of each step’s words, so none ends on two words', () => {
+    // At 1440 three of the four ran a full line and then "cost about
+    // $100–200.", "no install." and "write code.", 174, 76 and 90px long.
+    const css = readFileSync(path.resolve(__dirname, 'HomeLoop.module.css'), 'utf8').replace(
+      /\/\*[\s\S]*?\*\//g,
+      '',
+    );
+    const body = css.match(/\.body\s*\{([^}]*)\}/)![1];
+    expect(body).toMatch(/text-wrap: balance;/);
   });
 
   it('opens the Pattern tab in place, without a page load', () => {
