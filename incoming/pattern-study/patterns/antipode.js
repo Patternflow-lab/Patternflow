@@ -1069,9 +1069,10 @@ function setCap(st, c, cx, cy, cz, rho, op, hot, ph, wa) {
 export function draw(display, params) {
   if (!params.st || !params.st.built || params.st.first) update(0, null, params);
   const st = params.st;
-  // half the LEDs each frame, a checkerboard that changes places; the other half keep their colour.
-  // A ring moves a sixth of a LED in a frame, so the half a frame behind does not show
-  st.ph ^= 1;
+  // a third of the LEDs each frame, on a lattice where an LED's four neighbours belong to the other two
+  // thirds; the rest keep their colour. A ring moves a sixth of a LED in a frame, so the LEDs one or
+  // two frames behind do not show
+  st.ph = st.ph === 2 ? 0 : st.ph + 1;
   const ph = st.ph;
   const all = st.fresh;
   st.fresh = 0;
@@ -1110,7 +1111,7 @@ export function draw(display, params) {
         display.setPixel(x, y, 0, 0, 0);
         continue;
       }
-      if (!all && ((x + y) & 1) === ph) {
+      if (!all && (x + 2 * y) % 3 !== ph) {
         display.setPixel(x, y, CC[p * 3], CC[p * 3 + 1], CC[p * 3 + 2]);
         continue;
       }

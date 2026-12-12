@@ -13,8 +13,8 @@
 // samples of up to 64 sine terms each, builds the ground and bakes where
 // every LED falls on the two faces. update() moves at most three eruptions
 // and seven vents, and lays each live pulse out by angle from its vent.
-// draw() works out half the LEDs each frame, a checkerboard that changes
-// places, and sets the other half from the colour they had a frame ago.
+// draw() works out a third of the LEDs each frame, in turn, and sets the
+// other two thirds from the colour they had one or two frames ago.
 // For each live eruption an LED takes one dot product with the vent, a
 // table read for the angle and one read of the pulse; on the disc one dot
 // product for the Sun and the ground from the baked latitude and longitude.
@@ -1058,9 +1058,10 @@ void draw() {
     return;
   }
   if (first) advance(0.0f);
-  // half the LEDs each frame, a checkerboard that changes places; the other half keep their colour.
-  // A ring moves a sixth of a LED in a frame, so the half a frame behind does not show
-  ph ^= 1;
+  // a third of the LEDs each frame, on a lattice where an LED's four neighbours belong to the other two
+  // thirds; the rest keep their colour. A ring moves a sixth of a LED in a frame, so the LEDs one or
+  // two frames behind do not show
+  ph = ph == 2 ? 0 : ph + 1;
   const bool all = fresh;
   fresh = false;
   const int rq = rot >> 11;
@@ -1129,16 +1130,19 @@ void draw() {
         if (ddx >= -40 && ddx <= 40) vmk[x] |= (uint16_t)(1 << k);
       }
     }
-    // the half kept from the last frame, then the half drawn
-    const int xk = xa + ((((xa + y) & 1) == ph) ? 0 : 1);
+    // the two thirds kept from earlier frames, then the third drawn, each from its first LED in the row
+    const int m0 = (xa + 2 * y) % 3;
     if (!all) {
-      for (int x = xk; x <= xb; x += 2) {
-        const uint8_t* q = CC + (y * W + x) * 3;
-        PFCanvas::setPixel(x, y, q[0], q[1], q[2]);
+      for (int t = 1; t <= 2; t++) {
+        const int pt = ph + t >= 3 ? ph + t - 3 : ph + t;
+        for (int x = xa + (pt - m0 + 3) % 3; x <= xb; x += 3) {
+          const uint8_t* q = CC + (y * W + x) * 3;
+          PFCanvas::setPixel(x, y, q[0], q[1], q[2]);
+        }
       }
     }
-    const int x0 = all ? xa : (xk == xa ? xa + 1 : xa);
-    const int xs = all ? 1 : 2;
+    const int x0 = all ? xa : xa + (ph - m0 + 3) % 3;
+    const int xs = all ? 1 : 3;
     for (int x = x0; x <= xb; x += xs) {
       const int p = y * W + x;
       const int b = BB[p];
