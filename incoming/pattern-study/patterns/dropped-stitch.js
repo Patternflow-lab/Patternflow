@@ -13,7 +13,7 @@
 //
 // Knob 1: Stitch. What the needle makes of each new row: smooth stockinette V's at 0, ribs of two knit and two purl columns at 1, single ribs at 2 and ridged garter at 3, so the cloth changes from the top down as it grows.
 // Knob 2: Snags. How often a stitch slips, never at 0 so the cloth stays whole, a ladder every few seconds at 2 and a run after run at 4.
-// Knob 3: Lifeline. How often a contrasting thread is run through a row, none at -1 so every run reaches the bottom, every eight rows at 0 and every third row at 1 so runs are caught after a stitch or two.
+// Knob 3: Lifeline. How often a contrasting thread is run through a row, none at -1 so every run reaches the bottom, every twelfth row at 0 and every fourth row at 1 so runs are caught after a stitch or three.
 // Knob 4: Repeat. How long the yarn's colour repeat is against the width of the cloth, short enough to speckle at -1, just over two rows at 0 so the colours lean into argyle, and three rows long at 1 so they lie in waved stripes.
 
 const W = 64;
@@ -160,7 +160,7 @@ function startRow(st) {
   }
   st.ten += (st.tgt - st.ten) >> 2;
   let sp = 0;
-  if (st.k3 >= -3686) sp = 3 + (((4096 - st.k3) * 11) >> 13);
+  if (st.k3 >= -3686) sp = 4 + (((4096 - st.k3) * 16) >> 13);
   st.life[slot] = sp > 0 && st.kact % sp === 0 ? 1 : 0;
   st.skein--;
   if (st.skein <= 0) {
@@ -225,7 +225,8 @@ function alive(st, k) {
 
 function snag(st) {
   if (st.nl >= MAXL) return;
-  const k = st.kact - 2 - rndInt(22);
+  // a stitch slips in the last few rows under the needle, and runs down from there
+  const k = st.kact - 1 - rndInt(6);
   const w = rndInt(N);
   const slot = k % RING;
   const i = slot * N + w;

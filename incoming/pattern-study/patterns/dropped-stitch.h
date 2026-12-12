@@ -140,7 +140,7 @@ static void startRow() {
   }
   ten += (tgt - ten) >> 2;
   int32_t sp = 0;
-  if (k3V >= -3686) sp = 3 + (((4096 - k3V) * 11) >> 13);
+  if (k3V >= -3686) sp = 4 + (((4096 - k3V) * 16) >> 13);
   life[slot] = (sp > 0 && kact % sp == 0) ? 1 : 0;
   skein--;
   if (skein <= 0) {
@@ -198,7 +198,8 @@ static void knitStitch() {
 
 static void snag() {
   if (nl >= MAXL) return;
-  const int32_t k = kact - 2 - rndInt(22);
+  // a stitch slips in the last few rows under the needle, and runs down from there
+  const int32_t k = kact - 1 - rndInt(6);
   const int w = rndInt(N);
   const int slot = k % RING;
   const int i = slot * N + w;
