@@ -729,8 +729,14 @@ static void shadeA(int x, int y) {
   if (mu0 > 0) {
     const int L = (mu0 * sh) >> 8;
     r += (aR * L) >> 14;
-    g += (aG * L) >> 14;
-    b += (aB * L) >> 14;
+    if (mu0 < 2400) {
+      const int f = (mu0 * 256) / 2400;
+      g += (((aG * L) >> 14) * (176 + ((f * 80) >> 8))) >> 8;
+      b += (((aB * L) >> 14) * (96 + ((f * 160) >> 8))) >> 8;
+    } else {
+      g += (aG * L) >> 14;
+      b += (aB * L) >> 14;
+    }
     const int nh = (nx * HV[0] + ny * HV[1] + nz * HV[2]) >> 14;
     if (nh > 15800 && op < 256) {
       const int gi = (nh - 15800) >> 2;
@@ -742,9 +748,9 @@ static void shadeA(int x, int y) {
   }
   if (mu0 > -1600 && mu0 < 1664) {
     const int tw = (((TWL[(mu0 + 1600) >> 6] * lum) >> 8) * sh) >> 8;
-    r += (tw * 56) >> 9;
-    g += (tw * 20) >> 9;
-    b += (tw * 8) >> 9;
+    r += (tw * 24) >> 9;
+    g += (tw * 9) >> 9;
+    b += (tw * 4) >> 9;
   }
   if (mp > 0 && epsA > 0) {
     const int e = (((epsA * (mp > 16384 ? 16384 : mp)) >> 14) * lum) >> 12;

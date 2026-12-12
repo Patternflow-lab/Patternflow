@@ -743,8 +743,15 @@ function shadeA(st, x, y) {
   if (mu0 > 0) {
     const L = (mu0 * sh) >> 8;
     r += (aR * L) >> 14;
-    g += (aG * L) >> 14;
-    b += (aB * L) >> 14;
+    if (mu0 < 2400) {
+      // the last of the day, sunlight reddened by the long path through the air
+      const f = ((mu0 * 256) / 2400) | 0;
+      g += (((aG * L) >> 14) * (176 + ((f * 80) >> 8))) >> 8;
+      b += (((aB * L) >> 14) * (96 + ((f * 160) >> 8))) >> 8;
+    } else {
+      g += (aG * L) >> 14;
+      b += (aB * L) >> 14;
+    }
     // the glint of the Sun off open sea
     const HV = st.HV;
     const nh = (nx * HV[0] + ny * HV[1] + nz * HV[2]) >> 14;
@@ -759,9 +766,9 @@ function shadeA(st, x, y) {
   if (mu0 > -1600 && mu0 < 1664) {
     // the line of sunsets, reddened light along the terminator
     const tw = (((TWL[(mu0 + 1600) >> 6] * lum) >> 8) * sh) >> 8;
-    r += (tw * 56) >> 9;
-    g += (tw * 20) >> 9;
-    b += (tw * 8) >> 9;
+    r += (tw * 24) >> 9;
+    g += (tw * 9) >> 9;
+    b += (tw * 4) >> 9;
   }
   // the desert world's light on this side: ashen on the clouds, and its face gold in the open sea
   if (mp > 0 && st.epsA > 0) {
