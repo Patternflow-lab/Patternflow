@@ -259,21 +259,24 @@ export function update(dt, input, params) {
   }
 }
 
-// blurred coverage of a disc, 0..255. covSet picks the table rows for a radius r8 and a blur s8
-// (Q8 LEDs) into slot j, and cov reads slot j at distance d8 from the disc's middle
-const CROW = new Int32Array(2);
-const CFR = new Int32Array(2);
+// blurred coverage of a disc, 0..255. covSet blends the two table rows for a radius r8 and a blur s8
+// (Q8 LEDs) into one row (Q8) in slot j, and cov reads slot j at distance d8 from the disc's middle
+const CB = new Int32Array(2 * 53);
 const CINV = new Int32Array(2);
 const CR8 = new Int32Array(2);
 const CS8 = new Int32Array(2);
 function covSet(j, r8, s8) {
   const bq = ((r8 << 9) / s8) | 0;
-  if (bq >= 4096) {
-    CROW[j] = 15 * 53;
-    CFR[j] = 256;
-  } else {
-    CROW[j] = (bq >> 8) * 53;
-    CFR[j] = bq & 255;
+  let row = 15 * 53;
+  let fr = 256;
+  if (bq < 4096) {
+    row = (bq >> 8) * 53;
+    fr = bq & 255;
+  }
+  const o = j * 53;
+  for (let c = 0; c < 53; c++) {
+    const a = COV[row + c];
+    CB[o + c] = a * 256 + (COV[row + 53 + c] - a) * fr;
   }
   CINV[j] = ((1 << 20) / s8) | 0;
   CR8[j] = r8;
@@ -292,59 +295,71 @@ function cov(j, d8) {
     col = cq >> 8;
     fc = cq & 255;
   }
-  const o = CROW[j] + col;
-  const a = COV[o];
-  const b = COV[o + 1];
-  const c = COV[o + 53];
-  const d = COV[o + 54];
-  const top = a * 256 + (b - a) * fc;
-  const bot = c * 256 + (d - c) * fc;
-  return (top * 256 + (bot - top) * CFR[j]) >> 16;
+  const o = j * 53 + col;
+  const a = CB[o];
+  return (a * 256 + (CB[o + 1] - a) * fc) >> 16;
 }
 
-// sqrt((k + 1/2)/256) in Q12: the distance at step k of a profile, as a share of its reach
-const SQK = new Int32Array(256);
-for (let k = 0; k < 256; k++) SQK[k] = isqrt((2 * k + 1) * 32768);
+// sqrt((k + 1/2)/128) in Q12: the distance at step k of a profile, as a share of its reach
+const SQK = new Int32Array(128);
+for (let k = 0; k < 128; k++) SQK[k] = isqrt((2 * k + 1) * 65536);
 
 const RB = new Int16Array(W * H);
 const GB = new Int16Array(W * H);
 const BB = new Int16Array(W * H);
-const LUT = new Int32Array(256);
+// the far shapes, blurred by three LEDs or more, are laid at half the panel's resolution and lifted once
+const W2 = W >> 1;
+const H2 = H >> 1;
+const RH = new Int16Array(W2 * H2);
+const GH = new Int16Array(W2 * H2);
+const BH = new Int16Array(W2 * H2);
+const LUT = new Int32Array(128);
 const MILK = [214, 220, 232];
 
-// one shape over the buffers: a disc, bar or hoop of radius r8 (hole ri8, half length l8), blurred by s8
-function layer(sx4, sy4, r8, ri8, l8, s8, ang, cr, cg, cb, w8, om) {
+// one shape over the buffers: a disc, bar or hoop of radius r8 (hole ri8, half length l8), blurred by s8,
+// on the half-resolution buffers when lo is 1
+function layer(sx4, sy4, r8, ri8, l8, s8, ang, cr, cg, cb, w8, om, lo) {
   const c8r = cr << 8;
   const c8g = cg << 8;
   const c8b = cb << 8;
   const dm8 = r8 + 3 * s8 + 64;
   const D2 = (dm8 * dm8) >> 8;
-  const KM = ((256 << 16) / D2) | 0;
+  const KM = ((128 << 16) / D2) | 0;
   covSet(0, r8, s8);
   if (ri8) covSet(1, ri8, s8);
-  for (let k = 0; k < 256; k++) {
+  // six blurs past the hole's edge the hole no longer shows
+  const hz = ri8 ? ri8 + 6 * s8 : 0;
+  for (let k = 0; k < 128; k++) {
     const d8 = (SQK[k] * dm8) >> 12;
     let v = cov(0, d8);
-    if (ri8) v -= cov(1, d8);
+    if (d8 < hz) v -= cov(1, d8);
     v = (v * w8) >> 8;
     LUT[k] = v < 0 ? 0 : v > 255 ? 255 : v;
   }
-  const ext4 = (dm8 + l8) >> 4;
-  let xa = (sx4 - ext4) >> 4;
-  let xb = ((sx4 + ext4) >> 4) + 1;
-  let ya = (sy4 - ext4) >> 4;
-  let yb = ((sy4 + ext4) >> 4) + 1;
+  const a10 = ang >> 6;
+  const ca = SIN[(a10 + 256) & 1023];
+  const sa = SIN[a10];
+  // the box round a bar turned by ang: its half length shows across by cos and down by sin
+  const ex4 = (dm8 + ((l8 * (ca < 0 ? -ca : ca)) >> 14)) >> 4;
+  const ey4 = (dm8 + ((l8 * (sa < 0 ? -sa : sa)) >> 14)) >> 4;
+  let xa = (sx4 - ex4) >> 4;
+  let xb = ((sx4 + ex4) >> 4) + 1;
+  let ya = (sy4 - ey4) >> 4;
+  let yb = ((sy4 + ey4) >> 4) + 1;
   if (xa < 0) xa = 0;
   if (ya < 0) ya = 0;
   if (xb > W - 1) xb = W - 1;
   if (yb > H - 1) yb = H - 1;
   if (xa > xb || ya > yb) return;
-  const a10 = ang >> 6;
-  const ca = SIN[(a10 + 256) & 1023];
-  const sa = SIN[a10];
   const l4 = l8 >> 4;
-  // a shape blurred by three LEDs or more changes slowly enough to be read once for each 2 by 2 LEDs
-  const sh = s8 >= 768 ? 1 : 0;
+  const sh = lo;
+  if (sh) {
+    xa &= ~1;
+    ya &= ~1;
+  }
+  const R = sh ? RH : RB;
+  const G = sh ? GH : GB;
+  const B = sh ? BH : BB;
   const st = 1 << sh;
   const half = 8 << sh;
   const dca = ca << (4 + sh);
@@ -354,42 +369,85 @@ function layer(sx4, sy4, r8, ri8, l8, s8, ang, cr, cg, cb, w8, om) {
     const dx4 = (xa << 4) + half - sx4;
     let uq = dx4 * ca + dy4 * sa;
     let vq = dy4 * ca - dx4 * sa;
-    const y2 = sh && y < yb;
+    const ob = sh ? (y >> 1) * W2 : y * W;
+    // a row crosses the shape once, so it ends where it first comes back out
+    let inn = 0;
     for (let x = xa; x <= xb; x += st, uq += dca, vq -= dsa) {
       const u4 = uq >> 14;
       const v4 = vq >> 14;
       let e = (u4 < 0 ? -u4 : u4) - l4;
       if (e < 0) e = 0;
       const d2 = e * e + v4 * v4;
-      if (d2 >= D2) continue;
+      if (d2 >= D2) {
+        if (inn) break;
+        continue;
+      }
+      inn = 1;
       const a = LUT[(d2 * KM) >> 16];
       if (!a) continue;
-      let o = y * W + x;
-      RB[o] += ((c8r - RB[o] * om) * a) >> 16;
-      GB[o] += ((c8g - GB[o] * om) * a) >> 16;
-      BB[o] += ((c8b - BB[o] * om) * a) >> 16;
-      if (sh) {
-        const x2 = x < xb;
-        if (x2) {
-          o++;
-          RB[o] += ((c8r - RB[o] * om) * a) >> 16;
-          GB[o] += ((c8g - GB[o] * om) * a) >> 16;
-          BB[o] += ((c8b - BB[o] * om) * a) >> 16;
-          o--;
-        }
-        if (y2) {
-          o += W;
-          RB[o] += ((c8r - RB[o] * om) * a) >> 16;
-          GB[o] += ((c8g - GB[o] * om) * a) >> 16;
-          BB[o] += ((c8b - BB[o] * om) * a) >> 16;
-          if (x2) {
-            o++;
-            RB[o] += ((c8r - RB[o] * om) * a) >> 16;
-            GB[o] += ((c8g - GB[o] * om) * a) >> 16;
-            BB[o] += ((c8b - BB[o] * om) * a) >> 16;
-          }
-        }
-      }
+      const o = ob + (x >> sh);
+      R[o] += ((c8r - R[o] * om) * a) >> 16;
+      G[o] += ((c8g - G[o] * om) * a) >> 16;
+      B[o] += ((c8b - B[o] * om) * a) >> 16;
+    }
+  }
+}
+
+// the pane's own glow, on the full buffers or the half ones
+function ground(st, lo) {
+  const hr = st.hr >> 8;
+  const hg = st.hg >> 8;
+  const hb = st.hb >> 8;
+  const w = lo ? W2 : W;
+  const h = lo ? H2 : H;
+  for (let y = 0; y < h; y++) {
+    const g = lo ? (GRAD[2 * y] + GRAD[2 * y + 1]) >> 1 : GRAD[y];
+    const r = (hr * g) >> 8;
+    const gg = (hg * g) >> 8;
+    const b = (hb * g) >> 8;
+    const R = lo ? RH : RB;
+    const G = lo ? GH : GB;
+    const B = lo ? BH : BB;
+    const o = y * w;
+    for (let x = 0; x < w; x++) {
+      R[o + x] = r;
+      G[o + x] = gg;
+      B[o + x] = b;
+    }
+  }
+}
+
+// the half buffers onto the full ones, each LED 9/16 its own cell, 3/16 each of the two beside it and 1/16 the
+// corner: down first into one row of cells, then across into two LEDs a cell
+const TR = new Int32Array(W2);
+const TG = new Int32Array(W2);
+const TB = new Int32Array(W2);
+function lift() {
+  for (let y = 0; y < H; y++) {
+    const c0 = y >> 1;
+    let c1 = y & 1 ? c0 + 1 : c0 - 1;
+    if (c1 < 0) c1 = 0;
+    if (c1 > H2 - 1) c1 = H2 - 1;
+    const p = c0 * W2;
+    const q = c1 * W2;
+    for (let e = 0; e < W2; e++) {
+      TR[e] = 3 * RH[p + e] + RH[q + e];
+      TG[e] = 3 * GH[p + e] + GH[q + e];
+      TB[e] = 3 * BH[p + e] + BH[q + e];
+    }
+    let o = y * W;
+    for (let e = 0; e < W2; e++, o += 2) {
+      const el = e > 0 ? e - 1 : 0;
+      const er = e < W2 - 1 ? e + 1 : W2 - 1;
+      const r3 = 3 * TR[e];
+      const g3 = 3 * TG[e];
+      const b3 = 3 * TB[e];
+      RB[o] = (r3 + TR[el]) >> 4;
+      GB[o] = (g3 + TG[el]) >> 4;
+      BB[o] = (b3 + TB[el]) >> 4;
+      RB[o + 1] = (r3 + TR[er]) >> 4;
+      GB[o + 1] = (g3 + TG[er]) >> 4;
+      BB[o + 1] = (b3 + TB[er]) >> 4;
     }
   }
 }
@@ -409,22 +467,6 @@ export function draw(display, params) {
   const smax = k1 <= 0 ? 1792 + ((k1 * 1664) >> 12) : 1792 + ((k1 * 2304) >> 12);
   const cnt8 = 768 + ((st.k2 * 576) >> 12);
   const f = (st.k4 + 4096) >> 1;
-  // the pane's own glow
-  const hr = st.hr >> 8;
-  const hg = st.hg >> 8;
-  const hb = st.hb >> 8;
-  for (let y = 0; y < H; y++) {
-    const g = GRAD[y];
-    const r = (hr * g) >> 8;
-    const gg = (hg * g) >> 8;
-    const b = (hb * g) >> 8;
-    const o = y * W;
-    for (let x = 0; x < W; x++) {
-      RB[o + x] = r;
-      GB[o + x] = gg;
-      BB[o + x] = b;
-    }
-  }
   // far to near
   const ord = st.order;
   for (let i = 0; i < NMAX; i++) {
@@ -435,6 +477,8 @@ export function draw(display, params) {
     }
     ord[j] = i;
   }
+  // 0 before anything is laid, 1 while the far shapes go on the half buffers, 2 once they are lifted
+  let ph = 0;
   for (let n = 0; n < NMAX; n++) {
     const i = ord[n];
     let w8 = cnt8 - (i << 8);
@@ -473,7 +517,15 @@ export function draw(display, params) {
     // a far shape is light seen through the frost and adds to what is behind it; a near one covers it
     let om = 256 - ((z * 5) >> 10);
     if (om < 0) om = 0;
-    layer(sx4, sy4, r8, ri8, l8, s8, st.ang[i], cr, cg, cb, (w8 * gain) >> 8, om);
+    const lo = ph !== 2 && s8 >= 768 ? 1 : 0;
+    if (ph === 0) {
+      ground(st, lo);
+      ph = lo ? 1 : 2;
+    } else if (ph === 1 && !lo) {
+      lift();
+      ph = 2;
+    }
+    layer(sx4, sy4, r8, ri8, l8, s8, st.ang[i], cr, cg, cb, (w8 * gain) >> 8, om, lo);
     if (cc) {
       // the contact patch: the part flat on the glass, sharp, growing as the shape presses
       const k = (cc * 3) >> 2;
@@ -494,10 +546,12 @@ export function draw(display, params) {
         if (pr > 255) pr = 255;
         if (pg > 255) pg = 255;
         if (pb > 255) pb = 255;
-        layer(sx4, sy4, po, pi, l8, SIG0, st.ang[i], pr, pg, pb, w8, 256);
+        layer(sx4, sy4, po, pi, l8, SIG0, st.ang[i], pr, pg, pb, w8, 256, 0);
       }
     }
   }
+  if (ph === 0) ground(st, 0);
+  else if (ph === 1) lift();
   for (let y = 0, o = 0; y < H; y++)
     for (let x = 0; x < W; x++, o++) {
       const r = RB[o];

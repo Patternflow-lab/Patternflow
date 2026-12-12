@@ -94,8 +94,14 @@ static int ord[NMAX];
 static int16_t* RB = nullptr;
 static int16_t* GB = nullptr;
 static int16_t* BB = nullptr;
-static int32_t SQK[256];
-static int32_t LUT[256];
+// the far shapes, blurred by three LEDs or more, are laid at half the panel's resolution and lifted once
+constexpr int W2 = W >> 1;
+constexpr int H2 = H >> 1;
+static int16_t* RH = nullptr;
+static int16_t* GH = nullptr;
+static int16_t* BH = nullptr;
+static int32_t SQK[128];
+static int32_t LUT[128];
 
 static inline uint32_t rnd32() { return esp_random(); }
 static inline int32_t rndInt(int32_t n) { return (int32_t)(((rnd32() >> 16) * (uint32_t)n) >> 16); }
@@ -137,11 +143,14 @@ void setup() {
   }
   for (int j = 1; j <= 256; j++) SIN[256 + j] = SIN[256 - j];
   for (int j = 1; j < 512; j++) SIN[512 + j] = -SIN[j];
-  for (int k = 0; k < 256; k++) SQK[k] = isqrt((2 * k + 1) * 32768);
+  for (int k = 0; k < 128; k++) SQK[k] = isqrt((2 * k + 1) * 65536);
   if (!RB) {
     RB = (int16_t*)PFMem::alloc(W * H * 2);
     GB = (int16_t*)PFMem::alloc(W * H * 2);
     BB = (int16_t*)PFMem::alloc(W * H * 2);
+    RH = (int16_t*)PFMem::alloc(W2 * H2 * 2);
+    GH = (int16_t*)PFMem::alloc(W2 * H2 * 2);
+    BH = (int16_t*)PFMem::alloc(W2 * H2 * 2);
   }
   inited = false;
   acc = 0;
@@ -283,15 +292,21 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
-static int32_t CROW[2], CFR[2], CINV[2], CR8[2], CS8[2];
+// blurred coverage of a disc, 0..255. covSet blends the two table rows for a radius r8 and a blur s8
+// (Q8 LEDs) into one row (Q8) in slot j, and cov reads slot j at distance d8 from the disc's middle
+static int32_t CB[2 * 53], CINV[2], CR8[2], CS8[2];
 static void covSet(int j, int32_t r8, int32_t s8) {
   const int32_t bq = (r8 << 9) / s8;
-  if (bq >= 4096) {
-    CROW[j] = 15 * 53;
-    CFR[j] = 256;
-  } else {
-    CROW[j] = (bq >> 8) * 53;
-    CFR[j] = bq & 255;
+  int32_t row = 15 * 53;
+  int32_t fr = 256;
+  if (bq < 4096) {
+    row = (bq >> 8) * 53;
+    fr = bq & 255;
+  }
+  const int o = j * 53;
+  for (int c = 0; c < 53; c++) {
+    const int32_t a = COV[row + c];
+    CB[o + c] = a * 256 + ((int32_t)COV[row + 53 + c] - a) * fr;
   }
   CINV[j] = (1 << 20) / s8;
   CR8[j] = r8;
@@ -309,56 +324,54 @@ static inline int32_t cov(int j, int32_t d8) {
     col = cq >> 8;
     fc = cq & 255;
   }
-  const int o = CROW[j] + col;
-  const int32_t a = COV[o];
-  const int32_t b = COV[o + 1];
-  const int32_t c = COV[o + 53];
-  const int32_t d = COV[o + 54];
-  const int32_t top = a * 256 + (b - a) * fc;
-  const int32_t bot = c * 256 + (d - c) * fc;
-  return (top * 256 + (bot - top) * CFR[j]) >> 16;
-}
-
-static int32_t c8r, c8g, c8b, omV;
-static inline void over(int o, int32_t a) {
-  RB[o] += ((c8r - RB[o] * omV) * a) >> 16;
-  GB[o] += ((c8g - GB[o] * omV) * a) >> 16;
-  BB[o] += ((c8b - BB[o] * omV) * a) >> 16;
+  const int o = j * 53 + col;
+  const int32_t a = CB[o];
+  return (a * 256 + (CB[o + 1] - a) * fc) >> 16;
 }
 
 static void layer(int32_t sx4, int32_t sy4, int32_t r8, int32_t ri8, int32_t l8, int32_t s8, int32_t ang,
-                  int32_t cr, int32_t cg, int32_t cb, int32_t w8, int32_t om) {
-  c8r = cr << 8;
-  c8g = cg << 8;
-  c8b = cb << 8;
-  omV = om;
+                  int32_t cr, int32_t cg, int32_t cb, int32_t w8, int32_t om, int lo) {
+  const int32_t c8r = cr << 8;
+  const int32_t c8g = cg << 8;
+  const int32_t c8b = cb << 8;
   const int32_t dm8 = r8 + 3 * s8 + 64;
   const int32_t D2 = (dm8 * dm8) >> 8;
-  const int32_t KM = (256 << 16) / D2;
+  const int32_t KM = (128 << 16) / D2;
   covSet(0, r8, s8);
   if (ri8) covSet(1, ri8, s8);
-  for (int k = 0; k < 256; k++) {
+  // six blurs past the hole's edge the hole no longer shows
+  const int32_t hz = ri8 ? ri8 + 6 * s8 : 0;
+  for (int k = 0; k < 128; k++) {
     const int32_t d8 = (SQK[k] * dm8) >> 12;
     int32_t v = cov(0, d8);
-    if (ri8) v -= cov(1, d8);
+    if (d8 < hz) v -= cov(1, d8);
     v = (v * w8) >> 8;
     LUT[k] = v < 0 ? 0 : v > 255 ? 255 : v;
   }
-  const int32_t ext4 = (dm8 + l8) >> 4;
-  int32_t xa = (sx4 - ext4) >> 4;
-  int32_t xb = ((sx4 + ext4) >> 4) + 1;
-  int32_t ya = (sy4 - ext4) >> 4;
-  int32_t yb = ((sy4 + ext4) >> 4) + 1;
+  const int32_t a10 = ang >> 6;
+  const int32_t ca = SIN[(a10 + 256) & 1023];
+  const int32_t sa = SIN[a10];
+  // the box round a bar turned by ang: its half length shows across by cos and down by sin
+  const int32_t ex4 = (dm8 + ((l8 * (ca < 0 ? -ca : ca)) >> 14)) >> 4;
+  const int32_t ey4 = (dm8 + ((l8 * (sa < 0 ? -sa : sa)) >> 14)) >> 4;
+  int32_t xa = (sx4 - ex4) >> 4;
+  int32_t xb = ((sx4 + ex4) >> 4) + 1;
+  int32_t ya = (sy4 - ey4) >> 4;
+  int32_t yb = ((sy4 + ey4) >> 4) + 1;
   if (xa < 0) xa = 0;
   if (ya < 0) ya = 0;
   if (xb > W - 1) xb = W - 1;
   if (yb > H - 1) yb = H - 1;
   if (xa > xb || ya > yb) return;
-  const int32_t a10 = ang >> 6;
-  const int32_t ca = SIN[(a10 + 256) & 1023];
-  const int32_t sa = SIN[a10];
   const int32_t l4 = l8 >> 4;
-  const int sh = s8 >= 768 ? 1 : 0;
+  const int sh = lo;
+  if (sh) {
+    xa &= ~1;
+    ya &= ~1;
+  }
+  int16_t* const R = sh ? RH : RB;
+  int16_t* const G = sh ? GH : GB;
+  int16_t* const B = sh ? BH : BB;
   const int stp = 1 << sh;
   const int32_t half = 8 << sh;
   const int32_t dca = ca << (4 + sh);
@@ -368,26 +381,83 @@ static void layer(int32_t sx4, int32_t sy4, int32_t r8, int32_t ri8, int32_t l8,
     const int32_t dx4 = (xa << 4) + half - sx4;
     int32_t uq = dx4 * ca + dy4 * sa;
     int32_t vq = dy4 * ca - dx4 * sa;
-    const bool y2 = sh && y < yb;
+    const int ob = sh ? (y >> 1) * W2 : y * W;
+    // a row crosses the shape once, so it ends where it first comes back out
+    bool inn = false;
     for (int32_t x = xa; x <= xb; x += stp, uq += dca, vq -= dsa) {
       const int32_t u4 = uq >> 14;
       const int32_t v4 = vq >> 14;
       int32_t e = (u4 < 0 ? -u4 : u4) - l4;
       if (e < 0) e = 0;
       const int32_t d2 = e * e + v4 * v4;
-      if (d2 >= D2) continue;
+      if (d2 >= D2) {
+        if (inn) break;
+        continue;
+      }
+      inn = true;
       const int32_t a = LUT[(d2 * KM) >> 16];
       if (!a) continue;
-      const int o = y * W + x;
-      over(o, a);
-      if (sh) {
-        const bool x2 = x < xb;
-        if (x2) over(o + 1, a);
-        if (y2) {
-          over(o + W, a);
-          if (x2) over(o + W + 1, a);
-        }
-      }
+      const int o = ob + (x >> sh);
+      R[o] += ((c8r - R[o] * om) * a) >> 16;
+      G[o] += ((c8g - G[o] * om) * a) >> 16;
+      B[o] += ((c8b - B[o] * om) * a) >> 16;
+    }
+  }
+}
+
+// the pane's own glow, on the full buffers or the half ones
+static void ground(int lo) {
+  const int32_t hr = hzr >> 8;
+  const int32_t hg = hzg >> 8;
+  const int32_t hb = hzb >> 8;
+  const int w = lo ? W2 : W;
+  const int h = lo ? H2 : H;
+  int16_t* const R = lo ? RH : RB;
+  int16_t* const G = lo ? GH : GB;
+  int16_t* const B = lo ? BH : BB;
+  for (int y = 0; y < h; y++) {
+    const int32_t g = lo ? (GRAD[2 * y] + GRAD[2 * y + 1]) >> 1 : GRAD[y];
+    const int16_t r = (int16_t)((hr * g) >> 8);
+    const int16_t gg = (int16_t)((hg * g) >> 8);
+    const int16_t b = (int16_t)((hb * g) >> 8);
+    const int o = y * w;
+    for (int x = 0; x < w; x++) {
+      R[o + x] = r;
+      G[o + x] = gg;
+      B[o + x] = b;
+    }
+  }
+}
+
+// the half buffers onto the full ones, each LED 9/16 its own cell, 3/16 each of the two beside it and 1/16 the
+// corner: down first into one row of cells, then across into two LEDs a cell
+static int32_t TR[W2], TG[W2], TB[W2];
+static void lift() {
+  for (int y = 0; y < H; y++) {
+    const int c0 = y >> 1;
+    int c1 = (y & 1) ? c0 + 1 : c0 - 1;
+    if (c1 < 0) c1 = 0;
+    if (c1 > H2 - 1) c1 = H2 - 1;
+    const int p = c0 * W2;
+    const int q = c1 * W2;
+    for (int e = 0; e < W2; e++) {
+      TR[e] = 3 * RH[p + e] + RH[q + e];
+      TG[e] = 3 * GH[p + e] + GH[q + e];
+      TB[e] = 3 * BH[p + e] + BH[q + e];
+    }
+    int o = y * W;
+    for (int e = 0; e < W2; e++, o += 2) {
+      const int el = e > 0 ? e - 1 : 0;
+      const int er = e < W2 - 1 ? e + 1 : W2 - 1;
+      const int32_t r3 = 3 * TR[e];
+      const int32_t g3 = 3 * TG[e];
+      const int32_t b3 = 3 * TB[e];
+      RB[o] = (int16_t)((r3 + TR[el]) >> 4);
+      GB[o] = (int16_t)((g3 + TG[el]) >> 4);
+      BB[o] = (int16_t)((b3 + TB[el]) >> 4);
+      RB[o + 1] = (int16_t)((r3 + TR[er]) >> 4);
+      GB[o + 1] = (int16_t)((g3 + TG[er]) >> 4);
+      BB[o + 1] = (int16_t)((b3 + TB[er]) >> 4);
     }
   }
 }
@@ -405,21 +475,6 @@ void draw() {
   const int32_t smax = k1 <= 0 ? 1792 + ((k1 * 1664) >> 12) : 1792 + ((k1 * 2304) >> 12);
   const int32_t cnt8 = 768 + ((k2V * 576) >> 12);
   const int32_t f = (k4V + 4096) >> 1;
-  const int32_t hr = hzr >> 8;
-  const int32_t hg = hzg >> 8;
-  const int32_t hb = hzb >> 8;
-  for (int y = 0; y < H; y++) {
-    const int32_t g = GRAD[y];
-    const int32_t r = (hr * g) >> 8;
-    const int32_t gg = (hg * g) >> 8;
-    const int32_t b = (hb * g) >> 8;
-    const int o = y * W;
-    for (int x = 0; x < W; x++) {
-      RB[o + x] = r;
-      GB[o + x] = gg;
-      BB[o + x] = b;
-    }
-  }
   for (int i = 0; i < NMAX; i++) {
     int j = i;
     while (j > 0 && sz[ord[j - 1]] < sz[i]) {
@@ -428,6 +483,8 @@ void draw() {
     }
     ord[j] = i;
   }
+  // 0 before anything is laid, 1 while the far shapes go on the half buffers, 2 once they are lifted
+  int ph = 0;
   for (int n = 0; n < NMAX; n++) {
     const int i = ord[n];
     int32_t w8 = cnt8 - (i << 8);
@@ -458,7 +515,15 @@ void draw() {
     const int32_t gain = 256 + ((gq * 154) >> 8);
     int32_t om = 256 - ((z * 5) >> 10);
     if (om < 0) om = 0;
-    layer(sx4, sy4, r8, ri8, l8, s8, sang[i], cr, cg, cb, (w8 * gain) >> 8, om);
+    const int lo = ph != 2 && s8 >= 768 ? 1 : 0;
+    if (ph == 0) {
+      ground(lo);
+      ph = lo ? 1 : 2;
+    } else if (ph == 1 && !lo) {
+      lift();
+      ph = 2;
+    }
+    layer(sx4, sy4, r8, ri8, l8, s8, sang[i], cr, cg, cb, (w8 * gain) >> 8, om, lo);
     if (cc) {
       const int32_t k = (cc * 3) >> 2;
       int32_t po, pi;
@@ -474,10 +539,12 @@ void draw() {
         const int32_t pr = clampI(cr + ((cr * cc) >> 14), 0, 255);
         const int32_t pg = clampI(cg + ((cg * cc) >> 14), 0, 255);
         const int32_t pb = clampI(cb + ((cb * cc) >> 14), 0, 255);
-        layer(sx4, sy4, po, pi, l8, SIG0, sang[i], pr, pg, pb, w8, 256);
+        layer(sx4, sy4, po, pi, l8, SIG0, sang[i], pr, pg, pb, w8, 256, 0);
       }
     }
   }
+  if (ph == 0) ground(0);
+  else if (ph == 1) lift();
   for (int y = 0, o = 0; y < H; y++)
     for (int x = 0; x < W; x++, o++) {
       const int32_t r = RB[o];
