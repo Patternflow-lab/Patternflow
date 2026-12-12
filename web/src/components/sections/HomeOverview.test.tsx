@@ -517,37 +517,44 @@ describe('HomeOverview', () => {
     expect(css).toMatch(/\.wrap\s*\{[^}]*container-type: inline-size/);
   });
 
-  it('stands the builders’ posts one under another, the words running on under the photo in a narrow column', () => {
+  it('lays each builder’s post out as Instagram does: who and where, the build, then their words', () => {
     // 12 December 2026: three columns of 176px at 1440, SimonePDA's words
     // 16 lines and saladman's 5 under one row of photos. Then a row that
     // moved sideways under 440px: on a 390px phone one post showed, the
     // next ran off the screen's edge cut mid-word, and the third was out of
-    // sight. Then the words held to the 193px beside the photo, and
-    // SimonePDA's ended 179px under it.
+    // sight. Then a photo of 129 by 172px floated in two fifths of a 390px
+    // phone's column, with the words beside it and then under it, an L of
+    // type: SimonePDA's ran seven lines beside the photo and four under.
     const css = moduleCss('HomeOverview.module.css');
     expect(css).not.toMatch(/grid-auto-flow: column/);
     expect(css).not.toMatch(/overflow-x: auto/);
     expect(css).not.toMatch(/scroll-snap/);
-    // Under 440px the photo floats in two fifths of the column, and the
-    // words go on across the column once they pass it.
-    expect(css).toMatch(/\.post\s*\{[^}]*display: flow-root;/);
+    expect(css).not.toMatch(/float:/);
+    render(<HomeOverview />);
+    const posts = [...section('About Patternflow').querySelectorAll('figure')];
+    expect(posts).toHaveLength(3);
+    for (const post of posts) {
+      // The name and the place over the photo, as a post's header, and the
+      // words under it.
+      expect([...post.children].map((k) => k.tagName)).toEqual(['FIGCAPTION', 'A', 'BLOCKQUOTE']);
+      expect(post.children[0].textContent).toMatch(/Built in /);
+    }
+    // One column under 440px: the header, the photo, the words. The photo
+    // is 4 by 5, Instagram's portrait post, and on a phone it runs from one
+    // edge of the screen to the other, as the wall over it does.
+    expect(css).toMatch(/\.post\s*\{[^}]*grid-template-areas: 'meta' 'photo' 'text';/);
+    expect(css).toMatch(/\.postPhoto\s*\{[^}]*aspect-ratio: 4 \/ 5;/);
     expect(css).toMatch(
-      /\.postPhoto\s*\{[^}]*float: left;[^}]*width: calc\(\(100% - var\(--pf-home-head\)\) \* 2 \/ 5\);[^}]*margin: 0 var\(--pf-home-head\) var\(--pf-home-tight\) 0;/,
+      /@media \(max-width: 599px\)\s*\{\s*\.photoWall\s*\{\s*margin: 0 -24px;\s*\}\s*\.postPhoto\s*\{\s*margin: 0 -24px;\s*\}/,
     );
-    // The float's 10px under the photo is in the post's height, so the words
-    // take 10px under them too and the post gives the 10px back: it ends
-    // where its photo or its words end, whichever is lower.
-    expect(css).toMatch(/\.post\s*\{[^}]*margin: 0 0 calc\(-1 \* var\(--pf-home-tight\)\);/);
-    expect(css).toMatch(/\.postCaption\s*\{[^}]*padding-bottom: var\(--pf-home-tight\);/);
-    // From 440px the words stand beside a photo a third of the column.
+    // From 440px the photo takes half the column, and the header and the
+    // words stand beside it. It was a third, 184px at 1440.
     const wide = containerRule(css, '.post {')!;
     expect(wide.min).toBe(440);
     expect(wide.body).toMatch(
-      /\.post\s*\{[^}]*margin: 0;[^}]*grid-template-columns: minmax\(0, 1fr\) minmax\(0, 2fr\);/,
+      /\.post\s*\{[^}]*grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1fr\);[^}]*grid-template-areas: 'photo meta' 'photo text';/,
     );
-    expect(wide.body).toMatch(/\.postPhoto\s*\{[^}]*float: none;[^}]*margin: 0;/);
-    expect(wide.body).toMatch(/\.postCaption\s*\{\s*padding-bottom: 0;/);
-    expect(css).not.toMatch(/@container \(min-width: 520px\)/);
+    expect(wide.body).toMatch(/\.postPhoto\s*\{\s*margin: 0;/);
   });
 
   it('starts every step on the column’s left edge, with no name of its own beside it', () => {

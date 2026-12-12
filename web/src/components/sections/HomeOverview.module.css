@@ -176,9 +176,14 @@
 /* On a phone the wall runs from one edge of the screen to the other, past
    the 24px gutter, as a profile's grid does on Instagram: a photo is 128px
    at 390 and not 112, and 118px at 360. Its kicker and caption keep the
-   column. The posts further down run to the right edge the same way. */
+   column. The photos of the builders' posts further down run edge to edge
+   the same way, and their names and words keep the column. */
 @media (max-width: 599px) {
   .photoWall {
+    margin: 0 -24px;
+  }
+
+  .postPhoto {
     margin: 0 -24px;
   }
 }
@@ -229,89 +234,67 @@
 
 /* ── Builder voices ── */
 
-/* Three posts: a photo of the build, 3 by 4 as all three were taken, and
-   beside it the builder's name, where they built it, and their words with
-   no quotation marks round them. The photo is the link to the build's pin.
-   The posts stand one under another at every width, and nothing moves.
-   The words are the photo's caption, so they are the small size.
+/* Each of the maker's blocks has a builder's post under it, laid out as a
+   post is on Instagram, where most people who open this page come from:
+   the builder's name and where they built it, the build, then their words
+   with no quotation marks round them. The photo is 4 by 5, Instagram's
+   portrait post (all three were taken 3 by 4), and it links to the build's
+   pin. The words are the small size, as a post's caption is.
 
    In a column under 440px (a phone, a desktop window under about 1180px)
-   the photo is two fifths of the column, 129px on a 390px phone, and the
-   words start beside it. The posts stood in a row that moved
-   sideways there, 267px wide on a 390px phone: one builder's words showed,
-   the next post's ran off the screen's edge cut mid-word on seven lines
-   ("in a world w", "San Francisc"), and the third was out of sight. The
-   section is 987px where the row was 766. Full-width photos stacked would
-   have made it over 1,400px.
+   the three stand one under another. On a phone the photo runs from one
+   edge of the screen to the other, as the film and the wall do (below):
+   390 by 488px at 390. It was 129 by 172px, two fifths of the column, with
+   the words beside it and then under it, an L of type round a photo the
+   size of one of the wall's: SimonePDA's words ran seven lines beside it
+   and four under. Those three are the page's best photos of a lit panel
+   and of a case someone made, and they stood smaller than any picture over
+   them. The section is 2,8xx px on a 390px phone, where it was 1,512.
 
-   There the words go on under the photo once they pass it, across the
-   whole column, as a caption runs under a picture in a magazine. Held to
-   the 193px beside a 129px photo on a 390px phone, SimonePDA's words ran
-   14 lines and ended 179px under the photo, with a 129 by 179px hole
-   under it; jof's ended 93px under his. Under the photo they take 342px,
-   and the two posts are 65 and 21px shorter. The photo stays two fifths
-   of the column, as wide as a photo of the wall over it.
+   From 440px (a tablet's 560px column, a 1440px window's 577px) the words
+   stand beside the photo, and the photo takes half the column: 276 by
+   346px at 1440, where it was a third, 184 by 246. The longest words,
+   SimonePDA's, end above its foot.
 
-   From 440px (a tablet's 560px column, a 1440px window's 577px) the photo
-   is a third of the column. Side by side in three columns of 176px at
-   1440, SimonePDA's words ran 16 lines and saladman's 5 under the same row
-   of photos; beside a 184px photo they run 8 lines and 3, and none of them
-   reaches the photo's foot.
-
-   Each post stands under one of the maker's blocks, --pf-home-item under
-   its words, the room between two items of a section. The next block's
-   title is a section's room under the post, so a post reads with the block
-   it follows and not the one after. */
+   Each post stands --pf-home-item under its block's words, the room
+   between two items of a section. The next block's title is a section's
+   room under the post, so a post reads with the block it follows and not
+   the one after. */
 .blockBody + .post {
   margin-top: var(--pf-home-item);
 }
 
-/* The words keep --pf-home-tight clear of the photo's foot. A float's
-   margin counts in its post's height, so a post whose words end beside the
-   photo (saladman's on a 390px phone) stood 10px taller than its photo,
-   58px over the next rule and not 48. The words take the same 10px under
-   them, and the post gives it back, so it ends where its photo or its
-   words end. */
 .post {
-  margin: 0 0 calc(-1 * var(--pf-home-tight));
   min-width: 0;
-  display: flow-root;
-}
-
-.postPhoto {
-  position: relative;
-  display: block;
-  float: left;
-  width: calc((100% - var(--pf-home-head)) * 2 / 5);
-  margin: 0 var(--pf-home-head) var(--pf-home-tight) 0;
-  aspect-ratio: 3 / 4;
-  overflow: hidden;
-  background: var(--cream-2);
-}
-
-.postCaption {
-  padding-bottom: var(--pf-home-tight);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: 'meta' 'photo' 'text';
+  row-gap: var(--pf-home-tight);
   font-size: var(--pf-home-small);
   line-height: 1.55;
 }
 
+.postPhoto {
+  grid-area: photo;
+  position: relative;
+  display: block;
+  aspect-ratio: 4 / 5;
+  overflow: hidden;
+  background: var(--cream-2);
+}
+
 @container (min-width: 440px) {
   .post {
-    margin: 0;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    grid-template-areas: 'photo meta' 'photo text';
     column-gap: var(--pf-home-head);
+    row-gap: 4px;
     align-items: start;
   }
 
   .postPhoto {
-    float: none;
-    width: auto;
     margin: 0;
-  }
-
-  .postCaption {
-    padding-bottom: 0;
   }
 }
 
@@ -323,7 +306,7 @@
    took one line in a phone's 267px post and two in a 176px one at 1440, so
    the three captions under one row of photos began at two heights. */
 .postMeta {
-  margin: 0 0 4px;
+  grid-area: meta;
 }
 
 .postName {
@@ -339,6 +322,7 @@
 }
 
 .postText {
+  grid-area: text;
   margin: 0;
   color: var(--ink);
   text-wrap: pretty;
