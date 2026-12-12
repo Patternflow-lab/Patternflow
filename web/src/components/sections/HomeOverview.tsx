@@ -1,12 +1,14 @@
 'use client';
 
-import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
+import { useSyncExternalStore, type ReactNode } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { communityHref } from '@/lib/community/apiBase';
 import { CROWD_SUPPLY_URL } from '@/lib/crowdSupply';
 import { captureEvent } from '@/lib/posthogEvents';
-import { builds, orderedBuilds } from './InsideGlobe/builds';
+import { builds, countCountries, countryOf } from './InsideGlobe/builds';
+import HomeLoop from './HomeLoop';
+import TabLink from './TabLink';
 import styles from './HomeOverview.module.css';
 
 interface PosterBlock {
@@ -30,8 +32,14 @@ interface PressItem {
   name: string;
   href: string;
   logo: string;
-  shape: 'wide' | 'square';
+  // The file's own width and height, for its shape.
+  size: [number, number];
   invertToInk?: boolean;
+}
+
+interface Question {
+  q: string;
+  a: ReactNode;
 }
 
 const SHOT_COUNT = 12;
@@ -55,18 +63,12 @@ const POSTER_BLOCKS: PosterBlock[] = [
 ];
 
 // Only builds made by other people — never exhibitions, sales, or Seunghun's own units.
-const COMMUNITY_BUILDS_ORDERED = orderedBuilds.filter(
-  (b) => b.category === 'builds' && b.maker !== 'Seunghun LEE' && b.images && b.images.length > 0,
-);
 const COMMUNITY_BUILDS = builds.filter(
   (b) => b.category === 'builds' && b.maker !== 'Seunghun LEE' && b.images && b.images.length > 0,
 );
-
-const INITIAL_SHOTS: BuildShot[] = COMMUNITY_BUILDS_ORDERED.slice(0, SHOT_COUNT).map((b) => ({
-  slug: b.slug,
-  src: b.images![0].src,
-  alt: b.images![0].alt,
-}));
+// Counted from the same list the wall draws from, so the line over it moves
+// when a pin is added: 11 countries on 12 December 2026.
+const COMMUNITY_COUNTRIES = countCountries(COMMUNITY_BUILDS);
 
 function pickRandomShots(count: number): BuildShot[] {
   const pool = [...COMMUNITY_BUILDS];
@@ -81,7 +83,24 @@ function pickRandomShots(count: number): BuildShot[] {
   });
 }
 
+// The wall is twelve builds picked at random, once per page load. The server
+// cannot pick for the browser without the two disagreeing, and it used to send
+// the twelve newest, which the browser swapped for its own twelve as soon as
+// it woke: a wall that changed under the reader's eye. Now the server sends
+// twelve empty tiles and the browser fills them once. The pick is kept for the
+// life of the page, so leaving the front and coming back shows the same wall.
+let pickedShots: BuildShot[] | null = null;
+const noSubscription = () => () => {};
+const clientShots = () => (pickedShots ??= pickRandomShots(SHOT_COUNT));
+const serverShots = () => null;
+
 const BUILDER_QUOTES: BuilderQuote[] = [
+  {
+    slug: 'saladman-uk',
+    quote:
+      'Patternflow is such a crazy, cool and unique thing I had to build one for me and my kids to jam with. This is the start of a beautiful journey',
+    author: 'saladman',
+  },
   {
     slug: 'jof-patternflood-usa',
     quote:
@@ -94,99 +113,201 @@ const BUILDER_QUOTES: BuilderQuote[] = [
       'This one stands out because it is both huge and interactive. Generative Art using AI to code is another cool recent development and this design is made explicitly to include patterns designed and coded using even simple chatbots. Last but not least important is fully Open Sourced and very well documented, that is the true meaning of open sourcing a project.',
     author: 'SimonePDA',
   },
-  {
-    slug: 'saladman-uk',
-    quote:
-      'Patternflow is such a crazy, cool and unique thing I had to build one for me and my kids to jam with. This is the start of a beautiful journey',
-    author: 'saladman',
-  },
 ];
+
+// Where each speaker's build is, from its pin.
+function quoteCountry(slug: string): string | null {
+  const build = builds.find((b) => b.slug === slug);
+  return build ? countryOf(build) : null;
+}
 
 const PRESS: PressItem[] = [
   {
     name: 'CreativeApplications.Net',
     href: 'https://www.creativeapplications.net/news/patternflow-an-open-source-led-synthesizer-reinterpreting-participation-tv/',
     logo: '/press/can.png',
-    shape: 'square',
+    size: [246, 240],
   },
   {
     name: 'Mixmag Asia',
     href: 'https://mixmag.asia/read/patternflow-open-source-led-synthesizer-seunghun-lee-community-made-tech/',
     logo: '/press/mixmag.svg',
-    shape: 'wide',
+    size: [160, 35],
     invertToInk: true,
   },
   {
     name: 'Yanko Design',
     href: 'https://www.instagram.com/p/DYUYZzxMBa6/',
     logo: '/press/yanko.png',
-    shape: 'wide',
+    size: [465, 180],
   },
   {
     name: 'Synthtopia',
     href: 'https://www.synthtopia.com/content/2026/08/30/patternflow-is-an-open-source-light-synthesizer-music-controller/',
     logo: '/press/synthtopia.png',
-    shape: 'square',
+    size: [240, 240],
   },
   {
     name: 'Hackster.io',
     href: 'https://www.hackster.io/news/you-ll-want-this-led-pattern-generator-on-your-desk-007c411e74e4',
     logo: '/press/hackster.png',
-    shape: 'square',
+    size: [240, 240],
   },
   {
     name: 'DigiKey',
     href: 'https://www.youtube.com/watch?v=3Y-rTNgBq6w&t=18s',
     logo: '/press/digikey.svg',
-    shape: 'wide',
+    size: [1986, 555],
   },
   {
     name: 'AMAZONA.de',
     href: 'https://www.amazona.de/engmung-patternflow-visualisierungs-synthesizer/',
     logo: '/press/amazona.svg',
-    shape: 'wide',
+    size: [728.5, 128.1],
   },
   {
     name: 'How-To Geek',
     href: 'https://www.howtogeek.com/beautiful-esp32-projects-to-make-this-weekend-jul-3-5/',
     logo: '/press/howtogeek.png',
-    shape: 'square',
+    size: [207, 173],
   },
 ];
 
-function openHomeRoute(event: MouseEvent<HTMLAnchorElement>, href: string) {
-  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-  event.preventDefault();
-  window.history.pushState(null, '', href);
-  window.dispatchEvent(new PopStateEvent('popstate'));
+// One weight for eight logos of every shape. A logo's height falls as it
+// widens, by the 0.4th power of its width over its height: a square one is
+// 36px, Yanko's 2.6:1 is 25px, AMAZONA's 5.7:1 is 18px and 102px wide. At
+// one height the wide ones were four times the square ones' ink; at one area
+// they were slivers.
+const PRESS_SQUARE = 36;
+function pressSize([w, h]: [number, number]): { width: number; height: number } {
+  const ratio = w / h;
+  const height = Math.round(PRESS_SQUARE * ratio ** -0.4);
+  return { width: Math.round(height * ratio), height };
 }
 
-function TabLink({
-  href,
-  children,
-  className,
-}: {
-  href: string;
-  children: ReactNode;
-  className?: string;
-}) {
-  return (
-    <a href={href} className={className} onClick={(e) => openHomeRoute(e, href)}>
-      {children}
-    </a>
-  );
-}
+const githubClick = () =>
+  captureEvent('github_cta_clicked', { surface: 'home_faq', destination: 'github_repository' });
+
+const away = { target: '_blank', rel: 'noopener noreferrer' } as const;
+
+// The questions someone from Instagram asks first, in that order: can I have
+// one, can I make one if I have never built anything, how, then patterns,
+// sound and where to ask. Every answer says what the site already says, and
+// links only where the site already links.
+const QUESTIONS: Question[] = [
+  {
+    q: 'Can I buy one?',
+    a: (
+      <>
+        <p>
+          Patternflow was crowdfunded on{' '}
+          <a
+            href={CROWD_SUPPLY_URL}
+            {...away}
+            onClick={() =>
+              captureEvent('crowd_supply_clicked', {
+                surface: 'home_faq',
+                destination: 'crowd_supply',
+                via: 'faq',
+              })
+            }
+          >
+            Crowd Supply
+          </a>
+          , where it raised about $23,000. Have a look there if you are interested.
+        </p>
+        <p>
+          We still recommend building your own. It is quicker and cheaper that way, and more fun.
+        </p>
+      </>
+    ),
+  },
+  {
+    q: 'Can I build one if I am a beginner?',
+    a: (
+      <p>
+        Yes. You buy the parts and print the case, then solder the board yourself. Every joint is
+        through-hole and the board was stripped down on purpose, so it makes a good first hardware
+        project. Several people started that way, and said it was fun.
+      </p>
+    ),
+  },
+  {
+    q: 'How do I build one?',
+    a: (
+      <>
+        <p>
+          Everything is on{' '}
+          <a href="https://github.com/engmung/Patternflow" {...away} onClick={githubClick}>
+            GitHub
+          </a>
+          , build guide included. The <Link href="/guide/build">Guide</Link> on this site walks
+          through the same build on a 3D Patternflow you can turn, and its simulation shows you the
+          device before you start. Expect about $100–&#8288;200 in parts and an hour or so of soldering.
+        </p>
+        <p>
+          Cases other people designed, each with its files, are in the{' '}
+          <TabLink href="/build">Build tab</TabLink>.
+        </p>
+      </>
+    ),
+  },
+  {
+    q: 'Where do I make patterns?',
+    a: (
+      <>
+        <p>
+          In <Link href="/pattern-lab">Pattern Lab</Link>. It helps you make a pattern with AI, so
+          you do not need to write code. Publish it to <a href={communityHref()}>Community</a>{' '}
+          and any Patternflow in the world can play it.
+        </p>
+        <p>
+          You can turn the knobs before you have a device. The{' '}
+          <TabLink href="/pattern">Pattern tab</TabLink> is a virtual Patternflow in your browser,
+          with no account and no install.
+        </p>
+      </>
+    ),
+  },
+  {
+    q: 'Does it work with sound or MIDI?',
+    a: (
+      <p>
+        The default firmware keeps the device lean so it holds as many patterns as possible. From{' '}
+        <Link href="/editions">Editions</Link>, you can switch in one click to Audio (on-board
+        microphone, browser audio, MIDI over Wi-Fi, OSC) or Performance (MQTT, cue lists, weather,
+        clock). You can see each feature running on <Link href="/features">Features</Link>.
+      </p>
+    ),
+  },
+  {
+    q: 'What if I get stuck?',
+    a: (
+      <p>
+        Ask in whatever way suits you. Join the{' '}
+        <a href="https://discord.gg/Vr9QtsxeTk" {...away}>
+          Discord
+        </a>{' '}
+        and ask there, open an issue on{' '}
+        <a href="https://github.com/engmung/Patternflow/issues" {...away} onClick={githubClick}>
+          GitHub
+        </a>
+        , or send a DM on{' '}
+        <a href="https://www.instagram.com/patternflow.work/" {...away}>
+          Instagram
+        </a>
+        . Each step of the <Link href="/guide">Guide</Link> also has a &ldquo;Stuck here?&rdquo; link.
+      </p>
+    ),
+  },
+];
 
 export default function HomeOverview() {
-  const [shots, setShots] = useState<BuildShot[]>(INITIAL_SHOTS);
-
-  useEffect(() => {
-    setShots(pickRandomShots(SHOT_COUNT));
-  }, []);
+  const shots = useSyncExternalStore(noSubscription, clientShots, serverShots);
 
   return (
     <div className={styles.wrap}>
-      {/* Poster text — plain prose, no inline clutter */}
+      {/* The three blocks are the maker's own words. Plain prose, no links. */}
       <section className={styles.poster} aria-label="About Patternflow">
         <div className={styles.blocks}>
           {POSTER_BLOCKS.map((item) => (
@@ -198,27 +319,36 @@ export default function HomeOverview() {
         </div>
       </section>
 
-      {/* Dense random photo wall from other people's builds */}
+      <HomeLoop />
+
+      {/* Twelve of other people's builds */}
       <section className={styles.section} aria-label="Community builds">
+        <div className={styles.sectionHead}>
+          <span className={styles.kicker}>Built by hand in {COMMUNITY_COUNTRIES} countries</span>
+        </div>
         <div className={styles.photoWall}>
-          {shots.map((shot) => (
-            <TabLink key={shot.slug} href={`/inside/${shot.slug}`} className={styles.photoTile}>
-              <Image
-                src={shot.src}
-                alt={shot.alt}
-                fill
-                sizes="(max-width: 900px) 33vw, 180px"
-                className={styles.photoImg}
-              />
-            </TabLink>
-          ))}
+          {shots
+            ? shots.map((shot) => (
+                <TabLink key={shot.slug} href={`/inside/${shot.slug}`} className={styles.photoTile}>
+                  <Image
+                    src={shot.src}
+                    alt={shot.alt}
+                    fill
+                    sizes="(max-width: 900px) 33vw, 150px"
+                    className={styles.photoImg}
+                  />
+                </TabLink>
+              ))
+            : Array.from({ length: SHOT_COUNT }, (_, i) => (
+                <span key={i} className={styles.photoTile} aria-hidden="true" />
+              ))}
         </div>
         <p className={styles.photoNote}>
-          Select any photo for the story behind it, or explore the globe on the left and the{' '}
+          Select a photo for the story behind it. Every build is on the map in the{' '}
           <TabLink href="/inside" className={styles.inlineLink}>
             Inside tab
-          </TabLink>{' '}
-          for every build.
+          </TabLink>
+          .
         </p>
       </section>
 
@@ -229,169 +359,71 @@ export default function HomeOverview() {
         </div>
 
         <div className={styles.quotes}>
-          {BUILDER_QUOTES.map((item) => (
-            <figure key={item.slug} className={styles.quoteItem}>
-              <blockquote className={styles.quoteText}>
-                &ldquo;{item.quote}&rdquo;
-              </blockquote>
-              <figcaption className={styles.quoteMeta}>
-                <TabLink href={`/inside/${item.slug}`} className={styles.quoteAuthor}>
-                  {item.author}
-                </TabLink>
-              </figcaption>
-            </figure>
-          ))}
+          {BUILDER_QUOTES.map((item) => {
+            const country = quoteCountry(item.slug);
+            return (
+              <figure key={item.slug} className={styles.quoteItem}>
+                <blockquote className={styles.quoteText}>&ldquo;{item.quote}&rdquo;</blockquote>
+                <figcaption className={styles.quoteMeta}>
+                  <TabLink href={`/inside/${item.slug}`} className={styles.quoteAuthor}>
+                    {item.author}
+                  </TabLink>
+                  {country && <span className={styles.quotePlace}>{country}</span>}
+                </figcaption>
+              </figure>
+            );
+          })}
         </div>
       </section>
 
       {/* Practical Q&A — holds the links and routes out of the poster prose */}
-      <section className={styles.section} aria-label="Questions">
+      <section className={`${styles.section} ${styles.listSection}`} aria-label="Questions">
         <div className={styles.sectionHead}>
           <span className={styles.kicker}>Questions</span>
         </div>
 
         <div className={styles.faqList}>
-          <details className={styles.faqItem}>
-            <summary className={styles.faqQ}>
-              <span>How do I build one?</span>
-              <span className={styles.faqPlus} aria-hidden="true" />
-            </summary>
-            <div className={styles.faqA}>
-              <p>
-                The official v3.9 build is walked through step by step in 3D on the{' '}
-                <Link href="/guide/build">Guide</Link>, with all source files on{' '}
-                <a
-                  href="https://github.com/engmung/Patternflow"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={() =>
-                    captureEvent('github_cta_clicked', {
-                      surface: 'home_faq',
-                      destination: 'github_repository',
-                    })
-                  }
-                >
-                  GitHub
-                </a>
-                . Expect about $100–200 in parts and roughly an hour of through-hole soldering and
-                assembly.
-              </p>
-              <p>
-                Other versions built by community makers (horizontal desktop, laser-cut acrylic,
-                split printed, and the four-panel Patternflood) live in the{' '}
-                <TabLink href="/build">Build tab</TabLink>. Each links to the files and build guide
-                its author published on GitHub.
-              </p>
-            </div>
-          </details>
-
-          <details className={styles.faqItem}>
-            <summary className={styles.faqQ}>
-              <span>Can I try it without building the hardware?</span>
-              <span className={styles.faqPlus} aria-hidden="true" />
-            </summary>
-            <div className={styles.faqA}>
-              <p>
-                Yes. Open the <TabLink href="/pattern">Pattern tab</TabLink> to turn the four knobs
-                on a virtual Patternflow in your browser, with no account and no install.
-              </p>
-              <p>
-                When you want to make your own, open <Link href="/pattern-lab">Pattern Lab</Link>{' '}
-                to build patterns with AI and publish them to{' '}
-                <a href={communityHref()}>Community</a>, where any Patternflow in the world can
-                play them.
-              </p>
-            </div>
-          </details>
-
-          <details className={styles.faqItem}>
-            <summary className={styles.faqQ}>
-              <span>Can I buy one already built?</span>
-              <span className={styles.faqPlus} aria-hidden="true" />
-            </summary>
-            <div className={styles.faqA}>
-              <p>
-                Assembled units were funded on{' '}
-                <a
-                  href={CROWD_SUPPLY_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={() =>
-                    captureEvent('crowd_supply_clicked', {
-                      surface: 'home_faq',
-                      destination: 'crowd_supply',
-                      via: 'faq',
-                    })
-                  }
-                >
-                  Crowd Supply
-                </a>
-                . Check that page for availability, or <Link href="/contact">get in touch</Link>{' '}
-                for exhibitions, workshops, or custom work.
-              </p>
-            </div>
-          </details>
-
-          <details className={styles.faqItem}>
-            <summary className={styles.faqQ}>
-              <span>Does it work with sound, MIDI, or other gear?</span>
-              <span className={styles.faqPlus} aria-hidden="true" />
-            </summary>
-            <div className={styles.faqA}>
-              <p>
-                The default firmware keeps the device lean so it holds as many patterns as possible.
-                From <Link href="/editions">Editions</Link>, you can switch in one click to Audio
-                (on-board microphone, browser audio, MIDI over Wi-Fi, OSC) or Performance (MQTT,
-                cue lists, weather, clock). You can see each feature running on{' '}
-                <Link href="/features">Features</Link>.
-              </p>
-            </div>
-          </details>
-
-          <details className={styles.faqItem}>
-            <summary className={styles.faqQ}>
-              <span>Exhibitions, workshops, or collaborations?</span>
-              <span className={styles.faqPlus} aria-hidden="true" />
-            </summary>
-            <div className={styles.faqA}>
-              <p>
-                Write through <Link href="/contact">Contact</Link> for exhibitions, installations,
-                and workshops. For day-to-day build help and sharing patterns, join the{' '}
-                <a href="https://discord.gg/Vr9QtsxeTk" target="_blank" rel="noopener noreferrer">
-                  Discord
-                </a>
-                .
-              </p>
-            </div>
-          </details>
+          {QUESTIONS.map((item) => (
+            <details key={item.q} className={styles.faqItem}>
+              <summary className={styles.faqQ}>
+                <span>{item.q}</span>
+                <span className={styles.faqPlus} aria-hidden="true" />
+              </summary>
+              <div className={styles.faqA}>{item.a}</div>
+            </details>
+          ))}
         </div>
       </section>
 
-      {/* In the Press — clean logo grid */}
-      <section className={styles.press} aria-label="In the Press">
+      {/* In the Press — one row of logos at one weight */}
+      <section className={styles.section} aria-label="In the Press">
         <div className={styles.sectionHead}>
           <span className={styles.kicker}>In the Press</span>
         </div>
         <div className={styles.pressGrid}>
-          {PRESS.map((item) => (
-            <a
-              key={item.name}
-              href={item.href}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={styles.pressCell}
-              aria-label={item.name}
-              title={item.name}
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element -- small static SVG/PNG press logos sized cleanly by height */}
-              <img
-                src={item.logo}
-                alt={item.name}
-                loading="lazy"
-                className={`${styles.pressLogo} ${item.shape === 'square' ? styles.pressLogoSq : ''} ${item.invertToInk ? styles.pressLogoInk : ''}`}
-              />
-            </a>
-          ))}
+          {PRESS.map((item) => {
+            const { width, height } = pressSize(item.size);
+            return (
+              <a
+                key={item.name}
+                href={item.href}
+                {...away}
+                className={styles.pressCell}
+                aria-label={item.name}
+                title={item.name}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element -- small static SVG/PNG press logos at a size worked out from each one's shape */}
+                <img
+                  src={item.logo}
+                  alt={item.name}
+                  width={width}
+                  height={height}
+                  loading="lazy"
+                  className={`${styles.pressLogo} ${item.invertToInk ? styles.pressLogoInk : ''}`}
+                />
+              </a>
+            );
+          })}
         </div>
       </section>
     </div>

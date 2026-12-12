@@ -1,0 +1,111 @@
+/* Rows on one rule each, the way the questions below sit: a rule over the
+   list and one between rows, none under the last, since the next section's
+   rule is right there. The step's name hangs in its own column on a
+   desktop, so the column reads build, play, make, share. */
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--rule);
+}
+
+.item + .item {
+  border-top: 1px solid var(--rule);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) 16px;
+  column-gap: 20px;
+  row-gap: 6px;
+  align-items: baseline;
+  padding: var(--pf-home-row) 0;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.row:hover {
+  text-decoration: none;
+}
+
+.row:hover .title {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+}
+
+.row:focus-visible {
+  outline: 2px solid var(--pf-led);
+  outline-offset: 2px;
+}
+
+.step {
+  grid-column: 1;
+  grid-row: 1;
+  font-family: var(--mono);
+  font-size: var(--pf-fs-mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+
+.title {
+  grid-column: 2;
+  grid-row: 1;
+  font-family: var(--pretendard);
+  font-size: var(--pf-home-lead);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.012em;
+}
+
+.body {
+  grid-column: 2;
+  grid-row: 2;
+  font-size: var(--pf-home-body);
+  line-height: 1.55;
+  color: var(--ink-muted);
+  text-wrap: pretty;
+}
+
+.arrow {
+  grid-column: 3;
+  grid-row: 1;
+  align-self: center;
+  color: var(--ink-muted);
+}
+
+.row:hover .arrow {
+  color: var(--ink);
+}
+
+/* On a phone the step's name would stand over a title that says it again
+   ("Build" over "Build one"), so the title leads alone. The order of the
+   rows still runs build, play, make, share. */
+@media (max-width: 900px) {
+  .row {
+    grid-template-columns: minmax(0, 1fr) 16px;
+    column-gap: 16px;
+    row-gap: 4px;
+  }
+
+  .step {
+    display: none;
+  }
+
+  .title {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .body {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .arrow {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}
