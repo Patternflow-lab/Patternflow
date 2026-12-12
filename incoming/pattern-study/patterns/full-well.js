@@ -40,7 +40,7 @@ const NPAL = 8;
 // how bright a lamp is: a few bright ones and many faint
 const LEVELS = [3, 4, 5, 6, 8, 10, 12, 15, 19, 24, 30, 40, 52, 70, 100, 150];
 // light a lamp gives at nine places on Well, Q10: four times as much at -1 and a quarter at 1
-const GAIN = [2400, 1700, 1200, 850, 600, 424, 300, 212, 150];
+const GAIN = [1500, 1200, 960, 760, 600, 424, 300, 212, 150];
 // the share of an overfull well's excess that goes along its column, out of 256, at nine places on Spill
 const VERT = [256, 255, 253, 250, 245, 200, 128, 60, 0];
 // the chance of a stray hit a step, out of 65536, at nine places on Rays
