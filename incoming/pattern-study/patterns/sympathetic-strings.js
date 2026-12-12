@@ -157,7 +157,8 @@ function newState() {
     rl: new Int32Array(NS), // free length, sixteenths of an LED
     ri: new Int32Array(NS), // its place on the scale
     th: new Int32Array(NS), // where on Tuning it takes that place
-    yr: new Int32Array(NS), // how far down the panel it hangs, 65536ths of the room left
+    yr: new Int32Array(NS), // how far down the room left it hangs: a phase, 2^24 a turn, so it slides slowly up and down
+    hr: new Int32Array(NS), // and that slide's step
     dp: new Int32Array(NS), // its slow drift out of tune, a phase, 2^24 a turn
     dr: new Int32Array(NS), // and that drift's step
     env: new Int32Array(NS),
@@ -188,9 +189,10 @@ function newString(st, i) {
   st.rl[i] = 288 + rndInt(st, 1697); // 18 to 124 LEDs
   st.ri[i] = rndInt(st, NT);
   st.th[i] = rndInt(st, 7373) - 3687; // spread over Tuning's middle nine tenths
-  st.yr[i] = rndInt(st, 65536);
+  st.yr[i] = rndInt(st, 65536) << 8;
   st.dp[i] = rndInt(st, 65536) << 8;
   st.dr[i] = 2800 + rndInt(st, 4200); // a drift in 100 to 250 s
+  st.hr[i] = 1100 + rndInt(st, 1700); // a slide down and back up in 100 to 250 s
   for (let n = 0; n < NH; n++) {
     st.re[i * NH + n] = 0;
     st.im[i * NH + n] = 0;
@@ -272,6 +274,7 @@ function step(st) {
   }
   for (let i = 0; i < NS; i++) {
     st.dp[i] = (st.dp[i] + st.dr[i]) & 0xffffff;
+    st.yr[i] = (st.yr[i] + st.hr[i]) & 0xffffff;
     if (st.life[i] < 0) {
       st.env[i] -= FADE;
       if (st.env[i] <= 0) {
@@ -400,7 +403,8 @@ function render(st) {
     const xc = (((i * 2 + 1) * sp16) >> 1) >> 4;
     const l16 = st.len[i];
     const L = l16 >> 4;
-    const y0 = 1 + (((125 - L) * st.yr[i]) >> 16);
+    const yq = 32768 + ((sinQ(st.yr[i] >> 8) * 32767) >> 15); // 65536ths of the room left
+    const y0 = 1 + (((125 - L) * yq) >> 16);
     const pcs = PCL[l16];
     for (let n = 0; n < NH; n++) {
       const m = i * NH + n;

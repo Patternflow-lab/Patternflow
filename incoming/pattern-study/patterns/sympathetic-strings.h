@@ -75,7 +75,7 @@ static int16_t AC[257];    // a swinging string's time left of x, middle to rim,
 
 static uint8_t* OUT = nullptr;  // the finished frame
 
-static int32_t rl[NS], ri[NS], th[NS], yr[NS], dp[NS], dr[NS], env[NS], life[NS], len[NS];
+static int32_t rl[NS], ri[NS], th[NS], yr[NS], hr[NS], dp[NS], dr[NS], env[NS], life[NS], len[NS];
 static int32_t re[NM], im[NM], fq[NM], ord[NM];
 static int32_t pluckT = 0, strumT = 0, sdir = 0, sat = 0, sleft = 0, scd = 0, restrT = 0;
 static uint32_t seed = 1;
@@ -187,9 +187,10 @@ static void newString(int i) {
   rl[i] = 288 + rndInt(1697);
   ri[i] = rndInt(NT);
   th[i] = rndInt(7373) - 3687;
-  yr[i] = rndInt(65536);
+  yr[i] = rndInt(65536) << 8;
   dp[i] = rndInt(65536) << 8;
   dr[i] = 2800 + rndInt(4200);
+  hr[i] = 1100 + rndInt(1700);
   for (int n = 0; n < NH; n++) {
     re[i * NH + n] = 0;
     im[i * NH + n] = 0;
@@ -255,6 +256,7 @@ static void step() {
   }
   for (int i = 0; i < NS; i++) {
     dp[i] = (dp[i] + dr[i]) & 0xffffff;
+    yr[i] = (yr[i] + hr[i]) & 0xffffff;
     if (life[i] < 0) {
       env[i] -= FADE;
       if (env[i] <= 0) {
@@ -380,7 +382,8 @@ static void render() {
     const int32_t xc = (((i * 2 + 1) * sp16) >> 1) >> 4;
     const int32_t l16 = len[i];
     const int32_t L = l16 >> 4;
-    const int32_t y0 = 1 + (((125 - L) * yr[i]) >> 16);
+    const int32_t yq = 32768 + ((sinQ(yr[i] >> 8) * 32767) >> 15);  // 65536ths of the room left
+    const int32_t y0 = 1 + (((125 - L) * yq) >> 16);
     const int32_t pcs = PCL[l16];
     for (int n = 0; n < NH; n++) {
       const int m = i * NH + n;
