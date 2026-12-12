@@ -98,6 +98,8 @@ static int32_t gainV = 4096, nTV = 84, mulV = 256, flowV = 246;
 
 // the frame's scratch
 static int32_t DX2[L * W];
+static int32_t ROWS[H];          // each row's sum of the glass's brightest channel, before exposure
+constexpr int32_t LEVEL = 115;   // the mean brightest channel the exposure holds the glass at
 static int32_t DY2[L];
 static int32_t WT[MAXP];
 static int32_t LX[L], LY[L], CR[L], CG[L], CB[L], CM[L];  // CM: the brightest channel
@@ -113,6 +115,7 @@ static uint8_t* GB = nullptr;
 static uint8_t* BB = nullptr;
 static uint32_t fc = 0;     // frames drawn
 static bool full = false;   // the glass has been drawn whole once
+static int32_t exV = 256 << 8;  // the exposure, Q16
 static int32_t MHX[4], MHY[4];  // the half width and half height an outline covers
 
 static int32_t isqrt(uint32_t v) {
@@ -491,6 +494,7 @@ void setup() {
   warm = false;
   fc = 0;
   full = false;
+  exV = 256 << 8;
   newState();
   ready = true;
 }
@@ -524,28 +528,15 @@ void update(float dt, const InputFrame& input) {
   step(us);
 }
 
-void draw() {
-  PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (!QR || !warm) {
-    PFCanvas::present();
-    return;
-  }
-  lamps();
-  for (int i = 0; i < L; i++)
-    for (int x = 0; x < W; x++) {
-      const int32_t dx = x * 16 + 8 - LX[i];
-      DX2[i * W + x] = dx * dx;
-    }
-  // the glass, every fourth row, or all of it the first time
-  const int y0 = full ? (int)(fc & 3) : 0;
-  const int ys = full ? 4 : 1;
-  full = true;
-  fc++;
+// rows y0, y0 + ys, ... of the glass, lit through the exposure
+static void glassRows(int y0, int ys) {
+  const int32_t ex = exV >> 8;
   for (int y = y0; y < H; y += ys) {
     for (int i = 0; i < L; i++) {
       const int32_t dy = y * 16 + 8 - LY[i];
       DY2[i] = dy * dy;
     }
+    int32_t rs = 0;
     for (int x = 0; x < W; x++) {
       int32_t b1 = 1 << 30, b2 = 1 << 30;
       int i1 = 0;
@@ -559,13 +550,61 @@ void draw() {
           b2 = d;
       }
       const int32_t gl = glowOf(b1, b2);
+      rs += (CM[i1] * gl) >> 8;
+      int32_t ge = (gl * ex) >> 8;
+      if (ge > 255) ge = 255;
       const int p = y * W + x;
-      LB[p] = (uint8_t)(gl > 255 ? 255 : gl);
-      QR[p] = (uint8_t)((CR[i1] * gl) >> 8);
-      QG[p] = (uint8_t)((CG[i1] * gl) >> 8);
-      QB[p] = (uint8_t)((CB[i1] * gl) >> 8);
+      LB[p] = (uint8_t)ge;
+      QR[p] = (uint8_t)((CR[i1] * ge) >> 8);
+      QG[p] = (uint8_t)((CG[i1] * ge) >> 8);
+      QB[p] = (uint8_t)((CB[i1] * ge) >> 8);
     }
+    ROWS[y] = rs;
   }
+}
+
+// the exposure follows the glass's mean level over about four seconds, between 0.8 and 1.3, so a
+// window gone deep is lit a little more and one gone bright a little less
+static void expose(bool first) {
+  int32_t t = 0;
+  for (int y = 0; y < H; y++) t += ROWS[y];
+  int32_t m = t >> 13;
+  if (m < 16) m = 16;
+  int32_t e = (LEVEL * 256) / m;
+  if (e < 205)
+    e = 205;
+  else if (e > 333)
+    e = 333;
+  if (first)
+    exV = e << 8;
+  else
+    exV += ((e << 8) - exV) >> 8;
+}
+
+void draw() {
+  PFCanvas::setFrame(FRAME_W, FRAME_H);
+  if (!QR || !warm) {
+    PFCanvas::present();
+    return;
+  }
+  lamps();
+  for (int i = 0; i < L; i++)
+    for (int x = 0; x < W; x++) {
+      const int32_t dx = x * 16 + 8 - LX[i];
+      DX2[i * W + x] = dx * dx;
+    }
+  // the glass, every fourth row, or all of it the first time, measured once to set the exposure
+  // and drawn again with it
+  if (!full) {
+    full = true;
+    glassRows(0, 1);
+    expose(true);
+    glassRows(0, 1);
+  } else {
+    glassRows((int)(fc & 3), 4);
+    expose(false);
+  }
+  fc++;
   memcpy(RB, QR, NPX);
   memcpy(GB, QG, NPX);
   memcpy(BB, QB, NPX);

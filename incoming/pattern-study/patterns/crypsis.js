@@ -174,6 +174,8 @@ const RB = new Uint8Array(NPX);
 const GB = new Uint8Array(NPX);
 const BB = new Uint8Array(NPX);
 const DX2 = new Int32Array(L * W);
+const ROWS = new Int32Array(H); // each row's sum of the glass's brightest channel, before exposure
+const LEVEL = 115; // the mean brightest channel the exposure holds the glass at
 const DY2 = new Int32Array(L);
 const WT = new Int32Array(MAXP);
 // the lamps at this moment: place (1/16 LED) and colour
@@ -211,6 +213,7 @@ function newState() {
     warm: false,
     fc: 0, // frames drawn
     full: false, // the glass has been drawn whole once
+    ex: 256 << 8, // the exposure, Q16
     gain: 4096,
     hunt: 4096, // the time between strikes, in 1/4096 of 12.6 s over the number of patches
     nT: 84,
@@ -495,25 +498,15 @@ export function update(dt, input, params) {
   step(st, us);
 }
 
-export function draw(display, params) {
-  if (!params.st || !params.st.warm) update(0, null, params);
-  const st = params.st;
-  lamps(st);
-  for (let i = 0; i < L; i++)
-    for (let x = 0; x < W; x++) {
-      const dx = x * 16 + 8 - LX[i];
-      DX2[i * W + x] = dx * dx;
-    }
-  // the glass, every fourth row, or all of it the first time
-  const y0 = st.full ? st.fc & 3 : 0;
-  const ys = st.full ? 4 : 1;
-  st.full = true;
-  st.fc++;
+// rows y0, y0 + ys, ... of the glass, lit through the exposure
+function glassRows(st, y0, ys) {
+  const ex = st.ex >> 8;
   for (let y = y0; y < H; y += ys) {
     for (let i = 0; i < L; i++) {
       const dy = y * 16 + 8 - LY[i];
       DY2[i] = dy * dy;
     }
+    let rs = 0;
     for (let x = 0; x < W; x++) {
       let b1 = 1 << 30;
       let b2 = 1 << 30;
@@ -527,13 +520,54 @@ export function draw(display, params) {
         } else if (d < b2) b2 = d;
       }
       const gl = glowOf(b1, b2);
+      rs += (CM[i1] * gl) >> 8;
+      let ge = (gl * ex) >> 8;
+      if (ge > 255) ge = 255;
       const p = y * W + x;
-      LB[p] = gl > 255 ? 255 : gl;
-      QR[p] = (CR[i1] * gl) >> 8;
-      QG[p] = (CG[i1] * gl) >> 8;
-      QB[p] = (CB[i1] * gl) >> 8;
+      LB[p] = ge;
+      QR[p] = (CR[i1] * ge) >> 8;
+      QG[p] = (CG[i1] * ge) >> 8;
+      QB[p] = (CB[i1] * ge) >> 8;
     }
+    ROWS[y] = rs;
   }
+}
+
+// the exposure follows the glass's mean level over about four seconds, between 0.8 and 1.3, so a
+// window gone deep is lit a little more and one gone bright a little less
+function expose(st, first) {
+  let t = 0;
+  for (let y = 0; y < H; y++) t += ROWS[y];
+  let m = t >> 13;
+  if (m < 16) m = 16;
+  let e = Math.floor((LEVEL * 256) / m);
+  if (e < 205) e = 205;
+  else if (e > 333) e = 333;
+  if (first) st.ex = e << 8;
+  else st.ex += ((e << 8) - st.ex) >> 8;
+}
+
+export function draw(display, params) {
+  if (!params.st || !params.st.warm) update(0, null, params);
+  const st = params.st;
+  lamps(st);
+  for (let i = 0; i < L; i++)
+    for (let x = 0; x < W; x++) {
+      const dx = x * 16 + 8 - LX[i];
+      DX2[i * W + x] = dx * dx;
+    }
+  // the glass, every fourth row, or all of it the first time, measured once to set the exposure
+  // and drawn again with it
+  if (!st.full) {
+    st.full = true;
+    glassRows(st, 0, 1);
+    expose(st, true);
+    glassRows(st, 0, 1);
+  } else {
+    glassRows(st, st.fc & 3, 4);
+    expose(st, false);
+  }
+  st.fc++;
   RB.set(QR);
   GB.set(QG);
   BB.set(QB);
