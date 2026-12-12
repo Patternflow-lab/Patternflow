@@ -44,7 +44,7 @@ constexpr int NB = 10;          // beams
 constexpr int32_t TICK = 33333;  // microseconds a step
 constexpr int WARM = 150;       // steps run before the first frame: 5 s
 constexpr int32_t FADE = 6;     // a beam fades in or out by 6/256 a step
-constexpr int32_t TK = 160;     // the trace starts at 160/256 of the light that made it
+constexpr int32_t TK = 128;     // the trace starts at half the light that made it
 
 // a beam's light across its width, out of 128: 64 steps to each half-width, four half-widths in all
 static const uint8_t PROF[256] = {128, 128, 128, 128, 128, 127, 127, 127, 126, 126, 125, 125, 124, 124, 123, 122, 121, 121, 120, 119, 118, 117, 116, 115, 114, 112, 111, 110, 109, 108, 106, 105, 104, 102, 101, 99, 98, 97, 95, 94, 92, 91, 89, 88, 86, 85, 83, 82, 80, 79, 77, 76, 74, 73, 71, 70, 68, 67, 66, 64, 63, 61, 60, 59, 57, 56, 55, 53, 52, 51, 50, 49, 47, 46, 45, 44, 43, 42, 41, 40, 39, 38, 37, 36, 35, 34, 33, 32, 31, 31, 30, 29, 28, 28, 27, 26, 26, 25, 24, 24, 23, 22, 22, 21, 21, 20, 20, 19, 19, 18, 18, 18, 17, 17, 16, 16, 16, 15, 15, 15, 14, 14, 14, 13, 13, 13, 13, 12, 12, 12, 12, 11, 11, 11, 11, 10, 10, 10, 10, 10, 9, 9, 9, 9, 9, 9, 8, 8, 8, 8, 8, 8, 8, 7, 7, 7, 7, 7, 7, 7, 7, 6, 6, 6, 6, 6, 6, 6, 6, 6, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
@@ -53,7 +53,8 @@ static const int32_t PAL[42] = {255, 60, 30, 255, 160, 20, 200, 255, 30, 30, 255
 constexpr int NPAL = 14;
 static const int32_t SPREAD[9] = {1800, 4000, 7000, 11000, 16000, 20000, 24000, 28000, 32768};
 static const int32_t WIDTH[9] = {205, 250, 300, 360, 430, 520, 630, 760, 920};
-static const int32_t DEC[9] = {60097, 64634, 65083, 65269, 65362, 65417, 65450, 65473, 65488};
+// what the trace keeps a step, 65536ths, at 33 places on Trace
+static const int32_t DEC[33] = {52016, 63011, 65038, 65099, 65153, 65200, 65241, 65278, 65309, 65327, 65343, 65358, 65371, 65384, 65396, 65407, 65417, 65423, 65429, 65435, 65441, 65446, 65451, 65456, 65460, 65465, 65469, 65472, 65476, 65479, 65482, 65485, 65488};
 
 static int16_t SIN[4097];  // Q15, 4096 steps a turn and one more
 static uint8_t TONE[1024];
@@ -173,6 +174,13 @@ static inline int32_t lerp9(const int32_t* tab, int32_t t) {
   if (i >= 8) return tab[8];
   return tab[i] + (((tab[i + 1] - tab[i]) * (p & 4095)) >> 12);
 }
+// the same at 33 places
+static inline int32_t lerp33(const int32_t* tab, int32_t t) {
+  const int32_t p = t * 32;
+  const int32_t i = p >> 12;
+  if (i >= 32) return tab[32];
+  return tab[i] + (((tab[i + 1] - tab[i]) * (p & 4095)) >> 12);
+}
 
 static void step() {
   // the slow life of the beams: now and then one fades out and comes back in a new colour on a new course
@@ -222,7 +230,7 @@ static void step() {
     bp[i] = (c * px + s * py) >> 15;
   }
 
-  const int32_t dec = lerp9(DEC, k4V);
+  const int32_t dec = lerp33(DEC, k4V);
   const int32_t k1 = k1V;
   for (int i = 0; i < NB; i++) {
     const int32_t en = env[i];

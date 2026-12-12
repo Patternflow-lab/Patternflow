@@ -14,7 +14,7 @@
 // Knob 1: Order. How many beams have to coincide before an LED lights: at -1 one is enough and every beam shows as a coloured line; at 0 two, so only the crossings glow; at 1 three, so the panel stays dark but for the rare points where three beams meet.
 // Knob 2: Splay. How far the beams' directions spread: at 0 they run nearly parallel and their crossings stretch into long streaks that race along; at 2 a quarter turn apart, so the crossings are small points; at 4 every direction, a dense field of short sparks.
 // Knob 3: Width. How wide each beam is and so how near a miss still counts: at -1 pins of light, at 0 soft points two or three LEDs across, at 1 broad lozenges that run together.
-// Knob 4: Trace. How long the panel keeps the light of a crossing after it has moved on: at 0 not at all, at 0.06 a second, so each point draws a short tail, and at 1 half a minute, so the tracks of the crossings build up into a web of curves.
+// Knob 4: Trace. How long the panel keeps the light of a crossing after it has moved on: at 0 not at all, at 0.06 for a few seconds, so each point draws a tail, and at 1 for half a minute, so the crossings, each sliding along its two beams, draw the beams nobody can see.
 
 const W = 64;
 const H = 128;
@@ -35,9 +35,10 @@ const NPAL = 14;
 const SPREAD = [1800, 4000, 7000, 11000, 16000, 20000, 24000, 28000, 32768];
 // a beam's half-width, 256ths of an LED, at nine places on Width
 const WIDTH = [205, 250, 300, 360, 430, 520, 630, 760, 920];
-// what the trace keeps a step, 65536ths, at nine places on Trace: half-lives of 8 to 950 steps
-const DEC = [60097, 64634, 65083, 65269, 65362, 65417, 65450, 65473, 65488];
-const TK = 160; // the trace starts at 160/256 of the light that made it
+// what the trace keeps a step, 65536ths, at 33 places on Trace: half-lives of 3 steps, 90 near 0.06, 380 at 0.5 and 950 at 1
+// prettier-ignore
+const DEC = [52016, 63011, 65038, 65099, 65153, 65200, 65241, 65278, 65309, 65327, 65343, 65358, 65371, 65384, 65396, 65407, 65417, 65423, 65429, 65435, 65441, 65446, 65451, 65456, 65460, 65465, 65469, 65472, 65476, 65479, 65482, 65485, 65488];
+const TK = 128; // the trace starts at half the light that made it
 
 // sine in Q15, 4096 steps a turn and one more, from a Taylor series in Q24 integers, so the twin builds the same table
 const SIN = new Int32Array(4097);
@@ -164,6 +165,13 @@ function lerp9(tab, t) {
   if (i >= 8) return tab[8];
   return tab[i] + (((tab[i + 1] - tab[i]) * (p & 4095)) >> 12);
 }
+// the same at 33 places
+function lerp33(tab, t) {
+  const p = t * 32;
+  const i = p >> 12;
+  if (i >= 32) return tab[32];
+  return tab[i] + (((tab[i + 1] - tab[i]) * (p & 4095)) >> 12);
+}
 
 function step(st) {
   // the slow life of the beams: now and then one fades out and comes back in a new colour on a new course
@@ -213,7 +221,7 @@ function step(st) {
     st.bp[i] = (c * px + s * py) >> 15;
   }
 
-  const dec = lerp9(DEC, st.k4);
+  const dec = lerp33(DEC, st.k4);
   const k1 = st.k1;
   const { SG, E2, E3, RB, PV, TR, OUT } = st;
   for (let i = 0; i < NB; i++) {
