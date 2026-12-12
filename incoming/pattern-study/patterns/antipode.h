@@ -19,9 +19,10 @@
 // table read for the angle and one read of the pulse; on the disc one dot
 // product for the Sun and the ground from the baked latitude and longitude.
 // Each row marks which umbrellas, shadows and vent glows reach which of its
-// LEDs before it is drawn. No libm call runs after setup() and nothing is
-// allocated. PFMem gives the 265 KB the pulse table, the per-LED geometry,
-// the ground, the per-frame pulses and the last frame's colours take, in
+// LEDs before it is drawn, and an umbrella is lit once, at its middle. No
+// libm call runs after setup() and nothing is allocated. PFMem gives the
+// 273 KB the pulse table, the per-LED geometry, the ground and where its
+// lava glows, the per-frame pulses and the last frame's colours take, in
 // one block.
 
 #pragma once
@@ -388,7 +389,7 @@ static int qlo[NE], qhi[NE], cmn[NE], cmx[NE];
 static uint32_t et0[NE];
 static int act[NE];
 static int nact = 0;
-static int ccx[NC], ccy[NC], ccz[NC], cop[NC], chot[NC], ccr[NC], civ[NC];
+static int ccx[NC], ccy[NC], ccz[NC], cop[NC], chot[NC], ccr[NC], civ[NC], clu[NC];
 static int cph[NC], cwa[NC];
 static int cx0[2 * NC], cx1[2 * NC], cy0[2 * NC], cy1[2 * NC];
 static uint8_t shon[NC];
@@ -820,6 +821,9 @@ static void setCap(int c, int cx, int cy, int cz, int rho, int op, int hot, int 
   ccz[c] = cz;
   cop[c] = op;
   chot[c] = hot;
+  // a cloud top this high is lit as a whole, by the Sun's height over its middle
+  const int lc = (((cx * lx + cy * ly + cz * lz) >> 14) >> 6) + 256;
+  clu[c] = TWU[lc < 0 ? 0 : lc > 512 ? 512 : lc];
   shon[c] = 0;
   if (rho < 400) rho = 400;
   const int cr = cosA(rho);
@@ -1025,13 +1029,17 @@ static void advance(float dt) {
       setCap(e, cx, cy, cz, rho, op, hot, ((age % 3000) * 5592) >> 6, 84);
     }
   }
-  // the plume that stands over a restless vent
+  // the plume that stands over a restless vent, breathing in and out by an eighth over 16 seconds
   for (int v = 0; v < NV; v++) {
     const int lv = (un * vac[v]) >> 8;
-    if (lv > 24) setCap(NE + v, vx[v], vy[v], vz[v], (lv * 14000) >> 8, 240, lv >> 1, 0, 0);
+    if (lv > 24) {
+      int rho = (lv * 16000) >> 8;
+      rho += (rho * SIN[((t >> 4) + (uint32_t)(v * 146)) & 1023u]) >> 17;
+      setCap(NE + v, vx[v], vy[v], vz[v], rho, 240, lv >> 1, 0, 0);
+    }
   }
   // sulphur haze from the vents thickens the veil as unrest grows
-  tau += (un * un * 80) >> 8;
+  tau += (un * un * 120) >> 8;
 }
 
 void update(float dt, const InputFrame& input) {
@@ -1280,46 +1288,64 @@ void draw() {
           const int cy = ccy[e];
           const int cz = ccz[e];
           const int pxy = ux * cx + uy * cy;
-          int nzu = uz;
           int q = ((pxy + uz * cz) >> 14) - ccr[e];
           if (!disc) {
             const int q2 = ((pxy - uz * cz) >> 14) - ccr[e];
-            if (q2 > q) {
-              q = q2;
-              nzu = -uz;
-            }
+            if (q2 > q) q = q2;
           }
           if (q <= 0) continue;
           int a = (q * civ[e]) >> 7;
           a = a > 256 ? 256 : a;
           a = (a * op) >> 8;
-          int li = (((ux * lx + uy * ly + nzu * lz) >> 14) >> 6) + 256;
-          li = li < 0 ? 0 : li > 512 ? 512 : li;
-          const int lu = TWU[li];
-          // the canopy: gravity waves running out from the middle, a dome over the vent and a
-          // thicker front
+          const int lu = clu[e];
           int sp = (q * civ[e]) >> 10;
           sp = sp > 256 ? 256 : sp;
           const int rr = RT[256 - sp];
-          int f = 256;
-          if (cwa[e] > 0) f += (SIN[((rr * 1536 - cph[e]) >> 8) & 1023] * cwa[e]) >> 14;
-          if (rr > 176) {
-            const int fr = 48 - (rr > 224 ? rr - 224 : 224 - rr);
-            if (fr > 0) f += fr * 2;
-          }
-          const int lf = (lu * f) >> 8;
-          // ash in the middle, white where it has spread and frozen
-          const int wt = rr < 64 ? 0 : rr > 192 ? 128 : rr - 64;
-          int cr2 = (lf * (560 + ((wt * 80) >> 7))) >> 8;
-          int cg2 = (lf * (490 + ((wt * 120) >> 7))) >> 8;
-          int cb2 = (lf * (400 + ((wt * 170) >> 7))) >> 8;
           const int ht = chot[e];
-          if (ht > 0) {
-            // the vent lights it from below, most in the middle
-            const int hot = (((ht * (256 - lu)) >> 8) * (320 - rr)) >> 8;
-            cr2 += (hot * 520) >> 8;
-            cg2 += (hot * 190) >> 8;
-            cb2 += (hot * 50) >> 8;
+          int cr2, cg2, cb2;
+          if (e < NE) {
+            // the canopy: gravity waves running out from the middle and a thicker front
+            int f = 256;
+            f += (SIN[((rr * 1536 - cph[e]) >> 8) & 1023] * cwa[e]) >> 14;
+            if (rr > 176) {
+              const int fr = 48 - (rr > 224 ? rr - 224 : 224 - rr);
+              if (fr > 0) f += fr * 2;
+            }
+            const int lf = (lu * f) >> 8;
+            // ash in the middle, white where it has spread and frozen
+            const int wt = rr < 64 ? 0 : rr > 192 ? 128 : rr - 64;
+            cr2 = (lf * (560 + ((wt * 80) >> 7))) >> 8;
+            cg2 = (lf * (490 + ((wt * 120) >> 7))) >> 8;
+            cb2 = (lf * (400 + ((wt * 170) >> 7))) >> 8;
+            if (ht > 0) {
+              // the vent lights it from below, most in the middle
+              const int hot = (((ht * (256 - lu)) >> 8) * (320 - rr)) >> 8;
+              cr2 += (hot * 520) >> 8;
+              cg2 += (hot * 190) >> 8;
+              cb2 += (hot * 50) >> 8;
+            }
+          } else {
+            // a standing plume: thin over its vent, thickest in the shell where the gas falls
+            // back, pale blue there where fine frost scatters the light, and at its foot the red
+            // ring of sulphur it lays down
+            a = (a * (rr < 150 ? 96 : rr < 222 ? 96 + (((rr - 150) * 569) >> 8) : 256)) >> 8;
+            int f = 256;
+            if (rr > 168) {
+              const int fr = 48 - (rr > 216 ? rr - 216 : 216 - rr);
+              if (fr > 0) f += fr * 3;
+            }
+            const int lf = (lu * f) >> 8;
+            const int rt = rr < 208 ? 0 : ((rr - 208) * 341) >> 6;
+            cr2 = (lf * (440 + ((rt * 200) >> 8))) >> 8;
+            cg2 = (lf * (500 - ((rt * 270) >> 8))) >> 8;
+            cb2 = (lf * (640 - ((rt * 520) >> 8))) >> 8;
+            if (rr < 96) {
+              // the glow of the vent in its throat
+              const int hot = (((ht * (256 - lu)) >> 8) * (96 - rr)) >> 5;
+              cr2 += (hot * 560) >> 8;
+              cg2 += (hot * 200) >> 8;
+              cb2 += (hot * 40) >> 8;
+            }
           }
           r += ((cr2 - r) * a) >> 8;
           g += ((cg2 - g) * a) >> 8;

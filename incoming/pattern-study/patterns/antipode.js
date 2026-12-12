@@ -13,8 +13,8 @@
 //
 // Knob 1: Dusk. Where the Sun stands. At -1 it is thirty-five degrees off the upper camera's line of sight: the upper face is nearly full and lit, the lower one a thin crescent over a dark globe where the rings are green airglow. At 0 the terminator crosses both faces, more of the lower one lit. At 1 the Sun has gone round to the other side and the faces have changed places.
 // Knob 2: Air. How thick the atmosphere is. At 0 it is thin: the ground shows sharp and dark through clear air, the limb is a hairline, and a ring fades before it reaches the far side. At 2 a cream haze softens the ground toward the limb and a ring focuses at the antipode and comes back once. At 4 the haze hides most of the ground, the limb is a wide blue band, the night glows green, and a ring goes round the globe again and again until a fourth eruption needs its place, so old rings cross the new ones.
-// Knob 3: Frost. How much of the plains the sulphur frost covers. At -1 none: the ground is bare black and dark red lava, a hot young world where the white rings stand out hard; at 0 a thin frost turns the plains ochre and sulphur yellow; at 1 it covers everything but the lava and the vents in white, and the rings show as the shadows in their ripples.
-// Knob 4: Unrest. How restless the vents are. At -1 one eruption a minute or so, small umbrellas and nothing standing over the vents; at 0 one every half minute and small plumes over the busiest vents; at 1 one every six seconds, the umbrellas spread twice as wide, a plume nearly forty degrees across stands over every vent, lit cream by day and red from below at night, a yellow sulphur haze thickens on the day side and the rings from different vents cross.
+// Knob 3: Frost. How much of the plains the sulphur frost covers. At -1 none: the ground is bare black and dark red lava, a hot young world where the white rings stand out hard; at 0 a thin frost turns the plains ochre and sulphur yellow; at 1 it covers everything but the lava and the vents in white, and the rings show as the shadows in their ripples. On the night side the lava glows dull red, brightest with no frost at all.
+// Knob 4: Unrest. How restless the vents are. At -1 one eruption a minute or so, small umbrellas and nothing standing over the vents; at 0 one every half minute and small plumes over the busiest vents; at 1 one every six seconds, the umbrellas spread twice as wide, and a plume over forty degrees across stands over every vent, breathing in and out over sixteen seconds: thin over the vent and thick in the shell where the gas falls back, pale blue there by day, with a red ring of sulphur at its foot and the vent glowing in its throat at night. A yellow sulphur haze thickens on the day side and the rings from different vents cross.
 
 const W = 64;
 const H = 128;
@@ -412,6 +412,7 @@ function newState() {
     ccz: new Int32Array(NC),
     cop: new Int32Array(NC),
     chot: new Int32Array(NC),
+    clu: new Int32Array(NC), // the Sun on its top
     cph: new Int32Array(NC), // where the canopy's waves have got to, and how strong they are
     cwa: new Int32Array(NC),
     ccr: new Int32Array(NC),
@@ -911,13 +912,17 @@ export function update(dt, input, params) {
       setCap(st, e, cx, cy, cz, rho, op, hot, ((age % 3000) * 5592) >> 6, 84);
     }
   }
-  // the plume that stands over a restless vent
+  // the plume that stands over a restless vent, breathing in and out by an eighth over 16 seconds
   for (let v = 0; v < NV; v++) {
     const lv = (un * st.vac[v]) >> 8;
-    if (lv > 24) setCap(st, NE + v, st.vx[v], st.vy[v], st.vz[v], (lv * 14000) >> 8, 240, lv >> 1, 0, 0);
+    if (lv > 24) {
+      let rho = (lv * 16000) >> 8;
+      rho += (rho * SIN[((t >>> 4) + v * 146) & 1023]) >> 17;
+      setCap(st, NE + v, st.vx[v], st.vy[v], st.vz[v], rho, 240, lv >> 1, 0, 0);
+    }
   }
   // sulphur haze from the vents thickens the veil as unrest grows
-  st.tau += (un * un * 80) >> 8;
+  st.tau += (un * un * 120) >> 8;
 }
 
 // one eruption's pulse by angle from its vent: the front going out and, once it has passed the
@@ -993,6 +998,9 @@ function setCap(st, c, cx, cy, cz, rho, op, hot, ph, wa) {
   st.ccz[c] = cz;
   st.cop[c] = op;
   st.chot[c] = hot;
+  // a cloud top this high is lit as a whole, by the Sun's height over its middle
+  const lc = (((cx * st.lx + cy * st.ly + cz * st.lz) >> 14) >> 6) + 256;
+  st.clu[c] = TWU[lc < 0 ? 0 : lc > 512 ? 512 : lc];
   st.shon[c] = 0;
   if (rho < 400) rho = 400;
   const cr = cosA(rho);
@@ -1261,47 +1269,65 @@ export function draw(display, params) {
           const cy = st.ccy[e];
           const cz = st.ccz[e];
           const pxy = ux * cx + uy * cy;
-          let nzu = uz;
           // how far inside the cap's rim, in units of the rim's width; outside it gives nothing
           let q = ((pxy + uz * cz) >> 14) - st.ccr[e];
           if (!disc) {
             const q2 = ((pxy - uz * cz) >> 14) - st.ccr[e];
-            if (q2 > q) {
-              q = q2;
-              nzu = -uz;
-            }
+            if (q2 > q) q = q2;
           }
           if (q <= 0) continue;
           let a = (q * st.civ[e]) >> 7;
           a = a > 256 ? 256 : a;
           a = (a * op) >> 8;
-          let li = (((ux * lx + uy * ly + nzu * lz) >> 14) >> 6) + 256;
-          li = li < 0 ? 0 : li > 512 ? 512 : li;
-          const lu = TWU[li];
-          // the canopy: gravity waves running out from the middle, a dome over the vent and a
-          // thicker front
+          const lu = st.clu[e];
           let sp = (q * st.civ[e]) >> 10;
           sp = sp > 256 ? 256 : sp;
           const rr = RT[256 - sp];
-          let f = 256;
-          if (st.cwa[e] > 0) f += (SIN[((rr * 1536 - st.cph[e]) >> 8) & 1023] * st.cwa[e]) >> 14;
-          if (rr > 176) {
-            const fr = 48 - (rr > 224 ? rr - 224 : 224 - rr);
-            if (fr > 0) f += fr * 2;
-          }
-          const lf = (lu * f) >> 8;
-          // ash in the middle, white where it has spread and frozen
-          const wt = rr < 64 ? 0 : rr > 192 ? 128 : rr - 64;
-          let cr2 = (lf * (560 + ((wt * 80) >> 7))) >> 8;
-          let cg2 = (lf * (490 + ((wt * 120) >> 7))) >> 8;
-          let cb2 = (lf * (400 + ((wt * 170) >> 7))) >> 8;
           const ht = st.chot[e];
-          if (ht > 0) {
-            // the vent lights it from below, most in the middle
-            const hot = (((ht * (256 - lu)) >> 8) * (320 - rr)) >> 8;
-            cr2 += (hot * 520) >> 8;
-            cg2 += (hot * 190) >> 8;
-            cb2 += (hot * 50) >> 8;
+          let cr2, cg2, cb2;
+          if (e < NE) {
+            // the canopy: gravity waves running out from the middle and a thicker front
+            let f = 256;
+            f += (SIN[((rr * 1536 - st.cph[e]) >> 8) & 1023] * st.cwa[e]) >> 14;
+            if (rr > 176) {
+              const fr = 48 - (rr > 224 ? rr - 224 : 224 - rr);
+              if (fr > 0) f += fr * 2;
+            }
+            const lf = (lu * f) >> 8;
+            // ash in the middle, white where it has spread and frozen
+            const wt = rr < 64 ? 0 : rr > 192 ? 128 : rr - 64;
+            cr2 = (lf * (560 + ((wt * 80) >> 7))) >> 8;
+            cg2 = (lf * (490 + ((wt * 120) >> 7))) >> 8;
+            cb2 = (lf * (400 + ((wt * 170) >> 7))) >> 8;
+            if (ht > 0) {
+              // the vent lights it from below, most in the middle
+              const hot = (((ht * (256 - lu)) >> 8) * (320 - rr)) >> 8;
+              cr2 += (hot * 520) >> 8;
+              cg2 += (hot * 190) >> 8;
+              cb2 += (hot * 50) >> 8;
+            }
+          } else {
+            // a standing plume: thin over its vent, thickest in the shell where the gas falls
+            // back, pale blue there where fine frost scatters the light, and at its foot the red
+            // ring of sulphur it lays down
+            a = (a * (rr < 150 ? 96 : rr < 222 ? 96 + (((rr - 150) * 569) >> 8) : 256)) >> 8;
+            let f = 256;
+            if (rr > 168) {
+              const fr = 48 - (rr > 216 ? rr - 216 : 216 - rr);
+              if (fr > 0) f += fr * 3;
+            }
+            const lf = (lu * f) >> 8;
+            const rt = rr < 208 ? 0 : ((rr - 208) * 341) >> 6;
+            cr2 = (lf * (440 + ((rt * 200) >> 8))) >> 8;
+            cg2 = (lf * (500 - ((rt * 270) >> 8))) >> 8;
+            cb2 = (lf * (640 - ((rt * 520) >> 8))) >> 8;
+            if (rr < 96) {
+              // the glow of the vent in its throat
+              const hot = (((ht * (256 - lu)) >> 8) * (96 - rr)) >> 5;
+              cr2 += (hot * 560) >> 8;
+              cg2 += (hot * 200) >> 8;
+              cb2 += (hot * 40) >> 8;
+            }
           }
           r += ((cr2 - r) * a) >> 8;
           g += ((cg2 - g) * a) >> 8;
