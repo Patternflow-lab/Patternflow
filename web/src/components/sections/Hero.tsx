@@ -46,7 +46,7 @@ function playerState(raw: unknown): number | null {
 // not load (a blocked network) the poster went under the browser's error page
 // at 3 seconds, and where autoplay is refused, under a still frame whose play
 // button takes no tap.
-function HeroEmbed({ onEnded }: { onEnded: () => void }) {
+function HeroEmbed({ onEnded, onShown }: { onEnded: () => void; onShown: () => void }) {
   const [waited, setWaited] = useState(false);
   const [playing, setPlaying] = useState(false);
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -107,6 +107,10 @@ function HeroEmbed({ onEnded }: { onEnded: () => void }) {
 
   const isVideoVisible = waited && playing;
 
+  useEffect(() => {
+    if (isVideoVisible) onShown();
+  }, [isVideoVisible, onShown]);
+
   // The frame takes no clicks, and no keys either: the link over it and the
   // Stop button are the ways in, so Tab passes it by. It was the one stop in
   // the hero with no focus ring, on a frame that was not yet showing.
@@ -143,36 +147,48 @@ function HeroEmbed({ onEnded }: { onEnded: () => void }) {
 // to the link over the embed. Stop takes the embed away
 // and the poster under it stays. Play mounts a fresh embed, which starts from
 // the top, and so does Play after the video has ended.
+//
+// The button comes when the video first shows. Before that the poster is a
+// still photo with nothing on it moving, and where the video never shows
+// (youtube.com blocked, autoplay refused) a Stop square sat on that photo for
+// the whole visit, 44px of a 342 by 192px frame on a 390px phone. Once it has
+// come, or been pressed, it stays through Stop and Play, so focus stays where
+// the hand left it.
 function HeroVideo() {
   const [state, setState] = useState<'playing' | 'ended' | 'stopped'>('playing');
   const [take, setTake] = useState(0);
+  const [shown, setShown] = useState(false);
   const onEnded = useCallback(() => setState('ended'), []);
+  const onShown = useCallback(() => setShown(true), []);
   const playing = state === 'playing';
 
   return (
     <>
-      {state !== 'stopped' && <HeroEmbed key={take} onEnded={onEnded} />}
-      <button
-        type="button"
-        className="hero-video-toggle"
-        aria-label={playing ? 'Stop the video' : 'Play the video'}
-        onClick={() => {
-          if (playing) {
-            setState('stopped');
-          } else {
-            setTake((n) => n + 1);
-            setState('playing');
-          }
-        }}
-      >
-        <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false">
-          {playing ? (
-            <rect x="1" y="1" width="10" height="10" fill="currentColor" />
-          ) : (
-            <path d="M2 0.5 11.5 6 2 11.5Z" fill="currentColor" />
-          )}
-        </svg>
-      </button>
+      {state !== 'stopped' && <HeroEmbed key={take} onEnded={onEnded} onShown={onShown} />}
+      {(shown || !playing) && (
+        <button
+          type="button"
+          className="hero-video-toggle"
+          aria-label={playing ? 'Stop the video' : 'Play the video'}
+          onClick={() => {
+            setShown(true);
+            if (playing) {
+              setState('stopped');
+            } else {
+              setTake((n) => n + 1);
+              setState('playing');
+            }
+          }}
+        >
+          <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false">
+            {playing ? (
+              <rect x="1" y="1" width="10" height="10" fill="currentColor" />
+            ) : (
+              <path d="M2 0.5 11.5 6 2 11.5Z" fill="currentColor" />
+            )}
+          </svg>
+        </button>
+      )}
     </>
   );
 }
@@ -220,7 +236,12 @@ export default function Hero() {
               most on a desktop, so it goes through the image optimizer at the
               column's width. The column is the viewport less the deck's 24px
               gutters up to 900px, and the copy's 580px cap above. It is the
-              largest thing on the first screen, so it loads at once. */}
+              largest thing on the first screen, so it loads at once.
+              It is drawn 1.25 times over, about the device's middle (52% across,
+              57% down), so the device fills 55% of the frame's width and not
+              44%: 188px of a 342px frame on a 390px phone, where its knobs were
+              specks. It is the first screen's photo wherever the video does not
+              play. */}
           <Image
             src="/product_v2.jpg"
             alt="Patternflow physical device"
@@ -228,7 +249,7 @@ export default function Hero() {
             sizes="(max-width: 900px) calc(100vw - 48px), 580px"
             loading="eager"
             fetchPriority="high"
-            style={{ objectFit: 'cover' }}
+            style={{ objectFit: 'cover', transform: 'scale(1.25)', transformOrigin: '52% 57%' }}
           />
           {/* The whole frame opens the film on YouTube, poster or video, and
               with reduced motion too. It lies over the embed and under the

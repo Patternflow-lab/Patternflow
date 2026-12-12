@@ -273,7 +273,6 @@ describe('Hero', () => {
 
   it('offers Play once the video has ended, and Play starts a fresh one', () => {
     const { container } = render(<Hero />);
-    expect(stopButton()).not.toBeNull();
     act(() => vi.advanceTimersByTime(3000));
     playerSays(video(container));
     const ended = video(container);
@@ -289,13 +288,40 @@ describe('Hero', () => {
   });
 
   it('takes the button away with the video when reduced motion turns on', () => {
-    render(<Hero />);
+    const { container } = render(<Hero />);
+    act(() => vi.advanceTimersByTime(3000));
+    playerPlays(video(container));
     fireEvent.click(stopButton());
     setReduce(true);
     expect(screen.queryByRole('button')).toBeNull();
 
-    // A fresh video, playing, as when reduced motion turned off before.
+    // A fresh video, hidden for its first three seconds as the first was,
+    // and its button with it.
     setReduce(false);
+    expect(screen.queryByRole('button')).toBeNull();
+    act(() => vi.advanceTimersByTime(3000));
+    playerPlays(video(container));
     expect(stopButton()).not.toBeNull();
+  });
+
+  // 12 December 2026: where youtube.com did not load or autoplay was
+  // refused, the poster stayed, and a Stop square sat on it for the whole
+  // visit with nothing playing.
+  it('puts no Stop button on a poster the video never covers', () => {
+    const { container } = render(<Hero />);
+    expect(screen.queryByRole('button')).toBeNull();
+    act(() => vi.advanceTimersByTime(60000));
+    expect(screen.queryByRole('button')).toBeNull();
+
+    playerPlays(video(container));
+    expect(video(container)?.style.opacity).toBe('1');
+    const button = stopButton();
+
+    // Once it has come it stays, so a press of Play keeps the focus on it
+    // while the fresh video loads behind the poster.
+    fireEvent.click(button);
+    fireEvent.click(playButton());
+    expect(video(container)?.style.opacity).toBe('0');
+    expect(stopButton()).toBe(button);
   });
 });

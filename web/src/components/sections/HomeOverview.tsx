@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { communityHref } from '@/lib/community/apiBase';
 import { CROWD_SUPPLY_URL } from '@/lib/crowdSupply';
 import { captureEvent } from '@/lib/posthogEvents';
-import { builds, countCountries, countryOf } from './InsideGlobe/builds';
+import { builds, countCountries } from './InsideGlobe/builds';
 import HomeLoop from './HomeLoop';
 import TabLink from './TabLink';
 import styles from './HomeOverview.module.css';
@@ -24,6 +24,9 @@ interface BuildShot {
 
 interface BuilderQuote {
   slug: string;
+  // Which of the pin's photos stands over the words: one with the panel lit
+  // where the pin has one.
+  photo: number;
   quote: string;
   author: string;
 }
@@ -76,8 +79,11 @@ const COMMUNITY_BUILDS = builds.filter(
 // when one is added: 14 on 12 December 2026.
 const HAND_BUILT_COUNTRIES = countCountries(builds.filter((b) => b.category === 'builds'));
 
+// The three builds whose words stand under the wall, each over its own photo,
+// are left out of it, so no build is on the page twice: 16 of the 19 on
+// 12 December 2026.
 function pickRandomShots(count: number): BuildShot[] {
-  const pool = [...COMMUNITY_BUILDS];
+  const pool = COMMUNITY_BUILDS.filter((b) => !QUOTED.has(b.slug));
   for (let i = pool.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [pool[i], pool[j]] = [pool[j], pool[i]];
@@ -100,31 +106,48 @@ const noSubscription = () => () => {};
 const clientShots = () => (pickedShots ??= pickRandomShots(SHOT_COUNT));
 const serverShots = () => null;
 
+// Three builders' own words, each under a photo of the Patternflow they
+// built. They stood as quotations with a rule down the left and the name in
+// spaced capitals under them, the shape of a testimonial on any product's
+// page, and none of the builds was in it. Now the build is the picture and
+// the words are its caption, the way a post reads on Instagram, where most
+// people arrive from. The longest words come first: on a phone the three
+// stand in one row, as tall as its tallest, and with saladman's four lines
+// first there were 189px between them and the next rule at 390px, where
+// every other section has 48.
 const BUILDER_QUOTES: BuilderQuote[] = [
   {
-    slug: 'saladman-uk',
+    slug: 'simonepda-uae',
+    photo: 3,
     quote:
-      'Patternflow is such a crazy, cool and unique thing I had to build one for me and my kids to jam with. This is the start of a beautiful journey',
-    author: 'saladman',
+      'This one stands out because it is both huge and interactive. Generative Art using AI to code is another cool recent development and this design is made explicitly to include patterns designed and coded using even simple chatbots. Last but not least important is fully Open Sourced and very well documented, that is the true meaning of open sourcing a project.',
+    author: 'SimonePDA',
   },
   {
     slug: 'jof-patternflood-usa',
+    photo: 0,
     quote:
       "in a world with so much bullshit, rent-seeking, and general misery having something so simple and pure like this to share with other people feels like an important way to connect in an honest way. it's like a nice crossover of hacker culture and arts",
     author: 'jof',
   },
   {
-    slug: 'simonepda-uae',
+    slug: 'saladman-uk',
+    photo: 0,
     quote:
-      'This one stands out because it is both huge and interactive. Generative Art using AI to code is another cool recent development and this design is made explicitly to include patterns designed and coded using even simple chatbots. Last but not least important is fully Open Sourced and very well documented, that is the true meaning of open sourcing a project.',
-    author: 'SimonePDA',
+      'Patternflow is such a crazy, cool and unique thing I had to build one for me and my kids to jam with. This is the start of a beautiful journey',
+    author: 'saladman',
   },
 ];
 
-// Where each speaker's build is, from its pin.
-function quoteCountry(slug: string): string | null {
-  const build = builds.find((b) => b.slug === slug);
-  return build ? countryOf(build) : null;
+const QUOTED = new Set(BUILDER_QUOTES.map((q) => q.slug));
+
+// Where each speaker's build is and the photo over their words, from its pin.
+function quotePin(item: BuilderQuote) {
+  const build = builds.find((b) => b.slug === item.slug);
+  return {
+    place: build?.location.label ?? null,
+    image: build?.images?.[item.photo] ?? null,
+  };
 }
 
 const PRESS: PressItem[] = [
@@ -393,17 +416,28 @@ export default function HomeOverview() {
           <h2 className={styles.kicker}>From people who built one</h2>
         </div>
 
-        <div className={styles.quotes}>
+        <div className={styles.posts}>
           {BUILDER_QUOTES.map((item) => {
-            const country = quoteCountry(item.slug);
+            const { place, image } = quotePin(item);
             return (
-              <figure key={item.slug} className={styles.quoteItem}>
-                <blockquote className={styles.quoteText}>&ldquo;{item.quote}&rdquo;</blockquote>
-                <figcaption className={styles.quoteMeta}>
-                  <TabLink href={`/inside/${item.slug}`} className={styles.quoteAuthor}>
-                    {item.author}
+              <figure key={item.slug} className={styles.post}>
+                {image && (
+                  <TabLink href={`/inside/${item.slug}`} className={styles.postPhoto}>
+                    <Image
+                      src={image.src}
+                      alt={image.alt}
+                      fill
+                      sizes="(max-width: 900px) 280px, 260px"
+                      className={styles.photoImg}
+                    />
                   </TabLink>
-                  {country && <span className={styles.quotePlace}>{country}</span>}
+                )}
+                <figcaption className={styles.postCaption}>
+                  <p className={styles.postMeta}>
+                    <span className={styles.postName}>{item.author}</span>
+                    {place && <span className={styles.postPlace}>{place}</span>}
+                  </p>
+                  <blockquote className={styles.postText}>{item.quote}</blockquote>
                 </figcaption>
               </figure>
             );
