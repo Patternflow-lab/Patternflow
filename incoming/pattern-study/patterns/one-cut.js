@@ -28,8 +28,8 @@ const UPAUSE = 10;
 const CUTS = 66; // the cut: 20 to light the seam, 6 held, 40 for the piece to drop
 const SWAP = 120; // steps for a fresh sheet to slide in
 const WARM = 8; // rounds of folding and cutting before the first frame
-const NL = 6; // lamps
-const R2 = 18496; // a lamp's reach squared, 16ths of an LED squared: 34 LEDs
+const NL = 7; // lamps
+const R2 = 16384; // a lamp's reach squared, 16ths of an LED squared: 32 LEDs
 const BASE_R = 40;
 const BASE_G = 30;
 const BASE_B = 66;
@@ -132,6 +132,10 @@ function newState() {
     tacc: 0,
     P: new Uint8Array(N), // the sheet: how much paper each LED of it holds, 0..255
     whole: false, // layers() counts a sheet with no holes yet
+    sx0: 0, // the sheet's edges, LEDs
+    sy0: 0,
+    sx1: 0,
+    sy1: 0,
     Q: new Uint8Array(N), // the sheet sliding out during a swap
     tint: 0,
     otint: 0,
@@ -194,7 +198,7 @@ function layers(st, k, X, Y) {
     const x = (X - 1) >> 1;
     const y = (Y - 1) >> 1;
     if (x < 0 || x >= W || y < 0 || y >= H) return 0;
-    return st.whole ? (x >= 2 && x < 62 && y >= 7 && y < 121 ? 255 : 0) : st.P[y * W + x];
+    return st.whole ? (x >= st.sx0 && x < st.sx1 && y >= st.sy0 && y < st.sy1 ? 255 : 0) : st.P[y * W + x];
   }
   const t = st.ft[k - 1];
   const C = st.fc[k - 1];
@@ -575,6 +579,10 @@ function freshSheet(st, first) {
   const sh = first ? 114 : 114 - 2 * rndInt(st, 18);
   const x0 = 32 - (sw >> 1);
   const y0 = 7 + rndInt(st, 115 - sh);
+  st.sx0 = x0;
+  st.sy0 = y0;
+  st.sx1 = x0 + sw;
+  st.sy1 = y0 + sh;
   let a = 0;
   for (let y = y0; y < y0 + sh; y++)
     for (let x = x0; x < x0 + sw; x++) {
@@ -691,7 +699,7 @@ function step(st) {
     const moved = Math.abs(st.k1 - st.lk1) > 600 || Math.abs(st.k2 - st.lk2) > 600 || Math.abs(st.k3 - st.lk3) > 600;
     if (moved && st.pt < HOLD - 30) st.pt = HOLD - 30;
     // a sheet with few holes is folded again soon; the richer the lace, the longer it hangs
-    const hold = st.rounds < 8 ? HOLD - 100 + st.rounds * 12 : HOLD;
+    const hold = st.rounds < 8 ? HOLD - 160 + st.rounds * 20 : HOLD;
     if (st.pt >= hold) {
       startRound(st);
       st.pt = 0;
@@ -846,7 +854,7 @@ function render(st) {
       for (let i = 0; i < NL; i++) {
         const q = st.DX2[i * W + x] + EY[i];
         if (q < R2) {
-          const w = BUMP[(q * 908) >> 16];
+          const w = BUMP[q >> 6];
           br += (LC[i * 3] * w) >> 8;
           bg += (LC[i * 3 + 1] * w) >> 8;
           bb += (LC[i * 3 + 2] * w) >> 8;
@@ -941,7 +949,7 @@ function render(st) {
       const tr = TT[e16];
       // backlit paper: the light, partly greyed to the paper's tint
       const lum = (br * 77 + bg * 150 + bb * 29) >> 8;
-      const m = e16 >= 16 ? 150 : (e16 * 150) >> 4;
+      const m = e16 >= 16 ? 110 : (e16 * 110) >> 4;
       let r = (br * (256 - m) + ((lum * TINT[ti]) >> 8) * m) >> 8;
       let g = (bg * (256 - m) + ((lum * TINT[ti + 1]) >> 8) * m) >> 8;
       let b = (bb * (256 - m) + ((lum * TINT[ti + 2]) >> 8) * m) >> 8;
