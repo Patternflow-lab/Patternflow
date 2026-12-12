@@ -904,5 +904,6 @@
   "icebelt": { "label": "적도를 두른 얼음띠", "color": "#9fd8ee" },
   "planetshine": { "label": "서로의 밤을 비추는 두 행성", "color": "#e0b05a" },
   "citylights": { "label": "저녁 경계를 따라 켜지는 도시 불빛", "color": "#f2a33c" },
-  "lightbudget": { "label": "틈으로 몰리는 빛", "color": "#6fa8ff" }
+  "lightbudget": { "label": "틈으로 몰리는 빛", "color": "#6fa8ff" },
+  "timesplit": { "label": "때가 갈라진 색 채널", "color": "#e8e4f0" }
 }
