@@ -441,6 +441,7 @@ function newState() {
     AG: new Int32Array(NPIX), // the airglow column (Q12, 4096 just above the limb)
     ZU: new Int32Array(NPIX), // depth of the umbrella shell (Q14 of its radius)
     TEX: new Uint8Array(128 * 64),
+    TXE: new Uint8Array(128 * 64), // where the lava is hot enough to glow at night
     // each LED's last colour, for the half of the checkerboard that is not drawn this frame
     CC: new Uint8Array(NPIX * 3),
     ph: 0,
@@ -510,6 +511,8 @@ function buildGround(st) {
       if (dp > 150) v -= ((dp - 150) * 5) >> 1;
       const fl = vnoise(i, j, 4, s + 6);
       if (fl > 190) v -= (fl - 190) * 2;
+      // the flows are fresh and glow at night; the provinces have crusted over
+      let em = fl > 196 ? (fl - 196) * 6 : 0;
       // the vents: a black lake, a pale halo, a red ring
       const a = i << 11;
       const tx = (cl * cosA(a)) >> 14;
@@ -521,7 +524,10 @@ function buildGround(st) {
         const th = angleOf(dx * dx + dy * dy + dz * dz);
         const rr = gr[k];
         if (th < rr + 800) {
-          if (th < 600) v = 14;
+          if (th < 600) {
+            v = 14;
+            em = 255;
+          }
           else if (th < rr - 500) v += Math.trunc(((214 - v) * (rr - 500 - th) * 4) / ((rr - 1100) * 5));
           else {
             const e = th - rr;
@@ -535,6 +541,7 @@ function buildGround(st) {
       if (ap > 13500) v += Math.trunc(((236 - v) * (ap - 13500)) / 2884);
       v = v < 0 ? 0 : v > 255 ? 255 : v;
       T[j * 128 + i] = v;
+      st.TXE[j * 128 + i] = em > 255 ? 255 : em;
     }
   }
 }
@@ -1082,6 +1089,8 @@ export function draw(display, params) {
   const hzr = 440;
   const hzg = 390 - ((un * 40) >> 8);
   const hzb = 260 - ((un * 150) >> 8);
+  // the lava's glow: half as much again on bare ground, half under full frost
+  const fe = 256 - (st.k3s >> 5);
   for (let y = 0; y < H; y++) {
     const lower = y >= 64 ? 1 : 0;
     const dy = y * 16 + 8 - (lower ? CYB : CYT);
@@ -1194,6 +1203,16 @@ export function draw(display, params) {
           r += (ig * 70) >> 8;
           g += ig;
           bl += (ig * 135) >> 8;
+          // the fresh lava where the Sun is low, through the haze, less of it under frost
+          if (dk > 128) {
+            const e0 = st.TXE[row * 128 + c0];
+            const e1 = st.TXE[row * 128 + ((c0 + 1) & 127)];
+            const em = e0 + (((e1 - e0) * (lo & 255)) >> 8);
+            const eg = (((((em * fe) >> 8) * (((dk - 128) * dk) >> 7)) >> 8) * (256 - veil)) >> 8;
+            r += eg;
+            g += (eg * 90) >> 8;
+            bl += (eg * 20) >> 8;
+          }
         }
         // the vents' glow
         for (let v = 0; v < NV; v++) {

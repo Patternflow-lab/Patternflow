@@ -98,6 +98,7 @@ static int16_t* AG = nullptr;   // the airglow column (Q12)
 static int16_t* ZU = nullptr;   // depth of the umbrella shell (Q14 of its radius)
 static uint8_t* LA = nullptr;   // the ground's row
 static uint8_t* TEX = nullptr;
+static uint8_t* TXE = nullptr;  // where the lava is hot enough to glow at night
 static uint8_t* CC = nullptr;   // each LED's last colour, for the half not drawn this frame  // the ground, 128 by 64
 static int32_t* EQ = nullptr;   // each live pulse as it stands, and its slope
 static int32_t* EQD = nullptr;
@@ -450,6 +451,8 @@ static void buildGround() {
       if (dp > 150) v -= ((dp - 150) * 5) >> 1;
       const int fl = vnoise(i, j, 4, s + 6);
       if (fl > 190) v -= (fl - 190) * 2;
+      // the flows are fresh and glow at night; the provinces have crusted over
+      int em = fl > 196 ? (fl - 196) * 6 : 0;
       const int a = i << 11;
       const int tx = (cl * cosA(a)) >> 14;
       const int ty = (cl * sinA(a)) >> 14;
@@ -460,7 +463,10 @@ static void buildGround() {
         const int th = angleOf(dx * dx + dy * dy + dz * dz);
         const int rr = gr[k];
         if (th < rr + 800) {
-          if (th < 600) v = 14;
+          if (th < 600) {
+            v = 14;
+            em = 255;
+          }
           else if (th < rr - 500) v += ((214 - v) * (rr - 500 - th) * 4) / ((rr - 1100) * 5);
           else {
             const int e = th - rr;
@@ -473,6 +479,7 @@ static void buildGround() {
       if (ap > 13500) v += ((236 - v) * (ap - 13500)) / 2884;
       v = v < 0 ? 0 : v > 255 ? 255 : v;
       TEX[j * 128 + i] = (uint8_t)v;
+      TXE[j * 128 + i] = (uint8_t)(em > 255 ? 255 : em);
     }
   }
 }
@@ -676,7 +683,7 @@ static void frostOf(int f) {
 
 void setup() {
   if (!SP) {
-    const size_t bytes = (size_t)SPN * 2 + 4098 * 2 + 3074 * 2 + (size_t)NPIX * 2 * 8 + (size_t)NPIX + 128 * 64 + (size_t)NPIX * 3 + (size_t)EQN * 4 * 2 + (size_t)NE * NQ * 4 * 2;
+    const size_t bytes = (size_t)SPN * 2 + 4098 * 2 + 3074 * 2 + (size_t)NPIX * 2 * 8 + (size_t)NPIX + 128 * 64 * 2 + (size_t)NPIX * 3 + (size_t)EQN * 4 * 2 + (size_t)NE * NQ * 4 * 2;
     uint8_t* blk = (uint8_t*)PFMem::alloc(bytes);
     if (!blk) return;
     EQ = (int32_t*)blk;
@@ -696,7 +703,8 @@ void setup() {
     LO = RM + NPIX;
     LA = (uint8_t*)(LO + NPIX);
     TEX = LA + NPIX;
-    CC = TEX + 128 * 64;
+    TXE = TEX + 128 * 64;
+    CC = TXE + 128 * 64;
   }
   buildTables();
   for (int j = 0; j <= 4096; j++) AC[j] = (uint16_t)angleOf(536870912 - (j * 8 - 16384) * 32768);
@@ -1052,10 +1060,24 @@ void draw() {
   const int hzr = 440;
   const int hzg = 390 - ((un * 40) >> 8);
   const int hzb = 260 - ((un * 150) >> 8);
+  // the lava's glow: half as much again on bare ground, half under full frost
+  const int fe = 256 - (k3s >> 5);
   int rcl[NC], rsl[NC], rvl[NV];
   // for each LED of a row, which of the row's umbrellas, shadows and vents reach it, one bit each in
   // the row's order
   uint16_t cmk[W], smk[W], vmk[W];
+  // the live eruptions' vents, bands and table rows, side by side for the LED loop
+  int kex[NE], key[NE], kez[NE], kmx[NE], kmn[NE], kls[NE], kqb[NE];
+  for (int k = 0; k < nact; k++) {
+    const int e = act[k];
+    kex[k] = esx[e];
+    key[k] = esy[e];
+    kez[k] = esz[e];
+    kmx[k] = cmx[e];
+    kmn[k] = cmn[e];
+    kls[k] = els[e];
+    kqb[k] = e * NQ;
+  }
   if (tau != vtau) {
     for (int m = 0; m <= 3072; m++) VT[m] = (uint16_t)(256 - (ex((tau * m) >> 16) >> 7));
     vtau = tau;
@@ -1126,24 +1148,20 @@ void draw() {
       if (b < RS16) {
         const bool lit = disc && mu0 > -2400;
         for (int k = 0; k < nact; k++) {
-          const int e = act[k];
-          const int ex0 = esx[e];
-          const int ey0 = esy[e];
-          const int ez0 = esz[e];
-          const int dot = (nx * ex0 + ny * ey0 + nz * ez0) >> 14;
-          if (dot > cmx[e] || dot < cmn[e]) continue;
+          const int dot = (nx * kex[k] + ny * key[k] + nz * kez[k]) >> 14;
+          if (dot > kmx[k] || dot < kmn[k]) continue;
           int u = dot + 16384;
           u = u < 0 ? 0 : u > 32768 ? 32768 : u;
           const int j = u >> 3;
           const int a0 = AC[j];
           const int th = a0 + (((AC[j + 1] - a0) * (u & 7)) >> 3);
           // the nearest step of the ring's table; it is nought outside the band
-          const int qi = e * NQ + ((th + 32) >> 6);
+          const int qi = kqb[k] + ((th + 32) >> 6);
           wv += QW[qi];
           if (lit) {
             const int qd = QD[qi];
             const int gi = th >> 5;
-            int tl = ((((CS[gi] * mu0) >> 14) - els[e]) * RSN[gi]) >> 8;
+            int tl = ((((CS[gi] * mu0) >> 14) - kls[k]) * RSN[gi]) >> 8;
             tl = tl < -16384 ? -16384 : tl > 16384 ? 16384 : tl;
             dm += (qd * tl) >> 14;
           }
@@ -1173,18 +1191,21 @@ void draw() {
         const int row = LA[p];
         const int lo = LO[p] - rq;
         const int c0 = (lo >> 8) & 127;
-        const int t0 = TEX[row * 128 + c0];
-        const int t1 = TEX[row * 128 + ((c0 + 1) & 127)];
-        const int tix = t0 + (((t1 - t0) * (lo & 255)) >> 8);
         const int veil = VT[RM[p]];
-        const int dl = (dayf * (256 - veil)) >> 8;
-        r = (FR[tix] * dl * 135) >> 14;
-        g = (FG[tix] * dl * 135) >> 14;
-        bl = (FB[tix] * dl * 135) >> 14;
-        const int hv = (dayf * veil) >> 8;
-        r += (hv * hzr) >> 8;
-        g += (hv * hzg) >> 8;
-        bl += (hv * hzb) >> 8;
+        // in full night both are nought, and the device does not read the ground
+        if (dayf > 0) {
+          const int t0 = TEX[row * 128 + c0];
+          const int t1 = TEX[row * 128 + ((c0 + 1) & 127)];
+          const int tix = t0 + (((t1 - t0) * (lo & 255)) >> 8);
+          const int dl = (dayf * (256 - veil)) >> 8;
+          r = (FR[tix] * dl * 135) >> 14;
+          g = (FG[tix] * dl * 135) >> 14;
+          bl = (FB[tix] * dl * 135) >> 14;
+          const int hv = (dayf * veil) >> 8;
+          r += (hv * hzr) >> 8;
+          g += (hv * hzg) >> 8;
+          bl += (hv * hzb) >> 8;
+        }
         // cloud that condenses in the low pressure behind a front
         int cn = -wv - 200;
         cn = cn < 0 ? 0 : cn > 3000 ? 3000 : cn;
@@ -1204,6 +1225,16 @@ void draw() {
           r += (ig * 70) >> 8;
           g += ig;
           bl += (ig * 135) >> 8;
+          // the fresh lava where the Sun is low, through the haze, less of it under frost
+          if (dk > 128) {
+            const int e0 = TXE[row * 128 + c0];
+            const int e1 = TXE[row * 128 + ((c0 + 1) & 127)];
+            const int em = e0 + (((e1 - e0) * (lo & 255)) >> 8);
+            const int eg = (((((em * fe) >> 8) * (((dk - 128) * dk) >> 7)) >> 8) * (256 - veil)) >> 8;
+            r += eg;
+            g += (eg * 90) >> 8;
+            bl += (eg * 20) >> 8;
+          }
         }
         // the vents' glow
         for (int m = vmk[x]; m != 0; m &= m - 1) {
