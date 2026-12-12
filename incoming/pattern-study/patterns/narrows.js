@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Narrows
 // Family:  lightbudget
-// Idea:    A fixed amount of light comes up under a dark sheet in which discs keep growing and jostling, and it can only get out through the gaps between them, so the panel always gives out about the same light: open gaps glow a dim deep blue, closing ones burn up to white, and when the squeeze grows too great the most pressed disc gives way and the dammed light rings out through the gaps from its hole.
+// Idea:    A fixed amount of light comes up under a dark sheet in which discs keep growing and jostling, and it can only get out through the gaps between them, so each patch of the panel gives out about the same light: wide gaps glow dim, closing ones burn up to white, a lamp wandering under the sheet turns the light amber where it passes, and when the squeeze grows too great the most pressed disc gives way and the light it held spreads out through the gaps from its hole.
 // Author:  patternflow-lab
 // Date:    2026-12-12
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,10 +11,10 @@
 // @matrix 64x128
 // @knobs Hold=-1..1, Discs=0..4, Stick=-1..1, Order=0..1
 //
-// Knob 1: Hold. How much squeeze the discs take before one gives way.
-// Knob 2: Discs. How many discs share the sheet.
-// Knob 3: Stick. Whether neighbouring discs keep apart or cling together.
-// Knob 4: Order. How alike the discs grow.
+// Knob 1: Hold. How much summed overlap a disc takes before it gives way, from a quarter of an LED at -1 to three LEDs at 1. Low lets discs burst at a touch and leaves wide dim pools; high jams them tight, so the narrows burn white and bursts come less often.
+// Knob 2: Discs. How many discs share the sheet: 10 at 0, 28 at 2 and 40 at 4, from a few coarse discs with a mean radius of 17 LEDs to a fine foam of 9.
+// Knob 3: Stick. Within four LEDs of touching, neighbours push apart below 0 and pull together above it, so the gaps even out or the discs gather in clumps around wider pools.
+// Knob 4: Order. At 0 the discs grow at rates up to four times apart and may reach 2.4 times the mean radius, so giants sit among small ones; at 1 they all grow alike and stop at 1.3 times.
 
 const W = 64;
 const H = 128;

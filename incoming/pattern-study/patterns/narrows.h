@@ -11,14 +11,19 @@
 //
 // Cost. Everything is integers, and every table is built from integer
 // arithmetic so this copy and the JavaScript build the same ones. A frame
-// grows the discs, pushes the touching pairs apart twice (a bounding-box test
-// first, then one integer square root per near pair) and picks the most
-// squeezed. Then each disc stamps its distance field into a frame of 16-bit
-// distances, only over the LEDs within three LEDs of its edge, a row's span
-// from a 2048-entry square-root table and each LED one table read; the frame
-// is summed into 4x4 LED blocks, spread by a 1 4 6 4 1 pass each way, and each
-// block's light is the lamp over its way out, one division a block. A LED then
-// costs two bilinear multiplies, a shore table read and a colour table read.
+// grows the discs by a feed that breathes on a 37 s wave, pushes the touching
+// pairs apart twice (a bounding-box test first, and when Stick is 0 a pair
+// that does not overlap stops before its integer square root) and picks the
+// most squeezed. Then each disc stamps its distance field into a frame of
+// 16-bit distances, only over the LEDs within three LEDs of its edge: a row's
+// span from a 2048-entry square-root table, the part more than three LEDs
+// inside filled without measuring, and an LED already deep in another disc
+// skipped. The frame is summed into 4x4 LED blocks and each block's light is
+// the lamp over its own way out, one division a block. A flood ring reads its
+// distance from a table by the block distance squared. An LED then costs two
+// bilinear pairs (light and the lamp's warmth), one shore table read and one
+// read of a colour table baked for sixteen steps of warmth. The heaviest knob
+// setting, all four at their tops, comes to about 11 ms on the estimate.
 // No libm call runs after setup(), nothing is allocated after it, and PFMem
 // gives the 16 KB distance frame.
 
