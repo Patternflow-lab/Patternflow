@@ -44,20 +44,24 @@ const TA = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 85, 85, 85, 85, 85, 85, 255, 255
 const TM = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 63, 63, 63, 63, 63, 63, 239, 239, 239, 239, 239, 239, 23, 23, 23, 23, 23, 23, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 const THREAD = [236, 228, 214]; // the lifeline's cotton
 
-// skeins: four dyes each, brightest channel about 230
-const CWAYS = 5;
+// skeins: four dyes each, evened so that each averages about the same brightness on the cloth
+const CWAYS = 7;
 // a dark, a middle, a light and an accent, in that order along the repeat
 const CW = [
   // harbour: deep teal, sea glass, cream, coral
-  [12, 112, 134, 84, 204, 172, 240, 226, 200, 255, 98, 78],
+  [14, 126, 150, 84, 204, 172, 240, 226, 200, 255, 98, 78],
   // plum: aubergine, rose, blush, gold
   [128, 32, 128, 240, 88, 140, 255, 192, 172, 255, 188, 56],
   // ember: oxblood, rust, honey, cream
-  [156, 30, 40, 236, 100, 40, 255, 192, 84, 246, 226, 192],
+  [146, 28, 38, 236, 100, 40, 255, 192, 84, 246, 226, 192],
   // moss: forest, moss, mustard, sky
-  [36, 112, 52, 140, 184, 60, 244, 204, 64, 118, 190, 236],
+  [44, 140, 64, 150, 204, 64, 244, 204, 64, 130, 206, 250],
   // ink: navy, cobalt, ice, violet
-  [32, 52, 156, 52, 132, 250, 200, 230, 255, 156, 92, 244],
+  [30, 48, 140, 50, 124, 236, 200, 230, 255, 156, 92, 244],
+  // rose: wine, coral, blush, mint
+  [110, 20, 60, 250, 110, 110, 255, 214, 200, 120, 230, 190],
+  // sunflower: umber, gold, cream, cobalt
+  [120, 60, 20, 240, 170, 30, 255, 236, 170, 40, 90, 230],
 ];
 const SEG = [22282, 39322, 55050]; // where the four dyes meet in a repeat, Q16 (0.34, 0.60, 0.84)
 const BLEND = 2300; // how far a dye bleeds into the next, Q16
@@ -116,6 +120,9 @@ function newState() {
     skein: 0, // rows left in this skein
     snagT: 0,
     hookT: 0, // the hook's pause before it takes up the next ladder
+    ten: 0, // the hand's tension: yarn a stitch over 256, plus or minus
+    tgt: 0, // the tension it is drifting to
+    tleft: 0, // rows before it drifts somewhere else
     lw: new Int32Array(MAXL),
     ltop: new Int32Array(MAXL),
     lfront: new Int32Array(MAXL),
@@ -129,7 +136,7 @@ function newState() {
     warm: false,
   };
   st.cw = rndInt(CWAYS);
-  st.skein = 140 + rndInt(120);
+  st.skein = 60 + rndInt(60);
   st.s = rndInt(5632);
   newRepeat(st);
   st.snagT = 1000000 + rndInt(2000) * 1000;
@@ -138,7 +145,7 @@ function newState() {
 }
 
 function newRepeat(st) {
-  for (let i = 0; i < 3; i++) st.seg[i] = SEG[i] - 1966 + rndInt(3932);
+  for (let i = 0; i < 3; i++) st.seg[i] = SEG[i] - 5000 + rndInt(10000);
 }
 
 function ratioOf(k4) {
@@ -153,13 +160,20 @@ function ratioOf(k4) {
 function startRow(st) {
   const slot = st.kact % RING;
   for (let w = 0; w < N; w++) st.typ[slot * N + w] = 0;
+  // the hand loosens and tightens every 6 to 17 rows, by up to a sixth of a stitch's yarn, and the
+  // pooling bends with it: a steady argyle turns to stripes and back
+  if (--st.tleft <= 0) {
+    st.tgt = rndInt(81) - 40;
+    st.tleft = 6 + rndInt(12);
+  }
+  st.ten += (st.tgt - st.ten) >> 2;
   let sp = 0;
   if (st.k3 >= -3686) sp = 3 + (((4096 - st.k3) * 11) >> 13);
   st.life[slot] = sp > 0 && st.kact % sp === 0 ? 1 : 0;
   st.skein--;
   if (st.skein <= 0) {
     st.cw = (st.cw + 1 + rndInt(CWAYS - 1)) % CWAYS;
-    st.skein = 140 + rndInt(120);
+    st.skein = 60 + rndInt(60);
   }
   st.rep = (((2 * N * 256) * ratioOf(st.k4)) >> 12);
 }
@@ -194,10 +208,10 @@ function knitStitch(st) {
     st.col[i * 3 + ch] = (v * heather) >> 8;
   }
   st.typ[i] = KNITTED | stitchType(st, w);
-  // the yarn moves on by one stitch, a little more or less as the hand's tension drifts
+  // the yarn moves on by one stitch, more or less by the hand's tension and a small wobble in it
   const a = (st.clk >>> 15) & 1023;
   const b = (((st.clk >>> 14) * 3) >>> 2) & 1023;
-  const len = 256 + ((SIN[a] * 6 + SIN[b] * 4) >> 14);
+  const len = 256 + st.ten + ((SIN[a] * 6 + SIN[b] * 4) >> 14);
   st.s += len;
   if (st.s >= st.rep) {
     st.s -= st.rep;

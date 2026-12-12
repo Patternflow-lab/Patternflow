@@ -63,14 +63,17 @@ static const uint8_t TA[48] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 85, 85, 85, 8
 static const uint8_t TM[48] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 63, 63, 63, 63, 63, 63, 239, 239, 239, 239, 239, 239, 23, 23, 23, 23, 23, 23, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 static const int32_t THREAD[3] = {236, 228, 214};  // the lifeline's cotton
 
-// skeins: a dark, a middle, a light and an accent, in that order along the repeat
-constexpr int CWAYS = 5;
+// skeins: a dark, a middle, a light and an accent, in that order along the repeat, evened so that
+// each averages about the same brightness on the cloth
+constexpr int CWAYS = 7;
 static const uint8_t CW[CWAYS][12] = {
-    {12, 112, 134, 84, 204, 172, 240, 226, 200, 255, 98, 78},   // harbour
+    {14, 126, 150, 84, 204, 172, 240, 226, 200, 255, 98, 78},   // harbour
     {128, 32, 128, 240, 88, 140, 255, 192, 172, 255, 188, 56},  // plum
-    {156, 30, 40, 236, 100, 40, 255, 192, 84, 246, 226, 192},   // ember
-    {36, 112, 52, 140, 184, 60, 244, 204, 64, 118, 190, 236},   // moss
-    {32, 52, 156, 52, 132, 250, 200, 230, 255, 156, 92, 244},   // ink
+    {146, 28, 38, 236, 100, 40, 255, 192, 84, 246, 226, 192},   // ember
+    {44, 140, 64, 150, 204, 64, 244, 204, 64, 130, 206, 250},   // moss
+    {30, 48, 140, 50, 124, 236, 200, 230, 255, 156, 92, 244},   // ink
+    {110, 20, 60, 250, 110, 110, 255, 214, 200, 120, 230, 190},  // rose
+    {120, 60, 20, 240, 170, 30, 255, 236, 170, 40, 90, 230},    // sunflower
 };
 static const int32_t SEG[3] = {22282, 39322, 55050};  // where the four dyes meet in a repeat, Q16
 constexpr int32_t BLEND = 2300;                       // how far a dye bleeds into the next, Q16
@@ -101,6 +104,7 @@ static int32_t seg[3];
 static int cw = 0;
 static int32_t skein = 0, snagT = 0;
 static int32_t hookT = 0;  // the hook's pause before it takes up the next ladder
+static int32_t ten = 0, tgt = 0, tleft = 0;  // the hand's tension, where it drifts to, and for how many rows
 static int32_t lw[MAXL], ltop[MAXL], lfront[MAXL], lstate[MAXL], ltim[MAXL];
 static int nl = 0;
 static int32_t k1V = 0, k2V = 8192, k3V = 0, k4V = 245;
@@ -114,7 +118,7 @@ static inline int32_t rndInt(int32_t n) { return (int32_t)(((rnd32() >> 16) * (u
 static inline bool alive(int32_t k) { return k <= kact && k > kact - RING; }
 
 static void newRepeat() {
-  for (int i = 0; i < 3; i++) seg[i] = SEG[i] - 1966 + rndInt(3932);
+  for (int i = 0; i < 3; i++) seg[i] = SEG[i] - 5000 + rndInt(10000);
 }
 
 static int32_t ratioOf(int32_t k4) {
@@ -128,13 +132,20 @@ static int32_t ratioOf(int32_t k4) {
 static void startRow() {
   const int slot = kact % RING;
   for (int w = 0; w < N; w++) typ[slot * N + w] = 0;
+  // the hand loosens and tightens every 6 to 17 rows, by up to a sixth of a stitch's yarn, and the
+  // pooling bends with it: a steady argyle turns to stripes and back
+  if (--tleft <= 0) {
+    tgt = rndInt(81) - 40;
+    tleft = 6 + rndInt(12);
+  }
+  ten += (tgt - ten) >> 2;
   int32_t sp = 0;
   if (k3V >= -3686) sp = 3 + (((4096 - k3V) * 11) >> 13);
   life[slot] = (sp > 0 && kact % sp == 0) ? 1 : 0;
   skein--;
   if (skein <= 0) {
     cw = (cw + 1 + rndInt(CWAYS - 1)) % CWAYS;
-    skein = 140 + rndInt(120);
+    skein = 60 + rndInt(60);
   }
   rep = ((2 * N * 256) * ratioOf(k4V)) >> 12;
 }
@@ -166,10 +177,10 @@ static void knitStitch() {
     col[i * 3 + ch] = (uint8_t)((v * heather) >> 8);
   }
   typ[i] = KNITTED | stitchType(w);
-  // the yarn moves on by one stitch, a little more or less as the hand's tension drifts
+  // the yarn moves on by one stitch, more or less by the hand's tension and a small wobble in it
   const int a = (int)((clk >> 15) & 1023u);
   const int b = (int)((((clk >> 14) * 3u) >> 2) & 1023u);
-  const int32_t len = 256 + (((int32_t)SIN[a] * 6 + (int32_t)SIN[b] * 4) >> 14);
+  const int32_t len = 256 + ten + (((int32_t)SIN[a] * 6 + (int32_t)SIN[b] * 4) >> 14);
   ys += len;
   if (ys >= rep) {
     ys -= rep;
@@ -224,8 +235,11 @@ static void newState() {
   rep = 5632;
   nl = 0;
   hookT = 0;
+  ten = 0;
+  tgt = 0;
+  tleft = 0;
   cw = rndInt(CWAYS);
-  skein = 140 + rndInt(120);
+  skein = 60 + rndInt(60);
   ys = rndInt(5632);
   newRepeat();
   snagT = 1000000 + rndInt(2000) * 1000;
