@@ -23,7 +23,7 @@ const TICK = 16667; // microseconds a step, 60 a second
 const NI = 16; // cells a row (odd rows have 15)
 const NJ = 36; // rows
 const NC = NI * NJ;
-const ROBOTS = 120;
+const ROBOTS = 96;
 const MAXW = 16;
 const PH_BUILD = 0;
 const PH_BLOOM = 1;
@@ -49,8 +49,10 @@ const PAL = [
 ];
 const NPAL = 8;
 const WALK = [255, 244, 214];
-const CROWD = [22, 30, 48];
-const CROWD_MIX = 52;
+const CROWD = [10, 14, 26];
+const CROWD_MIX = 128;
+const TRAIL = 6; // how fast the glow a walker leaves behind fades, in 1/256 a step
+const GHOST = 64; // how bright the shape's plan shows before robots fill it, out of 256
 
 // walk speed in 1/256 cell a tick, at Pace -1, -0.75, ... 1
 const SPD = [24, 28, 33, 38, 44, 52, 61, 72, 85, 85];
@@ -208,6 +210,8 @@ function newState() {
     cb: new Uint8Array(NC),
     born: new Int32Array(NC), // the tick a robot stopped
     target: new Uint8Array(NC),
+    plan: new Uint8Array(NC), // steps from the seed inside the shape, the layer a robot will take there
+    trail: new Uint8Array(NC), // the glow where a walker has just been
     out: new Uint8Array(NC), // free and reachable from the panel's edge
     order: new Int32Array(NC),
     seen: new Uint8Array(NC),
@@ -408,6 +412,7 @@ function makeTarget(st) {
     let t = 0;
     q[t++] = st.seedCell;
     seen[st.seedCell] = 1;
+    st.plan[st.seedCell] = 0;
     while (h < t && t < robots) {
       const c = q[h++];
       for (let d = 0; d < 6 && t < robots; d++) {
@@ -429,7 +434,10 @@ function makeTarget(st) {
         const py = YQ[n] >> 4;
         let inside = false;
         for (let k = 0; k < caps && !inside; k++) inside = inCapsule(k, px, py);
-        if (inside) q[t++] = n;
+        if (inside) {
+          st.plan[n] = st.plan[c] + 1;
+          q[t++] = n;
+        }
       }
     }
     count = t;
@@ -657,6 +665,7 @@ function decide(st, w) {
   }
   kind[c] = 0;
   kind[go] = 3;
+  st.trail[c] = 255;
   st.wp[w] = c;
   st.wc[w] = go;
   st.wd[w] = gd;
@@ -673,12 +682,12 @@ function newShape(st) {
     st.mark[c] = 0;
     if (kind[c] === 1) n++;
   }
-  // the new shape runs from the crowd to the far end of the panel, near the middle
+  // the new shape runs from the crowd towards some point of the panel's far third
   let cy = 0;
   for (let c = 0; c < NC; c++) if (kind[c] === 1) cy += YQ[c] >> 8;
   const top = cy < n * 64;
-  st.ax = 512 + rndInt(st, 193) - 96;
-  st.ay = top ? 1832 - rndInt(st, 97) : 216 + rndInt(st, 97);
+  st.ax = 224 + rndInt(st, 577);
+  st.ay = top ? 1832 - rndInt(st, 481) : 216 + rndInt(st, 481);
   const ax = st.ax >> 4;
   const ay = st.ay >> 4;
   flood(st);
@@ -712,6 +721,7 @@ function newShape(st) {
 
 function step(st) {
   st.tick++;
+  for (let c = 0; c < NC; c++) st.trail[c] = st.trail[c] > TRAIL ? st.trail[c] - TRAIL : 0;
   if (st.phase === PH_BUILD) {
     if (Math.abs(st.k1 - st.shapeK) > 256) {
       st.shapeK = st.k1;
@@ -806,13 +816,8 @@ function init(st) {
     st.cb[c] = RGB[2];
   }
   newShape(st);
-  // build part of the first shape before the first frame
-  const half = st.left >> 1;
-  let guard = 0;
-  while (st.left > half && st.phase === PH_BUILD && guard < 8000) {
-    step(st);
-    guard++;
-  }
+  // twenty seconds of work before the first frame
+  for (let i = 0; i < 1200; i++) step(st);
 }
 
 function blendDisc(OUT, xq, yq, r, g, b) {
@@ -881,7 +886,22 @@ function render(st) {
     const b = st.wc[w];
     const x = XQ[a] + (((XQ[b] - XQ[a]) * e) >> 8);
     const y = YQ[a] + (((YQ[b] - YQ[a]) * e) >> 8);
-    addHalo(OUT, x, y, 70, 64, 52);
+    addHalo(OUT, x, y, 120, 108, 86);
+  }
+  // the shape the robots carry in mind, faint in the colours its layers will take
+  if (st.phase === PH_BUILD) {
+    for (let c = 0; c < NC; c++) {
+      if (!st.target[c] || kind[c] !== 0) continue;
+      layerColour(st, st.pal, st.plan[c], RGB);
+      blendDisc(OUT, XQ[c], YQ[c], (RGB[0] * GHOST) >> 8, (RGB[1] * GHOST) >> 8, (RGB[2] * GHOST) >> 8);
+    }
+  }
+  // where the walkers have just been: a fading glow along the edge
+  for (let c = 0; c < NC; c++) {
+    const v = st.trail[c];
+    if (v === 0 || kind[c] !== 0) continue;
+    const a = (v * v) >> 8;
+    blendDisc(OUT, XQ[c], YQ[c], (WALK[0] * a) >> 8, (WALK[1] * a) >> 8, (WALK[2] * a) >> 8);
   }
   for (let c = 0; c < NC; c++) {
     const k = kind[c];

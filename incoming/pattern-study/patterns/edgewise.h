@@ -47,7 +47,7 @@ constexpr int32_t TICK = 16667;  // microseconds a step, 60 a second
 constexpr int NI = 16;           // cells a row (odd rows have 15)
 constexpr int NJ = 36;           // rows
 constexpr int NC = NI * NJ;
-constexpr int32_t ROBOTS = 120;
+constexpr int32_t ROBOTS = 96;
 constexpr int MAXW = 16;
 constexpr int32_t PH_BUILD = 0;
 constexpr int32_t PH_BLOOM = 1;
@@ -68,8 +68,10 @@ static const int32_t PAL[72] = {
 };
 constexpr int32_t NPAL = 8;
 static const int32_t WALK[3] = {255, 244, 214};
-static const int32_t CROWD[3] = {22, 30, 48};
-constexpr int32_t CROWD_MIX = 52;
+static const int32_t CROWD[3] = {10, 14, 26};
+constexpr int32_t CROWD_MIX = 128;
+constexpr int32_t TRAIL = 6;   // how fast the glow a walker leaves behind fades, in 1/256 a step
+constexpr int32_t GHOST = 64;  // how bright the shape's plan shows before robots fill it, out of 256
 
 // walk speed in 1/256 cell a tick, at Pace -1, -0.75, ... 1
 static const int32_t SPD[10] = {24, 28, 33, 38, 44, 52, 61, 72, 85, 85};
@@ -98,6 +100,8 @@ static uint8_t mark[NC];  // 1 built in this shape, 2 fading into the crowd
 static uint8_t cr[NC], cg[NC], cb[NC];
 static int32_t born[NC];  // the tick a robot stopped
 static uint8_t target[NC];
+static uint8_t plan[NC];   // steps from the seed inside the shape, the layer a robot will take there
+static uint8_t trail[NC];  // the glow where a walker has just been
 static uint8_t outF[NC];  // free and reachable from the panel's edge
 static int16_t order[NC];
 static uint8_t seen[NC];
@@ -256,6 +260,8 @@ void setup() {
     cb[c] = 0;
     born[c] = 0;
     target[c] = 0;
+    plan[c] = 0;
+    trail[c] = 0;
     outF[c] = 0;
     order[c] = 0;
     seen[c] = 0;
@@ -441,6 +447,7 @@ static void makeTarget() {
     int32_t t = 0;
     order[t++] = (int16_t)seedCell;
     seen[seedCell] = 1;
+    plan[seedCell] = 0;
     while (h < t && t < robots) {
       const int c = order[h++];
       for (int d = 0; d < 6 && t < robots; d++) {
@@ -462,7 +469,10 @@ static void makeTarget() {
         const int32_t py = YQ[n] >> 4;
         bool inside = false;
         for (int k = 0; k < caps && !inside; k++) inside = inCapsule(k, px, py);
-        if (inside) order[t++] = (int16_t)n;
+        if (inside) {
+          plan[n] = (uint8_t)(plan[c] + 1);
+          order[t++] = (int16_t)n;
+        }
       }
     }
     count = t;
@@ -687,6 +697,7 @@ static void decide(int w) {
   }
   kind[c] = 0;
   kind[go] = 3;
+  trail[c] = 255;
   wp[w] = c;
   wc[w] = go;
   wd[w] = gd;
@@ -702,13 +713,13 @@ static void newShape() {
     mark[c] = 0;
     if (kind[c] == 1) n++;
   }
-  // the new shape runs from the crowd to the far end of the panel, near the middle
+  // the new shape runs from the crowd towards some point of the panel's far third
   int32_t cy = 0;
   for (int c = 0; c < NC; c++)
     if (kind[c] == 1) cy += YQ[c] >> 8;
   const bool top = cy < n * 64;
-  ax = 512 + rndInt(193) - 96;
-  ay = top ? 1832 - rndInt(97) : 216 + rndInt(97);
+  ax = 224 + rndInt(577);
+  ay = top ? 1832 - rndInt(481) : 216 + rndInt(481);
   const int32_t lx = ax >> 4;
   const int32_t ly = ay >> 4;
   flood();
@@ -743,6 +754,7 @@ static void newShape() {
 
 static void step() {
   tick++;
+  for (int c = 0; c < NC; c++) trail[c] = (uint8_t)(trail[c] > TRAIL ? trail[c] - TRAIL : 0);
   if (phase == PH_BUILD) {
     if (abs(k1V - shapeK) > 256) {
       shapeK = k1V;
@@ -836,13 +848,8 @@ static void initWorld() {
     cb[c] = (uint8_t)rgb[2];
   }
   newShape();
-  // build part of the first shape before the first frame
-  const int32_t half = left >> 1;
-  int32_t guard = 0;
-  while (left > half && phase == PH_BUILD && guard < 8000) {
-    step();
-    guard++;
-  }
+  // twenty seconds of work before the first frame
+  for (int i = 0; i < 1200; i++) step();
 }
 
 static void blendDisc(int32_t xq, int32_t yq, int32_t r, int32_t g, int32_t b) {
@@ -908,7 +915,23 @@ static void render() {
     const int b = wc[w];
     const int32_t x = XQ[a] + (((XQ[b] - XQ[a]) * e) >> 8);
     const int32_t y = YQ[a] + (((YQ[b] - YQ[a]) * e) >> 8);
-    addHalo(x, y, 70, 64, 52);
+    addHalo(x, y, 120, 108, 86);
+  }
+  // the shape the robots carry in mind, faint in the colours its layers will take
+  if (phase == PH_BUILD) {
+    int32_t rgb[3];
+    for (int c = 0; c < NC; c++) {
+      if (!target[c] || kind[c] != 0) continue;
+      layerColour(pal, plan[c], rgb);
+      blendDisc(XQ[c], YQ[c], (rgb[0] * GHOST) >> 8, (rgb[1] * GHOST) >> 8, (rgb[2] * GHOST) >> 8);
+    }
+  }
+  // where the walkers have just been: a fading glow along the edge
+  for (int c = 0; c < NC; c++) {
+    const int32_t v = trail[c];
+    if (v == 0 || kind[c] != 0) continue;
+    const int32_t a = (v * v) >> 8;
+    blendDisc(XQ[c], YQ[c], (WALK[0] * a) >> 8, (WALK[1] * a) >> 8, (WALK[2] * a) >> 8);
   }
   for (int c = 0; c < NC; c++) {
     const uint8_t k = kind[c];
