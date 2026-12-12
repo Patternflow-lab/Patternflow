@@ -491,11 +491,19 @@ describe('HomeOverview', () => {
     expect(css).toMatch(
       /\.postPhoto\s*\{[^}]*float: left;[^}]*width: calc\(\(100% - var\(--pf-home-head\)\) \* 2 \/ 5\);[^}]*margin: 0 var\(--pf-home-head\) var\(--pf-home-tight\) 0;/,
     );
+    // The float's 10px under the photo is in the post's height, so the words
+    // take 10px under them too and the post gives the 10px back: it ends
+    // where its photo or its words end, whichever is lower.
+    expect(css).toMatch(/\.post\s*\{[^}]*margin: 0 0 calc\(-1 \* var\(--pf-home-tight\)\);/);
+    expect(css).toMatch(/\.postCaption\s*\{[^}]*padding-bottom: var\(--pf-home-tight\);/);
     // From 440px the words stand beside a photo a third of the column.
     const wide = containerRule(css, '.post {')!;
     expect(wide.min).toBe(440);
-    expect(wide.body).toMatch(/\.post\s*\{[^}]*grid-template-columns: minmax\(0, 1fr\) minmax\(0, 2fr\);/);
+    expect(wide.body).toMatch(
+      /\.post\s*\{[^}]*margin: 0;[^}]*grid-template-columns: minmax\(0, 1fr\) minmax\(0, 2fr\);/,
+    );
     expect(wide.body).toMatch(/\.postPhoto\s*\{[^}]*float: none;[^}]*margin: 0;/);
+    expect(wide.body).toMatch(/\.postCaption\s*\{\s*padding-bottom: 0;/);
     expect(css).not.toMatch(/@container \(min-width: 520px\)/);
   });
 

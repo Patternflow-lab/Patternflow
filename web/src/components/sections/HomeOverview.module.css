@@ -263,8 +263,14 @@
   gap: var(--pf-home-item);
 }
 
+/* The words keep --pf-home-tight clear of the photo's foot. A float's
+   margin counts in its post's height, so a post whose words end beside the
+   photo (saladman's on a 390px phone) stood 10px taller than its photo,
+   58px over the next rule and not 48. The words take the same 10px under
+   them, and the post gives it back, so it ends where its photo or its
+   words end. */
 .post {
-  margin: 0;
+  margin: 0 0 calc(-1 * var(--pf-home-tight));
   min-width: 0;
   display: flow-root;
 }
@@ -280,8 +286,15 @@
   background: var(--cream-2);
 }
 
+.postCaption {
+  padding-bottom: var(--pf-home-tight);
+  font-size: var(--pf-home-small);
+  line-height: 1.55;
+}
+
 @container (min-width: 440px) {
   .post {
+    margin: 0;
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
     column-gap: var(--pf-home-head);
@@ -293,15 +306,14 @@
     width: auto;
     margin: 0;
   }
+
+  .postCaption {
+    padding-bottom: 0;
+  }
 }
 
 .wrap .postPhoto:focus-visible {
   outline-offset: -2px;
-}
-
-.postCaption {
-  font-size: var(--pf-home-small);
-  line-height: 1.55;
 }
 
 /* The name over the place, as a post's header has them. Side by side they
