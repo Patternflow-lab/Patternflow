@@ -237,53 +237,83 @@
 
    In a column under 440px (a phone, a desktop window under about 1180px)
    the photo is two fifths of the column, 129px on a 390px phone, and the
-   words have the other three. The posts stood in a row that moved
+   words start beside it. The posts stood in a row that moved
    sideways there, 267px wide on a 390px phone: one builder's words showed,
    the next post's ran off the screen's edge cut mid-word on seven lines
    ("in a world w", "San Francisc"), and the third was out of sight. The
    section is 987px where the row was 766. Full-width photos stacked would
    have made it over 1,400px.
 
+   There the words go on under the photo once they pass it, across the
+   whole column, as a caption runs under a picture in a magazine. Held to
+   the 193px beside a 129px photo on a 390px phone, SimonePDA's words ran
+   14 lines and ended 179px under the photo, with a 129 by 179px hole
+   under it; jof's ended 93px under his. Under the photo they take 342px,
+   and the two posts are 65 and 21px shorter. The photo stays two fifths
+   of the column, as wide as a photo of the wall over it.
+
    From 440px (a tablet's 560px column, a 1440px window's 577px) the photo
    is a third of the column. Side by side in three columns of 176px at
    1440, SimonePDA's words ran 16 lines and saladman's 5 under the same row
-   of photos; beside a 184px photo they run 8 lines and 3. */
+   of photos; beside a 184px photo they run 8 lines and 3, and none of them
+   reaches the photo's foot. */
 .posts {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--pf-home-item);
 }
 
+/* The words keep --pf-home-tight clear of the photo's foot. A float's
+   margin counts in its post's height, so a post whose words end beside the
+   photo (saladman's on a 390px phone) stood 10px taller than its photo,
+   58px over the next rule and not 48. The words take the same 10px under
+   them, and the post gives it back, so it ends where its photo or its
+   words end. */
 .post {
-  margin: 0;
+  margin: 0 0 calc(-1 * var(--pf-home-tight));
   min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  column-gap: var(--pf-home-head);
-  align-items: start;
-}
-
-@container (min-width: 440px) {
-  .post {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-  }
+  display: flow-root;
 }
 
 .postPhoto {
   position: relative;
   display: block;
+  float: left;
+  width: calc((100% - var(--pf-home-head)) * 2 / 5);
+  margin: 0 var(--pf-home-head) var(--pf-home-tight) 0;
   aspect-ratio: 3 / 4;
   overflow: hidden;
   background: var(--cream-2);
 }
 
-.wrap .postPhoto:focus-visible {
-  outline-offset: -2px;
-}
-
 .postCaption {
+  padding-bottom: var(--pf-home-tight);
   font-size: var(--pf-home-small);
   line-height: 1.55;
+}
+
+@container (min-width: 440px) {
+  .post {
+    margin: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    column-gap: var(--pf-home-head);
+    align-items: start;
+  }
+
+  .postPhoto {
+    float: none;
+    width: auto;
+    margin: 0;
+  }
+
+  .postCaption {
+    padding-bottom: 0;
+  }
+}
+
+.wrap .postPhoto:focus-visible {
+  outline-offset: -2px;
 }
 
 /* The name over the place, as a post's header has them. Side by side they
@@ -469,7 +499,7 @@
 /* Multiply lays a logo's white ground into the cream, so How-To Geek's
    white square no longer stands out of the page. The opacity is the logo's
    and not the cell's: on the cell it made a group of its own, and the white
-   multiplied with nothing. Each logo's --tone is its share of one ink
+   multiplied with nothing. Each logo's --tone brings its ink to one grey
    (pressTone in HomeOverview.tsx). */
 .pressLogo {
   display: block;
@@ -490,7 +520,7 @@
    draws each logo a quarter larger, a square one at 45px. At 36px the
    eight filled 271 of 577px at 1440, with 102px of cream between
    columns, under titles of 54px. In a phone's 342px column they fill 79%.
-   Each keeps its shape and its share of the ink, and the four columns,
+   Each keeps its shape and its grey, and the four columns,
    339px and three gaps of 12, fit the 480px the rule starts at. */
 @container (min-width: 480px) {
   .pressLogo {
