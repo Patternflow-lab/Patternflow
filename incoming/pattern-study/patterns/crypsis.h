@@ -43,7 +43,7 @@ constexpr int W = FRAME_W;
 constexpr int H = FRAME_H;
 constexpr int NPX = W * H;
 constexpr int L = 8;            // lamps behind the glass
-constexpr int MAXP = 96;        // patches at most
+constexpr int MAXP = 140;       // patches at most
 constexpr int32_t DIE = 524288;  // us the bird takes over a patch
 constexpr int32_t GHOST = 262144;  // us the white of a taken patch lasts
 constexpr int GH = 8;           // ghosts at once
@@ -65,14 +65,14 @@ static uint16_t MCOV[4 * MS * MS];
 static uint16_t MRIM[4 * MS * MS];
 
 static const uint8_t STOPS[8][3] = {
-    {255, 150, 30},   // amber
-    {255, 80, 60},    // coral
-    {240, 50, 130},   // rose
-    {150, 60, 230},   // violet
-    {60, 80, 255},    // indigo
-    {20, 190, 210},   // teal
-    {40, 220, 110},   // jade
-    {230, 210, 40},   // gold
+    {255, 160, 40},   // amber
+    {140, 20, 30},    // wine
+    {235, 60, 140},   // rose
+    {80, 30, 150},    // deep violet
+    {50, 90, 240},    // cobalt
+    {20, 180, 200},   // teal
+    {20, 100, 45},    // bottle green
+    {240, 215, 60},   // gold
 };
 static const int32_t AX[4] = {14, 16, 18, 12};
 static const int32_t AY[4] = {18, 20, 22, 17};
@@ -92,7 +92,7 @@ static int32_t gx[GH], gy[GH], gm[GH], gt[GH];
 static int32_t gi = 0;
 static bool warm = false;
 static bool ready = false;
-static int32_t gainV = 4096, nTV = 42, mulV = 256, flowV = 246;
+static int32_t gainV = 4096, nTV = 70, mulV = 256, flowV = 246;
 
 // the frame's scratch
 static int32_t DX2[L * W];
@@ -484,7 +484,7 @@ void update(float dt, const InputFrame& input) {
   k3 = k3 < -4096 ? -4096 : k3 > 4096 ? 4096 : k3;
   k4 = k4 < 0 ? 0 : k4 > 4096 ? 4096 : k4;
   gainV = 4096 + k1;
-  nTV = k2 <= 8192 ? 12 + ((k2 * 15) >> 12) : 42 + (((k2 - 8192) * 27) >> 12);
+  nTV = k2 <= 8192 ? 20 + ((k2 * 25) >> 12) : 70 + (((k2 - 8192) * 35) >> 12);
   mulV = EXP[128 - (k3 >> 6)];
   flowV = k4;
   int32_t us = (int32_t)(dt * 1000000.0f + 0.5f);

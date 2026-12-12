@@ -12,7 +12,7 @@
 // @knobs Eye=-1..1, Brood=0..4, Shift=-1..1, Flow=0..1
 //
 // Knob 1: Eye. How sharp the bird is: at -1 it takes patches at random and they stay a confetti of colours, at 0 a patch that stands out is taken first, and at 1 only the best matched survive.
-// Knob 2: Brood. How many patches there are, 12 at 0, 42 at 2 and 96 at 4.
+// Knob 2: Brood. How many patches there are, 20 at 0, 70 at 2 and 140 at 4.
 // Knob 3: Shift. How fast the glass changes, four times slower at -1 and four times faster at 1: the lamps behind it wander and now and then one swings to another colour.
 // Knob 4: Flow. How often a newborn takes after a patch from anywhere instead of its nearest neighbour, so at 1 the colours of different panes mix and no pane keeps patches of its own.
 
@@ -20,7 +20,7 @@ const W = 64;
 const H = 128;
 const NPX = W * H;
 const L = 8; // lamps behind the glass
-const MAXP = 96; // patches at most
+const MAXP = 140; // patches at most
 const DIE = 524288; // us the bird takes over a patch
 const GHOST = 262144; // us the white of a taken patch lasts
 const GH = 8; // ghosts at once
@@ -103,16 +103,16 @@ const GLOW = new Int32Array(641);
   }
 }
 
-// the colours of the glass, eight jewel tones in a loop, 32 steps between each two
+// the colours of the glass, eight tones in a loop, bright ones and deep ones, 32 steps between each two
 const STOPS = [
-  [255, 150, 30], // amber
-  [255, 80, 60], // coral
-  [240, 50, 130], // rose
-  [150, 60, 230], // violet
-  [60, 80, 255], // indigo
-  [20, 190, 210], // teal
-  [40, 220, 110], // jade
-  [230, 210, 40], // gold
+  [255, 160, 40], // amber
+  [140, 20, 30], // wine
+  [235, 60, 140], // rose
+  [80, 30, 150], // deep violet
+  [50, 90, 240], // cobalt
+  [20, 180, 200], // teal
+  [20, 100, 45], // bottle green
+  [240, 215, 60], // gold
 ];
 const PR = new Uint8Array(256);
 const PG = new Uint8Array(256);
@@ -210,7 +210,7 @@ function newState() {
     fc: 0, // frames drawn
     full: false, // the glass has been drawn whole once
     gain: 4096,
-    nT: 42,
+    nT: 70,
     mul: 256,
     flow: 246,
   };
@@ -451,7 +451,7 @@ export function update(dt, input, params) {
   const k3 = Math.max(-4096, Math.min(4096, Math.floor(kv[2] * 4096)));
   const k4 = Math.max(0, Math.min(4096, Math.floor(kv[3] * 4096)));
   st.gain = 4096 + k1;
-  st.nT = k2 <= 8192 ? 12 + ((k2 * 15) >> 12) : 42 + (((k2 - 8192) * 27) >> 12);
+  st.nT = k2 <= 8192 ? 20 + ((k2 * 25) >> 12) : 70 + (((k2 - 8192) * 35) >> 12);
   st.mul = EXP[128 - (k3 >> 6)];
   st.flow = k4;
   let us = Math.round(dt * 1e6);
