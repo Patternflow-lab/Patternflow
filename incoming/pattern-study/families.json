@@ -911,5 +911,6 @@
   "drawdown": { "label": "깔때기로 끌려 내려가는 붓기 기록", "color": "#ff5c93" },
   "bloomwell": { "label": "넘쳐 흐르는 빛 우물", "color": "#f4b860" },
   "coincidence": { "label": "겹친 자리만 켜지는 빛살", "color": "#9be15d" },
-  "homevector": { "label": "걸음을 더해 곧장 돌아오는 길", "color": "#e0b84c" }
+  "homevector": { "label": "걸음을 더해 곧장 돌아오는 길", "color": "#e0b84c" },
+  "topmost": { "label": "위에 아무것도 없는 것만 집는 더미", "color": "#7fd6c4" }
 }
