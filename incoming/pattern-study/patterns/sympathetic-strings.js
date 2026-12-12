@@ -30,6 +30,9 @@ const FADE = 4; // a string fades in or out by 4/256 a step
 // prettier-ignore
 const TUNE = [1920, 960, 1280, 1440, 640, 1152, 1536, 768, 480, 1600, 720, 1200, 384, 853, 1707, 320];
 const NT = 16;
+// each place on the scale and its mirror, long for short: the longest and the shortest, the second longest and the second shortest
+const TM = [15, 5, 7, 10, 6, 1, 4, 2, 9, 8, 3, 13, 14, 11, 12, 0];
+const MIDL = 1100; // the middle length a set of strings is kept around, sixteenths of an LED: about 69 LEDs
 // a partial's pitch above its string's, 256ths of a semitone: 12 log2 n
 const H12 = [0, 3072, 4869, 6144, 7133, 7941];
 // the twelve pitch classes' colours, red, green and blue: rose, orange, amber, yellow, lime, green, teal, azure, blue, violet, purple, magenta
@@ -324,6 +327,18 @@ function step(st) {
       if (st.env[i] <= 0) {
         st.env[i] = 0;
         newString(st, i);
+        // keep the set even: a set of long strings glows nearly twice as much as a set of short ones, so a new string
+        // that would push the set further the way it already leans is mirrored, its free length and its place on the scale
+        const ns2 = count(st);
+        if (i < ns2) {
+          let tot = 0;
+          for (let j = 0; j < ns2; j++) if (j !== i) tot += st.len[j];
+          const long = tot > MIDL * (ns2 - 1);
+          if (long === lengthOf(st, i) > MIDL) {
+            st.rl[i] = 2272 - st.rl[i];
+            st.ri[i] = TM[st.ri[i]];
+          }
+        }
         st.life[i] = 1;
       }
     } else if (st.life[i] > 0) {

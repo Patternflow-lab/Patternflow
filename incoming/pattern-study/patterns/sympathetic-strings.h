@@ -47,6 +47,9 @@ constexpr int32_t TICK = 16667;   // microseconds a step
 constexpr int WARM = 420;         // steps run before the first frame: 7 s
 constexpr int32_t FADE = 4;       // a string fades in or out by 4/256 a step
 constexpr int NT = 16;
+// each place on the scale and its mirror, long for short
+static const int32_t TM[NT] = {15, 5, 7, 10, 6, 1, 4, 2, 9, 8, 3, 13, 14, 11, 12, 0};
+constexpr int32_t MIDL = 1100;  // the middle length a set of strings is kept around, sixteenths of an LED
 constexpr int32_t GHI = 140000;  // the spindles' light above which the player waits
 constexpr int32_t GLO = 105000;  // and below which it plucks sooner
 constexpr int32_t OMQ = 342;      // a frequency unit turns the rotating frame by 342/256 of a 65536th of a turn a step
@@ -302,6 +305,18 @@ static void step() {
       if (env[i] <= 0) {
         env[i] = 0;
         newString(i);
+        // keep the set even: a new string that would push the set further the way it already leans is mirrored
+        const int32_t ns2 = countOf();
+        if (i < ns2) {
+          int32_t tot = 0;
+          for (int j = 0; j < ns2; j++)
+            if (j != i) tot += len[j];
+          const bool lng = tot > MIDL * (ns2 - 1);
+          if (lng == (lengthOf(i) > MIDL)) {
+            rl[i] = 2272 - rl[i];
+            ri[i] = TM[ri[i]];
+          }
+        }
         life[i] = 1;
       }
     } else if (life[i] > 0) {
