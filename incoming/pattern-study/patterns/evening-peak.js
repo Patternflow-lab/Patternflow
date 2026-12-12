@@ -1136,6 +1136,11 @@ export function draw(display, params) {
       // night: the lamps, struck when the Sun is a degree or two down
       const eon = -250 - (hash(i0, j0, 77) & 511);
       if (e < eon) {
+        // the limb thins the light, and the last few LEDs lose it: the towns and the cloud there crowd into a line
+        let lf = Z >> 5;
+        if (lf > 256) lf = 256;
+        lf = (lf * lf) >> 8;
+        lf += lf >> 3;
         const rg = REG[cj0 * CW + ci0];
         if (rg !== 255 && NB[rg] > 0) {
           const k00 = j0 * TW + i0;
@@ -1165,12 +1170,11 @@ export function draw(display, params) {
             let v = (lt * (NB[rg] - ((NB[rg] * sg * 3) >> 10))) >> 8;
             v = (v * DIM[hr >> 8]) >> 8;
             v = (v * (256 - ((cl * 3) >> 2))) >> 8;
-            // the limb thins the light a little
-            v = (v * (160 + (Z >> 7))) >> 8;
+            v = (v * lf) >> 8;
             if (NWH[rg]) {
-              r += (v * 200) >> 8;
-              g += (v * 205) >> 8;
-              b += (v * 190) >> 8;
+              r += (v * 230) >> 8;
+              g += (v * 214) >> 8;
+              b += (v * 168) >> 8;
             } else {
               r += (v * WR[ae]) >> 8;
               g += (v * WG[ae]) >> 8;
@@ -1182,7 +1186,7 @@ export function draw(display, params) {
         if (cl > 0 && rg !== 255) {
           const g0 = GLW[cj0 * CW + ci0] + (((GLW[cj0 * CW + ci1] - GLW[cj0 * CW + ci0]) * cfu) >> 8);
           const g1 = GLW[cj1 * CW + ci0] + (((GLW[cj1 * CW + ci1] - GLW[cj1 * CW + ci0]) * cfu) >> 8);
-          const gl = ((g0 + (((g1 - g0) * cfv) >> 8)) * cl * NB[rg]) >> 14;
+          const gl = ((((g0 + (((g1 - g0) * cfv) >> 8)) * cl * NB[rg]) >> 14) * lf) >> 8;
           r += (gl * 170) >> 8;
           g += (gl * 74) >> 8;
           b += (gl * 26) >> 8;
@@ -1196,7 +1200,7 @@ export function draw(display, params) {
           const g1 = GLW[cj1 * CW + ci0] + (((GLW[cj1 * CW + ci1] - GLW[cj1 * CW + ci0]) * cfu) >> 8);
           const gl = g0 + (((g1 - g0) * cfv) >> 8);
           const k = (((((rim * rim) >> 8) * rim) >> 8) * 76) >> 8;
-          const kg = (((rim * rim) >> 8) * gl) >> 8;
+          const kg = (rim * gl) >> 9;
           r += ((k * 90) >> 8) + ((kg * 200) >> 8);
           g += ((k * 96) >> 8) + ((kg * 110) >> 8);
           b += ((k * 150) >> 8) + ((kg * 40) >> 8);
