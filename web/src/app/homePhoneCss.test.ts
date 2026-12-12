@@ -66,7 +66,11 @@ describe('the home view on a phone', () => {
 
   it('keeps nothing clear over the wordmark, now the nav is a row of its own', () => {
     const hero = own('.hero').find((r) => declaration(r.body, 'padding'));
-    expect(declaration(hero!.body, 'padding')).toBe('0 0 60px');
+    // The hero ends on the room every home section has above and below it,
+    // 48px on a phone since 12 December (it was 60px of its own).
+    expect(declaration(hero!.body, 'padding')).toBe('0 0 var(--pf-home-sec)');
+    const root = own(':root').find((r) => declaration(r.body, '--pf-home-sec'));
+    expect(declaration(root!.body, '--pf-home-sec')).toBe('48px');
     expect(declaration(hero!.body, 'gap')).toBe('0');
   });
 
