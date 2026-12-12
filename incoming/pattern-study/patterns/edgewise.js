@@ -11,10 +11,10 @@
 // @matrix 64x128
 // @knobs Branch=-1..1, Stream=0..4, Layers=-1..1, Pace=-1..1
 //
-// Knob 1: Branch. The shape the crowd builds: at -1 one round lobe, at 0 a trunk that splits into four arms, at 1 a coral of seven thin arms that fork.
-// Knob 2: Stream. How many robots walk at once: at 0 two, far apart; at 2 nine; at 4 sixteen in a close file.
-// Knob 3: Layers. When a walker stops: at 1 as soon as it would pass a robot of its own layer, so the shape fills ring by ring; at -1 only where its next step would leave the shape, so the outline is laid first and fills inward.
-// Knob 4: Pace. How fast the robots walk, four cells a second at -1, nine at 0 and twenty at 1.
+// Knob 1: Branch. The shape the crowd builds: at -1 a broad spine from the crowd to the far end of the panel, at 0 a spine with three arms, at 1 a thinner spine with six arms that fork.
+// Knob 2: Stream. How many robots walk at once: three at 0, ten at 2 and sixteen at 4, in a close file.
+// Knob 3: Layers. When a walker stops: at 1 before it would pass a robot of its own layer, so the shape fills in even rings; at -1 it may run three layers past its own, so fingers of robots push ahead along the edge and the rings come in ragged.
+// Knob 4: Pace. How fast the robots walk, six cells a second at -1, ten at 0 and twenty at 1.
 
 const W = 64;
 const H = 128;
@@ -30,7 +30,7 @@ const PH_BLOOM = 1;
 const PH_HOLD = 2;
 const PH_TURN = 3;
 const HOLD = 100;
-const STALL = 600; // steps without a robot stopping before a shape is called done
+const STALL = 240 * 256; // cells walked, in 1/256, without a robot stopping before a shape is called done
 const TURN = 70;
 const BLOOM_STEP = 4; // ticks a layer as the finished shape lights up
 const PERIOD = 18; // layers a turn of the palette
@@ -49,9 +49,11 @@ const PAL = [
 ];
 const NPAL = 8;
 const WALK = [255, 244, 214];
+const CROWD = [22, 30, 48];
+const CROWD_MIX = 52;
 
 // walk speed in 1/256 cell a tick, at Pace -1, -0.75, ... 1
-const SPD = [17, 21, 26, 32, 38, 47, 58, 70, 85, 85];
+const SPD = [24, 28, 33, 38, 44, 52, 61, 72, 85, 85];
 
 // lattice: cell centres in 1/256 LED, neighbours in the order E, NE, NW, W, SW, SE
 const XQ = new Int32Array(NC);
@@ -225,6 +227,8 @@ function newState() {
     pal: 0,
     seedCell: 0,
     a0: 1024,
+    ax: 0,
+    ay: 0,
     shape: 1,
     shapeK: 0,
     left: 0,
@@ -243,7 +247,7 @@ function readKnobs(st, kv) {
   st.k4 = Math.max(-4096, Math.min(4096, Math.floor(kv[3] * 4096)));
 }
 
-const walkers = (st) => 2 + ((st.k2 * 14 + 8192) >> 14);
+const walkers = (st) => 3 + ((st.k2 * 13 + 8192) >> 14);
 function speed(st) {
   const u = st.k4 + 4096;
   const i = u >> 10;
@@ -312,9 +316,10 @@ function onEdge(st, c) {
   return false;
 }
 
-// the shape: a trunk out of the seed and arms off its end, as capsules in 1/16 LED
+// the shape: a spine from the seed to the far side of the free ground and arms off it, as
+// capsules in 1/16 LED
 const CAP = 24;
-const CA = new Float64Array(CAP * 5); // ax, ay, bx, by, r; whole numbers
+const CA = new Int32Array(CAP * 5); // ax, ay, bx, by, r
 function capsule(n, ax, ay, bx, by, r) {
   CA[n * 5] = ax;
   CA[n * 5 + 1] = ay;
@@ -322,6 +327,7 @@ function capsule(n, ax, ay, bx, by, r) {
   CA[n * 5 + 3] = by;
   CA[n * 5 + 4] = r;
 }
+// exact in whole numbers: the products stay below 2^53 here and in 64 bits in the twin
 function inCapsule(n, px, py) {
   const ax = CA[n * 5];
   const ay = CA[n * 5 + 1];
@@ -334,8 +340,8 @@ function inCapsule(n, px, py) {
   if (t <= 0) return vx * vx + vy * vy <= r2;
   const l2 = dx * dx + dy * dy;
   if (t >= l2) {
-    const ex = px - ax - dx;
-    const ey = py - ay - dy;
+    const ex = vx - dx;
+    const ey = vy - dy;
     return ex * ex + ey * ey <= r2;
   }
   const cr = vx * dy - vy * dx;
@@ -345,51 +351,57 @@ function inCapsule(n, px, py) {
 function buildCapsules(st, scale) {
   st.rs = st.shape;
   const bb = (st.shapeK + 4096) >> 1;
-  const arms = 1 + ((bb * 6 + 2048) >> 12);
-  const rad = 208 - ((136 * bb) >> 12);
+  const arms = (bb * 6 + 2048) >> 12; // 0 to 6
+  const half = (((208 - ((120 * bb) >> 12)) * scale) >> 8) + rndS(st, 16);
   const sx = XQ[st.seedCell] >> 4;
   const sy = YQ[st.seedCell] >> 4;
-  const a0 = st.a0;
-  const l0 = (((160 + ((128 * bb) >> 12)) * scale) >> 8) + rndS(st, 64);
-  const tx = sx + ((cos14(a0) * l0) >> 14);
-  const ty = sy + ((sin14(a0) * l0) >> 14);
-  capsule(0, sx, sy, tx, ty, (rad * 280) >> 8);
+  const ex = st.ax;
+  const ey = st.ay;
+  // the spine, from the seed to the far side of the free ground
+  capsule(0, sx, sy, ex, ey, half);
   let n = 1;
-  const spread = 300 + ((bb * 1300) >> 12);
-  for (let i = 0; i < 8; i++) {
-    const jit = rndS(st, 401) - 200;
-    const len = (((224 + rndS(st, 256)) * scale) >> 8) - ((bb * 64) >> 12);
-    const rr = (rad * (224 + rndS(st, 40))) >> 8;
+  const pair = rndS(st, 2);
+  const lean = rndS(st, 3) * 200;
+  const flip = rndS(st, 2) * 2 - 1;
+  const slots = pair ? (arms + 1) >> 1 : arms;
+  for (let i = 0; i < 6; i++) {
+    const tj = rndS(st, 33) - 16;
+    const len = ((256 + rndS(st, 160)) * scale) >> 8;
+    const rr = (half * (176 + rndS(st, 64))) >> 8;
     const fork = rndS(st, 2) * 2 - 1;
-    const base = rndS(st, 2);
     if (i >= arms) continue;
-    let a = a0 + ((jit * bb) >> 12);
-    if (arms > 1) a += (((2 * i - (arms - 1)) * spread) / (arms - 1)) >> 1;
-    const ox = base && i > 0 ? (sx + tx) >> 1 : tx;
-    const oy = base && i > 0 ? (sy + ty) >> 1 : ty;
-    const ex = ox + ((cos14(a) * len) >> 14);
-    const ey = oy + ((sin14(a) * len) >> 14);
-    capsule(n++, ox, oy, ex, ey, rr);
-    if (bb > 2600) {
-      const mx = ox + (((ex - ox) * 150) >> 8);
-      const my = oy + (((ey - oy) * 150) >> 8);
-      const b = a + fork * 520;
-      const bl = (len * 150) >> 8;
-      capsule(n++, mx, my, mx + ((cos14(b) * bl) >> 14), my + ((sin14(b) * bl) >> 14), (rr * 210) >> 8);
+    // the arms come off the spine at even steps, in pairs or by turns from side to side
+    const slot = pair ? i >> 1 : i;
+    const t = 80 + Math.floor(((slot + 1) * 176) / (slots + 1)) + tj;
+    const side = i & 1 ? flip : -flip;
+    const ox = sx + (((ex - sx) * t) >> 8);
+    const oy = sy + (((ey - sy) * t) >> 8);
+    const a = st.a0 + side * (1024 - lean);
+    const tx = ox + ((cos14(a) * len) >> 14);
+    const ty = oy + ((sin14(a) * len) >> 14);
+    capsule(n++, ox, oy, tx, ty, rr);
+    if (bb > 2900) {
+      // past three quarters each arm forks two thirds of the way out
+      const mx = ox + (((tx - ox) * 170) >> 8);
+      const my = oy + (((ty - oy) * 170) >> 8);
+      const b = a + fork * 640;
+      const bl = (len * 120) >> 8;
+      capsule(n++, mx, my, mx + ((cos14(b) * bl) >> 14), my + ((sin14(b) * bl) >> 14), (rr * 220) >> 8);
     }
   }
   return n;
 }
 
-// mark the cells of the shape: the nearest to the seed, as many as there are robots to fill them
+// mark the cells of the shape. It grows from small until it holds about as many cells as there
+// are robots, and the cells nearest the seed are kept.
 function makeTarget(st) {
   const kind = st.kind;
   const q = st.order;
   const seen = st.seen;
   const robots = ROBOTS;
-  let scale = 256;
+  let scale = 112;
   let count = 0;
-  for (let attempt = 0; attempt < 6; attempt++) {
+  for (let attempt = 0; attempt < 14; attempt++) {
     const caps = buildCapsules(st, scale);
     seen.fill(0);
     let h = 0;
@@ -422,7 +434,7 @@ function makeTarget(st) {
     }
     count = t;
     if (count * 8 >= robots * 7) break;
-    scale = (scale * 11) >> 3;
+    scale = (scale * 9) >> 3;
   }
   st.target.fill(0);
   st.left = 0;
@@ -432,16 +444,45 @@ function makeTarget(st) {
   }
 }
 
-// a robot can set off when a free cell beside it touches some other still robot
-function canLeave(st, c) {
-  st.kind[c] = 3;
-  let ok = false;
-  for (let d = 0; d < 6 && !ok; d++) {
+// whether the still robots round c still hang together without it: a walk over still robots from
+// one of its neighbours that reaches the others
+function holds(st, c) {
+  const kind = st.kind;
+  const seen = st.seen;
+  const q = st.order;
+  let runs = 0;
+  let first = -1;
+  for (let d = 0; d < 6; d++) {
     const n = NB[c * 6 + d];
-    if (n >= 0 && st.out[n] && touches(st, n)) ok = true;
+    const p = NB[c * 6 + ((d + 5) % 6)];
+    if (n >= 0 && isStill(kind[n]) && !(p >= 0 && isStill(kind[p]))) {
+      runs++;
+      if (first < 0) first = n;
+    }
   }
-  st.kind[c] = 1;
-  return ok;
+  if (runs <= 1) return true;
+  seen.fill(0);
+  seen[c] = 1;
+  seen[first] = 1;
+  let want = 0;
+  for (let d = 0; d < 6; d++) {
+    const n = NB[c * 6 + d];
+    if (n >= 0 && isStill(kind[n]) && n !== first) want++;
+  }
+  let h = 0;
+  let t = 0;
+  q[t++] = first;
+  while (h < t && want > 0) {
+    const a = q[h++];
+    for (let d = 0; d < 6; d++) {
+      const n = NB[a * 6 + d];
+      if (n < 0 || seen[n] || !isStill(kind[n])) continue;
+      seen[n] = 1;
+      q[t++] = n;
+      for (let e = 0; e < 6; e++) if (NB[c * 6 + e] === n) want--;
+    }
+  }
+  return want === 0;
 }
 
 function launch(st) {
@@ -449,14 +490,15 @@ function launch(st) {
   const kind = st.kind;
   const sx = XQ[st.seedCell] >> 8;
   const sy = YQ[st.seedCell] >> 8;
+  // the farthest robot from the seed that can leave without splitting the group
   let best = -1;
   let pick = -1;
   for (let c = 0; c < NC; c++) {
-    if (kind[c] !== 1 || !onEdge(st, c) || !canLeave(st, c)) continue;
+    if (kind[c] !== 1 || !onEdge(st, c)) continue;
     const dx = (XQ[c] >> 8) - sx;
     const dy = (YQ[c] >> 8) - sy;
     const v = dx * dx + dy * dy + (Math.imul(c * 977 + st.tick, 40503) >>> 26);
-    if (v > best) {
+    if (v > best && holds(st, c)) {
       best = v;
       pick = c;
     }
@@ -536,20 +578,52 @@ function decide(st, w) {
     const n = NB[c * 6 + d];
     if (n >= 0 && kind[n] === 2 && st.grad[n] + 1 < g) g = st.grad[n] + 1;
   }
+  // sweep from the left: the first open cell with a still robot just to its left
   let go = -1;
   let gd = 0;
+  let wait = false;
   for (let k = 2; k >= -3; k--) {
     const dd = (st.wd[w] + k + 6) % 6;
     const n = NB[c * 6 + dd];
     if (n < 0 || isStill(kind[n])) continue;
+    const l = NB[c * 6 + ((dd + 1) % 6)];
+    if (l < 0 || !isStill(kind[l])) continue;
     if (kind[n] === 3) {
-      if (st.ww[w] < 24) break;
+      if (st.ww[w] < 24) {
+        wait = true;
+        break;
+      }
       continue;
     }
-    if (touches(st, n)) {
+    go = n;
+    gd = dd;
+    break;
+  }
+  // the robot it was keeping to has left: any open cell beside the group
+  for (let k = 2; k >= -3 && go < 0 && !wait; k--) {
+    const dd = (st.wd[w] + k + 6) % 6;
+    const n = NB[c * 6 + dd];
+    if (n >= 0 && kind[n] === 0 && touches(st, n)) {
       go = n;
       gd = dd;
-      break;
+    }
+  }
+  // out of touch with the group altogether: head for the seed until it is met again
+  const lost = !touches(st, c);
+  if (go < 0 && !wait && lost) {
+    const sx = XQ[st.seedCell] >> 8;
+    const sy = YQ[st.seedCell] >> 8;
+    let bd = ((XQ[c] >> 8) - sx) * ((XQ[c] >> 8) - sx) + ((YQ[c] >> 8) - sy) * ((YQ[c] >> 8) - sy);
+    for (let d = 0; d < 6; d++) {
+      const n = NB[c * 6 + d];
+      if (n < 0 || kind[n] !== 0) continue;
+      const dx = (XQ[n] >> 8) - sx;
+      const dy = (YQ[n] >> 8) - sy;
+      if (dx * dx + dy * dy < bd) {
+        bd = dx * dx + dy * dy;
+        go = n;
+        gd = d;
+      }
     }
   }
   if (st.target[c] && g < 255 && st.ws[w] > 0) {
@@ -562,15 +636,15 @@ function decide(st, w) {
       }
     }
     // a walker that has gone round long enough takes any place by the shape
-    if ((stop || st.ww[w] > 120 || st.ws[w] > 160) && !seals(st, c)) {
+    if ((stop || st.ww[w] > 120 || st.ws[w] > 100) && !seals(st, c)) {
       settle(st, c, g);
       drop(st, w);
       return;
     }
   }
   if (go < 0) {
-    st.ww[w]++;
-    if (st.ww[w] > 300) {
+    if (st.ww[w] < 1000) st.ww[w]++;
+    if (st.ww[w] > 300 && !lost) {
       kind[c] = 1;
       st.cr[c] = st.wr[w];
       st.cg[c] = st.wg[w];
@@ -599,46 +673,14 @@ function newShape(st) {
     st.mark[c] = 0;
     if (kind[c] === 1) n++;
   }
-  // where the new shape should sit: the free cells farthest from the crowd, by steps
-  const q = st.order;
-  const dist = st.seen;
-  let h = 0;
-  let t = 0;
-  for (let c = 0; c < NC; c++) {
-    dist[c] = 255;
-    if (kind[c] === 1) {
-      dist[c] = 0;
-      q[t++] = c;
-    }
-  }
-  let far = 0;
-  while (h < t) {
-    const c = q[h++];
-    for (let d = 0; d < 6; d++) {
-      const m = NB[c * 6 + d];
-      if (m >= 0 && INNER[m] && dist[m] === 255) {
-        dist[m] = dist[c] + 1;
-        if (dist[m] > far) far = dist[m];
-        q[t++] = m;
-      }
-    }
-  }
-  // one of the cells at least three quarters as far as the farthest, at random
-  let cand = 0;
-  for (let c = 0; c < NC; c++) if (dist[c] !== 255 && dist[c] * 4 >= far * 3 && dist[c] > 0) cand++;
-  let pickA = rndInt(st, cand);
-  let anchor = 0;
-  for (let c = 0; c < NC; c++) {
-    if (dist[c] !== 255 && dist[c] * 4 >= far * 3 && dist[c] > 0) {
-      if (pickA === 0) {
-        anchor = c;
-        break;
-      }
-      pickA--;
-    }
-  }
-  const ax = XQ[anchor] >> 8;
-  const ay = YQ[anchor] >> 8;
+  // the new shape runs from the crowd to the far end of the panel, near the middle
+  let cy = 0;
+  for (let c = 0; c < NC; c++) if (kind[c] === 1) cy += YQ[c] >> 8;
+  const top = cy < n * 64;
+  st.ax = 512 + rndInt(st, 193) - 96;
+  st.ay = top ? 1832 - rndInt(st, 97) : 216 + rndInt(st, 97);
+  const ax = st.ax >> 4;
+  const ay = st.ay >> 4;
   flood(st);
   let best = 2147483647;
   let pick = -1;
@@ -652,7 +694,8 @@ function newShape(st) {
       pick = c;
     }
   }
-  st.a0 = angleOf(ax * 16 - (XQ[pick] >> 4), ay * 16 - (YQ[pick] >> 4));
+  for (let c = 0; c < NC && pick < 0; c++) if (kind[c] === 1) pick = c;
+  st.a0 = angleOf(st.ax - (XQ[pick] >> 4), st.ay - (YQ[pick] >> 4));
   st.pal = (st.pal + 1 + rndInt(st, NPAL - 1)) % NPAL;
   st.shape = next(st) | 1;
   st.shapeK = st.k1;
@@ -686,14 +729,14 @@ function step(st) {
     }
     if (st.cool > 0) st.cool--;
     if (st.cool === 0 && st.nw < walkers(st) && st.left > st.nw && st.crowd > 0) {
-      if (launch(st)) st.cool = Math.floor((256 * 3 + spd - 1) / spd);
+      st.cool = launch(st) ? Math.floor((256 * 3 + spd - 1) / spd) : 30;
     }
-    st.still++;
+    st.still += spd;
     if ((st.left <= 0 || st.crowd <= 0 || st.still > STALL) && st.nw === 0) {
       st.phase = PH_BLOOM;
       st.pt = 0;
     } else if (st.still > STALL) {
-      // nobody has stopped in ten seconds: the walkers join the crowd where they are
+      // nobody has stopped for a long walk: the walkers join the crowd where they are
       while (st.nw > 0) {
         const c = st.wc[0];
         st.kind[c] = 1;
@@ -733,8 +776,8 @@ function init(st) {
   // the first crowd: a round heap in the top half, coloured as if it had been built
   const q = st.order;
   const seen = st.seen;
-  const i0 = 4 + rndInt(st, 8);
-  const j0 = 7 + rndInt(st, 4);
+  const i0 = 6 + rndInt(st, 4);
+  const j0 = 6 + rndInt(st, 3);
   const s0 = j0 * NI + i0;
   st.pal = rndInt(st, NPAL);
   seen.fill(0);
@@ -742,7 +785,8 @@ function init(st) {
   let t = 0;
   q[t++] = s0;
   seen[s0] = 1;
-  const lay = new Uint8Array(NC);
+  const lay = st.grad;
+  lay.fill(0);
   while (h < t && t < ROBOTS) {
     const c = q[h++];
     for (let d = 0; d < 6 && t < ROBOTS; d++) {
@@ -842,9 +886,16 @@ function render(st) {
   for (let c = 0; c < NC; c++) {
     const k = kind[c];
     if (k === 1) {
-      let m = 84;
-      if (st.mark[c] === 2) m = 256 - (((256 - 84) * fade) >> 8);
-      blendDisc(OUT, XQ[c], YQ[c], (st.cr[c] * m) >> 8, (st.cg[c] * m) >> 8, (st.cb[c] * m) >> 8);
+      // the resting crowd: a little of its colour over slate
+      let r = CROWD[0] + ((st.cr[c] * CROWD_MIX) >> 8);
+      let g = CROWD[1] + ((st.cg[c] * CROWD_MIX) >> 8);
+      let b = CROWD[2] + ((st.cb[c] * CROWD_MIX) >> 8);
+      if (st.mark[c] === 2) {
+        r = st.cr[c] + (((r - st.cr[c]) * fade) >> 8);
+        g = st.cg[c] + (((g - st.cg[c]) * fade) >> 8);
+        b = st.cb[c] + (((b - st.cb[c]) * fade) >> 8);
+      }
+      blendDisc(OUT, XQ[c], YQ[c], r, g, b);
     } else if (k === 2) {
       let r = st.cr[c];
       let g = st.cg[c];
