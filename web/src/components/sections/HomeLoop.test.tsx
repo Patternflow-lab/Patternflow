@@ -37,6 +37,12 @@ describe('HomeLoop', () => {
     ]);
   });
 
+  it('stands under the wall with no heading of its own, and keeps a name for a screen reader', () => {
+    render(<HomeLoop />);
+    expect(screen.queryAllByRole('heading')).toHaveLength(0);
+    expect(screen.getByRole('region', { name: 'Next steps' })).toBeTruthy();
+  });
+
   it('opens the Pattern tab in place, without a page load', () => {
     const seen: string[] = [];
     const onPop = () => seen.push(window.location.pathname);

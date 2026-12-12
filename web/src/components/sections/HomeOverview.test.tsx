@@ -7,8 +7,8 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import { builds, countCountries } from './InsideGlobe/builds';
 import HomeOverview from './HomeOverview';
 
-// The front page under the hero: a wall of other people's builds, the maker's
-// three blocks of prose, the four next steps, three builders' voices, the
+// The front page under the hero: a wall of other people's builds, the four
+// next steps, the maker's three blocks of prose, three builders' voices, the
 // questions and the press. The browser picks the wall once and never swaps it
 // after a photo has shown.
 
@@ -73,19 +73,21 @@ describe('HomeOverview', () => {
     expect(within(about).queryAllByRole('link')).toHaveLength(0);
   });
 
-  it('says the line over the wall, the three titles and the steps’ name out loud, and the rest in mono', () => {
+  it('says the line over the wall out loud, the three titles louder, and the rest in mono', () => {
     // 12 December 2026: every section's name and the three titles were the
     // 13px mono kicker, and nothing between the wordmark and the 17px text
     // said anything louder. Before that the titles were a 20 to 24px bold
     // title over a grey paragraph, the shape of a product's three features.
+    // Then the titles stood at the display size, 22px on a 390px phone, as
+    // loud as the steps' name over them.
     render(<HomeOverview />);
     const titles = within(section('About Patternflow')).getAllByRole('heading', { level: 2 });
     const wall = within(section('Community builds')).getByRole('heading', { level: 2 });
-    const steps = within(section('Start where you are')).getByRole('heading', { level: 2 });
-    for (const h of [wall, ...titles, steps]) {
+    for (const h of [wall, ...titles]) {
       expect(h.classList.contains('display')).toBe(true);
       expect(h.classList.contains('kicker')).toBe(false);
     }
+    for (const h of titles) expect(h.classList.contains('blockTitle')).toBe(true);
     for (const region of ['From builders', 'Questions', 'In the Press']) {
       const name = within(section(region)).getByRole('heading', { level: 2 });
       expect(name.classList.contains('kicker')).toBe(true);
@@ -94,6 +96,12 @@ describe('HomeOverview', () => {
     const display = css.match(/\.display\s*\{([^}]*)\}/)![1];
     expect(display).toMatch(/font-size: var\(--pf-home-display\);/);
     expect(display).toMatch(/font-weight: 700;/);
+    // The titles' size is named with .display, so it wins over .display's
+    // size, which comes first in the file.
+    const title = css.match(/\.display\.blockTitle\s*\{([^}]*)\}/)![1];
+    expect(title).toMatch(/font-size: var\(--pf-home-poster\);/);
+    expect(css.indexOf('.display {')).toBeLessThan(css.indexOf('.display.blockTitle {'));
+    expect(css).not.toMatch(/^\.blockTitle\s*\{/m);
     const body = css.match(/\.blockBody\s*\{([^}]*)\}/)![1];
     expect(body).toMatch(/color: var\(--ink\);/);
     expect(body).toMatch(/font-size: var\(--pf-home-lead\);/);
@@ -107,6 +115,16 @@ describe('HomeOverview', () => {
     expect(globals).toMatch(/\.hero-copy \.kicker\s*\{[^}]*font-size: var\(--pf-home-display\);/);
     expect(globals).toMatch(/--pf-home-display: clamp\(23px, 5\.55cqi, 40px\);/);
     expect(globals).toMatch(/--pf-home-display: max\(min\(22px, 6\.4cqi\), 5\.55cqi\);/);
+    // The poster size, one value for every width: 32px on a 342px phone
+    // column and a 312px one, 54px in a 1440px window's 577px column.
+    const poster = globals.match(/--pf-home-poster: clamp\((\d+)px, ([\d.]+)cqi, (\d+)px\);/)!;
+    expect(globals.match(/--pf-home-poster:/g)).toHaveLength(1);
+    const size = (column: number) =>
+      Math.min(Number(poster[3]), Math.max(Number(poster[1]), (Number(poster[2]) * column) / 100));
+    expect(size(312)).toBe(32);
+    expect(size(342)).toBeCloseTo(32, 0);
+    expect(size(577)).toBeCloseTo(54, 0);
+    expect(size(826)).toBe(56);
   });
 
   it('runs the wall on from the film with no rule between', () => {
@@ -128,13 +146,13 @@ describe('HomeOverview', () => {
     // past the second screen's end at 1,688.
     expect(regions).toEqual([
       'Community builds',
-      'Start where you are',
+      'Next steps',
       'About Patternflow',
       'From builders',
       'Questions',
       'In the Press',
     ]);
-    const steps = within(section('Start where you are')).getAllByRole('link');
+    const steps = within(section('Next steps')).getAllByRole('link');
     expect(steps.map((a) => a.getAttribute('href'))).toEqual([
       '/guide/build',
       '/pattern',
@@ -245,7 +263,7 @@ describe('HomeOverview', () => {
     // code it returns" (CapturePanel).
     expect(answer('Where do I make patterns?')).toMatch(/a prompt for any AI, and you paste the code that comes back/);
     // Each of these is a step's, a few lines up the page.
-    const steps = section('Start where you are').textContent!;
+    const steps = section('Next steps').textContent!;
     const answers = section('Questions').textContent!;
     for (const said of ['3D Patternflow you can turn', 'no account and no install', 'you do not need to write code']) {
       expect(steps).toContain(said);
@@ -261,7 +279,7 @@ describe('HomeOverview', () => {
       svg.getAttribute('viewBox'),
       [...svg.querySelectorAll('path')].map((p) => p.getAttribute('stroke-width')).join(),
     ];
-    const arrows = [...section('Start where you are').querySelectorAll('svg')];
+    const arrows = [...section('Next steps').querySelectorAll('svg')];
     const pluses = [...container.querySelectorAll('summary svg')];
     expect(arrows).toHaveLength(4);
     expect(pluses).toHaveLength(6);
@@ -354,20 +372,31 @@ describe('HomeOverview', () => {
 
   it('names every section under the hero with a heading, in the order they stand', () => {
     render(<HomeOverview />);
-    const named = [
-      'Community builds',
-      'Start where you are',
-      'From builders',
-      'Questions',
-      'In the Press',
-    ].map((region) => within(section(region)).getByRole('heading', { level: 2 }).textContent);
+    const named = ['Community builds', 'From builders', 'Questions', 'In the Press'].map(
+      (region) => within(section(region)).getByRole('heading', { level: 2 }).textContent,
+    );
     expect(named).toEqual([
       `Built by hand in ${countCountries(builds.filter((b) => b.category === 'builds'))} countries`,
-      'Start where you are',
       'From people who built one',
       'Questions',
       'In the Press',
     ]);
+  });
+
+  it('runs the steps on from the wall, with no heading or rule of their own', () => {
+    // 12 December 2026: "Start where you are" stood over the four steps at
+    // the display size, between the section's rule and the list's, and the
+    // first step began 161px under the wall's caption on a 390px phone.
+    render(<HomeOverview />);
+    const steps = section('Next steps');
+    expect(within(steps).queryAllByRole('heading')).toHaveLength(0);
+    expect(steps.textContent).not.toContain('Start where you are');
+    expect(steps.classList.contains('runOn')).toBe(true);
+    const runOn = moduleCss('HomeOverview.module.css').match(/\.runOn\s*\{([^}]*)\}/)![1];
+    expect(runOn).toMatch(/border-top: 0;/);
+    expect(runOn).toMatch(/padding-top: 0;/);
+    // The list's own rule is the line between the wall and the steps.
+    expect(moduleCss('HomeLoop.module.css')).toMatch(/\.list\s*\{[^}]*border-top: 1px solid var\(--rule\);/);
   });
 
   it('puts four press logos a row in any column they fit, a 360px phone’s included', () => {
@@ -436,7 +465,7 @@ describe('HomeOverview', () => {
     expect(loop).not.toMatch(/@container/);
     expect(loop).toMatch(/\.row\s*\{[^}]*grid-template-columns: minmax\(0, 1fr\) 16px;/);
     render(<HomeOverview />);
-    for (const row of within(section('Start where you are')).getAllByRole('link')) {
+    for (const row of within(section('Next steps')).getAllByRole('link')) {
       expect(row.children[0].className).toBe('title');
     }
   });
