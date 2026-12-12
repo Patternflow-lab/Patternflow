@@ -190,15 +190,20 @@
        question) has --pf-home-row above and below. Three sizes of type
        under the hero, lead, body and small, and the mono of the kickers.
        The hero's line under the wordmark (32px at 1440, 22px on a phone)
-       is the biggest of them, since it says what Patternflow is. A fourth
-       size, a bold title of 20 to 24px, stood over each block of the
-       maker's prose until 12 December 2026, a step under the line, and
-       read as a product's three features. The phone's values are at 900px
-       below. Running text
+       is the biggest of them, since it says what Patternflow is. Over it
+       all stands one bold size, --pf-home-display, for the four lines the
+       page says out loud: the line over the wall and the titles of the
+       maker's three blocks. It is the site's h2 (--pf-fs-h2, 34px) at
+       1440 and 26px on a phone, bold where the hero's line is regular.
+       Every section's name was the 13px mono kicker until 12 December
+       2026, ten of them down a 390px phone's 4,194px page, and nothing
+       between the wordmark and the 17px text said anything louder than
+       that. The phone's values are at 900px below. Running text
        stops at --pf-home-measure, 34em of its own size, the line the
        builders' words already kept: on a 1920px screen and an 834px tablet
        the prose ran 81 to 88 characters a line. */
     --pf-home-measure: 34em;
+    --pf-home-display: var(--pf-fs-h2);
     --pf-home-sec: 64px;
     --pf-home-head: 24px;
     --pf-home-item: 40px;
@@ -210,6 +215,7 @@
   }
   @media (max-width: 900px) {
     :root {
+      --pf-home-display: 26px;
       --pf-home-sec: 48px;
       --pf-home-head: 20px;
       --pf-home-item: 32px;

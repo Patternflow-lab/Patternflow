@@ -402,11 +402,13 @@ export default function HomeOverview() {
       {/* Twelve of other people's builds, first under the hero: someone
           from Instagram sees that people make these before reading a word
           of why. On a phone the prose stood here, and the first screen
-          ended on grey text; the wall began at 1,618px. */}
-      <section className={styles.section} aria-label="Community builds">
-        <div className={styles.sectionHead}>
-          <h2 className={styles.kicker}>Built by hand in {HAND_BUILT_COUNTRIES} countries</h2>
-        </div>
+          ended on grey text; the wall began at 1,618px. Its line is the
+          first thing the page says after the hero, so it is said in the
+          display size and not the kickers' mono. */}
+      <section className={`${styles.section} ${styles.leadSection}`} aria-label="Community builds">
+        <h2 className={`${styles.display} ${styles.displayHead}`}>
+          Built by hand in {HAND_BUILT_COUNTRIES} countries
+        </h2>
         <div className={styles.photoWall}>
           {shots
             ? shots.map((shot) => (
@@ -434,14 +436,16 @@ export default function HomeOverview() {
       </section>
 
       {/* The three blocks are the maker's own words. Plain prose, no links.
-          Each title is a name like a section's, and the words under it are
-          the page's reading text, in ink. They were a bold title over a grey
-          paragraph three times, the shape of a product's three features. */}
+          Each title is a display line, as the maker set them (28px bold on
+          12 December), and the words under it are the page's reading text
+          in ink. Set at 20 to 24px over a grey paragraph they read as a
+          product's three features, and in the kickers' 13px mono they
+          were the quietest words on the page. */}
       <section className={styles.section} aria-label="About Patternflow">
         <div className={styles.blocks}>
           {POSTER_BLOCKS.map((item) => (
             <div key={item.title} className={styles.block}>
-              <h2 className={`${styles.kicker} ${styles.blockTitle}`}>{item.title}</h2>
+              <h2 className={`${styles.display} ${styles.blockTitle}`}>{item.title}</h2>
               <p className={styles.blockBody}>{item.body}</p>
             </div>
           ))}

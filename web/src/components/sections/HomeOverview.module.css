@@ -17,21 +17,39 @@
   container-type: inline-size;
 }
 
+/* ── What the page says out loud ── */
+
+/* The line over the wall and the maker's three titles, in the wordmark's
+   face and weight at --pf-home-display: 26px on a phone, 34px at 1440.
+   They were the 13px mono every section's name is, so a 390px phone went
+   from a 54px wordmark to nothing over 17px for 4,000px. The sections
+   under them (the steps, the builders, the questions, the press) keep the
+   mono name: big type is what Patternflow is, mono is where to look. */
+.display {
+  margin: 0;
+  font-family: var(--pretendard);
+  font-size: var(--pf-home-display);
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+  color: var(--ink);
+  text-wrap: balance;
+}
+
 /* ── The maker's prose ── */
 
-/* Each title is set as a section's name is (.kicker, which the block's h2
-   also carries), --pf-home-tight over its words, and the words are the
-   lead size in ink. They were a 20 to 24px bold title over a grey
-   paragraph, three times: the biggest type under the hero was the titles,
-   and the maker's sentences were the palest. */
+/* Each title is a display line, --pf-home-tight over its words, and the
+   words are the lead size in ink. The blocks stand a section's room
+   apart, as far as the title is from the rule over the first one, so each
+   title begins a part of its own. At --pf-home-item, 32px under 26px
+   titles, the three ran together into one column of type. */
 .blocks {
   display: flex;
   flex-direction: column;
-  gap: var(--pf-home-item);
+  gap: var(--pf-home-sec);
 }
 
-/* Both classes, so it wins over .kicker's own margin of 0 further down. */
-.kicker.blockTitle {
+.blockTitle {
   margin: 0 0 var(--pf-home-tight);
 }
 
@@ -59,6 +77,21 @@
    every other section. */
 .listSection {
   padding-bottom: calc(var(--pf-home-sec) - var(--pf-home-row));
+}
+
+/* The wall goes on from the hero's film with no rule between: the hero's
+   own --pf-home-sec is the room over its line. A rule and a second 48px
+   stood there, 97px of cream between the film and the first word under it
+   on a 390px phone's first screen. */
+.leadSection {
+  border-top: 0;
+  padding-top: 0;
+}
+
+/* A display line stands --pf-home-head over what it names, as a kicker
+   does. */
+.displayHead {
+  margin: 0 0 var(--pf-home-head);
 }
 
 .sectionHead {
@@ -99,12 +132,13 @@
 
 /* ── Photo wall ── */
 
-/* Three a row in a column under 440px, four from 440px up (12 divides by
-   both). A photo is 118px on a 360px phone, 128px at 390 (the wall runs
-   past the gutter there, below), 97px in a 901px
-   window's 297px column and 107px in the narrowest column of four. The
-   window decided it before: a 560px tablet column had three 185px photos
-   in four rows, and a 1000px window's 348px column four 84px ones. */
+/* Three a row, as a profile's grid is on Instagram, in any column under
+   680px, and four from 680px up (12 divides by both). A photo is 118px on
+   a 360px phone, 128px at 390 (the wall runs past the gutter there,
+   below), 97px in a 901px window's 297px column, 184px in a tablet's 560px
+   column and 190px in a 1440px window's 577px one. Four a row from 440px
+   held them to 141px at 1440, under half the film over them; a 1920px
+   window's 826px column takes four of 203px. */
 .photoWall {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -113,8 +147,13 @@
 
 @container (min-width: 440px) {
   .photoWall {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 4px;
+  }
+}
+
+@container (min-width: 680px) {
+  .photoWall {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
@@ -178,15 +217,19 @@
    under it the builder's name, where the build is, and their words with no
    quotation marks round them. The photo is the link to the build's pin.
 
-   In a column under 520px (a phone, a desktop window under about 1325px)
+   In a column under 440px (a phone, a desktop window under about 1180px)
    the posts stand in a row that moves sideways under a finger, 280px wide
    at most and 78% of the column, so the next photo shows at the edge. A
-   phone's row runs on to the screen's edge, past the 24px gutter. From 520px
-   (a tablet's 560px column, a 1440px window's 577px) the three stand side
-   by side and nothing moves. The words are the photo's caption, so they are
-   the small size: SimonePDA's run 16 lines under a 176px photo at 1440. As
-   quotations the section was 819px of a 390px phone's page, and is 766 now,
-   with a 267 by 356px photo first. */
+   phone's row runs on to the screen's edge, past the 24px gutter. From
+   440px (a tablet's 560px column, a 1440px window's 577px) they stand one
+   under another, the photo a third of the column and the words beside it,
+   and nothing moves. The words are the photo's caption, so they are the
+   small size. Side by side in three columns of 176px at 1440, SimonePDA's
+   ran 16 lines and saladman's 5 under the same row of photos; beside a
+   184px photo they run 7 lines of about 50 characters. From 440px is
+   where the wall and the steps change too, and in a 1024 to 1325px
+   window's 358 to 519px column the row moved only under a trackpad or
+   Shift and the wheel. */
 .posts {
   display: grid;
   grid-auto-flow: column;
@@ -207,18 +250,30 @@
   }
 }
 
-@container (min-width: 520px) {
-  .posts {
-    grid-auto-flow: row;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    overflow: visible;
-  }
-}
-
 .post {
   margin: 0;
   min-width: 0;
   scroll-snap-align: start;
+}
+
+@container (min-width: 440px) {
+  .posts {
+    grid-auto-flow: row;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--pf-home-item);
+    overflow: visible;
+  }
+
+  .post {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    column-gap: var(--pf-home-head);
+    align-items: start;
+  }
+
+  .post .postCaption {
+    margin-top: 0;
+  }
 }
 
 .postPhoto {
