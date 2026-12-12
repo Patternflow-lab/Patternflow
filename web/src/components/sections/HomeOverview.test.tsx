@@ -89,6 +89,11 @@ describe('HomeOverview', () => {
     const prose = [...about.querySelectorAll('p.blockBody')];
     expect(prose).toHaveLength(3);
     expect(prose[2].textContent).toContain('together they become a living ecosystem.');
+    // Word for word, with "do not" held on one line.
+    expect(prose[1].textContent).toContain('You do\u00a0not need');
+    expect(prose[1].textContent!.replace(/\u00a0/g, ' ')).toBe(
+      'Even if you have never soldered before, you can finish the hardware. You do not need to write code either. Use AI to create your own pattern and share it with everyone.',
+    );
     for (const p of prose) expect(p.querySelectorAll('a')).toHaveLength(0);
     // The section's one kind of link is a builder's photo, to the build's pin.
     for (const a of within(about).getAllByRole('link')) {
@@ -367,6 +372,9 @@ describe('HomeOverview', () => {
     expect(beginner.textContent).toMatch(/Every joint is big\s+and through-hole/);
     expect(beginner.textContent).toMatch(/someone soldering for\s+the first time can finish it/);
     expect(beginner.textContent).not.toMatch(/soldering iron/);
+    // The first soldering jobs on the map, from their pins in builds.ts.
+    expect(beginner.textContent).toMatch(/the first things they ever\s+soldered/);
+    expect(beginner.textContent).toMatch(/two kids built one each on a rainy day/);
   });
 
   it('answers how a pattern gets made, and leaves what the steps say to the steps', () => {
@@ -452,7 +460,7 @@ describe('HomeOverview', () => {
     );
   });
 
-  it('sizes the press logos by shape: a square one 36px high, the widest 18px', () => {
+  it('sizes the press logos by shape and by ink, so the eight carry about one weight', () => {
     render(<HomeOverview />);
     const logos = within(section('In the Press')).getAllByRole('img');
     expect(logos).toHaveLength(8);
@@ -460,9 +468,34 @@ describe('HomeOverview', () => {
       const img = logos.find((l) => l.getAttribute('alt') === name)!;
       return [Number(img.getAttribute('width')), Number(img.getAttribute('height'))];
     };
-    expect(size('Hackster.io')).toEqual([36, 36]);
+    expect(size('Hackster.io')).toEqual([31, 31]);
+    expect(size('How-To Geek')).toEqual([43, 36]);
+    expect(size('Mixmag Asia')).toEqual([105, 23]);
     expect(size('AMAZONA.de')).toEqual([102, 18]);
-    for (const img of logos) expect(Number(img.getAttribute('width'))).toBeLessThanOrEqual(110);
+    // How much of each logo's box is ink as it is drawn, measured at 1440
+    // on 12 December 2026. Sized by shape alone, the most a logo carried
+    // was 2.8 times the least (Hackster's square and Yanko Design's thin
+    // letters); a box that grows as the square root of how thin its ink
+    // is brings that under 1.6.
+    const ink: Record<string, number> = {
+      'CreativeApplications.Net': 0.31,
+      'Mixmag Asia': 0.1,
+      'Yanko Design': 0.11,
+      Synthtopia: 0.31,
+      'Hackster.io': 0.36,
+      'AMAZONA.de': 0.2,
+      DigiKey: 0.26,
+      'How-To Geek': 0.16,
+    };
+    const carried = logos.map((img) => {
+      const [w, h] = size(img.getAttribute('alt')!);
+      return w * h * ink[img.getAttribute('alt')!];
+    });
+    expect(Math.max(...carried) / Math.min(...carried)).toBeLessThan(1.6);
+    for (const img of logos) {
+      expect(Number(img.getAttribute('width'))).toBeLessThanOrEqual(110);
+      expect(Number(img.getAttribute('height'))).toBeGreaterThanOrEqual(18);
+    }
   });
   it('draws the eight press logos in one grey', () => {
     // 12 December 2026: drawn by how much ink each carried, Mixmag's and

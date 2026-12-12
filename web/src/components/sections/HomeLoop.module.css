@@ -71,11 +71,17 @@
    Patternflow, with no account and no install." took three lines where it
    takes two. Each is a sentence or two, so its lines are balanced: at
    1440 three of the four ran a full line and then two or three words,
-   "no install." 76px long under 520px and "write code." 90px under 502. */
+   "no install." 76px long under 520px and "write code." 90px under 502.
+
+   They stop at 26em, so on a tablet and a desktop each takes two lines
+   and the four rows are one height. At the page's 34em the last,
+   "A pattern is a small file, and it runs on any Patternflow in the
+   world.", took one line of 535px at 1440, and its row stood 116px under
+   three of 143. */
 .body {
   grid-column: 1 / -1;
   grid-row: 2;
-  max-width: var(--pf-home-measure);
+  max-width: 26em;
   font-size: var(--pf-home-body);
   line-height: 1.6;
   color: var(--ink-muted);

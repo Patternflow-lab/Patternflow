@@ -457,13 +457,16 @@
    questions' pluses do. Each logo stood in the middle of a quarter of the
    column, and the row ran 101 to 590 of a 56 to 633 column at 1440 (55 to
    330 of 24 to 366 on a phone). All of them are in the ink's greys:
-   DigiKey's red stood alone among them. Each is sized by its shape
-   (pressSize in HomeOverview.tsx).
+   DigiKey's red stood alone among them. Each is sized by its shape and
+   by how much of it is ink (pressSize in HomeOverview.tsx).
 
-   The four columns are 37, 91, 102 and 41px wide, 271px, so with 12px
-   between each two they need a 307px column: a 360px phone's 312px has
-   room. Under that (a 320px phone) they go two a row, the first on the
-   left edge and the second on the right. Every phone and tablet had two a
+   The four columns are 33, 105, 75 and 43px wide, 256px, so with 12px
+   between each two they need 292px, under the 307px the rule starts at: a
+   360px phone's 312px has room. AMAZONA stands under Mixmag, so the two
+   widest share a column; under Yanko Design, as it stood until 12 December
+   2026, the columns came to 283px and needed 319. Under 307px (a 320px
+   phone) they go two a row, the first on the left edge and the second on
+   the right. Every phone and tablet had two a
    row before, held by a rule for narrow desktops, and the eight logos
    stood in four rows with 150px of nothing between the columns at 390,
    and 400px at a 768px tablet. */
@@ -542,11 +545,11 @@
 }
 
 /* A column of 480px and more (a tablet's 560px, a 1440px window's 577px)
-   draws each logo a quarter larger, a square one at 45px. At 36px the
-   eight filled 271 of 577px at 1440, with 102px of cream between
-   columns, under titles of 54px. In a phone's 342px column they fill 79%.
-   Each keeps its shape and its grey, and the four columns,
-   339px and three gaps of 12, fit the 480px the rule starts at. */
+   draws each logo a quarter larger, Hackster's square at 39px. At their
+   phone size the eight filled 271 of 577px at 1440, with 102px of cream
+   between columns, under titles of 54px. In a phone's 342px column they
+   fill 75%. Each keeps its shape and its grey, and the four columns,
+   320px and three gaps of 12, fit the 480px the rule starts at. */
 @container (min-width: 480px) {
   .pressLogo {
     width: calc(var(--w) * 1.25);

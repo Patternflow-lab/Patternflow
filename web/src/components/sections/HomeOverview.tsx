@@ -46,6 +46,11 @@ interface PressItem {
   // How dark its own ink is in grey on white, 0 to 1: 1 for black, 0.68
   // for DigiKey's red. A logo of two greys gives its darker one.
   dark: number;
+  // How much of its box the logo covers in ink, as it is drawn on the
+  // cream: the box's darkening, as square pixels of black, over the box's
+  // own square pixels. Measured at 1440 on 12 December 2026: 0.36 for
+  // Hackster's filled square, 0.10 for Mixmag's thin letters.
+  ink: number;
   invertToInk?: boolean;
 }
 
@@ -82,8 +87,11 @@ const POSTER_BLOCKS: PosterBlock[] = [
   },
   {
     title: 'Media art, made easy to make',
+    // "do not" is held together. On a 390px phone the line broke between
+    // them, "You do / not need to write code either", and the line read as
+    // a yes before it read as a no. The words are the maker's.
     body:
-      'Even if you have never soldered before, you can finish the hardware. You do not need to write code either. Use AI to create your own pattern and share it with everyone.',
+      'Even if you have never soldered before, you can finish the hardware. You do\u00a0not need to write code either. Use AI to create your own pattern and share it with everyone.',
     voice: {
       slug: 'simonepda-uae',
       photo: 3,
@@ -264,6 +272,7 @@ const PRESS: PressItem[] = [
     logo: '/press/can.png',
     size: [246, 240],
     dark: 1,
+    ink: 0.31,
   },
   {
     name: 'Mixmag Asia',
@@ -271,6 +280,7 @@ const PRESS: PressItem[] = [
     logo: '/press/mixmag.svg',
     size: [160, 35],
     dark: 1,
+    ink: 0.1,
     invertToInk: true,
   },
   {
@@ -279,6 +289,7 @@ const PRESS: PressItem[] = [
     logo: '/press/yanko.png',
     size: [465, 180],
     dark: 1,
+    ink: 0.11,
   },
   {
     name: 'Synthtopia',
@@ -286,6 +297,7 @@ const PRESS: PressItem[] = [
     logo: '/press/synthtopia.png',
     size: [240, 240],
     dark: 0.98,
+    ink: 0.31,
   },
   {
     name: 'Hackster.io',
@@ -293,13 +305,7 @@ const PRESS: PressItem[] = [
     logo: '/press/hackster.png',
     size: [240, 240],
     dark: 0.42,
-  },
-  {
-    name: 'DigiKey',
-    href: 'https://www.youtube.com/watch?v=3Y-rTNgBq6w&t=18s',
-    logo: '/press/digikey.svg',
-    size: [1986, 555],
-    dark: 0.68,
+    ink: 0.36,
   },
   {
     name: 'AMAZONA.de',
@@ -307,6 +313,15 @@ const PRESS: PressItem[] = [
     logo: '/press/amazona.svg',
     size: [728.5, 128.1],
     dark: 0.66,
+    ink: 0.2,
+  },
+  {
+    name: 'DigiKey',
+    href: 'https://www.youtube.com/watch?v=3Y-rTNgBq6w&t=18s',
+    logo: '/press/digikey.svg',
+    size: [1986, 555],
+    dark: 0.68,
+    ink: 0.26,
   },
   {
     name: 'How-To Geek',
@@ -314,18 +329,28 @@ const PRESS: PressItem[] = [
     logo: '/press/howtogeek.png',
     size: [207, 173],
     dark: 0.8,
+    ink: 0.16,
   },
 ];
 
 // One weight for eight logos of every shape. A logo's height falls as it
-// widens, by the 0.4th power of its width over its height: a square one is
-// 36px, Yanko's 2.6:1 is 25px, AMAZONA's 5.7:1 is 18px and 102px wide. At
-// one height the wide ones were four times the square ones' ink; at one area
-// they were slivers.
+// widens, by the 0.4th power of its width over its height, and as its ink
+// thickens, by the 0.25th power of its ink over the eight's middle (their
+// geometric mean). The box a logo takes grows as the square root of how
+// thin its ink is: Hackster's filled square is 31px, How-To Geek's outline
+// 36px, and Mixmag's thin letters 23px high and 105px wide where AMAZONA's
+// heavier ones are 18 by 102.
+//
+// Sized by shape alone, the eight carried from 176 to 468 square pixels of
+// black at 390 on 12 December 2026 (274 to 731 at 1440): Mixmag and Yanko
+// Design read as half the weight of DigiKey beside them. Given all the same
+// ink, the filled squares fell to 27px and Mixmag ran 126px wide. Halfway
+// in square roots, they carry 239 to 374 at 390.
 const PRESS_SQUARE = 36;
-function pressSize([w, h]: [number, number]): { width: number; height: number } {
+const PRESS_INK = Math.exp(PRESS.reduce((sum, item) => sum + Math.log(item.ink), 0) / PRESS.length);
+function pressSize([w, h]: [number, number], ink: number): { width: number; height: number } {
   const ratio = w / h;
-  const height = Math.round(PRESS_SQUARE * ratio ** -0.4);
+  const height = Math.round(PRESS_SQUARE * ratio ** -0.4 * (ink / PRESS_INK) ** -0.25);
   return { width: Math.round(height * ratio), height };
 }
 
@@ -350,8 +375,8 @@ const away = { target: '_blank', rel: 'noopener noreferrer' } as const;
 // one, can I make one if I have never built anything, how, then patterns,
 // sound and where to ask. Every answer says what the site already says (the
 // times and the printer bed are the build guide's, the prompt for any AI is
-// Pattern Lab's own, and the two first soldering jobs are Enerjoy's and
-// mbchars's pins in builds.ts), and links only where the site already links. The four
+// Pattern Lab's own, and the first soldering jobs are Enerjoy's, mbchars's
+// and philill's pins in builds.ts), and links only where the site already links. The four
 // steps over them already say "a 3D Patternflow you can turn", "no account
 // and no install" and "you do not need to write code", so the answers say
 // what the steps do not: how the build goes, and how a pattern gets made.
@@ -386,13 +411,18 @@ const QUESTIONS: Question[] = [
   {
     q: 'Can I build one if I am a beginner?',
     a: (
-      <p>
-        Yes. You buy the parts and print the case, then solder the board yourself. Every joint is big
-        and through-hole, and the board was kept that simple on purpose, so someone soldering for the
-        first time can finish it. Enerjoy&rsquo;s black one and mbchars&rsquo;s orange one were the
-        first things they ever soldered. It makes a good first hardware project, and several people
-        who started with it said it was fun.
-      </p>
+      <>
+        <p>
+          Yes. You buy the parts, print the case and solder the board yourself. Every joint is big and
+          through-hole, and the board was kept that simple on purpose, so someone soldering for the
+          first time can finish it.
+        </p>
+        <p>
+          Several people made it their first hardware project and said it was fun. Enerjoy&rsquo;s
+          black one and mbchars&rsquo;s orange one were the first things they ever soldered. In
+          Switzerland two kids built one each on a rainy day, and they play Tetris and Pong on theirs.
+        </p>
+      </>
     ),
   },
   {
@@ -439,13 +469,17 @@ const QUESTIONS: Question[] = [
   {
     q: 'Does it work with sound or MIDI?',
     a: (
-      <p>
-        Yes, with the Audio edition. The default firmware leaves sound out, so the board keeps the
-        most room for patterns. Audio hears the room through a microphone soldered to the board, and
-        makes the panel a MIDI port in Ableton, Logic or Bitwig. You switch to it in one click from{' '}
-        <Link href="/editions">Editions</Link>, and back the same way.{' '}
-        <Link href="/features">Features</Link> shows each of them running.
-      </p>
+      <>
+        <p>
+          Yes, with the Audio edition. It hears the room through a microphone soldered to the board,
+          and makes the panel a MIDI port in Ableton, Logic or Bitwig.
+        </p>
+        <p>
+          The default firmware leaves sound out, so the board keeps the most room for patterns. You
+          switch to Audio in one click from <Link href="/editions">Editions</Link>, and back the same
+          way. <Link href="/features">Features</Link> shows each of them running.
+        </p>
+      </>
     ),
   },
   {
@@ -614,7 +648,7 @@ export default function HomeOverview() {
         </div>
         <div className={styles.pressGrid}>
           {PRESS.map((item) => {
-            const { width, height } = pressSize(item.size);
+            const { width, height } = pressSize(item.size, item.ink);
             return (
               <a
                 key={item.name}
