@@ -46,6 +46,23 @@ function containerRule(css: string, selector: string) {
   }
   return null;
 }
+/** A JPEG's width and height in public/, from its frame header. */
+function jpegSize(src: string): [number, number] {
+  const b = readFileSync(path.resolve(__dirname, '../../../public', `.${src}`));
+  let i = 2;
+  while (i < b.length - 9) {
+    if (b[i] !== 0xff) {
+      i++;
+      continue;
+    }
+    const marker = b[i + 1];
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
+      return [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)];
+    }
+    i += 2 + b.readUInt16BE(i + 2);
+  }
+  throw new Error(`no frame header in ${src}`);
+}
 const QUOTED = ['simonepda-uae', 'jof-patternflood-usa', 'saladman-uk'];
 const others = builds.filter(
   (b) =>
@@ -544,23 +561,46 @@ describe('HomeOverview', () => {
     expect(doc.querySelectorAll('section[aria-label="Community builds"] [aria-hidden="true"]')).toHaveLength(12);
   });
 
-  it('asks the image optimizer for the width each photo is drawn at', () => {
-    render(<HomeOverview />);
+  it('asks the image optimizer for the width each photo is drawn at', async () => {
     const sizes = (img: Element) => img.getAttribute('sizes');
-    const wall = within(section('Community builds')).getAllByRole('img');
+    const file = (img: Element) => new URL(img.getAttribute('src')!, 'http://x').searchParams.get('url')!;
     // 12 December 2026: the wall said 150px for any desktop window, and a
-    // 1440px window draws its photos at 190px, 1920 at 204px.
-    for (const img of wall) {
-      expect(sizes(img)).toBe(
-        '(max-width: 900px) min(33vw, 190px), (max-width: 1644px) calc(16.6vw - 45px), calc(12.5vw - 35px)',
-      );
+    // 1440px window draws its photos at 190px, 1920 at 204px. A photo wider
+    // than its tile is drawn wider than the tile, by the photo's own shape:
+    // shooter's 3263 by 1296 at 3.36 tiles, and asked for one tile's width
+    // it was a blur on a 360px phone.
+    const tile =
+      '(max-width: 900px) calc(min(33vw, 190px)), (max-width: 1644px) calc(16.6vw - 45px), calc(12.5vw - 35px)';
+    const seen = new Set<string>();
+    for (let i = 0; i < 20; i++) {
+      vi.resetModules();
+      const { default: Fresh } = await import('./HomeOverview');
+      render(<Fresh />);
+      for (const img of within(section('Community builds')).getAllByRole('img')) {
+        const [w, h] = jpegSize(file(img));
+        const wide = (w / h) * (4 / 3);
+        if (wide <= 1.01) {
+          expect(sizes(img)).toBe(tile);
+        } else {
+          const k = Number(sizes(img)!.match(/\* ([\d.]+)\)/)![1]);
+          expect(k).toBeGreaterThanOrEqual(wide);
+          expect(k).toBeLessThan(wide + 0.02);
+          expect(sizes(img)).toBe(
+            `(max-width: 900px) calc((min(33vw, 190px)) * ${k}), (max-width: 1644px) calc((16.6vw - 45px) * ${k}), calc((12.5vw - 35px) * ${k})`,
+          );
+          seen.add(file(img));
+        }
+      }
+      cleanup();
     }
+    expect(seen.has('/builds/shooter/main.jpg')).toBe(true);
     const at = (vw: number, expr: string) => {
       const [a, b] = expr.match(/[\d.]+/g)!.map(Number);
       return (a / 100) * vw - b;
     };
     expect(at(1440, 'calc(16.6vw - 45px)')).toBeCloseTo(194, 0);
     expect(at(1920, 'calc(12.5vw - 35px)')).toBeCloseTo(205, 0);
+    render(<HomeOverview />);
     // The posts said 410px for every window from 1340px, and a 1440px
     // window fetched a 640px file for a 276px photo.
     const posts = [...section('About Patternflow').querySelectorAll('figure img')];

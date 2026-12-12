@@ -142,6 +142,28 @@ const LIT_PHOTOS: Record<string, number[]> = {
   'zeddi-australia': [0],
 };
 
+// The wall's photos that are wider than its 3 by 4 tiles, by how many tile
+// widths each is drawn across to fill the tile's height. The optimizer is
+// asked for that width: asked for the tile's own, it sent shooter's 3263 by
+// 1296 photo at a third of the width it is drawn at, and on a 360px phone
+// the panel in it was a blur.
+const WIDE_PHOTOS: Record<string, number> = {
+  '/builds/shooter/main.jpg': 3.36, // 3263 by 1296
+  '/builds/philill/table.jpg': 1.78, // 2000 by 1500
+  '/builds/mbchars/front.jpg': 1.34, // 2000 by 2000
+  '/builds/mbchars/angle.jpg': 1.34, // 2000 by 2000
+  '/builds/slowrush/clock.jpg': 1.19, // 1773 by 2000
+};
+
+// A third of the column, and a quarter of it from a 680px column (a 1645px
+// window): 190px at 1440, 204px at 1920 and 287px at 2560, where it said
+// 150px for every desktop window. Times WIDE_PHOTOS for a wide photo.
+function wallSizes(src: string): string {
+  const wide = WIDE_PHOTOS[src];
+  const width = (tile: string) => (wide ? `calc((${tile}) * ${wide})` : `calc(${tile})`);
+  return `(max-width: 900px) ${width('min(33vw, 190px)')}, (max-width: 1644px) ${width('16.6vw - 45px')}, ${width('12.5vw - 35px')}`;
+}
+
 function litPhotos(build: (typeof COMMUNITY_BUILDS)[number]) {
   const lit = LIT_PHOTOS[build.slug];
   return lit ? lit.map((i) => build.images![i]).filter(Boolean) : build.images!;
@@ -416,14 +438,11 @@ export default function HomeOverview() {
           {shots
             ? shots.map((shot) => (
                 <TabLink key={shot.slug} href={`/inside/${shot.slug}`} className={styles.photoTile}>
-                  {/* A third of the column, and a quarter of it from a
-                      680px column (a 1645px window): 190px at 1440, 204px
-                      at 1920 and 287px at 2560, where it said 150px. */}
                   <Image
                     src={shot.src}
                     alt={shot.alt}
                     fill
-                    sizes="(max-width: 900px) min(33vw, 190px), (max-width: 1644px) calc(16.6vw - 45px), calc(12.5vw - 35px)"
+                    sizes={wallSizes(shot.src)}
                     className={styles.photoImg}
                   />
                 </TabLink>
@@ -433,7 +452,7 @@ export default function HomeOverview() {
               ))}
         </div>
         <p className={styles.photoNote}>
-          Select a photo to see who built it and how. Every build is on the map in the{' '}
+          Select a photo to see who built it. Every build is on the map in the{' '}
           <TabLink href="/inside" className={styles.inlineLink}>
             Inside tab
           </TabLink>
