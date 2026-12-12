@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Evening Peak
 // Family:  citylights
-// Idea:    A made-up rocky world with a civilisation on it, seen whole from a probe that keeps the Sun off to one side: the planet turns its cities out of the afternoon and across the evening terminator, and there the street lamps strike one by one, a pink glow of neon that warms through red to sodium orange as they move off into the night, so that a band of rose stands just behind the line of sunset and the lace of towns and highways beyond it is gold; the demand on the grid peaks in that same band, the storms bring its lines down, and when one faults the load it carried shoves onto its neighbours, the ones already near their limit run hot, flash blue-white and trip, and the dark runs along the evening from substation to substation, each one closed again after a few seconds from a live neighbour or its own plant, so the towns come back rose first, a few at a time; by day the same world shows its seas, its ice and its weather, the cloud tops white to the terminator and the Sun's glint on the open sea.
+// Idea:    A made-up rocky world with a civilisation on it, seen whole from a probe that keeps the Sun off to one side: the planet turns its cities out of the afternoon and across the evening terminator, and there the street lamps strike one by one, a pink glow of neon that warms through red to sodium orange as they move off into the night, so that a band of rose stands just behind the line of sunset and the lace of towns and highways beyond it is gold; the demand on the grid peaks in that same band, lightning in the storms brings its lines down, and when one faults the load it carried shoves onto its neighbours, the ones already near their limit run hot, flash blue-white and trip, and the dark runs along the evening from substation to substation, each one closed again after a few seconds from a live neighbour or its own plant, so the towns come back rose first, a few at a time; by day the same world shows its seas, its ice and its weather, the cloud tops white to the terminator and the Sun's glint on the open sea.
 // Author:  patternflow-lab
 // Date:    2026-12-12
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Storms=-1..1, Phase=0..4, Season=-1..1, View=-1..1
 //
-// Knob 1: Storms. How stormy the world's weather runs. At -1 the sky is clear, the seas show dark blue with the Sun's glint on them, every lamp is sharp and a line comes down about once in fifty seconds; at 0 the cloud is broken and a fault comes every twenty seconds or so; at 1 a storm deck covers the world, white to the terminator by day and lit orange from below over the cities by night, and a line comes down every ten seconds, so the evening is never long without a cascade.
+// Knob 1: Storms. How stormy the world's weather runs. At -1 the sky is clear, the seas show dark blue with the Sun's glint on them, every lamp is sharp and a line comes down about once in fifty seconds; at 0 the cloud is broken, a storm cell over the night side flashes now and then, and a fault comes every twenty seconds or so; at 1 a storm deck covers the world, white to the terminator by day and lit orange from below over the cities by night, lightning flickers in it about once a second, and a line comes down every ten seconds, so the evening is never long without a cascade.
 // Knob 2: Phase. Where the Sun stands, from 70 degrees round from the probe to 160. At 0 the world is gibbous and only a strip of night with its fresh rose lights shows at the right; at 2 the terminator runs just left of the middle; at 4 the world is a thin crescent and the night side reaches past local midnight, where two lamps in five go out.
 // Knob 3: Season. Which hemisphere has its summer. At -1 the Sun stands 38 degrees south, the north is in winter, its high cities are lit all day long and the terminator leans; at 0 the Sun swings only 10 degrees either side of the equator over the year; at 1 the north has its midnight sun and its cities never light.
 // Knob 4: View. Where the probe hangs. At -1 it is 35 degrees south and the southern cities fill the night side; at 0 it is 20 degrees north; at 1 it looks down from 75 degrees north, over the northern ice, and the evening line curls round the pole.
@@ -706,6 +706,26 @@ function buildWorld(seed) {
       }
     }
   }
+  // the night light as the panel reads it: the cities and the towns their rank lets through, in one texture, softened by a
+  // [1 2 1] pass each way so that no lit place is narrower than two texels and a town is a smudge, never a lone LED
+  for (let k = 0; k < TW * TH; k++) {
+    let gt = (TRK[k] - 70) * 6;
+    gt = gt < 0 ? 0 : gt > 256 ? 256 : gt;
+    const v = CITY[k] + ((TOWN[k] * gt) >> 8);
+    TOWN[k] = v > 255 ? 255 : v;
+  }
+  for (let r = 0; r < TH; r++) {
+    for (let c = 0; c < TW; c++) {
+      const k = r * TW + c;
+      CITY[k] = (TOWN[r * TW + ((c - 1) & (TW - 1))] + TOWN[k] * 2 + TOWN[r * TW + ((c + 1) & (TW - 1))] + 2) >> 2;
+    }
+  }
+  for (let r = 0; r < TH; r++) {
+    const ru = r > 0 ? r - 1 : 0;
+    const rd = r < TH - 1 ? r + 1 : TH - 1;
+    for (let c = 0; c < TW; c++) TOWN[r * TW + c] = (CITY[ru * TW + c] + CITY[r * TW + c] * 2 + CITY[rd * TW + c] + 2) >> 2;
+  }
+  CITY.set(TOWN);
   // two cloud fields, stretched along the parallels, on the row's climate
   for (let r = 0; r < CH; r++) {
     const la = (((r * 2 + 1) * 32768) / (CH * 2) | 0) - 16384;
@@ -1224,15 +1244,7 @@ export function draw(display, params) {
           const k11 = j1 * TW + i1;
           const c0 = CITY[k00] + (((CITY[k01] - CITY[k00]) * fu) >> 8);
           const c1 = CITY[k10] + (((CITY[k11] - CITY[k10]) * fu) >> 8);
-          let lt = c0 + (((c1 - c0) * fv) >> 8);
-          const rk = TRK[fu < 128 ? (fv < 128 ? k00 : k10) : fv < 128 ? k01 : k11];
-          let gt = (rk - 70) * 6;
-          if (gt > 0) {
-            if (gt > 256) gt = 256;
-            const w0 = TOWN[k00] + (((TOWN[k01] - TOWN[k00]) * fu) >> 8);
-            const w1 = TOWN[k10] + (((TOWN[k11] - TOWN[k10]) * fu) >> 8);
-            lt += ((w0 + (((w1 - w0) * fv) >> 8)) * gt) >> 8;
-          }
+          const lt = c0 + (((c1 - c0) * fv) >> 8);
           if (lt > 0) {
             let ae = ((eon - e) * 3) >> 6;
             const an = AG[rg] >> 5;

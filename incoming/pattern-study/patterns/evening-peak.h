@@ -12,21 +12,22 @@
 // Cost. Everything is integers. setup() builds the tables once, then the
 // world: the land from value noise, the distance to the sea by two chamfer
 // sweeps, the substations and the lines between them, and the lights laid as
-// soft discs on a 256 by 128 texture round the world, with the feeders, two
-// cloud fields and the glow (the lights blurred by four box passes) on a 128
-// by 64 one. A frame moves the day, the year, the probe and the clouds, and
-// walks the 144 substations once for their hour, their load, their heat and
-// their state; a trip walks the grid breadth first. Then it shades one LED in
-// three of the disc, a different third each frame, into a held frame: a LED
-// takes its depth and latitude from two tables, one arc tangent by a table
-// and a multiply, two bilinear cloud reads, the ground and the cloud tops lit
-// from two tables and the Sun's glint from a third, and on the night side a
-// bilinear read of the city light and of the towns, the lamp's colour by its
-// age from a table, and the glow under the clouds. The flashes of tripping
-// substations go onto a copy of the held frame. The shading costs about
-// 7 ms a frame on the board. No libm call runs after setup() and nothing is
-// allocated. PFMem gives the 224 KB of the textures, the two big tables, the
-// held frame and the shown one.
+// soft discs on a 256 by 128 texture round the world, the towns gated by rank
+// into the cities' texture and the whole softened by a [1 2 1] pass each way,
+// with the feeders, two cloud fields and the glow (the lights blurred by four
+// box passes) on a 128 by 64 one. A frame moves the day, the year, the probe
+// and the clouds, and walks the 144 substations once for their hour, their
+// load, their heat and their state; a trip walks the grid breadth first. Then
+// it shades one LED in three of the disc, a different third each frame, into a
+// held frame: a LED takes its depth and latitude from two tables, one arc
+// tangent by a table and a multiply, two bilinear cloud reads, the ground and
+// the cloud tops lit from two tables and the Sun's glint from a third, and on
+// the night side a bilinear read of that light, the lamp's colour by its age
+// from a table, and the glow under the clouds. The flashes of tripping
+// substations and the lightning go onto a copy of the held frame. The shading
+// costs about 6.5 ms a frame on the board. No libm call runs after setup() and
+// nothing is allocated. PFMem gives the 224 KB of the textures, the two big
+// tables, the held frame and the shown one.
 
 #pragma once
 #include <Arduino.h>
@@ -721,6 +722,26 @@ static void buildWorld(uint32_t seed) {
       }
     }
   }
+  // the night light as the panel reads it: the cities and the towns their rank lets through, in one texture, softened by a
+  // [1 2 1] pass each way so that no lit place is narrower than two texels and a town is a smudge, never a lone LED
+  for (int k = 0; k < TW * TH; k++) {
+    int gt = (TRK[k] - 70) * 6;
+    gt = gt < 0 ? 0 : gt > 256 ? 256 : gt;
+    const int v = CITY[k] + ((TOWN[k] * gt) >> 8);
+    TOWN[k] = (uint8_t)(v > 255 ? 255 : v);
+  }
+  for (int r = 0; r < TH; r++) {
+    for (int c = 0; c < TW; c++) {
+      const int k = r * TW + c;
+      CITY[k] = (uint8_t)((TOWN[r * TW + ((c - 1) & (TW - 1))] + TOWN[k] * 2 + TOWN[r * TW + ((c + 1) & (TW - 1))] + 2) >> 2);
+    }
+  }
+  for (int r = 0; r < TH; r++) {
+    const int ru = r > 0 ? r - 1 : 0;
+    const int rd = r < TH - 1 ? r + 1 : TH - 1;
+    for (int c = 0; c < TW; c++) TOWN[r * TW + c] = (uint8_t)((CITY[ru * TW + c] + CITY[r * TW + c] * 2 + CITY[rd * TW + c] + 2) >> 2);
+  }
+  memcpy(CITY, TOWN, (size_t)TW * TH);
   // two cloud fields, stretched along the parallels, on the row's climate
   for (int r = 0; r < CH; r++) {
     const int la = ((r * 2 + 1) * 32768) / (CH * 2) - 16384;
@@ -1261,15 +1282,7 @@ void draw() {
           const int k11 = j1 * TW + i1;
           const int c0 = CITY[k00] + (((CITY[k01] - CITY[k00]) * fu) >> 8);
           const int c1 = CITY[k10] + (((CITY[k11] - CITY[k10]) * fu) >> 8);
-          int lt = c0 + (((c1 - c0) * fv) >> 8);
-          const int rk = TRK[fu < 128 ? (fv < 128 ? k00 : k10) : fv < 128 ? k01 : k11];
-          int gt = (rk - 70) * 6;
-          if (gt > 0) {
-            if (gt > 256) gt = 256;
-            const int w0 = TOWN[k00] + (((TOWN[k01] - TOWN[k00]) * fu) >> 8);
-            const int w1 = TOWN[k10] + (((TOWN[k11] - TOWN[k10]) * fu) >> 8);
-            lt += ((w0 + (((w1 - w0) * fv) >> 8)) * gt) >> 8;
-          }
+          const int lt = c0 + (((c1 - c0) * fv) >> 8);
           if (lt > 0) {
             int ae = ((eon - e) * 3) >> 6;
             const int an = ag[rg] >> 5;
