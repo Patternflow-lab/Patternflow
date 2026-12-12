@@ -57,6 +57,8 @@ constexpr uint8_t LIFT = 3;
 constexpr int32_t FALL_T = 24;    // steps a stick takes to land, 0.4 s
 constexpr int32_t LIFT_T = 40;    // and to be lifted away, 0.67 s
 constexpr int32_t RISE = 12;      // steps the hand raises a stick before it pulls it out, 0.2 s
+constexpr int32_t HOP_T = 14;     // steps a stick knocked by a yank is in the air, 0.23 s
+constexpr int32_t HOP_H = 9;      // and how high it goes, in the steps of a fall
 constexpr int32_t FRESH = 240;    // after a knob turns, 4 s of quick dropping and lifting
 
 // the rod's light across its width, 0 the side away from the light to 63 the lit edge, 256ths, and the highlight added to every channel
@@ -76,6 +78,9 @@ static int16_t SIN[4097];  // Q15, 4096 steps a turn and one more
 
 // the sticks
 static uint8_t stS[NMAX], c0S[NMAX], c1S[NMAX], patS[NMAX];
+// 1 for a stick in the air because a yank knocked it, and how high a stick in the air is this frame
+static uint8_t hopS[NMAX];
+static int32_t HT[NMAX];
 static int32_t animS[NMAX], cxS[NMAX], cyS[NMAX], angS[NMAX], hlS[NMAX], radS[NMAX], uxS[NMAX], uyS[NMAX], lsS[NMAX];
 // this frame: brightness, sticks lying on each, and where each is drawn, its offset, radius and the shade step across it, signed by the side that faces the light
 static int32_t BR[NMAX], TOPN[NMAX], DXs[NMAX], DYs[NMAX], DRs[NMAX], LSI[NMAX];
@@ -273,6 +278,7 @@ static void land(int i) {
   dirty = true;
   stS[i] = REST;
   animS[i] = 0;
+  hopS[i] = 0;
   int nc = 0;
   int32_t lo = 0;
   int32_t hi = 0;
@@ -308,6 +314,7 @@ static int drop(int32_t x, int32_t y) {
   makeStick(i, x, y);
   stS[i] = FALL;
   animS[i] = 0;
+  hopS[i] = 0;
   return i;
 }
 static int32_t onTop(int i) {
@@ -361,22 +368,17 @@ static void lift() {
   clearRel(yank);
   stS[yank] = LIFT;
   animS[yank] = 0;
+  // knocked into the air, a few LEDs over and turned a little; each lands again as any stick does
   for (int m = 0; m < nm; m++) {
     const int j = moved[m];
-    cxS[j] = clampI(cxS[j] + ((bell() * 3) >> 4), 0, W * 256 - 1);
-    cyS[j] = clampI(cyS[j] + ((bell() * 3) >> 4), 0, H * 256 - 1);
-    angS[j] = angS[j] + (bell() >> 3);
+    cxS[j] = clampI(cxS[j] + ((bell() * 5) >> 4), 0, W * 256 - 1);
+    cyS[j] = clampI(cyS[j] + ((bell() * 5) >> 4), 0, H * 256 - 1);
+    angS[j] = angS[j] + (bell() >> 2);
     prep(j);
-    for (int k = 0; k < NMAX; k++) {
-      if (k == j || stS[k] != REST) continue;
-      if (!crosses(j, k)) {
-        ON[j * NMAX + k] = 0;
-        ON[k * NMAX + j] = 0;
-      } else if (!ON[j * NMAX + k] && !ON[k * NMAX + j]) {
-        if (lvS[j] > lvS[k]) ON[j * NMAX + k] = 1;
-        else ON[k * NMAX + j] = 1;
-      }
-    }
+    clearRel(j);
+    stS[j] = FALL;
+    animS[j] = 0;
+    hopS[j] = 1;
   }
 }
 
@@ -414,7 +416,7 @@ static void step() {
   for (int i = 0; i < NMAX; i++) {
     if (stS[i] == FALL) {
       animS[i]++;
-      if (animS[i] >= FALL_T) land(i);
+      if (animS[i] >= (hopS[i] ? HOP_T : FALL_T)) land(i);
       else falling++;
     } else if (stS[i] == LIFT) {
       animS[i]++;
@@ -620,8 +622,11 @@ static void render() {
       const int32_t n = TOPN[i];
       BR[i] = DEPTH[n > 8 ? 8 : n];
     } else if (s == FALL) {
-      BR[i] = 90 + (166 * a) / FALL_T;
-      R = (R * (512 - (256 * a) / FALL_T)) >> 8;
+      // how high it is, in the steps of a fall: coming straight down, or on the arc of a hop
+      const int32_t h = hopS[i] ? (4 * HOP_H * a * (HOP_T - a)) / (HOP_T * HOP_T) : FALL_T - a;
+      HT[i] = h;
+      BR[i] = 256 - (166 * h) / FALL_T;
+      R = (R * (256 + (256 * h) / FALL_T)) >> 8;
     } else {
       // raised for a fifth of a second, then pulled out along itself off the nearer edge, about 80 LEDs by the end
       const int32_t h = a < RISE ? a : RISE;
@@ -647,7 +652,7 @@ static void render() {
   for (int i = 0; i < NMAX; i++) {
     const uint8_t s = stS[i];
     if (s == FALL) {
-      const int32_t h = FALL_T - animS[i];
+      const int32_t h = HT[i];
       lay(i, 1, 230 + h * 40, 330 + h * 56, (radS[i] * (320 + h * 8)) >> 8, 118 + h * 4, ID);
     } else if (s == LIFT) {
       const int32_t h = animS[i] < RISE ? animS[i] : RISE;

@@ -16,7 +16,7 @@
 // Knob 3: Pile. How many sticks a handful brings the pile back to: about 12 at -1, 28 at 0 and 54 at 1.
 // Knob 4: Lean. Which way the sticks fall: at -1 nearly all across the panel, at 0 any way at all, at 1 nearly all upright.
 //
-// The table. A handful is thrown a stick every one to three steps, each lying across the middle of the handful shifted along itself, so the sticks splay out as a bundle let go on end does. Each round the bundle splays tighter or looser and lands in the other half of the table from the last. While it lies still the hand lifts a free stick every half second to second, from the oldest handful first and then the one nearest the stick it lifted last. When a quarter of the handful is left the table rests a second or two and the next handful is thrown over what is left. After a knob turns the hand clears down to that quarter at once and the next handful comes with the new setting. A stick that is lifted rises and brightens for a fifth of a second, then is pulled out along itself off the nearer edge of the panel; a stick that lands comes down from above, large and faint, and settles.
+// The table. A handful is thrown a stick every one to three steps, each lying across the middle of the handful shifted along itself, so the sticks splay out as a bundle let go on end does. Each round the bundle splays tighter or looser and lands in the other half of the table from the last. While it lies still the hand lifts a free stick every half second to second, from the oldest handful first and then the one nearest the stick it lifted last. When a quarter of the handful is left the table rests a second or two and the next handful is thrown over what is left. After a knob turns the hand clears down to that quarter at once and the next handful comes with the new setting. When the hand yanks a stick out of a ring, the sticks that lay on it are knocked into the air for a quarter second and come down a few LEDs over, turned a little, and the hand waits until they are down. A stick that is lifted rises and brightens for a fifth of a second, then is pulled out along itself off the nearer edge of the panel; a stick that lands comes down from above, large and faint, and settles.
 //
 // The light. Each stick is a round rod lit from the upper left, with a highlight along it. A stick lying on another darkens the lower one where it shows one and two LEDs down and to the right of the upper one's edge, and a stick in the air throws a longer, fainter shadow the higher it is. A stick looks darker the more sticks lie on it, so the free ones on top are the brightest. Sticks carry rings, a band or two tones in a second colour.
 //
@@ -36,6 +36,8 @@ const LIFT = 3;
 const FALL_T = 24; // steps a stick takes to land, 0.4 s
 const LIFT_T = 40; // and to be lifted away, 0.67 s
 const RISE = 12; // steps the hand raises a stick before it pulls it out, 0.2 s
+const HOP_T = 14; // steps a stick knocked by a yank is in the air, 0.23 s
+const HOP_H = 9; // and how high it goes, in the steps of a fall
 const FRESH = 240; // after a knob turns, 4 s of quick dropping and lifting
 // the rod's light across its width, 0 the side away from the light to 63 the lit edge, 256ths, and the highlight added to every channel
 // prettier-ignore
@@ -121,6 +123,9 @@ function newState() {
     // sticks
     state: new Uint8Array(NMAX),
     anim: new Int32Array(NMAX),
+    // 1 for a stick in the air because a yank knocked it, and how high a stick in the air is this frame
+    hop: new Uint8Array(NMAX),
+    HT: new Int32Array(NMAX),
     cx: new Int32Array(NMAX),
     cy: new Int32Array(NMAX),
     ang: new Int32Array(NMAX),
@@ -278,6 +283,7 @@ function land(st, i) {
   st.dirty = true;
   st.state[i] = REST;
   st.anim[i] = 0;
+  st.hop[i] = 0;
   const X = st.X;
   const lv = st.lv;
   let nc = 0;
@@ -315,6 +321,7 @@ function drop(st, x, y) {
   makeStick(st, i, x, y);
   st.state[i] = FALL;
   st.anim[i] = 0;
+  st.hop[i] = 0;
   return i;
 }
 
@@ -366,21 +373,16 @@ function lift(st) {
   clearRel(st, yank);
   st.state[yank] = LIFT;
   st.anim[yank] = 0;
+  // knocked into the air, a few LEDs over and turned a little; each lands again as any stick does
   for (const j of moved) {
-    st.cx[j] = Math.max(0, Math.min(W * 256 - 1, st.cx[j] + ((bell(st) * 3) >> 4)));
-    st.cy[j] = Math.max(0, Math.min(H * 256 - 1, st.cy[j] + ((bell(st) * 3) >> 4)));
-    st.ang[j] = st.ang[j] + (bell(st) >> 3);
+    st.cx[j] = Math.max(0, Math.min(W * 256 - 1, st.cx[j] + ((bell(st) * 5) >> 4)));
+    st.cy[j] = Math.max(0, Math.min(H * 256 - 1, st.cy[j] + ((bell(st) * 5) >> 4)));
+    st.ang[j] = st.ang[j] + (bell(st) >> 2);
     prep(st, j);
-    for (let k = 0; k < NMAX; k++) {
-      if (k === j || st.state[k] !== REST) continue;
-      if (!crosses(st, j, k)) {
-        st.ON[j * NMAX + k] = 0;
-        st.ON[k * NMAX + j] = 0;
-      } else if (!st.ON[j * NMAX + k] && !st.ON[k * NMAX + j]) {
-        if (st.lv[j] > st.lv[k]) st.ON[j * NMAX + k] = 1;
-        else st.ON[k * NMAX + j] = 1;
-      }
-    }
+    clearRel(st, j);
+    st.state[j] = FALL;
+    st.anim[j] = 0;
+    st.hop[j] = 1;
   }
 }
 
@@ -418,7 +420,7 @@ function step(st) {
   for (let i = 0; i < NMAX; i++) {
     if (st.state[i] === FALL) {
       st.anim[i]++;
-      if (st.anim[i] >= FALL_T) land(st, i);
+      if (st.anim[i] >= (st.hop[i] ? HOP_T : FALL_T)) land(st, i);
       else falling++;
     } else if (st.state[i] === LIFT) {
       st.anim[i]++;
@@ -626,8 +628,11 @@ function render(st) {
       const n = TOPN[i];
       st.BR[i] = DEPTH[n > 8 ? 8 : n];
     } else if (s === FALL) {
-      st.BR[i] = 90 + idiv(166 * a, FALL_T);
-      R = (R * (512 - idiv(256 * a, FALL_T))) >> 8;
+      // how high it is, in the steps of a fall: coming straight down, or on the arc of a hop
+      const h = st.hop[i] ? idiv(4 * HOP_H * a * (HOP_T - a), HOP_T * HOP_T) : FALL_T - a;
+      st.HT[i] = h;
+      st.BR[i] = 256 - idiv(166 * h, FALL_T);
+      R = (R * (256 + idiv(256 * h, FALL_T))) >> 8;
     } else {
       // raised for a fifth of a second, then pulled out along itself off the nearer edge, about 80 LEDs by the end
       const h = a < RISE ? a : RISE;
@@ -651,7 +656,7 @@ function render(st) {
   for (let i = 0; i < NMAX; i++) {
     const s = st.state[i];
     if (s === FALL) {
-      const h = FALL_T - st.anim[i];
+      const h = st.HT[i];
       lay(st, i, 1, 230 + h * 40, 330 + h * 56, (st.rad[i] * (320 + h * 8)) >> 8, 118 + h * 4, st.ID);
     } else if (s === LIFT) {
       const h = st.anim[i] < RISE ? st.anim[i] : RISE;
