@@ -55,6 +55,10 @@ constexpr int32_t KICK = 120;    // how hard two halves of a bundle spring apart
 constexpr int MERGE_EVERY = 5;   // steps between two bundles zipping, 0.17 s
 constexpr int32_t RISE = 560;    // the bath's speed rising, 256ths of an LED a step
 constexpr int32_t DRAIN = 150;   // and sinking
+// how strongly the liquid pulls, 256ths of its full reach: weakly while the brush is soaked, climbing a step at a
+// time once the tips are out, so pairs zip first, then fours, then locks, over five or six seconds of drying
+constexpr int32_t CM0 = 112;
+constexpr int32_t CM1 = 280;
 // how far the liquid can reach to pull a strand over, 256ths of an LED, at nine places on Stiffness
 static const int32_t LEC[9] = {4096, 3300, 2600, 2050, 1600, 1250, 950, 680, 440};
 // eight inks round a wheel, red, green and blue out of 255, read between stops: teal, sky, blue, violet, orchid, rose, coral, gold
@@ -81,7 +85,7 @@ static int32_t ink = 0;    // the bath's ink, a new one each dip
 static int32_t gw[NMAX];  // the gaps between tips as the bath's current left them, 4096ths of an even gap
 static int32_t ca = 0, cf = 0, cp = 0;  // that current: how hard it crowds and spreads the tips, its waves along the brush and where they start
 static int32_t stackN[NODES];
-static int32_t ntop = 0, nS = 0, phase = 0, timer = 0, lev = H * 256 + 1024, goal = 0, mg = 0, cm = 240;
+static int32_t ntop = 0, nS = 0, phase = 0, timer = 0, lev = H * 256 + 1024, goal = 0, mg = 0, cm = CM0;
 static uint32_t seed = 1;
 static int32_t tacc = 0;
 static bool inited = false;
@@ -325,7 +329,8 @@ static void initWorld() {
   phase = 0;
   timer = WARM + 150 + rndInt(90);
   lev = H * 256 + 1024;
-  cm = 240;
+  // the brush opens three seconds into a drying: its pairs have zipped and its fours are zipping
+  cm = 210 - WARM;
 }
 
 // a new count of strands: they hang loose and zip straight into a tree
@@ -417,9 +422,9 @@ static void step() {
   const bool wet = lev < (Y1 + 3) * 256;
 
   if (phase == 0) {
-    if (cm < 272) cm++;
     if (--timer <= 0) {
       phase = 1;
+      cm = CM0;
       ink = (ink + 12288 + rndInt(20480)) & 65535;
       // mostly the bath comes up over the tips and the lower locks; one time in three it climbs near the bar
       goal = rndInt(3) == 0 ? (12 + rndInt(20)) * 256 : (58 + rndInt(40)) * 256;
@@ -433,11 +438,11 @@ static void step() {
       timer = 40 + rndInt(50);
       current();
     }
-    // a bundle whose zipped length the liquid has covered lets go, the biggest first since they zip lowest
+    // a bundle lets go once the liquid covers half its zipped length, the biggest first since they zip shortest
     for (int j = 0; j < ntop; j++) {
       const int k = top[j];
       if (k < nS) continue;
-      const int32_t yz = Y0 + ((SPAN * (4096 - zz[k])) >> 12);
+      const int32_t yz = Y0 + ((SPAN * (4096 - (zz[k] >> 1))) >> 12);
       if (yz * 256 >= lev) {
         release(j);
         j++;
@@ -449,8 +454,7 @@ static void step() {
     lev += DRAIN;
     if (lev > H * 256 + 512) {
       phase = 0;
-      timer = 330 + rndInt(300);
-      cm = 224;
+      timer = 270 + rndInt(240);
     }
   }
 
@@ -459,6 +463,8 @@ static void step() {
     const int32_t d = ((ink - ho[y] + 32768) & 65535) - 32768;
     ho[y] = (ho[y] + ((d * DYE) >> 8)) & 65535;
   }
+
+  if (!wet && cm < CM1) cm++;
 
   // zipping, once the bath is below the tips: the closest pair against its reach, one at a time;
   // and when dry, a bundle too wide for its stiffness lets go

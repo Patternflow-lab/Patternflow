@@ -34,6 +34,10 @@ const KICK = 120; // how hard two halves of a bundle spring apart when the liqui
 const MERGE_EVERY = 5; // steps between two bundles zipping, 0.17 s
 const RISE = 560; // the bath's speed rising, 256ths of an LED a step
 const DRAIN = 150; // and sinking
+// how strongly the liquid pulls, 256ths of its full reach: weakly while the brush is soaked, climbing a step at a
+// time once the tips are out, so pairs zip first, then fours, then locks, over five or six seconds of drying
+const CM0 = 112;
+const CM1 = 280;
 // how far the liquid can reach to pull a strand over, 256ths of an LED, at nine places on Stiffness
 const LEC = [4096, 3300, 2600, 2050, 1600, 1250, 950, 680, 440];
 // eight inks round a wheel, red, green and blue out of 255, read between stops: teal, sky, blue, violet, orchid, rose, coral, gold
@@ -157,7 +161,7 @@ function newState() {
     lev: H * 256 + 1024, // the bath's surface, 256ths of an LED down the panel
     goal: 0,
     mg: 0,
-    cm: 240, // how strongly the drying liquid pulls, 256ths: it creeps up while the brush dries
+    cm: CM0,
     ACC: new Uint16Array(N * 3),
     k1: 0,
     k3: 0,
@@ -317,7 +321,8 @@ function init(st) {
   st.phase = 0;
   st.timer = WARM + 150 + rndInt(st, 90);
   st.lev = H * 256 + 1024;
-  st.cm = 240;
+  // the brush opens three seconds into a drying: its pairs have zipped and its fours are zipping
+  st.cm = 210 - WARM;
 }
 
 // a new count of strands: they hang loose and zip straight into a tree
@@ -410,9 +415,9 @@ function step(st) {
   const wet = st.lev < (Y1 + 3) * 256;
 
   if (st.phase === 0) {
-    if (st.cm < 272) st.cm++;
     if (--st.timer <= 0) {
       st.phase = 1;
+      st.cm = CM0;
       st.ink = (st.ink + 12288 + rndInt(st, 20480)) & 65535;
       // mostly the bath comes up over the tips and the lower locks; one time in three it climbs near the bar
       st.goal = rndInt(st, 3) === 0 ? (12 + rndInt(st, 20)) * 256 : (58 + rndInt(st, 40)) * 256;
@@ -426,11 +431,11 @@ function step(st) {
       st.timer = 40 + rndInt(st, 50);
       current(st);
     }
-    // a bundle whose zipped length the liquid has covered lets go, the biggest first since they zip lowest
+    // a bundle lets go once the liquid covers half its zipped length, the biggest first since they zip shortest
     for (let j = 0; j < st.ntop; j++) {
       const k = st.top[j];
       if (k < st.n) continue;
-      const yz = Y0 + ((SPAN * (4096 - st.z[k])) >> 12);
+      const yz = Y0 + ((SPAN * (4096 - (st.z[k] >> 1))) >> 12);
       if (yz * 256 >= st.lev) {
         release(st, j);
         j++;
@@ -442,8 +447,7 @@ function step(st) {
     st.lev += DRAIN;
     if (st.lev > H * 256 + 512) {
       st.phase = 0;
-      st.timer = 330 + rndInt(st, 300);
-      st.cm = 224;
+      st.timer = 270 + rndInt(st, 240);
     }
   }
 
@@ -452,6 +456,8 @@ function step(st) {
     const d = ((st.ink - st.ho[y] + 32768) & 65535) - 32768;
     st.ho[y] = (st.ho[y] + ((d * DYE) >> 8)) & 65535;
   }
+
+  if (!wet && st.cm < CM1) st.cm++;
 
   // zipping, once the bath is below the tips: the closest pair against its reach, one at a time;
   // and when dry, a bundle too wide for its stiffness lets go
