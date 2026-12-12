@@ -1,20 +1,20 @@
 // ===== Patternflow pattern =====
 // Title:   Ice Belt
 // Family:  icebelt
-// Idea:    An ocean planet tipped seventy degrees on its side, seen from a ship that keeps pace with it round its sun, where the poles take turns under a sun that never sets and the equator, which sees the sun only edge on at the solstices, wears the sea ice as a white belt, while every winter the ice runs out from the belt over the dark hemisphere and snow covers its islands and every summer it falls back, all of it worked out band by band from the sunlight each latitude gets.
+// Idea:    An ocean planet tipped seventy degrees on its side, seen from a ship that keeps pace with it round its sun. Its poles take turns under a sun that never sets, while the equator, which sees the sun only edge on at the solstices, keeps a belt of sea ice all year; each winter the ice runs out from the belt over the dark hemisphere and snow covers its islands, each summer it melts back to ponds and open water, and no two years go quite the same way, all of it worked out band by band from the sunlight each latitude gets.
 // Author:  patternflow-lab
 // Date:    2026-12-12
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: energy balance climate models (Budyko, 1969; Sellers, 1969; North and Coakley, 1979) and the ice belts they give a planet with an obliquity past about 55 degrees (Rose, Cronin and Bitz, 2017), all from memory and not checked; the planet, its islands and its colours are made up; the daily mean sunlight of each band is summed over 64 hour angles, the bands share heat by diffusion in the sine of latitude, and sea ice is wherever the water sits below freezing; original, pattern round 426
+// Lineage: energy balance climate models (Budyko, 1969; Sellers, 1969; North and Coakley, 1979), the sea ice of Wagner and Eisenman (2015), whose stored heat goes below zero as ice and whose surface cools by conduction through it, and the ice belts such models give a planet with an obliquity past about 55 degrees (Rose, Cronin and Bitz, 2017), all from memory and not checked; the planet, its islands, its winds and its colours are made up; the daily mean sunlight of each band is summed over 64 hour angles, the bands share heat through the water by diffusion in the sine of latitude, and the weather is three Legendre shapes whose amplitudes wander as red noise; original, pattern round 426
 // Round:   426
 // ===============================
 // @matrix 64x128
 // @knobs Tilt=-1..1, Flux=0..4, Phase=-1..1, Depth=-1..1
 //
-// Knob 1: Tilt. The obliquity. At -1 the axis leans 12 degrees and the planet wears two white polar caps that hardly move; at 0 it leans 70 degrees and the ice gathers in a belt round the equator while the poles take turns to thaw; at 1 it lies on its side at 90 degrees and each pole spends half the year in the sun and half in the dark.
-// Knob 2: Flux. The sunlight, 88 to 112 percent of the Earth's. At 0 the belt spreads until the open sea is two patches at the summer pole; at 2 the belt is about forty degrees wide; at 4 it breaks up and only the winter side freezes.
-// Knob 3: Phase. Where the sun stands from the ship. At -1 it is almost behind you and the whole disc is lit; at 0 it is 70 degrees round and a third of the disc is night; at 1 it is 130 degrees round and the planet is a thick crescent.
-// Knob 4: Depth. How deep the sea's mixed layer is, from 19 to 300 metres. At -1 the sea warms and cools within weeks, the winter hemisphere freezes over and the summer one opens to the pole; at 0 the ice swings about twenty degrees each season; at 1 the deep sea barely notices the seasons and the belt stands still.
+// Knob 1: Tilt. The obliquity. At -1 the axis leans 12 degrees and the ice keeps to two caps round the poles that hardly move with the seasons; at 0 it leans 70 degrees and the ice gathers in a belt round the equator while the poles take turns to thaw; at 1 it lies on its side and each pole spends half the year in sunlight and half in the dark.
+// Knob 2: Flux. The sunlight, 85 to 115 percent of what the opening gets. At 0 the sea freezes nearly to the poles; at 2 the belt covers about two thirds of the planet; at 3 it no longer lasts the year and the ice follows the winter from pole to pole; at 4 a quarter of the sea freezes, and only in winter.
+// Knob 3: Phase. Where the sun stands from the ship. At -1 it is almost behind you and the whole disc is lit; at 0 it is 50 degrees round and a sliver of night shows; at 1 it is 115 degrees round and the planet is a crescent.
+// Knob 4: Depth. How deep the sea's mixed layer is, from 5 to 120 metres, and with it how high the sea stands on the islands. At -1 the shallow sea freezes over in the depth of each winter and the islands stand wide; at 0 the belt swings about twenty degrees each season; at 1 the deep sea evens out the seasons, the belt narrows and most islands drown.
 
 const W = 64;
 const H = 128;
@@ -29,6 +29,8 @@ const NZN = 4097;
 const NLAT = 4097;
 const SPINY = 36; // years the climate runs before the first frame
 const CP = 48000; // each of the two cloud layers lives this long, ms, and they cross fade
+const GW = 33; // the surface grid, every second LED
+const GH = 65;
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
 const SIN = new Int32Array(1024);
@@ -228,7 +230,7 @@ function buildTex(seed) {
       g = 128 + (((g - 128) * 420) >> 8);
       TEX[(r * TW + c) * 4 + 1] = g < 0 ? 0 : g > 255 ? 255 : g;
       let d = (vnoise(px, py, pz, 3, seed + 9) * 160 + vnoise(px, py, pz, 6, seed + 10) * 96) >> 8;
-      d = 255 - (d > 128 ? d - 128 : 128 - d) * 3;
+      d = 255 - (d > 128 ? d - 128 : 128 - d) * 2;
       TEX[(r * TW + c) * 4 + 2] = d < 0 ? 0 : d;
       let k = vnoise(px, py, pz, 5, seed + 12) * 130 + vnoise(px, py, pz, 11, seed + 13) * 80 + vnoise(px, py, pz, 23, seed + 14) * 46;
       k >>= 8;
@@ -249,10 +251,10 @@ for (let i = 0; i < 273; i++) {
     SH[i] = 16 + (((m * 128 + s * 128) * 240) >> 16);
   }
 }
-// the limb's thin air by 1 - depth (Q14 in steps of 128), Q8
+// the limb's thin air by 1 - depth (Q14 in steps of 128), Q8, nothing until half way down from the top
 const LIMB = new Int32Array(129);
-for (let i = 0; i < 129; i++) {
-  const q = (i * i * i * i) >> 20; // (i/128)^4 in Q8
+for (let i = 64; i < 129; i++) {
+  const q = ((i - 64) * (i - 64) * (i - 64)) >> 10; // ((i - 64)/64)^3 in Q8
   LIMB[i] = q > 255 ? 255 : q;
 }
 // sun glint off open water by n.h (Q14, the top 1024 steps of 16), Q8
@@ -296,7 +298,7 @@ function newState() {
     acc: 0,
     sc: 0,
     dms: 0,
-    To: new Int32Array(NB), // sea temperature, Q16 degrees
+    To: new Int32Array(NB), // the sea's stored heat, Q16 degrees of open water; below zero it is ice
     TL: new Int32Array(NB), // land temperature, Q16 degrees
     Qn: new Int32Array(NB),
     Ts: new Int32Array(NB), // the sea's surface, Q8 degrees
@@ -311,6 +313,7 @@ function newState() {
     WA: new Int32Array(3), // the weather's amplitude in each shape, W/m2 in Q4
     OA: new Int32Array(TH), // each cloud layer's shift of each row, Q8 texels
     OB: new Int32Array(TH),
+    G: new Uint8Array(GW * GH * 3), // the surface grid
     wA: 128,
     nextEp: 0, ep: 0, epT: 0,
     fe: 0, fr: 0, fz: 464, fy: 1024, fa: 0,
@@ -616,64 +619,41 @@ export function draw(display, params) {
   const IR = Math.floor(67108864 / R16);
   const cx16 = 512;
   const cy16 = st.cy;
-  for (let y = 0; y < H; y++) {
-    const v = ((y * 16 + 8 - cy16) * IR) >> 12;
-    if (v <= -18022 || v >= 18022) {
-      for (let x = 0; x < W; x++) display.setPixel(x, y, 0, 0, 0);
-      continue;
-    }
-    const v2 = v * v;
-    for (let x = 0; x < W; x++) {
-      const u = ((x * 16 + 8 - cx16) * IR) >> 12;
-      if (u <= -18022 || u >= 18022) {
-        display.setPixel(x, y, 0, 0, 0);
+  // the surface on a grid at every second LED, 33 by 65, lit and with the glint in it; the LEDs between take the
+  // mean of their neighbours. A texel is about two LEDs across at the disc's centre, so the grid keeps most of the
+  // detail and does a quarter of the work
+  const G = st.G;
+  const OA = st.OA;
+  const OB = st.OB;
+  const wB = 255 - st.wA;
+  for (let gy = 0; gy < GH; gy++) {
+    const v0 = ((gy * 32 + 8 - cy16) * IR) >> 12;
+    for (let gx = 0; gx < GW; gx++) {
+      const gi = (gy * GW + gx) * 3;
+      const u0 = ((gx * 32 + 8 - cx16) * IR) >> 12;
+      const r2 = u0 * u0 + v0 * v0;
+      if (r2 >= 310000000) {
+        G[gi] = G[gi + 1] = G[gi + 2] = 0;
         continue;
       }
-      const r2 = u * u + v2;
+      let u = u0;
+      let v = v0;
+      let nz = 0;
       if (r2 >= 268435456) {
-        // the thin air beyond the edge, on the lit side
-        const o = (r2 - 268435456) >> 18; // 0.. about 300
-        let r = 0;
-        let g = 0;
-        let b = 0;
-        if (o < 96) {
-          const lm = (((u * s[0] + v * s[1]) >> 14) + 6000) >> 6;
-          if (lm > 0) {
-            const k = (((96 - o) * (96 - o)) >> 5) * (lm > 255 ? 255 : lm) >> 8;
-            r = (k * 40) >> 8;
-            g = (k * 92) >> 8;
-            b = (k * 190) >> 8;
-          }
-        }
-        display.setPixel(x, y, r, g, b);
-        continue;
+        // just past the edge: the point on the limb, for the LEDs inside that lean on it
+        const rr = isqrt(r2);
+        u = ((u0 * 16380) / rr) | 0;
+        v = ((v0 * 16380) / rr) | 0;
+      } else {
+        const ri = r2 >> 16;
+        nz = NZ[ri] + (((NZ[ri + 1] - NZ[ri]) * (r2 & 65535)) >> 16);
       }
-      const ri = r2 >> 16;
-      const nz = NZ[ri] + (((NZ[ri + 1] - NZ[ri]) * (r2 & 65535)) >> 16);
       const mu = (u * s[0] + v * s[1] + nz * s[2]) >> 14;
-      let li = (mu >> 6) + 16;
-      li = li < 0 ? 0 : li > 272 ? 272 : li;
-      const L = SH[li];
-      const pz = (u * a[0] + v * a[1] + nz * a[2]) >> 14;
-      // the limb's air
-      const lmb = LIMB[(16384 - nz) >> 7];
-      let ar = 0;
-      let ag = 0;
-      let ab = 0;
-      if (lmb > 0) {
-        let lk = (mu + 3000) >> 6;
-        if (lk > 0) {
-          lk = lk > 255 ? 255 : lk;
-          const k = (lmb * lk) >> 8;
-          ar = (k * 34) >> 8;
-          ag = (k * 80) >> 8;
-          ab = (k * 170) >> 8;
-        }
-      }
-      if (L === 0) {
-        display.setPixel(x, y, ar, ag, ab);
+      if (mu < -768) {
+        G[gi] = G[gi + 1] = G[gi + 2] = 0;
         continue;
       }
+      const pz = (u * a[0] + v * a[1] + nz * a[2]) >> 14;
       const px = (u * m1[0] + v * m1[1] + nz * m1[2]) >> 14;
       const py = (u * m2[0] + v * m2[1] + nz * m2[2]) >> 14;
       const lon = atan2q(py >> 5, px >> 5);
@@ -708,6 +688,7 @@ export function draw(display, params) {
       let r;
       let g;
       let b;
+      let wo = 0;
       const land = hgt - st.sea;
       if (land > 0) {
         // land, colder with height, and snow on it below freezing
@@ -765,37 +746,21 @@ export function draw(display, params) {
         r = sr0 + (((ir - sr0) * ice) >> 8);
         g = sg0 + (((ig - sg0) * ice) >> 8);
         b = sb0 + (((ib - sb0) * ice) >> 8);
-        if (ice < 255 && mu > 0) {
-          const nh = (u * hx + v * hy + nz * hz) >> 14;
-          if (nh > 15360) {
-            const gi = (nh - 15360) >> 4;
-            const gl = (GL[gi > 64 ? 64 : gi] * (255 - ice)) >> 8;
-            r += (gl * 230) >> 8;
-            g += (gl * 220) >> 8;
-            b += (gl * 190) >> 8;
-          }
-        }
+        wo = 255 - ice;
       }
-      // clouds: the two layers, each row shifted by its own wind, and more of them over warm water than over ice
+      // clouds: the two layers, each row shifted by its own wind, read from the nearer row, and more of them over
+      // warm water than over ice
       {
         const lc = lon * 32;
-        const OA = st.OA;
-        const OB = st.OB;
-        let xa = (lc + OA[r0]) & 32767;
-        let k0 = TEX[((r0 * TW + (xa >> 8)) << 2) + 3];
-        let n0 = k0 + (((TEX[((r0 * TW + (((xa >> 8) + 1) & 127)) << 2) + 3] - k0) * (xa & 255)) >> 8);
-        xa = (lc + OA[r1]) & 32767;
-        k0 = TEX[((r1 * TW + (xa >> 8)) << 2) + 3];
-        let n1 = k0 + (((TEX[((r1 * TW + (((xa >> 8) + 1) & 127)) << 2) + 3] - k0) * (xa & 255)) >> 8);
-        const na = n0 + (((n1 - n0) * fy) >> 8);
-        xa = (lc + OB[r0]) & 32767;
-        k0 = TEX[((r0 * TW + (xa >> 8)) << 2) + 3];
-        n0 = k0 + (((TEX[((r0 * TW + (((xa >> 8) + 1) & 127)) << 2) + 3] - k0) * (xa & 255)) >> 8);
-        xa = (lc + OB[r1]) & 32767;
-        k0 = TEX[((r1 * TW + (xa >> 8)) << 2) + 3];
-        n1 = k0 + (((TEX[((r1 * TW + (((xa >> 8) + 1) & 127)) << 2) + 3] - k0) * (xa & 255)) >> 8);
-        const nb = n0 + (((n1 - n0) * fy) >> 8);
-        const n = (na * st.wA + nb * (255 - st.wA)) >> 8;
+        const rw = fy < 128 ? r0 : r1;
+        const rc = rw * TW;
+        let xa = (lc + OA[rw]) & 32767;
+        let k0 = TEX[((rc + (xa >> 8)) << 2) + 3];
+        const na = k0 + (((TEX[((rc + (((xa >> 8) + 1) & 127)) << 2) + 3] - k0) * (xa & 255)) >> 8);
+        xa = (lc + OB[rw]) & 32767;
+        k0 = TEX[((rc + (xa >> 8)) << 2) + 3];
+        const nb = k0 + (((TEX[((rc + (((xa >> 8) + 1) & 127)) << 2) + 3] - k0) * (xa & 255)) >> 8);
+        const n = (na * st.wA + nb * wB) >> 8;
         let wm = (land > 0 ? tl : ts) >> 6;
         wm = wm < -24 ? -24 : wm > 48 ? 48 : wm;
         let cl = (n - 160 + wm) * 3;
@@ -804,12 +769,106 @@ export function draw(display, params) {
           r += ((224 - r) * cl) >> 8;
           g += ((230 - g) * cl) >> 8;
           b += ((240 - b) * cl) >> 8;
+          wo = (wo * (256 - cl)) >> 8;
         }
       }
-      r = ((r * L) >> 8) + ar;
-      g = ((g * L) >> 8) + ag;
-      b = ((b * L) >> 8) + ab;
-      display.setPixel(x, y, r < 0 ? 0 : r > 255 ? 255 : r, g < 0 ? 0 : g > 255 ? 255 : g, b < 0 ? 0 : b > 255 ? 255 : b);
+      // the light, and the sun's glint off what water shows
+      if (wo > 0 && mu > 0) {
+        const nh = (u * hx + v * hy + nz * hz) >> 14;
+        if (nh > 15360) {
+          const k = (nh - 15360) >> 4;
+          const gl = (GL[k > 64 ? 64 : k] * wo) >> 8;
+          r += (gl * 230) >> 8;
+          g += (gl * 220) >> 8;
+          b += (gl * 190) >> 8;
+        }
+      }
+      let li = (mu >> 6) + 16;
+      li = li < 0 ? 0 : li > 272 ? 272 : li;
+      const L = SH[li];
+      r = r < 0 ? 0 : (r * L) >> 8;
+      g = g < 0 ? 0 : (g * L) >> 8;
+      b = b < 0 ? 0 : (b * L) >> 8;
+      G[gi] = r > 255 ? 255 : r;
+      G[gi + 1] = g > 255 ? 255 : g;
+      G[gi + 2] = b > 255 ? 255 : b;
+    }
+  }
+  // the LEDs: the surface from the grid, and the limb's air each
+  for (let y = 0; y < H; y++) {
+    const v = ((y * 16 + 8 - cy16) * IR) >> 12;
+    if (v <= -18022 || v >= 18022) {
+      for (let x = 0; x < W; x++) display.setPixel(x, y, 0, 0, 0);
+      continue;
+    }
+    const v2 = v * v;
+    const gr = (y >> 1) * GW;
+    const oy = y & 1;
+    for (let x = 0; x < W; x++) {
+      const u = ((x * 16 + 8 - cx16) * IR) >> 12;
+      if (u <= -18022 || u >= 18022) {
+        display.setPixel(x, y, 0, 0, 0);
+        continue;
+      }
+      const r2 = u * u + v2;
+      if (r2 >= 268435456) {
+        // the thin air beyond the edge, on the lit side
+        const o = (r2 - 268435456) >> 18; // 0.. about 300
+        let r = 0;
+        let g = 0;
+        let b = 0;
+        if (o < 96) {
+          const lm = (((u * s[0] + v * s[1]) >> 14) + 6000) >> 6;
+          if (lm > 0) {
+            const k = (((96 - o) * (96 - o)) >> 5) * (lm > 255 ? 255 : lm) >> 8;
+            r = (k * 40) >> 8;
+            g = (k * 92) >> 8;
+            b = (k * 190) >> 8;
+          }
+        }
+        display.setPixel(x, y, r, g, b);
+        continue;
+      }
+      const i0 = (gr + (x >> 1)) * 3;
+      let r;
+      let g;
+      let b;
+      if (x & 1) {
+        if (oy) {
+          const i2 = i0 + GW * 3;
+          r = (G[i0] + G[i0 + 3] + G[i2] + G[i2 + 3]) >> 2;
+          g = (G[i0 + 1] + G[i0 + 4] + G[i2 + 1] + G[i2 + 4]) >> 2;
+          b = (G[i0 + 2] + G[i0 + 5] + G[i2 + 2] + G[i2 + 5]) >> 2;
+        } else {
+          r = (G[i0] + G[i0 + 3]) >> 1;
+          g = (G[i0 + 1] + G[i0 + 4]) >> 1;
+          b = (G[i0 + 2] + G[i0 + 5]) >> 1;
+        }
+      } else if (oy) {
+        const i2 = i0 + GW * 3;
+        r = (G[i0] + G[i2]) >> 1;
+        g = (G[i0 + 1] + G[i2 + 1]) >> 1;
+        b = (G[i0 + 2] + G[i2 + 2]) >> 1;
+      } else {
+        r = G[i0];
+        g = G[i0 + 1];
+        b = G[i0 + 2];
+      }
+      // the limb's air, from seven eighths of the way out
+      const ri = r2 >> 16;
+      const nz = NZ[ri] + (((NZ[ri + 1] - NZ[ri]) * (r2 & 65535)) >> 16);
+      if (nz < 8192) {
+        const mu = (u * s[0] + v * s[1] + nz * s[2]) >> 14;
+        let lk = (mu + 3000) >> 6;
+        if (lk > 0) {
+          lk = lk > 255 ? 255 : lk;
+          const k = (LIMB[(16384 - nz) >> 7] * lk) >> 8;
+          r += (k * 34) >> 8;
+          g += (k * 80) >> 8;
+          b += (k * 170) >> 8;
+        }
+      }
+      display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
     }
   }
 }
