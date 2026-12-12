@@ -64,6 +64,34 @@ describe('the home view on a phone', () => {
     expect(own('.hero-top-links a').some((r) => declaration(r.body, 'min-height') === '44px')).toBe(true);
   });
 
+  it('makes the Instagram mark 44px wide too, where its 22px and 6px sides made 34', () => {
+    const [ig] = own('.hero-top-links .instagram-link');
+    expect(declaration(ig.body, 'min-width')).toBe('44px');
+  });
+
+  it('sets the line under the wordmark over a section title, at both widths', () => {
+    // 12 December: 20px under a 23px bold title on a phone, and level with
+    // it at 28px on a desktop, so "Open-source hardware" outranked what
+    // Patternflow is.
+    const desktopTitle = rules(css).find((r) => r.selectors.includes(':root') && declaration(r.body, '--pf-home-title'))!;
+    const desktopLine = rules(css).find((r) => r.selectors.includes('.hero-copy .kicker'))!;
+    // clamp(23px, 5.55cqi, 40px): 32px at 1440, over the 24px title. Its
+    // least, 23px, is for a panel under about 550px, where the title is 22px.
+    const [least, , most] = declaration(desktopLine.body, 'font-size')!.match(/clamp\((.+)\)/)![1].split(/,\s*/);
+    expect(least).toBe('23px');
+    expect(most).toBe('40px');
+    const at1440 = (5.55 / 100) * 577; // the column at 1440 is 577px
+    expect(at1440).toBeGreaterThan(parseFloat(declaration(desktopTitle.body, '--pf-home-title')!));
+    const narrow = css.slice(css.indexOf('@media (min-width: 901px) and (max-width: 1180px)'));
+    const narrowTitle = rules(narrow).find((r) => r.selectors.includes(':root'))!;
+    expect(parseFloat(declaration(narrowTitle.body, '--pf-home-title')!)).toBeLessThan(23);
+    const phoneTitle = own(':root').find((r) => declaration(r.body, '--pf-home-title'))!;
+    const [phoneLine] = own('.hero-copy .kicker');
+    // min(22px, 6.4cqi): 22px wherever the column is 344px or wider.
+    expect(declaration(phoneLine.body, 'font-size')).toBe('min(22px, 6.4cqi)');
+    expect(parseFloat(declaration(phoneTitle.body, '--pf-home-title')!)).toBeLessThan(22);
+  });
+
   it('keeps nothing clear over the wordmark, now the nav is a row of its own', () => {
     const hero = own('.hero').find((r) => declaration(r.body, 'padding'));
     // The hero ends on the room every home section has above and below it,
