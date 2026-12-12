@@ -29,14 +29,21 @@ const TOP = 16;
 const DOWN = 56;
 const DRY = 24;
 const HOLD = 240; // steps the boiled cloth hangs
-const DARK = 290; // a cloth whose mean r + g + b falls below this goes into bleach
 
 // the cloth before any dye
 const BASE = [246, 236, 212];
+// what a bleach bath leaves: a colour discharge, the bleach carrying a pale dye of its own
+// prettier-ignore
+const PALE = [246, 236, 212, 250, 230, 146, 246, 198, 196, 196, 220, 248, 200, 238, 206, 222, 204, 242, 252, 212, 166];
+const NPALE = 7;
 // dyes as what they let through, out of 256: turmeric, madder, indigo, soga brown, leaf, rose, teal, logwood
 // prettier-ignore
 const DYE = [255, 204, 86, 240, 102, 84, 82, 122, 222, 188, 130, 80, 132, 204, 118, 248, 146, 178, 92, 184, 196, 168, 104, 190];
 const NDYE = 8;
+// a light dye to start on after bleach, and four that sit well on each dye
+const FIRST = [0, 4, 5, 6, 1];
+// prettier-ignore
+const FOLLOW = [1, 2, 6, 3, 2, 3, 7, 3, 3, 1, 2, 3, 2, 3, 7, 2, 2, 3, 1, 2, 6, 7, 2, 6, 2, 1, 7, 2, 2, 3, 2, 3];
 const WAX = [255, 222, 150];
 
 // sine in Q15, 4096 steps a turn and one more, from a Taylor series in Q24 integers, so the twin builds the same table
@@ -98,6 +105,14 @@ function newState() {
     cell: 22,
     petals: 4,
     turn: 1,
+    // a large field waxed whole at one level of the set: none, a diagonal half, a band, a medallion, a frame
+    ft: 1,
+    flip: 0,
+    fa: 0,
+    fy: 64,
+    fh: 16,
+    fw: 24,
+    sweep: 0,
     baths: 2,
     // crack tips
     nc: 0,
@@ -114,6 +129,8 @@ function newState() {
     dye: 0,
     lastDye: -1,
     wl: 0, // the bath's surface, rows from the bottom
+    depth: 132, // how far up the cloth this bath reaches
+    pale: 0, // the colour of the last bleach
     applied: 0, // rows the bath has reached
     lp1: 0,
     lp2: 0,
@@ -126,6 +143,7 @@ const PH_WAX = 0;
 const PH_CRACK = 1;
 const PH_BATH = 2;
 const PH_HOLD = 3;
+const PH_BLEACH = 4;
 
 function readKnobs(st, kv) {
   st.k1 = Math.max(-4096, Math.min(4096, Math.floor(kv[0] * 4096)));
@@ -159,11 +177,44 @@ function newSet(st) {
     }
   }
   st.np = n;
+  st.ft = 1 + rndInt(st, 4);
+  st.fa = rndInt(st, 4096);
+  st.fy = 24 + rndInt(st, 80);
+  st.fh = 14 + rndInt(st, 20);
+  st.fw = 20 + rndInt(st, 11);
   st.level = 1;
   st.stamped = 0;
+  st.sweep = 0;
   st.phase = PH_WAX;
   st.pt = 0;
   st.sets++;
+}
+
+function inField(st, x, y) {
+  const t = st.ft;
+  if (t === 1) {
+    const dx = x - 32;
+    const dy = y - 64;
+    const along = (dy * cos12(st.fa) - dx * sin12(st.fa)) >> 15;
+    return dx * cos12(st.fa) + dy * sin12(st.fa) + sin12(along * 160 + st.fy * 32) * 2 > 0;
+  }
+  if (t === 2) {
+    const d = y - st.fy + ((sin12(x * 128 + st.fa) * 3) >> 15);
+    return d < st.fh && d > -st.fh;
+  }
+  if (t === 3) {
+    const dx = x - 32;
+    const dy = y - st.fy;
+    const ry = st.fw + st.fh;
+    return Math.floor((dx * dx * 256) / (st.fw * st.fw)) + Math.floor((dy * dy * 256) / (ry * ry)) <= 256;
+  }
+  if (t === 4) {
+    let d = x < W - 1 - x ? x : W - 1 - x;
+    if (y < d) d = y;
+    if (H - 1 - y < d) d = H - 1 - y;
+    return d < (st.fh >> 1) + 2;
+  }
+  return false;
 }
 
 // is (dx, dy) inside a motif of radius r (in 16ths of an LED)
@@ -172,7 +223,7 @@ function inside(st, dx, dy, r16) {
   const r2 = (r16 * r16) >> 8;
   const m = st.k1;
   const t = m > 0 ? m : 0; // toward a diamond
-  const a = ((4096 - (m < 0 ? -m : m)) * 1500) >> 12; // petal depth, Q12
+  const a = ((4096 - (m < 0 ? -m : m)) * 900) >> 12; // petal depth, Q12
   const ax = dx < 0 ? -dx : dx;
   const ay = dy < 0 ? -dy : dy;
   const l1 = ax + ay;
@@ -194,8 +245,8 @@ function inside(st, dx, dy, r16) {
 function stamp(st, k) {
   const x0 = st.px[k];
   const y0 = st.py[k];
-  // the radius of this level, in 16ths: level L of B reaches (2L + 1) / (4B + 2) of the cell
-  const r16 = Math.floor((st.cell * (2 * st.level + 1) * st.pj[k]) / ((4 * st.baths + 2) * 16));
+  // the radius of this level, in 16ths: level L of B + 1 reaches (2L + 1) / (4B + 6) of the cell
+  const r16 = Math.floor((st.cell * (2 * st.level + 1) * st.pj[k]) / ((4 * st.baths + 6) * 16));
   const rr = (r16 >> 4) + 3;
   for (let y = y0 - rr; y <= y0 + rr; y++) {
     if (y < 0 || y >= H) continue;
@@ -252,29 +303,50 @@ function runCracks(st) {
   }
 }
 
-function meanLight(st) {
-  let s = 0;
-  const C = st.C;
-  for (let i = 0; i < N * 3; i++) s += C[i];
-  return Math.floor(s / N);
-}
-
 function startBath(st) {
   st.phase = PH_BATH;
   st.pt = 0;
   st.wl = 0;
   st.applied = 0;
-  if (st.level > st.baths) {
+  st.depth = H + 4;
+  if (st.level > st.baths + 1) {
     st.kind = 2;
     return;
   }
-  if (meanLight(st) < DARK) {
+  // the first bath of a set is bleach, brushed over the darker side of the set's field
+  if (st.level === 1) {
+    st.phase = PH_BLEACH;
     st.kind = 1;
+    st.lastDye = -1;
+    let t = rndInt(st, NPALE - 1);
+    if (t >= st.pale) t++;
+    st.pale = t;
+    st.sweep = 0;
+    let si = 0;
+    let ni = 0;
+    let so = 0;
+    let no = 0;
+    const C = st.C;
+    for (let y = 0; y < H; y += 2) {
+      for (let x = 0; x < W; x += 2) {
+        const q = (y * W + x) * 3;
+        const v = C[q] + C[q + 1] + C[q + 2];
+        if (inField(st, x, y)) {
+          si += v;
+          ni++;
+        } else {
+          so += v;
+          no++;
+        }
+      }
+    }
+    // inside lighter than outside, on the mean: bleach outside
+    st.flip = ni > 0 && no > 0 && si * no > so * ni ? 1 : 0;
+    if (ni === 0) st.flip = 1;
     return;
   }
   st.kind = 0;
-  let d = rndInt(st, NDYE - 1);
-  if (d >= st.lastDye && st.lastDye >= 0) d++;
+  const d = st.lastDye < 0 ? FIRST[rndInt(st, 5)] : FOLLOW[st.lastDye * 4 + rndInt(st, 4)];
   st.dye = d;
   st.lastDye = d;
 }
@@ -292,20 +364,14 @@ function soak(st, y) {
     }
     return;
   }
+  const d = st.dye * 3;
   for (let x = 0; x < W; x++) {
     const p = row + x;
     if (WX[p] && !CK[p]) continue;
     const q = p * 3;
-    if (st.kind === 0) {
-      const d = st.dye * 3;
-      C[q] = (C[q] * DYE[d] + 128) >> 8;
-      C[q + 1] = (C[q + 1] * DYE[d + 1] + 128) >> 8;
-      C[q + 2] = (C[q + 2] * DYE[d + 2] + 128) >> 8;
-    } else {
-      C[q] += ((BASE[0] - C[q]) * 170 + 128) >> 8;
-      C[q + 1] += ((BASE[1] - C[q + 1]) * 170 + 128) >> 8;
-      C[q + 2] += ((BASE[2] - C[q + 2]) * 170 + 128) >> 8;
-    }
+    C[q] = (C[q] * DYE[d] + 128) >> 8;
+    C[q + 1] = (C[q + 1] * DYE[d + 1] + 128) >> 8;
+    C[q + 2] = (C[q + 2] * DYE[d + 2] + 128) >> 8;
   }
 }
 
@@ -342,9 +408,9 @@ function step(st) {
   } else if (st.phase === PH_BATH) {
     const t = st.pt;
     let wl;
-    if (t <= UP) wl = (EASE[Math.floor((t * 4096) / UP)] * (H + 4)) >> 12;
-    else if (t <= UP + TOP) wl = H + 4;
-    else if (t <= UP + TOP + DOWN) wl = ((4096 - EASE[Math.floor(((t - UP - TOP) * 4096) / DOWN)]) * (H + 4)) >> 12;
+    if (t <= UP) wl = (EASE[Math.floor((t * 4096) / UP)] * st.depth) >> 12;
+    else if (t <= UP + TOP) wl = st.depth;
+    else if (t <= UP + TOP + DOWN) wl = ((4096 - EASE[Math.floor(((t - UP - TOP) * 4096) / DOWN)]) * st.depth) >> 12;
     else wl = 0;
     // rows the falling bath leaves are wet
     if (wl < st.wl) for (let r = wl; r < st.wl; r++) if (r < H) st.wet[H - 1 - r] = 255;
@@ -359,13 +425,40 @@ function step(st) {
         st.pt = 0;
       } else {
         st.level++;
-        if (st.level > st.baths) startBath(st);
+        if (st.level > st.baths + 1) startBath(st);
         else {
           st.phase = PH_WAX;
           st.pt = 0;
           st.stamped = 0;
         }
       }
+    }
+  } else if (st.phase === PH_BLEACH) {
+    // a brush of bleach goes down the cloth, three rows a step, over one side of the field
+    for (let r = 0; r < 3 && st.sweep < H; r++, st.sweep++) {
+      const y = st.sweep;
+      const row = y * W;
+      const t = st.pale * 3;
+      const C = st.C;
+      let any = 0;
+      for (let x = 0; x < W; x++) {
+        const p = row + x;
+        if (WX[p] && !CK[p]) continue;
+        // the darker side takes the bleach full, the other side a thin wash of it
+        const k = (inField(st, x, y) ? 1 : 0) === st.flip ? 96 : 210;
+        const q = p * 3;
+        C[q] += ((PALE[t] - C[q]) * k + 128) >> 8;
+        C[q + 1] += ((PALE[t + 1] - C[q + 1]) * k + 128) >> 8;
+        C[q + 2] += ((PALE[t + 2] - C[q + 2]) * k + 128) >> 8;
+        any = 1;
+      }
+      if (any) st.wet[y] = 255;
+    }
+    if (st.sweep >= H && st.pt >= 64) {
+      st.level++;
+      st.phase = PH_WAX;
+      st.pt = 0;
+      st.stamped = 0;
     }
   } else if (st.phase === PH_HOLD) {
     if (st.pt >= HOLD) newSet(st);
@@ -405,9 +498,9 @@ function render(st) {
       bg = (BASE[1] * DYE[d + 1]) >> 8;
       bb = (BASE[2] * DYE[d + 2]) >> 8;
     } else if (st.kind === 1) {
-      br = 236;
-      bg = 238;
-      bb = 230;
+      br = PALE[st.pale * 3];
+      bg = PALE[st.pale * 3 + 1];
+      bb = PALE[st.pale * 3 + 2];
     } else {
       br = 196;
       bg = 184;
@@ -435,9 +528,9 @@ function render(st) {
       }
       const w = WX[p];
       if (w) {
-        r = (r * 196 + WAX[0] * 60) >> 8;
-        g = (g * 196 + WAX[1] * 60) >> 8;
-        b = (b * 196 + WAX[2] * 60) >> 8;
+        r = (r * 212 + WAX[0] * 44) >> 8;
+        g = (g * 212 + WAX[1] * 44) >> 8;
+        b = (b * 212 + WAX[2] * 44) >> 8;
         let add = (w - 170) >> 1;
         const ck = CK[p];
         if (ck) add += 34 + ((ck - 60) >> 1);
@@ -462,9 +555,9 @@ function render(st) {
       r = (r * l) >> 8;
       g = (g * l) >> 8;
       b = (b * l) >> 8;
-      r = (r * 200) >> 8;
-      g = (g * 200) >> 8;
-      b = (b * 200) >> 8;
+      r = (r * 216) >> 8;
+      g = (g * 216) >> 8;
+      b = (b * 216) >> 8;
       OUT[q] = r > 255 ? 255 : r;
       OUT[q + 1] = g > 255 ? 255 : g;
       OUT[q + 2] = b > 255 ? 255 : b;
