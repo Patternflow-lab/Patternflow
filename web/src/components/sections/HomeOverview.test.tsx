@@ -136,13 +136,15 @@ describe('HomeOverview', () => {
     expect(css).toMatch(/\.postPlace\s*\{[^}]*text-wrap: balance;/);
   });
 
-  it('says the line over the wall out loud, the three titles louder, and the rest in mono', () => {
+  it('says the line over the wall and the three titles out loud at one size, and the rest in mono', () => {
     // 12 December 2026: every section's name and the three titles were the
     // 13px mono kicker, and nothing between the wordmark and the 17px text
     // said anything louder. Before that the titles were a 20 to 24px bold
     // title over a grey paragraph, the shape of a product's three features.
     // Then the titles stood at the display size, 22px on a 390px phone, as
-    // loud as the steps' name over them.
+    // loud as the steps' name over them. Then the line over the wall stood
+    // at the hero's line's size, 22px under a 22px line on a 390px phone,
+    // and the titles under it at 32px, until 13 December 2026.
     render(<HomeOverview />);
     const titles = within(section('About Patternflow')).getAllByRole('heading', { level: 2 });
     const wall = within(section('Community builds')).getByRole('heading', { level: 2 });
@@ -157,20 +159,21 @@ describe('HomeOverview', () => {
     }
     const css = moduleCss('HomeOverview.module.css');
     const display = css.match(/\.display\s*\{([^}]*)\}/)![1];
-    expect(display).toMatch(/font-size: var\(--pf-home-display\);/);
+    expect(display).toMatch(/font-size: var\(--pf-home-poster\);/);
     expect(display).toMatch(/font-weight: 700;/);
-    // The titles' size is named with .display, so it wins over .display's
-    // size, which comes first in the file.
+    expect(css).not.toMatch(/var\(--pf-home-display\)/);
+    // The titles add only their margin, named with .display so it wins over
+    // .display's, which comes first in the file. Their size is .display's.
     const title = css.match(/\.display\.blockTitle\s*\{([^}]*)\}/)![1];
-    expect(title).toMatch(/font-size: var\(--pf-home-poster\);/);
+    expect(title).toMatch(/margin: 0 0 var\(--pf-home-tight\);/);
+    expect(title).not.toMatch(/font-size/);
     expect(css.indexOf('.display {')).toBeLessThan(css.indexOf('.display.blockTitle {'));
     expect(css).not.toMatch(/^\.blockTitle\s*\{/m);
     const body = css.match(/\.blockBody\s*\{([^}]*)\}/)![1];
     expect(body).toMatch(/color: var\(--ink\);/);
     expect(body).toMatch(/font-size: var\(--pf-home-lead\);/);
     expect(css).not.toMatch(/--pf-home-title/);
-    // The display size is the hero's line's, bold: 34 and 26px stood 2 and
-    // 4px off it at 1440 and 390.
+    // The display size is the hero's line's alone.
     const globals = readFileSync(path.resolve(__dirname, '../../app/globals.css'), 'utf8').replace(
       /\/\*[\s\S]*?\*\//g,
       '',
@@ -314,6 +317,20 @@ describe('HomeOverview', () => {
     expect(how.textContent).toMatch(/\$100–\u2060200 and take about two weeks to arrive/);
     expect(how.textContent).toMatch(/about ten hours on a 256\u00a0mm bed/);
     expect(how.textContent).toMatch(/soldering and assembly take an hour or so/);
+  });
+
+  it('tells a beginner what the build guide says about the board, and nothing it does not', () => {
+    const { container } = render(<HomeOverview />);
+    const beginner = [...container.querySelectorAll('details')].find(
+      (d) => d.querySelector('summary')!.textContent === 'Can I build one if I am a beginner?',
+    )!;
+    // BUILD_GUIDE.md: "every joint is big, forgiving through-hole, and the
+    // board was deliberately kept that simple so a first-time solderer can
+    // finish it". It says nothing of what iron it takes, and the answer
+    // said "a basic soldering iron is enough" until 13 December 2026.
+    expect(beginner.textContent).toMatch(/Every joint is big\s+and through-hole/);
+    expect(beginner.textContent).toMatch(/someone soldering for\s+the first time can finish it/);
+    expect(beginner.textContent).not.toMatch(/soldering iron/);
   });
 
   it('answers how a pattern gets made, and leaves what the steps say to the steps', () => {

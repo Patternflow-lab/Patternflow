@@ -1,4 +1,6 @@
 import type { AnchorHTMLAttributes, ReactNode } from 'react';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import HomeLoop from './HomeLoop';
@@ -32,7 +34,7 @@ describe('HomeLoop', () => {
     expect(rows.map((a) => a.textContent)).toEqual([
       'Build oneThe guide shows every step on a 3D Patternflow you can turn. Parts cost about $100–\u2060200.',
       'Try it in your browserTurn the four knobs on a virtual Patternflow, with no account and no install.',
-      'Make a patternPattern Lab helps you make one with AI, so you do not need to write code.',
+      'Make a patternPattern Lab helps you make one with\u00a0AI, so you do not need to write code.',
       'Share it on CommunityA pattern is a small file, and it runs on any Patternflow in the world.',
     ]);
   });
@@ -41,6 +43,17 @@ describe('HomeLoop', () => {
     render(<HomeLoop />);
     expect(screen.queryAllByRole('heading')).toHaveLength(0);
     expect(screen.getByRole('region', { name: 'Next steps' })).toBeTruthy();
+  });
+
+  it('balances the lines of each step’s words, so none ends on two words', () => {
+    // At 1440 three of the four ran a full line and then "cost about
+    // $100–200.", "no install." and "write code.", 174, 76 and 90px long.
+    const css = readFileSync(path.resolve(__dirname, 'HomeLoop.module.css'), 'utf8').replace(
+      /\/\*[\s\S]*?\*\//g,
+      '',
+    );
+    const body = css.match(/\.body\s*\{([^}]*)\}/)![1];
+    expect(body).toMatch(/text-wrap: balance;/);
   });
 
   it('opens the Pattern tab in place, without a page load', () => {

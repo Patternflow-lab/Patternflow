@@ -190,16 +190,16 @@
        question) has --pf-home-row above and below. Three sizes of type
        under the hero, lead, body and small, and the mono of the kickers.
        The hero's line under the wordmark (32px at 1440, 22px on a phone)
-       is the biggest of them, since it says what Patternflow is. The line
-       over the wall is said at that same size, in bold. That size
+       is the biggest of them, since it says what Patternflow is. That size
        is --pf-home-display, worked out from the column (32px at 1440, 22px
-       on a phone). Set at 34 and 26px it stood 2 and 4px off the hero's
-       line, close enough to look like a slip. Every section's name was the
-       13px mono kicker until 12 December 2026, ten of them down a 390px
-       phone's 4,194px page, and nothing between the wordmark and the 17px
-       text said anything louder. The titles of the maker's three blocks
-       are the one size between the wordmark and the display line,
-       --pf-home-poster. The phone's values are at 900px below.
+       on a phone). Every section's name was the 13px mono kicker until
+       12 December 2026, ten of them down a 390px phone's 4,194px page, and
+       nothing between the wordmark and the 17px text said anything louder.
+       The line over the wall and the titles of the maker's three blocks
+       are the one size between the wordmark and the hero's line,
+       --pf-home-poster. The line over the wall stood at the hero's line's
+       size, in bold, until 13 December. The phone's values are at 900px
+       below.
        Running text
        stops at --pf-home-measure, 34em of its own size, the line the
        builders' words already kept: on a 1920px screen and an 834px tablet
@@ -208,17 +208,17 @@
     /* A third of the wordmark (32px at 1440, 40px at most), and never under
        23px, where a 360px column (a 1024px window) still keeps the hero's
        line to two. At 28px it was four lines there. The column is the
-       nearest container: the hero's copy for its line, HomeOverview's
-       .wrap for the others, the same 577px at 1440. */
+       nearest container, the hero's copy, 577px at 1440. */
     --pf-home-display: clamp(23px, 5.55cqi, 40px);
-    /* The maker's three titles. The maker's own page called the three blocks
-       "Poster text", and they were set at the display size, 22px on a 390px
-       phone, as loud as the line over the wall and the steps' name. Down a
-       phone they stood as three more section names, in the one stretch of
-       1,470px with no photo in it. At 9.4cqi they are 32px on a phone and
-       54px at 1440, three fifths of the wordmark, and never under 32px,
-       where "Media art, made easy to make" is two lines on a 360px phone.
-       One value for every width: the column sets it. */
+    /* The line over the wall and the maker's three titles. The maker's own
+       page called the three blocks "Poster text", and they were set at the
+       display size, 22px on a 390px phone, as loud as the line over the
+       wall and the steps' name. Down a phone they stood as three more
+       section names, in the one stretch of 1,470px with no photo in it.
+       At 9.4cqi they are 32px on a phone and 54px at 1440, three fifths of
+       the wordmark, and never under 32px, where "Media art, made easy to
+       make" is two lines on a 360px phone. One value for every width: the
+       column sets it. */
     --pf-home-poster: clamp(32px, 9.4cqi, 56px);
     --pf-home-sec: 64px;
     --pf-home-head: 24px;

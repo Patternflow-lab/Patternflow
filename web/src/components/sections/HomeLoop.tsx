@@ -49,7 +49,9 @@ const STEPS: Step[] = [
   },
   {
     title: 'Make a pattern',
-    body: 'Pattern Lab helps you make one with AI, so you do not need to write code.',
+    // "with AI" is held together: balanced over two lines on a 390px phone
+    // it broke as "make one with / AI, so you".
+    body: 'Pattern Lab helps you make one with\u00a0AI, so you do not need to write code.',
     href: '/pattern-lab',
     kind: 'page',
   },

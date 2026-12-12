@@ -107,10 +107,10 @@ const COMMUNITY_BUILDS = builds.filter(
   (b) => b.category === 'builds' && b.maker !== 'Seunghun LEE' && b.images && b.images.length > 0,
 );
 // The line over the wall counts every pin built by hand, the set the globe
-// beside it on a desktop counts ("24 Patternflows built by hand in 14
-// countries", GlobeViewer). Counted from the wall's own photos it said 11
-// countries, under a globe that said 14. Counted from the pins, so it moves
-// when one is added: 14 on 12 December 2026.
+// beside it on a desktop counts ("Where 24 Patternflows were made",
+// GlobeViewer). Counted from the wall's own photos it said 11 countries
+// beside a globe of 14. Counted from the pins, so it moves when one is
+// added: 14 on 12 December 2026.
 const HAND_BUILT_COUNTRIES = countCountries(builds.filter((b) => b.category === 'builds'));
 
 // The wall is the first thing under the hero, so each build stands there with
@@ -337,10 +337,10 @@ const QUESTIONS: Question[] = [
     q: 'Can I build one if I am a beginner?',
     a: (
       <p>
-        Yes. You buy the parts and print the case, then solder the board yourself. Every joint is
-        through-hole, so a basic soldering iron is enough. The board was kept that simple on purpose,
-        and it makes a good first hardware project. Several people started with it, and said it was
-        fun.
+        Yes. You buy the parts and print the case, then solder the board yourself. Every joint is big
+        and through-hole, and the board was kept that simple on purpose, so someone soldering for the
+        first time can finish it. It makes a good first hardware project. Several people started
+        with it, and said it was fun.
       </p>
     ),
   },
@@ -428,8 +428,8 @@ export default function HomeOverview() {
           column with room for four a row): someone from Instagram sees
           that people make these before reading a word of why. On a phone the prose stood here, and the first screen
           ended on grey text; the wall began at 1,618px. Its line is the
-          first thing the page says after the hero, so it is said in the
-          display size and not the kickers' mono. */}
+          first thing the page says after the hero, so it is said at the
+          size of the maker's three titles and not in the kickers' mono. */}
       <section className={`${styles.section} ${styles.leadSection}`} aria-label="Community builds">
         <h2 className={`${styles.display} ${styles.displayHead}`}>
           Built by hand in {HAND_BUILT_COUNTRIES} countries

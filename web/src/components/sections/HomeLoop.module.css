@@ -54,7 +54,9 @@
    paragraph on the page does. Held to the first column they stopped 32px
    short of it, and on a 390px phone "Turn the four knobs on a virtual
    Patternflow, with no account and no install." took three lines where it
-   takes two. */
+   takes two. Each is a sentence or two, so its lines are balanced: at
+   1440 three of the four ran a full line and then two or three words,
+   "no install." 76px long under 520px and "write code." 90px under 502. */
 .body {
   grid-column: 1 / -1;
   grid-row: 2;
@@ -62,7 +64,7 @@
   font-size: var(--pf-home-body);
   line-height: 1.6;
   color: var(--ink-muted);
-  text-wrap: pretty;
+  text-wrap: balance;
 }
 
 .arrow {
