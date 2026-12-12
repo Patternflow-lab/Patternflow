@@ -14,7 +14,7 @@
 // Knob 1: Order. How many beams have to coincide before an LED lights: at -1 one is enough and every beam shows as a coloured line; at 0 two, so only the crossings glow; at 1 three, so the panel stays dark but for the rare points where three beams meet.
 // Knob 2: Splay. How far the beams' directions spread: at 0 they run nearly parallel and their crossings stretch into long streaks that race along; at 2 a quarter turn apart, so the crossings are small points; at 4 every direction, a dense field of short sparks.
 // Knob 3: Width. How wide each beam is and so how near a miss still counts: at -1 pins of light, at 0 soft points two or three LEDs across, at 1 broad lozenges that run together.
-// Knob 4: Trace. How long the panel keeps the light of a crossing after it has moved on: at 0 not at all, at 0.06 for a few seconds, so each point draws a tail, and at 1 for more than a minute, so the crossings, each sliding along its two beams, draw the beams nobody can see.
+// Knob 4: Trace. How long the panel keeps the light of a crossing after it has moved on: at 0 not at all, at 0.06 for about a second, so each point draws a short tail, and at 1 for more than a minute, so the crossings, each sliding along its two beams, draw the beams nobody can see.
 
 const W = 64;
 const H = 128;
@@ -35,9 +35,9 @@ const NPAL = 14;
 const SPREAD = [1800, 4000, 7000, 11000, 16000, 20000, 24000, 28000, 32768];
 // a beam's half-width, 256ths of an LED, at nine places on Width
 const WIDTH = [205, 250, 300, 360, 430, 500, 580, 670, 780];
-// what the trace keeps a step, 65536ths, at 33 places on Trace: half-lives of 3 steps at 0, 67 at 0.06, 380 at 0.5 and 950 at 1
+// what the trace keeps a step, 65536ths, at 33 places on Trace: half-lives of 3 steps at 0, 30 at 0.06, 380 at 0.5 and 950 at 1
 // prettier-ignore
-const DEC = [52016, 63011, 65038, 65099, 65153, 65200, 65241, 65278, 65309, 65327, 65343, 65358, 65371, 65384, 65396, 65407, 65417, 65423, 65429, 65435, 65441, 65446, 65451, 65456, 65460, 65465, 65469, 65472, 65476, 65479, 65482, 65485, 65488];
+const DEC = [52016, 63011, 64123, 64800, 65153, 65200, 65241, 65278, 65309, 65327, 65343, 65358, 65371, 65384, 65396, 65407, 65417, 65423, 65429, 65435, 65441, 65446, 65451, 65456, 65460, 65465, 65469, 65472, 65476, 65479, 65482, 65485, 65488];
 const TK = 192; // the trace starts at three quarters of the light that made it
 const BEAM = 67108864; // one beam in the count that sits above the light and green sums
 const CUT = 6144; // and ends at 24 of 255: under that the panel hardly shows it, so it stops there
