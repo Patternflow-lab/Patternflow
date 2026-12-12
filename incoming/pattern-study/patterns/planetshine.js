@@ -149,7 +149,7 @@ for (let i = 0; i <= 256; i++) {
     if (cos16(m) >= c) lo = m;
     else hi = m;
   }
-  const ar = (lo * 102944) >> 16; // the angle in radians, Q14
+  const ar = (lo * 6434) >> 12; // the angle in radians, Q14
   const f = Math.floor((sin16(lo) * 16384 + (51472 - ar) * c) / 51472);
   PHF[i] = f < 0 ? 0 : f >> 2;
 }
@@ -744,7 +744,8 @@ function shadeA(st, x, y) {
     const HV = st.HV;
     const nh = (nx * HV[0] + ny * HV[1] + nz * HV[2]) >> 14;
     if (nh > 15800 && op < 256) {
-      const gl = (((GLT[(nh - 15800) >> 2] * (256 - op)) >> 8) * sh) >> 8;
+      const gi = (nh - 15800) >> 2;
+      const gl = (((GLT[gi > 146 ? 146 : gi] * (256 - op)) >> 8) * sh) >> 8;
       r += (gl * 3100) >> 12;
       g += (gl * 2900) >> 12;
       b += (gl * 2500) >> 12;
@@ -768,7 +769,8 @@ function shadeA(st, x, y) {
     const HB = st.HB;
     const nb = (nx * HB[0] + ny * HB[1] + nz * HB[2]) >> 14;
     if (nb > 15400 && op < 256) {
-      const e2 = (((GLB[(nb - 15400) >> 3] * st.gA) >> 12) * (256 - op)) >> 8;
+      const gi = (nb - 15400) >> 3;
+      const e2 = (((GLB[gi > 123 ? 123 : gi] * st.gA) >> 12) * (256 - op)) >> 8;
       r += e2;
       g += (e2 * 168) >> 8;
       b += (e2 * 72) >> 8;
@@ -874,12 +876,13 @@ function shadeB(st, x, y) {
     }
   }
   if (mu0 > 0) {
-    const L = (LS[mu0 >> 4] * sh) >> 8;
+    const ls = LS[mu0 > 16384 ? 1024 : mu0 >> 4];
+    const L = (ls * sh) >> 8;
     r += (aR * L) >> 14;
     g += (aG * L) >> 14;
     b += (aB * L) >> 14;
     if (sh < 256) {
-      const cu = (((LS[mu0 >> 4] * (256 - sh)) >> 8) * lum) >> 14;
+      const cu = (((ls * (256 - sh)) >> 8) * lum) >> 14;
       r += (cu * 300) >> 10;
       g += (cu * 70) >> 10;
       b += (cu * 22) >> 10;
