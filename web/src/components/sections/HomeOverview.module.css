@@ -84,10 +84,10 @@
 /* ── Photo wall ── */
 
 /* Three a row in a column under 440px, four from 440px up (12 divides by
-   both), so a photo is never under 100px from a 360px phone up: 102px
-   there, 112px at 390, 107px in the narrowest column of four. The window
-   decided it before. A 560px tablet column had three 185px photos in four
-   rows, and a 1000px window's 358px column had four 88px ones. */
+   both). A photo is 102px on a 360px phone, 112px at 390, 97px in a 901px
+   window's 297px column and 107px in the narrowest column of four. The
+   window decided it before: a 560px tablet column had three 185px photos
+   in four rows, and a 1000px window's 348px column four 84px ones. */
 .photoWall {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

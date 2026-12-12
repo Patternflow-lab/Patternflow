@@ -266,9 +266,9 @@ describe('HomeOverview', () => {
     expect(css).not.toMatch(/@media \(max-width: 1180px\)/);
   });
 
-  it('sizes the wall’s photos by the column, never under 100px from a 360px phone up', () => {
+  it('sizes the wall’s photos by the column, over 100px on a 360px phone and four a row', () => {
     // A 560px tablet column had three 185px photos in four rows, and a
-    // 1000px window's 358px column four 88px ones.
+    // 1000px window's 348px column four 84px ones.
     const css = moduleCss('HomeOverview.module.css');
     expect(css).toMatch(/\.photoWall\s*\{[^}]*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/);
     const four = containerRule(css, '.photoWall')!;
