@@ -247,11 +247,12 @@ static void step() {
       v = (ax > ay ? ax + (ay >> 1) : ay + (ax >> 1)) >> 2;
       v = v > VHOME ? VHOME : v < 40 ? 40 : v;
     } else if (m == 2) {
-      // a spiral about where the sum said home was, widening 3 LEDs a turn
-      const int32_t r = 256 + ((PITCH * ttW[i]) >> 16);
+      // a spiral about where the sum said home was, widening 3 LEDs a turn and half its radius more,
+      // so the loops open out as the search goes on
+      const int32_t r = ttW[i];
       const int32_t dth = (VSEEK * 10430) / r;
       thW[i] = (thW[i] + dth) & 65535;
-      ttW[i] += dth;
+      ttW[i] = r + (((PITCH + (r >> 1)) * dth) >> 16);
       const int32_t tx = cxW[i] + ((cosQ(thW[i]) * r) >> 15);
       const int32_t ty = cyW[i] + ((sinQ(thW[i]) * r) >> 15);
       aW[i] = atan2Q(ty - yW[i], tx - xW[i]);
@@ -308,7 +309,7 @@ static void step() {
           cxW[i] = x;
           cyW[i] = y;
           thW[i] = rndInt(65536);
-          ttW[i] = 0;
+          ttW[i] = 256;
           m = 2;
         }
       }

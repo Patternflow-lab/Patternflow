@@ -122,7 +122,7 @@ function newState() {
     cx: new Int32Array(NW), // a search's centre, its angle and its radius
     cy: new Int32Array(NW),
     th: new Int32Array(NW),
-    tt: new Int32Array(NW),
+    tt: new Int32Array(NW), // a search's radius, 256ths of an LED
     pulse: new Int32Array(4),
     nx: new Int32Array(4), // the nests now, 256ths of an LED
     ny: new Int32Array(4),
@@ -230,11 +230,12 @@ function step(st) {
       v = (ax > ay ? ax + (ay >> 1) : ay + (ax >> 1)) >> 2;
       v = v > VHOME ? VHOME : v < 40 ? 40 : v;
     } else if (m === 2) {
-      // a spiral about where the sum said home was, widening 3 LEDs a turn
-      const r = 256 + ((PITCH * st.tt[i]) >> 16);
+      // a spiral about where the sum said home was, widening 3 LEDs a turn and half its radius more,
+      // so the loops open out as the search goes on
+      const r = st.tt[i];
       const dth = ((VSEEK * 10430) / r) | 0;
       st.th[i] = (st.th[i] + dth) & 65535;
-      st.tt[i] += dth;
+      st.tt[i] = r + (((PITCH + (r >> 1)) * dth) >> 16);
       const tx = st.cx[i] + ((cosQ(st.th[i]) * r) >> 15);
       const ty = st.cy[i] + ((sinQ(st.th[i]) * r) >> 15);
       st.a[i] = atan2Q(ty - st.y[i], tx - st.x[i]);
@@ -291,7 +292,7 @@ function step(st) {
           st.cx[i] = x;
           st.cy[i] = y;
           st.th[i] = rndInt(st, 65536);
-          st.tt[i] = 0;
+          st.tt[i] = 256;
           m = 2;
         }
       }
