@@ -10,16 +10,21 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integers, so this copy and the JavaScript draw the same
-// LEDs. A frame lays each stick (up to 64) row by row over its own band: per
-// row one multiply finds where the axis crosses it, and per LED in the band
-// four multiplies give the distance across and along the rod, then a 64x64
-// table of who lies on whom says whether it takes the LED. Shadows are a
-// second such pass, and the last pass over the 8192 LEDs reads a 64-entry
-// shade and highlight table and the 8-colour palette, three multiplies a
-// channel. A stick landing tests every resting stick for a crossing in
-// quarter LEDs (64-bit only for the near-miss test). The owner, shade, colour
-// and shadow buffers (40 KB) are allocated once in setup(); setup() builds
-// the sine table; no libm call runs after it, and nothing is allocated after it.
+// LEDs. The resting sticks are kept between frames in a layer of their own:
+// which stick owns each LED, its colour, and the shadow of a stick lying on
+// it. A frame copies that layer, lays the few sticks in the air and their
+// shadows over it row by row (per LED two additions carry the distance across
+// and along the rod), and shades only the LEDs those cover, three multiplies
+// a channel from a 64-entry shade and highlight table. The layer is drawn
+// again only in a frame where a stick lands or is lifted, two or three times
+// a second: every resting stick laid over its own band, a 64x64 table of who
+// lies on whom saying whether it takes an LED, and every lit LED shaded. By
+// twin.ts's estimate that frame costs 8.6 ms at the opening and 21.8 ms with
+// every knob at its top; the others 2.5 and 4.2 ms. A stick landing tests every
+// resting stick for a crossing in quarter LEDs (64-bit only for the near-miss
+// test). The five buffers (72 KB) are allocated once in setup(); setup()
+// builds the sine table; no libm call runs after it, and nothing is allocated
+// after it.
 
 #pragma once
 #include <Arduino.h>
@@ -51,6 +56,7 @@ constexpr uint8_t LIFT = 3;
 constexpr int32_t FALL_T = 24;    // steps a stick takes to land, 0.4 s
 constexpr int32_t LIFT_T = 40;    // and to be lifted away, 0.67 s
 constexpr int32_t FRESH = 240;    // after a knob turns, 4 s of quick dropping and lifting
+constexpr int32_t AGE = 1800;     // a stick buried this long, 30 s, is yanked out
 
 // the rod's light across its width, 0 the side away from the light to 63 the lit edge, 256ths, and the highlight added to every channel
 static const int32_t SHADE[64] = {67, 67, 67, 67, 67, 67, 76, 87, 97, 106, 115, 123, 131, 138, 145, 152, 158, 164, 170, 176, 181, 186, 191, 196, 201, 205, 209, 213, 217, 221, 224, 227, 231, 234, 236, 239, 241, 244, 246, 248, 250, 251, 252, 254, 254, 255, 256, 256, 256, 256, 255, 254, 253, 251, 249, 247, 244, 240, 235, 230, 223, 213, 200, 161};
@@ -69,13 +75,18 @@ static int16_t SIN[4097];  // Q15, 4096 steps a turn and one more
 
 // the sticks
 static uint8_t stS[NMAX], c0S[NMAX], c1S[NMAX], patS[NMAX];
-static int32_t animS[NMAX], cxS[NMAX], cyS[NMAX], angS[NMAX], hlS[NMAX], radS[NMAX], uxS[NMAX], uyS[NMAX], lsS[NMAX], BR[NMAX];
+static int32_t animS[NMAX], bornS[NMAX], cxS[NMAX], cyS[NMAX], angS[NMAX], hlS[NMAX], radS[NMAX], uxS[NMAX], uyS[NMAX], lsS[NMAX];
+// this frame: brightness, sticks lying on each, and where each is drawn, its offset, radius and the shade step across it, signed by the side that faces the light
+static int32_t BR[NMAX], TOPN[NMAX], DXs[NMAX], DYs[NMAX], DRs[NMAX], LSI[NMAX];
 // ON[i * NMAX + j] is 1 when stick i lies on stick j
 static uint8_t ON[NMAX * NMAX];
-// per-frame buffers: which stick owns an LED, where on its rod, its colour, and the shadow on it
+// the resting sticks, drawn again only when one lands or is lifted: which owns an LED, the shadow of its neighbour on it, and its colour
+static bool dirty = true;
+static uint8_t* BASE = nullptr;
+static uint16_t* RS = nullptr;
+static uint8_t* RC = nullptr;
+// and each frame: the owner once the sticks in the air are laid over them, and the shadows those throw
 static uint8_t* ID = nullptr;
-static uint8_t* SI = nullptr;
-static uint8_t* CI = nullptr;
 static uint16_t* SH = nullptr;
 
 static bool inited = false;
@@ -84,7 +95,6 @@ static int32_t tacc = 0;
 static int32_t k1V = 0, k2V = 8192, k3V = 0, k4V = 245;
 static int32_t p1V = 0, p2V = 8192, p4V = 0;
 static int32_t nt = 28, tickN = 0, dropT = 0, liftT = 0, spillGap = 0, spillLeft = 0, spillT = 0, spX = 0, spY = 0, fresh = 0;
-static int32_t hx = 8192, hy = 16384;
 
 float weaveK = 0.0f, lengthK = 2.0f, pileK = 0.0f, leanK = 0.06f;  // where the Lab opens them
 
@@ -132,14 +142,16 @@ void setup() {
     SIN[4096] = SIN[0];
   }
   if (!ID) {
+    BASE = (uint8_t*)PFMem::alloc(N);
+    RS = (uint16_t*)PFMem::alloc(N * 2);
+    RC = (uint8_t*)PFMem::alloc(N * 3);
     ID = (uint8_t*)PFMem::alloc(N);
-    SI = (uint8_t*)PFMem::alloc(N);
-    CI = (uint8_t*)PFMem::alloc(N);
     SH = (uint16_t*)PFMem::alloc(N * 2);
   }
   for (int i = 0; i < NMAX; i++) stS[i] = EMPTY;
   for (int i = 0; i < NMAX * NMAX; i++) ON[i] = 0;
   inited = false;
+  dirty = true;
   tacc = 0;
   tickN = 0;
   fresh = 0;
@@ -251,8 +263,10 @@ static int32_t liveCount() {
 
 // a stick lands: over or under each resting stick it crosses, by Weave
 static void land(int i) {
+  dirty = true;
   stS[i] = REST;
   animS[i] = 0;
+  bornS[i] = tickN;
   const int32_t under = (k1V + 4096) * 8;  // 0..65536, the odds of slipping under
   for (int j = 0; j < NMAX; j++) {
     if (j == i || stS[j] != REST) continue;
@@ -286,37 +300,34 @@ static int32_t onTop(int i) {
   return n;
 }
 
-// the hand: the free stick nearest the last one lifted, or, when none is free, a yank
+// the hand: the free stick that has lain longest, or a yank, of a stick buried past AGE or of the least buried when none is free
 static void lift() {
   int best = -1;
-  int32_t bd = 0;
+  int old = -1;
   for (int i = 0; i < NMAX; i++) {
-    if (stS[i] != REST || onTop(i) > 0) continue;
-    const int32_t dx = (cxS[i] - hx) >> 8;
-    const int32_t dy = (cyS[i] - hy) >> 8;
-    const int32_t d = dx * dx + dy * dy;
-    if (best < 0 || d < bd) {
-      best = i;
-      bd = d;
-    }
+    if (stS[i] != REST) continue;
+    if (old < 0 || bornS[i] < bornS[old]) old = i;
+    if (onTop(i) > 0) continue;
+    if (best < 0 || bornS[i] < bornS[best]) best = i;
   }
-  if (best >= 0) {
-    hx = cxS[best];
-    hy = cyS[best];
+  if (old < 0) return;
+  dirty = true;
+  int yank = -1;
+  if (tickN - bornS[old] > AGE && old != best) yank = old;
+  else if (best >= 0) {
     clearRel(best);
     stS[best] = LIFT;
     animS[best] = 0;
     return;
-  }
-  // nothing is free: yank the least buried stick
-  int yank = -1;
-  int32_t yn = 0;
-  for (int i = 0; i < NMAX; i++) {
-    if (stS[i] != REST) continue;
-    const int32_t n = onTop(i);
-    if (yank < 0 || n < yn) {
-      yank = i;
-      yn = n;
+  } else {
+    int32_t yn = 0;
+    for (int i = 0; i < NMAX; i++) {
+      if (stS[i] != REST) continue;
+      const int32_t n = onTop(i);
+      if (yank < 0 || n < yn) {
+        yank = i;
+        yn = n;
+      }
     }
   }
   if (yank < 0) return;
@@ -325,8 +336,6 @@ static void lift() {
   int nm = 0;
   for (int j = 0; j < NMAX; j++)
     if (stS[j] == REST && ON[j * NMAX + yank]) moved[nm++] = j;
-  hx = cxS[yank];
-  hy = cyS[yank];
   clearRel(yank);
   stS[yank] = LIFT;
   animS[yank] = 0;
@@ -404,15 +413,15 @@ static void initWorld() {
   // a pile to open on: its count of sticks dropped and landed in turn
   for (int32_t k = 0; k < nt; k++) {
     const int i = dropAnywhere();
-    if (i >= 0) land(i);
+    if (i >= 0) {
+      land(i);
+      bornS[i] = -k * 40;
+    }
   }
-  hx = cxS[0];
-  hy = cyS[0];
 }
 
-// one stick's rod (mode 0), or its shadow (mode 1), laid over the frame
-static void lay(int i, int32_t ox, int32_t oy, int32_t scale, int mode, int32_t level) {
-  const int32_t R = (radS[i] * scale) >> 8;
+// one stick's rod (mode 0) or, for a stick in the air, its shadow (mode 1), laid over the frame row by row
+static void lay(int i, int mode, int32_t ox, int32_t oy, int32_t R, int32_t level, uint8_t* ID) {
   const int32_t hl = hlS[i];
   const int32_t ux = uxS[i];
   const int32_t uy = uyS[i];
@@ -430,19 +439,12 @@ static void lay(int i, int32_t ox, int32_t oy, int32_t scale, int mode, int32_t 
   if (ymax > H - 1) ymax = H - 1;
   const bool steep = uy >= 512;
   const int32_t invs = steep ? (ux << 12) / uy : 0;
-  const int32_t hw = steep ? (R << 12) / uy + 256 : 0;
+  const int32_t hw = steep ? (R << 12) / uy + 16 : 0;
   const int32_t R2 = R * R;
-  const int32_t idx = (31 << 16) / R;
-  const int32_t ls = lsS[i];
-  const int32_t hl15 = hl - 384;  // the end tips
-  const int32_t ring1a = hl - 896;
-  const int32_t ring1b = hl - 512;
-  const int32_t ring2a = hl - 1536;
-  const int32_t ring2b = hl - 1280;
-  const uint8_t pat = patS[i];
-  const uint8_t c0 = c0S[i];
-  const uint8_t c1 = c1S[i];
   const bool anim = stS[i] == FALL || stS[i] == LIFT;
+  const uint8_t* onRow = ON + i * NMAX;
+  const int32_t sx = uy << 8;  // what S and T gain from one LED to the right, before the shift
+  const int32_t tx = ux << 8;
   for (int32_t y = ymin; y <= ymax; y++) {
     const int32_t dyc = y * 256 + 128 - cy;
     int32_t xa = xmin;
@@ -454,90 +456,147 @@ static void lay(int i, int32_t ox, int32_t oy, int32_t scale, int mode, int32_t 
       if (a > xa) xa = a;
       if (b < xb) xb = b;
     }
-    for (int32_t x = xa; x <= xb; x++) {
-      const int32_t dx = x * 256 + 128 - cx;
-      const int32_t S = (dx * uy - dyc * ux) >> 12;
-      const int32_t aS = iabs(S);
-      if (aS > R) continue;
-      const int32_t T = (dx * ux + dyc * uy) >> 12;
-      const int32_t aT = iabs(T);
-      const int32_t e = aT - hl;
-      int32_t dd = aS;
-      if (e > 0) {
-        if (e > R || S * S + e * e > R2) continue;
-        dd = aS > e ? aS + (e >> 1) : e + (aS >> 1);
-      }
+    const int32_t dx0 = xa * 256 + 128 - cx;
+    int32_t Sf = dx0 * uy - dyc * ux;
+    int32_t Tf = dx0 * ux + dyc * uy;
+    for (int32_t x = xa; x <= xb; x++, Sf += sx, Tf += tx) {
+      const int32_t S = Sf >> 12;
+      if (S > R || S < -R) continue;
+      const int32_t e = iabs(Tf >> 12) - hl;
+      if (e > 0 && (e > R || S * S + e * e > R2)) continue;
       const int p = y * W + x;
       const uint8_t o = ID[p];
       if (mode == 0) {
-        // the rod: it takes the LED when nothing is there or it lies on what is
-        if (o != NONE && o != i) {
-          const bool oAnim = stS[o] == FALL || stS[o] == LIFT;
-          if (!anim && (oAnim || !ON[i * NMAX + o])) continue;
+        // the rod takes the LED when nothing is there or it lies on what is
+        if (o != NONE && o != i && !anim) {
+          if (stS[o] != REST || !onRow[o]) continue;
         }
         ID[p] = (uint8_t)i;
-        int32_t si = 32 + (((S < 0 ? -dd : dd) * ls * idx) >> 16);
-        if (si < 0) si = 0;
-        if (si > 63) si = 63;
-        SI[p] = (uint8_t)si;
-        uint8_t c = c0;
-        if (pat == 0) {
-          if ((aT >= ring1a && aT < ring1b) || (aT >= ring2a && aT < ring2b)) c = c1;
-        } else if (pat == 1) {
-          if (aT < 640 || (aT >= 1280 && aT < 1536)) c = c1;
-        } else if (pat == 2) {
-          if (T >= 0) c = c1;
-        } else if (aT >= hl15) c = c1;
-        CI[p] = c;
-      } else if (o != NONE && o != i) {
-        // the shadow: it falls on a stick this one lies on
-        if (anim ? stS[o] == REST : ON[i * NMAX + o] != 0) {
-          if (level < SH[p]) SH[p] = (uint16_t)level;
-        }
-      }
+      } else if (o != NONE && o != i && stS[o] == REST && level < SH[p]) SH[p] = (uint16_t)level;
     }
   }
 }
 
-static void render() {
-  for (int p = 0; p < N; p++) {
-    ID[p] = NONE;
-    SH[p] = 256;
+// the colour of stick o at LED (x, y) under a shadow of level sh, as 0xRRGGBB
+static uint32_t shade(int o, int32_t x, int32_t y, int32_t sh) {
+  const int32_t ux = uxS[o];
+  const int32_t uy = uyS[o];
+  const int32_t dx = x * 256 + 128 - cxS[o] - DXs[o];
+  const int32_t dyc = y * 256 + 128 - cyS[o] - DYs[o];
+  // across and along the rod
+  const int32_t S = (dx * uy - dyc * ux) >> 12;
+  const int32_t T = (dx * ux + dyc * uy) >> 12;
+  const int32_t aS = iabs(S);
+  const int32_t aT = iabs(T);
+  const int32_t hl = hlS[o];
+  const int32_t e = aT - hl;
+  const int32_t dd = e > 0 ? (aS > e ? aS + (e >> 1) : e + (aS >> 1)) : aS;
+  int32_t si = 32 + (((S < 0 ? -dd : dd) * LSI[o]) >> 16);
+  if (si < 0) si = 0;
+  if (si > 63) si = 63;
+  // rings near the ends, a band, two tones, or tipped ends
+  const uint8_t pat = patS[o];
+  int32_t c = c0S[o];
+  if (pat == 0) {
+    if ((aT >= hl - 896 && aT < hl - 512) || (aT >= hl - 1536 && aT < hl - 1280)) c = c1S[o];
+  } else if (pat == 1) {
+    if (aT < 640 || (aT >= 1280 && aT < 1536)) c = c1S[o];
+  } else if (pat == 2) {
+    if (T >= 0) c = c1S[o];
+  } else if (aT >= hl - 384) c = c1S[o];
+  const int32_t br = BR[o];
+  const int32_t v = (((SHADE[si] * br) >> 8) * sh) >> 8;
+  const int32_t sp = (SPEC[si] * br) >> 8;
+  const int32_t k = c * 3;
+  int32_t r = ((PAL[k] * v) >> 8) + sp;
+  int32_t g = ((PAL[k + 1] * v) >> 8) + sp;
+  int32_t b = ((PAL[k + 2] * v) >> 8) + sp;
+  if (r > 255) r = 255;
+  if (g > 255) g = 255;
+  if (b > 255) b = 255;
+  return ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
+}
+
+// the resting sticks drawn once: owners, then each LED's colour under the shadow of a stick lying on it, read one and two LEDs up and to the left
+static void bake() {
+  for (int p = 0; p < N; p++) BASE[p] = NONE;
+  for (int i = 0; i < NMAX; i++)
+    if (stS[i] == REST) lay(i, 0, 0, 0, DRs[i], 0, BASE);
+  for (int32_t y = 0; y < H; y++) {
+    for (int32_t x = 0; x < W; x++) {
+      const int p = y * W + x;
+      const uint8_t o = BASE[p];
+      if (o == NONE) continue;
+      int32_t rs = 256;
+      if (x > 0 && y > 0) {
+        const uint8_t q = BASE[p - W - 1];
+        if (q != NONE && q != o && ON[q * NMAX + o]) rs = 118;
+        else if (y > 1) {
+          const uint8_t q2 = BASE[p - 2 * W - 1];
+          if (q2 != NONE && q2 != o && ON[q2 * NMAX + o]) rs = 172;
+        }
+      }
+      RS[p] = (uint16_t)rs;
+      const uint32_t c = shade(o, x, y, rs);
+      RC[p * 3] = (uint8_t)(c >> 16);
+      RC[p * 3 + 1] = (uint8_t)((c >> 8) & 255);
+      RC[p * 3 + 2] = (uint8_t)(c & 255);
+    }
   }
-  // brightness: by the sticks lying on each, and through a fall or a lift
+  dirty = false;
+}
+
+static void render() {
+  if (dirty) {
+    for (int i = 0; i < NMAX; i++) TOPN[i] = 0;
+    for (int i = 0; i < NMAX; i++) {
+      if (stS[i] != REST) continue;
+      const uint8_t* row = ON + i * NMAX;
+      for (int j = 0; j < NMAX; j++)
+        if (row[j] && stS[j] == REST) TOPN[j]++;
+    }
+  }
+  // brightness: by the sticks lying on each, and through a fall or a lift; and where each is drawn
   for (int i = 0; i < NMAX; i++) {
     const uint8_t s = stS[i];
     if (s == EMPTY) continue;
     const int32_t a = animS[i];
+    int32_t R = radS[i];
+    DXs[i] = 0;
+    DYs[i] = 0;
     if (s == REST) {
-      const int32_t n = onTop(i);
+      const int32_t n = TOPN[i];
       BR[i] = DEPTH[n > 8 ? 8 : n];
-    } else if (s == FALL) BR[i] = 90 + (166 * a) / FALL_T;
-    else BR[i] = a < 16 ? 256 + a * 6 : 352 - ((a - 16) * 352) / (LIFT_T - 16);
+    } else if (s == FALL) {
+      BR[i] = 90 + (166 * a) / FALL_T;
+      R = (R * (512 - (256 * a) / FALL_T)) >> 8;
+    } else {
+      BR[i] = a < 16 ? 256 + a * 6 : 352 - ((a - 16) * 352) / (LIFT_T - 16);
+      const int32_t sl = ((a * a) >> 2) * 3;  // slid out along itself, 256ths of an LED
+      DXs[i] = (uxS[i] * sl) >> 12;
+      DYs[i] = (uyS[i] * sl) >> 12;
+      R = (R * (256 + a * 3)) >> 8;
+    }
+    DRs[i] = R;
+    LSI[i] = lsS[i] * ((31 << 16) / R);
   }
+  if (dirty) bake();
+  memcpy(ID, BASE, N);
+  for (int p = 0; p < N; p++) SH[p] = 256;
+  // falling sticks over the resting ones, and lifted sticks over everything
+  for (int i = 0; i < NMAX; i++)
+    if (stS[i] == FALL) lay(i, 0, 0, 0, DRs[i], 0, ID);
+  for (int i = 0; i < NMAX; i++)
+    if (stS[i] == LIFT) lay(i, 0, DXs[i], DYs[i], DRs[i], 0, ID);
+  // sticks in the air throw shadows down and to the right, longer and fainter the higher they are
   for (int i = 0; i < NMAX; i++) {
     const uint8_t s = stS[i];
-    if (s == REST) lay(i, 0, 0, 256, 0, 0);
-    else if (s == FALL) lay(i, 0, 0, 512 - (256 * animS[i]) / FALL_T, 0, 0);
-  }
-  // lifted sticks over everything, rising and sliding out along themselves
-  for (int i = 0; i < NMAX; i++) {
-    if (stS[i] != LIFT) continue;
-    const int32_t a = animS[i];
-    const int32_t sl = ((a * a) >> 2) * 3;  // 256ths of an LED
-    lay(i, (uxS[i] * sl) >> 12, (uyS[i] * sl) >> 12, 256 + a * 3, 0, 0);
-  }
-  // shadows, down and to the right, longer and fainter the higher the stick
-  for (int i = 0; i < NMAX; i++) {
-    const uint8_t s = stS[i];
-    if (s == REST) lay(i, 230, 330, 320, 1, 118);
-    else if (s == FALL) {
+    if (s == FALL) {
       const int32_t h = FALL_T - animS[i];
-      lay(i, 230 + h * 40, 330 + h * 56, 320 + h * 8, 1, 118 + h * 4);
+      lay(i, 1, 230 + h * 40, 330 + h * 56, (radS[i] * (320 + h * 8)) >> 8, 118 + h * 4, ID);
     } else if (s == LIFT) {
       const int32_t a = animS[i];
-      const int32_t sl = ((a * a) >> 2) * 3;
-      lay(i, ((uxS[i] * sl) >> 12) + 230 + a * 30, ((uyS[i] * sl) >> 12) + 330 + a * 42, 320 + a * 6, 1, 118 + a * 3);
+      lay(i, 1, DXs[i] + 230 + a * 30, DYs[i] + 330 + a * 42, (radS[i] * (320 + a * 6)) >> 8, 118 + a * 3, ID);
     }
   }
 }
@@ -578,28 +637,21 @@ void update(float dt, const InputFrame& input) {
 }
 
 void draw() {
+  // setFrame() clears the panel for a frame that is not the panel's own shape, so only lit LEDs are written
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   render();
   for (int y = 0; y < H; y++) {
-    const int row = y * W;
     for (int x = 0; x < W; x++) {
-      const int p = row + x;
+      const int p = y * W + x;
       const uint8_t o = ID[p];
-      if (o == NONE) {
-        PFCanvas::setPixel(x, y, 0, 0, 0);
-        continue;
+      if (o == NONE) continue;
+      if (stS[o] == REST && SH[p] >= RS[p]) {
+        PFCanvas::setPixel(x, y, RC[p * 3], RC[p * 3 + 1], RC[p * 3 + 2]);
+      } else {
+        // a stick in the air, or the shadow of one, darker than the resting shadow
+        const uint32_t c = shade(o, x, y, stS[o] == REST ? SH[p] : 256);
+        PFCanvas::setPixel(x, y, (uint8_t)(c >> 16), (uint8_t)((c >> 8) & 255), (uint8_t)(c & 255));
       }
-      const int32_t si = SI[p];
-      const int32_t v = (((SHADE[si] * BR[o]) >> 8) * SH[p]) >> 8;
-      const int32_t sp = (SPEC[si] * BR[o]) >> 8;
-      const int32_t c = CI[p] * 3;
-      int32_t r = ((PAL[c] * v) >> 8) + sp;
-      int32_t g = ((PAL[c + 1] * v) >> 8) + sp;
-      int32_t b = ((PAL[c + 2] * v) >> 8) + sp;
-      if (r > 255) r = 255;
-      if (g > 255) g = 255;
-      if (b > 255) b = 255;
-      PFCanvas::setPixel(x, y, (uint8_t)r, (uint8_t)g, (uint8_t)b);
     }
   }
   PFCanvas::present();

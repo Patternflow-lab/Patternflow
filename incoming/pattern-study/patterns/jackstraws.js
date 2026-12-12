@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Jackstraws
 // Family:  topmost
-// Idea:    Coloured sticks keep falling onto a dark table while a hand lifts them away one at a time, and it may only lift a stick with nothing lying on it, so the pile is taken apart from whatever happens to be on top while new sticks land; a stick that slid under one neighbour and over another can close a ring in which each holds the next down, and when nothing is free the hand yanks the least buried stick out and the sticks that lay on it jump.
+// Idea:    Coloured sticks keep falling onto a dark table while a hand lifts them away one at a time, oldest first, and it may only lift a stick with nothing lying on it, so the pile is taken apart from whatever happens to be on top while new sticks land; a stick that slid under one neighbour and over another can close a ring in which each holds the next down, and when nothing is free, or a stick has lain buried for half a minute, the hand yanks it out and the sticks that lay on it jump.
 // Author:  patternflow-lab
 // Date:    2026-12-12
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -16,11 +16,11 @@
 // Knob 3: Pile. How many sticks the pile keeps, about 12 at -1, 28 at 0 and 54 at 1.
 // Knob 4: Lean. Which way the sticks fall: at -1 nearly all across the panel, at 0 any way at all, at 1 nearly all upright.
 //
-// The table. A stick lands every half second to second while the pile is short of its count, and the hand lifts one as often while the pile is over it. The hand takes the free stick nearest the last one it lifted, so it clears one part of the pile while new sticks land anywhere. Every 40 to 90 s a handful of five to nine sticks is dropped at once in one place, and the hand works faster until the pile is back to its count. A stick that is lifted rises, brightens and fades as it slides out along itself; a stick that lands comes down from above, large and faint, and settles.
+// The table. A stick lands somewhere on the table every half second to second while the pile is short of its count, and the hand lifts one as often while the pile is over it. The hand takes the free stick that has lain longest, so the pile is taken apart from its oldest uncovered sticks while new ones land over and under them. A stick that has lain buried for 30 s is yanked out anyway, and so is the least buried stick when nothing is free; the sticks lying on a yanked stick jump. Every 40 to 90 s a handful of five to nine sticks is dropped at once in one place, and the hand works faster until the pile is back to its count. A stick that is lifted rises, brightens and fades as it slides out along itself; a stick that lands comes down from above, large and faint, and settles.
 //
-// The light. Each stick is a round rod lit from the upper left, with a highlight along it, and throws a shadow down and to the right onto any stick it lies on. A stick looks darker the more sticks lie on it, so the free ones on top are the brightest. Sticks carry rings, a band or two tones in a second colour.
+// The light. Each stick is a round rod lit from the upper left, with a highlight along it. A stick lying on another darkens the lower one where it shows one and two LEDs down and to the right of the upper one's edge, and a stick in the air throws a longer, fainter shadow the higher it is. A stick looks darker the more sticks lie on it, so the free ones on top are the brightest. Sticks carry rings, a band or two tones in a second colour.
 //
-// The device twin, jackstraws.h, draws the same frames: positions are 256ths of an LED, angles 65536ths of a turn, a stick's direction comes from a sine table built with integers, every crossing test and every LED is integer arithmetic, and all randomness is one xorshift seeded from a single 32-bit draw.
+// The device twin, jackstraws.h, draws the same frames: positions are 256ths of an LED, angles 65536ths of a turn, a stick's direction comes from a sine table built with integers, every crossing test and every LED is integer arithmetic, and all randomness is one xorshift seeded from a single 32-bit draw. Both keep the resting sticks drawn in a layer between frames and draw it again only when a stick lands or is lifted.
 
 const W = 64;
 const H = 128;
@@ -36,6 +36,7 @@ const LIFT = 3;
 const FALL_T = 24; // steps a stick takes to land, 0.4 s
 const LIFT_T = 40; // and to be lifted away, 0.67 s
 const FRESH = 240; // after a knob turns, 4 s of quick dropping and lifting
+const AGE = 1800; // a stick buried this long, 30 s, is yanked out
 // the rod's light across its width, 0 the side away from the light to 63 the lit edge, 256ths, and the highlight added to every channel
 // prettier-ignore
 const SHADE = [67, 67, 67, 67, 67, 67, 76, 87, 97, 106, 115, 123, 131, 138, 145, 152, 158, 164, 170, 176, 181, 186, 191, 196, 201, 205, 209, 213, 217, 221, 224, 227, 231, 234, 236, 239, 241, 244, 246, 248, 250, 251, 252, 254, 254, 255, 256, 256, 256, 256, 255, 254, 253, 251, 249, 247, 244, 240, 235, 230, 223, 213, 200, 161];
@@ -110,11 +111,11 @@ function newState() {
     spX: 0,
     spY: 0,
     fresh: 0,
-    hx: 8192,
-    hy: 16384,
     // sticks
     state: new Uint8Array(NMAX),
     anim: new Int32Array(NMAX),
+    // the step a stick landed on
+    born: new Int32Array(NMAX),
     cx: new Int32Array(NMAX),
     cy: new Int32Array(NMAX),
     ang: new Int32Array(NMAX),
@@ -128,12 +129,21 @@ function newState() {
     ls: new Int32Array(NMAX),
     // ON[i * NMAX + j] is 1 when stick i lies on stick j
     ON: new Uint8Array(NMAX * NMAX),
-    // per-frame buffers: which stick owns an LED, where on its rod, its colour, and the shadow on it
+    // the resting sticks, drawn again only when one lands or is lifted: which owns an LED, the shadow of its neighbour on it, and its colour
+    dirty: true,
+    BASE: new Uint8Array(N),
+    RS: new Uint16Array(N),
+    RC: new Uint8Array(N * 3),
+    // and each frame: the owner once the sticks in the air are laid over them, and the shadows those throw
     ID: new Uint8Array(N),
-    SI: new Uint8Array(N),
-    CI: new Uint8Array(N),
     SH: new Uint16Array(N),
     BR: new Int32Array(NMAX),
+    TOPN: new Int32Array(NMAX),
+    // where each stick is drawn this frame: its offset, its radius and the shade step across it, signed by the side that faces the light
+    DX: new Int32Array(NMAX),
+    DY: new Int32Array(NMAX),
+    DR: new Int32Array(NMAX),
+    LSI: new Int32Array(NMAX),
   };
 }
 
@@ -256,8 +266,10 @@ function liveCount(st) {
 
 // a stick lands: over or under each resting stick it crosses, by Weave
 function land(st, i) {
+  st.dirty = true;
   st.state[i] = REST;
   st.anim[i] = 0;
+  st.born[i] = st.tick;
   const under = (st.k1 + 4096) * 8; // 0..65536, the odds of slipping under
   for (let j = 0; j < NMAX; j++) {
     if (j === i || st.state[j] !== REST) continue;
@@ -284,45 +296,40 @@ function onTop(st, i) {
   return n;
 }
 
-// the hand: the free stick nearest the last one lifted, or, when none is free, a yank
+// the hand: the free stick that has lain longest, or a yank, of a stick buried past AGE or of the least buried when none is free
 function lift(st) {
   let best = -1;
-  let bd = 0;
+  let old = -1;
   for (let i = 0; i < NMAX; i++) {
-    if (st.state[i] !== REST || onTop(st, i) > 0) continue;
-    const dx = (st.cx[i] - st.hx) >> 8;
-    const dy = (st.cy[i] - st.hy) >> 8;
-    const d = dx * dx + dy * dy;
-    if (best < 0 || d < bd) {
-      best = i;
-      bd = d;
-    }
+    if (st.state[i] !== REST) continue;
+    if (old < 0 || st.born[i] < st.born[old]) old = i;
+    if (onTop(st, i) > 0) continue;
+    if (best < 0 || st.born[i] < st.born[best]) best = i;
   }
-  if (best >= 0) {
-    st.hx = st.cx[best];
-    st.hy = st.cy[best];
+  if (old < 0) return;
+  st.dirty = true;
+  let yank = -1;
+  if (st.tick - st.born[old] > AGE && old !== best) yank = old;
+  else if (best >= 0) {
     clearRel(st, best);
     st.state[best] = LIFT;
     st.anim[best] = 0;
     return;
-  }
-  // nothing is free: yank the least buried stick
-  let yank = -1;
-  let yn = 0;
-  for (let i = 0; i < NMAX; i++) {
-    if (st.state[i] !== REST) continue;
-    const n = onTop(st, i);
-    if (yank < 0 || n < yn) {
-      yank = i;
-      yn = n;
+  } else {
+    let yn = 0;
+    for (let i = 0; i < NMAX; i++) {
+      if (st.state[i] !== REST) continue;
+      const n = onTop(st, i);
+      if (yank < 0 || n < yn) {
+        yank = i;
+        yn = n;
+      }
     }
   }
   if (yank < 0) return;
   // the sticks lying on it jump
   const moved = [];
   for (let j = 0; j < NMAX; j++) if (st.state[j] === REST && st.ON[j * NMAX + yank]) moved.push(j);
-  st.hx = st.cx[yank];
-  st.hy = st.cy[yank];
   clearRel(st, yank);
   st.state[yank] = LIFT;
   st.anim[yank] = 0;
@@ -339,6 +346,13 @@ function lift(st) {
       } else if (!st.ON[j * NMAX + k] && !st.ON[k * NMAX + j]) st.ON[j * NMAX + k] = 1;
     }
   }
+}
+
+// a stick dropped anywhere on the table
+function dropAnywhere(st) {
+  const x = 512 + rndInt(st, 15360);
+  const y = 512 + rndInt(st, 31744);
+  return drop(st, x, y);
 }
 
 function step(st) {
@@ -378,7 +392,7 @@ function step(st) {
   }
   st.dropT--;
   if (st.dropT <= 0) {
-    if (n < nt + 2) drop(st, 512 + rndInt(st, 15360), 512 + rndInt(st, 31744));
+    if (n < nt + 2) dropAnywhere(st);
     st.dropT = st.fresh > 0 ? 6 + rndInt(st, 8) : 30 + rndInt(st, 36);
   }
   st.liftT--;
@@ -396,16 +410,16 @@ function init(st) {
   st.liftT = 20;
   // a pile to open on: its count of sticks dropped and landed in turn
   for (let k = 0; k < st.nt; k++) {
-    const i = drop(st, 512 + rndInt(st, 15360), 512 + rndInt(st, 31744));
-    if (i >= 0) land(st, i);
+    const i = dropAnywhere(st);
+    if (i >= 0) {
+      land(st, i);
+      st.born[i] = -k * 40;
+    }
   }
-  st.hx = st.cx[0];
-  st.hy = st.cy[0];
 }
 
-// one stick's rod, or its shadow, laid over the frame
-function lay(st, i, ox, oy, scale, mode, level) {
-  const R = (st.rad[i] * scale) >> 8;
+// one stick's rod (mode 0) or, for a stick in the air, its shadow (mode 1), laid over the frame row by row
+function lay(st, i, mode, ox, oy, R, level, ID) {
   const hl = st.hl[i];
   const ux = st.ux[i];
   const uy = st.uy[i];
@@ -423,21 +437,13 @@ function lay(st, i, ox, oy, scale, mode, level) {
   if (ymax > H - 1) ymax = H - 1;
   const steep = uy >= 512;
   const invs = steep ? idiv(ux << 12, uy) : 0;
-  const hw = steep ? idiv(R << 12, uy) + 256 : 0;
+  const hw = steep ? idiv(R << 12, uy) + 16 : 0;
   const R2 = R * R;
-  const idx = idiv(31 << 16, R);
-  const ls = st.ls[i];
-  const hl15 = hl - 384; // the end tips
-  const ring1a = hl - 896;
-  const ring1b = hl - 512;
-  const ring2a = hl - 1536;
-  const ring2b = hl - 1280;
-  const pat = st.pat[i];
-  const c0 = st.c0[i];
-  const c1 = st.c1[i];
-  const ID = st.ID;
   const ON = st.ON;
+  const SH = st.SH;
   const anim = st.state[i] === FALL || st.state[i] === LIFT;
+  const sx = uy << 8; // what S and T gain from one LED to the right, before the shift
+  const tx = ux << 8;
   for (let y = ymin; y <= ymax; y++) {
     const dyc = y * 256 + 128 - cy;
     let xa = xmin;
@@ -449,88 +455,147 @@ function lay(st, i, ox, oy, scale, mode, level) {
       if (a > xa) xa = a;
       if (b < xb) xb = b;
     }
-    for (let x = xa; x <= xb; x++) {
-      const dx = x * 256 + 128 - cx;
-      const S = (dx * uy - dyc * ux) >> 12;
-      const aS = iabs(S);
-      if (aS > R) continue;
-      const T = (dx * ux + dyc * uy) >> 12;
-      const aT = iabs(T);
-      const e = aT - hl;
-      let dd = aS;
-      if (e > 0) {
-        if (e > R || S * S + e * e > R2) continue;
-        dd = aS > e ? aS + (e >> 1) : e + (aS >> 1);
-      }
+    const dx0 = xa * 256 + 128 - cx;
+    let Sf = dx0 * uy - dyc * ux;
+    let Tf = dx0 * ux + dyc * uy;
+    for (let x = xa; x <= xb; x++, Sf += sx, Tf += tx) {
+      const S = Sf >> 12;
+      if (S > R || S < -R) continue;
+      const e = iabs(Tf >> 12) - hl;
+      if (e > 0 && (e > R || S * S + e * e > R2)) continue;
       const p = y * W + x;
       const o = ID[p];
       if (mode === 0) {
-        // the rod: it takes the LED when nothing is there or it lies on what is
-        if (o !== NONE && o !== i) {
-          const oAnim = st.state[o] === FALL || st.state[o] === LIFT;
-          if (!anim && (oAnim || !ON[i * NMAX + o])) continue;
+        // the rod takes the LED when nothing is there or it lies on what is
+        if (o !== NONE && o !== i && !anim) {
+          if (st.state[o] !== REST || !ON[i * NMAX + o]) continue;
         }
         ID[p] = i;
-        let si = 32 + (((S < 0 ? -dd : dd) * ls * idx) >> 16);
-        if (si < 0) si = 0;
-        if (si > 63) si = 63;
-        st.SI[p] = si;
-        let c = c0;
-        if (pat === 0) {
-          if ((aT >= ring1a && aT < ring1b) || (aT >= ring2a && aT < ring2b)) c = c1;
-        } else if (pat === 1) {
-          if (aT < 640 || (aT >= 1280 && aT < 1536)) c = c1;
-        } else if (pat === 2) {
-          if (T >= 0) c = c1;
-        } else if (aT >= hl15) c = c1;
-        st.CI[p] = c;
-      } else if (o !== NONE && o !== i) {
-        // the shadow: it falls on a stick this one lies on
-        if (anim ? st.state[o] === REST : ON[i * NMAX + o]) {
-          if (level < st.SH[p]) st.SH[p] = level;
-        }
-      }
+      } else if (o !== NONE && o !== i && st.state[o] === REST && level < SH[p]) SH[p] = level;
     }
   }
 }
 
+// the colour of stick o at LED (x, y) under a shadow of level sh, as 0xRRGGBB
+function shade(st, o, x, y, sh) {
+  const ux = st.ux[o];
+  const uy = st.uy[o];
+  const dx = x * 256 + 128 - st.cx[o] - st.DX[o];
+  const dyc = y * 256 + 128 - st.cy[o] - st.DY[o];
+  // across and along the rod
+  const S = (dx * uy - dyc * ux) >> 12;
+  const T = (dx * ux + dyc * uy) >> 12;
+  const aS = iabs(S);
+  const aT = iabs(T);
+  const hl = st.hl[o];
+  const e = aT - hl;
+  const dd = e > 0 ? (aS > e ? aS + (e >> 1) : e + (aS >> 1)) : aS;
+  let si = 32 + (((S < 0 ? -dd : dd) * st.LSI[o]) >> 16);
+  if (si < 0) si = 0;
+  if (si > 63) si = 63;
+  // rings near the ends, a band, two tones, or tipped ends
+  const pat = st.pat[o];
+  let c = st.c0[o];
+  if (pat === 0) {
+    if ((aT >= hl - 896 && aT < hl - 512) || (aT >= hl - 1536 && aT < hl - 1280)) c = st.c1[o];
+  } else if (pat === 1) {
+    if (aT < 640 || (aT >= 1280 && aT < 1536)) c = st.c1[o];
+  } else if (pat === 2) {
+    if (T >= 0) c = st.c1[o];
+  } else if (aT >= hl - 384) c = st.c1[o];
+  const br = st.BR[o];
+  const v = (((SHADE[si] * br) >> 8) * sh) >> 8;
+  const sp = (SPEC[si] * br) >> 8;
+  const k = c * 3;
+  let r = ((PAL[k] * v) >> 8) + sp;
+  let g = ((PAL[k + 1] * v) >> 8) + sp;
+  let b = ((PAL[k + 2] * v) >> 8) + sp;
+  if (r > 255) r = 255;
+  if (g > 255) g = 255;
+  if (b > 255) b = 255;
+  return (r << 16) | (g << 8) | b;
+}
+
+// the resting sticks drawn once: owners, then each LED's colour under the shadow of a stick lying on it, read one and two LEDs up and to the left
+function bake(st) {
+  const BASE = st.BASE;
+  const ON = st.ON;
+  BASE.fill(NONE);
+  for (let i = 0; i < NMAX; i++) if (st.state[i] === REST) lay(st, i, 0, 0, 0, st.DR[i], 0, BASE);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const p = y * W + x;
+      const o = BASE[p];
+      if (o === NONE) continue;
+      let rs = 256;
+      if (x > 0 && y > 0) {
+        const q = BASE[p - W - 1];
+        if (q !== NONE && q !== o && ON[q * NMAX + o]) rs = 118;
+        else if (y > 1) {
+          const q2 = BASE[p - 2 * W - 1];
+          if (q2 !== NONE && q2 !== o && ON[q2 * NMAX + o]) rs = 172;
+        }
+      }
+      st.RS[p] = rs;
+      const c = shade(st, o, x, y, rs);
+      st.RC[p * 3] = c >> 16;
+      st.RC[p * 3 + 1] = (c >> 8) & 255;
+      st.RC[p * 3 + 2] = c & 255;
+    }
+  }
+  st.dirty = false;
+}
+
 function render(st) {
-  st.ID.fill(NONE);
-  st.SH.fill(256);
-  // brightness: by the sticks lying on each, and through a fall or a lift
+  const ON = st.ON;
+  const TOPN = st.TOPN;
+  if (st.dirty) {
+    TOPN.fill(0);
+    for (let i = 0; i < NMAX; i++) {
+      if (st.state[i] !== REST) continue;
+      const row = i * NMAX;
+      for (let j = 0; j < NMAX; j++) if (ON[row + j] && st.state[j] === REST) TOPN[j]++;
+    }
+  }
+  // brightness: by the sticks lying on each, and through a fall or a lift; and where each is drawn
   for (let i = 0; i < NMAX; i++) {
     const s = st.state[i];
     if (s === EMPTY) continue;
     const a = st.anim[i];
+    let R = st.rad[i];
+    st.DX[i] = 0;
+    st.DY[i] = 0;
     if (s === REST) {
-      const n = onTop(st, i);
+      const n = TOPN[i];
       st.BR[i] = DEPTH[n > 8 ? 8 : n];
-    } else if (s === FALL) st.BR[i] = 90 + idiv(166 * a, FALL_T);
-    else st.BR[i] = a < 16 ? 256 + a * 6 : 352 - idiv((a - 16) * 352, LIFT_T - 16);
+    } else if (s === FALL) {
+      st.BR[i] = 90 + idiv(166 * a, FALL_T);
+      R = (R * (512 - idiv(256 * a, FALL_T))) >> 8;
+    } else {
+      st.BR[i] = a < 16 ? 256 + a * 6 : 352 - idiv((a - 16) * 352, LIFT_T - 16);
+      const sl = ((a * a) >> 2) * 3; // slid out along itself, 256ths of an LED
+      st.DX[i] = (st.ux[i] * sl) >> 12;
+      st.DY[i] = (st.uy[i] * sl) >> 12;
+      R = (R * (256 + a * 3)) >> 8;
+    }
+    st.DR[i] = R;
+    st.LSI[i] = st.ls[i] * idiv(31 << 16, R);
   }
+  if (st.dirty) bake(st);
+  st.ID.set(st.BASE);
+  st.SH.fill(256);
+  // falling sticks over the resting ones, and lifted sticks over everything
+  for (let i = 0; i < NMAX; i++) if (st.state[i] === FALL) lay(st, i, 0, 0, 0, st.DR[i], 0, st.ID);
+  for (let i = 0; i < NMAX; i++) if (st.state[i] === LIFT) lay(st, i, 0, st.DX[i], st.DY[i], st.DR[i], 0, st.ID);
+  // sticks in the air throw shadows down and to the right, longer and fainter the higher they are
   for (let i = 0; i < NMAX; i++) {
     const s = st.state[i];
-    if (s === REST) lay(st, i, 0, 0, 256, 0, 0);
-    else if (s === FALL) lay(st, i, 0, 0, 512 - idiv(256 * st.anim[i], FALL_T), 0, 0);
-  }
-  // lifted sticks over everything, rising and sliding out along themselves
-  for (let i = 0; i < NMAX; i++) {
-    if (st.state[i] !== LIFT) continue;
-    const a = st.anim[i];
-    const sl = ((a * a) >> 2) * 3; // 256ths of an LED
-    lay(st, i, (st.ux[i] * sl) >> 12, (st.uy[i] * sl) >> 12, 256 + a * 3, 0, 0);
-  }
-  // shadows, down and to the right, longer and fainter the higher the stick
-  for (let i = 0; i < NMAX; i++) {
-    const s = st.state[i];
-    if (s === REST) lay(st, i, 230, 330, 320, 1, 118);
-    else if (s === FALL) {
+    if (s === FALL) {
       const h = FALL_T - st.anim[i];
-      lay(st, i, 230 + h * 40, 330 + h * 56, 320 + h * 8, 1, 118 + h * 4);
+      lay(st, i, 1, 230 + h * 40, 330 + h * 56, (st.rad[i] * (320 + h * 8)) >> 8, 118 + h * 4, st.ID);
     } else if (s === LIFT) {
       const a = st.anim[i];
-      const sl = ((a * a) >> 2) * 3;
-      lay(st, i, ((st.ux[i] * sl) >> 12) + 230 + a * 30, ((st.uy[i] * sl) >> 12) + 330 + a * 42, 320 + a * 6, 1, 118 + a * 3);
+      lay(st, i, 1, st.DX[i] + 230 + a * 30, st.DY[i] + 330 + a * 42, (st.rad[i] * (320 + a * 6)) >> 8, 118 + a * 3, st.ID);
     }
   }
 }
@@ -566,26 +631,22 @@ export function draw(display, params) {
   const st = params.st;
   render(st);
   const ID = st.ID;
+  const SH = st.SH;
+  const RS = st.RS;
+  const RC = st.RC;
   for (let y = 0; y < H; y++) {
-    const row = y * W;
     for (let x = 0; x < W; x++) {
-      const p = row + x;
+      const p = y * W + x;
       const o = ID[p];
       if (o === NONE) {
         display.setPixel(x, y, 0, 0, 0);
-        continue;
+      } else if (st.state[o] === REST && SH[p] >= RS[p]) {
+        display.setPixel(x, y, RC[p * 3], RC[p * 3 + 1], RC[p * 3 + 2]);
+      } else {
+        // a stick in the air, or the shadow of one, darker than the resting shadow
+        const c = shade(st, o, x, y, st.state[o] === REST ? SH[p] : 256);
+        display.setPixel(x, y, c >> 16, (c >> 8) & 255, c & 255);
       }
-      const si = st.SI[p];
-      const v = (((SHADE[si] * st.BR[o]) >> 8) * st.SH[p]) >> 8;
-      const sp = (SPEC[si] * st.BR[o]) >> 8;
-      const c = st.CI[p] * 3;
-      let r = ((PAL[c] * v) >> 8) + sp;
-      let g = ((PAL[c + 1] * v) >> 8) + sp;
-      let b = ((PAL[c + 2] * v) >> 8) + sp;
-      if (r > 255) r = 255;
-      if (g > 255) g = 255;
-      if (b > 255) b = 255;
-      display.setPixel(x, y, r, g, b);
     }
   }
 }
