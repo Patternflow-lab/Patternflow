@@ -476,7 +476,7 @@ export function update(dt, input, params) {
     st.kc = KCA[seg] + (((KCA[seg + 1] - KCA[seg]) * f) >> 11);
   }
   st.alpha = 9102 + (t3 < 0 ? (t3 * 8192) >> 12 : (t3 * 11833) >> 12);
-  st.sea = 176 + ((t4 * 40) >> 12);
+  st.sea = 176 + ((t4 * 64) >> 12);
   if (st.first) {
     st.first = false;
     spinUp(st);
@@ -709,14 +709,14 @@ export function draw(display, params) {
         g -= coast * 3;
       } else {
         // sea, and sea ice where it lacks heat, broken into floes near its edge by the grain's 4 degrees either way;
-        // the cover is whole at 2 degrees' worth of heat lacked and the ice at its thickest look at 16
+        // the cover is whole at 1 degree's worth of heat lacked and the ice at its thickest look at 8
         const to = To8[bj] + (((To8[bj + 1] - To8[bj]) * bf) >> 8);
         const ts = Ts8[bj] + (((Ts8[bj + 1] - Ts8[bj]) * bf) >> 8);
         tw = ts;
         const frz = -to + (grn - 128) * 10;
-        let ice = frz >> 1;
+        let ice = frz;
         ice = ice < 0 ? 0 : ice > 255 ? 255 : ice;
-        let thk = frz >> 4;
+        let thk = frz >> 3;
         thk = thk < 0 ? 0 : thk > 255 ? 255 : thk;
         // open water, deep blue, and paler green-blue over the shelves round the islands
         const sh = -land > 24 ? 0 : 24 + land;
@@ -724,9 +724,9 @@ export function draw(display, params) {
         const sg0 = 34 + sh * 2;
         const sb0 = 86 + sh;
         const gs = (grn - 128) >> 3;
-        let ir = 84 + ((thk * 104) >> 8) + gs;
-        let ig = 112 + ((thk * 100) >> 8) + gs;
-        let ib = 140 + ((thk * 88) >> 8) + (gs >> 1);
+        let ir = 96 + ((thk * 132) >> 8) + gs;
+        let ig = 122 + ((thk * 116) >> 8) + gs;
+        let ib = 150 + ((thk * 98) >> 8) + (gs >> 1);
         // where the ice's surface is at melting, in summer, ponds of meltwater darken it toward blue
         let wet = (ts + 640) >> 1;
         if (wet > 0) {
@@ -741,11 +741,11 @@ export function draw(display, params) {
           const l1 = TEX[i10 + 2] + (((TEX[i11 + 2] - TEX[i10 + 2]) * fx) >> 3);
           let ld = ((l0 + (((l1 - l0) * fy) >> 8)) - st.ldq) * 5;
           if (ld > 0) {
-            ld = ld > 140 ? 140 : ld;
+            ld = ld > 200 ? 200 : ld;
             ld = (ld * thk) >> 8;
-            ir += ((56 - ir) * ld) >> 8;
-            ig += ((84 - ig) * ld) >> 8;
-            ib += ((118 - ib) * ld) >> 8;
+            ir += ((24 - ir) * ld) >> 8;
+            ig += ((48 - ig) * ld) >> 8;
+            ib += ((86 - ib) * ld) >> 8;
           }
         }
         r = sr0 + (((ir - sr0) * ice) >> 8);

@@ -479,7 +479,7 @@ void update(float dt, const InputFrame& input) {
     kc = KCA[seg] + (((KCA[seg + 1] - KCA[seg]) * f) >> 11);
   }
   alpha = 9102 + (t3 < 0 ? (t3 * 8192) >> 12 : (t3 * 11833) >> 12);
-  sea = 176 + ((t4 * 40) >> 12);
+  sea = 176 + ((t4 * 64) >> 12);
   if (first) {
     first = false;
     spinUp();
@@ -715,9 +715,9 @@ void draw() {
         const int ts = Ts8[bj] + (((Ts8[bj + 1] - Ts8[bj]) * bf) >> 8);
         tw = ts;
         const int frz = -to + (grn - 128) * 10;
-        int ice = frz >> 1;
+        int ice = frz;
         ice = ice < 0 ? 0 : ice > 255 ? 255 : ice;
-        int thk = frz >> 4;
+        int thk = frz >> 3;
         thk = thk < 0 ? 0 : thk > 255 ? 255 : thk;
         // open water, deep blue, and paler green-blue over the shelves round the islands
         const int sh = -land > 24 ? 0 : 24 + land;
@@ -725,9 +725,9 @@ void draw() {
         const int sg0 = 34 + sh * 2;
         const int sb0 = 86 + sh;
         const int gs = (grn - 128) >> 3;
-        int ir = 84 + ((thk * 104) >> 8) + gs;
-        int ig = 112 + ((thk * 100) >> 8) + gs;
-        int ib = 140 + ((thk * 88) >> 8) + (gs >> 1);
+        int ir = 96 + ((thk * 132) >> 8) + gs;
+        int ig = 122 + ((thk * 116) >> 8) + gs;
+        int ib = 150 + ((thk * 98) >> 8) + (gs >> 1);
         int wet = (ts + 640) >> 1;
         if (wet > 0) {
           wet = wet > 150 ? 150 : wet;
@@ -740,11 +740,11 @@ void draw() {
           const int l1 = t10[2] + (((t11[2] - t10[2]) * fx) >> 3);
           int ld = ((l0 + (((l1 - l0) * fyq) >> 8)) - ldq) * 5;
           if (ld > 0) {
-            ld = ld > 140 ? 140 : ld;
+            ld = ld > 200 ? 200 : ld;
             ld = (ld * thk) >> 8;
-            ir += ((56 - ir) * ld) >> 8;
-            ig += ((84 - ig) * ld) >> 8;
-            ib += ((118 - ib) * ld) >> 8;
+            ir += ((24 - ir) * ld) >> 8;
+            ig += ((48 - ig) * ld) >> 8;
+            ib += ((86 - ib) * ld) >> 8;
           }
         }
         r = sr0 + (((ir - sr0) * ice) >> 8);
