@@ -47,6 +47,8 @@ constexpr int32_t TICK = 16667;   // microseconds a step
 constexpr int WARM = 420;         // steps run before the first frame: 7 s
 constexpr int32_t FADE = 4;       // a string fades in or out by 4/256 a step
 constexpr int NT = 16;
+constexpr int32_t GHI = 140000;  // the spindles' light above which the player waits
+constexpr int32_t GLO = 105000;  // and below which it plucks sooner
 constexpr int32_t OMQ = 342;      // a frequency unit turns the rotating frame by 342/256 of a 65536th of a turn a step
 
 // the lengths one harmonic scale gives, sixteenths of an LED, the long string 120 LEDs
@@ -78,6 +80,7 @@ static uint8_t* OUT = nullptr;  // the finished frame
 static int32_t rl[NS], ri[NS], th[NS], yr[NS], hr[NS], dp[NS], dr[NS], env[NS], life[NS], len[NS];
 static int32_t re[NM], im[NM], fq[NM], ord[NM];
 static int32_t pluckT = 0, strumT = 0, sdir = 0, sat = 0, sleft = 0, scd = 0, restrT = 0, cueT = 0;
+static int32_t glowV = -1;  // the spindles' light at the last frame, -1 before the first
 static uint32_t seed = 1;
 static int32_t tacc = 0;
 static bool inited = false;
@@ -208,6 +211,7 @@ static void initWorld() {
   }
   pluckT = 30;
   cueT = WARM - 24;
+  glowV = -1;
   strumT = 900 + rndInt(1800);
   restrT = 240 + rndInt(480);
   sleft = 0;
@@ -310,8 +314,11 @@ static void step() {
     len[i] = lengthOf(i);
   }
   if (--pluckT <= 0) {
-    pluckT = 36 + rndInt(84);
-    pluck(rndInt(ns), 4096);
+    if (glowV > GHI) pluckT = 12;
+    else {
+      pluckT = glowV >= 0 && glowV < GLO ? 18 + rndInt(42) : 36 + rndInt(84);
+      pluck(rndInt(ns), 4096);
+    }
   }
   if (cueT > 0 && --cueT == 0) pluck(kinned(), 4096);
   if (--strumT <= 0) {
@@ -409,6 +416,7 @@ static inline void addPx(int p, int32_t r, int32_t g, int32_t b) {
 
 static void render() {
   for (int p = 0; p < N * 3; p++) OUT[p] = 0;
+  int32_t glow = 0;
   const int32_t ns = countOf();
   const int32_t sp16 = 1024 / ns;
   const int32_t wmax = mini(96, (sp16 * 7) / 8);
@@ -474,6 +482,7 @@ static void render() {
         int32_t pv = (sh * gain) >> 8;
         if (pv > 4096) pv = 4096;
         const int32_t v = (lv * pv) >> 12;
+        glow += v;
         addPx((row + x) * 3, (r * v) >> 8, (g * v) >> 8, (b * v) >> 8);
       }
     }
@@ -487,6 +496,7 @@ static void render() {
       }
     }
   }
+  glowV = glow;
 }
 
 static int32_t clampI(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }

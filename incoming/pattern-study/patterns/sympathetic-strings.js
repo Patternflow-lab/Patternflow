@@ -54,6 +54,10 @@ const PW = [
 const KAP = [4, 30, 70, 115, 160, 215, 280, 360, 460];
 // how far apart in frequency two partials can be and still be paired, at the same nine places
 const WIN = [60, 180, 320, 420, 520, 650, 800, 980, 1200];
+// the light of the spindles the player listens for, summed over the panel: above the first it waits, below the second it
+// plucks sooner. A panel's worth of spindles in the middle of a minute's playing is about 120000.
+const GHI = 140000;
+const GLO = 105000;
 const OMQ = 342; // a frequency unit turns the rotating frame by 342/256 of a 65536th of a turn a step: about 2 radians a second a semitone at 60 LEDs
 
 // sine in Q15, 4096 steps a turn and one more, from a Taylor series in Q24 integers, so the twin builds the same table
@@ -177,6 +181,7 @@ function newState() {
     sleft: 0,
     scd: 0,
     cue: 0,
+    glow: -1, // the spindles' light at the last frame, -1 before the first
     restr: 0,
     OUT: new Uint8Array(N * 3),
     k1: 0,
@@ -211,6 +216,7 @@ function init(st) {
   }
   st.pluck = 30;
   st.cue = WARM - 24;
+  st.glow = -1;
   st.strum = 900 + rndInt(st, 1800);
   st.restr = 240 + rndInt(st, 480);
   st.sleft = 0;
@@ -329,10 +335,14 @@ function step(st) {
     }
     st.len[i] = lengthOf(st, i);
   }
-  // a pluck every 0.6 to 2 s, and now and then a strum across four to seven neighbours
+  // a pluck every 0.6 to 2 s, but the player listens: while the panel still glows it waits, and when the ringing has
+  // died down it plucks sooner; and now and then a strum across four to seven neighbours
   if (--st.pluck <= 0) {
-    st.pluck = 36 + rndInt(st, 84);
-    pluck(st, rndInt(st, ns), 4096);
+    if (st.glow > GHI) st.pluck = 12;
+    else {
+      st.pluck = st.glow >= 0 && st.glow < GLO ? 18 + rndInt(st, 42) : 36 + rndInt(st, 84);
+      pluck(st, rndInt(st, ns), 4096);
+    }
   }
   // and the opening's own, 0.4 s before the first frame
   if (st.cue > 0 && --st.cue === 0) pluck(st, kinned(st), 4096);
@@ -430,6 +440,7 @@ function step(st) {
 function render(st) {
   const OUT = st.OUT;
   OUT.fill(0);
+  let glow = 0;
   const ns = count(st);
   const sp16 = Math.floor(1024 / ns); // the spacing, sixteenths of an LED
   const wmax = Math.min(96, Math.floor((sp16 * 7) / 8)); // a spindle reaches at most 7/8 of the way to its neighbour, and 6 LEDs
@@ -510,6 +521,7 @@ function render(st) {
         let pv = (sh * gain) >> 8;
         if (pv > 4096) pv = 4096;
         const v = (lv * pv) >> 12;
+        glow += v;
         const p = (row + x) * 3;
         OUT[p] = Math.min(255, OUT[p] + ((r * v) >> 8));
         OUT[p + 1] = Math.min(255, OUT[p + 1] + ((g * v) >> 8));
@@ -530,6 +542,7 @@ function render(st) {
       }
     }
   }
+  st.glow = glow;
 }
 
 function readKnobs(st, kv) {
