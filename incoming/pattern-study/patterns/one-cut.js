@@ -11,8 +11,8 @@
 // @matrix 64x128
 // @knobs Pleat=-1..1, Folds=1..5, Stroke=-1..1, Paper=-1..1
 //
-// Knob 1: Pleat. Where the creases go and so which symmetry the lace has: at -1 every fold is across the height, so the holes repeat as mirrored bands down the sheet; at 0 each fold halves the packet across its longer side, a grid of mirrored cells; at 1 the square packets are folded corner to corner, so the holes gather into four- and eight-fold rosettes.
-// Knob 2: Folds. How many times the sheet is folded before the cut, so how many holes one cut makes: one fold, two mirror images; five folds, thirty-two.
+// Knob 1: Pleat. Where the creases go and so which symmetry the lace has: at -1 every fold is across the height, so the holes repeat as mirrored bands down the sheet; at 0 the first fold goes either way and each fold after it crosses the one before, a grid of mirrored cells; at 1 the first fold halves the long side and the square packet left is folded corner to corner, so the holes gather into four- and eight-fold rosettes.
+// Knob 2: Folds. How many times the sheet is folded before the cut, so how many holes one cut makes: one fold, two mirror images; five folds, thirty-two. A sheet now and then takes one fold more or one less than the knob says, so two sheets in a row are seldom alike.
 // Knob 3: Stroke. The shape of the one stroke: at -1 a straight cut that takes the end off the packet, at 0 a sharp V notch, at 1 a slot with a round end.
 // Knob 4: Paper. How much light one layer of the paper lets through: at -1 tissue, so the folded layers read as steps of light and the holes are only a little brighter; at 1 card, so the paper is nearly dark and only the holes and the open light show.
 
@@ -27,7 +27,7 @@ const FPAUSE = 12;
 const UPAUSE = 10;
 const CUTS = 66; // the cut: 20 to light the seam, 6 held, 40 for the piece to drop
 const SWAP = 120; // steps for a fresh sheet to slide in
-const WARM = 8; // rounds of folding and cutting before the first frame
+const WARM = 6; // rounds of folding and cutting before the first frame
 const NL = 7; // lamps
 const R2 = 16384; // a lamp's reach squared, 16ths of an LED squared: 32 LEDs
 const BASE_R = 40;
@@ -149,7 +149,7 @@ function newState() {
     fk: 0, // the fold turning now, 1-based
     phase: 0,
     pt: 0,
-    cr: 0, // this round's coin for a fractional fold count
+    cr: 0, // this sheet's coin for a fractional fold count
     rounds: 0,
     spent: 0, // the last fold found nothing left to cut
     area0: 1,
@@ -324,13 +324,14 @@ function planFold(st, k) {
   // otherwise the other way from the fold before, unless the packet is half as long again that way
   else if (prev === 1 && w >= 8 && h * 2 < w * 3) t = 0;
   else if (prev === 0 && h >= 8 && w * 2 < h * 3) t = 1;
-  // the first fold of a sheet goes either way, as a hand picks it up
-  else if (k === 1 && w >= 8 && h >= 8) t = rndInt(st, 2);
+  // the first fold of a sheet goes either way, as a hand picks it up; toward rosettes it halves
+  // the long side, so the square packet left can take a diagonal next
+  else if (k === 1 && w >= 8 && h >= 8) t = k1 > 0 && r < k1 ? (h >= w ? 1 : 0) : rndInt(st, 2);
   else t = h >= w ? 1 : 0;
   if (t === 1 && h < 8) t = 0;
   if (t === 0 && w < 8) t = h >= 8 ? 1 : -1;
   if (t < 0) return false;
-  // the crease falls up to an eighth of the packet off its middle, so each round's creases land somewhere new
+  // the crease falls up to an eighth of the packet off its middle, so each sheet's creases land somewhere new
   const span = t === 0 ? w : t === 1 ? h : (w + h) >> 1;
   const jit = (rndInt(st, (span >> 2) + 1) - (span >> 3)) * 2;
   st.ft[j] = t;
@@ -543,12 +544,14 @@ function planCut(st) {
   st.by1 = BOX[3];
   // from a sharp V up, most strokes go in across a crease; a straight stroke takes a corner
   const pc = st.k3 < 0 ? ((st.k3 + 4096) * 3) >> 2 : 3072;
+  // a packet folded down to a thin strip cannot be notched finely: it may lose a bigger share
+  const thin = st.bx1 - st.bx0 < 20 || st.by1 - st.by0 < 20 ? 300 : 0;
   for (let k = 0; k < 4; k++) {
     const ok = st.nf > 0 && rndInt(st, 4096) < pc ? creaseCut(st) : edgeCut(st, BOX[5], BOX[6]);
     if (!ok) continue;
     const share = cutShare(st);
     // a straight stroke may take a bigger corner: the hole it leaves is one plain polygon
-    if (share >= 100 && share <= (st.k3 < 0 ? 400 - ((st.k3 * 200) >> 12) : 400)) return true;
+    if (share >= 80 && share <= (st.k3 < 0 ? 300 - ((st.k3 * 200) >> 12) : 300) + thin) return true;
   }
   // nothing found worth cutting: a cut that misses
   st.ax = -100000;

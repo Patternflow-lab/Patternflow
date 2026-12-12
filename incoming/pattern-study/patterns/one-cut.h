@@ -15,15 +15,19 @@
 // point back through the folds, at most five deep, so 32 ends at most. That
 // count is kept for every LED in a map (16 KB) and worked out again only
 // when the sheet, its plan or the number of folds lying flat changes, about
-// four times a round, so a frame reads the map. An LED then adds up seven
-// lamps, each a distance squared from two small tables and one read of a
-// 257-entry falloff, and where there is paper it reads one table of light
-// through n layers and does a dozen multiplies. During the cut an LED also
-// measures its distance to the stroke's cone, with an integer square root
-// behind the apex. The sheet (8 KB), the sheet sliding out (8 KB), the map
-// (16 KB) and the frame (24 KB) are allocated once in setup(). setup() builds
-// the sine, falloff and smoothstep tables; no libm call runs after it, and
-// nothing is allocated after it.
+// four times a round, so a frame reads the map. While a fold turns, the
+// straight folds are worked out once a column or once a row and only the
+// diagonal ones once an LED. The lamps are summed on every other LED of every
+// other row, seven of them, each a distance squared from two small tables and
+// one read of a 257-entry falloff, and the LEDs between take the average of
+// their neighbours, which a field this soft does not show. Where there is
+// paper an LED reads one table (6 KB) that holds, for the gel's tint and the
+// tint before it, the light let through n layers, and does three multiplies.
+// During the cut an LED also measures its distance to the stroke's cone, with
+// an integer square root behind the apex. The sheet (8 KB), the sheet sliding
+// out (8 KB), the map (16 KB) and the frame (24 KB) are allocated once in
+// setup(). setup() builds the sine, falloff and smoothstep tables; no libm
+// call runs after it, and nothing is allocated after it.
 
 #pragma once
 #include <Arduino.h>
@@ -52,7 +56,7 @@ constexpr int32_t FPAUSE = 12;
 constexpr int32_t UPAUSE = 10;
 constexpr int32_t CUTS = 66;  // the cut: 20 to light the seam, 6 held, 40 for the piece to drop
 constexpr int32_t SWAP = 120;  // steps for a fresh sheet to slide in
-constexpr int WARM = 8;        // rounds of folding and cutting before the first frame
+constexpr int WARM = 6;        // rounds of folding and cutting before the first frame
 constexpr int NL = 7;          // lamps
 constexpr int32_t R2 = 16384;  // a lamp's reach squared, 16ths of an LED squared: 32 LEDs
 constexpr int32_t BASE_R = 40;
@@ -319,7 +323,7 @@ static bool planFold(int k) {
   else if (k1 > 0 && r < k1 && (big - small) * 3 <= big && small >= 10) t = 2 + rndInt(2);
   else if (prev == 1 && w >= 8 && h * 2 < w * 3) t = 0;
   else if (prev == 0 && h >= 8 && w * 2 < h * 3) t = 1;
-  else if (k == 1 && w >= 8 && h >= 8) t = rndInt(2);
+  else if (k == 1 && w >= 8 && h >= 8) t = k1 > 0 && r < k1 ? (h >= w ? 1 : 0) : rndInt(2);
   else t = h >= w ? 1 : 0;
   if (t == 1 && h < 8) t = 0;
   if (t == 0 && w < 8) t = h >= 8 ? 1 : -1;
@@ -522,11 +526,12 @@ static bool planCut() {
   bx1 = BOX[2];
   by1 = BOX[3];
   const int32_t pc = k3V < 0 ? ((k3V + 4096) * 3) >> 2 : 3072;
+  const int32_t thin = bx1 - bx0 < 20 || by1 - by0 < 20 ? 300 : 0;
   for (int k = 0; k < 4; k++) {
     const bool ok = (nf > 0 && rndInt(4096) < pc) ? creaseCut() : edgeCut(BOX[5], BOX[6]);
     if (!ok) continue;
     const int32_t share = cutShare();
-    if (share >= 100 && share <= (k3V < 0 ? 400 - ((k3V * 200) >> 12) : 400)) return true;
+    if (share >= 80 && share <= (k3V < 0 ? 300 - ((k3V * 200) >> 12) : 300) + thin) return true;
   }
   ax = MISS;
   ay = MISS;
