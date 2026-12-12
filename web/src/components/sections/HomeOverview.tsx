@@ -301,7 +301,8 @@ const away = { target: '_blank', rel: 'noopener noreferrer' } as const;
 // one, can I make one if I have never built anything, how, then patterns,
 // sound and where to ask. Every answer says what the site already says (the
 // times and the printer bed are the build guide's, the prompt for any AI is
-// Pattern Lab's own), and links only where the site already links. The four
+// Pattern Lab's own, and the two first soldering jobs are Enerjoy's and
+// mbchars's pins in builds.ts), and links only where the site already links. The four
 // steps over them already say "a 3D Patternflow you can turn", "no account
 // and no install" and "you do not need to write code", so the answers say
 // what the steps do not: how the build goes, and how a pattern gets made.
@@ -339,8 +340,9 @@ const QUESTIONS: Question[] = [
       <p>
         Yes. You buy the parts and print the case, then solder the board yourself. Every joint is big
         and through-hole, and the board was kept that simple on purpose, so someone soldering for the
-        first time can finish it. It makes a good first hardware project. Several people started
-        with it, and said it was fun.
+        first time can finish it. Enerjoy&rsquo;s black one and mbchars&rsquo;s orange one were the
+        first things they ever soldered. It makes a good first hardware project, and several people
+        who started with it said it was fun.
       </p>
     ),
   },
