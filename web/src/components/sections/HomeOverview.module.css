@@ -3,12 +3,18 @@
    (HomeLoop) and the footer keep one rhythm at both widths. The column is
    56px in from the panel's edges on a desktop, and .deck-content's 24px on
    a phone, 560px at most, as the hero's is; every rule runs the column's
-   width, and running text stops at --pf-home-measure. */
+   width, and running text stops at --pf-home-measure.
+
+   The column is a container, so how many photos and logos stand in a row,
+   and whether a step's name has a column of its own, follow its width and
+   not the window's. A window says little about the column: at 768px it is
+   a 560px column, and at 1000px a 358px one beside the globe. */
 
 .wrap {
   background: var(--cream);
   width: 100%;
   padding: 0 56px;
+  container-type: inline-size;
 }
 
 /* ── Poster prose ── */
@@ -77,10 +83,22 @@
 
 /* ── Photo wall ── */
 
+/* Three a row in a column under 440px, four from 440px up (12 divides by
+   both), so a photo is never under 100px from a 360px phone up: 102px
+   there, 112px at 390, 107px in the narrowest column of four. The window
+   decided it before. A 560px tablet column had three 185px photos in four
+   rows, and a 1000px window's 358px column had four 88px ones. */
 .photoWall {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 4px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+}
+
+@container (min-width: 440px) {
+  .photoWall {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+  }
 }
 
 .photoTile {
@@ -273,12 +291,20 @@
    column, and the row ran 101 to 590 of a 56 to 633 column at 1440 (55 to
    330 of 24 to 366 on a phone). All of them are in the ink's greys:
    DigiKey's red stood alone among them. Each is sized by its shape
-   (pressSize in HomeOverview.tsx). */
+   (pressSize in HomeOverview.tsx).
+
+   The four columns are 37, 91, 102 and 41px wide, 271px, so with 12px
+   between each two they need a 307px column: a 360px phone's 312px has
+   room. Under that (a 320px phone) they go two a row, the first on the
+   left edge and the second on the right. Every phone and tablet had two a
+   row before, held by a rule for narrow desktops, and the eight logos
+   stood in four rows with 150px of nothing between the columns at 390,
+   and 400px at a 768px tablet. */
 .pressGrid {
   display: grid;
-  grid-template-columns: repeat(4, auto);
+  grid-template-columns: repeat(2, auto);
   justify-content: space-between;
-  gap: 24px;
+  gap: var(--pf-home-head) 12px;
   align-items: center;
 }
 
@@ -291,12 +317,31 @@
   min-width: 0;
 }
 
-.pressCell:nth-child(4n + 1) {
+.pressCell:nth-child(odd) {
   justify-content: flex-start;
 }
 
-.pressCell:nth-child(4n) {
+.pressCell:nth-child(even) {
   justify-content: flex-end;
+}
+
+@container (min-width: 307px) {
+  .pressGrid {
+    grid-template-columns: repeat(4, auto);
+  }
+
+  .pressCell:nth-child(odd),
+  .pressCell:nth-child(even) {
+    justify-content: center;
+  }
+
+  .pressCell:nth-child(4n + 1) {
+    justify-content: flex-start;
+  }
+
+  .pressCell:nth-child(4n) {
+    justify-content: flex-end;
+  }
 }
 
 .pressCell:hover {
@@ -325,23 +370,6 @@
   filter: brightness(0);
 }
 
-/* A desktop panel under about 550px (a window under 1180px) has too little
-   room for four logos a row. In two columns the first is on the left edge
-   and the second on the right. */
-@media (max-width: 1180px) {
-  .pressGrid {
-    grid-template-columns: repeat(2, auto);
-  }
-
-  .pressCell:nth-child(odd) {
-    justify-content: flex-start;
-  }
-
-  .pressCell:nth-child(even) {
-    justify-content: flex-end;
-  }
-}
-
 @media (max-width: 900px) {
   .wrap {
     max-width: 560px;
@@ -349,17 +377,8 @@
     padding: 0;
   }
 
-  .photoWall {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 3px;
-  }
-
   .quoteItem {
     padding-left: 16px;
-  }
-
-  .pressGrid {
-    gap: 20px 16px;
   }
 }
 

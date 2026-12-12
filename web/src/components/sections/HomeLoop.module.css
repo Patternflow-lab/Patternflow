@@ -1,7 +1,8 @@
 /* Rows on one rule each, the way the questions below sit: a rule over the
    list and one between rows, none under the last, since the next section's
-   rule is right there. The step's name hangs in its own column on a
-   desktop with room for it, so the column reads build, play, make, share. */
+   rule is right there. The step's name hangs in its own column where the
+   home column has room for it, so the column reads build, play, make,
+   share. */
 
 .list {
   list-style: none;
@@ -14,9 +15,14 @@
   border-top: 1px solid var(--rule);
 }
 
+/* In a column under 440px the step's name would stand over a title that
+   says it again ("Build" over "Build one"), so the title leads alone: at
+   a 1024px window the name's column took 92px of a 360px column, and each
+   step's line ran 232px, four lines for a sentence. The order of the rows
+   still runs build, play, make, share. */
 .row {
   display: grid;
-  grid-template-columns: 72px minmax(0, 1fr) 16px;
+  grid-template-columns: minmax(0, 1fr) 16px;
   column-gap: 20px;
   row-gap: 6px;
   align-items: baseline;
@@ -41,8 +47,7 @@
 }
 
 .step {
-  grid-column: 1;
-  grid-row: 1;
+  display: none;
   font-family: var(--mono);
   font-size: var(--pf-fs-mono);
   letter-spacing: 0.1em;
@@ -51,7 +56,7 @@
 }
 
 .title {
-  grid-column: 2;
+  grid-column: 1;
   grid-row: 1;
   font-family: var(--pretendard);
   font-size: var(--pf-home-lead);
@@ -61,7 +66,7 @@
 }
 
 .body {
-  grid-column: 2;
+  grid-column: 1;
   grid-row: 2;
   max-width: var(--pf-home-measure);
   font-size: var(--pf-home-body);
@@ -71,7 +76,7 @@
 }
 
 .arrow {
-  grid-column: 3;
+  grid-column: 2;
   grid-row: 1;
   align-self: center;
   color: var(--ink-muted);
@@ -81,34 +86,28 @@
   color: var(--ink);
 }
 
-/* On a phone the step's name would stand over a title that says it again
-   ("Build" over "Build one"), so the title leads alone. So it does in a
-   desktop panel under about 550px (a window under 1180px, where the press
-   logos go to two a row too): at 1024 the name's column took 92px of a
-   360px column, and each step's line ran 232px, four lines for a sentence.
-   The order of the rows still runs build, play, make, share. */
-@media (max-width: 1180px) {
+/* From a 440px column up the name has its column: a desktop window from
+   about 1180px, and a tablet's 560px column, where the four rows were
+   titles alone at the width a desktop gives the names. The column is
+   HomeOverview's .wrap. */
+@container (min-width: 440px) {
   .row {
-    grid-template-columns: minmax(0, 1fr) 16px;
+    grid-template-columns: 72px minmax(0, 1fr) 16px;
   }
 
   .step {
-    display: none;
-  }
-
-  .title {
+    display: block;
     grid-column: 1;
     grid-row: 1;
   }
 
+  .title,
   .body {
-    grid-column: 1;
-    grid-row: 2;
+    grid-column: 2;
   }
 
   .arrow {
-    grid-column: 2;
-    grid-row: 1;
+    grid-column: 3;
   }
 }
 

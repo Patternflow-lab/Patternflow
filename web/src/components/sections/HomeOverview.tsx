@@ -347,7 +347,7 @@ export default function HomeOverview() {
                     src={shot.src}
                     alt={shot.alt}
                     fill
-                    sizes="(max-width: 900px) 33vw, 150px"
+                    sizes="(max-width: 900px) min(33vw, 190px), 150px"
                     className={styles.photoImg}
                   />
                 </TabLink>

@@ -781,7 +781,10 @@
      a 689px panel and left the dot between the first two hanging at a line's
      end. Other pages' footers keep the plain footer rule. Its words are all
      13px, and the series line is the 12px mono the builders' names use over
-     it. It had three sizes of its own, 13, 12.5 and 11.5. */
+     it. It had three sizes of its own, 13, 12.5 and 11.5. Its rule has
+     --pf-home-sec under it, as every section's rule does. It was 36px
+     (30px on a phone), so the last rule of the page was the one that stood
+     closer to its words than to the logos over it. */
   footer {
     padding: 36px 56px 44px;
     font-size: 13px;
@@ -791,7 +794,7 @@
   }
   footer#origin {
     margin: 0 56px;
-    padding: 36px 0 44px;
+    padding: var(--pf-home-sec) 0 44px;
     border-top: 1px solid var(--rule);
   }
   footer#origin .foot-meta { font-size: 13px; }
@@ -849,7 +852,7 @@
   }
   @media (max-width: 640px) {
     footer { padding: 30px 0 36px; }
-    footer#origin { padding: 30px 0 0; }
+    footer#origin { padding: var(--pf-home-sec) 0 0; }
     footer .foot-row { flex-direction: column; gap: 6px; }
     footer .foot-meta { flex-direction: column; gap: 6px; margin-top: 14px; padding-top: 14px; }
   }
