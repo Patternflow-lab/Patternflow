@@ -166,6 +166,24 @@ describe('the home view on a phone', () => {
     expect(declaration(link.body, 'text-decoration')).toBe('underline');
     expect(declaration(link.body, 'padding')).toBe('12px 0');
   });
+
+  it('runs the film from one edge of a phone to the other, as the wall under it does', () => {
+    // 12 December 2026: the film stood in the 342px column with a rule round
+    // it, 342 by 194px, and the wall's photos under it ran to the screen's
+    // edges.
+    const [frame] = rules(css).filter((r) => r.selectors.includes('.hero-film'));
+    expect(declaration(frame.body, 'aspect-ratio')).toBe('16 / 9');
+    expect(declaration(frame.body, 'border')).toBe('1px solid var(--pf-rule)');
+    const narrow = css.match(/@media \(max-width: 599px\)\s*\{\s*\.hero-film\s*\{([^}]*)\}/)!;
+    expect(declaration(narrow[1], 'margin')).toBe('0 -24px');
+    expect(declaration(narrow[1], 'border')).toBe('0');
+    // The same 599px the wall's own rule runs past the gutter under.
+    const wall = readFileSync(
+      path.resolve(__dirname, '../components/sections/HomeOverview.module.css'),
+      'utf8',
+    );
+    expect(wall).toMatch(/@media \(max-width: 599px\)\s*\{\s*\.photoWall\s*\{\s*margin: 0 -24px;/);
+  });
 });
 
 // The globe, the device and the hero's video hold still for someone who has

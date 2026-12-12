@@ -24,7 +24,9 @@ import styles from './GlobeViewer.module.css';
 // someone built. Counted from the pins, so the line moves when one is added:
 // 24 on 12 December 2026. It says where, and the wall in the page beside it
 // says how many countries; both said "built by hand in 14 countries" on one
-// first screen at 1440.
+// first screen at 1440. Then the globe said "were built by hand" beside
+// "Built by hand in 14 countries", so it says "made" and leaves "by hand" to
+// the wall.
 const HAND_BUILT = builds.filter((build) => build.category === 'builds');
 
 export default function GlobeViewer() {
@@ -109,7 +111,7 @@ export default function GlobeViewer() {
       <div className={`${styles.hint} ${hasSelected || selectedId ? styles.hintHidden : ''}`}>
         {onHero && (
           <span className={styles.hintLead}>
-            Where {HAND_BUILT.length} Patternflows were built by hand
+            Where {HAND_BUILT.length} Patternflows were made
           </span>
         )}
         <span className={styles.hintPointer}>Click a marker to explore</span>

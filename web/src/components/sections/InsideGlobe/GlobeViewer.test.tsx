@@ -56,10 +56,12 @@ describe('GlobeViewer', () => {
     media.wide = true;
     const handBuilt = builds.filter((build) => build.category === 'builds');
     // It says where they are, and the wall beside it says in how many
-    // countries: both said "built by hand in 14 countries" on one screen.
-    const line = `Where ${handBuilt.length} Patternflows were built by hand`;
+    // countries: both said "built by hand in 14 countries" on one screen,
+    // and then "built by hand" twice. The wall keeps "by hand".
+    const line = `Where ${handBuilt.length} Patternflows were made`;
     const { container } = render(<GlobeViewer />);
     expect(container.textContent).toContain(line);
+    expect(container.textContent).not.toMatch(/by hand/);
     // The Inside tab counts its entries in its own panel, so its globe keeps the prompt alone.
     act(() => useAppStore.getState().setHomeTab('inside'));
     expect(container.textContent).not.toContain(line);
