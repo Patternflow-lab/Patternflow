@@ -50,38 +50,6 @@ interface Question {
 
 const SHOT_COUNT = 12;
 
-// Three builders' own words, each under a photo of the Patternflow they
-// built. They stood as quotations with a rule down the left and the name in
-// spaced capitals under them, the shape of a testimonial on any product's
-// page, and none of the builds was in it. Now the build is the picture and
-// the words are its caption, the way a post reads on Instagram, where most
-// people arrive from.
-const BUILDER_QUOTES: BuilderQuote[] = [
-  {
-    slug: 'saladman-uk',
-    photo: 0,
-    quote:
-      'Patternflow is such a crazy, cool and unique thing I had to build one for me and my kids to jam with. This is the start of a beautiful journey',
-    author: 'saladman',
-  },
-  {
-    slug: 'jof-patternflood-usa',
-    photo: 0,
-    quote:
-      "in a world with so much bullshit, rent-seeking, and general misery having something so simple and pure like this to share with other people feels like an important way to connect in an honest way. it's like a nice crossover of hacker culture and arts",
-    author: 'jof',
-  },
-  {
-    slug: 'simonepda-uae',
-    photo: 2,
-    quote:
-      'This one stands out because it is both huge and interactive. Generative Art using AI to code is another cool recent development and this design is made explicitly to include patterns designed and coded using even simple chatbots. Last but not least important is fully Open Sourced and very well documented, that is the true meaning of open sourcing a project.',
-    author: 'SimonePDA',
-  },
-];
-
-const QUOTED = new Set(BUILDER_QUOTES.map((q) => q.slug));
-
 const POSTER_BLOCKS: PosterBlock[] = [
   {
     title: 'Open-source hardware',
@@ -101,16 +69,8 @@ const POSTER_BLOCKS: PosterBlock[] = [
 ];
 
 // Only builds made by other people — never exhibitions, sales, or Seunghun's own units.
-// The three builds whose words stand under the wall, each over its own photo,
-// are left out of it, so no build is on the page twice: 16 of the 19 on
-// 12 December 2026.
 const COMMUNITY_BUILDS = builds.filter(
-  (b) =>
-    b.category === 'builds' &&
-    b.maker !== 'Seunghun LEE' &&
-    b.images &&
-    b.images.length > 0 &&
-    !QUOTED.has(b.slug),
+  (b) => b.category === 'builds' && b.maker !== 'Seunghun LEE' && b.images && b.images.length > 0,
 );
 // The line over the wall counts every pin built by hand, the set the globe
 // beside it on a desktop counts ("24 Patternflows built by hand in 14
@@ -119,8 +79,11 @@ const COMMUNITY_BUILDS = builds.filter(
 // when one is added: 14 on 12 December 2026.
 const HAND_BUILT_COUNTRIES = countCountries(builds.filter((b) => b.category === 'builds'));
 
+// The three builds whose words stand under the wall, each over its own photo,
+// are left out of it, so no build is on the page twice: 16 of the 19 on
+// 12 December 2026.
 function pickRandomShots(count: number): BuildShot[] {
-  const pool = [...COMMUNITY_BUILDS];
+  const pool = COMMUNITY_BUILDS.filter((b) => !QUOTED.has(b.slug));
   for (let i = pool.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [pool[i], pool[j]] = [pool[j], pool[i]];
@@ -143,6 +106,39 @@ const noSubscription = () => () => {};
 const clientShots = () => (pickedShots ??= pickRandomShots(SHOT_COUNT));
 const serverShots = () => null;
 
+// Three builders' own words, each under a photo of the Patternflow they
+// built. They stood as quotations with a rule down the left and the name in
+// spaced capitals under them, the shape of a testimonial on any product's
+// page, and none of the builds was in it. Now the build is the picture and
+// the words are its caption, the way a post reads on Instagram, where most
+// people arrive from. The longest words come first: on a phone the three
+// stand in one row, as tall as its tallest, and a short caption first left
+// 189px of nothing under it at 390px.
+const BUILDER_QUOTES: BuilderQuote[] = [
+  {
+    slug: 'simonepda-uae',
+    photo: 3,
+    quote:
+      'This one stands out because it is both huge and interactive. Generative Art using AI to code is another cool recent development and this design is made explicitly to include patterns designed and coded using even simple chatbots. Last but not least important is fully Open Sourced and very well documented, that is the true meaning of open sourcing a project.',
+    author: 'SimonePDA',
+  },
+  {
+    slug: 'jof-patternflood-usa',
+    photo: 0,
+    quote:
+      "in a world with so much bullshit, rent-seeking, and general misery having something so simple and pure like this to share with other people feels like an important way to connect in an honest way. it's like a nice crossover of hacker culture and arts",
+    author: 'jof',
+  },
+  {
+    slug: 'saladman-uk',
+    photo: 0,
+    quote:
+      'Patternflow is such a crazy, cool and unique thing I had to build one for me and my kids to jam with. This is the start of a beautiful journey',
+    author: 'saladman',
+  },
+];
+
+const QUOTED = new Set(BUILDER_QUOTES.map((q) => q.slug));
 
 // Where each speaker's build is and the photo over their words, from its pin.
 function quotePin(item: BuilderQuote) {

@@ -231,19 +231,21 @@
   line-height: 1.55;
 }
 
+/* The name over the place, as a post's header has them. Side by side they
+   took one line in a phone's 267px post and two in a 176px one at 1440, so
+   the three captions under one row of photos began at two heights. */
 .postMeta {
-  display: flex;
-  flex-wrap: wrap;
-  column-gap: 8px;
   margin: 0 0 4px;
 }
 
 .postName {
+  display: block;
   font-weight: 600;
   color: var(--ink);
 }
 
 .postPlace {
+  display: block;
   color: var(--ink-muted);
 }
 

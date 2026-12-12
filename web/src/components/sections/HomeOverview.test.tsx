@@ -46,7 +46,7 @@ function containerRule(css: string, selector: string) {
   }
   return null;
 }
-const QUOTED = ['saladman-uk', 'jof-patternflood-usa', 'simonepda-uae'];
+const QUOTED = ['simonepda-uae', 'jof-patternflood-usa', 'saladman-uk'];
 const others = builds.filter(
   (b) =>
     b.category === 'builds' &&
@@ -153,10 +153,14 @@ describe('HomeOverview', () => {
       expect(caption.querySelector('blockquote')!.textContent).not.toMatch(/^[“"]|[”"]$/);
     });
     expect(posts.map((p) => p.querySelector('figcaption p')!.firstChild!.textContent)).toEqual([
-      'saladman',
-      'jof',
       'SimonePDA',
+      'jof',
+      'saladman',
     ]);
+    // The longest caption first, so the first post a phone shows fills the
+    // row's height.
+    const lengths = posts.map((p) => p.querySelector('blockquote')!.textContent!.length);
+    expect(lengths[0]).toBe(Math.max(...lengths));
   });
 
   it('leaves the three builds whose words are below off the wall, so none is on the page twice', () => {
