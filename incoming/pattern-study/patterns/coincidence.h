@@ -78,7 +78,7 @@ static int32_t PV[NB * 128];  // each beam's profile at its present strength
 
 static int32_t pa[NB], pb[NB], ps[NB], ra[NB], rb[NB], rs[NB], col[NB], env[NB], life[NB];
 static int32_t bc[NB], bs[NB], bp[NB], bq[NB];
-static int32_t swapT = 0, pm = 0, pw = 0;
+static int32_t swapT = 0, pm = 0, pw = 0, pz = 0, pt = 0;
 static uint32_t seed = 1;
 static int32_t tacc = 0;
 static bool inited = false;
@@ -171,6 +171,8 @@ static void initWorld() {
   }
   pm = rndInt(65536) << 8;
   pw = rndInt(65536) << 8;
+  pz = rndInt(65536) << 8;
+  pt = rndInt(65536) << 8;
   swapT = 300 + rndInt(600);
   for (int p = 0; p < N * 3; p++) TR[p] = 0;
 }
@@ -219,6 +221,8 @@ static void step() {
   }
   pm = (pm + 3290) & 0xffffff;  // a turn in 170 s
   pw = (pw + 7457) & 0xffffff;  // 0.013 a second
+  pz = (pz + 8347) & 0xffffff;  // a sweep across the spread and back in 67 s
+  pt = (pt + 11912) & 0xffffff;  // the pivots' heights, up and down in 47 s
 
   const int32_t spread = lerp9(SPREAD, k2V >> 2);
   const int32_t w8 = lerp9(WIDTH, (k3V + 4096) >> 1);
@@ -226,7 +230,9 @@ static void step() {
   const int32_t r8 = 2 * w8;  // past two half-widths a beam is under 12/128, and a crossing of it lights nothing
   const int32_t mean = (pm >> 8) + ((sinQ(pw >> 8) * 4000) >> 15);
   for (int i = 0; i < NB; i++) {
-    const int32_t sl = sinQ(ps[i] >> 8) >> 4;  // the beam's place in the spread, -2048..2047
+    // the beam's place in the spread, -2048..2047: the ten sweep it together a tenth of a sweep
+    // apart, each wobbling by a fortieth on its own, so they never bunch on one side
+    const int32_t sl = sinQ((pz >> 8) + i * 6554 + ((sinQ(ps[i] >> 8) * 1638) >> 15)) >> 4;
     const int32_t rel = (spread * sl) >> 12;
     const int32_t ph = (mean + rel) & 65535;
     // twice the beam's angle, which a pair of beams compares: two beams at right angles count
@@ -242,7 +248,8 @@ static void step() {
     // the point the beam turns about wanders over the middle three quarters of the panel, 256ths of an LED from the middle;
     // any wider and the crossings of beams with pivots far apart fall off the panel, down to one or two at a time
     const int32_t px = (sinQ(pa[i] >> 8) * 6144) >> 15;
-    const int32_t py = (sinQ(pb[i] >> 8) * 12288) >> 15;
+    // their heights sweep together too, three tenths of a sweep apart
+    const int32_t py = (sinQ((pt >> 8) + i * 19661 + ((sinQ(pb[i] >> 8) * 1638) >> 15)) * 12288) >> 15;
     bc[i] = c;
     bs[i] = s;
     bp[i] = (c * px + s * py) >> 15;

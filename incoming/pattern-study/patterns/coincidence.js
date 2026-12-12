@@ -106,6 +106,8 @@ function newState() {
     swap: 0,
     pm: 0,
     pw: 0,
+    pz: 0,
+    pt: 0,
     // this step's beams
     bc: new Int32Array(NB),
     bs: new Int32Array(NB),
@@ -159,6 +161,8 @@ function init(st) {
   }
   st.pm = rndInt(st, 65536) << 8;
   st.pw = rndInt(st, 65536) << 8;
+  st.pz = rndInt(st, 65536) << 8;
+  st.pt = rndInt(st, 65536) << 8;
   st.swap = 300 + rndInt(st, 600);
   st.TR.fill(0);
 }
@@ -207,6 +211,8 @@ function step(st) {
   }
   st.pm = (st.pm + 3290) & 0xffffff; // a turn in 170 s
   st.pw = (st.pw + 7457) & 0xffffff; // 0.013 a second
+  st.pz = (st.pz + 8347) & 0xffffff; // a sweep across the spread and back in 67 s
+  st.pt = (st.pt + 11912) & 0xffffff; // the pivots' heights, up and down in 47 s
 
   const spread = lerp9(SPREAD, st.k2 >> 2);
   const w8 = lerp9(WIDTH, (st.k3 + 4096) >> 1);
@@ -214,7 +220,10 @@ function step(st) {
   const r8 = 2 * w8; // past two half-widths a beam is under 12/128, and a crossing of it lights nothing
   const mean = (st.pm >> 8) + ((sinQ(st.pw >> 8) * 4000) >> 15);
   for (let i = 0; i < NB; i++) {
-    const sl = sinQ(st.ps[i] >> 8) >> 4; // the beam's place in the spread, -2048..2047
+    // the beam's place in the spread, -2048..2047: the ten sweep it together a tenth of a sweep
+    // apart, each wobbling by a fortieth on its own, so they never bunch on one side, where
+    // their crossings would fall off the panel
+    const sl = sinQ((st.pz >> 8) + i * 6554 + ((sinQ(st.ps[i] >> 8) * 1638) >> 15)) >> 4;
     const rel = (spread * sl) >> 12;
     const ph = (mean + rel) & 65535;
     // twice the beam's angle, which a pair of beams compares: two beams at right angles count
@@ -230,7 +239,8 @@ function step(st) {
     // the point the beam turns about wanders over the middle three quarters of the panel, 256ths of an LED from the middle;
     // any wider and the crossings of beams with pivots far apart fall off the panel, down to one or two at a time
     const px = (sinQ(st.pa[i] >> 8) * 6144) >> 15;
-    const py = (sinQ(st.pb[i] >> 8) * 12288) >> 15;
+    // their heights sweep together too, three tenths of a sweep apart, so the pivots never bunch at one height
+    const py = (sinQ((st.pt >> 8) + i * 19661 + ((sinQ(st.pb[i] >> 8) * 1638) >> 15)) * 12288) >> 15;
     st.bc[i] = c;
     st.bs[i] = s;
     st.bp[i] = (c * px + s * py) >> 15;
