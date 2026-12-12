@@ -262,7 +262,9 @@ static void step(int32_t us) {
   w1 += (uint32_t)us * 91u;  // a 47 s wave
   w2 += (uint32_t)us * 52u;  // an 83 s wave
   const int32_t weather = ((SIN[w1 >> 22] * 18) >> 14) + ((SIN[w2 >> 22] * 12) >> 14);
-  const int32_t wT = (4096 + k3V) >> 1;  // the chance that a move is a turn rather than a slide, of 4096
+  // the chance that a move is a turn rather than a slide, of 4096: one in eight at Turn -1, seven in eight at 1,
+  // so even at the ends the set keeps finding new places
+  const int32_t wT = 2048 + ((k3V * 3) >> 3);
   // a gust: the whole set swings half a turn about the centre together
   if ((int32_t)(t - gustT) >= 0) {
     const int32_t dir = (rnd32() & 1) ? 32768 : -32768;

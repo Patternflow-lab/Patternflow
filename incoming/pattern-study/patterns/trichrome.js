@@ -259,7 +259,9 @@ function step(st, us) {
   st.w1 = (st.w1 + Math.imul(us, 91)) >>> 0; // a 47 s wave
   st.w2 = (st.w2 + Math.imul(us, 52)) >>> 0; // an 83 s wave
   const weather = ((SIN[st.w1 >>> 22] * 18) >> 14) + ((SIN[st.w2 >>> 22] * 12) >> 14);
-  const wT = (4096 + st.k3) >> 1; // the chance that a move is a turn rather than a slide, of 4096
+  // the chance that a move is a turn rather than a slide, of 4096: one in eight at Turn -1, seven in eight at 1,
+  // so even at the ends the set keeps finding new places
+  const wT = 2048 + ((st.k3 * 3) >> 3);
   // a gust: the whole set swings half a turn about the centre together
   if (((t - st.gust) | 0) >= 0) {
     const dir = rnd32() & 1 ? 32768 : -32768;
