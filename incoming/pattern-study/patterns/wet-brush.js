@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Wet Brush
-// Family:  physics
-// Idea:    A brush of glowing strands hangs from a bar at the top of the panel, and every time a bath sinks away from its tips the wet strands pull together two by two, the pairs into fours and the fours into locks, as far as their stiffness lets them, so each drying zips a new tree of bundles; when the bath rises again the locks let go from the tips upward and spring apart.
+// Family:  coalesce
+// Idea:    A brush of glowing strands hangs from a bar at the top of the panel, and every time a bath sinks away from its tips the wet strands pull together two by two, the pairs into fours and the fours into locks, as far as their stiffness lets them, so each drying zips a new tree of bundles; when the bath rises again the locks let go and spring apart, and each bath is a new ink that dyes the strands as far up as it came, so the brush keeps its dips as bands.
 // Author:  patternflow-lab
 // Date:    2026-12-12
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -14,7 +14,7 @@
 // Knob 1: Stiffness. How far the liquid can pull a strand sideways against its own spring: at -1 soft hair that dries into a few thick locks, at 0 bundles of four or so, at 1 stiff bristles that barely pair. Turning it up splits locks that are too wide to hold; turning it down lets them gather.
 // Knob 2: Strands. How many strands hang from the bar, from 8 at 0 through 22 at 2 to 36 at 4.
 // Knob 3: Fan. How the strands hang: at 0 a comb, roots spread along the whole bar and every strand straight down; towards -1 a tassel, the tips drawn in to a third of the width so the strands lean together; towards 1 a round brush, the roots gathered in a short ferrule and the strands fanning out to tips across the panel.
-// Knob 4: Twist. How far each bundle is twisted where it is zipped: at 0 its strands lie side by side in a flat ribbon of colours, towards 1 they wind round each other, each level the other way, like the plies of a rope.
+// Knob 4: Twist. How far the handle is turned: at 0 the strands hang as they dried; towards 1 the whole tuft winds round the brush's middle, not at all at the bar and most at the tips, so it narrows until at 1 it gathers to a point and the strands swung behind it dim. Below their zips the bundles wind into ropes as well, each level the other way.
 
 const W = 64;
 const H = 128;
@@ -47,7 +47,7 @@ const NPAL = 8;
 const FAN = 32768; // how far round the wheel the strands' colours run along the bar, 65536ths: four stops
 const DYE = 10; // how fast a strand under the bath takes its ink, 256ths a step
 const PALE = 196; // the grey a strand fades to under a weak ink
-// a lamp beside the brush wanders along it on two slow swings, 64 and 99 seconds round, that never fall into step:
+// a lamp beside the brush wanders along it on two slow swings, 128 and 199 seconds round, that never fall into step:
 // the strands under it are lit fully and the light falls off to 140/256 a panel's width away
 // at Twist 1 the handle has turned the tips this far round the brush's middle, 65536ths of a turn
 const WIND = 15000;

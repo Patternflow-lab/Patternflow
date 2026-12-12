@@ -15,11 +15,15 @@
 // the free tips, and lays every node's line down the 119 rows, a beam bend
 // for a free bundle and for each half of a bundle either a smoothstep (one
 // divide per bundle, a few multiplies a row) or, below the zip, a sine-table
-// read for the twist. A frame clears 48 KB of sums, adds each strand along its
-// line as a 1.6-LED span with exact coverage, three multiplies an LED, and a
-// 7x7 glow at each tip from a 256-entry table. The lines (72 KB) and the sums
-// (48 KB) are allocated once in setup(); setup() builds the sine, row and glow
-// tables; no libm call runs after it, and nothing is allocated after it.
+// read for the twist. Under the bath every row it covers takes a step towards
+// its ink, two multiplies a row. A frame clears 48 KB of sums, turns each row
+// with the handle (one sine pair a row), adds each strand along its line as a
+// 1.6-LED span with exact coverage, three multiplies an LED, with its colour
+// worked out once a band of the same ink rather than once a row, a 7x7 glow
+// at each tip from a 256-entry table, and the lamp's share once a column. The
+// lines (72 KB) and the sums (48 KB) are allocated once in setup(); setup()
+// builds the sine, row and glow tables; no libm call runs after it, and
+// nothing is allocated after it.
 
 #pragma once
 #include <Arduino.h>
@@ -67,7 +71,7 @@ constexpr int NPAL = 8;
 constexpr int32_t FAN = 32768;  // how far round the wheel the strands' colours run along the bar, 65536ths: four stops
 constexpr int32_t DYE = 10;     // how fast a strand under the bath takes its ink, 256ths a step
 constexpr int32_t PALE = 196;   // the grey a strand fades to under a weak ink
-// a lamp beside the brush wanders along it on two slow swings, 64 and 99 seconds round, that never fall into step:
+// a lamp beside the brush wanders along it on two slow swings, 128 and 199 seconds round, that never fall into step:
 // the strands under it are lit fully and the light falls off to 140/256 a panel's width away
 // at Twist 1 the handle has turned the tips this far round the brush's middle, 65536ths of a turn
 constexpr int32_t WIND = 15000;
