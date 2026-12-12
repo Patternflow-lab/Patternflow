@@ -68,18 +68,19 @@ static const uint8_t LA[30] = {40, 200, 255, 255, 200, 40, 120, 255, 120, 120, 2
 static const uint8_t LM[30] = {20, 150, 230, 230, 150, 20, 60, 190, 70, 70, 190, 60, 30, 170, 15, 15, 170, 30, 20, 160, 0, 0, 160, 20, 30, 170, 10, 10, 170, 30};
 
 // skeins: a dark, a middle, a light and an accent, in that order along the repeat, evened so that
-// each averages about the same brightness on the cloth
+// each averages about the same brightness on the cloth; the dark and the light are far apart, so the
+// pooled figure still reads where the stitches blur
 constexpr int CWAYS = 7;
 static const uint8_t CW[CWAYS][12] = {
-    {14, 126, 150, 84, 204, 172, 240, 226, 200, 255, 98, 78},   // harbour
-    {128, 32, 128, 240, 88, 140, 255, 192, 172, 255, 188, 56},  // plum
-    {146, 28, 38, 236, 100, 40, 255, 192, 84, 246, 226, 192},   // ember
-    {44, 140, 64, 150, 204, 64, 244, 204, 64, 130, 206, 250},   // moss
-    {30, 48, 140, 50, 124, 236, 200, 230, 255, 156, 92, 244},   // ink
-    {110, 20, 60, 250, 110, 110, 255, 214, 200, 120, 230, 190},  // rose
-    {120, 60, 20, 240, 170, 30, 255, 236, 170, 40, 90, 230},    // sunflower
+    {12, 100, 124, 60, 170, 150, 250, 238, 210, 255, 104, 80},  // harbour
+    {100, 22, 110, 210, 70, 130, 255, 214, 200, 255, 190, 50},  // plum
+    {106, 16, 24, 220, 90, 30, 255, 206, 110, 250, 236, 214},  // ember
+    {40, 122, 60, 130, 180, 50, 250, 220, 90, 120, 200, 250},  // moss
+    {18, 26, 104, 40, 104, 220, 220, 240, 255, 160, 90, 250},  // ink
+    {104, 12, 50, 240, 100, 100, 255, 222, 210, 110, 230, 180},  // rose
+    {110, 56, 16, 235, 160, 25, 255, 240, 180, 40, 90, 230},  // sunflower
 };
-static const int32_t SEG[3] = {22282, 39322, 55050};  // where the four dyes meet in a repeat, Q16
+static const int32_t SEG[3] = {27525, 36700, 58982};  // where the four dyes meet in a repeat, Q16: a long dark run and a long light one
 constexpr int32_t BLEND = 2300;                       // how far a dye bleeds into the next, Q16
 // Repeat: the yarn's colour repeat over two rows' worth of stitches, Q12, at nine points of the knob
 static const int32_t RATIO[9] = {1229, 1720, 2376, 3277, 4424, 5734, 7578, 9830, 12288};
