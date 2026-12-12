@@ -315,7 +315,10 @@
     grid-template-rows: auto 1fr;
     grid-template-areas: 'photo meta' 'photo text';
     column-gap: var(--pf-home-head);
-    row-gap: 4px;
+    /* The words stand --pf-home-tight under the name and the place, as
+       they stand under the photo on a phone. At 4px "Built in San
+       Francisco, USA" ran straight into jof's first line at 1440. */
+    row-gap: var(--pf-home-tight);
     align-items: start;
   }
 

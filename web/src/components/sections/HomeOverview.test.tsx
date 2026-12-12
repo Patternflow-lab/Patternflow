@@ -173,7 +173,8 @@ describe('HomeOverview', () => {
     expect(body).toMatch(/color: var\(--ink\);/);
     expect(body).toMatch(/font-size: var\(--pf-home-lead\);/);
     expect(css).not.toMatch(/--pf-home-title/);
-    // The display size is the hero's line's alone.
+    // The display size is the hero's line's and the steps' titles'
+    // (HomeLoop.test.tsx), and never a heading's in this file.
     const globals = readFileSync(path.resolve(__dirname, '../../app/globals.css'), 'utf8').replace(
       /\/\*[\s\S]*?\*\//g,
       '',
@@ -670,6 +671,10 @@ describe('HomeOverview', () => {
       /\.post\s*\{[^}]*grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1fr\);[^}]*grid-template-areas: 'photo meta' 'photo text';/,
     );
     expect(wide.body).toMatch(/\.postPhoto\s*\{\s*margin: 0;/);
+    // Beside the photo the words stand --pf-home-tight under the name and
+    // the place, as they stand under the photo on a phone. They were 4px
+    // under it until 12 December 2026.
+    expect(wide.body).toMatch(/\.post\s*\{[^}]*row-gap: var\(--pf-home-tight\);/);
   });
 
   it('starts every step on the column’s left edge, with no name of its own beside it', () => {
@@ -679,7 +684,9 @@ describe('HomeOverview', () => {
     const loop = moduleCss('HomeLoop.module.css');
     expect(loop).not.toMatch(/\.step\b/);
     expect(loop).not.toMatch(/@container/);
-    expect(loop).toMatch(/\.row\s*\{[^}]*grid-template-columns: minmax\(0, 1fr\) 16px;/);
+    // The second column is the arrow's own width, which grows with the
+    // step's title (HomeLoop.test.tsx).
+    expect(loop).toMatch(/\.row\s*\{[^}]*grid-template-columns: minmax\(0, 1fr\) auto;/);
     // The words run under the arrow to the column's edge: held to the first
     // column they stopped 32px short of it on a 390px phone.
     expect(loop).toMatch(/\.body\s*\{[^}]*grid-column: 1 \/ -1;/);

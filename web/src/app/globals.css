@@ -192,9 +192,11 @@
        The hero's line under the wordmark (32px at 1440, 22px on a phone)
        is the biggest of them, since it says what Patternflow is. That size
        is --pf-home-display, worked out from the column (32px at 1440, 22px
-       on a phone). Every section's name was the 13px mono kicker until
-       12 December 2026, ten of them down a 390px phone's 4,194px page, and
-       nothing between the wordmark and the 17px text said anything louder.
+       on a phone). The four steps' titles under the wall (HomeLoop) take
+       it too, in bold: what you can do, at the size of what it is. Every
+       section's name was the 13px mono kicker until 12 December 2026,
+       ten of them down a 390px phone's 4,194px page, and nothing between
+       the wordmark and the 17px text said anything louder.
        The line over the wall and the titles of the maker's three blocks
        are the one size between the wordmark and the hero's line,
        --pf-home-poster. The line over the wall stood at the hero's line's

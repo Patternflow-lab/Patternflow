@@ -56,6 +56,25 @@ describe('HomeLoop', () => {
     expect(body).toMatch(/text-wrap: balance;/);
   });
 
+  it('sets the four steps at the hero line’s size, louder than the questions under them', () => {
+    // Until 12 December 2026 a step's title was --pf-home-lead at 600, the
+    // size and weight of a question, so the way in and the six questions
+    // read as one kind of list.
+    const strip = (file: string) =>
+      readFileSync(path.resolve(__dirname, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const css = strip('HomeLoop.module.css');
+    const title = css.match(/^\.title\s*\{([^}]*)\}/m)![1];
+    expect(title).toMatch(/font-size: var\(--pf-home-display\);/);
+    expect(title).toMatch(/font-weight: 700;/);
+    const question = strip('HomeOverview.module.css').match(/^\.faqQ\s*\{([^}]*)\}/m)![1];
+    expect(question).toMatch(/font-size: var\(--pf-home-lead\);/);
+    // A title stands --pf-home-tight over its words at every width, and the
+    // arrow grows with the title.
+    expect(css.match(/^\.row\s*\{([^}]*)\}/m)![1]).toMatch(/row-gap: var\(--pf-home-tight\);/);
+    expect(css).not.toMatch(/row-gap: \d+px/);
+    expect(css.match(/^\.arrow\s*\{([^}]*)\}/m)![1]).toMatch(/width: calc\(var\(--pf-home-display\) \* 0\.75\);/);
+  });
+
   it('opens the Pattern tab in place, without a page load', () => {
     const seen: string[] = [];
     const onPop = () => seen.push(window.location.pathname);
