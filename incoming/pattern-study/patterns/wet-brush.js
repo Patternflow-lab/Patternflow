@@ -124,6 +124,10 @@ function newState() {
     ntop: 0,
     jr: new Int32Array(NMAX), // each strand's own small error in its root and its tip
     jt: new Int32Array(NMAX),
+    gw: new Int32Array(NMAX), // the gaps between tips as the bath's current left them, 4096ths of an even gap
+    ca: 0, // that current: how hard it crowds and spreads the tips, its waves along the brush and where they start
+    cf: 0,
+    cp: 0,
     root: new Int32Array(NMAX),
     rest: new Int32Array(NMAX),
     sr: new Int32Array(NMAX + 1), // their running sums
@@ -152,13 +156,23 @@ function place(st) {
   // over 58 LEDs, gathering to 20 in a tassel towards Fan -1
   const span = k > 0 ? 14336 - ((11776 * k) >> 12) : 14336;
   const tspan = k < 0 ? 14848 + ((9728 * k) >> 12) : 14848;
+  // the current crowds the tips on one stretch and spreads them on the next
+  let tot = 0;
+  for (let i = 0; i + 1 < n; i++) {
+    const g = 4096 + ((st.ca * sinQ(st.cp + (((i * st.cf) / (n - 1)) | 0))) >> 15);
+    st.gw[i] = g;
+    tot += g;
+  }
+  const sc = (((tspan << 12) / tot) | 0);
+  let cum = 0;
   st.sr[0] = 0;
   st.st[0] = 0;
   for (let i = 0; i < n; i++) {
     const u = 2 * i - (n - 1);
     const r = 8192 + (((u * (span >> 1)) / (n - 1)) | 0) + st.jr[i];
     st.root[i] = r;
-    st.rest[i] = 8192 + (((u * (tspan >> 1)) / (n - 1)) | 0) + st.jt[i];
+    st.rest[i] = 8192 - (tspan >> 1) + ((cum * sc) >> 12) + st.jt[i];
+    if (i + 1 < n) cum += st.gw[i];
     st.sr[i + 1] = st.sr[i] + st.root[i];
     st.st[i + 1] = st.st[i] + st.rest[i];
   }
@@ -254,6 +268,14 @@ function release(st, j) {
   st.used[k] = 0;
 }
 
+// while the tips float the bath's current moves them, and where it leaves them they dry
+function current(st) {
+  st.ca = rndInt(st, 2801);
+  st.cf = 26000 + 2 * rndInt(st, 39501);
+  st.cp = rndInt(st, 65536);
+  for (let i = 0; i < NMAX; i++) st.jt[i] = rndInt(st, 241) - 120;
+}
+
 function init(st) {
   let s = rnd32();
   if (s === 0) s = 0x9e3779b9;
@@ -263,6 +285,7 @@ function init(st) {
     st.jt[i] = rndInt(st, 241) - 120;
   }
   for (let k = 0; k < NODES; k++) st.ph[k] = rndInt(st, 65536);
+  current(st);
   place(st);
   loosen(st);
   st.phase = 0;
@@ -374,6 +397,7 @@ function step(st) {
       st.lev = st.goal;
       st.phase = 2;
       st.timer = 40 + rndInt(st, 50);
+      current(st);
     }
     // a bundle whose zipped length the liquid has covered lets go, the biggest first since they zip lowest
     for (let j = 0; j < st.ntop; j++) {
@@ -393,8 +417,6 @@ function step(st) {
       st.phase = 0;
       st.timer = 330 + rndInt(st, 300);
       st.cm = 224;
-      // the strands never hang twice the same: each one's tip shifts a little while it soaks
-      for (let i = 0; i < st.n; i++) st.jt[i] = rndInt(st, 241) - 120;
     }
   }
 

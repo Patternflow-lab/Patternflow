@@ -74,6 +74,8 @@ static int32_t par[NODES], ka[NODES], kb[NODES], lo[NODES], hi[NODES], lvl[NODES
 static int32_t zz[NODES], zt[NODES], cl[NODES], off[NODES], tip[NODES], vel[NODES], ph[NODES];
 static int32_t top[NMAX], jr[NMAX], jt[NMAX], root[NMAX], rest[NMAX];
 static int32_t sr[NMAX + 1], sumt[NMAX + 1];
+static int32_t gw[NMAX];  // the gaps between tips as the bath's current left them, 4096ths of an even gap
+static int32_t ca = 0, cf = 0, cp = 0;  // that current: how hard it crowds and spreads the tips, its waves along the brush and where they start
 static int32_t stackN[NODES];
 static int32_t ntop = 0, nS = 0, phase = 0, timer = 0, lev = H * 256 + 1024, goal = 0, mg = 0, cm = 240;
 static uint32_t seed = 1;
@@ -163,13 +165,23 @@ static void place() {
   // over 58 LEDs, gathering to 20 in a tassel towards Fan -1
   const int32_t span = k > 0 ? 14336 - ((11776 * k) >> 12) : 14336;
   const int32_t tspan = k < 0 ? 14848 + ((9728 * k) >> 12) : 14848;
+  // the current crowds the tips on one stretch and spreads them on the next
+  int32_t tot = 0;
+  for (int32_t i = 0; i + 1 < n; i++) {
+    const int32_t g = 4096 + ((ca * sinQ(cp + (i * cf) / (n - 1))) >> 15);
+    gw[i] = g;
+    tot += g;
+  }
+  const int32_t sc = (tspan << 12) / tot;
+  int32_t cum = 0;
   sr[0] = 0;
   sumt[0] = 0;
   for (int32_t i = 0; i < n; i++) {
     const int32_t u = 2 * i - (n - 1);
     const int32_t r = 8192 + (u * (span >> 1)) / (n - 1) + jr[i];
     root[i] = r;
-    rest[i] = 8192 + (u * (tspan >> 1)) / (n - 1) + jt[i];
+    rest[i] = 8192 - (tspan >> 1) + ((cum * sc) >> 12) + jt[i];
+    if (i + 1 < n) cum += gw[i];
     sr[i + 1] = sr[i] + root[i];
     sumt[i + 1] = sumt[i] + rest[i];
   }
@@ -265,6 +277,14 @@ static void release(int j) {
   used[k] = 0;
 }
 
+// while the tips float the bath's current moves them, and where it leaves them they dry
+static void current() {
+  ca = rndInt(2801);
+  cf = 26000 + 2 * rndInt(39501);
+  cp = rndInt(65536);
+  for (int i = 0; i < NMAX; i++) jt[i] = rndInt(241) - 120;
+}
+
 static void initWorld() {
   uint32_t s = rnd32();
   if (s == 0) s = 0x9e3779b9u;
@@ -274,6 +294,7 @@ static void initWorld() {
     jt[i] = rndInt(241) - 120;
   }
   for (int k = 0; k < NODES; k++) ph[k] = rndInt(65536);
+  current();
   place();
   loosen();
   phase = 0;
@@ -384,6 +405,7 @@ static void step() {
       lev = goal;
       phase = 2;
       timer = 40 + rndInt(50);
+      current();
     }
     // a bundle whose zipped length the liquid has covered lets go, the biggest first since they zip lowest
     for (int j = 0; j < ntop; j++) {
@@ -403,8 +425,6 @@ static void step() {
       phase = 0;
       timer = 330 + rndInt(300);
       cm = 224;
-      // the strands never hang twice the same: each one's tip shifts a little while it soaks
-      for (int i = 0; i < nS; i++) jt[i] = rndInt(241) - 120;
     }
   }
 
