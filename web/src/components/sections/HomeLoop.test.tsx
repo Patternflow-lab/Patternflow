@@ -34,7 +34,7 @@ describe('HomeLoop', () => {
     expect(rows.map((a) => a.textContent)).toEqual([
       'Build oneThe guide shows every step on a 3D Patternflow you can turn. Parts cost about $100–\u2060200.',
       'Try it in your browserTurn the four knobs on a virtual Patternflow, with no account and no install.',
-      'Make a patternPattern Lab helps you make one with AI, so you do not need to write code.',
+      'Make a patternPattern Lab helps you make one with\u00a0AI, so you do not need to write code.',
       'Share it on CommunityA pattern is a small file, and it runs on any Patternflow in the world.',
     ]);
   });
