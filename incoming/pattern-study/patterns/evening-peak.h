@@ -857,7 +857,7 @@ void update(float dt, const InputFrame& input) {
       fl[i] = -1;
       exl[i] = 0;
     }
-    nextF = t + 9000u + (hashv(2u, 7u, seedv) % 7000u);
+    nextF = t + 4000u + (hashv(2u, 7u, seedv) % 4000u);
   } else {
     par = par == 2 ? 0 : par + 1;
     k1s += ((t1 - k1s) * ms) / 300;
@@ -899,7 +899,7 @@ void update(float dt, const InputFrame& input) {
   const int cs = cos16(spin);
   const int ss = sin16(spin);
   const int g = 256;  // the demand at the peak, Q8 of a substation's base load
-  const int mg = 302; // the limit before a substation's own margin
+  const int mg = 280; // the limit before a substation's own margin
   so = (k1s * 140) >> 12;  // the storms thicken the cloud
   bool changed = false;
   for (int i = 0; i < nN; i++) {
@@ -917,14 +917,14 @@ void update(float dt, const InputFrame& input) {
     if (s == 0) {
       ag[i] = ag[i] + ms > 60000 ? 60000 : ag[i] + ms;
       nb[i] = 256;
-      exl[i] -= (exl[i] * ms) >> 14;
+      exl[i] -= (exl[i] * ms) >> 15;
       const int ld = ((NPOP[i] * PK[nh[i] >> 8] * g) >> 16) + (exl[i] >> 8);
       const int cap = (NPOP[i] * (mg + NMG[i])) >> 8;
       const int u = (ld * 256) / cap;
       sgv[i] = u > 170 ? ((u - 170) * 2 > 200 ? 200 : (u - 170) * 2) : 0;
       if (u > 256) ht[i] += (u - 256) * ms;
       else ht[i] -= (ht[i] * ms) >> 12;
-      if (ht[i] > 300000) {
+      if (ht[i] > 120000) {
         ns[i] = 1;
         tm[i] = 120 + (int32_t)(hashv((uint32_t)i, t, seedv + 1u) % 300u);
         ht[i] = 0;
@@ -980,7 +980,7 @@ void update(float dt, const InputFrame& input) {
   if (changed) island(t);
   // a fault: now and then a line goes down under a substation in the evening, more often the harder the grid is run
   if ((int32_t)(t - nextF) >= 0) {
-    const int M = k1s >= 0 ? 38000 - k1s * 6 : 38000 - k1s * 13;
+    const int M = k1s >= 0 ? 20000 - ((k1s * 5) >> 1) : 20000 - k1s * 7;  // storms bring the lines down
     int hit = -1;
     for (int k = 0; k < 16 && hit < 0; k++) {
       const int i = (int)(rnd() % (uint32_t)nN);

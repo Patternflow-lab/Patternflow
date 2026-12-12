@@ -818,7 +818,7 @@ export function update(dt, input, params) {
       st.fl[i] = -1;
       st.ex[i] = 0;
     }
-    st.nextF = (t + 9000 + (hash(2, 7, st.seed) % 7000)) | 0;
+    st.nextF = (t + 4000 + (hash(2, 7, st.seed) % 4000)) | 0;
   } else {
     st.par = st.par === 2 ? 0 : st.par + 1;
     st.k1s += ((t1 - st.k1s) * ms / 300) | 0;
@@ -862,7 +862,7 @@ export function update(dt, input, params) {
   const cs = cos16(spin);
   const ss = sin16(spin);
   const g = 256; // the demand at the peak, Q8 of a substation's base load
-  const mg = 302; // the limit before a substation's own margin
+  const mg = 280; // the limit before a substation's own margin
   st.so = (st.k1s * 140) >> 12; // the storms thicken the cloud, in steps of the cover's noise
   let changed = false;
   for (let i = 0; i < nN; i++) {
@@ -880,7 +880,7 @@ export function update(dt, input, params) {
     if (s === 0) {
       st.ag[i] = st.ag[i] + ms > 60000 ? 60000 : st.ag[i] + ms;
       st.nb[i] = 256;
-      st.ex[i] -= (st.ex[i] * ms) >> 14;
+      st.ex[i] -= (st.ex[i] * ms) >> 15;
       const ld = ((NPOP[i] * PK[st.nh[i] >> 8] * g) >> 16) + (st.ex[i] >> 8);
       const cap = (NPOP[i] * (mg + NMG[i])) >> 8;
       const u = ((ld * 256) / cap) | 0;
@@ -888,7 +888,7 @@ export function update(dt, input, params) {
       st.sg[i] = sg;
       if (u > 256) st.ht[i] += (u - 256) * ms;
       else st.ht[i] -= (st.ht[i] * ms) >> 12;
-      if (st.ht[i] > 300000) {
+      if (st.ht[i] > 120000) {
         st.ns[i] = 1;
         st.tm[i] = 120 + (hash(i, t, st.seed + 1) % 300);
         st.ht[i] = 0;
@@ -943,7 +943,7 @@ export function update(dt, input, params) {
   if (changed) island(st, t);
   // a fault: now and then a line goes down under a substation in the evening, more often the harder the grid is run
   if (((t - st.nextF) | 0) >= 0) {
-    const M = st.k1s >= 0 ? 38000 - st.k1s * 6 : 38000 - st.k1s * 13; // storms bring the lines down
+    const M = st.k1s >= 0 ? 20000 - ((st.k1s * 5) >> 1) : 20000 - st.k1s * 7; // storms bring the lines down
     let hit = -1;
     for (let k = 0; k < 16 && hit < 0; k++) {
       const i = rnd() % nN;
