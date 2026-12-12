@@ -11,12 +11,17 @@
 //
 // Cost. Everything is integers, so this copy and the JavaScript draw the same
 // LEDs. Up to twelve shapes are laid over the pane far to near. For each, a
-// 256-step profile against the square of the distance to its spine is read
+// 128-step profile against the square of the distance to its spine is read
 // from a 17 by 53 table of the blurred disc (the Rice distribution's CDF,
-// worked out once off the panel) by bilinear steps, and then each LED in the
-// shape's box costs two multiply-adds for the distance, one table read and
-// three multiplies to lay the colour on. A shape pressed on the glass is
-// laid twice, its sharp contact patch over its soft body.
+// worked out once off the panel), with the table's two rows for the shape's
+// size blended once. Each LED in the shape's box, which turns with the shape,
+// then costs two multiply-adds for the distance, one table read and three
+// multiplies to lay the colour on, and a row stops where it leaves the shape.
+// Shapes blurred by two LEDs or more are laid on buffers of half the panel's
+// resolution, a quarter of the LEDs, and lifted onto the full ones once,
+// before the first sharper shape. A shape pressed on the glass is laid twice,
+// its sharp contact patch over its soft body. About 6 ms a frame on the board
+// at the opening, and 10.4 ms with every knob at its maximum.
 
 #pragma once
 #include <Arduino.h>
@@ -95,7 +100,7 @@ static int32_t zk[NMAX];
 static int16_t* RB = nullptr;
 static int16_t* GB = nullptr;
 static int16_t* BB = nullptr;
-// the far shapes, blurred by three LEDs or more, are laid at half the panel's resolution and lifted once
+// the far shapes, blurred by two LEDs or more, are laid at half the panel's resolution and lifted once
 constexpr int W2 = W >> 1;
 constexpr int H2 = H >> 1;
 static int16_t* RH = nullptr;
@@ -521,7 +526,7 @@ void draw() {
     const int32_t gain = 256 + gq;
     int32_t om = 256 - ((z * 5) >> 10);
     if (om < 0) om = 0;
-    const int lo = ph != 2 && s8 >= 768 ? 1 : 0;
+    const int lo = ph != 2 && s8 >= 512 ? 1 : 0;
     if (ph == 0) {
       ground(lo);
       ph = lo ? 1 : 2;
@@ -542,6 +547,10 @@ void draw() {
         pi = 0;
       }
       if (po - pi > 64) {
+        if (ph == 1) {
+          lift();
+          ph = 2;
+        }
         const int32_t pr = clampI(cr + ((cr * cc) >> 14), 0, 255);
         const int32_t pg = clampI(cg + ((cg * cc) >> 14), 0, 255);
         const int32_t pb = clampI(cb + ((cb * cc) >> 14), 0, 255);

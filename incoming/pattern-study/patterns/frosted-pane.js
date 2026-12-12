@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Frosted Pane
 // Family:  glass
-// Idea:    Coloured shapes drift through the depth behind a pane of frosted glass, each blurred by as much as it stands back from the pane, so the far ones melt into soft glows that run together, the near ones firm up into edges, and one that comes forward and presses flat against the glass is the only thing seen sharp, its contact patch a little brighter and rimmed, until it lets go and sinks back into the haze.
+// Idea:    Coloured shapes drift through the depth behind a pane of frosted glass, each blurred and milked over by as much as it stands back from the pane, so the far ones melt into soft glows that run together and the near ones firm up into edges, and one that comes forward and presses on the glass shows the only sharp edge on the panel, a flat patch a little brighter than the soft body round it, until it lets go and sinks back into the haze.
 // Author:  patternflow-lab
 // Date:    2026-12-12
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -12,7 +12,7 @@
 // @knobs Frost=-1..1, Crowd=0..4, Lean=-1..1, Form=-1..1
 //
 // Knob 1: Frost. How fast the blur grows with distance from the pane: clear glass at -1, where every shape is sharp and depth shows only in size and overlap, a blur of seven LEDs at the back at 0, and sixteen at 1, where only what touches the glass has an edge.
-// Knob 2: Crowd. How many shapes stand behind the glass, three at 0, seven or eight at 2 and twelve at 4, each new one fading in.
+// Knob 2: Crowd. How many shapes stand behind the glass, three at 0, seven or eight at 2 and twelve at 4. A shape the knob has only part let in waits far back in the haze and comes forward as it is let in.
 // Knob 3: Lean. Where the shapes keep in depth: far back at -1, a haze of overlapping glows that seldom comes forward, spread through the depth at 0, and crowding the pane at 1, where they press on it often.
 // Knob 4: Form. What the shapes are: round discs at -1, discs, bars and hoops at 0, and long bars and hollow hoops at 1, each shape stretching or opening on its own as the knob turns.
 
@@ -308,7 +308,7 @@ for (let k = 0; k < 128; k++) SQK[k] = isqrt((2 * k + 1) * 65536);
 const RB = new Int16Array(W * H);
 const GB = new Int16Array(W * H);
 const BB = new Int16Array(W * H);
-// the far shapes, blurred by three LEDs or more, are laid at half the panel's resolution and lifted once
+// the far shapes, blurred by two LEDs or more, are laid at half the panel's resolution and lifted once
 const W2 = W >> 1;
 const H2 = H >> 1;
 const RH = new Int16Array(W2 * H2);
@@ -527,7 +527,7 @@ export function draw(display, params) {
     // a far shape is light seen through the frost and adds to what is behind it; a near one covers it
     let om = 256 - ((z * 5) >> 10);
     if (om < 0) om = 0;
-    const lo = ph !== 2 && s8 >= 768 ? 1 : 0;
+    const lo = ph !== 2 && s8 >= 512 ? 1 : 0;
     if (ph === 0) {
       ground(st, lo);
       ph = lo ? 1 : 2;
@@ -550,6 +550,10 @@ export function draw(display, params) {
         pi = 0;
       }
       if (po - pi > 64) {
+        if (ph === 1) {
+          lift();
+          ph = 2;
+        }
         let pr = cr + ((cr * cc) >> 14);
         let pg = cg + ((cg * cc) >> 14);
         let pb = cb + ((cb * cc) >> 14);
