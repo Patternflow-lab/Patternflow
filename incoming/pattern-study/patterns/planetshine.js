@@ -27,7 +27,7 @@ const YMS = 83000; // the year, ms
 const MA = 2700; // the ocean world's share of the mass, Q12
 const MB = 1396; // the desert world's share, denser rock on a smaller ball
 const RBQ = 192; // the desert world's radius, Q8 of the ocean world's
-const FIT = 62; // LEDs from the barycentre to the far edge of the farther world, at the widest of its swing
+const FIT = 56; // LEDs from the middle of the pair to either far edge, at the widest of its swing
 const LC16 = 6400; // the probe's distance, 1/16 LED
 const PEN = 22; // width of a shadow's edge, 1/16 LED
 const SPIN = 71000; // the ocean world's day, ms
@@ -430,7 +430,7 @@ export function update(dt, input, params) {
     st.k4s += ((t4 - st.k4s) * ms / 300) | 0;
   }
   for (let i = 0; i < 5; i++) st.wq[i] = (st.wq[i] + ms * ((67108864 / WP[i]) | 0)) & 67108863;
-  // the frame turned up to 31 degrees, the pair 5 LEDs left or right and 7 up or down, the orbit opened 4 to 24 degrees
+  // the frame turned up to 31 degrees and the orbit opened 4 to 24 degrees
   st.ro = (sin16(st.wq[0] >> 10) * 4000 + sin16(st.wq[1] >> 10) * 1640) >> 14;
   st.al = 2500 + ((sin16(st.wq[4] >> 10) * 1800) >> 14);
   for (let l = 0; l < 2; l++) {
@@ -473,7 +473,7 @@ export function update(dt, input, params) {
     // the pair wanders farther across the panel when it is lined up toward the probe and takes less room
     const room = (sp * sp) >> 14;
     st.cx = (sin16(st.wq[3] >> 10) * (80 + ((room * 96) >> 14))) >> 14;
-    st.cy = (sin16(st.wq[2] >> 10) * (112 + ((room * 320) >> 14))) >> 14;
+    st.cy = (sin16(st.wq[2] >> 10) * (112 + ((room * 448) >> 14))) >> 14;
   }
   const DD = st.DD;
   for (let i = 0; i < 3; i++) DD[i] = (cp * U1[i] + sp * U2[i]) >> 14;
@@ -537,18 +537,20 @@ export function update(dt, input, params) {
     }
   }
 
-  // the two worlds in 3-D about their barycentre, 1/16 LED, fitted so the farther one's swing stays on the panel
-  const s16 = (FIT * 16 * 256 / (((MA * dq) >> 12) + RBQ)) | 0;
+  // the two worlds in 3-D, 1/16 LED, about the middle of the pair's span so that it sits centred and fits the panel
+  const s16 = (FIT * 16 * 512 / (dq + RBQ + 256)) | 0;
+  const br16 = (s16 * RBQ) >> 8;
   const offA = (((MB * dq) >> 12) * s16) >> 8;
   const offB = (((MA * dq) >> 12) * s16) >> 8;
+  const mid = (offB + br16 - offA - s16) >> 1;
   const A3 = st.A3;
   const B3 = st.B3;
   for (let i = 0; i < 3; i++) {
-    A3[i] = -((offA * DD[i]) >> 14);
-    B3[i] = (offB * DD[i]) >> 14;
+    A3[i] = -(((offA + mid) * DD[i]) >> 14);
+    B3[i] = ((offB - mid) * DD[i]) >> 14;
   }
   st.ar16 = s16;
-  st.br16 = (s16 * RBQ) >> 8;
+  st.br16 = br16;
   {
     const pf = ((LC16 << 8) / (LC16 - A3[2])) | 0;
     st.axs = 512 + st.cx + ((A3[0] * pf) >> 8);

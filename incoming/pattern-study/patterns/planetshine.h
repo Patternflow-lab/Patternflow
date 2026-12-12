@@ -53,7 +53,7 @@ constexpr int YMS = 83000;      // the year, ms
 constexpr int MA = 2700;        // the ocean world's share of the mass, Q12
 constexpr int MB = 1396;        // the desert world's share
 constexpr int RBQ = 192;        // the desert world's radius, Q8 of the ocean world's
-constexpr int FIT = 62;         // LEDs from the barycentre to the far edge of the farther world
+constexpr int FIT = 56;         // LEDs from the middle of the pair to either far edge
 constexpr int LC16 = 6400;      // the probe's distance, 1/16 LED
 constexpr int PEN = 22;         // width of a shadow's edge, 1/16 LED
 constexpr int SPIN = 71000;     // the ocean world's day, ms
@@ -492,7 +492,7 @@ void update(float dt, const InputFrame& input) {
   {
     const int room = (sp * sp) >> 14;
     cx = (sin16(wq[3] >> 10) * (80 + ((room * 96) >> 14))) >> 14;
-    cy = (sin16(wq[2] >> 10) * (112 + ((room * 320) >> 14))) >> 14;
+    cy = (sin16(wq[2] >> 10) * (112 + ((room * 448) >> 14))) >> 14;
   }
   for (int i = 0; i < 3; i++) DD[i] = (cp * U1[i] + sp * U2[i]) >> 14;
   {
@@ -548,15 +548,17 @@ void update(float dt, const InputFrame& input) {
   }
 
   // the two worlds in 3-D about their barycentre
-  const int s16 = (FIT * 16 * 256) / (((MA * dq) >> 12) + RBQ);
+  const int s16 = (FIT * 16 * 512) / (dq + RBQ + 256);
+  const int b16 = (s16 * RBQ) >> 8;
   const int offA = (((MB * dq) >> 12) * s16) >> 8;
   const int offB = (((MA * dq) >> 12) * s16) >> 8;
+  const int mid = (offB + b16 - offA - s16) >> 1;
   for (int i = 0; i < 3; i++) {
-    A3[i] = -((offA * DD[i]) >> 14);
-    B3[i] = (offB * DD[i]) >> 14;
+    A3[i] = -(((offA + mid) * DD[i]) >> 14);
+    B3[i] = ((offB - mid) * DD[i]) >> 14;
   }
   ar16 = s16;
-  br16 = (s16 * RBQ) >> 8;
+  br16 = b16;
   {
     const int pf = (LC16 << 8) / (LC16 - A3[2]);
     axs = 512 + cx + ((A3[0] * pf) >> 8);
