@@ -183,14 +183,15 @@ function step(st) {
   placeNests(st);
   for (let n = 0; n < 4; n++) st.pulse[n] = (st.pulse[n] * 241) >> 8;
 
-  // now and then a gust carries everyone who is out for a second and a half, and nobody counts it
+  // now and then a gust carries everyone who is out 21 LEDs up or down the panel, where there is room,
+  // over a second and a half, and nobody counts it
   if (st.gt > 0) st.gt--;
   else if (--st.gust <= 0) {
     st.gust = 1500 + rndInt(st, 1800);
     st.gt = 45;
-    const ga = rndInt(st, 65536);
-    st.gx = (cosQ(ga) * 160) >> 15;
-    st.gy = (sinQ(ga) * 160) >> 15;
+    const ga = (rndInt(st, 2) === 0 ? 16384 : 49152) + rndInt(st, 10923) - 5461;
+    st.gx = (cosQ(ga) * 120) >> 15;
+    st.gy = (sinQ(ga) * 120) >> 15;
   }
 
   const veer = (st.k1 * VMAX) >> 12;

@@ -199,14 +199,16 @@ static void step() {
   placeNests();
   for (int n = 0; n < 4; n++) pulse[n] = (pulse[n] * 241) >> 8;
 
-  // now and then a gust carries everyone who is out for a second and a half, and nobody counts it
+  // now and then a gust carries everyone who is out 21 LEDs up or down the panel, where there is room,
+  // over a second and a half, and nobody counts it
   if (gt > 0) gt--;
   else if (--gust <= 0) {
     gust = 1500 + rndInt(1800);
     gt = 45;
-    const int32_t ga = rndInt(65536);
-    gx = (cosQ(ga) * 160) >> 15;
-    gy = (sinQ(ga) * 160) >> 15;
+    int32_t ga = rndInt(2) == 0 ? 16384 : 49152;
+    ga += rndInt(10923) - 5461;
+    gx = (cosQ(ga) * 120) >> 15;
+    gy = (sinQ(ga) * 120) >> 15;
   }
 
   const int32_t veer = (k1V * VMAX) >> 12;
