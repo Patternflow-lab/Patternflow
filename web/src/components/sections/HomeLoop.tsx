@@ -10,7 +10,9 @@ import styles from './HomeLoop.module.css';
 // The four things someone can do next, in the order the manifesto's pipeline
 // runs (docs/manifesto.md §10): build one, try it, make a pattern, share it,
 // and the pattern plays on every Patternflow in the world. It stands under the
-// three blocks of prose, whose last word is the ecosystem these steps make.
+// three blocks of prose, whose last word is the ecosystem these steps make,
+// and its name is said at their titles' size. It is the way in, and in the
+// kickers' 13px mono it was as quiet as the press logos' name.
 // Each row is one link, so the whole row is a finger's target on a phone.
 
 interface Step {
@@ -93,9 +95,7 @@ function Row({ item }: { item: Step }) {
 export default function HomeLoop() {
   return (
     <section className={`${home.section} ${home.listSection}`} aria-label="Start where you are">
-      <div className={home.sectionHead}>
-        <h2 className={home.kicker}>Start where you are</h2>
-      </div>
+      <h2 className={`${home.display} ${home.displayHead}`}>Start where you are</h2>
       <ul className={styles.list}>
         {STEPS.map((item) => (
           <li key={item.step} className={styles.item}>

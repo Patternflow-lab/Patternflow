@@ -73,7 +73,7 @@ describe('HomeOverview', () => {
     expect(within(about).queryAllByRole('link')).toHaveLength(0);
   });
 
-  it('says the line over the wall and the three titles out loud, and the other names in mono', () => {
+  it('says the line over the wall, the three titles and the steps’ name out loud, and the rest in mono', () => {
     // 12 December 2026: every section's name and the three titles were the
     // 13px mono kicker, and nothing between the wordmark and the 17px text
     // said anything louder. Before that the titles were a 20 to 24px bold
@@ -81,11 +81,12 @@ describe('HomeOverview', () => {
     render(<HomeOverview />);
     const titles = within(section('About Patternflow')).getAllByRole('heading', { level: 2 });
     const wall = within(section('Community builds')).getByRole('heading', { level: 2 });
-    for (const h of [wall, ...titles]) {
+    const steps = within(section('Start where you are')).getByRole('heading', { level: 2 });
+    for (const h of [wall, ...titles, steps]) {
       expect(h.classList.contains('display')).toBe(true);
       expect(h.classList.contains('kicker')).toBe(false);
     }
-    for (const region of ['Start where you are', 'From builders', 'Questions', 'In the Press']) {
+    for (const region of ['From builders', 'Questions', 'In the Press']) {
       const name = within(section(region)).getByRole('heading', { level: 2 });
       expect(name.classList.contains('kicker')).toBe(true);
     }
