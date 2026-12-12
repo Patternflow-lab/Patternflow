@@ -158,16 +158,18 @@ void setup() {
 // strands sit along the bar and their tips below, for this Fan
 static void place() {
   const int32_t n = nS;
-  const int32_t f = (k3V + 4096) >> 1;
-  const int32_t span = 14336 - ((11776 * f) >> 12);  // the roots spread 56 LEDs on a comb and 10 in a ferrule
+  const int32_t k = k3V;
+  // the roots spread 56 LEDs along the bar, closing to 10 in a ferrule towards Fan 1; the tips hang
+  // over 58 LEDs, gathering to 20 in a tassel towards Fan -1
+  const int32_t span = k > 0 ? 14336 - ((11776 * k) >> 12) : 14336;
+  const int32_t tspan = k < 0 ? 14848 + ((9728 * k) >> 12) : 14848;
   sr[0] = 0;
   sumt[0] = 0;
   for (int32_t i = 0; i < n; i++) {
     const int32_t u = 2 * i - (n - 1);
     const int32_t r = 8192 + (u * (span >> 1)) / (n - 1) + jr[i];
-    const int32_t sp = 8192 + (u * 7424) / (n - 1) + jt[i];
     root[i] = r;
-    rest[i] = r + (((sp - r) * f) >> 12);
+    rest[i] = 8192 + (u * (tspan >> 1)) / (n - 1) + jt[i];
     sr[i + 1] = sr[i] + root[i];
     sumt[i + 1] = sumt[i] + rest[i];
   }

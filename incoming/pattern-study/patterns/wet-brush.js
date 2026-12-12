@@ -13,7 +13,7 @@
 //
 // Knob 1: Stiffness. How far the liquid can pull a strand sideways against its own spring: at -1 soft hair that dries into a few thick locks, at 0 bundles of four or so, at 1 stiff bristles that barely pair. Turning it up splits locks that are too wide to hold; turning it down lets them gather.
 // Knob 2: Strands. How many strands hang from the bar, from 8 at 0 through 22 at 2 to 36 at 4.
-// Knob 3: Fan. How the roots sit: at -1 a comb, roots spread across the bar and every strand hanging straight down; at 1 a round brush, roots gathered in a short ferrule and the strands fanning out to tips across the panel.
+// Knob 3: Fan. How the strands hang: at 0 a comb, roots spread along the whole bar and every strand straight down; towards -1 a tassel, the tips drawn in to a third of the width so the strands lean together; towards 1 a round brush, the roots gathered in a short ferrule and the strands fanning out to tips across the panel.
 // Knob 4: Twist. How far each bundle is twisted where it is zipped: at 0 its strands lie side by side in a flat ribbon of colours, towards 1 they wind round each other, each level the other way, like the plies of a rope.
 
 const W = 64;
@@ -147,16 +147,18 @@ function newState() {
 // strands sit along the bar and their tips below, for this Fan
 function place(st) {
   const n = st.n;
-  const f = (st.k3 + 4096) >> 1;
-  const span = 14336 - ((11776 * f) >> 12); // the roots spread 56 LEDs on a comb and 10 in a ferrule
+  const k = st.k3;
+  // the roots spread 56 LEDs along the bar, closing to 10 in a ferrule towards Fan 1; the tips hang
+  // over 58 LEDs, gathering to 20 in a tassel towards Fan -1
+  const span = k > 0 ? 14336 - ((11776 * k) >> 12) : 14336;
+  const tspan = k < 0 ? 14848 + ((9728 * k) >> 12) : 14848;
   st.sr[0] = 0;
   st.st[0] = 0;
   for (let i = 0; i < n; i++) {
     const u = 2 * i - (n - 1);
     const r = 8192 + (((u * (span >> 1)) / (n - 1)) | 0) + st.jr[i];
-    const sp = 8192 + (((u * 7424) / (n - 1)) | 0) + st.jt[i];
     st.root[i] = r;
-    st.rest[i] = r + (((sp - r) * f) >> 12);
+    st.rest[i] = 8192 + (((u * (tspan >> 1)) / (n - 1)) | 0) + st.jt[i];
     st.sr[i + 1] = st.sr[i] + st.root[i];
     st.st[i + 1] = st.st[i] + st.rest[i];
   }
