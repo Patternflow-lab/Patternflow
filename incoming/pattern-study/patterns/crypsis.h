@@ -15,11 +15,13 @@
 // moves a fraction of an LED a second, so a frame redraws a quarter of it,
 // every fourth row, and keeps the rest from the frames before. For each of
 // those LEDs it finds the nearest two of eight lamps from per-column and
-// per-row squared distances, takes one square root from a 1024-entry table,
-// and a second only within three LEDs of a lead line. The patches are stamped
+// per-row squared distances and takes one square root from a 1024-entry
+// table; the lead's shadow is a multiply by a per-frame table of the lamps'
+// distances. While a lamp swings to a new colour, its pane's LEDs are
+// recoloured every frame from the light kept for them. The patches are stamped
 // from four baked outlines, each only over the box it covers. The bird's
 // choice reads the glass at seven spots on each patch, a few times a second.
-// The seven LED-sized buffers come from PFMem. No libm call runs after
+// The eight LED-sized buffers come from PFMem. No libm call runs after
 // setup(), and nothing is allocated after it.
 
 #pragma once
@@ -115,6 +117,7 @@ static uint8_t* LB = nullptr;
 static uint8_t* RB = nullptr;
 static uint8_t* GB = nullptr;
 static uint8_t* BB = nullptr;
+static uint8_t* PI = nullptr;  // the lamp whose pane each LED is in
 static uint32_t fc = 0;     // frames drawn
 static bool full = false;   // the glass has been drawn whole once
 static int32_t exV = 256 << 8;  // the exposure, Q16
@@ -424,7 +427,7 @@ static void step(int32_t us) {
 }
 
 void setup() {
-  if (!QR) QR = (uint8_t*)PFMem::alloc((size_t)NPX * 7);
+  if (!QR) QR = (uint8_t*)PFMem::alloc((size_t)NPX * 8);
   if (QR) {
     QG = QR + NPX;
     QB = QG + NPX;
@@ -432,6 +435,7 @@ void setup() {
     RB = LB + NPX;
     GB = RB + NPX;
     BB = GB + NPX;
+    PI = BB + NPX;
   }
   {
     // sine in Q14 from a Taylor series in Q24 integers, the same steps as the JavaScript
@@ -571,11 +575,28 @@ static void glassRows(int y0, int ys) {
       if (ge > 255) ge = 255;
       const int p = y * W + x;
       LB[p] = (uint8_t)ge;
+      PI[p] = (uint8_t)i1;
       QR[p] = (uint8_t)((CR[i1] * ge) >> 8);
       QG[p] = (uint8_t)((CG[i1] * ge) >> 8);
       QB[p] = (uint8_t)((CB[i1] * ge) >> 8);
     }
     ROWS[y] = rs;
+  }
+}
+
+// a pane in a swing turns faster than the quarter redraw keeps up with, and its rows would stripe,
+// so its LEDs take the lamp's new colour every frame under the light they already have
+static void swingPanes() {
+  for (int i = 0; i < L; i++) {
+    if (jr[i] == 0) continue;
+    const int32_t r = CR[i], g = CG[i], b = CB[i];
+    for (int p = 0; p < NPX; p++) {
+      if (PI[p] != i) continue;
+      const int32_t ge = LB[p];
+      QR[p] = (uint8_t)((r * ge) >> 8);
+      QG[p] = (uint8_t)((g * ge) >> 8);
+      QB[p] = (uint8_t)((b * ge) >> 8);
+    }
   }
 }
 
@@ -619,6 +640,7 @@ void draw() {
   } else {
     glassRows((int)(fc & 3), 4);
     expose(false);
+    swingPanes();
   }
   fc++;
   memcpy(RB, QR, NPX);

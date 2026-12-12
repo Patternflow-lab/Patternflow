@@ -169,6 +169,7 @@ const QR = new Uint8Array(NPX);
 const QG = new Uint8Array(NPX);
 const QB = new Uint8Array(NPX);
 const LB = new Uint8Array(NPX);
+const PI = new Uint8Array(NPX); // the lamp whose pane each LED is in
 // the frame
 const RB = new Uint8Array(NPX);
 const GB = new Uint8Array(NPX);
@@ -547,11 +548,30 @@ function glassRows(st, y0, ys) {
       if (ge > 255) ge = 255;
       const p = y * W + x;
       LB[p] = ge;
+      PI[p] = i1;
       QR[p] = (CR[i1] * ge) >> 8;
       QG[p] = (CG[i1] * ge) >> 8;
       QB[p] = (CB[i1] * ge) >> 8;
     }
     ROWS[y] = rs;
+  }
+}
+
+// a pane in a swing turns faster than the quarter redraw keeps up with, and its rows would stripe,
+// so its LEDs take the lamp's new colour every frame under the light they already have
+function swingPanes(st) {
+  for (let i = 0; i < L; i++) {
+    if (st.jr[i] === 0) continue;
+    const r = CR[i];
+    const g = CG[i];
+    const b = CB[i];
+    for (let p = 0; p < NPX; p++) {
+      if (PI[p] !== i) continue;
+      const ge = LB[p];
+      QR[p] = (r * ge) >> 8;
+      QG[p] = (g * ge) >> 8;
+      QB[p] = (b * ge) >> 8;
+    }
   }
 }
 
@@ -588,6 +608,7 @@ export function draw(display, params) {
   } else {
     glassRows(st, st.fc & 3, 4);
     expose(st, false);
+    swingPanes(st);
   }
   st.fc++;
   RB.set(QR);
