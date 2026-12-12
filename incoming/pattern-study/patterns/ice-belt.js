@@ -186,8 +186,9 @@ function vnoise(px, py, pz, fq, seed) {
   return y0 + (((y1 - y0) * fz) >> 14);
 }
 
-// two textures round the planet, 128 by 64: the height of the land, and a finer grain that breaks the ice edge into floes
-const TEX = new Uint8Array(TW * TH * 2);
+// three textures round the planet, 128 by 64, four bytes a texel: the height of the land, a finer grain that breaks the
+// ice edge into floes, and ridges of a third noise where the pack ice splits into leads
+const TEX = new Uint8Array(TW * TH * 4);
 function buildTex(seed) {
   for (let r = 0; r < TH; r++) {
     const la = (((r * 2 + 1) * 32768) / (TH * 2) | 0) - 16384; // latitude, 1/65536 turn
@@ -201,11 +202,14 @@ function buildTex(seed) {
       let n = vnoise(px, py, pz, 2, seed) * 128 + vnoise(px, py, pz, 4, seed + 1) * 72 + vnoise(px, py, pz, 8, seed + 2) * 38 + vnoise(px, py, pz, 16, seed + 3) * 18;
       n >>= 8;
       n = 128 + (((n - 128) * 400) >> 8);
-      TEX[(r * TW + c) * 2] = n < 0 ? 0 : n > 255 ? 255 : n;
+      TEX[(r * TW + c) * 4] = n < 0 ? 0 : n > 255 ? 255 : n;
       let g = vnoise(px, py, pz, 7, seed + 5) * 120 + vnoise(px, py, pz, 13, seed + 6) * 86 + vnoise(px, py, pz, 21, seed + 7) * 50;
       g >>= 8;
       g = 128 + (((g - 128) * 420) >> 8);
-      TEX[(r * TW + c) * 2 + 1] = g < 0 ? 0 : g > 255 ? 255 : g;
+      TEX[(r * TW + c) * 4 + 1] = g < 0 ? 0 : g > 255 ? 255 : g;
+      let d = (vnoise(px, py, pz, 3, seed + 9) * 160 + vnoise(px, py, pz, 6, seed + 10) * 96) >> 8;
+      d = 255 - (d > 128 ? d - 128 : 128 - d) * 3;
+      TEX[(r * TW + c) * 4 + 2] = d < 0 ? 0 : d;
     }
   }
 }
@@ -241,7 +245,8 @@ const BQ = 34; // its rise per degree: 2.1 W/m2/K
 const DK = 300; // heat carried between bands
 const KCL = 23406; // the land's quick response, a heat capacity of 0.7 W yr/m2/K
 const GQ = 80; // heat between land and sea, 5 W/m2/K
-const KCA = [10240, 5851, 3413, 1928, 1092]; // the sea's response at Depth -1, -0.5, 0, 0.5, 1
+const LK = 960; // heat between neighbouring bands of land, 60 W/m2/K, so the snow line is not a step
+const KCA = [27306, 12603, 5461, 2340, 1024]; // the sea's response at Depth -1, -0.5, 0, 0.5, 1
 
 function coalbSea(t8) {
   if (t8 >= 0) return 174;
@@ -268,9 +273,10 @@ function newState() {
     TL: new Int32Array(NB), // land temperature, Q16 degrees
     Qn: new Int32Array(NB),
     FI: new Int32Array(NB + 1),
+    FL: new Int32Array(NB + 1),
     To8: new Int32Array(NB + 1),
     TL8: new Int32Array(NB + 1),
-    eps: 12743, sQ4: 21839, kc: 1672, alpha: 12743,
+    eps: 12743, sQ4: 21839, kc: 1672, alpha: 12743, ldq: 210, sea: 176,
     nextEp: 0, ep: 0, epT: 0,
     fe: 0, fr: 0, fz: 464, fy: 1024, fa: 0,
     te: 0, tr2: 0, tz: 464, ty: 1024, ta: 0,
@@ -285,7 +291,7 @@ export function setup(params) {
   for (let i = 0; i < 8; i++) rnd();
   st.seed = rnd() & 0xffff;
   st.tms = 20000 + (rnd() & 8191);
-  st.sc = (170 + (rnd() & 63)) & 1023;
+  st.sc = (940 + (rnd() & 63)) & 1023;
   st.dms = rnd() % DAYMS;
   buildTex(st.seed);
   st.built = true;
@@ -305,12 +311,16 @@ function climateStep(st, sc) {
   const To = st.To;
   const TL = st.TL;
   const FI = st.FI;
+  const FL = st.FL;
   for (let j = 1; j < NB; j++) {
     const dt8 = (To[j] >> 8) - (To[j - 1] >> 8);
     FI[j] = (((WI[j] * dt8) >> 12) * DK) >> 8;
+    FL[j] = (LK * ((TL[j] >> 8) - (TL[j - 1] >> 8))) >> 8;
   }
   FI[0] = 0;
   FI[NB] = 0;
+  FL[0] = 0;
+  FL[NB] = 0;
   for (let j = 0; j < NB; j++) {
     const q0 = QT[j * NDJ + d];
     const q1 = d < NDJ - 1 ? QT[j * NDJ + d + 1] : q0;
@@ -319,7 +329,7 @@ function climateStep(st, sc) {
     const t8 = To[j] >> 8;
     const l8 = TL[j] >> 8;
     const fs = ((coalbSea(t8) * q) >> 8) - AQ4 - ((BQ * t8) >> 8) + FI[j + 1] - FI[j];
-    const fl = ((coalbLand(l8) * q) >> 8) - AQ4 - ((BQ * l8) >> 8) + ((GQ * (t8 - l8)) >> 8);
+    const fl = ((coalbLand(l8) * q) >> 8) - AQ4 - ((BQ * l8) >> 8) + ((GQ * (t8 - l8)) >> 8) + FL[j + 1] - FL[j];
     To[j] += (fs * st.kc) >> 12;
     TL[j] += (fl * KCL) >> 12;
   }
@@ -361,8 +371,8 @@ function pickEpoch(st) {
   const e = 1092 + ((h & 4095) * 4370 >> 12);
   st.te = (h >>> 12) & 1 ? e : -e;
   st.tr2 = 4551 + ((((h >>> 13) & 1023) - 512) * 2184 >> 9);
-  st.tz = 400 + (((h >>> 23) & 511) * 160 >> 9);
-  st.ty = 1024 + (((h2 & 511) - 256) * 160 >> 8);
+  st.tz = 512 + (((h >>> 23) & 511) * 128 >> 9);
+  st.ty = 1024 + (((h2 & 511) - 256) * 192 >> 8);
   st.ta = (((h2 >>> 9) & 1023) - 512) * 2184 >> 9;
 }
 
@@ -392,7 +402,8 @@ export function update(dt, input, params) {
     const f = u - seg * 2048;
     st.kc = KCA[seg] + (((KCA[seg + 1] - KCA[seg]) * f) >> 11);
   }
-  st.alpha = 12743 + ((t3 * 10923) >> 12);
+  st.alpha = 9102 + (t3 < 0 ? (t3 * 8192) >> 12 : (t3 * 11833) >> 12);
+  st.sea = 176 + ((t4 * 18) >> 12);
   if (st.first) {
     st.first = false;
     spinUp(st);
@@ -413,6 +424,8 @@ export function update(dt, input, params) {
     st.sc = (st.sc + 1) & 1023;
   }
   st.dms = (st.dms + ms) % DAYMS;
+  // the leads widen and close on two slow tides, 37 and 59 s
+  st.ldq = 206 + ((sin16(((t % 37000) * 1771) >> 10) * 14 + sin16(((t % 59000) * 1137) >> 10) * 9) >> 14);
   // the ship's view drifts to a new place every 14 to 23 s
   if (((t - st.nextEp) | 0) >= 0) {
     st.ep++;
@@ -568,10 +581,10 @@ export function draw(display, params) {
       const r0 = lq >> 8;
       const r1 = r0 < TH - 1 ? r0 + 1 : r0;
       const fy = lq & 255;
-      const i00 = (r0 * TW + c0) * 2;
-      const i01 = (r0 * TW + c1) * 2;
-      const i10 = (r1 * TW + c0) * 2;
-      const i11 = (r1 * TW + c1) * 2;
+      const i00 = (r0 * TW + c0) * 4;
+      const i01 = (r0 * TW + c1) * 4;
+      const i10 = (r1 * TW + c0) * 4;
+      const i11 = (r1 * TW + c1) * 4;
       const h0 = TEX[i00] + (((TEX[i01] - TEX[i00]) * fx) >> 3);
       const h1 = TEX[i10] + (((TEX[i11] - TEX[i10]) * fx) >> 3);
       const hgt = h0 + (((h1 - h0) * fy) >> 8);
@@ -588,34 +601,52 @@ export function draw(display, params) {
       let r;
       let g;
       let b;
-      const land = hgt - 176;
+      const land = hgt - st.sea;
       if (land > 0) {
         // land, colder with height, and snow on it below freezing
         const tg = tl - land * 40;
-        let sn = ((-tg + (grn - 128) * 6) * 3) >> 6;
+        let sn = ((-tg + (grn - 128) * 20) * 3) >> 4;
         sn = sn < 0 ? 0 : sn > 255 ? 255 : sn;
         const hl = land > 60 ? 60 : land;
-        const lr = 46 + ((hl * 3) >> 2);
-        const lg = 50 + (hl >> 2);
-        const lb = 38 + (hl >> 3);
-        r = lr + (((206 - lr) * sn) >> 8);
-        g = lg + (((214 - lg) * sn) >> 8);
-        b = lb + (((226 - lb) * sn) >> 8);
+        const lr = 50 + (hl >> 1);
+        const lg = 54 + (hl >> 2);
+        const lb = 44 + (hl >> 3);
+        const wr = 194 - (hl >> 2);
+        r = lr + (((wr - lr) * sn) >> 8);
+        g = lg + (((wr + 12 - lg) * sn) >> 8);
+        b = lb + (((wr + 28 - lb) * sn) >> 8);
         const coast = land < 6 ? 6 - land : 0;
         r -= coast * 4;
         g -= coast * 3;
       } else {
         // sea, and sea ice below freezing, broken into floes near its edge
-        let ic = ((-512 - to + (grn - 128) * 9) * 3) >> 5;
-        ic = ic < 0 ? 0 : ic > 255 ? 255 : ic;
+        // how far below freezing, with the grain's 7 degrees either way: cover comes in the first 4, thickness over 20
+        const frz = -512 - to + (grn - 128) * 14;
+        let ice = frz >> 2;
+        ice = ice < 0 ? 0 : ice > 255 ? 255 : ice;
+        let thk = (frz * 13) >> 8;
+        thk = thk < 0 ? 0 : thk > 255 ? 255 : thk;
         const dp = -land > 40 ? 40 : -land;
         const sr0 = 10 + ((40 - dp) >> 2);
         const sg0 = 34 + ((40 - dp) >> 1);
         const sb0 = 92 - (dp >> 2);
-        let ir = 120 + (ic >> 2);
-        let ig = 146 + ((ic * 70) >> 8);
-        let ib = 170 + ((ic * 62) >> 8);
-        const ice = ic > 64 ? 255 : ic * 4;
+        const gs = (grn - 128) >> 3;
+        let ir = 84 + ((thk * 104) >> 8) + gs;
+        let ig = 112 + ((thk * 100) >> 8) + gs;
+        let ib = 140 + ((thk * 88) >> 8) + (gs >> 1);
+        if (thk > 0) {
+          // leads: the old pack splits along the ridges of the third texture, and the splits open and close with time
+          const l0 = TEX[i00 + 2] + (((TEX[i01 + 2] - TEX[i00 + 2]) * fx) >> 3);
+          const l1 = TEX[i10 + 2] + (((TEX[i11 + 2] - TEX[i10 + 2]) * fx) >> 3);
+          let ld = ((l0 + (((l1 - l0) * fy) >> 8)) - st.ldq) * 5;
+          if (ld > 0) {
+            ld = ld > 140 ? 140 : ld;
+            ld = (ld * thk) >> 8;
+            ir += ((56 - ir) * ld) >> 8;
+            ig += ((84 - ig) * ld) >> 8;
+            ib += ((118 - ib) * ld) >> 8;
+          }
+        }
         r = sr0 + (((ir - sr0) * ice) >> 8);
         g = sg0 + (((ig - sg0) * ice) >> 8);
         b = sb0 + (((ib - sb0) * ice) >> 8);
