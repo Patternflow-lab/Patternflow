@@ -1,0 +1,442 @@
+// ===== Patternflow pattern =====
+// Title:   Frosted Pane
+// Family:  glass
+// Idea:    Coloured shapes drift through the depth behind a pane of frosted glass, each blurred by as much as it stands back from the pane, so the far ones melt into soft glows that run together, the near ones firm up into edges, and one that comes forward and presses flat against the glass is the only thing seen sharp, its contact patch a little brighter and rimmed, until it lets go and sinks back into the haze.
+// Author:  patternflow-lab
+// Date:    2026-12-12
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Lineage: original, pattern round 435; a diffusing pane blurs what lies behind it in proportion to its distance, as a frosted shower door does
+// Round:   435
+// ===============================
+// @matrix 64x128
+// @knobs Frost=-1..1, Crowd=0..4, Lean=-1..1, Form=-1..1
+//
+// Knob 1: Frost. How fast the blur grows with distance from the pane: clear glass at -1, where every shape is sharp and depth shows only in size and overlap, a blur of seven LEDs at the back at 0, and sixteen at 1, where only what touches the glass has an edge.
+// Knob 2: Crowd. How many shapes stand behind the glass, three at 0, seven or eight at 2 and twelve at 4, each new one fading in.
+// Knob 3: Lean. Where the shapes keep in depth: far back at -1, a haze of overlapping glows that seldom comes forward, spread through the depth at 0, and crowding the pane at 1, where they press on it often.
+// Knob 4: Form. What the shapes are: round discs at -1, discs, bars and hoops at 0, and long bars and hollow hoops at 1, each shape stretching or opening on its own as the knob turns.
+
+const W = 64;
+const H = 128;
+const NMAX = 12; // shapes kept, the Crowd knob shows the first three to twelve
+const TICK = 16667; // the world steps 60 times a second
+const WARM = 90; // steps run before the first frame
+const SIG0 = 96; // the least blur, 3/8 of an LED in Q8, so every edge is smooth
+const ZC = 5243; // depth (Q16) under which a shape presses on the glass
+const NPAL = 6;
+
+// Gaussian blur of a disc: the share of a unit 2D normal centred d from the middle of a disc of
+// radius R that falls inside it, with b = R/sigma at 17 rows 0..8 by 1/2 and t = (d - R)/sigma at
+// 53 columns -8..5 by 1/4, out of 255 (the Rice distribution's CDF, worked out once off the panel)
+const COV = new Uint8Array([
+  0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+  30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,29,27,23,19,14,10,7,5,3,2,1,0,0,0,0,0,0,0,0,0,0,0,
+  100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,98,91,81,68,55,42,30,21,14,8,5,3,1,1,0,0,0,0,0,0,0,0,0,0,
+  172,172,172,172,172,172,172,172,172,172,172,172,172,172,172,172,172,172,172,172,172,172,172,172,172,172,172,169,161,148,131,111,91,71,53,38,26,17,10,6,3,2,1,0,0,0,0,0,0,0,0,0,0,
+  220,220,220,220,220,220,220,220,220,220,220,220,220,220,220,220,220,220,220,220,220,220,220,220,220,218,212,201,186,168,147,124,101,79,59,42,29,19,12,7,4,2,1,0,0,0,0,0,0,0,0,0,0,
+  244,244,244,244,244,244,244,244,244,244,244,244,244,244,244,244,244,244,244,244,244,244,244,243,239,233,224,212,196,177,155,131,107,84,63,45,31,20,12,7,4,2,1,0,0,0,0,0,0,0,0,0,0,
+  252,252,252,252,252,252,252,252,252,252,252,252,252,252,252,252,252,252,252,252,252,252,250,248,244,238,229,216,200,181,159,135,110,87,65,47,32,21,13,8,4,2,1,1,0,0,0,0,0,0,0,0,0,
+  254,254,254,254,254,254,254,254,254,254,254,254,254,254,254,254,254,254,254,254,254,253,252,249,245,239,231,219,203,184,162,138,113,89,67,48,33,22,13,8,4,2,1,1,0,0,0,0,0,0,0,0,0,
+  255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,254,254,252,250,246,241,232,220,205,186,164,140,115,90,68,49,34,22,14,8,5,2,1,1,0,0,0,0,0,0,0,0,0,
+  255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,254,254,253,250,247,241,233,221,206,187,165,141,116,92,69,50,35,23,14,8,5,2,1,1,0,0,0,0,0,0,0,0,0,
+  255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,254,254,253,251,247,242,234,222,207,188,167,142,117,93,70,51,35,23,14,8,5,3,1,1,0,0,0,0,0,0,0,0,0,
+  255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,254,254,253,251,247,242,234,223,208,189,168,143,118,94,71,51,35,23,15,9,5,3,1,1,0,0,0,0,0,0,0,0,0,
+  255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,254,254,253,251,248,242,235,223,209,190,168,144,119,94,72,52,36,24,15,9,5,3,1,1,0,0,0,0,0,0,0,0,0,
+  255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,254,253,251,248,243,235,224,209,191,169,145,120,95,72,52,36,24,15,9,5,3,1,1,0,0,0,0,0,0,0,0,0,
+  255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,254,253,251,248,243,235,224,210,191,170,145,120,95,73,53,36,24,15,9,5,3,1,1,0,0,0,0,0,0,0,0,0,
+  255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,254,253,251,248,243,235,224,210,192,170,146,121,96,73,53,37,24,15,9,5,3,1,1,0,0,0,0,0,0,0,0,0,
+  255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,254,253,251,248,243,236,225,210,192,170,146,121,96,73,53,37,24,15,9,5,3,1,1,0,0,0,0,0,0,0,0,0,
+]);
+
+// six palettes of five colours, each colour bright enough to stay a colour on the panel
+const PAL = [
+  [240, 64, 40, 40, 90, 240, 255, 196, 30, 20, 190, 170, 235, 100, 170],
+  [40, 220, 210, 120, 240, 160, 255, 110, 90, 50, 110, 250, 250, 230, 90],
+  [170, 90, 255, 255, 110, 200, 70, 210, 255, 220, 170, 255, 255, 200, 150],
+  [170, 240, 60, 255, 220, 40, 255, 140, 40, 40, 210, 200, 250, 250, 220],
+  [255, 90, 60, 255, 170, 60, 230, 50, 120, 255, 220, 150, 120, 80, 255],
+  [120, 230, 200, 80, 160, 255, 230, 240, 250, 160, 120, 255, 80, 250, 150],
+];
+const PAVG = new Int32Array(NPAL * 3);
+for (let p = 0; p < NPAL; p++)
+  for (let c = 0; c < 3; c++) {
+    let s = 0;
+    for (let k = 0; k < 5; k++) s += PAL[p][k * 3 + c];
+    PAVG[p * 3 + c] = (s / 5) | 0;
+  }
+
+// perspective: a shape at depth z looks 1/(1 + z/2) as large, Q12, z in 256 steps
+const PERS = new Int32Array(257);
+for (let i = 0; i <= 256; i++) PERS[i] = ((4096 * 512) / (512 + i)) | 0;
+// the pane's own faint light, brighter at the top, Q8
+const GRAD = new Int32Array(H);
+for (let y = 0; y < H; y++) GRAD[y] = 300 - ((y * 150) >> 7);
+
+// sine in Q14, 1024 steps a turn, from a Taylor series in Q24 integers, so the twin builds the same table
+const SIN = new Int32Array(1024);
+{
+  const ONE = 16777216;
+  for (let i = 0; i <= 256; i++) {
+    const x = Math.floor((i * 26353590) / 256);
+    const x2 = Math.floor((x * x) / ONE);
+    let t = ONE - Math.floor(x2 / 72);
+    t = ONE - Math.floor(Math.floor((x2 * t) / ONE) / 42);
+    t = ONE - Math.floor(Math.floor((x2 * t) / ONE) / 20);
+    t = ONE - Math.floor(Math.floor((x2 * t) / ONE) / 6);
+    SIN[i] = Math.floor((Math.floor((x * t) / ONE) + 512) / 1024);
+  }
+  for (let j = 1; j <= 256; j++) SIN[256 + j] = SIN[256 - j];
+  for (let j = 1; j < 512; j++) SIN[512 + j] = -SIN[j];
+}
+
+const rnd32 = () => Math.floor(Math.random() * 4294967296) >>> 0;
+const rndInt = (n) => (((rnd32() >>> 16) * n) >>> 16);
+
+function isqrt(n) {
+  let r = 0;
+  let b = 1 << 30;
+  while (b > n) b >>= 2;
+  while (b !== 0) {
+    if (n >= r + b) {
+      n -= r + b;
+      r = (r >> 1) + b;
+    } else r >>= 1;
+    b >>= 2;
+  }
+  return r;
+}
+
+function newState() {
+  const I = () => new Int32Array(NMAX);
+  return {
+    init: false,
+    acc: 0,
+    x: I(), y: I(), x1: I(), y1: I(), tx: I(), ty: I(), tt: I(),
+    z: I(), z1: I(), tz: I(), zt: I(), touch: I(),
+    r: I(), lm: I(), hm: I(), re: I(), rh: I(), ang: I(), av: I(),
+    ci: I(), op: I(), cr: I(), cg: I(), cb: I(),
+    pc: 0, palT: 0, hr: 0, hg: 0, hb: 0,
+    k1: 0, k2: 8192, k3: 0, k4: 246,
+    order: I(),
+  };
+}
+
+function init(st) {
+  st.pc = rndInt(NPAL);
+  st.palT = 4200 + rndInt(4200);
+  for (let i = 0; i < NMAX; i++) {
+    st.x[i] = (6 + rndInt(52)) << 16;
+    st.y[i] = (8 + rndInt(112)) << 16;
+    st.x1[i] = st.tx[i] = st.x[i];
+    st.y1[i] = st.ty[i] = st.y[i];
+    st.tt[i] = 120 + rndInt(480);
+    st.r[i] = 1152 + rndInt(1664); // 4.5 to 11 LEDs, Q8
+    st.lm[i] = 768 + rndInt(2304); // a bar reaches 3 to 12 LEDs either side of its middle
+    st.hm[i] = 1843 + rndInt(942); // a hoop's hole is 0.45 to 0.68 of its radius, Q12
+    st.re[i] = rndInt(4096);
+    st.rh[i] = rndInt(4096);
+    st.ang[i] = rndInt(65536);
+    st.av[i] = (8 + rndInt(24)) * (rndInt(2) ? 1 : -1);
+    st.ci[i] = rndInt(5);
+    st.op[i] = st.pc;
+    const p = PAL[st.pc];
+    st.cr[i] = p[st.ci[i] * 3] << 8;
+    st.cg[i] = p[st.ci[i] * 3 + 1] << 8;
+    st.cb[i] = p[st.ci[i] * 3 + 2] << 8;
+    if (i === 0) {
+      // the first shape is on the glass when the panel opens
+      st.z[i] = st.z1[i] = st.tz[i] = 0;
+      st.zt[i] = 240 + rndInt(120);
+      st.touch[i] = 1;
+    } else {
+      st.z[i] = st.z1[i] = st.tz[i] = 5243 + rndInt(60293);
+      st.zt[i] = 60 + rndInt(420);
+      st.touch[i] = 0;
+    }
+  }
+  st.hr = (PAVG[st.pc * 3] * 36) << 0;
+  st.hg = (PAVG[st.pc * 3 + 1] * 36) << 0;
+  st.hb = (PAVG[st.pc * 3 + 2] * 36) << 0;
+}
+
+function retarget(st, i) {
+  let touching = 0;
+  for (let j = 0; j < NMAX; j++) if (j !== i && st.touch[j]) touching++;
+  const k3 = st.k3;
+  const p = 737 + ((k3 * 491) >> 12); // a touch about one time in five, more when the shapes lean in
+  if (touching < 2 && rndInt(4096) < p) {
+    st.tz[i] = 0;
+    st.zt[i] = 420 + rndInt(240);
+    st.touch[i] = 1;
+  } else {
+    const u = rndInt(4096);
+    const near = (u * u) >> 12;
+    const far = 4096 - (((4096 - u) * (4096 - u)) >> 12);
+    const zz = k3 >= 0 ? u + (((near - u) * k3) >> 12) : u + (((far - u) * -k3) >> 12);
+    st.tz[i] = 5243 + ((zz * 60293) >> 12);
+    st.zt[i] = 300 + rndInt(540);
+    st.touch[i] = 0;
+  }
+}
+
+function step(st) {
+  if (--st.palT <= 0) {
+    st.pc = (st.pc + 1 + rndInt(NPAL - 1)) % NPAL;
+    st.palT = 4200 + rndInt(4200);
+  }
+  st.hr += (PAVG[st.pc * 3] * 36 - st.hr) >> 8;
+  st.hg += (PAVG[st.pc * 3 + 1] * 36 - st.hg) >> 8;
+  st.hb += (PAVG[st.pc * 3 + 2] * 36 - st.hb) >> 8;
+  for (let i = 0; i < NMAX; i++) {
+    if (--st.tt[i] <= 0) {
+      st.tx[i] = (6 + rndInt(52)) << 16;
+      st.ty[i] = (6 + rndInt(116)) << 16;
+      st.tt[i] = 360 + rndInt(600);
+    }
+    st.x1[i] += (st.tx[i] - st.x1[i]) >> 7;
+    st.x[i] += (st.x1[i] - st.x[i]) >> 7;
+    st.y1[i] += (st.ty[i] - st.y1[i]) >> 7;
+    st.y[i] += (st.y1[i] - st.y[i]) >> 7;
+    if (--st.zt[i] <= 0) retarget(st, i);
+    st.z1[i] += (st.tz[i] - st.z1[i]) >> 6;
+    st.z[i] += (st.z1[i] - st.z[i]) >> 6;
+    st.ang[i] = (st.ang[i] + st.av[i]) & 65535;
+    if (st.z[i] > 49152) st.op[i] = st.pc; // deep in the haze a shape takes the new palette unseen
+    const p = PAL[st.op[i]];
+    const c = st.ci[i] * 3;
+    st.cr[i] += ((p[c] << 8) - st.cr[i]) >> 6;
+    st.cg[i] += ((p[c + 1] << 8) - st.cg[i]) >> 6;
+    st.cb[i] += ((p[c + 2] << 8) - st.cb[i]) >> 6;
+  }
+}
+
+export function setup(params) {
+  params.st = newState();
+}
+
+function readKnobs(st, kv) {
+  st.k1 = Math.max(-4096, Math.min(4096, Math.floor(kv[0] * 4096)));
+  st.k2 = Math.max(0, Math.min(16384, Math.floor(kv[1] * 4096)));
+  st.k3 = Math.max(-4096, Math.min(4096, Math.floor(kv[2] * 4096)));
+  st.k4 = Math.max(-4096, Math.min(4096, Math.floor(kv[3] * 4096)));
+}
+
+export function update(dt, input, params) {
+  if (!params.st) params.st = newState();
+  const st = params.st;
+  readKnobs(st, (input && input.knobValues) || [0, 2, 0, 0.06]);
+  let us = Math.round(dt * 1e6);
+  if (us > 100000) us = 100000;
+  if (!st.init) {
+    st.init = true;
+    init(st);
+    for (let k = 0; k < WARM; k++) step(st);
+  }
+  st.acc += us;
+  while (st.acc >= TICK) {
+    st.acc -= TICK;
+    step(st);
+  }
+}
+
+// blurred coverage, 0..255, at distance d8 from the middle of a disc of radius r8, blur s8, all Q8 LEDs
+function covAt(d8, r8, s8) {
+  let row;
+  let fr;
+  const bq = ((r8 << 9) / s8) | 0;
+  if (bq >= 4096) {
+    row = 15;
+    fr = 256;
+  } else {
+    row = bq >> 8;
+    fr = bq & 255;
+  }
+  let q = d8 - r8 + (s8 << 3);
+  if (q < 0) q = 0;
+  const cq = ((q << 10) / s8) | 0;
+  let col;
+  let fc;
+  if (cq >= 13312) {
+    col = 51;
+    fc = 256;
+  } else {
+    col = cq >> 8;
+    fc = cq & 255;
+  }
+  const o = row * 53 + col;
+  const a = COV[o];
+  const b = COV[o + 1];
+  const c = COV[o + 53];
+  const d = COV[o + 54];
+  const top = a * 256 + (b - a) * fc;
+  const bot = c * 256 + (d - c) * fc;
+  return (top * 256 + (bot - top) * fr) >> 16;
+}
+
+const RB = new Int32Array(W * H);
+const GB = new Int32Array(W * H);
+const BB = new Int32Array(W * H);
+const LUT = new Int32Array(256);
+const MILK = [214, 220, 232];
+
+// one shape over the buffers: a disc, bar or hoop of radius r8 (hole ri8, half length l8), blurred by s8
+function layer(sx4, sy4, r8, ri8, l8, s8, ang, cr, cg, cb, w8) {
+  const dm8 = r8 + 4 * s8 + 128;
+  const D2 = (dm8 * dm8) >> 8;
+  const KM = ((256 << 16) / D2) | 0;
+  for (let k = 0; k < 256; k++) {
+    const d2 = (k * D2 + (D2 >> 1)) >> 8;
+    const d8 = isqrt(d2 << 8);
+    let v = covAt(d8, r8, s8);
+    if (ri8) v -= covAt(d8, ri8, s8);
+    v = (v * w8) >> 8;
+    LUT[k] = v < 0 ? 0 : v > 255 ? 255 : v;
+  }
+  const ext4 = (dm8 + l8) >> 4;
+  let xa = (sx4 - ext4) >> 4;
+  let xb = ((sx4 + ext4) >> 4) + 1;
+  let ya = (sy4 - ext4) >> 4;
+  let yb = ((sy4 + ext4) >> 4) + 1;
+  if (xa < 0) xa = 0;
+  if (ya < 0) ya = 0;
+  if (xb > W - 1) xb = W - 1;
+  if (yb > H - 1) yb = H - 1;
+  if (xa > xb || ya > yb) return;
+  const a10 = ang >> 6;
+  const ca = SIN[(a10 + 256) & 1023];
+  const sa = SIN[a10];
+  const l4 = l8 >> 4;
+  const dca = ca << 4;
+  const dsa = sa << 4;
+  for (let y = ya; y <= yb; y++) {
+    const dy4 = (y << 4) + 8 - sy4;
+    const dx4 = (xa << 4) + 8 - sx4;
+    let uq = dx4 * ca + dy4 * sa;
+    let vq = dy4 * ca - dx4 * sa;
+    let o = y * W + xa;
+    for (let x = xa; x <= xb; x++, o++, uq += dca, vq -= dsa) {
+      const u4 = uq >> 14;
+      const v4 = vq >> 14;
+      let e = (u4 < 0 ? -u4 : u4) - l4;
+      if (e < 0) e = 0;
+      const d2 = e * e + v4 * v4;
+      if (d2 >= D2) continue;
+      const a = LUT[(d2 * KM) >> 16];
+      if (a) {
+        RB[o] += ((cr - RB[o]) * a) >> 8;
+        GB[o] += ((cg - GB[o]) * a) >> 8;
+        BB[o] += ((cb - BB[o]) * a) >> 8;
+      }
+    }
+  }
+}
+
+// how far back a shape is drawn: Lean pulls depth toward the glass (z squared) or back (1 - (1 - z) squared)
+function zeff(z, k3) {
+  const u = z >> 4;
+  const t = k3 >= 0 ? (u * u) >> 12 : 4096 - (((4096 - u) * (4096 - u)) >> 12);
+  const m = k3 >= 0 ? k3 : -k3;
+  return (u + (((t - u) * m) >> 12)) << 4;
+}
+
+export function draw(display, params) {
+  if (!params.st || !params.st.init) update(0, null, params);
+  const st = params.st;
+  const k1 = st.k1;
+  const smax = k1 <= 0 ? 1792 + ((k1 * 1664) >> 12) : 1792 + ((k1 * 2304) >> 12);
+  const cnt8 = 768 + ((st.k2 * 576) >> 12);
+  const f = (st.k4 + 4096) >> 1;
+  // the pane's own glow
+  const hr = st.hr >> 8;
+  const hg = st.hg >> 8;
+  const hb = st.hb >> 8;
+  for (let y = 0; y < H; y++) {
+    const g = GRAD[y];
+    const r = (hr * g) >> 8;
+    const gg = (hg * g) >> 8;
+    const b = (hb * g) >> 8;
+    const o = y * W;
+    for (let x = 0; x < W; x++) {
+      RB[o + x] = r;
+      GB[o + x] = gg;
+      BB[o + x] = b;
+    }
+  }
+  // far to near
+  const ord = st.order;
+  for (let i = 0; i < NMAX; i++) {
+    let j = i;
+    while (j > 0 && st.z[ord[j - 1]] < st.z[i]) {
+      ord[j] = ord[j - 1];
+      j--;
+    }
+    ord[j] = i;
+  }
+  for (let n = 0; n < NMAX; n++) {
+    const i = ord[n];
+    let w8 = cnt8 - (i << 8);
+    if (w8 <= 0) continue;
+    if (w8 > 256) w8 = 256;
+    const z = zeff(st.z[i], st.k3);
+    const pers = PERS[z >> 8];
+    const sx4 = (2097152 + ((((st.x[i] - 2097152) >> 4) * pers) >> 8)) >> 12;
+    const sy4 = (4194304 + ((((st.y[i] - 4194304) >> 4) * pers) >> 8)) >> 12;
+    const cc = z < ZC ? (((ZC - z) << 12) / ZC) | 0 : 0;
+    const r8 = (st.r[i] * pers) >> 12;
+    let fe = 2 * f - st.re[i];
+    if (fe < 0) fe = 0;
+    if (fe > 4096) fe = 4096;
+    const l8 = (((st.lm[i] * fe) >> 12) * pers) >> 12;
+    let fh = (2 * f - 2867 - st.rh[i]) * 4;
+    if (fh < 0) fh = 0;
+    if (fh > 4096) fh = 4096;
+    let ri8 = (r8 * ((st.hm[i] * fh) >> 12)) >> 12;
+    if (ri8 > r8 - 640) ri8 = r8 - 640;
+    if (ri8 < 256) ri8 = 0;
+    // the body curves away from the glass, so even a shape that touches it is soft round its contact
+    const s8 = SIG0 + (((smax - SIG0) * ((z >> 4) + 205)) >> 12);
+    // colour: far shapes turn milky in the frost
+    const mix = ((z >> 4) * 1229) >> 12;
+    let cr = st.cr[i] >> 8;
+    let cg = st.cg[i] >> 8;
+    let cb = st.cb[i] >> 8;
+    cr += ((MILK[0] - cr) * mix) >> 12;
+    cg += ((MILK[1] - cg) * mix) >> 12;
+    cb += ((MILK[2] - cb) * mix) >> 12;
+    // a blurred shape's light is spread thin, lift it a little so it still glows
+    let gq = ((s8 << 8) / r8) | 0;
+    if (gq > 256) gq = 256;
+    const gain = 256 + ((gq * 154) >> 8);
+    layer(sx4, sy4, r8, ri8, l8, s8, st.ang[i], cr, cg, cb, (w8 * gain) >> 8);
+    if (cc) {
+      // the contact patch: the part flat on the glass, sharp, growing as the shape presses
+      const k = (cc * 3) >> 2;
+      let po;
+      let pi;
+      if (ri8) {
+        const mid = (r8 + ri8) >> 1;
+        po = mid + (((r8 - mid) * k) >> 12);
+        pi = mid - (((mid - ri8) * k) >> 12);
+      } else {
+        po = (r8 * k) >> 12;
+        pi = 0;
+      }
+      if (po - pi > 64) {
+        let pr = cr + ((cr * cc) >> 14);
+        let pg = cg + ((cg * cc) >> 14);
+        let pb = cb + ((cb * cc) >> 14);
+        if (pr > 255) pr = 255;
+        if (pg > 255) pg = 255;
+        if (pb > 255) pb = 255;
+        layer(sx4, sy4, po, pi, l8, SIG0, st.ang[i], pr, pg, pb, w8);
+      }
+    }
+  }
+  for (let y = 0, o = 0; y < H; y++)
+    for (let x = 0; x < W; x++, o++) {
+      const r = RB[o];
+      const g = GB[o];
+      const b = BB[o];
+      display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
+    }
+}
