@@ -333,6 +333,14 @@
   .postPhoto {
     margin: 0;
   }
+
+  /* The name's capitals start level with the photo's top edge. The line's
+     own room over its letters put "jof" 5px under the photo's top at 1440,
+     the one thing beside the photo that did not start with it. A browser
+     without text-box keeps the 5px. */
+  .postMeta {
+    text-box: trim-start cap alphabetic;
+  }
 }
 
 .wrap .postPhoto:focus-visible {
@@ -460,8 +468,8 @@
    DigiKey's red stood alone among them. Each is sized by its shape and
    by how much of it is ink (pressSize in HomeOverview.tsx).
 
-   The four columns are 33, 105, 75 and 43px wide, 256px, so with 12px
-   between each two they need 292px, under the 307px the rule starts at: a
+   The four columns are 36, 105, 75 and 43px wide, 259px, so with 12px
+   between each two they need 295px, under the 307px the rule starts at: a
    360px phone's 312px has room. AMAZONA stands under Mixmag, so the two
    widest share a column; under Yanko Design, as it stood until 12 December
    2026, the columns came to 283px and needed 319. Under 307px (a 320px
@@ -478,19 +486,21 @@
   align-items: center;
 }
 
-/* 44px tall at least, and 4px wider on each side than its logo, into the
-   room between: the square logos were cells 37 to 41px wide, under a
-   finger. The negative margin keeps the column as wide as the logo, so the
-   row still fits a 360px phone's 312px column. */
+/* 44px square at least, and 4px wider on each side than its logo, into the
+   room between. The negative margin keeps the column as wide as the logo,
+   so the row still fits a 360px phone's 312px column. With the 4px alone,
+   CreativeApplications.Net's round mark and Hackster's square were cells
+   41px wide at 390, under a finger, and their column now takes 36px for a
+   33px logo. */
 .pressCell {
   display: flex;
   align-items: center;
   justify-content: center;
+  min-width: 44px;
   min-height: 44px;
   padding: 0 4px;
   margin: 0 -4px;
   text-decoration: none;
-  min-width: 0;
 }
 
 .pressCell:nth-child(odd) {
