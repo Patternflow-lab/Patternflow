@@ -185,6 +185,8 @@ const CR = new Int32Array(L);
 const CG = new Int32Array(L);
 const CB = new Int32Array(L);
 const CM = new Int32Array(L); // the brightest channel
+const SEAM = new Int32Array(L * L); // for each two lamps, 256 * 65536 / (48 * their distance)
+const SLIM = new Int32Array(L * L); // and 48 times their distance, where the lead's shadow ends
 
 function newState() {
   const st = {
@@ -242,21 +244,31 @@ function lamps(st) {
     CB[i] = PB[c];
     CM[i] = CR[i] > CG[i] ? (CR[i] > CB[i] ? CR[i] : CB[i]) : CG[i] > CB[i] ? CG[i] : CB[i];
   }
+  for (let i = 0; i < L; i++)
+    for (let k = 0; k < i; k++) {
+      const dx = LX[i] - LX[k];
+      const dy = LY[i] - LY[k];
+      let d = isqrt(dx * dx + dy * dy);
+      if (d < 16) d = 16;
+      const v = Math.floor(16777216 / (48 * d));
+      SEAM[i * L + k] = v;
+      SEAM[k * L + i] = v;
+      SLIM[i * L + k] = 48 * d;
+      SLIM[k * L + i] = 48 * d;
+    }
 }
 
 // the light at an LED from its nearest and second nearest lamp (squared distances, 1/256 LED^2):
-// brightest by the lamp, and dark along the lead between two panes
-function glowOf(b1, b2) {
-  const d1 = rsqrt(b1);
-  let j = d1 >> 2;
+// brightest by the lamp, and dark along the lead between two panes, which is where the two are
+// equally far; (b2 - b1) / (2 * the lamps' distance) is the LED's distance from that line, so the
+// lead is as wide far from the lamps as near them
+function glowOf(b1, b2, i1, i2) {
+  let j = rsqrt(b1) >> 2;
   if (j > 640) j = 640;
-  const e = d1 + 48;
+  const q = i1 * L + i2;
+  const db = b2 - b1;
   let s = 256;
-  if (b2 < e * e) {
-    s = ((rsqrt(b2) - d1) * 21845) >> 12;
-    if (s < 0) s = 0;
-    else if (s > 256) s = 256;
-  }
+  if (db < SLIM[q]) s = (db * SEAM[q]) >> 16;
   return (GLOW[j] * (64 + ((192 * s) >> 8))) >> 8;
 }
 
@@ -267,18 +279,23 @@ function groundAt(x, y) {
   let b1 = 1 << 30;
   let b2 = 1 << 30;
   let i1 = 0;
+  let i2 = 0;
   for (let i = 0; i < L; i++) {
     const dx = qx - LX[i];
     const dy = qy - LY[i];
     const d = dx * dx + dy * dy;
     if (d < b1) {
       b2 = b1;
+      i2 = i1;
       b1 = d;
       i1 = i;
-    } else if (d < b2) b2 = d;
+    } else if (d < b2) {
+      b2 = d;
+      i2 = i;
+    }
   }
   GI = i1;
-  return glowOf(b1, b2);
+  return glowOf(b1, b2, i1, i2);
 }
 
 // how much patch i stands out from the glass around it, 0..1275: the colour difference, and the
@@ -511,15 +528,20 @@ function glassRows(st, y0, ys) {
       let b1 = 1 << 30;
       let b2 = 1 << 30;
       let i1 = 0;
+      let i2 = 0;
       for (let i = 0; i < L; i++) {
         const d = DX2[i * W + x] + DY2[i];
         if (d < b1) {
           b2 = b1;
+          i2 = i1;
           b1 = d;
           i1 = i;
-        } else if (d < b2) b2 = d;
+        } else if (d < b2) {
+          b2 = d;
+          i2 = i;
+        }
       }
-      const gl = glowOf(b1, b2);
+      const gl = glowOf(b1, b2, i1, i2);
       rs += (CM[i1] * gl) >> 8;
       let ge = (gl * ex) >> 8;
       if (ge > 255) ge = 255;

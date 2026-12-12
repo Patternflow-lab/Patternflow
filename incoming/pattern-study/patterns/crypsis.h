@@ -103,6 +103,8 @@ constexpr int32_t LEVEL = 115;   // the mean brightest channel the exposure hold
 static int32_t DY2[L];
 static int32_t WT[MAXP];
 static int32_t LX[L], LY[L], CR[L], CG[L], CB[L], CM[L];  // CM: the brightest channel
+static int32_t SEAM[L * L];  // for each two lamps, 256 * 65536 / (48 * their distance)
+static int32_t SLIM[L * L];  // and 48 times their distance, where the lead's shadow ends
 
 // from PFMem: the glass, kept from frame to frame and redrawn on every fourth row (its colours,
 // and the light it lets through at each LED), and the frame
@@ -175,23 +177,31 @@ static void lamps() {
     CB[i] = PB[c];
     CM[i] = CR[i] > CG[i] ? (CR[i] > CB[i] ? CR[i] : CB[i]) : CG[i] > CB[i] ? CG[i] : CB[i];
   }
+  for (int i = 0; i < L; i++)
+    for (int k = 0; k < i; k++) {
+      const int32_t dx = LX[i] - LX[k];
+      const int32_t dy = LY[i] - LY[k];
+      int32_t d = isqrt((uint32_t)(dx * dx + dy * dy));
+      if (d < 16) d = 16;
+      const int32_t v = 16777216 / (48 * d);
+      SEAM[i * L + k] = v;
+      SEAM[k * L + i] = v;
+      SLIM[i * L + k] = 48 * d;
+      SLIM[k * L + i] = 48 * d;
+    }
 }
 
 // the light at an LED from its nearest and second nearest lamp (squared distances, 1/256 LED^2):
-// brightest by the lamp, and dark along the lead between two panes
-static inline int32_t glowOf(int32_t b1, int32_t b2) {
-  const int32_t d1 = rsqrt((uint32_t)b1);
-  int32_t j = d1 >> 2;
+// brightest by the lamp, and dark along the lead between two panes, which is where the two are
+// equally far; (b2 - b1) / (2 * the lamps' distance) is the LED's distance from that line, so the
+// lead is as wide far from the lamps as near them
+static inline int32_t glowOf(int32_t b1, int32_t b2, int i1, int i2) {
+  int32_t j = rsqrt((uint32_t)b1) >> 2;
   if (j > 640) j = 640;
-  const int32_t e = d1 + 48;
+  const int q = i1 * L + i2;
+  const int32_t db = b2 - b1;
   int32_t s = 256;
-  if (b2 < e * e) {
-    s = ((rsqrt((uint32_t)b2) - d1) * 21845) >> 12;
-    if (s < 0)
-      s = 0;
-    else if (s > 256)
-      s = 256;
-  }
+  if (db < SLIM[q]) s = (db * SEAM[q]) >> 16;
   return (GLOW[j] * (64 + ((192 * s) >> 8))) >> 8;
 }
 
@@ -200,20 +210,23 @@ static int32_t groundAt(int32_t x, int32_t y) {
   const int32_t qx = x * 16 + 8;
   const int32_t qy = y * 16 + 8;
   int32_t b1 = 1 << 30, b2 = 1 << 30;
-  int i1 = 0;
+  int i1 = 0, i2 = 0;
   for (int i = 0; i < L; i++) {
     const int32_t dx = qx - LX[i];
     const int32_t dy = qy - LY[i];
     const int32_t d = dx * dx + dy * dy;
     if (d < b1) {
       b2 = b1;
+      i2 = i1;
       b1 = d;
       i1 = i;
-    } else if (d < b2)
+    } else if (d < b2) {
       b2 = d;
+      i2 = i;
+    }
   }
   GI = i1;
-  return glowOf(b1, b2);
+  return glowOf(b1, b2, i1, i2);
 }
 
 // how much patch i stands out from the glass around it, 0..1275: the colour difference, and the
@@ -539,17 +552,20 @@ static void glassRows(int y0, int ys) {
     int32_t rs = 0;
     for (int x = 0; x < W; x++) {
       int32_t b1 = 1 << 30, b2 = 1 << 30;
-      int i1 = 0;
+      int i1 = 0, i2 = 0;
       for (int i = 0; i < L; i++) {
         const int32_t d = DX2[i * W + x] + DY2[i];
         if (d < b1) {
           b2 = b1;
+          i2 = i1;
           b1 = d;
           i1 = i;
-        } else if (d < b2)
+        } else if (d < b2) {
           b2 = d;
+          i2 = i;
+        }
       }
-      const int32_t gl = glowOf(b1, b2);
+      const int32_t gl = glowOf(b1, b2, i1, i2);
       rs += (CM[i1] * gl) >> 8;
       int32_t ge = (gl * ex) >> 8;
       if (ge > 255) ge = 255;
