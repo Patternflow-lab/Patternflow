@@ -163,7 +163,8 @@ function pickRandomShots(count: number): BuildShot[] {
   });
 }
 
-// The wall is twelve builds picked at random, once per page load. The server
+// The wall is twelve builds picked at random, once per page load, and a
+// column of three a row shows the first nine (HomeOverview.module.css). The server
 // cannot pick for the browser without the two disagreeing, and it used to send
 // the twelve newest, which the browser swapped for its own twelve as soon as
 // it woke: a wall that changed under the reader's eye. Now the server sends
@@ -401,9 +402,9 @@ export default function HomeOverview() {
 
   return (
     <div className={styles.wrap}>
-      {/* Twelve of other people's builds, first under the hero: someone
-          from Instagram sees that people make these before reading a word
-          of why. On a phone the prose stood here, and the first screen
+      {/* Nine of other people's builds, first under the hero (twelve in a
+          column with room for four a row): someone from Instagram sees
+          that people make these before reading a word of why. On a phone the prose stood here, and the first screen
           ended on grey text; the wall began at 1,618px. Its line is the
           first thing the page says after the hero, so it is said in the
           display size and not the kickers' mono. */}
@@ -415,11 +416,14 @@ export default function HomeOverview() {
           {shots
             ? shots.map((shot) => (
                 <TabLink key={shot.slug} href={`/inside/${shot.slug}`} className={styles.photoTile}>
+                  {/* A third of the column, and a quarter of it from a
+                      680px column (a 1645px window): 190px at 1440, 204px
+                      at 1920 and 287px at 2560, where it said 150px. */}
                   <Image
                     src={shot.src}
                     alt={shot.alt}
                     fill
-                    sizes="(max-width: 900px) min(33vw, 190px), 150px"
+                    sizes="(max-width: 900px) min(33vw, 190px), (max-width: 1644px) calc(16.6vw - 45px), calc(12.5vw - 35px)"
                     className={styles.photoImg}
                   />
                 </TabLink>
@@ -429,7 +433,7 @@ export default function HomeOverview() {
               ))}
         </div>
         <p className={styles.photoNote}>
-          Select a photo for the story behind it. Every build is on the map in the{' '}
+          Select a photo to see who built it and how. Every build is on the map in the{' '}
           <TabLink href="/inside" className={styles.inlineLink}>
             Inside tab
           </TabLink>
@@ -459,7 +463,10 @@ export default function HomeOverview() {
                 {/* A post as Instagram lays one out: who and where, the
                     build, then their words. The photo is the screen's width
                     on a phone and half the column from a 520px column, so
-                    the sizes follow the column (HomeOverview.module.css). */}
+                    the sizes follow the column (HomeOverview.module.css):
+                    276px at 1440, 401px at 1920. It said 410px for every
+                    window from 1340px, and a 1440px window fetched the
+                    640px file for a 276px photo. */}
                 <figure className={styles.post}>
                   <figcaption className={styles.postMeta}>
                     <span className={styles.postName}>{item.voice.author}</span>
@@ -471,7 +478,7 @@ export default function HomeOverview() {
                         src={image.src}
                         alt={image.alt}
                         fill
-                        sizes="(max-width: 599px) 100vw, (max-width: 900px) 270px, (max-width: 1340px) 520px, 410px"
+                        sizes="(max-width: 599px) 100vw, (max-width: 900px) 270px, (max-width: 1335px) 520px, calc(25vw - 80px)"
                         className={styles.photoImg}
                       />
                     </TabLink>

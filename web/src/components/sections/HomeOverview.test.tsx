@@ -517,6 +517,63 @@ describe('HomeOverview', () => {
     expect(css).toMatch(/\.wrap\s*\{[^}]*container-type: inline-size/);
   });
 
+  it('shows the wall’s photos 3 by 4, in three rows of three or of four', () => {
+    // 12 December 2026: each tile was square, and 20 of the 25 photos the
+    // wall picks from are 3 by 4 or taller, so a quarter of an upright
+    // panel was cut: on a 390px phone's first screen, the tops of the
+    // panels and the knobs under them.
+    const css = moduleCss('HomeOverview.module.css');
+    expect(css).toMatch(/\.photoTile\s*\{[^}]*aspect-ratio: 3 \/ 4;/);
+    expect(css).not.toMatch(/\.photoTile\s*\{[^}]*aspect-ratio: 1 \/ 1;/);
+    // Three columns show the first nine of the twelve, and four all twelve,
+    // so the wall stays three rows: as tall as four rows of squares were.
+    expect(css).toMatch(/\.photoTile:nth-child\(n \+ 10\)\s*\{\s*display: none;/);
+    const four = containerRule(css, 'repeat(4, minmax(0, 1fr))')!;
+    expect(four.body).toMatch(/\.photoTile:nth-child\(n \+ 10\)\s*\{\s*display: block;/);
+    const tile = (column: number, n: number, gap: number) => (column - (n - 1) * gap) / n;
+    // Three rows of 3 by 4 tiles against four rows of squares, one gap apart.
+    const wall = (column: number, n: number, gap: number) => 3 * ((tile(column, n, gap) * 4) / 3) + 2 * gap;
+    const squares = (column: number, n: number, gap: number) => 4 * tile(column, n, gap) + 3 * gap;
+    // A 390px phone's wall runs the screen's width; a 1440px window's
+    // column is 577px.
+    expect(squares(390, 3, 3) - wall(390, 3, 3)).toBe(3);
+    expect(squares(577, 3, 4) - wall(577, 3, 4)).toBeCloseTo(4, 6);
+    // Twelve tiles still come, from the server and from the browser.
+    const html = renderToString(<HomeOverview />);
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    expect(doc.querySelectorAll('section[aria-label="Community builds"] [aria-hidden="true"]')).toHaveLength(12);
+  });
+
+  it('asks the image optimizer for the width each photo is drawn at', () => {
+    render(<HomeOverview />);
+    const sizes = (img: Element) => img.getAttribute('sizes');
+    const wall = within(section('Community builds')).getAllByRole('img');
+    // 12 December 2026: the wall said 150px for any desktop window, and a
+    // 1440px window draws its photos at 190px, 1920 at 204px.
+    for (const img of wall) {
+      expect(sizes(img)).toBe(
+        '(max-width: 900px) min(33vw, 190px), (max-width: 1644px) calc(16.6vw - 45px), calc(12.5vw - 35px)',
+      );
+    }
+    const at = (vw: number, expr: string) => {
+      const [a, b] = expr.match(/[\d.]+/g)!.map(Number);
+      return (a / 100) * vw - b;
+    };
+    expect(at(1440, 'calc(16.6vw - 45px)')).toBeCloseTo(194, 0);
+    expect(at(1920, 'calc(12.5vw - 35px)')).toBeCloseTo(205, 0);
+    // The posts said 410px for every window from 1340px, and a 1440px
+    // window fetched a 640px file for a 276px photo.
+    const posts = [...section('About Patternflow').querySelectorAll('figure img')];
+    expect(posts).toHaveLength(3);
+    for (const img of posts) {
+      expect(sizes(img)).toBe(
+        '(max-width: 599px) 100vw, (max-width: 900px) 270px, (max-width: 1335px) 520px, calc(25vw - 80px)',
+      );
+    }
+    expect(at(1440, 'calc(25vw - 80px)')).toBe(280);
+    expect(at(1920, 'calc(25vw - 80px)')).toBe(400);
+  });
+
   it('lays each builder’s post out as Instagram does: who and where, the build, then their words', () => {
     // 12 December 2026: three columns of 176px at 1440, SimonePDA's words
     // 16 lines and saladman's 5 under one row of photos. Then a row that
