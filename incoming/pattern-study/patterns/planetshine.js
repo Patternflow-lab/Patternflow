@@ -9,7 +9,7 @@
 // Round:   427
 // ===============================
 // @matrix 64x128
-// @knobs Gap=-1..1, Phase=0..4, Tilt=-1..1, Cloud=-1..1
+// @knobs Gap=-1..1, Phase=0..4, Tilt=-1..1, Weather=-1..1
 //
 // Knob 1: Gap. How far apart the two worlds are, from 3 to 5.5 radii of the ocean world. Close, they are large, swing round each other in 20 seconds and light each other's nights brightly; at 0 they are 3.8 radii apart and go round in 30 seconds; far, they are small, take 49 seconds and the night glow is faint.
 // Knob 2: Phase. Where the Sun stands, from 30 degrees behind the probe to 150 degrees round beside the worlds. At 0 both are gibbous and little night shows; at 2 the Sun is a little past the side and each world is just under half lit; at 4 both are thin crescents and almost all you see is the night side and its borrowed light.
@@ -27,7 +27,7 @@ const YMS = 83000; // the year, ms
 const MA = 2700; // the ocean world's share of the mass, Q12
 const MB = 1396; // the desert world's share, denser rock on a smaller ball
 const RBQ = 192; // the desert world's radius, Q8 of the ocean world's
-const FIT = 60; // LEDs from the barycentre to the far edge of the farther world, at the widest of its swing
+const FIT = 62; // LEDs from the barycentre to the far edge of the farther world, at the widest of its swing
 const LC16 = 6400; // the probe's distance, 1/16 LED
 const PEN = 22; // width of a shadow's edge, 1/16 LED
 const SPIN = 71000; // the ocean world's day, ms
@@ -265,6 +265,7 @@ function vnoise(px, py, pz, fq, seed) {
 // two cloud fields for the ocean world and the albedo of the desert world, 128 by 64 each
 const CLD = new Uint8Array(TW * TH * 2);
 const BTX = new Uint8Array(TW * TH);
+const DST = new Uint8Array(TW * TH); // where the desert world's dust storms rise first
 function buildTex(seed) {
   // the desert world's craters: centre (Q14), the cosine of the radius's chord measure, and whether it is young
   const NCR = 20;
@@ -337,6 +338,8 @@ function buildTex(seed) {
         if (e > 0) v += e > 240 ? 240 : e;
       }
       BTX[r * TW + c] = v < 0 ? 0 : v > 255 ? 255 : v;
+      const ds = (vnoise(px, py, pz, 2, seed + 13) * 170 + vnoise(px, py, pz, 5, seed + 14) * 86) >> 8;
+      DST[r * TW + c] = ds;
     }
   }
 }
@@ -361,7 +364,7 @@ function newState() {
     bxs: 0, bys: 0, brs: 0, binv: 0, bi2: 0, br16: 0,
     epsA: 0, epsB: 0, gA: 0, // the partner's light on each, Q12, and the desert world's face in the sea
     shA: 0, shB: 0, // whether a shadow can fall on each this frame
-    thr: 150,
+    thr: 150, dust: 0,
     O0: new Int32Array(TH), O1: new Int32Array(TH), // each cloud layer's shift of each row, 1/16 texel
   };
 }
@@ -410,7 +413,7 @@ export function update(dt, input, params) {
     st.k3s = t3;
     st.k4s = t4;
     st.phq = 23665 << 10; // the ocean world above, the desert world below and a little nearer
-    st.yaq = 9650 << 10; // the Sun 53 degrees into its swing, out of the eclipse season
+    st.yaq = 16384 << 10; // the Sun 53 degrees into its swing, out of the eclipse season
     for (let i = 0; i < 5; i++) st.wq[i] = WQ0[i] << 10;
     st.lyB[0] = (t - 14000) | 0;
     st.lyB[1] = (t - 34000) | 0;
@@ -437,8 +440,8 @@ export function update(dt, input, params) {
   }
 
   // the gap, in Q8 of the ocean world's radius, and Kepler's period for it
-  const dq = 768 + (st.k1s < 0 ? (st.k1s * 154) >> 12 : (st.k1s * 410) >> 12);
-  const pms = ((((50000 * dq) / 768) | 0) * isqrt(dq * 4096) / 1774) | 0;
+  const dq = 691 + (st.k1s < 0 ? (st.k1s * 128) >> 12 : (st.k1s * 435) >> 12);
+  const pms = ((((50000 * dq) / 691) | 0) * isqrt(dq * 4096) / 1682) | 0;
   st.phq = (st.phq + ms * ((67108864 / pms) | 0)) & 67108863;
   st.yaq = (st.yaq + ms * ((67108864 / YMS) | 0)) & 67108863;
   const phi = st.phq >> 10;
@@ -504,7 +507,7 @@ export function update(dt, input, params) {
   }
 
   // the Sun: its phase angle from the knob, and its swing across the orbit over the year
-  const eps = 9102 + (st.k3s < 0 ? (st.k3s * 9102) >> 12 : (st.k3s * 5461) >> 12);
+  const eps = 9102 + (st.k3s < 0 ? (st.k3s * 9102) >> 12 : (st.k3s * 7282) >> 12);
   const th = (eps * sin16(ya)) >> 14;
   const ph = 5461 + ((st.k2s * 5461) >> 10);
   const sP = sin16(ph);
@@ -604,14 +607,18 @@ export function update(dt, input, params) {
   const gA = ((256 << 12) / dq) | 0;
   const g2B = (gB * gB) >> 12;
   const g2A = (gA * gA) >> 12;
-  const KB = 26000;
-  const KA = 26000 + ((st.k4s * 14000) >> 12);
+  const KB = 9000;
+  const KA = 26000 + (st.k4s < 0 ? (st.k4s * 20000) >> 12 : (st.k4s * 22000) >> 12);
   st.epsA = (((((KB * PHF[(16384 - sd) >> 7]) >> 12) * g2B) >> 12) * litB) >> 8;
-  st.gA = (((1900 * PHF[(16384 - sd) >> 7]) >> 12) * litB) >> 8;
+  st.gA = (((2600 * PHF[(16384 - sd) >> 7]) >> 12) * litB) >> 8;
   st.epsB = (((((KA * PHF[(16384 + sd) >> 7]) >> 12) * g2A) >> 12) * litA) >> 8;
 
   // the clouds: the threshold from the knob, each layer's weight and each row's drift
-  st.thr = 150 - ((st.k4s * 80) >> 12);
+  st.thr = 80 - (st.k4s < 0 ? (st.k4s * 85) >> 12 : (st.k4s * 96) >> 12);
+  {
+    const dA = (((st.k4s - 1000) * 256) / 3100) | 0;
+    st.dust = dA < 0 ? 0 : dA > 256 ? 256 : dA;
+  }
   {
     const a0 = (t - st.lyB[0]) | 0;
     const s = sin16(((a0 * 32768) / CP) | 0);
@@ -703,10 +710,10 @@ function shadeA(st, x, y) {
   let op = ((cv - st.thr) * 9) >> 2;
   op = op < 0 ? 0 : op > 256 ? 256 : op;
   // albedo: dark blue sea under white cloud, Q12
-  const aR = (60 * (256 - op) + 3400 * op) >> 8;
-  const aG = (300 * (256 - op) + 3460 * op) >> 8;
-  const aB = (1150 * (256 - op) + 3560 * op) >> 8;
-  const lum = (260 * (256 - op) + 3450 * op) >> 8;
+  const aR = (24 * (256 - op) + 3600 * op) >> 8;
+  const aG = (160 * (256 - op) + 3660 * op) >> 8;
+  const aB = (780 * (256 - op) + 3760 * op) >> 8;
+  const lum = (160 * (256 - op) + 3650 * op) >> 8;
   let r = 0;
   let g = 0;
   let b = 0;
@@ -746,21 +753,26 @@ function shadeA(st, x, y) {
   if (mu0 > -1600 && mu0 < 1664) {
     // the line of sunsets, reddened light along the terminator
     const tw = (((TWL[(mu0 + 1600) >> 6] * lum) >> 8) * sh) >> 8;
-    r += (tw * 100) >> 9;
-    g += (tw * 34) >> 9;
-    b += (tw * 12) >> 9;
+    r += (tw * 56) >> 9;
+    g += (tw * 20) >> 9;
+    b += (tw * 8) >> 9;
   }
-  // the desert world's light on this side: gold, on the clouds more than on the sea, and its face in the open sea
+  // the desert world's light on this side: ashen on the clouds, and its face gold in the open sea
   const DD = st.DD;
   const mp = ((nx * DD[0] + ny * DD[1] + nz * DD[2]) >> 14) + 2400;
   if (mp > 0 && st.epsA > 0) {
-    let e = (((st.epsA * (mp > 16384 ? 16384 : mp)) >> 14) * lum) >> 12;
+    const e = (((st.epsA * (mp > 16384 ? 16384 : mp)) >> 14) * lum) >> 12;
+    r += e;
+    g += (e * 214) >> 8;
+    b += (e * 160) >> 8;
     const HB = st.HB;
     const nb = (nx * HB[0] + ny * HB[1] + nz * HB[2]) >> 14;
-    if (nb > 15400 && op < 256) e += (((GLB[(nb - 15400) >> 3] * st.gA) >> 12) * (256 - op)) >> 8;
-    r += e;
-    g += (e * 168) >> 8;
-    b += (e * 72) >> 8;
+    if (nb > 15400 && op < 256) {
+      const e2 = (((GLB[(nb - 15400) >> 3] * st.gA) >> 12) * (256 - op)) >> 8;
+      r += e2;
+      g += (e2 * 168) >> 8;
+      b += (e2 * 72) >> 8;
+    }
   }
   // the air at the limb, on the lit side
   const rim = RIM[nz >> 7];
@@ -829,7 +841,13 @@ function shadeB(st, x, y) {
   const b1 = BTX[r1 * TW + ((c0 + 1) & 127)];
   const ia = a0 * 16 + (a1 - a0) * fu;
   const ib = b0 * 16 + (b1 - b0) * fu;
-  const idx = (ia * 16 + (ib - ia) * fv) >> 8;
+  let idx = (ia * 16 + (ib - ia) * fv) >> 8;
+  if (st.dust > 0) {
+    // dust lifted over the plains, a pale veil that rises first where the storm field is high
+    let d = (DST[r0 * TW + c0] + st.dust * 2 - 300) * 2;
+    d = d < 0 ? 0 : d > 250 ? 250 : d;
+    idx += ((214 - idx) * d) >> 8;
+  }
   const aR = BPR[idx];
   const aG = BPG[idx];
   const aB = BPB[idx];
