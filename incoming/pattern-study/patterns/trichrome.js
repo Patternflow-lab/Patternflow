@@ -106,6 +106,8 @@ function newState() {
     mn: new Uint8Array(N),
     next: new Uint32Array(N),
     gust: 0,
+    calm0: 0,
+    calm1: 0,
     w1: 0,
     w2: 0,
     warm: false,
@@ -122,6 +124,8 @@ function newState() {
     st.next[i] = rndBig(0, 2000000);
   }
   st.gust = 30000000 + rndBig(0, 30000000);
+  st.calm0 = rndBig(24000000, 30000000); // the first calm comes 4 s to 10 s after the opening
+  st.calm1 = st.calm0 + rndBig(2500000, 6000000);
   return st;
 }
 
@@ -266,6 +270,14 @@ function step(st, us) {
     st.gust = (t + 40000000 + rndBig(0, 50000000)) >>> 0;
     return;
   }
+  // the set holds still together for a while, then wakes: a calm of 2.5 s to 6 s after 6 s to 16 s
+  // of moving at the opening, the calm twice as long and the moving half as long at Restless -1
+  const ri0 = 128 + (st.k1 >> 7);
+  if (((t - st.calm1) | 0) >= 0) {
+    st.calm0 = (t + (rndBig(6000000, 16000000) >> 8) * EXP[256 - ri0]) >>> 0;
+    st.calm1 = (st.calm0 + (rndBig(2500000, 6000000) >> 8) * EXP[ri0]) >>> 0;
+  }
+  if (((t - st.calm0) | 0) >= 0) return;
   for (let i = 0; i < N; i++) {
     if (((t - st.next[i]) | 0) < 0) continue;
     if (((t - busyUntil(st, i)) | 0) < 0) continue;

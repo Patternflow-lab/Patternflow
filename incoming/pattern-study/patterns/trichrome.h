@@ -63,6 +63,7 @@ static uint8_t mOrb[N * HIST];
 static uint8_t mN[N];
 static uint32_t nextT[N];
 static uint32_t gustT = 0;
+static uint32_t calm0 = 0, calm1 = 0;
 static uint32_t w1 = 0, w2 = 0;
 static bool warm = false;
 static bool ready = false;
@@ -249,6 +250,8 @@ static void newState() {
     nextT[i] = (uint32_t)rndBig(0, 2000000);
   }
   gustT = 30000000u + (uint32_t)rndBig(0, 30000000);
+  calm0 = (uint32_t)rndBig(24000000, 30000000);  // the first calm comes 4 s to 10 s after the opening
+  calm1 = calm0 + (uint32_t)rndBig(2500000, 6000000);
   w1 = 0;
   w2 = 0;
 }
@@ -270,6 +273,14 @@ static void step(int32_t us) {
     gustT = t + 40000000u + (uint32_t)rndBig(0, 50000000);
     return;
   }
+  // the set holds still together for a while, then wakes: a calm of 2.5 s to 6 s after 6 s to 16 s
+  // of moving at the opening, the calm twice as long and the moving half as long at Restless -1
+  const int32_t ri0 = 128 + (k1V >> 7);
+  if ((int32_t)(t - calm1) >= 0) {
+    calm0 = t + (uint32_t)((rndBig(6000000, 16000000) >> 8) * EXP[256 - ri0]);
+    calm1 = calm0 + (uint32_t)((rndBig(2500000, 6000000) >> 8) * EXP[ri0]);
+  }
+  if ((int32_t)(t - calm0) >= 0) return;
   for (int i = 0; i < N; i++) {
     if ((int32_t)(t - nextT[i]) < 0) continue;
     if ((int32_t)(t - busyUntil(i)) < 0) continue;
