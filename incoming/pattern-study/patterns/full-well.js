@@ -205,31 +205,128 @@ function ray(st) {
   }
 }
 
-// an overfull well keeps CAP and passes the rest on: sv/256 of it up and down its column, the rest to the sides
-function spill(Q, sv) {
-  for (let p = 0; p < N; p++) {
-    const q = Q[p];
-    if (q <= CAP) continue;
-    spillAt(Q, p, q - CAP, sv);
+// a step's leak, then each overfull well keeps CAP and its excess splits once: sv/256 along its column, half
+// up and half down, the rest along its row, half each way; each part runs on until a well has room. The
+// overfull wells go on a list in reading order, so the up and side runs only walk where there is excess.
+const EMAX = 4096;
+const EP = new Uint16Array(EMAX);
+const EU = new Uint16Array(EMAX);
+const EH = new Uint16Array(EMAX);
+const DC = new Int32Array(W);
+const CY = new Int32Array(W);
+function settle(Q, sv) {
+  DC.fill(0);
+  let n = 0;
+  for (let y = 0; y < H; y++) {
+    const row = y * W;
+    for (let x = 0; x < W; x++) {
+      const p = row + x;
+      let q = Q[p];
+      q -= (q * LEAK) >> 16;
+      if (q > CAP) {
+        if (n < EMAX) {
+          const e = q - CAP;
+          const ev = (e * sv) >> 8;
+          const up = ev >> 1;
+          DC[x] += ev - up;
+          EP[n] = p;
+          EU[n] = up;
+          EH[n] = e - ev;
+          n++;
+        }
+        q = CAP;
+      } else {
+        const d = DC[x];
+        if (d > 0) {
+          const room = CAP - q;
+          const t = d < room ? d : room;
+          q += t;
+          DC[x] = d - t;
+        }
+      }
+      Q[p] = q;
+    }
   }
-  for (let p = N - 1; p >= 0; p--) {
-    const q = Q[p];
-    if (q <= CAP) continue;
-    spillAt(Q, p, q - CAP, sv);
+  if (n === 0) return;
+  // up: each column's carry climbs from one overfull well to the next one above it
+  DC.fill(0);
+  CY.fill(H);
+  for (let i = n - 1; i >= 0; i--) {
+    const p = EP[i];
+    const x = p & (W - 1);
+    const y = p >> 6;
+    let c = DC[x];
+    for (let r = CY[x] - 1; c > 0 && r > y; r--) {
+      const pp = r * W + x;
+      const q = Q[pp];
+      if (q < CAP) {
+        const room = CAP - q;
+        const t = c < room ? c : room;
+        Q[pp] = q + t;
+        c -= t;
+      }
+    }
+    DC[x] = c + EU[i];
+    CY[x] = y;
   }
-}
-function spillAt(Q, p, e, sv) {
-  Q[p] = CAP;
-  const ev = (e * sv) >> 8;
-  const eh = e - ev;
-  const up = ev >> 1;
-  const lf = eh >> 1;
-  const y = p >> 6;
-  const x = p & 63;
-  if (y > 0) addc(Q, p - W, up);
-  if (y < H - 1) addc(Q, p + W, ev - up);
-  if (x > 0) addc(Q, p - 1, lf);
-  if (x < W - 1) addc(Q, p + 1, eh - lf);
+  for (let x = 0; x < W; x++) {
+    let c = DC[x];
+    for (let r = CY[x] - 1; c > 0 && r >= 0; r--) {
+      const pp = r * W + x;
+      const q = Q[pp];
+      if (q < CAP) {
+        const room = CAP - q;
+        const t = c < room ? c : room;
+        Q[pp] = q + t;
+        c -= t;
+      }
+    }
+  }
+  // sides: along each row, right from one overfull well to the next, then left the same way
+  let i = 0;
+  while (i < n) {
+    const row = EP[i] & ~(W - 1);
+    let j = i;
+    while (j < n && (EP[j] & ~(W - 1)) === row) j++;
+    let c = 0;
+    let cx = -1;
+    for (let k = i; k <= j; k++) {
+      const x = k < j ? EP[k] & (W - 1) : W;
+      for (let xx = cx + 1; c > 0 && xx < x; xx++) {
+        const q = Q[row + xx];
+        if (q < CAP) {
+          const room = CAP - q;
+          const t = c < room ? c : room;
+          Q[row + xx] = q + t;
+          c -= t;
+        }
+      }
+      if (k < j) {
+        const eh = EH[k];
+        c += eh - (eh >> 1);
+        cx = x;
+      }
+    }
+    c = 0;
+    cx = W;
+    for (let k = j - 1; k >= i - 1; k--) {
+      const x = k >= i ? EP[k] & (W - 1) : -1;
+      for (let xx = cx - 1; c > 0 && xx > x; xx--) {
+        const q = Q[row + xx];
+        if (q < CAP) {
+          const room = CAP - q;
+          const t = c < room ? c : room;
+          Q[row + xx] = q + t;
+          c -= t;
+        }
+      }
+      if (k >= i) {
+        c += EH[k] >> 1;
+        cx = x;
+      }
+    }
+    i = j;
+  }
 }
 
 // the sheet moves one row; each packet leaves CTE/256 of itself behind
@@ -269,11 +366,7 @@ function step(st) {
   }
   if (rayp > 0 && rndInt(st, 65536) < rayp) ray(st);
   const Qs = [st.R, st.G, st.B];
-  for (let c = 0; c < 3; c++) {
-    const Q = Qs[c];
-    for (let p = 0; p < N; p++) Q[p] -= (Q[p] * LEAK) >> 16;
-    spill(Q, sv);
-  }
+  for (let c = 0; c < 3; c++) settle(Qs[c], sv);
   st.acc += shift;
   while (st.acc >= 256) {
     st.acc -= 256;

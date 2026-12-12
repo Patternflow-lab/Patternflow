@@ -68,6 +68,10 @@ static uint8_t TONE[1025];
 static uint16_t* QR = nullptr;
 static uint16_t* QG = nullptr;
 static uint16_t* QB = nullptr;
+static const int EMAX = 4096;  // the most overfull wells a step keeps track of
+static uint16_t* EP = nullptr;  // where each one is, its excess going up, and going to the sides
+static uint16_t* EU = nullptr;
+static uint16_t* EH = nullptr;
 
 static int32_t lx[NL], ly[NL], lvx[NL], lvy[NL], lc[NL], lv[NL], lsz[NL], lph[NL], lpf[NL], lbr[NL];
 static uint32_t seed = 1;
@@ -126,6 +130,9 @@ void setup() {
     QR = (uint16_t*)PFMem::alloc(N * 2);
     QG = (uint16_t*)PFMem::alloc(N * 2);
     QB = (uint16_t*)PFMem::alloc(N * 2);
+    EP = (uint16_t*)PFMem::alloc(EMAX * 2);
+    EU = (uint16_t*)PFMem::alloc(EMAX * 2);
+    EH = (uint16_t*)PFMem::alloc(EMAX * 2);
   }
   inited = false;
   tacc = 0;
@@ -212,30 +219,123 @@ static void ray() {
   }
 }
 
-static inline void spillAt(uint16_t* Q, int p, int32_t e, int32_t sv) {
-  Q[p] = (uint16_t)CAP;
-  const int32_t ev = (e * sv) >> 8;
-  const int32_t eh = e - ev;
-  const int32_t up = ev >> 1;
-  const int32_t lf = eh >> 1;
-  const int y = p >> 6;
-  const int x = p & 63;
-  if (y > 0) addc(Q, p - W, up);
-  if (y < H - 1) addc(Q, p + W, ev - up);
-  if (x > 0) addc(Q, p - 1, lf);
-  if (x < W - 1) addc(Q, p + 1, eh - lf);
-}
-
-static void spill(uint16_t* Q, int32_t sv) {
-  for (int p = 0; p < N; p++) {
-    const int32_t q = Q[p];
-    if (q <= CAP) continue;
-    spillAt(Q, p, q - CAP, sv);
+// a step's leak, then each overfull well keeps CAP and its excess splits once: sv/256 along its column, half
+// up and half down, the rest along its row, half each way; each part runs on until a well has room. The
+// overfull wells go on a list in reading order, so the up and side runs only walk where there is excess.
+static int32_t DC[W];
+static int32_t CY[W];
+static void settle(uint16_t* Q, int32_t sv) {
+  for (int x = 0; x < W; x++) DC[x] = 0;
+  int n = 0;
+  for (int y = 0; y < H; y++) {
+    const int row = y * W;
+    for (int x = 0; x < W; x++) {
+      const int p = row + x;
+      int32_t q = Q[p];
+      q -= (q * LEAK) >> 16;
+      if (q > CAP) {
+        if (n < EMAX) {
+          const int32_t e = q - CAP;
+          const int32_t ev = (e * sv) >> 8;
+          const int32_t up = ev >> 1;
+          DC[x] += ev - up;
+          EP[n] = (uint16_t)p;
+          EU[n] = (uint16_t)up;
+          EH[n] = (uint16_t)(e - ev);
+          n++;
+        }
+        q = CAP;
+      } else {
+        const int32_t d = DC[x];
+        if (d > 0) {
+          const int32_t room = CAP - q;
+          const int32_t t = d < room ? d : room;
+          q += t;
+          DC[x] = d - t;
+        }
+      }
+      Q[p] = (uint16_t)q;
+    }
   }
-  for (int p = N - 1; p >= 0; p--) {
-    const int32_t q = Q[p];
-    if (q <= CAP) continue;
-    spillAt(Q, p, q - CAP, sv);
+  if (n == 0) return;
+  // up: each column's carry climbs from one overfull well to the next one above it
+  for (int x = 0; x < W; x++) DC[x] = 0;
+  for (int x = 0; x < W; x++) CY[x] = H;
+  for (int i = n - 1; i >= 0; i--) {
+    const int p = EP[i];
+    const int x = p & (W - 1);
+    const int y = p >> 6;
+    int32_t c = DC[x];
+    for (int r = CY[x] - 1; c > 0 && r > y; r--) {
+      const int pp = r * W + x;
+      const int32_t q = Q[pp];
+      if (q < CAP) {
+        const int32_t room = CAP - q;
+        const int32_t t = c < room ? c : room;
+        Q[pp] = (uint16_t)(q + t);
+        c -= t;
+      }
+    }
+    DC[x] = c + EU[i];
+    CY[x] = y;
+  }
+  for (int x = 0; x < W; x++) {
+    int32_t c = DC[x];
+    for (int r = CY[x] - 1; c > 0 && r >= 0; r--) {
+      const int pp = r * W + x;
+      const int32_t q = Q[pp];
+      if (q < CAP) {
+        const int32_t room = CAP - q;
+        const int32_t t = c < room ? c : room;
+        Q[pp] = (uint16_t)(q + t);
+        c -= t;
+      }
+    }
+  }
+  // sides: along each row, right from one overfull well to the next, then left the same way
+  int i = 0;
+  while (i < n) {
+    const int row = EP[i] & ~(W - 1);
+    int j = i;
+    while (j < n && (EP[j] & ~(W - 1)) == row) j++;
+    int32_t c = 0;
+    int cx = -1;
+    for (int k = i; k <= j; k++) {
+      const int x = k < j ? EP[k] & (W - 1) : W;
+      for (int xx = cx + 1; c > 0 && xx < x; xx++) {
+        const int32_t q = Q[row + xx];
+        if (q < CAP) {
+          const int32_t room = CAP - q;
+          const int32_t t = c < room ? c : room;
+          Q[row + xx] = (uint16_t)(q + t);
+          c -= t;
+        }
+      }
+      if (k < j) {
+        const int32_t eh = EH[k];
+        c += eh - (eh >> 1);
+        cx = x;
+      }
+    }
+    c = 0;
+    cx = W;
+    for (int k = j - 1; k >= i - 1; k--) {
+      const int x = k >= i ? EP[k] & (W - 1) : -1;
+      for (int xx = cx - 1; c > 0 && xx > x; xx--) {
+        const int32_t q = Q[row + xx];
+        if (q < CAP) {
+          const int32_t room = CAP - q;
+          const int32_t t = c < room ? c : room;
+          Q[row + xx] = (uint16_t)(q + t);
+          c -= t;
+        }
+      }
+      if (k >= i) {
+        c += EH[k] >> 1;
+        cx = x;
+      }
+    }
+    i = j;
   }
 }
 
@@ -277,11 +377,7 @@ static void step() {
   }
   if (rayp > 0 && rndInt(65536) < rayp) ray();
   uint16_t* const Qs[3] = {QR, QG, QB};
-  for (int c = 0; c < 3; c++) {
-    uint16_t* Q = Qs[c];
-    for (int p = 0; p < N; p++) Q[p] = (uint16_t)((int32_t)Q[p] - (((int32_t)Q[p] * LEAK) >> 16));
-    spill(Q, sv);
-  }
+  for (int c = 0; c < 3; c++) settle(Qs[c], sv);
   acc += shift;
   while (acc >= 256) {
     acc -= 256;
