@@ -85,6 +85,7 @@ static int16_t* LATT = nullptr;  // from PFMem
 static uint8_t* CLD = nullptr;   // from PFMem, two layers
 static uint8_t* BTX = nullptr;   // from PFMem
 static uint8_t* DST = nullptr;   // from PFMem
+static uint8_t* HOLD = nullptr;  // from PFMem, the last colour of each LED
 static bool tables = false;
 static bool built = false;
 
@@ -373,11 +374,14 @@ static int epsA = 0, epsB = 0, gAq = 0;
 static int shA = 0, shB = 0;
 static int thr = 150, dust = 0;
 static int32_t O0[TH], O1[TH];
+static int par = 0;
+static bool full = true;
 
 void setup() {
   if (!NZ) NZ = (int16_t*)PFMem::alloc((size_t)(NZN + NLAT) * sizeof(int16_t));
   if (!CLD) CLD = (uint8_t*)PFMem::alloc((size_t)TW * TH * 4);
-  if (!NZ || !CLD) return;
+  if (!HOLD) HOLD = (uint8_t*)PFMem::alloc((size_t)W * H * 3);
+  if (!NZ || !CLD || !HOLD) return;
   LATT = NZ + NZN;
   BTX = CLD + TW * TH * 2;
   DST = CLD + TW * TH * 3;
@@ -398,6 +402,9 @@ void setup() {
   thr = 150;
   dust = 0;
   for (int r = 0; r < TH; r++) O0[r] = O1[r] = 0;
+  par = 0;
+  full = true;
+  for (int i = 0; i < W * H * 3; i++) HOLD[i] = 0;
   rs = esp_random() | 1u;
   for (int i = 0; i < 8; i++) rnd();
   seedv = rnd() & 0xffffu;
@@ -412,7 +419,7 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 1, &phaseK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &tiltK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &weatherK, -1.0f, 1.0f, 2.0f / 48.0f);
-  if (!built || !NZ || !CLD) return;
+  if (!built || !NZ || !CLD || !HOLD) return;
   const uint32_t us = (uint32_t)(dt * 1000000.0f + 0.5f);
   tr += us;
   uint32_t msu = tr / 1000u;
@@ -441,6 +448,7 @@ void update(float dt, const InputFrame& input) {
     cloudLayer(0);
     cloudLayer(1);
   } else {
+    par = par == 2 ? 0 : par + 1;
     k1s += ((t1 - k1s) * ms) / 300;
     k2s += ((t2 - k2s) * ms) / 300;
     k3s += ((t3 - k3s) * ms) / 300;
@@ -683,6 +691,12 @@ static void shadeA(int x, int y) {
   if (rr > 4096) rr = 4096;
   const int nz = NZ[rr];
   const int mu0 = (nx * S[0] + ny * S[1] + nz * S[2]) >> 14;
+  const int mp = ((nx * DD[0] + ny * DD[1] + nz * DD[2]) >> 14) + 2400;
+  int r = 0;
+  int g = 0;
+  int b = 0;
+  int sh = 256;
+  if (mu0 > -1600 || (mp > 0 && epsA > 0)) {
   int sl = (nx * AX[0] + ny * AX[1] + nz * AX[2]) >> 14;
   sl = sl < -16384 ? -16384 : sl > 16384 ? 16384 : sl;
   const int lv = LATT[(sl + 16384) >> 3];
@@ -699,10 +713,6 @@ static void shadeA(int x, int y) {
   const int aG = (160 * (256 - op) + 3660 * op) >> 8;
   const int aB = (780 * (256 - op) + 3760 * op) >> 8;
   const int lum = (160 * (256 - op) + 3650 * op) >> 8;
-  int r = 0;
-  int g = 0;
-  int b = 0;
-  int sh = 256;
   if (shA && mu0 > -1600) {
     const int vx = A3[0] + ((ar16 * nx) >> 14) - B3[0];
     const int vy = A3[1] + ((ar16 * ny) >> 14) - B3[1];
@@ -736,7 +746,6 @@ static void shadeA(int x, int y) {
     g += (tw * 20) >> 9;
     b += (tw * 8) >> 9;
   }
-  const int mp = ((nx * DD[0] + ny * DD[1] + nz * DD[2]) >> 14) + 2400;
   if (mp > 0 && epsA > 0) {
     const int e = (((epsA * (mp > 16384 ? 16384 : mp)) >> 14) * lum) >> 12;
     r += e;
@@ -750,6 +759,7 @@ static void shadeA(int x, int y) {
       g += (e2 * 168) >> 8;
       b += (e2 * 72) >> 8;
     }
+  }
   }
   const int rim = RIM[nz >> 7];
   if (rim > 0) {
@@ -790,6 +800,11 @@ static void shadeB(int x, int y) {
   if (rr > 4096) rr = 4096;
   const int nz = NZ[rr];
   const int mu0 = (nx * S[0] + ny * S[1] + nz * S[2]) >> 14;
+  const int mp = 2400 - ((nx * DD[0] + ny * DD[1] + nz * DD[2]) >> 14);
+  int r = 0;
+  int g = 0;
+  int b = 0;
+  if (mu0 > 0 || (mp > 0 && epsB > 0)) {
   int sl = (nx * NN[0] + ny * NN[1] + nz * NN[2]) >> 14;
   sl = sl < -16384 ? -16384 : sl > 16384 ? 16384 : sl;
   const int lv = LATT[(sl + 16384) >> 3];
@@ -818,9 +833,6 @@ static void shadeB(int x, int y) {
   const int aG = BPG[idx];
   const int aB = BPB[idx];
   const int lum = BPL[idx];
-  int r = 0;
-  int g = 0;
-  int b = 0;
   int sh = 256;
   if (shB && mu0 > 0) {
     const int vx = B3[0] + ((br16 * nx) >> 14) - A3[0];
@@ -848,12 +860,12 @@ static void shadeB(int x, int y) {
       b += (cu * 22) >> 10;
     }
   }
-  const int mp = 2400 - ((nx * DD[0] + ny * DD[1] + nz * DD[2]) >> 14);
   if (mp > 0 && epsB > 0) {
     const int e = (((epsB * (mp > 16384 ? 16384 : mp)) >> 14) * lum) >> 12;
     r += (e * 150) >> 8;
     g += (e * 200) >> 8;
     b += e;
+  }
   }
   int cov = 256;
   const int inR = R - 16;
@@ -870,7 +882,7 @@ static void shadeB(int x, int y) {
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (!built || !NZ || !CLD) {
+  if (!built || !NZ || !CLD || !HOLD) {
     PFCanvas::present();
     return;
   }
@@ -902,8 +914,14 @@ void draw() {
     if (x0 < 0) x0 = 0;
     if (x1 > W - 1) x1 = W - 1;
     for (int x = 0; x < W; x++) {
+      uint8_t* hp = HOLD + (y * W + x) * 3;
       if (x < x0 || x > x1) {
+        hp[0] = hp[1] = hp[2] = 0;
         PFCanvas::setPixel(x, y, 0, 0, 0);
+        continue;
+      }
+      if (!full && (x + 2 * y + par) % 3 != 0) {
+        PFCanvas::setPixel(x, y, hp[0], hp[1], hp[2]);
         continue;
       }
       int ar = 0, ag = 0, ab = 0, ac = 0;
@@ -932,9 +950,13 @@ void draw() {
         g = bg + ((ag * (256 - bc)) >> 8);
         b = bb + ((ab * (256 - bc)) >> 8);
       }
-      PFCanvas::setPixel(x, y, (uint8_t)(r > 255 ? 255 : r), (uint8_t)(g > 255 ? 255 : g), (uint8_t)(b > 255 ? 255 : b));
+      hp[0] = (uint8_t)(r > 255 ? 255 : r);
+      hp[1] = (uint8_t)(g > 255 ? 255 : g);
+      hp[2] = (uint8_t)(b > 255 ? 255 : b);
+      PFCanvas::setPixel(x, y, hp[0], hp[1], hp[2]);
     }
   }
+  full = false;
   PFCanvas::present();
 }
 

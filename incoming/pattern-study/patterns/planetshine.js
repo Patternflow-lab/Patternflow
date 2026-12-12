@@ -366,6 +366,7 @@ function newState() {
     shA: 0, shB: 0, // whether a shadow can fall on each this frame
     thr: 150, dust: 0,
     O0: new Int32Array(TH), O1: new Int32Array(TH), // each cloud layer's shift of each row, 1/16 texel
+    par: 0, full: true, HOLD: new Uint8Array(W * H * 3), // a third of the LEDs are shaded each frame, the rest keep the last
   };
 }
 
@@ -422,6 +423,7 @@ export function update(dt, input, params) {
     cloudLayer(st, 0, t);
     cloudLayer(st, 1, t);
   } else {
+    st.par = st.par === 2 ? 0 : st.par + 1;
     st.k1s += ((t1 - st.k1s) * ms / 300) | 0;
     st.k2s += ((t2 - st.k2s) * ms / 300) | 0;
     st.k3s += ((t3 - st.k3s) * ms / 300) | 0;
@@ -693,7 +695,14 @@ function shadeA(st, x, y) {
   if (rr > 4096) rr = 4096;
   const nz = NZ[rr];
   const mu0 = (nx * S[0] + ny * S[1] + nz * S[2]) >> 14;
-  // where on the world: latitude about the orbit's axis, longitude from the face that looks at the partner
+  const DD = st.DD;
+  const mp = ((nx * DD[0] + ny * DD[1] + nz * DD[2]) >> 14) + 2400;
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  let sh = 256;
+  if (mu0 > -1600 || (mp > 0 && st.epsA > 0)) {
+  // where on the world: its latitude and longitude on its own turning axis
   const AX = st.AX;
   let sl = (nx * AX[0] + ny * AX[1] + nz * AX[2]) >> 14;
   sl = sl < -16384 ? -16384 : sl > 16384 ? 16384 : sl;
@@ -714,10 +723,6 @@ function shadeA(st, x, y) {
   const aG = (160 * (256 - op) + 3660 * op) >> 8;
   const aB = (780 * (256 - op) + 3760 * op) >> 8;
   const lum = (160 * (256 - op) + 3650 * op) >> 8;
-  let r = 0;
-  let g = 0;
-  let b = 0;
-  let sh = 256;
   if (st.shA && mu0 > -1600) {
     // the desert world's shadow: is this point inside its cylinder?
     const B3 = st.B3;
@@ -759,8 +764,6 @@ function shadeA(st, x, y) {
     b += (tw * 8) >> 9;
   }
   // the desert world's light on this side: ashen on the clouds, and its face gold in the open sea
-  const DD = st.DD;
-  const mp = ((nx * DD[0] + ny * DD[1] + nz * DD[2]) >> 14) + 2400;
   if (mp > 0 && st.epsA > 0) {
     const e = (((st.epsA * (mp > 16384 ? 16384 : mp)) >> 14) * lum) >> 12;
     r += e;
@@ -775,6 +778,7 @@ function shadeA(st, x, y) {
       g += (e2 * 168) >> 8;
       b += (e2 * 72) >> 8;
     }
+  }
   }
   // the air at the limb, on the lit side
   const rim = RIM[nz >> 7];
@@ -821,6 +825,12 @@ function shadeB(st, x, y) {
   if (rr > 4096) rr = 4096;
   const nz = NZ[rr];
   const mu0 = (nx * S[0] + ny * S[1] + nz * S[2]) >> 14;
+  const DD = st.DD;
+  const mp = 2400 - ((nx * DD[0] + ny * DD[1] + nz * DD[2]) >> 14);
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  if (mu0 > 0 || (mp > 0 && st.epsB > 0)) {
   const NN = st.NN;
   let sl = (nx * NN[0] + ny * NN[1] + nz * NN[2]) >> 14;
   sl = sl < -16384 ? -16384 : sl > 16384 ? 16384 : sl;
@@ -854,9 +864,6 @@ function shadeB(st, x, y) {
   const aG = BPG[idx];
   const aB = BPB[idx];
   const lum = BPL[idx];
-  let r = 0;
-  let g = 0;
-  let b = 0;
   let sh = 256;
   if (st.shB && mu0 > 0) {
     // the ocean world's shadow, copper inside where its air bends the Sun in
@@ -889,13 +896,12 @@ function shadeB(st, x, y) {
     }
   }
   // the ocean world's light on this side: pale blue
-  const DD = st.DD;
-  const mp = 2400 - ((nx * DD[0] + ny * DD[1] + nz * DD[2]) >> 14);
   if (mp > 0 && st.epsB > 0) {
     const e = (((st.epsB * (mp > 16384 ? 16384 : mp)) >> 14) * lum) >> 12;
     r += (e * 150) >> 8;
     g += (e * 200) >> 8;
     b += e;
+  }
   }
   let cov = 256;
   const inR = R - 16;
@@ -925,6 +931,8 @@ export function draw(display, params) {
   const bx1 = (st.bxs + be) >> 4;
   const by0 = (st.bys - be) >> 4;
   const by1 = (st.bys + be) >> 4;
+  const HOLD = st.HOLD;
+  const full = st.full;
   for (let y = 0; y < H; y++) {
     const inA = y >= ay0 && y <= ay1;
     const inB = y >= by0 && y <= by1;
@@ -941,8 +949,16 @@ export function draw(display, params) {
     if (x0 < 0) x0 = 0;
     if (x1 > W - 1) x1 = W - 1;
     for (let x = 0; x < W; x++) {
+      const hi = (y * W + x) * 3;
       if (x < x0 || x > x1) {
+        HOLD[hi] = 0;
+        HOLD[hi + 1] = 0;
+        HOLD[hi + 2] = 0;
         display.setPixel(x, y, 0, 0, 0);
+        continue;
+      }
+      if (!full && (x + 2 * y + st.par) % 3 !== 0) {
+        display.setPixel(x, y, HOLD[hi], HOLD[hi + 1], HOLD[hi + 2]);
         continue;
       }
       let ar = 0;
@@ -979,7 +995,14 @@ export function draw(display, params) {
         g = bg + ((ag * (256 - bc)) >> 8);
         b = bb + ((ab * (256 - bc)) >> 8);
       }
-      display.setPixel(x, y, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
+      r = r > 255 ? 255 : r;
+      g = g > 255 ? 255 : g;
+      b = b > 255 ? 255 : b;
+      HOLD[hi] = r;
+      HOLD[hi + 1] = g;
+      HOLD[hi + 2] = b;
+      display.setPixel(x, y, r, g, b);
     }
   }
+  st.full = false;
 }
