@@ -129,6 +129,7 @@ function newState() {
     stamped: 0,
     kind: 0, // 0 a dye bath, 1 the bleach brush, 2 boiling water
     dye: 0,
+    tr: Int32Array.of(256, 256, 256), // what this bath lets through, out of 256
     lastDye: -1,
     firstDye: 0,
     wl: 0, // the bath's surface, rows from the bottom
@@ -415,6 +416,9 @@ function startBath(st) {
   } else d = FOLLOW[st.lastDye * 4 + rndInt(st, 4)];
   st.dye = d;
   st.lastDye = d;
+  // the more baths a set takes, the weaker each, so the last ring is not black
+  const s = Math.floor(512 / st.baths);
+  for (let i = 0; i < 3; i++) st.tr[i] = 256 - (((256 - DYE[d * 3 + i]) * s) >> 8);
 }
 
 // the bath reaches row y
@@ -430,14 +434,16 @@ function soak(st, y) {
     }
     return;
   }
-  const d = st.dye * 3;
+  const t0 = st.tr[0];
+  const t1 = st.tr[1];
+  const t2 = st.tr[2];
   for (let x = 0; x < W; x++) {
     const p = row + x;
     if (WX[p] && !CK[p]) continue;
     const q = p * 3;
-    C[q] = (C[q] * DYE[d] + 128) >> 8;
-    C[q + 1] = (C[q + 1] * DYE[d + 1] + 128) >> 8;
-    C[q + 2] = (C[q + 2] * DYE[d + 2] + 128) >> 8;
+    C[q] = (C[q] * t0 + 128) >> 8;
+    C[q + 1] = (C[q + 1] * t1 + 128) >> 8;
+    C[q + 2] = (C[q + 2] * t2 + 128) >> 8;
   }
 }
 
@@ -563,10 +569,9 @@ function render(st) {
   let bb = 0;
   if (bathing) {
     if (st.kind === 0) {
-      const d = st.dye * 3;
-      br = (BASE[0] * DYE[d]) >> 8;
-      bg = (BASE[1] * DYE[d + 1]) >> 8;
-      bb = (BASE[2] * DYE[d + 2]) >> 8;
+      br = (BASE[0] * st.tr[0]) >> 8;
+      bg = (BASE[1] * st.tr[1]) >> 8;
+      bb = (BASE[2] * st.tr[2]) >> 8;
     } else {
       br = 196;
       bg = 184;
