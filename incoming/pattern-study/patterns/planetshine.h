@@ -489,11 +489,6 @@ void update(float dt, const InputFrame& input) {
   NN[2] = -sa;
   const int sp = sin16(phi);
   const int cp = cos16(phi);
-  {
-    const int room = (sp * sp) >> 14;
-    cx = (sin16(wq[3] >> 10) * (80 + ((room * 96) >> 14))) >> 14;
-    cy = (sin16(wq[2] >> 10) * (112 + ((room * 448) >> 14))) >> 14;
-  }
   for (int i = 0; i < 3; i++) DD[i] = (cp * U1[i] + sp * U2[i]) >> 14;
   {
     const int hx = DD[0];
@@ -560,18 +555,27 @@ void update(float dt, const InputFrame& input) {
   ar16 = s16;
   br16 = b16;
   {
-    const int pf = (LC16 << 8) / (LC16 - A3[2]);
-    axs = 512 + cx + ((A3[0] * pf) >> 8);
-    ays = 1024 + cy - ((A3[1] * pf) >> 8);
-    ars = (ar16 * pf) >> 8;
+    const int pa = (LC16 << 8) / (LC16 - A3[2]);
+    const int pb = (LC16 << 8) / (LC16 - B3[2]);
+    const int ax = (A3[0] * pa) >> 8;
+    const int ay = -((A3[1] * pa) >> 8);
+    const int bx = (B3[0] * pb) >> 8;
+    const int by = -((B3[1] * pb) >> 8);
+    ars = (ar16 * pa) >> 8;
+    brs = (br16 * pb) >> 8;
+    // farther when lined up; a LED short of the top and bottom edges, free to run off the sides
+    const int room = (sp * sp) >> 14;
+    cx = (sin16(wq[3] >> 10) * (80 + ((room * 96) >> 14))) >> 14;
+    const int cyw = (sin16(wq[2] >> 10) * (112 + ((room * 448) >> 14))) >> 14;
+    const int yl = 16 - 1024 - (ay - ars < by - brs ? ay - ars : by - brs);
+    const int yh = 1024 - 16 - (ay + ars > by + brs ? ay + ars : by + brs);
+    cy = cyw < yl ? yl : cyw > yh ? yh : cyw;
+    axs = 512 + cx + ax;
+    ays = 1024 + cy + ay;
     ainv = 1048576 / ars;
     ai2 = 65536 / (2 * ars);
-  }
-  {
-    const int pf = (LC16 << 8) / (LC16 - B3[2]);
-    bxs = 512 + cx + ((B3[0] * pf) >> 8);
-    bys = 1024 + cy - ((B3[1] * pf) >> 8);
-    brs = (br16 * pf) >> 8;
+    bxs = 512 + cx + bx;
+    bys = 1024 + cy + by;
     binv = 1048576 / brs;
     bi2 = 65536 / (2 * brs);
   }

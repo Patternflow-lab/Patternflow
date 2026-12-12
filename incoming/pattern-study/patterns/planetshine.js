@@ -469,12 +469,6 @@ export function update(dt, input, params) {
   NN[2] = -sa;
   const sp = sin16(phi);
   const cp = cos16(phi);
-  {
-    // the pair wanders farther across the panel when it is lined up toward the probe and takes less room
-    const room = (sp * sp) >> 14;
-    st.cx = (sin16(st.wq[3] >> 10) * (80 + ((room * 96) >> 14))) >> 14;
-    st.cy = (sin16(st.wq[2] >> 10) * (112 + ((room * 448) >> 14))) >> 14;
-  }
   const DD = st.DD;
   for (let i = 0; i < 3; i++) DD[i] = (cp * U1[i] + sp * U2[i]) >> 14;
   {
@@ -552,18 +546,28 @@ export function update(dt, input, params) {
   st.ar16 = s16;
   st.br16 = br16;
   {
-    const pf = ((LC16 << 8) / (LC16 - A3[2])) | 0;
-    st.axs = 512 + st.cx + ((A3[0] * pf) >> 8);
-    st.ays = 1024 + st.cy - ((A3[1] * pf) >> 8);
-    st.ars = (st.ar16 * pf) >> 8;
+    const pa = ((LC16 << 8) / (LC16 - A3[2])) | 0;
+    const pb = ((LC16 << 8) / (LC16 - B3[2])) | 0;
+    const ax = (A3[0] * pa) >> 8;
+    const ay = -((A3[1] * pa) >> 8);
+    const bx = (B3[0] * pb) >> 8;
+    const by = -((B3[1] * pb) >> 8);
+    st.ars = (st.ar16 * pa) >> 8;
+    st.brs = (st.br16 * pb) >> 8;
+    // the pair wanders farther when it is lined up toward the probe and takes less room. Up and down it stops
+    // a LED short of the edges. Side to side it may run off, since a leaning pair is often wider than the panel
+    const room = (sp * sp) >> 14;
+    st.cx = (sin16(st.wq[3] >> 10) * (80 + ((room * 96) >> 14))) >> 14;
+    const cy = (sin16(st.wq[2] >> 10) * (112 + ((room * 448) >> 14))) >> 14;
+    const yl = 16 - 1024 - (ay - st.ars < by - st.brs ? ay - st.ars : by - st.brs);
+    const yh = 1024 - 16 - (ay + st.ars > by + st.brs ? ay + st.ars : by + st.brs);
+    st.cy = cy < yl ? yl : cy > yh ? yh : cy;
+    st.axs = 512 + st.cx + ax;
+    st.ays = 1024 + st.cy + ay;
     st.ainv = (1048576 / st.ars) | 0;
     st.ai2 = (65536 / (2 * st.ars)) | 0;
-  }
-  {
-    const pf = ((LC16 << 8) / (LC16 - B3[2])) | 0;
-    st.bxs = 512 + st.cx + ((B3[0] * pf) >> 8);
-    st.bys = 1024 + st.cy - ((B3[1] * pf) >> 8);
-    st.brs = (st.br16 * pf) >> 8;
+    st.bxs = 512 + st.cx + bx;
+    st.bys = 1024 + st.cy + by;
     st.binv = (1048576 / st.brs) | 0;
     st.bi2 = (65536 / (2 * st.brs)) | 0;
   }
