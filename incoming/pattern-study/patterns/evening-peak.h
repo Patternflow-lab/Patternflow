@@ -79,6 +79,7 @@ static int16_t DIM[256];
 static int16_t GPR[256], GPG[256], GPB[256];
 static uint8_t CC[256];
 static int16_t LP[CH];
+static int16_t GLT[64];
 static int16_t FLT[32];
 static int16_t FLG[64];
 static int16_t COSL[TW], SINL[TW];
@@ -304,6 +305,10 @@ static void buildTables() {
       const int d1 = LPK[k + 2];
       LP[r] = (int16_t)(LPK[k + 1] + ((LPK[k + 3] - LPK[k + 1]) * (dg - d0)) / (d1 - d0));
     }
+  }
+  for (int i = 0; i < 64; i++) {
+    const int q = i >= 61 ? 256 : (i * 256) / 61;
+    GLT[i] = (int16_t)((((q * q) >> 8) * q) >> 8);
   }
   for (int i = 0; i < 32; i++) {
     const int up = i < 3 ? (i + 1) * 85 : 256;
@@ -674,18 +679,18 @@ static void buildWorld(uint32_t seed) {
       CLD[r * CW + c] = (uint8_t)(s >> 3);
     }
   }
-  // two passes of a three by three box, the first into the second cloud field, the second into the glow
-  for (int it = 0; it < 2; it++) {
-    const int src = it == 0 ? 0 : CW * CH;
+  // four passes of a three by three box, back and forth between the second cloud field and the glow
+  for (int it = 0; it < 4; it++) {
+    const uint8_t* src = it == 0 ? CLD : it == 2 ? GLW : CLD + CW * CH;
     for (int r = 0; r < CH; r++) {
       for (int c = 0; c < CW; c++) {
         int s = 0;
         for (int dr = -1; dr <= 1; dr++) {
           const int rr = r + dr < 0 ? 0 : r + dr > CH - 1 ? CH - 1 : r + dr;
-          for (int dc = -1; dc <= 1; dc++) s += CLD[src + rr * CW + ((c + dc) & (CW - 1))];
+          for (int dc = -1; dc <= 1; dc++) s += src[rr * CW + ((c + dc) & (CW - 1))];
         }
         const int v = (s * 57) >> 9;
-        if (it == 0) CLD[CW * CH + r * CW + c] = (uint8_t)v;
+        if (it == 0 || it == 2) CLD[CW * CH + r * CW + c] = (uint8_t)v;
         else GLW[r * CW + c] = (uint8_t)v;
       }
     }
@@ -732,6 +737,7 @@ static uint32_t nextF = 0u;
 static int so = 0;
 static int spin = 0, cy16 = CY16, sbv = 0, cbv = 0, hav = 0;
 static int S[3];
+static int HV[3];  // halfway between the Sun and the probe, for the glint
 static int lw[2], lo[2];
 static int par = 0;
 static bool full = true;
@@ -772,6 +778,7 @@ void setup() {
   cy16 = CY16;
   sbv = cbv = hav = 0;
   S[0] = S[1] = S[2] = 0;
+  HV[0] = HV[1] = HV[2] = 0;
   par = 0;
   full = true;
   for (int i = 0; i < W * H * 3; i++) HOLD[i] = 0;
@@ -883,6 +890,16 @@ void update(float dt, const InputFrame& input) {
   S[0] = (cd * cos16(ha)) >> 14;
   S[1] = -((cd * sin16(ha)) >> 14);
   S[2] = sd;
+  {
+    const int hx = S[0] + cbv;
+    const int hy = S[1];
+    const int hz = S[2] + sbv;
+    int hl = isqrt((int64_t)hx * hx + (int64_t)hy * hy + (int64_t)hz * hz);
+    if (!hl) hl = 1;
+    HV[0] = (hx * 16384) / hl;
+    HV[1] = (hy * 16384) / hl;
+    HV[2] = (hz * 16384) / hl;
+  }
   // clouds: two layers a half life apart, each drifting its own way over the ground
   for (int l = 0; l < 2; l++) {
     if ((int32_t)(t - (uint32_t)lyB[l]) >= CP) {
@@ -1014,6 +1031,9 @@ void draw() {
   const int lw1 = lw[1];
   const int lo0 = lo[0];
   const int lo1 = lo[1];
+  const int H0 = HV[0];
+  const int H1 = HV[1];
+  const int H2 = HV[2];
   const int R2 = R16 * R16;
   const int top = ((cy16 - R16 - 48) >> 4) < 0 ? 0 : (cy16 - R16 - 48) >> 4;
   const int bot = ((cy16 + R16 + 48) >> 4) > H - 1 ? H - 1 : (cy16 + R16 + 48) >> 4;
@@ -1114,6 +1134,17 @@ void draw() {
         int vr2 = (lr * dl) >> 12;
         int vg2 = (lg * dl) >> 12;
         int vb2 = (lbb * dl) >> 12;
+        // the Sun's glint on open water, gone under cloud
+        if (tk < 48 && cl < 200) {
+          const int nh = (nx * H0 + ny * H1 + nz * H2) >> 14;
+          if (nh > 15400) {
+            const int gi = (nh - 15400) >> 4;
+            const int gg = (GLT[gi > 63 ? 63 : gi] * (256 - cl)) >> 8;
+            vr2 += (gg * 2900) >> 8;
+            vg2 += (gg * 2700) >> 8;
+            vb2 += (gg * 2300) >> 8;
+          }
+        }
         // the air over the day side, a blue veil thickening toward the limb
         const int rim = RIM[(16384 - Z) >> 7];
         vr2 += (dl * (10 + rim)) >> 11;
@@ -1180,7 +1211,7 @@ void draw() {
         if (cl > 0 && rg != 255) {
           const int g0 = GLW[cj0 * CW + ci0] + (((GLW[cj0 * CW + ci1] - GLW[cj0 * CW + ci0]) * cfu) >> 8);
           const int g1 = GLW[cj1 * CW + ci0] + (((GLW[cj1 * CW + ci1] - GLW[cj1 * CW + ci0]) * cfu) >> 8);
-          const int gl = ((g0 + (((g1 - g0) * cfv) >> 8)) * cl * nb[rg]) >> 15;
+          const int gl = ((g0 + (((g1 - g0) * cfv) >> 8)) * cl * nb[rg]) >> 14;
           r += (gl * 170) >> 8;
           g += (gl * 74) >> 8;
           b += (gl * 26) >> 8;

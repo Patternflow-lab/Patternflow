@@ -235,6 +235,13 @@ for (let r = 0; r < CH; r++) {
   const d1 = LPK[k + 2];
   LP[r] = LPK[k + 1] + ((((LPK[k + 3] - LPK[k + 1]) * (dg - d0)) / (d1 - d0)) | 0);
 }
+// the Sun's glint on calm sea, by how close the ground's normal comes to halfway between the Sun and the probe:
+// from 20 degrees off (cosine 15400 in Q14) in steps of 16, Q8
+const GLT = new Int32Array(64);
+for (let i = 0; i < 64; i++) {
+  const q = i >= 61 ? 256 : ((i * 256) / 61) | 0;
+  GLT[i] = (((q * q) >> 8) * q) >> 8;
+}
 // a substation's flash as it trips, by its age in steps of 16 ms, Q8
 const FLT = new Int32Array(32);
 for (let i = 0; i < 32; i++) {
@@ -663,18 +670,19 @@ function buildWorld(seed) {
       CLD[r * CW + c] = s >> 3; // the coarse light, borrowed until the blur
     }
   }
-  // two passes of a three by three box, the first into the second cloud field, the second into the glow
-  for (let it = 0; it < 2; it++) {
-    const src = it === 0 ? 0 : CW * CH;
+  // four passes of a three by three box, back and forth between the second cloud field and the glow
+  for (let it = 0; it < 4; it++) {
+    const src = it === 2 ? GLW : CLD;
+    const so0 = it === 1 || it === 3 ? CW * CH : 0;
     for (let r = 0; r < CH; r++) {
       for (let c = 0; c < CW; c++) {
         let s = 0;
         for (let dr = -1; dr <= 1; dr++) {
           const rr = r + dr < 0 ? 0 : r + dr > CH - 1 ? CH - 1 : r + dr;
-          for (let dc = -1; dc <= 1; dc++) s += CLD[src + rr * CW + ((c + dc) & (CW - 1))];
+          for (let dc = -1; dc <= 1; dc++) s += src[so0 + rr * CW + ((c + dc) & (CW - 1))];
         }
         const v = (s * 57) >> 9;
-        if (it === 0) CLD[CW * CH + r * CW + c] = v;
+        if (it === 0 || it === 2) CLD[CW * CH + r * CW + c] = v;
         else GLW[r * CW + c] = v;
       }
     }
@@ -722,7 +730,7 @@ function newState() {
     nextF: 0,
     // per frame, from update
     spin: 0, cy16: CY16, sb: 0, cb: 0, ha: 0,
-    S: new Int32Array(3), so: 0,
+    S: new Int32Array(3), so: 0, HV: new Int32Array(3),
     lw: new Int32Array(2), lo: new Int32Array(2),
     par: 0, full: true, HOLD: new Uint8Array(W * H * 3), // a third of the LEDs are shaded each frame, the rest keep the last
     FB: new Uint8Array(W * H * 3),
@@ -846,6 +854,16 @@ export function update(dt, input, params) {
   S[0] = (cd * cos16(ha)) >> 14;
   S[1] = -((cd * sin16(ha)) >> 14);
   S[2] = sd;
+  // halfway between the Sun and the probe, for the glint
+  {
+    const hx = S[0] + st.cb;
+    const hy = S[1];
+    const hz = S[2] + st.sb;
+    const hl = isqrt(hx * hx + hy * hy + hz * hz) || 1;
+    st.HV[0] = ((hx * 16384) / hl) | 0;
+    st.HV[1] = ((hy * 16384) / hl) | 0;
+    st.HV[2] = ((hz * 16384) / hl) | 0;
+  }
   // clouds: two layers a half life apart, each drifting its own way over the ground
   for (let l = 0; l < 2; l++) {
     if (((t - st.lyB[l]) | 0) >= CP) {
@@ -984,6 +1002,9 @@ export function draw(display, params) {
   const AG = st.ag;
   const SG = st.sg;
   const so = st.so;
+  const H0 = st.HV[0];
+  const H1 = st.HV[1];
+  const H2 = st.HV[2];
   const R2 = R16 * R16;
   const top = ((cy16 - R16 - 48) >> 4) < 0 ? 0 : (cy16 - R16 - 48) >> 4;
   const bot = ((cy16 + R16 + 48) >> 4) > H - 1 ? H - 1 : (cy16 + R16 + 48) >> 4;
@@ -1084,6 +1105,17 @@ export function draw(display, params) {
         let vr2 = (lr * dl) >> 12;
         let vg2 = (lg * dl) >> 12;
         let vb2 = (lbb * dl) >> 12;
+        // the Sun's glint on open water, gone under cloud
+        if (tk < 48 && cl < 200) {
+          const nh = (nx * H0 + ny * H1 + nz * H2) >> 14;
+          if (nh > 15400) {
+            const gi = (nh - 15400) >> 4;
+            const gg = (GLT[gi > 63 ? 63 : gi] * (256 - cl)) >> 8;
+            vr2 += (gg * 2900) >> 8;
+            vg2 += (gg * 2700) >> 8;
+            vb2 += (gg * 2300) >> 8;
+          }
+        }
         // the air over the day side, a blue veil thickening toward the limb
         const rim = RIM[(16384 - Z) >> 7];
         vr2 += (dl * (10 + rim)) >> 11;
@@ -1150,7 +1182,7 @@ export function draw(display, params) {
         if (cl > 0 && rg !== 255) {
           const g0 = GLW[cj0 * CW + ci0] + (((GLW[cj0 * CW + ci1] - GLW[cj0 * CW + ci0]) * cfu) >> 8);
           const g1 = GLW[cj1 * CW + ci0] + (((GLW[cj1 * CW + ci1] - GLW[cj1 * CW + ci0]) * cfu) >> 8);
-          const gl = ((g0 + (((g1 - g0) * cfv) >> 8)) * cl * NB[rg]) >> 15;
+          const gl = ((g0 + (((g1 - g0) * cfv) >> 8)) * cl * NB[rg]) >> 14;
           r += (gl * 170) >> 8;
           g += (gl * 74) >> 8;
           b += (gl * 26) >> 8;
