@@ -57,9 +57,11 @@ constexpr int32_t RISE = 560;    // the bath's speed rising, 256ths of an LED a 
 constexpr int32_t DRAIN = 150;   // and sinking
 // how far the liquid can reach to pull a strand over, 256ths of an LED, at nine places on Stiffness
 static const int32_t LEC[9] = {4096, 3300, 2600, 2050, 1600, 1250, 950, 680, 440};
-// strand colours along the bar, red, green and blue out of 255, read between stops: teal, sky, blue, violet, orchid, rose, coral
-static const int32_t PAL[21] = {40, 230, 200, 60, 190, 255, 70, 110, 255, 140, 80, 255, 210, 70, 240, 255, 70, 160, 255, 120, 90};
-constexpr int NPAL = 7;
+// eight inks round a wheel, red, green and blue out of 255, read between stops: teal, sky, blue, violet, orchid, rose, coral, gold
+static const int32_t PAL[24] = {40, 230, 200, 60, 190, 255, 70, 110, 255, 140, 80, 255, 210, 70, 240, 255, 70, 160, 255, 120, 90, 235, 200, 70};
+constexpr int NPAL = 8;
+constexpr int32_t FAN = 32768;  // how far round the wheel the strands' colours run along the bar, 65536ths: four stops
+constexpr int32_t DYE = 10;     // how fast a strand under the bath takes its ink, 256ths a step
 
 static int16_t SIN[4097];  // Q15, 4096 steps a turn and one more
 static int32_t TY[H], BEAM[H], LUM[H];
@@ -74,6 +76,8 @@ static int32_t par[NODES], ka[NODES], kb[NODES], lo[NODES], hi[NODES], lvl[NODES
 static int32_t zz[NODES], zt[NODES], cl[NODES], off[NODES], tip[NODES], vel[NODES], ph[NODES];
 static int32_t top[NMAX], jr[NMAX], jt[NMAX], root[NMAX], rest[NMAX];
 static int32_t sr[NMAX + 1], sumt[NMAX + 1];
+static int32_t ho[H];      // the ink each row of the strands holds, 65536ths of the wheel, from the dips that reached it
+static int32_t ink = 0;    // the bath's ink, a new one each dip
 static int32_t gw[NMAX];  // the gaps between tips as the bath's current left them, 4096ths of an even gap
 static int32_t ca = 0, cf = 0, cp = 0;  // that current: how hard it crowds and spreads the tips, its waves along the brush and where they start
 static int32_t stackN[NODES];
@@ -95,6 +99,18 @@ static inline uint32_t nextR() {
   return s;
 }
 static inline int32_t rndInt(int32_t n) { return (int32_t)(((nextR() >> 16) * (uint32_t)n) >> 16); }
+
+// an ink's colour, h in 65536ths of the wheel
+static inline void hueRGB(int32_t h, int32_t& r, int32_t& g, int32_t& b) {
+  const int32_t s = (h & 65535) >> 1;
+  const int32_t i = s >> 12;
+  const int32_t f = s & 4095;
+  const int c0 = i * 3;
+  const int c1 = i < NPAL - 1 ? c0 + 3 : 0;
+  r = PAL[c0] + (((PAL[c1] - PAL[c0]) * f) >> 12);
+  g = PAL[c0 + 1] + (((PAL[c1 + 1] - PAL[c0 + 1]) * f) >> 12);
+  b = PAL[c0 + 2] + (((PAL[c1 + 2] - PAL[c0 + 2]) * f) >> 12);
+}
 
 // the sine of a in 65536ths of a turn, Q15, read between table steps
 static inline int32_t sinQ(int32_t a) {
@@ -295,6 +311,15 @@ static void initWorld() {
   }
   for (int k = 0; k < NODES; k++) ph[k] = rndInt(65536);
   current();
+  // the brush has been dipped before: one ink down to somewhere on its length, an older one above
+  ink = rndInt(65536);
+  const int32_t old = (ink + 65536 - 12288 - rndInt(20480)) & 65535;
+  const int32_t yb = 40 + rndInt(50);
+  const int32_t dd = ((ink - old + 32768) & 65535) - 32768;
+  for (int y = 0; y < H; y++) {
+    const int32_t u = y - yb + 6;
+    ho[y] = u <= 0 ? old : u >= 6 ? ink : (old + (dd * u) / 6) & 65535;
+  }
   place();
   loosen();
   phase = 0;
@@ -395,6 +420,7 @@ static void step() {
     if (cm < 272) cm++;
     if (--timer <= 0) {
       phase = 1;
+      ink = (ink + 12288 + rndInt(20480)) & 65535;
       // mostly the bath comes up over the tips and the lower locks; one time in three it climbs near the bar
       goal = rndInt(3) == 0 ? (12 + rndInt(20)) * 256 : (58 + rndInt(40)) * 256;
       if (lev > H * 256) lev = H * 256 + 512;
@@ -426,6 +452,12 @@ static void step() {
       timer = 330 + rndInt(300);
       cm = 224;
     }
+  }
+
+  // under the bath the strands take its ink, row by row
+  for (int32_t y = lev < 0 ? 0 : lev >> 8; y < H; y++) {
+    const int32_t d = ((ink - ho[y] + 32768) & 65535) - 32768;
+    ho[y] = (ho[y] + ((d * DYE) >> 8)) & 65535;
   }
 
   // zipping, once the bath is below the tips: the closest pair against its reach, one at a time;
@@ -524,28 +556,31 @@ void draw() {
       ACC[p + 1] = 52;
       ACC[p + 2] = 70;
     }
-  // the bath, a dim blue body under a bright surface
+  // the bath, its ink dim under a bright surface
+  int32_t ir, ig, ib;
+  hueRGB(ink + (FAN >> 1), ir, ig, ib);
+  const int32_t br = (ir * 44) >> 8;
+  const int32_t bg = (ig * 44) >> 8;
+  const int32_t bb = (ib * 44) >> 8;
+  const int32_t er = (ir * 150) >> 8;
+  const int32_t eg = (ig * 150) >> 8;
+  const int32_t eb = (ib * 150) >> 8;
   for (int32_t y = ly < 0 ? 0 : ly; y < H; y++) {
     const bool edge = y == ly;
     for (int x = 0; x < W; x++) {
       const int p = (y * W + x) * 3;
-      ACC[p] += edge ? 40 : 6;
-      ACC[p + 1] += edge ? 120 : 26;
-      ACC[p + 2] += edge ? 160 : 52;
+      ACC[p] = (uint16_t)(ACC[p] + (edge ? er : br));
+      ACC[p + 1] = (uint16_t)(ACC[p + 1] + (edge ? eg : bg));
+      ACC[p + 2] = (uint16_t)(ACC[p + 2] + (edge ? eb : bb));
     }
   }
   // the strands
   for (int i = 0; i < n; i++) {
-    const int32_t cp = (i * (NPAL - 1) * 4096) / (n - 1);
-    const int32_t ci = cp >> 12;
-    const int32_t cf = cp & 4095;
-    const int c0 = ci * 3;
-    const int c1 = ci < NPAL - 1 ? c0 + 3 : c0;
-    const int32_t cr = PAL[c0] + (((PAL[c1] - PAL[c0]) * cf) >> 12);
-    const int32_t cg = PAL[c0 + 1] + (((PAL[c1 + 1] - PAL[c0 + 1]) * cf) >> 12);
-    const int32_t cb = PAL[c0 + 2] + (((PAL[c1 + 2] - PAL[c0 + 2]) * cf) >> 12);
+    const int32_t bp = (i * FAN) / (n - 1);
     const int base = i * H;
     for (int y = Y0; y <= Y1; y++) {
+      int32_t cr, cg, cb;
+      hueRGB(bp + ho[y], cr, cg, cb);
       const int32_t x = X[base + y];
       int32_t sh = 256 + (DZ[base + y] >> 4);
       sh = sh < 150 ? 150 : sh > 320 ? 320 : sh;
@@ -568,9 +603,11 @@ void draw() {
     }
     // its tip, a small glow paled towards white
     const int32_t tx = X[base + Y1];
-    const int32_t gr = (cr + 255) >> 1;
-    const int32_t gg = (cg + 255) >> 1;
-    const int32_t gb = (cb + 255) >> 1;
+    int32_t tr, tg, tb;
+    hueRGB(bp + ho[Y1], tr, tg, tb);
+    const int32_t gr = (tr + 255) >> 1;
+    const int32_t gg = (tg + 255) >> 1;
+    const int32_t gb = (tb + 255) >> 1;
     const int32_t tk = Y1 >= ly ? 110 : 170;
     for (int yy = Y1 - 3; yy <= Y1 + 3; yy++) {
       if (yy < 0 || yy >= H) continue;

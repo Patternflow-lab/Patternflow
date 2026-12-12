@@ -36,10 +36,12 @@ const RISE = 560; // the bath's speed rising, 256ths of an LED a step
 const DRAIN = 150; // and sinking
 // how far the liquid can reach to pull a strand over, 256ths of an LED, at nine places on Stiffness
 const LEC = [4096, 3300, 2600, 2050, 1600, 1250, 950, 680, 440];
-// strand colours along the bar, red, green and blue out of 255, read between stops: teal, sky, blue, violet, orchid, rose, coral
+// eight inks round a wheel, red, green and blue out of 255, read between stops: teal, sky, blue, violet, orchid, rose, coral, gold
 // prettier-ignore
-const PAL = [40, 230, 200, 60, 190, 255, 70, 110, 255, 140, 80, 255, 210, 70, 240, 255, 70, 160, 255, 120, 90];
-const NPAL = 7;
+const PAL = [40, 230, 200, 60, 190, 255, 70, 110, 255, 140, 80, 255, 210, 70, 240, 255, 70, 160, 255, 120, 90, 235, 200, 70];
+const NPAL = 8;
+const FAN = 32768; // how far round the wheel the strands' colours run along the bar, 65536ths: four stops
+const DYE = 10; // how fast a strand under the bath takes its ink, 256ths a step
 
 // sine in Q15, 4096 steps a turn and one more, from a Taylor series in Q24 integers, so the twin builds the same table
 const SIN = new Int32Array(4097);
@@ -58,6 +60,18 @@ const SIN = new Int32Array(4097);
   for (let j = 1; j < 2048; j++) SIN[2048 + j] = -SIN[j];
   SIN[4096] = SIN[0];
 }
+// an ink's colour, h in 65536ths of the wheel
+function hueRGB(h, o) {
+  const s = (h & 65535) >> 1;
+  const i = s >> 12;
+  const f = s & 4095;
+  const c0 = i * 3;
+  const c1 = i < NPAL - 1 ? c0 + 3 : 0;
+  o[0] = PAL[c0] + (((PAL[c1] - PAL[c0]) * f) >> 12);
+  o[1] = PAL[c0 + 1] + (((PAL[c1 + 1] - PAL[c0 + 1]) * f) >> 12);
+  o[2] = PAL[c0 + 2] + (((PAL[c1 + 2] - PAL[c0 + 2]) * f) >> 12);
+}
+
 // the sine of a in 65536ths of a turn, Q15, read between table steps
 function sinQ(a) {
   a &= 65535;
@@ -125,6 +139,9 @@ function newState() {
     jr: new Int32Array(NMAX), // each strand's own small error in its root and its tip
     jt: new Int32Array(NMAX),
     gw: new Int32Array(NMAX), // the gaps between tips as the bath's current left them, 4096ths of an even gap
+    ho: new Int32Array(H), // the ink each row of the strands holds, 65536ths of the wheel, from the dips that reached it
+    ink: 0, // the bath's ink, a new one each dip
+    rgb: new Int32Array(3),
     ca: 0, // that current: how hard it crowds and spreads the tips, its waves along the brush and where they start
     cf: 0,
     cp: 0,
@@ -286,6 +303,15 @@ function init(st) {
   }
   for (let k = 0; k < NODES; k++) st.ph[k] = rndInt(st, 65536);
   current(st);
+  // the brush has been dipped before: one ink down to somewhere on its length, an older one above
+  st.ink = rndInt(st, 65536);
+  const old = (st.ink + 65536 - 12288 - rndInt(st, 20480)) & 65535;
+  const yb = 40 + rndInt(st, 50);
+  const dd = ((st.ink - old + 32768) & 65535) - 32768;
+  for (let y = 0; y < H; y++) {
+    const u = y - yb + 6;
+    st.ho[y] = u <= 0 ? old : u >= 6 ? st.ink : (old + (((dd * u) / 6) | 0)) & 65535;
+  }
   place(st);
   loosen(st);
   st.phase = 0;
@@ -387,6 +413,7 @@ function step(st) {
     if (st.cm < 272) st.cm++;
     if (--st.timer <= 0) {
       st.phase = 1;
+      st.ink = (st.ink + 12288 + rndInt(st, 20480)) & 65535;
       // mostly the bath comes up over the tips and the lower locks; one time in three it climbs near the bar
       st.goal = rndInt(st, 3) === 0 ? (12 + rndInt(st, 20)) * 256 : (58 + rndInt(st, 40)) * 256;
       if (st.lev > H * 256) st.lev = H * 256 + 512;
@@ -418,6 +445,12 @@ function step(st) {
       st.timer = 330 + rndInt(st, 300);
       st.cm = 224;
     }
+  }
+
+  // under the bath the strands take its ink, row by row
+  for (let y = st.lev < 0 ? 0 : st.lev >> 8; y < H; y++) {
+    const d = ((st.ink - st.ho[y] + 32768) & 65535) - 32768;
+    st.ho[y] = (st.ho[y] + ((d * DYE) >> 8)) & 65535;
   }
 
   // zipping, once the bath is below the tips: the closest pair against its reach, one at a time;
@@ -500,7 +533,7 @@ export function update(dt, input, params) {
 export function draw(display, params) {
   if (!params.st || !params.st.init) update(0, null, params);
   const st = params.st;
-  const { ACC, X, DZ } = st;
+  const { ACC, X, DZ, ho, rgb } = st;
   ACC.fill(0);
   const n = st.n;
   const ly = st.lev >> 8;
@@ -514,28 +547,32 @@ export function draw(display, params) {
       ACC[p + 1] = 52;
       ACC[p + 2] = 70;
     }
-  // the bath, a dim blue body under a bright surface
+  // the bath, its ink dim under a bright surface
+  hueRGB(st.ink + (FAN >> 1), rgb);
+  const br = (rgb[0] * 44) >> 8;
+  const bg = (rgb[1] * 44) >> 8;
+  const bb = (rgb[2] * 44) >> 8;
+  const er = (rgb[0] * 150) >> 8;
+  const eg = (rgb[1] * 150) >> 8;
+  const eb = (rgb[2] * 150) >> 8;
   for (let y = ly < 0 ? 0 : ly; y < H; y++) {
     const edge = y === ly;
     for (let x = 0; x < W; x++) {
       const p = (y * W + x) * 3;
-      ACC[p] += edge ? 40 : 6;
-      ACC[p + 1] += edge ? 120 : 26;
-      ACC[p + 2] += edge ? 160 : 52;
+      ACC[p] += edge ? er : br;
+      ACC[p + 1] += edge ? eg : bg;
+      ACC[p + 2] += edge ? eb : bb;
     }
   }
   // the strands
   for (let i = 0; i < n; i++) {
-    const cp = (i * (NPAL - 1) * 4096) / (n - 1) | 0;
-    const ci = cp >> 12;
-    const cf = cp & 4095;
-    const c0 = ci * 3;
-    const c1 = ci < NPAL - 1 ? c0 + 3 : c0;
-    const cr = PAL[c0] + (((PAL[c1] - PAL[c0]) * cf) >> 12);
-    const cg = PAL[c0 + 1] + (((PAL[c1 + 1] - PAL[c0 + 1]) * cf) >> 12);
-    const cb = PAL[c0 + 2] + (((PAL[c1 + 2] - PAL[c0 + 2]) * cf) >> 12);
+    const bp = ((i * FAN) / (n - 1)) | 0;
     const base = i * H;
     for (let y = Y0; y <= Y1; y++) {
+      hueRGB(bp + ho[y], rgb);
+      const cr = rgb[0];
+      const cg = rgb[1];
+      const cb = rgb[2];
       const x = X[base + y];
       let sh = 256 + (DZ[base + y] >> 4);
       sh = sh < 150 ? 150 : sh > 320 ? 320 : sh;
@@ -558,9 +595,10 @@ export function draw(display, params) {
     }
     // its tip, a small glow paled towards white
     const tx = X[base + Y1];
-    const gr = (cr + 255) >> 1;
-    const gg = (cg + 255) >> 1;
-    const gb = (cb + 255) >> 1;
+    hueRGB(bp + ho[Y1], rgb);
+    const gr = (rgb[0] + 255) >> 1;
+    const gg = (rgb[1] + 255) >> 1;
+    const gb = (rgb[2] + 255) >> 1;
     const tk = Y1 >= ly ? 110 : 170;
     for (let yy = Y1 - 3; yy <= Y1 + 3; yy++) {
       if (yy < 0 || yy >= H) continue;
