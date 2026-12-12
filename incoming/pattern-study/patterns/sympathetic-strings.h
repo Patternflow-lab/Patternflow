@@ -209,7 +209,7 @@ static void initWorld() {
   pluckT = 30;
   cueT = WARM - 24;
   strumT = 900 + rndInt(1800);
-  restrT = 1800 + rndInt(2400);
+  restrT = 240 + rndInt(480);
   sleft = 0;
   scd = 0;
   for (int p = 0; p < N * 3; p++) OUT[p] = 0;
@@ -286,7 +286,7 @@ static int32_t kinned() {
 static void step() {
   const int32_t ns = countOf();
   if (--restrT <= 0) {
-    restrT = 2400 + rndInt(2400);
+    restrT = 480 + rndInt(480);
     const int32_t j = rndInt(ns);
     if (life[j] == 0) life[j] = -1;
   }
@@ -310,7 +310,7 @@ static void step() {
     len[i] = lengthOf(i);
   }
   if (--pluckT <= 0) {
-    pluckT = 72 + rndInt(168);
+    pluckT = 36 + rndInt(84);
     pluck(rndInt(ns), 4096);
   }
   if (cueT > 0 && --cueT == 0) pluck(kinned(), 4096);

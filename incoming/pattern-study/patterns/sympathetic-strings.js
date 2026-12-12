@@ -212,7 +212,7 @@ function init(st) {
   st.pluck = 30;
   st.cue = WARM - 24;
   st.strum = 900 + rndInt(st, 1800);
-  st.restr = 1800 + rndInt(st, 2400);
+  st.restr = 240 + rndInt(st, 480);
   st.sleft = 0;
   st.OUT.fill(0);
 }
@@ -306,7 +306,7 @@ function step(st) {
   const ns = count(st);
   // the slow life of the strings: now and then one is taken down and another hung in its place
   if (--st.restr <= 0) {
-    st.restr = 2400 + rndInt(st, 2400);
+    st.restr = 480 + rndInt(st, 480); // one every 8 to 16 s
     const j = rndInt(st, ns);
     if (st.life[j] === 0) st.life[j] = -1;
   }
@@ -329,9 +329,9 @@ function step(st) {
     }
     st.len[i] = lengthOf(st, i);
   }
-  // a pluck every 1.2 to 4 s, and now and then a strum across four to seven neighbours
+  // a pluck every 0.6 to 2 s, and now and then a strum across four to seven neighbours
   if (--st.pluck <= 0) {
-    st.pluck = 72 + rndInt(st, 168);
+    st.pluck = 36 + rndInt(st, 84);
     pluck(st, rndInt(st, ns), 4096);
   }
   // and the opening's own, 0.4 s before the first frame
