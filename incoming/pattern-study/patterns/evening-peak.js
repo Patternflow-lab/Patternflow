@@ -148,11 +148,14 @@ for (let i = 0; i <= 4096; i++) TONE[i] = (190 * isqrt(i * 4096)) >> 12;
 
 // sunlight on the ground by the sun's height mu (Q14 in steps of 16): mu to the 3/4, Q12
 const LS = new Int32Array(1025);
+// and on a cloud deck, which scatters the low sun through its depth: mu (Q14 in steps of 32) to the 1/2, Q12
+const LC = new Int32Array(513);
 for (let i = 0; i <= 1024; i++) {
   const x = i * 16;
   const s = isqrt(x * 16384);
   LS[i] = isqrt(x * s) >> 2;
 }
+for (let i = 0; i <= 512; i++) LC[i] = isqrt(i * 524288) >> 2;
 // the air at the limb by 1 - depth (Q14 in steps of 128), Q8: the path through it lengthens toward the edge
 const RIM = new Int32Array(129);
 for (let i = 0; i < 129; i++) RIM[i] = (i * i * i * i) >> 20;
@@ -221,7 +224,7 @@ for (let i = 0; i < 256; i++) {
 const CC = new Int32Array(256);
 for (let i = 0; i < 256; i++) {
   const v = ((i - 132) * 256) / 70 | 0;
-  CC[i] = v < 0 ? 0 : v > 230 ? 230 : v;
+  CC[i] = v < 0 ? 0 : v > 248 ? 248 : v;
 }
 // the cloud of each row before the noise: the equatorial band, the clear subtropics, the storm belts, the poles
 const LPK = [0, 30, 10, 22, 20, -50, 30, -40, 44, 30, 56, 34, 70, 6, 90, -10];
@@ -1093,18 +1096,17 @@ export function draw(display, params) {
       if (e > -400) {
         const mu = e + 300 > 16383 ? 16383 : e + 300 < 0 ? 0 : e + 300;
         const dl = LS[mu >> 4];
+        const dc = LC[mu >> 5];
         const tk = TER[j0 * TW + i0];
-        let lr = GPR[tk];
-        let lg = GPG[tk];
-        let lbb = GPB[tk];
-        // the cloud tops by the depth of the cloud: towers brightest, thin decks grey
-        const cw = 2500 + cn * 7;
-        lr += ((cw - lr) * cl) >> 8;
-        lg += ((cw + 50 - lg) * cl) >> 8;
-        lbb += ((cw + 110 - lbb) * cl) >> 8;
-        let vr2 = (lr * dl) >> 12;
-        let vg2 = (lg * dl) >> 12;
-        let vb2 = (lbb * dl) >> 12;
+        const lr = GPR[tk];
+        const lg = GPG[tk];
+        const lbb = GPB[tk];
+        // the cloud tops by the depth of the cloud: towers brightest, thin decks grey, lit flatter than the ground
+        const cw = 3100 + cn * 7;
+        const ic = 256 - cl;
+        let vr2 = (((lr * dl) >> 12) * ic + ((cw * dc) >> 12) * cl) >> 8;
+        let vg2 = (((lg * dl) >> 12) * ic + (((cw + 50) * dc) >> 12) * cl) >> 8;
+        let vb2 = (((lbb * dl) >> 12) * ic + (((cw + 110) * dc) >> 12) * cl) >> 8;
         // the Sun's glint on open water, gone under cloud
         if (tk < 48 && cl < 200) {
           const nh = (nx * H0 + ny * H1 + nz * H2) >> 14;

@@ -71,6 +71,8 @@ static int32_t RC22[513];
 static int32_t EXPT[512];
 static uint8_t TONE[4097];
 static int16_t LS[1025];
+// and on a cloud deck, which scatters the low sun through its depth: mu (Q14 in steps of 32) to the 1/2, Q12
+static int16_t LC[513];
 static int16_t RIM[129];
 static int16_t TWL[52];
 static uint8_t WR[256], WG[256], WB[256];
@@ -239,6 +241,7 @@ static void buildTables() {
     const int s = isqrt((int64_t)x * 16384);
     LS[i] = (int16_t)(isqrt((int64_t)x * s) >> 2);
   }
+  for (int i = 0; i <= 512; i++) LC[i] = (int16_t)(isqrt((int64_t)i * 524288) >> 2);
   for (int i = 0; i < 129; i++) RIM[i] = (int16_t)((i * i * i * i) >> 20);
   for (int i = 0; i < 52; i++) {
     const int m = i * 64 - 1600;
@@ -292,7 +295,7 @@ static void buildTables() {
   }
   for (int i = 0; i < 256; i++) {
     const int v = ((i - 132) * 256) / 70;
-    CC[i] = (uint8_t)(v < 0 ? 0 : v > 230 ? 230 : v);
+    CC[i] = (uint8_t)(v < 0 ? 0 : v > 248 ? 248 : v);
   }
   {
     static const int LPK[16] = {0, 30, 10, 22, 20, -50, 30, -40, 44, 30, 56, 34, 70, 6, 90, -10};
@@ -1122,18 +1125,17 @@ void draw() {
       if (e > -400) {
         const int mu = e + 300 > 16383 ? 16383 : e + 300 < 0 ? 0 : e + 300;
         const int dl = LS[mu >> 4];
+        const int dc = LC[mu >> 5];
         const int tk = TER[j0 * TW + i0];
-        int lr = GPR[tk];
-        int lg = GPG[tk];
-        int lbb = GPB[tk];
-        // the cloud tops by the depth of the cloud: towers brightest, thin decks grey
-        const int cw = 2500 + cn * 7;
-        lr += ((cw - lr) * cl) >> 8;
-        lg += ((cw + 50 - lg) * cl) >> 8;
-        lbb += ((cw + 110 - lbb) * cl) >> 8;
-        int vr2 = (lr * dl) >> 12;
-        int vg2 = (lg * dl) >> 12;
-        int vb2 = (lbb * dl) >> 12;
+        const int lr = GPR[tk];
+        const int lg = GPG[tk];
+        const int lbb = GPB[tk];
+        // the cloud tops by the depth of the cloud: towers brightest, thin decks grey, lit flatter than the ground
+        const int cw = 3100 + cn * 7;
+        const int ic = 256 - cl;
+        int vr2 = (((lr * dl) >> 12) * ic + ((cw * dc) >> 12) * cl) >> 8;
+        int vg2 = (((lg * dl) >> 12) * ic + (((cw + 50) * dc) >> 12) * cl) >> 8;
+        int vb2 = (((lbb * dl) >> 12) * ic + (((cw + 110) * dc) >> 12) * cl) >> 8;
         // the Sun's glint on open water, gone under cloud
         if (tk < 48 && cl < 200) {
           const int nh = (nx * H0 + ny * H1 + nz * H2) >> 14;
