@@ -908,5 +908,6 @@
   "timesplit": { "label": "때가 갈라진 색 채널", "color": "#e8e4f0" },
   "crypsis": { "label": "먹히며 바탕을 닮아 가는 무리", "color": "#c9a227" },
   "tintbounce": { "label": "튈 때마다 색이 걸러지는 빛", "color": "#d0479a" },
-  "drawdown": { "label": "깔때기로 끌려 내려가는 붓기 기록", "color": "#ff5c93" }
+  "drawdown": { "label": "깔때기로 끌려 내려가는 붓기 기록", "color": "#ff5c93" },
+  "bloomwell": { "label": "넘쳐 흐르는 빛 우물", "color": "#f4b860" }
 }
