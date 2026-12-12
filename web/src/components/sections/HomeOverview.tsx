@@ -55,12 +55,13 @@ const SHOT_COUNT = 12;
 // The maker's three blocks, each with one builder's build and words under
 // it. The builders stood in a section of their own further down, under the
 // mono name "From people who built one", and a 390px phone went 1,412px
-// from the wall's last photo to SimonePDA's with no picture: the steps and
-// the three blocks, all type. Each builder says in their own words what the
-// block over them says. SimonePDA ends on "fully Open Sourced and very well
-// documented", under "Open-source hardware"; jof calls it "a nice crossover
-// of hacker culture and arts", under "Media art, made easy to make"; and
-// saladman built one "for me and my kids to jam with", under "Easy and fun".
+// from the wall's last photo to the first builder's with no picture: the
+// steps and the three blocks, all type. Each post shows what the block over
+// it says. jof's Patternflood, a birch box cut at a community makerspace and
+// shared in the Build tab, stands under "People keep sharing their own
+// enclosures"; SimonePDA's lit spiral and "patterns designed and coded using
+// even simple chatbots" under "Use AI to create your own pattern"; and
+// saladman's, built "for me and my kids to jam with", under "Easy and fun".
 // The words of both are as their writers wrote them.
 const POSTER_BLOCKS: PosterBlock[] = [
   {
@@ -68,11 +69,11 @@ const POSTER_BLOCKS: PosterBlock[] = [
     body:
       'The schematics and build guide are public online, so anyone in the world can build and play one. People keep sharing their own enclosures and variations of light.',
     voice: {
-      slug: 'simonepda-uae',
-      photo: 3,
+      slug: 'jof-patternflood-usa',
+      photo: 0,
       quote:
-        'This one stands out because it is both huge and interactive. Generative Art using AI to code is another cool recent development and this design is made explicitly to include patterns designed and coded using even simple chatbots. Last but not least important is fully Open Sourced and very well documented, that is the true meaning of open sourcing a project.',
-      author: 'SimonePDA',
+        "in a world with so much bullshit, rent-seeking, and general misery having something so simple and pure like this to share with other people feels like an important way to connect in an honest way. it's like a nice crossover of hacker culture and arts",
+      author: 'jof',
     },
   },
   {
@@ -80,11 +81,11 @@ const POSTER_BLOCKS: PosterBlock[] = [
     body:
       'Even if you have never soldered before, you can finish the hardware. You do not need to write code either. Use AI to create your own pattern and share it with everyone.',
     voice: {
-      slug: 'jof-patternflood-usa',
-      photo: 0,
+      slug: 'simonepda-uae',
+      photo: 3,
       quote:
-        "in a world with so much bullshit, rent-seeking, and general misery having something so simple and pure like this to share with other people feels like an important way to connect in an honest way. it's like a nice crossover of hacker culture and arts",
-      author: 'jof',
+        'This one stands out because it is both huge and interactive. Generative Art using AI to code is another cool recent development and this design is made explicitly to include patterns designed and coded using even simple chatbots. Last but not least important is fully Open Sourced and very well documented, that is the true meaning of open sourcing a project.',
+      author: 'SimonePDA',
     },
   },
   {

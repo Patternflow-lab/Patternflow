@@ -94,22 +94,29 @@ describe('HomeOverview', () => {
       expect(kids.map((k) => k.tagName)).toEqual(['H2', 'P', 'FIGURE']);
       return kids[2] as HTMLElement;
     });
+    const order = ['jof-patternflood-usa', 'simonepda-uae', 'saladman-uk'];
     expect(posts.map((post) => post.querySelector('a')!.getAttribute('href'))).toEqual(
-      QUOTED.map((slug) => `/inside/${slug}`),
+      order.map((slug) => `/inside/${slug}`),
     );
-    // Each builder's own words, under the block they speak to.
-    expect(posts[0].textContent).toContain('fully Open Sourced and very well documented');
-    expect(posts[1].textContent).toContain("a nice crossover of hacker culture and arts");
+    // Each builder's own words, under the block their build and words show:
+    // a case of jof's own under "their own enclosures", SimonePDA's
+    // patterns from a chatbot under "Use AI", saladman's jams with the kids
+    // under "Easy and fun".
+    expect(posts[0].textContent).toContain('a nice crossover of hacker culture and arts');
+    expect(posts[1].textContent).toContain('patterns designed and coded using even simple chatbots');
     expect(posts[2].textContent).toContain('for me and my kids to jam with');
     // With no section name over them, the line under the name says who is
     // speaking: someone who built one, where they built it.
     for (const [i, post] of posts.entries()) {
-      const pin = builds.find((b) => b.slug === QUOTED[i])!;
+      const pin = builds.find((b) => b.slug === order[i])!;
       expect(post.textContent).toContain(`Built in ${pin.location.label}`);
       expect(within(post).getByRole('img')).toBeTruthy();
     }
     const css = moduleCss('HomeOverview.module.css');
     expect(css).toMatch(/\.blockBody \+ \.post\s*\{\s*margin-top: var\(--pf-home-item\);/);
+    // "Built in Leeds, United Kingdom" broke as "United / Kingdom" beside
+    // a 129px photo on a 390px phone.
+    expect(css).toMatch(/\.postPlace\s*\{[^}]*text-wrap: balance;/);
   });
 
   it('says the line over the wall out loud, the three titles louder, and the rest in mono', () => {

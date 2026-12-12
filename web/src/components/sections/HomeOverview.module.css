@@ -335,6 +335,7 @@
 .postPlace {
   display: block;
   color: var(--ink-muted);
+  text-wrap: balance;
 }
 
 .postText {
