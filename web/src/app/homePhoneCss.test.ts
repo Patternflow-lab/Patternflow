@@ -69,62 +69,41 @@ describe('the home view on a phone', () => {
     expect(declaration(ig.body, 'min-width')).toBe('44px');
   });
 
-  it('sets the line under the wordmark over a section title, at both widths', () => {
-    // 12 December: 20px under a 23px bold title on a phone, and level with
-    // it at 28px on a desktop, so "Open-source hardware" outranked what
-    // Patternflow is.
-    const desktopTitle = rules(css).find((r) => r.selectors.includes(':root') && declaration(r.body, '--pf-home-title'))!;
+  it('sets the line under the wordmark over every size under it, at both widths', () => {
+    // 12 December: a 20px bold title stood under a 22px line on a phone, and
+    // a 24px one under a 32px line on a desktop, over each block of the
+    // maker's prose. The titles are set as the kickers are now, and the
+    // biggest size under the line is the lead, a step's or a question's.
+    expect(css).not.toMatch(/--pf-home-title/);
+    const desktop = rules(css).find((r) => r.selectors.includes(':root') && declaration(r.body, '--pf-home-lead'))!;
     const desktopLine = rules(css).find((r) => r.selectors.includes('.hero-copy .kicker'))!;
-    // clamp(23px, 5.55cqi, 40px): 32px at 1440, over the 24px title. Its
-    // least, 23px, is for a panel under about 550px, where the title is 22px.
+    // clamp(23px, 5.55cqi, 40px): 32px at 1440. Its least, 23px, is for a
+    // panel under about 550px.
     const [least, , most] = declaration(desktopLine.body, 'font-size')!.match(/clamp\((.+)\)/)![1].split(/,\s*/);
     expect(least).toBe('23px');
     expect(most).toBe('40px');
-    const at1440 = (5.55 / 100) * 577; // the column at 1440 is 577px
-    expect(at1440).toBeGreaterThan(parseFloat(declaration(desktopTitle.body, '--pf-home-title')!));
-    // Measured 12 December: the panel's column is 442px at a 1181px window,
-    // a 24.5px line, and 473px at 1240, 26.2px. Held to 1180, the narrow
-    // title left a 24px one under a line half a pixel bigger.
-    const at = css.search(/@media \(min-width: 901px\) and \(max-width: \d+px\)\s*\{\s*:root\s*\{\s*--pf-home-title/);
-    expect(at).toBeGreaterThan(-1);
-    const narrow = css.slice(at);
-    expect(Number(narrow.match(/max-width: (\d+)px/)![1])).toBeGreaterThanOrEqual(1240);
-    const narrowTitle = rules(narrow).find((r) => r.selectors.includes(':root'))!;
-    expect(parseFloat(declaration(narrowTitle.body, '--pf-home-title')!)).toBeLessThan(23);
+    expect(parseFloat(least)).toBeGreaterThan(parseFloat(declaration(desktop.body, '--pf-home-lead')!) + 3);
   });
 
-  it('keeps the line over the title on every phone, and on a tablet', () => {
-    // 12 December: at 360px the line (6.4cqi of a 312px column) was 20.0px,
-    // level with the 20px bold title. Both now follow the column, so the
-    // sizes are worked out here from the rules, at each width.
-    const phoneTitle = own(':root').find((r) => declaration(r.body, '--pf-home-title'))!;
+  it('keeps the line over the lead on every phone, and on a tablet', () => {
+    // The line follows the column, so its size is worked out here from the
+    // rules, at each width.
+    const phoneRoot = own(':root').find((r) => declaration(r.body, '--pf-home-lead'))!;
     const [phoneLine] = own('.hero-copy .kicker');
     const line = declaration(phoneLine.body, 'font-size')!;
-    const title = declaration(phoneTitle.body, '--pf-home-title')!;
     const [cap, phoneShare, growShare] = line
       .match(/^max\(min\(([\d.]+)px, ([\d.]+)cqi\), ([\d.]+)cqi\)$/)!
       .slice(1)
       .map(Number);
-    const [least, gutters, share, most] = title
-      .match(/^clamp\(([\d.]+)px, calc\(\(100vw - (\d+)px\) \* ([\d.]+)\), ([\d.]+)px\)$/)!
-      .slice(1)
-      .map(Number);
     const [hero] = own('.hero').filter((r) => declaration(r.body, 'max-width'));
-    const column = (w: number) => Math.min(w - gutters, parseFloat(declaration(hero.body, 'max-width')!));
+    const column = (w: number) => Math.min(w - 48, parseFloat(declaration(hero.body, 'max-width')!));
     const lineAt = (w: number) => Math.max(Math.min(cap, (phoneShare / 100) * column(w)), (growShare / 100) * column(w));
-    const titleAt = (w: number) => Math.min(Math.max(least, (w - gutters) * share), most);
-    // 1.5px over it from a 360px screen up, and over it from
-    // 325px; at 320 the two are 17.4 and 17.5px.
-    for (const w of [360, 375, 390, 393, 412, 430, 600, 768, 834, 900]) {
-      expect(lineAt(w), `${w}px`).toBeGreaterThan(titleAt(w) + 1.5);
+    const lead = parseFloat(declaration(phoneRoot.body, '--pf-home-lead')!);
+    for (const w of [320, 360, 375, 390, 393, 412, 430, 600, 768, 834, 900]) {
+      expect(lineAt(w), `${w}px`).toBeGreaterThan(lead);
     }
-    for (const w of [325, 340, 350]) expect(lineAt(w), `${w}px`).toBeGreaterThan(titleAt(w));
-    expect(titleAt(360)).toBeCloseTo(18.25, 1);
-    expect(titleAt(390)).toBe(20);
     expect(lineAt(390)).toBeCloseTo(21.9, 1);
-    // A step or a question is 17px, under the title at every width.
-    const lead = parseFloat(declaration(phoneTitle.body, '--pf-home-lead')!);
-    expect(least).toBeGreaterThan(lead);
+    expect(lead).toBe(17);
   });
 
   it('holds the home column to 560px on a tablet, in the middle', () => {

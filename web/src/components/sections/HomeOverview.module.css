@@ -17,25 +17,21 @@
   container-type: inline-size;
 }
 
-/* ── Poster prose ── */
+/* ── The maker's prose ── */
 
-.poster {
-  padding: 0 0 var(--pf-home-sec);
-}
-
+/* Each title is set as a section's name is (.kicker, which the block's h2
+   also carries), --pf-home-tight over its words, and the words are the
+   lead size in ink. They were a 20 to 24px bold title over a grey
+   paragraph, three times: the biggest type under the hero was the titles,
+   and the maker's sentences were the palest. */
 .blocks {
   display: flex;
   flex-direction: column;
   gap: var(--pf-home-item);
 }
 
-.blockTitle {
-  font-family: var(--pretendard);
-  font-size: var(--pf-home-title);
-  font-weight: 700;
-  line-height: 1.2;
-  letter-spacing: -0.022em;
-  color: var(--ink);
+/* Both classes, so it wins over .kicker's own margin of 0 further down. */
+.kicker.blockTitle {
   margin: 0 0 var(--pf-home-tight);
 }
 
@@ -43,7 +39,7 @@
   max-width: var(--pf-home-measure);
   font-size: var(--pf-home-lead);
   line-height: 1.6;
-  color: var(--ink-muted);
+  color: var(--ink);
   margin: 0;
   text-wrap: pretty;
 }
@@ -104,7 +100,8 @@
 /* ── Photo wall ── */
 
 /* Three a row in a column under 440px, four from 440px up (12 divides by
-   both). A photo is 102px on a 360px phone, 112px at 390, 97px in a 901px
+   both). A photo is 118px on a 360px phone, 128px at 390 (the wall runs
+   past the gutter there, below), 97px in a 901px
    window's 297px column and 107px in the narrowest column of four. The
    window decided it before: a 560px tablet column had three 185px photos
    in four rows, and a 1000px window's 348px column four 84px ones. */
@@ -118,6 +115,16 @@
   .photoWall {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 4px;
+  }
+}
+
+/* On a phone the wall runs from one edge of the screen to the other, past
+   the 24px gutter, as a profile's grid does on Instagram: a photo is 128px
+   at 390 and not 112, and 118px at 360. Its kicker and caption keep the
+   column. The posts further down run to the right edge the same way. */
+@media (max-width: 599px) {
+  .photoWall {
+    margin: 0 -24px;
   }
 }
 

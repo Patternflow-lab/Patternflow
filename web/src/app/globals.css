@@ -187,11 +187,14 @@
        has --pf-home-sec above and below; a kicker stands --pf-home-head over
        what it names; items in a section are --pf-home-item apart, a title
        sits --pf-home-tight over its text, and a row of a list (a step, a
-       question) has --pf-home-row above and below. Four sizes of type:
-       title, lead, body, small. The hero's line under the wordmark is set a
-       step over the title (32px at 1440, 22px on a phone), since it says what
-       Patternflow is: at the same size, or under it, a section's bold title
-       outranked it. The phone's values are at 900px below. Running text
+       question) has --pf-home-row above and below. Three sizes of type
+       under the hero, lead, body and small, and the mono of the kickers.
+       The hero's line under the wordmark (32px at 1440, 22px on a phone)
+       is the biggest of them, since it says what Patternflow is. A fourth
+       size, a bold title of 20 to 24px, stood over each block of the
+       maker's prose until 12 December 2026, a step under the line, and
+       read as a product's three features. The phone's values are at 900px
+       below. Running text
        stops at --pf-home-measure, 34em of its own size, the line the
        builders' words already kept: on a 1920px screen and an 834px tablet
        the prose ran 81 to 88 characters a line. */
@@ -201,26 +204,10 @@
     --pf-home-item: 40px;
     --pf-home-tight: 12px;
     --pf-home-row: 20px;
-    --pf-home-title: 24px;
     --pf-home-lead: 19px;
     --pf-home-body: 17px;
     --pf-home-small: 14.5px;
   }
-  /* A desktop panel under about 585px (a window under 1240px) sets the
-     hero's line at 23 to 26px, so a section's title steps down to 22px
-     under it. The step stopped at 1180px, and from 1181 to about 1230 the
-     line was 24.5 to 26px over a 24px title. */
-  @media (min-width: 901px) and (max-width: 1240px) {
-    :root {
-      --pf-home-title: 22px;
-    }
-  }
-  /* On a phone the title is 20px from a 390px screen up. Under that it
-     shrinks with the column, as the hero's line does (min(22px, 6.4cqi)),
-     so it stays a step under the line: at 360px the two were both 20px,
-     and the bold title outranked what Patternflow is. 18.3px at 360,
-     19.1px at 375. It stops at 17.5px, over the 17px of a step or a
-     question, which a 320px screen reaches. */
   @media (max-width: 900px) {
     :root {
       --pf-home-sec: 48px;
@@ -228,7 +215,6 @@
       --pf-home-item: 32px;
       --pf-home-tight: 10px;
       --pf-home-row: 18px;
-      --pf-home-title: clamp(17.5px, calc((100vw - 48px) * 0.0585), 20px);
       --pf-home-lead: 17px;
       --pf-home-body: 16px;
       --pf-home-small: 14px;
