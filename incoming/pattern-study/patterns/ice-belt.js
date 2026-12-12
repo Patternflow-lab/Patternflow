@@ -28,6 +28,7 @@ const TH = 64; // texture rows, pole to pole in equal steps of latitude
 const NZN = 4097;
 const NLAT = 4097;
 const SPINY = 12; // years the climate runs before the first frame
+const CP = 48000; // each of the two cloud layers lives this long, ms, and they cross fade
 
 // sine in Q14, 1024 steps a turn, from Bhaskara's rational approximation in integers
 const SIN = new Int32Array(1024);
@@ -144,6 +145,14 @@ for (let j = 0; j <= NB; j++) {
   WI[j] = 16384 - ((xi * xi) >> 14);
 }
 
+// the wind of each texture row, in 1/65536 of a texel each ms: easterly trades within 30 degrees of the equator,
+// westerlies to 60, easterlies again round the poles; about a texel a second at the most
+const UW = new Int32Array(TH);
+for (let r = 0; r < TH; r++) {
+  const la = (((r * 2 + 1) * 32768) / (TH * 2) | 0) - 16384;
+  UW[r] = 12 - ((cos16(la * 6) * 58) >> 14);
+}
+
 // the daily mean of the sun's height for each band and declination, Q14, summed over 64 hour angles
 const QT = new Int32Array(NB * NDJ);
 for (let d = 0; d < NDJ; d++) {
@@ -187,8 +196,8 @@ function vnoise(px, py, pz, fq, seed) {
   return y0 + (((y1 - y0) * fz) >> 14);
 }
 
-// three textures round the planet, 128 by 64, four bytes a texel: the height of the land, a finer grain that breaks the
-// ice edge into floes, and ridges of a third noise where the pack ice splits into leads
+// four textures round the planet, 128 by 64, four bytes a texel: the height of the land, a finer grain that breaks the
+// ice edge into floes, ridges of a third noise where the pack ice splits into leads, and the clouds
 const TEX = new Uint8Array(TW * TH * 4);
 function buildTex(seed) {
   for (let r = 0; r < TH; r++) {
@@ -211,6 +220,10 @@ function buildTex(seed) {
       let d = (vnoise(px, py, pz, 3, seed + 9) * 160 + vnoise(px, py, pz, 6, seed + 10) * 96) >> 8;
       d = 255 - (d > 128 ? d - 128 : 128 - d) * 3;
       TEX[(r * TW + c) * 4 + 2] = d < 0 ? 0 : d;
+      let k = vnoise(px, py, pz, 5, seed + 12) * 130 + vnoise(px, py, pz, 11, seed + 13) * 80 + vnoise(px, py, pz, 23, seed + 14) * 46;
+      k >>= 8;
+      k = 128 + (((k - 128) * 380) >> 8);
+      TEX[(r * TW + c) * 4 + 3] = k < 0 ? 0 : k > 255 ? 255 : k;
     }
   }
 }
@@ -284,6 +297,9 @@ function newState() {
     TL8: new Int32Array(NB + 1),
     eps: 12743, sQ4: 21839, kc: 1672, alpha: 12743, ldq: 210, sea: 176,
     ff: 0, pe: 0, ps: 0, pk: 0,
+    OA: new Int32Array(TH), // each cloud layer's shift of each row, Q8 texels
+    OB: new Int32Array(TH),
+    wA: 128,
     nextEp: 0, ep: 0, epT: 0,
     fe: 0, fr: 0, fz: 464, fy: 1024, fa: 0,
     te: 0, tr2: 0, tz: 464, ty: 1024, ta: 0,
@@ -476,6 +492,19 @@ export function update(dt, input, params) {
   st.dms = (st.dms + ms) % DAYMS;
   // the leads widen and close on two slow tides, 37 and 59 s
   st.ldq = 206 + ((sin16(((t % 37000) * 1771) >> 10) * 14 + sin16(((t % 59000) * 1137) >> 10) * 9) >> 14);
+  // two layers of cloud, each carried by the winds for 48 s from a new place and faded in and out across the other
+  {
+    const aA = t % CP;
+    const aB = (t + CP / 2) % CP;
+    const bA = hash(Math.floor(t / CP), 91, st.seed) & 32767;
+    const bB = hash(Math.floor((t + CP / 2) / CP), 92, st.seed) & 32767;
+    for (let r = 0; r < TH; r++) {
+      st.OA[r] = (bA + ((UW[r] * aA) >> 8)) & 32767;
+      st.OB[r] = (bB + ((UW[r] * aB) >> 8)) & 32767;
+    }
+    const h2 = (aA * 512) / CP | 0; // 0..511
+    st.wA = h2 < 256 ? h2 : 511 - h2;
+  }
   // the ship's view drifts to a new place every 14 to 23 s
   if (((t - st.nextEp) | 0) >= 0) {
     st.ep++;
@@ -659,16 +688,16 @@ export function draw(display, params) {
       if (land > 0) {
         // land, colder with height, and snow on it below freezing
         const tg = tl - land * 40;
-        let sn = ((-tg + (grn - 128) * 20) * 3) >> 4;
+        let sn = ((-tg + (grn - 128) * 20) * 5) >> 4;
         sn = sn < 0 ? 0 : sn > 255 ? 255 : sn;
         const hl = land > 60 ? 60 : land;
         const lr = 50 + (hl >> 1);
         const lg = 54 + (hl >> 2);
         const lb = 44 + (hl >> 3);
-        const wr = 194 - (hl >> 2);
-        r = lr + (((wr - lr) * sn) >> 8);
-        g = lg + (((wr + 12 - lg) * sn) >> 8);
-        b = lb + (((wr + 28 - lb) * sn) >> 8);
+        const wr = 226 - (hl >> 2);
+        r = lr + (((wr - 18 - lr) * sn) >> 8);
+        g = lg + (((wr - lg) * sn) >> 8);
+        b = lb + (((wr + 14 - lb) * sn) >> 8);
         const coast = land < 6 ? 6 - land : 0;
         r -= coast * 4;
         g -= coast * 3;
@@ -720,6 +749,36 @@ export function draw(display, params) {
             g += (gl * 220) >> 8;
             b += (gl * 190) >> 8;
           }
+        }
+      }
+      // clouds: the two layers, each row shifted by its own wind, and more of them over warm water than over ice
+      {
+        const lc = lon * 32;
+        const OA = st.OA;
+        const OB = st.OB;
+        let xa = (lc + OA[r0]) & 32767;
+        let k0 = TEX[((r0 * TW + (xa >> 8)) << 2) + 3];
+        let n0 = k0 + (((TEX[((r0 * TW + (((xa >> 8) + 1) & 127)) << 2) + 3] - k0) * (xa & 255)) >> 8);
+        xa = (lc + OA[r1]) & 32767;
+        k0 = TEX[((r1 * TW + (xa >> 8)) << 2) + 3];
+        let n1 = k0 + (((TEX[((r1 * TW + (((xa >> 8) + 1) & 127)) << 2) + 3] - k0) * (xa & 255)) >> 8);
+        const na = n0 + (((n1 - n0) * fy) >> 8);
+        xa = (lc + OB[r0]) & 32767;
+        k0 = TEX[((r0 * TW + (xa >> 8)) << 2) + 3];
+        n0 = k0 + (((TEX[((r0 * TW + (((xa >> 8) + 1) & 127)) << 2) + 3] - k0) * (xa & 255)) >> 8);
+        xa = (lc + OB[r1]) & 32767;
+        k0 = TEX[((r1 * TW + (xa >> 8)) << 2) + 3];
+        n1 = k0 + (((TEX[((r1 * TW + (((xa >> 8) + 1) & 127)) << 2) + 3] - k0) * (xa & 255)) >> 8);
+        const nb = n0 + (((n1 - n0) * fy) >> 8);
+        const n = (na * st.wA + nb * (255 - st.wA)) >> 8;
+        let wm = (land > 0 ? tl : ts) >> 6;
+        wm = wm < -24 ? -24 : wm > 48 ? 48 : wm;
+        let cl = (n - 160 + wm) * 3;
+        if (cl > 0) {
+          cl = cl > 210 ? 210 : cl;
+          r += ((224 - r) * cl) >> 8;
+          g += ((230 - g) * cl) >> 8;
+          b += ((240 - b) * cl) >> 8;
         }
       }
       r = ((r * L) >> 8) + ar;
