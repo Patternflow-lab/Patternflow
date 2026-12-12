@@ -175,12 +175,12 @@ function newState() {
     lph: new Int32Array(NL), // how far between them, 65536ths
     lsp: new Int32Array(NL),
     LC: new Int32Array(NL * 3), // each lamp's colour now
-    EY: new Int32Array(NL),
+    L: new Int32Array(6 * W), // two rows of the light behind the paper, red, green and blue
     lcx: new Int32Array(NL),
     lcy: new Int32Array(NL),
     DX2: new Int32Array(NL * W),
-    T8: -1,
-    TT: new Int32Array(513),
+    tkey: -1,
+    TT: new Int32Array(6 * 513),
     lk1: 0,
     lk2: 0,
     lk3: 0,
@@ -239,11 +239,13 @@ function layerMap(st, j) {
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) LM[y * W + x] = layers(st, j, 2 * x + 1, 2 * y + 1);
 }
 
-// layers() from the map at an LED's middle, or worked out where the packet hangs past the frame
+// layers() from the map at an LED's middle, or worked out where the packet hangs past the frame;
+// a fold moves paper at most a quarter of the sheet past its edge, so nothing lies 64 LEDs out
 function lay(st, j, X, Y) {
   const x = (X - 1) >> 1;
   const y = (Y - 1) >> 1;
   if (x >= 0 && x < W && y >= 0 && y < H) return st.LM[y * W + x];
+  if (x < -64 || x >= W + 64 || y < -64 || y >= H + 64) return 0;
   return layers(st, j, X, Y);
 }
 
@@ -786,20 +788,59 @@ function readKnobs(st, kv) {
   st.k4 = Math.max(-4096, Math.min(4096, Math.floor(kv[3] * 4096)));
 }
 
-// light through e16/16 layers, Q16
+// light through e16/16 layers of each sheet's paper, red, green and blue, Q16: the new sheet's, then the old one's
 function transTable(st) {
   const k4 = st.k4;
   const T8 = k4 > 0 ? 128 - ((k4 * 92) >> 12) : 128 - ((k4 * 80) >> 12);
-  if (T8 === st.T8) return;
-  st.T8 = T8;
+  const key = T8 * 64 + st.tint * 8 + st.otint;
+  if (key === st.tkey) return;
+  st.tkey = key;
   const TT = st.TT;
   let p = 65536;
   for (let n = 0; n < 32; n++) {
     const q = (p * T8) >> 8;
-    for (let f = 0; f < 16; f++) TT[n * 16 + f] = p + (((q - p) * f) >> 4);
+    for (let c = 0; c < 6; c++) {
+      const tn = TINT[(c < 3 ? st.tint : st.otint) * 3 + (c % 3)];
+      for (let f = 0; f < 16; f++) TT[c * 513 + n * 16 + f] = ((p + (((q - p) * f) >> 4)) * tn) >> 8;
+    }
     p = q;
   }
-  TT[512] = p;
+  for (let c = 0; c < 6; c++) TT[c * 513 + 512] = (p * TINT[(c < 3 ? st.tint : st.otint) * 3 + (c % 3)]) >> 8;
+}
+
+// the light behind the paper along row y, each lamp that reaches it adding its share, into half k of L:
+// worked out on even columns, odd columns halfway between their neighbours
+function lightRow(st, y, k) {
+  const L = st.L;
+  const o = k * 3 * W;
+  for (let x = 0; x < W; x += 2) {
+    L[o + x] = BASE_R;
+    L[o + W + x] = BASE_G;
+    L[o + 2 * W + x] = BASE_B;
+  }
+  const LC = st.LC;
+  const DX2 = st.DX2;
+  for (let i = 0; i < NL; i++) {
+    const dy = y * 16 + 8 - st.lcy[i];
+    const ey = (dy * dy) >> 4;
+    if (ey >= R2) continue;
+    const lr = LC[i * 3];
+    const lg = LC[i * 3 + 1];
+    const lb = LC[i * 3 + 2];
+    for (let x = 0; x < W; x += 2) {
+      const q = DX2[i * W + x] + ey;
+      if (q < R2) {
+        const w = BUMP[q >> 6];
+        L[o + x] += (lr * w) >> 8;
+        L[o + W + x] += (lg * w) >> 8;
+        L[o + 2 * W + x] += (lb * w) >> 8;
+      }
+    }
+  }
+  for (let c = o; c < o + 3 * W; c += W) {
+    for (let x = 1; x < W - 1; x += 2) L[c + x] = (L[c + x - 1] + L[c + x + 1]) >> 1;
+    L[c + W - 1] = L[c + W - 2];
+  }
 }
 
 // one frame into OUT
@@ -863,38 +904,32 @@ function render(st) {
     offO = (EASE[u] * 134) >> 12;
     offN = offO - 134;
   }
-  const t0 = st.tint * 3;
-  const t1 = st.otint * 3;
+  const L = st.L;
+  let cur = 0;
+  lightRow(st, 0, 0);
   for (let y = 0; y < H; y++) {
     const Y = 2 * y + 1;
-    // each lamp's row distance squared
-    const LC = st.LC;
-    const EY = st.EY;
-    for (let i = 0; i < NL; i++) {
-      const d = y * 16 + 8 - st.lcy[i];
-      EY[i] = (d * d) >> 4;
+    // the light behind the paper: worked out on even rows, odd rows halfway between their neighbours
+    const odd = y & 1;
+    let oa = cur;
+    let ob = cur;
+    if (odd && y + 1 < H) {
+      ob = cur ^ 1;
+      lightRow(st, y + 1, ob);
     }
+    oa *= 3 * W;
+    ob *= 3 * W;
     for (let x = 0; x < W; x++) {
       const X = 2 * x + 1;
-      // the light behind the paper
-      let br = BASE_R;
-      let bg = BASE_G;
-      let bb = BASE_B;
-      for (let i = 0; i < NL; i++) {
-        const q = st.DX2[i * W + x] + EY[i];
-        if (q < R2) {
-          const w = BUMP[q >> 6];
-          br += (LC[i * 3] * w) >> 8;
-          bg += (LC[i * 3 + 1] * w) >> 8;
-          bb += (LC[i * 3 + 2] * w) >> 8;
-        }
-      }
+      let br = odd ? (L[oa + x] + L[ob + x]) >> 1 : L[oa + x];
+      let bg = odd ? (L[oa + W + x] + L[ob + W + x]) >> 1 : L[oa + W + x];
+      let bb = odd ? (L[oa + 2 * W + x] + L[ob + 2 * W + x]) >> 1 : L[oa + 2 * W + x];
       if (br > 255) br = 255;
       if (bg > 255) bg = 255;
       if (bb > 255) bb = 255;
       // the paper in front of it, 255 a layer, and the layers seen edge-on counted again for their slant
       let n = 0;
-      let ti = t0;
+      let ti = 0;
       let glow = 0;
       if (ph === 0) n = P[y * W + x];
       else if (ph === 1 || ph === 3) {
@@ -956,13 +991,13 @@ function render(st) {
         const yn = y - offN;
         if (yo >= 0 && yo < H) {
           n = st.Q[yo * W + x];
-          ti = t1;
+          ti = 3 * 513;
         }
         if (yn >= 0 && yn < H) {
           const m = P[yn * W + x];
           if (m) {
             n += m;
-            ti = t0;
+            ti = 0;
           }
         }
       }
@@ -975,16 +1010,10 @@ function render(st) {
       }
       let e16 = (n * 257) >> 12;
       if (e16 > 512) e16 = 512;
-      const tr = TT[e16];
-      // backlit paper: the light, partly greyed to the paper's tint
-      const lum = (br * 77 + bg * 150 + bb * 29) >> 8;
-      const m = e16 >= 16 ? 30 : (e16 * 30) >> 4;
-      let r = (br * (256 - m) + ((lum * TINT[ti]) >> 8) * m) >> 8;
-      let g = (bg * (256 - m) + ((lum * TINT[ti + 1]) >> 8) * m) >> 8;
-      let b = (bb * (256 - m) + ((lum * TINT[ti + 2]) >> 8) * m) >> 8;
-      r = (r * tr) >> 16;
-      g = (g * tr) >> 16;
-      b = (b * tr) >> 16;
+      // backlit paper: the light through the paper's tint and its layers
+      let r = (br * TT[ti + e16]) >> 16;
+      let g = (bg * TT[ti + 513 + e16]) >> 16;
+      let b = (bb * TT[ti + 1026 + e16]) >> 16;
       if (glow) {
         r += ((255 - r) * glow) >> 8;
         g += ((255 - g) * glow) >> 8;
@@ -994,6 +1023,7 @@ function render(st) {
       OUT[p + 1] = g;
       OUT[p + 2] = b;
     }
+    if (odd && y + 1 < H) cur ^= 1;
   }
 }
 
