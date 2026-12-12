@@ -72,7 +72,7 @@ const BUMP = new Int32Array(257);
 for (let i = 0; i <= 256; i++) BUMP[i] = ((256 - i) * (256 - i) * (256 - i)) >> 16;
 // smoothstep in Q12
 const EASE = new Int32Array(4097);
-for (let i = 0; i <= 4096; i++) EASE[i] = (i * i * (12288 - 2 * i)) >> 24;
+for (let i = 0; i <= 4096; i++) EASE[i] = (((i * i) >> 12) * (12288 - 2 * i)) >> 12;
 
 // the angle of (x, y) in 65536ths of a turn, by halving: sixteen steps of a rotation by the sine table
 function atanQ(x, y) {
@@ -185,6 +185,10 @@ function newState() {
     lk2: 0,
     lk3: 0,
     OUT: new Uint8Array(N * 3),
+    LM: new Uint16Array(N), // layers() at each LED for the folds lying flat, kept while nothing changes
+    lmj: -1,
+    lmv: -1,
+    ver: 0, // counts changes to the sheet and its plan
     k1: 0,
     k2: 8192,
     k3: 0,
@@ -224,6 +228,23 @@ function layers(st, k, X, Y) {
   }
   if (s * st.fs[k - 1] < 0) return 0;
   return layers(st, k - 1, X, Y) + layers(st, k - 1, rx, ry);
+}
+
+// layers() over every LED with j folds flat, worked out again only when the sheet, its plan or j has changed
+function layerMap(st, j) {
+  if (st.lmj === j && st.lmv === st.ver) return;
+  st.lmj = j;
+  st.lmv = st.ver;
+  const LM = st.LM;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) LM[y * W + x] = layers(st, j, 2 * x + 1, 2 * y + 1);
+}
+
+// layers() from the map at an LED's middle, or worked out where the packet hangs past the frame
+function lay(st, j, X, Y) {
+  const x = (X - 1) >> 1;
+  const y = (Y - 1) >> 1;
+  if (x >= 0 && x < W && y >= 0 && y < H) return st.LM[y * W + x];
+  return layers(st, j, X, Y);
 }
 
 function side(st, j, X, Y) {
@@ -536,6 +557,7 @@ function planCut(st) {
 
 function applyCut(st) {
   if (st.ax === -100000) return;
+  st.ver++;
   const P = st.P;
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
@@ -592,6 +614,7 @@ function freshSheet(st, first) {
   st.area0 = a * 255;
   st.rounds = 0;
   st.spent = 0;
+  st.ver++;
 }
 
 function paperArea(st) {
@@ -620,6 +643,7 @@ function planSheet(st) {
   st.whole = false;
   st.pk1 = st.k1;
   st.pk2 = st.k2;
+  st.ver++;
 }
 
 function startRound(st) {
@@ -684,11 +708,13 @@ function stepLamps(st) {
     if (st.lph[i] >= 65536) {
       st.lph[i] -= 65536;
       st.lcol[i] = st.lnxt[i];
-      st.lnxt[i] = -1;
       st.lnxt[i] = freeLamp(st);
     }
   }
 }
+
+// a fresh sheet is folded quickly, the first few times
+const fdur = (st) => (st.rounds < 4 ? 32 : FOLD);
 
 function step(st) {
   stepLamps(st);
@@ -709,7 +735,7 @@ function step(st) {
       }
     }
   } else if (ph === 1) {
-    if (st.pt >= FOLD + FPAUSE) {
+    if (st.pt >= fdur(st) + FPAUSE) {
       st.nf = st.fk;
       st.pt = 0;
       if (st.fk < st.pnf) st.fk++;
@@ -731,7 +757,7 @@ function step(st) {
       st.pt = 0;
     }
   } else if (ph === 3) {
-    if (st.pt >= FOLD + UPAUSE) {
+    if (st.pt >= fdur(st) + UPAUSE) {
       st.pt = 0;
       st.fk--;
       st.nf = st.fk;
@@ -803,7 +829,9 @@ function render(st) {
   let inva = 0;
   if (ph === 1 || ph === 3) {
     k = st.fk;
-    let u = pt > FOLD ? 4096 : Math.floor((pt * 4096) / FOLD);
+    layerMap(st, k - 1);
+    const fd = fdur(st);
+    let u = pt > fd ? 4096 : Math.floor((pt * 4096) / fd);
     if (ph === 3) u = 4096 - u;
     const th = EASE[u] * 8; // 65536ths of a turn, up to half a turn
     let c = sinQ(th + 16384) >> 3;
@@ -817,6 +845,7 @@ function render(st) {
   let drop = -1;
   let palpha = 0;
   if (ph === 2) {
+    layerMap(st, st.nf);
     seam = pt < 20 ? (pt * 256) / 20 : pt < 26 ? 256 : Math.max(0, 256 - (pt - 26) * 8);
     seam = Math.floor(seam);
     if (pt >= 26) {
@@ -893,15 +922,15 @@ function render(st) {
           qy = Y + d;
         }
         const fsd = st.fs[j];
-        if (s * fsd >= 0) n = layers(st, j, X, Y);
+        if (s * fsd >= 0) n = lay(st, j, X, Y);
         qx = (qx & ~1) | 1;
         qy = (qy & ~1) | 1;
         if (side(st, j, qx, qy) < 0) {
-          const f = layers(st, j, qx, qy);
+          const f = lay(st, j, qx, qy);
           if (f) n += (f * inva) >> 12;
         }
       } else if (ph === 2) {
-        const l = layers(st, st.nf, X, Y);
+        const l = lay(st, st.nf, X, Y);
         if (l) {
           const c = cutCover(st, X, Y);
           n = (l * (256 - c)) >> 8;
@@ -914,7 +943,7 @@ function render(st) {
           const yy = y * 16 - drop;
           if (yy >= 0) {
             const Y2 = 2 * (yy >> 4) + 1;
-            const l2 = layers(st, st.nf, X, Y2);
+            const l2 = lay(st, st.nf, X, Y2);
             if (l2) {
               const c2v = cutCover(st, X, Y2);
               n += (((l2 * c2v) >> 8) * palpha) >> 8;
@@ -949,7 +978,7 @@ function render(st) {
       const tr = TT[e16];
       // backlit paper: the light, partly greyed to the paper's tint
       const lum = (br * 77 + bg * 150 + bb * 29) >> 8;
-      const m = e16 >= 16 ? 110 : (e16 * 110) >> 4;
+      const m = e16 >= 16 ? 30 : (e16 * 30) >> 4;
       let r = (br * (256 - m) + ((lum * TINT[ti]) >> 8) * m) >> 8;
       let g = (bg * (256 - m) + ((lum * TINT[ti + 1]) >> 8) * m) >> 8;
       let b = (bb * (256 - m) + ((lum * TINT[ti + 2]) >> 8) * m) >> 8;
