@@ -20,8 +20,8 @@
 // while the hand picks and every frame for the second a handful takes to
 // land: every resting stick laid over its own band, a 64x64 table of who lies
 // on whom saying whether it takes an LED, and every lit LED shaded. By
-// twin.ts's estimate that frame costs 4.9 ms at the opening and 13.6 ms with
-// every knob at its top; the others 1.5 and 1.9 ms. A stick landing tests
+// twin.ts's estimate that frame costs 5.5 ms at the opening and 17.8 ms with
+// every knob at its top; the others 1.7 and 2.4 ms. A stick landing tests
 // every resting stick for a crossing in quarter LEDs (64-bit only for the
 // near-miss test and for its depth among them). The five buffers (72 KB) are
 // allocated once in setup(); setup() builds the sine table; no libm call runs
