@@ -145,10 +145,8 @@ const serverShots = () => null;
 // spaced capitals under them, the shape of a testimonial on any product's
 // page, and none of the builds was in it. Now the build is the picture and
 // the words are its caption, the way a post reads on Instagram, where most
-// people arrive from. The longest words come first: on a phone the three
-// stand in one row, as tall as its tallest, and with saladman's four lines
-// first there were 189px between them and the next rule at 390px, where
-// every other section has 48.
+// people arrive from. The three stand one under another, the photo beside
+// the words, on a phone as on a desktop.
 const BUILDER_QUOTES: BuilderQuote[] = [
   {
     slug: 'simonepda-uae',
@@ -471,7 +469,7 @@ export default function HomeOverview() {
                       src={image.src}
                       alt={image.alt}
                       fill
-                      sizes="(max-width: 900px) 280px, 260px"
+                      sizes="(max-width: 1600px) 190px, 270px"
                       className={styles.photoImg}
                     />
                   </TabLink>
@@ -549,7 +547,7 @@ export default function HomeOverview() {
                   height={height}
                   loading="lazy"
                   className={`${styles.pressLogo} ${item.invertToInk ? styles.pressLogoInk : ''}`}
-                  style={{ '--tone': pressTone(item.ink) } as CSSProperties}
+                  style={{ '--tone': pressTone(item.ink), '--w': `${width}px` } as CSSProperties}
                 />
               </a>
             );

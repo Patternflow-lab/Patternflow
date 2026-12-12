@@ -12,9 +12,14 @@ import styles from './HomeLoop.module.css';
 // and the pattern plays on every Patternflow in the world. It stands right
 // under the wall of builds, so the way in is on a 390px phone's second
 // screen: under the maker's prose its rule was at 1,741px, past the second
-// screen's end at 1,688. Its name is said at the size of the line over the
-// wall. Each row is one link, so the whole row is a finger's target on a
-// phone.
+// screen's end at 1,688. Each row is one link, so the whole row is a
+// finger's target on a phone.
+//
+// It goes on from the wall with no name of its own. "Start where you are"
+// stood over it at the display size, between a rule and the list's own rule,
+// the stock heading of a landing page's next steps. Under twelve photos of
+// builds and the line "Built by hand in" so many countries, the first row,
+// "Build one", says it. The region keeps a name for a screen reader.
 //
 // A row is its title and its words. From a 440px column a step's name
 // (Build, Play, Make, Share) stood in a column of its own, the verb of the
@@ -95,8 +100,7 @@ function Row({ item }: { item: Step }) {
 
 export default function HomeLoop() {
   return (
-    <section className={`${home.section} ${home.listSection}`} aria-label="Start where you are">
-      <h2 className={`${home.display} ${home.displayHead}`}>Start where you are</h2>
+    <section className={`${home.section} ${home.listSection} ${home.runOn}`} aria-label="Next steps">
       <ul className={styles.list}>
         {STEPS.map((item) => (
           <li key={item.title} className={styles.item}>

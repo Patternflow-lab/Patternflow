@@ -19,14 +19,13 @@
 
 /* ── What the page says out loud ── */
 
-/* The line over the wall, the maker's three titles and the steps' name, in
-   the wordmark's face and weight at --pf-home-display, the hero's line's
+/* The line over the wall and the maker's three titles, in the wordmark's
+   face and weight. The line is at --pf-home-display, the hero's line's
    size: 22px on a 390px phone, 32px at 1440. They were the 13px mono
    every section's name is, so a 390px phone went from a 54px wordmark to
-   nothing over 17px for 4,000px. The sections under the steps (the
-   builders, the questions, the press) keep the mono name: big type says
-   what Patternflow is and the way in, and mono is where to look things
-   up. */
+   nothing over 17px for 4,000px. The sections under the maker's blocks
+   (the builders, the questions, the press) keep the mono name: big type
+   says what Patternflow is, and mono is where to look things up. */
 .display {
   margin: 0;
   font-family: var(--pretendard);
@@ -40,19 +39,24 @@
 
 /* ── The maker's prose ── */
 
-/* Each title is a display line, --pf-home-tight over its words, and the
-   words are the lead size in ink. The blocks stand a section's room
-   apart, as far as the title is from the rule over the first one, so each
-   title begins a part of its own. At --pf-home-item they ran together
-   into one column of type. */
+/* Each title is a poster line (--pf-home-poster), --pf-home-tight over its
+   words, and the words are the lead size in ink. The blocks stand a
+   section's room apart, as far as the title is from the rule over the
+   first one, so each title begins a part of its own. At --pf-home-item
+   they ran together into one column of type. The two classes are named
+   together so the size wins over .display's, which comes first in this
+   file and would otherwise win on order alone. */
 .blocks {
   display: flex;
   flex-direction: column;
   gap: var(--pf-home-sec);
 }
 
-.blockTitle {
+.display.blockTitle {
   margin: 0 0 var(--pf-home-tight);
+  font-size: var(--pf-home-poster);
+  line-height: 1.04;
+  letter-spacing: -0.035em;
 }
 
 .blockBody {
@@ -86,6 +90,16 @@
    stood there, 97px of cream between the film and the first word under it
    on a 390px phone's first screen. */
 .leadSection {
+  border-top: 0;
+  padding-top: 0;
+}
+
+/* The steps go on from the wall the same way: the wall's own
+   --pf-home-sec stands under its caption, and the list's top rule is the
+   line between. With a rule of the section's own, 48px and a heading
+   over the list, the first step stood 161px under the caption on a 390px
+   phone. */
+.runOn {
   border-top: 0;
   padding-top: 0;
 }
@@ -216,64 +230,42 @@
 /* ── Builder voices ── */
 
 /* Three posts: a photo of the build, 3 by 4 as all three were taken, and
-   under it the builder's name, where the build is, and their words with no
+   beside it the builder's name, where the build is, and their words with no
    quotation marks round them. The photo is the link to the build's pin.
+   The posts stand one under another at every width, and nothing moves.
+   The words are the photo's caption, so they are the small size.
 
    In a column under 440px (a phone, a desktop window under about 1180px)
-   the posts stand in a row that moves sideways under a finger, 280px wide
-   at most and 78% of the column, so the next photo shows at the edge. A
-   phone's row runs on to the screen's edge, past the 24px gutter. From
-   440px (a tablet's 560px column, a 1440px window's 577px) they stand one
-   under another, the photo a third of the column and the words beside it,
-   and nothing moves. The words are the photo's caption, so they are the
-   small size. Side by side in three columns of 176px at 1440, SimonePDA's
-   ran 16 lines and saladman's 5 under the same row of photos; beside a
-   184px photo they run 7 lines of about 50 characters. Side by side
-   from 520px, a 1024 to 1325px window's 358 to 519px column had the row
-   that moved, and it moved only under a trackpad or Shift and the wheel. */
+   the photo is two fifths of the column, 129px on a 390px phone, and the
+   words have the other three. The posts stood in a row that moved
+   sideways there, 267px wide on a 390px phone: one builder's words showed,
+   the next post's ran off the screen's edge cut mid-word on seven lines
+   ("in a world w", "San Francisc"), and the third was out of sight. The
+   section is 987px where the row was 766. Full-width photos stacked would
+   have made it over 1,400px.
+
+   From 440px (a tablet's 560px column, a 1440px window's 577px) the photo
+   is a third of the column. Side by side in three columns of 176px at
+   1440, SimonePDA's words ran 16 lines and saladman's 5 under the same row
+   of photos; beside a 184px photo they run 8 lines and 3. */
 .posts {
   display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: min(78%, 280px);
-  gap: var(--pf-home-head);
-  align-items: start;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scroll-snap-type: x mandatory;
-  scrollbar-width: thin;
-  scrollbar-color: var(--rule) transparent;
-}
-
-@media (max-width: 599px) {
-  .posts {
-    margin-right: -24px;
-    padding-right: 24px;
-  }
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--pf-home-item);
 }
 
 .post {
   margin: 0;
   min-width: 0;
-  scroll-snap-align: start;
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  column-gap: var(--pf-home-head);
+  align-items: start;
 }
 
 @container (min-width: 440px) {
-  .posts {
-    grid-auto-flow: row;
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--pf-home-item);
-    overflow: visible;
-  }
-
   .post {
-    display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-    column-gap: var(--pf-home-head);
-    align-items: start;
-  }
-
-  .post .postCaption {
-    margin-top: 0;
   }
 }
 
@@ -290,7 +282,6 @@
 }
 
 .postCaption {
-  margin-top: var(--pf-home-tight);
   font-size: var(--pf-home-small);
   line-height: 1.55;
 }
@@ -429,15 +420,15 @@
   align-items: center;
 }
 
-/* 44px tall, and 4px wider on each side than its logo, into the room
-   between: the square logos were cells 37 to 41px wide, under a finger.
-   The negative margin keeps the column as wide as the logo, so the row
-   still fits a 360px phone's 312px column. */
+/* 44px tall at least, and 4px wider on each side than its logo, into the
+   room between: the square logos were cells 37 to 41px wide, under a
+   finger. The negative margin keeps the column as wide as the logo, so the
+   row still fits a 360px phone's 312px column. */
 .pressCell {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 44px;
+  min-height: 44px;
   padding: 0 4px;
   margin: 0 -4px;
   text-decoration: none;
@@ -482,6 +473,7 @@
    (pressTone in HomeOverview.tsx). */
 .pressLogo {
   display: block;
+  width: var(--w);
   max-width: 100%;
   height: auto;
   filter: grayscale(1);
@@ -492,6 +484,18 @@
 
 .pressCell:hover .pressLogo {
   opacity: 1;
+}
+
+/* A column of 480px and more (a tablet's 560px, a 1440px window's 577px)
+   draws each logo a quarter larger, a square one at 45px. At 36px the
+   eight filled 271 of 577px at 1440, with 102px of cream between
+   columns, under titles of 54px. In a phone's 342px column they fill 79%.
+   Each keeps its shape and its share of the ink, and the four columns,
+   339px and three gaps of 12, fit the 480px the rule starts at. */
+@container (min-width: 480px) {
+  .pressLogo {
+    width: calc(var(--w) * 1.25);
+  }
 }
 
 .pressLogoInk {
