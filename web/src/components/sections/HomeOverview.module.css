@@ -2,7 +2,8 @@
    --pf-home-* tokens in globals.css, so the hero, these sections, the steps
    (HomeLoop) and the footer keep one rhythm at both widths. The column is
    56px in from the panel's edges on a desktop, and .deck-content's 24px on
-   a phone; every rule runs the column's width, as the text does. */
+   a phone, 560px at most, as the hero's is; every rule runs the column's
+   width, and running text stops at --pf-home-measure. */
 
 .wrap {
   background: var(--cream);
@@ -33,6 +34,7 @@
 }
 
 .blockBody {
+  max-width: var(--pf-home-measure);
   font-size: var(--pf-home-lead);
   line-height: 1.6;
   color: var(--ink-muted);
@@ -104,8 +106,10 @@
   transform: scale(1.04);
 }
 
+/* The caption is --pf-home-tight under the photos, as a title's text is
+   under it. It was 16px at both widths, of no rule. */
 .photoNote {
-  margin: 16px 0 0;
+  margin: var(--pf-home-tight) 0 0;
   font-size: var(--pf-home-small);
   line-height: 1.55;
   color: var(--ink-muted);
@@ -124,9 +128,9 @@
 
 /* ── Builder voices ── */
 
-/* One shape for all three: body size, a 34em line at most, the speaker and
-   their country under it in mono. The words are theirs and stay whole, so
-   one runs longer than the others. */
+/* One shape for all three: body size, the measure every running text keeps,
+   the speaker and their country under it in mono. The words are theirs and
+   stay whole, so one runs longer than the others. */
 .quotes {
   display: flex;
   flex-direction: column;
@@ -143,7 +147,7 @@
    line of the words starts at one edge, the first one too. */
 .quoteText {
   margin: 0 0 var(--pf-home-tight);
-  max-width: 34em;
+  max-width: var(--pf-home-measure);
   text-indent: -0.44em;
   font-size: var(--pf-home-body);
   line-height: 1.6;
@@ -206,33 +210,24 @@
   display: none;
 }
 
+/* The plus is drawn as the steps' arrow is (HomeLoop): 16px, a 1.5px
+   stroke, in the column's last 16px. It was two 1.5px boxes in 14px, and
+   a box that thin is snapped to one pixel or two by where its row falls, so
+   at 1440 the six pluses were not one weight. Its upright turns flat and
+   goes when the question opens, leaving a minus. */
 .faqPlus {
-  position: relative;
-  width: 14px;
-  height: 14px;
   flex-shrink: 0;
   color: var(--ink-muted);
 }
 
-.faqPlus::before,
-.faqPlus::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 50%;
-  width: 100%;
-  height: 1.5px;
-  background: currentColor;
-  transform: translateY(-50%);
+.faqPlusUpright {
+  transform-box: fill-box;
+  transform-origin: center;
   transition: transform 0.2s ease, opacity 0.2s ease;
 }
 
-.faqPlus::after {
-  transform: translateY(-50%) rotate(90deg);
-}
-
-.faqItem[open] .faqPlus::after {
-  transform: translateY(-50%) rotate(0deg);
+.faqItem[open] .faqPlusUpright {
+  transform: rotate(90deg);
   opacity: 0;
 }
 
@@ -251,6 +246,7 @@
 }
 
 .faqA p {
+  max-width: var(--pf-home-measure);
   margin: 0;
   text-wrap: pretty;
 }
@@ -268,12 +264,20 @@
 
 /* ── In the Press ── */
 
-/* Each logo in the middle of its cell, so four cells fill the column edge
-   to edge, and all of them in the ink's greys: DigiKey's red stood alone
-   among them. Each is sized by its shape (pressSize in HomeOverview.tsx). */
+/* Four columns as wide as their widest logo, the first on the column's
+   left edge and the last on its right, with the same room between each
+   two. The logos of the first column stand on its left edge, those of the
+   last on its right, and the others in the middle of theirs, so the first
+   logo starts where the kicker over it does and the last ends where the
+   questions' pluses do. Each logo stood in the middle of a quarter of the
+   column, and the row ran 101 to 590 of a 56 to 633 column at 1440 (55 to
+   330 of 24 to 366 on a phone). All of them are in the ink's greys:
+   DigiKey's red stood alone among them. Each is sized by its shape
+   (pressSize in HomeOverview.tsx). */
 .pressGrid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(4, auto);
+  justify-content: space-between;
   gap: 24px;
   align-items: center;
 }
@@ -285,6 +289,14 @@
   height: 44px;
   text-decoration: none;
   min-width: 0;
+}
+
+.pressCell:nth-child(4n + 1) {
+  justify-content: flex-start;
+}
+
+.pressCell:nth-child(4n) {
+  justify-content: flex-end;
 }
 
 .pressCell:hover {
@@ -314,15 +326,26 @@
 }
 
 /* A desktop panel under about 550px (a window under 1180px) has too little
-   room for four logos a row. */
+   room for four logos a row. In two columns the first is on the left edge
+   and the second on the right. */
 @media (max-width: 1180px) {
   .pressGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(2, auto);
+  }
+
+  .pressCell:nth-child(odd) {
+    justify-content: flex-start;
+  }
+
+  .pressCell:nth-child(even) {
+    justify-content: flex-end;
   }
 }
 
 @media (max-width: 900px) {
   .wrap {
+    max-width: 560px;
+    margin: 0 auto;
     padding: 0;
   }
 
@@ -336,7 +359,6 @@
   }
 
   .pressGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 20px 16px;
   }
 }
@@ -344,8 +366,7 @@
 @media (prefers-reduced-motion: reduce) {
   .photoImg,
   .pressLogo,
-  .faqPlus::before,
-  .faqPlus::after {
+  .faqPlusUpright {
     transition: none;
   }
 }

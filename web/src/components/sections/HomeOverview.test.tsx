@@ -128,6 +128,43 @@ describe('HomeOverview', () => {
     expect(how.textContent).toMatch(/soldering and assembly take an hour or so/);
   });
 
+  it('answers how a pattern gets made, and leaves what the steps say to the steps', () => {
+    const { container } = render(<HomeOverview />);
+    const answer = (q: string) =>
+      [...container.querySelectorAll('details')].find((d) => d.querySelector('summary')!.textContent === q)!
+        .textContent!;
+    // Pattern Lab's own words for it: "paste it into any AI, then paste the
+    // code it returns" (CapturePanel).
+    expect(answer('Where do I make patterns?')).toMatch(/a prompt for any AI, and you paste the code that comes back/);
+    // Each of these is a step's, a few lines up the page.
+    const steps = section('Start where you are').textContent!;
+    const answers = section('Questions').textContent!;
+    for (const said of ['3D Patternflow you can turn', 'no account and no install', 'you do not need to write code']) {
+      expect(steps).toContain(said);
+      expect(answers).not.toContain(said);
+    }
+  });
+
+  it('draws the questions’ plus as the steps’ arrow is drawn, so the column ends on one icon', () => {
+    const { container } = render(<HomeOverview />);
+    const icon = (svg: Element) => [
+      svg.getAttribute('width'),
+      svg.getAttribute('height'),
+      svg.getAttribute('viewBox'),
+      [...svg.querySelectorAll('path')].map((p) => p.getAttribute('stroke-width')).join(),
+    ];
+    const arrows = [...section('Start where you are').querySelectorAll('svg')];
+    const pluses = [...container.querySelectorAll('summary svg')];
+    expect(arrows).toHaveLength(4);
+    expect(pluses).toHaveLength(6);
+    for (const plus of pluses) {
+      expect(icon(plus)).toEqual(['16', '16', '0 0 16 16', '1.5,1.5']);
+      expect(plus.getAttribute('aria-hidden')).toBe('true');
+    }
+    for (const arrow of arrows) expect(icon(arrow).slice(0, 3)).toEqual(['16', '16', '0 0 16 16']);
+    expect(arrows[0].querySelector('path')!.getAttribute('stroke-width')).toBe('1.5');
+  });
+
   it('answers sound with the edition that has it', () => {
     const { container } = render(<HomeOverview />);
     const sound = [...container.querySelectorAll('details')].find(

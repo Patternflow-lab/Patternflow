@@ -191,7 +191,11 @@
        title, lead, body, small. The hero's line under the wordmark is set a
        step over the title (32px at 1440, 22px on a phone), since it says what
        Patternflow is: at the same size, or under it, a section's bold title
-       outranked it. The phone's values are at 900px below. */
+       outranked it. The phone's values are at 900px below. Running text
+       stops at --pf-home-measure, 34em of its own size, the line the
+       builders' words already kept: on a 1920px screen and an 834px tablet
+       the prose ran 81 to 88 characters a line. */
+    --pf-home-measure: 34em;
     --pf-home-sec: 64px;
     --pf-home-head: 24px;
     --pf-home-item: 40px;
@@ -210,6 +214,12 @@
       --pf-home-title: 22px;
     }
   }
+  /* On a phone the title is 20px from a 390px screen up. Under that it
+     shrinks with the column, as the hero's line does (min(22px, 6.4cqi)),
+     so it stays a step under the line: at 360px the two were both 20px,
+     and the bold title outranked what Patternflow is. 18.3px at 360,
+     19.1px at 375. It stops at 17.5px, over the 17px of a step or a
+     question, which a 320px screen reaches. */
   @media (max-width: 900px) {
     :root {
       --pf-home-sec: 48px;
@@ -217,7 +227,7 @@
       --pf-home-item: 32px;
       --pf-home-tight: 10px;
       --pf-home-row: 18px;
-      --pf-home-title: 20px;
+      --pf-home-title: clamp(17.5px, calc((100vw - 48px) * 0.0585), 20px);
       --pf-home-lead: 17px;
       --pf-home-body: 16px;
       --pf-home-small: 14px;
@@ -426,21 +436,33 @@
   @media (max-width: 900px) {
     /* Its first child is the nav, a 44px row in the flow (the rules are at
        the end of this file), so nothing is kept clear over the wordmark and
-       there is no gap between the row and the copy. */
+       there is no gap between the row and the copy.
+       The column is 560px at most and stands in the middle, for a tablet
+       or a phone on its side, which take these rules too. At 834px it ran
+       786px wide: the prose was 81 characters a line, and the wordmark,
+       held at 64px, filled half of it. HomeOverview's .wrap and the footer
+       keep the same column. A phone's column is narrower and is not
+       touched. */
     .hero {
       display: flex;
       flex-direction: column;
       align-items: stretch;
+      max-width: 560px;
+      margin: 0 auto;
       padding: 0 0 var(--pf-home-sec);
       gap: 0;
       min-height: auto;
     }
 
-    .hero-copy h1 { font-size: min(64px, 15.75cqi); margin: 0 0 10px; }
+    /* The wordmark runs the column at every width, as on a desktop (its
+       15.75cqi stays under 64px on any phone). */
+    .hero-copy h1 { margin: 0 0 10px; }
     /* 22px, and less under a 344px column, where the first line would
        otherwise break: 6.4cqi keeps "An open-source LED synthesizer." on
-       one line from a 280px screen up. */
-    .hero-copy .kicker { font-size: min(22px, 6.4cqi); text-wrap: balance; }
+       one line from a 280px screen up. Past a 396px column it grows as
+       the desktop's does (5.55cqi), so a tablet's 560px column sets it at
+       31px under an 88px wordmark. */
+    .hero-copy .kicker { font-size: max(min(22px, 6.4cqi), 5.55cqi); text-wrap: balance; }
   }
 
   /* ───── Vertical Navigation Layout ───── */
@@ -809,10 +831,13 @@
   footer em { font-style: italic; font-weight: 400; }
   /* Below 900px .deck-content supplies the 24px gutter and .hero drops its own
      horizontal padding. Terms & Privacy is the footer's one link, and a phone
-     has no hover, so here it carries its underline and 12px finger room. */
+     has no hover, so here it carries its underline and 12px finger room. The
+     front page's footer keeps the hero's 560px column, and adds no room
+     under its last line: .deck-content has 60px there already, and with the
+     footer's own 36px the page ended 96px over the section bar. */
   @media (max-width: 900px) {
     footer { padding-left: 0; padding-right: 0; }
-    footer#origin { margin: 0; }
+    footer#origin { max-width: 560px; margin: 0 auto; padding-bottom: 0; }
     footer .foot-row a {
       display: inline-block;
       padding: 12px 0;
@@ -822,7 +847,8 @@
     }
   }
   @media (max-width: 640px) {
-    footer, footer#origin { padding: 30px 0 36px; }
+    footer { padding: 30px 0 36px; }
+    footer#origin { padding: 30px 0 0; }
     footer .foot-row { flex-direction: column; gap: 6px; }
     footer .foot-meta { flex-direction: column; gap: 6px; margin-top: 14px; padding-top: 14px; }
   }

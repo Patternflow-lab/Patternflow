@@ -196,8 +196,11 @@ const away = { target: '_blank', rel: 'noopener noreferrer' } as const;
 // The questions someone from Instagram asks first, in that order: can I have
 // one, can I make one if I have never built anything, how, then patterns,
 // sound and where to ask. Every answer says what the site already says (the
-// times and the printer bed are the build guide's), and links only where the
-// site already links.
+// times and the printer bed are the build guide's, the prompt for any AI is
+// Pattern Lab's own), and links only where the site already links. The four
+// steps over them already say "a 3D Patternflow you can turn", "no account
+// and no install" and "you do not need to write code", so the answers say
+// what the steps do not: how the build goes, and how a pattern gets made.
 const QUESTIONS: Question[] = [
   {
     q: 'Can I buy one?',
@@ -247,8 +250,7 @@ const QUESTIONS: Question[] = [
             GitHub
           </a>
           , the build guide included. The <Link href="/guide/build">Guide</Link> on this site walks
-          through the same build on a 3D Patternflow you can turn, and its simulation shows you the
-          device before you start.
+          through the same build in 3D, and its simulation shows you the device before you start.
         </p>
         <p>
           The parts cost about $100–&#8288;200 and take about two weeks to arrive. The case prints in
@@ -266,14 +268,15 @@ const QUESTIONS: Question[] = [
     a: (
       <>
         <p>
-          In <Link href="/pattern-lab">Pattern Lab</Link>. It helps you make a pattern with AI, so
-          you do not need to write code. Publish it to <a href={communityHref()}>Community</a>{' '}
-          and it plays on every Patternflow in the world.
+          In <Link href="/pattern-lab">Pattern Lab</Link>. It gives you a prompt for any AI, and you
+          paste the code that comes back into the Lab, so you never write code yourself. Publish
+          the pattern to <a href={communityHref()}>Community</a> and it plays on every Patternflow
+          in the world.
         </p>
         <p>
           You can start before you have a device. The{' '}
-          <TabLink href="/pattern">Pattern tab</TabLink> is a Patternflow in your browser with the
-          same four knobs, and it needs no account and no install.
+          <TabLink href="/pattern">Pattern tab</TabLink> is a Patternflow in your browser, with the
+          same four knobs.
         </p>
       </>
     ),
@@ -397,7 +400,23 @@ export default function HomeOverview() {
             <details key={item.q} className={styles.faqItem}>
               <summary className={styles.faqQ}>
                 <span>{item.q}</span>
-                <span className={styles.faqPlus} aria-hidden="true" />
+                <svg
+                  className={styles.faqPlus}
+                  viewBox="0 0 16 16"
+                  width="16"
+                  height="16"
+                  aria-hidden="true"
+                  focusable="false"
+                >
+                  <path d="M2.5 8h11" fill="none" stroke="currentColor" strokeWidth="1.5" />
+                  <path
+                    className={styles.faqPlusUpright}
+                    d="M8 2.5v11"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                  />
+                </svg>
               </summary>
               <div className={styles.faqA}>{item.a}</div>
             </details>
