@@ -570,7 +570,7 @@ describe('HomeOverview', () => {
     // shooter's 3263 by 1296 at 3.36 tiles, and asked for one tile's width
     // it was a blur on a 360px phone.
     const tile =
-      '(max-width: 900px) calc(min(33vw, 190px)), (max-width: 1644px) calc(16.6vw - 45px), calc(12.5vw - 35px)';
+      '(max-width: 900px) calc(min(33vw, 190px)), (max-width: 1644px) calc(16.6vw - 49px), calc(12.5vw - 35px)';
     const seen = new Set<string>();
     for (let i = 0; i < 20; i++) {
       vi.resetModules();
@@ -586,7 +586,7 @@ describe('HomeOverview', () => {
           expect(k).toBeGreaterThanOrEqual(wide);
           expect(k).toBeLessThan(wide + 0.02);
           expect(sizes(img)).toBe(
-            `(max-width: 900px) calc((min(33vw, 190px)) * ${k}), (max-width: 1644px) calc((16.6vw - 45px) * ${k}), calc((12.5vw - 35px) * ${k})`,
+            `(max-width: 900px) calc((min(33vw, 190px)) * ${k}), (max-width: 1644px) calc((16.6vw - 49px) * ${k}), calc((12.5vw - 35px) * ${k})`,
           );
           seen.add(file(img));
         }
@@ -598,7 +598,7 @@ describe('HomeOverview', () => {
       const [a, b] = expr.match(/[\d.]+/g)!.map(Number);
       return (a / 100) * vw - b;
     };
-    expect(at(1440, 'calc(16.6vw - 45px)')).toBeCloseTo(194, 0);
+    expect(at(1440, 'calc(16.6vw - 49px)')).toBeCloseTo(190, 0);
     expect(at(1920, 'calc(12.5vw - 35px)')).toBeCloseTo(205, 0);
     render(<HomeOverview />);
     // The posts said 410px for every window from 1340px, and a 1440px
@@ -607,7 +607,7 @@ describe('HomeOverview', () => {
     expect(posts).toHaveLength(3);
     for (const img of posts) {
       expect(sizes(img)).toBe(
-        '(max-width: 599px) 100vw, (max-width: 900px) 270px, (max-width: 1335px) 520px, calc(25vw - 80px)',
+        '(max-width: 599px) calc(100vw), (max-width: 900px) 270px, (max-width: 1335px) 520px, calc(25vw - 80px)',
       );
     }
     expect(at(1440, 'calc(25vw - 80px)')).toBe(280);

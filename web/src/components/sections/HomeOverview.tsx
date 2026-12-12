@@ -161,7 +161,7 @@ const WIDE_PHOTOS: Record<string, number> = {
 function wallSizes(src: string): string {
   const wide = WIDE_PHOTOS[src];
   const width = (tile: string) => (wide ? `calc((${tile}) * ${wide})` : `calc(${tile})`);
-  return `(max-width: 900px) ${width('min(33vw, 190px)')}, (max-width: 1644px) ${width('16.6vw - 45px')}, ${width('12.5vw - 35px')}`;
+  return `(max-width: 900px) ${width('min(33vw, 190px)')}, (max-width: 1644px) ${width('16.6vw - 49px')}, ${width('12.5vw - 35px')}`;
 }
 
 function litPhotos(build: (typeof COMMUNITY_BUILDS)[number]) {
@@ -485,7 +485,10 @@ export default function HomeOverview() {
                     the sizes follow the column (HomeOverview.module.css):
                     276px at 1440, 401px at 1920. It said 410px for every
                     window from 1340px, and a 1440px window fetched the
-                    640px file for a 276px photo. */}
+                    640px file for a 276px photo. The phone's width is
+                    written calc(100vw): next/image reads a bare 100vw as the
+                    smallest width a photo is ever drawn at, and leaves every
+                    file under 640px out of the srcset. */}
                 <figure className={styles.post}>
                   <figcaption className={styles.postMeta}>
                     <span className={styles.postName}>{item.voice.author}</span>
@@ -497,7 +500,7 @@ export default function HomeOverview() {
                         src={image.src}
                         alt={image.alt}
                         fill
-                        sizes="(max-width: 599px) 100vw, (max-width: 900px) 270px, (max-width: 1335px) 520px, calc(25vw - 80px)"
+                        sizes="(max-width: 599px) calc(100vw), (max-width: 900px) 270px, (max-width: 1335px) 520px, calc(25vw - 80px)"
                         className={styles.photoImg}
                       />
                     </TabLink>
