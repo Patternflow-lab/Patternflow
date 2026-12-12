@@ -417,9 +417,9 @@ function render(st) {
       cb[n] = PC[c * 3 + 2] + (((PC[c2 * 3 + 2] - PC[c * 3 + 2]) * f) >> 8);
     }
     // the string at rest: a thin line of its own colour
-    const br = (cr[0] * 46 * env) >> 16;
-    const bg = (cg[0] * 46 * env) >> 16;
-    const bb = (cb[0] * 46 * env) >> 16;
+    const br = (cr[0] * 72 * env) >> 16;
+    const bg = (cg[0] * 72 * env) >> 16;
+    const bb = (cb[0] * 72 * env) >> 16;
     const rl = Math.floor(16777216 / L);
     for (let yy = 0; yy <= L; yy++) {
       const y = y0 + yy;

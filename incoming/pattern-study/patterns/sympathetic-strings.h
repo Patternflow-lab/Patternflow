@@ -395,9 +395,9 @@ static void render() {
       cg[n] = PC[c * 3 + 1] + (((PC[c2 * 3 + 1] - PC[c * 3 + 1]) * f) >> 8);
       cb[n] = PC[c * 3 + 2] + (((PC[c2 * 3 + 2] - PC[c * 3 + 2]) * f) >> 8);
     }
-    const int32_t br = (cr[0] * 46 * ev) >> 16;
-    const int32_t bg = (cg[0] * 46 * ev) >> 16;
-    const int32_t bb = (cb[0] * 46 * ev) >> 16;
+    const int32_t br = (cr[0] * 72 * ev) >> 16;
+    const int32_t bg = (cg[0] * 72 * ev) >> 16;
+    const int32_t bb = (cb[0] * 72 * ev) >> 16;
     const int32_t rl16 = 16777216 / L;
     for (int32_t yy = 0; yy <= L; yy++) {
       const int32_t y = y0 + yy;
