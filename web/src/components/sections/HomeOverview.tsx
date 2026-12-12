@@ -169,7 +169,7 @@ const PRESS: PressItem[] = [
     name: 'How-To Geek',
     href: 'https://www.howtogeek.com/beautiful-esp32-projects-to-make-this-weekend-jul-3-5/',
     logo: '/press/howtogeek.png',
-    size: [240, 240],
+    size: [207, 173],
   },
 ];
 
