@@ -897,6 +897,13 @@ static void shadeB(int x, int y) {
     b += e;
   }
   }
+  // faint red airglow along the night limb
+  {
+    const int a = (RIM[nz >> 7] * nightOf(mu0)) >> 14;
+    r += (a * 210) >> 8;
+    g += (a * 50) >> 8;
+    b += (a * 34) >> 8;
+  }
   int cov = 256;
   const int inR = R - 16;
   if (r2 > inR * inR) {

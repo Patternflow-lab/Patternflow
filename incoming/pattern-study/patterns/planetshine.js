@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Planetshine
 // Family:  planetshine
-// Idea:    A double planet seen from a probe that keeps their orbit nearly edge on, a blue ocean world under drifting cloud and a smaller ochre desert world, locked face to face and swinging round each other while the Sun stands off to one side: each day side is lit by the Sun, and each night side by the other world's day, so the ocean world's night clouds glow a warm ash with the desert world's face shining gold in the sea between them, and the desert world's night plains glow pale blue, brightest when the partner hangs full beyond the night side and gone when it slips into shadow; twice a year the Sun comes into the plane of their orbit and they eclipse each other, the desert world's shadow a black disc on the ocean and the ocean world's shadow turning the desert copper, while between the seasons the terminators lean left and right and the near world crosses the far one as a dark limb on its glow; where no light reaches the ocean world's night, a faint green ring of airglow keeps its dark half round.
+// Idea:    A double planet seen from a probe that keeps their orbit nearly edge on, a blue ocean world under drifting cloud and a smaller ochre desert world, locked face to face and swinging round each other while the Sun stands off to one side: each day side is lit by the Sun, and each night side by the other world's day, so the ocean world's night clouds glow a warm ash with the desert world's face shining gold in the sea between them, and the desert world's night plains glow pale blue, brightest when the partner hangs full beyond the night side and gone when it slips into shadow; twice a year the Sun comes into the plane of their orbit and they eclipse each other, the desert world's shadow a black disc on the ocean and the ocean world's shadow turning the desert copper, while between the seasons the terminators lean left and right and the near world crosses the far one as a dark limb on its glow; where no light reaches a night side, a faint ring of airglow, green on the ocean world and red on the desert world, keeps the dark half round.
 // Author:  patternflow-lab
 // Date:    2026-12-12
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -932,6 +932,13 @@ function shadeB(st, x, y) {
     g += (e * 200) >> 8;
     b += e;
   }
+  }
+  // its thin dusty air glows a faint red along the night limb
+  {
+    const a = (RIM[nz >> 7] * nightOf(mu0)) >> 14;
+    r += (a * 210) >> 8;
+    g += (a * 50) >> 8;
+    b += (a * 34) >> 8;
   }
   let cov = 256;
   const inR = R - 16;
