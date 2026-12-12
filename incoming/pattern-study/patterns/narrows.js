@@ -92,13 +92,25 @@ for (let x = 0; x < W; x++) {
   FX[x] = u < 0 ? 0 : u >> 8 > BW - 2 ? 255 : u & 255;
 }
 
-// light to colour: each channel L^2 / (L^2 + K^2), blue rising first and red last, so
-// thin light is a deep blue and crowded light bleaches through pale cyan to white
-const TONE = new Uint8Array(512 * 3);
+// light to colour: each channel L^2 / (L^2 + K^2). Far from the lamp blue rises first and red
+// last, so thin light is a deep blue and crowded light bleaches through pale cyan to white; over
+// the lamp the order turns round and the light goes from ember red through amber to white.
+// Sixteen steps of the lamp's warmth, 256 of light, where 16 is the nominal light
+const TONE = new Uint8Array(16 * 256 * 3);
 {
-  const K = [150, 60, 20]; // in units of L >> 3, where 32 is the nominal light
-  for (let i = 0; i < 512; i++)
-    for (let c = 0; c < 3; c++) TONE[i * 3 + c] = ((255 * i * i) / (i * i + K[c] * K[c])) | 0;
+  const KB = [150, 60, 20];
+  const KW = [20, 60, 150];
+  for (let l = 0; l < 16; l++) {
+    const wv = ((l * 256) / 15) | 0;
+    for (let i = 0; i < 256; i++) {
+      const L = i * 2;
+      for (let c = 0; c < 3; c++) {
+        const b = ((255 * L * L) / (L * L + KB[c] * KB[c])) | 0;
+        const w = ((255 * L * L) / (L * L + KW[c] * KW[c])) | 0;
+        TONE[(l * 256 + i) * 3 + c] = (b * (256 - wv) + w * wv) >> 8;
+      }
+    }
+  }
 }
 
 // a smooth wave from a 16-bit phase, -16384..16384, from Bhaskara's approximation
@@ -341,6 +353,8 @@ const S = new Int16Array(W * H); // distance to the nearest disc edge, 1/16 LED
 const OPEN = new Int32Array(BW * BH);
 const IB = new Int32Array(BW * BH); // light in each block, 256 nominal
 const IR = new Int32Array(BW);
+const WB = new Uint8Array(BW * BH); // the lamp's warmth in each block, 0 to 240
+const WR = new Int32Array(BW);
 
 export function update(dt, input, params) {
   if (!params.st) params.st = newState();
@@ -446,6 +460,8 @@ export function draw(display, params) {
       let v = ((lamp * 1280) / op) | 0; // 320 in an open lamp-lit block
       if (v > 8000) v = 8000;
       IB[by * BW + bx] = v;
+      const w1 = (t * t) >> 8;
+      WB[by * BW + bx] = (((w1 * w1) >> 8) * 240) >> 8;
     }
   // floods: a ring of released light running out from each hole
   for (let f = 0; f < 4; f++) {
@@ -485,14 +501,18 @@ export function draw(display, params) {
       by0 = BH - 2;
       fy = 255;
     }
-    for (let bx = 0; bx < BW; bx++) IR[bx] = (IB[by0 * BW + bx] * (256 - fy) + IB[(by0 + 1) * BW + bx] * fy) >> 8;
+    for (let bx = 0; bx < BW; bx++) {
+      IR[bx] = (IB[by0 * BW + bx] * (256 - fy) + IB[(by0 + 1) * BW + bx] * fy) >> 8;
+      WR[bx] = (WB[by0 * BW + bx] * (256 - fy) + WB[(by0 + 1) * BW + bx] * fy) >> 8;
+    }
     for (let x = 0; x < W; x++) {
       const bx0 = BX0[x];
       const fx = FX[x];
       const I = (IR[bx0] * (256 - fx) + IR[bx0 + 1] * fx) >> 8;
-      let idx = (I * GT[S[y * W + x] + GOFF]) >> 11;
-      if (idx > 511) idx = 511;
-      display.setPixel(x, y, TONE[idx * 3], TONE[idx * 3 + 1], TONE[idx * 3 + 2]);
+      let idx = (I * GT[S[y * W + x] + GOFF]) >> 12;
+      if (idx > 255) idx = 255;
+      const j = ((((WR[bx0] * (256 - fx) + WR[bx0 + 1] * fx) >> 8) + 8 >> 4 << 8) + idx) * 3;
+      display.setPixel(x, y, TONE[j], TONE[j + 1], TONE[j + 2]);
     }
   }
 }

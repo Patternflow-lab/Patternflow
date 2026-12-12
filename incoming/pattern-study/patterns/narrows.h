@@ -59,7 +59,7 @@ static uint16_t SQ[2048];
 static uint16_t RIMT[RIMW + 1];
 static uint16_t EDGET[M4 + 1];
 static uint16_t RINGT[48];
-static uint8_t TONE[512 * 3];
+static uint8_t TONE[16 * 256 * 3];
 static uint16_t DQ[1536];
 static const int GOFF = 448;
 static uint16_t OPT[GOFF + M4 + 1];
@@ -80,6 +80,8 @@ static int16_t* S = nullptr;  // from PFMem: distance to the nearest disc edge, 
 static int32_t OPEN[BW * BH];
 static int32_t IB[BW * BH];
 static int32_t IR[BW];
+static uint8_t WB[BW * BH];
+static int32_t WR[BW];
 
 static int32_t isqrt(uint32_t v) {
   if (v == 0) return 0;
@@ -319,9 +321,19 @@ void setup() {
     FX[x] = (uint16_t)(u < 0 ? 0 : (u >> 8) > BW - 2 ? 255 : u & 255);
   }
   {
-    const int32_t K[3] = {150, 60, 20};
-    for (int i = 0; i < 512; i++)
-      for (int c = 0; c < 3; c++) TONE[i * 3 + c] = (uint8_t)((255 * i * i) / (i * i + K[c] * K[c]));
+    const int32_t KB[3] = {150, 60, 20};
+    const int32_t KW[3] = {20, 60, 150};
+    for (int l = 0; l < 16; l++) {
+      const int32_t wv = (l * 256) / 15;
+      for (int i = 0; i < 256; i++) {
+        const int32_t L = i * 2;
+        for (int c = 0; c < 3; c++) {
+          const int32_t b = (255 * L * L) / (L * L + KB[c] * KB[c]);
+          const int32_t w = (255 * L * L) / (L * L + KW[c] * KW[c]);
+          TONE[(l * 256 + i) * 3 + c] = (uint8_t)((b * (256 - wv) + w * wv) >> 8);
+        }
+      }
+    }
   }
   n = 0;
   for (int f = 0; f < 4; f++) {
@@ -453,6 +465,8 @@ void draw() {
       int32_t v = (lamp * 1280) / op;
       if (v > 8000) v = 8000;
       IB[by * BW + bx] = v;
+      const int32_t w1 = (t * t) >> 8;
+      WB[by * BW + bx] = (uint8_t)((((w1 * w1) >> 8) * 240) >> 8);
     }
   // floods: a ring of released light running out from each hole
   for (int f = 0; f < 4; f++) {
@@ -492,15 +506,20 @@ void draw() {
       by0 = BH - 2;
       fy = 255;
     }
-    for (int bx = 0; bx < BW; bx++) IR[bx] = (IB[by0 * BW + bx] * (256 - fy) + IB[(by0 + 1) * BW + bx] * fy) >> 8;
+    for (int bx = 0; bx < BW; bx++) {
+      IR[bx] = (IB[by0 * BW + bx] * (256 - fy) + IB[(by0 + 1) * BW + bx] * fy) >> 8;
+      WR[bx] = (WB[by0 * BW + bx] * (256 - fy) + WB[(by0 + 1) * BW + bx] * fy) >> 8;
+    }
     const int16_t* sp = S + y * W;
     for (int x = 0; x < W; x++) {
       const int32_t bx0 = BX0[x];
       const int32_t fx = FX[x];
       const int32_t I = (IR[bx0] * (256 - fx) + IR[bx0 + 1] * fx) >> 8;
-      int32_t idx = (I * (int32_t)GT[sp[x] + GOFF]) >> 11;
-      if (idx > 511) idx = 511;
-      PFCanvas::setPixel(x, y, TONE[idx * 3], TONE[idx * 3 + 1], TONE[idx * 3 + 2]);
+      int32_t idx = (I * (int32_t)GT[sp[x] + GOFF]) >> 12;
+      if (idx > 255) idx = 255;
+      const int32_t lv = (((WR[bx0] * (256 - fx) + WR[bx0 + 1] * fx) >> 8) + 8) >> 4;
+      const uint8_t* c = TONE + ((lv << 8) + idx) * 3;
+      PFCanvas::setPixel(x, y, c[0], c[1], c[2]);
     }
   }
   PFCanvas::present();
