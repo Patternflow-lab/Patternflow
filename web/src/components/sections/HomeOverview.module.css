@@ -256,11 +256,14 @@
    is a third of the column. Side by side in three columns of 176px at
    1440, SimonePDA's words ran 16 lines and saladman's 5 under the same row
    of photos; beside a 184px photo they run 8 lines and 3, and none of them
-   reaches the photo's foot. */
-.posts {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--pf-home-item);
+   reaches the photo's foot.
+
+   Each post stands under one of the maker's blocks, --pf-home-item under
+   its words, the room between two items of a section. The next block's
+   title is a section's room under the post, so a post reads with the block
+   it follows and not the one after. */
+.blockBody + .post {
+  margin-top: var(--pf-home-item);
 }
 
 /* The words keep --pf-home-tight clear of the photo's foot. A float's

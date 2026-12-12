@@ -14,6 +14,8 @@ import styles from './HomeOverview.module.css';
 interface PosterBlock {
   title: string;
   body: string;
+  // The builder whose build and words stand under the block.
+  voice: BuilderQuote;
 }
 
 interface BuildShot {
@@ -50,21 +52,52 @@ interface Question {
 
 const SHOT_COUNT = 12;
 
+// The maker's three blocks, each with one builder's build and words under
+// it. The builders stood in a section of their own further down, under the
+// mono name "From people who built one", and a 390px phone went 1,412px
+// from the wall's last photo to SimonePDA's with no picture: the steps and
+// the three blocks, all type. Each builder says in their own words what the
+// block over them says. SimonePDA ends on "fully Open Sourced and very well
+// documented", under "Open-source hardware"; jof calls it "a nice crossover
+// of hacker culture and arts", under "Media art, made easy to make"; and
+// saladman built one "for me and my kids to jam with", under "Easy and fun".
+// The words of both are as their writers wrote them.
 const POSTER_BLOCKS: PosterBlock[] = [
   {
     title: 'Open-source hardware',
     body:
       'The schematics and build guide are public online, so anyone in the world can build and play one. People keep sharing their own enclosures and variations of light.',
+    voice: {
+      slug: 'simonepda-uae',
+      photo: 3,
+      quote:
+        'This one stands out because it is both huge and interactive. Generative Art using AI to code is another cool recent development and this design is made explicitly to include patterns designed and coded using even simple chatbots. Last but not least important is fully Open Sourced and very well documented, that is the true meaning of open sourcing a project.',
+      author: 'SimonePDA',
+    },
   },
   {
     title: 'Media art, made easy to make',
     body:
       'Even if you have never soldered before, you can finish the hardware. You do not need to write code either. Use AI to create your own pattern and share it with everyone.',
+    voice: {
+      slug: 'jof-patternflood-usa',
+      photo: 0,
+      quote:
+        "in a world with so much bullshit, rent-seeking, and general misery having something so simple and pure like this to share with other people feels like an important way to connect in an honest way. it's like a nice crossover of hacker culture and arts",
+      author: 'jof',
+    },
   },
   {
     title: 'Easy and fun',
     body:
       'Skill grows out of curiosity. Starting should be easy and fun. Each attempt adds up, and together they become a living ecosystem.',
+    voice: {
+      slug: 'saladman-uk',
+      photo: 0,
+      quote:
+        'Patternflow is such a crazy, cool and unique thing I had to build one for me and my kids to jam with. This is the start of a beautiful journey',
+      author: 'saladman',
+    },
   },
 ];
 
@@ -140,38 +173,7 @@ const noSubscription = () => () => {};
 const clientShots = () => (pickedShots ??= pickRandomShots(SHOT_COUNT));
 const serverShots = () => null;
 
-// Three builders' own words, each under a photo of the Patternflow they
-// built. They stood as quotations with a rule down the left and the name in
-// spaced capitals under them, the shape of a testimonial on any product's
-// page, and none of the builds was in it. Now the build is the picture and
-// the words are its caption, the way a post reads on Instagram, where most
-// people arrive from. The three stand one under another, the photo beside
-// the words, on a phone as on a desktop.
-const BUILDER_QUOTES: BuilderQuote[] = [
-  {
-    slug: 'simonepda-uae',
-    photo: 3,
-    quote:
-      'This one stands out because it is both huge and interactive. Generative Art using AI to code is another cool recent development and this design is made explicitly to include patterns designed and coded using even simple chatbots. Last but not least important is fully Open Sourced and very well documented, that is the true meaning of open sourcing a project.',
-    author: 'SimonePDA',
-  },
-  {
-    slug: 'jof-patternflood-usa',
-    photo: 0,
-    quote:
-      "in a world with so much bullshit, rent-seeking, and general misery having something so simple and pure like this to share with other people feels like an important way to connect in an honest way. it's like a nice crossover of hacker culture and arts",
-    author: 'jof',
-  },
-  {
-    slug: 'saladman-uk',
-    photo: 0,
-    quote:
-      'Patternflow is such a crazy, cool and unique thing I had to build one for me and my kids to jam with. This is the start of a beautiful journey',
-    author: 'saladman',
-  },
-];
-
-const QUOTED = new Set(BUILDER_QUOTES.map((q) => q.slug));
+const QUOTED = new Set(POSTER_BLOCKS.map((block) => block.voice.slug));
 
 // Where each speaker's build is and the photo over their words, from its pin.
 function quotePin(item: BuilderQuote) {
@@ -441,48 +443,39 @@ export default function HomeOverview() {
           12 December), and the words under it are the page's reading text
           in ink. Set at 20 to 24px over a grey paragraph they read as a
           product's three features, and in the kickers' 13px mono they
-          were the quietest words on the page. */}
+          were the quietest words on the page. Under each stands a builder's
+          post: the build, the builder's name, where they built it, and
+          their words as its caption. The section's name went with it, so
+          "Built in" says who is speaking. */}
       <section className={styles.section} aria-label="About Patternflow">
         <div className={styles.blocks}>
-          {POSTER_BLOCKS.map((item) => (
-            <div key={item.title} className={styles.block}>
-              <h2 className={`${styles.display} ${styles.blockTitle}`}>{item.title}</h2>
-              <p className={styles.blockBody}>{item.body}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* Voices from people who built one */}
-      <section className={styles.section} aria-label="From builders">
-        <div className={styles.sectionHead}>
-          <h2 className={styles.kicker}>From people who built one</h2>
-        </div>
-
-        <div className={styles.posts}>
-          {BUILDER_QUOTES.map((item) => {
-            const { place, image } = quotePin(item);
+          {POSTER_BLOCKS.map((item) => {
+            const { place, image } = quotePin(item.voice);
             return (
-              <figure key={item.slug} className={styles.post}>
-                {image && (
-                  <TabLink href={`/inside/${item.slug}`} className={styles.postPhoto}>
-                    <Image
-                      src={image.src}
-                      alt={image.alt}
-                      fill
-                      sizes="(max-width: 1600px) 190px, 270px"
-                      className={styles.photoImg}
-                    />
-                  </TabLink>
-                )}
-                <figcaption className={styles.postCaption}>
-                  <p className={styles.postMeta}>
-                    <span className={styles.postName}>{item.author}</span>
-                    {place && <span className={styles.postPlace}>{place}</span>}
-                  </p>
-                  <blockquote className={styles.postText}>{item.quote}</blockquote>
-                </figcaption>
-              </figure>
+              <div key={item.title} className={styles.block}>
+                <h2 className={`${styles.display} ${styles.blockTitle}`}>{item.title}</h2>
+                <p className={styles.blockBody}>{item.body}</p>
+                <figure className={styles.post}>
+                  {image && (
+                    <TabLink href={`/inside/${item.voice.slug}`} className={styles.postPhoto}>
+                      <Image
+                        src={image.src}
+                        alt={image.alt}
+                        fill
+                        sizes="(max-width: 1600px) 190px, 270px"
+                        className={styles.photoImg}
+                      />
+                    </TabLink>
+                  )}
+                  <figcaption className={styles.postCaption}>
+                    <p className={styles.postMeta}>
+                      <span className={styles.postName}>{item.voice.author}</span>
+                      {place && <span className={styles.postPlace}>Built in {place}</span>}
+                    </p>
+                    <blockquote className={styles.postText}>{item.voice.quote}</blockquote>
+                  </figcaption>
+                </figure>
+              </div>
             );
           })}
         </div>

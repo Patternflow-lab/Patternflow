@@ -243,7 +243,10 @@ describe('Hero', () => {
     expect(img?.getAttribute('alt')).toBe('Patternflow physical device');
     expect(img?.getAttribute('src')).toMatch(/^\/_next\/image\?url=%2Fproduct_v2\.jpg&/);
     expect(img?.getAttribute('srcset')).toContain('/_next/image?url=%2Fproduct_v2.jpg&w=1080&q=75 1080w');
-    expect(img?.getAttribute('sizes')).toBe('(max-width: 900px) calc(100vw - 48px), 580px');
+    // Under 600px the frame runs the screen's width, past the gutters.
+    expect(img?.getAttribute('sizes')).toBe(
+      '(max-width: 599px) 100vw, (max-width: 900px) calc(100vw - 48px), 580px',
+    );
     expect(img?.getAttribute('loading')).toBe('eager');
     expect(img?.getAttribute('fetchpriority')).toBe('high');
     expect(html).not.toMatch(/(src|srcSet|imageSrcSet)="\/product_v2\.jpg"/);

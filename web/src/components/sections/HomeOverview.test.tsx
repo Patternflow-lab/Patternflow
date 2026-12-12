@@ -8,8 +8,8 @@ import { builds, countCountries } from './InsideGlobe/builds';
 import HomeOverview from './HomeOverview';
 
 // The front page under the hero: a wall of other people's builds, the four
-// next steps, the maker's three blocks of prose, three builders' voices, the
-// questions and the press. The browser picks the wall once and never swaps it
+// next steps, the maker's three blocks of prose with a builder's post under
+// each, the questions and the press. The browser picks the wall once and never swaps it
 // after a photo has shown.
 
 vi.mock('next/link', () => ({
@@ -69,8 +69,47 @@ describe('HomeOverview', () => {
       'Media art, made easy to make',
       'Easy and fun',
     ]);
-    expect(about.textContent).toContain('together they become a living ecosystem.');
-    expect(within(about).queryAllByRole('link')).toHaveLength(0);
+    const prose = [...about.querySelectorAll('p.blockBody')];
+    expect(prose).toHaveLength(3);
+    expect(prose[2].textContent).toContain('together they become a living ecosystem.');
+    for (const p of prose) expect(p.querySelectorAll('a')).toHaveLength(0);
+    // The section's one kind of link is a builder's photo, to the build's pin.
+    for (const a of within(about).getAllByRole('link')) {
+      expect(a.getAttribute('href')).toMatch(/^\/inside\//);
+    }
+  });
+
+  it('stands a builder’s build and words under each block, the builder whose words say what the block says', () => {
+    // 12 December 2026: the three builders stood in a section of their own
+    // under the mono name "From people who built one", and a 390px phone
+    // went 1,412px from the wall's last photo to the first of theirs.
+    render(<HomeOverview />);
+    expect(screen.queryByRole('region', { name: 'From builders' })).toBeNull();
+    expect(screen.queryByText('From people who built one')).toBeNull();
+    const about = section('About Patternflow');
+    const blocks = [...about.querySelectorAll('.block')];
+    expect(blocks).toHaveLength(3);
+    const posts = blocks.map((block) => {
+      const kids = [...block.children];
+      expect(kids.map((k) => k.tagName)).toEqual(['H2', 'P', 'FIGURE']);
+      return kids[2] as HTMLElement;
+    });
+    expect(posts.map((post) => post.querySelector('a')!.getAttribute('href'))).toEqual(
+      QUOTED.map((slug) => `/inside/${slug}`),
+    );
+    // Each builder's own words, under the block they speak to.
+    expect(posts[0].textContent).toContain('fully Open Sourced and very well documented');
+    expect(posts[1].textContent).toContain("a nice crossover of hacker culture and arts");
+    expect(posts[2].textContent).toContain('for me and my kids to jam with');
+    // With no section name over them, the line under the name says who is
+    // speaking: someone who built one, where they built it.
+    for (const [i, post] of posts.entries()) {
+      const pin = builds.find((b) => b.slug === QUOTED[i])!;
+      expect(post.textContent).toContain(`Built in ${pin.location.label}`);
+      expect(within(post).getByRole('img')).toBeTruthy();
+    }
+    const css = moduleCss('HomeOverview.module.css');
+    expect(css).toMatch(/\.blockBody \+ \.post\s*\{\s*margin-top: var\(--pf-home-item\);/);
   });
 
   it('says the line over the wall out loud, the three titles louder, and the rest in mono', () => {
@@ -88,7 +127,7 @@ describe('HomeOverview', () => {
       expect(h.classList.contains('kicker')).toBe(false);
     }
     for (const h of titles) expect(h.classList.contains('blockTitle')).toBe(true);
-    for (const region of ['From builders', 'Questions', 'In the Press']) {
+    for (const region of ['Questions', 'In the Press']) {
       const name = within(section(region)).getByRole('heading', { level: 2 });
       expect(name.classList.contains('kicker')).toBe(true);
     }
@@ -148,7 +187,6 @@ describe('HomeOverview', () => {
       'Community builds',
       'Next steps',
       'About Patternflow',
-      'From builders',
       'Questions',
       'In the Press',
     ]);
@@ -382,12 +420,11 @@ describe('HomeOverview', () => {
 
   it('names every section under the hero with a heading, in the order they stand', () => {
     render(<HomeOverview />);
-    const named = ['Community builds', 'From builders', 'Questions', 'In the Press'].map(
+    const named = ['Community builds', 'Questions', 'In the Press'].map(
       (region) => within(section(region)).getByRole('heading', { level: 2 }).textContent,
     );
     expect(named).toEqual([
       `Built by hand in ${countCountries(builds.filter((b) => b.category === 'builds'))} countries`,
-      'From people who built one',
       'Questions',
       'In the Press',
     ]);
@@ -484,7 +521,6 @@ describe('HomeOverview', () => {
     expect(css).not.toMatch(/grid-auto-flow: column/);
     expect(css).not.toMatch(/overflow-x: auto/);
     expect(css).not.toMatch(/scroll-snap/);
-    expect(css).toMatch(/\.posts\s*\{[^}]*grid-template-columns: minmax\(0, 1fr\);/);
     // Under 440px the photo floats in two fifths of the column, and the
     // words go on across the column once they pass it.
     expect(css).toMatch(/\.post\s*\{[^}]*display: flow-root;/);

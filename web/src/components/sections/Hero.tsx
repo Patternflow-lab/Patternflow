@@ -223,20 +223,16 @@ export default function Hero() {
           <br />
           Play light with your fingertips.
         </div>
-        <div style={{
-          overflow: 'hidden', 
-          border: '1px solid var(--pf-rule)',
-          position: 'relative',
-          paddingBottom: '56.25%',
-          height: 0,
-          isolation: 'isolate'
-        }}>
+        <div className="hero-film">
           {/* Static fallback and loading placeholder. The file is the 4032-wide
               camera original, 2.1 MB, drawn at 340px on a phone and 578px at
               most on a desktop, so it goes through the image optimizer at the
               column's width. The column is the viewport less the deck's 24px
-              gutters up to 900px, and the copy's 580px cap above. It is the
-              largest thing on the first screen, so it loads at once.
+              gutters up to 900px, and the copy's 580px cap above. Under
+              600px the frame runs past the gutters to the screen's edges, as
+              the wall under it does, so it is drawn at the viewport's width
+              there. It is the largest thing on the first screen, so it
+              loads at once.
               It is drawn 1.25 times over, about the device's middle (52% across,
               57% down), so the device fills 55% of the frame's width and not
               44%: 188px of a 342px frame on a 390px phone, where its knobs were
@@ -246,7 +242,7 @@ export default function Hero() {
             src="/product_v2.jpg"
             alt="Patternflow physical device"
             fill
-            sizes="(max-width: 900px) calc(100vw - 48px), 580px"
+            sizes="(max-width: 599px) 100vw, (max-width: 900px) calc(100vw - 48px), 580px"
             loading="eager"
             fetchPriority="high"
             style={{ objectFit: 'cover', transform: 'scale(1.25)', transformOrigin: '52% 57%' }}

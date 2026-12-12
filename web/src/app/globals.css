@@ -398,6 +398,27 @@
     letter-spacing: -0.015em;
     line-height: 1.24;
   }
+  /* The film's frame, 16 by 9, over the poster, the embed, the link and the
+     button. A 1px rule round it keeps the pale studio poster off the cream
+     where it stands in the column. */
+  .hero-film {
+    position: relative;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    border: 1px solid var(--pf-rule);
+    isolation: isolate;
+  }
+  /* On a phone the frame runs from one edge of the screen to the other, as
+     the wall of builds under it does, and drops the rule at edges that are
+     the screen's. In the 342px column it was 342 by 194px, the one picture
+     on a 390px phone's first screen that stopped short of the edges the
+     photos under it run to. It is 390 by 219px now. */
+  @media (max-width: 599px) {
+    .hero-film {
+      margin: 0 -24px;
+      border: 0;
+    }
+  }
   /* Stop and Play for the hero video, in its bottom-right corner. Dark with a
      light rule, so it shows on the poster and on the video. 44px square, the
      size of a finger on a phone. The focus ring stays inside the frame, which
