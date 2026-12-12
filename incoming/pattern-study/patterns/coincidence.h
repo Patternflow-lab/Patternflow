@@ -222,9 +222,10 @@ static void step() {
     const int32_t ph = (mean + ((spread * sl) >> 12)) & 65535;
     const int32_t c = sinQ(ph + 16384);
     const int32_t s = sinQ(ph);
-    // the point the beam turns about wanders over the panel and a little past it, 256ths of an LED from the middle
-    const int32_t px = (sinQ(pa[i] >> 8) * 9472) >> 15;
-    const int32_t py = (sinQ(pb[i] >> 8) * 17920) >> 15;
+    // the point the beam turns about wanders over the middle three quarters of the panel, 256ths of an LED from the middle;
+    // any wider and the crossings of beams with pivots far apart fall off the panel, down to one or two at a time
+    const int32_t px = (sinQ(pa[i] >> 8) * 6144) >> 15;
+    const int32_t py = (sinQ(pb[i] >> 8) * 12288) >> 15;
     bc[i] = c;
     bs[i] = s;
     bp[i] = (c * px + s * py) >> 15;
