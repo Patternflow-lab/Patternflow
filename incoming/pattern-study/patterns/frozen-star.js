@@ -24,7 +24,7 @@ const W = 64;
 const H = 128;
 const CX8 = 8064; // the hole, at LED 31.5, 63.5, in 256ths of an LED
 const CY8 = 16256;
-const SC = 768; // LEDs to the gravitational radius M, 3, as Q8
+const SC = 896; // LEDs to the gravitational radius M, 3.5, as Q8
 const Q = 16384; // the Kerr tables work in Q14 of M
 const TICK = 16667; // microseconds a step, 60 steps a second; a step is 1/12 M of the far observer's time
 const PRE = 1800; // steps run before the first frame, 30 s
@@ -97,7 +97,7 @@ for (let j = 0; j < NF; j++) FR[j] = Math.floor((isqrt(Math.floor(((2 * j + 1) *
 // warm white and a cool one where the gas is hottest. Each stop is at full strength; how bright an LED is comes
 // from its light alone, and the brightest is held at 210 so the white does not burn out
 const TONE = new Uint8Array(4096);
-for (let k = 0; k < 4096; k++) TONE[k] = Math.floor((220 * isqrt(Math.floor((65536 * k) / (k + 600)))) / 256);
+for (let k = 0; k < 4096; k++) TONE[k] = Math.floor((220 * isqrt(Math.floor((65536 * k) / (k + 400)))) / 256);
 const RR = new Uint8Array(256);
 const RG = new Uint8Array(256);
 const RB = new Uint8Array(256);
@@ -208,8 +208,6 @@ function newState() {
     cdir: 0,
     cvel: 0,
     wait: 0, // steps to the next clump
-    big: 0, // steps to the next run of big clumps
-    pour: 0, // big clumps left in the run
     n: 0,
     k1: 0,
     k2: 8192,
@@ -290,14 +288,15 @@ function setSpin(st, a) {
   st.drag = Math.floor((a * 20) / Q);
 }
 
-// a clump is let go as a thin stream from one place over a second or two, so its grains follow one another down
-// the same path; it returns the stream's light, in grains
+// a clump is let go as a thin stream from one place over a few seconds, so its grains follow one another down
+// the same path; it returns the stream's light, in grains of the usual weight
 function spawnClump(st, dir, sense, big) {
   const coh = st.k3 + 4096; // 0 to 8192
   let j = (Math.floor((st.k2 * 11) / 64) + rndInt(st, 256)) >> 8;
   if (j > NF - 1) j = NF - 1;
   const tb = sense > 0 ? j : NF + j;
-  const n = big ? 300 + rndInt(st, 60) : 110 + rndInt(st, 60) + (coh >> 7);
+  let n = 60 + rndInt(st, 40) + Math.floor((coh * 22) / 1024);
+  if (big) n = Math.floor((n * 5) / 2);
   const gap = 3;
   const s0 = 294912 + rndInt(st, 32768); // log2 of 22.6 to 32 M, off the panel at any spin
   const peak = big ? 64 : 36 + rndInt(st, 16);
@@ -311,15 +310,15 @@ function spawnClump(st, dir, sense, big) {
     }
     if (i < 0) break;
     m++;
-    st.gs[i] = s0 + rndInt(st, 1300) - 650;
-    st.gp[i] = (dir + gauss(st) * 1600) >>> 0;
+    st.gs[i] = s0 + rndInt(st, 2000) - 1000;
+    st.gp[i] = (dir + gauss(st) * 2600) >>> 0;
     st.gd[i] = k * gap + rndInt(st, gap);
     // one grain in four takes the next share, so the stream frays as it winds
     st.gt[i] = (next(st) & 3) === 0 && j < NF - 1 ? tb + 1 : tb;
     const taper = Math.min(k + 1, n - k, 24);
     st.gw[i] = Math.floor((peak * taper) / 24);
   }
-  return m;
+  return Math.floor((m * peak) / 44);
 }
 
 function step(st) {
@@ -335,32 +334,24 @@ function step(st) {
     }
   }
   // the cloud wanders
-  st.cvel = (st.cvel - (st.cvel >> 9) + gauss(st) * 40) | 0;
+  st.cvel = (st.cvel - (st.cvel >> 9) + gauss(st) * 13) | 0;
   st.cdir = (st.cdir + st.cvel) >>> 0;
   // rain: the wait after a clump is in proportion to its light, so the hole's light keeps an even mean
-  const coh = st.k3 + 4096;
-  if (st.pour > 0) {
-    if (--st.wait <= 0) {
-      spawnClump(st, (st.cdir + gauss(st) * 8000) >>> 0, 1, true);
-      st.pour--;
-      st.wait = st.pour > 0 ? 400 + rndInt(st, 200) : 900 + rndInt(st, 600);
-    }
-  } else if (--st.big <= 0) {
-    st.pour = 8;
-    st.wait = 1;
-    st.big = 4200 + rndInt(st, 4800);
-  } else if (--st.wait <= 0) {
-    // the spread of ways the clumps come from: near half a turn at Stream -1, an eighth at 0, under a degree at 1
+  if (--st.wait <= 0) {
+    const coh = st.k3 + 4096;
+    // the spread of ways the clumps come from: a third of a turn at Stream -1, a twelfth at 0, under a degree at 1
     const u = 8192 - coh;
-    const dir = (st.cdir + gauss(st) * (4194 + Math.floor((u * u) / 96))) >>> 0;
+    const dir = (st.cdir + gauss(st) * (4194 + Math.floor((u * u) / 192))) >>> 0;
     // the share turning with the hole: half at -1, three in four at 0, all at 1
     const sense = rndInt(st, 65536) < 32768 + coh * 4 ? 1 : -1;
-    const n = spawnClump(st, dir, sense, false);
-    // a stream every 2.5 s at the opening, 7.5 s at -1 and 0.4 s at 1, times its size against the mean
+    // one clump in eight is big: two and a half times as long and brighter
+    const big = rndInt(st, 8) === 0;
+    const n = spawnClump(st, dir, sense, big);
+    // a stream every 1.5 s at the opening, 7 s at -1 and 0.4 s at 1, times its light against the mean
     const k4 = st.k4;
     let base;
-    if (k4 > 0) base = Math.floor((110 * 4096) / (4096 + Math.floor((k4 * 9) / 4)));
-    else base = 110 + Math.floor((-k4 * 500) / 4096);
+    if (k4 > 0) base = Math.floor((85 * 4096) / (4096 + Math.floor((k4 * 9) / 4)));
+    else base = 85 + Math.floor((-k4 * 500) / 4096);
     st.wait = Math.max(4, Math.floor((base * Math.max(n, 40) * (40 + rndInt(st, 48))) / (140 * 64)));
   }
   // the grains fall
@@ -435,7 +426,6 @@ export function update(dt, input, params) {
     for (let t = 0; t < NT; t++) buildTable(st, t, a);
     st.cdir = next(st);
     st.wait = 30;
-    st.big = 2400 + rndInt(st, 4800);
     for (let k = 0; k < PRE; k++) {
       step(st);
       st.n = (st.n + 1) % 262144;

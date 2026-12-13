@@ -49,7 +49,7 @@ constexpr int H = FRAME_H;
 constexpr int NPIX = W * H;
 constexpr int32_t CX8 = 8064;      // the hole, at LED 31.5, 63.5, in 256ths of an LED
 constexpr int32_t CY8 = 16256;
-constexpr int64_t SC = 768;        // LEDs to the gravitational radius M, 3, as Q8
+constexpr int64_t SC = 896;        // LEDs to the gravitational radius M, 3.5, as Q8
 constexpr int64_t Q = 16384;       // the Kerr tables work in Q14 of M
 constexpr int32_t TICK = 16667;    // microseconds a step; a step is 1/12 M of the far observer's time
 constexpr int32_t PRE = 1800;      // steps run before the first frame, 30 s
@@ -108,7 +108,7 @@ static int32_t gnx = 0, nxb = 0;
 static int32_t spin = -1, ringR = 0, delaySlots = 0, drag = 0;
 static uint32_t cdir = 0;
 static int32_t cvel = 0;
-static int32_t waitN = 0, bigN = 0, pour = 0;
+static int32_t waitN = 0;
 static int32_t nStep = 0;
 static int32_t k1V = 0, k2V = 8192, k3V = 0, k4V = 245;
 static int32_t tacc = 0;
@@ -189,7 +189,7 @@ void setup() {
     }
   }
   for (int j = 0; j < NF; j++) FR[j] = (int32_t)((isqrt(((int64_t)(2 * j + 1) * Q * Q) / 24) * 97) / 100);
-  for (int32_t k = 0; k < 4096; k++) TONE[k] = (uint8_t)((220 * isqrt(((int64_t)65536 * k) / (k + 600))) / 256);
+  for (int32_t k = 0; k < 4096; k++) TONE[k] = (uint8_t)((220 * isqrt(((int64_t)65536 * k) / (k + 400))) / 256);
   {
     static const int16_t ST[8][4] = {
         {0, 100, 5, 2},       {40, 170, 16, 4},     {80, 228, 52, 8},     {120, 255, 100, 20},
@@ -275,8 +275,6 @@ void setup() {
   cdir = 0;
   cvel = 0;
   waitN = 0;
-  bigN = 0;
-  pour = 0;
   nStep = 0;
   tacc = 0;
   inited = false;
@@ -361,7 +359,8 @@ static int32_t spawnClump(uint32_t dir, int32_t sense, bool big) {
   int32_t j = ((k2V * 11) / 64 + rndInt(256)) >> 8;
   if (j > NF - 1) j = NF - 1;
   const int32_t tb = sense > 0 ? j : NF + j;
-  const int32_t n = big ? 300 + rndInt(60) : 110 + rndInt(60) + (coh >> 7);
+  int32_t n = 60 + rndInt(40) + (coh * 22) / 1024;
+  if (big) n = (n * 5) / 2;
   const int32_t gap = 3;
   const int32_t s0 = 294912 + rndInt(32768);
   const int32_t peak = big ? 64 : 36 + rndInt(16);
@@ -374,14 +373,14 @@ static int32_t spawnClump(uint32_t dir, int32_t sense, bool big) {
     }
     if (i < 0) break;
     m++;
-    gs[i] = s0 + rndInt(1300) - 650;
-    gp[i] = dir + (uint32_t)(gauss() * 1600);
+    gs[i] = s0 + rndInt(2000) - 1000;
+    gp[i] = dir + (uint32_t)(gauss() * 2600);
     gd[i] = (uint16_t)(k * gap + rndInt(gap));
     gt[i] = (uint8_t)(((nextR() & 3) == 0 && j < NF - 1) ? tb + 1 : tb);
     const int32_t taper = imin(imin(k + 1, n - k), 24);
     gw[i] = (int16_t)((peak * taper) / 24);
   }
-  return m;
+  return (m * peak) / 44;
 }
 
 static void step() {
@@ -395,27 +394,19 @@ static void step() {
       break;
     }
   }
-  cvel = cvel - (cvel >> 9) + gauss() * 40;
+  cvel = cvel - (cvel >> 9) + gauss() * 13;
   cdir = cdir + (uint32_t)cvel;
-  const int32_t coh = k3V + 4096;
-  if (pour > 0) {
-    if (--waitN <= 0) {
-      spawnClump(cdir + (uint32_t)(gauss() * 8000), 1, true);
-      pour--;
-      waitN = pour > 0 ? 400 + rndInt(200) : 900 + rndInt(600);
-    }
-  } else if (--bigN <= 0) {
-    pour = 8;
-    waitN = 1;
-    bigN = 4200 + rndInt(4800);
-  } else if (--waitN <= 0) {
+  // rain: the wait after a clump is in proportion to its light, so the hole's light keeps an even mean
+  if (--waitN <= 0) {
+    const int32_t coh = k3V + 4096;
     const int64_t u = 8192 - coh;
-    const uint32_t dir = (uint32_t)((int64_t)cdir + (int64_t)gauss() * (4194 + (u * u) / 96));
+    const uint32_t dir = (uint32_t)((int64_t)cdir + (int64_t)gauss() * (4194 + (u * u) / 192));
     const int32_t sense = rndInt(65536) < 32768 + coh * 4 ? 1 : -1;
-    const int32_t n = spawnClump(dir, sense, false);
+    const bool big = rndInt(8) == 0;
+    const int32_t n = spawnClump(dir, sense, big);
     int32_t base;
-    if (k4V > 0) base = (110 * 4096) / (4096 + (k4V * 9) / 4);
-    else base = 110 + (-k4V * 500) / 4096;
+    if (k4V > 0) base = (85 * 4096) / (4096 + (k4V * 9) / 4);
+    else base = 85 + (-k4V * 500) / 4096;
     waitN = imax(4, (base * imax(n, 40) * (40 + rndInt(48))) / (140 * 64));
   }
   // the grains fall
@@ -490,7 +481,6 @@ void update(float dt, const InputFrame& input) {
     for (int t = 0; t < NT; t++) buildTable(t, a);
     cdir = nextR();
     waitN = 30;
-    bigN = 2400 + rndInt(4800);
     for (int32_t k = 0; k < PRE; k++) {
       step();
       nStep = (nStep + 1) % 262144;
