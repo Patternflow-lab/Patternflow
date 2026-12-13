@@ -216,7 +216,7 @@ function restart(st) {
   st.hx[0] = st.hy[0] = st.hz[0] = 0;
   st.hx[1] = st.hy[1] = st.hz[1] = 0;
   // one burst in four keeps the old axis and stops halfway, a new pair of lobes inside the old one; the others
-  // leave at least 25 degrees from it and 15 from the one before, within 60 degrees of upright and leaning up to 30
+  // leave at least 25 degrees from it and 15 from the one before, within 60 degrees of upright and leaning up to 12
   // toward you or away, and run most of the way
   const old = st.th;
   if (rndInt(st, 4) === 0) {
@@ -227,7 +227,7 @@ function restart(st) {
     let nt = rndInt(st, 349526) - 174763;
     for (let k = 0; k < 6 && (Math.abs(nt - st.th) < 72818 || Math.abs(nt - st.tp) < 43691); k++) nt = rndInt(st, 349526) - 174763;
     st.th = nt;
-    st.iz = rndInt(st, 174763) - 87381;
+    st.iz = rndInt(st, 69905) - 34952;
   }
   st.tp = old;
   st.as = rndInt(st, 2867) - 1433;
@@ -590,6 +590,9 @@ export function draw(display, params) {
   }
   // the core, brighter as the jet turns toward you and while it is on
   const cb = (Math.max(0, (st.on ? 260 : 90) + st.flick) * bn) >> 8;
+  // while it runs, a jet pointing at you is beamed: its glow spreads round the core, eleven LEDs at the most
+  const bm = Math.max(bn, bs);
+  if (st.on && bm > 400) sprite(GLO, CX, CY, 2816, Math.min(1200, (bm - 400) >> 1), 200, 215, 255, 52);
   sprite(GLO, CX, CY, 1024, cb, 200, 220, 255, 640);
   sprite(CORE, CX, CY, 512, 700 + (cb >> 1), 255, 255, 255, 256);
   // most of the panel is black sky, already clear, so only lit LEDs are written
