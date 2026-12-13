@@ -216,6 +216,7 @@ function newState() {
     rmax: new Int32Array(MAXS),
     mean: new Int32Array(MAXS),
     mass: new Int32Array(MAXS),
+    thin: new Int32Array(MAXS), // the narrowest it is across, 256ths of an LED
     IR: new Int32Array(MAXS * K),
     dirty: new Int32Array(MAXS),
     pal: new Int32Array(MAXS),
@@ -287,12 +288,15 @@ function measureStone(st, s) {
   let mx = 0;
   let sum = 0;
   let sq = 0;
+  let thin = 1 << 30;
   for (let k = 0; k < K; k++) {
     const r = R[o + k];
     if (r > mx) mx = r;
     sum += r;
     sq += (r * r) >> 8;
+    if (k < K / 2 && r + R[o + k + K / 2] < thin) thin = r + R[o + k + K / 2];
   }
+  st.thin[s] = thin;
   st.rmax[s] = mx;
   st.mean[s] = sum >> 6;
   st.mass[s] = (sq >> 6) + 1;
@@ -701,11 +705,12 @@ function step(st) {
       }
     }
   }
-  // stones that left at the bottom or wore to grit
+  // stones that left at the bottom or wore to grit; a sliver under two and a quarter LEDs across crumbles too
   for (let s = 0; s < MAXS; s++) {
     if (!st.used[s]) continue;
-    if ((st.y[s] >> 4) - st.rmax[s] > H * 256 || st.mean[s] < 300) {
-      if (st.mean[s] < 300) {
+    const grit = st.mean[s] < 300 || st.thin[s] < 576;
+    if ((st.y[s] >> 4) - st.rmax[s] > H * 256 || grit) {
+      if (grit) {
         const c = rimColour(st, s);
         for (let q = 0; q < 3; q++) flake(st, st.x[s], st.y[s], st.vx[s] + rndInt(st, 81) - 40, st.vy[s] + rndInt(st, 81) - 40, c[0], c[1], c[2]);
       }

@@ -109,6 +109,7 @@ static int32_t vx[MAXS], vy[MAXS];    // 4096ths of an LED a step
 static int32_t ang[MAXS];             // 65536ths of a turn
 static int32_t spin[MAXS];            // 16ths of that a step
 static int32_t rmax[MAXS], mean[MAXS], mass[MAXS], dirty[MAXS], pal[MAXS];
+static int32_t thin[MAXS];            // the narrowest it is across, 256ths of an LED
 static int32_t box[MAXS], boy[MAXS];  // the rings' centre, 16ths of an LED in the stone's frame
 static int32_t bf[MAXS];              // bands an LED, 256ths
 static int32_t ba[MAXS];              // the beds' and veins' direction
@@ -276,7 +277,7 @@ void setup() {
   for (int s = 0; s < MAXS; s++) {
     used[s] = 0;
     sx_[s] = sy_[s] = vx[s] = vy[s] = ang[s] = spin[s] = 0;
-    rmax[s] = mean[s] = mass[s] = dirty[s] = pal[s] = 0;
+    rmax[s] = mean[s] = mass[s] = dirty[s] = pal[s] = thin[s] = 0;
     box[s] = boy[s] = bf[s] = ba[s] = crk[s] = cka[s] = cko[s] = fresh[s] = 0;
     vo[s * 2] = vo[s * 2 + 1] = 0;
   }
@@ -316,12 +317,15 @@ static int32_t support(int s, int32_t th) {
 static void measureStone(int s) {
   const int o = s * K;
   int32_t mx = 0, sum = 0, sq = 0;
+  int32_t th = 1 << 30;
   for (int k = 0; k < K; k++) {
     const int32_t r = R[o + k];
     if (r > mx) mx = r;
     sum += r;
     sq += (r * r) >> 8;
+    if (k < K / 2 && r + R[o + k + K / 2] < th) th = r + R[o + k + K / 2];
   }
+  thin[s] = th;
   rmax[s] = mx;
   mean[s] = sum >> 6;
   mass[s] = (sq >> 6) + 1;
@@ -740,11 +744,12 @@ static void step() {
       }
     }
   }
-  // stones that left at the bottom or wore to grit
+  // stones that left at the bottom or wore to grit; a sliver under two and a quarter LEDs across crumbles too
   for (int s = 0; s < MAXS; s++) {
     if (!used[s]) continue;
-    if ((sy_[s] >> 4) - rmax[s] > H * 256 || mean[s] < 300) {
-      if (mean[s] < 300) {
+    const bool grit = mean[s] < 300 || thin[s] < 576;
+    if ((sy_[s] >> 4) - rmax[s] > H * 256 || grit) {
+      if (grit) {
         rimColour(s);
         for (int q = 0; q < 3; q++) {
           const int32_t fvx0 = vx[s] + rndInt(81) - 40;
