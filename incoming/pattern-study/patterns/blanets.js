@@ -106,7 +106,8 @@ const RADW = new Int32Array(64);
     COLR[k] = a[1] + (((b[1] - a[1]) * t) >> 8);
     COLG[k] = a[2] + (((b[2] - a[2]) * t) >> 8);
     COLB[k] = a[3] + (((b[3] - a[3]) * t) >> 8);
-    RADW[k] = Math.max(150, 256 - Math.floor((k * 110) / 44));
+    // dimmer outwards, and from 26 LEDs out fading to nothing 44 LEDs out, so the thin outer dust is a soft edge and not loose specks
+    RADW[k] = (Math.max(150, 256 - Math.floor((k * 110) / 44)) * (k < 26 ? 256 : Math.floor((Math.max(0, 44 - k) * Math.max(0, 44 - k) * 256) / 324))) >> 8;
   }
 }
 // a planet's light by squared distance in 64ths of an LED squared: a flat core an LED across falling to nothing 1.6 LEDs out, and a soft glow 5 LEDs out
@@ -530,6 +531,7 @@ export function draw(display, params) {
     const c = cosP(p);
     const sn = sinP(p);
     const rk = Math.min(63, r >> 10);
+    if (RADW[rk] === 0) continue;
     let w = (st.pw[i] * RADW[rk]) >> 8;
     if (rk < 12) w = (w * hot) >> 8;
     let cr = COLR[rk];

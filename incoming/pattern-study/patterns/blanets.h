@@ -168,7 +168,8 @@ void setup() {
       COLR[k] = (int16_t)(a[1] + (((b[1] - a[1]) * t) >> 8));
       COLG[k] = (int16_t)(a[2] + (((b[2] - a[2]) * t) >> 8));
       COLB[k] = (int16_t)(a[3] + (((b[3] - a[3]) * t) >> 8));
-      RADW[k] = (int16_t)imax(150, 256 - (k * 110) / 44);
+      // dimmer outwards, and from 26 LEDs out fading to nothing 44 LEDs out
+      RADW[k] = (int16_t)((imax(150, 256 - (k * 110) / 44) * (k < 26 ? 256 : (imax(0, 44 - k) * imax(0, 44 - k) * 256) / 324)) >> 8);
     }
   }
   // a planet's light: a flat core an LED across falling to nothing 1.6 LEDs out, and a soft glow 5 LEDs out
@@ -540,6 +541,7 @@ void draw() {
     const int32_t c = cosP(p);
     const int32_t sn = sinP(p);
     const int32_t rk = imin(63, r >> 10);
+    if (RADW[rk] == 0) continue;
     int32_t w = (pw[i] * RADW[rk]) >> 8;
     if (rk < 12) w = (w * hot) >> 8;
     int32_t cr = COLR[rk];
