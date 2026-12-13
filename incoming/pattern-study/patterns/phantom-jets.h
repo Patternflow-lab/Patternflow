@@ -175,7 +175,7 @@ void setup() {
       e = (e * 3970) >> 12;
     }
   }
-  for (int64_t i = 0; i < 4096; i++) TONE[i] = (uint8_t)((i * 255 * 4396) / (4096 * (i + 300)));
+  for (int64_t i = 0; i < 4096; i++) TONE[i] = (uint8_t)(i < 1200 ? (i * 254 * 1800) / (1200 * (i + 600)) : 254);
   if (!pt) {
     pt = (uint8_t*)PFMem::alloc(N);
     ps = (uint8_t*)PFMem::alloc(N);
