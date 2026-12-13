@@ -54,7 +54,7 @@ constexpr int32_t AMAXQ = 960;     // the farthest a bundle turns back, 60 LEDs,
 constexpr int32_t ADW = 1248;      // where a new small galaxy starts its fall, 78 LEDs out
 constexpr int NWT = 1280;
 constexpr uint32_t QUARTER = 1073741824u;  // a quarter turn of phase
-constexpr int32_t GAIN = 3400;
+constexpr int32_t GAIN = 3800;
 constexpr int NKL = 1700;
 constexpr int NA = 64;    // the light is gathered on a polar grid: 64 ways round the core
 constexpr int NRB = 148;  // and 148 steps out from it, each half an LED
@@ -73,6 +73,8 @@ static uint8_t TONE[4096];
 // glare would hide it
 static int32_t FLR[NRB];
 static uint16_t IR[512];
+// how far out along each way any LED reads, in cells
+static int16_t KN[NA];
 static uint8_t PR[256];
 static uint8_t PG[256];
 static uint8_t PB[256];
@@ -203,7 +205,7 @@ void setup() {
     WT[a] = (uint32_t)((int64_t)2061584302080LL / s);
   }
   for (int32_t i = 0; i < 512; i++) {
-    LUM[i] = (int16_t)imin(256, imax(77, 320 - ((i * 233) >> 8)));
+    LUM[i] = (int16_t)imin(96 + i * 8, imin(256, imax(77, 320 - ((i * 233) >> 8))));
     const int32_t d = imin(521, 81 + ((i * 978) >> 10));
     DLS[i] = SIN[d];
     DLC[i] = (int16_t)(16384 - COS(d));
@@ -270,6 +272,7 @@ void setup() {
     // the elliptical's own small bright core
     HY0 = H;
     HY1 = -1;
+    for (int a = 0; a < NA; a++) KN[a] = 0;
     for (int32_t y = 0; y < H; y++)
       for (int32_t x = 0; x < W; x++) {
         const int32_t dx = 2 * x - 63;
@@ -288,6 +291,10 @@ void setup() {
         int32_t pr = isqrt(r4 * 65536) - 128;
         if (pr < 0) pr = 0;
         LP[o] = (uint32_t)(((pa >> 8) * NRB + (pr >> 8)) | ((pr & 255) << 14) | ((pa & 255) << 22) | (pa >> 8 == 63 ? 1 << 30 : 0));
+        // how far out along each way any LED reads; past it the sum is never looked at
+        const int16_t k = (int16_t)((pr >> 8) + 2);
+        if (k > KN[pa >> 8]) KN[pa >> 8] = k;
+        if (k > KN[((pa >> 8) + 1) & 63]) KN[((pa >> 8) + 1) & 63] = k;
       }
   }
   nxtV = 0;
@@ -350,7 +357,7 @@ static void newDwarf() {
   dthV = 0;
   dlV = 1;
   passV = 0;
-  waitV = (25 + rndInt(15)) * 60;
+  waitV = (18 + rndInt(30)) * 60;
 }
 
 // the small galaxy and its heart: one step down its orbit, and a burst at each pass through the core
@@ -511,8 +518,9 @@ void draw() {
     const int o0 = a * NRB;
     const int op = ((a + NA - 1) & 63) * NRB;
     const int on = ((a + 1) & 63) * NRB;
+    const int kn = KN[a];
     int32_t run = 0;
-    for (int k = 0; k < NRB; k++) {
+    for (int k = 0; k < kn; k++) {
       run += (G[op + k] + 2 * G[o0 + k] + G[on + k]) >> 2;
       const int32_t v = run - FLR[k];
       GV[o0 + k] = (uint16_t)(v < 0 ? 0 : v > 65535 ? 65535 : v);

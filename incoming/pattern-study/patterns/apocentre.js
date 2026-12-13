@@ -27,7 +27,7 @@ const AMAXQ = 960; // the farthest a bundle turns back, 60 LEDs, in sixteenths o
 const ADW = 1248; // where a new small galaxy starts its fall, 78 LEDs out
 const NWT = 1280;
 const QUARTER = 1073741824; // a quarter turn of phase
-const GAIN = 3400;
+const GAIN = 3800;
 const NKL = 1700;
 const NA = 64; // the light is gathered on a polar grid: 64 ways round the core
 const NRB = 148; // and 148 steps out from it, each half an LED
@@ -85,6 +85,8 @@ for (let a = 0; a < NWT; a++) {
 // each LED's place on the polar grid, packed: the cell in and out of which it reads (14 bits), how far it sits
 // toward the next cell out (8 bits) and toward the next way round (8 bits), and whether that next way is the first
 const LP = new Uint32Array(W * H);
+// how far out along each way any LED reads, in cells; past it the sum is never looked at
+const KN = new Int32Array(NA);
 for (let y = 0; y < H; y++)
   for (let x = 0; x < W; x++) {
     const dx = 2 * x - 63;
@@ -93,11 +95,15 @@ for (let y = 0; y < H; y++)
     let pr = isqrt((dx * dx + dy * dy) * 65536) - 128;
     if (pr < 0) pr = 0;
     LP[y * W + x] = ((pa >> 8) * NRB + (pr >> 8)) | ((pr & 255) << 14) | ((pa & 255) << 22) | (pa >> 8 === 63 ? 1 << 30 : 0);
+    const k = (pr >> 8) + 2;
+    if (k > KN[pa >> 8]) KN[pa >> 8] = k;
+    if (k > KN[((pa >> 8) + 1) & 63]) KN[((pa >> 8) + 1) & 63] = k;
   }
 
-// a bundle's light by its age, in 64-step ticks: full for its first minute, then down to under a third by five
+// a bundle's light by its age, in 64-step ticks: rising over its first 20 seconds, so the thick first shell of a new
+// small galaxy does not cover the older ones, full until its first minute is out, then down to under a third by five
 const LUM = new Int32Array(512);
-for (let i = 0; i < 512; i++) LUM[i] = Math.min(256, Math.max(77, 320 - ((i * 233) >> 8)));
+for (let i = 0; i < 512; i++) LUM[i] = Math.min(96 + i * 8, 256, Math.max(77, 320 - ((i * 233) >> 8)));
 // half the spread of phase inside a bundle by its age, in steps of the sine table: it grows as its stars, a little
 // apart in energy, drift apart along their orbit
 const DLS = new Int32Array(512);
@@ -265,7 +271,7 @@ function newDwarf(st) {
   st.dth = 0;
   st.dl = 1;
   st.pass = 0;
-  st.wait = (25 + rndInt(st, 15)) * 60;
+  st.wait = (18 + rndInt(st, 30)) * 60;
 }
 
 // the small galaxy and its heart: one step down its orbit, and a burst at each pass through the core
@@ -423,8 +429,9 @@ export function draw(display, params) {
     const o0 = a * NRB;
     const op = ((a + NA - 1) & 63) * NRB;
     const on = ((a + 1) & 63) * NRB;
+    const kn = KN[a];
     let run = 0;
-    for (let k = 0; k < NRB; k++) {
+    for (let k = 0; k < kn; k++) {
       run += (G[op + k] + 2 * G[o0 + k] + G[on + k]) >> 2;
       const v = run - FLR[k];
       GV[o0 + k] = v < 0 ? 0 : v > 65535 ? 65535 : v;
