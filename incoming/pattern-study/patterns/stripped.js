@@ -509,8 +509,7 @@ export function update(dt, input, params) {
 
 const LF = new Uint32Array(W * H); // light at each LED
 const TF = new Uint32Array(W * H); // and light times warmth
-const LC = new Uint32Array(CW * CH); // the gas glow on the coarse grid
-const TC = new Uint32Array(CW * CH);
+const LC = new Uint32Array(CW * CH); // the gas glow on the coarse grid, all of it at the gas's warmth
 
 // a point of light on the LEDs, its place in 65536ths of an LED on the panel, shared among the four nearest
 function dot(X, Y, l, w) {
@@ -549,7 +548,7 @@ function dot(X, Y, l, w) {
   }
 }
 // the same on the coarse grid, whose cells sit at LEDs 2c + 0.5
-function glow(X, Y, l, w) {
+function glow(X, Y, l) {
   const U = (X - 32768) >> 1;
   const V = (Y - 32768) >> 1;
   const ix = U >> 16;
@@ -565,25 +564,13 @@ function glow(X, Y, l, w) {
   const l11 = b - l01;
   if (iy >= 0) {
     const o = iy * CW + ix;
-    if (ix >= 0) {
-      LC[o] += l00;
-      TC[o] += l00 * w;
-    }
-    if (ix + 1 < CW) {
-      LC[o + 1] += l01;
-      TC[o + 1] += l01 * w;
-    }
+    if (ix >= 0) LC[o] += l00;
+    if (ix + 1 < CW) LC[o + 1] += l01;
   }
   if (iy + 1 < CH) {
     const o = (iy + 1) * CW + ix;
-    if (ix >= 0) {
-      LC[o] += l10;
-      TC[o] += l10 * w;
-    }
-    if (ix + 1 < CW) {
-      LC[o + 1] += l11;
-      TC[o + 1] += l11 * w;
-    }
+    if (ix >= 0) LC[o] += l10;
+    if (ix + 1 < CW) LC[o + 1] += l11;
   }
 }
 
@@ -611,11 +598,11 @@ export function draw(display, params) {
     const Y = (GY << 16) + st.py[i];
     const a = st.age[i];
     if (a === -2) continue;
-    if (a < 0) glow(X, Y, st.out[i] > 0 ? LTAIL : LGAS, WGAS);
+    if (a < 0) glow(X, Y, st.out[i] > 0 ? LTAIL : LGAS);
     else {
       const l = LY[a];
       dot(X, Y, l + (l >> 1), WY[a]);
-      glow(X, Y, l >> 4, WGAS);
+      glow(X, Y, l >> 4);
     }
   }
   for (let y = 0; y < H; y++) {
@@ -628,35 +615,30 @@ export function draw(display, params) {
       const cx0 = (x - 1) >> 1;
       const wx1 = x & 1 ? 64 : 192;
       let lc = 0;
-      let tc = 0;
       if (r0 >= 0) {
         const wr = 256 - wy1;
         if (cx0 >= 0) {
           const w = (wr * (256 - wx1)) >> 8;
           lc += LC[r0 + cx0] * w;
-          tc += TC[r0 + cx0] * w;
         }
         if (cx0 + 1 < CW) {
           const w = (wr * wx1) >> 8;
           lc += LC[r0 + cx0 + 1] * w;
-          tc += TC[r0 + cx0 + 1] * w;
         }
       }
       if (r1 >= 0) {
         if (cx0 >= 0) {
           const w = (wy1 * (256 - wx1)) >> 8;
           lc += LC[r1 + cx0] * w;
-          tc += TC[r1 + cx0] * w;
         }
         if (cx0 + 1 < CW) {
           const w = (wy1 * wx1) >> 8;
           lc += LC[r1 + cx0 + 1] * w;
-          tc += TC[r1 + cx0 + 1] * w;
         }
       }
       const o = y * W + x;
       const ls = LF[o] + (lc >>> 8);
-      const ts = TF[o] + (tc >>> 8);
+      const ts = TF[o] + ((lc * WGAS) >>> 8);
       LF[o] = 0;
       TF[o] = 0;
       if (ls <= FLOOR) continue;
@@ -666,5 +648,4 @@ export function draw(display, params) {
     }
   }
   LC.fill(0);
-  TC.fill(0);
 }

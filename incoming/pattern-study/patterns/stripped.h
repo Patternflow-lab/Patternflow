@@ -20,7 +20,7 @@
 // that grid, divides once for the warmth where it is lit, and goes through
 // one tone table and the warmth ramp. A new Lean turns every parcel through a
 // 3 x 3 matrix, once. The parcels (36 KB), the old stars (8 KB) and the
-// frame's sums (80 KB) are allocated once in setup(), which also builds every
+// frame's sums (72 KB) are allocated once in setup(), which also builds every
 // table; the first update sets the clouds and runs 30 seconds of wind.
 // No libm call runs, and nothing is allocated after setup().
 
@@ -100,8 +100,7 @@ static uint16_t* OD = nullptr;
 static int16_t* OZ = nullptr;
 static uint32_t* LF = nullptr;  // light at each LED
 static uint32_t* TF = nullptr;  // and light times warmth
-static uint32_t* LC = nullptr;  // the gas glow on the coarse grid
-static uint32_t* TC = nullptr;
+static uint32_t* LC = nullptr;  // the gas glow on the coarse grid, all of it at the gas's warmth
 static int16_t LIVE[NCL];  // parcels of each cloud not yet gone
 
 // the disc's frame in Q14: two axes in it and its normal
@@ -148,7 +147,7 @@ static inline int32_t isqrt(int32_t n) {
   }
 }
 
-static bool ready() { return PX && PY && PZ && VX && VY && VZ && KD && AGE && OUT && OR_ && OA && OD && OZ && LF && TF && LC && TC; }
+static bool ready() { return PX && PY && PZ && VX && VY && VZ && KD && AGE && OUT && OR_ && OA && OD && OZ && LF && TF && LC; }
 
 void setup() {
   {
@@ -223,17 +222,13 @@ void setup() {
     LF = (uint32_t*)PFMem::alloc(W * H * sizeof(uint32_t));
     TF = (uint32_t*)PFMem::alloc(W * H * sizeof(uint32_t));
     LC = (uint32_t*)PFMem::alloc(CW * CH * sizeof(uint32_t));
-    TC = (uint32_t*)PFMem::alloc(CW * CH * sizeof(uint32_t));
   }
   if (ready()) {
     for (int i = 0; i < W * H; i++) {
       LF[i] = 0;
       TF[i] = 0;
     }
-    for (int i = 0; i < CW * CH; i++) {
-      LC[i] = 0;
-      TC[i] = 0;
-    }
+    for (int i = 0; i < CW * CH; i++) LC[i] = 0;
   }
   lkV = -1;
   wxV = 0;
@@ -593,7 +588,7 @@ static inline void dot(int32_t X, int32_t Y, uint32_t l, uint32_t w) {
   }
 }
 // the same on the coarse grid, whose cells sit at LEDs 2c + 0.5
-static inline void glow(int32_t X, int32_t Y, uint32_t l, uint32_t w) {
+static inline void glow(int32_t X, int32_t Y, uint32_t l) {
   const int32_t U = (X - 32768) >> 1;
   const int32_t V = (Y - 32768) >> 1;
   const int32_t ix = U >> 16;
@@ -609,25 +604,13 @@ static inline void glow(int32_t X, int32_t Y, uint32_t l, uint32_t w) {
   const uint32_t l11 = b - l01;
   if (iy >= 0) {
     const int32_t o = iy * CW + ix;
-    if (ix >= 0) {
-      LC[o] += l00;
-      TC[o] += l00 * w;
-    }
-    if (ix + 1 < CW) {
-      LC[o + 1] += l01;
-      TC[o + 1] += l01 * w;
-    }
+    if (ix >= 0) LC[o] += l00;
+    if (ix + 1 < CW) LC[o + 1] += l01;
   }
   if (iy + 1 < CH) {
     const int32_t o = (iy + 1) * CW + ix;
-    if (ix >= 0) {
-      LC[o] += l10;
-      TC[o] += l10 * w;
-    }
-    if (ix + 1 < CW) {
-      LC[o + 1] += l11;
-      TC[o + 1] += l11 * w;
-    }
+    if (ix >= 0) LC[o] += l10;
+    if (ix + 1 < CW) LC[o + 1] += l11;
   }
 }
 
@@ -654,11 +637,11 @@ void draw() {
     if (a == -2) continue;
     const int32_t X = (GX << 16) + PX[i];
     const int32_t Y = (GY << 16) + PY[i];
-    if (a < 0) glow(X, Y, OUT[i] > 0 ? LTAIL : LGAS, WGAS);
+    if (a < 0) glow(X, Y, OUT[i] > 0 ? LTAIL : LGAS);
     else {
       const uint32_t l = (uint32_t)LY[a];
       dot(X, Y, l + (l >> 1), WY[a]);
-      glow(X, Y, l >> 4, WGAS);
+      glow(X, Y, l >> 4);
     }
   }
   for (int32_t y = 0; y < H; y++) {
@@ -671,35 +654,30 @@ void draw() {
       const int32_t cx0 = (x - 1) >> 1;
       const uint32_t wx1 = (x & 1) ? 64 : 192;
       uint32_t lc = 0;
-      uint32_t tc = 0;
       if (r0 >= 0) {
         const uint32_t wr = 256 - wy1;
         if (cx0 >= 0) {
           const uint32_t w = (wr * (256 - wx1)) >> 8;
           lc += LC[r0 + cx0] * w;
-          tc += TC[r0 + cx0] * w;
         }
         if (cx0 + 1 < CW) {
           const uint32_t w = (wr * wx1) >> 8;
           lc += LC[r0 + cx0 + 1] * w;
-          tc += TC[r0 + cx0 + 1] * w;
         }
       }
       if (r1 >= 0) {
         if (cx0 >= 0) {
           const uint32_t w = (wy1 * (256 - wx1)) >> 8;
           lc += LC[r1 + cx0] * w;
-          tc += TC[r1 + cx0] * w;
         }
         if (cx0 + 1 < CW) {
           const uint32_t w = (wy1 * wx1) >> 8;
           lc += LC[r1 + cx0 + 1] * w;
-          tc += TC[r1 + cx0 + 1] * w;
         }
       }
       const int32_t o = y * W + x;
       const uint32_t ls = LF[o] + (lc >> 8);
-      const uint32_t ts = TF[o] + (tc >> 8);
+      const uint32_t ts = TF[o] + ((lc * (uint32_t)WGAS) >> 8);
       LF[o] = 0;
       TF[o] = 0;
       if (ls <= FLOOR) continue;
@@ -708,10 +686,7 @@ void draw() {
       PFCanvas::setPixel(x, y, (uint8_t)((PR[t] * lum) >> 8), (uint8_t)((PG[t] * lum) >> 8), (uint8_t)((PB[t] * lum) >> 8));
     }
   }
-  for (int i = 0; i < CW * CH; i++) {
-    LC[i] = 0;
-    TC[i] = 0;
-  }
+  for (int i = 0; i < CW * CH; i++) LC[i] = 0;
   PFCanvas::present();
 }
 }  // namespace Stripped
