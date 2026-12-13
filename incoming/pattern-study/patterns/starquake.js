@@ -124,7 +124,7 @@ const CORE = new Int32Array(1600);
 for (let d = 0; d < 1600; d++) CORE[d] = d < 100 ? 1024 : d < 220 ? 1024 - Math.floor(((d - 100) * 1024) / 120) : 0;
 // light to the LED, 0..4095 to 0..255, straight at first and bending over so a flare does not clip
 const TONE = new Uint8Array(4096);
-for (let i = 0; i < 4096; i++) TONE[i] = Math.floor((i * 255 * 4696) / (4096 * (i + 600)));
+for (let i = 0; i < 4096; i++) TONE[i] = Math.floor((i * 255 * 4496) / (4096 * (i + 400)));
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296) >>> 0;
 

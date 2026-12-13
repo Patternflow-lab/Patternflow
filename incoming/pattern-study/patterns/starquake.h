@@ -176,7 +176,7 @@ void setup() {
     GLO[d] = (int16_t)((((q * q) >> 10) * q) >> 12);
     CORE[d] = (int16_t)(d < 100 ? 1024 : d < 220 ? 1024 - ((d - 100) * 1024) / 120 : 0);
   }
-  for (int64_t i = 0; i < 4096; i++) TONE[i] = (uint8_t)((i * 255 * 4696) / (4096 * (i + 600)));
+  for (int64_t i = 0; i < 4096; i++) TONE[i] = (uint8_t)((i * 255 * 4496) / (4096 * (i + 400)));
   if (!es) {
     es = (uint8_t*)PFMem::alloc(N);
     eu = (int32_t*)PFMem::alloc(N * sizeof(int32_t));
