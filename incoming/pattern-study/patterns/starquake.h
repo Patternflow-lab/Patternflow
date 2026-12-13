@@ -85,7 +85,7 @@ static int32_t bon[NB], btw[NB], bsg[NB], bdir[NB], binf[NB], bwant[NB], bhave[N
 static int32_t sL[NST], sp[NST];
 static uint8_t OPEN[NST];
 static int32_t qL[NQ], qp[NQ], qb[NQ];
-static int32_t flashV = 0, fbV = 0, fphi = 0, beta = 0, qwait = 0, cursor = 0;
+static int32_t flashV = 0, fbV = 0, fphi = 0, beta = 0, pa = 0, pb = 0, qwait = 0, cursor = 0;
 static int32_t k1V = 0, k2V = 8192, k3V = 0, k4V = 245;
 static int32_t tacc = 0;
 static bool inited = false;
@@ -194,6 +194,8 @@ static void initWorld() {
   seed = rnd32() | 1u;
   for (int i = 0; i < N; i++) es[i] = FREE;
   beta = rndInt(1024) << 10;
+  pa = rndInt(1024) << 10;
+  pb = rndInt(1024) << 10;
   qwait = 20;
 }
 
@@ -269,23 +271,33 @@ static void quake() {
   qb[q] = 900;
 }
 
-// the rotation from the magnetic frame to the sky, Q14
+// the rotation from the magnetic frame to the sky, Q14, with the slow precession of the spin axis
 static void frame() {
   const int32_t al = k2V << 4;
   const int32_t ca = cosP(al);
   const int32_t sa = sinP(al);
   const int32_t cb = cosP(beta);
   const int32_t sb = sinP(beta);
-  const int32_t ci = 14725;  // cos 26
-  const int32_t si = 7182;   // sin 26
+  const int32_t io = 75734 + ((sinP(pb) * 46603) >> 14);
+  const int32_t ci = cosP(io);
+  const int32_t si = sinP(io);
+  const int32_t ps = (sinP(pa) * 100132) >> 14;
+  const int32_t cp = cosP(ps);
+  const int32_t sw = sinP(ps);
   const int32_t cbca = (cb * ca) >> 14;
   const int32_t cbsa = (cb * sa) >> 14;
-  M[0] = -((si * sb) >> 14);
-  M[1] = -((si * cbca) >> 14) + ((ci * sa) >> 14);
-  M[2] = ((si * cbsa) >> 14) + ((ci * ca) >> 14);
-  M[3] = cb;
-  M[4] = -((sb * ca) >> 14);
-  M[5] = (sb * sa) >> 14;
+  const int32_t a0 = -((si * sb) >> 14);
+  const int32_t a1 = -((si * cbca) >> 14) + ((ci * sa) >> 14);
+  const int32_t a2 = ((si * cbsa) >> 14) + ((ci * ca) >> 14);
+  const int32_t b0 = cb;
+  const int32_t b1 = -((sb * ca) >> 14);
+  const int32_t b2 = (sb * sa) >> 14;
+  M[0] = (cp * a0 - sw * b0) >> 14;
+  M[1] = (cp * a1 - sw * b1) >> 14;
+  M[2] = (cp * a2 - sw * b2) >> 14;
+  M[3] = (sw * a0 + cp * b0) >> 14;
+  M[4] = (sw * a1 + cp * b1) >> 14;
+  M[5] = (sw * a2 + cp * b2) >> 14;
   M[6] = (ci * sb) >> 14;
   M[7] = ((ci * cbca) >> 14) + ((si * sa) >> 14);
   M[8] = -((ci * cbsa) >> 14) + ((si * ca) >> 14);
@@ -346,6 +358,8 @@ static void step() {
   // the star turns: 16 s a turn at 0, 2 s at 1
   const int32_t per = 480 - ((k4V * 420) >> 12);
   beta = (beta + PH / per) & (PH - 1);
+  pa = (pa + 360) & (PH - 1);
+  pb = (pb + 231) & (PH - 1);
   int lit = 0;
   for (int b = 0; b < NB; b++)
     if (bon[b] && btw[b] >= (RAD >> 3)) lit++;

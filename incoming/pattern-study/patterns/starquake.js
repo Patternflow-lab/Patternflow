@@ -172,6 +172,8 @@ function newState() {
     fb: 0, // the trapped fireball
     fphi: 0,
     beta: 0, // spin phase
+    pa: 0, // the slow free precession: the spin axis swings across the sky and nods toward you
+    pb: 0,
     qwait: 0,
     cursor: 0,
     k1: 0,
@@ -187,6 +189,8 @@ function init(st) {
   st.seed = (rnd32() | 1) >>> 0;
   st.es.fill(FREE);
   st.beta = rndInt(st, 1024) << 10;
+  st.pa = rndInt(st, 1024) << 10;
+  st.pb = rndInt(st, 1024) << 10;
   st.qwait = 20;
 }
 
@@ -265,7 +269,8 @@ function quake(st) {
   st.qb[q] = 900;
 }
 
-// the rotation from the magnetic frame to the sky, Q14: tilted by Lean about x, turned by the spin, then the spin axis laid across the sky and tipped 26 degrees toward you
+// the rotation from the magnetic frame to the sky, Q14: tilted by Lean about x, turned by the spin, then the spin axis laid
+// across the sky, tipped toward you by 10 to 42 degrees and swung 34 degrees either way of level by the precession
 const M = new Int32Array(9);
 function frame(st) {
   const al = st.k2 << 4; // 0..90 degrees
@@ -273,16 +278,26 @@ function frame(st) {
   const sa = sinP(al);
   const cb = cosP(st.beta);
   const sb = sinP(st.beta);
-  const ci = 14725; // cos 26
-  const si = 7182; // sin 26
+  const io = 75734 + ((sinP(st.pb) * 46603) >> 14);
+  const ci = cosP(io);
+  const si = sinP(io);
+  const ps = (sinP(st.pa) * 100132) >> 14;
+  const cp = cosP(ps);
+  const sw = sinP(ps);
   const cbca = (cb * ca) >> 14;
   const cbsa = (cb * sa) >> 14;
-  M[0] = -((si * sb) >> 14);
-  M[1] = -((si * cbca) >> 14) + ((ci * sa) >> 14);
-  M[2] = ((si * cbsa) >> 14) + ((ci * ca) >> 14);
-  M[3] = cb;
-  M[4] = -((sb * ca) >> 14);
-  M[5] = (sb * sa) >> 14;
+  const a0 = -((si * sb) >> 14);
+  const a1 = -((si * cbca) >> 14) + ((ci * sa) >> 14);
+  const a2 = ((si * cbsa) >> 14) + ((ci * ca) >> 14);
+  const b0 = cb;
+  const b1 = -((sb * ca) >> 14);
+  const b2 = (sb * sa) >> 14;
+  M[0] = (cp * a0 - sw * b0) >> 14;
+  M[1] = (cp * a1 - sw * b1) >> 14;
+  M[2] = (cp * a2 - sw * b2) >> 14;
+  M[3] = (sw * a0 + cp * b0) >> 14;
+  M[4] = (sw * a1 + cp * b1) >> 14;
+  M[5] = (sw * a2 + cp * b2) >> 14;
   M[6] = (ci * sb) >> 14;
   M[7] = ((ci * cbca) >> 14) + ((si * sa) >> 14);
   M[8] = -((ci * cbsa) >> 14) + ((si * ca) >> 14);
@@ -346,6 +361,9 @@ function step(st) {
   // the star turns: 16 s a turn at 0, 2 s at 1
   const per = 480 - ((st.k4 * 420) >> 12);
   st.beta = (st.beta + Math.floor(PH / per)) & (PH - 1);
+  // the precession: 97 s and 151 s
+  st.pa = (st.pa + 360) & (PH - 1);
+  st.pb = (st.pb + 231) & (PH - 1);
   let lit = 0;
   for (let b = 0; b < NB; b++) if (st.bon[b] && st.btw[b] >= RAD >> 3) lit++;
   // quakes: one every few seconds, sooner when fewer than three bundles are lit
