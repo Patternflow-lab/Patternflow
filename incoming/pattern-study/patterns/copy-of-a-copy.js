@@ -663,7 +663,8 @@ export function draw(display, params) {
       const Yb = y * 16 + 12;
       for (let n = 0; n < NS; n++) {
         const s = o + ORD[n];
-        const pr = st.PRES[s];
+        // a shape coming or going stays faint until it is nearly whole, so it never sits half lit like a smudge
+        const pr = (st.PRES[s] * st.PRES[s]) >> 12;
         if (pr < 64) continue;
         if (Yb < OY0[n] || Ya >= OY1[n]) continue;
         coverRow(st, n, Ya, Yb);

@@ -628,7 +628,8 @@ void draw() {
       const int32_t Yb = y * 16 + 12;
       for (int n = 0; n < NS; n++) {
         const int s = o + ORD[n];
-        const int32_t pr = PRES[s];
+        // a shape coming or going stays faint until it is nearly whole, so it never sits half lit like a smudge
+        const int32_t pr = (PRES[s] * PRES[s]) >> 12;
         if (pr < 64) continue;
         if (Yb < OY0[n] || Ya >= OY1[n]) continue;
         coverRow(n, Ya, Yb);
