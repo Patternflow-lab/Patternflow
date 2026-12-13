@@ -347,9 +347,9 @@ function step(st) {
   const per = 480 - ((st.k4 * 420) >> 12);
   st.beta = (st.beta + Math.floor(PH / per)) & (PH - 1);
   let lit = 0;
-  for (let b = 0; b < NB; b++) if (st.bon[b]) lit++;
-  // quakes: one every few seconds, sooner when the sky is dark
-  if (lit === 0 && st.qwait > 20) st.qwait = 20;
+  for (let b = 0; b < NB; b++) if (st.bon[b] && st.btw[b] >= RAD >> 3) lit++;
+  // quakes: one every few seconds, sooner when fewer than three bundles are lit
+  if (lit < 3 && st.qwait > 30 + lit * 30) st.qwait = 30 + lit * 30;
   if (--st.qwait <= 0) {
     quake(st);
     st.qwait = 120 + rndInt(st, 240);
@@ -543,7 +543,7 @@ export function draw(display, params) {
   for (let b = 0; b < NB; b++) {
     if (!st.bon[b]) continue;
     const q = Math.min(320, Math.floor((st.btw[b] * 256) / TWC));
-    bb[b] = 60 + q * 2 + (st.bon[b] === 2 ? (st.binf[b] - 256) * 3 : 0);
+    bb[b] = 150 + q + (q >> 1) + (st.bon[b] === 2 ? (st.binf[b] - 256) * 3 : 0);
     cur += q;
   }
   for (let i = 0; i < N; i++) {

@@ -347,8 +347,9 @@ static void step() {
   beta = (beta + PH / per) & (PH - 1);
   int lit = 0;
   for (int b = 0; b < NB; b++)
-    if (bon[b]) lit++;
-  if (lit == 0 && qwait > 20) qwait = 20;
+    if (bon[b] && btw[b] >= (RAD >> 3)) lit++;
+  // quakes: one every few seconds, sooner when fewer than three bundles are lit
+  if (lit < 3 && qwait > 30 + lit * 30) qwait = 30 + lit * 30;
   if (--qwait <= 0) {
     quake();
     qwait = 120 + rndInt(240);
@@ -543,7 +544,7 @@ void draw() {
     bb[b] = 0;
     if (!bon[b]) continue;
     const int32_t q = imin(320, (btw[b] * 256) / TWC);
-    bb[b] = 60 + q * 2 + (bon[b] == 2 ? (binf[b] - 256) * 3 : 0);
+    bb[b] = 150 + q + (q >> 1) + (bon[b] == 2 ? (binf[b] - 256) * 3 : 0);
     cur += q;
   }
   for (int i = 0; i < N; i++) {
