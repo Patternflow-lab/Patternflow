@@ -80,7 +80,10 @@ static int32_t* LG = nullptr;
 static int32_t* LB = nullptr;
 static int32_t p1 = 0, p2 = 0, p3 = 0, sky = 0;
 static int32_t beam = 0, bang = 0, bpos = 0, bend = 0, bwait = 0;
-static int32_t flash = 0, fwait = 0;
+static int32_t flash = 0, fwait = 0, fx = 0, fy = 0;
+// a flare's light on the ground, 4096 at its middle and gone 40 LEDs out, by squared distance in LEDs
+static const int32_t FRAD2 = 1600;
+static uint16_t* FLT = nullptr;
 static int32_t k1V = 0, k2V = 8192, k3V = 0, k4V = 245;
 static int32_t tacc = 0;
 static bool inited = false;
@@ -135,6 +138,13 @@ void setup() {
     LR = (int32_t*)PFMem::alloc(LN * sizeof(int32_t));
     LG = (int32_t*)PFMem::alloc(LN * sizeof(int32_t));
     LB = (int32_t*)PFMem::alloc(LN * sizeof(int32_t));
+    FLT = (uint16_t*)PFMem::alloc(FRAD2 * sizeof(uint16_t));
+  }
+  if (FLT) {
+    for (int32_t d = 0; d < FRAD2; d++) {
+      const int32_t q = ((FRAD2 - d) * 4096) / FRAD2;
+      FLT[d] = (uint16_t)((q * q) >> 12);
+    }
   }
 }
 
@@ -284,9 +294,12 @@ static void step() {
     bend = hi + 200;
   }
   if (flash > 0) flash = (flash * 218) >> 8;
+  // and more rarely a flare bursts somewhere over the field
   if (--fwait <= 0) {
     flash = 4096;
-    fwait = 2100 + rndInt(2400);
+    fx = 48 + rndInt(928);
+    fy = rndInt(2048);
+    fwait = 1500 + rndInt(2100);
   }
   const int32_t k2 = k2V;
   const int32_t gap = 120 + ((k4V * 3900) >> 12);
@@ -311,7 +324,12 @@ static void step() {
       const int32_t d = ((lx[i] * bc + ly[i] * bs) >> 14) - bpos;
       s += band(d) << 1;
     }
-    s += flash << 1;
+    if (flash > 0) {
+      const int32_t dx = lx[i] - fx;
+      const int32_t dy = ly[i] - fy;
+      const int32_t d = (dx * dx + dy * dy) >> 8;
+      if (d < FRAD2) s += ((flash * (int32_t)FLT[d]) >> 12) << 1;
+    }
     sense[i] = s;
   }
   for (int i = 0; i < NLMAX; i++) {
@@ -353,7 +371,7 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 1, &echoK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &warmupK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &gapK, 0.0f, 1.0f, 1.0f / 48.0f);
-  if (!LR || !prof || !pv) return;
+  if (!LR || !prof || !pv || !FLT) return;
   readKnobs();
   int32_t us = (int32_t)(dt * 1000000.0f + 0.5f);
   if (us > 100000) us = 100000;
@@ -385,7 +403,7 @@ static void lampColour(int i) {
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (!LR || !inited) {
+  if (!LR || !FLT || !inited) {
     PFCanvas::present();
     return;
   }
@@ -427,15 +445,21 @@ void draw() {
       }
     }
   }
-  // the sweep and the flash, pale and cool
+  // the sweep and the flare, pale and cool
   if (beam || flash > 0) {
     const int32_t bc = SIN[(bang + 256) & 1023];
     const int32_t bs = SIN[bang];
-    const int32_t fl = flash >> 2;
+    const int32_t fl = flash >> 1;
     for (int32_t y = 0; y < LH; y++) {
       const int32_t row = y * LW;
+      const int32_t fdy = y * 32 + 16 - fy;
       for (int32_t x = 0; x < LW; x++) {
-        int32_t v = fl;
+        int32_t v = 0;
+        if (fl > 0) {
+          const int32_t fdx = x * 32 + 16 - fx;
+          const int32_t d = (fdx * fdx + fdy * fdy) >> 8;
+          if (d < FRAD2) v = (fl * (int32_t)FLT[d]) >> 12;
+        }
         if (beam) v += band((((x * 32 + 16) * bc + (y * 32 + 16) * bs) >> 14) - bpos) >> 2;
         if (v == 0) continue;
         LR[row + x] += (v * 150) >> 8;

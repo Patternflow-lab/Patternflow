@@ -72,6 +72,14 @@ for (let i = 0; i <= 256; i++) {
   WLV[i] = 410 + Math.floor((s * 3686) / 65536);
 }
 
+// a flare's light on the ground, 4096 at its middle and gone 40 LEDs out, by squared distance in LEDs
+const FRAD2 = 1600;
+const FLT = new Int32Array(FRAD2);
+for (let d = 0; d < FRAD2; d++) {
+  const q = Math.floor(((FRAD2 - d) * 4096) / FRAD2);
+  FLT[d] = (q * q) >> 12;
+}
+
 const rnd32 = () => Math.floor(Math.random() * 4294967296) >>> 0;
 
 function next(st) {
@@ -119,6 +127,8 @@ function newState() {
     bend: 0,
     bwait: 0,
     flash: 0,
+    fx: 0,
+    fy: 0,
     fwait: 0,
     k1: 0,
     k2: 8192,
@@ -279,9 +289,12 @@ function step(st) {
     st.bend = hi + 200;
   }
   if (st.flash > 0) st.flash = (st.flash * 218) >> 8;
+  // and more rarely a flare bursts somewhere over the field
   if (--st.fwait <= 0) {
     st.flash = 4096;
-    st.fwait = 2100 + rndInt(st, 2400);
+    st.fx = 48 + rndInt(st, 928);
+    st.fy = rndInt(st, 2048);
+    st.fwait = 1500 + rndInt(st, 2100);
   }
   const k2 = st.k2;
   const gap = 120 + ((st.k4 * 3900) >> 12);
@@ -306,7 +319,12 @@ function step(st) {
       const d = ((st.lx[i] * bc + st.ly[i] * bs) >> 14) - st.bpos;
       s += band(d) << 1;
     }
-    s += st.flash << 1;
+    if (st.flash > 0) {
+      const dx = st.lx[i] - st.fx;
+      const dy = st.ly[i] - st.fy;
+      const d = (dx * dx + dy * dy) >> 8;
+      if (d < FRAD2) s += ((st.flash * FLT[d]) >> 12) << 1;
+    }
     st.sense[i] = s;
   }
   for (let i = 0; i < nl; i++) {
@@ -429,15 +447,21 @@ export function draw(display, params) {
       }
     }
   }
-  // the sweep and the flash, pale and cool
+  // the sweep and the flare, pale and cool
   if (st.beam || st.flash > 0) {
     const bc = SIN[(st.bang + 256) & 1023];
     const bs = SIN[st.bang];
-    const fl = st.flash >> 2;
+    const fl = st.flash >> 1;
     for (let y = 0; y < LH; y++) {
       const row = y * LW;
+      const fdy = y * 32 + 16 - st.fy;
       for (let x = 0; x < LW; x++) {
-        let v = fl;
+        let v = 0;
+        if (fl > 0) {
+          const fdx = x * 32 + 16 - st.fx;
+          const d = (fdx * fdx + fdy * fdy) >> 8;
+          if (d < FRAD2) v = (fl * FLT[d]) >> 12;
+        }
         if (st.beam) v += band((((x * 32 + 16) * bc + (y * 32 + 16) * bs) >> 14) - st.bpos) >> 2;
         if (v === 0) continue;
         LR[row + x] += (v * 150) >> 8;
