@@ -476,7 +476,7 @@ static bool spawn() {
     box[s] = rndInt(third * 2 + 1) - third;
     boy[s] = rndInt(third * 2 + 1) - third;
   }
-  bf[s] = 76 + rndInt(40);
+  bf[s] = 44 + rndInt(24);
   vo[s * 2] = rndInt(r0 >> 4) - (r0 >> 5);
   vo[s * 2 + 1] = rndInt(r0 >> 4) - (r0 >> 5);
   crk[s] = 0;

@@ -437,7 +437,7 @@ function spawn(st) {
     st.box[s] = rndInt(st, third * 2 + 1) - third;
     st.boy[s] = rndInt(st, third * 2 + 1) - third;
   }
-  st.bf[s] = 76 + rndInt(st, 40);
+  st.bf[s] = 44 + rndInt(st, 24);
   st.vo[s * 2] = rndInt(st, r0 >> 4) - (r0 >> 5);
   st.vo[s * 2 + 1] = rndInt(st, r0 >> 4) - (r0 >> 5);
   st.crk[s] = 0;
