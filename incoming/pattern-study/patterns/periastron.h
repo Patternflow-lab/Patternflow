@@ -309,7 +309,7 @@ static void dust(int p) {
   for (int32_t n = 0; n < np; n++) {
     const uint32_t u = nextR();
     const int32_t th = th0 - 96 + (int32_t)((u & 255) >> 1) + (int32_t)((u >> 8) & 63);
-    const int32_t ps = ((((u >> 16) & 1) ? 2048 : 0) + (int32_t)((u >> 17) & 255) - 128) & 4095;
+    const int32_t ps = ((((u >> 16) & 1) ? 2048 : 0) + (int32_t)((u >> 17) & 127) - 64) & 4095;
     const int32_t ct = SIN[(th + 1024) & 4095];
     const int32_t sn = SIN[th];
     const int32_t cp = SIN[(ps + 1024) & 4095];

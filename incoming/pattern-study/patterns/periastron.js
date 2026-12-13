@@ -291,8 +291,8 @@ function dust(st, p) {
   for (let n = 0; n < np; n++) {
     const u = next(st);
     const th = th0 - 96 + ((u & 255) >> 1) + ((u >>> 8) & 63); // within 8 degrees of the cone's half-angle
-    // the dust forms near the orbits' plane, on the cone's two limbs, within 11 degrees of it
-    const ps = (((u >>> 16) & 1 ? 2048 : 0) + ((u >>> 17) & 255) - 128) & 4095;
+    // the dust forms near the orbits' plane, on the cone's two limbs, within 6 degrees of it
+    const ps = (((u >>> 16) & 1 ? 2048 : 0) + ((u >>> 17) & 127) - 64) & 4095;
     const ct = SIN[(th + 1024) & 4095];
     const sn = SIN[th];
     const cp = SIN[(ps + 1024) & 4095];
