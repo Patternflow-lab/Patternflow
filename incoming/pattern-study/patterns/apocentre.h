@@ -54,7 +54,7 @@ constexpr int32_t AMAXQ = 960;     // the farthest a bundle turns back, 60 LEDs,
 constexpr int32_t ADW = 1248;      // where a new small galaxy starts its fall, 78 LEDs out
 constexpr int NWT = 1280;
 constexpr uint32_t QUARTER = 1073741824u;  // a quarter turn of phase
-constexpr int32_t GAIN = 2800;
+constexpr int32_t GAIN = 2000;
 constexpr int NKL = 1700;
 constexpr int NA = 64;    // the light is gathered on a polar grid: 64 ways round the core
 constexpr int NRB = 148;  // and 148 steps out from it, each half an LED
@@ -85,8 +85,10 @@ static int32_t* BORN = nullptr;  // the step it was torn off, -1 for none yet
 static uint32_t* LF = nullptr;   // the small galaxy's own light at each LED
 static int32_t* FLR = nullptr;   // the floor the debris has to rise over
 static int32_t* HOST = nullptr;  // and the elliptical's own small bright core
-static uint16_t* LEDA = nullptr;  // each LED's angle round the grid, in 256ths of a step
-static uint16_t* LEDR = nullptr;  // and its distance out, in 256ths of half an LED
+// each LED's place on the polar grid, packed: the cell in and out of which it reads (14 bits), how far it sits
+// toward the next cell out (8 bits) and toward the next way round (8 bits), and whether that next way is the first
+static uint32_t* LP = nullptr;
+static int32_t HY0 = H, HY1 = -1;  // the rows the core's glow reaches
 static int32_t* G = nullptr;      // the debris's light on the polar grid
 static uint32_t* KL = nullptr;    // a bundle's light a step out of the grid by the length of its stretch
 // for each phase, how far out a bundle stands as a share of its amplitude and how far its way is turned from the
@@ -163,7 +165,7 @@ static int32_t atan2i(int32_t y, int32_t x) {
 }
 
 static bool ready() {
-  return Q_ && U_ && AX && TH && PS && S0 && BORN && LF && FLR && HOST && LEDA && LEDR && G && RT && PHI && KL;
+  return Q_ && U_ && AX && TH && PS && S0 && BORN && LF && FLR && HOST && LP && G && RT && PHI && KL;
 }
 
 void setup() {
@@ -198,7 +200,7 @@ void setup() {
   }
   for (int32_t i = 0; i < 512; i++) {
     LUM[i] = (int16_t)imin(256, imax(77, 320 - ((i * 233) >> 8)));
-    const int32_t d = imin(521, 81 + ((i * 1956) >> 10));
+    const int32_t d = imin(521, 81 + ((i * 978) >> 10));
     DLS[i] = SIN[d];
     DLC[i] = (int16_t)(16384 - COS(d));
   }
@@ -236,8 +238,7 @@ void setup() {
     LF = (uint32_t*)PFMem::alloc(W * H * sizeof(uint32_t));
     FLR = (int32_t*)PFMem::alloc(W * H * sizeof(int32_t));
     HOST = (int32_t*)PFMem::alloc(W * H * sizeof(int32_t));
-    LEDA = (uint16_t*)PFMem::alloc(W * H * sizeof(uint16_t));
-    LEDR = (uint16_t*)PFMem::alloc(W * H * sizeof(uint16_t));
+    LP = (uint32_t*)PFMem::alloc(W * H * sizeof(uint32_t));
     G = (int32_t*)PFMem::alloc(NA * NRB * sizeof(int32_t));
     RT = (uint16_t*)PFMem::alloc(4096 * sizeof(uint16_t));
     PHI = (uint16_t*)PFMem::alloc(4096 * sizeof(uint16_t));
@@ -261,6 +262,8 @@ void setup() {
     }
     // the floor the debris has to rise over, higher near the middle where the elliptical's glare would hide it,
     // and the elliptical's own small bright core
+    HY0 = H;
+    HY1 = -1;
     for (int32_t y = 0; y < H; y++)
       for (int32_t x = 0; x < W; x++) {
         const int32_t dx = 2 * x - 63;
@@ -271,9 +274,15 @@ void setup() {
         LF[o] = 0;
         FLR[o] = 1625 + 100000 / (isqrt(r4) + 8);
         HOST[o] = (((5625 * 256) / den) * 256) / den;
+        if (HOST[o] > 0) {
+          if (y < HY0) HY0 = y;
+          if (y > HY1) HY1 = y;
+        }
         // its place on the polar grid
-        LEDA[o] = (uint16_t)(atan2i(dy, dx) >> 2);
-        LEDR[o] = (uint16_t)isqrt(r4 * 65536);
+        const int32_t pa = atan2i(dy, dx) >> 2;
+        int32_t pr = isqrt(r4 * 65536) - 128;
+        if (pr < 0) pr = 0;
+        LP[o] = (uint32_t)(((pa >> 8) * NRB + (pr >> 8)) | ((pr & 255) << 14) | ((pa & 255) << 22) | (pa >> 8 == 63 ? 1 << 30 : 0));
       }
   }
   nxtV = 0;
@@ -322,7 +331,7 @@ static void newDwarf() {
   dthV = 0;
   dlV = 1;
   passV = 0;
-  waitV = (80 + rndInt(40)) * 60;
+  waitV = (65 + rndInt(30)) * 60;
 }
 
 // the small galaxy and its heart: one step down its orbit, and a burst at each pass through the core
@@ -485,6 +494,7 @@ void draw() {
     }
   }
   // the small galaxy on its way in, a soft knot; after its first pass, the heart that the Nucleus keeps
+  int32_t ky0 = 1, ky1 = 0;
   if (dlV) {
     const int32_t rd = ((dAV << 4) * COS((int32_t)(dthV >> 20))) >> 14;
     const int32_t ai = daxV >> 4;
@@ -492,6 +502,8 @@ void draw() {
     const int32_t Y = CY8 + ((rd * SIN[ai]) >> 14);
     const int32_t l = passV == 0 ? 3750 : (k4V * 18) >> 6;
     if (l > 0) {
+      ky0 = (Y >> 8) - 1;
+      ky1 = (Y >> 8) + 2;
       const uint32_t L = (uint32_t)l;
       dot(X, Y, L);
       dot(X - 256, Y, L >> 1);
@@ -505,28 +517,30 @@ void draw() {
     }
   }
   for (int32_t y = 0; y < H; y++) {
+    const bool hr = y >= HY0 && y <= HY1;
+    const bool kr = y >= ky0 && y <= ky1;
     for (int32_t x = 0; x < W; x++) {
       const int32_t o = y * W + x;
-      const int32_t pa = LEDA[o];
-      int32_t pr = (int32_t)LEDR[o] - 128;
-      if (pr < 0) pr = 0;
-      const int32_t fa = pa & 255;
-      const int32_t fr = pr & 255;
-      const int32_t g0 = (pa >> 8) * NRB + (pr >> 8);
-      const int32_t g1 = (((pa >> 8) + 1) & 63) * NRB + (pr >> 8);
+      const uint32_t p = LP[o];
+      const int32_t g0 = (int32_t)(p & 16383);
+      const int32_t g1 = g0 + ((p & 1073741824u) ? -63 * NRB : NRB);
       const int32_t c00 = G[g0];
       const int32_t c01 = G[g0 + 1];
       const int32_t c10 = G[g1];
       const int32_t c11 = G[g1 + 1];
       int32_t v = 0;
       if ((c00 | c01 | c10 | c11) != 0) {
+        const int32_t fr = (int32_t)((p >> 14) & 255);
         const int32_t a0 = c00 + (((c01 - c00) * fr) >> 8);
         const int32_t a1 = c10 + (((c11 - c10) * fr) >> 8);
-        v = a0 + (((a1 - a0) * fa) >> 8) - FLR[o];
+        v = a0 + (((a1 - a0) * (int32_t)((p >> 22) & 255)) >> 8) - FLR[o];
         if (v < 0) v = 0;
       }
-      v += HOST[o] + (int32_t)LF[o];
-      LF[o] = 0;
+      if (hr) v += HOST[o];
+      if (kr) {
+        v += (int32_t)LF[o];
+        LF[o] = 0;
+      }
       if (v <= 0) continue;
       const int32_t t = TONE[v >= 16384 ? 4095 : v >> 2];
       if (t == 0) continue;

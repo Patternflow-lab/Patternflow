@@ -27,7 +27,7 @@ const AMAXQ = 960; // the farthest a bundle turns back, 60 LEDs, in sixteenths o
 const ADW = 1248; // where a new small galaxy starts its fall, 78 LEDs out
 const NWT = 1280;
 const QUARTER = 1073741824; // a quarter turn of phase
-const GAIN = 2800;
+const GAIN = 2000;
 const NKL = 1700;
 const NA = 64; // the light is gathered on a polar grid: 64 ways round the core
 const NRB = 148; // and 148 steps out from it, each half an LED
@@ -83,15 +83,17 @@ for (let a = 0; a < NWT; a++) {
   WT[a] = Math.floor(2061584302080 / s);
 }
 
-// each LED's place on the polar grid: its angle in 256ths of a step round, its distance in 256ths of half an LED
-const LEDA = new Uint16Array(W * H);
-const LEDR = new Uint16Array(W * H);
+// each LED's place on the polar grid, packed: the cell in and out of which it reads (14 bits), how far it sits
+// toward the next cell out (8 bits) and toward the next way round (8 bits), and whether that next way is the first
+const LP = new Uint32Array(W * H);
 for (let y = 0; y < H; y++)
   for (let x = 0; x < W; x++) {
     const dx = 2 * x - 63;
     const dy = 2 * y - 127;
-    LEDA[y * W + x] = atan2i(dy, dx) >> 2;
-    LEDR[y * W + x] = isqrt((dx * dx + dy * dy) * 65536);
+    const pa = atan2i(dy, dx) >> 2;
+    let pr = isqrt((dx * dx + dy * dy) * 65536) - 128;
+    if (pr < 0) pr = 0;
+    LP[y * W + x] = ((pa >> 8) * NRB + (pr >> 8)) | ((pr & 255) << 14) | ((pa & 255) << 22) | (pa >> 8 === 63 ? 1 << 30 : 0);
   }
 
 // a bundle's light by its age, in 64-step ticks: full for its first minute, then down to under a third by five
@@ -102,7 +104,7 @@ for (let i = 0; i < 512; i++) LUM[i] = Math.min(256, Math.max(77, 320 - ((i * 23
 const DLS = new Int32Array(512);
 const DLC = new Int32Array(512);
 for (let i = 0; i < 512; i++) {
-  const d = Math.min(521, 81 + ((i * 1956) >> 10));
+  const d = Math.min(521, 81 + ((i * 978) >> 10));
   DLS[i] = SIN[d];
   DLC[i] = 16384 - COS(d);
 }
@@ -152,6 +154,8 @@ const PB = new Uint8Array(256);
 // elliptical's own small bright core
 const FLR = new Int32Array(W * H);
 const HOST = new Int32Array(W * H);
+let HY0 = H; // the rows the core's glow reaches
+let HY1 = -1;
 for (let y = 0; y < H; y++)
   for (let x = 0; x < W; x++) {
     const dx = 2 * x - 63;
@@ -161,6 +165,10 @@ for (let y = 0; y < H; y++)
     const host = Math.floor((Math.floor((5625 * 256) / den) * 256) / den);
     FLR[y * W + x] = 1625 + Math.floor(100000 / (isqrt(r4) + 8));
     HOST[y * W + x] = host;
+    if (host > 0) {
+      if (y < HY0) HY0 = y;
+      if (y > HY1) HY1 = y;
+    }
   }
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296) >>> 0;
@@ -245,7 +253,7 @@ function newDwarf(st) {
   st.dth = 0;
   st.dl = 1;
   st.pass = 0;
-  st.wait = (80 + rndInt(st, 40)) * 60;
+  st.wait = (65 + rndInt(st, 30)) * 60;
 }
 
 // the small galaxy and its heart: one step down its orbit, and a burst at each pass through the core
@@ -404,6 +412,8 @@ export function draw(display, params) {
     }
   }
   // the small galaxy on its way in, a soft knot; after its first pass, the heart that the Nucleus keeps
+  let ky0 = 1;
+  let ky1 = 0;
   if (st.dl) {
     const rd = ((st.dA << 4) * COS(st.dth >>> 20)) >> 14;
     const ai = st.dax >> 4;
@@ -411,6 +421,8 @@ export function draw(display, params) {
     const Y = CY8 + ((rd * SIN[ai]) >> 14);
     const l = st.pass === 0 ? 3750 : (st.k4 * 18) >> 6;
     if (l > 0) {
+      ky0 = (Y >> 8) - 1;
+      ky1 = (Y >> 8) + 2;
       dot(X, Y, l);
       dot(X - 256, Y, l >> 1);
       dot(X + 256, Y, l >> 1);
@@ -423,28 +435,30 @@ export function draw(display, params) {
     }
   }
   for (let y = 0; y < H; y++) {
+    const hr = y >= HY0 && y <= HY1;
+    const kr = y >= ky0 && y <= ky1;
     for (let x = 0; x < W; x++) {
       const o = y * W + x;
-      const pa = LEDA[o];
-      let pr = LEDR[o] - 128;
-      if (pr < 0) pr = 0;
-      const fa = pa & 255;
-      const fr = pr & 255;
-      const g0 = (pa >> 8) * NRB + (pr >> 8);
-      const g1 = (((pa >> 8) + 1) & 63) * NRB + (pr >> 8);
+      const p = LP[o];
+      const g0 = p & 16383;
+      const g1 = g0 + (p & 1073741824 ? -63 * NRB : NRB);
       const c00 = G[g0];
       const c01 = G[g0 + 1];
       const c10 = G[g1];
       const c11 = G[g1 + 1];
       let v = 0;
       if ((c00 | c01 | c10 | c11) !== 0) {
+        const fr = (p >> 14) & 255;
         const a0 = c00 + (((c01 - c00) * fr) >> 8);
         const a1 = c10 + (((c11 - c10) * fr) >> 8);
-        v = a0 + (((a1 - a0) * fa) >> 8) - FLR[o];
+        v = a0 + (((a1 - a0) * ((p >> 22) & 255)) >> 8) - FLR[o];
         if (v < 0) v = 0;
       }
-      v += HOST[o] + LF[o];
-      LF[o] = 0;
+      if (hr) v += HOST[o];
+      if (kr) {
+        v += LF[o];
+        LF[o] = 0;
+      }
       if (v <= 0) continue;
       const t = TONE[v >= 16384 ? 4095 : v >> 2];
       if (t === 0) continue;
