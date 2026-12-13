@@ -48,7 +48,7 @@ constexpr int NSURF = NS * 2;     // the near and far face of each
 constexpr int HN = 2048;          // the star's light, one entry a step, 68 seconds
 constexpr int HM = HN - 1;
 constexpr int32_t TICK = 33333;   // microseconds a step
-constexpr int32_t TKMAX = 2040;   // the longest delay drawn, in steps of an eighth of an LED
+constexpr int32_t TKMAX = 2040;   // the longest delay drawn, in steps of a twelfth of an LED
 constexpr int MW = 64;            // the dust maps, one panel each, tiled
 constexpr int MH = 128;
 constexpr int NSTR = 70;          // grain strands a veil
@@ -56,7 +56,7 @@ constexpr int32_t FLOOR = 160;
 
 // the veils: distance in front of the star (LEDs), lean and its direction (sine steps), drift (4096ths of an LED a step)
 static const int32_t VD[NS] = {11, 25, 46};
-static const int32_t VT[NS] = {140, 190, 90};
+static const int32_t VT[NS] = {300, -380, 250};
 static const int32_t VA[NS] = {600, 1500, 3300};
 static const int32_t VX[NS] = {21, -14, 9};
 static const int32_t VY[NS] = {-9, 17, -23};
@@ -69,6 +69,7 @@ static int16_t SIN[4096];
 static int16_t PH[257];
 static int16_t FA[512];
 static int16_t GD[32];
+static int16_t HOLE[16];
 static uint8_t PR[256];
 static uint8_t PG[256];
 static uint8_t PB[256];
@@ -153,6 +154,12 @@ void setup() {
     }
   }
   for (int32_t r = 0; r < 512; r++) FA[r] = (int16_t)((256 * 20) / (20 + r));
+  // the star's own wind has swept its line of sight clear: dust within 3 LEDs of it on the panel is gone, and the
+  // veils come back in over the next 9, as 256ths
+  for (int32_t r = 0; r < 16; r++) {
+    const int32_t u = r <= 3 ? 0 : r >= 12 ? 256 : ((r - 3) * 256) / 9;
+    HOLE[r] = (int16_t)((u * u * (768 - 2 * u)) >> 16);
+  }
   GD[0] = 0;
   for (int32_t c = 1; c < 32; c++) GD[c] = (int16_t)(c < 4 ? c : (4 + (c & 3)) << ((c >> 2) - 2));
   {
@@ -170,7 +177,7 @@ void setup() {
       }
     }
   }
-  for (int32_t i = 0; i < 4096; i++) TONE[i] = (uint8_t)(i ? 22 + (i * 228) / (i + 420) : 0);
+  for (int32_t i = 0; i < 4096; i++) TONE[i] = (uint8_t)(i ? 22 + (i * 228) / (i + 220) : 0);
   if (!TB) {
     TB = (uint16_t*)PFMem::alloc(NSURF * NPIX * sizeof(uint16_t));
     MP = (uint8_t*)PFMem::alloc(NS * MW * MH);
@@ -231,7 +238,7 @@ static void buildDust() {
       }
     }
     uint8_t* mp = MP + s * MW * MH;
-    for (int o = 0; o < MW * MH; o++) mp[o] = (uint8_t)imin(255, 14 + ((acc[o] * 3) >> 1));
+    for (int o = 0; o < MW * MH; o++) mp[o] = (uint8_t)imin(255, 7 + ((acc[o] * 3) >> 1));
   }
   for (int o = 0; o < NSURF * NPIX; o++) acc[o] = 0;
 }
@@ -266,15 +273,19 @@ static void buildGeometry() {
         if (q <= 0) continue;
         const int32_t h = isqrt(q);
         const int32_t p2 = X * X + Y * Y;
+        const int32_t pr = isqrt(p2) >> 4;
+        const int32_t hole = pr < 16 ? HOLE[pr] : 256;
+        if (!hole) continue;
         for (int f = 0; f < 2; f++) {
           const int32_t z = f ? cz - h : cz + h;
           if (z < -2048) continue;
           const int32_t r = isqrt(p2 + z * z);
-          const int32_t tk = (r - z) >> 1;
+          const int32_t tk = ((r - z) * 3) >> 2;
           if (tk > TKMAX) continue;
           const int32_t ci = 128 + (z * 128) / r;
           const int32_t rl = r >> 4;
-          const int32_t g = ((int32_t)PH[ci] * FA[rl > 511 ? 511 : rl]) >> 10;
+          const int32_t g = ((((int32_t)PH[ci] * FA[rl > 511 ? 511 : rl]) >> 10) * hole) >> 8;
+          if (g < 1) continue;
           (f ? tb : tf)[o] = (uint16_t)((gcode(g) << 11) | tk);
         }
       }
@@ -338,12 +349,12 @@ static void step() {
       fgreat = great;
       famp = great ? 5325 : 2900 + (int32_t)((u >> 16) & 1023) + (int32_t)((u >> 22) & 511);
       // and the rest after it: two thirds of a second at Rest 0, four at 2, fourteen at 4, give or take half; one in
-      // twelve is a long quiet two and a half times as long, one in twelve a quick next flare
+      // twelve is a long quiet half as long again, one in twelve a quick next flare
       const int32_t rb = 20 + ((((k2V * k2V) >> 12) * 26) >> 12);
       const uint32_t g = nextR();
       int32_t f = 2048 + (int32_t)(g & 4095);
       const uint32_t q = (g >> 12) % 12;
-      if (q == 0) f = (f * 10240) >> 12;
+      if (q == 0) f = (f * 6554) >> 12;
       else if (q == 1) f = (f * 1229) >> 12;
       waitS = fl + ((rb * f) >> 12);
     }

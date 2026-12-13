@@ -24,7 +24,7 @@ const NSURF = NS * 2; // the near and far face of each
 const HN = 2048; // the star's light, one entry a step, 68 seconds
 const HM = HN - 1;
 const TICK = 33333; // microseconds a step
-const TKMAX = 2040; // the longest delay drawn, in steps; a step of delay is an eighth of an LED, so light runs 3.75 LEDs a second
+const TKMAX = 2040; // the longest delay drawn, in steps; a step of delay is a twelfth of an LED, so light runs 2.5 LEDs a second
 const MW = 64; // the dust maps, one panel each, tiled
 const MH = 128;
 const NSTR = 70; // grain strands a veil
@@ -32,7 +32,7 @@ const NSTR = 70; // grain strands a veil
 // the veils: their distance in front of the star along your line of sight (LEDs), their lean (sine steps of 4096 a
 // turn) and the direction they lean, and how they drift past the star (4096ths of an LED a step)
 const VD = [11, 25, 46];
-const VT = [140, 190, 90];
+const VT = [300, -380, 250];
 const VA = [600, 1500, 3300];
 const VX = [21, -14, 9];
 const VY = [-9, 17, -23];
@@ -71,6 +71,13 @@ const PH = new Int32Array(257);
 // and how the light thins with the dust's distance from the star, by whole LEDs: half at 20
 const FA = new Int32Array(512);
 for (let r = 0; r < 512; r++) FA[r] = Math.floor((256 * 20) / (20 + r));
+// the star's own wind has swept its line of sight clear: dust within 3 LEDs of it on the panel is gone, and the
+// veils come back in over the next 9, as 256ths
+const HOLE = new Int32Array(16);
+for (let r = 0; r < 16; r++) {
+  const u = r <= 3 ? 0 : r >= 12 ? 256 : Math.floor(((r - 3) * 256) / 9);
+  HOLE[r] = (u * u * (768 - 2 * u)) >> 16;
+}
 // a gain kept in five bits, four steps an octave: codes 1 to 3 are themselves, the rest (4 + m) << (e - 2)
 const GD = new Int32Array(32);
 for (let c = 1; c < 32; c++) GD[c] = c < 4 ? c : (4 + (c & 3)) << ((c >> 2) - 2);
@@ -112,7 +119,7 @@ const PB = new Uint8Array(256);
 // FLOOR, is taken off first, so the dark between the rings stays black
 const FLOOR = 160;
 const TONE = new Uint8Array(4096);
-for (let i = 0; i < 4096; i++) TONE[i] = i ? 22 + Math.floor((i * 228) / (i + 420)) : 0;
+for (let i = 0; i < 4096; i++) TONE[i] = i ? 22 + Math.floor((i * 228) / (i + 220)) : 0;
 
 // the star's glow over the 4 x 4 LEDs round its middle, rows 62 to 65 and columns 30 to 33, in 256ths
 const SK = [10, 40, 40, 10, 40, 256, 256, 40, 40, 256, 256, 40, 10, 40, 40, 10];
@@ -198,7 +205,7 @@ function buildDust(st) {
       }
     }
     const b = s * MW * MH;
-    for (let o = 0; o < MW * MH; o++) MP[b + o] = Math.min(255, 14 + ((acc[o] * 3) >> 1));
+    for (let o = 0; o < MW * MH; o++) MP[b + o] = Math.min(255, 7 + ((acc[o] * 3) >> 1));
   }
   acc.fill(0);
 }
@@ -233,15 +240,19 @@ function buildGeometry(st) {
         if (q <= 0) continue;
         const h = isqrt(q);
         const p2 = X * X + Y * Y;
+        const pr = isqrt(p2) >> 4;
+        const hole = pr < 16 ? HOLE[pr] : 256;
+        if (!hole) continue;
         for (let f = 0; f < 2; f++) {
           const z = f ? cz - h : cz + h;
           if (z < -2048) continue;
           const r = isqrt(p2 + z * z);
-          const tk = (r - z) >> 1;
+          const tk = ((r - z) * 3) >> 2;
           if (tk > TKMAX) continue;
           const ci = 128 + Math.trunc((z * 128) / r);
           const rl = r >> 4;
-          const g = (PH[ci] * FA[rl > 511 ? 511 : rl]) >> 10;
+          const g = (((PH[ci] * FA[rl > 511 ? 511 : rl]) >> 10) * hole) >> 8;
+          if (g < 1) continue;
           TB[(f ? bb : bf) + o] = (gcode(g) << 11) | tk;
         }
       }
@@ -296,12 +307,12 @@ function step(st) {
       st.fgreat = great;
       st.famp = great ? 5325 : 2900 + ((u >>> 16) & 1023) + ((u >>> 22) & 511);
       // and the rest after it: two thirds of a second at Rest 0, four at 2, fourteen at 4, give or take half; one in
-      // twelve is a long quiet two and a half times as long, one in twelve a quick next flare
+      // twelve is a long quiet half as long again, one in twelve a quick next flare
       const rb = 20 + ((((st.k2 * st.k2) >> 12) * 26) >> 12);
       const g = next(st);
       let f = 2048 + (g & 4095);
       const q = (g >>> 12) % 12;
-      if (q === 0) f = (f * 10240) >> 12;
+      if (q === 0) f = (f * 6554) >> 12;
       else if (q === 1) f = (f * 1229) >> 12;
       st.wait = st.fl + ((rb * f) >> 12);
     }
