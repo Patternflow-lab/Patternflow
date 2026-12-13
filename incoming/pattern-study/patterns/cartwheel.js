@@ -131,9 +131,12 @@ for (let q = 0; q < GQ; q++) {
   GAL[q] = Math.floor((700 * 24 * isqrt(24 << 12)) / (b * isqrt(b << 12)));
 }
 
-// light to the LED: straight at first and bending over, a little short of white
+// light to the LED: straight at first and bending over, a little short of white. The faintest light, below FLOOR,
+// is taken off the old stars' and the young stars' light before they mix, so the sky between the stars stays black
+// and the colour of what is left does not shift
+const FLOOR = 48;
 const TONE = new Uint8Array(4096);
-for (let i = 0; i < 4096; i++) TONE[i] = Math.floor((i * 236) / (i + 563));
+for (let i = 0; i < 4096; i++) TONE[i] = Math.floor((i * 250) / (i + 200));
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296) >>> 0;
 
@@ -570,8 +573,8 @@ export function draw(display, params) {
   }
   // most of the panel is black sky, already clear, so only lit LEDs are written
   for (let o = 0; o < NPIX; o++) {
-    const d = LO[o];
-    const h = LH[o];
+    const d = LO[o] > FLOOR ? LO[o] - FLOOR : 0;
+    const h = LH[o] > FLOOR ? LH[o] - FLOOR : 0;
     if ((d | h) === 0) continue;
     const r = Math.min(4095, (d * 256 + h * 97) >> 8);
     const g = Math.min(4095, (d * 184 + h * 148) >> 8);

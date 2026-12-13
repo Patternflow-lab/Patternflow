@@ -57,6 +57,7 @@ constexpr int32_t WSTEP = 4;        // the warm-up runs the stars' ages in strid
 constexpr int32_t AGEMAX = 2047;    // a burst's light is gone after this many steps
 constexpr int32_t CTH = 1434;       // squeezed to 0.35 of their spacing or tighter is the crest
 constexpr int32_t OW = 22;          // one old star's light
+constexpr int32_t FLOOR = 48;       // the faintest light, taken off before the old and young light mix
 constexpr int NB = 264;
 constexpr int NQ = 784;
 constexpr int GQ = 256;
@@ -202,7 +203,7 @@ void setup() {
     const int64_t b = 24 + q;
     GAL[q] = (int16_t)(((int64_t)700 * 24 * isqrt(24 << 12)) / (b * isqrt(b << 12)));
   }
-  for (int32_t i = 0; i < 4096; i++) TONE[i] = (uint8_t)((i * 236) / (i + 563));
+  for (int32_t i = 0; i < 4096; i++) TONE[i] = (uint8_t)((i * 250) / (i + 200));
   if (!r0) {
     r0 = (int32_t*)PFMem::alloc(N * sizeof(int32_t));
     a0 = (int32_t*)PFMem::alloc(N * sizeof(int32_t));
@@ -592,8 +593,8 @@ void draw() {
   }
   // most of the panel is black sky, already clear, so only lit LEDs are written
   for (int32_t o = 0; o < NPIX; o++) {
-    const int32_t d = LO[o];
-    const int32_t h = LH[o];
+    const int32_t d = LO[o] > FLOOR ? LO[o] - FLOOR : 0;
+    const int32_t h = LH[o] > FLOOR ? LH[o] - FLOOR : 0;
     if ((d | h) == 0) continue;
     const int32_t r = imin(4095, (d * 256 + h * 97) >> 8);
     const int32_t g = imin(4095, (d * 184 + h * 148) >> 8);
