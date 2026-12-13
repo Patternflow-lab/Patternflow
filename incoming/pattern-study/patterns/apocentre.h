@@ -357,7 +357,11 @@ static void newDwarf() {
   dthV = 0;
   dlV = 1;
   passV = 0;
-  waitV = (18 + rndInt(30)) * 60;
+  // the next one waits on this one's light: about 33 seconds for an average galaxy, longer after a heavy, small or
+  // narrow one, whose shells shine brighter, so the sky holds about the same light from one quarter hour to the next
+  const int32_t lt = 3084 + (((AMAXQ - dtpV) * 2885) >> 8);
+  const int32_t lf = 4446 - (((dfanV - 2867) * 1255) >> 12);
+  waitV = (((((dmsV * lt) >> 12) * lf) >> 12) * 1980) >> 12;
 }
 
 // the small galaxy and its heart: one step down its orbit, and a burst at each pass through the core
