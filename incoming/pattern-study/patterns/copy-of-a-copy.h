@@ -326,7 +326,10 @@ static void copyFrame(int g) {
   const int32_t errS = 4096 - ((careV * 3500) >> 12);
   const int32_t h0 = k1V >> 12;
   const int32_t h1 = h0 >= 3 ? 3 : h0 + 1;
-  const int32_t hf = h0 >= 3 ? 0 : (k1V & 4095);
+  // copyists stay near the closer stop and cross over quickly between them
+  int32_t hf = h0 >= 3 ? 0 : (k1V & 4095);
+  hf = (((hf * hf) >> 12) * (12288 - 2 * hf)) >> 12;
+  hf = (((hf * hf) >> 12) * (12288 - 2 * hf)) >> 12;
   rankFrame(g - 1);
   for (int i = 0; i < NS; i++) {
     const int s = src + i;

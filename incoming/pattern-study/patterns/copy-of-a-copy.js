@@ -361,7 +361,10 @@ function copyFrame(st, g) {
   const errS = 4096 - ((st.care * 3500) >> 12);
   const h0 = st.k1 >> 12;
   const h1 = h0 >= 3 ? 3 : h0 + 1;
-  const hf = h0 >= 3 ? 0 : st.k1 & 4095;
+  // copyists stay near the closer stop and cross over quickly between them
+  let hf = h0 >= 3 ? 0 : st.k1 & 4095;
+  hf = (((hf * hf) >> 12) * (12288 - 2 * hf)) >> 12;
+  hf = (((hf * hf) >> 12) * (12288 - 2 * hf)) >> 12;
   rank(st, g - 1);
   for (let i = 0; i < NS; i++) {
     const s = src + i;
