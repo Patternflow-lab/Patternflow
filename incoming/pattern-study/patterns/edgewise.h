@@ -15,14 +15,18 @@
 // cell looks at its six neighbours, and one about to stop floods the free
 // cells once (571 cells, six neighbours each) to be sure it shuts no empty
 // cell of the shape in. Sending a robot off floods once more and walks the
-// still robots only when the one it picks joins two of them. A new shape is
-// at most fourteen walks of 120 cells, each cell tested against at most
-// thirteen capsules with a few 64-bit multiplies. A frame clears 24 KB, lays
-// a halo of 10 by 10 LEDs under each built robot and a disc of 6 by 6 over
-// each robot, about 30000 LED blends. The lattice's neighbours, the halo and
-// the disc and the frame are allocated once in setup(), which also builds the
-// sine and smoothstep tables; no libm call runs after it, and nothing is
-// allocated after it.
+// still robots only when the one it picks joins two of them. A new shape
+// grows its scale by a sixteenth until it no longer fits 96 robots, at most
+// 24 tries, each a flood that stops at 97 cells and tests a cell against at
+// most five capsules with a few 64-bit multiplies. setup() runs 1200 steps
+// before the first frame, 0.17 ms on the PC that measured Origin at 0.078 ms,
+// so about 20 ms on the board, and the panel opens on a crowd already at
+// work. A frame clears 24 KB, draws the faint plan and the fading trails as
+// small discs, lays a halo of 10 by 10 LEDs under each built robot and a disc
+// of 6 by 6 over each robot, about 30000 LED blends. The lattice's
+// neighbours, the halo and the disc and the frame are allocated once in
+// setup(), which also builds the sine and smoothstep tables; no libm call
+// runs after it, and nothing is allocated after it.
 
 #pragma once
 #include <Arduino.h>
