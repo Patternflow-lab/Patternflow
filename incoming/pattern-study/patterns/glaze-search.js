@@ -222,7 +222,10 @@ function pictureRows(st, y0, y1) {
         if (dx >= R2 || dx <= -R2 || dy >= R2 || dy <= -R2) continue;
         const i = (((dx * dx + dy * dy) >> 4) * IR[j]) >> 16;
         if (i >= 512) continue;
-        const w = GAU[i];
+        // flat-topped: the light falls as e^-((d/r)^4 / 2), a full colour with a short fringe
+        const i2 = (i * i) >> 8;
+        if (i2 >= 512) continue;
+        const w = GAU[i2];
         const c = bc[j] * 3;
         r += (PAL[c] * w) >> 8;
         g += (PAL[c + 1] * w) >> 8;

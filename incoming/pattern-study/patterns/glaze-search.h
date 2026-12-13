@@ -221,7 +221,10 @@ static void pictureRows(int y0, int y1) {
         if (dx >= R2 || dx <= -R2 || dy >= R2 || dy <= -R2) continue;
         const int32_t i = (((dx * dx + dy * dy) >> 4) * IR[j]) >> 16;
         if (i >= 512) continue;
-        const int32_t w = GAU[i];
+        // flat-topped: the light falls as e^-((d/r)^4 / 2), a full colour with a short fringe
+        const int32_t i2 = (i * i) >> 8;
+        if (i2 >= 512) continue;
+        const int32_t w = GAU[i2];
         const int c = bc[j] * 3;
         r += (PAL[c] * w) >> 8;
         g += (PAL[c + 1] * w) >> 8;
