@@ -178,12 +178,12 @@ function newState() {
 function blob(st, j) {
   st.bx[j] = 160 + rndInt(st, 705);
   st.by[j] = 240 + rndInt(st, 1569);
-  st.ax[j] = 64 + rndInt(st, 161); // it wanders 4 to 14 LEDs either way
-  st.ay[j] = 96 + rndInt(st, 257);
+  st.ax[j] = 160 + rndInt(st, 321); // it wanders 10 to 30 LEDs either way across, 15 to 45 up and down
+  st.ay[j] = 240 + rndInt(st, 481);
   st.p1[j] = rndInt(st, 65536) << 8;
   st.p2[j] = rndInt(st, 65536) << 8;
-  st.r1[j] = 1500 + rndInt(st, 3000); // across once in 2 to 6 minutes
-  st.r2[j] = 1200 + rndInt(st, 2400);
+  st.r1[j] = 3000 + rndInt(st, 6000); // across and back in 1 to 3 minutes
+  st.r2[j] = 2400 + rndInt(st, 4800);
   // each place in the picture keeps one size, 25 LEDs to 10 across its middle, so the picture holds the same light whichever blobs it has
   st.br[j] = BR[j];
   let c = rndInt(st, NPAL);

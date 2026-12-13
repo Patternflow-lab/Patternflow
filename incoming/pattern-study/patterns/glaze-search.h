@@ -177,12 +177,12 @@ void setup() {
 static void blob(int j) {
   bx[j] = 160 + rndInt(705);
   by[j] = 240 + rndInt(1569);
-  ax[j] = 64 + rndInt(161);  // it wanders 4 to 14 LEDs either way
-  ay[j] = 96 + rndInt(257);
+  ax[j] = 160 + rndInt(321);  // it wanders 10 to 30 LEDs either way across, 15 to 45 up and down
+  ay[j] = 240 + rndInt(481);
   p1[j] = rndInt(65536) << 8;
   p2[j] = rndInt(65536) << 8;
-  r1[j] = 1500 + rndInt(3000);  // across once in 2 to 6 minutes
-  r2[j] = 1200 + rndInt(2400);
+  r1[j] = 3000 + rndInt(6000);  // across and back in 1 to 3 minutes
+  r2[j] = 2400 + rndInt(4800);
   // each place in the picture keeps one size, 25 LEDs to 10 across its middle, so the picture holds the same light whichever blobs it has
   br[j] = BR[j];
   int32_t c = rndInt(NPAL);
