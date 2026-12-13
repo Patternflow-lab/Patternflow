@@ -87,7 +87,7 @@ for (let i = 0; i < NPAL; i++) {
 }
 // the shapes kept, the glaze and the throws, at nine places on their knobs
 const BUDGET = [3, 5, 8, 14, 24, 36, 52, 70, 90];
-const ALPHA = [38, 50, 64, 80, 100, 128, 160, 200, 256];
+const ALPHA = [38, 56, 80, 108, 140, 168, 196, 226, 256];
 const TRIES = [1, 2, 3, 5, 8, 12, 18, 26, 36];
 // and the most a throw adds to its 3 LEDs, 16ths of an LED: a painting of few shapes throws them larger
 const REACH = [960, 880, 800, 720, 640, 560, 480, 420, 360];

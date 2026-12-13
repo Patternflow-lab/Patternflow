@@ -57,7 +57,7 @@ static int32_t PN[NPAL];
 static int32_t PN2[NPAL];
 // the shapes kept, the glaze, the throws and the most a throw adds to its 3 LEDs, at nine places on their knobs
 static const int32_t BUDGET[9] = {3, 5, 8, 14, 24, 36, 52, 70, 90};
-static const int32_t ALPHA[9] = {38, 50, 64, 80, 100, 128, 160, 200, 256};
+static const int32_t ALPHA[9] = {38, 56, 80, 108, 140, 168, 196, 226, 256};
 static const int32_t TRIES[9] = {1, 2, 3, 5, 8, 12, 18, 26, 36};
 static const int32_t REACH[9] = {960, 880, 800, 720, 640, 560, 480, 420, 360};
 // and the fewest steps between two shapes: a painting of few shapes keeps each about 3 s
