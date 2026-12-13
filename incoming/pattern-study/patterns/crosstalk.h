@@ -61,6 +61,8 @@ static const int32_t EMB[3] = {150, 16, 6};
 static const int32_t STRIKE[9] = {0, 30, 70, 120, 170, 210, 240, 200, 120};
 // how long a lamp takes to warm, in steps, across Warmup's range in eighths
 static const int32_t WT[9] = {12, 18, 26, 38, 54, 78, 112, 162, 240};
+// a photocell switches off only after it has read too much light for this many steps running, the delay real ones carry so that headlights and lightning do not put the street out
+static const int32_t OFFDLY = 10;
 
 static int16_t SIN[1024];
 static uint8_t TONE[2048];
@@ -70,7 +72,7 @@ static uint32_t seed = 1;
 static int32_t al[NLMAX];
 static int32_t dacc = 0;
 static int32_t lx[NLMAX], ly[NLMAX], kind[NLMAX], th[NLMAX], sf[NLMAX], pw[NLMAX];
-static int32_t on[NLMAX], w[NLMAX], lv[NLMAX], heat[NLMAX], sc[NLMAX], sense[NLMAX];
+static int32_t on[NLMAX], w[NLMAX], lv[NLMAX], heat[NLMAX], sc[NLMAX], sense[NLMAX], dl[NLMAX];
 static uint16_t C[NLMAX * NLMAX];
 static uint16_t* prof = nullptr;
 static uint16_t* pv = nullptr;
@@ -162,6 +164,7 @@ static void place(int n, int32_t x, int32_t y) {
   lv[n] = 0;
   heat[n] = 0;
   sc[n] = 0;
+  dl[n] = 0;
 }
 
 // no lamp nearer than 9 LEDs to (x, y)
@@ -254,6 +257,7 @@ static void step() {
         lv[i] = 0;
         heat[i] = 0;
         sc[i] = 0;
+        dl[i] = 0;
         couple(i);
       }
     }
@@ -338,9 +342,12 @@ static void step() {
     if (!al[i]) continue;
     const int32_t s = sense[i];
     if (on[i]) {
-      if (s > th[i] + gap) {
+      if (s > th[i] + gap) dl[i]++;
+      else dl[i] = 0;
+      if (dl[i] >= OFFDLY) {
         on[i] = 0;
         sc[i] = 0;
+        dl[i] = 0;
         heat[i] = 2048 + (w[i] >> 1);
       } else {
         if (w[i] < 4096) w[i] = imin(4096, w[i] + wr);

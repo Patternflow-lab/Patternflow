@@ -43,6 +43,8 @@ const EMB = [150, 16, 6];
 const STRIKE = [0, 30, 70, 120, 170, 210, 240, 200, 120];
 // how long a lamp takes to warm, in steps, across Warmup's range in eighths
 const WT = [12, 18, 26, 38, 54, 78, 112, 162, 240];
+// a photocell switches off only after it has read too much light for this many steps running, the delay real ones carry so that headlights and lightning do not put the street out
+const OFFDLY = 10;
 
 // sine in Q14, 1024 steps a turn, from a Taylor series in Q24 integers, so the twin builds the same table
 const SIN = new Int32Array(1024);
@@ -110,6 +112,7 @@ function newState() {
     heat: new Int32Array(NLMAX),
     sc: new Int32Array(NLMAX),
     sense: new Int32Array(NLMAX),
+    dl: new Int32Array(NLMAX),
     C: new Int32Array(NLMAX * NLMAX),
     prof: new Int32Array(NPROF),
     pv: new Int32Array(NPROF),
@@ -153,6 +156,7 @@ function place(st, n, x, y) {
   st.lv[n] = 0;
   st.heat[n] = 0;
   st.sc[n] = 0;
+  st.dl[n] = 0;
 }
 
 // no lamp nearer than 9 LEDs to (x, y)
@@ -248,6 +252,7 @@ function step(st) {
         st.lv[i] = 0;
         st.heat[i] = 0;
         st.sc[i] = 0;
+        st.dl[i] = 0;
         couple(st, i);
       }
     }
@@ -333,9 +338,12 @@ function step(st) {
     if (!st.al[i]) continue;
     const s = st.sense[i];
     if (st.on[i]) {
-      if (s > st.th[i] + gap) {
+      if (s > st.th[i] + gap) st.dl[i]++;
+      else st.dl[i] = 0;
+      if (st.dl[i] >= OFFDLY) {
         st.on[i] = 0;
         st.sc[i] = 0;
+        st.dl[i] = 0;
         st.heat[i] = 2048 + (st.w[i] >> 1);
       } else {
         if (st.w[i] < 4096) st.w[i] = Math.min(4096, st.w[i] + wr);
