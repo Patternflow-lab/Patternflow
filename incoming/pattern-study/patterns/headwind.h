@@ -59,7 +59,7 @@ constexpr int32_t DMAX = 24;               // and how many rows after it the gra
 constexpr int32_t DW2 = 24 * 24;           // the square of DV and DMAX in rows, over which a small grain's light rises and falls
 constexpr int32_t WARM = 450;              // steps run before the first frame
 constexpr int32_t FLOOR = 60;              // taken off every LED's light, so the sky stays black
-constexpr int32_t GB = 36;                 // one large grain's light, 256ths
+constexpr int32_t GB = 40;                 // one large grain's light, 256ths
 constexpr int32_t GV = 70;                 // one small grain's light, 256ths
 constexpr int32_t HMAX = 819;              // the steepest heading, 72 degrees in 4096ths of a turn
 
@@ -515,7 +515,7 @@ static void geo() {
   const int32_t r0 = 1024 + ((k2V * 448) >> 12);
   const int32_t w = rsm >> 10;
   r0V = (r0 * RB[w > 127 ? 127 : w]) >> 12;
-  const int32_t ratio = 5120 + (((k4V + 4096) * 3891) >> 12);
+  const int32_t ratio = 6400 + (((k4V + 4096) * 4300) >> 12);
   ddV = (r0 * ratio) >> 12;
   vbV = (VSTAR * 65536) / r0V;
   vvV = (VSTAR * 65536) / ddV;

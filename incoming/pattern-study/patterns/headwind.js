@@ -35,7 +35,7 @@ const DMAX = 24; // and how many rows after it the grain has drifted too far out
 const DW2 = 24 * 24; // the square of DV and DMAX in rows, over which a small grain's light rises and falls
 const WARM = 450; // steps run before the first frame
 const FLOOR = 60; // taken off every LED's light, so the sky stays black
-const GB = 36; // one large grain's light, 256ths
+const GB = 40; // one large grain's light, 256ths
 const GV = 70; // one small grain's light, 256ths
 const HMAX = 819; // the steepest heading, 72 degrees in 4096ths of a turn
 
@@ -491,7 +491,7 @@ function geo(st) {
   const r0 = 1024 + ((st.k2 * 448) >> 12);
   const w = st.rs >> 10;
   st.r0 = (r0 * RB[w > 127 ? 127 : w]) >> 12;
-  const ratio = 5120 + (((st.k4 + 4096) * 3891) >> 12);
+  const ratio = 6400 + (((st.k4 + 4096) * 4300) >> 12);
   st.dd = (r0 * ratio) >> 12;
   st.vb = Math.floor((VSTAR * 65536) / st.r0);
   st.vv = Math.floor((VSTAR * 65536) / st.dd);
