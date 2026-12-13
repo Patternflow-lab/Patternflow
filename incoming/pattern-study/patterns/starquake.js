@@ -245,9 +245,9 @@ function quake(st) {
   st.bage[b] = 0;
   const ns = 3 + rndInt(st, 3);
   st.bns[b] = ns;
-  // the loops' sizes by where the quake struck: from 7 LEDs at -1 to 26 at 1, a few LEDs apart
-  const L1 = (7 << 8) + Math.floor((k3 * 19) / 32) + rndInt(st, 6 << 8);
-  const gap = (3 << 8) + Math.floor((k3 * 3) / 32);
+  // the loops' sizes by where the quake struck: the smallest 8 LEDs at -1, 19 at 0 and 30 at 1, the rest 3.5 to 6.5 LEDs apart
+  const L1 = (8 << 8) + Math.floor((k3 * 11) / 16) + rndInt(st, 6 << 8);
+  const gap = 896 + Math.floor((k3 * 3) / 32);
   let cap = 0;
   for (let k = 0; k < NS; k++) {
     const s = b * NS + k;

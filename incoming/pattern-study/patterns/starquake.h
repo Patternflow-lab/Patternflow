@@ -250,8 +250,9 @@ static void quake() {
   bage[b] = 0;
   const int32_t ns = 3 + rndInt(3);
   bns[b] = ns;
-  const int32_t L1 = (7 << 8) + (k3 * 19) / 32 + rndInt(6 << 8);
-  const int32_t gap = (3 << 8) + (k3 * 3) / 32;
+  // the loops' sizes by where the quake struck: the smallest 8 LEDs at -1, 19 at 0 and 30 at 1, the rest 3.5 to 6.5 LEDs apart
+  const int32_t L1 = (8 << 8) + (k3 * 11) / 16 + rndInt(6 << 8);
+  const int32_t gap = 896 + (k3 * 3) / 32;
   int32_t cap = 0;
   for (int k = 0; k < NS; k++) {
     const int s = b * NS + k;
