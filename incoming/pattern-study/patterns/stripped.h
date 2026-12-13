@@ -204,7 +204,7 @@ void setup() {
       }
     }
   }
-  for (int32_t i = 0; i < 4096; i++) TONE[i] = (uint8_t)(i ? 22 + (i * 226) / (i + 260) : 0);
+  for (int32_t i = 0; i < 4096; i++) TONE[i] = (uint8_t)(i ? 22 + (i * 226) / (i + 180) : 0);
   if (!PX) {
     PX = (int32_t*)PFMem::alloc(NG * sizeof(int32_t));
     PY = (int32_t*)PFMem::alloc(NG * sizeof(int32_t));
