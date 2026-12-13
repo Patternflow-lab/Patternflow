@@ -163,7 +163,7 @@ void setup() {
     const int64_t x16 = (65536LL * 1664) / r8;  // 6.5/r in Q16
     const int64_t s1 = isqrt(x16 * 65536);      // its square root, Q16
     const int64_t s2 = isqrt(s1 * 65536);       // its fourth root, Q16
-    EM[i] = (uint16_t)imin(3072, (int32_t)((1024 * ((x16 * s2) / 65536)) / 65536));
+    EM[i] = (uint16_t)imin(3072, (int32_t)((1024 * x16) / 65536));
     TK[i] = (uint8_t)imin(255, (int32_t)((200 * ((s1 * s2) / 65536)) / 65536));
     WO[i] = (int32_t)((223696 * ((x16 * s1) / 65536)) / 65536);
     const int64_t x3 = (((x16 * x16) / 65536) * x16) / 65536;
@@ -400,7 +400,7 @@ void draw() {
   const int32_t b0 = 101941 + ((131072 * k3V) >> 12);
   // you look from Tilt's angle off the feeding plane's axis, tipped away from the hole's axis, so the hole's axis is
   // g off your line of sight; the screen's up is the line where the feeding plane meets the hole's equator
-  const int32_t ti = 168938 + ((87381 * k1V) >> 12);
+  const int32_t ti = 151462 + ((110682 * k1V) >> 12);
   const int32_t gi = ((ti + b0) >> 8) & 4095;
   const int32_t sg = SIN[gi];
   const int32_t cg = SIN[(gi + 1024) & 4095];
