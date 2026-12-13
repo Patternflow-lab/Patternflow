@@ -649,8 +649,8 @@ static void step() {
         const int32_t nx = k + 1 < K ? R[o + k + 1] : first;
         if (c > MINR) {
           const int32_t v = 2 * c - prev - nx;
-          int32_t r = c - 1;
-          if (v > 0) r -= (v * g) >> 10;
+          int32_t r = c - 2;
+          if (v > 0) r -= (v * g) >> 9;
           R[o + k] = r < MINR ? MINR : r;
         }
         prev = c;

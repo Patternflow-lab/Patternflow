@@ -610,8 +610,8 @@ function step(st) {
         const nx = k + 1 < K ? st.R[o + k + 1] : first;
         if (c > MINR) {
           const v = 2 * c - prev - nx;
-          let r = c - 1;
-          if (v > 0) r -= (v * g) >> 10;
+          let r = c - 2;
+          if (v > 0) r -= (v * g) >> 9;
           st.R[o + k] = r < MINR ? MINR : r;
         }
         prev = c;
