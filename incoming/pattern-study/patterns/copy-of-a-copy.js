@@ -292,7 +292,7 @@ function rank(st, f) {
 
 const NEST = [1900, 1450, 1000, 580];
 
-// where habit stop h sends shape i copied from source s; into out: x, y, rx, ry, wobble (4096 keeps it), stripes, and how much it turns each copy
+// where habit stop h sends shape i copied from source s; into out: x, y, rx, ry, its strongest lobe (4096 keeps it), stripes, how much it turns each copy, and the other lobes
 function habit(st, h, i, s, out) {
   const rkx = st.RK[i * 3];
   const rky = st.RK[i * 3 + 1];
@@ -305,6 +305,7 @@ function habit(st, h, i, s, out) {
     out[4] = 0;
     out[5] = 0;
     out[6] = 0;
+    out[7] = 0;
   } else if (h === 1) {
     out[0] = 2048;
     out[1] = -1380 + rky * 920;
@@ -313,6 +314,7 @@ function habit(st, h, i, s, out) {
     out[4] = 0;
     out[5] = 0;
     out[6] = 0;
+    out[7] = 0;
   } else if (h === 2) {
     out[0] = 2048;
     out[1] = 0;
@@ -321,19 +323,21 @@ function habit(st, h, i, s, out) {
     out[4] = 0;
     out[5] = 0;
     out[6] = 0;
+    out[7] = 0;
   } else {
     out[0] = clamp(st.X[s] + ((st.X[s] - 2048) >> 2), 450, 3646);
     out[1] = clamp(st.Y[s] + (st.Y[s] >> 2), -1500, 1500);
-    out[2] = Math.min(1900, (st.RX[s] * 4700) >> 12);
-    out[3] = Math.min(1900, (st.RY[s] * 4700) >> 12);
+    out[2] = 860;
+    out[3] = 860;
     out[4] = 7000;
     out[5] = 4096;
     out[6] = 4096;
+    out[7] = 0;
   }
 }
 
-const HA = new Int32Array(7);
-const HB = new Int32Array(7);
+const HA = new Int32Array(8);
+const HB = new Int32Array(8);
 const LT = new Int32Array(4);
 
 function copyFrame(st, g) {
@@ -358,6 +362,7 @@ function copyFrame(st, g) {
     const tRX = ((st.RX[s] + (((att(2) - st.RX[s]) * pull) >> 12)) * eR) >> 12;
     const tRY = ((st.RY[s] + (((att(3) - st.RY[s]) * pull) >> 12)) * eR) >> 12;
     const wsc = att(4);
+    const wlo = att(7);
     const tD = st.DET[s] + (((att(5) - st.DET[s]) * ((pull * 3) >> 2)) >> 12);
     // a tidy hand turns the shape square to the frame, the spiky one turns it on a little more each copy
     const tidy = ((((-st.ROT[s] + 1024) & 2047) - 1024) * Math.min(4096, pull * 2)) >> 12;
@@ -377,12 +382,15 @@ function copyFrame(st, g) {
       else if (k === 1) tH += 1365;
       else tX = 4096 - tX;
     }
-    // higher lobes are lost faster; the spiky habit swells them
+    // higher lobes are lost faster; the spiky habit swells the shape's stronger of four or five points and drops the rest
+    const top = Math.abs(st.A[s * 4 + 2]) >= Math.abs(st.A[s * 4 + 3]) ? 2 : 3;
     let wob = 0;
     for (let k = 0; k < 4; k++) {
       const a = st.A[s * 4 + k];
       const pk = Math.min(4096, Math.floor((pull * (k + 2)) / 3));
-      LT[k] = clamp(a + (((((a * wsc) >> 12) - a) * pk) >> 12) + (k < 2 ? (st.EA[d] * errS) >> 12 : 0), -1200, 1200);
+      const sc = k === top ? wsc : wlo;
+      const cap = k === top ? 2400 : 1200;
+      LT[k] = clamp(a + (((((a * sc) >> 12) - a) * pk) >> 12) + (k < 2 ? (st.EA[d] * errS) >> 12 : 0), -cap, cap);
       wob += Math.abs(LT[k]);
     }
     inside(st, tX, tY, tRX, tRY, tR & 4095, wob);

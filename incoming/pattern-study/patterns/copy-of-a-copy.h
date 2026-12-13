@@ -67,7 +67,7 @@ static int32_t SLT[M];
 static uint8_t SLK[M];
 static int32_t slipAcc = 0;
 static int32_t RK[NS * 3];
-static int32_t HA[7], HB[7], LT[4];
+static int32_t HA[8], HB[8], LT[4];
 // drawing
 static int32_t VX[NV * NS], VY[NV * NS], OY0[NS], OY1[NS], OCX[NS], OCY[NS];
 static int32_t XS[16], XT[16], COV[W], ORD[NS], RR[W], RG[W], RB[W];
@@ -274,6 +274,7 @@ static void habit(int h, int i, int s, int32_t* out) {
     out[4] = 0;
     out[5] = 0;
     out[6] = 0;
+    out[7] = 0;
   } else if (h == 1) {
     out[0] = 2048;
     out[1] = -1380 + rky * 920;
@@ -282,6 +283,7 @@ static void habit(int h, int i, int s, int32_t* out) {
     out[4] = 0;
     out[5] = 0;
     out[6] = 0;
+    out[7] = 0;
   } else if (h == 2) {
     out[0] = 2048;
     out[1] = 0;
@@ -290,14 +292,16 @@ static void habit(int h, int i, int s, int32_t* out) {
     out[4] = 0;
     out[5] = 0;
     out[6] = 0;
+    out[7] = 0;
   } else {
     out[0] = clampI(X[s] + ((X[s] - 2048) >> 2), 450, 3646);
     out[1] = clampI(Y[s] + (Y[s] >> 2), -1500, 1500);
-    out[2] = minI(1900, (RX[s] * 4700) >> 12);
-    out[3] = minI(1900, (RY[s] * 4700) >> 12);
+    out[2] = 860;
+    out[3] = 860;
     out[4] = 7000;
     out[5] = 4096;
     out[6] = 4096;
+    out[7] = 0;
   }
 }
 
@@ -315,14 +319,15 @@ static void copyFrame(int g) {
     const int d = dst + i;
     habit(h0, i, s, HA);
     habit(h1, i, s, HB);
-    int32_t at[7];
-    for (int k = 0; k < 7; k++) at[k] = HA[k] + (((HB[k] - HA[k]) * hf) >> 12);
+    int32_t at[8];
+    for (int k = 0; k < 8; k++) at[k] = HA[k] + (((HB[k] - HA[k]) * hf) >> 12);
     int32_t tX = X[s] + (((at[0] - X[s]) * pull) >> 12) + ((EX[d] * errS) >> 12);
     int32_t tY = Y[s] + (((at[1] - Y[s]) * pull) >> 12) + ((EY[d] * errS) >> 12);
     const int32_t eR = 4096 + ((ER[d] * errS) >> 12);
     const int32_t tRX = ((RX[s] + (((at[2] - RX[s]) * pull) >> 12)) * eR) >> 12;
     const int32_t tRY = ((RY[s] + (((at[3] - RY[s]) * pull) >> 12)) * eR) >> 12;
     const int32_t wsc = at[4];
+    const int32_t wlo = at[7];
     const int32_t tD = DET[s] + (((at[5] - DET[s]) * ((pull * 3) >> 2)) >> 12);
     const int32_t tidy = ((((-ROT[s] + 1024) & 2047) - 1024) * minI(4096, pull * 2)) >> 12;
     const int32_t tR = ROT[s] + tidy + (((180 - tidy) * at[6]) >> 12);
@@ -340,12 +345,15 @@ static void copyFrame(int g) {
       else if (k == 1) tH += 1365;
       else tX = 4096 - tX;
     }
-    // higher lobes are lost faster; the spiky habit swells them
+    // higher lobes are lost faster; the spiky habit swells the shape's stronger of four or five points and drops the rest
+    const int top = absI(A[s * 4 + 2]) >= absI(A[s * 4 + 3]) ? 2 : 3;
     int32_t wob = 0;
     for (int k = 0; k < 4; k++) {
       const int32_t a = A[s * 4 + k];
       const int32_t pk = minI(4096, (pull * (k + 2)) / 3);
-      LT[k] = clampI(a + (((((a * wsc) >> 12) - a) * pk) >> 12) + (k < 2 ? ((EA[d] * errS) >> 12) : 0), -1200, 1200);
+      const int32_t sc = k == top ? wsc : wlo;
+      const int32_t cap = k == top ? 2400 : 1200;
+      LT[k] = clampI(a + (((((a * sc) >> 12) - a) * pk) >> 12) + (k < 2 ? ((EA[d] * errS) >> 12) : 0), -cap, cap);
       wob += absI(LT[k]);
     }
     inside(tX, tY, tRX, tRY, tR & 4095, wob);
