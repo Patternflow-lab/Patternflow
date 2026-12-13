@@ -69,13 +69,13 @@ function isqrt(n) {
 const TW = new Int32Array(NTW);
 for (let a = 0; a < NTW; a++) TW[a] = Math.floor((4096 * a) / (a + 300));
 
-// the light a parcel catches by its distance from the pair, in whole LEDs out to 100: half at 13 LEDs and falling
+// the light a parcel catches by its distance from the pair, in whole LEDs out to 100: half at 17 LEDs and falling
 // as the distance to the 3/2 beyond, and its warmth: white from the scattered light close in, through amber to the
 // red of the dust's own glow far out, half way at 22 LEDs
 const BR = new Int32Array(101);
 const TT = new Uint8Array(101);
 for (let r = 0; r <= 100; r++) {
-  BR[r] = Math.floor((256 * 47) / (47 + Math.floor((r * isqrt(r * 256)) / 16)));
+  BR[r] = Math.floor((256 * 70) / (70 + Math.floor((r * isqrt(r * 256)) / 16)));
   TT[r] = Math.floor((255 * 484) / (484 + r * r));
 }
 
@@ -123,7 +123,7 @@ const PB = new Uint8Array(256);
 // FLOOR, is taken off first, so the sky between the rungs stays black
 const FLOOR = 48;
 const TONE = new Uint8Array(4096);
-for (let i = 0; i < 4096; i++) TONE[i] = i ? 22 + Math.floor((i * 228) / (i + 360)) : 0;
+for (let i = 0; i < 4096; i++) TONE[i] = i ? 22 + Math.floor((i * 228) / (i + 240)) : 0;
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296) >>> 0;
 

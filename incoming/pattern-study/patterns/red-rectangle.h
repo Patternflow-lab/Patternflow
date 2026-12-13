@@ -162,7 +162,7 @@ void setup() {
   }
   for (int32_t a = 0; a < NTW; a++) TW[a] = (uint16_t)((4096 * a) / (a + 300));
   for (int32_t r = 0; r <= 100; r++) {
-    BR[r] = (uint16_t)((256 * 47) / (47 + (int32_t)((r * isqrt(r * 256)) / 16)));
+    BR[r] = (uint16_t)((256 * 70) / (70 + (int32_t)((r * isqrt(r * 256)) / 16)));
     TT[r] = (uint8_t)((255 * 484) / (484 + r * r));
   }
   for (int32_t r = 0; r <= 100; r++) RC[r] = 8388608 / (r * 256 + 128);
@@ -186,7 +186,7 @@ void setup() {
       }
     }
   }
-  for (int32_t i = 0; i < 4096; i++) TONE[i] = (uint8_t)(i ? 22 + (i * 228) / (i + 360) : 0);
+  for (int32_t i = 0; i < 4096; i++) TONE[i] = (uint8_t)(i ? 22 + (i * 228) / (i + 240) : 0);
   if (!gt) {
     gt = (int32_t*)PFMem::alloc(NG * sizeof(int32_t));
     gv = (uint16_t*)PFMem::alloc(NG * sizeof(uint16_t));
