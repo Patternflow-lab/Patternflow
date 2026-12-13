@@ -90,6 +90,7 @@ static int32_t* F = nullptr;    // fog thickness, 4096 is full
 static uint8_t* G = nullptr;    // grease, 255 fresh
 static int16_t* TEX = nullptr;  // the glass's own unevenness, 200..256
 static int32_t* CFV = nullptr;  // one frame's fog by cell
+static int16_t* CB = nullptr;   // one frame's lamp glow by cell, red, green, blue
 
 static uint32_t seed = 1;
 static int32_t bx[NBR], by[NBR], br[NBR], bt[NBR], ba[NBR];
@@ -102,7 +103,9 @@ static int32_t tacc = 0;
 static bool inited = false;
 static int32_t HP[6];
 static int32_t VIS[256];
-static int32_t RB0[W], RB1[W], RB2[W], RC0[W], RC1[W], RC2[W];
+static int32_t VF[FW], V0[FW], V1[FW], V2[FW];
+static int32_t RC0[W], RC1[W], RC2[W];
+static int32_t LC[NLI * 3];
 
 float handK = 0.0f, breathK = 2.0f, dryK = 0.0f, memoryK = 0.06f;  // where the Lab opens them
 
@@ -178,6 +181,7 @@ void setup() {
     G = (uint8_t*)PFMem::alloc(W * H);
     TEX = (int16_t*)PFMem::alloc(FN * sizeof(int16_t));
     CFV = (int32_t*)PFMem::alloc(FN * sizeof(int32_t));
+    CB = (int16_t*)PFMem::alloc(FN * 3 * sizeof(int16_t));
   }
   if (F) memset(F, 0, FN * sizeof(int32_t));
   if (G) memset(G, 0, W * H);
@@ -433,7 +437,7 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 1, &breathK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &dryK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &memoryK, 0.0f, 1.0f, 1.0f / 48.0f);
-  if (!F || !G || !TEX || !CFV) return;
+  if (!F || !G || !TEX || !CFV || !CB) return;
   readKnobs();
   int32_t us = (int32_t)(dt * 1000000.0f + 0.5f);
   if (us > 100000) us = 100000;
@@ -454,7 +458,7 @@ void update(float dt, const InputFrame& input) {
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (!F || !inited) {
+  if (!F || !CB || !inited) {
     PFCanvas::present();
     return;
   }
@@ -467,67 +471,110 @@ void draw() {
     const int32_t d = g - thr;
     VIS[g] = d <= 0 ? 0 : imin(256, (d * 410) / (255 - thr));
   }
-  for (int32_t y = 0; y < H; y++) {
-    // the lamps along this row: their glow scattered by fog, and their sharp cores
-    memset(RB0, 0, sizeof(RB0));
-    memset(RB1, 0, sizeof(RB1));
-    memset(RB2, 0, sizeof(RB2));
-    memset(RC0, 0, sizeof(RC0));
-    memset(RC1, 0, sizeof(RC1));
-    memset(RC2, 0, sizeof(RC2));
-    const int32_t yc = y * 16 + 8;
-    for (int l = 0; l < NLI; l++) {
-      const int32_t dy = yc - ly[l];
+  // each lamp's glow, wide and soft, reckoned by cell
+  memset(CB, 0, FN * 3 * sizeof(int16_t));
+  for (int l = 0; l < NLI; l++) {
+    const int32_t lv = li[l];
+    const int32_t cr = (LCOL[l * 3] * lv) >> 8;
+    const int32_t cg = (LCOL[l * 3 + 1] * lv) >> 8;
+    const int32_t cb = (LCOL[l * 3 + 2] * lv) >> 8;
+    LC[l * 3] = cr;
+    LC[l * 3 + 1] = cg;
+    LC[l * 3 + 2] = cb;
+    const int32_t px = lx[l];
+    const int32_t py = ly[l];
+    const int32_t cy0 = imax(0, (py - 640) >> 5);
+    const int32_t cy1 = imin(FH - 1, (py + 640) >> 5);
+    const int32_t cx0 = imax(0, (px - 640) >> 5);
+    const int32_t cx1 = imin(FW - 1, (px + 640) >> 5);
+    for (int32_t cy = cy0; cy <= cy1; cy++) {
+      const int32_t dy = cy * 32 + 16 - py;
       const int32_t dy2 = dy * dy;
       if (dy2 >= BR2) continue;
-      const int32_t lv = li[l];
-      const int32_t cr = (LCOL[l * 3] * lv) >> 8;
-      const int32_t cg = (LCOL[l * 3 + 1] * lv) >> 8;
-      const int32_t cb = (LCOL[l * 3 + 2] * lv) >> 8;
-      for (int32_t x = 0; x < W; x++) {
-        const int32_t dx = x * 16 + 8 - lx[l];
+      int16_t* row = CB + cy * FW * 3;
+      for (int32_t cx = cx0; cx <= cx1; cx++) {
+        const int32_t dx = cx * 32 + 16 - px;
         const int32_t d2 = dx * dx + dy2;
         if (d2 >= BR2) continue;
         const int32_t bl = BLOOM[d2 >> 9];
-        RB0[x] += (bl * cr) >> 11;
-        RB1[x] += (bl * cg) >> 11;
-        RB2[x] += (bl * cb) >> 11;
-        if (d2 < CR2) {
-          const int32_t co = CORE[d2 >> 2];
-          RC0[x] += (co * cr) >> 9;
-          RC1[x] += (co * cg) >> 9;
-          RC2[x] += (co * cb) >> 9;
-        }
+        int16_t* c = row + cx * 3;
+        c[0] = (int16_t)(c[0] + ((bl * cr) >> 11));
+        c[1] = (int16_t)(c[1] + ((bl * cg) >> 11));
+        c[2] = (int16_t)(c[2] + ((bl * cb) >> 11));
       }
     }
-    // fog by LED from four cells: 3/4 of its own and 1/4 of the next nearest, both ways
+  }
+  for (int32_t y = 0; y < H; y++) {
+    // the four cells round each LED, 3/4 of its own and 1/4 of the next nearest both ways: first down the column, then along the row
     const int32_t cy = y >> 1;
     const int32_t ny = (y & 1) ? imin(FH - 1, cy + 1) : imax(0, cy - 1);
-    const int32_t* r0 = CFV + cy * FW;
-    const int32_t* r1 = CFV + ny * FW;
-    const uint8_t* grow_ = G + y * W;
+    const int32_t* f0r = CFV + cy * FW;
+    const int32_t* f1r = CFV + ny * FW;
+    const int16_t* c0r = CB + cy * FW * 3;
+    const int16_t* c1r = CB + ny * FW * 3;
+    for (int c = 0; c < FW; c++) {
+      VF[c] = f0r[c] * 3 + f1r[c];
+      V0[c] = c0r[c * 3] * 3 + c1r[c * 3];
+      V1[c] = c0r[c * 3 + 1] * 3 + c1r[c * 3 + 1];
+      V2[c] = c0r[c * 3 + 2] * 3 + c1r[c * 3 + 2];
+    }
+    // the lamps' sharp cores, on the few rows they reach
+    const int32_t yc = y * 16 + 8;
+    bool cores = false;
+    for (int l = 0; l < NLI; l++) {
+      const int32_t dy = yc - ly[l];
+      const int32_t dy2 = dy * dy;
+      if (dy2 >= CR2) continue;
+      if (!cores) {
+        memset(RC0, 0, sizeof(RC0));
+        memset(RC1, 0, sizeof(RC1));
+        memset(RC2, 0, sizeof(RC2));
+        cores = true;
+      }
+      const int32_t px = lx[l];
+      const int32_t x0 = imax(0, (px - 39) >> 4);
+      const int32_t x1 = imin(W - 1, (px + 39) >> 4);
+      for (int32_t x = x0; x <= x1; x++) {
+        const int32_t dx = x * 16 + 8 - px;
+        const int32_t d2 = dx * dx + dy2;
+        if (d2 >= CR2) continue;
+        const int32_t co = CORE[d2 >> 2];
+        RC0[x] += (co * LC[l * 3]) >> 9;
+        RC1[x] += (co * LC[l * 3 + 1]) >> 9;
+        RC2[x] += (co * LC[l * 3 + 2]) >> 9;
+      }
+    }
+    const uint8_t* gr = G + y * W;
     for (int32_t x = 0; x < W; x++) {
       const int32_t cx = x >> 1;
       const int32_t nx = (x & 1) ? imin(FW - 1, cx + 1) : imax(0, cx - 1);
-      const int32_t fc = (r0[cx] * 9 + r0[nx] * 3 + r1[cx] * 3 + r1[nx]) >> 4;
-      const int32_t v = VIS[grow_[x]];
-      const int32_t fv = (fc * (256 - v)) >> 8;
-      const int32_t rim = (fc * ((v * (256 - v)) >> 8)) >> 8;
-      const int32_t b0 = RB0[x];
-      const int32_t b1 = RB1[x];
-      const int32_t b2 = RB2[x];
-      const int32_t c0 = BASE[0] + RC0[x] + (b0 >> 3);
-      const int32_t c1 = BASE[1] + RC1[x] + (b1 >> 3);
-      const int32_t c2 = BASE[2] + RC2[x] + (b2 >> 3);
-      const int32_t f0 = AMB[0] + b0;
-      const int32_t f1 = AMB[1] + b1;
-      const int32_t f2 = AMB[2] + b2;
-      int32_t r = c0 + (((f0 - c0) * fv) >> 8) + ((f0 * rim) >> 7);
-      int32_t g = c1 + (((f1 - c1) * fv) >> 8) + ((f1 * rim) >> 7);
-      int32_t b = c2 + (((f2 - c2) * fv) >> 8) + ((f2 * rim) >> 7);
-      r = clampI(r, 0, 2047);
-      g = clampI(g, 0, 2047);
-      b = clampI(b, 0, 2047);
+      const int32_t fc = (VF[cx] * 3 + VF[nx]) >> 4;
+      const int32_t b0 = (V0[cx] * 3 + V0[nx]) >> 4;
+      const int32_t b1 = (V1[cx] * 3 + V1[nx]) >> 4;
+      const int32_t b2 = (V2[cx] * 3 + V2[nx]) >> 4;
+      // clear glass: the dark, each lamp's sharp core and a faint glow; fog: its own pale light and the lamps' glow spread wide
+      int32_t r = BASE[0] + (b0 >> 3);
+      int32_t g = BASE[1] + (b1 >> 3);
+      int32_t b = BASE[2] + (b2 >> 3);
+      if (cores) {
+        r += RC0[x];
+        g += RC1[x];
+        b += RC2[x];
+      }
+      if (fc > 0) {
+        const int32_t v = VIS[gr[x]];
+        const int32_t fv = (fc * (256 - v)) >> 8;
+        const int32_t rim = (fc * ((v * (256 - v)) >> 8)) >> 8;
+        const int32_t f0 = AMB[0] + b0;
+        const int32_t f1 = AMB[1] + b1;
+        const int32_t f2 = AMB[2] + b2;
+        r += (((f0 - r) * fv) >> 8) + ((f0 * rim) >> 7);
+        g += (((f1 - g) * fv) >> 8) + ((f1 * rim) >> 7);
+        b += (((f2 - b) * fv) >> 8) + ((f2 * rim) >> 7);
+      }
+      if (r > 2047) r = 2047;
+      if (g > 2047) g = 2047;
+      if (b > 2047) b = 2047;
       PFCanvas::setPixel(x, y, TONE[r], TONE[g], TONE[b]);
     }
   }

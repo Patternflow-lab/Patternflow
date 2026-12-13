@@ -437,15 +437,18 @@ export function update(dt, input, params) {
   }
 }
 
-// one frame's fog by cell, the grease seen by level, and one row of lamps
+// one frame's fog and lamp glow by cell, the grease seen by level, and one row of each
 const CFV = new Int32Array(FN);
+const CB = new Int32Array(FN * 3);
 const VIS = new Int32Array(256);
-const RB0 = new Int32Array(W);
-const RB1 = new Int32Array(W);
-const RB2 = new Int32Array(W);
+const VF = new Int32Array(FW);
+const V0 = new Int32Array(FW);
+const V1 = new Int32Array(FW);
+const V2 = new Int32Array(FW);
 const RC0 = new Int32Array(W);
 const RC1 = new Int32Array(W);
 const RC2 = new Int32Array(W);
+const LC = new Int32Array(NLI * 3);
 
 export function draw(display, params) {
   if (!params.st || !params.st.init) update(0, null, params);
@@ -462,70 +465,109 @@ export function draw(display, params) {
     const d = g - thr;
     VIS[g] = d <= 0 ? 0 : Math.min(256, Math.floor((d * 410) / (255 - thr)));
   }
-  for (let y = 0; y < H; y++) {
-    // the lamps along this row: their glow scattered by fog, and their sharp cores
-    RB0.fill(0);
-    RB1.fill(0);
-    RB2.fill(0);
-    RC0.fill(0);
-    RC1.fill(0);
-    RC2.fill(0);
-    const yc = y * 16 + 8;
-    for (let l = 0; l < NLI; l++) {
-      const dy = yc - st.ly[l];
+  // each lamp's glow, wide and soft, reckoned by cell
+  CB.fill(0);
+  for (let l = 0; l < NLI; l++) {
+    const li = st.li[l];
+    const cr = (LCOL[l * 3] * li) >> 8;
+    const cg = (LCOL[l * 3 + 1] * li) >> 8;
+    const cb = (LCOL[l * 3 + 2] * li) >> 8;
+    LC[l * 3] = cr;
+    LC[l * 3 + 1] = cg;
+    LC[l * 3 + 2] = cb;
+    const lx = st.lx[l];
+    const ly = st.ly[l];
+    const cy0 = Math.max(0, (ly - 640) >> 5);
+    const cy1 = Math.min(FH - 1, (ly + 640) >> 5);
+    const cx0 = Math.max(0, (lx - 640) >> 5);
+    const cx1 = Math.min(FW - 1, (lx + 640) >> 5);
+    for (let cy = cy0; cy <= cy1; cy++) {
+      const dy = cy * 32 + 16 - ly;
       const dy2 = dy * dy;
       if (dy2 >= BR2) continue;
-      const li = st.li[l];
-      const cr = LCOL[l * 3] * li;
-      const cg = LCOL[l * 3 + 1] * li;
-      const cb = LCOL[l * 3 + 2] * li;
-      for (let x = 0; x < W; x++) {
-        const dx = x * 16 + 8 - st.lx[l];
+      for (let cx = cx0; cx <= cx1; cx++) {
+        const dx = cx * 32 + 16 - lx;
         const d2 = dx * dx + dy2;
         if (d2 >= BR2) continue;
         const bl = BLOOM[d2 >> 9];
-        RB0[x] += (bl * (cr >> 8)) >> 11;
-        RB1[x] += (bl * (cg >> 8)) >> 11;
-        RB2[x] += (bl * (cb >> 8)) >> 11;
-        if (d2 < CR2) {
-          const co = CORE[d2 >> 2];
-          RC0[x] += (co * (cr >> 8)) >> 9;
-          RC1[x] += (co * (cg >> 8)) >> 9;
-          RC2[x] += (co * (cb >> 8)) >> 9;
-        }
+        const i = (cy * FW + cx) * 3;
+        CB[i] += (bl * cr) >> 11;
+        CB[i + 1] += (bl * cg) >> 11;
+        CB[i + 2] += (bl * cb) >> 11;
       }
     }
-    // fog by LED from four cells: 3/4 of its own and 1/4 of the next nearest, both ways
+  }
+  for (let y = 0; y < H; y++) {
+    // the four cells round each LED, 3/4 of its own and 1/4 of the next nearest both ways: first down the column, then along the row
     const cy = y >> 1;
     const ny = y & 1 ? Math.min(FH - 1, cy + 1) : Math.max(0, cy - 1);
     const r0 = cy * FW;
     const r1 = ny * FW;
+    for (let c = 0; c < FW; c++) {
+      VF[c] = CFV[r0 + c] * 3 + CFV[r1 + c];
+      const a = (r0 + c) * 3;
+      const b = (r1 + c) * 3;
+      V0[c] = CB[a] * 3 + CB[b];
+      V1[c] = CB[a + 1] * 3 + CB[b + 1];
+      V2[c] = CB[a + 2] * 3 + CB[b + 2];
+    }
+    // the lamps' sharp cores, on the few rows they reach
+    const yc = y * 16 + 8;
+    let cores = 0;
+    for (let l = 0; l < NLI; l++) {
+      const dy = yc - st.ly[l];
+      const dy2 = dy * dy;
+      if (dy2 >= CR2) continue;
+      if (!cores) {
+        RC0.fill(0);
+        RC1.fill(0);
+        RC2.fill(0);
+        cores = 1;
+      }
+      const lx = st.lx[l];
+      const x0 = Math.max(0, (lx - 39) >> 4);
+      const x1 = Math.min(W - 1, (lx + 39) >> 4);
+      for (let x = x0; x <= x1; x++) {
+        const dx = x * 16 + 8 - lx;
+        const d2 = dx * dx + dy2;
+        if (d2 >= CR2) continue;
+        const co = CORE[d2 >> 2];
+        RC0[x] += (co * LC[l * 3]) >> 9;
+        RC1[x] += (co * LC[l * 3 + 1]) >> 9;
+        RC2[x] += (co * LC[l * 3 + 2]) >> 9;
+      }
+    }
+    const gr = y * W;
     for (let x = 0; x < W; x++) {
       const cx = x >> 1;
       const nx = x & 1 ? Math.min(FW - 1, cx + 1) : Math.max(0, cx - 1);
-      const fc = (CFV[r0 + cx] * 9 + CFV[r0 + nx] * 3 + CFV[r1 + cx] * 3 + CFV[r1 + nx]) >> 4;
-      const v = VIS[st.G[y * W + x]];
-      const fv = (fc * (256 - v)) >> 8;
-      const rim = (fc * ((v * (256 - v)) >> 8)) >> 8;
+      const fc = (VF[cx] * 3 + VF[nx]) >> 4;
+      const b0 = (V0[cx] * 3 + V0[nx]) >> 4;
+      const b1 = (V1[cx] * 3 + V1[nx]) >> 4;
+      const b2 = (V2[cx] * 3 + V2[nx]) >> 4;
       // clear glass: the dark, each lamp's sharp core and a faint glow; fog: its own pale light and the lamps' glow spread wide
-      const b0 = RB0[x];
-      const b1 = RB1[x];
-      const b2 = RB2[x];
-      const c0 = BASE[0] + RC0[x] + (b0 >> 3);
-      const c1 = BASE[1] + RC1[x] + (b1 >> 3);
-      const c2 = BASE[2] + RC2[x] + (b2 >> 3);
-      const f0 = AMB[0] + b0;
-      const f1 = AMB[1] + b1;
-      const f2 = AMB[2] + b2;
-      let r = c0 + (((f0 - c0) * fv) >> 8) + ((f0 * rim) >> 7);
-      let g = c1 + (((f1 - c1) * fv) >> 8) + ((f1 * rim) >> 7);
-      let b = c2 + (((f2 - c2) * fv) >> 8) + ((f2 * rim) >> 7);
+      let r = BASE[0] + (b0 >> 3);
+      let g = BASE[1] + (b1 >> 3);
+      let b = BASE[2] + (b2 >> 3);
+      if (cores) {
+        r += RC0[x];
+        g += RC1[x];
+        b += RC2[x];
+      }
+      if (fc > 0) {
+        const v = VIS[st.G[gr + x]];
+        const fv = (fc * (256 - v)) >> 8;
+        const rim = (fc * ((v * (256 - v)) >> 8)) >> 8;
+        const f0 = AMB[0] + b0;
+        const f1 = AMB[1] + b1;
+        const f2 = AMB[2] + b2;
+        r += (((f0 - r) * fv) >> 8) + ((f0 * rim) >> 7);
+        g += (((f1 - g) * fv) >> 8) + ((f1 * rim) >> 7);
+        b += (((f2 - b) * fv) >> 8) + ((f2 * rim) >> 7);
+      }
       if (r > 2047) r = 2047;
       if (g > 2047) g = 2047;
       if (b > 2047) b = 2047;
-      if (r < 0) r = 0;
-      if (g < 0) g = 0;
-      if (b < 0) b = 0;
       display.setPixel(x, y, TONE[r], TONE[g], TONE[b]);
     }
   }
