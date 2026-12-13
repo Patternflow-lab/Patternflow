@@ -60,6 +60,7 @@ constexpr int32_t WSTEP = 4;        // the warm-up runs the stars' ages in strid
 constexpr int32_t AGEMAX = 2047;    // a burst's light is gone after this many steps
 constexpr int32_t CTH = 1434;       // squeezed to 0.35 of their spacing or tighter is the crest
 constexpr int32_t OW = 25;          // one old star's light
+constexpr int32_t KP = 2048;        // how far an edge-on hit pushes the core, 256ths of an LED
 constexpr int32_t FLOOR = 48;       // the faintest light, taken off before the old and young light mix
 constexpr int NB = 264;
 constexpr int NQ = 784;
@@ -86,6 +87,7 @@ static int16_t* gqA = nullptr;  // how much of the kick reaches this radius, Q12
 static int16_t* gdA = nullptr;  // and how that changes outward, Q16 per LED
 static int16_t* tqA = nullptr;  // the swing's push along the orbit
 static int16_t* cdA = nullptr;  // cosine of the angle from the impact point, Q14
+static int16_t* wqA = nullptr;  // how much of the core's drift it shares, Q12: all of it near the core, a tenth by 36 LEDs
 static uint16_t* ageA = nullptr;  // steps since its burst
 static uint8_t* gasA = nullptr;   // 1 while it still has gas to burst
 static uint8_t* fpA = nullptr;    // flicker phase
@@ -99,6 +101,7 @@ static uint16_t* XH = nullptr;
 static uint32_t seed = 1, es = 1;
 static int32_t T = 0, tau = 0, nxt = 6000, ia = 0, na = 0, ov = 0, nv = 0;
 static int32_t mf = 4096, nm = 4096, ex = 0, ne = 0;  // the visitors' masses against the knob's and added offsets
+static int32_t dx0 = 0, dy0 = 0;  // the core's drift left from the visitors before, in the disc's plane, 256ths of an LED
 static int32_t gr = 4096;  // the gas the disc holds, Q12: each burst uses some and it gathers again a step at a time
 static int32_t sn = -1, snt = 0, snw = 90;
 static int32_t wob[3] = {0, 0, 0};
@@ -218,6 +221,7 @@ void setup() {
     gdA = (int16_t*)PFMem::alloc(N * sizeof(int16_t));
     tqA = (int16_t*)PFMem::alloc(N * sizeof(int16_t));
     cdA = (int16_t*)PFMem::alloc(N * sizeof(int16_t));
+    wqA = (int16_t*)PFMem::alloc(N * sizeof(int16_t));
     ageA = (uint16_t*)PFMem::alloc(N * sizeof(uint16_t));
     gasA = (uint8_t*)PFMem::alloc(N);
     fpA = (uint8_t*)PFMem::alloc(N);
@@ -231,7 +235,7 @@ void setup() {
 }
 
 static bool ready() {
-  return r0 && a0 && omA && kpA && kdA && gqA && gdA && tqA && cdA && ageA && gasA && fpA && hl && hh && yh && LO && XO && XH;
+  return r0 && a0 && omA && kpA && kdA && gqA && gdA && tqA && cdA && wqA && ageA && gasA && fpA && hl && hh && yh && LO && XO && XH;
 }
 
 static void readKnobs() {
@@ -283,6 +287,8 @@ static void initWorld() {
   es = rnd32() | 1u;
   mf = 4096;
   ex = 0;
+  dx0 = 0;
+  dy0 = 0;
   gr = 4096;
   plan();
   ia = na;
@@ -306,6 +312,8 @@ static void initWorld() {
     }
     const int32_t r = (lo << 6) + (int32_t)((u >> 16) & 63) + 128;
     place(i, r, (int32_t)(nextR() & (PH - 1)));
+    const int32_t rs = r0[i] >> 4;
+    wqA[i] = (int16_t)((36864 * 4096) / (rs * rs + 36864));
     ageA[i] = AGEMAX + 1;
     gasA[i] = (nextR() & 255) < 200 ? 1 : 0;
     fpA[i] = (uint8_t)(nextR() & 255);
@@ -315,7 +323,7 @@ static void initWorld() {
 // the kick's size and lopsidedness for these knobs and this visitor: the swing in 256ths of an LED and the offset's
 // share, Q12
 static inline int32_t amp() { return ((384 + ((k2V * 512) >> 12)) * mf) >> 12; }
-static inline int32_t lop() { return imin(3891, 614 + ((k1V * 3277) >> 12) + ex); }
+static inline int32_t lop() { return imin(3891, ((k1V * 3891) >> 12) + ex); }
 
 // one star's place now: returns the radius; the angle goes in P[0] and the squeeze in P[1]
 static int32_t where(int32_t i, int32_t am, int32_t e12, bool squeeze) {
@@ -347,6 +355,17 @@ static void view() {
   V[1] = sinP(tilt);
   V[2] = cosP(pa);
   V[3] = sinP(pa);
+}
+
+// an off-centre hit pulls the core and the stars round it off the middle of the ring, away from where it hit, over
+// some twenty seconds, while the drift from the visitors before settles back over forty: D, in the disc's plane
+static int32_t D[2];
+static void shift() {
+  const int32_t back = 4096 - EXPT[imin(255, tau >> 4)];
+  const int32_t push = (((lop() * KP) >> 12) * back) >> 12;
+  const int32_t keep = EXPT[imin(255, tau >> 5)];
+  D[0] = ((dx0 * keep) >> 12) - ((push * cosP(ia)) >> 14);
+  D[1] = ((dy0 * keep) >> 12) - ((push * sinP(ia)) >> 14);
 }
 
 // a point in the disc's plane (256ths of an LED), lifted h along its axis, to the panel: S[0], S[1]
@@ -422,6 +441,9 @@ static void splat2(int32_t x, int32_t y, int32_t v, int32_t w) {
 // a new visitor has come through: every star keeps the place it has now as its new circle, its gas returns, and the
 // kick starts a new swing
 static void collide() {
+  shift();
+  dx0 = D[0];
+  dy0 = D[1];
   const int32_t am = amp();
   const int32_t e12 = lop();
   ia = na;
@@ -467,6 +489,9 @@ static void paint(bool b) {
   const int32_t e12 = lop();
   const int32_t yk = 1404 + (((k4V + 4096) * 7) >> 3);  // the bursts' brightness, Q12
   const int32_t pb = b ? ((((k4V + 4096) * 3) >> 5) * gr) >> 12 : 0;
+  shift();
+  const int32_t sx = D[0];
+  const int32_t sy = D[1];
   const int32_t v0 = V[0];
   const int32_t v2 = V[2];
   const int32_t v3 = V[3];
@@ -489,8 +514,8 @@ static void paint(bool b) {
     ageA[i] = (uint16_t)g;
     // project() with no lift
     const int32_t p = P[0];
-    const int32_t xd = (R * cosP(p)) >> 14;
-    const int32_t yd = (R * sinP(p)) >> 14;
+    const int32_t xd = ((R * cosP(p)) >> 14) + ((sx * wqA[i]) >> 12);
+    const int32_t yd = ((R * sinP(p)) >> 14) + ((sy * wqA[i]) >> 12);
     const int32_t X1 = (xd * v0) >> 14;
     const int32_t x = CX8 + ((X1 * v2 - yd * v3) >> 14);
     const int32_t y = CY8 - ((X1 * v3 + yd * v2) >> 14);
@@ -644,9 +669,8 @@ void draw() {
   memset(LO, 0, NPIX * sizeof(uint16_t));
   // the core, pushed away from where the visitor hit, and brighter for a while after each hit
   const int32_t e12 = lop();
-  const int32_t back = 4096 - EXPT[imin(255, tau >> 4)];
-  const int32_t push = (((e12 * 768) >> 12) * back) >> 12;
-  project(-((push * cosP(ia)) >> 14), -((push * sinP(ia)) >> 14), 0);
+  shift();
+  project(D[0], D[1], 0);
   const int32_t boost = 4096 + ((EXPT[imin(255, tau >> 3)] * 3) >> 1);
   glow(NUC, NQ, S[0], S[1], boost);
   // the visitors: the one that came through, moving off along the disc's axis, and the next one falling in

@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Offset=0..1, Mass=0..4, Tilt=-1..1, Gas=-1..1
 //
-// Knob 1: Offset. How far from the centre the other galaxy came through: at 0 nearly through the middle, so the ring is round and even; at 1 well off to one side, so the ring is a crescent, thick and bright on the near side and thin across from it, and the core is thrown the other way.
+// Knob 1: Offset. How far from the centre the other galaxy came through: at 0 straight through the middle, so the ring is round and even round the core; at 1 well off to one side, so the ring is a crescent, thick and bright on the near side and thin across from it, and the core and the stars round it drift some eight LEDs the other way, off the ring's middle.
 // Knob 2: Mass. How heavy the other galaxy was, the size of the kick: at 0 a gentle ripple whose ring hardly gathers; at 2 one bright ring with a second rising behind it; at 4 the orbits cross into a sharp-edged ring with rings inside it and the disc between them nearly emptied.
 // Knob 3: Tilt. How far the disc is tipped from facing you: at -1 thirty-two degrees, round rings wider than the panel; at 0 fifty-eight, an upright ellipse; at 1 eighty-four, nearly edge-on, the rings pressed into a needle crossing the core.
 // Knob 4: Gas. How much gas the disc holds for the ring to squeeze: at -1 none, so the ring is only old gold stars crowded together; at 0 about a third of the crest lights up in blue knots; at 1 nearly all of it, a blazing blue ring with a long gold wake.
@@ -34,6 +34,7 @@ const WSTEP = 4; // the warm-up runs the stars' ages in strides of four steps
 const AGEMAX = 2047; // a burst's light is gone after this many steps
 const CTH = 1434; // a star whose neighbours are squeezed to 0.35 of their spacing or tighter is in the crest
 const OW = 25; // one old star's light
+const KP = 2048; // how far an edge-on hit pushes the core, 256ths of an LED
 
 // sine in Q14, 4096 steps a turn, from a Taylor series in Q24 integers, so the twin builds the same table
 const SIN = new Int32Array(4096);
@@ -172,6 +173,7 @@ function newState() {
     gd: new Int32Array(N), // and how that changes outward, Q16 per LED
     tq: new Int32Array(N), // the swing's push along the orbit, phase per LED of swing over sixteen
     cd: new Int32Array(N), // cosine of the angle from the impact point, Q14
+    wq: new Int32Array(N), // how much of the core's drift it shares, Q12: all of it near the core, a tenth by 36 LEDs
     age: new Uint16Array(N), // steps since its burst, AGEMAX and up for none
     gas: new Uint8Array(N), // 1 while it still has gas to burst
     fp: new Uint8Array(N), // flicker phase
@@ -191,6 +193,8 @@ function newState() {
     nm: 4096,
     ex: 0, // and how far they add to the knob's offset, Q12
     ne: 0,
+    dx0: 0, // the core's drift left from the visitors before, in the disc's plane, 256ths of an LED
+    dy0: 0,
     gr: 4096, // the gas the disc holds, Q12: each burst uses some and it gathers again a step at a time
     sn: -1, // the supernova's star, and the steps since it went off
     snt: 0,
@@ -274,6 +278,8 @@ function init(st) {
     }
     const r = (lo << 6) + ((u >>> 16) & 63) + 128;
     place(st, i, r, next(st) & (PH - 1));
+    const rs = st.r0[i] >> 4;
+    st.wq[i] = Math.floor((36864 * 4096) / (rs * rs + 36864));
     st.age[i] = AGEMAX + 1;
     st.gas[i] = (next(st) & 255) < 200 ? 1 : 0;
     st.fp[i] = next(st) & 255;
@@ -283,7 +289,7 @@ function init(st) {
 // the kick's size and lopsidedness for these knobs and this visitor: the swing in 256ths of an LED and the offset's
 // share, Q12
 const amp = (st) => ((384 + ((st.k2 * 512) >> 12)) * st.mf) >> 12;
-const lop = (st) => Math.min(3891, 614 + ((st.k1 * 3277) >> 12) + st.ex);
+const lop = (st) => Math.min(3891, ((st.k1 * 3891) >> 12) + st.ex);
 
 // one star's place now: radius and angle, and whether its neighbours are squeezed. Returns the radius; the angle
 // goes in P[0] and the squeeze in P[1]
@@ -325,6 +331,17 @@ function view(st) {
 
 // a point in the disc's plane (256ths of an LED), lifted h along its axis, to the panel: S[0], S[1]
 const S = new Int32Array(2);
+
+// an off-centre hit pulls the core and the stars round it off the middle of the ring, away from where it hit, over
+// some twenty seconds, while the drift from the visitors before settles back over forty: D, in the disc's plane
+const D = new Int32Array(2);
+function shift(st) {
+  const back = 4096 - EXPT[Math.min(255, st.tau >> 4)];
+  const push = (((lop(st) * KP) >> 12) * back) >> 12;
+  const keep = EXPT[Math.min(255, st.tau >> 5)];
+  D[0] = ((st.dx0 * keep) >> 12) - ((push * cosP(st.ia)) >> 14);
+  D[1] = ((st.dy0 * keep) >> 12) - ((push * sinP(st.ia)) >> 14);
+}
 function project(xd, yd, h) {
   if (h > 25600) h = 25600;
   if (h < -25600) h = -25600;
@@ -398,6 +415,9 @@ function splat2(st, x, y, v, w) {
 // a new visitor has come through: every star keeps the place it has now as its new circle, its gas returns, and the
 // kick starts a new swing
 function collide(st) {
+  shift(st);
+  st.dx0 = D[0];
+  st.dy0 = D[1];
   const am = amp(st);
   const e12 = lop(st);
   st.ia = st.na;
@@ -466,6 +486,9 @@ function paint(st, b) {
   const e12 = lop(st);
   const yk = 1404 + (((st.k4 + 4096) * 7) >> 3); // the bursts' brightness, Q12
   const pb = b ? ((((st.k4 + 4096) * 3) >> 5) * st.gr) >> 12 : 0;
+  shift(st);
+  const sx = D[0];
+  const sy = D[1];
   const hl = st.hl;
   const yh = st.yh;
   hl.fill(0);
@@ -487,8 +510,8 @@ function paint(st, b) {
     st.age[i] = g;
     // project() with no lift
     const p = P[0];
-    const xd = (R * cosP(p)) >> 14;
-    const yd = (R * sinP(p)) >> 14;
+    const xd = ((R * cosP(p)) >> 14) + ((sx * st.wq[i]) >> 12);
+    const yd = ((R * sinP(p)) >> 14) + ((sy * st.wq[i]) >> 12);
     const X1 = (xd * V[0]) >> 14;
     const x = CX8 + ((X1 * V[2] - yd * V[3]) >> 14);
     const y = CY8 - ((X1 * V[3] + yd * V[2]) >> 14);
@@ -615,9 +638,8 @@ export function draw(display, params) {
   LO.fill(0);
   // the core, pushed away from where the visitor hit, and brighter for a while after each hit
   const e12 = lop(st);
-  const back = 4096 - EXPT[Math.min(255, st.tau >> 4)];
-  const push = (((e12 * 768) >> 12) * back) >> 12;
-  project(-((push * cosP(st.ia)) >> 14), -((push * sinP(st.ia)) >> 14), 0);
+  shift(st);
+  project(D[0], D[1], 0);
   const boost = 4096 + ((EXPT[Math.min(255, st.tau >> 3)] * 3) >> 1);
   glow(NUC, NQ, S[0], S[1], boost);
   // the visitors: the one that came through, moving off along the disc's axis, and the next one falling in
