@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Reverb
 // Family:  lightecho
-// Idea:    A restless red star sits inside three thin veils of dust, and every flare it throws, a quick flash, a flicker or now and then a great outburst with three peaks, runs out through the veils as its own ring of reflected light, white at the leading edge where the flare was hot and red behind where it cooled, so the dark panel holds several nested echoes at once, broken into arcs and curls by the grain strands in each veil, while the dust drifts slowly past the star and no flare ever lights the same strands twice.
+// Idea:    A restless red star sits inside three thin veils of dust, and every flare it throws runs out through the veils as its own ring of reflected light, white at the leading edge where the flare was hot and red behind where it cooled. A quick flash or a flicker goes off in one spot on the star's face, and the star hides it from the dust behind, so its ring is a crescent bright on the side the spot faced; now and then a great outburst with three peaks swells the whole star and sends out full rings. The dark panel holds several nested echoes at once, broken into arcs and curls by the grain strands in each veil, while the dust drifts slowly past the star and no flare lights the same strands twice.
 // Author:  patternflow-lab
 // Date:    2026-12-13
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -13,7 +13,7 @@
 //
 // Knob 1: Shell. How far the three veils curl round the star, from nearly flat sheets in front of it to closed shells with the star inside: at 0 each flare's rings grow out past the panel's edges and never come back; at 1 each ring grows to the shell's rim, turns, and shrinks back across the far side, dimmer, into the star.
 // Knob 2: Rest. How long the star rests between flares, from two thirds of a second to fourteen: at 0 the rings crowd into fine combs; at 2 a new set of rings leaves every four seconds or so; at 4 one or two sets cross a dark panel.
-// Knob 3: Tilt. How far each veil is tipped off square to your line of sight, each the way it leans: at 0 they lean 8 to 17 degrees and their rings are pushed a little apart; at either end they lean up to 50 degrees and each ring slides across the panel as it grows, the three of one flare crossing one another.
+// Knob 3: Tilt. How far each veil is tipped off square to your line of sight, each the way it leans: at 0 they lean 22 to 33 degrees, so each veil's rings are centred off the star and pushed apart; at 1 the nearest and the farthest veil lean 53 degrees and their rings slide across the panel as they grow, while the middle one stands square and keeps its rings round the star; at -1 the middle one leans 53 degrees the other way and the other two stand within 13 degrees of square.
 // Knob 4: Burst. How long a flare lasts, from a quarter of a second to five: short flares draw thin rings, white at the outer edge and red at the inner one; long ones draw wide bands that run from white through gold to red.
 
 const W = 64;
@@ -270,6 +270,8 @@ function buildGeometry(st) {
         const q = R2 - dx * dx - dy * dy;
         if (q <= 0) continue;
         const h = isqrt(q);
+        // your line of sight runs along the veil near its rim and crosses more of its dust, up to three times
+        const lb = h > 0 ? Math.min(768, Math.floor((R * 256) / h)) : 768;
         const p2 = X * X + Y * Y;
         const pr = isqrt(p2) >> 4;
         const hole = pr < 16 ? HOLE[pr] : 256;
@@ -282,7 +284,7 @@ function buildGeometry(st) {
           if (tk > TKMAX) continue;
           const ci = 128 + Math.trunc((z * 128) / r);
           const rl = r >> 4;
-          const g = (((PH[ci] * FA[rl > 511 ? 511 : rl]) >> 10) * hole) >> 8;
+          const g = (((((PH[ci] * FA[rl > 511 ? 511 : rl]) >> 10) * hole) >> 8) * lb) >> 8;
           if (g < 1 || n >= NEMAX) continue;
           EN[n++] = (tk << 21) | (gcode(g) << 16) | ((2 * s + f) << 13) | o;
           BS[tk]++;

@@ -10,18 +10,22 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integers, so this copy and the JavaScript draw the same
-// LEDs. A step writes the star's light and warmth into a ring of 2,048 steps.
-// A frame reads, for each LED and each of the six faces of the three veils,
-// one packed entry of a table: the face's delay to that LED in eighths of an
-// LED and its gain in five bits. Faces with no dust there, and delays at which
-// the star was dark, stop at that read. Where the star was lit, the veil's
-// dust map is read with four reads and three blends, and the light and warmth
-// are added. Each lit LED then divides the two for its warmth and goes through
-// one tone table and the warmth ramp. The table of faces (96 KB) is rebuilt
-// only when Shell or Tilt moves, three integer roots an LED and face, and the
-// dust maps (24 KB) are laid once, from about 3,000 grains a veil, in the
-// first update, which also runs 68 seconds of flares before the first frame.
-// Both are allocated once in setup(), which also builds every small table.
+// LEDs. A step writes the star's light, its warmth and the way the flare
+// faced into rings of 2,048 steps. The dust of every face at every LED is one
+// packed entry: its delay in twelfths of an LED, its gain in five bits, the
+// face and the LED. The entries are sorted by delay, so a frame walks the
+// 2,041 delays and visits only the entries at delays where the star was lit,
+// about a quarter of the 24,400 at the opening. Each reads its veil's dust map
+// with four reads and four weights fixed for the frame, weighs the light by
+// the LED's bearing against the spot's when the flare came from a spot, and
+// adds light and warmth into the frame's two sums. Each lit LED then divides
+// the two for its warmth and goes through one tone table and the warmth ramp.
+// The entries (128 KB) are rebuilt only when Shell or Tilt moves, three
+// integer roots an LED and face and a sort in place, and the dust maps
+// (24 KB) are laid once, from about 3,000 grains a veil, in the first update,
+// which also runs 68 seconds of flares before the first frame. Those two, the
+// two sums (64 KB) and the bearings (8 KB) are allocated once in setup(),
+// which also builds every small table.
 // No libm call runs, and nothing is allocated after setup().
 
 #pragma once
@@ -311,6 +315,8 @@ static void buildGeometry() {
         const int32_t q = R2 - dx * dx - dy * dy;
         if (q <= 0) continue;
         const int32_t h = isqrt(q);
+        // your line of sight runs along the veil near its rim and crosses more of its dust, up to three times
+        const int32_t lb = h > 0 ? imin(768, (R * 256) / h) : 768;
         const int32_t p2 = X * X + Y * Y;
         const int32_t pr = isqrt(p2) >> 4;
         const int32_t hole = pr < 16 ? HOLE[pr] : 256;
@@ -323,7 +329,7 @@ static void buildGeometry() {
           if (tk > TKMAX) continue;
           const int32_t ci = 128 + (z * 128) / r;
           const int32_t rl = r >> 4;
-          const int32_t g = ((((int32_t)PH[ci] * FA[rl > 511 ? 511 : rl]) >> 10) * hole) >> 8;
+          const int32_t g = ((((((int32_t)PH[ci] * FA[rl > 511 ? 511 : rl]) >> 10) * hole) >> 8) * lb) >> 8;
           if (g < 1 || n >= NEMAX) continue;
           EN[n++] = ((uint32_t)tk << 21) | ((uint32_t)gcode(g) << 16) | ((uint32_t)(2 * s + f) << 13) | (uint32_t)o;
           BS[tk]++;
