@@ -705,10 +705,11 @@ function step(st) {
         // a hard knock may crack the bigger stone
         const b = st.mean[i] >= st.mean[j] ? i : j;
         if (hit > 50 && st.crk[b] === 0 && st.mean[b] > 5 * 256 && rndInt(st, 256) < breakP) {
-          // layered rock parts along a bed, veined rock along its vein, agate across the blow
+          // layered rock parts along a bed, veined rock along its vein, agate across the blow;
+          // a slab already under six LEDs thick snaps across its beds instead
           const kind = (st.k2 + 2048) >> 12;
           st.crk[b] = 30;
-          st.ca[b] = kind === 2 ? (th + 16384 - st.a[b]) & 65535 : st.ba[b];
+          st.ca[b] = kind === 2 ? (th + 16384 - st.a[b]) & 65535 : kind === 1 && st.thin[b] < 1536 ? (st.ba[b] + 16384) & 65535 : st.ba[b];
           st.co[b] = kind === 0 ? st.vo[b * 2] * 16 : rndInt(st, 257) - 128;
         }
       }

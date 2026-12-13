@@ -744,10 +744,11 @@ static void step() {
         // a hard knock may crack the bigger stone
         const int b = mean[i] >= mean[j] ? i : j;
         if (hit > 50 && crk[b] == 0 && mean[b] > 5 * 256 && rndInt(256) < breakP) {
-          // layered rock parts along a bed, veined rock along its vein, agate across the blow
+          // layered rock parts along a bed, veined rock along its vein, agate across the blow;
+          // a slab already under six LEDs thick snaps across its beds instead
           const int32_t kind = (k2V + 2048) >> 12;
           crk[b] = 30;
-          cka[b] = kind == 2 ? (th + 16384 - ang[b]) & 65535 : ba[b];
+          cka[b] = kind == 2 ? (th + 16384 - ang[b]) & 65535 : kind == 1 && thin[b] < 1536 ? (ba[b] + 16384) & 65535 : ba[b];
           cko[b] = kind == 0 ? vo[b * 2] * 16 : rndInt(257) - 128;
         }
       }
