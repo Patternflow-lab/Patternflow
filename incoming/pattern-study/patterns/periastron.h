@@ -59,7 +59,7 @@ constexpr int32_t M1 = 4096;              // its O-star partner
 constexpr int32_t RMAX = 160 << 20;       // a star past this from the middle is brought back
 constexpr int64_t SEP0 = 12 << 8;         // the separation at which a pair forms two grains a step, Q8
 constexpr int NQ = 2048;
-constexpr int32_t FLOOR = 40;
+constexpr int32_t FLOOR = 64;
 constexpr int SQ = 144;
 
 float hierarchyK = 0.0f, windK = 2.0f, momentumK = 0.0f, tiltK = 0.06f;  // where the Lab opens them
@@ -149,7 +149,7 @@ void setup() {
   }
   {
     static const int16_t st[6][4] = {
-        {0, 90, 8, 2}, {50, 170, 30, 6}, {110, 240, 90, 18}, {170, 255, 165, 60}, {215, 255, 228, 170}, {255, 190, 210, 255},
+        {0, 255, 26, 6}, {50, 255, 48, 10}, {110, 255, 100, 22}, {170, 255, 165, 60}, {215, 255, 228, 170}, {255, 190, 210, 255},
     };
     for (int k = 0; k < 5; k++) {
       const int16_t* a = st[k];
@@ -162,7 +162,7 @@ void setup() {
       }
     }
   }
-  for (int32_t i = 0; i < 4096; i++) TONE[i] = (uint8_t)((i * 250) / (i + 260));
+  for (int32_t i = 0; i < 4096; i++) TONE[i] = (uint8_t)(i ? 22 + (i * 228) / (i + 300) : 0);
   for (int q = 0; q < SQ; q++) STAR[q] = (int16_t)((9600 * 4) / (4 + q) - 200);
   if (!gx) {
     gx = (int16_t*)PFMem::alloc(NG * sizeof(int16_t));

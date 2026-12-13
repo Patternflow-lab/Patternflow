@@ -77,15 +77,16 @@ for (let q = 0; q < NQ; q++) {
 }
 
 // one ramp of thermal light by warmth 0-255: deep red through gold to white for the dust, on to blue-white for the
-// stars
+// stars. Each stop is at full strength, and how bright an LED is comes from its light alone, so the coolest dust far
+// out is not dimmed twice
 const PR = new Uint8Array(256);
 const PG = new Uint8Array(256);
 const PB = new Uint8Array(256);
 {
   const st = [
-    [0, 90, 8, 2],
-    [50, 170, 30, 6],
-    [110, 240, 90, 18],
+    [0, 255, 26, 6],
+    [50, 255, 48, 10],
+    [110, 255, 100, 22],
     [170, 255, 165, 60],
     [215, 255, 228, 170],
     [255, 190, 210, 255],
@@ -102,11 +103,11 @@ const PB = new Uint8Array(256);
   }
 }
 
-// light to the LED: straight at first and bending over, a little short of white. The faintest light, below FLOOR,
-// is taken off first, so the sky between the arcs stays black
-const FLOOR = 40;
+// light to the LED: from 22, the dimmest the panel shows, bending over a little short of white. The faintest light,
+// below FLOOR, is taken off first, so the sky between the arcs stays black and every LED lit is one the panel shows
+const FLOOR = 64;
 const TONE = new Uint8Array(4096);
-for (let i = 0; i < 4096; i++) TONE[i] = Math.floor((i * 250) / (i + 260));
+for (let i = 0; i < 4096; i++) TONE[i] = i ? 22 + Math.floor((i * 228) / (i + 300)) : 0;
 
 // a star: a point far brighter than any dust round it, so its blue-white holds, with a glow by squared distance in
 // sixteenths of an LED squared out to 3 LEDs
