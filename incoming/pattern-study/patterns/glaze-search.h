@@ -58,6 +58,8 @@ static const int32_t BUDGET[9] = {3, 5, 8, 14, 24, 36, 52, 70, 90};
 static const int32_t ALPHA[9] = {38, 50, 64, 80, 100, 128, 160, 200, 256};
 static const int32_t TRIES[9] = {1, 2, 3, 5, 8, 12, 18, 26, 36};
 static const int32_t REACH[9] = {960, 880, 800, 720, 640, 560, 480, 420, 360};
+// and the fewest steps between two shapes: a painting of few shapes keeps each about 3 s
+static const int32_t PACE[9] = {29, 17, 10, 5, 1, 1, 1, 1, 1};
 
 static int16_t SIN[4097];  // Q15, 4096 steps a turn and one more
 static uint8_t GAU[512];
@@ -77,6 +79,7 @@ static uint8_t CA[H], CB[H], BA[H], BB[H];
 static int32_t cy0 = 0, cy1 = -1, by0 = 0, by1 = -1;
 static int32_t bestD = 0, bestR = 0, bestG = 0, bestB = 0;
 static int32_t tries = 0;
+static int32_t since = 0;
 static bool lay = false;
 static int32_t newest = -1, flash = 0;
 static int32_t VX[4], VY[4];
@@ -509,6 +512,7 @@ static void initWorld() {
   tail = 0;
   count = 0;
   tries = 0;
+  since = 0;
   bestD = 0;
   lay = false;
   newest = -1;
@@ -520,6 +524,8 @@ static void step() {
   const int32_t budget = lerp9(BUDGET, k2V);
   const int32_t a = lerp9(ALPHA, k3V);
   const int32_t ntries = lerp9(TRIES, k4V);
+  const int32_t pace = lerp9(PACE, k2V);
+  if (since < 1000) since++;
   // the hidden picture drifts, and now and then a blob of it goes and another comes somewhere else
   if (--jumpT <= 0) {
     jumpT = 450 + rndInt(450);
@@ -552,6 +558,7 @@ static void step() {
     flash = 8;
     lay = false;
     tries = 0;
+    since = 0;
     bestD = 0;
     repaint();
     return;
@@ -569,11 +576,11 @@ static void step() {
     if (throwShape()) weigh(a);
   }
   if (tries >= ntries) {
-    // a shape only goes on if it brings the painting nearer
-    if (bestD < 0)
-      lay = true;
-    else
+    // a shape only goes on if it brings the painting nearer, and not before its time
+    if (bestD >= 0)
       tries = 0;
+    else if (since >= pace)
+      lay = true;
   }
 }
 

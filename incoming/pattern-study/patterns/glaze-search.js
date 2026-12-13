@@ -89,6 +89,8 @@ const ALPHA = [38, 50, 64, 80, 100, 128, 160, 200, 256];
 const TRIES = [1, 2, 3, 5, 8, 12, 18, 26, 36];
 // and the most a throw adds to its 3 LEDs, 16ths of an LED: a painting of few shapes throws them larger
 const REACH = [960, 880, 800, 720, 640, 560, 480, 420, 360];
+// and the fewest steps between two shapes: a painting of few shapes keeps each about 3 s
+const PACE = [29, 17, 10, 5, 1, 1, 1, 1, 1];
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296) >>> 0;
 function next(st) {
@@ -156,6 +158,7 @@ function newState() {
     bestG: 0,
     bestB: 0,
     tries: 0, // throws made for this shape
+    since: 0, // steps since the last shape was laid
     lay: false, // the best throw waits to be laid
     newest: -1,
     flash: 0,
@@ -504,6 +507,7 @@ function init(st) {
   st.tail = 0;
   st.count = 0;
   st.tries = 0;
+  st.since = 0;
   st.bestD = 0;
   st.lay = false;
   st.newest = -1;
@@ -515,6 +519,8 @@ function step(st) {
   const budget = lerp9(BUDGET, st.k2);
   const a = lerp9(ALPHA, st.k3);
   const tries = lerp9(TRIES, st.k4);
+  const pace = lerp9(PACE, st.k2);
+  if (st.since < 1000) st.since++;
   // the hidden picture drifts, and now and then a blob of it goes and another comes somewhere else
   if (--st.jump <= 0) {
     st.jump = 450 + rndInt(st, 450);
@@ -547,6 +553,7 @@ function step(st) {
     st.flash = 8;
     st.lay = false;
     st.tries = 0;
+    st.since = 0;
     st.bestD = 0;
     repaint(st);
     return;
@@ -564,9 +571,9 @@ function step(st) {
     if (throwShape(st)) weigh(st, a);
   }
   if (st.tries >= tries) {
-    // a shape only goes on if it brings the painting nearer
-    if (st.bestD < 0) st.lay = true;
-    else st.tries = 0;
+    // a shape only goes on if it brings the painting nearer, and not before its time
+    if (st.bestD >= 0) st.tries = 0;
+    else if (st.since >= pace) st.lay = true;
   }
 }
 
