@@ -224,8 +224,8 @@ function setReach(st) {
     const q = Math.floor(((R2 - d) * 4096) / R2);
     P[d] = (q * q) >> 12;
   }
-  // the eye sees only the bright middle of that light: the square of it
-  for (let d = 0; d < NPROF; d++) st.pv[d] = (P[d] * P[d]) >> 12;
+  // the eye sees only the bright middle of that light: the cube of it
+  for (let d = 0; d < NPROF; d++) { const q = (P[d] * P[d]) >> 12; st.pv[d] = (q * P[d]) >> 12; }
   for (let i = 0; i < NLMAX; i++) couple(st, i);
 }
 

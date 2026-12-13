@@ -230,8 +230,11 @@ static void setReach() {
     const int32_t q = ((R2 - d) * 4096) / R2;
     prof[d] = (uint16_t)((q * q) >> 12);
   }
-  // the eye sees only the bright middle of that light: the square of it
-  for (int32_t d = 0; d < NPROF; d++) pv[d] = (uint16_t)(((int32_t)prof[d] * prof[d]) >> 12);
+  // the eye sees only the bright middle of that light: the cube of it
+  for (int32_t d = 0; d < NPROF; d++) {
+    const int32_t q = ((int32_t)prof[d] * prof[d]) >> 12;
+    pv[d] = (uint16_t)((q * prof[d]) >> 12);
+  }
   for (int i = 0; i < NLMAX; i++) couple(i);
 }
 
