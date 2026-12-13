@@ -67,7 +67,7 @@ static int32_t SLT[M];
 static uint8_t SLK[M];
 static int32_t slipAcc = 0;
 static int32_t RK[NS * 3];
-static int32_t HA[7], HB[7];
+static int32_t HA[7], HB[7], LT[4];
 // drawing
 static int32_t VX[NV * NS], VY[NV * NS], OY0[NS], OY1[NS], OCX[NS], OCY[NS];
 static int32_t XS[16], XT[16], COV[W], ORD[NS], RR[W], RG[W], RB[W];
@@ -99,6 +99,21 @@ static inline int32_t absI(int32_t v) { return v < 0 ? -v : v; }
 static inline int32_t minI(int32_t a, int32_t b) { return a < b ? a : b; }
 // division rounded down for a divisor above 0, as Math.floor gives it
 static inline int32_t fdiv(int32_t a, int32_t b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
+
+// where a shape at x, y of these sizes, turn and wobble may stand so it stays wholly inside its frame
+static int32_t kx = 0, ky = 0, fhV = 24, uV = 24;
+static void inside(int32_t x, int32_t y, int32_t rx, int32_t ry, int32_t rot, int32_t wob) {
+  const int32_t c = absI(cosA(rot));
+  const int32_t sn = absI(sinA(rot));
+  const int32_t g = 4096 + (wob > 4096 ? 4096 : wob);
+  const int32_t ex = (((rx * c + ry * sn) >> 15) * g) >> 12;
+  const int32_t ey = (((rx * sn + ry * c) >> 15) * g) >> 12;
+  const int32_t ew = (ex * uV) >> 6;
+  const int32_t eh = (ey * uV) / fhV;
+  kx = ew >= 2048 ? 2048 : clampI(x, ew, 4096 - ew);
+  ky = eh >= 2048 ? 0 : clampI(y, eh - 2048, 2048 - eh);
+}
+static inline int32_t wobble(int s) { return absI(A[s * 4]) + absI(A[s * 4 + 1]) + absI(A[s * 4 + 2]) + absI(A[s * 4 + 3]); }
 
 void setup() {
   {
@@ -195,8 +210,9 @@ static void moveOriginal() {
   for (int i = 0; i < NS; i++) {
     Q1[i] = (Q1[i] + R1[i]) & 0xffffff;
     Q2[i] = (Q2[i] + R2[i]) & 0xffffff;
-    X[i] = BX[i] + ((sinP(Q1[i]) * AX[i]) >> 15);
-    Y[i] = BY[i] + ((sinP(Q2[i]) * AY[i]) >> 15);
+    inside(BX[i] + ((sinP(Q1[i]) * AX[i]) >> 15), BY[i] + ((sinP(Q2[i]) * AY[i]) >> 15), RX[i], RY[i], ROT[i], wobble(i));
+    X[i] = kx;
+    Y[i] = ky;
     for (int k = 0; k < 4; k++) P[i * 4 + k] = (P[i * 4 + k] + PR[i * 4 + k]) & 4095;
     if (leaving[i]) {
       PRES[i] -= 96;
@@ -302,7 +318,7 @@ static void copyFrame(int g) {
     int32_t at[7];
     for (int k = 0; k < 7; k++) at[k] = HA[k] + (((HB[k] - HA[k]) * hf) >> 12);
     int32_t tX = X[s] + (((at[0] - X[s]) * pull) >> 12) + ((EX[d] * errS) >> 12);
-    const int32_t tY = Y[s] + (((at[1] - Y[s]) * pull) >> 12) + ((EY[d] * errS) >> 12);
+    int32_t tY = Y[s] + (((at[1] - Y[s]) * pull) >> 12) + ((EY[d] * errS) >> 12);
     const int32_t eR = 4096 + ((ER[d] * errS) >> 12);
     const int32_t tRX = ((RX[s] + (((at[2] - RX[s]) * pull) >> 12)) * eR) >> 12;
     const int32_t tRY = ((RY[s] + (((at[3] - RY[s]) * pull) >> 12)) * eR) >> 12;
@@ -324,6 +340,17 @@ static void copyFrame(int g) {
       else if (k == 1) tH += 1365;
       else tX = 4096 - tX;
     }
+    // higher lobes are lost faster; the spiky habit swells them
+    int32_t wob = 0;
+    for (int k = 0; k < 4; k++) {
+      const int32_t a = A[s * 4 + k];
+      const int32_t pk = minI(4096, (pull * (k + 2)) / 3);
+      LT[k] = clampI(a + (((((a * wsc) >> 12) - a) * pk) >> 12) + (k < 2 ? ((EA[d] * errS) >> 12) : 0), -1200, 1200);
+      wob += absI(LT[k]);
+    }
+    inside(tX, tY, tRX, tRY, tR & 4095, wob);
+    tX = kx;
+    tY = ky;
     X[d] += ((tX - X[d]) * RATE) >> 12;
     Y[d] += ((tY - Y[d]) * RATE) >> 12;
     RX[d] += ((clampI(tRX, 300, 4200) - RX[d]) * RATE) >> 12;
@@ -334,10 +361,7 @@ static void copyFrame(int g) {
     PRES[d] += ((tP - PRES[d]) * RATE) >> 12;
     SANG[d] = (SANG[d] + ((wrapA(SANG[s] - SANG[d]) * RATE) >> 12)) & 4095;
     for (int k = 0; k < 4; k++) {
-      const int32_t a = A[s * 4 + k];
-      const int32_t pk = minI(4096, (pull * (k + 2)) / 3);
-      const int32_t ta = clampI(a + (((((a * wsc) >> 12) - a) * pk) >> 12) + (k < 2 ? ((EA[d] * errS) >> 12) : 0), -1200, 1200);
-      A[d * 4 + k] += ((ta - A[d * 4 + k]) * RATE) >> 12;
+      A[d * 4 + k] += ((LT[k] - A[d * 4 + k]) * RATE) >> 12;
       P[d * 4 + k] = (P[d * 4 + k] + ((wrapA(P[s * 4 + k] - P[d * 4 + k]) * RATE) >> 12)) & 4095;
     }
   }
@@ -431,6 +455,8 @@ static void step() {
 static void readKnobs() {
   k1V = clampI(PFMath::ifloor(habitK * 4096.0f), 0, 12288);
   G = 3 + clampI(PFMath::ifloor(genK + 0.5f), 0, 5);
+  fhV = (H - GAP * (G - 1)) / G;
+  uV = fhV < UCAP ? fhV : UCAP;
   careV = clampI(PFMath::ifloor((careK + 1.0f) * 2048.0f), 0, 4096);
   slipV = clampI(PFMath::ifloor((slipK + 1.0f) * 2048.0f), 0, 4096);
 }

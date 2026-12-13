@@ -90,6 +90,20 @@ function next(st) {
 const rndInt = (st, n) => ((next(st) >>> 16) * n) >>> 16;
 const rndR = (st, a, b) => a + rndInt(st, b - a + 1);
 
+// where a shape at x, y of these sizes, turn and wobble may stand so it stays wholly inside its frame; into st.kx, st.ky
+function inside(st, x, y, rx, ry, rot, wob) {
+  const c = Math.abs(cosA(rot));
+  const sn = Math.abs(sinA(rot));
+  const g = 4096 + (wob > 4096 ? 4096 : wob);
+  const ex = (((rx * c + ry * sn) >> 15) * g) >> 12;
+  const ey = (((rx * sn + ry * c) >> 15) * g) >> 12;
+  const ew = (ex * st.u) >> 6;
+  const eh = Math.floor((ey * st.u) / st.fh);
+  st.kx = ew >= 2048 ? 2048 : clamp(x, ew, 4096 - ew);
+  st.ky = eh >= 2048 ? 0 : clamp(y, eh - 2048, 2048 - eh);
+}
+const wobble = (st, s) => Math.abs(st.A[s * 4]) + Math.abs(st.A[s * 4 + 1]) + Math.abs(st.A[s * 4 + 2]) + Math.abs(st.A[s * 4 + 3]);
+
 function newState() {
   const M = GMAX * NS;
   return {
@@ -154,8 +168,12 @@ function newState() {
     RR: new Int32Array(W),
     RG: new Int32Array(W),
     RB: new Int32Array(W),
+    kx: 0,
+    ky: 0,
     k1: 0,
     G: 5,
+    fh: 24,
+    u: 24,
     care: 2048,
     slip: 2170,
   };
@@ -219,8 +237,9 @@ function moveOriginal(st) {
   for (let i = 0; i < NS; i++) {
     st.Q1[i] = (st.Q1[i] + st.R1[i]) & 0xffffff;
     st.Q2[i] = (st.Q2[i] + st.R2[i]) & 0xffffff;
-    st.X[i] = st.BX[i] + ((sinP(st.Q1[i]) * st.AX[i]) >> 15);
-    st.Y[i] = st.BY[i] + ((sinP(st.Q2[i]) * st.AY[i]) >> 15);
+    inside(st, st.BX[i] + ((sinP(st.Q1[i]) * st.AX[i]) >> 15), st.BY[i] + ((sinP(st.Q2[i]) * st.AY[i]) >> 15), st.RX[i], st.RY[i], st.ROT[i], wobble(st, i));
+    st.X[i] = st.kx;
+    st.Y[i] = st.ky;
     for (let k = 0; k < 4; k++) st.P[i * 4 + k] = (st.P[i * 4 + k] + st.PR[i * 4 + k]) & 4095;
     if (st.leaving[i]) {
       st.PRES[i] -= 96;
@@ -315,6 +334,7 @@ function habit(st, h, i, s, out) {
 
 const HA = new Int32Array(7);
 const HB = new Int32Array(7);
+const LT = new Int32Array(4);
 
 function copyFrame(st, g) {
   const src = (g - 1) * NS;
@@ -332,7 +352,7 @@ function copyFrame(st, g) {
     habit(st, h1, i, s, HB);
     const att = (k) => HA[k] + (((HB[k] - HA[k]) * hf) >> 12);
     let tX = st.X[s] + (((att(0) - st.X[s]) * pull) >> 12) + ((st.EX[d] * errS) >> 12);
-    const tY = st.Y[s] + (((att(1) - st.Y[s]) * pull) >> 12) + ((st.EY[d] * errS) >> 12);
+    let tY = st.Y[s] + (((att(1) - st.Y[s]) * pull) >> 12) + ((st.EY[d] * errS) >> 12);
     // a hand draws a shape a few hundredths too big or too small
     const eR = 4096 + ((st.ER[d] * errS) >> 12);
     const tRX = ((st.RX[s] + (((att(2) - st.RX[s]) * pull) >> 12)) * eR) >> 12;
@@ -357,6 +377,17 @@ function copyFrame(st, g) {
       else if (k === 1) tH += 1365;
       else tX = 4096 - tX;
     }
+    // higher lobes are lost faster; the spiky habit swells them
+    let wob = 0;
+    for (let k = 0; k < 4; k++) {
+      const a = st.A[s * 4 + k];
+      const pk = Math.min(4096, Math.floor((pull * (k + 2)) / 3));
+      LT[k] = clamp(a + (((((a * wsc) >> 12) - a) * pk) >> 12) + (k < 2 ? (st.EA[d] * errS) >> 12 : 0), -1200, 1200);
+      wob += Math.abs(LT[k]);
+    }
+    inside(st, tX, tY, tRX, tRY, tR & 4095, wob);
+    tX = st.kx;
+    tY = st.ky;
     st.X[d] += ((tX - st.X[d]) * RATE) >> 12;
     st.Y[d] += ((tY - st.Y[d]) * RATE) >> 12;
     st.RX[d] += ((clamp(tRX, 300, 4200) - st.RX[d]) * RATE) >> 12;
@@ -367,11 +398,7 @@ function copyFrame(st, g) {
     st.PRES[d] += ((tP - st.PRES[d]) * RATE) >> 12;
     st.SANG[d] = (st.SANG[d] + ((wrap(st.SANG[s] - st.SANG[d]) * RATE) >> 12)) & 4095;
     for (let k = 0; k < 4; k++) {
-      const a = st.A[s * 4 + k];
-      // higher lobes are lost faster; the spiky habit swells them
-      const pk = Math.min(4096, Math.floor((pull * (k + 2)) / 3));
-      const ta = clamp(a + (((((a * wsc) >> 12) - a) * pk) >> 12) + (k < 2 ? (st.EA[d] * errS) >> 12 : 0), -1200, 1200);
-      st.A[d * 4 + k] += ((ta - st.A[d * 4 + k]) * RATE) >> 12;
+      st.A[d * 4 + k] += ((LT[k] - st.A[d * 4 + k]) * RATE) >> 12;
       st.P[d * 4 + k] = (st.P[d * 4 + k] + ((wrap(st.P[s * 4 + k] - st.P[d * 4 + k]) * RATE) >> 12)) & 4095;
     }
   }
@@ -455,6 +482,8 @@ function step(st) {
 function readKnobs(st, kv) {
   st.k1 = clamp(Math.floor(kv[0] * 4096), 0, 12288);
   st.G = 3 + clamp(Math.floor(kv[1] + 0.5), 0, 5);
+  st.fh = Math.floor((H - GAP * (st.G - 1)) / st.G);
+  st.u = st.fh < UCAP ? st.fh : UCAP;
   st.care = clamp(Math.floor((kv[2] + 1) * 2048), 0, 4096);
   st.slip = clamp(Math.floor((kv[3] + 1) * 2048), 0, 4096);
 }
