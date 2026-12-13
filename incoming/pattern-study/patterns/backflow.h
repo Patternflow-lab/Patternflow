@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Backflow
 // Author:  patternflow-lab
-// Lineage: original, pattern round 452; the twin-exhaust jets of Roger Blandford and Martin Rees (1974) and the cocoon of Peter Scheuer (1974), the edge-brightened and edge-darkened classes of Bernard Fanaroff and Julia Riley (1974), synchrotron ageing that leaves the oldest plasma nearest the core (Kardashev 1962, Jaffe and Perola 1973), the VLA picture of Cygnus A by Richard Perley, John Dreher and John Cowan (1984), and the double-double radio galaxies of Arno Schoenmakers and colleagues (2000), all from memory
+// Lineage: original, pattern round 452; the twin-exhaust jets of Roger Blandford and Martin Rees (1974) and the cocoon of Peter Scheuer (1974), the edge-darkened and edge-brightened classes of Bernard Fanaroff and Julia Riley (1974), synchrotron ageing that leaves the oldest plasma nearest the core (Kardashev 1962, Jaffe and Perola 1973), the VLA picture of Cygnus A by Richard Perley, John Dreher and John Cowan (1984), the double-double radio galaxies of Arno Schoenmakers and colleagues (2000), the X-shaped radio galaxies David Merritt and Ron Ekers (2002) read as a spin flip after a merger, and the buoyant bubbles of Eugene Churazov and colleagues (2001), all from memory
 // Twin:    incoming/pattern-study/patterns/backflow.js (the JavaScript is the source of truth)
 //
 // The device's copy of Backflow, in the form Pattern Lab's C++ export
@@ -11,13 +11,14 @@
 //
 // Cost. Everything is integers, so this copy and the JavaScript draw the same
 // LEDs. A step turns the jet axis on its cone from the sine table, launches
-// one knot into each jet, and moves every particle: a knot by its velocity,
-// with one squared distance to see whether it has reached its hotspot; a blob
-// of lobe plasma by its velocity times 63/64, plus a turbulent kick cut from
-// one random word and the wind. A frame projects every particle with two
-// multiplies for the tilt: a knot is added into three 16-bit light buffers
-// shared by the four LEDs round it, with its Doppler boost from a table; a
-// blob is added the same way into a half-size grid of 32 by 64 cells, its
+// one knot into one jet and then the other, and moves every particle: a knot
+// by its velocity, with one squared distance to see whether it has reached its
+// hotspot; a blob of lobe plasma by its velocity times 63/64, plus a turbulent
+// kick cut from one random word and a rise away from the middle. A frame
+// projects every particle with two multiplies for the tilt: a knot is drawn as
+// a streak of four points back along its step into three 16-bit light buffers,
+// each shared by the four LEDs round it, with its Doppler boost from a table;
+// a blob is added the same way into a half-size grid of 32 by 64 cells, its
 // colour and brightness read from a table by its age. The grid is then spread
 // back over the LEDs, nine sixteenths from its own cell and the rest from its
 // neighbours, the hotspots and the core are round glows read from tables
@@ -37,7 +38,7 @@
 
 namespace Backflow {
 const char* NAME = "Backflow";
-const char* const KNOB_LABELS[4] = {"Power", "Tilt", "Precession", "Duty"};
+const char* const KNOB_LABELS[4] = {"Power", "Tilt", "Precession", "Restart"};
 constexpr bool ABSOLUTE_READY = true;
 
 constexpr int FRAME_W = 64;
@@ -49,17 +50,17 @@ constexpr int HW = W >> 1;
 constexpr int HH = H >> 1;
 constexpr int N = 2400;          // knots of jet and blobs of lobe plasma
 constexpr int32_t TICK = 33333;  // microseconds a step
-constexpr int WARM = 1200;       // steps run before the first frame: 40 s
+constexpr int WARM = 1800;       // steps run before the first frame: at most 60 s, at least 30 (update)
 constexpr int32_t PH = 1048576;  // a phase turn
 constexpr int32_t CX = 32 << 8;  // the core, in 256ths of an LED
 constexpr int32_t CY = 64 << 8;
 // positions and velocities are in 4096ths of an LED, and velocities per step
-constexpr int32_t AMAX = 1050;  // steps a blob of plasma lives: 35 s
+constexpr int32_t AMAX = 1800;  // steps a blob of plasma lives: 60 s
 constexpr uint8_t FREE = 0;
 constexpr uint8_t KNOT = 1;  // 1 and 2: a knot in the northern or the southern jet
 constexpr uint8_t PLASMA = 3;
 
-float powerK = 0.0f, tiltK = 2.0f, precessionK = 0.0f, dutyK = 0.06f;  // where the Lab opens them
+float powerK = 0.0f, tiltK = 2.0f, precessionK = 0.0f, restartK = 0.06f;  // where the Lab opens them
 
 static int16_t SIN[4096];
 static int16_t COLR[64], COLG[64], COLB[64], AGEW[64];
@@ -84,10 +85,10 @@ static uint32_t* HR = nullptr;  // the lobes on the half-size grid
 static uint32_t* HG = nullptr;
 static uint32_t* HB = nullptr;
 
-static uint32_t seed = 1;
-static int32_t axV = 0, ayV = 16384, azV = 0, prc = 0, dxV = 0, dzV = 0;
+static uint32_t seed = 1, es = 1;
+static int32_t axV = 0, ayV = 16384, azV = 0, prc = 0, th = 0, tp = 0, iz = 0, dxV = 0, dzV = 0;
 static int32_t lh[2] = {1536, 1536}, hb[2] = {0, 0}, hx[2] = {0, 0}, hy[2] = {0, 0}, hz[2] = {0, 0};
-static int32_t onV = 1, timer = 600, kb = 256, shock = 0, wph = 0, flick = 0, cursor = 0;
+static int32_t gen = 1, reach = 1536, fr = 4096, ep = 4096, asV = 0, onV = 1, timer = 0, alt = 0, kb = 256, shock = 0, wph = 0, flick = 0, cursor = 0;
 static int32_t k1V = 0, k2V = 8192, k3V = 0, k4V = 245;
 static int32_t tacc = 0;
 static bool inited = false;
@@ -101,9 +102,19 @@ static inline uint32_t nextR() {
   seed = s;
   return s;
 }
-static inline int32_t rndInt(int32_t n) { return (int32_t)(((nextR() >> 16) * (uint32_t)n) >> 16); }
+// the sky's own stream for the bursts, the axis and the core's flicker, so turning a knob does not reshuffle them
+static inline uint32_t nextE() {
+  uint32_t s = es;
+  s ^= s << 13;
+  s ^= s >> 17;
+  s ^= s << 5;
+  es = s;
+  return s;
+}
+static inline int32_t rndInt(int32_t n) { return (int32_t)(((nextE() >> 16) * (uint32_t)n) >> 16); }
 static inline int32_t imin(int32_t a, int32_t b) { return a < b ? a : b; }
 static inline int32_t imax(int32_t a, int32_t b) { return a > b ? a : b; }
+static inline int32_t iabs(int32_t a) { return a < 0 ? -a : a; }
 static int32_t clampI(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
 static inline int32_t sinP(int32_t p) { return SIN[(p >> 8) & 4095]; }
 static inline int32_t cosP(int32_t p) { return SIN[((p >> 8) + 1024) & 4095]; }
@@ -125,9 +136,9 @@ void setup() {
     for (int j = 1; j < 2048; j++) SIN[2048 + j] = (int16_t)(-SIN[j]);
   }
   {
-    // the plasma's colour and brightness by age, in 64 steps of 16 ticks
+    // the plasma's colour and brightness by age, in 64 steps of 28 ticks: 9% dimmer a step for eight, then 1%
     static const int16_t stops[7][4] = {
-        {0, 170, 205, 255}, {3, 235, 240, 255}, {9, 255, 228, 170}, {18, 255, 170, 90}, {30, 240, 105, 50}, {45, 190, 60, 40}, {63, 130, 35, 30},
+        {0, 170, 205, 255}, {2, 235, 240, 255}, {6, 255, 228, 170}, {14, 255, 170, 90}, {26, 240, 105, 50}, {42, 190, 60, 40}, {63, 130, 35, 30},
     };
     int32_t w = 256 << 8;
     for (int32_t k = 0; k < 64; k++) {
@@ -140,7 +151,7 @@ void setup() {
       COLG[k] = (int16_t)(a[2] + (((b[2] - a[2]) * t) >> 8));
       COLB[k] = (int16_t)(a[3] + (((b[3] - a[3]) * t) >> 8));
       AGEW[k] = (int16_t)(w >> 8);
-      w = (w * 246) >> 8;
+      w = (w * (k < 8 ? 232 : 253)) >> 8;
     }
   }
   // Doppler boost of jet light moving at 0.6 c, (1 / (1 - 0.6 cos))^3 in 256ths
@@ -179,15 +190,23 @@ static void readKnobs() {
   k1V = clampI(PFMath::ifloor(powerK * 4096.0f), -4096, 4096);
   k2V = clampI(PFMath::ifloor(tiltK * 4096.0f), 0, 16384);
   k3V = clampI(PFMath::ifloor(precessionK * 4096.0f), -4096, 4096);
-  k4V = clampI(PFMath::ifloor(dutyK * 4096.0f), 0, 4096);
+  k4V = clampI(PFMath::ifloor(restartK * 4096.0f), 0, 4096);
 }
 
 static void initWorld() {
   seed = rnd32() | 1u;
+  es = rnd32() | 1u;
   for (int i = 0; i < N; i++) pt[i] = FREE;
+  // the rest as the JavaScript's newState() leaves it
+  axV = 0, ayV = 16384, azV = 0, dxV = 0, dzV = 0;
+  for (int s = 0; s < 2; s++) lh[s] = 1536, hb[s] = 0, hx[s] = 0, hy[s] = 0, hz[s] = 0;
+  iz = 0, gen = 1, reach = 1536, fr = 4096, onV = 1, timer = 0, alt = 0, kb = 256, shock = 0, flick = 0, cursor = 0, tacc = 0;
   prc = rndInt(1024) << 10;
   wph = rndInt(1024) << 10;
-  timer = ((300 + rndInt(600)) * (4096 - ((k4V * 3277) >> 12))) >> 12;
+  th = rndInt(233017) - 116508;
+  tp = th;
+  asV = rndInt(2867) - 1433;
+  ep = 2458 + rndInt(3277);
 }
 
 // a free slot near the cursor, or the one at the cursor
@@ -202,80 +221,113 @@ static int32_t allocP() {
   return i;
 }
 
+// a new burst: the hotspots start again a few LEDs out, and the black hole's spin has flipped, so the new jets
+// mostly leave at another angle, and one jet runs into thicker gas than the other
+static void restart() {
+  onV = 1;
+  timer = 0;
+  lh[0] = 1536;
+  lh[1] = 1536;
+  hx[0] = hy[0] = hz[0] = 0;
+  hx[1] = hy[1] = hz[1] = 0;
+  // one burst in four keeps the old axis and stops halfway, a new pair of lobes inside the old one; the others
+  // leave at least 25 degrees from it and 15 from the one before, within 60 degrees of upright and leaning up to 30
+  // toward you or away, and run most of the way
+  const int32_t old = th;
+  if (rndInt(4) == 0) {
+    th = clampI(th + rndInt(29127) - 14563, -174763, 174763);
+    fr = 1843 + rndInt(820);
+  } else {
+    fr = 3277 + rndInt(820);
+    int32_t nt = rndInt(349526) - 174763;
+    for (int k = 0; k < 6 && (iabs(nt - th) < 72818 || iabs(nt - tp) < 43691); k++) nt = rndInt(349526) - 174763;
+    th = nt;
+    iz = rndInt(174763) - 87381;
+  }
+  tp = old;
+  asV = rndInt(2867) - 1433;
+  ep = 2458 + rndInt(3277);
+  gen++;
+}
+
 static void step() {
   const int32_t pw = (k1V + 4096) >> 1;  // 0 edge-darkened plumes .. 4096 fast thin jets
-  // the core switches off and on
-  timer--;
-  if (timer <= 0) {
-    if (onV) {
-      onV = 0;
-      timer = 120 + rndInt(240);
-    } else {
-      onV = 1;
-      timer = ((450 + rndInt(1350)) * (4096 - ((k4V * 3277) >> 12))) >> 12;
-      lh[0] = 1536;
-      lh[1] = 1536;
-      hx[0] = hy[0] = hz[0] = 0;
-      hx[1] = hy[1] = hz[1] = 0;
-    }
-  }
-  // the axis precesses round its cone, and its head wanders and now and then jumps
+  // the axis precesses round a cone about its sky angle, and its head wanders
   const int32_t u3 = (k3V + 4096) >> 1;
-  const int32_t cone = (((u3 * u3) >> 12) * 75731) >> 12;
+  const int32_t cone = (((u3 * u3) >> 12) * 116508) >> 12;
   prc = (prc + 874) & (PH - 1);
   dxV += rndInt(81) - 40 - (dxV >> 6);
   dzV += rndInt(81) - 40 - (dzV >> 6);
-  if (rndInt(600) == 0) {
-    dxV += rndInt(5001) - 2500;
-    dzV += rndInt(5001) - 2500;
-  }
-  dxV = clampI(dxV, -3000, 3000);
-  dzV = clampI(dzV, -3000, 3000);
+  dxV = clampI(dxV, -1500, 1500);
+  dzV = clampI(dzV, -1500, 1500);
+  const int32_t sb = sinP(th);
+  const int32_t cb = cosP(th);
   const int32_t sc = sinP(cone);
-  axV = ((sc * cosP(prc)) >> 14) + dxV;
-  ayV = cosP(cone);
-  azV = ((sc * sinP(prc)) >> 14) + dzV;
-  // the hotspots drill outward, slower the farther they are
-  const int32_t lmax = (28 + ((pw * 30) >> 12)) << 8;
-  const int32_t aq = 100 + ((pw * 200) >> 12);
+  const int32_t cc = cosP(cone);
+  const int32_t pc = (sc * cosP(prc)) >> 14;
+  const int32_t ci = cosP(iz);
+  axV = (((((sb * cc) >> 14) + ((cb * pc) >> 14)) * ci) >> 14) + dxV;
+  ayV = (((((cb * cc) >> 14) - ((sb * pc) >> 14)) * ci) >> 14);
+  azV = ((sinP(iz) * cc) >> 14) + ((sc * sinP(prc)) >> 14) + dzV;
+  // the hotspots drill outward, slower the farther they are, and stop 27 LEDs to the side or 60 up and down;
+  // each burst stops short of that by chance, and Restart cuts it shorter
+  int32_t lmax = (28 + ((pw * 30) >> 12)) << 8;
+  const int32_t axa = axV < 0 ? -axV : axV;
+  const int32_t aya = ayV < 0 ? -ayV : ayV;
+  if (axa > 0) lmax = imin(lmax, 113246208 / axa);
+  if (aya > 0) lmax = imin(lmax, 251658240 / aya);
+  reach = ((lmax - ((lmax * ((k4V * 2458) >> 12)) >> 12)) * fr) >> 12;
+  const int32_t c256 = ((307 + ((pw * 410) >> 12)) * ep) >> 12;
   if (onV) {
     for (int s = 0; s < 2; s++) {
-      lh[s] += (aq * (256 + ((k4V * 768) >> 12))) / ((lh[s] >> 8) + 4);
+      const int32_t fs = s == 0 ? 4096 + asV : 4096 - asV;
+      lh[s] += (((c256 * fs) >> 12) << 8) / (lh[s] + 1024);
       if (lh[s] > lmax) lh[s] = lmax;
     }
+    // once a hotspot gets there the core runs a few seconds more, then goes quiet
+    if (timer == 0 && (lh[0] >= reach || lh[1] >= reach)) timer = 1 + (((30 + rndInt(240)) * (4096 - ((k4V * 3277) >> 12))) >> 12);
+    if (timer > 0) {
+      timer--;
+      if (timer == 0) {
+        onV = 0;
+        timer = ((30 + rndInt(210)) * (4096 - ((k4V * 2048) >> 12))) >> 12;
+      }
+    }
+  } else {
+    timer--;
+    if (timer <= 0) restart();
   }
   // the knots' brightness walks, and now and then an internal shock sends out a bright knot
   kb += rndInt(21) - 10 + ((256 - kb) >> 5);
   if (shock > 0)
     shock--;
   else if (rndInt(50) == 0)
-    shock = 3;
-  wph = (wph + 157) & (PH - 1);
+    shock = 5;
+  wph = (wph + rndInt(6001) - 3000) & (PH - 1);
   flick += rndInt(41) - 20 - (flick >> 4);
-  // a knot each step into each jet
+  // a knot each step, into one jet and then the other
   const int32_t vj = 4096 + ((pw * 4096) >> 12) + 2048;
   if (onV) {
-    const int32_t kw = (kb * (shock > 0 ? 3 : 1) * 150) >> 8;
-    for (int s = 0; s < 2; s++) {
-      const int32_t sg = s == 0 ? 1 : -1;
-      const int32_t i = allocP();
-      pt[i] = (uint8_t)(KNOT + s);
-      px[i] = sg * ((axV * 8192) >> 14);
-      py[i] = sg * ((ayV * 8192) >> 14);
-      pz[i] = sg * ((azV * 8192) >> 14);
-      vx[i] = sg * ((axV * vj) >> 14);
-      vy[i] = sg * ((ayV * vj) >> 14);
-      vz[i] = sg * ((azV * vj) >> 14);
-      pa[i] = 0;
-      pb[i] = (int16_t)kw;
-    }
+    const int s = alt;
+    alt ^= 1;
+    const int32_t sg = s == 0 ? 1 : -1;
+    const int32_t i = allocP();
+    pt[i] = (uint8_t)(KNOT + s);
+    px[i] = sg * ((axV * 8192) >> 14);
+    py[i] = sg * ((ayV * 8192) >> 14);
+    pz[i] = sg * ((azV * 8192) >> 14);
+    vx[i] = sg * ((axV * vj) >> 14);
+    vy[i] = sg * ((ayV * vj) >> 14);
+    vz[i] = sg * ((azV * vj) >> 14);
+    pa[i] = 0;
+    pb[i] = (int16_t)((kb * (shock > 0 ? 3 : 1) * 300) >> 8);
   }
-  const int32_t drag = ((((4096 - pw) * (4096 - pw)) >> 12) * 200) >> 12;  // knots lose this many 4096ths a step
+  const int32_t drag = ((((4096 - pw) * (4096 - pw)) >> 12) * 600) >> 12;  // knots lose this many 4096ths a step
   const int32_t lat = ((4096 - pw) * 10) >> 12;
-  const int32_t vb = 1024 + ((pw * 1024) >> 12);  // the backflow, 4096ths of an LED a step
-  const int32_t spr = 900 - ((pw * 400) >> 12);
-  const int32_t wx = (35 * cosP(wph)) >> 14;
-  const int32_t wz = (35 * sinP(wph)) >> 14;
+  const int32_t vb = 384 + ((pw * 384) >> 12);  // the backflow, 4096ths of an LED a step
+  const int32_t spr = 480 - ((pw * 160) >> 12);
+  const int32_t wx = (50 * cosP(wph)) >> 14;
+  const int32_t wz = (50 * sinP(wph)) >> 14;
   for (int s = 0; s < 2; s++) hb[s] -= hb[s] >> 4;
   for (int32_t i = 0; i < N; i++) {
     const uint8_t t = pt[i];
@@ -311,23 +363,26 @@ static void step() {
           hy[s] += (py[i] - hy[s]) >> 3;
           hz[s] += (pz[i] - hz[s]) >> 3;
         }
+        // at the hotspot the plasma turns and flows back; a knot that stalls on the way flares on outward as a plume
         const uint32_t r = nextR();
+        const int32_t va = r2 >= L * L ? -vb : vb >> 1;
+        const int32_t sp = r2 >= L * L ? spr : spr + (spr >> 1);
         pt[i] = PLASMA;
-        vx[i] = -sg * ((axV * vb) >> 14) + ((((int32_t)(r & 1023) - 512) * spr) >> 9);
-        vy[i] = -sg * ((ayV * vb) >> 14) + ((((int32_t)((r >> 10) & 1023) - 512) * spr) >> 9);
-        vz[i] = -sg * ((azV * vb) >> 14) + ((((int32_t)((r >> 20) & 1023) - 512) * spr) >> 9);
+        vx[i] = sg * ((axV * va) >> 14) + ((((int32_t)(r & 1023) - 512) * sp) >> 9);
+        vy[i] = sg * ((ayV * va) >> 14) + ((((int32_t)((r >> 10) & 1023) - 512) * sp) >> 9);
+        vz[i] = sg * ((azV * va) >> 14) + ((((int32_t)((r >> 20) & 1023) - 512) * sp) >> 9);
         pa[i] = 0;
-        pb[i] = (int16_t)(120 + (pb[i] >> 1));
+        pb[i] = (int16_t)(80 + (pb[i] >> 1));
         continue;
       }
       if (x8 > 12288 || x8 < -12288 || y8 > 23040 || y8 < -23040) pt[i] = FREE;
       continue;
     }
-    // plasma: drag, a little turbulence, a sideways swelling, and the wind
+    // plasma: drag, a little turbulence, the wind, and a buoyant rise away from the galaxy, faster the farther out
     const uint32_t r = nextR();
-    vx[i] = (vx[i] * 63) / 64 + (((int32_t)(r & 1023) - 496) >> 5) + px[i] / 65536;
-    vy[i] = (vy[i] * 63) / 64 + (((int32_t)((r >> 10) & 1023) - 496) >> 5);
-    vz[i] = (vz[i] * 63) / 64 + (((int32_t)((r >> 20) & 1023) - 496) >> 5) + pz[i] / 65536;
+    vx[i] = (vx[i] * 63) / 64 + (((int32_t)(r & 1023) - 496) >> 6) + px[i] / 65536;
+    vy[i] = (vy[i] * 63) / 64 + (((int32_t)((r >> 10) & 1023) - 496) >> 6) + py[i] / 65536;
+    vz[i] = (vz[i] * 63) / 64 + (((int32_t)((r >> 20) & 1023) - 496) >> 6) + pz[i] / 65536;
     px[i] += vx[i] + wx;
     py[i] += vy[i];
     pz[i] += vz[i] + wz;
@@ -342,7 +397,7 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 0, &powerK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 1, &tiltK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &precessionK, -1.0f, 1.0f, 2.0f / 48.0f);
-  PFParams::apply(input, 3, &dutyK, 0.0f, 1.0f, 1.0f / 48.0f);
+  PFParams::apply(input, 3, &restartK, 0.0f, 1.0f, 1.0f / 48.0f);
   if (!pt || !px || !py || !pz || !vx || !vy || !vz || !pa || !pb || !LR || !LG || !LB || !HR || !HG || !HB) return;
   readKnobs();
   int32_t us = (int32_t)(dt * 1000000.0f + 0.5f);
@@ -350,7 +405,11 @@ void update(float dt, const InputFrame& input) {
   if (!inited) {
     inited = true;
     initWorld();
-    for (int k = 0; k < WARM; k++) step();
+    // run the sky until the second burst's hotspots are most of the way out, so it opens on an old pair and a new one
+    for (int k = 0; k < WARM; k++) {
+      step();
+      if (k >= 900 && gen >= 2 && onV && lh[0] * 10 >= reach * 7) break;
+    }
   }
   tacc += us;
   while (tacc >= TICK) {
@@ -516,11 +575,17 @@ void draw() {
     const int32_t sx = CX + x8;
     const int32_t sy = CY - ((y8 * c - z8 * s) >> 14);
     if (t != PLASMA) {
-      const int32_t w = (((pb[i] * (t == KNOT ? bn : bs)) >> 8) * kf) >> 8;
-      splat(sx, sy, (COLR[0] * w) >> 8, (COLG[0] * w) >> 8, (COLB[0] * w) >> 8);
+      // a knot is drawn as a streak back along the step it just made, so the knots of one jet join into a line
+      const int32_t w = (((pb[i] * (t == KNOT ? bn : bs)) >> 8) * kf) >> 10;
+      const int32_t qx = vx[i] >> 5;
+      const int32_t qy = (((vy[i] >> 4) * c - (vz[i] >> 4) * s) >> 14) >> 1;
+      const int32_t cr = (COLR[0] * w) >> 8;
+      const int32_t cg = (COLG[0] * w) >> 8;
+      const int32_t cbl = (COLB[0] * w) >> 8;
+      for (int32_t k = 0; k < 4; k++) splat(sx - qx * k, sy + qy * k, cr, cg, cbl);
       continue;
     }
-    const int32_t a = imin(63, pa[i] >> 4);
+    const int32_t a = imin(63, (pa[i] * 37) >> 10);
     const int32_t w = (AGEW[a] * pb[i]) >> 8;
     splatH(sx, sy, (COLR[a] * w) >> 8, (COLG[a] * w) >> 8, (COLB[a] * w) >> 8);
   }

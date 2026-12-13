@@ -1,32 +1,32 @@
 // ===== Patternflow pattern =====
 // Title:   Backflow
 // Family:  synchrotron
-// Idea:    A radio galaxy on a black sky: a black hole too small to see throws two jets out of a pinpoint core, each jet ends in a hotspot where its plasma turns and flows back into a lobe, and that plasma shines only while it is young, so every lobe runs from blue-white at the hotspot through gold to a dull red toward the core, and when the core goes quiet the hotspots fade, the lobes redden and new jets drill a second pair of lobes inside the old ones.
+// Idea:    A radio galaxy on a black sky: a core too small to see throws two jets that drill out to hotspots, where the plasma turns back into lobes and shines only while it is young, blue-white at the hotspot, then gold, then a dull red; each burst ends, the black hole's spin flips, and the next pair of jets drills out at a new angle while the old lobes redden and rise away as wings.
 // Author:  patternflow-lab
 // Date:    2026-12-13
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 452; the twin-exhaust jets of Roger Blandford and Martin Rees (1974) and the cocoon of Peter Scheuer (1974), the edge-brightened and edge-darkened classes of Bernard Fanaroff and Julia Riley (1974), synchrotron ageing that leaves the oldest plasma nearest the core (Kardashev 1962, Jaffe and Perola 1973), the VLA picture of Cygnus A by Richard Perley, John Dreher and John Cowan (1984), and the double-double radio galaxies of Arno Schoenmakers and colleagues (2000), all from memory
+// Lineage: original, pattern round 452; the twin-exhaust jets of Roger Blandford and Martin Rees (1974) and the cocoon of Peter Scheuer (1974), the edge-darkened and edge-brightened classes of Bernard Fanaroff and Julia Riley (1974), synchrotron ageing that leaves the oldest plasma nearest the core (Kardashev 1962, Jaffe and Perola 1973), the VLA picture of Cygnus A by Richard Perley, John Dreher and John Cowan (1984), the double-double radio galaxies of Arno Schoenmakers and colleagues (2000), the X-shaped radio galaxies David Merritt and Ron Ekers (2002) read as a spin flip after a merger, and the buoyant bubbles of Eugene Churazov and colleagues (2001), all from memory
 // Round:   452
 // ===============================
 // @matrix 64x128
-// @knobs Power=-1..1, Tilt=0..4, Precession=-1..1, Duty=0..1
+// @knobs Power=-1..1, Tilt=0..4, Precession=-1..1, Restart=0..1
 //
-// Knob 1: Power. How hard the jets push: at -1 they slow within a few LEDs, flare into plumes that are brightest by the core and never make a hotspot; at 0 they run straight to bright hotspots and the lobes fill back toward the core; at 1 they are fast and thin, the hotspots stand far out and the lobes are long and narrow.
-// Knob 2: Tilt. How far the jet axis leans toward you: at 0 it lies across the sky and both jets look alike; at 2 it leans twenty degrees and the jet coming toward you is three times as bright as the other; at 4 it points almost at you, the core flares, the far jet is gone and the two lobes fold over each other round the core.
-// Knob 3: Precession. The cone the jet axis swings round: at -1 it stays put and each lobe is one straight club; at 0 it wobbles a few degrees and the hotspots wander inside the lobe heads; at 1 it swings twenty six degrees and the old plasma is left behind as two bent wings.
-// Knob 4: Duty. How often the core switches off and on again: at 0 a burst lasts a quarter to a whole minute; at 1 a few seconds, so pair after pair of lobes nests inside the older, redder ones.
+// Knob 1: Power. How hard the jets push: at -1 they stall within a few LEDs and flare into plumes by the core, with no hotspot; at 0 they run straight to bright hotspots and the lobes trail back from them; at 1 they are fast, the hotspots stand far out and the lobes are long and narrow.
+// Knob 2: Tilt. How far the whole galaxy tips toward you about a line across the panel: at 0 you see it side on; at 2 it leans twenty degrees and a jet coming toward you is brighter than the one going away; at 4 it lies almost face on, the lobes fold toward the core and a jet that points at you flares.
+// Knob 3: Precession. The cone the jet axis swings round in forty seconds: at -1 it stays put and each lobe is a straight club; at 0 it swings ten degrees and the hotspots wander across the lobe heads; at 1 forty degrees, so the jets come out bent and the lobes are left as wide wings.
+// Knob 4: Restart. How soon the core goes quiet and starts again: at 0 each burst runs most of the way to the edge and rests a few seconds before the next; at 1 a burst stops at under half the way and the next follows quickly, so short new pairs keep growing among the older, redder ones.
 
 const W = 64;
 const H = 128;
 const NPIX = W * H;
 const N = 2400; // knots of jet and blobs of lobe plasma
 const TICK = 33333; // microseconds a step
-const WARM = 1200; // steps run before the first frame: 40 s
+const WARM = 1800; // steps run before the first frame: at most 60 s, at least 30 (update)
 const PH = 1048576; // a phase turn
 const CX = 32 << 8; // the core, in 256ths of an LED
 const CY = 64 << 8;
 // positions and velocities are in 4096ths of an LED, and velocities per step
-const AMAX = 1050; // steps a blob of plasma lives: 35 s
+const AMAX = 1800; // steps a blob of plasma lives: 60 s
 const FREE = 0;
 const KNOT = 1; // 1 and 2: a knot in the northern or the southern jet
 const PLASMA = 3;
@@ -50,8 +50,8 @@ const SIN = new Int32Array(4096);
 const sinP = (p) => SIN[(p >> 8) & 4095];
 const cosP = (p) => SIN[((p >> 8) + 1024) & 4095];
 
-// the plasma's colour and brightness by age, in 64 steps of 16 ticks (0.53 s): synchrotron light that cools
-// from blue-white through white and gold to a dull red, and dims by 6% a step
+// the plasma's colour and brightness by age, in 64 steps of 28 ticks (0.92 s): synchrotron light that cools
+// from blue-white through white and gold to a dull red, dims by 9% a step for eight steps and then by 1%
 const COLR = new Int32Array(64);
 const COLG = new Int32Array(64);
 const COLB = new Int32Array(64);
@@ -59,11 +59,11 @@ const AGEW = new Int32Array(64);
 {
   const stops = [
     [0, 170, 205, 255],
-    [3, 235, 240, 255],
-    [9, 255, 228, 170],
-    [18, 255, 170, 90],
-    [30, 240, 105, 50],
-    [45, 190, 60, 40],
+    [2, 235, 240, 255],
+    [6, 255, 228, 170],
+    [14, 255, 170, 90],
+    [26, 240, 105, 50],
+    [42, 190, 60, 40],
     [63, 130, 35, 30],
   ];
   let w = 256 << 8;
@@ -77,7 +77,7 @@ const AGEW = new Int32Array(64);
     COLG[k] = a[2] + (((b[2] - a[2]) * t) >> 8);
     COLB[k] = a[3] + (((b[3] - a[3]) * t) >> 8);
     AGEW[k] = w >> 8;
-    w = (w * 246) >> 8;
+    w = (w * (k < 8 ? 232 : 253)) >> 8;
   }
 }
 // Doppler boost of jet light moving at 0.6 c by the cosine between its motion and your line of sight:
@@ -112,11 +112,21 @@ function next(st) {
   st.seed = s;
   return s;
 }
-const rndInt = (st, n) => ((next(st) >>> 16) * n) >>> 16;
+// the sky's own stream for the bursts, the axis and the core's flicker, so turning a knob does not reshuffle them
+function nextE(st) {
+  let s = st.es;
+  s = (s ^ (s << 13)) >>> 0;
+  s = (s ^ (s >>> 17)) >>> 0;
+  s = (s ^ (s << 5)) >>> 0;
+  st.es = s;
+  return s;
+}
+const rndInt = (st, n) => ((nextE(st) >>> 16) * n) >>> 16;
 
 function newState() {
   return {
     seed: 1,
+    es: 1,
     // particles: FREE, KNOT + side, PLASMA; position and velocity in 4096ths of an LED; age in steps; brightness
     pt: new Uint8Array(N),
     px: new Int32Array(N),
@@ -132,6 +142,9 @@ function newState() {
     ay: 16384,
     az: 0,
     prc: 0,
+    th: 0, // the sky angle of the axis, from straight up; the spin flips it at each restart
+    tp: 0, // the burst before's
+    iz: 0, // how far the axis leans toward you
     dx: 0,
     dz: 0,
     // hotspots, north and south: distance from the core in 256ths of an LED, brightness, where the knots land
@@ -140,8 +153,14 @@ function newState() {
     hx: [0, 0],
     hy: [0, 0],
     hz: [0, 0],
+    gen: 1, // bursts so far
+    reach: 1536,
+    fr: 4096, // how far this burst runs before the core goes quiet, in 4096ths of the way
+    ep: 4096, // this burst's power, in 4096ths of the knob's
+    as: 0, // how much faster the northern hotspot drills than the southern, in 4096ths
     on: 1,
-    timer: 600,
+    timer: 0, // while on: 0 until a hotspot gets there, then steps left; while off: steps left
+    alt: 0,
     kb: 256, // the knots' brightness, a slow walk
     shock: 0, // steps left of a bright knot
     wph: 0, // the slow turn of the wind the lobes drift in
@@ -165,10 +184,14 @@ function readKnobs(st, kv) {
 
 function init(st) {
   st.seed = (rnd32() | 1) >>> 0;
+  st.es = (rnd32() | 1) >>> 0;
   st.pt.fill(FREE);
   st.prc = rndInt(st, 1024) << 10;
   st.wph = rndInt(st, 1024) << 10;
-  st.timer = ((300 + rndInt(st, 600)) * (4096 - ((st.k4 * 3277) >> 12))) >> 12;
+  st.th = rndInt(st, 233017) - 116508;
+  st.tp = st.th;
+  st.as = rndInt(st, 2867) - 1433;
+  st.ep = 2458 + rndInt(st, 3277);
 }
 
 // a free slot near the cursor, or the one at the cursor
@@ -183,78 +206,112 @@ function alloc(st) {
   return i;
 }
 
+// a new burst: the hotspots start again a few LEDs out, and the black hole's spin has flipped, so the new jets
+// mostly leave at another angle, and one jet runs into thicker gas than the other
+function restart(st) {
+  st.on = 1;
+  st.timer = 0;
+  st.lh[0] = 1536;
+  st.lh[1] = 1536;
+  st.hx[0] = st.hy[0] = st.hz[0] = 0;
+  st.hx[1] = st.hy[1] = st.hz[1] = 0;
+  // one burst in four keeps the old axis and stops halfway, a new pair of lobes inside the old one; the others
+  // leave at least 25 degrees from it and 15 from the one before, within 60 degrees of upright and leaning up to 30
+  // toward you or away, and run most of the way
+  const old = st.th;
+  if (rndInt(st, 4) === 0) {
+    st.th = Math.max(-174763, Math.min(174763, st.th + rndInt(st, 29127) - 14563));
+    st.fr = 1843 + rndInt(st, 820);
+  } else {
+    st.fr = 3277 + rndInt(st, 820);
+    let nt = rndInt(st, 349526) - 174763;
+    for (let k = 0; k < 6 && (Math.abs(nt - st.th) < 72818 || Math.abs(nt - st.tp) < 43691); k++) nt = rndInt(st, 349526) - 174763;
+    st.th = nt;
+    st.iz = rndInt(st, 174763) - 87381;
+  }
+  st.tp = old;
+  st.as = rndInt(st, 2867) - 1433;
+  st.ep = 2458 + rndInt(st, 3277);
+  st.gen++;
+}
+
 function step(st) {
   const pw = (st.k1 + 4096) >> 1; // 0 edge-darkened plumes .. 4096 fast thin jets
-  // the core switches off and on
-  st.timer--;
-  if (st.timer <= 0) {
-    if (st.on) {
-      st.on = 0;
-      st.timer = 120 + rndInt(st, 240);
-    } else {
-      st.on = 1;
-      st.timer = ((450 + rndInt(st, 1350)) * (4096 - ((st.k4 * 3277) >> 12))) >> 12;
-      st.lh[0] = 1536;
-      st.lh[1] = 1536;
-      st.hx[0] = st.hy[0] = st.hz[0] = 0;
-      st.hx[1] = st.hy[1] = st.hz[1] = 0;
-    }
-  }
-  // the axis precesses round its cone, and its head wanders and now and then jumps
+  // the axis precesses round a cone about its sky angle, and its head wanders
   const u3 = (st.k3 + 4096) >> 1;
-  const cone = (((u3 * u3) >> 12) * 75731) >> 12;
+  const cone = (((u3 * u3) >> 12) * 116508) >> 12;
   st.prc = (st.prc + 874) & (PH - 1);
   st.dx += rndInt(st, 81) - 40 - (st.dx >> 6);
   st.dz += rndInt(st, 81) - 40 - (st.dz >> 6);
-  if (rndInt(st, 600) === 0) {
-    st.dx += rndInt(st, 5001) - 2500;
-    st.dz += rndInt(st, 5001) - 2500;
-  }
-  st.dx = Math.max(-3000, Math.min(3000, st.dx));
-  st.dz = Math.max(-3000, Math.min(3000, st.dz));
+  st.dx = Math.max(-1500, Math.min(1500, st.dx));
+  st.dz = Math.max(-1500, Math.min(1500, st.dz));
+  const sb = sinP(st.th);
+  const cb = cosP(st.th);
   const sc = sinP(cone);
-  st.ax = ((sc * cosP(st.prc)) >> 14) + st.dx;
-  st.ay = cosP(cone);
-  st.az = ((sc * sinP(st.prc)) >> 14) + st.dz;
-  // the hotspots drill outward, slower the farther they are
-  const lmax = (28 + ((pw * 30) >> 12)) << 8;
-  const aq = 100 + ((pw * 200) >> 12);
+  const cc = cosP(cone);
+  const pc = (sc * cosP(st.prc)) >> 14;
+  const ci = cosP(st.iz);
+  st.ax = (((((sb * cc) >> 14) + ((cb * pc) >> 14)) * ci) >> 14) + st.dx;
+  st.ay = (((((cb * cc) >> 14) - ((sb * pc) >> 14)) * ci) >> 14);
+  st.az = ((sinP(st.iz) * cc) >> 14) + ((sc * sinP(st.prc)) >> 14) + st.dz;
+  // the hotspots drill outward, slower the farther they are, and stop 27 LEDs to the side or 60 up and down;
+  // each burst stops short of that by chance, and Restart cuts it shorter
+  let lmax = (28 + ((pw * 30) >> 12)) << 8;
+  const axa = Math.abs(st.ax);
+  const aya = Math.abs(st.ay);
+  if (axa > 0) lmax = Math.min(lmax, Math.floor(113246208 / axa));
+  if (aya > 0) lmax = Math.min(lmax, Math.floor(251658240 / aya));
+  const reach = ((lmax - ((lmax * ((st.k4 * 2458) >> 12)) >> 12)) * st.fr) >> 12;
+  st.reach = reach;
+  const c256 = ((307 + ((pw * 410) >> 12)) * st.ep) >> 12;
   if (st.on) {
     for (let s = 0; s < 2; s++) {
-      st.lh[s] += Math.floor((aq * (256 + ((st.k4 * 768) >> 12))) / ((st.lh[s] >> 8) + 4));
+      const fs = s === 0 ? 4096 + st.as : 4096 - st.as;
+      st.lh[s] += Math.floor((((c256 * fs) >> 12) << 8) / (st.lh[s] + 1024));
       if (st.lh[s] > lmax) st.lh[s] = lmax;
     }
+    // once a hotspot gets there the core runs a few seconds more, then goes quiet
+    if (st.timer === 0 && (st.lh[0] >= reach || st.lh[1] >= reach)) st.timer = 1 + (((30 + rndInt(st, 240)) * (4096 - ((st.k4 * 3277) >> 12))) >> 12);
+    if (st.timer > 0) {
+      st.timer--;
+      if (st.timer === 0) {
+        st.on = 0;
+        st.timer = ((30 + rndInt(st, 210)) * (4096 - ((st.k4 * 2048) >> 12))) >> 12;
+      }
+    }
+  } else {
+    st.timer--;
+    if (st.timer <= 0) restart(st);
   }
   // the knots' brightness walks, and now and then an internal shock sends out a bright knot
   st.kb += rndInt(st, 21) - 10 + ((256 - st.kb) >> 5);
   if (st.shock > 0) st.shock--;
-  else if (rndInt(st, 50) === 0) st.shock = 3;
-  st.wph = (st.wph + 157) & (PH - 1);
+  else if (rndInt(st, 50) === 0) st.shock = 5;
+  st.wph = (st.wph + rndInt(st, 6001) - 3000) & (PH - 1);
   st.flick += rndInt(st, 41) - 20 - (st.flick >> 4);
-  // a knot each step into each jet
+  // a knot each step, into one jet and then the other
   const vj = 4096 + ((pw * 4096) >> 12) + 2048;
   if (st.on) {
-    const kw = (st.kb * (st.shock > 0 ? 3 : 1) * 150) >> 8;
-    for (let s = 0; s < 2; s++) {
-      const sg = s === 0 ? 1 : -1;
-      const i = alloc(st);
-      st.pt[i] = KNOT + s;
-      st.px[i] = sg * ((st.ax * 8192) >> 14);
-      st.py[i] = sg * ((st.ay * 8192) >> 14);
-      st.pz[i] = sg * ((st.az * 8192) >> 14);
-      st.vx[i] = sg * ((st.ax * vj) >> 14);
-      st.vy[i] = sg * ((st.ay * vj) >> 14);
-      st.vz[i] = sg * ((st.az * vj) >> 14);
-      st.pa[i] = 0;
-      st.pb[i] = kw;
-    }
+    const s = st.alt;
+    st.alt ^= 1;
+    const sg = s === 0 ? 1 : -1;
+    const i = alloc(st);
+    st.pt[i] = KNOT + s;
+    st.px[i] = sg * ((st.ax * 8192) >> 14);
+    st.py[i] = sg * ((st.ay * 8192) >> 14);
+    st.pz[i] = sg * ((st.az * 8192) >> 14);
+    st.vx[i] = sg * ((st.ax * vj) >> 14);
+    st.vy[i] = sg * ((st.ay * vj) >> 14);
+    st.vz[i] = sg * ((st.az * vj) >> 14);
+    st.pa[i] = 0;
+    st.pb[i] = (st.kb * (st.shock > 0 ? 3 : 1) * 300) >> 8;
   }
-  const drag = ((((4096 - pw) * (4096 - pw)) >> 12) * 200) >> 12; // knots lose this many 4096ths a step
+  const drag = ((((4096 - pw) * (4096 - pw)) >> 12) * 600) >> 12; // knots lose this many 4096ths a step
   const lat = ((4096 - pw) * 10) >> 12;
-  const vb = 1024 + ((pw * 1024) >> 12); // the backflow, 4096ths of an LED a step
-  const spr = 900 - ((pw * 400) >> 12);
-  const wx = (35 * cosP(st.wph)) >> 14;
-  const wz = (35 * sinP(st.wph)) >> 14;
+  const vb = 384 + ((pw * 384) >> 12); // the backflow, 4096ths of an LED a step
+  const spr = 480 - ((pw * 160) >> 12);
+  const wx = (50 * cosP(st.wph)) >> 14;
+  const wz = (50 * sinP(st.wph)) >> 14;
   for (let s = 0; s < 2; s++) st.hb[s] -= st.hb[s] >> 4;
   for (let i = 0; i < N; i++) {
     const t = st.pt[i];
@@ -290,23 +347,26 @@ function step(st) {
           st.hy[s] += (st.py[i] - st.hy[s]) >> 3;
           st.hz[s] += (st.pz[i] - st.hz[s]) >> 3;
         }
+        // at the hotspot the plasma turns and flows back; a knot that stalls on the way flares on outward as a plume
         const r = next(st);
+        const va = r2 >= L * L ? -vb : vb >> 1;
+        const sp = r2 >= L * L ? spr : spr + (spr >> 1);
         st.pt[i] = PLASMA;
-        st.vx[i] = -sg * ((st.ax * vb) >> 14) + ((((r & 1023) - 512) * spr) >> 9);
-        st.vy[i] = -sg * ((st.ay * vb) >> 14) + (((((r >>> 10) & 1023) - 512) * spr) >> 9);
-        st.vz[i] = -sg * ((st.az * vb) >> 14) + (((((r >>> 20) & 1023) - 512) * spr) >> 9);
+        st.vx[i] = sg * ((st.ax * va) >> 14) + ((((r & 1023) - 512) * sp) >> 9);
+        st.vy[i] = sg * ((st.ay * va) >> 14) + (((((r >>> 10) & 1023) - 512) * sp) >> 9);
+        st.vz[i] = sg * ((st.az * va) >> 14) + (((((r >>> 20) & 1023) - 512) * sp) >> 9);
         st.pa[i] = 0;
-        st.pb[i] = 120 + (st.pb[i] >> 1);
+        st.pb[i] = 80 + (st.pb[i] >> 1);
         continue;
       }
       if (x8 > 12288 || x8 < -12288 || y8 > 23040 || y8 < -23040) st.pt[i] = FREE;
       continue;
     }
-    // plasma: drag, a little turbulence, a sideways swelling, and the wind
+    // plasma: drag, a little turbulence, the wind, and a buoyant rise away from the galaxy, faster the farther out
     const r = next(st);
-    st.vx[i] = Math.trunc((st.vx[i] * 63) / 64) + (((r & 1023) - 496) >> 5) + Math.trunc(st.px[i] / 65536);
-    st.vy[i] = Math.trunc((st.vy[i] * 63) / 64) + ((((r >>> 10) & 1023) - 496) >> 5);
-    st.vz[i] = Math.trunc((st.vz[i] * 63) / 64) + ((((r >>> 20) & 1023) - 496) >> 5) + Math.trunc(st.pz[i] / 65536);
+    st.vx[i] = Math.trunc((st.vx[i] * 63) / 64) + (((r & 1023) - 496) >> 6) + Math.trunc(st.px[i] / 65536);
+    st.vy[i] = Math.trunc((st.vy[i] * 63) / 64) + ((((r >>> 10) & 1023) - 496) >> 6) + Math.trunc(st.py[i] / 65536);
+    st.vz[i] = Math.trunc((st.vz[i] * 63) / 64) + ((((r >>> 20) & 1023) - 496) >> 6) + Math.trunc(st.pz[i] / 65536);
     st.px[i] += st.vx[i] + wx;
     st.py[i] += st.vy[i];
     st.pz[i] += st.vz[i] + wz;
@@ -326,7 +386,11 @@ export function update(dt, input, params) {
   if (!st.init) {
     st.init = true;
     init(st);
-    for (let k = 0; k < WARM; k++) step(st);
+    // run the sky until the second burst's hotspots are most of the way out, so it opens on an old pair and a new one
+    for (let k = 0; k < WARM; k++) {
+      step(st);
+      if (k >= 900 && st.gen >= 2 && st.on && st.lh[0] * 10 >= st.reach * 7) break;
+    }
   }
   st.tacc += us;
   while (st.tacc >= TICK) {
@@ -499,11 +563,17 @@ export function draw(display, params) {
     const sx = CX + x8;
     const sy = CY - ((y8 * c - z8 * s) >> 14);
     if (t !== PLASMA) {
-      const w = (((st.pb[i] * (t === KNOT ? bn : bs)) >> 8) * kf) >> 8;
-      splat(sx, sy, (COLR[0] * w) >> 8, (COLG[0] * w) >> 8, (COLB[0] * w) >> 8);
+      // a knot is drawn as a streak back along the step it just made, so the knots of one jet join into a line
+      const w = (((st.pb[i] * (t === KNOT ? bn : bs)) >> 8) * kf) >> 10;
+      const qx = st.vx[i] >> 5;
+      const qy = (((st.vy[i] >> 4) * c - (st.vz[i] >> 4) * s) >> 14) >> 1;
+      const cr = (COLR[0] * w) >> 8;
+      const cg = (COLG[0] * w) >> 8;
+      const cbl = (COLB[0] * w) >> 8;
+      for (let k = 0; k < 4; k++) splat(sx - qx * k, sy + qy * k, cr, cg, cbl);
       continue;
     }
-    const a = Math.min(63, st.pa[i] >> 4);
+    const a = Math.min(63, (st.pa[i] * 37) >> 10);
     const w = (AGEW[a] * st.pb[i]) >> 8;
     splatH(sx, sy, (COLR[a] * w) >> 8, (COLG[a] * w) >> 8, (COLB[a] * w) >> 8);
   }
