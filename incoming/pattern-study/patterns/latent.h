@@ -11,17 +11,21 @@
 //
 // Cost. Everything is integers, so this copy and the JavaScript draw the same
 // LEDs. A step lays each growing breath's dome into a 32 by 64 grid of fog
-// cells through a reciprocal and a table, walks each finger in four quarter
-// steps and presses a 5 by 5 LED dab of grease from a table at every quarter
-// LED of its path, thins every fog cell by the dry rate, and every 26 steps
-// wears every LED's grease down one level. A frame turns each fog cell into
-// how much it scatters (one table read and a multiply), then for each row
-// adds the three lamps' wide glow and sharp core from two tables by squared
-// distance, and for each LED blends four fog cells, reads its grease through
-// a 256-entry table, mixes clear glass and lit fog and reads a tone table.
-// The fog (8 KB), grease (8 KB), the glass's unevenness and the frame's fog
-// (12 KB) are allocated once in setup(), which also builds every table. No
-// libm call runs, and nothing is allocated after setup().
+// cells through a reciprocal and a table, raises the cold band along the
+// bottom edge column by column, walks each finger in four quarter steps and
+// presses a 5 by 5 LED dab of grease from a table at every quarter LED of
+// its path, thins every fog cell by the dry rate while counting the fogged
+// ones, and every 26 steps wears every LED's grease down one level. A frame
+// turns each fog cell into how much it scatters (one table read and a
+// multiply), adds the three lamps' wide glow into each cell inside their
+// reach, and works out the lamps' sharp cores only on the few rows they
+// touch. Each LED then blends four cells of fog and glow, and only an LED
+// under fog reads its grease through a 256-entry table: no grease lays the
+// fog whole, full grease leaves the glass clear, and only the rest mixes.
+// The fog (8 KB), grease (8 KB), the glass's unevenness (4 KB), the frame's
+// fog (8 KB) and the cells' glow (12 KB) are allocated once in setup(),
+// which also builds every table. No libm call runs, and nothing is
+// allocated after setup().
 
 #pragma once
 #include <Arduino.h>

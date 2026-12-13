@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Latent
 // Family:  latent
-// Idea:    Breath fogs cold glass everywhere except where a finger once left a film of grease, so every breath shows, for as long as the fog lasts, each line drawn on the glass before, thinner the older it is, while a finger drawing through the fog adds one more line to the hidden record.
+// Idea:    Breath fogs cold glass everywhere except where a finger once left a film of grease, so every breath shows, for as long as the fog lasts, each line drawn on the glass before, fainter the older it is, while a finger drawing through the fog adds one more line to the hidden record.
 // Author:  patternflow-lab
 // Date:    2026-12-13
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -242,7 +242,7 @@ function grow(st) {
   }
 }
 
-// a finger lands at (x, y), in sixteenths of an LED
+// a finger lands at (x, y), in LEDs
 function touch(st, x, y) {
   for (let f = 0; f < NFI; f++) {
     if (st.fon[f]) continue;
