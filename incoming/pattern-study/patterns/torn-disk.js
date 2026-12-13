@@ -450,9 +450,10 @@ export function draw(display, params) {
       splat(CX8 + ((bx * SC) >> 8), CY8 - ((by * SC) >> 8), v, t);
     }
   }
-  // the shadow's edge: light that has gone round the hole, brightest on the side coming toward you, flaring as gas
-  // falls in
-  const pb = 20 + ((inner * 3) >> 6) + (st.flare >> 4);
+  // the shadow's edge: light that has gone round the hole, brightest on the side coming toward you, flaring white as
+  // gas falls in
+  const pb = 16 + ((inner * 3) >> 8) + (st.flare >> 4);
+  const pt = Math.min(255, 170 + (st.flare >> 5));
   for (let j = 0; j < 256; j++) {
     const th = j << 4;
     const px = (rsh * SIN[(th + 1024) & 4095]) >> 14;
@@ -460,7 +461,7 @@ export function draw(display, params) {
     if (py * ey > cut) py = cut * ey;
     const side = py * ey; // up to the cut toward you
     const v = Math.max(4, (pb * (512 + Math.floor((side * 384) / rsh))) >> 9);
-    splat(CX8 + ((px * SC) >> 8), CY8 - ((py * SC) >> 8), v, 210);
+    splat(CX8 + ((px * SC) >> 8), CY8 - ((py * SC) >> 8), v, pt);
   }
   for (let o = 0; o < NPIX; o++) {
     const l = L[o];
