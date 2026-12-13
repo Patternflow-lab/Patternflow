@@ -22,7 +22,7 @@
 // frame widens the half grids along their rows, adds the core and the visitors
 // from two glow tables, and then runs down the columns row by row, only across
 // the LEDs a row's light reaches, putting each lit LED through one 4096-step
-// tone table. The stars (66 KB) and the light (56 KB) are allocated once in
+// tone table. The stars (82 KB) and the light (56 KB) are allocated once in
 // setup(), which also builds every table. No libm call runs, and nothing is
 // allocated after setup().
 
@@ -87,6 +87,8 @@ static int16_t* gqA = nullptr;  // how much of the kick reaches this radius, Q12
 static int16_t* gdA = nullptr;  // and how that changes outward, Q16 per LED
 static int16_t* tqA = nullptr;  // the swing's push along the orbit
 static int16_t* cdA = nullptr;  // cosine of the angle from the impact point, Q14
+static int32_t* hrA = nullptr;  // the radius it was born at, which a kick along the radius does not change
+static int16_t* hcA = nullptr;  // how far its circle has still to go back there since the last visitor
 static int16_t* wqA = nullptr;  // how much of the core's drift it shares, Q12: all of it near the core, a tenth by 36 LEDs
 static uint16_t* ageA = nullptr;  // steps since its burst
 static uint8_t* gasA = nullptr;   // 1 while it still has gas to burst
@@ -221,6 +223,8 @@ void setup() {
     gdA = (int16_t*)PFMem::alloc(N * sizeof(int16_t));
     tqA = (int16_t*)PFMem::alloc(N * sizeof(int16_t));
     cdA = (int16_t*)PFMem::alloc(N * sizeof(int16_t));
+    hrA = (int32_t*)PFMem::alloc(N * sizeof(int32_t));
+    hcA = (int16_t*)PFMem::alloc(N * sizeof(int16_t));
     wqA = (int16_t*)PFMem::alloc(N * sizeof(int16_t));
     ageA = (uint16_t*)PFMem::alloc(N * sizeof(uint16_t));
     gasA = (uint8_t*)PFMem::alloc(N);
@@ -235,7 +239,7 @@ void setup() {
 }
 
 static bool ready() {
-  return r0 && a0 && omA && kpA && kdA && gqA && gdA && tqA && cdA && wqA && ageA && gasA && fpA && hl && hh && yh && LO && XO && XH;
+  return r0 && a0 && omA && kpA && kdA && gqA && gdA && tqA && cdA && hrA && hcA && wqA && ageA && gasA && fpA && hl && hh && yh && LO && XO && XH;
 }
 
 static void readKnobs() {
@@ -312,6 +316,8 @@ static void initWorld() {
     }
     const int32_t r = (lo << 6) + (int32_t)((u >> 16) & 63) + 128;
     place(i, r, (int32_t)(nextR() & (PH - 1)));
+    hrA[i] = r0[i];
+    hcA[i] = 0;
     const int32_t rs = r0[i] >> 4;
     wqA[i] = (int16_t)((36864 * 4096) / (rs * rs + 36864));
     ageA[i] = AGEMAX + 1;
@@ -332,7 +338,8 @@ static int32_t where(int32_t i, int32_t am, int32_t e12, bool squeeze) {
   const int32_t co = cosP(ph);
   const int32_t ef = 4096 + ((e12 * cdA[i]) >> 14);
   const int32_t a = (((am * gqA[i]) >> 12) * ef) >> 12;
-  const int32_t R = r0[i] - ((a * s) >> 14);
+  // its circle goes back to the radius it was born at, with a time constant of thirty-four seconds
+  const int32_t R = r0[i] + ((hcA[i] * (4096 - EXPT[imin(255, tau >> 5)])) >> 12) - ((a * s) >> 14);
   const int32_t dphi = (((a * tqA[i]) >> 8) * ((16384 - co) >> 4)) >> 6;
   P[0] = (int32_t)(((uint32_t)a0[i] + (uint32_t)omA[i] * (uint32_t)T + (uint32_t)dphi) & (uint32_t)(PH - 1));
   if (squeeze) {
@@ -357,8 +364,9 @@ static void view() {
   V[3] = sinP(pa);
 }
 
-// an off-centre hit pulls the core and the stars round it off the middle of the ring, away from where it hit, over
-// some twenty seconds, while the drift from the visitors before settles back over forty: D, in the disc's plane
+// an off-centre hit pulls the core and the stars round it off the middle of the ring, away from where it hit, with a
+// time constant of seventeen seconds, while the drift the visitors before left settles back with one of thirty-four:
+// D, in the disc's plane
 static int32_t D[2];
 static void shift() {
   const int32_t back = 4096 - EXPT[imin(255, tau >> 4)];
@@ -455,6 +463,7 @@ static void collide() {
     const int32_t p = P[0];
     const uint32_t u = nextR();
     place(i, R + (int32_t)(u & 255) - 128, p);
+    hcA[i] = (int16_t)(hrA[i] - r0[i]);
     if (((u >> 8) & 255) < 200) gasA[i] = 1;
   }
   tau = 0;

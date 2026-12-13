@@ -173,6 +173,8 @@ function newState() {
     gd: new Int32Array(N), // and how that changes outward, Q16 per LED
     tq: new Int32Array(N), // the swing's push along the orbit, phase per LED of swing over sixteen
     cd: new Int32Array(N), // cosine of the angle from the impact point, Q14
+    hr: new Int32Array(N), // the radius it was born at, which a kick along the radius does not change
+    hc: new Int32Array(N), // how far its circle has still to go back there since the last visitor
     wq: new Int32Array(N), // how much of the core's drift it shares, Q12: all of it near the core, a tenth by 36 LEDs
     age: new Uint16Array(N), // steps since its burst, AGEMAX and up for none
     gas: new Uint8Array(N), // 1 while it still has gas to burst
@@ -278,6 +280,7 @@ function init(st) {
     }
     const r = (lo << 6) + ((u >>> 16) & 63) + 128;
     place(st, i, r, next(st) & (PH - 1));
+    st.hr[i] = st.r0[i];
     const rs = st.r0[i] >> 4;
     st.wq[i] = Math.floor((36864 * 4096) / (rs * rs + 36864));
     st.age[i] = AGEMAX + 1;
@@ -300,7 +303,8 @@ function where(st, i, am, e12, squeeze) {
   const co = cosP(ph);
   const ef = 4096 + ((e12 * st.cd[i]) >> 14);
   const a = (((am * st.gq[i]) >> 12) * ef) >> 12;
-  const R = st.r0[i] - ((a * s) >> 14);
+  // its circle goes back to the radius it was born at, with a time constant of thirty-four seconds
+  const R = st.r0[i] + ((st.hc[i] * (4096 - EXPT[Math.min(255, st.tau >> 5)])) >> 12) - ((a * s) >> 14);
   const dphi = (((a * st.tq[i]) >> 8) * ((16384 - co) >> 4)) >> 6;
   P[0] = (st.a0[i] + Math.imul(st.om[i], st.T) + dphi) & (PH - 1);
   if (squeeze) {
@@ -332,8 +336,9 @@ function view(st) {
 // a point in the disc's plane (256ths of an LED), lifted h along its axis, to the panel: S[0], S[1]
 const S = new Int32Array(2);
 
-// an off-centre hit pulls the core and the stars round it off the middle of the ring, away from where it hit, over
-// some twenty seconds, while the drift from the visitors before settles back over forty: D, in the disc's plane
+// an off-centre hit pulls the core and the stars round it off the middle of the ring, away from where it hit, with a
+// time constant of seventeen seconds, while the drift the visitors before left settles back with one of thirty-four:
+// D, in the disc's plane
 const D = new Int32Array(2);
 function shift(st) {
   const back = 4096 - EXPT[Math.min(255, st.tau >> 4)];
@@ -429,6 +434,7 @@ function collide(st) {
     const p = P[0];
     const u = next(st);
     place(st, i, R + ((u & 255) - 128), p);
+    st.hc[i] = st.hr[i] - st.r0[i];
     if (((u >>> 8) & 255) < 200) st.gas[i] = 1;
   }
   st.tau = 0;
