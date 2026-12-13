@@ -162,6 +162,7 @@ for (let y = 0; y < H; y++) {
   }
 }
 const NRL = RLED.length / 3;
+const RB2 = new Int32Array(NA); // one slot of the echo while it is spread
 const RL = new Int32Array(RLED);
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296) >>> 0;
@@ -401,14 +402,22 @@ function step(st) {
       if (l <= 0) continue;
       const e = Math.min(255, (l * st.gw[i]) >> 12);
       if (e <= 0) continue;
-      const c = st.ct[o];
-      // spread over five angles, 1 4 6 4 1
-      const k = ((st.gp[i] >>> 25) + off) & 127;
-      for (let q = -2; q <= 2; q++) {
-        const wq = q === 0 ? 6 : q === 1 || q === -1 ? 4 : 1;
-        const kq = b0 + ((k + q + 128) & 127);
-        he[kq] += e * wq;
-        ht[kq] += e * wq * c;
+      const k = b0 + (((st.gp[i] >>> 25) + off) & 127);
+      he[k] += e;
+      ht[k] += e * st.ct[o];
+    }
+    // the ring shears each image along itself into an arc: two passes of a box nine angles wide, about 28 degrees
+    // each side in all
+    for (let pass = 0; pass < 4; pass++) {
+      const src = pass & 1 ? RB2 : pass < 2 ? he : ht;
+      const dst = pass & 1 ? (pass < 2 ? he : ht) : RB2;
+      const so = pass & 1 ? 0 : b0;
+      const dO = pass & 1 ? b0 : 0;
+      let sum = 0;
+      for (let d = -4; d <= 4; d++) sum += src[so + ((d + 128) & 127)];
+      for (let k = 0; k < NA; k++) {
+        dst[dO + k] = Math.floor(sum / 9);
+        sum += src[so + ((k + 5) & 127)] - src[so + ((k + 124) & 127)];
       }
     }
   }
@@ -499,7 +508,7 @@ export function draw(display, params) {
     const e = st.he[ba + ia] * (SLOT - f1) + st.he[bz + ia] * f1;
     if (e <= 0) continue;
     const wgt = 320 - (dr < 0 ? -dr : dr); // a tent 2.5 LEDs wide
-    const l = Math.floor((e * wgt) / 16384);
+    const l = Math.floor((e * wgt) / 512);
     if (l <= 0) continue;
     const p = RL[k * 3];
     const c = Math.floor((st.ht[ba + ia] * (SLOT - f1) + st.ht[bz + ia] * f1) / e);

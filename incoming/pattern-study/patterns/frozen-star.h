@@ -77,6 +77,7 @@ static uint8_t TONE[4096];
 static uint8_t RR[256], RG[256], RB[256];
 static int32_t KW[64 * 9];
 static int32_t built[NT];
+static int32_t RB2[NA];  // one slot of the echo while it is spread
 
 // grains: log2(r - r+) in Q16, angle in 2^32 of a turn, table, light (-1 when gone), steps before it is let go
 static int32_t* gs = nullptr;
@@ -456,14 +457,21 @@ static void step() {
       if (l <= 0) continue;
       const int32_t e = imin(255, (l * gw[i]) >> 12);
       if (e <= 0) continue;
-      const int32_t ec = e * tct[o];
-      const int32_t k = (int32_t)((gp[i] >> 25) + off) & 127;
-      // spread over five angles, 1 4 6 4 1
-      static const int32_t WQ[5] = {1, 4, 6, 4, 1};
-      for (int32_t q = 0; q < 5; q++) {
-        const int kq = b0 + ((k + q + 126) & 127);
-        he[kq] += e * WQ[q];
-        ht[kq] += ec * WQ[q];
+      const int k = b0 + (int)(((int32_t)((gp[i] >> 25) + off)) & 127);
+      he[k] += e;
+      ht[k] += e * tct[o];
+    }
+    // the ring shears each image along itself into an arc: two passes of a box nine angles wide
+    for (int pass = 0; pass < 4; pass++) {
+      int32_t* src = (pass & 1) ? RB2 : (pass < 2 ? he : ht);
+      int32_t* dst = (pass & 1) ? (pass < 2 ? he : ht) : RB2;
+      const int so = (pass & 1) ? 0 : b0;
+      const int dO = (pass & 1) ? b0 : 0;
+      int64_t sum = 0;
+      for (int d = -4; d <= 4; d++) sum += src[so + ((d + 128) & 127)];
+      for (int k = 0; k < NA; k++) {
+        dst[dO + k] = (int32_t)(sum / 9);
+        sum += (int64_t)src[so + ((k + 5) & 127)] - src[so + ((k + 124) & 127)];
       }
     }
   }
@@ -575,7 +583,7 @@ void draw() {
     const int64_t e = (int64_t)he[ba + ia] * (SLOT - f1) + (int64_t)he[bz + ia] * f1;
     if (e <= 0) continue;
     const int64_t wgt = 320 - (dr < 0 ? -dr : dr);
-    const int32_t l = (int32_t)((e * wgt) / 16384);
+    const int32_t l = (int32_t)((e * wgt) / 512);
     if (l <= 0) continue;
     const int p = rlp[k];
     const int32_t c = (int32_t)(((int64_t)ht[ba + ia] * (SLOT - f1) + (int64_t)ht[bz + ia] * f1) / e);
