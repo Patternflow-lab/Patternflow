@@ -20,19 +20,18 @@ const W = 64;
 const H = 128;
 const CX8 = 8064; // the core, at LED 31.5, 63.5, in 256ths of an LED
 const CY8 = 16256;
-const P = 3072; // bundles of stars torn from the small galaxies
+const P = 2048; // bundles of stars torn from the small galaxies
 const TICK = 16667; // microseconds a step, 60 steps a second
 const PRE = 9000; // steps run before the first frame, 150 seconds
 const AMAXQ = 960; // the farthest a bundle turns back, 60 LEDs, in sixteenths of an LED
 const ADW = 1248; // where a new small galaxy starts its fall, 78 LEDs out
 const NWT = 1280;
 const QUARTER = 1073741824; // a quarter turn of phase
-const GAIN = 2600;
+const GAIN = 3400;
 const NKL = 1700;
 const NA = 64; // the light is gathered on a polar grid: 64 ways round the core
 const NRB = 148; // and 148 steps out from it, each half an LED
 const EMAX = (NRB - 2) * 256;
-const CAP = 4194303;
 
 // sine in Q14, 4096 steps a turn, from a Taylor series in Q24 integers, so the twin builds the same table
 const SIN = new Int32Array(4096);
@@ -150,9 +149,11 @@ const PB = new Uint8Array(256);
     }
   }
 }
-// the floor the debris has to rise over, higher near the middle where the elliptical's glare would hide it, and the
-// elliptical's own small bright core
-const FLR = new Int32Array(W * H);
+// the floor the debris has to rise over, by the step out of the grid, higher near the middle where the elliptical's
+// glare would hide it
+const FLR = new Int32Array(NRB);
+for (let k = 0; k < NRB; k++) FLR[k] = 1625 + Math.floor(100000 / (k + 8));
+// and the elliptical's own small bright core
 const HOST = new Int32Array(W * H);
 let HY0 = H; // the rows the core's glow reaches
 let HY1 = -1;
@@ -163,7 +164,6 @@ for (let y = 0; y < H; y++)
     const r4 = dx * dx + dy * dy;
     const den = 256 + Math.floor((r4 * 256) / 25);
     const host = Math.floor((Math.floor((5625 * 256) / den) * 256) / den);
-    FLR[y * W + x] = 1625 + Math.floor(100000 / (isqrt(r4) + 8));
     HOST[y * W + x] = host;
     if (host > 0) {
       if (y < HY0) HY0 = y;
@@ -210,9 +210,10 @@ function newState() {
     dA: ADW,
     dth: 0,
     dax: 0,
-    dtp: AMAXQ,
+    dtp: AMAXQ, // its size, its cone, its mass and its turning, which each bundle torn from it keeps
     dfan: 4096,
-    dps: 0, // its turning, added to each bundle's own
+    dms: 4096,
+    dps: 0,
     pass: 0,
     wait: 0,
     k1: 0,
@@ -250,15 +251,16 @@ function burst(st, count) {
   }
 }
 
-// a new small galaxy at the far end of an axis within 50 degrees of the panel's long way, from above or below
+// a new small galaxy at the far end of an axis within 30 degrees of the panel's long way, from above or below
 function newDwarf(st) {
   const side = next(st) >>> 31 ? 16384 : 49152;
-  st.dax = (side + rndInt(st, 18205) - 9102) & 65535;
-  // each small galaxy its own size, its own cone, and its own slow turning, a degree or a few each orbit, as debris
-  // turns in an elliptical that is not quite round, so no two leave the same shells
+  st.dax = (side + rndInt(st, 10923) - 5461) & 65535;
+  // each small galaxy its own size, its own cone, its own mass, and its own slow turning, a degree or a few each
+  // orbit, as debris turns in an elliptical that is not quite round, so no two leave the same shells
   st.dtp = AMAXQ - rndInt(st, 193);
   st.dfan = 2867 + rndInt(st, 2459);
-  st.dps = (200 + rndInt(st, 800)) * (next(st) >>> 31 ? 1 : -1);
+  st.dms = 2048 + rndInt(st, 4097);
+  st.dps = (200 + rndInt(st, 500)) * (next(st) >>> 31 ? 1 : -1);
   st.dA = ADW;
   st.dth = 0;
   st.dl = 1;
@@ -276,7 +278,7 @@ function stepDwarf(st) {
   if (((old - QUARTER) >>> 31) !== ((st.dth - QUARTER) >>> 31)) {
     const k4 = st.k4;
     const share = st.pass === 0 ? 1024 - ((614 * k4) >> 12) : (246 * k4) >> 12;
-    burst(st, (P * share) >> 12);
+    burst(st, (((P * share) >> 12) * st.dms) >> 12);
     st.pass++;
     st.dA = (st.dA * 13107) >> 14;
     if ((st.pass === 1 && k4 < 205) || st.pass > 6) st.dl = 0;
@@ -331,7 +333,8 @@ export function update(dt, input, params) {
 }
 
 const LF = new Uint32Array(W * H); // the small galaxy's own light at each LED
-const G = new Int32Array(NA * NRB); // the debris's light on the polar grid
+const G = new Int32Array(NA * NRB); // the debris's light on the polar grid, as steps and then as sums
+const GV = new Uint16Array(NA * NRB); // and the sums less the floor, as the LEDs read them
 
 // a point of light on the LEDs, its place in 256ths of an LED, shared among the four nearest
 function dot(X, Y, l) {
@@ -414,11 +417,14 @@ export function draw(display, params) {
     streak(ia * NRB, q0, S0 >> 8, S0 & 255, E0 >> 8, E0 & 255);
     streak(((ia + 1) & 63) * NRB, dens - q0, S0 >> 8, S0 & 255, E0 >> 8, E0 & 255);
   }
+  // the sum outward along each way, less the floor
   for (let a = 0; a < NA; a++) {
     let run = 0;
-    for (let o = a * NRB; o < a * NRB + NRB; o++) {
+    for (let k = 0; k < NRB; k++) {
+      const o = a * NRB + k;
       run += G[o];
-      G[o] = run > CAP ? CAP : run;
+      const v = run - FLR[k];
+      GV[o] = v < 0 ? 0 : v > 65535 ? 65535 : v;
     }
   }
   // the small galaxy on its way in, a soft knot; after its first pass, the heart that the Nucleus keeps
@@ -452,17 +458,16 @@ export function draw(display, params) {
       const p = LP[o];
       const g0 = p & 16383;
       const g1 = g0 + (p & 1073741824 ? -63 * NRB : NRB);
-      const c00 = G[g0];
-      const c01 = G[g0 + 1];
-      const c10 = G[g1];
-      const c11 = G[g1 + 1];
+      const c00 = GV[g0];
+      const c01 = GV[g0 + 1];
+      const c10 = GV[g1];
+      const c11 = GV[g1 + 1];
       let v = 0;
       if ((c00 | c01 | c10 | c11) !== 0) {
         const fr = (p >> 14) & 255;
         const a0 = c00 + (((c01 - c00) * fr) >> 8);
         const a1 = c10 + (((c11 - c10) * fr) >> 8);
-        v = a0 + (((a1 - a0) * ((p >> 22) & 255)) >> 8) - FLR[o];
-        if (v < 0) v = 0;
+        v = a0 + (((a1 - a0) * ((p >> 22) & 255)) >> 8);
       }
       if (hr) v += HOST[o];
       if (kr) {
