@@ -122,6 +122,9 @@ const RB = new Uint8Array(256);
     }
   }
 }
+// the panel shows nothing below 20 on the brightest channel: the least light each colour needs to reach that
+const FL = new Uint8Array(256);
+for (let c = 0; c < 256; c++) FL[c] = Math.floor((5120 + RR[c] - 1) / RR[c]);
 
 // a grain is a box two LEDs wide centred on it: its share of each of the nine LEDs round it, for its place in
 // eighths of an LED, 144 in all
@@ -511,16 +514,23 @@ export function draw(display, params) {
     const l = Math.floor((e * wgt) / 512);
     if (l <= 0) continue;
     const p = RL[k * 3];
-    const c = Math.floor((st.ht[ba + ia] * (SLOT - f1) + st.ht[bz + ia] * f1) / e);
+    // light and warmth are blurred apart, each rounded down, so where an arc thins out the warmth can run past
+    // what its light could carry
+    const c = Math.min(255, Math.floor((st.ht[ba + ia] * (SLOT - f1) + st.ht[bz + ia] * f1) / e));
     LL[p] += l;
     LT[p] += l * c;
   }
   for (let p = 0; p < W * H; p++) {
     const v = LL[p];
     if (v <= 0) continue;
-    const t = TONE[v >= 16380 ? 4095 : v >> 2];
-    if (t < 4) continue;
+    const t0 = TONE[v >= 16380 ? 4095 : v >> 2];
+    if (t0 < 10) continue;
     const c = Math.floor(LT[p] / v);
+    // an LED the panel would round to off: the brighter half of them comes up to the first step it shows, the
+    // rest go dark, so the edge the Lab draws is the edge the panel draws
+    const fl = FL[c];
+    if (t0 < fl >> 1) continue;
+    const t = t0 < fl ? fl : t0;
     display.setPixel(p & 63, p >> 6, (RR[c] * t) >> 8, (RG[c] * t) >> 8, (RB[c] * t) >> 8);
   }
 }

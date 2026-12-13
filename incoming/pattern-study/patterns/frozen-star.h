@@ -75,6 +75,7 @@ static int32_t D20[NS];
 static int32_t FR[NF];
 static uint8_t TONE[4096];
 static uint8_t RR[256], RG[256], RB[256];
+static uint8_t FL[256];
 static int32_t KW[64 * 9];
 static int32_t built[NT];
 static int32_t RB2[NA];  // one slot of the echo while it is spread
@@ -205,6 +206,8 @@ void setup() {
       }
     }
   }
+  // the panel shows nothing below 20 on the brightest channel: the least light each colour needs to reach that
+  for (int c = 0; c < 256; c++) FL[c] = (uint8_t)((5120 + RR[c] - 1) / RR[c]);
   // a grain is a box two LEDs wide centred on it: its share of each of the nine LEDs round it, for its place in
   // eighths of an LED
   for (int fy = 0; fy < 8; fy++)
@@ -586,16 +589,20 @@ void draw() {
     const int32_t l = (int32_t)((e * wgt) / 512);
     if (l <= 0) continue;
     const int p = rlp[k];
-    const int32_t c = (int32_t)(((int64_t)ht[ba + ia] * (SLOT - f1) + (int64_t)ht[bz + ia] * f1) / e);
+    int32_t c = (int32_t)(((int64_t)ht[ba + ia] * (SLOT - f1) + (int64_t)ht[bz + ia] * f1) / e);
+    if (c > 255) c = 255;
     LL[p] += l;
     LT[p] += l * c;
   }
   for (int p = 0; p < NPIX; p++) {
     const int32_t v = LL[p];
     if (v <= 0) continue;
-    const int32_t t = TONE[v >= 16380 ? 4095 : v >> 2];
-    if (t < 4) continue;
+    const int32_t t0 = TONE[v >= 16380 ? 4095 : v >> 2];
+    if (t0 < 10) continue;
     const int32_t c = LT[p] / v;
+    const int32_t fl = FL[c];
+    if (t0 < (fl >> 1)) continue;
+    const int32_t t = t0 < fl ? fl : t0;
     PFCanvas::setPixel(p & 63, p >> 6, (uint8_t)((RR[c] * t) >> 8), (uint8_t)((RG[c] * t) >> 8), (uint8_t)((RB[c] * t) >> 8));
   }
   PFCanvas::present();
