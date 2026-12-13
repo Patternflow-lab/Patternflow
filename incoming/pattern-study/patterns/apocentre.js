@@ -333,7 +333,7 @@ export function update(dt, input, params) {
 }
 
 const LF = new Uint32Array(W * H); // the small galaxy's own light at each LED
-const G = new Int32Array(NA * NRB); // the debris's light on the polar grid, as steps and then as sums
+const G = new Int32Array(NA * NRB); // the debris's light on the polar grid, as steps up and down
 const GV = new Uint16Array(NA * NRB); // and the sums less the floor, as the LEDs read them
 
 // a point of light on the LEDs, its place in 256ths of an LED, shared among the four nearest
@@ -417,14 +417,17 @@ export function draw(display, params) {
     streak(ia * NRB, q0, S0 >> 8, S0 & 255, E0 >> 8, E0 & 255);
     streak(((ia + 1) & 63) * NRB, dens - q0, S0 >> 8, S0 & 255, E0 >> 8, E0 & 255);
   }
-  // the sum outward along each way, less the floor
+  // the sum outward along each way, less the floor; each step is shared a quarter to each neighbouring way first,
+  // so an arc is not a row of beads
   for (let a = 0; a < NA; a++) {
+    const o0 = a * NRB;
+    const op = ((a + NA - 1) & 63) * NRB;
+    const on = ((a + 1) & 63) * NRB;
     let run = 0;
     for (let k = 0; k < NRB; k++) {
-      const o = a * NRB + k;
-      run += G[o];
+      run += (G[op + k] + 2 * G[o0 + k] + G[on + k]) >> 2;
       const v = run - FLR[k];
-      GV[o] = v < 0 ? 0 : v > 65535 ? 65535 : v;
+      GV[o0 + k] = v < 0 ? 0 : v > 65535 ? 65535 : v;
     }
   }
   // the small galaxy on its way in, a soft knot; after its first pass, the heart that the Nucleus keeps

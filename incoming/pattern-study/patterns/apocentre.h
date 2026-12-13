@@ -91,7 +91,7 @@ static int32_t* HOST = nullptr;  // and the elliptical's own small bright core
 // toward the next cell out (8 bits) and toward the next way round (8 bits), and whether that next way is the first
 static uint32_t* LP = nullptr;
 static int32_t HY0 = H, HY1 = -1;  // the rows the core's glow reaches
-static int32_t* G = nullptr;      // the debris's light on the polar grid, as steps and then as sums
+static int32_t* G = nullptr;      // the debris's light on the polar grid, as steps up and down
 static uint16_t* GV = nullptr;    // and the sums less the floor, as the LEDs read them
 static uint32_t* KL = nullptr;    // a bundle's light a step out of the grid by the length of its stretch
 // for each phase, how far out a bundle stands as a share of its amplitude and how far its way is turned from the
@@ -505,14 +505,17 @@ void draw() {
     streak(ia * NRB, q0, S0v >> 8, S0v & 255, E0v >> 8, E0v & 255);
     streak(((ia + 1) & 63) * NRB, dens - q0, S0v >> 8, S0v & 255, E0v >> 8, E0v & 255);
   }
-  // the sum outward along each way, less the floor
+  // the sum outward along each way, less the floor; each step is shared a quarter to each neighbouring way first,
+  // so an arc is not a row of beads
   for (int a = 0; a < NA; a++) {
+    const int o0 = a * NRB;
+    const int op = ((a + NA - 1) & 63) * NRB;
+    const int on = ((a + 1) & 63) * NRB;
     int32_t run = 0;
     for (int k = 0; k < NRB; k++) {
-      const int o = a * NRB + k;
-      run += G[o];
+      run += (G[op + k] + 2 * G[o0 + k] + G[on + k]) >> 2;
       const int32_t v = run - FLR[k];
-      GV[o] = (uint16_t)(v < 0 ? 0 : v > 65535 ? 65535 : v);
+      GV[o0 + k] = (uint16_t)(v < 0 ? 0 : v > 65535 ? 65535 : v);
     }
   }
   // the small galaxy on its way in, a soft knot; after its first pass, the heart that the Nucleus keeps
