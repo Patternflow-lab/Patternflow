@@ -46,8 +46,8 @@ constexpr int H = FRAME_H;
 constexpr int NPIX = W * H;
 constexpr int HW = W >> 1;
 constexpr int HH = H >> 1;
-constexpr int NB = 3000;  // large grains, which ride into the bow
-constexpr int NV = 1400;  // small grains, which the starlight turns into the dust wave
+constexpr int NB = 2000;  // large grains, which ride into the bow
+constexpr int NV = 1000;  // small grains, which the starlight turns into the dust wave
 constexpr int N = NB + NV;
 constexpr int NU = 128;                    // rows in the shell tables
 constexpr int32_t UEND = (NU - 1) << 8;    // a grain's place along its shell, in 256ths of a row, ends here
@@ -59,8 +59,8 @@ constexpr int32_t DMAX = 24;               // and how many rows after it the gra
 constexpr int32_t DW2 = 24 * 24;           // the square of DV and DMAX in rows, over which a small grain's light rises and falls
 constexpr int32_t WARM = 450;              // steps run before the first frame
 constexpr int32_t FLOOR = 60;              // taken off every LED's light, so the sky stays black
-constexpr int32_t GB = 24;                 // one large grain's light, 256ths
-constexpr int32_t GV = 50;                 // one small grain's light, 256ths
+constexpr int32_t GB = 36;                 // one large grain's light, 256ths
+constexpr int32_t GV = 70;                 // one small grain's light, 256ths
 constexpr int32_t HMAX = 819;              // the steepest heading, 72 degrees in 4096ths of a turn
 
 float headingK = 0.0f, windK = 2.0f, clumpsK = 0.0f, grainsK = 0.06f;  // where the Lab opens them
@@ -268,7 +268,7 @@ static const int16_t LIMB[257] = {
 };
 // IL is the starlight a grain gets at a distance of q / 2 LEDs, 4096 at seven and a half, falling as the distance to
 // the 1.3 (the bow's column through the limb thickens down the wings, which the plain inverse square leaves out). TT is
-// the grain's warmth for the colour, 0 to 255, falling as the distance to the 0.42. RB is how far the bow stands off at
+// the dust's warmth for the colour at that distance, 0 to 255, falling as the distance to the 0.42. RB is how far the bow stands off at
 // a density of q / 16 against the cloud's mean, (q / 16) to the -0.35, Q12. LIMB is how much brighter an optically thin
 // shell looks where its normal is at |cos| = k / 256 from your line of sight, 1 / |cos| capped at 7, Q8.
 
@@ -287,6 +287,8 @@ static int16_t FADE[256];
 static uint8_t TONE[4096];
 static uint8_t RR[256], RG[256], RBL[256];
 static int32_t JB[257], JV[257];
+static uint8_t QN[1024];  // q for TT from an LED's squared distance d2 to the star, for d2 under 1024
+static uint8_t QF[256];   // and by d2 / 64 past it
 static int32_t WT[256];
 
 static int32_t* gu = nullptr;   // where along its shell, 256ths of a row; a small grain below zero is on the far side
@@ -297,9 +299,8 @@ static int16_t* gd = nullptr;   // how far in or out of the shell's middle, -255
 static int16_t* gf = nullptr;   // the phase of the shell's ripple where it rides
 static uint8_t* gw = nullptr;   // how dense the cloud was where it came from, 0..255
 static int32_t* LB = nullptr;   // light
-static int32_t* LT = nullptr;   // light times warmth
 static int32_t* HB = nullptr;   // the soft half of the light, on a grid of 2 by 2 LEDs
-static int32_t* HT = nullptr;
+static int32_t* HU = nullptr;   // the half grid spread along its rows to the LEDs' columns
 
 static uint32_t seed = 1, es = 1;
 static int32_t wk = -99999;
@@ -373,6 +374,13 @@ static int32_t vnoise(int32_t x, int32_t y, int32_t z) {
   return b0 + (((b1 - b0) * fz) >> 8);
 }
 
+// twice the square root of n, rounded down, by integers
+static int32_t isqrt2(int32_t n) {
+  int32_t r = 0;
+  while ((r + 1) * (r + 1) <= 4 * n) r++;
+  return r;
+}
+
 // where along a shell a grain first touches it, for a distance from the axis of k / 256 of the shell's last row (the
 // wave), or a squared distance (the bow, where the grains come evenly over the area ahead): built once from P by
 // walking the rows. The wave's grains are spread evenly in distance instead, so more of them touch near its vertex,
@@ -393,7 +401,7 @@ static void joins(const int16_t* P, int32_t* J, bool lin) {
   }
 }
 
-static bool ready() { return gu && gj && gc && gs && gd && gf && gw && LB && LT && HB && HT; }
+static bool ready() { return gu && gj && gc && gs && gd && gf && gw && LB && HB && HU; }
 
 void setup() {
   {
@@ -437,6 +445,8 @@ void setup() {
   }
   joins(BP, JB, false);
   joins(VP, JV, true);
+  for (int32_t d = 0; d < 1024; d++) QN[d] = (uint8_t)isqrt2(d);
+  for (int32_t j = 0; j < 256; j++) QF[j] = (uint8_t)imin(255, isqrt2(j * 64 + 32));
   if (!gu) {
     gu = (int32_t*)PFMem::alloc(N * sizeof(int32_t));
     gj = (int32_t*)PFMem::alloc(NV * sizeof(int32_t));
@@ -446,9 +456,8 @@ void setup() {
     gf = (int16_t*)PFMem::alloc(N * sizeof(int16_t));
     gw = (uint8_t*)PFMem::alloc(N);
     LB = (int32_t*)PFMem::alloc(NPIX * sizeof(int32_t));
-    LT = (int32_t*)PFMem::alloc(NPIX * sizeof(int32_t));
     HB = (int32_t*)PFMem::alloc(HW * HH * sizeof(int32_t));
-    HT = (int32_t*)PFMem::alloc(HW * HH * sizeof(int32_t));
+    HU = (int32_t*)PFMem::alloc(HH * W * sizeof(int32_t));
   }
   inited = false;
   wk = -99999;
@@ -615,9 +624,9 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
-// light L of warmth t at (x, y) in 256ths of an LED: sh 256ths of it shared between the four LEDs round it, the rest
-// between the four cells round it on the half grid, which the frame spreads over 4 by 4 LEDs
-static inline void splat(int32_t x, int32_t y, int32_t L, int32_t t, int32_t sh) {
+// light L at (x, y) in 256ths of an LED: sh 256ths of it shared between the four LEDs round it, the rest between the
+// four cells round it on the half grid, which the frame spreads over 4 by 4 LEDs
+static inline void splat(int32_t x, int32_t y, int32_t L, int32_t sh) {
   const int32_t fx = x & 255;
   const int32_t fy = y & 255;
   const int32_t o = (y >> 8) * W + (x >> 8);
@@ -628,13 +637,9 @@ static inline void splat(int32_t x, int32_t y, int32_t L, int32_t t, int32_t sh)
     const int32_t l01 = (c * ((256 - fx) * fy)) >> 16;
     const int32_t l11 = (c * (fx * fy)) >> 16;
     LB[o] += l00;
-    LT[o] += l00 * t;
     LB[o + 1] += l10;
-    LT[o + 1] += l10 * t;
     LB[o + W] += l01;
-    LT[o + W] += l01 * t;
     LB[o + W + 1] += l11;
-    LT[o + W + 1] += l11 * t;
   }
   const int32_t hx = (x - 128) >> 1;
   const int32_t hy = (y - 128) >> 1;
@@ -648,13 +653,9 @@ static inline void splat(int32_t x, int32_t y, int32_t L, int32_t t, int32_t sh)
   const int32_t m01 = (s * ((256 - gx) * gy)) >> 16;
   const int32_t m11 = (s * (gx * gy)) >> 16;
   HB[h] += m00;
-  HT[h] += m00 * t;
   HB[h + 1] += m10;
-  HT[h + 1] += m10 * t;
   HB[h + HW] += m01;
-  HT[h + HW] += m01 * t;
   HB[h + HW + 1] += m11;
-  HT[h + HW + 1] += m11 * t;
 }
 
 constexpr int32_t XMAX = (W - 1) << 8;
@@ -692,14 +693,8 @@ void draw() {
   const int32_t s = k4 <= 245 ? ((k4 + 4096) * 1229) / 4341 : 1229 + ((k4 - 245) * 2253) / 3851;
   const int32_t kB = 4096 - ((s * 3) >> 2);
   const int32_t kV = s * 2;
-  for (int32_t i = 0; i < NPIX; i++) {
-    LB[i] = 0;
-    LT[i] = 0;
-  }
-  for (int32_t i = 0; i < HW * HH; i++) {
-    HB[i] = 0;
-    HT[i] = 0;
-  }
+  for (int32_t i = 0; i < NPIX; i++) LB[i] = 0;
+  for (int32_t i = 0; i < HW * HH; i++) HB[i] = 0;
   const int32_t r0 = r0V;
   const int32_t dd = ddV;
   const int32_t fl = (int32_t)((uint32_t)T * 7u) & 4095;
@@ -710,7 +705,7 @@ void draw() {
     const int32_t f = u & 255;
     int32_t a = lerp16(BA, ri, f);
     int32_t p = lerp16(BP, ri, f);
-    int32_t rs = lerp16(BRS, ri, f);
+    int32_t rs = BRS[ri];
     const int32_t sc = 4096 + ((gd[i] * (96 + 2 * ri) * 5) >> 12) + ((((ri * 180) >> 7) * SIN[(gf[i] + ri * 12 - fl) & 4095]) >> 14);
     a = (a * sc) >> 12;
     p = (p * sc) >> 12;
@@ -727,12 +722,12 @@ void draw() {
     if (q > 255) q = 255;
     // an optically thin shell is brighter where you look along it: the path through it is 1 / |cos| of the angle
     // between its normal and your line of sight
-    const int32_t mu = ((lerp16(BNA, ri, f) * sh) >> 14) - ((((lerp16(BNP, ri, f) * gs[i]) >> 14) * ch) >> 14);
+    const int32_t mu = ((BNA[ri] * sh) >> 14) - ((((BNP[ri] * gs[i]) >> 14) * ch) >> 14);
     int32_t k = (mu < 0 ? -mu : mu) >> 6;
     if (k > 256) k = 256;
     int32_t L = (((((((IL[q] * WT[gw[i]]) >> 6) * kB) >> 12) * GB) >> 8) * LIMB[k]) >> 8;
     if (L > 32767) L = 32767;
-    if (L > 0) splat(x, y, L, TT[q], 128);
+    if (L > 0) splat(x, y, L, 128);
   }
   // the dust wave
   if (kV > 0) {
@@ -748,9 +743,11 @@ void draw() {
       const int32_t cw = 256 - (dq * dq * 256) / DW2;
       if (cw <= 0) continue;
       const int32_t off = (dq * dq * 683) >> 10;
-      const int32_t a = lerp16(VA, ri, f) + ((off * lerp16(VNA, ri, f)) >> 14);
-      const int32_t p = lerp16(VP, ri, f) + ((off * lerp16(VNP, ri, f)) >> 14);
-      const int32_t rs = lerp16(VRS, ri, f) + off;
+      const int32_t nA = lerp16(VNA, ri, f);
+      const int32_t nP = lerp16(VNP, ri, f);
+      const int32_t a = lerp16(VA, ri, f) + ((off * nA) >> 14);
+      const int32_t p = lerp16(VP, ri, f) + ((off * nP) >> 14);
+      const int32_t rs = VRS[ri] + off;
       const int32_t aL = (a * dd) >> 10;
       const int32_t pL = (p * dd) >> 10;
       if (aL < -CL || aL > CL || pL > CL || pL < -CL) continue;
@@ -763,12 +760,12 @@ void draw() {
       if (x < 0 || y < 0 || x >= XMAX || y >= YMAX) continue;
       int32_t q = (rs * dd) >> 17;
       if (q > 255) q = 255;
-      const int32_t mu = ((lerp16(VNA, ri, f) * sh) >> 14) - ((((lerp16(VNP, ri, f) * gss) >> 14) * ch) >> 14);
+      const int32_t mu = ((nA * sh) >> 14) - ((((nP * gss) >> 14) * ch) >> 14);
       int32_t k = (mu < 0 ? -mu : mu) >> 6;
       if (k > 256) k = 256;
       int32_t L = (((((((((IL[q] * WT[gw[i]]) >> 6) * kV) >> 12) * GV) >> 8) * LIMB[k]) >> 8) * cw) >> 8;
       if (L > 32767) L = 32767;
-      if (L > 0) splat(x, y, L, TT[q], 0);
+      if (L > 0) splat(x, y, L, 0);
     }
   }
   // the star
@@ -779,29 +776,38 @@ void draw() {
       const int32_t v = STAR[(j + 2) * 5 + k + 2];
       const int32_t o = (cy + j) * W + cx + k;
       LB[o] += v;
-      LT[o] += v * 255;
     }
   }
-  // each LED: its own light and the half grid's, 9:3:3:1 from the four nearest cells
+  // each LED: its own light and the half grid's, 9:3:3:1 from the four nearest cells, and the warmth of dust at its
+  // distance from the star on the panel. No dust lies nearer the star than the bow's nose, so outside the star's own
+  // glow that distance is never taken under the standoff. The 9:3:3:1 goes as 3:1 along each row of cells into HU,
+  // then 3:1 down
+  const int32_t s2 = (r0 * r0) >> 16;
+  for (int32_t r = 0; r < HH; r++) {
+    const int32_t a = r * HW;
+    const int32_t u = r * W;
+    for (int32_t kx = 0; kx < HW; kx++) {
+      const int32_t c3 = HB[a + kx] * 3;
+      HU[u + 2 * kx] = c3 + HB[a + (kx > 0 ? kx - 1 : 0)];
+      HU[u + 2 * kx + 1] = c3 + HB[a + (kx < HW - 1 ? kx + 1 : HW - 1)];
+    }
+  }
   for (int32_t y = 0; y < H; y++) {
     const int32_t ky = y >> 1;
     int32_t ny = (y & 1) ? ky + 1 : ky - 1;
     if (ny < 0) ny = 0;
     if (ny >= HH) ny = HH - 1;
-    const int32_t ka = ky * HW;
-    const int32_t na = ny * HW;
+    const int32_t ka = ky * W;
+    const int32_t na = ny * W;
     const int32_t o = y * W;
     for (int32_t x = 0; x < W; x++) {
-      const int32_t kx = x >> 1;
-      int32_t nx = (x & 1) ? kx + 1 : kx - 1;
-      if (nx < 0) nx = 0;
-      if (nx >= HW) nx = HW - 1;
-      const int32_t L = LB[o + x] + ((HB[ka + kx] * 9 + (HB[ka + nx] + HB[na + kx]) * 3 + HB[na + nx]) >> 4);
+      const int32_t L = LB[o + x] + ((HU[ka + x] * 3 + HU[na + x]) >> 4);
       if (L <= FLOOR) continue;
-      const int32_t Lt = LT[o + x] + ((HT[ka + kx] * 9 + (HT[ka + nx] + HT[na + kx]) * 3 + HT[na + nx]) >> 4);
-      int32_t t = Lt / L;
-      if (t < 0) t = 0;
-      if (t > 255) t = 255;
+      const int32_t dx = x - cx;
+      const int32_t dy = y - cy;
+      int32_t d2 = dx * dx + dy * dy;
+      if (d2 < s2 && (dx > 2 || dx < -2 || dy > 2 || dy < -2)) d2 = s2;
+      const int32_t t = TT[d2 < 1024 ? QN[d2] : QF[d2 >> 6 > 255 ? 255 : d2 >> 6]];
       int32_t e = L - FLOOR;
       if (e > 4095) e = 4095;
       const int32_t v = TONE[e];

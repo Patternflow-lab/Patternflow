@@ -22,8 +22,8 @@ const H = 128;
 const NPIX = W * H;
 const HW = W >> 1;
 const HH = H >> 1;
-const NB = 3000; // large grains, which ride into the bow
-const NV = 1400; // small grains, which the starlight turns into the dust wave
+const NB = 2000; // large grains, which ride into the bow
+const NV = 1000; // small grains, which the starlight turns into the dust wave
 const N = NB + NV;
 const NU = 128; // rows in the shell tables
 const UEND = (NU - 1) << 8; // a grain's place along its shell, in 256ths of a row, ends here
@@ -35,8 +35,8 @@ const DMAX = 24; // and how many rows after it the grain has drifted too far out
 const DW2 = 24 * 24; // the square of DV and DMAX in rows, over which a small grain's light rises and falls
 const WARM = 450; // steps run before the first frame
 const FLOOR = 60; // taken off every LED's light, so the sky stays black
-const GB = 24; // one large grain's light, 256ths
-const GV = 50; // one small grain's light, 256ths
+const GB = 36; // one large grain's light, 256ths
+const GV = 70; // one small grain's light, 256ths
 const HMAX = 819; // the steepest heading, 72 degrees in 4096ths of a turn
 
 // The shells, NU + 1 rows each. B is the bow: Wilkin's thin shell, R(theta) = R0 csc(theta) sqrt(3 (1 - theta cot theta)),
@@ -242,7 +242,7 @@ const LIMB = new Int16Array([
 ]);
 // IL is the starlight a grain gets at a distance of q / 2 LEDs, 4096 at seven and a half, falling as the distance to
 // the 1.3 (the bow's column through the limb thickens down the wings, which the plain inverse square leaves out). TT is
-// the grain's warmth for the colour, 0 to 255, falling as the distance to the 0.42. RB is how far the bow stands off at
+// the dust's warmth for the colour at that distance, 0 to 255, falling as the distance to the 0.42. RB is how far the bow stands off at
 // a density of q / 16 against the cloud's mean, (q / 16) to the -0.35, Q12. LIMB is how much brighter an optically thin
 // shell looks where its normal is at |cos| = k / 256 from your line of sight, 1 / |cos| capped at 7, Q8.
 
@@ -311,6 +311,18 @@ const STAR = new Int32Array([
   60, 300, 620, 300, 60,
   0, 60, 110, 60, 0,
 ]);
+
+// twice the square root of n, rounded down, by integers
+function isqrt2(n) {
+  let r = 0;
+  while ((r + 1) * (r + 1) <= 4 * n) r++;
+  return r;
+}
+// q for TT from an LED's squared distance d2 to the star: QN for d2 under 1024, QF by d2 / 64 past it
+const QN = new Uint8Array(1024);
+const QF = new Uint8Array(256);
+for (let d = 0; d < 1024; d++) QN[d] = isqrt2(d);
+for (let j = 0; j < 256; j++) QF[j] = Math.min(255, isqrt2(j * 64 + 32));
 
 // where along a shell a grain first touches it, for a distance from the axis of k / 256 of the shell's last row (the
 // wave), or a squared distance (the bow, where the grains come evenly over the area ahead): built once from P by
@@ -403,9 +415,8 @@ function newState() {
     gf: new Int16Array(N), // the phase of the shell's ripple where it rides
     gw: new Uint8Array(N), // how dense the cloud was where it came from, 0..255
     LB: new Int32Array(NPIX), // light
-    LT: new Int32Array(NPIX), // light times warmth
     HB: new Int32Array(HW * HH), // the soft half of the light, on a grid of 2 by 2 LEDs
-    HT: new Int32Array(HW * HH),
+    HU: new Int32Array(HH * W), // the half grid spread along its rows to the LEDs' columns
     WT: new Int32Array(256), // a grain's weight by the density it came from, Q6, for the clumps knob
     wk: -99999,
     T: 0, // steps since the start
@@ -586,14 +597,13 @@ export function update(dt, input, params) {
   }
 }
 
-// light L of warmth t at (x, y) in 256ths of an LED: sh 256ths of it shared between the four LEDs round it, the rest
-// between the four cells round it on the half grid, which the frame spreads over 4 by 4 LEDs
-function splat(st, x, y, L, t, sh) {
+// light L at (x, y) in 256ths of an LED: sh 256ths of it shared between the four LEDs round it, the rest between the
+// four cells round it on the half grid, which the frame spreads over 4 by 4 LEDs
+function splat(st, x, y, L, sh) {
   const fx = x & 255;
   const fy = y & 255;
   const o = (y >> 8) * W + (x >> 8);
   const LB = st.LB;
-  const LT = st.LT;
   const c = (L * sh) >> 8;
   if (c > 0) {
     const l00 = (c * ((256 - fx) * (256 - fy))) >> 16;
@@ -601,13 +611,9 @@ function splat(st, x, y, L, t, sh) {
     const l01 = (c * ((256 - fx) * fy)) >> 16;
     const l11 = (c * (fx * fy)) >> 16;
     LB[o] += l00;
-    LT[o] += l00 * t;
     LB[o + 1] += l10;
-    LT[o + 1] += l10 * t;
     LB[o + W] += l01;
-    LT[o + W] += l01 * t;
     LB[o + W + 1] += l11;
-    LT[o + W + 1] += l11 * t;
   }
   const hx = (x - 128) >> 1;
   const hy = (y - 128) >> 1;
@@ -617,19 +623,14 @@ function splat(st, x, y, L, t, sh) {
   const h = (hy >> 8) * HW + (hx >> 8);
   const s = L - c;
   const HB = st.HB;
-  const HT = st.HT;
   const m00 = (s * ((256 - gx) * (256 - gy))) >> 16;
   const m10 = (s * (gx * (256 - gy))) >> 16;
   const m01 = (s * ((256 - gx) * gy)) >> 16;
   const m11 = (s * (gx * gy)) >> 16;
   HB[h] += m00;
-  HT[h] += m00 * t;
   HB[h + 1] += m10;
-  HT[h + 1] += m10 * t;
   HB[h + HW] += m01;
-  HT[h + HW] += m01 * t;
   HB[h + HW + 1] += m11;
-  HT[h + HW + 1] += m11 * t;
 }
 
 const XMAX = (W - 1) << 8;
@@ -664,11 +665,8 @@ export function draw(display, params) {
   const kB = 4096 - ((s * 3) >> 2);
   const kV = s * 2;
   const LB = st.LB;
-  const LT = st.LT;
   LB.fill(0);
-  LT.fill(0);
   st.HB.fill(0);
-  st.HT.fill(0);
   const WT = st.WT;
   const r0 = st.r0;
   const dd = st.dd;
@@ -680,7 +678,7 @@ export function draw(display, params) {
     const f = u & 255;
     let a = lerp(BA, ri, f);
     let p = lerp(BP, ri, f);
-    let rs = lerp(BRS, ri, f);
+    let rs = BRS[ri];
     const sc = 4096 + ((st.gd[i] * (96 + 2 * ri) * 5) >> 12) + ((((ri * 180) >> 7) * SIN[(st.gf[i] + ri * 12 - fl) & 4095]) >> 14);
     a = (a * sc) >> 12;
     p = (p * sc) >> 12;
@@ -697,12 +695,12 @@ export function draw(display, params) {
     if (q > 255) q = 255;
     // an optically thin shell is brighter where you look along it: the path through it is 1 / |cos| of the angle
     // between its normal and your line of sight
-    const mu = ((lerp(BNA, ri, f) * sh) >> 14) - ((((lerp(BNP, ri, f) * st.gs[i]) >> 14) * ch) >> 14);
+    const mu = ((BNA[ri] * sh) >> 14) - ((((BNP[ri] * st.gs[i]) >> 14) * ch) >> 14);
     let k = (mu < 0 ? -mu : mu) >> 6;
     if (k > 256) k = 256;
     let L = (((((((IL[q] * WT[st.gw[i]]) >> 6) * kB) >> 12) * GB) >> 8) * LIMB[k]) >> 8;
     if (L > 32767) L = 32767;
-    if (L > 0) splat(st, x, y, L, TT[q], 128);
+    if (L > 0) splat(st, x, y, L, 128);
   }
   // the dust wave
   if (kV > 0) {
@@ -718,9 +716,11 @@ export function draw(display, params) {
       const cw = 256 - Math.floor((dq * dq * 256) / DW2);
       if (cw <= 0) continue;
       const off = (dq * dq * 683) >> 10;
-      const a = lerp(VA, ri, f) + ((off * lerp(VNA, ri, f)) >> 14);
-      const p = lerp(VP, ri, f) + ((off * lerp(VNP, ri, f)) >> 14);
-      const rs = lerp(VRS, ri, f) + off;
+      const nA = lerp(VNA, ri, f);
+      const nP = lerp(VNP, ri, f);
+      const a = lerp(VA, ri, f) + ((off * nA) >> 14);
+      const p = lerp(VP, ri, f) + ((off * nP) >> 14);
+      const rs = VRS[ri] + off;
       const aL = (a * dd) >> 10;
       const pL = (p * dd) >> 10;
       if (aL < -CL || aL > CL || pL > CL || pL < -CL) continue;
@@ -733,12 +733,12 @@ export function draw(display, params) {
       if (x < 0 || y < 0 || x >= XMAX || y >= YMAX) continue;
       let q = (rs * dd) >> 17;
       if (q > 255) q = 255;
-      const mu = ((lerp(VNA, ri, f) * sh) >> 14) - ((((lerp(VNP, ri, f) * gs) >> 14) * ch) >> 14);
+      const mu = ((nA * sh) >> 14) - ((((nP * gs) >> 14) * ch) >> 14);
       let k = (mu < 0 ? -mu : mu) >> 6;
       if (k > 256) k = 256;
       let L = (((((((((IL[q] * WT[st.gw[i]]) >> 6) * kV) >> 12) * GV) >> 8) * LIMB[k]) >> 8) * cw) >> 8;
       if (L > 32767) L = 32767;
-      if (L > 0) splat(st, x, y, L, TT[q], 0);
+      if (L > 0) splat(st, x, y, L, 0);
     }
   }
   // the star
@@ -749,31 +749,40 @@ export function draw(display, params) {
       const v = STAR[(j + 2) * 5 + k + 2];
       const o = (cy + j) * W + cx + k;
       LB[o] += v;
-      LT[o] += v * 255;
     }
   }
-  // each LED: its own light and the half grid's, 9:3:3:1 from the four nearest cells
+  // each LED: its own light and the half grid's, 9:3:3:1 from the four nearest cells, and the warmth of dust at its
+  // distance from the star on the panel. No dust lies nearer the star than the bow's nose, so outside the star's own
+  // glow that distance is never taken under the standoff. The 9:3:3:1 goes as 3:1 along each row of cells into HU,
+  // then 3:1 down
+  const s2 = (r0 * r0) >> 16;
   const HB = st.HB;
-  const HT = st.HT;
+  const HU = st.HU;
+  for (let r = 0; r < HH; r++) {
+    const a = r * HW;
+    const u = r * W;
+    for (let kx = 0; kx < HW; kx++) {
+      const c3 = HB[a + kx] * 3;
+      HU[u + 2 * kx] = c3 + HB[a + (kx > 0 ? kx - 1 : 0)];
+      HU[u + 2 * kx + 1] = c3 + HB[a + (kx < HW - 1 ? kx + 1 : HW - 1)];
+    }
+  }
   for (let y = 0; y < H; y++) {
     const ky = y >> 1;
     let ny = y & 1 ? ky + 1 : ky - 1;
     if (ny < 0) ny = 0;
     if (ny >= HH) ny = HH - 1;
-    const ka = ky * HW;
-    const na = ny * HW;
+    const ka = ky * W;
+    const na = ny * W;
     const o = y * W;
     for (let x = 0; x < W; x++) {
-      const kx = x >> 1;
-      let nx = x & 1 ? kx + 1 : kx - 1;
-      if (nx < 0) nx = 0;
-      if (nx >= HW) nx = HW - 1;
-      const L = LB[o + x] + ((HB[ka + kx] * 9 + (HB[ka + nx] + HB[na + kx]) * 3 + HB[na + nx]) >> 4);
+      const L = LB[o + x] + ((HU[ka + x] * 3 + HU[na + x]) >> 4);
       if (L <= FLOOR) continue;
-      const Lt = LT[o + x] + ((HT[ka + kx] * 9 + (HT[ka + nx] + HT[na + kx]) * 3 + HT[na + nx]) >> 4);
-      let t = Math.floor(Lt / L);
-      if (t < 0) t = 0;
-      if (t > 255) t = 255;
+      const dx = x - cx;
+      const dy = y - cy;
+      let d2 = dx * dx + dy * dy;
+      if (d2 < s2 && (dx > 2 || dx < -2 || dy > 2 || dy < -2)) d2 = s2;
+      const t = TT[d2 < 1024 ? QN[d2] : QF[d2 >> 6 > 255 ? 255 : d2 >> 6]];
       let e = L - FLOOR;
       if (e > 4095) e = 4095;
       const v = TONE[e];
