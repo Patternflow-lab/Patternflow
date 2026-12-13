@@ -526,8 +526,14 @@ export function draw(display, params) {
   for (let i = 0; i < N; i++) {
     const s = st.ps[i];
     if (s > 1) continue;
-    const r = st.pr[i];
     const p = st.pp[i];
+    let r = st.pr[i];
+    if (s === 0) {
+      // each grain's orbit is a little oval, a different one for each grain, so a swept ring is a band of glitter and not a drawn line
+      const h = Math.imul(i, 0x9e3779b1) >>> 0;
+      const amp = (r * ((h >>> 8) & 255)) >> 11;
+      r += (amp * cosP(p - ((h >>> 16) << 4))) >> 14;
+    }
     const c = cosP(p);
     const sn = sinP(p);
     const rk = Math.min(63, r >> 10);
@@ -703,9 +709,11 @@ export function draw(display, params) {
       }
     }
   }
+  // most of the panel is black sky, already clear, so only lit LEDs are written
   for (let y = 0; y < H; y++) {
     const o = y * W;
     for (let x = 0; x < W; x++) {
+      if ((LR[o + x] | LG[o + x] | LB[o + x]) === 0) continue;
       const r = Math.min(4095, LR[o + x]);
       const g = Math.min(4095, LG[o + x]);
       const b = Math.min(4095, LB[o + x]);

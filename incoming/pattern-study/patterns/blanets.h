@@ -536,8 +536,14 @@ void draw() {
   for (int i = 0; i < N; i++) {
     const int32_t s = ps[i];
     if (s > 1) continue;
-    const int32_t r = pr[i];
     const int32_t p = pp[i];
+    int32_t r = pr[i];
+    if (s == 0) {
+      // each grain's orbit is a little oval, a different one for each grain
+      const uint32_t h = (uint32_t)i * 0x9e3779b1u;
+      const int32_t amp = (r * (int32_t)((h >> 8) & 255)) >> 11;
+      r += (amp * cosP(p - (int32_t)((h >> 16) << 4))) >> 14;
+    }
     const int32_t c = cosP(p);
     const int32_t sn = sinP(p);
     const int32_t rk = imin(63, r >> 10);
@@ -713,9 +719,12 @@ void draw() {
       }
     }
   }
+  // most of the panel is black sky, so clear it once and write only the lit LEDs
+  PFCanvas::clear();
   for (int32_t y = 0; y < H; y++) {
     const int32_t o = y * W;
     for (int32_t x = 0; x < W; x++) {
+      if ((LR[o + x] | LG[o + x] | LB[o + x]) == 0) continue;
       const int32_t r = imin(4095, LR[o + x]);
       const int32_t g = imin(4095, LG[o + x]);
       const int32_t b = imin(4095, LB[o + x]);
