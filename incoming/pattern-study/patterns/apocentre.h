@@ -54,7 +54,7 @@ constexpr int32_t AMAXQ = 960;     // the farthest a bundle turns back, 60 LEDs,
 constexpr int32_t ADW = 1248;      // where a new small galaxy starts its fall, 78 LEDs out
 constexpr int NWT = 1280;
 constexpr uint32_t QUARTER = 1073741824u;  // a quarter turn of phase
-constexpr int32_t GAIN = 2000;
+constexpr int32_t GAIN = 2600;
 constexpr int NKL = 1700;
 constexpr int NA = 64;    // the light is gathered on a polar grid: 64 ways round the core
 constexpr int NRB = 148;  // and 148 steps out from it, each half an LED
@@ -78,6 +78,7 @@ static uint8_t PB[256];
 static uint16_t* Q_ = nullptr;   // where in the spread of energies a bundle sits, 0 the outermost
 static int16_t* U_ = nullptr;    // its way out of the axis, in units of the fan, standard deviation 4096
 static uint16_t* AX = nullptr;   // the axis it left along, in 65536ths of a turn
+static uint16_t* TP = nullptr;   // the farthest its small galaxy's stars turn back, in sixteenths of an LED
 static uint32_t* TH = nullptr;   // its phase on its orbit: the far turning point at 0, the core at a quarter
 static int32_t* PS = nullptr;    // how far its orbit has turned, in 2^32 of a turn
 static int16_t* S0 = nullptr;    // a little turning of its own, from a small miss
@@ -101,6 +102,7 @@ static int32_t nxtV = 0;
 static int32_t nV = 0;  // steps so far
 // the small galaxy now falling, if any: amplitude in sixteenths of an LED, phase, axis, passes so far
 static int32_t dlV = 0, dAV = ADW, daxV = 0, passV = 0, waitV = 0;
+static int32_t dtpV = AMAXQ, dfanV = 4096, dpsV = 0;  // its size, its cone and its turning
 static uint32_t dthV = 0;
 static uint32_t seed = 1;
 static int32_t k1V = 0, k2V = 8192, k3V = 0, k4V = 245;
@@ -165,7 +167,7 @@ static int32_t atan2i(int32_t y, int32_t x) {
 }
 
 static bool ready() {
-  return Q_ && U_ && AX && TH && PS && S0 && BORN && LF && FLR && HOST && LP && G && RT && PHI && KL;
+  return Q_ && U_ && AX && TP && TH && PS && S0 && BORN && LF && FLR && HOST && LP && G && RT && PHI && KL;
 }
 
 void setup() {
@@ -231,6 +233,7 @@ void setup() {
     Q_ = (uint16_t*)PFMem::alloc(P * sizeof(uint16_t));
     U_ = (int16_t*)PFMem::alloc(P * sizeof(int16_t));
     AX = (uint16_t*)PFMem::alloc(P * sizeof(uint16_t));
+    TP = (uint16_t*)PFMem::alloc(P * sizeof(uint16_t));
     TH = (uint32_t*)PFMem::alloc(P * sizeof(uint32_t));
     PS = (int32_t*)PFMem::alloc(P * sizeof(int32_t));
     S0 = (int16_t*)PFMem::alloc(P * sizeof(int16_t));
@@ -255,6 +258,7 @@ void setup() {
       Q_[i] = 0;
       U_[i] = 0;
       AX[i] = 0;
+      TP[i] = AMAXQ;
       TH[i] = 0;
       PS[i] = 0;
       S0[i] = 0;
@@ -293,6 +297,9 @@ void setup() {
   daxV = 0;
   passV = 0;
   waitV = 0;
+  dtpV = AMAXQ;
+  dfanV = 4096;
+  dpsV = 0;
   k3t = -1;
   tacc = 0;
   inited = false;
@@ -314,24 +321,33 @@ static void burst(int32_t count) {
     const int32_t i = nxtV;
     nxtV = nxtV + 1 == P ? 0 : nxtV + 1;
     Q_[i] = (uint16_t)(nextR() >> 16);
-    U_[i] = (int16_t)gauss();
-    S0[i] = (int16_t)((gauss() * 197) >> 12);
+    U_[i] = (int16_t)((gauss() * dfanV) >> 12);
+    S0[i] = (int16_t)(((gauss() * 197) >> 12) + dpsV);
     AX[i] = (uint16_t)daxV;
+    TP[i] = (uint16_t)dtpV;
     TH[i] = dthV;
     PS[i] = 0;
     BORN[i] = nV;
   }
 }
 
-// a new small galaxy at the far end of an axis within 31 degrees of the panel's long way, from above or below
+// a new small galaxy at the far end of an axis within 50 degrees of the panel's long way, from above or below
 static void newDwarf() {
   const int32_t side = (nextR() >> 31) ? 16384 : 49152;
-  daxV = (side + rndInt(11469) - 5734) & 65535;
+  daxV = (side + rndInt(18205) - 9102) & 65535;
+  // each small galaxy its own size, its own cone, and its own slow turning, a degree or a few each orbit, as debris
+  // turns in an elliptical that is not quite round, so no two leave the same shells
+  dtpV = AMAXQ - rndInt(193);
+  dfanV = 2867 + rndInt(2459);
+  {
+    const int32_t m = 200 + rndInt(800);
+    dpsV = (nextR() >> 31) ? m : -m;
+  }
   dAV = ADW;
   dthV = 0;
   dlV = 1;
   passV = 0;
-  waitV = (65 + rndInt(30)) * 60;
+  waitV = (25 + rndInt(15)) * 60;
 }
 
 // the small galaxy and its heart: one step down its orbit, and a burst at each pass through the core
@@ -343,7 +359,7 @@ static void stepDwarf() {
   dthV = dthV + WT[dAV];
   if (((old - QUARTER) >> 31) != ((dthV - QUARTER) >> 31)) {
     const int32_t k4 = k4V;
-    const int32_t share = passV == 0 ? 2253 - ((1229 * k4) >> 12) : (492 * k4) >> 12;
+    const int32_t share = passV == 0 ? 1024 - ((614 * k4) >> 12) : (246 * k4) >> 12;
     burst((P * share) >> 12);
     passV++;
     dAV = (dAV * 13107) >> 14;
@@ -357,7 +373,7 @@ static void stepBundles() {
   const int32_t RS = (10486 * k3V) >> 12;
   for (int i = 0; i < P; i++) {
     if (BORN[i] < 0) continue;
-    const uint32_t w = WT[AMAXQ - ((S * (int32_t)Q_[i]) >> 16)];
+    const uint32_t w = WT[(int32_t)TP[i] - ((S * (int32_t)Q_[i]) >> 16)];
     TH[i] = TH[i] + w;
     PS[i] = (int32_t)((uint32_t)PS[i] + (uint32_t)((((int32_t)(w >> 8)) * (RS + S0[i])) >> 8));
   }
@@ -387,7 +403,7 @@ void update(float dt, const InputFrame& input) {
     for (int i = 0; i < P; i++) {
       if (BORN[i] < 0) continue;
       const uint32_t m = (uint32_t)(PRE - 1 - BORN[i]);
-      const uint32_t w = WT[AMAXQ - ((S * (int32_t)Q_[i]) >> 16)];
+      const uint32_t w = WT[(int32_t)TP[i] - ((S * (int32_t)Q_[i]) >> 16)];
       TH[i] = TH[i] + w * m;
       const int32_t d = (((int32_t)(w >> 8)) * (RS + S0[i])) >> 8;
       PS[i] = (int32_t)((uint32_t)PS[i] + (uint32_t)d * m);
@@ -461,7 +477,7 @@ void draw() {
   const int32_t fanT = 834 + ((1669 * k2V) >> 12);
   for (int i = 0; i < P; i++) {
     if (BORN[i] < 0) continue;
-    const int32_t A8 = (AMAXQ - ((S * (int32_t)Q_[i]) >> 16)) << 4;
+    const int32_t A8 = ((int32_t)TP[i] - ((S * (int32_t)Q_[i]) >> 16)) << 4;
     const int32_t ti = (int32_t)(TH[i] >> 20);
     // the phase runs from the far turning point: the bundle stands A cos out along its axis and b sin across it
     const int32_t r8 = (A8 * (int32_t)RT[ti]) >> 14;

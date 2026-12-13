@@ -27,7 +27,7 @@ const AMAXQ = 960; // the farthest a bundle turns back, 60 LEDs, in sixteenths o
 const ADW = 1248; // where a new small galaxy starts its fall, 78 LEDs out
 const NWT = 1280;
 const QUARTER = 1073741824; // a quarter turn of phase
-const GAIN = 2000;
+const GAIN = 2600;
 const NKL = 1700;
 const NA = 64; // the light is gathered on a polar grid: 64 ways round the core
 const NRB = 148; // and 148 steps out from it, each half an LED
@@ -193,6 +193,7 @@ function newState() {
     q: new Uint16Array(P), // where in the spread of energies a bundle sits, 0 the outermost
     u: new Int16Array(P), // its way out of the axis, in units of the fan, standard deviation 4096
     ax: new Uint16Array(P), // the axis it left along, in 65536ths of a turn
+    tp: new Uint16Array(P), // the farthest its small galaxy's stars turn back, in sixteenths of an LED
     th: new Uint32Array(P), // its phase on its orbit: the far turning point at 0, the core at a quarter
     ps: new Int32Array(P), // how far its orbit has turned, in 2^32 of a turn
     s0: new Int16Array(P), // a little turning of its own, from a small miss
@@ -209,6 +210,9 @@ function newState() {
     dA: ADW,
     dth: 0,
     dax: 0,
+    dtp: AMAXQ,
+    dfan: 4096,
+    dps: 0, // its turning, added to each bundle's own
     pass: 0,
     wait: 0,
     k1: 0,
@@ -236,24 +240,30 @@ function burst(st, count) {
     const i = st.nxt;
     st.nxt = st.nxt + 1 === P ? 0 : st.nxt + 1;
     st.q[i] = next(st) >>> 16;
-    st.u[i] = gauss(st);
-    st.s0[i] = (gauss(st) * 197) >> 12;
+    st.u[i] = (gauss(st) * st.dfan) >> 12;
+    st.s0[i] = ((gauss(st) * 197) >> 12) + st.dps;
     st.ax[i] = st.dax;
+    st.tp[i] = st.dtp;
     st.th[i] = st.dth;
     st.ps[i] = 0;
     st.born[i] = st.n;
   }
 }
 
-// a new small galaxy at the far end of an axis within 31 degrees of the panel's long way, from above or below
+// a new small galaxy at the far end of an axis within 50 degrees of the panel's long way, from above or below
 function newDwarf(st) {
   const side = next(st) >>> 31 ? 16384 : 49152;
-  st.dax = (side + rndInt(st, 11469) - 5734) & 65535;
+  st.dax = (side + rndInt(st, 18205) - 9102) & 65535;
+  // each small galaxy its own size, its own cone, and its own slow turning, a degree or a few each orbit, as debris
+  // turns in an elliptical that is not quite round, so no two leave the same shells
+  st.dtp = AMAXQ - rndInt(st, 193);
+  st.dfan = 2867 + rndInt(st, 2459);
+  st.dps = (200 + rndInt(st, 800)) * (next(st) >>> 31 ? 1 : -1);
   st.dA = ADW;
   st.dth = 0;
   st.dl = 1;
   st.pass = 0;
-  st.wait = (65 + rndInt(st, 30)) * 60;
+  st.wait = (25 + rndInt(st, 15)) * 60;
 }
 
 // the small galaxy and its heart: one step down its orbit, and a burst at each pass through the core
@@ -265,7 +275,7 @@ function stepDwarf(st) {
   st.dth = (st.dth + WT[st.dA]) >>> 0;
   if (((old - QUARTER) >>> 31) !== ((st.dth - QUARTER) >>> 31)) {
     const k4 = st.k4;
-    const share = st.pass === 0 ? 2253 - ((1229 * k4) >> 12) : (492 * k4) >> 12;
+    const share = st.pass === 0 ? 1024 - ((614 * k4) >> 12) : (246 * k4) >> 12;
     burst(st, (P * share) >> 12);
     st.pass++;
     st.dA = (st.dA * 13107) >> 14;
@@ -279,7 +289,7 @@ function stepBundles(st) {
   const RS = (10486 * st.k3) >> 12;
   for (let i = 0; i < P; i++) {
     if (st.born[i] < 0) continue;
-    const w = WT[AMAXQ - ((S * st.q[i]) >> 16)];
+    const w = WT[st.tp[i] - ((S * st.q[i]) >> 16)];
     st.th[i] = (st.th[i] + w) >>> 0;
     st.ps[i] = (st.ps[i] + (((w >>> 8) * (RS + st.s0[i])) >> 8)) | 0;
   }
@@ -306,7 +316,7 @@ export function update(dt, input, params) {
     for (let i = 0; i < P; i++) {
       if (st.born[i] < 0) continue;
       const m = PRE - 1 - st.born[i];
-      const w = WT[AMAXQ - ((S * st.q[i]) >> 16)];
+      const w = WT[st.tp[i] - ((S * st.q[i]) >> 16)];
       st.th[i] = (st.th[i] + Math.imul(w, m)) >>> 0;
       st.ps[i] = (st.ps[i] + Math.imul(((w >>> 8) * (RS + st.s0[i])) >> 8, m)) | 0;
     }
@@ -379,7 +389,7 @@ export function draw(display, params) {
   const fanT = 834 + ((1669 * st.k2) >> 12);
   for (let i = 0; i < P; i++) {
     if (st.born[i] < 0) continue;
-    const A8 = (AMAXQ - ((S * st.q[i]) >> 16)) << 4;
+    const A8 = (st.tp[i] - ((S * st.q[i]) >> 16)) << 4;
     const ti = st.th[i] >>> 20;
     // the phase runs from the far turning point: the bundle stands A cos out along its axis and b sin across it
     const r8 = (A8 * st.rt[ti]) >> 14;
