@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Phantom Jets
 // Author:  patternflow-lab
-// Lineage: original, pattern round 453; the south-polar plume of Enceladus that Cassini found in 2005 and saw backlit at high phase, the tiger-stripe fissures, the curtain eruptions that Joseph Spitale and colleagues (2015) showed can look like discrete jets where a curtain is seen edge-on, the plume's brightening toward the far point of the orbit that Matthew Hedman and colleagues (2013) measured, and forward scattering by micron grains whose lobe narrows as the grain grows, all from memory
+// Lineage: original, pattern round 453; the south-polar plume of Enceladus that Cassini found in 2005 and saw backlit at high phase, the tiger-stripe fissures, the curtain eruptions that Joseph Spitale and colleagues (2015) showed can look like discrete jets where a curtain is seen edge-on, and forward scattering by micron grains whose lobe narrows as the grain grows, all from memory
 // Twin:    incoming/pattern-study/patterns/phantom-jets.js (the JavaScript is the source of truth)
 //
 // The device's copy of Phantom Jets, in the form Pattern Lab's C++ export
@@ -98,7 +98,7 @@ static int32_t NRIM = 0;
 static int32_t jsV[JN], ju[JN], ja[JN], jb[JN], jw[JN], jl[JN];
 static int32_t act[4] = {256, 256, 256, 256};
 static uint32_t seed = 1, es = 1;
-static int32_t tp = 0, vph = 0, vsp = 190, pw = 0, wob = 0, acc = 0, bt = 0, bs = 0, bu = 0, bw = 0, cursor = 0;
+static int32_t vph = 0, vsp = 190, pw = 0, wob = 0, acc = 0, cursor = 0;
 static int32_t k1V = 0, k2V = 8192, k3V = 0, k4V = 245;
 static int32_t tacc = 0;
 static bool inited = false;
@@ -114,7 +114,7 @@ static inline uint32_t nextR() {
   seed = s;
   return s;
 }
-// the moon's own stream for the vents, the tides, the bursts and the drift of the view, so a knob does not reshuffle them
+// the moon's own stream for the vents, the fissures and the drift of the view, so a knob does not reshuffle them
 static inline uint32_t nextE() {
   uint32_t s = es;
   s ^= s << 13;
@@ -249,12 +249,9 @@ static void initWorld() {
   for (int i = 0; i < HW * HH; i++) hl[i] = 0;
   // the rest as the JavaScript's newState() leaves it
   for (int s = 0; s < 4; s++) act[s] = 256;
-  vsp = 190, wob = 0, acc = 0, bt = 0, bs = 0, bu = 0, cursor = 0, tacc = 0;
+  vsp = 190, wob = 0, acc = 0, cursor = 0, tacc = 0;
   for (int j = 0; j < JN; j++) newVent(j);
-  tp = rndInt(1024) << 10;
-  vph = rndInt(1024) << 10;
   pw = rndInt(1024) << 10;
-  bw = 300 + rndInt(900);
 }
 
 // a free slot near the cursor, or the one at the cursor
@@ -380,11 +377,9 @@ static void light() {
 }
 
 static void step() {
-  // the orbit: the fissures open toward the far point, each fissure a quarter turn after the last
-  tp = (tp + 852) & (PH - 1);
+  // each fissure opens and narrows by itself
   for (int s = 0; s < 4; s++) {
-    const int32_t tgt = 256 + ((sinP(tp + s * 262144) * 150) >> 14);
-    act[s] += rndInt(41) - 20 + ((tgt - act[s]) >> 6);
+    act[s] += rndInt(41) - 20 + ((256 - act[s]) >> 6);
     act[s] = clampI(act[s], 40, 480);
   }
   // the view turns round the pole, sometimes faster and sometimes slower, and nods; the Sun wanders on the sky
@@ -399,21 +394,9 @@ static void step() {
     jl[j]--;
     if (jl[j] <= 0) newVent(j);
   }
-  // now and then a stretch of one fissure bursts
-  if (bt > 0) bt--;
-  else {
-    bw--;
-    if (bw <= 0) {
-      bt = 90 + rndInt(150);
-      bs = rndInt(4);
-      bu = rndInt(1639) - 819;
-      bw = 600 + rndInt(1500);
-    }
-  }
-  const int32_t tide = 256 + ((sinP(tp) * 100) >> 14);
   const int32_t pc = (k1V + 4096) >> 1;  // the share of grains from curtains, in 4096ths
   const int32_t b0 = 2050 + ((k2V * 400) >> 12);
-  acc += (4400 * tide) >> 8;
+  acc += 4400;
   while (acc >= 256) {
     acc -= 256;
     const uint32_t r = nextR();
@@ -437,15 +420,6 @@ static void step() {
       const int32_t a = ja[j] + (((int32_t)(r3 & 1023) - 512) >> 3);
       const int32_t b = jb[j] + (((int32_t)((r3 >> 10) & 1023) - 512) >> 3);
       launch(jsV[j], ju[j], a, b, f, size);
-    }
-  }
-  if (bt > 0) {
-    for (int k = 0; k < 9; k++) {
-      const uint32_t r = nextR();
-      const int32_t size = (int32_t)(r & 255);
-      const int32_t f = b0 + 1000 + ((((int32_t)((r >> 8) & 4095)) * 900) >> 12);
-      const int32_t u = bu + (((int32_t)((r >> 20) & 1023) - 512) >> 1);
-      launch(bs, u, ((int32_t)((r >> 12) & 255) - 128) * 4, 0, f, size);
     }
   }
   // gravity, then the step
@@ -493,6 +467,8 @@ void update(float dt, const InputFrame& input) {
     inited = true;
     initWorld();
     for (int k = 0; k < WARM; k++) step();
+    // the first view looks along the fissures, so the curtains open as jets
+    vph = 233000 + rndInt(1024) * 57;
   }
   tacc += us;
   while (tacc >= TICK) {

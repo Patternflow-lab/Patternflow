@@ -1,11 +1,11 @@
 // ===== Patternflow pattern =====
 // Title:   Phantom Jets
 // Family:  contrejour
-// Idea:    An icy moon with the Sun just behind it is a black disc with a hair of light on one edge, and from four parallel fissures across its south pole ice grains are thrown up that shine only by the sunlight they scatter forward: most of them climb and fall back in arcs, the fastest and smallest leave as a blue haze, the curtains of grain along each fissure turn into sharp jets whenever you see them edge-on, and the moon's tides open the fissures wider and narrower as it goes round.
+// Idea:    An icy moon with the Sun just behind it is a black disc with a hair of light on one edge, and from four parallel fissures across its south pole ice grains are thrown up that shine only by the sunlight they scatter forward: most of them climb and fall back in arcs, the fastest and smallest leave as a blue haze, the curtains of grain along each fissure turn into sharp jets whenever you see them edge-on, and the vents along them open and close while the view turns slowly round the pole.
 // Author:  patternflow-lab
 // Date:    2026-12-13
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Lineage: original, pattern round 453; the south-polar plume of Enceladus that Cassini found in 2005 and saw backlit at high phase, the tiger-stripe fissures, the curtain eruptions that Joseph Spitale and colleagues (2015) showed can look like discrete jets where a curtain is seen edge-on, the plume's brightening toward the far point of the orbit that Matthew Hedman and colleagues (2013) measured, and forward scattering by micron grains whose lobe narrows as the grain grows, all from memory
+// Lineage: original, pattern round 453; the south-polar plume of Enceladus that Cassini found in 2005 and saw backlit at high phase, the tiger-stripe fissures, the curtain eruptions that Joseph Spitale and colleagues (2015) showed can look like discrete jets where a curtain is seen edge-on, and forward scattering by micron grains whose lobe narrows as the grain grows, all from memory
 // Round:   453
 // ===============================
 // @matrix 64x128
@@ -140,7 +140,7 @@ function next(st) {
   st.seed = s;
   return s;
 }
-// the moon's own stream for the vents, the tides, the bursts and the drift of the view, so a knob does not reshuffle them
+// the moon's own stream for the vents, the fissures and the drift of the view, so a knob does not reshuffle them
 function nextE(st) {
   let s = st.es;
   s = (s ^ (s << 13)) >>> 0;
@@ -175,16 +175,11 @@ function newState() {
     jw: new Int32Array(JN),
     jl: new Int32Array(JN),
     act: [256, 256, 256, 256], // how open each fissure is, in 256ths
-    tp: 0, // the orbit
     vph: 0, // the view's turn about the pole
     vsp: 190, // and how fast it turns
     pw: 0, // where the Sun stands round the moon on the sky
     wob: 0, // a small nod of the view
     acc: 0,
-    bt: 0, // a burst: steps left, fissure, place
-    bs: 0,
-    bu: 0,
-    bw: 0, // steps until the next one
     cursor: 0,
     k1: 0,
     k2: 8192,
@@ -219,10 +214,7 @@ function init(st) {
   st.es = (rnd32() | 1) >>> 0;
   st.pt.fill(FREE);
   for (let j = 0; j < JN; j++) newVent(st, j);
-  st.tp = rndInt(st, 1024) << 10;
-  st.vph = rndInt(st, 1024) << 10;
   st.pw = rndInt(st, 1024) << 10;
-  st.bw = 300 + rndInt(st, 900);
 }
 
 // a free slot near the cursor, or the one at the cursor
@@ -261,11 +253,9 @@ function launch(st, s, u, a, b, f, size) {
 }
 
 function step(st) {
-  // the orbit: the fissures open toward the far point, each fissure a quarter turn after the last
-  st.tp = (st.tp + 852) & (PH - 1);
+  // each fissure opens and narrows by itself
   for (let s = 0; s < 4; s++) {
-    const tgt = 256 + ((sinP(st.tp + s * 262144) * 150) >> 14);
-    st.act[s] += rndInt(st, 41) - 20 + ((tgt - st.act[s]) >> 6);
+    st.act[s] += rndInt(st, 41) - 20 + ((256 - st.act[s]) >> 6);
     st.act[s] = Math.max(40, Math.min(480, st.act[s]));
   }
   // the view turns round the pole, sometimes faster and sometimes slower, and nods; the Sun wanders on the sky
@@ -280,21 +270,9 @@ function step(st) {
     st.jl[j]--;
     if (st.jl[j] <= 0) newVent(st, j);
   }
-  // now and then a stretch of one fissure bursts
-  if (st.bt > 0) st.bt--;
-  else {
-    st.bw--;
-    if (st.bw <= 0) {
-      st.bt = 90 + rndInt(st, 150);
-      st.bs = rndInt(st, 4);
-      st.bu = rndInt(st, 1639) - 819;
-      st.bw = 600 + rndInt(st, 1500);
-    }
-  }
-  const tide = 256 + ((sinP(st.tp) * 100) >> 14);
   const pc = (st.k1 + 4096) >> 1; // the share of grains from curtains, in 4096ths
   const b0 = 2050 + ((st.k2 * 400) >> 12);
-  st.acc += (4400 * tide) >> 8;
+  st.acc += 4400;
   while (st.acc >= 256) {
     st.acc -= 256;
     const r = next(st);
@@ -318,15 +296,6 @@ function step(st) {
       const a = st.ja[j] + (((r3 & 1023) - 512) >> 3);
       const b = st.jb[j] + ((((r3 >>> 10) & 1023) - 512) >> 3);
       launch(st, st.js[j], st.ju[j], a, b, f, size);
-    }
-  }
-  if (st.bt > 0) {
-    for (let k = 0; k < 9; k++) {
-      const r = next(st);
-      const size = r & 255;
-      const f = b0 + 1000 + ((((r >>> 8) & 4095) * 900) >> 12);
-      const u = st.bu + ((((r >>> 20) & 1023) - 512) >> 1);
-      launch(st, st.bs, u, (((r >>> 12) & 255) - 128) * 4, 0, f, size);
     }
   }
   // gravity, then the step
@@ -457,6 +426,8 @@ export function update(dt, input, params) {
     st.init = true;
     init(st);
     for (let k = 0; k < WARM; k++) step(st);
+    // the first view looks along the fissures, so the curtains open as jets
+    st.vph = 233000 + rndInt(st, 1024) * 57;
   }
   st.tacc += us;
   while (st.tacc >= TICK) {
