@@ -14,7 +14,7 @@
 // Knob 1: Opening. The half-angle of the two cones the torus leaves open, from 20 to 52 degrees: at 0 the X is tall and narrow and the rungs are short, a slim ladder that fills the panel from top to bottom; at 1 the arms run out of the panel's sides a third of the way up and the rungs are long bars across it.
 // Knob 2: Interval. How long the pair rests between episodes, from about one second to fourteen: at 0 the rings follow each other so close that the rungs merge into a fine comb and the cones look filled; at 2 a rung climbs out every four seconds or so; at 4 two or three bright rungs stand far apart in a dark X.
 // Knob 3: Tilt. How far the cones' axis is tipped toward you, up to 53 degrees either way: at 0 you see the torus edge on and every ring as a straight rung; turned either way the rings open into ellipses, the cone that leans toward you brightens with the light its dust throws forward, and the other sinks behind the torus.
-// Knob 4: Wobble. How far the outflow's axis swings as it turns, up to 20 degrees: at 0 the rungs are parallel and the arms straight; at 1 each ring leaves at its own angle, the rungs splay like a twisted ladder and the arms bend into a slow S.
+// Knob 4: Wobble. How far the outflow's axis swings as it turns, up to 25 degrees, by the knob's square root so the first turn does the most: at 0 the rungs are parallel and the arms straight; where the panel opens, at 0.06, the swing is six degrees and the ladder leans a little one way and then the other over a minute and a quarter; at 1 each ring leaves at its own angle, the rungs splay like a twisted ladder and the arms bend into a slow S.
 
 const W = 64;
 const H = 128;
@@ -271,8 +271,10 @@ function step(st) {
     const w = great ? 255 : 120 + ((g >>> 13) & 63) + ((g >>> 19) & 31);
     const a = ((g >>> 24) & 63) - 32;
     const s = 200 + rndInt(st, 380);
+    // the two rings leave together, but each cone's wind is its own: the lower ring is within 8% of the upper's
+    // speed, so the rungs of the two halves drift out of step as they climb
     ring(st, v, a, s, w, m, wx, wy, 1);
-    ring(st, v, a, s, w, m, wx, wy, -1);
+    ring(st, Math.floor((v * (3768 + (next(st) % 655))) / 4096), a, s, w, m, wx, wy, -1);
   }
 }
 
@@ -369,7 +371,8 @@ export function draw(display, params) {
   TM.fill(0);
   const a0 = 228 + ((st.k1 * 364) >> 12); // the cones' half-angle, 20 to 52 degrees
   const tau = (st.k3 * 603) >> 12; // the axis tipped toward you, up to 53 degrees
-  const aw = (st.k4 * 228) >> 12; // the axis's swing, up to 20 degrees
+  // the axis's swing, by the square root of Wobble: six degrees at the 0.06 the panel opens on, 25 at 1
+  const aw = (isqrt(st.k4 * 4096) * 285) >> 12;
   // the torus as you see it, an ellipse
   V.tau = tau;
   V.hy8 = HT8 + ((RT8 * Math.abs(SIN[tau & 4095])) >> 14);

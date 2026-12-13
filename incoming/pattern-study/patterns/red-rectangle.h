@@ -315,8 +315,11 @@ static void step() {
     const int32_t w = great ? 255 : 120 + (int32_t)((g >> 13) & 63) + (int32_t)((g >> 19) & 31);
     const int32_t a = (int32_t)((g >> 24) & 63) - 32;
     const int32_t s = 200 + rndInt(380);
+    // the two rings leave together, but each cone's wind is its own: the lower ring is within 8% of the upper's
+    // speed, so the rungs of the two halves drift out of step as they climb
     ring(v, a, s, w, m, wx, wy, 1);
-    ring(v, a, s, w, m, wx, wy, -1);
+    const int32_t vb = (v * (3768 + (int32_t)(nextR() % 655))) / 4096;
+    ring(vb, a, s, w, m, wx, wy, -1);
   }
 }
 
@@ -418,7 +421,8 @@ void draw() {
   }
   const int32_t a0 = 228 + ((k1V * 364) >> 12);  // the cones' half-angle, 20 to 52 degrees
   const int32_t tau = (k3V * 603) >> 12;         // the axis tipped toward you, up to 53 degrees
-  const int32_t aw = (k4V * 228) >> 12;          // the axis's swing, up to 20 degrees
+  // the axis's swing, by the square root of Wobble: six degrees at the 0.06 the panel opens on, 25 at 1
+  const int32_t aw = (int32_t)((isqrt((int64_t)k4V * 4096) * 285) >> 12);
   // the torus as you see it, an ellipse
   vTau = tau;
   vHy8 = HT8 + ((RT8 * iabs(SIN[tau & 4095])) >> 14);
