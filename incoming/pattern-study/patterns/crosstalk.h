@@ -11,14 +11,14 @@
 //
 // Cost. Everything is integers, so this copy and the JavaScript draw the same
 // LEDs. A step reads every lamp's sensor from a lamp-by-lamp table of how
-// much light reaches it (72 by 72, rebuilt only when Reach turns) and moves
+// much light reaches it (88 by 88, rebuilt only when Reach turns) and moves
 // each lamp through strike, warm-up, cooling and dark. A frame stamps each
 // lit lamp's pool into a 32 by 64 grid of 2 by 2 LED cells through a
 // 4096-entry profile, three multiply-adds a cell, then fills each row of
 // LEDs from four cells and adds the cores that touch it, and reads a tone
-// table. The cell grid (24 KB) is allocated once in setup(); setup() builds
-// the sine, tone and warm-up tables. No libm call runs, and nothing is
-// allocated after setup().
+// table. The cell grid (24 KB), the two pool profiles and the flare's table
+// are allocated once in setup(), which also builds the sine, tone and warm-up
+// tables. No libm call runs, and nothing is allocated after setup().
 
 #pragma once
 #include <Arduino.h>

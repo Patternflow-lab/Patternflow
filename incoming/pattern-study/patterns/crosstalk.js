@@ -11,10 +11,10 @@
 // @matrix 64x128
 // @knobs Reach=-1..1, Echo=0..4, Warmup=-1..1, Gap=0..1
 //
-// Knob 1: Reach. How far a lamp's light reaches, which is both the size of the pool you see and how far it darkens other lamps: at -1 small pools that barely touch, so nearly every lamp burns; at 0 each pool covers its neighbours' sensors and the lit lamps space themselves out; at 1 one pool can hold a dozen lamps dark, so a few far-apart lamps light the whole panel.
-// Knob 2: Echo. How much of its own light each sensor catches: at 0 none, and a lamp stays as it is until a neighbour or a sweep moves it; at 2 about half the lamps see enough of themselves to switch off when they come up to full and strike again once cool; at 4 every lamp blinks on and off by itself.
+// Knob 1: Reach. How far a lamp's light reaches, which is both the size of the pool you see and how far it darkens other lamps: at -1 small pools that reach only the nearest lamps, so most lamps burn and only close pairs hold each other dark; at 0 each pool covers its neighbours' sensors and the lit lamps space themselves out; at 1 one pool can hold a dozen lamps dark, so a few far-apart lamps light the whole panel.
+// Knob 2: Echo. How much of its own light each sensor catches: at 0 none, and a lamp stays as it is until a neighbour or a sweep moves it; at 2 the lamps whose cells sit closest to their own glass see enough of themselves to switch off when they come up to full and strike again once cool, while the rest hold; at 4 every lamp blinks on and off by itself.
 // Knob 3: Warmup. How long a lamp takes from strike to full light and to cool before it can strike again: at -1 under half a second, so the lamps snap white and the field flickers; at 0 about two seconds of red to amber; at 1 eight seconds, so most lamps are always somewhere between red and orange.
-// Knob 4: Gap. The space between the light that switches a lamp on and the light that switches it off: at 0 a hair, so every change runs on through the field; at 1 wide, so a lamp that is on stays on and a lamp that is off stays off unless a sweep comes.
+// Knob 4: Gap. The space between the light that switches a lamp on and the light that switches it off: at 0 a hair, so every change runs on through the field; at 1 wide, so a lamp that is on stays on and a lamp that is off stays off unless a sweep or a flare comes.
 
 const W = 64;
 const H = 128;
