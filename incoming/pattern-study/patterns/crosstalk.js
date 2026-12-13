@@ -24,8 +24,11 @@ const LH = 64;
 const LN = LW * LH;
 const TICK = 33333; // microseconds a step
 const WARM = 600; // steps run before the first frame: 20 s
-const NLMAX = 72;
-const MIND2 = 18496; // lamps stand at least 8.5 LEDs apart: (8.5 * 16)^2
+const NLMAX = 88;
+const MIND2 = 20736; // lamps stand at least 9 LEDs apart: (9 * 16)^2
+const TOP = -224; // the field runs 14 LEDs past the panel at both ends, in sixteenths of an LED
+const BOT = 2272;
+const DRIFT = 69; // the field slides down 69/256 of a sixteenth a step, half an LED a second
 const NPROF = 4096; // the pool profile, by squared distance in LEDs
 
 // a lamp's colour as it warms, 17 stops of red, green, blue out of 255: sodium, then mercury
@@ -84,7 +87,9 @@ const rndInt = (st, n) => ((next(st) >>> 16) * n) >>> 16;
 function newState() {
   return {
     seed: 1,
-    nl: 0,
+    nl: NLMAX,
+    al: new Int32Array(NLMAX),
+    dacc: 0,
     lx: new Int32Array(NLMAX),
     ly: new Int32Array(NLMAX),
     kind: new Int32Array(NLMAX),
@@ -123,42 +128,69 @@ function newState() {
   };
 }
 
+// a lamp in slot n at (x, y), with its own threshold, echo, strength and colour, dark and cold
+function place(st, n, x, y) {
+  st.al[n] = 1;
+  st.lx[n] = x;
+  st.ly[n] = y;
+  st.kind[n] = rndInt(st, 100) < 26 ? 1 : 0;
+  st.th[n] = 3480 + rndInt(st, 1232); // switches on below 0.85..1.15 of a unit
+  st.sf[n] = 128 + rndInt(st, 256); // sees 0.5..1.5 of the Echo
+  st.pw[n] = 210 + rndInt(st, 92); // gives 0.82..1.18 of a lamp's light
+  st.on[n] = 0;
+  st.w[n] = 0;
+  st.lv[n] = 0;
+  st.heat[n] = 0;
+  st.sc[n] = 0;
+}
+
+// no lamp nearer than 9 LEDs to (x, y)
+function clear(st, x, y) {
+  for (let j = 0; j < NLMAX; j++) {
+    if (!st.al[j]) continue;
+    const dx = x - st.lx[j];
+    const dy = y - st.ly[j];
+    if (dx * dx + dy * dy < MIND2) return false;
+  }
+  return true;
+}
+
 function init(st) {
   st.seed = rnd32() | 1;
-  // lamps scattered at random, none nearer than 8.5 LEDs to another
+  // lamps scattered at random over the whole field, none nearer than 9 LEDs to another
   let n = 0;
-  for (let t = 0; t < 4000 && n < NLMAX; t++) {
+  for (let t = 0; t < 5000 && n < NLMAX; t++) {
     const x = 48 + rndInt(st, 928);
-    const y = 48 + rndInt(st, 1952);
-    let ok = true;
-    for (let j = 0; j < n; j++) {
-      const dx = x - st.lx[j];
-      const dy = y - st.ly[j];
-      if (dx * dx + dy * dy < MIND2) {
-        ok = false;
-        break;
-      }
-    }
-    if (!ok) continue;
-    st.lx[n] = x;
-    st.ly[n] = y;
-    st.kind[n] = rndInt(st, 100) < 26 ? 1 : 0;
-    st.th[n] = 3480 + rndInt(st, 1232); // switches on below 0.85..1.15 of a unit
-    st.sf[n] = 128 + rndInt(st, 256); // sees 0.5..1.5 of the Echo
-    st.pw[n] = 210 + rndInt(st, 92); // gives 0.82..1.18 of a lamp's light
+    const y = TOP + rndInt(st, BOT - TOP);
+    if (!clear(st, x, y)) continue;
+    place(st, n, x, y);
     st.on[n] = rndInt(st, 2);
     st.w[n] = rndInt(st, 4096);
     st.lv[n] = st.on[n] ? WLV[st.w[n] >> 4] : 0;
-    st.heat[n] = 0;
-    st.sc[n] = 0;
     n++;
   }
-  st.nl = n;
   st.p1 = rndInt(st, 1024) << 8;
   st.p2 = rndInt(st, 1024) << 8;
   st.p3 = rndInt(st, 1024) << 8;
   st.bwait = 90 + rndInt(st, 300);
   st.fwait = 1500 + rndInt(st, 1800);
+}
+
+// how much of lamp j's light reaches lamp i's sensor, both ways, for one lamp
+function couple(st, i) {
+  const P = st.prof;
+  for (let j = 0; j < NLMAX; j++) {
+    let c = 0;
+    if (j !== i && st.al[i] && st.al[j]) {
+      const dx = st.lx[i] - st.lx[j];
+      const dy = st.ly[i] - st.ly[j];
+      let d = (dx * dx + dy * dy) >> 8;
+      if (d >= NPROF) d = NPROF - 1;
+      c = P[d];
+    }
+    st.C[i * NLMAX + j] = c;
+    st.C[j * NLMAX + i] = c;
+  }
 }
 
 // the pool a lamp throws, 4096 at its foot and gone at the reach: (1 - d^2 / r^2)^2, and the sensors read the same light
@@ -176,20 +208,7 @@ function setReach(st) {
     const q = Math.floor(((R2 - d) * 4096) / R2);
     P[d] = (q * q) >> 12;
   }
-  const nl = st.nl;
-  for (let i = 0; i < nl; i++) {
-    for (let j = 0; j < nl; j++) {
-      if (i === j) {
-        st.C[i * NLMAX + j] = 0;
-        continue;
-      }
-      const dx = st.lx[i] - st.lx[j];
-      const dy = st.ly[i] - st.ly[j];
-      let d = (dx * dx + dy * dy) >> 8;
-      if (d >= NPROF) d = NPROF - 1;
-      st.C[i * NLMAX + j] = P[d];
-    }
-  }
+  for (let i = 0; i < NLMAX; i++) couple(st, i);
 }
 
 // a sweep of pale light: how much falls on a point at signed distance d (sixteenths of an LED) from its middle line, out of 4096
@@ -202,6 +221,35 @@ function band(d) {
 
 function step(st) {
   const nl = st.nl;
+  // the field slides down; a lamp past the bottom is gone, and a new one is tried in the strip above the top
+  st.dacc += DRIFT;
+  while (st.dacc >= 256) {
+    st.dacc -= 256;
+    for (let i = 0; i < NLMAX; i++) {
+      if (!st.al[i]) continue;
+      st.ly[i]++;
+      if (st.ly[i] > BOT) {
+        st.al[i] = 0;
+        st.on[i] = 0;
+        st.lv[i] = 0;
+        st.heat[i] = 0;
+        st.sc[i] = 0;
+        couple(st, i);
+      }
+    }
+  }
+  for (let i = 0; i < NLMAX; i++) {
+    if (st.al[i]) continue;
+    for (let t = 0; t < 3; t++) {
+      const x = 48 + rndInt(st, 928);
+      const y = TOP + rndInt(st, 160);
+      if (!clear(st, x, y)) continue;
+      place(st, i, x, y);
+      couple(st, i);
+      break;
+    }
+    break;
+  }
   // the sky: three slow swells that never line up
   st.p1 = (st.p1 + 157) & 262143;
   st.p2 = (st.p2 + 61) & 262143;
@@ -245,6 +293,7 @@ function step(st) {
   const bs = SIN[st.bang];
   // what every sensor reads, from the light as it stands
   for (let i = 0; i < nl; i++) {
+    if (!st.al[i]) continue;
     let s = 0;
     const row = i * NLMAX;
     for (let j = 0; j < nl; j++) s += st.C[row + j] * st.lv[j];
@@ -258,6 +307,7 @@ function step(st) {
     st.sense[i] = s;
   }
   for (let i = 0; i < nl; i++) {
+    if (!st.al[i]) continue;
     const s = st.sense[i];
     if (st.on[i]) {
       if (s > st.th[i] + gap) {

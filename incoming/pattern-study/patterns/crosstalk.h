@@ -43,8 +43,11 @@ constexpr int LH = 64;
 constexpr int LN = LW * LH;
 constexpr int32_t TICK = 33333;  // microseconds a step
 constexpr int WARM = 600;        // steps run before the first frame: 20 s
-constexpr int NLMAX = 72;
-constexpr int32_t MIND2 = 18496;  // lamps stand at least 8.5 LEDs apart: (8.5 * 16)^2
+constexpr int NLMAX = 88;
+constexpr int32_t MIND2 = 20736;  // lamps stand at least 9 LEDs apart: (9 * 16)^2
+constexpr int32_t TOP = -224;     // the field runs 14 LEDs past the panel at both ends, in sixteenths of an LED
+constexpr int32_t BOT = 2272;
+constexpr int32_t DRIFT = 69;     // the field slides down 69/256 of a sixteenth a step, half an LED a second
 constexpr int NPROF = 4096;       // the pool profile, by squared distance in LEDs
 
 // a lamp's colour as it warms, 17 stops of red, green, blue out of 255: sodium, then mercury
@@ -64,11 +67,12 @@ static uint8_t TONE[2048];
 static int16_t WLV[257];
 
 static uint32_t seed = 1;
-static int nl = 0;
+static int32_t al[NLMAX];
+static int32_t dacc = 0;
 static int32_t lx[NLMAX], ly[NLMAX], kind[NLMAX], th[NLMAX], sf[NLMAX], pw[NLMAX];
 static int32_t on[NLMAX], w[NLMAX], lv[NLMAX], heat[NLMAX], sc[NLMAX], sense[NLMAX];
 static uint16_t C[NLMAX * NLMAX];
-static uint16_t prof[NPROF];
+static uint16_t* prof = nullptr;
 static int32_t rqNow = -1;
 static int32_t* LR = nullptr;
 static int32_t* LG = nullptr;
@@ -125,48 +129,75 @@ void setup() {
     WLV[i] = (int16_t)(410 + (s * 3686) / 65536);
   }
   if (!LR) {
+    prof = (uint16_t*)PFMem::alloc(NPROF * sizeof(uint16_t));
     LR = (int32_t*)PFMem::alloc(LN * sizeof(int32_t));
     LG = (int32_t*)PFMem::alloc(LN * sizeof(int32_t));
     LB = (int32_t*)PFMem::alloc(LN * sizeof(int32_t));
   }
 }
 
+// a lamp in slot n at (x, y), with its own threshold, echo, strength and colour, dark and cold
+static void place(int n, int32_t x, int32_t y) {
+  al[n] = 1;
+  lx[n] = x;
+  ly[n] = y;
+  kind[n] = rndInt(100) < 26 ? 1 : 0;
+  th[n] = 3480 + rndInt(1232);
+  sf[n] = 128 + rndInt(256);
+  pw[n] = 210 + rndInt(92);
+  on[n] = 0;
+  w[n] = 0;
+  lv[n] = 0;
+  heat[n] = 0;
+  sc[n] = 0;
+}
+
+// no lamp nearer than 9 LEDs to (x, y)
+static bool clearAt(int32_t x, int32_t y) {
+  for (int j = 0; j < NLMAX; j++) {
+    if (!al[j]) continue;
+    const int32_t dx = x - lx[j];
+    const int32_t dy = y - ly[j];
+    if (dx * dx + dy * dy < MIND2) return false;
+  }
+  return true;
+}
+
 static void initWorld() {
   seed = rnd32() | 1u;
-  // lamps scattered at random, none nearer than 8.5 LEDs to another
+  // lamps scattered at random over the whole field, none nearer than 9 LEDs to another
   int n = 0;
-  for (int t = 0; t < 4000 && n < NLMAX; t++) {
+  for (int t = 0; t < 5000 && n < NLMAX; t++) {
     const int32_t x = 48 + rndInt(928);
-    const int32_t y = 48 + rndInt(1952);
-    bool ok = true;
-    for (int j = 0; j < n; j++) {
-      const int32_t dx = x - lx[j];
-      const int32_t dy = y - ly[j];
-      if (dx * dx + dy * dy < MIND2) {
-        ok = false;
-        break;
-      }
-    }
-    if (!ok) continue;
-    lx[n] = x;
-    ly[n] = y;
-    kind[n] = rndInt(100) < 26 ? 1 : 0;
-    th[n] = 3480 + rndInt(1232);
-    sf[n] = 128 + rndInt(256);
-    pw[n] = 210 + rndInt(92);
+    const int32_t y = TOP + rndInt(BOT - TOP);
+    if (!clearAt(x, y)) continue;
+    place(n, x, y);
     on[n] = rndInt(2);
     w[n] = rndInt(4096);
     lv[n] = on[n] ? WLV[w[n] >> 4] : 0;
-    heat[n] = 0;
-    sc[n] = 0;
     n++;
   }
-  nl = n;
   p1 = rndInt(1024) << 8;
   p2 = rndInt(1024) << 8;
   p3 = rndInt(1024) << 8;
   bwait = 90 + rndInt(300);
   fwait = 1500 + rndInt(1800);
+}
+
+// how much of lamp j's light reaches lamp i's sensor, both ways, for one lamp
+static void couple(int i) {
+  for (int j = 0; j < NLMAX; j++) {
+    uint16_t c = 0;
+    if (j != i && al[i] && al[j]) {
+      const int32_t dx = lx[i] - lx[j];
+      const int32_t dy = ly[i] - ly[j];
+      int32_t d = (dx * dx + dy * dy) >> 8;
+      if (d >= NPROF) d = NPROF - 1;
+      c = prof[d];
+    }
+    C[i * NLMAX + j] = c;
+    C[j * NLMAX + i] = c;
+  }
 }
 
 // the pool a lamp throws, 4096 at its foot and gone at the reach: (1 - d^2 / r^2)^2, and the sensors read the same light
@@ -183,19 +214,7 @@ static void setReach() {
     const int32_t q = ((R2 - d) * 4096) / R2;
     prof[d] = (uint16_t)((q * q) >> 12);
   }
-  for (int i = 0; i < nl; i++) {
-    for (int j = 0; j < nl; j++) {
-      if (i == j) {
-        C[i * NLMAX + j] = 0;
-        continue;
-      }
-      const int32_t dx = lx[i] - lx[j];
-      const int32_t dy = ly[i] - ly[j];
-      int32_t d = (dx * dx + dy * dy) >> 8;
-      if (d >= NPROF) d = NPROF - 1;
-      C[i * NLMAX + j] = prof[d];
-    }
-  }
+  for (int i = 0; i < NLMAX; i++) couple(i);
 }
 
 // a sweep of pale light: how much falls on a point at signed distance d (sixteenths of an LED) from its middle line, out of 4096
@@ -207,6 +226,35 @@ static inline int32_t band(int32_t d) {
 }
 
 static void step() {
+  // the field slides down; a lamp past the bottom is gone, and a new one is tried in the strip above the top
+  dacc += DRIFT;
+  while (dacc >= 256) {
+    dacc -= 256;
+    for (int i = 0; i < NLMAX; i++) {
+      if (!al[i]) continue;
+      ly[i]++;
+      if (ly[i] > BOT) {
+        al[i] = 0;
+        on[i] = 0;
+        lv[i] = 0;
+        heat[i] = 0;
+        sc[i] = 0;
+        couple(i);
+      }
+    }
+  }
+  for (int i = 0; i < NLMAX; i++) {
+    if (al[i]) continue;
+    for (int t = 0; t < 3; t++) {
+      const int32_t x = 48 + rndInt(928);
+      const int32_t y = TOP + rndInt(160);
+      if (!clearAt(x, y)) continue;
+      place(i, x, y);
+      couple(i);
+      break;
+    }
+    break;
+  }
   // the sky: three slow swells that never line up
   p1 = (p1 + 157) & 262143;
   p2 = (p2 + 61) & 262143;
@@ -248,10 +296,11 @@ static void step() {
   const int32_t bc = SIN[(bang + 256) & 1023];
   const int32_t bs = SIN[bang];
   // what every sensor reads, from the light as it stands
-  for (int i = 0; i < nl; i++) {
+  for (int i = 0; i < NLMAX; i++) {
+    if (!al[i]) continue;
     int32_t s = 0;
     const uint16_t* row = C + i * NLMAX;
-    for (int j = 0; j < nl; j++) s += (int32_t)row[j] * lv[j];
+    for (int j = 0; j < NLMAX; j++) s += (int32_t)row[j] * lv[j];
     s = (s >> 10) + sky;
     s += (((lv[i] * sf[i]) >> 8) * k2) >> 14;
     if (beam) {
@@ -261,7 +310,8 @@ static void step() {
     s += flash << 1;
     sense[i] = s;
   }
-  for (int i = 0; i < nl; i++) {
+  for (int i = 0; i < NLMAX; i++) {
+    if (!al[i]) continue;
     const int32_t s = sense[i];
     if (on[i]) {
       if (s > th[i] + gap) {
@@ -299,7 +349,7 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 1, &echoK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &warmupK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &gapK, 0.0f, 1.0f, 1.0f / 48.0f);
-  if (!LR) return;
+  if (!LR || !prof) return;
   readKnobs();
   int32_t us = (int32_t)(dt * 1000000.0f + 0.5f);
   if (us > 100000) us = 100000;
@@ -340,7 +390,7 @@ void draw() {
   memset(LB, 0, LN * sizeof(int32_t));
   const int32_t rb = (rqNow >> 5) + 1;  // the box a pool is drawn in, in cells: one reach
   // the pools, cell by cell
-  for (int i = 0; i < nl; i++) {
+  for (int i = 0; i < NLMAX; i++) {
     const int32_t l = lv[i];
     if (l < 16) continue;
     lampColour(i);
@@ -392,7 +442,7 @@ void draw() {
   }
   // the lamps themselves: a small hot core, the strike's flash, the ember of one that has gone out
   int nc = 0;
-  for (int i = 0; i < nl; i++) {
+  for (int i = 0; i < NLMAX; i++) {
     const int32_t l = lv[i];
     const int32_t ht = on[i] ? 0 : heat[i];
     if (l < 16 && ht == 0) continue;
