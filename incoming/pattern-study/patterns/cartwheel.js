@@ -184,6 +184,11 @@ function newState() {
     na: 0, // and the next one will
     ov: 0, // the visitors' speeds through the disc, 4096ths of an LED a step
     nv: 0,
+    mf: 4096, // their masses against the knob's, Q12
+    nm: 4096,
+    ex: 0, // and how far they add to the knob's offset, Q12
+    ne: 0,
+    gr: 4096, // the gas the disc holds, Q12: each burst uses some and it gathers again a step at a time
     sn: -1, // the supernova's star, and the steps since it went off
     snt: 0,
     snw: 90, // steps to the next try
@@ -240,7 +245,9 @@ function place(st, i, r, p) {
 function plan(st) {
   st.na = rndInt(st, 1024) << 10;
   st.nv = 40 + rndInt(st, 40);
-  st.nxt = 4800 + rndInt(st, 2400);
+  st.nm = 2253 + rndInt(st, 3891);
+  st.ne = rndInt(st, 1434);
+  st.nxt = 3300 + rndInt(st, 1500);
 }
 
 function init(st) {
@@ -270,9 +277,10 @@ function init(st) {
   }
 }
 
-// the kick's size and lopsidedness for these knobs: the swing in 256ths of an LED and the offset's share, Q12
-const amp = (st) => 384 + ((st.k2 * 512) >> 12);
-const lop = (st) => 614 + ((st.k1 * 3277) >> 12);
+// the kick's size and lopsidedness for these knobs and this visitor: the swing in 256ths of an LED and the offset's
+// share, Q12
+const amp = (st) => ((384 + ((st.k2 * 512) >> 12)) * st.mf) >> 12;
+const lop = (st) => Math.min(3891, 614 + ((st.k1 * 3277) >> 12) + st.ex);
 
 // one star's place now: radius and angle, and whether its neighbours are squeezed. Returns the radius; the angle
 // goes in P[0] and the squeeze in P[1]
@@ -304,8 +312,8 @@ function where(st, i, am, e12, squeeze) {
 // the view this step: V holds cos and sin of the tilt and of the turn on the sky
 const V = new Int32Array(4);
 function view(st) {
-  const tilt = 168930 + ((st.k3 * 75731) >> 12) + ((sinP(st.wob[0]) * 9000) >> 14);
-  const pa = ((sinP(st.wob[1]) * 17000) >> 14) + ((sinP(st.wob[2]) * 9000) >> 14);
+  const tilt = 168930 + ((st.k3 * 75731) >> 12) + ((sinP(st.wob[0]) * 26000) >> 14);
+  const pa = ((sinP(st.wob[1]) * 43000) >> 14) + ((sinP(st.wob[2]) * 23000) >> 14);
   V[0] = cosP(tilt);
   V[1] = sinP(tilt);
   V[2] = cosP(pa);
@@ -352,6 +360,8 @@ function collide(st) {
   const e12 = lop(st);
   st.ia = st.na;
   st.ov = st.nv;
+  st.mf = st.nm;
+  st.ex = st.ne;
   for (let i = 0; i < N; i++) {
     const R = where(st, i, am, e12, false);
     const p = P[0];
@@ -367,7 +377,7 @@ function collide(st) {
 function burn(st, stride) {
   const am = amp(st);
   const e12 = lop(st);
-  const pb = (((st.k4 + 4096) * 3) >> 5) * stride;
+  const pb = (((((st.k4 + 4096) * 3) >> 5) * st.gr) >> 12) * stride;
   for (let i = 0; i < N; i++) {
     const g = st.age[i] + stride;
     st.age[i] = g > 65535 ? 65535 : g;
@@ -376,16 +386,18 @@ function burn(st, stride) {
     if (P[1] < CTH && (next(st) & 65535) < pb) {
       st.age[i] = 0;
       st.gas[i] = 0;
+      st.gr = Math.max(0, st.gr - 3);
     }
   }
+  st.gr = Math.min(4096, st.gr + stride);
 }
 
 function step(st) {
   st.T++;
   st.tau++;
-  st.wob[0] = (st.wob[0] + 97) & (PH - 1);
-  st.wob[1] = (st.wob[1] + 61) & (PH - 1);
-  st.wob[2] = (st.wob[2] + 151) & (PH - 1);
+  st.wob[0] = (st.wob[0] + 112) & (PH - 1);
+  st.wob[1] = (st.wob[1] + 88) & (PH - 1);
+  st.wob[2] = (st.wob[2] + 150) & (PH - 1);
   if (st.tau >= st.nxt) collide(st);
   burn(st, 1);
   // a supernova now and then in a young cluster

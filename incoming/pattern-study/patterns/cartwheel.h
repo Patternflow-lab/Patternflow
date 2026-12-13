@@ -93,6 +93,8 @@ static uint16_t* LH = nullptr;  // and its hot light
 
 static uint32_t seed = 1, es = 1;
 static int32_t T = 0, tau = 0, nxt = 6000, ia = 0, na = 0, ov = 0, nv = 0;
+static int32_t mf = 4096, nm = 4096, ex = 0, ne = 0;  // the visitors' masses against the knob's and added offsets
+static int32_t gr = 4096;  // the gas the disc holds, Q12: each burst uses some and it gathers again a step at a time
 static int32_t sn = -1, snt = 0, snw = 90;
 static int32_t wob[3] = {0, 0, 0};
 static int32_t k1V = 0, k2V = 8192, k3V = 0, k4V = 245;
@@ -265,12 +267,17 @@ static void place(int32_t i, int32_t r, int32_t p) {
 static void plan() {
   na = rndInt(1024) << 10;
   nv = 40 + rndInt(40);
-  nxt = 4800 + rndInt(2400);
+  nm = 2253 + rndInt(3891);
+  ne = rndInt(1434);
+  nxt = 3300 + rndInt(1500);
 }
 
 static void initWorld() {
   seed = rnd32() | 1u;
   es = rnd32() | 1u;
+  mf = 4096;
+  ex = 0;
+  gr = 4096;
   plan();
   ia = na;
   ov = nv;
@@ -299,9 +306,10 @@ static void initWorld() {
   }
 }
 
-// the kick's size and lopsidedness for these knobs: the swing in 256ths of an LED and the offset's share, Q12
-static inline int32_t amp() { return 384 + ((k2V * 512) >> 12); }
-static inline int32_t lop() { return 614 + ((k1V * 3277) >> 12); }
+// the kick's size and lopsidedness for these knobs and this visitor: the swing in 256ths of an LED and the offset's
+// share, Q12
+static inline int32_t amp() { return ((384 + ((k2V * 512) >> 12)) * mf) >> 12; }
+static inline int32_t lop() { return imin(3891, 614 + ((k1V * 3277) >> 12) + ex); }
 
 // one star's place now: returns the radius; the angle goes in P[0] and the squeeze in P[1]
 static int32_t where(int32_t i, int32_t am, int32_t e12, bool squeeze) {
@@ -327,8 +335,8 @@ static int32_t where(int32_t i, int32_t am, int32_t e12, bool squeeze) {
 
 // the view this step: V holds cos and sin of the tilt and of the turn on the sky
 static void view() {
-  const int32_t tilt = 168930 + ((k3V * 75731) >> 12) + ((sinP(wob[0]) * 9000) >> 14);
-  const int32_t pa = ((sinP(wob[1]) * 17000) >> 14) + ((sinP(wob[2]) * 9000) >> 14);
+  const int32_t tilt = 168930 + ((k3V * 75731) >> 12) + ((sinP(wob[0]) * 26000) >> 14);
+  const int32_t pa = ((sinP(wob[1]) * 43000) >> 14) + ((sinP(wob[2]) * 23000) >> 14);
   V[0] = cosP(tilt);
   V[1] = sinP(tilt);
   V[2] = cosP(pa);
@@ -373,6 +381,8 @@ static void collide() {
   const int32_t e12 = lop();
   ia = na;
   ov = nv;
+  mf = nm;
+  ex = ne;
   for (int32_t i = 0; i < N; i++) {
     const int32_t R = where(i, am, e12, false);
     const int32_t p = P[0];
@@ -388,7 +398,7 @@ static void collide() {
 static void burn(int32_t stride) {
   const int32_t am = amp();
   const int32_t e12 = lop();
-  const int32_t pb = (((k4V + 4096) * 3) >> 5) * stride;
+  const int32_t pb = (((((k4V + 4096) * 3) >> 5) * gr) >> 12) * stride;
   for (int32_t i = 0; i < N; i++) {
     ageA[i] = (uint16_t)imin(65535, ageA[i] + stride);
     if (gasA[i] == 0) continue;
@@ -396,8 +406,10 @@ static void burn(int32_t stride) {
     if (P[1] < CTH && (int32_t)(nextR() & 65535) < pb) {
       ageA[i] = 0;
       gasA[i] = 0;
+      gr = imax(0, gr - 3);
     }
   }
+  gr = imin(4096, gr + stride);
 }
 
 // the step's light: every star's old light on the half grid, and each burst's cool light and half its hot light
@@ -435,9 +447,9 @@ static void paint() {
 static void step() {
   T++;
   tau++;
-  wob[0] = (wob[0] + 97) & (PH - 1);
-  wob[1] = (wob[1] + 61) & (PH - 1);
-  wob[2] = (wob[2] + 151) & (PH - 1);
+  wob[0] = (wob[0] + 112) & (PH - 1);
+  wob[1] = (wob[1] + 88) & (PH - 1);
+  wob[2] = (wob[2] + 150) & (PH - 1);
   if (tau >= nxt) collide();
   burn(1);
   // a supernova now and then in a young cluster
