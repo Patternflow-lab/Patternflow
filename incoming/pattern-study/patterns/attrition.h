@@ -56,6 +56,7 @@ constexpr int MAXF = 64;
 constexpr int32_t PRE = 3600;  // steps the river runs before the first frame
 constexpr int32_t MINR = 160;  // the smallest radius a chip leaves, 256ths of an LED
 constexpr int32_t E = 70;      // what is left of the closing speed after a knock, out of 256
+constexpr int32_t RUN = 1600;  // distance between grinds, 4096ths of an LED: eight steps at the top of the stream
 
 // the arctangent, 65536ths of a turn, of i/256 for i 0..256
 static const int16_t ATN[257] = {0, 41, 81, 122, 163, 204, 244, 285, 326, 367, 407, 448, 489, 529, 570, 610, 651, 692, 732, 773, 813, 854, 894, 935, 975, 1015, 1056, 1096, 1136, 1177, 1217, 1257, 1297, 1337, 1377, 1417, 1457, 1497, 1537, 1577, 1617, 1656, 1696, 1736, 1775, 1815, 1854, 1894, 1933, 1973, 2012, 2051, 2090, 2129, 2168, 2207, 2246, 2285, 2324, 2363, 2401, 2440, 2478, 2517, 2555, 2594, 2632, 2670, 2708, 2746, 2784, 2822, 2860, 2897, 2935, 2973, 3010, 3047, 3085, 3122, 3159, 3196, 3233, 3270, 3307, 3344, 3380, 3417, 3453, 3490, 3526, 3562, 3599, 3635, 3670, 3706, 3742, 3778, 3813, 3849, 3884, 3920, 3955, 3990, 4025, 4060, 4095, 4129, 4164, 4199, 4233, 4267, 4302, 4336, 4370, 4404, 4438, 4471, 4505, 4539, 4572, 4605, 4639, 4672, 4705, 4738, 4771, 4803, 4836, 4869, 4901, 4933, 4966, 4998, 5030, 5062, 5094, 5125, 5157, 5188, 5220, 5251, 5282, 5313, 5344, 5375, 5406, 5437, 5467, 5498, 5528, 5559, 5589, 5619, 5649, 5679, 5708, 5738, 5768, 5797, 5826, 5856, 5885, 5914, 5943, 5972, 6000, 6029, 6058, 6086, 6114, 6142, 6171, 6199, 6227, 6254, 6282, 6310, 6337, 6365, 6392, 6419, 6446, 6473, 6500, 6527, 6554, 6580, 6607, 6633, 6660, 6686, 6712, 6738, 6764, 6790, 6815, 6841, 6867, 6892, 6917, 6943, 6968, 6993, 7018, 7043, 7068, 7092, 7117, 7141, 7166, 7190, 7214, 7238, 7262, 7286, 7310, 7334, 7358, 7381, 7405, 7428, 7451, 7475, 7498, 7521, 7544, 7566, 7589, 7612, 7635, 7657, 7679, 7702, 7724, 7746, 7768, 7790, 7812, 7834, 7856, 7877, 7899, 7920, 7942, 7963, 7984, 8005, 8026, 8047, 8068, 8089, 8110, 8131, 8151, 8172, 8192};
@@ -118,6 +119,7 @@ static int32_t crk[MAXS];             // steps until a crack splits the stone
 static int32_t cka[MAXS];             // the crack's normal, in the stone's frame
 static int32_t cko[MAXS];             // the crack's offset, 256ths of an LED
 static int32_t fresh[MAXS];           // the glow of a new break face
+static int32_t run_[MAXS];            // how far the stone has ridden since the bed last ground it
 static int32_t fx[MAXF], fy[MAXF], fvx[MAXF], fvy[MAXF], fl[MAXF], fr[MAXF], fg[MAXF], fb[MAXF];
 // working polygons for a split
 static int32_t px[K + 8], py[K + 8], qx[K + 8], qy[K + 8];
@@ -278,7 +280,7 @@ void setup() {
     used[s] = 0;
     sx_[s] = sy_[s] = vx[s] = vy[s] = ang[s] = spin[s] = 0;
     rmax[s] = mean[s] = mass[s] = dirty[s] = pal[s] = thin[s] = 0;
-    box[s] = boy[s] = bf[s] = ba[s] = crk[s] = cka[s] = cko[s] = fresh[s] = 0;
+    box[s] = boy[s] = bf[s] = ba[s] = crk[s] = cka[s] = cko[s] = fresh[s] = run_[s] = 0;
     vo[s * 2] = vo[s * 2 + 1] = 0;
   }
   for (int f = 0; f < MAXF; f++) fx[f] = fy[f] = fvx[f] = fvy[f] = fl[f] = fr[f] = fg[f] = fb[f] = 0;
@@ -481,6 +483,7 @@ static bool spawn() {
   vo[s * 2 + 1] = rndInt(r0 >> 4) - (r0 >> 5);
   crk[s] = 0;
   fresh[s] = 0;
+  run_[s] = 0;
   return true;
 }
 
@@ -592,12 +595,13 @@ static void split(int s) {
     vo[t * 2 + 1] = ov1 - (((cx >> 4) * -bs + (cy >> 4) * bc) >> 15);
     crk[t] = 0;
     fresh[t] = 255;
+    run_[t] = 0;
     measureStone(t);
   }
 }
 
 static void step() {
-  // every use of the step count goes through a sine of 65536 steps a turn or t & 7, so it wraps there
+  // every use of the step count goes through a sine of 65536 steps a turn, so it wraps there
   tick = (tick + 1) & 65535;
   const int32_t t = tick;
   // the current: a slow swell, a slower one, and now and then a surge
@@ -615,10 +619,11 @@ static void step() {
   const int32_t breakP = k3V <= -4096 ? 0 : ((k3V + 4096) * 200) >> 13;  // out of 256 a hard knock
   for (int s = 0; s < MAXS; s++) {
     if (!used[s]) continue;
-    // smaller stones ride faster
-    const int32_t fac = 256 + ((2560 - mean[s]) >> 5);
-    const int32_t tvy = (flow * fac) >> 8;
+    // smaller stones ride faster, and the stream slows downstream and drops what it carries
     const int32_t ly = sy_[s] >> 12;
+    const int32_t fac = 256 + ((2560 - mean[s]) >> 5);
+    const int32_t lc = ly < 0 ? 0 : ly > H - 1 ? H - 1 : ly;
+    const int32_t tvy = (((flow * fac) >> 8) * (256 - ((lc * 112) >> 7))) >> 8;
     const int32_t tvx = (sinQ(ly * 700 + t * 31 + s * 9000) * 40 + sinQ(ly * 1900 - t * 17) * 22) >> 15;
     vx[s] += (tvx - vx[s]) >> 6;
     vy[s] += (tvy - vy[s]) >> 6;
@@ -638,8 +643,12 @@ static void step() {
       const int32_t th = rndInt(65536);
       chip(s, th, chipDeep >> 1);
     }
-    // the bed grinds a little off all round, and thin chips, many of them, wear most where the stone curves most
-    if ((t & 7) == 0) {
+    // the bed grinds a little off all round, and thin chips, many of them, wear most where the stone curves most;
+    // wear goes by the distance ridden, as Sternberg had it, so a stone in slow water does not wear faster
+    run_[s] += vy[s] > 0 ? vy[s] : -vy[s];
+    if (run_[s] >= RUN) {
+      run_[s] -= RUN;
+      if (run_[s] > RUN) run_[s] = RUN;
       const int o = s * K;
       const int32_t g = sand;
       const int32_t first = R[o];

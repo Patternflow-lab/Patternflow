@@ -26,6 +26,7 @@ const MAXF = 64;
 const PRE = 3600; // steps the river runs before the first frame
 const MINR = 160; // the smallest radius a chip leaves, 256ths of an LED
 const E = 70; // what is left of the closing speed after a knock, out of 256
+const RUN = 1600; // distance between grinds, 4096ths of an LED: eight steps at the top of the stream
 
 // the arctangent, 65536ths of a turn, of i/256 for i 0..256
 // prettier-ignore
@@ -229,6 +230,7 @@ function newState() {
     ca: new Int32Array(MAXS), // the crack's normal, in the stone's frame
     co: new Int32Array(MAXS), // the crack's offset, 256ths of an LED
     fresh: new Int32Array(MAXS), // the glow of a new break face
+    run: new Int32Array(MAXS), // how far the stone has ridden since the bed last ground it
     fx: new Int32Array(MAXF),
     fy: new Int32Array(MAXF),
     fvx: new Int32Array(MAXF),
@@ -442,6 +444,7 @@ function spawn(st) {
   st.vo[s * 2 + 1] = rndInt(st, r0 >> 4) - (r0 >> 5);
   st.crk[s] = 0;
   st.fresh[s] = 0;
+  st.run[s] = 0;
   return true;
 }
 
@@ -556,12 +559,13 @@ function split(st, s) {
     st.vo[t * 2 + 1] = ov1 - (((cx >> 4) * -bs + (cy >> 4) * bc) >> 15);
     st.crk[t] = 0;
     st.fresh[t] = 255;
+    st.run[t] = 0;
     measureStone(st, t);
   }
 }
 
 function step(st) {
-  // every use of the step count goes through a sine of 65536 steps a turn or t & 7, so it wraps there
+  // every use of the step count goes through a sine of 65536 steps a turn, so it wraps there
   st.t = (st.t + 1) & 65535;
   const t = st.t;
   // the current: a slow swell, a slower one, and now and then a surge
@@ -579,10 +583,11 @@ function step(st) {
   const breakP = st.k3 <= -4096 ? 0 : ((st.k3 + 4096) * 200) >> 13; // out of 256 a hard knock
   for (let s = 0; s < MAXS; s++) {
     if (!st.used[s]) continue;
-    // smaller stones ride faster
-    const fac = 256 + ((2560 - st.mean[s]) >> 5);
-    const tvy = (st.flow * fac) >> 8;
+    // smaller stones ride faster, and the stream slows downstream and drops what it carries
     const ly = st.y[s] >> 12;
+    const fac = 256 + ((2560 - st.mean[s]) >> 5);
+    const lc = ly < 0 ? 0 : ly > H - 1 ? H - 1 : ly;
+    const tvy = (((st.flow * fac) >> 8) * (256 - ((lc * 112) >> 7))) >> 8;
     const tvx = (sinQ(ly * 700 + t * 31 + s * 9000) * 40 + sinQ(ly * 1900 - t * 17) * 22) >> 15;
     st.vx[s] += (tvx - st.vx[s]) >> 6;
     st.vy[s] += (tvy - st.vy[s]) >> 6;
@@ -599,8 +604,12 @@ function step(st) {
     }
     // gravel under the stone knocks a small chip off a corner now and then
     if (rndInt(st, 160) === 0) chip(st, s, rndInt(st, 65536), chipDeep >> 1);
-    // the bed grinds a little off all round, and thin chips, many of them, wear most where the stone curves most
-    if ((t & 7) === 0) {
+    // the bed grinds a little off all round, and thin chips, many of them, wear most where the stone curves most;
+    // wear goes by the distance ridden, as Sternberg had it, so a stone in slow water does not wear faster
+    st.run[s] += st.vy[s] > 0 ? st.vy[s] : -st.vy[s];
+    if (st.run[s] >= RUN) {
+      st.run[s] -= RUN;
+      if (st.run[s] > RUN) st.run[s] = RUN;
       const o = s * K;
       const g = st.sand;
       const first = st.R[o];
