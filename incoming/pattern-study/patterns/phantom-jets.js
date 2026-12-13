@@ -98,9 +98,9 @@ const EXPT = new Int32Array(256);
 // scatter sunlight blue and the rest white, so the light is kept as two brightnesses and coloured at the end
 const GW = [10, 13, 16, 88, 104, 120, 134, 150];
 const GD = [40, 52, 68, 104, 136, 172, 212, 256];
-// light to the LED, 0..4095 to 0..205, straight at first and bending over so a dense curtain does not clip
+// light to the LED, 0..4095 to 0..255, straight at first and bending over so a dense curtain does not clip
 const TONE = new Uint8Array(4096);
-for (let i = 0; i < 4096; i++) TONE[i] = Math.floor((i * 205 * 4396) / (4096 * (i + 300)));
+for (let i = 0; i < 4096; i++) TONE[i] = Math.floor((i * 255 * 4396) / (4096 * (i + 300)));
 
 // the rim: the LEDs within six of the limb inside and two outside, with their distance from the centre in 256ths
 // and four sub-samples each of how far the surface faces away from you (the z of its normal, Q14)
