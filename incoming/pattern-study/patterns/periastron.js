@@ -32,7 +32,7 @@ const KYN = 23861;
 const M0 = 8192; // the Wolf-Rayet star, Q12: 2.0, the heaviest by far, so it is the one that stays in the dance
 const M1 = 4096; // its O-star partner
 const RMAX = 160 << 20; // a star past this from the middle is brought back (it never happens in practice)
-const SEP0 = 12 << 8; // the separation at which a pair forms two grains a step, Q8
+const SEP0 = 12 << 8; // the separation at which a pair throws three parcels a step, each with light 240, Q8
 
 // sine in Q14, 4096 steps a turn, from a Taylor series in Q24 integers, so the twin builds the same table
 const SIN = new Int32Array(4096);
