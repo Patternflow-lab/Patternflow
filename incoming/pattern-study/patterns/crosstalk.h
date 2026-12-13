@@ -73,6 +73,7 @@ static int32_t lx[NLMAX], ly[NLMAX], kind[NLMAX], th[NLMAX], sf[NLMAX], pw[NLMAX
 static int32_t on[NLMAX], w[NLMAX], lv[NLMAX], heat[NLMAX], sc[NLMAX], sense[NLMAX];
 static uint16_t C[NLMAX * NLMAX];
 static uint16_t* prof = nullptr;
+static uint16_t* pv = nullptr;
 static int32_t rqNow = -1;
 static int32_t* LR = nullptr;
 static int32_t* LG = nullptr;
@@ -130,6 +131,7 @@ void setup() {
   }
   if (!LR) {
     prof = (uint16_t*)PFMem::alloc(NPROF * sizeof(uint16_t));
+    pv = (uint16_t*)PFMem::alloc(NPROF * sizeof(uint16_t));
     LR = (int32_t*)PFMem::alloc(LN * sizeof(int32_t));
     LG = (int32_t*)PFMem::alloc(LN * sizeof(int32_t));
     LB = (int32_t*)PFMem::alloc(LN * sizeof(int32_t));
@@ -200,9 +202,9 @@ static void couple(int i) {
   }
 }
 
-// the pool a lamp throws, 4096 at its foot and gone at the reach: (1 - d^2 / r^2)^2, and the sensors read the same light
+// the light a lamp throws, 4096 at its foot and gone at the reach: (1 - d^2 / r^2)^2, which is what the sensors read
 static void setReach() {
-  const int32_t rq = 48 + (((k1V + 4096) * 160) >> 12);
+  const int32_t rq = 64 + (((k1V + 4096) * 192) >> 12);  // 4..28 LEDs in sixteenths
   if (rq == rqNow) return;
   rqNow = rq;
   const int32_t R2 = (rq * rq) >> 8;
@@ -214,6 +216,8 @@ static void setReach() {
     const int32_t q = ((R2 - d) * 4096) / R2;
     prof[d] = (uint16_t)((q * q) >> 12);
   }
+  // the eye sees only the bright middle of that light: the square of it
+  for (int32_t d = 0; d < NPROF; d++) pv[d] = (uint16_t)(((int32_t)prof[d] * prof[d]) >> 12);
   for (int i = 0; i < NLMAX; i++) couple(i);
 }
 
@@ -349,7 +353,7 @@ void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 1, &echoK, 0.0f, 4.0f, 4.0f / 48.0f);
   PFParams::apply(input, 2, &warmupK, -1.0f, 1.0f, 2.0f / 48.0f);
   PFParams::apply(input, 3, &gapK, 0.0f, 1.0f, 1.0f / 48.0f);
-  if (!LR || !prof) return;
+  if (!LR || !prof || !pv) return;
   readKnobs();
   int32_t us = (int32_t)(dt * 1000000.0f + 0.5f);
   if (us > 100000) us = 100000;
@@ -388,7 +392,7 @@ void draw() {
   memset(LR, 0, LN * sizeof(int32_t));
   memset(LG, 0, LN * sizeof(int32_t));
   memset(LB, 0, LN * sizeof(int32_t));
-  const int32_t rb = (rqNow >> 5) + 1;  // the box a pool is drawn in, in cells: one reach
+  const int32_t rb = ((rqNow * 26) >> 10) + 1;  // the box a pool is drawn in, in cells: 0.8 of the reach
   // the pools, cell by cell
   for (int i = 0; i < NLMAX; i++) {
     const int32_t l = lv[i];
@@ -416,7 +420,7 @@ void draw() {
         const int32_t dx = x * 32 + 16 - px;
         const int32_t d = (dx * dx + dy2) >> 8;
         if (d >= NPROF) continue;
-        const int32_t p = prof[d];
+        const int32_t p = pv[d];
         rR[x] += (er * p) >> 12;
         rG[x] += (eg * p) >> 12;
         rB[x] += (eb * p) >> 12;

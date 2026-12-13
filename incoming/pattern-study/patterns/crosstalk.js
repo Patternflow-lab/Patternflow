@@ -104,6 +104,7 @@ function newState() {
     sense: new Int32Array(NLMAX),
     C: new Int32Array(NLMAX * NLMAX),
     prof: new Int32Array(NPROF),
+    pv: new Int32Array(NPROF),
     rq: -1,
     LR: new Int32Array(LN),
     LG: new Int32Array(LN),
@@ -193,9 +194,9 @@ function couple(st, i) {
   }
 }
 
-// the pool a lamp throws, 4096 at its foot and gone at the reach: (1 - d^2 / r^2)^2, and the sensors read the same light
+// the light a lamp throws, 4096 at its foot and gone at the reach: (1 - d^2 / r^2)^2, which is what the sensors read
 function setReach(st) {
-  const rq = 48 + ((st.k1 + 4096) * 160 >> 12); // 3..23 LEDs in sixteenths
+  const rq = 64 + ((st.k1 + 4096) * 192 >> 12); // 4..28 LEDs in sixteenths
   if (rq === st.rq) return;
   st.rq = rq;
   const R2 = (rq * rq) >> 8;
@@ -208,6 +209,8 @@ function setReach(st) {
     const q = Math.floor(((R2 - d) * 4096) / R2);
     P[d] = (q * q) >> 12;
   }
+  // the eye sees only the bright middle of that light: the square of it
+  for (let d = 0; d < NPROF; d++) st.pv[d] = (P[d] * P[d]) >> 12;
   for (let i = 0; i < NLMAX; i++) couple(st, i);
 }
 
@@ -387,7 +390,7 @@ export function draw(display, params) {
   if (!params.st || !params.st.init) update(0, null, params);
   const st = params.st;
   const nl = st.nl;
-  const P = st.prof;
+  const P = st.pv;
   const LR = st.LR;
   const LG = st.LG;
   const LB = st.LB;
@@ -395,7 +398,7 @@ export function draw(display, params) {
   LG.fill(0);
   LB.fill(0);
   const rq = st.rq;
-  const rb = (rq >> 5) + 1; // the box a pool is drawn in, in cells: one reach
+  const rb = ((rq * 26) >> 10) + 1; // the box a pool is drawn in, in cells: 0.8 of the reach, where the square has fallen to a thirtieth
   // the pools, cell by cell
   for (let i = 0; i < nl; i++) {
     const lv = st.lv[i];
