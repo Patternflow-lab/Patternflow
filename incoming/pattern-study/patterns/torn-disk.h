@@ -19,8 +19,10 @@
 // a divide puts it on the screen and one more divide gives its rush toward
 // you. Points behind the shadow are dropped. The shadow's edge is 256 more
 // points. Each point's light goes to the four LEDs round it in a light plane
-// and a light-times-warmth plane, and each lit LED then divides the two for
-// its warmth and goes through one tone table and the warmth ramp. The first
+// and a light-times-warmth plane. The planes are halved each frame instead of
+// cleared, so a point leaves a short trail along its orbit for the cost of the
+// clear. Each lit LED then divides the two for its warmth and goes through one
+// tone table and the warmth ramp. The first
 // update runs a minute of turning before the first frame. The points (9 KB)
 // and the two planes (64 KB) are allocated once in setup(), which also builds
 // every table.
