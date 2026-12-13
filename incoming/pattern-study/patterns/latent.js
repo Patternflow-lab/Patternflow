@@ -90,16 +90,17 @@ for (let i = 0; i < 369; i++) {
   const q = 4096 - Math.floor((i * 4096) / 369);
   CORE[i] = (q * q) >> 12;
 }
-// the lamps: their colours out of 255, where each wanders and how far, and how fast, in phase per step
+// the lamps: the ring of colours each one drifts round out of 255, where each wanders and how far, and how fast, in phase per step
 // prettier-ignore
-const LCOL = [255, 150, 52, 255, 64, 120, 46, 196, 210];
+const PAL = [255, 150, 52, 255, 70, 120, 170, 80, 255, 60, 120, 255, 40, 200, 200, 255, 210, 150];
 const LCX = [21, 42, 30];
 const LCY = [24, 66, 106];
-const LAX = [14, 13, 16];
-const LAY = [16, 22, 15];
+const LAX = [20, 19, 22];
+const LAY = [30, 38, 28];
 const LRX = [431, 337, 509];
 const LRY = [283, 397, 223];
 const LRI = [613, 787, 457];
+const LRC = [149, 113, 181];
 // the fog's own colour where no lamp reaches it, and the dark of clear glass, in 0..2047
 const AMB = [118, 134, 172];
 const BASE = [6, 8, 18];
@@ -156,11 +157,16 @@ function newState() {
     lx: new Int32Array(NLI),
     ly: new Int32Array(NLI),
     li: new Int32Array(NLI),
-    lp: new Int32Array(NLI * 3),
+    lp: new Int32Array(NLI * 4),
+    lc: new Int32Array(NLI * 3),
     age: 0,
     bwait: 0,
     swait: 0,
     wwait: 0,
+    cp1: 0,
+    cp2: 0,
+    cp3: 0,
+    cov: 0,
     wx: 0,
     wy: 0,
     wdx: 0,
@@ -178,10 +184,13 @@ function newState() {
 function init(st) {
   st.seed = (rnd32() | 1) >>> 0;
   for (let i = 0; i < FN; i++) st.TEX[i] = 200 + rndInt(st, 57);
-  for (let l = 0; l < NLI * 3; l++) st.lp[l] = rndInt(st, 1024) << 10;
+  for (let l = 0; l < NLI * 4; l++) st.lp[l] = rndInt(st, 1024) << 10;
   st.bwait = 10 + rndInt(st, 40);
   st.swait = 600 + rndInt(st, 1500);
   st.wwait = 1200 + rndInt(st, 2400);
+  st.cp1 = rndInt(st, 1024) << 10;
+  st.cp2 = rndInt(st, 1024) << 10;
+  st.cp3 = rndInt(st, 1024) << 10;
 }
 
 // a breath: three lobes round (x, y) in sixteenths of an LED, radius r, laying thickness a over n steps
@@ -342,10 +351,24 @@ function step(st) {
   handParams(st);
   // breaths: small ones often, big ones seldom
   const bq = st.k2 >> 2; // 0..4096
-  if (--st.bwait <= 0) {
+  // when little of the glass is fogged the next breath comes sooner
+  st.bwait -= st.cov < FN >> 2 ? 3 : 1;
+  if (st.bwait <= 0) {
     const r = 128 + ((bq * 512) >> 12); // 8..40 LEDs
-    const x = 64 + rndInt(st, 896);
-    const y = 96 + rndInt(st, 1856);
+    // of three places, the breath lands on the one with the least fog
+    let x = 0;
+    let y = 0;
+    let best = 1 << 30;
+    for (let c = 0; c < 3; c++) {
+      const cx = 64 + rndInt(st, 896);
+      const cy = 96 + rndInt(st, 1856);
+      const f = st.F[(cy >> 5) * FW + (cx >> 5)];
+      if (f < best) {
+        best = f;
+        x = cx;
+        y = cy;
+      }
+    }
     breathe(st, x, y, r, 5600, 12);
     if (rndInt(st, 4) < 3) touch(st, (x + (((rndInt(st, 512) - 256) * r) >> 9)) >> 4, (y + (((rndInt(st, 512) - 256) * r) >> 9)) >> 4);
     const mean = 28 + ((bq * 70) >> 12);
@@ -383,29 +406,57 @@ function step(st) {
   }
   grow(st);
   drawFingers(st);
+  // the cold bottom edge of the glass holds a band of fog that rises and falls, lower the faster the glass dries
+  st.cp1 = (st.cp1 + 361) & 1048575;
+  st.cp2 = (st.cp2 + 853) & 1048575;
+  st.cp3 = (st.cp3 + 227) & 1048575;
+  const hb = 288 + ((224 * sinP(st.cp1)) >> 14) + ((128 * sinP(st.cp2)) >> 14) - ((st.k3 * 160) >> 12);
+  if (hb > 0)
+    for (let cx = 0; cx < FW; cx++) {
+      // its top, in sixteenths of an LED, waves along the glass
+      const e = (H << 4) - hb + ((64 * sinP(st.cp3 + cx * 24576)) >> 14) + ((32 * sinP(cx * 57344 - st.cp2)) >> 14);
+      for (let cy = FH - 1; cy >= 0; cy--) {
+        const d = cy * 32 + 16 - e;
+        if (d <= -64) break;
+        const fl = Math.min(4800, (d + 64) * 30);
+        const i = cy * FW + cx;
+        if (st.F[i] < fl) st.F[i] = fl;
+      }
+    }
   // the fog dries
   const u = (st.k3 + 4096) >> 10; // 0..8
   const fr = (st.k3 + 4096) & 1023;
   const dry = u >= 8 ? DRY[8] : DRY[u] + (((DRY[u + 1] - DRY[u]) * fr) >> 10);
+  let cov = 0;
   for (let i = 0; i < FN; i++) {
     const f = st.F[i] - dry;
     st.F[i] = f > 0 ? f : 0;
+    if (f > 1024) cov++;
   }
+  st.cov = cov;
   // the grease wears
   if (st.age % AGEP === 0) for (let i = 0; i < W * H; i++) if (st.G[i]) st.G[i]--;
   // the lamps behind the glass wander
   for (let l = 0; l < NLI; l++) {
-    st.lp[l * 3] = (st.lp[l * 3] + LRX[l]) & 1048575;
-    st.lp[l * 3 + 1] = (st.lp[l * 3 + 1] + LRY[l]) & 1048575;
-    st.lp[l * 3 + 2] = (st.lp[l * 3 + 2] + LRI[l]) & 1048575;
+    st.lp[l * 4] = (st.lp[l * 4] + LRX[l]) & 1048575;
+    st.lp[l * 4 + 1] = (st.lp[l * 4 + 1] + LRY[l]) & 1048575;
+    st.lp[l * 4 + 2] = (st.lp[l * 4 + 2] + LRI[l]) & 1048575;
+    st.lp[l * 4 + 3] = (st.lp[l * 4 + 3] + LRC[l]) & 1048575;
   }
 }
 
 function placeLamps(st) {
   for (let l = 0; l < NLI; l++) {
-    st.lx[l] = (LCX[l] << 4) + ((LAX[l] * sinP(st.lp[l * 3])) >> 10);
-    st.ly[l] = (LCY[l] << 4) + ((LAY[l] * sinP(st.lp[l * 3 + 1])) >> 10);
-    st.li[l] = 200 + ((56 * sinP(st.lp[l * 3 + 2])) >> 14);
+    st.lx[l] = (LCX[l] << 4) + ((LAX[l] * sinP(st.lp[l * 4])) >> 10);
+    st.ly[l] = (LCY[l] << 4) + ((LAY[l] * sinP(st.lp[l * 4 + 1])) >> 10);
+    st.li[l] = 200 + ((56 * sinP(st.lp[l * 4 + 2])) >> 14);
+    // its colour, between two of the six round the ring
+    const c = st.lp[l * 4 + 3] * 6;
+    const k = c >> 20;
+    const t = (c >> 12) & 255;
+    const a = k * 3;
+    const b = k >= 5 ? 0 : a + 3;
+    for (let ch = 0; ch < 3; ch++) st.lc[l * 3 + ch] = PAL[a + ch] + (((PAL[b + ch] - PAL[a + ch]) * t) >> 8);
   }
 }
 
@@ -469,9 +520,9 @@ export function draw(display, params) {
   CB.fill(0);
   for (let l = 0; l < NLI; l++) {
     const li = st.li[l];
-    const cr = (LCOL[l * 3] * li) >> 8;
-    const cg = (LCOL[l * 3 + 1] * li) >> 8;
-    const cb = (LCOL[l * 3 + 2] * li) >> 8;
+    const cr = (st.lc[l * 3] * li) >> 8;
+    const cg = (st.lc[l * 3 + 1] * li) >> 8;
+    const cb = (st.lc[l * 3 + 2] * li) >> 8;
     LC[l * 3] = cr;
     LC[l * 3 + 1] = cg;
     LC[l * 3 + 2] = cb;

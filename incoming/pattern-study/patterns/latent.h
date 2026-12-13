@@ -54,15 +54,16 @@ constexpr int NLI = 3;           // lamps behind the glass
 constexpr int32_t BR2 = 409600;  // a lamp's glow in fog is gone 40 LEDs out
 constexpr int32_t CR2 = 1474;    // its sharp core 2.4 LEDs out
 
-// the lamps: their colours out of 255, where each wanders and how far, and how fast, in phase per step
-static const int32_t LCOL[9] = {255, 150, 52, 255, 64, 120, 46, 196, 210};
+// the lamps: the ring of colours each one drifts round out of 255, where each wanders and how far, and how fast, in phase per step
+static const int32_t PAL[18] = {255, 150, 52, 255, 70, 120, 170, 80, 255, 60, 120, 255, 40, 200, 200, 255, 210, 150};
 static const int32_t LCX[3] = {21, 42, 30};
 static const int32_t LCY[3] = {24, 66, 106};
-static const int32_t LAX[3] = {14, 13, 16};
-static const int32_t LAY[3] = {16, 22, 15};
+static const int32_t LAX[3] = {20, 19, 22};
+static const int32_t LAY[3] = {30, 38, 28};
 static const int32_t LRX[3] = {431, 337, 509};
 static const int32_t LRY[3] = {283, 397, 223};
 static const int32_t LRI[3] = {613, 787, 457};
+static const int32_t LRC[3] = {149, 113, 181};
 // the fog's own colour where no lamp reaches it, and the dark of clear glass, in 0..2047
 static const int32_t AMB[3] = {118, 134, 172};
 static const int32_t BASE[3] = {6, 8, 18};
@@ -95,9 +96,11 @@ static int16_t* CB = nullptr;   // one frame's lamp glow by cell, red, green, bl
 static uint32_t seed = 1;
 static int32_t bx[NBR], by[NBR], br[NBR], bt[NBR], ba[NBR];
 static int32_t fon[NFI], fx[NFI], fy[NFI], fh[NFI], fp[NFI], fl[NFI], fn[NFI], fd[NFI], fox[NFI], foy[NFI];
-static int32_t lx[NLI], ly[NLI], li[NLI], lp[NLI * 3];
+static int32_t lx[NLI], ly[NLI], li[NLI], lp[NLI * 4], lc[NLI * 3];
 static int32_t age = 0, bwait = 0, swait = 0, wwait = 0;
 static int32_t wx = 0, wy = 0, wdx = 0, wdy = 0, wt = 0;
+static int32_t cp1 = 0, cp2 = 0, cp3 = 0;
+static int32_t cov = 0;
 static int32_t k1V = 0, k2V = 8192, k3V = 0, k4V = 245;
 static int32_t tacc = 0;
 static bool inited = false;
@@ -190,10 +193,14 @@ void setup() {
 static void initWorld() {
   seed = rnd32() | 1u;
   for (int i = 0; i < FN; i++) TEX[i] = (int16_t)(200 + rndInt(57));
-  for (int l = 0; l < NLI * 3; l++) lp[l] = rndInt(1024) << 10;
+  for (int l = 0; l < NLI * 4; l++) lp[l] = rndInt(1024) << 10;
   bwait = 10 + rndInt(40);
   swait = 600 + rndInt(1500);
   wwait = 1200 + rndInt(2400);
+  cp1 = rndInt(1024) << 10;
+  cp2 = rndInt(1024) << 10;
+  cp3 = rndInt(1024) << 10;
+  cov = 0;
 }
 
 // a breath: three lobes round (x, y) in sixteenths of an LED, radius r, laying thickness a over n steps
@@ -351,10 +358,22 @@ static void step() {
   handParams();
   // breaths: small ones often, big ones seldom
   const int32_t bq = k2V >> 2;
-  if (--bwait <= 0) {
+  // when little of the glass is fogged the next breath comes sooner
+  bwait -= cov < (FN >> 2) ? 3 : 1;
+  if (bwait <= 0) {
     const int32_t r = 128 + ((bq * 512) >> 12);
-    const int32_t x = 64 + rndInt(896);
-    const int32_t y = 96 + rndInt(1856);
+    // of three places, the breath lands on the one with the least fog
+    int32_t x = 0, y = 0, best = 1 << 30;
+    for (int c = 0; c < 3; c++) {
+      const int32_t cx = 64 + rndInt(896);
+      const int32_t cy = 96 + rndInt(1856);
+      const int32_t f = F[(cy >> 5) * FW + (cx >> 5)];
+      if (f < best) {
+        best = f;
+        x = cx;
+        y = cy;
+      }
+    }
     breathe(x, y, r, 5600, 12);
     if (rndInt(4) < 3) {
       const int32_t tx = (x + (((rndInt(512) - 256) * r) >> 9)) >> 4;
@@ -397,31 +416,59 @@ static void step() {
   }
   grow();
   drawFingers();
+  // the cold bottom edge of the glass holds a band of fog that rises and falls, lower the faster the glass dries
+  cp1 = (cp1 + 361) & 1048575;
+  cp2 = (cp2 + 853) & 1048575;
+  cp3 = (cp3 + 227) & 1048575;
+  const int32_t hb = 288 + ((224 * sinP(cp1)) >> 14) + ((128 * sinP(cp2)) >> 14) - ((k3V * 160) >> 12);
+  if (hb > 0)
+    for (int32_t cx = 0; cx < FW; cx++) {
+      // its top, in sixteenths of an LED, waves along the glass
+      const int32_t e = (H << 4) - hb + ((64 * sinP(cp3 + cx * 24576)) >> 14) + ((32 * sinP(cx * 57344 - cp2)) >> 14);
+      for (int32_t cy = FH - 1; cy >= 0; cy--) {
+        const int32_t d = cy * 32 + 16 - e;
+        if (d <= -64) break;
+        const int32_t fl = imin(4800, (d + 64) * 30);
+        const int i = cy * FW + cx;
+        if (F[i] < fl) F[i] = fl;
+      }
+    }
   // the fog dries
   const int32_t u = (k3V + 4096) >> 10;
   const int32_t fr = (k3V + 4096) & 1023;
   const int32_t dry = u >= 8 ? DRY[8] : DRY[u] + (((DRY[u + 1] - DRY[u]) * fr) >> 10);
+  int32_t n = 0;
   for (int i = 0; i < FN; i++) {
     const int32_t f = F[i] - dry;
     F[i] = f > 0 ? f : 0;
+    if (f > 1024) n++;
   }
+  cov = n;
   // the grease wears
   if (age % AGEP == 0)
     for (int i = 0; i < W * H; i++)
       if (G[i]) G[i]--;
   // the lamps behind the glass wander
   for (int l = 0; l < NLI; l++) {
-    lp[l * 3] = (lp[l * 3] + LRX[l]) & 1048575;
-    lp[l * 3 + 1] = (lp[l * 3 + 1] + LRY[l]) & 1048575;
-    lp[l * 3 + 2] = (lp[l * 3 + 2] + LRI[l]) & 1048575;
+    lp[l * 4] = (lp[l * 4] + LRX[l]) & 1048575;
+    lp[l * 4 + 1] = (lp[l * 4 + 1] + LRY[l]) & 1048575;
+    lp[l * 4 + 2] = (lp[l * 4 + 2] + LRI[l]) & 1048575;
+    lp[l * 4 + 3] = (lp[l * 4 + 3] + LRC[l]) & 1048575;
   }
 }
 
 static void placeLamps() {
   for (int l = 0; l < NLI; l++) {
-    lx[l] = (LCX[l] << 4) + ((LAX[l] * sinP(lp[l * 3])) >> 10);
-    ly[l] = (LCY[l] << 4) + ((LAY[l] * sinP(lp[l * 3 + 1])) >> 10);
-    li[l] = 200 + ((56 * sinP(lp[l * 3 + 2])) >> 14);
+    lx[l] = (LCX[l] << 4) + ((LAX[l] * sinP(lp[l * 4])) >> 10);
+    ly[l] = (LCY[l] << 4) + ((LAY[l] * sinP(lp[l * 4 + 1])) >> 10);
+    li[l] = 200 + ((56 * sinP(lp[l * 4 + 2])) >> 14);
+    // its colour, between two of the six round the ring
+    const int32_t c = lp[l * 4 + 3] * 6;
+    const int32_t k = c >> 20;
+    const int32_t t = (c >> 12) & 255;
+    const int32_t a = k * 3;
+    const int32_t b = k >= 5 ? 0 : a + 3;
+    for (int ch = 0; ch < 3; ch++) lc[l * 3 + ch] = PAL[a + ch] + (((PAL[b + ch] - PAL[a + ch]) * t) >> 8);
   }
 }
 
@@ -475,9 +522,9 @@ void draw() {
   memset(CB, 0, FN * 3 * sizeof(int16_t));
   for (int l = 0; l < NLI; l++) {
     const int32_t lv = li[l];
-    const int32_t cr = (LCOL[l * 3] * lv) >> 8;
-    const int32_t cg = (LCOL[l * 3 + 1] * lv) >> 8;
-    const int32_t cb = (LCOL[l * 3 + 2] * lv) >> 8;
+    const int32_t cr = (lc[l * 3] * lv) >> 8;
+    const int32_t cg = (lc[l * 3 + 1] * lv) >> 8;
+    const int32_t cb = (lc[l * 3 + 2] * lv) >> 8;
     LC[l * 3] = cr;
     LC[l * 3 + 1] = cg;
     LC[l * 3 + 2] = cb;
