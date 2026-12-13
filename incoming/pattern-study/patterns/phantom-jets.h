@@ -299,7 +299,7 @@ static void view() {
   const int32_t sa = sinP(al);
   const int32_t scx = cosP(psi);
   const int32_t scy = sinP(psi);
-  const int32_t tau = ((k4V * 116508) >> 12) + wob;
+  const int32_t tau = ((k4V * 203889) >> 12) + wob;
   V[0] = cosP(vph);
   V[1] = sinP(vph);
   V[2] = cosP(tau);

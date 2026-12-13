@@ -14,7 +14,7 @@
 // Knob 1: Curtain. How the fissures erupt: at -1 from a score of separate vents, each a narrow jet with its own lean; at 0 half from vents and half as sheets along the fissures; at 1 as four continuous curtains, which look like fans from the side and like bright jets where you see them edge-on.
 // Knob 2: Launch. How fast the grains leave the vents against the moon's escape speed: at 0 they rise a few LEDs and drop back in a low dome; at 2 the big grains arc back from twenty LEDs up while the smallest climb out of the top; at 4 most escape in a tall column.
 // Knob 3: Phase. How far the Sun stands from straight behind the moon: at -1 one degree, a thread of a rim and big grains blazing white; at 0 twelve degrees; at 1 forty-five, a thick crescent on the moon and only the fine grains still shining, a dim blue plume.
-// Knob 4: Tilt. How far the south pole leans toward you: at -1 forty degrees away, so the plume rises from behind the limb; at 0 it stands on the limb; at 1 forty degrees toward you, so the fissures face you in the moon's shadow and the plume shows only where it climbs past the edge.
+// Knob 4: Tilt. How far the south pole leans toward you: at -1 seventy degrees away, so only the tops of the jets clear the limb; at 0 it stands on the limb; at 1 seventy degrees toward you, so the fissures face you, the plume's foot falls in the moon's shadow and the grains fan out over the top of the disc.
 
 const W = 64;
 const H = 128;
@@ -370,7 +370,7 @@ function view(st) {
   const sa = sinP(al);
   const scx = cosP(psi);
   const scy = sinP(psi);
-  const tau = ((st.k4 * 116508) >> 12) + st.wob;
+  const tau = ((st.k4 * 203889) >> 12) + st.wob;
   V[0] = cosP(st.vph);
   V[1] = sinP(st.vph);
   V[2] = cosP(tau);
