@@ -610,13 +610,15 @@ for (let t = 0; t < NT; t++) {
 export function draw(display, params) {
   if (!params.st || !params.st.init) update(0, null, params);
   const st = params.st;
-  // compactness u = rs / R for 1.5 solar masses, R from 9.6 to 29.6 km; G = 1 / (1 - u), Q14
-  const r12 = 39322 + 20 * st.k1;
+  // compactness u = rs / R for 1.5 solar masses, R from 9.6 to 29.6 km going up with the square of the knob, so
+  // each quarter turn moves the picture about as much; G = 1 / (1 - u), Q14
+  const r12 = 39322 + ((20 * st.k1 * st.k1) >> 12);
   const u14 = Math.floor((72581 * 4096) / r12);
   const G = Math.floor(268435456 / (16384 - u14));
-  // the light climbing out of a larger star loses less: its warmth and its light go up with 1 - u over their values at
-  // 9.6 km, from 1 to 1.58
+  // the light climbing out of a larger star loses less: its light goes up with 1 - u over its value at 9.6 km, from
+  // 1 to 1.58, and its warmth only half as far, to 1.3, so the larger stars do not all burn the same blue-white
   const RS = Math.floor(((16384 - u14) * 16384) / 8824);
+  const RT = 16384 + Math.floor(((RS - 16384) * 30) / 58);
   if (G !== TG) {
     // where each LED's ray left the star, and how far apart the points of one tile's LEDs can be: both change only
     // with the bending
@@ -874,7 +876,7 @@ export function draw(display, params) {
       }
       if (L <= 0) continue;
       let t = ratio(TM, L);
-      t = Math.min(255, (((t * DOPT[x]) >> 12) * RS) >> 14);
+      t = Math.min(255, (((t * DOPT[x]) >> 12) * RT) >> 14);
       const l = (((((L * BEAM[q]) >> 8) * DOP3[x]) >> 12) * RS) >> 14;
       if (l <= FLOOR) continue;
       const lum = TONE[Math.min(4095, l - FLOOR)];
