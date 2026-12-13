@@ -118,6 +118,7 @@ for (let j = 0; j < NFR; j++) {
   for (let j = 0; j < NFR; j++) top = Math.max(top, FRONT[j]);
   for (let j = 0; j < NFR; j++) FHEAT[j] = 120 + Math.floor((135 * FRONT[j]) / top);
 }
+const NFZ = 151; // the front's first step that rounds to 0
 
 // one ramp of the star's own heat, warmth 0-255: deep red, orange, gold, white and the blue-white of the burning
 // front. Each stop is at full strength; how bright an LED is comes from its light alone
@@ -210,6 +211,7 @@ function newState() {
     pnext: 0, // the slot the next spark takes
     PL: new Int32Array(NPIX), // the sparks' light on the panel, fading a little each step so each leaves a short trail
     PT: new Int32Array(NPIX), // and that light times its warmth
+    live: new Uint8Array(H), // per row: steps until the sparks' light in it has faded to nothing
     tacc: 0,
     init: false,
   };
@@ -336,9 +338,18 @@ function step(st) {
   // the sparks: each fades a little, slows a little and moves on
   const PL = st.PL;
   const PT = st.PT;
-  for (let i = 0; i < NPIX; i++) {
-    PL[i] = (PL[i] * 176) >> 8;
-    PT[i] = (PT[i] * 176) >> 8;
+  for (let y = 0; y < H; y++) {
+    if (!st.live[y]) continue;
+    if (--st.live[y] === 0) {
+      // 63 steps of fading leave nothing of the brightest a row can hold
+      PL.fill(0, y * W, y * W + W);
+      PT.fill(0, y * W, y * W + W);
+      continue;
+    }
+    for (let i = y * W; i < y * W + W; i++) {
+      PL[i] = (PL[i] * 176) >> 8;
+      PT[i] = (PT[i] * 176) >> 8;
+    }
   }
   for (let k = 0; k < NP; k++) {
     if (!st.pon[k]) continue;
@@ -359,6 +370,7 @@ function step(st) {
     const l = (st.pamp[k] * f) >> 12;
     PL[y * W + x] += l;
     PT[y * W + x] += l * (40 + (((st.pht[k] - 40) * f) >> 12));
+    st.live[y] = 64;
   }
   // where gas pushes through the field and strikes the star it sets the fuel off, and the fire spreads as a ring for
   // three or four seconds and dies before it can catch the whole star
@@ -478,6 +490,122 @@ const RAMP = new Int32Array(NS);
 const RCA = new Int32Array(NS);
 const RCB = new Int32Array(NS);
 const DOPT = new Int32Array(W);
+// 2^20 / i, so the warmth is a multiply and not a division: a / b for 0 <= a <= 255 b, within one, by bringing b
+// under 2048 with a shift and reading off its reciprocal
+const RCP = new Int32Array(2048);
+for (let i = 1; i < 2048; i++) RCP[i] = Math.floor(1048576 / i);
+function ratio(a, b) {
+  const s = Math.max(0, 21 - Math.clz32(b));
+  return ((a >> s) * RCP[b >> s]) >> 20;
+}
+
+// per row: the first LED on the star, the one after the last, and where the row's LEDs start in the packed tables
+const ROWA = new Int32Array(H);
+const ROWB = new Int32Array(H);
+const ROFF = new Int32Array(H);
+let NON = 0;
+for (let y = 0; y < H; y++) {
+  const dy2 = 127 - 2 * y;
+  let a = W;
+  let b = 0;
+  for (let x = 0; x < W; x++) {
+    const dx2 = 2 * x - 63;
+    if (dx2 * dx2 + dy2 * dy2 >= QMAX) continue;
+    if (x < a) a = x;
+    b = x + 1;
+  }
+  if (b <= a) a = b = 0;
+  ROWA[y] = a;
+  ROWB[y] = b;
+  ROFF[y] = NON;
+  NON += b - a;
+}
+const pk = (x, y) => ROFF[y] + x - ROWA[y];
+// per LED on the star, packed row by row: the point its ray left (bend()), for the bending TG
+const NXC = new Int32Array(NON);
+const NYC = new Int32Array(NON);
+const NZC = new Int32Array(NON);
+
+// each burst this frame: below T1 in the arc cosine table its front has not come, from T2 on it has gone by
+const T1 = new Int32Array(NB);
+const T2 = new Int32Array(NB);
+
+// the point on the star the ray through LED (x, y) left, in the screen's frame before the star turns, into N: bend it
+// back by 1 - cos(psi) = (1 - cos(alpha)) / (1 - u)
+const N = new Int32Array(3);
+function bend(x, y, G) {
+  const dx2 = 2 * x - 63;
+  const dy2 = 127 - 2 * y;
+  const q = dx2 * dx2 + dy2 * dy2;
+  let cps = 16384 - (((16384 - CA[q]) * G) >> 14);
+  if (cps < -16384) cps = -16384;
+  const sps = SQ1M[Math.abs(cps) >> 2];
+  const kk = (sps * INVR[q]) >> 16;
+  N[0] = dx2 * kk;
+  N[1] = dy2 * kk;
+  N[2] = cps;
+}
+
+// what a burst leaves: the layer churns in cells, and as it cools they go out one by one. One spark to a cube of the
+// star's own frame, somewhere inside it, lit where the surface passes near it. cell() gives how near the point p
+// (Q14) passes its cube's spark, 0 to 4096, and keeps the cube's hashes for ember(); ember() gives 0 where that
+// spark is not among the ones the burst with this salt lights (each lights its own half), and otherwise a hash for
+// how brightly
+let HS = 0;
+let HC = 0;
+function cell(px, py, pz) {
+  const ux = px + 16384;
+  const uy = py + 16384;
+  const uz = pz + 16384;
+  let hs = Math.imul(ux >> 11, 73856093) ^ Math.imul(uy >> 11, 19349663) ^ Math.imul(uz >> 11, 83492791);
+  hs ^= hs >>> 13;
+  hs = Math.imul(hs, 0x5bd1e995);
+  hs ^= hs >>> 15;
+  const sx = (ux & 2047) - 640 - (((hs & 1023) * 3) >> 2);
+  const sy = (uy & 2047) - 640 - ((((hs >>> 10) & 1023) * 3) >> 2);
+  const sz = (uz & 2047) - 640 - ((((hs >>> 20) & 1023) * 3) >> 2);
+  const dd3 = sx * sx + sy * sy + sz * sz;
+  if (dd3 >= 409600) return 0;
+  HS = hs;
+  HC = Math.imul(ux >> 13, 73856093) ^ Math.imul(uy >> 13, 19349663) ^ Math.imul(uz >> 13, 83492791);
+  return 4096 - (((dd3 >> 2) * 5243) >> 17);
+}
+function ember(salt) {
+  let hp = Math.imul(HC ^ salt, 0x85ebca6b);
+  hp ^= hp >>> 13;
+  let hb = Math.imul(HS ^ salt, 0x9e3779b1);
+  hb ^= hb >>> 16;
+  return (hp & 7) < 3 && (hb & 3) !== 0 ? hb : 0;
+}
+
+// the panel in tiles of 4 x 4 LEDs, to tell which small fires can reach which: per tile the LED on the star nearest
+// its middle (or -1), how far the other LEDs' points can be from that one's (for the bending TG it was measured
+// for), and the fires whose ring can reach it this frame and bit 16 if a hot crescent can
+const TW = W / 4;
+const NT = TW * (H / 4);
+const TREF = new Int32Array(NT);
+const TDB = new Int32Array(NT);
+const TMK = new Int32Array(NT);
+let TG = -1;
+for (let t = 0; t < NT; t++) {
+  const tx = t % TW;
+  const ty = Math.floor(t / TW);
+  let best = -1;
+  let bd = 1 << 30;
+  for (let y = ty * 4; y < ty * 4 + 4; y++)
+    for (let x = tx * 4; x < tx * 4 + 4; x++) {
+      const dx2 = 2 * x - 63;
+      const dy2 = 127 - 2 * y;
+      if (dx2 * dx2 + dy2 * dy2 >= QMAX) continue;
+      const cx = 2 * x - (8 * tx + 3);
+      const cy = 2 * y - (8 * ty + 3);
+      if (cx * cx + cy * cy < bd) {
+        bd = cx * cx + cy * cy;
+        best = y * W + x;
+      }
+    }
+  TREF[t] = best;
+}
 
 export function draw(display, params) {
   if (!params.st || !params.st.init) update(0, null, params);
@@ -489,6 +617,38 @@ export function draw(display, params) {
   // the light climbing out of a larger star loses less: its warmth and its light go up with 1 - u over their values at
   // 9.6 km, from 1 to 1.58
   const RS = Math.floor(((16384 - u14) * 16384) / 8824);
+  if (G !== TG) {
+    // where each LED's ray left the star, and how far apart the points of one tile's LEDs can be: both change only
+    // with the bending
+    TG = G;
+    for (let y = 0; y < H; y++)
+      for (let x = ROWA[y]; x < ROWB[y]; x++) {
+        bend(x, y, G);
+        const i = pk(x, y);
+        NXC[i] = N[0];
+        NYC[i] = N[1];
+        NZC[i] = N[2];
+      }
+    for (let t = 0; t < NT; t++) {
+      const r = TREF[t];
+      if (r < 0) continue;
+      const ri = pk(r % W, Math.floor(r / W));
+      const ax = NXC[ri];
+      const ay = NYC[ri];
+      const az = NZC[ri];
+      let dm = 0;
+      const tx = t % TW;
+      const ty = Math.floor(t / TW);
+      for (let y = ty * 4; y < ty * 4 + 4; y++)
+        for (let x = Math.max(tx * 4, ROWA[y]); x < Math.min(tx * 4 + 4, ROWB[y]); x++) {
+          const i = pk(x, y);
+          const d2 = (NXC[i] - ax) * (NXC[i] - ax) + (NYC[i] - ay) * (NYC[i] - ay) + (NZC[i] - az) * (NZC[i] - az);
+          if (d2 > dm) dm = d2;
+        }
+      const d = isqrt(dm) + 1;
+      TDB[t] = d + (d >> 8) + 8;
+    }
+  }
   view(st, MV);
   const m00 = MV[0];
   const m01 = MV[1];
@@ -527,21 +687,67 @@ export function draw(display, params) {
   const wpk = 380 + ((200 * st.k4) >> 12);
   const wh0 = 190 + ((40 * st.k4) >> 12);
   const nb = [];
-  for (let k = 0; k < NB; k++) if (st.on[k]) nb.push(k);
+  for (let k = 0; k < NB; k++) {
+    if (!st.on[k]) continue;
+    nb.push(k);
+    const age = st.age[k];
+    // where the front has not come yet: the slowest it can be anywhere is (d12 * mpr) >> 12, so below the first index
+    // of the arc cosine table with (ACOS * mpr) >> 12 <= age nothing has arrived
+    let lo = 0;
+    let hi = 4097;
+    while (lo < hi) {
+      const m = (lo + hi) >> 1;
+      if (((ACOS[m] * mpr) >> 12) <= age) hi = m;
+      else lo = m + 1;
+    }
+    T1[k] = lo;
+    // and where it has gone by: past 604 ms its light is 0, and with the fastest arrival time at most
+    // d12 * (4096 + a12 + 16) * mpr / 2^24, every index from the first with ACOS <= DF is past it
+    const df = age >= NFZ * 4 ? Math.floor(((age - NFZ * 4) * 16777216) / ((4096 + a12 + 16) * mpr)) : -1;
+    lo = 0;
+    hi = 4097;
+    while (lo < hi) {
+      const m = (lo + hi) >> 1;
+      if (ACOS[m] <= df) hi = m;
+      else lo = m + 1;
+    }
+    T2[k] = lo;
+  }
   // hydrogen burns the small fires slower and wider, and cooler
   const kr = 4096 - ((2048 * st.k4) >> 12);
   const rc = (50 * st.k4) >> 12;
+  // the front's light is 0 from its 151st step, which a small fire reaches at tl ms
+  const tl = Math.min(2048, Math.floor((NFZ * 32768 + kr - 1) / kr));
   const ns = [];
   for (let k = 0; k < NS; k++) {
     if (!st.son[k]) continue;
     ns.push(k);
     const a = st.sage[k];
     RAMP[k] = (st.samp[k] * Math.floor(((st.slife[k] - a) * 4096) / st.slife[k])) >> 12;
-    // the ring is where it caught a moment ago: between 0 and 2 s behind its outer edge
+    // the ring is where it caught a moment ago: between 0 and tl ms behind its outer edge
     const outer = Math.min(2047, ((Math.floor((a * 4096) / st.spd[k]) * 652) >> 12) + 3);
-    const inner = Math.max(0, ((Math.floor(((a - 2048) * 4096) / st.spd[k]) * 652) >> 12) - 3);
+    const inner = a >= tl ? Math.max(0, ((Math.floor(((a - tl) * 4096) / st.spd[k]) * 652) >> 12) - 3) : 0;
     RCA[k] = COS(outer);
     RCB[k] = COS(inner);
+  }
+  // which rings can reach each tile: a point of the tile is at most TDB from its middle LED's, so the fire's reach
+  // there is at most TDB from that LED's
+  for (let t = 0; t < NT; t++) {
+    const r = TREF[t];
+    if (r < 0) continue;
+    const ri = pk(r % W, Math.floor(r / W));
+    const px = (m00 * NXC[ri] + m01 * NYC[ri] + m02 * NZC[ri]) >> 14;
+    const py = (m10 * NXC[ri] + m11 * NYC[ri] + m12 * NZC[ri]) >> 14;
+    const pz = (m21 * NYC[ri] + m22 * NZC[ri]) >> 14;
+    const d = TDB[t];
+    const pm = (mx * px + my * py + mz * pz) >> 14;
+    let mk = Math.abs(pm - cf) < WD + d || Math.abs(pm + cf) < WD + d ? 1 << 16 : 0;
+    for (let j = 0; j < ns.length; j++) {
+      const k = ns[j];
+      const pg = (st.sx[k] * px + st.sy[k] * py + st.sz[k] * pz) >> 14;
+      if (pg + d >= RCA[k] && pg - d <= RCB[k]) mk |= 1 << k;
+    }
+    TMK[t] = mk;
   }
   // the spin's push on each column
   const be = 164 + ((492 * st.k2) >> 12);
@@ -558,62 +764,67 @@ export function draw(display, params) {
   for (let y = 0; y < H; y++) {
     const dy2 = 127 - 2 * y;
     const dd = dy2 * dy2;
-    for (let x = 0; x < W; x++) {
+    const xa = ROWA[y];
+    const xb = ROWB[y];
+    const base = ROFF[y] - xa;
+    // a row with no sparks' light left in it is dark off the star
+    const x0 = st.live[y] ? 0 : xa;
+    const x1 = st.live[y] ? W : xb;
+    for (let x = x0; x < x1; x++) {
       const dx2 = 2 * x - 63;
       const q = dx2 * dx2 + dd;
-      if (q >= QMAX) {
+      if (x < xa || x >= xb) {
         // off the star: only the sparks
         const i = y * W + x;
         const sl = PL[i];
         if (sl <= FLOOR) continue;
-        const t = Math.min(255, Math.floor(PT[i] / sl));
+        const t = Math.min(255, ratio(PT[i], sl));
         const lum = TONE[Math.min(4095, sl - FLOOR)];
         display.setPixel(x, y, (RR[t] * lum) >> 8, (RG[t] * lum) >> 8, (RB[t] * lum) >> 8);
         continue;
       }
-      // bend the ray back to the point on the star it left: 1 - cos(psi) = (1 - cos(alpha)) / (1 - u)
-      let cps = 16384 - (((16384 - CA[q]) * G) >> 14);
-      if (cps < -16384) cps = -16384;
-      const sps = SQ1M[Math.abs(cps) >> 2];
-      const kk = (sps * INVR[q]) >> 16;
-      const nx = dx2 * kk;
-      const ny = dy2 * kk;
+      // the point on the star the ray left, turned with the star
+      const nx = NXC[base + x];
+      const ny = NYC[base + x];
+      const cps = NZC[base + x];
       const px = (m00 * nx + m01 * ny + m02 * cps) >> 14;
       const py = (m10 * nx + m11 * ny + m12 * cps) >> 14;
       const pz = (m21 * ny + m22 * cps) >> 14;
       let L = 0;
       let TM = 0;
+      const tmk = TMK[(y >> 2) * TW + (x >> 2)];
       // the two hot crescents
-      const pm = (mx * px + my * py + mz * pz) >> 14;
-      const pt = (tx * px + ty * py + tz * pz) >> 14;
-      for (let sg = -1; sg <= 1; sg += 2) {
-        const w = Math.abs(sg * pm - cf);
-        if (w >= WD) continue;
-        const prof = 4096 - ((w * w * WDK) >> 14);
-        let cr = 1229 + ((sg * pt * invS) >> 14);
-        if (cr <= 0) continue;
-        if (cr > 4096) cr = 4096;
-        const e = (((capL * prof) >> 12) * ((cr * cr) >> 12)) >> 12;
-        L += e;
-        TM += e * CAPHEAT;
+      if (tmk & (1 << 16)) {
+        const pm = (mx * px + my * py + mz * pz) >> 14;
+        const pt = (tx * px + ty * py + tz * pz) >> 14;
+        for (let sg = -1; sg <= 1; sg += 2) {
+          const w = Math.abs(sg * pm - cf);
+          if (w >= WD) continue;
+          const prof = 4096 - ((w * w * WDK) >> 14);
+          let cr = 1229 + ((sg * pt * invS) >> 14);
+          if (cr <= 0) continue;
+          if (cr > 4096) cr = 4096;
+          const e = (((capL * prof) >> 12) * ((cr * cr) >> 12)) >> 12;
+          L += e;
+          TM += e * CAPHEAT;
+        }
       }
-      // the small fires
-      for (let j = 0; j < ns.length; j++) {
-        const k = ns[j];
+      // the small fires; inside its band a ring's cosine is within -1 to 1
+      for (let mk = tmk & 0xffff; mk; mk &= mk - 1) {
+        const k = 31 - Math.clz32(mk & -mk);
         const pg = (st.sx[k] * px + st.sy[k] * py + st.sz[k] * pz) >> 14;
         if (pg < RCA[k] || pg > RCB[k]) continue;
-        const tau = st.sage[k] - ((ACOS[(Math.max(-16384, Math.min(16384, pg)) + 16384) >> 3] * st.spd[k]) >> 12);
-        if (tau < 0 || tau >= 2048) continue;
+        const tau = st.sage[k] - ((ACOS[(pg + 16384) >> 3] * st.spd[k]) >> 12);
+        if (tau < 0 || tau >= tl) continue;
         const fi = (tau * kr) >> 15;
         const f = (FRONT[fi] * RAMP[k]) >> 8;
         L += f;
         TM += f * (FHEAT[fi] - rc);
       }
-      // the burning fronts
+      // the burning fronts. Past a front only its ash can show, so there the ash is looked for first and the
+      // front's arrival worked out only where some is lit
       let WK = 0;
       let WT = 0;
-      let hs = 0;
-      let hc = 0;
       let E = -1;
       for (let j = 0; j < nb.length; j++) {
         const k = nb[j];
@@ -621,7 +832,17 @@ export function draw(display, params) {
         let pg = (st.gx[k] * px + st.gy[k] * py + gz * pz) >> 14;
         if (pg > 16384) pg = 16384;
         if (pg < -16384) pg = -16384;
-        const d12 = ACOS[(pg + 16384) >> 3];
+        const ia = (pg + 16384) >> 3;
+        if (ia < T1[k]) continue;
+        const front = ia < T2[k];
+        let hb = 0;
+        if (!front) {
+          if (E < 0) E = cell(px, py, pz);
+          if (E <= 0) continue;
+          hb = ember(st.salt[k]);
+          if (hb === 0) continue;
+        }
+        const d12 = ACOS[ia];
         const mm = (((pz * pz) >> 14) + ((gz * gz) >> 14)) >> 1;
         const an = 4096 + ((a12 * mm) >> 14);
         const arr = (((d12 * an) >> 12) * mpr) >> 12;
@@ -634,46 +855,25 @@ export function draw(display, params) {
           TM += f * FHEAT[tau >> 2];
         }
         const wi = (tau * kw) >> 12;
-        if (wi < 1024) {
-          const ex = EXPT[wi];
-          const rise = Math.min(4096, tau * 34);
-          // what the burning leaves: the layer churns in cells, and as it cools they go out one by one. One spark to
-          // a cube of the star's own frame, somewhere inside it, lit where the surface passes near it; each burst
-          // lights its own half of them, each as bright as its own fuel
-          if (E < 0) {
-            const ux = px + 16384;
-            const uy = py + 16384;
-            const uz = pz + 16384;
-            hc = Math.imul(ux >> 13, 73856093) ^ Math.imul(uy >> 13, 19349663) ^ Math.imul(uz >> 13, 83492791);
-            hs = Math.imul(ux >> 11, 73856093) ^ Math.imul(uy >> 11, 19349663) ^ Math.imul(uz >> 11, 83492791);
-            hs ^= hs >>> 13;
-            hs = Math.imul(hs, 0x5bd1e995);
-            hs ^= hs >>> 15;
-            const sx = (ux & 2047) - 640 - (((hs & 1023) * 3) >> 2);
-            const sy = (uy & 2047) - 640 - ((((hs >>> 10) & 1023) * 3) >> 2);
-            const sz = (uz & 2047) - 640 - ((((hs >>> 20) & 1023) * 3) >> 2);
-            const dd3 = sx * sx + sy * sy + sz * sz;
-            E = dd3 < 409600 ? 4096 - Math.floor(dd3 / 100) : 0;
-          }
-          if (E > 0) {
-            let hp = Math.imul(hc ^ st.salt[k], 0x85ebca6b);
-            hp ^= hp >>> 13;
-            let hb = Math.imul(hs ^ st.salt[k], 0x9e3779b1);
-            hb ^= hb >>> 16;
-            if ((hp & 7) < 3 && (hb & 3) !== 0) {
-              const wk = (((((((wpk * st.amp[k]) >> 8) * rise) >> 12) * ex) >> 16) * (E * (2048 + ((hb >>> 2) & 4095)) >> 12)) >> 12;
-              WK += wk;
-              WT += wk * (20 + ((wh0 * ex) >> 16));
-            }
-          }
+        if (wi >= 1024) continue;
+        if (front) {
+          if (E < 0) E = cell(px, py, pz);
+          if (E <= 0) continue;
+          hb = ember(st.salt[k]);
+          if (hb === 0) continue;
         }
+        const ex = EXPT[wi];
+        const rise = Math.min(4096, tau * 34);
+        const wk = (((((((wpk * st.amp[k]) >> 8) * rise) >> 12) * ex) >> 16) * (E * (2048 + ((hb >>> 2) & 4095)) >> 12)) >> 12;
+        WK += wk;
+        WT += wk * (20 + ((wh0 * ex) >> 16));
       }
       if (WK > 0) {
         L += WK;
         TM += WT;
       }
       if (L <= 0) continue;
-      let t = Math.floor(TM / L);
+      let t = ratio(TM, L);
       t = Math.min(255, (((t * DOPT[x]) >> 12) * RS) >> 14);
       const l = (((((L * BEAM[q]) >> 8) * DOP3[x]) >> 12) * RS) >> 14;
       if (l <= FLOOR) continue;

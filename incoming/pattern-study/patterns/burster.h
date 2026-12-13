@@ -62,6 +62,9 @@ constexpr int32_t FLOOR = 24;           // light below this is taken off so the 
 constexpr int32_t WD = 820;             // the hot spot crescent's half width, Q14 of a cosine
 constexpr int32_t WDK = (4096 * 16384) / (WD * WD);
 constexpr int NFR = 256;                // the front's table, 4 ms a step
+constexpr int32_t NFZ = 151;            // and its first step that rounds to 0
+constexpr int TW = W / 4;               // the panel in tiles of 4 x 4 LEDs, to tell which fires can reach which
+constexpr int NT = TW * (H / 4);
 
 float radiusK = 0.0f, spinK = 1.0f, latitudeK = 0.0f, fuelK = 0.06f;  // where the Lab opens them
 
@@ -79,6 +82,12 @@ static int32_t MV[8];
 static int32_t RAMP[NS];
 static int32_t RCA[NS];
 static int32_t RCB[NS];
+static int32_t T1[NB];
+static int32_t T2[NB];
+static int16_t ROWA[H];            // per row: the first LED on the star, the one after the last, and where the row's
+static int16_t ROWB[H];            // LEDs start in the packed tables below
+static int32_t ROFF[H];
+static uint8_t LIVE[H];            // per row: steps until the sparks' light in it has faded to nothing
 static int16_t* CA = nullptr;      // cos of the ray's slant off the surface, by q = dx^2 + dy^2, Q14
 static uint16_t* INVR = nullptr;   // 1 / sqrt(q), Q16
 static uint8_t* BEAM = nullptr;    // slantwise dimming, Q8
@@ -86,6 +95,16 @@ static int16_t* ACOS = nullptr;    // arc cosine, Q12 radians, by cosine in step
 static uint32_t* EXPT = nullptr;   // e^(-i/128), Q16
 static int32_t* PL = nullptr;      // the sparks' light on the panel
 static int32_t* PT = nullptr;      // and that light times its warmth
+static int32_t* TREF = nullptr;    // per tile: the LED on the star nearest its middle, or -1
+static int32_t* TDB = nullptr;     // per tile: how far its other LEDs' points can be from that one's, Q14
+static int32_t* TMK = nullptr;     // per tile: the small fires whose ring can reach it this frame, and bit 16 if a
+                                   // hot crescent can
+static uint32_t* RCP = nullptr;    // 2^20 / i, so the warmth is a multiply and not a division
+static int16_t* NXC = nullptr;     // per LED on the star, packed row by row: the point its ray left (bend()), for
+static int16_t* NYC = nullptr;     // the bending tG
+static int16_t* NZC = nullptr;
+static int32_t NON = 0;            // LEDs on the star
+static int32_t tG = -1;            // the bending TDB was measured for
 
 static uint32_t seed = 1;
 static int32_t rot = 0, frac = 0;
@@ -161,7 +180,61 @@ static int64_t isqrt(int64_t n) {
   return lo;
 }
 
-static bool ready() { return CA && INVR && BEAM && ACOS && EXPT && PL && PT; }
+// what a burst leaves: the layer churns in cells, and as it cools they go out one by one. One spark to a cube of the
+// star's own frame, somewhere inside it, lit where the surface passes near it. cell() gives how near the point p
+// (Q14) passes its cube's spark, 0 to 4096, and keeps the cube's hashes for ember(); ember() gives 0 where that
+// spark is not among the ones the burst with this salt lights (each lights its own half), and otherwise a hash for
+// how brightly
+static uint32_t HS = 0;
+static uint32_t HC = 0;
+static inline int32_t cell(int32_t px, int32_t py, int32_t pz) {
+  const int32_t ux = px + 16384;
+  const int32_t uy = py + 16384;
+  const int32_t uz = pz + 16384;
+  uint32_t hs = (uint32_t)(ux >> 11) * 73856093u ^ (uint32_t)(uy >> 11) * 19349663u ^ (uint32_t)(uz >> 11) * 83492791u;
+  hs ^= hs >> 13;
+  hs *= 0x5bd1e995u;
+  hs ^= hs >> 15;
+  const int32_t qx = (ux & 2047) - 640 - (((int32_t)(hs & 1023) * 3) >> 2);
+  const int32_t qy = (uy & 2047) - 640 - (((int32_t)((hs >> 10) & 1023) * 3) >> 2);
+  const int32_t qz = (uz & 2047) - 640 - (((int32_t)((hs >> 20) & 1023) * 3) >> 2);
+  const int32_t dd3 = qx * qx + qy * qy + qz * qz;
+  if (dd3 >= 409600) return 0;
+  HS = hs;
+  HC = (uint32_t)(ux >> 13) * 73856093u ^ (uint32_t)(uy >> 13) * 19349663u ^ (uint32_t)(uz >> 13) * 83492791u;
+  return 4096 - (((dd3 >> 2) * 5243) >> 17);
+}
+static inline uint32_t ember(uint32_t sl) {
+  uint32_t hp = (HC ^ sl) * 0x85ebca6bu;
+  hp ^= hp >> 13;
+  uint32_t hb = (HS ^ sl) * 0x9e3779b1u;
+  hb ^= hb >> 16;
+  return ((hp & 7) < 3 && (hb & 3) != 0) ? hb : 0;
+}
+
+static bool ready() { return CA && INVR && BEAM && ACOS && EXPT && PL && PT && TREF && RCP && NXC; }
+static inline int32_t pk(int x, int y) { return ROFF[y] + x - ROWA[y]; }
+
+// a / b for 0 <= a <= 255 b, within one: b brought under 2048 by a shift and a read off its reciprocal
+static inline int32_t ratio(int32_t a, int32_t b) {
+  const int32_t s = imax(0, 21 - __builtin_clz((uint32_t)b));
+  return ((a >> s) * (int32_t)RCP[b >> s]) >> 20;
+}
+
+// the point on the star the ray through LED (x, y) left, in the screen's frame before the star turns: bend it back
+// by 1 - cos(psi) = (1 - cos(alpha)) / (1 - u)
+static inline void bend(int x, int y, int32_t G, int32_t& nx, int32_t& ny, int32_t& nz) {
+  const int32_t dx2 = 2 * x - 63;
+  const int32_t dy2 = 127 - 2 * y;
+  const int32_t q = dx2 * dx2 + dy2 * dy2;
+  int32_t cps = 16384 - (((16384 - (int32_t)CA[q]) * G) >> 14);
+  if (cps < -16384) cps = -16384;
+  const int32_t sps = SQ1M[iabs(cps) >> 2];
+  const int32_t kk = (sps * (int32_t)INVR[q]) >> 16;
+  nx = dx2 * kk;
+  ny = dy2 * kk;
+  nz = cps;
+}
 
 void setup() {
   {
@@ -180,6 +253,24 @@ void setup() {
     for (int j = 1; j < 2048; j++) SIN[2048 + j] = (int16_t)(-SIN[j]);
   }
   for (int32_t i = 0; i <= 4096; i++) SQ1M[i] = (uint16_t)(isqrt(16777216 - (int64_t)i * i) * 4);
+  NON = 0;
+  for (int y = 0; y < H; y++) {
+    const int32_t dy2 = 127 - 2 * y;
+    int a = W;
+    int b = 0;
+    for (int x = 0; x < W; x++) {
+      const int32_t dx2 = 2 * x - 63;
+      if (dx2 * dx2 + dy2 * dy2 >= QMAX) continue;
+      if (x < a) a = x;
+      b = x + 1;
+    }
+    if (b <= a) a = b = 0;
+    ROWA[y] = (int16_t)a;
+    ROWB[y] = (int16_t)b;
+    ROFF[y] = NON;
+    NON += b - a;
+    LIVE[y] = 0;
+  }
   if (!CA) {
     CA = (int16_t*)PFMem::alloc((QMAX + 1) * sizeof(int16_t));
     INVR = (uint16_t*)PFMem::alloc((QMAX + 1) * sizeof(uint16_t));
@@ -188,6 +279,17 @@ void setup() {
     EXPT = (uint32_t*)PFMem::alloc(1024 * sizeof(uint32_t));
     PL = (int32_t*)PFMem::alloc(NPIX * sizeof(int32_t));
     PT = (int32_t*)PFMem::alloc(NPIX * sizeof(int32_t));
+    TREF = (int32_t*)PFMem::alloc(3 * NT * sizeof(int32_t));
+    RCP = (uint32_t*)PFMem::alloc(2048 * sizeof(uint32_t));
+    NXC = (int16_t*)PFMem::alloc(3 * NON * sizeof(int16_t));
+    if (NXC) {
+      NYC = NXC + NON;
+      NZC = NXC + 2 * NON;
+    }
+    if (TREF) {
+      TDB = TREF + NT;
+      TMK = TREF + 2 * NT;
+    }
   }
   if (!ready()) return;
   for (int32_t q = 0; q <= QMAX; q++) {
@@ -240,7 +342,31 @@ void setup() {
       }
     }
   }
+  RCP[0] = 0;
+  for (int32_t i = 1; i < 2048; i++) RCP[i] = (uint32_t)(1048576 / i);
   for (int32_t i = 0; i < 4096; i++) TONE[i] = (uint8_t)(i ? 22 + (i * 226) / (i + 180) : 0);
+  for (int t = 0; t < NT; t++) {
+    const int tx = t % TW;
+    const int ty = t / TW;
+    int32_t best = -1;
+    int32_t bd = 1 << 30;
+    for (int y = ty * 4; y < ty * 4 + 4; y++)
+      for (int x = tx * 4; x < tx * 4 + 4; x++) {
+        const int32_t dx2 = 2 * x - 63;
+        const int32_t dy2 = 127 - 2 * y;
+        if (dx2 * dx2 + dy2 * dy2 >= QMAX) continue;
+        const int32_t cx = 2 * x - (8 * tx + 3);
+        const int32_t cy = 2 * y - (8 * ty + 3);
+        if (cx * cx + cy * cy < bd) {
+          bd = cx * cx + cy * cy;
+          best = y * W + x;
+        }
+      }
+    TREF[t] = best;
+    TDB[t] = 0;
+    TMK[t] = 0;
+  }
+  tG = -1;
   for (int i = 0; i < NPIX; i++) PL[i] = PT[i] = 0;
   rot = 0;
   frac = 0;
@@ -388,9 +514,19 @@ static void step() {
   }
   view(MV);
   // the sparks: each fades a little, slows a little and moves on
-  for (int i = 0; i < NPIX; i++) {
-    PL[i] = (PL[i] * 176) >> 8;
-    PT[i] = (PT[i] * 176) >> 8;
+  for (int y = 0; y < H; y++) {
+    if (!LIVE[y]) continue;
+    int32_t* a = PL + y * W;
+    int32_t* b = PT + y * W;
+    if (--LIVE[y] == 0) {
+      // 63 steps of fading leave nothing of the brightest a row can hold
+      for (int x = 0; x < W; x++) a[x] = b[x] = 0;
+      continue;
+    }
+    for (int x = 0; x < W; x++) {
+      a[x] = (a[x] * 176) >> 8;
+      b[x] = (b[x] * 176) >> 8;
+    }
   }
   for (int k = 0; k < NP; k++) {
     if (!pon[k]) continue;
@@ -411,6 +547,7 @@ static void step() {
     const int32_t l = (pamp[k] * f) >> 12;
     PL[y * W + x] += l;
     PT[y * W + x] += l * (40 + (((pht[k] - 40) * f) >> 12));
+    LIVE[y] = 64;
   }
   // where gas pushes through the field and strikes the star it sets the fuel off, and the fire spreads as a ring for
   // three or four seconds and dies before it can catch the whole star
@@ -537,6 +674,39 @@ void draw() {
   // the light climbing out of a larger star loses less: its warmth and its light go up with 1 - u over their values at
   // 9.6 km, from 1 to 1.58
   const int32_t RS = ((16384 - u14) * 16384) / 8824;
+  if (G != tG) {
+    // where each LED's ray left the star, and how far apart the points of one tile's LEDs can be: both change only
+    // with the bending
+    tG = G;
+    for (int y = 0; y < H; y++)
+      for (int x = ROWA[y]; x < ROWB[y]; x++) {
+        int32_t nx, ny, nz;
+        bend(x, y, G, nx, ny, nz);
+        const int32_t i = pk(x, y);
+        NXC[i] = (int16_t)nx;
+        NYC[i] = (int16_t)ny;
+        NZC[i] = (int16_t)nz;
+      }
+    for (int t = 0; t < NT; t++) {
+      const int32_t r = TREF[t];
+      if (r < 0) continue;
+      const int32_t ri = pk(r % W, r / W);
+      const int32_t ax = NXC[ri];
+      const int32_t ay = NYC[ri];
+      const int32_t az0 = NZC[ri];
+      int64_t dm = 0;
+      const int tx = t % TW;
+      const int ty = t / TW;
+      for (int y = ty * 4; y < ty * 4 + 4; y++)
+        for (int x = imax(tx * 4, ROWA[y]); x < imin(tx * 4 + 4, ROWB[y]); x++) {
+          const int32_t i = pk(x, y);
+          const int64_t d2 = (int64_t)(NXC[i] - ax) * (NXC[i] - ax) + (int64_t)(NYC[i] - ay) * (NYC[i] - ay) + (int64_t)(NZC[i] - az0) * (NZC[i] - az0);
+          if (d2 > dm) dm = d2;
+        }
+      const int32_t d = (int32_t)isqrt(dm) + 1;
+      TDB[t] = d + (d >> 8) + 8;
+    }
+  }
   view(MV);
   const int32_t m00 = MV[0];
   const int32_t m01 = MV[1];
@@ -576,11 +746,40 @@ void draw() {
   const int32_t wh0 = 190 + ((40 * k4V) >> 12);
   int nbk[NB];
   int nb = 0;
-  for (int k = 0; k < NB; k++)
-    if (on[k]) nbk[nb++] = k;
+  for (int k = 0; k < NB; k++) {
+    if (!on[k]) continue;
+    nbk[nb++] = k;
+    // where the front has not come yet: the slowest it can be anywhere is (d12 * mpr) >> 12, so below the first index
+    // of the arc cosine table with (ACOS * mpr) >> 12 <= age nothing has arrived
+    int32_t lo = 0;
+    int32_t hi = 4097;
+    while (lo < hi) {
+      const int32_t m = (lo + hi) >> 1;
+      if ((((int32_t)ACOS[m] * mpr) >> 12) <= age[k])
+        hi = m;
+      else
+        lo = m + 1;
+    }
+    T1[k] = lo;
+    // and where it has gone by: past 604 ms its light is 0, and with the fastest arrival time at most
+    // d12 * (4096 + a12 + 16) * mpr / 2^24, every index from the first with ACOS <= DF is past it
+    const int32_t df = age[k] >= NFZ * 4 ? (int32_t)(((int64_t)(age[k] - NFZ * 4) * 16777216) / ((int64_t)(4096 + a12 + 16) * mpr)) : -1;
+    lo = 0;
+    hi = 4097;
+    while (lo < hi) {
+      const int32_t m = (lo + hi) >> 1;
+      if ((int32_t)ACOS[m] <= df)
+        hi = m;
+      else
+        lo = m + 1;
+    }
+    T2[k] = lo;
+  }
   // hydrogen burns the small fires slower and wider, and cooler
   const int32_t kr = 4096 - ((2048 * k4V) >> 12);
   const int32_t rc = (50 * k4V) >> 12;
+  // the front's light is 0 from its 151st step, which a small fire reaches at tl ms
+  const int32_t tl = imin(2048, (NFZ * 32768 + kr - 1) / kr);
   int nsk[NS];
   int ns = 0;
   for (int k = 0; k < NS; k++) {
@@ -588,11 +787,33 @@ void draw() {
     nsk[ns++] = k;
     const int32_t a = sage[k];
     RAMP[k] = (samp[k] * (((slife[k] - a) * 4096) / slife[k])) >> 12;
-    // the ring is where it caught a moment ago: between 0 and 2 s behind its outer edge
+    // the ring is where it caught a moment ago: between 0 and tl ms behind its outer edge
     const int32_t outer = imin(2047, ((((a * 4096) / spd[k]) * 652) >> 12) + 3);
-    const int32_t inner = a >= 2048 ? imax(0, (((((a - 2048) * 4096) / spd[k]) * 652) >> 12) - 3) : 0;
+    const int32_t inner = a >= tl ? imax(0, (((((a - tl) * 4096) / spd[k]) * 652) >> 12) - 3) : 0;
     RCA[k] = COSI(outer);
     RCB[k] = COSI(inner);
+  }
+  // which rings can reach each tile: a point of the tile is at most TDB from its middle LED's, so the fire's reach
+  // there is at most TDB from that LED's
+  for (int t = 0; t < NT; t++) {
+    const int32_t r = TREF[t];
+    if (r < 0) continue;
+    const int32_t ri = pk(r % W, r / W);
+    const int32_t nx = NXC[ri];
+    const int32_t ny = NYC[ri];
+    const int32_t nz = NZC[ri];
+    const int32_t px = (m00 * nx + m01 * ny + m02 * nz) >> 14;
+    const int32_t py = (m10 * nx + m11 * ny + m12 * nz) >> 14;
+    const int32_t pz = (m21 * ny + m22 * nz) >> 14;
+    const int32_t d = TDB[t];
+    const int32_t pm = (mx * px + my * py + mz * pz) >> 14;
+    int32_t mk = iabs(pm - cf) < WD + d || iabs(pm + cf) < WD + d ? 1 << 16 : 0;
+    for (int j = 0; j < ns; j++) {
+      const int k = nsk[j];
+      const int32_t pg = (sx[k] * px + sy[k] * py + sz[k] * pz) >> 14;
+      if (pg + d >= RCA[k] && pg - d <= RCB[k]) mk |= 1 << k;
+    }
+    TMK[t] = mk;
   }
   // the spin's push on each column
   const int32_t be = 164 + ((492 * k2V) >> 12);
@@ -607,62 +828,67 @@ void draw() {
   for (int y = 0; y < H; y++) {
     const int32_t dy2 = 127 - 2 * y;
     const int32_t dd = dy2 * dy2;
-    for (int x = 0; x < W; x++) {
+    const int xa = ROWA[y];
+    const int xb = ROWB[y];
+    const int32_t base = ROFF[y] - xa;
+    // a row with no sparks' light left in it is dark off the star
+    const int x0 = LIVE[y] ? 0 : xa;
+    const int x1 = LIVE[y] ? W : xb;
+    for (int x = x0; x < x1; x++) {
       const int32_t dx2 = 2 * x - 63;
       const int32_t q = dx2 * dx2 + dd;
-      if (q >= QMAX) {
+      if (x < xa || x >= xb) {
         // off the star: only the sparks
         const int i = y * W + x;
         const int32_t sl = PL[i];
         if (sl <= FLOOR) continue;
-        const int32_t t = imin(255, PT[i] / sl);
+        const int32_t t = imin(255, ratio(PT[i], sl));
         const int32_t lum = TONE[imin(4095, sl - FLOOR)];
         PFCanvas::setPixel(x, y, (uint8_t)((RR[t] * lum) >> 8), (uint8_t)((RG[t] * lum) >> 8), (uint8_t)((RB[t] * lum) >> 8));
         continue;
       }
-      // bend the ray back to the point on the star it left: 1 - cos(psi) = (1 - cos(alpha)) / (1 - u)
-      int32_t cps = 16384 - (((16384 - (int32_t)CA[q]) * G) >> 14);
-      if (cps < -16384) cps = -16384;
-      const int32_t sps = SQ1M[iabs(cps) >> 2];
-      const int32_t kk = (sps * (int32_t)INVR[q]) >> 16;
-      const int32_t nx = dx2 * kk;
-      const int32_t ny = dy2 * kk;
+      // the point on the star the ray left, turned with the star
+      const int32_t nx = NXC[base + x];
+      const int32_t ny = NYC[base + x];
+      const int32_t cps = NZC[base + x];
       const int32_t px = (m00 * nx + m01 * ny + m02 * cps) >> 14;
       const int32_t py = (m10 * nx + m11 * ny + m12 * cps) >> 14;
       const int32_t pz = (m21 * ny + m22 * cps) >> 14;
       int32_t L = 0;
       int32_t TM = 0;
+      const int32_t tmk = TMK[(y >> 2) * TW + (x >> 2)];
       // the two hot crescents
-      const int32_t pm = (mx * px + my * py + mz * pz) >> 14;
-      const int32_t pt = (tx * px + ty * py + tz * pz) >> 14;
-      for (int32_t sg = -1; sg <= 1; sg += 2) {
-        const int32_t w = iabs(sg * pm - cf);
-        if (w >= WD) continue;
-        const int32_t prof = 4096 - ((w * w * WDK) >> 14);
-        int32_t cr = 1229 + ((sg * pt * invS) >> 14);
-        if (cr <= 0) continue;
-        if (cr > 4096) cr = 4096;
-        const int32_t e = (((capL * prof) >> 12) * ((cr * cr) >> 12)) >> 12;
-        L += e;
-        TM += e * CAPHEAT;
+      if (tmk & (1 << 16)) {
+        const int32_t pm = (mx * px + my * py + mz * pz) >> 14;
+        const int32_t pt = (tx * px + ty * py + tz * pz) >> 14;
+        for (int32_t sg = -1; sg <= 1; sg += 2) {
+          const int32_t w = iabs(sg * pm - cf);
+          if (w >= WD) continue;
+          const int32_t prof = 4096 - ((w * w * WDK) >> 14);
+          int32_t cr = 1229 + ((sg * pt * invS) >> 14);
+          if (cr <= 0) continue;
+          if (cr > 4096) cr = 4096;
+          const int32_t e = (((capL * prof) >> 12) * ((cr * cr) >> 12)) >> 12;
+          L += e;
+          TM += e * CAPHEAT;
+        }
       }
-      // the small fires
-      for (int j = 0; j < ns; j++) {
-        const int k = nsk[j];
+      // the small fires; inside its band a ring's cosine is within -1 to 1
+      for (uint32_t mk = (uint32_t)tmk & 0xffffu; mk; mk &= mk - 1) {
+        const int k = __builtin_ctz(mk);
         const int32_t pg = (sx[k] * px + sy[k] * py + sz[k] * pz) >> 14;
         if (pg < RCA[k] || pg > RCB[k]) continue;
-        const int32_t tau = sage[k] - (((int32_t)ACOS[(imax(-16384, imin(16384, pg)) + 16384) >> 3] * spd[k]) >> 12);
-        if (tau < 0 || tau >= 2048) continue;
+        const int32_t tau = sage[k] - (((int32_t)ACOS[(pg + 16384) >> 3] * spd[k]) >> 12);
+        if (tau < 0 || tau >= tl) continue;
         const int32_t fi = (tau * kr) >> 15;
         const int32_t f = ((int32_t)FRONT[fi] * RAMP[k]) >> 8;
         L += f;
         TM += f * ((int32_t)FHEAT[fi] - rc);
       }
-      // the burning fronts
+      // the burning fronts. Past a front only its ash can show, so there the ash is looked for first and the
+      // front's arrival worked out only where some is lit
       int32_t WK = 0;
       int32_t WT = 0;
-      uint32_t hs = 0;
-      uint32_t hc = 0;
       int32_t E = -1;
       for (int j = 0; j < nb; j++) {
         const int k = nbk[j];
@@ -670,7 +896,17 @@ void draw() {
         int32_t pg = (gx[k] * px + gy[k] * py + g3 * pz) >> 14;
         if (pg > 16384) pg = 16384;
         if (pg < -16384) pg = -16384;
-        const int32_t d12 = ACOS[(pg + 16384) >> 3];
+        const int32_t ia = (pg + 16384) >> 3;
+        if (ia < T1[k]) continue;
+        const bool front = ia < T2[k];
+        uint32_t hb = 0;
+        if (!front) {
+          if (E < 0) E = cell(px, py, pz);
+          if (E <= 0) continue;
+          hb = ember(salt[k]);
+          if (hb == 0) continue;
+        }
+        const int32_t d12 = ACOS[ia];
         const int32_t mm = (((pz * pz) >> 14) + ((g3 * g3) >> 14)) >> 1;
         const int32_t an = 4096 + ((a12 * mm) >> 14);
         const int32_t arr = (((d12 * an) >> 12) * mpr) >> 12;
@@ -683,46 +919,25 @@ void draw() {
           TM += f * FHEAT[tau >> 2];
         }
         const int32_t wi = (tau * kw) >> 12;
-        if (wi < 1024) {
-          const int32_t ex = (int32_t)EXPT[wi];
-          const int32_t rise = imin(4096, tau * 34);
-          // what the burning leaves: the layer churns in cells, and as it cools they go out one by one. One spark to
-          // a cube of the star's own frame, somewhere inside it, lit where the surface passes near it; each burst
-          // lights its own half of them, each as bright as its own fuel
-          if (E < 0) {
-            const int32_t ux = px + 16384;
-            const int32_t uy = py + 16384;
-            const int32_t uz = pz + 16384;
-            hc = (uint32_t)(ux >> 13) * 73856093u ^ (uint32_t)(uy >> 13) * 19349663u ^ (uint32_t)(uz >> 13) * 83492791u;
-            hs = (uint32_t)(ux >> 11) * 73856093u ^ (uint32_t)(uy >> 11) * 19349663u ^ (uint32_t)(uz >> 11) * 83492791u;
-            hs ^= hs >> 13;
-            hs *= 0x5bd1e995u;
-            hs ^= hs >> 15;
-            const int32_t qx = (ux & 2047) - 640 - (((int32_t)(hs & 1023) * 3) >> 2);
-            const int32_t qy = (uy & 2047) - 640 - (((int32_t)((hs >> 10) & 1023) * 3) >> 2);
-            const int32_t qz = (uz & 2047) - 640 - (((int32_t)((hs >> 20) & 1023) * 3) >> 2);
-            const int32_t dd3 = qx * qx + qy * qy + qz * qz;
-            E = dd3 < 409600 ? 4096 - dd3 / 100 : 0;
-          }
-          if (E > 0) {
-            uint32_t hp = (hc ^ salt[k]) * 0x85ebca6bu;
-            hp ^= hp >> 13;
-            uint32_t hb = (hs ^ salt[k]) * 0x9e3779b1u;
-            hb ^= hb >> 16;
-            if ((hp & 7) < 3 && (hb & 3) != 0) {
-              const int32_t wk = (((((((wpk * amp[k]) >> 8) * rise) >> 12) * ex) >> 16) * ((E * (2048 + (int32_t)((hb >> 2) & 4095))) >> 12)) >> 12;
-              WK += wk;
-              WT += wk * (20 + ((wh0 * ex) >> 16));
-            }
-          }
+        if (wi >= 1024) continue;
+        if (front) {
+          if (E < 0) E = cell(px, py, pz);
+          if (E <= 0) continue;
+          hb = ember(salt[k]);
+          if (hb == 0) continue;
         }
+        const int32_t ex = (int32_t)EXPT[wi];
+        const int32_t rise = imin(4096, tau * 34);
+        const int32_t wk = (((((((wpk * amp[k]) >> 8) * rise) >> 12) * ex) >> 16) * ((E * (2048 + (int32_t)((hb >> 2) & 4095))) >> 12)) >> 12;
+        WK += wk;
+        WT += wk * (20 + ((wh0 * ex) >> 16));
       }
       if (WK > 0) {
         L += WK;
         TM += WT;
       }
       if (L <= 0) continue;
-      int32_t t = TM / L;
+      int32_t t = ratio(TM, L);
       t = imin(255, (((t * DOPT[x]) >> 12) * RS) >> 14);
       const int32_t l = (((((L * (int32_t)BEAM[q]) >> 8) * DOP3[x]) >> 12) * RS) >> 14;
       if (l <= FLOOR) continue;
