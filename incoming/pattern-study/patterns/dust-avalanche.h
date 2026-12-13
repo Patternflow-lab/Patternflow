@@ -436,15 +436,15 @@ static void stepRing() {
   const int32_t cr = stirOf();
   waitV -= cr;
   if (waitV <= 0) {
-    breakUp(20, 90);
-    waitV = (240 + rndInt(720)) * 4096;
+    breakUp(20, 60);
+    waitV = (150 + rndInt(450)) * 4096;
   }
   bigV--;
   if (bigV <= 0) {
     breakUp(100, 300);
     bigV = 7200 + rndInt(10800);
   }
-  trkV += cr * 2;
+  trkV += cr;
   if (trkV >= 65536) {
     const int32_t e = eccOf();
     while (trkV >= 65536) {

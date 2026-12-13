@@ -392,15 +392,15 @@ function stepRing(st) {
   const cr = stirOf(st);
   st.wait -= cr;
   if (st.wait <= 0) {
-    breakUp(st, 20, 90);
-    st.wait = (240 + rndInt(st, 720)) * 4096;
+    breakUp(st, 20, 60);
+    st.wait = (150 + rndInt(st, 450)) * 4096;
   }
   st.big--;
   if (st.big <= 0) {
     breakUp(st, 100, 300);
     st.big = 7200 + rndInt(st, 10800);
   }
-  st.trk += cr * 2;
+  st.trk += cr;
   if (st.trk >= 65536) {
     const e = eccOf(st);
     while (st.trk >= 65536) {
