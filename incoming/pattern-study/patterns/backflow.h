@@ -138,7 +138,7 @@ void setup() {
   {
     // the plasma's colour and brightness by age, in 64 steps of 28 ticks: 9% dimmer a step for eight, then 1%
     static const int16_t stops[7][4] = {
-        {0, 170, 205, 255}, {2, 235, 240, 255}, {6, 255, 228, 170}, {14, 255, 170, 90}, {26, 240, 105, 50}, {42, 190, 60, 40}, {63, 130, 35, 30},
+        {0, 170, 205, 255}, {1, 235, 240, 255}, {5, 255, 228, 170}, {10, 255, 170, 90}, {17, 240, 105, 50}, {28, 190, 60, 40}, {63, 130, 35, 30},
     };
     int32_t w = 256 << 8;
     for (int32_t k = 0; k < 64; k++) {
@@ -276,7 +276,7 @@ static void step() {
   const int32_t aya = ayV < 0 ? -ayV : ayV;
   if (axa > 0) lmax = imin(lmax, 113246208 / axa);
   if (aya > 0) lmax = imin(lmax, 251658240 / aya);
-  reach = ((lmax - ((lmax * ((k4V * 2458) >> 12)) >> 12)) * fr) >> 12;
+  reach = ((lmax - ((lmax * ((k4V * 2662) >> 12)) >> 12)) * fr) >> 12;
   const int32_t c256 = ((307 + ((pw * 410) >> 12)) * ep) >> 12;
   if (onV) {
     for (int s = 0; s < 2; s++) {
@@ -373,7 +373,7 @@ static void step() {
         vy[i] = sg * ((ayV * va) >> 14) + ((((int32_t)((r >> 10) & 1023) - 512) * sp) >> 9);
         vz[i] = sg * ((azV * va) >> 14) + ((((int32_t)((r >> 20) & 1023) - 512) * sp) >> 9);
         pa[i] = 0;
-        pb[i] = (int16_t)(r2 >= L * L ? 130 + (pb[i] >> 1) : ((130 + (pb[i] >> 1)) * (8192 - pw)) >> 12);
+        pb[i] = (int16_t)(r2 >= L * L ? 170 + (pb[i] >> 1) : ((170 + (pb[i] >> 1)) * (8192 - pw)) >> 12);
         continue;
       }
       if (x8 > 12288 || x8 < -12288 || y8 > 23040 || y8 < -23040) pt[i] = FREE;

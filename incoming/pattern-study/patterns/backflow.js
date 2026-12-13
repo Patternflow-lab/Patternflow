@@ -59,11 +59,11 @@ const AGEW = new Int32Array(64);
 {
   const stops = [
     [0, 170, 205, 255],
-    [2, 235, 240, 255],
-    [6, 255, 228, 170],
-    [14, 255, 170, 90],
-    [26, 240, 105, 50],
-    [42, 190, 60, 40],
+    [1, 235, 240, 255],
+    [5, 255, 228, 170],
+    [10, 255, 170, 90],
+    [17, 240, 105, 50],
+    [28, 190, 60, 40],
     [63, 130, 35, 30],
   ];
   let w = 256 << 8;
@@ -261,7 +261,7 @@ function step(st) {
   const aya = Math.abs(st.ay);
   if (axa > 0) lmax = Math.min(lmax, Math.floor(113246208 / axa));
   if (aya > 0) lmax = Math.min(lmax, Math.floor(251658240 / aya));
-  const reach = ((lmax - ((lmax * ((st.k4 * 2458) >> 12)) >> 12)) * st.fr) >> 12;
+  const reach = ((lmax - ((lmax * ((st.k4 * 2662) >> 12)) >> 12)) * st.fr) >> 12;
   st.reach = reach;
   const c256 = ((307 + ((pw * 410) >> 12)) * st.ep) >> 12;
   if (st.on) {
@@ -357,7 +357,7 @@ function step(st) {
         st.vy[i] = sg * ((st.ay * va) >> 14) + (((((r >>> 10) & 1023) - 512) * sp) >> 9);
         st.vz[i] = sg * ((st.az * va) >> 14) + (((((r >>> 20) & 1023) - 512) * sp) >> 9);
         st.pa[i] = 0;
-        st.pb[i] = r2 >= L * L ? 130 + (st.pb[i] >> 1) : ((130 + (st.pb[i] >> 1)) * (8192 - pw)) >> 12;
+        st.pb[i] = r2 >= L * L ? 170 + (st.pb[i] >> 1) : ((170 + (st.pb[i] >> 1)) * (8192 - pw)) >> 12;
         continue;
       }
       if (x8 > 12288 || x8 < -12288 || y8 > 23040 || y8 < -23040) st.pt[i] = FREE;
