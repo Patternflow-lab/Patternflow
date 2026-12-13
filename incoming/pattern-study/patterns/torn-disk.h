@@ -90,7 +90,7 @@ static int32_t nom[NR];
 static int32_t ndb[NR];
 static uint16_t* off = nullptr;  // each point's place round its ring, 2^16ths of a turn
 static uint8_t* wt = nullptr;    // and how bright it is
-static int8_t* dr = nullptr;     // and how far in or out of the ring it sits, 1024ths of the ring's radius
+static int8_t* dr = nullptr;     // and how far in or out of the ring it sits, 4096ths of the ring's radius
 static uint32_t* L = nullptr;    // light
 static uint32_t* TM = nullptr;   // light times warmth
 
@@ -163,8 +163,8 @@ void setup() {
     const int64_t x16 = (65536LL * 1664) / r8;  // 6.5/r in Q16
     const int64_t s1 = isqrt(x16 * 65536);      // its square root, Q16
     const int64_t s2 = isqrt(s1 * 65536);       // its fourth root, Q16
-    EM[i] = (uint16_t)imin(2048, (int32_t)((640 * ((x16 * s2) / 65536)) / 65536));
-    TK[i] = (uint8_t)imin(255, (int32_t)((150 * ((s1 * s2) / 65536)) / 65536));
+    EM[i] = (uint16_t)imin(3072, (int32_t)((1024 * ((x16 * s2) / 65536)) / 65536));
+    TK[i] = (uint8_t)imin(255, (int32_t)((200 * ((s1 * s2) / 65536)) / 65536));
     WO[i] = (int32_t)((223696 * ((x16 * s1) / 65536)) / 65536);
     const int64_t x3 = (((x16 * x16) / 65536) * x16) / 65536;
     PR[i] = (int32_t)((699 * x3) / 65536);
@@ -222,7 +222,7 @@ static void readKnobs() {
   k4V = imax(0, imin(4096, PFMath::ifloor(holdK * 4096.0f)));
 }
 
-// fresh gas round ring k: four to seven knots on an even ring, and every point up to a sixteenth of the radius in or out
+// fresh gas round ring k: four to seven knots on an even ring, and every point up to a sixtieth of the radius in or out
 static void knots(int k) {
   const int32_t nk = 4 + (int32_t)(nextR() & 3);
   int32_t c[7] = {0, 0, 0, 0, 0, 0, 0};
@@ -450,7 +450,7 @@ void draw() {
       const int32_t ph = ((u + off[p]) & 65535) >> 4;
       const int32_t su = SIN[ph];
       const int32_t cu = SIN[(ph + 1024) & 4095];
-      const int32_t rp = r8 + ((r8 * dr[p]) >> 10);
+      const int32_t rp = r8 + ((r8 * dr[p]) >> 12);
       const int32_t xu = (cu * b1R + su * b2R) >> 14;
       const int32_t yu = (cu * b1U + su * b2U) >> 14;
       const int32_t co = (cu * b1O + su * b2O) >> 14;  // the cosine between where it is and you

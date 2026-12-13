@@ -73,8 +73,8 @@ for (let i = 0; i <= 4096; i++) SQ1M[i] = isqrt(16777216 - i * i) * 4;
 //   IG  1/sqrt(1 - 2/r), Q14: the bent ray's reach
 //   BT  the orbit's speed as a share of light's, 1/sqrt(r - 2), at most 0.7, Q14
 //   GS  sqrt(1 - 3/r), at least 1/4, Q14: the slowing of the clock on the orbit
-//   EM  the light it gives, as (6.5/r)^(5/4), 640 at 6.5 M
-//   TK  its warmth, as (6.5/r)^(3/4), 150 at 6.5 M
+//   EM  the light it gives, as (6.5/r)^(5/4), 1024 at 6.5 M
+//   TK  its warmth, as (6.5/r)^(3/4), 200 at 6.5 M
 //   WO  how far round its orbit it goes a step, in 2^24ths of a turn: two and a half seconds round at 6.5 M
 //   PR  how far the spinning space turns its plane a step at full spin, in 2^20ths of a turn: once in 50 s at 6.5 M,
 //       falling as r^3
@@ -95,8 +95,8 @@ for (let i = 0; i < NTAB; i++) {
   const x16 = Math.floor((65536 * 1664) / r8); // 6.5/r in Q16
   const s1 = isqrt(x16 * 65536); // its square root, Q16
   const s2 = isqrt(s1 * 65536); // its fourth root, Q16
-  EM[i] = Math.min(2048, Math.floor((640 * Math.floor((x16 * s2) / 65536)) / 65536));
-  TK[i] = Math.min(255, Math.floor((150 * Math.floor((s1 * s2) / 65536)) / 65536));
+  EM[i] = Math.min(3072, Math.floor((1024 * Math.floor((x16 * s2) / 65536)) / 65536));
+  TK[i] = Math.min(255, Math.floor((200 * Math.floor((s1 * s2) / 65536)) / 65536));
   WO[i] = Math.floor((223696 * Math.floor((x16 * s1) / 65536)) / 65536);
   const x3 = Math.floor((Math.floor((x16 * x16) / 65536) * x16) / 65536);
   PR[i] = Math.floor((699 * x3) / 65536);
@@ -168,7 +168,7 @@ function newState() {
     fd: new Int32Array(NR), // steps since fresh gas filled the ring, up to FADE
     off: new Uint16Array(NPT), // each point's place round its ring, 2^16ths of a turn
     w: new Uint8Array(NPT), // and how bright it is
-    dr: new Int8Array(NPT), // and how far in or out of the ring it sits, 1024ths of the ring's radius
+    dr: new Int8Array(NPT), // and how far in or out of the ring it sits, 4096ths of the ring's radius
     flare: 0, // the light of falling gas, kept for the shadow's edge
     k1: 0,
     k2: 4096,
@@ -186,7 +186,7 @@ function readKnobs(st, kv) {
   st.k4 = Math.max(0, Math.min(4096, Math.floor(kv[3] * 4096)));
 }
 
-// fresh gas round ring k: four to seven knots on an even ring, and every point up to a sixteenth of the radius in or out
+// fresh gas round ring k: four to seven knots on an even ring, and every point up to a sixtieth of the radius in or out
 function knots(st, k) {
   const nk = 4 + (next(st) & 3);
   const c = [0, 0, 0, 0, 0, 0, 0];
@@ -424,7 +424,7 @@ export function draw(display, params) {
       const ph = ((u + st.off[p]) & 65535) >> 4;
       const su = SIN[ph];
       const cu = SIN[(ph + 1024) & 4095];
-      const rp = r8 + ((r8 * st.dr[p]) >> 10);
+      const rp = r8 + ((r8 * st.dr[p]) >> 12);
       const xu = (cu * b1R + su * b2R) >> 14;
       const yu = (cu * b1U + su * b2U) >> 14;
       const co = (cu * b1O + su * b2O) >> 14; // the cosine between where it is and you
