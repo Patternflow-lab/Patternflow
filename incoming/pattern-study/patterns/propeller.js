@@ -116,10 +116,10 @@ const QT = new Int32Array(65);
   }
 }
 
-// the tone: the square root of the light over the light plus a knee, so a faint stream stays a thread and a flare
+// the tone: the square root of the light over the light plus a knee of 600, so a faint stream stays a thread and a flare
 // does not burn flat
 const TONE = new Uint8Array(4096);
-for (let i = 0; i < 4096; i++) TONE[i] = Math.floor((235 * isqrt(Math.floor((65536 * i) / (i + 500)))) / 256);
+for (let i = 0; i < 4096; i++) TONE[i] = Math.floor((235 * isqrt(Math.floor((65536 * i) / (i + 150)))) / 256);
 // the gas's own glow by its warmth: deep red where it is cool, through orange and gold to white and, hottest, a
 // blue white, the colour of the white dwarf itself
 const RR = new Uint8Array(256);
@@ -324,7 +324,7 @@ function setBinary(st) {
         if (d <= 0) continue;
         // brighter and warmer toward the middle, darker at the limb
         const sd = isqrt(Math.min(1048575, d));
-        const l = 120 + Math.min(1400, sd * 3);
+        const l = Math.floor(((120 + Math.min(1400, sd * 3)) * 3) / 10);
         st.dl[y * W + x] = l;
         st.dc[y * W + x] = l * (12 + Math.min(30, sd >> 4));
         if (x < st.dx0) st.dx0 = x;
@@ -607,7 +607,7 @@ export function draw(display, params) {
     const sx = WX8 + Math.floor((Math.floor((X * RS + Y * RC) / 16384) * SPA) / 16777216);
     const sy = WY8 - Math.floor((Math.floor((X * RC - Y * RS) / 16384) * SPA) / 16777216);
     const t = st.bt[i];
-    const l = m * (900 + (t >> 4));
+    const l = m * (1800 + (t >> 3));
     const c = 30 + Math.floor((t * 225) / 65536);
     splat(sx, sy, l, c);
   }

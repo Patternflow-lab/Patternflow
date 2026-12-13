@@ -204,7 +204,7 @@ void setup() {
       RMT[k] = (int32_t)b;
     }
   }
-  for (int64_t i = 0; i < 4096; i++) TONE[i] = (uint8_t)((235 * isqrt64((65536 * i) / (i + 500))) / 256);
+  for (int64_t i = 0; i < 4096; i++) TONE[i] = (uint8_t)((235 * isqrt64((65536 * i) / (i + 150))) / 256);
   {
     static const int16_t st[7][4] = {
         {0, 120, 8, 2}, {40, 190, 30, 6}, {90, 245, 92, 18}, {140, 255, 160, 52}, {190, 255, 220, 140}, {225, 250, 240, 215}, {255, 205, 222, 255},
@@ -348,7 +348,7 @@ static void setBinary() {
         const int64_t d = depth(X, Y) - pl;
         if (d <= 0) continue;
         const int32_t sd = (int32_t)isqrt64(d < 1048575 ? d : 1048575);
-        const int32_t l = 120 + imin(1400, sd * 3);
+        const int32_t l = ((120 + imin(1400, sd * 3)) * 3) / 10;
         DL[y * W + x] = l;
         DC[y * W + x] = l * (12 + imin(30, sd >> 4));
         if (x < dx0) dx0 = x;
@@ -646,7 +646,7 @@ void draw() {
     const int32_t sx = toScreenX(BX[i], BY[i]);
     const int32_t sy = toScreenY(BX[i], BY[i]);
     const int32_t t = BT[i];
-    const int32_t l = m * (900 + (t >> 4));
+    const int32_t l = m * (1800 + (t >> 3));
     const int32_t c = 30 + (int32_t)(((int64_t)t * 225) >> 16);
     splat(sx, sy, l, c);
   }
