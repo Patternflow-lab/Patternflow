@@ -397,7 +397,7 @@ static void step() {
         if (kb[q] < kb[k]) k = q;
       ks[k] = RSH;
       kv[k] = 150 + rndInt(130);
-      kb[k] = 600 + imin(feed, 160) * 8;
+      kb[k] = 360 + imin(feed, 160) * 4;
       kd[k] = d;
       kw[k] = rndInt(1024) << 10;
     }
@@ -643,9 +643,11 @@ void draw() {
   }
   // the jets: knots flying up and down the spin axis, swinging slowly round it
   for (int k = 0; k < NK; k++) {
-    const int32_t b = kb[k];
-    if (b <= 0) continue;
+    if (kb[k] <= 0) continue;
     const int32_t s = ks[k];
+    // a knot lights up over its first twelve LEDs, as it climbs clear of the disk
+    const int32_t b = (kb[k] * imin(256, ((s - RSH) * 21) >> 8)) >> 8;
+    if (b <= 0) continue;
     const int32_t sp = (s * SI) >> 14;
     if (sp < RSH) continue;
     const int32_t y = kd[k] ? CY + sp : CY - sp;

@@ -390,7 +390,7 @@ function step(st) {
       for (let q = 1; q < NK; q++) if (st.kb[q] < st.kb[k]) k = q;
       st.ks[k] = RSH;
       st.kv[k] = 150 + rndInt(st, 130);
-      st.kb[k] = 600 + Math.min(st.feed, 160) * 8;
+      st.kb[k] = 360 + Math.min(st.feed, 160) * 4;
       st.kd[k] = d;
       st.kw[k] = rndInt(st, 1024) << 10;
     }
@@ -633,9 +633,11 @@ export function draw(display, params) {
   }
   // the jets: knots flying up and down the spin axis, swinging slowly round it
   for (let k = 0; k < NK; k++) {
-    const b = st.kb[k];
-    if (b <= 0) continue;
+    if (st.kb[k] <= 0) continue;
     const s = st.ks[k];
+    // a knot lights up over its first twelve LEDs, as it climbs clear of the disk
+    const b = (st.kb[k] * Math.min(256, ((s - RSH) * 21) >> 8)) >> 8;
+    if (b <= 0) continue;
     const sp = (s * SI) >> 14;
     if (sp < RSH) continue;
     const y = st.kd[k] ? CY + sp : CY - sp;
