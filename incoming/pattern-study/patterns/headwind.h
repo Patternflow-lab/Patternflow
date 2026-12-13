@@ -669,23 +669,10 @@ void draw() {
     return;
   }
   geo();
-  // the view: the heading from the knob with a slow wander, and the path's slow roll in the sky
-  int32_t h = ((k1V * HMAX) >> 12) +
-              ((SIN[((int32_t)((uint32_t)T * 5u) >> 4) & 4095] * 44 + SIN[(((int32_t)((uint32_t)T * 3u) >> 3) + 1500) & 4095] * 26) >> 14);
-  if (h < 0) h = 0;
-  if (h > 900) h = 900;
-  const int32_t rl =
-      (SIN[((int32_t)((uint32_t)T * 7u) >> 4) & 4095] * 70 + SIN[(((int32_t)((uint32_t)T * 11u) >> 5) + 2000) & 4095] * 40) >> 14;
+  // the view: the star's path runs straight up the panel and the heading from the knob turns it toward you
+  const int32_t h = (k1V * HMAX) >> 12;
   const int32_t ch = SIN[(h + 1024) & 4095];
   const int32_t sh = SIN[h & 4095];
-  const int32_t cr = SIN[(rl + 1024) & 4095];
-  const int32_t sr = SIN[rl & 4095];
-  const int32_t AX = (sr * ch) >> 14;
-  const int32_t AY = (cr * ch) >> 14;
-  const int32_t CX = cr;
-  const int32_t CY = -sr;
-  const int32_t QX = (sh * sr) >> 14;
-  const int32_t QY = (sh * cr) >> 14;
   const int32_t SX = 32 << 8;
   const int32_t SY = (46 << 8) + ((k1V * 14) >> 4);
   // how the light splits between the bow and the dust wave: past the opening the wave takes over faster and the bow
@@ -717,8 +704,8 @@ void draw() {
     if (aL < -CL || pL > CL) continue;
     const int32_t P = (pL * gc[i]) >> 14;
     const int32_t Q = (pL * gs[i]) >> 14;
-    const int32_t x = SX + ((aL * AX) >> 14) + ((P * CX) >> 14) + ((Q * QX) >> 14);
-    const int32_t y = SY - (((aL * AY) >> 14) + ((P * CY) >> 14) + ((Q * QY) >> 14));
+    const int32_t x = SX + P;
+    const int32_t y = SY - (((aL * ch) >> 14) + ((Q * sh) >> 14));
     if (x < 0 || y < 0 || x >= XMAX || y >= YMAX) continue;
     int32_t q = (rs * r0) >> 17;
     if (q > 255) q = 255;
@@ -757,8 +744,8 @@ void draw() {
       const int32_t gss = neg ? -gs[i] : gs[i];
       const int32_t P = (pL * gcc) >> 14;
       const int32_t Q = (pL * gss) >> 14;
-      const int32_t x = SX + ((aL * AX) >> 14) + ((P * CX) >> 14) + ((Q * QX) >> 14);
-      const int32_t y = SY - (((aL * AY) >> 14) + ((P * CY) >> 14) + ((Q * QY) >> 14));
+      const int32_t x = SX + P;
+      const int32_t y = SY - (((aL * ch) >> 14) + ((Q * sh) >> 14));
       if (x < 0 || y < 0 || x >= XMAX || y >= YMAX) continue;
       int32_t q = (rs * dd) >> 17;
       if (q > 255) q = 255;

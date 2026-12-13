@@ -642,21 +642,10 @@ export function draw(display, params) {
   const st = params.st;
   const T = st.T;
   geo(st);
-  // the view: the heading from the knob with a slow wander, and the path's slow roll in the sky
-  let h = ((st.k1 * HMAX) >> 12) + ((SIN[(Math.imul(T, 5) >> 4) & 4095] * 44 + SIN[((Math.imul(T, 3) >> 3) + 1500) & 4095] * 26) >> 14);
-  if (h < 0) h = 0;
-  if (h > 900) h = 900;
-  const rl = (SIN[(Math.imul(T, 7) >> 4) & 4095] * 70 + SIN[((Math.imul(T, 11) >> 5) + 2000) & 4095] * 40) >> 14;
+  // the view: the star's path runs straight up the panel and the heading from the knob turns it toward you
+  const h = (st.k1 * HMAX) >> 12;
   const ch = SIN[(h + 1024) & 4095];
   const sh = SIN[h & 4095];
-  const cr = SIN[(rl + 1024) & 4095];
-  const sr = SIN[rl & 4095];
-  const AX = (sr * ch) >> 14;
-  const AY = (cr * ch) >> 14;
-  const CX = cr;
-  const CY = -sr;
-  const QX = (sh * sr) >> 14;
-  const QY = (sh * cr) >> 14;
   const SX = 32 << 8;
   const SY = (46 << 8) + ((st.k1 * 14) >> 4);
   // how the light splits between the bow and the dust wave: past the opening the wave takes over faster and the bow
@@ -690,8 +679,8 @@ export function draw(display, params) {
     if (aL < -CL || pL > CL) continue;
     const P = (pL * st.gc[i]) >> 14;
     const Q = (pL * st.gs[i]) >> 14;
-    const x = SX + ((aL * AX) >> 14) + ((P * CX) >> 14) + ((Q * QX) >> 14);
-    const y = SY - (((aL * AY) >> 14) + ((P * CY) >> 14) + ((Q * QY) >> 14));
+    const x = SX + P;
+    const y = SY - (((aL * ch) >> 14) + ((Q * sh) >> 14));
     if (x < 0 || y < 0 || x >= XMAX || y >= YMAX) continue;
     let q = (rs * r0) >> 17;
     if (q > 255) q = 255;
@@ -730,8 +719,8 @@ export function draw(display, params) {
       const gs = neg ? -st.gs[i] : st.gs[i];
       const P = (pL * gc) >> 14;
       const Q = (pL * gs) >> 14;
-      const x = SX + ((aL * AX) >> 14) + ((P * CX) >> 14) + ((Q * QX) >> 14);
-      const y = SY - (((aL * AY) >> 14) + ((P * CY) >> 14) + ((Q * QY) >> 14));
+      const x = SX + P;
+      const y = SY - (((aL * ch) >> 14) + ((Q * sh) >> 14));
       if (x < 0 || y < 0 || x >= XMAX || y >= YMAX) continue;
       let q = (rs * dd) >> 17;
       if (q > 255) q = 255;
