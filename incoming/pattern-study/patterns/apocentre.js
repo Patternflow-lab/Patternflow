@@ -27,8 +27,12 @@ const AMAXQ = 960; // the farthest a bundle turns back, 60 LEDs, in sixteenths o
 const ADW = 1248; // where a new small galaxy starts its fall, 78 LEDs out
 const NWT = 1280;
 const QUARTER = 1073741824; // a quarter turn of phase
-const GAIN = 262144;
-const WMIN = 900; // a bundle's light per sample below which it is not drawn
+const GAIN = 2800;
+const NKL = 1700;
+const NA = 64; // the light is gathered on a polar grid: 64 ways round the core
+const NRB = 148; // and 148 steps out from it, each half an LED
+const EMAX = (NRB - 2) * 256;
+const CAP = 4194303;
 
 // sine in Q14, 4096 steps a turn, from a Taylor series in Q24 integers, so the twin builds the same table
 const SIN = new Int32Array(4096);
@@ -47,6 +51,25 @@ const SIN = new Int32Array(4096);
   for (let j = 1; j < 2048; j++) SIN[2048 + j] = -SIN[j];
 }
 const COS = (a) => SIN[(a + 1024) & 4095];
+// the angle whose tangent is i / 1024, for i up to 1024, in 65536ths of a turn, read off the sine table
+const ATN = new Uint16Array(1025);
+{
+  let a = 0;
+  for (let i = 0; i <= 1024; i++) {
+    while (a < 512 && SIN[a] * 1024 < i * COS(a)) a++;
+    ATN[i] = a * 16;
+  }
+}
+// the angle of a point, in 65536ths of a turn
+function atan2i(y, x) {
+  const ax = x < 0 ? -x : x;
+  const ay = y < 0 ? -y : y;
+  if (ax === 0 && ay === 0) return 0;
+  let a = ay <= ax ? ATN[((ay * 1024) / ax) | 0] : 16384 - ATN[((ax * 1024) / ay) | 0];
+  if (x < 0) a = 32768 - a;
+  if (y < 0) a = 65536 - a;
+  return a & 65535;
+}
 
 // the floor of a square root; exact below 2^52, and the twin's integer root gives the same
 const isqrt = (n) => (n > 0 ? Math.floor(Math.sqrt(n)) : 0);
@@ -59,6 +82,17 @@ for (let a = 0; a < NWT; a++) {
   const s = isqrt((501 * a) * (501 * a) + 30159 * 30159);
   WT[a] = Math.floor(2061584302080 / s);
 }
+
+// each LED's place on the polar grid: its angle in 256ths of a step round, its distance in 256ths of half an LED
+const LEDA = new Uint16Array(W * H);
+const LEDR = new Uint16Array(W * H);
+for (let y = 0; y < H; y++)
+  for (let x = 0; x < W; x++) {
+    const dx = 2 * x - 63;
+    const dy = 2 * y - 127;
+    LEDA[y * W + x] = atan2i(dy, dx) >> 2;
+    LEDR[y * W + x] = isqrt((dx * dx + dy * dy) * 65536);
+  }
 
 // a bundle's light by its age, in 64-step ticks: full for its first minute, then down to under a third by five
 const LUM = new Int32Array(512);
@@ -75,6 +109,19 @@ for (let i = 0; i < 512; i++) {
 // where the samples of a bundle's arc sit across it, in steps of the sine table, for 1 to 16 samples
 const DOFF = new Int32Array(17 * 16);
 for (let n = 1; n <= 16; n++) for (let k = 0; k < n; k++) DOFF[n * 16 + k] = ((65 * (2 * k + 1 - n)) / n) | 0;
+// a bundle's light a step out of the grid, by the length of its stretch in sixteenths of an LED: spread over the
+// stretch and dimmed again by it, so the bundles falling through fade and the ones turning back stand out
+const KL = new Uint32Array(NKL);
+for (let j = 0; j < NKL; j++) {
+  const lc = j * 16 + 8;
+  KL[j] = Math.floor((GAIN * 16777216) / (lc * (lc > 256 ? lc : 256)));
+}
+// and by its distance out in eighths of an LED, since round the core it spreads over a width that grows with r
+const IR = new Uint16Array(512);
+for (let k = 0; k < 512; k++) {
+  const rc = k * 32 + 16;
+  IR[k] = Math.floor(16777216 / (rc > 512 ? rc : 512));
+}
 // the tone: light over the floor to a level, then a ramp of one old starlight from grey-brown to pale gold
 const TONE = new Uint8Array(4096);
 for (let i = 0; i < 4096; i++) TONE[i] = Math.floor((255 * i) / (i + 700));
@@ -111,8 +158,8 @@ for (let y = 0; y < H; y++)
     const dy = 2 * y - 127;
     const r4 = dx * dx + dy * dy;
     const den = 256 + Math.floor((r4 * 256) / 25);
-    const host = Math.floor((Math.floor((90000 * 256) / den) * 256) / den);
-    FLR[y * W + x] = 26000 + Math.floor(1600000 / (isqrt(r4) + 8));
+    const host = Math.floor((Math.floor((5625 * 256) / den) * 256) / den);
+    FLR[y * W + x] = 1625 + Math.floor(100000 / (isqrt(r4) + 8));
     HOST[y * W + x] = host;
   }
 
@@ -142,6 +189,11 @@ function newState() {
     ps: new Int32Array(P), // how far its orbit has turned, in 2^32 of a turn
     s0: new Int16Array(P), // a little turning of its own, from a small miss
     born: new Int32Array(P).fill(-1), // the step it was torn off, -1 for none yet
+    // for each phase, how far out a bundle stands as a share of its amplitude and how far its way is turned from the
+    // axis, which the Swing sets; built again when the Swing moves
+    rt: new Uint16Array(4096),
+    phi: new Uint16Array(4096),
+    k3t: -1,
     nxt: 0,
     n: 0, // steps so far
     // the small galaxy now falling, if any (dl): amplitude in sixteenths of an LED, phase, axis, passes so far
@@ -260,7 +312,8 @@ export function update(dt, input, params) {
   }
 }
 
-const LF = new Uint32Array(W * H); // light at each LED
+const LF = new Uint32Array(W * H); // the small galaxy's own light at each LED
+const G = new Int32Array(NA * NRB); // the debris's light on the polar grid
 
 // a point of light on the LEDs, its place in 256ths of an LED, shared among the four nearest
 function dot(X, Y, l) {
@@ -287,57 +340,67 @@ function dot(X, Y, l) {
   }
 }
 
+// a stretch of light along one way round the grid, from S to E in 256ths of a step out, as steps up and down that
+// the sum outward turns into the stretch
+function streak(base, q, is, fs, ie, fe) {
+  const d0 = (q * (256 - fs)) >> 8;
+  G[base + is] += d0;
+  G[base + is + 1] += q - d0;
+  const e0 = (q * (256 - fe)) >> 8;
+  G[base + ie] -= e0;
+  G[base + ie + 1] -= q - e0;
+}
+
+function shape(st) {
+  if (st.k3t === st.k3) return;
+  st.k3t = st.k3;
+  for (let t = 0; t < 4096; t++) {
+    const c = COS(t);
+    const ky = (st.k3 * SIN[t]) >> 13;
+    st.phi[t] = atan2i(ky, c);
+    st.rt[t] = isqrt(c * c + ky * ky);
+  }
+}
+
 export function draw(display, params) {
   if (!params.st || !params.st.init) update(0, null, params);
   const st = params.st;
+  shape(st);
+  G.fill(0);
   const S = spreadOf(st);
   const fanT = 834 + ((1669 * st.k2) >> 12);
-  const k3 = st.k3;
   for (let i = 0; i < P; i++) {
     if (st.born[i] < 0) continue;
     const A8 = (AMAXQ - ((S * st.q[i]) >> 16)) << 4;
     const ti = st.th[i] >>> 20;
-    // the phase runs from the far turning point, so the bundle's place along its axis is A cos and across it b sin
-    const c = COS(ti);
+    // the phase runs from the far turning point: the bundle stands A cos out along its axis and b sin across it
+    const r8 = (A8 * st.rt[ti]) >> 14;
     const s = SIN[ti];
-    const dir = (st.ax[i] + ((fanT * st.u[i]) >> 12) + (st.ps[i] >> 16)) & 65535;
-    const cd = COS(dir >> 4);
-    const sd = SIN[dir >> 4];
-    const rc = (A8 * c) >> 14;
-    const bs = (((A8 * k3) >> 13) * s) >> 14;
-    const px = (rc * cd - bs * sd) >> 14;
-    const py = (rc * sd + bs * cd) >> 14;
-    const r8 = isqrt(px * px + py * py);
     const age = st.n - st.born[i];
     const ai = age >> 6 > 511 ? 511 : age >> 6;
     // the length of road the bundle's stars spread over: long while it falls through, short where it turns back
     const as = s < 0 ? -s : s;
     const lr = ((((A8 * as) >> 14) * DLS[ai]) >> 13) + ((A8 * DLC[ai]) >> 14) + 154;
-    let nt = (r8 * 51 + 32768) >> 16;
-    if (nt < 1) nt = 1;
-    if (nt > 16) nt = 16;
-    let nr = (lr + 256) >> 9;
-    if (nr > 3) nr = 3;
-    if (nr < 1) nr = 1;
-    const wq = Math.floor((LUM[ai] * GAIN) / (nt * (lr > 256 ? lr : 256)));
-    if (wq < WMIN) continue;
-    let ex = 16384;
-    let ey = 0;
-    if (r8 > 0) {
-      ex = ((px * 16384) / r8) | 0;
-      ey = ((py * 16384) / r8) | 0;
-    }
-    for (let k = 0; k < nt; k++) {
-      const off = DOFF[nt * 16 + k] & 4095;
-      const co = COS(off);
-      const so = SIN[off];
-      const ux = (ex * co - ey * so) >> 14;
-      const uy = (ex * so + ey * co) >> 14;
-      for (let m = 0; m < nr; m++) {
-        let rr = r8 - (((lr * (2 * m + 1)) / (4 * nr)) | 0);
-        if (rr < 0) rr = 0;
-        dot(CX8 + ((rr * ux) >> 14), CY8 + ((rr * uy) >> 14), wq);
-      }
+    let S0 = (r8 - lr) * 2;
+    if (S0 < 0) S0 = 0;
+    if (S0 >= EMAX) continue;
+    let E0 = r8 * 2;
+    if (E0 > EMAX) E0 = EMAX;
+    const j = lr >> 4 < NKL ? lr >> 4 : NKL - 1;
+    const dens = (((LUM[ai] * KL[j]) >> 13) * IR[r8 >> 5]) >> 11;
+    if (dens < 16) continue;
+    const ang = (st.ax[i] + ((fanT * st.u[i]) >> 12) + (st.ps[i] >> 16) + st.phi[ti]) & 65535;
+    const ia = ang >> 10;
+    const fa = (ang >> 2) & 255;
+    const q0 = (dens * (256 - fa)) >> 8;
+    streak(ia * NRB, q0, S0 >> 8, S0 & 255, E0 >> 8, E0 & 255);
+    streak(((ia + 1) & 63) * NRB, dens - q0, S0 >> 8, S0 & 255, E0 >> 8, E0 & 255);
+  }
+  for (let a = 0; a < NA; a++) {
+    let run = 0;
+    for (let o = a * NRB; o < a * NRB + NRB; o++) {
+      run += G[o];
+      G[o] = run > CAP ? CAP : run;
     }
   }
   // the small galaxy on its way in, a soft knot; after its first pass, the heart that the Nucleus keeps
@@ -346,7 +409,7 @@ export function draw(display, params) {
     const ai = st.dax >> 4;
     const X = CX8 + ((rd * COS(ai)) >> 14);
     const Y = CY8 + ((rd * SIN[ai]) >> 14);
-    const l = st.pass === 0 ? 60000 : (st.k4 * 18) >> 2;
+    const l = st.pass === 0 ? 3750 : (st.k4 * 18) >> 6;
     if (l > 0) {
       dot(X, Y, l);
       dot(X - 256, Y, l >> 1);
@@ -362,12 +425,28 @@ export function draw(display, params) {
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const o = y * W + x;
-      let v = LF[o] - FLR[o];
+      const pa = LEDA[o];
+      let pr = LEDR[o] - 128;
+      if (pr < 0) pr = 0;
+      const fa = pa & 255;
+      const fr = pr & 255;
+      const g0 = (pa >> 8) * NRB + (pr >> 8);
+      const g1 = (((pa >> 8) + 1) & 63) * NRB + (pr >> 8);
+      const c00 = G[g0];
+      const c01 = G[g0 + 1];
+      const c10 = G[g1];
+      const c11 = G[g1 + 1];
+      let v = 0;
+      if ((c00 | c01 | c10 | c11) !== 0) {
+        const a0 = c00 + (((c01 - c00) * fr) >> 8);
+        const a1 = c10 + (((c11 - c10) * fr) >> 8);
+        v = a0 + (((a1 - a0) * fa) >> 8) - FLR[o];
+        if (v < 0) v = 0;
+      }
+      v += HOST[o] + LF[o];
       LF[o] = 0;
-      if (v < 0) v = 0;
-      v += HOST[o];
       if (v <= 0) continue;
-      const t = TONE[v >= 262144 ? 4095 : v >> 6];
+      const t = TONE[v >= 16384 ? 4095 : v >> 2];
       if (t === 0) continue;
       display.setPixel(x, y, PR[t], PG[t], PB[t]);
     }
