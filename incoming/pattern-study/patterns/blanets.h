@@ -63,6 +63,7 @@ static int16_t BETA[64];
 static int16_t BEAM[320];
 static int16_t COLR[64], COLG[64], COLB[64], RADW[64];
 static int16_t PSPR[1600];
+static int16_t PGLO[1600];
 static int16_t KSPR[257];
 static int16_t RINGP[160];
 static uint8_t TONE[4096];
@@ -170,11 +171,11 @@ void setup() {
       RADW[k] = (int16_t)imax(150, 256 - (k * 110) / 44);
     }
   }
+  // a planet's light: a flat core an LED across falling to nothing 1.6 LEDs out, and a soft glow 5 LEDs out
   for (int32_t d = 0; d < 1600; d++) {
-    const int32_t core = d < 100 ? 1024 - (d * 1024) / 100 : 0;
+    PSPR[d] = (int16_t)(d < 64 ? 1024 : d < 160 ? 1024 - ((d - 64) * 1024) / 96 : 0);
     const int32_t q = 1600 - d;
-    const int32_t glow = ((((q * q) >> 10) * q) >> 12) >> 2;
-    PSPR[d] = (int16_t)(core + glow);
+    PGLO[d] = (int16_t)((((q * q) >> 10) * q) >> 12);
   }
   for (int32_t q = 0; q <= 256; q++) {
     const int32_t u = 256 - q;
@@ -491,8 +492,8 @@ static void splat(int32_t x, int32_t y, int32_t cr, int32_t cg, int32_t cb) {
   }
 }
 
-// a round glow from a profile table indexed by squared distance in 64ths of an LED squared
-static void sprite(int32_t x, int32_t y, int32_t rad, int32_t b, int32_t cr, int32_t cg, int32_t cb) {
+// a round glow from a profile table indexed by squared distance in 64ths of an LED squared, times sz/256: past 256 the glow is smaller
+static void sprite(const int16_t* T, int32_t x, int32_t y, int32_t rad, int32_t b, int32_t cr, int32_t cg, int32_t cb, int32_t sz) {
   const int32_t x0 = imax(0, (x - rad) >> 8);
   const int32_t x1 = imin(W - 1, (x + rad) >> 8);
   const int32_t y0 = imax(0, (y - rad) >> 8);
@@ -501,9 +502,9 @@ static void sprite(int32_t x, int32_t y, int32_t rad, int32_t b, int32_t cr, int
     const int32_t dy = (yy * 256 + 128 - y) >> 5;
     for (int32_t xx = x0; xx <= x1; xx++) {
       const int32_t dx = (xx * 256 + 128 - x) >> 5;
-      const int32_t d = dx * dx + dy * dy;
+      const int32_t d = ((dx * dx + dy * dy) * sz) >> 8;
       if (d >= 1600) continue;
-      const int32_t v = (PSPR[d] * b) >> 10;
+      const int32_t v = (T[d] * b) >> 10;
       const int32_t o = yy * W + xx;
       LR[o] += (uint16_t)((cr * v) >> 8);
       LG[o] += (uint16_t)((cg * v) >> 8);
@@ -602,17 +603,23 @@ void draw() {
     const int32_t xq = CX + ((r * c) >> 16);
     const int32_t yq = CY - ((((r * sn) >> 16) * CI) >> 14);
     const int32_t m = imin(255, lm[j]);
-    const int32_t b = 360 + m * 6;
+    // small and dim when born, a white core in a wide gold glow once it has swept its lane
+    const int32_t b = 900 + m * 8;
+    const int32_t sz = 600 - (imin(m, 220) * 330) / 220;
     bool hidden = false;
     if (sn > 0) {
       const int32_t dx = xq - CX;
       const int32_t dy = yq - CY;
       if (dx * dx + dy * dy < RSH2) hidden = true;
     }
-    if (!hidden) sprite(xq, yq, 1280, b, 255, 238, 214);
+    const int32_t halo = 400 + m * 4;
+    if (!hidden) {
+      sprite(PGLO, xq, yq, 1280, halo, 255, 136, 40, sz);
+      sprite(PSPR, xq, yq, 512, b, 255, 248, 232, sz);
+    }
     const int32_t rho = RRING + ((((r - rin) >> 2) * lensK) >> 8);
     const int32_t k = sn > 0 ? lensW : (lensW * 110) >> 8;
-    sprite(CX + ((rho * c) >> 14), CY - ((rho * sn) >> 14), 768, (b * k) >> 9, 255, 238, 214);
+    sprite(PSPR, CX + ((rho * c) >> 14), CY - ((rho * sn) >> 14), 512, (b * k) >> 9, 255, 222, 160, sz + 256);
   }
   // where a planet tore, a flash that swells and fades as it goes round
   for (int f = 0; f < NF; f++) {
@@ -623,7 +630,8 @@ void draw() {
     const int32_t sn = sinP(p);
     const int32_t xq = CX + ((r * c) >> 16);
     const int32_t yq = CY - ((((r * sn) >> 16) * CI) >> 14);
-    sprite(xq, yq, 1280, fb[f], 220, 232, 255);
+    sprite(PGLO, xq, yq, 1280, fb[f], 150, 190, 255, 256);
+    sprite(PSPR, xq, yq, 512, fb[f], 240, 246, 255, 256);
   }
   // the jets: knots flying up and down the spin axis, swinging slowly round it
   for (int k = 0; k < NK; k++) {

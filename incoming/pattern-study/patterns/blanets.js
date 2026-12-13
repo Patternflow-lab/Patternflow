@@ -109,13 +109,13 @@ const RADW = new Int32Array(64);
     RADW[k] = Math.max(150, 256 - Math.floor((k * 110) / 44));
   }
 }
-// a planet's light by squared distance in 64ths of an LED squared: a hard core and a soft glow
+// a planet's light by squared distance in 64ths of an LED squared: a flat core an LED across falling to nothing 1.6 LEDs out, and a soft glow 5 LEDs out
 const PSPR = new Int32Array(1600);
+const PGLO = new Int32Array(1600);
 for (let d = 0; d < 1600; d++) {
-  const core = d < 100 ? 1024 - Math.floor((d * 1024) / 100) : 0;
+  PSPR[d] = d < 64 ? 1024 : d < 160 ? 1024 - Math.floor(((d - 64) * 1024) / 96) : 0;
   const q = 1600 - d;
-  const glow = Math.floor((((q * q) >> 10) * q) >> 12) >> 2;
-  PSPR[d] = core + glow;
+  PGLO[d] = (((q * q) >> 10) * q) >> 12;
 }
 // a jet knot by squared distance over its squared radius, in 256ths
 const KSPR = new Int32Array(257);
@@ -485,8 +485,8 @@ function splat(x, y, cr, cg, cb) {
   }
 }
 
-// a round glow from a profile table indexed by squared distance in 64ths of an LED squared
-function sprite(x, y, rad, b, cr, cg, cb) {
+// a round glow from a profile table indexed by squared distance in 64ths of an LED squared, times sz/256: past 256 the glow is smaller
+function sprite(T, x, y, rad, b, cr, cg, cb, sz) {
   const x0 = Math.max(0, (x - rad) >> 8);
   const x1 = Math.min(W - 1, (x + rad) >> 8);
   const y0 = Math.max(0, (y - rad) >> 8);
@@ -495,9 +495,9 @@ function sprite(x, y, rad, b, cr, cg, cb) {
     const dy = (yy * 256 + 128 - y) >> 5;
     for (let xx = x0; xx <= x1; xx++) {
       const dx = (xx * 256 + 128 - x) >> 5;
-      const d = dx * dx + dy * dy;
+      const d = ((dx * dx + dy * dy) * sz) >> 8;
       if (d >= 1600) continue;
-      const v = (PSPR[d] * b) >> 10;
+      const v = (T[d] * b) >> 10;
       const o = yy * W + xx;
       LR[o] += (cr * v) >> 8;
       LG[o] += (cg * v) >> 8;
@@ -593,17 +593,23 @@ export function draw(display, params) {
     const xq = CX + ((r * c) >> 16);
     const yq = CY - ((((r * sn) >> 16) * CI) >> 14);
     const m = Math.min(255, st.lm[j]);
-    const b = 360 + m * 6;
+    // small and dim when born, a white core in a wide gold glow once it has swept its lane
+    const b = 900 + m * 8;
+    const sz = 600 - Math.floor((Math.min(m, 220) * 330) / 220);
     let hidden = false;
     if (sn > 0) {
       const dx = xq - CX;
       const dy = yq - CY;
       if (dx * dx + dy * dy < RSH2) hidden = true;
     }
-    if (!hidden) sprite(xq, yq, 1280, b, 255, 238, 214);
+    const halo = 400 + m * 4;
+    if (!hidden) {
+      sprite(PGLO, xq, yq, 1280, halo, 255, 136, 40, sz);
+      sprite(PSPR, xq, yq, 512, b, 255, 248, 232, sz);
+    }
     const rho = RRING + ((((r - rin) >> 2) * lensK) >> 8);
     const k = sn > 0 ? lensW : (lensW * 110) >> 8;
-    sprite(CX + ((rho * c) >> 14), CY - ((rho * sn) >> 14), 768, (b * k) >> 9, 255, 238, 214);
+    sprite(PSPR, CX + ((rho * c) >> 14), CY - ((rho * sn) >> 14), 512, (b * k) >> 9, 255, 222, 160, sz + 256);
   }
   // where a planet tore, a flash that swells and fades as it goes round
   for (let f = 0; f < NF; f++) {
@@ -614,7 +620,8 @@ export function draw(display, params) {
     const sn = sinP(p);
     const xq = CX + ((r * c) >> 16);
     const yq = CY - ((((r * sn) >> 16) * CI) >> 14);
-    sprite(xq, yq, 1280, st.fb[f], 220, 232, 255);
+    sprite(PGLO, xq, yq, 1280, st.fb[f], 150, 190, 255, 256);
+    sprite(PSPR, xq, yq, 512, st.fb[f], 240, 246, 255, 256);
   }
   // the jets: knots flying up and down the spin axis, swinging slowly round it
   for (let k = 0; k < NK; k++) {
