@@ -395,7 +395,7 @@ function step(st) {
   st.wobv += Math.floor(gauss(st) / 64) - (st.wobv >> 6) - (st.wob >> 10);
   st.wob += st.wobv >> 4;
   const lump = st.k4 + 4096;
-  st.racc += Math.max(0, 65536 + st.wob * 8) + (st.train > 0 ? 65536 : 0);
+  st.racc += Math.max(0, 65536 + st.wob * 2) + (st.train > 0 ? 65536 : 0);
   while (st.racc >= 65536) {
     st.racc -= 65536;
     release(st);

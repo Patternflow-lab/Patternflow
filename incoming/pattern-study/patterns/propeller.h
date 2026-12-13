@@ -418,7 +418,7 @@ static void step() {
   wobvV += (gauss() >> 6) - (wobvV >> 6) - (wobV >> 10);
   wobV += wobvV >> 4;
   const int32_t lump = k4V + 4096;
-  raccV += imax(0, 65536 + wobV * 8) + (trainV > 0 ? 65536 : 0);
+  raccV += imax(0, 65536 + wobV * 2) + (trainV > 0 ? 65536 : 0);
   while (raccV >= 65536) {
     raccV -= 65536;
     release();
