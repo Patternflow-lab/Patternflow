@@ -223,7 +223,7 @@ const RN = new Int32Array(NR);
 }
 function radius(st, k) {
   const a = (st.k2 * 4088) >> 12;
-  let r = RN[k] - (((640 * a) >> 12) * (NR - 1 - k)) / (NR - 1);
+  let r = RN[k] - (((384 * a) >> 12) * (NR - 1 - k)) / (NR - 1);
   r = Math.floor(r);
   const c = st.cr[k];
   if (c > 0 && c <= CRASH) r -= Math.floor(((r - 563) * c * c) / (CRASH * CRASH));

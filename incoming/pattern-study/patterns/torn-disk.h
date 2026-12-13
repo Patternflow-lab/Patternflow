@@ -251,7 +251,7 @@ static void knots(int k) {
 // in as the hole spins up, the innermost to 4 M, and a torn ring falls toward 2.2 M
 static int32_t radius(int k) {
   const int32_t a = (k2V * 4088) >> 12;
-  int32_t r = (RN[k] * (NR - 1) - ((640 * a) >> 12) * (NR - 1 - k)) / (NR - 1);
+  int32_t r = (RN[k] * (NR - 1) - ((384 * a) >> 12) * (NR - 1 - k)) / (NR - 1);
   const int32_t c = cr[k];
   if (c > 0 && c <= CRASH) r -= ((r - 563) * c * c) / (CRASH * CRASH);
   return r;
