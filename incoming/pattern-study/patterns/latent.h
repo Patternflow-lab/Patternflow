@@ -610,14 +610,21 @@ void draw() {
       }
       if (fc > 0) {
         const int32_t v = VIS[gr[x]];
-        const int32_t fv = (fc * (256 - v)) >> 8;
-        const int32_t rim = (fc * ((v * (256 - v)) >> 8)) >> 8;
         const int32_t f0 = AMB[0] + b0;
         const int32_t f1 = AMB[1] + b1;
         const int32_t f2 = AMB[2] + b2;
-        r += (((f0 - r) * fv) >> 8) + ((f0 * rim) >> 7);
-        g += (((f1 - g) * fv) >> 8) + ((f1 * rim) >> 7);
-        b += (((f2 - b) * fv) >> 8) + ((f2 * rim) >> 7);
+        if (v == 0) {
+          // no grease here: the fog lies whole
+          r += ((f0 - r) * fc) >> 8;
+          g += ((f1 - g) * fc) >> 8;
+          b += ((f2 - b) * fc) >> 8;
+        } else if (v < 256) {
+          const int32_t fv = (fc * (256 - v)) >> 8;
+          const int32_t rim = (fc * ((v * (256 - v)) >> 8)) >> 8;
+          r += (((f0 - r) * fv) >> 8) + ((f0 * rim) >> 7);
+          g += (((f1 - g) * fv) >> 8) + ((f1 * rim) >> 7);
+          b += (((f2 - b) * fv) >> 8) + ((f2 * rim) >> 7);
+        }
       }
       if (r > 2047) r = 2047;
       if (g > 2047) g = 2047;
