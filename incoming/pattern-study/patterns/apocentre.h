@@ -10,21 +10,24 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integers, so this copy and the JavaScript draw the same
-// LEDs. A step adds a fixed turn to the phase of each of 3,072 bundles of
+// LEDs. A step adds a fixed turn to the phase of each of 2,048 bundles of
 // stars and a smaller one to the way its orbit points, read off one table by
 // the bundle's amplitude. A frame gathers the light on a polar grid round the
 // core, 64 ways round by 148 half-LED steps out: each bundle reads its
 // distance and its way off two tables by its phase, works out how long a
-// stretch of its orbit its stars cover, divides three times for its light,
-// and lays that stretch on the two nearest ways as four steps up and down.
-// One sum outward along each way turns the steps into stretches. Each LED
-// then reads four cells of the grid by its own angle and distance from two
-// tables, takes the floor off, adds the elliptical's core and goes through
-// one tone table and the ramp. The two phase tables are built again when the
-// Swing moves, 4,096 angles and square roots, once. The bundles (40 KB), the
-// grid (37 KB) and the per-LED tables (96 KB) are allocated once in setup(),
-// which also builds every table; the first update runs two and a half
-// minutes of small galaxies falling in.
+// stretch of its orbit its stars cover, reads its light off three tables and
+// lays that stretch on the two nearest ways as four steps up and down. One
+// sum outward along each way, with a quarter of each neighbouring way mixed
+// in, turns the steps into stretches and takes off the floor into 16 bits,
+// and stops at the farthest cell any LED on that way reads. Each LED then
+// reads four cells by its angle and distance from one packed table, skips
+// the blend when all four are dark, adds the elliptical's core on the rows it
+// reaches and goes through one tone table and the ramp. The two phase tables
+// are built again when the Swing moves, 4,096 angles and square roots, once.
+// The bundles (44 KB), the grid (57 KB), the per-LED tables (96 KB) and the
+// phase tables (16 KB) are allocated once in setup(), which also builds every
+// table; the first update runs two and a half minutes of small galaxies
+// falling in.
 // No libm call runs, and nothing is allocated after setup().
 
 #pragma once
