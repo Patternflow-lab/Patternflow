@@ -62,7 +62,7 @@ constexpr int32_t WOLD = 118;   // the old stars' warmth
 constexpr int32_t WGAS = 26;    // the gas's
 constexpr int32_t LOLD = 210;   // light an old star lays down
 constexpr int32_t LGAS = 56;    // and a parcel of gas in the disc, on the coarse grid
-constexpr int32_t LTAIL = 104;  // and one stripped out of it, lit by the new stars and the hot gas it mixes with
+constexpr int32_t LTAIL = 150;  // and one stripped out of it, lit by the new stars and the hot gas it mixes with
 
 // where the old stars' radii fall: the quantiles of r e^-r at 0, 1/32, ... 32/32 of 0.95, in 256ths of the scale
 static const int16_t QT[33] = {0,   68,  100, 127, 151, 174, 195, 217, 237, 258, 279, 300, 321, 342, 364, 386,  410,

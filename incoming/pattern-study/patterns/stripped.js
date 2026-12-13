@@ -124,7 +124,7 @@ const WOLD = 118; // the old stars' warmth
 const WGAS = 26; // the gas's
 const LOLD = 210; // light an old star lays down
 const LGAS = 56; // and a parcel of gas in the disc, on the coarse grid
-const LTAIL = 104; // and one stripped out of it, lit by the new stars and the hot gas it mixes with
+const LTAIL = 150; // and one stripped out of it, lit by the new stars and the hot gas it mixes with
 const TONE = new Uint8Array(4096);
 for (let i = 0; i < 4096; i++) TONE[i] = i ? 22 + Math.floor((i * 226) / (i + 260)) : 0;
 
