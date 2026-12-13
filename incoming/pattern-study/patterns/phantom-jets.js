@@ -21,7 +21,7 @@ const H = 128;
 const NPIX = W * H;
 const HW = W >> 1;
 const HH = H >> 1;
-const N = 3200; // ice grains
+const N = 2600; // ice grains
 const TICK = 33333; // microseconds a step
 const WARM = 420; // steps run before the first frame: 14 s, so the arcs are full
 const PH = 1048576; // a phase turn
@@ -93,11 +93,9 @@ const EXPT = new Int32Array(256);
     e = (e * 3970) >> 12;
   }
 }
-// grains in eight sizes, smallest first: their colour in sunlight, their brightness, and how fast their forward
-// lobe falls off away from the Sun (the lobe of a micron grain is some thirty degrees wide, of a ten-micron one eight)
-const GR = [150, 165, 182, 200, 218, 235, 248, 255];
-const GG = [182, 196, 208, 220, 228, 234, 238, 240];
-const GB = [255, 252, 246, 238, 230, 222, 214, 205];
+// grains in eight sizes, smallest first: their brightness, and how fast their forward lobe falls off away from the
+// Sun (the lobe of a micron grain is some thirty degrees wide, of a ten-micron one eight). The three finest sizes
+// scatter sunlight blue and the rest white, so the light is kept as two brightnesses and coloured at the end
 const GW = [8, 10, 12, 34, 40, 46, 52, 58];
 const GD = [40, 52, 68, 104, 136, 172, 212, 256];
 // light to the LED, 0..4095 to 0..205, straight at first and bending over so a dense curtain does not clip
@@ -165,14 +163,10 @@ function newState() {
     vx: new Int32Array(N),
     vy: new Int32Array(N),
     vz: new Int32Array(N),
-    // the light the grains leave, a long exposure that fades by a sixth a step: full size for the big grains and
+    // the light the grains leave, a long exposure that fades by a seventh a step: full size for the big grains and
     // a half-size grid of 2 by 2 LEDs for the fine ones
-    tr: new Uint16Array(NPIX),
-    tg: new Uint16Array(NPIX),
-    tb: new Uint16Array(NPIX),
-    hr: new Uint16Array(HW * HH),
-    hg: new Uint16Array(HW * HH),
-    hb: new Uint16Array(HW * HH),
+    tl: new Uint16Array(NPIX),
+    hl: new Uint16Array(HW * HH),
     // vents: fissure, place along it and its lean, in 4096ths of the radius; how strong; steps left
     js: new Int32Array(JN),
     ju: new Int32Array(JN),
@@ -184,8 +178,7 @@ function newState() {
     tp: 0, // the orbit
     vph: 0, // the view's turn about the pole
     vsp: 190, // and how fast it turns
-    psi: 0, // where the Sun stands round the moon on the sky
-    pw: 0,
+    pw: 0, // where the Sun stands round the moon on the sky
     wob: 0, // a small nod of the view
     acc: 0,
     bt: 0, // a burst: steps left, fissure, place
@@ -301,7 +294,7 @@ function step(st) {
   const tide = 256 + ((sinP(st.tp) * 100) >> 14);
   const pc = (st.k1 + 4096) >> 1; // the share of grains from curtains, in 4096ths
   const b0 = 2050 + ((st.k2 * 400) >> 12);
-  st.acc += (5600 * tide) >> 8;
+  st.acc += (4400 * tide) >> 8;
   while (st.acc >= 256) {
     st.acc -= 256;
     const r = next(st);
@@ -368,9 +361,7 @@ function step(st) {
 // the Sun's direction (x, y, z, Q14), its bearing on the sky (cos, sin) and alpha in quarter degrees
 const V = new Int32Array(11);
 // each size's light this step
-const cr = new Int32Array(8);
-const cg = new Int32Array(8);
-const cbl = new Int32Array(8);
+const LW = new Int32Array(8);
 function view(st) {
   const u3 = (st.k3 + 4096) >> 1;
   const al = 2913 + ((((u3 * u3) >> 12) * 128166) >> 12);
@@ -391,44 +382,26 @@ function view(st) {
   V[9] = Math.floor(al / 728);
 }
 
-// add light at (x, y) in 256ths of an LED to the four places round it on a grid w by h
-function splat(R, G, B, w, h, x, y, cr, cg, cb) {
+// add light v at (x, y) in 256ths of an LED to the four places round it on a grid w by h
+function splat(L, w, h, x, y, v) {
   const u = x - 128;
-  const v = y - 128;
+  const t = y - 128;
   const ix = u >> 8;
-  const iy = v >> 8;
+  const iy = t >> 8;
   if (ix < -1 || ix >= w || iy < -1 || iy >= h) return;
   const fx = u & 255;
-  const fy = v & 255;
-  const w00 = ((256 - fx) * (256 - fy)) >> 8;
-  const w10 = (fx * (256 - fy)) >> 8;
-  const w01 = ((256 - fx) * fy) >> 8;
-  const w11 = (fx * fy) >> 8;
+  const fy = t & 255;
+  const a = (v * (256 - fy)) >> 8;
+  const c = (v * fy) >> 8;
   if (iy >= 0) {
     const o = iy * w + ix;
-    if (ix >= 0) {
-      R[o] = Math.min(65535, R[o] + ((cr * w00) >> 8));
-      G[o] = Math.min(65535, G[o] + ((cg * w00) >> 8));
-      B[o] = Math.min(65535, B[o] + ((cb * w00) >> 8));
-    }
-    if (ix + 1 < w) {
-      R[o + 1] = Math.min(65535, R[o + 1] + ((cr * w10) >> 8));
-      G[o + 1] = Math.min(65535, G[o + 1] + ((cg * w10) >> 8));
-      B[o + 1] = Math.min(65535, B[o + 1] + ((cb * w10) >> 8));
-    }
+    if (ix >= 0) L[o] = Math.min(65535, L[o] + ((a * (256 - fx)) >> 8));
+    if (ix + 1 < w) L[o + 1] = Math.min(65535, L[o + 1] + ((a * fx) >> 8));
   }
   if (iy + 1 < h) {
     const o = (iy + 1) * w + ix;
-    if (ix >= 0) {
-      R[o] = Math.min(65535, R[o] + ((cr * w01) >> 8));
-      G[o] = Math.min(65535, G[o] + ((cg * w01) >> 8));
-      B[o] = Math.min(65535, B[o] + ((cb * w01) >> 8));
-    }
-    if (ix + 1 < w) {
-      R[o + 1] = Math.min(65535, R[o + 1] + ((cr * w11) >> 8));
-      G[o + 1] = Math.min(65535, G[o + 1] + ((cg * w11) >> 8));
-      B[o + 1] = Math.min(65535, B[o + 1] + ((cb * w11) >> 8));
-    }
+    if (ix >= 0) L[o] = Math.min(65535, L[o] + ((c * (256 - fx)) >> 8));
+    if (ix + 1 < w) L[o + 1] = Math.min(65535, L[o + 1] + ((c * fx) >> 8));
   }
 }
 
@@ -445,31 +418,11 @@ function light(st) {
   const aq = V[9];
   // each size's light, its forward lobe read at alpha; the exposure opens as the Sun moves off the line
   const gain = 256 + Math.max(0, aq - 48) * 2;
-  for (let b = 0; b < 8; b++) {
-    const e = EXPT[Math.min(255, (aq * GD[b]) >> 8)];
-    const w = (((GW[b] * e) >> 12) * gain) >> 8;
-    cr[b] = (GR[b] * w) >> 8;
-    cg[b] = (GG[b] * w) >> 8;
-    cbl[b] = (GB[b] * w) >> 8;
-  }
-  const tr = st.tr;
-  const tg = st.tg;
-  const tb = st.tb;
-  for (let o = 0; o < NPIX; o++) {
-    if ((tr[o] | tg[o] | tb[o]) === 0) continue;
-    tr[o] = (tr[o] * FADE) >> 8;
-    tg[o] = (tg[o] * FADE) >> 8;
-    tb[o] = (tb[o] * FADE) >> 8;
-  }
-  const hr = st.hr;
-  const hg = st.hg;
-  const hb = st.hb;
-  for (let o = 0; o < HW * HH; o++) {
-    if ((hr[o] | hg[o] | hb[o]) === 0) continue;
-    hr[o] = (hr[o] * FADE) >> 8;
-    hg[o] = (hg[o] * FADE) >> 8;
-    hb[o] = (hb[o] * FADE) >> 8;
-  }
+  for (let b = 0; b < 8; b++) LW[b] = (((GW[b] * EXPT[Math.min(255, (aq * GD[b]) >> 8)]) >> 12) * gain) >> 8;
+  const tl = st.tl;
+  for (let o = 0; o < NPIX; o++) if (tl[o] !== 0) tl[o] = (tl[o] * FADE) >> 8;
+  const hl = st.hl;
+  for (let o = 0; o < HW * HH; o++) if (hl[o] !== 0) hl[o] = (hl[o] * FADE) >> 8;
   for (let i = 0; i < N; i++) {
     if (st.pt[i] === FREE) continue;
     const x8 = st.px[i] >> 8;
@@ -489,8 +442,8 @@ function light(st) {
     const p = (X6 * sx + Y6 * sy + Z6 * sz) >> 14;
     if (p < 0 && q2 + Z6 * Z6 - p * p < R6SQ) continue;
     const b = st.ps[i] >> 5;
-    if (b < 3) splat(hr, hg, hb, HW, HH, (CX + X) >> 1, (CY - Y) >> 1, cr[b], cg[b], cbl[b]);
-    else splat(tr, tg, tb, W, H, CX + X, CY - Y, cr[b], cg[b], cbl[b]);
+    if (b < 3) splat(hl, HW, HH, (CX + X) >> 1, (CY - Y) >> 1, LW[b]);
+    else splat(tl, W, H, CX + X, CY - Y, LW[b]);
   }
 }
 
@@ -512,9 +465,8 @@ export function update(dt, input, params) {
   }
 }
 
-const LR = new Uint16Array(NPIX);
-const LG = new Uint16Array(NPIX);
-const LB = new Uint16Array(NPIX);
+const LT = new Uint16Array(NPIX); // one frame's white light: the big grains and the rim
+const LS = new Uint16Array(NPIX); // and its blue light, the fine grains
 
 export function draw(display, params) {
   if (!params.st || !params.st.init) update(0, null, params);
@@ -526,37 +478,39 @@ export function draw(display, params) {
   const scx = V[7];
   const scy = V[8];
   const aq = V[9];
-  // the big grains' exposure, and the fine grains' grid spread over the LEDs: each LED takes 9/16 of its own cell
-  // and the rest from the next ones over
-  const hr = st.hr;
-  const hg = st.hg;
-  const hb = st.hb;
-  for (let y = 0; y < H; y++) {
-    const cy = y >> 1;
-    const ny = y & 1 ? Math.min(HH - 1, cy + 1) : Math.max(0, cy - 1);
-    const ra = cy * HW;
-    const rb = ny * HW;
-    const o = y * W;
-    for (let x = 0; x < W; x++) {
-      const cx = x >> 1;
-      const nx = x & 1 ? Math.min(HW - 1, cx + 1) : Math.max(0, cx - 1);
-      const a = ra + cx;
-      const b = ra + nx;
-      const d = rb + cx;
-      const e = rb + nx;
-      LR[o + x] = Math.min(65535, st.tr[o + x] + ((hr[a] * 9 + (hr[b] + hr[d]) * 3 + hr[e]) >> 4));
-      LG[o + x] = Math.min(65535, st.tg[o + x] + ((hg[a] * 9 + (hg[b] + hg[d]) * 3 + hg[e]) >> 4));
-      LB[o + x] = Math.min(65535, st.tb[o + x] + ((hb[a] * 9 + (hb[b] + hb[d]) * 3 + hb[e]) >> 4));
+  // the big grains' exposure, and each lit cell of the fine grains' grid spread over the four by four LEDs round
+  // it, a ninth of its light weighted 9, 3 or 1 as the LED sits in the cell, beside it or across its corner
+  LT.set(st.tl);
+  LS.fill(0);
+  const hl = st.hl;
+  for (let c = 0; c < HW * HH; c++) {
+    const v = hl[c];
+    if (v === 0) continue;
+    const x0 = ((c & 31) << 1) - 1;
+    const y0 = ((c >> 5) << 1) - 1;
+    for (let j = 0; j < 4; j++) {
+      const y = y0 + j;
+      if (y < 0 || y >= H) continue;
+      const vy = j === 0 || j === 3 ? v : v * 3;
+      for (let i = 0; i < 4; i++) {
+        const x = x0 + i;
+        if (x < 0 || x >= W) continue;
+        const o = y * W + x;
+        LS[o] = Math.min(65535, LS[o] + (((i === 0 || i === 3 ? vy : vy * 3)) >> 4));
+      }
     }
   }
-  // the rim: the ice the Sun reaches over the limb, and a hair of light from the haze just outside it
+  // the rim: the ice the Sun reaches over the limb, and a hair of light from the haze just outside it; the ice is
+  // lit only outside R cos alpha, so the LEDs inside that less two are skipped
   const hz = 60 + ((EXPT[Math.min(255, (aq * 80) >> 8)] * 260) >> 12);
+  const din = ((RL * -sz) >> 6) - 512;
   for (let k = 0; k < NRIM; k++) {
+    const d = RIMD[k];
+    const e = d - RL * 256;
+    if (d < din && e <= -128) continue;
     const o = RIMI[k];
     const dx = RIMX[k];
     const dy = RIMY[k];
-    const d = RIMD[k];
-    const c = Math.trunc((dx * scx + dy * scy) / d) >> 6; // toward the Sun, the cosine in 256ths
     let lit = 0;
     for (let s = 0; s < 4; s++) {
       const nz = RIMZ[k * 4 + s];
@@ -569,23 +523,22 @@ export function draw(display, params) {
     }
     let v = (lit * 3) >> 6;
     // the haze: a thin ring just past the limb, brightest toward the Sun and toward the pole
-    const e = d - RL * 256;
     if (e > -128 && e < 512) {
-      const fall = e < 0 ? 256 + (e << 1) : Math.max(0, 256 - (e >> 1));
-      const up = Math.max(0, c) + Math.max(0, Math.trunc((dy << 8) / d)) + 40;
+      const c = Math.trunc((dx * scx + dy * scy) / d) >> 6; // toward the Sun, the cosine in 256ths
+      const fall = e < 0 ? 256 + e * 2 : Math.max(0, 256 - (e >> 1));
+      const up = Math.max(0, c) + Math.max(0, Math.trunc((dy * 256) / d)) + 40;
       v += (((fall * up) >> 8) * hz) >> 8;
     }
-    if (v <= 0) continue;
-    LR[o] = Math.min(65535, LR[o] + ((v * 255) >> 8));
-    LG[o] = Math.min(65535, LG[o] + ((v * 236) >> 8));
-    LB[o] = Math.min(65535, LB[o] + ((v * 210) >> 8));
+    if (v > 0) LT[o] = Math.min(65535, LT[o] + v);
   }
   // most of the panel is black sky, already clear, so only lit LEDs are written
   for (let o = 0; o < NPIX; o++) {
-    if ((LR[o] | LG[o] | LB[o]) === 0) continue;
-    const r = Math.min(4095, LR[o]);
-    const g = Math.min(4095, LG[o]);
-    const b = Math.min(4095, LB[o]);
+    const t = LT[o];
+    const f = LS[o];
+    if ((t | f) === 0) continue;
+    const r = Math.min(4095, (t * 250 + f * 150) >> 8);
+    const g = Math.min(4095, (t * 240 + f * 190) >> 8);
+    const b = Math.min(4095, (t * 222 + f * 255) >> 8);
     display.setPixel(o & 63, o >> 6, TONE[r], TONE[g], TONE[b]);
   }
 }
