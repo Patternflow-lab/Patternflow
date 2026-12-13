@@ -261,7 +261,7 @@ static void touch(int32_t x, int32_t y) {
     fy[f] = y << 8;
     fh[f] = rndInt(1024) << 10;
     fp[f] = 0;
-    fl[f] = 45 + rndInt(60);
+    fl[f] = 75 + rndInt(75);
     fn[f] = 0;
     fd[f] = 0;
     return;

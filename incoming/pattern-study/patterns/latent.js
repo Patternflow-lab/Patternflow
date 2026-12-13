@@ -251,7 +251,7 @@ function touch(st, x, y) {
     st.fy[f] = y << 8;
     st.fh[f] = rndInt(st, 1024) << 10;
     st.fp[f] = 0;
-    st.fl[f] = 45 + rndInt(st, 60);
+    st.fl[f] = 75 + rndInt(st, 75);
     st.fn[f] = 0;
     st.fd[f] = 0;
     return;
