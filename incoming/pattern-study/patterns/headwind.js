@@ -440,26 +440,27 @@ function readKnobs(st, kv) {
   st.k4 = Math.max(-4096, Math.min(4096, Math.floor(kv[3] * 4096)));
 }
 
-// a grain's weight by the density n of the cloud it came from: at Clumps -1 all the same, at 0 a base with the denser
-// half lifted, at 1 almost nothing but the densest threads
+// a grain's weight by the density n of the cloud it came from: at Clumps -1 all the same, at 0 a base with the densest
+// quarter of the cloud lifted, at 1 nothing but the densest third, lit so brightly that the panel holds as much light
+// as at 0
 function weights(st) {
   const k = st.k3;
   if (k === st.wk) return;
   st.wk = k;
-  const thr = 165 + ((40 * k) >> 12);
-  const base = k < 0 ? 51 - ((13 * k) >> 12) : 51 - ((47 * k) >> 12);
-  const gain = k < 0 ? (128 * (4096 + k)) >> 12 : 128 + ((100 * k) >> 12);
+  const thr = 150 - ((10 * (k > 0 ? k : 0)) >> 12);
+  const base = k < 0 ? 51 - ((13 * k) >> 12) : 51 - ((51 * k) >> 12);
+  const gain = k < 0 ? (96 * (4096 + k)) >> 12 : 96 + ((304 * k) >> 12);
   for (let n = 0; n < 256; n++) {
-    const e = n > thr ? Math.floor((gain * (n - thr)) / (255 - thr)) : 0;
-    st.WT[n] = Math.min(255, base + e);
+    const e = n > thr ? Math.floor((gain * (n - thr)) / 64) : 0;
+    st.WT[n] = Math.min(511, base + e);
   }
 }
 
 // how dense the cloud is at (x, z) across the star's path, 256ths of an LED, where the star is now
 function density(st, x, z) {
   const y = st.dm;
-  const n1 = vnoise((x >> 4) + 40000, y >> 5, (z >> 4) + 40000);
-  const n2 = vnoise((x >> 3) + 90000, (y >> 4) + 7777, (z >> 3) + 60000);
+  const n1 = vnoise((x >> 3) + 40000, y >> 4, (z >> 3) + 40000);
+  const n2 = vnoise((x >> 2) + 90000, (y >> 3) + 7777, (z >> 2) + 60000);
   let n = (n1 * 171 + n2 * 85) >> 8;
   if (st.cl) {
     const dx = (x - st.clx) >> 4;

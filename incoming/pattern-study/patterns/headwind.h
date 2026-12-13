@@ -466,26 +466,27 @@ static void readKnobs() {
   k4V = clampI(PFMath::ifloor(grainsK * 4096.0f), -4096, 4096);
 }
 
-// a grain's weight by the density n of the cloud it came from: at Clumps -1 all the same, at 0 a base with the denser
-// part lifted, at 1 almost nothing but the densest threads
+// a grain's weight by the density n of the cloud it came from: at Clumps -1 all the same, at 0 a base with the densest
+// quarter of the cloud lifted, at 1 nothing but the densest third, lit so brightly that the panel holds as much light
+// as at 0
 static void weights() {
   const int32_t k = k3V;
   if (k == wk) return;
   wk = k;
-  const int32_t thr = 165 + ((40 * k) >> 12);
-  const int32_t base = k < 0 ? 51 - ((13 * k) >> 12) : 51 - ((47 * k) >> 12);
-  const int32_t gain = k < 0 ? (128 * (4096 + k)) >> 12 : 128 + ((100 * k) >> 12);
+  const int32_t thr = 150 - ((10 * (k > 0 ? k : 0)) >> 12);
+  const int32_t base = k < 0 ? 51 - ((13 * k) >> 12) : 51 - ((51 * k) >> 12);
+  const int32_t gain = k < 0 ? (96 * (4096 + k)) >> 12 : 96 + ((304 * k) >> 12);
   for (int32_t n = 0; n < 256; n++) {
-    const int32_t e = n > thr ? (gain * (n - thr)) / (255 - thr) : 0;
-    WT[n] = imin(255, base + e);
+    const int32_t e = n > thr ? (gain * (n - thr)) / 64 : 0;
+    WT[n] = imin(511, base + e);
   }
 }
 
 // how dense the cloud is at (x, z) across the star's path, 256ths of an LED, where the star is now
 static int32_t density(int32_t x, int32_t z) {
   const int32_t y = dm;
-  const int32_t n1 = vnoise((x >> 4) + 40000, y >> 5, (z >> 4) + 40000);
-  const int32_t n2 = vnoise((x >> 3) + 90000, (y >> 4) + 7777, (z >> 3) + 60000);
+  const int32_t n1 = vnoise((x >> 3) + 40000, y >> 4, (z >> 3) + 40000);
+  const int32_t n2 = vnoise((x >> 2) + 90000, (y >> 3) + 7777, (z >> 2) + 60000);
   int32_t n = (n1 * 171 + n2 * 85) >> 8;
   if (cl) {
     const int32_t dx = (x - clx) >> 4;
