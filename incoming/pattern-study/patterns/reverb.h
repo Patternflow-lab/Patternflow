@@ -77,8 +77,14 @@ static uint8_t TONE[4096];
 static uint16_t HS[HN];  // the star's light, a step at a time
 static uint8_t HW[HN];   // and its warmth
 
-static uint16_t* TB = nullptr;  // each face's delay and gain at each LED, 0 where it has no dust
+// every face's dust at every LED, one entry each, sorted by delay: the delay in the top 11 bits, then the gain code
+// in 5, the face in 3 and the LED in 13; the widest knobs make 26,400 of them
+constexpr int32_t NEMAX = 32768;
+static uint32_t* EN = nullptr;
+static uint16_t BS[TKMAX + 2];  // where each delay's entries start
 static uint8_t* MP = nullptr;   // the veils' dust
+static uint32_t* LA = nullptr;  // the frame's light at each LED, summed over the faces
+static uint32_t* TA = nullptr;  // and its warmth
 
 static int32_t T = 0;
 static int32_t fa = 0, fl = 0, famp = 0;  // the flare under way: age and length in steps, strength (Q12)
@@ -91,7 +97,9 @@ static int32_t k1V = 0, k2V = 8192, k3V = 0, k4V = 245;
 static int32_t gkV = -1;  // the knobs the geometry was built for
 static int32_t tacc = 0;
 static bool inited = false;
-static int32_t OX[NSURF], OY[NSURF], R0[NSURF], R1[NSURF], FY[NSURF];
+// each face's place on its veil's dust this frame: the whole LEDs, and the four weights between map cells, which are
+// the same at every LED; the far face reads the other half of the veil's dust
+static int32_t IX[NSURF], IY[NSURF], W00[NSURF], W01[NSURF], W10[NSURF], W11[NSURF];
 
 static inline uint32_t rnd32() { return esp_random(); }
 static inline uint32_t nextR() {
@@ -126,7 +134,7 @@ static int32_t gcode(int32_t g) {
   return (e << 2) | ((g >> (e - 2)) & 3);
 }
 
-static bool ready() { return TB && MP; }
+static bool ready() { return EN && MP && LA && TA; }
 
 void setup() {
   {
@@ -178,9 +186,11 @@ void setup() {
     }
   }
   for (int32_t i = 0; i < 4096; i++) TONE[i] = (uint8_t)(i ? 22 + (i * 228) / (i + 220) : 0);
-  if (!TB) {
-    TB = (uint16_t*)PFMem::alloc(NSURF * NPIX * sizeof(uint16_t));
+  if (!EN) {
+    EN = (uint32_t*)PFMem::alloc(NEMAX * sizeof(uint32_t));
     MP = (uint8_t*)PFMem::alloc(NS * MW * MH);
+    LA = (uint32_t*)PFMem::alloc(NPIX * sizeof(uint32_t));
+    TA = (uint32_t*)PFMem::alloc(NPIX * sizeof(uint32_t));
   }
   for (int i = 0; i < HN; i++) {
     HS[i] = 0;
@@ -209,7 +219,7 @@ static void readKnobs() {
 
 // the dust of each veil, laid as strands of grains that curl as they go, each grain a 3 x 3 binomial on a tiled map
 static void buildDust() {
-  uint16_t* acc = TB;  // the faces are not built yet, so their first map's worth holds the sums
+  uint32_t* acc = LA;  // nothing is drawn yet, so the frame's light holds the sums
   for (int s = 0; s < NS; s++) {
     for (int o = 0; o < MW * MH; o++) acc[o] = 0;
     for (int j = 0; j < NSTR; j++) {
@@ -226,7 +236,7 @@ static void buildDust() {
           const int32_t yy = (cy + dy + MH) & (MH - 1);
           for (int32_t dx = -1; dx <= 1; dx++) {
             const int32_t xx = (cx + dx + MW) & (MW - 1);
-            acc[yy * MW + xx] = (uint16_t)(acc[yy * MW + xx] + (w << (2 - (dx < 0 ? -dx : dx) - (dy < 0 ? -dy : dy))));
+            acc[yy * MW + xx] += (uint32_t)(w << (2 - (dx < 0 ? -dx : dx) - (dy < 0 ? -dy : dy)));
           }
         }
         x8 = (x8 + ((SIN[(a + 1024) & 4095] * 192) >> 14) + (MW << 8)) % (MW << 8);
@@ -240,12 +250,14 @@ static void buildDust() {
     uint8_t* mp = MP + s * MW * MH;
     for (int o = 0; o < MW * MH; o++) mp[o] = (uint8_t)imin(255, 7 + ((acc[o] * 3) >> 1));
   }
-  for (int o = 0; o < NSURF * NPIX; o++) acc[o] = 0;
+  for (int o = 0; o < NPIX; o++) acc[o] = 0;
 }
 
 // each face's delay and gain at every LED for the knobs now: a veil is a sphere through a point VD in front of the
 // star, of radius VD over the Shell knob's curl, leaning by VT and Tilt toward VA
 static void buildGeometry() {
+  int32_t n = 0;
+  for (int32_t d = 0; d <= TKMAX + 1; d++) BS[d] = 0;
   const int32_t m = 164 + ((k1V * 3932) >> 12);  // 0.04 to 1, Q12
   for (int s = 0; s < NS; s++) {
     const int32_t d16 = VD[s] * 16;
@@ -258,8 +270,6 @@ static void buildGeometry() {
     const int32_t cy = (l * SIN[VA[s]]) >> 14;
     const int32_t cz = d16 - isqrt(R * R - l * l);
     const int32_t R2 = R * R;
-    uint16_t* tf = TB + 2 * s * NPIX;
-    uint16_t* tb = tf + NPIX;
     for (int32_t y = 0; y < H; y++) {
       const int32_t Y = 1016 - 16 * y;
       const int32_t dy = Y - cy;
@@ -267,8 +277,6 @@ static void buildGeometry() {
         const int32_t X = 16 * x - 504;
         const int32_t dx = X - cx;
         const int32_t o = y * W + x;
-        tf[o] = 0;
-        tb[o] = 0;
         const int32_t q = R2 - dx * dx - dy * dy;
         if (q <= 0) continue;
         const int32_t h = isqrt(q);
@@ -285,12 +293,38 @@ static void buildGeometry() {
           const int32_t ci = 128 + (z * 128) / r;
           const int32_t rl = r >> 4;
           const int32_t g = ((((int32_t)PH[ci] * FA[rl > 511 ? 511 : rl]) >> 10) * hole) >> 8;
-          if (g < 1) continue;
-          (f ? tb : tf)[o] = (uint16_t)((gcode(g) << 11) | tk);
+          if (g < 1 || n >= NEMAX) continue;
+          EN[n++] = ((uint32_t)tk << 21) | ((uint32_t)gcode(g) << 16) | ((uint32_t)(2 * s + f) << 13) | (uint32_t)o;
+          BS[tk]++;
         }
       }
     }
   }
+  // the counts become starts, and the entries are swapped into their delays in place
+  int32_t a = 0;
+  for (int32_t d = 0; d <= TKMAX; d++) {
+    const int32_t c = BS[d];
+    BS[d] = (uint16_t)a;
+    a += c;
+  }
+  BS[TKMAX + 1] = (uint16_t)a;
+  uint32_t* nx = TA;
+  for (int32_t d = 0; d <= TKMAX; d++) nx[d] = BS[d];
+  for (int32_t d = 0; d <= TKMAX; d++) {
+    const uint32_t end = BS[d + 1];
+    while (nx[d] < end) {
+      uint32_t e = EN[nx[d]];
+      int32_t t = (int32_t)(e >> 21);
+      while (t != d) {
+        const uint32_t u = EN[nx[t]];
+        EN[nx[t]++] = e;
+        e = u;
+        t = (int32_t)(e >> 21);
+      }
+      EN[nx[d]++] = e;
+    }
+  }
+  for (int32_t d = 0; d <= TKMAX; d++) nx[d] = 0;
 }
 
 // a flare's light at age a of length L, Q12: a straight rise over the first eighth, then falling as the cube of
@@ -414,45 +448,50 @@ void draw() {
     buildGeometry();
   }
   const int32_t hd = T & HM;
-  // the far face reads the other half of the veil's dust
   for (int sf = 0; sf < NSURF; sf++) {
-    OX[sf] = ox[sf >> 1] + ((sf & 1) ? 32 << 12 : 0);
-    OY[sf] = oy[sf >> 1] + ((sf & 1) ? 64 << 12 : 0);
+    const int32_t dx = ox[sf >> 1] + ((sf & 1) ? 32 << 12 : 0);
+    const int32_t dy = oy[sf >> 1] + ((sf & 1) ? 64 << 12 : 0);
+    const int32_t fx = (dx >> 4) & 255;
+    const int32_t fy = (dy >> 4) & 255;
+    IX[sf] = dx >> 12;
+    IY[sf] = dy >> 12;
+    W00[sf] = (256 - fx) * (256 - fy);
+    W01[sf] = fx * (256 - fy);
+    W10[sf] = (256 - fx) * fy;
+    W11[sf] = fx * fy;
+  }
+  // only the delays that hold light are visited, each with the entries that sit at that delay
+  for (int32_t d = 0; d <= TKMAX; d++) {
+    const int32_t hi = (hd - d) & HM;
+    const uint32_t l = HS[hi];
+    if (!l) continue;
+    const uint32_t w = HW[hi];
+    const uint32_t end = BS[d + 1];
+    for (uint32_t i = BS[d]; i < end; i++) {
+      const uint32_t e = EN[i];
+      const int32_t o = (int32_t)(e & 8191);
+      const int32_t sf = (int32_t)((e >> 13) & 7);
+      const int32_t ix = ((o & 63) + IX[sf]) & (MW - 1);
+      const int32_t ix1 = (ix + 1) & (MW - 1);
+      const int32_t iy = ((o >> 6) + IY[sf]) & (MH - 1);
+      const uint8_t* m0 = MP + (sf >> 1) * MW * MH + iy * MW;
+      const uint8_t* m1 = MP + (sf >> 1) * MW * MH + ((iy + 1) & (MH - 1)) * MW;
+      const uint32_t dn = (uint32_t)((m0[ix] * W00[sf] + m0[ix1] * W01[sf] + m1[ix] * W10[sf] + m1[ix1] * W11[sf]) >> 16);
+      const uint32_t ev = (l * (uint32_t)GD[(e >> 16) & 31] * dn) >> 14;
+      LA[o] += ev;
+      TA[o] += ev * w;
+    }
   }
   // the star: a dim red ember at rest, white in a flare
   const int32_t sl = 90 + HS[hd];
   const int32_t sw = HS[hd] ? HW[hd] : 0;
   for (int32_t y = 0; y < H; y++) {
-    for (int sf = 0; sf < NSURF; sf++) {
-      const int32_t my = (y << 12) + OY[sf];
-      const int32_t iy = (my >> 12) & (MH - 1);
-      const int32_t mb = (sf >> 1) * MW * MH;
-      R0[sf] = mb + iy * MW;
-      R1[sf] = mb + ((iy + 1) & (MH - 1)) * MW;
-      FY[sf] = (my >> 4) & 255;
-    }
     for (int32_t x = 0; x < W; x++) {
       const int32_t o = y * W + x;
-      uint32_t ls = 0;
-      uint32_t ts = 0;
-      for (int sf = 0; sf < NSURF; sf++) {
-        const uint32_t v = TB[sf * NPIX + o];
-        if (!v) continue;
-        const int32_t hi = (hd - (int32_t)(v & 2047)) & HM;
-        const uint32_t l = HS[hi];
-        if (!l) continue;
-        const int32_t mx = (x << 12) + OX[sf];
-        const int32_t ix = (mx >> 12) & (MW - 1);
-        const int32_t ix1 = (ix + 1) & (MW - 1);
-        const int32_t fx = (mx >> 4) & 255;
-        const int32_t fy = FY[sf];
-        const int32_t top = MP[R0[sf] + ix] * (256 - fx) + MP[R0[sf] + ix1] * fx;
-        const int32_t bot = MP[R1[sf] + ix] * (256 - fx) + MP[R1[sf] + ix1] * fx;
-        const uint32_t dn = (uint32_t)((top * (256 - fy) + bot * fy) >> 16);
-        const uint32_t e = (l * (uint32_t)GD[v >> 11] * dn) >> 14;
-        ls += e;
-        ts += e * HW[hi];
-      }
+      uint32_t ls = LA[o];
+      uint32_t ts = TA[o];
+      LA[o] = 0;
+      TA[o] = 0;
       if (y >= 62 && y <= 65 && x >= 30 && x <= 33) {
         const uint32_t e = (uint32_t)((sl * SK[(y - 62) * 4 + x - 30]) >> 6);
         ls += e;

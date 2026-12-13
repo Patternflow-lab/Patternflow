@@ -164,8 +164,14 @@ function newState() {
   };
 }
 
-const TB = new Uint16Array(NSURF * NPIX); // each face's delay and gain at each LED, 0 where it has no dust
+// every face's dust at every LED, one entry each, sorted by delay: the delay in the top 11 bits, then the gain code
+// in 5, the face in 3 and the LED in 13; the widest knobs make 26,400 of them
+const NEMAX = 32768;
+const EN = new Uint32Array(NEMAX);
+const BS = new Int32Array(TKMAX + 2); // where each delay's entries start
 const MP = new Uint8Array(NS * MW * MH); // the veils' dust
+const LA = new Uint32Array(NPIX); // the frame's light at each LED, summed over the faces
+const TA = new Uint32Array(NPIX); // and its warmth
 
 function readKnobs(st, kv) {
   st.k1 = Math.max(0, Math.min(4096, Math.floor(kv[0] * 4096)));
@@ -176,7 +182,7 @@ function readKnobs(st, kv) {
 
 // the dust of each veil, laid as strands of grains that curl as they go, each grain a 3 x 3 binomial on a tiled map
 function buildDust(st) {
-  const acc = TB; // the faces are not built yet, so their first map's worth holds the sums
+  const acc = LA; // nothing is drawn yet, so the frame's light holds the sums
   for (let s = 0; s < NS; s++) {
     acc.fill(0, 0, MW * MH);
     for (let j = 0; j < NSTR; j++) {
@@ -213,6 +219,8 @@ function buildDust(st) {
 // each face's delay and gain at every LED for the knobs now: a veil is a sphere through a point VD in front of the
 // star, of radius VD over the Shell knob's curl, leaning by VT and Tilt toward VA
 function buildGeometry(st) {
+  let n = 0;
+  BS.fill(0);
   const m = 164 + ((st.k1 * 3932) >> 12); // 0.04 to 1, Q12
   for (let s = 0; s < NS; s++) {
     const d16 = VD[s] * 16;
@@ -225,8 +233,6 @@ function buildGeometry(st) {
     const cy = (l * SIN[VA[s]]) >> 14;
     const cz = d16 - isqrt(R * R - l * l);
     const R2 = R * R;
-    const bf = 2 * s * NPIX;
-    const bb = bf + NPIX;
     for (let y = 0; y < H; y++) {
       const Y = 1016 - 16 * y;
       const dy = Y - cy;
@@ -234,8 +240,6 @@ function buildGeometry(st) {
         const X = 16 * x - 504;
         const dx = X - cx;
         const o = y * W + x;
-        TB[bf + o] = 0;
-        TB[bb + o] = 0;
         const q = R2 - dx * dx - dy * dy;
         if (q <= 0) continue;
         const h = isqrt(q);
@@ -252,12 +256,38 @@ function buildGeometry(st) {
           const ci = 128 + Math.trunc((z * 128) / r);
           const rl = r >> 4;
           const g = (((PH[ci] * FA[rl > 511 ? 511 : rl]) >> 10) * hole) >> 8;
-          if (g < 1) continue;
-          TB[(f ? bb : bf) + o] = (gcode(g) << 11) | tk;
+          if (g < 1 || n >= NEMAX) continue;
+          EN[n++] = (tk << 21) | (gcode(g) << 16) | ((2 * s + f) << 13) | o;
+          BS[tk]++;
         }
       }
     }
   }
+  // the counts become starts, and the entries are swapped into their delays in place
+  let a = 0;
+  for (let d = 0; d <= TKMAX; d++) {
+    const c = BS[d];
+    BS[d] = a;
+    a += c;
+  }
+  BS[TKMAX + 1] = a;
+  const nx = TA;
+  for (let d = 0; d <= TKMAX; d++) nx[d] = BS[d];
+  for (let d = 0; d <= TKMAX; d++) {
+    const end = BS[d + 1];
+    while (nx[d] < end) {
+      let e = EN[nx[d]];
+      let t = e >>> 21;
+      while (t !== d) {
+        const u = EN[nx[t]];
+        EN[nx[t]++] = e;
+        e = u;
+        t = e >>> 21;
+      }
+      EN[nx[d]++] = e;
+    }
+  }
+  nx.fill(0);
 }
 
 // the star's light this step: the flare under way and any flicker, with their warmth
@@ -366,11 +396,14 @@ export function update(dt, input, params) {
   }
 }
 
-const OX = new Int32Array(NSURF); // each face's dust offset this frame, 4096ths of an LED
-const OY = new Int32Array(NSURF);
-const R0 = new Int32Array(NSURF); // this row's two map rows and how far between them
-const R1 = new Int32Array(NSURF);
-const FY = new Int32Array(NSURF);
+// each face's place on its veil's dust this frame: the whole LEDs, and the four weights between map cells, which are
+// the same at every LED; the far face reads the other half of the veil's dust
+const IX = new Int32Array(NSURF);
+const IY = new Int32Array(NSURF);
+const W00 = new Int32Array(NSURF);
+const W01 = new Int32Array(NSURF);
+const W10 = new Int32Array(NSURF);
+const W11 = new Int32Array(NSURF);
 
 export function draw(display, params) {
   if (!params.st || !params.st.init) update(0, null, params);
@@ -383,45 +416,50 @@ export function draw(display, params) {
   const hd = st.T & HM;
   const HS = st.HS;
   const HW = st.HW;
-  // the far face reads the other half of the veil's dust
   for (let sf = 0; sf < NSURF; sf++) {
-    OX[sf] = st.ox[sf >> 1] + (sf & 1 ? 32 << 12 : 0);
-    OY[sf] = st.oy[sf >> 1] + (sf & 1 ? 64 << 12 : 0);
+    const dx = st.ox[sf >> 1] + (sf & 1 ? 32 << 12 : 0);
+    const dy = st.oy[sf >> 1] + (sf & 1 ? 64 << 12 : 0);
+    const fx = (dx >> 4) & 255;
+    const fy = (dy >> 4) & 255;
+    IX[sf] = dx >> 12;
+    IY[sf] = dy >> 12;
+    W00[sf] = (256 - fx) * (256 - fy);
+    W01[sf] = fx * (256 - fy);
+    W10[sf] = (256 - fx) * fy;
+    W11[sf] = fx * fy;
+  }
+  // only the delays that hold light are visited, each with the entries that sit at that delay
+  for (let d = 0; d <= TKMAX; d++) {
+    const hi = (hd - d) & HM;
+    const l = HS[hi];
+    if (!l) continue;
+    const w = HW[hi];
+    const end = BS[d + 1];
+    for (let i = BS[d]; i < end; i++) {
+      const e = EN[i];
+      const o = e & 8191;
+      const sf = (e >> 13) & 7;
+      const ix = ((o & 63) + IX[sf]) & (MW - 1);
+      const ix1 = (ix + 1) & (MW - 1);
+      const iy = ((o >> 6) + IY[sf]) & (MH - 1);
+      const r0 = (sf >> 1) * MW * MH + iy * MW;
+      const r1 = (sf >> 1) * MW * MH + ((iy + 1) & (MH - 1)) * MW;
+      const dn = (MP[r0 + ix] * W00[sf] + MP[r0 + ix1] * W01[sf] + MP[r1 + ix] * W10[sf] + MP[r1 + ix1] * W11[sf]) >> 16;
+      const ev = (l * GD[(e >> 16) & 31] * dn) >> 14;
+      LA[o] += ev;
+      TA[o] += ev * w;
+    }
   }
   // the star: a dim red ember at rest, white in a flare
   const sl = 90 + HS[hd];
   const sw = HS[hd] ? HW[hd] : 0;
   for (let y = 0; y < H; y++) {
-    for (let sf = 0; sf < NSURF; sf++) {
-      const my = (y << 12) + OY[sf];
-      const iy = (my >> 12) & (MH - 1);
-      const mb = (sf >> 1) * MW * MH;
-      R0[sf] = mb + iy * MW;
-      R1[sf] = mb + ((iy + 1) & (MH - 1)) * MW;
-      FY[sf] = (my >> 4) & 255;
-    }
     for (let x = 0; x < W; x++) {
       const o = y * W + x;
-      let ls = 0;
-      let ts = 0;
-      for (let sf = 0; sf < NSURF; sf++) {
-        const v = TB[sf * NPIX + o];
-        if (!v) continue;
-        const hi = (hd - (v & 2047)) & HM;
-        const l = HS[hi];
-        if (!l) continue;
-        const mx = (x << 12) + OX[sf];
-        const ix = (mx >> 12) & (MW - 1);
-        const ix1 = (ix + 1) & (MW - 1);
-        const fx = (mx >> 4) & 255;
-        const fy = FY[sf];
-        const top = MP[R0[sf] + ix] * (256 - fx) + MP[R0[sf] + ix1] * fx;
-        const bot = MP[R1[sf] + ix] * (256 - fx) + MP[R1[sf] + ix1] * fx;
-        const dn = (top * (256 - fy) + bot * fy) >> 16;
-        const e = (l * GD[v >> 11] * dn) >> 14;
-        ls += e;
-        ts += e * HW[hi];
-      }
+      let ls = LA[o];
+      let ts = TA[o];
+      LA[o] = 0;
+      TA[o] = 0;
       if (y >= 62 && y <= 65 && x >= 30 && x <= 33) {
         const e = (sl * SK[(y - 62) * 4 + x - 30]) >> 6;
         ls += e;
