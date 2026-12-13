@@ -61,7 +61,8 @@ constexpr int32_t VC2 = 49224;  // vc^2 in Q20 LEDs squared a step squared
 constexpr int32_t WOLD = 118;   // the old stars' warmth
 constexpr int32_t WGAS = 26;    // the gas's
 constexpr int32_t LOLD = 210;   // light an old star lays down
-constexpr int32_t LGAS = 70;    // and a cloud of gas, on the coarse grid
+constexpr int32_t LGAS = 56;    // and a parcel of gas in the disc, on the coarse grid
+constexpr int32_t LTAIL = 104;  // and one stripped out of it, lit by the new stars and the hot gas it mixes with
 
 // where the old stars' radii fall: the quantiles of r e^-r at 0, 1/32, ... 32/32 of 0.95, in 256ths of the scale
 static const int16_t QT[33] = {0,   68,  100, 127, 151, 174, 195, 217, 237, 258, 279, 300, 321, 342, 364, 386,  410,
@@ -653,7 +654,7 @@ void draw() {
     if (a == -2) continue;
     const int32_t X = (GX << 16) + PX[i];
     const int32_t Y = (GY << 16) + PY[i];
-    if (a < 0) glow(X, Y, LGAS, WGAS);
+    if (a < 0) glow(X, Y, OUT[i] > 0 ? LTAIL : LGAS, WGAS);
     else {
       const uint32_t l = (uint32_t)LY[a];
       dot(X, Y, l + (l >> 1), WY[a]);

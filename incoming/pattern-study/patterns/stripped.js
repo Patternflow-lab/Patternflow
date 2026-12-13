@@ -123,7 +123,8 @@ const PB = new Uint8Array(256);
 const WOLD = 118; // the old stars' warmth
 const WGAS = 26; // the gas's
 const LOLD = 210; // light an old star lays down
-const LGAS = 70; // and a cloud of gas, on the coarse grid
+const LGAS = 56; // and a parcel of gas in the disc, on the coarse grid
+const LTAIL = 104; // and one stripped out of it, lit by the new stars and the hot gas it mixes with
 const TONE = new Uint8Array(4096);
 for (let i = 0; i < 4096; i++) TONE[i] = i ? 22 + Math.floor((i * 226) / (i + 260)) : 0;
 
@@ -610,7 +611,7 @@ export function draw(display, params) {
     const Y = (GY << 16) + st.py[i];
     const a = st.age[i];
     if (a === -2) continue;
-    if (a < 0) glow(X, Y, LGAS, WGAS);
+    if (a < 0) glow(X, Y, st.out[i] > 0 ? LTAIL : LGAS, WGAS);
     else {
       const l = LY[a];
       dot(X, Y, l + (l >> 1), WY[a]);
