@@ -207,7 +207,7 @@ function newShape(st, i) {
   st.Q2[i] = rndInt(st, 65536) << 8;
   st.R1[i] = rndR(st, 7000, 20000);
   st.R2[i] = rndR(st, 6000, 17000);
-  st.RX[i] = rndR(st, 1150, 1700);
+  st.RX[i] = rndR(st, 1000, 1500);
   st.RY[i] = (st.RX[i] * rndR(st, 2900, 5000)) >> 12;
   const amp = [800, 650, 480, 380];
   for (let k = 0; k < 4; k++) {
@@ -234,6 +234,20 @@ function newShape(st, i) {
 }
 
 function moveOriginal(st) {
+  // the drawn shapes keep some room between them, so the first copyist sees four shapes and not one heap
+  for (let i = 0; i < NS; i++) {
+    if (st.PRES[i] === 0) continue;
+    for (let j = i + 1; j < NS; j++) {
+      if (st.PRES[j] === 0) continue;
+      const sum = ((st.RX[i] + st.RX[j]) * st.u) >> 6;
+      const dx = st.BX[j] - st.BX[i];
+      if (Math.abs(dx) < sum - (sum >> 2)) {
+        const push = dx >= 0 ? 6 : -6;
+        st.BX[i] = clamp(st.BX[i] - push, 600, 3496);
+        st.BX[j] = clamp(st.BX[j] + push, 600, 3496);
+      }
+    }
+  }
   for (let i = 0; i < NS; i++) {
     st.Q1[i] = (st.Q1[i] + st.R1[i]) & 0xffffff;
     st.Q2[i] = (st.Q2[i] + st.R2[i]) & 0xffffff;

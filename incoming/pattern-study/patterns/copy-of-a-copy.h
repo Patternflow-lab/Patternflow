@@ -181,7 +181,7 @@ static void newShape(int i) {
   Q2[i] = rndInt(65536) << 8;
   R1[i] = rndR(7000, 20000);
   R2[i] = rndR(6000, 17000);
-  RX[i] = rndR(1150, 1700);
+  RX[i] = rndR(1000, 1500);
   RY[i] = (RX[i] * rndR(2900, 5000)) >> 12;
   for (int k = 0; k < 4; k++) {
     A[i * 4 + k] = rndR(-AMP[k], AMP[k]);
@@ -207,6 +207,20 @@ static void newShape(int i) {
 }
 
 static void moveOriginal() {
+  // the drawn shapes keep some room between them, so the first copyist sees four shapes and not one heap
+  for (int i = 0; i < NS; i++) {
+    if (PRES[i] == 0) continue;
+    for (int j = i + 1; j < NS; j++) {
+      if (PRES[j] == 0) continue;
+      const int32_t sum = ((RX[i] + RX[j]) * uV) >> 6;
+      const int32_t dx = BX[j] - BX[i];
+      if (absI(dx) < sum - (sum >> 2)) {
+        const int32_t push = dx >= 0 ? 6 : -6;
+        BX[i] = clampI(BX[i] - push, 600, 3496);
+        BX[j] = clampI(BX[j] + push, 600, 3496);
+      }
+    }
+  }
   for (int i = 0; i < NS; i++) {
     Q1[i] = (Q1[i] + R1[i]) & 0xffffff;
     Q2[i] = (Q2[i] + R2[i]) & 0xffffff;
