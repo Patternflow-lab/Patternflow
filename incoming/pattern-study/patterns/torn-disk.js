@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Tilt=0..1, Spin=0..1, Misalign=0..1, Hold=0..1
 //
-// Knob 1: Tilt. Where you look from, from 80 degrees off the feeding plane, nearly edge on, so the outer rings are tall thin ellipses and their far sides arch over the shadow, to 25 degrees, nearly face on, so every ring opens and you look down the gyroscope.
+// Knob 1: Tilt. Where you look from, from 58 degrees off the feeding plane's axis, where every ring is an ellipse about half as wide as it is tall and you see them cross, to 88 degrees, edge on, where the rings close to lines through the hole and the far side of each is bent up over the shadow.
 // Knob 2: Spin. How fast the hole spins, from not at all to nearly as fast as it can: at 0 nothing drags the rings and the disk lies flat in its feeding plane, a calm set of ellipses round a round shadow; turned up the rings come in closer, tip apart faster and tear more often, and the shadow flattens on the side that comes toward you.
 // Knob 3: Misalign. How far the feeding plane is tipped from the hole's equator, from 35 to 80 degrees, which is how wide each ring's tipping swings: a little and the rings rock gently out of step; a lot and they turn right over, cross each other at steep angles and tear.
 // Knob 4: Hold. How stiffly the gas holds the rings together: at 0 every ring is on its own and they tear apart again and again; turned up they pull on each other, the inner ones settle into the hole's equator and the disk becomes one smooth warp that hardly tears.
@@ -73,7 +73,7 @@ for (let i = 0; i <= 4096; i++) SQ1M[i] = isqrt(16777216 - i * i) * 4;
 //   IG  1/sqrt(1 - 2/r), Q14: the bent ray's reach
 //   BT  the orbit's speed as a share of light's, 1/sqrt(r - 2), at most 0.7, Q14
 //   GS  sqrt(1 - 3/r), at least 1/4, Q14: the slowing of the clock on the orbit
-//   EM  the light it gives, as (6.5/r)^(5/4), 256 at 6.5 M
+//   EM  the light it gives, as (6.5/r)^(5/4), 640 at 6.5 M
 //   TK  its warmth, as (6.5/r)^(3/4), 150 at 6.5 M
 //   WO  how far round its orbit it goes a step, in 2^24ths of a turn: two and a half seconds round at 6.5 M
 //   PR  how far the spinning space turns its plane a step at full spin, in 2^20ths of a turn: once in 50 s at 6.5 M,
@@ -95,7 +95,7 @@ for (let i = 0; i < NTAB; i++) {
   const x16 = Math.floor((65536 * 1664) / r8); // 6.5/r in Q16
   const s1 = isqrt(x16 * 65536); // its square root, Q16
   const s2 = isqrt(s1 * 65536); // its fourth root, Q16
-  EM[i] = Math.min(1024, Math.floor((256 * Math.floor((x16 * s2) / 65536)) / 65536));
+  EM[i] = Math.min(2048, Math.floor((640 * Math.floor((x16 * s2) / 65536)) / 65536));
   TK[i] = Math.min(255, Math.floor((150 * Math.floor((s1 * s2) / 65536)) / 65536));
   WO[i] = Math.floor((223696 * Math.floor((x16 * s1) / 65536)) / 65536);
   const x3 = Math.floor((Math.floor((x16 * x16) / 65536) * x16) / 65536);
@@ -168,7 +168,7 @@ function newState() {
     fd: new Int32Array(NR), // steps since fresh gas filled the ring, up to FADE
     off: new Uint16Array(NPT), // each point's place round its ring, 2^16ths of a turn
     w: new Uint8Array(NPT), // and how bright it is
-    dr: new Int8Array(NPT), // and how far in or out of the ring it sits, 256ths of M
+    dr: new Int8Array(NPT), // and how far in or out of the ring it sits, 1024ths of the ring's radius
     flare: 0, // the light of falling gas, kept for the shadow's edge
     k1: 0,
     k2: 4096,
@@ -186,7 +186,7 @@ function readKnobs(st, kv) {
   st.k4 = Math.max(0, Math.min(4096, Math.floor(kv[3] * 4096)));
 }
 
-// fresh gas round ring k: four to seven knots on a faint even ring, and every point a little in or out
+// fresh gas round ring k: four to seven knots on an even ring, and every point up to a sixteenth of the radius in or out
 function knots(st, k) {
   const nk = 4 + (next(st) & 3);
   const c = [0, 0, 0, 0, 0, 0, 0];
@@ -200,11 +200,11 @@ function knots(st, k) {
     const v = next(st);
     const o = v & 65535;
     st.off[p] = o;
-    let x = 40 + ((v >>> 16) & 31);
+    let x = 90 + ((v >>> 16) & 31);
     for (let j = 0; j < nk; j++) {
       let e = (o - c[j]) & 65535;
       if (e > 32768) e = 65536 - e;
-      if (e < s[j]) x += 200 - Math.floor((e * 200) / s[j]);
+      if (e < s[j]) x += 150 - Math.floor((e * 150) / s[j]);
     }
     st.w[p] = Math.min(255, x);
     st.dr[p] = ((v >>> 21) & 127) - 64;
@@ -256,7 +256,7 @@ function step(st) {
       o += Math.floor((cp * (wrap(oi - om[k]) + wrap(oo - om[k]))) / 65536);
       d += Math.floor((cp * (di + dd - 2 * db[k])) / 65536);
       // the spinning space and the gas's stiffness together lay the ring into the hole's equator
-      const al = Math.min(16384, ((pr * hold) >> 12) * 6);
+      const al = Math.min(16384, ((pr * ((hold * hold) >> 12)) >> 12) * 6);
       d -= Math.floor(((b0 + d) * al) / 65536);
     }
     nom[k] = o & (TURN - 1);
@@ -374,7 +374,7 @@ export function draw(display, params) {
   const b0 = 101941 + ((131072 * st.k3) >> 12);
   // you look from Tilt's angle off the feeding plane's axis, tipped away from the hole's axis, so the hole's axis is
   // g off your line of sight; the screen's up is the line where the feeding plane meets the hole's equator
-  const ti = 233017 - ((160199 * st.k1) >> 12);
+  const ti = 168938 + ((87381 * st.k1) >> 12);
   const gi = ((ti + b0) >> 8) & 4095;
   const sg = SIN[gi];
   const cg = SIN[(gi + 1024) & 4095];
@@ -424,7 +424,7 @@ export function draw(display, params) {
       const ph = ((u + st.off[p]) & 65535) >> 4;
       const su = SIN[ph];
       const cu = SIN[(ph + 1024) & 4095];
-      const rp = r8 + st.dr[p];
+      const rp = r8 + ((r8 * st.dr[p]) >> 10);
       const xu = (cu * b1R + su * b2R) >> 14;
       const yu = (cu * b1U + su * b2U) >> 14;
       const co = (cu * b1O + su * b2O) >> 14; // the cosine between where it is and you
