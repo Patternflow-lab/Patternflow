@@ -30,8 +30,9 @@ const UEND = (NU - 1) << 8; // a grain's place along its shell, in 256ths of a r
 const TICK = 33333; // microseconds a step
 const VSTAR = 5; // the star's speed through the cloud, LEDs a second
 const VQ = 43; // and a step, in 256ths of an LED
-const DV = 40 << 8; // how many rows before the point where it touches the dust wave a small grain starts
-const DMAX = 56; // and how many rows after it the grain has drifted too far out to see
+const DV = 24 << 8; // how many rows before the point where it touches the dust wave a small grain starts
+const DMAX = 24; // and how many rows after it the grain has drifted too far out to see
+const DW2 = 24 * 24; // the square of DV and DMAX in rows, over which a small grain's light rises and falls
 const WARM = 450; // steps run before the first frame
 const FLOOR = 60; // taken off every LED's light, so the sky stays black
 const GB = 24; // one large grain's light, 256ths
@@ -311,27 +312,29 @@ const STAR = new Int32Array([
   0, 60, 110, 60, 0,
 ]);
 
-// where along a shell a grain first touches it, for a squared distance from the axis of k / 256 of the shell's last
-// row: built once from P by walking the rows
+// where along a shell a grain first touches it, for a distance from the axis of k / 256 of the shell's last row (the
+// wave), or a squared distance (the bow, where the grains come evenly over the area ahead): built once from P by
+// walking the rows. The wave's grains are spread evenly in distance instead, so more of them touch near its vertex,
+// where the panel shows it
 const JB = new Int32Array(257);
 const JV = new Int32Array(257);
-function joins(P, J) {
-  const pm = P[NU - 1] >> 2;
-  const top = pm * pm;
+const jm = (v, lin) => (lin ? v >> 2 : (v >> 2) * (v >> 2));
+function joins(P, J, lin) {
+  const top = jm(P[NU - 1], lin);
   let i = 0;
   for (let k = 0; k <= 256; k++) {
     const want = Math.floor((k * top) / 256);
-    while (i < NU - 2 && (P[i + 1] >> 2) * (P[i + 1] >> 2) < want) i++;
-    const a = (P[i] >> 2) * (P[i] >> 2);
-    const b = (P[i + 1] >> 2) * (P[i + 1] >> 2);
+    while (i < NU - 2 && jm(P[i + 1], lin) < want) i++;
+    const a = jm(P[i], lin);
+    const b = jm(P[i + 1], lin);
     let f = b > a ? Math.floor(((want - a) * 256) / (b - a)) : 0;
     if (f < 0) f = 0;
     if (f > 255) f = 255;
     J[k] = (i << 8) + f;
   }
 }
-joins(BP, JB);
-joins(VP, JV);
+joins(BP, JB, false);
+joins(VP, JV, true);
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296) >>> 0;
 
@@ -582,27 +585,29 @@ export function update(dt, input, params) {
   }
 }
 
-// light L of warmth t at (x, y) in 256ths of an LED: half shared between the four LEDs round it, the rest between
-// the four cells round it on the half grid, which the frame spreads over 4 by 4 LEDs
-function splat(st, x, y, L, t) {
+// light L of warmth t at (x, y) in 256ths of an LED: sh 256ths of it shared between the four LEDs round it, the rest
+// between the four cells round it on the half grid, which the frame spreads over 4 by 4 LEDs
+function splat(st, x, y, L, t, sh) {
   const fx = x & 255;
   const fy = y & 255;
   const o = (y >> 8) * W + (x >> 8);
   const LB = st.LB;
   const LT = st.LT;
-  const c = (L * 128) >> 8;
-  const l00 = (c * ((256 - fx) * (256 - fy))) >> 16;
-  const l10 = (c * (fx * (256 - fy))) >> 16;
-  const l01 = (c * ((256 - fx) * fy)) >> 16;
-  const l11 = (c * (fx * fy)) >> 16;
-  LB[o] += l00;
-  LT[o] += l00 * t;
-  LB[o + 1] += l10;
-  LT[o + 1] += l10 * t;
-  LB[o + W] += l01;
-  LT[o + W] += l01 * t;
-  LB[o + W + 1] += l11;
-  LT[o + W + 1] += l11 * t;
+  const c = (L * sh) >> 8;
+  if (c > 0) {
+    const l00 = (c * ((256 - fx) * (256 - fy))) >> 16;
+    const l10 = (c * (fx * (256 - fy))) >> 16;
+    const l01 = (c * ((256 - fx) * fy)) >> 16;
+    const l11 = (c * (fx * fy)) >> 16;
+    LB[o] += l00;
+    LT[o] += l00 * t;
+    LB[o + 1] += l10;
+    LT[o + 1] += l10 * t;
+    LB[o + W] += l01;
+    LT[o + W] += l01 * t;
+    LB[o + W + 1] += l11;
+    LT[o + W + 1] += l11 * t;
+  }
   const hx = (x - 128) >> 1;
   const hy = (y - 128) >> 1;
   if (hx < 0 || hy < 0 || hx >= (HW - 1) << 8 || hy >= (HH - 1) << 8) return;
@@ -696,7 +701,7 @@ export function draw(display, params) {
     if (k > 256) k = 256;
     let L = (((((((IL[q] * WT[st.gw[i]]) >> 6) * kB) >> 12) * GB) >> 8) * LIMB[k]) >> 8;
     if (L > 32767) L = 32767;
-    if (L > 0) splat(st, x, y, L, TT[q]);
+    if (L > 0) splat(st, x, y, L, TT[q], 128);
   }
   // the dust wave
   if (kV > 0) {
@@ -707,6 +712,10 @@ export function draw(display, params) {
       const ri = u >> 8;
       const f = u & 255;
       const dq = (g - st.gj[i]) >> 8;
+      // the paths of the small grains crowd where they touch the paraboloid, which is what shows as the dust wave:
+      // a grain is brightest there and fades toward both ends of the stretch the panel follows it over
+      const cw = 256 - Math.floor((dq * dq * 256) / DW2);
+      if (cw <= 0) continue;
       const off = (dq * dq * 683) >> 10;
       const a = lerp(VA, ri, f) + ((off * lerp(VNA, ri, f)) >> 14);
       const p = lerp(VP, ri, f) + ((off * lerp(VNP, ri, f)) >> 14);
@@ -726,9 +735,9 @@ export function draw(display, params) {
       const mu = ((lerp(VNA, ri, f) * sh) >> 14) - ((((lerp(VNP, ri, f) * gs) >> 14) * ch) >> 14);
       let k = (mu < 0 ? -mu : mu) >> 6;
       if (k > 256) k = 256;
-      let L = (((((((IL[q] * WT[st.gw[i]]) >> 6) * kV) >> 12) * GV) >> 8) * LIMB[k]) >> 8;
+      let L = (((((((((IL[q] * WT[st.gw[i]]) >> 6) * kV) >> 12) * GV) >> 8) * LIMB[k]) >> 8) * cw) >> 8;
       if (L > 32767) L = 32767;
-      if (L > 0) splat(st, x, y, L, TT[q]);
+      if (L > 0) splat(st, x, y, L, TT[q], 0);
     }
   }
   // the star

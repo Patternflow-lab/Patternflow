@@ -54,8 +54,9 @@ constexpr int32_t UEND = (NU - 1) << 8;    // a grain's place along its shell, i
 constexpr int32_t TICK = 33333;            // microseconds a step
 constexpr int32_t VSTAR = 5;               // the star's speed through the cloud, LEDs a second
 constexpr int32_t VQ = 43;                 // and a step, in 256ths of an LED
-constexpr int32_t DV = 40 << 8;            // how many rows before the point where it touches the dust wave a small grain starts
-constexpr int32_t DMAX = 56;               // and how many rows after it the grain has drifted too far out to see
+constexpr int32_t DV = 24 << 8;            // how many rows before the point where it touches the dust wave a small grain starts
+constexpr int32_t DMAX = 24;               // and how many rows after it the grain has drifted too far out to see
+constexpr int32_t DW2 = 24 * 24;           // the square of DV and DMAX in rows, over which a small grain's light rises and falls
 constexpr int32_t WARM = 450;              // steps run before the first frame
 constexpr int32_t FLOOR = 60;              // taken off every LED's light, so the sky stays black
 constexpr int32_t GB = 24;                 // one large grain's light, 256ths
@@ -372,17 +373,19 @@ static int32_t vnoise(int32_t x, int32_t y, int32_t z) {
   return b0 + (((b1 - b0) * fz) >> 8);
 }
 
-// where along a shell a grain first touches it, for a squared distance from the axis of k / 256 of the shell's last
-// row: built once from P by walking the rows
-static void joins(const int16_t* P, int32_t* J) {
-  const int32_t pm = P[NU - 1] >> 2;
-  const int32_t top = pm * pm;
+// where along a shell a grain first touches it, for a distance from the axis of k / 256 of the shell's last row (the
+// wave), or a squared distance (the bow, where the grains come evenly over the area ahead): built once from P by
+// walking the rows. The wave's grains are spread evenly in distance instead, so more of them touch near its vertex,
+// where the panel shows it
+static inline int32_t jm(int32_t v, bool lin) { return lin ? v >> 2 : (v >> 2) * (v >> 2); }
+static void joins(const int16_t* P, int32_t* J, bool lin) {
+  const int32_t top = jm(P[NU - 1], lin);
   int32_t i = 0;
   for (int32_t k = 0; k <= 256; k++) {
     const int32_t want = (k * top) / 256;
-    while (i < NU - 2 && (P[i + 1] >> 2) * (P[i + 1] >> 2) < want) i++;
-    const int32_t a = (P[i] >> 2) * (P[i] >> 2);
-    const int32_t b = (P[i + 1] >> 2) * (P[i + 1] >> 2);
+    while (i < NU - 2 && jm(P[i + 1], lin) < want) i++;
+    const int32_t a = jm(P[i], lin);
+    const int32_t b = jm(P[i + 1], lin);
     int32_t f = b > a ? ((want - a) * 256) / (b - a) : 0;
     if (f < 0) f = 0;
     if (f > 255) f = 255;
@@ -432,8 +435,8 @@ void setup() {
       }
     }
   }
-  joins(BP, JB);
-  joins(VP, JV);
+  joins(BP, JB, false);
+  joins(VP, JV, true);
   if (!gu) {
     gu = (int32_t*)PFMem::alloc(N * sizeof(int32_t));
     gj = (int32_t*)PFMem::alloc(NV * sizeof(int32_t));
@@ -611,25 +614,27 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
-// light L of warmth t at (x, y) in 256ths of an LED: half shared between the four LEDs round it, the rest between
-// the four cells round it on the half grid, which the frame spreads over 4 by 4 LEDs
-static inline void splat(int32_t x, int32_t y, int32_t L, int32_t t) {
+// light L of warmth t at (x, y) in 256ths of an LED: sh 256ths of it shared between the four LEDs round it, the rest
+// between the four cells round it on the half grid, which the frame spreads over 4 by 4 LEDs
+static inline void splat(int32_t x, int32_t y, int32_t L, int32_t t, int32_t sh) {
   const int32_t fx = x & 255;
   const int32_t fy = y & 255;
   const int32_t o = (y >> 8) * W + (x >> 8);
-  const int32_t c = (L * 128) >> 8;
-  const int32_t l00 = (c * ((256 - fx) * (256 - fy))) >> 16;
-  const int32_t l10 = (c * (fx * (256 - fy))) >> 16;
-  const int32_t l01 = (c * ((256 - fx) * fy)) >> 16;
-  const int32_t l11 = (c * (fx * fy)) >> 16;
-  LB[o] += l00;
-  LT[o] += l00 * t;
-  LB[o + 1] += l10;
-  LT[o + 1] += l10 * t;
-  LB[o + W] += l01;
-  LT[o + W] += l01 * t;
-  LB[o + W + 1] += l11;
-  LT[o + W + 1] += l11 * t;
+  const int32_t c = (L * sh) >> 8;
+  if (c > 0) {
+    const int32_t l00 = (c * ((256 - fx) * (256 - fy))) >> 16;
+    const int32_t l10 = (c * (fx * (256 - fy))) >> 16;
+    const int32_t l01 = (c * ((256 - fx) * fy)) >> 16;
+    const int32_t l11 = (c * (fx * fy)) >> 16;
+    LB[o] += l00;
+    LT[o] += l00 * t;
+    LB[o + 1] += l10;
+    LT[o + 1] += l10 * t;
+    LB[o + W] += l01;
+    LT[o + W] += l01 * t;
+    LB[o + W + 1] += l11;
+    LT[o + W + 1] += l11 * t;
+  }
   const int32_t hx = (x - 128) >> 1;
   const int32_t hy = (y - 128) >> 1;
   if (hx < 0 || hy < 0 || hx >= (HW - 1) << 8 || hy >= (HH - 1) << 8) return;
@@ -726,7 +731,7 @@ void draw() {
     if (k > 256) k = 256;
     int32_t L = (((((((IL[q] * WT[gw[i]]) >> 6) * kB) >> 12) * GB) >> 8) * LIMB[k]) >> 8;
     if (L > 32767) L = 32767;
-    if (L > 0) splat(x, y, L, TT[q]);
+    if (L > 0) splat(x, y, L, TT[q], 128);
   }
   // the dust wave
   if (kV > 0) {
@@ -737,6 +742,10 @@ void draw() {
       const int32_t ri = u >> 8;
       const int32_t f = u & 255;
       const int32_t dq = (g - gj[i - NB]) >> 8;
+      // the paths of the small grains crowd where they touch the paraboloid, which is what shows as the dust wave:
+      // a grain is brightest there and fades toward both ends of the stretch the panel follows it over
+      const int32_t cw = 256 - (dq * dq * 256) / DW2;
+      if (cw <= 0) continue;
       const int32_t off = (dq * dq * 683) >> 10;
       const int32_t a = lerp16(VA, ri, f) + ((off * lerp16(VNA, ri, f)) >> 14);
       const int32_t p = lerp16(VP, ri, f) + ((off * lerp16(VNP, ri, f)) >> 14);
@@ -756,9 +765,9 @@ void draw() {
       const int32_t mu = ((lerp16(VNA, ri, f) * sh) >> 14) - ((((lerp16(VNP, ri, f) * gss) >> 14) * ch) >> 14);
       int32_t k = (mu < 0 ? -mu : mu) >> 6;
       if (k > 256) k = 256;
-      int32_t L = (((((((IL[q] * WT[gw[i]]) >> 6) * kV) >> 12) * GV) >> 8) * LIMB[k]) >> 8;
+      int32_t L = (((((((((IL[q] * WT[gw[i]]) >> 6) * kV) >> 12) * GV) >> 8) * LIMB[k]) >> 8) * cw) >> 8;
       if (L > 32767) L = 32767;
-      if (L > 0) splat(x, y, L, TT[q]);
+      if (L > 0) splat(x, y, L, TT[q], 0);
     }
   }
   // the star
