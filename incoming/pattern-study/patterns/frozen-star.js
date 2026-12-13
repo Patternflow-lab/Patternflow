@@ -123,16 +123,18 @@ const RB = new Uint8Array(256);
   }
 }
 
-// a grain is a box two LEDs wide: its share of each of the nine LEDs round it, for its place in quarters of an LED
-const KW = new Int32Array(16 * 9);
-for (let fy = 0; fy < 4; fy++) {
-  for (let fx = 0; fx < 4; fx++) {
-    // the box runs from f - 1 to f + 1 about the LED it lands on, in quarters; LEDs cover [k, k + 4)
+// a grain is a box two LEDs wide centred on it: its share of each of the nine LEDs round it, for its place in
+// eighths of an LED, 144 in all
+const KW = new Int32Array(64 * 9);
+for (let fy = 0; fy < 8; fy++) {
+  for (let fx = 0; fx < 8; fx++) {
+    // the nine LEDs start one LED before the one the grain is on and cover [8 i, 8 i + 8) eighths; the box covers
+    // [f, f + 16)
     for (let j = 0; j < 3; j++) {
       for (let i = 0; i < 3; i++) {
-        const ox = Math.max(0, Math.min(fx + 4 + 2, i * 4 + 4) - Math.max(fx - 2 + 2, i * 4));
-        const oy = Math.max(0, Math.min(fy + 4 + 2, j * 4 + 4) - Math.max(fy - 2 + 2, j * 4));
-        KW[(fy * 4 + fx) * 9 + j * 3 + i] = ox * oy * 4;
+        const ox = Math.max(0, Math.min(fx + 16, i * 8 + 8) - Math.max(fx, i * 8));
+        const oy = Math.max(0, Math.min(fy + 16, j * 8 + 8) - Math.max(fy, j * 8));
+        KW[(fy * 8 + fx) * 9 + j * 3 + i] = (ox * oy * 9) >> 4;
       }
     }
   }
@@ -311,7 +313,7 @@ function spawnClump(st, dir, sense, big) {
     if (i < 0) break;
     m++;
     st.gs[i] = s0 + rndInt(st, 2000) - 1000;
-    st.gp[i] = (dir + gauss(st) * 2600) >>> 0;
+    st.gp[i] = (dir + (rndInt(st, 4096) + rndInt(st, 4096) - 4096) * 3700) >>> 0;
     st.gd[i] = k * gap + rndInt(st, gap);
     // one grain in four takes the next share, so the stream frays as it winds
     st.gt[i] = (next(st) & 3) === 0 && j < NF - 1 ? tb + 1 : tb;
@@ -469,7 +471,7 @@ export function draw(display, params) {
     if (l <= 0) continue;
     const c0 = st.ct[o];
     const c = c0 + Math.floor(((st.ct[o + 1] - c0) * f) / 8192);
-    const kb = (((Y >> 6) & 3) * 4 + ((X >> 6) & 3)) * 9;
+    const kb = (((Y >> 5) & 7) * 8 + ((X >> 5) & 7)) * 9;
     for (let jy = 0; jy < 3; jy++) {
       const y = cy + jy;
       if (y < 0 || y >= H) continue;

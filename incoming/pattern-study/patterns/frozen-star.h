@@ -75,7 +75,7 @@ static int32_t D20[NS];
 static int32_t FR[NF];
 static uint8_t TONE[4096];
 static uint8_t RR[256], RG[256], RB[256];
-static int32_t KW[16 * 9];
+static int32_t KW[64 * 9];
 static int32_t built[NT];
 
 // grains: log2(r - r+) in Q16, angle in 2^32 of a turn, table, light (-1 when gone), steps before it is let go
@@ -204,14 +204,15 @@ void setup() {
       }
     }
   }
-  // a grain is a box two LEDs wide: its share of each of the nine LEDs round it, for its place in quarters of an LED
-  for (int fy = 0; fy < 4; fy++)
-    for (int fx = 0; fx < 4; fx++)
+  // a grain is a box two LEDs wide centred on it: its share of each of the nine LEDs round it, for its place in
+  // eighths of an LED
+  for (int fy = 0; fy < 8; fy++)
+    for (int fx = 0; fx < 8; fx++)
       for (int j = 0; j < 3; j++)
         for (int i = 0; i < 3; i++) {
-          const int32_t ox = imax(0, imin(fx + 4 + 2, i * 4 + 4) - imax(fx - 2 + 2, i * 4));
-          const int32_t oy = imax(0, imin(fy + 4 + 2, j * 4 + 4) - imax(fy - 2 + 2, j * 4));
-          KW[(fy * 4 + fx) * 9 + j * 3 + i] = ox * oy * 4;
+          const int32_t ox = imax(0, imin(fx + 16, i * 8 + 8) - imax(fx, i * 8));
+          const int32_t oy = imax(0, imin(fy + 16, j * 8 + 8) - imax(fy, j * 8));
+          KW[(fy * 8 + fx) * 9 + j * 3 + i] = (ox * oy * 9) >> 4;
         }
   if (!gs) {
     gs = (int32_t*)PFMem::alloc(NP * sizeof(int32_t));
@@ -374,7 +375,11 @@ static int32_t spawnClump(uint32_t dir, int32_t sense, bool big) {
     if (i < 0) break;
     m++;
     gs[i] = s0 + rndInt(2000) - 1000;
-    gp[i] = dir + (uint32_t)(gauss() * 2600);
+    {
+      const int32_t ta = rndInt(4096);
+      const int32_t tb2 = rndInt(4096);
+      gp[i] = dir + (uint32_t)((ta + tb2 - 4096) * 3700);
+    }
     gd[i] = (uint16_t)(k * gap + rndInt(gap));
     gt[i] = (uint8_t)(((nextR() & 3) == 0 && j < NF - 1) ? tb + 1 : tb);
     const int32_t taper = imin(imin(k + 1, n - k), 24);
@@ -526,7 +531,7 @@ void draw() {
     if (l <= 0) continue;
     const int32_t c0 = tct[o];
     const int32_t c = c0 + (((tct[o + 1] - c0) * f) >> 13);
-    const int kb = (((Y >> 6) & 3) * 4 + ((X >> 6) & 3)) * 9;
+    const int kb = (((Y >> 5) & 7) * 8 + ((X >> 5) & 7)) * 9;
     if (cx >= 0 && cy >= 0 && cx + 2 < W && cy + 2 < H) {
       // inside the panel: no edge to check
       const int32_t* kw = KW + kb;
