@@ -206,7 +206,8 @@ function couple(st, i) {
 
 // the light a lamp throws, 4096 at its foot and gone at the reach: (1 - d^2 / r^2)^2, which is what the sensors read
 function setReach(st) {
-  const rq = 64 + ((st.k1 + 4096) * 192 >> 12); // 4..28 LEDs in sixteenths
+  // 7..16..28 LEDs in sixteenths: even the shortest reach still meets the nearest neighbour, nine LEDs off
+  const rq = st.k1 < 0 ? 256 + ((st.k1 * 144) >> 12) : 256 + ((st.k1 * 192) >> 12);
   if (rq === st.rq) return;
   st.rq = rq;
   const R2 = (rq * rq) >> 8;
