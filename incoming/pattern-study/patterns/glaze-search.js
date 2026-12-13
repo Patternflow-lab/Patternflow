@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Glaze Search
 // Family:  glazesearch
-// Idea:    A hidden picture of drifting colour is painted again and again out of a fixed number of translucent shapes: each new shape is the best of a few random throws at shrinking the difference between the painting and the picture, it is laid over the others in whichever of the picture's eight inks, at whatever strength, shrinks it most, and the oldest shape is lifted away, so the painting is always a handful of glazes chasing a picture nobody sees.
+// Idea:    A hidden picture of drifting colour is painted again and again out of a fixed number of translucent shapes: each new shape is the best of a few random throws aimed where the painting is furthest from the picture, laid over the others in whichever of the picture's eight inks, at whatever strength, brings the two nearest, and the oldest shape is lifted away, so the painting is always a handful of glazes chasing a picture nobody sees.
 // Author:  patternflow-lab
 // Date:    2026-12-13
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -12,9 +12,9 @@
 // @knobs Shape=-1..2, Budget=0..4, Glaze=-1..1, Tries=-1..1
 //
 // Knob 1: Shape. What the painting is cut from: at -1 upright rectangles, at 0 ellipses, at 1 triangles, at 2 thin strokes at any angle. Between two stops each throw takes one or the other, in proportion.
-// Knob 2: Budget. How many shapes the painting may hold at once: 3 at 0, 24 at 2, 90 at 4. With few, the picture is a few broad glazes; with many, small shapes pick out its edges.
+// Knob 2: Budget. How many shapes the painting may hold at once: 3 at 0, 24 at 2, 90 at 4. With few, the picture is a few broad glazes that stay about 3 s each; with many, small shapes pick out its edges.
 // Knob 3: Glaze. How much each shape covers what is under it, from a thin glaze at -1 that takes many layers to build a colour to opaque cut paper at 1.
-// Knob 4: Tries. How many random throws a shape is chosen from: 1 at -1, 8 at 0, 36 at 1. With one, every shape lands where it falls and only its colour is chosen; with many, each lands where it helps most, and a shape comes less often.
+// Knob 4: Tries. How many random throws a shape is chosen from: 1 at -1, 8 at 0, 36 at 1. Each throw is aimed at the worst of four LEDs looked at. With one, a shape keeps whatever size and slant it was thrown with and only its colour is chosen; with many, the best of them is laid, and a shape comes less often.
 
 const W = 64;
 const H = 128;
@@ -23,6 +23,7 @@ const KMAX = 90; // shapes the painting can hold
 const NB = 5; // blobs of colour in the hidden picture
 const TICK = 33333; // microseconds a step
 const EVAL = 6; // throws weighed in a step
+const AIM = 4; // LEDs looked at to aim a throw
 const WARM = 240; // steps run before the first frame: 8 s
 const NONE = 255; // a row a shape does not reach
 
@@ -331,8 +332,22 @@ function throwShape(st) {
   const s0 = p >> 12;
   let kind = s0 >= 3 ? 3 : s0;
   if (s0 < 3 && rndInt(st, 4096) < (p & 4095)) kind = s0 + 1;
-  const cx = rndInt(st, 1024);
-  const cy = rndInt(st, 2048);
+  // it is thrown at the worst of a few LEDs picked at random: where the painting is furthest from the picture
+  const { T, C } = st;
+  let cx = 0;
+  let cy = 0;
+  let worst = -1;
+  for (let s = 0; s < AIM; s++) {
+    const x = rndInt(st, W);
+    const y = rndInt(st, H);
+    const q = (y * W + x) * 3;
+    const e = Math.abs(C[q] - T[q]) + Math.abs(C[q + 1] - T[q + 1]) + Math.abs(C[q + 2] - T[q + 2]);
+    if (e > worst) {
+      worst = e;
+      cx = x * 16 + 8;
+      cy = y * 16 + 8;
+    }
+  }
   // sizes run from 3 LEDs to 43 at the opening budget, most of them small
   const sz = 48 + ((rndInt(st, 256) * rndInt(st, 256) * lerp9(REACH, st.k2)) >> 16);
   const { VX, VY } = st;

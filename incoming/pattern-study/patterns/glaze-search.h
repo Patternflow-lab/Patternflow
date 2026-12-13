@@ -44,6 +44,7 @@ constexpr int KMAX = 90;         // shapes the painting can hold
 constexpr int NB = 5;            // blobs of colour in the hidden picture
 constexpr int32_t TICK = 33333;  // microseconds a step
 constexpr int EVAL = 6;          // throws weighed in a step
+constexpr int AIM = 4;           // LEDs looked at to aim a throw
 constexpr int WARM = 240;        // steps run before the first frame: 8 s
 constexpr uint8_t NONE = 255;    // a row a shape does not reach
 
@@ -329,8 +330,24 @@ static bool throwShape() {
   const int32_t s0 = p >> 12;
   int32_t kind = s0 >= 3 ? 3 : s0;
   if (s0 < 3 && rndInt(4096) < (p & 4095)) kind = s0 + 1;
-  const int32_t cx = rndInt(1024);
-  const int32_t cy = rndInt(2048);
+  // it is thrown at the worst of a few LEDs picked at random: where the painting is furthest from the picture
+  int32_t cx = 0;
+  int32_t cy = 0;
+  int32_t worst = -1;
+  for (int s = 0; s < AIM; s++) {
+    const int32_t x = rndInt(W);
+    const int32_t y = rndInt(H);
+    const int q = (y * W + x) * 3;
+    const int32_t d0 = (int32_t)C[q] - T[q];
+    const int32_t d1 = (int32_t)C[q + 1] - T[q + 1];
+    const int32_t d2 = (int32_t)C[q + 2] - T[q + 2];
+    const int32_t e = (d0 < 0 ? -d0 : d0) + (d1 < 0 ? -d1 : d1) + (d2 < 0 ? -d2 : d2);
+    if (e > worst) {
+      worst = e;
+      cx = x * 16 + 8;
+      cy = y * 16 + 8;
+    }
+  }
   // sizes run from 3 LEDs to 43 at the opening budget, most of them small
   const int32_t u1 = rndInt(256);
   const int32_t u2 = rndInt(256);
