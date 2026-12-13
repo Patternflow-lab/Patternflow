@@ -21,7 +21,7 @@ const H = 128;
 const NPIX = W * H;
 const HW = W >> 1;
 const HH = H >> 1;
-const N = 2400; // stars
+const N = 2100; // stars
 const TICK = 33333; // microseconds a step
 const PH = 1048576; // a phase turn
 const CX8 = 32 << 8; // the galaxy's centre on the panel, in 256ths of an LED
@@ -33,7 +33,7 @@ const TAU0 = 2000; // steps since the first collision at the first frame: the ri
 const WSTEP = 4; // the warm-up runs the stars' ages in strides of four steps
 const AGEMAX = 2047; // a burst's light is gone after this many steps
 const CTH = 1434; // a star whose neighbours are squeezed to 0.35 of their spacing or tighter is in the crest
-const OW = 22; // one old star's light
+const OW = 25; // one old star's light
 
 // sine in Q14, 4096 steps a turn, from a Taylor series in Q24 integers, so the twin builds the same table
 const SIN = new Int32Array(4096);
@@ -356,6 +356,45 @@ function splat(L, w, h, x, y, v) {
   }
 }
 
+// the same on both half grids at once: v to the gold light, w to the hot
+function splat2(st, x, y, v, w) {
+  const u = x - 128;
+  const t = y - 128;
+  const ix = u >> 8;
+  const iy = t >> 8;
+  if (ix < -1 || ix >= HW || iy < -1 || iy >= HH) return;
+  const fx = u & 255;
+  const fy = t & 255;
+  const L = st.hl;
+  const G = st.hh;
+  const a = (v * (256 - fy)) >> 8;
+  const c = (v * fy) >> 8;
+  const e = (w * (256 - fy)) >> 8;
+  const f = (w * fy) >> 8;
+  if (iy >= 0) {
+    const o = iy * HW + ix;
+    if (ix >= 0) {
+      L[o] = Math.min(65535, L[o] + ((a * (256 - fx)) >> 8));
+      G[o] = Math.min(65535, G[o] + ((e * (256 - fx)) >> 8));
+    }
+    if (ix + 1 < HW) {
+      L[o + 1] = Math.min(65535, L[o + 1] + ((a * fx) >> 8));
+      G[o + 1] = Math.min(65535, G[o + 1] + ((e * fx) >> 8));
+    }
+  }
+  if (iy + 1 < HH) {
+    const o = (iy + 1) * HW + ix;
+    if (ix >= 0) {
+      L[o] = Math.min(65535, L[o] + ((c * (256 - fx)) >> 8));
+      G[o] = Math.min(65535, G[o] + ((f * (256 - fx)) >> 8));
+    }
+    if (ix + 1 < HW) {
+      L[o + 1] = Math.min(65535, L[o + 1] + ((c * fx) >> 8));
+      G[o + 1] = Math.min(65535, G[o + 1] + ((f * fx) >> 8));
+    }
+  }
+}
+
 // a new visitor has come through: every star keeps the place it has now as its new circle, its gas returns, and the
 // kick starts a new swing
 function collide(st) {
@@ -376,7 +415,8 @@ function collide(st) {
   plan(st);
 }
 
-// the bursts: a star still holding gas whose neighbours are squeezed bursts at a rate set by Gas
+// the bursts, in strides while the first visitor's swing is run up: a star still holding gas whose neighbours are
+// squeezed bursts at a rate set by Gas
 function burn(st, stride) {
   const am = amp(st);
   const e12 = lop(st);
@@ -402,7 +442,6 @@ function step(st) {
   st.wob[1] = (st.wob[1] + 88) & (PH - 1);
   st.wob[2] = (st.wob[2] + 150) & (PH - 1);
   if (st.tau >= st.nxt) collide(st);
-  burn(st, 1);
   // a supernova now and then in a young cluster
   if (st.sn >= 0) {
     st.snt++;
@@ -415,41 +454,61 @@ function step(st) {
       st.snt = 0;
     }
   }
-  paint(st);
+  paint(st, true);
 }
 
 // the step's light: every star's old light on the half grid, and each burst's cool light and half its hot light
-// there, a quarter of it a cell since a cell spreads over four LEDs, and the other half of its hot light at full size
-function paint(st) {
+// there, a quarter of it a cell since a cell spreads over four LEDs, and the other half of its hot light at full size.
+// With b the step's bursts come first, from the same places
+function paint(st, b) {
   view(st);
   const am = amp(st);
   const e12 = lop(st);
-  const yk = 1229 + ((st.k4 + 4096) >> 1) + ((st.k4 + 4096) >> 2); // the bursts' brightness, Q12
+  const yk = 1404 + (((st.k4 + 4096) * 7) >> 3); // the bursts' brightness, Q12
+  const pb = b ? ((((st.k4 + 4096) * 3) >> 5) * st.gr) >> 12 : 0;
   const hl = st.hl;
-  const hh = st.hh;
   const yh = st.yh;
   hl.fill(0);
-  hh.fill(0);
+  st.hh.fill(0);
   yh.fill(0);
   for (let i = 0; i < N; i++) {
-    const R = where(st, i, am, e12, false);
+    let g = st.age[i];
+    let sq = false;
+    if (b) {
+      if (g < 65535) g++;
+      sq = st.gas[i] !== 0;
+    }
+    const R = where(st, i, am, e12, sq);
+    if (sq && P[1] < CTH && (next(st) & 65535) < pb) {
+      g = 0;
+      st.gas[i] = 0;
+      st.gr = Math.max(0, st.gr - 3);
+    }
+    st.age[i] = g;
+    // project() with no lift
     const p = P[0];
-    project((R * cosP(p)) >> 14, (R * sinP(p)) >> 14, 0);
-    const x = S[0];
-    const y = S[1];
-    splat(hl, HW, HH, x >> 1, y >> 1, OW);
-    const g = st.age[i];
+    const xd = (R * cosP(p)) >> 14;
+    const yd = (R * sinP(p)) >> 14;
+    const X1 = (xd * V[0]) >> 14;
+    const x = CX8 + ((X1 * V[2] - yd * V[3]) >> 14);
+    const y = CY8 - ((X1 * V[3] + yd * V[2]) >> 14);
     if (g < AGEMAX) {
       const j = g >> 3;
       const f = 3072 + (SIN[((st.fp[i] << 4) + st.T * (23 + (st.fp[i] & 15))) & 4095] >> 4);
       let v = (((AYL[j] * f) >> 12) * yk) >> 12;
       if (i === st.sn) v += SNL[st.snt];
       const hot = (v * AYH[j]) >> 12;
-      splat(yh, W, H, x, y, hot >> 1);
-      splat(hh, HW, HH, x >> 1, y >> 1, hot >> 3);
-      splat(hl, HW, HH, x >> 1, y >> 1, (v - hot) >> 2);
+      if (hot >= 2) {
+        splat(yh, W, H, x, y, hot >> 1);
+        splat2(st, x >> 1, y >> 1, OW + ((v - hot) >> 2), hot >> 3);
+      } else splat(hl, HW, HH, x >> 1, y >> 1, OW + ((v - hot) >> 2)); // after 22 s a burst has no hot light left
+    } else if (x >= 0 && x < W << 8 && y >= 0 && y < H << 8) {
+      // an old star alone is far below what an LED shows, so its light goes to the one cell it is in
+      const o = (y >> 9) * HW + (x >> 9);
+      hl[o] = Math.min(65535, hl[o] + OW);
     }
   }
+  if (b) st.gr = Math.min(4096, st.gr + 1);
 }
 
 export function update(dt, input, params) {
@@ -468,7 +527,7 @@ export function update(dt, input, params) {
       st.tau += WSTEP;
       burn(st, WSTEP);
     }
-    paint(st);
+    paint(st, false);
   }
   st.tacc += us;
   while (st.tacc >= TICK) {
@@ -477,8 +536,7 @@ export function update(dt, input, params) {
   }
 }
 
-const LO = new Uint16Array(NPIX); // one frame's gold light: the disc, the ageing bursts, the core and the visitors
-const LH = new Uint16Array(NPIX); // and its hot light
+const LO = new Uint16Array(NPIX); // one frame's glows: the core and the visitors
 
 // a soft glow from table G (by squared distance in sixteenths) of n entries at (x, y) in 256ths, scaled by k in Q12
 function glow(G, n, x, y, k) {
@@ -499,62 +557,62 @@ function glow(G, n, x, y, k) {
   }
 }
 
-function spread(G, L) {
-  for (let c = 0; c < HW * HH; c++) {
-    const v = G[c];
-    if (v === 0) continue;
-    const cx = c & 31;
-    const cy = c >> 5;
-    const x0 = (cx << 1) - 1;
-    const y0 = (cy << 1) - 1;
-    if (cx > 0 && cx < HW - 1 && cy > 0 && cy < HH - 1) {
-      // away from the edges all sixteen LEDs are on the panel
-      const a = v >> 4;
-      const b = (v * 3) >> 4;
-      const d = (v * 9) >> 4;
-      let o = y0 * W + x0;
-      L[o] = Math.min(65535, L[o] + a);
-      L[o + 1] = Math.min(65535, L[o + 1] + b);
-      L[o + 2] = Math.min(65535, L[o + 2] + b);
-      L[o + 3] = Math.min(65535, L[o + 3] + a);
-      for (let j = 1; j < 3; j++) {
-        o += W;
-        L[o] = Math.min(65535, L[o] + b);
-        L[o + 1] = Math.min(65535, L[o + 1] + d);
-        L[o + 2] = Math.min(65535, L[o + 2] + d);
-        L[o + 3] = Math.min(65535, L[o + 3] + b);
+// the half grids to the LEDs, along the rows first: each LED takes its own cell's light 3 times and the cell beside
+// it once, then the same down the columns as the frame is drawn, so 9, 3, 3 and 1 sixteenths of the four cells round
+// it. Each row of cells keeps the LEDs its light reaches, XA to XB, and one with no light is marked and not read
+const XO = new Uint16Array(HH * W);
+const XH = new Uint16Array(HH * W);
+const XR = new Uint8Array(HH + 2);
+const XA = new Uint8Array(HH + 2);
+const XB = new Uint8Array(HH + 2);
+const ZR = new Uint16Array(W);
+function widen(st) {
+  const G = st.hl;
+  const K = st.hh;
+  for (let cy = 0; cy < HH; cy++) {
+    const r = cy * HW;
+    let lo = HW;
+    let hi = -1;
+    for (let cx = 0; cx < HW; cx++) {
+      if ((G[r + cx] | K[r + cx]) !== 0) {
+        if (lo === HW) lo = cx;
+        hi = cx;
       }
-      o += W;
-      L[o] = Math.min(65535, L[o] + a);
-      L[o + 1] = Math.min(65535, L[o + 1] + b);
-      L[o + 2] = Math.min(65535, L[o + 2] + b);
-      L[o + 3] = Math.min(65535, L[o + 3] + a);
-      continue;
     }
-    for (let j = 0; j < 4; j++) {
-      const y = y0 + j;
-      if (y < 0 || y >= H) continue;
-      const vy = j === 0 || j === 3 ? v : v * 3;
-      for (let i = 0; i < 4; i++) {
-        const x = x0 + i;
-        if (x < 0 || x >= W) continue;
-        const o = y * W + x;
-        L[o] = Math.min(65535, L[o] + ((i === 0 || i === 3 ? vy : vy * 3) >> 4));
-      }
+    XR[cy + 1] = hi < 0 ? 0 : 1;
+    if (hi < 0) continue;
+    XA[cy + 1] = lo > 0 ? 2 * lo - 1 : 0;
+    XB[cy + 1] = hi < HW - 1 ? 2 * hi + 2 : W - 1;
+    const q = cy * W;
+    const c1 = hi < HW - 1 ? hi + 1 : HW - 1;
+    for (let cx = lo > 0 ? lo - 1 : 0; cx <= c1; cx++) {
+      const a = G[r + cx] * 3;
+      const b = K[r + cx] * 3;
+      XO[q + 2 * cx] = (a + (cx > 0 ? G[r + cx - 1] : 0)) >> 2;
+      XO[q + 2 * cx + 1] = (a + (cx < HW - 1 ? G[r + cx + 1] : 0)) >> 2;
+      XH[q + 2 * cx] = (b + (cx > 0 ? K[r + cx - 1] : 0)) >> 2;
+      XH[q + 2 * cx + 1] = (b + (cx < HW - 1 ? K[r + cx + 1] : 0)) >> 2;
     }
   }
+}
+
+// one LED's gold light d and hot light h to the panel: the faintest light, below FLOOR, comes off each first
+// (one of them is over it)
+function shine(display, x, y, d, h) {
+  d = d > 65535 ? 65535 - FLOOR : d > FLOOR ? d - FLOOR : 0;
+  h = h > 65535 ? 65535 - FLOOR : h > FLOOR ? h - FLOOR : 0;
+  const r = Math.min(4095, (d * 256 + h * 97) >> 8);
+  const g = Math.min(4095, (d * 184 + h * 148) >> 8);
+  const b = Math.min(4095, (d * 108 + h * 256) >> 8);
+  display.setPixel(x, y, TONE[r], TONE[g], TONE[b]);
 }
 
 export function draw(display, params) {
   if (!params.st || !params.st.init) update(0, null, params);
   const st = params.st;
   view(st);
-  // the half grids: each lit cell spread over the four by four LEDs round it, a ninth of its light weighted 9, 3 or
-  // 1 as the LED sits in the cell, beside it or across its corner
+  widen(st);
   LO.fill(0);
-  LH.set(st.yh);
-  spread(st.hl, LO);
-  spread(st.hh, LH);
   // the core, pushed away from where the visitor hit, and brighter for a while after each hit
   const e12 = lop(st);
   const back = 4096 - EXPT[Math.min(255, st.tau >> 4)];
@@ -571,14 +629,39 @@ export function draw(display, params) {
     project((ob * cosP(st.na)) >> 14, (ob * sinP(st.na)) >> 14, -((st.nv * left) >> 4));
     glow(GAL, GQ, S[0], S[1], 4096);
   }
-  // most of the panel is black sky, already clear, so only lit LEDs are written
-  for (let o = 0; o < NPIX; o++) {
-    const d = LO[o] > FLOOR ? LO[o] - FLOOR : 0;
-    const h = LH[o] > FLOOR ? LH[o] - FLOOR : 0;
-    if ((d | h) === 0) continue;
-    const r = Math.min(4095, (d * 256 + h * 97) >> 8);
-    const g = Math.min(4095, (d * 184 + h * 148) >> 8);
-    const b = Math.min(4095, (d * 108 + h * 256) >> 8);
-    display.setPixel(o & 63, o >> 6, TONE[r], TONE[g], TONE[b]);
+  // the half grids down the columns, over the glows and the knots; most of the panel is black sky, already clear, so
+  // only lit LEDs are written
+  const Y = st.yh;
+  for (let y = 0; y < H; y++) {
+    const ky = y >> 1;
+    const ny = y & 1 ? ky + 1 : ky - 1;
+    const kr = XR[ky + 1];
+    const nr = XR[ny + 1];
+    const o = y * W;
+    let x0 = W;
+    let x1 = -1;
+    if (kr) {
+      x0 = XA[ky + 1];
+      x1 = XB[ky + 1];
+    }
+    if (nr) {
+      x0 = Math.min(x0, XA[ny + 1]);
+      x1 = Math.max(x1, XB[ny + 1]);
+    }
+    const AO = kr ? XO : ZR;
+    const AH = kr ? XH : ZR;
+    const a = kr ? ky * W : 0;
+    const BO = nr ? XO : ZR;
+    const BH = nr ? XH : ZR;
+    const b = nr ? ny * W : 0;
+    for (let x = 0; x < W; x++) {
+      let d = LO[o + x];
+      let h = Y[o + x];
+      if (x >= x0 && x <= x1) {
+        d += (AO[a + x] * 3 + BO[b + x]) >> 2;
+        h += (AH[a + x] * 3 + BH[b + x]) >> 2;
+      }
+      if (d > FLOOR || h > FLOOR) shine(display, x, y, d, h);
+    }
   }
 }

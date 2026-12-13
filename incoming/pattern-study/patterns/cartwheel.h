@@ -15,13 +15,16 @@
 // all worked out once when a visitor comes through, and its place at any step
 // follows from the clock. A step reads two sines for the swing, two for the
 // angle and does some fifteen multiplies a star, and for a star still holding
-// gas a few more for how squeezed its neighbours are. Its light goes to the
-// four cells round it on a half-size grid, and a burst's hot and cool light to
-// the four LEDs round it. A frame spreads the grid over the LEDs, adds the core
-// and the visitors from two glow tables and puts each lit LED through one
-// 4096-step tone table. The stars (79 KB) and the light (52 KB) are allocated
-// once in setup(), which also builds every table. No libm call runs, and
-// nothing is allocated after setup().
+// gas a few more for how squeezed its neighbours are, in the same pass that
+// draws it. An old star's light goes to the one cell it is in on a half-size
+// grid; a burst's cool light goes to the four cells round it there, and while
+// it is hot, its hot light to those cells and to the four LEDs round it. A
+// frame widens the half grids along their rows, adds the core and the visitors
+// from two glow tables, and then runs down the columns row by row, only across
+// the LEDs a row's light reaches, putting each lit LED through one 4096-step
+// tone table. The stars (66 KB) and the light (56 KB) are allocated once in
+// setup(), which also builds every table. No libm call runs, and nothing is
+// allocated after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -44,7 +47,7 @@ constexpr int H = FRAME_H;
 constexpr int NPIX = W * H;
 constexpr int HW = W >> 1;
 constexpr int HH = H >> 1;
-constexpr int N = 2400;           // stars
+constexpr int N = 2100;           // stars
 constexpr int32_t TICK = 33333;   // microseconds a step
 constexpr int32_t PH = 1048576;   // a phase turn
 constexpr int32_t CX8 = 32 << 8;  // the galaxy's centre on the panel, in 256ths of an LED
@@ -56,7 +59,7 @@ constexpr int32_t TAU0 = 2000;      // steps since the first collision at the fi
 constexpr int32_t WSTEP = 4;        // the warm-up runs the stars' ages in strides of four steps
 constexpr int32_t AGEMAX = 2047;    // a burst's light is gone after this many steps
 constexpr int32_t CTH = 1434;       // squeezed to 0.35 of their spacing or tighter is the crest
-constexpr int32_t OW = 22;          // one old star's light
+constexpr int32_t OW = 25;          // one old star's light
 constexpr int32_t FLOOR = 48;       // the faintest light, taken off before the old and young light mix
 constexpr int NB = 264;
 constexpr int NQ = 784;
@@ -89,8 +92,9 @@ static uint8_t* fpA = nullptr;    // flicker phase
 static uint16_t* hl = nullptr;  // the old stars' light and the bursts' cool light on the half grid
 static uint16_t* hh = nullptr;  // the bursts' hot light on the half grid
 static uint16_t* yh = nullptr;  // and its knots at full size
-static uint16_t* LO = nullptr;  // one frame's gold light: the disc, the ageing bursts, the core and the visitors
-static uint16_t* LH = nullptr;  // and its hot light
+static uint16_t* LO = nullptr;  // one frame's glows: the core and the visitors
+static uint16_t* XO = nullptr;  // the half grids widened along their rows
+static uint16_t* XH = nullptr;
 
 static uint32_t seed = 1, es = 1;
 static int32_t T = 0, tau = 0, nxt = 6000, ia = 0, na = 0, ov = 0, nv = 0;
@@ -221,12 +225,13 @@ void setup() {
     hh = (uint16_t*)PFMem::alloc(HW * HH * sizeof(uint16_t));
     yh = (uint16_t*)PFMem::alloc(NPIX * sizeof(uint16_t));
     LO = (uint16_t*)PFMem::alloc(NPIX * sizeof(uint16_t));
-    LH = (uint16_t*)PFMem::alloc(NPIX * sizeof(uint16_t));
+    XO = (uint16_t*)PFMem::alloc(HH * W * sizeof(uint16_t));
+    XH = (uint16_t*)PFMem::alloc(HH * W * sizeof(uint16_t));
   }
 }
 
 static bool ready() {
-  return r0 && a0 && omA && kpA && kdA && gqA && gdA && tqA && cdA && ageA && gasA && fpA && hl && hh && yh && LO && LH;
+  return r0 && a0 && omA && kpA && kdA && gqA && gdA && tqA && cdA && ageA && gasA && fpA && hl && hh && yh && LO && XO && XH;
 }
 
 static void readKnobs() {
@@ -375,6 +380,45 @@ static void splat(uint16_t* L, int32_t w, int32_t h, int32_t x, int32_t y, int32
   }
 }
 
+// the same on both half grids at once: v to the gold light, w to the hot
+static void splat2(int32_t x, int32_t y, int32_t v, int32_t w) {
+  const int32_t u = x - 128;
+  const int32_t t = y - 128;
+  const int32_t ix = u >> 8;
+  const int32_t iy = t >> 8;
+  if (ix < -1 || ix >= HW || iy < -1 || iy >= HH) return;
+  const int32_t fx = u & 255;
+  const int32_t fy = t & 255;
+  uint16_t* L = hl;
+  uint16_t* G = hh;
+  const int32_t a = (v * (256 - fy)) >> 8;
+  const int32_t c = (v * fy) >> 8;
+  const int32_t e = (w * (256 - fy)) >> 8;
+  const int32_t f = (w * fy) >> 8;
+  if (iy >= 0) {
+    const int32_t o = iy * HW + ix;
+    if (ix >= 0) {
+      L[o] = (uint16_t)imin(65535, L[o] + ((a * (256 - fx)) >> 8));
+      G[o] = (uint16_t)imin(65535, G[o] + ((e * (256 - fx)) >> 8));
+    }
+    if (ix + 1 < HW) {
+      L[o + 1] = (uint16_t)imin(65535, L[o + 1] + ((a * fx) >> 8));
+      G[o + 1] = (uint16_t)imin(65535, G[o + 1] + ((e * fx) >> 8));
+    }
+  }
+  if (iy + 1 < HH) {
+    const int32_t o = (iy + 1) * HW + ix;
+    if (ix >= 0) {
+      L[o] = (uint16_t)imin(65535, L[o] + ((c * (256 - fx)) >> 8));
+      G[o] = (uint16_t)imin(65535, G[o] + ((f * (256 - fx)) >> 8));
+    }
+    if (ix + 1 < HW) {
+      L[o + 1] = (uint16_t)imin(65535, L[o + 1] + ((c * fx) >> 8));
+      G[o + 1] = (uint16_t)imin(65535, G[o + 1] + ((f * fx) >> 8));
+    }
+  }
+}
+
 // a new visitor has come through: every star keeps the place it has now as its new circle, its gas returns, and the
 // kick starts a new swing
 static void collide() {
@@ -395,7 +439,8 @@ static void collide() {
   plan();
 }
 
-// the bursts: a star still holding gas whose neighbours are squeezed bursts at a rate set by Gas
+// the bursts, in strides while the first visitor's swing is run up: a star still holding gas whose neighbours are
+// squeezed bursts at a rate set by Gas
 static void burn(int32_t stride) {
   const int32_t am = amp();
   const int32_t e12 = lop();
@@ -414,23 +459,41 @@ static void burn(int32_t stride) {
 }
 
 // the step's light: every star's old light on the half grid, and each burst's cool light and half its hot light
-// there, a quarter of it a cell since a cell spreads over four LEDs, and the other half of its hot light at full size
-static void paint() {
+// there, a quarter of it a cell since a cell spreads over four LEDs, and the other half of its hot light at full size.
+// With b the step's bursts come first, from the same places
+static void paint(bool b) {
   view();
   const int32_t am = amp();
   const int32_t e12 = lop();
-  const int32_t yk = 1229 + ((k4V + 4096) >> 1) + ((k4V + 4096) >> 2);  // the bursts' brightness, Q12
+  const int32_t yk = 1404 + (((k4V + 4096) * 7) >> 3);  // the bursts' brightness, Q12
+  const int32_t pb = b ? ((((k4V + 4096) * 3) >> 5) * gr) >> 12 : 0;
+  const int32_t v0 = V[0];
+  const int32_t v2 = V[2];
+  const int32_t v3 = V[3];
   memset(hl, 0, HW * HH * sizeof(uint16_t));
   memset(hh, 0, HW * HH * sizeof(uint16_t));
   memset(yh, 0, NPIX * sizeof(uint16_t));
   for (int32_t i = 0; i < N; i++) {
-    const int32_t R = where(i, am, e12, false);
+    int32_t g = ageA[i];
+    bool sq = false;
+    if (b) {
+      if (g < 65535) g++;
+      sq = gasA[i] != 0;
+    }
+    const int32_t R = where(i, am, e12, sq);
+    if (sq && P[1] < CTH && (int32_t)(nextR() & 65535) < pb) {
+      g = 0;
+      gasA[i] = 0;
+      gr = imax(0, gr - 3);
+    }
+    ageA[i] = (uint16_t)g;
+    // project() with no lift
     const int32_t p = P[0];
-    project((R * cosP(p)) >> 14, (R * sinP(p)) >> 14, 0);
-    const int32_t x = S[0];
-    const int32_t y = S[1];
-    splat(hl, HW, HH, x >> 1, y >> 1, OW);
-    const int32_t g = ageA[i];
+    const int32_t xd = (R * cosP(p)) >> 14;
+    const int32_t yd = (R * sinP(p)) >> 14;
+    const int32_t X1 = (xd * v0) >> 14;
+    const int32_t x = CX8 + ((X1 * v2 - yd * v3) >> 14);
+    const int32_t y = CY8 - ((X1 * v3 + yd * v2) >> 14);
     if (g < AGEMAX) {
       const int32_t j = g >> 3;
       const int32_t f =
@@ -438,11 +501,19 @@ static void paint() {
       int32_t v = (((AYL[j] * f) >> 12) * yk) >> 12;
       if (i == sn) v += SNL[snt];
       const int32_t hot = (v * AYH[j]) >> 12;
-      splat(yh, W, H, x, y, hot >> 1);
-      splat(hh, HW, HH, x >> 1, y >> 1, hot >> 3);
-      splat(hl, HW, HH, x >> 1, y >> 1, (v - hot) >> 2);
+      if (hot >= 2) {
+        splat(yh, W, H, x, y, hot >> 1);
+        splat2(x >> 1, y >> 1, OW + ((v - hot) >> 2), hot >> 3);
+      } else {
+        splat(hl, HW, HH, x >> 1, y >> 1, OW + ((v - hot) >> 2));  // after 22 s a burst has no hot light left
+      }
+    } else if (x >= 0 && x < W << 8 && y >= 0 && y < H << 8) {
+      // an old star alone is far below what an LED shows, so its light goes to the one cell it is in
+      const int32_t o = (y >> 9) * HW + (x >> 9);
+      hl[o] = (uint16_t)imin(65535, hl[o] + OW);
     }
   }
+  if (b) gr = imin(4096, gr + 1);
 }
 
 static void step() {
@@ -452,7 +523,6 @@ static void step() {
   wob[1] = (wob[1] + 88) & (PH - 1);
   wob[2] = (wob[2] + 150) & (PH - 1);
   if (tau >= nxt) collide();
-  burn(1);
   // a supernova now and then in a young cluster
   if (sn >= 0) {
     snt++;
@@ -465,7 +535,7 @@ static void step() {
       snt = 0;
     }
   }
-  paint();
+  paint(true);
 }
 
 void update(float dt, const InputFrame& input) {
@@ -487,7 +557,7 @@ void update(float dt, const InputFrame& input) {
       tau += WSTEP;
       burn(WSTEP);
     }
-    paint();
+    paint(false);
   }
   tacc += us;
   while (tacc >= TICK) {
@@ -515,51 +585,52 @@ static void glow(const int16_t* G, int32_t n, int32_t x, int32_t y, int32_t k) {
   }
 }
 
-static inline void addL(uint16_t* L, int32_t o, int32_t v) { L[o] = (uint16_t)imin(65535, L[o] + v); }
-
-static void spread(const uint16_t* G, uint16_t* L) {
-  for (int32_t c = 0; c < HW * HH; c++) {
-    const int32_t v = G[c];
-    if (v == 0) continue;
-    const int32_t cx = c & 31;
-    const int32_t cy = c >> 5;
-    const int32_t x0 = (cx << 1) - 1;
-    const int32_t y0 = (cy << 1) - 1;
-    if (cx > 0 && cx < HW - 1 && cy > 0 && cy < HH - 1) {
-      // away from the edges all sixteen LEDs are on the panel
-      const int32_t a = v >> 4;
-      const int32_t b = (v * 3) >> 4;
-      const int32_t d = (v * 9) >> 4;
-      int32_t o = y0 * W + x0;
-      addL(L, o, a);
-      addL(L, o + 1, b);
-      addL(L, o + 2, b);
-      addL(L, o + 3, a);
-      for (int32_t j = 1; j < 3; j++) {
-        o += W;
-        addL(L, o, b);
-        addL(L, o + 1, d);
-        addL(L, o + 2, d);
-        addL(L, o + 3, b);
+// the half grids to the LEDs, along the rows first: each LED takes its own cell's light 3 times and the cell beside
+// it once, then the same down the columns as the frame is drawn, so 9, 3, 3 and 1 sixteenths of the four cells round
+// it. Each row of cells keeps the LEDs its light reaches, XA to XB, and one with no light is marked and not read
+static uint8_t XR[HH + 2];
+static uint8_t XA[HH + 2];
+static uint8_t XB[HH + 2];
+static const uint16_t ZR[W] = {};
+static void widen() {
+  for (int32_t cy = 0; cy < HH; cy++) {
+    const uint16_t* G = hl + cy * HW;
+    const uint16_t* K = hh + cy * HW;
+    int32_t lo = HW;
+    int32_t hi = -1;
+    for (int32_t cx = 0; cx < HW; cx++) {
+      if ((G[cx] | K[cx]) != 0) {
+        if (lo == HW) lo = cx;
+        hi = cx;
       }
-      o += W;
-      addL(L, o, a);
-      addL(L, o + 1, b);
-      addL(L, o + 2, b);
-      addL(L, o + 3, a);
-      continue;
     }
-    for (int32_t j = 0; j < 4; j++) {
-      const int32_t y = y0 + j;
-      if (y < 0 || y >= H) continue;
-      const int32_t vy = (j == 0 || j == 3) ? v : v * 3;
-      for (int32_t i = 0; i < 4; i++) {
-        const int32_t x = x0 + i;
-        if (x < 0 || x >= W) continue;
-        addL(L, y * W + x, ((i == 0 || i == 3) ? vy : vy * 3) >> 4);
-      }
+    XR[cy + 1] = hi < 0 ? 0 : 1;
+    if (hi < 0) continue;
+    XA[cy + 1] = (uint8_t)(lo > 0 ? 2 * lo - 1 : 0);
+    XB[cy + 1] = (uint8_t)(hi < HW - 1 ? 2 * hi + 2 : W - 1);
+    uint16_t* PO = XO + cy * W;
+    uint16_t* PH = XH + cy * W;
+    const int32_t c1 = hi < HW - 1 ? hi + 1 : HW - 1;
+    for (int32_t cx = lo > 0 ? lo - 1 : 0; cx <= c1; cx++) {
+      const int32_t a = G[cx] * 3;
+      const int32_t b = K[cx] * 3;
+      PO[2 * cx] = (uint16_t)((a + (cx > 0 ? G[cx - 1] : 0)) >> 2);
+      PO[2 * cx + 1] = (uint16_t)((a + (cx < HW - 1 ? G[cx + 1] : 0)) >> 2);
+      PH[2 * cx] = (uint16_t)((b + (cx > 0 ? K[cx - 1] : 0)) >> 2);
+      PH[2 * cx + 1] = (uint16_t)((b + (cx < HW - 1 ? K[cx + 1] : 0)) >> 2);
     }
   }
+}
+
+// one LED's gold light d and hot light h to the panel: the faintest light, below FLOOR, comes off each first
+// (one of them is over it)
+static inline void shine(int32_t x, int32_t y, int32_t d, int32_t h) {
+  d = d > 65535 ? 65535 - FLOOR : d > FLOOR ? d - FLOOR : 0;
+  h = h > 65535 ? 65535 - FLOOR : h > FLOOR ? h - FLOOR : 0;
+  const int32_t r = imin(4095, (d * 256 + h * 97) >> 8);
+  const int32_t g = imin(4095, (d * 184 + h * 148) >> 8);
+  const int32_t b = imin(4095, (d * 108 + h * 256) >> 8);
+  PFCanvas::setPixel(x, y, TONE[r], TONE[g], TONE[b]);
 }
 
 void draw() {
@@ -569,12 +640,8 @@ void draw() {
     return;
   }
   view();
-  // the half grids: each lit cell spread over the four by four LEDs round it, a ninth of its light weighted 9, 3 or
-  // 1 as the LED sits in the cell, beside it or across its corner
+  widen();
   memset(LO, 0, NPIX * sizeof(uint16_t));
-  memcpy(LH, yh, NPIX * sizeof(uint16_t));
-  spread(hl, LO);
-  spread(hh, LH);
   // the core, pushed away from where the visitor hit, and brighter for a while after each hit
   const int32_t e12 = lop();
   const int32_t back = 4096 - EXPT[imin(255, tau >> 4)];
@@ -591,15 +658,38 @@ void draw() {
     project((ob * cosP(na)) >> 14, (ob * sinP(na)) >> 14, -((nv * left) >> 4));
     glow(GAL, GQ, S[0], S[1], 4096);
   }
-  // most of the panel is black sky, already clear, so only lit LEDs are written
-  for (int32_t o = 0; o < NPIX; o++) {
-    const int32_t d = LO[o] > FLOOR ? LO[o] - FLOOR : 0;
-    const int32_t h = LH[o] > FLOOR ? LH[o] - FLOOR : 0;
-    if ((d | h) == 0) continue;
-    const int32_t r = imin(4095, (d * 256 + h * 97) >> 8);
-    const int32_t g = imin(4095, (d * 184 + h * 148) >> 8);
-    const int32_t b = imin(4095, (d * 108 + h * 256) >> 8);
-    PFCanvas::setPixel(o & 63, o >> 6, TONE[r], TONE[g], TONE[b]);
+  // the half grids down the columns, over the glows and the knots; most of the panel is black sky, already clear, so
+  // only lit LEDs are written
+  for (int32_t y = 0; y < H; y++) {
+    const int32_t ky = y >> 1;
+    const int32_t ny = (y & 1) ? ky + 1 : ky - 1;
+    const uint8_t kr = XR[ky + 1];
+    const uint8_t nr = XR[ny + 1];
+    const uint16_t* O = LO + y * W;
+    const uint16_t* Y = yh + y * W;
+    int32_t x0 = W;
+    int32_t x1 = -1;
+    if (kr) {
+      x0 = XA[ky + 1];
+      x1 = XB[ky + 1];
+    }
+    if (nr) {
+      x0 = imin(x0, XA[ny + 1]);
+      x1 = imax(x1, XB[ny + 1]);
+    }
+    const uint16_t* AO = kr ? XO + ky * W : ZR;
+    const uint16_t* AH = kr ? XH + ky * W : ZR;
+    const uint16_t* BO = nr ? XO + ny * W : ZR;
+    const uint16_t* BH = nr ? XH + ny * W : ZR;
+    for (int32_t x = 0; x < W; x++) {
+      int32_t d = O[x];
+      int32_t h = Y[x];
+      if (x >= x0 && x <= x1) {
+        d += (AO[x] * 3 + BO[x]) >> 2;
+        h += (AH[x] * 3 + BH[x]) >> 2;
+      }
+      if (d > FLOOR || h > FLOOR) shine(x, y, d, h);
+    }
   }
   PFCanvas::present();
 }
