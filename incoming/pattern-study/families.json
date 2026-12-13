@@ -921,5 +921,6 @@
   "glazesearch": { "label": "숨은 그림을 쫓아 던진 반투명 도형", "color": "#e0a35c" },
   "serialcopy": { "label": "베낀 것을 또 베끼는 손", "color": "#5fb8d9" },
   "photocell": { "label": "서로의 빛을 보고 켜고 끄는 등", "color": "#f0a830" },
-  "latent": { "label": "입김이 드러내는 지난 손길", "color": "#8fb3e0" }
+  "latent": { "label": "입김이 드러내는 지난 손길", "color": "#8fb3e0" },
+  "synchrotron": { "label": "제트가 부풀린 전파 귓불", "color": "#e8a25c" }
 }
