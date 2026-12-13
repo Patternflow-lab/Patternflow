@@ -363,7 +363,8 @@ static void step() {
           hy[s] += (py[i] - hy[s]) >> 3;
           hz[s] += (pz[i] - hz[s]) >> 3;
         }
-        // at the hotspot the plasma turns and flows back; a knot that stalls on the way flares on outward as a plume
+        // at the hotspot the plasma turns and flows back; a knot that stalls on the way flares on outward as a plume,
+        // brighter the weaker the jet, as the jets that stall shine most near the core
         const uint32_t r = nextR();
         const int32_t va = r2 >= L * L ? -vb : vb >> 1;
         const int32_t sp = r2 >= L * L ? spr : spr + (spr >> 1);
@@ -372,7 +373,7 @@ static void step() {
         vy[i] = sg * ((ayV * va) >> 14) + ((((int32_t)((r >> 10) & 1023) - 512) * sp) >> 9);
         vz[i] = sg * ((azV * va) >> 14) + ((((int32_t)((r >> 20) & 1023) - 512) * sp) >> 9);
         pa[i] = 0;
-        pb[i] = (int16_t)(80 + (pb[i] >> 1));
+        pb[i] = (int16_t)(r2 >= L * L ? 130 + (pb[i] >> 1) : ((130 + (pb[i] >> 1)) * (8192 - pw)) >> 12);
         continue;
       }
       if (x8 > 12288 || x8 < -12288 || y8 > 23040 || y8 < -23040) pt[i] = FREE;
