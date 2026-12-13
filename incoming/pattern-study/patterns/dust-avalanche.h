@@ -104,6 +104,8 @@ static uint8_t* GGEN = nullptr;
 // the light on the grid, all of it and the finest grains' share
 static int32_t* LT = nullptr;
 static int32_t* LS = nullptr;
+static int32_t* LM = nullptr;  // the small grains' light on the grid, for the mix only
+static int32_t* LF = nullptr;  // the small grains' light on the LEDs themselves
 static uint8_t* MC = nullptr;  // each cell's mix of the two ramps, 0 to 15
 static int32_t RLO[GH];  // the first and last cell of each grid row with any light
 static int32_t RHI[GH];
@@ -153,7 +155,7 @@ static int64_t isqrt64(int64_t n) {
 
 static bool ready() {
   return OM && IR2 && RQ && PAL && ORF && OAT && BK && BTH && BOM && BIN && BND && CK && CTH && COM && CIN && CND && CBORN && GK &&
-         GPH && GTH && GS && GIF && GF && GZ && GAGE && GGEN && LT && LS && MC;
+         GPH && GTH && GS && GIF && GF && GZ && GAGE && GGEN && LT && LS && LM && LF && MC;
 }
 
 static void ramp(const int16_t st[5][4], int32_t t, int32_t out[3]) {
@@ -244,6 +246,8 @@ void setup() {
     GGEN = (uint8_t*)PFMem::alloc(NS);
     LT = (int32_t*)PFMem::alloc(GW * GH * sizeof(int32_t));
     LS = (int32_t*)PFMem::alloc(GW * GH * sizeof(int32_t));
+    LM = (int32_t*)PFMem::alloc(GW * GH * sizeof(int32_t));
+    LF = (int32_t*)PFMem::alloc(W * H * sizeof(int32_t));
     MC = (uint8_t*)PFMem::alloc(GW * GH);
   }
   if (!ready()) return;
@@ -527,8 +531,37 @@ static inline void splat(int32_t X, int32_t Y, int32_t l, int32_t b) {
   }
 }
 
+// a small grain's light l on the LEDs themselves at X, Y in 256ths of an LED, shared among the four nearest, so it shows
+// as a point; and on the grid cell under it, with the part b of it sent bluer, for the mix
+static inline void speck(int32_t X, int32_t Y, int32_t l, int32_t b) {
+  const int32_t ix = X >> 8;
+  const int32_t iy = Y >> 8;
+  if (ix >= -1 && iy >= -1 && ix < W && iy < H) {
+    const int32_t fx = X & 255;
+    const int32_t fy = Y & 255;
+    const int32_t wx = 256 - fx;
+    const int32_t wy = 256 - fy;
+    const int32_t o = iy * W + ix;
+    if (iy >= 0) {
+      if (ix >= 0) LF[o] += (l * wx * wy) >> 16;
+      if (ix + 1 < W) LF[o + 1] += (l * fx * wy) >> 16;
+    }
+    if (iy + 1 < H) {
+      if (ix >= 0) LF[o + W] += (l * wx * fy) >> 16;
+      if (ix + 1 < W) LF[o + W + 1] += (l * fx * fy) >> 16;
+    }
+  }
+  const int32_t cx = X >> 9;
+  const int32_t cy = Y >> 9;
+  if (cx < 0 || cy < 0 || cx >= GW || cy >= GH) return;
+  const int32_t o = cy * GW + cx;
+  LM[o] += l;
+  if (b > 0) LS[o] += b;
+}
+
 static int32_t sT = 0, cT = 16384;
-// a grain at u, v, w (Q8: along the ring, toward us, up) that sends light l, a share blue of it bluer
+// a grain at u, v, w (Q8: along the ring, toward us, up) that sends light l, a share blue of it bluer; a body of the ring
+// or a fragment (blue below 0) goes on the grid as a soft spot, a small grain on the LEDs as a point
 static inline void put(int32_t u, int32_t v, int32_t w, int32_t a, int32_t l, int32_t blue) {
   const int32_t X = CX8 + ((v * sT + w * cT) >> 14);
   const int32_t Y = CY8 + u;
@@ -536,7 +569,8 @@ static inline void put(int32_t u, int32_t v, int32_t w, int32_t a, int32_t l, in
   const int32_t lv = (l * PH[(c + 16384) >> 6]) >> 12;
   if (lv > 0) {
     const int32_t lc = lv > 32767 ? 32767 : lv;
-    splat(X, Y, lc, (lc * blue) >> 12);
+    if (blue < 0) splat(X, Y, lc, 0);
+    else speck(X, Y, lc, (lc * blue) >> 12);
   }
 }
 
@@ -549,7 +583,9 @@ void draw() {
   for (int i = 0; i < GW * GH; i++) {
     LT[i] = 0;
     LS[i] = 0;
+    LM[i] = 0;
   }
+  for (int i = 0; i < W * H; i++) LF[i] = 0;
   const int32_t ta = k1V < 0 ? 228 + ((228 * k1V) >> 12) : 228 + ((625 * k1V) >> 12);
   sT = SIN[ta & 4095];
   cT = COS(ta);
@@ -564,7 +600,7 @@ void draw() {
     const int32_t r8 = OR;
     const int32_t a = OA;
     const int32_t w = (((((r8 * BIN[i]) >> 14) * SIN[(a - BND[i]) & 4095]) >> 14) * sf) >> 12;
-    put((r8 * COS(a)) >> 14, (r8 * SIN[a]) >> 14, w, a, (IR2[r8 >> 5] * 5) >> 7, 0);
+    put((r8 * COS(a)) >> 14, (r8 * SIN[a]) >> 14, w, a, (IR2[r8 >> 5] * 5) >> 7, -1);
   }
   for (int i = 0; i < NC; i++) {
     if (CBORN[i] < 0) continue;
@@ -579,7 +615,7 @@ void draw() {
     const int32_t r8 = OR;
     const int32_t a = OA;
     const int32_t w = (((((r8 * CIN[i]) >> 14) * SIN[(a - CND[i]) & 4095]) >> 14) * sf) >> 12;
-    put((r8 * COS(a)) >> 14, (r8 * SIN[a]) >> 14, w, a, (((IR2[r8 >> 5] * 3) >> 5) * fade) >> 12, 0);
+    put((r8 * COS(a)) >> 14, (r8 * SIN[a]) >> 14, w, a, (((IR2[r8 >> 5] * 3) >> 5) * fade) >> 12, -1);
   }
   for (int i = 0; i < NS; i++) {
     const int32_t age = GAGE[i];
@@ -592,7 +628,7 @@ void draw() {
     const int32_t r8 = ((k0 << 5) * rq) >> 12;
     const int32_t a = (int32_t)(((GPH[i] + GTH[i]) >> 20) & 4095);
     const int32_t fade = (age < 30 && GGEN[i] == 0 ? 4096 + (30 - age) * 400 : 4096) - ((age * 11) >> 4);
-    const int32_t l = ((IR2[r8 >> 5] >> 4) * fade * 7) >> 13;
+    const int32_t l = ((IR2[r8 >> 5] >> 4) * fade * 35) >> 13;
     const int32_t w = (((GZ[i] * rq) >> 12) * sf) >> 12;
     put((r8 * COS(a)) >> 14, (r8 * SIN[a]) >> 14, w, a, l, GS[i]);
   }
@@ -602,7 +638,7 @@ void draw() {
     int32_t hi = -1;
     for (int32_t gx = 0; gx < GW; gx++) {
       const int o = gy * GW + gx;
-      const int32_t t = LT[o];
+      const int32_t t = LT[o] + LM[o];
       if (t == 0) {
         MC[o] = 0;
         continue;
@@ -636,10 +672,11 @@ void draw() {
       const int32_t t01 = LT[o + 1];
       const int32_t t10 = LT[o + GW];
       const int32_t t11 = LT[o + GW + 1];
-      if ((t00 | t01 | t10 | t11) == 0) continue;
+      const int32_t sp = LF[y * W + x];
+      if ((t00 | t01 | t10 | t11 | sp) == 0) continue;
       const int32_t a0 = t00 + (((t01 - t00) * fx) >> 8);
       const int32_t a1 = t10 + (((t11 - t10) * fx) >> 8);
-      const int32_t v = a0 + (((a1 - a0) * fy) >> 8);
+      const int32_t v = a0 + (((a1 - a0) * fy) >> 8) + sp;
       const int32_t t = TONE[v >= 16380 ? 4095 : v >> 2];
       if (t < 6) continue;
       const int32_t p = (MC[ny + ix + (fx >> 7)] * 256 + t) * 3;

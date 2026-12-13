@@ -443,6 +443,8 @@ export function update(dt, input, params) {
 
 const LT = new Int32Array(GW * GH); // all the light on the grid
 const LS = new Int32Array(GW * GH); // the share the finest grains send bluer
+const LM = new Int32Array(GW * GH); // the small grains' light on the grid, for the mix only
+const LF = new Int32Array(W * H); // the small grains' light on the LEDs themselves
 const MC = new Uint8Array(GW * GH); // each cell's mix of the two ramps, 0 to 15
 const RLO = new Int32Array(GH); // the first and last cell of each grid row with any light
 const RHI = new Int32Array(GH);
@@ -487,11 +489,41 @@ function splat(X, Y, l, b) {
   }
 }
 
+// a small grain's light l on the LEDs themselves at X, Y in 256ths of an LED, shared among the four nearest, so it shows
+// as a point; and on the grid cell under it, with the part b of it sent bluer, for the mix
+function speck(X, Y, l, b) {
+  const ix = X >> 8;
+  const iy = Y >> 8;
+  if (ix >= -1 && iy >= -1 && ix < W && iy < H) {
+    const fx = X & 255;
+    const fy = Y & 255;
+    const wx = 256 - fx;
+    const wy = 256 - fy;
+    const o = iy * W + ix;
+    if (iy >= 0) {
+      if (ix >= 0) LF[o] += (l * wx * wy) >> 16;
+      if (ix + 1 < W) LF[o + 1] += (l * fx * wy) >> 16;
+    }
+    if (iy + 1 < H) {
+      if (ix >= 0) LF[o + W] += (l * wx * fy) >> 16;
+      if (ix + 1 < W) LF[o + W + 1] += (l * fx * fy) >> 16;
+    }
+  }
+  const cx = X >> 9;
+  const cy = Y >> 9;
+  if (cx < 0 || cy < 0 || cx >= GW || cy >= GH) return;
+  const o = cy * GW + cx;
+  LM[o] += l;
+  if (b > 0) LS[o] += b;
+}
+
 export function draw(display, params) {
   if (!params.st || !params.st.init) update(0, null, params);
   const st = params.st;
   LT.fill(0);
   LS.fill(0);
+  LM.fill(0);
+  LF.fill(0);
   // the view: the ring turned toward us by the Tilt, in 4096ths of a turn, and every height scaled by the Stir
   const ta = st.k1 < 0 ? 228 + ((228 * st.k1) >> 12) : 228 + ((625 * st.k1) >> 12);
   const sT = SIN[ta & 4095];
@@ -501,7 +533,8 @@ export function draw(display, params) {
   const e = eccOf(st);
   shapeFor(e);
   const n = st.n;
-  // a grain at u, v, w (Q8: along the disk, toward us, up) that sends light l, the scattering cosine sin(a) cos(tilt)
+  // a grain at u, v, w (Q8: along the disk, toward us, up) that sends light l, the scattering cosine sin(a) cos(tilt);
+  // a body of the ring or a fragment (blue below 0) goes on the grid as a soft spot, a small grain on the LEDs as a point
   const put = (u, v, w, a, l, blue) => {
     const X = CX8 + ((v * sT + w * cT) >> 14);
     const Y = CY8 + u;
@@ -509,7 +542,8 @@ export function draw(display, params) {
     const lv = (l * PH[(c + 16384) >> 6]) >> 12;
     if (lv > 0) {
       const lc = lv > 32767 ? 32767 : lv;
-      splat(X, Y, lc, (lc * blue) >> 12);
+      if (blue < 0) splat(X, Y, lc, 0);
+      else speck(X, Y, lc, (lc * blue) >> 12);
     }
   };
   for (let i = 0; i < NB; i++) {
@@ -519,7 +553,7 @@ export function draw(display, params) {
     const r8 = OR;
     const a = OA;
     const w = (((((r8 * st.bin[i]) >> 14) * SIN[(a - st.bnd[i]) & 4095]) >> 14) * sf) >> 12;
-    put((r8 * COS(a)) >> 14, (r8 * SIN[a]) >> 14, w, a, (IR2[r8 >> 5] * 5) >> 7, 0);
+    put((r8 * COS(a)) >> 14, (r8 * SIN[a]) >> 14, w, a, (IR2[r8 >> 5] * 5) >> 7, -1);
   }
   for (let i = 0; i < NC; i++) {
     if (st.cborn[i] < 0) continue;
@@ -534,7 +568,7 @@ export function draw(display, params) {
     const r8 = OR;
     const a = OA;
     const w = (((((r8 * st.cin[i]) >> 14) * SIN[(a - st.cnd[i]) & 4095]) >> 14) * sf) >> 12;
-    put((r8 * COS(a)) >> 14, (r8 * SIN[a]) >> 14, w, a, (((IR2[r8 >> 5] * 3) >> 5) * fade) >> 12, 0);
+    put((r8 * COS(a)) >> 14, (r8 * SIN[a]) >> 14, w, a, (((IR2[r8 >> 5] * 3) >> 5) * fade) >> 12, -1);
   }
   for (let i = 0; i < NS; i++) {
     const age = st.gage[i];
@@ -547,7 +581,7 @@ export function draw(display, params) {
     const r8 = ((k0 << 5) * rq) >> 12;
     const a = ((st.gph[i] + st.gth[i]) >>> 20) & 4095;
     const fade = (age < 30 && st.ggen[i] === 0 ? 4096 + (30 - age) * 400 : 4096) - ((age * 11) >> 4);
-    const l = ((IR2[r8 >> 5] >> 4) * fade * 7) >> 13;
+    const l = ((IR2[r8 >> 5] >> 4) * fade * 35) >> 13;
     const w = (((st.gz[i] * rq) >> 12) * sf) >> 12;
     put((r8 * COS(a)) >> 14, (r8 * SIN[a]) >> 14, w, a, l, st.gs[i]);
   }
@@ -557,7 +591,7 @@ export function draw(display, params) {
     let hi = -1;
     for (let gx = 0; gx < GW; gx++) {
       const o = gy * GW + gx;
-      const t = LT[o];
+      const t = LT[o] + LM[o];
       if (t === 0) {
         MC[o] = 0;
         continue;
@@ -591,10 +625,11 @@ export function draw(display, params) {
       const t01 = LT[o + 1];
       const t10 = LT[o + GW];
       const t11 = LT[o + GW + 1];
-      if ((t00 | t01 | t10 | t11) === 0) continue;
+      const sp = LF[y * W + x];
+      if ((t00 | t01 | t10 | t11 | sp) === 0) continue;
       const a0 = t00 + (((t01 - t00) * fx) >> 8);
       const a1 = t10 + (((t11 - t10) * fx) >> 8);
-      const v = a0 + (((a1 - a0) * fy) >> 8);
+      const v = a0 + (((a1 - a0) * fy) >> 8) + sp;
       const t = TONE[v >= 16380 ? 4095 : v >> 2];
       if (t < 6) continue;
       const p = (MC[ny + ix + (fx >> 7)] * 256 + t) * 3;
