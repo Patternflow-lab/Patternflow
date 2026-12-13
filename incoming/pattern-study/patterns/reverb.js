@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Shell=0..1, Rest=0..4, Tilt=-1..1, Burst=0..1
 //
-// Knob 1: Shell. How far the three veils curl round the star, from nearly flat sheets in front of it to closed shells with the star inside: at 0 each flare's rings grow out past the panel's edges and never come back; at 1 each ring grows to the shell's rim, turns, and shrinks back across the far side, dimmer, into the star.
+// Knob 1: Shell. How far the three veils curl round the star, from nearly flat sheets in front of it to closed shells with the star inside: at 0 each flare's rings grow out past the panel's edges and never come back; at 1 each ring grows out to the shell's rim, where it brightens, then turns and shrinks back across the far side into the star, dimmer than before.
 // Knob 2: Rest. How long the star rests between flares, from two thirds of a second to fourteen: at 0 the rings crowd into fine combs; at 2 a new set of rings leaves every four seconds or so; at 4 one or two sets cross a dark panel.
 // Knob 3: Tilt. How far each veil is tipped off square to your line of sight, each the way it leans: at 0 they lean 22 to 33 degrees, so each veil's rings are centred off the star and pushed apart; at 1 the nearest and the farthest veil lean 53 degrees and their rings slide across the panel as they grow, while the middle one stands square and keeps its rings round the star; at -1 the middle one leans 53 degrees the other way and the other two stand within 13 degrees of square.
 // Knob 4: Burst. How long a flare lasts, from a quarter of a second to five: short flares draw thin rings, white at the outer edge and red at the inner one; long ones draw wide bands that run from white through gold to red.
