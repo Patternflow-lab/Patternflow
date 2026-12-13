@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Plunge=-1..1, Lean=0..4, Sway=0..1, Boil=0..1
 //
-// Knob 1: Plunge. How hard the cluster's gas pushes, as the galaxy falls deeper into it: at -1 only the outermost clouds come loose and a few short streamers hang off a disc still full of blue gas; at 0 the outer half of the gas disc is gone into long tentacles; at 1 the disc is bare gold almost to its middle and one thick tail pours off it.
+// Knob 1: Plunge. How hard the cluster's gas pushes, as the galaxy falls deeper into it: at -1 only the outermost clouds come loose and a few short streamers hang off a disc still full of red gas; at 0 the outer half of the gas disc is gone into long tentacles; at 1 the disc is bare gold almost to its middle and one thick tail pours off it.
 // Knob 2: Lean. The angle between the galaxy's path and its disc, from face on at 0 to nearly edge on at 4: face on, the wind blows through the whole disc and a curtain of tentacles hangs from its rim; edge on, the wind combs the gas across the disc from its upper edge and the tails leave from one side.
 // Knob 3: Sway. How much the galaxy's path bends as it swings round the cluster: at 0 the tails fall straight; toward 1 the wind turns back and forth over a minute or two and the tails bend into slow S-curves that keep the shape of the path.
 // Knob 4: Boil. How fast the hot cluster gas evaporates the stripped clouds: at 0 the tentacles run to the bottom of the panel; at 1 the gas boils off within two seconds of leaving the disc, and the galaxy wears a short fringe of flame-like streamers with its new stars close round it.
