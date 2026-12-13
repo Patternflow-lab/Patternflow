@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Burster
 // Family:  farside
-// Idea:    A neutron star feeding from a companion is dark but for two thin hot crescents where the gas falls onto its magnetic poles, and every few seconds the fuel it has gathered catches at one spot and a ring of fire runs over the whole star; the star is so dense that its gravity bends the light of its far side round to you, so the ring does not vanish over the edge but wraps round it, hugs the whole outline when it crosses behind and closes on the far pole as a circle of light round the rim.
+// Idea:    A neutron star feeding from a companion, seen only by its own fire: wherever the falling gas strikes, the fuel on it catches and a ring of fire spreads from there and dies, so rings keep crossing the dark star, and every few seconds one catches the whole star, leaves it glittering with ash and blows sparks off its edge; the star is so dense that its gravity bends the light of its far side round to you, so a ring does not vanish over the edge but wraps round it, and one that has crossed behind closes on the far pole as a circle of light round the rim.
 // Author:  patternflow-lab
 // Date:    2026-12-13
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -11,10 +11,10 @@
 // @matrix 64x128
 // @knobs Radius=0..1, Spin=0..1, Latitude=0..1, Fuel=0..1
 //
-// Knob 1: Radius. How large the star is for its 1.5 solar masses, from 9.6 km to 29.6 km, drawn the same size: at 9.6 km gravity bends its light so hard that all but a small cap round the far pole shows, and a ring of fire crossing behind the star wraps the whole rim; at 29.6 km little more than the near half shows and the fire slides out of sight over the edge.
+// Knob 1: Radius. How large the star is for its 1.5 solar masses, from 9.6 km to 29.6 km, drawn the same size: at 9.6 km gravity bends its light so hard that all but a small cap round the far pole shows, a ring crossing behind the star wraps the whole rim, and the light climbing out of so deep a well comes out red and dim; at 29.6 km little more than the near half shows, the fire slides out of sight over the edge, and it burns whiter and brighter.
 // Knob 2: Spin. How fast the star turns, from once in 17 seconds to once in 2.4: slow, the fire spreads as round rings and both sides glow alike; fast, the side turning toward you burns bluer and brighter, the side turning away redder, and the Coriolis force holds the fire back from the poles so it races round the equator first.
 // Knob 3: Latitude. Where you look from, from just above the star's equator, where its spin carries the fire across the face from side to side, to over its pole, where the fire wheels round the middle.
-// Knob 4: Fuel. What the gathered fuel is made of: helium burns in a thin bright ring that leaves nothing behind it, every five or six seconds; turned toward hydrogen the burning is slower and much longer, the ring drags a glowing wake that cools from white through gold to red over the whole star, and the bursts come further apart.
+// Knob 4: Fuel. What the gathered fuel is made of: helium burns in thin quick rings and catches the whole star every five or six seconds; turned toward hydrogen the rings spread slower and wider and burn cooler, the ash glows longer, and the whole star catches only every fifteen seconds or so.
 
 const W = 64;
 const H = 128;
@@ -23,7 +23,9 @@ const TICK = 33333; // microseconds a step
 const RA2 = 58; // the star's outline on the panel, in half-LEDs: 29 LEDs
 const QMAX = RA2 * RA2;
 const TURN = 1 << 20;
-const NB = 3; // bursts burning at once
+const NB = 4; // bursts burning at once
+const NS = 10; // small fires spreading at once
+const NP = 192; // sparks of ash blown off the star
 const CAPHEAT = 150; // the hot spots' warmth on the ramp
 const FLOOR = 24; // light below this is taken off so the sky stays black
 const WD = 820; // the hot spot crescent's half width, Q14 of a cosine
@@ -109,7 +111,7 @@ for (let j = 0; j < NFR; j++) {
   const tau = j * 4;
   const rise = Math.min(4096, tau * 137);
   const di = (tau * 1456) >> 10;
-  FRONT[j] = di < 1024 ? (((1200 * rise) >> 12) * EXPT[di]) >> 16 : 0;
+  FRONT[j] = di < 1024 ? (((800 * rise) >> 12) * EXPT[di]) >> 16 : 0;
 }
 {
   let top = 1;
@@ -144,7 +146,7 @@ const RB = new Uint8Array(256);
 
 // light to the LED: from 22, the dimmest the panel shows, bending over short of white
 const TONE = new Uint8Array(4096);
-for (let i = 0; i < 4096; i++) TONE[i] = i ? 22 + Math.floor((i * 226) / (i + 300)) : 0;
+for (let i = 0; i < 4096; i++) TONE[i] = i ? 22 + Math.floor((i * 226) / (i + 180)) : 0;
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296) >>> 0;
 
@@ -182,10 +184,32 @@ function newState() {
     gy: new Int32Array(NB),
     gz: new Int32Array(NB),
     amp: new Int32Array(NB), // how strong it is, Q8
+    salt: new Int32Array(NB), // which of the cells its ashes light
     k1: 0,
     k2: 4096,
     k3: 0,
     k4: 245,
+    son: new Uint8Array(NS), // which small fires are spreading
+    sage: new Int32Array(NS), // milliseconds since each caught
+    slife: new Int32Array(NS), // how long it spreads before it dies
+    sx: new Int32Array(NS), // where it caught, a unit vector on the star in Q14
+    sy: new Int32Array(NS),
+    sz: new Int32Array(NS),
+    samp: new Int32Array(NS), // how bright, Q8
+    spd: new Int32Array(NS), // how slowly it spreads, milliseconds a radian
+    swait: 0, // milliseconds to the next fire
+    pon: new Uint8Array(NP), // which sparks are flying
+    ppx: new Int32Array(NP), // where, 256ths of an LED right of the panel's middle
+    ppy: new Int32Array(NP), // and up from it
+    pvx: new Int32Array(NP), // how fast, 256ths of an LED a step
+    pvy: new Int32Array(NP),
+    page: new Int32Array(NP), // steps since it left
+    plife: new Int32Array(NP), // steps it glows for
+    pamp: new Int32Array(NP), // how bright it leaves
+    pht: new Int32Array(NP), // how hot it leaves, on the ramp
+    pnext: 0, // the slot the next spark takes
+    PL: new Int32Array(NPIX), // the sparks' light on the panel, fading a little each step so each leaves a short trail
+    PT: new Int32Array(NPIX), // and that light times its warmth
     tacc: 0,
     init: false,
   };
@@ -216,6 +240,7 @@ function ignite(st, amp, age) {
   st.gy[b] = (r * SIN[ph]) >> 14;
   st.gz[b] = z;
   st.amp[b] = amp;
+  st.salt[b] = next(st) | 0;
 }
 
 // the fuel catches again once enough has gathered: five and a half seconds for helium, seventeen and a half for
@@ -237,6 +262,56 @@ function wander(st, key, lo, hi, nmin, nspan, ease) {
   st[key] += (st[key + "T"] - st[key]) >> ease;
 }
 
+// the screen's (right, up, toward you) to the star's own turning frame, rows m00 m01 m02, m10 m11 m12, 0 m21 m22:
+// where you look from, latitude 10 to 85 degrees above the equator and the axis's wobble (i is from the line of sight
+// to the spin axis), and how far it has turned
+const MV = new Int32Array(8);
+function view(st, M) {
+  const lat = 29127 + ((218453 * st.k3) >> 12) + st.wob;
+  const ii = ((262144 - lat) >> 8) & 4095;
+  const si = SIN[ii];
+  const ci = COS(ii);
+  const ph = st.rot >> 8;
+  const sp = SIN[ph];
+  const cp = COS(ph);
+  M[0] = cp;
+  M[1] = (sp * ci) >> 14;
+  M[2] = -((sp * si) >> 14);
+  M[3] = -sp;
+  M[4] = (cp * ci) >> 14;
+  M[5] = -((cp * si) >> 14);
+  M[6] = si;
+  M[7] = ci;
+}
+
+// a spark of ash leaves the point p of the star (its own frame, Q14) straight out from it; only what leaves near the
+// edge is seen against the dark, so it starts at the outline and moves out across the screen as fast as it is seen to
+function blow(st, px, py, pz, amp, heat) {
+  const M = MV;
+  const nx = (M[0] * px + M[3] * py) >> 14;
+  const ny = (M[1] * px + M[4] * py + M[6] * pz) >> 14;
+  const nz = (M[2] * px + M[5] * py + M[7] * pz) >> 14;
+  if (nz < -5000) return;
+  const r = isqrt(nx * nx + ny * ny);
+  if (r < 4096) return;
+  const v = next(st);
+  const dx = Math.floor((nx * 16384) / r);
+  const dy = Math.floor((ny * 16384) / r);
+  const sp = ((96 + (v & 255)) * r) >> 14;
+  const side = ((v >>> 7) & 63) - 32;
+  const b = st.pnext;
+  st.pnext = (b + 1) % NP;
+  st.pon[b] = 1;
+  st.ppx[b] = (dx * 7552) >> 14;
+  st.ppy[b] = (dy * 7552) >> 14;
+  st.pvx[b] = ((dx * sp) >> 14) - ((dy * side) >> 14);
+  st.pvy[b] = ((dy * sp) >> 14) + ((dx * side) >> 14);
+  st.page[b] = 0;
+  st.plife[b] = 45 + ((v >>> 13) & 63);
+  st.pamp[b] = amp;
+  st.pht[b] = heat;
+}
+
 function step(st) {
   // the spin: once in 16.7 s to once in 2.4 s
   st.rot = (st.rot + 2097 + ((12583 * st.k2) >> 12)) & (TURN - 1);
@@ -248,14 +323,114 @@ function step(st) {
   wander(st, "az", -72818, 72818, 120, 240, 7);
   wander(st, "ob", -23302, 23302, 120, 240, 7);
   st.flk += (3686 + (next(st) & 1023) - st.flk) >> 2;
-  // how long a burst takes to finish: the slowest arrival, at the poles, and six wake lives after it
+  // how long a burst takes to finish: the slowest arrival, at the poles, and three lives of its ash after it
   const mpr = 637 + ((382 * st.k4) >> 12);
   const aMax = 4096 + 1229 + ((9011 * st.k2) >> 12);
-  const end = ((((12868 * aMax) >> 12) * mpr) >> 12) + 6 * (250 + ((2850 * st.k4) >> 12)) + 300;
+  const end = ((((12868 * aMax) >> 12) * mpr) >> 12) + 3 * (4000 + ((6000 * st.k4) >> 12)) + 300;
   for (let k = 0; k < NB; k++) {
     if (!st.on[k]) continue;
     st.age[k] += dms;
     if (st.age[k] > end) st.on[k] = 0;
+  }
+  view(st, MV);
+  // the sparks: each fades a little, slows a little and moves on
+  const PL = st.PL;
+  const PT = st.PT;
+  for (let i = 0; i < NPIX; i++) {
+    PL[i] = (PL[i] * 176) >> 8;
+    PT[i] = (PT[i] * 176) >> 8;
+  }
+  for (let k = 0; k < NP; k++) {
+    if (!st.pon[k]) continue;
+    const a = ++st.page[k];
+    const life = st.plife[k];
+    if (a >= life) {
+      st.pon[k] = 0;
+      continue;
+    }
+    st.ppx[k] += st.pvx[k];
+    st.ppy[k] += st.pvy[k];
+    st.pvx[k] -= st.pvx[k] >> 5;
+    st.pvy[k] -= st.pvy[k] >> 5;
+    const x = (st.ppx[k] + 8064) >> 8;
+    const y = (16256 - st.ppy[k]) >> 8;
+    if (x < 0 || x >= W || y < 0 || y >= H) continue;
+    const f = Math.floor(((life - a) * 4096) / life);
+    const l = (st.pamp[k] * f) >> 12;
+    PL[y * W + x] += l;
+    PT[y * W + x] += l * (40 + (((st.pht[k] - 40) * f) >> 12));
+  }
+  // where gas pushes through the field and strikes the star it sets the fuel off, and the fire spreads as a ring for
+  // three or four seconds and dies before it can catch the whole star
+  for (let k = 0; k < NS; k++) {
+    if (!st.son[k]) continue;
+    st.sage[k] += dms;
+    if (st.sage[k] >= st.slife[k]) st.son[k] = 0;
+  }
+  st.swait -= dms;
+  // how much of that light faces you: when it runs low, the next fire catches at once on the side you see. (vx, vy,
+  // vz) is the way to you in the star's frame
+  const vx = MV[2];
+  const vy = MV[5];
+  const vz = MV[7];
+  let lit = 0;
+  let dim = -1;
+  let dimL = 1 << 30;
+  for (let k = 0; k < NS; k++) {
+    if (!st.son[k]) {
+      dim = k;
+      dimL = -1;
+      continue;
+    }
+    const face = Math.max(0, Math.min(4096, (((vx * st.sx[k] + vy * st.sy[k] + vz * st.sz[k]) >> 14) + 5734) >> 2));
+    const l = (((st.samp[k] * Math.floor(((st.slife[k] - st.sage[k]) * 4096) / st.slife[k])) >> 12) * face) >> 12;
+    lit += l;
+    if (l < dimL) {
+      dim = k;
+      dimL = l;
+    }
+  }
+  if (st.swait <= 0 || lit < 1000) {
+    const v = next(st);
+    const z = (((v & 32767) * 30792) >> 15) - 15396;
+    const r = SQ1M[Math.abs(z) >> 2];
+    // 10 to 100 degrees round from the middle of the face on the side turning toward you, so it crosses the face
+    const hr = Math.max(1, isqrt(vx * vx + vy * vy));
+    const hx = Math.floor((vx * 16384) / hr);
+    const hy = Math.floor((vy * 16384) / hr);
+    const an = (4096 - 114 - ((v >>> 16) & 1023)) & 4095;
+    const x = (((hx * COS(an) - hy * SIN[an]) >> 14) * r) >> 14;
+    const y = (((hx * SIN[an] + hy * COS(an)) >> 14) * r) >> 14;
+    const u = next(st);
+    st.son[dim] = 1;
+    st.sage[dim] = 0;
+    st.slife[dim] = ((2600 + (u & 1023)) * (4096 + st.k4)) >> 12;
+    st.sx[dim] = x;
+    st.sy[dim] = y;
+    st.sz[dim] = z;
+    st.samp[dim] = 320 + ((u >>> 9) & 127);
+    st.spd[dim] = ((1400 + ((u >>> 16) & 1023)) * (4096 + st.k4)) >> 12;
+    st.swait = Math.floor(((200 + (next(st) & 1023)) * 4096) / st.md);
+    blow(st, x, y, z, 200, 170);
+    blow(st, x, y, z, 200, 170);
+  }
+  // a burst's light drives a wind off the star while it burns, carrying the ash from wherever the fire has been
+  const mpr2 = 637 + ((382 * st.k4) >> 12);
+  for (let k = 0; k < NB; k++) {
+    if (!st.on[k] || st.age[k] > 4000) continue;
+    const reach = Math.floor((st.age[k] * 4096) / mpr2);
+    const cr = COS(Math.min(2047, (reach * 652) >> 12));
+    for (let t = 0; t < 3; t++) {
+      const v = next(st);
+      const z = (v & 32767) - 16384;
+      const r = SQ1M[Math.abs(z) >> 2];
+      const ph = (v >>> 16) & 4095;
+      const x = (r * COS(ph)) >> 14;
+      const y = (r * SIN[ph]) >> 14;
+      if (((st.gx[k] * x + st.gy[k] * y + st.gz[k] * z) >> 14) < cr) continue;
+      const fade = EXPT[Math.min(1023, st.age[k] >> 4)];
+      blow(st, x, y, z, (((st.amp[k] * 450) >> 8) * fade) >> 16, 210);
+    }
   }
   st.wait -= dms;
   if (st.wait <= 0) {
@@ -298,6 +473,10 @@ export function update(dt, input, params) {
 // how each column of the panel is pushed by the spin: the Doppler factor of the ray through it, cubed for the light
 // and once for the warmth (both Q12)
 const DOP3 = new Int32Array(W);
+// each small fire this frame: how bright, and the band of cosines its ring lies in
+const RAMP = new Int32Array(NS);
+const RCA = new Int32Array(NS);
+const RCB = new Int32Array(NS);
 const DOPT = new Int32Array(W);
 
 export function draw(display, params) {
@@ -307,24 +486,19 @@ export function draw(display, params) {
   const r12 = 39322 + 20 * st.k1;
   const u14 = Math.floor((72581 * 4096) / r12);
   const G = Math.floor(268435456 / (16384 - u14));
-  // where you look from: latitude 10 to 85 degrees above the equator, and the axis's wobble; i is from the line of
-  // sight to the spin axis
-  const lat = 29127 + ((218453 * st.k3) >> 12) + st.wob;
-  const ii = ((262144 - lat) >> 8) & 4095;
-  const si = SIN[ii];
-  const ci = COS(ii);
-  const ph = st.rot >> 8;
-  const sp = SIN[ph];
-  const cp = COS(ph);
-  // the screen's (right, up, toward you) to the star's own turning frame
-  const m00 = cp;
-  const m01 = (sp * ci) >> 14;
-  const m02 = -((sp * si) >> 14);
-  const m10 = -sp;
-  const m11 = (cp * ci) >> 14;
-  const m12 = -((cp * si) >> 14);
-  const m21 = si;
-  const m22 = ci;
+  // the light climbing out of a larger star loses less: its warmth and its light go up with 1 - u over their values at
+  // 9.6 km, from 1 to 1.58
+  const RS = Math.floor(((16384 - u14) * 16384) / 8824);
+  view(st, MV);
+  const m00 = MV[0];
+  const m01 = MV[1];
+  const m02 = MV[2];
+  const m10 = MV[3];
+  const m11 = MV[4];
+  const m12 = MV[5];
+  const m21 = MV[6];
+  const m22 = MV[7];
+  const si = m21;
   // the magnetic pole and the way from it down toward the equator
   const ob = ((110592 + st.ob) >> 8) & 4095;
   const sb = SIN[ob];
@@ -344,15 +518,31 @@ export function draw(display, params) {
   const sth = isqrt(s2 * 16384);
   const cf = SQ1M[sth >> 2];
   const invS = Math.floor((2867 * 16384) / sth);
-  const capL = (((300 * st.md) >> 12) * st.flk) >> 12;
+  const capL = (((180 * st.md) >> 12) * st.flk) >> 12;
   // the bursts: Coriolis holds the front back toward the poles, more as the star spins faster
   const a12 = 1229 + ((9011 * st.k2) >> 12);
   const mpr = 637 + ((382 * st.k4) >> 12);
-  const td = 250 + ((2850 * st.k4) >> 12);
+  const td = 4000 + ((6000 * st.k4) >> 12);
   const kw = Math.floor(524288 / td);
-  const wpk = 40 + ((300 * st.k4) >> 12);
+  const wpk = 380 + ((200 * st.k4) >> 12);
+  const wh0 = 190 + ((40 * st.k4) >> 12);
   const nb = [];
   for (let k = 0; k < NB; k++) if (st.on[k]) nb.push(k);
+  // hydrogen burns the small fires slower and wider, and cooler
+  const kr = 4096 - ((2048 * st.k4) >> 12);
+  const rc = (50 * st.k4) >> 12;
+  const ns = [];
+  for (let k = 0; k < NS; k++) {
+    if (!st.son[k]) continue;
+    ns.push(k);
+    const a = st.sage[k];
+    RAMP[k] = (st.samp[k] * Math.floor(((st.slife[k] - a) * 4096) / st.slife[k])) >> 12;
+    // the ring is where it caught a moment ago: between 0 and 2 s behind its outer edge
+    const outer = Math.min(2047, ((Math.floor((a * 4096) / st.spd[k]) * 652) >> 12) + 3);
+    const inner = Math.max(0, ((Math.floor(((a - 2048) * 4096) / st.spd[k]) * 652) >> 12) - 3);
+    RCA[k] = COS(outer);
+    RCB[k] = COS(inner);
+  }
   // the spin's push on each column
   const be = 164 + ((492 * st.k2) >> 12);
   const bs = (be * si) >> 14;
@@ -363,14 +553,24 @@ export function draw(display, params) {
     DOPT[x] = d;
     DOP3[x] = (((d * d) >> 12) * d) >> 12;
   }
+  const PL = st.PL;
+  const PT = st.PT;
   for (let y = 0; y < H; y++) {
     const dy2 = 127 - 2 * y;
     const dd = dy2 * dy2;
-    if (dd >= QMAX) continue;
     for (let x = 0; x < W; x++) {
       const dx2 = 2 * x - 63;
       const q = dx2 * dx2 + dd;
-      if (q >= QMAX) continue;
+      if (q >= QMAX) {
+        // off the star: only the sparks
+        const i = y * W + x;
+        const sl = PL[i];
+        if (sl <= FLOOR) continue;
+        const t = Math.min(255, Math.floor(PT[i] / sl));
+        const lum = TONE[Math.min(4095, sl - FLOOR)];
+        display.setPixel(x, y, (RR[t] * lum) >> 8, (RG[t] * lum) >> 8, (RB[t] * lum) >> 8);
+        continue;
+      }
       // bend the ray back to the point on the star it left: 1 - cos(psi) = (1 - cos(alpha)) / (1 - u)
       let cps = 16384 - (((16384 - CA[q]) * G) >> 14);
       if (cps < -16384) cps = -16384;
@@ -397,7 +597,24 @@ export function draw(display, params) {
         L += e;
         TM += e * CAPHEAT;
       }
+      // the small fires
+      for (let j = 0; j < ns.length; j++) {
+        const k = ns[j];
+        const pg = (st.sx[k] * px + st.sy[k] * py + st.sz[k] * pz) >> 14;
+        if (pg < RCA[k] || pg > RCB[k]) continue;
+        const tau = st.sage[k] - ((ACOS[(Math.max(-16384, Math.min(16384, pg)) + 16384) >> 3] * st.spd[k]) >> 12);
+        if (tau < 0 || tau >= 2048) continue;
+        const fi = (tau * kr) >> 15;
+        const f = (FRONT[fi] * RAMP[k]) >> 8;
+        L += f;
+        TM += f * (FHEAT[fi] - rc);
+      }
       // the burning fronts
+      let WK = 0;
+      let WT = 0;
+      let hs = 0;
+      let hc = 0;
+      let E = -1;
       for (let j = 0; j < nb.length; j++) {
         const k = nb[j];
         const gz = st.gz[k];
@@ -412,22 +629,53 @@ export function draw(display, params) {
         if (tau < 0) continue;
         let f = 0;
         if (tau < NFR * 4) f = (FRONT[tau >> 2] * st.amp[k]) >> 8;
+        if (f > 0) {
+          L += f;
+          TM += f * FHEAT[tau >> 2];
+        }
         const wi = (tau * kw) >> 12;
-        let wk = 0;
-        let wh = 0;
         if (wi < 1024) {
           const ex = EXPT[wi];
           const rise = Math.min(4096, tau * 34);
-          wk = (((((wpk * st.amp[k]) >> 8) * rise) >> 12) * ex) >> 16;
-          wh = 20 + ((((120 + ((80 * st.k4) >> 12)) * ex) >> 16));
+          // what the burning leaves: the layer churns in cells, and as it cools they go out one by one. One spark to
+          // a cube of the star's own frame, somewhere inside it, lit where the surface passes near it; each burst
+          // lights its own half of them, each as bright as its own fuel
+          if (E < 0) {
+            const ux = px + 16384;
+            const uy = py + 16384;
+            const uz = pz + 16384;
+            hc = Math.imul(ux >> 13, 73856093) ^ Math.imul(uy >> 13, 19349663) ^ Math.imul(uz >> 13, 83492791);
+            hs = Math.imul(ux >> 11, 73856093) ^ Math.imul(uy >> 11, 19349663) ^ Math.imul(uz >> 11, 83492791);
+            hs ^= hs >>> 13;
+            hs = Math.imul(hs, 0x5bd1e995);
+            hs ^= hs >>> 15;
+            const sx = (ux & 2047) - 640 - (((hs & 1023) * 3) >> 2);
+            const sy = (uy & 2047) - 640 - ((((hs >>> 10) & 1023) * 3) >> 2);
+            const sz = (uz & 2047) - 640 - ((((hs >>> 20) & 1023) * 3) >> 2);
+            const dd3 = sx * sx + sy * sy + sz * sz;
+            E = dd3 < 409600 ? 4096 - Math.floor(dd3 / 100) : 0;
+          }
+          if (E > 0) {
+            let hp = Math.imul(hc ^ st.salt[k], 0x85ebca6b);
+            hp ^= hp >>> 13;
+            let hb = Math.imul(hs ^ st.salt[k], 0x9e3779b1);
+            hb ^= hb >>> 16;
+            if ((hp & 7) < 3 && (hb & 3) !== 0) {
+              const wk = (((((((wpk * st.amp[k]) >> 8) * rise) >> 12) * ex) >> 16) * (E * (2048 + ((hb >>> 2) & 4095)) >> 12)) >> 12;
+              WK += wk;
+              WT += wk * (20 + ((wh0 * ex) >> 16));
+            }
+          }
         }
-        L += f + wk;
-        TM += f * (tau < NFR * 4 ? FHEAT[tau >> 2] : 120) + wk * wh;
+      }
+      if (WK > 0) {
+        L += WK;
+        TM += WT;
       }
       if (L <= 0) continue;
       let t = Math.floor(TM / L);
-      t = Math.min(255, (t * DOPT[x]) >> 12);
-      const l = (((L * BEAM[q]) >> 8) * DOP3[x]) >> 12;
+      t = Math.min(255, (((t * DOPT[x]) >> 12) * RS) >> 14);
+      const l = (((((L * BEAM[q]) >> 8) * DOP3[x]) >> 12) * RS) >> 14;
       if (l <= FLOOR) continue;
       const lum = TONE[Math.min(4095, l - FLOOR)];
       display.setPixel(x, y, (RR[t] * lum) >> 8, (RG[t] * lum) >> 8, (RB[t] * lum) >> 8);
