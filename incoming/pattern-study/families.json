@@ -925,5 +925,6 @@
   "synchrotron": { "label": "제트가 부풀린 전파 귓불", "color": "#e8a25c" },
   "bowshock": { "label": "활꼴 충격파", "color": "#d2553a" },
   "bicone": { "label": "쌍원뿔 사다리", "color": "#c2306b" },
-  "framedrag": { "label": "끌려 도는 공간", "color": "#d98a2b" }
+  "framedrag": { "label": "끌려 도는 공간", "color": "#d98a2b" },
+  "farside": { "label": "휜 빛에 드러난 뒷면", "color": "#e0703a" }
 }
