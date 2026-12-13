@@ -14,7 +14,7 @@
 // Knob 1: Hierarchy. How the three stars share the weight: at 0 the third star outweighs the Wolf-Rayet star's partner, so the three fall through each other in no order, swap partners and throw hooks every way; at 1 the third is a light star and the Wolf-Rayet binary keeps its own steady pinwheel, which the small star only stirs when it swings close.
 // Knob 2: Wind. How fast the dust coasts away from where it forms, from 0.75 to 4.25 LEDs a second: slow wind keeps tight, bright curls round the stars, fast wind stretches each hook into a long open arc that crosses the panel.
 // Knob 3: Momentum. The ratio of the companion's wind momentum to the Wolf-Rayet star's, from 0.01 at -1 to 0.4 at 1 on a log scale: a weak companion wind wraps a narrow shock cone round the companion, 25 degrees, and each swing lays one tight arm; a strong one opens the cone to 70 degrees and pushes the meeting point back toward the Wolf-Rayet star, so each swing lays two arms far apart.
-// Knob 4: Tilt. How far the stars' plane is turned from facing you: at 0 you look straight down on it and see the hooks and spirals; at 1 the plane is 75 degrees round and the spirals close into narrow upright loops.
+// Knob 4: Tilt. How far the stars' plane is turned from facing you: at 0 you look straight down on it and see the hooks and spirals; at 1 the plane is 82 degrees round and the spirals close into narrow upright loops.
 
 const W = 64;
 const H = 128;
@@ -67,16 +67,18 @@ function isqrt(n) {
 }
 
 // a grain's light and warmth by its squared distance from the stars' light, in 4 LED^2 bins out to 90 LEDs:
-// half its light at 8 LEDs and falling as the inverse square beyond, half its warmth at 14 LEDs
+// half its light at 8 LEDs and falling as the inverse square beyond, half its warmth at 14 LEDs. The warmest dust
+// stops at 215, short of the stars' blue-white
 const NQ = 2048;
 const BR = new Int32Array(NQ);
 const TT = new Uint8Array(NQ);
 for (let q = 0; q < NQ; q++) {
   BR[q] = Math.floor((256 * 12) / (12 + isqrt(4 * q)));
-  TT[q] = Math.floor((255 * 400) / (400 + 4 * q));
+  TT[q] = Math.floor((215 * 400) / (400 + 4 * q));
 }
 
-// the warmth ramp of glowing dust, white-hot to deep red, by warmth 0-255
+// one ramp of thermal light by warmth 0-255: deep red through gold to white for the dust, on to blue-white for the
+// stars
 const PR = new Uint8Array(256);
 const PG = new Uint8Array(256);
 const PB = new Uint8Array(256);
@@ -86,8 +88,8 @@ const PB = new Uint8Array(256);
     [50, 170, 30, 6],
     [110, 240, 90, 18],
     [170, 255, 165, 60],
-    [220, 255, 220, 150],
-    [255, 255, 248, 230],
+    [215, 255, 228, 170],
+    [255, 190, 210, 255],
   ];
   for (let k = 0; k < st.length - 1; k++) {
     const a = st[k];
@@ -107,10 +109,11 @@ const FLOOR = 40;
 const TONE = new Uint8Array(4096);
 for (let i = 0; i < 4096; i++) TONE[i] = Math.floor((i * 250) / (i + 260));
 
-// a star: a soft glow by squared distance in sixteenths of an LED squared, out to 3 LEDs
+// a star: a point far brighter than any dust round it, so its blue-white holds, with a glow by squared distance in
+// sixteenths of an LED squared out to 3 LEDs
 const SQ = 144;
 const STAR = new Int32Array(SQ);
-for (let q = 0; q < SQ; q++) STAR[q] = Math.floor((2400 * 6) / (6 + q)) - 100;
+for (let q = 0; q < SQ; q++) STAR[q] = Math.floor((9600 * 4) / (4 + q)) - 200;
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296) >>> 0;
 
@@ -409,8 +412,8 @@ export function draw(display, params) {
   const st = params.st;
   L.fill(0);
   TM.fill(0);
-  // the view: the stars' plane turned round the upright axis by Tilt, up to 75 degrees
-  const ti = (st.k4 * 853) >> 12;
+  // the view: the stars' plane turned round the upright axis by Tilt, up to 82 degrees
+  const ti = (st.k4 * 933) >> 12;
   const ci = SIN[(ti + 1024) & 4095];
   const si = SIN[ti];
   // the stars' light centre, which warms the dust: the three weighted by mass
@@ -436,7 +439,7 @@ export function draw(display, params) {
     const az = Math.max(-2048, Math.min(2048, z8 >> 4));
     let q = (ax * ax + ay * ay + az * az) >> 10; // 4 LED^2 bins
     if (q >= NQ) q = NQ - 1;
-    splat(X, Y, (st.gw[k] * BR[q]) >> 6, TT[q]);
+    splat(X, Y, (st.gw[k] * BR[q] * 5) >> 8, TT[q]);
   }
   for (let i = 0; i < 3; i++) {
     const X = CX8 + Math.floor(((st.x[i] >> 12) * ci) / 16384);

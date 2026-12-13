@@ -147,11 +147,11 @@ void setup() {
   }
   for (int q = 0; q < NQ; q++) {
     BR[q] = (uint16_t)((256 * 12) / (12 + (int32_t)isqrt(4 * q)));
-    TT[q] = (uint8_t)((255 * 400) / (400 + 4 * q));
+    TT[q] = (uint8_t)((215 * 400) / (400 + 4 * q));
   }
   {
     static const int16_t st[6][4] = {
-        {0, 90, 8, 2}, {50, 170, 30, 6}, {110, 240, 90, 18}, {170, 255, 165, 60}, {220, 255, 220, 150}, {255, 255, 248, 230},
+        {0, 90, 8, 2}, {50, 170, 30, 6}, {110, 240, 90, 18}, {170, 255, 165, 60}, {215, 255, 228, 170}, {255, 190, 210, 255},
     };
     for (int k = 0; k < 5; k++) {
       const int16_t* a = st[k];
@@ -165,7 +165,7 @@ void setup() {
     }
   }
   for (int32_t i = 0; i < 4096; i++) TONE[i] = (uint8_t)((i * 250) / (i + 260));
-  for (int q = 0; q < SQ; q++) STAR[q] = (int16_t)((2400 * 6) / (6 + q) - 100);
+  for (int q = 0; q < SQ; q++) STAR[q] = (int16_t)((9600 * 4) / (4 + q) - 200);
   if (!gx) {
     gx = (int16_t*)PFMem::alloc(NG * sizeof(int16_t));
     gy = (int16_t*)PFMem::alloc(NG * sizeof(int16_t));
@@ -430,8 +430,8 @@ void draw() {
   }
   memset(L, 0, NPIX * sizeof(uint32_t));
   memset(TM, 0, NPIX * sizeof(uint32_t));
-  // the view: the stars' plane turned round the upright axis by Tilt, up to 75 degrees
-  const int32_t ti = (k4V * 853) >> 12;
+  // the view: the stars' plane turned round the upright axis by Tilt, up to 82 degrees
+  const int32_t ti = (k4V * 933) >> 12;
   const int32_t ci = SIN[(ti + 1024) & 4095];
   const int32_t si = SIN[ti];
   // the stars' light centre, which warms the dust: the three weighted by mass
@@ -453,7 +453,7 @@ void draw() {
     const int32_t az = clampI(z8 >> 4, -2048, 2048);
     int32_t q = (ax * ax + ay * ay + az * az) >> 10;
     if (q >= NQ) q = NQ - 1;
-    splat(X, Y, (gw[k] * BR[q]) >> 6, TT[q]);
+    splat(X, Y, (gw[k] * BR[q] * 5) >> 8, TT[q]);
   }
   for (int i = 0; i < 3; i++) {
     const int32_t X = CX8 + (int32_t)(((int64_t)(sx_[i] >> 12) * ci) >> 14);
