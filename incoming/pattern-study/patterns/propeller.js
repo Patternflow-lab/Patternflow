@@ -372,7 +372,8 @@ function release(st) {
   if (i < 0) return;
   st.nx = (i + 1) & (NB - 1);
   const spread = st.k4 + 4096; // 0 to 8192
-  let s = 3 + Math.floor(((rndInt(st, 8) - 4) * spread) / 8192);
+  // small blobs alike at -1, size class 2; at 1 from 0 to 7 about 4
+  let s = 2 + Math.floor((spread * 2) / 8192) + Math.floor(((rndInt(st, 8) - 4) * spread) / 8192);
   let m = 1;
   if (st.train > 0) {
     st.train--;

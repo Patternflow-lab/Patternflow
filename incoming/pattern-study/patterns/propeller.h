@@ -393,7 +393,7 @@ static void release() {
   if (i < 0) return;
   nxV = (i + 1) & (NB - 1);
   const int32_t spread = k4V + 4096;
-  int32_t s = 3 + (((rndInt(8) - 4) * spread) >> 13);
+  int32_t s = 2 + ((spread * 2) >> 13) + (((rndInt(8) - 4) * spread) >> 13);
   int32_t m = 1;
   if (trainV > 0) {
     trainV--;
