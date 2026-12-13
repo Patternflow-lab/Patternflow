@@ -25,6 +25,7 @@ const BR = [400, 330, 270, 210, 160]; // their sizes, 16ths of an LED
 const TICK = 33333; // microseconds a step
 const EVAL = 6; // throws weighed in a step
 const AIM = 4; // LEDs looked at to aim a throw
+const SPOT = 5; // spots looked at to place a blob
 const WARM = 240; // steps run before the first frame: 8 s
 const NONE = 255; // a row a shape does not reach
 
@@ -176,8 +177,25 @@ function newState() {
 // ---- the hidden picture ----
 
 function blob(st, j) {
-  st.bx[j] = 160 + rndInt(st, 705);
-  st.by[j] = 240 + rndInt(st, 1569);
+  // it goes where the others are not: the farthest of a few spots from the middles of the others
+  let far = -1;
+  for (let t = 0; t < SPOT; t++) {
+    const x = 160 + rndInt(st, 705);
+    const y = 240 + rndInt(st, 1569);
+    let m = 0x7fffffff;
+    for (let i = 0; i < NB; i++) {
+      if (i === j || st.bc[i] < 0) continue;
+      const dx = x - st.bx[i];
+      const dy = y - st.by[i];
+      const d = dx * dx + dy * dy;
+      if (d < m) m = d;
+    }
+    if (m > far) {
+      far = m;
+      st.bx[j] = x;
+      st.by[j] = y;
+    }
+  }
   st.ax[j] = 160 + rndInt(st, 321); // it wanders 10 to 30 LEDs either way across, 15 to 45 up and down
   st.ay[j] = 240 + rndInt(st, 481);
   // but its middle stays on the panel

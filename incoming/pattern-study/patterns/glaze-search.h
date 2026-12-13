@@ -46,6 +46,7 @@ static const int32_t BR[NB] = {400, 330, 270, 210, 160};  // their sizes, 16ths 
 constexpr int32_t TICK = 33333;  // microseconds a step
 constexpr int EVAL = 6;          // throws weighed in a step
 constexpr int AIM = 4;           // LEDs looked at to aim a throw
+constexpr int SPOT = 5;          // spots looked at to place a blob
 constexpr int WARM = 240;        // steps run before the first frame: 8 s
 constexpr uint8_t NONE = 255;    // a row a shape does not reach
 
@@ -175,8 +176,25 @@ void setup() {
 // ---- the hidden picture ----
 
 static void blob(int j) {
-  bx[j] = 160 + rndInt(705);
-  by[j] = 240 + rndInt(1569);
+  // it goes where the others are not: the farthest of a few spots from the middles of the others
+  int32_t far = -1;
+  for (int t = 0; t < SPOT; t++) {
+    const int32_t x = 160 + rndInt(705);
+    const int32_t y = 240 + rndInt(1569);
+    int32_t m = 0x7fffffff;
+    for (int i = 0; i < NB; i++) {
+      if (i == j || bc[i] < 0) continue;
+      const int32_t dx = x - bx[i];
+      const int32_t dy = y - by[i];
+      const int32_t d = dx * dx + dy * dy;
+      if (d < m) m = d;
+    }
+    if (m > far) {
+      far = m;
+      bx[j] = x;
+      by[j] = y;
+    }
+  }
   ax[j] = 160 + rndInt(321);  // it wanders 10 to 30 LEDs either way across, 15 to 45 up and down
   ay[j] = 240 + rndInt(481);
   // but its middle stays on the panel
