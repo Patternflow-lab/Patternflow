@@ -73,7 +73,7 @@ static int16_t YT[1025];
 static int16_t ISQ[769];
 static int16_t EXPT[256];
 static uint8_t TONE[4096];
-static const int16_t GW[8] = {8, 10, 12, 34, 40, 46, 52, 58};
+static const int16_t GW[8] = {8, 10, 12, 68, 80, 92, 104, 116};
 static const int16_t GD[8] = {40, 52, 68, 104, 136, 172, 212, 256};
 
 static uint8_t* pt = nullptr;  // FREE or LIVE

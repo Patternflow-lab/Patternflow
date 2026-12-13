@@ -96,7 +96,7 @@ const EXPT = new Int32Array(256);
 // grains in eight sizes, smallest first: their brightness, and how fast their forward lobe falls off away from the
 // Sun (the lobe of a micron grain is some thirty degrees wide, of a ten-micron one eight). The three finest sizes
 // scatter sunlight blue and the rest white, so the light is kept as two brightnesses and coloured at the end
-const GW = [8, 10, 12, 34, 40, 46, 52, 58];
+const GW = [8, 10, 12, 68, 80, 92, 104, 116];
 const GD = [40, 52, 68, 104, 136, 172, 212, 256];
 // light to the LED, 0..4095 to 0..205, straight at first and bending over so a dense curtain does not clip
 const TONE = new Uint8Array(4096);
