@@ -82,7 +82,7 @@ static int16_t SIN[1024];
 static uint8_t TONE[2048];
 static int16_t FOGV[512];
 static int16_t DOME[1025];
-static uint8_t GREASE[1240];
+static uint8_t GREASE[576];
 static int16_t BLOOM[800];
 static int16_t CORE[369];
 
@@ -156,14 +156,12 @@ void setup() {
   // a breath's dome by squared distance over squared radius in 1024ths
   for (int32_t q = 0; q <= 1024; q++) DOME[q] = (int16_t)(1024 - q);
   // the grease a fingertip leaves, by squared distance in sixteenths of an LED
-  for (int32_t d = 0; d < 1240; d++) {
-    int32_t g;
+  for (int32_t d = 0; d < 576; d++) {
+    int32_t g = 0;
     if (d < 256)
       g = 255;
-    else if (d < 655)
-      g = 255 - ((d - 256) * 55) / 399;
-    else
-      g = 200 - ((d - 655) * 90) / 585;
+    else if (d < 576)
+      g = 255 - ((d - 256) * 255) / 320;
     GREASE[d] = (uint8_t)g;
   }
   // a lamp's light scattered by fog, and seen sharp through clear glass
@@ -293,11 +291,11 @@ static void stamp(int32_t x, int32_t y) {
   for (int32_t yy = y0; yy <= y1; yy++) {
     const int32_t dy = ((yy << 8) + 128 - y) >> 4;
     const int32_t dy2 = dy * dy;
-    if (dy2 >= 1240) continue;
+    if (dy2 >= 576) continue;
     for (int32_t xx = x0; xx <= x1; xx++) {
       const int32_t dx = ((xx << 8) + 128 - x) >> 4;
       const int32_t d2 = dx * dx + dy2;
-      if (d2 >= 1240) continue;
+      if (d2 >= 576) continue;
       const uint8_t g = GREASE[d2];
       const int i = yy * W + xx;
       if (G[i] < g) G[i] = g;
@@ -462,12 +460,12 @@ void draw() {
   }
   placeLamps();
   for (int i = 0; i < FN; i++) CFV[i] = (FOGV[F[i] >> 4] * TEX[i]) >> 8;
-  // the grease that keeps the fog off: none below the threshold, all of it 20 levels above
+  // the grease that keeps the fog off: none at the threshold, rising so that a line keeps the fog off fully for its first 60% and then fades
   const int32_t u = k4V >> 8;
   const int32_t thr = u >= 16 ? THR[16] : THR[u] + (((THR[u + 1] - THR[u]) * (k4V & 255)) >> 8);
   for (int32_t g = 0; g < 256; g++) {
     const int32_t d = g - thr;
-    VIS[g] = d <= 0 ? 0 : imin(256, (d * 256) / 20);
+    VIS[g] = d <= 0 ? 0 : imin(256, (d * 410) / (255 - thr));
   }
   for (int32_t y = 0; y < H; y++) {
     // the lamps along this row: their glow scattered by fog, and their sharp cores

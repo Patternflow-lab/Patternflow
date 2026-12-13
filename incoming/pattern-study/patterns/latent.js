@@ -68,13 +68,12 @@ for (let i = 0; i < 512; i++) {
 // a breath's dome, 0..1024, by the squared distance from its middle over its squared radius in 1024ths
 const DOME = new Int32Array(1025);
 for (let q = 0; q <= 1024; q++) DOME[q] = 1024 - q;
-// the grease a fingertip leaves, by squared distance in sixteenths of an LED: a flat middle a little over 2 LEDs across and a soft shoulder
-const GREASE = new Int32Array(1240);
-for (let d = 0; d < 1240; d++) {
-  let g;
+// the grease a fingertip leaves, by squared distance in sixteenths of an LED: a flat middle 2 LEDs across and a steep half-LED shoulder
+const GREASE = new Int32Array(576);
+for (let d = 0; d < 576; d++) {
+  let g = 0;
   if (d < 256) g = 255;
-  else if (d < 655) g = 255 - Math.floor(((d - 256) * 55) / 399);
-  else g = 200 - Math.floor(((d - 655) * 90) / 585);
+  else if (d < 576) g = 255 - Math.floor(((d - 256) * 255) / 320);
   GREASE[d] = g;
 }
 // a lamp's light scattered by fog, by squared distance in 512ths of a sixteenth squared, 4096 in the middle and gone 40 LEDs out
@@ -287,11 +286,11 @@ function stamp(st, x, y) {
   for (let yy = y0; yy <= y1; yy++) {
     const dy = ((yy << 8) + 128 - y) >> 4;
     const dy2 = dy * dy;
-    if (dy2 >= 1240) continue;
+    if (dy2 >= 576) continue;
     for (let xx = x0; xx <= x1; xx++) {
       const dx = ((xx << 8) + 128 - x) >> 4;
       const d2 = dx * dx + dy2;
-      if (d2 >= 1240) continue;
+      if (d2 >= 576) continue;
       const g = GREASE[d2];
       const i = yy * W + xx;
       if (st.G[i] < g) st.G[i] = g;
@@ -456,12 +455,12 @@ export function draw(display, params) {
     const f = st.F[i];
     CFV[i] = (FOGV[f >> 4] * st.TEX[i]) >> 8;
   }
-  // the grease that keeps the fog off: none below the threshold, all of it 20 levels above
+  // the grease that keeps the fog off: none at the threshold, rising so that a line keeps the fog off fully for its first 60% and then fades
   const u = st.k4 >> 8;
   const thr = u >= 16 ? THR[16] : THR[u] + (((THR[u + 1] - THR[u]) * (st.k4 & 255)) >> 8);
   for (let g = 0; g < 256; g++) {
-    const v = ((g - thr) * 256) / 20;
-    VIS[g] = v <= 0 ? 0 : v >= 256 ? 256 : Math.floor(v);
+    const d = g - thr;
+    VIS[g] = d <= 0 ? 0 : Math.min(256, Math.floor((d * 410) / (255 - thr)));
   }
   for (let y = 0; y < H; y++) {
     // the lamps along this row: their glow scattered by fog, and their sharp cores
