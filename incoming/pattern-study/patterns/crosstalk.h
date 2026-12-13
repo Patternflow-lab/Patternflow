@@ -301,7 +301,8 @@ static void step() {
     fy = rndInt(2048);
     fwait = 1500 + rndInt(2100);
   }
-  const int32_t k2 = k2V;
+  // Echo bends upward early, so the middle of the knob already has lamps putting themselves out
+  const int32_t k2 = k2V + ((k2V * (16384 - k2V)) >> 14);
   const int32_t gap = 120 + ((k4V * 3900) >> 12);
   // Warmup in eighths of its range, between two stops
   const int32_t wq = k3V + 4096;

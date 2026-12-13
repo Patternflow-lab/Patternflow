@@ -296,7 +296,8 @@ function step(st) {
     st.fy = rndInt(st, 2048);
     st.fwait = 1500 + rndInt(st, 2100);
   }
-  const k2 = st.k2;
+  // Echo bends upward early, so the middle of the knob already has lamps putting themselves out
+  const k2 = st.k2 + ((st.k2 * (16384 - st.k2)) >> 14);
   const gap = 120 + ((st.k4 * 3900) >> 12);
   // Warmup in eighths of its range, between two stops
   const wq = st.k3 + 4096;
