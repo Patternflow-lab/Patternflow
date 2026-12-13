@@ -180,6 +180,9 @@ function blob(st, j) {
   st.by[j] = 240 + rndInt(st, 1569);
   st.ax[j] = 160 + rndInt(st, 321); // it wanders 10 to 30 LEDs either way across, 15 to 45 up and down
   st.ay[j] = 240 + rndInt(st, 481);
+  // but its middle stays on the panel
+  st.ax[j] = Math.min(st.ax[j], st.bx[j], 1024 - st.bx[j]);
+  st.ay[j] = Math.min(st.ay[j], st.by[j], 2048 - st.by[j]);
   st.p1[j] = rndInt(st, 65536) << 8;
   st.p2[j] = rndInt(st, 65536) << 8;
   st.r1[j] = 3000 + rndInt(st, 6000); // across and back in 1 to 3 minutes

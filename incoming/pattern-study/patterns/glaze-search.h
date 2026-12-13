@@ -179,6 +179,11 @@ static void blob(int j) {
   by[j] = 240 + rndInt(1569);
   ax[j] = 160 + rndInt(321);  // it wanders 10 to 30 LEDs either way across, 15 to 45 up and down
   ay[j] = 240 + rndInt(481);
+  // but its middle stays on the panel
+  if (ax[j] > bx[j]) ax[j] = bx[j];
+  if (ax[j] > 1024 - bx[j]) ax[j] = 1024 - bx[j];
+  if (ay[j] > by[j]) ay[j] = by[j];
+  if (ay[j] > 2048 - by[j]) ay[j] = 2048 - by[j];
   p1[j] = rndInt(65536) << 8;
   p2[j] = rndInt(65536) << 8;
   r1[j] = 3000 + rndInt(6000);  // across and back in 1 to 3 minutes
