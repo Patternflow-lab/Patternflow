@@ -253,12 +253,14 @@ static void quake() {
   const int32_t ns = 3 + rndInt(3);
   bns[b] = ns;
   // the loops' sizes by where the quake struck: the smallest 8 LEDs at -1, 19 at 0 and 30 at 1, the rest 3.5 to 6.5 LEDs apart
-  const int32_t L1 = (8 << 8) + (k3 * 11) / 16 + rndInt(6 << 8);
-  const int32_t gap = 896 + (k3 * 3) / 32;
+  // most quakes are small and a few are large, as the crust's are: the loops grow 0.9 to 2.7 times, past 1.5 one quake in seven
+  const int32_t mag = 176 + 12288 / (24 + rndInt(232));
+  const int32_t L1 = (((8 << 8) + (k3 * 11) / 16 + rndInt(6 << 8)) * mag) >> 8;
+  const int32_t gap = ((896 + (k3 * 3) / 32) * mag) >> 8;
   int32_t cap = 0;
   for (int k = 0; k < NS; k++) {
     const int s = b * NS + k;
-    sL[s] = L1 + k * gap + rndInt(2 << 8);
+    sL[s] = imin(120 << 8, L1 + k * gap + rndInt(2 << 8));
     sp[s] = (best + (rndInt(512) << 8) - (256 << 8)) & (PH - 1);
     if (k < ns) cap += (sL[s] * 5) >> 9;
   }

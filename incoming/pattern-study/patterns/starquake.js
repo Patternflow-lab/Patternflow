@@ -250,12 +250,14 @@ function quake(st) {
   const ns = 3 + rndInt(st, 3);
   st.bns[b] = ns;
   // the loops' sizes by where the quake struck: the smallest 8 LEDs at -1, 19 at 0 and 30 at 1, the rest 3.5 to 6.5 LEDs apart
-  const L1 = (8 << 8) + Math.floor((k3 * 11) / 16) + rndInt(st, 6 << 8);
-  const gap = 896 + Math.floor((k3 * 3) / 32);
+  // most quakes are small and a few are large, as the crust's are: the loops grow 0.9 to 2.7 times, past 1.5 one quake in seven
+  const mag = 176 + Math.floor(12288 / (24 + rndInt(st, 232)));
+  const L1 = (((8 << 8) + Math.floor((k3 * 11) / 16) + rndInt(st, 6 << 8)) * mag) >> 8;
+  const gap = ((896 + Math.floor((k3 * 3) / 32)) * mag) >> 8;
   let cap = 0;
   for (let k = 0; k < NS; k++) {
     const s = b * NS + k;
-    st.sL[s] = L1 + k * gap + rndInt(st, 2 << 8);
+    st.sL[s] = Math.min(120 << 8, L1 + k * gap + rndInt(st, 2 << 8));
     st.sp[s] = (best + (rndInt(st, 512) << 8) - (256 << 8)) & (PH - 1);
     // a bead every LED or so along a line about 2.6 L long
     if (k < ns) cap += (st.sL[s] * 5) >> 9;
