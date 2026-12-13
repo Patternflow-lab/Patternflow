@@ -452,7 +452,7 @@ function readKnobs(st, kv) {
 }
 
 // a grain's weight by the density n of the cloud it came from: at Clumps -1 all the same and a little above the mean,
-// at 0 a base with the densest quarter of the cloud lifted, at 1 nothing but the densest two fifths, lit so brightly
+// at 0 a base with the densest quarter of the cloud lifted, at 1 nothing but the densest half or so, lit so brightly
 // that the panel holds as much light as at 0
 function weights(st) {
   const k = st.k3;

@@ -923,5 +923,5 @@
   "photocell": { "label": "서로의 빛을 보고 켜고 끄는 등", "color": "#f0a830" },
   "latent": { "label": "입김이 드러내는 지난 손길", "color": "#8fb3e0" },
   "synchrotron": { "label": "제트가 부풀린 전파 귓불", "color": "#e8a25c" },
-  "bowshock": { "label": "별이 밀어낸 활꼴 먼지", "color": "#d2553a" }
+  "bowshock": { "label": "활꼴 충격파", "color": "#d2553a" }
 }
