@@ -10,20 +10,25 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integers, so this copy and the JavaScript draw the same
-// LEDs. A step throws one or two parcels of the steady trickle and, during an
-// episode, a ring's worth on each cone; nothing about a parcel is integrated.
-// It keeps the step it left, its speed, its angle off the cone's wall, where
-// round the cone it left, its ring's turn, the axis's swing at that moment and
-// its light, and a frame works out its place from the clock: its distance is
-// one multiply, then ten sine reads and about twenty multiplies turn it round
-// the cone, tip it by Tilt and the swing, and turn it across. Parcels inside
-// the torus's ellipse that are not on the cone leaning toward you are dropped.
-// Its light is one division for the cosine toward you and three table reads,
-// and it goes to the four LEDs round it in a light plane and a light-times-
-// warmth plane. Each lit LED then divides the two for its warmth and goes
-// through one tone table and the warmth ramp. The first update runs fifty
-// seconds of outflow before the first frame. The parcels (109 KB) and the two
-// planes (64 KB) are allocated once in setup(), which also builds every table.
+// LEDs. A step throws one or two parcels of the steady trickle, and an episode
+// throws one ring on each cone; nothing about either is integrated. Each keeps
+// the step it left, its speed, its angle off the cone's wall, where round the
+// cone it left, the axis's swing at that moment and its light, and a frame
+// works out its place from the clock. The trickle is drawn a parcel at a time,
+// and only along the two edges of each cone as you see it: its distance is one
+// multiply, then ten sine reads and about twenty multiplies turn it round the
+// cone, tip it by Tilt and the swing, and turn it across. A ring is drawn
+// whole, four points to an LED of its radius, and its points share its tilt
+// and turn, so each costs two sine reads and about ten multiplies. A parcel or
+// a ring whose nearest point is past the panel's corners is skipped, and points
+// inside the torus's ellipse that are not on the cone leaning toward you are
+// dropped. The cosine toward you is a multiply by a reciprocal table, the light
+// it throws one more table read, and the light goes to the four LEDs round it
+// in a light plane and a light-times-warmth plane. Each lit LED then divides
+// the two for its warmth and goes through one tone table and the warmth ramp.
+// The first update runs fifty seconds of outflow before the first frame. The
+// parcels and rings (42 KB) and the two planes (64 KB) are allocated once in
+// setup(), which also builds every table.
 // No libm call runs, and nothing is allocated after setup().
 
 #pragma once
