@@ -375,13 +375,13 @@ function stepGrains(st) {
       if (d > -40 && d < 40) {
         const dens = 4096 - ((d * d * 41) >> 4);
         if ((next(st) >>> 16) < ((pc * dens) >> 12)) {
-          // the faster the grain, the more it breaks loose: one fragment, and one more for each half of the star's
-          // pull the light pushes it with past a half
+          // the faster the grain, the more it breaks loose: two fragments, and one more for each half of the star's
+          // pull the light pushes it with past one
           const z = (st.gz[i] * RQ[q]) >> 12;
           const g = st.ggen[i] + 1;
           st.ggen[i] = g + 7; // a grain breaks loose once, then flies on spent
           const fs = 4096 + ((e * ca) >> 14);
-          for (let f = 2048; f < be; f += 2048) spawn(st, rk, st.gph[i] + st.gth[i] + gauss(st) * 3000, 0, z, g, fs);
+          for (let f = 0; f < be; f += 2048) spawn(st, rk, st.gph[i] + st.gth[i] + gauss(st) * 3000, 0, z, g, fs);
         }
       }
     }

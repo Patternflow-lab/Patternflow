@@ -426,7 +426,7 @@ static void stepGrains() {
           const int32_t g = GGEN[i] + 1;
           GGEN[i] = (uint8_t)(g + 7);
           const int32_t fs = 4096 + ((e * ca) >> 14);
-          for (int32_t f = 2048; f < be; f += 2048) {
+          for (int32_t f = 0; f < be; f += 2048) {
             const uint32_t p = GPH[i] + GTH[i] + (uint32_t)(gauss() * 3000);
             spawn(rk, p, 0, z, g, fs);
           }
