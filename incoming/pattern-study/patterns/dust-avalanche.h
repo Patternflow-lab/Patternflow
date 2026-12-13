@@ -322,7 +322,7 @@ static void placeRing(int i) {
   BK[i] = (uint16_t)k;
   BTH[i] = nextR();
   BOM[i] = OM[k];
-  BIN[i] = (int16_t)((gauss() * 819) >> 12);
+  BIN[i] = (int16_t)((gauss() * 500) >> 12);
   BND[i] = (uint16_t)rndInt(4096);
 }
 
@@ -550,7 +550,7 @@ void draw() {
     LT[i] = 0;
     LS[i] = 0;
   }
-  const int32_t ta = k1V < 0 ? 136 + ((136 * k1V) >> 12) : 136 + ((717 * k1V) >> 12);
+  const int32_t ta = k1V < 0 ? 228 + ((228 * k1V) >> 12) : 228 + ((625 * k1V) >> 12);
   sT = SIN[ta & 4095];
   cT = COS(ta);
   const int32_t sf = stirOf();

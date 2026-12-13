@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Tilt=-1..1, Blowout=0..4, Eccentricity=-1..1, Stir=-1..1
 //
-// Knob 1: Tilt. How far the ring is turned toward us: at -1 exactly edge on, a needle through the mask; at 0 twelve degrees, a slender eye round a dark slit whose near side shines brighter, the way dust throws light forward; at 1 seventy-five degrees, an open ring with the avalanches curling off it in spirals.
+// Knob 1: Tilt. How far the ring is turned toward us: at -1 exactly edge on, a needle through the mask; at 0 twenty degrees, a slender eye round a dark hollow whose near side shines brighter, the way dust throws light forward; at 1 seventy-five degrees, an open ring with the avalanches curling off it in spirals.
 // Knob 2: Blowout. How hard the star's light pushes the finest dust against its pull: at 0 not at all, every grain stays on the ring and nothing avalanches; at 2 as hard as gravity pulls, the finest grains leave and the avalanches run; at 4 twice as hard, most of the dust streams away and a grain crossing the ring knocks loose more than one.
 // Knob 3: Eccentricity. How far a planet has stretched the ring's orbits, all the same way: at 0 a circle round the star; toward 1 the ring's near end swings in to six tenths of its size at the top of the panel and its far end out to 1.4 below, so the star sits off centre, the near end burns brighter and the dust let go there, faster, flies out past the far end; toward -1 the same upside down.
 // Knob 4: Stir. How stirred the ring is: twice as thick and twice as many collisions for every 0.6 of the knob, from a thin, calm ring at -1 that breaks a body about every half minute to a thick, churning one at 1 that sheds an avalanche every few seconds.
@@ -266,7 +266,7 @@ function placeRing(st, i) {
   st.bk[i] = k;
   st.bth[i] = next(st);
   st.bom[i] = OM[k];
-  st.bin[i] = (gauss(st) * 819) >> 12;
+  st.bin[i] = (gauss(st) * 500) >> 12;
   st.bnd[i] = rndInt(st, 4096);
 }
 
@@ -493,7 +493,7 @@ export function draw(display, params) {
   LT.fill(0);
   LS.fill(0);
   // the view: the ring turned toward us by the Tilt, in 4096ths of a turn, and every height scaled by the Stir
-  const ta = st.k1 < 0 ? 136 + ((136 * st.k1) >> 12) : 136 + ((717 * st.k1) >> 12);
+  const ta = st.k1 < 0 ? 228 + ((228 * st.k1) >> 12) : 228 + ((625 * st.k1) >> 12);
   const sT = SIN[ta & 4095];
   const cT = COS(ta);
   const sf = stirOf(st);
