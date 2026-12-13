@@ -10,22 +10,25 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integers, so this copy and the JavaScript draw the same
-// LEDs. A step moves each live small grain once: its conic is closed, r0 / r
-// is 1 - b (1 - cos theta), so the step reads one cosine and turns theta by
-// the circular rate times the square of that, with no division. A grain
-// running out through the ring may break more loose. The ring bodies and the
-// large fragments need no step; their mean anomaly is a start plus a fixed
-// turn times the step count, and the eccentric orbit is a second-order series
-// in it, five table reads. A frame lays every grain's light, by its distance
-// from the star and the angle it sends the light on through, on a 32 x 64
-// grid of 2 x 2-LED cells, four cells each, the finest grains' share on a
-// second grid; each LED outside the mask reads four cells of each, goes
-// through one tone table and takes its mix of pearl and cooler white from the
-// share. The grains (94 KB), the ring and its fragments (43 KB), the radius
-// tables (59 KB), the ramp (12 KB) and the two grids (16 KB) are allocated
-// once in setup(), which also builds every table; the first update runs
-// forty-five seconds of the disk. No libm call runs, and nothing is allocated
-// after setup().
+// LEDs. Every other step moves each live small grain two steps at once: its
+// conic is closed, r0 / r is 1 - b (1 - cos theta), so the move reads one
+// cosine and turns theta by the circular rate times the square of that, with
+// no division. A grain running out through the ring may break more loose,
+// once. The ring bodies and the large fragments need no step; their mean
+// anomaly is a start plus a fixed turn times the step count, and the eccentric
+// orbit comes from a table of the ring's shape, built again only when the
+// Eccentricity moves. A frame lays the light of the ring and the fragments, by
+// distance from the star and the angle it is sent on through, on a 32 x 64
+// grid of 2 x 2-LED cells as soft spots, and each small grain's on the four
+// nearest LEDs as a point, with its share on the grid for the colour; each
+// LED outside the mask reads four cells and its own point, goes through one
+// tone table and takes its cell's mix of pearl and cooler white, or the mix of
+// the cell's grains alone where they outshine the rest. The grains (58 KB),
+// the ring and its fragments (18 KB), the radius tables (58 KB), the shape
+// table (24 KB), the ramp (12 KB), the grids (28 KB) and the LEDs' points
+// (32 KB) are allocated once in setup(), which also builds every table; the
+// first update runs forty-five seconds of the disk. No libm call runs, and
+// nothing is allocated after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -51,7 +54,7 @@ constexpr int32_t TICK = 16667;  // microseconds a step, 60 steps a second
 constexpr int32_t PRE = 2700;    // steps run before the first frame, 45 seconds
 constexpr int NB = 960;          // bodies of the ring, sharing its forced eccentricity
 constexpr int NC = 256;          // large fragments of the latest break-ups, shearing round the ring
-constexpr int NS = 2560;         // small grains the starlight pushes out
+constexpr int NS = 2048;         // small grains the starlight pushes out
 constexpr int NR = 1281;         // radius tables, in eighths of an LED, out to 160 LEDs
 constexpr int NQ = 12288;        // r0 / r up to 3, in Q12
 constexpr int GW = 32;           // the light is gathered on a grid of 2x2-LED cells
@@ -101,7 +104,7 @@ static int16_t* GF = nullptr;
 static int16_t* GZ = nullptr;
 static int32_t* GAGE = nullptr;
 static uint8_t* GGEN = nullptr;
-// the light on the grid, all of it and the finest grains' share
+// the light of the ring and the fragments on the grid, and the share the small grains send bluer
 static int32_t* LT = nullptr;
 static int32_t* LS = nullptr;
 static int32_t* LM = nullptr;  // the small grains' light on the grid, for the mix only
@@ -493,9 +496,9 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
-// a grain's light l on the grid at X, Y in 256ths of an LED, shared among the four nearest cells, and the part b of it
-// the finest grains send bluer
-static inline void splat(int32_t X, int32_t Y, int32_t l, int32_t b) {
+// the light l of a body of the ring or a fragment on the grid at X, Y in 256ths of an LED, shared among the four nearest
+// cells
+static inline void splat(int32_t X, int32_t Y, int32_t l) {
   const int32_t gx = (X - 128) >> 1;
   const int32_t gy = (Y - 128) >> 1;
   const int32_t ix = gx >> 8;
@@ -510,12 +513,10 @@ static inline void splat(int32_t X, int32_t Y, int32_t l, int32_t b) {
     if (ix >= 0) {
       const int32_t f = wx * wy;
       LT[o] += (l * f) >> 16;
-      if (b > 0) LS[o] += (b * f) >> 16;
     }
     if (ix + 1 < GW) {
       const int32_t f = fx * wy;
       LT[o + 1] += (l * f) >> 16;
-      if (b > 0) LS[o + 1] += (b * f) >> 16;
     }
   }
   if (iy + 1 < GH) {
@@ -523,42 +524,61 @@ static inline void splat(int32_t X, int32_t Y, int32_t l, int32_t b) {
     if (ix >= 0) {
       const int32_t f = wx * fy;
       LT[o] += (l * f) >> 16;
-      if (b > 0) LS[o] += (b * f) >> 16;
     }
     if (ix + 1 < GW) {
       const int32_t f = fx * fy;
       LT[o + 1] += (l * f) >> 16;
-      if (b > 0) LS[o + 1] += (b * f) >> 16;
     }
   }
 }
 
-// a small grain's light l on the LEDs themselves at X, Y in 256ths of an LED, shared among the four nearest, so it shows
-// as a point; and on the grid cell under it, with the part b of it sent bluer, for the mix
+// a small grain's light l on the LEDs themselves at X, Y in 256ths of an LED, as a spot two LEDs wide: a box of that width
+// laid on the three nearest LEDs each way, half on the middle one and the rest by how far off it the grain sits, so it
+// never shrinks to a lone LED; and on the grid cell under the spot, with the part b of it sent bluer, for the mix
 static inline void speck(int32_t X, int32_t Y, int32_t l, int32_t b) {
-  const int32_t ix = X >> 8;
-  const int32_t iy = Y >> 8;
-  if (ix >= -1 && iy >= -1 && ix < W && iy < H) {
-    const int32_t fx = X & 255;
-    const int32_t fy = Y & 255;
-    const int32_t wx = 256 - fx;
-    const int32_t wy = 256 - fy;
-    const int32_t o = iy * W + ix;
-    if (iy >= 0) {
-      if (ix >= 0) LF[o] += (l * wx * wy) >> 16;
-      if (ix + 1 < W) LF[o + 1] += (l * fx * wy) >> 16;
-    }
-    if (iy + 1 < H) {
-      if (ix >= 0) LF[o + W] += (l * wx * fy) >> 16;
-      if (ix + 1 < W) LF[o + W + 1] += (l * fx * fy) >> 16;
-    }
-  }
-  const int32_t cx = X >> 9;
-  const int32_t cy = Y >> 9;
+  const int32_t ux = X + 128;
+  const int32_t uy = Y + 128;
+  const int32_t cx = ux >> 9;
+  const int32_t cy = uy >> 9;
   if (cx < 0 || cy < 0 || cx >= GW || cy >= GH) return;
-  const int32_t o = cy * GW + cx;
-  LM[o] += l;
-  if (b > 0) LS[o] += b;
+  const int32_t c = cy * GW + cx;
+  LM[c] += l;
+  if (b > 0) LS[c] += b;
+  const int32_t ix = ux >> 8;
+  const int32_t iy = uy >> 8;
+  const int32_t dx = (ux & 255) - 128;
+  const int32_t dy = (uy & 255) - 128;
+  const int32_t xa = (128 - dx) >> 1;
+  const int32_t xc = (128 + dx) >> 1;
+  const int32_t ya = (128 - dy) >> 1;
+  const int32_t yc = (128 + dy) >> 1;
+  if (ix >= 1 && ix <= W - 2 && iy >= 1 && iy <= H - 2) {
+    int32_t* p = LF + (iy - 1) * W + ix;
+    int32_t r = l * ya;
+    p[-1] += (r * xa) >> 16;
+    p[0] += r >> 9;
+    p[1] += (r * xc) >> 16;
+    p += W;
+    r = l << 7;
+    p[-1] += (r * xa) >> 16;
+    p[0] += r >> 9;
+    p[1] += (r * xc) >> 16;
+    p += W;
+    r = l * yc;
+    p[-1] += (r * xa) >> 16;
+    p[0] += r >> 9;
+    p[1] += (r * xc) >> 16;
+    return;
+  }
+  for (int32_t j = -1; j <= 1; j++) {
+    const int32_t yy = iy + j;
+    if (yy < 0 || yy >= H) continue;
+    const int32_t r = l * (j < 0 ? ya : j > 0 ? yc : 128);
+    const int32_t o = yy * W + ix;
+    if (ix >= 1) LF[o - 1] += (r * xa) >> 16;
+    LF[o] += r >> 9;
+    if (ix + 1 < W) LF[o + 1] += (r * xc) >> 16;
+  }
 }
 
 static int32_t sT = 0, cT = 16384;
@@ -571,7 +591,7 @@ static inline void put(int32_t u, int32_t v, int32_t w, int32_t a, int32_t l, in
   const int32_t lv = (l * PH[(c + 16384) >> 6]) >> 12;
   if (lv > 0) {
     const int32_t lc = lv > 32767 ? 32767 : lv;
-    if (blue < 0) splat(X, Y, lc, 0);
+    if (blue < 0) splat(X, Y, lc);
     else speck(X, Y, lc, (lc * blue) >> 12);
   }
 }
@@ -630,7 +650,7 @@ void draw() {
     const int32_t r8 = ((k0 << 5) * rq) >> 12;
     const int32_t a = (int32_t)(((GPH[i] + GTH[i]) >> 20) & 4095);
     const int32_t fade = (age < 30 && GGEN[i] == 0 ? 4096 + (30 - age) * 400 : 4096) - ((age * 11) >> 4);
-    const int32_t l = ((IR2[r8 >> 5] >> 4) * fade * 35) >> 13;
+    const int32_t l = ((IR2[r8 >> 5] >> 4) * fade * 25) >> 13;
     const int32_t w = (((GZ[i] * rq) >> 12) * sf) >> 12;
     put((r8 * COS(a)) >> 14, (r8 * SIN[a]) >> 14, w, a, l, GS[i]);
   }

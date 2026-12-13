@@ -12,9 +12,9 @@
 // @knobs Tilt=-1..1, Blowout=0..4, Eccentricity=-1..1, Stir=-1..1
 //
 // Knob 1: Tilt. How far the ring is turned toward us: at -1 exactly edge on, a needle through the mask; at 0 twenty degrees, a slender eye round a dark hollow whose near side shines brighter, the way dust throws light forward; at 1 seventy-five degrees, an open ring with the avalanches curling off it in spirals.
-// Knob 2: Blowout. How hard the star's light pushes the finest dust against its pull: at 0 not at all, every grain stays on the ring and nothing avalanches; at 2 as hard as gravity pulls, the finest grains leave and the avalanches run; at 4 twice as hard, most of the dust streams away and a grain crossing the ring knocks loose more than one.
+// Knob 2: Blowout. How hard the star's light pushes the finest dust against its pull: at 0 not at all, every grain stays on the ring and nothing avalanches; at 2 as hard as gravity pulls, the finest grains leave and each that crosses the ring on its way out knocks two more loose; at 4 twice as hard, most of the dust streams away and the finest knock loose up to four.
 // Knob 3: Eccentricity. How far a planet has stretched the ring's orbits, all the same way: at 0 a circle round the star; toward 1 the ring's near end swings in to six tenths of its size at the top of the panel and its far end out to 1.4 below, so the star sits off centre, the near end burns brighter and the dust let go there, faster, flies out past the far end; toward -1 the same upside down.
-// Knob 4: Stir. How stirred the ring is: twice as thick and twice as many collisions for every 0.6 of the knob, from a thin, calm ring at -1 that breaks a body about every half minute to a thick, churning one at 1 that sheds an avalanche every few seconds.
+// Knob 4: Stir. How stirred the ring is: twice as thick and twice as many collisions for every 0.6 of the knob, from a thin, calm ring at -1 that breaks a body every twenty seconds or so to a thick, churning one at 1 that sheds an avalanche every few seconds.
 
 const W = 64;
 const H = 128;
@@ -24,7 +24,7 @@ const TICK = 16667; // microseconds a step, 60 steps a second
 const PRE = 2700; // steps run before the first frame, 45 seconds
 const NB = 960; // bodies of the ring, sharing its forced eccentricity
 const NC = 256; // large fragments of the latest break-ups, shearing round the ring
-const NS = 2560; // small grains the starlight pushes out
+const NS = 2048; // small grains the starlight pushes out
 const NR = 1281; // radius tables, in eighths of an LED, out to 160 LEDs
 const GW = 32; // the light is gathered on a grid of 2x2-LED cells
 const GH = 64;
@@ -441,7 +441,7 @@ export function update(dt, input, params) {
   }
 }
 
-const LT = new Int32Array(GW * GH); // all the light on the grid
+const LT = new Int32Array(GW * GH); // the light of the ring and the fragments on the grid
 const LS = new Int32Array(GW * GH); // the share the finest grains send bluer
 const LM = new Int32Array(GW * GH); // the small grains' light on the grid, for the mix only
 const LF = new Int32Array(W * H); // the small grains' light on the LEDs themselves
@@ -450,9 +450,9 @@ const MG = new Uint8Array(GW * GH); // and the mix of its small grains alone
 const RLO = new Int32Array(GH); // the first and last cell of each grid row with any light
 const RHI = new Int32Array(GH);
 
-// a grain's light l on the grid at X, Y in 256ths of an LED, shared among the four nearest cells, and the part b of it
-// the finest grains send bluer
-function splat(X, Y, l, b) {
+// the light l of a body of the ring or a fragment on the grid at X, Y in 256ths of an LED, shared among the four nearest
+// cells
+function splat(X, Y, l) {
   const gx = (X - 128) >> 1;
   const gy = (Y - 128) >> 1;
   const ix = gx >> 8;
@@ -467,12 +467,10 @@ function splat(X, Y, l, b) {
     if (ix >= 0) {
       const f = wx * wy;
       LT[o] += (l * f) >> 16;
-      if (b > 0) LS[o] += (b * f) >> 16;
     }
     if (ix + 1 < GW) {
       const f = fx * wy;
       LT[o + 1] += (l * f) >> 16;
-      if (b > 0) LS[o + 1] += (b * f) >> 16;
     }
   }
   if (iy + 1 < GH) {
@@ -480,42 +478,61 @@ function splat(X, Y, l, b) {
     if (ix >= 0) {
       const f = wx * fy;
       LT[o] += (l * f) >> 16;
-      if (b > 0) LS[o] += (b * f) >> 16;
     }
     if (ix + 1 < GW) {
       const f = fx * fy;
       LT[o + 1] += (l * f) >> 16;
-      if (b > 0) LS[o + 1] += (b * f) >> 16;
     }
   }
 }
 
-// a small grain's light l on the LEDs themselves at X, Y in 256ths of an LED, shared among the four nearest, so it shows
-// as a point; and on the grid cell under it, with the part b of it sent bluer, for the mix
+// a small grain's light l on the LEDs themselves at X, Y in 256ths of an LED, as a spot two LEDs wide: a box of that width
+// laid on the three nearest LEDs each way, half on the middle one and the rest by how far off it the grain sits, so it
+// never shrinks to a lone LED; and on the grid cell under the spot, with the part b of it sent bluer, for the mix
 function speck(X, Y, l, b) {
-  const ix = X >> 8;
-  const iy = Y >> 8;
-  if (ix >= -1 && iy >= -1 && ix < W && iy < H) {
-    const fx = X & 255;
-    const fy = Y & 255;
-    const wx = 256 - fx;
-    const wy = 256 - fy;
-    const o = iy * W + ix;
-    if (iy >= 0) {
-      if (ix >= 0) LF[o] += (l * wx * wy) >> 16;
-      if (ix + 1 < W) LF[o + 1] += (l * fx * wy) >> 16;
-    }
-    if (iy + 1 < H) {
-      if (ix >= 0) LF[o + W] += (l * wx * fy) >> 16;
-      if (ix + 1 < W) LF[o + W + 1] += (l * fx * fy) >> 16;
-    }
-  }
-  const cx = X >> 9;
-  const cy = Y >> 9;
+  const ux = X + 128;
+  const uy = Y + 128;
+  const cx = ux >> 9;
+  const cy = uy >> 9;
   if (cx < 0 || cy < 0 || cx >= GW || cy >= GH) return;
-  const o = cy * GW + cx;
-  LM[o] += l;
-  if (b > 0) LS[o] += b;
+  const c = cy * GW + cx;
+  LM[c] += l;
+  if (b > 0) LS[c] += b;
+  const ix = ux >> 8;
+  const iy = uy >> 8;
+  const dx = (ux & 255) - 128;
+  const dy = (uy & 255) - 128;
+  const xa = (128 - dx) >> 1;
+  const xc = (128 + dx) >> 1;
+  const ya = (128 - dy) >> 1;
+  const yc = (128 + dy) >> 1;
+  if (ix >= 1 && ix <= W - 2 && iy >= 1 && iy <= H - 2) {
+    let o = (iy - 1) * W + ix;
+    let r = l * ya;
+    LF[o - 1] += (r * xa) >> 16;
+    LF[o] += r >> 9;
+    LF[o + 1] += (r * xc) >> 16;
+    o += W;
+    r = l << 7;
+    LF[o - 1] += (r * xa) >> 16;
+    LF[o] += r >> 9;
+    LF[o + 1] += (r * xc) >> 16;
+    o += W;
+    r = l * yc;
+    LF[o - 1] += (r * xa) >> 16;
+    LF[o] += r >> 9;
+    LF[o + 1] += (r * xc) >> 16;
+    return;
+  }
+  for (let j = -1; j <= 1; j++) {
+    const yy = iy + j;
+    if (yy < 0 || yy >= H) continue;
+    const r = l * (j < 0 ? ya : j > 0 ? yc : 128);
+    const o = yy * W + ix;
+    if (ix >= 1) LF[o - 1] += (r * xa) >> 16;
+    LF[o] += r >> 9;
+    if (ix + 1 < W) LF[o + 1] += (r * xc) >> 16;
+  }
 }
 
 export function draw(display, params) {
@@ -543,7 +560,7 @@ export function draw(display, params) {
     const lv = (l * PH[(c + 16384) >> 6]) >> 12;
     if (lv > 0) {
       const lc = lv > 32767 ? 32767 : lv;
-      if (blue < 0) splat(X, Y, lc, 0);
+      if (blue < 0) splat(X, Y, lc);
       else speck(X, Y, lc, (lc * blue) >> 12);
     }
   };
@@ -582,7 +599,7 @@ export function draw(display, params) {
     const r8 = ((k0 << 5) * rq) >> 12;
     const a = ((st.gph[i] + st.gth[i]) >>> 20) & 4095;
     const fade = (age < 30 && st.ggen[i] === 0 ? 4096 + (30 - age) * 400 : 4096) - ((age * 11) >> 4);
-    const l = ((IR2[r8 >> 5] >> 4) * fade * 35) >> 13;
+    const l = ((IR2[r8 >> 5] >> 4) * fade * 25) >> 13;
     const w = (((st.gz[i] * rq) >> 12) * sf) >> 12;
     put((r8 * COS(a)) >> 14, (r8 * SIN[a]) >> 14, w, a, l, st.gs[i]);
   }
