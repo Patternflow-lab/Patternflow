@@ -16,16 +16,19 @@
 // All 24 are built in the first update; when Spin moves, one table is rebuilt
 // a step, so a turn of the knob spreads the work over 24 steps. A step moves
 // each falling grain with two table reads and two interpolations, and every
-// fourth step the grains within 12 M also add their light to one slot of the
-// echo's history, five angles each. A frame puts each grain on the panel with
-// three more table reads, two sine reads and nine adds into a light plane and
-// a light-times-warmth plane; then the LEDs within 22 of the middle that lie
-// on the photon ring read two slots of the history, and each lit LED divides
-// the two planes for its warmth and goes through one tone table and the
-// warmth ramp. Up to 4,096 grains are kept; about 1,500 are falling at the
-// opening. The grains (52 KB), the tables (60 KB), the history (64 KB), the
-// LEDs round the ring (8 KB) and the two planes (64 KB) are allocated once
-// in setup(), which also builds the sine, tone and ramp tables.
+// fourth step each grain within 12 M adds its light to one angle of a slot of
+// the echo's history, which two running sums of nine angles then spread along
+// the ring. A frame puts each grain on the panel with three more table reads,
+// two sine reads and nine adds into a light plane and a light-times-warmth
+// plane; then the LEDs within 22 of the middle that lie on the photon ring
+// read two slots of the history, and each lit LED divides the two planes for
+// its warmth and goes through the tone table, the warmth ramp and the least
+// step that warmth needs to show. Up to 4,096 grains are kept; 2,400 to 3,800
+// are falling at the opening, and with every knob at its top the pool runs
+// full and the end of a stream is not let go. The grains (52 KB), the tables
+// (60 KB), the history (64 KB), the LEDs round the ring (8 KB) and the two
+// planes (64 KB) are allocated once in setup(), which also builds the sine,
+// tone and ramp tables.
 // No libm call runs, and nothing is allocated after setup().
 
 #pragma once
@@ -369,6 +372,9 @@ static int32_t spawnClump(uint32_t dir, int32_t sense, bool big) {
   const int32_t gap = 3;
   const int32_t s0 = 294912 + rndInt(32768);
   const int32_t peak = big ? 64 : 36 + rndInt(16);
+  // the cloud is lumpy: knots every 12 to 20 grains, so the fall can be seen running down a stream
+  const int32_t ph = rndInt(4096);
+  const int32_t kp = 4096 / (12 + rndInt(9));
   int32_t m = 0;
   for (int32_t k = 0; k < n; k++) {
     int32_t i = -1;
@@ -387,7 +393,8 @@ static int32_t spawnClump(uint32_t dir, int32_t sense, bool big) {
     gd[i] = (uint16_t)(k * gap + rndInt(gap));
     gt[i] = (uint8_t)(((nextR() & 3) == 0 && j < NF - 1) ? tb + 1 : tb);
     const int32_t taper = imin(imin(k + 1, n - k), 24);
-    gw[i] = (int16_t)((peak * taper) / 24);
+    const int32_t wv = 4096 + (int32_t)fdiv((int64_t)SIN[(ph + k * kp) & 4095] * 9 + (int64_t)SIN[(ph * 3 + (k * kp * 5) / 8) & 4095] * 6, 100);
+    gw[i] = (int16_t)((peak * taper * wv) / (24 * 4096));
   }
   return (m * peak) / 44;
 }
