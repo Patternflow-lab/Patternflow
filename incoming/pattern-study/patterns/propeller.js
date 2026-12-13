@@ -528,7 +528,7 @@ function step(st) {
       continue;
     }
     if (t > 65535) t = 65535;
-    t -= t >> 7;
+    t -= t >> 8;
     st.bx[i] = X;
     st.by[i] = Y;
     st.vx[i] = vx;

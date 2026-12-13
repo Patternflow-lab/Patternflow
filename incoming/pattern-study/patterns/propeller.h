@@ -549,7 +549,7 @@ static void step() {
       continue;
     }
     if (t > 65535) t = 65535;
-    t -= t >> 7;
+    t -= t >> 8;
     BX[i] = X;
     BY[i] = Y;
     VX[i] = vx;
