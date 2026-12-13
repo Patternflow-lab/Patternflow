@@ -19,17 +19,20 @@
 const W = 64;
 const H = 128;
 const NPIX = W * H;
-const NG = 6400; // dust parcels, a ring
+const NG = 2400; // parcels of the steady trickle, a ring
+const NR = 192; // rings thrown in episodes, a ring
+const NK = 32; // how bright a ring is round its circumference, in bins of 128 sine steps
 const TICK = 33333; // microseconds a step
-const AGEMAX = 1500; // a parcel is gone after fifty seconds
+const AGEMAX = 1500; // a parcel or a ring is gone after fifty seconds
 const CX8 = 32 << 8; // the pair on the panel, 256ths of an LED
 const CY8 = 64 << 8;
-const R08 = 2 << 8; // where a parcel starts out, inside the torus
+const R08 = 2 << 8; // where the dust starts out, inside the torus
 const RMAX8 = 100 << 8; // and past this it is off the panel
 const V0 = 4369; // the outflow, 2 LEDs a second, as Q16 LEDs a step
 const RT8 = 13 << 8; // the torus: its radius
 const HT8 = 2 << 8; // and its half-thickness
 const NTW = 1501; // how far a ring has turned by its age, out of 4096
+const RCUT = (72 << 8) * 16384; // the panel's half-diagonal, 72 LEDs, times the sine's 1
 
 // sine in Q14, 4096 steps a turn, from a Taylor series in Q24 integers, so the twin builds the same table
 const SIN = new Int32Array(4096);
@@ -66,15 +69,19 @@ function isqrt(n) {
 const TW = new Int32Array(NTW);
 for (let a = 0; a < NTW; a++) TW[a] = Math.floor((4096 * a) / (a + 300));
 
-// the light a parcel catches by its distance from the pair, in whole LEDs out to 100: half at 9 LEDs and falling
+// the light a parcel catches by its distance from the pair, in whole LEDs out to 100: half at 13 LEDs and falling
 // as the distance to the 3/2 beyond, and its warmth: white from the scattered light close in, through amber to the
 // red of the dust's own glow far out, half way at 22 LEDs
 const BR = new Int32Array(101);
 const TT = new Uint8Array(101);
 for (let r = 0; r <= 100; r++) {
-  BR[r] = Math.floor((256 * 27) / (27 + Math.floor((r * isqrt(r * 256)) / 16)));
+  BR[r] = Math.floor((256 * 47) / (47 + Math.floor((r * isqrt(r * 256)) / 16)));
   TT[r] = Math.floor((255 * 484) / (484 + r * r));
 }
+
+// 128 over a distance, by whole LEDs, as Q16, so a parcel's cosine toward you is a multiply and not a division
+const RC = new Int32Array(101);
+for (let r = 0; r <= 100; r++) RC[r] = Math.floor(8388608 / (r * 256 + 128));
 
 // how much light the dust throws toward you by the cosine of the angle between the pair's light and your eye, in
 // 257 steps from -1 to 1: Henyey-Greenstein with g = 0.4, as 256ths of its value side on, where (1 + g^2)^(3/2)
@@ -83,7 +90,7 @@ const PH = new Int32Array(257);
 for (let i = 0; i <= 256; i++) {
   const c = i - 128; // the cosine in 128ths
   // (1 + g^2 - 2 g c) in Q12 with g = 0.4: 1.16 - 0.8 c
-  const d = 4751 - Math.floor((3277 * c) / 128);
+  const d = 4751 - Math.trunc((3277 * c) / 128);
   PH[i] = Math.floor(1309696 / Math.floor((d * isqrt(d * 4096)) / 4096));
 }
 
@@ -133,27 +140,34 @@ const rndInt = (st, n) => ((next(st) >>> 16) * n) >>> 16;
 function newState() {
   return {
     seed: 1,
-    gt: new Int32Array(NG).fill(-100000), // the step a parcel left
-    gv: new Uint16Array(NG), // its speed, Q16 LEDs a step
-    ga: new Int8Array(NG), // its angle off the cone's wall, in sine steps
-    gp: new Uint16Array(NG), // where round the cone it left, in sine steps
-    gs: new Int16Array(NG), // how far its ring turns in all, in sine steps
-    gwx: new Int16Array(NG), // the axis's swing across and toward you when it left, Q14
+    // the trickle: the step a parcel left, its speed (Q16 LEDs a step), its angle off the cone's wall and where round
+    // the cone it left (sine steps), the axis's swing across and toward you when it left (Q14) and which cone
+    gt: new Int32Array(NG).fill(-100000),
+    gv: new Uint16Array(NG),
+    ga: new Int8Array(NG),
+    gp: new Uint16Array(NG),
+    gwx: new Int16Array(NG),
     gwy: new Int16Array(NG),
-    gw: new Uint8Array(NG), // its light
-    gd: new Int8Array(NG), // which cone: 1 up, -1 down
+    gd: new Int8Array(NG),
     gi: 0,
+    // the rings: the same, and how far each turns in all, how strong it is, how much dust it holds, and its knots
+    rt: new Int32Array(NR).fill(-100000),
+    rv: new Uint16Array(NR),
+    ra: new Int8Array(NR),
+    rp: new Uint16Array(NR),
+    rs: new Int16Array(NR),
+    rw: new Uint8Array(NR),
+    rm: new Uint16Array(NR),
+    rwx: new Int16Array(NR),
+    rwy: new Int16Array(NR),
+    rd: new Int8Array(NR),
+    rk: new Uint8Array(NR * NK),
+    ri: 0,
     T: 0,
     pp: 0, // the axis's slow turn, 75 seconds a round
     pn: 0, // and its nod, 23.3 seconds a round
+    pv: 0, // the outflow's slow surge, 157 seconds a round
     wait: 0, // steps to the next episode
-    epLeft: 0, // steps of the episode still to throw
-    epN: 0, // parcels a step and a cone
-    epV: V0,
-    epW: 0,
-    epS: 0,
-    epK: 0,
-    epC: new Int32Array(8),
     k1: 0,
     k2: 8192,
     k3: 0,
@@ -170,74 +184,95 @@ function readKnobs(st, kv) {
   st.k4 = Math.max(0, Math.min(4096, Math.floor(kv[3] * 4096)));
 }
 
-// the rest before the next episode, in steps: one second at Interval 0, four at 2, fourteen at 4, give or take 40%
-function restSteps(st) {
-  const base = 30 + ((((st.k2 * st.k2) >> 12) * 24) >> 12);
-  return Math.max(12, Math.floor((base * (2458 + rndInt(st, 3277))) / 4096));
-}
-
-function put(st, v, a, p, s, w, d) {
-  const k = st.gi;
-  st.gi = k + 1 >= NG ? 0 : k + 1;
-  st.gt[k] = st.T;
-  st.gv[k] = v;
-  st.ga[k] = a;
-  st.gp[k] = p & 4095;
-  st.gs[k] = s;
-  // the axis's swing now: its slow turn and a third as much of its nod
+// the axis's swing now: its slow turn and a third as much of its nod, across and toward you, Q14
+function swing(st) {
   const P1 = Math.floor((st.pp * 4096) / 2250);
   const P2 = Math.floor((st.pn * 4096) / 699);
-  st.gwx[k] = (SIN[P1] * 3 + SIN[P2]) >> 2;
-  st.gwy[k] = (SIN[(P1 + 1024) & 4095] * 3 + SIN[(P2 + 1024) & 4095]) >> 2;
-  st.gw[k] = w;
-  st.gd[k] = d;
+  return [(SIN[P1] * 3 + SIN[P2]) >> 2, (SIN[(P1 + 1024) & 4095] * 3 + SIN[(P2 + 1024) & 4095]) >> 2];
+}
+
+// one ring on cone d: its knots are five to eight bumps 28 degrees wide on a faint even ring, scaled so the ring holds
+// the same light whatever its knots
+function ring(st, v, a, s, w, m, wx, wy, d) {
+  const k = st.ri;
+  st.ri = k + 1 >= NR ? 0 : k + 1;
+  st.rt[k] = st.T;
+  st.rv[k] = v;
+  st.ra[k] = a;
+  st.rp[k] = next(st) & 4095;
+  st.rs[k] = s;
+  st.rw[k] = w;
+  st.rm[k] = m;
+  st.rwx[k] = wx;
+  st.rwy[k] = wy;
+  st.rd[k] = d;
+  const nk = 5 + rndInt(st, 4);
+  const c = [0, 0, 0, 0, 0, 0, 0, 0];
+  for (let j = 0; j < nk; j++) c[j] = next(st) & 4095;
+  const val = new Int32Array(NK);
+  let sum = 0;
+  for (let b = 0; b < NK; b++) {
+    let x = 70;
+    for (let j = 0; j < nk; j++) {
+      let e = ((b << 7) + 64 - c[j]) & 4095;
+      if (e > 2048) e = 4096 - e;
+      if (e < 320) x += 240 - Math.floor((e * 240) / 320);
+    }
+    val[b] = x;
+    sum += x;
+  }
+  for (let b = 0; b < NK; b++) st.rk[k * NK + b] = Math.min(255, Math.floor((val[b] * 4096) / sum));
 }
 
 function step(st) {
   st.T++;
   st.pp = st.pp + 1 >= 2250 ? 0 : st.pp + 1;
   st.pn = st.pn + 1 >= 699 ? 0 : st.pn + 1;
-  // the steady trickle that keeps the cones' walls faintly lit: one or two parcels a step, anywhere round either cone
+  st.pv = st.pv + 1 >= 4710 ? 0 : st.pv + 1;
+  const [wx, wy] = swing(st);
+  // the steady trickle that fills the cones' walls: one or two parcels a step. A wall is a thin shell, and its light
+  // adds up only where your sight runs along it, at the two edges of the cone as you see it, so the trickle is
+  // drawn there alone: within 22 degrees either side of straight across
   const nt = 1 + (next(st) >>> 31);
   for (let n = 0; n < nt; n++) {
     const u = next(st);
-    const v = V0 - 262 + (((u & 255) * 524) >> 8);
-    put(st, v, ((u >>> 8) & 63) - 32, u >>> 14, 300, 36, u >>> 31 ? 1 : -1);
-  }
-  // an episode: a ring of dust on each cone, thrown over four steps
-  if (st.epLeft > 0) {
-    st.epLeft--;
-    for (let d = -1; d <= 1; d += 2) {
-      for (let n = 0; n < st.epN; n++) {
-        const u = next(st);
-        let p = u & 4095;
-        // half the ring is gathered into knots
-        if ((u >>> 12) & 1) {
-          const c = st.epC[((u >>> 13) & 7) % st.epK];
-          p = c + (((u >>> 16) & 255) - 128) + (((u >>> 24) & 127) - 64);
-        }
-        const v = st.epV - 22 + (next(st) & 43);
-        put(st, v, (next(st) & 15) - 8, p, st.epS, st.epW, d);
-      }
-    }
+    const k = st.gi;
+    st.gi = k + 1 >= NG ? 0 : k + 1;
+    st.gt[k] = st.T;
+    st.gv[k] = V0 - 262 + (((u & 255) * 524) >> 8);
+    st.ga[k] = ((u >>> 8) & 31) - 16;
+    st.gp[k] = (((u >>> 14) & 1 ? 2048 : 0) + ((u >>> 15) & 511) - 256) & 4095;
+    st.gwx[k] = wx;
+    st.gwy[k] = wy;
+    st.gd[k] = u >>> 31 ? 1 : -1;
   }
   st.wait--;
   if (st.wait <= 0) {
-    const rest = restSteps(st);
-    st.wait = rest;
-    // the parcels an episode throws grow with the rest before it, so the cones hold about the same dust at any
-    // Interval: about 110 a second of rest, in four steps and two cones
-    const total = Math.min(1600, Math.floor((rest * 110) / 30));
-    st.epN = Math.max(4, total >> 3);
-    st.epLeft = 4;
+    // the rest before the next episode: about one and a half seconds at Interval 0, four and a half at 2, fourteen
+    // at 4, give or take 40%; one in sixteen rests is a long quiet two and a fifth times as long, one in sixteen a
+    // quick second episode
+    const base = 45 + ((((st.k2 * st.k2) >> 12) * 24) >> 12);
     const u = next(st);
-    const great = (u & 7) === 0;
-    st.epV = Math.floor((V0 * (3686 + ((u >>> 3) & 819))) / 4096); // 0.9 to 1.1 of the outflow
-    if (great) st.epV = Math.floor((st.epV * 4710) / 4096);
-    st.epW = great ? 255 : 110 + ((u >>> 13) & 63) + ((u >>> 19) & 31);
-    st.epS = 200 + ((u >>> 24) & 255) + ((u >>> 25) & 127);
-    st.epK = 5 + rndInt(st, 4);
-    for (let j = 0; j < st.epK; j++) st.epC[j] = next(st) & 4095;
+    let f = 2458 + (((u & 65535) * 3277) >>> 16);
+    const q = (u >>> 16) & 15;
+    if (q === 0) f = (f * 9011) >> 12;
+    else if (q === 1) f = (f * 1434) >> 12;
+    const rest = Math.max(12, (base * f) >> 12);
+    st.wait = rest;
+    // the dust an episode throws grows with the rest before it, so the cones hold about the same at any Interval:
+    // the worth of about 110 parcels a second of rest over the two cones
+    const m = Math.min(800, Math.floor((rest * 110) / 60));
+    const g = next(st);
+    const great = (g & 7) === 0;
+    // the outflow surges and slackens by 15% over 157 seconds, and each episode is within 8% of it
+    const surge = 4096 + ((SIN[Math.floor((st.pv * 4096) / 4710)] * 614) >> 14);
+    let v = Math.floor((((V0 * surge) >> 12) * (3768 + ((g >>> 3) & 655))) / 4096);
+    if (great) v = Math.floor((v * 4710) / 4096);
+    const w = great ? 255 : 120 + ((g >>> 13) & 63) + ((g >>> 19) & 31);
+    const a = ((g >>> 24) & 63) - 32;
+    const s = 200 + rndInt(st, 380);
+    ring(st, v, a, s, w, m, wx, wy, 1);
+    ring(st, v, a, s, w, m, wx, wy, -1);
   }
 }
 
@@ -303,6 +338,30 @@ function splat(x, y, v, t) {
   }
 }
 
+// the frame's view, set at the top of draw
+const V = { a0: 0, tau: 0, aw: 0, hy8: 0, qx: 0, qy: 0 };
+
+// a point of dust at (px, pd) round the axis and za along it, on cone d; A1 and A2 are za times the tilt's cosine and
+// sine, cT and sT the tilt, cP and sP the turn across. Its light is v at side-on, of warmth t, at distance rl and with
+// 128 over the distance rc. Returns nothing; the point is dropped if it is off the panel or behind the torus
+function dot(px, pd, za, A1, A2, cT, sT, cP, sP, d, rc, v, t) {
+  const y1 = (A1 - pd * sT) >> 14;
+  const d1 = (A2 + pd * cT) >> 14;
+  const X = (px * cP - y1 * sP) >> 14;
+  const Y = (px * sP + y1 * cP) >> 14;
+  const sx = CX8 + X;
+  const sy = CY8 - Y;
+  if (sx < -256 || sx >= (W + 1) << 8 || sy < -256 || sy >= (H + 1) << 8) return;
+  // behind the torus? Only the cone that leans toward you rises clear of it
+  if (X > -RT8 && X < RT8 && Y > -V.hy8 && Y < V.hy8) {
+    const nx = (X * V.qx) >> 12;
+    const ny = (Y * V.qy) >> 12;
+    if (nx * nx + ny * ny < 16777216 && !(d * V.tau > 0 && Math.abs(za) > HT8)) return;
+  }
+  const ci = 128 + ((d1 * rc) >> 16);
+  splat(sx, sy, (v * PH[ci < 0 ? 0 : ci > 256 ? 256 : ci]) >> 8, t);
+}
+
 export function draw(display, params) {
   if (!params.st || !params.st.init) update(0, null, params);
   const st = params.st;
@@ -312,11 +371,12 @@ export function draw(display, params) {
   const tau = (st.k3 * 603) >> 12; // the axis tipped toward you, up to 53 degrees
   const aw = (st.k4 * 228) >> 12; // the axis's swing, up to 20 degrees
   // the torus as you see it, an ellipse
-  const sTau = SIN[tau & 4095];
-  const hy8 = HT8 + ((RT8 * Math.abs(sTau)) >> 14);
-  const qx = Math.floor(16777216 / RT8);
-  const qy = Math.floor(16777216 / hy8);
+  V.tau = tau;
+  V.hy8 = HT8 + ((RT8 * Math.abs(SIN[tau & 4095])) >> 14);
+  V.qx = Math.floor(16777216 / RT8);
+  V.qy = Math.floor(16777216 / V.hy8);
   const T = st.T;
+  // the trickle, a parcel at a time
   for (let k = 0; k < NG; k++) {
     const age = T - st.gt[k];
     if (age < 0 || age >= AGEMAX) continue;
@@ -325,36 +385,76 @@ export function draw(display, params) {
     const a = a0 + st.ga[k];
     const za = ((r8 * SIN[(a + 1024) & 4095]) >> 14) * st.gd[k];
     const rho = (r8 * SIN[a & 4095]) >> 14;
-    const ph = (st.gp[k] + ((st.gs[k] * TW[age]) >> 12)) & 4095;
-    const px = (rho * SIN[(ph + 1024) & 4095]) >> 14;
-    const pd = (rho * SIN[ph]) >> 14;
     // the axis as it was when the parcel left: tipped toward you by Tilt and its swing, turned across by its swing
     const tc = (tau + ((aw * st.gwy[k]) >> 14)) & 4095;
     const cT = SIN[(tc + 1024) & 4095];
     const sT = SIN[tc];
-    const y1 = (za * cT - pd * sT) >> 14;
-    const d1 = (za * sT + pd * cT) >> 14;
+    const A1 = za * cT;
+    // the nearest the parcel's ring comes to the pair as you see it: past the panel's corners, it is gone
+    if (Math.abs(A1) - Math.abs(rho * sT) > RCUT) continue;
+    const ph = (st.gp[k] + ((300 * TW[age]) >> 12)) & 4095;
     const pc = ((aw * st.gwx[k]) >> 14) & 4095;
+    const rl = r8 >> 8;
+    dot(
+      (rho * SIN[(ph + 1024) & 4095]) >> 14,
+      (rho * SIN[ph]) >> 14,
+      za,
+      A1,
+      za * sT,
+      cT,
+      sT,
+      SIN[(pc + 1024) & 4095],
+      SIN[pc],
+      st.gd[k],
+      RC[rl],
+      (40 * BR[rl]) >> 5,
+      TT[rl],
+    );
+  }
+  // the rings, each drawn whole: four points to an LED of its radius, so a wide ring is as unbroken as a narrow one,
+  // each with its share of the ring's light and the brightness of its knots
+  for (let k = 0; k < NR; k++) {
+    const age = T - st.rt[k];
+    if (age < 0 || age >= AGEMAX) continue;
+    const r8 = R08 + ((st.rv[k] * age) >> 8);
+    if (r8 >= RMAX8) continue;
+    const a = a0 + st.ra[k];
+    const d = st.rd[k];
+    const za = ((r8 * SIN[(a + 1024) & 4095]) >> 14) * d;
+    const rho = (r8 * SIN[a & 4095]) >> 14;
+    const tc = (tau + ((aw * st.rwy[k]) >> 14)) & 4095;
+    const cT = SIN[(tc + 1024) & 4095];
+    const sT = SIN[tc];
+    const A1 = za * cT;
+    if (Math.abs(A1) - Math.abs(rho * sT) > RCUT) continue;
+    const A2 = za * sT;
+    const pc = ((aw * st.rwx[k]) >> 14) & 4095;
     const cP = SIN[(pc + 1024) & 4095];
     const sP = SIN[pc];
-    const X = (px * cP - y1 * sP) >> 14;
-    const Y = (px * sP + y1 * cP) >> 14;
-    const sx = CX8 + X;
-    const sy = CY8 - Y;
-    if (sx < -256 || sx >= (W + 1) << 8 || sy < -256 || sy >= (H + 1) << 8) continue;
-    // behind the torus? Only the cone that leans toward you rises clear of it
-    if (X > -RT8 && X < RT8 && Y > -hy8 && Y < hy8) {
-      const nx = (X * qx) >> 12;
-      const ny = (Y * qy) >> 12;
-      if (nx * nx + ny * ny < 16777216) {
-        const near = st.gd[k] * tau > 0 && Math.abs(za) > HT8;
-        if (!near) continue;
-      }
-    }
     const rl = r8 >> 8;
-    const ci = 128 + Math.trunc((d1 * 128) / r8);
-    const v = (st.gw[k] * BR[rl] * PH[ci < 0 ? 0 : ci > 256 ? 256 : ci]) >> 13;
-    splat(sx, sy, v, TT[rl]);
+    const n = 8 + (rho >> 6);
+    const lb = Math.floor((st.rw[k] * BR[rl] * st.rm[k]) / n) >> 4;
+    const dq = Math.floor(1048576 / n);
+    let q = (st.rp[k] + ((st.rs[k] * TW[age]) >> 12)) << 8;
+    const kb = k * NK;
+    for (let j = 0; j < n; j++, q += dq) {
+      const ph = (q >> 8) & 4095;
+      dot(
+        (rho * SIN[(ph + 1024) & 4095]) >> 14,
+        (rho * SIN[ph]) >> 14,
+        za,
+        A1,
+        A2,
+        cT,
+        sT,
+        cP,
+        sP,
+        d,
+        RC[rl],
+        (lb * st.rk[kb + (ph >> 7)]) >> 8,
+        TT[rl],
+      );
+    }
   }
   for (let o = 0; o < NPIX; o++) {
     const l = L[o];
