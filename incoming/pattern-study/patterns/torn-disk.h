@@ -478,15 +478,15 @@ void draw() {
   }
   // the shadow's edge: light that has gone round the hole, brightest on the side coming toward you, flaring white as
   // gas falls in
-  const int32_t pb = 16 + ((inner * 3) >> 8) + (flare >> 4);
-  const int32_t pt = imin(255, 170 + (flare >> 5));
+  const int32_t pb = 24 + ((inner * 3) >> 7) + (flare >> 4);
+  const int32_t pt = imin(255, 200 + (flare >> 5));
   for (int32_t j = 0; j < 256; j++) {
     const int32_t th = j << 4;
     const int32_t px = (rsh * SIN[(th + 1024) & 4095]) >> 14;
     int32_t py = cyc + ((rsh * SIN[th]) >> 14);
     if (py * ey > cut) py = cut * ey;
     const int32_t side = py * ey;  // up to the cut toward you
-    const int32_t v = imax(4, (pb * (512 + (int32_t)fdiv((int64_t)side * 384, rsh))) >> 9);
+    const int32_t v = imax(4, (pb * (512 + (int32_t)fdiv((int64_t)side * 192, rsh))) >> 9);
     splat(CX8 + ((px * SC) >> 8), CY8 - ((py * SC) >> 8), v, pt);
   }
   for (int o = 0; o < NPIX; o++) {

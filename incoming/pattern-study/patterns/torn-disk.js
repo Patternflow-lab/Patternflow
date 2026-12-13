@@ -452,15 +452,15 @@ export function draw(display, params) {
   }
   // the shadow's edge: light that has gone round the hole, brightest on the side coming toward you, flaring white as
   // gas falls in
-  const pb = 16 + ((inner * 3) >> 8) + (st.flare >> 4);
-  const pt = Math.min(255, 170 + (st.flare >> 5));
+  const pb = 24 + ((inner * 3) >> 7) + (st.flare >> 4);
+  const pt = Math.min(255, 200 + (st.flare >> 5));
   for (let j = 0; j < 256; j++) {
     const th = j << 4;
     const px = (rsh * SIN[(th + 1024) & 4095]) >> 14;
     let py = cyc + ((rsh * SIN[th]) >> 14);
     if (py * ey > cut) py = cut * ey;
     const side = py * ey; // up to the cut toward you
-    const v = Math.max(4, (pb * (512 + Math.floor((side * 384) / rsh))) >> 9);
+    const v = Math.max(4, (pb * (512 + Math.floor((side * 192) / rsh))) >> 9);
     splat(CX8 + ((px * SC) >> 8), CY8 - ((py * SC) >> 8), v, pt);
   }
   for (let o = 0; o < NPIX; o++) {
