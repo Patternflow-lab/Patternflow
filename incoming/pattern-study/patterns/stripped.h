@@ -19,7 +19,7 @@
 // grid, then reads each LED's light from its own sum and from four cells of
 // that grid, divides once for the warmth where it is lit, and goes through
 // one tone table and the warmth ramp. A new Lean turns every parcel through a
-// 3 x 3 matrix, once. The parcels (36 KB), the old stars (8 KB) and the
+// 3 x 3 matrix, once. The parcels (58 KB), the old stars (8 KB) and the
 // frame's sums (72 KB) are allocated once in setup(), which also builds every
 // table; the first update sets the clouds and runs 30 seconds of wind.
 // No libm call runs, and nothing is allocated after setup().
