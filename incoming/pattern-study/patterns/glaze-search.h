@@ -42,6 +42,7 @@ constexpr int H = FRAME_H;
 constexpr int N = W * H;
 constexpr int KMAX = 90;         // shapes the painting can hold
 constexpr int NB = 5;            // blobs of colour in the hidden picture
+static const int32_t BR[NB] = {400, 330, 270, 210, 160};  // their sizes, 16ths of an LED
 constexpr int32_t TICK = 33333;  // microseconds a step
 constexpr int EVAL = 6;          // throws weighed in a step
 constexpr int AIM = 4;           // LEDs looked at to aim a throw
@@ -182,7 +183,8 @@ static void blob(int j) {
   p2[j] = rndInt(65536) << 8;
   r1[j] = 1500 + rndInt(3000);  // across once in 2 to 6 minutes
   r2[j] = 1200 + rndInt(2400);
-  br[j] = 144 + rndInt(273);  // 9 to 26 LEDs across its middle
+  // each place in the picture keeps one size, 25 LEDs to 10 across its middle, so the picture holds the same light whichever blobs it has
+  br[j] = BR[j];
   int32_t c = rndInt(NPAL);
   for (int i = 0; i < NB; i++)
     if (i != j && bc[i] == c) c = (c + 1 + rndInt(NPAL - 1)) % NPAL;
