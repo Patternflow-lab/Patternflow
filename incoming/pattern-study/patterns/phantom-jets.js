@@ -21,7 +21,7 @@ const H = 128;
 const NPIX = W * H;
 const HW = W >> 1;
 const HH = H >> 1;
-const N = 2600; // ice grains
+const N = 2100; // ice grains
 const TICK = 33333; // microseconds a step
 const WARM = 420; // steps run before the first frame: 14 s, so the arcs are full
 const PH = 1048576; // a phase turn
@@ -96,7 +96,7 @@ const EXPT = new Int32Array(256);
 // grains in eight sizes, smallest first: their brightness, and how fast their forward lobe falls off away from the
 // Sun (the lobe of a micron grain is some thirty degrees wide, of a ten-micron one eight). The three finest sizes
 // scatter sunlight blue and the rest white, so the light is kept as two brightnesses and coloured at the end
-const GW = [8, 10, 12, 68, 80, 92, 104, 116];
+const GW = [10, 13, 16, 88, 104, 120, 134, 150];
 const GD = [40, 52, 68, 104, 136, 172, 212, 256];
 // light to the LED, 0..4095 to 0..205, straight at first and bending over so a dense curtain does not clip
 const TONE = new Uint8Array(4096);
@@ -272,7 +272,7 @@ function step(st) {
   }
   const pc = (st.k1 + 4096) >> 1; // the share of grains from curtains, in 4096ths
   const b0 = 2050 + ((st.k2 * 400) >> 12);
-  st.acc += 4400;
+  st.acc += 3400;
   while (st.acc >= 256) {
     st.acc -= 256;
     const r = next(st);
@@ -298,7 +298,18 @@ function step(st) {
       launch(st, st.js[j], st.ju[j], a, b, f, size);
     }
   }
-  // gravity, then the step
+  // the exposure fades; then each grain falls and moves, and adds its light where the Sun reaches it and the moon
+  // does not hide it
+  expose(st);
+  const cf = V[0];
+  const sf = V[1];
+  const ct = V[2];
+  const stt = V[3];
+  const sx = V[4];
+  const sy = V[5];
+  const sz = V[6];
+  const tl = st.tl;
+  const hl = st.hl;
   for (let i = 0; i < N; i++) {
     if (st.pt[i] === FREE) continue;
     const x6 = st.px[i] >> 10;
@@ -321,9 +332,30 @@ function step(st) {
     const az = st.pz[i] >> 16;
     const ay = st.py[i] >> 16;
     // gone out of the sides, or so high and still climbing that it will not be back in view for a long while
-    if (ax > 50 || ax < -50 || az > 50 || az < -50 || ay < -50 || (ay > 112 && st.vy[i] > 0)) st.pt[i] = FREE;
+    if (ax > 50 || ax < -50 || az > 50 || az < -50 || ay < -50 || (ay > 112 && st.vy[i] > 0)) {
+      st.pt[i] = FREE;
+      continue;
+    }
+    const x8 = st.px[i] >> 8;
+    const y8 = st.py[i] >> 8;
+    const z8 = st.pz[i] >> 8;
+    const X = (x8 * cf + z8 * sf) >> 14;
+    const Z1 = (z8 * cf - x8 * sf) >> 14;
+    const Y = (y8 * ct - Z1 * stt) >> 14;
+    const Z = (y8 * stt + Z1 * ct) >> 14;
+    const X6 = X >> 2;
+    const Y6 = Y >> 2;
+    const Z6 = Z >> 2;
+    const q2 = X6 * X6 + Y6 * Y6;
+    // behind the moon
+    if (Z < 0 && q2 < R6SQ) continue;
+    // in its shadow
+    const p = (X6 * sx + Y6 * sy + Z6 * sz) >> 14;
+    if (p < 0 && q2 + Z6 * Z6 - p * p < R6SQ) continue;
+    const b = st.ps[i] >> 5;
+    if (b < 3) splat(hl, HW, HH, (CX + X) >> 1, (CY - Y) >> 1, LW[b]);
+    else splat(tl, W, H, CX + X, CY - Y, LW[b]);
   }
-  light(st);
 }
 
 // the view and the Sun this step: V holds the turn about the pole (cos, sin), the pole's tip toward you (cos, sin),
@@ -374,45 +406,24 @@ function splat(L, w, h, x, y, v) {
   }
 }
 
-// the step's light: the exposure fades, and each grain the Sun reaches and the moon does not hide adds its light
-function light(st) {
+// the step's exposure: it fades, the faintest light going out, and each size's light is set for this view
+function expose(st) {
   view(st);
-  const cf = V[0];
-  const sf = V[1];
-  const ct = V[2];
-  const stt = V[3];
-  const sx = V[4];
-  const sy = V[5];
-  const sz = V[6];
   const aq = V[9];
   // each size's light, its forward lobe read at alpha; the exposure opens as the Sun moves off the line
   const gain = 256 + Math.max(0, aq - 48) * 2;
   for (let b = 0; b < 8; b++) LW[b] = (((GW[b] * EXPT[Math.min(255, (aq * GD[b]) >> 8)]) >> 12) * gain) >> 8;
   const tl = st.tl;
-  for (let o = 0; o < NPIX; o++) if (tl[o] !== 0) tl[o] = (tl[o] * FADE) >> 8;
+  for (let o = 0; o < NPIX; o++) {
+    if (tl[o] === 0) continue;
+    const v = (tl[o] * FADE) >> 8;
+    tl[o] = v < 4 ? 0 : v;
+  }
   const hl = st.hl;
-  for (let o = 0; o < HW * HH; o++) if (hl[o] !== 0) hl[o] = (hl[o] * FADE) >> 8;
-  for (let i = 0; i < N; i++) {
-    if (st.pt[i] === FREE) continue;
-    const x8 = st.px[i] >> 8;
-    const y8 = st.py[i] >> 8;
-    const z8 = st.pz[i] >> 8;
-    const X = (x8 * cf + z8 * sf) >> 14;
-    const Z1 = (z8 * cf - x8 * sf) >> 14;
-    const Y = (y8 * ct - Z1 * stt) >> 14;
-    const Z = (y8 * stt + Z1 * ct) >> 14;
-    const X6 = X >> 2;
-    const Y6 = Y >> 2;
-    const Z6 = Z >> 2;
-    const q2 = X6 * X6 + Y6 * Y6;
-    // behind the moon
-    if (Z < 0 && q2 < R6SQ) continue;
-    // in its shadow
-    const p = (X6 * sx + Y6 * sy + Z6 * sz) >> 14;
-    if (p < 0 && q2 + Z6 * Z6 - p * p < R6SQ) continue;
-    const b = st.ps[i] >> 5;
-    if (b < 3) splat(hl, HW, HH, (CX + X) >> 1, (CY - Y) >> 1, LW[b]);
-    else splat(tl, W, H, CX + X, CY - Y, LW[b]);
+  for (let o = 0; o < HW * HH; o++) {
+    if (hl[o] === 0) continue;
+    const v = (hl[o] * FADE) >> 8;
+    hl[o] = v < 2 ? 0 : v;
   }
 }
 
@@ -457,8 +468,34 @@ export function draw(display, params) {
   for (let c = 0; c < HW * HH; c++) {
     const v = hl[c];
     if (v === 0) continue;
-    const x0 = ((c & 31) << 1) - 1;
-    const y0 = ((c >> 5) << 1) - 1;
+    const cx = c & 31;
+    const cy = c >> 5;
+    const x0 = (cx << 1) - 1;
+    const y0 = (cy << 1) - 1;
+    if (cx > 0 && cx < HW - 1 && cy > 0 && cy < HH - 1) {
+      // away from the edges all sixteen LEDs are on the panel
+      const a = v >> 4;
+      const b = (v * 3) >> 4;
+      const d = (v * 9) >> 4;
+      let o = y0 * W + x0;
+      LS[o] = Math.min(65535, LS[o] + a);
+      LS[o + 1] = Math.min(65535, LS[o + 1] + b);
+      LS[o + 2] = Math.min(65535, LS[o + 2] + b);
+      LS[o + 3] = Math.min(65535, LS[o + 3] + a);
+      for (let j = 1; j < 3; j++) {
+        o += W;
+        LS[o] = Math.min(65535, LS[o] + b);
+        LS[o + 1] = Math.min(65535, LS[o + 1] + d);
+        LS[o + 2] = Math.min(65535, LS[o + 2] + d);
+        LS[o + 3] = Math.min(65535, LS[o + 3] + b);
+      }
+      o += W;
+      LS[o] = Math.min(65535, LS[o] + a);
+      LS[o + 1] = Math.min(65535, LS[o + 1] + b);
+      LS[o + 2] = Math.min(65535, LS[o + 2] + b);
+      LS[o + 3] = Math.min(65535, LS[o + 3] + a);
+      continue;
+    }
     for (let j = 0; j < 4; j++) {
       const y = y0 + j;
       if (y < 0 || y >= H) continue;

@@ -10,21 +10,22 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integers, so this copy and the JavaScript draw the same
-// LEDs. A step opens and closes the fissures, launches some twenty grains
-// from them, each with one table read for the height of the ice and one for
-// the length of its lean, and moves every grain: its squared distance from the
-// moon's centre picks the pull from a table of GM / r^3 by r^2, three
-// multiplies give the pull and three adds the move. The step then fades a
-// long exposure by 218/256 and turns each grain into the view with eight
-// multiplies, drops it if the moon hides or shades it (two squared lengths
-// and a dot product with the Sun) and adds its light, read from an eight-size
-// table built once a step, to the four LEDs round it, or to the four cells
-// round it on a half-size grid for the fine grains. A frame spreads that grid
-// over the LEDs, adds the rim from a list of the LEDs near the limb with four
-// sub-samples each, and puts each lit LED through one 4096-step tone table.
-// The grains (83 KB), the exposure (60 KB), the frame (48 KB) and the rim
-// list are allocated once in setup(), which also builds every table. No libm
-// call runs, and nothing is allocated after setup().
+// LEDs. A step opens and closes the fissures and tries some thirteen grains,
+// about half of which leave, each with one table read for the height of the
+// ice and one for the length of its lean. It fades a long exposure by 218/256,
+// letting the faintest light go out, and then moves every grain: its squared
+// distance from the moon's centre picks the pull from a table of GM / r^3 by
+// r^2, three multiplies give the pull and three adds the move. In the same
+// pass the grain is turned into the view with eight multiplies, dropped if the
+// moon hides or shades it (two squared lengths and a dot product with the Sun)
+// and its light, read from an eight-size table built once a step, is added to
+// the four LEDs round it, or to the four cells round it on a half-size grid for
+// the fine grains. A frame spreads that grid over the LEDs, adds the rim from a
+// list of the LEDs near the limb with four sub-samples each, and puts each lit
+// LED through one 4096-step tone table. The grains (55 KB), the exposure
+// (20 KB), the frame (32 KB) and the rim list (16 KB) are allocated once in
+// setup(), which also builds every table. No libm call runs, and nothing is
+// allocated after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -47,7 +48,7 @@ constexpr int H = FRAME_H;
 constexpr int NPIX = W * H;
 constexpr int HW = W >> 1;
 constexpr int HH = H >> 1;
-constexpr int N = 2600;          // ice grains
+constexpr int N = 2100;          // ice grains
 constexpr int32_t TICK = 33333;  // microseconds a step
 constexpr int WARM = 420;        // steps run before the first frame: 14 s, so the arcs are full
 constexpr int32_t PH = 1048576;  // a phase turn
@@ -73,7 +74,7 @@ static int16_t YT[1025];
 static int16_t ISQ[769];
 static int16_t EXPT[256];
 static uint8_t TONE[4096];
-static const int16_t GW[8] = {8, 10, 12, 68, 80, 92, 104, 116};
+static const int16_t GW[8] = {10, 13, 16, 88, 104, 120, 134, 150};
 static const int16_t GD[8] = {40, 52, 68, 104, 136, 172, 212, 256};
 
 static uint8_t* pt = nullptr;  // FREE or LIVE
@@ -334,45 +335,22 @@ static void splat(uint16_t* L, int32_t w, int32_t h, int32_t x, int32_t y, int32
   }
 }
 
-// the step's light: the exposure fades, and each grain the Sun reaches and the moon does not hide adds its light
-static void light() {
+// the step's exposure: it fades, the faintest light going out, and each size's light is set for this view
+static void expose() {
   view();
-  const int32_t cf = V[0];
-  const int32_t sf = V[1];
-  const int32_t ct = V[2];
-  const int32_t stt = V[3];
-  const int32_t sx = V[4];
-  const int32_t sy = V[5];
-  const int32_t sz = V[6];
   const int32_t aq = V[9];
   // each size's light, its forward lobe read at alpha; the exposure opens as the Sun moves off the line
   const int32_t gain = 256 + imax(0, aq - 48) * 2;
   for (int b = 0; b < 8; b++) LW[b] = (((GW[b] * EXPT[imin(255, (aq * GD[b]) >> 8)]) >> 12) * gain) >> 8;
-  for (int32_t o = 0; o < NPIX; o++)
-    if (tl[o] != 0) tl[o] = (uint16_t)((tl[o] * FADE) >> 8);
-  for (int32_t o = 0; o < HW * HH; o++)
-    if (hl[o] != 0) hl[o] = (uint16_t)((hl[o] * FADE) >> 8);
-  for (int32_t i = 0; i < N; i++) {
-    if (pt[i] == FREE) continue;
-    const int32_t x8 = px[i] >> 8;
-    const int32_t y8 = py[i] >> 8;
-    const int32_t z8 = pz[i] >> 8;
-    const int32_t X = (x8 * cf + z8 * sf) >> 14;
-    const int32_t Z1 = (z8 * cf - x8 * sf) >> 14;
-    const int32_t Y = (y8 * ct - Z1 * stt) >> 14;
-    const int32_t Z = (y8 * stt + Z1 * ct) >> 14;
-    const int32_t X6 = X >> 2;
-    const int32_t Y6 = Y >> 2;
-    const int32_t Z6 = Z >> 2;
-    const int32_t q2 = X6 * X6 + Y6 * Y6;
-    // behind the moon
-    if (Z < 0 && q2 < R6SQ) continue;
-    // in its shadow
-    const int32_t p = (X6 * sx + Y6 * sy + Z6 * sz) >> 14;
-    if (p < 0 && q2 + Z6 * Z6 - p * p < R6SQ) continue;
-    const int32_t b = ps[i] >> 5;
-    if (b < 3) splat(hl, HW, HH, (CX + X) >> 1, (CY - Y) >> 1, LW[b]);
-    else splat(tl, W, H, CX + X, CY - Y, LW[b]);
+  for (int32_t o = 0; o < NPIX; o++) {
+    if (tl[o] == 0) continue;
+    const int32_t v = (tl[o] * FADE) >> 8;
+    tl[o] = (uint16_t)(v < 4 ? 0 : v);
+  }
+  for (int32_t o = 0; o < HW * HH; o++) {
+    if (hl[o] == 0) continue;
+    const int32_t v = (hl[o] * FADE) >> 8;
+    hl[o] = (uint16_t)(v < 2 ? 0 : v);
   }
 }
 
@@ -396,7 +374,7 @@ static void step() {
   }
   const int32_t pc = (k1V + 4096) >> 1;  // the share of grains from curtains, in 4096ths
   const int32_t b0 = 2050 + ((k2V * 400) >> 12);
-  acc += 4400;
+  acc += 3400;
   while (acc >= 256) {
     acc -= 256;
     const uint32_t r = nextR();
@@ -422,7 +400,16 @@ static void step() {
       launch(jsV[j], ju[j], a, b, f, size);
     }
   }
-  // gravity, then the step
+  // the exposure fades; then each grain falls and moves, and adds its light where the Sun reaches it and the moon
+  // does not hide it
+  expose();
+  const int32_t cf = V[0];
+  const int32_t sf = V[1];
+  const int32_t ct = V[2];
+  const int32_t stt = V[3];
+  const int32_t sx = V[4];
+  const int32_t sy = V[5];
+  const int32_t sz = V[6];
   for (int32_t i = 0; i < N; i++) {
     if (pt[i] == FREE) continue;
     const int32_t x6 = px[i] >> 10;
@@ -445,9 +432,31 @@ static void step() {
     const int32_t az = pz[i] >> 16;
     const int32_t ay = py[i] >> 16;
     // gone out of the sides, or so high and still climbing that it will not be back in view for a long while
-    if (ax > 50 || ax < -50 || az > 50 || az < -50 || ay < -50 || (ay > 112 && vy[i] > 0)) pt[i] = FREE;
+    if (ax > 50 || ax < -50 || az > 50 || az < -50 || ay < -50 || (ay > 112 && vy[i] > 0)) {
+      pt[i] = FREE;
+      continue;
+    }
+    const int32_t x8 = px[i] >> 8;
+    const int32_t y8 = py[i] >> 8;
+    const int32_t z8 = pz[i] >> 8;
+    const int32_t X = (x8 * cf + z8 * sf) >> 14;
+    const int32_t Z1 = (z8 * cf - x8 * sf) >> 14;
+    const int32_t Y = (y8 * ct - Z1 * stt) >> 14;
+    const int32_t Z = (y8 * stt + Z1 * ct) >> 14;
+    const int32_t X6 = X >> 2;
+    const int32_t Y6 = Y >> 2;
+    const int32_t Z6 = Z >> 2;
+    const int32_t q2 = X6 * X6 + Y6 * Y6;
+    // behind the moon, or in its shadow; the tests are joined without branches, since either way goes about as
+    // often as the other and a guessed branch is the slow part here
+    const int32_t p = (X6 * sx + Y6 * sy + Z6 * sz) >> 14;
+    const bool behind = (Z < 0) & (q2 < R6SQ);
+    const bool shadow = (p < 0) & (q2 + Z6 * Z6 - p * p < R6SQ);
+    if (behind | shadow) continue;
+    const int32_t b = ps[i] >> 5;
+    const int32_t fine = b < 3 ? 1 : 0;
+    splat(fine ? hl : tl, fine ? HW : W, fine ? HH : H, (CX + X) >> fine, (CY - Y) >> fine, LW[b]);
   }
-  light();
 }
 
 static bool ready() {
@@ -497,8 +506,34 @@ void draw() {
   for (int32_t c = 0; c < HW * HH; c++) {
     const int32_t v = hl[c];
     if (v == 0) continue;
-    const int32_t x0 = ((c & 31) << 1) - 1;
-    const int32_t y0 = ((c >> 5) << 1) - 1;
+    const int32_t cx = c & 31;
+    const int32_t cy = c >> 5;
+    const int32_t x0 = (cx << 1) - 1;
+    const int32_t y0 = (cy << 1) - 1;
+    if (cx > 0 && cx < HW - 1 && cy > 0 && cy < HH - 1) {
+      // away from the edges all sixteen LEDs are on the panel
+      const int32_t a = v >> 4;
+      const int32_t b = (v * 3) >> 4;
+      const int32_t d = (v * 9) >> 4;
+      int32_t o = y0 * W + x0;
+      LS[o] = (uint16_t)imin(65535, LS[o] + a);
+      LS[o + 1] = (uint16_t)imin(65535, LS[o + 1] + b);
+      LS[o + 2] = (uint16_t)imin(65535, LS[o + 2] + b);
+      LS[o + 3] = (uint16_t)imin(65535, LS[o + 3] + a);
+      for (int32_t j = 1; j < 3; j++) {
+        o += W;
+        LS[o] = (uint16_t)imin(65535, LS[o] + b);
+        LS[o + 1] = (uint16_t)imin(65535, LS[o + 1] + d);
+        LS[o + 2] = (uint16_t)imin(65535, LS[o + 2] + d);
+        LS[o + 3] = (uint16_t)imin(65535, LS[o + 3] + b);
+      }
+      o += W;
+      LS[o] = (uint16_t)imin(65535, LS[o] + a);
+      LS[o + 1] = (uint16_t)imin(65535, LS[o + 1] + b);
+      LS[o + 2] = (uint16_t)imin(65535, LS[o + 2] + b);
+      LS[o + 3] = (uint16_t)imin(65535, LS[o + 3] + a);
+      continue;
+    }
     for (int32_t j = 0; j < 4; j++) {
       const int32_t y = y0 + j;
       if (y < 0 || y >= H) continue;
