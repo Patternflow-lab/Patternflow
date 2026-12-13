@@ -578,7 +578,12 @@ void draw() {
       if (dx * dx + dy * dy < RS2) continue;
     }
     const int32_t rk = imin(63, Pr >> 8);
-    const int32_t w = (((ew[i] * RADW[rk]) >> 8) * bb[b]) >> 6;
+    // where every bundle's feet cross in front of the star, each bead gives less
+    const int32_t ddx = (Px - CX) >> 4;
+    const int32_t ddy = (Py - CY) >> 4;
+    const int32_t d2 = ddx * ddx + ddy * ddy;
+    const int32_t gm = d2 >= 12544 ? 256 : 40 + (d2 * 216) / 12544;
+    const int32_t w = (((((ew[i] * RADW[rk]) >> 8) * bb[b]) >> 6) * gm) >> 8;
     splat(Px, Py, (COLR[rk] * w) >> 8, (COLG[rk] * w) >> 8, (COLB[rk] * w) >> 8);
   }
   // the star: a white core in a pale halo that brightens with the current

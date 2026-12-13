@@ -580,7 +580,12 @@ export function draw(display, params) {
       if (dx * dx + dy * dy < RS2) continue;
     }
     const rk = Math.min(63, P.r >> 8);
-    const w = (((st.ew[i] * RADW[rk]) >> 8) * bb[b]) >> 6;
+    // where every bundle's feet cross in front of the star, each bead gives less
+    const ddx = (P.x - CX) >> 4;
+    const ddy = (P.y - CY) >> 4;
+    const d2 = ddx * ddx + ddy * ddy;
+    const gm = d2 >= 12544 ? 256 : 40 + Math.floor((d2 * 216) / 12544);
+    const w = (((((st.ew[i] * RADW[rk]) >> 8) * bb[b]) >> 6) * gm) >> 8;
     splat(P.x, P.y, (COLR[rk] * w) >> 8, (COLG[rk] * w) >> 8, (COLB[rk] * w) >> 8);
   }
   // the star: a white core in a pale halo that brightens with the current
