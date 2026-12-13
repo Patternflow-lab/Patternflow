@@ -54,6 +54,28 @@ const SIN = new Int32Array(4096);
   for (let j = 1; j < 2048; j++) SIN[2048 + j] = -SIN[j];
 }
 
+// each LED's bearing from the star, in 256ths of a turn, from an arctangent read off the sine table
+const AZ = new Uint8Array(NPIX);
+{
+  const ATN = new Int32Array(257); // the angle, 4096ths of a turn, whose tangent is r/256, up to an eighth of a turn
+  let a = 0;
+  for (let r = 0; r <= 256; r++) {
+    while (a < 512 && SIN[a + 1] * 256 <= r * SIN[a + 1 + 1024]) a++;
+    ATN[r] = a;
+  }
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const X = 16 * x - 504;
+      const Y = 1016 - 16 * y;
+      const ax = X < 0 ? -X : X;
+      const ay = Y < 0 ? -Y : Y;
+      let b = ax >= ay ? ATN[Math.floor((ay * 256) / ax)] : 1024 - ATN[Math.floor((ax * 256) / ay)];
+      if (X < 0) b = 2048 - b;
+      if (Y < 0) b = 4096 - b;
+      AZ[y * W + x] = (b >> 4) & 255;
+    }
+}
+
 // the floor of a square root; exact below 2^52, and the twin's integer root gives the same
 const isqrt = (n) => (n > 0 ? Math.floor(Math.sqrt(n)) : 0);
 
@@ -118,8 +140,9 @@ const PB = new Uint8Array(256);
 // light to the LED: from 22, the dimmest the panel shows, bending over short of white. The faintest light, below
 // FLOOR, is taken off first, so the dark between the rings stays black
 const FLOOR = 160;
+const SPOT = 200; // how much more a flare lights the side it faces, 256ths: the far side gets a fifth of it
 const TONE = new Uint8Array(4096);
-for (let i = 0; i < 4096; i++) TONE[i] = i ? 22 + Math.floor((i * 228) / (i + 220)) : 0;
+for (let i = 0; i < 4096; i++) TONE[i] = i ? 22 + Math.floor((i * 228) / (i + 80)) : 0;
 
 // the star's glow over the 4 x 4 LEDs round its middle, rows 62 to 65 and columns 30 to 33, in 256ths
 const SK = [10, 40, 40, 10, 40, 256, 256, 40, 40, 256, 256, 40, 10, 40, 40, 10];
@@ -141,17 +164,21 @@ function newState() {
     seed: 1,
     HS: new Uint16Array(HN), // the star's light, a step at a time
     HW: new Uint8Array(HN), // and its warmth
+    HD: new Uint8Array(HN), // the way the flare faced, 256ths of a turn
+    HA: new Uint8Array(HN), // and how much more it lit that side than the other, 256ths
     T: 0,
     // the flare under way: its age and length in steps, its strength (Q12) and whether it is a great one
     fa: 0,
     fl: 0,
     famp: 0,
     fgreat: false,
+    fdir: 0,
     wait: 0,
     // a flicker between flares
     ka: 0,
     kl: 0,
     kamp: 0,
+    kdir: 0,
     ox: new Int32Array(NS), // the veils' drift, 4096ths of an LED
     oy: new Int32Array(NS),
     k1: 0,
@@ -299,7 +326,8 @@ function step(st) {
   }
   let lt = 0; // light, Q12 of a full flare
   let wt = 0; // warmth times light
-  if (st.fl > 0) {
+  const fon = st.fl > 0;
+  if (fon) {
     const a = st.fa;
     const L = st.fl;
     if (st.fgreat) {
@@ -326,7 +354,7 @@ function step(st) {
     st.wait--;
     if (st.wait <= 0) {
       // the next flare: a quarter of a second to five, longer by 30% either way; one in six is a great outburst,
-      // three peaks over two and a half times as long and a third brighter
+      // three peaks over two and a half times as long, each no brighter than a middling flare
       const u = next(st);
       const base = 8 + ((st.k4 * 140) >> 12);
       let L = (base * (2867 + (((u & 4095) * 2458) >> 12))) >> 12;
@@ -335,7 +363,8 @@ function step(st) {
       st.fl = L < 4 ? 4 : L;
       st.fa = 0;
       st.fgreat = great;
-      st.famp = great ? 5325 : 2900 + ((u >>> 16) & 1023) + ((u >>> 22) & 511);
+      st.famp = great ? 3400 : 2900 + ((u >>> 16) & 1023) + ((u >>> 22) & 511);
+      st.fdir = next(st) & 255;
       // and the rest after it: two thirds of a second at Rest 0, four at 2, fourteen at 4, give or take half; one in
       // twelve is a long quiet half as long again, one in twelve a quick next flare
       const rb = 20 + ((((st.k2 * st.k2) >> 12) * 26) >> 12);
@@ -359,11 +388,16 @@ function step(st) {
     st.kl = 4 + rndInt(st, 8);
     st.ka = 0;
     st.kamp = 500 + rndInt(st, 900);
+    st.kdir = next(st) & 255;
   }
   const hd = st.T & HM;
   const l = lt > 4095 ? 4095 : lt;
   st.HS[hd] = l;
   st.HW[hd] = l ? Math.floor(wt / lt) : 0;
+  // a flare or a flicker goes off in a spot on one face of the star, and the star hides it from the dust behind; a
+  // great outburst is the whole star swelling, and lights every side alike
+  st.HD[hd] = fon ? st.fdir : st.kdir;
+  st.HA[hd] = !l || (fon && st.fgreat) ? 0 : SPOT;
 }
 
 // a flare's light at age a of length L, Q12: a straight rise over the first eighth, then falling as the cube of
@@ -434,10 +468,13 @@ export function draw(display, params) {
     const l = HS[hi];
     if (!l) continue;
     const w = HW[hi];
+    const dir = st.HD[hi];
+    const A = st.HA[hi];
     const end = BS[d + 1];
     for (let i = BS[d]; i < end; i++) {
       const e = EN[i];
       const o = e & 8191;
+      const lw = A ? (l * (256 + ((A * SIN[((((AZ[o] - dir) & 255) << 4) + 1024) & 4095]) >> 14))) >> 8 : l;
       const sf = (e >> 13) & 7;
       const ix = ((o & 63) + IX[sf]) & (MW - 1);
       const ix1 = (ix + 1) & (MW - 1);
@@ -445,7 +482,7 @@ export function draw(display, params) {
       const r0 = (sf >> 1) * MW * MH + iy * MW;
       const r1 = (sf >> 1) * MW * MH + ((iy + 1) & (MH - 1)) * MW;
       const dn = (MP[r0 + ix] * W00[sf] + MP[r0 + ix1] * W01[sf] + MP[r1 + ix] * W10[sf] + MP[r1 + ix1] * W11[sf]) >> 16;
-      const ev = (l * GD[(e >> 16) & 31] * dn) >> 14;
+      const ev = (lw * GD[(e >> 16) & 31] * dn) >> 14;
       LA[o] += ev;
       TA[o] += ev * w;
     }

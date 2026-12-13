@@ -53,6 +53,7 @@ constexpr int MW = 64;            // the dust maps, one panel each, tiled
 constexpr int MH = 128;
 constexpr int NSTR = 70;          // grain strands a veil
 constexpr int32_t FLOOR = 160;
+constexpr int32_t SPOT = 200;  // how much more a flare lights the side it faces, 256ths: the far side gets a fifth of it
 
 // the veils: distance in front of the star (LEDs), lean and its direction (sine steps), drift (4096ths of an LED a step)
 static const int32_t VD[NS] = {11, 25, 46};
@@ -76,6 +77,8 @@ static uint8_t PB[256];
 static uint8_t TONE[4096];
 static uint16_t HS[HN];  // the star's light, a step at a time
 static uint8_t HW[HN];   // and its warmth
+static uint8_t HD[HN];   // the way the flare faced, 256ths of a turn
+static uint8_t HA[HN];   // and how much more it lit that side than the other, 256ths
 
 // every face's dust at every LED, one entry each, sorted by delay: the delay in the top 11 bits, then the gain code
 // in 5, the face in 3 and the LED in 13; the widest knobs make 26,400 of them
@@ -83,14 +86,17 @@ constexpr int32_t NEMAX = 32768;
 static uint32_t* EN = nullptr;
 static uint16_t BS[TKMAX + 2];  // where each delay's entries start
 static uint8_t* MP = nullptr;   // the veils' dust
+static uint8_t* AZ = nullptr;   // each LED's bearing from the star, in 256ths of a turn
 static uint32_t* LA = nullptr;  // the frame's light at each LED, summed over the faces
 static uint32_t* TA = nullptr;  // and its warmth
 
 static int32_t T = 0;
 static int32_t fa = 0, fl = 0, famp = 0;  // the flare under way: age and length in steps, strength (Q12)
 static bool fgreat = false;
+static int32_t fdir = 0;
 static int32_t waitS = 0;
 static int32_t ka = 0, kl = 0, kamp = 0;  // a flicker between flares
+static int32_t kdir = 0;
 static int32_t ox[NS], oy[NS];            // the veils' drift, 4096ths of an LED
 static uint32_t seed = 1;
 static int32_t k1V = 0, k2V = 8192, k3V = 0, k4V = 245;
@@ -134,7 +140,7 @@ static int32_t gcode(int32_t g) {
   return (e << 2) | ((g >> (e - 2)) & 3);
 }
 
-static bool ready() { return EN && MP && LA && TA; }
+static bool ready() { return EN && MP && LA && TA && AZ; }
 
 void setup() {
   {
@@ -185,16 +191,39 @@ void setup() {
       }
     }
   }
-  for (int32_t i = 0; i < 4096; i++) TONE[i] = (uint8_t)(i ? 22 + (i * 228) / (i + 220) : 0);
+  for (int32_t i = 0; i < 4096; i++) TONE[i] = (uint8_t)(i ? 22 + (i * 228) / (i + 80) : 0);
   if (!EN) {
     EN = (uint32_t*)PFMem::alloc(NEMAX * sizeof(uint32_t));
     MP = (uint8_t*)PFMem::alloc(NS * MW * MH);
     LA = (uint32_t*)PFMem::alloc(NPIX * sizeof(uint32_t));
     TA = (uint32_t*)PFMem::alloc(NPIX * sizeof(uint32_t));
+    AZ = (uint8_t*)PFMem::alloc(NPIX);
+  }
+  if (AZ) {
+    // each LED's bearing, from an arctangent read off the sine table
+    int32_t atn[257];  // the angle, 4096ths of a turn, whose tangent is r/256, up to an eighth of a turn
+    int32_t a = 0;
+    for (int32_t r = 0; r <= 256; r++) {
+      while (a < 512 && SIN[a + 1] * 256 <= r * SIN[a + 1 + 1024]) a++;
+      atn[r] = a;
+    }
+    for (int32_t y = 0; y < H; y++)
+      for (int32_t x = 0; x < W; x++) {
+        const int32_t X = 16 * x - 504;
+        const int32_t Y = 1016 - 16 * y;
+        const int32_t ax = X < 0 ? -X : X;
+        const int32_t ay = Y < 0 ? -Y : Y;
+        int32_t b = ax >= ay ? atn[(ay * 256) / ax] : 1024 - atn[(ax * 256) / ay];
+        if (X < 0) b = 2048 - b;
+        if (Y < 0) b = 4096 - b;
+        AZ[y * W + x] = (uint8_t)((b >> 4) & 255);
+      }
   }
   for (int i = 0; i < HN; i++) {
     HS[i] = 0;
     HW[i] = 0;
+    HD[i] = 0;
+    HA[i] = 0;
   }
   for (int s = 0; s < NS; s++) {
     ox[s] = 0;
@@ -203,8 +232,10 @@ void setup() {
   T = 0;
   fa = fl = famp = 0;
   fgreat = false;
+  fdir = 0;
   waitS = 0;
   ka = kl = kamp = 0;
+  kdir = 0;
   gkV = -1;
   tacc = 0;
   inited = false;
@@ -345,7 +376,8 @@ static void step() {
   }
   int32_t lt = 0;
   int32_t wt = 0;
-  if (fl > 0) {
+  const bool fon = fl > 0;
+  if (fon) {
     const int32_t a = fa;
     const int32_t L = fl;
     if (fgreat) {
@@ -372,7 +404,7 @@ static void step() {
     waitS--;
     if (waitS <= 0) {
       // the next flare: a quarter of a second to five, longer by 30% either way; one in six is a great outburst,
-      // three peaks over two and a half times as long and a third brighter
+      // three peaks over two and a half times as long, each no brighter than a middling flare
       const uint32_t u = nextR();
       const int32_t base = 8 + ((k4V * 140) >> 12);
       int32_t L = (base * (2867 + (((int32_t)(u & 4095) * 2458) >> 12))) >> 12;
@@ -381,7 +413,8 @@ static void step() {
       fl = L < 4 ? 4 : L;
       fa = 0;
       fgreat = great;
-      famp = great ? 5325 : 2900 + (int32_t)((u >> 16) & 1023) + (int32_t)((u >> 22) & 511);
+      famp = great ? 3400 : 2900 + (int32_t)((u >> 16) & 1023) + (int32_t)((u >> 22) & 511);
+      fdir = (int32_t)(nextR() & 255);
       // and the rest after it: two thirds of a second at Rest 0, four at 2, fourteen at 4, give or take half; one in
       // twelve is a long quiet half as long again, one in twelve a quick next flare
       const int32_t rb = 20 + ((((k2V * k2V) >> 12) * 26) >> 12);
@@ -405,11 +438,16 @@ static void step() {
     kl = 4 + rndInt(8);
     ka = 0;
     kamp = 500 + rndInt(900);
+    kdir = (int32_t)(nextR() & 255);
   }
   const int32_t hd = T & HM;
   const int32_t l = lt > 4095 ? 4095 : lt;
   HS[hd] = (uint16_t)l;
   HW[hd] = (uint8_t)(l ? wt / lt : 0);
+  // a flare or a flicker goes off in a spot on one face of the star, and the star hides it from the dust behind; a
+  // great outburst is the whole star swelling, and lights every side alike
+  HD[hd] = (uint8_t)(fon ? fdir : kdir);
+  HA[hd] = (uint8_t)(!l || (fon && fgreat) ? 0 : SPOT);
 }
 
 void update(float dt, const InputFrame& input) {
@@ -466,18 +504,21 @@ void draw() {
     const uint32_t l = HS[hi];
     if (!l) continue;
     const uint32_t w = HW[hi];
+    const int32_t dir = HD[hi];
+    const int32_t A = HA[hi];
     const uint32_t end = BS[d + 1];
     for (uint32_t i = BS[d]; i < end; i++) {
       const uint32_t e = EN[i];
       const int32_t o = (int32_t)(e & 8191);
       const int32_t sf = (int32_t)((e >> 13) & 7);
+      const uint32_t lw = A ? (l * (uint32_t)(256 + ((A * SIN[((((AZ[o] - dir) & 255) << 4) + 1024) & 4095]) >> 14))) >> 8 : l;
       const int32_t ix = ((o & 63) + IX[sf]) & (MW - 1);
       const int32_t ix1 = (ix + 1) & (MW - 1);
       const int32_t iy = ((o >> 6) + IY[sf]) & (MH - 1);
       const uint8_t* m0 = MP + (sf >> 1) * MW * MH + iy * MW;
       const uint8_t* m1 = MP + (sf >> 1) * MW * MH + ((iy + 1) & (MH - 1)) * MW;
       const uint32_t dn = (uint32_t)((m0[ix] * W00[sf] + m0[ix1] * W01[sf] + m1[ix] * W10[sf] + m1[ix1] * W11[sf]) >> 16);
-      const uint32_t ev = (l * (uint32_t)GD[(e >> 16) & 31] * dn) >> 14;
+      const uint32_t ev = (lw * (uint32_t)GD[(e >> 16) & 31] * dn) >> 14;
       LA[o] += ev;
       TA[o] += ev * w;
     }
