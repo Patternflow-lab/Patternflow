@@ -13,8 +13,8 @@
 // LEDs, and the three stars, whose dance is chaotic, stay in step with the
 // JavaScript for as long as it runs. A step is eight substeps of the three
 // pairs' softened pull, each pair one integer square root and four 64-bit
-// divisions, then the dust: each Wolf-Rayet pair forms up to eight grains a
-// step, each from four sine reads and a dozen multiplies. Nothing about a grain
+// divisions, then the dust: each Wolf-Rayet pair throws two to ten parcels a
+// step, each from six sine reads and a dozen multiplies. Nothing about a grain
 // is integrated: it keeps where it formed, its velocity and the step it formed,
 // and a frame works out its place from the clock, two multiplies an axis, reads
 // its light and warmth from one table by its squared distance from the stars,
@@ -54,10 +54,9 @@ constexpr int64_t EPS2 = 6 << 16;         // the softening, 6 LED^2 in Q16
 constexpr int64_t GQ1 = 763539089LL;      // G = 40 LED^3/s^2 a unit mass: 40 * 2^40 / 240^2
 constexpr int64_t KXN = 59652;            // the cluster's pull back to the middle, across
 constexpr int64_t KYN = 23861;            // and up and down
-constexpr int32_t M0 = 5325;              // the Wolf-Rayet star, Q12
+constexpr int32_t M0 = 8192;              // the Wolf-Rayet star, Q12
 constexpr int32_t M1 = 4096;              // its O-star partner
 constexpr int32_t RMAX = 160 << 20;       // a star past this from the middle is brought back
-constexpr int32_t PMAX = 8;               // grains a pair may form in one step
 constexpr int64_t SEP0 = 12 << 8;         // the separation at which a pair forms two grains a step, Q8
 constexpr int NQ = 2048;
 constexpr int32_t FLOOR = 40;
@@ -91,7 +90,6 @@ static int32_t sy_[3] = {0, 0, 0};
 static int32_t svx[3] = {0, 0, 0};
 static int32_t svy[3] = {0, 0, 0};
 static int32_t sm[3] = {M0, M1, 4096};
-static int32_t acc[3] = {0, 0, 0};
 static int32_t gi = 0;
 static int32_t T = 0;
 static uint32_t seed = 1;
@@ -272,7 +270,9 @@ static void substep() {
   }
 }
 
-// dust where the Wolf-Rayet star's wind meets companion p's
+// dust where the Wolf-Rayet star's wind meets companion p's, at a rate that falls as the cube of their separation:
+// two to ten parcels a step, each carrying dust in proportion to the rate, leaving the meeting point on the shock
+// cone at the wind's speed
 static void dust(int p) {
   const int64_t dx = (sx_[p] - sx_[0]) >> 12;
   const int64_t dy = (sy_[p] - sy_[0]) >> 12;
@@ -280,26 +280,33 @@ static void dust(int p) {
   // (SEP0 / d)^2 in Q12, then to the power 3/2
   int64_t q = (SEP0 * SEP0 * 4096) / d2;
   if (q > 16384) q = 16384;
-  const int64_t g = (q * isqrt(q * 4096)) / 4096;
-  acc[p] += (int32_t)(g * 32);  // two grains a step at SEP0, sixty a second
-  int32_t n = 0;
-  if (acc[p] < 65536) return;
+  const int32_t g = (int32_t)((q * isqrt(q * 4096)) / 4096);
+  // a parcel's light, 240 at SEP0 and all a parcel holds from 12 LEDs in; past 31 LEDs the dust is too thin to see
+  const int32_t wq = imin(255, (g * 240) >> 12);
+  if (wq < 8) return;
   const int64_t d8 = isqrt(d2);
   const int32_t ux = (int32_t)((dx * 16384) / d8);
   const int32_t uy = (int32_t)((dy * 16384) / d8);
-  // the shock cone's half-angle and the meeting point, by the momentum ratio: 25 degrees and 0.91 of the way from the
-  // Wolf-Rayet star at 0.01, 47 degrees and 0.76 at 0.06, 70 degrees and 0.61 at 0.4
-  const int32_t th0 = 540 + ((k3V * 256) >> 12);
-  const int64_t f0 = 3113 - ((k3V * 606) >> 12);
+  // the shock cone's half-angle and the meeting point, by the momentum ratio: 20 degrees and 0.93 of the way from the
+  // Wolf-Rayet star at 0.005, 50 degrees and 0.75 at 0.055, 80 degrees and 0.56 at 0.6
+  const int32_t th0 = 569 + ((k3V * 341) >> 12);
+  const int64_t f0 = 3068 - ((k3V * 758) >> 12);
   const int32_t sx = clampI((int32_t)(sx_[0] + (((int64_t)(sx_[p] - sx_[0]) * f0) / 4096)) >> 12, -32000, 32000);
   const int32_t sy = clampI((int32_t)(sy_[0] + (((int64_t)(sy_[p] - sy_[0]) * f0) / 4096)) >> 12, -32000, 32000);
-  const int64_t mp = sm[p];
-  const int32_t vcx = (int32_t)(((int64_t)M0 * svx[0] + mp * svx[p]) / (M0 + mp)) >> 9;
-  const int32_t vcy = (int32_t)(((int64_t)M0 * svy[0] + mp * svy[p]) / (M0 + mp)) >> 9;
+  // the meeting point's own velocity, Q24 LEDs a substep to Q12 LEDs a step
+  const int32_t vsx = (int32_t)(((int64_t)svx[0] * (4096 - f0) + (int64_t)svx[p] * f0) / 4096) >> 9;
+  const int32_t vsy = (int32_t)(((int64_t)svy[0] * (4096 - f0) + (int64_t)svy[p] * f0) / 4096) >> 9;
   const int32_t vw = 102 + ((k2V * 120) >> 12);  // 0.75 + 0.875 Wind LEDs a second, as Q12 LEDs a step
-  while (acc[p] >= 65536 && n < PMAX) {
-    acc[p] -= 65536;
-    n++;
+  // how fast the line through the pair turns, in sine steps a step, from their relative velocity in Q8 LEDs a step
+  const int64_t rvx = (svx[p] - svx[0]) >> 13;
+  const int64_t rvy = (svy[p] - svy[0]) >> 13;
+  int64_t omr = ((dx * rvy - dy * rvx) * 652) / d2;
+  if (omr > 512) omr = 512;
+  if (omr < -512) omr = -512;
+  const int32_t om = (int32_t)omr;
+  // two parcels a step, more as the rate climbs and more again as the cone sweeps faster
+  const int32_t np = 2 + imin(4, g >> 12) + ((om < 0 ? -om : om) >> 7);
+  for (int32_t n = 0; n < np; n++) {
     const uint32_t u = nextR();
     const int32_t th = th0 - 96 + (int32_t)((u & 255) >> 1) + (int32_t)((u >> 8) & 63);
     const int32_t ps = ((((u >> 16) & 1) ? 2048 : 0) + (int32_t)((u >> 17) & 255) - 128) & 4095;
@@ -308,25 +315,30 @@ static void dust(int p) {
     const int32_t cp = SIN[(ps + 1024) & 4095];
     const int32_t sp = SIN[ps];
     const int32_t sc = (sn * cp) >> 14;
-    const int32_t dxq = ((ct * ux) >> 14) - ((sc * uy) >> 14);
-    const int32_t dyq = ((ct * uy) >> 14) + ((sc * ux) >> 14);
+    // formed a fraction f of a step ago, where the meeting point was then, and coasting since
+    const int32_t f = (int32_t)(u >> 25) << 5;
+    const int32_t ph = (-((om * f) / 4096)) & 4095;
+    const int32_t cr = SIN[(ph + 1024) & 4095];
+    const int32_t sr = SIN[ph];
+    const int32_t ax = ((ct * ux) >> 14) - ((sc * uy) >> 14);
+    const int32_t ay = ((ct * uy) >> 14) + ((sc * ux) >> 14);
+    const int32_t dxq = ((ax * cr) >> 14) - ((ay * sr) >> 14);
+    const int32_t dyq = ((ax * sr) >> 14) + ((ay * cr) >> 14);
     const int32_t dzq = (sn * sp) >> 14;
     const int32_t k = gi;
     gi = k + 1 >= NG ? 0 : k + 1;
-    const int32_t vx = vcx + ((vw * dxq) >> 14);
-    const int32_t vy = vcy + ((vw * dyq) >> 14);
+    const int32_t vx = (vw * dxq) >> 14;
+    const int32_t vy = (vw * dyq) >> 14;
     const int32_t vz = (vw * dzq) >> 14;
-    const int32_t f8 = (int32_t)(u >> 26) << 2;
-    gx[k] = (int16_t)(sx + ((vx * f8) >> 12));
-    gy[k] = (int16_t)(sy + ((vy * f8) >> 12));
-    gz[k] = (int16_t)((vz * f8) >> 12);
+    gx[k] = (int16_t)(sx + (((vx - vsx) * f) >> 12));
+    gy[k] = (int16_t)(sy + (((vy - vsy) * f) >> 12));
+    gz[k] = (int16_t)((vz * f) >> 12);
     gvx[k] = (int16_t)vx;
     gvy[k] = (int16_t)vy;
     gvz[k] = (int16_t)vz;
     gt[k] = T;
-    gw[k] = (uint8_t)(150 + (int32_t)(((nextR() >> 24) * 105) >> 8));
+    gw[k] = (uint8_t)((wq * (150 + (int32_t)(((nextR() >> 24) * 105) >> 8))) >> 8);
   }
-  if (acc[p] > 65536 * 4) acc[p] = 65536 * 4;
 }
 
 static void step() {

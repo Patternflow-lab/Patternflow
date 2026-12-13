@@ -13,7 +13,7 @@
 //
 // Knob 1: Hierarchy. How the three stars share the weight: at 0 the third star outweighs the Wolf-Rayet star's partner, so the three fall through each other in no order, swap partners and throw hooks every way; at 1 the third is a light star and the Wolf-Rayet binary keeps its own steady pinwheel, which the small star only stirs when it swings close.
 // Knob 2: Wind. How fast the dust coasts away from where it forms, from 0.75 to 4.25 LEDs a second: slow wind keeps tight, bright curls round the stars, fast wind stretches each hook into a long open arc that crosses the panel.
-// Knob 3: Momentum. The ratio of the companion's wind momentum to the Wolf-Rayet star's, from 0.01 at -1 to 0.4 at 1 on a log scale: a weak companion wind wraps a narrow shock cone round the companion, 25 degrees, and each swing lays one tight arm; a strong one opens the cone to 70 degrees and pushes the meeting point back toward the Wolf-Rayet star, so each swing lays two arms far apart.
+// Knob 3: Momentum. The ratio of the companion's wind momentum to the Wolf-Rayet star's, from 0.005 at -1 to 0.6 at 1 on a log scale: a weak companion wind wraps a narrow shock cone round the companion, 20 degrees, and each swing lays one tight arm; a strong one opens the cone to 80 degrees and pushes the meeting point back toward the Wolf-Rayet star, so each swing lays two arms far apart.
 // Knob 4: Tilt. How far the stars' plane is turned from facing you: at 0 you look straight down on it and see the hooks and spirals; at 1 the plane is 82 degrees round and the spirals close into narrow upright loops.
 
 const W = 64;
@@ -29,10 +29,9 @@ const EPS2 = 6 << 16; // the softening, 6 LED^2 in Q16, so a pass closer than 2.
 const GQ1 = 763539089; // G = 40 LED^3/s^2 a unit mass, as Q24 LEDs a substep^2 against Q8 distances: 40 * 2^40 / 240^2
 const KXN = 59652; // the cluster's pull back to the middle, 0.05 / s^2 across, 0.02 / s^2 up and down: k * 16 / 240^2 * 2^32
 const KYN = 23861;
-const M0 = 5325; // the Wolf-Rayet star, Q12: 1.3, the heaviest, so it is the one that stays in the dance
+const M0 = 8192; // the Wolf-Rayet star, Q12: 2.0, the heaviest by far, so it is the one that stays in the dance
 const M1 = 4096; // its O-star partner
 const RMAX = 160 << 20; // a star past this from the middle is brought back (it never happens in practice)
-const PMAX = 8; // grains a pair may form in one step
 const SEP0 = 12 << 8; // the separation at which a pair forms two grains a step, Q8
 
 // sine in Q14, 4096 steps a turn, from a Taylor series in Q24 integers, so the twin builds the same table
@@ -136,7 +135,6 @@ function newState() {
     vx: [0, 0, 0],
     vy: [0, 0, 0],
     m: [M0, M1, 4096],
-    acc: [0, 0, 0],
     // the grains: where each formed (Q8 LEDs), its velocity (Q12 LEDs a step), the step it formed and its light
     gx: new Int16Array(NG),
     gy: new Int16Array(NG),
@@ -252,9 +250,12 @@ function substep(st) {
   }
 }
 
-// dust where the Wolf-Rayet star's wind meets companion p's: at a rate that falls as the cube of their separation,
-// each grain leaves the meeting point on the cone the shock wraps round the companion, at the wind's speed, carried
-// along with the pair
+// dust where the Wolf-Rayet star's wind meets companion p's, at a rate that falls as the cube of their separation.
+// Each step the pair throws two to ten parcels of dust, more as the rate climbs, and each parcel carries dust in
+// proportion to the rate, so a slow trickle is a faint unbroken arc rather than a few bright specks. A parcel leaves
+// the meeting point on the cone the shock wraps round the companion at the wind's speed. A real wind is many times
+// faster than the stars move, so the parcel keeps none of the pair's own motion; here, with the dance slowed to be
+// seen, keeping it left dust hanging still among the stars
 function dust(st, p) {
   const dx = (st.x[p] - st.x[0]) >> 12;
   const dy = (st.y[p] - st.y[0]) >> 12;
@@ -263,25 +264,31 @@ function dust(st, p) {
   let q = Math.trunc((SEP0 * SEP0 * 4096) / d2);
   if (q > 16384) q = 16384;
   const g = Math.trunc((q * isqrt(q * 4096)) / 4096);
-  st.acc[p] += g * 32; // two grains a step at SEP0, sixty a second
-  let n = 0;
-  if (st.acc[p] < 65536) return;
+  // a parcel's light, 240 at SEP0 and all a parcel holds from 12 LEDs in; past 31 LEDs the dust is too thin to see
+  const wq = Math.min(255, (g * 240) >> 12);
+  if (wq < 8) return;
   const d8 = isqrt(d2);
   const ux = Math.trunc((dx * 16384) / d8);
   const uy = Math.trunc((dy * 16384) / d8);
-  // the shock cone's half-angle and the meeting point, by the momentum ratio: 25 degrees and 0.91 of the way from the
-  // Wolf-Rayet star at 0.01, 47 degrees and 0.76 at 0.06, 70 degrees and 0.61 at 0.4
-  const th0 = 540 + ((st.k3 * 256) >> 12);
-  const f0 = 3113 - ((st.k3 * 606) >> 12);
+  // the shock cone's half-angle and the meeting point, by the momentum ratio: 20 degrees and 0.93 of the way from the
+  // Wolf-Rayet star at 0.005, 50 degrees and 0.75 at 0.055, 80 degrees and 0.56 at 0.6
+  const th0 = 569 + ((st.k3 * 341) >> 12);
+  const f0 = 3068 - ((st.k3 * 758) >> 12);
   const sx = Math.max(-32000, Math.min(32000, (st.x[0] + Math.trunc(((st.x[p] - st.x[0]) * f0) / 4096)) >> 12));
   const sy = Math.max(-32000, Math.min(32000, (st.y[0] + Math.trunc(((st.y[p] - st.y[0]) * f0) / 4096)) >> 12));
-  const mp = st.m[p];
-  const vcx = Math.trunc((M0 * st.vx[0] + mp * st.vx[p]) / (M0 + mp)) >> 9; // Q24 a substep to Q12 a step
-  const vcy = Math.trunc((M0 * st.vy[0] + mp * st.vy[p]) / (M0 + mp)) >> 9;
+  // the meeting point's own velocity, Q24 LEDs a substep to Q12 LEDs a step
+  const vsx = Math.trunc((st.vx[0] * (4096 - f0) + st.vx[p] * f0) / 4096) >> 9;
+  const vsy = Math.trunc((st.vy[0] * (4096 - f0) + st.vy[p] * f0) / 4096) >> 9;
   const vw = 102 + ((st.k2 * 120) >> 12); // 0.75 + 0.875 Wind LEDs a second, as Q12 LEDs a step
-  while (st.acc[p] >= 65536 && n < PMAX) {
-    st.acc[p] -= 65536;
-    n++;
+  // how fast the line through the pair turns, in sine steps a step, from their relative velocity in Q8 LEDs a step:
+  // a tight pair turns the cone a long way between steps, and each parcel is turned back to where it pointed when
+  // it formed
+  const rvx = (st.vx[p] - st.vx[0]) >> 13;
+  const rvy = (st.vy[p] - st.vy[0]) >> 13;
+  const om = Math.max(-512, Math.min(512, Math.trunc(((dx * rvy - dy * rvx) * 652) / d2)));
+  // two parcels a step, more as the rate climbs and more again as the cone sweeps faster, so its arcs stay unbroken
+  const np = 2 + Math.min(4, g >> 12) + (Math.abs(om) >> 7);
+  for (let n = 0; n < np; n++) {
     const u = next(st);
     const th = th0 - 96 + ((u & 255) >> 1) + ((u >>> 8) & 63); // within 8 degrees of the cone's half-angle
     // the dust forms near the orbits' plane, on the cone's two limbs, within 11 degrees of it
@@ -291,26 +298,31 @@ function dust(st, p) {
     const cp = SIN[(ps + 1024) & 4095];
     const sp = SIN[ps];
     const sc = (sn * cp) >> 14;
-    const dxq = ((ct * ux) >> 14) - ((sc * uy) >> 14);
-    const dyq = ((ct * uy) >> 14) + ((sc * ux) >> 14);
+    // formed a fraction f of a step ago, where the meeting point was then, and coasting since, so a step's parcels
+    // fill the meeting point's path instead of starting from one point
+    const f = (u >>> 25) << 5;
+    const ph = -Math.trunc((om * f) / 4096) & 4095;
+    const cr = SIN[(ph + 1024) & 4095];
+    const sr = SIN[ph];
+    const ax = ((ct * ux) >> 14) - ((sc * uy) >> 14);
+    const ay = ((ct * uy) >> 14) + ((sc * ux) >> 14);
+    const dxq = ((ax * cr) >> 14) - ((ay * sr) >> 14);
+    const dyq = ((ax * sr) >> 14) + ((ay * cr) >> 14);
     const dzq = (sn * sp) >> 14;
     const k = st.gi;
     st.gi = k + 1 >= NG ? 0 : k + 1;
-    const gvx = vcx + ((vw * dxq) >> 14);
-    const gvy = vcy + ((vw * dyq) >> 14);
+    const gvx = (vw * dxq) >> 14;
+    const gvy = (vw * dyq) >> 14;
     const gvz = (vw * dzq) >> 14;
-    // formed somewhere within the last step, so a step's grains do not start from one point
-    const f8 = (u >>> 26) << 2;
-    st.gx[k] = sx + ((gvx * f8) >> 12);
-    st.gy[k] = sy + ((gvy * f8) >> 12);
-    st.gz[k] = (gvz * f8) >> 12;
+    st.gx[k] = sx + (((gvx - vsx) * f) >> 12);
+    st.gy[k] = sy + (((gvy - vsy) * f) >> 12);
+    st.gz[k] = (gvz * f) >> 12;
     st.gvx[k] = gvx;
     st.gvy[k] = gvy;
     st.gvz[k] = gvz;
     st.gt[k] = st.T;
-    st.gw[k] = 150 + (((next(st) >>> 24) * 105) >> 8);
+    st.gw[k] = (wq * (150 + (((next(st) >>> 24) * 105) >> 8))) >> 8;
   }
-  if (st.acc[p] > 65536 * 4) st.acc[p] = 65536 * 4;
 }
 
 function step(st) {
