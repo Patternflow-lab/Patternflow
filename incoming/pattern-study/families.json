@@ -916,5 +916,6 @@
   "sympathy": { "label": "음이 맞는 줄끼리 나누는 울림", "color": "#c98bf0" },
   "coalesce": { "label": "마르며 둘씩 묶이는 젖은 가닥", "color": "#d77fb3" },
   "batik": { "label": "밀랍이 지킨 그때의 색", "color": "#4a78d6" },
-  "selfassembly": { "label": "둘레를 돌아 새 꼴을 채우는 무리", "color": "#46a58c" }
+  "selfassembly": { "label": "둘레를 돌아 새 꼴을 채우는 무리", "color": "#46a58c" },
+  "attrition": { "label": "부딪혀 닳는 돌", "color": "#b07a4f" }
 }
