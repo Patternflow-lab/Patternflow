@@ -107,10 +107,10 @@ const RB = new Uint8Array(256);
     [40, 170, 16, 4],
     [80, 228, 52, 8],
     [120, 255, 100, 20],
-    [160, 255, 150, 48],
-    [200, 255, 196, 110],
-    [232, 255, 228, 180],
-    [255, 240, 236, 250],
+    [160, 255, 150, 40],
+    [200, 255, 198, 84],
+    [232, 255, 230, 150],
+    [255, 250, 246, 225],
   ];
   for (let k = 0; k < ST.length - 1; k++) {
     const [a, ar, ag, ab] = ST[k];
@@ -274,7 +274,7 @@ function buildTable(st, t, a) {
     st.l1[o + i] = r < 8 * Q ? lt : r < 12 * Q ? Math.floor((lt * (12 * Q - r)) / (4 * Q)) : 0;
     const s2 = isqrt(s1 * Q); // (6 / r)^(1/4)
     const tw = Math.floor((s1 * s2) / Q); // (6 / r)^(3/4)
-    const c = Math.floor((Math.floor((tw * g) / Q) * 400) / Q);
+    const c = Math.floor((Math.floor((tw * g) / Q) * 370) / Q);
     st.ct[o + i] = c > 255 ? 255 : c;
   }
   st.built[t] = a;
