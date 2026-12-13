@@ -217,8 +217,8 @@ static void couple(int i) {
 
 // the light a lamp throws, 4096 at its foot and gone at the reach: (1 - d^2 / r^2)^2, which is what the sensors read
 static void setReach() {
-  // 7..16..28 LEDs in sixteenths: even the shortest reach still meets the nearest neighbour, nine LEDs off
-  const int32_t rq = k1V < 0 ? 256 + ((k1V * 144) >> 12) : 256 + ((k1V * 192) >> 12);
+  // 10..16..28 LEDs in sixteenths: even the shortest reach still meets the nearest neighbour, nine LEDs off
+  const int32_t rq = k1V < 0 ? 256 + ((k1V * 96) >> 12) : 256 + ((k1V * 192) >> 12);
   if (rq == rqNow) return;
   rqNow = rq;
   const int32_t R2 = (rq * rq) >> 8;
