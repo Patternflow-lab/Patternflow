@@ -12,9 +12,9 @@
 // @knobs Offset=0..1, Mass=0..4, Tilt=-1..1, Gas=-1..1
 //
 // Knob 1: Offset. How far from the centre the other galaxy came through: at 0 straight through the middle, so the ring is round and even round the core; at 1 well off to one side, so the ring is a crescent, thick and bright on the near side and thin across from it, and the core and the stars round it drift some eight LEDs the other way, off the ring's middle.
-// Knob 2: Mass. How heavy the other galaxy was, the size of the kick: at 0 a gentle ripple whose ring hardly gathers; at 2 one bright ring with a second rising behind it; at 4 the orbits cross into a sharp-edged ring with rings inside it and the disc between them nearly emptied.
-// Knob 3: Tilt. How far the disc is tipped from facing you: at -1 thirty-two degrees, round rings wider than the panel; at 0 fifty-eight, an upright ellipse; at 1 eighty-four, nearly edge-on, the rings pressed into a needle crossing the core.
-// Knob 4: Gas. How much gas the disc holds for the ring to squeeze: at -1 none, so the ring is only old gold stars crowded together; at 0 about a third of the crest lights up in blue knots; at 1 nearly all of it, a blazing blue ring with a long gold wake.
+// Knob 2: Mass. How heavy the other galaxy was, the size of the kick: at 0 a light kick, so the ring gathers late and is still a tight ring hugging a small disc; at 2 one bright ring well out with a second rising behind it; at 4 the orbits cross, the ring breaks into scattered knots and the disc spreads out under it.
+// Knob 3: Tilt. How far the disc is tipped from facing you: at -1 thirty-two degrees, a round ring nearly as wide as the panel; at 0 fifty-eight, an upright ellipse; at 1 eighty-four, nearly edge-on, the rings pressed into a needle crossing the core.
+// Knob 4: Gas. How much gas the disc holds for the ring to squeeze: at -1 none, so no stars are born and the ring is only a faint rim of old gold stars crowded together; at 0 the crest lights up as a band of blue-white knots; at 1 nearly all of it, a thick blazing ring with gold clusters fading inside it.
 
 const W = 64;
 const H = 128;
