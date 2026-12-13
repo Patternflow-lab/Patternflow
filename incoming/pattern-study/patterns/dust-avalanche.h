@@ -19,13 +19,13 @@
 // orbit comes from a table of the ring's shape, built again only when the
 // Eccentricity moves. A frame lays the light of the ring and the fragments, by
 // distance from the star and the angle it is sent on through, on a 32 x 64
-// grid of 2 x 2-LED cells as soft spots, and each small grain's on the four
-// nearest LEDs as a point, with its share on the grid for the colour; each
-// LED outside the mask reads four cells and its own point, goes through one
+// grid of 2 x 2-LED cells as soft spots, and each small grain's on the LEDs
+// as a spot two LEDs wide, with its share on the grid for the colour; each
+// LED outside the mask reads four cells and its own spots, goes through one
 // tone table and takes its cell's mix of pearl and cooler white, or the mix of
-// the cell's grains alone where they outshine the rest. The grains (58 KB),
+// the cell's grains alone where they outshine the rest. The grains (46 KB),
 // the ring and its fragments (18 KB), the radius tables (58 KB), the shape
-// table (24 KB), the ramp (12 KB), the grids (28 KB) and the LEDs' points
+// table (24 KB), the ramp (12 KB), the grids (28 KB) and the light on the LEDs
 // (32 KB) are allocated once in setup(), which also builds every table; the
 // first update runs forty-five seconds of the disk. No libm call runs, and
 // nothing is allocated after setup().
@@ -583,7 +583,7 @@ static inline void speck(int32_t X, int32_t Y, int32_t l, int32_t b) {
 
 static int32_t sT = 0, cT = 16384;
 // a grain at u, v, w (Q8: along the ring, toward us, up) that sends light l, a share blue of it bluer; a body of the ring
-// or a fragment (blue below 0) goes on the grid as a soft spot, a small grain on the LEDs as a point
+// or a fragment (blue below 0) goes on the grid as a soft spot, a small grain on the LEDs as a spot two LEDs wide
 static inline void put(int32_t u, int32_t v, int32_t w, int32_t a, int32_t l, int32_t blue) {
   const int32_t X = CX8 + ((v * sT + w * cT) >> 14);
   const int32_t Y = CY8 + u;

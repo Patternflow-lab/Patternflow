@@ -552,7 +552,8 @@ export function draw(display, params) {
   shapeFor(e);
   const n = st.n;
   // a grain at u, v, w (Q8: along the disk, toward us, up) that sends light l, the scattering cosine sin(a) cos(tilt);
-  // a body of the ring or a fragment (blue below 0) goes on the grid as a soft spot, a small grain on the LEDs as a point
+  // a body of the ring or a fragment (blue below 0) goes on the grid as a soft spot, a small grain on the LEDs as a spot
+  // two LEDs wide
   const put = (u, v, w, a, l, blue) => {
     const X = CX8 + ((v * sT + w * cT) >> 14);
     const Y = CY8 + u;
