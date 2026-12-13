@@ -404,7 +404,7 @@ static void hands() {
     newHand(1 + rndInt(GMAX - 1));
     nextHand = rndR(450, 900);
   }
-  slipAcc += (slipV * slipV) >> 13;
+  slipAcc += (((slipV * slipV) >> 12) * slipV) >> 13;
   if (slipAcc >= 65536) {
     slipAcc -= 65536;
     const int g = 1 + rndInt(G - 1);

@@ -11,10 +11,10 @@
 // @matrix 64x128
 // @knobs Habit=0..3, Generations=0..5, Care=-1..1, Slips=-1..1
 //
-// Knob 1: Habit. What every copyist drifts toward: at 0 round dots in a row, at 1 bars stacked across, at 2 rings nested in the middle, at 3 the opposite of tidying, each copy turning the shape a little and pushing its wobble into spikes. Between two stops the copyists lean both ways.
+// Knob 1: Habit. What every copyist drifts toward: at 0 round dots in a row, at 1 bars stacked across, at 2 rings nested in the middle, at 3 the opposite of tidying, each copy turning the shape a little and swelling its stronger of four or five lobes into the points of a star. Between two stops the copyists lean both ways.
 // Knob 2: Generations. How many frames the stack holds: 3 at 0, 5 at 2, 8 at 5. More frames are smaller and take a change further down.
 // Knob 3: Care. How faithful each copy is: at -1 one step down already loses most of the original, at 1 the bottom frame still holds the top one's shapes with only the hands' own small errors.
-// Knob 4: Slips. How often a copyist gets one shape wrong for a few seconds, leaving it out, taking the wrong ink or drawing it the other way round, and every frame under it copies the mistake: none at -1, one every few seconds at the start, about one a second at 1.
+// Knob 4: Slips. How often a copyist gets one shape wrong for a few seconds, leaving it out, taking the wrong ink or drawing it the other way round, and every frame under it copies the mistake: none at -1, one every seven seconds or so at the start, about one a second at 1.
 
 const W = 64;
 const H = 128;
@@ -442,7 +442,7 @@ function hands(st) {
     st.nextHand = rndR(st, 450, 900);
   }
   // slips
-  st.slipAcc += (st.slip * st.slip) >> 13;
+  st.slipAcc += (((st.slip * st.slip) >> 12) * st.slip) >> 13;
   if (st.slipAcc >= 65536) {
     st.slipAcc -= 65536;
     const g = 1 + rndInt(st, st.G - 1);
