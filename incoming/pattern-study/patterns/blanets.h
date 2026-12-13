@@ -610,20 +610,21 @@ void draw() {
     const int32_t sp = (s * SI) >> 14;
     if (sp < RSH) continue;
     const int32_t y = kd[k] ? CY + sp : CY - sp;
-    const int32_t sw = (sinP(prec + kw[k] + s * 6) * (s >> 4)) >> 14;
+    const int32_t sw = (sinP(prec + s * 40) * (s >> 5)) >> 14;
     const int32_t x = CX + sw;
-    const int32_t rad = 230 + (s >> 5);
+    const int32_t rad = 300 + (s >> 6);
     const int32_t rr = (rad * rad) >> 8;
+    const int32_t len = (rad * 5) >> 1;
     const int32_t x0 = imax(0, (x - rad) >> 8);
     const int32_t x1 = imin(W - 1, (x + rad) >> 8);
-    const int32_t y0 = imax(0, (y - rad) >> 8);
-    const int32_t y1 = imin(H - 1, (y + rad) >> 8);
+    const int32_t y0 = imax(0, (y - len) >> 8);
+    const int32_t y1 = imin(H - 1, (y + len) >> 8);
     const int32_t wt = imin(256, b >> 2);
     const int32_t cr = 110 + ((145 * wt) >> 8);
     const int32_t cg = 120 + ((135 * wt) >> 8);
     const int32_t cb = 255;
     for (int32_t yy = y0; yy <= y1; yy++) {
-      const int32_t dy = yy * 256 + 128 - y;
+      const int32_t dy = ((yy * 256 + 128 - y) * 2) / 5;
       const int32_t dy2 = (dy * dy) >> 8;
       for (int32_t xx = x0; xx <= x1; xx++) {
         const int32_t dx = xx * 256 + 128 - x;
@@ -640,7 +641,7 @@ void draw() {
   }
   // the ring of light round the shadow, flaring when the hole eats; and with spin, a steady beam up each jet
   const int32_t rb = 70 + imin(700, feed * 3);
-  const int32_t beam = (((spin * spin) >> 12) * 160) >> 12;
+  const int32_t beam = ((((spin * spin) >> 12) * 160) >> 12) + imin(240, feed * 2);
   const int32_t rlen = (66 * SI) >> 14;
   for (int32_t y = 0; y < H; y++) {
     const int32_t dy = y * 256 + 128 - CY;
@@ -659,20 +660,21 @@ void draw() {
       }
     }
     if (beam > 0 && ady > RSH && (ady >> 8) < rlen) {
-      const int32_t fall = 256 - ((ady >> 8) * 256) / imax(1, rlen);
+      // fading out towards the jet's end, and in over the ten LEDs above the shadow where the disk lies
+      const int32_t fall = (imin(256, ((ady - RSH) * 26) >> 8) * (256 - ((ady >> 8) * 256) / imax(1, rlen))) >> 8;
       const int32_t s = (ady * 16384) / imax(1, SI);
-      const int32_t sw = (sinP(prec + s * 6) * (s >> 4)) >> 14;
+      const int32_t sw = (sinP(prec + s * 40) * (s >> 5)) >> 14;
       const int32_t xc = CX + sw;
       const int32_t ix = (xc - 128) >> 8;
       const int32_t fx = (xc - 128) & 255;
       const int32_t bv = (beam * fall) >> 8;
-      for (int32_t d = -1; d <= 2; d++) {
+      for (int32_t d = -2; d <= 3; d++) {
         const int32_t xx = ix + d;
         if (xx < 0 || xx >= W) continue;
         const int32_t dd = d * 256 - fx;
         const int32_t a = iabs(dd);
-        if (a >= 384) continue;
-        const int32_t vv = (bv * (384 - a)) >> 8;
+        if (a >= 640) continue;
+        const int32_t vv = (bv * imin(256, 640 - a)) >> 8;
         LR[o + xx] += (uint16_t)((150 * vv) >> 8);
         LG[o + xx] += (uint16_t)((150 * vv) >> 8);
         LB[o + xx] += (uint16_t)((255 * vv) >> 8);

@@ -597,20 +597,21 @@ export function draw(display, params) {
     const sp = (s * SI) >> 14;
     if (sp < RSH) continue;
     const y = st.kd[k] ? CY + sp : CY - sp;
-    const sw = (sinP(st.prec + st.kw[k] + s * 6) * (s >> 4)) >> 14;
+    const sw = (sinP(st.prec + s * 40) * (s >> 5)) >> 14;
     const x = CX + sw;
-    const rad = 230 + (s >> 5);
+    const rad = 300 + (s >> 6);
     const rr = (rad * rad) >> 8;
+    const len = (rad * 5) >> 1;
     const x0 = Math.max(0, (x - rad) >> 8);
     const x1 = Math.min(W - 1, (x + rad) >> 8);
-    const y0 = Math.max(0, (y - rad) >> 8);
-    const y1 = Math.min(H - 1, (y + rad) >> 8);
+    const y0 = Math.max(0, (y - len) >> 8);
+    const y1 = Math.min(H - 1, (y + len) >> 8);
     const wt = Math.min(256, b >> 2);
     const cr = 110 + ((145 * wt) >> 8);
     const cg = 120 + ((135 * wt) >> 8);
     const cb = 255;
     for (let yy = y0; yy <= y1; yy++) {
-      const dy = yy * 256 + 128 - y;
+      const dy = Math.trunc(((yy * 256 + 128 - y) * 2) / 5); // truncated like the twin's division
       const dy2 = (dy * dy) >> 8;
       for (let xx = x0; xx <= x1; xx++) {
         const dx = xx * 256 + 128 - x;
@@ -627,7 +628,7 @@ export function draw(display, params) {
   }
   // the ring of light round the shadow, flaring when the hole eats; and with spin, a steady beam up each jet
   const rb = 70 + Math.min(700, st.feed * 3);
-  const beam = (((spin * spin) >> 12) * 160) >> 12;
+  const beam = ((((spin * spin) >> 12) * 160) >> 12) + Math.min(240, st.feed * 2);
   const rlen = (66 * SI) >> 14;
   for (let y = 0; y < H; y++) {
     const dy = y * 256 + 128 - CY;
@@ -646,20 +647,21 @@ export function draw(display, params) {
       }
     }
     if (beam > 0 && ady > RSH && (ady >> 8) < rlen) {
-      const fall = 256 - Math.floor(((ady >> 8) * 256) / Math.max(1, rlen));
+      // fading out towards the jet's end, and in over the ten LEDs above the shadow where the disk lies
+      const fall = (Math.min(256, ((ady - RSH) * 26) >> 8) * (256 - Math.floor(((ady >> 8) * 256) / Math.max(1, rlen)))) >> 8;
       const s = Math.floor((ady * 16384) / Math.max(1, SI));
-      const sw = (sinP(st.prec + s * 6) * (s >> 4)) >> 14;
+      const sw = (sinP(st.prec + s * 40) * (s >> 5)) >> 14;
       const xc = CX + sw;
       const ix = (xc - 128) >> 8;
       const fx = (xc - 128) & 255;
       const bv = (beam * fall) >> 8;
-      for (let d = -1; d <= 2; d++) {
+      for (let d = -2; d <= 3; d++) {
         const xx = ix + d;
         if (xx < 0 || xx >= W) continue;
         const dd = d * 256 - fx;
         const a = dd < 0 ? -dd : dd;
-        if (a >= 384) continue;
-        const vv = (bv * (384 - a)) >> 8;
+        if (a >= 640) continue;
+        const vv = (bv * Math.min(256, 640 - a)) >> 8;
         LR[o + xx] += (150 * vv) >> 8;
         LG[o + xx] += (150 * vv) >> 8;
         LB[o + xx] += (255 * vv) >> 8;
