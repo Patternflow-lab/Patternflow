@@ -102,8 +102,8 @@ const CDF = new Int32Array(NB);
 const AYL = new Int32Array(256);
 const AYH = new Int32Array(256);
 {
-  let a = 1843 << 4;
-  let b = 307 << 4;
+  let a = 4608 << 4;
+  let b = 768 << 4;
   for (let j = 0; j < 256; j++) {
     AYL[j] = (a + b) >> 4;
     a = (a * 3546) >> 12; // e^(-8 steps / 7 s)
@@ -172,10 +172,11 @@ function newState() {
     age: new Uint16Array(N), // steps since its burst, AGEMAX and up for none
     gas: new Uint8Array(N), // 1 while it still has gas to burst
     fp: new Uint8Array(N), // flicker phase
-    // the old stars' light on a half-size grid of 2 by 2 LEDs, and the bursts' hot and cool light at full size
+    // the old stars' light and the bursts' cool light on a half-size grid of 2 by 2 LEDs, the bursts' hot light
+    // there too, and the hot light's knots at full size
     hl: new Uint16Array(HW * HH),
+    hh: new Uint16Array(HW * HH),
     yh: new Uint16Array(NPIX),
-    yc: new Uint16Array(NPIX),
     T: 0, // steps since the start
     tau: 0, // steps since the last collision
     nxt: 6000, // the step of the next one
@@ -402,18 +403,19 @@ function step(st) {
   paint(st);
 }
 
-// the step's light: every star's old light on the half grid, and each burst's hot and cool light at full size
+// the step's light: every star's old light on the half grid, and each burst's cool light and half its hot light
+// there, a quarter of it a cell since a cell spreads over four LEDs, and the other half of its hot light at full size
 function paint(st) {
   view(st);
   const am = amp(st);
   const e12 = lop(st);
   const yk = 1229 + ((st.k4 + 4096) >> 1) + ((st.k4 + 4096) >> 2); // the bursts' brightness, Q12
   const hl = st.hl;
+  const hh = st.hh;
   const yh = st.yh;
-  const yc = st.yc;
   hl.fill(0);
+  hh.fill(0);
   yh.fill(0);
-  yc.fill(0);
   for (let i = 0; i < N; i++) {
     const R = where(st, i, am, e12, false);
     const p = P[0];
@@ -428,8 +430,9 @@ function paint(st) {
       let v = (((AYL[j] * f) >> 12) * yk) >> 12;
       if (i === st.sn) v += SNL[st.snt];
       const hot = (v * AYH[j]) >> 12;
-      splat(yh, W, H, x, y, hot);
-      splat(yc, W, H, x, y, v - hot);
+      splat(yh, W, H, x, y, hot >> 1);
+      splat(hh, HW, HH, x >> 1, y >> 1, hot >> 3);
+      splat(hl, HW, HH, x >> 1, y >> 1, (v - hot) >> 2);
     }
   }
 }
@@ -459,7 +462,8 @@ export function update(dt, input, params) {
   }
 }
 
-const LO = new Uint16Array(NPIX); // one frame's old light: the disc, the core and the visitors
+const LO = new Uint16Array(NPIX); // one frame's gold light: the disc, the ageing bursts, the core and the visitors
+const LH = new Uint16Array(NPIX); // and its hot light
 
 // a soft glow from table G (by squared distance in sixteenths) of n entries at (x, y) in 256ths, scaled by k in Q12
 function glow(G, n, x, y, k) {
@@ -480,21 +484,38 @@ function glow(G, n, x, y, k) {
   }
 }
 
-export function draw(display, params) {
-  if (!params.st || !params.st.init) update(0, null, params);
-  const st = params.st;
-  view(st);
-  // the old light: each lit cell of the half grid spread over the four by four LEDs round it, a ninth of its light
-  // weighted 9, 3 or 1 as the LED sits in the cell, beside it or across its corner
-  LO.fill(0);
-  const hl = st.hl;
+function spread(G, L) {
   for (let c = 0; c < HW * HH; c++) {
-    const v = hl[c];
+    const v = G[c];
     if (v === 0) continue;
     const cx = c & 31;
     const cy = c >> 5;
     const x0 = (cx << 1) - 1;
     const y0 = (cy << 1) - 1;
+    if (cx > 0 && cx < HW - 1 && cy > 0 && cy < HH - 1) {
+      // away from the edges all sixteen LEDs are on the panel
+      const a = v >> 4;
+      const b = (v * 3) >> 4;
+      const d = (v * 9) >> 4;
+      let o = y0 * W + x0;
+      L[o] = Math.min(65535, L[o] + a);
+      L[o + 1] = Math.min(65535, L[o + 1] + b);
+      L[o + 2] = Math.min(65535, L[o + 2] + b);
+      L[o + 3] = Math.min(65535, L[o + 3] + a);
+      for (let j = 1; j < 3; j++) {
+        o += W;
+        L[o] = Math.min(65535, L[o] + b);
+        L[o + 1] = Math.min(65535, L[o + 1] + d);
+        L[o + 2] = Math.min(65535, L[o + 2] + d);
+        L[o + 3] = Math.min(65535, L[o + 3] + b);
+      }
+      o += W;
+      L[o] = Math.min(65535, L[o] + a);
+      L[o + 1] = Math.min(65535, L[o + 1] + b);
+      L[o + 2] = Math.min(65535, L[o + 2] + b);
+      L[o + 3] = Math.min(65535, L[o + 3] + a);
+      continue;
+    }
     for (let j = 0; j < 4; j++) {
       const y = y0 + j;
       if (y < 0 || y >= H) continue;
@@ -503,10 +524,22 @@ export function draw(display, params) {
         const x = x0 + i;
         if (x < 0 || x >= W) continue;
         const o = y * W + x;
-        LO[o] = Math.min(65535, LO[o] + ((i === 0 || i === 3 ? vy : vy * 3) >> 4));
+        L[o] = Math.min(65535, L[o] + ((i === 0 || i === 3 ? vy : vy * 3) >> 4));
       }
     }
   }
+}
+
+export function draw(display, params) {
+  if (!params.st || !params.st.init) update(0, null, params);
+  const st = params.st;
+  view(st);
+  // the half grids: each lit cell spread over the four by four LEDs round it, a ninth of its light weighted 9, 3 or
+  // 1 as the LED sits in the cell, beside it or across its corner
+  LO.fill(0);
+  LH.set(st.yh);
+  spread(st.hl, LO);
+  spread(st.hh, LH);
   // the core, pushed away from where the visitor hit, and brighter for a while after each hit
   const e12 = lop(st);
   const back = 4096 - EXPT[Math.min(255, st.tau >> 4)];
@@ -524,16 +557,13 @@ export function draw(display, params) {
     glow(GAL, GQ, S[0], S[1], 4096);
   }
   // most of the panel is black sky, already clear, so only lit LEDs are written
-  const yh = st.yh;
-  const yc = st.yc;
   for (let o = 0; o < NPIX; o++) {
     const d = LO[o];
-    const h = yh[o];
-    const c = yc[o];
-    if ((d | h | c) === 0) continue;
-    const r = Math.min(4095, (d * 256 + h * 97 + c * 256) >> 8);
-    const g = Math.min(4095, (d * 184 + h * 148 + c * 179) >> 8);
-    const b = Math.min(4095, (d * 108 + h * 256 + c * 72) >> 8);
+    const h = LH[o];
+    if ((d | h) === 0) continue;
+    const r = Math.min(4095, (d * 256 + h * 97) >> 8);
+    const g = Math.min(4095, (d * 184 + h * 148) >> 8);
+    const b = Math.min(4095, (d * 108 + h * 256) >> 8);
     display.setPixel(o & 63, o >> 6, TONE[r], TONE[g], TONE[b]);
   }
 }

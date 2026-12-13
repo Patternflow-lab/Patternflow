@@ -19,7 +19,7 @@
 // four cells round it on a half-size grid, and a burst's hot and cool light to
 // the four LEDs round it. A frame spreads the grid over the LEDs, adds the core
 // and the visitors from two glow tables and puts each lit LED through one
-// 4096-step tone table. The stars (79 KB) and the light (36 KB) are allocated
+// 4096-step tone table. The stars (79 KB) and the light (52 KB) are allocated
 // once in setup(), which also builds every table. No libm call runs, and
 // nothing is allocated after setup().
 
@@ -85,10 +85,11 @@ static int16_t* cdA = nullptr;  // cosine of the angle from the impact point, Q1
 static uint16_t* ageA = nullptr;  // steps since its burst
 static uint8_t* gasA = nullptr;   // 1 while it still has gas to burst
 static uint8_t* fpA = nullptr;    // flicker phase
-static uint16_t* hl = nullptr;  // the old stars' light on the half grid
-static uint16_t* yh = nullptr;  // the bursts' hot light
-static uint16_t* yc = nullptr;  // and cool light
-static uint16_t* LO = nullptr;  // one frame's old light: the disc, the core and the visitors
+static uint16_t* hl = nullptr;  // the old stars' light and the bursts' cool light on the half grid
+static uint16_t* hh = nullptr;  // the bursts' hot light on the half grid
+static uint16_t* yh = nullptr;  // and its knots at full size
+static uint16_t* LO = nullptr;  // one frame's gold light: the disc, the ageing bursts, the core and the visitors
+static uint16_t* LH = nullptr;  // and its hot light
 
 static uint32_t seed = 1, es = 1;
 static int32_t T = 0, tau = 0, nxt = 6000, ia = 0, na = 0, ov = 0, nv = 0;
@@ -180,8 +181,8 @@ void setup() {
     }
   }
   {
-    int32_t a = 1843 << 4;
-    int32_t b = 307 << 4;
+    int32_t a = 4608 << 4;
+    int32_t b = 768 << 4;
     for (int j = 0; j < 256; j++) {
       AYL[j] = (int16_t)((a + b) >> 4);
       a = (a * 3546) >> 12;
@@ -214,14 +215,15 @@ void setup() {
     gasA = (uint8_t*)PFMem::alloc(N);
     fpA = (uint8_t*)PFMem::alloc(N);
     hl = (uint16_t*)PFMem::alloc(HW * HH * sizeof(uint16_t));
+    hh = (uint16_t*)PFMem::alloc(HW * HH * sizeof(uint16_t));
     yh = (uint16_t*)PFMem::alloc(NPIX * sizeof(uint16_t));
-    yc = (uint16_t*)PFMem::alloc(NPIX * sizeof(uint16_t));
     LO = (uint16_t*)PFMem::alloc(NPIX * sizeof(uint16_t));
+    LH = (uint16_t*)PFMem::alloc(NPIX * sizeof(uint16_t));
   }
 }
 
 static bool ready() {
-  return r0 && a0 && omA && kpA && kdA && gqA && gdA && tqA && cdA && ageA && gasA && fpA && hl && yh && yc && LO;
+  return r0 && a0 && omA && kpA && kdA && gqA && gdA && tqA && cdA && ageA && gasA && fpA && hl && hh && yh && LO && LH;
 }
 
 static void readKnobs() {
@@ -398,15 +400,16 @@ static void burn(int32_t stride) {
   }
 }
 
-// the step's light: every star's old light on the half grid, and each burst's hot and cool light at full size
+// the step's light: every star's old light on the half grid, and each burst's cool light and half its hot light
+// there, a quarter of it a cell since a cell spreads over four LEDs, and the other half of its hot light at full size
 static void paint() {
   view();
   const int32_t am = amp();
   const int32_t e12 = lop();
   const int32_t yk = 1229 + ((k4V + 4096) >> 1) + ((k4V + 4096) >> 2);  // the bursts' brightness, Q12
   memset(hl, 0, HW * HH * sizeof(uint16_t));
+  memset(hh, 0, HW * HH * sizeof(uint16_t));
   memset(yh, 0, NPIX * sizeof(uint16_t));
-  memset(yc, 0, NPIX * sizeof(uint16_t));
   for (int32_t i = 0; i < N; i++) {
     const int32_t R = where(i, am, e12, false);
     const int32_t p = P[0];
@@ -422,8 +425,9 @@ static void paint() {
       int32_t v = (((AYL[j] * f) >> 12) * yk) >> 12;
       if (i == sn) v += SNL[snt];
       const int32_t hot = (v * AYH[j]) >> 12;
-      splat(yh, W, H, x, y, hot);
-      splat(yc, W, H, x, y, v - hot);
+      splat(yh, W, H, x, y, hot >> 1);
+      splat(hh, HW, HH, x >> 1, y >> 1, hot >> 3);
+      splat(hl, HW, HH, x >> 1, y >> 1, (v - hot) >> 2);
     }
   }
 }
@@ -498,23 +502,40 @@ static void glow(const int16_t* G, int32_t n, int32_t x, int32_t y, int32_t k) {
   }
 }
 
-void draw() {
-  PFCanvas::setFrame(FRAME_W, FRAME_H);
-  if (!ready() || !inited) {
-    PFCanvas::present();
-    return;
-  }
-  view();
-  // the old light: each lit cell of the half grid spread over the four by four LEDs round it, a ninth of its light
-  // weighted 9, 3 or 1 as the LED sits in the cell, beside it or across its corner
-  memset(LO, 0, NPIX * sizeof(uint16_t));
+static inline void addL(uint16_t* L, int32_t o, int32_t v) { L[o] = (uint16_t)imin(65535, L[o] + v); }
+
+static void spread(const uint16_t* G, uint16_t* L) {
   for (int32_t c = 0; c < HW * HH; c++) {
-    const int32_t v = hl[c];
+    const int32_t v = G[c];
     if (v == 0) continue;
     const int32_t cx = c & 31;
     const int32_t cy = c >> 5;
     const int32_t x0 = (cx << 1) - 1;
     const int32_t y0 = (cy << 1) - 1;
+    if (cx > 0 && cx < HW - 1 && cy > 0 && cy < HH - 1) {
+      // away from the edges all sixteen LEDs are on the panel
+      const int32_t a = v >> 4;
+      const int32_t b = (v * 3) >> 4;
+      const int32_t d = (v * 9) >> 4;
+      int32_t o = y0 * W + x0;
+      addL(L, o, a);
+      addL(L, o + 1, b);
+      addL(L, o + 2, b);
+      addL(L, o + 3, a);
+      for (int32_t j = 1; j < 3; j++) {
+        o += W;
+        addL(L, o, b);
+        addL(L, o + 1, d);
+        addL(L, o + 2, d);
+        addL(L, o + 3, b);
+      }
+      o += W;
+      addL(L, o, a);
+      addL(L, o + 1, b);
+      addL(L, o + 2, b);
+      addL(L, o + 3, a);
+      continue;
+    }
     for (int32_t j = 0; j < 4; j++) {
       const int32_t y = y0 + j;
       if (y < 0 || y >= H) continue;
@@ -522,11 +543,25 @@ void draw() {
       for (int32_t i = 0; i < 4; i++) {
         const int32_t x = x0 + i;
         if (x < 0 || x >= W) continue;
-        const int32_t o = y * W + x;
-        LO[o] = (uint16_t)imin(65535, LO[o] + (((i == 0 || i == 3) ? vy : vy * 3) >> 4));
+        addL(L, y * W + x, ((i == 0 || i == 3) ? vy : vy * 3) >> 4);
       }
     }
   }
+}
+
+void draw() {
+  PFCanvas::setFrame(FRAME_W, FRAME_H);
+  if (!ready() || !inited) {
+    PFCanvas::present();
+    return;
+  }
+  view();
+  // the half grids: each lit cell spread over the four by four LEDs round it, a ninth of its light weighted 9, 3 or
+  // 1 as the LED sits in the cell, beside it or across its corner
+  memset(LO, 0, NPIX * sizeof(uint16_t));
+  memcpy(LH, yh, NPIX * sizeof(uint16_t));
+  spread(hl, LO);
+  spread(hh, LH);
   // the core, pushed away from where the visitor hit, and brighter for a while after each hit
   const int32_t e12 = lop();
   const int32_t back = 4096 - EXPT[imin(255, tau >> 4)];
@@ -546,12 +581,11 @@ void draw() {
   // most of the panel is black sky, already clear, so only lit LEDs are written
   for (int32_t o = 0; o < NPIX; o++) {
     const int32_t d = LO[o];
-    const int32_t h = yh[o];
-    const int32_t c = yc[o];
-    if ((d | h | c) == 0) continue;
-    const int32_t r = imin(4095, (d * 256 + h * 97 + c * 256) >> 8);
-    const int32_t g = imin(4095, (d * 184 + h * 148 + c * 179) >> 8);
-    const int32_t b = imin(4095, (d * 108 + h * 256 + c * 72) >> 8);
+    const int32_t h = LH[o];
+    if ((d | h) == 0) continue;
+    const int32_t r = imin(4095, (d * 256 + h * 97) >> 8);
+    const int32_t g = imin(4095, (d * 184 + h * 148) >> 8);
+    const int32_t b = imin(4095, (d * 108 + h * 256) >> 8);
     PFCanvas::setPixel(o & 63, o >> 6, TONE[r], TONE[g], TONE[b]);
   }
   PFCanvas::present();
