@@ -918,5 +918,6 @@
   "batik": { "label": "밀랍이 지킨 그때의 색", "color": "#4a78d6" },
   "selfassembly": { "label": "둘레를 돌아 새 꼴을 채우는 무리", "color": "#46a58c" },
   "attrition": { "label": "부딪혀 닳는 돌", "color": "#b07a4f" },
-  "glazesearch": { "label": "숨은 그림을 쫓아 던진 반투명 도형", "color": "#e0a35c" }
+  "glazesearch": { "label": "숨은 그림을 쫓아 던진 반투명 도형", "color": "#e0a35c" },
+  "serialcopy": { "label": "베낀 것을 또 베끼는 손", "color": "#5fb8d9" }
 }
