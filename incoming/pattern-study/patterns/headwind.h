@@ -13,17 +13,17 @@
 // LEDs. Nothing is integrated: each grain keeps one number for where it is
 // along its shell, and a step adds the shell's flow there to it. The shells
 // are two tables of 129 rows, worked out once from Wilkin's formula and the
-// paraboloid and written in below. A grain in a frame reads five or seven
-// rows with a linear step between two, does some twenty multiplies to place
-// it in the view and to weigh its light by distance and by how edge-on the
-// shell is there, and shares the light between four LEDs and four cells of a
-// half-size grid. A grain that finishes its shell samples the cloud's value
-// noise (eight hashes) once. A frame then runs over every LED, adds the half
-// grid's light from its four nearest cells, and puts each lit LED through one
-// divide for the colour and one 4096-step tone table. The grains (64 KB) and
-// the light (80 KB) are allocated once in setup(), which also builds the sine,
-// tone and colour tables. No libm call runs, and nothing is allocated after
-// setup().
+// paraboloid and written in below. A grain in a frame reads five rows,
+// stepping linearly between two of them for its place, does some twenty
+// multiplies to place it in the view and to weigh its light by distance and by
+// how edge-on the shell is there, and shares the light between four LEDs and
+// four cells of a half-size grid. A grain that finishes its shell samples the
+// cloud's value noise (sixteen hashes) once. A frame then spreads the half
+// grid along its rows and down them, and takes each lit LED's colour from its
+// distance to the star through two small tables. The grains (43 KB) and the
+// light (56 KB) are allocated once in setup(), which also builds the sine,
+// tone, colour and distance tables. No libm call runs, and nothing is
+// allocated after setup().
 
 #pragma once
 #include <Arduino.h>

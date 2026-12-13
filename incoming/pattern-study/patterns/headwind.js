@@ -11,7 +11,7 @@
 // @matrix 64x128
 // @knobs Heading=0..1, Wind=0..4, Clumps=-1..1, Grains=-1..1
 //
-// Knob 1: Heading. How far the star's path turns toward you. At 0 it crosses the sky upward, so the bow is an arch above the star with its wings sweeping down the panel; at 0.5 you look into the arch and its far side shows as a second, fainter curve; at 1 the star comes nearly straight at you and the bow closes into a ring round it.
+// Knob 1: Heading. How far the star's path turns toward you. At 0 it crosses the sky upward, so the bow is an arch above the star with its wings sweeping down the panel; at 0.5 the arch widens, the star sits lower inside it and the far side of the shell fills it with faint specks; at 1 the path turns 72 degrees toward you and the bow opens round the star as a broad horseshoe with a bright rim.
 // Knob 2: Wind. The push of the star's wind against the oncoming cloud, which sets how far ahead of the star the cloud is stopped. At 0 the bow hugs the star four LEDs out and its wings stay narrow; at 2 it stands seven and a half LEDs out; at 4 eleven, a broad dome whose wings leave the panel's sides.
 // Knob 3: Clumps. How lumpy the cloud is. At -1 it is even, and the bow is a steady smooth arch; at 0 denser knots light patches that run down the wings and press the bow in and let it out; at 1 the cloud is mostly empty between dense threads, and the bow breaks into bright pieces with dark gaps.
 // Knob 4: Grains. How small the dust grains are. At -1 they are large and all ride into the bow; at 0 a share of small ones is turned by the starlight and piles into a faint parabola ahead of the bow; at 1 most are small, the parabola is wide and bright and the bow behind it is dim.
