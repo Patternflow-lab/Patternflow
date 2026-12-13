@@ -304,7 +304,7 @@ static void habit(int h, int i, int s, int32_t* out) {
 static void copyFrame(int g) {
   const int src = (g - 1) * NS;
   const int dst = g * NS;
-  const int32_t pull = 2300 - ((careV * 2000) >> 12);
+  const int32_t pull = 2700 - ((careV * 1700) >> 12);
   const int32_t errS = 4096 - ((careV * 3500) >> 12);
   const int32_t h0 = k1V >> 12;
   const int32_t h1 = h0 >= 3 ? 3 : h0 + 1;

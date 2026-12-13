@@ -339,7 +339,7 @@ const LT = new Int32Array(4);
 function copyFrame(st, g) {
   const src = (g - 1) * NS;
   const dst = g * NS;
-  const pull = 2300 - ((st.care * 2000) >> 12);
+  const pull = 2700 - ((st.care * 1700) >> 12);
   const errS = 4096 - ((st.care * 3500) >> 12);
   const h0 = st.k1 >> 12;
   const h1 = h0 >= 3 ? 3 : h0 + 1;
