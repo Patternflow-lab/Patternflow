@@ -365,7 +365,8 @@ function stepGrains(st) {
     const d1 = Math.floor((OM[k0] * q) / 4096);
     const d2 = Math.floor((d1 * q) / 4096);
     st.gth[i] = (st.gth[i] + Math.floor((d2 * st.gf[i]) / 2048)) >>> 0;
-    // a grain flying off, on its way out through the ring: a chance of a new break by how much of the ring is here
+    // a grain flying off, on its way out through the ring: a chance of a new break by how much of the ring is here,
+    // once in its life
     if (st.ggen[i] < 4 && be > 2048 && st.gth[i] >>> 31 === 0) {
       const rk = (k0 * RQ[q]) >> 12;
       const a = (st.gph[i] + st.gth[i]) >>> 20;
@@ -378,6 +379,7 @@ function stepGrains(st) {
           // pull the light pushes it with past a half
           const z = (st.gz[i] * RQ[q]) >> 12;
           const g = st.ggen[i] + 1;
+          st.ggen[i] = g + 7; // a grain breaks loose once, then flies on spent
           const fs = 4096 + ((e * ca) >> 14);
           for (let f = 2048; f < be; f += 2048) spawn(st, rk, st.gph[i] + st.gth[i] + gauss(st) * 3000, 0, z, g, fs);
         }
@@ -545,7 +547,7 @@ export function draw(display, params) {
     const r8 = ((k0 << 5) * rq) >> 12;
     const a = ((st.gph[i] + st.gth[i]) >>> 20) & 4095;
     const fade = (age < 30 && st.ggen[i] === 0 ? 4096 + (30 - age) * 400 : 4096) - ((age * 11) >> 4);
-    const l = ((IR2[r8 >> 5] >> 4) * fade * 5) >> 13;
+    const l = ((IR2[r8 >> 5] >> 4) * fade * 7) >> 13;
     const w = (((st.gz[i] * rq) >> 12) * sf) >> 12;
     put((r8 * COS(a)) >> 14, (r8 * SIN[a]) >> 14, w, a, l, st.gs[i]);
   }

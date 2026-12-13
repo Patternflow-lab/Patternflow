@@ -420,6 +420,7 @@ static void stepGrains() {
         if ((int32_t)(nextR() >> 16) < ((pc * dens) >> 12)) {
           const int32_t z = (GZ[i] * RQ[q]) >> 12;
           const int32_t g = GGEN[i] + 1;
+          GGEN[i] = (uint8_t)(g + 7);
           const int32_t fs = 4096 + ((e * ca) >> 14);
           for (int32_t f = 2048; f < be; f += 2048) {
             const uint32_t p = GPH[i] + GTH[i] + (uint32_t)(gauss() * 3000);
@@ -591,7 +592,7 @@ void draw() {
     const int32_t r8 = ((k0 << 5) * rq) >> 12;
     const int32_t a = (int32_t)(((GPH[i] + GTH[i]) >> 20) & 4095);
     const int32_t fade = (age < 30 && GGEN[i] == 0 ? 4096 + (30 - age) * 400 : 4096) - ((age * 11) >> 4);
-    const int32_t l = ((IR2[r8 >> 5] >> 4) * fade * 5) >> 13;
+    const int32_t l = ((IR2[r8 >> 5] >> 4) * fade * 7) >> 13;
     const int32_t w = (((GZ[i] * rq) >> 12) * sf) >> 12;
     put((r8 * COS(a)) >> 14, (r8 * SIN[a]) >> 14, w, a, l, GS[i]);
   }
