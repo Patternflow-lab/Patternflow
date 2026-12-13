@@ -446,6 +446,7 @@ const LS = new Int32Array(GW * GH); // the share the finest grains send bluer
 const LM = new Int32Array(GW * GH); // the small grains' light on the grid, for the mix only
 const LF = new Int32Array(W * H); // the small grains' light on the LEDs themselves
 const MC = new Uint8Array(GW * GH); // each cell's mix of the two ramps, 0 to 15
+const MG = new Uint8Array(GW * GH); // and the mix of its small grains alone
 const RLO = new Int32Array(GH); // the first and last cell of each grid row with any light
 const RHI = new Int32Array(GH);
 
@@ -594,11 +595,19 @@ export function draw(display, params) {
       const t = LT[o] + LM[o];
       if (t === 0) {
         MC[o] = 0;
+        MG[o] = 0;
         continue;
       }
-      let m = t > 0 ? Math.floor((LS[o] * 16) / t) : 0;
-      if (m > 15) m = 15;
-      MC[o] = m;
+      const s = LS[o];
+      if (s > 0) {
+        const m = Math.floor((s * 16) / t);
+        MC[o] = m > 15 ? 15 : m;
+        const mg = Math.floor((s * 16) / LM[o]);
+        MG[o] = mg > 15 ? 15 : mg;
+      } else {
+        MC[o] = 0;
+        MG[o] = 0;
+      }
       if (lo === GW) lo = gx;
       hi = gx;
     }
@@ -632,7 +641,9 @@ export function draw(display, params) {
       const v = a0 + (((a1 - a0) * fy) >> 8) + sp;
       const t = TONE[v >= 16380 ? 4095 : v >> 2];
       if (t < 6) continue;
-      const p = (MC[ny + ix + (fx >> 7)] * 256 + t) * 3;
+      // the cell's mix, or where the small grains outshine the soft light under them, theirs alone
+      const c = ny + ix + (fx >> 7);
+      const p = ((sp * 2 > v ? MG[c] : MC[c]) * 256 + t) * 3;
       display.setPixel(x, y, PAL[p], PAL[p + 1], PAL[p + 2]);
     }
   }

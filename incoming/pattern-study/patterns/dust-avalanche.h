@@ -107,6 +107,7 @@ static int32_t* LS = nullptr;
 static int32_t* LM = nullptr;  // the small grains' light on the grid, for the mix only
 static int32_t* LF = nullptr;  // the small grains' light on the LEDs themselves
 static uint8_t* MC = nullptr;  // each cell's mix of the two ramps, 0 to 15
+static uint8_t* MG = nullptr;  // and the mix of its small grains alone
 static int32_t RLO[GH];  // the first and last cell of each grid row with any light
 static int32_t RHI[GH];
 
@@ -155,7 +156,7 @@ static int64_t isqrt64(int64_t n) {
 
 static bool ready() {
   return OM && IR2 && RQ && PAL && ORF && OAT && BK && BTH && BOM && BIN && BND && CK && CTH && COM && CIN && CND && CBORN && GK &&
-         GPH && GTH && GS && GIF && GF && GZ && GAGE && GGEN && LT && LS && LM && LF && MC;
+         GPH && GTH && GS && GIF && GF && GZ && GAGE && GGEN && LT && LS && LM && LF && MC && MG;
 }
 
 static void ramp(const int16_t st[5][4], int32_t t, int32_t out[3]) {
@@ -249,6 +250,7 @@ void setup() {
     LM = (int32_t*)PFMem::alloc(GW * GH * sizeof(int32_t));
     LF = (int32_t*)PFMem::alloc(W * H * sizeof(int32_t));
     MC = (uint8_t*)PFMem::alloc(GW * GH);
+    MG = (uint8_t*)PFMem::alloc(GW * GH);
   }
   if (!ready()) return;
   // Kepler: a period of 60 seconds at 30 LEDs and r^1.5 about it; and the light a grain catches, 1 / r^2
@@ -641,11 +643,19 @@ void draw() {
       const int32_t t = LT[o] + LM[o];
       if (t == 0) {
         MC[o] = 0;
+        MG[o] = 0;
         continue;
       }
-      int32_t m = t > 0 ? (LS[o] * 16) / t : 0;
-      if (m > 15) m = 15;
-      MC[o] = (uint8_t)m;
+      const int32_t s = LS[o];
+      if (s > 0) {
+        const int32_t m = (s * 16) / t;
+        MC[o] = (uint8_t)(m > 15 ? 15 : m);
+        const int32_t mg = (s * 16) / LM[o];
+        MG[o] = (uint8_t)(mg > 15 ? 15 : mg);
+      } else {
+        MC[o] = 0;
+        MG[o] = 0;
+      }
       if (lo == GW) lo = gx;
       hi = gx;
     }
@@ -679,7 +689,9 @@ void draw() {
       const int32_t v = a0 + (((a1 - a0) * fy) >> 8) + sp;
       const int32_t t = TONE[v >= 16380 ? 4095 : v >> 2];
       if (t < 6) continue;
-      const int32_t p = (MC[ny + ix + (fx >> 7)] * 256 + t) * 3;
+      const int32_t c = ny + ix + (fx >> 7);
+      const int32_t own = -(int32_t)(sp * 2 > v);  // all ones where the small grains outshine the soft light, without a branch
+      const int32_t p = ((((int32_t)MG[c] & own) | ((int32_t)MC[c] & ~own)) * 256 + t) * 3;
       PFCanvas::setPixel(x, y, PAL[p], PAL[p + 1], PAL[p + 2]);
     }
   }
