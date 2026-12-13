@@ -22,7 +22,7 @@ const NPIX = W * H;
 const TICK = 16667; // microseconds a step, 60 steps a second
 const PRE = 900; // steps run before the first frame, 15 s
 const NB = 2048; // blobs of gas
-const SUB = 2; // substeps a step; a substep is 2^-10 of the binary's time unit, one radian of its orbit
+// a step is 2^-9 of the binary's time unit, one radian of its orbit, so an orbit takes 54 seconds
 const WX8 = 36 * 256; // the white dwarf on the panel, in 256ths of an LED
 const WY8 = 46 * 256;
 const SPA = 10240; // 256ths of an LED to the separation, 40 LEDs
@@ -159,7 +159,7 @@ for (let fy = 0; fy < 8; fy++)
         KW[(fy * 8 + fx) * 9 + j * 3 + i] = (ox * oy * 9) >> 4;
       }
 // drag a substep for each size of blob, Q12 of the velocity it gives up where the field grips hardest
-const KS = [1400, 990, 700, 495, 350, 247, 175, 124];
+const KS = [2800, 1980, 1400, 990, 700, 494, 350, 248];
 
 const rnd32 = () => Math.floor(Math.random() * 4294967296) >>> 0;
 function next(st) {
@@ -197,6 +197,7 @@ function newState() {
     ft2: new Int32Array(609),
     // the companion on the panel: its light by LED, its box
     dl: new Int32Array(NPIX),
+    dc: new Int32Array(NPIX),
     dx0: 0,
     dx1: 0,
     dy0: 0,
@@ -304,6 +305,7 @@ function setBinary(st) {
     // the companion: every LED inside its Roche lobe, lit by how far inside
     const pl = depth(st, st.b1, 0);
     st.dl.fill(0);
+    st.dc.fill(0);
     st.dx0 = W;
     st.dx1 = -1;
     st.dy0 = H;
@@ -320,7 +322,11 @@ function setBinary(st) {
         if (dX * dX + Y * Y > 101330991615590) continue; // 0.6 of the separation from the companion
         const d = depth(st, X, Y) - pl;
         if (d <= 0) continue;
-        st.dl[y * W + x] = Math.min(1048575, d);
+        // brighter and warmer toward the middle, darker at the limb
+        const sd = isqrt(Math.min(1048575, d));
+        const l = 120 + Math.min(1400, sd * 3);
+        st.dl[y * W + x] = l;
+        st.dc[y * W + x] = l * (12 + Math.min(30, sd >> 4));
         if (x < st.dx0) st.dx0 = x;
         if (x > st.dx1) st.dx1 = x;
         if (y < st.dy0) st.dy0 = y;
@@ -379,7 +385,7 @@ function release(st) {
   st.bm[i] = m;
   st.bx[i] = st.b1 - 50000;
   st.by[i] = Math.floor((gauss(st) * 100) / 4096) * 1000 + st.wob * 30;
-  st.vx[i] = -10000 - rndInt(st, 20000);
+  st.vx[i] = -60000 - rndInt(st, 40000);
   st.vy[i] = Math.floor((gauss(st) * 10000) / 4096);
   st.bt[i] = 0;
 }
@@ -389,7 +395,7 @@ function step(st) {
   st.wobv += Math.floor(gauss(st) / 64) - (st.wobv >> 6) - (st.wob >> 10);
   st.wob += st.wobv >> 4;
   const lump = st.k4 + 4096;
-  st.racc += Math.max(0, 98000 + st.wob * 8) + (st.train > 0 ? 65536 : 0);
+  st.racc += Math.max(0, 65536 + st.wob * 8) + (st.train > 0 ? 65536 : 0);
   while (st.racc >= 65536) {
     st.racc -= 65536;
     release(st);
@@ -401,45 +407,53 @@ function step(st) {
       st.trainWait = 300 + Math.floor((rndInt(st, 1800) * (12288 - lump)) / 8192);
     }
   }
-  // collisions: each cell's mass, mean velocity and spread
-  st.gm.fill(0);
-  st.gx.fill(0);
-  st.gy.fill(0);
-  st.gq.fill(0);
-  for (let i = 0; i < NB; i++) {
-    const m = st.bm[i];
-    if (m === 0) continue;
-    const X = st.bx[i];
-    const Y = st.by[i];
-    const sx = WX8 + Math.floor((Math.floor((X * RS + Y * RC) / 16384) * SPA) / 16777216);
-    const sy = WY8 - Math.floor((Math.floor((X * RC - Y * RS) / 16384) * SPA) / 16777216);
-    const cx = sx >> 10;
-    const cy = sy >> 10;
-    if (cx < 0 || cy < 0 || cx >= GCW || cy >= GCH) {
-      st.bc[i] = -1;
-      continue;
+  // collisions, every other step at twice the strength: each cell's mass, mean velocity and spread
+  const coll = (st.n & 1) === 0;
+  if (coll) {
+    st.gm.fill(0);
+    st.gx.fill(0);
+    st.gy.fill(0);
+    st.gq.fill(0);
+    for (let i = 0; i < NB; i++) {
+      const m = st.bm[i];
+      if (m === 0) continue;
+      const X = st.bx[i];
+      const Y = st.by[i];
+      const sx = WX8 + Math.floor((Math.floor((X * RS + Y * RC) / 16384) * SPA) / 16777216);
+      const sy = WY8 - Math.floor((Math.floor((X * RC - Y * RS) / 16384) * SPA) / 16777216);
+      if (sx < -3072 || sx > 19456 || sy < -3072 || sy > 35840) {
+        // twelve LEDs off the panel: gone
+        st.bm[i] = 0;
+        continue;
+      }
+      const cx = sx >> 10;
+      const cy = sy >> 10;
+      if (cx < 0 || cy < 0 || cx >= GCW || cy >= GCH) {
+        st.bc[i] = -1;
+        continue;
+      }
+      const c = cy * GCW + cx;
+      st.bc[i] = c;
+      const ux = st.vx[i] >> 6;
+      const uy = st.vy[i] >> 6;
+      st.gm[c] += m;
+      st.gx[c] += m * ux;
+      st.gy[c] += m * uy;
+      st.gq[c] += m * Math.floor((ux * ux + uy * uy) / 256);
     }
-    const c = cy * GCW + cx;
-    st.bc[i] = c;
-    const ux = st.vx[i] >> 6;
-    const uy = st.vy[i] >> 6;
-    st.gm[c] += m;
-    st.gx[c] += m * ux;
-    st.gy[c] += m * uy;
-    st.gq[c] += m * Math.floor((ux * ux + uy * uy) / 256);
-  }
-  for (let c = 0; c < NG; c++) {
-    const M = st.gm[c];
-    st.grc[c] = 0;
-    if (M < 3) continue;
-    const mx = Math.floor(st.gx[c] / M);
-    const my = Math.floor(st.gy[c] / M);
-    const s2 = Math.floor((st.gq[c] * 256) / M) - mx * mx - my * my;
-    if (s2 <= 0) continue;
-    const sd = isqrt(s2); // Q14
-    st.gux[c] = mx;
-    st.guy[c] = my;
-    st.grc[c] = Math.min(2048, Math.floor((M * sd) / 2048));
+    for (let c = 0; c < NG; c++) {
+      const M = st.gm[c];
+      st.grc[c] = 0;
+      if (M < 3) continue;
+      const mx = Math.floor(st.gx[c] / M);
+      const my = Math.floor(st.gy[c] / M);
+      const s2 = Math.floor((st.gq[c] * 256) / M) - mx * mx - my * my;
+      if (s2 <= 0) continue;
+      const sd = isqrt(s2); // Q14
+      st.gux[c] = mx;
+      st.guy[c] = my;
+      st.grc[c] = Math.min(2048, Math.floor((M * sd) / 1024));
+    }
   }
   // the field's poles
   st.psi = (st.psi + st.dpsi) >>> 0;
@@ -456,7 +470,7 @@ function step(st) {
     let vy = st.vy[i];
     let t = st.bt[i];
     const c = st.bc[i];
-    if (c >= 0 && st.grc[c] > 0) {
+    if (coll && c >= 0 && st.grc[c] > 0) {
       // a share of the gas in the cell meets the rest: it gives up its velocity against the mean as heat
       const rc = st.grc[c];
       const ux = (vx >> 6) - st.gux[c];
@@ -465,49 +479,56 @@ function step(st) {
       vx -= Math.floor((ux * rc) / 4096) * 64;
       vy -= Math.floor((uy * rc) / 4096) * 64;
     }
-    let gone = false;
-    for (let k = 0; k < SUB; k++) {
-      const r2 = X * X + Y * Y;
-      const r2s = Math.min(4294967295, Math.floor(r2 / 1048576));
-      if (r2s < RWD2) {
-        gone = true;
-        st.flash += m * 8;
-        break;
-      }
-      const dX = X - 16777216;
-      const d2s = Math.min(4294967295, Math.floor((dX * dX + Y * Y) / 1048576));
-      const f1 = pull(st.ft1, r2s);
-      const f2 = pull(st.ft2, d2s);
-      // gravity, the turn's push outward from the centre of mass, and Coriolis
-      vx += -Math.floor((X * f1) / 8388608) - Math.floor((dX * f2) / 8388608) + ((X - st.mu2 * 256) >> 14) + (vy >> 9);
-      vy += -Math.floor((Y * f1) / 8388608) - Math.floor((Y * f2) / 8388608) + (Y >> 14) - (vx >> 9);
-      if (X < lim && X > -lim && Y < lim && Y > -lim) {
-        // the magnetosphere: drag toward the field, hardest near the dwarf and where its poles point
-        const di = Math.floor((r2s * st.inv) / 4294967296);
-        if (di < 1024) {
-          const p = Math.floor((X * pc + Y * ps) / 16384);
-          const cos2 = Math.floor((p * p) / Math.max(1, Math.floor(r2 / 256)));
-          const pole = 90 + Math.floor((cos2 * 166) / 256);
-          const kh = Math.floor((Math.floor((KS[st.bs[i]] * DR2[di]) / 4096) * pole) / 256);
-          const fx = -Math.floor((st.w1 * Y) / 65536);
-          const fy = Math.floor((st.w1 * X) / 65536);
-          const ux = vx - fx;
-          const uy = vy - fy;
-          vx -= Math.floor((ux * kh) / 4096);
-          vy -= Math.floor((uy * kh) / 4096);
-          const u2 = Math.floor((Math.floor((ux >> 8) * (ux >> 8)) + Math.floor((uy >> 8) * (uy >> 8))) / 4096);
-          t += Math.floor((u2 * kh) / 4096);
-        }
-      }
-      X += vx >> 6;
-      Y += vy >> 6;
-    }
-    if (gone || X > BOUND || X < -BOUND || Y > BOUND || Y < -BOUND) {
+    const r2 = X * X + Y * Y;
+    const r2s = Math.min(4294967295, Math.floor(r2 / 1048576));
+    if (r2s < RWD2) {
+      // onto the white dwarf: a flash
+      st.flash += m * 8;
       st.bm[i] = 0;
       continue;
     }
-    t -= t >> 7;
+    const dX = X - 16777216;
+    const d2s = Math.min(4294967295, Math.floor((dX * dX + Y * Y) / 1048576));
+    if (d2s < 16777216) {
+      // back into the companion, a quarter of the separation from its centre
+      st.bm[i] = 0;
+      continue;
+    }
+    const f1 = pull(st.ft1, r2s);
+    const f2 = pull(st.ft2, d2s);
+    // gravity, the turn's push outward from the centre of mass, and Coriolis; the places in sixteenths so that
+    // every product stays below 2^53
+    const x4 = X >> 4;
+    const y4 = Y >> 4;
+    const d4 = dX >> 4;
+    vx += -Math.floor((x4 * f1) / 262144) - Math.floor((d4 * f2) / 262144) + ((X - st.mu2 * 256) >> 13) + (vy >> 8);
+    vy += -Math.floor((y4 * f1) / 262144) - Math.floor((y4 * f2) / 262144) + (Y >> 13) - (vx >> 8);
+    if (X < lim && X > -lim && Y < lim && Y > -lim) {
+      // the magnetosphere: drag toward the field, hardest near the dwarf and where its poles point
+      const di = Math.floor((r2s * st.inv) / 4294967296);
+      if (di < 1024) {
+        const p = Math.floor((X * pc + Y * ps) / 16384);
+        const cos2 = Math.floor((p * p) / Math.max(1, Math.floor(r2 / 256)));
+        const pole = 90 + Math.floor((cos2 * 166) / 256);
+        const kh = Math.floor((Math.floor((KS[st.bs[i]] * DR2[di]) / 4096) * pole) / 256);
+        const fx = -Math.floor((st.w1 * Y) / 65536);
+        const fy = Math.floor((st.w1 * X) / 65536);
+        const ux = vx - fx;
+        const uy = vy - fy;
+        vx -= Math.floor((ux * kh) / 4096);
+        vy -= Math.floor((uy * kh) / 4096);
+        const u2 = Math.floor((Math.floor((ux >> 8) * (ux >> 8)) + Math.floor((uy >> 8) * (uy >> 8))) / 4096);
+        t += Math.floor((u2 * kh) / 4096);
+      }
+    }
+    X += vx >> 5;
+    Y += vy >> 5;
+    if (X > BOUND || X < -BOUND || Y > BOUND || Y < -BOUND) {
+      st.bm[i] = 0;
+      continue;
+    }
     if (t > 65535) t = 65535;
+    t -= t >> 7;
     st.bx[i] = X;
     st.by[i] = Y;
     st.vx[i] = vx;
@@ -572,12 +593,10 @@ export function draw(display, params) {
   for (let y = st.dy0; y <= st.dy1; y++)
     for (let x = st.dx0; x <= st.dx1; x++) {
       const p = y * W + x;
-      const d = st.dl[p];
-      if (d === 0) continue;
-      const sd = isqrt(d);
-      const l = 120 + Math.min(1400, sd * 3);
+      const l = st.dl[p];
+      if (l === 0) continue;
       LL[p] += l;
-      LT[p] += l * (12 + Math.min(30, sd >> 4));
+      LT[p] += st.dc[p];
     }
   // the gas
   for (let i = 0; i < NB; i++) {
@@ -588,7 +607,7 @@ export function draw(display, params) {
     const sx = WX8 + Math.floor((Math.floor((X * RS + Y * RC) / 16384) * SPA) / 16777216);
     const sy = WY8 - Math.floor((Math.floor((X * RC - Y * RS) / 16384) * SPA) / 16777216);
     const t = st.bt[i];
-    const l = m * (600 + (t >> 4));
+    const l = m * (900 + (t >> 4));
     const c = 30 + Math.floor((t * 225) / 65536);
     splat(sx, sy, l, c);
   }
