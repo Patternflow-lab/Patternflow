@@ -277,7 +277,7 @@ const FADE = new Int32Array(256);
 for (let t = 0; t < 256; t++) FADE[t] = (t * t * (768 - 2 * t)) >> 16;
 
 const TONE = new Uint8Array(4096);
-for (let i = 0; i < 4096; i++) TONE[i] = Math.floor((i * 205) / (i + 260));
+for (let i = 0; i < 4096; i++) TONE[i] = Math.floor((i * 235) / (i + 200));
 
 // the dust's colour by warmth: deep red where it is cool, through amber and gold to a warm white at the nose
 const RR = new Uint8Array(256);
@@ -451,15 +451,15 @@ function readKnobs(st, kv) {
   st.k4 = Math.max(-4096, Math.min(4096, Math.floor(kv[3] * 4096)));
 }
 
-// a grain's weight by the density n of the cloud it came from: at Clumps -1 all the same, at 0 a base with the densest
-// quarter of the cloud lifted, at 1 nothing but the densest third, lit so brightly that the panel holds as much light
-// as at 0
+// a grain's weight by the density n of the cloud it came from: at Clumps -1 all the same and a little above the mean,
+// at 0 a base with the densest quarter of the cloud lifted, at 1 nothing but the densest two fifths, lit so brightly
+// that the panel holds as much light as at 0
 function weights(st) {
   const k = st.k3;
   if (k === st.wk) return;
   st.wk = k;
-  const thr = 150 - ((10 * (k > 0 ? k : 0)) >> 12);
-  const base = k < 0 ? 51 - ((13 * k) >> 12) : 51 - ((51 * k) >> 12);
+  const thr = 150 - ((22 * (k > 0 ? k : 0)) >> 12);
+  const base = k < 0 ? 51 - ((29 * k) >> 12) : 51 - ((51 * k) >> 12);
   const gain = k < 0 ? (96 * (4096 + k)) >> 12 : 96 + ((304 * k) >> 12);
   for (let n = 0; n < 256; n++) {
     const e = n > thr ? Math.floor((gain * (n - thr)) / 64) : 0;
@@ -659,11 +659,13 @@ export function draw(display, params) {
   const QY = (sh * cr) >> 14;
   const SX = 32 << 8;
   const SY = (46 << 8) + ((st.k1 * 14) >> 4);
-  // how the light splits between the bow and the dust wave
+  // how the light splits between the bow and the dust wave: past the opening the wave takes over faster and the bow
+  // behind it dims
   const k4 = st.k4;
   const s = k4 <= 245 ? Math.floor(((k4 + 4096) * 1229) / 4341) : 1229 + Math.floor(((k4 - 245) * 2253) / 3851);
-  const kB = 4096 - ((s * 3) >> 2);
-  const kV = s * 2;
+  const up = s > 1229 ? s - 1229 : 0;
+  const kB = 4096 - ((s * 3) >> 2) - (up >> 1);
+  const kV = s * 2 + up * 2;
   const LB = st.LB;
   LB.fill(0);
   st.HB.fill(0);

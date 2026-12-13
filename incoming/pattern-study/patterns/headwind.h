@@ -427,7 +427,7 @@ void setup() {
     }
   }
   for (int32_t t = 0; t < 256; t++) FADE[t] = (int16_t)((t * t * (768 - 2 * t)) >> 16);
-  for (int32_t i = 0; i < 4096; i++) TONE[i] = (uint8_t)((i * 205) / (i + 260));
+  for (int32_t i = 0; i < 4096; i++) TONE[i] = (uint8_t)((i * 235) / (i + 200));
   {
     // the dust's colour by warmth: deep red where it is cool, through amber and gold to a warm white at the nose
     static const int16_t K[6][4] = {
@@ -475,15 +475,15 @@ static void readKnobs() {
   k4V = clampI(PFMath::ifloor(grainsK * 4096.0f), -4096, 4096);
 }
 
-// a grain's weight by the density n of the cloud it came from: at Clumps -1 all the same, at 0 a base with the densest
-// quarter of the cloud lifted, at 1 nothing but the densest third, lit so brightly that the panel holds as much light
-// as at 0
+// a grain's weight by the density n of the cloud it came from: at Clumps -1 all the same and a little above the mean,
+// at 0 a base with the densest quarter of the cloud lifted, at 1 nothing but the densest two fifths, lit so brightly
+// that the panel holds as much light as at 0
 static void weights() {
   const int32_t k = k3V;
   if (k == wk) return;
   wk = k;
-  const int32_t thr = 150 - ((10 * (k > 0 ? k : 0)) >> 12);
-  const int32_t base = k < 0 ? 51 - ((13 * k) >> 12) : 51 - ((51 * k) >> 12);
+  const int32_t thr = 150 - ((22 * (k > 0 ? k : 0)) >> 12);
+  const int32_t base = k < 0 ? 51 - ((29 * k) >> 12) : 51 - ((51 * k) >> 12);
   const int32_t gain = k < 0 ? (96 * (4096 + k)) >> 12 : 96 + ((304 * k) >> 12);
   for (int32_t n = 0; n < 256; n++) {
     const int32_t e = n > thr ? (gain * (n - thr)) / 64 : 0;
@@ -688,11 +688,13 @@ void draw() {
   const int32_t QY = (sh * cr) >> 14;
   const int32_t SX = 32 << 8;
   const int32_t SY = (46 << 8) + ((k1V * 14) >> 4);
-  // how the light splits between the bow and the dust wave
+  // how the light splits between the bow and the dust wave: past the opening the wave takes over faster and the bow
+  // behind it dims
   const int32_t k4 = k4V;
   const int32_t s = k4 <= 245 ? ((k4 + 4096) * 1229) / 4341 : 1229 + ((k4 - 245) * 2253) / 3851;
-  const int32_t kB = 4096 - ((s * 3) >> 2);
-  const int32_t kV = s * 2;
+  const int32_t up = s > 1229 ? s - 1229 : 0;
+  const int32_t kB = 4096 - ((s * 3) >> 2) - (up >> 1);
+  const int32_t kV = s * 2 + up * 2;
   for (int32_t i = 0; i < NPIX; i++) LB[i] = 0;
   for (int32_t i = 0; i < HW * HH; i++) HB[i] = 0;
   const int32_t r0 = r0V;
