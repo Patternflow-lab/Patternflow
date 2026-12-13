@@ -106,8 +106,8 @@ const AYH = new Int32Array(256);
   let b = 768 << 4;
   for (let j = 0; j < 256; j++) {
     AYL[j] = (a + b) >> 4;
-    a = (a * 3546) >> 12; // e^(-8 steps / 7 s)
-    b = (b * 3953) >> 12; // e^(-8 steps / 25 s)
+    a = (a * 3943) >> 12; // e^(-8 steps / 7 s)
+    b = (b * 4053) >> 12; // e^(-8 steps / 25 s)
     const t = Math.min(4096, Math.floor((j * 4096) / 82)); // white to gold over 22 s
     AYH[j] = 4096 - t;
   }
