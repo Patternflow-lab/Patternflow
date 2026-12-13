@@ -19,7 +19,7 @@
 const W = 64;
 const H = 128;
 const NPIX = W * H;
-const N = 2200; // grains of dust
+const N = 1600; // grains of dust
 const NP = 7; // planets at once, at most
 const NK = 48; // jet knots in flight
 const NF = 3; // tearing flashes
@@ -133,6 +133,16 @@ for (let i = 0; i < 160; i++) {
   if (i > 22) v = Math.max(v, Math.floor((140 * 32) / (i + 10)) - 30);
   RINGP[i] = Math.max(0, v);
 }
+// the photon ring's table index for each LED of the 24 by 22 box round the hole, -1 outside it
+const RINGI = new Int16Array(24 * 22);
+for (let y = 0; y < 22; y++) {
+  for (let x = 0; x < 24; x++) {
+    const dx = (x + 20) * 256 + 128 - CX;
+    const dy = (y + 53) * 256 + 128 - CY;
+    const i = (isqrt(dx * dx + dy * dy) >> 3) - (RSH >> 3);
+    RINGI[y * 24 + x] = i < 0 || i >= 160 ? -1 : i;
+  }
+}
 // light to the LED, 0..4095 to 0..255, straight at first and bending over so a flare does not clip
 const TONE = new Uint8Array(4096);
 for (let i = 0; i < 4096; i++) TONE[i] = Math.floor((i * 255 * 4696) / (4096 * (i + 600)));
@@ -194,6 +204,7 @@ function newState() {
     fb: new Int32Array(NF),
     fa: new Int32Array(NF),
     feed: 0,
+    stepn: 0,
     emit: 0,
     fwait: 0,
     prec: 0,
@@ -289,6 +300,9 @@ function tear(st, j) {
   st.lon[j] = 0;
 }
 
+// which planets' lanes reach each quarter LED of radius, one bit a planet
+const ZONE = new Uint8Array(256);
+
 function step(st) {
   const rin = (st.rin = rinOf(st));
   const mig = MIGT[((st.k3 + 4096) * 80) >> 13];
@@ -310,13 +324,16 @@ function step(st) {
   const hr = [0, 0, 0, 0, 0, 0, 0];
   const pr = [0, 0, 0, 0, 0, 0, 0];
   const pu = [0, 0, 0, 0, 0, 0, 0];
-  let live = 0;
+  ZONE.fill(0);
   for (let j = 0; j < NP; j++) {
     if (!st.lon[j]) continue;
-    live++;
     hr[j] = HILL[Math.min(255, st.lm[j])];
     pr[j] = st.lr[j] >> 6;
     pu[j] = 6 + (st.lm[j] >> 4);
+    // the quarter LEDs of radius its lane reaches, and two more either side for the pushes on the way
+    const b0 = Math.max(0, ((pr[j] - 3 * hr[j]) >> 8) - 2);
+    const b1 = Math.min(255, ((pr[j] + 3 * hr[j]) >> 8) + 2);
+    for (let b = b0; b <= b1; b++) ZONE[b] |= 1 << j;
   }
   let eaten = 0;
   for (let i = 0; i < N; i++) {
@@ -325,9 +342,11 @@ function step(st) {
     let r = st.pr[i];
     let p = (st.pp[i] + OM[Math.min(255, r >> 8)]) & (PH - 1);
     r -= st.pd[i];
-    if (live && s === 0) {
+    // each grain meets the planets every other step, half the grains on each, and moves twice as far
+    const zone = s === 0 && ((i ^ st.stepn) & 1) === 0 ? ZONE[Math.min(255, r >> 8)] : 0;
+    if (zone) {
       for (let j = 0; j < NP; j++) {
-        if (!st.lon[j]) continue;
+        if (!((zone >> j) & 1)) continue;
         const dr = r - pr[j];
         const h = hr[j];
         if (dr > 3 * h || dr < -3 * h) continue;
@@ -343,11 +362,11 @@ function step(st) {
             r = -1;
             break;
           }
-          const pull = PULLT[Math.min(63, r >> 10)];
+          const pull = PULLT[Math.min(63, r >> 10)] * 2;
           if (ad <= pull) p = st.lp[j];
           else p = (p + (dp > 0 ? -pull : pull)) & (PH - 1);
-          if (arc < 3 * h) r -= adr < 24 ? dr : dr > 0 ? 24 : -24;
-        } else r += dr >= 0 ? pu[j] : -pu[j];
+          if (arc < 3 * h) r -= adr < 48 ? dr : dr > 0 ? 48 : -48;
+        } else r += dr >= 0 ? pu[j] * 2 : -pu[j] * 2;
       }
       if (r < 0) continue;
     }
@@ -388,6 +407,7 @@ function step(st) {
     st.fa[f]++;
   }
   st.prec = (st.prec + 1311) & (PH - 1);
+  st.stepn = (st.stepn + 1) & 1;
 }
 
 function readKnobs(st, kv) {
@@ -535,7 +555,7 @@ export function draw(display, params) {
       cg -= (cg * t) >> 9;
       cb -= (cb * t) >> 9;
     }
-    const lw = (w * bm * 3) >> 8;
+    const lw = (w * bm * 33) >> 11;
     const R = (cr * lw) >> 8;
     const G = (cg * lw) >> 8;
     const B = (cb * lw) >> 8;
@@ -549,12 +569,19 @@ export function draw(display, params) {
       if (dx * dx + dy * dy < RSH2) hidden = true;
     }
     if (!hidden) splat(xq, yq, R, G, B);
-    // lensed: the far side bent up over the shadow, the near side's underside a thinner arc below
+    // lensed: the far side bent up over the shadow, the near side's underside a thinner arc below; packed close, so one LED each
     const rho = RRING + ((((r - rin) >> 2) * lensK) >> 8);
     const x2 = CX + ((rho * c) >> 14);
     const y2 = CY - ((rho * sn) >> 14);
     const k = sn > 0 ? lensW : (lensW * 110) >> 8;
-    splat(x2, y2, (R * k) >> 8, (G * k) >> 8, (B * k) >> 8);
+    const lx = x2 >> 8;
+    const ly = y2 >> 8;
+    if (lx >= 0 && lx < W && ly >= 0 && ly < H) {
+      const o = ly * W + lx;
+      LR[o] += (R * k) >> 8;
+      LG[o] += (G * k) >> 8;
+      LB[o] += (B * k) >> 8;
+    }
   }
   // planets: a hard bright core in a soft glow, brighter as they gather dust
   for (let j = 0; j < NP; j++) {
@@ -634,12 +661,11 @@ export function draw(display, params) {
     const dy = y * 256 + 128 - CY;
     const ady = dy < 0 ? -dy : dy;
     const o = y * W;
-    if (ady < 5 * 256 + RRING) {
+    if (y >= 53 && y < 75) {
+      const ro = (y - 53) * 24 - 20;
       for (let x = 20; x < 44; x++) {
-        const dx = x * 256 + 128 - CX;
-        const d = isqrt(dx * dx + dy * dy) >> 3;
-        const i = d - (RSH >> 3);
-        if (i < 0 || i >= 160) continue;
+        const i = RINGI[ro + x];
+        if (i < 0) continue;
         const vv = (RINGP[i] * rb) >> 8;
         LR[o + x] += (255 * vv) >> 8;
         LG[o + x] += (226 * vv) >> 8;

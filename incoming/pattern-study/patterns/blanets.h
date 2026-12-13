@@ -10,7 +10,7 @@
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
 // Cost. Everything is integers, so this copy and the JavaScript draw the same
-// LEDs. A step moves 2200 grains of dust round the hole at the Kepler rate
+// LEDs. A step moves 1600 grains of dust round the hole at the Kepler rate
 // of their radius (one table read), lets each live planet within reach of a
 // grain draw it along the orbit, swallow it or push it out of the lane, and
 // eats the grains that cross the inner edge. A frame adds each grain twice
@@ -43,7 +43,7 @@ constexpr int FRAME_H = 128;
 constexpr int W = FRAME_W;
 constexpr int H = FRAME_H;
 constexpr int NPIX = W * H;
-constexpr int N = 2200;   // grains of dust
+constexpr int N = 1600;   // grains of dust
 constexpr int NP = 7;     // planets at once, at most
 constexpr int NK = 48;    // jet knots in flight
 constexpr int NF = 3;     // tearing flashes
@@ -83,12 +83,14 @@ static uint32_t seed = 1;
 static int32_t lon[NP], lr[NP], lp[NP], lm[NP], la[NP];
 static int32_t ks[NK], kv[NK], kb[NK], kd[NK], kw[NK];
 static int32_t fr[NF], fp[NF], fb[NF], fa[NF];
-static int32_t feed = 0, emit = 0, fwait = 0, prec = 0;
+static int32_t feed = 0, emit = 0, fwait = 0, prec = 0, stepn = 0;
 static int32_t k1V = 0, k2V = 8192, k3V = 0, k4V = 245;
 static int32_t rinV = 6144;
 static int32_t tacc = 0;
 static bool inited = false;
 static int32_t hrA[NP], prA[NP], puA[NP];
+static uint8_t ZONE[256];       // which planets' lanes reach each quarter LED of radius
+static int16_t RINGI[24 * 22];  // the photon ring's table index round the hole, -1 outside it
 
 float clumpK = 0.0f, tiltK = 2.0f, hungerK = 0.0f, spinK = 0.06f;  // where the Lab opens them
 
@@ -185,6 +187,14 @@ void setup() {
     if (a < 24) v = 256 - (a * a * 256) / 576;
     if (i > 22) v = imax(v, (140 * 32) / (i + 10) - 30);
     RINGP[i] = (int16_t)imax(0, v);
+  }
+  for (int32_t y = 0; y < 22; y++) {
+    for (int32_t x = 0; x < 24; x++) {
+      const int32_t dx = (x + 20) * 256 + 128 - CX;
+      const int32_t dy = (y + 53) * 256 + 128 - CY;
+      const int32_t i = (isqrt(dx * dx + dy * dy) >> 3) - (RSH >> 3);
+      RINGI[y * 24 + x] = (int16_t)(i < 0 || i >= 160 ? -1 : i);
+    }
   }
   for (int64_t i = 0; i < 4096; i++) TONE[i] = (uint8_t)((i * 255 * 4696) / (4096 * (i + 600)));
   {
@@ -313,16 +323,19 @@ static void step() {
     fwait = waitOf() + rndInt(waitOf());
   }
   // the reach of each planet, its lane, and how hard it pushes
-  int32_t live = 0;
+  memset(ZONE, 0, sizeof(ZONE));
   for (int j = 0; j < NP; j++) {
     hrA[j] = 0;
     prA[j] = 0;
     puA[j] = 0;
     if (!lon[j]) continue;
-    live++;
     hrA[j] = HILL[imin(255, lm[j])];
     prA[j] = lr[j] >> 6;
     puA[j] = 6 + (lm[j] >> 4);
+    // the quarter LEDs of radius its lane reaches, and two more either side for the pushes on the way
+    const int32_t b0 = imax(0, ((prA[j] - 3 * hrA[j]) >> 8) - 2);
+    const int32_t b1 = imin(255, ((prA[j] + 3 * hrA[j]) >> 8) + 2);
+    for (int32_t b = b0; b <= b1; b++) ZONE[b] |= (uint8_t)(1 << j);
   }
   int32_t eaten = 0;
   for (int i = 0; i < N; i++) {
@@ -331,9 +344,11 @@ static void step() {
     int32_t r = pr[i];
     int32_t p = (pp[i] + OM[imin(255, r >> 8)]) & (PH - 1);
     r -= pd[i];
-    if (live && s == 0) {
+    // each grain meets the planets every other step, half the grains on each, and moves twice as far
+    const int32_t zone = (s == 0 && ((i ^ stepn) & 1) == 0) ? ZONE[imin(255, r >> 8)] : 0;
+    if (zone) {
       for (int j = 0; j < NP; j++) {
-        if (!lon[j]) continue;
+        if (!((zone >> j) & 1)) continue;
         const int32_t dr = r - prA[j];
         const int32_t h = hrA[j];
         if (dr > 3 * h || dr < -3 * h) continue;
@@ -349,14 +364,14 @@ static void step() {
             r = -1;
             break;
           }
-          const int32_t pull = PULLT[imin(63, r >> 10)];
+          const int32_t pull = PULLT[imin(63, r >> 10)] * 2;
           if (ad <= pull)
             p = lp[j];
           else
             p = (p + (dp > 0 ? -pull : pull)) & (PH - 1);
-          if (arc < 3 * h) r -= adr < 24 ? dr : dr > 0 ? 24 : -24;
+          if (arc < 3 * h) r -= adr < 48 ? dr : dr > 0 ? 48 : -48;
         } else
-          r += dr >= 0 ? puA[j] : -puA[j];
+          r += dr >= 0 ? puA[j] * 2 : -puA[j] * 2;
       }
       if (r < 0) continue;
     }
@@ -398,6 +413,7 @@ static void step() {
     fa[f]++;
   }
   prec = (prec + 1311) & (PH - 1);
+  stepn = (stepn + 1) & 1;
 }
 
 static void readKnobs() {
@@ -548,7 +564,7 @@ void draw() {
       cg -= (cg * t) >> 9;
       cb -= (cb * t) >> 9;
     }
-    const int32_t lw = (w * bm * 3) >> 8;
+    const int32_t lw = (w * bm * 33) >> 11;
     const int32_t R = (cr * lw) >> 8;
     const int32_t G = (cg * lw) >> 8;
     const int32_t B = (cb * lw) >> 8;
@@ -562,12 +578,19 @@ void draw() {
       if (dx * dx + dy * dy < RSH2) hidden = true;
     }
     if (!hidden) splat(xq, yq, R, G, B);
-    // lensed: the far side bent up over the shadow, the near side's underside a thinner arc below
+    // lensed: the far side bent up over the shadow, the near side's underside a thinner arc below; packed close, so one LED each
     const int32_t rho = RRING + ((((r - rin) >> 2) * lensK) >> 8);
     const int32_t x2 = CX + ((rho * c) >> 14);
     const int32_t y2 = CY - ((rho * sn) >> 14);
     const int32_t k = sn > 0 ? lensW : (lensW * 110) >> 8;
-    splat(x2, y2, (R * k) >> 8, (G * k) >> 8, (B * k) >> 8);
+    const int32_t lx = x2 >> 8;
+    const int32_t ly = y2 >> 8;
+    if (lx >= 0 && lx < W && ly >= 0 && ly < H) {
+      const int32_t o = ly * W + lx;
+      LR[o] += (uint16_t)((R * k) >> 8);
+      LG[o] += (uint16_t)((G * k) >> 8);
+      LB[o] += (uint16_t)((B * k) >> 8);
+    }
   }
   // planets: a hard bright core in a soft glow, brighter as they gather dust
   for (int j = 0; j < NP; j++) {
@@ -647,12 +670,11 @@ void draw() {
     const int32_t dy = y * 256 + 128 - CY;
     const int32_t ady = iabs(dy);
     const int32_t o = y * W;
-    if (ady < 5 * 256 + RRING) {
+    if (y >= 53 && y < 75) {
+      const int32_t ro = (y - 53) * 24 - 20;
       for (int32_t x = 20; x < 44; x++) {
-        const int32_t dx = x * 256 + 128 - CX;
-        const int32_t d = isqrt(dx * dx + dy * dy) >> 3;
-        const int32_t i = d - (RSH >> 3);
-        if (i < 0 || i >= 160) continue;
+        const int32_t i = RINGI[ro + x];
+        if (i < 0) continue;
         const int32_t vv = (RINGP[i] * rb) >> 8;
         LR[o + x] += (uint16_t)((255 * vv) >> 8);
         LG[o + x] += (uint16_t)((226 * vv) >> 8);
