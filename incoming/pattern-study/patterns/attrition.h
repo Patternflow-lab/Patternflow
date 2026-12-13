@@ -14,9 +14,11 @@
 // and a table of their reciprocals are 20 KB, the dome a stone is shaded as
 // is two tables of 65 by 65 bytes, and the frame is 24 KB, all allocated
 // once in setup(). A step moves each stone with a few multiplies, grinds its
-// 64 radii every eighth step, and for each pair close enough to touch reads
-// both stones' 64 radii against a cosine to find how far each reaches toward
-// the other; a knock cuts up to five chips, each one more pass over 64 radii.
+// 64 radii each time it has ridden two fifths of an LED (every eighth step at
+// the top, less often where the water slows), and for each pair close enough
+// to touch reads both stones' 64 radii against a cosine to find how far each
+// reaches toward the other; a knock cuts up to five chips, each one more pass
+// over 64 radii.
 // A split, a few a minute, clips the stone's 64-sided outline and casts 64
 // rays against the half it keeps. A frame paints every other row, the even
 // rows on one frame and the odd on the next, since a stone moves about a
@@ -64,13 +66,13 @@ static const int16_t ATN[257] = {0, 41, 81, 122, 163, 204, 244, 285, 326, 367, 4
 // chip depth in 256ths of an LED at nine places on Chips
 static const int32_t CHIP[9] = {420, 330, 260, 200, 150, 112, 84, 60, 42};
 
-// the agates, five of them: deep, middle, light, and the milky line between rings
-static const int32_t AGATE[60] = {
-    150, 34, 18, 232, 92, 36, 255, 196, 140, 255, 238, 220,
-    30, 58, 150, 84, 136, 236, 196, 220, 255, 236, 244, 255,
-    26, 96, 64, 96, 186, 110, 206, 244, 196, 232, 250, 232,
-    84, 32, 140, 164, 92, 220, 232, 200, 255, 246, 234, 255,
-    150, 80, 14, 236, 164, 48, 255, 226, 150, 255, 246, 216,
+// the agates, five of them: the deep ring and the pale one
+static const int32_t AGATE[30] = {
+    150, 34, 18, 255, 196, 140,
+    30, 58, 150, 196, 220, 255,
+    26, 96, 64, 206, 244, 196,
+    84, 32, 140, 232, 200, 255,
+    150, 80, 14, 255, 226, 150,
 };
 // layered stone, four beds each
 static const int32_t STRATA[60] = {
@@ -378,9 +380,9 @@ static void rimColour(int s) {
   const int32_t p = pal[s];
   const int32_t type = k2V >> 12;
   if (type >= 2) {
-    rimC[0] = AGATE[p * 12 + 6];
-    rimC[1] = AGATE[p * 12 + 7];
-    rimC[2] = AGATE[p * 12 + 8];
+    rimC[0] = AGATE[p * 6 + 3];
+    rimC[1] = AGATE[p * 6 + 4];
+    rimC[2] = AGATE[p * 6 + 5];
   } else if (type == 1) {
     rimC[0] = STRATA[p * 12];
     rimC[1] = STRATA[p * 12 + 1];
@@ -818,17 +820,18 @@ static void stoneColour(int s, int32_t type, int32_t lx, int32_t ly, int32_t th,
     const int32_t v = ((bd + wob) * bf[s]) >> 4;
     const int32_t band = v >> 8;
     const int32_t f = v & 255;
-    const int32_t o = p * 12;
-    const int32_t lo = (band & 1) ? 0 : 3;
-    // each ring runs from its deep outer edge to its light inner one, with a milky line between rings
-    int32_t r = AGATE[o + lo] + (((AGATE[o + 6] - AGATE[o + lo]) * (255 - f)) >> 8);
-    int32_t g = AGATE[o + lo + 1] + (((AGATE[o + 7] - AGATE[o + lo + 1]) * (255 - f)) >> 8);
-    int32_t b = AGATE[o + lo + 2] + (((AGATE[o + 8] - AGATE[o + lo + 2]) * (255 - f)) >> 8);
-    if (f < 48) {
-      const int32_t m = 48 - f;
-      r += ((AGATE[o + 9] - r) * m) >> 6;
-      g += ((AGATE[o + 10] - g) * m) >> 6;
-      b += ((AGATE[o + 11] - b) * m) >> 6;
+    const int32_t o = p * 6;
+    // each ring is one tone, deep and pale by turns, and softens into the next over its last fifth
+    const int32_t c0 = (band & 1) ? 0 : 3;
+    const int32_t c1 = (band & 1) ? 3 : 0;
+    int32_t r = AGATE[o + c0];
+    int32_t g = AGATE[o + c0 + 1];
+    int32_t b = AGATE[o + c0 + 2];
+    if (f > 204) {
+      const int32_t m = f - 204;
+      r += ((AGATE[o + c1] - r) * m) >> 6;
+      g += ((AGATE[o + c1 + 1] - g) * m) >> 6;
+      b += ((AGATE[o + c1 + 2] - b) * m) >> 6;
     }
     out[0] = r;
     out[1] = g;

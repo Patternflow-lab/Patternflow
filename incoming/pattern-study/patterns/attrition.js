@@ -12,7 +12,7 @@
 // @knobs Chips=-1..1, Stone=0..2, Breaks=-1..1, Crowd=-1..1
 //
 // Knob 1: Chips. How deep a chip goes: at -1 a knock takes one deep slice, so the stones stay cut gems with a few broad flat faces all the way down; at 0 they wear from blocks to rounded pebbles on the way; at 1 a knock takes a few thin chips round the contact, wear goes where a stone curves most, and the stones are round within a third of the panel.
-// Knob 2: Stone. What the stones are made of, and so how they come and how they break: at 0 dark blocks crossed by white veins, which crack along a vein; at 1 layered stone in bands of sand, rust and cream, which comes as thin slabs and parts along its beds; at 2 agate, blocks broken out of nodules so their rings cross them as arcs. Between two, the colours are half one and half the other.
+// Knob 2: Stone. What the stones are made of, and so how they come and how they break: at 0 dark blocks crossed by white veins, which crack along a vein; at 1 layered stone in bands of sand, rust and cream, which comes as slabs and parts along its beds until a slab is thin, then snaps across; at 2 agate, blocks broken out of nodules so their rings cross them as arcs. Between two, the colours are half one and half the other.
 // Knob 3: Breaks. How often a hard knock cracks a stone: at -1 never, so every stone only wears; at 0 a crack runs through a big stone now and then and splits it in two; at 1 most hard knocks split the bigger stone, and the panel fills with fresh broken pieces.
 // Knob 4: Crowd. How much rock the current carries: at -1 a few stones fall alone and seldom touch; at 0 enough to cover about a quarter of the panel; at 1 the stones are packed so close that they knock all the time, and the blocks that fall in are smaller.
 
@@ -35,14 +35,14 @@ const ATN = [0, 41, 81, 122, 163, 204, 244, 285, 326, 367, 407, 448, 489, 529, 5
 // chip depth in 256ths of an LED at nine places on Chips
 const CHIP = [420, 330, 260, 200, 150, 112, 84, 60, 42];
 
-// the agates, five of them: deep, middle, light, and the milky line between rings
+// the agates, five of them: the deep ring and the pale one
 // prettier-ignore
 const AGATE = [
-  150, 34, 18, 232, 92, 36, 255, 196, 140, 255, 238, 220,
-  30, 58, 150, 84, 136, 236, 196, 220, 255, 236, 244, 255,
-  26, 96, 64, 96, 186, 110, 206, 244, 196, 232, 250, 232,
-  84, 32, 140, 164, 92, 220, 232, 200, 255, 246, 234, 255,
-  150, 80, 14, 236, 164, 48, 255, 226, 150, 255, 246, 216,
+  150, 34, 18, 255, 196, 140,
+  30, 58, 150, 196, 220, 255,
+  26, 96, 64, 206, 244, 196,
+  84, 32, 140, 232, 200, 255,
+  150, 80, 14, 255, 226, 150,
 ];
 // layered stone, four beds each
 // prettier-ignore
@@ -349,7 +349,7 @@ function flake(st, x, y, vx, vy, r, g, b) {
 function rimColour(st, s) {
   const p = st.pal[s];
   const type = st.k2 >> 12;
-  if (type >= 2) return [AGATE[p * 12 + 6], AGATE[p * 12 + 7], AGATE[p * 12 + 8]];
+  if (type >= 2) return [AGATE[p * 6 + 3], AGATE[p * 6 + 4], AGATE[p * 6 + 5]];
   if (type === 1) return [STRATA[p * 12], STRATA[p * 12 + 1], STRATA[p * 12 + 2]];
   return [VEIN[p * 9 + 3], VEIN[p * 9 + 4], VEIN[p * 9 + 5]];
 }
@@ -773,17 +773,18 @@ function stoneColour(st, s, type, lx, ly, th, out) {
     const v = ((bd + wob) * st.bf[s]) >> 4;
     const band = v >> 8;
     const f = v & 255;
-    const o = p * 12;
-    const lo = band & 1 ? 0 : 3;
-    // each ring runs from its deep outer edge to its light inner one, with a milky line between rings
-    let r = AGATE[o + lo] + (((AGATE[o + 6] - AGATE[o + lo]) * (255 - f)) >> 8);
-    let g = AGATE[o + lo + 1] + (((AGATE[o + 7] - AGATE[o + lo + 1]) * (255 - f)) >> 8);
-    let b = AGATE[o + lo + 2] + (((AGATE[o + 8] - AGATE[o + lo + 2]) * (255 - f)) >> 8);
-    if (f < 48) {
-      const m = 48 - f;
-      r += ((AGATE[o + 9] - r) * m) >> 6;
-      g += ((AGATE[o + 10] - g) * m) >> 6;
-      b += ((AGATE[o + 11] - b) * m) >> 6;
+    const o = p * 6;
+    // each ring is one tone, deep and pale by turns, and softens into the next over its last fifth
+    const c0 = band & 1 ? 0 : 3;
+    const c1 = band & 1 ? 3 : 0;
+    let r = AGATE[o + c0];
+    let g = AGATE[o + c0 + 1];
+    let b = AGATE[o + c0 + 2];
+    if (f > 204) {
+      const m = f - 204;
+      r += ((AGATE[o + c1] - r) * m) >> 6;
+      g += ((AGATE[o + c1 + 1] - g) * m) >> 6;
+      b += ((AGATE[o + c1 + 2] - b) * m) >> 6;
     }
     out[0] = r;
     out[1] = g;
