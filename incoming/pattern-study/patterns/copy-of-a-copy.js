@@ -146,6 +146,9 @@ function newState() {
     OCX: new Int32Array(NS),
     OCY: new Int32Array(NS),
     XS: new Int32Array(16),
+    XT: new Int32Array(16),
+    cx0: 0,
+    cx1: 0,
     COV: new Int32Array(W),
     ORD: new Int32Array(NS),
     RR: new Int32Array(W),
@@ -508,11 +511,41 @@ function outline(st, s, n, y0, fh, u16) {
   st.OCY[n] = cy;
 }
 
-// add outline o's cover of the subrow at Y (16ths) into COV
-function coverRow(st, o, Y) {
-  const { VX, VY, XS, COV } = st;
+// sort the first n of a list of crossings and add the cover between each pair into COV, keeping the LEDs touched
+function spans(st, L, n) {
+  const { COV } = st;
+  for (let a = 1; a < n; a++) {
+    const v = L[a];
+    let b = a - 1;
+    while (b >= 0 && L[b] > v) {
+      L[b + 1] = L[b];
+      b--;
+    }
+    L[b + 1] = v;
+  }
+  for (let a = 0; a + 1 < n; a += 2) {
+    const xs = L[a] < 0 ? 0 : L[a];
+    const xe = L[a + 1] > 1024 ? 1024 : L[a + 1];
+    if (xs >= xe) continue;
+    const p0 = xs >> 4;
+    const p1 = (xe - 1) >> 4;
+    if (p0 < st.cx0) st.cx0 = p0;
+    if (p1 > st.cx1) st.cx1 = p1;
+    if (p0 === p1) COV[p0] += xe - xs;
+    else {
+      COV[p0] += 16 - (xs & 15);
+      COV[p1] += ((xe - 1) & 15) + 1;
+      for (let p = p0 + 1; p < p1; p++) COV[p] += 16;
+    }
+  }
+}
+
+// outline o's cover of the two sub-rows at Ya and Yb (16ths) into COV, LEDs cx0..cx1
+function coverRow(st, o, Ya, Yb) {
+  const { VX, VY, XS, XT } = st;
   const b0 = o * NV;
-  let n = 0;
+  let na = 0;
+  let nb = 0;
   for (let j = 0; j < NV; j++) {
     const j2 = j === NV - 1 ? 0 : j + 1;
     let xa = VX[b0 + j];
@@ -528,31 +561,14 @@ function coverRow(st, o, Y) {
       ya = yb;
       yb = ty;
     }
-    if (Y < ya || Y >= yb) continue;
-    if (n < 16) XS[n++] = xa + fdiv((Y - ya) * (xb - xa), yb - ya);
+    if (Yb < ya || Ya >= yb) continue;
+    if (Ya >= ya && na < 16) XS[na++] = xa + fdiv((Ya - ya) * (xb - xa), yb - ya);
+    if (Yb < yb && nb < 16) XT[nb++] = xa + fdiv((Yb - ya) * (xb - xa), yb - ya);
   }
-  for (let a = 1; a < n; a++) {
-    const v = XS[a];
-    let b = a - 1;
-    while (b >= 0 && XS[b] > v) {
-      XS[b + 1] = XS[b];
-      b--;
-    }
-    XS[b + 1] = v;
-  }
-  for (let a = 0; a + 1 < n; a += 2) {
-    const xs = XS[a] < 0 ? 0 : XS[a];
-    const xe = XS[a + 1] > 1024 ? 1024 : XS[a + 1];
-    if (xs >= xe) continue;
-    const p0 = xs >> 4;
-    const p1 = (xe - 1) >> 4;
-    if (p0 === p1) COV[p0] += xe - xs;
-    else {
-      COV[p0] += 16 - (xs & 15);
-      COV[p1] += ((xe - 1) & 15) + 1;
-      for (let p = p0 + 1; p < p1; p++) COV[p] += 16;
-    }
-  }
+  st.cx0 = W;
+  st.cx1 = -1;
+  spans(st, XS, na);
+  spans(st, XT, nb);
 }
 
 export function draw(display, params) {
@@ -563,7 +579,12 @@ export function draw(display, params) {
   const top = (H - (G * fh + GAP * (G - 1))) >> 1;
   const u16 = (fh < UCAP ? fh : UCAP) * 16;
   const { COV, ORD, RR, RG, RB } = st;
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) display.setPixel(x, y, 0, 0, 0);
+  // the dark rows above, between and below the frames
+  for (let y = 0; y < H; y++) {
+    const r = y - top;
+    if (r >= 0 && r < G * (fh + GAP) - GAP && r % (fh + GAP) < fh) continue;
+    for (let x = 0; x < W; x++) display.setPixel(x, y, 0, 0, 0);
+  }
   for (let g = 0; g < G; g++) {
     const y0 = top + g * (fh + GAP);
     const o = g * NS;
@@ -594,9 +615,7 @@ export function draw(display, params) {
         const pr = st.PRES[s];
         if (pr < 64) continue;
         if (Yb < OY0[n] || Ya >= OY1[n]) continue;
-        for (let x = 0; x < W; x++) COV[x] = 0;
-        coverRow(st, n, Ya);
-        coverRow(st, n, Yb);
+        coverRow(st, n, Ya, Yb);
         const hq = (st.HUE[s] >> 4) * 3;
         const ir = INK[hq];
         const ig = INK[hq + 1];
@@ -606,9 +625,10 @@ export function draw(display, params) {
         const dys = sinA(sa);
         const det = st.DET[s];
         const py = y * 16 + 8 - OCY[n];
-        for (let x = 0; x < W; x++) {
+        for (let x = st.cx0; x <= st.cx1; x++) {
           const c = COV[x];
           if (c === 0) continue;
+          COV[x] = 0;
           const a = (c * 8 * pr) >> 12;
           const proj = ((x * 16 + 8 - OCX[n]) * dxs + py * dys) >> 15;
           const m = 256 - ((det * STR[proj & 63]) >> 13);

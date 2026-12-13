@@ -70,7 +70,7 @@ static int32_t RK[NS * 3];
 static int32_t HA[7], HB[7];
 // drawing
 static int32_t VX[NV * NS], VY[NV * NS], OY0[NS], OY1[NS], OCX[NS], OCY[NS];
-static int32_t XS[16], COV[W], ORD[NS], RR[W], RG[W], RB[W];
+static int32_t XS[16], XT[16], COV[W], ORD[NS], RR[W], RG[W], RB[W];
 
 static uint32_t seed = 1;
 static int32_t tacc = 0;
@@ -488,9 +488,40 @@ static void outline(int s, int n, int32_t y0, int32_t fh, int32_t u16) {
   OCY[n] = cy;
 }
 
-static void coverRow(int o, int32_t Yr) {
+// sort the first n crossings and add the cover between each pair into COV, keeping the LEDs touched
+static int32_t cx0 = 0, cx1 = 0;
+static void spans(int32_t* L, int n) {
+  for (int a = 1; a < n; a++) {
+    const int32_t v = L[a];
+    int b = a - 1;
+    while (b >= 0 && L[b] > v) {
+      L[b + 1] = L[b];
+      b--;
+    }
+    L[b + 1] = v;
+  }
+  for (int a = 0; a + 1 < n; a += 2) {
+    const int32_t xs = L[a] < 0 ? 0 : L[a];
+    const int32_t xe = L[a + 1] > 1024 ? 1024 : L[a + 1];
+    if (xs >= xe) continue;
+    const int32_t p0 = xs >> 4;
+    const int32_t p1 = (xe - 1) >> 4;
+    if (p0 < cx0) cx0 = p0;
+    if (p1 > cx1) cx1 = p1;
+    if (p0 == p1) {
+      COV[p0] += xe - xs;
+    } else {
+      COV[p0] += 16 - (xs & 15);
+      COV[p1] += ((xe - 1) & 15) + 1;
+      for (int32_t p = p0 + 1; p < p1; p++) COV[p] += 16;
+    }
+  }
+}
+
+// outline o's cover of the two sub-rows at Ya and Yb (16ths) into COV, LEDs cx0..cx1
+static void coverRow(int o, int32_t Ya, int32_t Yb) {
   const int b0 = o * NV;
-  int n = 0;
+  int na = 0, nb = 0;
   for (int j = 0; j < NV; j++) {
     const int j2 = j == NV - 1 ? 0 : j + 1;
     int32_t xa = VX[b0 + j], ya = VY[b0 + j], xb = VX[b0 + j2], yb = VY[b0 + j2];
@@ -503,32 +534,14 @@ static void coverRow(int o, int32_t Yr) {
       ya = yb;
       yb = t;
     }
-    if (Yr < ya || Yr >= yb) continue;
-    if (n < 16) XS[n++] = xa + fdiv((Yr - ya) * (xb - xa), yb - ya);
+    if (Yb < ya || Ya >= yb) continue;
+    if (Ya >= ya && na < 16) XS[na++] = xa + fdiv((Ya - ya) * (xb - xa), yb - ya);
+    if (Yb < yb && nb < 16) XT[nb++] = xa + fdiv((Yb - ya) * (xb - xa), yb - ya);
   }
-  for (int a = 1; a < n; a++) {
-    const int32_t v = XS[a];
-    int b = a - 1;
-    while (b >= 0 && XS[b] > v) {
-      XS[b + 1] = XS[b];
-      b--;
-    }
-    XS[b + 1] = v;
-  }
-  for (int a = 0; a + 1 < n; a += 2) {
-    const int32_t xs = XS[a] < 0 ? 0 : XS[a];
-    const int32_t xe = XS[a + 1] > 1024 ? 1024 : XS[a + 1];
-    if (xs >= xe) continue;
-    const int32_t p0 = xs >> 4;
-    const int32_t p1 = (xe - 1) >> 4;
-    if (p0 == p1) {
-      COV[p0] += xe - xs;
-    } else {
-      COV[p0] += 16 - (xs & 15);
-      COV[p1] += ((xe - 1) & 15) + 1;
-      for (int32_t p = p0 + 1; p < p1; p++) COV[p] += 16;
-    }
-  }
+  cx0 = W;
+  cx1 = -1;
+  spans(XS, na);
+  spans(XT, nb);
 }
 
 void draw() {
@@ -536,8 +549,12 @@ void draw() {
   const int32_t fh = (H - GAP * (G - 1)) / G;
   const int32_t top = (H - (G * fh + GAP * (G - 1))) >> 1;
   const int32_t u16 = (fh < UCAP ? fh : UCAP) * 16;
-  for (int y = 0; y < H; y++)
+  // the dark rows above, between and below the frames
+  for (int32_t y = 0; y < H; y++) {
+    const int32_t r = y - top;
+    if (r >= 0 && r < G * (fh + GAP) - GAP && r % (fh + GAP) < fh) continue;
     for (int x = 0; x < W; x++) PFCanvas::setPixel(x, y, 0, 0, 0);
+  }
   for (int g = 0; g < G; g++) {
     const int32_t y0 = top + g * (fh + GAP);
     const int o = g * NS;
@@ -566,9 +583,7 @@ void draw() {
         const int32_t pr = PRES[s];
         if (pr < 64) continue;
         if (Yb < OY0[n] || Ya >= OY1[n]) continue;
-        for (int x = 0; x < W; x++) COV[x] = 0;
-        coverRow(n, Ya);
-        coverRow(n, Yb);
+        coverRow(n, Ya, Yb);
         const int hq = (HUE[s] >> 4) * 3;
         const int32_t ir = INK[hq], ig = INK[hq + 1], ib = INK[hq + 2];
         const int32_t sa = (SANG[s] + ROT[s]) & 4095;
@@ -576,9 +591,10 @@ void draw() {
         const int32_t dys = sinA(sa);
         const int32_t det = DET[s];
         const int32_t py = y * 16 + 8 - OCY[n];
-        for (int x = 0; x < W; x++) {
+        for (int32_t x = cx0; x <= cx1; x++) {
           const int32_t c = COV[x];
           if (c == 0) continue;
+          COV[x] = 0;
           const int32_t a = (c * 8 * pr) >> 12;
           const int32_t proj = ((x * 16 + 8 - OCX[n]) * dxs + py * dys) >> 15;
           const int32_t m = 256 - ((det * STR[proj & 63]) >> 13);
