@@ -13,7 +13,7 @@
 // LEDs, and the three stars, whose dance is chaotic, stay in step with the
 // JavaScript for as long as it runs. A step is eight substeps of the three
 // pairs' softened pull, each pair one integer square root and four 64-bit
-// divisions, then the dust: each Wolf-Rayet pair forms up to twelve grains a
+// divisions, then the dust: each Wolf-Rayet pair forms up to eight grains a
 // step, each from four sine reads and a dozen multiplies. Nothing about a grain
 // is integrated: it keeps where it formed, its velocity and the step it formed,
 // and a frame works out its place from the clock, two multiplies an axis, reads
@@ -21,8 +21,8 @@
 // and adds it to the four LEDs round it in a light plane and a light-times-
 // warmth plane. Each lit LED then divides the two for its warmth and goes
 // through one tone table and the warmth ramp. The first update runs a minute of
-// the dance before the first frame. The grains (114 KB) and the two planes
-// (48 KB) are allocated once in setup(), which also builds every table. No libm
+// the dance before the first frame. The grains (83 KB) and the two planes
+// (64 KB) are allocated once in setup(), which also builds every table. No libm
 // call runs, and nothing is allocated after setup().
 
 #pragma once
@@ -36,7 +36,7 @@
 
 namespace Periastron {
 const char* NAME = "Periastron";
-const char* const KNOB_LABELS[4] = {"Hierarchy", "Wind", "Tilt", "Dust"};
+const char* const KNOB_LABELS[4] = {"Hierarchy", "Wind", "Momentum", "Tilt"};
 constexpr bool ABSOLUTE_READY = true;
 
 constexpr int FRAME_W = 64;
@@ -44,7 +44,7 @@ constexpr int FRAME_H = 128;
 constexpr int W = FRAME_W;
 constexpr int H = FRAME_H;
 constexpr int NPIX = W * H;
-constexpr int NG = 6000;          // dust grains, a ring
+constexpr int NG = 5000;          // dust grains, a ring
 constexpr int32_t TICK = 33333;   // microseconds a step
 constexpr int NS = 8;             // substeps a step, so a substep is 1/240 s
 constexpr int32_t AGEMAX = 1800;  // a grain is gone after a minute
@@ -52,19 +52,18 @@ constexpr int32_t CX8 = 32 << 8;  // the system's centre on the panel, 256ths of
 constexpr int32_t CY8 = 64 << 8;
 constexpr int64_t EPS2 = 6 << 16;         // the softening, 6 LED^2 in Q16
 constexpr int64_t GQ1 = 763539089LL;      // G = 40 LED^3/s^2 a unit mass: 40 * 2^40 / 240^2
-constexpr int64_t KXN = 23860;            // the cluster's pull back to the middle, across
-constexpr int64_t KYN = 9544;             // and up and down
+constexpr int64_t KXN = 59652;            // the cluster's pull back to the middle, across
+constexpr int64_t KYN = 23861;            // and up and down
 constexpr int32_t M0 = 5325;              // the Wolf-Rayet star, Q12
 constexpr int32_t M1 = 4096;              // its O-star partner
-constexpr int64_t F0 = 2785;              // the winds meet 0.68 of the way from the Wolf-Rayet star, Q12
 constexpr int32_t RMAX = 160 << 20;       // a star past this from the middle is brought back
-constexpr int32_t PMAX = 12;              // grains a pair may form in one step
-constexpr int64_t SEP0 = 10 << 8;         // the separation at which every Dust setting forms dust alike, Q8
+constexpr int32_t PMAX = 8;               // grains a pair may form in one step
+constexpr int64_t SEP0 = 12 << 8;         // the separation at which a pair forms two grains a step, Q8
 constexpr int NQ = 2048;
 constexpr int32_t FLOOR = 40;
 constexpr int SQ = 144;
 
-float hierarchyK = 0.0f, windK = 2.0f, tiltK = 0.0f, dustK = 0.06f;  // where the Lab opens them
+float hierarchyK = 0.0f, windK = 2.0f, momentumK = 0.0f, tiltK = 0.06f;  // where the Lab opens them
 
 static int16_t SIN[4096];
 static uint16_t BR[NQ];
@@ -83,7 +82,7 @@ static int16_t* gvy = nullptr;
 static int16_t* gvz = nullptr;
 static int32_t* gt = nullptr;  // the step it formed
 static uint8_t* gw = nullptr;  // its light
-static uint16_t* L = nullptr;  // light
+static uint32_t* L = nullptr;  // light
 static uint32_t* TM = nullptr;  // light times warmth
 
 // the stars: places in Q20 LEDs, velocities in Q24 LEDs a substep, masses in Q12
@@ -176,7 +175,7 @@ void setup() {
     gvz = (int16_t*)PFMem::alloc(NG * sizeof(int16_t));
     gt = (int32_t*)PFMem::alloc(NG * sizeof(int32_t));
     gw = (uint8_t*)PFMem::alloc(NG);
-    L = (uint16_t*)PFMem::alloc(NPIX * sizeof(uint16_t));
+    L = (uint32_t*)PFMem::alloc(NPIX * sizeof(uint32_t));
     TM = (uint32_t*)PFMem::alloc(NPIX * sizeof(uint32_t));
   }
   if (gt)
@@ -188,8 +187,8 @@ static bool ready() { return gx && gy && gz && gvx && gvy && gvz && gt && gw && 
 static void readKnobs() {
   k1V = clampI(PFMath::ifloor(hierarchyK * 4096.0f), 0, 4096);
   k2V = clampI(PFMath::ifloor(windK * 4096.0f), 0, 16384);
-  k3V = clampI(PFMath::ifloor(tiltK * 4096.0f), 0, 4096);
-  k4V = clampI(PFMath::ifloor(dustK * 4096.0f), -4096, 4096);
+  k3V = clampI(PFMath::ifloor(momentumK * 4096.0f), -4096, 4096);
+  k4V = clampI(PFMath::ifloor(tiltK * 4096.0f), 0, 4096);
   sm[2] = 4915 - ((k1V * 4096) >> 12);  // 1.2 down to 0.2
 }
 
@@ -278,39 +277,32 @@ static void dust(int p) {
   const int64_t dx = (sx_[p] - sx_[0]) >> 12;
   const int64_t dy = (sy_[p] - sy_[0]) >> 12;
   const int64_t d2 = dx * dx + dy * dy + 1;
-  // (SEP0 / d)^2 in Q12, then powers 1 to 4 of it, blended by Dust
+  // (SEP0 / d)^2 in Q12, then to the power 3/2
   int64_t q = (SEP0 * SEP0 * 4096) / d2;
   if (q > 16384) q = 16384;
-  const int64_t q2 = (q * q) >> 12;
-  int64_t q3 = (q2 * q) / 4096;
-  if (q3 > 1048576) q3 = 1048576;
-  int64_t q4 = (q3 * q) / 4096;
-  if (q4 > 1048576) q4 = 1048576;
-  // the power of q, 1 + 3 (1 - Dust) / 2 in Q12: 4 at -1, 2.5 at 0, 1 at 1
-  const int64_t ex = 4096 + ((4096 - k4V) * 3) / 2;
-  int64_t g;
-  if (ex < 8192) g = q + ((q2 - q) * (ex - 4096)) / 4096;
-  else if (ex < 12288) g = q2 + ((q3 - q2) * (ex - 8192)) / 4096;
-  else g = q3 + ((q4 - q3) * (ex - 12288)) / 4096;
-  if (g > 245760) g = 245760;
-  acc[p] += (int32_t)(g * 48);
+  const int64_t g = (q * isqrt(q * 4096)) / 4096;
+  acc[p] += (int32_t)(g * 32);  // two grains a step at SEP0, sixty a second
   int32_t n = 0;
   if (acc[p] < 65536) return;
   const int64_t d8 = isqrt(d2);
   const int32_t ux = (int32_t)((dx * 16384) / d8);
   const int32_t uy = (int32_t)((dy * 16384) / d8);
-  const int32_t sx = clampI((int32_t)(sx_[0] + (((int64_t)(sx_[p] - sx_[0]) * F0) / 4096)) >> 12, -32000, 32000);
-  const int32_t sy = clampI((int32_t)(sy_[0] + (((int64_t)(sy_[p] - sy_[0]) * F0) / 4096)) >> 12, -32000, 32000);
+  // the shock cone's half-angle and the meeting point, by the momentum ratio: 25 degrees and 0.91 of the way from the
+  // Wolf-Rayet star at 0.01, 47 degrees and 0.76 at 0.06, 70 degrees and 0.61 at 0.4
+  const int32_t th0 = 540 + ((k3V * 256) >> 12);
+  const int64_t f0 = 3113 - ((k3V * 606) >> 12);
+  const int32_t sx = clampI((int32_t)(sx_[0] + (((int64_t)(sx_[p] - sx_[0]) * f0) / 4096)) >> 12, -32000, 32000);
+  const int32_t sy = clampI((int32_t)(sy_[0] + (((int64_t)(sy_[p] - sy_[0]) * f0) / 4096)) >> 12, -32000, 32000);
   const int64_t mp = sm[p];
   const int32_t vcx = (int32_t)(((int64_t)M0 * svx[0] + mp * svx[p]) / (M0 + mp)) >> 9;
   const int32_t vcy = (int32_t)(((int64_t)M0 * svy[0] + mp * svy[p]) / (M0 + mp)) >> 9;
-  const int32_t vw = 273 + ((k2V * 137) >> 12);  // 2 + Wind LEDs a second, as Q12 LEDs a step
+  const int32_t vw = 102 + ((k2V * 120) >> 12);  // 0.75 + 0.875 Wind LEDs a second, as Q12 LEDs a step
   while (acc[p] >= 65536 && n < PMAX) {
     acc[p] -= 65536;
     n++;
     const uint32_t u = nextR();
-    const int32_t th = 540 + (int32_t)((u & 255) >> 1) + (int32_t)((u >> 8) & 63);
-    const int32_t ps = ((((u >> 16) & 1) ? 2048 : 0) + (int32_t)((u >> 17) & 511) - 256) & 4095;
+    const int32_t th = th0 - 96 + (int32_t)((u & 255) >> 1) + (int32_t)((u >> 8) & 63);
+    const int32_t ps = ((((u >> 16) & 1) ? 2048 : 0) + (int32_t)((u >> 17) & 255) - 128) & 4095;
     const int32_t ct = SIN[(th + 1024) & 4095];
     const int32_t sn = SIN[th];
     const int32_t cp = SIN[(ps + 1024) & 4095];
@@ -352,8 +344,8 @@ static void step() {
 void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 0, &hierarchyK, 0.0f, 1.0f, 1.0f / 48.0f);
   PFParams::apply(input, 1, &windK, 0.0f, 4.0f, 4.0f / 48.0f);
-  PFParams::apply(input, 2, &tiltK, 0.0f, 1.0f, 1.0f / 48.0f);
-  PFParams::apply(input, 3, &dustK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 2, &momentumK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 3, &tiltK, 0.0f, 1.0f, 1.0f / 48.0f);
   if (!ready()) return;
   readKnobs();
   int32_t us = (int32_t)(dt * 1000000.0f + 0.5f);
@@ -386,12 +378,12 @@ static void splat(int32_t x, int32_t y, int32_t v, int32_t t) {
     const int32_t o = iy * W + ix;
     if (ix >= 0) {
       const int32_t e = (a * (256 - fx)) >> 8;
-      L[o] = (uint16_t)imin(65535, L[o] + e);
+      L[o] += (uint32_t)e;
       TM[o] += (uint32_t)(e * t);
     }
     if (ix + 1 < W) {
       const int32_t e = (a * fx) >> 8;
-      L[o + 1] = (uint16_t)imin(65535, L[o + 1] + e);
+      L[o + 1] += (uint32_t)e;
       TM[o + 1] += (uint32_t)(e * t);
     }
   }
@@ -399,12 +391,12 @@ static void splat(int32_t x, int32_t y, int32_t v, int32_t t) {
     const int32_t o = (iy + 1) * W + ix;
     if (ix >= 0) {
       const int32_t e = (c * (256 - fx)) >> 8;
-      L[o] = (uint16_t)imin(65535, L[o] + e);
+      L[o] += (uint32_t)e;
       TM[o] += (uint32_t)(e * t);
     }
     if (ix + 1 < W) {
       const int32_t e = (c * fx) >> 8;
-      L[o + 1] = (uint16_t)imin(65535, L[o + 1] + e);
+      L[o + 1] += (uint32_t)e;
       TM[o + 1] += (uint32_t)(e * t);
     }
   }
@@ -424,7 +416,7 @@ static void star(int32_t x, int32_t y, int32_t k) {
       const int32_t v = (STAR[q] * k) >> 8;
       if (v <= 0) continue;
       const int32_t o = j * W + i;
-      L[o] = (uint16_t)imin(65535, L[o] + v);
+      L[o] += (uint32_t)v;
       TM[o] += (uint32_t)(v * 255);
     }
   }
@@ -436,10 +428,10 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  memset(L, 0, NPIX * sizeof(uint16_t));
+  memset(L, 0, NPIX * sizeof(uint32_t));
   memset(TM, 0, NPIX * sizeof(uint32_t));
   // the view: the stars' plane turned round the upright axis by Tilt, up to 75 degrees
-  const int32_t ti = (k3V * 853) >> 12;
+  const int32_t ti = (k4V * 853) >> 12;
   const int32_t ci = SIN[(ti + 1024) & 4095];
   const int32_t si = SIN[ti];
   // the stars' light centre, which warms the dust: the three weighted by mass
@@ -449,12 +441,13 @@ void draw() {
   for (int k = 0; k < NG; k++) {
     const int32_t age = T - gt[k];
     if (age >= AGEMAX) continue;
-    const int32_t x8 = gx[k] + ((gvx[k] * age) >> 4);
     const int32_t y8 = gy[k] + ((gvy[k] * age) >> 4);
+    const int32_t Y = CY8 + y8;
+    if (Y < -256 || Y >= (H + 1) << 8) continue;
+    const int32_t x8 = gx[k] + ((gvx[k] * age) >> 4);
     const int32_t z8 = gz[k] + ((gvz[k] * age) >> 4);
     const int32_t X = CX8 + (int32_t)(((int64_t)x8 * ci - (int64_t)z8 * si) >> 14);
-    const int32_t Y = CY8 + y8;
-    if (X < -256 || X >= (W + 1) << 8 || Y < -256 || Y >= (H + 1) << 8) continue;
+    if (X < -256 || X >= (W + 1) << 8) continue;
     const int32_t ax = clampI((x8 - lx) >> 4, -2048, 2048);
     const int32_t ay = clampI((y8 - ly) >> 4, -2048, 2048);
     const int32_t az = clampI(z8 >> 4, -2048, 2048);
@@ -468,7 +461,7 @@ void draw() {
     star(X, Y, i == 0 ? 256 : 200);
   }
   for (int32_t o = 0; o < NPIX; o++) {
-    const int32_t l = L[o];
+    const int32_t l = (int32_t)L[o];
     if (l <= FLOOR) continue;
     const int32_t t = imin(255, (int32_t)(TM[o] / (uint32_t)l));
     const int32_t lum = TONE[imin(4095, l - FLOOR)];

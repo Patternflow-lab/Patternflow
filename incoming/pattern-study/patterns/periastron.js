@@ -9,17 +9,17 @@
 // Round:   456
 // ===============================
 // @matrix 64x128
-// @knobs Hierarchy=0..1, Wind=0..4, Tilt=0..1, Dust=-1..1
+// @knobs Hierarchy=0..1, Wind=0..4, Momentum=-1..1, Tilt=0..1
 //
 // Knob 1: Hierarchy. How the three stars share the weight: at 0 the third star outweighs the Wolf-Rayet star's partner, so the three fall through each other in no order, swap partners and throw hooks every way; at 1 the third is a light star and the Wolf-Rayet binary keeps its own steady pinwheel, which the small star only stirs when it swings close.
-// Knob 2: Wind. How fast the dust coasts away from where it forms, from 2 to 6 LEDs a second: slow wind keeps tight, bright curls round the stars, fast wind stretches each hook into a long open arc that crosses the panel.
-// Knob 3: Tilt. How far the stars' plane is turned from facing you: at 0 you look straight down on it and see the hooks and spirals; at 1 the plane is 75 degrees round, the dance is a narrow upright strip and the cones of dust open sideways out of it as bows and chevrons.
-// Knob 4: Dust. How sharply dust formation depends on how close the two winds are: at -1 as the eighth power of the inverse distance, so only the closest swings make dust and the panel holds separate bright hooks; at 1 as the square, so dust forms all round the orbits and the hooks join into continuous ribbons.
+// Knob 2: Wind. How fast the dust coasts away from where it forms, from 0.75 to 4.25 LEDs a second: slow wind keeps tight, bright curls round the stars, fast wind stretches each hook into a long open arc that crosses the panel.
+// Knob 3: Momentum. The ratio of the companion's wind momentum to the Wolf-Rayet star's, from 0.01 at -1 to 0.4 at 1 on a log scale: a weak companion wind wraps a narrow shock cone round the companion, 25 degrees, and each swing lays one tight arm; a strong one opens the cone to 70 degrees and pushes the meeting point back toward the Wolf-Rayet star, so each swing lays two arms far apart.
+// Knob 4: Tilt. How far the stars' plane is turned from facing you: at 0 you look straight down on it and see the hooks and spirals; at 1 the plane is 75 degrees round and the spirals close into narrow upright loops.
 
 const W = 64;
 const H = 128;
 const NPIX = W * H;
-const NG = 6000; // dust grains, a ring
+const NG = 5000; // dust grains, a ring
 const TICK = 33333; // microseconds a step
 const NS = 8; // substeps a step, so a substep is 1/240 s
 const AGEMAX = 1800; // a grain is gone after a minute
@@ -27,14 +27,13 @@ const CX8 = 32 << 8; // the system's centre on the panel, 256ths of an LED
 const CY8 = 64 << 8;
 const EPS2 = 6 << 16; // the softening, 6 LED^2 in Q16, so a pass closer than 2.4 LEDs goes soft
 const GQ1 = 763539089; // G = 40 LED^3/s^2 a unit mass, as Q24 LEDs a substep^2 against Q8 distances: 40 * 2^40 / 240^2
-const KXN = 23860; // the cluster's pull back to the middle, 0.02 / s^2 across, 0.008 / s^2 up and down: k * 16 / 240^2 * 2^32
-const KYN = 9544;
+const KXN = 59652; // the cluster's pull back to the middle, 0.05 / s^2 across, 0.02 / s^2 up and down: k * 16 / 240^2 * 2^32
+const KYN = 23861;
 const M0 = 5325; // the Wolf-Rayet star, Q12: 1.3, the heaviest, so it is the one that stays in the dance
 const M1 = 4096; // its O-star partner
-const F0 = 2785; // the winds meet 0.68 of the way from the Wolf-Rayet star to the O star, Q12
 const RMAX = 160 << 20; // a star past this from the middle is brought back (it never happens in practice)
-const PMAX = 12; // grains a pair may form in one step
-const SEP0 = 10 << 8; // the separation at which every Dust setting forms dust at the same rate, Q8
+const PMAX = 8; // grains a pair may form in one step
+const SEP0 = 12 << 8; // the separation at which a pair forms two grains a step, Q8
 
 // sine in Q14, 4096 steps a turn, from a Taylor series in Q24 integers, so the twin builds the same table
 const SIN = new Int32Array(4096);
@@ -158,8 +157,8 @@ function newState() {
 function readKnobs(st, kv) {
   st.k1 = Math.max(0, Math.min(4096, Math.floor(kv[0] * 4096)));
   st.k2 = Math.max(0, Math.min(16384, Math.floor(kv[1] * 4096)));
-  st.k3 = Math.max(0, Math.min(4096, Math.floor(kv[2] * 4096)));
-  st.k4 = Math.max(-4096, Math.min(4096, Math.floor(kv[3] * 4096)));
+  st.k3 = Math.max(-4096, Math.min(4096, Math.floor(kv[2] * 4096)));
+  st.k4 = Math.max(0, Math.min(4096, Math.floor(kv[3] * 4096)));
   st.m[2] = 4915 - ((st.k1 * 4096) >> 12); // 1.2 down to 0.2
 }
 
@@ -250,45 +249,40 @@ function substep(st) {
   }
 }
 
-// dust where the Wolf-Rayet star's wind meets companion p's: at a rate set by their separation and Dust, each grain
-// leaves the meeting point on a cone round the line from the Wolf-Rayet star through the companion, half-angle
-// about 50 degrees, at the wind's speed, carried along with the pair
+// dust where the Wolf-Rayet star's wind meets companion p's: at a rate that falls as the cube of their separation,
+// each grain leaves the meeting point on the cone the shock wraps round the companion, at the wind's speed, carried
+// along with the pair
 function dust(st, p) {
   const dx = (st.x[p] - st.x[0]) >> 12;
   const dy = (st.y[p] - st.y[0]) >> 12;
   const d2 = dx * dx + dy * dy + 1;
-  // (SEP0 / d)^2 in Q12, then powers 1 to 4 of it, blended by Dust
+  // (SEP0 / d)^2 in Q12, then to the power 3/2
   let q = Math.trunc((SEP0 * SEP0 * 4096) / d2);
   if (q > 16384) q = 16384;
-  const q2 = (q * q) >> 12;
-  const q3 = Math.min(1048576, Math.trunc((q2 * q) / 4096));
-  const q4 = Math.min(1048576, Math.trunc((q3 * q) / 4096));
-  // the power of q, 1 + 3 (1 - Dust) / 2 in Q12: 4 at -1, 2.5 at 0, 1 at 1
-  const ex = 4096 + Math.trunc(((4096 - st.k4) * 3) / 2);
-  let g;
-  if (ex < 8192) g = q + Math.trunc(((q2 - q) * (ex - 4096)) / 4096);
-  else if (ex < 12288) g = q2 + Math.trunc(((q3 - q2) * (ex - 8192)) / 4096);
-  else g = q3 + Math.trunc(((q4 - q3) * (ex - 12288)) / 4096);
-  if (g > 245760) g = 245760; // 60 times the rate at SEP0
-  st.acc[p] += g * 48; // three grains a step at SEP0, ninety a second
+  const g = Math.trunc((q * isqrt(q * 4096)) / 4096);
+  st.acc[p] += g * 32; // two grains a step at SEP0, sixty a second
   let n = 0;
   if (st.acc[p] < 65536) return;
   const d8 = isqrt(d2);
   const ux = Math.trunc((dx * 16384) / d8);
   const uy = Math.trunc((dy * 16384) / d8);
-  const sx = Math.max(-32000, Math.min(32000, (st.x[0] + Math.trunc(((st.x[p] - st.x[0]) * F0) / 4096)) >> 12));
-  const sy = Math.max(-32000, Math.min(32000, (st.y[0] + Math.trunc(((st.y[p] - st.y[0]) * F0) / 4096)) >> 12));
+  // the shock cone's half-angle and the meeting point, by the momentum ratio: 25 degrees and 0.91 of the way from the
+  // Wolf-Rayet star at 0.01, 47 degrees and 0.76 at 0.06, 70 degrees and 0.61 at 0.4
+  const th0 = 540 + ((st.k3 * 256) >> 12);
+  const f0 = 3113 - ((st.k3 * 606) >> 12);
+  const sx = Math.max(-32000, Math.min(32000, (st.x[0] + Math.trunc(((st.x[p] - st.x[0]) * f0) / 4096)) >> 12));
+  const sy = Math.max(-32000, Math.min(32000, (st.y[0] + Math.trunc(((st.y[p] - st.y[0]) * f0) / 4096)) >> 12));
   const mp = st.m[p];
   const vcx = Math.trunc((M0 * st.vx[0] + mp * st.vx[p]) / (M0 + mp)) >> 9; // Q24 a substep to Q12 a step
   const vcy = Math.trunc((M0 * st.vy[0] + mp * st.vy[p]) / (M0 + mp)) >> 9;
-  const vw = 273 + ((st.k2 * 137) >> 12); // 2 + Wind LEDs a second, as Q12 LEDs a step
+  const vw = 102 + ((st.k2 * 120) >> 12); // 0.75 + 0.875 Wind LEDs a second, as Q12 LEDs a step
   while (st.acc[p] >= 65536 && n < PMAX) {
     st.acc[p] -= 65536;
     n++;
     const u = next(st);
-    const th = 540 + ((u & 255) >> 1) + ((u >>> 8) & 63); // the cone's half-angle, 47 to 61 degrees
-    // most of the dust forms near the orbits' plane, on the cone's two limbs, within 22 degrees of it
-    const ps = (((u >>> 16) & 1 ? 2048 : 0) + ((u >>> 17) & 511) - 256) & 4095;
+    const th = th0 - 96 + ((u & 255) >> 1) + ((u >>> 8) & 63); // within 8 degrees of the cone's half-angle
+    // the dust forms near the orbits' plane, on the cone's two limbs, within 11 degrees of it
+    const ps = (((u >>> 16) & 1 ? 2048 : 0) + ((u >>> 17) & 255) - 128) & 4095;
     const ct = SIN[(th + 1024) & 4095];
     const sn = SIN[th];
     const cp = SIN[(ps + 1024) & 4095];
@@ -348,7 +342,7 @@ export function update(dt, input, params) {
   }
 }
 
-const L = new Uint16Array(NPIX); // light
+const L = new Uint32Array(NPIX); // light
 const TM = new Uint32Array(NPIX); // light times warmth
 
 // add light v of warmth t at (x, y) in 256ths of an LED to the four LEDs round it
@@ -366,12 +360,12 @@ function splat(x, y, v, t) {
     const o = iy * W + ix;
     if (ix >= 0) {
       const e = (a * (256 - fx)) >> 8;
-      L[o] = Math.min(65535, L[o] + e);
+      L[o] += e;
       TM[o] += e * t;
     }
     if (ix + 1 < W) {
       const e = (a * fx) >> 8;
-      L[o + 1] = Math.min(65535, L[o + 1] + e);
+      L[o + 1] += e;
       TM[o + 1] += e * t;
     }
   }
@@ -379,12 +373,12 @@ function splat(x, y, v, t) {
     const o = (iy + 1) * W + ix;
     if (ix >= 0) {
       const e = (c * (256 - fx)) >> 8;
-      L[o] = Math.min(65535, L[o] + e);
+      L[o] += e;
       TM[o] += e * t;
     }
     if (ix + 1 < W) {
       const e = (c * fx) >> 8;
-      L[o + 1] = Math.min(65535, L[o + 1] + e);
+      L[o + 1] += e;
       TM[o + 1] += e * t;
     }
   }
@@ -404,7 +398,7 @@ function star(x, y, k) {
       const v = (STAR[q] * k) >> 8;
       if (v <= 0) continue;
       const o = j * W + i;
-      L[o] = Math.min(65535, L[o] + v);
+      L[o] += v;
       TM[o] += v * 255;
     }
   }
@@ -416,7 +410,7 @@ export function draw(display, params) {
   L.fill(0);
   TM.fill(0);
   // the view: the stars' plane turned round the upright axis by Tilt, up to 75 degrees
-  const ti = (st.k3 * 853) >> 12;
+  const ti = (st.k4 * 853) >> 12;
   const ci = SIN[(ti + 1024) & 4095];
   const si = SIN[ti];
   // the stars' light centre, which warms the dust: the three weighted by mass
@@ -428,13 +422,14 @@ export function draw(display, params) {
   for (let k = 0; k < NG; k++) {
     const age = T - st.gt[k];
     if (age >= AGEMAX) continue;
-    const x8 = st.gx[k] + ((st.gvx[k] * age) >> 4);
     const y8 = st.gy[k] + ((st.gvy[k] * age) >> 4);
+    const Y = CY8 + y8;
+    if (Y < -256 || Y >= (H + 1) << 8) continue;
+    const x8 = st.gx[k] + ((st.gvx[k] * age) >> 4);
     const z8 = st.gz[k] + ((st.gvz[k] * age) >> 4);
     // an old grain can be hundreds of LEDs out, past 32-bit products, so the turn is floored from the exact product
     const X = CX8 + Math.floor((x8 * ci - z8 * si) / 16384);
-    const Y = CY8 + y8;
-    if (X < -256 || X >= (W + 1) << 8 || Y < -256 || Y >= (H + 1) << 8) continue;
+    if (X < -256 || X >= (W + 1) << 8) continue;
     // and its distance from the light is clamped where the table ends anyway, before it is squared
     const ax = Math.max(-2048, Math.min(2048, (x8 - lx) >> 4));
     const ay = Math.max(-2048, Math.min(2048, (y8 - ly) >> 4));
