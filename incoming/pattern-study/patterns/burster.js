@@ -314,6 +314,30 @@ function blow(st, px, py, pz, amp, heat) {
   st.pht[b] = heat;
 }
 
+// a small fire catches in slot k, already age ms old, as seen from the view in MV: anywhere within 70 degrees of the
+// equator, and 10 to 100 degrees round from the middle of the face on the side turning toward you, so it crosses the
+// face
+function kindle(st, k, age) {
+  const vx = MV[2];
+  const vy = MV[5];
+  const v = next(st);
+  const z = (((v & 32767) * 30792) >> 15) - 15396;
+  const r = SQ1M[Math.abs(z) >> 2];
+  const hr = Math.max(1, isqrt(vx * vx + vy * vy));
+  const hx = Math.floor((vx * 16384) / hr);
+  const hy = Math.floor((vy * 16384) / hr);
+  const an = (4096 - 114 - ((v >>> 16) & 1023)) & 4095;
+  const u = next(st);
+  st.son[k] = 1;
+  st.sage[k] = age;
+  st.slife[k] = ((2600 + (u & 1023)) * (4096 + st.k4)) >> 12;
+  st.sx[k] = (((hx * COS(an) - hy * SIN[an]) >> 14) * r) >> 14;
+  st.sy[k] = (((hx * SIN[an] + hy * COS(an)) >> 14) * r) >> 14;
+  st.sz[k] = z;
+  st.samp[k] = 320 + ((u >>> 9) & 127);
+  st.spd[k] = ((1400 + ((u >>> 16) & 1023)) * (4096 + st.k4)) >> 12;
+}
+
 function step(st) {
   // the spin: once in 16.7 s to once in 2.4 s
   st.rot = (st.rot + 2097 + ((12583 * st.k2) >> 12)) & (TURN - 1);
@@ -403,28 +427,10 @@ function step(st) {
     }
   }
   if (st.swait <= 0 || lit < 1000) {
-    const v = next(st);
-    const z = (((v & 32767) * 30792) >> 15) - 15396;
-    const r = SQ1M[Math.abs(z) >> 2];
-    // 10 to 100 degrees round from the middle of the face on the side turning toward you, so it crosses the face
-    const hr = Math.max(1, isqrt(vx * vx + vy * vy));
-    const hx = Math.floor((vx * 16384) / hr);
-    const hy = Math.floor((vy * 16384) / hr);
-    const an = (4096 - 114 - ((v >>> 16) & 1023)) & 4095;
-    const x = (((hx * COS(an) - hy * SIN[an]) >> 14) * r) >> 14;
-    const y = (((hx * SIN[an] + hy * COS(an)) >> 14) * r) >> 14;
-    const u = next(st);
-    st.son[dim] = 1;
-    st.sage[dim] = 0;
-    st.slife[dim] = ((2600 + (u & 1023)) * (4096 + st.k4)) >> 12;
-    st.sx[dim] = x;
-    st.sy[dim] = y;
-    st.sz[dim] = z;
-    st.samp[dim] = 320 + ((u >>> 9) & 127);
-    st.spd[dim] = ((1400 + ((u >>> 16) & 1023)) * (4096 + st.k4)) >> 12;
+    kindle(st, dim, 0);
     st.swait = Math.floor(((200 + (next(st) & 1023)) * 4096) / st.md);
-    blow(st, x, y, z, 200, 170);
-    blow(st, x, y, z, 200, 170);
+    blow(st, st.sx[dim], st.sy[dim], st.sz[dim], 200, 170);
+    blow(st, st.sx[dim], st.sy[dim], st.sz[dim], 200, 170);
   }
   // a burst's light drives a wind off the star while it burns, carrying the ash from wherever the fire has been
   const mpr2 = 637 + ((382 * st.k4) >> 12);
@@ -461,7 +467,7 @@ function step(st) {
 export function update(dt, input, params) {
   if (!params.st) params.st = newState();
   const st = params.st;
-  readKnobs(st, (input && input.knobValues) || [0, 2, 0, 0.06]);
+  readKnobs(st, (input && input.knobValues) || [0, 1, 0, 0.06]);
   let us = Math.round(dt * 1e6);
   if (us > 100000) us = 100000;
   if (!st.init) {
@@ -471,9 +477,18 @@ export function update(dt, input, params) {
     st.az = Math.floor(((next(st) & 65535) * 145636) / 65536) - 72818;
     st.azT = st.az;
     st.mdT = 4096;
-    // the panel opens a third of a second after a burst caught
+    // the panel opens a third of a second after a burst caught, with five small fires already burning, caught a
+    // quarter of a second to two and a quarter ago where the face was then
     ignite(st, 270, 350);
     schedule(st);
+    const rot = st.rot;
+    for (let k = 0; k < 5; k++) {
+      const age = ((250 + 500 * k) * (4096 + st.k4)) >> 12;
+      st.rot = (rot - Math.floor((age * 3) / 100) * (2097 + ((12583 * st.k2) >> 12))) & (TURN - 1);
+      view(st, MV);
+      kindle(st, k, age);
+    }
+    st.rot = rot;
   }
   st.tacc += us;
   while (st.tacc >= TICK) {

@@ -492,6 +492,30 @@ static void blow(int32_t px, int32_t py, int32_t pz, int32_t a, int32_t heat) {
   pht[b] = (int16_t)heat;
 }
 
+// a small fire catches in slot k, already age ms old, as seen from the view in MV: anywhere within 70 degrees of the
+// equator, and 10 to 100 degrees round from the middle of the face on the side turning toward you, so it crosses the
+// face
+static void kindle(int k, int32_t a) {
+  const int32_t vx = MV[2];
+  const int32_t vy = MV[5];
+  const uint32_t v = nextR();
+  const int32_t z = (((int32_t)(v & 32767) * 30792) >> 15) - 15396;
+  const int32_t r = SQ1M[iabs(z) >> 2];
+  const int32_t hr = imax(1, (int32_t)isqrt((int64_t)vx * vx + (int64_t)vy * vy));
+  const int32_t hx = fdiv(vx * 16384, hr);
+  const int32_t hy = fdiv(vy * 16384, hr);
+  const int32_t an = (4096 - 114 - (int32_t)((v >> 16) & 1023)) & 4095;
+  const uint32_t u = nextR();
+  son[k] = 1;
+  sage[k] = a;
+  slife[k] = ((2600 + (int32_t)(u & 1023)) * (4096 + k4V)) >> 12;
+  sx[k] = (((hx * COSI(an) - hy * SIN[an]) >> 14) * r) >> 14;
+  sy[k] = (((hx * SIN[an] + hy * COSI(an)) >> 14) * r) >> 14;
+  sz[k] = z;
+  samp[k] = 320 + (int32_t)((u >> 9) & 127);
+  spd[k] = ((1400 + (int32_t)((u >> 16) & 1023)) * (4096 + k4V)) >> 12;
+}
+
 static void step() {
   // the spin: once in 16.7 s to once in 2.4 s
   rot = (rot + 2097 + ((12583 * k2V) >> 12)) & (TURN - 1);
@@ -580,28 +604,10 @@ static void step() {
     }
   }
   if (swait <= 0 || lit < 1000) {
-    const uint32_t v = nextR();
-    const int32_t z = (((int32_t)(v & 32767) * 30792) >> 15) - 15396;
-    const int32_t r = SQ1M[iabs(z) >> 2];
-    // 10 to 100 degrees round from the middle of the face on the side turning toward you, so it crosses the face
-    const int32_t hr = imax(1, (int32_t)isqrt((int64_t)vx * vx + (int64_t)vy * vy));
-    const int32_t hx = fdiv(vx * 16384, hr);
-    const int32_t hy = fdiv(vy * 16384, hr);
-    const int32_t an = (4096 - 114 - (int32_t)((v >> 16) & 1023)) & 4095;
-    const int32_t x = (((hx * COSI(an) - hy * SIN[an]) >> 14) * r) >> 14;
-    const int32_t y = (((hx * SIN[an] + hy * COSI(an)) >> 14) * r) >> 14;
-    const uint32_t u = nextR();
-    son[dim] = 1;
-    sage[dim] = 0;
-    slife[dim] = ((2600 + (int32_t)(u & 1023)) * (4096 + k4V)) >> 12;
-    sx[dim] = x;
-    sy[dim] = y;
-    sz[dim] = z;
-    samp[dim] = 320 + (int32_t)((u >> 9) & 127);
-    spd[dim] = ((1400 + (int32_t)((u >> 16) & 1023)) * (4096 + k4V)) >> 12;
+    kindle(dim, 0);
     swait = ((200 + (int32_t)(nextR() & 1023)) * 4096) / md;
-    blow(x, y, z, 200, 170);
-    blow(x, y, z, 200, 170);
+    blow(sx[dim], sy[dim], sz[dim], 200, 170);
+    blow(sx[dim], sy[dim], sz[dim], 200, 170);
   }
   // a burst's light drives a wind off the star while it burns, carrying the ash from wherever the fire has been
   for (int k = 0; k < NB; k++) {
@@ -650,9 +656,18 @@ void update(float dt, const InputFrame& input) {
     az = (int32_t)((((int64_t)(nextR() & 65535)) * 145636) / 65536) - 72818;
     azT = az;
     mdT = 4096;
-    // the panel opens a third of a second after a burst caught
+    // the panel opens a third of a second after a burst caught, with five small fires already burning, caught a
+    // quarter of a second to two and a quarter ago where the face was then
     ignite(270, 350);
     schedule();
+    const int32_t r0 = rot;
+    for (int k = 0; k < 5; k++) {
+      const int32_t a = ((250 + 500 * k) * (4096 + k4V)) >> 12;
+      rot = (r0 - ((a * 3) / 100) * (2097 + ((12583 * k2V) >> 12))) & (TURN - 1);
+      view(MV);
+      kindle(k, a);
+    }
+    rot = r0;
   }
   tacc += us;
   while (tacc >= TICK) {
