@@ -163,7 +163,7 @@ void setup() {
     const int64_t x16 = (65536LL * 1664) / r8;  // 6.5/r in Q16
     const int64_t s1 = isqrt(x16 * 65536);      // its square root, Q16
     const int64_t s2 = isqrt(s1 * 65536);       // its fourth root, Q16
-    EM[i] = (uint16_t)imin(3072, (int32_t)((1024 * x16) / 65536));
+    EM[i] = (uint16_t)imin(2048, (int32_t)((640 * x16) / 65536));
     TK[i] = (uint8_t)imin(255, (int32_t)((200 * ((s1 * s2) / 65536)) / 65536));
     WO[i] = (int32_t)((223696 * ((x16 * s1) / 65536)) / 65536);
     const int64_t x3 = (((x16 * x16) / 65536) * x16) / 65536;
@@ -203,6 +203,11 @@ void setup() {
     L = (uint32_t*)PFMem::alloc(NPIX * sizeof(uint32_t));
     TM = (uint32_t*)PFMem::alloc(NPIX * sizeof(uint32_t));
   }
+  if (L && TM)
+    for (int o = 0; o < NPIX; o++) {
+      L[o] = 0;
+      TM[o] = 0;
+    }
   for (int k = 0; k < NR; k++) {
     om[k] = 0;
     db[k] = 0;
@@ -392,9 +397,10 @@ void draw() {
     PFCanvas::present();
     return;
   }
+  // half the last frame's light stays, a short trail behind each point along its orbit
   for (int o = 0; o < NPIX; o++) {
-    L[o] = 0;
-    TM[o] = 0;
+    L[o] >>= 1;
+    TM[o] >>= 1;
   }
   const int32_t a = (k2V * 4088) >> 12;
   const int32_t b0 = 101941 + ((131072 * k3V) >> 12);
@@ -478,7 +484,7 @@ void draw() {
   }
   // the shadow's edge: light that has gone round the hole, brightest on the side coming toward you, flaring white as
   // gas falls in
-  const int32_t pb = 24 + ((inner * 3) >> 7) + (flare >> 4);
+  const int32_t pb = 12 + ((inner * 3) >> 7) + (flare >> 5);
   const int32_t pt = imin(255, 200 + (flare >> 5));
   for (int32_t j = 0; j < 256; j++) {
     const int32_t th = j << 4;

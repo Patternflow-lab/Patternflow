@@ -73,7 +73,7 @@ for (let i = 0; i <= 4096; i++) SQ1M[i] = isqrt(16777216 - i * i) * 4;
 //   IG  1/sqrt(1 - 2/r), Q14: the bent ray's reach
 //   BT  the orbit's speed as a share of light's, 1/sqrt(r - 2), at most 0.7, Q14
 //   GS  sqrt(1 - 3/r), at least 1/4, Q14: the slowing of the clock on the orbit
-//   EM  the light it gives, as 6.5/r, 1024 at 6.5 M
+//   EM  the light it gives, as 6.5/r, 640 at 6.5 M
 //   TK  its warmth, as (6.5/r)^(3/4), 200 at 6.5 M
 //   WO  how far round its orbit it goes a step, in 2^24ths of a turn: two and a half seconds round at 6.5 M
 //   PR  how far the spinning space turns its plane a step at full spin, in 2^20ths of a turn: once in 50 s at 6.5 M,
@@ -95,7 +95,7 @@ for (let i = 0; i < NTAB; i++) {
   const x16 = Math.floor((65536 * 1664) / r8); // 6.5/r in Q16
   const s1 = isqrt(x16 * 65536); // its square root, Q16
   const s2 = isqrt(s1 * 65536); // its fourth root, Q16
-  EM[i] = Math.min(3072, Math.floor((1024 * x16) / 65536));
+  EM[i] = Math.min(2048, Math.floor((640 * x16) / 65536));
   TK[i] = Math.min(255, Math.floor((200 * Math.floor((s1 * s2) / 65536)) / 65536));
   WO[i] = Math.floor((223696 * Math.floor((x16 * s1) / 65536)) / 65536);
   const x3 = Math.floor((Math.floor((x16 * x16) / 65536) * x16) / 65536);
@@ -368,8 +368,11 @@ function splat(x, y, v, t) {
 export function draw(display, params) {
   if (!params.st || !params.st.init) update(0, null, params);
   const st = params.st;
-  L.fill(0);
-  TM.fill(0);
+  // half the last frame's light stays, a short trail behind each point along its orbit
+  for (let o = 0; o < NPIX; o++) {
+    L[o] >>>= 1;
+    TM[o] >>>= 1;
+  }
   const a = (st.k2 * 4088) >> 12;
   const b0 = 101941 + ((131072 * st.k3) >> 12);
   // you look from Tilt's angle off the feeding plane's axis, tipped away from the hole's axis, so the hole's axis is
@@ -452,7 +455,7 @@ export function draw(display, params) {
   }
   // the shadow's edge: light that has gone round the hole, brightest on the side coming toward you, flaring white as
   // gas falls in
-  const pb = 24 + ((inner * 3) >> 7) + (st.flare >> 4);
+  const pb = 12 + ((inner * 3) >> 7) + (st.flare >> 5);
   const pt = Math.min(255, 200 + (st.flare >> 5));
   for (let j = 0; j < 256; j++) {
     const th = j << 4;
