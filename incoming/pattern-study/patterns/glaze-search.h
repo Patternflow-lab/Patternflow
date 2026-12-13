@@ -14,8 +14,8 @@
 // worked out once when it is thrown, so painting it and weighing it are plain
 // runs along rows. A step brings sixteen rows of the hidden picture up to
 // date and then does one of two things: it weighs up to six throws, each in
-// two runs over the LEDs it covers (the colour, then the change in squared
-// difference), or it lays the best one and repaints the kept shapes, oldest
+// two runs over the LEDs it covers (the colour and the ink nearest it, then
+// the change in squared difference), or it lays the best one and repaints the kept shapes, oldest
 // first. The picture (24 KB), the painting (24 KB) and the spans (23 KB) are
 // allocated once in setup(); draw() copies the painting out and lights the
 // newest shape's edge. No libm call runs after setup(), and nothing is
@@ -50,6 +50,9 @@ constexpr uint8_t NONE = 255;    // a row a shape does not reach
 // the hidden picture's colours, red, green, blue: amber, rose, azure, lime, violet, gold, teal, coral
 static const int32_t PAL[24] = {255, 140, 30, 255, 60, 120, 40, 140, 255, 140, 255, 60, 170, 80, 255, 255, 210, 60, 30, 230, 190, 255, 100, 70};
 constexpr int NPAL = 8;
+// each ink's length squared, whole and over 256, to find the ink nearest a colour
+static int32_t PN[NPAL];
+static int32_t PN2[NPAL];
 // the shapes kept, the glaze, the throws and the most a throw adds to its 3 LEDs, at nine places on their knobs
 static const int32_t BUDGET[9] = {3, 5, 8, 14, 24, 36, 52, 70, 90};
 static const int32_t ALPHA[9] = {38, 50, 64, 80, 100, 128, 160, 200, 256};
@@ -148,6 +151,10 @@ void setup() {
       GAU[i] = (uint8_t)(v > 0 ? v : 0);
       g = (int32_t)(((int64_t)g * 65026) / 65536);
     }
+  }
+  for (int i = 0; i < NPAL; i++) {
+    PN[i] = PAL[i * 3] * PAL[i * 3] + PAL[i * 3 + 1] * PAL[i * 3 + 1] + PAL[i * 3 + 2] * PAL[i * 3 + 2];
+    PN2[i] = PN[i] >> 8;
   }
   if (!T) {
     T = (uint8_t*)PFMem::alloc(N * 3);
@@ -371,7 +378,7 @@ static bool throwShape() {
   return polySpans(4, CA, CB);
 }
 
-// weigh the throw in CA, CB at glaze a: the colour that brings the painting nearest the picture under it,
+// weigh the throw in CA, CB at glaze a: the ink that brings the painting nearest the picture under it,
 // and how much nearer, as the change in squared difference (below 0 is better)
 static void weigh(int32_t a) {
   int32_t n = 0;
@@ -393,12 +400,38 @@ static void weigh(int32_t a) {
   }
   if (n == 0) return;
   const int32_t na = n * a;
-  int32_t cr = sr <= 0 ? 0 : fdiv(sr, na);
-  if (cr > 255) cr = 255;
-  int32_t cg = sg <= 0 ? 0 : fdiv(sg, na);
-  if (cg > 255) cg = 255;
-  int32_t cb = sb <= 0 ? 0 : fdiv(sb, na);
-  if (cb > 255) cb = 255;
+  int32_t fr = sr <= 0 ? 0 : fdiv(sr, na);
+  if (fr > 255) fr = 255;
+  int32_t fg = sg <= 0 ? 0 : fdiv(sg, na);
+  if (fg > 255) fg = 255;
+  int32_t fb = sb <= 0 ? 0 : fdiv(sb, na);
+  if (fb > 255) fb = 255;
+  // the shape takes the ink nearest that colour, at the strength nearest it: the difference grows
+  // with the square of the distance from that colour, so the nearest ink is also the best one
+  int32_t bi = -1;
+  int32_t bs = 0;
+  int32_t bd = 0;
+  for (int32_t i = 0; i < NPAL; i++) {
+    const int32_t dt = fr * PAL[i * 3] + fg * PAL[i * 3 + 1] + fb * PAL[i * 3 + 2];
+    const int32_t dd = dt >> 4;
+    const int32_t s = (dd * dd) / PN2[i];
+    if (s > bs) {
+      bs = s;
+      bi = i;
+      bd = dt;
+    }
+  }
+  int32_t cr = 0;
+  int32_t cg = 0;
+  int32_t cb = 0;
+  if (bi >= 0) {
+    cr = (PAL[bi * 3] * bd) / PN[bi];
+    if (cr > 255) cr = 255;
+    cg = (PAL[bi * 3 + 1] * bd) / PN[bi];
+    if (cg > 255) cg = 255;
+    cb = (PAL[bi * 3 + 2] * bd) / PN[bi];
+    if (cb > 255) cb = 255;
+  }
   int32_t d = 0;
   for (int32_t y = cy0; y <= cy1; y++) {
     const int32_t xa = CA[y];

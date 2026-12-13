@@ -1,7 +1,7 @@
 // ===== Patternflow pattern =====
 // Title:   Glaze Search
 // Family:  glazesearch
-// Idea:    A hidden picture of drifting colour is painted again and again out of a fixed number of translucent shapes: each new shape is the best of a few random throws at shrinking the difference between the painting and the picture, it is laid over the others in the colour that shrinks it most, and the oldest shape is lifted away, so the painting is always a handful of glazes chasing a picture nobody sees.
+// Idea:    A hidden picture of drifting colour is painted again and again out of a fixed number of translucent shapes: each new shape is the best of a few random throws at shrinking the difference between the painting and the picture, it is laid over the others in whichever of the picture's eight inks, at whatever strength, shrinks it most, and the oldest shape is lifted away, so the painting is always a handful of glazes chasing a picture nobody sees.
 // Author:  patternflow-lab
 // Date:    2026-12-13
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -76,6 +76,13 @@ const cdiv = (a, b) => -Math.floor(-a / b);
 // prettier-ignore
 const PAL = [255, 140, 30, 255, 60, 120, 40, 140, 255, 140, 255, 60, 170, 80, 255, 255, 210, 60, 30, 230, 190, 255, 100, 70];
 const NPAL = 8;
+// each ink's length squared, whole and over 256, to find the ink nearest a colour
+const PN = [];
+const PN2 = [];
+for (let i = 0; i < NPAL; i++) {
+  PN.push(PAL[i * 3] * PAL[i * 3] + PAL[i * 3 + 1] * PAL[i * 3 + 1] + PAL[i * 3 + 2] * PAL[i * 3 + 2]);
+  PN2.push(PN[i] >> 8);
+}
 // the shapes kept, the glaze and the throws, at nine places on their knobs
 const BUDGET = [3, 5, 8, 14, 24, 36, 52, 70, 90];
 const ALPHA = [38, 50, 64, 80, 100, 128, 160, 200, 256];
@@ -372,7 +379,7 @@ function throwShape(st) {
   return polySpans(st, 4, st.CA, st.CB);
 }
 
-// weigh the throw in CA, CB at glaze a: the colour that brings the painting nearest the picture under it,
+// weigh the throw in CA, CB at glaze a: the ink that brings the painting nearest the picture under it,
 // and how much nearer, as the change in squared difference (below 0 is better)
 function weigh(st, a) {
   const { T, C, CA, CB } = st;
@@ -394,9 +401,32 @@ function weigh(st, a) {
   }
   if (n === 0) return false;
   const na = n * a;
-  const cr = sr <= 0 ? 0 : Math.min(255, fdiv(sr, na));
-  const cg = sg <= 0 ? 0 : Math.min(255, fdiv(sg, na));
-  const cb = sb <= 0 ? 0 : Math.min(255, fdiv(sb, na));
+  const fr = sr <= 0 ? 0 : Math.min(255, fdiv(sr, na));
+  const fg = sg <= 0 ? 0 : Math.min(255, fdiv(sg, na));
+  const fb = sb <= 0 ? 0 : Math.min(255, fdiv(sb, na));
+  // the shape takes the ink nearest that colour, at the strength nearest it: the difference grows
+  // with the square of the distance from that colour, so the nearest ink is also the best one
+  let bi = -1;
+  let bs = 0;
+  let bd = 0;
+  for (let i = 0; i < NPAL; i++) {
+    const dt = fr * PAL[i * 3] + fg * PAL[i * 3 + 1] + fb * PAL[i * 3 + 2];
+    const dd = dt >> 4;
+    const s = fdiv(dd * dd, PN2[i]);
+    if (s > bs) {
+      bs = s;
+      bi = i;
+      bd = dt;
+    }
+  }
+  let cr = 0;
+  let cg = 0;
+  let cb = 0;
+  if (bi >= 0) {
+    cr = Math.min(255, fdiv(PAL[bi * 3] * bd, PN[bi]));
+    cg = Math.min(255, fdiv(PAL[bi * 3 + 1] * bd, PN[bi]));
+    cb = Math.min(255, fdiv(PAL[bi * 3 + 2] * bd, PN[bi]));
+  }
   let d = 0;
   for (let y = st.cy0; y <= st.cy1; y++) {
     const xa = CA[y];
