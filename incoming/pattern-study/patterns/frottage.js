@@ -396,7 +396,7 @@ function bedRow(st, s) {
   for (let x = 0; x < W; x++) {
     // the table's grain, long and wavering
     const gv = x * 128 + (SIN[(s * 19) & 4095] >> 5) + (SIN[(s * 53 + x * 97) & 4095] >> 7);
-    const g = ((gv >> 6) & 15) < 2 ? 126 : 30;
+    const g = ((gv >> 6) & 15) < 2 ? 100 : 30;
     HL[rr + x] = g;
     HT[rr + x] = g;
   }

@@ -325,7 +325,7 @@ static void bedRow(int32_t s) {
   const int rr = (s % R) * W;
   for (int32_t x = 0; x < W; x++) {
     const int32_t gv = x * 128 + (SIN[(s * 19) & 4095] >> 5) + (SIN[(s * 53 + x * 97) & 4095] >> 7);
-    const uint8_t g = ((gv >> 6) & 15) < 2 ? 126 : 30;
+    const uint8_t g = ((gv >> 6) & 15) < 2 ? 100 : 30;
     HL[rr + x] = g;
     HT[rr + x] = g;
   }
