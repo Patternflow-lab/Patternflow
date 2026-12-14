@@ -64,8 +64,8 @@ constexpr int32_t FDRAW = 150;
 constexpr int32_t NSH = 4;
 constexpr int32_t NRECIP = 4400;
 static const int32_t SHY[NSH] = {34, 66, 98, 126};
-static const int32_t SHA[NSH] = {0, 22, 0, 22};
-static const int32_t SHB[NSH] = {42, 64, 42, 64};
+static const int32_t SHA[NSH] = {0, 17, 0, 17};
+static const int32_t SHB[NSH] = {47, 64, 47, 64};
 static const int32_t INTV[9] = {100, 70, 50, 36, 26, 19, 14, 10, 7};
 static const int32_t LAM[9] = {680, 640, 610, 575, 545, 515, 485, 455, 425};
 

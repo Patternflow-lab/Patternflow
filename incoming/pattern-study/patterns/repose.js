@@ -43,8 +43,8 @@ const FMIN = 43; // smallest force a fading contact keeps
 const FDRAW = 150; // smallest force drawn, about four fifths of a disc's weight
 // shelves: surface row, left end, right end, in LEDs
 const SHY = [34, 66, 98, 126];
-const SHA = [0, 22, 0, 22];
-const SHB = [42, 64, 42, 64];
+const SHA = [0, 17, 0, 17];
+const SHB = [47, 64, 47, 64];
 const NSH = 4;
 // steps between two discs of the pour, by Pour in eighths
 const INTV = [100, 70, 50, 36, 26, 19, 14, 10, 7];
