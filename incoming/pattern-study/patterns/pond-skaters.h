@@ -287,31 +287,40 @@ static void stroke(int32_t i) {
     cl = 14 + rndInt(12);
     pow_ += 40;
   }
+  // toward the nearest struggling insect within 64 LEDs; one another holds only draws those
+  // within 30, and they circle it
   int32_t nk = -1;
-  nd = 419430400;
+  int32_t nh = -1;
+  nd = 268435456;
+  int32_t hd = 58982400;
   for (int32_t k = 0; k < NP; k++) {
     if (!ps[k] || who[k] == i) continue;
     const int32_t ex = px[k] - x;
     const int32_t ey = py[k] - y;
     const int32_t d2 = ex * ex + ey * ey;
-    if (d2 < nd) {
+    if (ps[k] == 1 && d2 < nd) {
       nd = d2;
       nk = k;
+    } else if (ps[k] == 2 && d2 < hd) {
+      hd = d2;
+      nh = k;
     }
   }
   if (nk >= 0) {
     const int32_t len = imax(1, isqrt(nd));
-    const int32_t ux = ((px[nk] - x) * 256) / len;
-    const int32_t uy = ((py[nk] - y) * 256) / len;
-    if (ps[nk] == 2 && len < 3072) {
-      dx -= ux >> 1;
-      dy -= uy >> 1;
-      dx += uy >> 1;
-      dy -= ux >> 1;
+    dx += (((px[nk] - x) * 256) / len) * 3;
+    dy += (((py[nk] - y) * 256) / len) * 3;
+    cl = 18 + rndInt(14);
+  } else if (nh >= 0) {
+    const int32_t len = imax(1, isqrt(hd));
+    const int32_t ux = ((px[nh] - x) * 256) / len;
+    const int32_t uy = ((py[nh] - y) * 256) / len;
+    if (len < 3072) {
+      dx += (uy - ux) >> 1;
+      dy -= (ux + uy) >> 1;
     } else {
-      dx += ux * 3;
-      dy += uy * 3;
-      cl = 18 + rndInt(14);
+      dx += ux;
+      dy += uy;
     }
   }
   const int32_t len = imax(1, isqrt(dx * dx + dy * dy));

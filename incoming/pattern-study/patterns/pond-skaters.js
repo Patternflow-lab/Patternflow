@@ -374,32 +374,40 @@ function stroke(st, i) {
     cool = 14 + rndInt(st, 12);
     pow += 40;
   }
-  // and toward the nearest struggling insect within 80 LEDs, circling one another holds
+  // toward the nearest struggling insect within 64 LEDs; one another holds only draws those
+  // within 30, and they circle it
   let nk = -1;
-  nd = 419430400;
+  let nh = -1;
+  nd = 268435456;
+  let hd = 58982400;
   for (let k = 0; k < NP; k++) {
     if (!st.ps[k] || st.who[k] === i) continue;
     const ex = st.px[k] - x;
     const ey = st.py[k] - y;
     const d2 = ex * ex + ey * ey;
-    if (d2 < nd) {
+    if (st.ps[k] === 1 && d2 < nd) {
       nd = d2;
       nk = k;
+    } else if (st.ps[k] === 2 && d2 < hd) {
+      hd = d2;
+      nh = k;
     }
   }
   if (nk >= 0) {
     const len = Math.max(1, isqrt(nd));
-    const ux = (((st.px[nk] - x) * 256) / len) | 0;
-    const uy = (((st.py[nk] - y) * 256) / len) | 0;
-    if (st.ps[nk] === 2 && len < 3072) {
-      dx -= ux >> 1;
-      dy -= uy >> 1;
-      dx += uy >> 1;
-      dy -= ux >> 1;
+    dx += ((((st.px[nk] - x) * 256) / len) | 0) * 3;
+    dy += ((((st.py[nk] - y) * 256) / len) | 0) * 3;
+    cool = 18 + rndInt(st, 14);
+  } else if (nh >= 0) {
+    const len = Math.max(1, isqrt(hd));
+    const ux = (((st.px[nh] - x) * 256) / len) | 0;
+    const uy = (((st.py[nh] - y) * 256) / len) | 0;
+    if (len < 3072) {
+      dx += (uy - ux) >> 1;
+      dy -= (ux + uy) >> 1;
     } else {
-      dx += ux * 3;
-      dy += uy * 3;
-      cool = 18 + rndInt(st, 14);
+      dx += ux;
+      dy += uy;
     }
   }
   const len = Math.max(1, isqrt(dx * dx + dy * dy));
