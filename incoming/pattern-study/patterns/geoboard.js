@@ -316,6 +316,9 @@ function perimeter(st, b) {
   return s;
 }
 
+// a length in grid steps, 16ths
+const glen = (dc, dr) => isqrt((dc * dc + dr * dr) * 256);
+
 function leastColour(st) {
   const used = new Int32Array(NPAL);
   for (let k = 0; k < MAXB; k++) if (st.bands[k].st !== 0) used[st.bands[k].col]++;
@@ -490,6 +493,24 @@ function tryRelease(st, k, i) {
   return true;
 }
 
+// a corner the band runs straight through holds nothing: it goes
+function tidy(b) {
+  let i = 0;
+  while (i < b.n && b.n > 3) {
+    const h = i === 0 ? b.n - 1 : i - 1;
+    const j = i + 1 === b.n ? 0 : i + 1;
+    const z = cross(b.vc[h], b.vr[h], b.vc[i], b.vr[i], b.vc[j], b.vr[j]);
+    const dot = (b.vc[i] - b.vc[h]) * (b.vc[j] - b.vc[i]) + (b.vr[i] - b.vr[h]) * (b.vr[j] - b.vr[i]);
+    if (z === 0 && dot > 0) {
+      for (let a = i; a < b.n - 1; a++) {
+        b.vc[a] = b.vc[a + 1];
+        b.vr[a] = b.vr[a + 1];
+      }
+      b.n--;
+    } else i++;
+  }
+}
+
 function finishRelease(st, b) {
   const i = b.i;
   const m = b.chn;
@@ -515,6 +536,7 @@ function finishRelease(st, b) {
     b.vr[a] = r[a];
   }
   b.n = n2;
+  tidy(b);
   // the snap's size sets the ring
   const dx = b.fx - b.tx;
   const dy = b.fy - b.ty;
@@ -694,6 +716,11 @@ function act(st) {
   }
   // a band: of two drawn at random, the one farther from the size the finger wants
   const want = (spanFrac(st) * ((st.cols - 1) * st.sp) * ((st.rows - 1) * st.sp)) >> 12;
+  // and how long it may grow, in LEDs: about five sides of a square that size,
+  // a little more when the finger pinches, so no band reaches across the board on thin arms
+  const pmax = (isqrt(want) * (20 + ((pinchOf(st) * 10) >> 12))) >> 2;
+  // and how many corners: a geoboard band reads best with few, more when it pinches
+  const ncap = 6 + ((pinchOf(st) * 3) >> 12);
   let rest = 0;
   for (let k = 0; k < MAXB; k++) if (st.bands[k].st === 1) rest++;
   let pick = -1;
@@ -704,7 +731,9 @@ function act(st) {
       if (st.bands[kk].st !== 1) continue;
       if (q-- > 0) continue;
       const a = areaLed(st, st.bands[kk]) + 1;
-      const f = a > want ? ((a * 16) / (want + 1)) | 0 : ((want * 16) / a) | 0;
+      let f = a > want ? ((a * 16) / (want + 1)) | 0 : ((want * 16) / a) | 0;
+      const pk = perimeter(st, st.bands[kk]) >> 4;
+      if (pk > pmax && ((pk * 32) / pmax | 0) > f) f = (pk * 32) / pmax | 0;
       if (f > far) {
         far = f;
         pick = kk;
@@ -718,10 +747,13 @@ function act(st) {
   }
   const b = st.bands[pick];
   const a = areaLed(st, b);
+  const p = perimeter(st, b) >> 4;
   let mode; // 0 hook, 1 release, 2 pluck
   const r = rndInt(st, 100);
   if (b.n <= 3) mode = r < 90 ? 0 : 2;
   else if (b.n >= VMAX) mode = r < 90 ? 1 : 2;
+  else if (p > pmax) mode = r < 88 ? 1 : 2;
+  else if (b.n >= ncap) mode = r < 85 ? 1 : 2;
   else if (a * 10 < want * 7) mode = r < 85 ? 0 : r < 92 ? 1 : 2;
   else if (a * 100 > want * 145) mode = r < 85 ? 1 : r < 92 ? 0 : 2;
   else mode = r < 52 ? 0 : r < 88 ? 1 : 2;
@@ -731,7 +763,31 @@ function act(st) {
     // the corner farthest out when it is too big, any corner otherwise
     const n = b.n;
     let start = rndInt(st, n);
-    if (a * 100 > want * 145) {
+    if (p > pmax) {
+      // too long: the sharpest spike, the corner whose going shortens it most
+      let fd = -1;
+      for (let i = 0; i < n; i++) {
+        const h = i === 0 ? n - 1 : i - 1;
+        const j = i + 1 === n ? 0 : i + 1;
+        const d = glen(b.vc[i] - b.vc[h], b.vr[i] - b.vr[h]) + glen(b.vc[j] - b.vc[i], b.vr[j] - b.vr[i]) - glen(b.vc[j] - b.vc[h], b.vr[j] - b.vr[h]);
+        if (d > fd) {
+          fd = d;
+          start = i;
+        }
+      }
+    } else if (b.n >= ncap) {
+      // too many corners: the one whose going catches the fewest pegs
+      let fm = 1 << 30;
+      const s0 = start;
+      for (let q = 0; q < n; q++) {
+        const i = (s0 + q) % n;
+        const m = chainFor(st, b, i, b.chc, b.chr);
+        if (m < fm) {
+          fm = m;
+          start = i;
+        }
+      }
+    } else if (a * 100 > want * 145) {
       let cx = 0;
       let cy = 0;
       for (let i = 0; i < n; i++) {

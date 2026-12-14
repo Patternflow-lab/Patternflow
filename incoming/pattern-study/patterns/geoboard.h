@@ -246,6 +246,7 @@ static inline void ring(Band& b, int32_t a) {
 }
 
 static inline int32_t areaLed(const Band& b) { return (iabs(area2(b)) * sp * sp) >> 1; }
+static inline int32_t glen(int32_t dc, int32_t dr) { return isqrt((dc * dc + dr * dr) * 256); }
 static int32_t perimeter(const Band& b) {
   int32_t s = 0;
   for (int32_t i = 0; i < b.n; i++) {
@@ -418,6 +419,25 @@ static bool tryRelease(int32_t k, int32_t i) {
   return true;
 }
 
+// a corner the band runs straight through holds nothing: it goes
+static void tidy(Band& b) {
+  int32_t i = 0;
+  while (i < b.n && b.n > 3) {
+    const int32_t h = i == 0 ? b.n - 1 : i - 1;
+    const int32_t j = i + 1 == b.n ? 0 : i + 1;
+    const int32_t z = cross(b.vc[h], b.vr[h], b.vc[i], b.vr[i], b.vc[j], b.vr[j]);
+    const int32_t dot = (b.vc[i] - b.vc[h]) * (b.vc[j] - b.vc[i]) + (b.vr[i] - b.vr[h]) * (b.vr[j] - b.vr[i]);
+    if (z == 0 && dot > 0) {
+      for (int32_t a = i; a < b.n - 1; a++) {
+        b.vc[a] = b.vc[a + 1];
+        b.vr[a] = b.vr[a + 1];
+      }
+      b.n--;
+    } else
+      i++;
+  }
+}
+
 static void finishRelease(Band& b) {
   const int32_t i = b.i;
   const int32_t m = b.chn;
@@ -441,6 +461,7 @@ static void finishRelease(Band& b) {
     b.vr[a] = TR[a];
   }
   b.n = n2;
+  tidy(b);
   const int32_t dx = b.fx - b.tx;
   const int32_t dy = b.fy - b.ty;
   int32_t a = (isqrt(dx * dx + dy * dy) * 16) / 3;
@@ -600,6 +621,11 @@ static void act() {
     return;
   }
   const int32_t want = (spanFrac() * ((cols - 1) * sp) * ((rows - 1) * sp)) >> 12;
+  // and how long it may grow, in LEDs: about five sides of a square that size,
+  // a little more when the finger pinches, so no band reaches across the board on thin arms
+  const int32_t pmax = (isqrt(want) * (20 + ((pinchOf() * 10) >> 12))) >> 2;
+  // and how many corners: a geoboard band reads best with few, more when it pinches
+  const int32_t ncap = 6 + ((pinchOf() * 3) >> 12);
   int32_t rest = 0;
   for (int32_t k = 0; k < MAXB; k++)
     if (bands[k].st == 1) rest++;
@@ -610,7 +636,9 @@ static void act() {
       if (bands[kk].st != 1) continue;
       if (q-- > 0) continue;
       const int32_t a = areaLed(bands[kk]) + 1;
-      const int32_t f = a > want ? (a * 16) / (want + 1) : (want * 16) / a;
+      int32_t f = a > want ? (a * 16) / (want + 1) : (want * 16) / a;
+      const int32_t pk = perimeter(bands[kk]) >> 4;
+      if (pk > pmax && (pk * 32) / pmax > f) f = (pk * 32) / pmax;
       if (f > far) {
         far = f;
         pick = kk;
@@ -624,10 +652,13 @@ static void act() {
   }
   Band& b = bands[pick];
   const int32_t a = areaLed(b);
+  const int32_t p = perimeter(b) >> 4;
   int32_t mode;
   const int32_t r = rndInt(100);
   if (b.n <= 3) mode = r < 90 ? 0 : 2;
   else if (b.n >= VMAX) mode = r < 90 ? 1 : 2;
+  else if (p > pmax) mode = r < 88 ? 1 : 2;
+  else if (b.n >= ncap) mode = r < 85 ? 1 : 2;
   else if (a * 10 < want * 7) mode = r < 85 ? 0 : r < 92 ? 1 : 2;
   else if (a * 100 > want * 145) mode = r < 85 ? 1 : r < 92 ? 0 : 2;
   else mode = r < 52 ? 0 : r < 88 ? 1 : 2;
@@ -636,7 +667,29 @@ static void act() {
   else if (mode == 1) {
     const int32_t n = b.n;
     int32_t start = rndInt(n);
-    if (a * 100 > want * 145) {
+    if (p > pmax) {
+      int32_t fd = -1;
+      for (int32_t i = 0; i < n; i++) {
+        const int32_t h = i == 0 ? n - 1 : i - 1;
+        const int32_t j = i + 1 == n ? 0 : i + 1;
+        const int32_t d = glen(b.vc[i] - b.vc[h], b.vr[i] - b.vr[h]) + glen(b.vc[j] - b.vc[i], b.vr[j] - b.vr[i]) - glen(b.vc[j] - b.vc[h], b.vr[j] - b.vr[h]);
+        if (d > fd) {
+          fd = d;
+          start = i;
+        }
+      }
+    } else if (b.n >= ncap) {
+      int32_t fm = 1 << 30;
+      const int32_t s0 = start;
+      for (int32_t q = 0; q < n; q++) {
+        const int32_t i = (s0 + q) % n;
+        const int32_t m = chainFor(b, i);
+        if (m < fm) {
+          fm = m;
+          start = i;
+        }
+      }
+    } else if (a * 100 > want * 145) {
       int32_t cx = 0, cy = 0;
       for (int32_t i = 0; i < n; i++) {
         cx += b.vc[i];
