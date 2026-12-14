@@ -8,12 +8,12 @@
 // writes: one namespace with NAME, KNOB_LABELS, setup(), update() and draw().
 //
 // Cost. Everything is integers, so this copy and the JavaScript draw the same
-// LEDs. A step, 30 a second, moves 400 knots of silk by Verlet, finds each
+// LEDs. A step, 30 a second, moves 360 knots of silk by Verlet, finds each
 // one's normal with one division and takes away its speed across the cloth,
-// then three times over shortens the 840 links that are too long, with a
+// then twice over shortens the 720 links that are too long, with a
 // multiplication where a division would be. A frame carries each knot on by
 // its speed, lights it by three lamps from two tables, and lays each of the
-// 400 mesh cells down as points no more than two LEDs apart, each a two by two
+// 360 mesh cells down as points no more than three LEDs apart, each a two by two
 // splat into a light buffer of half the panel's size. Each LED row then blends
 // two rows of that buffer, and each LED two of its cells, and goes through a
 // tone table with one division. An LED with no silk on it only shows the
@@ -44,7 +44,7 @@ constexpr int32_t H = FRAME_H;
 constexpr int32_t TW = 32;       // the light is gathered at half size
 constexpr int32_t TH = 64;
 constexpr int32_t TICK = 33333;  // microseconds a step, 30 a second
-constexpr int32_t NA = 40;       // spokes
+constexpr int32_t NA = 36;       // spokes
 constexpr int32_t NR = 11;       // rings, the neck ring first
 constexpr int32_t N = NA * NR;
 constexpr int32_t ONE = 1024;    // an LED
@@ -54,7 +54,7 @@ constexpr int32_t RH = 2;        // the ring where the hand holds the wand
 constexpr int32_t FY = 121;      // the floor's first row
 constexpr int32_t YMAX = FY * ONE - 512;  // lowest a knot goes
 constexpr int32_t NECKY = 52 * ONE;  // her neck, as she stands, and she rises and sinks 7 LEDs either side of it
-constexpr int32_t ITER = 3;      // passes over the links a step
+constexpr int32_t ITER = 2;      // passes over the links a step
 constexpr int32_t PRE = 150;     // steps before the first frame
 constexpr int32_t AMB = 260;     // light the silk scatters whatever way it faces, of 4096
 constexpr int32_t LIM = 200 * ONE;  // nothing goes further than this from the panel
@@ -78,11 +78,14 @@ static int16_t FL[NT], FD4[NT];
 static int16_t TK[4096];  // the tone over the light at the top of each step of it, 2^22nds
 static int32_t INV[80];
 static int32_t FR[81];
-static uint8_t LIT[TH];
-static int32_t LX0[TH], LX1[TH];  // the half-size columns each row was touched in
+// the half-size columns each row was touched in; a row nothing touched runs from TW back to -1
+static int32_t LX0[TH], LX1[TH];
 static int32_t SPAN[2];
 static int32_t TB[6];  // the cloth behind her at the row's two ends, as the panel shows it
-static int32_t RB[TW * 3], RM[TW * 3];  // a blended row of the half-size light, and the row the floor mirrors
+// a blended row of the half-size light, and the row the floor mirrors, each with a dark cell either end
+static int32_t RBP[(TW + 2) * 3], RMP[(TW + 2) * 3];
+static int32_t* const RB = RBP + 3;
+static int32_t* const RM = RMP + 3;
 static int32_t HEAD[11 * 9 * 3];
 static int32_t LP[9], LCOL[9];
 static int32_t DV[3];
@@ -583,7 +586,7 @@ static inline int32_t oct(int32_t dx, int32_t dy) {
   return ax > ay ? ax + (ay >> 1) : ay + (ax >> 1);
 }
 
-// each cell as points no more than two LEDs apart, each a two by two splat into the half-size light
+// each cell as points no more than three LEDs apart, each a two by two splat into the half-size light
 static void layCells() {
   for (int32_t r = 0; r + 1 < NR; r++) {
     const int32_t qa = QA[r];
@@ -604,8 +607,8 @@ static void layCells() {
       if (maxx < -ONE || minx >= TW * ONE || maxy < -ONE || miny >= TH * ONE) continue;
       const int32_t lu = imax(oct(x10 - x00, y10 - y00), oct(x11 - x01, y11 - y01));
       const int32_t lv = imax(oct(x01 - x00, y01 - y00), oct(x11 - x10, y11 - y10));
-      const int32_t nu = clampi((lu + 1023) >> 10, 1, 8);
-      const int32_t nv = clampi((lv + 1023) >> 10, 1, 8);
+      const int32_t nu = clampi(((lu + 1535) * 683) >> 20, 1, 8);
+      const int32_t nv = clampi(((lv + 1535) * 683) >> 20, 1, 8);
       const int32_t inv = INV[nu * nv];
       const int32_t er = ((((CR[i00 * 3] + CR[i10 * 3] + CR[i01 * 3] + CR[i11 * 3]) * qa) >> 7) * inv) >> 12;
       const int32_t eg = ((((CR[i00 * 3 + 1] + CR[i10 * 3 + 1] + CR[i01 * 3 + 1] + CR[i11 * 3 + 1]) * qa) >> 7) * inv) >> 12;
@@ -618,14 +621,8 @@ static void layCells() {
       const int32_t ix0 = clampi(minx >> 10, 0, TW - 1);
       const int32_t ix1 = clampi((maxx >> 10) + 1, 0, TW - 1);
       for (int32_t y = iy0; y <= iy1; y++) {
-        if (LIT[y] == 0) {
-          LIT[y] = 1;
-          LX0[y] = ix0;
-          LX1[y] = ix1;
-        } else {
-          if (ix0 < LX0[y]) LX0[y] = ix0;
-          if (ix1 > LX1[y]) LX1[y] = ix1;
-        }
+        if (ix0 < LX0[y]) LX0[y] = ix0;
+        if (ix1 > LX1[y]) LX1[y] = ix1;
       }
       for (int32_t j = 0; j < nv; j++) {
         const int32_t fv = FR[nv * 9 + j];
@@ -708,21 +705,28 @@ static inline void tone3(int32_t r, int32_t g, int32_t b, int32_t* out) {
   out[2] = (b * k) >> 22;
 }
 
-// the half-size rows round LED row y, blended a quarter and three quarters, into out over the columns
-// either was touched in; SPAN holds those LED columns, and false says both rows are dark
+// the half-size rows round LED row y, blended a quarter and three quarters, into out; SPAN holds
+// the LED columns either was touched in, and false says both rows are dark
 static bool blendRow(int32_t y, int32_t* out) {
   const int32_t ya = (y & 1) == 1 ? y >> 1 : (y >> 1) - 1;
   const int32_t wa = (y & 1) == 1 ? 3 : 1;
-  const bool okA = ya >= 0 && LIT[ya] == 1;
-  const bool okB = ya + 1 < TH && LIT[ya + 1] == 1;
+  const bool okA = ya >= 0 && LX1[ya] >= 0;
+  const bool okB = ya + 1 < TH && LX1[ya + 1] >= 0;
   if (!okA && !okB) return false;
   const int32_t c0 = okA ? (okB ? imin(LX0[ya], LX0[ya + 1]) : LX0[ya]) : LX0[ya + 1];
   const int32_t c1 = okA ? (okB ? imax(LX1[ya], LX1[ya + 1]) : LX1[ya]) : LX1[ya + 1];
   const uint32_t* pa = ACC + ya * TW * 3;
   const uint32_t* pb = pa + TW * 3;
-  for (int32_t i = c0 * 3; i < c1 * 3 + 3; i++) out[i] = (okA ? (int32_t)pa[i] * wa : 0) + (okB ? (int32_t)pb[i] * (4 - wa) : 0);
-  if (c0 > 0) out[c0 * 3 - 3] = out[c0 * 3 - 2] = out[c0 * 3 - 1] = 0;
-  if (c1 < TW - 1) out[c1 * 3 + 3] = out[c1 * 3 + 4] = out[c1 * 3 + 5] = 0;
+  const int32_t wb = 4 - wa;
+  if (okA && okB)
+    for (int32_t i = c0 * 3; i < c1 * 3 + 3; i++) out[i] = (int32_t)pa[i] * wa + (int32_t)pb[i] * wb;
+  else if (okA)
+    for (int32_t i = c0 * 3; i < c1 * 3 + 3; i++) out[i] = (int32_t)pa[i] * wa;
+  else
+    for (int32_t i = c0 * 3; i < c1 * 3 + 3; i++) out[i] = (int32_t)pb[i] * wb;
+  // the rest of the row is dark: the floor and her head read past the span
+  memset(out, 0, c0 * 3 * sizeof(int32_t));
+  memset(out + c1 * 3 + 3, 0, (TW - 1 - c1) * 3 * sizeof(int32_t));
   SPAN[0] = c0 * 2 - 1;
   SPAN[1] = c1 * 2 + 2;
   return true;
@@ -821,7 +825,10 @@ void draw() {
     return;
   }
   memset(ACC, 0, TW * TH * 3 * sizeof(uint32_t));
-  memset(LIT, 0, sizeof(LIT));
+  for (int32_t y = 0; y < TH; y++) {
+    LX0[y] = TW;
+    LX1[y] = -1;
+  }
   lamps();
   lightKnots();
   head();
@@ -863,13 +870,44 @@ void draw() {
     x0 = imax(0, x0);
     x1 = imin(W - 1, x1);
     if (!floor && (TB[0] | TB[1] | TB[2] | TB[3] | TB[4] | TB[5]) != 0) {
-      for (int32_t x = 0; x < W; x++) {
-        if (x == x0) x = x1 + 1;
-        if (x >= W) break;
-        const int32_t u = (x * 65) >> 6;  // of 64
-        PFCanvas::setPixel(x, y, (uint8_t)(TB[0] + (((TB[3] - TB[0]) * u) >> 6)), (uint8_t)(TB[1] + (((TB[4] - TB[1]) * u) >> 6)),
-                           (uint8_t)(TB[2] + (((TB[5] - TB[2]) * u) >> 6)));
+      // (x * 65) >> 6 is x itself below 64, so the blend is carried along the row by sums
+      const int32_t er = TB[3] - TB[0], eg = TB[4] - TB[1], eb = TB[5] - TB[2];
+      int32_t ar = 0, ag = 0, ab = 0;
+      for (int32_t x = 0; x < W; x++, ar += er, ag += eg, ab += eb) {
+        if (x == x0) {
+          x = x1;
+          ar = er * x;
+          ag = eg * x;
+          ab = eb * x;
+          continue;
+        }
+        PFCanvas::setPixel(x, y, (uint8_t)(TB[0] + (ar >> 6)), (uint8_t)(TB[1] + (ag >> 6)), (uint8_t)(TB[2] + (ab >> 6)));
       }
+    }
+    if (!floor && !inHead) {
+      // a row of silk alone: the cloth behind her carried along the row by sums, and the two
+      // half-size cells either side of each LED, three to one, the dark cells at the ends reading 0
+      int32_t ar = dbr * x0, ag = dbg * x0, ab = dbb * x0;
+      for (int32_t x = x0; x <= x1; x++, ar += dbr, ag += dbg, ab += dbb) {
+        const int32_t* q = RB + ((x - 1) >> 1) * 3;
+        int32_t r = blr + (ar >> 6);
+        int32_t g = blg + (ag >> 6);
+        int32_t b = blb + (ab >> 6);
+        if ((x & 1) == 1) {
+          r += q[0] * 3 + q[3];
+          g += q[1] * 3 + q[4];
+          b += q[2] * 3 + q[5];
+        } else {
+          r += q[0] + q[3] * 3;
+          g += q[1] + q[4] * 3;
+          b += q[2] + q[5] * 3;
+        }
+        const int32_t m = r > g ? (r > b ? r : b) : g > b ? g : b;
+        if (m < 1024) continue;
+        const int32_t k = m < 4193280 ? TK[m >> 10] : (255 << 22) / m;
+        PFCanvas::setPixel(x, y, (uint8_t)((r * k) >> 22), (uint8_t)((g * k) >> 22), (uint8_t)((b * k) >> 22));
+      }
+      continue;
     }
     for (int32_t x = x0; x <= x1; x++) {
       // sixteen times the light, from the half-size cells a quarter and three quarters either side

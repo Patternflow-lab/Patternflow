@@ -17,14 +17,14 @@
 // Knob 4: Lamps. Where the three lamps stand: at -1 under a glass floor, lighting the silk from below so its lowest folds burn; at the opening low at the sides of the stage; at 1 high in the flies, so the tops of the folds catch the light and the hem goes dark.
 //
 // What the picture is. A dark stage seen from the stalls, with a glossy floor along the bottom that mirrors what is above it. A dancer stands in the middle, hidden in a circle of silk 144 LEDs across that hangs from her neck, with a wand sewn into it along each side. She swings the wands and the silk follows them through the air, so the picture is the silk alone: sheets that lift, fold over and fall. As she dances she turns to either side, crosses the stage and rises onto her toes or sinks. It is lit by three lamps, one in front of her and one at either side, each with a gel that changes slowly and each brought up and down on its own cue; silk seen edge on, or lying in several layers, glows brightest. The side lamps also wash the black cloth behind her in their two colours, a band that drifts up and down. Every minute or so she lets the wands down for a few seconds and the silk falls round her before she lifts it again, sometimes turning the other way.
-// The model. Everything is integers, positions in 1024ths of an LED, and the silk moves 30 steps a second; a frame between two steps carries it on by its own speed. The silk is a polar mesh, 40 spokes by 11 rings, held at the neck ring and pulled toward the wand along two opposite spokes. Each step moves every free knot by Verlet with air drag and gravity, takes away part of its speed across the cloth (the air the silk pushes on), then three times over shortens every link that is longer than its length and never pushes a slack one apart, so the silk can bunch into folds. A frame lights each knot by the three lamps through its normal and lays each mesh cell down, at half the panel's resolution, as points no more than two LEDs apart, each carrying the light of a piece of silk of the cell's size, so the light a cell sends out stays the same however it turns; the panel reads that half-size picture back through a linear blend.
+// The model. Everything is integers, positions in 1024ths of an LED, and the silk moves 30 steps a second; a frame between two steps carries it on by its own speed. The silk is a polar mesh, 36 spokes by 11 rings, held at the neck ring and pulled toward the wand along two opposite spokes. Each step moves every free knot by Verlet with air drag and gravity, takes away part of its speed across the cloth (the air the silk pushes on), then twice over shortens every link that is longer than its length and never pushes a slack one apart, so the silk can bunch into folds. A frame lights each knot by the three lamps through its normal and lays each mesh cell down, at half the panel's resolution, as points no more than three LEDs apart, each carrying the light of a piece of silk of the cell's size, so the light a cell sends out stays the same however it turns; the panel reads that half-size picture back through a linear blend.
 
 const W = 64;
 const H = 128;
 const TW = 32; // the light is gathered at half size
 const TH = 64;
 const TICK = 33333; // microseconds a step, 30 a second
-const NA = 40; // spokes
+const NA = 36; // spokes
 const NR = 11; // rings, the neck ring first
 const N = NA * NR;
 const ONE = 1024; // an LED
@@ -34,7 +34,7 @@ const RH = 2; // the ring where the hand holds the wand
 const FY = 121; // the floor's first row
 const YMAX = FY * ONE - 512; // lowest a knot goes
 const NECKY = 52 * ONE; // her neck, as she stands, and she rises and sinks 7 LEDs either side of it
-const ITER = 3; // passes over the links a step
+const ITER = 2; // passes over the links a step
 const PRE = 150; // steps before the first frame
 const AMB = 260; // light the silk scatters whatever way it faces, of 4096
 const LIM = 200 * ONE; // nothing goes further than this from the panel
@@ -688,7 +688,7 @@ const oct = (dx, dy) => {
   return ax > ay ? ax + (ay >> 1) : ay + (ax >> 1);
 };
 
-// each cell as points no more than two LEDs apart, each a two by two splat into the half-size light
+// each cell as points no more than three LEDs apart, each a two by two splat into the half-size light
 function layCells() {
   for (let r = 0; r + 1 < NR; r++) {
     const qa = QA[r];
@@ -713,8 +713,8 @@ function layCells() {
       if (maxx < -ONE || minx >= TW * ONE || maxy < -ONE || miny >= TH * ONE) continue;
       const lu = Math.max(oct(x10 - x00, y10 - y00), oct(x11 - x01, y11 - y01));
       const lv = Math.max(oct(x01 - x00, y01 - y00), oct(x11 - x10, y11 - y10));
-      const nu = clamp((lu + 1023) >> 10, 1, 8);
-      const nv = clamp((lv + 1023) >> 10, 1, 8);
+      const nu = clamp(((lu + 1535) * 683) >> 20, 1, 8);
+      const nv = clamp(((lv + 1535) * 683) >> 20, 1, 8);
       const inv = INV[nu * nv];
       const er = (((((CR[i00 * 3] + CR[i10 * 3] + CR[i01 * 3] + CR[i11 * 3]) * qa) >> 7) * inv) >> 12) | 0;
       const eg = (((((CR[i00 * 3 + 1] + CR[i10 * 3 + 1] + CR[i01 * 3 + 1] + CR[i11 * 3 + 1]) * qa) >> 7) * inv) >> 12) | 0;
@@ -812,8 +812,8 @@ function layCells() {
   }
 }
 
-// the half-size rows round LED row y, blended a quarter and three quarters, into out over the columns
-// either was touched in; SPAN holds those LED columns, and false says both rows are dark
+// the half-size rows round LED row y, blended a quarter and three quarters, into out; SPAN holds
+// the LED columns either was touched in, and false says both rows are dark
 const SPAN = new Int32Array(2);
 const TB = new Int32Array(6); // the cloth behind her at the row's two ends, as the panel shows it
 
@@ -840,8 +840,9 @@ function blendRow(y, out) {
   const pa = ya * TW * 3;
   const pb = pa + TW * 3;
   for (let i = c0 * 3; i < c1 * 3 + 3; i++) out[i] = (okA ? ACC[pa + i] * wa : 0) + (okB ? ACC[pb + i] * (4 - wa) : 0);
-  if (c0 > 0) out[c0 * 3 - 3] = out[c0 * 3 - 2] = out[c0 * 3 - 1] = 0;
-  if (c1 < TW - 1) out[c1 * 3 + 3] = out[c1 * 3 + 4] = out[c1 * 3 + 5] = 0;
+  // the rest of the row is dark: the floor and her head read past the span
+  out.fill(0, 0, c0 * 3);
+  out.fill(0, c1 * 3 + 3, TW * 3);
   SPAN[0] = c0 * 2 - 1;
   SPAN[1] = c1 * 2 + 2;
   return true;
