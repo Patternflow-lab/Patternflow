@@ -50,7 +50,7 @@ constexpr int32_t CY8 = 16256;
 constexpr int32_t TICK = 16667;  // microseconds a step, 60 steps a second
 constexpr int32_t PRE = 600;     // steps run before the first frame, 10 s
 constexpr int NS = 24;           // stars
-constexpr int NC = 6;            // clouds at once, at most
+constexpr int NC = 10;           // clouds at once, at most
 constexpr int NG = 128;          // grains in a cloud
 constexpr int32_t Q20 = 1048576;  // E and M in 2^20 of a turn
 constexpr int32_t M20 = Q20 - 1;
@@ -444,9 +444,9 @@ static void spawnCloud(uint32_t lead) {
   cd[k] = meanStep(a8);
   for (int j = 0; j < NG; j++) {
     const int g = k * NG + j;
-    const int32_t gg = a8 + fdiv(gauss() * a8, 163840);
+    const int32_t gg = a8 + fdiv(gauss() * a8, 102400);
     ga[g] = gg;
-    gM[g] = M0 + (uint32_t)(gauss() * 5243);
+    gM[g] = M0 + (uint32_t)(gauss() * 15729);
     gdM[g] = meanStep(gg);
     const int32_t M = (int32_t)(gM[g] >> 12);
     gE[g] = kepler(M, e, guess(M, e), 8);
@@ -454,10 +454,10 @@ static void spawnCloud(uint32_t lead) {
   }
 }
 
-// steps between clouds: 40 s at the opening, 6 s at Infall 1
+// steps between clouds: 40 s at the opening, 2 s at Infall 1
 static inline int32_t cloudWait() {
   const int32_t u = 4096 - k4V;
-  return 360 + (2280 * ((u * u) >> 12)) / 4096;
+  return 120 + (2520 * ((u * u) >> 12)) / 4096;
 }
 
 static void step() {
@@ -551,14 +551,14 @@ static void step() {
       const int32_t D0 = 16384 - ((e * cos20(E0)) >> 14);
       const int32_t E = kepler((int32_t)(gM[g] >> 12), e, (E0 + ((int32_t)(dM >> 12) * 16384) / D0) & M20, 3);
       gE[g] = E;
-      place(E, gg, e, s, 4096, 132);
+      place(E, gg, e, s, 4096, 150);
       gx[g] = PO[0];
       gy[g] = PO[1];
       gc[g] = PO[2];
       // squeezed near the hole the gas shines up to three times brighter
       const int32_t D = 16384 - ((e * cos20(E)) >> 14);
       const int32_t hq = imin(49152, 268435456 / D);
-      gl[g] = (((56 * fade) >> 12) * hq) >> 14;
+      gl[g] = (((1000 * fade) >> 12) * hq) >> 14;
     }
   }
   if (k4V > 0 && --cwait <= 0) {

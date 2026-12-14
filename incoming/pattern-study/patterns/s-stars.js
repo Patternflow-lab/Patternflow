@@ -14,7 +14,7 @@
 // Knob 1: Plunge. How long the orbits are. At -1 every star runs a near circle and the picture is a round nest of arcs. At the opening the eccentricities are spread as a relaxed cluster's are, most of them long and a few round. At 1 every orbit is a needle that falls almost straight through the hole and out again.
 // Knob 2: Trail. How long a star's light stays where it was, a half-life of 0.1 s at 0, 0.9 s at the opening and 8 s at 4. At 0 the stars are bare points of light; at the opening each draws a comet's streak; at 4 the streaks run round whole orbits and lay down the turning rosettes.
 // Knob 3: Disk. How the orbits lie. At 0 they are tilted every way, as the S-stars are, so the trails cross in a round tangle; at 1 they all lie near one plane seen almost edge on, turning the same way, a tall stack of narrow ellipses down the panel.
-// Knob 4: Infall. How often a cloud of gas falls in from outside: never at 0, about once in forty seconds at the opening and every six seconds at 1.
+// Knob 4: Infall. How often a cloud of gas falls in from outside: never at 0, about once in forty seconds at the opening and every two seconds at 1, when up to ten clouds are falling or unwinding at once.
 //
 // What the picture is. The black hole sits at the middle of the panel and is never drawn. Twenty-four stars circle it, each on its own Kepler ellipse with the hole at one focus, its semi-major axis between 12 and 46 LEDs and its period between 5.6 s and 40 s, so no two of them keep step. Each orbit is tilted at random in three dimensions and seen in projection. A star moves slowly near the far end of its orbit and fast through the near end, as Kepler's second law says: the tightest of them pass 1.6 LEDs from the hole at a few LEDs a step and swing back out in a blink. Every star leaves its light on the panel where it passes, a fixed amount for each LED of path, and that light fades with the half-life Trail sets, so a slow star draws a short bright streak and a fast one a long one of the same brightness. The colour is the star's light as it reaches us: shifted blue when the star comes toward us and red when it runs away, by its speed along the line of sight, and further to the red when it is deep in the well near the hole. The orbits turn slowly forward in their planes every pass, faster the closer they come, as S2's orbit turns in Einstein's gravity, so over many passes the trails lay down rosettes. Now and then a cloud of gas falls in from beyond the panel on a long orbit: a soft knot of 128 grains that stretches as it falls, is drawn round the hole into a thread, blue at its head and red at its tail as it swings past, and runs back out along its orbit and fades. Every so often the hole flares for four seconds, and a small hot spot circles just outside it.
 // The model. Kepler's equation M = E - e sin E is solved for E with Newton's method in integers, from the last step's E, with a 4096-step sine table read between entries. The position in the orbit's plane is a (cos E - e), a sqrt(1 - e^2) sin E, turned by the argument of the closest pass and then into the sky by the orbit's tilt and node. The speed along the line of sight is the derivative of the depth over (1 - e cos E), times the mean speed, which goes as the inverse square root of a. A step the star moves through is cut into pieces no longer than about 0.6 LEDs along the ellipse, each laid down as a box two LEDs wide. The light of every piece goes into a plane that loses a share of itself each step, and a second plane carries light times colour, so each LED can show the colour of the light it holds.
@@ -27,7 +27,7 @@ const CY8 = 16256;
 const TICK = 16667; // microseconds a step, 60 steps a second
 const PRE = 600; // steps run before the first frame, 10 s
 const NS = 24; // stars
-const NC = 6; // clouds at once, at most
+const NC = 10; // clouds at once, at most
 const NG = 128; // grains in a cloud
 const Q20 = 1048576; // E and M in 2^20 of a turn
 const M20 = Q20 - 1;
@@ -390,9 +390,9 @@ function spawnCloud(st, lead) {
   st.cd[k] = meanStep(a8);
   for (let j = 0; j < NG; j++) {
     const g = k * NG + j;
-    const ga = a8 + Math.floor((gauss(st) * a8) / 163840);
+    const ga = a8 + Math.floor((gauss(st) * a8) / 102400);
     st.ga[g] = ga;
-    st.gM[g] = (M0 + gauss(st) * 5243) >>> 0;
+    st.gM[g] = (M0 + gauss(st) * 15729) >>> 0;
     st.gdM[g] = meanStep(ga);
     const M = st.gM[g] >>> 12;
     st.gE[g] = kepler(M, e, guess(M, e), 8);
@@ -400,10 +400,10 @@ function spawnCloud(st, lead) {
   }
 }
 
-// steps between clouds: 40 s at the opening, 6 s at Infall 1
+// steps between clouds: 40 s at the opening, 2 s at Infall 1
 function cloudWait(st) {
   const u = 4096 - st.k4;
-  return 360 + Math.floor((2280 * ((u * u) >> 12)) / 4096);
+  return 120 + Math.floor((2520 * ((u * u) >> 12)) / 4096);
 }
 
 function step(st) {
@@ -496,14 +496,14 @@ function step(st) {
       const D0 = 16384 - ((e * cos20(E0)) >> 14);
       const E = kepler(st.gM[g] >>> 12, e, (E0 + Math.floor(((dM >>> 12) * 16384) / D0)) & M20, 3);
       st.gE[g] = E;
-      place(E, ga, e, s, 4096, 132);
+      place(E, ga, e, s, 4096, 150);
       st.gx[g] = PO[0];
       st.gy[g] = PO[1];
       st.gc[g] = PO[2];
       // squeezed near the hole the gas shines up to three times brighter
       const D = 16384 - ((e * cos20(E)) >> 14);
       const hq = Math.min(49152, Math.floor(268435456 / D));
-      st.gl[g] = (((56 * fade) >> 12) * hq) >> 14;
+      st.gl[g] = (((1000 * fade) >> 12) * hq) >> 14;
     }
   }
   if (st.k4 > 0 && --st.cwait <= 0) {
