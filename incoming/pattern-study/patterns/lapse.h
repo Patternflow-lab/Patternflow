@@ -72,11 +72,11 @@ static const int32_t TTURN[3] = {76, 70, 66};
 
 static const int32_t SNOWC[3] = {222, 230, 242};
 static const int32_t ICE[3] = {168, 206, 236};
-static const int32_t ROCK[3] = {118, 112, 108};
-static const int32_t SCREE[3] = {146, 138, 126};
-static const int32_t CONS[3] = {36, 84, 58};
-static const int32_t CONW[3] = {30, 68, 54};
-static const int32_t KRUM[3] = {46, 90, 60};
+static const int32_t ROCK[3] = {134, 126, 118};
+static const int32_t SCREE[3] = {164, 154, 136};
+static const int32_t CONS[3] = {24, 76, 50};
+static const int32_t CONW[3] = {20, 62, 46};
+static const int32_t KRUM[3] = {34, 86, 52};
 static const int32_t LAR[12] = {112, 94, 82, 166, 200, 128, 112, 160, 90, 106, 146, 82};
 static const int32_t MEA[12] = {144, 128, 102, 136, 176, 104, 108, 152, 84, 124, 146, 86};
 static const int32_t DECS[4][12] = {
@@ -96,7 +96,7 @@ static const int32_t MAUT[2][6] = {
     {188, 160, 86, 168, 124, 76},
     {204, 96, 66, 164, 62, 60},
 };
-static const int32_t LITTER[3] = {132, 96, 70};
+static const int32_t LITTER[3] = {168, 116, 68};
 static const int32_t DRYD[3] = {122, 120, 62};
 static const int32_t DRYM[3] = {180, 162, 96};
 static const int32_t FOGC[3] = {204, 210, 222};
@@ -746,7 +746,7 @@ static void paintSpan(int32_t ty, int32_t tx0, int32_t tx1) {
     const int32_t pj = SPJ[i];
     const int32_t va = VA[i];
     const int32_t he = h < fInvh ? fInvh + (((fInvh - h) * 3) >> 2) : h;
-    const int32_t w = -((he * fRelm) >> 12) + asp + (pj & 15) * 2 - 15 - ((va * fPool) >> 7);
+    const int32_t w = -((he * fRelm) >> 12) + asp + (pj & 15) - 7 - ((va * fPool) >> 7);
     int32_t l = ((w + 320) * 5) >> 3;
     if (l < 0) l = 0;
     if (l > 255) l = 255;

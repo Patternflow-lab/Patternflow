@@ -520,11 +520,11 @@ export function update(dt, input, params) {
 
 const SNOWC = [222, 230, 242];
 const ICE = [168, 206, 236];
-const ROCK = [118, 112, 108];
-const SCREE = [146, 138, 126];
-const CONS = [36, 84, 58]; // spruce in summer
-const CONW = [30, 68, 54]; // and in winter
-const KRUM = [46, 90, 60]; // dwarf pine at the treeline
+const ROCK = [134, 126, 118];
+const SCREE = [164, 154, 136];
+const CONS = [24, 76, 50]; // spruce in summer
+const CONW = [20, 62, 46]; // and in winter
+const KRUM = [34, 86, 52]; // dwarf pine at the treeline
 // each plant: bare, fresh, summer, late summer
 const LAR = [112, 94, 82, 166, 200, 128, 112, 160, 90, 106, 146, 82];
 const MEA = [144, 128, 102, 136, 176, 104, 108, 152, 84, 124, 146, 86];
@@ -546,7 +546,7 @@ const MAUT = [
   [188, 160, 86, 168, 124, 76], // grass
   [204, 96, 66, 164, 62, 60], // heath
 ];
-const LITTER = [132, 96, 70];
+const LITTER = [168, 116, 68];
 const DRYD = [122, 120, 62]; // broadleaf at the end of a dry summer
 const DRYM = [180, 162, 96]; // and grass
 
@@ -749,7 +749,7 @@ function paintSpan(st, F, ty, tx0, tx1) {
     const va = VA[i];
     // under the top of the cold lake it grows colder downhill, not warmer
     const he = h < invh ? invh + (((invh - h) * 3) >> 2) : h;
-    const w = -((he * relm) >> 12) + asp + (pj & 15) * 2 - 15 - ((va * pool) >> 7);
+    const w = -((he * relm) >> 12) + asp + (pj & 15) - 7 - ((va * pool) >> 7);
     let l = ((w + 320) * 5) >> 3;
     if (l < 0) l = 0;
     if (l > 255) l = 255;
