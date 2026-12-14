@@ -167,9 +167,9 @@ function readKnobs(st, kv) {
 const crowdOf = (st) => Math.min(NMAX, pow2(185, (st.k1 * 2300) >> 12));
 // the pillar's radius the knob asks for: none below 0.1, 8 LEDs at 1
 const pillarOf = (st) => (st.k4 <= 410 ? 0 : Math.floor(((st.k4 - 410) * 2048) / 3686));
-// steps a blocked walker waits before it tries to slip round: 15 times 2 to the power twice Patience, a quarter of
-// a second at 0, four seconds at the opening and a minute at 4
-const patienceOf = (st) => pow2(15, st.k2 * 8);
+// steps a blocked walker waits before it tries to slip round: 15 times 2 to the power 2.5 Patience, a quarter of
+// a second at 0, eight seconds at the opening and four minutes at 4
+const patienceOf = (st) => pow2(15, st.k2 * 10);
 
 // Bearing sets cyan's heading, 45 to 135 degrees round from amber's, and with it the box each kind looks in (3
 // LEDs behind a walker to 3.5 ahead, and 3 to either side) and how head on the kinds meet

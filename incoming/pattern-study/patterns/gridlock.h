@@ -225,9 +225,9 @@ static void readKnobs() {
 static inline int32_t crowdOf() { return imin(NMAX, pow2(185, (k1V * 2300) >> 12)); }
 // the pillar's radius the knob asks for: none below 0.1, 8 LEDs at 1
 static inline int32_t pillarOf() { return k4V <= 410 ? 0 : ((k4V - 410) * 2048) / 3686; }
-// steps a blocked walker waits before it tries to slip round: 15 times 2 to the power twice Patience, a quarter of
-// a second at 0, four seconds at the opening and a minute at 4
-static inline int32_t patienceOf() { return pow2(15, k2V * 8); }
+// steps a blocked walker waits before it tries to slip round: 15 times 2 to the power 2.5 Patience, a quarter of
+// a second at 0, eight seconds at the opening and four minutes at 4
+static inline int32_t patienceOf() { return pow2(15, k2V * 10); }
 
 // Bearing sets cyan's heading, 45 to 135 degrees round from amber's, and with it the box each kind looks in (3
 // LEDs behind a walker to 3.5 ahead, and 3 to either side) and how head on the kinds meet
