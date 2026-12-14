@@ -10,10 +10,11 @@
 // Cost. Everything is integers, so this copy and the JavaScript draw the same
 // LEDs. A step, 60 a second, moves at most 16 striders and 6 insects and ages
 // 64 rings; a strider looks through the others and the insects only when it
-// starts a stroke. A frame sums five sines at every LED into the curvature
-// buffer, then adds each live ring along the band of rows it crosses, six
-// dimples of at most 17 by 17 LEDs and a body for each strider, five for each
-// insect, and turns the curvature into light through one table. setup() builds
+// starts a stroke. A frame adds each live ring along the band of rows it
+// crosses, six dimples of at most 17 by 17 LEDs, six leg lines and a body for
+// each strider and five dimples for each insect into the curvature buffer. It
+// sums five sines on a 33 by 65 grid, every other LED, and while it spreads
+// them over each row it turns the curvature into light through one table. setup() builds
 // the tables and allocates the curvature, the sand and the wave grid, 64 KB, once.
 // No libm call runs, and nothing is allocated after setup().
 
