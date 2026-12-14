@@ -72,11 +72,6 @@ static const int32_t LAM[9] = {680, 640, 610, 575, 545, 515, 485, 455, 425};
 static int16_t SIN[4096];
 static uint8_t MLR[NM], MLG[NM], MLB[NM];
 static uint16_t* RECIP = nullptr;
-static uint8_t* FB = nullptr;
-// the LEDs drawn this frame, so that only they are sent and cleared after
-static const int32_t TLN = 8192;
-static uint16_t* TL = nullptr;
-static int32_t tn = 0;
 
 // the discs
 static int32_t* X = nullptr;
@@ -135,7 +130,7 @@ static int32_t pwait = 0, px = 10 * ONE, ptx = 10 * ONE, pt = 0;
 static int32_t k1V = 0, k2V = 4096, k3V = 0, k4V = 245;
 static float mixK = 0.0f, ordersK = 2.0f, pourK = 0.0f, frictionK = 0.06f;
 
-static bool ready() { return FB && RECIP && X && PA && PB && RX && CA && CB; }
+static bool ready() { return RECIP && X && PA && PB && RX && CA && CB; }
 
 static inline uint32_t rnd32() { return esp_random(); }
 static inline uint32_t nextR() {
@@ -635,13 +630,7 @@ static void drawDisc(int32_t i, int32_t sc) {
         const int32_t ox = pxx * 16 + 8 - cx;
         const int32_t q = ox * ox + oy * oy;
         if (q > rq || q < ri) continue;
-        const int32_t t = py * W + pxx;
-        if (tn < TLN) TL[tn] = (uint16_t)t;
-        tn++;
-        uint8_t* o = FB + t * 3;
-        if (o[0] < 30) o[0] = 30;
-        if (o[1] < 34) o[1] = 34;
-        if (o[2] < 42) o[2] = 42;
+        PFCanvas::setPixel(pxx, py, 30, 34, 42);
       }
     }
     return;
@@ -661,10 +650,7 @@ static void drawDisc(int32_t i, int32_t sc) {
       PXO[np] = ox;
       PYO[np] = oy;
       PQ[np] = q;
-      const int32_t t = py * W + pxx;
-      if (tn < TLN) TL[tn] = (uint16_t)t;
-      tn++;
-      PO[np] = t * 3;
+      PO[np] = py * W + pxx;
       PH[np] = 0;
       PSS[np] = 0;
       np++;
@@ -709,10 +695,8 @@ static void drawDisc(int32_t i, int32_t sc) {
       if (cg > 255) cg = 255;
       if (cb > 255) cb = 255;
     }
-    uint8_t* o = FB + PO[p];
-    if (cr > o[0]) o[0] = (uint8_t)cr;
-    if (cg > o[1]) o[1] = (uint8_t)cg;
-    if (cb > o[2]) o[2] = (uint8_t)cb;
+    const int32_t t = PO[p];
+    PFCanvas::setPixel(t & (W - 1), t >> 6, (uint8_t)cr, (uint8_t)cg, (uint8_t)cb);
   }
 }
 
@@ -720,13 +704,7 @@ static void shelves() {
   for (int32_t s = 0; s < NSH; s++) {
     for (int32_t yy = SHY[s]; yy < SHY[s] + 2 && yy < H; yy++) {
       for (int32_t x = SHA[s]; x < SHB[s]; x++) {
-        const int32_t t = yy * W + x;
-        if (tn < TLN) TL[tn] = (uint16_t)t;
-        tn++;
-        uint8_t* o = FB + t * 3;
-        o[0] = 40;
-        o[1] = 38;
-        o[2] = 46;
+        PFCanvas::setPixel(x, yy, 40, 38, 46);
       }
     }
   }
@@ -769,11 +747,6 @@ void setup() {
     MLB[i] = (uint8_t)(top < 20 ? 0 : ch[2]);
   }
   if (!RECIP) RECIP = grab<uint16_t>(NRECIP);
-  if (!FB) {
-    FB = grab<uint8_t>(W * H * 3);
-    memset(FB, 0, W * H * 3);
-  }
-  if (!TL) TL = grab<uint16_t>(TLN);
   if (!X) {
     X = grab<int32_t>(N);
     Y = grab<int32_t>(N);
@@ -825,7 +798,7 @@ void setup() {
     RF = grab<int32_t>(N * RL);
   }
   if (!ready() || !Y || !LNY || !SY || !ORD || !XA || !FA || !DA || !UA || !VA || !XB || !FBF || !DB || !UB || !VB || !RY || !RF) {
-    FB = nullptr;
+    RECIP = nullptr;
     return;
   }
   for (int32_t k = 0; k < NRECIP; k++) {
@@ -862,7 +835,8 @@ void draw() {
     PFCanvas::present();
     return;
   }
-  tn = 0;
+  // setFrame() left the frame dark and discs all but never share an LED, so
+  // each writes its LEDs straight out, the shelves first
   shelves();
   memset(RC, 0, sizeof(RC));
   for (int32_t i = 0; i < N; i++) {
@@ -882,27 +856,6 @@ void draw() {
   const int32_t sc = 128 + ((k2V * 5) >> 4);
   for (int32_t i = 0; i < N; i++)
     if (ON[i] != 0) drawDisc(i, sc);
-  if (tn > TLN) {
-    // more LEDs than the list holds: send the whole frame
-    const uint8_t* p = FB;
-    for (int32_t y = 0; y < H; y++)
-      for (int32_t x = 0; x < W; x++, p += 3) PFCanvas::setPixel(x, y, p[0], p[1], p[2]);
-    memset(FB, 0, W * H * 3);
-    PFCanvas::present();
-    return;
-  }
-  // setFrame() left the frame dark, so only the LEDs drawn are sent, then cleared for the next
-  for (int32_t k = 0; k < tn; k++) {
-    const int32_t t = TL[k];
-    const uint8_t* o = FB + t * 3;
-    PFCanvas::setPixel(t & (W - 1), t >> 6, o[0], o[1], o[2]);
-  }
-  for (int32_t k = 0; k < tn; k++) {
-    uint8_t* o = FB + TL[k] * 3;
-    o[0] = 0;
-    o[1] = 0;
-    o[2] = 0;
-  }
   PFCanvas::present();
 }
 

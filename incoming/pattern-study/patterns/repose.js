@@ -109,11 +109,6 @@ function rootFrom(n, x) {
 }
 
 
-const FB = new Uint8Array(W * H * 3);
-// the LEDs drawn this frame, so that only they are sent and cleared after
-const TLN = 8192;
-const TL = new Uint16Array(TLN);
-let tn = 0;
 // a disc's contacts as drawn: inward normal, Q12, and force
 const RX = new Int32Array(N * RL);
 const RY = new Int32Array(N * RL);
@@ -687,7 +682,7 @@ const PO = new Int32Array(128);
 const PH = new Int32Array(128);
 const PS = new Int32Array(128);
 
-function drawDisc(st, i, sc) {
+function drawDisc(display, st, i, sc) {
   const cx = st.sx[i];
   const cy = st.sy[i];
   const r4 = st.r[i] >> 12;
@@ -713,13 +708,7 @@ function drawDisc(st, i, sc) {
         const ox = px * 16 + 8 - cx;
         const q = ox * ox + oy * oy;
         if (q > rq || q < ri) continue;
-        const t = py * W + px;
-        if (tn < TLN) TL[tn] = t;
-        tn++;
-        const o = t * 3;
-        if (FB[o] < 30) FB[o] = 30;
-        if (FB[o + 1] < 34) FB[o + 1] = 34;
-        if (FB[o + 2] < 42) FB[o + 2] = 42;
+        display.setPixel(px, py, 30, 34, 42);
       }
     }
     return;
@@ -740,10 +729,7 @@ function drawDisc(st, i, sc) {
       PXO[np] = ox;
       PYO[np] = oy;
       PQ[np] = q;
-      const t = py * W + px;
-      if (tn < TLN) TL[tn] = t;
-      tn++;
-      PO[np] = t * 3;
+      PO[np] = py * W + px;
       PH[np] = 0;
       PS[np] = 0;
       np++;
@@ -793,24 +779,16 @@ function drawDisc(st, i, sc) {
       if (cg > 255) cg = 255;
       if (cb > 255) cb = 255;
     }
-    const o = PO[p];
-    if (cr > FB[o]) FB[o] = cr;
-    if (cg > FB[o + 1]) FB[o + 1] = cg;
-    if (cb > FB[o + 2]) FB[o + 2] = cb;
+    const t = PO[p];
+    display.setPixel(t & (W - 1), t >> 6, cr, cg, cb);
   }
 }
 
-function shelves() {
+function shelves(display) {
   for (let s = 0; s < NSH; s++) {
     for (let yy = SHY[s]; yy < SHY[s] + 2 && yy < H; yy++) {
       for (let x = SHA[s]; x < SHB[s]; x++) {
-        const t = yy * W + x;
-        if (tn < TLN) TL[tn] = t;
-        tn++;
-        const o = t * 3;
-        FB[o] = 40;
-        FB[o + 1] = 38;
-        FB[o + 2] = 46;
+        display.setPixel(x, yy, 40, 38, 46);
       }
     }
   }
@@ -819,8 +797,9 @@ function shelves() {
 export function draw(display, params) {
   if (!params.st || !params.st.init) update(0, null, params);
   const st = params.st;
-  tn = 0;
-  shelves();
+  // the frame starts dark and discs all but never share an LED, so each
+  // writes its LEDs straight out, the shelves first
+  shelves(display);
   RC.fill(0);
   for (let i = 0; i < N; i++) {
     if (st.on[i] === 0) continue;
@@ -837,28 +816,5 @@ export function draw(display, params) {
     if (st.lfd[i] >= FDRAW) addContact(i, st.lnx[i], st.lny[i], st.lfd[i]);
   }
   const sc = 128 + ((st.k2 * 5) >> 4);
-  for (let i = 0; i < N; i++) if (st.on[i] !== 0) drawDisc(st, i, sc);
-  if (tn > TLN) {
-    // more LEDs than the list holds: send the whole frame
-    for (let y = 0; y < H; y++) {
-      for (let x = 0; x < W; x++) {
-        const k = (y * W + x) * 3;
-        display.setPixel(x, y, FB[k], FB[k + 1], FB[k + 2]);
-      }
-    }
-    FB.fill(0);
-    return;
-  }
-  // the frame starts dark, so only the LEDs drawn are sent, then cleared for the next
-  for (let k = 0; k < tn; k++) {
-    const t = TL[k];
-    const o = t * 3;
-    display.setPixel(t & (W - 1), t >> 6, FB[o], FB[o + 1], FB[o + 2]);
-  }
-  for (let k = 0; k < tn; k++) {
-    const o = TL[k] * 3;
-    FB[o] = 0;
-    FB[o + 1] = 0;
-    FB[o + 2] = 0;
-  }
+  for (let i = 0; i < N; i++) if (st.on[i] !== 0) drawDisc(display, st, i, sc);
 }
