@@ -394,8 +394,8 @@ static void choose() {
   const int32_t c = clearS;
   int32_t k;
   if (stepN - lastWipe > gq && gq > 0) k = WIPE;
-  else if (c > 1800) k = rndInt(8) < 5 ? POUR : LEVEL;
-  else if (c < 420) k = rndInt(4) < 3 ? STROKE : SPIRAL;
+  else if (c > 900) k = rndInt(8) < 5 ? POUR : LEVEL;
+  else if (c < 100) k = rndInt(4) < 3 ? STROKE : SPIRAL;
   else {
     const int32_t p = (k1V + 4096) >> 1;
     const int32_t wComb = 600 - ((p * 450) >> 12);

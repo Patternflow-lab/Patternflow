@@ -512,8 +512,8 @@ function choose(st) {
   const c = st.clear;
   let k;
   if (st.n - st.lastWipe > st.gq && st.gq > 0) k = WIPE;
-  else if (c > 1800) k = rndInt(st, 8) < 5 ? POUR : LEVEL;
-  else if (c < 420) k = rndInt(st, 4) < 3 ? STROKE : SPIRAL;
+  else if (c > 900) k = rndInt(st, 8) < 5 ? POUR : LEVEL;
+  else if (c < 100) k = rndInt(st, 4) < 3 ? STROKE : SPIRAL;
   else {
     const p = (st.k1 + 4096) >> 1; // 0..4096, the palm's share
     const wComb = 600 - ((p * 450) >> 12);
