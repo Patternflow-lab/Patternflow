@@ -11,21 +11,24 @@
 //
 // Cost. Everything is integers, so this copy and the JavaScript draw the same
 // LEDs. A grain's place is its starting angle plus its track's turn times the
-// step, so a step moves no grain. A step keeps the star's light in a ring of
-// 2048 steps, opens a gap or a clump on the rim now and then, and every eighth
-// step writes a row of the rim's history: how far the rim stood below or above
-// its top at 256 places round it, one byte each. A frame goes track by track
-// (a track is a sixteenth of the radius table wide and turns as one, so its
-// grains stay in order round it and the lit ones come in runs), puts each
-// grain on the panel through the tilt, works out how many steps ago the light
-// it shows left the star, reads two bytes of that moment's row and one table
-// for how much of the light got past, and lays the lit grains on a half-size
-// grid with four additions; the grid is drawn back up with fixed 9 3 3 1
-// weights and the rim's wall and the star go on at full size. The grains
-// (20 KB), the rim's history (64 KB), the half grid (8 KB), the light on the
-// LEDs (32 KB) and the star's history (8 KB) are allocated once in setup();
-// the first update runs thirty seconds of the rim and the star. No libm call
-// runs, and nothing is allocated after setup().
+// step, so a step moves no grain. A step keeps the star's light and the rim's
+// turn in rings of 2048 steps, opens a gap or a clump on the rim now and
+// then, and every eighth step writes a row of the rim's history: how far the
+// rim stood below or above its top at 256 places round it, one byte each. A
+// frame goes track by track (a track is a sixteenth of the radius table wide
+// and turns as one, so its grains stay in order round it), puts each grain
+// through the tilt, works out how many steps ago the light it shows left the
+// star, and reads two bytes of that moment's row and one table for how much of
+// the light got past. Each grain is written into a list that only the lit
+// ones stay in, so the first pass has no branch to guess; the second pass
+// lays the lit grains on a half-size grid with four additions. The grid is
+// drawn back up with fixed 9 3 3 1 weights between the first and last lit
+// cell of each row (the JavaScript goes over every LED and gets the same), and
+// the rim's wall and the star go on at full size. The grains (16 KB), the
+// rim's history (64 KB), the half grid (8 KB), the light on the LEDs, which
+// also holds the list (32 KB), and the star's and the rim's histories (16 KB)
+// are allocated once in setup(); the first update runs thirty seconds of the
+// rim and the star. No libm call runs, and nothing is allocated after setup().
 
 #pragma once
 #include <Arduino.h>
@@ -52,7 +55,7 @@ constexpr int32_t TICK = 16667;          // microseconds a step, 60 steps a seco
 constexpr int32_t PRE = 1800;            // steps run before the first frame, 30 s
 constexpr int32_t CX8 = 32 * 256 + 128;  // the star on the panel, the middle of LED (32, 64), in 256ths of an LED
 constexpr int32_t CY8 = 64 * 256 + 128;
-constexpr int NG = 5000;                 // dust grains
+constexpr int NG = 4000;                 // dust grains
 constexpr int NT = 160;                  // tracks they run on, at most
 constexpr int NRIM = 96;                 // grains on the rim's lit wall
 constexpr int NS = 12;                   // places on the rim where a gap or a clump can stand
@@ -60,7 +63,7 @@ constexpr int32_t RAMP = 64;             // steps a gap takes to open or close
 constexpr int HL = 2048;                 // steps of the star's light kept, longer than the light's longest road
 constexpr int32_t TB = 8;                // steps between two rows of the rim's history
 constexpr int NROW = 256;                // rows of the rim's history, 2048 steps
-constexpr uint32_t OMQ = 24745;          // the rim's turn a step in 2^24ths of a turn, once in 11.3 s
+constexpr uint32_t OMQ = 24745;          // the rim's mean turn a step in 2^24ths of a turn, once in 11.3 s
 constexpr int32_t RRIM = 410;            // the rim's radius, Q12 of the disk's
 
 float lagK = 0.0f, tiltK = 2.0f, rimK = 0.0f, flareK = 0.06f;  // where the Lab opens them
@@ -74,11 +77,11 @@ static int16_t TRANS[256];
 static uint8_t TONE[4096];
 static uint8_t RR[256], RG[256], RB[256];
 static uint8_t KW[64 * 9];
-static uint8_t BLOOM[81];
+static uint16_t BLOOM[81];
 
 // the rings of dust, Q12 of the disk's radius, and how many grains each holds; the last is the vortex
 static const int32_t RINGS[6][3] = {
-    {480, 860, 240}, {1140, 1560, 550}, {1860, 2140, 530}, {2700, 3020, 820}, {3300, 3980, 2630}, {2240, 2420, 230},
+    {480, 860, 192}, {1140, 1560, 440}, {1860, 2140, 424}, {2700, 3020, 656}, {3300, 3980, 2104}, {2240, 2420, 184},
 };
 
 // the state
@@ -86,10 +89,11 @@ static int32_t* GP = nullptr;   // a grain: where it was at step 0, 2^24ths of a
 static int32_t* LO = nullptr;   // the dust's light, half size
 static int32_t* LL = nullptr;   // the light on the LEDs
 static int32_t* LH = nullptr;   // the star's light, Q12, by step
+static int32_t* TH = nullptr;   // the rim's turn by step, 2^24ths of a turn
 static uint8_t* RT = nullptr;   // the rim's history: a row every TB steps of its height at 256 places round it
 // a place on the rim: the step it opens and the step it starts to close, where it stands and its drift a step, its
 // width and its height
-static int32_t SB[NS], SD[NS], SP[NS], SV[NS], SW[NS], SA[NS];
+static int32_t SB[NS], SD[NS], SP[NS], SV[NS], SW[NS], SA[NS], SF[NS], SQ[NS];
 static int32_t RH[256];
 // a track, a sixteenth of the Q12 radius wide: its first grain, its radius, Q12, and its turn a step
 static int32_t TS[NT + 1], TRK[NT], TW[NT];
@@ -99,8 +103,10 @@ static int32_t BT[257], HT[257], HR[257];
 // leans toward us, and by a height out of the rim's history, how much light gets past
 static int32_t ZK[257], XK[257], MK[257];
 static int32_t TT[256];
+// the first and last lit cell of each half row, and the first and last LED of each row the tone goes over
+static int8_t HLO[HH], HHI[HH], XL[H], XH[H];
 static int32_t spwV = 0;
-static int32_t lvV = 4096, ltV = 4096, ljV = 0, fwV = 0, dwV = 0, dlV = 0;
+static int32_t lvV = 4096, ltV = 4096, ljV = 0, fwV = 0, dwV = 0, dlV = 0, ovV = 0;
 static int32_t k1V = 0, k2V = 8192, k3V = 0, k4V = 245, kfV = -99999;
 static int32_t nV = 0;
 static uint32_t seed = 1;
@@ -139,7 +145,7 @@ static int64_t isqrt64(int64_t n) {
   }
 }
 
-static bool ready() { return GP && LO && LL && LH && RT; }
+static bool ready() { return GP && LO && LL && LH && TH && RT; }
 
 void setup() {
   {
@@ -191,7 +197,7 @@ void setup() {
     const int32_t s = imax(0, imin(4096, (int32_t)fdiv((int64_t)(i - 64) * 4096, 128)));
     TRANS[i] = (int16_t)((s * ((s * (12288 - 2 * s)) / 4096)) / 4096);
   }
-  for (int i = 0; i < 4096; i++) TONE[i] = (uint8_t)((236 * isqrt64(((int64_t)65536 * i) / (i + 800))) / 256);
+  for (int i = 0; i < 4096; i++) TONE[i] = (uint8_t)imax(0, (int32_t)((262 * isqrt64(((int64_t)65536 * i) / (i + 400))) / 256) - 14);
   {
     static const int16_t st[5][4] = {
         {0, 120, 140, 255}, {70, 150, 170, 255}, {140, 210, 214, 250}, {200, 255, 240, 214}, {255, 255, 236, 196},
@@ -218,13 +224,14 @@ void setup() {
     for (int i = 0; i < 9; i++) {
       const int d2 = (i - 4) * (i - 4) + (j - 4) * (j - 4);
       const int32_t t = (4096 * 36) / (36 + d2 * 25);
-      BLOOM[j * 9 + i] = (uint8_t)((t * t) >> 16);
+      BLOOM[j * 9 + i] = (uint16_t)((t * t) >> 16);
     }
   if (!GP) {
     GP = (int32_t*)PFMem::alloc(NG * sizeof(int32_t));
     LO = (int32_t*)PFMem::alloc(HW * HH * sizeof(int32_t));
     LL = (int32_t*)PFMem::alloc(NPIX * sizeof(int32_t));
     LH = (int32_t*)PFMem::alloc(HL * sizeof(int32_t));
+    TH = (int32_t*)PFMem::alloc(HL * sizeof(int32_t));
     RT = (uint8_t*)PFMem::alloc(NROW * 256);
   }
   if (!ready()) return;
@@ -232,6 +239,7 @@ void setup() {
   for (int i = 0; i < HW * HH; i++) LO[i] = 0;
   for (int p = 0; p < NPIX; p++) LL[p] = 0;
   for (int i = 0; i < HL; i++) LH[i] = 0;
+  for (int i = 0; i < HL; i++) TH[i] = 0;
   for (int i = 0; i < NROW * 256; i++) RT[i] = 128;
   for (int s = 0; s < NS; s++) {
     SB[s] = 0;
@@ -240,6 +248,8 @@ void setup() {
     SV[s] = 0;
     SW[s] = 0;
     SA[s] = 0;
+    SF[s] = 0;
+    SQ[s] = 0;
   }
   spwV = 0;
   lvV = 4096;
@@ -248,6 +258,7 @@ void setup() {
   fwV = 0;
   dwV = 0;
   dlV = 0;
+  ovV = 0;
   k1V = 0;
   k2V = 8192;
   k3V = 0;
@@ -268,11 +279,11 @@ static void readKnobs() {
 
 static void step() {
   const int32_t n = nV;
-  // a new gap or clump on the rim every 0.8 to 2.5 s, in the first place that has closed: a gap while fewer than
-  // three stand open, a clump while fewer than two stand, and after that either
+  // a new gap or clump on the rim every 0.5 to 1.5 s, in the first place that has closed: a gap while fewer than
+  // ten stand open, a clump while fewer than two stand, and after that either
   spwV--;
   if (spwV <= 0) {
-    spwV = 50 + rndInt(100);
+    spwV = 30 + rndInt(60);
     int ng = 0;
     int nc = 0;
     int fr = -1;
@@ -283,20 +294,23 @@ static void step() {
       else nc++;
     }
     if (fr >= 0) {
-      const bool gap = ng < 3 ? true : nc < 2 ? false : rndInt(2) == 0;
+      const bool gap = ng < 10 ? true : nc < 2 ? false : rndInt(2) == 0;
       SB[fr] = n;
-      SD[fr] = n + 300 + rndInt(600);
+      SD[fr] = n + 200 + rndInt(500);
       SP[fr] = (int32_t)((nextR() >> 8) & 16777215u);
       SV[fr] = rndInt(1601) - 800;
-      SW[fr] = 220 + rndInt(200);
+      SW[fr] = 860 + rndInt(440);
       if (gap) SA[fr] = -(4915 + rndInt(3277));
       else SA[fr] = 4915 + rndInt(3277);
+      SF[fr] = 11 + rndInt(24);  // it breathes once in 2 to 6 s
+      SQ[fr] = rndInt(4096);
     }
   }
-  // the star: a little restless; once in 35 to 90 s it flares, once in 50 to 120 s a clump crosses it and it dims
+  // the star: it flickers by a quarter over a second or so, once in 35 to 90 s it flares, once in 50 to 120 s a clump
+  // crosses it and it dims
   fwV--;
   if (fwV <= 0) {
-    ltV += 6144 + rndInt(8192);
+    ltV += 3072 + rndInt(4096);
     fwV = 2100 + rndInt(3300);
   }
   dwV--;
@@ -304,12 +318,16 @@ static void step() {
     dlV = 150 + rndInt(120);
     dwV = 3000 + rndInt(4200);
   }
-  ljV += rndInt(41) - 20 - (ljV >> 5);
+  ljV += rndInt(613) - 306 - (ljV >> 6);
   ltV -= (ltV - 4096) >> 7;
   const int32_t target = dlV > 0 ? 600 : ltV + ljV;
   if (dlV > 0) dlV--;
   lvV += (target - lvV) >> 4;
   LH[n & (HL - 1)] = lvV;
+  // the rim: its pace wanders a sixth either way over tens of seconds, as the inner disk's gas pushes on it
+  ovV += rndInt(569) - 284 - (ovV >> 10);
+  const int32_t om = (int32_t)OMQ + imax(-9000, imin(9000, ovV));
+  TH[n & (HL - 1)] = (int32_t)(((uint32_t)TH[(n - 1) & (HL - 1)] + (uint32_t)om) & 16777215u);
   // every TB steps a row of the rim's history: the gaps and clumps that stand now, each laid over the places it reaches
   if ((n & (TB - 1)) == 0) {
     for (int b = 0; b < 256; b++) RH[b] = 0;
@@ -319,7 +337,8 @@ static void step() {
       if (age <= 0 || tail <= 0) continue;
       int32_t env = age < tail ? age : tail;
       env = env >= 64 ? 256 : env << 2;
-      const int32_t amp = (SA[s] * env) >> 8;
+      // and it breathes: its depth swings from nothing to twice over two to six seconds
+      const int32_t amp = (((SA[s] * env) >> 8) * (4096 + ((SIN[(SQ[s] + SF[s] * age) & 4095] * 4096) >> 14))) >> 12;
       const uint32_t ps = ((uint32_t)SP[s] + (uint32_t)(SV[s] * age)) & 16777215u;
       const int32_t sw = SW[s];
       const int32_t reach = (65536 / sw + 15) >> 4;
@@ -398,6 +417,8 @@ void update(float dt, const InputFrame& input) {
     ntV = nt;
     for (int s = 0; s < NS; s++) SD[s] = -100000;
     for (int i = 0; i < HL; i++) LH[i] = 4096;
+    // before step 0 the rim turned at its mean pace and stood at 0 at step 0
+    for (int i = 0; i < HL; i++) TH[i] = (int32_t)((OMQ * (uint32_t)(i - HL)) & 16777215u);
     for (int i = 0; i < NROW * 256; i++) RT[i] = 128;
     fwV = 600 + rndInt(2400);
     dwV = 1500 + rndInt(3000);
@@ -437,7 +458,6 @@ void draw() {
   }
   const int32_t m = nV - 1;  // the last step taken
   for (int i = 0; i < HW * HH; i++) LO[i] = 0;
-  for (int p = 0; p < NPIX; p++) LL[p] = 0;
   // the flare of the disk's surface: the light it catches and how high it stands, made again when it turns
   if (k4V != kfV) {
     kfV = k4V;
@@ -459,79 +479,124 @@ void draw() {
     MK[k] = (HR[k] * ci) >> 16;
   }
   // the light's road across the disk against the rim's turn
-  const int32_t lam = k1V < 0 ? 1843 + ((k1V * 1720) >> 12) : 1843 + ((k1V * 3481) >> 12);
+  const int32_t lam = k1V < 0 ? 2600 + ((k1V * 2477) >> 12) : 2600 + ((k1V * 2724) >> 12);
   const int32_t lagq = (lam * 678) >> 12;
   // the rim's top
   const int32_t r0 = k3V < 0 ? 2048 + ((k3V * 4915) >> 12) : 2048 + ((k3V * 2048) >> 12);
   for (int q = 0; q < 256; q++) TT[q] = TRANS[imax(0, imin(255, (-(r0 + ((q - 128) << 6)) >> 5) + 128))];
-  const uint32_t th = (OMQ * (uint32_t)m) & 16777215u;
+  // first the grains the light reaches, listed in LL, which the LEDs do not need yet: the grain, its track and how many
+  // steps ago its light left the star, in one number. Every grain is written and only a lit one kept, so the list is
+  // made without a branch
+  int nl = 0;
   for (int t = 0; t < ntV; t++) {
     const int32_t r = TRK[t];
-    const int32_t k = r >> 4;
+    const int32_t zk = ZK[r >> 4];
+    // a flared surface stands up out of the rim's shadow: how far, in steps of the rim's history
+    const int32_t lq = imax(0, 4 * HR[r >> 4] - 6252) >> 6;
     const uint32_t wm = (uint32_t)TW[t] * (uint32_t)m;
-    const int32_t zk = ZK[k];
-    const int32_t mk = MK[k];
-    const int32_t xk = XK[k];
-    const int32_t bk = BT[k];
     const int g1 = TS[t + 1];
     for (int g = TS[t]; g < g1; g++) {
       const uint32_t ph = ((uint32_t)GP[g] + wm) & 16777215u;
-      const int32_t a = (int32_t)(ph >> 12);
-      const int32_t sa = SIN[a];
-      const int32_t v = (r * sa) >> 14;
-      // the steps since the light it shows left the star
+      const int32_t v = (r * SIN[ph >> 12]) >> 14;
+      // the steps since the light it shows left the star: its road less how far it stands toward us
       int32_t d = ((r - ((v * si) >> 14) - zk) * lagq) >> 12;
       if (d < 0) d = 0;
       // where on the rim that light left from, in the rim's own turning frame, and how much of it got past
-      const uint32_t psi = (ph - th + OMQ * (uint32_t)d) & 16777215u;
+      const uint32_t psi = (ph - (uint32_t)TH[(m - d) & (HL - 1)]) & 16777215u;
       const uint8_t* row = RT + (((m - d) >> 3) & (NROW - 1)) * 256;
       const int32_t b = (int32_t)(psi >> 16);
       const int32_t h0 = row[b];
-      const int32_t tr = TT[(h0 * 256 + (row[(b + 1) & 255] - h0) * (int32_t)((psi >> 8) & 255) + 128) >> 8];
-      if (tr <= 0) continue;
-      const int32_t mu = ((sa * si) >> 16) + mk;
-      const int32_t bph = (bk * PH[imax(0, imin(256, (mu + 4096) >> 5))]) >> 12;
-      const int32_t l = (((((tr * LH[(m - d) & (HL - 1)]) >> 12) * bph) >> 12) * 3) >> 1;
-      if (l <= 0) continue;
-      const int32_t X8 = CX8 + (((((v * ci) >> 14) - xk) * rp8) >> 12);
-      const int32_t Y8 = CY8 - ((((r * COS(a)) >> 14) * rp8) >> 12);
-      const int32_t hx = (X8 >> 1) - 128;
-      const int32_t hy = (Y8 >> 1) - 128;
-      const int32_t bx = hx >> 8;
-      const int32_t by = hy >> 8;
-      const int32_t fx = hx & 255;
-      const int32_t fy = hy & 255;
-      const int32_t w1 = (l * fy) >> 8;
-      const int32_t w0 = l - w1;
-      const int32_t w01 = (w0 * fx) >> 8;
-      const int32_t w11 = (w1 * fx) >> 8;
-      if (bx >= 0 && bx < HW - 1 && by >= 0 && by < HH - 1) {
-        int32_t* o = LO + by * HW + bx;
-        o[0] += w0 - w01;
-        o[1] += w01;
-        o[HW] += w1 - w11;
-        o[HW + 1] += w11;
-        continue;
-      }
-      if (bx < -1 || bx >= HW || by < -1 || by >= HH) continue;
-      if (by >= 0) {
-        if (bx >= 0) LO[by * HW + bx] += w0 - w01;
-        if (bx + 1 < HW) LO[by * HW + bx + 1] += w01;
-      }
-      if (by + 1 < HH) {
-        if (bx >= 0) LO[(by + 1) * HW + bx] += w1 - w11;
-        if (bx + 1 < HW) LO[(by + 1) * HW + bx + 1] += w11;
-      }
+      const int32_t tr = TT[imax(0, ((h0 * 256 + (row[(b + 1) & 255] - h0) * (int32_t)((psi >> 8) & 255) + 128) >> 8) - lq)];
+      LL[nl] = (int32_t)((uint32_t)g | ((uint32_t)t << 13) | ((uint32_t)d << 21));
+      nl += tr > 64 ? 1 : 0;
     }
   }
-  // the half grid drawn back up: each LED a quarter of the way between its cell and the next, 9 3 3 1
+  // then each of them on the half grid, by the light the star gave then, how much the surface catches and how much
+  // of it turns toward us
+  for (int i = 0; i < nl; i++) {
+    const uint32_t e = (uint32_t)LL[i];
+    const int g = (int)(e & 8191u);
+    const int t = (int)((e >> 13) & 255u);
+    const int32_t d = (int32_t)(e >> 21);
+    const int32_t r = TRK[t];
+    const int32_t k = r >> 4;
+    const int32_t lq = imax(0, 4 * HR[k] - 6252) >> 6;
+    const uint32_t ph = ((uint32_t)GP[g] + (uint32_t)TW[t] * (uint32_t)m) & 16777215u;
+    const int32_t a = (int32_t)(ph >> 12);
+    const int32_t sa = SIN[a];
+    const int32_t v = (r * sa) >> 14;
+    const uint32_t psi = (ph - (uint32_t)TH[(m - d) & (HL - 1)]) & 16777215u;
+    const uint8_t* row = RT + (((m - d) >> 3) & (NROW - 1)) * 256;
+    const int32_t b = (int32_t)(psi >> 16);
+    const int32_t h0 = row[b];
+    const int32_t tr = TT[imax(0, ((h0 * 256 + (row[(b + 1) & 255] - h0) * (int32_t)((psi >> 8) & 255) + 128) >> 8) - lq)];
+    const int32_t mu = ((sa * si) >> 16) + MK[k];
+    const int32_t bph = (BT[k] * PH[imax(0, imin(256, (mu + 4096) >> 5))]) >> 12;
+    const int32_t l = (((((tr * LH[(m - d) & (HL - 1)]) >> 12) * bph) >> 12) * 5) >> 2;
+    if (l <= 0) continue;
+    const int32_t X8 = CX8 + (((((v * ci) >> 14) - XK[k]) * rp8) >> 12);
+    const int32_t Y8 = CY8 - ((((r * COS(a)) >> 14) * rp8) >> 12);
+    const int32_t hx = (X8 >> 1) - 128;
+    const int32_t hy = (Y8 >> 1) - 128;
+    const int32_t bx = hx >> 8;
+    const int32_t by = hy >> 8;
+    const int32_t fx = hx & 255;
+    const int32_t fy = hy & 255;
+    const int32_t w1 = (l * fy) >> 8;
+    const int32_t w0 = l - w1;
+    const int32_t w01 = (w0 * fx) >> 8;
+    const int32_t w11 = (w1 * fx) >> 8;
+    if (bx >= 0 && bx < HW - 1 && by >= 0 && by < HH - 1) {
+      int32_t* o = LO + by * HW + bx;
+      o[0] += w0 - w01;
+      o[1] += w01;
+      o[HW] += w1 - w11;
+      o[HW + 1] += w11;
+      continue;
+    }
+    if (bx < -1 || bx >= HW || by < -1 || by >= HH) continue;
+    if (by >= 0) {
+      if (bx >= 0) LO[by * HW + bx] += w0 - w01;
+      if (bx + 1 < HW) LO[by * HW + bx + 1] += w01;
+    }
+    if (by + 1 < HH) {
+      if (bx >= 0) LO[(by + 1) * HW + bx] += w1 - w11;
+      if (bx + 1 < HW) LO[(by + 1) * HW + bx + 1] += w11;
+    }
+  }
+  for (int p = 0; p < NPIX; p++) LL[p] = 0;
+  // the half grid drawn back up: each LED a quarter of the way between its cell and the next, 9 3 3 1. Only between
+  // the first and the last lit cell of the two half rows an LED row reads: the rest of it stays 0. The JavaScript
+  // goes over every LED and gets the same
+  for (int cy = 0; cy < HH; cy++) {
+    int lo = HW;
+    int hi = -1;
+    for (int cx = 0; cx < HW; cx++)
+      if (LO[cy * HW + cx] != 0) {
+        if (lo == HW) lo = cx;
+        hi = cx;
+      }
+    HLO[cy] = (int8_t)lo;
+    HHI[cy] = (int8_t)hi;
+  }
   for (int y = 0; y < H; y++) {
     const int cy = y >> 1;
     const int oy = (y & 1) ? (cy + 1 < HH ? cy + 1 : cy) : (cy > 0 ? cy - 1 : 0);
+    const int lo = imin(HLO[cy], HLO[oy]);
+    const int hi = imax(HHI[cy], HHI[oy]);
+    int x0 = imax(0, 2 * lo - 1);
+    int x1 = imin(W - 1, 2 * hi + 2);
+    // the rim's wall and the star land inside this window round the star
+    if (y >= 54 && y <= 75) {
+      x0 = imin(x0, 22);
+      x1 = imax(x1, 43);
+    }
+    XL[y] = (int8_t)x0;
+    XH[y] = (int8_t)x1;
     const int32_t* ra = LO + cy * HW;
     const int32_t* rb = LO + oy * HW;
     int32_t* pl = LL + y * W;
-    for (int x = 0; x < W; x++) {
+    for (int x = 2 * lo - 1 < 0 ? 0 : 2 * lo - 1; x <= imin(W - 1, 2 * hi + 2); x++) {
       const int cx = x >> 1;
       const int ox = (x & 1) ? (cx + 1 < HW ? cx + 1 : cx) : (cx > 0 ? cx - 1 : 0);
       const int32_t s = 9 * ra[cx] + 3 * ra[ox] + 3 * rb[cx] + rb[ox];
@@ -543,7 +608,7 @@ void draw() {
   const uint8_t* rnow = RT + ((m >> 3) & (NROW - 1)) * 256;
   for (int j = 0; j < NRIM; j++) {
     const uint32_t psi = ((uint32_t)j * 174763u) & 16777215u;
-    const int32_t a = (int32_t)(((psi + th) & 16777215u) >> 12);
+    const int32_t a = (int32_t)(((psi + (uint32_t)TH[m & (HL - 1)]) & 16777215u) >> 12);
     const int32_t h = r0 + ((rnow[psi >> 16] - 128) << 6);
     if (h <= 0) continue;
     const int32_t sa = SIN[a];
@@ -556,12 +621,15 @@ void draw() {
   // the star
   for (int j = 0; j < 9; j++)
     for (int i = 0; i < 9; i++) LL[(60 + j) * W + 28 + i] += (lnow * BLOOM[j * 9 + i]) >> 6;
-  for (int p = 0; p < NPIX; p++) {
-    const int32_t v = LL[p];
-    if (v <= 0) continue;
-    const int32_t t = TONE[v >= 32760 ? 4095 : v >> 3];
-    if (t < 20) continue;
-    PFCanvas::setPixel(p & 63, p >> 6, (RR[t] * t) >> 8, (RG[t] * t) >> 8, (RB[t] * t) >> 8);
+  for (int y = 0; y < H; y++) {
+    const int32_t* pl = LL + y * W;
+    for (int x = XL[y]; x <= XH[y]; x++) {
+      const int32_t v = pl[x];
+      if (v <= 0) continue;
+      const int32_t t = TONE[v >= 32760 ? 4095 : v >> 3];
+      if (t < 20) continue;
+      PFCanvas::setPixel(x, y, (RR[t] * t) >> 8, (RG[t] * t) >> 8, (RB[t] * t) >> 8);
+    }
   }
   PFCanvas::present();
 }
