@@ -133,7 +133,7 @@ function newState() {
     phi: 0, // the spool's turn, 2^24ths
     tp: 0, // the guide's double run, 2^24ths
     half: 0,
-    pass: 0, // runs laid, mod 256
+    pass: 0, // runs laid, mod 64
     bph: 0,
     lot: 0,
     dye: 0, // where the thread is in the dye ring, 65536ths of a step
@@ -162,7 +162,7 @@ const tsteps = (st) => 196 + (((st.k1 + 4096) * 468) >> 13);
 
 function resetMap(st) {
   MC.fill(128);
-  MP.fill((st.pass + 128) & 255);
+  MP.fill((st.pass + 32) & 63);
   AMT.fill(0);
 }
 
@@ -203,8 +203,15 @@ function stamp(st, u, y, cb) {
       // how far from the thread's middle, in quarters of its half width squared
       const q = Math.floor((d2 * 4) / TR2) << 5;
       const i = r * NU + ((ui + du) & 255);
-      if (MP[i] !== st.pass) {
-        MP[i] = st.pass;
+      const m = MP[i];
+      if ((m & 63) !== st.pass) {
+        // laid on its own track, the same way, within the last four runs: the pile grows
+        const c0 = MC[i];
+        let pl = m >> 6;
+        if (c0 !== 128 && ((st.pass - m) & 63) <= 4 && (c0 & 16) === (cb & 16)) {
+          if (pl < 3) pl++;
+        } else pl = 0;
+        MP[i] = st.pass | (pl << 6);
         AMT[r]++;
         MC[i] = cb | q;
       } else if ((MC[i] & 96) > q || (MC[i] & 31) !== cb) MC[i] = cb | (q < (MC[i] & 96) ? q : MC[i] & 96);
@@ -232,11 +239,11 @@ function wind(st) {
   const half = p >> 15;
   if (half !== st.half) {
     st.half = half;
-    st.pass = (st.pass + 1) & 255;
-    // every 64 runs, cells laid more than 100 runs ago are held at 100, so the count never wraps onto them
-    if ((st.pass & 63) === 0) {
-      const old = (st.pass - 100) & 255;
-      for (let i = 0; i < NR * NU; i++) if (((st.pass - MP[i]) & 255) > 100) MP[i] = old;
+    st.pass = (st.pass + 1) & 63;
+    // every 16 runs, cells laid more than 40 runs ago are held at 40, so the count never wraps onto them
+    if ((st.pass & 15) === 0) {
+      const old = (st.pass - 40) & 63;
+      for (let i = 0; i < NR * NU; i++) if (((st.pass - MP[i]) & 63) > 40) MP[i] = (MP[i] & 192) | old;
     }
   }
   const t16 = half ? (65536 - p) << 1 : p << 1;
@@ -419,20 +426,23 @@ export function draw(display, params) {
         } else {
           const d = c & 15;
           const up = (c >> 4) & 1;
-          let a = (pass - MP[idx]) & 255;
+          const mp = MP[idx];
+          let a = (pass - mp) & 63;
           if (a > 47) a = 47;
+          const pl = mp >> 6;
           const ro = r * NU;
           const u = idx - ro;
-          let al = (pass - MP[ro + ((u + 255) & 255)]) & 255;
-          let ar = (pass - MP[ro + ((u + 1) & 255)]) & 255;
-          let au = r > 0 ? (pass - MP[idx - NU]) & 255 : a;
-          let ad = r < NR - 1 ? (pass - MP[idx + NU]) & 255 : a;
+          let al = (pass - MP[ro + ((u + 255) & 255)]) & 63;
+          let ar = (pass - MP[ro + ((u + 1) & 255)]) & 63;
+          let au = r > 0 ? (pass - MP[idx - NU]) & 63 : a;
+          let ad = r < NR - 1 ? (pass - MP[idx + NU]) & 63 : a;
           if (al > 12) al = 12;
           if (ar > 12) ar = 12;
           if (au > 12) au = 12;
           if (ad > 12) ad = 12;
           const sl = (al - ar + au - ad) * 9;
-          let f = ((AGE[a] * PROF[(c >> 5) & 3]) >> 8) + sl;
+          // a pile of thread on its own track stands up into the light
+          let f = ((AGE[a] * PROF[(c >> 5) & 3]) >> 8) + sl + ((pl * AGE[a] * 12) >> 6);
           if (f < 40) f = 40;
           const sh = (lit * f) >> 14;
           const pr = PAL[d * 3];
@@ -445,7 +455,7 @@ export function draw(display, params) {
           if (td < 0) td = -td;
           td >>= 6;
           if (td > 256) td = 256;
-          const spc = (((SPEC[td] * dif) >> 14) * AGE[a]) >> 8;
+          const spc = (((((SPEC[td] * dif) >> 14) * AGE[a]) >> 8) * (4 + 2 * pl)) >> 2;
           cr += (spc * (pr + 120)) >> 10;
           cg += (spc * (pg + 120)) >> 10;
           cb += (spc * (pb + 120)) >> 10;

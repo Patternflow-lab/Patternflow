@@ -70,7 +70,7 @@ static const int32_t LOTS[NLOT][12] = {
 static int32_t PAL[48];     // the sixteen steps of this package's lot
 
 static uint8_t* MC = nullptr;  // the dye step (bits 0-3), the direction (bit 4), how far from the middle (bits 5-6), 128 bare
-static uint8_t* MP = nullptr;  // the run that laid it
+static uint8_t* MP = nullptr;  // the run that laid it, mod 64 (bits 0-5), and the pile of thread on its own track (bits 6-7)
 // the package's face, by s, an LED's offset from the axis over the radius in 1024ths, from -1024 at index 0:
 // the angle round from the front (65536ths of a turn), the normal's depth (Q14), the key's diffuse and the light with the ambient
 static int16_t* FTH = nullptr;
@@ -201,7 +201,7 @@ static inline int32_t tsteps() { return 196 + (((k1V + 4096) * 468) >> 13); }
 
 static void resetMap() {
   memset(MC, 128, NR * NU);
-  memset(MP, (pass + 128) & 255, NR * NU);
+  memset(MP, (pass + 32) & 63, NR * NU);
   for (int r = 0; r < NR; r++) AMT[r] = 0;
 }
 
@@ -242,8 +242,17 @@ static void stamp(int32_t u, int32_t y, int32_t cb) {
       // how far from the thread's middle, in quarters of its half width squared
       const int32_t q = ((d2 * 4) / TR2) << 5;
       const int32_t i = r * NU + ((ui + du) & 255);
-      if (MP[i] != (uint8_t)pass) {
-        MP[i] = (uint8_t)pass;
+      const int32_t m = MP[i];
+      if ((m & 63) != pass) {
+        // laid on its own track, the same way, within the last four runs: the pile grows
+        const int32_t c0 = MC[i];
+        int32_t pl = m >> 6;
+        if (c0 != 128 && ((pass - m) & 63) <= 4 && (c0 & 16) == (cb & 16)) {
+          if (pl < 3) pl++;
+        } else {
+          pl = 0;
+        }
+        MP[i] = (uint8_t)(pass | (pl << 6));
         AMT[r]++;
         MC[i] = (uint8_t)(cb | q);
       } else if ((MC[i] & 96) > q || (MC[i] & 31) != cb) {
@@ -272,12 +281,12 @@ static void wind() {
   const int32_t h = p >> 15;
   if (h != half) {
     half = h;
-    pass = (pass + 1) & 255;
-    // every 64 runs, cells laid more than 100 runs ago are held at 100, so the count never wraps onto them
-    if ((pass & 63) == 0) {
-      const uint8_t old = (uint8_t)((pass - 100) & 255);
+    pass = (pass + 1) & 63;
+    // every 16 runs, cells laid more than 40 runs ago are held at 40, so the count never wraps onto them
+    if ((pass & 15) == 0) {
+      const int32_t old = (pass - 40) & 63;
       for (int32_t i = 0; i < NR * NU; i++)
-        if (((pass - MP[i]) & 255) > 100) MP[i] = old;
+        if (((pass - MP[i]) & 63) > 40) MP[i] = (uint8_t)((MP[i] & 192) | old);
     }
   }
   const int32_t t16 = half ? (65536 - p) << 1 : p << 1;
@@ -425,20 +434,23 @@ void draw() {
         } else {
           const int32_t d = c & 15;
           const int32_t up = (c >> 4) & 1;
-          int32_t a = (pass - MP[idx]) & 255;
+          const int32_t mp = MP[idx];
+          int32_t a = (pass - mp) & 63;
           if (a > 47) a = 47;
+          const int32_t pl = mp >> 6;
           const int32_t ro = r * NU;
           const int32_t u = idx - ro;
-          int32_t al = (pass - MP[ro + ((u + 255) & 255)]) & 255;
-          int32_t ar = (pass - MP[ro + ((u + 1) & 255)]) & 255;
-          int32_t au = r > 0 ? (pass - MP[idx - NU]) & 255 : a;
-          int32_t ad = r < NR - 1 ? (pass - MP[idx + NU]) & 255 : a;
+          int32_t al = (pass - MP[ro + ((u + 255) & 255)]) & 63;
+          int32_t ar = (pass - MP[ro + ((u + 1) & 255)]) & 63;
+          int32_t au = r > 0 ? (pass - MP[idx - NU]) & 63 : a;
+          int32_t ad = r < NR - 1 ? (pass - MP[idx + NU]) & 63 : a;
           if (al > 12) al = 12;
           if (ar > 12) ar = 12;
           if (au > 12) au = 12;
           if (ad > 12) ad = 12;
           const int32_t sl = (al - ar + au - ad) * 9;
-          int32_t f = ((AGE[a] * PROF[(c >> 5) & 3]) >> 8) + sl;
+          // a pile of thread on its own track stands up into the light
+          int32_t f = ((AGE[a] * PROF[(c >> 5) & 3]) >> 8) + sl + ((pl * AGE[a] * 12) >> 6);
           if (f < 40) f = 40;
           const int32_t sh = (lit * f) >> 14;
           const int32_t pr = PAL[d * 3];
@@ -451,7 +463,7 @@ void draw() {
           if (td < 0) td = -td;
           td >>= 6;
           if (td > 256) td = 256;
-          const int32_t spc = (((SPEC[td] * dif) >> 14) * AGE[a]) >> 8;
+          const int32_t spc = (((((SPEC[td] * dif) >> 14) * AGE[a]) >> 8) * (4 + 2 * pl)) >> 2;
           cr += (spc * (pr + 120)) >> 10;
           cg += (spc * (pg + 120)) >> 10;
           cb += (spc * (pb + 120)) >> 10;
