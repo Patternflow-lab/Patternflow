@@ -11,17 +11,16 @@
 // LEDs. A step, 60 a second, moves up to 160 discs in three sub-steps: the
 // discs are kept sorted by height with an insertion sort, each pair closer in
 // height than a radius and the largest radius is tested, and a touching pair
-// costs a few Newton
-// steps of an integer square root started from the sum of the radii, two
-// divisions and a search of six remembered contacts. A frame draws the four
-// shelves and, for each disc, walks the LEDs inside it once to list them and
-// once more for each of its contacts, adding that contact's point-load stress
-// with one table reciprocal. The largest shear, taken as the larger part plus
-// three eighths of the smaller, picks the interference colour from a table.
-// setFrame() leaves the frame dark and discs all but never share an LED, so
-// each LED goes straight to setPixel() and there is no frame buffer. setup()
-// builds the sine, colour and reciprocal tables and allocates the discs and
-// the contacts, about 70 KB, once. No libm call runs, and nothing is
+// costs a few Newton steps of an integer square root started from the sum of
+// the radii, two divisions and a search of six remembered contacts. A frame
+// draws the four shelves and, for each disc, walks the LEDs inside it once to
+// list them and once more for each of its contacts, adding that contact's
+// point-load stress with one table reciprocal. The largest shear, taken as the
+// larger part plus three eighths of the smaller, picks the interference colour
+// from a table. setFrame() leaves the frame dark and discs all but never share
+// an LED, so each LED goes straight to setPixel() and there is no frame buffer.
+// setup() builds the sine, colour and reciprocal tables and allocates the discs
+// and the contacts, about 70 KB, once. No libm call runs, and nothing is
 // allocated after setup().
 
 #pragma once
