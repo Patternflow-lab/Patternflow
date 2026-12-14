@@ -64,17 +64,12 @@ function isqrt(n) {
 }
 
 // the light through the shell of fluff, by the distance from the centre squared over the radius
-// squared in 256ths, up to 320; the inside of the shell is at 0.80 of the radius
-const SHELL = new Int32Array(321);
-for (let i = 0; i <= 320; i++) {
-  if (i <= 256) SHELL[i] = isqrt(65536 - 256 * i) - isqrt(i < 164 ? 41984 - 256 * i : 0);
-  else SHELL[i] = ((320 - i) * 18) >> 6;
-}
-// the halo round a clock, by the same measure over 2.25 times the radius squared
-const HALO = new Int32Array(257);
-for (let i = 0; i <= 256; i++) {
-  const u = 256 - i;
-  HALO[i] = (u * u * u) >> 16;
+// squared in 256ths, up to 400: the path through a shell whose inside is at 0.80 of the radius, a
+// little light scattered into the middle, and a glow outside it to 1.25 radii
+const SHELL = new Int32Array(401);
+for (let i = 0; i <= 400; i++) {
+  if (i <= 256) SHELL[i] = isqrt(65536 - 256 * i) - isqrt(i < 164 ? 41984 - 256 * i : 0) + (((256 - i) * 25) >> 8);
+  else SHELL[i] = ((400 - i) * (400 - i) * 20) >> 14;
 }
 // the sky by row: deep blue above, rose low down, warm near the grass where the sun is
 const SKY = new Int32Array(H * 3);
@@ -499,28 +494,33 @@ export function draw(display, params) {
       put(bxi, ty - 3, (70 * bw) >> 8, (70 * bw) >> 8, (60 * bw) >> 8);
       if (stg === 0) continue;
     }
-    // how full each cell of the disc still is, padded with the clock's whole fullness
+    // how full each cell of the disc still is; a corner cell with no seeds takes the clock's whole
+    // fullness, and the border copies the cell inside it so the glow goes where the seeds went
     const frac = ((st.left[h] << 8) / st.ns[h]) | 0;
     const hb = h * NG * NG;
-    for (let c = 0; c < (NG + 2) * (NG + 2); c++) FULL[c] = frac;
+    const NP = NG + 2;
     for (let gy = 0; gy < NG; gy++) {
       for (let gx = 0; gx < NG; gx++) {
         const c0 = CNT0[hb + gy * NG + gx];
-        if (c0 > 0) FULL[(gy + 1) * (NG + 2) + gx + 1] = ((CNT[hb + gy * NG + gx] << 8) / c0) | 0;
+        FULL[(gy + 1) * NP + gx + 1] = c0 > 0 ? ((CNT[hb + gy * NG + gx] << 8) / c0) | 0 : frac;
       }
+      FULL[(gy + 1) * NP] = FULL[(gy + 1) * NP + 1];
+      FULL[(gy + 1) * NP + NG + 1] = FULL[(gy + 1) * NP + NG];
+    }
+    for (let gx = 0; gx < NP; gx++) {
+      FULL[gx] = FULL[NP + gx];
+      FULL[(NG + 1) * NP + gx] = FULL[NG * NP + gx];
     }
     const rr = (r * open) >> 8; // radius now, LEDs
     const rq = (r * open) >> 2; // and in 64ths
     const rt = (rq * 236) >> 8; // where the tufts sit, a little inside the fluff's edge
     if (rr > 0) {
-      const ha = (((frac * open) >> 8) * fade) >> 8;
       const lit = (open * fade) >> 8;
-      const R = (rr * 11) >> 3; // the halo reaches 1.375 radii
+      const R = (rr * 5) >> 2; // the glow reaches 1.25 radii
       const R2 = R * R * 64;
       const r2 = rr * rr * 64; // 8ths of an LED, squared
       const kg = (128 << 12) / rr | 0; // grid 256ths of a cell per 8th of an LED, 4096ths
-      const kR = (16777216 / R2) | 0; // so that (d2 * kR) >> 16 is d2 over R2 in 256ths, with no division per LED
-      const kr = (16777216 / r2) | 0;
+      const kr = (16777216 / r2) | 0; // so that (d2 * kr) >> 16 is d2 over r2 in 256ths, with no division per LED
       const cxi = hx >> 8;
       const cyi = hy >> 8;
       const fxo = (hx >> 5) & 7;
@@ -552,14 +552,12 @@ export function draw(display, params) {
           const d2 = dx8 * dx8 + dy2;
           if (d2 >= R2) continue;
           const i = y * W + x;
-          // halo
-          const v0 = (HALO[(d2 * kR) >> 16] * ha) >> 8;
-          let cr = (v0 * 30) >> 8;
-          let cg = (v0 * 22) >> 8;
-          let cb = (v0 * 20) >> 8;
-          // the shell, as full as the cells round it
+          // the shell and its glow, as full as the cells round it
           const si = (d2 * kr) >> 16;
-          if (si <= 320) {
+          let cr = 0;
+          let cg = 0;
+          let cb = 0;
+          if (si <= 400) {
             const fx = CFX[x];
             const c0 = CC0[x];
             const c1 = CC1[x];

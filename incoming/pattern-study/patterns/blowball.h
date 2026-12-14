@@ -49,8 +49,7 @@ constexpr int GROUND = 120;      // the grass line
 float ripeK = 0.0f, clocksK = 2.0f, floatK = 0.0f, swayK = 0.06f;  // where the Lab opens them
 
 static int16_t SIN[4096];
-static int16_t SHELL[321];
-static int16_t HALO[257];
+static int16_t SHELL[401];
 static int16_t SKY[H * 3];
 static int16_t CNT[MAXH * NG * NG];   // seeds left by cell
 static int16_t CNT0[MAXH * NG * NG];  // and at the start
@@ -376,15 +375,11 @@ void setup() {
   for (int j = 1; j <= 1024; j++) SIN[1024 + j] = SIN[1024 - j];
   for (int j = 1; j < 2048; j++) SIN[2048 + j] = (int16_t)(-SIN[j]);
   // the light through the shell of fluff, by the distance from the centre squared over the radius
-  // squared in 256ths, up to 320; the inside of the shell is at 0.80 of the radius
-  for (int32_t i = 0; i <= 320; i++) {
-    if (i <= 256) SHELL[i] = (int16_t)(isqrt(65536 - 256 * i) - isqrt(i < 164 ? 41984 - 256 * i : 0));
-    else SHELL[i] = (int16_t)(((320 - i) * 18) >> 6);
-  }
-  // the halo round a clock, by the same measure over 2.25 times the radius squared
-  for (int32_t i = 0; i <= 256; i++) {
-    const int32_t u = 256 - i;
-    HALO[i] = (int16_t)((u * u * u) >> 16);
+  // squared in 256ths, up to 400: the path through a shell whose inside is at 0.80 of the radius, a
+  // little light scattered into the middle, and a glow outside it to 1.25 radii
+  for (int32_t i = 0; i <= 400; i++) {
+    if (i <= 256) SHELL[i] = (int16_t)(isqrt(65536 - 256 * i) - isqrt(i < 164 ? 41984 - 256 * i : 0) + (((256 - i) * 25) >> 8));
+    else SHELL[i] = (int16_t)(((400 - i) * (400 - i) * 20) >> 14);
   }
   // the sky by row: deep blue above, rose low down, warm near the grass where the sun is
   for (int32_t y = 0; y < H; y++) {
@@ -528,28 +523,33 @@ void draw() {
       put(bxi, ty - 3, (70 * bw) >> 8, (70 * bw) >> 8, (60 * bw) >> 8);
       if (stg == 0) continue;
     }
-    // how full each cell of the disc still is, padded with the clock's whole fullness
+    // how full each cell of the disc still is; a corner cell with no seeds takes the clock's whole
+    // fullness, and the border copies the cell inside it so the glow goes where the seeds went
     const int32_t frac = (left[h] << 8) / nsS[h];
     const int hb = h * NG * NG;
-    for (int c = 0; c < (NG + 2) * (NG + 2); c++) FULL[c] = frac;
+    constexpr int NP = NG + 2;
     for (int gy = 0; gy < NG; gy++) {
       for (int gx = 0; gx < NG; gx++) {
         const int32_t c0 = CNT0[hb + gy * NG + gx];
-        if (c0 > 0) FULL[(gy + 1) * (NG + 2) + gx + 1] = ((int32_t)CNT[hb + gy * NG + gx] << 8) / c0;
+        FULL[(gy + 1) * NP + gx + 1] = c0 > 0 ? ((int32_t)CNT[hb + gy * NG + gx] << 8) / c0 : frac;
       }
+      FULL[(gy + 1) * NP] = FULL[(gy + 1) * NP + 1];
+      FULL[(gy + 1) * NP + NG + 1] = FULL[(gy + 1) * NP + NG];
+    }
+    for (int gx = 0; gx < NP; gx++) {
+      FULL[gx] = FULL[NP + gx];
+      FULL[(NG + 1) * NP + gx] = FULL[NG * NP + gx];
     }
     const int32_t rr = (r * open) >> 8;  // radius now, LEDs
     const int32_t rq = (r * open) >> 2;  // and in 64ths
     const int32_t rt = (rq * 236) >> 8;  // where the tufts sit, a little inside the fluff's edge
     if (rr > 0) {
-      const int32_t ha = (((frac * open) >> 8) * fade) >> 8;
       const int32_t lit = (open * fade) >> 8;
-      const int32_t R = (rr * 11) >> 3;  // the halo reaches 1.375 radii
+      const int32_t R = (rr * 5) >> 2;  // the glow reaches 1.25 radii
       const int32_t R2 = R * R * 64;
       const int32_t r2 = rr * rr * 64;  // 8ths of an LED, squared
       const int32_t kg = (128 << 12) / rr;  // grid 256ths of a cell per 8th of an LED, 4096ths
-      const int32_t kR = 16777216 / R2;  // so that (d2 * kR) >> 16 is d2 over R2 in 256ths, with no division per LED
-      const int32_t kr = 16777216 / r2;
+      const int32_t kr = 16777216 / r2;  // so that (d2 * kr) >> 16 is d2 over r2 in 256ths, with no division per LED
       const int32_t cxi = hx >> 8;
       const int32_t cyi = hy >> 8;
       const int32_t fxo = (hx >> 5) & 7;
@@ -581,14 +581,12 @@ void draw() {
           const int32_t d2 = dx8 * dx8 + dy2;
           if (d2 >= R2) continue;
           const int i = y * W + x;
-          // halo
-          const int32_t v0 = (HALO[(d2 * kR) >> 16] * ha) >> 8;
-          int32_t cr = (v0 * 30) >> 8;
-          int32_t cg = (v0 * 22) >> 8;
-          int32_t cb = (v0 * 20) >> 8;
-          // the shell, as full as the cells round it
+          // the shell and its glow, as full as the cells round it
           const int32_t si = (d2 * kr) >> 16;
-          if (si <= 320) {
+          int32_t cr = 0;
+          int32_t cg = 0;
+          int32_t cb = 0;
+          if (si <= 400) {
             const int32_t fx = CFX[x];
             const int32_t c0 = CC0[x];
             const int32_t c1 = CC1[x];
