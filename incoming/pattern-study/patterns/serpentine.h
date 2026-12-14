@@ -63,12 +63,8 @@ constexpr int32_t NT = 2048;
 
 float figureK = 0.0f, wandsK = 2.0f, drapeK = 0.0f, lampsK = 0.06f;  // where the Lab opens them
 
-static const int32_t GELS[3][4][3] = {
-    {{255, 150, 40}, {255, 70, 110}, {255, 210, 150}, {110, 230, 80}},
-    {{150, 56, 255}, {255, 40, 50}, {60, 110, 255}, {255, 180, 40}},
-    {{30, 210, 170}, {230, 60, 200}, {70, 170, 255}, {255, 120, 30}},
-};
-static const int32_t GELSTEP[3] = {59257, 92246, 34022};  // 2^28ths of the list a step; once round in 151, 97 and 263 seconds
+// the colour wheel the gels are cut from: red, amber, green, teal, blue, violet, and back to red
+static const int32_t WHEEL[6][3] = {{255, 50, 20}, {255, 160, 20}, {130, 235, 40}, {20, 210, 200}, {50, 90, 255}, {190, 40, 255}};
 
 static int16_t SIN[4096];
 static int32_t LC[NR], KC[NR], QA[NR];
@@ -95,7 +91,8 @@ static int32_t* MESH = nullptr;  // knots, last places, normals, drawn places an
 static int32_t *X_, *Y_, *Z_, *PX, *PY, *PZ, *NX_, *NY_, *NZ_, *EX, *EY, *EZ, *CR;
 
 static int32_t tx[NR * 2], ty[NR * 2], tz[NR * 2], tw[NR];
-static int32_t gel[3];
+static int32_t hue = 0, hueT = 0, huet = 0;  // the gels on the wheel, of 65536, where they go, and the next cue
+static int32_t off[2], offT[2], offt[2];      // each side lamp's way round the wheel from the front one, of 4096
 
 static uint32_t seed = 1;
 static bool inited = false;
@@ -384,14 +381,29 @@ static void step() {
   ph = (ph + om) & 0xfffffff;
   pv = (pv + vdir * ((om * 13) >> 4)) & 0xfffffff;
   for (int32_t l = 0; l < 3; l++) {
-    gel[l] = (gel[l] + GELSTEP[l]) & 0xfffffff;
     // each lamp is brought up or down on its own cue
     if (--lt[l] <= 0) {
-      lvT[l] = 2600 + rndInt(1497);
-      lt[l] = 150 + rndInt(451);
+      lvT[l] = 1300 + rndInt(2797);
+      lt[l] = 120 + rndInt(301);
     }
     lv[l] += (lvT[l] - lv[l]) >> 6;
   }
+  // the gels creep round the wheel, and on a cue all three cross 30 to 60 degrees further together;
+  // about two thirds of a turn in four minutes, so no colour comes back within them
+  hueT = (hueT + 3) & 0xffff;
+  if (--huet <= 0) {
+    hueT = (hueT + 5461 + rndInt(5462)) & 0xffff;
+    huet = 1500 + rndInt(1201);
+  }
+  // and each side lamp moves nearer the front one or further round on cues of its own
+  for (int32_t i = 0; i < 2; i++) {
+    if (--offt[i] <= 0) {
+      offT[i] = 683 + rndInt(1366);
+      offt[i] = 240 + rndInt(301);
+    }
+    off[i] += (offT[i] - off[i]) >> 6;
+  }
+  hue = (hue + (((hueT - hue) & 0xffff) >> 6)) & 0xffff;
   if (--washt <= 0) {
     washT = (rndInt(61) - 30) * ONE;
     washt = 150 + rndInt(301);
@@ -459,9 +471,14 @@ static void begin() {
   ph = (int32_t)(nextR() & 0xfffffff);
   pv = (int32_t)(nextR() & 0xfffffff);
   for (int32_t l = 0; l < 3; l++) {
-    gel[l] = (int32_t)(nextR() & 0xfffffff);
     lv[l] = lvT[l] = 2600 + rndInt(1497);
     lt[l] = 150 + rndInt(451);
+  }
+  hue = hueT = rndInt(65536);
+  huet = 1500 + rndInt(1201);
+  for (int32_t i = 0; i < 2; i++) {
+    off[i] = offT[i] = 683 + rndInt(1366);
+    offt[i] = 240 + rndInt(301);
   }
   restA = 1300;
   wash = washT = washt = 0;
@@ -493,6 +510,16 @@ static void begin() {
 
 // -------- drawing --------
 
+// a colour at h, 4096ths of the way round the wheel, into LCOL at o, times the lamp's level
+static void gelAt(int32_t h, int32_t lvl, int32_t o) {
+  const int32_t p = (h & 4095) * 6;
+  const int32_t k = p >> 12;
+  const int32_t u = p & 4095;
+  const int32_t* a = WHEEL[k];
+  const int32_t* b = WHEEL[k == 5 ? 0 : k + 1];
+  for (int32_t c = 0; c < 3; c++) LCOL[o + c] = (((a[c] * (4096 - u) + b[c] * u) >> 12) * lvl) >> 12;
+}
+
 static void lamps() {
   const int32_t k4 = k4V;
   // in LEDs: all three rise together, from under the glass floor at -1 to the flies at 1
@@ -506,15 +533,11 @@ static void lamps() {
   LP[6] = 76;
   LP[7] = ly;
   LP[8] = 16;
-  for (int32_t l = 0; l < 3; l++) {
-    const int32_t g = gel[l];
-    const int32_t k = g >> 26;           // which gel of four
-    const int32_t u = (g >> 14) & 4095;  // how far to the next
-    const int32_t* a = GELS[l][k];
-    const int32_t* b = GELS[l][(k + 1) & 3];
-    const int32_t lvl = lv[l];
-    for (int32_t c = 0; c < 3; c++) LCOL[l * 3 + c] = (((a[c] * (4096 - u) + b[c] * u) >> 12) * lvl) >> 12;
-  }
+  // the front lamp at the colour of the cue, the left one a little before it on the wheel, the right one after
+  const int32_t h = hue >> 4;
+  gelAt(h, lv[0], 0);
+  gelAt(h - off[0], lv[1], 3);
+  gelAt(h + off[1], lv[2], 6);
 }
 
 // carry each knot on from the last step by the part of a step since it, and light it

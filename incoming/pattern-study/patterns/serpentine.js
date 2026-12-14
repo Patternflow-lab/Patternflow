@@ -16,7 +16,7 @@
 // Knob 3: Drape. How heavy the silk is. At -1 thin gauze that the air holds up for seconds, ripples at every turn and lets the lamps through, so it glows faintly whichever way it faces; at the opening China silk; at 1 heavy satin that swings in long arcs, drops straight when the wands stop and throws back a sheen where it faces a lamp.
 // Knob 4: Lamps. Where the three lamps stand: at -1 under a glass floor, lighting the silk from below so its lowest folds burn; at the opening low at the sides of the stage; at 1 high in the flies, so the tops of the folds catch the light and the hem goes dark.
 //
-// What the picture is. A dark stage seen from the stalls, with a glossy floor along the bottom that mirrors what is above it. A dancer stands in the middle, hidden in a circle of silk 144 LEDs across that hangs from her neck, with a wand sewn into it along each side. She swings the wands and the silk follows them through the air, so the picture is the silk alone: sheets that lift, fold over and fall. As she dances she turns to either side, crosses the stage and rises onto her toes or sinks. It is lit by three lamps, one in front of her and one at either side, each with a gel that changes slowly and each brought up and down on its own cue; silk seen edge on, or lying in several layers, glows brightest. The side lamps also wash the black cloth behind her in their two colours, a band that drifts up and down. Every minute or so she lets the wands down for a few seconds and the silk falls round her before she lifts it again, sometimes turning the other way.
+// What the picture is. A dark stage seen from the stalls, with a glossy floor along the bottom that mirrors what is above it. A dancer stands in the middle, hidden in a circle of silk 144 LEDs across that hangs from her neck, with a wand sewn into it along each side. She swings the wands and the silk follows them through the air, so the picture is the silk alone: sheets that lift, fold over and fall. As she dances she turns to either side, crosses the stage and rises onto her toes or sinks. It is lit by three lamps, one in front of her and one at either side, each brought up and down on its own cue. Their gels are of one colour, the side lamps a little either side of the front one round the colour wheel, and they creep round the wheel and every minute or so cross 30 to 60 degrees further together, so over four minutes the whole silk turns from red through amber and green to blue and violet; silk seen edge on, or lying in several layers, glows brightest. The side lamps also wash the black cloth behind her in their two colours, a band that drifts up and down. Every minute or so she lets the wands down for a few seconds and the silk falls round her before she lifts it again, sometimes turning the other way.
 // The model. Everything is integers, positions in 1024ths of an LED, and the silk moves 30 steps a second; a frame between two steps carries it on by its own speed. The silk is a polar mesh, 36 spokes by 11 rings, held at the neck ring and pulled toward the wand along two opposite spokes. Each step moves every free knot by Verlet with air drag and gravity, takes away part of its speed across the cloth (the air the silk pushes on), then twice over shortens every link that is longer than its length and never pushes a slack one apart, so the silk can bunch into folds. A frame lights each knot by the three lamps through its normal and lays each mesh cell down, at half the panel's resolution, as points no more than three LEDs apart, each carrying the light of a piece of silk of the cell's size, so the light a cell sends out stays the same however it turns; the panel reads that half-size picture back through a linear blend.
 
 const W = 64;
@@ -120,28 +120,24 @@ for (let n = 1; n < 80; n++) INV[n] = (65536 / n) | 0;
 const FR = new Int32Array(81);
 for (let n = 1; n <= 8; n++) for (let j = 0; j < n; j++) FR[n * 9 + j] = (((2 * j + 1) << 11) / n) | 0;
 
-// gels the lamps pass through, a slow way round each list
-const GELS = [
-  [
-    [255, 150, 40],
-    [255, 70, 110],
-    [255, 210, 150],
-    [110, 230, 80],
-  ],
-  [
-    [150, 56, 255],
-    [255, 40, 50],
-    [60, 110, 255],
-    [255, 180, 40],
-  ],
-  [
-    [30, 210, 170],
-    [230, 60, 200],
-    [70, 170, 255],
-    [255, 120, 30],
-  ],
+// the colour wheel the gels are cut from: red, amber, green, teal, blue, violet, and back to red
+const WHEEL = [
+  [255, 50, 20],
+  [255, 160, 20],
+  [130, 235, 40],
+  [20, 210, 200],
+  [50, 90, 255],
+  [190, 40, 255],
 ];
-const GELSTEP = [59257, 92246, 34022]; // 2^28ths of the list a step; once round in 151, 97 and 263 seconds, so no two come round together within four minutes
+// a colour at h, 4096ths of the way round the wheel, into LCOL at o, times the lamp's level
+function gelAt(h, lv, o) {
+  const p = (h & 4095) * 6;
+  const k = p >> 12;
+  const u = p & 4095;
+  const a = WHEEL[k];
+  const b = WHEEL[k === 5 ? 0 : k + 1];
+  for (let c = 0; c < 3; c++) LCOL[o + c] = (((a[c] * (4096 - u) + b[c] * u) >> 12) * lv) >> 12;
+}
 
 const ACC = new Uint32Array(TW * TH * 3);
 const LIT = new Uint8Array(TH);
@@ -203,7 +199,12 @@ function newState() {
     hold: 0, // steps left at rest
     vdir: 1, // which way she turns
     rest: 1300, // where the wands rest, 4096ths of a turn from straight down
-    gel: new Int32Array(3),
+    hue: 0, // where the gels stand on the wheel, of 65536, and where they are going; only ever forward
+    hueT: 0,
+    huet: 0, // steps to the next cue
+    off: new Int32Array(2), // how far round the wheel each side lamp stands from the front one, of 4096,
+    offT: new Int32Array(2), // where it is going
+    offt: new Int32Array(2), // and steps to its next cue
     lv: new Int32Array(3), // each lamp's level, of 4096, and where it is going
     lvT: new Int32Array(3),
     lt: new Int32Array(3), // steps until it goes somewhere else
@@ -470,14 +471,29 @@ function step(st) {
   st.ph = (st.ph + st.om) & 0xfffffff;
   st.pv = (st.pv + st.vdir * ((st.om * 13) >> 4)) & 0xfffffff;
   for (let l = 0; l < 3; l++) {
-    st.gel[l] = (st.gel[l] + GELSTEP[l]) & 0xfffffff;
     // each lamp is brought up or down on its own cue
     if (--st.lt[l] <= 0) {
-      st.lvT[l] = 2600 + rndInt(st, 1497);
-      st.lt[l] = 150 + rndInt(st, 451);
+      st.lvT[l] = 1300 + rndInt(st, 2797);
+      st.lt[l] = 120 + rndInt(st, 301);
     }
     st.lv[l] += (st.lvT[l] - st.lv[l]) >> 6;
   }
+  // the gels creep round the wheel, and on a cue all three cross 30 to 60 degrees further together;
+  // about two thirds of a turn in four minutes, so no colour comes back within them
+  st.hueT = (st.hueT + 3) & 0xffff;
+  if (--st.huet <= 0) {
+    st.hueT = (st.hueT + 5461 + rndInt(st, 5462)) & 0xffff;
+    st.huet = 1500 + rndInt(st, 1201);
+  }
+  // and each side lamp moves nearer the front one or further round on cues of its own
+  for (let i = 0; i < 2; i++) {
+    if (--st.offt[i] <= 0) {
+      st.offT[i] = 683 + rndInt(st, 1366);
+      st.offt[i] = 240 + rndInt(st, 301);
+    }
+    st.off[i] += (st.offT[i] - st.off[i]) >> 6;
+  }
+  st.hue = (st.hue + (((st.hueT - st.hue) & 0xffff) >> 6)) & 0xffff;
   if (--st.washt <= 0) {
     st.washT = (rndInt(st, 61) - 30) * ONE;
     st.washt = 150 + rndInt(st, 301);
@@ -547,9 +563,14 @@ function begin(st) {
   st.ph = next(st) & 0xfffffff;
   st.pv = next(st) & 0xfffffff;
   for (let l = 0; l < 3; l++) {
-    st.gel[l] = next(st) & 0xfffffff;
     st.lv[l] = st.lvT[l] = 2600 + rndInt(st, 1497);
     st.lt[l] = 150 + rndInt(st, 451);
+  }
+  st.hue = st.hueT = rndInt(st, 65536);
+  st.huet = 1500 + rndInt(st, 1201);
+  for (let i = 0; i < 2; i++) {
+    st.off[i] = st.offT[i] = 683 + rndInt(st, 1366);
+    st.offt[i] = 240 + rndInt(st, 301);
   }
   st.vdir = rndInt(st, 2) === 0 ? 1 : -1;
   aim(st);
@@ -606,15 +627,11 @@ function lamps(st) {
   LP[6] = 76;
   LP[7] = ly;
   LP[8] = 16;
-  for (let l = 0; l < 3; l++) {
-    const g = st.gel[l];
-    const k = g >> 26; // which gel of four
-    const u = (g >> 14) & 4095; // how far to the next
-    const a = GELS[l][k];
-    const b = GELS[l][(k + 1) & 3];
-    const lv = st.lv[l];
-    for (let c = 0; c < 3; c++) LCOL[l * 3 + c] = (((a[c] * (4096 - u) + b[c] * u) >> 12) * lv) >> 12;
-  }
+  // the front lamp at the colour of the cue, the left one a little before it on the wheel, the right one after
+  const h = st.hue >> 4;
+  gelAt(h, st.lv[0], 0);
+  gelAt(h - st.off[0], st.lv[1], 3);
+  gelAt(h + st.off[1], st.lv[2], 6);
 }
 
 // carry each knot on from the last step by the part of a step since it, and light it
