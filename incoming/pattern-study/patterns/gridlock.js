@@ -171,10 +171,10 @@ const pillarOf = (st) => (st.k4 <= 410 ? 0 : Math.floor(((st.k4 - 410) * 2048) /
 // a second at 0, eight seconds at the opening and four minutes at 4
 const patienceOf = (st) => pow2(15, st.k2 * 10);
 
-// Bearing sets cyan's heading, 45 to 135 degrees round from amber's, and with it the box each kind looks in (3
+// Bearing sets cyan's heading, 60 to 120 degrees round from amber's, and with it the box each kind looks in (3
 // LEDs behind a walker to 3.5 ahead, and 3 to either side) and how head on the kinds meet
 function aim(st) {
-  const a = 64 + ((st.k3 * 32 + 2048) >> 12);
+  const a = 64 + ((st.k3 * 21 + 2048) >> 12);
   HX[1] = a <= 64 ? SIN[a] : SIN[128 - a];
   HY[1] = a <= 64 ? -SIN[64 - a] : SIN[a - 64];
   for (let k = 0; k < 3; k++) {

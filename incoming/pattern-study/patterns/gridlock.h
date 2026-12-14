@@ -229,10 +229,10 @@ static inline int32_t pillarOf() { return k4V <= 410 ? 0 : ((k4V - 410) * 2048) 
 // a second at 0, eight seconds at the opening and four minutes at 4
 static inline int32_t patienceOf() { return pow2(15, k2V * 10); }
 
-// Bearing sets cyan's heading, 45 to 135 degrees round from amber's, and with it the box each kind looks in (3
+// Bearing sets cyan's heading, 60 to 120 degrees round from amber's, and with it the box each kind looks in (3
 // LEDs behind a walker to 3.5 ahead, and 3 to either side) and how head on the kinds meet
 static void aim() {
-  const int32_t a = 64 + ((k3V * 32 + 2048) >> 12);
+  const int32_t a = 64 + ((k3V * 21 + 2048) >> 12);
   HXK[1] = a <= 64 ? SIN[a] : SIN[128 - a];
   HYK[1] = a <= 64 ? -SIN[64 - a] : SIN[a - 64];
   for (int k = 0; k < 3; k++) {
