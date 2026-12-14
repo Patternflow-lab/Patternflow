@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
-// Pattern: Counterflow
+// Pattern: Gridlock
 // Author:  patternflow-lab
-// Lineage: lane formation in counterflowing pedestrians and driven colloids (Helbing and Molnar's social force model, 1995; Dzubiella, Hoffmann and Lowen, 2002) and the slanting stripes of crossing flows (Cividini, Appert-Rolland and Hilhorst, 2013), done here with a sidestep, a steer and a brake instead of forces at a distance. Original code, pattern round 472.
-// Twin:    incoming/pattern-study/patterns/counterflow.js (the JavaScript is the source of truth)
+// Lineage: lane formation in gridlocking pedestrians and driven colloids (Helbing and Molnar's social force model, 1995; Dzubiella, Hoffmann and Lowen, 2002) and the slanting stripes of crossing flows (Cividini, Appert-Rolland and Hilhorst, 2013), done here with a sidestep, a steer and a brake instead of forces at a distance. Original code, pattern round 472.
+// Twin:    incoming/pattern-study/patterns/gridlock.js (the JavaScript is the source of truth)
 //
-// The device's copy of Counterflow, in the form Pattern Lab's C++ export
+// The device's copy of Gridlock, in the form Pattern Lab's C++ export
 // writes: one namespace with NAME, KNOB_LABELS, setup(), update() and draw().
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
@@ -33,9 +33,9 @@
 #include "src/core_params.h"
 #include "src/core_math.h"
 
-namespace Counterflow {
-const char* NAME = "Counterflow";
-const char* const KNOB_LABELS[4] = {"Crowd", "Keep", "Cross", "Door"};
+namespace Gridlock {
+const char* NAME = "Gridlock";
+const char* const KNOB_LABELS[4] = {"Crowd", "Patience", "Bearing", "Pillar"};
 constexpr bool ABSOLUTE_READY = true;
 
 constexpr int FRAME_W = 64;
@@ -52,8 +52,10 @@ constexpr int NVIS = 32;         // a party cutting across
 constexpr int NT = NMAX + NVIS;
 constexpr int NB = 512;         // buckets of 4 by 4 LEDs, 16 across and 32 down
 constexpr int32_t LUM = 400;    // light a walker lays down every other step
+constexpr int32_t CX = 32 << 8;  // the pillar's middle, 256ths of an LED
+constexpr int32_t CY = 64 << 8;
 
-float crowdK = 0.0f, keepK = 2.0f, crossK = 0.0f, doorK = 0.06f;  // where the Lab opens them
+float crowdK = 0.0f, patienceK = 2.0f, bearingK = 0.0f, pillarK = 0.06f;  // where the Lab opens them
 
 // colours, 256ths of each channel: amber, the crowd going up, cyan, the other, and rose, a party cutting across
 static const int32_t COL[9] = {
@@ -65,10 +67,10 @@ static const int32_t COL[9] = {
 static const int32_t SIN[65] = {
     0, 101, 201, 301, 401, 501, 601, 700, 799, 897, 995, 1092, 1189, 1285, 1380, 1474, 1567, 1660, 1751, 1842, 1931, 2019, 2106, 2191, 2276, 2359, 2440, 2520, 2598, 2675, 2751, 2824, 2896, 2967, 3035, 3102, 3166, 3229, 3290, 3349, 3406, 3461, 3513, 3564, 3612, 3659, 3703, 3745, 3784, 3822, 3857, 3889, 3920, 3948, 3973, 3996, 4017, 4036, 4052, 4065, 4076, 4085, 4091, 4095, 4096,
 };
-// each kind's heading, 4096ths: amber walks up, cyan walks down at Cross 0 and swings round toward the right as
-// Cross grows, walking straight across at 1, and the party walks left
-static int32_t HXK[3] = {0, 0, -4096};
-static int32_t HYK[3] = {-4096, 4096, 0};
+// each kind's heading, 4096ths: amber walks up, cyan walks right at the opening and turns toward up-right or
+// down-right with Bearing, and the party walks left
+static int32_t HXK[3] = {0, 4096, -4096};
+static int32_t HYK[3] = {-4096, 0, 0};
 // the box each kind looks in round a walker, 4096ths of an LED (left, right, top, bottom), whether it walks more
 // along the panel than across, and for each pair of kinds how head on they meet, 4096ths
 static int32_t LOOK[12];
@@ -95,6 +97,7 @@ static int32_t* FX = nullptr;
 static int32_t* FY = nullptr;
 static int32_t* BK = nullptr;
 static int32_t* WANT = nullptr;
+static int32_t* WAIT = nullptr;  // steps a walker has stood blocked
 static int32_t* ORD = nullptr;
 static uint8_t* KD = nullptr;
 static int32_t BSTART[NB + 1];
@@ -103,7 +106,7 @@ static int32_t BFILL[NB];
 static uint32_t seed = 1;
 static int32_t nW = 0, nVis = 0;
 static int32_t up = 2048, upT = 2048, upW = 0, sw = 0, tw = 0;
-static int32_t door = W << 11;
+static int32_t pil = 0;  // the pillar's radius, 256ths of an LED, as it eases
 static int32_t cnt[2];
 static int32_t TGT[2];
 static int32_t k1V = 0, k2V = 0, k3V = 0, k4V = 245;
@@ -112,7 +115,7 @@ static int32_t ph = 0;
 static int32_t tacc = 0;
 static bool inited = false;
 
-static bool ready() { return PR && PG && PB && X && Y && VX && VY && PACE && STOP && LIFE && FX && FY && BK && WANT && ORD && KD; }
+static bool ready() { return PR && PG && PB && X && Y && VX && VY && PACE && STOP && LIFE && FX && FY && BK && WANT && WAIT && ORD && KD; }
 
 static inline uint32_t rnd32() { return esp_random(); }
 static inline uint32_t nextR() {
@@ -177,6 +180,7 @@ void setup() {
     FY = (int32_t*)PFMem::alloc(NT * sizeof(int32_t));
     BK = (int32_t*)PFMem::alloc(NT * sizeof(int32_t));
     WANT = (int32_t*)PFMem::alloc(NT * sizeof(int32_t));
+    WAIT = (int32_t*)PFMem::alloc(NT * sizeof(int32_t));
     ORD = (int32_t*)PFMem::alloc(NT * sizeof(int32_t));
     KD = (uint8_t*)PFMem::alloc(NT);
   }
@@ -198,6 +202,7 @@ void setup() {
     FY[i] = 0;
     BK[i] = 0;
     WANT[i] = 0;
+    WAIT[i] = 0;
     ORD[i] = 0;
     KD[i] = 0;
   }
@@ -211,27 +216,25 @@ void setup() {
 
 static void readKnobs() {
   k1V = imax(-4096, imin(4096, PFMath::ifloor(crowdK * 4096.0f)));
-  k2V = imax(0, imin(4096, PFMath::ifloor(keepK * 1024.0f)));
-  k3V = imax(0, imin(4096, PFMath::ifloor(crossK * 4096.0f)));
-  k4V = imax(0, imin(4096, PFMath::ifloor(doorK * 4096.0f)));
+  k2V = imax(0, imin(4096, PFMath::ifloor(patienceK * 1024.0f)));
+  k3V = imax(-4096, imin(4096, PFMath::ifloor(bearingK * 4096.0f)));
+  k4V = imax(0, imin(4096, PFMath::ifloor(pillarK * 4096.0f)));
 }
 
-// how many walk: 126 times 2 to the power 1.15 Crowd, 56 to 279
-static inline int32_t crowdOf() { return imin(NMAX, pow2(126, (k1V * 4710) >> 12)); }
-// the half door the knob asks for: the whole half panel below 0.1, then closing fast at first, as the square of
-// what is left of the turn, down to 4 LEDs at 1
-static inline int32_t doorOf() {
-  if (k4V <= 410) return W << 11;
-  const int32_t v = 4096 - ((k4V - 410) * 4096) / 3686;
-  return 16384 + 28 * ((v * v) >> 12);
-}
+// how many walk: 185 times 2 to the power 0.56 Crowd, 125 to 273
+static inline int32_t crowdOf() { return imin(NMAX, pow2(185, (k1V * 2300) >> 12)); }
+// the pillar's radius the knob asks for: none below 0.1, 8 LEDs at 1
+static inline int32_t pillarOf() { return k4V <= 410 ? 0 : ((k4V - 410) * 2048) / 3686; }
+// steps a blocked walker waits before it tries to slip round: 15 times 2 to the power twice Patience, a quarter of
+// a second at 0, four seconds at the opening and a minute at 4
+static inline int32_t patienceOf() { return pow2(15, k2V * 8); }
 
-// Cross sets cyan's heading, and with it the box each kind looks in (3 LEDs behind a walker to 10 ahead, and 3.2
-// to either side) and how head on the kinds meet
+// Bearing sets cyan's heading, 45 to 135 degrees round from amber's, and with it the box each kind looks in (3
+// LEDs behind a walker to 3.5 ahead, and 3 to either side) and how head on the kinds meet
 static void aim() {
-  const int32_t a = (k3V * 64 + 2048) >> 12;
-  HXK[1] = SIN[a];
-  HYK[1] = SIN[64 - a];
+  const int32_t a = 64 + ((k3V * 32 + 2048) >> 12);
+  HXK[1] = a <= 64 ? SIN[a] : SIN[128 - a];
+  HYK[1] = a <= 64 ? -SIN[64 - a] : SIN[a - 64];
   for (int k = 0; k < 3; k++) {
     const int32_t hx = HXK[k];
     const int32_t hy = HYK[k];
@@ -240,8 +243,8 @@ static void aim() {
     int32_t y0 = x0;
     int32_t y1 = -x0;
     for (int c = 0; c < 4; c++) {
-      const int32_t f = c < 2 ? -12288 : 40960;
-      const int32_t sd = (c & 1) == 0 ? -13107 : 13107;
+      const int32_t f = c < 2 ? -12288 : 14336;
+      const int32_t sd = (c & 1) == 0 ? -12288 : 12288;
       const int32_t x = (f * hx - sd * hy) >> 12;
       const int32_t y = (f * hy + sd * hx) >> 12;
       if (x < x0) x0 = x;
@@ -292,6 +295,7 @@ static void place(int i, int32_t kd) {
   FX[i] = 0;
   FY[i] = 0;
   WANT[i] = PACE[i];
+  WAIT[i] = 0;
 }
 
 static void box(int32_t X8, int32_t Y8, int32_t l, int32_t kd) {
@@ -361,16 +365,16 @@ static void step() {
       FX[i] = 0;
       FY[i] = 0;
       WANT[i] = PACE[i];
+      WAIT[i] = 0;
     }
     nVis = NVIS;
     tw = 2400 + rndInt(2400);
   }
-  // the door eases toward what the knob asks
-  const int32_t dTarget = doorOf();
-  if (door < dTarget) door = imin(dTarget, door + 256);
-  else if (door > dTarget) door = imax(dTarget, door - 256);
-  const bool wall = door < (W << 11);
-  const int32_t fk = k2V;
+  // the pillar eases toward what the knob asks
+  const int32_t pt = pillarOf();
+  if (pil < pt) pil = imin(pt, pil + 16);
+  else if (pil > pt) pil = imax(pt, pil - 16);
+  const int32_t pat = patienceOf();
   const int32_t n = nW;
   ph = (ph + 1) & 3;
   par = ph & 1;
@@ -402,7 +406,8 @@ static void step() {
     const int32_t hx = HXK[kd];
     const int32_t hy = HYK[kd];
     // a walker on its way looks round every other step, one held up every fourth
-    if (((VX[i] * hx + VY[i] * hy) >> 12) * 4 < PACE[i] ? (i & 3) != ph : ((i ^ par) & 1) != 0) continue;
+    const bool slow = ((VX[i] * hx + VY[i] * hy) >> 12) * 4 < PACE[i];
+    if (slow ? (i & 3) != ph : ((i ^ par) & 1) != 0) continue;
     const int32_t xi = X[i];
     const int32_t yi = Y[i];
     const int lk = kd * 4;
@@ -412,8 +417,10 @@ static void step() {
     const int32_t r1 = (yi + LOOK[lk + 3]) >> 14;
     int32_t fx = 0;
     int32_t fy = 0;
-    int32_t lat = 0;  // sidestep, 4096ths of an LED a step, to the walker's right
-    int32_t brake = 0;
+    int32_t lat = 0;       // sidestep, 4096ths of an LED a step, to the walker's right
+    int32_t lim = PACE[i];  // the most it may walk this step
+    int32_t ba = 4096;      // how far in front the nearest one in its way stands, 256ths of an LED
+    int32_t bs = 0;         // and how far to its right
     for (int32_t r = r0; r <= r1; r++) {
       const int32_t row = (r & 31) * 16;
       for (int32_t c = c0; c <= c1; c++) {
@@ -434,55 +441,59 @@ static void step() {
               fy -= (dy * w) >> 19;
             }
           }
-          // ahead, in the walker's own frame: how far in front, and how far to its right
+          // right in front, in the walker's own frame: within 3.5 LEDs ahead and 2.5 to either side
           const int32_t ah = (dx * hx + dy * hy) >> 12;
-          if (ah <= 0 || ah >= 2560) continue;
+          if (ah <= 0 || ah >= 896) continue;
           const int32_t sd = (dy * hx - dx * hy) >> 12;
-          if (sd >= 819 || sd <= -819) continue;
-          const int32_t nearV = 2560 - ah;
-          const int32_t asd = sd < 0 ? -sd : sd;
+          if (sd >= 640 || sd <= -640) continue;
+          if (ah < ba) {
+            ba = ah;
+            bs = sd;
+          }
           const int32_t kj = KD[j];
           if (kj == kd) {
-            // going its way: brake when close, and go round one who has all but stopped
-            if (ah < 1024) brake += ((1024 - ah) * (819 - asd)) >> 11;
+            // its own kind: no faster than the one in front
             const int32_t vj = (VX[j] * hx + VY[j] * hy) >> 12;
-            if (vj * 3 < PACE[i]) {
-              if (ah < 1280) lat += ((sd > 0 ? -1 : 1) * (1280 - ah) * (819 - asd)) >> 14;
-            } else {
-              // and fall in behind one who is walking
-              lat += (((sd * nearV) >> 8) * fk) >> 19;
-            }
+            if (vj < lim) lim = vj < 0 ? 0 : vj;
           } else {
-            // another kind: as far as it comes head on, step away from it, to the right when it is dead ahead
+            // another kind: stop dead, and as far as it comes head on, step away from it
+            lim = 0;
             const int32_t ho = HO[kd * 3 + kj];
-            if (ho > 0) lat += ((sd > 96 ? -(nearV >> 5) : nearV >> 5) * ho) >> 12;
-            // and as far as it comes across, give way to one about to cross the walker's path
-            if (ah < 1280 && ho < 4096) {
-              const int32_t vs = (VY[j] * hx - VX[j] * hy) >> 12;
-              if (asd < 256 || (sd > 0 ? vs < 0 : vs > 0)) brake += ((((1280 - ah) * (819 - asd)) >> 10) * (4096 - ho)) >> 12;
-            }
+            if (ho > 0) lat += ((sd > 96 ? -96 : 96) * ho) >> 12;
           }
         }
       }
     }
-    // the wall: a walker going along the panel is drawn toward the door within 14 LEDs of it
-    if (wall) {
-      const int32_t wy = ((((yi - (64 << 12)) + 262144) & YM) - 262144) >> 4;
-      const int32_t ay = wy < 0 ? -wy : wy;
-      if (ay < 3584 && (hy > 2048 || hy < -2048)) {
-        const int32_t xc = (xi >> 4) - 8192;
-        const int32_t lim = (door >> 4) - 512;
-        const int32_t tx = xc > lim ? lim : xc < -lim ? -lim : xc;
-        fx += ((tx - xc) * (3584 - ay)) >> 17;
+    // the pillar: pushed out of it, and stopped in front of it
+    if (pil > 0) {
+      const int32_t px = ((((CX << 4) - xi + 131072) & XM) - 131072) >> 4;
+      const int32_t py = ((((CY << 4) - yi + 262144) & YM) - 262144) >> 4;
+      const int32_t reach = pil + 896;
+      if (px < reach && px > -reach && py < reach && py > -reach && px * px + py * py < reach * reach) {
+        const int32_t inner = pil + 384;
+        if (px * px + py * py < inner * inner) {
+          fx -= px >> 3;
+          fy -= py >> 3;
+        }
+        const int32_t pa = (px * hx + py * hy) >> 12;
+        const int32_t ps = (py * hx - px * hy) >> 12;
+        if (pa > 0 && ps < pil + 320 && ps > -pil - 320) {
+          lim = 0;
+          if (pa < ba) {
+            ba = pa;
+            bs = ps;
+          }
+        }
       }
     }
+    // a walker kept standing long enough tries to slip round whoever is in its way
+    if (lim * 4 < PACE[i] && ba < 4096) {
+      WAIT[i] += slow ? 4 : 2;
+      if (WAIT[i] > pat) lat += bs > 0 ? -160 : bs < 0 ? 160 : (i & 1) == 1 ? 160 : -160;
+    } else WAIT[i] = 0;
     FX[i] = fx + ((-hy * lat) >> 12);
     FY[i] = fy + ((hx * lat) >> 12);
-    // a brake slows the walker along its own way
-    const int32_t pace = STOP[i] > 0 ? 0 : PACE[i];
-    int32_t want2 = pace - (brake > pace ? pace : brake);
-    if (want2 < 0) want2 = 0;
-    WANT[i] = want2;
+    WANT[i] = STOP[i] > 0 ? 0 : lim;
   }
   // move
   const int32_t cap = 1600;
@@ -495,7 +506,7 @@ static void step() {
     // ease toward the walker's own pace along its way and toward standing still across it
     const int32_t vf = (VX[i] * hx + VY[i] * hy) >> 12;
     const int32_t vs = (VY[i] * hx - VX[i] * hy) >> 12;
-    const int32_t nf = vf + ((want2 - vf) >> 4);
+    const int32_t nf = vf + ((want2 - vf) >> 2);
     const int32_t ns = vs - (vs >> 3);
     int32_t vx = ((hx * nf - hy * ns) >> 12) + FX[i];
     vx += (int32_t)(nextR() >> 26) - 32;
@@ -510,18 +521,7 @@ static void step() {
     const int32_t ox = X[i];
     const int32_t oy = Y[i];
     const int32_t x = (ox + vx) & XM;
-    int32_t y = (oy + vy) & YM;
-    // the wall stops anyone outside the door
-    if (wall) {
-      const int32_t wy = ((((y - (64 << 12)) + 262144) & YM) - 262144) >> 4;
-      const int32_t xc = (x >> 4) - 8192;
-      const int32_t lim = (door >> 4) - 128;
-      if (wy > -640 && wy < 640 && (xc > lim || xc < -lim)) {
-        const int32_t owy = ((((oy - (64 << 12)) + 262144) & YM) - 262144) >> 4;
-        y = (64 << 12) + (owy < 0 ? -10240 : 10240);
-        VY[i] = 0;
-      }
-    }
+    const int32_t y = (oy + vy) & YM;
     // off one end: a new walker comes in, of the kind the crowd is short of
     const bool wrapped = VERT[kd] ? (y - oy > 65536 || oy - y > 65536) : (x - ox > 65536 || ox - x > 65536);
     X[i] = x;
@@ -568,7 +568,7 @@ static void begin() {
   upW = 1800 + rndInt(3600);
   sw = 300 + rndInt(1200);
   tw = 1500 + rndInt(1800);
-  door = doorOf();
+  pil = pillarOf();
   for (int p = 0; p < NPIX; p++) {
     PR[p] = 0;
     PG[p] = 0;
@@ -582,9 +582,9 @@ static void begin() {
 
 void update(float dt, const InputFrame& input) {
   PFParams::apply(input, 0, &crowdK, -1.0f, 1.0f, 2.0f / 48.0f);
-  PFParams::apply(input, 1, &keepK, 0.0f, 4.0f, 4.0f / 48.0f);
-  PFParams::apply(input, 2, &crossK, 0.0f, 1.0f, 1.0f / 48.0f);
-  PFParams::apply(input, 3, &doorK, 0.0f, 1.0f, 1.0f / 48.0f);
+  PFParams::apply(input, 1, &patienceK, 0.0f, 4.0f, 4.0f / 48.0f);
+  PFParams::apply(input, 2, &bearingK, -1.0f, 1.0f, 2.0f / 48.0f);
+  PFParams::apply(input, 3, &pillarK, 0.0f, 1.0f, 1.0f / 48.0f);
   if (!ready()) return;
   readKnobs();
   int32_t us = (int32_t)(dt * 1000000.0f + 0.5f);
@@ -612,18 +612,23 @@ void draw() {
     const int32_t b = PB[p] >> 1;
     PFCanvas::setPixel(p & 63, p >> 6, TONE[r > 4095 ? 4095 : r], TONE[g > 4095 ? 4095 : g], TONE[b > 4095 ? 4095 : b]);
   }
-  // the wall, a cool grey bar four LEDs deep with the door left open
-  if (door < (W << 11)) {
-    const int32_t lim = door >> 12;
-    for (int x = 0; x < W; x++) {
-      const int32_t xc = x * 2 + 1 - W;
-      if (xc < lim * 2 && xc > -lim * 2) continue;
-      for (int y = 62; y < 66; y++) {
-        const bool edge = y == 62 || y == 65;
-        PFCanvas::setPixel(x, y, edge ? 70 : 34, edge ? 78 : 38, edge ? 96 : 50);
+  // the pillar, seen from above: a dark grey disc with a lighter rim
+  if (pil > 0) {
+    const int32_t rr = (pil >> 8) + 1;
+    const int32_t p2 = pil * pil;
+    const int32_t q = pil > 256 ? pil - 256 : 0;
+    const int32_t q2 = q * q;
+    for (int32_t y = 64 - rr; y <= 64 + rr; y++) {
+      const int32_t dy = y * 256 + 128 - CY;
+      for (int32_t x = 32 - rr; x <= 32 + rr; x++) {
+        const int32_t dx = x * 256 + 128 - CX;
+        const int32_t d2 = dx * dx + dy * dy;
+        if (d2 >= p2) continue;
+        if (d2 >= q2) PFCanvas::setPixel(x, y, 70, 78, 96);
+        else PFCanvas::setPixel(x, y, 30, 33, 44);
       }
     }
   }
   PFCanvas::present();
 }
-}  // namespace Counterflow
+}  // namespace Gridlock
