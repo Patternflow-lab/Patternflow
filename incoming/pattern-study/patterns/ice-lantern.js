@@ -664,22 +664,26 @@ export function draw(display, params) {
     const x0 = CX[i] * 2;
     const y0 = CY[i] * 2;
     const f = CF[i];
+    // the wax, lit through from the flame on top of it, the side away from the light darker
+    const lw = f > 4096 ? 4096 : f;
     for (let dy = 0; dy < 2; dy++) {
       for (let dx = 0; dx < 2; dx++) {
         const p = (y0 + dy) * W + x0 + dx;
-        FR[p] = (150 + ((f * 60) >> 12)) >> (dy + 0);
-        FG[p] = (120 + ((f * 50) >> 12)) >> (dy + 0);
-        FB[p] = (80 + ((f * 20) >> 12)) >> (dy + 0);
+        const s = ((2048 + (lw >> 1)) * (dy ? 150 : 230)) >> 12;
+        FR[p] = 40 + ((s * (dx ? 200 : 255)) >> 8);
+        FG[p] = 30 + ((s * (dx ? 160 : 210)) >> 8);
+        FB[p] = 20 + ((s * (dx ? 100 : 140)) >> 8);
       }
     }
+    // the flame: blue at its root, white, yellow, and an orange tip that leans with the flicker
     const hf = (f * (5 + (CK[i] >> 8))) >> 12;
     for (let k = 0; k < hf; k++) {
       const y = y0 - 1 - k;
       if (y < 0) break;
       const top = k >= 2;
-      const r = 255;
-      const g = k === 0 ? 235 : k === 1 ? 215 : k === 2 ? 160 : 100;
-      const b = k === 0 ? 170 : k === 1 ? 110 : k === 2 ? 50 : 20;
+      const g = k === 0 ? 225 : k === 1 ? 240 : k === 2 ? 200 : k === 3 ? 140 : 90;
+      const b = k === 0 ? 210 : k === 1 ? 190 : k === 2 ? 90 : k === 3 ? 40 : 15;
+      const r = k === 0 ? 180 : 255;
       for (let dx = 0; dx < 2; dx++) {
         if (top && dx === (CK[i] > 0 ? 0 : 1)) continue;
         const p = y * W + x0 + dx;

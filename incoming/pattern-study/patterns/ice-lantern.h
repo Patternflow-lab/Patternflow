@@ -709,25 +709,30 @@ void draw() {
     const int32_t x0 = CX[i] * 2;
     const int32_t y0 = CY[i] * 2;
     const int32_t f = CF[i];
+    // the wax, lit through from the flame on top of it, the side away from the light darker
+    const int32_t lw = f > 4096 ? 4096 : f;
     for (int dy = 0; dy < 2; dy++) {
       for (int dx = 0; dx < 2; dx++) {
         const int p = (y0 + dy) * W + x0 + dx;
-        FR[p] = (uint8_t)((150 + ((f * 60) >> 12)) >> dy);
-        FG[p] = (uint8_t)((120 + ((f * 50) >> 12)) >> dy);
-        FB[p] = (uint8_t)((80 + ((f * 20) >> 12)) >> dy);
+        const int32_t s = ((2048 + (lw >> 1)) * (dy ? 150 : 230)) >> 12;
+        FR[p] = (uint8_t)(40 + ((s * (dx ? 200 : 255)) >> 8));
+        FG[p] = (uint8_t)(30 + ((s * (dx ? 160 : 210)) >> 8));
+        FB[p] = (uint8_t)(20 + ((s * (dx ? 100 : 140)) >> 8));
       }
     }
+    // the flame: blue at its root, white, yellow, and an orange tip that leans with the flicker
     const int32_t hf = (f * (5 + (CK[i] >> 8))) >> 12;
     for (int32_t k = 0; k < hf; k++) {
       const int32_t y = y0 - 1 - k;
       if (y < 0) break;
       const bool top = k >= 2;
-      const uint8_t g = k == 0 ? 235 : k == 1 ? 215 : k == 2 ? 160 : 100;
-      const uint8_t b = k == 0 ? 170 : k == 1 ? 110 : k == 2 ? 50 : 20;
+      const uint8_t g = k == 0 ? 225 : k == 1 ? 240 : k == 2 ? 200 : k == 3 ? 140 : 90;
+      const uint8_t b = k == 0 ? 210 : k == 1 ? 190 : k == 2 ? 90 : k == 3 ? 40 : 15;
+      const uint8_t r = k == 0 ? 180 : 255;
       for (int dx = 0; dx < 2; dx++) {
         if (top && dx == (CK[i] > 0 ? 0 : 1)) continue;
         const int p = y * W + x0 + dx;
-        FR[p] = 255;
+        FR[p] = r;
         FG[p] = g;
         FB[p] = b;
       }
