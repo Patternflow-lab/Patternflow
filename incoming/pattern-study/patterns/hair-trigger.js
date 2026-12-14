@@ -245,9 +245,9 @@ function stepBalls(st) {
           st.vz[i] = 0;
         } else if (st.left[i] > 0) {
           st.left[i]--;
-          st.vz[i] = -st.vz[i] >> 1;
-          st.vx[i] = (st.vx[i] * 3) >> 2;
-          st.vy[i] = (st.vy[i] * 3) >> 2;
+          st.vz[i] = (-st.vz[i] * 3) >> 2;
+          st.vx[i] = (st.vx[i] * 7) >> 3;
+          st.vy[i] = (st.vy[i] * 7) >> 3;
         } else {
           st.bs[i] = 1;
           st.vz[i] = 0;
@@ -298,7 +298,7 @@ function send(st, k, n, j) {
     const T = Math.min(60, 16 + (isqrt(bd) >> 5));
     st.vx[i] = ((sx - st.bx[i]) / T) | 0;
     st.vy[i] = ((sy - st.by[i]) / T) | 0;
-    st.vz[i] = (G * T) >> 1;
+    st.vz[i] = (G * (T + 1)) >> 1; // back on the floor after T steps
     st.left[i] = T;
   } else {
     i = freeBall(st);
@@ -366,10 +366,9 @@ function stepTraps(st) {
   return busy;
 }
 
-// the hand resets the spent trap nearest it, give or take a random reach, and keeps
-// clear of the floor while balls are flying
-function stepHand(st, flying) {
-  if (++st.hand < rearmOf(st) || flying > 0) return;
+// the hand resets the spent trap nearest it, give or take a random reach, run or no run
+function stepHand(st) {
+  if (++st.hand < rearmOf(st)) return;
   let best = -1;
   let bd = 0x7fffffff;
   for (let k = 0; k < NT; k++) {
@@ -388,12 +387,13 @@ function stepHand(st, flying) {
   st.hy = st.ty[best];
   st.ts[best] = 4;
   st.tm[best] = RECOCK;
+  st.ang[best] = rndInt(st, 4096); // the balls go back in at a new angle
 }
 
 function step(st) {
   const flying = stepBalls(st);
   const busy = stepTraps(st);
-  stepHand(st, flying + busy);
+  stepHand(st);
   if (flying + busy > 0) {
     st.quiet = 0;
     return;
@@ -453,7 +453,7 @@ function begin(st) {
   st.hx = 32 << 8;
   st.hy = 64 << 8;
   // the floor waits, loaded, and a trap goes off as the first frame comes
-  st.wait = PRE - 20;
+  st.wait = PRE - 150;
   for (let s = 0; s < PRE; s++) step(st);
 }
 
