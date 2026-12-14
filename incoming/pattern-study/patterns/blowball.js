@@ -23,7 +23,7 @@
 const W = 64;
 const H = 128;
 const TICK = 16667; // microseconds a step
-const MAXH = 10; // clocks, the ones asked for and the ones going bare
+const MAXH = 12; // clocks, the ones asked for and the ones going bare
 const MAXS = 360; // seeds a clock
 const MAXF = 512; // free seeds, in the air or lying in the grass
 const NG = 8; // a clock's fluff is counted on an 8 by 8 grid over its disc
@@ -132,7 +132,8 @@ function newState() {
     side: 1,
     gust: 0,
     gtar: 0,
-    gfy: 0,
+    gfy: 0, // the height on the panel a gust strikes hardest, 256ths of an LED
+    gap: 0, // steps until another bud may rise
     base: 0,
     w: 0,
     stage: new Int32Array(MAXH),
@@ -156,9 +157,9 @@ function readKnobs(st, kv) {
   st.k4 = Math.max(-4096, Math.min(4096, Math.floor(kv[3] * 4096)));
 }
 
-const nClocks = (st) => 1 + ((st.k2 + 1024) >> 11);
-const RLO = [0, 15, 12, 10, 9, 8];
-const RHI = [0, 19, 15, 13, 12, 10];
+const nClocks = (st) => 1 + ((st.k2 * 5 + 4096) >> 13); // one to six, four at the opening
+const RLO = [0, 17, 14, 12, 10, 9, 8];
+const RHI = [0, 21, 17, 14, 13, 11, 10];
 
 // a new clock at a free place, its seeds laid on the sphere
 function spawn(st, h) {
@@ -212,7 +213,7 @@ function spawn(st, h) {
     SON[base + i] = 1;
   }
   for (let c = 0; c < NG * NG; c++) CNT0[h * NG * NG + c] = CNT[h * NG * NG + c];
-  st.vig[h] = 128 + rndInt(st, 161);
+  st.vig[h] = 192 + rndInt(st, 193);
   st.stage[h] = 0;
   st.timer[h] = 0;
 }
@@ -243,7 +244,7 @@ function step(st) {
     const b = rndInt(st, 4096);
     const c = rndInt(st, 4096);
     st.gtar = 300 + ((((a * b) >> 12) * c) >> 10);
-    st.gfy = rndInt(st, 32769) - 16384;
+    st.gfy = rndInt(st, 28160);
   }
   st.gust += (st.gtar - st.gust) >> 4;
   st.gtar -= st.gtar >> 7;
@@ -266,10 +267,13 @@ function step(st) {
       }
     }
   }
-  if (fresh < n) {
+  // buds come up one at a time, a second or more apart
+  if (st.gap > 0) st.gap--;
+  if (fresh < n && st.gap <= 0) {
     for (let h = 0; h < MAXH; h++) {
       if (st.stage[h] < 0) {
         spawn(st, h);
+        st.gap = 60 + rndInt(st, 120);
         break;
       }
     }
@@ -302,7 +306,9 @@ function step(st) {
     const age = st.stage[h] === 2 && st.timer[h] < 4000 ? st.timer[h] : 4000;
     const lt = (age * st.vig[h]) >> 6;
     const loose = 4096 - (lt > 3800 ? 3800 : lt);
-    const hs = (ripe * loose) >> 12;
+    // a clock just opened holds firmly, four times at the opening ripeness, easing over 13 seconds
+    const firm = age < 768 ? 4096 + ((((768 - age) << 4) * ripe) >> 12) : 4096;
+    const hs = (((ripe * loose) >> 12) * firm) >> 12;
     const whip = (st.ov[h] < 0 ? -st.ov[h] : st.ov[h]) * 3;
     const r = st.rad[h];
     const hx = st.cx[h] + st.ox[h];
@@ -312,9 +318,10 @@ function step(st) {
       if (!SON[base + i]) continue;
       const e = st.side > 0 ? -SDX[base + i] : SDX[base + i];
       const ex = 1536 + (e > 0 ? e >> 2 : 0);
-      let df = SDY[base + i] - st.gfy;
+      // a gust strikes one band of the panel hardest
+      let df = hy + ((SDY[base + i] * r) >> 6) - st.gfy;
       if (df < 0) df = -df;
-      const foc = df > 12288 ? 1024 : 4096 - ((df * 3) >> 2);
+      const foc = df >= 3072 ? 1024 : 4096 - df;
       const pull = ((st.base * ex) >> 12) + ((((st.gust * ex) >> 12) * foc) >> 12) + whip;
       const hold = (SHO[base + i] * hs) >> 12;
       if (pull > hold && (next(st) & 7) === 0) {

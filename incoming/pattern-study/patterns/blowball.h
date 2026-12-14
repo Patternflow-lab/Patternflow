@@ -39,7 +39,7 @@ constexpr int W = FRAME_W;
 constexpr int H = FRAME_H;
 constexpr int NPIX = W * H;
 constexpr int32_t TICK = 16667;  // microseconds a step, 60 steps a second
-constexpr int MAXH = 10;         // clocks, the ones asked for and the ones going bare
+constexpr int MAXH = 12;         // clocks, the ones asked for and the ones going bare
 constexpr int MAXS = 360;        // seeds a clock
 constexpr int MAXF = 512;        // free seeds, in the air or lying in the grass
 constexpr int NG = 8;            // a clock's fluff is counted on an 8 by 8 grid over its disc
@@ -77,6 +77,7 @@ static bool inited = false;
 static int32_t tacc = 0;
 static int32_t k1V = 0, k2V = 4096, k3V = 0, k4V = 245;
 static int32_t wph1 = 0, wph2 = 0, side = 1, gust = 0, gtar = 0, gfy = 0, baseW = 0, wnd = 0;
+static int32_t gap = 0;  // steps until another bud may rise
 static int32_t stage[MAXH];
 static int32_t timer[MAXH];
 static int32_t bxS[MAXH];
@@ -89,8 +90,8 @@ static int32_t nsS[MAXH];
 static int32_t vig[MAXH];  // how fast its holds loosen, 64ths
 static int32_t left[MAXH];
 
-static const int32_t RLO[6] = {0, 15, 12, 10, 9, 8};
-static const int32_t RHI[6] = {0, 19, 15, 13, 12, 10};
+static const int32_t RLO[7] = {0, 17, 14, 12, 10, 9, 8};
+static const int32_t RHI[7] = {0, 21, 17, 14, 13, 11, 10};
 
 static bool ready() { return SDX && SDY && SDZ && SHO && SGC && SON && AR && AG && AB; }
 
@@ -130,7 +131,7 @@ static void readKnobs() {
   k4V = imax(-4096, imin(4096, PFMath::ifloor(swayK * 4096.0f)));
 }
 
-static inline int32_t nClocks() { return 1 + ((k2V + 1024) >> 11); }
+static inline int32_t nClocks() { return 1 + ((k2V * 5 + 4096) >> 13); }  // one to six, four at the opening
 
 // a new clock at a free place, its seeds laid on the sphere
 static void spawn(int h) {
@@ -184,7 +185,7 @@ static void spawn(int h) {
     SON[base + i] = 1;
   }
   for (int c = 0; c < NG * NG; c++) CNT0[h * NG * NG + c] = CNT[h * NG * NG + c];
-  vig[h] = 128 + rndInt(161);
+  vig[h] = 192 + rndInt(193);
   stage[h] = 0;
   timer[h] = 0;
 }
@@ -215,7 +216,7 @@ static void step() {
     const int32_t b = rndInt(4096);
     const int32_t c = rndInt(4096);
     gtar = 300 + ((((a * b) >> 12) * c) >> 10);
-    gfy = rndInt(32769) - 16384;
+    gfy = rndInt(28160);
   }
   gust += (gtar - gust) >> 4;
   gtar -= gtar >> 7;
@@ -238,10 +239,13 @@ static void step() {
       }
     }
   }
-  if (fresh < n) {
+  // buds come up one at a time, a second or more apart
+  if (gap > 0) gap--;
+  if (fresh < n && gap <= 0) {
     for (int h = 0; h < MAXH; h++) {
       if (stage[h] < 0) {
         spawn(h);
+        gap = 60 + rndInt(120);
         break;
       }
     }
@@ -274,7 +278,9 @@ static void step() {
     const int32_t age = stage[h] == 2 && timer[h] < 4000 ? timer[h] : 4000;
     const int32_t lt = (age * vig[h]) >> 6;
     const int32_t loose = 4096 - (lt > 3800 ? 3800 : lt);
-    const int32_t hs = (ripe * loose) >> 12;
+    // a clock just opened holds firmly, four times at the opening ripeness, easing over 13 seconds
+    const int32_t firm = age < 768 ? 4096 + ((((768 - age) << 4) * ripe) >> 12) : 4096;
+    const int32_t hs = (((ripe * loose) >> 12) * firm) >> 12;
     const int32_t whip = (ov[h] < 0 ? -ov[h] : ov[h]) * 3;
     const int32_t r = rad[h];
     const int32_t hx = cxS[h] + ox[h];
@@ -284,9 +290,10 @@ static void step() {
       if (!SON[base + i]) continue;
       const int32_t e = side > 0 ? -SDX[base + i] : SDX[base + i];
       const int32_t ex = 1536 + (e > 0 ? e >> 2 : 0);
-      int32_t df = SDY[base + i] - gfy;
+      // a gust strikes one band of the panel hardest
+      int32_t df = hy + ((SDY[base + i] * r) >> 6) - gfy;
       if (df < 0) df = -df;
-      const int32_t foc = df > 12288 ? 1024 : 4096 - ((df * 3) >> 2);
+      const int32_t foc = df >= 3072 ? 1024 : 4096 - df;
       const int32_t pull = ((baseW * ex) >> 12) + ((((gust * ex) >> 12) * foc) >> 12) + whip;
       const int32_t hold = (SHO[base + i] * hs) >> 12;
       if (pull > hold && (nextR() & 7) == 0) {
@@ -335,6 +342,7 @@ static void begin() {
   gust = 0;
   gtar = 0;
   gfy = 0;
+  gap = 0;
   for (int h = 0; h < MAXH; h++) stage[h] = -1;
   const int32_t n = nClocks();
   for (int h = 0; h < n; h++) {
