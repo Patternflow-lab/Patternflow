@@ -12,7 +12,7 @@
 // @knobs Nerve=-1..1, Players=0..4, Grudge=-1..1, Circle=-1..1
 //
 // Knob 1: Nerve. Where the share of heroes sits: a tenth at -1, half at the opening, nine tenths at 1, and two swings, 17 and 11 seconds, carry it up to four tenths either way. Each player changes over at their own point on the way, fading from coward blue to hero gold or back.
-// Knob 2: Players. How many play: 24 at 0, 192 at the opening, 360 at 4.
+// Knob 2: Players. How many play: 24 at 0, 192 at the opening, 240 at 4.
 // Knob 3: Grudge. How often someone picks a new friend and foe: once in ten seconds at -1, once a second at the opening, ten times a second at 1. Each new pick flashes white.
 // Knob 4: Circle. How far a player looks for a friend and a foe: 5 LEDs at -1, 22 at the opening, the whole floor at 1. A small circle makes many small huddles, the whole floor one knot.
 //
@@ -22,7 +22,7 @@
 const W = 64;
 const H = 128;
 const TICK = 16667; // microseconds a step, 60 a second
-const NMAX = 360; // players at most
+const NMAX = 240; // players at most
 const PRE = 150; // steps before the first frame
 const HL = 8; // tail points a player keeps, one every second step
 const VMAX = 80; // 256ths of an LED a step, about 19 LEDs a second
@@ -80,7 +80,7 @@ const FB = new Uint8Array(W * H * 3);
 
 function isqrt(n) {
   let res = 0;
-  let bit = 1 << 30;
+  let bit = 1 << 28; // nothing squared here reaches 2^30
   while (bit > n) bit >>= 2;
   while (bit !== 0) {
     if (n >= res + bit) {
@@ -154,7 +154,8 @@ function readKnobs(st, kv) {
   st.k4 = Math.max(-4096, Math.min(4096, Math.floor(kv[3] * 4096)));
 }
 
-const playersOf = (st) => 24 + ((st.k2 * 336) >> 13);
+// 24 at 0, 192 at the opening, 240 at 4
+const playersOf = (st) => (st.k2 <= 4096 ? 24 + ((st.k2 * 168) >> 12) : 192 + (((st.k2 - 4096) * 48) >> 12));
 function shareOf(st) {
   let s = ((st.k1 + 4096) << 3) + ((SIN[(st.ph1 >> 10) & 4095] * AMP1 + SIN[(st.ph2 >> 10) & 4095] * AMP2) >> 14);
   if (s < 0) s = 0;

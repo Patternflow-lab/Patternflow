@@ -36,7 +36,7 @@ constexpr int FRAME_H = 128;
 constexpr int32_t W = FRAME_W;
 constexpr int32_t H = FRAME_H;
 constexpr int32_t TICK = 16667;  // microseconds a step, 60 a second
-constexpr int32_t NMAX = 360;    // players at most
+constexpr int32_t NMAX = 240;    // players at most
 constexpr int32_t PRE = 150;     // steps before the first frame
 constexpr int32_t HL = 8;        // tail points a player keeps, one every second step
 constexpr int32_t VMAX = 80;     // 256ths of an LED a step
@@ -111,7 +111,7 @@ static inline int32_t wy_(int32_t d) { return ((d + (H << 7)) & YM) - (H << 7); 
 
 static int32_t isqrt(int32_t n) {
   int32_t res = 0;
-  int32_t bit = 1 << 30;
+  int32_t bit = 1 << 28;  // nothing squared here reaches 2^30
   while (bit > n) bit >>= 2;
   while (bit != 0) {
     if (n >= res + bit) {
@@ -132,7 +132,8 @@ static void readKnobs() {
   k4V = imax(-4096, imin(4096, PFMath::ifloor(circleK * 4096.0f)));
 }
 
-static inline int32_t playersOf() { return 24 + ((k2V * 336) >> 13); }
+// 24 at 0, 192 at the opening, 240 at 4
+static inline int32_t playersOf() { return k2V <= 4096 ? 24 + ((k2V * 168) >> 12) : 192 + (((k2V - 4096) * 48) >> 12); }
 static int32_t shareOf() {
   int32_t s = ((k1V + 4096) << 3) + ((SIN[(ph1 >> 10) & 4095] * AMP1 + SIN[(ph2 >> 10) & 4095] * AMP2) >> 14);
   if (s < 0) s = 0;
